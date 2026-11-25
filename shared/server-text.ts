@@ -277,6 +277,8 @@ export const SERVER_TEXTS = {
   "notice.approval_wait.title": { ko: "{name} 승인 대기", en: "{name} is waiting for approval" },
   "notice.tool_card_unanswered": { ko: "도구 승인 요청에 답이 없어 카드를 닫았습니다. 터미널의 승인 창에서 답해 주세요", en: "No answer to the tool approval request, so the card was closed. Answer at the approval prompt in the terminal" },
   "notice.start_failed.title": { ko: "{name} 세션 시작 실패", en: "{name} session didn't start" },
+  "notice.account_seen.title": { ko: "{cli} 계정이 바뀌었습니다", en: "{cli} account changed" },
+  "notice.account_seen": { ko: "IAMCEO 밖에서 바뀐 로그인을 확인했습니다. 떠 있는 총괄·팀장을 같은 대화로 새 계정에 다시 엽니다", en: "A sign-in changed outside IAMCEO. Running leads and members reopen the same conversation on the new account" },
   "notice.start_slow.title": { ko: "{name} 시작 지연", en: "{name} is slow to start" },
   "notice.start_slow": { ko: "시작이 늦어지고 있습니다. 터미널을 열어 화면을 확인해 주세요", en: "Starting is taking long. Open the terminal and check the screen" },
   "notice.check_needed.title": { ko: "{name} 확인 필요", en: "{name} needs a check" },

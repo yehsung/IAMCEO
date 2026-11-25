@@ -155,6 +155,103 @@ describe("다른 계정으로 로그인한 뒤", () => {
   }, 60_000);
 });
 
+describe("IAMCEO 밖(터미널)에서 바꾼 계정(0.2.12)", () => {
+  test("다시 읽은 계정이 마지막으로 적용한 계정과 다르면 앱의 로그인과 같이 적용한다. 처음 보는 것은 기준으로만, 같으면 아무것도 하지 않는다", async () => {
+    const t = await setup();
+    const idle = await worker(t, "문서 정리", "docs");
+    const runs = t.runs(idle.id).length;
+    expect(await t.orch.cliAccountSeen("claude", "a")).toBeNull();
+    expect(epochs(t)?.claude).toEqual({ epoch: 0, identity: "a" });
+    expect(await t.orch.cliAccountSeen("claude", "a")).toBeNull();
+    await Bun.sleep(QUIET_MS);
+    expect(t.runs(idle.id)).toHaveLength(runs);
+    const applied = await t.orch.cliAccountSeen("claude", "b");
+    expect(applied?.changed).toBe(true);
+    expect(epochs(t)?.claude).toEqual({ epoch: 1, identity: "b" });
+    await t.orch.accountReopening;
+    await t.waitFor("쉬는 팀장 다시 열림", () => t.runs(idle.id).length === runs + 1);
+    expect(t.runs(idle.id).at(-1)!.resumeFlag).toBe(idle.sessionId);
+    await t.waitFor("활동 줄", () => activityCodes(t, idle.id).includes("activity.account_reopen"));
+    // 두 읽기가 함께 끝나도 세대는 한 번만 오른다.
+    await Promise.all([t.orch.cliAccountSeen("claude", "c"), t.orch.cliAccountSeen("claude", "c")]);
+    expect(epochs(t)?.claude.epoch).toBe(2);
+    // Gemini 는 지문이 없다: 불러도 아무것도 하지 않는다.
+    expect(await t.orch.cliAccountSeen("gemini", "x")).toBeNull();
+    expect(epochs(t)?.gemini).toBeUndefined();
+  }, 60_000);
+
+  test("한도 카드의 '계정을 바꿨거나 … 이어가기': 터미널에서 바꾼 계정이면 같은 대화를 새 계정으로 다시 열어 이어 간다(옛 세션에 이어가기 글만 넣지 않는다)", async () => {
+    const t = await setup();
+    await t.orch.cliAccountSeen("claude", "old-account");
+    const w = await worker(t, "발표 준비", "deck");
+    const session = w.sessionId!;
+    await t.orch.assign(t.project.id, w.handle, { text: "발표 자료 만들기 한도일" });
+    await t.waitFor("한도 보류", () => t.orch.apiRecovery.usageLimited(w.id) && t.member(w.id).status === "error");
+    const card = await t.waitFor("한도 카드", () => t.store.listDecisions(t.project.id).find(d => d.kind === "usage_limit" && d.status === "open"));
+    expect(t.orch.accountUrgent("claude")).toBe(true);
+    expect(t.orch.accountUrgent("codex")).toBe(false);
+    let refreshed = 0;
+    t.orch.accountRefresh = async cli => { refreshed++; await t.orch.cliAccountSeen(cli, "new-account"); };
+    const runsBefore = t.runs(w.id).length;
+    await t.orch.answerDecision(card.id, { choice: "resume" });
+    expect(refreshed).toBe(1);
+    expect(epochs(t)?.claude).toEqual({ epoch: 1, identity: "new-account" });
+    await t.orch.accountReopening;
+    expect(t.runs(w.id)).toHaveLength(runsBefore + 1);
+    expect(t.runs(w.id).at(-1)!.resumeFlag).toBe(session);
+    const resumed = await t.waitFor("이어가기 턴", () => t.turns(w.id).find(x => x.prompt.includes(ACCOUNT_LEAD) && x.outcome === "done"));
+    expect(resumed.prompt).toContain(USAGE_ACCOUNT_RESUME_TEXT);
+    await t.idle(w.id);
+    expect(t.orch.apiRecovery.usageLimited(w.id)).toBe(false);
+    expect(t.orch.accountUrgent("claude")).toBe(false);
+  }, 60_000);
+
+  test("앞 계정을 몰랐으면(앱으로 로그인한 적이 없다) '계정을 바꿨다'는 이어가기에 같은 대화로 다시 열어 지금 계정을 읽게 한다(세대는 그대로)", async () => {
+    const t = await setup();
+    const w = await worker(t, "발표 준비", "deck");
+    const session = w.sessionId!;
+    await t.orch.assign(t.project.id, w.handle, { text: "발표 자료 만들기 한도일" });
+    await t.waitFor("한도 보류", () => t.orch.apiRecovery.usageLimited(w.id) && t.member(w.id).status === "error");
+    const card = await t.waitFor("한도 카드", () => t.store.listDecisions(t.project.id).find(d => d.kind === "usage_limit" && d.status === "open"));
+    t.orch.accountRefresh = async cli => { await t.orch.cliAccountSeen(cli, "first-seen"); };
+    const runsBefore = t.runs(w.id).length;
+    await t.orch.answerDecision(card.id, { choice: "resume" });
+    expect(epochs(t)?.claude).toEqual({ epoch: 0, identity: "first-seen" });
+    await t.orch.accountReopening;
+    expect(t.runs(w.id)).toHaveLength(runsBefore + 1);
+    expect(t.runs(w.id).at(-1)!.resumeFlag).toBe(session);
+    await t.waitFor("이어가기 턴", () => t.turns(w.id).find(x => x.prompt.includes(ACCOUNT_LEAD) && x.outcome === "done"));
+    await t.idle(w.id);
+    expect(t.orch.apiRecovery.usageLimited(w.id)).toBe(false);
+  }, 60_000);
+
+  test("같은 계정으로 다시 로그인(로그인 안 됨 → 됨)은 세대를 올리지 않고 로그인 오류로 멈춘 팀장만 다시 여는 길로 간다", async () => {
+    const t = await setup();
+    await t.orch.cliAccountSeen("claude", "same");
+    expect(await t.orch.cliAccountSeen("claude", "same")).toBeNull();
+    expect(await t.orch.cliAccountSeen("claude", "same", true)).toEqual({ changed: false, reopenedNow: 0, atNextTurn: 0 });
+    expect(epochs(t)?.claude).toEqual({ epoch: 0, identity: "same" });
+  }, 30_000);
+
+  test("계정이 그대로면 예전처럼 그 세션에 이어가기만 한다(다시 열지 않는다)", async () => {
+    const t = await setup();
+    await t.orch.cliAccountSeen("claude", "same-account");
+    const w = await worker(t, "발표 준비", "deck");
+    await t.orch.assign(t.project.id, w.handle, { text: "발표 자료 만들기 한도일" });
+    await t.waitFor("한도 보류", () => t.orch.apiRecovery.usageLimited(w.id) && t.member(w.id).status === "error");
+    const card = await t.waitFor("한도 카드", () => t.store.listDecisions(t.project.id).find(d => d.kind === "usage_limit" && d.status === "open"));
+    let refreshed = 0;
+    t.orch.accountRefresh = async cli => { refreshed++; await t.orch.cliAccountSeen(cli, "same-account"); };
+    const runsBefore = t.runs(w.id).length;
+    await t.orch.answerDecision(card.id, { choice: "resume" });
+    expect(refreshed).toBe(1);
+    expect(epochs(t)?.claude.epoch).toBe(0);
+    await Bun.sleep(QUIET_MS);
+    expect(t.runs(w.id)).toHaveLength(runsBefore);
+    expect(t.turns(w.id).filter(x => x.prompt.includes(ACCOUNT_LEAD))).toEqual([]);
+  }, 60_000);
+});
+
 // ---- 로그인 오류로 멈춘 Claude 팀장(claude-background.test.ts 의 실측 모양) ----
 const rows = (...values: unknown[]) => values.map(value => JSON.stringify(value)).join("\n") + "\n";
 const line = (sessionId: string, extra: Record<string, unknown>) => ({ parentUuid: null, isSidechain: false, ...extra, uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), userType: "external", entrypoint: "cli", cwd: "/work/sub", sessionId, version: "2.1.323" });

@@ -76,7 +76,7 @@ export function accountIdentity(cli: CliAccountCli, parts: Array<string | null |
 export interface AccountRead { account: CliAccount; identity: string | null }
 
 // ---- 출력 읽기(시험이 직접 부른다) ----
-const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g;
+const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 export function stripAnsi(text: string): string { return text.replace(ANSI, ""); }
 
 const CLAUDE_HOSTS = ["claude.com", "claude.ai", "anthropic.com"];
@@ -90,17 +90,25 @@ function allowedHost(raw: string, hosts: readonly string[]): URL | null {
   } catch { return null; }
 }
 
-/** Claude 의 붙여넣기 주소(`visit: <주소>` 또는 콜백을 못 연 때의 `Sign in at: <주소>`)와 그 state. */
-export function parseClaudeLoginOutput(text: string): { url: string; state: string } | null {
+/**
+ * Claude 의 붙여넣기 주소(`visit: <주소>` 또는 콜백을 못 연 때의 `Sign in at: <주소>`)와 그 state.
+ * 2.1.331(11-26 실측)부터는 다음 줄에 OSC 8 링크로 짧은 주소(`https://claude.ai/oauth/authorize?<토큰>`)를 찍는다: 돌아오는 곳(redirect_uri)과
+ * state 가 주소에 없다(서버 쪽에 있다). 그때 state 는 null 이고, 붙여넣은 코드의 state 를 견주지 않는다(CLI 가 판정한다).
+ * 예전 모양(redirect_uri 가 붙여넣기 페이지)은 state 를 꼭 싣는다.
+ */
+export function parseClaudeLoginOutput(text: string): { url: string; state: string | null } | null {
   const plain = stripAnsi(text);
   const m = /(?:visit|Sign in at):\s*(https:\/\/\S+)/.exec(plain);
   if (!m) return null;
   const url = allowedHost(m[1]!, CLAUDE_HOSTS);
-  const state = url?.searchParams.get("state");
-  const redirect = url?.searchParams.get("redirect_uri") ?? "";
+  if (!url) return null;
+  const redirect = url.searchParams.get("redirect_uri");
+  const state = url.searchParams.get("state");
   // 붙여넣기 주소만 받는다: 돌아오는 곳이 localhost 인 자동 주소는 다른 기기에서 쓸 수 없다.
-  if (!url || !state || /^https?:\/\/(?:localhost|127\.0\.0\.1)/i.test(redirect)) return null;
-  return { url: url.toString(), state };
+  if (redirect !== null && (/^https?:\/\/(?:localhost|127\.0\.0\.1)/i.test(redirect) || !state)) return null;
+  // 짧은 주소는 로그인 경로만 받는다(같은 도메인의 문서 주소 등을 로그인 주소로 보이지 않게).
+  if (redirect === null && !/\/oauth\/authorize$/.test(url.pathname)) return null;
+  return { url: url.toString(), state: state || null };
 }
 
 /** BROWSER 스크립트가 받은 자동 주소(localhost 로 돌아온다). 서버가 도는 Mac 에서만 쓴다. */
@@ -127,7 +135,7 @@ export function parseCodexDeviceOutput(text: string): { url: string; userCode: s
  * 대표가 붙여넣은 것을 CLI 가 받는 `코드#state` 로 바꾼다. 페이지의 코드 그대로(`코드#state`)나, 주소창의 콜백 주소 전체
  * (`https://platform.claude.com/oauth/code/callback?code=…&state=…`)를 받는다. state 가 이 로그인의 것이 아니면 거절한다.
  */
-export function normalizeClaudeCode(input: string, expectedState: string): { ok: true; line: string } | { ok: false; code: ErrorCode } {
+export function normalizeClaudeCode(input: string, expectedState: string | null): { ok: true; line: string } | { ok: false; code: ErrorCode } {
   const raw = input.replace(/[\s​‌‍﻿]+/g, "");
   if (!raw || raw.length > 4096) return { ok: false, code: "cli_login_code_invalid" };
   let code: string | null = null, state: string | null = null;
@@ -138,11 +146,13 @@ export function normalizeClaudeCode(input: string, expectedState: string): { ok:
   } else {
     const parts = raw.split("#");
     if (parts.length === 2) [code, state] = parts as [string, string];
+    // 2.1.331 짧은 주소 로그인(state 를 모른다): 페이지가 코드만 보여 줄 수도 있다(아직 실측 못 함). 코드만도 받아 CLI 에 넘긴다(CLI 가 판정한다).
+    else if (parts.length === 1 && expectedState === null) code = parts[0]!;
   }
   const part = /^[A-Za-z0-9._~-]{8,2048}$/;
-  if (!code || !state || !part.test(code) || !part.test(state)) return { ok: false, code: "cli_login_code_invalid" };
-  if (state !== expectedState) return { ok: false, code: "cli_login_code_other" };
-  return { ok: true, line: `${code}#${state}` };
+  if (!code || !part.test(code) || (state !== null && !part.test(state)) || (state === null && expectedState !== null)) return { ok: false, code: "cli_login_code_invalid" };
+  if (expectedState !== null && state !== expectedState) return { ok: false, code: "cli_login_code_other" };
+  return { ok: true, line: state === null ? code : `${code}#${state}` };
 }
 
 // ---- Gemini(Antigravity CLI, `agy acp --login`) ----
@@ -298,14 +308,21 @@ async function runAgy(argv: string[], env: Record<string, string>, cwd: string, 
   try { return await Promise.race([read, deadline]); } finally { if (timer) clearTimeout(timer); }
 }
 
+/**
+ * 계정 확인(`claude auth status`·`codex login status`). 0.2.12: 손주 프로세스가 출력 관을 쥐고 있어도 끝나도록 읽기도 제한 시간과 겨룬다(runAgy 와 같다).
+ * 이 읽기는 이제 한도 카드의 이어가기와 주기 읽기에도 걸린다. 시간을 넘기면 code null 이고 출력은 비어 있다(읽지 못함).
+ */
 async function runText(argv: string[], env: Record<string, string>, timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", env });
-  const timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* 이미 끝났다 */ } }, timeoutMs);
-  try {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<{ code: null; stdout: string; stderr: string }>(resolve => {
+    timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* 이미 끝났다 */ } resolve({ code: null, stdout: "", stderr: "" }); }, Math.max(1, timeoutMs));
+  });
+  const read = (async () => {
     const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-    const code = await proc.exited;
-    return { code, stdout: stdout.slice(0, OUTPUT_LIMIT), stderr: stderr.slice(0, OUTPUT_LIMIT) };
-  } finally { clearTimeout(timer); }
+    return { code: await proc.exited, stdout: stdout.slice(0, OUTPUT_LIMIT), stderr: stderr.slice(0, OUTPUT_LIMIT) };
+  })();
+  try { return await Promise.race([read, deadline]); } finally { if (timer) clearTimeout(timer); }
 }
 
 /** `claude auth status --json`(Claude Code 2.1.3xx). 로그인하지 않았으면 loggedIn false. */
@@ -451,6 +468,18 @@ export interface CliLoginDeps {
   readAccount?: (cli: CliAccountCli) => Promise<AccountRead>;
   /** 로그인이 끝난 뒤 떠 있는 팀장에게 새 계정을 적용한다(오케스트레이터). */
   onLoggedIn?: (cli: CliAccountCli, after: string | null, before: string | null) => Promise<(CliLoginApplied & { changed: boolean | null }) | null>;
+  /**
+   * 0.2.12: 계정을 다시 읽어 지문을 얻었다(주기 읽기·앱의 새로 읽기·한도 카드의 이어가기). 오케스트레이터가 마지막으로 적용한 계정과 견주어,
+   * IAMCEO 밖(터미널의 `claude auth login`·`/login`, `codex login` 등)에서 바꾼 계정을 떠 있는 팀장에게 적용한다(Orchestrator.cliAccountSeen).
+   * 그 CLI 의 로그인이 앱에서 진행 중이면 부르지 않는다(끝나면 onLoggedIn 이 적용한다). Gemini 는 지문이 없어 부르지 않는다.
+   * relogin: 앞 읽기에서 로그인 안 됨이었다가 이번에 됨(같은 계정이어도 로그인 오류로 멈춘 팀장을 다시 연다).
+   */
+  onAccountSeen?: (cli: CliAccountCli, identity: string, relogin: boolean) => Promise<unknown> | unknown;
+  /**
+   * 0.2.12: 서버가 스스로 계정을 다시 읽는 간격(Claude·Codex). urgent(그 CLI 에 사용 한도·로그인 오류로 멈춘 팀장이 있다)면 fastMs, 아니면 slowMs.
+   * tickMs 마다 살핀다(기본 15초). 없으면 스스로 읽지 않는다(시험 기본).
+   */
+  accountPoll?: { fastMs: number; slowMs: number; tickMs?: number; urgent: (cli: CliAccountCli) => boolean };
   log?: (line: string) => void;
 }
 
@@ -488,7 +517,49 @@ export class CliLogins {
   /** CLI 마다 마지막으로 새 계정을 저장한 때(ms). Gemini 의 요금제는 이 뒤에 쓰인 상태줄 기록에서만 읽는다(앞 계정의 값을 보이지 않는다). */
   private readonly savedAt = new Map<CliAccountCli, number>();
   private closed = false;
-  constructor(private readonly deps: CliLoginDeps) {}
+  /** 0.2.12: CLI 마다 마지막으로 읽은 로그인 여부(로그인 안 됨 → 됨으로 바뀐 것을 알아본다). */
+  private readonly lastLoggedIn = new Map<CliAccountCli, boolean | null>();
+  /** 0.2.12: 스스로 계정을 다시 읽는 타이머와 CLI 마다 마지막으로 읽기를 건 때(ms). */
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly polledAt = new Map<CliAccountCli, number>();
+  constructor(private readonly deps: CliLoginDeps) {
+    if (deps.accountPoll) {
+      this.pollTimer = setInterval(() => this.pollAccounts(), Math.max(10, deps.accountPoll.tickMs ?? 15_000));
+      (this.pollTimer as { unref?: () => void }).unref?.();
+    }
+  }
+
+  /**
+   * 0.2.12: 대표가 IAMCEO 밖에서 계정을 바꿔도 떠 있는 팀장이 따라가게, Claude·Codex 계정을 스스로 다시 읽는다(읽은 지문은 onAccountSeen 으로 간다).
+   * 한도·로그인 오류로 멈춘 팀장이 있으면 짧은 간격(fastMs), 아니면 긴 간격(slowMs). 깔려 있지 않은 CLI 는 읽지 않는다.
+   */
+  private pollAccounts(): void {
+    const poll = this.deps.accountPoll;
+    if (!poll || this.closed) return;
+    for (const cli of LEGACY_CLI_ACCOUNT_CLIS) {
+      if (!binInstalled(this.binOf(cli)) || this.loginBusy(cli)) continue;
+      let every: number;
+      try { every = poll.urgent(cli) ? poll.fastMs : poll.slowMs; } catch { every = poll.slowMs; }
+      const last = this.polledAt.get(cli);
+      if (last !== undefined && this.now() - last < every) continue;
+      this.polledAt.set(cli, this.now());
+      void this.account(cli, true);
+    }
+  }
+
+  /** 0.2.12: 그 CLI 의 지금 계정을 새로 읽고, 바뀌었으면 팀장에게 적용하는 데(onAccountSeen)까지 기다린다. 깔려 있지 않으면 아무것도 하지 않는다. */
+  async refreshAccount(cli: CliAccountCli, waitMs?: number): Promise<void> {
+    if (cli === "gemini" || !binInstalled(this.binOf(cli))) return;
+    this.polledAt.set(cli, this.now());
+    const read = this.account(cli, true);
+    if (waitMs === undefined) await read;
+    else await within(read, waitMs);
+  }
+
+  /** 그 CLI 의 로그인이 앱에서 진행 중이다(끝나면 onLoggedIn 이 적용한다). */
+  private loginBusy(cli: CliAccountCli): boolean {
+    return [...this.sessions.values()].some(s => s.view.cli === cli && ACTIVE.has(s.view.phase));
+  }
 
   private now(): number { return (this.deps.now ?? Date.now)(); }
   private log(line: string): void { (this.deps.log ?? ((l: string) => console.log(l)))(`[cli-login] ${line}`); }
@@ -533,11 +604,22 @@ export class CliLogins {
     const seq = ++this.readSeq;
     const read = (this.deps.readAccount ? this.deps.readAccount(cli) : this.readAccount(cli))
       .catch((): AccountRead => ({ account: emptyAccount(cli, true, this.now(), null, "cli_account_unreadable"), identity: null }))
-      .then(result => {
+      .then(async result => {
         const entry = this.accountCache.get(cli);
         if (entry?.seq === seq) entry.done = true;
         const last = this.lastRead.get(cli);
         if (!last || last.seq < seq) this.lastRead.set(cli, { seq, read: result });
+        // 0.2.12: IAMCEO 밖에서 바꾼 계정을 팀장에게 적용한다. 늦게 시작한 읽기가 먼저 끝났으면 이 옛 읽기는 넘긴다.
+        const newest = (this.lastRead.get(cli)?.seq ?? seq) <= seq;
+        if (newest && cli !== "gemini") {
+          // 로그인 안 됨 → 됨: 같은 계정으로 다시 로그인했어도(토큰 만료 뒤 터미널의 /login 등) 로그인 오류로 멈춘 팀장을 다시 연다(앱 로그인과 같다).
+          const relogin = this.lastLoggedIn.get(cli) === false && result.account.loggedIn === true;
+          if (result.account.loggedIn !== null) this.lastLoggedIn.set(cli, result.account.loggedIn);
+          if (result.identity && !this.loginBusy(cli) && !this.closed) {
+            try { await this.deps.onAccountSeen?.(cli, result.identity, relogin); }
+            catch (e) { this.log(`${cli} 바뀐 계정 적용 실패: ${(e as Error).message}`); }
+          }
+        }
         return result;
       });
     this.accountCache.set(cli, { at: this.now(), seq, done: false, read });
@@ -652,8 +734,9 @@ export class CliLogins {
     const s = this.sessions.get(id);
     if (!s) throw new CliLoginError(404, "cli_login_not_found");
     if (s.view.flow !== "paste_code") throw new CliLoginError(400, "cli_login_code_unsupported");
-    if (s.view.phase !== "waiting" || !s.state || !s.proc) throw new CliLoginError(409, "cli_login_not_waiting");
-    const normalized = s.view.cli === "gemini" ? normalizeGeminiCode(input, s.state) : normalizeClaudeCode(input, s.state);
+    // Claude 2.1.331 짧은 주소 로그인은 state 를 모른다(null). Gemini 는 늘 안다.
+    if (s.view.phase !== "waiting" || !s.proc || (s.view.cli === "gemini" && !s.state)) throw new CliLoginError(409, "cli_login_not_waiting");
+    const normalized = s.view.cli === "gemini" ? normalizeGeminiCode(input, s.state!) : normalizeClaudeCode(input, s.state);
     if (!normalized.ok) throw new CliLoginError(400, normalized.code);
     // Gemini: 넣기 직전에 한 번 더 본다. 첫 설정·로그인 방식 물음이 떠 있으면 그 물음에 코드를 넣지 않고 로그인을 끝낸다.
     const interactive = s.view.cli === "gemini" ? this.geminiInteractive(s) : null;
@@ -689,6 +772,8 @@ export class CliLogins {
   /** 서버가 끝날 때: 띄운 CLI 를 남기지 않는다. */
   async close(): Promise<void> {
     this.closed = true;
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
     await Promise.all([...this.sessions.values()].filter(s => ACTIVE.has(s.view.phase) && !s.saved).map(async s => { this.finish(s, "cancelled", null); await this.kill(s); }));
     // 새 계정을 저장한 로그인은 적용(계정 다시 읽기·오케스트레이터)을 마칠 때까지 기다린다.
     await Promise.all([...this.sessions.values()].filter(s => s.saved).map(s => s.done.catch(() => undefined)));

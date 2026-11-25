@@ -267,6 +267,46 @@ describe("폴더 신뢰 창", () => {
   });
 });
 
+describe("한꺼번에 띄우는 Claude(0.2.12)", () => {
+  test("상태를 아직 보고하지 않은 막 띄운 Claude 는 launchConcurrency 까지만 둔다. 첫 보고가 오면 다음을 띄운다(Claude 2.1.331 의 OSC 7501 물음이 제때 답을 못 받지 않게)", async () => {
+    const f = await fixture({ screen: "Resuming session…", deps: { launchConcurrency: 2, launchSettleMs: 30_000, launchSlotWaitMs: 30_000, startNotReadyMs: 60 * 60_000 } });
+    const project = await f.orch.createProject({ name: "여럿", cwd: f.cwd });
+    const names = ["하나", "둘", "셋", "넷"];
+    // 이 시험이 띄운 팀장의 터미널만 센다(Claude 는 argv 의 -n 에 이름을 싣는다). 총괄 터미널은 세지 않는다.
+    const ours = () => [...f.terminals.values()].filter(t => names.some(n => t.argv.includes(n)));
+    for (const t of f.terminals.values()) t.status = { state: "idle" };
+    const created = names.map(name => f.orch.createMember(project.id, { name }));
+    await until("둘 띄움", () => ours().length === 2);
+    await Bun.sleep(400);
+    expect(ours()).toHaveLength(2);
+    for (const t of ours()) t.status = { state: "idle" };
+    await until("나머지 띄움", () => ours().length === 4);
+    for (const t of ours()) t.status = { state: "idle" };
+    await Promise.all(created);
+  });
+
+  test("첫 보고가 끝내 오지 않아도 launchSettleMs 가 지나면 자리를 놓는다", async () => {
+    const f = await fixture({ screen: "Resuming session…", deps: { launchConcurrency: 1, launchSettleMs: 300, launchSlotWaitMs: 30_000, startNotReadyMs: 60 * 60_000 } });
+    const project = await f.orch.createProject({ name: "늦는 여럿", cwd: f.cwd });
+    const names = ["하나", "둘"];
+    const ours = () => [...f.terminals.values()].filter(t => names.some(n => t.argv.includes(n)));
+    const created = names.map(name => f.orch.createMember(project.id, { name }));
+    await until("둘 다 띄움", () => ours().length === 2, 5_000);
+    await Promise.all(created);
+  });
+
+  test("자리를 오래 기다리면(launchSlotWaitMs) 자리 없이 띄운다: 시작이 펌프 제한 시간을 넘겨 '시작 결과 모름'으로 묶이지 않게", async () => {
+    const f = await fixture({ screen: "Resuming session…", deps: { launchConcurrency: 1, launchSettleMs: 60_000, launchSlotWaitMs: 300, startNotReadyMs: 60 * 60_000 } });
+    const project = await f.orch.createProject({ name: "기다림 상한", cwd: f.cwd });
+    const names = ["하나", "둘"];
+    const ours = () => [...f.terminals.values()].filter(t => names.some(n => t.argv.includes(n)));
+    const created = names.map(name => f.orch.createMember(project.id, { name }));
+    await until("둘 다 띄움", () => ours().length === 2, 5_000);
+    const members = await Promise.all(created);
+    for (const m of members) expect(f.store.requireMember(m.id).paneId).toBeTruthy();
+  });
+});
+
 describe("준비를 알리지 않는 막힘", () => {
   test("띄운 뒤 정해진 시간 넘게 준비를 알리지 않으면 까닭을 싣고 '시작이 늦어지고 있습니다'로 알린다", async () => {
     const f = await fixture({ screen: "Resuming session…", deps: { startNotReadyMs: 60 } });

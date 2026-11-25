@@ -22,6 +22,8 @@ const STATE = "STATEabcdef123456";
 const MANUAL = `https://claude.com/cai/oauth/authorize?code=true&client_id=fake&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Ainference&code_challenge=fakechallenge&code_challenge_method=S256&state=${STATE}`;
 const AUTOMATIC = `https://claude.com/cai/oauth/authorize?code=true&client_id=fake&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A58581%2Fcallback&scope=user%3Ainference&code_challenge=fakechallenge&code_challenge_method=S256&state=${STATE}`;
 const GOOD = `GOODCODE1234567#${STATE}`;
+/** 2.1.331(11-26 실측 모양): 짧은 붙여넣기 주소. redirect_uri·state 가 주소에 없다. */
+const SHORT = "https://claude.ai/oauth/authorize?z-QnQMcNwbTOwb830ZtLtCfDldbyfVyqRjRh25M4-yVxo";
 
 /** 실측 출력 그대로의 가짜 claude. 붙여넣은 줄이 GOOD 이면 로그인(상태 파일을 바꾼다), 아니면 실측의 거절 글로 끝난다. */
 const FAKE_CLAUDE = `#!/bin/bash
@@ -31,7 +33,12 @@ if [ "$1" = "auth" ] && [ "$2" = "login" ]; then
   echo "$*" > "$D/claude-args"; env > "$D/claude-env"; echo $$ > "$D/claude-pid"
   "$BROWSER" '${AUTOMATIC}'
   echo "Opening browser to sign in…"
-  echo "If the browser didn't open, visit: ${MANUAL}"
+  if [ -f "$D/claude-short" ]; then
+    echo "If the browser didn't open, visit:"
+    printf '\\033]8;;%s\\007%s\\033]8;;\\007\\n' '${SHORT}' '${SHORT}'
+  else
+    echo "If the browser didn't open, visit: ${MANUAL}"
+  fi
   printf "Paste code here if prompted > "
   read -r line
   echo "$line" > "$D/claude-pasted"
@@ -108,6 +115,25 @@ describe("출력 읽기", () => {
     expect(parseClaudeLoginOutput(`visit: ${MANUAL.replace("https://", "http://")}`)).toBeNull();
     expect(parseClaudeLocalUrl(`${AUTOMATIC}\n`)).toBe(AUTOMATIC);
     expect(parseClaudeLocalUrl(MANUAL)).toBeNull();
+  });
+  test("Claude 2.1.331: 다음 줄의 OSC 8 링크로 찍는 짧은 주소(redirect_uri·state 없음)도 붙여넣기 주소로 받는다. state 는 모른다(null)", () => {
+    const out = `Opening browser to sign in…\nIf the browser didn't open, visit:\n\u001b]8;;${SHORT}\u0007${SHORT}\u001b]8;;\u0007\nPaste code here if prompted > `;
+    expect(parseClaudeLoginOutput(out)).toEqual({ url: SHORT, state: null });
+    // 예전 모양에서 state 가 빠진 것, localhost 로 돌아오는 자동 주소, 다른 곳의 주소는 여전히 받지 않는다.
+    expect(parseClaudeLoginOutput(`visit: ${MANUAL.replace(`&state=${STATE}`, "")}`)).toBeNull();
+    expect(parseClaudeLoginOutput(`visit:\n\u001b]8;;${AUTOMATIC}\u0007${AUTOMATIC}\u001b]8;;\u0007\n`)).toBeNull();
+    expect(parseClaudeLoginOutput(`visit:\n${SHORT.replace("claude.ai", "claude.ai.evil.example")}\n`)).toBeNull();
+  });
+  test("state 를 모르는 로그인(2.1.331)의 붙여넣기: 코드#state·코드만·콜백 주소를 받아 그대로 넘기고(CLI 가 판정), 모양이 틀리면 거절", () => {
+    expect(normalizeClaudeCode(GOOD, null)).toEqual({ ok: true, line: GOOD });
+    expect(normalizeClaudeCode("GOODCODE1234567#OTHERSTATE12345", null)).toEqual({ ok: true, line: "GOODCODE1234567#OTHERSTATE12345" });
+    expect(normalizeClaudeCode(" GOODCODE1234567\n", null)).toEqual({ ok: true, line: "GOODCODE1234567" });
+    expect(normalizeClaudeCode(`https://platform.claude.com/oauth/code/callback?code=GOODCODE1234567&state=${STATE}`, null)).toEqual({ ok: true, line: GOOD });
+    for (const bad of ["", "a#b", "short", "그냥 글", `GOOD CODE#${STATE}x;rm`, `${GOOD}#extra`, `https://evil.example/cb?code=GOODCODE1234567&state=${STATE}`]) {
+      expect(normalizeClaudeCode(bad, null)).toMatchObject({ ok: false });
+    }
+    // state 를 아는 로그인은 예전 그대로 코드만은 받지 않는다.
+    expect(normalizeClaudeCode("GOODCODE1234567", STATE)).toEqual({ ok: false, code: "cli_login_code_invalid" });
   });
   test("Codex: 색 글자를 걷어 내고 페이지·일회용 코드·남은 분을 읽는다", () => {
     const out = "\nFollow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   \u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\n\n2. Enter this one-time code \u001b[90m(expires in 15 minutes)\u001b[0m\n   \u001b[94mPPYN-794W3\u001b[0m\n";
@@ -191,6 +217,26 @@ describe("Claude 로그인(붙여넣기 코드)", () => {
     expect((await t.logins.accounts()).find(a => a.cli === "claude")).toMatchObject({ email: "new@example.com" });
   }, 20_000);
 
+  test("Claude 2.1.331: 짧은 주소가 나와도 waiting 으로 넘어가 자동 주소를 싣고, 붙여넣은 코드는 state 를 견주지 않고 넘긴다(틀리면 CLI 가 거절한다)", async () => {
+    const t = fixture();
+    writeFileSync(join(t.dir, "claude-short"), "");
+    const started = await t.logins.start("claude");
+    const waiting = await until("주소", () => { const v = t.logins.get(started.id); return v.phase === "waiting" ? v : null; });
+    expect(waiting.url).toBe(SHORT);
+    expect(await until("자동 주소", () => t.logins.get(started.id).localUrl)).toBe(AUTOMATIC);
+    await expect(t.logins.submitCode(started.id, "그냥 글")).rejects.toMatchObject({ status: 400, code: "cli_login_code_invalid" });
+    expect((await t.logins.submitCode(started.id, "GOODCODE1234567#OTHERSTATE12345")).phase).toBe("verifying");
+    await t.logins.settled(started.id);
+    expect(t.logins.get(started.id)).toMatchObject({ phase: "failed", error: { code: "cli_login_code_rejected" } });
+    // 다시 시작해 맞는 코드를 넣으면 끝난다.
+    const again = await t.logins.start("claude");
+    await until("다시 주소", () => t.logins.get(again.id).phase === "waiting");
+    expect((await t.logins.submitCode(again.id, GOOD)).phase).toBe("verifying");
+    await t.logins.settled(again.id);
+    expect(t.logins.get(again.id)).toMatchObject({ phase: "succeeded", accountChanged: true });
+    expect(t.calls).toHaveLength(1);
+  }, 20_000);
+
   test("CLI 가 0 으로 끝났는데 띄운 하위 프로세스가 출력 관을 쥐고 남아도 결과는 같다: 남은 출력을 잠깐만 더 읽고 성공으로 끝내 적용한다", async () => {
     const t = fixture({ limitMs: { claude: 5_000 } });
     writeFileSync(join(t.dir, "claude-grandchild"), "");
@@ -271,6 +317,61 @@ describe("Claude 로그인(붙여넣기 코드)", () => {
     const t = fixture({ claudeBin: "/nonexistent/claude" });
     await expect(t.logins.start("claude")).rejects.toMatchObject({ status: 409, code: "cli_login_cli_missing" });
   });
+});
+
+describe("IAMCEO 밖에서 바꾼 계정(0.2.12)", () => {
+  test("계정을 새로 읽으면 지문을 onAccountSeen 으로 넘긴다. 그 CLI 의 로그인이 앱에서 진행 중이면 넘기지 않는다(끝나면 onLoggedIn 이 적용한다)", async () => {
+    const seen: Array<{ cli: string; identity: string }> = [];
+    const t = fixture({ onAccountSeen: (cli, identity) => { seen.push({ cli, identity }); } });
+    // 로그인 안 됨 → 됨이면 relogin 을 함께 넘긴다(같은 계정으로 다시 로그인했어도 로그인 오류로 멈춘 팀장을 다시 연다).
+    const relogins: boolean[] = [];
+    const r = fixture({ onAccountSeen: (_cli, _identity, relogin) => { relogins.push(relogin); } });
+    const loggedIn = readFileSync(join(r.dir, "claude-status.json"), "utf8");
+    writeFileSync(join(r.dir, "claude-status.json"), JSON.stringify({ loggedIn: false }));
+    await r.logins.refreshAccount("claude");
+    expect(relogins).toEqual([]);
+    writeFileSync(join(r.dir, "claude-status.json"), loggedIn);
+    await r.logins.refreshAccount("claude");
+    await r.logins.refreshAccount("claude");
+    expect(relogins).toEqual([true, false]);
+    await t.logins.refreshAccount("claude");
+    expect(seen).toHaveLength(1);
+    const first = seen[0]!.identity;
+    // 터미널에서 다른 계정으로 로그인했다.
+    writeFileSync(join(t.dir, "claude-status.json"), readFileSync(join(t.dir, "claude-status-after.json")));
+    await t.logins.refreshAccount("claude");
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toMatchObject({ cli: "claude" });
+    expect(seen[1]!.identity).not.toBe(first);
+    const started = await t.logins.start("claude");
+    await until("주소", () => t.logins.get(started.id).phase === "waiting");
+    const count = seen.length;
+    await t.logins.refreshAccount("claude");
+    expect(seen).toHaveLength(count);
+    await t.logins.cancel(started.id);
+    await t.logins.refreshAccount("claude");
+    expect(seen).toHaveLength(count + 1);
+    // Codex 도 같다.
+    await t.logins.refreshAccount("codex");
+    expect(seen.at(-1)!.cli).toBe("codex");
+    // 메일은 넘기지 않는다(지문만).
+    expect(JSON.stringify(seen)).not.toContain("@example.com");
+  }, 20_000);
+
+  test("스스로 다시 읽기: 한도·로그인 오류로 멈춘 팀장이 있으면 짧은 간격, 없으면 긴 간격으로 읽는다", async () => {
+    let urgent = false;
+    const seen: string[] = [];
+    const t = fixture({ onAccountSeen: (cli: string) => { seen.push(cli); }, accountPoll: { fastMs: 60, slowMs: 60_000, tickMs: 20, urgent: () => urgent } });
+    await until("처음 읽기", () => seen.includes("claude") && seen.includes("codex"));
+    await Bun.sleep(300);
+    expect(seen.filter(c => c === "claude")).toHaveLength(1);
+    urgent = true;
+    await until("짧은 간격", () => seen.filter(c => c === "claude").length >= 3, 5_000);
+    await t.logins.close();
+    const after = seen.length;
+    await Bun.sleep(200);
+    expect(seen).toHaveLength(after);
+  }, 20_000);
 });
 
 describe("Codex 로그인(기기 코드)", () => {

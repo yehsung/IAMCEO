@@ -77,6 +77,19 @@ export interface CoreRunnerDeps {
   /** How long a launched CLI may stay without any status report before the block is labelled start_not_ready. Default 60s. */
   startNotReadyMs?: number;
   /**
+   * 0.2.12: 상태 보고(OSC 7501)를 아직 하지 않은 채 막 띄운 Claude 를 이 수까지만 둔다(기본 CLAUDE_LAUNCH_CONCURRENCY). Claude Code 2.1.331 은 시작할 때
+   * 터미널에 OSC 7501 을 묻고 제때 답이 없으면 그 프로세스가 끝날 때까지 상태 보고를 끈다('probe: no reply to OSC 7501'). 계정·새 판 적용으로
+   * 열여섯 개를 한꺼번에 다시 열었을 때 셋이 그렇게 되어 '시작 지연'에 묶였다(11-26 라이브).
+   */
+  launchConcurrency?: number;
+  /** 0.2.12: 띄운 Claude 가 상태를 처음 보고하기를 자리를 쥔 채 기다리는 가장 긴 시간(기본 CLAUDE_LAUNCH_SETTLE_MS). */
+  launchSettleMs?: number;
+  /**
+   * 0.2.12: 자리를 기다리는 가장 긴 시간(기본 CLAUDE_LAUNCH_SLOT_WAIT_MS). 넘기면 자리 없이 띄운다: 시작은 펌프의 제한 시간(45초) 안에 끝나야 하고,
+   * 기다림이 길어 terminal.run 이 시간 초과로 끝나면 '시작 결과 모름'으로 묶이기 때문이다(줄 세우기는 최선 노력이다).
+   */
+  launchSlotWaitMs?: number;
+  /**
    * How long a just-launched CLI that has not reported yet is treated as starting rather than blocked. Default 0 (off);
    * the production assembly (createOrchestrator) turns it on. Recognized dialogs are never held back.
    */
@@ -161,6 +174,12 @@ export const GEMINI_MODE_SETTLE_MS = 10_000;
 export const GEMINI_MCP_PRIME_MS = 15_000;
 /** primeGeminiMcp 가 넣는 글. 맨 `/mcp` 는 MCP 관리 창을 연다(모델을 부르지 않는다). */
 export const GEMINI_MCP_COMMAND = "/mcp";
+/** 0.2.12: 상태를 아직 보고하지 않은 채 함께 떠 있을 수 있는 막 띄운 Claude 의 수(CoreRunnerDeps.launchConcurrency). */
+const CLAUDE_LAUNCH_CONCURRENCY = 3;
+/** 0.2.12: 띄운 Claude 의 첫 상태 보고를 자리를 쥔 채 기다리는 가장 긴 시간(CoreRunnerDeps.launchSettleMs). */
+const CLAUDE_LAUNCH_SETTLE_MS = 10_000;
+/** 0.2.12: 자리를 기다리는 가장 긴 시간(CoreRunnerDeps.launchSlotWaitMs). */
+const CLAUDE_LAUNCH_SLOT_WAIT_MS = 20_000;
 const REQUIRED_METHODS = ["terminal.run", "terminal.list", "terminal.get", "terminal.read", "terminal.send", "terminal.interrupt", "terminal.kill"];
 /** herdr-core actually sends permission, question and auth; the other words are legacy. */
 const BLOCKED_KINDS: Record<string, "permission" | "selection" | "setup"> = { permission: "permission", selection: "selection", setup: "setup", question: "selection", auth: "setup" };
@@ -375,6 +394,9 @@ export class CoreRunner implements FullRunner {
   private readonly polling = new Set<Track>();
   private readonly inputRefreshes = new Map<Track, ReturnType<typeof setTimeout>>();
   private closed = false;
+  /** 0.2.12: 상태를 아직 보고하지 않은 막 띄운 Claude 의 수와, 자리를 기다리는 띄우기(launchConcurrency). */
+  private launching = 0;
+  private readonly launchWaiters: Array<() => void> = [];
   private methods = new Set<string>();
   /** E1 나란히 모으기. 판정에는 쓰지 않는다. */
   private readonly hookShadow: HookShadow | null;
@@ -644,6 +666,8 @@ export class CoreRunner implements FullRunner {
     // 서버를 SSH 세션에서 띄웠어도 팀장이 폰 로그인(키체인, cli-login.ts)과 같은 계정을 쓰게 뺀다. SSH_AUTH_SOCK(git 의 ssh 열쇠)은 둔다.
     if (providerFor(member) === "gemini") for (const key of GEMINI_REMOTE_ENV) delete env[key];
     const nonce = providerFor(member) === "codex" ? crypto.randomUUID().replaceAll("-", "") : null;
+    // 0.2.12: Claude 는 몇 개씩만 띄운다(launchConcurrency). 자리는 첫 상태 보고가 오거나 launchSettleMs 가 지나면 놓는다.
+    const slot = providerFor(member) === "claude" ? await this.launchSlot() : null;
     let terminal: CoreTerminal;
     try { terminal = await this.call<CoreTerminal>("terminal.run", {
       argv: launch.argv, cwd: member.cwd, env, name: this.name(member), size: { cols: 160, rows: 50 },
@@ -652,10 +676,13 @@ export class CoreRunner implements FullRunner {
       no_parent: true, outlive_parent: true, no_notify: true, keep: false, rm: false, wait: false,
     }, this.sendTimeoutMs);
       if (!terminal?.address || !terminal.labels || !Array.isArray(terminal.argv) || terminal.cwd !== member.cwd || !this.owns(terminal, member) || (terminal.turn !== undefined && (!Number.isSafeInteger(terminal.turn) || terminal.turn < 0))) throw new CoreError("protocol", "Invalid terminal.run identity; creation may have occurred", true);
-    } catch (error) { if (!(error instanceof CoreError) || error.uncertain) this.unknownStarts.add(member.id); throw error; }
+    } catch (error) { slot?.(); if (!(error instanceof CoreError) || error.uncertain) this.unknownStarts.add(member.id); throw error; }
     // A timed-out run may have spawned a holder. A later start first searches
     // the stable member labels/name, rather than replaying terminal.run.
-    const track = await this.bind(member, terminal, launch.sessionId);
+    let track: Track;
+    try { track = await this.bind(member, terminal, launch.sessionId); }
+    catch (error) { slot?.(); throw error; }
+    if (slot) void this.releaseWhenReported(member.id, terminal.address, slot);
     // Antigravity CLI: 없는 id 로 이어 열면 agy 가 새 대화를 연다. 붙는 사이에 그 새 id 를 이미 알아냈으면(discoverGeminiSession) 그것을 돌려준다.
     return { sessionId: providerFor(member) === "gemini" ? track.sessionId ?? launch.sessionId : launch.sessionId, paneId: terminal.address };
   }
@@ -679,6 +706,40 @@ export class CoreRunner implements FullRunner {
       case "gemini": return this.options.geminiBin;
       default: { const unlisted: never = provider; void unlisted; return undefined; }
     }
+  }
+  /** 0.2.12: 막 띄운 Claude 의 자리 하나. 놓는 함수를 돌려준다(두 번 불러도 한 번만 놓는다). */
+  private async launchSlot(): Promise<() => void> {
+    const limit = Math.max(1, this.deps.launchConcurrency ?? CLAUDE_LAUNCH_CONCURRENCY);
+    const until = Date.now() + (this.deps.launchSlotWaitMs ?? CLAUDE_LAUNCH_SLOT_WAIT_MS);
+    while (this.launching >= limit && !this.closed) {
+      const left = until - Date.now();
+      // 오래 기다렸다: 자리 없이 띄운다(시작을 막지 않는다).
+      if (left <= 0) break;
+      await new Promise<void>(resolve => {
+        const wake = () => { clearTimeout(timer); resolve(); };
+        const timer = setTimeout(() => { const at = this.launchWaiters.indexOf(wake); if (at >= 0) this.launchWaiters.splice(at, 1); resolve(); }, left);
+        this.launchWaiters.push(wake);
+      });
+    }
+    this.launching++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.launching--;
+      this.launchWaiters.shift()?.();
+    };
+  }
+  /** 0.2.12: 그 터미널이 상태를 처음 보고하거나(또는 사라지거나) launchSettleMs 가 지나면 자리를 놓는다. */
+  private async releaseWhenReported(memberId: string, address: string, release: () => void): Promise<void> {
+    const end = Date.now() + (this.deps.launchSettleMs ?? CLAUDE_LAUNCH_SETTLE_MS);
+    try {
+      while (Date.now() < end && !this.closed) {
+        const track = this.tracks.get(memberId);
+        if (!track || track.terminal.address !== address || track.terminal.state !== "live" || track.terminal.status?.state) return;
+        await Bun.sleep(Math.min(100, this.pollMs));
+      }
+    } finally { release(); }
   }
   /** The orchestrator verified that no owned terminal appeared; a later start may create one again. */
   forgetUnknownStart(memberId: string): void { this.unknownStarts.delete(memberId); }
@@ -2644,6 +2705,7 @@ export class CoreRunner implements FullRunner {
   }
   async shutdown(): Promise<void> {
     this.closed = true;
+    for (const waiter of this.launchWaiters.splice(0)) waiter();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.configuring.clear();

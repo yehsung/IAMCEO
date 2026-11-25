@@ -82,6 +82,12 @@ export interface OrchestratorApi {
    * 0.2.10 부터 Gemini(Antigravity CLI)도 받는다(계정 세대가 CLI 마다 따로다). setupBlocked 는 Gemini 만: 로그인·첫 설정 화면에서 멈춰 그대로 둔 팀장 수.
    */
   cliLoggedIn?(cli: CliAccountCli, after: string | null, before: string | null): Promise<{ changed: boolean | null; reopenedNow: number; atNextTurn: number; setupBlocked?: number }>;
+  /** 0.2.12: 서버가 다시 읽은 계정 지문. IAMCEO 밖에서 바뀐 계정이면 떠 있는 팀장에게 적용한다(Orchestrator.cliAccountSeen). */
+  cliAccountSeen?(cli: CliAccountCli, identity: string, relogin?: boolean): Promise<unknown>;
+  /** 0.2.12: 그 CLI 에 사용 한도·로그인 오류로 멈춘 팀장이 있다(계정을 짧은 간격으로 다시 읽는다). */
+  accountUrgent?(cli: CliAccountCli): boolean;
+  /** 0.2.12: 한도 카드의 이어가기가 이어가기 전에 지금 계정을 새로 읽게 하는 길(서버를 꾸릴 때 넣는다). */
+  accountRefresh?: ((cli: CliAccountCli, waitMs?: number) => Promise<void>) | null;
   /** 0.2.11: 앱에서 대표가 CLI 를 새 판으로 올렸다(server/cli-update.ts). 떠 있는 총괄·팀장은 쉬는 때에 같은 대화로 다시 열려 새 판을 쓴다(Orchestrator.cliUpdated). */
   cliUpdated?(cli: CliProvider): Promise<{ atNextTurn: number }>;
   /** 0.2.11: 그 CLI 로 떠 있는 총괄·팀장 수와 새 판으로 다시 열기를 기다리는 수. */

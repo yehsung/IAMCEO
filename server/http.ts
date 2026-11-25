@@ -1757,8 +1757,14 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   if (!ctx.cliLogins && process.env.IAMCEO_TEST !== "1") {
     ownLogins = new CliLogins({ claudeBin: config.claudeBin, codexBin: config.codexBin, geminiBin: config.geminiBin, claudeHome: config.claudeHome, codexHome: config.codexHome,
       geminiHome: config.geminiHome ?? defaultGeminiHome(), geminiPlan: since => latestGeminiPlan(store, config.home, since),
-      runDir: join(config.home, "run"), onLoggedIn: (cli, after, before) => ctx.orch.cliLoggedIn?.(cli, after, before) ?? Promise.resolve(null) });
+      runDir: join(config.home, "run"), onLoggedIn: (cli, after, before) => ctx.orch.cliLoggedIn?.(cli, after, before) ?? Promise.resolve(null),
+      // 0.2.12: 터미널 등 IAMCEO 밖에서 바꾼 계정도 떠 있는 팀장에게 적용한다. 한도·로그인 오류로 멈춘 팀장이 있으면 1분, 아니면 30분마다 다시 읽는다
+      // (앱의 계정 화면이 열려 있을 때와 같은 빈도다. `claude auth status` 를 자주 띄우지 않는다).
+      onAccountSeen: (cli, identity, relogin) => ctx.orch.cliAccountSeen?.(cli, identity, relogin),
+      accountPoll: { fastMs: 60_000, slowMs: 30 * 60_000, urgent: cli => ctx.orch.accountUrgent?.(cli) ?? false } });
     ctx.cliLogins = ownLogins;
+    const logins = ownLogins;
+    if ("accountRefresh" in ctx.orch) ctx.orch.accountRefresh = (cli, waitMs) => logins.refreshAccount(cli, waitMs);
   }
   if (!ctx.usage && process.env.IAMCEO_TEST !== "1") {
     ownUsage = new UsageCollector({ db: store.db, home: config.home, wrap: (name, work) => monitor.run(name, work) });

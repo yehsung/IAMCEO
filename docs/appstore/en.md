@@ -73,11 +73,8 @@ AI agent,coding agent,AI team,developer,remote,approval,inbox,CLI,terminal,autom
 
 ## whatsNew
 
-What's New in 0.2.11 (up to 4,000 characters). Fixes made on the server need a Mac server on 0.2.11 or later, so each item says so.
+What's New in 0.2.12 (up to 4,000 characters). Fixes made on the server need a Mac server on 0.2.12 or later, so each item says so.
 
 ```text
-• You can choose a theme. In Settings › General › This device, pick one of five themes (Default, Frosted Glass, Workbench, Marshmallow, High Contrast) and a brightness; it changes right away and is saved on this iPhone only. Default looks the same as before.
-• When a new version of an AI tool on your Mac (Claude Code, Codex, Antigravity CLI) comes out, a strip at the top of the app and an iPhone notification tell you, and one tap updates it. Running staff reopen the same conversation when idle to use the new version. Requires Mac server 0.2.11 or later.
-• You can turn off "New AI tool versions" notifications in Settings › Notifications. Requires Mac server 0.2.11 or later.
-• Staff status and approval prompts are read correctly on the new Claude Code 2.1.331, Codex 0.172.0 and Antigravity CLI 1.5.16. Requires Mac server 0.2.11 or later.
+• Fixed the app freezing for seconds when opening a file. Long file lists and long files now draw much more lightly, and they look the same.
 ```

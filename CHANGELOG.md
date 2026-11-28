@@ -7,6 +7,13 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.2.12 — 2026-11-29
+
+- **iPhone에서 자료를 열 때 앱 전체가 몇 초씩 멈추던 것을 고쳤습니다.** 기본 테마의 유리 카드 테두리 빛을 카드 넓이만큼 칠하고 있어서, 자료가 수백 개인 프로젝트의 자료 목록과 긴 자료 화면은 다시 그릴 때마다 앱이 굳었습니다. 이제 테두리 둘레만 칠합니다. 모양은 같고, Mac 앱도 함께 가벼워집니다.
+- **IAMCEO 밖(터미널)에서 Claude·Codex 계정을 바꿔도 팀장에게 적용됩니다.** 서버가 계정을 다시 읽을 때마다(1분·30분마다, 앱 새로 고침, 사용 한도 카드의 '이어가기') 마지막으로 적용한 계정과 견주어, 다르면 떠 있는 팀장을 같은 대화로 새 계정에 다시 엽니다.
+- Claude Code 2.1.331 에서 앱의 'AI 계정' 로그인이 '불러오는 중'에 멈추던 것을 고쳤습니다(2.1.331 이 로그인 주소를 새 모양으로 찍습니다).
+- 팀장을 한꺼번에 여럿 다시 열 때 Claude Code 2.1.331 이 상태 보고를 꺼 버려 '시작 지연'으로 남던 것을 고쳤습니다. 상태를 아직 알리지 않은 막 띄운 Claude 는 세 개까지만 둡니다.
+
 ### 0.2.11 — 2026-11-25
 
 - **테마를 고를 수 있습니다.** 설정 › 일반 › 이 기기에서 기본·서리 유리·작업대·말랑·또렷 다섯 테마와 밝기(테마 기본·시스템 따라가기·밝게·어둡게)를 고릅니다. 고르면 그 자리에서 바뀌고, 이 기기에만 저장됩니다(Mac·iPhone 따로). 기본은 지금까지와 같은 모양입니다. 서리 유리는 비치는 유리 사이드바와 그림자 있는 카드, 작업대는 촘촘한 간격과 말풍선 없이 줄로 쌓는 대화, 말랑은 둥근 글꼴과 분홍·민트 말풍선, 또렷은 17pt 큰 글자와 각진 2pt 테두리(글자 대비 7:1 이상)입니다. 어느 테마도 글자 크기·줄 높이·간격이 기본보다 작아지지 않고, 상태 색(일하는 중·내 답 기다림·승인 창 앞·오류·잠듦)은 모든 테마·밝기에서 같은 뜻으로 구별됩니다. 터미널 화면은 CLI 출력 색에 맞춰 늘 어둡게 둡니다. 손쉬운 사용의 '투명도 줄이기'를 켜면 유리 대신 단색 판으로 그립니다.
@@ -213,6 +220,13 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - 첫 공개. 내 Mac에서 서버를 켜고 브라우저로 Claude Code 세션 여럿을 총괄과 팀으로 부립니다. 홈·결재함·팀·대화·자료 다섯 화면. Claude Code 전용, AGPL-3.0-only.
 
 ## English
+
+### 0.2.12 — 2026-11-29
+
+- **Fixed the iPhone app freezing for seconds when opening a file.** The Default theme's glass card rim light was painted over the whole card area, so the file list of a project with hundreds of files and long files froze the app every time they were redrawn. Now only the area around the rim is painted. It looks the same, and the Mac app gets lighter too.
+- **Switching the Claude or Codex account outside IAMCEO (in Terminal) now reaches running staff.** Whenever the server reads the accounts again (every 1 and 30 minutes, an app refresh, "Continue" on a usage-limit card) it compares them with the account last applied and, if they differ, reopens running staff in the same conversation with the new account.
+- Fixed the "AI accounts" sign-in in the app hanging on "Loading" with Claude Code 2.1.331 (it prints the sign-in address in a new form).
+- Fixed staff staying at "Slow to start" when many were reopened at once: Claude Code 2.1.331 turns its status reports off then. At most three newly started Claude sessions that have not reported a status yet are kept at a time.
 
 ### 0.2.11 — 2026-11-25
 

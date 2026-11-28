@@ -281,28 +281,104 @@ struct CardGlassFill<S: InsettableShape>: View {
 
 /// Web `.glass::before`: a 1.25pt rim lit from the top left (white .95 → .42 → 0), a softer left light, an ice/lilac
 /// glow at the bottom right, over a 7% white base ring.
+///
+/// 0.2.12: 빛 세 줄(방사형 그라데이션)은 SwiftUI 가 CPU 로 칠한다(Core Graphics 셰이딩). 테두리 선만 칠하는 것이 아니라 선을 감싼
+/// 사각형 전체를 칠해서, 값이 카드 **넓이**에 비례했다. 자료 573개가 한 카드에 든 iPhone 자료 목록(높이 수만 pt)은 다시 그릴 때마다
+/// 앱을 1.5초(Mac 칩의 시뮬레이터)씩 멈췄다(11-28 대표 '자료를 누르면 앱 전체가 굳는다'). 그래서 키 큰 카드는 테두리를 위·아래 띠와
+/// 왼쪽·오른쪽 가는 줄 네 조각으로 나눠 그린다. 빛은 조각마다 카드 전체에 맞춘 그대로라 모양은 같고, 칠하는 넓이만 테두리 둘레로 준다.
 struct CardRim<S: InsettableShape>: View {
     let shape: S
     var width: CGFloat = 1.25
     var body: some View {
         ZStack {
             shape.strokeBorder(CE.wash.opacity(0.07), lineWidth: width)
-            shape.strokeBorder(EllipticalGradient(stops: [
+            GeometryReader { proxy in
+                let size = proxy.size
+                if size.height <= CardRimLights.wholeHeight {
+                    CardRimLights.lights(RimOutline(shape: shape, width: width, card: size, origin: .zero), in: CGRect(origin: .zero, size: size))
+                } else {
+                    let pieces = CardRimLights.pieces(size, width: width)
+                    ZStack(alignment: .topLeading) {
+                        ForEach(pieces.indices, id: \.self) { index in
+                            let piece = pieces[index]
+                            CardRimLights.lights(RimOutline(shape: shape, width: width, card: size, origin: piece.origin),
+                                                 in: CGRect(origin: CGPoint(x: -piece.minX, y: -piece.minY), size: size))
+                                .frame(width: piece.width, height: piece.height)
+                                .offset(x: piece.minX, y: piece.minY)
+                        }
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The rim's three lights and how a tall card's rim is cut into pieces.
+@MainActor enum CardRimLights {
+    /// 이 높이(pt)까지의 카드는 테두리를 한 번에 그린다(보통 카드: 홈·결재 카드). 넘으면 네 조각으로 나눈다.
+    static let wholeHeight: CGFloat = 240
+    /// 위·아래 띠의 높이(pt). 모서리 둥글기(카드 22)보다 넉넉하게, 정수라 띠 경계가 화소에 맞는다.
+    static let band: CGFloat = 40
+
+    /// Top band, bottom band, and a thin left and right strip between them, in the card's coordinates.
+    /// Together they cover the whole rim (the strips are a line wide plus a point for its smoothing).
+    static func pieces(_ size: CGSize, width: CGFloat) -> [CGRect] {
+        let band = min(Self.band, size.height / 2)
+        let edge = min(ceil(width) + 1, size.width / 2)
+        let middle = max(0, size.height - band * 2)
+        return [
+            CGRect(x: 0, y: 0, width: size.width, height: band),
+            CGRect(x: 0, y: size.height - band, width: size.width, height: band),
+            CGRect(x: 0, y: band, width: edge, height: middle),
+            CGRect(x: size.width - edge, y: band, width: edge, height: middle),
+        ]
+    }
+
+    /// `rim` is the rim's outline cut to the view it is drawn in; `frame` is the card, in that view's coordinates, the
+    /// lights are fitted to (the gradients' unit space, as `strokeBorder` fitted them to the card before).
+    static func lights<P: Shape>(_ rim: P, in frame: CGRect) -> some View {
+        ZStack {
+            rim.fill(EllipticalGradient(stops: [
                 .init(color: CE.ice.opacity(0.34), location: 0),
                 .init(color: Color(red: 196 / 255, green: 168 / 255, blue: 1).opacity(0.16), location: 0.38),
                 .init(color: CE.wash.opacity(0), location: 0.68),
-            ], center: .bottomTrailing, startRadiusFraction: 0, endRadiusFraction: 0.56), lineWidth: width)
-            shape.strokeBorder(EllipticalGradient(stops: [
+            ], center: .bottomTrailing, startRadiusFraction: 0, endRadiusFraction: 0.56).in(frame))
+            rim.fill(EllipticalGradient(stops: [
                 .init(color: CE.wash.opacity(0.6), location: 0),
                 .init(color: CE.wash.opacity(0), location: 0.62),
-            ], center: UnitPoint(x: 0, y: 0.12), startRadiusFraction: 0, endRadiusFraction: 0.49), lineWidth: width)
-            shape.strokeBorder(EllipticalGradient(stops: [
+            ], center: UnitPoint(x: 0, y: 0.12), startRadiusFraction: 0, endRadiusFraction: 0.49).in(frame))
+            rim.fill(EllipticalGradient(stops: [
                 .init(color: CE.wash.opacity(0.95), location: 0),
                 .init(color: CE.wash.opacity(0.42), location: 0.34),
                 .init(color: CE.wash.opacity(0), location: 0.68),
-            ], center: UnitPoint(x: 0.34, y: 0), startRadiusFraction: 0, endRadiusFraction: 0.6), lineWidth: width)
+            ], center: UnitPoint(x: 0.34, y: 0), startRadiusFraction: 0, endRadiusFraction: 0.6).in(frame))
         }
-        .allowsHitTesting(false)
+    }
+}
+
+/// The band `strokeBorder` draws (the card's outline inset by half the line, stroked), for a card of size `card` whose
+/// point `origin` sits at this view's top left, cut to this view. A piece of a tall card then shades only its own area.
+struct RimOutline<S: InsettableShape>: Shape {
+    let shape: S
+    let width: CGFloat
+    let card: CGSize
+    let origin: CGPoint
+    /// A band at the card's top or bottom is cut from a short card of the same width laid at that end: its corners
+    /// and edges there are the same, and the numbers stay small (cut from a 50,000pt card, the bottom corners came
+    /// out a hair off).
+    static var endCard: CGFloat { 320 }
+
+    func path(in rect: CGRect) -> Path {
+        var cardRect = CGRect(x: rect.minX - origin.x, y: rect.minY - origin.y, width: card.width, height: card.height)
+        if cardRect == rect { return shape.inset(by: width / 2).path(in: rect).strokedPath(StrokeStyle(lineWidth: width)) }
+        let short = Self.endCard
+        if card.height > short, rect.height <= short / 2 {
+            if origin.y <= 0 { cardRect.size.height = short }
+            else if origin.y + rect.height >= card.height { cardRect = CGRect(x: cardRect.minX, y: rect.maxY - short, width: card.width, height: short) }
+        }
+        let band = shape.inset(by: width / 2).path(in: cardRect).strokedPath(StrokeStyle(lineWidth: width))
+        return band.intersection(Path(rect))
     }
 }
 

@@ -222,7 +222,9 @@ async function worker(t: CoreEnv, first = "첫 일 @fake:post=첫일끝"): Promi
 async function atWork(t: CoreEnv, w: Member, text = "가짜 조사를 뒤에서 돌리고 보고하세요"): Promise<{ path: string; runId: string }> {
   const before = lastRun(t, w.id)?.runId;
   await t.orch.assign(t.project.id, w.handle, { text: `${text} @fake:hold` });
-  const run = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && r.phase === "running" && r.lastProgressAt && t.member(w.id).status === "working" ? r : null; });
+  // 가짜 Claude 가 그 턴의 줄(도구 호출·답)을 다 쓰고 멈출 때까지 기다린다(held). 아니면 부하가 걸렸을 때 @fake:post 의 답 줄이
+  // 시험이 덧붙이는 턴 끝 뒤에 붙어, 서버는 (옳게) 팀장이 다시 일한다고 본다(0.2.12 출시 CI 에서 두 번 연속 떨어졌다).
+  const run = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && r.phase === "running" && r.lastProgressAt && t.member(w.id).status === "working" && t.core.held(w.id) ? r : null; });
   return { path: transcript(t, w), runId: run.runId };
 }
 

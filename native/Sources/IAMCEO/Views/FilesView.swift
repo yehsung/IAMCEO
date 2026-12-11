@@ -1135,6 +1135,7 @@ private struct FileReaderContent: View {
         let text = markdownBody
         if !text.isEmpty {
             MarkdownText(text: text)
+                .environment(\.localFileAuthor, file.memberId)
                 .padding(.top, CESpace.l)
                 .overlay(alignment: .top) { Rectangle().fill(CE.line).frame(height: 1) }
                 .padding(.top, 6)

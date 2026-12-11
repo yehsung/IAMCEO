@@ -31,13 +31,23 @@ export function checkLocalImportPath(path: string, userHome = homedir(), protect
 const localFileFS = { closeSync, fstatSync, openSync, readSync, realpathSync, statSync };
 export type LocalFileFS = typeof localFileFS;
 
-/** Resolve only project/member working directories; inspect both the named path and its real target. */
-export function readLocalFile(store: Store, projectId: string, input: string, userHome = homedir(), protectedRoots: readonly string[] = [], fs: LocalFileFS = localFileFS): LocalFile {
-  const { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } = fs;
+/** 상대 경로를 찾을 폴더의 순서. 기본은 프로젝트 cwd → 같은 프로젝트 팀장들의 cwd.
+ *  memberId(0.2.13)는 그 글을 쓴 팀장의 힌트다. 이 프로젝트의 팀장일 때만 그 cwd 를 맨 앞으로 옮긴다.
+ *  폴더를 더하지 않고 순서만 바꾸므로 열 수 있는 범위는 그대로다. 모르는 id·다른 프로젝트의 팀장은 힌트가 없던 것처럼 둔다. */
+export function localFileRoots(store: Store, projectId: string, memberId?: string): string[] {
   const project = store.requireProject(projectId);
+  const members = store.listMembers(projectId);
+  const hinted = memberId ? members.find(m => m.id === memberId)?.cwd : undefined;
+  return [...new Set([...(hinted ? [hinted] : []), project.cwd, ...members.map(m => m.cwd)])];
+}
+
+/** Resolve only project/member working directories; inspect both the named path and its real target. */
+export function readLocalFile(store: Store, projectId: string, input: string, userHome = homedir(), protectedRoots: readonly string[] = [], fs: LocalFileFS = localFileFS, memberId?: string): LocalFile {
+  const { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } = fs;
+  store.requireProject(projectId);
   if (!input.trim() || input.includes("\0") || input.length > 8192) throw new ApiError(400, "파일 경로가 올바르지 않습니다", "local_file_invalid_path");
   const home = realpathSync(userHome);
-  const paths = input.startsWith("~/") ? [resolve(home, input.slice(2))] : isAbsolute(input) ? [resolve(input)] : [project.cwd, ...store.listMembers(projectId).map(m => m.cwd)].map(cwd => resolve(cwd, input));
+  const paths = input.startsWith("~/") ? [resolve(home, input.slice(2))] : isAbsolute(input) ? [resolve(input)] : localFileRoots(store, projectId, memberId).map(cwd => resolve(cwd, input));
   for (const path of [...new Set(paths)]) {
     checkPath(home, path, protectedRoots);
     let real: string;

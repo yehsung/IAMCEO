@@ -38,6 +38,43 @@ test("absolute, tilde, project-relative and member-relative paths; project takes
   expect((await get("~/home.json")).status).toBe(200);
 });
 
+test("member hint (0.2.13) looks in the author's folder first without widening what can be opened", async () => {
+  const lead = f.store.createMember({ projectId: id, handle: "pay", name: "결제 연동", kind: "worker", cwd: join(f.home, "project-w2") });
+  const second = f.store.createMember({ projectId: id, handle: "home", name: "홈 화면", kind: "worker", cwd: join(f.home, "project-w3") });
+  const otherCwd = join(f.home, "other-project"), outsiderCwd = join(f.home, "outsider");
+  const other = f.store.createProject({ name: "다른 프로젝트", cwd: otherCwd });
+  const outsider = f.store.createMember({ projectId: other.id, handle: "outsider", name: "다른 팀장", kind: "worker", cwd: outsiderCwd });
+  for (const [root, text] of [[cwd, "main 판"], [lead.cwd, "작업본 판"], [second.cwd, "홈 작업본 판"], [otherCwd, "다른 프로젝트"], [outsiderCwd, "남의 작업본"]] as const) {
+    mkdirSync(join(root, "src"), { recursive: true }); writeFileSync(join(root, "src", "pay.ts"), text);
+  }
+  writeFileSync(join(outsiderCwd, "only-outsider.md"), "남의 폴더에만 있음");
+  writeFileSync(join(lead.cwd, ".env"), "fixture-only secret");
+  const read = (path: string, member?: string) =>
+    f.request(endpoint() + "/local-file?path=" + encodeURIComponent(path) + (member === undefined ? "" : "&member=" + encodeURIComponent(member)));
+  const content = async (path: string, member?: string) => { const response = await read(path, member); expect(response.status, `${path} ${member}`).toBe(200); return (await response.json()).content; };
+  // 힌트가 없으면 예전처럼 프로젝트 폴더가 먼저다(옛 앱).
+  expect(await content("src/pay.ts")).toBe("main 판");
+  // 그 글을 쓴 팀장의 폴더에서 먼저 찾는다.
+  expect(await content("src/pay.ts", lead.id)).toBe("작업본 판");
+  expect(await content("src/pay.ts", second.id)).toBe("홈 작업본 판");
+  expect((await (await read("src/pay.ts", lead.id)).json()).path).toBe(join(lead.cwd, "src", "pay.ts"));
+  // 그 팀장 폴더에 없으면 프로젝트 → 다른 팀장 순으로 예전처럼 찾는다.
+  expect(await content("대본.md", lead.id)).toContain("복사할 내용");
+  expect(await content("worker.txt", lead.id)).toBe("프로젝트 우선");
+  // 모르는 id, 빈 값, 다른 프로젝트의 팀장은 힌트가 없던 것과 같다. 남의 폴더를 열 수 있게 되지 않는다.
+  for (const member of ["m-unknown", "", outsider.id, "x".repeat(5000)]) expect(await content("src/pay.ts", member)).toBe("main 판");
+  const leaked = await read("only-outsider.md", outsider.id);
+  expect(leaked.status).toBe(404); expect((await leaked.json()).code).toBe("LOCAL_FILE_NOT_FOUND");
+  // 절대 경로·~/ 경로는 힌트와 무관하다.
+  expect(await content(join(cwd, "src", "pay.ts"), lead.id)).toBe("main 판");
+  expect(await content("~/project/src/pay.ts", lead.id)).toBe("main 판");
+  // 비밀 경로 검사는 힌트로 연 폴더에도 그대로다.
+  expect((await read(".env", lead.id)).status).toBe(403);
+  // 이 서버가 모르는 다른 인자(앱이 링크에 실을 수 있는 것)는 무시한다.
+  const extra = await f.request(endpoint() + "/local-file?path=src%2Fpay.ts&member=" + encodeURIComponent(lead.id) + "&line=12&col=3");
+  expect(extra.status).toBe(200); expect((await extra.json()).content).toBe("작업본 판");
+});
+
 test("missing, directories, outside-home, symlink escapes and sensitive aliases fail with Korean reasons", async () => {
   writeFileSync(join(f.root, "outside.txt"), "outside");
   symlinkSync(join(f.root, "outside.txt"), join(cwd, "escape.txt"));

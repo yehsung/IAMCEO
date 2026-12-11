@@ -18,7 +18,7 @@ struct AppShell: View {
     @State private var pairingAlert: PairingRequest?
     #endif
     #if DEBUG
-    /// `--sheet localfile:md|code|image|other`: the chat file-path preview with sample content (review hook).
+    /// `--sheet localfile:md|code|code-line|image|other`: the chat file-path preview with sample content (review hook).
     @State private var localFileSample: LocalFileSample?
     #endif
     #if DEBUG && os(iOS)
@@ -76,7 +76,7 @@ struct AppShell: View {
         #endif
         #if DEBUG
         .sheet(item: $localFileSample) { sample in
-            LocalFileView(path: sample.path, projectID: store.selectedProjectID ?? "", sample: sample.preview)
+            LocalFileView(path: sample.path, projectID: store.selectedProjectID ?? "", line: sample.line, sample: sample.preview)
         }
         #endif
         .sheet(isPresented: $router.showNewProject) { NewProjectView() }

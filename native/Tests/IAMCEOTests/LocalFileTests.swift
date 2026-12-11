@@ -105,6 +105,131 @@ final class LocalFileTests: XCTestCase {
         XCTAssertEqual(LocalFileLinks.path(try XCTUnwrap(LocalFileLinks.url(path))), path)
         XCTAssertNil(LocalFileLinks.path(try XCTUnwrap(URL(string: "https://example.com/?path=a.md"))))
     }
+    // MARK: 0.2.13 '파일:줄' 링크(run-verify-9)
+
+    func testFileLineTargetsNeedAPathWithAnExtensionAndRejectTimesRatiosAndSchemes() {
+        let accepted: [(String, String, Int?)] = [
+            ("server/http.ts:120", "server/http.ts", 120), ("native/Sources/IAMCEO/Views/ChatView.swift:842", "native/Sources/IAMCEO/Views/ChatView.swift", 842),
+            ("ChatView.swift:842:7", "ChatView.swift", 842), ("/Users/test/a.md:3", "/Users/test/a.md", 3), ("~/docs/plan.md:12:1", "~/docs/plan.md", 12),
+            ("./scripts/check.sh:9", "./scripts/check.sh", 9), ("src/pay.ts", "src/pay.ts", nil), ("docs/spec.md", "docs/spec.md", nil),
+        ]
+        for (value, path, line) in accepted {
+            let target = LocalFileLinks.target(value)
+            XCTAssertEqual(target?.path, path, value); XCTAssertEqual(target?.line, line, value)
+        }
+        for value in ["12:30", "16:9", "a:b", "오전 10:30", "localhost:3000", "127.0.0.1:8080", "http://example.com:80/a.ts", "https://host/a.ts:12",
+                      "mailto:a@b.md", "x.ts:0", "x.ts:012", "x.ts:", "x.ts:a", "1.5/2.0:3", "src/:3", "src/views:12", "Makefile:12", "a:b.md:3",
+                      "docs/a.md:12-20", "docs/a.md:12:345678", "v1.2:3", "e.g.:1", "note:3"] {
+            XCTAssertNil(LocalFileLinks.target(value)?.line, value)
+            XCTAssertFalse(LocalFileLinks.target(value) != nil && value.contains(":"), value)
+        }
+    }
+
+    func testFileLineLinksCarryTheLineInProseAndCodeAndLeaveOtherTextAlone() throws {
+        let result = markdownInline("고친 곳: server/http.ts:120, native/Sources/IAMCEO/Views/ChatView.swift:842 그리고 `src/pay.ts:7:3`. 회의는 12:30, 비율 16:9, a:b")
+        let links = result.runs.compactMap { run in run.link.flatMap { url in LocalFileLinks.path(url).map { ($0, LocalFileLinks.line(url), String(result[run.range].characters)) } } }
+        XCTAssertEqual(links.map(\.0), ["server/http.ts", "native/Sources/IAMCEO/Views/ChatView.swift", "src/pay.ts"])
+        XCTAssertEqual(links.map(\.1), [120, 842, 7])
+        // 밑줄은 줄 번호까지 덮는다(누른 글 그대로).
+        XCTAssertEqual(links.map(\.2), ["server/http.ts:120", "native/Sources/IAMCEO/Views/ChatView.swift:842", "src/pay.ts:7:3"])
+        XCTAssertEqual(String(result.characters), "고친 곳: server/http.ts:120, native/Sources/IAMCEO/Views/ChatView.swift:842 그리고 src/pay.ts:7:3. 회의는 12:30, 비율 16:9, a:b")
+        for text in ["http://localhost:3000/a.ts", "https://example.com/docs/a.md:12", "`https://host/a.ts:12`", "localhost:8080", "10:30~11:00", "`12:30`", "버전 v1.2:3"] {
+            XCTAssertTrue(markdownInline(text).runs.allSatisfy { $0.link.flatMap(LocalFileLinks.path) == nil }, text)
+        }
+        // 컴파일러 출력처럼 줄 뒤의 ':' 하나는 링크에서 빠진다. 줄이 없는 경로 뒤의 ':' 는 예전처럼 링크가 되지 않는다.
+        let compiler = markdownInline("server/http.ts:120:5: error: 형식이 맞지 않습니다. docs/spec.md: 참고")
+        XCTAssertEqual(compiler.runs.compactMap { run in run.link.flatMap(LocalFileLinks.path).map { _ in String(compiler[run.range].characters) } }, ["server/http.ts:120:5"])
+        XCTAssertEqual(compiler.runs.compactMap { $0.link.flatMap(LocalFileLinks.line) }, [120])
+        // 예전 경로 링크는 줄이 없다.
+        let plain = markdownInline("docs/spec.md")
+        XCTAssertEqual(plain.runs.compactMap { $0.link.flatMap(LocalFileLinks.line) }, [])
+    }
+
+    func testLineLinkRoundTripAndOldLinksHaveNoLine() throws {
+        let url = try XCTUnwrap(LocalFileLinks.url("~/대본 폴더/a #1&b?.md", line: 42))
+        XCTAssertEqual(LocalFileLinks.path(url), "~/대본 폴더/a #1&b?.md")
+        XCTAssertEqual(LocalFileLinks.line(url), 42)
+        XCTAssertNil(LocalFileLinks.line(try XCTUnwrap(LocalFileLinks.url("a.md"))))
+        XCTAssertNil(LocalFileLinks.line(try XCTUnwrap(URL(string: "iamceo-local-file://preview?path=a.md&line=0"))))
+        XCTAssertNil(LocalFileLinks.line(try XCTUnwrap(URL(string: "iamceo-local-file://preview?path=a.md&line=x"))))
+        XCTAssertNil(LocalFileLinks.line(try XCTUnwrap(URL(string: "https://example.com/?path=a.md&line=3"))))
+    }
+
+    /// 강조할 줄은 따로 한 조각이 되고, 그린 줄 수와 순서는 줄이 없을 때와 같다(큰 파일의 한도도 같다).
+    func testFocusedLineIsItsOwnChunkWithoutChangingWhatIsDrawn() {
+        let lines = (1...450).map { "line \($0)" }
+        let text = lines.joined(separator: "\n") + "\n"
+        let plain = LocalTextPreview(code: text)
+        for focus in [1, 2, 199, 200, 201, 250, 400, 450] {
+            let model = LocalTextPreview(code: text, focus: focus)
+            XCTAssertEqual(model.chunks.joined(separator: "\n"), plain.chunks.joined(separator: "\n"), "\(focus)")
+            let index = try! XCTUnwrap(model.focusChunk, "\(focus)")
+            XCTAssertEqual(model.chunks[index], "line \(focus)")
+            XCTAssertEqual(model.chunks.reduce(0) { $0 + $1.components(separatedBy: "\n").count }, 451, "\(focus)")
+            XCTAssertFalse(model.focusMissing); XCTAssertFalse(model.focusPastLimit)
+            XCTAssertTrue(model.chunks.allSatisfy { $0.components(separatedBy: "\n").count <= LocalTextPreview.chunkLines })
+        }
+        XCTAssertNil(plain.focusChunk); XCTAssertNil(plain.focus)
+        // 빈 줄도 제 높이를 지킨다.
+        let blank = LocalTextPreview(code: "a\n\nb", focus: 2)
+        XCTAssertEqual(blank.chunks, ["a", " ", "b"]); XCTAssertEqual(blank.focusChunk, 1)
+        // 파일보다 큰 줄, 0, 한도 밖의 줄은 강조하지 않고 까닭을 가른다.
+        let short = LocalTextPreview(code: "a\nb\n", focus: 3)
+        XCTAssertNil(short.focusChunk); XCTAssertTrue(short.focusMissing); XCTAssertFalse(short.focusPastLimit)
+        XCTAssertNil(LocalTextPreview(code: "a", focus: 0).focusChunk)
+        let big = LocalTextPreview(code: String(repeating: "x\n", count: LocalTextPreview.lineLimit + 10), focus: LocalTextPreview.lineLimit + 1)
+        XCTAssertNil(big.focusChunk); XCTAssertTrue(big.focusPastLimit); XCTAssertFalse(big.focusMissing)
+        let last = LocalTextPreview(code: String(repeating: "x\n", count: LocalTextPreview.lineLimit + 10), focus: LocalTextPreview.lineLimit)
+        XCTAssertEqual(last.focusChunk.map { last.chunks[$0] }, "x")
+        XCTAssertEqual(last.chunks.reduce(0) { $0 + $1.components(separatedBy: "\n").count }, LocalTextPreview.lineLimit)
+    }
+
+    /// 0.2.13(isolation-git-2 e): 팀장 힌트는 있을 때만 싣는다(없으면 예전 요청 그대로).
+    func testPreviewAPISendsTheAuthorOnlyWhenKnown() async throws {
+        let fixture = try IsolatedTestNetwork { _ in
+            IsolatedTestHTTPReply(data: Data(#"{"kind":"text","name":"pay.ts","path":"/w2/src/pay.ts","size":1,"modifiedAt":"2026-12-01T00:00:00Z","mime":"text/plain","content":"x"}"#.utf8))
+        }
+        let api = fixture.makeAPIClient()
+        _ = try await api.localFile(projectID: "p", path: "src/pay.ts")
+        _ = try await api.localFile(projectID: "p", path: "src/pay.ts", member: "m 1&2")
+        let queries = fixture.requests.map { URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems ?? [] }
+        XCTAssertEqual(queries[0], [URLQueryItem(name: "path", value: "src/pay.ts")])
+        XCTAssertEqual(queries[1], [URLQueryItem(name: "path", value: "src/pay.ts"), URLQueryItem(name: "member", value: "m 1&2")])
+        await fixture.close()
+    }
+
+    #if os(macOS)
+    /// 에디터 URL: VS Code 계열은 <스킴>://file<절대 경로>:<줄>:<칸>, Zed 도 같다. Xcode 는 URL 이 없다(xed).
+    func testEditorURLsCarryTheAbsolutePathAndLine() throws {
+        XCTAssertEqual(ExternalEditor.vscode.fileURL(path: "/Users/test/app/server/http.ts", line: 120)?.absoluteString, "vscode://file/Users/test/app/server/http.ts:120:1")
+        XCTAssertEqual(ExternalEditor.cursor.fileURL(path: "/Users/test/a.md", line: nil)?.absoluteString, "cursor://file/Users/test/a.md")
+        XCTAssertEqual(ExternalEditor.windsurf.fileURL(path: "/a.ts", line: 3)?.absoluteString, "windsurf://file/a.ts:3:1")
+        XCTAssertEqual(ExternalEditor.zed.fileURL(path: "/a.ts", line: 3)?.absoluteString, "zed://file/a.ts:3:1")
+        let spaced = try XCTUnwrap(ExternalEditor.vscode.fileURL(path: "/Users/test/대본 폴더/a#1.md", line: 2))
+        XCTAssertEqual(spaced.scheme, "vscode"); XCTAssertEqual(spaced.host, "file")
+        XCTAssertEqual(URLComponents(url: spaced, resolvingAgainstBaseURL: false)?.path, "/Users/test/대본 폴더/a#1.md:2:1")
+        XCTAssertFalse(spaced.absoluteString.contains(" ")); XCTAssertFalse(spaced.absoluteString.contains("#"))
+        XCTAssertNil(ExternalEditor.xcode.fileURL(path: "/a.swift", line: 1))
+        XCTAssertNil(ExternalEditor.vscode.fileURL(path: "relative/a.ts", line: 1))
+        XCTAssertEqual(Set(ExternalEditor.allCases.map(\.bundleID)).count, ExternalEditor.allCases.count)
+    }
+
+    /// '열 때 쓸 에디터'는 이 기기의 UserDefaults 에만 남고, 기본값(nil)은 Finder·기본 앱이다.
+    @MainActor func testEditorChoiceIsStoredOnThisDeviceOnly() throws {
+        let name = "iamceo.editor.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertNil(EditorPreference(defaults: defaults).choice)
+        EditorPreference(defaults: defaults).select(.cursor)
+        XCTAssertEqual(defaults.string(forKey: EditorPreference.key), "cursor")
+        XCTAssertEqual(EditorPreference(defaults: defaults).choice, .cursor)
+        EditorPreference(defaults: defaults).select(nil)
+        XCTAssertNil(defaults.object(forKey: EditorPreference.key))
+        defaults.set("unknown-editor", forKey: EditorPreference.key)
+        XCTAssertNil(EditorPreference(defaults: defaults).choice)
+    }
+    #endif
+
     func testPreviewAPIEncodesPathAndUsesAuthenticatedImageBytes() async throws {
         let metadata = Data(#"{"kind":"image","name":"영상.png","path":"/fixture/영상.png","size":3,"modifiedAt":"2026-11-08T00:00:00Z","mime":"image/png"}"#.utf8).base64EncodedString()
         let fixture = try IsolatedTestNetwork { request in

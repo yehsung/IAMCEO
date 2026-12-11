@@ -7628,6 +7628,215 @@
         }
       }
     },
+    "%@에서 열지 못해 기본 앱으로 열었습니다" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't open it in %@, so it opened in the default app"
+          }
+        }
+      }
+    },
+    "%@에서 열기" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in %@"
+          }
+        }
+      }
+    },
+    "%lld번째 줄에서 엽니다" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens at line %lld"
+          }
+        }
+      }
+    },
+    "이 파일을 엽니다" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens this file"
+          }
+        }
+      }
+    },
+    "이 파일에는 %lld번째 줄이 없습니다" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file has no line %lld"
+          }
+        }
+      }
+    },
+    "%lld번째 줄은 미리보기 범위 밖입니다" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Line %lld is beyond the preview"
+          }
+        }
+      }
+    },
+    "이 Mac에서 폴더를 엽니다" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the folder on this Mac"
+          }
+        }
+      }
+    },
+    "%@ 폴더 열기" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the folder of %@"
+          }
+        }
+      }
+    },
+    "폴더 열기" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Folder"
+          }
+        }
+      }
+    },
+    "폴더를 열지 못했습니다" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't open the folder"
+          }
+        }
+      }
+    },
+    "Finder에서 열기" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Finder"
+          }
+        }
+      }
+    },
+    "이 Mac에서 %@ 앱을 찾지 못했습니다" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't find %@ on this Mac"
+          }
+        }
+      }
+    },
+    "이 Mac에 그 폴더가 없습니다: %@" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That folder isn't on this Mac: %@"
+          }
+        }
+      }
+    },
+    "다시 시도하거나 Finder에서 열어 주세요." : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again, or open it in Finder."
+          }
+        }
+      }
+    },
+    "열 때 쓸 에디터" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editor to open with"
+          }
+        }
+      }
+    },
+    "Finder·기본 앱" : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finder / default app"
+          }
+        }
+      }
+    },
+    "이 Mac에서 %@ 앱을 찾지 못해 기본 앱으로 엽니다." : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn't on this Mac, so files open in the default app."
+          }
+        }
+      }
+    },
+    "이 Mac에 고를 수 있는 에디터가 없어 Finder·기본 앱으로 엽니다." : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No supported editor is on this Mac, so Finder and the default app are used."
+          }
+        }
+      }
+    },
+    "파일과 폴더를 이 에디터로 엽니다. 서버가 이 Mac일 때만 쓰며, 이 기기에만 저장됩니다." : {
+      "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens files and folders in this editor when the server is this Mac. Saved on this device only."
+          }
+        }
+      }
+    },
     "미완료" : {
       "localizations" : {
         "en" : {

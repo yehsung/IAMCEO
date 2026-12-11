@@ -18,6 +18,7 @@ import { Bus } from "../server/bus.ts";
 import { Store } from "../server/store.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
 import { USAGE_RESUME_TEXT, usageLimitMenu } from "../server/api-outage.ts";
+import { accountChooseScreen, accountConfirmScreen, idleAfterAccountScreen } from "./fixtures/claude-account-switch.ts";
 import { claudeFolderTrust, codexFolderTrust } from "../server/runner/core-approval.ts";
 import { wrappedTrustScreens } from "./fixtures/folder-trust-160.ts";
 import { rejection, thrower } from "./fixtures/settle.ts";
@@ -78,6 +79,62 @@ afterEach(async () => { for (const f of fixtures.splice(0)) { await Promise.all(
 const until = async (predicate: () => boolean) => { for (let i = 0; i < 100 && !predicate(); i++) await Bun.sleep(10); expect(predicate()).toBe(true); };
 
 const trustScreen = (cwd = "/tmp", selected = 0) => ` Accessing workspace:\n ${cwd}\n Quick safety check: Is this a project you created or one you trust?\n ${selected === 0 ? "❯" : " "} No, exit\n ${selected === 1 ? "❯" : " "} Yes, I trust this folder\n Enter to confirm · Esc to cancel\n`;
+describe("0.2.13 Claude '다른 계정 세션' 창에 스스로 답한다(같은 대화로 이어 가기)", () => {
+  const waitLong = async (predicate: () => boolean, ms = 10_000) => { const end = Date.now() + ms; while (!predicate() && Date.now() < end) await Bun.sleep(20); expect(predicate()).toBe(true); };
+  /** 가짜 Claude 창: 화살표로 줄을 옮기고 Enter 로 고른다. 틀린 줄을 고르면 'exited' 가 된다. ignoreEnter 면 Enter 를 먹지 않는다. */
+  async function account(opts: { ignoreEnter?: boolean; rows?: string[] } = {}) {
+    const f = await fixture(); const runner = f.runner(20); const m = member();
+    const started = await runner.start(m, f.opts); const terminal = f.terminals.get(started.paneId)!;
+    const events: RunnerEvent[] = []; runner.on((e) => events.push(e));
+    let stage: "choose" | "confirm" | "done" | "exited" = "choose", cursor = 0; const pressed: string[][] = [];
+    const draw = () => f.setScreen(stage === "choose" ? accountChooseScreen(cursor, opts.rows) : stage === "confirm" ? accountConfirmScreen(cursor) : idleAfterAccountScreen);
+    f.setHook((request) => {
+      if (request.method !== "terminal.keys") return false;
+      const keys = request.params.keys as string[]; pressed.push(keys);
+      for (const key of keys) {
+        if (key === "down") cursor = Math.min(cursor + 1, stage === "choose" ? 3 : 1);
+        else if (key === "up") cursor = Math.max(cursor - 1, 0);
+        else if (key === "enter" && !opts.ignoreEnter) {
+          if (stage === "choose" && cursor === 3) { stage = "confirm"; cursor = 1; }
+          else if (stage === "confirm" && cursor === 0) { stage = "done"; terminal.status = { state: "idle", app: "claude-code" }; }
+          else stage = "exited";
+        }
+      }
+      draw(); return false;
+    });
+    return { f, runner, m, terminal, events, pressed, stage: () => stage, show: () => { terminal.status = null; draw(); } };
+  }
+  const unknown = (events: RunnerEvent[]) => events.some((e) => e.type === "status" && e.status === "blocked" && e.blockedReason === "status_unknown");
+  test("고르기 창 → 'Continue, and don't ask again' → 확인 창 → 'Continue' → 쉬는 중. 그동안 막힘(상태 모름)으로 알리지 않는다", async () => {
+    const a = await account(); a.show();
+    await waitLong(() => a.stage() === "done", 3000);
+    expect(a.pressed).toEqual([["down", "down", "down"], ["enter"], ["up"], ["enter"]]);
+    // 창이 떠 있는 동안 상태를 알리지 않았으므로 앱이 본 상태는 쉬는 중 그대로다(막힘 알림이 하나도 없다).
+    await Bun.sleep(200);
+    expect((a.events.filter((e) => e.type === "status") as { status: string }[]).some((e) => e.status === "blocked")).toBe(false);
+    expect(unknown(a.events)).toBe(false);
+  });
+  test("대표가 터미널을 잡고 있으면 키를 하나도 보내지 않고 예전처럼 상태 모름으로 알린다", async () => {
+    const a = await account();
+    await a.runner.terminalControl(a.m, { action: "claim" }); a.show();
+    await waitLong(() => unknown(a.events), 3000);
+    expect(a.pressed).toEqual([]);
+  });
+  test("모르는 모양(줄이 하나 더 있다)이면 키를 보내지 않는다", async () => {
+    const a = await account({ rows: ["Exit Claude Code", "Change login", "Copy to new@example.com and continue", "Continue, and don't ask again for old@example.com → new@example.com", "Log out"] });
+    a.show();
+    await waitLong(() => unknown(a.events), 3000);
+    await Bun.sleep(200);
+    expect(a.pressed).toEqual([]);
+  });
+  test("Enter 가 먹지 않으면 세 번까지만 해 보고 그만둔 뒤 상태 모름으로 알린다(틀린 줄은 고르지 않는다)", async () => {
+    const a = await account({ ignoreEnter: true }); a.show();
+    await waitLong(() => unknown(a.events), 12_000);
+    expect(a.pressed.filter((keys) => keys.includes("enter"))).toHaveLength(3);
+    expect(a.pressed.flat().filter((key) => key === "down")).toHaveLength(3);
+    expect(a.stage()).toBe("choose");
+  }, 20_000);
+});
 describe("core Claude folder trust approval", () => {
   test("real orchestrator and supervisor keep folder trust evidence through reconnect and clear it on unknown screens", async () => {
     const f = await fixture(); const runner = f.runner();

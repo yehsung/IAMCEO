@@ -9,7 +9,7 @@ import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readd
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ApprovalPrompt, Backend, DeliveryEvidence, MemberKind } from "../../shared/types.ts";
-import { claudeFolderTrust, codexFolderTrust, looksLikeFolderTrust } from "./core-approval.ts";
+import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFolderTrust } from "./core-approval.ts";
 import { cleanText, clipUtf16 } from "../text.ts";
 import { defaultGeminiHome } from "../config.ts";
 import { childEnv, GEMINI_REMOTE_ENV } from "./env.ts";
@@ -122,6 +122,8 @@ export interface CoreRunnerDeps {
   backgroundNoticeMs?: number;
 }
 interface Track {
+  /** 0.2.13: 이 터미널에서 '다른 계정 세션' 질문에 스스로 답하는 중인가, 몇 번 해 보았나(answerAccountSwitch). 세 번이면 그만두고 막힘으로 알린다. */
+  accountSwitch?: { busy: boolean; tries: number };
   /** 0.2.13: 턴 도중·쉬는 동안의 문맥 크기 읽기(liveContext). 마지막으로 읽은 때·기록 파일·그때의 수정 시각. */
   liveContext?: { at: number; sessionId: string; path: string | null; mtimeMs: number | null };
   composerEmpty: boolean | null;
@@ -891,6 +893,9 @@ export class CoreRunner implements FullRunner {
       }
     }
     const setup = screen !== null && !usage && status === "blocked" ? folderTrust(providerFor(track.member), screen, track.member.cwd) : null;
+    // 0.2.13: Claude 가 다른 계정으로 시작한 세션을 다시 열며 묻는 창. IAMCEO 는 늘 같은 대화로 이어 가므로 스스로 답한다(answerAccountSwitch).
+    // 답하는 동안은 막힘(상태 모름)으로 알리지 않는다. 답하지 못하면(대표가 터미널을 잡았다, 세 번 실패) 예전처럼 알린다.
+    if (screen !== null && !usage && !setup && status === "blocked" && providerFor(track.member) === "claude" && claudeAccountSwitch(screen) && this.startAccountSwitch(track)) return;
     // Antigravity CLI 가 로그인·첫 설정(약관·데이터 수집 동의)에서 막혀 있다고 알렸다. 사람만 끝낼 수 있다: 키를 보내지 않고 알리기만 한다.
     const geminiSetup = providerFor(track.member) === "gemini" && terminal.state === "live" && geminiSetupBlocked(terminal.status);
     // Antigravity CLI 의 폴더 신뢰 창(1.5.14 실측: OSC 는 도구 승인과 같은 blocked·permission, msg 'Trust this folder?'). IAMCEO 는 trustedWorkspaces 로
@@ -2570,6 +2575,53 @@ export class CoreRunner implements FullRunner {
     const screen = await this.call<{ text: string }>("terminal.read", { terminal: track.terminal.address, lines: 0 });
     this.validateTrack(track);
     return epoch === track.epoch ? folderTrust(providerFor(track.member), screen.text, track.member.cwd) : null;
+  }
+  /** 계정 질문에 답하기를 시작했거나 이미 답하는 중이면 true. 대표가 터미널을 잡았거나 키를 보낼 수 없거나 세 번 해 보았으면 false(알리기만 한다). */
+  private startAccountSwitch(track: Track): boolean {
+    const state = track.accountSwitch ??= { busy: false, tries: 0 };
+    if (state.busy) return true;
+    if (state.tries >= 3 || this.manualLease(track.member.id) || !this.methods.has("terminal.keys")) return false;
+    state.busy = true; state.tries++;
+    void this.answerAccountSwitch(track).catch(() => undefined).finally(() => { state.busy = false; });
+    return true;
+  }
+  /**
+   * '다른 계정 세션' 질문(claudeAccountSwitch)에 답한다: 'Continue, and don't ask again' 으로 옮기고, 그 줄에 커서가 놓인 것을 다시 읽어 확인한 뒤에만
+   * Enter. 이어지는 확인 창도 같게 'Continue'. 화면이 그 창이 아니면, 대표가 터미널을 잡았으면, 넣기·압축 중이면 키를 보내지 않는다.
+   * 넣기와 같은 예약(reserve)을 잡아 그동안 전달이 끼어들지 않는다. 누를 때마다 입력 세대를 올린다.
+   */
+  private async answerAccountSwitch(track: Track): Promise<void> {
+    let release: () => void;
+    try { release = this.reserve(track.member.id); } catch { return; }
+    try {
+      this.settleUncertain(track);
+      if (this.manualLease(track.member.id) || track.pending || track.uncertain || track.compact && !["failed", "succeeded"].includes(track.compact.phase)) return;
+      const address = track.terminal.address;
+      const read = async () => { this.validateTrack(track); return claudeAccountSwitch((await this.call<{ text: string }>("terminal.read", { terminal: address, lines: 0 })).text); };
+      const press = async (keys: string[]) => {
+        if (this.manualLease(track.member.id)) throw new CoreError("conflict", "The owner took the terminal");
+        this.bump(track);
+        await this.call("terminal.keys", { terminal: address, keys }, this.sendTimeoutMs);
+      };
+      const settle = async (done: (dialog: ReturnType<typeof claudeAccountSwitch>) => boolean) => {
+        let dialog = await read();
+        for (let i = 0; i < 20 && !done(dialog); i++) { await Bun.sleep(100); dialog = await read(); }
+        return dialog;
+      };
+      let dialog = await read();
+      for (let step = 0; dialog && step < 2; step++) {
+        const stage = dialog.stage;
+        if (dialog.selected !== dialog.target) {
+          const distance = dialog.target - dialog.selected;
+          await press(Array(Math.abs(distance)).fill(distance < 0 ? "up" : "down"));
+          dialog = await settle(next => next?.stage === stage && next.selected === next.target);
+        }
+        if (!dialog || dialog.stage !== stage || dialog.selected !== dialog.target) return;
+        await press(["enter"]);
+        dialog = await settle(next => next?.stage !== stage);
+        if (dialog?.stage === stage) return;
+      }
+    } finally { release(); }
   }
   async usageLimitSnapshot(member: RunnerMember): Promise<{ menu: ReturnType<typeof usageLimitMenu>; state: string | null }> {
     const track = this.tracks.get(member.id);

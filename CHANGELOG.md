@@ -20,6 +20,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **문맥 기준이 모델 전체 창 대비가 되고, 기본이 40%가 됐습니다.** 1M 창이면 40만 토큰입니다. 넘은 총괄·팀장은 하던 일을 끊지 않고, 일이 끝나 쉴 때 압축합니다. 예전 기본 70%를 쓰던 Mac 은 40%로 한 번 옮깁니다(직접 고른 다른 값은 그대로).
 - **문맥 %가 일하는 도중에도 오릅니다.** 예전에는 턴이 끝날 때만 쟀고, 압축·다시 열기 뒤에는 다음 턴이 끝날 때까지 비어 있었습니다. Claude 의 %가 CLI 의 자동 압축 크기 대비로 부풀려 보이던 것(35만 토큰이 88%)도 고쳤습니다.
 - 이 판을 처음 띄우면 Claude 총괄·팀장이 쉬는 때에 한 번씩 같은 대화로 다시 열립니다(위 설정을 싣기 위해).
+- **다른 Claude 계정으로 시작한 세션을 다시 열 때 멈추지 않습니다.** Claude Code 2.1.341 은 그런 세션을 열며 '이 세션은 다른 계정 것' 질문을 띄우는데, IAMCEO 가 이 창을 몰라 그 팀장이 '상태 모름'으로 멈췄습니다. 이제 그 창을 정확히 알아보고 'Continue, and don't ask again'과 확인 창의 'Continue'를 골라 같은 대화를 지금 계정으로 이어 갑니다(대화 기록이 지금 계정과 공유됩니다). 대표가 터미널을 잡고 있으면 키를 보내지 않고 예전처럼 알립니다.
 
 ### 0.2.12 — 2026-11-29
 
@@ -248,6 +249,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **The context threshold is now a share of the model's full window, and the default is 40%.** On a 1M window that is 400k tokens. A lead or staff member over it is not cut off mid-task; it compacts once the task is done and it is idle. Macs on the old default of 70% move to 40% once (any other value you chose stays).
 - **Context % now rises while work is under way.** It used to be measured only when a turn ended, and was blank after a compaction or reopen until the next turn ended. Claude sessions no longer show an inflated % measured against the CLI's own auto-compact size (350k tokens shown as 88%).
 - The first start of this version reopens each Claude lead and staff member once, while idle, in the same conversation (to load the settings above).
+- **Sessions started under another Claude account no longer stall when reopened.** Claude Code 2.1.341 asks "This session belongs to another account" when it reopens such a session. IAMCEO did not recognize that prompt, so the lead or staff member stopped at "Status unknown". IAMCEO now recognizes the exact prompt and picks "Continue, and don't ask again", then "Continue" on the confirmation, so the same conversation carries on under the current account (its history is shared with that account). If you are holding the terminal, it sends no keys and alerts you as before.
 
 ### 0.2.12 — 2026-11-29
 

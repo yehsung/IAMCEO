@@ -120,3 +120,51 @@ export function approvalSummary(a: ApprovalPrompt, max = 160): string {
   const s = [a.title, detail].filter(Boolean).join(": ");
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
+
+/** 0.2.13: Claude Code's account-switch prompt on resume, and which row IAMCEO picks. */
+export interface ClaudeAccountSwitch { stage: "choose" | "confirm"; selected: number; target: number }
+
+/**
+ * Claude Code 2.1.341 asks this when it reopens a session that was started under a different Claude account than the
+ * one now logged in. Observed 2026-12-11: after IAMCEO reopened sessions in the same conversation, six members waited
+ * on this prompt, and IAMCEO did not recognize it ("status unknown").
+ *   choose:  "This session belongs to another account" / Started as … / Logged in as … / Exit Claude Code · Change login ·
+ *            Copy to … and continue · Continue, and don't ask again for … → … / "Enter to confirm · Esc to exit"
+ *   confirm: "Continue this session as …?" / explanation (… You won't be asked again …) / Continue · Go Back /
+ *            "Enter to confirm · Esc to cancel"
+ * IAMCEO always reopens in the same conversation, including after an account switch (the owner chose this on
+ * 2026-12-11). So it picks "Continue, and don't ask again" (target 3), then "Continue" (target 0).
+ * Only an exact match counts: anything else on the screen, a different row order, more or fewer rows, or not exactly
+ * one selected row returns null. The caller sends no key for null.
+ */
+export function claudeAccountSwitch(screen: string): ClaudeAccountSwitch | null {
+  if (screen.includes("\x1b")) return null;
+  const lines = screen.split(/\r?\n/).map((line) => line.trim());
+  const rowsAfter = (start: number) => lines.slice(start + 1).filter(Boolean);
+  const pick = (rows: string[], patterns: RegExp[], footer: string): number | null => {
+    if (rows.length !== patterns.length + 1 || rows.at(-1) !== footer) return null;
+    let selected = -1;
+    for (let i = 0; i < patterns.length; i++) {
+      const match = /^(❯\s*)?(.+)$/.exec(rows[i]!)!;
+      if (!patterns[i]!.test(match[2]!)) return null;
+      if (match[1]) { if (selected >= 0) return null; selected = i; }
+    }
+    return selected >= 0 ? selected : null;
+  };
+  const choose = lines.lastIndexOf("This session belongs to another account");
+  const confirm = lines.findLastIndex((line) => /^Continue this session as \S.*\?$/.test(line));
+  if (choose >= 0 && choose > confirm) {
+    const rows = rowsAfter(choose);
+    if (!/^Started as\s+\S/.test(rows[0] ?? "") || !/^Logged in as\s+\S/.test(rows[1] ?? "")) return null;
+    const selected = pick(rows.slice(2), [/^Exit Claude Code$/, /^Change login$/, /^Copy to \S.* and continue$/, /^Continue, and don't ask again for \S.*$/], "Enter to confirm · Esc to exit");
+    return selected === null ? null : { stage: "choose", selected, target: 3 };
+  }
+  if (confirm >= 0) {
+    const rows = rowsAfter(confirm);
+    const options = rows.findIndex((row) => /^(❯\s*)?Continue$/.test(row));
+    if (options < 1 || !rows.slice(0, options).join(" ").includes("You won't be asked again")) return null;
+    const selected = pick(rows.slice(options), [/^Continue$/, /^Go Back$/], "Enter to confirm · Esc to cancel");
+    return selected === null ? null : { stage: "confirm", selected, target: 0 };
+  }
+  return null;
+}

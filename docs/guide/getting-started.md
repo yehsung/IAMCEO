@@ -135,6 +135,8 @@ alias iamceo=/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo
 | `iamceo diagnose` | 문의할 때 붙일 진단 파일을 만듭니다(대화 내용은 넣지 않습니다) |
 | `iamceo status` | 서버와 프로젝트 상태 |
 | `iamceo open` | 접속 주소와 접속 코드 |
+| `iamceo send "글"` | 터미널에서 총괄에게 글 보내기. `--to 팀장`이면 그 팀장에게 직접, 프로젝트는 지금 폴더로 고릅니다(`--project`로 정할 수도). 글 자리에 `-`를 쓰면 표준 입력에서 읽습니다. 앱에서 보낸 것과 같이 전달·기록됩니다 |
+| `iamceo inbox` · `iamceo inbox answer <카드ID> <번호>` | 대표 답을 기다리는 결재 보기와 답하기(`--note`로 메모, `--json`으로 스크립트용). 도구 승인·사용 한도 카드는 앱에서 답합니다 |
 | `iamceo backup` | 서버를 끈 상태에서 지금 바로 백업(켜져 있으면 서버가 매일 만드는 백업을 씁니다) → [업그레이드·백업·제거](upgrade-backup-uninstall.md) |
 | `iamceo upgrade` · `iamceo rollback` | 새 버전으로 올리기, 직전 버전으로 되돌리기 |
 | `iamceo uninstall` | 이 Mac에서 IAMCEO를 완전히 멈추기 |

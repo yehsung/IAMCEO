@@ -115,6 +115,16 @@ See how much the lead and staff have used in **설정 → AI 모델 → 사용�
 - For a session that was already running before this feature, its running total up to that point lands on the day it is first collected.
 - This group appears only on a server that collects usage; connected to an older server, it is hidden.
 
+## File links in reports, and opening in your editor
+
+A file path in what the lead or staff write (`docs/spec.md`, `~/Downloads/a.mp4` and so on) opens a preview when you click it. From 0.2.13:
+
+- **file:line**: a line number after a path with an extension, like `server/http.ts:120` or `ChatView.swift:842:7`, is part of the link too. The preview scrolls to that line and highlights it, on the iPhone as well. Text such as `12:30` (a time), `16:9` (a ratio), `a:b` or `localhost:3000` does not become a link. If the line is past the preview (the first 5,000 lines), the preview says so. A Markdown file opened with a line shows its source so the line can be pointed at.
+- **The writer's folder first**: a relative path in a report, an approval card or a document is looked up first in the working folder of the staff member who wrote it. Click `src/pay.ts` in a report from a staff member working in a worktree and you get their version, not the one in the project folder (main). If it is not there, the lookup goes on as before: the project folder, then the other staff folders. An older server looks paths up as before.
+- **Editor to open with (Mac)**: in **설정 → 일반 → 이 기기 → 열 때 쓸 에디터** (Settings → General → This device → Editor to open with), pick VS Code, Cursor, Windsurf, Zed or Xcode, whichever is on this Mac. It starts as **Finder / default app** (as before). Once picked, the file preview gets **Open in (editor)**, which opens the file at that line. If the editor cannot open it, the file opens in the default app and a line says so. Saved on this device only.
+- **Open Folder (Mac)**: a staff member's details (**실행 설정 → 폴더**, Run settings → Folder) and each row of **설정 → 일반 → 프로젝트** (Settings → General → Project) have **폴더 열기 ▾** (Open Folder). It opens that folder in Finder, the editor you picked, or a terminal app on this Mac (Terminal, iTerm, Ghostty, Warp). Copying a session's terminal command stays in the **⋯** menu.
+- The editor, Finder and Open Folder appear only when the server runs on this Mac (connected through localhost). Connected to a server on another Mac, they are hidden, since that folder is not on this Mac.
+
 ## The command-line tool
 
 A command-line tool ships inside the app. With the app installed, it is here:

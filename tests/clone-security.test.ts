@@ -213,6 +213,8 @@ test("final size check catches a fast large clone using sparse logical bytes", a
 });
 
 // S1: check the actual fake child's environment and argv for both gh and git.
+// 인자 자리는 clone 하는 동안의 보호(훅 끄기·file 프로토콜 막기)를 건다는 뜻이다. gh 경로에서 이 값이 새 저장소 설정에 남는 것은
+// 아래 '남지 않는다' 시험이 막는다(게시 전에 지운다, 0.2.13 run-verify-7).
 test("clone sanitizes Git control env while preserving auth and passes hardening flags without recursive submodules", async () => {
   for (const tool of ["gh", "git"]) {
     const f = fixture();
@@ -230,6 +232,35 @@ test("clone sanitizes Git control env while preserving auth and passes hardening
       : ["-c", "protocol.file.allow=never", "-c", "core.hooksPath=/dev/null", "clone", "https://github.com/owner/hardened.git", "."]);
   }
   expect(githubEnvironment({ GIT_CONFIG_SYSTEM: "evil", GIT_TRACE2_EVENT: "evil", SSH_AUTH_SOCK: "/fake/agent" })).toMatchObject({ SSH_AUTH_SOCK: "/fake/agent", GH_HOST: "github.com" });
+});
+
+// 0.2.13(run-verify-7): gh 경로의 -c 는 git clone 의 옵션 자리라 새 저장소의 .git/config 에 남는다(git 경로는 남지 않는다).
+// 진짜 git 으로, 이 시험이 만든 로컬 저장소를 받는다(네트워크·진짜 gh 없음). 가짜 gh 는 gh 처럼 `--` 뒤 인자를 git clone 에 붙인다.
+// 로컬 원본이라 file 프로토콜은 그 명령에서만 연다(명령줄 -c 가 저장소 설정보다 앞선다). 지우기는 서버가 PATH 의 git 으로 하므로
+// 가짜 git 은 clone 만 바꿔 받고 나머지(config)는 진짜 git 에 넘긴다.
+test("clone 결과의 .git/config 에 hooksPath·protocol.file.allow 가 남지 않는다(gh·git 두 경로 같음)", async () => {
+  const realGit = Bun.which("git") ?? "/usr/bin/git";
+  for (const tool of ["gh", "git"] as const) {
+    const f = fixture();
+    const source = join(f.root, "source");
+    const init = Bun.spawnSync([realGit, "init", "-q", source], { env: { HOME: f.home } });
+    expect(init.exitCode).toBe(0);
+    expect(Bun.spawnSync([realGit, "-C", source, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "init"], { env: { HOME: f.home } }).exitCode).toBe(0);
+    writeFileSync(join(f.bin, "git"), `#!/bin/sh\nif [ "$5" = clone ]; then exec '${realGit}' "$1" "$2" "$3" "$4" -c protocol.file.allow=always clone -q '${source}' .; fi\nexec '${realGit}' "$@"\n`);
+    if (tool === "gh") {
+      writeFileSync(join(f.bin, "gh"), `#!/bin/sh\nshift 5\nexec '${realGit}' -c protocol.file.allow=always clone -q "$@" '${source}' .\n`);
+      chmodSync(join(f.bin, "gh"), 0o755);
+    }
+    const service = new GitHub(f.folders, { ...f.env, HOME: f.home }, commandTimeoutMs, { freeBytes });
+    const { jobId } = await service.clone({ repo: `owner/${tool}-clean`, parent: f.home });
+    const result = await finish(service, jobId);
+    expect(result).toMatchObject({ status: "done" });
+    const local = Bun.spawnSync([realGit, "-C", result.path!, "config", "--local", "--list"], { env: { HOME: f.home } }).stdout.toString().toLowerCase();
+    expect(local).toContain("remote.origin.url=");
+    expect(local).not.toContain("core.hookspath");
+    expect(local).not.toContain("protocol.file.allow");
+    expect(readFileSync(join(result.path!, ".git/config"), "utf8")).not.toContain('[protocol "file"]');
+  }
 });
 
 // F7: injected wall clock, running jobs never count against terminal history cap/TTL.

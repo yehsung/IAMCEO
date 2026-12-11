@@ -23,6 +23,7 @@ IAMCEO checks its own setup and shows, for each item, its state and a one-line f
 | Start at login | Whether the server is registered as a login item | Press 이 Mac에서 시작 in the app again. |
 | Backup | When the last daily backup was made | Keep the Mac and server on; a backup is made once a day. If it keeps failing, check free space. |
 | Disk space | Free space on the disk that holds the data folder | Free up space in System Settings → General → Storage. |
+| Developer tools | git and GitHub CLI (`gh`) versions and sign-in, a PATH that differs from Terminal, projects where IAMCEO left git hooks off. Shown only when git or `gh` is installed (0.2.13) | If the PATH differs from Terminal, write commands as absolute paths or press **Add to service PATH** next to the folder (applies from the next server restart; commands the server already finds do not change). For a project with hooks off, press **Revert**. If `gh` is signed out, run `gh auth login` in Terminal. |
 
 The sign-in check looks for the sign-in record a CLI leaves, so it can say "not checked". In that case the sign-in is checked when a session starts.
 
@@ -31,8 +32,12 @@ The sign-in check looks for the sign-in record a CLI leaves, so it can say "not 
 ### A staff member stops right after starting
 
 - **Check the sign-in.** See the account in **Settings → AI models → AI accounts** in the app and sign in there if needed (0.2.8 and later, also from your phone). Running `claude` (or `codex`) in Terminal and signing in works too.
-- **Check for settings that only work in your terminal.** The server does not get the environment variables and PATH from your shell settings (`~/.zshrc`). An MCP server or hook that relies on a variable such as `${GITHUB_TOKEN}`, or on a command installed through pyenv or mise, fails here. Put values in the `env` of the CLI's settings file and write commands as absolute paths.
+- **Check for settings that only work in your terminal.** The server does not get the environment variables and PATH from your shell settings (`~/.zshrc`). An MCP server or hook that relies on a variable such as `${GITHUB_TOKEN}`, or on a command installed through pyenv or mise, fails here. Put values in the `env` of the CLI's settings file and write commands as absolute paths. From 0.2.13 the **Developer tools** row of the check list shows PATH folders that only your terminal has and commands (`node`, `python3` and the like) that resolve differently, and **Add to service PATH** adds such a folder to the end of the server's PATH (for sessions opened after the next server restart).
 - **Open that staff member's terminal from 팀 (Team).** See what is really on screen, and type into it if needed.
+
+### Git hooks such as pre-commit do not run in a repository imported from GitHub
+
+Up to 0.2.12, **Import from GitHub** on a Mac with `gh` left `core.hooksPath=/dev/null` and `protocol.file.allow=never` in the repository's `.git/config` (the protection used while importing stayed behind). From 0.2.13 the import removes them when it finishes. A project imported earlier shows in the **Developer tools** row of the check list as "IAMCEO left git hooks off", and **Revert** removes just those two values. A repository that uses `.husky`, `pre-commit` or `lefthook` may need its hooks installed again afterwards (as the repository says, for example `npm install` or `pre-commit install`).
 
 ### "폴더 신뢰 확인 창을 읽지 못했습니다" (could not read the folder-trust prompt)
 

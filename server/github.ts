@@ -1,8 +1,9 @@
-import { lstat, mkdir, mkdtemp, opendir, realpath, rename, rm, rmdir, statfs } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, opendir, readFile, realpath, rename, rm, rmdir, statfs } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Folders, folderName } from "./folders.ts";
+import { cloneHardeningFlags, hardeningLeft, hardeningUnsetArgs } from "./git-hardening.ts";
 import { ApiError } from "./store.ts";
 
 export function githubRepo(input: string): string {
@@ -129,6 +130,25 @@ export class GitHub {
       await rm(moved, { recursive: true, force: true });
     } finally { await rmdir(quarantine).catch(() => {}); }
   }
+  /**
+   * 0.2.13(run-verify-7): clone 하는 동안 건 보호(file 프로토콜 막기·훅 끄기)는 gh 경로에서 새 저장소의 .git/config 에 남는다.
+   * 게시(rename) 전에 우리가 넣은 값과 **같은** 줄만 지워, gh 가 없을 때(git -c … clone, 남지 않음)와 결과를 같게 한다.
+   * 사용자가 따로 정한 값(예: core.hooksPath=.husky)은 건드리지 않는다. 지우지 못하면 가져오기를 실패로 둔다(훅이 꺼진 저장소를 내놓지 않는다).
+   */
+  private async clearHardening(stage: Stage): Promise<void> {
+    const config = join(stage.path, ".git", "config");
+    let text: string;
+    try {
+      if (!(await lstat(join(stage.path, ".git"))).isDirectory() || !(await lstat(config)).isFile()) return;
+      text = await readFile(config, "utf8");
+    } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+    const left = hardeningLeft(text);
+    if (!left.length) return;
+    const git = this.executable("git");
+    if (!git) throw new Error("command failed");
+    for (const item of left) await this.run([git, ...hardeningUnsetArgs(config, item)], false, 15_000, stage);
+    if (hardeningLeft(await readFile(config, "utf8")).length) throw new Error("command failed");
+  }
   private executable(name: "gh" | "git"): string | null {
     const found = Bun.which(name, { PATH: this.env.PATH ?? "" });
     if (found) return found;
@@ -222,9 +242,10 @@ export class GitHub {
       stage = await this.makeStage(root, jobId, false);
     } catch (error) { this.active--; this.targets.delete(path); throw error; }
     const job: Job & { finishedAt?: number } = { status: "running" }; this.jobs.set(jobId, job);
-    const flags = ["-c", "protocol.file.allow=never", "-c", "core.hooksPath=/dev/null"];
+    const flags = cloneHardeningFlags();
     const args = gh ? [gh, "repo", "clone", repo, ".", "--", ...flags] : [git!, ...flags, "clone", `https://github.com/${repo}.git`, "."];
     const publish = async () => {
+      await this.clearHardening(stage);
       await this.options.beforePublish?.(stage.path);
       if (!await this.owned(stage) || await this.folders.directory(parent) !== parent) throw new Error("target changed");
       await this.absent(path);

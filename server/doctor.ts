@@ -439,7 +439,7 @@ function devtoolsCheck(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck | null {
   const fixes: string[] = [];
   if (d.hooksOff.length) {
     fixes.push(t(lang, "GitHub에서 가져올 때 넣은 core.hooksPath=/dev/null 이 저장소 설정에 남아 pre-commit 같은 git 훅이 돌지 않습니다. 앱의 '되돌리기'는 그 값과 protocol.file.allow=never 만 지웁니다.",
-      "The core.hooksPath=/dev/null set while importing from GitHub stayed in the repository settings, so git hooks such as pre-commit do not run. “Restore” in the app removes only that value and protocol.file.allow=never."));
+      "The core.hooksPath=/dev/null set while importing from GitHub stayed in the repository settings, so git hooks such as pre-commit do not run. “Revert” in the app removes only that value and protocol.file.allow=never."));
   }
   if (missing.length || differs.length) {
     fixes.push(t(lang, "터미널에서는 되는 명령이 팀장의 훅·MCP 서버에서는 없거나 다른 판으로 돌 수 있습니다. 명령을 절대 경로로 적거나, 폴더를 서비스 PATH 끝에 더하세요(앱의 '서비스 PATH에 더하기' 또는 config.json 의 extraPath). 적용은 다음 서버 재시작부터이고, 서버가 이미 찾는 명령은 바뀌지 않습니다.",

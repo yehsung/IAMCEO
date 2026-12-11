@@ -1613,6 +1613,8 @@ struct SettingsView: View {
                         if index > 0 { RowDivider(inset: 0) }
                         DoctorCheckRow(check: check) {
                             if let info = cliUpdate(for: check.id) { CLIUpdateLine(info: info, panel: cliUpdates) }
+                            // 0.2.13: 개발 도구 줄의 되돌리기·서비스 PATH 에 더하기(DoctorActionsView.swift). 옛 서버는 actions 가 없다.
+                            if !check.actions.isEmpty || doctor.actionNotes[check.id] != nil { DoctorActionsFooter(check: check, panel: doctor) }
                         }
                     }
                 } else {

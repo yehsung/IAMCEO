@@ -165,6 +165,8 @@ export const SERVER_TEXTS = {
   "activity.gemini_auto_compact_off": { ko: "자동 압축 뒤에도 문맥이 {pct}로 기준 이상이라 이 세션에서는 자동 압축을 더 하지 않습니다. 필요하면 팀 화면에서 직접 압축하세요", en: "Context is still {pct}, above the threshold, after automatic compaction, so automatic compaction is off for this session. Compact it yourself from Team if needed" },
   "activity.trust_auto": { ko: "프로젝트를 만들 때 대표가 이 폴더를 신뢰한다고 답해, 폴더 신뢰 확인 창에서 '{label}' 을 골랐습니다 · {cwd}", en: "You said you trust this folder when creating the project, so '{label}' was chosen at the folder trust prompt · {cwd}" },
   "activity.tidy": { ko: "판 정리: {text}", en: "Board tidy-up: {text}" },
+  // 0.2.13: 대표가 앱(프로젝트 설정의 '상시 규칙')에서 규칙을 뺐다. 총괄(본사는 본사 AI)의 활동에 남는다. where 는 언어별 값(iPhone 앱·Mac 앱·앱).
+  "activity.rule_removed_by_owner": { ko: "대표가 {where}에서 상시 규칙 #{id} \"{text}\"를 뺐습니다", en: "The owner removed standing rule #{id} \"{text}\" in {where}" },
   "activity.delivery_stalled": { ko: "전달이 진행되지 않고 있습니다. 다시 확인해 주세요", en: "Delivery is not moving. Please check it again" },
   "activity.delivery_corrected": { ko: "전달 기록에서 수신을 확인해 표시를 바로잡았습니다 ({id})", en: "The delivery record showed it was received, so the status was corrected ({id})" },
   "activity.submit_only": { ko: "입력칸의 지시를 다시 넣지 않고 제출합니다 ({id})", en: "Submitting the instruction already in the input box without entering it again ({id})" },

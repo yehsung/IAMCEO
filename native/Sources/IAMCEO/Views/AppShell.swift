@@ -196,7 +196,7 @@ struct AppShell: View {
         }
         #if DEBUG
         // Review hook for the read-only sample workspace: `--sheet archive|pairing|new-project|new-member|settings|
-        // rename|terminal:<memberID>` opens that popup at launch (screenshots of sheets).
+        // rename|rules|terminal:<memberID>` opens that popup at launch (screenshots of sheets).
         .task {
             guard store.isDemo, let sheet = LaunchOptions.value(after: "--sheet") else { return }
             try? await Task.sleep(for: .milliseconds(400))
@@ -208,6 +208,7 @@ struct AppShell: View {
             case "settings": router.showSettings = true
             case "compose": router.focusComposer &+= 1
             case "rename": if let id = store.selectedProjectID { router.manageProject(id: id, mode: .rename) }
+            case "rules": if let id = store.selectedProjectID { router.showProjectRules(id: id) }
             #if os(iOS)
             case "keybar": keyBarPreview = true
             #endif
@@ -571,8 +572,13 @@ struct AppShell: View {
             if store.isArchive {
                 Button("꺼내기…") { router.manageProject(id: id, mode: .restore) }
                     .disabled(store.isDemo || store.connectionStatus != .connected)
-            } else if id != "hq", store.state?.project.isHq != true {
-                Button("보관…") { router.manageProject(id: id, mode: .archive) }.disabled(!store.canWrite)
+            } else {
+                // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기.
+                Button("상시 규칙…") { router.showProjectRules(id: id) }
+                    .disabled(!store.isDemo && store.connectionStatus != .connected)
+                if id != "hq", store.state?.project.isHq != true {
+                    Button("보관…") { router.manageProject(id: id, mode: .archive) }.disabled(!store.canWrite)
+                }
             }
         }
         Button { showArchive = true } label: { Label("보관함", systemImage: "archivebox") }
@@ -701,6 +707,9 @@ struct ProjectSidebar: View {
         .contextMenu {
             Button("이름 바꾸기…") { router.manageProject(id: project.id, mode: .rename) }
                 .disabled(store.isDemo || store.connectionStatus != .connected)
+            // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기.
+            Button("상시 규칙…") { router.showProjectRules(id: project.id) }
+                .disabled(!store.isDemo && store.connectionStatus != .connected)
             if !project.isHq && project.id != "hq" {
                 Button("보관…") { router.manageProject(id: project.id, mode: .archive) }.disabled(!store.canWrite)
             }

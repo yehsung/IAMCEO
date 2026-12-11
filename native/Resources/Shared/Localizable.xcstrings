@@ -23049,6 +23049,259 @@
         }
       }
     },
+    "상시 규칙" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standing rules"
+          }
+        }
+      }
+    },
+    "상시 규칙…" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standing rules…"
+          }
+        }
+      }
+    },
+    "대화에서 정한 일하는 방식입니다. 이 프로젝트의 세션이 모두 늘 따릅니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ways of working you set in the chat. Every session in this project always follows them."
+          }
+        }
+      }
+    },
+    "상시 규칙이 없습니다" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No standing rules"
+          }
+        }
+      }
+    },
+    "대화에서 \"앞으로는 늘 ~해\"라고 하면 본사 AI가 여기에 남깁니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say \"from now on, always …\" in the chat and the HQ AI records it here."
+          }
+        }
+      }
+    },
+    "대화에서 \"앞으로는 늘 ~해\"라고 하면 총괄이 여기에 남깁니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say \"from now on, always …\" in the chat and the lead records it here."
+          }
+        }
+      }
+    },
+    "서버가 옛 버전이라 상시 규칙을 볼 수 없습니다" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server is an older version and can't show standing rules"
+          }
+        }
+      }
+    },
+    "서버를 업데이트하면 여기에서 보고 뺄 수 있습니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update the server to see and remove them here."
+          }
+        }
+      }
+    },
+    "상시 규칙을 불러오지 못했습니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load the standing rules."
+          }
+        }
+      }
+    },
+    "규칙을 빼지 못했습니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't remove the rule."
+          }
+        }
+      }
+    },
+    "규칙을 뺐습니다. 총괄과 팀장은 다음 일부터 따르지 않습니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule removed. The lead and staff stop following it from their next task."
+          }
+        }
+      }
+    },
+    "다른 곳에서 이미 뺀 규칙입니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This rule was already removed elsewhere."
+          }
+        }
+      }
+    },
+    "샘플에서는 상시 규칙을 뺄 수 없습니다" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can't remove standing rules in the sample"
+          }
+        }
+      }
+    },
+    "상시 규칙 다시 확인" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check standing rules again"
+          }
+        }
+      }
+    },
+    "상시 규칙이 %lld개로 가득 찼습니다. 새 규칙을 남기려면 낡은 규칙을 먼저 빼세요." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are %lld standing rules, the most allowed. Remove an outdated one before a new one can be recorded."
+          }
+        }
+      }
+    },
+    "대표 원문 “%@”" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your words “%@”"
+          }
+        }
+      }
+    },
+    "%@ 남김" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recorded by %@"
+          }
+        }
+      }
+    },
+    "규칙 %lld개" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rules: %lld"
+          }
+        }
+      }
+    },
+    "이 상시 규칙을 뺄까요?" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove this standing rule?"
+          }
+        }
+      }
+    },
+    "“%@”\n총괄과 팀장은 다음 일부터 이 규칙을 따르지 않습니다. 다시 두려면 대화에서 말하면 됩니다." : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”\nThe lead and staff stop following this rule from their next task. To bring it back, say so in the chat."
+          }
+        }
+      }
+    },
+    "빼는 중" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removing"
+          }
+        }
+      }
+    },
+    "보기…" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View…"
+          }
+        }
+      }
+    },
+    "확인하지 못함" : {
+      "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't check"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -24864,6 +25117,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "판 정리: {text}"
+          }
+        }
+      }
+    },
+    "server.text.activity.rule_removed_by_owner" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner removed standing rule #{id} \"{text}\" in {where}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 {where}에서 상시 규칙 #{id} \"{text}\"를 뺐습니다"
           }
         }
       }

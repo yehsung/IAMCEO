@@ -35,6 +35,11 @@ export interface ConfigFile {
   pushRelay?: boolean;
   /** 알림 중계 주소를 바꾼다(https, 시험용으로 이 Mac 의 http). 없으면 코드의 기본 주소. */
   pushRelayUrl?: string;
+  /**
+   * 0.2.13: 서버(와 서버가 띄우는 CLI)의 PATH **끝에** 더할 폴더(절대 경로). 앱의 점검표 '서비스 PATH에 더하기'가 대표 확인 뒤 적는다.
+   * 서버가 뜰 때 PATH 에 붙고, 서비스 설정(plist)을 다시 쓸 때도 붙는다. 끝에 붙여 이미 찾던 명령(claude·codex·node 등)은 바뀌지 않는다.
+   */
+  extraPath?: string[];
 }
 
 export interface Config {
@@ -65,6 +70,8 @@ export interface Config {
   pushRelay?: boolean;
   /** config.json 의 알림 중계 주소(검사를 거친 값). */
   pushRelayUrl?: string;
+  /** config.json 의 extraPath 가운데 쓸 수 있는 것(servicePathDirs). 없으면 없다. */
+  extraPath?: string[];
 }
 
 // 폰에서 손으로 칠 수 있게 헷갈리는 글자(0 O 1 l I)를 뺀다.
@@ -265,6 +272,41 @@ function atomicConfigWrite(home: string, file: Partial<ConfigFile>): void {
   }
 }
 
+/** 서비스 PATH 에 더할 수 있는 폴더 글자인가: 절대 경로, 정규화됨(끝 / 없음), PATH 구분자·줄바꿈·NUL 없음. 폴더가 있는지는 보지 않는다. */
+export function isServicePathDir(value: unknown): value is string {
+  return typeof value === "string" && value.length > 1 && value.length <= 1024 && value.startsWith("/") && !/[:\0\r\n]/.test(value)
+    && resolve(value) === value;
+}
+
+/** 서비스 PATH 에 더한 폴더 수의 위. */
+export const SERVICE_EXTRA_PATH_LIMIT = 32;
+
+/**
+ * config.json 의 extraPath 에서 쓸 수 있는 것만. 잘못된 칸 하나 때문에 서버가 뜨지 않으면 안 되므로 거절하지 않고 버리며 로그에 남긴다.
+ */
+export function servicePathDirs(file: Partial<ConfigFile>, warn: (line: string) => void = console.warn): string[] {
+  const raw = (file as Record<string, unknown>).extraPath;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) { warn("[path] config.json 의 extraPath 는 폴더 목록이어야 합니다. 쓰지 않습니다"); return []; }
+  const dirs = [...new Set(raw.filter(isServicePathDir))].slice(0, SERVICE_EXTRA_PATH_LIMIT);
+  if (dirs.length !== raw.length) warn("[path] config.json 의 extraPath 에서 절대 경로가 아니거나 겹치는 칸을 뺐습니다");
+  return dirs;
+}
+
+/** PATH 끝에 폴더를 더한다(이미 있는 폴더는 그 자리 그대로). 앞쪽 순서는 바꾸지 않는다. */
+export function appendPath(path: string | undefined, extra: readonly string[]): string {
+  const parts = (path ?? "").split(":").filter(Boolean);
+  const seen = new Set(parts);
+  for (const dir of extra) if (!seen.has(dir)) { parts.push(dir); seen.add(dir); }
+  return parts.join(":");
+}
+
+/** 지금 config.json 에 적힌 extraPath(서버가 뜬 뒤에 더한 것 포함). 읽지 못하면 빈 목록. */
+export function savedServicePath(home: string): string[] {
+  try { const file = readConfigFile(join(home, "config.json")); return file ? servicePathDirs(file, () => {}) : []; }
+  catch { return []; }
+}
+
 /** 선택 필드의 undefined 는 저장값을 지운다. 접속 코드는 생략/undefined 때 보존하고 0600 으로 쓴다. */
 export function updateConfigFile(patch: Partial<ConfigFile>, env: NodeJS.ProcessEnv = process.env): void {
   try {
@@ -397,5 +439,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     coreSocket: env.IAMCEO_CORE_SOCKET || file.coreSocket || join(home, "run", "core.sock"),
     ...(file.keepAwake === false ? { keepAwake: false } : {}),
     ...pushRelaySettings(file),
+    ...(file.extraPath !== undefined ? { extraPath: servicePathDirs(file) } : {}),
   };
 }

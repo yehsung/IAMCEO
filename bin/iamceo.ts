@@ -9,7 +9,7 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import pkg from "../package.json" with { type: "json" };
 import { CLI_INFO, EFFORTS, type Bootstrap, type Effort, type Member, type Project, type ProjectState } from "../shared/types.ts";
-import { DEFAULT_PORT, homeDir, detectTailscaleIp, isTailscaleV4, loadConfig, updateConfigFile, type Config } from "../server/config.ts";
+import { appendPath, DEFAULT_PORT, homeDir, detectTailscaleIp, isTailscaleV4, loadConfig, updateConfigFile, type Config } from "../server/config.ts";
 import { cliLang, say } from "../server/cli-text.ts";
 
 const USAGE = `쓰는 법: iamceo <명령>
@@ -391,6 +391,12 @@ async function serve(): Promise<void> {
   const uninstallGuard = createCrashGuard({ restart: () => { void stop("crash-guard"); } }).install();
   try {
     const config = loadConfig();
+    // 0.2.13: 점검표에서 더한 폴더(extraPath)를 PATH 끝에 붙인다. 서비스 설정(plist)을 다시 쓰지 않은 재시작(Mac 재시작·되살리기)에도 적용된다.
+    // 팀장 CLI 는 이 PATH 를 물려받는다(childEnv). 끝에 붙이므로 이미 찾던 명령은 그대로다.
+    if (config.extraPath?.length) {
+      process.env.PATH = appendPath(process.env.PATH, config.extraPath);
+      console.info(`[path] 서비스 PATH 끝에 더한 폴더: ${config.extraPath.join(", ")}`);
+    }
     if (!COMPILED) process.chdir(resolve(import.meta.dir, ".."));
     if (config.port !== 0 && await portInUse(config.hosts[0]!, config.port)) throw new CliError(say(`포트 ${config.port} 을 이미 쓰고 있습니다. iamceo status 로 확인하세요.`,
       `Port ${config.port} is already in use. Check with iamceo status.`));
@@ -1048,11 +1054,15 @@ function xmlEscape(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-/** launchd 는 로그인 셸의 PATH 를 모른다. 기본 자리에 더해, 등록하는 셸에서 찾은 CLI·herdr-core 폴더(nvm·npm 전역 등)를 앞에 둔다. */
-export function servicePath(home: string, found: (string | null)[] = []): string {
+/**
+ * launchd 는 로그인 셸의 PATH 를 모른다. 기본 자리에 더해, 등록하는 셸에서 찾은 CLI·herdr-core 폴더(nvm·npm 전역 등)를 앞에 둔다.
+ * 0.2.13: 대표가 점검표에서 더한 폴더(config.json 의 extraPath)는 **맨 끝**에 붙인다. 앞의 어느 폴더에서든 이미 찾던 명령
+ * (claude·codex 와 그들이 부르는 node 등)은 그대로고, 없던 명령만 새로 찾게 된다(아래 service 의 0.2.9 우선순위 원칙).
+ */
+export function servicePath(home: string, found: (string | null)[] = [], extraPath: readonly string[] = []): string {
   const base = [join(home, ".bun/bin"), join(home, ".npm-global/bin"), join(home, ".npm/bin"), join(home, ".volta/bin"), join(home, ".asdf/shims"), "/opt/homebrew/bin", join(home, ".local/bin"), "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
   const extra = found.filter((p): p is string => !!p && p.startsWith("/")).map((p) => dirname(p));
-  return [...new Set([...extra, ...base])].join(":");
+  return appendPath([...new Set([...extra, ...base])].join(":"), extraPath);
 }
 
 /** ProcessType 을 비우면 launchd 가 CPU·디스크를 조이는 '표준 데몬' 등급으로 돌린다. 앱 응답이 이 서버에 달려 있어 Interactive 로 둔다. */
@@ -1177,7 +1187,7 @@ export async function service(args: string[], dependencies?: ServiceDependencies
   Object.assign(env, { IAMCEO_LOG_WRITER: "1", IAMCEO_HOME: config.home, ...(claude ? { IAMCEO_CLAUDE_BIN: claude } : {}), ...(codex ? { IAMCEO_CODEX_BIN: codex } : {}), ...(gemini ? { IAMCEO_GEMINI_BIN: gemini } : {}), ...(core ? { IAMCEO_CORE_BIN: core } : {}), IAMCEO_CORE_SOCKET: config.coreSocket ?? join(config.home, "run", "core.sock") });
   // agy 의 폴더는 PATH 에 더하지 않는다: 서버는 agy 를 절대 경로(IAMCEO_GEMINI_BIN)로 띄우고, 더하면 agy 가 깔린 Mac 에서만
   // Claude·Codex 팀장이 부르는 도구(node·bun 등)의 우선순위가 0.2.9 와 달라진다.
-  const plist = launchdPlist({ program: dependencies?.program ?? selfCommand("serve"), home, logDir, workingDir: home, env, path: servicePath(home, [claude, codex ?? null, core ?? null]) });
+  const plist = launchdPlist({ program: dependencies?.program ?? selfCommand("serve"), home, logDir, workingDir: home, env, path: servicePath(home, [claude, codex ?? null, core ?? null], config.extraPath) });
   if (dry) return console.log(say(`쓸 파일: ${plistPath}\n로그: ${join(logDir, "server.log")}\n실행할 명령: launchctl bootstrap ${target} ${plistPath}\n\n${plist}`,
     `File to write: ${plistPath}\nLog: ${join(logDir, "server.log")}\nCommand to run: launchctl bootstrap ${target} ${plistPath}\n\n${plist}`));
   if (!claude) console.log(say("claude 명령을 찾지 못했습니다. Claude Code 를 설치한 뒤 iamceo service install 을 다시 실행하세요. 그때 찾은 위치를 서비스에 적어 둡니다.",

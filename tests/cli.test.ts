@@ -221,6 +221,25 @@ describe("service", () => {
     expect(path).toContain("/Users/u/.local/bin");
     expect(path).not.toContain(".");
   });
+
+  test("서비스 PATH: 점검표에서 더한 폴더(extraPath)는 맨 끝에 붙어 앞의 CLI·기본 폴더 순서를 바꾸지 않는다", () => {
+    const found = ["/Users/u/.nvm/versions/node/v22/bin/claude", null, "/opt/homebrew/bin/herdr"];
+    const before = servicePath("/Users/u", found).split(":");
+    const after = servicePath("/Users/u", found, ["/Users/u/.cargo/bin", "/opt/homebrew/bin", "/Users/u/.local/share/mise/shims"]).split(":");
+    // 이미 있는 폴더(/opt/homebrew/bin)는 그 자리 그대로, 새 폴더만 뒤에.
+    expect(after).toEqual([...before, "/Users/u/.cargo/bin", "/Users/u/.local/share/mise/shims"]);
+  });
+
+  test("서비스 PATH: --dry-run 의 plist 에 config.json 의 extraPath 가 끝에 실린다. 잘못된 칸은 버리고 서버는 그대로 뜬다", async () => {
+    const home = newHome();
+    updateConfigFile({ accessCode: "code", extraPath: ["/opt/extra/bin", "relative/bin", "/a:b", "/opt/extra/bin"] as string[] }, { IAMCEO_HOME: home });
+    expect(loadConfig({ IAMCEO_HOME: home }).extraPath).toEqual(["/opt/extra/bin"]);
+    const dry = await cli(home, ["service", "install", "--dry-run"]);
+    expect(dry.code).toBe(0);
+    const path = /<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(dry.stdout)?.[1] ?? "";
+    expect(path.split(":").at(-1)).toBe("/opt/extra/bin");
+    expect(path).not.toContain("relative/bin");
+  });
 });
 
 test("version 은 package.json 의 버전을 찍는다", async () => {

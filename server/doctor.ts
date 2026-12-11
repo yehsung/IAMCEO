@@ -6,9 +6,10 @@ import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_ROLES_CHECK_ID, type CliProvider, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
+import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, type CliProvider, type DoctorAction, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
+import type { DevtoolsFacts } from "./devtools.ts";
 import { roleCustomizations, type RoleCustomization } from "./roles.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
 
@@ -90,6 +91,8 @@ export interface DoctorFacts {
   disk: DiskFacts | null;
   /** E10: 이 Mac 에서 고쳐 둔 역할 지침(~/.iamceo/roles). 고친 것이 없거나 모르면 비거나 없다. 있을 때만 `roles` 항목이 붙는다. */
   roles?: RoleCustomization[] | null;
+  /** 0.2.13: 개발 도구(server/devtools.ts). 서버 안에서만 모은다. 없으면 `devtools` 항목이 없다. */
+  devtools?: DevtoolsFacts | null;
 }
 
 // ---- 판정 ----
@@ -402,8 +405,59 @@ function rolesCheck(roles: RoleCustomization[], lang: DoctorLang): DoctorCheck {
   return { id: DOCTOR_ROLES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "고쳐 쓴 역할 지침", "Edited role rules"), detail: parts.join(" · "), ...(fix ? { fix } : {}) };
 }
 
+/** 로그인 셸 PATH 에만 있는 폴더를 이만큼까지 글에 적고 단추를 단다. */
+const DEVTOOLS_DIRS_SHOWN = 6, DEVTOOLS_DIR_ACTIONS = 8;
+
+/**
+ * 0.2.13 '개발 도구'(고정 목록 밖의 `devtools`). git·gh 가 없고 알릴 것도 없으면(바이브코딩만 하는 Mac) 항목을 만들지 않는다.
+ * 알릴 것이 없으면 정상 한 줄. 터미널과 PATH 가 다르거나, 가져오기가 남긴 훅 끄기가 있거나, gh 로그인이 풀렸으면 확인 필요(문제 있음은 아니다 —
+ * 서버가 도는 데는 지장이 없다). 단추(actions)는 앱이 확인 창을 거쳐 부른다: 훅 되돌리기, 서비스 PATH 에 폴더 더하기(다음 서버 재시작부터).
+ */
+function devtoolsCheck(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck | null {
+  const missing = d.path?.missing ?? [], differs = d.path?.differs ?? [];
+  if (!d.git.installed && !d.gh.installed && !d.hooksOff.length && !missing.length && !differs.length) return null;
+  const short = (path: string) => d.home && d.home !== "/" && (path === d.home || path.startsWith(`${d.home}/`)) ? `~${path.slice(d.home.length)}` : path;
+  const tools = [d.git.installed ? `git${d.git.version ? ` ${d.git.version}` : ""}` : t(lang, "git 없음", "no git")];
+  if (d.gh.installed) {
+    const login = d.gh.login === "yes" ? t(lang, "로그인됨", "signed in") : d.gh.login === "no" ? t(lang, "로그인 안 됨", "not signed in") : t(lang, "로그인 확인 못 함", "sign-in not checked");
+    const scopes = d.gh.login === "yes" ? ["repo", "workflow"].filter(scope => d.gh.scopes?.includes(scope)) : [];
+    tools.push(`GitHub CLI${d.gh.version ? ` ${d.gh.version}` : ""} ${login}${scopes.length ? t(lang, `(범위 ${scopes.join("·")})`, ` (scopes ${scopes.join(", ")})`) : ""}`);
+  }
+  const lines = [tools.join(" · ")];
+  if (!d.path) lines.push(t(lang, "터미널의 PATH를 읽지 못했습니다(로그인 셸이 시간 안에 답하지 않음)", "Could not read the Terminal PATH (the login shell did not answer in time)"));
+  else if (!missing.length && !differs.length) lines[0] += t(lang, " · PATH 터미널과 같음", " · PATH matches Terminal");
+  if (missing.length) {
+    const shown = missing.slice(0, DEVTOOLS_DIRS_SHOWN).map(item => `${short(item.dir)} (${item.commands.slice(0, 3).join(", ")}${item.commands.length > 3 ? "…" : ""})`).join(", ");
+    const more = missing.length > DEVTOOLS_DIRS_SHOWN ? t(lang, ` 외 ${missing.length - DEVTOOLS_DIRS_SHOWN}개`, ` and ${missing.length - DEVTOOLS_DIRS_SHOWN} more`) : "";
+    lines.push(t(lang, `터미널 PATH에만 있는 폴더: ${shown}${more}`, `Only in the Terminal PATH: ${shown}${more}`));
+  }
+  if (differs.length) {
+    lines.push(t(lang, `다르게 잡히는 명령: ${differs.map(item => `${item.name}(터미널 ${short(item.terminal)} · 서버 ${short(item.server)})`).join(", ")}`,
+      `Resolved differently: ${differs.map(item => `${item.name} (Terminal ${short(item.terminal)} · server ${short(item.server)})`).join(", ")}`));
+  }
+  if (d.hooksOff.length) lines.push(t(lang, `IAMCEO가 git 훅을 꺼 둔 프로젝트: ${d.hooksOff.map(item => item.name).join(", ")}`, `Projects where IAMCEO left git hooks off: ${d.hooksOff.map(item => item.name).join(", ")}`));
+  const fixes: string[] = [];
+  if (d.hooksOff.length) {
+    fixes.push(t(lang, "GitHub에서 가져올 때 넣은 core.hooksPath=/dev/null 이 저장소 설정에 남아 pre-commit 같은 git 훅이 돌지 않습니다. 앱의 '되돌리기'는 그 값과 protocol.file.allow=never 만 지웁니다.",
+      "The core.hooksPath=/dev/null set while importing from GitHub stayed in the repository settings, so git hooks such as pre-commit do not run. “Restore” in the app removes only that value and protocol.file.allow=never."));
+  }
+  if (missing.length || differs.length) {
+    fixes.push(t(lang, "터미널에서는 되는 명령이 팀장의 훅·MCP 서버에서는 없거나 다른 판으로 돌 수 있습니다. 명령을 절대 경로로 적거나, 폴더를 서비스 PATH 끝에 더하세요(앱의 '서비스 PATH에 더하기' 또는 config.json 의 extraPath). 적용은 다음 서버 재시작부터이고, 서버가 이미 찾는 명령은 바뀌지 않습니다.",
+      "A command that works in Terminal may be missing, or a different version, in a session's hooks and MCP servers. Write the command as an absolute path, or add its folder to the end of the service PATH (“Add to service PATH” in the app, or extraPath in config.json). It applies from the next server restart, and commands the server already finds do not change."));
+  }
+  if (d.gh.installed && d.gh.login === "no") fixes.push(t(lang, "GitHub에서 가져오기를 쓰려면 터미널에서 gh auth login 으로 로그인하세요.", "To import from GitHub, sign in with gh auth login in Terminal."));
+  if (!d.git.installed && d.gh.installed) fixes.push(t(lang, "git이 없어 GitHub에서 가져오지 못합니다. 터미널에서 xcode-select --install 로 설치하세요.", "Without git, importing from GitHub fails. Install it in Terminal with xcode-select --install."));
+  const actions: DoctorAction[] = [
+    ...d.hooksOff.map(item => ({ kind: "git_hooks_restore" as const, projectId: item.projectId, project: item.name, reinstall: item.reinstall })),
+    ...missing.slice(0, DEVTOOLS_DIR_ACTIONS).map(item => ({ kind: "service_path_add" as const, dir: item.dir, commands: item.commands.slice(0, 5), pending: item.pending })),
+  ];
+  return { id: DOCTOR_DEVTOOLS_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "개발 도구", "Developer tools"), detail: lines.join("\n"),
+    ...(fixes.length ? { fix: fixes.join(" ") } : {}), ...(actions.length ? { actions } : {}) };
+}
+
 /**
  * 사실에서 점검표를 만든다. 항목 순서는 DOCTOR_CHECK_IDS 그대로이고, 고친 역할 지침이 있으면 끝에 `roles` 가 붙는다.
+ * 0.2.13: 개발 도구 사실이 있고 알릴 것이 있으면 고정 목록 뒤(`roles` 앞)에 `devtools` 가 붙는다.
  * Antigravity CLI 가 깔려 있거나 Gemini 를 쓰는 총괄·팀장이 있으면 `codex` 다음에 `gemini` 가 붙는다(없으면 목록은 예전 그대로다).
  */
 export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): DoctorCheck[] {
@@ -419,6 +473,8 @@ export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): Docto
       if (gemini) checks.push(gemini);
     }
   }
+  const devtools = facts.devtools ? devtoolsCheck(facts.devtools, lang) : null;
+  if (devtools) checks.push(devtools);
   return facts.roles?.length ? [...checks, rolesCheck(facts.roles, lang)] : checks;
 }
 
@@ -620,6 +676,8 @@ export interface ServerDoctorInput {
   probes?: Partial<DoctorProbes>;
   /** 0.2.11: 서버가 읽은 최신 판. */
   cliUpdates?: CliUpdateInfo[] | null;
+  /** 0.2.13: 개발 도구 사실(http.ts 가 DevtoolsProbe 로 모은다). 없으면 항목이 없다. */
+  devtools?: DevtoolsFacts | null;
   now?: Date;
 }
 
@@ -672,6 +730,7 @@ export async function serverDoctorFacts(input: ServerDoctorInput): Promise<Docto
     },
     disk: probes.disk(config.home),
     roles: readRoles(config.home),
+    devtools: input.devtools ?? null,
   };
 }
 
@@ -825,7 +884,8 @@ const MARK: Record<DoctorCheck["state"], string> = { ok: "✓", warn: "!", fail:
 export function formatDoctorReport(report: DoctorReport, lang: DoctorLang): string {
   const lines = [t(lang, `IAMCEO 점검 · 서버 ${report.serverVersion} · ${report.checkedAt}`, `IAMCEO check · server ${report.serverVersion} · ${report.checkedAt}`)];
   for (const c of report.checks) {
-    lines.push(`${MARK[c.state] ?? "?"} ${c.title}${c.detail ? ` — ${c.detail}` : ""}`);
+    // 여러 줄 설명(개발 도구)은 이어지는 줄을 들여 쓴다.
+    lines.push(`${MARK[c.state] ?? "?"} ${c.title}${c.detail ? ` — ${c.detail.replace(/\n/g, "\n    ")}` : ""}`);
     if (c.fix) lines.push(`    ${t(lang, "고치는 법", "Fix")}: ${c.fix}`);
   }
   const fails = report.checks.filter(c => c.state === "fail").length;

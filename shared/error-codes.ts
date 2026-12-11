@@ -566,6 +566,14 @@ export const ERROR_CODES = {
   cli_update_spawn_failed: { ko: "업데이트 명령을 실행하지 못했습니다", en: "Couldn't run the update command" },
   cli_update_unchanged: { ko: "명령은 끝났지만 판이 그대로입니다", en: "The command finished, but the version didn't change" },
   cli_update_unverified: { ko: "업데이트 뒤 판을 읽지 못했습니다. 터미널에서 판을 확인하세요", en: "Couldn't read the version after the update. Check the version in Terminal" },
+  // ---- 0.2.13 개발 도구 점검의 단추(server/devtools.ts, POST /api/devtools/*) ----
+  git_hooks_not_off: { ko: "이 프로젝트에는 IAMCEO가 꺼 둔 git 훅 설정이 없습니다", en: "This project has no git hook setting left off by IAMCEO" },
+  git_hooks_no_git: { ko: "서버에서 git을 찾지 못해 되돌리지 못했습니다", en: "The server could not find git, so nothing was restored" },
+  git_hooks_restore_failed: { ko: "저장소의 git 설정을 고치지 못했습니다. 바뀐 것은 없습니다", en: "Could not change the repository's git settings. Nothing was changed" },
+  service_path_invalid: { ko: "서비스 PATH에 더할 수 있는 폴더가 아닙니다(있는 폴더의 절대 경로여야 합니다)", en: "This folder can't be added to the service PATH (it must be the absolute path of an existing folder)" },
+  service_path_unsafe: { ko: "다른 사용자도 쓸 수 있는 폴더라 서비스 PATH에 더하지 않았습니다", en: "Other users can write to this folder, so it was not added to the service PATH" },
+  service_path_not_in_terminal: { ko: "터미널의 PATH에 있는 폴더만 더할 수 있습니다. 점검표를 다시 확인한 뒤 시도하세요", en: "Only folders in the Terminal PATH can be added. Check again, then try again" },
+  service_path_full: { ko: "서비스 PATH에 더한 폴더가 너무 많습니다(32개). config.json 의 extraPath 를 정리하세요", en: "Too many folders were added to the service PATH (32). Tidy extraPath in config.json" },
   // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;
 

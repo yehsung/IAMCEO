@@ -34,6 +34,9 @@ import { LoopMonitor } from "./loop-monitor.ts";
 import { TailnetWatch } from "./tailnet.ts";
 import { TailnetHttps, type TailnetHttpsDeps } from "./tailnet-https.ts";
 import { doctorReport, serverDoctorFacts, type DoctorLang, type DoctorProbes } from "./doctor.ts";
+import { DevtoolsProbe, restoreGitHooks, servicePathDirState, type DevtoolsDeps } from "./devtools.ts";
+import { isServicePathDir, savedServicePath, SERVICE_EXTRA_PATH_LIMIT } from "./config.ts";
+import type { GitHooksRestoreResult, ServicePathAddResult } from "../shared/types.ts";
 import { createDiagnostics, type DiagnoseInput } from "./diagnose.ts";
 import { readVitals } from "./vitals.ts";
 import type { CliAccountsResponse, CliLogin, CliProvider, CliUpdateInfo, CliUpdatesResponse, DiagnoseResult } from "../shared/types.ts";
@@ -74,6 +77,11 @@ export interface ServerContext {
   loopMonitor?: LoopMonitor;
   /** B3 점검(GET /api/doctor)의 사실 모으기. 시험이 launchctl·디스크·로그인 기록 대신 넣는다. */
   doctorProbes?: Partial<DoctorProbes>;
+  /**
+   * 0.2.13 점검표의 '개발 도구'(server/devtools.ts): 로그인 셸 PATH 읽기·명령 실행(git·gh)·실행 파일 찾기·서버 PATH.
+   * 없으면 서버가 만든다. 시험(IAMCEO_TEST)에서는 넣은 것만 쓴다: 넣지 않으면 항목이 없고 진짜 셸·git·gh 를 부르지 않는다.
+   */
+  devtools?: Partial<DevtoolsDeps>;
   /** D8 진단 파일(POST /api/diagnose). 시험이 서비스 요약·로그 폴더·충돌 보고 폴더·시계를 넣는다. */
   diagnose?: Partial<Pick<DiagnoseInput, "service" | "logDir" | "crashReportsDir" | "now" | "keep">>;
   /** D9: CLI 버전 캐시. 없으면 서버가 만든다. 시험(IAMCEO_TEST)에서는 넣은 것만 쓴다: 진짜 CLI 를 부르지 않는다. */
@@ -1897,6 +1905,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       if (path === "/api/tailnet/https") return tailnetHttpsRoute(req, url, server);
       if (path === "/api/readiness") return readiness(req, url);
       if (path === "/api/doctor") return doctor(req, url);
+      if (path.startsWith("/api/devtools/")) return devtoolsRoute(req, url);
       if (path === "/api/diagnose") return diagnose(req, url, server);
       // B 묶음: 프로젝트 내보내기는 이 Mac 에서 온 요청만(대화 전체와 첨부 원본이 한 파일로 나간다).
       if (/^\/api\/projects\/[^/]+\/export$/.test(path) && !isLocalRequest(server.requestIP(req)?.address, req.headers)) return fail(403, "프로젝트 내보내기는 이 Mac 에서만 할 수 있습니다", "LOCAL_ONLY");
@@ -1952,8 +1961,20 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   };
 
   // ---- A(B3·D8): 점검표와 진단 파일 ----
+  /** 0.2.13: 개발 도구 사실. 시험에서 넣지 않았으면 없다(진짜 로그인 셸·git·gh 를 부르지 않는다). */
+  const devtools = ctx.devtools || process.env.IAMCEO_TEST !== "1" ? new DevtoolsProbe(ctx.devtools) : null;
+  /** 단추가 쓰는 것. 시험에서 넣지 않았으면 로그인 셸을 띄우지 않는다(터미널 PATH 를 모르는 것으로 본다). */
+  const devtoolsActions = devtools ?? new DevtoolsProbe({ loginPath: async () => null });
+  const devtoolsFacts = () => devtools
+    ? devtools.facts({ projects: store.listProjects(), extraPath: savedServicePath(config.home) }).catch(error => {
+      console.warn("[devtools] 개발 도구 점검을 모으지 못했습니다:", (error as Error).message);
+      return null;
+    })
+    : Promise.resolve(null);
   /** 서버가 이미 아는 값(실행 엔진·Tailscale 꺼짐·백업)에 이 Mac 에서 읽은 사실(자동 시작·로그인 기록·저장 공간)을 더한다. */
   const doctorFacts = async () => {
+    // 0.2.13: 로그인 셸·gh 는 몇 초 걸릴 수 있어 다른 확인과 함께 돌린다(각자 시간 제한이 있다).
+    const devtoolsPending = devtoolsFacts();
     // N(C8) 합치기: HTTPS 주소 상태는 다른 확인과 함께 읽고 6초까지만 기다린다(켠 기록이 없으면 tailscale 명령을 부르지 않고 바로 off).
     let httpsWait: ReturnType<typeof setTimeout> | undefined;
     const httpsStatus = Promise.race([tailnetHttps.status().catch(() => null), new Promise<null>(resolve => { httpsWait = setTimeout(() => resolve(null), 6_000); })])
@@ -1974,8 +1995,47 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       probes: { cliVersions: async () => (cliVersions ? await cliVersions.refresh() : null), ...ctx.doctorProbes },
       // 0.2.11: 새 판이 있으면 그 CLI 줄에 '새 판 X'.
       cliUpdates: (() => { try { return ctx.cliUpdates?.list() ?? null; } catch { return null; } })(),
+      devtools: await devtoolsPending,
     });
     return { facts, runtime };
+  };
+
+  // ---- 0.2.13: 점검표 '개발 도구'의 단추. 대표 확인 뒤 앱이 부른다(Mac·iPhone) ----
+  const devtoolsRoute = async (req: Request, url: URL): Promise<Response> => {
+    strictQuery(url, []);
+    if (req.method !== "POST") return fail(405, "허용되지 않는 메서드입니다", "method_not_allowed");
+    const path = url.pathname;
+    if (path === "/api/devtools/git-hooks") {
+      // 가져오기가 남긴 core.hooksPath=/dev/null·protocol.file.allow=never 만 지운다. 다른 설정과 훅 설치는 건드리지 않는다.
+      const { projectId } = await parseBody(req, z.strictObject({ projectId: z.string().min(1).max(200) }));
+      const project = store.requireProject(projectId);
+      if (!stillAuthorized(req)) return fail(401, ERROR_CODES.auth_changed.ko, "auth_changed");
+      const result = await restoreGitHooks(project.cwd, devtoolsActions.git(), devtoolsActions.run, devtoolsActions.env);
+      if (result.state === "not_off") return fail(409, ERROR_CODES.git_hooks_not_off.ko, "git_hooks_not_off");
+      if (result.state === "no_git") return fail(503, ERROR_CODES.git_hooks_no_git.ko, "git_hooks_no_git");
+      if (result.state === "failed") return fail(500, ERROR_CODES.git_hooks_restore_failed.ko, "git_hooks_restore_failed");
+      console.info(`[devtools] ${project.name}: git 훅 끄기를 되돌렸습니다`);
+      return Response.json({ ok: true, reinstall: result.reinstall } satisfies GitHooksRestoreResult);
+    }
+    if (path === "/api/devtools/service-path") {
+      // 서비스 PATH 끝에 폴더 하나를 더한다(config.json 의 extraPath). 적용은 다음 서버 재시작부터(이 서버의 PATH 는 그대로).
+      const { dir } = await parseBody(req, z.strictObject({ dir: z.string().max(1024) }));
+      if (!isServicePathDir(dir)) return fail(400, ERROR_CODES.service_path_invalid.ko, "service_path_invalid");
+      const state = servicePathDirState(dir);
+      if (state === "missing") return fail(400, ERROR_CODES.service_path_invalid.ko, "service_path_invalid");
+      if (state === "unsafe") return fail(400, ERROR_CODES.service_path_unsafe.ko, "service_path_unsafe");
+      // 터미널(로그인 셸) PATH 에 있는 폴더만 더한다. 셸을 읽지 못하면 더하지 않는다.
+      if ((await devtoolsActions.inLoginPath(dir)) !== true) return fail(400, ERROR_CODES.service_path_not_in_terminal.ko, "service_path_not_in_terminal");
+      if (!stillAuthorized(req)) return fail(401, ERROR_CODES.auth_changed.ko, "auth_changed");
+      const saved = savedServicePath(config.home);
+      if (!saved.includes(dir)) {
+        if (saved.length >= SERVICE_EXTRA_PATH_LIMIT) return fail(409, ERROR_CODES.service_path_full.ko, "service_path_full");
+        updateConfigFile({ extraPath: [...saved, dir] }, { IAMCEO_HOME: config.home });
+        console.info(`[devtools] 서비스 PATH 끝에 더함(다음 서버 재시작부터): ${dir}`);
+      }
+      return Response.json({ ok: true, extraPath: savedServicePath(config.home), appliesAfterRestart: true } satisfies ServicePathAddResult);
+    }
+    return fail(404, "없는 경로입니다", "route_not_found");
   };
 
   const doctor = async (req: Request, url: URL): Promise<Response> => {

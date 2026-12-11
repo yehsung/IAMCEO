@@ -985,10 +985,26 @@ export type DoctorCheckId = (typeof DOCTOR_CHECK_IDS)[number];
 /** 3차 M(E10): 고정 목록 밖의 점검 id. 이 Mac 에서 역할 지침(~/.iamceo/roles)을 고쳐 둔 때만 점검표 끝에 붙는다. 앱은 다른 항목처럼 보인다. */
 export const DOCTOR_ROLES_CHECK_ID = "roles";
 /**
+ * 0.2.13: 고정 목록 밖의 점검 id '개발 도구'(git·GitHub CLI·터미널과 다른 PATH·IAMCEO 가 git 훅을 꺼 둔 프로젝트).
+ * git 이나 gh 가 있거나, 알릴 차이·프로젝트가 있을 때만 고정 목록 뒤(`roles` 앞)에 붙는다. 옛 앱은 다른 항목처럼 글만 보인다.
+ */
+export const DOCTOR_DEVTOOLS_CHECK_ID = "devtools";
+/**
+ * 0.2.13: 점검 줄의 단추(DoctorCheck.actions). 앱은 확인 창을 거친 뒤 부른다. 옛 앱은 모르는 칸이라 읽지 않는다.
+ * - git_hooks_restore: POST /api/devtools/git-hooks {projectId} → GitHooksRestoreResult. reinstall 은 그 저장소의 훅 설치 도구 표식(.husky 등).
+ * - service_path_add: POST /api/devtools/service-path {dir} → ServicePathAddResult. commands 는 그 폴더에서 서버가 못 찾는 명령(앞 5개),
+ *   pending 이면 이미 더해 두었고 다음 서버 재시작부터 적용된다(단추 대신 그 말을 보인다).
+ */
+export type DoctorAction =
+  | { kind: "git_hooks_restore"; projectId: string; project: string; reinstall: string[] }
+  | { kind: "service_path_add"; dir: string; commands: string[]; pending: boolean };
+export interface GitHooksRestoreResult { ok: true; reinstall: string[] }
+export interface ServicePathAddResult { ok: true; extraPath: string[]; appliesAfterRestart: true }
+/**
  * 점검 한 항목. ok 정상, warn 확인 필요(돌기는 한다), fail 문제(이대로는 안 된다), unknown 확인하지 못했거나 해당 없음(쓰지 않는 선택 기능).
  * title 은 항목 이름, detail 은 찾은 것, fix 는 일반 사용자가 할 수 있는 고치는 법 한 줄(앱 버튼 이름·설치 명령). 개발자 명령은 쓰지 않는다.
  */
-export interface DoctorCheck { id: string; state: "ok" | "warn" | "fail" | "unknown"; title: string; detail?: string; fix?: string }
+export interface DoctorCheck { id: string; state: "ok" | "warn" | "fail" | "unknown"; title: string; detail?: string; fix?: string; /** 0.2.13: 단추. 없으면 없다. */ actions?: DoctorAction[] }
 /** GET /api/doctor 의 답이자 `iamceo doctor --json` 의 출력. */
 export interface DoctorReport { checkedAt: string; serverVersion: string; checks: DoctorCheck[] }
 /** POST /api/diagnose 의 답. path 는 만든 .zip 의 절대 경로(같은 이름의 폴더가 옆에 있다). */

@@ -2,14 +2,14 @@
 // 진짜 로그인 셸·gh 는 부르지 않는다: 셸은 임시 폴더의 가짜 셸(이름만 zsh)로, gh 는 주입한 실행기로 본다.
 // git 설정 고치기는 진짜 git 으로 임시 저장소의 .git/config 에서만 한다.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOCTOR_CHECK_IDS, type DoctorAction, type DoctorReport } from "../shared/types.ts";
 import { Bus } from "../server/bus.ts";
 import { appendPath, isServicePathDir, loadConfig, savedServicePath, updateConfigFile, VERSION, type Config } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
-import { DevtoolsProbe, hooksOffProjects, loginShellCommand, parseGhAuthStatus, parseLoginShellPath, pathDifferences, readLoginShellPath, restoreGitHooks, runCommand, servicePathDirState, type DevtoolsDeps, type DevtoolsFacts, type RunCommand } from "../server/devtools.ts";
+import { DevtoolsProbe, LOGIN_SHELL_CACHE_MS, hooksOffProjects, loginShellCommand, parseGhAuthStatus, parseLoginShellPath, pathDifferences, readLoginShellPath, restoreGitHooks, runCommand, servicePathDirState, type DevtoolsDeps, type DevtoolsFacts, type RunCommand } from "../server/devtools.ts";
 import { doctorChecks, formatDoctorReport, doctorReport, type DoctorFacts } from "../server/doctor.ts";
 import { CLONE_HARDENING, gitConfigEntries, hardeningLeft, hardeningUnsetArgs } from "../server/git-hardening.ts";
 import { startServer, type RunningServer } from "../server/http.ts";
@@ -174,6 +174,20 @@ describe("PATH 비교", () => {
     expect(servicePathDirState(open)).toBe("unsafe");
     expect(servicePathDirState(join(root, "gone"))).toBe("missing");
     expect(servicePathDirState(exe(join(root, "file")))).toBe("missing");
+    // 검토 뒤: 위 폴더까지 본다. 남이 쓸 수 있는 폴더 안의 폴더는 바꿔치기될 수 있어 위험하고, sticky(/tmp 같은)면 괜찮다.
+    const inner = join(open, "inner"); mkdirSync(inner); chmodSync(inner, 0o755);
+    expect(servicePathDirState(inner)).toBe("unsafe");
+    const sticky = join(root, "sticky"), kept = join(sticky, "bin"); mkdirSync(kept, { recursive: true });
+    // Bun 1.3 의 chmodSync 는 sticky 비트를 떨군다(실측). 셸의 chmod 로 건다.
+    expect(Bun.spawnSync(["chmod", "1777", sticky]).exitCode).toBe(0);
+    expect(servicePathDirState(kept)).toBe("ok");
+    // 그룹이 쓸 수 있는 폴더는 wheel·admin 그룹일 때만(모든 사용자가 든 staff 는 안 된다).
+    const group = join(root, "group"); mkdirSync(group); chmodSync(group, 0o775);
+    const gid = statSync(group).gid;
+    expect(servicePathDirState(group)).toBe(gid === 0 || gid === 80 ? "ok" : "unsafe");
+    // 링크는 따라간 실제 폴더로 본다.
+    symlinkSync(inner, join(root, "link"));
+    expect(servicePathDirState(join(root, "link"))).toBe("unsafe");
     for (const ok of ["/opt/homebrew/opt/openjdk@21/bin", "/Users/u/.cargo/bin"]) expect(isServicePathDir(ok)).toBe(true);
     for (const bad of ["relative/bin", "/a:b", "/a/../b", "/a/", "/", "/a\nb", 3]) expect(isServicePathDir(bad)).toBe(false);
     expect(appendPath("/a:/b", ["/c", "/a", "/c"])).toBe("/a:/b:/c");
@@ -239,7 +253,16 @@ describe("DevtoolsProbe", () => {
     expect(calls).toContainEqual(["/opt/gh/bin/gh", "auth", "status", "--hostname", "github.com"]);
     await probe.facts({ projects: [], extraPath: [] });
     expect(shells).toBe(1);
+    // gh·git 은 10초 뒤 다시 읽지만, 로그인 셸(대표의 .zshrc 가 돈다)은 10분 동안 다시 띄우지 않는다.
+    const ghCalls = () => calls.filter(c => c[0] === "/opt/gh/bin/gh" && c[1] === "auth").length;
+    const ghBefore = ghCalls();
     now = 10_000;
+    await probe.facts({ projects: [], extraPath: [] });
+    expect(ghCalls()).toBe(ghBefore + 1);
+    expect(shells).toBe(1);
+    expect(await probe.inLoginPath(cargo)).toBe(true);
+    expect(shells).toBe(1);
+    now = LOGIN_SHELL_CACHE_MS;
     await probe.facts({ projects: [], extraPath: [] });
     expect(shells).toBe(2);
     expect(await probe.inLoginPath(cargo)).toBe(true);
@@ -304,7 +327,7 @@ describe("점검 판정: 개발 도구", () => {
     expect(ids.slice(-3)).toEqual(["disk", "devtools", "roles"]);
   });
 
-  test("터미널과 다르게 잡히는 명령이 있으면 확인 필요(문제 아님). 터미널에만 있는 폴더마다 '더하기' 단추. 더해 둔 폴더는 적용 전 표시, 경로는 ~ 로 줄인다", () => {
+  test("터미널과 다른 PATH 는 안내로만(정상). 터미널에만 있는 폴더마다 '더하기' 단추. 더해 둔 폴더는 적용 전 표시, 경로는 ~ 로 줄인다", () => {
     const d = devtools({ path: {
       missing: [
         { dir: `${HOME}/.cargo/bin`, commands: ["cargo", "cargo-clippy", "rustc", "rustup", "x", "y"], pending: false },
@@ -313,7 +336,7 @@ describe("점검 판정: 개발 도구", () => {
       differs: [{ name: "node", terminal: `${HOME}/.local/share/mise/shims/node`, server: "/opt/homebrew/bin/node" }],
     } });
     const item = check(d)!;
-    expect(item.state).toBe("warn");
+    expect(item.state).toBe("ok");
     expect(item.detail!.split("\n")).toEqual([
       "git 2.54.0 · GitHub CLI 2.83.0 로그인됨(범위 repo·workflow)",
       "터미널 PATH에만 있는 폴더: ~/.cargo/bin (cargo, cargo-clippy, rustc…), /opt/homebrew/opt/openjdk@21/bin (jshell)",
@@ -326,10 +349,11 @@ describe("점검 판정: 개발 도구", () => {
       { kind: "service_path_add", dir: "/opt/homebrew/opt/openjdk@21/bin", commands: ["jshell"], pending: true },
     ] satisfies DoctorAction[]);
     expect(check(d, "en")!.fix).toContain("next server restart");
-    // 다르게 잡히는 것만 있어도 확인 필요(단추는 없다: 끝에 더하는 폴더로는 바뀌지 않는다).
+    // 다르게 잡히는 것만 있어도 안내만(단추는 없다: 끝에 더하는 폴더로는 바뀌지 않는다). /usr/bin 의 Apple 껍데기 때문에 흔하다.
     expect(check(devtools({ path: { missing: d.path!.missing, differs: [] } }))!.state).toBe("ok");
     const differsOnly = check(devtools({ path: { missing: [], differs: d.path!.differs } }))!;
-    expect(differsOnly.state).toBe("warn");
+    expect(differsOnly.state).toBe("ok");
+    expect(differsOnly.fix).toContain("절대 경로");
     expect(differsOnly.actions).toBeUndefined();
   });
 
@@ -449,6 +473,11 @@ describe("GET /api/doctor · POST /api/devtools/*", () => {
     // 이 서버의 PATH 는 그대로라 폴더는 아직 '없는' 쪽이고, 단추 대신 적용 전으로 보인다.
     expect((await t.devtoolsCheck())!.actions).toContainEqual({ kind: "service_path_add", dir: cargo, commands: ["cargo"], pending: true });
     expect((await t.post("/api/devtools/service-path", { dir: cargo })).status).toBe(200);
+    expect(savedServicePath(t.home)).toEqual([cargo]);
+    // 검토 뒤: 더한 뒤 남이 쓸 수 있게 바뀐 폴더는 서버가 뜰 때도 빼고 넣지 않는다.
+    chmodSync(cargo, 0o777);
+    expect(savedServicePath(t.home)).toEqual([]);
+    chmodSync(cargo, 0o755);
     expect(savedServicePath(t.home)).toEqual([cargo]);
     const refuse = async (dir: string, code: string) => {
       const response = await t.post("/api/devtools/service-path", { dir });

@@ -8,9 +8,10 @@
 // - 시험은 deps(로그인 셸 읽기·명령 실행·실행 파일 찾기·서버 PATH)를 바꿔 진짜 셸·gh·git 을 부르지 않는다.
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { CLONE_HARDENING, hardeningLeft, hardeningUnsetArgs, hookInstallers, readRepoConfig } from "./git-hardening.ts";
 import { githubEnvironment } from "./github.ts";
+import { servicePathDirSafety } from "./config.ts";
 
 export type DevtoolsLogin = "yes" | "no" | "unknown";
 
@@ -128,7 +129,8 @@ const ENTRY_LIMIT = 4_000, MISSING_LIMIT = 12;
 function pathDirs(path: string): string[] {
   const dirs: string[] = [];
   for (const raw of path.split(":")) {
-    const dir = raw.length > 1 ? raw.replace(/\/+$/, "") : raw;
+    // 검토 뒤: `$GOPATH//bin`·`/a/./b` 같은 항목도 정규화한다. 서비스 PATH 더하기는 정규화된 절대 경로만 받아, 그대로 두면 단추가 늘 400 이었다.
+    const dir = raw.startsWith("/") ? resolve(raw) : raw;
     if (dir.startsWith("/") && !dirs.includes(dir)) dirs.push(dir);
   }
   return dirs;
@@ -235,12 +237,8 @@ export type ServicePathCheck = "ok" | "missing" | "unsafe";
 
 /** 폴더가 있고, 남이 쓸 수 없고(모두 쓰기 권한 없음), 이 사용자나 root 의 것인가. PATH 에 남의 폴더를 넣지 않는다. */
 export function servicePathDirState(dir: string): ServicePathCheck {
-  try {
-    const stat = statSync(dir);
-    if (!stat.isDirectory()) return "missing";
-    if ((stat.mode & 0o002) !== 0 || (stat.uid !== 0 && stat.uid !== process.getuid!())) return "unsafe";
-    return "ok";
-  } catch { return "missing"; }
+  // 검토 뒤: 위 폴더의 소유자·그룹 쓰기까지 본다(config.ts servicePathDirSafety — 서버가 뜰 때도 같은 검사).
+  return servicePathDirSafety(dir);
 }
 
 // ---- 모으기 ----
@@ -269,13 +267,19 @@ export function defaultDevtoolsDeps(): DevtoolsDeps {
   };
 }
 
-/** 느린 사실(로그인 셸·gh 로그인·판)을 이만큼 기억한다. 화면을 다시 열거나 '다시 확인'을 누르면 이보다 늦어 다시 읽는다. */
+/** 느린 사실(gh 로그인·판)을 이만큼 기억한다. 화면을 다시 열거나 '다시 확인'을 누르면 이보다 늦어 다시 읽는다. */
 export const DEVTOOLS_CACHE_MS = 10_000;
+/**
+ * 로그인 셸 PATH 는 이만큼 기억한다(검토 뒤). 읽을 때마다 대표의 .zshrc 가 대화형으로 돌아, 그 안의 ssh-add·keychain·op signin 같은 줄이
+ * Mac 화면에 암호·Touch ID 창을 띄울 수 있다. 점검표를 열 때마다(iPhone 에서 원격으로 열 때도) 다시 돌리지 않는다.
+ */
+export const LOGIN_SHELL_CACHE_MS = 10 * 60_000;
 
 interface SlowFacts { git: DevtoolsFacts["git"]; gh: DevtoolsFacts["gh"]; loginPath: string | null }
 
 export class DevtoolsProbe {
-  private slow?: { at: number; value: Promise<SlowFacts> };
+  private slow?: { at: number; value: Promise<Omit<SlowFacts, "loginPath">> };
+  private login?: { at: number; value: Promise<string | null> };
   private readonly deps: DevtoolsDeps;
   constructor(deps: Partial<DevtoolsDeps> = {}) { this.deps = { ...defaultDevtoolsDeps(), ...deps }; }
 
@@ -309,18 +313,23 @@ export class DevtoolsProbe {
     return { installed: true, version: version.code === 0 ? /gh version (\S+)/.exec(version.output)?.[1] ?? null : null, ...parsed };
   }
 
-  private slowFacts(maxAgeMs: number): Promise<SlowFacts> {
+  private loginPath(maxAgeMs: number): Promise<string | null> {
+    const now = this.deps.now();
+    if (!this.login || now - this.login.at >= maxAgeMs) this.login = { at: now, value: this.deps.loginPath().catch(() => null) };
+    return this.login.value;
+  }
+
+  private slowFacts(maxAgeMs: number, loginMaxAgeMs = LOGIN_SHELL_CACHE_MS): Promise<SlowFacts> {
     const now = this.deps.now();
     if (!this.slow || now - this.slow.at >= maxAgeMs) {
       const env = toolEnv(this.deps.env);
       const value = Promise.all([
         this.gitFacts(env).catch(() => ({ installed: false, version: null })),
         this.ghFacts(env).catch(() => ({ installed: false, version: null, login: "unknown" as const, scopes: null })),
-        this.deps.loginPath().catch(() => null),
-      ]).then(([git, gh, loginPath]) => ({ git, gh, loginPath }));
+      ]).then(([git, gh]) => ({ git, gh }));
       this.slow = { at: now, value };
     }
-    return this.slow.value;
+    return Promise.all([this.slow.value, this.loginPath(loginMaxAgeMs)]).then(([slow, loginPath]) => ({ ...slow, loginPath }));
   }
 
   /** 점검표의 사실. extraPath 는 지금 config.json 에 적힌 것(이 서버가 뜬 뒤 더한 것은 아직 적용 전이다). */
@@ -334,9 +343,9 @@ export class DevtoolsProbe {
     return { git: slow.git, gh: slow.gh, path, hooksOff: hooksOffProjects(input.projects), home: this.deps.home };
   }
 
-  /** 이 폴더가 로그인 셸 PATH 에 있는가(1분 안에 읽은 것). 읽지 못하면 null. */
+  /** 이 폴더가 로그인 셸 PATH 에 있는가(점검표와 같은 기억). 읽지 못하면 null. */
   async inLoginPath(dir: string): Promise<boolean | null> {
-    const login = (await this.slowFacts(60_000)).loginPath;
+    const login = await this.loginPath(LOGIN_SHELL_CACHE_MS);
     return login === null ? null : pathDirs(login).includes(dir);
   }
 }

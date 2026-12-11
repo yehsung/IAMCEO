@@ -65,6 +65,16 @@ describe("git 브랜치 읽기", () => {
     chmodSync(join(locked, ".git", "HEAD"), 0o000);
     cleanups.push(() => chmodSync(join(locked, ".git", "HEAD"), 0o644));
     expect(gitBranch(locked)).toBeNull();
+    // 검토 뒤: FIFO 로 바꿔 둔 HEAD 에서 서버가 멈추지 않는다(막히지 않게 열고 일반 파일만 읽는다).
+    const fifo = repo("fifo", null);
+    expect(Bun.spawnSync(["mkfifo", join(fifo, ".git", "HEAD")]).exitCode).toBe(0);
+    const started = Date.now();
+    expect(gitBranch(fifo)).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1_000);
+    // `.git` 이 FIFO 여도 같다.
+    const pipeDir = join(root, "pipe-dotgit"); mkdirSync(pipeDir);
+    expect(Bun.spawnSync(["mkfifo", join(pipeDir, ".git")]).exitCode).toBe(0);
+    expect(gitBranch(pipeDir)).toBeNull();
   });
 
   test("같은 폴더는 몇 초 동안 다시 읽지 않고, 지나면 바뀐 브랜치를 읽는다", () => {

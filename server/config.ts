@@ -278,6 +278,28 @@ export function isServicePathDir(value: unknown): value is string {
     && resolve(value) === value;
 }
 
+/**
+ * 서비스 PATH 에 넣어도 되는 폴더인가(검토 뒤 넓힘). 링크를 따라간 실제 폴더와 그 위 폴더 모두가 root 나 이 사용자 것이고, 다른 사람이 쓸 수 없어야 한다.
+ * 다른 사람 쓰기(o+w)는 sticky(/tmp 같은 곳: 남의 하위 폴더를 바꿔치기 못 함)일 때만, 그룹 쓰기는 wheel(0)·admin(80) 그룹이거나 sticky 일 때만 둔다.
+ * staff(20) 같은 모든 사용자가 든 그룹이 쓸 수 있는 폴더는 다른 계정이 실행 파일을 끼워 넣을 수 있어 뺀다.
+ */
+export function servicePathDirSafety(dir: string, uid = process.getuid?.() ?? -1): "ok" | "missing" | "unsafe" {
+  let real: string;
+  try {
+    real = fs.realpathSync(dir);
+    if (!fs.statSync(real).isDirectory()) return "missing";
+  } catch { return "missing"; }
+  for (let at = real; ; at = resolve(at, "..")) {
+    let stat: fs.Stats;
+    try { stat = fs.statSync(at); } catch { return "unsafe"; }
+    const sticky = (stat.mode & 0o1000) !== 0;
+    if (stat.uid !== 0 && stat.uid !== uid) return "unsafe";
+    if ((stat.mode & 0o002) !== 0 && !sticky) return "unsafe";
+    if ((stat.mode & 0o020) !== 0 && !sticky && stat.gid !== 0 && stat.gid !== 80) return "unsafe";
+    if (at === "/") return "ok";
+  }
+}
+
 /** 서비스 PATH 에 더한 폴더 수의 위. */
 export const SERVICE_EXTRA_PATH_LIMIT = 32;
 
@@ -290,7 +312,10 @@ export function servicePathDirs(file: Partial<ConfigFile>, warn: (line: string) 
   if (!Array.isArray(raw)) { warn("[path] config.json 의 extraPath 는 폴더 목록이어야 합니다. 쓰지 않습니다"); return []; }
   const dirs = [...new Set(raw.filter(isServicePathDir))].slice(0, SERVICE_EXTRA_PATH_LIMIT);
   if (dirs.length !== raw.length) warn("[path] config.json 의 extraPath 에서 절대 경로가 아니거나 겹치는 칸을 뺐습니다");
-  return dirs;
+  // 검토 뒤: 더할 때 본 안전 검사를 뜰 때도 다시 한다(그 뒤 권한이 바뀌었거나 손으로 적은 칸). 지금 없는 폴더는 두고(외장 디스크 등), 위험한 폴더만 뺀다.
+  const safe = dirs.filter(dir => servicePathDirSafety(dir) !== "unsafe");
+  if (safe.length !== dirs.length) warn(`[path] config.json 의 extraPath 에서 다른 사용자가 쓸 수 있는 폴더를 뺐습니다: ${dirs.filter(dir => !safe.includes(dir)).join(", ")}`);
+  return safe;
 }
 
 /** PATH 끝에 폴더를 더한다(이미 있는 폴더는 그 자리 그대로). 앞쪽 순서는 바꾸지 않는다. */

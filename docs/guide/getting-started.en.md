@@ -137,6 +137,8 @@ alias iamceo=/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo
 | `iamceo diagnose` | Makes a diagnostic file to attach to a question (no conversation content) |
 | `iamceo status` | Server and project status |
 | `iamceo open` | Connection address and access code |
+| `iamceo send "text"` | Send a message to the lead from the terminal. With `--to staff` it goes straight to that staff member; the project comes from the current folder (or `--project`). Use `-` as the text to read it from standard input. It is delivered and recorded as if sent from the app |
+| `iamceo inbox` · `iamceo inbox answer <cardID> <number>` | See and answer the decisions waiting for you (`--note` adds a memo, `--json` for scripts). Tool approval and usage limit cards are answered in the app |
 | `iamceo backup` | A backup right now, with the server stopped (while it runs, use the backups it makes every day) → [Upgrade, backup and uninstall](upgrade-backup-uninstall.en.md) |
 | `iamceo upgrade` · `iamceo rollback` | Move to a new version, go back to the previous one |
 | `iamceo uninstall` | Stop IAMCEO completely on this Mac |

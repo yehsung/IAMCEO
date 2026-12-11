@@ -614,7 +614,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     },
   ),
 
-  roster: tool("팀 명부를 본다: 역할·상태·지금 일·다음·대기열·열린 결재·문맥 %·서브에이전트·병렬·모델·effort(대표가 설정에서 정한다. 대표가 바꾸라고 할 때만 team_model 로 바꾼다. null 은 CLI 기본). status 가 idle·asleep 이면 now 는 마지막에 하던 일이다.", z.strictObject({}), (orch, member) => reply(JSON.stringify(orch.roster(member.projectId)))),
+  roster: tool("팀 명부를 본다: 역할·상태·지금 일·다음·대기열·열린 결재·문맥 %·서브에이전트·병렬·모델·effort(대표가 설정에서 정한다. 대표가 바꾸라고 할 때만 team_model 로 바꾼다. null 은 CLI 기본). status 가 idle·asleep 이면 now 는 마지막에 하던 일이다. cwd 는 프로젝트 폴더가 아닌 곳에서 일하는 팀장에게만, branch 는 그 팀장 폴더가 git 작업본일 때만 있다(누가 어느 폴더·브랜치에서 일하는지).", z.strictObject({}), (orch, member) => reply(JSON.stringify(orch.roster(member.projectId)))),
 
   project_now: tool(
     "팀 화면 맨 위 '지금 상황'을 고친다. 전체 상태와 대표에게 필요한 것을 늘 최신으로.",

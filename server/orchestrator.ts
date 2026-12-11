@@ -86,6 +86,7 @@ import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts, Terminal
 import { ApiError, type AppliedConfig, type ExecutionJournal, type NewDelivery, type Store } from "./store.ts";
 import { clipUtf16, RESERVED_HANDLES } from "./text.ts";
 import { BoardHygiene } from "./board-hygiene.ts";
+import { gitBranch } from "./git-branch.ts";
 import { TerminalControl } from "./terminal-control.ts";
 import { OwnerFlows } from "./flows/owner.ts";
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
@@ -255,6 +256,10 @@ export interface RosterEntry {
   /** 서브에이전트에 쓰는 값. */
   subagentModel: string | null;
   subagentEffort: Effort | null;
+  /** 0.2.13: 팀장이 일하는 폴더. 프로젝트 폴더와 다를 때만 싣는다(같으면 빼서 토큰을 아낀다). */
+  cwd?: string;
+  /** 0.2.13: 그 폴더가 git 작업본이면 지금 브랜치(떼어진 HEAD 면 짧은 SHA). 아니거나 읽지 못하면 없다(server/git-branch.ts). */
+  branch?: string;
 }
 
 /** 사용 한도로 보류 중인 팀장의 설정 변경. runId: 멈출 때 하던 실행(이어가기 글을 넣을 것). 쉬던 중 걸렸으면 null. */
@@ -4162,6 +4167,8 @@ export class Orchestrator implements OrchestratorApi {
   roster(projectId: string): RosterEntry[] {
     const settings = this.store.getSettings();
     const { ranks, codexRanks, geminiRanks } = settings;
+    const project = this.store.getProject(projectId);
+    const projectCwd = project ? resolve(project.cwd) : null;
     return this.store.listMembers(projectId).map((m) => ({
       handle: m.handle,
       name: m.name,
@@ -4179,7 +4186,15 @@ export class Orchestrator implements OrchestratorApi {
       ...this.memberRun(m, settings),
       subagentModel: staffConfig(m.cli, settings).model,
       subagentEffort: staffConfig(m.cli, settings).effort,
+      ...this.rosterPlace(m, projectCwd),
     }));
+  }
+
+  /** 0.2.13: 명부에 더하는 폴더·브랜치 칸. 폴더는 프로젝트 폴더와 다를 때만, 브랜치는 git 작업본일 때만. 무엇을 못 읽어도 명부는 늘 나온다. */
+  private rosterPlace(member: Member, projectCwd: string | null): Pick<RosterEntry, "cwd" | "branch"> {
+    if (!member.cwd) return {};
+    const branch = gitBranch(member.cwd);
+    return { ...(resolve(member.cwd) !== projectCwd ? { cwd: member.cwd } : {}), ...(branch ? { branch } : {}) };
   }
 
   requireInProject(projectId: string, memberRef: string): Member {

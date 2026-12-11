@@ -304,7 +304,7 @@ describe("점검 판정: 개발 도구", () => {
     expect(ids.slice(-3)).toEqual(["disk", "devtools", "roles"]);
   });
 
-  test("터미널과 PATH 가 다르면 확인 필요(문제 아님)와 폴더마다 '더하기' 단추. 더해 둔 폴더는 적용 전 표시, 경로는 ~ 로 줄인다", () => {
+  test("터미널과 다르게 잡히는 명령이 있으면 확인 필요(문제 아님). 터미널에만 있는 폴더마다 '더하기' 단추. 더해 둔 폴더는 적용 전 표시, 경로는 ~ 로 줄인다", () => {
     const d = devtools({ path: {
       missing: [
         { dir: `${HOME}/.cargo/bin`, commands: ["cargo", "cargo-clippy", "rustc", "rustup", "x", "y"], pending: false },
@@ -327,19 +327,20 @@ describe("점검 판정: 개발 도구", () => {
     ] satisfies DoctorAction[]);
     expect(check(d, "en")!.fix).toContain("next server restart");
     // 다르게 잡히는 것만 있어도 확인 필요(단추는 없다: 끝에 더하는 폴더로는 바뀌지 않는다).
+    expect(check(devtools({ path: { missing: d.path!.missing, differs: [] } }))!.state).toBe("ok");
     const differsOnly = check(devtools({ path: { missing: [], differs: d.path!.differs } }))!;
     expect(differsOnly.state).toBe("warn");
     expect(differsOnly.actions).toBeUndefined();
   });
 
-  test("IAMCEO 가 훅을 꺼 둔 프로젝트는 확인 필요와 '되돌리기' 단추. gh 로그인이 풀렸거나 git 이 없으면 확인 필요", () => {
+  test("IAMCEO 가 훅을 꺼 둔 프로젝트는 확인 필요와 '되돌리기' 단추. gh 로그인이 풀린 것은 안내만(정상), gh 는 있는데 git 이 없으면 확인 필요", () => {
     const hooks = check(devtools({ hooksOff: [{ projectId: "p1", name: "결제 연동", reinstall: [".husky"] }] }))!;
     expect(hooks.state).toBe("warn");
     expect(hooks.detail).toContain("IAMCEO가 git 훅을 꺼 둔 프로젝트: 결제 연동");
     expect(hooks.fix).toContain("core.hooksPath=/dev/null");
     expect(hooks.actions).toEqual([{ kind: "git_hooks_restore", projectId: "p1", project: "결제 연동", reinstall: [".husky"] }]);
     const loggedOut = check(devtools({ gh: { installed: true, version: "2.83.0", login: "no", scopes: null } }))!;
-    expect(loggedOut).toMatchObject({ state: "warn", detail: "git 2.54.0 · GitHub CLI 2.83.0 로그인 안 됨 · PATH 터미널과 같음" });
+    expect(loggedOut).toMatchObject({ state: "ok", detail: "git 2.54.0 · GitHub CLI 2.83.0 로그인 안 됨 · PATH 터미널과 같음" });
     expect(loggedOut.fix).toContain("gh auth login");
     expect(check(devtools({ gh: { installed: true, version: null, login: "unknown", scopes: null } }))!.state).toBe("ok");
     const noGit = check(devtools({ git: { installed: false, version: null } }))!;
@@ -437,7 +438,8 @@ describe("GET /api/doctor · POST /api/devtools/*", () => {
     const { run } = fakeRun();
     const t = await boot({ serverPath: () => server, loginPath: async () => `${server}:${cargo}:${open}`, run, which: () => null, home: root });
     const before = (await t.devtoolsCheck())!;
-    expect(before.state).toBe("warn");
+    // 터미널에만 있는 폴더는 개발자 Mac 에 흔하다. 늘 노랗게 두지 않고 안내와 단추만.
+    expect(before.state).toBe("ok");
     expect(before.actions).toContainEqual({ kind: "service_path_add", dir: cargo, commands: ["cargo"], pending: false });
     const added = await t.post("/api/devtools/service-path", { dir: cargo });
     expect(added.status).toBe(200);

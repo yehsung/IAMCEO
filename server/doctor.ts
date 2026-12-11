@@ -410,8 +410,8 @@ const DEVTOOLS_DIRS_SHOWN = 6, DEVTOOLS_DIR_ACTIONS = 8;
 
 /**
  * 0.2.13 '개발 도구'(고정 목록 밖의 `devtools`). git·gh 가 없고 알릴 것도 없으면(바이브코딩만 하는 Mac) 항목을 만들지 않는다.
- * 알릴 것이 없으면 정상 한 줄. 터미널과 PATH 가 다르거나, 가져오기가 남긴 훅 끄기가 있거나, gh 로그인이 풀렸으면 확인 필요(문제 있음은 아니다 —
- * 서버가 도는 데는 지장이 없다). 단추(actions)는 앱이 확인 창을 거쳐 부른다: 훅 되돌리기, 서비스 PATH 에 폴더 더하기(다음 서버 재시작부터).
+ * 알릴 것이 없으면 정상 한 줄. 가져오기가 남긴 훅 끄기, 터미널과 다르게 잡히는 명령, gh 는 있는데 git 이 없음은 확인 필요(문제 있음은 아니다 —
+ * 서버가 도는 데는 지장이 없다). 터미널에만 있는 폴더·gh 로그아웃은 정상 그대로 안내와 단추만 붙는다. 단추(actions)는 앱이 확인 창을 거쳐 부른다: 훅 되돌리기, 서비스 PATH 에 폴더 더하기(다음 서버 재시작부터).
  */
 function devtoolsCheck(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck | null {
   const missing = d.path?.missing ?? [], differs = d.path?.differs ?? [];
@@ -451,7 +451,10 @@ function devtoolsCheck(d: DevtoolsFacts, lang: DoctorLang): DoctorCheck | null {
     ...d.hooksOff.map(item => ({ kind: "git_hooks_restore" as const, projectId: item.projectId, project: item.name, reinstall: item.reinstall })),
     ...missing.slice(0, DEVTOOLS_DIR_ACTIONS).map(item => ({ kind: "service_path_add" as const, dir: item.dir, commands: item.commands.slice(0, 5), pending: item.pending })),
   ];
-  return { id: DOCTOR_DEVTOOLS_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "개발 도구", "Developer tools"), detail: lines.join("\n"),
+  // 확인 필요는 실제로 어긋날 수 있을 때만: 가져오기가 남긴 훅 끄기, 같은 명령이 터미널과 서버에서 다른 파일로 잡힘, gh 는 있는데 git 이 없음.
+  // 터미널에만 있는 폴더(openjdk·Android SDK·anaconda 등)와 gh 로그아웃은 개발자 Mac 에 흔해 늘 노랗게 두지 않는다 — 안내와 단추만.
+  const attention = d.hooksOff.length > 0 || differs.length > 0 || (!d.git.installed && d.gh.installed);
+  return { id: DOCTOR_DEVTOOLS_CHECK_ID, state: attention ? "warn" : "ok", title: t(lang, "개발 도구", "Developer tools"), detail: lines.join("\n"),
     ...(fixes.length ? { fix: fixes.join(" ") } : {}), ...(actions.length ? { actions } : {}) };
 }
 

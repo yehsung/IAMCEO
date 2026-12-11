@@ -100,8 +100,13 @@ enum LocalFileLinks {
             if urlRanges.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) { continue }
             guard let range = Range(match.range, in: plain) else { continue }
             let token = String(plain[range])
-            let candidate = trailingPunctuation.stringByReplacingMatches(in: token, range: NSRange(token.startIndex..., in: token), withTemplate: "")
-            guard let target = target(candidate), let start = AttributedString.Index(range.lowerBound, within: result),
+            var candidate = trailingPunctuation.stringByReplacingMatches(in: token, range: NSRange(token.startIndex..., in: token), withTemplate: "")
+            var found = target(candidate)
+            // 컴파일러·테스트 출력의 'a.ts:12:5: error' 처럼 줄 뒤에 붙은 ':' 하나는 뗀다. 줄이 없는 'docs/a.md:' 는 예전처럼 둔다.
+            if found == nil, candidate.hasSuffix(":"), let trimmed = target(String(candidate.dropLast())), trimmed.line != nil {
+                candidate.removeLast(); found = trimmed
+            }
+            guard let target = found, let start = AttributedString.Index(range.lowerBound, within: result),
                   let endString = plain.index(range.lowerBound, offsetBy: candidate.count, limitedBy: range.upperBound),
                   let end = AttributedString.Index(endString, within: result) else { continue }
             let span = start..<end

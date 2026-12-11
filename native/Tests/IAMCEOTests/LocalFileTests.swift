@@ -136,6 +136,10 @@ final class LocalFileTests: XCTestCase {
         for text in ["http://localhost:3000/a.ts", "https://example.com/docs/a.md:12", "`https://host/a.ts:12`", "localhost:8080", "10:30~11:00", "`12:30`", "버전 v1.2:3"] {
             XCTAssertTrue(markdownInline(text).runs.allSatisfy { $0.link.flatMap(LocalFileLinks.path) == nil }, text)
         }
+        // 컴파일러 출력처럼 줄 뒤의 ':' 하나는 링크에서 빠진다. 줄이 없는 경로 뒤의 ':' 는 예전처럼 링크가 되지 않는다.
+        let compiler = markdownInline("server/http.ts:120:5: error: 형식이 맞지 않습니다. docs/spec.md: 참고")
+        XCTAssertEqual(compiler.runs.compactMap { run in run.link.flatMap(LocalFileLinks.path).map { _ in String(compiler[run.range].characters) } }, ["server/http.ts:120:5"])
+        XCTAssertEqual(compiler.runs.compactMap { $0.link.flatMap(LocalFileLinks.line) }, [120])
         // 예전 경로 링크는 줄이 없다.
         let plain = markdownInline("docs/spec.md")
         XCTAssertEqual(plain.runs.compactMap { $0.link.flatMap(LocalFileLinks.line) }, [])

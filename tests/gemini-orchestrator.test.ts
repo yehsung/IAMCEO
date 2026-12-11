@@ -323,7 +323,7 @@ describe("Gemini 총괄·팀장 띄우기", () => {
     const codex = await t.add("서버 개발", "api", { cli: "codex" });
     expect(t.runner.startsOf(claude.id)[0]!.member).toMatchObject({ model: "sonnet", effort: "high", subagentModel: "haiku" });
     expect(t.runner.startsOf(codex.id)[0]!.member).toMatchObject({ model: "gpt-6-luna", effort: "low", subagentModel: "gpt-6.1-terra" });
-    expect(t.store.getAppliedConfig(claude.id)).toEqual({ model: "sonnet", effort: "high", staffModel: "haiku", staffEffort: "low" });
+    expect(t.store.getAppliedConfig(claude.id)).toEqual({ model: "sonnet", effort: "high", staffModel: "haiku", staffEffort: "low", tools: expect.stringMatching(/^no-connectors/), compactWindow: 500_000 });
     expect(t.store.getAppliedConfig(codex.id)).toEqual({ model: "gpt-6-luna", effort: "low", staffModel: "gpt-6.1-terra", staffEffort: null });
 
     // Gemini 직급표를 정하면 그 값으로 뜬다. 직급 staff 값은 세션에 넣을 길이 없어 넘기지 않는다.

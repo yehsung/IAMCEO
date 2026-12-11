@@ -264,7 +264,7 @@ describe("REST", () => {
     const b = await json<Bootstrap>(api("/api/bootstrap"));
     expect(b.version).toBe(VERSION);
     expect(b.home).toBe(config.home);
-    expect(b.settings.compactAtPct).toBe(70);
+    expect(b.settings.compactAtPct).toBe(40);
     expect(b.projects.map((p) => p.id)).toContain("hq");
     expect(b.herdr.installed).toBe(false);
   });

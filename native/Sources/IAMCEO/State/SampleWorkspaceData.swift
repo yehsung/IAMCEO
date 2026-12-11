@@ -244,7 +244,7 @@ enum SampleWorkspaceData {
     }
    },
    "maxConcurrentTurns": 4,
-   "compactAtPct": 70,
+   "compactAtPct": 40,
    "contextWindowDefault": 1000000,
    "contextWindows": {
     "gpt-6-astra": 475000
@@ -363,7 +363,11 @@ enum SampleWorkspaceData {
       "reason": null,
       "detail": null
      },
-     "tidiedAt": null
+     "tidiedAt": null,
+     "memberTools": {
+      "connectors": false,
+      "plugins": false
+     }
     },
     "members": [
      {
@@ -529,7 +533,11 @@ enum SampleWorkspaceData {
       "reason": null,
       "detail": null
      },
-     "tidiedAt": null
+     "tidiedAt": null,
+     "memberTools": {
+      "connectors": false,
+      "plugins": false
+     }
     },
     "members": [
      {
@@ -2849,7 +2857,11 @@ enum SampleWorkspaceData {
       "reason": null,
       "detail": null
      },
-     "tidiedAt": null
+     "tidiedAt": null,
+     "memberTools": {
+      "connectors": false,
+      "plugins": false
+     }
     },
     "members": [
      {
@@ -4388,7 +4400,7 @@ enum SampleWorkspaceData {
     }
    },
    "maxConcurrentTurns": 4,
-   "compactAtPct": 70,
+   "compactAtPct": 40,
    "contextWindowDefault": 1000000,
    "contextWindows": {
     "gpt-6-astra": 475000
@@ -4507,7 +4519,11 @@ enum SampleWorkspaceData {
       "reason": null,
       "detail": null
      },
-     "tidiedAt": null
+     "tidiedAt": null,
+     "memberTools": {
+      "connectors": false,
+      "plugins": false
+     }
     },
     "members": [
      {
@@ -4673,7 +4689,11 @@ enum SampleWorkspaceData {
       "reason": null,
       "detail": null
      },
-     "tidiedAt": null
+     "tidiedAt": null,
+     "memberTools": {
+      "connectors": false,
+      "plugins": false
+     }
     },
     "members": [
      {
@@ -6993,7 +7013,11 @@ enum SampleWorkspaceData {
       "reason": null,
       "detail": null
      },
-     "tidiedAt": null
+     "tidiedAt": null,
+     "memberTools": {
+      "connectors": false,
+      "plugins": false
+     }
     },
     "members": [
      {

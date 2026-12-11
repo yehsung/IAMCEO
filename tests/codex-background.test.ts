@@ -279,7 +279,7 @@ describe("백그라운드 터미널만 남은 Codex 팀장", () => {
   // 검토 지적 1: turn 번호를 비운 턴 끝도 '방금 끝난 턴'의 측정(같은 core turn 번호)으로 적어, 다음 전달 전의 자동 압축을 건너뛰지 않는다.
   test("백그라운드로 닫은 턴의 문맥 측정이 압축 기준을 넘으면, 그 프로그램이 끝난 뒤 다음 전달보다 압축을 먼저 한다", async () => {
     const t = await setup();
-    expect(t.store.getSettings().compactAtPct).toBe(70);
+    expect(t.store.getSettings().compactAtPct).toBe(40);
     const { m, prompt } = await codexAtWork(t);
     // 258,400 칸 가운데 230,000(89%).
     writeRollout(t, m, prompt, { tokens: 230_000 });

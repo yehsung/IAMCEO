@@ -725,12 +725,29 @@ describe("마이그레이션", () => {
   test("이주한 세션은 설정이 같으면 다시 열리지 않는다", async () => {
     const t = await setup();
     const w = (await t.orch.addMember(t.project.id, { name: "철수", handle: "cs", role: "개발" })).member;
-    // 마이그레이션이 쓴 값과 같은 모양(키 순서가 달라도 같다).
-    t.store.db.query("UPDATE members SET applied_config = ? WHERE id = ?").run('{"effort":null,"model":null,"staffEffort":null,"staffModel":null}', w.id);
+    // 마이그레이션이 쓴 값과 같은 모양(키 순서가 달라도 같다). 0.2.13 부터 Claude 는 싣지 않는 개인 도구(tools)와 자동 압축 크기(compactWindow)도 적는다.
+    const want = (t.orch as unknown as { desiredConfig(m: Member): Record<string, unknown> }).desiredConfig(t.store.requireMember(w.id));
+    expect(want).toMatchObject({ effort: null, model: null, staffEffort: null, staffModel: null, compactWindow: 500_000 });
+    const sorted = Object.fromEntries(Object.entries(want).sort(([a], [b]) => a.localeCompare(b)));
+    t.store.db.query("UPDATE members SET applied_config = ? WHERE id = ?").run(JSON.stringify(sorted), w.id);
     await t.orch.pump(w.id);
     // 옛 가짜 실행기의 applyConfig 호출 0회 자리: 다시 띄우지도, 끝내지도 않았다.
     expect(t.runs(w.id)).toHaveLength(1);
     expect(t.core.count("terminal.kill")).toBe(0);
+  });
+
+  test("0.2.13: 새 칸(tools·compactWindow)이 없는 옛 적용 기록의 Claude 세션은 쉬는 때 한 번 다시 연다(같은 대화)", async () => {
+    const t = await setup();
+    const w = (await t.orch.addMember(t.project.id, { name: "영희", handle: "yh", role: "개발" })).member;
+    // 한 번 일한 세션(이어 열 대화가 있다). 말을 걸지 않은 세션은 다시 열 때 새로 뜬다(예전과 같다).
+    await t.orch.assign(t.project.id, "yh", { text: "일 @fake:post=끝" });
+    await t.waitFor("쉼", () => t.core.turns(w.id).some((c) => c.outcome === "done") && t.store.requireMember(w.id).status === "idle");
+    t.store.db.query("UPDATE members SET applied_config = ? WHERE id = ?").run('{"effort":null,"model":null,"staffEffort":null,"staffModel":null}', w.id);
+    await t.orch.pump(w.id);
+    await t.waitFor("다시 열기", () => t.runs(w.id).length === 2);
+    expect(launch(t.runs(w.id)[1]!)).toMatchObject({ id: w.id, resume: w.sessionId });
+    expect(t.store.requireMember(w.id).sessionId).toBe(w.sessionId);
+    await t.waitFor("새 적용 기록", () => t.store.getAppliedConfig(w.id)?.compactWindow === 500_000);
   });
 });
 

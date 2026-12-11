@@ -888,6 +888,30 @@ export interface AnswerReq { expectedVersion?: string; choice?: string | null; n
 /** POST /api/projects/:id/tidy. already: 이미 판 정리 지시가 기다리거나 도는 중이라 새로 넣지 않았다. */
 export interface TidyResult { already: boolean }
 
+// ---- 0.2.13: 대표 상시 규칙을 앱에서 보고 빼기 — GET·DELETE /api/projects/:id/rules(새 경로, 옛 서버는 404) ----
+/** 살아 있는 상시 규칙 한 줄. 총괄(본사는 본사 AI)이 대화의 대표 원문을 근거로 `rule` 도구로 남긴 것이다(server/project-rules.ts). */
+export interface OwnerRule {
+  /** `r_…` */
+  id: string;
+  /** 규칙 한 줄(300자까지). */
+  text: string;
+  /** 근거가 된 대표 원문(한 줄로 편 것, 500자에서 잘림). */
+  quote: string;
+  /** 대조로 찾은 대표 글(메시지·결재·할 일·프로젝트 목표)의 id. 모르면 null. */
+  sourceId: string | null;
+  /** 대표가 그 글을 쓴(고른) 때. 모르면 null. */
+  sourceAt: string | null;
+  /** 남긴 세션의 화면 이름. */
+  addedBy: string;
+  createdAt: string;
+}
+/** GET /api/projects/:id/rules. rules 는 남긴 순서, limit 은 프로젝트마다 살아 있을 수 있는 규칙 수(30). */
+export interface ProjectRulesList { rules: OwnerRule[]; limit: number }
+/**
+ * DELETE /api/projects/:id/rules/:rule. 뺀 규칙과, 다음 입력과 함께 알릴 깨어 있는 세션 수(notified)·다음에 열 때 지침으로 받을 잠든 세션 수(asleep).
+ */
+export interface ProjectRuleRemoveResult { removed: OwnerRule; notified: number; asleep: number }
+
 // ---- 직급 ----
 export const DEFAULT_RANKS: Ranks = { manager: { model: null, effort: null }, lead: { model: null, effort: null }, staff: { model: null, effort: null } };
 export const DEFAULT_CODEX_RANKS: Ranks = { manager: { model: null, effort: null }, lead: { model: null, effort: null }, staff: { model: null, effort: null } };

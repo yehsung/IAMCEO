@@ -24659,6 +24659,23 @@
         }
       }
     },
+    "server.text.activity.rule_removed_by_owner" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner removed standing rule #{id} \"{text}\" in {where}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 {where}에서 상시 규칙 #{id} \"{text}\"를 뺐습니다"
+          }
+        }
+      }
+    },
     "server.text.activity.delivery_stalled" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

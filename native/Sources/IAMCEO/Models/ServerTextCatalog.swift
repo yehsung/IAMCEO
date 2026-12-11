@@ -113,6 +113,7 @@ enum ServerTextCatalog {
         case "activity.gemini_auto_compact_off": return String(localized: "server.text.activity.gemini_auto_compact_off", defaultValue: "자동 압축 뒤에도 문맥이 {pct}로 기준 이상이라 이 세션에서는 자동 압축을 더 하지 않습니다. 필요하면 팀 화면에서 직접 압축하세요")
         case "activity.trust_auto": return String(localized: "server.text.activity.trust_auto", defaultValue: "프로젝트를 만들 때 대표가 이 폴더를 신뢰한다고 답해, 폴더 신뢰 확인 창에서 '{label}' 을 골랐습니다 · {cwd}")
         case "activity.tidy": return String(localized: "server.text.activity.tidy", defaultValue: "판 정리: {text}")
+        case "activity.rule_removed_by_owner": return String(localized: "server.text.activity.rule_removed_by_owner", defaultValue: "대표가 {where}에서 상시 규칙 #{id} \"{text}\"를 뺐습니다")
         case "activity.delivery_stalled": return String(localized: "server.text.activity.delivery_stalled", defaultValue: "전달이 진행되지 않고 있습니다. 다시 확인해 주세요")
         case "activity.delivery_corrected": return String(localized: "server.text.activity.delivery_corrected", defaultValue: "전달 기록에서 수신을 확인해 표시를 바로잡았습니다 ({id})")
         case "activity.submit_only": return String(localized: "server.text.activity.submit_only", defaultValue: "입력칸의 지시를 다시 넣지 않고 제출합니다 ({id})")

@@ -49,7 +49,7 @@ import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAl
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { USAGE_MAX_DAYS } from "../shared/types.ts";
 import { UsageCollector, usageReport, type UsageSource } from "./usage.ts";
-import { projectRules } from "./project-rules.ts";
+import { ownerRulesList, projectRules, removeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
 export { safeEqual };
@@ -1225,6 +1225,19 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       return Response.json(store.listDoneDecisions(id!, { before: url.searchParams.get("before") ?? undefined, limit: parseLimit(url) }));
     }),
     route("GET", "/api/decisions/:id", (_req, _url, [id]) => Response.json(store.requireDecision(id!))),
+    // ---- 0.2.13: 대표 상시 규칙을 앱에서 보고 빼기(server/project-rules.ts). 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 그 줄을 숨긴다) ----
+    // 더하기 경로는 없다(지금처럼 대화로 총괄이 남긴다). 에이전트 도구에도 더하지 않는다.
+    route("GET", "/api/projects/:id/rules", (_req, url, [id]) => {
+      strictQuery(url, []);
+      store.requireProject(id!);
+      return Response.json(ownerRulesList(store, id!));
+    }),
+    // 대표 화면에서 뺀 것은 요청 자체가 근거라 원문을 대조하지 않는다. 세션 알림·활동 줄은 removeOwnerRule 이 같은 트랜잭션에서 한다.
+    route("DELETE", "/api/projects/:id/rules/:rule", (req, url, [id, rule]) => {
+      strictQuery(url, []);
+      activeProject(id!);
+      return Response.json(removeOwnerRule(store, id!, rule!, readAppClient(req.headers)?.platform ?? null));
+    }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);
       const v2 = contractV2(req);

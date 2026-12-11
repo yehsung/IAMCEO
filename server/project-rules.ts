@@ -8,9 +8,14 @@
 //   묶음 5 검토: 처음에는 대기열에 깨우지 않는 글로 바로 넣었는데, 다음 깨우는 지시가 올 때까지 쉬는 팀장마다 대기열 수가 1로 남아
 //   앱에 '대기열 1'이 뜨고 AI CLI 전환이 막히며, 서버가 총괄에게 '잠재울 수 있는 직원이 없다'고 알렸다.
 //   직접 붙인 세션(iamceo join)은 서버가 봉투를 보내지 않고 wait 로 받아 가므로 예전처럼 대기열에 바로 넣는다.
+// - 0.2.13: 대표는 앱(프로젝트 설정의 '상시 규칙')에서 목록을 보고 하나씩 뺄 수 있다(GET·DELETE /api/projects/:id/rules).
+//   앱의 요청 자체가 대표의 뜻이라 원문을 대조하지 않는다. 뺀 행에는 removed_by='대표(<어느 앱>)'·remove_quote=NULL 을 남기고
+//   총괄(본사는 본사 AI) 활동에 한 줄 적으며, 세션 알림은 `rule` 도구로 뺄 때와 같은 길(적어 두고 다음 봉투에 싣기)을 탄다.
+//   더하기는 지금처럼 대화로만 한다.
 // 표는 db.ts PROJECT_RULES_TABLES(판 번호를 올리지 않는 보조 표)다.
 import type { Database } from "bun:sqlite";
-import type { Delivery, Member } from "../shared/types.ts";
+import { langsParam, textRef } from "../shared/server-text.ts";
+import type { Delivery, Member, OwnerRule, ProjectRuleRemoveResult, ProjectRulesList } from "../shared/types.ts";
 import { ensureProjectRules, newId, nowIso } from "./db.ts";
 import { formatSystem, normalizeSpace, quotedInline, quoteNeedsContext, type QuoteSource } from "./delivery-text.ts";
 import { josa, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
@@ -90,11 +95,13 @@ export class ProjectRuleBook {
     return rule;
   }
 
-  remove(input: { projectId: string; id: string; quote: string; removedBy: string }): ProjectRule {
+  /** quote 가 null 이면 대표가 앱에서 뺀 것이다(대조할 원문이 없다). */
+  remove(input: { projectId: string; id: string; quote: string | null; removedBy: string }): ProjectRule {
     this.requireStorage();
     const rule = this.get(input.projectId, input.id);
     if (!rule) throw new ApiError(404, `이 프로젝트의 상시 규칙을 찾을 수 없습니다: ${input.id}. rule(list)로 id 를 보세요`, "rule_not_found");
-    this.db.query("UPDATE project_rules SET removed_at = ?, removed_by = ?, remove_quote = ? WHERE id = ?").run(nowIso(), input.removedBy, clipQuote(input.quote), rule.id);
+    this.db.query("UPDATE project_rules SET removed_at = ?, removed_by = ?, remove_quote = ? WHERE id = ?")
+      .run(nowIso(), input.removedBy, input.quote === null ? null : clipQuote(input.quote), rule.id);
     return rule;
   }
 
@@ -151,6 +158,23 @@ function manualNoticeText(kind: "add" | "remove", rule: ProjectRule, quote: stri
     : formatSystem(`대표 상시 규칙 #${rule.id} ${quoted}를 뺐습니다(대표 원문 "${quotedInline(quote)}", ${josa(actor.name, "이")} 뺌). 지금부터 이 규칙은 따르지 않는다.`);
 }
 
+/**
+ * 규칙이 바뀐 것을 그 프로젝트의 세션에 알린다(부르는 쪽의 트랜잭션 안에서). 바꾼 세션 자신(exceptId)은 빼고,
+ * 잠든 세션은 다음에 열 때 지침 파일로 받으니 적지 않는다(적어 두면 깨울 때 같은 말을 두 번 읽는다).
+ * 서버가 띄운 세션은 알릴 것을 적어 두고(다음 봉투에 실린다), 직접 붙인 세션은 manualText 를 깨우지 않는 글로 대기열에 바로 넣는다.
+ */
+function noteRuleChange(store: Store, projectId: string, exceptId: string | null, kind: "add" | "remove", rule: ProjectRule, manualText: () => string): { notified: number; asleep: number } {
+  let notified = 0, asleep = 0;
+  for (const member of store.listMembers(projectId)) {
+    if (member.id === exceptId) continue;
+    if (member.status === "asleep") { asleep++; continue; }
+    if (member.origin === "manual") store.enqueue({ projectId, memberId: member.id, kind: "system", text: manualText(), wake: false });
+    else noteRuleNotice(store.db, member, kind, rule.id);
+    notified++;
+  }
+  return { notified, asleep };
+}
+
 /** `rule` 도구. add·remove 는 저장과 알릴 것 적기를 한 트랜잭션으로 한다. 결과는 총괄에게 돌려줄 한 줄. */
 export function changeProjectRule(host: RuleToolHost, actor: Member, change: RuleChange): string {
   const book = projectRules(host.store);
@@ -160,16 +184,9 @@ export function changeProjectRule(host: RuleToolHost, actor: Member, change: Rul
     const rule = change.action === "add"
       ? book.add({ projectId: project.id, text: change.text, quote, source, addedBy: actor.name })
       : book.remove({ projectId: project.id, id: change.id, quote, removedBy: actor.name });
-    let notified = 0, asleep = 0;
-    for (const member of host.store.listMembers(project.id)) {
-      if (member.id === actor.id) continue;
-      // 잠든 세션은 다음에 열 때 지침 파일로 받는다. 적어 두면 깨울 때 같은 말을 두 번 읽는다.
-      if (member.status === "asleep") { asleep++; continue; }
-      if (member.origin === "manual") host.store.enqueue({ projectId: project.id, memberId: member.id, kind: "system", text: manualNoticeText(change.action, rule, change.action === "add" ? rule.quote : clipQuote(quote), actor), wake: false });
-      else noteRuleNotice(host.store.db, member, change.action, rule.id);
-      notified++;
-    }
-    return { rule, notified, asleep };
+    const reach = noteRuleChange(host.store, project.id, actor.id, change.action, rule,
+      () => manualNoticeText(change.action, rule, change.action === "add" ? rule.quote : clipQuote(quote), actor));
+    return { rule, ...reach };
   });
   const verb = change.action === "add" ? "남겼습니다" : "뺐습니다";
   const reach = notified || asleep
@@ -181,6 +198,52 @@ export function changeProjectRule(host: RuleToolHost, actor: Member, change: Rul
 /** `rule`(list) 결과. */
 export function listProjectRules(store: Pick<Store, "db">, projectId: string): string {
   return JSON.stringify(projectRules(store).list(projectId).map((r) => ({ id: r.id, text: r.text, quote: r.quote, addedBy: r.addedBy, createdAt: r.createdAt })));
+}
+
+// ---- 0.2.13: 앱의 '상시 규칙' 화면(GET·DELETE /api/projects/:id/rules) ----
+
+/** 앱에 싣는 규칙 한 줄(저장된 것 그대로, 프로젝트 id 만 뺀다). */
+function ownerRuleOf(rule: ProjectRule): OwnerRule {
+  return { id: rule.id, text: rule.text, quote: rule.quote, sourceId: rule.sourceId, sourceAt: rule.sourceAt, addedBy: rule.addedBy, createdAt: rule.createdAt };
+}
+
+/** GET /api/projects/:id/rules. 살아 있는 규칙(남긴 순서)과 한도. 표를 쓸 수 없으면 빈 목록(지침에도 싣지 않는다). */
+export function ownerRulesList(store: Pick<Store, "db">, projectId: string): ProjectRulesList {
+  return { rules: projectRules(store).list(projectId).map(ownerRuleOf), limit: MAX_PROJECT_RULES };
+}
+
+/** 대표가 규칙을 뺀 앱. 앱이 보내는 머리글(X-IAMCEO-App-Platform)로 가르고, 머리글이 없으면(명령줄·시험) 그냥 '앱'. */
+export type OwnerRuleClient = "ios" | "macos" | null;
+
+const CLIENT_NAMES: Record<"ios" | "macos" | "none", { ko: string; en: string }> = {
+  ios: { ko: "iPhone 앱", en: "the iPhone app" },
+  macos: { ko: "Mac 앱", en: "the Mac app" },
+  none: { ko: "앱", en: "the app" },
+};
+
+/** 직접 붙인 세션에 바로 넣는 알림(대표가 앱에서 뺀 것). */
+function ownerRemovedNoticeText(rule: ProjectRule): string {
+  return formatSystem(`대표가 앱에서 상시 규칙 #${rule.id} "${quotedInline(rule.text)}"를 직접 뺐습니다. 지금부터 이 규칙은 따르지 않는다.`);
+}
+
+/**
+ * DELETE /api/projects/:id/rules/:rule. 대표가 앱에서 규칙 하나를 뺀다. 요청 자체가 대표의 뜻이라 원문을 대조하지 않는다.
+ * 같은 트랜잭션에서: 행에 removed_by='대표(<어느 앱>)'·remove_quote=NULL 을 남기고(내보내기 rules.json 에도 그대로),
+ * 잠들지 않은 세션마다 알릴 것을 적으며(`rule` 도구로 뺄 때와 같은 길. 대표가 뺀 것이라 총괄도 받는다),
+ * 총괄(본사는 본사 AI) 활동에 누가·어떤 규칙을 뺐는지 한 줄 적는다(활동 줄의 시각이 '언제'다). 총괄이 아직 없으면 활동 줄은 없다.
+ * 없는 id·이미 뺀 규칙·다른 프로젝트의 규칙은 404 rule_not_found.
+ */
+export function removeOwnerRule(store: Store, projectId: string, ruleId: string, client: OwnerRuleClient): ProjectRuleRemoveResult {
+  const book = projectRules(store);
+  const project = store.requireProject(projectId);
+  const where = CLIENT_NAMES[client ?? "none"];
+  return store.transaction(() => {
+    const rule = book.remove({ projectId: project.id, id: ruleId, quote: null, removedBy: client ? `대표(${where.ko})` : "대표" });
+    const reach = noteRuleChange(store, project.id, null, "remove", rule, () => ownerRemovedNoticeText(rule));
+    const lead = store.getConductor(project.id);
+    if (lead) store.appendActivity(lead.id, "system", textRef("activity.rule_removed_by_owner", { id: rule.id, text: rule.text, where: langsParam(where.ko, where.en) }));
+    return { removed: ownerRuleOf(rule), ...reach };
+  });
 }
 
 /**
@@ -212,7 +275,10 @@ export function ruleNoticeText(store: Pick<Store, "db">, projectId: string, note
     if (!row) return [];
     const text = `"${quotedInline(normalizeSpace(row.text!))}"`;
     if (note.kind === "add") return [`- 더함 #${row.id}: ${text} (대표 원문 "${quotedInline(row.quote!)}", ${josa(row.added_by!, "이")} 남김)`];
-    if (note.kind === "remove") return [`- 뺌 #${row.id}: ${text} (대표 원문 "${quotedInline(row.remove_quote ?? "")}", ${josa(row.removed_by ?? "총괄", "이")} 뺌)`];
+    // 0.2.13: 원문이 없으면 대표가 앱에서 직접 뺀 것이다.
+    if (note.kind === "remove") return [row.remove_quote
+      ? `- 뺌 #${row.id}: ${text} (대표 원문 "${quotedInline(row.remove_quote)}", ${josa(row.removed_by ?? "총괄", "이")} 뺌)`
+      : `- 뺌 #${row.id}: ${text} (대표가 앱에서 직접 뺌)`];
     return [];
   });
   const lines = ownerRulesLines(book.list(projectId));

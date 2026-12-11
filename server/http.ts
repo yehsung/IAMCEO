@@ -1995,7 +1995,9 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       .finally(() => clearTimeout(httpsWait));
     const runtime = await Promise.resolve(ctx.orch.runtimeInfo?.()).catch(() => null) ?? null;
     const activeProjects = new Set(store.listProjects().map(project => project.id));
-    const facts = await serverDoctorFacts({
+    // 검토 뒤: 개발 도구 확인(최대 약 8초)을 serverDoctorFacts 와 함께 돌린다. 예전에는 그 값을 넘기려고 먼저 기다려, 둘이 차례로 돌아
+    // `iamceo doctor` 의 10초 제한을 넘기면 켜진 서버를 '꺼짐'으로 보고할 수 있었다.
+    const [base, devtools] = await Promise.all([serverDoctorFacts({
       config, ready: ctx.daemon?.().ready ?? true,
       runtime: runtime as Parameters<typeof serverDoctorFacts>[0]["runtime"],
       engine: ctx.orch.engineStatus?.() ?? null,
@@ -2009,8 +2011,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       probes: { cliVersions: async () => (cliVersions ? await cliVersions.refresh() : null), ...ctx.doctorProbes },
       // 0.2.11: 새 판이 있으면 그 CLI 줄에 '새 판 X'.
       cliUpdates: (() => { try { return ctx.cliUpdates?.list() ?? null; } catch { return null; } })(),
-      devtools: await devtoolsPending,
-    });
+    }), devtoolsPending]);
+    const facts = { ...base, devtools };
     return { facts, runtime };
   };
 

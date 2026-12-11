@@ -70,6 +70,8 @@ export interface CoreCompactState {
   command?: string;
 }
 export interface CoreRunnerDeps {
+  /** 0.2.13: 턴 도중 문맥 크기를 다시 읽는 간격. 없으면 60초. */
+  liveContextMs?: number;
   pollMs?: number; pollConcurrency?: number; rpcTimeoutMs?: number; sendTimeoutMs?: number; compactTimeoutMs?: number;
   /** Poll scheduling clock; does not change persisted observation timestamps or RPC deadlines. */
   pollNow?: () => number;
@@ -120,6 +122,8 @@ export interface CoreRunnerDeps {
   backgroundNoticeMs?: number;
 }
 interface Track {
+  /** 0.2.13: 턴 도중·쉬는 동안의 문맥 크기 읽기(liveContext). 마지막으로 읽은 때·기록 파일·그때의 수정 시각. */
+  liveContext?: { at: number; sessionId: string; path: string | null; mtimeMs: number | null };
   composerEmpty: boolean | null;
   /**
    * 0.2.7(D2-7): 쉬는 CLI 의 화면에서 입력칸을 알아보았는가(빈 칸이든 사람이 쓴 글이든). false 면 입력칸을 아직 못 알아본다:
@@ -943,6 +947,31 @@ export class CoreRunner implements FullRunner {
     }
     return stop;
   }
+  /**
+   * 0.2.13: 턴 도중·쉬는 동안에도 약 1분마다 대화 기록의 마지막 모델 호출 크기를 알린다(live: 화면의 % 만 고친다).
+   * 예전에는 턴 끝에만 재서 몇 시간짜리 턴 동안·압축이나 다시 열기 뒤 다음 턴 끝까지 % 가 비거나 옛 값이었다.
+   * 기록이 바뀌지 않았으면 다시 읽지 않는다. 압축 경계 뒤면 기록의 압축 뒤 크기다(transcript.ts). Claude 만(Codex·Gemini 는 턴 끝 측정 그대로).
+   */
+  private liveContext(track: Track): void {
+    if (providerFor(track.member) !== "claude" || track.completing) return;
+    const sessionId = track.sessionId || track.member.sessionId;
+    if (!sessionId) return;
+    const now = this.pollNow();
+    const last = track.liveContext?.sessionId === sessionId ? track.liveContext : null;
+    if (last && now - last.at < (this.deps.liveContextMs ?? 60_000)) return;
+    const state = { at: now, sessionId, path: last?.path ?? null, mtimeMs: last?.mtimeMs ?? null };
+    track.liveContext = state;
+    try {
+      state.path ??= findSessionFile(this.options.claudeHome ?? defaultClaudeHome(), track.member.cwd, sessionId);
+      if (!state.path) return;
+      const mtimeMs = statSync(state.path).mtimeMs;
+      if (mtimeMs === state.mtimeMs) return;
+      state.mtimeMs = mtimeMs;
+      const tail = readTranscriptTail(state.path);
+      if (!tail || tail.contextTokens === null) return;
+      this.event(track, { type: "context_usage", memberId: track.member.id, sessionId, tokens: tail.contextTokens, shownPct: null, model: track.member.model ?? tail.model, exact: null, live: true });
+    } catch { state.path = null; /* 기록을 못 읽으면 다음에 다시 찾는다 */ }
+  }
   /** 턴 끝 실측 창·사용량. core 는 문맥 표시만 하고 자동 압축은 하지 않는다. */
   private async reportContext(track: Track): Promise<void> {
     const sessionId = track.sessionId || track.member.sessionId;
@@ -1243,6 +1272,7 @@ export class CoreRunner implements FullRunner {
         if (!this.owns(terminal, track.member) || !isProviderArgv(terminal.argv, providerFor(track.member), this.configuredBin(providerFor(track.member))) || terminal.cwd !== track.member.cwd) throw new CoreError("conflict", "Core terminal ownership changed");
         if (!this.manualLease(track.member.id)) { this.discoverBinding(track); this.discoverGeminiSession(track); this.observeGeminiMode(track); }
         await this.observe(track, terminal);
+        if (!this.manualLease(track.member.id)) this.liveContext(track);
         track.failures = 0; track.failure = null;
         // Lifted: tell the orchestrator to push the deliveries it had been holding back.
         if (!this.sending.has(track.member.id) && this.settleUncertain(track, undefined, true)) this.event(track, { type: "input_ready", memberId: track.member.id });

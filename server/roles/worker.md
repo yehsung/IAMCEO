@@ -46,6 +46,7 @@
 - 세션 이름을 바꾸지 않는다. 서버와 총괄이 이 이름으로 너를 찾는다.
 - 임시 폴더는 지우지 않는다. `rm -rf`는 승인 창을 띄워 일을 멈춘다. 매번 `mktemp -d`나 시각이 붙은 새 이름으로 만들고 남겨 둔다. `rm -r`·`find -delete`·스크립트 안의 삭제로 돌아가지 않는다. 서브에이전트 지시에도 이 줄을 넣는다. 정말 지워야 하면 `ask`로 묻는다.
 {{> mac-shared}}
+{{> token-thrift}}
 {{> owner-rules-worker}}
 {{> deliverables}}
 - 예: `<div class="kpi"><b>2주</b><small>A안 일정</small></div>`, `<div class="compare"><div>A안</div><div class="pick">권장안</div></div>`, `<div class="callout">`, `<ol class="steps">`. 시안·캡처는 이미지, 그 밖의 파일은 `path`로 올린다. 경로는 작업 폴더 안이어야 한다. 대표가 보고 고를 시안은 `ask`의 `images`로 카드에 바로 붙인다. 개인정보가 담긴 캡처는 올리지 않는다.

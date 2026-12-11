@@ -1061,7 +1061,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 struct SettingsView: View {
     /// What the server does at this percentage: the bar on 팀 marks it, and a member past it is compacted by the
     /// server before its next piece of work (orchestrator `autoCompact`).
-    static let compactAtHint = String(localized: "이 비율을 넘으면 팀 화면에 표시하고, 다음 업무 전에 자동으로 압축합니다.")
+    static let compactAtHint = String(localized: "모델 전체 창 대비 비율이며(1M 창에서 40은 40만 토큰), 넘은 팀장은 하던 일이 끝나 쉴 때 압축합니다.")
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts

@@ -68,7 +68,7 @@ import { cleanName, cleanText, conductorName, DEFAULT_NAMES, firstRunLang, strip
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import type { ErrorCode } from "../shared/error-codes.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
-import type { MessageReply } from "../shared/types.ts";
+import type { MemberTools, MemberToolsReq, MessageReply } from "../shared/types.ts";
 import { judgeReply, replySettled, type ReplyFacts } from "./reply-state.ts";
 import { formatSystem, OWNER_QUOTE_LABELS } from "./delivery-text.ts";
 import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
@@ -179,6 +179,13 @@ export interface AppliedConfig {
    * 세대가 다르면 쉴 때 같은 대화를 새 판으로 다시 연다(Orchestrator.cliUpdated).
    */
   cliUpdate?: number;
+  /**
+   * 0.2.13(Claude): 이 세션에 싣지 않은 대표의 개인 도구 표식(claudeToolsSignature). 고른 값이나 설치된 플러그인이 바뀌면 쉴 때 같은 대화로 다시 연다.
+   * 이 칸이 없는 옛 기록과는 다르다고 본다: 0.2.13 을 처음 띄우면 떠 있는 Claude 팀장은 쉬는 때에 한 번 다시 열린다.
+   */
+  tools?: string;
+  /** 0.2.13(Claude): 이 세션의 자동 압축 크기(CLAUDE_CODE_AUTO_COMPACT_WINDOW, 토큰). 문맥 기준·창이 바뀌면 쉴 때 다시 연다. */
+  compactWindow?: number;
 }
 
 export interface NewDecision {
@@ -465,7 +472,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // Gemini(Antigravity CLI)의 직급표. settings 표의 키 하나라 DB 를 바꾸지 않고, 옛 판으로 되돌려도 무시된다.
   geminiRanks: DEFAULT_GEMINI_RANKS,
   maxConcurrentTurns: 4,
-  compactAtPct: 70,
+  // 0.2.13: 모델 전체 창 대비로 바뀌며 기본도 40 이다(1M 창 40만 토큰). 옛 기본 70 을 그대로 둔 DB 는 처음 열 때 40 으로 옮긴다(initCompactBasis).
+  compactAtPct: 40,
   contextWindowDefault: DEFAULT_CONTEXT_WINDOW,
   contextWindows: { ...DEFAULT_CONTEXT_WINDOWS },
   maxAwakeWorkers: 8,
@@ -482,6 +490,10 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /** 대표가 새 프로젝트를 만들며 신뢰한다고 답한 폴더(프로젝트 id → 그때의 폴더). settings 표의 별도 키라 스키마를 바꾸지 않는다. */
 const FOLDER_TRUST_KEY = "folderTrust";
+/** 0.2.13: 프로젝트 id → 팀장에게 싣는 개인 도구(MemberTools). 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다). */
+const MEMBER_TOOLS_KEY = "memberTools";
+/** 0.2.13: compactAtPct 의 뜻이 모델 전체 창 대비로 바뀐 뒤라는 표식. 없으면 처음 열 때 옛 기본 70 을 40 으로 옮긴다. */
+const COMPACT_BASIS_KEY = "compactBasis";
 /** 재시작으로 꺼졌고 아직 다시 열지 않은 팀장의 표식(팀장 id → RestartWake). 같은 까닭으로 settings 표의 별도 키다. */
 const RESTART_WAKE_KEY = "restartWake";
 
@@ -1716,6 +1728,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const existing = !!this.getProject("hq");
     this.ensureHq();
     this.initPermissionAcknowledged(existing);
+    this.initCompactBasis();
   }
 
   /**
@@ -1726,6 +1739,44 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     if (this.row("SELECT 1 FROM settings WHERE key = 'permissionAcknowledged'")) return;
     const used = existing && !!(this.row("SELECT 1 FROM projects WHERE is_hq = 0 LIMIT 1") ?? this.row("SELECT 1 FROM members LIMIT 1") ?? this.row("SELECT 1 FROM messages LIMIT 1"));
     this.run("INSERT OR IGNORE INTO settings (key, value) VALUES ('permissionAcknowledged', ?)", JSON.stringify(used));
+  }
+
+  /**
+   * 0.2.13: 문맥 기준(compactAtPct)이 모델 전체 창 대비가 되었다. 옛 기본 70(1M 창에서 70만 토큰)을 그대로 둔 DB 는 새 기본 40 으로 옮기고,
+   * 대표가 고른 다른 값은 그대로 둔다. 한 번만 한다(표식). 옛 판으로 되돌리면 그 판은 40 을 자기 뜻(CLI 가 보여 준 %)으로 읽는다.
+   */
+  private initCompactBasis(): void {
+    if (this.row("SELECT 1 FROM settings WHERE key = ?", COMPACT_BASIS_KEY)) return;
+    this.transaction(() => {
+      const row = this.row("SELECT value FROM settings WHERE key = 'compactAtPct'");
+      if (row && JSON.parse(row.value) === 70) this.run("UPDATE settings SET value = ? WHERE key = 'compactAtPct'", JSON.stringify(40));
+      this.run("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", COMPACT_BASIS_KEY, JSON.stringify("window"));
+    });
+  }
+
+  /** 0.2.13: 이 프로젝트의 팀장에게 싣는 개인 도구. 고른 적이 없으면 둘 다 끔. */
+  memberTools(projectId: string): MemberTools {
+    const saved = this.memberToolsMap()[projectId];
+    return { connectors: saved?.connectors === true, plugins: saved?.plugins === true };
+  }
+
+  setMemberTools(projectId: string, patch: MemberToolsReq): MemberTools {
+    return this.transaction(() => {
+      this.requireProject(projectId);
+      const map = this.memberToolsMap();
+      const next = { ...this.memberTools(projectId), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => typeof v === "boolean")) } as MemberTools;
+      map[projectId] = next;
+      this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", MEMBER_TOOLS_KEY, JSON.stringify(map));
+      return next;
+    });
+  }
+
+  private memberToolsMap(): Record<string, Partial<MemberTools>> {
+    const row = this.row("SELECT value FROM settings WHERE key = ?", MEMBER_TOOLS_KEY);
+    try {
+      const value = row ? JSON.parse(row.value) : null;
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
   }
 
   /** 새 프로젝트를 만들 때 대표가 그 폴더를 신뢰한다고 답했다. 폴더가 바뀌면 이 기록은 더 맞지 않는다. */
@@ -2057,7 +2108,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   private projectFrom(r: Row): Project {
-    return toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived));
+    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id) };
   }
 
   /**

@@ -149,12 +149,22 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
       "--permission-mode", member.permissionMode, "--allowedTools", "mcp__iamceo", "-n", member.name);
     if (member.model) args.push("--model", member.model);
     if (member.effort) args.push("--effort", member.effort);
+    // 0.2.13: 대표의 개인 도구 중 MCP 서버를 띄우는 플러그인은 끄고 띄운다(--settings 는 사용자 설정보다 앞선다). 이름이 이상한 것은 넘기지 않는다.
+    const offPlugins = (member.claudeTools?.disablePlugins ?? []).filter((id) => /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/.test(id));
+    const withPlugins = (settings: Record<string, unknown>) => offPlugins.length
+      ? { ...settings, enabledPlugins: { ...(settings.enabledPlugins && typeof settings.enabledPlugins === "object" ? settings.enabledPlugins as Record<string, unknown> : {}), ...Object.fromEntries(offPlugins.map((id) => [id, false])) } }
+      : settings;
     if (bins.contextHome) {
       const settings = opts.settingsFile ? JSON.parse(readFileSync(opts.settingsFile, "utf8")) : {};
       // E1: 훅은 statusLine 과 같은 --settings 하나에 합친다. 사용자가 넘긴 설정의 hooks 는 덮지 않고 잇는다.
       const hooks = claudeHooks(member, bins.contextHome, bins, opts.mcpConfigFile);
-      args.push("--settings", JSON.stringify({ ...settings, statusLine: writeStatuslineWrapper(bins.contextHome), ...(hooks ? { hooks: mergeHooks(settings.hooks, hooks) } : {}) }));
-    } else if (opts.settingsFile) args.push("--settings", opts.settingsFile);
+      args.push("--settings", JSON.stringify(withPlugins({ ...settings, statusLine: writeStatuslineWrapper(bins.contextHome), ...(hooks ? { hooks: mergeHooks(settings.hooks, hooks) } : {}) })));
+    } else if (offPlugins.length) args.push("--settings", JSON.stringify(withPlugins(opts.settingsFile ? JSON.parse(readFileSync(opts.settingsFile, "utf8")) : {})));
+    else if (opts.settingsFile) args.push("--settings", opts.settingsFile);
+    // claude.ai 커넥터(Gmail·Higgsfield 등)는 이 프로세스에서만 끈다. 2.1.341 실측: 도구 602 → 26, 스킬 80 → 40(Vercel 도 끈 때).
+    if (member.claudeTools && !member.claudeTools.connectors) env.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
+    // 서버가 정한 자동 압축 크기. CLI 는 이 크기에서 약 3만 3천 토큰 앞에서 압축한다(창 40만에서 실측 중앙값 36.7만).
+    if (member.compactWindow && Number.isSafeInteger(member.compactWindow) && member.compactWindow >= 100_000) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(member.compactWindow);
     Object.assign(env, subagentEnv(member.subagentModel));
     // Claude Code 2.1.3xx shows a dim follow-up suggestion inside an empty composer. core's terminal.read is plain
     // text, so the suggestion reads exactly like a half-typed draft and blocks safe input. Off for this process only.

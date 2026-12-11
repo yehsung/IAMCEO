@@ -71,7 +71,7 @@ import { noteRulesAfterCompact, projectRules, takeRuleNotice } from "./project-r
 import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
-import type { DeliveryRecoveryRequest, DeliveryRecoveryResult } from "../shared/types.ts";
+import type { DeliveryRecoveryRequest, DeliveryRecoveryResult, MemberTools, MemberToolsReq } from "../shared/types.ts";
 import type { AgentOperationContext, ManualInboxBatch, ManualInboxAckRequest, ManualInboxAckResult, FreshSessionRequest, MemberConfigWriteResult, OperationReceipt, RevisionPrecondition, SettingsWriteResult, TerminalControlRequestV2, TodoDoneRequest, TodoWriteResult } from "../shared/operations.ts";
 import { coreContextMeasurement, observeCompactBoundary, type CompactBoundaryBaseline } from "./runner/core-context.ts";
 import { readJsonlRange, parseCodexSessionMeta, jsonObject } from "./runner/delivery-evidence.ts";
@@ -81,7 +81,8 @@ import { CoreRunner, codexBackgroundTerminals, ensureCoreServer, eofLogBaseline,
 import { approvalSummary } from "./runner/core-approval.ts";
 import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON } from "./runner/claude-turn.ts";
 import { ToolPermissions, type GeminiEffectiveMode, type ToolPermissionPoll, type ToolPermissionRequest } from "./tool-permission.ts";
-import { exactSource, measureContext } from "./runner/context.ts";
+import { exactSource, measureContext, pctOfWindow, validWindow } from "./runner/context.ts";
+import { mcpPluginIds } from "./claude-plugins.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, RunnerStartResult, RunnerTerminalIdentity, RunnerReattachResult, DeliveryRepair } from "./runner/types.ts";
 import { ApiError, type AppliedConfig, type ExecutionJournal, type NewDelivery, type Store } from "./store.ts";
 import { clipUtf16, RESERVED_HANDLES } from "./text.ts";
@@ -140,6 +141,8 @@ export interface OrchestratorTimings extends RestartWakePacing {
   accountReopenRetryMs?: number;
   /** 0.2.12: 한도 카드의 이어가기가 바뀐 계정을 찾았을 때 다시 열기를 기다리는 가장 긴 시간. 없으면 ACCOUNT_RESUME_WAIT_MS. */
   accountResumeWaitMs?: number;
+  /** 0.2.13: 턴 끝 측정 뒤 쉬는 때 압축을 판단하기까지(상태가 쉬는 중으로 바뀌기를 기다린다). 없으면 3초. */
+  idleCompactDelayMs?: number;
   /** 0.2.12: 한도 카드의 이어가기가 지금 계정을 새로 읽기를 기다리는 가장 긴 시간. 없으면 ACCOUNT_REFRESH_WAIT_MS. */
   accountRefreshWaitMs?: number;
   /** 전송 호출이 끝난 뒤 이만큼 지나면 그 쓰기에서 더 올 것이 없다고 본다. 전송 제한(20초)보다 길어야 한다. */
@@ -4780,17 +4783,7 @@ export class Orchestrator implements OrchestratorApi {
       return this.judged(memberId, "run_limit", { used, limit });
     }
 
-    const compactAt = this.store.getSettings().compactAtPct;
-    const state = this.store.getContextState(memberId);
-    const measurement = state?.measurement;
-    const exact = measurement?.fresh && measurement.quality === "exact" && measurement.sessionId === member.sessionId &&
-      measurement.sessionGeneration === this.store.memberRevisions(memberId).sessionGeneration && measurement.turn !== null &&
-      state?.baseline?.completedTurn === measurement.turn && state.baseline.autoTurn !== measurement.turn &&
-      state.baseline.configRevision === this.store.memberRevisions(memberId).configRevision;
-    // Gemini(Antigravity CLI)도 같은 기준이다(정확한 측정 = 대화 기록의 마지막 모델 호출 크기 + 상태줄의 창 크기). 다만 자동 압축 뒤의 첫 측정도
-    // 기준 이상이면 그 세션 세대에서는 더 하지 않는다(geminiAutoOff, onContextUsage): 압축해도 줄지 않는 문맥에 일마다 압축을 되풀이하지 않게.
-    const geminiAutoOff = member.cli === "gemini" && state?.baseline?.geminiAutoOff === this.store.memberRevisions(memberId).sessionGeneration;
-    const autoCompact = !geminiAutoOff && hasWake && !rt.skipCompact && member.contextPct !== null && member.contextPct >= compactAt && !!exact && !lingering;
+    const autoCompact = hasWake && !rt.skipCompact && !lingering && this.autoCompactDue(member);
     if (autoCompact) this.queueCoreCompact(member, "auto", this.compactFocus(member));
     if ((rt.compactRequest !== null && !lingering) || autoCompact) {
       rt.pumpStage = "compact";
@@ -4895,7 +4888,16 @@ export class Orchestrator implements OrchestratorApi {
     const geminiMode = this.geminiAutoFallback(member) ? { geminiMode: "auto-fallback" as const } : {};
     // 0.2.11: 앱에서 이 CLI 를 새 판으로 올린 뒤면 그 세대. 한 번도 없었으면 칸을 두지 않는다(예전 세션의 적용 기록과 글자까지 같다).
     const cliUpdate = this.updateEpoch(member.cli);
-    return { model, effort, staffModel: staff.model, staffEffort: staff.effort, ...(account ? { account } : {}), ...geminiMode, ...(cliUpdate ? { cliUpdate } : {}) };
+    // 0.2.13(Claude): 싣지 않는 개인 도구와 자동 압축 크기. Codex·Gemini 는 칸을 두지 않는다(예전 적용 기록과 글자까지 같다).
+    const launch = this.claudeLaunch(member);
+    const tools = this.claudeToolsSignature(launch);
+    return { model, effort, staffModel: staff.model, staffEffort: staff.effort, ...(account ? { account } : {}), ...geminiMode, ...(cliUpdate ? { cliUpdate } : {}),
+      ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}) };
+  }
+
+  /** 0.2.13: 계정·새 판 말고 다른 칸(모델·생각·도구·압축 크기 등)은 같다. */
+  private sameLaunchExtras(want: AppliedConfig, have: AppliedConfig): boolean {
+    return (want.tools ?? null) === (have.tools ?? null) && (want.compactWindow ?? null) === (have.compactWindow ?? null);
   }
 
   /**
@@ -4962,7 +4964,8 @@ export class Orchestrator implements OrchestratorApi {
     const want = this.desiredConfig(member), have = this.store.getAppliedConfig(member.id);
     if (!have || (want.cliUpdate ?? 0) === (have.cliUpdate ?? 0)) return false;
     return want.model === (have.model ?? null) && want.effort === (have.effort ?? null) && want.staffModel === (have.staffModel ?? null)
-      && want.staffEffort === (have.staffEffort ?? null) && (want.account ?? 0) === (have.account ?? 0) && (want.geminiMode ?? null) === (have.geminiMode ?? null);
+      && want.staffEffort === (have.staffEffort ?? null) && (want.account ?? 0) === (have.account ?? 0) && (want.geminiMode ?? null) === (have.geminiMode ?? null)
+      && this.sameLaunchExtras(want, have);
   }
   /** 새 판을 적용할 대상: 이 서버가 띄운 core 세션 가운데 보관하지 않은 프로젝트의 그 CLI 총괄·팀장(잠든 팀장은 깨울 때 새 판으로 뜬다). */
   private updateTargets(cli: CliProvider): Member[] {
@@ -4983,6 +4986,17 @@ export class Orchestrator implements OrchestratorApi {
     for (const m of pending) void this.pump(m.id);
     return { atNextTurn: pending.length };
   }
+  /**
+   * 0.2.13: 이 프로젝트의 팀장에게 싣는 개인 도구를 바꾼다. 떠 있는 Claude 총괄·팀장은 쉬는 때에(일하는 중이면 그 턴이 끝난 뒤) 같은 대화로 다시 열린다.
+   * 잠든 팀장은 깨우지 않는다(깨울 때 바뀐 대로 뜬다).
+   */
+  setMemberTools(projectId: string, patch: MemberToolsReq): { memberTools: MemberTools; atNextTurn: number } {
+    const memberTools = this.store.setMemberTools(projectId, patch);
+    const pending = this.store.listMembers(projectId).filter((m) => m.cli === "claude" && this.configPending(m));
+    for (const m of pending) void this.pump(m.id);
+    return { memberTools, atNextTurn: pending.length };
+  }
+
   /** 그 CLI 로 떠 있는 총괄·팀장 수와, 새 판으로 다시 열기를 기다리는 수(앱의 '적용 중: N명 남음'). */
   cliUpdateStatus(cli: CliProvider): { live: number; pending: number } {
     const live = this.updateTargets(cli);
@@ -4995,7 +5009,8 @@ export class Orchestrator implements OrchestratorApi {
   private accountOnlyPending(member: Member): boolean {
     const want = this.desiredConfig(member), have = this.store.getAppliedConfig(member.id);
     if (!have || (want.account ?? 0) === (have.account ?? 0)) return false;
-    return want.model === (have.model ?? null) && want.effort === (have.effort ?? null) && want.staffModel === (have.staffModel ?? null) && want.staffEffort === (have.staffEffort ?? null);
+    return want.model === (have.model ?? null) && want.effort === (have.effort ?? null) && want.staffModel === (have.staffModel ?? null) && want.staffEffort === (have.staffEffort ?? null)
+      && this.sameLaunchExtras(want, have);
   }
 
   /**
@@ -5205,7 +5220,10 @@ export class Orchestrator implements OrchestratorApi {
       // 0.2.10: Gemini 의 auto 가 들지 않아 대신하는 모드로 바꾼다(또는 서버를 다시 켜 auto 를 다시 해 본다).
       || (want.geminiMode ?? null) !== (have?.geminiMode ?? null)
       // 0.2.11: 앱에서 이 CLI 를 새 판으로 올렸다. 이 세션은 옛 판으로 떠 있다.
-      || (want.cliUpdate ?? 0) !== (have?.cliUpdate ?? 0);
+      || (want.cliUpdate ?? 0) !== (have?.cliUpdate ?? 0)
+      // 0.2.13(Claude): 싣지 않는 개인 도구나 자동 압축 크기가 다르다(이 칸이 없는 옛 기록 포함). 적용 기록이 아예 없는 세션(이 서버가 띄운 적 없는 명부)은
+      // 이것만으로 다시 열지 않는다: 다음에 띄울 때 그대로 실린다.
+      || (!!have && !this.sameLaunchExtras(want, have));
   }
 
   /** 쉬는 세션을 새 설정으로 다시 연다(같은 대화를 이어 띄운다). 이번 전달을 그대로 이어가도 되면 true. */
@@ -6298,11 +6316,66 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /**
+   * 마지막 턴 끝의 정확한 측정이 문맥 기준(모델 창 대비 %) 이상이고 그 측정으로 아직 자동 압축하지 않았다.
+   * Gemini(Antigravity CLI)도 같은 기준이다(정확한 측정 = 대화 기록의 마지막 모델 호출 크기 + 상태줄의 창 크기). 다만 자동 압축 뒤의 첫 측정도
+   * 기준 이상이면 그 세션 세대에서는 더 하지 않는다(geminiAutoOff, onContextUsage): 압축해도 줄지 않는 문맥에 일마다 압축을 되풀이하지 않게.
+   * 0.2.13: 화면의 % 는 턴 도중에도 바뀌므로(live) 판단은 그 측정의 토큰·창으로 다시 셈한다.
+   */
+  private autoCompactDue(member: Member): boolean {
+    const revisions = this.store.memberRevisions(member.id);
+    const state = this.store.getContextState(member.id);
+    const measurement = state?.measurement;
+    const exact = measurement?.fresh && measurement.quality === "exact" && measurement.sessionId === member.sessionId &&
+      measurement.sessionGeneration === revisions.sessionGeneration && measurement.turn !== null &&
+      state?.baseline?.completedTurn === measurement.turn && state.baseline.autoTurn !== measurement.turn &&
+      state.baseline.configRevision === revisions.configRevision;
+    if (!exact) return false;
+    if (member.cli === "gemini" && state?.baseline?.geminiAutoOff === revisions.sessionGeneration) return false;
+    const pct = measurement.tokens !== null && validWindow(measurement.window) ? pctOfWindow(measurement.tokens, measurement.window) : member.contextPct;
+    return pct !== null && pct >= this.store.getSettings().compactAtPct;
+  }
+
+  /**
+   * 0.2.13: 문맥 기준을 넘은 팀장은 하던 일이 끝나 쉬는 때에 압축한다(흐름이 가장 덜 끊기는 때). 일 도중에는 끊지 않는다.
+   * 다음 일이 이미 줄 서 있으면 펌프가 그 일을 넣기 전에 압축한다(예전과 같다). 대표 답을 기다리는 중·뒤 작업이 남은 중·밀린 일이 먼저인 때는 하지 않는다.
+   * 턴 끝 측정이 상태를 '쉬는 중'으로 알리는 것보다 먼저 올 수 있어 잠깐 뒤에 본다.
+   */
+  private scheduleIdleCompact(memberId: string): void {
+    const timer = setTimeout(() => { try { this.idleCompact(memberId); } catch (e) { console.warn("쉬는 때 압축을 판단하지 못했습니다:", (e as Error).message); } }, this.timings.idleCompactDelayMs ?? 3000);
+    (timer as { unref?: () => void }).unref?.();
+  }
+
+  private idleCompact(memberId: string): void {
+    if (this.closed) return;
+    const member = this.store.getMember(memberId);
+    if (!member || member.status !== "idle" || member.origin !== "runner" || this.backendOf(member) !== "core" || !member.sessionId) return;
+    const project = this.store.getProject(member.projectId);
+    if (!project?.runnerEnabled || project.archived) return;
+    const rt = this.runtime(memberId);
+    if (rt.compactRequest !== null || rt.skipCompact || this.isBusy(member) || this.claudeLingering(member)) return;
+    if (this.store.listPending(memberId).some((d) => d.wake)) return;
+    if (!this.autoCompactDue(member)) return;
+    this.queueCoreCompact(member, "auto", this.compactFocus(member));
+    void this.pump(memberId);
+  }
+
+  /** 0.2.13: 턴 도중·쉬는 동안 대화 기록으로 잰 크기(live). 화면의 % 만 고친다. 압축을 보내는 중·도는 중이면 옛 크기라 받지 않는다. */
+  private onLiveContext(member: Member, e: Extract<RunnerEvent, { type: "context_usage" }>): void {
+    const phase = this.store.getContextState(member.id)?.compaction?.phase;
+    if (phase === "sending" || phase === "running" || phase === "uncertain") return;
+    const settings = this.store.getSettings();
+    const measured = measureContext(e, { learned: member.contextWindow, source: member.contextWindowSource, fallback: settings.contextWindowDefault, windows: settings.contextWindows });
+    if (!measured || measured.pct === null || measured.pct === member.contextPct) return;
+    this.store.patchMember(member.id, { contextPct: measured.pct });
+  }
+
+  /**
    * 화면 % 는 바로 표시하고, 창 추정은 두 읽기가 맞아야 저장한다.
    */
   private onContextUsage(member: Member, e: Extract<RunnerEvent, { type: "context_usage" }>): void {
     if (this.backendOf(member) === "core") {
       if (!member.sessionId || !member.paneId || e.sessionId && e.sessionId !== member.sessionId) return;
+      if (e.live) { this.onLiveContext(member, e); return; }
       const state = this.store.ensureContextState(member.id);
       const settings = this.store.getSettings();
       const identity = { sessionId: member.sessionId, generation: state.generation, terminalId: member.paneId, turn: e.turn ?? null, model: e.model };
@@ -6328,6 +6401,7 @@ export class Orchestrator implements OrchestratorApi {
         measurementLog: baseline, ...(builtin ? { autoTurn: measurement.turn } : {}),
         ...(afterAuto ? { geminiAutoChecked: lastCompact!.id } : {}), ...(autoOff ? { geminiAutoOff: state.generation } : {}) } },
         { contextPct: measured?.pct ?? null, ...(measured?.learned !== null && measured?.learned !== undefined ? { contextWindow: measured.learned, contextWindowSource: measured.source } : {}) });
+      this.scheduleIdleCompact(member.id);
       return;
     }
     const rt = this.runtime(member.id);
@@ -6452,7 +6526,40 @@ export class Orchestrator implements OrchestratorApi {
       kind: member.kind,
       origin: member.origin,
       sessionGeneration: this.store.getMember(member.id) ? this.store.memberRevisions(member.id).sessionGeneration : undefined,
+      ...this.claudeLaunch(member),
     };
+  }
+
+  /**
+   * 0.2.13(Claude 만): 대표의 개인 도구를 빼고, 자동 압축 크기를 정해 띄운다. desiredConfig 의 tools·compactWindow 와 같은 값이다.
+   * - 도구: 프로젝트에서 켜지 않은 claude.ai 커넥터와 MCP 서버를 띄우는 플러그인을 싣지 않는다(프로젝트 폴더의 MCP 서버는 그대로).
+   * - 압축: 문맥 기준(모델 창 대비 %)보다 10만 토큰 위. 기준을 넘은 팀장은 하던 일이 끝나 쉴 때 서버가 압축하고(idleCompact),
+   *   한 일이 그보다 길어지면 CLI 가 스스로 압축한다. 창보다 크게 잡지 않고 CLI 의 최솟값(10만) 아래로 잡지 않는다.
+   */
+  private claudeLaunch(member: Member): Pick<RunnerMember, "claudeTools" | "compactWindow"> {
+    if (member.cli !== "claude") return {};
+    const tools = this.store.memberTools(member.projectId);
+    return {
+      claudeTools: { connectors: tools.connectors, disablePlugins: tools.plugins ? [] : mcpPluginIds(this.providerHomes?.claudeHome ?? defaultClaudeHome()) },
+      compactWindow: this.compactWindow(member),
+    };
+  }
+
+  /**
+   * 설정의 기본 창(1M)으로만 셈한다: 팀장마다 배운 창으로 셈하면 첫 측정 뒤 값이 바뀌어 다시 열기가 생긴다. 창이 더 작은 모델은 CLI 가 그 창에 맞춰 줄인다.
+   */
+  private compactWindow(_member: Member): number {
+    const settings = this.store.getSettings();
+    const window = validWindow(settings.contextWindowDefault) ? settings.contextWindowDefault : 1_000_000;
+    const threshold = Math.round(window * settings.compactAtPct / 100);
+    return Math.max(100_000, Math.min(window, Math.round((threshold + 100_000) / 10_000) * 10_000));
+  }
+
+  /** desiredConfig 의 tools 칸: 싣지 않는 것만 적는다. 다르면 쉴 때 같은 대화로 다시 연다. */
+  private claudeToolsSignature(launch: Pick<RunnerMember, "claudeTools">): string | undefined {
+    const tools = launch.claudeTools;
+    if (!tools) return undefined;
+    return [tools.connectors ? "connectors" : "no-connectors", ...tools.disablePlugins.map((id) => `-${id}`)].join(" ");
   }
 
   private rulesFor(member: Member, project: Project): string {

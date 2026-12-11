@@ -73,6 +73,9 @@ export function measureContext(reading: ContextReading, hints: Omit<WindowHints,
   const tokens = reading.tokens !== null && Number.isFinite(reading.tokens) && reading.tokens >= 0 ? reading.tokens : null;
   const exact = reading.exact;
   if (exact && validWindow(exact.window)) {
+    // 0.2.13: 토큰 수를 알면 창 대비로 직접 셈한다. Claude 2.1.341 의 상태줄 % 는 계정이 정한 자동 압축 크기(약 40만) 대비라
+    // 창(1M)과 맞지 않았고 세션마다 기준이 달랐다(같은 88% 가 35만 토큰이기도 했다). 토큰을 모를 때만 CLI 의 % 를 쓴다.
+    if (tokens !== null && tokens <= exact.window) return { pct: pctOfWindow(tokens, exact.window), learned: exact.window, source: exact.source };
     const pct = exact.pct;
     if (typeof pct === "number" && Number.isFinite(pct) && pct >= 0 && pct <= 100) return { pct, learned: exact.window, source: exact.source };
     return { pct: tokens !== null ? pctOfWindow(tokens, exact.window) : null, learned: exact.window, source: exact.source };

@@ -23,6 +23,72 @@
         }
       }
     },
+    "Gmail·캘린더·Drive·Higgsfield 등" : {
+      "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail, Calendar, Drive, Higgsfield and more"
+          }
+        }
+      }
+    },
+    "MCP 플러그인" : {
+      "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MCP plugins"
+          }
+        }
+      }
+    },
+    "Vercel 등 MCP 서버를 띄우는 Claude 플러그인" : {
+      "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude plugins that start MCP servers, such as Vercel"
+          }
+        }
+      }
+    },
+    "claude.ai 커넥터" : {
+      "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "claude.ai connectors"
+          }
+        }
+      }
+    },
+    "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다." : {
+      "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning these off shortens the tool list the lead and staff read on every call, which saves tokens. After you save, idle Claude sessions reopen first, in the same conversation."
+          }
+        }
+      }
+    },
+    "모델 전체 창 대비 비율이며(1M 창에서 40은 40만 토큰), 넘은 팀장은 하던 일이 끝나 쉴 때 압축합니다." : {
+      "comment" : "0.2.13 설정 › 일반 › 문맥 기준의 안내",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A share of the model's full window (on a 1M window, 40 is 400k tokens); a lead or staff member above it compacts once its task is done and it is idle."
+          }
+        }
+      }
+    },
     "바꾸지 못했습니다. 잠시 뒤 다시 시도해 주세요." : {
       "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
       "localizations" : {
@@ -151,6 +217,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Frosted Glass"
+          }
+        }
+      }
+    },
+    "이름·폴더는 저장했지만 개인 도구 설정은 저장하지 못했습니다. 다시 저장해 주세요." : {
+      "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name and folder were saved, but the personal tools were not. Please save again."
           }
         }
       }
@@ -362,6 +439,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unknown CLI"
+          }
+        }
+      }
+    },
+    "AI 팀에 싣는 개인 도구" : {
+      "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal tools loaded for the AI team"
           }
         }
       }
@@ -14954,16 +15042,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "As recommended for this batch"
-          }
-        }
-      }
-    },
-    "이 비율을 넘으면 팀 화면에 표시하고, 다음 업무 전에 자동으로 압축합니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Above this level it is flagged on the Team screen and compacted automatically before the next task."
           }
         }
       }

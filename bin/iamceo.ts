@@ -23,6 +23,13 @@ const USAGE = `쓰는 법: iamceo <명령>
   attach <팀장ID>        관리 중인 CLI 터미널을 연다
   join [--project 이름] [--name 이름] [--role 역할] [--handle 핸들] [--session UUID]
                          내가 띄운 CLI 를 팀장으로 등록하고 연결 명령을 알려 준다
+  send [--project 이름|ID] [--to 팀장] "글"
+                         총괄(--to 면 그 팀장)에게 글을 보낸다. 앱에서 보낸 것과 같게 전달·기록된다.
+                         프로젝트는 지금 폴더로 고른다. 글 자리에 - 를 쓰면 표준 입력에서 읽는다
+  inbox [--project 이름|ID] [--json]
+                         대표 답을 기다리는 결재를 보여 준다
+  inbox answer <카드ID> [번호|키] [--note 메모]
+                         결재에 답한다(도구 승인·사용 한도 카드는 앱에서 답한다)
   import <덤프.json> [--name 이름] [--cwd 폴더]
                          기존 운영판 덤프를 프로젝트로 가져온다
   files tidy [--project ID] [--show-titles] | --apply --plan 번호 | --undo 번호
@@ -67,6 +74,13 @@ const USAGE_EN = `Usage: iamceo <command>
   attach <staffID>       open the terminal of a managed CLI
   join [--project name] [--name name] [--role role] [--handle handle] [--session UUID]
                          register a CLI you started yourself as staff and print the commands to connect it
+  send [--project name|ID] [--to staff] "text"
+                         send a message to the lead (with --to, to that staff member), delivered and recorded as if sent from the app;
+                         the project comes from the current folder; use - as the text to read it from standard input
+  inbox [--project name|ID] [--json]
+                         show the decisions waiting for your answer
+  inbox answer <cardID> [number|key] [--note memo]
+                         answer a decision (tool approval and usage limit cards are answered in the app)
   import <dump.json> [--name name] [--cwd folder]
                          import an old board dump as a project
   files tidy [--project ID] [--show-titles] | --apply --plan N | --undo N
@@ -1288,6 +1302,15 @@ export async function diagnoseCommand(args: string[]): Promise<void> {
     `Diagnostics file created: ${result.path} (${size})\nIt has no conversations and no access code. Attach it when you report a problem.`));
 }
 
+// ---- 0.2.13: 터미널에서 보내기·결재(send · inbox). 몸통은 bin/owner-commands.ts ----
+/** 이 Mac 의 서버에 대표로 붙는다(status·join 과 같은 주소와 접속 코드). 오류는 사람이 읽을 한 줄이다. */
+async function ownerCommand(run: (commands: typeof import("./owner-commands.ts"), deps: import("./owner-commands.ts").OwnerCommandDeps) => Promise<void>): Promise<void> {
+  const commands = await import("./owner-commands.ts");
+  const config = loadConfig();
+  try { await run(commands, { baseUrl: localUrl(config), accessCode: config.accessCode, cwd: process.cwd(), readStdin: () => Bun.stdin.text() }); }
+  catch (error) { throw error instanceof commands.OwnerCommandError ? new CliError(error.message) : error; }
+}
+
 // ---- 설치 수명(B 묶음): upgrade · rollback · uninstall ----
 /** 수명 명령의 오류는 사람이 읽을 문장이다. 쌓인 호출 기록 없이 그대로 보인다. */
 async function lifecycleCommand<T>(run: () => Promise<T>): Promise<T> {
@@ -1380,6 +1403,10 @@ async function main(argv: string[]): Promise<void> {
       return join_(rest);
     case "attach":
       return attach(rest);
+    case "send":
+      return ownerCommand((commands, deps) => commands.sendCommand(rest, deps));
+    case "inbox":
+      return ownerCommand((commands, deps) => commands.inboxCommand(rest, deps));
     case "status":
       return status();
     case "doctor":

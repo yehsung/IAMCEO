@@ -4895,9 +4895,12 @@ export class Orchestrator implements OrchestratorApi {
       ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}) };
   }
 
-  /** 0.2.13: 계정·새 판 말고 다른 칸(모델·생각·도구·압축 크기 등)은 같다. */
+  /**
+   * 0.2.13: 싣지 않는 개인 도구(tools)가 같다. 자동 압축 크기(compactWindow)는 견주지 않는다: 문맥 기준만 바꿨다고 모든 Claude 세션을 다시 열면
+   * 다시 여는 값(대화 전체를 캐시에 다시 쓴다)이 든다. 기준은 서버의 쉬는 때 압축이 바로 따르고, CLI 의 안전망 크기는 다음에 띄울 때 실린다.
+   */
   private sameLaunchExtras(want: AppliedConfig, have: AppliedConfig): boolean {
-    return (want.tools ?? null) === (have.tools ?? null) && (want.compactWindow ?? null) === (have.compactWindow ?? null);
+    return (want.tools ?? null) === (have.tools ?? null);
   }
 
   /**
@@ -5221,8 +5224,8 @@ export class Orchestrator implements OrchestratorApi {
       || (want.geminiMode ?? null) !== (have?.geminiMode ?? null)
       // 0.2.11: 앱에서 이 CLI 를 새 판으로 올렸다. 이 세션은 옛 판으로 떠 있다.
       || (want.cliUpdate ?? 0) !== (have?.cliUpdate ?? 0)
-      // 0.2.13(Claude): 싣지 않는 개인 도구나 자동 압축 크기가 다르다(이 칸이 없는 옛 기록 포함). 적용 기록이 아예 없는 세션(이 서버가 띄운 적 없는 명부)은
-      // 이것만으로 다시 열지 않는다: 다음에 띄울 때 그대로 실린다.
+      // 0.2.13(Claude): 싣지 않는 개인 도구가 다르다(이 칸이 없는 옛 기록 포함: 0.2.13 을 처음 띄우면 한 번 다시 열어 도구 덜기·압축 크기를 싣는다).
+      // 적용 기록이 아예 없는 세션(이 서버가 띄운 적 없는 명부)은 이것만으로 다시 열지 않는다: 다음에 띄울 때 그대로 실린다.
       || (!!have && !this.sameLaunchExtras(want, have));
   }
 

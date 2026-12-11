@@ -771,6 +771,20 @@ describe("0.2.13: 문맥 기준은 모델 창 대비, 쉬는 때에 압축, 턴 
     expect((await t.api("PUT", `/api/projects/${w.projectId}/member-tools`, { connectors: "yes" })).status).toBe(400);
     expect((await t.api("PUT", `/api/projects/nope/member-tools`, { plugins: true })).status).toBe(404);
   });
+
+  test("문맥 기준만 바꾸면 Claude 세션을 다시 열지 않는다(다시 여는 값이 든다). 띄울 값의 자동 압축 크기만 바뀐다", async () => {
+    const t = await server();
+    const w = await worker(t);
+    await turn(t, w, { tokens: 100_000, shownPct: null });
+    const starts = t.runner.started.length;
+    expect((await t.api("PUT", "/api/settings", { compactAtPct: 60 })).status).toBe(200);
+    await t.orch.pump(w.id);
+    await Bun.sleep(50);
+    expect(t.runner.started).toHaveLength(starts);
+    expect(t.store.getAppliedConfig(w.id)).toMatchObject({ compactWindow: 500_000 });
+    const desired = (t.orch as unknown as { desiredConfig(m: Member): Record<string, unknown> }).desiredConfig(t.store.requireMember(w.id));
+    expect(desired).toMatchObject({ compactWindow: 700_000 });
+  });
 });
 
 describe("0.2.13: 실제 CoreRunner 의 턴 도중 읽기", () => {

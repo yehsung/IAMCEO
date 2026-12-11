@@ -748,6 +748,16 @@ describe("마이그레이션", () => {
     expect(launch(t.runs(w.id)[1]!)).toMatchObject({ id: w.id, resume: w.sessionId });
     expect(t.store.requireMember(w.id).sessionId).toBe(w.sessionId);
     await t.waitFor("새 적용 기록", () => t.store.getAppliedConfig(w.id)?.compactWindow === 500_000);
+    // 문맥 기준만 바꾸면 다시 열지 않는다. 도구를 바꿔 다시 열 때 새 자동 압축 크기(60% → 70만)가 함께 실린다.
+    await t.api("PUT", "/api/settings", { compactAtPct: 60 });
+    await t.orch.pump(w.id);
+    await Bun.sleep(100);
+    expect(t.runs(w.id)).toHaveLength(2);
+    expect((await t.api("PUT", `/api/projects/${t.project.id}/member-tools`, { connectors: true })).status).toBe(200);
+    await t.waitFor("도구를 바꿔 다시 열기", () => t.runs(w.id).length === 3);
+    expect(launch(t.runs(w.id)[2]!)).toMatchObject({ id: w.id, resume: w.sessionId });
+    await t.waitFor("새 크기 적용", () => t.store.getAppliedConfig(w.id)?.compactWindow === 700_000);
+    expect(t.store.getAppliedConfig(w.id)).toMatchObject({ tools: expect.stringMatching(/^connectors/) });
   });
 });
 

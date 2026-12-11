@@ -73,8 +73,12 @@ AI agent,coding agent,AI team,developer,remote,approval,inbox,CLI,terminal,autom
 
 ## whatsNew
 
-What's New in 0.2.12 (up to 4,000 characters). Fixes made on the server need a Mac server on 0.2.12 or later, so each item says so.
+What's New in 0.2.13 (up to 4,000 characters). Fixes made on the server need a Mac server on 0.2.13 or later, so each item says so.
 
 ```text
-• Fixed the app freezing for seconds when opening a file. Long file lists and long files now draw much more lightly, and they look the same.
+• Tap file:line in a report (such as server/http.ts:120) and the preview scrolls to that line and highlights it. Looking in the staff member's own folder first requires Mac server 0.2.13 or later.
+• Standing rules saved after you said "from now on, always …" can be seen with their source and removed from "Standing rules…" under the project name at the top. Requires Mac server 0.2.13 or later.
+• Uses fewer tokens. "Personal tools loaded for the AI team" in project settings (claude.ai connectors, MCP plugins) is off by default; turn it on only for the projects that need it. Requires Mac server 0.2.13 or later.
+• The context threshold is now a share of the model's full window, with a default of 40%. A lead or staff member over it compacts once its task is done and it is idle, and context % now rises while work is under way. Requires Mac server 0.2.13 or later.
+• The check list in Settings › AI models › Runtime gains "Developer tools" (git and GitHub CLI, PATH differences from Terminal, projects with hooks off). Requires Mac server 0.2.13 or later.
 ```

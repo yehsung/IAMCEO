@@ -7,7 +7,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
-### 아직 내지 않은 것
+### 0.2.13 — 2026-12-11
 
 - **보고의 `파일:줄`을 누르면 그 줄로 갑니다.** `server/http.ts:120`처럼 확장자가 있는 경로 뒤의 줄 번호(컴파일러 출력의 `파일:줄:칸:`도)가 링크가 되고, 미리보기가 그 줄로 스크롤해 강조합니다(Mac·iPhone). 시각(12:30)·비율(16:9)·주소는 링크가 되지 않습니다. 보고 속 상대 경로는 그 글을 쓴 팀장의 작업 폴더에서 먼저 찾습니다(다른 폴더·worktree 에서 일하는 팀장이 고친 판이 열립니다).
 - **Mac: 에디터·터미널 앱으로 열기.** 설정 › 일반 › 이 기기의 '열 때 쓸 에디터'(이 Mac 에 깔린 VS Code·Cursor·Windsurf·Zed·Xcode)로 파일을 그 줄에서 열고, 팀장 상세와 프로젝트 줄의 '폴더 열기'로 Finder·에디터·터미널 앱(터미널·iTerm·Ghostty·Warp)에서 폴더를 엽니다. 서버가 이 Mac 일 때만 보입니다. 기본값은 지금처럼 Finder·기본 앱입니다.
@@ -235,7 +235,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 ## English
 
-### Unreleased
+### 0.2.13 — 2026-12-11
 
 - **Click `file:line` in a report to go to that line.** A line number after a path with an extension (such as `server/http.ts:120`, and compiler-style `file:line:col:`) becomes a link, and the preview scrolls to that line and highlights it (Mac and iPhone). Times (12:30), ratios (16:9) and addresses do not become links. Relative paths in a report are looked up first in the folder of the staff member who wrote it, so the version they changed in another folder or worktree opens.
 - **Mac: open in your editor or terminal app.** Pick an "Editor to open with" in Settings › General › This device (VS Code, Cursor, Windsurf, Zed or Xcode, whichever is installed) to open files at the line, and use "Open Folder" on staff details and project rows to open the folder in Finder, your editor or a terminal app (Terminal, iTerm, Ghostty, Warp). Shown only when the server runs on this Mac. The default stays Finder and the default app.

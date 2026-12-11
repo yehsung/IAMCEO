@@ -6,15 +6,13 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { launchdPlist } from "../bin/iamceo.ts";
-import { Bus } from "../server/bus.ts";
 import { updateConfigFile } from "../server/config.ts";
-import { MIGRATIONS, openDb } from "../server/db.ts";
+import { MIGRATIONS } from "../server/db.ts";
 import { LifecycleError } from "../server/lifecycle/launchd.ts";
 import { releaseSource, type ReleaseTools } from "../server/lifecycle/release.ts";
 import type { RehearsalResult } from "../server/lifecycle/rehearse.ts";
 import { listUpgradeRecords, latestRollbackTarget } from "../server/lifecycle/state.ts";
 import { readinessBudget, rollback, upgrade, type CommandRunner, type LifecycleDeps } from "../server/lifecycle/upgrade.ts";
-import { Store } from "../server/store.ts";
 
 // 이 파일의 단언은 한국어 문구를 본다. bun 은 여러 시험 파일을 한 프로세스에서 돌리므로 끝나면 원래 값으로 돌려 놓는다.
 const savedLang = process.env.IAMCEO_LANG;
@@ -34,6 +32,25 @@ function makeApp(path: string, version: string): void {
 }
 const versionAt = (app: string) => readFileSync(join(app, "Contents", "Info.plist"), "utf8").trim();
 const schemaOf = (path: string) => { const db = new Database(path, { readonly: true }); try { return db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version; } finally { db.close(); } };
+/**
+ * Store 로 홈 DB 를 만지는 일은 다른 프로세스에서 한다. bun:sqlite 는 db.transaction() 이 만든 BEGIN·COMMIT 문장을 DB 객체에 묶어 두어
+ * db.close() 뒤에도 연결이 GC 때까지 반쯤 살아 iamceo.db·-wal·-shm 을 쥔다(12-11 lsof 로 확인. openDb 의 검색 색인 타이머가 DB 객체를 잡고 있어
+ * 닫은 직후의 GC 로도 늘 풀리지는 않는다). 그 사이 되돌리기가 DB 를 옆 폴더로 옮기면 그 DB 를 다시 읽는 이 시험이 macOS SQLite 에서
+ * SQLITE_IOERR_VNODE 로 흔들렸다(0.2.12 에서 8번 중 2번, 0.2.13 에서 8번 중 6번, GitHub 에서 연달아). 제품의 업그레이드 코드는 Store·transaction 을
+ * 쓰지 않는다(db.query 만, 닫으면 바로 놓는다). 시험 프로세스에 연결이 하나도 남지 않게 준비만 따로 돌린다.
+ */
+function withStore(dbPath: string, method: string, params: unknown[], env: NodeJS.ProcessEnv = process.env): void {
+  const root = join(import.meta.dir, "..");
+  const script = `import { openDb } from ${JSON.stringify(join(root, "server", "db.ts"))};
+import { Store } from ${JSON.stringify(join(root, "server", "store.ts"))};
+import { Bus } from ${JSON.stringify(join(root, "server", "bus.ts"))};
+const [path, method, params] = process.argv.slice(-3) as [string, string, string];
+const db = openDb(path);
+try { const store = new Store(db, new Bus()) as unknown as Record<string, (...a: unknown[]) => unknown>; store[method]!(...JSON.parse(params)); } finally { db.close(); }
+process.exit(0);`;
+  const result = Bun.spawnSync([process.execPath, "-e", script, dbPath, method, JSON.stringify(params)], { env, stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0) throw new Error(`시험 DB 준비 실패: ${result.stderr.toString()}`);
+}
 const bumpSchema = (path: string) => { const db = new Database(path); try { db.exec(`PRAGMA user_version = ${MIGRATIONS.length + 1}`); } finally { db.close(); } };
 
 /** 가짜 launchd 와 그 위에서 도는 '서버': 올릴 때 그 자리에 놓인 판을 실행 중인 판으로 삼는다. */
@@ -57,9 +74,7 @@ function baseFixture() {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const env: NodeJS.ProcessEnv = { ...process.env, IAMCEO_HOME: home, IAMCEO_PORT: "0", IAMCEO_TEST: "1" };
   updateConfigFile({ accessCode: "upgrade-fixture-code", hosts: ["127.0.0.1"] }, env);
-  const db = openDb(join(home, "iamceo.db"));
-  new Store(db, new Bus()).createProject({ name: "업그레이드 시험", cwd: root });
-  db.close();
+  withStore(join(home, "iamceo.db"), "createProject", [{ name: "업그레이드 시험", cwd: root }], env);
   const plistPath = join(userHome, "Library", "LaunchAgents", "com.iamceo.server.plist");
   mkdirSync(dirname(plistPath), { recursive: true });
   const writePlist = (program: string[]) => writeFileSync(plistPath, launchdPlist({ program, home: userHome, logDir: join(home, "logs"), workingDir: userHome, env: { IAMCEO_HOME: home } }));
@@ -304,8 +319,7 @@ describe("설치판 업그레이드", () => {
 
   describe("켜 둔 HTTPS 주소(tailscale serve)는 되돌리기 전에 끈다(리뷰 https-3)", () => {
     const remember = (home: string) => {
-      const db = openDb(join(home, "iamceo.db"));
-      try { new Store(db, new Bus()).rememberTailnetHttps({ url: "https://sample-mac.tail0000.ts.net", port: 0, at: "2026-11-13T00:00:00.000Z", home }); } finally { db.close(); }
+      withStore(join(home, "iamceo.db"), "rememberTailnetHttps", [{ url: "https://sample-mac.tail0000.ts.net", port: 0, at: "2026-11-13T00:00:00.000Z", home }]);
     };
     /** 지금 도는 서버의 POST /api/tailnet/https. */
     const fakeServer = (reply: () => Response) => {

@@ -592,7 +592,10 @@ struct InboxView: View {
             if expanded && hasMore {
                 // Web .ibx-done__bg: padding 12 14, radius 14, white .05; the detail at the card's 14.5 / 1.6.
                 VStack(alignment: .leading, spacing: 10) {
-                    if !decision.detail.isEmpty { MarkdownText(text: decision.detail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink) }
+                    if !decision.detail.isEmpty {
+                        MarkdownText(text: decision.detail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
+                            .environment(\.localFileAuthor, decision.memberId)
+                    }
                     if !decision.images.isEmpty { ImageStrip(images: decision.images) }
                     if let fileID = decision.fileId {
                         FileChip(title: store.file(id: fileID)?.title) { router.openFile(fileID) }
@@ -1087,6 +1090,7 @@ private struct DecisionCard: View {
                         .accessibilityAddTraits(.isHeader)
                     if !decision.detail.isEmpty {
                         ClampedDetail(text: decision.detail, expanded: detailExpanded, onToggle: onToggleDetail)
+                            .environment(\.localFileAuthor, decision.memberId)
                     }
                     if !decision.images.isEmpty { ImageStrip(images: decision.images) }
                     if let fileID = (latest ?? decision).fileId { FileChip(title: fileTitle) { onOpenFile(fileID) } }

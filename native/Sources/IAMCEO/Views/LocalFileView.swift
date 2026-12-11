@@ -10,13 +10,21 @@ import UIKit
 private struct LocalFileSelection: Identifiable {
     let path: String
     let projectID: String
-    var id: String { projectID + ":" + path }
+    var line: Int? = nil
+    var member: String? = nil
+    var id: String { [projectID, path, line.map(String.init) ?? "", member ?? ""].joined(separator: "\u{1}") }
+}
+
+extension EnvironmentValues {
+    /// 0.2.13(isolation-git-2 e): 이 마크다운을 쓴 팀장 id. 그 글의 상대 경로 링크는 서버가 이 팀장의 폴더에서 먼저 찾는다.
+    @Entry var localFileAuthor: String? = nil
 }
 
 /// Each markdown surface owns its presentation, including markdown already inside another sheet.
 struct LocalFilePresentation: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    @Environment(\.localFileAuthor) private var author
     @State private var selection: LocalFileSelection?
     func body(content: Content) -> some View {
         content.environment(\.openURL, OpenURLAction { url in
@@ -28,10 +36,10 @@ struct LocalFilePresentation: ViewModifier {
             }
             guard let path = LocalFileLinks.path(url) else { return .systemAction }
             guard let projectID = store.selectedProjectID else { return .handled }
-            selection = LocalFileSelection(path: path, projectID: projectID)
+            selection = LocalFileSelection(path: path, projectID: projectID, line: LocalFileLinks.line(url), member: author)
             return .handled
         })
-        .sheet(item: $selection) { item in LocalFileView(path: item.path, projectID: item.projectID) }
+        .sheet(item: $selection) { item in LocalFileView(path: item.path, projectID: item.projectID, line: item.line, memberID: item.member) }
         .onChange(of: store.selectedProjectID) { _, _ in selection = nil }
     }
 }
@@ -46,20 +54,43 @@ struct LocalTextPreview: Equatable, Sendable {
     let chunks: [String]
     let totalLines: Int
     let shownLines: Int
+    /// 0.2.13 '파일:줄' 링크의 줄(1부터). 그 줄은 따로 한 조각이 되고, focusChunk 가 그 조각의 자리다.
+    let focus: Int?
+    /// 강조할 줄의 조각. 줄이 없거나 그린 범위 밖이면 nil.
+    let focusChunk: Int?
     var cut: Bool { totalLines > shownLines }
+    /// 줄을 받았는데 그 줄이 파일에 없다(파일이 더 짧다).
+    var focusMissing: Bool { focus.map { $0 > totalLines } ?? false }
+    /// 줄을 받았는데 미리보기 한도 밖이다(앞 lineLimit 줄만 그린다).
+    var focusPastLimit: Bool { focus.map { $0 <= totalLines && $0 > shownLines } ?? false }
 
-    init(code text: String) {
+    init(code text: String, focus: Int? = nil) {
         let all = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
         // 줄 수에는 끝 줄바꿈 뒤의 빈 줄을 세지 않는다. 그릴 때는 전처럼(Text 하나에 통째로 넣던 때처럼) 그 빈 줄도 그린다.
         let trailing = all.count > 1 && all.last == ""
         totalLines = all.count - (trailing ? 1 : 0)
         let lines = all.prefix(totalLines > Self.lineLimit ? Self.lineLimit : all.count)
-        shownLines = min(totalLines, lines.count)
-        chunks = stride(from: 0, to: lines.count, by: Self.chunkLines).map { start in
-            let part = lines[start..<min(start + Self.chunkLines, lines.count)]
-            // 빈 줄로 끝나는 조각도 그 줄의 높이를 지킨다.
-            return part.last?.isEmpty == true ? part.joined(separator: "\n") + " " : part.joined(separator: "\n")
+        let shown = min(totalLines, lines.count)
+        shownLines = shown
+        self.focus = focus
+        // 빈 줄로 끝나는 조각도 그 줄의 높이를 지킨다.
+        func joined(_ part: ArraySlice<String>) -> String {
+            part.last?.isEmpty == true ? part.joined(separator: "\n") + " " : part.joined(separator: "\n")
         }
+        let target = focus.flatMap { $0 >= 1 && $0 <= shown ? $0 - 1 : nil }
+        var chunks: [String] = []
+        var focusChunk: Int?
+        for start in stride(from: 0, to: lines.count, by: Self.chunkLines) {
+            let end = min(start + Self.chunkLines, lines.count)
+            // 강조할 줄이 든 조각은 앞·그 줄·뒤로 나눈다. 조각 사이 간격이 줄 간격과 같아 줄의 리듬은 그대로다.
+            guard let target, (start..<end).contains(target) else { chunks.append(joined(lines[start..<end])); continue }
+            if target > start { chunks.append(joined(lines[start..<target])) }
+            focusChunk = chunks.count
+            chunks.append(joined(lines[target..<(target + 1)]))
+            if target + 1 < end { chunks.append(joined(lines[(target + 1)..<end])) }
+        }
+        self.chunks = chunks
+        self.focusChunk = focusChunk
     }
 
     /// 긴 마크다운은 줄 경계에서 자른 앞부분만 그린다.
@@ -81,28 +112,37 @@ private struct LocalMarkdownBody: View {
 }
 
 /// Web .vw-code: mono 12.5 / 1.6 in a deep well.
+/// 0.2.13: line 이 있으면('파일:줄' 링크) 그 줄을 강조하고 그 줄로 스크롤한다.
 private struct LocalCodeBody: View {
     let text: String
+    var line: Int? = nil
     @State private var prepared: LocalTextPreview?
+    @State private var visibleWidth: CGFloat = 0
+    private static let focusID = "local-file-focus-line"
     var body: some View {
-        let model = prepared ?? (text.utf8.count <= 200_000 ? LocalTextPreview(code: text) : nil)
+        let model = prepared ?? (text.utf8.count <= 200_000 ? LocalTextPreview(code: text, focus: line) : nil)
         let leading = CELeading.spacing(12.5, 1.6)
         Group {
             if let model {
-                ScrollView(.horizontal) {
-                    // 아주 긴 Text 하나는 제대로 그려지지 않는다. 200줄 조각으로 나눠 그린다.
-                    VStack(alignment: .leading, spacing: leading) {
-                        ForEach(Array(model.chunks.enumerated()), id: \.offset) { _, chunk in
-                            Text(chunk)
-                                .font(CEFont.mono).foregroundStyle(CE.ink)
-                                .lineSpacing(leading)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: true, vertical: true)
+                // 시트의 세로 스크롤 안에 둔다. 강조한 줄이 보이게 바깥(세로)·안쪽(가로) 스크롤을 함께 옮긴다.
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        // 아주 긴 Text 하나는 제대로 그려지지 않는다. 200줄 조각으로 나눠 그린다.
+                        VStack(alignment: .leading, spacing: leading) {
+                            ForEach(Array(model.chunks.enumerated()), id: \.offset) { index, chunk in
+                                if index == model.focusChunk {
+                                    focused(chunk, leading: leading)
+                                        .task(id: model.focus) { await reveal(proxy) }
+                                } else {
+                                    codeText(chunk, leading: leading)
+                                }
+                            }
                         }
+                        .padding(.horizontal, 14).padding(.vertical, 12)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .scrollIndicators(.automatic)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { visibleWidth = $0 }
                 }
-                .scrollIndicators(.automatic)
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -116,19 +156,60 @@ private struct LocalCodeBody: View {
         .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.line) }
         .task(id: text.utf8.count) {
             guard prepared == nil else { return }
-            let source = text
-            let model = await Task.detached(priority: .userInitiated) { LocalTextPreview(code: source) }.value
+            let source = text, focus = line
+            let model = await Task.detached(priority: .userInitiated) { LocalTextPreview(code: source, focus: focus) }.value
             if !Task.isCancelled { prepared = model }
         }
         if let model, model.cut {
             MetaText([String(localized: "미리보기는 앞 \(model.shownLines.formatted())줄까지 표시합니다"), String(localized: "전체 \(model.totalLines.formatted())줄")])
         }
+        if let model, let focus = model.focus {
+            if model.focusMissing {
+                MetaText([String(localized: "이 파일에는 \(focus)번째 줄이 없습니다")])
+            } else if model.focusPastLimit {
+                MetaText([String(localized: "\(focus)번째 줄은 미리보기 범위 밖입니다")])
+            }
+        }
+    }
+
+    private func codeText(_ chunk: String, leading: CGFloat) -> some View {
+        Text(chunk)
+            .font(CEFont.mono).foregroundStyle(CE.ink)
+            .lineSpacing(leading)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: true, vertical: true)
+    }
+
+    /// 강조한 줄: 우물의 가로 폭을 다 채우는 옅은 강조 띠와 왼쪽 강조 막대(편집기의 현재 줄처럼). 띠는 줄 간격의 절반씩
+    /// 위아래로 넓히고 같은 만큼 되돌려, 앞뒤 줄의 자리는 강조가 없을 때와 같다.
+    private func focused(_ chunk: String, leading: CGFloat) -> some View {
+        codeText(chunk, leading: leading)
+            .padding(.horizontal, 14).padding(.vertical, leading / 2)
+            .frame(minWidth: visibleWidth, maxWidth: .infinity, alignment: .leading)
+            .background(CE.accent.opacity(CE.style.dark ? 0.18 : 0.12))
+            .overlay(alignment: .leading) { Rectangle().fill(CE.accent).frame(width: 2) }
+            .padding(.horizontal, -14).padding(.vertical, -leading / 2)
+            .id(Self.focusID)
+            .accessibilityAddTraits(.isSelected)
+    }
+
+    /// 시트가 높이를 정한 뒤에도 그 줄이 보이게 한 번 더 옮긴다(Mac 시트는 내용 높이를 잰 뒤 제 높이를 정한다).
+    private func reveal(_ proxy: ScrollViewProxy) async {
+        await Task.yield()
+        proxy.scrollTo(Self.focusID, anchor: UnitPoint(x: 0, y: 0.3))
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        proxy.scrollTo(Self.focusID, anchor: UnitPoint(x: 0, y: 0.3))
     }
 }
 
 struct LocalFileView: View {
     let path: String
     let projectID: String
+    /// 0.2.13: '파일:줄' 링크의 줄. 코드·글 미리보기는 그 줄로 옮겨 강조한다.
+    var line: Int? = nil
+    /// 0.2.13: 링크가 든 글을 쓴 팀장. 서버가 상대 경로를 그 팀장의 폴더에서 먼저 찾는다.
+    var memberID: String? = nil
     /// Sample content for the review hook (`--sheet localfile:<kind>`); nil = read the file from the server.
     var sample: LocalFilePreview? = nil
     @Environment(AppStore.self) private var store
@@ -142,17 +223,23 @@ struct LocalFileView: View {
     @State private var html: String?
     @State private var rule: WKContentRuleList?
     @State private var reusedFileID: String?
+    #if os(macOS)
+    @State private var editorNote: String?
+    #endif
     private var existingPath: Bool {
         let resolved = preview?.info.path ?? path
         return store.files.contains { $0.path == resolved || $0.path == path }
     }
 
     var body: some View {
-        CESheet((path as NSString).lastPathComponent, subtitle: path, icon: "doc.text.magnifyingglass", width: 760) {
+        CESheet((path as NSString).lastPathComponent, subtitle: line.map { "\(path):\($0)" } ?? path, icon: "doc.text.magnifyingglass", width: 760) {
             VStack(alignment: .leading, spacing: 14) {
                 if let failure {
                     InlineNotice(title: String(localized: "파일을 열 수 없습니다"), detail: failure)
                 }
+                #if os(macOS)
+                if let editorNote { MetaText([editorNote]) }
+                #endif
                 if let preview {
                     MetaText([kindLabel(preview.info), fileSize(preview.info.size), modified(preview.info.modifiedAt)])
                     content(preview)
@@ -173,6 +260,12 @@ struct LocalFileView: View {
                 #if os(macOS)
                 if let resolved = preview?.info.path, host?.localURL(resolved, current: store.api) != nil {
                     Button("Finder에서 보기") { Task { await openLocal(reveal: true) } }.ceSecondaryButton()
+                    // 0.2.13: 설정 › 일반 › 이 기기의 '열 때 쓸 에디터'가 있고 이 Mac 에 깔려 있으면, 글 파일을 그 에디터로 그 줄에서 연다.
+                    if preview?.info.content != nil, let editor = EditorPreference.shared.available {
+                        Button("\(editor.title)에서 열기") { Task { await openInEditor(editor) } }
+                            .ceSecondaryButton()
+                            .help(line.map { String(localized: "\($0)번째 줄에서 엽니다") } ?? String(localized: "이 파일을 엽니다"))
+                    }
                 }
                 #endif
                 Spacer()
@@ -185,18 +278,18 @@ struct LocalFileView: View {
                     .help("자료에 올려 두면 어느 기기에서든 보고 받을 수 있습니다")
             }
         }
-        .task(id: "\(projectID):\(path):\(store.api.map { String(describing: ObjectIdentifier($0)) } ?? "")") {
+        .task(id: "\(projectID):\(path):\(memberID ?? ""):\(store.api.map { String(describing: ObjectIdentifier($0)) } ?? "")") {
             preview = nil; html = nil; rule = nil; host = nil; failure = nil
             if let sample { preview = sample; return }
             guard let api = store.api else { failure = String(localized: "서버에 연결된 뒤에 열 수 있습니다"); return }
             host = await FileHostConnection.current(api)
             do {
-                let loaded = try await api.localFile(projectID: projectID, path: path)
+                let loaded = try await api.localFile(projectID: projectID, path: path, member: memberID)
                 guard store.stillCurrent(api, project: projectID), !Task.isCancelled else { return }
                 preview = loaded
                 if loaded.info.kind == "html" {
                     guard let compiled = await artifactBlockRule() else { throw APIError(status: 0, message: String(localized: "안전한 미리보기를 준비하지 못했습니다")) }
-                    let rendered = try await api.localFileHTML(projectID: projectID, path: path)
+                    let rendered = try await api.localFileHTML(projectID: projectID, path: path, member: memberID)
                     guard store.stillCurrent(api, project: projectID), !Task.isCancelled else { return }
                     rule = compiled; html = rendered
                 }
@@ -232,10 +325,11 @@ struct LocalFileView: View {
             CompactEmpty(icon: "tablecells", title: String(localized: "미리보기 불가"), detail: preview.info.previewNote ?? String(localized: "파일을 열어 내용을 확인해 주세요"))
             Button("열기") { Task { await openOriginal() } }.ceSecondaryButton().disabled(publishing)
         } else if let text = preview.info.content {
-            if ["md", "markdown"].contains((preview.info.name as NSString).pathExtension.lowercased()) {
+            // '문서.md:12' 처럼 줄을 받은 마크다운은 그린 글이 아니라 원문을 보여 그 줄을 짚는다.
+            if line == nil, ["md", "markdown"].contains((preview.info.name as NSString).pathExtension.lowercased()) {
                 LocalMarkdownBody(text: text)
             } else {
-                LocalCodeBody(text: text)
+                LocalCodeBody(text: text, line: line)
             }
         } else if let data = preview.imageData, let image = platformImage(data) {
             image.resizable().scaledToFit()
@@ -303,6 +397,17 @@ struct LocalFileView: View {
             else { NSWorkspace.shared.open(url) }
         } catch { failure = friendlyLoadError(error, what: "파일", verb: "읽지") }
     }
+
+    /// 서버의 비밀 경로·링크 검사를 다시 거친 경로만 에디터에 넘긴다(Finder·기본 앱과 같다). 못 열면 기본 앱으로 열고 한 줄 알린다.
+    @MainActor private func openInEditor(_ editor: ExternalEditor) async {
+        guard let host, store.stillCurrent(host.api) else { return }
+        editorNote = nil
+        do {
+            guard let url = try await host.validatedURL(path: preview?.info.path ?? path, projectID: projectID),
+                  store.stillCurrent(host.api, project: projectID) else { return }
+            editorNote = await OpenInApp.openFile(url, line: line, editor: editor)
+        } catch { failure = friendlyLoadError(error, what: "파일", verb: "읽지") }
+    }
     #endif
 
     @MainActor private func publish() async {
@@ -310,7 +415,9 @@ struct LocalFileView: View {
         publishing = true
         defer { publishing = false }
         do {
-            let file = try await api.publishLocalFile(projectID: projectID, path: path)
+            // 팀장 힌트로 찾은 파일은 서버가 찾은 절대 경로로 올린다(올리기 API 는 힌트를 받지 않는다. 옛 서버도 같다).
+            let source = memberID != nil ? (preview?.info.path ?? path) : path
+            let file = try await api.publishLocalFile(projectID: projectID, path: source)
             await store.refresh()
             guard store.stillCurrent(api, project: projectID) else { return }
             if file.reused == true { reusedFileID = file.id }
@@ -340,12 +447,15 @@ private struct LocalPDFPreview: UIViewRepresentable {
 #endif
 
 #if DEBUG
-/// Sample content for `--sheet localfile:md|code|image|other` (review hook; no file is read).
+/// Sample content for `--sheet localfile:md|code|code-line|image|other` (review hook; no file is read).
+/// code-line(0.2.13): '파일:줄' 링크처럼 코드 견본의 10번째 줄을 강조해 연다.
 struct LocalFileSample: Identifiable {
     let kind: String
     var id: String { kind }
+    var line: Int? { kind == "code-line" ? 10 : nil }
+    private var base: String { kind == "code-line" ? "code" : kind }
     var path: String {
-        switch kind {
+        switch base {
         case "code": "~/project/scripts/sync_rows.py"
         case "image": "~/project/output/screens/home@2x.png"
         case "other": english ? "~/project/output/final-report.docx" : "~/project/output/결과보고서.docx"
@@ -357,7 +467,7 @@ struct LocalFileSample: Identifiable {
     var preview: LocalFilePreview {
         let name = (path as NSString).lastPathComponent
         let modified = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-42 * 60))
-        switch kind {
+        switch base {
         case "code":
             let text = """
             import json, sys

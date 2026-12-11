@@ -22,15 +22,22 @@ struct LocalFilePreview: Sendable {
 
 enum LocalFileLinks {
     static let scheme = "iamceo-local-file"
-    static func url(_ path: String) -> URL? {
+    /// line(0.2.13): '파일:줄' 링크의 줄 번호(1부터). 없으면 예전 링크와 같다.
+    static func url(_ path: String, line: Int? = nil) -> URL? {
         var parts = URLComponents()
         parts.scheme = scheme; parts.host = "preview"
-        parts.queryItems = [URLQueryItem(name: "path", value: path)]
+        parts.queryItems = [URLQueryItem(name: "path", value: path)] + (line.map { [URLQueryItem(name: "line", value: String($0))] } ?? [])
         return parts.url
     }
     static func path(_ url: URL) -> String? {
         guard url.scheme == scheme, url.host == "preview" else { return nil }
         return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "path" }?.value
+    }
+    static func line(_ url: URL) -> Int? {
+        guard url.scheme == scheme, url.host == "preview",
+              let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "line" })?.value,
+              let line = Int(raw), line > 0 else { return nil }
+        return line
     }
     // 문단마다, 토큰마다 불린다. 정규식과 확장자 집합은 한 번만 만든다.
     private static let extensions: Set<String> = Set("md markdown txt csv tsv json jsonl yaml yml html htm pdf png jpg jpeg gif webp heic mp4 mov m4v webm mp3 wav m4a zip swift ts tsx js jsx py rb sh sql css scss xml toml log c h cpp rs go java kt vue svelte xlsx docx pptx".split(separator: " ").map(String.init))
@@ -38,6 +45,23 @@ enum LocalFileLinks {
     private static let urlPattern = try! NSRegularExpression(pattern: #"(?:[A-Za-z][A-Za-z0-9+.-]*://|mailto:|www\.)[^\s<>\"']+"#, options: .caseInsensitive)
     private static let tokenPattern = try! NSRegularExpression(pattern: #"[^\s`<>\[\](){}\"']+"#)
     private static let trailingPunctuation = try! NSRegularExpression(pattern: #"[.,;!?，。]+$"#)
+    /// 끝의 `:<줄>` 또는 `:<줄>:<칸>`(0.2.13). 줄은 1부터, 앞자리 0 없이.
+    private static let lineSuffix = try! NSRegularExpression(pattern: #"^(.+?):([1-9][0-9]{0,6})(?::[0-9]{1,5})?$"#)
+
+    /// 링크가 될 경로와 그 줄. 경로 그대로면 줄은 nil 이다. 'server/http.ts:120', 'ChatView.swift:842:7' 처럼 끝의 줄(·칸)을
+    /// 떼어 낸 앞부분이 '글자가 든 확장자가 있는 경로'일 때만 줄 링크가 된다. 그래서 12:30(시각), 16:9(비율), a:b, localhost:3000,
+    /// 1.5/2.0:3 같은 글과 http:// 같은 스킴은 링크가 되지 않는다(앞부분이 경로가 아니거나 확장자가 없다).
+    static func target(_ value: String) -> (path: String, line: Int?)? {
+        if isPath(value) { return (value, nil) }
+        guard value.contains(":"), !value.contains("://"),
+              let match = lineSuffix.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)),
+              let pathRange = Range(match.range(at: 1), in: value), let lineRange = Range(match.range(at: 2), in: value),
+              let line = Int(value[lineRange]) else { return nil }
+        let path = String(value[pathRange])
+        let ext = (path as NSString).pathExtension
+        guard !ext.isEmpty, ext.count <= 12, ext.contains(where: \.isLetter), isPath(path) else { return nil }
+        return (path, line)
+    }
 
     static func isPath(_ value: String) -> Bool {
         guard !value.isEmpty, !value.contains("://"), !value.contains(":"),
@@ -63,8 +87,8 @@ enum LocalFileLinks {
         let codeRanges = input.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }.map(\.range)
         for range in codeRanges {
             let value = String(input[range].characters)
-            if input[range].runs.allSatisfy({ $0.link == nil }), isPath(value) {
-                result[range].link = url(value)
+            if input[range].runs.allSatisfy({ $0.link == nil }), let target = target(value) {
+                result[range].link = url(target.path, line: target.line)
                 result[range].foregroundColor = CE.accent
                 result[range].underlineStyle = .single
             }
@@ -77,7 +101,7 @@ enum LocalFileLinks {
             guard let range = Range(match.range, in: plain) else { continue }
             let token = String(plain[range])
             let candidate = trailingPunctuation.stringByReplacingMatches(in: token, range: NSRange(token.startIndex..., in: token), withTemplate: "")
-            guard isPath(candidate), let start = AttributedString.Index(range.lowerBound, within: result),
+            guard let target = target(candidate), let start = AttributedString.Index(range.lowerBound, within: result),
                   let endString = plain.index(range.lowerBound, offsetBy: candidate.count, limitedBy: range.upperBound),
                   let end = AttributedString.Index(endString, within: result) else { continue }
             let span = start..<end
@@ -91,7 +115,7 @@ enum LocalFileLinks {
                             parts.query == nil, parts.fragment == nil else { return true }
                       return parts.path != String(result[run.range].characters)
                   }) else { continue }
-            result[span].link = url(candidate)
+            result[span].link = url(target.path, line: target.line)
             result[span].foregroundColor = CE.accent
             result[span].underlineStyle = .single
         }
@@ -100,9 +124,10 @@ enum LocalFileLinks {
 }
 
 extension APIClient {
-    func localFile(projectID: String, path: String) async throws -> LocalFilePreview {
+    /// member(0.2.13): 링크가 든 글을 쓴 팀장. 서버가 상대 경로를 그 팀장의 폴더에서 먼저 찾는다. 옛 서버는 모르는 인자를 무시한다.
+    func localFile(projectID: String, path: String, member: String? = nil) async throws -> LocalFilePreview {
         var query = URLComponents()
-        query.queryItems = [URLQueryItem(name: "path", value: path)]
+        query.queryItems = [URLQueryItem(name: "path", value: path)] + (member.map { [URLQueryItem(name: "member", value: $0)] } ?? [])
         do {
             let (data, response) = try await raw("/api/projects/\(Self.segment(projectID))/local-file?\(query.percentEncodedQuery ?? "")")
             if let mime = response.value(forHTTPHeaderField: "Content-Type"),
@@ -117,9 +142,10 @@ extension APIClient {
             throw APIError(status: 404, message: String(localized: "이 서버는 파일 보기를 지원하지 않습니다"))
         }
     }
-    func localFileHTML(projectID: String, path: String) async throws -> String {
+    func localFileHTML(projectID: String, path: String, member: String? = nil) async throws -> String {
         var query = URLComponents()
         query.queryItems = [URLQueryItem(name: "path", value: path), URLQueryItem(name: "render", value: "1")]
+            + (member.map { [URLQueryItem(name: "member", value: $0)] } ?? [])
         let (data, response) = try await raw("/api/projects/\(Self.segment(projectID))/local-file?\(query.percentEncodedQuery ?? "")")
         guard response.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("text/html") == true,
               response.value(forHTTPHeaderField: "Content-Security-Policy")?.contains("sandbox allow-scripts") == true,

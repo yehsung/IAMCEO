@@ -361,7 +361,9 @@ struct ChatReportRow: View {
                         .textSelection(.enabled)
                 }
                 if showsBody {
+                    // 0.2.13: 보고 속 상대 경로 링크는 이 보고를 쓴 팀장의 폴더에서 먼저 찾는다(worktree 에서 일한 팀장).
                     MarkdownText(text: message.body).foregroundStyle(CE.ink)
+                        .environment(\.localFileAuthor, message.memberId)
                 }
                 if !message.attachments.isEmpty {
                     ChatAttachments(items: message.attachments)

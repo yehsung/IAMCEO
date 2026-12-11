@@ -89,6 +89,9 @@ struct ProjectManageView: View {
     @State private var namespace = ""
     @State private var showFolderPicker = false
     @State private var showManualPath = false
+    /// 0.2.13: AI 팀에 싣는 개인 도구. 불러온 값(base)과 고친 값. 옛 서버면 둘 다 nil 이다.
+    @State private var toolsBase: MemberTools?
+    @State private var tools: MemberTools?
     @FocusState private var nameFocused: Bool
     @FocusState private var cwdFocused: Bool
 
@@ -249,9 +252,44 @@ struct ProjectManageView: View {
                 }
                 // 0.2.13: 대화로 남긴 상시 규칙(몇 개인지와 보기). 옛 서버면 줄이 없다.
                 if !store.isDemo { ProjectRulesField(projectID: selection.projectID) }
+                if tools != nil { memberToolsField }
             }
         }
         .disabled(!editable || succeeded)
+    }
+
+    /// 0.2.13: Claude 총괄·팀장이 매 호출 읽는 도구 목록을 줄인다(12-11 실측: 개인 도구가 호출마다 2~3만 토큰). 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 연다.
+    private var memberToolsField: some View {
+        SetupField(String(localized: "AI 팀에 싣는 개인 도구"),
+                   hint: String(localized: "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")) {
+            VStack(alignment: .leading, spacing: 10) {
+                toolToggle(String(localized: "claude.ai 커넥터"), detail: String(localized: "Gmail·캘린더·Drive·Higgsfield 등"), on: \.connectors)
+                toolToggle(String(localized: "MCP 플러그인"), detail: String(localized: "Vercel 등 MCP 서버를 띄우는 Claude 플러그인"), on: \.plugins)
+            }
+        }
+    }
+
+    private func toolToggle(_ title: String, detail: String, on key: WritableKeyPath<MemberTools, Bool>) -> some View {
+        Toggle(isOn: Binding(get: { tools?[keyPath: key] ?? false }, set: { tools?[keyPath: key] = $0 })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(SetupFont.value).foregroundStyle(CE.ink)
+                Text(detail).font(SetupFont.hint).foregroundStyle(CE.ink2)
+            }
+        }
+        .settingsSwitch()
+    }
+
+    private struct MemberToolsResult: Decodable, Sendable { var memberTools: MemberTools }
+
+    /// 바꾼 것이 있을 때만 보낸다. 같은 값을 다시 보내도 결과가 같아 응답을 잃었을 때 다시 눌러도 된다.
+    private func saveTools() async -> Bool {
+        guard let tools, let toolsBase, tools != toolsBase else { return true }
+        guard let api = store.api else { return false }
+        do {
+            let result: MemberToolsResult = try await api.send("/api/projects/\(APIClient.segment(selection.projectID))/member-tools", method: "PUT", body: tools)
+            self.toolsBase = result.memberTools; self.tools = result.memberTools
+            return true
+        } catch { return false }
     }
 
     /// What archiving does, then anything that stops it: one amber box, a row per reason, each with a quiet link to the
@@ -357,6 +395,7 @@ struct ProjectManageView: View {
             let result: ProjectState = try await api.request("/api/projects/\(APIClient.segment(selection.projectID))/state")
             guard !Task.isCancelled, namespace == store.writeNamespace, result.project.id == selection.projectID else { return }
             snapshot = result; name = result.project.name; cwd = result.project.cwd; loaded = true
+            toolsBase = result.project.memberTools; tools = result.project.memberTools
         } catch {
             guard !Task.isCancelled, namespace == store.writeNamespace else { return }
             snapshot = nil; self.error = friendlyLoadError(error, what: "프로젝트 상태", verb: "확인하지")
@@ -378,6 +417,10 @@ struct ProjectManageView: View {
         defer { working = false }
         if await store.patchProject(id: selection.projectID, request: request) {
             guard namespace == store.writeNamespace else { return }
+            if selection.mode == .settings, !(await saveTools()) {
+                guard namespace == store.writeNamespace else { return }
+                error = String(localized: "이름·폴더는 저장했지만 개인 도구 설정은 저장하지 못했습니다. 다시 저장해 주세요."); return
+            }
             if selection.mode == .archive {
                 if selected { router.resetForProjectChange(); router.go(.home) }
                 dismiss()

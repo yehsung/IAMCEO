@@ -41,6 +41,13 @@ export interface RunnerMember {
   origin?: MemberOrigin;
   /** 영속 세대. 미확인을 0으로 복원하지 않는다. */
   sessionGeneration?: number;
+  /**
+   * 0.2.13(Claude 만): 대표의 개인 도구를 빼고 띄운다. connectors 가 false 면 claude.ai 커넥터를 싣지 않고(ENABLE_CLAUDEAI_MCP_SERVERS=false),
+   * disablePlugins 의 플러그인은 끄고 띄운다(--settings 의 enabledPlugins). 없으면 사용자 설정 그대로다.
+   */
+  claudeTools?: { connectors: boolean; disablePlugins: string[] };
+  /** 0.2.13(Claude 만): 이 크기(토큰)에서 CLI 가 스스로 압축한다(CLAUDE_CODE_AUTO_COMPACT_WINDOW). 없으면 CLI 기본. */
+  compactWindow?: number;
 }
 
 export interface StartOpts {
@@ -178,8 +185,9 @@ export type RunnerEvent = RunnerObservation & (
       notice?: true }
   /**
    * 턴 끝 실측 창·사용량 또는 화면 추정. 서버가 출처와 함께 저장하고 문맥 % 를 정한다.
+   * live: 0.2.13 — 턴 도중·쉬는 동안 대화 기록으로 잰 크기(약 1분마다). 화면의 % 만 고치고 압축 판단의 근거(턴 끝 측정)는 바꾸지 않는다.
    */
-  | ({ type: "context_usage"; memberId: string } & ContextReading)
+  | ({ type: "context_usage"; memberId: string; live?: true } & ContextReading)
   | { type: "session"; memberId: string; sessionId: string }
   /**
    * 0.2.7(묶음 6): 지금 돌고 있는 서브에이전트 수(CoreRunner 가 CLI 자기 기록으로 잰 값, server/runner/subagents.ts). 값이 바뀔 때만 낸다.

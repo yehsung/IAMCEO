@@ -1247,6 +1247,14 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       activeProject(id!);
       return Response.json(removeOwnerRule(store, id!, rule!, readAppClient(req.headers)?.platform ?? null));
     }),
+    // ---- 0.2.13: 팀장에게 싣는 대표의 개인 도구(claude.ai 커넥터·MCP 플러그인). 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404 ----
+    route("PUT", "/api/projects/:id/member-tools", async (req, url, [id]) => {
+      strictQuery(url, []);
+      activeProject(id!);
+      const body = await parseBody(req, z.strictObject({ connectors: z.boolean().optional(), plugins: z.boolean().optional() }));
+      if (!orch.setMemberTools) return Response.json({ memberTools: store.setMemberTools(id!, body), atNextTurn: 0 });
+      return Response.json(orch.setMemberTools(id!, body));
+    }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);
       const v2 = contractV2(req);

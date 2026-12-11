@@ -39,6 +39,20 @@ struct Project: Codable, Sendable, Identifiable, Equatable {
     var updatedAt: String = ""
     var connection: ProjectConnection = ProjectConnection()
     var tidiedAt: String? = nil
+    /// 0.2.13: 이 프로젝트의 Claude 총괄·팀장에게 싣는 개인 도구. 옛 서버면 nil(설정 창에 줄이 없다).
+    var memberTools: MemberTools? = nil
+}
+/// 0.2.13: AI 팀에 싣는 개인 도구(claude.ai 커넥터·MCP 서버를 띄우는 Claude 플러그인). 기본은 둘 다 끔.
+struct MemberTools: Codable, Sendable, Equatable {
+    var connectors: Bool = false
+    var plugins: Bool = false
+}
+extension MemberTools {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ModelKey.self)
+        connectors = try c.decodeIfPresent(Bool.self, forKey: ModelKey("connectors")) ?? false
+        plugins = try c.decodeIfPresent(Bool.self, forKey: ModelKey("plugins")) ?? false
+    }
 }
 extension Project {
     init(from decoder: Decoder) throws {
@@ -55,6 +69,7 @@ extension Project {
         updatedAt = try c.decodeIfPresent(String.self, forKey: ModelKey("updatedAt")) ?? ""
         connection = try c.decodeIfPresent(ProjectConnection.self, forKey: ModelKey("connection")) ?? ProjectConnection()
         tidiedAt = try c.decodeIfPresent(String.self, forKey: ModelKey("tidiedAt"))
+        memberTools = try? c.decodeIfPresent(MemberTools.self, forKey: ModelKey("memberTools"))
     }
 }
 

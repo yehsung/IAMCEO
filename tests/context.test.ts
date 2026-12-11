@@ -226,9 +226,10 @@ class UsageRunner implements Runner {
   readonly interjects = false;
   sent: string[] = [];
   compacts: string[] = [];
+  started: RunnerMember[] = [];
   private cb: (e: RunnerEvent) => void = () => {};
   async available() { return { ok: true }; }
-  async start(m: RunnerMember, _o: StartOpts) { return { sessionId: m.sessionId ?? crypto.randomUUID(), paneId: "p1", tabId: "tab1" }; }
+  async start(m: RunnerMember, _o: StartOpts) { this.started.push(m); return { sessionId: m.sessionId ?? crypto.randomUUID(), paneId: "p1", tabId: "tab1" }; }
   async send(m: RunnerMember, text: string): Promise<SendResult> {
     // core 종류에서는 보고 없이 끝난 턴에 서버가 '보고 보완'을 한 번 보낸다. 이 파일의 주제가 아니라, 그것만 든 글은 받자마자 끝난 턴으로 답하고 세지 않는다.
     if (text.startsWith(REPORT_NUDGE) && !text.includes("할 일:")) { setTimeout(() => this.cb({ type: "turn_end", memberId: m.id, finalText: "", isError: false }), 0); return { ok: true }; }
@@ -247,14 +248,14 @@ class UsageRunner implements Runner {
   async reattach() { return null; }
 }
 
-async function server(home?: { home: string; env: Record<string, string> }) {
+async function server(home?: { home: string; env: Record<string, string> }, timings: Record<string, number> = {}) {
   const h = home ?? tempHome();
   const config = loadConfig(h.env);
   const bus = new Bus();
   const db = openDb(config.dbPath);
   const store = new Store(db, bus);
   const runner = new UsageRunner();
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, healthMs: 60_000 } });
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, healthMs: 60_000, ...timings } });
   const http: RunningServer = await startServer({ config, store, bus, orch });
   orch.setServerUrl(http.urls[0]!);
   let closed = false;
@@ -348,7 +349,7 @@ describe("서버: 턴 끝 사용량으로 % 를 정하고 창 크기를 배운�
   ] as const)("자동 압축은 실측에서만: %s", async (_name, exact, shownPct, quality, compacts) => {
     const t = await server();
     const w = await worker(t);
-    expect(t.store.getSettings().compactAtPct).toBe(70);
+    expect(t.store.getSettings().compactAtPct).toBe(40);
     const identity = { terminalId: t.store.requireMember(w.id).paneId, sessionGeneration: t.store.memberRevisions(w.id).sessionGeneration, turn: 1 };
     expect(identity.terminalId).toBe("p1");
     await t.orch.assign(w.projectId, w.handle, { text: "일" });
@@ -432,7 +433,11 @@ describe("실측 우선순위", () => {
   const base = { tokens: 190_000, shownPct: 95, model: "gpt-6-astra" };
   const hints = { learned: 200_000, source: "screen" as const, fallback: 1_000_000 };
   test("새 실측 > 저장된 실측 > 화면 추정 > 저장된 추정 > 모델 표 > 기본값", () => {
-    expect(measureContext({ ...base, exact: { window: 1_000_000, source: "statusline", pct: 19.3 } }, hints)).toEqual({ pct: 19.3, learned: 1_000_000, source: "statusline" });
+    // 0.2.13: 토큰을 알면 창 대비로 직접 셈한다(CLI 의 % 는 토큰을 모를 때만).
+    expect(measureContext({ ...base, exact: { window: 1_000_000, source: "statusline", pct: 19.3 } }, hints)).toEqual({ pct: 19, learned: 1_000_000, source: "statusline" });
+    expect(measureContext({ ...base, tokens: null, exact: { window: 1_000_000, source: "statusline", pct: 19.3 } }, hints)).toEqual({ pct: 19.3, learned: 1_000_000, source: "statusline" });
+    // Claude 2.1.341 실측(12-11): 상태줄 % 는 계정의 자동 압축 크기(약 40만) 대비라 35만 토큰이 88% 로 왔다. 창(1M) 대비 35% 로 셈한다.
+    expect(measureContext({ tokens: 350_701, shownPct: null, model: "claude-opus-5-5", exact: { window: 1_000_000, source: "statusline", pct: 88 } }, hints)).toEqual({ pct: 35, learned: 1_000_000, source: "statusline" });
     expect(measureContext({ ...base, tokens: 500_000, exact: { window: 475_000, source: "codex" } }, hints)).toMatchObject({ pct: 100, learned: 475_000, source: "codex" });
     expect(measureContext(base, { ...hints, learned: 1_000_000, source: "statusline" })).toEqual({ pct: 19, learned: null });
     expect(measureContext(base, hints)).toMatchObject({ learned: 200_000, source: "screen" });
@@ -707,3 +712,78 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     } finally { if (proc.exitCode === null) proc.kill(); }
   });
 }
+
+describe("0.2.13: 문맥 기준은 모델 창 대비, 쉬는 때에 압축, 턴 도중에도 % 를 고친다", () => {
+  test("기준(40%)을 넘은 팀장은 다음 일이 오기 전에, 하던 일이 끝나 쉬는 때 압축한다", async () => {
+    const t = await server(undefined, { idleCompactDelayMs: 10 });
+    const w = await worker(t);
+    expect(t.store.getSettings().compactAtPct).toBe(40);
+    const identity = { terminalId: t.store.requireMember(w.id).paneId, sessionGeneration: t.store.memberRevisions(w.id).sessionGeneration, turn: 1 };
+    await t.orch.assign(w.projectId, w.handle, { text: "일" });
+    await waitFor("전달", () => t.runner.sent.length === 1);
+    await t.orch.recordPost(t.store.requireMember(w.id), { kind: "완료", title: "끝" });
+    // 2.1.341 처럼 상태줄 % 는 자동 압축 크기(40만) 대비 105%… 가 아니라 토큰·창으로 셈한다: 42만 / 1M = 42%.
+    t.runner.emit({ type: "context_usage", memberId: w.id, tokens: 420_000, shownPct: null, model: "fake-model", exact: { window: 1_000_000, source: "statusline", pct: 100 }, ...identity });
+    t.runner.emit({ type: "turn_end", memberId: w.id, finalText: "", isError: false, ...identity });
+    await waitFor("쉬는 때 압축", () => t.runner.compacts.length === 1);
+    expect(t.store.requireMember(w.id).contextPct).toBe(42);
+    expect(t.store.getContextState(w.id)!.compaction).toMatchObject({ trigger: "auto" });
+    expect(t.runner.sent).toHaveLength(1);
+  });
+
+  test("기준 아래면 쉬어도 압축하지 않는다", async () => {
+    const t = await server(undefined, { idleCompactDelayMs: 10 });
+    const w = await worker(t);
+    const identity = { terminalId: t.store.requireMember(w.id).paneId, sessionGeneration: t.store.memberRevisions(w.id).sessionGeneration, turn: 1 };
+    await t.orch.assign(w.projectId, w.handle, { text: "일" });
+    await waitFor("전달", () => t.runner.sent.length === 1);
+    await t.orch.recordPost(t.store.requireMember(w.id), { kind: "완료", title: "끝" });
+    // 35만 토큰: 옛 % 로는 88%(자동 압축 크기 40만 대비)였지만 창 대비 35% 라 기준 아래다.
+    t.runner.emit({ type: "context_usage", memberId: w.id, tokens: 350_701, shownPct: null, model: "fake-model", exact: { window: 1_000_000, source: "statusline", pct: 88 }, ...identity });
+    t.runner.emit({ type: "turn_end", memberId: w.id, finalText: "", isError: false, ...identity });
+    await waitFor("쉼", () => t.store.requireMember(w.id).status === "idle");
+    await Bun.sleep(80);
+    expect(t.store.requireMember(w.id).contextPct).toBe(35);
+    expect(t.runner.compacts).toEqual([]);
+  });
+
+  test("턴 도중 읽기(live)는 화면의 % 만 고치고 압축 판단의 측정은 그대로 둔다", async () => {
+    const t = await server(undefined, { idleCompactDelayMs: 10 });
+    const w = await worker(t);
+    await turn(t, w, { tokens: 200_000, shownPct: null });
+    const before = t.store.getContextState(w.id)?.measurement ?? null;
+    t.runner.emit({ type: "context_usage", memberId: w.id, sessionId: t.store.requireMember(w.id).sessionId!, tokens: 610_000, shownPct: null, model: null, exact: null, live: true });
+    expect(t.store.requireMember(w.id).contextPct).toBe(61);
+    expect(t.store.getContextState(w.id)?.measurement ?? null).toEqual(before);
+    await Bun.sleep(60);
+    expect(t.runner.compacts).toEqual([]);
+  });
+
+  test("팀장에게 싣는 개인 도구: 기본은 끔, 프로젝트별로 켜고, 띄울 때 자동 압축 크기(기준 + 10만)와 함께 넘긴다", async () => {
+    const t = await server();
+    const w = await worker(t);
+    const launched = t.runner.started.at(-1)!;
+    expect(launched).toMatchObject({ claudeTools: { connectors: false, disablePlugins: [] }, compactWindow: 500_000 });
+    expect((await t.api("GET", `/api/projects/${w.projectId}/state`)).body.project).toMatchObject({ memberTools: { connectors: false, plugins: false } });
+    const put = await t.api("PUT", `/api/projects/${w.projectId}/member-tools`, { connectors: true });
+    expect(put).toMatchObject({ status: 200, body: { memberTools: { connectors: true, plugins: false } } });
+    expect((await t.api("GET", `/api/projects/${w.projectId}/state`)).body.project).toMatchObject({ memberTools: { connectors: true, plugins: false } });
+    expect((await t.api("PUT", `/api/projects/${w.projectId}/member-tools`, { connectors: "yes" })).status).toBe(400);
+    expect((await t.api("PUT", `/api/projects/nope/member-tools`, { plugins: true })).status).toBe(404);
+  });
+});
+
+describe("0.2.13: 실제 CoreRunner 의 턴 도중 읽기", () => {
+  test("긴 일을 하는 동안에도 세션 기록의 크기로 % 가 오르고, 턴 끝 측정이 따라온다", async () => {
+    const home = mkdtempSync(join(tmpdir(), "iamceo-ctx-live-"));
+    const core = await startFakeCore({ claudeHome: join(home, "claude-home") });
+    const t = await coreSetup({ home, core, runnerDeps: { liveContextMs: 20 } });
+    cleanups.push(async () => { await t.close(); await core.stop(); });
+    const w = (await t.orch.addMember(t.project.id, { name: "자료 정리", handle: "docs" })).member;
+    await t.orch.assign(t.project.id, w.handle, { text: "긴 일 @fake:usage=610000 @fake:delay=1500 @fake:post=끝" });
+    await t.waitFor("턴 도중 61%", () => t.member(w.id).contextPct === 61);
+    expect(t.member(w.id).status).toBe("working");
+    await t.idle(w.id);
+    expect(t.member(w.id).contextPct).toBe(61);
+  });
+});

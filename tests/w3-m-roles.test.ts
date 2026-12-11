@@ -169,6 +169,8 @@ const LATER_PARTS: string[] = [
   "urgent-worker",
   // 0.2.9: 일을 나누는 기준 보강(Codex 총괄 시험 11-20: 독립된 일을 미룸, 직급 흉내, 서브에이전트 요청에 병렬을 안 켬)
   "staffing",
+  // 0.2.13: 토큰 아끼기(12-11 사용 기록 실측: 한 호출에 셸 명령 하나, 그 68% 가 읽기·검색)
+  "token-thrift",
 ];
 
 function multiset(items: string[]): Map<string, number> {

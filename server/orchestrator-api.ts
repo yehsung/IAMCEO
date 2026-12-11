@@ -90,6 +90,8 @@ export interface OrchestratorApi {
   accountRefresh?: ((cli: CliAccountCli, waitMs?: number) => Promise<void>) | null;
   /** 0.2.11: 앱에서 대표가 CLI 를 새 판으로 올렸다(server/cli-update.ts). 떠 있는 총괄·팀장은 쉬는 때에 같은 대화로 다시 열려 새 판을 쓴다(Orchestrator.cliUpdated). */
   cliUpdated?(cli: CliProvider): Promise<{ atNextTurn: number }>;
+  /** 0.2.13: 이 프로젝트의 팀장에게 싣는 개인 도구를 바꾼다. 떠 있는 Claude 팀장은 쉬는 때에 같은 대화로 다시 열린다. */
+  setMemberTools?(projectId: string, patch: import("../shared/types.ts").MemberToolsReq): { memberTools: import("../shared/types.ts").MemberTools; atNextTurn: number };
   /** 0.2.11: 그 CLI 로 떠 있는 총괄·팀장 수와 새 판으로 다시 열기를 기다리는 수. */
   cliUpdateStatus?(cli: CliProvider): { live: number; pending: number };
   /** 실행 엔진(herdr-core) 상태. 아직 모르거나 엔진이 없으면 null. */

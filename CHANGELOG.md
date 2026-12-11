@@ -16,6 +16,10 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **GitHub에서 가져온 저장소에 git 훅이 꺼진 채 남던 것을 고쳤습니다.** `gh`가 있는 Mac 에서 가져오면 가져오는 동안의 보호(`core.hooksPath=/dev/null`, `protocol.file.allow=never`)가 저장소 설정에 남아 pre-commit 같은 훅이 돌지 않았습니다. 이제 가져오기가 끝나면 지웁니다. 이미 가져온 프로젝트는 점검표의 '개발 도구' 줄에 보이고 '되돌리기'로 그 두 값만 지웁니다.
 - **점검표에 '개발 도구'가 생겼습니다.** 설정 › AI 모델 › 실행 환경에서 git·GitHub CLI 판과 로그인, 터미널과 다른 PATH(터미널에만 있는 폴더, 다르게 잡히는 `node`·`python3` 등), 훅이 꺼진 프로젝트를 봅니다. 터미널에만 있는 폴더는 '서비스 PATH에 더하기'로 서버 PATH 끝에 더할 수 있습니다(다음 서버 재시작부터, 서버가 이미 찾던 명령은 그대로). git·gh 가 없는 Mac 에서는 보이지 않습니다.
 - 총괄의 팀 명부에 팀장마다 일하는 폴더(프로젝트 폴더와 다를 때)와 git 브랜치가 실립니다.
+- **토큰을 덜 씁니다.** 12-11 사용 기록을 재 보니 총괄·팀장의 호출마다 개인 도구 목록(Vercel·Higgsfield·Gmail 같은 커넥터와 플러그인)이 2~3만 토큰씩 실리고 있었습니다. 이제 기본으로 싣지 않고, 필요한 프로젝트만 프로젝트 설정의 'AI 팀에 싣는 개인 도구'에서 켭니다. 총괄·팀장 규칙에도 읽기·검색을 묶어 하는 요령을 더했습니다.
+- **문맥 기준이 모델 전체 창 대비가 되고, 기본이 40%가 됐습니다.** 1M 창이면 40만 토큰입니다. 넘은 총괄·팀장은 하던 일을 끊지 않고, 일이 끝나 쉴 때 압축합니다. 예전 기본 70%를 쓰던 Mac 은 40%로 한 번 옮깁니다(직접 고른 다른 값은 그대로).
+- **문맥 %가 일하는 도중에도 오릅니다.** 예전에는 턴이 끝날 때만 쟀고, 압축·다시 열기 뒤에는 다음 턴이 끝날 때까지 비어 있었습니다. Claude 의 %가 CLI 의 자동 압축 크기 대비로 부풀려 보이던 것(35만 토큰이 88%)도 고쳤습니다.
+- 이 판을 처음 띄우면 Claude 총괄·팀장이 쉬는 때에 한 번씩 같은 대화로 다시 열립니다(위 설정을 싣기 위해).
 
 ### 0.2.12 — 2026-11-29
 
@@ -240,6 +244,10 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **Fixed repositories imported from GitHub keeping git hooks turned off.** On a Mac with `gh`, the protection used while importing (`core.hooksPath=/dev/null`, `protocol.file.allow=never`) stayed in the repository settings, so hooks such as pre-commit did not run. Importing now removes it when it finishes. Projects imported earlier show up in the "Developer tools" check, and "Revert" removes just those two values.
 - **New "Developer tools" check.** Settings › AI models › Runtime shows the git and GitHub CLI versions and sign-in, PATH differences from Terminal (folders only Terminal has, and `node`, `python3` and the like resolving differently) and projects with hooks off. "Add to service PATH" adds a Terminal-only folder to the end of the server's PATH (from the next server restart; commands the server already finds do not change). Not shown on a Mac without git or gh.
 - The lead's roster now shows each staff member's folder (when it differs from the project folder) and git branch.
+- **Uses fewer tokens.** Measuring usage on 12-11 showed every lead and staff call carrying the personal tool list (connectors and plugins such as Vercel, Higgsfield and Gmail), 20–30k tokens each time. They are no longer loaded by default; turn them on only for the projects that need them under "Personal tools loaded for the AI team" in project settings. The lead and staff rules also gained a tip on batching reads and searches.
+- **The context threshold is now a share of the model's full window, and the default is 40%.** On a 1M window that is 400k tokens. A lead or staff member over it is not cut off mid-task; it compacts once the task is done and it is idle. Macs on the old default of 70% move to 40% once (any other value you chose stays).
+- **Context % now rises while work is under way.** It used to be measured only when a turn ended, and was blank after a compaction or reopen until the next turn ended. Claude sessions no longer show an inflated % measured against the CLI's own auto-compact size (350k tokens shown as 88%).
+- The first start of this version reopens each Claude lead and staff member once, while idle, in the same conversation (to load the settings above).
 
 ### 0.2.12 — 2026-11-29
 

@@ -666,12 +666,22 @@ private final class Wave1Bodies: @unchecked Sendable {
 
     // MARK: 6. 설정 문구
 
-    /// 서버는 기준을 넘은 팀장을 다음 업무 전에 스스로 압축한다(server/orchestrator.ts autoCompact). 안내가 그 사실을 말한다.
+    /// 서버는 기준을 넘은 팀장을 스스로 압축한다(server/orchestrator.ts idleCompact·autoCompact). 0.2.13 부터 기준은 모델 전체 창 대비이고
+    /// 하던 일이 끝나 쉴 때 압축한다. 안내가 그 사실을 말한다.
     func testContextThresholdHintSaysTheServerCompactsByItself() {
         let hint = SettingsView.compactAtHint
-        XCTAssertEqual(hint, "이 비율을 넘으면 팀 화면에 표시하고, 다음 업무 전에 자동으로 압축합니다.")
+        XCTAssertEqual(hint, "모델 전체 창 대비 비율이며(1M 창에서 40은 40만 토큰), 넘은 팀장은 하던 일이 끝나 쉴 때 압축합니다.")
         XCTAssertFalse(hint.contains("팀원 상세"))
         XCTAssertEqual(hint.filter { $0 == "." }.count, 1, "한 문장")
+    }
+
+    /// 0.2.13: 프로젝트에 실린 '팀장에게 싣는 개인 도구'. 옛 서버(칸 없음)·깨진 값이면 nil 이라 설정 창에 줄이 없다.
+    func testProjectMemberToolsDecodeOnlyFromNewServers() throws {
+        XCTAssertEqual(try decode(Project.self, #"{"id":"p1","memberTools":{"connectors":true,"plugins":false}}"#).memberTools, MemberTools(connectors: true, plugins: false))
+        XCTAssertEqual(try decode(Project.self, #"{"id":"p1","memberTools":{}}"#).memberTools, MemberTools())
+        XCTAssertNil(try decode(Project.self, #"{"id":"p1"}"#).memberTools)
+        XCTAssertNil(try decode(Project.self, #"{"id":"p1","memberTools":"on"}"#).memberTools)
+        XCTAssertEqual(String(data: try JSONEncoder().encode(MemberTools(connectors: false, plugins: true)), encoding: .utf8).map { $0.contains(#""plugins":true"#) }, true)
     }
 
     // MARK: 7. 샘플 모드

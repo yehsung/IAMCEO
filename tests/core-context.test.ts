@@ -258,7 +258,8 @@ describe("실제 CoreRunner와 Store 압축 포트", () => {
     expect(f.store.requireMember(member.id).contextPct).toBeNull();
     // 같은 실제 Runner를 Orchestrator의 공개 수동 예약/장벽까지 연결한다.
     const settings = f.store.getSettings();
-    f.store.setAppliedConfig(member.id, { model, effort: settings.ranks.lead.effort, staffModel: settings.ranks.staff.model, staffEffort: settings.ranks.staff.effort });
+    // 0.2.13: Claude 팀장은 싣지 않는 개인 도구(시험 홈엔 플러그인이 없다)와 자동 압축 크기(1M 창 40% + 10만)도 적용 기록에 든다. 다르면 압축 대신 다시 연다.
+    f.store.setAppliedConfig(member.id, { model, effort: settings.ranks.lead.effort, staffModel: settings.ranks.staff.model, staffEffort: settings.ranks.staff.effort, tools: "no-connectors", compactWindow: 500_000 });
     const orch = new Orchestrator({ config: f.config, store: f.store, runners: new Map([["core", recovered]]), providerHomes: f.runtime.providerHomes,
       timings: { compactTimeoutMs: 1000 } });
     cleanups.push(() => orch.shutdown());

@@ -66,7 +66,21 @@ export interface Project {
   connection: ProjectConnection;
   /** 마지막으로 총괄에게 판 정리를 맡긴(또는 그 턴이 끝난) 시각. 한 번도 안 했으면 null. */
   tidiedAt: string | null;
+  /**
+   * 0.2.13: 이 프로젝트의 Claude 총괄·팀장에게 대표의 개인 도구를 싣는가. 없으면 옛 서버(앱은 칸을 그리지 않는다).
+   * 끄면 호출마다 실리는 도구 이름·안내(Gmail·Higgsfield·Vercel 등 수백 개)가 빠져 토큰이 준다. 바꾸면 쉬는 때에 같은 대화로 다시 연다.
+   */
+  memberTools?: MemberTools;
 }
+
+/** 0.2.13: 팀장에게 싣는 대표의 개인 도구. 둘 다 기본 끔. 프로젝트 폴더의 .mcp.json 이나 그 폴더의 MCP 서버는 늘 그대로 싣는다. */
+export interface MemberTools {
+  /** claude.ai 에서 연결한 커넥터(Gmail·캘린더·Drive·Notion·Higgsfield 등). */
+  connectors: boolean;
+  /** MCP 서버를 함께 띄우는 Claude 플러그인(Vercel 등). 스킬만 있는 플러그인은 늘 그대로다. */
+  plugins: boolean;
+}
+export type MemberToolsReq = Partial<MemberTools>;
 
 export interface ProjectSummary extends Pick<Project, "id" | "name" | "isHq" | "cwd" | "now" | "runnerEnabled" | "connection"> {
   needsCount?: number; // 열린 결재 + 대표 할 일 + 승인·선택 대기 직원 + 오류 직원 + needs_owner 전달
@@ -648,7 +662,12 @@ export interface Settings {
   /** Gemini(Antigravity CLI)의 직급표. 기본은 전부 null(= CLI 기본 모델). 이 칸을 모르는 출시 앱은 무시한다. */
   geminiRanks: Ranks;
   maxConcurrentTurns: number;
-  compactAtPct: number; // 기본 70
+  /**
+   * 0.2.13: 모델 전체 창 대비 %(1M 창에서 40 = 40만 토큰). 이 크기를 넘은 팀장은 하던 일이 끝나 쉬는 때에 압축한다(일 도중에 끊지 않는다).
+   * 한 일이 길어 기준보다 10만 토큰 더 커지면 그때는 CLI 가 스스로 압축한다(Claude 의 자동 압축 크기를 서버가 정해 준다). 기본 40.
+   * 0.2.12 까지는 CLI 가 보여 준 % 였고 기본 70 이었다(Claude 2.1.341 부터는 그 % 가 계정이 정한 자동 압축 크기 대비라 팀장마다 기준이 달랐다).
+   */
+  compactAtPct: number;
   /**
    * 문맥 창 크기(토큰)를 모를 때 쓰는 값. 기본 1000000. 상태줄이 잘려 % 가 안 보이고 아직 그 직원의 창 크기를 배우지 못했을 때
    * 토큰 수를 이것으로 나눠 문맥 %(와 자동 압축)를 정한다. 실측값·저장값·상태줄 추정·모델별 표가 이보다 먼저다.

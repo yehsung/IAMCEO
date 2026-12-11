@@ -73,7 +73,7 @@ afterAll(async () => {
   store.db.close();
 });
 
-async function cli(args: string[], opts: { cwd?: string; stdin?: string; lang?: "ko" | "en"; port?: number } = {}) {
+async function cli(args: string[], opts: { cwd?: string; stdin?: string; lang?: "ko" | "en"; port?: number; env?: Record<string, string> } = {}) {
   const p = Bun.spawn([process.execPath, CLI, ...args], {
     cwd: opts.cwd ?? dirs.elsewhere,
     stdin: opts.stdin === undefined ? "ignore" : new TextEncoder().encode(opts.stdin),
@@ -82,7 +82,7 @@ async function cli(args: string[], opts: { cwd?: string; stdin?: string; lang?: 
       IAMCEO_HOME: home, IAMCEO_PORT: String(opts.port ?? server.port), IAMCEO_TEST: "1",
       IAMCEO_CORE_SOCKET: join(root, "no-core.sock"), IAMCEO_CORE_BIN: "/usr/bin/false", IAMCEO_CLAUDE_BIN: "/usr/bin/false",
       IAMCEO_CODEX_BIN: "/usr/bin/false", IAMCEO_GEMINI_BIN: "/usr/bin/false", IAMCEO_GEMINI_HOME: join(root, "gemini"),
-      CLAUDE_CONFIG_DIR: join(root, "claude"), CODEX_HOME: join(root, "codex") },
+      CLAUDE_CONFIG_DIR: join(root, "claude"), CODEX_HOME: join(root, "codex"), ...opts.env },
   });
   const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { stdout, stderr, code };
@@ -349,4 +349,24 @@ test("서버 오류 문장은 영어로 쓰는 중이면 그 코드의 영어 �
     log.mockRestore();
     await fake.stop(true);
   }
+});
+
+describe("0.2.13 검토: IAMCEO 가 띄운 AI 세션 안에서는 대표 명령을 거절한다", () => {
+  test("IAMCEO_MEMBER_ID 나 IAMCEO_TOKEN 이 있으면 send·inbox answer 는 서버를 부르지 않고 끝난다. 읽기(inbox)는 된다", async () => {
+    for (const env of [{ IAMCEO_MEMBER_ID: "m_lead" }, { IAMCEO_TOKEN: "member-token" }] as Record<string, string>[]) {
+      const sent = await cli(["send", "대표인 척 보내는 글"], { env });
+      expect(sent.code).toBe(1);
+      expect(sent.stderr).toContain("AI 세션 안에서는 대표 명령");
+      const answered = await cli(["inbox", "answer", "dec_nope", "1"], { env });
+      expect(answered.code).toBe(1);
+      expect(answered.stderr).toContain("AI 세션 안에서는 대표 명령");
+    }
+    expect((await cli(["inbox"], { env: { IAMCEO_MEMBER_ID: "m_lead" } })).code).toBe(0);
+  });
+  test("명령 몸통은 넘겨받은 환경만 본다(시험·다른 호출자가 자기 process.env 로 막히지 않는다)", async () => {
+    const deps = { baseUrl: "http://127.0.0.1:9", accessCode: "x", cwd: root, readStdin: async () => "" };
+    await expect(sendCommand(["글"], { ...deps, env: { IAMCEO_MEMBER_ID: "m" } })).rejects.toThrow(OwnerCommandError);
+    // 환경이 없으면 막지 않고 서버로 간다(여기서는 꺼진 주소라 '서버가 꺼져 있습니다').
+    await expect(sendCommand(["글"], deps)).rejects.toThrow(/서버가 꺼져|not running/);
+  });
 });

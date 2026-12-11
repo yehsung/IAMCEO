@@ -22,6 +22,20 @@ export interface OwnerCommandDeps {
   readStdin(): Promise<string>;
   /** 요청 하나의 시간 제한(ms). 없으면 읽기 15초·쓰기 30초. 시험이 줄인다. */
   timeoutMs?: number;
+  /** 이 명령이 도는 환경(bin/iamceo.ts 가 process.env 를 넘긴다). IAMCEO 가 띄운 AI 세션 안이면 쓰기를 거절한다. 없으면 빈 환경. */
+  env?: Record<string, string | undefined>;
+}
+
+/**
+ * 0.2.13 검토: 대표로 쓰는 명령(send·inbox answer)은 IAMCEO 가 띄운 AI 세션(총괄·팀장의 터미널과 그 안의 명령) 안에서는 거절한다.
+ * 그 터미널에는 IAMCEO_MEMBER_ID(Claude·Codex·Gemini 실행기가 넣는다)나 팀장 열쇠 IAMCEO_TOKEN 이 있다. AI 가 대표 이름으로 지시를 보내거나
+ * 결재에 답하지 않게 하는 안전띠다(같은 사용자라 설정 파일을 읽으면 막을 수 없지만, 규칙을 잘못 읽은 AI 가 실수로 부르는 것은 막는다).
+ */
+function refuseInsideMemberSession(deps: OwnerCommandDeps): void {
+  const env = deps.env ?? {};
+  if (!env.IAMCEO_MEMBER_ID && !env.IAMCEO_TOKEN) return;
+  throw new OwnerCommandError(say("IAMCEO 가 띄운 AI 세션 안에서는 대표 명령(iamceo send·iamceo inbox answer)을 쓸 수 없습니다. 보고·질문은 IAMCEO 도구(post·ask)로 하세요.",
+    "Owner commands (iamceo send, iamceo inbox answer) can't be used inside an AI session started by IAMCEO. Use the IAMCEO tools (post, ask) to report or ask."));
 }
 
 const READ_TIMEOUT_MS = 15_000;
@@ -175,6 +189,7 @@ function findMember(members: Member[], query: string): Member {
 
 // ---- iamceo send ----
 export async function sendCommand(args: string[], deps: OwnerCommandDeps): Promise<void> {
+  refuseInsideMemberSession(deps);
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { project: { type: "string" }, to: { type: "string" } } });
   if (positionals.length === 0) throw new OwnerCommandError(SEND_USAGE());
   const raw = positionals.length === 1 && positionals[0] === "-" ? await deps.readStdin() : positionals.join(" ");
@@ -310,6 +325,7 @@ function pickOption(decision: Decision, raw: string): DecisionOption {
 
 /** iamceo inbox answer <카드ID> [번호|키] [--note 메모]. 앱의 결재 답과 같은 API·같은 검사(본 판, 메모가 필요한 선택지)로 답한다. */
 async function answerCommand(args: string[], deps: OwnerCommandDeps): Promise<void> {
+  refuseInsideMemberSession(deps);
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { note: { type: "string" } } });
   if (positionals.length < 1 || positionals.length > 2) throw new OwnerCommandError(INBOX_USAGE());
   const [id, choiceText] = positionals as [string, string | undefined];

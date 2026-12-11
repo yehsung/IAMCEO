@@ -529,7 +529,8 @@ test("stop and provider switch preserve a visible user draft", async () => {
 });
 
 test("Claude turn end reports context usage from the transcript and status line; the server picks the window", async () => {
-  const f = await fixture(); const runner = f.runner(); const events: RunnerEvent[] = []; runner.on((event) => events.push(event));
+  // 0.2.13: 턴 도중 읽기(live)도 context_usage 로 오지만 이 시험은 턴 끝 읽기만 본다.
+  const f = await fixture(); const runner = f.runner(); const events: RunnerEvent[] = []; runner.on((event) => { if (!(event.type === "context_usage" && event.live)) events.push(event); });
   const start = await runner.start(member(), f.opts);
   // Transcript of this session under the runner's (isolated) Claude home.
   const transcript = transcriptPath("/tmp", start.sessionId!, join(f.dir, "claude-home"));

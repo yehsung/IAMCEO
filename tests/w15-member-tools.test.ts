@@ -37,6 +37,8 @@ describe("Claude 를 띄울 때", () => {
     expect(settings.statusLine.command).toContain("iamceo-context-statusline");
     expect(launched.env.ENABLE_CLAUDEAI_MCP_SERVERS).toBe("false");
     expect(launched.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("500000");
+    // 0.2.13 검토: 대표 명령(send·inbox answer)을 막는 표지.
+    expect(launched.env.IAMCEO_MEMBER_ID).toBe("member-one");
     expect(launched.argv.join(" ")).not.toContain("bad name");
   });
   test("켜 두면 사용자 설정 그대로이고, 값이 없으면 아무것도 더하지 않는다", () => {
@@ -56,6 +58,7 @@ describe("Claude 를 띄울 때", () => {
     const codex = providerLaunch(member({ cli: "codex", claudeTools: { connectors: false, disablePlugins: ["vercel@x"] }, compactWindow: 500_000 }), o, { codexBin: "/fake/codex" });
     expect(codex.env.ENABLE_CLAUDEAI_MCP_SERVERS).toBeUndefined();
     expect(codex.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+    expect(codex.env.IAMCEO_MEMBER_ID).toBe("member-one");
   });
 });
 

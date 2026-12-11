@@ -169,6 +169,8 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
     // Claude Code 2.1.3xx shows a dim follow-up suggestion inside an empty composer. core's terminal.read is plain
     // text, so the suggestion reads exactly like a half-typed draft and blocks safe input. Off for this process only.
     env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false";
+    // 0.2.13 검토: 이 터미널이 IAMCEO 가 띄운 AI 세션임을 그 안에서 도는 명령(bin/owner-commands.ts 의 send·inbox answer)이 알게 한다.
+    env.IAMCEO_MEMBER_ID = member.id;
     return { argv: [bin, ...args], env, sessionId };
   }
   if (provider === "gemini") return geminiLaunch(member, opts, bins, bin);
@@ -206,6 +208,7 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
   // the CLI argv/process list. Codex's MCP env_vars is invocation-scoped.
   args.push("-c", `mcp_servers.iamceo.env_vars=[${bridgeEnvironment.map(([key]) => toml(key)).join(",")}]`);
   if (opts.resume && member.sessionId) args.push("resume", member.sessionId);
+  env.IAMCEO_MEMBER_ID = member.id; // Claude 와 같다(대표 명령을 막는 표지).
   return { argv: [bin, ...args], env, sessionId: opts.resume ? member.sessionId : null };
 }
 

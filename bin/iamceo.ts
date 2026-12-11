@@ -1317,7 +1317,7 @@ export async function diagnoseCommand(args: string[]): Promise<void> {
 async function ownerCommand(run: (commands: typeof import("./owner-commands.ts"), deps: import("./owner-commands.ts").OwnerCommandDeps) => Promise<void>): Promise<void> {
   const commands = await import("./owner-commands.ts");
   const config = loadConfig();
-  try { await run(commands, { baseUrl: localUrl(config), accessCode: config.accessCode, cwd: process.cwd(), readStdin: () => Bun.stdin.text() }); }
+  try { await run(commands, { baseUrl: localUrl(config), accessCode: config.accessCode, cwd: process.cwd(), readStdin: () => Bun.stdin.text(), env: process.env }); }
   catch (error) { throw error instanceof commands.OwnerCommandError ? new CliError(error.message) : error; }
 }
 

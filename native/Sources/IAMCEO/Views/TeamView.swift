@@ -1192,9 +1192,15 @@ struct MemberDetailView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if !m.cwd.isEmpty {
                         TeamFactRow(label: String(localized: "폴더")) {
-                            Text(m.cwd).font(CEFont.mono).foregroundStyle(CE.ink2)
-                                .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                                .help(m.cwd)
+                            HStack(alignment: .center, spacing: 8) {
+                                Text(m.cwd).font(CEFont.mono).foregroundStyle(CE.ink2)
+                                    .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                                    .help(m.cwd)
+                                #if os(macOS)
+                                // 0.2.13: 서버가 이 Mac 일 때만 Finder·에디터·터미널 앱으로 연다.
+                                FolderOpenMenu(path: m.cwd, owner: m.name)
+                                #endif
+                            }
                         }
                     }
                     if m.origin != "manual" { configBody(m) }

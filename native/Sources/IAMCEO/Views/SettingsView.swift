@@ -2414,18 +2414,22 @@ private struct SettingsProjectsGroup: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             #if os(macOS)
             HStack(spacing: 6) {
-                Button("고치기") { router.manageProject(id: project.id, mode: .settings) }
-                    .accessibilityLabel("\(project.name) 고치기")
-                    .help("이름과 폴더 고치기")
-                if !project.isHq && project.id != "hq" {
-                    Button("보관") { router.manageProject(id: project.id, mode: .archive) }
-                        .accessibilityLabel("\(project.name) 보관하기")
+                // 0.2.13: 서버가 이 Mac 일 때만 보인다. 폴더를 여는 것은 고치기가 아니어서 editable 과 무관하다.
+                FolderOpenMenu(path: project.cwd, owner: project.name, size: .small)
+                Group {
+                    Button("고치기") { router.manageProject(id: project.id, mode: .settings) }
+                        .accessibilityLabel("\(project.name) 고치기")
+                        .help("이름과 폴더 고치기")
+                    if !project.isHq && project.id != "hq" {
+                        Button("보관") { router.manageProject(id: project.id, mode: .archive) }
+                            .accessibilityLabel("\(project.name) 보관하기")
+                    }
                 }
+                .disabled(!editable)
             }
             .ceSecondaryButton()
             .controlSize(.small)
             .fixedSize()
-            .disabled(!editable)
             #else
             Menu {
                 Button("이름 바꾸기…") { router.manageProject(id: project.id, mode: .rename) }
@@ -2954,6 +2958,10 @@ private struct AppLanguageGroup: View {
             }
             RowDivider(inset: 0)
             ThemeSettingRows(store: ThemeStore.shared)
+            #if os(macOS)
+            RowDivider(inset: 0)
+            EditorSettingRow(preference: EditorPreference.shared)
+            #endif
         }
     }
 
@@ -3076,6 +3084,39 @@ private struct ThemeSettingRows: View {
         return store.brightness == .theme ? String(localized: "테마마다 정해진 밝기로 엽니다.") : nil
     }
 }
+
+#if os(macOS)
+// MARK: - 열 때 쓸 에디터(0.2.13)
+
+/// '이 기기'의 '열 때 쓸 에디터'(run-verify-9). 이 Mac 에 깔린 것만 고른다. 테마처럼 이 기기의 UserDefaults 에만 저장한다.
+/// 기본값은 Finder·기본 앱(예전과 같다). 고르면 파일 미리보기의 '…에서 열기'와 '폴더 열기' 메뉴에 그 에디터가 나온다.
+private struct EditorSettingRow: View {
+    let preference: EditorPreference
+    @State private var installed: [ExternalEditor] = []
+
+    var body: some View {
+        SettingsRow(String(localized: "열 때 쓸 에디터"), hint: hint, hintBelowOnPhone: true) {
+            SetupMenu(preference.choice?.title ?? String(localized: "Finder·기본 앱"), compact: true, label: String(localized: "열 때 쓸 에디터")) {
+                Toggle(String(localized: "Finder·기본 앱"), isOn: menuCheck(preference.choice == nil) { preference.select(nil) })
+                ForEach(installed) { editor in
+                    Toggle(editor.title, isOn: menuCheck(preference.choice == editor) { preference.select(editor) })
+                }
+            }
+            .frame(width: 168)
+        }
+        // 깔린 앱은 이 줄이 보일 때 한 번 읽는다(LaunchServices).
+        .onAppear { installed = ExternalEditor.installed }
+    }
+
+    private var hint: String {
+        if let choice = preference.choice, choice.appURL == nil {
+            return String(localized: "이 Mac에서 \(choice.title) 앱을 찾지 못해 기본 앱으로 엽니다.")
+        }
+        if installed.isEmpty { return String(localized: "이 Mac에 고를 수 있는 에디터가 없어 Finder·기본 앱으로 엽니다.") }
+        return String(localized: "파일과 폴더를 이 에디터로 엽니다. 서버가 이 Mac일 때만 쓰며, 이 기기에만 저장됩니다.")
+    }
+}
+#endif
 
 /// Five themes as small previews with their names; the chosen one has an accent ring and a tick.
 private struct ThemePickerGrid: View {

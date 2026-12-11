@@ -855,7 +855,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     route("GET", "/api/projects/:id/files/search", fileSearch(false)),
     route("GET", "/api/projects/:id/archive/files/search", fileSearch(true)),
     route("GET", "/api/projects/:id/local-file", (_req, url, [id]) => {
-      const file = readLocalFile(store, id!, url.searchParams.get("path") ?? "", ctx.folderHome, configuredSecretRoots(config, process.env, ctx.folderHome));
+      // member(0.2.13, 선택): 그 링크가 든 글을 쓴 팀장. 상대 경로를 그 팀장의 cwd 에서 먼저 찾는다(local-files.ts localFileRoots).
+      const file = readLocalFile(store, id!, url.searchParams.get("path") ?? "", ctx.folderHome, configuredSecretRoots(config, process.env, ctx.folderHome), undefined, url.searchParams.get("member") ?? undefined);
       const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": `sandbox allow-scripts; ${ARTIFACT_CSP}`, "Referrer-Policy": "no-referrer" };
       if (file.info.kind === "html" && url.searchParams.get("render") === "1") return new Response(buildArtifactSrcdoc(file.info.content ?? "", { title: file.info.name }), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
       if (file.bytes) return new Response(new Uint8Array(file.bytes), { headers: { ...headers, "Content-Type": file.info.mime,

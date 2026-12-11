@@ -247,6 +247,8 @@ struct ProjectManageView: View {
                         .ceField(focused: cwdFocused)
                     }
                 }
+                // 0.2.13: 대화로 남긴 상시 규칙(몇 개인지와 보기). 옛 서버면 줄이 없다.
+                if !store.isDemo { ProjectRulesField(projectID: selection.projectID) }
             }
         }
         .disabled(!editable || succeeded)
@@ -420,6 +422,10 @@ private struct ProjectManagementSheets: ViewModifier {
         content.sheet(item: Binding(get: { enabled ? router.projectManagement : nil }, set: {
             if enabled { router.projectManagement = $0 }
         })) { ProjectManageView(selection: Self.reviewed($0)).id($0.id) }
+        // 0.2.13: 상시 규칙 창(프로젝트 메뉴·설정의 ⋯ 메뉴에서 연다).
+        .sheet(item: Binding(get: { enabled ? router.projectRules : nil }, set: {
+            if enabled { router.projectRules = $0 }
+        })) { ProjectRulesView(projectID: $0.projectID).id($0.id) }
         // Results of a project or member made after its window was closed (C-09): one stack at the top of the window,
         // as wide as a reading column, so the next step ("첫 일 맡기기") is one tap away wherever the CEO is.
         .overlay(alignment: .top) {

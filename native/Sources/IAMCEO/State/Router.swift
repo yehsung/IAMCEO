@@ -18,6 +18,11 @@ struct ProjectManagementSelection: Identifiable {
     let mode: ProjectManagementMode
     var id: String { "\(projectID):\(mode.rawValue)" }
 }
+/// 0.2.13: 상시 규칙 창(ProjectRulesView)을 연 프로젝트.
+struct ProjectRulesSelection: Identifiable, Equatable {
+    let projectID: String
+    var id: String { projectID }
+}
 
 struct NotificationRoute {
     let target: PushTarget
@@ -63,6 +68,7 @@ final class Router {
     var chatMessageID: String?
     var navigationNotice: String?
     var projectManagement: ProjectManagementSelection?
+    var projectRules: ProjectRulesSelection?
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
     @ObservationIgnored private var pendingRoute: NotificationRoute?
@@ -125,6 +131,9 @@ final class Router {
     func manageProject(id: String, mode: ProjectManagementMode) {
         projectManagement = ProjectManagementSelection(projectID: id, mode: mode)
     }
+    func showProjectRules(id: String) {
+        projectRules = ProjectRulesSelection(projectID: id)
+    }
 
     func cancelPendingNavigation() {
         navigationRevision &+= 1; pendingRoute = nil
@@ -158,7 +167,7 @@ final class Router {
     private func apply(_ route: NotificationRoute) {
         pendingRoute = nil
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
-        showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil
+        showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil
         switch route.target {
         case .home, .projectHome: destination = .home
         case .inbox(_, let id): openDecision(id)
@@ -182,14 +191,14 @@ final class Router {
     /// choice was one of them (it was not answered, so it may be offered again).
     @discardableResult func closeSheets() -> Bool {
         let wasChoosingPermission = showPermissionChoice
-        terminalMemberID = nil; projectManagement = nil
+        terminalMemberID = nil; projectManagement = nil; projectRules = nil
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
         return wasChoosingPermission
     }
 
     func resetForConnectionChange() {
         cancelPendingNavigation(); resetForProjectChange()
-        projectManagement = nil; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
+        projectManagement = nil; projectRules = nil; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
     }
     /// Selections belong to one project; never carry them into another.
     func resetForProjectChange() {

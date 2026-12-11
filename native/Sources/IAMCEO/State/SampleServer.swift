@@ -230,6 +230,10 @@ final class SampleServer: @unchecked Sendable {
             return writeMember(id: s[2], input: input, versioned: versioned)
         case ("POST", "members", 4) where ["sleep", "resume", "interrupt", "compact"].contains(s[3]):
             return memberAction(id: s[2], action: s[3])
+        case ("GET", "projects", 4) where s[3] == "rules":
+            // 0.2.13: 상시 규칙 창의 견본. 빼기는 받지 않는다(아래 default 의 501, 화면도 샘플에서는 빼기 단추를 끈다).
+            guard projects[s[2]] != nil else { return missing("project_not_found") }
+            return Self.json(sampleRules(projectID: s[2]))
         case ("POST", "projects", 4) where s[3] == "tidy":
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             // 판 정리는 총괄에게 맡기는 일이다. 샘플에서는 맡겼다는 답만 한다(진행판은 그대로).
@@ -241,6 +245,29 @@ final class SampleServer: @unchecked Sendable {
     }
 
     // MARK: - 읽기
+
+    /// 0.2.13: 결제 프로젝트의 상시 규칙 둘(지어낸 글). 남긴 세션은 그 프로젝트의 총괄, 때는 '지금' 기준으로 며칠 전.
+    private func sampleRules(projectID: String) -> Object {
+        let members = projects[projectID]?.state["members"] as? [Object] ?? []
+        let lead = members.first { $0["kind"] as? String == "conductor" }?["name"] as? String ?? ""
+        typealias Row = (text: String, quote: String, ago: TimeInterval)
+        let day: TimeInterval = 86_400, hour: TimeInterval = 3_600
+        let english: [Row] = [
+            ("Write payment copy in plain words a first-time buyer understands", "From now on, always write payment copy so a first-time buyer gets it", 2 * day),
+            ("Attach screenshots of every changed screen to the report", "From now on, always attach screenshots of the screens you changed", 26 * hour),
+        ]
+        let korean: [Row] = [
+            ("결제 문구는 처음 사는 사람도 알아듣는 쉬운 말로 쓴다", "앞으로 결제 문구는 늘 처음 사는 사람도 알아듣게 써", 2 * day),
+            ("보고에는 바꾼 화면의 스크린샷을 붙인다", "앞으로는 바꾼 화면 스크린샷을 꼭 붙여서 보고해", 26 * hour),
+        ]
+        let rows: [Row] = projectID != "sample-pay" ? [] : (language == .en ? english : korean)
+        let now = Date()
+        let rules: [Object] = rows.enumerated().map { index, row in
+            let at = Self.timestamp(now.addingTimeInterval(-row.ago))
+            return ["id": "r_sample\(index + 1)", "text": row.text, "quote": row.quote, "sourceId": NSNull(), "sourceAt": at, "addedBy": lead, "createdAt": at]
+        }
+        return ["rules": rules, "limit": 30]
+    }
 
     private func currentBootstrap(withRuntime: Bool) -> Object {
         var value = bootstrap

@@ -270,10 +270,14 @@ struct ProjectManageView: View {
     }
 
     private func toolToggle(_ title: String, detail: String, on key: WritableKeyPath<MemberTools, Bool>) -> some View {
+        // Mac 의 스위치는 이름 바로 뒤에 붙는다: 이름 쪽을 늘려 스위치를 오른쪽 끝(폴더 고르기·보기 단추 줄)에 맞춘다.
         Toggle(isOn: Binding(get: { tools?[keyPath: key] ?? false }, set: { tools?[keyPath: key] = $0 })) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(SetupFont.value).foregroundStyle(CE.ink)
-                Text(detail).font(SetupFont.hint).foregroundStyle(CE.ink2)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(SetupFont.value).foregroundStyle(CE.ink)
+                    Text(detail).font(SetupFont.hint).foregroundStyle(CE.ink2)
+                }
+                Spacer(minLength: 0)
             }
         }
         .settingsSwitch()

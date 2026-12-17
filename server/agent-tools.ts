@@ -533,7 +533,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       member: memberRef,
       text: text.describe("할 일. 끝났다고 볼 기준, 참고 파일, 주의점 포함"),
       user_quote: userQuote,
-      parallel: z.boolean().optional().describe("이 일에 병렬(ultracode)이 나은지. 지금과 다를 때만 서버가 바꾼다"),
+      parallel: z.boolean().optional().describe("이 지시를 병렬(ultracode·서브에이전트)로 돌릴지. 지시마다 정한다: 넘기지 않으면 병렬 없이 돈다(앞 지시의 설정을 물려받지 않는다)"),
       urgent: z.boolean().optional().describe("대표가 '지금 바로'·'멈추고'처럼 하던 일을 끊고 넣으라고 했을 때만 true. 일하는 중인 직원이면, 대표가 그렇게 쓴 문장을 user_quote 로 실었고(서버가 대표 글과 맞춰 봄: 30분 안에 총괄이나 그 직원에게 쓴 글, 결재 버튼 글·짧은 글·다른 직원에게 쓴 글은 안 됨) 승인 창·사용 한도·압축·직접 조작 중이 아닐 때만 서버가 하던 턴을 멈추고 이 지시를 맨 먼저 넣는다('하던 턴 멈추고 넣기'). 같은 대표 글로는 한 직원의 턴을 한 번만 멈춘다(보충 지시는 urgent 없이). 그 밖에는 하던 턴이 끝나야 맨 먼저 들어간다. 무엇을 했는지는 이 도구의 답에 나오니 그대로 대표에게 알린다"),
       attachments: z.array(z.string()).max(20).optional().describe("함께 넘길 대표 메시지의 첨부 id(`첨부:` 줄 경로의 파일 이름 앞 a_... 부분). 경로를 글로 옮기지 말고 이것을 쓴다"),
     }),

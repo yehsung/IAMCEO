@@ -583,6 +583,31 @@ describe("총괄 도구", () => {
     expect(runner.parallel).toHaveLength(1);
   });
 
+  test("team_assign(0.2.14): parallel 을 넘기지 않은 지시는 끄고 보낸다. 완료 보고 뒤 다음 입력부터도 끈다", async () => {
+    const { store, project, runner, lead, call, quiet, orch } = await setup();
+    await call(lead, "team_add", { name: "철수", role: "개발", handle: "cs" });
+    const w = store.findMember(project.id, "cs")!;
+    await call(lead, "team_assign", { member: "cs", text: "큰 일", parallel: true });
+    expect(store.requireMember(w.id).parallel).toBe(true);
+    runner.end(w.id);
+    await quiet(w, 1);
+    await call(lead, "team_assign", { member: "cs", text: "작은 일" });
+    expect(runner.parallel).toEqual([{ memberId: w.id, on: true }, { memberId: w.id, on: false }]);
+    expect(store.requireMember(w.id).parallel).toBe(false);
+    runner.end(w.id);
+    await quiet(w, 2);
+    // 병렬 일을 마치고 완료 보고를 하면, 다음에 들어가는 것이 지시가 아니어도 끈다.
+    await call(lead, "team_assign", { member: "cs", text: "또 큰 일", parallel: true });
+    expect(store.requireMember(w.id).parallel).toBe(true);
+    await call(w, "post", { kind: "완료", title: "큰 일 끝" });
+    runner.end(w.id);
+    await until(() => store.requireMember(w.id).status !== "working", "쉼");
+    store.enqueue({ projectId: project.id, memberId: w.id, kind: "system", text: "참고 알림", wake: true });
+    await orch.pump(w.id);
+    await until(() => store.requireMember(w.id).parallel === false, "완료 보고 뒤 꺼짐");
+    expect(runner.parallel.at(-1)).toEqual({ memberId: w.id, on: false });
+  });
+
   test("다른 프로젝트 멤버 지정은 거부", async () => {
     const { store, orch, lead, runner, call } = await setup();
     const other = store.createProject({ name: "다른", cwd: "/tmp" });

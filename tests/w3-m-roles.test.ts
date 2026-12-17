@@ -83,6 +83,18 @@ const CHANGED: { kinds: MemberKind[]; from: string; to: string; item: string; wh
     from: "이미 올린 자료가 바뀌면 도구가 허용하는 방식으로 같은 자료를 갱신하거나 새 판을 `file`로 올려 최신 id를 보고에 연결한다.",
     to: "이미 올린 자료가 바뀌면 `file`의 `replaces`에 앞 판 id를 넣어 새 판을 올리고 새 판 id를 보고에 연결한다.",
     why: "자료 771개 중 판을 이은 것이 4개였다(11-22 점검). '도구가 허용하는 방식'이 replaces 를 가리키지 않아 팀장이 판을 잇지 않고 새 자료로 올렸다. 조각 file-versions 와 file 도구 설명과 같은 말로 맞춘다" },
+  { kinds: ["conductor"], item: "0.2.14 병렬 지시 단위",
+    from: "병렬(`parallel`)은 지시를 보낼 때마다 판단한다.",
+    to: "병렬(`parallel`)은 지시마다 정한다.",
+    why: "서버가 병렬을 지시마다 정한다(넘기지 않으면 끔). 12-18 check 기록: 지시 935건 중 88%가 parallel 을 넘기지 않아 켜진 상태를 물려받았고 켜진 지 하루 넘은 상태의 일이 에이전트에 451M(7.6%)을 썼다" },
+  { kinds: ["conductor"], item: "0.2.14 병렬 지시 단위",
+    from: "`roster`의 현재 상태와 판단이 다를 때만 넘긴다.",
+    to: "넘기지 않은 지시는 병렬 없이 돈다(앞 지시의 설정을 물려받지 않는다).",
+    why: "위와 같다. 지금 상태와 같으면 넘기지 않던 규칙이 물려받기의 원인이었다" },
+  { kinds: ["conductor"], item: "0.2.14 병렬 지시 단위",
+    from: "일이 끝났다고 끄지 않는다.",
+    to: "같은 병렬 일의 보충 지시에도 다시 true를 넘긴다(완료 보고 뒤에는 꺼진다).",
+    why: "서버가 완료 보고 뒤 병렬을 끈다. 같은 일의 보충 지시가 병렬을 끄지 않게 다시 넘기라고 알린다" },
 ];
 /** 기준본 문장을 지금 지침의 문장으로 바꾸는 표(뜻이 같은 것 + 일부러 고친 것). */
 const REWRITES: { kinds: MemberKind[]; from: string; to: string }[] = [...REWORDED, ...CHANGED];
@@ -103,6 +115,7 @@ const RESTRUCTURED: { kind: MemberKind; startsWith: string; why: string; reorder
   { kind: "root", startsWith: "대표가 읽거나 복사하거나", why: "자료 규칙을 공통 조각(deliverables)으로 합쳤다" },
   { kind: "worker", startsWith: "대표 승인·확인·결정이 필요한 다음 단계가 있으면 보고 전에", why: "0.2.7 묶음 5(D3-3): 문장 둘을 CHANGED 대로 고쳤다(나머지 문장과 순서는 그대로)" },
   { kind: "conductor", startsWith: "일하는 중인 직원에게 끼어들지 않는다.", why: "0.2.7 묶음 5 검토(D5-1): 둘째 문장을 CHANGED 대로 고쳤다(첫 문장과 번호는 그대로)" },
+  { kind: "conductor", startsWith: "병렬(`parallel`)은", why: "0.2.14 병렬 지시 단위: 문장 셋을 CHANGED 대로 고쳤다(나머지 문장과 순서는 그대로)" },
 ];
 
 /**

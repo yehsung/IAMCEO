@@ -439,8 +439,13 @@ export class MemberFlows {
     const source = input.userQuote?.trim() ? this.findQuoteSource(projectId, input.userQuote) : null;
     const quote = input.userQuote?.trim() ? { text: input.userQuote, verified: source !== null, source } : null;
     this.refuseOwnerDirectRepeat(target, quote);
-    // 마지막 지시가 이긴다. 거절된 지시는 병렬 설정도 바꾸지 않는다.
-    if (input.parallel !== undefined) this.port.turnContext(target.id).wantParallel = input.parallel;
+    // 0.2.14: 병렬은 지시마다 정한다. 넘기지 않은 지시는 병렬 없이 돈다(앞 지시의 설정을 물려받지 않는다). 아직 적용하지 않은 병렬 지시가
+    // 줄에 있으면(함께 묶여 나간다) 켠 채로 둔다. 거절된 지시는 병렬 설정도 바꾸지 않는다(아래 검사들이 던지기 전에 정하지만, 적용은 펌프가 보낼 때다).
+    // 12-18 check 기록: 지시 935건 중 88%가 parallel 을 넘기지 않아 켜진 상태를 물려받았고, 켜진 지 하루 넘은 상태의 일 827턴이 에이전트에 451M(7.6%)을 썼다.
+    {
+      const ctx = this.port.turnContext(target.id);
+      ctx.wantParallel = input.parallel === true || ctx.wantParallel === true;
+    }
     const project = this.store.requireProject(projectId);
     const busy = this.port.isBusy(target);
     const attachments = (input.attachmentIds ?? []).map((id) => {
@@ -555,6 +560,8 @@ export class MemberFlows {
       return conductor && conductor.id !== member.id ? [{ projectId: member.projectId, memberId: conductor.id, kind: "report", text: this.reportText(message), wake: WAKE_POST_KINDS.has(input.kind), refType: "message", refId: message.id }] : [];
     });
     rt.posted = true;
+    // 0.2.14: 완료 보고를 했으면 그 일의 병렬은 끝났다. 다음에 보낼 것(지시가 아니어도)부터 끈다. 그 사이 병렬 지시가 줄에 섰으면 그것이 이긴다.
+    if (input.kind === "완료" && member.parallel && rt.wantParallel !== true) rt.wantParallel = false;
     await Promise.all(deliveries.map(d => this.port.pump(d.memberId)));
     return { ...this.store.requireMessage(message.id), ...(systemInstruction ? { systemInstruction } : {}) };
   }

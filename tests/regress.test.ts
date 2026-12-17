@@ -502,7 +502,7 @@ describe("턴 정리", () => {
     expect(t.runner.compacts).toBe(1);
   });
 
-  test("대기열의 parallel: 마지막 지시가 이긴다(양방향)", async () => {
+  test("대기열의 parallel(0.2.14): 함께 묶여 나갈 지시 중 하나라도 병렬이면 켜고, 넘기지 않은 지시만 있으면 끈다", async () => {
     const parallel: boolean[] = [];
     const t = await setup();
     t.runner.setParallel = async (_m: RunnerMember, on: boolean) => {
@@ -515,15 +515,19 @@ describe("턴 정리", () => {
     await t.orch.assign(t.project.id, "cs", { text: "b", parallel: false });
     t.runner.end(w.id);
     await until(() => t.runner.sent.length === 2, "둘째 턴");
-    expect(t.store.requireMember(w.id).parallel).toBe(false);
-    expect(parallel).toEqual([]);
-    t.store.patchMember(w.id, { parallel: true });
+    expect(t.store.requireMember(w.id).parallel).toBe(true);
+    expect(parallel).toEqual([true]);
     await t.orch.assign(t.project.id, "cs", { text: "c", parallel: false });
     await t.orch.assign(t.project.id, "cs", { text: "d", parallel: true });
     t.runner.end(w.id);
     await until(() => t.runner.sent.length === 3, "셋째 턴");
     expect(t.store.requireMember(w.id).parallel).toBe(true);
-    expect(parallel).toEqual([]);
+    // 넘기지 않은 지시는 앞 설정을 물려받지 않는다.
+    await t.orch.assign(t.project.id, "cs", { text: "e" });
+    t.runner.end(w.id);
+    await until(() => t.runner.sent.length === 4, "넷째 턴");
+    expect(t.store.requireMember(w.id).parallel).toBe(false);
+    expect(parallel).toEqual([true, false]);
   });
 });
 

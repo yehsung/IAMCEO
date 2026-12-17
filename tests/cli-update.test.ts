@@ -314,6 +314,58 @@ describe("새 판 확인(공개 주소)", () => {
   });
 });
 
+describe("0.2.14 서버 재시작을 건너는 업데이트", () => {
+  const slowUpgrade = (prefix: string, from: string, to: string, ok = true) => ok ? `sleep 1
+    mkdir -p '${prefix}/Caskroom/claude-code@latest/${to}'
+    printf '#!/bin/sh\n[ "$1" = "--version" ] && echo "${to} (Claude Code)" && exit 0\nexit 9\n' > '${prefix}/Caskroom/claude-code@latest/${to}/claude'
+    chmod +x '${prefix}/Caskroom/claude-code@latest/${to}/claude'
+    ln -sfn '${prefix}/Caskroom/claude-code@latest/${to}/claude' '${prefix}/bin/claude'
+    echo "claude-code@latest was successfully upgraded!"; exit 0` : `sleep 1; echo "Error: download failed"; exit 1`;
+
+  test("명령은 서버와 떨어져 돌아 서버가 꺼져도 끝까지 돌고, 다음 서버가 기다렸다 판을 다시 읽어 마무리한다", async () => {
+    const world = newWorld();
+    const prefix = join(world.root, "homebrew");
+    const claude = brewClaude(world, "2.1.323", "2.1.332", slowUpgrade(prefix, "2.1.323", "2.1.332"));
+    world.urls.set(CASK_CLAUDE, caskBody("2.1.332"));
+    const first = service(world, { claude: claude.bin }, { logPollMs: 50 });
+    await readUntil(first.monitor, "claude", "2.1.323");
+    await first.updates.check();
+    const run = first.updates.update("claude");
+    const marker = join(world.home, "run", "cli-update-claude.json");
+    // brew update(앞 단계)가 아니라 upgrade 가 도는 동안 서버가 끝난다(명령은 끊지 않는다).
+    await until("upgrade 가 도는 표시", () => existsSync(marker) && /"step":"upgrade/.test(readFileSync(marker, "utf8")));
+    await first.updates.stop();
+    const pid = JSON.parse(readFileSync(marker, "utf8")).pid as number;
+    const second = service(world, { claude: claude.bin }, { logPollMs: 50 });
+    second.updates.resumeInterrupted();
+    expect(second.updates.info("claude").run).toMatchObject({ id: run.id, phase: "installing" });
+    await second.updates.settled("claude");
+    expect(second.updates.info("claude").run).toMatchObject({ id: run.id, phase: "done", installed: "2.1.332" });
+    expect(existsSync(marker)).toBe(false);
+    expect(() => process.kill(pid, 0)).toThrow();
+    expect(readFileSync(join(world.home, "logs", "cli-update-claude.log"), "utf8")).toContain("# 종료 코드 0");
+  }, 60_000);
+
+  test("다음 서버가 보니 판이 그대로면 '중간에 끊김'으로 다시 누르게 한다", async () => {
+    const world = newWorld();
+    const prefix = join(world.root, "homebrew");
+    const claude = brewClaude(world, "2.1.323", "2.1.332", slowUpgrade(prefix, "2.1.323", "2.1.332", false));
+    world.urls.set(CASK_CLAUDE, caskBody("2.1.332"));
+    const first = service(world, { claude: claude.bin }, { logPollMs: 50 });
+    await readUntil(first.monitor, "claude", "2.1.323");
+    await first.updates.check();
+    first.updates.update("claude");
+    const marker = join(world.home, "run", "cli-update-claude.json");
+    await until("upgrade 가 도는 표시", () => existsSync(marker) && /"step":"upgrade/.test(readFileSync(marker, "utf8")));
+    await first.updates.stop();
+    const second = service(world, { claude: claude.bin }, { logPollMs: 50, rereadMs: 500 });
+    second.updates.resumeInterrupted();
+    await second.updates.settled("claude");
+    expect(second.updates.info("claude").run).toMatchObject({ phase: "failed", error: { code: "cli_update_interrupted" } });
+    expect(existsSync(marker)).toBe(false);
+  }, 60_000);
+});
+
 describe("원클릭 업데이트(가짜 명령)", () => {
   test("Homebrew cask: brew update 뒤 brew upgrade --cask. 입력은 닫혀 있고, 진행이 내려받는 중 → 설치 중 → 확인 중 → 끝으로 바뀐다. 판을 다시 읽어 확인하고 적용을 부른다", async () => {
     const world = newWorld();

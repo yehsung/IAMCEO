@@ -1779,6 +1779,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   if (!ctx.cliUpdates && process.env.IAMCEO_TEST !== "1" && cliVersions) {
     ownUpdates = serverCliUpdates(ctx, cliVersions);
     ctx.cliUpdates = ownUpdates;
+    // 0.2.14: 앞 서버가 돌리던 업데이트 명령(서버 재시작을 건너 살아 있다)이 있으면 끝나기를 기다려 마무리한다.
+    ownUpdates.resumeInterrupted();
     ownUpdates.start();
   }
   // T(F6): 상태줄 기록과 Codex 세션 기록에서 CLI 가 보고한 사용량을 1분마다 모은다. 멈출 때 이 서버가 만든 것만 멈춘다.

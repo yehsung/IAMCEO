@@ -565,6 +565,7 @@ export const ERROR_CODES = {
   cli_update_needs_input: { ko: "업데이트 명령이 암호나 확인을 물어 멈췄습니다. IAMCEO는 대신 답하지 않습니다. 이 Mac의 터미널에서 직접 업데이트하세요", en: "The update command asked for a password or a confirmation, so it was stopped. IAMCEO never answers for you. Update it yourself in Terminal on the Mac" },
   cli_update_spawn_failed: { ko: "업데이트 명령을 실행하지 못했습니다", en: "Couldn't run the update command" },
   cli_update_unchanged: { ko: "명령은 끝났지만 판이 그대로입니다", en: "The command finished, but the version didn't change" },
+  cli_update_interrupted: { ko: "업데이트 도중 서버가 다시 켜져 끝까지 확인하지 못했습니다. 판이 그대로면 다시 눌러 주세요", en: "The server restarted during the update, so it couldn't be confirmed. If the version is unchanged, press update again" },
   cli_update_unverified: { ko: "업데이트 뒤 판을 읽지 못했습니다. 터미널에서 판을 확인하세요", en: "Couldn't read the version after the update. Check the version in Terminal" },
   // ---- 0.2.13 개발 도구 점검의 단추(server/devtools.ts, POST /api/devtools/*) ----
   git_hooks_not_off: { ko: "이 프로젝트에는 IAMCEO가 꺼 둔 git 훅 설정이 없습니다", en: "This project has no git hook setting left off by IAMCEO" },

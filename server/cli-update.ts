@@ -12,8 +12,12 @@
 //   출력은 <데이터 홈>/logs/cli-update-<cli>.log 로(비밀처럼 보이는 값은 가린다). 끝나면 판을 다시 읽어 확인한다. 실패하면 옛 판이 남고 까닭·직접 할 명령을 싣는다.
 // - 새 판이 깔리면 onInstalled(오케스트레이터 cliUpdated)가 떠 있는 총괄·팀장을 쉬는 때에 같은 대화로 다시 연다. 남은 수(pendingReopen)를 앱에 보인다.
 // - 시험 모드(IAMCEO_TEST·NODE_ENV=test)에서는 읽기를 주입하지 않으면 네트워크를 쓰지 않고, 임시 폴더 밖의 실행 파일로는 업데이트 명령을 돌리지 않는다.
+// - 0.2.14: 명령은 서버와 떨어진 프로세스(새 세션, setsid)로 돌리고 출력은 로그 파일에 바로 쓴다(관이 아니다). 서버가 다시 켜져도(배포·재시작)
+//   brew·npm 이 중간에 죽어 반쯤 깔린 판이 남지 않는다. 도는 명령은 run/cli-update-<cli>.json 에 적어 두고, 다음 서버가 그것이 끝나기를 기다려
+//   판을 다시 읽어 마무리한다(남은 단계는 돌리지 않는다: 새 판이 깔렸으면 끝, 아니면 '중간에 끊겼다'로 다시 누르게 한다).
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { spawn as spawnChild } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { CLI_INFO, CLI_PROVIDERS, type CliInstallMethod, type CliProvider, type CliUpdateInfo, type CliUpdatePhase, type CliUpdateRun } from "../shared/types.ts";
@@ -39,9 +43,26 @@ export const CLI_UPDATE_RUN_TIMEOUT_MS = 15 * 60_000;
 export const CLI_UPDATE_NOTICES_KEY = "cli_update_notices";
 const BODY_LIMIT = 1024 * 1024;
 const LOG_LIMIT = 256 * 1024;
-const PIPE_DRAIN_MS = 2_000;
 const PENDING_POLL_MS = 5_000;
 const PENDING_WATCH_MS = 6 * 3600_000;
+/** 떨어진 명령의 로그를 읽는 간격. */
+const LOG_POLL_MS = 500;
+/** 명령을 감싸는 셸: 명령의 종료 코드를 로그에 남기고 그 코드로 끝난다(서버가 그 사이 꺼져도 로그에 남는다). */
+const STEP_WRAPPER = 'status=0; "$@" || status=$?; printf "\\n# 종료 코드 %s\\n" "$status"; exit "$status"';
+interface InFlight { v: 1; cli: CliProvider; runId: string; from: string | null; to: string | null; pid: number; /** 도는 단계의 인자(진단용). */ step?: string; startedAt: string; manualCommand: string | null }
+function processAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+/** 로그 파일의 offset 부터 끝까지(최대 64KB) 읽는다. */
+function readLogFrom(path: string, offset: number): string {
+  let fd: number | null = null;
+  try {
+    fd = openSync(path, "r");
+    const buffer = Buffer.alloc(64 * 1024);
+    const n = readSync(fd, buffer, 0, buffer.length, offset);
+    return n > 0 ? buffer.subarray(0, n).toString("utf8") : "";
+  } catch { return ""; } finally { if (fd !== null) try { closeSync(fd); } catch { /* 닫혔다 */ } }
+}
 
 export class CliUpdateError extends Error {
   constructor(readonly status: number, readonly code: ErrorCode) { super(ERROR_CODES[code].ko); }
@@ -264,14 +285,21 @@ export function redactLog(text: string): string {
 class UpdateLog {
   private fd: number | null = null;
   private written = 0;
-  constructor(readonly path: string) {
+  constructor(readonly path: string, append = false) {
     try {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-      if (existsSync(path)) renameSync(path, `${path}.1`);
-      this.fd = openSync(path, "w", 0o600);
+      if (!append && existsSync(path)) renameSync(path, `${path}.1`);
+      // 늘 덧붙이기로 연다: 떨어진 명령도 같은 파일 끝에 쓰므로, 자리 기준으로 쓰면 그 출력을 덮는다.
+      this.fd = openSync(path, "a", 0o600);
       chmodSync(path, 0o600);
     } catch { this.fd = null; }
   }
+  /** 0.2.14: 떨어진 명령이 출력을 바로 쓸 파일 서술자(로그 끝에 덧붙인다). 열지 못했으면 null. */
+  childFd(): number | null {
+    try { return openSync(this.path, "a"); } catch { return null; }
+  }
+  /** 지금 로그 크기(떨어진 명령의 출력을 offset 부터 읽는 데 쓴다). */
+  size(): number { try { return statSync(this.path).size; } catch { return 0; } }
   write(text: string): void {
     if (this.fd === null || this.written >= LOG_LIMIT) return;
     const chunk = redactLog(text).slice(0, LOG_LIMIT - this.written);
@@ -315,6 +343,8 @@ export interface CliUpdatesOptions {
   runTimeoutMs?: number;
   killGraceMs?: number;
   pendingPollMs?: number;
+  /** 0.2.14: 떨어진 명령의 로그를 읽는 간격(기본 500ms). */
+  logPollMs?: number;
   /** 업데이트 뒤 판을 다시 읽는 최대 시간. 기본 CLI_UPDATE_REREAD_MS. */
   rereadMs?: number;
 }
@@ -535,7 +565,11 @@ export class CliUpdates {
       this.finish(run, null, installed);
       try { await this.options.onInstalled?.(run.cli, installed); } catch (error) { console.warn("[cli-update] 새 판 적용을 시작하지 못했습니다:", (error as Error).message); }
       this.watchPending();
-    } finally { log.close(); }
+    } finally {
+      log.close();
+      // 서버가 끝나는 중이면(stopped) 도는 명령의 표시를 남겨 다음 서버가 이어 보게 한다.
+      if (!this.stopped) this.clearInFlight(run.cli);
+    }
   }
 
   /**
@@ -557,48 +591,103 @@ export class CliUpdates {
 
   private async runStep(step: UpdateStep, run: CliUpdateRun, log: UpdateLog, deadline: number): Promise<StepResult> {
     log.write(`\n$ ${step.argv.map(arg => (/^[\w@./:=+-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(" ")}\n`);
-    let child: ReturnType<typeof Bun.spawn>;
+    // 0.2.14: 서버와 떨어진 새 세션에서 돌리고 출력은 로그 파일에 바로 쓴다. 감싼 셸이 끝날 때 종료 코드 줄을 로그에 남긴다(서버가 그 사이 꺼져도 남는다).
+    const fd = log.childFd();
+    if (fd === null) { log.write("# 로그를 열지 못해 실행하지 않았습니다\n"); return { kind: "failed", code: "cli_update_spawn_failed" }; }
+    const offset = log.size();
+    let child: ReturnType<typeof spawnChild>;
     try {
       // 일하는 폴더는 있는 폴더여야 한다(없으면 실행이 곧바로 실패한다). 사용자 홈이 없으면 임시 폴더.
       const cwd = [this.options.userHome, process.env.HOME, homedir(), tmpdir()].find(dir => { try { return !!dir && statSync(dir).isDirectory(); } catch { return false; } }) ?? "/";
-      child = Bun.spawn(step.argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: step.env, cwd });
+      child = spawnChild("/bin/sh", ["-c", STEP_WRAPPER, "iamceo-cli-update", ...step.argv], { detached: true, stdio: ["ignore", fd, fd], env: step.env, cwd });
     } catch (error) {
       log.write(`# 실행하지 못했습니다: ${(error as Error).message}\n`);
       return { kind: "failed", code: "cli_update_spawn_failed" };
-    }
+    } finally { try { closeSync(fd); } catch { /* 자식이 쥐고 있다 */ } }
+    const pid = child.pid ?? null;
+    const spawnError = new Promise<Error>(resolve => child.once("error", resolve));
+    const exited = new Promise<number | null>(resolve => child.once("exit", code => resolve(code)));
+    if (pid !== null) this.markInFlight(run, pid, step.argv.slice(1).join(" ").slice(0, 200));
     let stopped: ErrorCode | null = null;
     const grace = this.options.killGraceMs ?? 2_000;
+    // 떨어진 프로세스 묶음 전체(손주까지)를 멈춘다.
+    const signal = (sig: NodeJS.Signals) => { try { if (pid !== null) process.kill(-pid, sig); } catch { try { child.kill(sig); } catch { /* 이미 끝났다 */ } } };
     const stop = (code: ErrorCode) => {
       if (stopped) return;
       stopped = code;
-      try { child.kill("SIGTERM"); } catch { /* 이미 끝났다 */ }
-      const hard = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* 이미 끝났다 */ } }, grace);
+      signal("SIGTERM");
+      const hard = setTimeout(() => signal("SIGKILL"), grace);
       (hard as { unref?: () => void }).unref?.();
     };
     const limit = Math.max(1, Math.min(step.timeoutMs, deadline - this.now()));
     const timer = setTimeout(() => stop("cli_update_timeout"), limit);
-    let tail = "";
-    const consume = async (stream: ReadableStream<Uint8Array> | null | undefined) => {
-      if (!stream) return;
-      const decoder = new TextDecoder();
-      for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) {
-        const text = decoder.decode(chunk, { stream: true });
-        log.write(text);
-        tail = (tail + text).slice(-2_000);
-        if (PROMPT.test(tail)) stop("cli_update_needs_input");
-        else if (run.phase === "downloading" && INSTALLING.test(text)) this.setPhase(run, "installing");
-      }
+    // 출력은 로그 파일에서 읽는다(물음·설치 단계 알아보기).
+    let tail = "", read = offset;
+    const scan = () => {
+      const text = readLogFrom(log.path, read);
+      if (!text) return;
+      read += Buffer.byteLength(text);
+      tail = (tail + text).slice(-2_000);
+      if (PROMPT.test(tail)) stop("cli_update_needs_input");
+      else if (run.phase === "downloading" && INSTALLING.test(text)) this.setPhase(run, "installing");
     };
-    const out = Promise.all([consume(child.stdout as ReadableStream<Uint8Array>), consume(child.stderr as ReadableStream<Uint8Array>)]).catch(() => undefined);
+    const poll = setInterval(scan, this.options.logPollMs ?? LOG_POLL_MS);
     let code: number | null = null;
-    try { code = await child.exited; } catch { code = null; }
-    finally { clearTimeout(timer); }
-    // 손주 프로세스가 출력 관을 쥐고 있으면 닫히지 않는다. 조금만 더 읽는다.
-    await Promise.race([out, Bun.sleep(PIPE_DRAIN_MS)]);
-    log.write(`\n# 종료 코드 ${code ?? "?"}\n`);
+    try {
+      const outcome = await Promise.race([exited.then(value => ({ value })), spawnError.then(error => ({ error }))]);
+      if ("error" in outcome) { log.write(`# 실행하지 못했습니다: ${outcome.error.message}\n`); return { kind: "failed", code: "cli_update_spawn_failed" }; }
+      code = outcome.value;
+    } finally { clearTimeout(timer); clearInterval(poll); scan(); }
     if (stopped) return { kind: "failed", code: stopped };
     if (PROMPT.test(tail) && code !== 0) return { kind: "failed", code: "cli_update_needs_input" };
     return code === 0 ? { kind: "ok" } : { kind: "failed", code: "cli_update_failed" };
+  }
+
+  // ---- 0.2.14: 서버가 다시 켜져도 이어 보는 도는 명령 ----
+  private inFlightPath(cli: CliProvider): string { return join(this.options.home, "run", `cli-update-${cli}.json`); }
+  private markInFlight(run: CliUpdateRun, pid: number, step: string): void {
+    try {
+      mkdirSync(join(this.options.home, "run"), { recursive: true, mode: 0o700 });
+      const value: InFlight = { v: 1, cli: run.cli, runId: run.id, from: run.from, to: run.to, pid, step, startedAt: run.startedAt, manualCommand: run.manualCommand };
+      writeFileSync(this.inFlightPath(run.cli), JSON.stringify(value), { mode: 0o600 });
+    } catch (error) { console.warn("[cli-update] 도는 명령을 적어 두지 못했습니다:", (error as Error).message); }
+  }
+  private clearInFlight(cli: CliProvider): void { try { unlinkSync(this.inFlightPath(cli)); } catch { /* 없다 */ } }
+
+  /**
+   * 서버가 뜰 때: 앞 서버가 돌리던 업데이트 명령이 남아 있으면 그것이 끝나기를 기다렸다가 판을 다시 읽어 마무리한다.
+   * 새 판이 깔렸으면 '끝'(떠 있는 팀장에게 적용), 아니면 '중간에 끊김'(옛 판이 남았을 수 있다, 다시 누르면 된다). 남은 단계는 돌리지 않는다.
+   */
+  resumeInterrupted(): void {
+    for (const cli of CLI_PROVIDERS) {
+      let saved: InFlight | null = null;
+      try { saved = JSON.parse(readFileSync(this.inFlightPath(cli), "utf8")) as InFlight; } catch { continue; }
+      if (!saved || saved.v !== 1 || saved.cli !== cli || this.active.has(cli)) { this.clearInFlight(cli); continue; }
+      const run: CliUpdateRun = { id: saved.runId, cli, from: saved.from, to: saved.to, phase: "installing", startedAt: saved.startedAt, endedAt: null, installed: null, error: null, manualCommand: saved.manualCommand };
+      this.runs.set(cli, run);
+      const pid = saved.pid;
+      const work = (async () => {
+        const log = new UpdateLog(join(this.options.home, "logs", `cli-update-${cli}.log`), true);
+        try {
+          log.write(`\n# ${new Date(this.now()).toISOString()} 서버가 다시 켜졌습니다. 앞 서버가 돌리던 명령(pid ${pid})이 끝나기를 기다립니다\n`);
+          const until = Date.parse(saved!.startedAt) + (this.options.runTimeoutMs ?? CLI_UPDATE_RUN_TIMEOUT_MS) + 60_000;
+          while (processAlive(pid) && this.now() < until && !this.stopped) await Bun.sleep(this.options.logPollMs ?? LOG_POLL_MS);
+          if (this.stopped) return;
+          this.setPhase(run, "verifying");
+          const installed = await this.reread(run);
+          log.write(`# 다시 읽은 판: ${installed ?? "읽지 못함"}\n`);
+          if (installed && (!run.from || compareCliVersions(installed, run.from) > 0)) {
+            this.finish(run, null, installed);
+            try { await this.options.onInstalled?.(cli, installed); } catch (error) { console.warn("[cli-update] 새 판 적용을 시작하지 못했습니다:", (error as Error).message); }
+            this.watchPending();
+          } else this.finish(run, "cli_update_interrupted");
+        } finally { log.close(); this.clearInFlight(cli); }
+      })().catch(error => { console.error(`[cli-update] 끊긴 업데이트를 마무리하지 못했습니다:`, (error as Error).message); if (run.phase !== "done" && run.phase !== "failed") this.finish(run, "cli_update_interrupted"); })
+        .finally(() => { this.active.delete(cli); });
+      this.active.set(cli, work);
+      console.info(`[cli-update] ${CLI_INFO[cli].name} 업데이트가 서버 재시작을 건너 도는 중이라 끝나기를 기다립니다`);
+    }
+    this.changed();
   }
 
   /** 새 판 적용(다시 열기)을 기다리는 수가 바뀌면 앱이 다시 읽게 한다. 0 이 되거나 PENDING_WATCH_MS 가 지나면 그친다. */

@@ -101,15 +101,18 @@ describe("보관", () => {
 
   test("아직 전송을 시도하지 않은 대표 글은 보관했다 꺼내면 한 번 전달된다", async () => {
     const t = await setup({ timings: { tickMs: 60_000 } });
-    const lead = await t.firstTurn(await t.orch.ensureConductor(t.project.id));
+    await t.firstTurn(await t.orch.ensureConductor(t.project.id));
     // 옛 시험은 가짜 실행기를 바쁘다고 표시해 전송 시도를 미뤘다. core 에서는 동시 턴 상한이 찬 동안 전송을 시도하지 않는다:
     // 다른 프로젝트의 직원이 턴 자리를 쥐고 있는 사이 온 대표 글은 시도 0회로 줄에 남는다.
+    // 0.2.14: 총괄은 이 상한에 걸리지 않는다. 그래서 대표가 팀장에게 직접 쓴 글로 본다(팀장은 여전히 상한을 따른다).
+    const lead = (await t.orch.addMember(t.project.id, { name: "받을 팀장", handle: "receiver", role: "개발" })).member;
+    await t.firstTurn(lead);
     t.store.patchSettings({ maxConcurrentTurns: 1 });
     const side = t.store.createProject({ name: "옆 프로젝트", cwd: t.home });
     const holder = (await t.orch.addMember(side.id, { name: "자리 쥔 직원", handle: "holder", role: "개발" })).member;
     await t.orch.assign(side.id, "holder", { text: "@fake:hold @fake:post=끝" });
     await t.waitFor("턴 자리 참", () => t.core.held(holder.id));
-    const res = await t.api("POST", `/api/projects/${t.project.id}/messages`, { text: "대기 중 지시" });
+    const res = await t.api("POST", `/api/projects/${t.project.id}/messages`, { text: "대기 중 지시", targetMemberId: lead.id });
     expect(res.status).toBe(200);
     const message = (await res.json()) as { id: string };
     const delivery = t.store.listPending(lead.id).find(d => d.refId === message.id)!;

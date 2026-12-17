@@ -87,6 +87,27 @@ test("core reserves two slots synchronously before awaited sends and returns one
   expect(f.store.listPendingExecutions()).toHaveLength(2);
 });
 
+test("0.2.14: 총괄은 동시 실행 상한에 걸리지도 세지도 않는다(팀장이 상한을 다 써도 대표 글이 바로 들어간다)", async () => {
+  const f = fixture(1); const lead = f.member("conductor"); const worker = f.member(); const other = f.member();
+  await f.orch.assign(f.project.id, worker.handle, { text: "Long task" });
+  expect(f.runner.sent.map(s => s.memberId)).toEqual([worker.id]);
+  f.store.enqueue({ projectId: f.project.id, memberId: other.id, kind: "instruction", text: "Waits for a slot" });
+  await f.orch.pump(other.id);
+  expect(f.runner.sent).toHaveLength(1);
+  f.store.enqueue({ projectId: f.project.id, memberId: lead.id, kind: "user_message", text: "[대표] \"지금 어때?\"" });
+  await f.orch.pump(lead.id);
+  expect(f.runner.sent.map(s => s.memberId)).toEqual([worker.id, lead.id]);
+});
+
+test("0.2.14: 일하는 총괄은 팀장 자리를 차지하지 않는다", async () => {
+  const f = fixture(1); const lead = f.member("conductor"); const worker = f.member();
+  f.store.enqueue({ projectId: f.project.id, memberId: lead.id, kind: "user_message", text: "[대표] \"계획 세워\"" });
+  await f.orch.pump(lead.id);
+  expect(f.runner.busy.has(lead.id)).toBe(true);
+  await f.orch.assign(f.project.id, worker.handle, { text: "Task" });
+  expect(f.runner.sent.map(s => s.memberId)).toEqual([lead.id, worker.id]);
+});
+
 test("a definite pre-write failure releases admission while an ambiguous write retains its persistent slot", async () => {
   const f = fixture(1); const first = f.member(); const second = f.member(); const third = f.member();
   f.runner.sendResult = async m => m.id === first.id ? { ok: false, reason: "down", retryable: true, deliveryEffect: "not_written" } : m.id === second.id ? { ok: false, reason: "error", retryable: true, deliveryEffect: "unknown" } : { ok: true };

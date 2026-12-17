@@ -285,6 +285,8 @@ interface CliAccountEpoch { epoch: number; identity: string | null }
 type CliAccountEpochs = Record<CliAccountCli, CliAccountEpoch>;
 /** 한도·로그인 오류로 멈춘 팀장을 새 계정으로 다시 여는 까닭. */
 type AccountReopen = "usage" | "login";
+/** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. */
+function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root"; }
 /** 그 자리에서 다시 열기를 해 보는 횟수(간격 timings.accountReopenRetryMs, 기본 30초). */
 const ACCOUNT_REOPEN_TRIES = 6;
 /** 0.2.12: 한도 카드의 이어가기가 IAMCEO 밖에서 바뀐 계정을 찾았을 때, 같은 대화를 새 계정으로 다시 여는 것을 앱의 답이 기다리는 가장 긴 시간. */
@@ -4776,8 +4778,10 @@ export class Orchestrator implements OrchestratorApi {
     }
     rt.composerWaitSince = null;
 
+    // 0.2.14: 총괄·본사 AI(대표와 말하는 쪽)는 동시 실행 상한에 걸지 않고 세지도 않는다. 12-18 라이브: 팀장 9명이 상한 9를 다 써서
+    // 총괄 다섯이 대표 글을 받지 못했다(한 프로젝트 24건 46분). 자리가 나도 줄 선 팀장들이 먼저 가져갔다.
     const used = this.activeAutomaticTurns(), limit = this.store.getSettings().maxConcurrentTurns;
-    if (used >= limit) {
+    if (!isLeadKind(member.kind) && used >= limit) {
       this.waiting.add(memberId);
       for (const d of pending) if (d.status === "held") this.requeue(d);
       return this.judged(memberId, "run_limit", { used, limit });
@@ -5383,7 +5387,7 @@ export class Orchestrator implements OrchestratorApi {
   repairAdmitted(memberId: string): boolean {
     this.reconcileRejectedExecutions();
     const member = this.store.getMember(memberId), rt = this.runtime(memberId);
-    if (member && !this.apiRecovery.holdReason(memberId) && !this.closed && !this.recovering && !this.settingsWriting && !this.configWrites.has(memberId) && !rt.turn && !rt.starting && !rt.closing && !rt.reopening && this.retryDue(member) <= Date.now() && this.activeAutomaticTurns() < this.store.getSettings().maxConcurrentTurns) return true;
+    if (member && !this.apiRecovery.holdReason(memberId) && !this.closed && !this.recovering && !this.settingsWriting && !this.configWrites.has(memberId) && !rt.turn && !rt.starting && !rt.closing && !rt.reopening && this.retryDue(member) <= Date.now() && (isLeadKind(member.kind) || this.activeAutomaticTurns() < this.store.getSettings().maxConcurrentTurns)) return true;
     if (member) this.waiting.add(memberId);
     return false;
   }
@@ -5681,7 +5685,9 @@ export class Orchestrator implements OrchestratorApi {
     }
     for (const [id, rt] of this.runtimes) if (rt.turn) ids.add(id);
     for (const member of this.store.listAllMembers()) if (member.origin !== "manual" && member.status !== "offline" && member.status !== "asleep" && this.backendOf(member) === "core" && this.coreOccupiesSlot(member.id)) ids.add(member.id);
-    return ids.size;
+    let count = 0;
+    for (const id of ids) { const member = this.store.getMember(id); if (!member || !isLeadKind(member.kind)) count++; }
+    return count;
   }
 
   private coreOccupiesSlot(memberId: string): boolean {

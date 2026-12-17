@@ -25767,6 +25767,159 @@
         }
       }
     },
+    "server.text.activity.start_retry" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It hadn't reported ready for over 60 seconds after starting, so the same conversation was reopened once"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "띄운 뒤 60초 넘게 준비를 알리지 않아 같은 대화로 한 번 다시 열었습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.disk_low.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only {free} free on the server Mac"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 Mac 저장 공간이 {free} 남았습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.disk_critical.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only {free} free on the server Mac · staff may stop soon"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 Mac 저장 공간이 {free}뿐입니다 · 곧 팀장들이 멈출 수 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.disk_low.detail" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the disk fills up, the engine can't save terminal state, so every staff member stops, and messages and files can't be saved. Free up large files, caches and unused build output in System Settings > General > Storage. This to-do closes by itself once more than {recovered} is free."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간이 가득 차면 실행 엔진이 터미널 상태를 저장하지 못해 모든 팀장이 멈추고, 대화와 자료도 저장하지 못합니다. 시스템 설정 > 일반 > 저장 공간에서 큰 파일·캐시·안 쓰는 빌드 산출물을 지워 주세요. 남은 공간이 {recovered}를 넘으면 이 할 일은 저절로 닫힙니다."
+          }
+        }
+      }
+    },
+    "server.text.todo.engine_fault.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The engine can't save terminal state"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 엔진이 터미널 상태를 저장하지 못하고 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.engine_fault.detail" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staff status can't be read and work can't be sent, so staff show as 'status unknown'. This is usually a full disk ({free} free now). Free up space and restart the Mac; the server reopens the staff sessions with the same conversations. Engine error: {error}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀장 상태를 읽거나 일을 넣지 못해 팀장들이 '상태 확인 불가'로 보입니다. 대개 저장 공간이 가득 찬 탓입니다(지금 남은 공간 {free}). 공간을 비운 뒤 Mac을 다시 시작하면 서버가 팀장 세션을 같은 대화로 다시 엽니다. 엔진 오류: {error}"
+          }
+        }
+      }
+    },
+    "server.text.todo.closed.disk_recovered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free space is back to {free}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간이 {free}로 돌아왔습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.closed.disk_escalated" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaced with a more urgent to-do as free space dropped further"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "남은 공간이 더 줄어 더 급한 할 일로 바꿨습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.closed.engine_recovered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The engine is answering normally again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행 엔진이 다시 정상으로 답합니다"
+          }
+        }
+      }
+    },
     "server.text.activity.claude_login_required" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -25780,6 +25933,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude 로그인(계정) 오류로 이 턴이 끝났습니다. 터미널에서 /login 으로 다시 로그인하세요. 다음 턴이 정상으로 돌 때까지 이 팀장에게 가는 전달은 보류합니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.claude_subscription_unavailable" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This turn ended because the Claude subscription can't be used (usually a past-due payment). Check billing, or run /login in the terminal to sign in with another account. When the account changes, the same conversation reopens and continues. Deliveries to this staff member are held until then"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude 구독을 쓸 수 없어(대개 결제 연체) 이 턴이 끝났습니다. 결제를 확인하거나 터미널에서 /login 으로 다른 계정에 로그인하세요. 계정이 바뀌면 같은 대화로 다시 열어 이어 갑니다. 그때까지 이 팀장에게 가는 전달은 보류합니다"
           }
         }
       }

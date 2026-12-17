@@ -1,0 +1,124 @@
+// 0.2.14: 서버 Mac 의 저장 공간과 실행 엔진 고장을 지켜보다가, 일이 멈추기 전에 대표에게 알린다.
+//
+// 까닭(11-26 라이브): 디스크가 가득 차자 실행 엔진(herdr-core 0.1.18)이 터미널 기록기를 멈추고 되살리지 못했다. 모든 읽기·멈춤이 실패해
+// 팀장 27명이 '상태 확인 불가'로 묶였고, 대표는 원인을 알 길이 없었다. 점검표는 남은 공간을 보였지만 대표가 열어 봐야 알았다.
+//
+// 알리는 길: 본사(없으면 첫 프로젝트)에 '대표 할 일'을 하나 연다. 할 일은 이미 iPhone 알림(todo_created)과 앱의 할 일 목록으로 가므로
+// 앱·알림 중계를 바꾸지 않는다. 같은 일로는 할 일을 하나만 열고(서버를 다시 켜도), 나아지면 스스로 닫는다. Mac 알림도 한 번 띄운다.
+// 판정·전달은 바꾸지 않는다. 읽기만 하고 알리기만 한다.
+import type { Store } from "./store.ts";
+import type { DiskFacts } from "./doctor.ts";
+import { textRef, type ServerTextRef } from "../shared/server-text.ts";
+
+const GiB = 1024 ** 3;
+/** 이보다 적게 남으면 할 일을 연다. */
+export const DISK_LOW_BYTES = 10 * GiB;
+/** 이보다 적게 남으면 더 급한 할 일로 바꿔 다시 알린다. */
+export const DISK_CRITICAL_BYTES = 3 * GiB;
+/** 이보다 많이 돌아오면 닫는다(경계에서 열고 닫기를 되풀이하지 않게 여는 값보다 높다). */
+export const DISK_RECOVERED_BYTES = 15 * GiB;
+/** 엔진 고장 오류가 이만큼 멎으면 나았다고 보고 닫는다. */
+const ENGINE_RECOVERED_MS = 5 * 60_000;
+const STATE_KEY = "system_watch";
+
+export interface EngineFault { at: number; message: string }
+export interface SystemWatchOptions {
+  store: Store;
+  /** 지켜볼 저장 공간(IAMCEO 자료 폴더가 든 볼륨). */
+  home: string;
+  disk: (path: string) => DiskFacts | null;
+  engineFault: () => EngineFault | null;
+  notify: (title: string, body: string) => void;
+  now?: () => number;
+  /** 0 이면 타이머 없이 tick() 을 직접 부른다(시험). 기본 1분. */
+  intervalMs?: number;
+}
+interface Opened { todoId: string; since: string }
+interface WatchState { disk?: (Opened & { level: "low" | "critical" }) | null; engine?: Opened | null; engineClearSince?: number | null }
+
+export function formatFree(bytes: number): string {
+  return `${(bytes / GiB).toFixed(bytes < 10 * GiB ? 1 : 0)}GB`;
+}
+
+export class SystemWatch {
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly now: () => number;
+  constructor(private readonly options: SystemWatchOptions) { this.now = options.now ?? Date.now; }
+
+  start(): void {
+    const ms = this.options.intervalMs ?? 60_000;
+    if (ms <= 0 || this.timer) return;
+    this.timer = setInterval(() => this.tick(), ms);
+    this.timer.unref?.();
+    // 서버가 뜬 직후 한 번(가득 찬 채 다시 켜졌을 수 있다). 다른 시작 일을 막지 않게 조금 뒤에.
+    setTimeout(() => this.tick(), Math.min(ms, 15_000)).unref?.();
+  }
+  stop(): void { if (this.timer) clearInterval(this.timer); this.timer = null; }
+
+  tick(): void {
+    try {
+      const state = this.load();
+      const disk = this.options.disk(this.options.home);
+      if (disk) this.watchDisk(state, disk.freeBytes);
+      this.watchEngine(state, disk?.freeBytes ?? null);
+      this.save(state);
+    } catch (error) { console.warn("[system] 저장 공간·엔진 감시를 하지 못했습니다:", (error as Error).message); }
+  }
+
+  private watchDisk(state: WatchState, free: number): void {
+    const opened = state.disk ?? null;
+    if (opened && free >= DISK_RECOVERED_BYTES) {
+      this.close(opened.todoId, textRef("todo.closed.disk_recovered", { free: formatFree(free) }));
+      state.disk = null;
+      return;
+    }
+    const level = free < DISK_CRITICAL_BYTES ? "critical" : free < DISK_LOW_BYTES ? "low" : null;
+    if (!level) return;
+    // 이미 연 것과 같거나 더 급하지 않으면 그대로 둔다(대표가 할 일을 닫았어도 나아지기 전에는 다시 열지 않는다).
+    if (opened && (opened.level === level || opened.level === "critical")) return;
+    if (opened) this.close(opened.todoId, textRef("todo.closed.disk_escalated"), "dropped");
+    const params = { free: formatFree(free) };
+    const todo = this.open(textRef(level === "critical" ? "todo.disk_critical.title" : "todo.disk_low.title", params), textRef("todo.disk_low.detail", { ...params, recovered: formatFree(DISK_RECOVERED_BYTES) }));
+    if (!todo) return;
+    state.disk = { todoId: todo, since: new Date(this.now()).toISOString(), level };
+    console.warn(`[system] 저장 공간이 ${params.free} 남아 대표 할 일을 열었습니다(${level})`);
+  }
+
+  private watchEngine(state: WatchState, free: number | null): void {
+    const fault = this.options.engineFault();
+    const opened = state.engine ?? null;
+    if (fault) {
+      state.engineClearSince = null;
+      if (opened) return;
+      const todo = this.open(textRef("todo.engine_fault.title"), textRef("todo.engine_fault.detail", { free: free === null ? "?" : formatFree(free), error: fault.message.slice(0, 120) }));
+      if (!todo) return;
+      state.engine = { todoId: todo, since: new Date(this.now()).toISOString() };
+      console.warn(`[system] 실행 엔진 고장(${fault.message.slice(0, 80)})을 대표 할 일로 알렸습니다`);
+      return;
+    }
+    if (!opened) return;
+    state.engineClearSince ??= this.now();
+    if (this.now() - state.engineClearSince < ENGINE_RECOVERED_MS) return;
+    this.close(opened.todoId, textRef("todo.closed.engine_recovered"));
+    state.engine = null; state.engineClearSince = null;
+  }
+
+  /** 본사(없으면 첫 프로젝트)에 대표 할 일을 열고 Mac 에도 한 번 알린다. 연 할 일 ID. */
+  private open(title: ServerTextRef, detail: ServerTextRef): string | null {
+    const { store } = this.options;
+    const project = store.listProjects()[0];
+    if (!project) return null;
+    const todo = store.createTodo({ projectId: project.id, who: "시스템", title: store.renderText(title), detail: store.renderText(detail) });
+    try { this.options.notify(`IAMCEO · ${todo.title}`.slice(0, 60), todo.detail.slice(0, 200)); } catch { /* Mac 알림은 덤이다 */ }
+    return todo.id;
+  }
+  private close(todoId: string, reason: ServerTextRef, outcome: "done" | "dropped" = "done"): void {
+    const { store } = this.options;
+    try {
+      const todo = store.getTodo(todoId);
+      if (todo && !todo.done) store.closeTodo(todoId, { outcome, reason: store.renderText(reason), by: "시스템" });
+    } catch (error) { console.warn("[system] 할 일을 닫지 못했습니다:", (error as Error).message); }
+  }
+  private load(): WatchState { return this.options.store.loadApiRecovery<WatchState>(STATE_KEY) ?? {}; }
+  private save(state: WatchState): void { this.options.store.saveApiRecovery(STATE_KEY, state); }
+}

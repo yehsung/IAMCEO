@@ -319,6 +319,21 @@ describe("HookShadow: 지금 판정과 맞대어 세기만", () => {
     expect(snap.membersWithHooks).toBe(1);
     expect(t.logs).toEqual([]);
   });
+  test("0.2.14: 이 실행 동안 읽은 Stop 만 onTurnSucceeded 로 알린다(StopFailure·시작 전 기록·다른 사건은 아니다)", () => {
+    const t = shadow(); t.begin();
+    const seen: Array<[string, number]> = [];
+    t.s.onTurnSucceeded((memberId, at) => seen.push([memberId, at]));
+    appendFileSync(t.file, JSON.stringify({ v: 1, at: t.now - 60_000, event: "Stop", sessionId: "sess-1" }) + "\n"); // 이 실행 전
+    t.write("StopFailure", { error: "rate_limit" });
+    t.write("UserPromptSubmit", { markers: [] });
+    t.s.tick();
+    expect(seen).toEqual([]);
+    t.advance(1000); t.write("Stop");
+    t.s.tick();
+    expect(seen).toEqual([["m_one", t.now]]);
+    t.s.tick(); // 같은 기록을 두 번 알리지 않는다
+    expect(seen).toHaveLength(1);
+  });
   test("훅이 없는 쪽·지금 판정이 없는 쪽을 각각 불일치로 센다", () => {
     const t = shadow(); t.begin();
     t.write("SessionStart", { source: "resume" });
@@ -542,7 +557,8 @@ describe("CoreRunner 연결", () => {
     expect(snap.categories.session.matched).toBeGreaterThanOrEqual(3);
     // 판정 쪽 사건 모양은 비교가 없을 때와 같다(비교는 사건을 더하거나 바꾸지 않는다).
     // subagents(0.2.7): 서브에이전트 수의 관측. status 처럼 관측마다(바뀔 때) 나는 사건이라 훅과 무관하다.
-    expect(events.map(e => e.type).filter(type => !["status", "input_ready", "context_usage", "subagents"].includes(type))).toEqual(["pane", "session", "turn_end"]);
+    // hook_turn_ok(0.2.14): 성공한 턴 끝 훅(Stop)을 알리는 사건만 더해진다(한도 풀림 근거). 다른 사건은 바꾸지 않는다.
+    expect(events.map(e => e.type).filter(type => !["status", "input_ready", "context_usage", "subagents"].includes(type))).toEqual(["pane", "session", "turn_end", "hook_turn_ok"]);
     await runner.shutdown();
     expect(existsSync(join(eventsDir, HOOK_COMPARE_FILE))).toBe(true);
   });

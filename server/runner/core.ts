@@ -21,7 +21,7 @@ import { geminiHasModelResponse, geminiPromptTokens, geminiTranscriptPath, gemin
 import { geminiTurnErrorText } from "../gemini-errors.ts";
 import { geminiInjectDir } from "./gemini-inject.ts";
 import { validWindow } from "./context.ts";
-import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, claudeHookTurn, readClaudeTurn, type ClaudeHookTurnState, type ClaudeTurnCursor, type ClaudeTurnError } from "./claude-turn.ts";
+import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, CLAUDE_SUBSCRIPTION_ERROR, claudeHookTurn, readClaudeTurn, type ClaudeHookTurnState, type ClaudeTurnCursor, type ClaudeTurnError } from "./claude-turn.ts";
 import { defaultClaudeHome, findSessionFile } from "./session-files.ts";
 import { readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type CodexSubagentState, type SubagentReading } from "./subagents.ts";
 import { CoreError, coreRpc, coreSocketPath, type CoreHello, type CoreTerminal } from "./core-client.ts";
@@ -188,6 +188,9 @@ const CLAUDE_LAUNCH_SETTLE_MS = 10_000;
 const CLAUDE_LAUNCH_SLOT_WAIT_MS = 20_000;
 const REQUIRED_METHODS = ["terminal.run", "terminal.list", "terminal.get", "terminal.read", "terminal.send", "terminal.interrupt", "terminal.kill"];
 /** herdr-core actually sends permission, question and auth; the other words are legacy. */
+/** 0.2.14: 엔진 전체가 고장 난 오류 글(터미널 기록기 멈춤·디스크 가득). 한 터미널의 오류가 아니라 모든 터미널이 함께 실패한다. */
+const ENGINE_FAULT = /registry writer stopped|cannot save terminals|no space left on device|ENOSPC/i;
+const ENGINE_FAULT_FRESH_MS = 5 * 60_000;
 const BLOCKED_KINDS: Record<string, "permission" | "selection" | "setup"> = { permission: "permission", selection: "selection", setup: "setup", question: "selection", auth: "setup" };
 const SILENT_SETTLE_MS = 750;
 const unsupported = (detail: string): Extract<SendResult, { ok: false }> => ({ ok: false, reason: "error", retryable: false, deliveryEffect: "not_written", detail });
@@ -419,6 +422,11 @@ export class CoreRunner implements FullRunner {
     this.hookEvents = options.contextHome && (options.hookEvents ?? process.env.IAMCEO_HOOK_EVENTS !== "0") ? hookEventsDir(options.contextHome) : null;
     this.geminiHookEvents = options.contextHome && (options.hookEvents ?? process.env.IAMCEO_HOOK_EVENTS !== "0") ? geminiHookEventsDir(options.contextHome) : null;
     this.hookShadow = deps.hookShadow === false ? null : deps.hookShadow ?? (this.hookEvents ? new HookShadow({ eventsDir: this.hookEvents }) : null);
+    // 0.2.14: 성공한 턴 끝 훅(Stop)을 서버에 알린다(한도가 풀렸다는 근거). 지금 이 서버가 맡은 Claude 터미널의 것만.
+    this.hookShadow?.onTurnSucceeded((memberId, at) => {
+      const track = this.tracks.get(memberId);
+      if (track && providerFor(track.member) === "claude") this.emit({ ...this.observation(track), type: "hook_turn_ok", memberId, at });
+    });
   }
   /** Scope cancellation to this attempt; a late read must never initiate another input. */
   withSignal<T>(signal: AbortSignal, waiting: (stage: string) => void, action: () => Promise<T>, deadline: number): Promise<T> {
@@ -454,7 +462,21 @@ export class CoreRunner implements FullRunner {
     // Let coreRpc destroy its socket before releasing the runner's input lock.
     // Racing a live socket against abort could otherwise allow a late connect
     // to write after a manual lease had been admitted. Non-pump input is unchanged.
-    return coreRpc<T>(this.socketPath, method, params, timeoutMs);
+    return coreRpc<T>(this.socketPath, method, params, timeoutMs).catch((error: unknown) => {
+      // 0.2.14: 엔진 전체가 고장 난 오류를 기억한다(engineFault). 11-26 라이브: 디스크가 가득 차자 herdr-core 0.1.18 이 터미널 기록기를 멈추고
+      // 되살리지 못해 모든 읽기·멈춤이 'cannot save terminals: registry writer stopped' 로 실패했다. IAMCEO 는 27명을 '상태 확인 불가'로만 보였다.
+      if (error instanceof Error && ENGINE_FAULT.test(error.message)) this.lastEngineFault = { at: Date.now(), method, message: error.message.slice(0, 200) };
+      throw error;
+    });
+  }
+  private lastEngineFault: { at: number; method: string; message: string } | null = null;
+  /**
+   * 0.2.14: 최근(ENGINE_FAULT_FRESH_MS 안) 엔진 전체 고장 오류를 받았으면 그 내용. 엔진을 다시 시작해 오류가 멎으면 그 시간이 지나 null 이 된다.
+   * 서버 감시(SystemWatch)가 대표에게 알린다. 판정·전달은 바꾸지 않는다.
+   */
+  engineFault(now = Date.now()): { at: number; method: string; message: string } | null {
+    const fault = this.lastEngineFault;
+    return fault && now - fault.at < ENGINE_FAULT_FRESH_MS ? fault : null;
   }
   async available(): Promise<{ ok: boolean; detail?: string }> {
     try {
@@ -1831,7 +1853,7 @@ export class CoreRunner implements FullRunner {
         ...(quiet.kind === "error" ? {} : { reason: quiet.kind === "login" ? CLAUDE_LOGIN_REASON : CLAUDE_BACKGROUND_REASON }), turn: null, ...(measuredTurn !== null ? { contextTurn: measuredTurn } : {}) });
     }
     const key = `${track.member.id}:${track.member.sessionGeneration ?? -1}:${terminal.address}`;
-    if (quiet.kind === "login") this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true, text: textRef("activity.claude_login_required"), eventKey: `claude_login_required:${key}:${quiet.runId}` });
+    if (quiet.kind === "login") this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true, text: textRef(quiet.error?.error === CLAUDE_SUBSCRIPTION_ERROR ? "activity.claude_subscription_unavailable" : "activity.claude_login_required"), eventKey: `claude_login_required:${key}:${quiet.runId}` });
     else if (quiet.kind === "background") this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true, text: textRef("activity.claude_background_left"), eventKey: `claude_background_left:${key}:${terminal.turn ?? 0}` });
   }
   /**
@@ -2623,7 +2645,7 @@ export class CoreRunner implements FullRunner {
       }
     } finally { release(); }
   }
-  async usageLimitSnapshot(member: RunnerMember): Promise<{ menu: ReturnType<typeof usageLimitMenu>; state: string | null }> {
+  async usageLimitSnapshot(member: RunnerMember): Promise<{ menu: ReturnType<typeof usageLimitMenu>; state: string | null; quiet?: boolean }> {
     const track = this.tracks.get(member.id);
     if (!track) throw new CoreError("not_found", "No owned terminal");
     this.assertMember(track, member);
@@ -2633,7 +2655,9 @@ export class CoreRunner implements FullRunner {
     this.validateTrack(track);
     if (track.terminal.state !== "live" || epoch !== track.epoch || !this.sameIdentity(identity, this.identity(track))) throw new CoreError("conflict", "Terminal changed while reading usage menu");
     const state = track.terminal.status?.state ?? null;
-    return { menu: state === "working" || !screenWordingKnown(providerFor(member)) ? null : usageLimitMenu(screen.text), state };
+    // 0.2.14 quiet: core 는 working 이지만 Claude 는 입력칸 앞에 있다(뒤 작업만 남았다, claudeQuietScreen). 일하는 중이 아니므로 한도가 풀렸다는 근거가 아니다.
+    const quiet = state === "working" && providerFor(member) === "claude" && !!claudeQuietScreen(screen.text);
+    return { menu: state === "working" || !screenWordingKnown(providerFor(member)) ? null : usageLimitMenu(screen.text), state, ...(quiet ? { quiet } : {}) };
   }
   async dismissUsageLimit(member: RunnerMember, fingerprint: string): Promise<{ ok: boolean; note?: string }> {
     let release: () => void;
@@ -2662,6 +2686,21 @@ export class CoreRunner implements FullRunner {
       return { ok: false, note: "창을 닫지 못했습니다" };
     } catch { return { ok: false, note: "창을 닫지 못했습니다" }; }
     finally { release(); }
+  }
+  /**
+   * 0.2.14: 상태를 한 번도 알리지 않은 Claude 가 화면에는 빈 입력칸을 그려 두었는가(준비는 됐는데 보고만 없다). 시작 지연(start_not_ready)을
+   * 스스로 다시 열어 풀어도 되는 모양인지 가린다. 세션을 불러오는 중(Resuming…)·창·글이 든 입력칸이면 false. 읽지 못해도 false.
+   */
+  async startQuietComposer(member: RunnerMember): Promise<boolean> {
+    const track = this.tracks.get(member.id);
+    if (!track || providerFor(track.member) !== "claude" || this.manualLease(member.id)) return false;
+    try {
+      this.assertMember(track, member);
+      await this.refresh(track);
+      if (track.terminal.state !== "live" || track.terminal.status?.state || (track.terminal.turn ?? 0) > 0) return false;
+      const screen = await this.call<{ text: string }>("terminal.read", { terminal: track.terminal.address, lines: 0 });
+      return composerDraft("claude", screen.text) === "";
+    } catch { return false; }
   }
   async approval(member: RunnerMember): Promise<ApprovalPrompt | null> {
     const track = this.tracks.get(member.id);

@@ -199,7 +199,8 @@ export interface ApiRecoveryOptions {
   /** 대화의 시스템 글(+Mac 알림). 0.2.6 Y: 서버가 정한 글은 코드로 넘겨 보고 언어로 그리게 한다. */
   notify: (projectId: string, text: string | ServerTextRef, alertOwner?: boolean) => void;
   pump: (memberId: string) => void | Promise<void>;
-  inspect: (member: Member) => Promise<{ menu: UsageMenu | null; state: string | null }>;
+  /** quiet: CLI 는 working 으로 알리지만 입력칸 앞에 있다(Claude 뒤 작업만 남음). 일하는 중으로 보지 않는다. */
+  inspect: (member: Member) => Promise<{ menu: UsageMenu | null; state: string | null; quiet?: boolean }>;
   dismiss: (member: Member, fingerprint: string) => Promise<{ ok: boolean; note?: string }>;
   /**
    * 카드의 모델 선택지(`model:<값>`): 그 CLI 의 모델 목록에서 카드의 팀장들이 한도에 걸린 모델과 이 카드에서 이미 걸린 모델(blocked)을 뺀 것.
@@ -680,6 +681,10 @@ export class ApiRecovery {
           // 기다리는 사이 이 직원의 보류가 풀렸다(모델을 바꿔 이어 열었다: releaseMember). 이어가기를 또 넣지 않는다.
           if (!group.members.includes(limited)) continue;
           limited.fingerprint ??= snapshot.menu?.fingerprint ?? null;
+          // 0.2.14: 한도 메뉴가 없고 CLI 가 일하는 중이다. 한도에 막힌 CLI 는 일하지 않는다: 대표가 터미널에서 직접 이어 갔거나(계정을 바꿨다)
+          // 스스로 풀렸다. 이어가기를 넣지 않고 카드에서 놓아준다(12-17 라이브: 일하는 중인 팀장에 '창을 닫지 못했습니다'만 되풀이돼 카드가 남았다).
+          const quiet = "quiet" in snapshot && snapshot.quiet === true;
+          if (!snapshot.menu && snapshot.state === "working" && !quiet && !limited.dismissStarted) { group.members = group.members.filter(m => m !== limited); this.clearUsage(member, snapshot.state); continue; }
           if (limited.fingerprint) {
             if (!snapshot.menu && !limited.dismissStarted) { group.members = group.members.filter(m => m !== limited); this.clearUsage(member, snapshot.state); continue; }
             if (snapshot.menu) {
@@ -688,8 +693,8 @@ export class ApiRecovery {
               this.save();
               const result = await this.options.dismiss(member, limited.fingerprint);
               if (!result.ok) { limited.dismissStarted = false; limited.failure = result.note ?? "창을 닫지 못했습니다"; continue; }
-            } else if (snapshot.state === "blocked" || snapshot.state === "working") { limited.failure = "창을 닫지 못했습니다"; continue; }
-          } else if (snapshot.state === "blocked" || snapshot.state === "working") { limited.failure = "창을 닫지 못했습니다"; continue; }
+            } else if (snapshot.state === "blocked" || (snapshot.state === "working" && !quiet)) { limited.failure = "창을 닫지 못했습니다"; continue; }
+          } else if (snapshot.state === "blocked" || (snapshot.state === "working" && !quiet)) { limited.failure = "창을 닫지 못했습니다"; continue; }
           if (this.closed) break;
           if (!group.members.includes(limited)) continue;
           this.transaction(() => {
@@ -708,6 +713,17 @@ export class ApiRecovery {
       this.save();
       return this.options.store.requireDecision(decisionId);
     } finally { this.resuming.delete(group.cli); }
+  }
+  /**
+   * 0.2.14: Claude 훅이 이 팀장의 턴을 성공으로 끝냈다고 남겼다(at: 훅 기록 시각). 그 턴이 한도에 걸린 뒤의 것이면 한도가 풀렸다는 증거다:
+   * 서버가 끝을 모르는 턴(대표가 터미널에 직접 친 턴, 뒤 작업을 남긴 턴)이라도 놓아준다(completed 와 같다). 놓아줬으면 true.
+   * 12-17 라이브: 계정을 바꾼 뒤 대표가 직접 이어 가 새 계정으로 일하는데도 카드가 남고 전달이 보류됐다(뒤 작업을 남긴 턴 끝은 서버가 몰랐다).
+   */
+  turnSucceeded(memberId: string, at: number): boolean {
+    const after = (limited: Limited) => { const since = Date.parse(limited.limitedAt ?? ""); return Number.isFinite(since) && at > since; };
+    if (!this.state.limits.some(g => g.members.some(m => m.memberId === memberId && after(m)))) return false;
+    this.transaction(() => this.completed(memberId));
+    return true;
   }
   /**
    * 성공한 턴은 연결도 한도도 풀렸다는 증거다. 서버가 이어가기를 넣지 않았어도(대표가 터미널에서 직접 풀었어도) 그 직원을 놓아준다.

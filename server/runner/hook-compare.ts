@@ -128,6 +128,7 @@ export class HookShadow {
   private readonly loggedAt = new Map<string, number>();
   private readonly suppressed = new Map<string, number>();
   private stopped = false;
+  private turnOk: ((memberId: string, at: number) => void) | null = null;
 
   constructor(private readonly options: HookShadowOptions) {
     this.now = options.now ?? Date.now;
@@ -143,6 +144,12 @@ export class HookShadow {
       this.timer.unref?.();
     }
   }
+
+  /**
+   * 0.2.14: 이 서버 실행 동안 읽은 Stop(성공한 턴 끝) 훅 기록을 알린다. 맞대기와 따로, 읽는 즉시 한 번씩 부른다.
+   * 이 비교기의 다른 셈은 여전히 판정을 바꾸지 않는다. 이것을 쓰는 쪽(한도 풀림 근거)이 정한다.
+   */
+  onTurnSucceeded(callback: (memberId: string, at: number) => void): void { this.turnOk = callback; }
 
   /** 보내기가 전송 영수증과 함께 성공했다(지금 판정: 받았다). Claude 팀장만 센다. */
   sent(memberId: string, cli: CliProvider, info: { sessionId: string | null; text: string }): void {
@@ -257,6 +264,7 @@ export class HookShadow {
     if (record.event === "SessionStart" && record.source === "clear" && record.sessionId) m.cleared.add(record.sessionId);
     // 이 서버 실행 전에 남은 기록은 '훅이 켜져 있다'와 /clear 이력으로만 쓴다.
     if (record.at < this.startedAt) return;
+    if (record.event === "Stop" && this.turnOk) { try { this.turnOk(memberId, record.at); } catch { /* 쓰는 쪽의 실패는 비교를 멈추지 않는다 */ } }
     if (record.event === "SessionStart" && record.source === "clear") {
       this.clears.count++; this.clears.lastAt = new Date(record.at).toISOString(); this.dirty = true;
       this.log(`[hooks] ${memberId}: 터미널에서 /clear 로 새 대화가 시작됐습니다(세션 ID 바뀜). 서버는 이전 세션 ID 를 그대로 씁니다(기록만 하고 판정은 바꾸지 않음)`);

@@ -85,6 +85,30 @@ describe("다른 계정으로 로그인한 뒤", () => {
     expect(t.store.listDeliveries(t.project.id).filter(d => d.memberId === w.id && /설정 변경|같은 세션을 새 설정으로/.test(d.text))).toEqual([]);
   }, 60_000);
 
+  test("0.2.14: 계정이 바뀔 때 한도로 멈춘 팀장이 일하는 중이면(대표가 직접 친 턴) 그 자리의 재시도를 다 써도 포기하지 않고, 쉬는 중이 되면 새 계정으로 다시 연다", async () => {
+    const t = await setup({ timings: { accountReopenRetryMs: 20 } });
+    const w = await worker(t, "모바일 개발", "mobile");
+    await t.orch.assign(t.project.id, w.handle, { text: "앱 고치기 한도일" });
+    await t.waitFor("한도 보류", () => t.orch.apiRecovery.usageLimited(w.id) && t.member(w.id).status === "error");
+    const runsBefore = t.runs(w.id).length;
+    t.core.typeDirectly(w.id, "대표가 직접 친 글 @fake:hold");
+    await t.waitFor("일하는 중", () => t.core.held(w.id) && t.member(w.id).status === "working");
+
+    const result = await t.orch.cliLoggedIn("claude", "new-account", "old-account");
+    expect(result.reopenedNow).toBe(1);
+    await t.orch.accountReopening;
+    expect(t.runs(w.id)).toHaveLength(runsBefore); // 일하는 중이라 그 자리에서는 열지 못했다
+    // 그 턴이 옛 계정의 한도로 다시 끝났다(뒤 작업 알림으로 Claude 가 스스로 연 턴과 같은 모양).
+    t.core.release(w.id, { error: LIMIT });
+    await t.waitFor("쉬는 중이 되자 다시 열림", () => t.runs(w.id).length === runsBefore + 1, 20_000);
+    expect(t.runs(w.id).at(-1)!.resumeFlag).toBe(w.sessionId);
+    const resumed = await t.waitFor("이어가기 턴", () => t.turns(w.id).find(x => x.prompt.includes(ACCOUNT_LEAD) && x.outcome === "done"));
+    expect(resumed.prompt).toContain(USAGE_ACCOUNT_RESUME_TEXT);
+    await t.idle(w.id);
+    expect(t.orch.apiRecovery.usageLimited(w.id)).toBe(false);
+    expect(t.store.getAppliedConfig(w.id)?.account).toBe(1);
+  }, 60_000);
+
   test("쉬는 팀장은 곧바로, 일하는 팀장은 턴이 끝난 뒤 같은 대화를 새 계정으로 다시 연다. 같은 계정을 다시 로그인하면 다시 열지 않는다", async () => {
     const t = await setup();
     const idle = await worker(t, "문서 정리", "docs");

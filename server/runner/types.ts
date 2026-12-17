@@ -195,6 +195,11 @@ export type RunnerEvent = RunnerObservation & (
    */
   | { type: "subagents"; memberId: string; quality: "exact" | "estimated" | "unknown"; count: number | null }
   | { type: "compacted"; memberId: string }
+  /**
+   * 0.2.14: Claude 훅이 턴을 성공으로 끝냈다고 남겼다(Stop). at 은 훅 기록의 시각(ms). 서버의 턴 끝(turn_end)과 짝짓지 않는다:
+   * 대표가 터미널에 직접 친 턴·뒤 작업 알림으로 Claude 가 스스로 연 턴처럼 서버가 끝을 모르는 턴도 든다. 한도가 풀렸다는 근거로만 쓴다.
+   */
+  | { type: "hook_turn_ok"; memberId: string; at: number }
   | { type: "pane"; memberId: string; paneId: string }
   /**
    * Antigravity CLI 만: 이 터미널의 agy 가 실제로 든 모드(상태줄 입력의 cycle_mode, gemini-status.ts). 띄운 뒤 자리 잡은 값이 바뀔 때만 낸다.

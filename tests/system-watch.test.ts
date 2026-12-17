@@ -1,0 +1,78 @@
+// 0.2.14 SystemWatch: 저장 공간이 줄거나 실행 엔진이 고장 나면 본사에 대표 할 일을 하나만 열고(서버를 다시 켜도), 나아지면 스스로 닫는다.
+import { afterEach, describe, expect, test } from "bun:test";
+import { Bus } from "../server/bus.ts";
+import { openDb } from "../server/db.ts";
+import { Store } from "../server/store.ts";
+import { DISK_CRITICAL_BYTES, DISK_LOW_BYTES, DISK_RECOVERED_BYTES, SystemWatch, type EngineFault } from "../server/system-watch.ts";
+
+const closers: (() => void)[] = [];
+afterEach(() => { for (const close of closers.splice(0)) close(); });
+
+function fixture() {
+  const db = openDb(":memory:"); closers.push(() => db.close());
+  const store = new Store(db, new Bus());
+  const other = store.createProject({ name: "check", cwd: "/private/tmp/fake-check" });
+  let free = 50 * 1024 ** 3, fault: EngineFault | null = null, now = Date.parse("2026-12-18T00:00:00Z");
+  const notices: string[] = [];
+  const make = () => new SystemWatch({ store, home: "/fake", disk: () => ({ freeBytes: free, totalBytes: 500 * 1024 ** 3 }), engineFault: () => fault,
+    notify: (title) => notices.push(title), now: () => now, intervalMs: 0 });
+  let watch = make();
+  const todos = () => store.listProjects().flatMap(p => store.listTodos(p.id));
+  return { store, other, notices, todos, get watch() { return watch; }, restart() { watch = make(); },
+    set free(v: number) { free = v; }, set fault(v: EngineFault | null) { fault = v; }, advance(ms: number) { now += ms; } };
+}
+
+describe("SystemWatch", () => {
+  test("저장 공간: 줄면 본사에 할 일 하나(다시 켜도 하나), 더 줄면 급한 할 일로 바꾸고, 돌아오면 닫는다", () => {
+    const f = fixture();
+    f.watch.tick();
+    expect(f.todos()).toEqual([]);
+    f.free = DISK_LOW_BYTES - 1;
+    f.watch.tick(); f.watch.tick(); f.restart(); f.watch.tick();
+    const open = f.todos().filter(t => !t.done);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ who: "시스템", projectId: f.store.listProjects()[0]!.id });
+    expect(open[0]!.title).toContain("저장 공간이");
+    expect(f.notices).toHaveLength(1);
+    f.free = DISK_CRITICAL_BYTES - 1;
+    f.watch.tick(); f.watch.tick();
+    const urgent = f.todos().filter(t => !t.done);
+    expect(urgent).toHaveLength(1);
+    expect(urgent[0]!.title).toContain("곧 팀장들이 멈출 수 있습니다");
+    expect(f.todos().find(t => t.id === open[0]!.id)).toMatchObject({ done: true, outcome: "dropped" });
+    expect(f.notices).toHaveLength(2);
+    // 경계 사이(열 때보다 많고 닫을 때보다 적다)에서는 그대로다.
+    f.free = DISK_LOW_BYTES + 1;
+    f.watch.tick();
+    expect(f.todos().filter(t => !t.done)).toHaveLength(1);
+    f.free = DISK_RECOVERED_BYTES + 1;
+    f.watch.tick();
+    expect(f.todos().filter(t => !t.done)).toEqual([]);
+    expect(f.todos().find(t => t.id === urgent[0]!.id)).toMatchObject({ done: true, outcome: "done" });
+  });
+
+  test("대표가 할 일을 닫았으면 나아지기 전에는 같은 수준으로 다시 열지 않는다", () => {
+    const f = fixture();
+    f.free = DISK_LOW_BYTES - 1;
+    f.watch.tick();
+    const todo = f.todos()[0]!;
+    f.store.closeTodo(todo.id, { outcome: "done", reason: null, by: "대표" });
+    f.watch.tick(); f.restart(); f.watch.tick();
+    expect(f.todos().filter(t => !t.done)).toEqual([]);
+  });
+
+  test("실행 엔진 고장: 오류가 나면 할 일 하나, 오류가 5분 넘게 멎으면 닫는다", () => {
+    const f = fixture();
+    f.fault = { at: 1, message: "terminal.read: cannot save terminals: registry writer stopped" };
+    f.watch.tick(); f.watch.tick();
+    const open = f.todos().filter(t => !t.done);
+    expect(open).toHaveLength(1);
+    expect(open[0]!.title).toContain("실행 엔진");
+    expect(open[0]!.detail).toContain("registry writer stopped");
+    f.fault = null;
+    f.watch.tick(); f.advance(4 * 60_000); f.watch.tick();
+    expect(f.todos().filter(t => !t.done)).toHaveLength(1);
+    f.advance(2 * 60_000); f.watch.tick();
+    expect(f.todos().filter(t => !t.done)).toEqual([]);
+  });
+});

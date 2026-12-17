@@ -95,6 +95,8 @@ import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type P
 export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/member.ts";
 import { conductorHandle, conductorName, DEFAULT_NAMES } from "./text.ts";
 import { mustRender, sinceParam, textRef, type ServerTextRef } from "../shared/server-text.ts";
+import { SystemWatch } from "./system-watch.ts";
+import { probeDisk } from "./doctor.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 
@@ -139,6 +141,8 @@ export interface OrchestratorTimings extends RestartWakePacing {
   configRetryMs: number;
   /** 0.2.8: 로그인 뒤 멈춘 팀장을 그 자리에서 다시 열지 못했을 때 다시 해 보는 간격. 없으면 30초. */
   accountReopenRetryMs?: number;
+  /** 0.2.14: 저장 공간·엔진 고장 감시 간격(기본 1분). 0 이면 감시하지 않는다(시험). */
+  systemWatchMs?: number;
   /** 0.2.12: 한도 카드의 이어가기가 바뀐 계정을 찾았을 때 다시 열기를 기다리는 가장 긴 시간. 없으면 ACCOUNT_RESUME_WAIT_MS. */
   accountResumeWaitMs?: number;
   /** 0.2.13: 턴 끝 측정 뒤 쉬는 때 압축을 판단하기까지(상태가 쉬는 중으로 바뀌기를 기다린다). 없으면 3초. */
@@ -287,6 +291,8 @@ type CliAccountEpochs = Record<CliAccountCli, CliAccountEpoch>;
 type AccountReopen = "usage" | "login";
 /** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. */
 function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root"; }
+/** 0.2.14: 시작 지연(start_not_ready)으로 스스로 다시 여는 것은 한 팀장에 이 시간 안에 한 번. */
+const START_RETRY_WINDOW_MS = 30 * 60_000;
 /** 그 자리에서 다시 열기를 해 보는 횟수(간격 timings.accountReopenRetryMs, 기본 30초). */
 const ACCOUNT_REOPEN_TRIES = 6;
 /** 0.2.12: 한도 카드의 이어가기가 IAMCEO 밖에서 바뀐 계정을 찾았을 때, 같은 대화를 새 계정으로 다시 여는 것을 앱의 답이 기다리는 가장 긴 시간. */
@@ -342,6 +348,11 @@ interface Runtime {
   holdUntil: number;
   /** 새 설정으로 다시 열기를 포기한 설정. 설정이 또 바뀌면 다시 시도한다. */
   configGaveUp: string | null;
+  /**
+   * 0.2.14: 계정이 바뀌어 지금 다시 열려던 팀장(한도·로그인 오류로 멈춤)이 일하는 중(뒤 작업 포함)이라 그 자리의 재시도로 열지 못했다.
+   * 쉬는 중이 되면(onStatus idle) 한 번 더 연다(reopenForAccount 가 아직 그 까닭이 남았는지 다시 본다). 메모리에만 있다.
+   */
+  accountReopenWanted?: AccountReopen | null;
   /**
    * Gemini(Antigravity CLI): 권한 auto 로 띄운 실행이 auto 로 뜨지 않았다(상태줄의 cycle_mode 가 default). 다음 띄우기부터 auto 를 대신하는 모드
    * (accept-edits + 터미널 샌드박스, gemini-inject.ts)로 띄운다. 메모리에만 있다: 서버를 다시 켜면 auto 를 다시 해 본다.
@@ -608,6 +619,8 @@ export class Orchestrator implements OrchestratorApi {
   /** 보관 전에 넘겨받은 칸을 끝내는 중인 프로젝트. 전달은 보관된 것처럼 멈춘다. */
   private archiving = new Set<string>();
   private healthTimer: ReturnType<typeof setInterval> | null = null;
+  /** 0.2.14: 저장 공간·실행 엔진 고장 감시(server/system-watch.ts). startTick 이 띄운다. */
+  private systemWatch: SystemWatch | null = null;
   private healthProbe: Promise<void> | null = null;
   private healthKnown: Promise<void> | null = null;
   private recovering = false;
@@ -2044,6 +2057,14 @@ export class Orchestrator implements OrchestratorApi {
     this.tick.unref?.();
     this.healthTimer = setInterval(() => void this.refreshConnection().catch((e) => console.warn("실행기 상태 확인 실패:", (e as Error).message)), this.timings.healthMs);
     this.healthTimer.unref?.();
+    // 시험(bun test)에서는 이 Mac 의 실제 디스크를 보고 할 일을 열지 않게 끈다(시험은 SystemWatch 를 직접 부른다).
+    const watchMs = this.timings.systemWatchMs ?? (process.env.NODE_ENV === "test" ? 0 : 60_000);
+    if (watchMs > 0) {
+      this.systemWatch = new SystemWatch({ store: this.store, home: this.config.home, disk: probeDisk,
+        engineFault: () => { const core = this.runners.get("core"); return core instanceof CoreRunner ? core.engineFault() : null; },
+        notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs });
+      this.systemWatch.start();
+    }
   }
 
   /** 전역 실행기가 지금 쓸 수 있는지 다시 본다. 달라졌으면 화면에 알리고, 돌아왔으면 보류된 것을 민다. 겹쳐 불러도 한 번만 묻는다. */
@@ -2223,6 +2244,7 @@ export class Orchestrator implements OrchestratorApi {
     await Promise.all([...this.eventQueues.values()]);
     if (this.tick) clearInterval(this.tick);
     if (this.healthTimer) clearInterval(this.healthTimer);
+    this.systemWatch?.stop();
     this.geminiModels?.stop();
     this.geminiQuota?.stop();
     if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
@@ -5056,11 +5078,14 @@ export class Orchestrator implements OrchestratorApi {
     // 펌프가 막 돌거나 입력칸에 글이 있거나 엔진이 잠깐 끊겨 못 열면 간격을 두고 다시 해 본다(그 사이 풀렸으면 reopenForAccount 가 그냥 지나간다).
     const reopen = async (member: Member, why: AccountReopen) => {
       for (let attempt = 0; attempt < ACCOUNT_REOPEN_TRIES && !this.closed; attempt++) {
-        try { await this.reopenForAccount(member.id, why); return; }
+        try { await this.reopenForAccount(member.id, why); this.runtime(member.id).accountReopenWanted = null; return; }
         catch (e) {
           const retryable = (e instanceof ApiError && e.status === 409) || (e instanceof CoreError && ["timeout", "down", "closed", "unavailable", "busy", "input_busy"].includes(e.kind));
           console.warn(`${member.name}: 새 계정으로 다시 열지 못했습니다(${why}, ${attempt + 1}번째):`, (e as Error).message);
           if (!retryable) return;
+          // 0.2.14: 그 자리의 재시도를 다 써도 포기하지 않는다. 일하는 중(뒤 작업이 도는 Claude 는 몇 시간일 수 있다)이면 쉬는 중이 될 때 다시 연다
+          // (12-17 라이브: 한도로 멈춘 두 팀장이 뒤 작업 때문에 3분 안에 열리지 못해 옛 계정·한도 보류로 남았다).
+          if (attempt === ACCOUNT_REOPEN_TRIES - 1) { this.runtime(member.id).accountReopenWanted = why; return; }
           await Bun.sleep(this.timings.accountReopenRetryMs ?? 30_000);
         }
       }
@@ -5144,6 +5169,31 @@ export class Orchestrator implements OrchestratorApi {
       }
     }
     return this.apiRecovery.resumeUsage(card.id);
+  }
+
+  /**
+   * 0.2.14: 계정 바뀜으로 다시 열려다 일하는 중이라 미룬 팀장이 쉬는 중이 됐다. 한 번 다시 연다(다른 다시 열기와 겹치지 않게 accountReopening 뒤에 줄 선다).
+   * 또 일하는 중·입력칸 글로 못 열면 다음 쉬는 중을 기다린다. 열 까닭이 사라졌으면(한도가 풀렸다·막힘이 풀렸다) reopenForAccount 가 그냥 지나간다.
+   */
+  private reopenWanted(memberId: string, why: AccountReopen): void {
+    const rt = this.runtime(memberId);
+    rt.accountReopenWanted = null;
+    const run = async () => {
+      // 턴 끝 처리(onTurnEnd)가 아직 도는 사이에 왔을 수 있다: 일하는 중이 아닌 동안 간격을 두고 몇 번 해 본다. 다시 일하기 시작하면 다음 쉬는 때를 기다린다.
+      for (let attempt = 0; attempt < ACCOUNT_REOPEN_TRIES; attempt++) {
+        if (this.closed || this.recovering) { rt.accountReopenWanted = why; return; }
+        try { await this.reopenForAccount(memberId, why); break; }
+        catch (e) {
+          const retryable = (e instanceof ApiError && e.status === 409) || (e instanceof CoreError && ["timeout", "down", "closed", "unavailable", "busy", "input_busy"].includes(e.kind));
+          console.warn(`${this.store.getMember(memberId)?.name ?? memberId}: 일이 끝나 새 계정으로 다시 열려 했으나 못 했습니다(${why}, ${attempt + 1}번째):`, (e as Error).message);
+          if (!retryable) break;
+          if (this.store.getMember(memberId)?.status === "working" || attempt === ACCOUNT_REOPEN_TRIES - 1) { rt.accountReopenWanted = why; break; }
+          await Bun.sleep(this.timings.accountReopenRetryMs ?? 30_000);
+        }
+      }
+      void this.pump(memberId);
+    };
+    this.accountReopening = this.accountReopening.then(run, run);
   }
 
   /** 한도·로그인 오류로 멈춘 팀장을 같은 대화로 다시 연다(새로 로그인한 계정을 읽는다). 멈춘 일이 있었으면 이어가기 글을 넣는다. */
@@ -5858,6 +5908,10 @@ export class Orchestrator implements OrchestratorApi {
       this.store.saveExecutionJournal({ ...run, turn: e.turn ?? run.turn, phase: "running", startedAt: run.startedAt ?? at, lastProgressAt: at, updatedAt: at });
     }
     switch (e.type) {
+      case "hook_turn_ok":
+        // 0.2.14: 한도에 걸린 뒤 성공한 턴(훅)이 있으면 한도 보류를 푼다. 나머지 판정은 바꾸지 않는다.
+        if (this.apiRecovery.turnSucceeded(member.id, e.at)) void this.pump(member.id);
+        return;
       case "input_ready":
         // 검토 지적 6: 입력칸이 빈 것이 보였다. 압축 글 상태 줄은 더 맞지 않는다(전달이 들어가 CLI 가 일하기 전이라도).
         if (member.lastError === ERROR_CODES.last_error_compact_draft.ko && !this.keepsDraftNote(member, false)) this.store.patchMember(member.id, { lastError: null });
@@ -5933,7 +5987,13 @@ export class Orchestrator implements OrchestratorApi {
           if (held.size && !memberHandled) return;
         }
         if (e.isError && !pending.length && member.status === "error" && member.lastError === (e.errorText ?? "오류")) return;
-        return this.onTurnEnd(member, e);
+        await this.onTurnEnd(member, e);
+        {
+          // 0.2.14: 계정 바뀜으로 다시 열려다 일하는 중이라 미룬 팀장의 턴이 끝났다(한도에 다시 걸려 끝났으면 쉬는 중 보고가 오지 않는다). 지금 다시 연다.
+          const wanted = this.runtime(member.id).accountReopenWanted;
+          if (wanted) this.reopenWanted(member.id, wanted);
+        }
+        return;
       case "activity":
         this.store.appendActivity(member.id, e.kind, e.text, e.eventKey);
         // 0.2.7 묶음 5 검토: Claude 가 쉬는 동안 스스로 압축했다(서버가 시킨 압축이 아니라 afterCompacted 를 지나지 않는다). 대표 상시 규칙을 다음 봉투에 다시 싣는다.
@@ -6019,6 +6079,8 @@ export class Orchestrator implements OrchestratorApi {
 
   /** 지금의 막힘에서 이미 알린 까닭들. 메모리에만 있다. */
   private readonly blockedNotices = new Map<string, Set<string>>();
+  /** 0.2.14: start_not_ready 로 스스로 다시 연 팀장과 그 시각(retryStartNotReady). 메모리에만 있다. */
+  private readonly startRetries = new Map<string, number>();
   /** 막힘이 이어지는지 지켜보는 중인 알림(팀장 → 까닭 → 타이머). 아직 보내지 않았으므로 '알린 것'이 아니다. */
   private readonly blockedNoticeTimers = new Map<string, Map<string, ReturnType<typeof setTimeout>>>();
   private cancelBlockedNotices(memberId: string): void {
@@ -6090,7 +6152,42 @@ export class Orchestrator implements OrchestratorApi {
         });
       return;
     }
+    // 0.2.14: 막 띄운 CLI 가 60초 넘게 준비를 알리지 않았다(start_not_ready). 대표에게 알리기 전에 같은 대화로 한 번 스스로 다시 연다
+    // (12-12 라이브: 같은 대화로 다시 연 Claude 두 명이 상태 보고 없이 빈 입력칸으로 멈췄고, 재우고 다시 깨우니 바로 풀렸다).
+    // 한 팀장에 START_RETRY_WINDOW_MS 안에 한 번뿐이다. 다시 연 뒤에도 같으면 예전처럼 알린다.
+    if (notify && blocked.blockedCode === "start_not_ready" && this.retryStartNotReady(blocked)) return;
     if (notify) this.scheduleBlockedNotice(member.id, key);
+  }
+
+  /** start_not_ready 로 막힌 팀장을 한 번 재우고 같은 대화로 다시 깨운다. 그렇게 하기로 했으면 true(알림은 그 결과에 맡긴다). */
+  private retryStartNotReady(member: Member): boolean {
+    const last = this.startRetries.get(member.id) ?? 0;
+    if (member.origin !== "runner" || this.backendOf(member) !== "core" || !member.sessionId || Date.now() - last < START_RETRY_WINDOW_MS || this.closed || this.recovering) return false;
+    if (this.store.inputState(member.id).lease) return false; // 대표가 터미널을 잡고 있다: 손대지 않고 알린다.
+    this.startRetries.set(member.id, Date.now());
+    console.warn(`${member.name}: 띄운 뒤 준비를 알리지 않아 같은 대화로 한 번 다시 엽니다`);
+    // 펌프 안에서 불릴 수 있다(markBlocked). 펌프가 끝난 뒤에 한다.
+    setTimeout(() => void (async () => {
+      try {
+        const now = this.store.getMember(member.id);
+        if (!now || now.status !== "blocked" || now.blockedCode !== "start_not_ready") return;
+        // 빈 입력칸 앞에서 보고만 없는 Claude 만 다시 연다. 큰 세션을 불러오는 중이면 다시 열수록 늦어진다: 예전처럼 알린다.
+        const runner = this.runners.get(this.backendOf(now));
+        if (!(runner instanceof CoreRunner) || !(await runner.startQuietComposer(this.runnerMember(now, this.store.requireProject(now.projectId))))) {
+          this.scheduleBlockedNotice(member.id, "start_not_ready");
+          return;
+        }
+        await this.sleepMember(member.id, { force: true });
+        await this.resumeMember(member.id);
+        this.store.appendActivity(member.id, "system", textRef("activity.start_retry"));
+      } catch (e) {
+        console.warn(`${member.name}: 다시 열지 못했습니다(시작 지연):`, (e as Error).message);
+        const now = this.store.getMember(member.id);
+        if (now?.status === "blocked") this.scheduleBlockedNotice(member.id, now.blockedCode ?? "blocked");
+        else if (now?.status === "asleep") this.notifyInbox(textRef("notice.start_slow.title", { name: now.name }), textRef("notice.start_slow"));
+      }
+    })(), 0);
+    return true;
   }
 
   /** 이 팀장이 멈춘 곳이, 대표가 프로젝트를 만들 때 신뢰한다고 답한 바로 그 폴더의 폴더 신뢰 창인가. */
@@ -6163,6 +6260,7 @@ export class Orchestrator implements OrchestratorApi {
       case "idle":
         // turn_end 가 뒤따른다. 그때 정한다.
         if (!rt.turn && member.status !== "error") this.settle(member);
+        if (rt.accountReopenWanted) { this.reopenWanted(member.id, rt.accountReopenWanted); return; }
         break;
       case "blocked":
         this.markBlocked(member);

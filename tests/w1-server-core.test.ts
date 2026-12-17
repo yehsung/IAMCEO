@@ -326,6 +326,18 @@ describe("준비를 알리지 않는 막힘", () => {
     expect(f.store.requireMember(member.id).blockedCode).toBeUndefined();
   });
 
+  test("0.2.14: 빈 입력칸을 그려 두고 준비만 알리지 않는 Claude 는 알리기 전에 같은 대화로 한 번 다시 연다. 다시 연 뒤에도 같으면 알린다", async () => {
+    const f = await fixture({ screen: composer, deps: { startNotReadyMs: 60 } });
+    const project = await f.orch.createProject({ name: "보고 없는 시작", cwd: f.cwd });
+    const member = await f.orch.createMember(project.id, { name: "결제 연동" });
+    // 이 틀에는 세션 기록이 없어 다시 깨우면 새 세션으로 뜬다(기록이 있으면 같은 대화로 이어 연다: resumeMember 의 평소 길).
+    await until("다시 엶", () => f.store.listActivity(member.id).some(a => a.textCode === "activity.start_retry"));
+    expect(f.notices.filter(n => n.title.includes("시작 지연"))).toEqual([]);
+    await until("두 번째는 알림", () => f.notices.some(n => n.title.includes("시작 지연")));
+    expect(f.store.listActivity(member.id).filter(a => a.textCode === "activity.start_retry")).toHaveLength(1);
+    expect(f.keys).toEqual([]);
+  });
+
   test("보낼 말이 준비를 기다리다 한도를 넘긴 경우에도 승인 창이라고 알리지 않는다", async () => {
     const f = await fixture({ screen: "Resuming session…", timings: { inputBusyLimitMs: 40 }, deps: { startNotReadyMs: 60 * 60_000 } });
     const project = await f.orch.createProject({ name: "늦는 시작", cwd: f.cwd });

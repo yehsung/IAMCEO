@@ -513,6 +513,35 @@ describe("포기·실패 뒤에도 영구 보류로 남지 않는다", () => {
     f.restart(); expect(f.service.holdReason(m.id)).toBeNull();
   });
 
+  test("0.2.14: 한도에 걸린 뒤의 성공한 턴(훅)이면 서버가 끝을 몰랐어도 놓아준다. 걸리기 전의 턴은 근거가 아니다", () => {
+    const f = fixture(), m = f.makeMember("hooked"); const d = f.enqueue(m);
+    f.service.usageFailure(m, "You've hit your weekly limit · resets Nov 13 at 10am (Asia/Seoul)");
+    expect(f.store.requireDelivery(d.id).holdReason).toBe("usage_limit");
+    expect(f.service.turnSucceeded(m.id, f.now - 1000)).toBe(false);
+    expect(f.service.turnSucceeded(f.member.id, f.now + 1000)).toBe(false); // 한도에 걸리지 않은 팀장
+    expect(f.service.usageLimited(m.id)).toBe(true);
+    expect(f.service.turnSucceeded(m.id, f.now + 1000)).toBe(true);
+    expect(f.service.usageLimited(m.id)).toBe(false);
+    expect(f.service.holdReason(m.id)).toBeNull();
+    expect(f.card()).toMatchObject({ status: "closed", usageLimit: { memberIds: [] } });
+    expect(f.service.turnSucceeded(m.id, f.now + 2000)).toBe(false);
+  });
+
+  test("0.2.14: 한도 메뉴 없이 일하는 중인 팀장은 '이어가기'에서 카드에서 빠진다. 뒤 작업만 남아 입력칸 앞에 있는 Claude(quiet)는 이어가기를 넣는다", async () => {
+    const f = fixture(), busy = f.makeMember("busy"), quiet = f.makeMember("quiet");
+    const raw = "You've hit your weekly limit · resets Nov 13 at 10am (Asia/Seoul)";
+    f.service.usageFailure(busy, raw); f.service.usageFailure(quiet, raw);
+    f.inspect = async m => m.id === busy.id ? { menu: null, state: "working" } : { menu: null, state: "working", quiet: true };
+    await f.service.resumeUsage(f.card().id);
+    expect(f.service.usageLimited(busy.id)).toBe(false);
+    expect(f.store.requireMember(busy.id)).toMatchObject({ status: "working", blockedReason: null });
+    expect(f.store.listPending(busy.id)).toHaveLength(0);
+    expect(f.card().detail ?? "").not.toContain("창을 닫지 못했습니다");
+    // quiet 팀장은 한도가 풀렸다는 근거가 없다: 카드에 남고(이어가기 결과를 기다림) 이어가기 글이 들어간다.
+    expect(f.store.listPending(quiet.id).map(d => d.kind)).toEqual(["system"]);
+    expect(f.card().usageLimit?.memberIds).toEqual([quiet.id]);
+  });
+
   test("초기화 시각을 모르고 대표가 카드를 닫아도 한 시간 뒤부터 자동으로 이어 보고, 다시 걸리면 간격을 벌린다", async () => {
     const f = fixture(), m = f.makeMember("codex", "codex"), raw = "usage limit reached: unknown reset raw";
     f.service.usageFailure(m, raw);

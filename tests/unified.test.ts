@@ -921,7 +921,10 @@ describe("직급별 모델·effort", () => {
     expect(t.store.requireMember(w.id).parallel).toBe(false);
     await t.orch.assign(t.project.id, "cs", { text: "다음 일 @fake:post=다음끝" });
     await t.waitFor("다음 일", () => t.turns(w.id).find((c) => c.prompt.includes("다음 일") && c.outcome === "done"));
-    expect(t.turns(w.id).some((c) => c.prompt.startsWith("/effort ultracode"))).toBe(false);
+    // 0.2.14: 병렬은 지시마다 정한다. parallel 을 넘기지 않은 '그래도 일' 앞에서 켜져 있던 병렬을 한 번 껐고, 그 뒤로는 켜지 않는다.
+    const ultra = t.turns(w.id).filter((c) => c.prompt.startsWith("/effort ultracode")).map(c => c.prompt);
+    expect(ultra).toEqual(["/effort ultracode off"]);
+    expect(t.turns(w.id).findIndex(c => c.prompt === "/effort ultracode off")).toBeLessThan(t.turns(w.id).findIndex(c => c.prompt.includes("그래도 일")));
     expect(t.store.requireMember(w.id).parallel).toBe(false);
   });
 

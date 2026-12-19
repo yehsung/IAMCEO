@@ -463,7 +463,7 @@ export class CoreRunner implements FullRunner {
     // Racing a live socket against abort could otherwise allow a late connect
     // to write after a manual lease had been admitted. Non-pump input is unchanged.
     return coreRpc<T>(this.socketPath, method, params, timeoutMs).catch((error: unknown) => {
-      // 0.2.14: 엔진 전체가 고장 난 오류를 기억한다(engineFault). 11-26 라이브: 디스크가 가득 차자 herdr-core 0.1.18 이 터미널 기록기를 멈추고
+      // 0.2.14: 엔진 전체가 고장 난 오류를 기억한다(engineFault). 11-26 라이브: 디스크가 가득 차자 그때의 herdr-core 가 터미널 기록기를 멈추고
       // 되살리지 못해 모든 읽기·멈춤이 'cannot save terminals: registry writer stopped' 로 실패했다. IAMCEO 는 27명을 '상태 확인 불가'로만 보였다.
       if (error instanceof Error && ENGINE_FAULT.test(error.message)) this.lastEngineFault = { at: Date.now(), method, message: error.message.slice(0, 200) };
       throw error;

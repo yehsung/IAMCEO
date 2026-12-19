@@ -7,6 +7,17 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.2.14 — 2026-12-19
+
+- **총괄이 팀장 일에 막혀 대표 글을 못 받던 것을 고쳤습니다.** 팀장들이 동시 실행 상한(설정의 '동시에 일하는 수')을 다 쓰면 총괄·본사 AI도 그 상한에 걸려, 쉬는 중인데도 대표 글이 수십 분 줄에 서 있었습니다. 이제 총괄·본사 AI는 상한에 걸리지도 자리를 차지하지도 않습니다(12-19 라이브에 먼저 반영).
+- **병렬은 지시마다 정합니다.** 총괄이 지시에 `parallel`을 넘기지 않으면 그 일은 병렬(ultracode·서브에이전트) 없이 돌고, 앞 지시의 설정을 물려받지 않습니다. 완료 보고 뒤에도 꺼집니다. check 프로젝트 6주 기록에서 지시의 88%가 앞 설정을 물려받아, 켜진 지 하루가 넘은 병렬이 전체 토큰의 7.6%를 썼습니다.
+- **사용 한도 카드가 남아 있던 것을 고쳤습니다.** 한도에 걸린 뒤 그 팀장이 턴을 무사히 끝내면(대표가 터미널에서 직접 이어 간 턴 포함) 카드에서 빠지고 보류된 일이 나갑니다. 한도 메뉴 없이 이미 일하는 팀장은 '이어가기'를 누르면 '창을 닫지 못했습니다' 대신 카드에서 빠집니다.
+- **계정을 바꿨을 때 일하는 중이던 팀장도 새 계정으로 다시 열립니다.** 예전에는 3분 안에 못 열면 포기해 옛 계정·한도 보류로 남았습니다. 이제 그 턴이 끝나면 같은 대화로 다시 엽니다.
+- **'Claude 구독을 쓸 수 없음(결제 연체)' 오류를 로그인 오류처럼 다룹니다.** 그 팀장은 '로그인 필요'로 멈추고, 다른 계정으로 바꾸면 곧바로 같은 대화로 다시 열려 멈춘 일을 이어 갑니다.
+- **막 띄운 Claude가 빈 입력칸 앞에서 준비를 알리지 않고 멈추면, 알리기 전에 한 번 스스로 다시 엽니다.** 그래도 같으면 예전처럼 '시작 지연'으로 알립니다. 큰 세션을 불러오는 중에는 다시 열지 않습니다.
+- **저장 공간이 줄거나 실행 엔진이 고장 나면 미리 알립니다.** 남은 공간이 10GB 아래로 내려가면 본사에 '대표 할 일'이 생겨 iPhone에도 알림이 갑니다. 3GB 아래면 더 급한 할 일로 다시 알립니다. 15GB 넘게 돌아오면 저절로 닫힙니다. 실행 엔진이 터미널 상태를 저장하지 못하는 고장('registry writer stopped', 대개 디스크 가득)도 같은 길로 알립니다.
+- **AI 도구 업데이트가 서버 재시작에 끊기지 않습니다.** brew·npm 같은 업데이트 명령을 서버와 떨어진 프로세스로 돌려, 그 사이 서버가 다시 켜져도 끝까지 돕니다. 다음 서버가 끝나기를 기다려 판을 확인하고 마무리합니다.
+
 ### 0.2.13 — 2026-12-11
 
 - **보고의 `파일:줄`을 누르면 그 줄로 갑니다.** `server/http.ts:120`처럼 확장자가 있는 경로 뒤의 줄 번호(컴파일러 출력의 `파일:줄:칸:`도)가 링크가 되고, 미리보기가 그 줄로 스크롤해 강조합니다(Mac·iPhone). 시각(12:30)·비율(16:9)·주소는 링크가 되지 않습니다. 보고 속 상대 경로는 그 글을 쓴 팀장의 작업 폴더에서 먼저 찾습니다(다른 폴더·worktree 에서 일하는 팀장이 고친 판이 열립니다).
@@ -235,6 +246,17 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - 첫 공개. 내 Mac에서 서버를 켜고 브라우저로 Claude Code 세션 여럿을 총괄과 팀으로 부립니다. 홈·결재함·팀·대화·자료 다섯 화면. Claude Code 전용, AGPL-3.0-only.
 
 ## English
+
+### 0.2.14 — 2026-12-19
+
+- **The lead no longer misses your messages while staff are busy.** When staff filled the concurrent-turn limit, the lead and HQ AI were held by the same limit, so your messages waited tens of minutes even though the lead was idle. The lead and HQ AI are now outside the limit and don't take a slot (shipped to live first on 12-19).
+- **Parallel mode is decided per instruction.** When the lead doesn't pass `parallel`, that task runs without parallel mode (ultracode, subagents) instead of inheriting the previous setting, and it also turns off after a completion report. In six weeks of the check project, 88% of instructions inherited the previous setting, and parallel mode left on for over a day used 7.6% of all tokens.
+- **Usage-limit cards no longer linger.** When a limited staff member finishes a turn successfully after the limit (including a turn the owner continued in the terminal), it leaves the card and its held work goes out. Pressing 'Continue' for a member that is already working without a limit menu now removes it from the card instead of failing.
+- **After an account change, staff who were working also reopen on the new account.** Before, IAMCEO gave up after three minutes and left them on the old account. Now it reopens the same conversation when that turn ends.
+- **'Claude Code can't use your Claude subscription' (past-due payment) is handled like a sign-in error.** The member stops as 'sign-in needed', and switching to another account reopens the same conversation right away and resumes.
+- **A freshly started Claude that sits at an empty prompt without reporting ready is reopened once before you're told.** If it stays the same, you get the 'slow start' notice as before. Large sessions that are still loading aren't reopened.
+- **Low disk space and engine failures are reported early.** Below 10 GB free, a to-do appears in HQ (with an iPhone notification); below 3 GB, a more urgent one. It closes by itself above 15 GB. An engine that can't save terminal state ('registry writer stopped', usually a full disk) is reported the same way.
+- **AI tool updates survive a server restart.** brew, npm and similar update commands run apart from the server, so they finish even if the server restarts meanwhile. The next server waits for them, checks the version and wraps up.
 
 ### 0.2.13 — 2026-12-11
 

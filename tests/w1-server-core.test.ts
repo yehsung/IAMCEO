@@ -90,7 +90,8 @@ async function fixture(options: Options = {}) {
     const notices: { title: string; body: string }[] = [];
     const orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), notifier: (title, body) => { notices.push({ title, body }); },
       // 막힘 알림은 막힘이 이어진 뒤에 나간다(운영 5초). 여기서는 짧게 두고 알림을 기다린다.
-      timings: { tickMs: 60_000, healthMs: 60_000, retryMs: 5, blockedNoticeMs: 30, ...options.timings } });
+      // 자동 신뢰는 창을 처음 본 뒤 기다렸다 누른다(운영 1초). 여기서는 짧게 둔다: 기다림 자체는 따로 시험한다.
+      timings: { tickMs: 60_000, healthMs: 60_000, retryMs: 5, blockedNoticeMs: 30, autoTrustSettleMs: 50, ...options.timings } });
     running.push(orch);
     const supervise = () => (orch as unknown as { coreSupervisor: { tick(): Promise<void> } }).coreSupervisor.tick();
     return { orch, runner, notices, supervise };
@@ -357,6 +358,48 @@ describe("폴더 신뢰 창", () => {
     expect(await g.orch.memberApproval(stranger.member.id)).toBeNull();
     await Bun.sleep(60);
     expect(g.keys).toHaveLength(stranger.keysBefore);
+  });
+
+  test("12-21 실측(trust031): 막 그린 창은 키를 버린다 — 창을 처음 본 뒤 autoTrustSettleMs 가 지나기 전에는 누르지 않고, 관측이 거듭돼도 한 번만 누른다", async () => {
+    const f = await fixture({ timings: { autoTrustSettleMs: 400 } });
+    f.state.screen = claudeTrust353(f.cwd);
+    proceedOnEnter(f);
+    const project = await f.orch.createProject({ name: "신뢰한 폴더", cwd: f.cwd, trustFolder: true });
+    const member = await f.orch.createMember(project.id, { name: "결제 연동" });
+    await until("막힘", () => f.store.requireMember(member.id).blockedReason === "setup");
+    const seen = Date.now();
+    // 관측(20ms)마다 자동 답이 불려도 기다리는 동안은 누르지 않는다.
+    await Bun.sleep(200);
+    expect(f.keys).toEqual([]);
+    await until("신뢰 선택", () => f.keys.length === 1);
+    expect(Date.now() - seen).toBeGreaterThanOrEqual(300);
+    expect(f.keys).toEqual([["down", "enter"]]);
+    await until("준비", () => f.store.requireMember(member.id).status !== "blocked");
+    await Bun.sleep(80);
+    expect(f.keys).toHaveLength(1);
+    expect(f.store.listActivity(member.id).filter(a => a.textCode === "activity.trust_auto")).toHaveLength(1);
+    expect(f.notices).toEqual([]);
+  });
+
+  test("12-21 실측(trust031): 자동 답을 누른 뒤에도 창이 닫히지 않으면(키가 버려짐) 답한 것으로 치지 않고 대표에게 승인 대기로 알린다", async () => {
+    const f = await fixture({ timings: { autoTrustSettleMs: 30, autoTrustVerifyMs: 300 } });
+    // 키를 보내도 화면이 그대로인 CLI(proceedOnEnter 없음): 실측에서 막 그린 창이 down·enter 를 버렸다.
+    f.state.screen = claudeTrust353(f.cwd);
+    const project = await f.orch.createProject({ name: "신뢰한 폴더", cwd: f.cwd, trustFolder: true });
+    const member = await f.orch.createMember(project.id, { name: "결제 연동" });
+    await until("누름", () => f.keys.length === 1);
+    expect(f.notices).toEqual([]);
+    await until("알림", () => f.notices.some(n => n.title.includes("승인 대기")), 600);
+    // 같은 창을 다시 누르지는 않는다(한 번 보낸 답은 되풀이하지 않는다).
+    expect(f.keys).toEqual([["down", "enter"]]);
+    expect(f.store.requireMember(member.id)).toMatchObject({ status: "blocked", blockedReason: "setup" });
+    // 창이 글자까지 그대로면 키가 버려진 것이다: 결재 카드가 다시 보여 대표가 답할 수 있다.
+    const card = await f.orch.memberApproval(member.id);
+    expect(card?.options.map(o => o.label)).toEqual(["No, exit", "Yes, I trust this folder"]);
+    proceedOnEnter(f);
+    await f.orch.answerApproval(member.id, { fingerprint: card!.fingerprint, option: 2 });
+    expect(f.keys).toEqual([["down", "enter"], ["down", "enter"]]);
+    await until("준비", () => f.store.requireMember(member.id).status !== "blocked");
   });
 
   test("Claude Code 2.1.322 의 창에서도 신뢰한 폴더면 '신뢰'를 고른다", async () => {

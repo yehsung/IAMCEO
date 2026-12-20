@@ -165,6 +165,10 @@ export interface OrchestratorTimings extends RestartWakePacing {
   accountRefreshWaitMs?: number;
   /** 0.3.0(12-21 실측): 완료 보고 직후 부른 team_merge 가 그 작업본 팀장의 턴 끝을 기다리는 가장 긴 시간. 없으면 MERGE_TURN_WAIT_MS(12초). */
   mergeTurnWaitMs?: number;
+  /** 0.3.0(12-21 실측): 폴더 신뢰 창을 처음 본 뒤 자동 답을 누르기까지 기다리는 시간. 없으면 AUTO_TRUST_SETTLE_MS(1초). */
+  autoTrustSettleMs?: number;
+  /** 0.3.0(12-21 실측): 자동 답을 누른 뒤 창이 닫히기를 기다리는 가장 긴 시간. 넘으면 답하지 못한 것으로 보고 대표에게 알린다. 없으면 AUTO_TRUST_VERIFY_MS(5초). */
+  autoTrustVerifyMs?: number;
   /** 전송 호출이 끝난 뒤 이만큼 지나면 그 쓰기에서 더 올 것이 없다고 본다. 전송 제한(20초)보다 길어야 한다. */
   writeSettleMs: number;
   /** 실행 엔진(herdr-core)이 이만큼 이어서 답하지 않으면 화면에 '응답 없음'으로 알린다. */
@@ -216,6 +220,13 @@ const DEFAULT_TIMINGS: OrchestratorTimings = {
 const TRUST_OPTION_LABELS = ["Yes, I trust this folder", "Yes, I trust this repository", "Trust and continue"];
 /** 한 세션에서 폴더 신뢰 창에 자동으로 답해 보는 횟수의 상한. 넘으면 대표에게 맡긴다. */
 const MAX_AUTO_TRUST_ATTEMPTS = 2;
+/**
+ * 12-21 실측(Claude Code 2.1.353, trust031): 막 그린 폴더 신뢰 창은 키를 버린다. 창이 보인 뒤 0.1초 안에 보낸 down·enter 는 먹히지 않았고
+ * (선택이 '아니오'로 돌아가고 신뢰도 저장되지 않았다), 0.37초 뒤부터는 늘 먹었다. 처음 본 때부터 이만큼 지난 뒤에 누른다.
+ */
+const AUTO_TRUST_SETTLE_MS = 1000;
+/** 자동 답을 누른 뒤 창이 닫히기를 기다리는 가장 긴 시간(관측 주기 1초의 몇 배). 넘으면 답하지 못한 것으로 보고 대표에게 알린다. */
+const AUTO_TRUST_VERIFY_MS = 5000;
 
 class MissingSessionError extends Error {
   constructor() { super("이어갈 세션 기록이 없습니다"); }
@@ -6942,7 +6953,8 @@ export class Orchestrator implements OrchestratorApi {
   private recallBlockedNotice(stored: Member): void {
     if (stored.status === "blocked" && !this.blockedNotices.has(stored.id)) this.blockedNotices.set(stored.id, new Set([stored.blockedCode ?? "blocked"]));
   }
-  private readonly autoTrusts = new Map<string, { generation: number; fingerprints: Set<string> }>();
+  /** 자동 신뢰를 해 본 기록(세션 세대마다). firstAt: 이 세대에서 창을 처음 본 때. busy: 지금 누르는(기다리는) 중이면 true. */
+  private readonly autoTrusts = new Map<string, { generation: number; fingerprints: Set<string>; firstAt: number; busy: boolean }>();
   /** 0.3.0(12-21): W9 턴 끝 점검(onWorktreeTurnEnd)이 도는 작업본 팀장 id → 도는 수. 메모리에만 둔다. */
   private readonly worktreeTurnEnding = new Map<string, number>();
   /**
@@ -7036,10 +7048,29 @@ export class Orchestrator implements OrchestratorApi {
     if (!(runner instanceof CoreRunner) || this.runtime(member.id).closing) return false;
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
     let tried = this.autoTrusts.get(member.id);
-    if (!tried || tried.generation !== generation) this.autoTrusts.set(member.id, tried = { generation, fingerprints: new Set() });
+    if (!tried || tried.generation !== generation) this.autoTrusts.set(member.id, tried = { generation, fingerprints: new Set(), firstAt: Date.now(), busy: false });
+    // 한 팀장에 한 번에 하나만 누른다. 관측마다 불리므로(12-21 실측: 37ms 사이에 두 번 눌러 상한 2번을 다 썼다) 도는 중이면 그 결과에 맡긴다.
+    if (tried.busy) return false;
+    tried.busy = true;
+    try { return await this.autoTrustOnce(runner, member, tried); }
+    finally { tried.busy = false; }
+  }
+
+  private async autoTrustOnce(runner: CoreRunner, member: Member, tried: { generation: number; fingerprints: Set<string>; firstAt: number }): Promise<boolean> {
     const target = this.runnerMember(member, this.store.requireProject(member.projectId));
-    const prompt = await runner.approval(target);
-    if (!prompt || prompt.options.length !== 2 || tried.fingerprints.has(prompt.fingerprint) || tried.fingerprints.size >= MAX_AUTO_TRUST_ATTEMPTS) return false;
+    const pressable = (prompt: ApprovalPrompt | null): prompt is ApprovalPrompt =>
+      !!prompt && prompt.options.length === 2 && !tried.fingerprints.has(prompt.fingerprint) && tried.fingerprints.size < MAX_AUTO_TRUST_ATTEMPTS;
+    let prompt = await runner.approval(target);
+    if (!pressable(prompt)) return false;
+    // 12-21 실측(Claude 2.1.353): 막 그린 창은 키를 버린다(AUTO_TRUST_SETTLE_MS). 이 세대에서 창을 처음 본 뒤 그만큼 지나기 전에는 누르지 않고,
+    // 기다린 뒤 창을 다시 읽는다(그 사이 다시 그려졌으면 새 지문으로 누른다).
+    const wait = tried.firstAt + (this.timings.autoTrustSettleMs ?? AUTO_TRUST_SETTLE_MS) - Date.now();
+    if (wait > 0) {
+      await Bun.sleep(wait);
+      if (this.closed || this.runtime(member.id).closing || this.store.memberRevisions(member.id).sessionGeneration !== tried.generation) return false;
+      prompt = await runner.approval(target);
+      if (!pressable(prompt)) return false;
+    }
     const trust = prompt.options.find(option => !option.reject && TRUST_OPTION_LABELS.includes(option.label));
     if (!trust || !prompt.options.some(option => option !== trust && option.reject)) return false;
     // 누르기 전에 다시 본다: 그 사이 폴더가 바뀌었거나 프로젝트가 보관됐으면 그만둔다.
@@ -7054,7 +7085,28 @@ export class Orchestrator implements OrchestratorApi {
     }
     if (!result.ok) return false;
     this.store.appendActivity(member.id, "system", textRef("activity.trust_auto", { label: trust.label, cwd: member.cwd }));
-    return true;
+    if (await this.autoTrustTook(member.id, tried.generation)) return true;
+    // 키를 보냈는데 창이 그대로다: 답한 것으로 치지 않는다. 대표에게 승인 대기로 알린다(markBlocked 의 then).
+    // 실행기는 한 번 누른 창을 다시 누르지 않으려고 결재 카드에서도 감춘다. 누르기 전과 글자까지 같은 창이 그대로면 키가 버려진 것이라
+    // 그 표시를 풀어 대표가 카드로 답할 수 있게 한다(자동 답은 이 지문을 다시 누르지 않는다: tried.fingerprints).
+    const released = await runner.releaseSetupAttempt(target, prompt.fingerprint).catch(() => false);
+    console.warn(`폴더 신뢰 자동 답: ${member.id} 누른 뒤에도 창이 닫히지 않아 대표에게 알립니다${released ? "(결재 카드로 다시 보임)" : ""}`);
+    return false;
+  }
+
+  /**
+   * 자동 답을 누른 뒤 폴더 신뢰 창이 닫혔는지 본다(12-21 실측: 버려진 키를 '골랐다'로 쳐 대표 알림까지 막혀, 팀장이 알림 없이 창 앞에 멈춰 있었다).
+   * 막힘(folder_trust)이 풀리면 true, autoTrustVerifyMs 안에 풀리지 않으면 false. 팀장이 없어졌거나 새 세션이면 이 창은 끝났으므로 true.
+   */
+  private async autoTrustTook(memberId: string, generation: number): Promise<boolean> {
+    const deadline = Date.now() + (this.timings.autoTrustVerifyMs ?? AUTO_TRUST_VERIFY_MS);
+    for (;;) {
+      const now = this.store.getMember(memberId);
+      if (!now || this.closed || this.store.memberRevisions(memberId).sessionGeneration !== generation) return true;
+      if (now.status !== "blocked" || now.statusObservation?.error?.code !== "folder_trust") return true;
+      if (Date.now() >= deadline) return false;
+      await Bun.sleep(100);
+    }
   }
 
   /** 무엇을 승인할지 알림에 같이 싣는다. 창을 못 읽으면 예전 문구다. */

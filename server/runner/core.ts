@@ -2712,6 +2712,20 @@ export class CoreRunner implements FullRunner {
     const setup = await this.readSetup(track, member);
     return setup && setup.prompt.fingerprint !== track.setupAttempted ? setup.prompt : null;
   }
+  /**
+   * 0.3.0(12-21 실측, Claude 2.1.353): 누른 키가 버려져 같은 창이 글자까지 그대로 남았을 때만, 그 지문의 '다시 누르지 않음' 표시를 푼다.
+   * 그래야 결재 카드(approval)가 다시 보여 대표가 답할 수 있다. 쓰기가 모호했거나(uncertain) 창이 바뀌었으면 풀지 않는다.
+   */
+  async releaseSetupAttempt(member: RunnerMember, fingerprint: string): Promise<boolean> {
+    const track = this.tracks.get(member.id);
+    if (!track || track.setupAttempted !== fingerprint || track.uncertain) return false;
+    this.assertMember(track, member);
+    await this.refresh(track);
+    const setup = await this.readSetup(track, member);
+    if (!setup || setup.prompt.fingerprint !== fingerprint || track.setupAttempted !== fingerprint || track.uncertain) return false;
+    track.setupAttempted = null;
+    return true;
+  }
   async answerApproval(member: RunnerMember, fingerprint: string, option: number): Promise<import("./types.ts").ApprovalAnswer> {
     let release: () => void;
     try { release = this.reserve(member.id); } catch { return { ok: false, reason: "input_busy" }; }

@@ -7,6 +7,13 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.3.0 — 2026-12-21
+
+- **비서 모드(프로젝트마다 켬).** 대표는 비서 한 명과만 말하고, 비서가 요청을 PM(총괄)에게 넘겨 진행을 따라가며 끝나면 먼저 알려 줍니다. 요청마다 '받음 → 맡김 → 진행 → 보고 → 끝' 단계가 남고, PM·팀장의 글은 '팀 소식' 칸으로 갑니다. 대표가 정한 규칙·결정은 프로젝트의 결정 기록에 근거(대표의 말)와 함께 남아, 총괄이 매번 말을 바꾸지 않습니다. 비서 기본 AI 는 Gemini 입니다. 끄면 예전 그대로입니다.
+- **팀장별 작업본(프로젝트마다 켬).** 켜면 팀장마다 프로젝트 안 `.worktrees/<이름>` 에 자기 git 작업본과 `iamceo/<이름>` 브랜치가 생겨, 여러 팀장이 같은 파일을 동시에 고쳐도 부딪치지 않습니다. 본판 반영은 대표가 '반영해'라고 한 말이 있을 때(또는 'PM이 알아서 반영'을 켰을 때) 서버가 충돌 없는 경우에만 합치고, push 는 하지 않습니다. 켠 프로젝트에서는 `git stash`·본판 브랜치 바꾸기 같은 위험한 git 명령을 막습니다. 잠든 지 72시간 된 깨끗한 작업본은 치우고, 깨우면 같은 자리에 다시 만들어 같은 대화로 이어 갑니다. 커밋하지 않은 변경·반영 안 된 커밋이 있는 작업본은 지우지 않습니다.
+- **홈 맨 위에 '메인 컴퓨터' 카드.** 서버가 도는 Mac 의 CPU·메모리(압력·스왑)·저장 공간·배터리·켜진 시간과 로그인된 AI 계정의 사용 한도를 보입니다. iPhone 에서는 한 줄 요약이고 누르면 자세히 봅니다. 앱이 앞에 있고 홈이 보일 때만 10초마다 읽습니다.
+- **Claude Code 2.1.353 의 폴더 신뢰 창을 알아봅니다.** 새 창 모양('Trust this folder?'·'Trust this repository?')을 읽지 못해, 새 프로젝트 총괄이 결재 카드도 없이 '막힘'으로 멈추던 것을 고쳤습니다. 막 그린 창이 너무 이른 키를 버리는 것도 실측해, 1초 기다렸다가 한 번만 누르고 창이 닫히지 않으면 결재 카드로 대표에게 맡깁니다.
+
 ### 0.2.14 — 2026-12-19
 
 - **총괄이 팀장 일에 막혀 대표 글을 못 받던 것을 고쳤습니다.** 팀장들이 동시 실행 상한(설정의 '동시에 일하는 수')을 다 쓰면 총괄·본사 AI도 그 상한에 걸려, 쉬는 중인데도 대표 글이 수십 분 줄에 서 있었습니다. 이제 총괄·본사 AI는 상한에 걸리지도 자리를 차지하지도 않습니다(12-19 라이브에 먼저 반영).
@@ -246,6 +253,13 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - 첫 공개. 내 Mac에서 서버를 켜고 브라우저로 Claude Code 세션 여럿을 총괄과 팀으로 부립니다. 홈·결재함·팀·대화·자료 다섯 화면. Claude Code 전용, AGPL-3.0-only.
 
 ## English
+
+### 0.3.0 — 2026-12-21
+
+- **Assistant mode (per project).** You talk to one assistant; it hands your requests to the PM (lead), follows them, and tells you first when they're done. Each request keeps its stage (received → assigned → in progress → reported → done), and PM and staff posts go to a separate 'Team news' channel. Rules and decisions you make are kept per project with the words you said, so the lead stays consistent. The assistant runs on Gemini by default. Off means everything stays as before.
+- **Per-lead worktrees (per project).** Turn it on and each staff lead gets its own git worktree at `.worktrees/<name>` on branch `iamceo/<name>`, so leads can edit the same files at once without colliding. Merging into the main branch is done by the server only when you said so (or 'PM merges on its own' is on), only without conflicts, and never pushes. Risky git commands such as `git stash` or switching the main copy's branch are blocked in those projects. Clean worktrees asleep for 72 hours are tidied and recreated in place on wake, resuming the same conversation. Worktrees with uncommitted changes or unmerged commits are never removed.
+- **'Main computer' card at the top of Home.** Shows the server Mac's CPU, memory (pressure, swap), storage, battery, uptime and the usage limits of the signed-in AI accounts. On iPhone it's a one-line summary that opens the details. It reads every 10 seconds only while the app is in front and Home is visible.
+- **Claude Code 2.1.353's folder trust prompt is recognized.** New projects' leads no longer stop as 'blocked' without an approval card on the new prompt ('Trust this folder?' / 'Trust this repository?'). Keys sent too early to a freshly drawn prompt are dropped by Claude, so the server waits a second, presses once, and hands the prompt to you as an approval card if it doesn't close.
 
 ### 0.2.14 — 2026-12-19
 

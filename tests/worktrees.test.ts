@@ -2,7 +2,7 @@
 // 실행기는 가짜, 저장소·전달 펌프·도구는 진짜, git 은 mktemp 임시 저장소에서 진짜로 돈다(IAMCEO_WORKTREE_WRITES=1 을 Orchestrator 환경으로만 넘긴다).
 // 라이브 저장소·라이브 홈은 건드리지 않는다.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +18,7 @@ import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
 import { ApiError, Store } from "../server/store.ts";
 import { CoreError } from "../server/runner/core-client.ts";
-import { adminDir, changedIgnored, cloneTree, ignoredFingerprint, inProgress, lockOwner, ProjectLocks, WorktreeGit, writesAllowed } from "../server/worktrees.ts";
+import { adminDir, changedIgnored, cloneTree, ignoredFingerprint, inProgress, lockOwner, ProjectLocks, spawnGit, WorktreeGit, writesAllowed, type GitSpawn } from "../server/worktrees.ts";
 import { SWEEP_IDLE_MS } from "../server/flows/worktree.ts";
 import { localFileRoots } from "../server/local-files.ts";
 import { exportProjectZip } from "../server/lifecycle/project-data.ts";
@@ -104,7 +104,7 @@ function makeRepo(): string {
   return dir;
 }
 
-function setup(opts: { writes?: "1" | "0" | null; repo?: string; free?: number } = {}) {
+function setup(opts: { writes?: "1" | "0" | null; repo?: string; free?: number; spawn?: GitSpawn } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-wt-home-")));
   const work = opts.repo ?? makeRepo();
   const env = { IAMCEO_HOME: home, IAMCEO_PORT: "0" };
@@ -120,7 +120,7 @@ function setup(opts: { writes?: "1" | "0" | null; repo?: string; free?: number }
   if (opts.writes !== null) worktreeEnv.IAMCEO_WORKTREE_WRITES = opts.writes ?? "1";
   let free = opts.free ?? 200 * GiB;
   const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
-    worktreeEnv, disk: () => ({ freeBytes: free, totalBytes: 1000 * GiB }), worktreeGit: new WorktreeGit({ env: worktreeEnv }) });
+    worktreeEnv, disk: () => ({ freeBytes: free, totalBytes: 1000 * GiB }), worktreeGit: new WorktreeGit({ env: worktreeEnv, ...(opts.spawn ? { spawn: opts.spawn } : {}) }) });
   closers.push(() => orch.shutdown());
   closers.push(() => rmSync(home, { recursive: true, force: true }));
   const project = store.createProject({ name: "시험 웹", cwd: work, runnerEnabled: true });
@@ -824,6 +824,10 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
     expect(existsSync(a.wt.path)).toBe(true);
     expect(await closed(a.wt.id, a.member.id)).toBe("kept");
     expect(ok(a.wt.path, "rev-parse", "HEAD")).toBe(sha);
+    // 수가 모두 0 이어도 PM 알림에 남긴 까닭이 한 줄 붙는다.
+    const keptNote = (id: string) => t.store.listPending(t.lead.id).find(d => d.text.includes(`(${id})`))?.text ?? "";
+    expect(keptNote(a.wt.id)).toContain("반영 안 된 커밋 0 · 커밋 안 한 변경 0 · 새 무시 파일 0");
+    expect(keptNote(a.wt.id)).toContain("\n남긴 까닭: 브랜치 밖(떼어진 HEAD 등)의 커밋");
     // 보관하고 치우면 그 커밋이 보관 ref 에 남는다.
     const archived = await t.orch.archiveWorktree(t.project.id, a.wt.id);
     expect(archived.state).toBe("archived");
@@ -834,6 +838,7 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
     expect(inProgress(b.wt.path)).toContain("BISECT_LOG");
     expect((await judge(b.wt.id)).reasons).toEqual(["in_progress"]);
     expect(await closed(b.wt.id, b.member.id)).toBe("kept");
+    expect(keptNote(b.wt.id)).toContain("남긴 까닭: 멈춰 있는 rebase·merge·cherry-pick·bisect");
     // 3) 떼어졌지만 새 커밋이 없다(HEAD 가 base 의 조상) → 지운다.
     const c = await addOwn(t, "문서", "docs");
     ok(c.wt.path, "checkout", "-q", "--detach");
@@ -938,6 +943,106 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
     expect(done.state).toBe("archived");
     expect(git(t.work, "merge-base", "--is-ancestor", sha, done.archiveRef!).code).toBe(0);
     expect(git(t.work, "show-ref", "--verify", "-q", "refs/heads/iamceo/aa").code).not.toBe(0);
+  });
+
+  test("작업본 안 상대 경로 .worktrees/ 에 쓴 산출물은 무시 파일 지문에 잡혀 닫아도 지우지 않는다(kept·까닭 한 줄). 보관 확인 창에 그 파일이 나온다", async () => {
+    const t = await enabled();
+    const { member, wt } = await addOwn(t);
+    // R1 은 절대 경로의 산출물 자리를 주지만, 작업본(cwd) 기준 상대 경로로 쓰면 이 자리에 생긴다. 공용 info/exclude 의 /.worktrees/ 로 무시된다.
+    const report = join(wt.path, ".worktrees", ".out", "pay", "report.md");
+    mkdirSync(join(wt.path, ".worktrees", ".out", "pay"), { recursive: true });
+    writeFileSync(report, "대표용 보고서\n");
+    expect(ok(wt.path, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    const judged = await t.orch.worktrees.withLock(t.project.id, 5_000, () => t.orch.worktrees.safeToRemove(t.store.getWorktree(wt.id)!));
+    expect(judged).toMatchObject({ safe: false, reasons: ["ignored"], ignored: [".worktrees/.out/pay/report.md"] });
+    await t.orch.closeMember(member.id);
+    await until(() => ["gone", "kept"].includes(t.store.getWorktree(wt.id)!.state), "닫기 판정");
+    expect(t.store.getWorktree(wt.id)!.state).toBe("kept");
+    expect(readFileSync(report, "utf8")).toBe("대표용 보고서\n");
+    expect(t.store.listPending(t.lead.id).find(d => d.text.includes(`(${wt.id})`))?.text).toContain("남긴 까닭: 새로 생기거나 바뀐 무시 파일");
+    const refused = await t.orch.archiveWorktree(t.project.id, wt.id).catch(e => e);
+    expect(refused.code).toBe("worktree_ignored_changes");
+    expect(refused.detail.ignored).toEqual([".worktrees/.out/pay/report.md"]);
+    expect(existsSync(report)).toBe(true);
+  });
+
+  test("지우기는 판정 뒤 폴더를 휴지 자리로 한 번에 옮기고 비운다: 비우기가 시간 상한에 끊겨도 작업본 자리는 비고(removed) 반쯤 지운 폴더가 팀장에게 돌아가지 않는다. 남은 휴지는 다음 정리가 비운다", async () => {
+    let slowRm = true;
+    // 휴지 비우기(rm -rf)가 파일 하나를 지운 뒤 시간 상한에 끊긴 꼴.
+    const spawn: GitSpawn = async (argv, o) => {
+      if (slowRm && argv[0] === "/bin/rm") {
+        rmSync(join(argv.at(-1)!, "README.md"), { force: true });
+        return { code: -1, stdout: "", stderr: "", timedOut: true };
+      }
+      return spawnGit(argv, o);
+    };
+    const t = await enabled({ spawn });
+    const { member, wt } = await addOwn(t);
+    await t.orch.sleepMember(member.id, { force: true });
+    t.store.patchWorktree(wt.id, { lastActiveAt: Date.now() - SWEEP_IDLE_MS - 1000 });
+    await t.orch.sweepWorktrees();
+    expect(await t.orch.worktrees.trashSettled(10_000)).toBe(true);
+    expect(t.store.getWorktree(wt.id)!.state).toBe("removed");
+    expect(existsSync(wt.path)).toBe(false);
+    expect(git(t.work, "worktree", "list", "--porcelain").out).not.toContain(wt.path);
+    expect(git(t.work, "show-ref", "--verify", "-q", "refs/heads/iamceo/pay").code).not.toBe(0);
+    const trash = join(t.work, ".worktrees", ".trash");
+    expect(readdirSync(trash)).toHaveLength(1);
+    expect(existsSync(join(trash, readdirSync(trash)[0]!, "README.md"))).toBe(false);
+    // 본판 status 에는 휴지 자리가 보이지 않는다(.worktrees 는 무시된다).
+    expect(git(t.work, "status", "--porcelain").out).toBe("");
+    // 깨우면 같은 자리에 온전한 작업본을 새로 만든다.
+    const startsBefore = t.runner.starts.length;
+    await t.orch.resumeMember(member.id);
+    await until(() => t.runner.starts.length > startsBefore, "다시 띄움");
+    expect(t.store.getWorktree(wt.id)!.state).toBe("active");
+    expect(readFileSync(join(wt.path, "README.md"), "utf8")).toBe("# 시험\n");
+    expect(ok(wt.path, "status", "--porcelain")).toBe("");
+    // 다음 정리가 남은 휴지를 마저 비운다.
+    slowRm = false;
+    await t.orch.sweepWorktrees();
+    expect(await t.orch.worktrees.trashSettled(10_000)).toBe(true);
+    expect(existsSync(trash)).toBe(false);
+  });
+
+  test("옮기기 전 status 가 바뀌었으면 옮기지 않고 되돌린다(lock 다시). 옮긴 뒤 git 기록 지우기가 실패하면 되돌리지 않고 removing 으로 두어 복구가 판정 없이 마저 지운다", async () => {
+    let dirtyAtRemoval = false, failRecord = false;
+    const spawn: GitSpawn = async (argv, o) => {
+      // 판정과 옮기기 사이에 누가 파일을 만든 꼴(git worktree remove 가 -f 없이 하던 마지막 검사와 같은 자리).
+      if (dirtyAtRemoval && argv.includes("--ignore-submodules=none")) return { code: 0, stdout: "?? late.txt\0", stderr: "", timedOut: false };
+      if (failRecord && argv.includes("worktree") && argv.includes("remove")) return { code: 128, stdout: "", stderr: "가짜 실패", timedOut: false };
+      return spawnGit(argv, o);
+    };
+    const t = await enabled({ spawn });
+    await t.orch.setWorktreeMode(t.project.id, { enabled: true, maxWorktrees: 8 });
+    // 1) 옮기기 전 마지막 검사가 더럽다 → 아무것도 지우지 않고 active·lock 그대로, 활동 한 줄.
+    const a = await addOwn(t, "결제 연동", "pay");
+    await t.orch.sleepMember(a.member.id, { force: true });
+    t.store.patchWorktree(a.wt.id, { lastActiveAt: Date.now() - SWEEP_IDLE_MS - 1000 });
+    dirtyAtRemoval = true;
+    await t.orch.sweepWorktrees();
+    dirtyAtRemoval = false;
+    expect(t.store.getWorktree(a.wt.id)!.state).toBe("active");
+    expect(existsSync(join(a.wt.path, "README.md"))).toBe(true);
+    expect(git(t.work, "worktree", "list", "--porcelain").out).toContain(`locked IAMCEO ${a.wt.id}`);
+    expect(existsSync(join(t.work, ".worktrees", ".trash"))).toBe(false);
+    expect(t.store.listActivity(a.member.id).some(x => x.text.includes("되돌렸습니다"))).toBe(true);
+    // 2) 옮긴 뒤 그 경로의 git 기록 지우기가 실패 → removing(폴더는 이미 작업본 자리에 없다), 다음 정리(또는 기동 복구)가 --force 로 마저 지워 gone.
+    const b = await addOwn(t, "화면", "ui");
+    failRecord = true;
+    await t.orch.closeMember(b.member.id);
+    await until(() => t.store.getWorktree(b.wt.id)!.state === "removing", "removing");
+    expect(await t.orch.worktrees.drainLocks(10_000)).toBe(true);
+    expect(t.store.getWorktree(b.wt.id)!.state).toBe("removing");
+    expect(existsSync(b.wt.path)).toBe(false);
+    expect(git(t.work, "worktree", "list", "--porcelain").out).toContain(b.wt.path);
+    failRecord = false;
+    await t.orch.sweepWorktrees();
+    expect(t.store.getWorktree(b.wt.id)!.state).toBe("gone");
+    expect(git(t.work, "worktree", "list", "--porcelain").out).not.toContain(b.wt.path);
+    expect(git(t.work, "show-ref", "--verify", "-q", "refs/heads/iamceo/ui").code).not.toBe(0);
+    expect(await t.orch.worktrees.trashSettled(10_000)).toBe(true);
+    expect(existsSync(join(t.work, ".worktrees", ".trash"))).toBe(false);
   });
 
   test("node_modules 복제(clonefile)는 서버 스레드 밖에서 돌아 시간 상한이 듣는다: 상한을 넘기면 바로 false, 늦게 끝난 복제는 온전하다", async () => {

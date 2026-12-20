@@ -28624,13 +28624,183 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} was closed, but its worktree ({id}) has {ahead} unmerged commits, {dirty} uncommitted changes and {ignored} new ignored files, so it was kept. If it has no uncommitted changes, merge it with team_merge(worktree: {id}); otherwise the owner archives and clears it from the app's worktree list"
+            "value" : "{name} was closed, but its worktree ({id}) has {ahead} unmerged commits, {dirty} uncommitted changes and {ignored} new ignored files, so it was kept. If it has no uncommitted changes, merge it with team_merge(worktree: {id}); otherwise the owner archives and clears it from the app's worktree list\nWhy it was kept: {reasons}"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "닫은 {name}의 작업본({id})에 반영 안 된 커밋 {ahead} · 커밋 안 한 변경 {dirty} · 새 무시 파일 {ignored}이 있어 남겼다. 커밋 안 한 변경이 없으면 team_merge(worktree: {id})로 반영할 수 있고, 아니면 대표가 앱 작업본 목록에서 보관하고 치운다"
+            "value" : "닫은 {name}의 작업본({id})에 반영 안 된 커밋 {ahead} · 커밋 안 한 변경 {dirty} · 새 무시 파일 {ignored}이 있어 남겼다. 커밋 안 한 변경이 없으면 team_merge(worktree: {id})로 반영할 수 있고, 아니면 대표가 앱 작업본 목록에서 보관하고 치운다\n남긴 까닭: {reasons}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.unmerged" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "commits not in the main copy"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판에 반영 안 된 커밋"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.head" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "commits outside the branch (detached HEAD or another branch)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브랜치 밖(떼어진 HEAD 등)의 커밋"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.in_progress" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an unfinished rebase, merge, cherry-pick or bisect"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "멈춰 있는 rebase·merge·cherry-pick·bisect"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.dirty" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "uncommitted changes"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커밋 안 한 변경"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.ignored" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "new or changed ignored files"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로 생기거나 바뀐 무시 파일"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.fingerprint" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ignored files couldn't be counted"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무시 파일을 셀 수 없음"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.nested" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "another git worktree inside"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "안에 다른 git 작업본"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.lock" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "locked for another reason"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 까닭의 잠금(lock)"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.submodule" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an initialized submodule"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "초기화된 서브모듈"
+          }
+        }
+      }
+    },
+    "server.text.worktree.keep_reason.unknown" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "couldn't read the git state"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git 상태를 읽지 못함"
           }
         }
       }
@@ -29668,6 +29838,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "팀장 브랜치를 본판 끝으로 맞추는 일은 그 팀장이 쉬는 때 서버가 한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_ff_blocked" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't bring the lead's worktree up to the main copy's tip: paths the main copy now tracks exist as ignored local files in that worktree ({count}: {files}). They weren't overwritten and the lead was told. Once the lead moves them, the server catches up at the end of a turn"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀장 작업본을 본판 끝으로 맞추지 못했다: 본판이 새로 추적하는 경로가 그 작업본에 무시된 로컬 파일로 있다({count}개: {files}). 덮어쓰지 않았고 그 팀장에게 알렸다. 팀장이 그 파일을 옮기면 턴 끝에 서버가 맞춘다"
           }
         }
       }

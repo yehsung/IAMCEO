@@ -429,6 +429,8 @@ interface Runtime {
 interface WorktreeTurnStart { turn: Turn; startedAt: number; base: Promise<Map<string, string> | null> }
 /** 0.3.0(W9): 미뤄 둔 맞추기(ff_pending)를 턴 끝에서 할 때 프로젝트 잠금을 기다리는 시간. 못 잡으면 다음 턴 끝에 한다. */
 const WORKTREE_FF_LOCK_WAIT_MS = 2_000;
+/** 0.3.0: 종료 때 작업본 잠금 안의 일(반영·지우기)을 기다리는 상한. 서비스 감독자(bin/iamceo.ts serviceRun)가 15초 뒤 SIGKILL 하므로 그보다 짧다. */
+const WORKTREE_SHUTDOWN_WAIT_MS = 10_000;
 /** 0.3.0(W9): 총괄에게 알린 본판 변경(경로·상태 글자)을 프로젝트마다 기억하는 수. */
 const BASE_WRITES_NOTED_MAX = 500;
 
@@ -2415,6 +2417,8 @@ export class Orchestrator implements OrchestratorApi {
     });
     // 0.3.0(W12-2): 10분 간격으로 오래 잠든 팀장의 깨끗한 작업본을 치우고 빌드 폴더 크기를 잰다(기록이 없으면 할 일이 없다).
     this.tickStep("worktree_sweep", () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.sweep().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); });
+    // 0.3.0(W11): 반영 중 서버가 다시 켜졌는데 그 merge 의 git 이 아직 돌아 기동 복구가 남겨 둔 반영 일지를 다시 본다(일지가 없으면 git 을 부르지 않는다).
+    this.tickStep("worktree_merge_journal", () => { void this.worktrees.recheckMerges().catch(e => console.warn("작업본 반영 일지 확인 실패:", (e as Error).message)); });
   }
 
   /** Passive reminders never pump, start a session, or wake a sleeping member. 판 정리는 board-hygiene.ts 가 맡는다. */
@@ -2450,9 +2454,20 @@ export class Orchestrator implements OrchestratorApi {
     if (!drained) console.warn(`종료: 진행 중인 전달·세션 기동이 ${this.timings.shutdownDrainMs}ms 안에 끝나지 않아 기다리지 않고 닫습니다`);
   }
 
+  /**
+   * 0.3.0: 종료 때 작업본 잠금 안의 일(반영·지우기·만들기)이 끝나기를 WORKTREE_SHUTDOWN_WAIT_MS 까지 기다린다. 잠긴 것이 없으면 바로 돌아간다.
+   * 서비스 감독자가 15초 뒤 서버를 끝내므로 상한은 그보다 짧다. 넘으면 서버 기록에 한 줄 남기고 닫는다(반영 일지는 다음 기동이 다시 본다).
+   */
+  private async drainWorktreeWork(): Promise<void> {
+    if (await this.worktrees.drainLocks(WORKTREE_SHUTDOWN_WAIT_MS)) return;
+    console.warn(`종료: 작업본 반영·정리가 ${WORKTREE_SHUTDOWN_WAIT_MS}ms 안에 끝나지 않아 기다리지 않고 닫습니다(다음 기동 때 다시 확인합니다)`);
+  }
+
   async shutdown(): Promise<void> {
     this.closed = true;
-    await this.drainPumps();
+    // 0.3.0: 작업본 잠금 안에서 도는 일(본판 반영·지우기)은 끊지 않고 상한까지 기다린다. 반영 git 은 분리된 프로세스라 서버가 먼저 끝나면
+    // 훅을 마저 돈 뒤 아무도 모르는 합치는 중 상태를 남길 수 있다(그래도 남으면 반영 일지를 기동 복구·틱이 다시 본다).
+    await Promise.all([this.drainPumps(), this.drainWorktreeWork()]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
     await Promise.all([...this.eventQueues.values()]);
@@ -6355,24 +6370,25 @@ export class Orchestrator implements OrchestratorApi {
   // ---- 0.3.0 팀장별 작업본: 턴 시작·끝 점검(W9) ----
 
   /**
-   * 펌프가 턴을 열었다. 작업본 팀장(기록 active)이면 본판 status 를 읽기 시작해 둔다(턴을 늦추지 않게 기다리지 않는다). 그 밖의 세션(비서·본사 AI 빼고)은
-   * 공용 세션의 턴으로 시각만 적는다. 기록 없는 세션의 턴에는 git 을 부르지 않는다.
+   * 펌프가 턴을 열었다. 작업본 팀장(기록 active)이면 본판 status 를 읽기 시작해 둔다(턴을 늦추지 않게 기다리지 않는다). 공용 팀장(작업본 기록
+   * 없는 worker)은 공용 세션의 턴으로 시각만 적는다. 총괄(비서 모드의 PM 포함)·비서·본사 AI 는 지침상 코드를 고치지 않아 세지 않는다(통합 담당 결정:
+   * 작업본 팀장의 완료 보고가 총괄을 깨워도 그 턴의 본판 변경 알림이 빠지지 않게). 기록 없는 세션의 턴에는 git 을 부르지 않는다.
    */
   private noteTurnStart(member: Member, rt: Runtime, turn: Turn): void {
-    if (member.kind === "secretary" || member.kind === "root") return;
-    const wt = member.kind === "worker" ? this.store.getWorktreeForMember(member.id) : null;
+    if (member.kind !== "worker") return;
+    const wt = this.store.getWorktreeForMember(member.id);
     if (wt?.state === "active") {
       const project = this.store.getProject(member.projectId);
       rt.worktreeTurn = { turn, startedAt: Date.now(), base: project ? this.worktrees.baseStatusOf(project) : Promise.resolve(null) };
     } else if (!wt) this.sharedTurnAt.set(member.projectId, Date.now());
   }
 
-  /** 턴이 끝났다(onTurnEnd). 작업본 팀장이면 점검을 뒤에서 돌리고(턴 끝을 늦추지 않는다), 공용 세션이면 시각만 적는다. */
+  /** 턴이 끝났다(onTurnEnd). 작업본 팀장이면 점검을 뒤에서 돌리고(턴 끝을 늦추지 않는다), 공용 팀장이면 시각만 적는다. 그 밖의 세션은 세지 않는다. */
   private noteTurnEnd(member: Member, rt: Runtime, turn: Turn | null): void {
     const started = rt.worktreeTurn && rt.worktreeTurn.turn === turn ? rt.worktreeTurn : null;
     rt.worktreeTurn = null;
-    if (member.kind === "secretary" || member.kind === "root") return;
-    if (member.kind !== "worker" || !this.store.getWorktreeForMember(member.id)) { this.sharedTurnAt.set(member.projectId, Date.now()); return; }
+    if (member.kind !== "worker") return;
+    if (!this.store.getWorktreeForMember(member.id)) { this.sharedTurnAt.set(member.projectId, Date.now()); return; }
     void this.onWorktreeTurnEnd(member.id, started).catch(error => { if (!this.closed) console.warn(`[worktree] ${member.id}: 턴 끝 점검 실패 (${(error as Error).message})`); });
   }
 
@@ -6415,19 +6431,23 @@ export class Orchestrator implements OrchestratorApi {
     if (this.store.getMember(member.id)) this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: formatSystem(this.store.renderText(ref)), wake: false });
   }
 
-  /** 이 시각 뒤로 이 프로젝트의 공용 세션(작업본 기록 없는 팀장·총괄)이 턴을 돌았거나 지금 일하는 중이다. */
+  /**
+   * 이 시각 뒤로 이 프로젝트의 공용 팀장(작업본 기록 없는 worker)이 턴을 돌았거나 지금 일하는 중이다. 총괄(비서 모드의 PM 포함)·비서·본사 AI 는
+   * 세지 않는다(지침상 코드를 고치지 않는다, 통합 담당 결정).
+   */
   private sharedActiveSince(projectId: string, since: number): boolean {
     if ((this.sharedTurnAt.get(projectId) ?? 0) >= since) return true;
     for (const m of this.store.listMembers(projectId)) {
-      if (m.kind === "secretary" || m.kind === "root" || (m.kind === "worker" && this.store.getWorktreeForMember(m.id))) continue;
+      if (m.kind !== "worker" || this.store.getWorktreeForMember(m.id)) continue;
       if (this.isBusy(m)) return true;
     }
     return false;
   }
 
   /**
-   * W9 본판 변경 감지: 턴 시작 때와 끝의 본판 status 를 견주어 새로 생기거나 상태 글자가 바뀐 경로가 있고, 그동안 공용 세션이 돌지 않았으면
-   * 그 팀장에게 시스템 줄 하나, 총괄(PM)에게 아직 알리지 않은 경로만 알림 하나. 공용 세션이 같이 돌았으면 누구의 것인지 몰라 알리지 않는다. 막지는 않는다(D11).
+   * W9 본판 변경 감지: 턴 시작 때와 끝의 본판 status 를 견주어 새로 생기거나 상태 글자가 바뀐 경로가 있고, 그동안 공용 팀장이 돌지 않았으면
+   * 그 팀장에게 시스템 줄 하나, 총괄(PM)에게 아직 알리지 않은 경로만 알림 하나. 공용 팀장이 같이 돌았으면 누구의 것인지 몰라 알리지 않는다.
+   * 총괄·비서의 턴은 세지 않는다(작업본 팀장의 완료 보고가 총괄을 깨워도 알린다). 막지는 않는다(D11).
    */
   private async noticeBaseWrites(member: Member, wt: WorktreeRecord, project: Project, started: WorktreeTurnStart): Promise<void> {
     const before = await started.base;

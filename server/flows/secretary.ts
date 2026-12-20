@@ -258,7 +258,8 @@ export class SecretaryFlows {
       if (request && (input.kind === "완료" || input.kind === "막힘")) {
         book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
         noteDigest(this.store, project.id, {
-          kind: input.kind === "완료" ? "request_done" : "request_blocked", wake: true, urgent: input.kind === "막힘", refType: "message", refId: message.id, requestId: request.id,
+          // 요청의 끝(완료)도 막힘처럼 바로 전한다(12-20 실측: 묶음 창 120초로 2분 25초 늦음). 대표가 맡긴 일의 결과다.
+          kind: input.kind === "완료" ? "request_done" : "request_blocked", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id,
           text: `요청 #${request.id} '${quotedInline(clipLine(request.summary, 80))}' ${input.kind === "완료" ? "끝" : "막힘"} — ${pm.name}: ${said} #${message.id}`,
         });
       } else {

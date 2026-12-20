@@ -71,20 +71,16 @@ describe("S4 요청 만들기", () => {
     expect(reported.stage).toBe("reported");
     expect(reported.links[0]).toMatchObject({ reportedKind: "완료" });
     expect(secretaryBook(t.store).openWindow(t.project.id)).toBeNull();
-    // PM 이 owner_notify(완료, request_id) → done, 팀 소식 기록 글, 비서 소식(120초 창).
-    const before = Date.now();
+    // PM 이 owner_notify(완료, request_id) → done, 팀 소식 기록 글, 비서 소식. 요청의 끝은 막힘처럼 급한 항목이라 120초 창을 기다리지 않고 바로 간다.
     const notified = await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "환불 버튼 준비 끝", body: "카드 결제만 됩니다", requestId: request.id });
     expect(notified.message).toMatchObject({ channel: "team", memberId: t.pm.id, kind: "완료", title: "환불 버튼 준비 끝" });
     expect(notified.request).toMatchObject({ stage: "done", closeNote: "환불 버튼 준비 끝 — 카드 결제만 됩니다" });
     expect(notified.request!.closedAt).not.toBeNull();
-    const window = secretaryBook(t.store).openWindow(t.project.id)!;
-    expect(Date.parse(window.closesAt!) - before).toBeGreaterThanOrEqual(119_000);
-    expect(t.orch.flushOwnerDigests(t.project.id)).toEqual([]);
-    const [news] = t.orch.flushOwnerDigests(t.project.id, Date.now() + 121_000);
-    expect(news).toMatchObject({ kind: "news", memberId: t.secretary.id, wake: true, refType: null });
-    expect(news!.text.split("\n")[0]).toBe("[소식] 1건");
-    expect(news!.text).toContain(`요청 #${request.id} '환불 버튼 넣어 주세요' 끝 — ${t.pm.name}: 환불 버튼 준비 끝 / 카드 결제만 됩니다 #${notified.message.id}`);
+    await until(() => t.store.listPending(t.secretary.id).some(d => d.kind === "news") || t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식] 1건")), "급한 소식");
+    expect(secretaryBook(t.store).openWindow(t.project.id)).toBeNull();
     await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식] 1건")), "비서가 소식을 받음");
+    const news = t.runner.textsTo(t.secretary.id).find(x => x.includes("[소식] 1건"))!;
+    expect(news).toContain(`요청 #${request.id} '환불 버튼 넣어 주세요' 끝 — ${t.pm.name}: 환불 버튼 준비 끝 / 카드 결제만 됩니다 #${notified.message.id}`);
   });
 
   test("팀장 막힘 → blocked + 급한 소식(곧바로 비서에게). PM 이 request_id 로 다시 맡기면 assigned", async () => {

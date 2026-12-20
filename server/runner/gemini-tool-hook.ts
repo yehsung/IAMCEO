@@ -238,15 +238,22 @@ finish();
  * 0.3.0 팀장별 작업본(W8): 작업본을 켠 프로젝트의 세션(gitGuard 칸이 있는 설정)만 쓰는 판의 덧붙임. 위의 주입 폴더 쓰기 거절 바로 뒤에서
  * run_command 의 원래 명령 글(앞에 붙인 cd 가 아니라 모델이 쓴 글)을 감싸기에 쓰는 폴더 기준으로, 쓰기 도구의 경로를 git-guard.ts 의 같은 함수로 본다.
  * 막으면 deny + 까닭(모델이 받는다). 판정이 던지면 통과다(바깥 try). 칸이 없는 세션은 이 판을 쓰지 않는다(스크립트 글자도 예전 그대로).
+ * 지속 터미널을 다시 쓰는 호출(RequestedTerminalID)에는 cd 를 붙이지 않아(위 1) 명령이 그 터미널의 지금 폴더에서 돈다. 앞 호출의 `cd <본판>` 이 남아
+ * 있을 수 있어 그 폴더를 알 수 없으니, 작업본 팀장(own)은 본판에서 돈다고도 보아 한 번 더 판정한다(보수적: 작업본 경로로 cd 하는 명령·읽기는 그대로 통과,
+ * 막히면 까닭이 작업본 경로를 알려 준다). 그런 호출에 작업본으로 가는 cd 를 붙이지 않는 것은, 지속 터미널에 돌고 있는 프로그램의 입력이 될 수 있고
+ * 모델이 그 터미널에서 옮겨 둔 하위 폴더를 되돌려 버리기 때문이다. 공용(shared) 세션은 지금처럼 모델이 준 Cwd·프로젝트 기준이다.
  */
 const GUARD_BLOCK = String.raw`  if (isObject(config.gitGuard) && isObject(config.gitGuard.ctx)) {
     const guard = GUARD_FACTORY({ realpath: (p) => realpathSync(p), home: process.env.HOME || '/', readFile: (p) => readFileSync(p, 'utf8') }, isObject(config.gitGuard.texts) ? config.gitGuard.texts : {});
+    const ctx = config.gitGuard.ctx;
     let verdict = null;
     if (name === 'run_command' && typeof command === 'string' && command.trim()) {
       const at = typeof args.Cwd === 'string' && absText(args.Cwd) && !inInject(args.Cwd) ? resolve(args.Cwd) : config.cwd;
-      verdict = guard.judgeShell(command, at, config.gitGuard.ctx);
+      verdict = guard.judgeShell(command, at, ctx);
+      // 지속 터미널 다시 쓰기: 폴더를 모르니 own 은 본판에서 돈다고도 본다.
+      if (reuse && ctx.profile === 'own' && absText(ctx.project) && !(verdict && verdict.ok === false)) verdict = guard.judgeShell(command, ctx.project, ctx);
     } else if (WRITE_TOOLS.includes(name)) {
-      for (const path of paths) { const one = guard.judgeWrite(resolve(base, path), config.gitGuard.ctx); if (one && one.ok === false) { verdict = one; break; } }
+      for (const path of paths) { const one = guard.judgeWrite(resolve(base, path), ctx); if (one && one.ok === false) { verdict = one; break; } }
     }
     if (verdict && verdict.ok === false) finish(JSON.stringify({ decision: 'deny', reason: String(verdict.reason).slice(0, 2000) }));
   }`;

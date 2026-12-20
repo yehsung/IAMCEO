@@ -3,11 +3,13 @@
 // - git 은 늘 이 모듈에서 부른다. 오류는 고정 코드(shared/error-codes.ts)로만 내고 git 원문(stderr)은 서버 기록에만 남긴다(파일 이름 목록만 예외).
 // - 서버가 사용자 저장소에 쓰는 것은 명세 §2 의 목록뿐이다: `.worktrees/<이름>`·`.worktrees/.out/<이름>/` 만들기·지우기, `iamceo/<이름>` 브랜치,
 //   `refs/iamceo/archive/*`, `<공용 .git>/info/exclude` 한 줄, `git worktree lock/unlock/repair <경로>`, `git worktree remove [--force] <그 경로>`.
+//   지우기로 판정한 작업본 폴더는 먼저 같은 볼륨의 휴지 자리 `.worktrees/.trash/<이름>-<기록 id>-<시각>` 로 옮긴 뒤(한 번의 rename) 비운다:
+//   지우다 시간이 넘거나 실패해도 반쯤 지운 폴더가 팀장에게 돌아가지 않는다.
 //   `git worktree prune`(저장소 전체)·`.gitignore`·설정 파일·훅·`core.*` 는 건드리지 않는다.
 // - 쓰기는 라이브 홈의 서버만(§12-2, writesAllowed). 시험은 IAMCEO_WORKTREE_WRITES=1 을 명시해야 임시 저장소에 쓴다.
 // - 잠금 계약(§12-6): removeWorktree·recoverRemoving·safeToRemove·applyPendingFf·archiveWorktree 는 부르는 쪽이 프로젝트 잠금을 이미 잡았다고
 //   가정한다(스스로 잡지 않고 assertLocked 로 확인한다). 잠금을 잡는 것은 바깥 진입점(PUT·도구·틱·startManaged·닫기)뿐이다.
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { normalizeHome } from "./home-owner.ts";
@@ -22,6 +24,8 @@ import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 /** 작업본 자리(<프로젝트>/.worktrees)와 산출물 자리(<프로젝트>/.worktrees/.out/<이름>). */
 export const WORKTREES_DIR = ".worktrees";
 export const OUT_DIR = ".out";
+/** 지우기로 판정한 작업본 폴더를 옮겨 두고 비우는 자리(<프로젝트>/.worktrees/.trash). 작업본 이름은 점으로 시작하지 않아 겹치지 않는다. */
+export const TRASH_DIR = ".trash";
 /** 작업본 브랜치 앞머리. */
 export const BRANCH_PREFIX = "iamceo/";
 /** lock 까닭 앞머리. 까닭 = `IAMCEO <기록 id>`(§12-2 로 홈 해시는 두지 않는다: 쓰기는 라이브 홈의 서버만 한다). */
@@ -33,8 +37,8 @@ export const BUILD_DIRS = ["node_modules", ".build", "build", ".gradle", "Derive
 export const FINGERPRINT_LIMIT = 5000;
 /** 작업본을 만들거나 다시 만들 때 남아야 하는 저장 공간(system-watch 의 회복 값과 같다: 만들자마자 low 단계로 떨어지지 않게). */
 export const WORKTREE_MIN_FREE_BYTES = DISK_RECOVERED_BYTES;
-/** 시간 상한(ms, W3). */
-export const WT_TIMEOUTS = { add: 30_000, read: 10_000, mergeTree: 30_000, merge: 120_000, abort: 15_000, prepareAdd: 45_000, prepareWake: 60_000, du: 10_000, other: 15_000, quick: 3_000, list: 5_000 } as const;
+/** 시간 상한(ms, W3). remove 는 휴지 자리로 옮긴 폴더를 비우는 상한이다(큰 node_modules 복제도 끝나게 길게). */
+export const WT_TIMEOUTS = { add: 30_000, read: 10_000, mergeTree: 30_000, merge: 120_000, abort: 15_000, prepareAdd: 45_000, prepareWake: 60_000, du: 10_000, other: 15_000, quick: 3_000, list: 5_000, remove: 600_000 } as const;
 /** 잠금 대기 상한(ms): team_add·team_merge 20초, 그 밖 180초. */
 export const LOCK_WAIT = { tool: 20_000, other: 180_000 } as const;
 /** 복사 대상 상한(W5). */
@@ -77,6 +81,19 @@ export class ProjectLocks {
   private readonly waiters = new Map<string, (() => void)[]>();
 
   isHeld(projectId: string): boolean { return this.locked.has(projectId); }
+
+  /**
+   * 잡힌 잠금이 모두 풀릴 때까지 기다린다(서버 종료: 반영·지우기 같은 작업본 git 일을 끊지 않게). 상한을 넘으면 거짓.
+   * 기다리는 줄의 다음 차례도 잠금을 넘겨받으므로 줄이 빌 때까지 본다.
+   */
+  async drain(timeoutMs: number): Promise<boolean> {
+    const end = Date.now() + Math.max(0, timeoutMs);
+    while (this.locked.size) {
+      if (Date.now() >= end) return false;
+      await Bun.sleep(25);
+    }
+    return true;
+  }
 
   async with<T>(projectId: string, waitMs: number, fn: () => Promise<T>): Promise<T> {
     const release = await this.acquire(projectId, waitMs);
@@ -330,9 +347,14 @@ export function parseWorktreeList(text: string): WorktreeListEntry[] {
 
 // ---- 지문(W12) ----
 
-/** 지문·경고에서 빼는 pathspec(BUILD_DIRS 아래, Finder 의 .DS_Store, .worktrees 자체). */
-export function excludePathspecs(): string[] {
-  return [...BUILD_DIRS.map(b => b.startsWith("*.") ? `:(exclude,glob)**/${b}` : `:(exclude,glob)**/${b}/**`), ":(exclude,glob)**/.DS_Store", `:(exclude)${WORKTREES_DIR}`];
+/**
+ * 지문·경고에서 빼는 pathspec(BUILD_DIRS 아래, Finder 의 .DS_Store). 본판에서 잴 때만 .worktrees 자체도 뺀다(다른 작업본·산출물 자리).
+ * 작업본 안의 `.worktrees/…` 는 빼지 않는다: 공용 info/exclude 의 `/.worktrees/` 줄 때문에 작업본 안에서도 무시되는데, 팀장이 상대 경로
+ * `.worktrees/.out/<이름>/` 에 쓴 산출물은 그 작업본을 지우면 함께 사라진다(지문에 잡혀야 지우지 않는다).
+ */
+export function excludePathspecs(scope: "worktree" | "base" = "worktree"): string[] {
+  return [...BUILD_DIRS.map(b => b.startsWith("*.") ? `:(exclude,glob)**/${b}` : `:(exclude,glob)**/${b}/**`), ":(exclude,glob)**/.DS_Store",
+    ...(scope === "base" ? [`:(exclude)${WORKTREES_DIR}`] : [])];
 }
 
 /** 경로가 BUILD_DIRS 아래이거나 그 꼴인가(경고·지문에서 뺀다). */
@@ -342,12 +364,12 @@ export function underBuildDir(rel: string): boolean {
 }
 
 /**
- * 무시 파일 지문(파일 단위): `ls-files -o -i --exclude-standard -z`(BUILD_DIRS·.DS_Store·.worktrees 를 pathspec 으로 뺀다)로 나온 파일마다
- * (상대 경로, 크기, 수정 시각 ms). --directory 를 쓰지 않는다: 그 목록은 이미 무시된 폴더 안에 새로 생긴 파일을 드러내지 않는다.
- * FINGERPRINT_LIMIT 을 넘으면 "uncountable". 읽지 못하면 null.
+ * 무시 파일 지문(파일 단위): `ls-files -o -i --exclude-standard -z`(BUILD_DIRS·.DS_Store 를 pathspec 으로 뺀다. 본판에서 잴 때만 .worktrees 도
+ * 뺀다)로 나온 파일마다 (상대 경로, 크기, 수정 시각 ms). --directory 를 쓰지 않는다: 그 목록은 이미 무시된 폴더 안에 새로 생긴 파일을 드러내지 않는다.
+ * FINGERPRINT_LIMIT 을 넘으면 "uncountable". 읽지 못하면 null. 작업본(dir = 작업본 경로)이 기본이다.
  */
-export async function ignoredFingerprint(git: WorktreeGit, dir: string, timeoutMs: number = WT_TIMEOUTS.read): Promise<WorktreeFingerprint | null> {
-  const result = await git.run(dir, ["ls-files", "-o", "-i", "--exclude-standard", "-z", "--", ".", ...excludePathspecs()], { timeoutMs });
+export async function ignoredFingerprint(git: WorktreeGit, dir: string, timeoutMs: number = WT_TIMEOUTS.read, scope: "worktree" | "base" = "worktree"): Promise<WorktreeFingerprint | null> {
+  const result = await git.run(dir, ["ls-files", "-o", "-i", "--exclude-standard", "-z", "--", ".", ...excludePathspecs(scope)], { timeoutMs });
   if (result.code !== 0) { git.note("ignored fingerprint", result); return null; }
   const files = zList(result.stdout);
   if (files.length > FINGERPRINT_LIMIT) return "uncountable";
@@ -607,5 +629,61 @@ export async function revParse(git: WorktreeGit, cwd: string, ref: string, timeo
 
 /** 파일을 지운다(없으면 그만). */
 export function unlinkQuiet(path: string): void { try { unlinkSync(path); } catch { /* 없다 */ } }
+
+/**
+ * 본판 `git -C <프로젝트> merge … <target>` 프로세스가 아직 도는가(서버만 다시 켜졌을 때: spawnGit 은 분리된 프로세스 묶음이라 서버가 죽어도
+ * merge 와 그 훅은 마저 돈다). `ps` 의 명령줄에 `-C <프로젝트 경로> `·merge·target sha 가 모두 있으면 참. ps 를 못 읽으면 null(모름).
+ */
+export async function mergeProcessAlive(git: WorktreeGit, projectCwd: string, target: string): Promise<boolean | null> {
+  const result = await git.spawn(["/bin/ps", "-axww", "-o", "command="], { timeoutMs: WT_TIMEOUTS.quick, env: gitEnv(git.env, true) });
+  if (result.code !== 0 || !result.stdout) return null;
+  return result.stdout.split("\n").some(line => line.includes(` -C ${projectCwd} `) && line.includes(target) && /\smerge\s/.test(line));
+}
+
+// ---- 휴지 자리(.worktrees/.trash) ----
+
+/** <프로젝트>/.worktrees/.trash. */
+export function trashRoot(projectCwd: string): string { return join(projectCwd, WORKTREES_DIR, TRASH_DIR); }
+
+/**
+ * 작업본 폴더를 같은 볼륨의 휴지 자리로 한 번에 옮긴다(rename). 옮긴 경로, 못 옮기면 null(아무것도 바뀌지 않았다).
+ * 휴지 자리가 심볼릭 링크이거나 폴더가 아니면 쓰지 않는다(다른 곳으로 옮겨 비우지 않게).
+ */
+export function moveToTrash(projectCwd: string, wtPath: string, name: string, now: number): string | null {
+  const root = trashRoot(projectCwd);
+  try {
+    mkdirSync(root, { recursive: true, mode: 0o755 });
+    const st = lstatSync(root);
+    if (st.isSymbolicLink() || !st.isDirectory()) return null;
+    let target = join(root, `${name}-${now.toString(36)}`);
+    for (let n = 2; existsSync(target); n++) target = join(root, `${name}-${now.toString(36)}-${n}`);
+    renameSync(wtPath, target);
+    return target;
+  } catch { return null; }
+}
+
+/** 휴지 자리 안의 항목(이름순). 없거나 못 읽으면 빈 목록. */
+export function trashEntries(projectCwd: string): string[] {
+  const root = trashRoot(projectCwd);
+  try {
+    const st = lstatSync(root);
+    if (st.isSymbolicLink() || !st.isDirectory()) return [];
+    return readdirSync(root).sort().map(name => join(root, name));
+  } catch { return []; }
+}
+
+/**
+ * 휴지 자리의 한 항목을 비운다(`/bin/rm -rf`, 하위 프로세스, 상한 WT_TIMEOUTS.remove). 경로가 휴지 자리 바로 아래가 아니면 손대지 않는다.
+ * 다 지웠으면 참. 휴지 자리가 비면 그 폴더도 지운다.
+ */
+export async function purgeTrashEntry(git: WorktreeGit, projectCwd: string, entry: string): Promise<boolean> {
+  const root = trashRoot(projectCwd);
+  if (dirname(entry) !== root || !basename(entry) || basename(entry).startsWith(".")) return false;
+  const result = await git.spawn(["/bin/rm", "-rf", "--", entry], { timeoutMs: WT_TIMEOUTS.remove, env: gitEnv(git.env, true) });
+  if (result.code !== 0) git.note("rm -rf (trash)", result);
+  const gone = !existsSync(entry);
+  if (gone) { try { rmdirSync(root); } catch { /* 다른 항목이 남았다 */ } }
+  return gone;
+}
 
 export type { Project };

@@ -63,6 +63,19 @@ describe("판정 표(W8)", () => {
       [`rm -rf ${project}/.git`, wt, "no"], [`rm -rf ${project}/.git/objects`, wt, "no"], [`rm -rf ${project}/.worktrees`, wt, "no"], [`rm -rf ${project}/.worktrees/other`, wt, "no"], [`rm -rf ${wt}`, wt, "no"], ["rm -rf .git", wt, "no"],
       [`rm -rf ${project}`, wt, "no"], ["rm -rf node_modules dist", wt, "ok"], ["rm -f .git", wt, "ok"],
       ["git init", "/tmp", "ok"], ["git commit -m x", "/tmp", "ok"], ["git config --global user.name x", "/tmp", "no"],
+      // `--` 뒤 인자(git 이 받아 동작함을 임시 저장소로 실측): -- 뒤가 경로인 checkout·reset 만 빼고 대상으로 본다.
+      ["git merge -- origin/main", wt, "no"], ["git rebase -- origin/main", wt, "no"], ["git cherry-pick -- origin/main", wt, "no"], ["git switch -- main", wt, "no"], ["git switch -- iamceo/pay", wt, "ok"],
+      ["git push origin -- main", wt, "no"], ["git push origin -- HEAD:main", wt, "no"], ["git push origin -- +iamceo/pay", wt, "no"], ["git push origin -- iamceo/pay", wt, "ok"],
+      ["git branch -- newname", wt, "no"], ["git config -- core.hooksPath /tmp/h", wt, "no"], ["git symbolic-ref -- HEAD refs/heads/x", wt, "no"], ["git symbolic-ref -- HEAD", wt, "ok"],
+      ["git reset -- origin/main", wt, "ok"], ["git merge main -- ", wt, "ok"],
+      // 원격 ref 꼴: remotes/<원격>/…, 범위(A..B·A...B)의 두 끝.
+      ["git merge remotes/origin/main", wt, "no"], ["git rebase remotes/origin/main", wt, "no"], ["git reset --hard remotes/origin/main", wt, "no"], ["git cherry-pick HEAD..origin/main", wt, "no"],
+      ["git cherry-pick HEAD...upstream/x", wt, "no"], ["git cherry-pick origin/main..HEAD", wt, "no"], ["git merge FETCH_HEAD~1", wt, "no"], ["git cherry-pick main..iamceo/pay", wt, "ok"], ["git merge iamceo/pay~1", wt, "ok"],
+      // config -f: 부른 폴더가 아니라 그 파일을 쓴다. 공용 git 폴더(작업본 관리 폴더 포함)면 저장소 설정, 홈의 전역 설정이면 --global 과 같다.
+      [`git -C /tmp config -f ${project}/.git/config core.hooksPath /tmp/h`, wt, "no"], [`cd /tmp && git config -f ${project}/.git/config alias.s stash`, wt, "no"],
+      [`git -C /tmp config -f ${project}/.git/config pull.rebase true`, wt, "no"], [`git -C /tmp config --file=${project}/.git/worktrees/pay/config.worktree x.y z`, wt, "no"],
+      ["git -C /tmp config -f ~/.gitconfig user.name x", wt, "no"], ["git -C /tmp config -f ~/.config/git/config alias.s stash", wt, "no"],
+      [`git -C /tmp config -f ${project}/.git/config --get core.hooksPath`, wt, "ok"], ["git -C /tmp config -f /tmp/other.cfg a.b c", wt, "ok"],
     ];
     for (const [command, dir, want] of rows) expect({ command, got: verdict(judgeShell(command, dir, own)) }).toEqual({ command, got: want });
   });
@@ -81,6 +94,13 @@ describe("판정 표(W8)", () => {
       ["rm -rf .worktrees", project, "no"], ["rm -rf .worktrees/pay", project, "no"], ["rm -rf .git", project, "no"], ["rm -rf build", project, "ok"],
       [`GIT_DIR=${project}/.git git stash`, "/tmp", "no"], [`git --git-dir=${project}/.git branch -D iamceo/x`, "/tmp", "no"], [`GIT_WORK_TREE=${project} git status`, "/tmp", "no"],
       ["GIT_DIR=/elsewhere/.git git stash", "/tmp", "ok"], ["GIT_DIR=/elsewhere/.git git stash", project, "ok"], [`export GIT_DIR=${project}/.git; git branch -D iamceo/x`, "/tmp", "no"],
+      // `--` 뒤 인자.
+      ["git branch -D -- iamceo/pay", project, "no"], ["git branch -f -- main HEAD~3", project, "no"], ["git branch -m -- iamceo/pay x", project, "no"], ["git branch -d -- feature", project, "ok"],
+      ["git config -- core.hooksPath x", project, "no"], ["git config -- pull.rebase true", project, "ok"], ["git merge -- origin/main", project, "ok"],
+      // config -f.
+      [`git -C /tmp config -f ${project}/.git/config core.hooksPath /tmp/h`, "/tmp", "no"], [`cd /tmp && git config -f ${project}/.git/config alias.s stash`, project, "no"],
+      [`git -C /tmp config -f ${project}/.git/config pull.rebase true`, "/tmp", "ok"], ["git -C /tmp config -f ~/.gitconfig alias.s stash", "/tmp", "no"],
+      ["git config -f /tmp/x.cfg alias.s stash", "/tmp", "ok"], [`git config -f ${project}/.git/config --list`, "/tmp", "ok"],
     ];
     for (const [command, dir, want] of rows) expect({ command, got: verdict(judgeShell(command, dir, shared)) }).toEqual({ command, got: want });
   });
@@ -125,6 +145,27 @@ describe("판정 표(W8)", () => {
       ["if true; then :; else git worktree add ../x; fi", "no"], ["! git stash", "no"],
       ["git branch -D feature", "ok"], ["git branch | xargs -I {} git branch -D feature/{}", "ok"], ["timeout 60 git push origin main", "ok"], ["git ls-files | xargs git add", "ok"],
       ["for b in a b; do git branch -D feature-$b; done", "ok"],
+    ];
+    for (const [command, want] of sharedCases) expect({ command, got: verdict(judgeShell(command, project, shared)) }).toEqual({ command, got: want });
+  });
+
+  test("해석: cd -·pushd·popd 로 돌아오는 폴더를 따라가고, ( … ) 를 닫으면 이전 폴더·쌓기도 되돌린다", () => {
+    const { project, own, shared, wt } = layout();
+    const ownCases: [string, "ok" | "no"][] = [
+      // 오탐이던 것: 본판을 읽고 작업본으로 돌아와 커밋.
+      [`cd ${project} && git log -1 && cd - && git commit -am x`, "ok"], [`pushd ${project} && git log -1 && popd && git commit -am x`, "ok"],
+      [`cd ${project} && (cd - && git commit -am x)`, "ok"], [`pushd ${project} && pushd +1 && git commit -am x`, "ok"], [`pushd -n ${project} && git commit -am x`, "ok"],
+      // 놓치던 것: cd - 가 본판으로 돌아간다.
+      [`cd ${project}; cd ${wt}; cd -; git commit -am x`, "no"], [`cd ${project} && (cd -) && git commit -am x`, "no"], [`pushd ${project} && (popd) && git commit -am x`, "no"],
+      [`pushd ${project} && pushd ${wt} && pushd && git commit -am x`, "no"], [`pushd ${project} && pushd -0 && git commit -am x`, "ok"], [`pushd ${project} && pushd ${wt} && popd +0 && git commit -am x`, "no"],
+      [`pushd ${project} && dirs -c && popd && git commit -am x`, "no"], [`cd ${project} && pushd - && git commit -am x`, "ok"],
+      // 이 명령 글 앞의 이전 폴더·쌓기는 모른다: 폴더를 그대로 둔다.
+      ["cd - && git commit -am x", "ok"], ["popd && git commit -am x", "ok"], [`cd ${project} && popd && git commit -am x`, "no"],
+    ];
+    for (const [command, want] of ownCases) expect({ command, got: verdict(judgeShell(command, wt, own)) }).toEqual({ command, got: want });
+    const sharedCases: [string, "ok" | "no"][] = [
+      ["cd .worktrees/pay && git status && cd - && git commit -m x", "ok"], [`cd .worktrees/pay; cd ${project}; cd -; git commit -m x`, "no"],
+      ["pushd .worktrees/pay && git log -1 && popd && git commit -m x", "ok"], ["pushd .worktrees/pay && (popd) && git commit -m x", "no"],
     ];
     for (const [command, want] of sharedCases) expect({ command, got: verdict(judgeShell(command, project, shared)) }).toEqual({ command, got: want });
   });
@@ -196,6 +237,10 @@ describe("생성한 훅 스크립트가 서버 함수와 같은 답을 낸다", 
     ["Agent", { prompt: "x" }, wt], ["EnterWorktree", {}, wt], ["ExitWorktree", {}, wt],
     ["Bash", { command: "if [ -n \"$(git status --porcelain)\" ]; then git stash push -m wip; fi" }, wt], ["Bash", { command: "! git stash" }, wt],
     ["Bash", { command: "timeout 30 git pull" }, wt], ["Bash", { command: "git ls-files | xargs git add" }, wt],
+    ["Bash", { command: `cd ${project} && git log -1 && cd - && git commit -am x` }, wt], ["Bash", { command: `cd ${project}; cd ${wt}; cd -; git commit -am x` }, wt],
+    ["Bash", { command: `pushd ${project} && git log -1 && popd && git commit -am x` }, wt], ["Bash", { command: `pushd ${project} && (popd) && git commit -am x` }, wt],
+    ["Bash", { command: "git merge -- origin/main" }, wt], ["Bash", { command: "git push origin -- HEAD:main" }, wt], ["Bash", { command: "git cherry-pick HEAD..origin/main" }, wt],
+    ["Bash", { command: "git reset --hard remotes/origin/main" }, wt], ["Bash", { command: `git -C /tmp config -f ${project}/.git/config core.hooksPath /tmp/h` }, wt],
   ];
 
   test("Claude PreToolUse 훅: deny JSON 모양, 허용이면 출력 없음, 늘 0", async () => {
@@ -251,6 +296,26 @@ describe("생성한 훅 스크립트가 서버 함수와 같은 답을 낸다", 
       const want = judgeWrite(path, own);
       const got = await call("write_file", { Path: path });
       expect({ path, got: got?.decision ?? "none" }).toEqual({ path, got: want.ok ? "none" : "deny" });
+    }
+    // 지속 터미널을 다시 쓰는 호출(RequestedTerminalID)은 cd 를 붙이지 않아 그 터미널의 지금 폴더에서 돈다: own 은 본판에서 돈다고도 본다.
+    // 막히면 작업본에서의 판정 까닭이 먼저, 그다음 본판에서의 까닭(작업본 경로를 알려 준다). 작업본으로 cd 하는 명령·읽기는 그대로 통과(출력 없음).
+    for (const [cmd, decision] of [["git commit -m x", "deny"], ["git stash", "deny"], [`cd ${wt} && git commit -m x`, null], ["git status", null], ["npm test", null]] as const) {
+      const inWorktree = judgeShell(cmd, wt, own);
+      const want = inWorktree.ok ? judgeShell(cmd, project, own) : inWorktree;
+      const got = await call("run_command", { CommandLine: cmd, RequestedTerminalID: "t1" });
+      expect({ cmd, decision: got?.decision ?? null }).toEqual({ cmd, decision });
+      if (!want.ok) expect({ cmd, got }).toEqual({ cmd, got: { decision: "deny", reason: want.reason } });
+    }
+    expect(judgeShell("git commit -m x", project, own)).toEqual({ ok: false, reason: expect.stringContaining(realpathSync(wt)) });
+    // 공용 세션은 다시 쓰는 호출도 지금처럼 프로젝트 기준이다.
+    const sharedInject = join(run, "agy", "m_shared");
+    mkdirSync(sharedInject, { recursive: true });
+    const sharedCtx: GitGuardCtx = { profile: "shared", project, commonDir: join(project, ".git"), base: "main", remotes: ["origin"] };
+    const sharedSet = geminiToolHookSet({ runDir: run, cwd: project, injectDir: sharedInject, gitGuard: { v: 1, ctx: sharedCtx, texts: guardTexts("ko") } });
+    const sharedCommand = (sharedSet.PreToolUse as { hooks: { command: string }[] }[])[0]!.hooks[0]!.command;
+    for (const [cmd, decision] of [["git commit -m x", null], ["git stash", "deny"]] as const) {
+      const out = (await runScript(sharedCommand, JSON.stringify({ hookEventName: "PreToolUse", toolCall: { name: "run_command", args: { CommandLine: cmd, RequestedTerminalID: "t1" }, id: "c2" }, workspacePaths: [sharedInject, project], cwd: sharedInject }))).out;
+      expect({ cmd, decision: out ? JSON.parse(out).decision : null }).toEqual({ cmd, decision });
     }
     // 칸이 없는 팀장의 설정은 예전 모양 그대로(gitGuard 없음), 스크립트도 기본 판.
     const offInject = join(run, "agy", "m_off");

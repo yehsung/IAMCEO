@@ -626,3 +626,30 @@ describe("Q. 끌 때 거둔 소식 창 여럿", () => {
     expect(resent.text.split("\n").slice(0, 4)).toEqual(["[소식] 3건", "- PM 알림(완료): 첫 소식", "- PM 알림(완료): 둘째 소식", "- 할 일 #t_x '도메인 결제'"]);
   });
 });
+
+describe("R. 비서가 넘긴 요청의 시스템 글", () => {
+  const handed = (t: Awaited<ReturnType<typeof secretaryOn>>) => t.store.listMessagePage(t.project.id, { limit: 500 }).items.filter(m => m.id.startsWith("msg_delegation_ack_"));
+
+  test("비서가 그 턴에 말하지 않았으면 '비서가 PM 에게 요청을 넘겼습니다' 시스템 글을 남긴다", async () => {
+    const t = await secretaryOn();
+    const said = await ownerSays(t, "로그인 화면 문구를 고쳐 주세요");
+    const made = await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id] });
+    expect(made.isError).toBeUndefined();
+    t.runner.end(t.secretary.id);
+    await until(() => handed(t).length === 1, "넘김 시스템 글");
+    expect(handed(t)[0]).toMatchObject({ who: "시스템", kind: "시스템" });
+    expect(handed(t)[0]!.channel).toBeUndefined();
+  });
+
+  test("비서가 그 턴에 대표에게 글을 남겼으면(이름을 부르지 않아도) 같은 뜻의 시스템 글을 겹쳐 남기지 않는다", async () => {
+    const t = await secretaryOn();
+    const said = await ownerSays(t, "결제 오류 고쳐 주세요");
+    expect((await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id] })).isError).toBeUndefined();
+    await t.orch.recordPost(t.store.requireMember(t.secretary.id), { kind: "진행", title: "맡겼습니다. 끝나면 알려 드릴게요" });
+    t.runner.end(t.secretary.id);
+    await until(() => t.store.requireMember(t.secretary.id).status !== "working" && !t.runner.isBusy(t.secretary.id), "비서 턴 끝");
+    // 턴 끝 처리(finishDelegationAck)가 돌 틈을 준다.
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(handed(t)).toEqual([]);
+  });
+});

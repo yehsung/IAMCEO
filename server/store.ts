@@ -4614,6 +4614,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         const sources: string[] = JSON.parse(turn.source_ids);
         if (!sources.length) continue;
         const assignments: { deliveryId: string; memberId: string; name: string; summary: string; queued: boolean }[] = JSON.parse(turn.assignments);
+        const owner = this.requireMember(memberId);
+        // 0.3.0: 비서가 그 턴에 대표에게 글을 남겼으면(post) 넘긴 사실을 이미 말한 것이다. 시스템 글을 겹쳐 남기지 않는다(받은 기록만 남긴다).
+        const spoke = owner.kind === "secretary" && turn.posted === 1;
         // 확정 기동 실패로 취소된 신규 직원의 outbox는 배정으로 알리지 않는다.
         const retained = assignments.filter(a => this.getDelivery(a.deliveryId));
         // 같은 직원에게 여러 번 보냈으면 마지막 지시를 한 줄로 보여 준다.
@@ -4621,10 +4624,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           const pendingSources = sources.filter(source => !this.row("SELECT 1 FROM delegation_ack_receipts WHERE member_id = ? AND source_id = ? AND target_id = ?", memberId, source, assignment.memberId));
           for (const source of pendingSources) this.run("INSERT OR IGNORE INTO delegation_ack_receipts VALUES (?, ?, ?)", memberId, source, assignment.memberId);
           const texts: string[] = JSON.parse(turn.post_texts);
-          if (!pendingSources.length || texts.some(text => new RegExp(`(?<![\\p{L}\\p{N}_])${assignment.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s\\p{P}]|(?:에게|이|가|은|는|와|과|님|씨)(?=$|[\\s\\p{P}]))`, "u").test(text))) continue;
+          if (spoke || !pendingSources.length || texts.some(text => new RegExp(`(?<![\\p{L}\\p{N}_])${assignment.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s\\p{P}]|(?:에게|이|가|은|는|와|과|님|씨)(?=$|[\\s\\p{P}]))`, "u").test(text))) continue;
           const key = createHash("sha256").update(JSON.stringify([memberId, pendingSources, assignment.memberId])).digest("hex").slice(0, 32);
           // 0.3.0: 배정 확인 글은 그 턴의 주인을 따른다(비서 모드의 PM 이면 팀 소식, 비서면 대표 대화). 비서는 요청을 PM 에게 넘긴 것이다(request 도구).
-          const owner = this.requireMember(memberId);
           const code = owner.kind === "secretary" ? (assignment.queued ? "chat.request_handed_queued" : "chat.request_handed") : assignment.queued ? "chat.assigned_queued" : "chat.assigned";
           this.createMessage({ id: `msg_delegation_ack_${key}`, projectId: owner.projectId, about: memberId,
             who: "시스템", kind: "시스템", text: textRef(code, { name: assignment.name, summary: assignment.summary }) });

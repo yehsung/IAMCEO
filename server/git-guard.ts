@@ -147,6 +147,9 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     }
     return { flags, values, positional, after: null };
   };
+  // `--` 뒤도 인자로 합친다. `--` 뒤가 경로인 명령(checkout·reset·restore)에는 쓰지 않는다:
+  // branch·switch·merge·rebase·cherry-pick·push·config·symbolic-ref 는 `git branch -D -- iamceo/x`·`git push origin -- main` 꼴을 그대로 받는다(실측).
+  const operands = (s: { positional: string[]; after: string[] | null }): string[] => [...s.positional, ...(s.after ?? [])];
   const hasFlag = (flags: string[], longs: string[], letters: string): boolean =>
     flags.some((f) => longs.includes(f) || (!!letters && [...shortCluster(f)].some((c) => letters.includes(c))));
 
@@ -180,14 +183,15 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     const s = split(args, ["-f", "--file", "--blob", "--type", "--default", "--comment", "--value"]);
     const scoped = s.flags.includes("--global") || s.flags.includes("--system");
     const file = (s.values["--file"] ?? s.values["-f"] ?? [])[0] ?? null;
-    const sub = s.positional[0] ?? "";
-    if (["get", "list"].includes(sub)) return { write: false, scoped, key: s.positional[1] ?? "", file };
-    if (["set", "unset", "rename-section", "remove-section", "edit"].includes(sub)) return { write: true, scoped, key: s.positional[1] ?? "", file };
+    const words = operands(s);
+    const sub = words[0] ?? "";
+    if (["get", "list"].includes(sub)) return { write: false, scoped, key: words[1] ?? "", file };
+    if (["set", "unset", "rename-section", "remove-section", "edit"].includes(sub)) return { write: true, scoped, key: words[1] ?? "", file };
     const writes = ["--unset", "--unset-all", "--add", "--replace-all", "--rename-section", "--remove-section", "-e", "--edit"];
     const reads = ["--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color", "--get-colorbool", "-l", "--list"];
-    if (s.flags.some((f) => writes.includes(f))) return { write: true, scoped, key: s.positional[0] ?? "", file };
-    if (s.flags.some((f) => reads.includes(f))) return { write: false, scoped, key: s.positional[0] ?? "", file };
-    return { write: s.positional.length >= 2, scoped, key: s.positional[0] ?? "", file };
+    if (s.flags.some((f) => writes.includes(f))) return { write: true, scoped, key: words[0] ?? "", file };
+    if (s.flags.some((f) => reads.includes(f))) return { write: false, scoped, key: words[0] ?? "", file };
+    return { write: words.length >= 2, scoped, key: words[0] ?? "", file };
   };
   const SHARED_CONFIG_KEYS = ["core.", "extensions.", "alias.", "merge.", "commit.", "user.", "branch.", "remote.", "gpg.", "worktree."];
 
@@ -202,7 +206,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
       case "branch": return branchList(args);
       case "tag": return args.every((a) => a.startsWith("-")) && !args.some((a) => ["-d", "--delete", "-f", "--force", "-a", "-s", "-m", "-F", "-u"].includes(a));
       case "reflog": return !["expire", "delete"].includes(first);
-      case "symbolic-ref": { const s = split(args, ["-m"]); return !s.flags.includes("-d") && !s.flags.includes("--delete") && s.positional.length < 2; }
+      case "symbolic-ref": { const s = split(args, ["-m"]); return !s.flags.includes("-d") && !s.flags.includes("--delete") && operands(s).length < 2; }
       case "notes": return ["list", "show", ""].includes(first);
       case "submodule": return ["status", "summary"].includes(first);
       default: return false;
@@ -212,11 +216,12 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
   const branchList = (args: string[]): boolean => {
     const s = split(args, BRANCH_VALUED);
     if (hasFlag(s.flags, ["--delete", "--move", "--copy", "--force", "--set-upstream-to", "--unset-upstream", "--edit-description", "--track", "--no-track", "--create-reflog"], "dDmMcCfut")) return false;
-    return s.positional.length === 0 || s.flags.includes("-l") || s.flags.includes("--list");
+    return operands(s).length === 0 || s.flags.includes("-l") || s.flags.includes("--list");
   };
+  // 원격 추적 ref: `<원격>/…`·`refs/remotes/…`·`remotes/…`(git 이 refs/remotes/ 로 푼다)·FETCH_HEAD·@{u}. 범위(`A..B`·`A...B`)는 두 끝을 따로 본다.
   const remoteTarget = (target: string, ctx: GitGuardCtx): boolean =>
-    target === "FETCH_HEAD" || target.startsWith("refs/remotes/") || /@\{(u|upstream|push)\}/i.test(target)
-    || ctx.remotes.some((remote) => remote !== "" && (target === remote || target.startsWith(remote + "/")));
+    target.split(/\.{2,3}/).some((end) => /^FETCH_HEAD([~^@]|$)/.test(end) || end.startsWith("refs/remotes/") || end.startsWith("remotes/") || /@\{(u|upstream|push)\}/i.test(end)
+      || ctx.remotes.some((remote) => remote !== "" && (end === remote || end.startsWith(remote + "/"))));
   const currentBranch = (common: string): string | null => {
     if (!deps.readFile) return null;
     try {
@@ -256,6 +261,17 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     if (cmd === "config") {
       const form = configForm(args);
       if (form.write && form.scoped) return no("config_shared", vars);
+      // -f·--file 은 부른 폴더와 상관없이 그 파일을 쓴다: 홈의 전역 설정이면 --global 과 같고, 공용 git 폴더(작업본 관리 폴더 `.git/worktrees/<이름>` 포함) 안이면
+      // 이 프로젝트 저장소 설정 쓰기다(`git -C /tmp config -f <프로젝트>/.git/config core.hooksPath …` 를 막는다).
+      if (form.write && form.file !== null) {
+        const file = real(resolve(at, form.file));
+        const xdg = typeof env.XDG_CONFIG_HOME === "string" && env.XDG_CONFIG_HOME.startsWith("/") ? env.XDG_CONFIG_HOME : deps.home + "/.config";
+        if ([deps.home + "/.gitconfig", deps.home + "/.config/git/config", xdg + "/git/config"].some((path) => real(path) === file)) return no("config_shared", vars);
+        if (within(file, P.common)) {
+          if (own) return no("config_own", vars);
+          if (SHARED_CONFIG_KEYS.some((prefix) => form.key.toLowerCase().startsWith(prefix))) return no("config_shared", vars);
+        }
+      }
     }
     if (!within(at, P.project)) return ok;
     // 3) 이 프로젝트 저장소.
@@ -279,7 +295,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     if (cmd === "push") {
       const s = split(args, ["-o", "--push-option", "--repo", "--receive-pack", "--exec"]);
       if (hasFlag(s.flags, ["--force", "--force-with-lease", "--force-if-includes", "--mirror", "--all", "--branches", "--delete", "--prune"], "fd")) return no("push_force", vars);
-      const specs = s.positional.slice(1);
+      const specs = operands(s).slice(1);
       if (specs.some((spec) => spec.startsWith("+") || spec.startsWith(":"))) return no("push_force", vars);
       if (own && specs.some((spec) => branchName(spec.includes(":") ? spec.slice(spec.lastIndexOf(":") + 1) : spec) === ctx.base)) return no("push_base", vars);
     }
@@ -298,9 +314,9 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
       if (own) return no("branch_own", vars);
       const s = split(args, BRANCH_VALUED);
       if (hasFlag(s.flags, ["--delete", "--move", "--copy", "--force"], "dDmMcCf")) {
-        const targets = [...s.positional];
+        const targets = operands(s);
         const moving = hasFlag(s.flags, ["--move", "--copy"], "mMcC");
-        if (moving && s.positional.length < 2) targets.push(within(at, P.trees) ? "" : (currentBranch(P.common) ?? ctx.base));
+        if (moving && targets.length < 2) targets.push(within(at, P.trees) ? "" : (currentBranch(P.common) ?? ctx.base));
         if (targets.some((t) => branchName(t).startsWith("iamceo/") || branchName(t) === ctx.base)) return no("branch_shared", vars);
       }
     }
@@ -308,7 +324,8 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
       if (cmd === "switch") {
         const s = split(args, ["-c", "-C", "--create", "--force-create", "--orphan"]);
         const creating = hasFlag(s.flags, ["--create", "--force-create", "--orphan", "--detach"], "cCd");
-        if (creating || s.positional.length > 1 || (s.positional.length === 1 && s.positional[0] !== ctx.branch)) return no("branch_own", vars);
+        const names = operands(s);
+        if (creating || names.length > 1 || (names.length === 1 && names[0] !== ctx.branch)) return no("branch_own", vars);
       }
       if (cmd === "checkout") {
         const s = split(args, ["-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"]);
@@ -321,7 +338,8 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
           : cmd === "rebase" ? ["-s", "-X", "--strategy", "--strategy-option", "--onto", "-x", "--exec"]
           : cmd === "cherry-pick" ? ["-m", "--mainline", "-s", "-X", "--strategy", "--strategy-option", "--cleanup"] : ["--pathspec-from-file"];
         const s = split(args, valued);
-        const targets = [...s.positional, ...(s.values["--onto"] ?? [])];
+        // reset 의 `--` 뒤는 경로다(`git reset -- a.txt`). merge·rebase·cherry-pick 의 `--` 뒤는 대상이다(`git merge -- origin/main`).
+        const targets = [...(cmd === "reset" ? s.positional : operands(s)), ...(s.values["--onto"] ?? [])];
         if (targets.some((t) => remoteTarget(t, ctx))) return no("remote_ref", vars);
       }
       if (cmd === "add" && hasFlag(split(args, ["--chmod", "--pathspec-from-file"]).flags, ["--force"], "f")) return no("add_force", vars);
@@ -477,11 +495,15 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
   const judgeShell = (command: string, cwd: string, ctx: GitGuardCtx): GuardVerdict => {
     if (typeof command !== "string" || !command) return ok;
     let dir = cwd;
+    // 이전 폴더(OLDPWD, `cd -`)와 pushd 쌓기(지금 폴더는 빼고 위가 앞). 이 명령 글 앞의 것은 모른다(null·빈 쌓기): 그때 `cd -`·popd 는 폴더를 그대로 둔다.
+    let prev: string | null = null;
+    let dirs: string[] = [];
     let env: Record<string, string | undefined> = {};
-    const stack: { dir: string; env: Record<string, string | undefined> }[] = [];
+    const stack: { dir: string; prev: string | null; dirs: string[]; env: Record<string, string | undefined> }[] = [];
+    const go = (next: string): void => { prev = dir; dir = next; };
     for (const piece of lex(command)) {
-      if (piece.paren === "(") { stack.push({ dir, env: { ...env } }); continue; }
-      if (piece.paren === ")") { const back = stack.pop(); if (back) { dir = back.dir; env = back.env; } continue; }
+      if (piece.paren === "(") { stack.push({ dir, prev, dirs: dirs.slice(), env: { ...env } }); continue; }
+      if (piece.paren === ")") { const back = stack.pop(); if (back) { dir = back.dir; prev = back.prev; dirs = back.dirs; env = back.env; } continue; }
       if (piece.bad || !piece.words) continue;
       const words = piece.words.slice();
       const local: Record<string, string | undefined> = {};
@@ -521,10 +543,41 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
       const name = nameOf(words[0]!);
       if (name === "export") { for (const w of words.slice(1)) if (ASSIGN.test(w)) assign(w, env); continue; }
       if (name === "unset") { for (const w of words.slice(1)) delete env[w]; continue; }
-      if (name === "cd" || name === "pushd") {
+      if (name === "cd") {
         const target = words.slice(1).find((w) => w === "-" || !w.startsWith("-"));
-        if (target === "-") continue;
-        dir = target === undefined ? deps.home : resolve(dir, target);
+        if (target === "-") { if (prev !== null) go(prev); continue; }
+        go(target === undefined ? deps.home : resolve(dir, target));
+        continue;
+      }
+      if (name === "dirs") { if (words.includes("-c")) dirs = []; continue; }
+      if (name === "pushd" || name === "popd") {
+        const rest = words.slice(1).filter((w) => w !== "--");
+        const noCd = rest.includes("-n");
+        const arg = rest.find((w) => w !== "-n");
+        const full = [dir, ...dirs];
+        // +N·-N: 쌓기(지금 폴더가 0)에서 왼쪽·오른쪽으로 센 자리.
+        const at = arg !== undefined && /^[+-]\d+$/.test(arg) ? (arg[0] === "+" ? Number(arg.slice(1)) : full.length - 1 - Number(arg.slice(1))) : null;
+        if (name === "pushd") {
+          if (at !== null) {
+            if (at >= 0 && at < full.length) { const turned = full.slice(at).concat(full.slice(0, at)); if (turned[0] !== dir) go(turned[0]!); dirs = turned.slice(1); }
+            continue;
+          }
+          if (arg === undefined) { if (dirs.length) { const top = dirs[0]!; dirs = [dir, ...dirs.slice(1)]; go(top); } continue; }
+          const next = arg === "-" ? prev : resolve(dir, arg);
+          if (next === null) continue;
+          if (noCd) { dirs = [next, ...dirs]; continue; }
+          dirs = [dir, ...dirs];
+          go(next);
+          continue;
+        }
+        if (at !== null && at !== 0) {
+          if (at > 0 && at < full.length) { full.splice(at, 1); dirs = full.slice(1); }
+          continue;
+        }
+        if (!dirs.length) continue;
+        const top = dirs[0]!;
+        dirs = dirs.slice(1);
+        if (!noCd) go(top);
         continue;
       }
       if (name === "git") { const verdict = judgeArgv(words, dir, ctx, { ...env, ...local }); if (!verdict.ok) return verdict; continue; }
@@ -604,7 +657,7 @@ function serverGuard(lang: TextLang): GitGuard {
 export function judgeArgv(argv: string[], dir: string, ctx: GitGuardCtx, env: Record<string, string | undefined> = {}, lang: TextLang = "ko"): GuardVerdict {
   return serverGuard(lang).judgeArgv(argv, dir, ctx, env);
 }
-/** 셸 명령 글 판정(`&&`·`;`·`|`·줄바꿈으로 나누고, cd·export·앞붙인 변수를 따라간다). */
+/** 셸 명령 글 판정(`&&`·`;`·`|`·줄바꿈으로 나누고, cd·`cd -`·pushd·popd·export·앞붙인 변수를 따라간다. `( … )` 안의 것은 닫을 때 되돌린다). */
 export function judgeShell(command: string, cwd: string, ctx: GitGuardCtx, lang: TextLang = "ko"): GuardVerdict {
   return serverGuard(lang).judgeShell(command, cwd, ctx);
 }

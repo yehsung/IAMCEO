@@ -14,13 +14,13 @@ import type { QuoteSource } from "../delivery-text.ts";
 import { ApiError, type Store } from "../store.ts";
 import { fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
-import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
+import { langsParam, renderServerText, textRef, type ServerTextCode, type ServerTextParam, type ServerTextRef } from "../../shared/server-text.ts";
 import type { Member, Project, ProjectDeleteWorktrees, WorktreeArchiveRefusal, WorktreeArchiveResult, WorktreeListItem, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState, WorktreeWarning } from "../../shared/types.ts";
 import {
-  BRANCH_PREFIX, BUILD_DIRS, LIVE_STATES, LOCK_WAIT, OUT_DIR, ProjectLocks, WORKTREE_MIN_FREE_BYTES, WORKTREES_DIR, WT_TIMEOUTS,
+  BRANCH_PREFIX, BUILD_DIRS, LIVE_STATES, LOCK_WAIT, OUT_DIR, ProjectLocks, TRASH_DIR, WORKTREE_MIN_FREE_BYTES, WORKTREES_DIR, WT_TIMEOUTS,
   adminDir, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, findBuildDirs, foreignEntries, headBranch, ignoredFingerprint,
-  inProgress, isInside, listGitWorktrees, lockOwner, lockReason, outPath, porcelainPaths, realish, removeOutIfEmpty, revParse, summary, unlinkQuiet, worktreePath,
-  writesAllowed, wtError, type WorktreeGit, type WorktreeListEntry, type WorktreeSummary,
+  inProgress, isInside, listGitWorktrees, lockOwner, lockReason, moveToTrash, outPath, porcelainPaths, purgeTrashEntry, realish, removeOutIfEmpty, revParse, summary, trashEntries,
+  unlinkQuiet, worktreePath, writesAllowed, wtError, type WorktreeGit, type WorktreeListEntry, type WorktreeSummary,
 } from "../worktrees.ts";
 
 const GiB = 1024 ** 3;
@@ -38,6 +38,8 @@ const KEPT_TODO_KEY = "worktree_kept_todo";
 const SYSTEM_WHO = "시스템";
 /** 경고 한 줄의 상한(ms). */
 const WARN_MS = 5_000;
+/** 반영 일지 다시 보기가 잠금을 기다리는 상한(ms). 넘으면 다음 틱에 한다. */
+const MERGE_RECHECK_LOCK_WAIT_MS = 1_000;
 /** 잠금 파일 → 설치 명령(준비 메모에만 싣는다. 서버는 돌리지 않는다, D6). */
 const LOCK_FILES: [string, string][] = [["pnpm-lock.yaml", "pnpm install --frozen-lockfile"], ["package-lock.json", "npm ci"], ["bun.lock", "bun install"], ["bun.lockb", "bun install"], ["yarn.lock", "yarn install --frozen-lockfile"]];
 
@@ -98,6 +100,17 @@ export class WorktreeFlows {
   private readonly writesSkippedLogged = new Set<string>();
   /** 기록 id → 무시 파일에 막힌 맞추기(ff)를 그 팀장에게 알린 열쇠(본판 sha + 파일). 같은 막힘은 되풀이해 알리지 않는다. */
   private readonly ffBlockedNoted = new Map<string, string>();
+  /** 기록 id → 마지막 맞추기(ff)를 막은 무시 파일(반영 응답이 막힌 까닭과 수를 싣는다). 맞추면 지운다. */
+  private readonly ffBlockedFiles = new Map<string, string[]>();
+  /** 비우는 중인 휴지 자리 항목(.worktrees/.trash/…). */
+  private readonly purging = new Set<string>();
+  /** 반영 일지 다시 보기(recheckMerges)가 도는 중. */
+  private mergeRecheckRunning = false;
+  /**
+   * 다시 볼 반영 일지가 있을 수 있다(recoverMerge 가 일지를 남겼다). 기동 뒤 첫 틱은 한 번 본다. 이 서버 안의 반영은 잠금 안에서 일지를 지우므로
+   * 이 표시가 없으면 틱마다 모든 기록(지문 JSON 포함)을 읽지 않는다.
+   */
+  private mergeJournalsPending = true;
 
   constructor(private readonly host: WorktreeHost) {
     this.store = host.store;
@@ -351,7 +364,7 @@ export class WorktreeFlows {
     const listed = new Set(entries.map(e => realish(e.path)));
     for (let n = 1; n < 1000; n++) {
       const dir = n === 1 ? base : `${base}-${n}`;
-      if (dir === OUT_DIR) continue;
+      if (dir === OUT_DIR || dir === TRASH_DIR) continue;
       const path = worktreePath(project.cwd, dir);
       const taken = existsOrLink(path) || listed.has(realish(path)) || existsOrLink(outPath(project.cwd, dir)) ||
         live.some(r => r.dir === dir || r.path === path) || await branchExists(this.git, project.cwd, `${BRANCH_PREFIX}${dir}`);
@@ -470,14 +483,19 @@ export class WorktreeFlows {
   }
 
   /**
-   * 모든 지우기 길이 쓰는 한 함수(§2·D9): 판정(safe) 또는 보관 ref(archive) 뒤 state 를 removing 으로 먼저 적고, unlock → worktree remove → branch -D →
-   * (팀장이 없으면) 비어 있는 산출물 폴더 지우기 → 끝 state(archived·removed·gone). git 단계가 실패하면 그 자리에서 되돌린다(§12-3). 잠금 안에서.
+   * 모든 지우기 길이 쓰는 한 함수(§2·D9): 판정(safe) 또는 보관 ref(archive) 뒤 state 를 removing 으로 먼저 적고, unlock → (safe 면 status 한 번 더)
+   * → 휴지 자리로 옮김 → worktree remove --force(그 경로의 기록) → branch -D → (팀장이 없으면) 비어 있는 산출물 폴더 지우기 → 끝 state(archived·removed·gone).
+   * 옮기기 전의 실패는 그 자리에서 되돌린다(§12-3). 옮긴 뒤에는 되돌리지 않는다(finishRemoval). 잠금 안에서: 그동안 팀장은 깨어날 수 없다
+   * (ensureReady 가 같은 잠금을 기다린다).
    */
   async removeWorktree(wt: WorktreeRecord, mode: "safe" | "archive" | "force", opts: { archiveRef?: string | null } = {}): Promise<RemoveOutcome> {
     this.assertLocked(wt.projectId);
     if (!this.writesAllowed()) return { removed: false, state: wt.state, reason: "writes_disabled", outLeft: 0 };
     let judge: SafeJudgement | undefined;
     if (mode === "safe") {
+      // 판정은 그 팀장이 일하지 않을 때만 뜻이 있다. 잠금을 쥔 동안에는 깨어날 수 없고(ensureReady 가 기다린다), 이미 일하는 중이면 지우지 않는다.
+      const member = wt.memberId ? this.store.getMember(wt.memberId) : null;
+      if (member && (member.status === "working" || this.host.sessionBusy(member.id))) return { removed: false, state: wt.state, reason: "busy", outLeft: 0 };
       judge = await this.safeToRemove(wt);
       if (!judge.safe) return { removed: false, state: wt.state, reason: "unsafe", judge, outLeft: 0 };
     }
@@ -487,19 +505,38 @@ export class WorktreeFlows {
     return judge ? { ...outcome, judge } : outcome;
   }
 
-  /** removeWorktree 의 3·4 단계(지우는 중 복구도 같은 길을 쓴다). */
+  /**
+   * removeWorktree 의 3·4 단계(지우는 중 복구도 같은 길을 쓴다). 잠금 안에서.
+   * 폴더가 있으면 lock 을 풀고, safe 면 `git worktree remove`(‑f 없이)가 하는 깨끗함 검사(status, 서브모듈 포함)를 그 자리에서 한 번 더 한 뒤
+   * 같은 볼륨의 휴지 자리로 한 번에 옮긴다(rename). 여기까지 실패하면 아무것도 지우지 않았으니 그 자리에서 되돌린다(§12-3).
+   * 옮긴 뒤에는 되돌리지 않는다(판정을 마친 지우기): 그 경로의 git 기록만 `worktree remove --force` 로 지우고(폴더가 없으니 관리 폴더만 지운다),
+   * 그것이 실패하면 removing 으로 두어 복구(recoverRemoving)가 판정 없이 마저 지우게 한다. 휴지 자리의 폴더는 하위 프로세스로 비운다(상한 10분,
+   * 넘거나 실패해도 그 폴더는 이미 작업본 자리에 없고, 다음 정리·기동이 마저 비운다). 예전처럼 지우던 폴더가 반쯤 남아 팀장에게 돌아가지 않는다.
+   */
   private async finishRemoval(wt: WorktreeRecord, previous: WorktreeState, mode: "safe" | "archive" | "force"): Promise<RemoveOutcome> {
     const project = this.store.requireProject(wt.projectId);
     await this.git.run(project.cwd, ["worktree", "unlock", wt.path], { read: false });
-    // 폴더가 이미 없으면 그 경로의 git 기록만 지운다(--force 여야 지워진다). 있으면 safe 는 -f 없이(그사이 바뀌었으면 git 이 거절한다).
-    const force = mode !== "safe" || !existsSync(wt.path);
-    const removed = await this.git.run(project.cwd, ["worktree", "remove", ...(force ? ["--force"] : []), wt.path], { read: false, timeoutMs: WT_TIMEOUTS.add });
-    if (removed.code !== 0 && existsSync(wt.path)) {
-      this.git.note("worktree remove", removed);
-      await this.relock(wt);
-      this.store.patchWorktree(wt.id, { state: previous, ...(mode === "archive" ? { archiveRef: null } : {}) });
-      this.noteRemoveFailed(wt, "worktree remove");
-      return { removed: false, state: previous, reason: "remove_failed", outLeft: 0 };
+    if (existsSync(wt.path)) {
+      if (mode === "safe") {
+        const status = await this.git.run(wt.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"], { timeoutMs: WT_TIMEOUTS.read });
+        if (status.code !== 0 || status.stdout !== "") {
+          this.git.note("status before removal", status);
+          return this.putBack(wt, previous, mode, "worktree remove");
+        }
+      }
+      const trashed = moveToTrash(project.cwd, wt.path, `${wt.dir}-${wt.id}`, this.now());
+      if (!trashed) {
+        this.log(`[worktree] ${wt.id} (${wt.dir}): could not move ${wt.path} to ${TRASH_DIR}`);
+        return this.putBack(wt, previous, mode, "worktree remove");
+      }
+      this.purgeTrash(project, [trashed]);
+    }
+    // 폴더는 이제 그 자리에 없다: 그 경로의 git 기록만 지운다(--force 여야 지워진다). 기록이 이미 없어 실패한 것은 지운 것과 같다.
+    const removed = await this.git.run(project.cwd, ["worktree", "remove", "--force", wt.path], { read: false, timeoutMs: WT_TIMEOUTS.add });
+    if (removed.code !== 0 && await this.gitRecordLeft(project, wt.path)) {
+      this.git.note("worktree remove --force", removed);
+      this.log(`[worktree] ${wt.id} (${wt.dir}): the folder is gone but its git record remains; left as removing for recovery`);
+      return { removed: false, state: "removing", reason: "remove_failed", outLeft: 0 };
     }
     if (await branchExists(this.git, project.cwd, wt.branch)) {
       // 브랜치에만 있는 커밋을 잃지 않게: 브랜치 끝이 base 나 보관 ref 에 들어 있을 때만 지운다(force 는 띄우지 못한 팀장의 갓 만든 브랜치뿐).
@@ -532,6 +569,46 @@ export class WorktreeFlows {
     return previous === "closing" ? "closing" : "kept";
   }
 
+  /** 아무것도 지우기 전의 실패(§12-3): lock 을 다시 걸고 이전 state 로 되돌린 뒤 한 줄 남긴다. */
+  private async putBack(wt: WorktreeRecord, previous: WorktreeState, mode: "safe" | "archive" | "force", step: string): Promise<RemoveOutcome> {
+    await this.relock(wt);
+    this.store.patchWorktree(wt.id, { state: previous, ...(mode === "archive" ? { archiveRef: null } : {}) });
+    this.noteRemoveFailed(wt, step);
+    return { removed: false, state: previous, reason: "remove_failed", outLeft: 0 };
+  }
+
+  /** 그 경로의 git 작업본 기록이 아직 있는가(`worktree list`). 못 읽으면 있다고 본다. */
+  private async gitRecordLeft(project: Project, path: string): Promise<boolean> {
+    const entries = await listGitWorktrees(this.git, project.cwd, WT_TIMEOUTS.read);
+    return !entries || entries.some(e => realish(e.path) === realish(path));
+  }
+
+  /**
+   * 휴지 자리(.worktrees/.trash)의 항목을 하위 프로세스로 비운다(기다리지 않는다). 휴지 자리에 든 것은 이미 지우기로 판정한 것이라 언제 비워도 된다.
+   * 이미 비우는 중인 항목은 건너뛴다. 못 비운 것은 다음 정리·기동이 다시 한다. 쓰기 서버만.
+   */
+  private purgeTrash(project: Pick<Project, "id" | "cwd">, entries: string[] = trashEntries(project.cwd)): void {
+    if (!this.writesAllowed()) return;
+    for (const entry of entries) {
+      if (this.purging.has(entry)) continue;
+      this.purging.add(entry);
+      void purgeTrashEntry(this.git, project.cwd, entry)
+        .then(done => { if (!done) this.log(`[worktree] ${project.id}: could not empty ${entry} yet; will retry`); })
+        .catch(error => this.log(`[worktree] ${project.id}: emptying ${entry} failed (${(error as Error).message})`))
+        .finally(() => this.purging.delete(entry));
+    }
+  }
+
+  /** 비우는 중인 휴지 자리 항목이 모두 끝나기를 기다린다(시험·종료용, 상한 ms). 다 끝났으면 참. */
+  async trashSettled(timeoutMs: number): Promise<boolean> {
+    const end = Date.now() + Math.max(0, timeoutMs);
+    while (this.purging.size) {
+      if (Date.now() >= end) return false;
+      await Bun.sleep(20);
+    }
+    return true;
+  }
+
   /** branch -D 앞: 브랜치 끝이 base 나 이 기록의 보관 ref(이름이나 sha) 의 조상인가. 브랜치가 없으면 참, 읽지 못하면 거짓. */
   private async branchCovered(project: Project, wt: WorktreeRecord): Promise<boolean> {
     if (!(await branchExists(this.git, project.cwd, wt.branch))) return true;
@@ -551,8 +628,9 @@ export class WorktreeFlows {
   }
 
   /**
-   * 지우는 중(removing) 복구(W12): 폴더가 있으면 보관 중이던 것은 판정 없이 kept 로, 그 밖은 판정해 안전하면 마저 지우고 아니면 되돌린다
-   * (팀장이 있으면 active, 없으면 kept, lock 다시 걸기). 폴더가 없으면 그 경로의 git 기록·브랜치를 마저 지운다. 알림 없음. 잠금 안에서.
+   * 지우는 중(removing) 복구(W12): 폴더가 있으면(휴지 자리로 옮기기 전에 멈췄다: 아무것도 지우지 않았다) 보관 중이던 것은 판정 없이 kept 로,
+   * 그 밖은 판정해 안전하면 마저 지우고 아니면 되돌린다(팀장이 있으면 active, 없으면 kept, lock 다시 걸기). 폴더가 없으면(판정을 마치고 휴지 자리로
+   * 옮긴 뒤다) 다시 판정하지 않고 그 경로의 git 기록을 --force 로, 브랜치를 마저 지우고 휴지 자리를 비운다. 알림 없음. 잠금 안에서.
    */
   async recoverRemoving(wt: WorktreeRecord): Promise<WorktreeRecord> {
     this.assertLocked(wt.projectId);
@@ -574,6 +652,7 @@ export class WorktreeFlows {
     }
     await this.git.run(project.cwd, ["worktree", "unlock", wt.path], { read: false });
     await this.git.run(project.cwd, ["worktree", "remove", "--force", wt.path], { read: false, timeoutMs: WT_TIMEOUTS.add });
+    this.purgeTrash(project);
     // 브랜치 끝이 base 나 보관 ref 에 들어 있을 때만 지운다(finishRemoval 과 같은 규칙).
     if (await branchExists(this.git, project.cwd, wt.branch) && await this.branchCovered(project, wt)) await this.git.run(project.cwd, ["branch", "-D", wt.branch], { read: false });
     if (await branchExists(this.git, project.cwd, wt.branch)) {
@@ -607,20 +686,24 @@ export class WorktreeFlows {
    * 미뤄 둔 맞추기(ff_pending, W9·W11): 작업본이 깨끗하면 `merge --ff-only --no-overwrite-ignore <base>`(git 의 기본값은 무시 파일을 말없이 덮어쓴다:
    * 본판이 새로 추적하는 경로가 작업본에 무시 파일로 있으면 팀장의 로컬 파일이 사라진다). ff 할 수 없으면(그사이 팀장이 커밋을 얹음) ff_pending 을
    * 내린다(다음 반영이 함께 넣는다). 무시 파일에 막혔으면 ff_pending 을 두고(그 파일을 옮기면 다음 턴 끝에 맞춘다) 그 팀장에게 겹친 파일 이름을
-   * 시스템 줄 하나로 알린다(같은 막힘은 되풀이하지 않는다). 부르는 쪽이 잠금과 worktreeHold 를 잡는다(§12-5·6).
+   * 시스템 줄 하나로 알리고(같은 막힘은 되풀이하지 않는다) "blocked"(막은 파일은 ffBlockedOf). 부르는 쪽이 잠금과 worktreeHold 를 잡는다(§12-5·6).
+   * 폴더·파일이 엇갈리는 자리(본판이 무시 파일 자리에 폴더를, 무시 파일이 든 폴더 자리에 파일을 만드는 것)도 git 이 거절한다(임시 저장소 실측).
    */
-  async applyPendingFf(wt: WorktreeRecord): Promise<"done" | "skipped" | "dropped"> {
+  async applyPendingFf(wt: WorktreeRecord): Promise<"done" | "skipped" | "dropped" | "blocked"> {
     this.assertLocked(wt.projectId);
     if (!wt.ffPending || wt.state !== "active" || !this.writesAllowed() || !existsSync(wt.path)) return "skipped";
     const project = this.store.requireProject(wt.projectId);
     const status = await this.git.run(wt.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeoutMs: WT_TIMEOUTS.read });
     if (status.code !== 0 || porcelainPaths(status.stdout).length) return "skipped";
+    const settled = () => { this.ffBlockedNoted.delete(wt.id); this.ffBlockedFiles.delete(wt.id); };
     const merged = await this.git.run(wt.path, ["merge", "--ff-only", "--no-overwrite-ignore", `refs/heads/${wt.baseRef}`], { read: false, timeoutMs: WT_TIMEOUTS.merge });
-    if (merged.code === 0) { this.store.patchWorktree(wt.id, { ffPending: false }); this.ffBlockedNoted.delete(wt.id); return "done"; }
+    if (merged.code === 0) { this.store.patchWorktree(wt.id, { ffPending: false }); settled(); return "done"; }
     const ancestor = await this.git.run(project.cwd, ["merge-base", "--is-ancestor", `refs/heads/${wt.branch}`, `refs/heads/${wt.baseRef}`]);
-    if (ancestor.code === 1) { this.store.patchWorktree(wt.id, { ffPending: false }); this.ffBlockedNoted.delete(wt.id); return "dropped"; }
+    if (ancestor.code === 1) { this.store.patchWorktree(wt.id, { ffPending: false }); settled(); return "dropped"; }
     const blocked = await this.ignoredInTheWay(wt);
+    this.ffBlockedFiles.delete(wt.id);
     if (blocked.length) {
+      this.ffBlockedFiles.set(wt.id, blocked);
       const key = `${await revParse(this.git, project.cwd, `refs/heads/${wt.baseRef}`, WT_TIMEOUTS.quick) ?? ""}\0${blocked.join("\0")}`;
       if (this.ffBlockedNoted.get(wt.id) !== key) {
         this.ffBlockedNoted.set(wt.id, key);
@@ -628,25 +711,40 @@ export class WorktreeFlows {
         const files = blocked.slice(0, 10).join(", ") + (blocked.length > 10 ? ", …" : "");
         if (wt.memberId && this.store.getMember(wt.memberId)) this.host.enqueueSystem(wt.memberId, textRef("worktree.ff_ignored_blocked", { base: wt.baseRef, files }));
       }
-    } else this.git.note("merge --ff-only", merged);
+      return "blocked";
+    }
+    this.git.note("merge --ff-only", merged);
     return "skipped";
   }
 
+  /** 마지막 맞추기(ff)를 막은 작업본의 무시 파일(없으면 빈 목록). */
+  ffBlockedOf(worktreeId: string): string[] { return this.ffBlockedFiles.get(worktreeId) ?? []; }
+
   /**
-   * 맞추기(ff)가 덮어쓸 작업본의 무시 파일: HEAD → base 에서 새로 생기는 경로 가운데 작업본에 이미 그 자리(또는 그 위 폴더 자리에 파일)가 있는 것.
-   * 작업본은 깨끗하다고 본 뒤에 부르므로 그런 자리는 무시 파일이다. 못 읽으면 빈 목록.
+   * 맞추기(ff)가 덮어쓸 작업본의 무시 파일: HEAD → base 에서 새로 생기는 경로 가운데 작업본에 이미 그 자리가 있는 것. 그 자리가 파일이면 그 파일,
+   * 위 폴더 자리에 파일이 있으면 그 파일(본판이 그 자리에 폴더를 만든다), 그 자리가 폴더면 그 안의 무시 파일(본판이 그 자리에 파일을 만든다. 무시
+   * 파일을 찾지 못하면 폴더 이름). 작업본은 깨끗하다고 본 뒤에 부르므로 그런 자리는 무시 파일이다. 못 읽으면 빈 목록.
    */
   private async ignoredInTheWay(wt: WorktreeRecord): Promise<string[]> {
     const added = await this.git.run(wt.path, ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", `refs/heads/${wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
     if (added.code !== 0) return [];
-    const out = new Set<string>();
+    const out = new Set<string>(), dirs: string[] = [];
     for (const rel of added.stdout.split("\0").filter(Boolean)) {
       const parts = rel.split("/");
       for (let i = 1; i <= parts.length; i++) {
         const at = parts.slice(0, i).join("/");
         let st: ReturnType<typeof lstatSync> | null = null;
         try { st = lstatSync(join(wt.path, at)); } catch { break; }
-        if (i === parts.length || !st.isDirectory()) { out.add(at); break; }
+        if (!st.isDirectory()) { out.add(at); break; }
+        if (i === parts.length) { dirs.push(at); break; }
+      }
+    }
+    if (dirs.length) {
+      const inside = await this.git.run(wt.path, ["ls-files", "-o", "-i", "--exclude-standard", "-z", "--", ...dirs], { timeoutMs: WT_TIMEOUTS.read, env: { GIT_LITERAL_PATHSPECS: "1" } });
+      const files = inside.code === 0 ? inside.stdout.split("\0").filter(Boolean) : [];
+      for (const dir of dirs) {
+        const mine = files.filter(f => f === dir || f.startsWith(`${dir}/`));
+        for (const f of mine.length ? mine : [dir]) out.add(f);
       }
     }
     return [...out].sort();
@@ -696,11 +794,14 @@ export class WorktreeFlows {
     return mergeIntoBase(this.mergeCtx(), project, wt, opts);
   }
 
-  /** 반영 일지가 남은 기록의 기동 복구(W6 기동 3). 잠금 안에서. */
-  recoverMerge(wt: WorktreeRecord): Promise<void> { return recoverMerge(this.mergeCtx(), wt); }
+  /** 반영 일지가 남은 기록의 기동 복구(W6 기동 3). 잠금 안에서. 일지를 남겼으면(그 merge 의 git 이 아직 돈다) 30초 틱이 다시 보게 표시한다. */
+  async recoverMerge(wt: WorktreeRecord): Promise<void> {
+    await recoverMerge(this.mergeCtx(), wt);
+    if (this.store.getWorktree(wt.id)?.mergeStartedAt != null) this.mergeJournalsPending = true;
+  }
 
   /** 반영 뒤 맞추기(팀장이 쉬면 worktreeHold 를 세우고 applyPendingFf). 잠금 안에서. */
-  fastForward(wt: WorktreeRecord): Promise<"done" | "skipped" | "dropped"> { return fastForwardAfterMerge(this.mergeCtx(), wt); }
+  fastForward(wt: WorktreeRecord): Promise<"done" | "skipped" | "dropped" | "blocked"> { return fastForwardAfterMerge(this.mergeCtx(), wt); }
 
   /** 기록에 없는 git 작업본(읽기만). */
   async listForeign(project: Project): Promise<ReturnType<typeof foreignEntries> | null> {
@@ -776,8 +877,10 @@ export class WorktreeFlows {
     if (outcome.reason !== "unsafe") return this.store.getWorktree(wt.id)?.state ?? null;
     const kept = this.store.patchWorktree(wt.id, { state: "kept" });
     const judge = outcome.judge;
+    // 수가 모두 0 이어도 남는 까닭(떼어진 HEAD·진행 중 표시·중첩·lock 등)이 있으니 판정 까닭을 한 줄 덧붙인다.
     this.host.notifyLead(wt.projectId, textRef("worktree.kept_on_close", {
       name: wt.memberName, id: wt.id, ahead: String(judge?.ahead ?? "?"), dirty: String(judge?.dirty ?? "?"), ignored: String(judge?.ignored.length ?? 0),
+      reasons: keepReasonsParam(judge?.reasons ?? []),
     }), { news: true });
     return kept.state;
   }
@@ -793,12 +896,23 @@ export class WorktreeFlows {
     if (!options.force && now - this.lastSweep < 10 * 60_000) return;
     this.lastSweep = now;
     if (this.host.closed()) return;
-    const records = this.store.listAllWorktrees(["active", "closing", "removed"]).filter(r => !options.projectId || r.projectId === options.projectId);
+    const records = this.store.listAllWorktrees(["active", "closing", "removed", "removing"]).filter(r => !options.projectId || r.projectId === options.projectId);
     for (const wt of records) {
       if (this.host.closed()) return;
       if (this.skipWrites(wt.projectId, "sweep")) continue;
       const member = wt.memberId ? this.store.getMember(wt.memberId) : null;
       try {
+        if (wt.state === "removing") {
+          // 휴지 자리로 옮긴 뒤 git 기록 지우기가 실패해 남은 것(finishRemoval: 폴더는 이미 없다)을 마저 한다. 잠금을 잡은 뒤에도 removing 이면
+          // 도는 지우기가 없다. 폴더가 남은 removing(띄우기 실패 되돌리기 직전, 기동 전의 멈춤)은 그 길과 기동 복구가 맡는다.
+          if (existsSync(wt.path)) continue;
+          await this.withLock(wt.projectId, LOCK_WAIT.other, async () => {
+            const fresh = this.store.getWorktree(wt.id);
+            if (fresh?.state === "removing" && !existsSync(fresh.path)) await this.recoverRemoving(fresh);
+          });
+          this.refreshKeptTodo(wt.projectId);
+          continue;
+        }
         if (wt.state === "closing" ? now - wt.updatedAt >= CLOSING_STALE_MS : !member) { await this.judgeClosed(wt.id); continue; }
         if (wt.state !== "active" || !member) continue;
         const idle = options.awakeIdle ? member.status !== "working" : member.status === "asleep";
@@ -814,6 +928,12 @@ export class WorktreeFlows {
           if (outcome.removed) this.host.activity(current.id, textRef("worktree.swept", { dir: fresh.dir }));
         });
       } catch (error) { this.log(`[worktree] sweep ${wt.id}: ${(error as Error).message}`); }
+    }
+    // 지난번에 다 비우지 못한 휴지 자리(시간 초과·서버 재시작)를 마저 비운다. 휴지 자리에 든 것은 이미 지우기로 판정한 것이다.
+    if (!this.host.closed()) {
+      for (const project of this.store.listProjects()) {
+        if ((!options.projectId || project.id === options.projectId) && trashEntries(project.cwd).length && !this.skipWrites(project.id, "trash")) this.purgeTrash(project);
+      }
     }
     if (!this.host.closed()) await this.measureBuilds(now).catch(error => this.log(`[worktree] build size: ${(error as Error).message}`));
   }
@@ -1053,7 +1173,8 @@ export class WorktreeFlows {
 
   /**
    * 서버 기동 때(쓰기 서버만, 기록이 있거나 켜진 프로젝트, 잠금 안에서 차례대로): 0 repair·다시 잠그기, 1 removing 복구, 2 closing·팀장 없는 active →
-   * gone/kept, 팀장 없는 removed → gone, 3 반영 일지(③), 4 자기 lock 이 걸렸는데 기록이 없는 작업본 → kept 로 받아들임(그 밖은 손대지 않음).
+   * gone/kept, 팀장 없는 removed → gone, 3 반영 일지(③. 그 merge 의 git 이 아직 돌면 일지를 두고 30초 틱이 다시 본다), 4 자기 lock 이 걸렸는데
+   * 기록이 없는 작업본 → kept 로 받아들임(그 밖은 손대지 않음), 5 휴지 자리 비우기.
    */
   async recoverOnStartup(): Promise<void> {
     const projects = this.startupProjects();
@@ -1077,6 +1198,37 @@ export class WorktreeFlows {
 
   /** 기동 점검할 것이 있는가(없으면 기동 순서는 지금과 같다: 기다림도 끼지 않는다). */
   hasStartupWork(): boolean { return this.startupProjects().size > 0; }
+
+  /**
+   * 반영 일지 다시 보기(30초 틱): 일지가 남은 기록(서버가 반영 중 다시 켜졌는데 그 merge 의 git 이 아직 돌아 기동 복구가 일지를 남긴 것)을
+   * 잠금 안에서 recoverMerge 로 다시 본다. 잠금이 바쁘면 다음 틱에 한다. 이 서버 안의 반영은 같은 잠금 안에서 일지를 지우고 끝나므로,
+   * 잠금을 잡은 뒤에 남은 일지는 늘 앞 서버의 것이다. 일지가 없으면 git 을 부르지 않는다. 쓰기 서버만.
+   */
+  async recheckMerges(): Promise<void> {
+    if (!this.mergeJournalsPending || this.mergeRecheckRunning || this.host.closed()) return;
+    this.mergeJournalsPending = false;
+    const journals = this.store.listAllWorktrees().filter(r => r.mergeStartedAt !== null);
+    if (!journals.length) return;
+    this.mergeRecheckRunning = true;
+    try {
+      for (const first of journals) {
+        if (this.host.closed() || this.skipWrites(first.projectId, "merge recheck")) continue;
+        try {
+          await this.withLock(first.projectId, MERGE_RECHECK_LOCK_WAIT_MS, async () => {
+            const wt = this.store.getWorktree(first.id);
+            if (wt && wt.mergeStartedAt !== null) await this.recoverMerge(wt);
+          });
+        } catch (error) {
+          if (!(error instanceof ApiError && error.code === "worktree_busy")) this.log(`[worktree] merge recheck ${first.id}: ${(error as Error).message}`);
+        }
+        // 잠금이 바빴거나 git 이 아직 돌아 일지가 남았으면 다음 틱에 다시 본다.
+        if (this.store.getWorktree(first.id)?.mergeStartedAt != null) this.mergeJournalsPending = true;
+      }
+    } finally { this.mergeRecheckRunning = false; }
+  }
+
+  /** 서버 종료: 작업본 잠금 안에서 도는 일(반영·지우기·만들기)이 끝나기를 상한까지 기다린다. 다 끝났으면 참. */
+  drainLocks(timeoutMs: number): Promise<boolean> { return this.locks.drain(timeoutMs); }
 
   private async recoverProject(project: Project): Promise<void> {
     // 0. 경로가 옮겨진 기록(복원 relocate)은 repair, 잠금이 풀린 것은 다시 잠근다.
@@ -1116,6 +1268,8 @@ export class WorktreeFlows {
       this.store.createWorktree({ id: owner, projectId: project.id, memberId: null, memberName: rel, handle: rel, dir: rel, path: entry.path,
         branch: entry.branch ?? `${BRANCH_PREFIX}${rel}`, baseRef: mode.base, baseSha: baseSha ?? "", state: "kept", setup: null });
     }
+    // 5. 앞 서버가 다 비우지 못한 휴지 자리(.worktrees/.trash)를 비운다(기다리지 않는다).
+    this.purgeTrash(project);
   }
 
   // ---- W1 목록 ----
@@ -1193,6 +1347,21 @@ function lastActive(wt: WorktreeRecord, member: Member): number {
   return Math.max(wt.lastActiveAt ?? wt.createdAt, Number.isFinite(fromMember) ? fromMember : 0);
 }
 function gbText(bytes: number): string { return `${(bytes / GiB).toFixed(bytes < 10 * GiB ? 1 : 0)}GB`; }
+
+/** 정리 판정 까닭 코드(safeToRemove reasons) → 문구 코드. 모르는 까닭은 unknown 으로 읽는다. */
+const KEEP_REASON_TEXT: Record<string, ServerTextCode> = {
+  unmerged: "worktree.keep_reason.unmerged", head: "worktree.keep_reason.head", in_progress: "worktree.keep_reason.in_progress", dirty: "worktree.keep_reason.dirty",
+  ignored: "worktree.keep_reason.ignored", fingerprint: "worktree.keep_reason.fingerprint", nested: "worktree.keep_reason.nested", lock: "worktree.keep_reason.lock",
+  submodule: "worktree.keep_reason.submodule", unknown: "worktree.keep_reason.unknown",
+};
+
+/** 남긴 까닭 목록을 두 언어 글자 값으로(한 값에 여럿을 싣는다). 까닭이 없으면 unknown 하나. */
+export function keepReasonsParam(reasons: readonly string[]): ServerTextParam {
+  const codes = [...new Set((reasons.length ? reasons : ["unknown"]).map(r => KEEP_REASON_TEXT[r] ?? KEEP_REASON_TEXT.unknown!))];
+  const join = (lang: "ko" | "en") => codes.map(code => renderServerText(textRef(code), lang) ?? code).join(", ");
+  return langsParam(join("ko"), join("en"));
+}
+
 function isUnder(rel: string, dir: string): boolean { return rel === dir || rel === `${dir}/` || rel.startsWith(`${dir}/`); }
 function underBuild(rel: string): boolean {
   const parts = rel.replace(/\/$/, "").split("/");

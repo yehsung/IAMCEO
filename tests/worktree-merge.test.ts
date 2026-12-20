@@ -2,7 +2,7 @@
 // 실행기는 가짜, 저장소·전달 펌프·도구는 진짜, git 은 mktemp 임시 저장소에서 진짜로 돈다(IAMCEO_WORKTREE_WRITES=1 을 Orchestrator 환경으로만 넘긴다).
 // 라이브 저장소·라이브 홈은 건드리지 않는다. 시험 글은 지어낸 것이다.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -245,6 +245,10 @@ describe("반영(W11, §12-1)", () => {
     await t.orch.sleepMember(member.id, { force: true });
     const result = await t.call(t.lead, "team_merge", { member: "pay" });
     expect(result.text).toContain("반영했습니다");
+    // 막혔으면 '쉬는 때 서버가 한다'가 아니라 막혔다는 것과 파일 수를 알린다.
+    expect(result.text).toContain("팀장 작업본을 본판 끝으로 맞추지 못했다");
+    expect(result.text).toContain("(1개: supabase/seed.sql)");
+    expect(result.text).not.toContain("쉬는 때 서버가 한다");
     expect(readFileSync(join(wt.path, "supabase", "seed.sql"), "utf8")).toBe("-- 팀장의 로컬 시드\n");
     expect(t.store.getWorktree(wt.id)!.ffPending).toBe(true);
     const notes = () => t.store.listPending(member.id).filter(d => d.kind === "system" && d.text.includes("supabase/seed.sql"));
@@ -252,7 +256,8 @@ describe("반영(W11, §12-1)", () => {
     expect(notes()[0]!.wake).toBe(false);
     // 같은 막힘은 되풀이해 알리지 않는다.
     const again = () => t.orch.worktrees.withLock(t.project.id, 5_000, () => t.orch.worktrees.applyPendingFf(t.store.getWorktree(wt.id)!));
-    expect(await again()).toBe("skipped");
+    expect(await again()).toBe("blocked");
+    expect(t.orch.worktrees.ffBlockedOf(wt.id)).toEqual(["supabase/seed.sql"]);
     expect(notes()).toHaveLength(1);
     expect(readFileSync(join(wt.path, "supabase", "seed.sql"), "utf8")).toBe("-- 팀장의 로컬 시드\n");
     // 팀장이 파일을 옮기면 다음 맞추기가 된다.
@@ -260,6 +265,84 @@ describe("반영(W11, §12-1)", () => {
     expect(await again()).toBe("done");
     expect(head(wt.path)).toBe(head(t.work));
     expect(t.store.getWorktree(wt.id)!.ffPending).toBe(false);
+    expect(t.orch.worktrees.ffBlockedOf(wt.id)).toEqual([]);
+  });
+
+  test("무시 파일 덮어쓰기(폴더·파일 엇갈림): 본판의 무시 '파일' 자리에 폴더를, 무시 파일이 든 본판 폴더 자리에 파일을 만드는 반영은 거절한다. 대표 파일은 그대로", async () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo, ".gitignore"), ".env\n.env.*\nnode_modules/\nsupabase/\nlocal.conf\n*.log\n");
+    mkdirSync(join(repo, "logs"));
+    writeFileSync(join(repo, "logs", "keep.txt"), "keep\n");
+    ok(repo, "add", "-A");
+    ok(repo, "commit", "-q", "-m", "logs·local.conf");
+    // 본판에만 있는 대표의 무시 파일: 파일 local.conf, 추적 폴더 logs/ 안의 logs/a.log.
+    writeFileSync(join(repo, "local.conf"), "대표의 로컬 설정\n");
+    writeFileSync(join(repo, "logs", "a.log"), "대표의 로그\n");
+    const t = await enabled({ repo, pmMayMerge: true });
+    const { wt } = await addOwn(t);
+    const B = head(t.work);
+    // 1) 팀장이 local.conf 를 폴더로(local.conf/a.json): ort 는 본판의 무시 파일 local.conf 를 말없이 지운다(임시 저장소 실측).
+    writeFileSync(join(wt.path, ".gitignore"), ".env\n.env.*\nnode_modules/\nsupabase/\n*.log\n");
+    mkdirSync(join(wt.path, "local.conf"));
+    writeFileSync(join(wt.path, "local.conf", "a.json"), "{}\n");
+    ok(wt.path, "add", "-A");
+    ok(wt.path, "commit", "-q", "-m", "local.conf 를 폴더로");
+    const first = await t.call(t.lead, "team_merge", { member: "pay" });
+    expect(first.isError).toBe(true);
+    expect(first.text).toContain(ERROR_CODES.merge_ignored_overwrite.ko);
+    expect(first.text).toContain("local.conf");
+    expect(readFileSync(join(t.work, "local.conf"), "utf8")).toBe("대표의 로컬 설정\n");
+    expect(head(t.work)).toBe(B);
+    expect(t.store.getWorktree(wt.id)!.mergeStartedAt).toBeNull();
+    // 2) 팀장이 logs 를 파일로: 본판 logs/ 안의 무시 파일 logs/a.log 가 사라질 자리다.
+    ok(wt.path, "reset", "-q", "--hard", B);
+    ok(wt.path, "rm", "-q", "-r", "logs");
+    writeFileSync(join(wt.path, "logs"), "이제 파일\n");
+    ok(wt.path, "add", "-A");
+    ok(wt.path, "commit", "-q", "-m", "logs 를 파일로");
+    const second = await t.call(t.lead, "team_merge", { member: "pay" });
+    expect(second.text).toContain(ERROR_CODES.merge_ignored_overwrite.ko);
+    expect(second.text).toContain("logs/a.log");
+    expect(readFileSync(join(t.work, "logs", "a.log"), "utf8")).toBe("대표의 로그\n");
+    expect(head(t.work)).toBe(B);
+    // 대표가 그 파일을 옮기면 반영된다.
+    rmSync(join(t.work, "logs", "a.log"));
+    expect((await t.call(t.lead, "team_merge", { member: "pay" })).text).toContain("반영했습니다");
+    expect(readFileSync(join(t.work, "logs"), "utf8")).toBe("이제 파일\n");
+    expect(readFileSync(join(t.work, "local.conf"), "utf8")).toBe("대표의 로컬 설정\n");
+  });
+
+  test("반영 뒤 맞추기(ff)도 작업본의 폴더·파일 엇갈림 자리 무시 파일을 덮어쓰지 않는다: 응답에 막힘과 파일 수, 팀장에게 그 파일 이름(폴더면 그 안의 무시 파일)", async () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo, ".gitignore"), ".env\n.env.*\nnode_modules/\nsupabase/\nlocal.conf\n*.log\n");
+    mkdirSync(join(repo, "logs"));
+    writeFileSync(join(repo, "logs", "keep.txt"), "keep\n");
+    ok(repo, "add", "-A");
+    ok(repo, "commit", "-q", "-m", "logs·local.conf");
+    const t = await enabled({ repo, pmMayMerge: true });
+    const { member, wt } = await addOwn(t);
+    // 팀장 작업본에만 있는 무시 파일: 파일 local.conf, 추적 폴더 logs/ 안의 logs/a.log.
+    writeFileSync(join(wt.path, "local.conf"), "팀장의 로컬 설정\n");
+    writeFileSync(join(wt.path, "logs", "a.log"), "팀장의 로그\n");
+    commit(wt.path, "pay.ts", "export const pay = 1;\n", "결제");
+    // 대표가 본판에서 local.conf 를 폴더로, logs 를 파일로 바꾼다.
+    writeFileSync(join(t.work, ".gitignore"), ".env\n.env.*\nnode_modules/\nsupabase/\n*.log\n");
+    mkdirSync(join(t.work, "local.conf"));
+    writeFileSync(join(t.work, "local.conf", "a.json"), "{}\n");
+    ok(t.work, "rm", "-q", "-r", "logs");
+    writeFileSync(join(t.work, "logs"), "이제 파일\n");
+    ok(t.work, "add", "-A");
+    ok(t.work, "commit", "-q", "-m", "엇갈림");
+    await t.orch.sleepMember(member.id, { force: true });
+    const result = await t.call(t.lead, "team_merge", { member: "pay" });
+    expect(result.text).toContain("반영했습니다");
+    expect(result.text).toContain("(2개: local.conf, logs/a.log)");
+    expect(result.text).not.toContain("쉬는 때 서버가 한다");
+    expect(readFileSync(join(wt.path, "local.conf"), "utf8")).toBe("팀장의 로컬 설정\n");
+    expect(readFileSync(join(wt.path, "logs", "a.log"), "utf8")).toBe("팀장의 로그\n");
+    expect(t.store.getWorktree(wt.id)!.ffPending).toBe(true);
+    const note = t.store.listPending(member.id).find(d => d.kind === "system" && d.text.includes("맞추지 못했다"));
+    expect(note?.text).toContain("local.conf, logs/a.log");
   });
 
   test("충돌 → 오류가 아닌 응답 글(파일 목록·git merge main 안내), 본판·작업본 그대로", async () => {
@@ -380,6 +463,88 @@ describe("반영(W11, §12-1)", () => {
     expect(head(t.work)).toBe(C);
     expect(t.store.getWorktree(wt.id)!.mergeStartedAt).toBeNull();
     expect(leadTexts(t, t.lead.id)).toContain("손대지 않았다");
+  });
+
+  test("반영 중 재시작: merge 의 git 이 훅을 마저 도는 동안 기동 복구는 일지를 두고, 훅이 실패해 끝나면 틱이 되돌린다. 훅 도중 죽은 merge 는 되돌리고, 남은 index.lock 은 대표 할 일", async () => {
+    const t = await enabled();
+    const { wt } = await addOwn(t);
+    commit(t.work, "main.txt", "본판\n", "main moved");
+    const B = head(t.work);
+    const T = commit(wt.path, "pay.ts", "1\n", "결제");
+    // 느린 사용자 훅(시험·린트 같은 것): 끝내 실패한다. git 은 훅이 도는 동안 합친 결과를 index 에 stage 하고 MERGE_HEAD 는 실패한 뒤에야 적는다.
+    const hook = join(t.work, ".git", "hooks", "pre-merge-commit");
+    mkdirSync(join(t.work, ".git", "hooks"), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nsleep 2\nexit 1\n");
+    chmodSync(hook, 0o755);
+    // 서버가 일지를 적고 git merge(분리된 프로세스 묶음)를 띄운 직후 죽은 꼴.
+    const merge = () => {
+      t.store.patchWorktree(wt.id, { mergeStartedAt: Date.now(), mergeTarget: T, mergeBaseBefore: B });
+      return Bun.spawn(["git", "-C", t.work, "merge", "--no-ff", "--no-edit", "-m", "merge", T], {
+        env: { PATH: "/usr/bin:/bin", HOME: t.work, GIT_CONFIG_NOSYSTEM: "1" }, stdout: "ignore", stderr: "ignore", detached: true });
+    };
+    const staged = () => git(t.work, "diff", "--cached", "--name-only").out;
+    const reverted = () => leadTexts(t, t.lead.id).split("반영 중 서버가 다시 켜져 본판을 되돌렸다").length - 1;
+    // (가) 훅이 도는 동안 기동 복구: 그 git 이 살아 있어 일지를 두고 아무것도 되돌리지 않는다.
+    const first = merge();
+    await until(() => staged() === "pay.ts", "훅 도중 stage");
+    await t.orch.recover();
+    expect(t.store.getWorktree(wt.id)!.mergeStartedAt).not.toBeNull();
+    expect(leadTexts(t, t.lead.id)).not.toContain("손대지 않았다");
+    await first.exited;
+    expect(existsSync(join(t.work, ".git", "MERGE_HEAD"))).toBe(true);
+    // 훅이 실패해 git 이 끝났다: 다음 틱이 되돌린다.
+    await t.orch.worktrees.recheckMerges();
+    expect(t.store.getWorktree(wt.id)!.mergeStartedAt).toBeNull();
+    expect(existsSync(join(t.work, ".git", "MERGE_HEAD"))).toBe(false);
+    expect(head(t.work)).toBe(B);
+    expect(git(t.work, "status", "--porcelain").out).toBe("");
+    expect(reverted()).toBe(1);
+    // (나) 훅 도중 git 이 프로세스 묶음째 죽었다: MERGE_HEAD 없이 stage 된 합친 결과만 남는다 → 합친 결과와 같아 되돌린다.
+    const second = merge();
+    await until(() => staged() === "pay.ts", "훅 도중 stage");
+    process.kill(-second.pid, "SIGKILL");
+    await second.exited;
+    expect(existsSync(join(t.work, ".git", "MERGE_HEAD"))).toBe(false);
+    expect(staged()).toBe("pay.ts");
+    await t.orch.recover();
+    expect(t.store.getWorktree(wt.id)!.mergeStartedAt).toBeNull();
+    expect(staged()).toBe("");
+    expect(head(t.work)).toBe(B);
+    expect(reverted()).toBe(2);
+    // (다) index.lock 이 남았다. 갓 생긴 것이면 다른 git 이 쥔 것일 수 있어 일지를 두고 기다리고, 오래된 것(죽은 git 이 남김)이면 서버는 손대지 않고
+    //      대표 할 일·PM 알림.
+    const third = merge();
+    await until(() => staged() === "pay.ts", "훅 도중 stage");
+    process.kill(-third.pid, "SIGKILL");
+    await third.exited;
+    const lock = join(t.work, ".git", "index.lock");
+    writeFileSync(lock, "");
+    await t.orch.recover();
+    expect(t.store.getWorktree(wt.id)!.mergeStartedAt).not.toBeNull();
+    expect(leadTexts(t, t.lead.id)).not.toContain("합치는 중 상태로 남았다");
+    const old = new Date(Date.now() - 10 * 60_000);
+    utimesSync(lock, old, old);
+    await t.orch.worktrees.recheckMerges();
+    expect(t.store.getWorktree(wt.id)!.mergeStartedAt).toBeNull();
+    expect(existsSync(join(t.work, ".git", "index.lock"))).toBe(true);
+    expect(t.store.listTodos(t.project.id).some(todo => !todo.done && todo.title.includes(t.work))).toBe(true);
+    expect(leadTexts(t, t.lead.id)).toContain("합치는 중 상태로 남았다");
+  });
+
+  test("서버 종료는 작업본 잠금 안에서 도는 반영(느린 훅)이 끝나기를 기다린다: 끝난 뒤에는 일지가 지워지고 반영이 적혀 있다", async () => {
+    const t = await enabled({ pmMayMerge: true });
+    const { wt } = await addOwn(t);
+    commit(wt.path, "pay.ts", "1\n", "결제");
+    const hook = join(t.work, ".git", "hooks", "pre-merge-commit");
+    mkdirSync(join(t.work, ".git", "hooks"), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nsleep 1\nexit 0\n");
+    chmodSync(hook, 0o755);
+    const merging = t.orch.teamMerge(t.lead, { member: "pay" });
+    await until(() => t.store.getWorktree(wt.id)!.mergeStartedAt !== null, "반영 시작");
+    await t.orch.shutdown();
+    expect(t.store.getWorktree(wt.id)).toMatchObject({ mergeStartedAt: null, mergeTarget: null, mergeCommit: head(t.work) });
+    expect(await merging).toContain("반영했습니다");
+    expect(existsSync(join(t.work, ".git", "MERGE_HEAD"))).toBe(false);
   });
 });
 

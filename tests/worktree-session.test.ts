@@ -406,7 +406,7 @@ describe("턴 끝 점검(W9)", () => {
     await t.priv.runtime(member.id).worktreeTurn?.base;
     during?.();
   }
-  // 본판 변경 감지 시험은 완료 보고 없이 끝낸다: 완료 보고는 총괄을 깨워(공용 세션의 턴) 누구의 변경인지 모르게 만든다.
+  /** 완료 보고를 남기고 끝낸다(완료 보고는 총괄을 깨운다. 총괄의 턴은 본판 변경 감지의 셈에 들지 않는다). */
   async function end(t: T, member: Member) {
     await t.orch.handleAgentTool(t.store.requireMember(member.id), "post", { kind: "완료", title: "끝" });
     t.runner.end(member.id);
@@ -439,6 +439,25 @@ describe("턴 끝 점검(W9)", () => {
     expect(seen(t, own.id)).not.toContain("b.txt");
     expect(seen(t, lead.id)).not.toContain("b.txt");
     t.runner.end(shared.id);
+  }, 60_000);
+
+  test("본판 변경 감지: 총괄(PM)·비서의 턴은 셈에 들지 않는다. 작업본 팀장의 완료 보고가 총괄을 깨워 같은 때 돌아도 알린다", async () => {
+    const t = setup();
+    const lead = await enable(t);
+    const own = await add(t, "결제 연동", "pay");
+    await turn(t, own, () => writeFileSync(join(t.work, "d.txt"), "x\n"));
+    // 완료 보고가 총괄을 깨운다(총괄의 턴이 팀장 턴 끝보다 먼저 열린다).
+    await t.orch.handleAgentTool(t.store.requireMember(own.id), "post", { kind: "완료", title: "끝" });
+    await until(() => t.runner.busy.has(lead.id), "총괄 깨어남");
+    t.runner.end(own.id);
+    await until(() => seen(t, own.id).includes("d.txt"), "팀장 줄");
+    await until(() => seen(t, lead.id).includes("d.txt"), "총괄 알림");
+    // 총괄이 일하는 중인 동안 연 팀장의 턴도 마찬가지다.
+    await turn(t, own, () => writeFileSync(join(t.work, "e.txt"), "x\n"));
+    expect(t.runner.busy.has(lead.id)).toBe(true);
+    t.runner.end(own.id);
+    await until(() => seen(t, own.id).includes("e.txt"), "팀장 줄 2");
+    t.runner.end(lead.id);
   }, 60_000);
 
   test("작업본 팀장 둘의 턴이 겹치면 둘 다 '네가 한 것이면' 줄, 총괄 알림은 하나", async () => {

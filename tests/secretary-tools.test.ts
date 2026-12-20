@@ -203,7 +203,9 @@ describe("S8 비서 도구", () => {
     const messageId = /#(\S+) ·/.exec(done.text)![1]!;
     expect(t.store.requireMessage(messageId)).toMatchObject({ channel: "team", memberId: t.pm.id, kind: "완료", title: "환불 버튼을 넣었습니다" });
     expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("done");
-    expect(secretaryBook(t.store).items(secretaryBook(t.store).openWindow(t.project.id)!.id)).toEqual([expect.objectContaining({ kind: "request_done", requestId: request.id })]);
+    // 요청의 끝은 급한 소식이라 창을 기다리지 않고 곧바로 비서에게 간다.
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식] 1건") && x.includes(`요청 #${request.id}`) && x.includes(" 끝 — ")), "완료 소식이 바로 감");
+    expect(secretaryBook(t.store).openWindow(t.project.id)).toBeNull();
 
     const off = await started();
     const offWorker = (await off.orch.addMember(off.project.id, { name: "결제 연동", handle: "pay" })).member;

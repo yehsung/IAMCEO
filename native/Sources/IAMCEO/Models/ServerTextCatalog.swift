@@ -309,6 +309,7 @@ enum ServerTextCatalog {
         case "worktree.merge_after_done": return String(localized: "server.text.worktree.merge_after_done", defaultValue: "마지막 완료 보고 뒤의 커밋 {count}개도 함께 들어갔다")
         case "worktree.merge_no_done_report": return String(localized: "server.text.worktree.merge_no_done_report", defaultValue: "이 작업본의 완료 보고 기록이 없는 채로 반영했다")
         case "worktree.merge_ff_later": return String(localized: "server.text.worktree.merge_ff_later", defaultValue: "팀장 브랜치를 본판 끝으로 맞추는 일은 그 팀장이 쉬는 때 서버가 한다")
+        case "worktree.merge_member_idle": return String(localized: "server.text.worktree.merge_member_idle", defaultValue: "{name:이} 쉬는 중이 되었다. team_merge 를 다시 부를 수 있다")
         case "worktree.merge_ff_blocked": return String(localized: "server.text.worktree.merge_ff_blocked", defaultValue: "팀장 작업본을 본판 끝으로 맞추지 못했다: 본판이 새로 추적하는 경로가 그 작업본에 무시된 로컬 파일로 있다({count}개: {files}). 덮어쓰지 않았고 그 팀장에게 알렸다. 팀장이 그 파일을 옮기면 턴 끝에 서버가 맞춘다")
         case "worktree.ff_ignored_blocked": return String(localized: "server.text.worktree.ff_ignored_blocked", defaultValue: "네 작업본을 본판 {base}의 끝으로 맞추지 못했다: 본판이 새로 추적하는 파일이 네 작업본에 무시된 로컬 파일로 있다({files}). 덮어쓰지 않았다. 그 파일을 다른 곳으로 옮기면 다음 턴 끝에 서버가 맞춘다")
         case "worktree.merge_kept_cleared": return String(localized: "server.text.worktree.merge_kept_cleared", defaultValue: "닫힌 팀장의 남은 작업본을 지웠다")

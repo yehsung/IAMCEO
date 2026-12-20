@@ -539,7 +539,7 @@ enum ServerErrorText {
         "worktree_remove_failed": (ko: "작업본을 지우다 실패해 되돌렸습니다", en: "Clearing the worktree failed, so it was put back"),
         "worktree_unsupported": (ko: "팀장별 작업본을 지원하지 않습니다", en: "Per-lead worktrees aren't supported"),
         "merge_not_worktree": (ko: "반영할 수 있는 작업본이 아닙니다. 살아 있는 작업본 팀장(member)이나 닫힌 팀장의 남은 작업본 id(worktree)를 고릅니다", en: "That isn't a worktree that can be merged. Pick a live worktree lead (member) or the id of a closed lead's kept worktree (worktree)"),
-        "merge_member_working": (ko: "그 팀장이 일하는 중입니다. 쉬는 때 다시 부릅니다", en: "That lead is working. Call again when they're idle"),
+        "merge_member_working": (ko: "그 팀장이 일하는 중입니다. 쉬는 때 다시 부릅니다. 쉬는 중이 되면 알려 줍니다", en: "That lead is working. Call again when they're idle. You'll be told when they become idle"),
         "merge_quote_required": (ko: "반영 근거가 없습니다. 대표에게 ask 로 물어 받은 답을 user_quote 에 글자 그대로 싣습니다", en: "There's no basis for the merge. Ask the owner with ask and put their answer word for word in user_quote"),
         "merge_quote_stale": (ko: "이 반영에 함께 들어가는 요청보다 앞선 대표 글입니다. 그 요청들이 모두 생긴(취소된) 뒤에 ask 로 물어 받은 답을 싣습니다", en: "That message from the owner predates requests that go into this merge. Ask again with ask after all of them were made (or cancelled) and use that answer"),
         "merge_dirty": (ko: "작업본에 커밋 안 한 변경이 있어 반영하지 않았습니다. 그 팀장에게 커밋하고 다시 완료 보고하게 합니다", en: "The worktree has uncommitted changes, so nothing was merged. Have the lead commit and report done again"),

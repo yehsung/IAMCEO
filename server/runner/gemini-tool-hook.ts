@@ -248,9 +248,11 @@ const GUARD_BLOCK = String.raw`  if (isObject(config.gitGuard) && isObject(confi
     const ctx = config.gitGuard.ctx;
     let verdict = null;
     if (name === 'run_command' && typeof command === 'string' && command.trim()) {
+      // args.Cwd 갈래: agy 1.6.1 의 run_command 는 Cwd·RequestedTerminalID 를 받지 않는다(12-21 실측). 다른 판을 위해 남긴다.
       const at = typeof args.Cwd === 'string' && absText(args.Cwd) && !inInject(args.Cwd) ? resolve(args.Cwd) : config.cwd;
       verdict = guard.judgeShell(command, at, ctx);
       // 지속 터미널 다시 쓰기: 폴더를 모르니 own 은 본판에서 돈다고도 본다.
+      // reuse(RequestedTerminalID) 갈래: agy 1.6.1 의 run_command 는 Cwd·RequestedTerminalID 를 받지 않는다(12-21 실측). 다른 판을 위해 남긴다.
       if (reuse && ctx.profile === 'own' && absText(ctx.project) && !(verdict && verdict.ok === false)) verdict = guard.judgeShell(command, ctx.project, ctx);
     } else if (WRITE_TOOLS.includes(name)) {
       for (const path of paths) { const one = guard.judgeWrite(resolve(base, path), ctx); if (one && one.ok === false) { verdict = one; break; } }

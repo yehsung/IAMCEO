@@ -169,6 +169,29 @@ describe("core Claude folder trust approval", () => {
     terminal.status = null; f.setScreen(trustScreen());
     return { f, runner, m, terminal };
   }
+  test("12-21 실측 2.1.353: 'Trust this repository?' 창(경로는 프로젝트 폴더)은 folderTrustPaths 에 그 폴더가 있을 때만 읽고 누른다. 본문·까닭 메모의 경로는 창의 경로", async () => {
+    const project = "/tmp/project", cwd = `${project}/.worktrees/pay`;
+    // 실측 화면 그대로(경로만 견본 폴더 → 이 시험의 프로젝트 폴더).
+    const screen = readFileSync(join(import.meta.dir, "fixtures/cli/claude/2.1.353/folder-trust-repository.txt"), "utf8").replace("/private/tmp/iamceo-cli-fixture/work", project);
+    const f = await fixture(); const runner = f.runner(10000); const events: RunnerEvent[] = []; runner.on(e => events.push(e));
+    const fingerprint = createHash("sha256").update(screen).digest("hex").slice(0, 24);
+    // 칸이 없는 세션(작업본 기록 없음): 창 경로가 cwd 가 아니라 읽지 않고, 누르지 않는다.
+    const plain = member({ id: "plain", cwd });
+    f.terminals.get((await runner.start(plain, f.opts)).paneId)!.status = null;
+    f.setScreen(screen);
+    expect(await runner.approval(plain)).toBeNull();
+    expect(await runner.answerApproval(plain, fingerprint, 2)).toMatchObject({ ok: false, reason: "unrecognized" });
+    // 작업본 팀장(folderTrustPaths = 프로젝트 폴더): 읽고 결재 카드 본문·까닭 메모는 창에 보인 경로다. '신뢰'를 고르면 한 칸 내려 확정한다.
+    const own = member({ id: "own", cwd, folderTrustPaths: [project] });
+    f.terminals.get((await runner.start(own, f.opts)).paneId)!.status = null;
+    const prompt = await runner.approval(own);
+    expect(prompt).toMatchObject({ title: "폴더 신뢰 확인", body: `${project}\n이 폴더에서 AI가 파일을 읽고 고치고 실행할 수 있게 됩니다`, question: "Trust this repository?", fingerprint,
+      options: [{ n: 1, label: "No, exit", reject: true }, { n: 2, label: "Yes, I trust this repository", reject: false }] });
+    expect(events.filter(e => e.memberId === "own").at(-1)).toMatchObject({ status: "blocked", blockedReason: "setup", observation: { error: { code: "folder_trust", note: `폴더 신뢰 확인 창에서 멈췄습니다: ${project}` } } });
+    expect(f.calls.filter(r => r.method === "terminal.keys")).toHaveLength(0);
+    expect(await runner.answerApproval(own, fingerprint, 2)).toMatchObject({ ok: true, chosen: { n: 2, label: "Yes, I trust this repository" } });
+    expect(f.calls.filter(r => r.method === "terminal.keys").map(r => r.params.keys)).toEqual([["down", "enter"]]);
+  });
   test("unknown → setup/folder_trust → unknown updates evidence even while status stays blocked", async () => {
     const { f, runner, m } = await trust(); const events: RunnerEvent[] = []; runner.on((e) => events.push(e));
     f.setScreen("An unknown setup dialog"); expect(await runner.approval(m)).toBeNull();

@@ -582,6 +582,12 @@ describe("깨우기·기동(W6)", () => {
     t.store.trustProjectFolder(t.project.id, t.work);
     expect(trusts(member)).toBe(true);
     expect(trusts({ ...member, cwd: join(t.work, ".worktrees", "stranger") })).toBe(false);
+    // 12-21 실측(Claude Code 2.1.353): 작업본 안에서 띄운 Claude 의 'Trust this repository?' 창은 프로젝트 폴더를 보인다. 실행기에 넘기는 팀장에
+    // 그 폴더를 '받아들일 창 경로'로 싣는 것은 기록 있는 작업본 팀장뿐이다(총괄·기록 없는 .worktrees/* 는 cwd 일치만).
+    const runnerMember = (m: Member) => (t.orch as unknown as { runnerMember(m: Member, p: unknown): RunnerMember }).runnerMember(m, t.store.requireProject(t.project.id));
+    expect(runnerMember(member).folderTrustPaths).toEqual([t.work]);
+    expect(runnerMember(t.lead).folderTrustPaths).toBeUndefined();
+    expect(runnerMember({ ...member, cwd: join(t.work, ".worktrees", "stranger") }).folderTrustPaths).toBeUndefined();
   });
 });
 

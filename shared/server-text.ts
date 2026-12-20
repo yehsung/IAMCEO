@@ -386,6 +386,8 @@ export const SERVER_TEXTS = {
   "worktree.merge_after_done": { ko: "마지막 완료 보고 뒤의 커밋 {count}개도 함께 들어갔다", en: "{count} commits made after the last done report went in too" },
   "worktree.merge_no_done_report": { ko: "이 작업본의 완료 보고 기록이 없는 채로 반영했다", en: "Merged without a done report recorded for this worktree" },
   "worktree.merge_ff_later": { ko: "팀장 브랜치를 본판 끝으로 맞추는 일은 그 팀장이 쉬는 때 서버가 한다", en: "The server moves the lead's branch to the main copy's tip when the lead is idle" },
+  // 12-21 실측: 일하는 중이라 team_merge 를 거절당한(merge_member_working) 총괄·PM 을 그 팀장의 턴 끝에 한 번 깨우는 시스템 전달.
+  "worktree.merge_member_idle": { ko: "{name:이} 쉬는 중이 되었다. team_merge 를 다시 부를 수 있다", en: "{name} is now idle. You can call team_merge again" },
   "worktree.merge_ff_blocked": { ko: "팀장 작업본을 본판 끝으로 맞추지 못했다: 본판이 새로 추적하는 경로가 그 작업본에 무시된 로컬 파일로 있다({count}개: {files}). 덮어쓰지 않았고 그 팀장에게 알렸다. 팀장이 그 파일을 옮기면 턴 끝에 서버가 맞춘다", en: "Couldn't bring the lead's worktree up to the main copy's tip: paths the main copy now tracks exist as ignored local files in that worktree ({count}: {files}). They weren't overwritten and the lead was told. Once the lead moves them, the server catches up at the end of a turn" },
   "worktree.ff_ignored_blocked": { ko: "네 작업본을 본판 {base}의 끝으로 맞추지 못했다: 본판이 새로 추적하는 파일이 네 작업본에 무시된 로컬 파일로 있다({files}). 덮어쓰지 않았다. 그 파일을 다른 곳으로 옮기면 다음 턴 끝에 서버가 맞춘다", en: "Couldn't bring your worktree up to the tip of {base}: files the main copy now tracks exist as ignored local files in your worktree ({files}). They weren't overwritten. Move them elsewhere and the server catches up at the end of your next turn" },
   "worktree.merge_kept_cleared": { ko: "닫힌 팀장의 남은 작업본을 지웠다", en: "The closed lead's kept worktree was cleared" },

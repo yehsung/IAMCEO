@@ -2,6 +2,9 @@
 //
 // 반영(team_merge)
 // - 검사와 실행은 모두 한 번의 프로젝트 잠금(대기 20초, 넘으면 worktree_busy) 안에서 한다. 검사가 실패하면 아무것도 바꾸지 않는다.
+// - 12-21 실측: 작업본 팀장의 '완료' post 는 그 팀장의 턴 안에서 가므로, 받자마자 부른 반영은 팀장이 아직 일하는 중이다. 그 팀장의 마지막 보고가 '완료'이고
+//   브랜치 끝이 done_head 이면 잠금을 잡기 전에(잠금 밖에서) 그 팀장의 턴 끝을 최대 MERGE_TURN_WAIT_MS 기다린다. 잠금 대기는 남은 예산(LOCK_WAIT.tool − 기다린 시간)이다.
+//   그래도 일하는 중이라 merge_member_working 으로 거절하면 '반영 기다림' 표시를 남기고, 그 팀장의 턴 끝(W9)이 거절당한 총괄·PM 을 한 번 깨운다.
 // - §12-1 의 검사: 그 팀장이 일하는 중이 아님 · 작업본이 깨끗함 · 근거(대표 원문 또는 pmMayMerge. 비서 모드 PM 이면 그 팀장에게 이어진 요청보다 뒤의
 //   대표 글이거나 가장 늦은 요청 자신의 원문, 이어진 요청이 취소됐으면 취소 뒤의 원문) · 충돌 없음 · 크기 상한. '링크마다 보고됨'과 merge_unreported 는 두지
 //   않는다. 완료 보고 때의 브랜치 끝(done_head)은 응답에 알리기만 한다.
@@ -35,6 +38,15 @@ const SYSTEM_WHO = "시스템";
 const MERGE_STUCK_MS = 30 * 60_000;
 /** 이보다 새 index.lock 은 다른 git 이 잠깐 쥔 것일 수 있어 기다린다(ms). 이보다 오래면 죽은 git 이 남긴 것으로 본다. */
 const INDEX_LOCK_STALE_MS = 2 * 60_000;
+/**
+ * 완료 보고 직후 부른 반영이 그 팀장의 턴 끝을 기다리는 가장 긴 시간(ms, 12-21 실측). 도구 잠금 대기 예산(LOCK_WAIT.tool 20초) 안이다:
+ * 기다린 만큼 잠금 대기를 줄여 도구 응답이 예산을 넘지 않게 한다.
+ */
+export const MERGE_TURN_WAIT_MS = 12_000;
+/** 턴 끝을 기다리며 다시 보는 간격(ms). */
+const MERGE_TURN_POLL_MS = 100;
+/** 턴 끝을 기다린 뒤에도 잠금을 기다리는 가장 짧은 시간(ms). */
+const MERGE_LOCK_MIN_WAIT_MS = 1_000;
 /** 본판이 무엇을 하는 중이라는 표시(W11 검사 9). */
 const BUSY_MARKERS = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "index.lock"] as const;
 
@@ -66,9 +78,11 @@ interface MergeBasis { kind: "quote" | "pm"; requests: OwnerRequest[] }
 export async function teamMerge(ctx: MergeCtx, lead: Member, input: TeamMergeInput): Promise<string> {
   if (!ctx.flows.writesAllowed()) throw wtError(409, "worktree_writes_disabled");
   if (!(await ctx.git.gitReady())) throw wtError(503, "worktree_git_unavailable");
+  // 잠금 밖에서 기다린다: 잠금을 쥔 채 기다리면 그 팀장의 턴 끝 처리(W9 의 미뤄 둔 맞추기)가 잠금을 못 잡는다.
+  const waited = await awaitDoneTurnEnd(ctx, lead, input);
   let keptTouched = false;
   try {
-    return await ctx.flows.withLock(lead.projectId, LOCK_WAIT.tool, async () => {
+    return await ctx.flows.withLock(lead.projectId, Math.max(MERGE_LOCK_MIN_WAIT_MS, LOCK_WAIT.tool - waited), async () => {
       const outcome = await mergeLocked(ctx, lead, input);
       keptTouched = outcome.kept;
       return outcome.text;
@@ -87,8 +101,11 @@ async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): 
   const wt = pickTarget(store, project, input);
   const kept = wt.state === "kept";
   const member = wt.memberId ? store.getMember(wt.memberId) : null;
-  // 2. 일하는 중이 아님(active 만. kept 는 팀장이 없다).
-  if (!kept && member && memberBusy(ctx, member)) throw wtError(409, "merge_member_working");
+  // 2. 일하는 중이 아님(active 만. kept 는 팀장이 없다). 거절하면 '반영 기다림' 표시를 남긴다: 그 팀장의 턴 끝(W9)이 이 총괄·PM 을 한 번 깨운다.
+  if (!kept && member && memberBusy(ctx, member)) {
+    ctx.flows.noteMergeWaiting(member.id, lead.id);
+    throw wtError(409, "merge_member_working");
+  }
   // 3. 깨끗함(무시 파일 빼고 untracked 포함).
   const sum = existsSync(wt.path) ? await summary(git, project.cwd, wt) : null;
   if (!sum) throw wtError(409, "merge_unknown");
@@ -158,6 +175,8 @@ async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): 
   const now = ctx.now();
   const requestList = basis.requests.map(r => `#${r.id}(${r.stage})`).join(", ");
   store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: run.commit, mergeBaseBefore: B, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: !kept && !!member });
+  // 반영됐다: 이 팀장의 '반영 기다림' 표시는 할 일을 마쳤다(턴 끝에 깨우지 않는다).
+  if (member) ctx.flows.clearMergeWaiting(member.id);
   const activity = textRef("worktree.merge_activity", { sha, commits: String(commits), files: String(files), requests: requestList || "-" });
   host.activity(lead.id, activity);
   if (member && member.id !== lead.id) host.activity(member.id, activity);
@@ -216,6 +235,35 @@ function pickTarget(store: Store, project: Project, input: TeamMergeInput): Work
 function memberBusy(ctx: MergeCtx, member: Member): boolean {
   const fresh = ctx.store.getMember(member.id) ?? member;
   return fresh.status === "working" || ctx.host.sessionBusy(member.id);
+}
+
+/**
+ * 완료 보고 직후의 반영(12-21 실측): 대상이 살아 있는 작업본 팀장(기록 active)이고 지금 일하는 중이며, 그 팀장의 마지막 보고가 '완료'이고 브랜치 끝이
+ * done_head 이면 그 턴이 끝나기를 최대 MERGE_TURN_WAIT_MS(host.mergeTurnWaitMs) 기다린다. 그 밖에는 기다리지 않는다(0). 기다린 시간(ms)을 돌려준다.
+ * 잠금을 잡지 않고 읽기만 한다(기록·상태·브랜치 끝). 판정은 기다린 뒤 잠금 안에서 처음부터 다시 한다(mergeLocked).
+ * 교착 없음: 여기는 어떤 잠금도 쥐지 않고, 팀장의 턴 끝(실행기 사건 → onTurnEnd → W9)은 이 도구 호출을 기다리지 않는다. 상한이 있어 늘 끝난다.
+ */
+async function awaitDoneTurnEnd(ctx: MergeCtx, lead: Member, input: TeamMergeInput): Promise<number> {
+  const limit = ctx.host.mergeTurnWaitMs ?? MERGE_TURN_WAIT_MS;
+  if (limit <= 0) return 0;
+  const { store } = ctx;
+  let wt: WorktreeRecord | null = null;
+  if (input.member !== undefined) {
+    const target = store.findMember(lead.projectId, input.member);
+    wt = target ? store.getWorktreeForMember(target.id) : null;
+  } else if (input.worktree !== undefined) {
+    wt = store.getWorktree(input.worktree.trim());
+  }
+  const member = wt?.memberId ? store.getMember(wt.memberId) : null;
+  if (!wt || !member || wt.projectId !== lead.projectId || wt.state !== "active" || !wt.doneHead || !memberBusy(ctx, member)) return 0;
+  if (!store.lastReportDone(member.projectId, member.id)) return 0;
+  // 시계는 실제 시간이다(ctx.now 는 시험이 바꾸는 기록 시각이다).
+  const started = Date.now();
+  if (await ctx.flows.branchHead(wt) !== wt.doneHead) return Date.now() - started;
+  // 턴 끝 = 일하는 중이 풀리고 그 턴의 W9 점검(앞섬·미커밋 기록, 본판 변경 감지, 미뤄 둔 맞추기)도 끝난 때. 점검이 본판 status 를 읽는 동안 merge 를 돌리지 않는다.
+  const turnOpen = () => memberBusy(ctx, member) || !!ctx.host.turnEndRunning?.(member.id);
+  while (Date.now() - started < limit && !ctx.host.closed() && store.getMember(member.id) && turnOpen()) await Bun.sleep(MERGE_TURN_POLL_MS);
+  return Date.now() - started;
 }
 
 /**

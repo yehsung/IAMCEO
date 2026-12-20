@@ -70,6 +70,10 @@ export interface WorktreeHost {
   activity(memberId: string, ref: ServerTextRef): void;
   /** ③ 반영(W11)의 근거: 대표 원문을 이 프로젝트의 대표 글에서 찾는다(MemberFlows.findQuoteSource). 없으면 원문은 늘 확인되지 않은 것으로 본다. */
   findQuoteSource?(projectId: string, quote: string): QuoteSource | null;
+  /** 완료 보고 직후 부른 team_merge 가 그 팀장의 턴 끝을 잠금 밖에서 기다리는 가장 긴 시간(ms). 없으면 MERGE_TURN_WAIT_MS(12초). 시험이 줄인다. */
+  mergeTurnWaitMs?: number;
+  /** 그 팀장의 W9 턴 끝 점검(onWorktreeTurnEnd)이 아직 돈다. 완료 보고 직후의 team_merge 가 이것까지 끝나기를 잠금 밖에서 기다린다. 없으면 보지 않는다. */
+  turnEndRunning?(memberId: string): boolean;
   now?(): number;
   log?(line: string): void;
 }
@@ -106,6 +110,11 @@ export class WorktreeFlows {
   private readonly purging = new Set<string>();
   /** 반영 일지 다시 보기(recheckMerges)가 도는 중. */
   private mergeRecheckRunning = false;
+  /**
+   * '반영 기다림'(12-21 실측): 작업본 팀장 id → 그 팀장이 일하는 중이라 team_merge 가 merge_member_working 으로 거절된 총괄·PM id.
+   * 그 팀장의 턴 끝(W9 onWorktreeTurnEnd)이 한 번 깨우고 지운다. 반영되거나 팀장이 닫히면 지운다. 메모리에만 둔다(서버를 다시 켜면 잃어도 된다).
+   */
+  private readonly mergeWaiters = new Map<string, Set<string>>();
   /**
    * 다시 볼 반영 일지가 있을 수 있다(recoverMerge 가 일지를 남겼다). 기동 뒤 첫 틱은 한 번 본다. 이 서버 안의 반영은 잠금 안에서 일지를 지우므로
    * 이 표시가 없으면 틱마다 모든 기록(지문 JSON 포함)을 읽지 않는다.
@@ -788,6 +797,26 @@ export class WorktreeFlows {
 
   /** team_merge(총괄·PM 의 도구): 잠금을 스스로 잡는 바깥 진입점. 도구 응답 글을 돌려준다(충돌도 응답 글, 그 밖의 거절은 ApiError). */
   merge(lead: Member, input: TeamMergeInput): Promise<string> { return teamMerge(this.mergeCtx(), lead, input); }
+
+  /** '반영 기다림' 표시를 남긴다: 그 팀장이 쉬는 중이 되면 이 총괄·PM 을 깨운다(merge_member_working 으로 거절했을 때). */
+  noteMergeWaiting(memberId: string, leadId: string): void {
+    const leads = this.mergeWaiters.get(memberId) ?? new Set<string>();
+    leads.add(leadId);
+    this.mergeWaiters.set(memberId, leads);
+  }
+
+  /** '반영 기다림' 표시를 꺼내며 지운다(깨울 총괄·PM id). 없으면 빈 목록. */
+  takeMergeWaiting(memberId: string): string[] {
+    const leads = this.mergeWaiters.get(memberId);
+    this.mergeWaiters.delete(memberId);
+    return leads ? [...leads] : [];
+  }
+
+  /** '반영 기다림' 표시가 있는가. */
+  hasMergeWaiting(memberId: string): boolean { return this.mergeWaiters.has(memberId); }
+
+  /** '반영 기다림' 표시를 지운다(반영됨·팀장 닫힘·작업본이 반영할 수 없는 상태). */
+  clearMergeWaiting(memberId: string): void { this.mergeWaiters.delete(memberId); }
 
   /** 본판 merge 한 번(일지·HEAD 재확인·merge --no-ff·실패 시 abort 와 확인). 잠금 안에서. */
   mergeIntoBase(project: Project, wt: WorktreeRecord, opts: { base: string; target: string; message: string; changed: string[]; tree: string }): Promise<MergeRun> {

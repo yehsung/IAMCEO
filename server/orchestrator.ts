@@ -163,6 +163,8 @@ export interface OrchestratorTimings extends RestartWakePacing {
   idleCompactDelayMs?: number;
   /** 0.2.12: 한도 카드의 이어가기가 지금 계정을 새로 읽기를 기다리는 가장 긴 시간. 없으면 ACCOUNT_REFRESH_WAIT_MS. */
   accountRefreshWaitMs?: number;
+  /** 0.3.0(12-21 실측): 완료 보고 직후 부른 team_merge 가 그 작업본 팀장의 턴 끝을 기다리는 가장 긴 시간. 없으면 MERGE_TURN_WAIT_MS(12초). */
+  mergeTurnWaitMs?: number;
   /** 전송 호출이 끝난 뒤 이만큼 지나면 그 쓰기에서 더 올 것이 없다고 본다. 전송 제한(20초)보다 길어야 한다. */
   writeSettleMs: number;
   /** 실행 엔진(herdr-core)이 이만큼 이어서 답하지 않으면 화면에 '응답 없음'으로 알린다. */
@@ -207,8 +209,11 @@ const DEFAULT_TIMINGS: OrchestratorTimings = {
   ...RESTART_WAKE_PACING,
 };
 
-/** 대표가 프로젝트를 만들며 폴더를 신뢰한다고 답했을 때만 고르는 선택지. 실측한 창의 글자와 정확히 같아야 한다. */
-const TRUST_OPTION_LABELS = ["Yes, I trust this folder", "Trust and continue"];
+/**
+ * 대표가 프로젝트를 만들며 폴더를 신뢰한다고 답했을 때만 고르는 선택지. 실측한 창의 글자와 정확히 같아야 한다.
+ * 'Yes, I trust this repository': Claude Code 2.1.353 이 작업본(git worktree) 안에서 띄우면 묻는 판(12-21 실측). 창 경로는 본 저장소 폴더다(core-approval.ts).
+ */
+const TRUST_OPTION_LABELS = ["Yes, I trust this folder", "Yes, I trust this repository", "Trust and continue"];
 /** 한 세션에서 폴더 신뢰 창에 자동으로 답해 보는 횟수의 상한. 넘으면 대표에게 맡긴다. */
 const MAX_AUTO_TRUST_ATTEMPTS = 2;
 
@@ -855,6 +860,8 @@ export class Orchestrator implements OrchestratorApi {
       activity: (memberId, ref) => { if (this.store.getMember(memberId)) this.store.appendActivity(memberId, "system", ref); },
       // ③ 반영(W11)의 근거: 대표 원문 대조는 다른 도구와 같은 길이다.
       findQuoteSource: (projectId, quote) => this.findQuoteSource(projectId, quote),
+      turnEndRunning: memberId => this.worktreeTurnEnding.has(memberId),
+      ...(this.timings.mergeTurnWaitMs !== undefined ? { mergeTurnWaitMs: this.timings.mergeTurnWaitMs } : {}),
     });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
@@ -4144,6 +4151,8 @@ export class Orchestrator implements OrchestratorApi {
     this.blockedNotices.delete(memberId);
     this.cancelBlockedNotices(memberId);
     this.autoTrusts.delete(memberId);
+    // 닫힌 팀장의 '반영 기다림' 표시는 지운다(턴 끝이 다시 오지 않는다).
+    this.worktrees.clearMergeWaiting(memberId);
     this.store.setRestartWake(memberId, null);
     this.noteNetworkRetry(null, false, memberId);
     this.store.removeMember(memberId);
@@ -6389,7 +6398,14 @@ export class Orchestrator implements OrchestratorApi {
     rt.worktreeTurn = null;
     if (member.kind !== "worker") return;
     if (!this.store.getWorktreeForMember(member.id)) { this.sharedTurnAt.set(member.projectId, Date.now()); return; }
-    void this.onWorktreeTurnEnd(member.id, started).catch(error => { if (!this.closed) console.warn(`[worktree] ${member.id}: 턴 끝 점검 실패 (${(error as Error).message})`); });
+    // 점검이 도는 동안은 표시해 둔다: 완료 보고 직후 부른 team_merge 가 잠금 밖에서 이 점검까지 끝나기를 기다린다(worktree-merge.ts awaitDoneTurnEnd).
+    this.worktreeTurnEnding.set(member.id, (this.worktreeTurnEnding.get(member.id) ?? 0) + 1);
+    void this.onWorktreeTurnEnd(member.id, started)
+      .catch(error => { if (!this.closed) console.warn(`[worktree] ${member.id}: 턴 끝 점검 실패 (${(error as Error).message})`); })
+      .finally(() => {
+        const left = (this.worktreeTurnEnding.get(member.id) ?? 1) - 1;
+        if (left > 0) this.worktreeTurnEnding.set(member.id, left); else this.worktreeTurnEnding.delete(member.id);
+      });
   }
 
   /**
@@ -6400,9 +6416,17 @@ export class Orchestrator implements OrchestratorApi {
     if (this.closed) return;
     const member = this.store.getMember(memberId);
     const wt = member ? this.store.getWorktreeForMember(memberId) : null;
-    if (!member || !wt || wt.state !== "active" || !existsSync(wt.path)) return;
+    // 반영할 수 없는 작업본(기록 active 가 아님·폴더 없음)이면 '반영 기다림' 표시는 할 일이 없다.
+    if (!member || !wt || wt.state !== "active" || !existsSync(wt.path)) { this.worktrees.clearMergeWaiting(memberId); return; }
     const project = this.store.getProject(wt.projectId);
     if (!project) return;
+    try { await this.worktreeTurnEndChecks(member, wt, project, started); }
+    finally { this.wakeMergeWaiters(memberId); }
+  }
+
+  /** W9 턴 끝 점검의 본문(onWorktreeTurnEnd). */
+  private async worktreeTurnEndChecks(member: Member, wt: WorktreeRecord, project: Project, started: WorktreeTurnStart | null): Promise<void> {
+    const memberId = member.id;
     const noted = (this.runtime(memberId).worktreeNoted ??= {});
     const ops = this.worktrees.inProgressOf(wt);
     if (ops.length) {
@@ -6424,6 +6448,26 @@ export class Orchestrator implements OrchestratorApi {
     }
     if (started) await this.noticeBaseWrites(member, wt, project, started);
     if (!this.closed) await this.pendingFfAtTurnEnd(memberId, wt.id);
+  }
+
+  /**
+   * 12-21 실측: 이 팀장이 일하는 중이라 team_merge 가 거절됐던(merge_member_working, '반영 기다림' 표시) 총괄·PM 을 이 턴 끝(W9 점검 뒤)에 한 번 깨운다.
+   * 그사이 이 팀장의 새 업무 턴이 이미 시작됐으면 표시를 두고 그 턴 끝에 한다(깨워도 다시 거절된다. 업무 턴의 끝은 늘 이 자리를 지난다).
+   * 압축·제어 턴이나 다시 열기는 이 자리를 지나지 않으므로 기다리지 않고 보낸다. 거절당한 세션이 없어졌으면 보내지 않는다.
+   */
+  private wakeMergeWaiters(memberId: string): void {
+    if (this.closed || !this.worktrees.hasMergeWaiting(memberId)) return;
+    if (this.runtimes.get(memberId)?.turn?.kind === "work") return;
+    const member = this.store.getMember(memberId);
+    const leads = this.worktrees.takeMergeWaiting(memberId);
+    if (!member) return;
+    const text = formatSystem(this.store.renderText(textRef("worktree.merge_member_idle", { name: member.name })));
+    for (const leadId of leads) {
+      const lead = this.store.getMember(leadId);
+      if (!lead || lead.projectId !== member.projectId) continue;
+      this.store.enqueue({ projectId: lead.projectId, memberId: lead.id, kind: "system", text, wake: true });
+      void this.pump(lead.id);
+    }
   }
 
   /** 그 팀장의 다음 전달 앞에 시스템 줄 하나(깨우지 않는다). */
@@ -6899,6 +6943,8 @@ export class Orchestrator implements OrchestratorApi {
     if (stored.status === "blocked" && !this.blockedNotices.has(stored.id)) this.blockedNotices.set(stored.id, new Set([stored.blockedCode ?? "blocked"]));
   }
   private readonly autoTrusts = new Map<string, { generation: number; fingerprints: Set<string> }>();
+  /** 0.3.0(12-21): W9 턴 끝 점검(onWorktreeTurnEnd)이 도는 작업본 팀장 id → 도는 수. 메모리에만 둔다. */
+  private readonly worktreeTurnEnding = new Map<string, number>();
   /**
    * 승인 창 앞에서는 대표가 풀어 줘야 움직인다. 결재함에 안 보이므로 다른 창을 보고 있어도 알린다.
    * code 는 서버가 스스로 판단한 까닭(준비 신호 없음)이다. 실행기가 이미 까닭을 관측했으면 그것을 둔다.
@@ -6982,6 +7028,7 @@ export class Orchestrator implements OrchestratorApi {
   /**
    * 기존 승인 답 경로(runner.answerApproval)로 '신뢰'를 고른다. 실행기가 누르기 직전 창을 다시 읽어 폴더 경로와 글자가
    * 정확히 맞을 때만 누른다. 창을 못 읽었거나 선택지가 실측과 다르면 아무것도 누르지 않는다.
+   * 창 경로는 member.cwd, 또는 작업본 기록이 있는 팀장이면 그 프로젝트 폴더다(runnerMember 의 folderTrustPaths. 2.1.353 의 repository 판).
    */
   private async autoTrust(member: Member): Promise<boolean> {
     const runner = this.runners.get(this.backendOf(member));
@@ -7429,7 +7476,7 @@ export class Orchestrator implements OrchestratorApi {
     return runner;
   }
 
-  private runnerMember(member: Member, _project: Project): RunnerMember {
+  private runnerMember(member: Member, project: Project): RunnerMember {
     const settings = this.store.getSettings();
     return {
       id: member.id,
@@ -7449,7 +7496,19 @@ export class Orchestrator implements OrchestratorApi {
       origin: member.origin,
       sessionGeneration: this.store.getMember(member.id) ? this.store.memberRevisions(member.id).sessionGeneration : undefined,
       ...this.claudeLaunch(member),
+      ...this.folderTrustPaths(member, project),
     };
+  }
+
+  /**
+   * 0.3.0(12-21 실측): 폴더 신뢰 창에서 cwd 말고도 받아들일 경로(RunnerMember.folderTrustPaths). 그 팀장의 작업본 기록(active|removed)의 경로가 cwd 인
+   * 팀장에게만 그 프로젝트 폴더 하나다(trustsFolder 의 W7 조건과 같다). Claude Code 2.1.353 의 'Trust this repository?' 창은 작업본이 아니라 본 저장소
+   * 폴더를 보인다. 그 밖의 세션은 칸이 없다(창 경로는 cwd 와 글자 일치만, 실행 인자·지침은 이 칸을 보지 않는다).
+   */
+  private folderTrustPaths(member: Member, project: Project): Pick<RunnerMember, "folderTrustPaths"> {
+    if (member.cwd === project.cwd) return {};
+    const worktree = this.store.getWorktreeForMember(member.id);
+    return worktree && (worktree.state === "active" || worktree.state === "removed") && worktree.path === member.cwd ? { folderTrustPaths: [project.cwd] } : {};
   }
 
   /**

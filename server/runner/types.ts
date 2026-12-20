@@ -54,6 +54,12 @@ export interface RunnerMember {
    * (own: 산출물 자리, Codex 는 공용 git 폴더도). lead·lead-merge 인 Codex 총괄은 IAMCEO 도구 시간 상한을 늘린다. 없으면 지금 그대로다.
    */
   worktreeLaunch?: { role: "own" | "shared" | "lead" | "lead-merge"; guard: import("../git-guard.ts").GitGuardConfig; addDirs: string[] };
+  /**
+   * 0.3.0: 폴더 신뢰 창의 경로로 cwd 말고도 받아들일 폴더. 작업본 기록(active|removed)이 있는 팀장에게만 그 프로젝트 폴더(project.cwd) 하나가 있다
+   * (Orchestrator.runnerMember). Claude Code 2.1.353 은 작업본 안에서 띄우면 'Trust this repository?' 창에 작업본이 아니라 본 저장소 폴더를 보인다
+   * (12-21 실측). 작업본이 프로젝트 폴더의 신뢰를 물려받는 W7 과 같은 근거다. 그 밖의 세션은 없다(창 경로는 cwd 와 글자 일치만).
+   */
+  folderTrustPaths?: string[];
 }
 
 export interface StartOpts {

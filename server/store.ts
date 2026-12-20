@@ -4690,6 +4690,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return (this.row("SELECT at FROM activity WHERE member_id = ? AND kind = 'turn_start' ORDER BY id DESC LIMIT 1", memberId)?.at as string | undefined) ?? null;
   }
 
+  /**
+   * 0.3.0(12-21 실측): 그 팀장이 마지막으로 쓴 보고 글이 '완료' 인가. 서버가 그 팀장 이름으로 남긴 글(who='시스템')은 세지 않는다. 글이 없으면 거짓.
+   * 완료 보고 직후 부른 team_merge 가 그 팀장의 턴 끝을 기다릴지 정한다(worktree-merge.ts).
+   */
+  lastReportDone(projectId: string, memberId: string): boolean {
+    const row = this.row(`SELECT kind FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND who <> '시스템'
+      ORDER BY at COLLATE BINARY DESC, id COLLATE BINARY DESC LIMIT 1`, projectId, memberId);
+    return row?.kind === "완료";
+  }
+
   /** since 이후에 그 직원이 쓴 글이 있는가(이번 턴에 이미 보고했는가). */
   hasMessageBySince(memberId: string, since: string): boolean {
     return this.row("SELECT 1 FROM messages WHERE member_id = ? AND at >= ? LIMIT 1", memberId, since) !== null;

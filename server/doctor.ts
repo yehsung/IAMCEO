@@ -509,7 +509,8 @@ function worktreesCheck(w: WorktreeDoctorFacts, lang: DoctorLang): DoctorCheck {
   if (!w.writable) fixes.push(t(lang, "이 서버는 작업본을 다루는 서버(라이브 홈)가 아니라 저장소를 바꾸지 않습니다.", "This server isn't the live home, so it doesn't change repositories."));
   if (!w.gitReady) fixes.push(t(lang, "git(명령줄 도구, 2.38 이상)을 쓸 수 없습니다. 터미널에서 xcode-select --install 로 설치하세요.", "git (command line tools, 2.38 or later) isn't available. Install it in Terminal with xcode-select --install."));
   const removing = w.projects.some(p => p.removing || p.merging);
-  if (removing) fixes.push(t(lang, "지우는 중이거나 반영 중에 멈춘 작업본이 있습니다. 서버를 다시 켜면 마저 합니다.", "Some worktrees stopped while being removed or merged. Restarting the server finishes them."));
+  // 읽기만 하는 서버는 다시 켜도 마저 하지 않는다(쓰기 서버가 한다). 그 서버에서는 앞 줄(라이브 홈이 아님)만 보인다.
+  if (removing && w.writable) fixes.push(t(lang,"지우는 중이거나 반영 중에 멈춘 작업본이 있습니다. 서버를 다시 켜면 마저 합니다.", "Some worktrees stopped while being removed or merged. Restarting the server finishes them."));
   const lead = [t(lang, `git ${w.gitVersion ?? "?"}`, `git ${w.gitVersion ?? "?"}`), w.writable ? t(lang, "쓰기 서버", "writing server") : t(lang, "읽기만", "read-only")].join(" · ");
   return { id: DOCTOR_WORKTREES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "팀장별 작업본", "Per-lead worktrees"), detail: [lead, ...lines].join("\n"), ...(fixes.length ? { fix: fixes.join(" ") } : {}) };
 }

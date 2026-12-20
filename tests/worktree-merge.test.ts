@@ -87,7 +87,7 @@ function makeRepo(): string {
   return dir;
 }
 
-function setup(opts: { repo?: string; spawn?: GitSpawn } = {}) {
+function setup(opts: { repo?: string; spawn?: GitSpawn; timings?: { mergeTurnWaitMs?: number } } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-wtm-home-")));
   const work = opts.repo ?? makeRepo();
   const env = { IAMCEO_HOME: home, IAMCEO_PORT: "0" };
@@ -100,7 +100,7 @@ function setup(opts: { repo?: string; spawn?: GitSpawn } = {}) {
   runner.store = store;
   store.patchSettings({ backend: "core" });
   const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1" };
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings },
     worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit: new WorktreeGit({ env: worktreeEnv, ...(opts.spawn ? { spawn: opts.spawn } : {}) }) });
   closers.push(() => orch.shutdown());
   closers.push(() => rmSync(home, { recursive: true, force: true }));
@@ -545,6 +545,106 @@ describe("반영(W11, §12-1)", () => {
     expect(t.store.getWorktree(wt.id)).toMatchObject({ mergeStartedAt: null, mergeTarget: null, mergeCommit: head(t.work) });
     expect(await merging).toContain("반영했습니다");
     expect(existsSync(join(t.work, ".git", "MERGE_HEAD"))).toBe(false);
+  });
+});
+
+// 12-21 실측: 작업본 팀장의 '완료' post 는 그 팀장의 턴 안에서 가서, 받자마자 부른 team_merge 가 merge_member_working 으로 거절되고 총괄을 다시 깨울 계기가
+// 없었다(다른 보고가 63초 뒤 우연히 깨워 반영됨). (b) 반영이 잠금 밖에서 그 팀장의 턴 끝을 잠깐 기다리고, (a) 그래도 거절되면 턴 끝에 총괄을 한 번 깨운다.
+describe("완료 보고 직후의 반영(12-21 실측)", () => {
+  const WAKE = "결제 연동이 쉬는 중이 되었다. team_merge 를 다시 부를 수 있다";
+  const wakes = (t: ReturnType<typeof setup>, leadId: string) => leadTexts(t, leadId).split(WAKE).length - 1;
+  /** 팀장이 일하는 중에 커밋하고 '완료' 로 보고한다(턴은 아직 끝나지 않았다). */
+  async function doneMidTurn(t: Awaited<ReturnType<typeof enabled>>, member: Member, wtPath: string, file: string): Promise<string> {
+    await t.orch.assign(t.project.id, "pay", { text: `${file} 만들기` }, t.lead);
+    await until(() => t.runner.isBusy(member.id), "팀장 턴");
+    const T = commit(wtPath, file, `export const x = "${file}";\n`, `${file} 붙임`);
+    await handleAgentTool(t.orch, t.store.requireMember(member.id), "post", { kind: "완료", title: `${file} 붙임` });
+    expect(t.store.requireMember(member.id).status).toBe("working");
+    return T;
+  }
+
+  test("(b) '완료' 보고를 받자마자 부른 반영은 잠금을 쥐지 않고 그 팀장의 턴 끝을 기다려 반영한다", async () => {
+    const t = await enabled({ pmMayMerge: true });
+    const { member, wt } = await addOwn(t);
+    const T = await doneMidTurn(t, member, wt.path, "pay.ts");
+    expect(t.store.getWorktree(wt.id)!.doneHead).toBe(T);
+    const begun = Date.now();
+    const merging = t.call(t.lead, "team_merge", { member: "pay" });
+    await Bun.sleep(300);
+    // 기다리는 동안 프로젝트 잠금은 비어 있다: 턴 끝 처리(W9 의 미뤄 둔 맞추기)가 잠금을 잡을 수 있다(교착 없음).
+    expect(await t.orch.worktrees.withLock(t.project.id, 1_000, async () => "잠금 비어 있음")).toBe("잠금 비어 있음");
+    t.runner.end(member.id);
+    const result = await merging;
+    expect(result.isError).toBeUndefined();
+    expect(result.text).toContain("반영했습니다: main ← iamceo/pay");
+    expect(Date.now() - begun).toBeLessThan(12_000);
+    expect(ok(t.work, "rev-list", "--parents", "-n", "1", "HEAD").split(" ")[2]).toBe(T);
+    // 거절하지 않았으니 '반영 기다림' 표시도, 턴 끝에 깨우는 전달도 없다.
+    await Bun.sleep(100);
+    expect(t.orch.worktrees.hasMergeWaiting(member.id)).toBe(false);
+    expect(wakes(t, t.lead.id)).toBe(0);
+  });
+
+  test("(a) 기다림을 넘기면 merge_member_working('쉬는 중이 되면 알려 준다') → 그 팀장의 턴 끝에 총괄을 한 번 깨운다 → 다시 부르면 반영. 시간 상한 안에 끝난다", async () => {
+    const t = await enabled({ pmMayMerge: true, timings: { mergeTurnWaitMs: 300 } });
+    const { member, wt } = await addOwn(t);
+    const T = await doneMidTurn(t, member, wt.path, "pay.ts");
+    const begun = Date.now();
+    const refused = await t.call(t.lead, "team_merge", { member: "pay" });
+    const took = Date.now() - begun;
+    expect(refused).toEqual({ text: ERROR_CODES.merge_member_working.ko, isError: true });
+    expect(refused.text).toContain("쉬는 중이 되면 알려 줍니다");
+    // 턴 끝을 기다렸다가(300ms) 거절했고, 도구 잠금 예산(20초) 안에 끝났다.
+    expect(took).toBeGreaterThanOrEqual(250);
+    expect(took).toBeLessThan(5_000);
+    expect(head(t.work)).not.toBe(T);
+    expect(t.orch.worktrees.hasMergeWaiting(member.id)).toBe(true);
+    expect(wakes(t, t.lead.id)).toBe(0);
+    // 그 팀장의 턴이 끝나면 총괄에게 깨우는 시스템 전달 한 번.
+    t.runner.end(member.id);
+    await until(() => wakes(t, t.lead.id) === 1, "총괄 깨움");
+    const wake = t.store.listDeliveries(t.project.id).find(d => d.memberId === t.lead.id && d.text.includes(WAKE))!;
+    expect(wake).toMatchObject({ kind: "system", wake: true });
+    expect(t.orch.worktrees.hasMergeWaiting(member.id)).toBe(false);
+    // 한 번만: 그 팀장의 다음 턴 끝에는 다시 보내지 않는다.
+    await t.orch.assign(t.project.id, "pay", { text: "설명 다듬기" }, t.lead);
+    await until(() => t.runner.isBusy(member.id), "다음 턴");
+    await endTurn(t, member);
+    await Bun.sleep(100);
+    expect(wakes(t, t.lead.id)).toBe(1);
+    // 다시 부르면 반영된다.
+    const merged = await t.call(t.lead, "team_merge", { member: "pay" });
+    expect(merged.isError).toBeUndefined();
+    expect(ok(t.work, "rev-list", "--parents", "-n", "1", "HEAD").split(" ")[2]).toBe(T);
+  });
+
+  test("(a) 완료가 아닌 보고 뒤에는 기다리지 않고 바로 거절한다. 표시는 반영되면 지워지고, 팀장이 닫혀도 지워진다", async () => {
+    const t = await enabled({ pmMayMerge: true, timings: { mergeTurnWaitMs: 5_000 } });
+    const { member, wt } = await addOwn(t);
+    await t.orch.assign(t.project.id, "pay", { text: "결제 화면" }, t.lead);
+    await until(() => t.runner.isBusy(member.id), "팀장 턴");
+    commit(wt.path, "pay.ts", "export const pay = 1;\n", "결제 붙임");
+    await handleAgentTool(t.orch, t.store.requireMember(member.id), "post", { kind: "진행", title: "절반" });
+    const begun = Date.now();
+    expect(await codeOf(t.orch.teamMerge(t.lead, { member: "pay" }))).toBe("merge_member_working");
+    expect(Date.now() - begun).toBeLessThan(2_000);
+    expect(t.orch.worktrees.hasMergeWaiting(member.id)).toBe(true);
+    await endTurn(t, member);
+    await until(() => wakes(t, t.lead.id) === 1, "총괄 깨움");
+    // 반영되면 표시가 지워진다(남아 있던 표시가 있어도 반영 뒤 턴 끝에는 깨우지 않는다).
+    t.orch.worktrees.noteMergeWaiting(member.id, t.lead.id);
+    expect((await t.call(t.lead, "team_merge", { member: "pay" })).isError).toBeUndefined();
+    expect(t.orch.worktrees.hasMergeWaiting(member.id)).toBe(false);
+    // 팀장이 닫히면 표시가 지워진다.
+    commit(wt.path, "pay2.ts", "export const pay2 = 1;\n", "결제 둘");
+    await t.orch.assign(t.project.id, "pay", { text: "결제 마무리" }, t.lead);
+    await until(() => t.runner.isBusy(member.id), "팀장 턴 2");
+    expect(await codeOf(t.orch.teamMerge(t.lead, { member: "pay" }))).toBe("merge_member_working");
+    expect(t.orch.worktrees.hasMergeWaiting(member.id)).toBe(true);
+    await t.orch.closeMember(member.id);
+    expect(t.orch.worktrees.hasMergeWaiting(member.id)).toBe(false);
+    await Bun.sleep(100);
+    expect(wakes(t, t.lead.id)).toBe(1);
   });
 });
 

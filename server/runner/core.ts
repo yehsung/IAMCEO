@@ -9,7 +9,7 @@ import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readd
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ApprovalPrompt, Backend, DeliveryEvidence, MemberKind } from "../../shared/types.ts";
-import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFolderTrust } from "./core-approval.ts";
+import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFolderTrust, type FolderTrustDialog } from "./core-approval.ts";
 import { cleanText, clipUtf16 } from "../text.ts";
 import { defaultGeminiHome } from "../config.ts";
 import { childEnv, GEMINI_REMOTE_ENV } from "./env.ts";
@@ -914,7 +914,7 @@ export class CoreRunner implements FullRunner {
         this.event(track, { type: "input_ready", memberId: track.member.id });
       }
     }
-    const setup = screen !== null && !usage && status === "blocked" ? folderTrust(providerFor(track.member), screen, track.member.cwd) : null;
+    const setup = screen !== null && !usage && status === "blocked" ? folderTrust(providerFor(track.member), screen, track.member) : null;
     // 0.2.13: Claude 가 다른 계정으로 시작한 세션을 다시 열며 묻는 창. IAMCEO 는 늘 같은 대화로 이어 가므로 스스로 답한다(answerAccountSwitch).
     // 답하는 동안은 막힘(상태 모름)으로 알리지 않는다. 답하지 못하면(대표가 터미널을 잡았다, 세 번 실패) 예전처럼 알린다.
     if (screen !== null && !usage && !setup && status === "blocked" && providerFor(track.member) === "claude" && claudeAccountSwitch(screen) && this.startAccountSwitch(track)) return;
@@ -931,7 +931,7 @@ export class CoreRunner implements FullRunner {
     track.setupError = usage ? { code: "usage_limit", note: usage.raw } : claude?.kind === "login" ? { code: "login_required", note: ERROR_CODES.observation_login_required.ko }
       : geminiSetup ? { code: GEMINI_SETUP_CODE, note: GEMINI_SETUP_NOTE }
       : geminiTrust ? { code: GEMINI_FOLDER_TRUST_CODE, note: `${ERROR_CODES.observation_gemini_folder_trust.ko}: ${track.member.cwd}` }
-      : retry ? { code: "network_retry", note: ERROR_CODES.observation_network_retry.ko } : setup ? { code: "folder_trust", note: `${ERROR_CODES.observation_folder_trust.ko}: ${track.member.cwd}` }
+      : retry ? { code: "network_retry", note: ERROR_CODES.observation_network_retry.ko } : setup ? { code: "folder_trust", note: `${ERROR_CODES.observation_folder_trust.ko}: ${setup.path}` }
       : trustLike ? { code: "trust_dialog_unrecognized", note: `${ERROR_CODES.observation_trust_dialog_unrecognized.ko}: ${track.member.cwd}` }
       : notReady ? { code: "start_not_ready", note: ERROR_CODES.observation_start_not_ready.ko } : null;
     if (usage) { status = "blocked"; track.pending = false; }
@@ -2592,12 +2592,13 @@ export class CoreRunner implements FullRunner {
     if (compact && track.compact?.id === compact.id && ["running", "uncertain"].includes(track.compact.phase)) this.saveCompact(track, { ...track.compact,
       manualResolution: { turn: terminal.turn ?? null, unsettled: ["working", "blocked"].includes(terminal.status?.state || "") } });
   }
-  private async readSetup(track: Track): Promise<ReturnType<typeof claudeFolderTrust>> {
+  /** member: 받아들일 창 경로를 정하는 팀장(부르는 쪽이 넘긴 지금 값). 없으면 띄울 때의 값(track.member). */
+  private async readSetup(track: Track, member: RunnerMember = track.member): Promise<FolderTrustDialog | null> {
     if (track.terminal.state !== "live" || ["working", "idle", "done", "error"].includes(track.terminal.status?.state || "")) return null;
     const epoch = track.epoch;
     const screen = await this.call<{ text: string }>("terminal.read", { terminal: track.terminal.address, lines: 0 });
     this.validateTrack(track);
-    return epoch === track.epoch ? folderTrust(providerFor(track.member), screen.text, track.member.cwd) : null;
+    return epoch === track.epoch ? folderTrust(providerFor(track.member), screen.text, member) : null;
   }
   /** 계정 질문에 답하기를 시작했거나 이미 답하는 중이면 true. 대표가 터미널을 잡았거나 키를 보낼 수 없거나 세 번 해 보았으면 false(알리기만 한다). */
   private startAccountSwitch(track: Track): boolean {
@@ -2708,7 +2709,7 @@ export class CoreRunner implements FullRunner {
     if (!track) return null;
     this.assertMember(track, member);
     await this.refresh(track);
-    const setup = await this.readSetup(track);
+    const setup = await this.readSetup(track, member);
     return setup && setup.prompt.fingerprint !== track.setupAttempted ? setup.prompt : null;
   }
   async answerApproval(member: RunnerMember, fingerprint: string, option: number): Promise<import("./types.ts").ApprovalAnswer> {
@@ -2726,7 +2727,7 @@ export class CoreRunner implements FullRunner {
       const epoch = track.epoch;
       await this.refresh(track);
       if (track.terminal.state !== "live") return { ok: false, reason: "gone" };
-      const setup = await this.readSetup(track);
+      const setup = await this.readSetup(track, member);
       if (!setup) return { ok: false, reason: "unrecognized" };
       const current = setup.prompt;
       if (fingerprint !== current.fingerprint || track.setupAttempted === fingerprint) return { ok: false, reason: "changed", current };
@@ -2736,7 +2737,8 @@ export class CoreRunner implements FullRunner {
       await this.refresh(track);
       this.validateTrack(track);
       if (this.manualLease(member.id) || track.epoch !== epoch || !this.sameIdentity(identity, this.identity(track))) return { ok: false, reason: "input_busy" };
-      const final = await this.readSetup(track);
+      // 누르기 직전 다시 읽는다. 창 경로는 처음 읽을 때와 같은 규칙(member.cwd 또는 작업본 팀장의 프로젝트 폴더)으로 다시 맞춘다.
+      const final = await this.readSetup(track, member);
       if (!final || final.prompt.fingerprint !== fingerprint || track.epoch !== epoch) return { ok: false, reason: "changed", current: final?.prompt ?? null };
       const distance = option - 1 - final.selected;
       const keys = [...Array(Math.abs(distance)).fill(distance < 0 ? "up" : "down"), "enter"];
@@ -2908,10 +2910,12 @@ export function composerDraft(provider: CoreProvider, screen: string): string | 
  * 폴더 신뢰 창의 정확한 파서. 이 결과만이 키를 보낼 근거다(answerApproval).
  * Antigravity CLI 의 폴더 신뢰 창은 견본이 없어 파서를 두지 않았다(띄울 때 trustedWorkspaces 로 미리 막는다). 남의 파서로 읽지 않는다: 늘 null.
  */
-function folderTrust(provider: CoreProvider, screen: string, cwd: string): ReturnType<typeof claudeFolderTrust> {
+function folderTrust(provider: CoreProvider, screen: string, member: RunnerMember): FolderTrustDialog | null {
+  // 창 경로로 받아들일 폴더: 늘 cwd, 작업본 팀장이면 그 프로젝트 폴더도(RunnerMember.folderTrustPaths, 12-21 실측 2.1.353 의 repository 판).
+  const paths = [member.cwd, ...(member.folderTrustPaths ?? [])];
   switch (provider) {
-    case "claude": return claudeFolderTrust(screen, cwd);
-    case "codex": return codexFolderTrust(screen, cwd);
+    case "claude": return claudeFolderTrust(screen, paths);
+    case "codex": return codexFolderTrust(screen, paths);
     case "gemini": return null;
     default: { const unlisted: never = provider; void unlisted; return null; }
   }

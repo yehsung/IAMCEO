@@ -1,7 +1,9 @@
 // 1차 작업(서버): 폴더 신뢰 창 자동 답과 막힘의 까닭(blockedCode), 실행 엔진 상태(engine).
 // 실제 core·CLI 는 쓰지 않는다. core 의 소켓 약속만 흉내 낸 가짜 서버에 실제 CoreRunner 와 Orchestrator 를 붙인다.
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
+import { join } from "node:path";
 import { Bus } from "../server/bus.ts";
 import { CORE_VERSION, loadConfig } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
@@ -30,6 +32,12 @@ const changedTrust = (cwd: string) => ` Workspace access\n ${cwd}\n Do you trust
 /** Claude Code 2.1.322 에서 본 창(2026-11-11). 입력 칸이 없고, 선택지 위에 설명 두 줄과 Security guide 줄이 있다. */
 const claudeTrust322 = (cwd: string, question = "Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this folder first.") =>
   `\n Accessing workspace:\n\n ${cwd}\n\n ${question}\n\n Claude Code'll be able to read, edit, and execute files here.\n\n Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · Esc to cancel\n`;
+/**
+ * Claude Code 2.1.353 에서 본 창(2026-12-21 real031, tests/fixtures/cli/claude/2.1.353). 맨 위 가로줄, 제목 줄 뒤 경로, 설명 한 줄, 선택지 둘, 소문자 안내 줄.
+ * noun 이 repository 면 git 작업본 안에서 띄운 판이다(경로는 작업본이 아니라 본 저장소 폴더).
+ */
+const claudeTrust353 = (cwd: string, noun: "folder" | "repository" = "folder", selected = 0) =>
+  `\n${"─".repeat(160)}\n Trust this ${noun}?\n\n ${cwd}\n\n Files here can run code without asking. Learn more\n\n ${selected === 0 ? "❯" : " "} No, exit\n ${selected === 1 ? "❯" : " "} Yes, I trust this ${noun}\n\n enter to confirm · esc to cancel`;
 /** 정상 화면: 글에 trust 와 folder·workspace 가 있어도 입력 칸이 보이면 폴더 신뢰 창이 아니다. */
 const claudeBanner = ` ▐▛███▜▌   Claude Code v2.1.322\n▝▜█████▛▘  Fable 5.2 · Claude Max\n  ▘▘ ▝▝    /Users/me/workspace/trust-api\n\n${"─".repeat(30)}\n❯ \n${"─".repeat(30)}\n  ? for shortcuts\n`;
 const claudeResumed = (last: string) => `❯ 폴더 신뢰 창 해석기를 고쳐 주세요\n\n⏺ ${last}\n\n${"─".repeat(30)}\n❯ \n${"─".repeat(30)}\n  ? for shortcuts\n`;
@@ -239,6 +247,116 @@ describe("폴더 신뢰 창", () => {
     // 다른 폴더의 창, 선택지가 달라진 창은 여전히 읽지 않는다.
     expect(claudeFolderTrust(claudeTrust322(`${cwd}/other`), cwd)).toBeNull();
     expect(claudeFolderTrust(claudeTrust322(cwd).replace("Yes, I trust this folder", "Yes, trust and remember"), cwd)).toBeNull();
+  });
+
+  test("Claude Code 2.1.353 의 창(folder·repository 판)을 정확 해석기가 읽는다: 경로 한 줄 일치·선택지 둘이 붙고 하나만 골라짐·안내 줄 일치·ESC 면 null", () => {
+    const project = "/Users/me/work/new-project", worktree = `${project}/.worktrees/pay`;
+    // 본판 총괄: 'Trust this folder?' 판.
+    const folder = claudeFolderTrust(claudeTrust353(project), project);
+    expect(folder).toMatchObject({ selected: 0, path: project, prompt: { title: "폴더 신뢰 확인", body: `${project}\n이 폴더에서 AI가 파일을 읽고 고치고 실행할 수 있게 됩니다`, question: "Trust this folder?" } });
+    expect(folder?.prompt.options.map(o => [o.n, o.label, o.reject])).toEqual([[1, "No, exit", true], [2, "Yes, I trust this folder", false]]);
+    expect(claudeFolderTrust(claudeTrust353(project, "folder", 1), project)?.selected).toBe(1);
+    // 작업본 팀장: 'Trust this repository?' 판의 경로는 본 저장소 폴더다. 받아들일 경로에 그 폴더가 있을 때만 읽고, 본문은 창에 보인 경로다.
+    const repo = claudeTrust353(project, "repository");
+    expect(claudeFolderTrust(repo, worktree)).toBeNull();
+    const read = claudeFolderTrust(repo, [worktree, project]);
+    expect(read).toMatchObject({ selected: 0, path: project, prompt: { body: expect.stringMatching(new RegExp(`^${project}\\n`)), question: "Trust this repository?" } });
+    expect(read?.prompt.options.map(o => [o.n, o.label, o.reject])).toEqual([[1, "No, exit", true], [2, "Yes, I trust this repository", false]]);
+    // 다른 폴더·접두만 같은 폴더·두 줄로 접힌 경로는 읽지 않는다.
+    for (const other of [`${project}/other`, project.slice(0, -1), "/Users/me/work"]) expect(claudeFolderTrust(claudeTrust353(other), project)).toBeNull();
+    expect(claudeFolderTrust(claudeTrust353(project).replace(` ${project}\n`, ` ${project.slice(0, 10)}\n${project.slice(10)}\n`), project)).toBeNull();
+    // 모양이 어긋나면 읽지 않는다: 제목과 선택지의 낱말이 다름, 선택지가 떨어짐·둘 다 골라짐·하나도 안 골라짐, 설명과 선택지 사이에 다른 줄,
+    // 안내 줄이 다름(옛 판의 대문자 포함)·아래에 다른 줄, 설명 줄이 없음, ESC 가 든 화면.
+    const base = claudeTrust353(project);
+    for (const broken of [
+      base.replace("Yes, I trust this folder", "Yes, I trust this repository"),
+      claudeTrust353(project, "repository").replace("Yes, I trust this repository", "Yes, I trust this folder"),
+      base.replace("   Yes, I trust this folder", "\n   Yes, I trust this folder"),
+      base.replace("   Yes, I trust this folder", " ❯ Yes, I trust this folder"),
+      base.replace(" ❯ No, exit", "   No, exit"),
+      base.replace("Learn more\n", "Learn more\n Security guide\n"),
+      base.replace("enter to confirm · esc to cancel", "Enter to confirm · Esc to cancel"),
+      `${base}\n extra row`,
+      base.replace(" Files here can run code without asking. Learn more\n", ""),
+      base.replace("Yes, I trust this folder", "Yes, trust and remember"),
+      `\x1b[1m${base}`,
+    ]) expect([broken, claudeFolderTrust(broken, project)]).toEqual([broken, null]);
+    // 다시 그린 창이 위에 남았으면 맨 아래 창을 읽는다.
+    expect(claudeFolderTrust(`${claudeTrust353("/elsewhere")}\n${base}`, project)?.path).toBe(project);
+    // 안내용 감지는 두 판 모두 폴더 신뢰 창으로 본다(입력 칸이 없다).
+    for (const screen of [base, repo]) {
+      expect(looksLikeFolderTrust(screen)).toBe(true);
+      expect(trustDialogLike(screen, "claude")).toBe(true);
+    }
+  });
+
+  test("Claude Code 2.1.353 의 'Trust this folder?' 창에서도 신뢰한 폴더면 '신뢰'를 고른다", async () => {
+    const f = await fixture();
+    f.state.screen = claudeTrust353(f.cwd);
+    proceedOnEnter(f);
+    const project = await f.orch.createProject({ name: "신뢰한 폴더", cwd: f.cwd, trustFolder: true });
+    const member = await f.orch.createMember(project.id, { name: "결제 연동" });
+    await until("신뢰 선택", () => f.keys.length === 1);
+    expect(f.keys).toEqual([["down", "enter"]]);
+    await until("준비", () => f.store.requireMember(member.id).status !== "blocked");
+    expect(f.store.listActivity(member.id).map(a => a.text)).toContainEqual(expect.stringContaining("'Yes, I trust this folder' 을 골랐습니다"));
+    expect(f.notices).toEqual([]);
+  });
+
+  /** 작업본 팀장 꼴: 잠든 팀장의 cwd 를 <프로젝트>/.worktrees/pay 로 옮기고(record 면 그 경로의 작업본 기록 active 를 남긴다) 깨운다. 창은 프로젝트 폴더를 보이는 repository 판. */
+  async function worktreeLead(f: Awaited<ReturnType<typeof fixture>>, trusted: boolean, record: boolean) {
+    f.state.reported = true;
+    const project = await f.orch.createProject({ name: "작업본 프로젝트", cwd: f.cwd, ...(trusted ? { trustFolder: true } : {}) });
+    const member = await f.orch.createMember(project.id, { name: "결제 연동" });
+    await until("첫 준비", () => f.store.requireMember(member.id).status === "idle");
+    await f.orch.sleepMember(member.id, { force: true });
+    const path = join(f.cwd, ".worktrees", "pay");
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, ".git"), "gitdir: /nowhere\n");
+    f.store.patchMember(member.id, { cwd: path });
+    if (record) f.store.createWorktree({ id: "wt_trust", projectId: project.id, memberId: member.id, memberName: member.name, handle: "pay", dir: "pay", path,
+      branch: "iamceo/pay", baseRef: "main", baseSha: "0".repeat(40), state: "active", setup: null });
+    f.state.reported = false;
+    f.state.screen = composer;
+    proceedOnEnter(f);
+    const keysBefore = f.keys.length;
+    await f.orch.resumeMember(member.id);
+    // 실제 CLI 처럼 띄운 뒤에 창을 그린다.
+    f.state.screen = claudeTrust353(f.cwd, "repository");
+    return { project, member: f.store.requireMember(member.id), path, keysBefore };
+  }
+
+  test("12-21 실측: 작업본 팀장(기록 있음)의 'Trust this repository?' 창(경로는 프로젝트 폴더)도 신뢰한 프로젝트면 '신뢰'를 고른다", async () => {
+    const f = await fixture();
+    const { member, keysBefore } = await worktreeLead(f, true, true);
+    await until("신뢰 선택", () => f.keys.length === keysBefore + 1);
+    expect(f.keys.at(-1)).toEqual(["down", "enter"]);
+    await until("준비", () => f.store.requireMember(member.id).status !== "blocked");
+    expect(f.store.listActivity(member.id).map(a => a.text)).toContainEqual(expect.stringContaining("'Yes, I trust this repository' 을 골랐습니다"));
+    expect(f.notices.filter(n => n.title.includes("승인 대기") || n.title.includes("확인 필요"))).toEqual([]);
+  });
+
+  test("12-21 실측: 신뢰하지 않은 프로젝트의 작업본 팀장에게는 결재 카드(창에 보인 프로젝트 폴더)를 띄우고 누르지 않는다. 기록 없는 .worktrees/* 의 창은 읽지 않고 터미널에서 답하라고 알린다", async () => {
+    const f = await fixture();
+    const { member, keysBefore } = await worktreeLead(f, false, true);
+    await until("막힘", () => f.store.requireMember(member.id).blockedReason === "setup");
+    expect(f.store.requireMember(member.id).statusObservation?.error).toMatchObject({ code: "folder_trust", note: `폴더 신뢰 확인 창에서 멈췄습니다: ${f.cwd}` });
+    const prompt = await f.orch.memberApproval(member.id);
+    expect(prompt).toMatchObject({ body: `${f.cwd}\n이 폴더에서 AI가 파일을 읽고 고치고 실행할 수 있게 됩니다`, question: "Trust this repository?" });
+    expect(prompt?.options.map(o => o.label)).toEqual(["No, exit", "Yes, I trust this repository"]);
+    await until("알림", () => f.notices.some(n => n.title.includes("승인 대기")));
+    await Bun.sleep(60);
+    expect(f.keys).toHaveLength(keysBefore);
+    // 대표가 결재함에서 '신뢰'를 고르면 누른다.
+    await f.orch.answerApproval(member.id, { fingerprint: prompt!.fingerprint, option: 2 });
+    expect(f.keys.at(-1)).toEqual(["down", "enter"]);
+
+    const g = await fixture();
+    const stranger = await worktreeLead(g, true, false);
+    await until("까닭", () => g.store.requireMember(stranger.member.id).blockedCode === "trust_dialog_unrecognized");
+    expect(await g.orch.memberApproval(stranger.member.id)).toBeNull();
+    await Bun.sleep(60);
+    expect(g.keys).toHaveLength(stranger.keysBefore);
   });
 
   test("Claude Code 2.1.322 의 창에서도 신뢰한 폴더면 '신뢰'를 고른다", async () => {

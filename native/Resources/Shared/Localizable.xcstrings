@@ -29842,6 +29842,23 @@
         }
       }
     },
+    "server.text.worktree.merge_member_idle" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name} is now idle. You can call team_merge again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name:이} 쉬는 중이 되었다. team_merge 를 다시 부를 수 있다"
+          }
+        }
+      }
+    },
     "server.text.worktree.merge_ff_blocked" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

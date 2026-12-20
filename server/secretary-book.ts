@@ -286,8 +286,10 @@ export class SecretaryBook {
 
   /**
    * 보낸 창의 news 전달이 들어가기 전에 지워졌다(모드를 끄며 비서 앞의 대기를 정리, OwnerFlows.handOverFromSecretary): 그 창을 다시 열린 창으로 돌려
-   * 다시 켜면 나가게 한다. 그 사이 새 창이 열렸으면 새 창의 항목을 이 창 뒤에 이어 붙여 하나로 합친다(프로젝트마다 열린 창은 하나). 닫는 때는 둘 중
-   * 이른 것(보낸 창은 이미 지났으니 다시 켜면 곧바로 나간다). 다시 열었으면 true.
+   * 다시 켜면 나가게 한다. 그 사이 열린 창이 있으면 두 창의 항목을 하나로 합친다(프로젝트마다 열린 창은 하나). 합친 항목은 생긴 차례(created_at,
+   * 같으면 먼저 연 창, 그 창 안의 차례)로 번호를 다시 매긴다: 보낸 창 둘이 차례로 다시 열리면 앞서 합친 열린 창이 이번 창보다 이른 항목과 늦은 항목을
+   * 함께 들고 있어, 한쪽 뒤에 다른 쪽을 이어 붙이면 차례가 뒤집힌다. 연 때·닫는 때는 둘 중 이른 것(보낸 창은 이미 지났으니 다시 켜면 곧바로 나간다).
+   * 다시 열었으면 true.
    */
   reopenSent(deliveryId: string): boolean {
     if (!this.available()) return false;
@@ -295,13 +297,21 @@ export class SecretaryBook {
     if (!sent) return false;
     const open = this.openWindow(sent.project_id);
     let closesAt: string | null = sent.closes_at ?? null;
+    let openedAt: string = sent.opened_at;
     if (open) {
-      const base = this.row("SELECT MAX(seq) AS seq FROM owner_digest_items WHERE digest_id = ?", sent.id)?.seq ?? 0;
-      this.run("UPDATE owner_digest_items SET digest_id = ?, seq = seq + ? WHERE digest_id = ?", sent.id, base, open.id);
       if (open.closesAt && (!closesAt || open.closesAt < closesAt)) closesAt = open.closesAt;
+      if (open.openedAt < openedAt) openedAt = open.openedAt;
+      // 먼저 연 창의 항목이 같은 시각에서 앞이다.
+      const first = open.openedAt < sent.opened_at ? open.id : sent.id;
+      const merged = this.rows("SELECT rowid AS rid, digest_id, seq, created_at FROM owner_digest_items WHERE digest_id IN (?, ?)", sent.id, open.id)
+        .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0)
+          || (a.digest_id === b.digest_id ? 0 : a.digest_id === first ? -1 : 1) || a.seq - b.seq);
+      // (digest_id, seq) 가 기본 키라 잠깐 겹치지 않게 음수 번호로 옮긴 뒤 1부터 다시 매긴다.
+      merged.forEach((item, at) => this.run("UPDATE owner_digest_items SET digest_id = ?, seq = ? WHERE rowid = ?", sent.id, -(at + 1), item.rid));
+      this.run("UPDATE owner_digest_items SET seq = -seq WHERE digest_id = ? AND seq < 0", sent.id);
       this.run("DELETE FROM owner_digests WHERE id = ?", open.id);
     }
-    this.run("UPDATE owner_digests SET state = 'open', sent_at = NULL, delivery_id = NULL, closes_at = ? WHERE id = ?", closesAt, sent.id);
+    this.run("UPDATE owner_digests SET state = 'open', sent_at = NULL, delivery_id = NULL, closes_at = ?, opened_at = ? WHERE id = ?", closesAt, openedAt, sent.id);
     return true;
   }
 

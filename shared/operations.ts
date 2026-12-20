@@ -40,6 +40,8 @@ export interface ServerCapabilities {
      * 없으면(옛 서버) 새 앱은 '비서 모드' 줄을 숨기고 지금처럼 그린다.
      */
     secretaryMode?: boolean;
+    /** 0.3.0: '메인 컴퓨터' 상태(`GET /api/host`, HostStatus)를 준다. 없으면(옛 서버, 404) 새 앱은 홈의 '메인 컴퓨터' 카드를 그리지 않는다. */
+    hostStatus?: boolean;
   };
 }
 

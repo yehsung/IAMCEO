@@ -739,7 +739,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   // ---- 0.3.0 비서 모드(.pumasi/secretary/SPEC-0.3.0.md S8). 처리는 Orchestrator → server/flows/secretary.ts ----
   // 비서 도구는 Gemini 가 틀리지 않게 평평한 글자·목록·고르기 값만 쓴다(교차 조건은 superRefine 이 알린다).
   request: tool(
-    "대표의 일을 PM 에게 요청으로 넘기거나(create) 대표 말로 취소한다(cancel). source_message_ids 는 대표 글 번호(#msg_…)다: create 는 그 일을 말한 대표 글(1~5개), cancel 은 그만두라고 한 대표 글. 서버가 대표 원문을 그대로 실으니 고쳐 쓰거나 요약하지 않는다. 같은 첫 대표 글로 다시 부르면 이미 넘긴 요청을 돌려준다. 넘긴 뒤 기다리지 않고 대표에게 짧게 답한다.",
+    "대표의 일을 PM 에게 요청으로 넘기거나(create) 대표 말로 취소한다(cancel). source_message_ids 는 대표가 너에게 쓴 글 번호(#msg_…)다: create 는 그 일을 말한 대표 글(1~5개), cancel 은 그만두라고 한 대표 글. 대표가 PM·팀장에게 직접 보낸 글(팀 소식의 '대표 직접')은 이미 그쪽에 갔으니 받지 않는다. 서버가 대표 원문을 그대로 실으니 고쳐 쓰거나 요약하지 않는다. 같은 첫 대표 글로 다시 부르면 이미 넘긴 요청을 돌려준다. 넘긴 뒤 기다리지 않고 대표에게 짧게 답한다.",
     z.strictObject({
       action: z.enum(["create", "cancel"]).describe("create 넘기기 · cancel 취소"),
       source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, cancel 은 그만두라고 한 글"),
@@ -854,10 +854,14 @@ function secretaryBoardView(orch: ToolHost, member: Member) {
   const projectId = member.projectId;
   const base = boardView(orch, projectId);
   const now = Date.now();
-  let news: { id: string; who: string; kind: string; title: string; at: string }[] = [];
+  let news: { id: string; who: string; kind: string; title: string; at: string; ownerDirect?: true }[] = [];
   try {
+    // 대표 자신의 글(mine)은 대표가 PM·팀장을 골라 보낸 비상구 글이다(이미 그 받는 이에게 갔다). '대표 직접 → 받는 이'로 적어 비서가 그 일을
+    // 요청으로 다시 넘기지 않게 한다(request 도 이 글을 근거로 받지 않는다).
     news = orch.store.listMessagePage(projectId, { scope: { kind: "team" }, limit: BOARD_NEWS_MAX }).items
-      .map((m) => ({ id: m.id, who: m.who, kind: m.kind, title: clip(m.title || m.body, 120), at: m.at }));
+      .map((m) => m.mine
+        ? { id: m.id, who: `대표 직접 → ${m.targetName || (m.targetMemberId ? orch.store.getMember(m.targetMemberId)?.name : null) || "?"}`, kind: m.kind, title: clip(m.body, 120), at: m.at, ownerDirect: true as const }
+        : { id: m.id, who: m.who, kind: m.kind, title: clip(m.title || m.body, 120), at: m.at });
   } catch { /* 보관된 프로젝트 등: 팀 소식 없이 싣는다 */ }
   let requests: ReturnType<typeof requestView>[] = [];
   try { requests = orch.ownerRequests(projectId, 0).open.map((r) => requestView(orch, r, now)); } catch { /* 요청 추적판을 쓸 수 없으면 비운다 */ }
@@ -908,7 +912,7 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   ),
 
   board: tool(
-    "판을 한 번에 본다: 열린 결재(id·제목·물은 직원·선택지 k·label·추천 rec·대표만 답하는 카드 표시), 열린 요청(단계·맡은 팀장·걸린 시간), 팀(이름·상태·지금 일), 안 끝난 대표 할 일, 진행판, 지금 상황, 최근 팀 소식 제목. 대표가 진행을 물으면 이것을 읽고 답한다.",
+    "판을 한 번에 본다: 열린 결재(id·제목·물은 직원·선택지 k·label·추천 rec·대표만 답하는 카드 표시), 열린 요청(단계·맡은 팀장·걸린 시간), 팀(이름·상태·지금 일), 안 끝난 대표 할 일, 진행판, 지금 상황, 최근 팀 소식 제목. 팀 소식의 '대표 직접 → 받는 이'(ownerDirect)는 대표가 PM·팀장에게 직접 보낸 글이라 이미 그쪽에 갔다: 요청으로 다시 넘기지 않는다. 대표가 진행을 물으면 이것을 읽고 답한다.",
     z.strictObject({}),
     (orch, member) => reply(JSON.stringify(secretaryBoardView(orch, member))),
   ),

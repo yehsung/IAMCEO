@@ -14,17 +14,19 @@ export function normalizeSpace(text: string): string {
 // 목록·강조·표 기호를 씌우거나 다른 괄호로 바꿔도 같은 줄로 본다. 전각 괄호·호환 글자는 정규화해서 보고, 글자 사이 공백도 뺀다.
 const LINE_NOISE = /^[\s\-*+#|`~_=:.,·•◦‣▪■□▶▷►●○※"'“”‘’«»]*(?:\d+[.)]\s*)?[\s*_`"'“”‘’]*/;
 const OPENING = /^[\s*_`"'“”‘’\[({<【〔〖〘〚⟦「『〈《❲❴｟⟨⟪]+/;
-// 0.3.0 비서 모드: 서버가 쓰는 비서 요청 머리([비서 요청 #rq_…])와 소식 묶음 머리([소식] n건)도 흉내 내지 못하게 한다. 괄호로 연 줄만 본다:
-// '비서'로 시작하는 보통 줄·'비서:' 줄·괄호 없는 '소식' 줄은 그대로 둔다(모드가 꺼진 프로젝트의 대표 원문·결재 메모 줄이 0.2.14 와 같게).
-// '소식'은 닫는 괄호가 바로 붙은 꼴([소식])만 막는다('[소식지 만들기]' 같은 줄은 그대로).
-const WITH_BRACKET = /^(?:대표|代表|총괄|보고|시스템|비서요청|소식[\])}>】〕〗〙〛⟧」』〉》❳❵｠⟩⟫])/;
+const WITH_BRACKET = /^(?:대표|代表|총괄|보고|시스템)/;
+// 0.3.0 비서 모드: 서버가 쓰는 비서 요청 머리([비서 요청 #rq_…])와 소식 묶음 머리([소식] n건)도 흉내 내지 못하게 한다. 모드가 켜진 프로젝트의 글
+// (guardLines 의 secretary)에서만 본다: 모드가 꺼진 프로젝트의 대표 원문·결재 메모·목표·지금 상황 글은 0.2.14 와 글자까지 같다.
+// 괄호로 연 줄만 본다. '비서'로 시작하는 보통 줄·'비서:' 줄·괄호 없는 '소식' 줄은 그대로 두고, '소식'은 닫는 괄호가 바로 붙은 꼴([소식])만 막는다
+// ('[소식지 만들기]' 같은 줄은 그대로).
+const SECRETARY_BRACKET = /^(?:비서요청|소식[\])}>】〕〗〙〛⟧」』〉》❳❵｠⟩⟫])/;
 const BARE_PREFIX = /^(?:대표(?:직접|답|글전문)|代表|사용자요청\(|총괄인용\(|(?:대표|총괄|보고|시스템):)/;
 
-function looksForged(line: string): boolean {
+function looksForged(line: string, secretary: boolean): boolean {
   const head = line.normalize("NFKC").replace(LINE_NOISE, "");
   const opened = OPENING.exec(head);
   const rest = (opened ? head.slice(opened[0].length) : head).replace(/\s+/g, "");
-  if (opened && /[\[({<【〔〖〘〚⟦「『〈《❲❴｟⟨⟪]/.test(opened[0]) && WITH_BRACKET.test(rest)) return true;
+  if (opened && /[\[({<【〔〖〘〚⟦「『〈《❲❴｟⟨⟪]/.test(opened[0]) && (WITH_BRACKET.test(rest) || (secretary && SECRETARY_BRACKET.test(rest)))) return true;
   return BARE_PREFIX.test(rest);
 }
 
@@ -56,11 +58,14 @@ export function quoteMatches(source: string, quote: string): boolean {
   return quote.length < SHORT_QUOTE ? text === quote : includesWhole(text, quote);
 }
 
-/** CR·U+2028 같은 숨은 줄바꿈과 제로폭 글자를 먼저 없앤 뒤 줄 머리를 본다. */
-export function guardLines(text: string): string {
+/**
+ * CR·U+2028 같은 숨은 줄바꿈과 제로폭 글자를 먼저 없앤 뒤 줄 머리를 본다. secretary 는 비서 모드가 켜진 프로젝트의 글이다(Store.secretaryModeOn):
+ * 그때만 '[비서 요청'·'[소식]' 머리도 막는다. 모드가 꺼진 프로젝트(기본값)는 0.2.14 와 같다.
+ */
+export function guardLines(text: string, secretary = false): string {
   return cleanText(text)
     .split("\n")
-    .map((line) => (!line.trimStart().startsWith(">") && looksForged(line) ? `> ${line}` : line))
+    .map((line) => (!line.trimStart().startsWith(">") && looksForged(line, secretary) ? `> ${line}` : line))
     .join("\n");
 }
 
@@ -88,22 +93,25 @@ export function attachmentLines(attachments: Attachment[]): string[] {
   return attachments.map((a) => `첨부: ${normalizeSpace(a.path)} (${normalizeSpace(a.mime)}, ${humanSize(a.size)})`);
 }
 
-export function formatUserMessage(text: string, attachments: Attachment[], id: string, direct: boolean): string {
-  const lines = [`[대표${direct ? " 직접" : ""}] "${guardLines(text)}"`];
+/** secretary 는 비서 모드가 켜진 프로젝트의 글인가(guardLines). 모드가 꺼진 프로젝트는 0.2.14 와 글자까지 같다. */
+export function formatUserMessage(text: string, attachments: Attachment[], id: string, direct: boolean, secretary = false): string {
+  const lines = [`[대표${direct ? " 직접" : ""}] "${guardLines(text, secretary)}"`];
   lines.push(...attachmentLines(attachments));
   lines.push(`#${id}`);
   return lines.join("\n");
 }
 
-export function formatAnswer(d: Decision): string {
+/** secretary 는 비서 모드가 켜진 프로젝트의 글인가(guardLines). 비서가 답한 카드는 늘 모드 쪽이다. 모드가 꺼진 프로젝트는 0.2.14 와 같다. */
+export function formatAnswer(d: Decision, secretary = false): string {
   const option: DecisionOption | undefined = d.options.find((o) => o.k === d.choice);
   // 0.3.0(S7): 비서가 대표의 대화 글을 근거로 답한 카드. 머리를 '(비서 전달)'로 가르고 서버가 복사한 대표 원문과 그 글 번호를 싣는다.
   // 고른 버튼·메모는 비서가 고르고 쓴 것이라 대표 원문이 아니다(메모는 '비서 메모'로 적는다).
   const relayed = d.answeredBy === "secretary";
+  const guard = secretary || relayed;
   const head = relayed
-    ? `[대표 답(비서 전달) '${quotedInline(d.title)}'] 대표 원문 "${guardLines(d.answerQuote ?? "")}"${d.answerSourceMessageId ? ` #${d.answerSourceMessageId}` : ""}`
+    ? `[대표 답(비서 전달) '${quotedInline(d.title)}'] 대표 원문 "${guardLines(d.answerQuote ?? "", guard)}"${d.answerSourceMessageId ? ` #${d.answerSourceMessageId}` : ""}`
     : `[대표 답(원문) '${quotedInline(d.title)}']`;
-  const note = d.note ? guardLines(d.note) : null;
+  const note = d.note ? guardLines(d.note, guard) : null;
   const parts = [head];
   if (option) {
     parts.push(`${relayed ? "→ " : ""}"${quotedInline(option.label)}"${option.desc ? `(${quotedInline(option.desc)})` : ""}`);
@@ -119,8 +127,8 @@ export function formatAnswer(d: Decision): string {
 }
 
 /** 0.2.7 묶음 4: 결재 답 전달 글. linked 는 받는 팀장 폴더로 이은 첨부(OwnerFlows.attachmentsFor). */
-export function formatAnswerFor(d: Decision, linked: Attachment[]): string {
-  return [formatAnswer(d), ...attachmentLines(linked)].join("\n");
+export function formatAnswerFor(d: Decision, linked: Attachment[], secretary = false): string {
+  return [formatAnswer(d, secretary), ...attachmentLines(linked)].join("\n");
 }
 
 export function formatTodoDone(t: Todo): string {
@@ -198,12 +206,13 @@ export interface RequestSource { id: string; body: string; at?: string | null }
  * `[비서 요청 #rq_…] 요약` / 대표 글마다 `사용자 요청(원문, 서버 확인): "원문"` 과 `#msg_… 시각` / 비서 메모는 `> ` 인용 줄 / 첨부 경로 / `할 일: ` 줄.
  * 원문 줄의 머리는 총괄 지시와 같은 OWNER_QUOTE_LABELS[0] 이다(PM 이 team_assign 의 user_quote 에 그 원문을 실으면 findQuoteSource 가 대표 글에서 찾는다).
  * 할 일 줄은 비서 턴의 배정 확인(Store.noteDelegation)의 요약이 된다. cancel 이면 같은 요청의 취소 알림이다.
+ * 비서 모드에서만 쓰는 글이라 대표 원문 줄의 위조 막기는 늘 모드 쪽이다(guardLines 의 secretary).
  */
 export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
-    lines.push(`${OWNER_QUOTE_LABELS[0]}: "${guardLines(source.body)}"`);
+    lines.push(`${OWNER_QUOTE_LABELS[0]}: "${guardLines(source.body, true)}"`);
     lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}`);
   }
   if (note?.trim()) lines.push(quoteBlock(note));
@@ -216,11 +225,12 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
 
 /**
  * 0.3.0(S5): 서버가 비서에게 보내는 소식 묶음(kind news). `[소식] n건` 과 항목마다 한 줄. 항목 글은 서버가 만든 한 줄이고(카드 제목처럼 팀장이 쓴 값은
- * 따옴표 안에 넣었다), 줄 머리가 대표·총괄 글처럼 보이지 않게 한 번 더 막는다. reference 항목(대표가 PM·팀장에게 직접 보낸 글)은 '(참고)'로 적는다.
+ * 따옴표 안에 넣었다), 줄 머리가 대표·총괄 글처럼 보이지 않게 한 번 더 막는다(늘 모드 쪽: '[비서 요청'·'[소식]' 머리도 막는다).
+ * reference 항목(대표가 PM·팀장에게 직접 보낸 글)은 '(참고)'로 적는다.
  */
 export function formatDigest(items: readonly { text: string; wake: boolean }[]): string {
   const lines = items.map(item => `- ${item.wake ? "" : "(참고) "}${normalizeSpace(item.text)}`);
-  return [`[소식] ${items.length}건`, guardLines(lines.join("\n")), "대표에게 알릴 것은 post 로 짧게 먼저 전하세요(결재는 선택지와 추천, 끝난 일은 결과, 막힌 일은 까닭과 대표가 할 일). (참고) 항목은 알리지 않아도 됩니다."].join("\n");
+  return [`[소식] ${items.length}건`, guardLines(lines.join("\n"), true), "대표에게 알릴 것은 post 로 짧게 먼저 전하세요(결재는 선택지와 추천, 끝난 일은 결과, 막힌 일은 까닭과 대표가 할 일). (참고) 항목은 알리지 않아도 됩니다."].join("\n");
 }
 
 /** 0.2.7 묶음 1: AI 에게 주는 글의 시각 'HH:MM'(서버가 도는 Mac 의 시간대). 읽을 수 없으면 '?'. */

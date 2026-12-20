@@ -112,6 +112,9 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectSecretary: ProjectSecretary?
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
     var serverSecretaryMode = false
+    /// 0.3.0: 같은 프로젝트에서 PM 이 명부에서 잠시 빠진 사이(앞 PM 이 닫히고 새 PM 을 띄우는 중) 팀 소식 칸이 머문 앞 PM.
+    /// 새 PM 이 보이면 그 칸을 새 PM 으로 옮긴다(retargetTeamThread). 프로젝트가 바뀌거나 옮기면 지운다.
+    @ObservationIgnored var parkedTeamPM: (projectID: String, pmID: String)?
     var canWrite: Bool { capabilitiesLoaded && hasFreshProject && !showsOffline && !isRestarting && connectionStatus == .connected && !isRevalidating && !isArchive && projectArchived != true
         && selectedProjectID.map { projectResults[$0] != .checking } != false }
     /// A cached snapshot is for reading only. Realtime hosts need an atomic sync for this selection.
@@ -490,7 +493,9 @@ final class AppStore: ProjectManagementStore {
     /// Collection consumers observe only their own slice, even when another slice changes.
     private func updateStateCollections() {
         // 0.3.0: 바뀌기 전의 팀 소식 칸 받는 이(PM). 같은 프로젝트에서 모드가 꺼지거나 PM 이 바뀌면 아래에서 칸을 옮긴다.
-        let teamPM = secretaryPMID, teamProject = stateProjectID
+        // PM 이 없는 사이를 지나면(앞 PM 이 닫히고 새 PM 을 띄우는 중) 그 앞의 PM(parkedTeamPM)을 쓴다.
+        let teamProject = stateProjectID
+        let teamPM = secretaryPMID ?? parkedTeamPM.flatMap { parked in teamProject.map { parked.projectID.utf8.elementsEqual($0.utf8) } == true ? parked.pmID : nil }
         if messages != (state?.messages ?? []) { messages = state?.messages ?? [] }
         if members != (state?.members ?? []) { members = state?.members ?? [] }
         if decisions != (state?.decisions ?? []) { decisions = state?.decisions ?? [] }
@@ -504,7 +509,7 @@ final class AppStore: ProjectManagementStore {
         if projectName != project?.name { projectName = project?.name }
         let secretary = project?.secretaryMode
         if projectSecretary != secretary { projectSecretary = secretary }
-        if let teamPM, teamProject != nil, teamProject == stateProjectID { retargetTeamThread(from: teamPM) }
+        if let teamPM, teamProject != nil, teamProject == stateProjectID { retargetTeamThread(from: teamPM) } else { parkedTeamPM = nil }
         let notices = state?.deliveryNotices?.version == 2 ? state?.deliveryNotices : nil
         if deliveryNotices != notices { deliveryNotices = notices }
     }

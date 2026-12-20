@@ -111,10 +111,12 @@ struct ChatMineRow: View {
         if let id = message.targetMemberId { return store.members.first { $0.id == id } }
         return store.frontMember
     }
-    private var targetName: String? {
+    private var targetName: String? { Self.targetName(message, showsTarget: showsTarget, members: store.members) }
+    /// 내 글 위의 받는 이 꼬리표('{이름}에게')에 쓸 이름. 받는 이를 고르지 않은 글이나 꼬리표를 끈 칸(한 직원의 대화)이면 nil.
+    static func targetName(_ message: Message, showsTarget: Bool, members: [Member]) -> String? {
         guard showsTarget, message.targetMemberId != nil || message.targetName != nil else { return nil }
         if let name = message.targetName, !name.isEmpty { return name }
-        return message.targetMemberId.flatMap { id in store.members.first { $0.id == id }?.name } ?? String(localized: "명부에 없는 대상")
+        return message.targetMemberId.flatMap { id in members.first { $0.id == id }?.name } ?? String(localized: "명부에 없는 대상")
     }
     /// Why a resend cannot go out right now (shown as the button's tooltip, not as a line).
     private var lockReason: String? {
@@ -720,7 +722,8 @@ private struct ChatConversation: View {
                         switch row {
                         case .day(_, let label, let gap): ChatDaySeparator(label: label).padding(.top, CESpace.scaled(gap))
                         case .message(let message, let gap):
-                            ChatMessageRow(message: message, isLatestProblem: scope.unresolvedIDs.contains(message.id), showsTarget: scope.isProjectThread,
+                            ChatMessageRow(message: message, isLatestProblem: scope.unresolvedIDs.contains(message.id),
+                                           showsTarget: ChatHistoryKey.showsTargets(in: scope.historyScope),
                                            hidesWaits: replies.contains(message.id))
                                 .overlay {
                                     if anchor.highlightedMessageID?.utf8.elementsEqual(message.id.utf8) == true {

@@ -507,8 +507,9 @@ export interface Message {
   /** 이 메시지의 아직 끝나지 않은 전달별 상태. 기존 delivery·deliveryNote는 유지한다. */
   deliveryInfo?: (DeliveryWaitInfo & { deliveryId: string; memberId: string })[];
   /**
-   * 0.3.0 비서 모드: 'team' 이면 '팀 소식' 칸의 글이다(PM·팀장의 글, 팀 운영 시스템 글, 비서의 요청 기록). 없으면 대표 대화의 글이다
-   * (대표 글·비서 글·대표에게 하는 시스템 글, 그리고 모드가 꺼진 프로젝트의 모든 글). 있을 때만 싣는다.
+   * 0.3.0 비서 모드: 'team' 이면 '팀 소식' 칸의 글이다(PM·팀장의 글, 팀 운영 시스템 글, 비서의 요청 기록, 그리고 대표가 PM·팀장을 골라 보낸
+   * 비상구 글). 없으면 대표 대화의 글이다(대표가 비서에게 보낸 글(받는 이 없음·비서), 비서 글, 대표에게 하는 시스템 글, 그리고 모드가 꺼진 프로젝트의
+   * 모든 글). 비서의 결재 답(decision_answer)·요청(request)의 근거는 channel 이 없는 대표 글만이다. 있을 때만 싣는다.
    */
   channel?: "team";
 }
@@ -1465,4 +1466,89 @@ export interface CliUpdateInfo {
 export interface CliUpdatesResponse { updates: CliUpdateInfo[] }
 /** POST /api/cli-updates/:cli. to: 대표가 확인 창에서 본 목표 판. 지금 최신 판과 다르면 409 cli_update_changed(다시 확인하게 한다). */
 export interface StartCliUpdateReq { to?: string }
+
+// ---- 0.3.0: '메인 컴퓨터' 상태 카드(GET /api/host, capabilities.hostStatus). 서버는 숫자만 주고 글은 앱이 만든다 ----
+/** CPU. 사용률은 요청과 요청 사이에만 잰다(상시 타이머가 없다). */
+export interface HostCpu {
+  /**
+   * 0~100(소수 한 자리). 앞 요청의 표본과 이번 요청 사이 모든 코어의 평균 사용률. 앞 표본이 없거나 60초 넘게 묵었으면 0.5초 창을 새로 잰다.
+   * 읽지 못하면 null.
+   */
+  usagePct: number | null;
+  /** 1·5·15분 평균 부하(os.loadavg, 소수 두 자리). */
+  load1: number;
+  load5: number;
+  load15: number;
+  /** 논리 코어 수. */
+  cores: number;
+}
+/** 메모리 압박(sysctl kern.memorystatus_vm_pressure_level 1·2·4). */
+export type HostMemoryPressure = "normal" | "warn" | "critical";
+export interface HostMemory {
+  /** 실제 메모리 전체(바이트). */
+  totalBytes: number;
+  /**
+   * 사용된 메모리(바이트). Activity Monitor 의 '사용된 메모리'와 같은 셈: vm_stat 의 (익명 − 제거 가능 + 고정 + 압축기가 차지한) 쪽 × 쪽 크기.
+   * 그 칸들이 없으면 전체 − (free + inactive + speculative + purgeable) 쪽. vm_stat 을 읽지 못하면 null.
+   */
+  usedBytes: number | null;
+  /** 읽지 못하거나 모르는 값이면 null. */
+  pressure: HostMemoryPressure | null;
+  /** 스왑에 쓴 크기(바이트, sysctl vm.swapusage 의 used). 읽지 못하면 null. */
+  swapUsedBytes: number | null;
+}
+/** 홈 폴더가 든 볼륨(statfs). */
+export interface HostDisk {
+  totalBytes: number;
+  /** 사용자가 쓸 수 있는 남은 공간(bavail). 제거 가능 공간(purgeable)은 넣지 않는다. */
+  freeBytes: number;
+  /** (전체 − 남은 것) / 전체 × 100, 소수 한 자리. */
+  usedPct: number;
+}
+/** 배터리(pmset -g batt 의 InternalBattery 줄). 데스크톱이거나 읽지 못하면 HostStatus.battery 가 null. */
+export interface HostBattery {
+  /** 0~100. */
+  percent: number;
+  /** 충전 중(charging·finishing charge). 다 찼거나 '전원 연결됨, 충전 안 함'이면 false. */
+  charging: boolean;
+  /** 전원 어댑터로 돈다('AC Power'). */
+  onAC: boolean;
+}
+/** IAMCEO 서버 자신. */
+export interface HostServerInfo {
+  version: string;
+  /** 서버 프로세스가 뜬 시각(ISO). */
+  startedAt: string;
+  /** 서버 프로세스의 상주 메모리(MB, 소수 한 자리). */
+  rssMb: number;
+  /** DB 파일 크기(MB, 소수 한 자리, WAL 제외). */
+  dbMb: number;
+}
+/** 서버가 이미 읽어 둔 CLI 계정(새로 읽지 않는다). 메일 주소·조직은 싣지 않는다. */
+export interface HostAccount {
+  cli: CliAccountCli;
+  /** 모르면 null. */
+  loggedIn: boolean | null;
+  /** 요금제 이름(CLI 가 준 값 그대로, 예: max, pro). 모르면 null. */
+  plan: string | null;
+}
+export interface HostStatus {
+  /** 이 값들을 읽은 시각(ISO). 서버는 3초 동안 같은 값을 준다. */
+  observedAt: string;
+  /** 서버 Mac 의 이름(os.hostname 에서 끝의 .local 을 뺀 것). */
+  hostName: string;
+  /** Mac 이 켜진 뒤 지난 초. */
+  uptimeSec: number;
+  cpu: HostCpu;
+  memory: HostMemory;
+  /** 읽지 못하면 null. */
+  disk: HostDisk | null;
+  /** 배터리가 없거나(데스크톱) 읽지 못하면 null. */
+  battery: HostBattery | null;
+  server: HostServerInfo;
+  /** `/api/usage` 의 limits 와 같은 값(provider·window 별 마지막 값, 7일 넘게 못 봤거나 초기화 시각이 지난 것은 뺀다). */
+  limits: UsageLimitWindow[];
+  /** 읽어 둔 계정이 있는 CLI 만(깔려 있지 않은 CLI 는 뺀다). claude → codex → gemini 순. */
+  accounts: HostAccount[];
+}
 // ---- 끝 ----

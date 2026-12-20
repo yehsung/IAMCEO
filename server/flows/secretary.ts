@@ -391,13 +391,20 @@ export class SecretaryFlows {
     return book;
   }
 
-  /** 근거인 대표 글들(1~5개, 같은 id 는 한 번). 이 프로젝트에서 대표가 쓴 비지 않은 글이어야 한다. */
+  /**
+   * 근거인 대표 글들(1~5개, 같은 id 는 한 번). 이 프로젝트에서 대표가 비서에게 쓴 비지 않은 대화 글(channel 없음)이어야 한다.
+   * 대표가 PM·팀장을 골라 보낸 비상구 글(channel 'team')은 이미 그쪽에 갔다: 결재 답 근거(decision_answer)처럼 받지 않는다
+   * (비서가 그 일을 요청으로 다시 넘겨 PM·팀장이 같은 일을 두 번 받지 않게).
+   */
   private ownerSources(projectId: string, ids: readonly unknown[] | null | undefined): Message[] {
     const list = [...new Set((Array.isArray(ids) ? ids : []).map(bareId).filter(Boolean))];
     if (list.length < 1 || list.length > REQUEST_SOURCES_MAX) throw new ApiError(400, `대표 글 번호(source_message_ids)를 1~${REQUEST_SOURCES_MAX}개 주세요`, "request_sources_invalid");
     return list.map(id => {
       const message = this.store.getMessage(id);
       if (!message || message.projectId !== projectId || !message.mine || !message.body.trim()) throw new ApiError(400, `이 프로젝트에서 대표가 쓴 글이 아닙니다: ${id}`, "request_source_not_owner");
+      if (message.channel === "team") {
+        throw new ApiError(400, `대표가 PM·팀장에게 직접 보낸 글(비상구)이라 요청의 근거가 아닙니다. 그 글은 이미 받는 이에게 갔습니다: ${id}`, "request_source_not_owner");
+      }
       return message;
     });
   }

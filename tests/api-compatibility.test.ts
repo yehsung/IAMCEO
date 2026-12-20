@@ -262,8 +262,9 @@ test("실제 v2 포트가 모두 연결될 때만 operations/delivery/push를 �
   // revisions(0.2.7 묶음 4): 결재 답 첨부·할 일 닫기 결과를 받는 서버 판이다(포트와 상관없다).
   // windowedState·archiveLite(0.2.10): 창 묶음·보관 상태 lite 를 받는 서버 판이다(포트와 상관없다).
   // secretaryMode(0.3.0): 비서 모드(PUT /api/projects/:id/secretary, scope=owner·team)를 아는 서버 판이다(명세가 정한 새 표지).
+  // hostStatus(0.3.0): '메인 컴퓨터' 상태(GET /api/host)를 주는 서버 판이다(포트와 상관없다).
   const expected = { contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: true, push: false, operations: true, revisions: true,
-    windowedState: true, archiveLite: true, secretaryMode: true } };
+    windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true } };
   const seq = f.bus.seq;
   const diagnostics = spyOn(f.orch, "runtimeInfo");
   try {

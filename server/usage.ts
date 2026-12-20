@@ -614,7 +614,17 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
   report.members = [...members.values()].map(row => tidyCost({ ...row, providers: [...row.providers].sort() })).sort(bigFirst);
   report.projects = [...projects.values()].map(({ memberIds, ...row }) => tidyCost({ ...row, members: memberIds.size })).sort(bigFirst);
   report.daily = [...daily.values()].map(row => tidyCost(row)).sort((a, b) => a.day.localeCompare(b.day));
-  report.limits = (db.query("SELECT provider, window_id, window_minutes, used_pct, resets_at, observed_at FROM usage_limits").all() as Row[])
+  report.limits = readUsageLimits(db, now);
+  return report;
+}
+
+/**
+ * 계정 한도의 provider·window 별 마지막 값(표가 한 줄씩만 둔다). 7일 넘게 못 봤거나 초기화 시각이 지난 값은 뺀다.
+ * `/api/usage` 의 limits 와 0.3.0 '메인 컴퓨터' 상태(`/api/host`)가 함께 쓴다. 표가 없으면(만들지 못한 DB) 빈 목록.
+ */
+export function readUsageLimits(db: Database, now = Date.now()): UsageLimitWindow[] {
+  if (!tablesReady(db)) return [];
+  return (db.query("SELECT provider, window_id, window_minutes, used_pct, resets_at, observed_at FROM usage_limits").all() as Row[])
     .filter(row => {
       const observed = Date.parse(row.observed_at as string), resets = row.resets_at === null ? null : Date.parse(row.resets_at as string);
       return Number.isFinite(observed) && observed >= now - LIMIT_STALE_MS && (resets === null || !Number.isFinite(resets) || resets > now);
@@ -622,5 +632,4 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
     .map((row): UsageLimitWindow => ({ provider: row.provider as CliProvider, window: row.window_id as string, windowMinutes: (row.window_minutes as number | null) ?? null,
       usedPct: row.used_pct as number, resetsAt: (row.resets_at as string | null) ?? null, observedAt: row.observed_at as string }))
     .sort((a, b) => a.provider.localeCompare(b.provider) || (a.windowMinutes ?? 0) - (b.windowMinutes ?? 0) || a.window.localeCompare(b.window));
-  return report;
 }

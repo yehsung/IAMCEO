@@ -38,12 +38,17 @@ extension AppStore {
     /// 같은 프로젝트의 상태가 바뀐 뒤 부른다. 팀 소식 칸(받는 이 = 앞의 PM `old`)에 있던 창은
     /// 모드가 꺼졌으면(Project.secretary 가 빠지거나 enabled false) 프로젝트 대화(nil)로, PM 이 바뀌었으면 새 PM 의 팀 소식 칸으로 옮긴다.
     /// 그대로 두면 입력칸이 앞의 PM id 로 보내, 모드가 꺼진 서버는 그 글을 '[대표 직접]' 총괄 글로 처리한다.
-    /// 모드가 켜진 채 PM 이 잠시 명부에서 빠진 때(새 PM 을 띄우는 중)는 옮기지 않는다.
+    /// 모드가 켜진 채 PM 이 잠시 명부에서 빠진 때(앞 PM 이 닫히고 새 PM 을 띄우는 중)는 옮기지 않고 앞 PM 을 기억해 둔다(parkedTeamPM):
+    /// 다음 갱신의 `old` 가 그것이라, 새 PM 이 보이면 그 칸을 새 PM 으로 옮긴다(PM 이 없는 사이를 지나도 칸이 앞 PM id 에 남지 않는다).
     func retargetTeamThread(from old: String) {
         let next: String?
         if projectSecretary == nil { next = nil }
         else if let pm = secretaryPMID { next = pm }
-        else { return }
+        else {
+            parkedTeamPM = stateProjectID.map { (projectID: $0, pmID: old) }
+            return
+        }
+        parkedTeamPM = nil
         guard next.map({ $0.utf8.elementsEqual(old.utf8) }) != true else { return }
         for item in routers {
             guard let router = item.value, router.chatTarget.map({ $0.utf8.elementsEqual(old.utf8) }) == true else { continue }

@@ -335,6 +335,87 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertEqual(chat.chatTarget, "pm2")
     }
 
+    /// PM 이 닫히고 새 PM 이 뜨는 사이(명부에 총괄이 없고 서버도 pmId 를 비운 갱신)를 지나도 팀 소식 칸은 앞 PM id 에 남지 않는다.
+    /// 그 사이에는 옮길 곳이 없어 그대로 두고 앞 PM 을 기억했다가, 새 PM 이 보이면 그 팀 소식 칸으로 옮긴다. 그 사이 모드가 꺼지면 프로젝트 대화(nil)로.
+    @MainActor func testTeamNewsFollowsTheNextPMAfterAGapWithoutOne() throws {
+        let network = try IsolatedTestNetwork()
+        let store = AppStore(session: network.session, persistCredentials: false)
+        defer { store.prepareForReplacement() }
+        let chat = Router(destination: .chat), worker = Router(destination: .chat)
+        for router in [chat, worker] { store.registerRouter(router) }
+        store.selectedProjectID = "p"
+        let secretary = Member(id: "s", projectId: "p", name: "비서", kind: "secretary")
+        let screen = Member(id: "w", projectId: "p", name: "화면", kind: "worker")
+        func gap() -> ProjectSecretary { ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: nil) }
+        store.state = ProjectState(project: Project(id: "p", secretary: mode),
+                                   members: [Member(id: "pm", projectId: "p", kind: "conductor"), secretary, screen])
+        chat.chatTarget = "pm"; chat.teamComposerOpen = true
+        worker.chatTarget = "w"
+
+        // 앞 PM 이 닫혔다(명부에서 빠지고 서버도 pmId 를 비운다). 옮길 곳이 없어 칸은 그대로다.
+        store.state = ProjectState(project: Project(id: "p", secretary: gap()), members: [secretary, screen])
+        XCTAssertEqual(chat.chatTarget, "pm")
+        XCTAssertEqual(store.parkedTeamPM?.pmID, "pm")
+        // PM 이 없는 사이의 다른 갱신(글이 늘어남)에도 앞 PM 을 잊지 않는다.
+        store.state?.messages = [Message(id: "m1", projectId: "p", memberId: "s", kind: "알림")]
+        XCTAssertEqual(chat.chatTarget, "pm")
+        // 새 PM 이 명부에 보이면(서버가 pmId 를 싣기 전이어도) 그 팀 소식 칸으로 옮긴다. 팀장 칸은 그대로다.
+        store.state?.members = [Member(id: "pm3", projectId: "p", kind: "conductor"), secretary, screen]
+        XCTAssertEqual(chat.chatTarget, "pm3")
+        XCTAssertTrue(store.isTeamTarget(chat.chatTarget))
+        XCTAssertFalse(chat.teamComposerOpen)
+        XCTAssertEqual(worker.chatTarget, "w")
+        XCTAssertNil(store.parkedTeamPM)
+        store.state?.project.secretary = ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: "pm3")
+        XCTAssertEqual(chat.chatTarget, "pm3")
+
+        // PM 이 없는 사이에 모드가 꺼지면 프로젝트 대화(nil)로 돌아간다.
+        store.state?.members = [secretary, screen]
+        store.state?.project.secretary = gap()
+        XCTAssertEqual(chat.chatTarget, "pm3")
+        store.state?.project.secretary = nil
+        XCTAssertNil(chat.chatTarget)
+        XCTAssertNil(store.parkedTeamPM)
+
+        // 다른 프로젝트로 바뀌면 기억을 지운다(그 프로젝트의 칸은 프로젝트 바꾸기가 맡는다).
+        store.state = ProjectState(project: Project(id: "p", secretary: mode), members: [Member(id: "pm", projectId: "p", kind: "conductor"), secretary, screen])
+        chat.chatTarget = "pm"
+        store.state = ProjectState(project: Project(id: "p", secretary: gap()), members: [secretary, screen])
+        XCTAssertNotNil(store.parkedTeamPM)
+        store.state = ProjectState(project: Project(id: "q"), members: [])
+        XCTAssertNil(store.parkedTeamPM)
+        XCTAssertEqual(chat.chatTarget, "pm")
+    }
+
+    /// 팀 소식 칸에서도 내 글 위에 받는 이 꼬리표('{이름}에게')를 단다: 대표가 PM·팀장을 골라 보낸 비상구 글이 한 칸에 함께 보여 누구에게 간 글인지
+    /// 가려야 한다. 비서 칸은 지금처럼 달고(받는 이 없는 글에는 없다), 팀장 칸은 달지 않는다. 모드가 꺼졌으면 지금 그대로(프로젝트 대화에서만).
+    @MainActor func testTeamNewsShowsWhoEachEmergencyMessageWentTo() {
+        let members = [Member(id: "pm", projectId: "p", name: "학습 웹 총괄", kind: "conductor"),
+                       Member(id: "s", projectId: "p", name: "비서", kind: "secretary"),
+                       Member(id: "w", projectId: "p", name: "화면", kind: "worker")]
+        var toPM = Message(id: "e", projectId: "p", mine: true, targetMemberId: "pm"); toPM.channel = "team"
+        var toWorker = Message(id: "f", projectId: "p", mine: true, targetMemberId: "w", targetName: "화면"); toWorker.channel = "team"
+        let toSecretary = Message(id: "a", projectId: "p", mine: true)
+        func label(_ message: Message, in target: String?, secretary: ProjectSecretary?) -> String? {
+            let scope = ChatHistoryKey.normalizedScope(targetMemberID: target, members: members, secretary: secretary)
+            return ChatMineRow.targetName(message, showsTarget: ChatHistoryKey.showsTargets(in: scope), members: members)
+        }
+        // 모드: 팀 소식 칸(받는 이 PM)에서 PM·팀장에게 보낸 비상구 글마다 받는 이.
+        XCTAssertEqual(ChatHistoryKey.normalizedScope(targetMemberID: "pm", members: members, secretary: mode), .team)
+        XCTAssertEqual(label(toPM, in: "pm", secretary: mode), "학습 웹 총괄")
+        XCTAssertEqual(label(toWorker, in: "pm", secretary: mode), "화면")
+        // 비서 칸: 받는 이 없는 대표 글에는 꼬리표가 없다(지금 그대로).
+        XCTAssertTrue(ChatHistoryKey.showsTargets(in: .owner))
+        XCTAssertNil(label(toSecretary, in: nil, secretary: mode))
+        // 팀장 칸: 모든 글이 그 팀장에게 간 것이라 달지 않는다.
+        XCTAssertNil(label(toWorker, in: "w", secretary: mode))
+        // 모드 없음: 프로젝트 대화(받는 이 없음·총괄 id)에서만 단다.
+        XCTAssertEqual(label(toWorker, in: nil, secretary: nil), "화면")
+        XCTAssertEqual(label(toWorker, in: "pm", secretary: nil), "화면")
+        XCTAssertNil(label(toWorker, in: "w", secretary: nil))
+        XCTAssertFalse(ChatHistoryKey.showsTargets(in: .unknown("x")))
+    }
+
     // MARK: A5 Mac 알림
 
     func testTeamNewsDoesNotRaiseMacNotifications() throws {

@@ -91,7 +91,7 @@ export class OwnerFlows {
         projectId,
         memberId: conductor.id,
         kind: "user_message",
-        text: formatUserMessage(message.body, this.attachmentsFor(conductor, message.attachments), message.id, false) + this.messageContext(message),
+        text: formatUserMessage(message.body, this.attachmentsFor(conductor, message.attachments), message.id, false, this.store.secretaryModeOn(projectId)) + this.messageContext(message),
         refType: "message",
         refId: message.id,
       });
@@ -127,7 +127,7 @@ export class OwnerFlows {
         secretaryId = secretary.id;
         for (const message of messages) {
           this.store.enqueue({ projectId, memberId: secretary.id, kind: "user_message",
-            text: formatUserMessage(message.body, this.attachmentsFor(secretary, message.attachments), message.id, false) + this.messageContext(message), refType: "message", refId: message.id });
+            text: formatUserMessage(message.body, this.attachmentsFor(secretary, message.attachments), message.id, false, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id });
         }
       });
     } catch (e) {
@@ -155,7 +155,7 @@ export class OwnerFlows {
         if (d.kind === "user_message" && d.refType === "message" && d.refId) {
           const message = this.store.getMessage(d.refId);
           if (!message || message.projectId !== projectId) return null;
-          return { projectId, memberId: lead.id, kind: "user_message", text: formatUserMessage(message.body, this.attachmentsFor(lead, message.attachments), message.id, false) + this.messageContext(message), refType: "message", refId: message.id };
+          return { projectId, memberId: lead.id, kind: "user_message", text: formatUserMessage(message.body, this.attachmentsFor(lead, message.attachments), message.id, false, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id };
         }
         if (d.kind === "answer" && d.refType === "decision" && d.refId) {
           const decision = this.store.getDecision(d.refId);
@@ -191,7 +191,7 @@ export class OwnerFlows {
         if (book.requestIdContaining(projectId, id)) continue;
         if (this.store.listDeliveriesByRef("message", id, projectId).some(d => d.memberId === lead.id && d.kind === "user_message")) continue;
         moved.push(this.store.enqueue({ projectId, memberId: lead.id, kind: "user_message",
-          text: formatUserMessage(message.body, this.attachmentsFor(lead, message.attachments), message.id, false) + this.messageContext(message), refType: "message", refId: message.id }));
+          text: formatUserMessage(message.body, this.attachmentsFor(lead, message.attachments), message.id, false, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id }));
       }
       return moved;
     });
@@ -202,7 +202,7 @@ export class OwnerFlows {
     this.store.transaction(() => {
       for (const message of this.store.listMessagesMissingDeliveries(projectId)) {
         const member = message.targetMemberId ? this.store.getMember(message.targetMemberId) : null;
-        if (member) this.store.enqueue({ projectId, memberId: member.id, kind: "user_message", text: formatUserMessage(message.body, this.attachmentsFor(member, message.attachments), message.id, true) + this.messageContext(message), refType: "message", refId: message.id });
+        if (member) this.store.enqueue({ projectId, memberId: member.id, kind: "user_message", text: formatUserMessage(message.body, this.attachmentsFor(member, message.attachments), message.id, true, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id });
       }
       for (const decision of this.store.listAnswersMissingDeliveries(projectId)) {
         const member = decision.memberId ? this.store.getMember(decision.memberId) : null;
@@ -300,7 +300,7 @@ export class OwnerFlows {
     }, message => {
       if (!recipient) return [];
       const intents: NewDelivery[] = [{ projectId, memberId: recipient.id, kind: "user_message",
-        text: formatUserMessage(message.body, this.attachmentsFor(recipient, attachments), message.id, !!target) + this.messageContext(message), refType: "message", refId: message.id }];
+        text: formatUserMessage(message.body, this.attachmentsFor(recipient, attachments), message.id, !!target, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id }];
       const conductor = this.store.getConductor(projectId);
       // 0.2.7 묶음 1(점검 D1-6과 같은 까닭): 접수한 순간이라 아직 넣기 전이다. '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
       // 0.3.0: 대표→비서 글에는 PM 사본을 보내지 않는다(비서가 요청으로 넘긴다). 비상구(대표가 PM·팀장을 고른 글)는 비서 소식의 깨우지 않는 항목(owner_direct)으로도 알린다(2단계).
@@ -346,7 +346,7 @@ export class OwnerFlows {
 
   /** 0.2.7 묶음 4(D3-4): 결재 답 전달 글. 대표가 붙인 첨부를 받는 팀장의 폴더로 이어 경로 줄을 붙인다(할 일 완료와 같은 모양). */
   answerText(decision: Decision, member: Member): string {
-    return formatAnswerFor(decision, this.attachmentsFor(member, decision.answerAttachments ?? []));
+    return formatAnswerFor(decision, this.attachmentsFor(member, decision.answerAttachments ?? []), this.store.secretaryModeOn(member.projectId));
   }
 
   async dropTodo(todoId: string, reason?: string): Promise<Todo> {
@@ -500,7 +500,7 @@ export class OwnerFlows {
       // 0.2.7 묶음 1(점검 D1-6): 이 글은 답을 접수한 순간에 만든다. 그때는 아직 넣기 전이라 '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
       const who = relayed ? `비서가 대표 말 "${quotedInline(normalizeSpace(relayed.quote).slice(0, 200))}"(#${relayed.sourceMessageId})로` : "대표가";
       if (conductor && recipient && conductor.id !== recipient.id) intents.push({ projectId: project.id, memberId: conductor.id, kind: "system",
-        text: formatSystem(`${who} ${decision.who}의 결재에 답했습니다. 서버가 ${decision.who}에게 전달합니다(${this.port.deliveryOutlook(recipient.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요. 아직 들어갔는지는 roster 의 대기열로 봅니다.\n${formatAnswer(decision)}`), wake: false });
+        text: formatSystem(`${who} ${decision.who}의 결재에 답했습니다. 서버가 ${decision.who}에게 전달합니다(${this.port.deliveryOutlook(recipient.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요. 아직 들어갔는지는 roster 의 대기열로 봅니다.\n${formatAnswer(decision, this.store.secretaryModeOn(project.id))}`), wake: false });
       return intents;
     });
     if (!changed) return decision;

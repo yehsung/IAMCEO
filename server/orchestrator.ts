@@ -443,7 +443,7 @@ class OrchestratorDeliveryRecovery extends DeliveryRecovery {
       const file = message.contextFileId ? sourceStore.getFile(message.contextFileId) : null;
       const context = file && file.projectId === message.projectId
         ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})` : "";
-      return formatUserMessage(message.body, message.attachments, message.id, false) + context;
+      return formatUserMessage(message.body, message.attachments, message.id, false, sourceStore.secretaryModeOn(message.projectId)) + context;
     } });
   }
   override sourceRevision(delivery: Delivery): string | null {
@@ -792,7 +792,7 @@ export class Orchestrator implements OrchestratorApi {
     this.notifier = deps.notifier ?? null;
     // K(E2): 허용하며 남긴 메모는 훅의 답에 실을 수 없어 팀장의 다음 입력으로 보낸다(결재와 묶지 않는다: 전달 실패가 카드를 다시 열지 않게).
     this.toolPermissions = new ToolPermissions({ store: this.store, notify: (title, body) => this.notifyInbox(title, body),
-      deliverNote: (member, decision) => { this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: formatAnswer(decision) }); void this.pump(member.id); },
+      deliverNote: (member, decision) => { this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: formatAnswer(decision, this.store.secretaryModeOn(member.projectId)) }); void this.pump(member.id); },
       stillBlocked: member => this.notifyInbox(textRef("notice.approval_wait.title", { name: member.name }), textRef("notice.tool_card_unanswered")),
       geminiMode: member => this.geminiEffectiveMode(member) });
     this.store.repairRejectedLimit();
@@ -1758,6 +1758,9 @@ export class Orchestrator implements OrchestratorApi {
   private requestMissingReport(member: Member, run: ExecutionJournal, opts: { ownTurnsOnly?: boolean } = {}): void {
     // 0.2.7 묶음 1: 대표의 급한 지시로 멈추게 한 실행이다. 멈춘 일의 결과를 따로 묻지 않는다(그 지시와 함께 넣은 안내가 이어서 할지 정하게 한다).
     if (this.urgentStopped.delete(run.runId)) return;
+    // 0.3.0: 모드가 꺼진 프로젝트의 비서. 끌 때 잠재우기가 늦어져(턴이 도는 중) 이어진 턴이다. 대표 글은 이미 총괄에게 넘겼고 비서의 post 는
+    // secretary_mode_off 로 거절되므로, 보고 보완을 보내면 비서가 다시 깨어 거절당하기를 되풀이한다. 보내지 않고 잠재우기(펌프 끝·30초 틱)에 맡긴다.
+    if (member.kind === "secretary" && !this.store.secretaryModeOn(member.projectId)) return;
     if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core" || run.reason === "awaiting_delegation" || this.runtime(member.id).delegated) return;
     const deliveries = run.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
     if (!deliveries.some(d => d.wake) || deliveries.every(isTidy)) return;
@@ -2379,7 +2382,7 @@ export class Orchestrator implements OrchestratorApi {
     if (req.trustFolder === true) this.store.trustProjectFolder(project.id, project.cwd);
     if (req.startConductor) {
       const conductor = await this.ensureConductor(project.id);
-      if (goal) await this.deliver({ projectId: project.id, memberId: conductor.id, kind: "system", text: formatSystem(`프로젝트 목표: ${guardLines(goal)}`) });
+      if (goal) await this.deliver({ projectId: project.id, memberId: conductor.id, kind: "system", text: formatSystem(`프로젝트 목표: ${guardLines(goal, this.store.secretaryModeOn(project.id))}`) });
     }
     return this.store.requireProject(project.id);
   }
@@ -3601,7 +3604,7 @@ export class Orchestrator implements OrchestratorApi {
       cli: this.store.chiefCli(project.id),
     }, retainOnFailure);
     if (project.now) {
-      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now)}`), wake: false });
+      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now, this.store.secretaryModeOn(project.id))}`), wake: false });
     }
     return spawn;
   }
@@ -3695,7 +3698,7 @@ export class Orchestrator implements OrchestratorApi {
     const names = SECRETARY_NAMES[this.store.reportLang()];
     const spawn = this.beginSpawn(project, { kind: "secretary", handle: free("secretary", "-"), name: free(names.name, " "), role: names.role, cli: this.store.getSecretaryMode(project.id).cli }, retainOnFailure);
     if (project.now) {
-      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now)}`), wake: false });
+      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now, this.store.secretaryModeOn(project.id))}`), wake: false });
     }
     return spawn;
   }

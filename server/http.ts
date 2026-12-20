@@ -38,7 +38,8 @@ import { DevtoolsProbe, restoreGitHooks, servicePathDirState, type DevtoolsDeps 
 import { isServicePathDir, savedServicePath, SERVICE_EXTRA_PATH_LIMIT } from "./config.ts";
 import type { GitHooksRestoreResult, ServicePathAddResult } from "../shared/types.ts";
 import { createDiagnostics, type DiagnoseInput } from "./diagnose.ts";
-import { readVitals } from "./vitals.ts";
+import { readSizeVitals, readVitals } from "./vitals.ts";
+import { defaultHostStatusDeps, HostStatusReader, type HostStatusDeps } from "./host-status.ts";
 import type { CliAccountsResponse, CliLogin, CliProvider, CliUpdateInfo, CliUpdatesResponse, DiagnoseResult } from "../shared/types.ts";
 import { CLI_INFO } from "../shared/types.ts";
 import { appVersionAtLeast, compatFields, readAppClient, SeenApps } from "./app-version.ts";
@@ -52,7 +53,7 @@ import { ACCESS_LOG_LIMITS, authenticate, DeviceKeys, principalKey, safeEqual, t
 import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAllResult, DeviceRevokeResult } from "../shared/types.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { USAGE_MAX_DAYS } from "../shared/types.ts";
-import { UsageCollector, usageReport, type UsageSource } from "./usage.ts";
+import { readUsageLimits, UsageCollector, usageReport, type UsageSource } from "./usage.ts";
 import { ownerRulesList, projectRules, removeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
@@ -98,6 +99,11 @@ export interface ServerContext {
    * 공개 주소를 읽지 않고 진짜 업데이트 명령을 돌리지 않는다.
    */
   cliUpdates?: CliUpdateSource;
+  /**
+   * 0.3.0: '메인 컴퓨터' 상태(GET /api/host, server/host-status.ts)의 의존 일부. 시험이 명령 실행기·시계·CPU 표본·디스크를 넣는다.
+   * 시험(IAMCEO_TEST)에서 run 을 넣지 않으면 vm_stat·sysctl·pmset 을 돌리지 않는다(그 칸이 null).
+   */
+  hostStatus?: Partial<HostStatusDeps>;
 }
 
 /**
@@ -768,6 +774,15 @@ type PairHttpsUrl = () => Promise<string | null>;
 function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, pairHttpsUrl: PairHttpsUrl = async () => null): Route[] {
   const { config, store, orch, bus } = ctx;
   const models = new ModelCatalogReader(config);
+  // 0.3.0: '메인 컴퓨터' 상태. 서버 시작 시각은 이 프로세스가 뜬 때(한 번만 센다). 계정은 서버가 이미 읽어 둔 것만(새로 읽지 않는다).
+  const processStartedAt = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  const hostStatus = new HostStatusReader({
+    ...defaultHostStatusDeps(
+      () => { const size = readSizeVitals(config.dbPath); return { version: VERSION, startedAt: processStartedAt, rssMb: size.rssMb, dbMb: size.dbMb }; },
+      () => readUsageLimits(store.db),
+      () => ctx.cliLogins?.knownAccounts() ?? []),
+    ...ctx.hostStatus,
+  });
   const folders = new Folders(ctx.folderHome);
   const github = new GitHub(folders, { ...process.env }, 600_000, { stateHome: config.home, freeBytes: ctx.githubFreeBytes });
   const legacyProjectPatches = new Set<string>();
@@ -990,6 +1005,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         archiveLite: true,
         // 0.3.0: 비서 모드(PUT /api/projects/:id/secretary, Project.secretary, Message.channel, 쪽 읽기 scope=owner·team).
         secretaryMode: true,
+        // 0.3.0: '메인 컴퓨터' 상태(GET /api/host). 새 앱은 이 값이 있을 때만 홈에 그 카드를 그린다(옛 서버는 404).
+        hostStatus: true,
       } };
       return Response.json(body);
     }),
@@ -1062,6 +1079,12 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       // 열 때 한 번 모은다(5초 안에 다시 모으지는 않는다). 모으다 실패해도 이미 모은 것은 보인다.
       try { ctx.usage?.refresh(); } catch { /* 다음 정기 모으기 때 다시 한다 */ }
       return Response.json(usageReport(store.db, { days: rawDays === null ? 7 : Number(rawDays), projectId }), { headers: { "Cache-Control": "no-store" } });
+    }),
+    // 0.3.0: '메인 컴퓨터' 상태 카드(server/host-status.ts). 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 capabilities.hostStatus 를 보고 카드를 숨긴다).
+    // 읽기만 한다. 3초 안의 요청은 같은 값을 받고, 외부 명령이 실패하면 그 칸만 null 이다.
+    route("GET", "/api/host", async (_req, url) => {
+      strictQuery(url, []);
+      return Response.json(await hostStatus.read(), { headers: { "Cache-Control": "no-store" } });
     }),
     route("GET", "/api/sync", async (req, url) => {
       strictQuery(url, ["projectId", "lite", "window"]);

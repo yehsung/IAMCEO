@@ -58,6 +58,15 @@ struct ChatHistoryKey: Hashable, Sendable {
         let lead = members.first { $0.kind == "root" || $0.kind == "conductor" }
         return lead?.id.utf8.elementsEqual(targetMemberID.utf8) == true ? .project : .member(memberId: targetMemberID)
     }
+    /// 이 칸의 내 글 위에 받는 이 꼬리표('{이름}에게')를 다는가. 여러 받는 이의 글이 함께 보이는 칸만 단다: 프로젝트 대화(모드가 꺼졌을 때,
+    /// 총괄 id 를 골라도 같다), 0.3.0 비서 모드의 비서 칸(owner)과 팀 소식 칸(team: 대표가 PM·팀장을 골라 보낸 비상구 글이 함께 보인다).
+    /// 한 직원의 대화(member)는 모든 글이 그 직원에게 간 것이라 달지 않는다. 모드가 꺼졌으면 예전 규칙(프로젝트 대화에서만)과 같다.
+    static func showsTargets(in scope: MessageScope) -> Bool {
+        switch scope {
+        case .project, .owner, .team: return true
+        case .member, .unknown: return false
+        }
+    }
     /// 0.3.0: 비서 모드의 PM(팀 소식 칸의 받는 이). 서버가 준 pmId, 없으면 명부의 총괄.
     static func secretaryPM(_ secretary: ProjectSecretary, members: [Member]) -> String? {
         secretary.pmId ?? members.first { $0.kind == "conductor" || $0.kind == "root" }?.id

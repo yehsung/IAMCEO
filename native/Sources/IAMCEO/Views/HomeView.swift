@@ -36,6 +36,8 @@ struct HomeView: View {
     @State private var contextID = UUID()
     @State private var todoError: String?
     @State private var lastTodoShift = Date.distantPast
+    /// 0.3.0 '메인 컴퓨터' 카드(HostStatusCard). 프로젝트와 상관없는 서버 Mac 의 값이라 프로젝트를 바꿔도 그대로 둔다.
+    @State private var host = HostStatusPanel()
 
     /// The shared content column (`ceContentColumn`): 880 wide including the gutters, as the web .shell__column.
     private static let columnWidth: CGFloat = 880
@@ -143,6 +145,8 @@ struct HomeView: View {
         let turn = turnRows(attention)
         return ScrollView {
             VStack(alignment: .leading, spacing: CESpace.m) {
+                // 0.3.0: 서버가 hostStatus 를 알릴 때만 그린다(옛 서버·샘플이면 없다).
+                HostStatusCard(panel: host)
                 gateCard(state.project)
                 nowCard(state.project)
                 missingReports
@@ -153,6 +157,7 @@ struct HomeView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .refreshable { await store.refresh() }
         .sheet(item: $completion) { review in TodoCompletionEditor(review: review) }
+        .modifier(HostStatusPolling(panel: host))
         .confirmationDialog(droppingTodo.map { "'\($0.title)'\(objectParticle($0.title)) 필요 없음으로 정리할까요?" } ?? "",
                             isPresented: Binding(get: { droppingTodo != nil }, set: { if !$0 { droppingTodo = nil } }),
                             titleVisibility: .visible, presenting: droppingTodo) { todo in
@@ -1401,15 +1406,15 @@ private struct HomeNote: Identifiable {
 
 // MARK: - Private building blocks
 
-/// A header link ("결재함", "대화").
-private struct HomeLink {
+/// A header link ("결재함", "대화"). Internal: the 0.3.0 '메인 컴퓨터' card (HostStatusCard.swift) uses the home parts.
+struct HomeLink {
     let title: String
     let action: () -> Void
 }
 
 /// Web .hm-card: tinted glass card (Plate), padding 10 16 12 (phone 8 14 10), a 32pt header (title 14/650, count
 /// pill, quiet meta, then a trailing accessory or links) and a 4pt gap before the content.
-private struct HomeCard<Accessory: View, Content: View>: View {
+struct HomeCard<Accessory: View, Content: View>: View {
     let title: String
     var meta: String?
     var count: Int?
@@ -1622,7 +1627,7 @@ private struct HomeProgressBar: View {
 
 /// Web .hm-row: a tappable row (44pt, padding 7 8) whose hover/press fill bleeds 8pt past the card's text edge.
 /// The vertical padding is 9: SwiftUI text has no CSS half-leading, so a two-line row lands on the web's 55.
-private struct HomeRowButton<Content: View>: View {
+struct HomeRowButton<Content: View>: View {
     var bleedTrailing = true
     var minHeight: CGFloat = 44
     var vertical: CGFloat = 9
@@ -1785,7 +1790,7 @@ private struct HomeNoteLine: View {
     }
 }
 
-private struct HomeDivider: View {
+struct HomeDivider: View {
     var body: some View {
         Rectangle().fill(CE.line).frame(height: 1).accessibilityHidden(true)
     }

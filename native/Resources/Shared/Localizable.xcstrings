@@ -23721,6 +23721,459 @@
         }
       }
     },
+    "메인 컴퓨터" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Main computer"
+          }
+        }
+      }
+    },
+    "켜진 지 %@" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up %@"
+          }
+        }
+      }
+    },
+    "배터리 %@" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery %@"
+          }
+        }
+      }
+    },
+    "부하 %@" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load %@"
+          }
+        }
+      }
+    },
+    "압박 심각" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pressure critical"
+          }
+        }
+      }
+    },
+    "압박 높음" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pressure high"
+          }
+        }
+      }
+    },
+    "심각" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Critical"
+          }
+        }
+      }
+    },
+    "높음" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        }
+      }
+    },
+    "보통" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Normal"
+          }
+        }
+      }
+    },
+    "%@ 남음" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ free"
+          }
+        }
+      }
+    },
+    "%@ 뒤 초기화" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "resets in %@"
+          }
+        }
+      }
+    },
+    "%@ 뒤" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in %@"
+          }
+        }
+      }
+    },
+    "%@ 초기화" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resets %@"
+          }
+        }
+      }
+    },
+    "충전 중" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Charging"
+          }
+        }
+      }
+    },
+    "전원 연결됨" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On power adapter"
+          }
+        }
+      }
+    },
+    "배터리 사용 중" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On battery"
+          }
+        }
+      }
+    },
+    "램" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RAM"
+          }
+        }
+      }
+    },
+    "메인 컴퓨터 자세히 보기" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show main computer details"
+          }
+        }
+      }
+    },
+    "컴퓨터" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computer"
+          }
+        }
+      }
+    },
+    "켜진 시간" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uptime"
+          }
+        }
+      }
+    },
+    "배터리" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Battery"
+          }
+        }
+      }
+    },
+    "사용률" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage"
+          }
+        }
+      }
+    },
+    "평균 부하" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load average"
+          }
+        }
+      }
+    },
+    "1분 · 5분 · 15분" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1, 5 and 15 min"
+          }
+        }
+      }
+    },
+    "메모리" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory"
+          }
+        }
+      }
+    },
+    "사용 중" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In use"
+          }
+        }
+      }
+    },
+    "전체 %@" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ total"
+          }
+        }
+      }
+    },
+    "메모리 압박" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory pressure"
+          }
+        }
+      }
+    },
+    "스왑" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swap"
+          }
+        }
+      }
+    },
+    "저장 공간" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage"
+          }
+        }
+      }
+    },
+    "남은 공간" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Available"
+          }
+        }
+      }
+    },
+    "%@ 요금제" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ plan"
+          }
+        }
+      }
+    },
+    "AI 사용 한도" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI usage limits"
+          }
+        }
+      }
+    },
+    "아직 한도 기록이 없습니다" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No limit readings yet"
+          }
+        }
+      }
+    },
+    "IAMCEO 서버" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO server"
+          }
+        }
+      }
+    },
+    "데이터베이스" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Database"
+          }
+        }
+      }
+    },
+    "10초마다 새로 읽습니다." : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refreshes every 10 seconds."
+          }
+        }
+      }
+    },
+    "CLI가 보고한 마지막 값입니다(%@ 기준)." : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last values each CLI reported (as of %@)."
+          }
+        }
+      }
+    },
+    "코어 %lld개" : {
+      "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld core"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cores"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "코어 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

@@ -1077,7 +1077,9 @@ export function ensureFileVersionSchema(db: Database): string[] {
 
 /**
  * 0.3.0 비서 모드(.pumasi/secretary/SPEC-0.3.0.md). 판 번호를 올리지 않고 열·색인·표를 더하기만 한다(이전 판 서버도 이 DB 를 그대로 연다).
- * - messages.channel: NULL 은 대표 대화, 'team' 은 팀 소식(PM·팀장의 글, 팀 운영 시스템 글). 모드가 꺼진 프로젝트의 글은 늘 NULL 이다.
+ * - messages.channel: NULL 은 대표 대화, 'team' 은 팀 소식(PM·팀장의 글, 팀 운영 시스템 글, 비서의 요청 기록). 모드가 꺼진 프로젝트의 글은 늘 NULL 이다.
+ *   대표 글은 모드가 켜진 프로젝트에서 비서에게 보낸 것(받는 이 없음·비서)이 NULL, PM·팀장을 골라 보낸 비상구 글이 'team' 이다(Store.channelOf).
+ *   비서의 결재 답(decision_answer)·요청(request)의 근거는 NULL 인 대표 글만 받는다.
  *   이전 판 서버는 이 열을 모른 채 NULL 로 쓴다(모드를 모르는 서버의 글은 모두 대표 대화다).
  * 뒤 단계(요청 추적판·소식 묶음·결재 답 근거·결정 기록)의 열·표도 이 목록에 더한다.
  */

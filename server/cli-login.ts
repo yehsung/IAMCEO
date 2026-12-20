@@ -569,6 +569,11 @@ export class CliLogins {
     return Promise.all(LEGACY_CLI_ACCOUNT_CLIS.map(async cli => (await this.account(cli, force)).account));
   }
 
+  /** 0.3.0: 지금까지 마지막으로 읽어 둔 계정(새로 읽지 않는다. CLI 를 띄우지 않는다). '메인 컴퓨터' 상태(GET /api/host)가 쓴다. */
+  knownAccounts(): CliAccount[] {
+    return [...this.lastRead.values()].map(entry => entry.read.account);
+  }
+
   /** Gemini 줄을 보일 때인가: agy 가 깔려 있거나, 진행 중·끝난 Gemini 로그인이 남아 있다. 아니면 응답이 예전 그대로다(새 칸 없음). */
   geminiShown(): boolean {
     return binInstalled(this.deps.geminiBin) || [...this.sessions.values()].some(s => s.view.cli === "gemini");

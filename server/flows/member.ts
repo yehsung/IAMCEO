@@ -419,7 +419,7 @@ export class MemberFlows {
           this.store.acknowledgeManualInbox(member.id, batch.id);
         } else this.store.setDecisionStatus(decisionId, "delivered");
       }
-      const text = answered ? formatAnswerFor(decision, this.port.attachmentsFor(current, decision.answerAttachments ?? [])) : formatSystem(`결재가 닫혔습니다${decision.closeReason ? `: ${normalizeSpace(decision.closeReason)}` : ""}. 이 질문의 답은 오지 않습니다 #${decision.id}`);
+      const text = answered ? formatAnswerFor(decision, this.port.attachmentsFor(current, decision.answerAttachments ?? []), this.store.secretaryModeOn(current.projectId)) : formatSystem(`결재가 닫혔습니다${decision.closeReason ? `: ${normalizeSpace(decision.closeReason)}` : ""}. 이 질문의 답은 오지 않습니다 #${decision.id}`);
       this.port.settle(current);
       return { done: true, text, decision: this.store.requireDecision(decisionId) };
     };
@@ -747,7 +747,7 @@ export class MemberFlows {
       // '사용자 요청(원문, 서버 확인)'으로 후속 지시에 실린다. 그 답의 근거인 대표 글을 user_quote 로 인용하게 한다(findQuoteSource 가 대표 글에서 맞춘다).
       if (answered.answeredBy === "secretary") throw new ApiError(409, `결재 #${answered.id} 는 비서가 대표 말로 답한 결재라 근거로 쓸 수 없습니다. 대표가 정한 글${answered.answerSourceMessageId ? `(#${answered.answerSourceMessageId})` : ""}을 user_quote 로 인용하세요`, "decision_close_evidence_invalid");
       if (!(decision.group?.trim() && decision.group === answered.group) && (member.kind === "worker" || !input.sameIssue?.trim())) throw new ApiError(409, "같은 그룹이거나 총괄이 same_issue에 같은 안건인 이유를 명시해야 합니다", "decision_close_group_mismatch");
-      quote = formatAnswer(answered);
+      quote = formatAnswer(answered, this.store.secretaryModeOn(member.projectId));
     } else if (input.kind === "decided") {
       const raw = input.userQuote?.trim();
       if (!raw) throw new ApiError(400, "decided 로 닫으려면 user_quote 에 대표가 정한 말을 글자 그대로 실어야 합니다. 대표가 아직 정하지 않았으면 닫지 마세요", "decision_close_quote_required");
@@ -855,7 +855,7 @@ export class MemberFlows {
     if (this.store.requireProject(member.projectId).archived || this.port.archiving(member.projectId)) return;
     this.store.transaction(() => {
       for (const decision of this.store.listUnreceivedAnswers(member.id)) {
-        if (!this.store.listDeliveriesByRef("decision", decision.id, member.projectId).some(d => d.memberId === member.id)) this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: formatAnswerFor(decision, this.port.attachmentsFor(member, decision.answerAttachments ?? [])), refType: "decision", refId: decision.id });
+        if (!this.store.listDeliveriesByRef("decision", decision.id, member.projectId).some(d => d.memberId === member.id)) this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: formatAnswerFor(decision, this.port.attachmentsFor(member, decision.answerAttachments ?? []), this.store.secretaryModeOn(member.projectId)), refType: "decision", refId: decision.id });
       }
     });
   }

@@ -22,10 +22,10 @@ import type { Database } from "bun:sqlite";
 import { langsParam, textRef } from "../shared/server-text.ts";
 import type { Delivery, Member, OwnerRule, ProjectRuleRemoveResult, ProjectRulesList } from "../shared/types.ts";
 import { ensureProjectRules, newId, nowIso, PROJECT_RULE_DECISION_COLUMNS } from "./db.ts";
-import { formatSystem, normalizeSpace, quotedInline, quoteNeedsContext, type QuoteSource } from "./delivery-text.ts";
+import { formatSystem, normalizeQuote, normalizeSpace, quotedInline, quoteMatches, quoteNeedsContext, type QuoteSource } from "./delivery-text.ts";
 import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
 import { ApiError, type Store } from "./store.ts";
-import { isPm, PM_TELL_OWNER } from "./secretary.ts";
+import { isPm, PM_TELL_OWNER, secretaryModeWorkerNotice } from "./secretary.ts";
 
 /** 프로젝트마다 살아 있는 규칙 수의 한도. 지침이 끝없이 길어지지 않게 한다. */
 export const MAX_PROJECT_RULES = 30;
@@ -207,7 +207,10 @@ function ownerQuoteFromMessage(host: RuleToolHost, projectId: string, rawId: str
     throw new ApiError(400, `기록의 근거는 이 프로젝트에서 대표가 쓴 글이어야 합니다: ${rawId}`, "rule_source_invalid");
   }
   const quote = rawQuote?.trim() || message.body.trim();
-  if (!normalizeSpace(message.body).includes(normalizeSpace(quote))) throw new ApiError(403, "인용을 그 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
+  // user_quote 대조(findQuoteSource)와 같은 기준: 앞뒤 따옴표를 떼고, 짧은 인용은 글 전체가 같아야 하고 그 밖은 낱말 경계에 맞아야 한다
+  // ('삭제는 하지 마'에서 '삭제'만 잘라 온 인용은 맞지 않는다).
+  const normalized = normalizeQuote(quote);
+  if (!normalized || !quoteMatches(message.body, normalized)) throw new ApiError(403, "인용을 그 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
   const source: QuoteSource = { id: message.id, text: message.body, at: message.at };
   if (quoteNeedsContext({ text: quote, verified: true, source })) throw new ApiError(403, "버튼 글이나 아주 짧은 글은 상시 규칙의 근거가 못 되어 바꾸지 않았습니다. 대표가 그렇게 정한 문장을 실으세요", "rule_quote_weak");
   return { quote, source };
@@ -227,7 +230,12 @@ function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | 
 /** 깨어 있는 세션에 보내는 규칙 글에도 지침 절과 같은 안전 줄을 싣는다(세션 중간에 바뀐 규칙이 승인 규칙을 넓히지 않게, 묶음 5 검토). */
 const RULE_GUARD = "지침의 승인 규칙을 넓히지 않는다(승인이 필요한 일은 규칙이 있어도 그때마다 묻는다). 규칙과 대표 원문의 뜻이 다르면 원문을 따른다.";
 
-type NoticeKind = "add" | "remove" | "compacted";
+/**
+ * 알릴 것의 종류. add·remove·compacted 는 대표 상시 규칙, secretary_on·secretary_off 는 0.3.0 비서 모드를 켜고 끔(깨어 있는 팀장에게 지침의
+ * '비서 모드' 절이 바뀐 것을 알린다, noteSecretaryModeChange). 같은 표·같은 싣기 길(takeRuleNotice)을 쓴다.
+ */
+type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off";
+const MODE_NOTICES: ReadonlySet<string> = new Set(["secretary_on", "secretary_off"]);
 
 /** 이 세션에 다음 봉투와 함께 알릴 것을 적는다. 압축 뒤 알림은 이미 적혀 있으면 또 적지 않는다. */
 function noteRuleNotice(db: Database, member: Member, kind: NoticeKind, ruleId: string | null): void {
@@ -354,6 +362,41 @@ export function removeOwnerRule(store: Store, projectId: string, ruleId: string,
 }
 
 /**
+ * 0.3.0: 비서 모드를 켜거나 껐다(Orchestrator.setSecretaryMode). 그 프로젝트의 깨어 있는 팀장(worker)은 지침 파일을 다시 읽지 않아 지침의 '비서 모드' 절
+ * ('[대표 답(비서 전달) …]' 읽는 법 등)이 바뀐 것을 다시 열릴 때까지 모른다. 그래서 상시 규칙이 바뀔 때와 같은 길로 알린다: 서버가 띄운 세션은 알릴 것을
+ * 적어 두고(대기열에 미리 두지 않는다: 대기열 1·잠재우기 후보 문제) 다음 봉투에 한 건으로 싣고(takeRuleNotice), 직접 붙인 세션은 깨우지 않는 글로 바로 넣는다.
+ * 잠든 팀장은 다음에 열 때 지침으로 받는다. 아직 싣지 못한 반대쪽 알림(켰다가 곧 끔)이 있으면 둘 다 지운다(그 팀장의 지침이 지금 모드와 같다).
+ * PM(총괄)은 쉬는 때 PM·총괄 지침으로 다시 열리고(desiredConfig 의 roleMode), 비서는 모드와 함께 깨거나 잠드니 알리지 않는다. 알린 팀장 수를 돌려준다.
+ */
+export function noteSecretaryModeChange(store: Store, projectId: string, enabled: boolean): number {
+  const book = projectRules(store);
+  if (!book.available()) return 0;
+  const kind: NoticeKind = enabled ? "secretary_on" : "secretary_off";
+  const opposite: NoticeKind = enabled ? "secretary_off" : "secretary_on";
+  return store.transaction(() => {
+    let noted = 0;
+    const lead = store.getConductor(projectId);
+    for (const member of store.listMembers(projectId)) {
+      if (member.kind !== "worker" || member.status === "asleep") continue;
+      if (member.origin === "manual") {
+        store.enqueue({ projectId, memberId: member.id, kind: "system", text: secretaryModeWorkerNotice(enabled, lead?.name ?? "총괄"), wake: false });
+        noted++;
+        continue;
+      }
+      const pending = store.db.query<{ id: number; kind: string }, [string]>("SELECT id, kind FROM project_rule_notices WHERE member_id = ? AND kind IN ('secretary_on','secretary_off') ORDER BY id").all(member.id);
+      if (pending.some((n) => n.kind === opposite)) {
+        store.db.query("DELETE FROM project_rule_notices WHERE member_id = ? AND kind IN ('secretary_on','secretary_off')").run(member.id);
+        continue;
+      }
+      if (pending.some((n) => n.kind === kind)) continue;
+      noteRuleNotice(store.db, member, kind, null);
+      noted++;
+    }
+    return noted;
+  });
+}
+
+/**
  * 압축이 끝난 세션에 지금 규칙 목록을 다음 봉투와 함께 다시 알리게 적는다. 규칙이 없으면 적지 않는다.
  * 서버가 띄운 세션의 시스템 프롬프트(지침)는 압축에도 남지만, 띄운 뒤 바뀐 규칙은 알림 글로만 받았으므로 요약에서 흐려질 수 있다.
  */
@@ -421,9 +464,14 @@ export function takeRuleNotice(store: Store, member: Member): Delivery | null {
     const notes = store.db.query<{ kind: string; rule_id: string | null }, [string]>("SELECT kind, rule_id FROM project_rule_notices WHERE member_id = ? ORDER BY id").all(member.id);
     if (!notes.length) return null;
     store.db.query("DELETE FROM project_rule_notices WHERE member_id = ?").run(member.id);
+    // 0.3.0: 비서 모드를 켜고 끈 안내(noteSecretaryModeChange)는 마지막 것 하나만 규칙 알림 앞에 싣는다. 규칙 알림만 있으면 예전 글 그대로다.
+    const mode = [...notes].reverse().find((n) => MODE_NOTICES.has(n.kind));
+    const rules = notes.filter((n) => !MODE_NOTICES.has(n.kind));
     // 0.3.0(S9): 비서·PM 은 결정 기록 모양으로 받는다(지침 맨 앞 절과 같다).
     const style = member.kind === "secretary" || isPm(store, member) ? "decisions" : "rules";
-    const text = ruleNoticeText(store, member.projectId, notes.map((n) => ({ kind: n.kind, ruleId: n.rule_id })), style);
+    const ruleText = rules.length ? ruleNoticeText(store, member.projectId, rules.map((n) => ({ kind: n.kind, ruleId: n.rule_id })), style) : null;
+    const modeText = mode ? secretaryModeWorkerNotice(mode.kind === "secretary_on", store.getConductor(member.projectId)?.name ?? "총괄") : null;
+    const text = [modeText, ruleText].filter((part): part is string => !!part).join("\n\n");
     return text ? store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text, wake: false }) : null;
   });
 }

@@ -62,14 +62,23 @@ struct ChatHistoryKey: Hashable, Sendable {
     static func secretaryPM(_ secretary: ProjectSecretary, members: [Member]) -> String? {
         secretary.pmId ?? members.first { $0.kind == "conductor" || $0.kind == "root" }?.id
     }
-    /// 0.3.0: 이 글을 보이는 대화. 모드가 켜졌을 때만 쓴다: 팀장이 쓰거나 팀장에게 쓴 글은 그 팀장의 대화, 팀 소식 칸의 글은 팀 소식,
-    /// 그 밖(대표 글·비서 글·대표에게 하는 시스템 글, 대표가 PM 에게 직접 보낸 글)은 대표 대화다.
+    /// 0.3.0: 이 글을 보이는 대화. 모드가 켜졌을 때만 쓴다: 팀장이 쓰거나 팀장에게 쓴 글은 그 팀장의 대화, 팀 소식 칸의 글
+    /// (channel 'team': PM·팀장 글, 팀 운영 시스템 글, 대표가 비상구로 PM 에게 직접 보낸 글)은 팀 소식,
+    /// 그 밖(channel 없음: 대표가 비서에게 보낸 글·비서 글·대표에게 하는 시스템 글)은 대표 대화다.
     static func scope(for message: Message, members: [Member], secretary: ProjectSecretary) -> MessageScope {
         let worker = [message.targetMemberId, message.memberId].compactMap { $0 }.first { id in
             members.contains { $0.kind == "worker" && $0.id.utf8.elementsEqual(id.utf8) }
         }
         if let worker { return .member(memberId: worker) }
         return message.isTeamChannel ? .team : .owner
+    }
+    /// 0.3.0: 모드에서 받는 이 `target` 으로 보낸 내 글이 `thread` 칸에 놓이는가(서버의 채널과 같은 규칙). 받는 이 없음·비서는 대표 대화,
+    /// PM 은 팀 소식, 팀장은 그 팀장 칸이고, PM·팀장을 고른 비상구 글은 channel 'team' 이라 팀장에게 보낸 것도 팀 소식에 놓인다.
+    static func sent(to target: String?, shows thread: MessageScope, members: [Member], secretary: ProjectSecretary) -> Bool {
+        let sent = normalizedScope(targetMemberID: target, members: members, secretary: secretary)
+        if scopeBytes(sent) == scopeBytes(thread) { return true }
+        if case .member = sent, case .team = thread { return true }
+        return false
     }
     /// 0.3.0: 그 대화를 여는 받는 이(router.chatTarget). 대표 대화는 nil, 팀 소식은 PM, 팀장은 그 팀장이다.
     static func chatTarget(for scope: MessageScope, members: [Member], secretary: ProjectSecretary?) -> String? {

@@ -331,6 +331,24 @@ describe("결재함 승인(스크립트를 실제로 돌리고, 서버는 가짜
     await runHook(t.command, preToolUse("read_file", { Path: "/Users/dev/.gemini/antigravity-cli/mcp/iamceo/post.json" }, t.workspaces, { artifactDirectoryPath: undefined }));
     expect(server.seen.length > before ? server.seen.at(-1)!.body.geminiKind : null).toBe("read_outside");
   });
+  test("0.3.0: 비서의 IAMCEO MCP 서버(iamceo_secretary)도 IAMCEO 도구라 묻지 않는다. 비슷한 이름의 다른 서버는 묻는다. 주소·열쇠는 IAMCEO 쪽 설정(iamceo)에서 읽는다", async () => {
+    const server = fakeServer(() => ({ id: null, state: "closed" }));
+    const t = permissionLayout(server.url);
+    const kindOf = async (args: Record<string, unknown>) => {
+      const before = server.seen.length;
+      await runHook(t.command, preToolUse("call_mcp_tool", args, t.workspaces));
+      return server.seen.length > before ? server.seen.at(-1)!.body.geminiKind : null;
+    };
+    expect(await kindOf({ ServerName: "iamceo_secretary", ToolName: "request", Arguments: { action: "create" } })).toBeNull();
+    expect(await kindOf({ ServerName: "iamceo", ToolName: "post", Arguments: {} })).toBeNull();
+    expect(await kindOf({ ServerName: "iamceo_secretary2", ToolName: "x", Arguments: {} })).toBe("mcp");
+    expect(await kindOf({ ServerName: "IAMCEO", ToolName: "x", Arguments: {} })).toBe("mcp");
+    expect(server.seen.every(seen => seen.auth === "Bearer member-token-1")).toBe(true);
+    // agy 자기 폴더의 비서 도구 정의 읽기도 묻지 않는다.
+    const before = server.seen.length;
+    await runHook(t.command, preToolUse("read_file", { Path: "/Users/dev/.gemini/antigravity-cli/mcp/iamceo_secretary/request.json" }, t.workspaces));
+    expect(server.seen.length).toBe(before);
+  });
   test("HTTP_PROXY 가 있어도 이 Mac 의 서버로 바로 간다(팀장 열쇠가 실린 요청이 프록시로 나가지 않는다)", async () => {
     const server = fakeServer(() => ({ id: "d3", state: "allow" }));
     const t = permissionLayout(server.url);

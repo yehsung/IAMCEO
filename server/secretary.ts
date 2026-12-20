@@ -2,6 +2,8 @@
 // 설정 저장·조회는 Store(getSecretaryMode·setSecretaryMode·getSecretary·getOwnerFacing·messageChannelFor), 세션 띄우기·잠재우기는
 // Orchestrator(setSecretaryMode·ensureSecretary)가 맡는다. AI 에게 주는 글이라 shared/server-text.ts 에 넣지 않는다(그 파일의 원칙).
 import type { Member } from "../shared/types.ts";
+import { formatSystem } from "./delivery-text.ts";
+import { secretaryModeWorkerText } from "./roles.ts";
 import type { Store } from "./store.ts";
 
 /**
@@ -34,3 +36,14 @@ export const PM_NOTIFY_SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행
 
 /** 보고 보완 글(예전 머리와 PM 머리 모두)이 잇는 앞 실행 id. */
 export const REPORT_SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의 결과(?:만 post로|를 owner_notify로)/;
+
+/**
+ * 비서 모드를 켜거나 껐을 때 이미 깨어 있는 팀장에게 다음 봉투와 함께 싣는 안내(깨우지 않는 시스템 글, project-rules.ts takeRuleNotice).
+ * 떠 있는 세션은 지침 파일을 다시 읽지 않아, 켜진 뒤의 '[대표 답(비서 전달) …]' 읽는 법(지침의 '비서 모드' 절)을 다시 열릴 때까지 몰랐다.
+ * 켜짐은 지침과 같은 문장(parts/secretary-mode-worker.md)을, 꺼짐은 그 절을 더 따르지 않는다는 것을 싣는다. conductor 는 총괄(PM) 이름.
+ */
+export function secretaryModeWorkerNotice(enabled: boolean, conductor: string): string {
+  return enabled
+    ? formatSystem(`이 프로젝트가 비서 모드로 바뀌었습니다. 지침에는 아직 없으니 지금부터 아래를 함께 따른다(세션이 다시 열리면 지침의 '비서 모드' 절에 들어 있다).\n${secretaryModeWorkerText(conductor)}`)
+    : formatSystem(`이 프로젝트의 비서 모드가 꺼졌습니다. 대표는 다시 총괄(${conductor})에게 직접 말한다. 지침이나 앞 안내의 '비서 모드' 내용은 더 따르지 않는다(네 post 는 다시 대표 대화에 남는다). 입력 구분·승인·보고는 그대로다.`);
+}

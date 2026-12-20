@@ -3,7 +3,7 @@
 // 턴 상태는 Orchestrator 의 것을 TurnContext 로만 읽고 쓴다. 세션 수명·펌프는 Orchestrator 가 맡고, 여기서는 포트로만 부른다.
 import type { AgentOperationContext, ManualInboxAckRequest, ManualInboxAckResult, ManualInboxBatch } from "../../shared/operations.ts";
 import type { Attachment, Decision, DecisionCloseFollowUp, DecisionCloseKind, DecisionOption, Delivery, Member, Message, MessageKind, Project, Todo, TodoOutcome, WorkItem, WorkSec } from "../../shared/types.ts";
-import { attachmentLines, formatAnswer, formatAnswerFor, formatInstruction, formatReport, formatSystem, isTidy, normalizeSpace, QUOTE_SCAN_PAGES, quotedInline, quoteNeedsContext, SHORT_QUOTE, type QuoteSource, type VerifiedQuote } from "../delivery-text.ts";
+import { attachmentLines, formatAnswer, formatAnswerFor, formatInstruction, formatReport, formatSystem, isTidy, normalizeQuote, normalizeSpace, QUOTE_SCAN_PAGES, quotedInline, quoteMatches, quoteNeedsContext, type QuoteSource, type VerifiedQuote } from "../delivery-text.ts";
 import type { AgentToolDef, AgentToolResult, AskWaitResult } from "../orchestrator-api.ts";
 import type { AgentToolsImpl, Orchestrator, UrgentOutcome, UrgentStop, UrgentWaitReason } from "../orchestrator.ts";
 import { josa } from "../roles.ts";
@@ -509,13 +509,10 @@ export class MemberFlows {
    * 직원에게 전문·시각·카드 제목을 함께 보내 잘린 인용이나 다른 안건의 답으로 뜻이 뒤집히지 않게 한다.
    */
   findQuoteSource(projectId: string, rawQuote: string): QuoteSource | null {
-    const quote = normalizeSpace(rawQuote).replace(/^["'“”‘’](.*)["'“”‘’]$/, "$1").trim();
+    const quote = normalizeQuote(rawQuote);
     if (!quote) return null;
-    // "네" 같은 짧은 인용은 다른 글의 일부로 우연히 맞는다. 글 전체가 같아야 한다.
-    const matches = (source: string): boolean => {
-      const text = normalizeSpace(source);
-      return quote.length < SHORT_QUOTE ? text === quote : includesWhole(text, quote);
-    };
+    // "네" 같은 짧은 인용은 다른 글의 일부로 우연히 맞는다. 글 전체가 같아야 한다(delivery-text.ts quoteMatches).
+    const matches = (source: string): boolean => quoteMatches(source, quote);
     for (const d of this.store.listAllDoneDecisions(projectId)) {
       // 0.3.0(S7): 비서가 대표 말로 답한 카드의 버튼 글·메모는 비서가 고르고 쓴 것이다. 대표 원문은 아래 대표 글(messages)에서 맞춘다.
       if (d.answeredBy === "secretary") continue;
@@ -920,18 +917,4 @@ export class MemberFlows {
   private wakeAll(table: Map<string, Set<() => void>>, key: string): void {
     for (const wake of [...(table.get(key) ?? [])]) wake();
   }
-}
-
-/**
- * 인용이 낱말 경계에 맞게 들어 있는가. '삭제는 하지 마'에서 '삭제'만 잘라 오면 조사에서 끊겨 맞지 않는다.
- * 공백·문장 부호에서 시작하고 끝나야 한다.
- */
-function includesWhole(text: string, quote: string): boolean {
-  const boundary = /[\s.,!?;:…·"'“”‘’()[\]{}<>~\-—–/]/;
-  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
-    const before = at === 0 ? " " : text[at - 1]!;
-    const after = at + quote.length >= text.length ? " " : text[at + quote.length]!;
-    if (boundary.test(before) && boundary.test(after)) return true;
-  }
-  return false;
 }

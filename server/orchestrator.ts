@@ -72,7 +72,7 @@ import { CLI_INFO, CLI_PROVIDERS, memberConfig, staffConfig } from "../shared/ty
 import type { Config } from "./config.ts";
 import { briefly, type AgentToolDef, type AgentToolResult, type AskWaitResult, type OrchestratorApi } from "./orchestrator-api.ts";
 import { josa, renderRole } from "./roles.ts";
-import { noteRulesAfterCompact, projectRules, takeRuleNotice } from "./project-rules.ts";
+import { noteRulesAfterCompact, noteSecretaryModeChange, projectRules, takeRuleNotice } from "./project-rules.ts";
 import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
@@ -1482,6 +1482,8 @@ export class Orchestrator implements OrchestratorApi {
    * 어긋났다(2026-11-13 라이브 DB 사본). 한도가 풀리거나(자동 이어가기·카드의 '이어가기') 모델을 바꾸면 그 길이 다시 연다.
    */
   private restartWakeTarget(member: Member): boolean {
+    // 0.3.0: 모드가 꺼진 프로젝트의 비서는 다시 열지 않는다(모드를 끄면 잠든다. 잠재우지 못한 채 재시작으로 꺼졌으면 꺼진 채 둔다: retryRetiredSecretary).
+    if (member.kind === "secretary" && !this.store.secretaryModeOn(member.projectId)) return false;
     const project = this.store.getProject(member.projectId);
     return member.origin === "runner" && member.backend === "core" && !!member.sessionId && member.status !== "asleep" &&
       !!project && !project.archived && !this.archiving.has(project.id) && project.runnerEnabled && !this.apiRecovery?.usageLimited(member.id);
@@ -2292,6 +2294,8 @@ export class Orchestrator implements OrchestratorApi {
     this.tickStep("orphans", () => void this.ownerFlows.retryOrphans().catch((e) => console.warn("보류된 말 전달 재시도 실패:", (e as Error).message)));
     // 0.3.0(S5): 닫는 때가 지난 소식 창을 비서에게 보낸다(급한 항목은 커밋 뒤 바로 보낸다: Store.onDigestDue).
     this.tickStep("owner_digest", () => { this.secretaryFlows.flushDigests(); });
+    // 0.3.0: 모드가 꺼졌는데 잠들지 않은 비서(끌 때 잠재우지 못함)를 다시 잠재운다.
+    for (const m of members) if (m.kind === "secretary") this.tickStep(`secretary_retire:${m.id}`, () => this.retryRetiredSecretary(m));
     this.tickStep("pump", () => {
       const ids = new Set(
         this.store
@@ -3618,6 +3622,9 @@ export class Orchestrator implements OrchestratorApi {
     if (this.secretaryModeWrites.has(projectId)) throw new ApiError(409, ERROR_CODES.secretary_mode_busy.ko, "secretary_mode_busy");
     this.secretaryModeWrites.add(projectId);
     try {
+      // 모드가 꺼진 비서를 다시 잠재우는 중이면 그 시도가 끝난 뒤에 바꾼다(켜면서 깨우는 것과 엇갈리지 않게, retryRetiredSecretary).
+      const retiring = this.store.getSecretary(projectId);
+      if (retiring) await this.secretaryRetries.get(retiring.id);
       const before = this.store.getSecretaryMode(projectId);
       const mode = this.store.setSecretaryMode(projectId, { enabled: req.enabled, ...(req.cli ? { cli: req.cli } : {}) });
       if (mode.enabled) {
@@ -3641,6 +3648,10 @@ export class Orchestrator implements OrchestratorApi {
       } else if (before.enabled) {
         await this.retireSecretary(projectId);
       }
+      // 이미 깨어 있는 팀장은 지침의 '비서 모드' 절이 바뀐 것을 다시 열릴 때까지 모른다: 다음 봉투에 깨우지 않는 안내 한 번을 싣는다(project-rules.ts).
+      if (before.enabled !== mode.enabled) noteSecretaryModeChange(this.store, projectId, mode.enabled);
+      // 다시 켰다: 꺼진 동안 열어 둔 소식 창(끌 때 비서 앞에서 거둔 소식 포함)이 닫는 때를 지났으면 30초 틱을 기다리지 않고 보낸다.
+      if (mode.enabled && !before.enabled) this.secretaryFlows.flushDigests(projectId);
       // 총괄(PM ↔ 총괄)의 지침을 쉬는 때에 바꾼다. 일하는 중이면 그 턴이 끝난 뒤다.
       const lead = this.store.getConductor(projectId);
       if (lead && before.enabled !== mode.enabled && this.configPending(lead)) void this.pump(lead.id);
@@ -3694,7 +3705,7 @@ export class Orchestrator implements OrchestratorApi {
    * 비서를 잠재운다(닫지 않는다: 다시 켜면 같은 세션으로 깨운다). 일하는 중이면 그 턴을 멈춘다. 잠재우지 못해도 모드는 꺼진 채다
    * (대표 글은 이제 총괄이 받는다). 그때는 활동에 남긴다.
    */
-  private async retireSecretary(projectId: string): Promise<void> {
+  private async retireSecretary(projectId: string, retry = false): Promise<void> {
     const secretary = this.store.getSecretary(projectId);
     if (!secretary) return;
     await this.runtime(secretary.id).starting;
@@ -3707,12 +3718,41 @@ export class Orchestrator implements OrchestratorApi {
     if (current && current.status !== "asleep" && current.origin === "runner") {
       try { await this.sleepMember(current.id, { force: true }); }
       catch (e) {
-        console.warn(`${current.name}: 비서 모드를 껐지만 잠재우지 못했습니다:`, (e as Error).message);
-        this.store.appendActivity(current.id, "error", textRef("activity.secretary_sleep_failed", { error: lastErrorParam((e as Error).message) }));
+        // 잠재우지 못했다(띄우는·닫는 중이라 session_busy 등). 펌프가 끝날 때와 30초 틱에서 다시 해 본다(retryRetiredSecretary). 활동에는 처음 한 번만 남긴다.
+        console.warn(`${current.name}: 비서 모드를 껐지만 잠재우지 못했습니다${retry ? "(다시 시도)" : ""}:`, (e as Error).message);
+        if (!retry) this.store.appendActivity(current.id, "error", textRef("activity.secretary_sleep_failed", { error: lastErrorParam((e as Error).message) }));
       }
     }
     const resent = this.ownerFlows.handOverInFlight(projectId, inFlight);
     for (const id of new Set(resent.map(d => d.memberId))) void this.pump(id);
+  }
+
+  /** 모드가 꺼진 프로젝트의 비서를 다시 잠재우는 중(retryRetiredSecretary). 비서 id → 그 시도. */
+  private readonly secretaryRetries = new Map<string, Promise<void>>();
+  /** 비서마다 마지막으로 다시 잠재우기를 시도한 때. 펌프가 잦아도 몇 초에 한 번만 해 본다. */
+  private readonly secretaryRetryAt = new Map<string, number>();
+  /** 다시 잠재우기 시도 사이의 최소 간격. */
+  private static readonly SECRETARY_RETRY_MS = 5_000;
+
+  /**
+   * 0.3.0: 모드가 꺼진 프로젝트에 깨어 있는(잠들지 않은) 비서가 남았다: 끌 때 잠재우지 못했거나(session_busy 등) 다른 길로 깨어났다. 펌프가 끝날 때와 30초 틱에서
+   * 부른다. 끌 때와 같은 길(retireSecretary: 남은 대표 글을 총괄에게 옮기고 잠재움)로 다시 해 본다. 모드를 바꾸는 중·보관(중)·실행이 꺼진 프로젝트·
+   * 직접 붙인 세션은 건드리지 않는다. 한 비서에 한 번에 하나, SECRETARY_RETRY_MS 에 한 번까지다.
+   */
+  private retryRetiredSecretary(member: Member | null): void {
+    if (!member || member.kind !== "secretary" || member.origin !== "runner" || member.status === "asleep" || this.closed || this.recovering) return;
+    if (this.store.secretaryModeOn(member.projectId) || this.secretaryModeWrites.has(member.projectId) || this.secretaryRetries.has(member.id)) return;
+    const project = this.store.getProject(member.projectId);
+    if (!project || project.archived || this.archiving.has(project.id) || !project.runnerEnabled) return;
+    const rt = this.runtime(member.id);
+    if (rt.starting || rt.reopening || rt.closing || this.pendingLifecycle(member.id)) return;
+    const now = Date.now();
+    if (now - (this.secretaryRetryAt.get(member.id) ?? 0) < Orchestrator.SECRETARY_RETRY_MS) return;
+    this.secretaryRetryAt.set(member.id, now);
+    const attempt = this.retireSecretary(member.projectId, true)
+      .catch(e => console.warn(`${member.name}: 모드가 꺼진 비서를 다시 잠재우지 못했습니다:`, (e as Error).message))
+      .finally(() => { if (this.secretaryRetries.get(member.id) === attempt) this.secretaryRetries.delete(member.id); });
+    this.secretaryRetries.set(member.id, attempt);
   }
 
   /** 비서의 끝나지 않은 실행에 실린 대표 글과, 아직 비서 앞에 남은(넣는 중이라 옮기지 못한) 대표 글의 id. */
@@ -4669,6 +4709,11 @@ export class Orchestrator implements OrchestratorApi {
         console.error("전달 펌프 오류:", memberId, e);
       } finally {
         rt.pumping = null; rt.pumpStage = null; rt.pumpSince = null;
+        // 0.3.0: 모드가 꺼진 프로젝트의 비서가 아직 깨어 있으면(끌 때 일하는 중이라 잠재우지 못함 등) 이 펌프가 끝난 지금 다시 잠재워 본다.
+        if (!this.closed) {
+          try { this.retryRetiredSecretary(this.store.getMember(memberId)); }
+          catch (e) { console.warn("모드가 꺼진 비서 다시 잠재우기 확인 실패:", memberId, (e as Error).message); }
+        }
       }
     })();
     return rt.pumping;

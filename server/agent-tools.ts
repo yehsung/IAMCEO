@@ -799,7 +799,9 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       decision_id: text.optional().describe("이 알림이 다루는 결재 id(d_...)"),
     }),
     async (orch, member, a) => {
-      const { message, request } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null });
+      const { message, request, alreadyClosed } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null });
+      // 이미 끝난 요청에 되풀이로 왔다: 서버는 아무것도 남기지 않았다(같은 알림이 비서·대표에게 두 번 가지 않게).
+      if (alreadyClosed) return reply(`요청 #${request?.id ?? a.request_id} 는 이미 끝난 요청입니다(${request ? STAGE_TEXT[request.stage] : "끝남"}). 앞서 남긴 알림 #${message.id} 이 있어 다시 남기지 않았습니다. 새 소식이면 request_id 없이 남기세요`);
       return reply(`비서에게 알렸습니다 #${message.id}${request ? ` · 요청 #${request.id}: ${STAGE_TEXT[request.stage]}` : ""}. 대표에게 따로 post 하지 마세요`);
     },
   ),
@@ -878,6 +880,14 @@ function secretaryBoardView(orch: ToolHost, member: Member) {
   };
 }
 
+/**
+ * 비서의 말하기·결정 기록은 모드가 켜진 프로젝트에서만 한다(request·decision_answer 와 같은 secretary_mode_off). 모드를 끄면 비서는 잠들고 대표 글은
+ * 총괄이 받는다: 끄는 사이 이어진 비서 턴이 대표 대화에 말하거나(총괄에게 보고 전달까지 생긴다) 결정 기록을 바꾸지 않게 한다.
+ */
+function requireSecretaryMode(orch: ToolHost, member: Member): void {
+  if (!orch.store.secretaryModeOn(member.projectId)) throw new ApiError(409, "비서 모드가 꺼진 프로젝트입니다", "secretary_mode_off");
+}
+
 /** 비서 판: 대표에게 하는 말(post), 넓힌 판(board), 결정 기록(rule). 이름은 같고 인자·설명·처리가 비서에 맞다. */
 const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   post: tool(
@@ -894,7 +904,7 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
         if ([a.kind, a.title, a.body, a.decision_id, a.file_ids].some(v => v !== undefined)) ctx.addIssue({ code: "custom", message: "report_id 조회와 말하기 인자는 함께 줄 수 없습니다" });
       } else if (a.kind === undefined || a.title === undefined) ctx.addIssue({ code: "custom", message: "말하기에는 kind와 title이 필요합니다" });
     }),
-    (orch, member, a) => runPost(orch, member, a),
+    (orch, member, a) => { requireSecretaryMode(orch, member); return runPost(orch, member, a); },
   ),
 
   board: tool(
@@ -923,6 +933,7 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
       if (a.action !== "list" && !a.source_message_id && !a.user_quote?.trim()) ctx.addIssue({ code: "custom", message: "add·remove 에는 source_message_id(대표 글 번호)나 user_quote(대표 원문)가 필요합니다" });
     }),
     (orch, member, a) => {
+      requireSecretaryMode(orch, member);
       if (a.action === "list") return reply(listProjectRules(orch.store, member.projectId, true));
       const basis = { userQuote: a.user_quote, ...(a.source_message_id ? { sourceMessageId: a.source_message_id } : {}) };
       return reply(changeProjectRule(orch, member, a.action === "add"

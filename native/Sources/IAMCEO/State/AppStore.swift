@@ -489,6 +489,8 @@ final class AppStore: ProjectManagementStore {
 
     /// Collection consumers observe only their own slice, even when another slice changes.
     private func updateStateCollections() {
+        // 0.3.0: 바뀌기 전의 팀 소식 칸 받는 이(PM). 같은 프로젝트에서 모드가 꺼지거나 PM 이 바뀌면 아래에서 칸을 옮긴다.
+        let teamPM = secretaryPMID, teamProject = stateProjectID
         if messages != (state?.messages ?? []) { messages = state?.messages ?? [] }
         if members != (state?.members ?? []) { members = state?.members ?? [] }
         if decisions != (state?.decisions ?? []) { decisions = state?.decisions ?? [] }
@@ -502,6 +504,7 @@ final class AppStore: ProjectManagementStore {
         if projectName != project?.name { projectName = project?.name }
         let secretary = project?.secretaryMode
         if projectSecretary != secretary { projectSecretary = secretary }
+        if let teamPM, teamProject != nil, teamProject == stateProjectID { retargetTeamThread(from: teamPM) }
         let notices = state?.deliveryNotices?.version == 2 ? state?.deliveryNotices : nil
         if deliveryNotices != notices { deliveryNotices = notices }
     }

@@ -19,7 +19,7 @@
 //    대표가 허용하면 `auto_approve`(바꿔 쓴 명령 글과 함께. agy 가 물으려던 것을 승인. 대표가 agy 에 둔 거절 규칙은 그대로 듣는다), 거절하면 `deny` + 까닭(모델이 받는다).
 //    카드에는 모델이 쓴 명령 글과 실제로 돌 폴더(Cwd)를 보인다.
 //    카드가 필요 없거나 답이 없으면(닫힘·시간 초과·서버 없음) 승인 판정 없이 끝난다 = agy 의 원래 창(오늘의 동작). 읽기 전용 도구(작업 폴더 안 읽기)와
-//    IAMCEO 의 MCP 도구(call_mcp_tool ServerName=iamceo, --settings 의 허용 규칙), agy 자기 폴더의 연결 도구 정의 읽기(<agy 홈>/mcp/…, 1.5.14 대화형 실측:
+//    IAMCEO 의 MCP 도구(call_mcp_tool ServerName=iamceo, 0.3.0 비서는 iamceo_secretary. --settings 의 허용 규칙), agy 자기 폴더의 연결 도구 정의 읽기(<agy 홈>/mcp/…, 1.5.14 대화형 실측:
 //    agy 는 묻지 않는다)는 서버에 묻지 않는다.
 //    1.5.14 실측: auto_approve·deny 가 run_command·write_file·edit_file·call_mcp_tool·invoke_subagent 에 듣고, 서브에이전트의 도구 호출도 이 훅을 거치며,
 //    훅을 630초 붙잡아도 agy 가 기다린다(제한 시간 700). 한 대화 안에서는 훅이 하나씩 돈다(부모와 서브에이전트는 동시에 돌 수 있다).
@@ -40,6 +40,7 @@ import { bunScriptCommand, shellQuote as quote } from "./bun-script.ts";
 import type { GeminiHookSet } from "./gemini-hooks.ts";
 import { PERMISSION_HOOK_TIMEOUT_SEC, TOOL_PERMISSION_POLL_MS, TOOL_PERMISSION_TTL_MS } from "./permission-hook.ts";
 import { GEMINI_SUBAGENT_TIERS, isGeminiSubagentTier, type GeminiSubagentTier } from "../../shared/types.ts";
+import { GEMINI_OWN_MCP_SERVERS } from "./gemini-inject.ts";
 
 export const GEMINI_TOOL_HOOK_MARKER = "iamceo-gemini-tool-hook";
 /** 판정만 하는 훅의 제한 시간(초). 스크립트는 그 전에 스스로 끝난다(LOCAL_MS). 넘기면 agy 가 끊고 도구를 막는다. */
@@ -171,10 +172,13 @@ try {
   if (name === 'run_command') kind = 'command';
   else if (WRITE_TOOLS.includes(name)) { const at = worst(); kind = at === 'inside' ? 'edit' : at === 'temp' ? 'edit_temp' : 'edit_outside'; }
   else if (READ_TOOLS.includes(name)) { const at = worst(); kind = at === 'inside' || ownDefinition() ? null : at === 'temp' ? 'read_temp' : 'read_outside'; }
-  else if (name === 'call_mcp_tool') kind = args.ServerName === 'iamceo' ? null : 'mcp';
+  // IAMCEO 가 넣은 MCP 서버(팀장·총괄 iamceo, 0.3.0 비서 iamceo_secretary)의 도구는 묻지 않는다(--settings 의 허용 규칙과 같다).
+  else if (name === 'call_mcp_tool') kind = OWN_SERVERS.includes(args.ServerName) ? null : 'mcp';
   else if (WEB_TOOLS.includes(name)) kind = 'web';
   if (!kind) finish();
-  const env = JSON.parse(readFileSync(permission.mcpConfigFile, 'utf8'))?.mcpServers?.iamceo?.env ?? {};
+  // 주소·열쇠는 IAMCEO 쪽 MCP 설정(mcpServers.iamceo)에서 읽는다. 비서도 그 파일의 이름은 iamceo 다(agy 쪽 이름만 다르다). 다른 이름으로 적혀 있어도 읽는다.
+  const servers = JSON.parse(readFileSync(permission.mcpConfigFile, 'utf8'))?.mcpServers;
+  const env = (isObject(servers) ? OWN_SERVERS.map((server) => servers[server]).find(isObject)?.env : null) ?? {};
   const serverBase = typeof env.IAMCEO_URL === 'string' ? env.IAMCEO_URL.replace(/\/+$/, '') : '';
   const token = env.IAMCEO_TOKEN;
   if (!/^https?:\/\/[^\s]+$/.test(serverBase) || typeof token !== 'string' || !token) finish();
@@ -247,7 +251,7 @@ export function writeGeminiToolHook(runDir: string, options: GeminiToolHookScrip
   if (![local, total, poll].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error("Invalid gemini tool hook limits");
   const content = [`const LOCAL_MS = ${local};`, `const TOTAL_MS = ${total};`, `const POLL_MS = ${poll};`, "const MAX_STRING = 4000;", `const MAX_INPUT = ${16 * 1024 * 1024};`,
     `const WRITE_TOOLS = ${JSON.stringify(GEMINI_WRITE_TOOLS)};`, `const READ_TOOLS = ${JSON.stringify(GEMINI_READ_TOOLS)};`, `const WEB_TOOLS = ${JSON.stringify(GEMINI_WEB_TOOLS)};`,
-    `const PATH_KEYS = ${JSON.stringify(PATH_KEYS)};`, `const TIERS = ${JSON.stringify(GEMINI_SUBAGENT_TIERS)};`, SCRIPT].join("\n");
+    `const PATH_KEYS = ${JSON.stringify(PATH_KEYS)};`, `const TIERS = ${JSON.stringify(GEMINI_SUBAGENT_TIERS)};`, `const OWN_SERVERS = ${JSON.stringify(GEMINI_OWN_MCP_SERVERS)};`, SCRIPT].join("\n");
   writePrivate(path, content);
   return path;
 }

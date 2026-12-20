@@ -811,7 +811,7 @@ private struct ChatConversation: View {
             .onReceive(NotificationCenter.default.publisher(for: ComposerAcceptedMessage.notification)) { note in
                 guard let sent = note.object as? ComposerAcceptedMessage,
                       sent.namespace == store.writeNamespace, sent.projectID == store.selectedProjectID,
-                      scope.isProjectThread || sent.targetMemberID == router.chatTarget else { return }
+                      scope.showsSent(to: sent.targetMemberID) else { return }
                 followID = sent.messageID
                 store.leaveNotificationAnchor(); router.chatMessageID = nil
                 focus.clear(); displayed = baseItems
@@ -1628,9 +1628,10 @@ private struct ChatInlineComposer: View {
                 ChatTeamComposerFold()
                     .padding(.horizontal, CESpace.m).padding(.top, 2).padding(.bottom, CESpace.s)
             } else {
-                // 팀 소식 칸에서 PM 에게 보낸 글은 비서 칸에 남는다: 보낸 뒤 '대화에서 보기'로 그 글을 연다. 입력칸은 펼친 채 둔다.
+                // 팀 소식 칸에서 PM 에게 보낸 글은 그 칸에 바로 보인다(서버: 모드에서 PM·팀장을 고른 대표 글은 channel 'team').
+                // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
                 ComposerBar(target: $router.chatTarget, showsTargetPicker: false, respondsToFocusRequests: router.destination == .chat,
-                            autoFocus: team, onOpenChat: team ? {} : nil)
+                            autoFocus: team)
                     .padding(.horizontal, CESpace.m).padding(.top, 6).padding(.bottom, CESpace.s)
                     .background { ComposerFloor() }
             }
@@ -1811,6 +1812,13 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
     func isSelected(_ member: Member?) -> Bool {
         guard let member else { return isProjectThread }
         return router.chatTarget == member.id
+    }
+    /// 방금 받은(서버가 접수한) 내 글이 이 칸에 놓이는가: 그 글을 따라 맨 아래로 간다. 모드가 꺼졌으면 지금 그대로
+    /// (프로젝트 대화는 모든 글, 그 밖은 같은 받는 이). 0.3.0 비서 모드에서는 서버의 채널과 같은 규칙이다: 받는 이 없음·비서는 대표 대화,
+    /// PM·팀장을 고른 비상구 글은 channel 'team' 이라 팀 소식이고, 팀장에게 보낸 것은 그 팀장 칸에도 놓인다.
+    func showsSent(to target: String?) -> Bool {
+        guard let mode else { return isProjectThread || target == router.chatTarget }
+        return ChatHistoryKey.sent(to: target, shows: historyScope, members: store.members, secretary: mode)
     }
     /// 0.3.0: 팀 소식 줄의 읽어 주기: '팀 소식, PM 대기, …'.
     func teamAccessibilityText(problem: String?, draft: Bool) -> String {

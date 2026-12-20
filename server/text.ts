@@ -51,8 +51,11 @@ export function nameProblem(value: string): string | null {
 // 대화 작성자·`[보고 <이름>]` 에서 대표나 서버처럼 보이는 이름. '서버 담당'·'보고서 담당' 같은 이름은 그대로 받는다.
 const RESERVED_NAMES = new Set(["총괄", "본사AI", "시스템", "보고", "서버"]);
 const RESERVED_NAME_PREFIX = /^(?:대표|代表)/;
-/** 서버가 정하는 자리의 핸들. 0.3.0: secretary 는 비서 모드의 비서 자리다. */
-export const RESERVED_HANDLES = new Set(["lead", "root", "secretary"]);
+/**
+ * 서버가 정하는 자리의 핸들. 0.3.0: 비서의 핸들 'secretary' 는 여기 넣지 않는다(모드가 꺼진 프로젝트에서 팀장 핸들 'secretary' 가 막히지 않게,
+ * 0.2.14 와 같다). 비서를 만들 때 이미 쓰인 핸들이면 'secretary-2' 처럼 빈 것을 고른다(Orchestrator.beginSecretary).
+ */
+export const RESERVED_HANDLES = new Set(["lead", "root"]);
 
 /** 직원 이름 검사. 총괄·본사 AI 자신의 이름은 서버가 정하므로 여기를 지나지 않는다. */
 export function workerNameProblem(value: string): string | null {

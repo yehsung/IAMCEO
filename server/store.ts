@@ -253,7 +253,8 @@ export interface NewMessage {
   text?: ServerTextRef;
   /**
    * 0.3.0 비서 모드: 글의 채널. 주지 않으면 서버가 정한다(Store.messageChannelFor: 모드 켜진 프로젝트에서 PM·팀장이 쓴 글이면 'team').
-   * 직원이 없는 시스템 글은 어느 팀원에 관한 글인지 about 으로 준다(그 팀원의 채널을 따른다). 대표 글과 모드가 꺼진 프로젝트의 글은 늘 NULL 이다.
+   * 직원이 없는 시스템 글은 어느 팀원에 관한 글인지 about 으로 준다(그 팀원의 채널을 따른다). 모드가 꺼진 프로젝트의 글은 늘 NULL 이다.
+   * 대표 글은 이 값을 보지 않는다: 비서에게 보낸 글(targetMemberId 없음)은 NULL, 비상구로 PM·팀장을 골라 보낸 글은 'team'.
    */
   channel?: "team" | null;
   about?: string | null;
@@ -2264,8 +2265,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         });
         released.push(decisionId);
         this.emitMember(d.memberId);
-      } else if (d.kind !== "report" && d.refType === "message" && d.refId) {
+      } else if (d.kind !== "report" && d.kind !== "request" && d.refType === "message" && d.refId) {
         // 직원 보고는 대표 글이 아니다. 실행기가 꺼진 동안 보류된 보고는 지우지 않고 다시 켜졌을 때 전달한다.
+        // 0.3.0: 비서 요청(kind request)도 대표 글이 아니다(refId 는 비서가 팀 소식에 남긴 요청 기록 글). 지우면 요청 추적판의 요청이 PM 에게 영영 가지
+        // 않고 '받음'에 남으며, 비서의 기록 글에 '전달 실패'가 적혔다. 보고처럼 남겨 다시 켜졌을 때 PM 에게 전한다.
         this.run("DELETE FROM deliveries WHERE id = ?", d.id);
         released.push(d.refId);
         this.setMessageDelivery(d.refId, "failed", note);
@@ -3702,7 +3705,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   /** 0.3.0: 새 글의 채널(NewMessage.channel 참고). */
   private channelOf(input: NewMessage): "team" | null {
-    if (input.mine || !this.secretaryModeOn(input.projectId)) return null;
+    if (!this.secretaryModeOn(input.projectId)) return null;
+    // 대표 글: 비서에게 보낸 글(받는 이 없음)은 대표 대화다. 비상구로 PM·팀장을 골라 보낸 글은 팀 소식에 둔다(그 PM·팀장의 답과 한 칸에 보이게).
+    if (input.mine) return input.targetMemberId ? this.messageChannelFor(input.projectId, input.targetMemberId) : null;
     if (input.channel !== undefined) return input.channel;
     return this.messageChannelFor(input.projectId, input.memberId ?? input.about);
   }

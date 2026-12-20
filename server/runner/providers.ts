@@ -11,7 +11,7 @@ import { permissionHook } from "./permission-hook.ts";
 import { subagentEnv } from "./env.ts";
 import { geminiHookEventsDir, geminiHooksFile, geminiRecorderHookSet, type GeminiHookSet } from "./gemini-hooks.ts";
 import { geminiToolHookSet } from "./gemini-tool-hook.ts";
-import { geminiInjectDir, geminiSettings, writeGeminiInjectDir } from "./gemini-inject.ts";
+import { geminiInjectDir, geminiMcpServerName, geminiSettings, writeGeminiInjectDir } from "./gemini-inject.ts";
 import { geminiStatusLine } from "./gemini-statusline.ts";
 
 /** core 가 띄우는 CLI. "gemini" 는 Antigravity CLI 다: 띄우는 실행 파일은 `agy`(CLI_INFO.gemini.program)이고 값 이름과 다르다. */
@@ -113,7 +113,9 @@ function geminiLaunch(member: RunnerMember, opts: StartOpts, bins: ProviderBins,
     try { hookSets.push(geminiToolHookSet({ runDir: join(bins.contextHome, "run"), cwd: member.cwd, injectDir: plannedInjectDir, permission, tier })); }
     catch (error) { console.warn(`[gemini] ${member.id}: 도구 훅을 만들지 못해 빼고 띄웁니다. 작업 폴더 바로잡기가 없습니다 (${why(error)})`); }
   }
-  const injectDir = writeGeminiInjectDir({ memberId: member.id, systemPromptFile: opts.systemPromptFile, mcpConfigFile: opts.mcpConfigFile, cwd: member.cwd, hooks: geminiHooksFile(...hookSets) });
+  // 0.3.0: 비서만 MCP 서버 이름이 'iamceo_secretary' 다(agy 의 전역 도구 정의 폴더 <agy 홈>/mcp/<서버>/ 가 팀장 것과 섞이지 않게, gemini-inject.ts).
+  const mcpServerName = geminiMcpServerName(member.kind);
+  const injectDir = writeGeminiInjectDir({ memberId: member.id, systemPromptFile: opts.systemPromptFile, mcpConfigFile: opts.mcpConfigFile, cwd: member.cwd, hooks: geminiHooksFile(...hookSets), mcpServerName });
   // 이 띄우기의 값. 상태줄 명령이 기록마다 적고, 실행기는 터미널 라벨의 같은 값으로 이 터미널의 기록을 가려낸다.
   const launchId = crypto.randomUUID().replaceAll("-", "");
   let statusLine: { type: "command"; command: string } | null = null;
@@ -123,7 +125,7 @@ function geminiLaunch(member: RunnerMember, opts: StartOpts, bins: ProviderBins,
   }
   const args: string[] = [];
   if (opts.resume && member.sessionId) args.push("--conversation", member.sessionId);
-  args.push("--add-dir", injectDir, "--settings", JSON.stringify(geminiSettings({ cwd: member.cwd, injectDir, permissionMode: member.permissionMode, autoFallback: member.geminiAutoFallback === true, statusLine })));
+  args.push("--add-dir", injectDir, "--settings", JSON.stringify(geminiSettings({ cwd: member.cwd, injectDir, permissionMode: member.permissionMode, autoFallback: member.geminiAutoFallback === true, statusLine, mcpServerName })));
   // 모델을 정하지 않았으면 effort 도 넘기지 않는다(위 설명): agy 의 기본 모델·기본 effort 로 뜬다.
   if (member.model) {
     args.push("--model", member.model);

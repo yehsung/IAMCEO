@@ -140,13 +140,17 @@ export class OwnerFlows {
 
   /**
    * 0.3.0: 비서 모드를 껐다. 비서 앞에 남은 것(아직 넣지 않은 것)을 총괄에게 옮긴다(같은 트랜잭션). 대표 글은 총괄에게 가는 대표 글로,
-   * 결재 답·할 일 완료는 총괄의 폴더로 첨부를 이은 같은 글로 다시 만든다. 비서만 읽을 글(지금 상황·소식·시스템 글)은 버린다.
+   * 결재 답·할 일 완료는 총괄의 폴더로 첨부를 이은 같은 글로 다시 만든다. 비서만 읽을 글(지금 상황·시스템 글)은 버리고, 소식 묶음(news)은 버리되
+   * 그 창을 다시 열어 둔다(다시 켜면 비서에게 나간다).
    * 총괄이 없으면 옮기지 않고 대표 글만 받는 이 없는 글(고아)로 남긴다: 30초 점검(retryOrphans)이 총괄을 띄워 넘긴다. 새로 넣은 전달을 돌려준다.
    */
   handOverFromSecretary(projectId: string, secretaryId: string): Delivery[] {
     return this.store.transaction(() => {
       const lead = this.store.getConductor(projectId);
       return this.store.reassignPending(secretaryId, (d): NewDelivery | null => {
+        // 0.3.0(S5): 아직 들어가지 않은 소식 묶음(news)은 총괄에게 옮기지 않는다(비서에게 쓴 글이다). 지우면 그 창의 항목도 사라지니, 창을 다시 열어
+        // 다시 켜면 비서에게 나가게 한다(SecretaryBook.reopenSent).
+        if (d.kind === "news") { secretaryBook(this.store).reopenSent(d.id); return null; }
         if (!lead) return null;
         if (d.kind === "user_message" && d.refType === "message" && d.refId) {
           const message = this.store.getMessage(d.refId);

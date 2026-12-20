@@ -161,6 +161,18 @@ export class SecretaryBook {
       LIMIT 1`, projectId, memberId, since, ...(requestId ? [requestId] : []));
   }
 
+  /**
+   * 끝난 요청에 PM 의 owner_notify 가 되풀이로 왔는가(Flows.ownerNotify). 되풀이면 앞서 남긴 그 요청의 알림 글 id, 아니면 null.
+   * done 은 owner_notify(완료)로 끝나니 그 뒤의 알림은 모두 되풀이다(앞 글 = 그 요청의 마지막 알림). dropped 는 비서의 취소로 끝나고 PM 이 정리 결과를
+   * owner_notify 로 한 번 남긴다(취소 전달 글의 '할 일'): 끝난 뒤 그 요청을 든 알림이 이미 있을 때만 되풀이다. 열린 요청이면 null.
+   */
+  closedNoticeOf(request: Pick<OwnerRequest, "id" | "stage" | "closedAt">): string | null {
+    if (!this.available() || (request.stage !== "done" && request.stage !== "dropped")) return null;
+    const since = request.stage === "dropped" ? request.closedAt ?? "" : "";
+    return this.row(`SELECT ref_id FROM owner_digest_items WHERE request_id = ? AND ref_type = 'message' AND created_at >= ? AND kind IN ('owner_notify','request_done','request_blocked')
+      ORDER BY created_at DESC, seq DESC LIMIT 1`, request.id, since)?.ref_id ?? null;
+  }
+
   /** 이 팀장 보고 글들로 '보고됨'(이어진 팀장 일이 모두 완료)이 되어 아직 그 단계에 있는 요청(만든 차례). PM 이 owner_notify 로 끝내야 한다. */
   reportedRequestsByReports(projectId: string, reportMessageIds: readonly string[]): string[] {
     if (!reportMessageIds.length || !this.available()) return [];
@@ -270,6 +282,27 @@ export class SecretaryBook {
   /** 창을 닫고(보냄) 그 news 전달을 적는다. */
   markSent(windowId: string, deliveryId: string, at = nowIso()): void {
     this.run("UPDATE owner_digests SET state = 'sent', sent_at = ?, delivery_id = ? WHERE id = ? AND state = 'open'", at, deliveryId, windowId);
+  }
+
+  /**
+   * 보낸 창의 news 전달이 들어가기 전에 지워졌다(모드를 끄며 비서 앞의 대기를 정리, OwnerFlows.handOverFromSecretary): 그 창을 다시 열린 창으로 돌려
+   * 다시 켜면 나가게 한다. 그 사이 새 창이 열렸으면 새 창의 항목을 이 창 뒤에 이어 붙여 하나로 합친다(프로젝트마다 열린 창은 하나). 닫는 때는 둘 중
+   * 이른 것(보낸 창은 이미 지났으니 다시 켜면 곧바로 나간다). 다시 열었으면 true.
+   */
+  reopenSent(deliveryId: string): boolean {
+    if (!this.available()) return false;
+    const sent = this.row("SELECT * FROM owner_digests WHERE delivery_id = ? AND state = 'sent'", deliveryId);
+    if (!sent) return false;
+    const open = this.openWindow(sent.project_id);
+    let closesAt: string | null = sent.closes_at ?? null;
+    if (open) {
+      const base = this.row("SELECT MAX(seq) AS seq FROM owner_digest_items WHERE digest_id = ?", sent.id)?.seq ?? 0;
+      this.run("UPDATE owner_digest_items SET digest_id = ?, seq = seq + ? WHERE digest_id = ?", sent.id, base, open.id);
+      if (open.closesAt && (!closesAt || open.closesAt < closesAt)) closesAt = open.closesAt;
+      this.run("DELETE FROM owner_digests WHERE id = ?", open.id);
+    }
+    this.run("UPDATE owner_digests SET state = 'open', sent_at = NULL, delivery_id = NULL, closes_at = ? WHERE id = ?", closesAt, sent.id);
+    return true;
   }
 
   /** 시험·진단용: 창 하나. */

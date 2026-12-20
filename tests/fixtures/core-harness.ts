@@ -199,8 +199,19 @@ export async function startFakeCore(options: FakeCoreOptions) {
   const decode = (value: string | undefined): string | undefined => { if (value === undefined) return undefined; try { return decodeURIComponent(value); } catch { return value; } };
 
   const flagOf = (argv: string[], name: string) => { const at = argv.indexOf(name); return at >= 0 ? argv[at + 1] ?? null : null; };
+  /**
+   * 가짜 agy 가 띄운 IAMCEO MCP 서버의 이름: 주입 폴더의 .agents/mcp_config.json 의 첫 서버(실제 agy 처럼 관리 창의 `✓ <서버>` 에 그 이름이 보인다).
+   * 0.3.0: 비서는 'iamceo_secretary', 그 밖은 'iamceo'(gemini-inject.ts geminiMcpServerName). 읽지 못하면 'iamceo'.
+   */
+  const geminiServer = (holder: Holder): { name: string; value: { args?: string[] } | null } => {
+    try {
+      const servers = JSON.parse(readFileSync(join(holder.run.addDir!, ".agents", "mcp_config.json"), "utf8")).mcpServers as Record<string, { args?: string[] }>;
+      const [name, value] = Object.entries(servers)[0]!;
+      return { name, value };
+    } catch { return { name: "iamceo", value: null }; }
+  };
   const render = (holder: Holder) => holder.screen ?? (holder.run.cli === "gemini"
-    ? geminiComposerScreen(holder.history, holder.draft, holder.mcpPanel ? `${GEMINI_MCP_PANEL}IAMCEO · fake-model` : undefined, holder.turn ? "⣻  Generating..." : null)
+    ? geminiComposerScreen(holder.history, holder.draft, holder.mcpPanel ? `${GEMINI_MCP_PANEL.replace("✓ iamceo  ", `✓ ${geminiServer(holder).name}  `)}IAMCEO · fake-model` : undefined, holder.turn ? "⣻  Generating..." : null)
     : composerScreen(holder.history, holder.draft));
   const conversationFile = (id: string) => options.geminiHome ? join(options.geminiHome, "conversations", `${id}.db`) : null;
   /**
@@ -259,7 +270,8 @@ export async function startFakeCore(options: FakeCoreOptions) {
     // 주입 폴더 밖의 환경 파일을 읽어 다리를 띄우는 sh 명령이다(gemini-inject.ts). 가짜 agy 도 그 파일에서 주소·열쇠를 읽는다.
     const file = holder.run.cli === "gemini" ? (holder.run.addDir ? join(holder.run.addDir, ".agents", "mcp_config.json") : null) : flagOf(holder.run.argv, "--mcp-config");
     if (!file) throw new Error(holder.run.cli === "gemini" ? "가짜 agy 가 도구를 부르려면 --add-dir 가 있어야 합니다" : "가짜 CLI 가 도구를 부르려면 --mcp-config 가 있어야 합니다");
-    const server = JSON.parse(readFileSync(file, "utf8")).mcpServers?.iamceo;
+    // agy 쪽 설정의 서버 이름은 직원 종류마다 다르다(비서 iamceo_secretary). IAMCEO 쪽 설정(--mcp-config)은 늘 iamceo 다.
+    const server = holder.run.cli === "gemini" ? geminiServer(holder).value as { args?: string[]; env?: Record<string, string> } | null : JSON.parse(readFileSync(file, "utf8")).mcpServers?.iamceo;
     const env = holder.run.cli === "gemini" ? parseGeminiMcpEnv(readFileSync(String(server?.args?.[3]), "utf8")) : server?.env;
     if (!env?.IAMCEO_URL || !env.IAMCEO_TOKEN) throw new Error("MCP 설정에 IAMCEO_URL·IAMCEO_TOKEN 이 없습니다");
     const url = new URL(env.IAMCEO_URL);

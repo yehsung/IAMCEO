@@ -435,9 +435,9 @@ struct AppShell: View {
                 if team && !router.teamComposerOpen {
                     ChatTeamComposerFold()
                 } else {
-                    // 팀 소식 칸에서 PM 에게 보낸 글은 대표 대화(비서 칸)에 남는다(서버: 대표 글은 채널이 없다). 그래서 보낸 뒤
-                    // '보냈습니다 · 대화에서 보기'를 남겨 그 글로 갈 길을 준다(그 글을 열면 비서 칸으로 넘어간다). 입력칸은 펼친 채 둔다.
-                    ComposerBar(target: target, autoFocus: team, onOpenChat: team ? {} : onChat ? nil : { router.go(.chat) })
+                    // 팀 소식 칸에서 PM 에게 보낸 글은 그 칸에 바로 보인다(서버: 모드에서 PM·팀장을 고른 대표 글은 channel 'team').
+                    // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
+                    ComposerBar(target: target, autoFocus: team, onOpenChat: onChat ? nil : { router.go(.chat) })
                 }
             }
             .onChange(of: router.focusComposer) { _, _ in

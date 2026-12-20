@@ -14,9 +14,11 @@ export function normalizeSpace(text: string): string {
 // 목록·강조·표 기호를 씌우거나 다른 괄호로 바꿔도 같은 줄로 본다. 전각 괄호·호환 글자는 정규화해서 보고, 글자 사이 공백도 뺀다.
 const LINE_NOISE = /^[\s\-*+#|`~_=:.,·•◦‣▪■□▶▷►●○※"'“”‘’«»]*(?:\d+[.)]\s*)?[\s*_`"'“”‘’]*/;
 const OPENING = /^[\s*_`"'“”‘’\[({<【〔〖〘〚⟦「『〈《❲❴｟⟨⟪]+/;
-// 0.3.0 비서 모드: 비서 요청([비서 요청 #rq_…])·소식 묶음([소식] n건) 머리도 흉내 내지 못하게 한다.
-const WITH_BRACKET = /^(?:대표|代表|총괄|보고|시스템|비서|소식)/;
-const BARE_PREFIX = /^(?:대표(?:직접|답|글전문)|代表|사용자요청\(|총괄인용\(|비서요청|(?:대표|총괄|보고|시스템|비서):)/;
+// 0.3.0 비서 모드: 서버가 쓰는 비서 요청 머리([비서 요청 #rq_…])와 소식 묶음 머리([소식] n건)도 흉내 내지 못하게 한다. 괄호로 연 줄만 본다:
+// '비서'로 시작하는 보통 줄·'비서:' 줄·괄호 없는 '소식' 줄은 그대로 둔다(모드가 꺼진 프로젝트의 대표 원문·결재 메모 줄이 0.2.14 와 같게).
+// '소식'은 닫는 괄호가 바로 붙은 꼴([소식])만 막는다('[소식지 만들기]' 같은 줄은 그대로).
+const WITH_BRACKET = /^(?:대표|代表|총괄|보고|시스템|비서요청|소식[\])}>】〕〗〙〛⟧」』〉》❳❵｠⟩⟫])/;
+const BARE_PREFIX = /^(?:대표(?:직접|답|글전문)|代表|사용자요청\(|총괄인용\(|(?:대표|총괄|보고|시스템):)/;
 
 function looksForged(line: string): boolean {
   const head = line.normalize("NFKC").replace(LINE_NOISE, "");
@@ -24,6 +26,34 @@ function looksForged(line: string): boolean {
   const rest = (opened ? head.slice(opened[0].length) : head).replace(/\s+/g, "");
   if (opened && /[\[({<【〔〖〘〚⟦「『〈《❲❴｟⟨⟪]/.test(opened[0]) && WITH_BRACKET.test(rest)) return true;
   return BARE_PREFIX.test(rest);
+}
+
+/** 인용 대조의 인용 정규화(MemberFlows.findQuoteSource): 공백을 하나로 줄이고 앞뒤를 감싼 따옴표 한 쌍을 뗀다. */
+export function normalizeQuote(raw: string): string {
+  return normalizeSpace(raw).replace(/^["'“”‘’](.*)["'“”‘’]$/, "$1").trim();
+}
+
+/**
+ * 인용이 낱말 경계에 맞게 들어 있는가. '삭제는 하지 마'에서 '삭제'만 잘라 오면 조사에서 끊겨 맞지 않는다.
+ * 공백·문장 부호에서 시작하고 끝나야 한다.
+ */
+export function includesWhole(text: string, quote: string): boolean {
+  const boundary = /[\s.,!?;:…·"'“”‘’()[\]{}<>~\-—–/]/;
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
+    const before = at === 0 ? " " : text[at - 1]!;
+    const after = at + quote.length >= text.length ? " " : text[at + quote.length]!;
+    if (boundary.test(before) && boundary.test(after)) return true;
+  }
+  return false;
+}
+
+/**
+ * 대표 글 하나(source)가 정규화한 인용(normalizeQuote)을 담는가. "네" 같은 짧은 인용(SHORT_QUOTE 미만)은 다른 글의 일부로 우연히 맞으니 글 전체가
+ * 같아야 하고, 그 밖은 낱말 경계에 맞게 들어 있어야 한다(includesWhole). findQuoteSource 와 결정 기록의 대표 글 번호 근거가 같은 기준을 쓴다.
+ */
+export function quoteMatches(source: string, quote: string): boolean {
+  const text = normalizeSpace(source);
+  return quote.length < SHORT_QUOTE ? text === quote : includesWhole(text, quote);
 }
 
 /** CR·U+2028 같은 숨은 줄바꿈과 제로폭 글자를 먼저 없앤 뒤 줄 머리를 본다. */

@@ -19,7 +19,7 @@ import { geminiStatusPath, readGeminiStatus, type GeminiStatusRecord } from "./g
 import { clearGeminiTurn, geminiHookEventsDir, geminiHookLastWrite, geminiHooksRecordTurns, geminiTurnWatch, parseGeminiHookLine, readGeminiDeliveryEvidence, readGeminiHookConversation, readGeminiTurnStop, type GeminiHookConversationWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./gemini-hooks.ts";
 import { geminiHasModelResponse, geminiPromptTokens, geminiTranscriptPath, geminiTranscriptRoot } from "./gemini-transcript.ts";
 import { geminiTurnErrorText } from "../gemini-errors.ts";
-import { geminiInjectDir } from "./gemini-inject.ts";
+import { geminiInjectDir, geminiMcpServerName } from "./gemini-inject.ts";
 import { validWindow } from "./context.ts";
 import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, CLAUDE_SUBSCRIPTION_ERROR, claudeHookTurn, readClaudeTurn, type ClaudeHookTurnState, type ClaudeTurnCursor, type ClaudeTurnError } from "./claude-turn.ts";
 import { defaultClaudeHome, findSessionFile } from "./session-files.ts";
@@ -176,7 +176,7 @@ interface Track {
 }
 /** Antigravity CLI: 상태줄의 default 모드를 믿기까지 띄운 뒤 기다리는 시간(observeGeminiMode). */
 export const GEMINI_MODE_SETTLE_MS = 10_000;
-/** Antigravity CLI: 첫 전달 앞에 연 MCP 관리 창에서 IAMCEO MCP 서버가 붙기(`✓ iamceo`)를 기다리는 시간(primeGeminiMcp). 1.5.14 실측: 4초 안에 붙었다. */
+/** Antigravity CLI: 첫 전달 앞에 연 MCP 관리 창에서 IAMCEO MCP 서버가 붙기(`✓ iamceo`, 비서는 `✓ iamceo_secretary`)를 기다리는 시간(primeGeminiMcp). 1.5.14 실측: 4초 안에 붙었다. */
 export const GEMINI_MCP_PRIME_MS = 15_000;
 /** primeGeminiMcp 가 넣는 글. 맨 `/mcp` 는 MCP 관리 창을 연다(모델을 부르지 않는다). */
 export const GEMINI_MCP_COMMAND = "/mcp";
@@ -1180,7 +1180,8 @@ export class CoreRunner implements FullRunner {
       for (;;) {
         await pause(200);
         screen = await read();
-        const panel = geminiMcpPanel(screen);
+        // 0.3.0: 비서의 서버 이름은 iamceo_secretary 다(gemini-inject.ts geminiMcpServerName). 팀장·총괄은 예전처럼 `✓ iamceo` 를 기다린다.
+        const panel = geminiMcpPanel(screen, geminiMcpServerName(track.member.kind));
         opened ||= panel.open;
         if (panel.ready) break;
         // 창이 열렸는데 서버가 붙지 않으면 시간까지 기다린다. 창이 열리지 않으면(모양이 다르거나 글이 입력칸에 남았다) 조금만 기다린다.

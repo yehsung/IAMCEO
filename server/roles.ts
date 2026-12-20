@@ -378,6 +378,14 @@ function readExtra(path: string): string {
 }
 
 /**
+ * 0.3.0: 팀장 지침의 비서 모드 안내(parts/secretary-mode-worker.md, renderRole 의 SECRETARY_MODE)를 그 총괄 이름으로 채운 본문. 제목 줄('## 비서 모드')은 뺀다.
+ * 이미 깨어 있는 팀장에게 모드가 켜졌다고 알리는 글(server/secretary.ts secretaryModeWorkerNotice)이 지침과 같은 문장을 싣게 한다.
+ */
+export function secretaryModeWorkerText(conductor: string): string {
+  return ROLE_PARTS["secretary-mode-worker"]!.replace(/^## [^\n]*\n/, "").replace(/\{\{CONDUCTOR\}\}/g, conductor).trim();
+}
+
+/**
  * 역할 지침을 만든다(spec §8).
  * - `<rolesDir>/<kind>.md` 가 있으면 기본 규칙 대신 그것을 쓴다(통째 교체). 기준판 표지 줄은 지우고, 표지가 없거나 옛것이면 로그에 경고한다.
  * - `<rolesDir>/<kind>.extra.md` 가 있으면 맨 끝에 덧붙인다(사용자 덧붙임, 기본으로 권하는 방식). 제목 없이 쓴 덧붙임은

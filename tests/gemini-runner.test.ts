@@ -1447,6 +1447,18 @@ describe("첫 전달 앞에 MCP 를 띄운다(대화형 agy 는 MCP 서버를 �
     expect(f.core.keys).toHaveLength(1);
     expect(f.core.turns("m_gem1").map(t => t.mcp)).toEqual([true, true]);
   });
+  test("0.3.0 비서: agy 쪽 서버 이름이 iamceo_secretary 라 관리 창의 ✓ iamceo_secretary 를 보고 곧바로 닫고 넣는다(팀장 이름 ✓ iamceo 를 기다리며 시간을 다 쓰지 않는다). 도구도 닿는다", async () => {
+    const f = await setup({ kind: "secretary", handle: "secretary", name: "비서" }, {}, { geminiMcpPrimeMs: 8_000 });
+    const started = await f.runner.start(f.member, f.opts);
+    const live = { ...f.member, paneId: started.paneId };
+    expect(Object.keys(JSON.parse(readFileSync(join(f.core.runs()[0]!.addDir!, ".agents", "mcp_config.json"), "utf8")).mcpServers)).toEqual(["iamceo_secretary"]);
+    const begun = Date.now();
+    await turn(f, live, `첫 말 ${ITEM}`);
+    expect(Date.now() - begun).toBeLessThan(5_000);
+    expect(f.core.mcpOpens).toEqual([started.paneId]);
+    expect(f.core.keys).toEqual([{ terminal: started.paneId, keys: ["esc"] }]);
+    expect(f.core.turns("m_gem1").map(t => t.mcp)).toEqual([true]);
+  }, 20_000);
   test("이어 연 대화(--conversation)도 새 프로세스라 첫 전달 앞에 다시 띄운다", async () => {
     const f = await setup();
     const started = await f.runner.start(f.member, f.opts);

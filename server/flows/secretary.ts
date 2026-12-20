@@ -53,10 +53,12 @@ export interface OwnerNotifyInput {
   decisionId?: string | null;
 }
 export interface OwnerNotifyResult {
-  /** 팀 소식 칸에 남은 기록 글(쓴 이는 PM). */
+  /** 팀 소식 칸에 남은 기록 글(쓴 이는 PM). alreadyClosed 면 앞서 남긴 그 요청의 알림 글이다(새로 남기지 않았다). */
   message: Message;
   /** request_id 를 준 경우 그 요청(바뀐 단계). */
   request: OwnerRequest | null;
+  /** request_id 의 요청이 이미 끝났다(done·dropped): 단계를 바꾸지 않았고 기록 글·비서 소식도 다시 만들지 않았다(같은 알림 되풀이). */
+  alreadyClosed?: boolean;
 }
 /** decision_answer 도구. */
 export interface SecretaryAnswerInput {
@@ -217,7 +219,8 @@ export class SecretaryFlows {
   /**
    * PM 이 대표에게 알릴 것을 남긴다(owner_notify). 한 거래에서: 팀 소식의 기록 글(쓴 이 PM, 종류 완료·막힘·알림) + 비서 소식 항목
    * (요청의 완료 → request_done, 요청의 막힘 → request_blocked(급함), 그 밖은 owner_notify: 막힘·결재는 급함) + request_id 의 단계(완료 → done, 막힘 → blocked).
-   * 끝난 요청이면 단계는 그대로다. 이 턴은 보고한 것으로 친다.
+   * 이미 끝난(done·dropped) 요청에 되풀이로 오면 아무것도 남기지 않고 앞서 남긴 알림 글과 alreadyClosed 로 돌려준다(같은 알림이 비서·대표에게 두 번 가지
+   * 않게. 취소된 요청의 정리 결과 한 번은 받는다). 이 턴은 보고한 것으로 친다.
    * 오류: pm_only(403)·owner_notify_empty(400)·request_not_found(404)·decision_not_found(404).
    */
   async ownerNotify(member: Member, input: OwnerNotifyInput): Promise<OwnerNotifyResult> {
@@ -235,14 +238,22 @@ export class SecretaryFlows {
     const decisionId = input.decisionId ? bareId(input.decisionId) : null;
     if (decisionId && this.store.getDecision(decisionId)?.projectId !== project.id) throw new ApiError(404, `결재를 찾을 수 없습니다: ${input.decisionId}`, "decision_not_found");
     const kind: MessageKind = input.kind === "완료" ? "완료" : input.kind === "막힘" ? "막힘" : "알림";
+    // 이미 끝난(done·dropped) 요청에 다시 왔다: 같은 알림의 되풀이다. 단계를 바꾸지 않고 팀 소식 기록 글·비서 소식도 다시 만들지 않는다
+    // (취소된 요청의 정리 결과 한 번은 받는다: SecretaryBook.closedNoticeOf). 이 턴은 처리한 것으로 친다(보고 보완을 다시 요구하지 않는다).
+    // 도구 응답이 '이미 끝난 요청'을 알린다.
+    const earlier = request ? book.closedNoticeOf(request) : null;
+    const previous = earlier ? this.store.getMessage(earlier) : null;
+    if (request && previous) {
+      this.port.turnContext(pm.id).posted = true;
+      return { message: previous, request, alreadyClosed: true };
+    }
     const message = this.store.transaction(() => {
       const message = this.store.createMessage({ projectId: project.id, memberId: pm.id, who: pm.name, kind, title, body, decisionId });
       // 배정 확인은 이 글을 PM 의 게시로 친다(대표 대신 비서에게 알렸으니 확인 글을 따로 남기지 않아도 된다).
       this.store.noteDelegationPost(pm.id, `${title}\n${body}`);
       const said = `${quotedInline(clipLine(title, 120))}${body ? ` / ${quotedInline(clipLine(body, 300))}` : ""}`;
       if (request && (input.kind === "완료" || input.kind === "막힘")) {
-        const open = !CLOSED_STAGES.has(request.stage);
-        if (open) book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
+        book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
         noteDigest(this.store, project.id, {
           kind: input.kind === "완료" ? "request_done" : "request_blocked", wake: true, urgent: input.kind === "막힘", refType: "message", refId: message.id, requestId: request.id,
           text: `요청 #${request.id} '${quotedInline(clipLine(request.summary, 80))}' ${input.kind === "완료" ? "끝" : "막힘"} — ${pm.name}: ${said} #${message.id}`,
@@ -309,8 +320,13 @@ export class SecretaryFlows {
     this.port.requireActive(this.store.requireProject(decision.projectId));
     if (decision.kind === "usage_limit") throw new ApiError(403, "사용 한도 알림은 대표만 답할 수 있습니다. 대표에게 앱에서 고르라고 알리세요", "usage_notice_owner_only");
     if (decision.kind === "tool_permission") throw new ApiError(403, "도구 승인 요청은 대표만 답할 수 있습니다. 대표에게 앱에서 누르라고 알리세요", "tool_permission_owner_only");
-    if (decision.status !== "open") throw new ApiError(409, decision.status === "closed" ? "이미 닫힌 결재입니다" : "대표가 이미 답한 결재입니다", "decision_closed");
     const sourceId = bareId(input.sourceMessageId);
+    if (decision.status !== "open") {
+      // 같은 근거 글·같은 답으로 다시 불렀다(응답이 끊겨 다시 부름): 앞 결과를 그대로 돌려준다(HTTP 답 길의 같은 답과 같다). 다른 답이면 아래처럼 거절한다.
+      const repeated = this.repeatedAnswer(decision, sourceId, input);
+      if (repeated) return repeated;
+      throw new ApiError(409, decision.status === "closed" ? "이미 닫힌 결재입니다" : "대표가 이미 답한 결재입니다", "decision_closed");
+    }
     const source = sourceId ? this.store.getMessage(sourceId) : null;
     if (!source || source.projectId !== decision.projectId || !source.mine || source.channel === "team" || !source.body.trim()) {
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
@@ -340,6 +356,16 @@ export class SecretaryFlows {
   }
 
   // ---- 도움 ----
+  /**
+   * 이미 답한 결재에 비서가 같은 인자로 다시 답했는가(decision_answer 재호출). 비서가 그 근거 글로 답한 카드이고 고른 것·메모가 같으면(Store.checkAnswer 의
+   * 같은 답 판정) 그 결재를 돌려준다. 근거 글·답이 다르거나 대표가 답한 카드면 null(부르는 쪽이 거절한다).
+   */
+  private repeatedAnswer(decision: Decision, sourceId: string, input: SecretaryAnswerInput): Decision | null {
+    if (decision.answeredBy !== "secretary" || !sourceId || decision.answerSourceMessageId !== sourceId) return null;
+    try { return this.store.checkAnswer(decision.id, { choice: input.choice ?? null, note: input.note == null ? null : input.note }); }
+    catch { return null; }
+  }
+
   /**
    * 비서가 이 턴에 요청을 넘겼다: team_assign 처럼 일을 맡긴 턴으로 적는다(MemberFlows.handleAgentTool 과 같은 표지. 도구를 거치지 않고 불러도 같다).
    * 턴 끝에 보고 보완을 요구하지 않고, 대표 글의 답 상태는 배정 확인(noteDelegation)으로 '답함'이 된다.

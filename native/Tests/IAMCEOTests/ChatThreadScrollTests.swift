@@ -134,7 +134,8 @@ final class ChatThreadScrollTests: XCTestCase {
     }
 
     /// 0.3.0 비서 모드: 비서 칸(받는 이 없음)에는 대표 대화의 글(채널 없음)만, 팀 소식 칸(받는 이 PM)에는 팀 채널 글만 그려진다.
-    /// 모드를 끄면 같은 받는 이(nil)라도 대화를 새로 열어 지금처럼 프로젝트의 모든 글을 그린다. 쪽 읽기 없이 최근 글로 그린다.
+    /// 대표가 PM·팀장을 골라 보낸 비상구 글은 서버가 channel 'team' 으로 적어 팀 소식에 보이고, 팀장에게 보낸 것은 그 팀장 칸에도 보인다.
+    /// 팀 소식 칸에 있는 채로 모드를 끄면 프로젝트 대화(nil)로 돌아가 지금처럼 프로젝트의 모든 글을 그린다. 쪽 읽기 없이 최근 글로 그린다.
     func testSecretaryModeDrawsTheOwnerThreadAndTeamNewsApart() async throws {
         #if os(macOS)
         let size = CGSize(width: 1200, height: 800)
@@ -149,20 +150,24 @@ final class ChatThreadScrollTests: XCTestCase {
         let members = [Member(id: "pm", projectId: "p", name: "학습 웹 총괄", kind: "conductor", status: "idle"),
                        Member(id: "s", projectId: "p", name: "비서", kind: "secretary", status: "idle"),
                        Member(id: "w", projectId: "p", name: "화면", kind: "worker", status: "working")]
-        func line(_ id: String, _ at: String, mine: Bool = false, member: String? = nil, kind: String = "", body: String, team: Bool = false) -> Message {
+        func line(_ id: String, _ at: String, mine: Bool = false, member: String? = nil, target: String? = nil, kind: String = "", body: String,
+                  team: Bool = false) -> Message {
             var message = Message(id: id, projectId: "p", at: at, mine: mine, memberId: member, who: member == nil ? "나" : "", kind: mine ? "나" : kind, body: body,
-                                  delivery: mine ? "delivered" : nil)
+                                  targetMemberId: target, delivery: mine ? "delivered" : nil)
             if team { message.channel = "team" }
             return message
         }
         let messages = [line("a", "2026-12-20T01:00:00.000Z", mine: true, body: "로그인 화면 먼저 봐 줘"),
                         line("b", "2026-12-20T01:00:05.000Z", member: "s", kind: "알림", body: "PM에게 넘겼습니다"),
                         line("c", "2026-12-20T01:01:00.000Z", member: "pm", kind: "진행", body: "화면 팀장에게 맡겼습니다", team: true),
-                        line("d", "2026-12-20T01:02:00.000Z", member: "w", kind: "완료", body: "로그인 화면 고쳤습니다", team: true)]
+                        line("d", "2026-12-20T01:02:00.000Z", member: "w", kind: "완료", body: "로그인 화면 고쳤습니다", team: true),
+                        line("e", "2026-12-20T01:03:00.000Z", mine: true, target: "pm", body: "배포는 내일로 미뤄 주세요", team: true),
+                        line("f", "2026-12-20T01:04:00.000Z", mine: true, target: "w", body: "버튼 색만 다시 봐 주세요", team: true)]
         store.state = ProjectState(project: Project(id: "p", name: "학습 웹", runnerEnabled: true,
                                                     secretary: ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: "pm")),
                                    members: members, messages: messages)
         let router = Router(destination: .chat)
+        store.registerRouter(router)
         let frames = Frames()
         let view = ChatView()
             .environment(store).environment(router).environment(store.drafts)
@@ -177,15 +182,16 @@ final class ChatThreadScrollTests: XCTestCase {
 
         let owner = await pollUntil("비서 칸에는 대표 대화의 글만", timeout: .seconds(5)) { shows(["a", "b"]) }
         XCTAssertTrue(owner, "frames: \(frames.value.keys.sorted())")
-        router.chatTarget = "pm"
-        let team = await pollUntil("팀 소식 칸에는 팀 채널 글만", timeout: .seconds(5)) { shows(["c", "d"]) }
-        XCTAssertTrue(team, "frames: \(frames.value.keys.sorted())")
         router.chatTarget = "w"
-        let worker = await pollUntil("팀장 칸은 지금처럼 그 팀장의 글", timeout: .seconds(5)) { shows(["d"]) }
+        let worker = await pollUntil("팀장 칸은 지금처럼 그 팀장의 글(대표가 팀장 칩으로 보낸 비상구 글 포함)", timeout: .seconds(5)) { shows(["d", "f"]) }
         XCTAssertTrue(worker, "frames: \(frames.value.keys.sorted())")
-        router.chatTarget = nil
+        router.chatTarget = "pm"
+        let team = await pollUntil("팀 소식 칸에는 팀 채널 글만(비상구 글 포함)", timeout: .seconds(5)) { shows(["c", "d", "e", "f"]) }
+        XCTAssertTrue(team, "frames: \(frames.value.keys.sorted())")
+        // 팀 소식 칸에 있는 채로 끈다: 받는 이가 PM(이제 총괄) id 로 남지 않고 프로젝트 대화로 돌아간다.
         store.state?.project.secretary = nil
-        let legacy = await pollUntil("모드를 끄면 프로젝트 대화(모든 글)", timeout: .seconds(5)) { shows(["a", "b", "c", "d"]) }
+        XCTAssertNil(router.chatTarget)
+        let legacy = await pollUntil("모드를 끄면 프로젝트 대화(모든 글)", timeout: .seconds(5)) { shows(["a", "b", "c", "d", "e", "f"]) }
         XCTAssertTrue(legacy, "frames: \(frames.value.keys.sorted())")
     }
 

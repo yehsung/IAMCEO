@@ -20,7 +20,30 @@
 // 작업 폴더를 훑어도 열쇠가 모델 입력·대화 기록·산출물에 실리지 않게, 폴더 밖의 환경 파일에 두고 MCP 서버를 띄우는 sh 한 줄이 읽어 넘긴다(1.5.14 실측: 이 꼴로 도구가 불린다).
 import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import type { MemberKind } from "../../shared/types.ts";
 import { CoreError } from "./core-client.ts";
+
+/**
+ * agy 의 mcp_config.json 에 싣는 IAMCEO MCP 서버 이름. 팀장·총괄은 'iamceo' 다(예전 그대로).
+ * 0.3.0 비서 모드: agy 는 MCP 서버의 도구 정의를 전역 폴더 <agy 홈>/mcp/<서버 이름>/<도구>.json 에 쓰고 모델이 그 파일로 도구를 안다(1.5.14 실측,
+ * gemini-tool-hook.ts). 비서와 Gemini 팀장이 같은 이름을 쓰면 서로 다른 도구 묶음(비서: SECRETARY_TOOLS, 팀장: WORKER_TOOLS …)이 한 폴더에서 섞이거나
+ * 덮인다. 그래서 비서(kind secretary)만 따로 'iamceo_secretary' 를 쓴다. IAMCEO 쪽 MCP 설정 파일(run/<id>.mcp.json 의 mcpServers.iamceo)은 그대로다.
+ */
+export const GEMINI_MCP_SERVER = "iamceo";
+/** 비서(kind secretary)의 agy MCP 서버 이름(GEMINI_MCP_SERVER 설명). */
+export const GEMINI_SECRETARY_MCP_SERVER = "iamceo_secretary";
+/** IAMCEO 가 agy 에 넣는 MCP 서버 이름 전부. 도구 훅이 이 서버의 도구 호출은 결재함에 묻지 않는다(gemini-tool-hook.ts). */
+export const GEMINI_OWN_MCP_SERVERS: readonly string[] = [GEMINI_MCP_SERVER, GEMINI_SECRETARY_MCP_SERVER];
+/** 이 직원의 agy MCP 서버 이름: 비서만 GEMINI_SECRETARY_MCP_SERVER, 그 밖(종류를 모름 포함)은 GEMINI_MCP_SERVER. */
+export function geminiMcpServerName(kind: MemberKind | null | undefined): string {
+  return kind === "secretary" ? GEMINI_SECRETARY_MCP_SERVER : GEMINI_MCP_SERVER;
+}
+const MCP_SERVER_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+function checkedServerName(name: string | undefined): string {
+  const value = name ?? GEMINI_MCP_SERVER;
+  if (!MCP_SERVER_NAME.test(value)) throw new CoreError("config", "Invalid MCP server name for Antigravity launch files");
+  return value;
+}
 
 /** 규칙 조각 하나의 본문 상한(바이트). 1.5.14 실측: 26.7KB 지침을 8KB 안팎 4조각으로 넣으니 전부 실렸다. */
 export const GEMINI_RULE_CHUNK_BYTES = 8000;
@@ -162,6 +185,8 @@ export interface GeminiInjectInput {
   mcpConfigFile: string;
   /** `.agents/hooks.json` 에 쓸 값(gemini-hooks.ts geminiHooksConfig). null 이면 훅 파일을 두지 않는다(예전 것은 지운다). */
   hooks: Record<string, unknown> | null;
+  /** agy 의 mcp_config.json 에 쓸 MCP 서버 이름(geminiMcpServerName). 없으면 GEMINI_MCP_SERVER('iamceo'). */
+  mcpServerName?: string;
 }
 
 /**
@@ -187,7 +212,9 @@ export function writeGeminiInjectDir(input: GeminiInjectInput): string {
   // 열쇠가 든 환경은 주입 폴더 밖의 파일에 쓰고, 설정에는 그 파일을 읽어 다리를 띄우는 명령만 싣는다.
   const envFile = geminiMcpEnvFile(dir);
   writeAtomic(envFile, geminiMcpEnvText(bridge.env));
-  writeAtomic(join(agents, "mcp_config.json"), `${JSON.stringify({ mcpServers: { iamceo: { command: "/bin/sh", args: ["-c", GEMINI_MCP_LAUNCHER, "iamceo-mcp", envFile, bridge.command, ...bridge.args] } } }, null, 2)}\n`);
+  // 서버 이름은 팀장·총괄 'iamceo', 비서 'iamceo_secretary'(agy 의 전역 도구 정의 폴더가 섞이지 않게, GEMINI_MCP_SERVER 설명).
+  const server = checkedServerName(input.mcpServerName);
+  writeAtomic(join(agents, "mcp_config.json"), `${JSON.stringify({ mcpServers: { [server]: { command: "/bin/sh", args: ["-c", GEMINI_MCP_LAUNCHER, "iamceo-mcp", envFile, bridge.command, ...bridge.args] } } }, null, 2)}\n`);
   const hooksFile = join(agents, "hooks.json");
   if (input.hooks) writeAtomic(hooksFile, `${JSON.stringify(input.hooks, null, 2)}\n`);
   else { try { unlinkSync(hooksFile); } catch { /* 없었다 */ } }
@@ -207,6 +234,8 @@ export interface GeminiSettingsInput {
   autoFallback?: boolean;
   /** 상태줄 래퍼(gemini-statusline.ts). 없으면 agy 의 기본 상태줄이 보인다. */
   statusLine: { type: "command"; command: string } | null;
+  /** 주입 폴더의 mcp_config.json 에 쓴 MCP 서버 이름(묻지 않고 부를 도구의 허용 규칙). 없으면 GEMINI_MCP_SERVER('iamceo'). */
+  mcpServerName?: string;
 }
 
 /** 실제 경로와 적힌 경로가 다르면(/tmp → /private/tmp) 둘 다 싣는다. agy 가 어느 쪽으로 견주는지 확인하지 못했다. */
@@ -234,7 +263,7 @@ function trustedPaths(paths: string[]): string[] {
 export function geminiSettings(input: GeminiSettingsInput): Record<string, unknown> {
   return {
     trustedWorkspaces: trustedPaths([input.cwd, input.injectDir]),
-    permissions: { allow: ["mcp(iamceo/*)"] },
+    permissions: { allow: [`mcp(${checkedServerName(input.mcpServerName)}/*)`] },
     showTips: false,
     showFeedbackSurvey: false,
     notifications: false,

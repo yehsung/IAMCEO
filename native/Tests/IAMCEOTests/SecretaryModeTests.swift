@@ -82,16 +82,19 @@ final class SecretaryModeTests: XCTestCase {
     }
 
     /// 앱의 거르기는 서버 쪽 읽기(owner = channel 없음, team = channel 'team')와 같아야 한다. 어긋나면 다음 읽기가 '기록이 바뀌었다'가 된다.
+    /// 서버는 모드 켜진 프로젝트에서 대표가 PM·팀장을 골라 보낸 비상구 글을 channel 'team' 으로 적는다(대표→비서 글은 채널 없음).
     func testHistoryFiltersFollowTheServerChannels() {
         let ownerWords = Message(id: "a", projectId: "p", mine: true)
-        let toPM = Message(id: "b", projectId: "p", mine: true, targetMemberId: "pm")
+        var toPM = Message(id: "b", projectId: "p", mine: true, targetMemberId: "pm"); toPM.channel = "team"
         let secretaryReply = Message(id: "c", projectId: "p", memberId: "s", kind: "알림")
         var pmPost = Message(id: "d", projectId: "p", memberId: "pm", kind: "완료"); pmPost.channel = "team"
         var workerPost = Message(id: "e", projectId: "p", memberId: "w", kind: "진행"); workerPost.channel = "team"
-        let all = [ownerWords, toPM, secretaryReply, pmPost, workerPost]
-        XCTAssertEqual(all.filter { MessageScope.owner.includes($0) }.map(\.id), ["a", "b", "c"])
-        XCTAssertEqual(all.filter { MessageScope.team.includes($0) }.map(\.id), ["d", "e"])
-        XCTAssertEqual(all.filter { MessageScope.member(memberId: "w").includes($0) }.map(\.id), ["e"])
+        var toWorker = Message(id: "f", projectId: "p", mine: true, targetMemberId: "w"); toWorker.channel = "team"
+        let all = [ownerWords, toPM, secretaryReply, pmPost, workerPost, toWorker]
+        // 비서 칸에는 대표↔비서 글만, 비상구 글은 팀 소식에 보이고 팀장 칩으로 보낸 글은 지금처럼 그 팀장 칸에도 보인다.
+        XCTAssertEqual(all.filter { MessageScope.owner.includes($0) }.map(\.id), ["a", "c"])
+        XCTAssertEqual(all.filter { MessageScope.team.includes($0) }.map(\.id), ["b", "d", "e", "f"])
+        XCTAssertEqual(all.filter { MessageScope.member(memberId: "w").includes($0) }.map(\.id), ["e", "f"])
         XCTAssertEqual(all.filter { MessageScope.project.includes($0) }.count, all.count)
 
         var team = ChatHistory(key: ChatHistoryKey(namespace: "host", connectionGeneration: UUID(), projectID: "p", scope: .team))
@@ -99,21 +102,39 @@ final class SecretaryModeTests: XCTestCase {
         // 팀 소식 쪽에 대표 대화의 글이 섞여 오면 받지 않는다(서버와 거르기가 어긋난 것).
         XCTAssertFalse(team.apply(MessagePage(projectId: "p", scope: .team, items: [pmPost, ownerWords], nextCursor: nil, hasOlder: false), request: request))
         let again = team.begin(.initial)!
-        XCTAssertTrue(team.apply(MessagePage(projectId: "p", scope: .team, items: [pmPost], nextCursor: nil, hasOlder: false), request: again))
+        XCTAssertTrue(team.apply(MessagePage(projectId: "p", scope: .team, items: [toPM, pmPost], nextCursor: nil, hasOlder: false), request: again))
         team.receive(secretaryReply)
         team.receive(workerPost)
-        XCTAssertEqual(team.items.map(\.id), ["d", "e"])
+        team.receive(toWorker)
+        // 팀 소식 칸에서 PM 에게 방금 보낸 글(POST 응답·실시간)은 그 칸에 바로 놓인다. 비서에게 보낸 글은 놓이지 않는다.
+        var sentToPM = Message(id: "g", projectId: "p", mine: true, targetMemberId: "pm"); sentToPM.channel = "team"
+        team.receive(sentToPM)
+        team.receive(Message(id: "h", projectId: "p", mine: true))
+        XCTAssertEqual(team.items.map(\.id), ["b", "d", "e", "f", "g"])
+
+        var owner = ChatHistory(key: ChatHistoryKey(namespace: "host", connectionGeneration: UUID(), projectID: "p", scope: .owner))
+        let first = owner.begin(.initial)!
+        // 비서 칸 쪽에 비상구 글이 섞여 오면 받지 않는다.
+        XCTAssertFalse(owner.apply(MessagePage(projectId: "p", scope: .owner, items: [ownerWords, toPM], nextCursor: nil, hasOlder: false), request: first))
+        let second = owner.begin(.initial)!
+        XCTAssertTrue(owner.apply(MessagePage(projectId: "p", scope: .owner, items: [ownerWords, secretaryReply], nextCursor: nil, hasOlder: false), request: second))
+        owner.receive(sentToPM)
+        owner.receive(toWorker)
+        XCTAssertEqual(owner.items.map(\.id), ["a", "c"])
     }
 
     func testAMessageOpensInTheThreadThatShowsIt() {
         var pmPost = Message(id: "d", projectId: "p", memberId: "pm", kind: "완료"); pmPost.channel = "team"
         var workerPost = Message(id: "e", projectId: "p", memberId: "w", kind: "진행"); workerPost.channel = "team"
         var teamNotice = Message(id: "f", projectId: "p", kind: "시스템"); teamNotice.channel = "team"
+        // 비상구 글(대표가 PM·팀장을 고름)은 서버가 channel 'team' 으로 적는다. PM 에게 보낸 것은 팀 소식, 팀장에게 보낸 것은 그 팀장 칸이다.
+        var toPM = Message(id: "b", projectId: "p", mine: true, targetMemberId: "pm"); toPM.channel = "team"
+        var toWorker = Message(id: "g", projectId: "p", mine: true, targetMemberId: "w"); toWorker.channel = "team"
         let cases: [(Message, MessageScope)] = [
             (Message(id: "a", projectId: "p", mine: true), .owner),
-            (Message(id: "b", projectId: "p", mine: true, targetMemberId: "pm"), .owner),
+            (toPM, .team),
             (Message(id: "c", projectId: "p", memberId: "s"), .owner),
-            (Message(id: "g", projectId: "p", mine: true, targetMemberId: "w"), .member(memberId: "w")),
+            (toWorker, .member(memberId: "w")),
             (pmPost, .team), (workerPost, .member(memberId: "w")), (teamNotice, .team),
         ]
         for (message, scope) in cases {
@@ -126,17 +147,43 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertEqual(ChatHistoryKey.chatTarget(for: .member(memberId: "w"), members: roster, secretary: mode), "w")
     }
 
-    /// 팀 소식 칸에서 'PM에게 직접' 보낸 글은 대표 대화에 남는다(서버: 대표 글은 채널 없음). 그 글을 찾아 열면 비서 칸으로 넘어간다.
-    @MainActor func testFocusingAnOwnerMessageFromTeamNewsMovesToTheSecretaryThread() async {
-        let focus = ChatMessageFocus()
-        let key = ChatHistoryKey(namespace: "host", connectionGeneration: UUID(), projectID: "p", scope: .team)
-        let sent = Message(id: "b", projectId: "p", mine: true, targetMemberId: "pm")
-        let destination = await focus.open("b", key: key, available: [], members: roster, secretary: mode) { return [sent] }
-        XCTAssertEqual(destination, .owner)
-        // 모드가 꺼졌으면 예전 그대로 프로젝트 대화다.
+    /// 보낸 글을 따라 맨 아래로 가는 칸은 그 글이 놓이는 칸뿐이다. 비서 칸은 비상구 글(PM·팀장 직접)을 따라가지 않는다.
+    func testASentMessageIsFollowedOnlyWhereItLands() {
+        func lands(_ target: String?, _ thread: MessageScope) -> Bool {
+            ChatHistoryKey.sent(to: target, shows: thread, members: roster, secretary: mode)
+        }
+        XCTAssertTrue(lands(nil, .owner))
+        XCTAssertTrue(lands("s", .owner))
+        XCTAssertFalse(lands("pm", .owner))
+        XCTAssertFalse(lands("w", .owner))
+        XCTAssertTrue(lands("pm", .team))
+        XCTAssertTrue(lands("w", .team))
+        XCTAssertFalse(lands(nil, .team))
+        XCTAssertTrue(lands("w", .member(memberId: "w")))
+        XCTAssertFalse(lands("pm", .member(memberId: "w")))
+        XCTAssertFalse(lands(nil, .member(memberId: "w")))
+    }
+
+    /// 팀 소식 칸에서 'PM에게 직접' 보낸 글은 그 칸에 남는다(서버: 비상구 글은 channel 'team'). 그 칸에서 찾으면 칸을 옮기지 않고,
+    /// 비서 칸에서 찾아 열면 팀 소식으로 넘어간다. 비서에게 보낸 글은 반대로 비서 칸이다.
+    @MainActor func testFocusingAnEmergencyMessageOpensTeamNews() async {
+        let sent = Message(id: "b", projectId: "p", mine: true, targetMemberId: "pm", channel: "team")
+        let teamKey = ChatHistoryKey(namespace: "host", connectionGeneration: UUID(), projectID: "p", scope: .team)
+        let ownerKey = ChatHistoryKey(namespace: "host", connectionGeneration: UUID(), projectID: "p", scope: .owner)
+        let here = ChatMessageFocus()
+        let stays = await here.open("b", key: teamKey, available: [sent], members: roster, secretary: mode) { return [sent] }
+        XCTAssertNil(stays)
+        XCTAssertEqual(here.messageID, "b")
+        let moved = await ChatMessageFocus().open("b", key: ownerKey, available: [], members: roster, secretary: mode) { return [sent] }
+        XCTAssertEqual(moved, .team)
+        let toSecretary = Message(id: "a", projectId: "p", mine: true)
+        let back = await ChatMessageFocus().open("a", key: teamKey, available: [], members: roster, secretary: mode) { return [toSecretary] }
+        XCTAssertEqual(back, .owner)
+        // 모드가 꺼졌으면 예전 그대로 프로젝트 대화다(꺼진 프로젝트의 글에는 채널이 없다).
+        let legacySent = Message(id: "b", projectId: "p", mine: true, targetMemberId: "pm")
         let legacy = await ChatMessageFocus().open("b", key: ChatHistoryKey(namespace: "host", connectionGeneration: UUID(), projectID: "p",
                                                                                    scope: .member(memberId: "w")),
-                                                   available: [], members: roster) { return [sent] }
+                                                   available: [], members: roster) { return [legacySent] }
         XCTAssertEqual(legacy, .project)
     }
 
@@ -223,6 +270,69 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertNil(store.projectSecretary)
         XCTAssertEqual(store.leadRankName, "총괄")
         XCTAssertFalse(store.isTeamTarget("pm"))
+    }
+
+    /// 모드를 끄면 팀 소식 칸(받는 이 = PM)에 남은 창을 프로젝트 대화(nil)로 되돌린다. 그대로 두면 입력칸이 PM(이제 총괄) id 로 보내
+    /// 서버가 '[대표 직접]' 총괄 글로 처리한다. 대화 탭 밖에 있는 창(독 입력칸은 dockTarget 을 거친다)도 같다.
+    @MainActor func testTurningTheModeOffLeavesTeamNewsForTheProjectConversation() throws {
+        let network = try IsolatedTestNetwork()
+        let store = AppStore(session: network.session, persistCredentials: false)
+        defer { store.prepareForReplacement() }
+        let chat = Router(destination: .chat), home = Router(destination: .home), worker = Router(destination: .chat)
+        for router in [chat, home, worker] { store.registerRouter(router) }
+        store.selectedProjectID = "p"
+        let members = [Member(id: "pm", projectId: "p", name: "학습 웹 총괄", kind: "conductor"),
+                       Member(id: "s", projectId: "p", name: "비서", kind: "secretary"),
+                       Member(id: "w", projectId: "p", name: "화면", kind: "worker")]
+        store.state = ProjectState(project: Project(id: "p", secretary: mode), members: members)
+        chat.chatTarget = "pm"; chat.teamComposerOpen = true
+        home.chatTarget = "pm"
+        worker.chatTarget = "w"
+        XCTAssertNil(store.dockTarget(home.chatTarget))
+        // 모드와 상관없는 갱신(글이 늘어남)에는 칸이 그대로다.
+        store.state?.messages = [Message(id: "m1", projectId: "p", memberId: "s", kind: "알림")]
+        XCTAssertEqual(chat.chatTarget, "pm")
+        XCTAssertTrue(chat.teamComposerOpen)
+
+        // 끄기 1: 서버가 enabled false 를 싣는다.
+        store.state?.project.secretary = ProjectSecretary(enabled: false, cli: "gemini", memberId: "s", pmId: "pm")
+        XCTAssertNil(chat.chatTarget)
+        XCTAssertFalse(chat.teamComposerOpen)
+        XCTAssertNil(home.chatTarget)
+        XCTAssertEqual(worker.chatTarget, "w")
+
+        // 모드가 꺼진 프로젝트에서는 지금 그대로다: 총괄 id 를 고른 창을 건드리지 않는다.
+        chat.chatTarget = "pm"
+        store.state?.project.secretary = nil
+        store.state?.messages = []
+        XCTAssertEqual(chat.chatTarget, "pm")
+
+        // 끄기 2: 서버가 칸을 뺀다.
+        store.state?.project.secretary = mode
+        XCTAssertTrue(store.isTeamTarget(chat.chatTarget))
+        store.state?.project.secretary = nil
+        XCTAssertNil(chat.chatTarget)
+
+        // 모드가 켜진 채 PM 이 바뀌면 새 PM 의 팀 소식 칸으로 따라간다.
+        store.state?.project.secretary = mode
+        chat.chatTarget = "pm"
+        var next = try XCTUnwrap(store.state)
+        next.members = [Member(id: "pm2", projectId: "p", kind: "conductor")] + members.dropFirst()
+        next.project.secretary = ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: "pm2")
+        store.state = next
+        XCTAssertEqual(chat.chatTarget, "pm2")
+        XCTAssertTrue(store.isTeamTarget(chat.chatTarget))
+        // 새 PM 을 띄우는 중(서버가 pmId 를 비우고 명부에도 총괄이 없다)에는 옮기지 않는다.
+        next.members = Array(members.dropFirst())
+        next.project.secretary = ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: nil)
+        store.state = next
+        XCTAssertEqual(chat.chatTarget, "pm2")
+
+        // 다른 프로젝트로 바뀌는 때는 프로젝트 바꾸기(Router.resetForProjectChange)가 맡는다. 여기서는 건드리지 않는다.
+        store.state?.project.secretary = ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: "pm2")
+        store.state?.members = [Member(id: "pm2", projectId: "p", kind: "conductor")] + members.dropFirst()
+        store.state = ProjectState(project: Project(id: "q"), members: [])
+        XCTAssertEqual(chat.chatTarget, "pm2")
     }
 
     // MARK: A5 Mac 알림

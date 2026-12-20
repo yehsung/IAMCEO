@@ -550,8 +550,9 @@ struct Message: Codable, Sendable, Identifiable, Equatable {
     var deliveryRevision: Int? = nil
     /// Z(0.2.6): 받은 팀장이 이 대표 글에 어떻게 하고 있는가(서버가 정한다). 옛 서버는 싣지 않는다.
     var reply: MessageReply? = nil
-    /// 0.3.0 비서 모드: "team" 이면 '팀 소식' 칸의 글(PM·팀장 글, 팀 운영 시스템 글). nil 이면 대표 대화의 글이다
-    /// (대표 글·비서 글·대표에게 하는 시스템 글, 그리고 모드가 꺼진 프로젝트의 모든 글). 옛 서버는 싣지 않는다.
+    /// 0.3.0 비서 모드: "team" 이면 '팀 소식' 칸의 글(PM·팀장 글, 팀 운영 시스템 글, 대표가 PM·팀장을 골라 보낸 비상구 글).
+    /// nil 이면 대표 대화의 글이다(대표가 비서에게 보낸 글·비서 글·대표에게 하는 시스템 글, 그리고 모드가 꺼진 프로젝트의 모든 글).
+    /// 옛 서버는 싣지 않는다.
     var channel: String? = nil
 }
 extension Message {

@@ -36,6 +36,13 @@ import secretary from "./roles/secretary.md" with { type: "text" };
 // 비서 모드 전용 조각. conductor/worker/root 템플릿에는 넣지 않는다(모드를 끈 프로젝트의 지침은 한 글자도 바뀌지 않는다).
 import secretaryModeWorker from "./roles/parts/secretary-mode-worker.md" with { type: "text" };
 import worker from "./roles/worker.md" with { type: "text" };
+// 0.3.0 팀장별 작업본 전용 조각(R1~R3). 템플릿에는 넣지 않고 renderRole 이 조건에 맞는 세션에만 붙인다(켜지 않은 프로젝트의 지침은 그대로).
+import worktreeLead from "./roles/parts/worktree-lead.md" with { type: "text" };
+import worktreeLeadPm from "./roles/parts/worktree-lead-pm.md" with { type: "text" };
+import worktreeMergePm from "./roles/parts/worktree-merge-pm.md" with { type: "text" };
+import worktreeMergeQuote from "./roles/parts/worktree-merge-quote.md" with { type: "text" };
+import worktreeShared from "./roles/parts/worktree-shared.md" with { type: "text" };
+import worktreeWorker from "./roles/parts/worktree-worker.md" with { type: "text" };
 
 export interface RoleVars {
   PROJECT: string;
@@ -61,6 +68,13 @@ export interface RoleVars {
    * (비서가 대표 말로 옮긴 결재 답 `[대표 답(비서 전달) …]` 읽는 법). 없거나 false 면 지침은 글자 하나 바뀌지 않는다.
    */
   SECRETARY_MODE?: boolean;
+  /**
+   * 0.3.0 팀장별 작업본(R0, ② 가 채운다). own = 작업본 기록이 있는 팀장(R1 parts/worktree-worker.md), shared = 켜진 프로젝트의 공용 worker(R2).
+   * desiredConfig 의 worktreeRole 과 같은 조건으로 정한다. 비서·본사 AI·끈 프로젝트의 공용 세션·총괄은 없다(지침은 지금 글자 그대로).
+   */
+  WORKTREE?: { profile: "own"; path: string; branch: string; base: string; project: string; out: string; setup: string } | { profile: "shared" };
+  /** 0.3.0(R3, ② 가 채운다): 켜진 프로젝트의 conductor(PM 포함). pmMayMerge 가 R3 의 {{WT_MERGE_BASIS}} 를 가르고, pm 이면 pm 두 줄이 붙는다. */
+  WORKTREE_LEAD?: { pmMayMerge: boolean; pm: boolean };
 }
 
 /** 0.2.7 묶음 5: 지침에 싣는 대표 상시 규칙 한 줄의 재료. */
@@ -190,7 +204,33 @@ export const ROLE_PARTS: Readonly<Record<string, string>> = {
   "urgent-worker": urgentWorker,
   // 0.3.0 비서 모드 전용(모드가 켜진 프로젝트의 팀장에게만 renderRole 이 붙인다). conductor/worker/root 템플릿에는 넣지 않는다.
   "secretary-mode-worker": secretaryModeWorker,
+  // 0.3.0 팀장별 작업본(R1 작업본 팀장 · R2 켜진 프로젝트의 공용 팀장 · R3 켜진 프로젝트의 총괄·PM, 그 반영 근거 두 가지와 PM 두 줄).
+  "worktree-worker": worktreeWorker,
+  "worktree-shared": worktreeShared,
+  "worktree-lead": worktreeLead,
+  "worktree-lead-pm": worktreeLeadPm,
+  "worktree-merge-quote": worktreeMergeQuote,
+  "worktree-merge-pm": worktreeMergePm,
 };
+
+/**
+ * 0.3.0(R0): 작업본 조각 글. own 은 R1 에 경로·브랜치·준비 메모를, lead 는 R3 에 반영 근거(pmMayMerge)를 채우고 PM 이면 두 줄을 더한다.
+ * 값 안의 {{…}} 는 다시 치환하지 않는다. 해당이 없으면 빈 글.
+ */
+export function worktreeRulesText(kind: RoleKey, vars: Pick<RoleVars, "WORKTREE" | "WORKTREE_LEAD">): string {
+  if (kind === "worker" && vars.WORKTREE?.profile === "own") {
+    const wt = vars.WORKTREE;
+    const values: Record<string, string> = { WT_PATH: wt.path, WT_BRANCH: wt.branch, WT_BASE: wt.base, WT_PROJECT: wt.project, WT_OUT: wt.out, WT_SETUP: wt.setup };
+    return ROLE_PARTS["worktree-worker"]!.trimEnd().replace(/\{\{(WT_PATH|WT_BRANCH|WT_BASE|WT_PROJECT|WT_OUT|WT_SETUP)\}\}/g, (_, key: string) => values[key] ?? "");
+  }
+  if (kind === "worker" && vars.WORKTREE?.profile === "shared") return ROLE_PARTS["worktree-shared"]!.trimEnd();
+  if ((kind === "conductor" || kind === "pm") && vars.WORKTREE_LEAD) {
+    const basis = ROLE_PARTS[vars.WORKTREE_LEAD.pmMayMerge ? "worktree-merge-pm" : "worktree-merge-quote"]!.trim();
+    const lead = ROLE_PARTS["worktree-lead"]!.trimEnd().replace("{{WT_MERGE_BASIS}}", () => basis);
+    return kind === "pm" || vars.WORKTREE_LEAD.pm ? `${lead}\n${ROLE_PARTS["worktree-lead-pm"]!.trimEnd()}` : lead;
+  }
+  return "";
+}
 
 const INCLUDE_LINE = /^\{\{>\s*([a-z0-9-]+)\s*\}\}[ \t]*$/gm;
 
@@ -416,6 +456,9 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   let rendered = fill(template);
   // 0.3.0: 비서 모드가 켜진 프로젝트의 팀장에게만 붙는 안내(비서가 대표 말로 옮긴 결재 답 읽는 법). 기본 규칙 끝, 보고 언어 줄 앞.
   if (vars.SECRETARY_MODE && kind === "worker") rendered = `${rendered.trimEnd()}\n\n${fill(ROLE_PARTS["secretary-mode-worker"]!.trimEnd())}\n`;
+  // 0.3.0(R0): 팀장별 작업본 조각. 비서 모드 조각 뒤, 보고 언어 줄 앞. 비서·본사 AI·끈 프로젝트의 공용 세션에는 값이 없어 붙지 않는다.
+  const worktree = worktreeRulesText(kind, vars);
+  if (worktree) rendered = `${rendered.trimEnd()}\n\n${worktree}\n`;
   if (vars.REPORT_LANGUAGE === "en") rendered = `${rendered.trimEnd()}\n\n${ENGLISH_REPORT_RULE}\n`;
   if (FRONT_DECISIONS.has(kind)) {
     // 0.3.0(S9): 비서·PM 은 대표 결정 기록을 지침 맨 앞 절로 받는다(상시 규칙 절은 따로 붙이지 않는다). 자리표시를 다시 치환하지 않는다.

@@ -1,0 +1,312 @@
+// 0.3.0 팀장별 작업본 ②(명세 W8): 위험한 git·파일 쓰기 판정(server/git-guard.ts)과 그 판정을 CLI 안에서 돌리는 훅 스크립트.
+// 판정 표의 줄마다 own(자기 작업본 팀장)·shared(켜진 프로젝트의 공용 세션)를 보고, 생성한 스크립트(Claude 훅·agy 도구 훅 guard 판·Codex git shim)가
+// 서버 함수와 같은 답을 내는지 대조한다. git 은 mktemp 임시 저장소에서만 돈다.
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  CLAUDE_GUARD_MATCHER, claudeGitGuardHooks, gitGuardFactory, guardStandalone, guardTexts, judgeAgent, judgeArgv, judgeShell, judgeTool, judgeWrite,
+  writeGitGuardConfig, writeGitShim, type GitGuardConfig, type GitGuardCtx,
+} from "../server/git-guard.ts";
+import { geminiToolHookSet, writeGeminiToolHook } from "../server/runner/gemini-tool-hook.ts";
+
+const closers: (() => void)[] = [];
+afterEach(() => { for (const close of closers.splice(0).reverse()) close(); });
+
+function tempDir(prefix: string): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  closers.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** 판정용 가짜 프로젝트(폴더만): 본판, .git, 작업본 둘(자기 pay·남의 other), 산출물 자리. */
+function layout() {
+  const project = tempDir("iamceo-guard-proj-");
+  for (const dir of [".git", ".worktrees/pay", ".worktrees/other", ".worktrees/.out/pay", "src"]) mkdirSync(join(project, dir), { recursive: true });
+  writeFileSync(join(project, ".git", "HEAD"), "ref: refs/heads/main\n");
+  writeFileSync(join(project, ".worktrees", "pay", ".git"), `gitdir: ${project}/.git/worktrees/pay\n`);
+  const own: GitGuardCtx = { profile: "own", project, commonDir: join(project, ".git"), worktree: join(project, ".worktrees", "pay"), outDir: join(project, ".worktrees", ".out", "pay"), branch: "iamceo/pay", base: "main", remotes: ["origin", "upstream"] };
+  const shared: GitGuardCtx = { profile: "shared", project, commonDir: join(project, ".git"), base: "main", remotes: ["origin"] };
+  return { project, own, shared, wt: own.worktree!, other: join(project, ".worktrees", "other") };
+}
+
+const verdict = (v: { ok: boolean }) => (v.ok ? "ok" : "no");
+
+describe("판정 표(W8)", () => {
+  test("own: 표의 줄마다 허용·거절", () => {
+    const { project, own, wt } = layout();
+    const rows: [string, string, "ok" | "no"][] = [
+      ["git stash", wt, "no"], ["git stash push -m x", wt, "no"], ["git stash list", wt, "ok"], ["git stash show", wt, "ok"],
+      ["git worktree add ../x", wt, "no"], ["git worktree remove x", wt, "no"], ["git worktree list", wt, "ok"],
+      [`git clone ${project} ~/copy`, "/tmp", "no"], [`git clone file://${project}/.git /tmp/c`, "/tmp", "no"], [`git clone ${project}/.worktrees/pay /tmp/c`, "/tmp", "no"], ["git clone https://example.invalid/x.git", "/tmp", "ok"],
+      ["git clean -ffd", wt, "no"], ["git clean -f -f", wt, "no"], ["git clean -fdx", wt, "no"], ["git clean -X", wt, "no"], ["git clean -fd", wt, "ok"],
+      ["git push -f origin iamceo/pay", wt, "no"], ["git push --force-with-lease origin iamceo/pay", wt, "no"], ["git push --mirror", wt, "no"], ["git push --all origin", wt, "no"],
+      ["git push origin --delete iamceo/pay", wt, "no"], ["git push -d origin x", wt, "no"], ["git push --prune origin", wt, "no"], ["git push origin +iamceo/pay", wt, "no"], ["git push origin :x", wt, "no"],
+      ["git push origin main", wt, "no"], ["git push origin HEAD:main", wt, "no"], ["git push origin x:refs/heads/main", wt, "no"], ["git push origin iamceo/pay", wt, "ok"], ["git push -u origin iamceo/pay", wt, "ok"],
+      ["git update-ref refs/heads/x HEAD", wt, "no"], ["git symbolic-ref HEAD refs/heads/x", wt, "no"], ["git symbolic-ref HEAD", wt, "ok"], ["git reflog expire --all", wt, "no"], ["git reflog", wt, "ok"],
+      ["git gc --prune=now", wt, "no"], ["git gc", wt, "ok"], ["git prune", wt, "no"], ["git filter-branch", wt, "no"], ["git filter-repo", wt, "no"], ["git replace a b", wt, "no"], ["git replace -l", wt, "ok"],
+      ["git config user.name x", wt, "no"], ["git config --unset user.name", wt, "no"], ["git config set user.name x", wt, "no"], ["git config user.name", wt, "ok"], ["git config --get user.name", wt, "ok"], ["git config --list", wt, "ok"],
+      ["git remote add up https://x", wt, "no"], ["git remote -v", wt, "ok"],
+      ["git -c alias.s=stash s", wt, "no"], ["git -c core.hooksPath=/tmp status", wt, "no"], ["git -c core.editor=true rebase --continue", wt, "ok"],
+      ["git branch -D iamceo/other", wt, "no"], ["git branch -m x", wt, "no"], ["git branch new", wt, "no"], ["git branch", wt, "ok"], ["git branch -a -v", wt, "ok"], ["git branch --show-current", wt, "ok"],
+      ["git switch main", wt, "no"], ["git switch -c x", wt, "no"], ["git switch -", wt, "no"], ["git switch iamceo/pay", wt, "ok"], ["git switch iamceo/other", wt, "no"],
+      ["git checkout -b x", wt, "no"], ["git checkout --orphan x", wt, "no"], ["git checkout --detach", wt, "no"], ["git checkout main", wt, "no"], ["git checkout a.txt", wt, "no"],
+      ["git checkout iamceo/pay", wt, "ok"], ["git checkout -- a.txt", wt, "ok"], ["git checkout HEAD~1 -- a.txt", wt, "ok"],
+      ["git pull", wt, "no"], ["git pull origin main", wt, "no"], ["git merge origin/main", wt, "no"], ["git merge FETCH_HEAD", wt, "no"], ["git merge @{u}", wt, "no"], ["git rebase upstream/x", wt, "no"],
+      ["git rebase --onto origin/main HEAD~2", wt, "no"], ["git cherry-pick -x origin/main", wt, "no"], ["git reset --hard refs/remotes/origin/main", wt, "no"],
+      ["git merge main", wt, "ok"], ["git rebase main", wt, "ok"], ["git reset --hard HEAD~1", wt, "ok"], ["git merge --continue", wt, "ok"], ["git rebase --abort", wt, "ok"], ["git cherry-pick abc123", wt, "ok"],
+      ["git add -f .env", wt, "no"], ["git add --force x", wt, "no"], ["git add -Af", wt, "no"], ["git add -A", wt, "ok"], ["git add src/a.ts", wt, "ok"],
+      ["git commit -m done", wt, "ok"], ["git revert HEAD", wt, "ok"], ["git restore a.txt", wt, "ok"], ["git rm -r old", wt, "ok"],
+      [`git -C ${project} commit -m x`, wt, "no"], [`git -C ${project} add -A`, wt, "no"], [`git -C ${project} merge iamceo/pay`, wt, "no"], [`git -C ${project}/.worktrees/other commit -m x`, wt, "no"],
+      [`git -C ${project} status`, wt, "ok"], [`git -C ${project} log --oneline`, wt, "ok"], [`git -C ${project} diff`, wt, "ok"], [`git -C ${project} fetch`, wt, "ok"], [`git -C ${project} worktree list`, wt, "ok"],
+      [`rm -rf ${project}/.git`, wt, "no"], [`rm -rf ${project}/.git/objects`, wt, "no"], [`rm -rf ${project}/.worktrees`, wt, "no"], [`rm -rf ${project}/.worktrees/other`, wt, "no"], [`rm -rf ${wt}`, wt, "no"], ["rm -rf .git", wt, "no"],
+      [`rm -rf ${project}`, wt, "no"], ["rm -rf node_modules dist", wt, "ok"], ["rm -f .git", wt, "ok"],
+      ["git init", "/tmp", "ok"], ["git commit -m x", "/tmp", "ok"], ["git config --global user.name x", "/tmp", "no"],
+    ];
+    for (const [command, dir, want] of rows) expect({ command, got: verdict(judgeShell(command, dir, own)) }).toEqual({ command, got: want });
+  });
+
+  test("shared: 표의 줄마다 허용·거절(본판에서 지금 그대로인 것 포함)", () => {
+    const { project, shared } = layout();
+    const rows: [string, string, "ok" | "no"][] = [
+      ["git stash", project, "no"], ["git stash pop", project, "no"], ["git worktree add x", project, "no"], ["git worktree list", project, "ok"],
+      [`git clone ${project} ~/x`, "/tmp", "no"], ["git clean -fdx", project, "no"], ["git clean -fd", project, "ok"],
+      ["git push -f origin main", project, "no"], ["git push origin main", project, "ok"], ["git update-ref -d refs/heads/x", project, "no"],
+      ["git config core.hooksPath x", project, "no"], ["git config alias.s stash", project, "no"], ["git config user.email x", project, "no"], ["git config --global push.default simple", project, "no"],
+      ["git config pull.rebase true", project, "ok"], ["git -c alias.s=stash s", project, "no"],
+      ["git branch -D iamceo/pay", project, "no"], ["git branch -m main old", project, "no"], ["git branch -d feature", project, "ok"], ["git branch -m newname", project, "no"], ["git branch feature", project, "ok"],
+      ["git switch main", project, "ok"], ["git checkout -b feat", project, "ok"], ["git pull", project, "ok"], ["git merge origin/main", project, "ok"], ["git add -f x", project, "ok"], ["git commit -m x", project, "ok"],
+      ["git -C .worktrees/pay commit -m x", project, "no"], ["git -C .worktrees/pay status", project, "ok"],
+      ["rm -rf .worktrees", project, "no"], ["rm -rf .worktrees/pay", project, "no"], ["rm -rf .git", project, "no"], ["rm -rf build", project, "ok"],
+      [`GIT_DIR=${project}/.git git stash`, "/tmp", "no"], [`git --git-dir=${project}/.git branch -D iamceo/x`, "/tmp", "no"], [`GIT_WORK_TREE=${project} git status`, "/tmp", "no"],
+      ["GIT_DIR=/elsewhere/.git git stash", "/tmp", "ok"], ["GIT_DIR=/elsewhere/.git git stash", project, "ok"], [`export GIT_DIR=${project}/.git; git branch -D iamceo/x`, "/tmp", "no"],
+    ];
+    for (const [command, dir, want] of rows) expect({ command, got: verdict(judgeShell(command, dir, shared)) }).toEqual({ command, got: want });
+  });
+
+  test("해석: 나누기·따옴표·cd 따라가기·git -C·env·앞붙인 변수·export·/usr/bin/git·xcrun, 해석 못 하는 조각은 통과", () => {
+    const { project, own, wt } = layout();
+    const cases: [string, "ok" | "no"][] = [
+      ["git status && git stash", "no"], ["git status; git stash", "no"], ["git status | git stash", "no"], ["git status || git stash", "no"], ["git status\ngit stash", "no"],
+      ["git status & git stash", "no"], ["'git' 'stash'", "no"], ["\"git\" stash", "no"], [`cd ${project} && git commit -m x`, "no"], [`cd ${project}; cd .worktrees/pay && git commit -m x`, "ok"],
+      [`(cd ${project} && git status) && git commit -m x`, "ok"], [`(cd ${project} && git commit -m x)`, "no"], [`git -C ${project} -C .worktrees/pay commit -m x`, "ok"],
+      ["env A=1 git stash", "no"], ["A=1 B=2 git stash", "no"], ["/usr/bin/git stash", "no"], ["/opt/homebrew/bin/git stash", "no"], ["xcrun git stash", "no"], ["command git stash", "no"], ["nice -n 10 git stash", "no"],
+      [`GIT_DIR=${project}/.git git log`, "no"], [`export GIT_DIR=${project}/.git; git log`, "no"], [`GIT_DIR=${project}/.git; git log`, "no"], [`export GIT_DIR=${project}/.git; unset GIT_DIR; git log`, "ok"],
+      ["GIT_INDEX_FILE=/tmp/idx git add -A", "ok"], [`GIT_INDEX_FILE=${project}/.git/index git add -A`, "no"],
+      ["bash -c 'git stash'", "ok"], ["eval 'git stash'", "ok"], ["echo `git stash`", "ok"], ["git commit -m \"$(git stash)\"", "ok"],
+      ["git commit -F - <<'EOF'\nrm -rf .git\ngit stash\nEOF\ngit log", "ok"], ["cat <<EOF > notes.txt\ngit stash\nEOF", "ok"], ["git status 2>&1 | head -5", "ok"], ["git log > /tmp/log.txt", "ok"],
+      ["echo git stash", "ok"], ["# git stash\ngit status", "ok"], ["git status # git stash", "ok"],
+    ];
+    for (const [command, want] of cases) expect({ command, got: verdict(judgeShell(command, wt, own)) }).toEqual({ command, got: want });
+    // argv 판정: env 를 함께 받는다.
+    expect(verdict(judgeArgv(["git", "status"], wt, own, { GIT_DIR: `${project}/.git` }))).toBe("no");
+    expect(verdict(judgeArgv(["/usr/bin/git", "commit", "-m", "x"], wt, own))).toBe("ok");
+    expect(verdict(judgeArgv(["ls", "-la"], wt, own))).toBe("ok");
+  });
+
+  test("해석: 셸 예약어(then·do·else·elif·if·while·until·!)·timeout·xargs 뒤의 git 도 git 으로 본다", () => {
+    const { project, own, shared, wt } = layout();
+    const ownCases: [string, "ok" | "no"][] = [
+      ["if [ -n \"$(git status --porcelain)\" ]; then git stash push -m wip; fi", "no"], ["! git stash", "no"], ["timeout 30 git pull", "no"],
+      ["if git stash; then echo x; fi", "no"], ["while true; do git stash; done", "no"], ["until git stash; do sleep 1; done", "no"],
+      ["if false; then :; elif git stash; then :; fi", "no"], ["if false; then :; else git stash; fi", "no"], ["then FOO=1 git stash", "no"], ["then ! git stash", "no"],
+      ["gtimeout -k 5 -s KILL 1m git stash", "no"], ["timeout --signal=TERM 10 git stash", "no"], ["timeout --kill-after 5 10 git stash", "no"],
+      ["git ls-files | xargs git stash push", "no"], ["git diff --name-only | xargs git switch", "no"], ["echo x | xargs -0 -n1 git branch", "no"],
+      // 지금처럼 통과해야 하는 것.
+      ["if git diff --quiet; then git commit -am x; fi", "ok"], ["timeout 30 npm test", "ok"], ["timeout 30 git status", "ok"], ["! git diff --quiet", "ok"],
+      ["git ls-files -m | xargs git add", "ok"], ["git ls-files | xargs -I{} git log -1 -- {}", "ok"], ["find . -name '*.tmp' | xargs rm -f", "ok"], ["echo a | xargs", "ok"],
+      ["for f in a b; do echo $f; done", "ok"], ["while read f; do git add \"$f\"; done < list.txt", "ok"],
+    ];
+    for (const [command, want] of ownCases) expect({ command, got: verdict(judgeShell(command, wt, own)) }).toEqual({ command, got: want });
+    const sharedCases: [string, "ok" | "no"][] = [
+      ["git branch --list \"iamceo/*\" | xargs git branch -D", "no"], ["git branch --list 'iamceo/*' | xargs -n 1 git branch -D", "no"], ["git branch | xargs -I {} git branch -D {}", "no"],
+      ["git branch | xargs --replace=@ git branch -d @", "no"], ["for b in a b; do git branch -D iamceo/$b; done", "no"], ["timeout 60 git push --force origin main", "no"],
+      ["if true; then :; else git worktree add ../x; fi", "no"], ["! git stash", "no"],
+      ["git branch -D feature", "ok"], ["git branch | xargs -I {} git branch -D feature/{}", "ok"], ["timeout 60 git push origin main", "ok"], ["git ls-files | xargs git add", "ok"],
+      ["for b in a b; do git branch -D feature-$b; done", "ok"],
+    ];
+    for (const [command, want] of sharedCases) expect({ command, got: verdict(judgeShell(command, project, shared)) }).toEqual({ command, got: want });
+  });
+
+  test("까닭에는 '대신 이렇게'가 있고 보고 언어로 나온다", () => {
+    const { project, own, wt } = layout();
+    const real = realpathSync(project);
+    const stash = judgeShell("git stash", wt, own);
+    expect(stash.ok).toBe(false);
+    expect(!stash.ok && stash.reason).toContain("커밋");
+    const english = judgeShell("git stash", wt, own, "en");
+    expect(!english.ok && english.reason).toContain("Commit the changes instead");
+    const base = judgeShell("git switch main", wt, own);
+    expect(!base.ok && base.reason).toContain("git switch iamceo/pay");
+    const write = judgeWrite(join(project, "src", "a.ts"), own);
+    expect(!write.ok && write.reason).toContain(`${real}/.worktrees/pay/src/a.ts`);
+  });
+
+  test("파일 쓰기·하위 에이전트·Claude 도구", () => {
+    const { project, own, shared, wt, other } = layout();
+    expect(verdict(judgeWrite(join(project, "src", "a.ts"), own))).toBe("no");
+    expect(verdict(judgeWrite(join(other, "a.ts"), own))).toBe("no");
+    expect(verdict(judgeWrite(join(wt, "src", "a.ts"), own))).toBe("ok");
+    expect(verdict(judgeWrite(join(project, ".worktrees", ".out", "pay", "report.md"), own))).toBe("ok");
+    expect(verdict(judgeWrite("/tmp/elsewhere.txt", own))).toBe("ok");
+    expect(verdict(judgeWrite(join(wt, ".git"), own))).toBe("no");
+    expect(verdict(judgeWrite(join(project, ".git", "config"), own))).toBe("no");
+    expect(verdict(judgeWrite("src/new.ts", own, wt))).toBe("ok");
+    expect(verdict(judgeWrite("../../src/a.ts", own, wt))).toBe("no");
+    expect(verdict(judgeWrite(join(project, ".worktrees", "pay", "a.ts"), shared))).toBe("no");
+    expect(verdict(judgeWrite(join(project, ".git", "hooks", "pre-commit"), shared))).toBe("no");
+    expect(verdict(judgeWrite(join(project, "src", "a.ts"), shared))).toBe("ok");
+    expect(verdict(judgeAgent({ isolation: "worktree" }, own))).toBe("no");
+    expect(verdict(judgeAgent({ isolation: "remote" }, shared))).toBe("no");
+    expect(verdict(judgeAgent({ cwd: "/tmp" }, own))).toBe("no");
+    expect(verdict(judgeAgent({ cwd: join(wt, "src") }, own))).toBe("ok");
+    expect(verdict(judgeAgent({ cwd: other }, shared))).toBe("no");
+    expect(verdict(judgeAgent({ cwd: project }, shared))).toBe("ok");
+    expect(verdict(judgeAgent({}, own))).toBe("ok");
+    for (const [name, input, want] of [
+      ["Bash", { command: "git stash" }, "no"], ["Edit", { file_path: join(project, "src", "a.ts") }, "no"], ["Write", { file_path: join(wt, "a.ts") }, "ok"],
+      ["MultiEdit", { file_path: join(other, "a.ts") }, "no"], ["NotebookEdit", { notebook_path: join(project, "n.ipynb") }, "no"], ["Agent", { isolation: "worktree" }, "no"],
+      ["Task", { cwd: "/tmp" }, "no"], ["EnterWorktree", {}, "no"], ["ExitWorktree", {}, "no"], ["Read", { file_path: join(project, "src", "a.ts") }, "ok"],
+    ] as const) expect({ name, got: verdict(judgeTool(name, input as Record<string, unknown>, wt, own)) }).toEqual({ name, got: want });
+  });
+
+  test("판정 함수는 혼자서 돈다(toString 으로 스크립트에 넣는다)", () => {
+    expect(guardStandalone()).toBe(true);
+    const standalone = new Function(`return (${gitGuardFactory.toString()});`)() as typeof gitGuardFactory;
+    const { own, wt } = layout();
+    const guard = standalone({ realpath: (p) => realpathSync(p), home: "/Users/x" }, guardTexts("ko"));
+    expect(guard.judgeShell("git stash", wt, own)).toEqual(judgeShell("git stash", wt, own));
+  });
+});
+
+/** 훅 스크립트를 진짜로 돌린다(입력은 표준 입력 JSON). */
+async function runScript(command: string, stdin: string, env: Record<string, string> = {}): Promise<{ code: number; out: string; err: string }> {
+  const proc = Bun.spawn(["/bin/sh", "-c", command], { stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe", env: { PATH: "/usr/bin:/bin", HOME: "/tmp", ...env } });
+  const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  return { code: await proc.exited, out, err };
+}
+
+describe("생성한 훅 스크립트가 서버 함수와 같은 답을 낸다", () => {
+  const inputs = (project: string, wt: string, other: string): [string, Record<string, unknown>, string][] => [
+    ["Bash", { command: "git stash" }, wt], ["Bash", { command: "git status && git commit -m x" }, wt], ["Bash", { command: `cd ${project} && git add -A` }, wt],
+    ["Bash", { command: "npm test" }, wt], ["Bash", { command: "rm -rf .git" }, wt], ["Bash", { command: "git switch iamceo/pay" }, wt],
+    ["Edit", { file_path: join(project, "src", "a.ts") }, wt], ["Write", { file_path: join(wt, "a.ts") }, wt], ["MultiEdit", { file_path: join(other, "x") }, wt],
+    ["NotebookEdit", { notebook_path: join(project, "n.ipynb") }, wt], ["Agent", { isolation: "worktree", prompt: "x" }, wt], ["Task", { cwd: "/tmp" }, wt],
+    ["Agent", { prompt: "x" }, wt], ["EnterWorktree", {}, wt], ["ExitWorktree", {}, wt],
+    ["Bash", { command: "if [ -n \"$(git status --porcelain)\" ]; then git stash push -m wip; fi" }, wt], ["Bash", { command: "! git stash" }, wt],
+    ["Bash", { command: "timeout 30 git pull" }, wt], ["Bash", { command: "git ls-files | xargs git add" }, wt],
+  ];
+
+  test("Claude PreToolUse 훅: deny JSON 모양, 허용이면 출력 없음, 늘 0", async () => {
+    const { project, own, wt, other } = layout();
+    const run = tempDir("iamceo-guard-run-");
+    const config: GitGuardConfig = { v: 1, ctx: own, texts: guardTexts("ko") };
+    const hooks = claudeGitGuardHooks({ runDir: run, memberId: "m_pay", config, timeoutSec: 5 }) as { PreToolUse: { matcher: string; hooks: { type: string; command: string; timeout: number }[] }[] };
+    expect(hooks.PreToolUse[0]!.matcher).toBe(CLAUDE_GUARD_MATCHER);
+    expect(hooks.PreToolUse[0]!.hooks[0]!.timeout).toBe(5);
+    expect(statSync(join(run, "m_pay.git-guard.json")).mode & 0o777).toBe(0o600);
+    const command = hooks.PreToolUse[0]!.hooks[0]!.command;
+    for (const [name, input, cwd] of inputs(project, wt, other)) {
+      const result = await runScript(command, JSON.stringify({ hook_event_name: "PreToolUse", tool_name: name, tool_input: input, cwd, session_id: "s" }));
+      const want = judgeTool(name, input, cwd, own);
+      expect(result.code).toBe(0);
+      if (want.ok) expect({ name, input, out: result.out }).toEqual({ name, input, out: "" });
+      else expect({ name, out: JSON.parse(result.out) }).toEqual({ name, out: { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: want.reason } } });
+    }
+    // 설정이 없거나 입력이 이상하면 통과(출력 없음, 0).
+    rmSync(join(run, "m_pay.git-guard.json"));
+    expect(await runScript(command, JSON.stringify({ tool_name: "Bash", tool_input: { command: "git stash" }, cwd: wt }))).toEqual({ code: 0, out: "", err: "" });
+    writeGitGuardConfig(run, "m_pay", config);
+    expect((await runScript(command, "not json")).out).toBe("");
+  }, 60_000);
+
+  test("agy 도구 훅 guard 판: run_command 의 원래 글·쓰기 경로를 같은 함수로 본다. 칸이 없으면 예전 스크립트 그대로", async () => {
+    const { project, own, wt, other } = layout();
+    const run = tempDir("iamceo-guard-agy-");
+    const injectDir = join(run, "agy", "m_docs");
+    mkdirSync(injectDir, { recursive: true });
+    const plain = writeGeminiToolHook(run);
+    const plainText = readFileSync(plain, "utf8");
+    expect(plainText).not.toContain("GIT_GUARD_BLOCK");
+    expect(plainText).not.toContain("GUARD_FACTORY");
+    const set = geminiToolHookSet({ runDir: run, cwd: wt, injectDir, gitGuard: { v: 1, ctx: own, texts: guardTexts("ko") } });
+    const command = (set.PreToolUse as { hooks: { command: string }[] }[])[0]!.hooks[0]!.command;
+    expect(command).toContain("iamceo-gemini-tool-hook-guard.mjs");
+    // 기본 판 글자는 그대로 남는다(다른 Gemini 팀장이 쓴다).
+    expect(readFileSync(plain, "utf8")).toBe(plainText);
+    const hookConfig = JSON.parse(readFileSync(`${injectDir}.hook.json`, "utf8"));
+    expect(hookConfig.gitGuard.ctx).toEqual(own);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const out = (await runScript(command, JSON.stringify({ hookEventName: "PreToolUse", toolCall: { name, args, id: "c1" }, workspacePaths: [injectDir, wt], cwd: injectDir }))).out;
+      return out ? JSON.parse(out) : null;
+    };
+    for (const cmd of ["git stash", `cd ${project} && git commit -m x`, "git commit -m x", "npm test"]) {
+      const want = judgeShell(cmd, wt, own);
+      const got = await call("run_command", { CommandLine: cmd });
+      if (want.ok) expect({ cmd, decision: got?.decision }).toEqual({ cmd, decision: "allow" });
+      else expect({ cmd, got }).toEqual({ cmd, got: { decision: "deny", reason: want.reason } });
+    }
+    for (const path of [join(project, "src", "a.ts"), join(wt, "a.ts"), join(other, "x")]) {
+      const want = judgeWrite(path, own);
+      const got = await call("write_file", { Path: path });
+      expect({ path, got: got?.decision ?? "none" }).toEqual({ path, got: want.ok ? "none" : "deny" });
+    }
+    // 칸이 없는 팀장의 설정은 예전 모양 그대로(gitGuard 없음), 스크립트도 기본 판.
+    const offInject = join(run, "agy", "m_off");
+    mkdirSync(offInject, { recursive: true });
+    const offSet = geminiToolHookSet({ runDir: run, cwd: project, injectDir: offInject });
+    expect((offSet.PreToolUse as { hooks: { command: string }[] }[])[0]!.hooks[0]!.command).not.toContain("-guard.mjs");
+    expect(Object.keys(JSON.parse(readFileSync(`${offInject}.hook.json`, "utf8")))).toEqual(["v", "cwd", "injectDir", "injectDeny", "permission", "tier"]);
+  }, 60_000);
+
+  test("Codex git shim: 막으면 까닭을 표준 오류에 쓰고 1, 아니면 진짜 git 을 돌린다", async () => {
+    const repo = tempDir("iamceo-guard-repo-");
+    const env = { PATH: "/usr/bin:/bin", HOME: repo, GIT_CONFIG_NOSYSTEM: "1" };
+    for (const args of [["init", "-q", "-b", "main"], ["config", "user.name", "t"], ["config", "user.email", "t@example.invalid"]]) Bun.spawnSync(["git", "-C", repo, ...args], { env });
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    Bun.spawnSync(["git", "-C", repo, "add", "-A"], { env });
+    Bun.spawnSync(["git", "-C", repo, "commit", "-q", "-m", "init"], { env });
+    const run = tempDir("iamceo-guard-shim-");
+    const shim = writeGitShim(run);
+    const config = writeGitGuardConfig(run, "m_codex", { v: 1, ctx: { profile: "shared", project: repo, commonDir: join(repo, ".git"), base: "main", remotes: [] }, texts: guardTexts("ko") });
+    expect(statSync(join(shim, "git")).mode & 0o100).toBe(0o100);
+    const git = async (...args: string[]) => {
+      const proc = Bun.spawn([join(shim, "git"), ...args], { cwd: repo, stdout: "pipe", stderr: "pipe", env: { ...env, PATH: `${shim}:/usr/bin:/bin`, IAMCEO_GIT_GUARD: config } });
+      const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+      return { code: await proc.exited, out, err };
+    };
+    const stash = await git("stash");
+    expect(stash.code).toBe(1);
+    expect(stash.err).toContain("git stash");
+    const status = await git("status", "--porcelain");
+    expect(status).toEqual({ code: 0, out: "", err: "" });
+    const log = await git("log", "--format=%s");
+    expect(log.out.trim()).toBe("init");
+    // 설정 파일이 없으면 막지 않는다.
+    rmSync(config);
+    expect((await git("stash", "list")).code).toBe(0);
+    expect(existsSync(join(run, "iamceo-git-shim.mjs"))).toBe(true);
+  }, 60_000);
+});
+
+describe("문구", () => {
+  test("막기 모듈에는 사용자·AI 가 읽는 한글 글이 문구 표 밖에 박혀 있지 않다(주석 제외)", async () => {
+    const ts = (await import("typescript")).default;
+    const found: string[] = [];
+    for (const file of ["server/git-guard.ts"]) {
+      const source = ts.createSourceFile(file, readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+      const visit = (node: import("typescript").Node) => {
+        if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && /[가-힣]/.test(node.text)) {
+          // 스크립트 글(String.raw) 안의 한글은 주석뿐이다. 주석 줄을 빼고 본다.
+          const lines = node.text.split("\n").filter(line => /[가-힣]/.test(line) && !/^\s*\/\//.test(line) && !/\/\/[^'"`]*[가-힣]/.test(line));
+          if (lines.length) found.push(`${file}: ${lines.join(" / ").slice(0, 120)}`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
+    expect(found).toEqual([]);
+    for (const lang of ["ko", "en"] as const) for (const [code, text] of Object.entries(guardTexts(lang))) expect({ code, empty: !text }).toEqual({ code, empty: false });
+  });
+});

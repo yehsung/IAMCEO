@@ -205,16 +205,20 @@ export interface RequestSource { id: string; body: string; at?: string | null }
  * 0.3.0(S4): 비서가 request 도구로 PM 에게 넘기는 전달 글(kind request). 모양:
  * `[비서 요청 #rq_…] 요약` / 대표 글마다 `사용자 요청(원문, 서버 확인): "원문"` 과 `#msg_… 시각` / 비서 메모는 `> ` 인용 줄 / 첨부 경로 / `할 일: ` 줄.
  * 원문 줄의 머리는 총괄 지시와 같은 OWNER_QUOTE_LABELS[0] 이다(PM 이 team_assign 의 user_quote 에 그 원문을 실으면 findQuoteSource 가 대표 글에서 찾는다).
- * 할 일 줄은 비서 턴의 배정 확인(Store.noteDelegation)의 요약이 된다. cancel 이면 같은 요청의 취소 알림이다.
+ * 할 일 줄은 비서 턴의 배정 확인(Store.noteDelegation)의 요약이 된다. cancel 이면 같은 요청의 취소 알림이다. 취소 근거에 비상구 글이 있으면
+ * (`ownerToldDirectly`) 원문 줄 뒤에 '대표가 이미 직접 말함' 한 줄이 붙는다.
  * 비서 모드에서만 쓰는 글이라 대표 원문 줄의 위조 막기는 늘 모드 쪽이다(guardLines 의 secretary).
  */
-export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false): string {
+export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false,
+  ownerToldDirectly = false): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
     lines.push(`${OWNER_QUOTE_LABELS[0]}: "${guardLines(source.body, true)}"`);
     lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}`);
   }
+  // 취소의 근거에 비상구 글(대표가 PM·팀장에게 직접 보낸 글)이 있으면: 같은 말을 비서에게서 한 번 더 받은 것임을 알린다.
+  if (cancel && ownerToldDirectly) lines.push("대표가 이미 직접 말함: 위 대표 글은 대표가 PM·팀장에게 직접 보낸 글이다. 이미 그대로 멈췄으면 다시 멈추게 하지 말고 정리만 하세요");
   if (note?.trim()) lines.push(quoteBlock(note));
   lines.push(...attachmentLines(attachments));
   lines.push(cancel

@@ -42,6 +42,11 @@ export interface ServerCapabilities {
     secretaryMode?: boolean;
     /** 0.3.0: '메인 컴퓨터' 상태(`GET /api/host`, HostStatus)를 준다. 없으면(옛 서버, 404) 새 앱은 홈의 '메인 컴퓨터' 카드를 그리지 않는다. */
     hostStatus?: boolean;
+    /**
+     * 0.3.0: 팀장별 작업본(PUT·GET /api/projects/:id/worktrees, Project.worktrees, Member.worktree, POST …/worktrees/:wid/archive)을 안다.
+     * 없으면(옛 서버, 404) 새 앱은 '팀장별 작업본' 줄을 숨긴다.
+     */
+    worktrees?: boolean;
   };
 }
 

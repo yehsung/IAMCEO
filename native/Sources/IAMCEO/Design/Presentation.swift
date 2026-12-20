@@ -814,10 +814,14 @@ private func hasFinalConsonant(_ word: String) -> Bool {
 /// `reason`: next_turn · run_limit · member_busy · waking · receipt_check · approval · manual_control · runner_off · archived
 /// · api_outage · usage_limit · unknown (shared/types.ts DeliveryWaitReason).
 /// `since`: ISO time the delivery started waiting. `used`/`limit`: the run-limit slots when reason is run_limit.
-func waitReasonLabel(_ reason: String?, since: String? = nil, used: Int? = nil, limit: Int? = nil, now: Date = Date()) -> String? {
+/// `scope`: 0.3.0 runLimit.scope. "worktree" 면 프로젝트의 작업본 팀장 동시 상한이다(옛 서버·작업본이 아닌 세션은 nil, 지금 글 그대로).
+func waitReasonLabel(_ reason: String?, since: String? = nil, used: Int? = nil, limit: Int? = nil, scope: String? = nil, now: Date = Date()) -> String? {
     guard let reason, !reason.isEmpty else { return nil }
     let base: String
     switch reason {
+    case "run_limit" where scope == "worktree":
+        if let used, let limit, limit > 0 { base = String(localized: "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(\(used)/\(limit))") }
+        else { base = String(localized: "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중") }
     case "run_limit":
         if let used, let limit, limit > 0 { base = String(localized: "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(\(used)/\(limit))") }
         else { base = String(localized: "동시에 일하는 팀원이 다 차서 차례를 기다리는 중") }

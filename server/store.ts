@@ -60,7 +60,7 @@ import type { MemberRevisions, OperationKind, OperationReceipt, OperationStatus,
 import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, DomainRecorder, LifecycleJournal, MessageReadStore, ProjectPatchStore, RunnerRecoveryStore, TerminalLease, RunnerRecoveryState, ReportReferences, BoardReview } from "./service-contracts.ts";
 import type { RunnerTerminalIdentity } from "./runner/types.ts";
 import type { Bus } from "./bus.ts";
-import { ensureDeliveryVerdicts, newId, nowIso } from "./db.ts";
+import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
 import { baseTitle, pickPrevious, planTidy, tidyFamilies, tidyReport, unchainedKey, VERSION_WINDOW_MS, type ChainBasis, type ChainFile, type TidyBlocks, type TidyPlan, type TidyReport } from "./file-versions.ts";
 import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY } from "./tailnet-https.ts";
 import { isDeliveryWaitReason, MEMBER_GATE_WAITS, verdictPatience, verdictWait, WATCHED_WAITS, type PumpVerdict, type StoredPumpVerdict } from "./pump-verdict.ts";
@@ -68,9 +68,10 @@ import { DEFAULT_CONTEXT_WINDOW, DEFAULT_CONTEXT_WINDOWS, exactSource } from "./
 import { MAX_PROJECT_NAME, MAX_ROLE, nameProblem, oneLineProblem, RESERVED_HANDLES, workerNameProblem } from "./text.ts";
 import { cleanName, cleanText, conductorName, DEFAULT_NAMES, firstRunLang, stripControls } from "./text.ts";
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
-import type { ErrorCode } from "../shared/error-codes.ts";
+import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
-import type { MemberTools, MemberToolsReq, MessageReply } from "../shared/types.ts";
+import type { MemberTools, MemberToolsReq, MessageReply, MemberWorktree, ProjectWorktrees, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
+import { dirname as pathDirname, join as pathJoin } from "node:path";
 import { judgeReply, replySettled, type ReplyFacts } from "./reply-state.ts";
 import { formatSystem, OWNER_QUOTE_LABELS } from "./delivery-text.ts";
 import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
@@ -195,7 +196,15 @@ export interface AppliedConfig {
    * 다르면 쉴 때 같은 대화로 다시 열어 지침 파일을 다시 쓴다(모드를 켜고 끌 때).
    */
   roleMode?: "pm";
+  /**
+   * 0.3.0 팀장별 작업본(W8, ② 가 desiredConfig·sameLaunchExtras 에 채운다): own(작업본 기록이 있는 팀장) · shared(켜진 프로젝트의 공용 worker) ·
+   * lead / lead-merge(켜진 프로젝트의 conductor, pmMayMerge 면 lead-merge). 해당할 때만 싣는다(꺼진 프로젝트의 적용 기록은 글자까지 같다).
+   */
+  worktreeRole?: WorktreeRole;
 }
+
+/** 0.3.0: AppliedConfig.worktreeRole 의 값 넷. */
+export type WorktreeRole = "own" | "shared" | "lead" | "lead-merge";
 
 export interface NewDecision {
   projectId: string;
@@ -513,6 +522,15 @@ const MEMBER_TOOLS_KEY = "memberTools";
  * 옛 서버로 되돌리면 모든 프로젝트가 지금처럼 총괄과 대화한다).
  */
 const SECRETARY_MODE_KEY = "secretaryMode";
+/**
+ * 0.3.0: 프로젝트 id → 팀장별 작업본 설정(WorktreeModeSetting). 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다:
+ * 옛 서버로 되돌리면 새 팀장은 지금처럼 프로젝트 폴더에서 일한다).
+ */
+const WORKTREE_MODE_KEY = "worktreeMode";
+/** 작업본 기본 설정. 켜지 않은 프로젝트는 이 값이다. */
+export const DEFAULT_WORKTREE_MODE: WorktreeModeSetting = { enabled: false, base: "", pmMayMerge: false, maxActive: 2, maxWorktrees: 4 };
+/** 살아 있는 작업본 기록(§2): 이 상태의 기록이 있는 동안 그 프로젝트는 '쓰는 중'이다. */
+const LIVE_WORKTREE_SQL = "('active','removing','removed','closing','kept')";
 /** 0.2.13: compactAtPct 의 뜻이 모델 전체 창 대비로 바뀐 뒤라는 표식. 없으면 처음 열 때 옛 기본 70 을 40 으로 옮긴다. */
 const COMPACT_BASIS_KEY = "compactBasis";
 /** 재시작으로 꺼졌고 아직 다시 열지 않은 팀장의 표식(팀장 id → RestartWake). 같은 까닭으로 settings 표의 별도 키다. */
@@ -565,7 +583,12 @@ export const MAX_ACTIVITY_PER_MEMBER = 500;
 // 도구 결과 하나가 수 MB 일 수 있다. 활동 판은 훑어보는 용도라 잘라도 된다.
 const MAX_ACTIVITY_TEXT = 4000;
 // 현재 세대의 마지막 생성 순서를 따른다. 이전 journal의 늦은 갱신은 새 작업을 덮지 않는다.
-const MEMBER_SELECT = `SELECT m.*, (SELECT COUNT(*) FROM deliveries d WHERE d.member_id = m.id AND d.status IN ('queued','held')) AS queued_count,
+/** 0.3.0: 팀원 응답의 작업본 칸(Member.worktree). 작업본 표가 없는 DB(이주 도중에 바로 넘겨받은 DB)에서는 NULL 로 읽는다. */
+const MEMBER_WORKTREE_COLUMN = `(SELECT json_object('id', w.id, 'dir', w.dir, 'path', w.path, 'branch', w.branch, 'base', w.base_ref, 'state', w.state, 'ahead', w.last_ahead, 'dirty', w.last_dirty)
+    FROM member_worktrees w WHERE w.member_id = m.id AND w.state IN ('active','removing','removed') ORDER BY w.created_at DESC LIMIT 1) AS worktree_json`;
+const MEMBER_SELECT_HEAD = `SELECT m.*, (SELECT COUNT(*) FROM deliveries d WHERE d.member_id = m.id AND d.status IN ('queued','held')) AS queued_count,`;
+const MEMBER_SELECT = `${MEMBER_SELECT_HEAD}
+  ${MEMBER_WORKTREE_COLUMN},
   (SELECT c.measurement_json FROM member_context_state c WHERE c.member_id = m.id AND c.generation = m.session_generation) AS measurement_json,
   (SELECT c.compaction_json FROM member_context_state c WHERE c.member_id = m.id AND c.generation = m.session_generation) AS compaction_json,
   (SELECT c.member_id FROM member_context_state c WHERE c.member_id = m.id AND c.generation = m.session_generation) AS context_member_id,
@@ -702,7 +725,44 @@ function toMember(r: Row): Member {
       exitCode: r.execution_exit_code,
     },
     ...(r.context_member_id ? { contextState: { measurement: r.measurement_json === null ? null : json<CoreContextState["measurement"]>(r.measurement_json), compaction: r.compaction_json === null ? null : json<CoreContextState["compaction"]>(r.compaction_json) } } : {}),
+    // 0.3.0: 작업본 기록(active|removing|removed)이 있는 팀장만. 없으면 칸이 없다(꺼진 프로젝트의 응답은 지금과 같다).
+    ...(r.worktree_json ? { worktree: memberWorktreeOf(r.worktree_json) } : {}),
   };
+}
+
+/** Member.worktree. 산출물 자리는 작업본 경로 옆의 .out/<dir> 이다(<프로젝트>/.worktrees/.out/<dir>). */
+function memberWorktreeOf(raw: string): MemberWorktree {
+  const w = JSON.parse(raw) as { id: string; dir: string; path: string; branch: string; base: string; state: WorktreeState; ahead: number | null; dirty: number | null };
+  return { id: w.id, branch: w.branch, base: w.base, state: w.state, ahead: w.ahead ?? null, dirty: w.dirty ?? null, outDir: pathJoin(pathDirname(w.path), ".out", w.dir) };
+}
+
+/** member_worktrees 행 → WorktreeRecord. 시각은 ms 정수 그대로다. */
+function toWorktree(r: Row): WorktreeRecord {
+  let setup: WorktreeSetup | null = null;
+  if (r.setup_json) { try { setup = JSON.parse(r.setup_json) as WorktreeSetup; } catch { setup = null; } }
+  return {
+    id: r.id, projectId: r.project_id, memberId: r.member_id ?? null, memberName: r.member_name, handle: r.handle, dir: r.dir, path: r.path,
+    branch: r.branch, baseRef: r.base_ref, baseSha: r.base_sha, state: r.state, setup,
+    lastAhead: r.last_ahead ?? null, lastBehind: r.last_behind ?? null, lastDirty: r.last_dirty ?? null, lastCheckedAt: r.last_checked_at ?? null,
+    lastActiveAt: r.last_active_at ?? null, lastBuildKb: r.last_build_kb ?? null, lastBuildAt: r.last_build_at ?? null,
+    doneHead: r.done_head ?? null, ffPending: !!r.ff_pending, mergeStartedAt: r.merge_started_at ?? null, mergeTarget: r.merge_target ?? null,
+    mergedAt: r.merged_at ?? null, mergeCommit: r.merge_commit ?? null, mergeBaseBefore: r.merge_base_before ?? null, archiveRef: r.archive_ref ?? null,
+    createdAt: r.created_at, updatedAt: r.updated_at, removedAt: r.removed_at ?? null,
+  };
+}
+
+/** patchWorktree 가 고칠 수 있는 칸 → 열. */
+const WORKTREE_COLUMNS = {
+  memberId: "member_id", memberName: "member_name", handle: "handle", state: "state", setup: "setup_json", baseSha: "base_sha",
+  lastAhead: "last_ahead", lastBehind: "last_behind", lastDirty: "last_dirty", lastCheckedAt: "last_checked_at", lastActiveAt: "last_active_at",
+  lastBuildKb: "last_build_kb", lastBuildAt: "last_build_at", doneHead: "done_head", ffPending: "ff_pending",
+  mergeStartedAt: "merge_started_at", mergeTarget: "merge_target", mergedAt: "merged_at", mergeCommit: "merge_commit", mergeBaseBefore: "merge_base_before",
+  archiveRef: "archive_ref", removedAt: "removed_at",
+} as const satisfies Partial<Record<keyof WorktreeRecord, string>>;
+export type WorktreePatch = Partial<Pick<WorktreeRecord, keyof typeof WORKTREE_COLUMNS>>;
+export interface NewWorktree {
+  id: string; projectId: string; memberId: string | null; memberName: string; handle: string; dir: string; path: string; branch: string;
+  baseRef: string; baseSha: string; state: WorktreeState; setup: WorktreeSetup | null; lastActiveAt?: number | null; archiveRef?: string | null;
 }
 
 function toDecision(r: Row): Decision {
@@ -1048,11 +1108,12 @@ export interface DeliveryHooks {
 
 /** member_delivery_verdicts 한 줄. 알 수 없는 사유(다른 판의 서버가 적은 값)는 '이유 없는 대기'로 읽는다. */
 function toPumpVerdict(row: Row): StoredPumpVerdict {
-  let detail: { runLimit?: { used?: unknown; limit?: unknown } } = {};
+  let detail: { runLimit?: { used?: unknown; limit?: unknown; scope?: unknown } } = {};
   try { if (row.detail_json) detail = json(row.detail_json) ?? {}; } catch { /* 읽을 수 없는 상세는 버린다 */ }
   const limit = detail.runLimit;
   return { memberId: row.member_id, code: row.code, waitReason: isDeliveryWaitReason(row.wait_reason) ? row.wait_reason : "unknown", since: row.since,
-    runLimit: limit && Number.isInteger(limit.used) && Number.isInteger(limit.limit) ? { used: limit.used as number, limit: limit.limit as number } : null,
+    // 0.3.0(W15): 작업본 팀장 동시 상한이면 scope 칸. 그 밖에는 칸이 없다(예전 응답과 글자까지 같다).
+    runLimit: limit && Number.isInteger(limit.used) && Number.isInteger(limit.limit) ? { used: limit.used as number, limit: limit.limit as number, ...(limit.scope === "worktree" ? { scope: "worktree" as const } : {}) } : null,
     overdueAt: row.overdue_at ?? null, updatedAt: row.updated_at };
 }
 
@@ -1165,6 +1226,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private readonly stallNudged = new Set<string>();
   /** 판정 표(member_delivery_verdicts)를 쓸 수 있는가. 만들지 못했으면 판정 없이(이유 없는 대기로) 읽는다. */
   private verdictsReady = false;
+  /** 0.3.0: 작업본 기록 표가 있다. 없으면 작업본 읽기는 빈 값이다. */
+  private worktreesReady = false;
+  private memberSelect = MEMBER_SELECT;
 
   /** failed 는 실패한 시각과 같은 설정으로 실패한 횟수를 함께 적는다(꺼진 세션을 다시 여는 간격에 쓴다). 옛 판은 두 값을 무시한다. */
   deferMemberConfig(memberId: string, signature: string, failed = false): void {
@@ -1215,7 +1279,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   recordPumpVerdict(memberId: string, verdict: PumpVerdict, at = Date.now()): void {
     if (!this.verdictsReady || this.deliveryRead) return;
     const wait = verdictWait(verdict.code);
-    const detail = verdict.runLimit ? JSON.stringify({ runLimit: { used: verdict.runLimit.used, limit: verdict.runLimit.limit } }) : null;
+    const detail = verdict.runLimit ? JSON.stringify({ runLimit: { used: verdict.runLimit.used, limit: verdict.runLimit.limit, ...(verdict.runLimit.scope ? { scope: verdict.runLimit.scope } : {}) } }) : null;
     try {
       const before = this.row("SELECT code, wait_reason, detail_json, overdue_at FROM member_delivery_verdicts WHERE member_id = ?", memberId);
       if (before && before.code === verdict.code && before.wait_reason === wait && (before.detail_json ?? null) === detail) return;
@@ -1750,6 +1814,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
     // L: 판정 표는 openDb 가 만든다. 이주 도중의 DB 를 바로 넘겨받은 경우에도 쓸 수 있게 없으면 여기서 만든다(있으면 쓰지 않는다).
     this.verdictsReady = ensureDeliveryVerdicts(db);
+    // 0.3.0: 작업본 기록 표도 같다(openDb 가 만든다). 만들지 못하는 DB(읽기 전용)면 팀원 응답은 작업본 칸 없이 읽는다.
+    this.worktreesReady = (() => {
+      try { if (!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'member_worktrees'").get()) ensureWorktreeSchema(db); return true; }
+      catch { return !!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'member_worktrees'").get(); }
+    })();
+    this.memberSelect = this.worktreesReady ? MEMBER_SELECT : MEMBER_SELECT.replace(MEMBER_WORKTREE_COLUMN, "NULL AS worktree_json");
     // Z(0.2.6): 대표 글을 실시간으로 낼 때마다 그때의 답 상태를 적는다. 같은 값은 flushReplies 가 다시 내지 않는다.
     (bus as Partial<Bus>).subscribe?.((event) => {
       if (event.type === "message" && event.message.mine) Store.remember(this.replySeen, event.message.id, JSON.stringify(event.message.reply ?? null));
@@ -1881,6 +1951,153 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     this.afterCommit(() => {
       const project = this.getProject(projectId);
       if (project) this.bus.emit({ type: "project", project });
+    });
+  }
+
+  // ---- 0.3.0 팀장별 작업본(설정·기록). git 은 server/worktrees.ts, 흐름은 server/flows/worktree.ts 가 맡는다 ----
+  /**
+   * 이 서버가 그 프로젝트의 저장소에 쓸 수 있는가(Project.worktrees.writable). Orchestrator 가 server/worktrees.ts 의 writesAllowed 로 갈아 끼운다.
+   * 맨 저장소(시험·도구)는 늘 거짓이다.
+   */
+  worktreeWritable: (projectId: string) => boolean = () => false;
+
+  /** 이 프로젝트의 작업본 설정. 고른 적이 없으면 DEFAULT_WORKTREE_MODE. 본사(HQ)는 늘 꺼짐이다. 모르는 값은 기본으로 읽는다. */
+  getWorktreeMode(projectId: string): WorktreeModeSetting {
+    const saved = this.worktreeModeMap()[projectId] ?? {};
+    const hq = this.row("SELECT is_hq FROM projects WHERE id = ?", projectId)?.is_hq;
+    const int = (value: unknown, min: number, max: number, fallback: number) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max ? value as number : fallback;
+    return {
+      enabled: saved.enabled === true && !hq,
+      base: typeof saved.base === "string" ? saved.base : "",
+      pmMayMerge: saved.pmMayMerge === true,
+      maxActive: int(saved.maxActive, 1, 4, DEFAULT_WORKTREE_MODE.maxActive),
+      maxWorktrees: int(saved.maxWorktrees, 1, 8, DEFAULT_WORKTREE_MODE.maxWorktrees),
+    };
+  }
+
+  /** 켜짐(§2 세 가지 기준 1): 새 작업본을 만든다. */
+  worktreeModeOn(projectId: string): boolean {
+    return this.getWorktreeMode(projectId).enabled;
+  }
+
+  /** 쓰는 중(§2 기준 2) = 켜짐 또는 살아 있는 작업본 기록(active|removing|removed|closing|kept)이 있음. */
+  worktreeInUse(projectId: string): boolean {
+    return this.worktreeModeOn(projectId) || this.liveWorktreeCount(projectId) > 0;
+  }
+
+  /**
+   * 작업본 설정을 그대로 저장한다(검사는 Orchestrator.setWorktreeMode 가 한다). 값이 바뀌면 그 프로젝트(Project.worktrees)를 화면에 다시 알린다.
+   */
+  setWorktreeMode(projectId: string, next: WorktreeModeSetting): WorktreeModeSetting {
+    return this.transaction(() => {
+      this.requireProject(projectId);
+      const map = this.worktreeModeMap();
+      map[projectId] = { ...next };
+      this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", WORKTREE_MODE_KEY, JSON.stringify(map));
+      this.emitProject(projectId);
+      return this.getWorktreeMode(projectId);
+    });
+  }
+
+  private worktreeModeMap(): Record<string, Partial<WorktreeModeSetting>> {
+    const row = this.row("SELECT value FROM settings WHERE key = ?", WORKTREE_MODE_KEY);
+    try {
+      const value = row ? JSON.parse(row.value) : null;
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  }
+
+  /** Project.worktrees: 쓰는 중인 프로젝트에만. */
+  private projectWorktrees(projectId: string): ProjectWorktrees | null {
+    if (!this.worktreeInUse(projectId)) return null;
+    const mode = this.getWorktreeMode(projectId);
+    let writable = false;
+    try { writable = this.worktreeWritable(projectId); } catch { writable = false; }
+    return { enabled: mode.enabled, base: mode.base, pmMayMerge: mode.pmMayMerge, maxActive: mode.maxActive, maxWorktrees: mode.maxWorktrees, writable };
+  }
+
+  createWorktree(input: NewWorktree): WorktreeRecord {
+    return this.transaction(() => {
+      const at = Date.now();
+      this.run(`INSERT INTO member_worktrees (id, project_id, member_id, member_name, handle, dir, path, branch, base_ref, base_sha, state, setup_json, last_active_at, archive_ref, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, input.id, input.projectId, input.memberId, input.memberName, input.handle, input.dir, input.path, input.branch,
+        input.baseRef, input.baseSha, input.state, input.setup ? JSON.stringify(input.setup) : null, input.lastActiveAt ?? null, input.archiveRef ?? null, at, at);
+      if (input.memberId) this.emitMember(input.memberId);
+      this.emitProject(input.projectId);
+      return this.getWorktree(input.id)!;
+    });
+  }
+
+  getWorktree(id: string): WorktreeRecord | null {
+    if (!this.worktreesReady) return null;
+    const r = this.row("SELECT * FROM member_worktrees WHERE id = ?", id);
+    return r ? toWorktree(r) : null;
+  }
+
+  /** 그 팀장이 지금 쓰는 작업본(active|removing|removed). 없으면 null(공용 팀장·총괄·비서·꺼진 프로젝트). */
+  getWorktreeForMember(memberId: string): WorktreeRecord | null {
+    if (!this.worktreesReady) return null;
+    const r = this.row("SELECT * FROM member_worktrees WHERE member_id = ? AND state IN ('active','removing','removed') ORDER BY created_at DESC LIMIT 1", memberId);
+    return r ? toWorktree(r) : null;
+  }
+
+  /** 그 프로젝트의 기록(만든 순서). states 를 주면 그 상태만. */
+  listWorktrees(projectId: string, states?: readonly WorktreeState[]): WorktreeRecord[] {
+    if (!this.worktreesReady) return [];
+    const rows = states?.length
+      ? this.rows(`SELECT * FROM member_worktrees WHERE project_id = ? AND state IN (${states.map(() => "?").join(",")}) ORDER BY created_at, rowid`, projectId, ...states)
+      : this.rows("SELECT * FROM member_worktrees WHERE project_id = ? ORDER BY created_at, rowid", projectId);
+    return rows.map(toWorktree);
+  }
+
+  /** 모든 프로젝트의 기록(만든 순서). states 를 주면 그 상태만. */
+  listAllWorktrees(states?: readonly WorktreeState[]): WorktreeRecord[] {
+    if (!this.worktreesReady) return [];
+    const rows = states?.length
+      ? this.rows(`SELECT * FROM member_worktrees WHERE state IN (${states.map(() => "?").join(",")}) ORDER BY created_at, rowid`, ...states)
+      : this.rows("SELECT * FROM member_worktrees ORDER BY created_at, rowid");
+    return rows.map(toWorktree);
+  }
+
+  /** 살아 있는 기록(active|removing|removed|closing|kept) 수. */
+  liveWorktreeCount(projectId: string): number {
+    if (!this.worktreesReady) return 0;
+    return this.row(`SELECT COUNT(*) AS n FROM member_worktrees WHERE project_id = ? AND state IN ${LIVE_WORKTREE_SQL}`, projectId)?.n ?? 0;
+  }
+
+  /** 칸을 고친다. updated_at 은 늘 지금으로. 그 팀장·프로젝트를 화면에 다시 알린다. */
+  patchWorktree(id: string, patch: WorktreePatch): WorktreeRecord {
+    return this.transaction(() => {
+      const before = this.getWorktree(id);
+      if (!before) throw new ApiError(404, "작업본 기록을 찾을 수 없습니다", "worktree_not_found");
+      const sets: string[] = [], values: SQLQueryBindings[] = [];
+      for (const [key, column] of Object.entries(WORKTREE_COLUMNS) as [keyof WorktreePatch, string][]) {
+        if (!(key in patch)) continue;
+        const value = patch[key];
+        sets.push(`${column} = ?`);
+        values.push(key === "setup" ? (value ? JSON.stringify(value) : null) : key === "ffPending" ? (value ? 1 : 0) : (value as SQLQueryBindings) ?? null);
+      }
+      sets.push("updated_at = ?");
+      values.push(Date.now());
+      this.run(`UPDATE member_worktrees SET ${sets.join(", ")} WHERE id = ?`, ...values, id);
+      const after = this.getWorktree(id)!;
+      for (const memberId of new Set([before.memberId, after.memberId])) if (memberId && this.row("SELECT 1 FROM members WHERE id = ?", memberId)) this.emitMember(memberId);
+      if (before.state !== after.state) this.emitProject(after.projectId);
+      return after;
+    });
+  }
+
+  /**
+   * 닫기(closeMember) 거래 안에서 부른다(W2): active → closing, removed → gone(폴더·브랜치가 이미 없다), removing → 그대로(지우는 쪽이 끝에
+   * 팀장이 없음을 보고 gone 으로 적는다). member_id 는 남긴다. 기록이 없으면 null.
+   */
+  markWorktreeClosing(memberId: string): WorktreeRecord | null {
+    return this.transaction(() => {
+      const wt = this.getWorktreeForMember(memberId);
+      if (!wt) return null;
+      if (wt.state === "active") return this.patchWorktree(wt.id, { state: "closing" });
+      if (wt.state === "removed") return this.patchWorktree(wt.id, { state: "gone", removedAt: wt.removedAt ?? Date.now() });
+      return wt;
     });
   }
 
@@ -2227,7 +2444,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   private projectFrom(r: Row): Project {
     const secretary = this.projectSecretary(r.id);
-    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}) };
+    const worktrees = this.projectWorktrees(r.id);
+    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}) };
   }
 
   /**
@@ -2567,7 +2785,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   // ---- 직원 ----
   getMember(id: string): Member | null {
     return this.deliveryReadMemo(`member:${id}`, () => {
-      const r = this.row(`${MEMBER_SELECT} WHERE m.id = ?`, id);
+      const r = this.row(`${this.memberSelect} WHERE m.id = ?`, id);
       return r ? toMember(r) : null;
     });
   }
@@ -2581,7 +2799,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** MCP 인증용. 없으면 null. */
   getMemberByToken(token: string): Member | null {
     if (!token) return null;
-    const r = this.row(`${MEMBER_SELECT} WHERE m.token = ?`, token);
+    const r = this.row(`${this.memberSelect} WHERE m.token = ?`, token);
     return r ? toMember(r) : null;
   }
 
@@ -2593,33 +2811,33 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   listMembers(projectId: string): Member[] {
-    return this.rows(`${MEMBER_SELECT} WHERE m.project_id = ? ORDER BY m.created_at, m.rowid`, projectId).map(toMember);
+    return this.rows(`${this.memberSelect} WHERE m.project_id = ? ORDER BY m.created_at, m.rowid`, projectId).map(toMember);
   }
 
   listAllMembers(): Member[] {
-    return this.rows(`${MEMBER_SELECT} ORDER BY m.created_at, m.rowid`).map(toMember);
+    return this.rows(`${this.memberSelect} ORDER BY m.created_at, m.rowid`).map(toMember);
   }
 
   getMemberByHandle(projectId: string, handle: string): Member | null {
-    const r = this.row(`${MEMBER_SELECT} WHERE m.project_id = ? AND m.handle = ?`, projectId, handle);
+    const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.handle = ?`, projectId, handle);
     return r ? toMember(r) : null;
   }
 
   /** 핸들 또는 화면 이름으로 찾는다. 같은 프로젝트 안에서만. */
   findMember(projectId: string, handleOrName: string): Member | null {
-    const r = this.row(`${MEMBER_SELECT} WHERE m.project_id = ? AND (m.handle = ? OR m.name = ?) ORDER BY m.handle = ? DESC`, projectId, handleOrName, handleOrName, handleOrName);
+    const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND (m.handle = ? OR m.name = ?) ORDER BY m.handle = ? DESC`, projectId, handleOrName, handleOrName, handleOrName);
     return r ? toMember(r) : null;
   }
 
   /** 프로젝트의 총괄(본사는 root). 0.3.0 비서 모드에서는 PM 이다(비서는 kind secretary 라 여기서 빠진다). */
   getConductor(projectId: string): Member | null {
-    const r = this.row(`${MEMBER_SELECT} WHERE m.project_id = ? AND m.kind IN ('root','conductor') ORDER BY m.created_at LIMIT 1`, projectId);
+    const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.kind IN ('root','conductor') ORDER BY m.created_at LIMIT 1`, projectId);
     return r ? toMember(r) : null;
   }
 
   /** 0.3.0: 프로젝트의 비서(kind secretary). 모드를 끄면 잠들 뿐 명부에 남는다(닫지 않는다). */
   getSecretary(projectId: string): Member | null {
-    const r = this.row(`${MEMBER_SELECT} WHERE m.project_id = ? AND m.kind = 'secretary' ORDER BY m.created_at LIMIT 1`, projectId);
+    const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.kind = 'secretary' ORDER BY m.created_at LIMIT 1`, projectId);
     return r ? toMember(r) : null;
   }
 
@@ -2682,6 +2900,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.transaction(() => {
       const before = this.requireMember(id);
       checkMemberText(patch.name, patch.role, before.kind);
+      // 0.3.0(W6): 작업본 팀장의 작업 폴더는 고정이다(세션 이어 열기·터미널 소유권·대화 기록이 cwd 에 묶여 있다).
+      if (patch.cwd !== undefined && patch.cwd !== before.cwd && before.worktree) throw new ApiError(409, ERROR_CODES.worktree_cwd_locked.ko, "worktree_cwd_locked");
       // 배운 창 크기는 그 세션·CLI 의 것이다. 세션이나 CLI 가 바뀌면 다음 턴 끝에 다시 배운다.
       const sessionChanged = (patch.sessionId !== undefined && patch.sessionId !== before.sessionId) || (patch.cli !== undefined && patch.cli !== before.cli);
       if (sessionChanged && patch.contextWindow === undefined) patch = { ...patch, contextWindow: null, contextWindowSource: null };
@@ -5174,7 +5394,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const batch = Math.max(1, Math.floor(options.batch ?? 500));
     const clock = options.clock ?? (() => performance.now());
     const started = clock(), budgetMs = options.budgetMs ?? 250;
-    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, complete: true };
+    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, worktrees: 0, complete: true };
     const steps: [keyof Omit<RecordPruneResult, "complete">, string, SQLQueryBindings[]][] = [
       // 복구 기록이 기한 안에 바뀐 전달(다시 확인·대표 판단)이 든 봉투도 아직 끝난 지 오래된 것이 아니다.
       ["wireTexts", `UPDATE delivery_dispatches SET wire_text = '' WHERE rowid IN (
@@ -5222,9 +5442,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.0(S5): 비서에게 보낸 소식 창(항목은 CASCADE). 열린 창은 두지 않는다(모드를 다시 켜면 나간다). 표가 없는 DB 는 건너뛴다(아래).
       ["digests", `DELETE FROM owner_digests WHERE rowid IN (
         SELECT rowid FROM owner_digests WHERE state = 'sent' AND sent_at < ? ORDER BY sent_at LIMIT ?)`, [recordCutoff]],
+      // 0.3.0: 정리가 끝난 작업본 기록(gone·archived). 이 표의 시각은 ms 정수라 기한도 ms 로 견준다.
+      ["worktrees", `DELETE FROM member_worktrees WHERE rowid IN (
+        SELECT rowid FROM member_worktrees WHERE state IN ('gone','archived') AND updated_at < ? ORDER BY updated_at LIMIT ?)`, [now - recordMs]],
     ];
     for (const [key, sql, params] of steps) {
       if (key === "digests" && !secretaryBook(this).available()) continue;
+      if (key === "worktrees" && !this.worktreesReady) continue;
       const statement = this.db.query(sql);
       for (;;) {
         if (clock() - started > budgetMs) { result.complete = false; return result; }
@@ -5397,5 +5621,7 @@ export interface RecordPruneResult {
   recoveryOperations: number;
   /** 0.3.0: 지운 비서 소식 기록 줄 수(보낸 지 recordMs 지난 창과, CASCADE 로 함께 지워진 그 항목). */
   digests: number;
+  /** 0.3.0: 지운 작업본 기록(gone·archived 가 된 지 recordMs 지난 것). */
+  worktrees: number;
   complete: boolean;
 }

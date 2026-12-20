@@ -11,6 +11,7 @@ import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { checkAssignRequest, linkAssignment, noteTeamReport, unresolvedReportLine } from "./secretary.ts";
+import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
 export interface AssignInput {
   text: string;
@@ -559,6 +560,9 @@ export class MemberFlows {
       if (previous.projectId !== member.projectId || previous.memberId !== member.id || previous.mine) throw new ApiError(400, "자신이 작성한 보고만 정정할 수 있습니다", "report_not_own");
     }
     const conductor = member.kind === "worker" ? this.store.getConductor(member.projectId) : null;
+    // 0.3.0(W10): 작업본 팀장의 '완료' 보고면 거래 전에 브랜치 끝(done_head)과 요약(앞섬·미커밋)을 구한다(각 상한 3초). 공용 팀장·꺼진 프로젝트는 null(지금 그대로).
+    const worktrees = (this.port.host as Partial<Orchestrator> | undefined)?.worktrees;
+    const done = input.kind === "완료" && worktrees ? await doneSnapshot(worktrees, this.store, member) : null;
     let systemInstruction: string | undefined;
     const { value: message, deliveries } = this.store.withDeliveryIntents(() => this.store.createMessage({
       projectId: member.projectId, memberId: member.id, who: member.name, kind: input.kind,
@@ -576,7 +580,15 @@ export class MemberFlows {
       // 0.3.0(S4): 비서 요청에 이어진 지시를 받은 턴의 완료·막힘 보고를 요청에 적는다(막힘이면 비서에게 급한 소식). 모드가 꺼졌으면 아무것도 하지 않는다.
       // 그 턴에 다른 일이 함께 있어 어느 요청의 보고인지 정하지 못했으면 PM 에게 가는 보고 글에 그 안내를 붙인다(PM 이 owner_notify 로 정한다).
       const { unresolved } = noteTeamReport(this.store, member, message);
-      const report = this.reportText(message) + (unresolved.length ? `\n${unresolvedReportLine(unresolved)}` : "");
+      // 0.3.0(W10): 완료 보고의 done_head·last_* 를 적고, PM 에게 가는 보고 끝에 서버 줄, 커밋 안 한 변경이 있으면 post 응답에 안내(결재 안내와 이어 붙인다).
+      let serverLine: string | null = null;
+      if (done) {
+        recordDone(this.store, done, Date.now());
+        serverLine = doneReportLine(this.store, done);
+        const uncommitted = doneUncommittedNote(this.store, done);
+        if (uncommitted) systemInstruction = [systemInstruction, formatSystem(uncommitted)].filter(Boolean).join("\n");
+      }
+      const report = this.reportText(message) + (unresolved.length ? `\n${unresolvedReportLine(unresolved)}` : "") + (serverLine ? `\n${serverLine}` : "");
       return conductor && conductor.id !== member.id ? [{ projectId: member.projectId, memberId: conductor.id, kind: "report", text: report, wake: WAKE_POST_KINDS.has(input.kind), refType: "message", refId: message.id }] : [];
     });
     rt.posted = true;

@@ -7,11 +7,14 @@ struct APIError: LocalizedError, Sendable {
     let code: String?
     /// 넓은 옛 코드(TERMINAL_REFUSED 등) 아래의 좁은 사유 코드. 옛 서버는 싣지 않는다(그때는 문장으로 가른다, ServerCode).
     let reason: String?
-    init(status: Int, message: String, code: String? = nil, reason: String? = nil) {
+    /// 0.3.0: 오류 응답의 JSON 몸(64KB 까지). 거절 글과 함께 칸을 싣는 응답(작업본 보관의 409 worktree_ignored_changes)에서만 읽는다.
+    let body: Data?
+    init(status: Int, message: String, code: String? = nil, reason: String? = nil, body: Data? = nil) {
         self.status = status
         self.message = message
         self.code = code
         self.reason = reason
+        self.body = body
     }
     /// 화면에 보일 문장. 한국어 화면은 서버 문장 그대로, 영어 화면은 코드의 영어 문장(대표 문장과 같을 때만, ServerErrorDisplay).
     /// 판정은 이 값이 아니라 `message`·`code`·`reason` 으로 한다.
@@ -236,7 +239,8 @@ actor APIClient {
         guard (200..<300).contains(http.statusCode) else {
             let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let message = object?["error"] as? String ?? object?["message"] as? String ?? "Request failed (\(http.statusCode))."
-            throw APIError(status: http.statusCode, message: message, code: object?["code"] as? String, reason: object?["reason"] as? String)
+            throw APIError(status: http.statusCode, message: message, code: object?["code"] as? String, reason: object?["reason"] as? String,
+                           body: object != nil && data.count <= 64 * 1024 ? data : nil)
         }
         return (data, http)
     }

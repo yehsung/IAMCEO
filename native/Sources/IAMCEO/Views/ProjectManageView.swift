@@ -95,6 +95,17 @@ struct ProjectManageView: View {
     /// 0.3.0 비서 모드. 불러온 값(base)과 고친 값. 옛 서버·본사·샘플이면 둘 다 nil 이다(줄이 없다).
     @State private var secretaryBase: SecretaryModeSetting?
     @State private var secretary: SecretaryModeSetting?
+    /// 0.3.0 팀장별 작업본. 불러온 값(base)과 고친 값. 서버가 모르면(capabilities.worktrees 없음)·본사·샘플이면 둘 다 nil 이다(줄이 없다).
+    @State private var worktreeBase: WorktreeChoice?
+    @State private var worktree: WorktreeChoice?
+    /// Project.worktrees(쓰는 중일 때만 온다: 켜짐, 또는 끈 뒤 남은 작업본이 있음). 있으면 작업본 목록도 보인다.
+    @State private var worktreeInfo: ProjectWorktrees?
+    /// 켤 때 서버가 준 경고(막지 않는다). 저장 뒤 스위치 아래 작은 글로 보인다.
+    @State private var worktreeWarnings: [WorktreeWarning] = []
+    /// 작업본 설정을 저장할 때마다 올려 작업본 목록을 다시 읽게 한다.
+    @State private var worktreeListRevision = 0
+    /// 작업본 목록(A3)의 상태와 보관하고 치우기.
+    @State private var worktreeList = WorktreeListModel()
     @FocusState private var nameFocused: Bool
     @FocusState private var cwdFocused: Bool
 
@@ -255,6 +266,17 @@ struct ProjectManageView: View {
                 }
                 // 0.3.0: 비서 모드(켜기와 비서가 쓸 AI). 옛 서버·본사·샘플이면 줄이 없다.
                 if secretary != nil { secretaryField }
+                // 0.3.0: 팀장별 작업본(켜기와 'PM 이 알아서 반영')과 작업본 목록. 옛 서버·본사·샘플이면 줄이 없다.
+                if worktree != nil {
+                    // 목록은 쓰는 중인 프로젝트(Project.worktrees 가 있음)에서만 읽는다. 늘 보이는 이 줄에서 읽어, 목록이 비어도 저장 뒤 다시 읽는다.
+                    worktreeField.task(id: "\(worktreeInfo != nil)-\(worktreeListRevision)") {
+                        await worktreeList.load(worktreeInfo != nil ? store.api : nil, projectID: selection.projectID)
+                    }
+                }
+                if worktree != nil, worktreeInfo != nil {
+                    WorktreeListSection(model: worktreeList, projectID: selection.projectID, members: snapshot?.members ?? [],
+                                        canAct: editable && !succeeded, writable: worktreeWritable)
+                }
                 // 0.2.13: 대화로 남긴 상시 규칙(몇 개인지와 보기). 옛 서버면 줄이 없다.
                 if !store.isDemo { ProjectRulesField(projectID: selection.projectID) }
                 if tools != nil { memberToolsField }
@@ -307,6 +329,38 @@ struct ProjectManageView: View {
                 }
             }
         }
+    }
+
+    /// 0.3.0 팀장별 작업본: 새로 띄우는 팀장부터 프로젝트 안 .worktrees/ 의 자기 작업본에서 일한다. 저장하면 서버가 저장소를 검사하고 켠다.
+    private var worktreeField: some View {
+        WorktreeModeField(choice: Binding(get: { worktree ?? WorktreeChoice() }, set: { worktree = $0 }),
+                          loaded: worktreeBase ?? WorktreeChoice(), info: worktreeInfo,
+                          pm: secretary?.enabled ?? (project?.secretaryMode != nil),
+                          writable: worktreeWritable, warnings: worktreeWarnings)
+    }
+
+    /// 이 서버가 작업본 설정·치우기를 받는가(§12-2). 아니면 스위치와 '보관하고 치우기'가 회색이다.
+    private var worktreeWritable: Bool {
+        WorktreeText.writable(worktreeInfo, refused: store.worktreeWritesRefused || worktreeList.writesRefused)
+    }
+
+    /// 바꾼 것이 있을 때만 보낸다(바뀐 칸만 싣는다). 같은 값을 다시 보내도 결과가 같아 응답을 잃었을 때 다시 눌러도 된다.
+    /// 성공이면 nil, 실패면 서버가 준 까닭(git 저장소가 아님·쓰기 서버가 아님 등, 없으면 빈 글)이다.
+    private func saveWorktrees() async -> String? {
+        guard let worktree, let worktreeBase, worktree != worktreeBase else { return nil }
+        guard let api = store.api else { return "" }
+        do {
+            let result = try await api.setWorktreeMode(projectID: selection.projectID, mode: worktree.request(from: worktreeBase))
+            let saved = WorktreeChoice(result.mode)
+            self.worktreeBase = saved; self.worktree = saved
+            worktreeInfo = result.project.worktrees; worktreeWarnings = result.warnings
+            worktreeListRevision &+= 1
+            return nil
+        } catch let failure as APIError where failure.status != 0 {
+            // 라이브 홈이 아닌 서버(시험 서버): 이 연결에서는 스위치를 회색으로 두고 고친 값을 되돌린다.
+            if failure.code == "worktree_writes_disabled" { store.worktreeWritesRefused = true; self.worktree = worktreeBase }
+            return friendlyError(failure.message, code: failure.code)
+        } catch { return "" }
     }
 
     /// 바꾼 것이 있을 때만 보낸다. 같은 값을 다시 보내도 결과가 같아 응답을 잃었을 때 다시 눌러도 된다.
@@ -455,6 +509,12 @@ struct ProjectManageView: View {
             guard !Task.isCancelled, namespace == store.writeNamespace, result.project.id == selection.projectID else { return }
             snapshot = result; name = result.project.name; cwd = result.project.cwd; loaded = true
             toolsBase = result.project.memberTools; tools = result.project.memberTools
+            // 0.3.0: 팀장별 작업본(서버가 알 때만, 본사는 켤 수 없다). 상태는 Project.worktrees 하나로 안다(켠 적 없으면 칸이 없어 꺼짐).
+            worktreeWarnings = []
+            if store.serverWorktrees, !result.project.isHq {
+                let choice = WorktreeChoice(result.project.worktrees)
+                worktreeBase = choice; worktree = choice; worktreeInfo = result.project.worktrees
+            } else { worktreeBase = nil; worktree = nil; worktreeInfo = nil }
             // 0.3.0: 비서 모드는 꺼졌어도 고른 AI 가 있어 따로 읽는다(서버가 알 때만, 본사는 켤 수 없다). 읽지 못하면 줄을 두지 않는다.
             secretaryBase = nil; secretary = nil
             if store.serverSecretaryMode, !result.project.isHq, let mode = try? await api.secretaryMode(projectID: selection.projectID) {
@@ -491,6 +551,13 @@ struct ProjectManageView: View {
                 error = [String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), failure]
                     .filter { !$0.isEmpty }.joined(separator: " "); return
             }
+            if selection.mode == .settings, let failure = await saveWorktrees() {
+                guard namespace == store.writeNamespace else { return }
+                error = [String(localized: "이름·폴더는 저장했지만 팀장별 작업본 설정은 바꾸지 못했습니다."), failure]
+                    .filter { !$0.isEmpty }.joined(separator: " "); return
+            }
+            // 0.3.0: 켤 때 서버가 준 경고는 스위치 아래에서 읽게 창을 둔다(단추가 '닫기'로 바뀐다).
+            if selection.mode == .settings, !worktreeWarnings.isEmpty { succeeded = true; return }
             if selection.mode == .archive {
                 if selected { router.resetForProjectChange(); router.go(.home) }
                 dismiss()

@@ -37,7 +37,12 @@ struct HomeView: View {
     @State private var todoError: String?
     @State private var lastTodoShift = Date.distantPast
     /// 0.3.0 '메인 컴퓨터' 카드(HostStatusCard). 프로젝트와 상관없는 서버 Mac 의 값이라 프로젝트를 바꿔도 그대로 둔다.
-    @State private var host = HostStatusPanel()
+    @State private var host: HostStatusPanel
+
+    /// `host` 는 시험이 기다림을 손으로 넘기는 패널을 넣을 때만 준다.
+    init(host: HostStatusPanel? = nil) {
+        _host = State(initialValue: host ?? HostStatusPanel())
+    }
 
     /// The shared content column (`ceContentColumn`): 880 wide including the gutters, as the web .shell__column.
     private static let columnWidth: CGFloat = 880
@@ -145,7 +150,7 @@ struct HomeView: View {
         let turn = turnRows(attention)
         return ScrollView {
             VStack(alignment: .leading, spacing: CESpace.m) {
-                // 0.3.0: 서버가 hostStatus 를 알릴 때만 그린다(옛 서버·샘플이면 없다).
+                // 0.3.0: 서버가 hostStatus 를 알릴 때만 그린다(옛 서버·샘플이면 없다). 값이 오기 전에도 같은 높이의 자리를 그린다.
                 HostStatusCard(panel: host)
                 gateCard(state.project)
                 nowCard(state.project)
@@ -763,6 +768,7 @@ struct HomeView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityHint("결재함에서 답하기")
+        .layoutProbe("home.decision.\(decision.id)")
     }
 
     // MARK: 할 일 rows

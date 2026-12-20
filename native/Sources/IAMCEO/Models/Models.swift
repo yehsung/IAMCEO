@@ -43,6 +43,8 @@ struct Project: Codable, Sendable, Identifiable, Equatable {
     var memberTools: MemberTools? = nil
     /// 0.3.0 비서 모드. 서버는 켠 프로젝트에만 싣는다. 꺼졌거나 옛 서버면 nil 이라 대화 화면은 지금 그대로다.
     var secretary: ProjectSecretary? = nil
+    /// 0.3.0 팀장별 작업본. 서버는 쓰는 중인 프로젝트(켜짐, 또는 끈 뒤 남은 작업본이 있음)에만 싣는다. 없으면 화면은 지금 그대로다.
+    var worktrees: ProjectWorktrees? = nil
 }
 /// 0.3.0: 프로젝트의 비서 모드(서버 shared/types.ts ProjectSecretary). 켜면 대표 글은 비서가 받고, 총괄은 PM 이 되어 '팀 소식' 칸(Message.channel 'team')에 쓴다.
 struct ProjectSecretary: Codable, Sendable, Equatable {
@@ -125,6 +127,7 @@ extension Project {
         tidiedAt = try c.decodeIfPresent(String.self, forKey: ModelKey("tidiedAt"))
         memberTools = try? c.decodeIfPresent(MemberTools.self, forKey: ModelKey("memberTools"))
         secretary = c.lenient(ProjectSecretary.self, forKey: ModelKey("secretary"))
+        worktrees = c.lenient(ProjectWorktrees.self, forKey: ModelKey("worktrees"))
     }
 }
 
@@ -218,6 +221,8 @@ struct Member: Codable, Sendable, Identifiable, Equatable {
     /// Why the server thinks a blocked member is stuck ("trust_dialog_unrecognized", "start_not_ready"); nil from older
     /// servers. An unknown code is shown like no code at all.
     var blockedCode: String? = nil
+    /// 0.3.0: 작업본 팀장이면 그 작업본(브랜치·상태·앞섬·미커밋). 기록이 없는 팀장·옛 서버는 nil 이라 화면이 지금 그대로다.
+    var worktree: MemberWorktree? = nil
 }
 extension Member {
     /// 오류 줄을 화면 언어로 고를 때 쓰는 코드: 보류 코드(fenceCode)가 먼저, 없으면 정해진 문장의 코드(lastErrorCode, 0.2.6 Y).
@@ -267,6 +272,7 @@ extension Member {
         lifecycleState = c.lenient(MemberLifecycleState.self, forKey: ModelKey("lifecycleState"))
         lastActiveAt = try c.decodeIfPresent(String.self, forKey: ModelKey("lastActiveAt"))
         blockedCode = c.lenient(String.self, forKey: ModelKey("blockedCode"))
+        worktree = c.lenient(MemberWorktree.self, forKey: ModelKey("worktree"))
     }
 }
 
@@ -1416,7 +1422,21 @@ struct MemberLifecycleState: Codable, Sendable, Equatable {
     var updatedAt: String? = nil
 }
 
-struct DeliveryRunLimit: Codable, Sendable, Equatable { let used: Int; let limit: Int }
+struct DeliveryRunLimit: Codable, Sendable, Equatable {
+    let used: Int
+    let limit: Int
+    /// 0.3.0: "worktree" 면 프로젝트의 작업본 팀장 동시 상한이다. 옛 서버·작업본이 아닌 세션은 nil(지금의 '동시에 일하는 팀원' 글).
+    var scope: String? = nil
+}
+extension DeliveryRunLimit {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ModelKey.self)
+        used = try c.decode(Int.self, forKey: ModelKey("used"))
+        limit = try c.decode(Int.self, forKey: ModelKey("limit"))
+        // 모양이 어긋난 scope 는 없는 것으로 읽는다(대기 글은 지금 것으로 보인다).
+        scope = c.lenient(String.self, forKey: ModelKey("scope"))
+    }
+}
 struct MessageDeliveryInfo: Codable, Sendable, Equatable {
     let deliveryId: String
     let memberId: String

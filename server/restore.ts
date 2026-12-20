@@ -136,6 +136,14 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
       db.query(`UPDATE ${table} SET cwd = ? WHERE id = ?`).run(relocate(row.cwd), row.id);
     }
   }
+  // 0.3.0: 작업본 경로도 members.cwd 와 같은 규칙으로 옮긴다. 옮긴 작업본은 다음 기동 때 `git worktree repair <경로>` 로 git 쪽 연결을 고친다
+  // (server/flows/worktree.ts recoverOnStartup, 쓰기 서버만). 표가 없는 옛 백업은 건너뛴다.
+  if (db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'member_worktrees'").get()) {
+    for (const row of db.query<{ id: string; path: string }, []>("SELECT id,path FROM member_worktrees").all()) {
+      const moved = relocate(row.path);
+      if (moved !== row.path) db.query("UPDATE member_worktrees SET path = ? WHERE id = ?").run(moved, row.id);
+    }
+  }
   // The first manifest entry per source path, as Array.find picked it (a map instead of a scan per file).
   const bySource = new Map<string, BackupManifest["attachments"][number]>();
   for (const entry of manifest.attachments) if (!bySource.has(entry.sourcePath)) bySource.set(entry.sourcePath, entry);

@@ -47,7 +47,8 @@ import { serverIdentity } from "./server-identity.ts";
 import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from "./cli-version.ts";
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
 import { exportProjectZip, removeDeletedProjectFiles } from "./lifecycle/project-data.ts";
-import type { OwnerRequestList, ProjectDeleteResult, SecretaryModeResult } from "../shared/types.ts";
+import type { OwnerRequestList, ProjectDeleteResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult } from "../shared/types.ts";
+import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { secretaryBook } from "./secretary-book.ts";
 import { ACCESS_LOG_LIMITS, authenticate, DeviceKeys, principalKey, safeEqual, type AuthOutcome, type Principal } from "./devices.ts";
 import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAllResult, DeviceRevokeResult } from "../shared/types.ts";
@@ -1007,6 +1008,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         secretaryMode: true,
         // 0.3.0: '메인 컴퓨터' 상태(GET /api/host). 새 앱은 이 값이 있을 때만 홈에 그 카드를 그린다(옛 서버는 404).
         hostStatus: true,
+        // 0.3.0: 팀장별 작업본(PUT·GET /api/projects/:id/worktrees, Project.worktrees, Member.worktree, …/worktrees/:wid/archive).
+        worktrees: true,
       } };
       return Response.json(body);
     }),
@@ -1239,11 +1242,15 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     route("GET", "/api/projects/archived", () => Response.json(store.listArchivedProjects())),
     // B 묶음(설치 수명): 보관한 프로젝트 지우기와 프로젝트 내보내기. 내보내기의 '이 Mac 에서만' 판정은 startServer 의 경로 앞에서 한다.
-    route("DELETE", "/api/projects/:id", (_req, url, [id]) => {
+    route("DELETE", "/api/projects/:id", async (_req, url, [id]) => {
       strictQuery(url, []);
+      // 0.3.0(W12-5): IAMCEO 데이터를 지우기 전에 작업본을 정리한다(안전한 것만 지우고 나머지는 잠금만 풀어 보통 git 작업본으로 남긴다).
+      // 기록이 없거나 지울 수 없는 프로젝트(보관 안 됨·본사)면 아무것도 하지 않고 응답도 지금과 같다.
+      const before = store.requireProject(id!);
+      const worktrees = before.archived && !before.isHq && store.liveWorktreeCount(id!) > 0 && orch.beforeProjectDelete ? await orch.beforeProjectDelete(id!) : null;
       const deleted = store.deleteArchivedProject(id!);
       const removed = removeDeletedProjectFiles(config, deleted);
-      const body: ProjectDeleteResult = { id: deleted.project.id, deleted: true, removedAttachments: removed.attachments };
+      const body: ProjectDeleteResult = { id: deleted.project.id, deleted: true, removedAttachments: removed.attachments, ...(worktrees ? { worktrees } : {}) };
       return Response.json(body);
     }),
     route("GET", "/api/projects/:id/export", async (_req, url, [id]) => {
@@ -1302,6 +1309,36 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const body = await parseBody(req, z.strictObject({ enabled: z.boolean(), cli: z.enum(["claude", "codex", "gemini"]).optional() }));
       if (!orch.setSecretaryMode) throw new ApiError(501, "비서 모드를 지원하지 않습니다", "secretary_mode_unsupported");
       return Response.json(await orch.setSecretaryMode(id!, body));
+    }),
+    // ---- 0.3.0: 팀장별 작업본. 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 capabilities.worktrees 를 보고 그 줄을 숨긴다) ----
+    // 쓰기 서버(라이브 홈)가 아니면 PUT·보관은 worktree_writes_disabled. 목록은 읽기만이라 어느 서버에서나 된다.
+    route("GET", "/api/projects/:id/worktrees", async (_req, url, [id]) => {
+      strictQuery(url, []);
+      store.requireProject(id!);
+      if (!orch.worktreeList) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      return Response.json(await orch.worktreeList(id!) satisfies WorktreeListResult);
+    }),
+    route("PUT", "/api/projects/:id/worktrees", async (req, url, [id]) => {
+      strictQuery(url, []);
+      activeProject(id!);
+      const body = await parseBody(req, z.strictObject({
+        enabled: z.boolean(), base: z.string().max(200).optional(), pmMayMerge: z.boolean().optional(),
+        maxActive: z.number().int().min(1).max(4).optional(), maxWorktrees: z.number().int().min(1).max(8).optional(),
+      }));
+      if (!orch.setWorktreeMode) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      return Response.json(await orch.setWorktreeMode(id!, body) satisfies WorktreeModeResult);
+    }),
+    route("POST", "/api/projects/:id/worktrees/:wid/archive", async (req, url, [id, wid]) => {
+      strictQuery(url, []);
+      store.requireProject(id!);
+      const body = await parseBody(req, z.strictObject({ confirm: z.boolean().optional() }));
+      if (!orch.archiveWorktree) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      try { return Response.json(await orch.archiveWorktree(id!, wid!, body.confirm === true) satisfies WorktreeArchiveResult); }
+      catch (error) {
+        // 지워질 무시 파일·큰 파일이 있으면 그 이름을 몸에 함께 싣는다(앱이 보이고 한 번 더 확인한다).
+        if (error instanceof WorktreeArchiveRefused) return Response.json({ error: error.message, code: error.code, ...error.detail }, { status: 409 });
+        throw error;
+      }
     }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);
@@ -2070,7 +2107,9 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       // 0.2.11: 새 판이 있으면 그 CLI 줄에 '새 판 X'.
       cliUpdates: (() => { try { return ctx.cliUpdates?.list() ?? null; } catch { return null; } })(),
     }), devtoolsPending]);
-    const facts = { ...base, devtools };
+    // 0.3.0(W13): 작업본을 쓰는 프로젝트가 있을 때만 'worktrees' 항목이 붙는다(없으면 점검표는 지금과 같다).
+    const worktrees = ctx.orch.worktreeDoctor ? await ctx.orch.worktreeDoctor().catch(() => null) : null;
+    const facts = { ...base, devtools, ...(worktrees ? { worktrees } : {}) };
     return { facts, runtime };
   };
 

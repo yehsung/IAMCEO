@@ -172,6 +172,13 @@ extension AppStore {
             // 0.3.0: 비서 모드를 아는 서버. 옛 서버면 프로젝트 설정 창에 그 줄이 없다.
             let secretaryMode = capabilities.capabilities?.secretaryMode == true
             if serverSecretaryMode != secretaryMode { serverSecretaryMode = secretaryMode }
+            // 0.3.0: 팀장별 작업본을 아는 서버. 옛 서버면 프로젝트 설정 창에 그 줄이 없다.
+            let worktrees = capabilities.capabilities?.worktrees == true
+            if serverWorktrees != worktrees { serverWorktrees = worktrees }
+            // 0.3.0: '메인 컴퓨터' 상태를 주는 서버. 홈 카드는 이 값을 읽는다(따로 조회하지 않는다). 옛 서버면 지난번 기억도 지운다.
+            let hostStatus = capabilities.capabilities?.hostStatus == true
+            if serverHostStatus != hostStatus { serverHostStatus = hostStatus }
+            if !hostStatus, rememberedHostStatus() != nil { forgetHostStatus() }
             await api.setWindowedState(capabilities.capabilities?.windowedState == true)
         } catch {
             guard epoch == generation, phase == foregroundGeneration else { return }

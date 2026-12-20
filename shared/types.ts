@@ -80,7 +80,131 @@ export interface Project {
    * 켜면 대표 글은 비서가 받고, 총괄은 PM 이 되어 '팀 소식' 칸(Message.channel 'team')에 쓴다.
    */
   secretary?: ProjectSecretary;
+  /**
+   * 0.3.0: 팀장별 작업본. 쓰는 중인 프로젝트(켜짐, 또는 끈 뒤에도 살아 있는 작업본 기록이 남음)에만 싣는다. 끈 뒤 기록이 남으면 enabled 는 false 로 실린다.
+   * 없으면(켠 적 없음·옛 서버) 앱은 지금 그대로 그린다.
+   */
+  worktrees?: ProjectWorktrees;
 }
+
+/** 0.3.0: Project.worktrees. writable 은 이 서버가 저장소에 쓸 수 있는가(라이브 홈의 서버만, server/worktrees.ts writesAllowed). */
+export interface ProjectWorktrees {
+  enabled: boolean;
+  base: string;
+  pmMayMerge: boolean;
+  maxActive: number;
+  maxWorktrees: number;
+  writable: boolean;
+}
+/** 0.3.0: settings 표의 worktreeMode 키(프로젝트 id 마다). 고른 적이 없으면 꺼짐·기준 브랜치 빈 글·maxActive 2·maxWorktrees 4. */
+export interface WorktreeModeSetting { enabled: boolean; base: string; pmMayMerge: boolean; maxActive: number; maxWorktrees: number }
+/** 0.3.0: PUT /api/projects/:id/worktrees 몸. maxActive 1~4, maxWorktrees 1~8. */
+export interface WorktreeModeReq { enabled: boolean; base?: string; pmMayMerge?: boolean; maxActive?: number; maxWorktrees?: number }
+/** 0.3.0: 켤 때 응답에 싣는 경고 한 줄(막지 않는다). code 는 server-text 의 worktree.warn_* 코드, text 는 보고 언어로 그린 글. */
+export interface WorktreeWarning { code: string; text: string }
+/** 0.3.0: PUT 응답. warnings 는 켤 때만 채운다(이미 켜져 있었거나 끄면 빈 목록). */
+export interface WorktreeModeResult { mode: WorktreeModeSetting; project: Project; warnings: WorktreeWarning[] }
+
+/**
+ * 0.3.0 작업본 기록의 상태. active 쓰는 중 · removing 지우는 중 · removed 폴더·브랜치만 치움(팀장 살아 있음, 깨우면 다시 만든다) ·
+ * closing 팀장 닫는 중 · kept 팀장 닫힘, 남김 · archived 보관 ref 를 남기고 치움 · gone 정리 끝. 살아 있는 기록 = active|removing|removed|closing|kept.
+ */
+export type WorktreeState = "active" | "removing" | "removed" | "closing" | "kept" | "archived" | "gone";
+export const LIVE_WORKTREE_STATES: readonly WorktreeState[] = ["active", "removing", "removed", "closing", "kept"];
+/** 무시 파일 지문(파일 단위): 상대 경로 → [크기, 수정 시각 ms]. 5000개를 넘으면 "uncountable"(셀 수 없음). */
+export type WorktreeFingerprint = Record<string, [number, number]> | "uncountable";
+/** 만들 때(또는 다시 만들 때) 준비한 결과(member_worktrees.setup_json). */
+export interface WorktreeSetup {
+  /** 복사한 무시 파일·폴더(프로젝트 기준 상대 경로). */
+  copied: string[];
+  /** 복제(clonefile)한 node_modules 폴더(상대 경로). */
+  cloned: string[];
+  /** 준비 직후 무시 파일 지문. 못 적었으면 null(그 작업본은 자동으로 지우지 않는다). */
+  fingerprint: WorktreeFingerprint | null;
+  /** 프로젝트의 CLAUDE.md 가 base 에서 추적 파일이었나(작업본 팀장의 claudeMdExcludes). */
+  trackedClaudeMd: boolean;
+  /** 준비 메모(R1 의 {{WT_SETUP}}, team_add 응답). 보고 언어로 그린 글. */
+  note: string;
+  /** 준비에 걸린 시간(ms). */
+  ms: number;
+}
+/** 0.3.0: member_worktrees 행 하나(서버 안). 시각은 모두 ms 정수다(ISO 와 섞지 않는다). */
+export interface WorktreeRecord {
+  id: string;
+  projectId: string;
+  /** 팀장 id. 닫힌 뒤에도 남는다(FK 없음). 기동 때 받아들인 기록은 null. */
+  memberId: string | null;
+  memberName: string;
+  handle: string;
+  /** .worktrees 아래 이름(보통 handle, 겹치면 -2…). */
+  dir: string;
+  path: string;
+  branch: string;
+  baseRef: string;
+  baseSha: string;
+  state: WorktreeState;
+  setup: WorktreeSetup | null;
+  lastAhead: number | null;
+  lastBehind: number | null;
+  lastDirty: number | null;
+  lastCheckedAt: number | null;
+  lastActiveAt: number | null;
+  lastBuildKb: number | null;
+  lastBuildAt: number | null;
+  doneHead: string | null;
+  ffPending: boolean;
+  mergeStartedAt: number | null;
+  mergeTarget: string | null;
+  mergedAt: number | null;
+  mergeCommit: string | null;
+  mergeBaseBefore: string | null;
+  archiveRef: string | null;
+  createdAt: number;
+  updatedAt: number;
+  removedAt: number | null;
+}
+/** 0.3.0: Member.worktree. 작업본 기록(active|removing|removed)이 있는 팀장에게만 싣는다. ahead·dirty 는 마지막으로 잰 값(모르면 null). */
+export interface MemberWorktree {
+  id: string;
+  branch: string;
+  base: string;
+  state: WorktreeState;
+  ahead: number | null;
+  dirty: number | null;
+  /** 산출물 자리(<프로젝트>/.worktrees/.out/<dir>). */
+  outDir: string;
+}
+/** 0.3.0: GET /api/projects/:id/worktrees 의 기록 한 줄. git 을 부르는 칸은 5초 상한, 넘으면 null. */
+export interface WorktreeListItem {
+  id: string;
+  memberId: string | null;
+  memberName: string;
+  handle: string;
+  path: string;
+  branch: string;
+  base: string;
+  state: WorktreeState;
+  ahead: number | null;
+  dirty: number | null;
+  buildKb: number | null;
+  /** 마지막 활동(ISO). 모르면 null. */
+  lastActiveAt: string | null;
+  /** 정리 뒤 남은 산출물 파일 수(산출물 폴더는 비었을 때만 지운다). 없으면 0. */
+  outFiles: number;
+}
+/** 0.3.0: IAMCEO 기록에 없는 git 작업본(읽기만, 서버는 건드리지 않는다). */
+export interface WorktreeForeign { path: string; branch: string | null; prunable: boolean; lockReason: string | null }
+/** 0.3.0: GET /api/projects/:id/worktrees 응답. eligible·reason 은 켜기 검사 결과(켤 수 없으면 오류 코드). */
+export interface WorktreeListResult {
+  worktrees: WorktreeListItem[];
+  others: WorktreeForeign[];
+  eligible: boolean;
+  reason: string | null;
+}
+/** 0.3.0: POST …/worktrees/:wid/archive 의 409 worktree_ignored_changes 몸에 함께 싣는 칸. */
+export interface WorktreeArchiveRefusal { ignored: string[]; largeFiles: string[]; outFiles: number }
+/** 0.3.0: POST …/worktrees/:wid/archive 의 답. archiveRef 는 보관 ref(조상이면 그 커밋 sha). */
+export interface WorktreeArchiveResult { id: string; state: WorktreeState; archiveRef: string | null; outFiles: number }
 
 /** 0.3.0: 프로젝트의 비서 모드(Project.secretary). PUT /api/projects/:id/secretary 로 바꾼다. */
 export interface ProjectSecretary {
@@ -317,6 +441,8 @@ export interface Member {
   executionState?: MemberExecutionState | null;
   lifecycleState?: MemberLifecycleState | null;
   contextState?: CoreContextState | null;
+  /** 0.3.0: 작업본 팀장이면 그 작업본(브랜치·상태·앞섬·미커밋·산출물 자리). 기록이 없으면 싣지 않는다(옛 앱·꺼진 프로젝트는 지금 그대로). */
+  worktree?: MemberWorktree;
 }
 
 /** 결재 답을 근거로 닫는 경우 후속 지시도 같은 검증된 답을 참조한다. */
@@ -567,7 +693,8 @@ export type DeliveryWaitReason = "next_turn" | "run_limit" | "member_busy" | "wa
 export interface DeliveryWaitInfo {
   waitReason: DeliveryWaitReason;
   waitingSince: string;
-  runLimit?: { used: number; limit: number };
+  /** 0.3.0: scope "worktree" 면 프로젝트의 작업본 팀장 동시 상한(W15)이다. 작업본 기록이 없는 세션에는 칸이 없다. */
+  runLimit?: { used: number; limit: number; scope?: "worktree" };
 }
 
 // ---- Z(0.2.6): 대표 글의 '답 상태'(채팅의 '답 쓰는 중' 표시) ----
@@ -646,7 +773,7 @@ export interface MemberDeliverySummary {
   reasons: { code: string; count: number; note: string }[];
   waitReason?: DeliveryWaitReason | null;
   waitingSince?: string | null;
-  runLimit?: { used: number; limit: number };
+  runLimit?: { used: number; limit: number; scope?: "worktree" };
   waitReasons?: (DeliveryWaitInfo & { count: number })[];
 }
 export interface MissingReportNotice {
@@ -933,7 +1060,16 @@ export interface DoneTodosPage extends DonePage<Todo> { revisions: Record<string
 /** 보관함 GET 전용 DTO. 늦은 manual 기록이 가능하므로 불변 DB snapshot은 아니다. */
 export interface ArchiveProjectState extends ProjectState { project: Project & { archived: true } }
 /** B 묶음: DELETE /api/projects/:id 의 답. 보관한 프로젝트만 지운다(아니면 409 project_not_archived). */
-export interface ProjectDeleteResult { id: string; deleted: true; removedAttachments: number }
+/** 0.3.0: 프로젝트 삭제 때 정리한 작업본(ProjectDeleteResult.worktrees). */
+export interface ProjectDeleteWorktrees { removed: number; left: number; note?: string }
+export interface ProjectDeleteResult {
+  id: string; deleted: true; removedAttachments: number;
+  /**
+   * 0.3.0: 작업본 기록이 있던 프로젝트만. 안전해 지운 작업본 수와, 지우지 않고 잠금만 풀어 보통 git 작업본으로 남긴 경로 수.
+   * note 는 남긴 것이 있을 때만: 보고 언어로 그린 안내(server-text worktree.delete_left).
+   */
+  worktrees?: ProjectDeleteWorktrees;
+}
 /** 일반 page와 같은 strict query 4개/정렬. 없는/활성 프로젝트는 404. */
 export type ArchiveMessagePage = MessagePage;
 
@@ -1139,6 +1275,11 @@ export const MANUAL_TOOLS = ["wait"] as const;
 export const SECRETARY_TOOLS = ["post", "board", "request", "requests", "rule", "decision_answer"] as const;
 /** 0.3.0 비서 모드(S8): 모드가 켜진 프로젝트의 총괄(PM)은 CONDUCTOR_TOOLS 에서 rule 을 빼고 이것을 더 받는다. */
 export const PM_TOOLS = ["owner_notify"] as const;
+/**
+ * 0.3.0 팀장별 작업본(W16): 작업본을 쓰는 중인 프로젝트(켜짐 또는 살아 있는 작업본 기록)의 총괄·PM 은 이것을 더 받는다(본판 반영).
+ * 쓰지 않는 프로젝트의 총괄은 받지 않는다(도구 목록이 지금 그대로다).
+ */
+export const WORKTREE_LEAD_TOOLS = ["team_merge"] as const;
 
 // ---- A: 점검·진단(B3·D8) ----
 /** 점검 항목 id. 고정 목록이다(묶음 사이 약속 1). 앱·명령줄·문서가 이 이름으로 항목을 가리킨다. */
@@ -1151,6 +1292,8 @@ export const DOCTOR_ROLES_CHECK_ID = "roles";
  * git 이나 gh 가 있거나, 알릴 차이·프로젝트가 있을 때만 고정 목록 뒤(`roles` 앞)에 붙는다. 옛 앱은 다른 항목처럼 글만 보인다.
  */
 export const DOCTOR_DEVTOOLS_CHECK_ID = "devtools";
+/** 0.3.0(W13): 팀장별 작업본을 쓰는 프로젝트가 있을 때만 붙는 항목. */
+export const DOCTOR_WORKTREES_CHECK_ID = "worktrees";
 /**
  * 0.2.13: 점검 줄의 단추(DoctorCheck.actions). 앱은 확인 창을 거친 뒤 부른다. 옛 앱은 모르는 칸이라 읽지 않는다.
  * - git_hooks_restore: POST /api/devtools/git-hooks {projectId} → GitHooksRestoreResult. reinstall 은 그 저장소의 훅 설치 도구 표식(.husky 등).

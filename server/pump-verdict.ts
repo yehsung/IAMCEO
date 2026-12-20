@@ -1,4 +1,5 @@
 import type { DeliveryWaitReason } from "../shared/types.ts";
+import type { ServerTextCode } from "../shared/server-text.ts";
 
 /**
  * E3: 전달 펌프(Orchestrator.pumpOnce) 한 번의 판정.
@@ -57,10 +58,16 @@ export const PUMP_VERDICTS = {
 
 export type PumpVerdictCode = keyof typeof PUMP_VERDICTS;
 
+/**
+ * 0.3.0(W15): run_limit 대기의 scope 별 글 코드(server-text, {used}/{limit}). 대기 사유 값(run_limit)은 그대로이고, 앱은 runLimit.scope 가 있으면
+ * 이 글로 그린다(옛 앱은 지금의 '동시에 일하는 팀장 수 상한'). scope 가 없으면 지금 글 그대로다.
+ */
+export const RUN_LIMIT_SCOPE_TEXTS = { worktree: "worktree.run_limit_wait" } as const satisfies Record<"worktree", ServerTextCode>;
+
 export interface PumpVerdict {
   code: PumpVerdictCode;
-  /** run_limit 일 때 판정한 순간의 전역 동시 턴 수와 상한. */
-  runLimit?: { used: number; limit: number };
+  /** run_limit 일 때 판정한 순간의 전역 동시 턴 수와 상한. 0.3.0(W15): 프로젝트의 작업본 팀장 동시 상한이면 scope "worktree"(그 프로젝트의 다른 작업본 팀장 수와 maxActive). */
+  runLimit?: { used: number; limit: number; scope?: "worktree" };
 }
 
 /** 저장된 판정 한 줄(member_delivery_verdicts). since 는 같은 판정이 이어진 시작 시각, overdueAt 은 정체 점검이 기한을 넘겼다고 적은 시각. */
@@ -69,7 +76,7 @@ export interface StoredPumpVerdict {
   code: string;
   waitReason: DeliveryWaitReason;
   since: string;
-  runLimit: { used: number; limit: number } | null;
+  runLimit: { used: number; limit: number; scope?: "worktree" } | null;
   overdueAt: string | null;
   updatedAt: string;
 }

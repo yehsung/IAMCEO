@@ -95,6 +95,9 @@ struct CapabilityFlags: Codable, Sendable {
     var secretaryMode: Bool? = nil
     /// 0.3.0: '메인 컴퓨터' 상태(GET /api/host)를 주는 서버. 옛 서버는 없다(그때 홈에 그 카드가 없다).
     var hostStatus: Bool? = nil
+    /// 0.3.0: 팀장별 작업본(GET·PUT /api/projects/:id/worktrees, Project.worktrees, Member.worktree)을 아는 서버. 옛 서버는 없다
+    /// (그때 프로젝트 설정 창에 작업본 줄이 없다).
+    var worktrees: Bool? = nil
 }
 
 /// Both legacy invalidations and v2 changes retain the original domain payload.

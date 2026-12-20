@@ -95,7 +95,8 @@ private struct DeliveryNoticeRow: View {
                         .ceLineHeight(13, 1.5)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let label = waitReasonLabel(item.waitReason, since: item.waitingSince, used: item.runLimit?.used, limit: item.runLimit?.limit) {
+                if let label = waitReasonLabel(item.waitReason, since: item.waitingSince, used: item.runLimit?.used, limit: item.runLimit?.limit,
+                                               scope: item.runLimit?.scope) {
                     Text(label).font(CEFont.meta).foregroundStyle(waitReasonTone(item.waitReason).color)
                 }
                 checkLine
@@ -204,14 +205,15 @@ struct DeliveryWaitReasonView: View {
         if let reasons = summary?.waitReasons, !reasons.isEmpty {
             ForEach(Array(reasons.enumerated()), id: \.offset) { _, reason in
                 if let label = waitReasonLabel(reason.waitReason, since: reason.waitingSince,
-                                              used: reason.runLimit?.used, limit: reason.runLimit?.limit) {
+                                              used: reason.runLimit?.used, limit: reason.runLimit?.limit, scope: reason.runLimit?.scope) {
                     Text(label + (reason.count > 1 ? String(localized: " · \(reason.count)건") : ""))
                         .font(CEFont.meta).foregroundStyle(waitReasonTone(reason.waitReason).color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } else if let summary, let label = waitReasonLabel(summary.waitReason, since: summary.waitingSince,
-                                                          used: summary.runLimit?.used, limit: summary.runLimit?.limit) {
+                                                          used: summary.runLimit?.used, limit: summary.runLimit?.limit,
+                                                          scope: summary.runLimit?.scope) {
             Text(label).font(CEFont.meta).foregroundStyle(waitReasonTone(summary.waitReason).color)
                 .fixedSize(horizontal: false, vertical: true)
         }

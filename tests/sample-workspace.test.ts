@@ -751,6 +751,7 @@ ${english}
  */
 function sampleCapabilities(response: { capabilities?: Record<string, unknown> }) {
   // 0.3.0: 샘플 서버는 '메인 컴퓨터' 상태(GET /api/host)도 주지 않는다. 샘플 모드의 홈에는 그 카드가 없다(값이 이 Mac 마다 달라 견본으로 두지 않는다).
-  const { windowedState: _windowed, archiveLite: _archiveLite, hostStatus: _hostStatus, ...capabilities } = response.capabilities ?? {};
+  // 0.3.0: 샘플 서버는 팀장별 작업본도 다루지 않는다(샘플 프로젝트는 git 저장소가 아니다).
+  const { windowedState: _windowed, archiveLite: _archiveLite, hostStatus: _hostStatus, worktrees: _worktrees, ...capabilities } = response.capabilities ?? {};
   return { ...response, capabilities };
 }

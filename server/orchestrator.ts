@@ -71,12 +71,12 @@ import type {
 import { CLI_INFO, CLI_PROVIDERS, memberConfig, staffConfig } from "../shared/types.ts";
 import type { Config } from "./config.ts";
 import { briefly, type AgentToolDef, type AgentToolResult, type AskWaitResult, type OrchestratorApi } from "./orchestrator-api.ts";
-import { josa, renderRole } from "./roles.ts";
+import { josa, renderRole, type RoleVars } from "./roles.ts";
 import { noteRulesAfterCompact, noteSecretaryModeChange, projectRules, takeRuleNotice } from "./project-rules.ts";
 import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
-import type { DeliveryRecoveryRequest, DeliveryRecoveryResult, MemberTools, MemberToolsReq } from "../shared/types.ts";
+import type { DeliveryRecoveryRequest, DeliveryRecoveryResult, MemberTools, MemberToolsReq, ProjectDeleteWorktrees, WorktreeArchiveResult, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeRecord } from "../shared/types.ts";
 import type { AgentOperationContext, ManualInboxBatch, ManualInboxAckRequest, ManualInboxAckResult, FreshSessionRequest, MemberConfigWriteResult, OperationReceipt, RevisionPrecondition, SettingsWriteResult, TerminalControlRequestV2, TodoDoneRequest, TodoWriteResult } from "../shared/operations.ts";
 import { coreContextMeasurement, observeCompactBoundary, type CompactBoundaryBaseline } from "./runner/core-context.ts";
 import { readJsonlRange, parseCodexSessionMeta, jsonObject } from "./runner/delivery-evidence.ts";
@@ -89,7 +89,7 @@ import { ToolPermissions, type GeminiEffectiveMode, type ToolPermissionPoll, typ
 import { exactSource, measureContext, pctOfWindow, validWindow } from "./runner/context.ts";
 import { mcpPluginIds } from "./claude-plugins.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, RunnerStartResult, RunnerTerminalIdentity, RunnerReattachResult, DeliveryRepair } from "./runner/types.ts";
-import { ApiError, type AppliedConfig, type ExecutionJournal, type NewDelivery, type Store } from "./store.ts";
+import { ApiError, type AppliedConfig, type ExecutionJournal, type NewDelivery, type Store, type WorktreeRole } from "./store.ts";
 import { clipUtf16, RESERVED_HANDLES } from "./text.ts";
 import { BoardHygiene } from "./board-hygiene.ts";
 import { gitBranch } from "./git-branch.ts";
@@ -102,8 +102,13 @@ import { noteDigest, secretaryBook } from "./secretary-book.ts";
 // 지시·보고·ask 의 입력 모양은 flows/member.ts 에 있다. 예전처럼 이 파일에서 가져가는 곳(agent-tools.ts·시험)을 위해 내보낸다.
 export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/member.ts";
 import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "./text.ts";
-import { mustRender, sinceParam, textRef, type ServerTextRef } from "../shared/server-text.ts";
+import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { SystemWatch } from "./system-watch.ts";
+import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
+import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
+import { newWorktreeId, WorktreeFlows, type CreatedWorktree, type WorktreeDoctorFacts } from "./flows/worktree.ts";
+import { worktreeRosterFields, type TeamMergeInput } from "./flows/worktree-merge.ts";
+import type { DiskFacts } from "./doctor.ts";
 import { probeDisk } from "./doctor.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
@@ -237,6 +242,12 @@ export interface OrchestratorDeps {
    * 운영 조립(createOrchestrator)만 만들고, 시험은 가짜 실행을 넣은 것을 넘긴다. 없으면 상태줄 기록의 한도 묶음만 본다.
    */
   geminiQuota?: GeminiQuotaReader | null;
+  /** 0.3.0 팀장별 작업본: git 실행기(시험은 느린 명령을 흉내 낸 것을 넘긴다). 없으면 서버 PATH 의 git. */
+  worktreeGit?: WorktreeGit;
+  /** 0.3.0: 저장 공간 읽기(작업본 15GiB 하한). 없으면 doctor.probeDisk. 시험은 넉넉한 값을 넘긴다. */
+  disk?: (path: string) => DiskFacts | null;
+  /** 0.3.0: 작업본 쓰기 허용 판정에 쓰는 환경(IAMCEO_WORKTREE_WRITES). 없으면 process.env. */
+  worktreeEnv?: NodeJS.ProcessEnv;
 }
 
 export interface NewMemberInput {
@@ -250,7 +261,15 @@ export interface NewMemberInput {
   firstInstruction?: string;
   userQuote?: string;
   parallel?: boolean;
+  /**
+   * 0.3.0 팀장별 작업본(W4): 켜진 프로젝트의 worker 는 생략하면 own(자기 작업본). shared 는 프로젝트 폴더를 같이 쓴다(코드가 아닌 일).
+   * 꺼진 프로젝트에서는 보지 않는다(지금 그대로).
+   */
+  workspace?: "own" | "shared";
 }
+
+/** addMember 의 결과. repeated: 같은 턴에 같은 이름으로 이미 띄운 팀장을 돌려줬다(W4). worktree: 그 팀장의 작업본(만들었을 때만). */
+export interface AddMemberResult { member: Member; assigned: AssignResult | null; repeated?: boolean; worktree?: CreatedWorktree }
 
 export interface RosterEntry {
   handle: string;
@@ -276,6 +295,14 @@ export interface RosterEntry {
   cwd?: string;
   /** 0.2.13: 그 폴더가 git 작업본이면 지금 브랜치(떼어진 HEAD 면 짧은 SHA). 아니거나 읽지 못하면 없다(server/git-branch.ts). */
   branch?: string;
+  /**
+   * 0.3.0 팀장별 작업본(W10): 작업본 팀장에게만 싣는다(공용 팀장·총괄·비서·꺼진 프로젝트에는 칸이 없다). 마지막으로 잰 값만 읽는다(git 을 부르지 않는다).
+   * mergeWaiting: 앞선 커밋이 있고 그 뒤 반영되지 않았다(team_merge 를 기다린다).
+   */
+  workspace?: "own";
+  ahead?: number | null;
+  dirty?: number | null;
+  mergeWaiting?: boolean;
 }
 
 /** 사용 한도로 보류 중인 팀장의 설정 변경. runId: 멈출 때 하던 실행(이어가기 글을 넣을 것). 쉬던 중 걸렸으면 null. */
@@ -318,6 +345,8 @@ interface Turn {
   deliveries?: Delivery[];
   /** 같은 턴에 ask를 이미 올렸으면 보고에서 다시 카드를 요구하지 않는다. */
   askedDecisionIds?: Set<string>;
+  /** 0.3.0(W4): 켜진 프로젝트에서 이 턴에 team_add 로 띄운 이름(공백 정리) → 그 결과. 같은 턴의 되풀이는 새로 만들지 않는다. */
+  added?: Map<string, Promise<AddMemberResult>>;
 }
 
 interface Runtime {
@@ -385,7 +414,23 @@ interface Runtime {
    * 바뀌는 것은 대표가 터미널에서 새 대화를 연 것이다. 메모리에만 있다: 그 사이 서버가 다시 뜨면 활동 한 줄만 남는다.
    */
   resumedConversation: { sessionId: string; runIds: string[] } | null;
+  /**
+   * 0.3.0(W6): 작업본을 확인·다시 만든 뒤 CLI 를 띄우는 중(startManaged 의 finally 에서 내린다). 정리(W12)는 이 값이 참이면 건너뛰고,
+   * 펌프는 턴을 시작하지 않는다(②). 작업본 기록이 없는 팀장에게는 늘 거짓이다.
+   */
+  worktreeHold?: boolean;
+  /** 0.3.0(W9): 펌프가 이 작업본 팀장의 턴을 열 때 읽기 시작한 본판 status(경로 → 상태 글자). 그 턴의 끝에서 견준다. 메모리에만 있다. */
+  worktreeTurn?: WorktreeTurnStart | null;
+  /** 0.3.0(W9): 마지막으로 알린 진행 중 표시·브랜치(같은 상태로 되풀이해 알리지 않는다). */
+  worktreeNoted?: { op?: string; branch?: string };
 }
+
+/** 0.3.0(W9): 작업본 팀장 턴의 시작. base 는 그때 읽기 시작한 본판 status(상한 3초, 못 읽으면 null). */
+interface WorktreeTurnStart { turn: Turn; startedAt: number; base: Promise<Map<string, string> | null> }
+/** 0.3.0(W9): 미뤄 둔 맞추기(ff_pending)를 턴 끝에서 할 때 프로젝트 잠금을 기다리는 시간. 못 잡으면 다음 턴 끝에 한다. */
+const WORKTREE_FF_LOCK_WAIT_MS = 2_000;
+/** 0.3.0(W9): 총괄에게 알린 본판 변경(경로·상태 글자)을 프로젝트마다 기억하는 수. */
+const BASE_WRITES_NOTED_MAX = 500;
 
 /**
  * 0.2.7 묶음 1: 결재 답을 기다리는 동안에도 미루지 않는 대표 쪽 전달.
@@ -623,6 +668,10 @@ export class Orchestrator implements OrchestratorApi {
   private runtimes = new Map<string, Runtime>();
   /** 동시 턴 상한에 걸려 기다리는 직원. 턴이 끝나면 차례로 다시 민다. */
   private waiting = new Set<string>();
+  /** 0.3.0(W9): 프로젝트마다 공용 세션(작업본 기록 없는 팀장·총괄)의 턴이 마지막으로 열리거나 끝난 시각. 본판 변경을 누가 했는지 모를 때를 가린다. */
+  private readonly sharedTurnAt = new Map<string, number>();
+  /** 0.3.0(W9): 프로젝트마다 총괄에게 이미 알린 본판 변경(`경로\t상태 글자`). 작업본 팀장 둘의 턴이 겹쳐도 총괄 알림은 하나다. */
+  private readonly baseWritesNoted = new Map<string, string[]>();
   private tick: ReturnType<typeof setInterval> | null = null;
   private closed = false;
   private lastDeliveryNoticeCheck = 0;
@@ -679,6 +728,10 @@ export class Orchestrator implements OrchestratorApi {
   private readonly memberFlows: MemberFlows;
   /** 0.3.0 비서 모드 흐름: 요청 추적판·PM 의 대표 알림·소식 묶음·비서의 결재 답(flows/secretary.ts). */
   private readonly secretaryFlows: SecretaryFlows;
+  /** 0.3.0 팀장별 작업본(server/flows/worktree.ts). git 은 server/worktrees.ts 한 곳에서 부른다. */
+  readonly worktrees: WorktreeFlows;
+  /** 0.3.0: 같은 이름 team_add 를 묶는 표(부른 이에게 턴이 없을 때, 진행 중인 호출만). 열쇠 = 프로젝트·부른 이·이름. */
+  private readonly addsInFlight = new Map<string, Promise<AddMemberResult>>();
   /** 터미널 직접 조작·실행 엔진 상태·런타임 정보·v2 작업 영수증(terminal-control.ts). */
   private readonly terminal: TerminalControl;
 
@@ -774,6 +827,34 @@ export class Orchestrator implements OrchestratorApi {
     });
     // 0.3.0(S5): 급한 소식 항목(결재가 열림·막힘)이 들어온 커밋 뒤 그 프로젝트의 소식 창을 바로 닫아 비서에게 보낸다. 나머지는 30초 틱이 본다.
     this.store.onDigestDue = projectId => { if (!this.closed) this.secretaryFlows.flushDigests(projectId); };
+    // 0.3.0: 팀장별 작업본. 쓰기 허용은 라이브 홈(또는 IAMCEO_WORKTREE_WRITES=1)일 때만(§12-2).
+    const worktreeEnv = deps.worktreeEnv ?? process.env;
+    this.worktrees = new WorktreeFlows({
+      store: this.store, home: this.config.home, git: deps.worktreeGit ?? new WorktreeGit({ env: worktreeEnv }), env: worktreeEnv,
+      claudeConfigPath: this.config.claudeHome ? join(this.config.claudeHome, ".claude.json") : join(homedir(), ".claude.json"),
+      disk: deps.disk ?? probeDisk,
+      closed: () => this.closed,
+      sessionBusy: memberId => {
+        const rt = this.runtimes.get(memberId);
+        return !!(rt && (rt.turn || rt.starting || rt.reopening || rt.pumping || rt.closing || rt.worktreeHold)) || !!this.pendingLifecycle(memberId);
+      },
+      wakeQueued: memberId => this.store.listPending(memberId).some(d => !!d.wake),
+      setHold: (memberId, on) => { this.runtime(memberId).worktreeHold = on; },
+      enqueueSystem: (memberId, ref) => {
+        const member = this.store.getMember(memberId);
+        if (member) this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text: formatSystem(this.store.renderText(ref)), wake: false });
+      },
+      notifyLead: (projectId, ref, options) => {
+        const lead = this.store.getConductor(projectId);
+        if (lead) this.store.enqueue({ projectId, memberId: lead.id, kind: "system", text: formatSystem(this.store.renderText(ref)), wake: false });
+        // §12-7: 비서 모드면 팀 소식에도 남긴다(PM 에 관한 시스템 글이라 팀 소식 칸으로 간다. 비서·대표가 본다).
+        if (options?.news && lead && this.store.secretaryModeOn(projectId)) this.systemMessage(projectId, ref, lead);
+      },
+      activity: (memberId, ref) => { if (this.store.getMember(memberId)) this.store.appendActivity(memberId, "system", ref); },
+      // ③ 반영(W11)의 근거: 대표 원문 대조는 다른 도구와 같은 길이다.
+      findQuoteSource: (projectId, quote) => this.findQuoteSource(projectId, quote),
+    });
+    this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
       store: this.store,
       config: this.config,
@@ -1042,8 +1123,20 @@ export class Orchestrator implements OrchestratorApi {
     let launched = false;
     try {
       this.requireActive(this.store.requireProject(project.id));
+      // 0.3.0(W6): CLI 를 띄우는 길 여섯이 모두 여기를 지난다. 작업본 기록이 없으면 잠금 없이 바로 돌아간다(지금 그대로).
+      // 있으면 잠금 안에서 폴더를 확인하거나 같은 경로에 다시 만들고 worktreeHold 를 세운다(아래 finally 에서 내린다). 실패면 다른 폴더로 띄우지 않는다.
+      // 기록이 없으면 await 도 끼우지 않는다(기동 순서·시간이 지금과 글자 그대로 같다).
+      if (this.store.getWorktreeForMember(member.id)) {
+        try { await this.worktrees.ensureReady(member); }
+        catch (error) {
+          if (error instanceof ApiError && ["worktree_missing", "worktree_low_disk", "worktree_busy"].includes(error.code) && this.store.getMember(member.id)) {
+            this.store.patchMember(member.id, { status: "offline", lastError: error.message });
+          }
+          throw error;
+        }
+      }
       this.absentCoreMembers.delete(member.id);
-      const target = this.runnerMember(member, project), opts = { ...this.writeRunFiles(member, project, resume), operationId: entry.operationId };
+      const target = this.launchMember(member, project), opts = { ...this.writeRunFiles(member, project, resume), operationId: entry.operationId };
       // 앞 터미널을 이어 띄웠다는 표식은 그 터미널의 것이다. 띄우는 사이에 온 사건을 새 터미널의 것으로 읽지 않는다(applyStarted 가 다시 적는다).
       this.runtime(member.id).resumedConversation = null;
       const started = await this.pumpWait(member.id, this.runtime(member.id).closing ? "sync_config.start" : ["offline", "asleep"].includes(member.status) ? "reopen" : "start_session", () => { launched = true; return runner.start(target, opts); }, runner);
@@ -1059,6 +1152,9 @@ export class Orchestrator implements OrchestratorApi {
         this.coreSupervisor?.watch(this.runnerMember(this.store.requireMember(member.id), project));
       }
       throw error;
+    } finally {
+      const rt = this.runtimes.get(member.id);
+      if (rt?.worktreeHold) rt.worktreeHold = false;
     }
   }
 
@@ -1923,6 +2019,8 @@ export class Orchestrator implements OrchestratorApi {
       // An interrupted external mutation is never replayed on restart.
       for (const receipt of this.store.listPendingOperations()) if (receipt.status === "pending") this.store.finishOperation({ ...receipt, status: "unknown", code: "RESTART_UNKNOWN", error: "서버 재시작으로 작업 결과를 확인할 수 없습니다. 같은 입력을 재생하지 않습니다" });
       await this.recoverStops();
+      // 0.3.0(W6 기동): 작업본 기록이 있거나 켜진 프로젝트만, 쓰기 서버만. 세션을 다시 열기 전에 지우는 중·닫는 중을 마저 한다.
+      if (this.worktrees.hasStartupWork()) await this.worktrees.recoverOnStartup().catch(e => console.warn("작업본 기동 점검 실패:", (e as Error).message));
       // 봉투는 쓰기 직전에야 write_started 가 된다. 이전 프로세스가 prepared 로 남긴 것은 쓴 적이 없으니 거절로 닫아 다시 보내게 한다.
       for (const dispatch of this.store.listPreparedDispatches()) this.recoverStep(`봉투 ${dispatch.dispatchId}`, () => {
         if (dispatch.baseline.serverEpoch !== this.deliveryEpoch) this.store.updateDispatch(dispatch.dispatchId, "prepared", "rejected");
@@ -2169,7 +2267,10 @@ export class Orchestrator implements OrchestratorApi {
     if (watchMs > 0) {
       this.systemWatch = new SystemWatch({ store: this.store, home: this.config.home, disk: probeDisk,
         engineFault: () => { const core = this.runners.get("core"); return core instanceof CoreRunner ? core.engineFault() : null; },
-        notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs });
+        notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs,
+        // 0.3.0(W12-3): 디스크 부족 단계에 들어서면 잠든 팀장의 안전한 작업본을 치우고, 기록이 있을 때만 할 일 상세에 작업본 줄을 덧붙인다.
+        onDiskLow: () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.onDiskLow().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); },
+        diskDetailExtra: () => this.worktrees.diskTodoExtra() });
       this.systemWatch.start();
     }
   }
@@ -2312,6 +2413,8 @@ export class Orchestrator implements OrchestratorApi {
       this.checkStaleTodos();
       this.checkBoardTidy();
     });
+    // 0.3.0(W12-2): 10분 간격으로 오래 잠든 팀장의 깨끗한 작업본을 치우고 빌드 폴더 크기를 잰다(기록이 없으면 할 일이 없다).
+    this.tickStep("worktree_sweep", () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.sweep().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); });
   }
 
   /** Passive reminders never pump, start a session, or wake a sleeping member. 판 정리는 board-hygiene.ts 가 맡는다. */
@@ -2396,6 +2499,8 @@ export class Orchestrator implements OrchestratorApi {
       const validated = this.store.validateProjectPatch(projectId, patch);
       if (project.archived && patch.archived !== false && this.store.listMembers(projectId).some(m => m.origin !== "manual" && m.status !== "asleep" && (m.sessionId || m.paneId))) throw new ApiError(409, "보관된 프로젝트의 세션 종료 상태를 확인해야 합니다", "archive_stop_unverified");
       if (Object.entries(validated).every(([key, value]) => project[key as keyof Project] === value)) return project;
+      // 0.3.0(W6): 남은 작업본이 있는 프로젝트의 폴더는 옮기지 않는다(작업본 경로·git 관리 폴더가 그 폴더에 묶여 있다).
+      if (validated.cwd !== undefined && validated.cwd !== project.cwd && this.store.liveWorktreeCount(projectId) > 0) throw new ApiError(409, ERROR_CODES.worktree_project_move_unsupported.ko, "worktree_project_move_unsupported");
       await this.beforeProjectPatch(project, patch);
       const saved = this.store.patchProject(projectId, validated);
       await this.onProjectPatched(saved, patch);
@@ -2603,7 +2708,7 @@ export class Orchestrator implements OrchestratorApi {
         // 미리 해 보는 이 검사가, 아직 떠 있는 같은 팀장 세션의 훅 파일을 지우지 않는다(운영 조립의 contextHome 은 데이터 홈이다).
         // 결재함 승인 훅도 실행기와 같게 싣는다(아니면 이 검사가 떠 있는 세션의 훅 설정에서 승인 부분을 지운다).
         const bins = target.cli === "gemini" ? { ...this.config, contextHome: this.config.home, toolPermission: targetRunner.toolPermissionHooks } : this.config;
-        try { providerLaunch(this.runnerMember(target, project), this.writeRunFiles(target, project, !!target.sessionId), bins); }
+        try { providerLaunch(this.launchMember(target, project), this.writeRunFiles(target, project, !!target.sessionId), bins); }
         catch (e) { throw new ApiError(400, `CLI 설정을 적용할 수 없습니다: ${(e as Error).message}`, "cli_config_failed"); }
       }
       // 사용 한도 메뉴가 떠 있으면 Esc 로만 닫는다. 끝내는 동안(closing) 온 턴 끝 이벤트는 버려지므로, 닫으며 끝난 턴이 한도 보류를 다시 걸지 않는다.
@@ -3108,6 +3213,8 @@ export class Orchestrator implements OrchestratorApi {
     // 보관을 풀면 그 프로젝트에 기다리는 전달이 있는 팀장을 모두 다시 판정한다. 보관 전에 잠들어 '잠들 때 보류'만 남은 팀장도
     // 판정이 '보관됨'으로 남지 않게 한다(펌프는 그 팀장을 깨우지 않고 asleep_hold 로 판정만 한다. 30초 틱은 이런 팀장을 건너뛴다).
     if (patch.archived === false) for (const id of new Set(this.store.listUndelivered(project.id).map(d => d.memberId))) void this.pump(id);
+    // 0.3.0(W12-3): 보관한 프로젝트의 일하지 않는 팀장의 안전한 작업본을 시간 조건 없이 치운다(기록이 없으면 할 일이 없다).
+    if (patch.archived === true && this.store.listWorktrees(project.id, LIVE_WORKTREE_STATES).length) void this.worktrees.onProjectArchived(project.id).catch(e => console.warn("작업본 정리 실패:", (e as Error).message));
   }
 
   async startConductor(projectId: string): Promise<Member> {
@@ -3613,6 +3720,47 @@ export class Orchestrator implements OrchestratorApi {
   /** 프로젝트마다 모드 바꾸기를 하나씩. 켜기·끄기가 겹치면 비서를 띄우다 잠재우는 일이 엇갈린다. */
   private readonly secretaryModeWrites = new Set<string>();
 
+  // ---- 0.3.0 팀장별 작업본(HTTP·점검표·시험이 부르는 겉면). 흐름은 server/flows/worktree.ts ----
+  /** PUT /api/projects/:id/worktrees. 쓰기 서버가 아니면 worktree_writes_disabled. 켤 때만 켜기 검사와 경고. */
+  async setWorktreeMode(projectId: string, req: WorktreeModeReq): Promise<WorktreeModeResult> {
+    this.requireActive(this.store.requireProject(projectId));
+    return this.worktrees.setMode(projectId, req);
+  }
+
+  /** GET /api/projects/:id/worktrees. */
+  worktreeList(projectId: string): Promise<WorktreeListResult> {
+    return this.worktrees.list(projectId);
+  }
+
+  /** POST /api/projects/:id/worktrees/:wid/archive(남은 작업본 보관하고 치우기). */
+  archiveWorktree(projectId: string, worktreeId: string, confirm = false): Promise<WorktreeArchiveResult> {
+    return this.worktrees.archive(projectId, worktreeId, confirm);
+  }
+
+  /** 프로젝트 삭제 전(W12-5). 기록이 없으면 null. */
+  beforeProjectDelete(projectId: string): Promise<ProjectDeleteWorktrees | null> {
+    return this.worktrees.beforeProjectDelete(projectId);
+  }
+
+  /**
+   * 0.3.0 ③ team_merge(W11): 작업본 팀장의 커밋을 본판(프로젝트 폴더의 기준 브랜치)에 넣는다. 총괄·PM 의 도구가 부른다(도구 목록이 쓰는 중인 프로젝트로 거른다).
+   * 흐름은 server/flows/worktree-merge.ts. 도구 응답 글을 돌려준다.
+   */
+  teamMerge(lead: Member, input: TeamMergeInput): Promise<string> {
+    this.requireActive(this.store.requireProject(lead.projectId));
+    return this.worktrees.merge(lead, input);
+  }
+
+  /** 정리 단계를 지금 돌린다(시험·디스크 부족). */
+  sweepWorktrees(options: { now?: number; ignoreAge?: boolean } = {}): Promise<void> {
+    return this.worktrees.sweep({ ...options, force: true });
+  }
+
+  /** 점검표 'worktrees' 항목의 사실. 쓰는 중인 프로젝트가 없으면 null. */
+  worktreeDoctor(): Promise<WorktreeDoctorFacts | null> {
+    return this.worktrees.doctorFacts();
+  }
+
   /**
    * 비서 모드를 바꾼다(PUT /api/projects/:id/secretary). 저장은 store.setSecretaryMode(본사는 secretary_hq_unsupported).
    * - 켜기: 비서를 찾거나 띄운다(ensureSecretary, 잠든 비서는 같은 세션으로 깨운다). cli 가 비서의 지금 CLI 와 다르면 바꾼다(switchProvider 길, chief_cli 는 그대로).
@@ -3825,7 +3973,26 @@ export class Orchestrator implements OrchestratorApi {
     return this.secretaryFlows.flushDigests(projectId, now);
   }
 
-  async addMember(projectId: string, input: NewMemberInput, assignedBy?: Member): Promise<{ member: Member; assigned: AssignResult | null }> {
+  addMember(projectId: string, input: NewMemberInput, assignedBy?: Member): Promise<AddMemberResult> {
+    // 0.3.0(W4): 켜진 프로젝트에서 총괄·PM 이 부른 team_add 는 같은 턴의 같은 이름을 한 번만 띄운다(Codex PM 이 도구 시간 초과로 보고
+    // 다시 불러 2호가 뜨는 일을 막는다). 첫 호출이 진행 중이든 끝났든 그 결과(같은 팀장)를 돌려주고, 실패로 끝났으면 다시 부를 수 있다.
+    // 부른 이에게 턴이 없으면 진행 중인 호출만 묶는다. 꺼진 프로젝트·앱 팀장 추가는 지금 그대로다.
+    if (assignedBy && (assignedBy.kind === "conductor" || assignedBy.kind === "root") && this.store.worktreeModeOn(projectId)) {
+      const name = normalizeSpace(input.name);
+      const turn = this.runtimes.get(assignedBy.id)?.turn ?? null;
+      const table: Map<string, Promise<AddMemberResult>> = turn ? (turn.added ??= new Map<string, Promise<AddMemberResult>>()) : this.addsInFlight;
+      const key = turn ? name : `${projectId}\0${assignedBy.id}\0${name}`;
+      const earlier = table.get(key);
+      if (earlier) return earlier.then(result => ({ member: this.store.getMember(result.member.id) ?? result.member, assigned: null, repeated: true, ...(result.worktree ? { worktree: result.worktree } : {}) }));
+      const run = this.addMemberOnce(projectId, input, assignedBy);
+      table.set(key, run);
+      run.then(() => { if (!turn) table.delete(key); }, () => { if (table.get(key) === run) table.delete(key); });
+      return run;
+    }
+    return this.addMemberOnce(projectId, input, assignedBy);
+  }
+
+  private async addMemberOnce(projectId: string, input: NewMemberInput, assignedBy?: Member): Promise<AddMemberResult> {
     // 0.2.9: CLI 를 정하지 않으면 띄우는 쪽(총괄)의 CLI 를, 화면에서 만들면 이 프로젝트 총괄의 CLI 를 따른다.
     // 예전에는 늘 claude 였다: Codex 만 쓰는 사람의 총괄이 띄운 팀장이 Claude 로 떠 로그인에서 멈췄다.
     let cli = input.cli ?? assignedBy?.cli ?? this.store.chiefCli(projectId);
@@ -3853,29 +4020,52 @@ export class Orchestrator implements OrchestratorApi {
     if (!name) throw new ApiError(400, "이름이 필요합니다", "name_required");
     const source = input.userQuote?.trim() ? this.findQuoteSource(projectId, input.userQuote) : null;
     const quote = input.userQuote?.trim() ? { text: input.userQuote, verified: source !== null, source } : null;
-    const { value: { member, ready }, deliveries } = this.store.transaction(() => {
+    const kind = input.kind ?? "worker";
+    const handle = input.handle ?? this.deriveHandle(projectId, name);
+    const cwd = input.cwd ? this.resolveCwd(project, input.cwd) : undefined;
+    // 0.3.0(W4): 켜진 프로젝트의 worker 는 생략하면 자기 작업본(own). 작업본 팀장은 프로젝트 폴더에서만, 공용 팀장은 .worktrees/ 밖에서만(D12).
+    const own = kind === "worker" && this.store.worktreeModeOn(projectId) && input.workspace !== "shared";
+    if (this.store.worktreeModeOn(projectId) && kind === "worker" && cwd) {
+      const inWorktrees = isInsidePath(realOrSelfPath(cwd), realOrSelfPath(join(project.cwd, ".worktrees")));
+      if (own ? realOrSelfPath(cwd) !== realOrSelfPath(project.cwd) : inWorktrees) throw new ApiError(400, ERROR_CODES.worktree_cwd_conflict.ko, "worktree_cwd_conflict");
+    }
+    const spawn = (spawnCwd: string | undefined, created?: CreatedWorktree) => this.store.transaction(() => {
       const spawned = this.store.withDeliveryIntents(() => this.beginSpawn(project, {
-        kind: input.kind ?? "worker",
-        handle: input.handle ?? this.deriveHandle(projectId, name),
+        kind,
+        handle,
         name,
         role: input.role ?? "",
         cli,
         modelOverride: input.modelOverride,
-        cwd: input.cwd ? this.resolveCwd(project, input.cwd) : undefined,
+        cwd: spawnCwd,
       }), ({ member }) => {
         if (!input.firstInstruction) return [];
         return [{ projectId, memberId: member.id, kind: "instruction", text: formatInstruction(member.name, input.firstInstruction, quote) }];
       });
+      if (created) this.store.createWorktree({ id: created.id, projectId, memberId: spawned.value.member.id, memberName: spawned.value.member.name, handle: spawned.value.member.handle,
+        dir: created.dir, path: created.path, branch: created.branch, baseRef: created.baseRef, baseSha: created.baseSha, state: "active", setup: created.setup, lastActiveAt: Date.now() });
       if (assignedBy) for (const delivery of spawned.deliveries) this.store.noteDelegation(assignedBy.id, delivery, false);
       return spawned;
     });
+    let worktree: CreatedWorktree | undefined;
+    let spawned: ReturnType<typeof spawn>;
+    if (own) {
+      // 잠금(대기 20초) 안에서 만들고 명부·기록을 한 트랜잭션에 적는다. 트랜잭션이 던지면 방금 만든 것을 되돌린다.
+      // 잠금은 ready 를 기다리기 전에 푼다(startManaged 의 ensureReady 가 같은 잠금을 잡는다).
+      spawned = await this.worktrees.withLock(projectId, LOCK_WAIT.tool, async () => {
+        const created = await this.worktrees.create(project, { id: newWorktreeId(), handle });
+        try { const result = spawn(created.path, created); worktree = created; return result; }
+        catch (error) { await this.worktrees.rollbackCreate(project, created); throw error; }
+      });
+    } else spawned = spawn(cwd);
+    const { value: { member, ready }, deliveries } = spawned;
     if (input.parallel) this.runtime(member.id).wantParallel = true;
     await ready;
     await this.pump(member.id);
     const assigned = deliveries[0] ? { delivery: this.store.requireDelivery(deliveries[0].id), position: 0,
       verified: quote?.verified ?? null, needsContext: quote ? quoteNeedsContext(quote) : false } : null;
     this.checkAwakeLimit(projectId);
-    return { member: this.store.requireMember(member.id), assigned };
+    return { member: this.store.requireMember(member.id), assigned, ...(worktree ? { worktree } : {}) };
   }
 
   /** 명부에 올리고 세션을 띄우기 시작한다. 끝나기 전에는 pump 가 건너뛰고, 끝나면 다시 민다. */
@@ -3928,7 +4118,10 @@ export class Orchestrator implements OrchestratorApi {
     }
     const rt = this.runtimes.get(memberId);
     if (rt) this.clearRuntime(memberId, rt);
+    // 0.3.0(W4): 띄우지 못해 명부에서 빼는 작업본 팀장의 작업본은 removing 을 먼저 적고 잠금 안에서 지운다(이때만 force).
+    const abandoned = this.worktrees.markAbandoned(memberId);
     this.forgetMember(memberId);
+    if (abandoned) void this.worktrees.finishAbandoned(abandoned).catch(e => console.warn("작업본 되돌리기 실패:", (e as Error).message));
   }
 
   /** 명부에서 뺀다. 그 직원의 실행 파일(규칙·MCP 설정·CLI 설정)도 지운다: MCP 설정에는 그 직원의 토큰이 들어 있다. */
@@ -3942,7 +4135,8 @@ export class Orchestrator implements OrchestratorApi {
     // D4-12: 장애·한도 복구 상태에 지운 팀장이 남지 않게 한다.
     this.apiRecovery?.forget();
     this.store.afterCommit(() => {
-      for (const suffix of ["rules.md", "mcp.json", "settings.json"]) {
+      // 0.3.0: git-guard.json 은 작업본을 켠 프로젝트 세션의 막기 설정이다(없으면 아무 일도 없다).
+      for (const suffix of ["rules.md", "mcp.json", "settings.json", "git-guard.json"]) {
         try { unlinkSync(join(this.config.home, "run", `${memberId}.${suffix}`)); } catch { /* 만든 적이 없거나 이미 없다 */ }
       }
       // Gemini 팀장의 실행 폴더(규칙·MCP 설정, 실행기가 그 옆에 만든 주입 폴더). 여기에도 토큰이 있다.
@@ -4522,7 +4716,13 @@ export class Orchestrator implements OrchestratorApi {
       }
       this.settleRestartWake(memberId, "dropped");
       this.clearRuntime(memberId, rt);
-      this.forgetMember(memberId);
+      // 0.3.0(W12-1): 작업본 기록은 닫기와 같은 거래로 closing(또는 removed → gone)으로 적고, 판정은 커밋 뒤 잠금 안에서 한다.
+      const closedWorktree = this.store.transaction(() => {
+        const marked = this.store.markWorktreeClosing(memberId);
+        this.forgetMember(memberId);
+        return marked;
+      });
+      if (closedWorktree) void this.worktrees.afterClosed(closedWorktree).catch(e => console.warn("작업본 닫기 판정 실패:", (e as Error).message));
       this.releaseSlots();
       // 대표가 체크한 '했음'은 받을 직원이 사라져도 잃으면 안 된다. 총괄에게 넘긴다.
       const conductor = this.store.getConductor(member.projectId);
@@ -4557,6 +4757,7 @@ export class Orchestrator implements OrchestratorApi {
       subagentModel: staffConfig(m.cli, settings).model,
       subagentEffort: staffConfig(m.cli, settings).effort,
       ...this.rosterPlace(m, projectCwd),
+      ...worktreeRosterFields(this.store, m),
     }));
   }
 
@@ -4764,7 +4965,7 @@ export class Orchestrator implements OrchestratorApi {
    * E3: 펌프의 판정을 남긴다. 화면의 대기 사유는 이것만 읽는다(store.rawDeliveryWait). 값이 바뀔 때만 적히고, 바뀌면 앱에 알린다.
    * 판정을 적다 실패해도 전달은 이어 간다.
    */
-  private judged(memberId: string, code: PumpVerdictCode, runLimit?: { used: number; limit: number }): void {
+  private judged(memberId: string, code: PumpVerdictCode, runLimit?: { used: number; limit: number; scope?: "worktree" }): void {
     try { this.store.recordPumpVerdict(memberId, runLimit ? { code, runLimit } : { code }); }
     catch (e) { console.warn("전달 판정 기록 실패:", memberId, code, (e as Error).message); }
   }
@@ -5154,11 +5355,23 @@ export class Orchestrator implements OrchestratorApi {
 
     // 0.2.14: 총괄·본사 AI(대표와 말하는 쪽)는 동시 실행 상한에 걸지 않고 세지도 않는다. 12-18 라이브: 팀장 9명이 상한 9를 다 써서
     // 총괄 다섯이 대표 글을 받지 못했다(한 프로젝트 24건 46분). 자리가 나도 줄 선 팀장들이 먼저 가져갔다.
+    // 0.3.0(W9): 작업본을 확인·맞추는 중(띄우기 앞 준비, 미뤄 둔 ff)인 팀장에게는 턴을 시작하지 않는다. 기록 없는 팀장은 늘 거짓이다.
+    if (rt.worktreeHold) {
+      this.scheduleRetry(memberId, rt, Date.now() + this.timings.retryMs);
+      return this.judged(memberId, "waking");
+    }
     const used = this.activeAutomaticTurns(), limit = this.store.getSettings().maxConcurrentTurns;
     if (!isLeadKind(member.kind) && used >= limit) {
       this.waiting.add(memberId);
       for (const d of pending) if (d.status === "held") this.requeue(d);
       return this.judged(memberId, "run_limit", { used, limit });
+    }
+    // 0.3.0(W15): 프로젝트마다 동시에 일하는 작업본 팀장 수 상한(빌드 부하). 같은 run_limit 길이고 풀어 주기도 releaseSlots 그대로다.
+    const worktreeLimit = this.worktreeTurnLimit(member);
+    if (worktreeLimit) {
+      this.waiting.add(memberId);
+      for (const d of pending) if (d.status === "held") this.requeue(d);
+      return this.judged(memberId, "run_limit", { ...worktreeLimit, scope: "worktree" });
     }
 
     const autoCompact = hasWake && !rt.skipCompact && !lingering && this.autoCompactDue(member);
@@ -5173,6 +5386,7 @@ export class Orchestrator implements OrchestratorApi {
 
     const turn: Turn = { kind: "work", text: "", interrupted: false };
     rt.turn = turn;
+    this.noteTurnStart(member, rt, turn);
     if (rt.wantParallel !== null && !lingering) {
       rt.pumpStage = "parallel";
       const go = await this.applyParallel(member, project, runner, rt, this.store.listPending(memberId));
@@ -5271,8 +5485,56 @@ export class Orchestrator implements OrchestratorApi {
     const tools = this.claudeToolsSignature(launch);
     // 0.3.0: 비서 모드가 켜진 프로젝트의 총괄(PM)만 칸을 둔다(모드가 꺼진 프로젝트는 예전 적용 기록과 글자까지 같다).
     const roleMode = member.kind === "conductor" && this.store.secretaryModeOn(member.projectId) ? { roleMode: "pm" as const } : {};
+    // 0.3.0 팀장별 작업본(W8): 막기·지침(R1~R3)·Codex 인자가 달라지는 세션만 칸을 둔다(꺼진 프로젝트·비서·본사 AI 는 예전 적용 기록과 글자까지 같다).
+    const worktreeRole = this.worktreeRoleOf(member);
     return { model, effort, staffModel: staff.model, staffEffort: staff.effort, ...(account ? { account } : {}), ...geminiMode, ...(cliUpdate ? { cliUpdate } : {}),
-      ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}), ...roleMode };
+      ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}), ...roleMode, ...(worktreeRole ? { worktreeRole } : {}) };
+  }
+
+  /**
+   * 0.3.0 팀장별 작업본(W8 적용 범위, R0 와 같은 조건): own = 작업본 기록(active|removing|removed)이 있는 팀장(기록 기준이라 프로젝트를 꺼도 그대로),
+   * shared = 켜진 프로젝트의 그 밖 팀장, lead·lead-merge = 켜진 프로젝트의 총괄(PM 포함. pmMayMerge 면 lead-merge). 비서·본사 AI·끈 프로젝트의 공용 세션은 null.
+   */
+  private worktreeRoleOf(member: Pick<Member, "id" | "kind" | "projectId">): WorktreeRole | null {
+    if (member.kind === "worker") {
+      if (this.store.getWorktreeForMember(member.id)) return "own";
+      return this.store.worktreeModeOn(member.projectId) ? "shared" : null;
+    }
+    if (member.kind !== "conductor" || !this.store.worktreeModeOn(member.projectId)) return null;
+    return this.store.getWorktreeMode(member.projectId).pmMayMerge ? "lead-merge" : "lead";
+  }
+
+  /**
+   * CLI 를 띄울 때 실행기에 넘기는 팀장(runnerMember + 0.3.0 작업본 칸). 작업본 칸이 없는 세션은 runnerMember 와 같다.
+   * 띄우기(startManaged)와 그 앞의 미리 해 보기(switchProvider)만 쓴다: 미리 해 보기도 같은 칸을 넘겨야 Gemini 훅 설정을 다시 쓸 때 막기가 빠지지 않는다.
+   */
+  private launchMember(member: Member, project: Project): RunnerMember {
+    const base = this.runnerMember(member, project);
+    const worktreeLaunch = this.worktreeLaunch(member, project);
+    return worktreeLaunch ? { ...base, worktreeLaunch } : base;
+  }
+
+  /** 0.3.0(W8): 막기 판정 문맥·까닭 글(보고 언어)·추가 폴더. 경로를 읽지 못하면 null(막기 없이 띄우고 서버 기록에 남긴다). */
+  private worktreeLaunch(member: Member, project: Project): RunnerMember["worktreeLaunch"] | null {
+    const role = this.worktreeRoleOf(member);
+    if (!role) return null;
+    try {
+      const commonDir = join(project.cwd, ".git");
+      const ctx: GitGuardCtx = { profile: role === "own" ? "own" : "shared", project: realOrSelfPath(project.cwd), commonDir: realOrSelfPath(commonDir),
+        base: this.store.getWorktreeMode(project.id).base, remotes: configRemotes(commonDir) };
+      const addDirs: string[] = [];
+      if (role === "own") {
+        const wt = this.store.getWorktreeForMember(member.id)!;
+        const out = worktreeOutPath(project.cwd, wt.dir);
+        Object.assign(ctx, { worktree: realOrSelfPath(wt.path), outDir: realOrSelfPath(out), branch: wt.branch, base: wt.baseRef });
+        addDirs.push(out);
+        if (member.cli === "codex") addDirs.push(commonDir);
+      }
+      return { role, guard: { v: 1, ctx, texts: guardTexts(textLang(this.store.getSettings().reportLanguage)) }, addDirs };
+    } catch (error) {
+      console.warn(`[worktree] ${member.id}: 막기 설정을 만들지 못해 빼고 띄웁니다 (${(error as Error).message})`);
+      return null;
+    }
   }
 
   /**
@@ -5281,7 +5543,8 @@ export class Orchestrator implements OrchestratorApi {
    */
   private sameLaunchExtras(want: AppliedConfig, have: AppliedConfig): boolean {
     // 0.3.0: 총괄 ↔ PM(비서 모드)이 바뀌면 지침이 달라 같은 대화로 다시 연다.
-    return (want.tools ?? null) === (have.tools ?? null) && (want.roleMode ?? null) === (have.roleMode ?? null);
+    // 0.3.0(W8·R4): 작업본 칸(worktreeRole)이 바뀌면(켜고 끄기, pmMayMerge) 훅·지침·Codex 인자가 달라 같은 대화로 다시 연다. 칸이 없는 옛 기록은 null 이다.
+    return (want.tools ?? null) === (have.tools ?? null) && (want.roleMode ?? null) === (have.roleMode ?? null) && (want.worktreeRole ?? null) === (have.worktreeRole ?? null);
   }
 
   /**
@@ -5792,7 +6055,7 @@ export class Orchestrator implements OrchestratorApi {
   repairAdmitted(memberId: string): boolean {
     this.reconcileRejectedExecutions();
     const member = this.store.getMember(memberId), rt = this.runtime(memberId);
-    if (member && !this.apiRecovery.holdReason(memberId) && !this.closed && !this.recovering && !this.settingsWriting && !this.configWrites.has(memberId) && !rt.turn && !rt.starting && !rt.closing && !rt.reopening && this.retryDue(member) <= Date.now() && (isLeadKind(member.kind) || this.activeAutomaticTurns() < this.store.getSettings().maxConcurrentTurns)) return true;
+    if (member && !this.apiRecovery.holdReason(memberId) && !this.closed && !this.recovering && !this.settingsWriting && !this.configWrites.has(memberId) && !rt.turn && !rt.starting && !rt.closing && !rt.reopening && !rt.worktreeHold && this.retryDue(member) <= Date.now() && (isLeadKind(member.kind) || this.activeAutomaticTurns() < this.store.getSettings().maxConcurrentTurns) && !this.worktreeTurnLimit(member)) return true;
     if (member) this.waiting.add(memberId);
     return false;
   }
@@ -6084,6 +6347,131 @@ export class Orchestrator implements OrchestratorApi {
 
   /** Count persisted executions before admitting new work, including unknown/received turns. */
   private activeAutomaticTurns(): number {
+    let count = 0;
+    for (const id of this.turnHolders()) { const member = this.store.getMember(id); if (!member || !isLeadKind(member.kind)) count++; }
+    return count;
+  }
+
+  // ---- 0.3.0 팀장별 작업본: 턴 시작·끝 점검(W9) ----
+
+  /**
+   * 펌프가 턴을 열었다. 작업본 팀장(기록 active)이면 본판 status 를 읽기 시작해 둔다(턴을 늦추지 않게 기다리지 않는다). 그 밖의 세션(비서·본사 AI 빼고)은
+   * 공용 세션의 턴으로 시각만 적는다. 기록 없는 세션의 턴에는 git 을 부르지 않는다.
+   */
+  private noteTurnStart(member: Member, rt: Runtime, turn: Turn): void {
+    if (member.kind === "secretary" || member.kind === "root") return;
+    const wt = member.kind === "worker" ? this.store.getWorktreeForMember(member.id) : null;
+    if (wt?.state === "active") {
+      const project = this.store.getProject(member.projectId);
+      rt.worktreeTurn = { turn, startedAt: Date.now(), base: project ? this.worktrees.baseStatusOf(project) : Promise.resolve(null) };
+    } else if (!wt) this.sharedTurnAt.set(member.projectId, Date.now());
+  }
+
+  /** 턴이 끝났다(onTurnEnd). 작업본 팀장이면 점검을 뒤에서 돌리고(턴 끝을 늦추지 않는다), 공용 세션이면 시각만 적는다. */
+  private noteTurnEnd(member: Member, rt: Runtime, turn: Turn | null): void {
+    const started = rt.worktreeTurn && rt.worktreeTurn.turn === turn ? rt.worktreeTurn : null;
+    rt.worktreeTurn = null;
+    if (member.kind === "secretary" || member.kind === "root") return;
+    if (member.kind !== "worker" || !this.store.getWorktreeForMember(member.id)) { this.sharedTurnAt.set(member.projectId, Date.now()); return; }
+    void this.onWorktreeTurnEnd(member.id, started).catch(error => { if (!this.closed) console.warn(`[worktree] ${member.id}: 턴 끝 점검 실패 (${(error as Error).message})`); });
+  }
+
+  /**
+   * W9 턴 끝 점검(작업본 팀장만, 비동기): 진행 중 표시(rebase·merge 등)가 있으면 그 알림 하나, 없으면 HEAD 가 자기 브랜치인지 보고 아니면 알림 하나
+   * (같은 상태로 되풀이하지 않는다). 앞섬·뒤처짐·미커밋을 기록에 적고, 이 턴 동안 바뀐 본판 파일을 알린 뒤, 미뤄 둔 맞추기(ff_pending)를 한다.
+   */
+  async onWorktreeTurnEnd(memberId: string, started: WorktreeTurnStart | null): Promise<void> {
+    if (this.closed) return;
+    const member = this.store.getMember(memberId);
+    const wt = member ? this.store.getWorktreeForMember(memberId) : null;
+    if (!member || !wt || wt.state !== "active" || !existsSync(wt.path)) return;
+    const project = this.store.getProject(wt.projectId);
+    if (!project) return;
+    const noted = (this.runtime(memberId).worktreeNoted ??= {});
+    const ops = this.worktrees.inProgressOf(wt);
+    if (ops.length) {
+      const key = ops.join(", ");
+      if (noted.op !== key) { noted.op = key; this.worktreeNote(member, textRef("worktree.op_in_progress", { ops: key })); }
+    } else {
+      noted.op = undefined;
+      const head = this.worktrees.headBranchOf(wt);
+      if (head !== wt.branch) {
+        const key = head ?? "HEAD";
+        if (noted.branch !== key) { noted.branch = key; this.worktreeNote(member, textRef("worktree.branch_changed", { branch: wt.branch, head: key })); }
+      } else noted.branch = undefined;
+    }
+    const sum = await this.worktrees.summaryOf(wt);
+    if (this.closed) return;
+    const now = Date.now();
+    if (this.store.getWorktree(wt.id)?.state === "active") {
+      this.store.patchWorktree(wt.id, { lastActiveAt: now, ...(sum ? { lastAhead: sum.ahead, lastBehind: sum.behind, lastDirty: sum.dirty, lastCheckedAt: now } : {}) });
+    }
+    if (started) await this.noticeBaseWrites(member, wt, project, started);
+    if (!this.closed) await this.pendingFfAtTurnEnd(memberId, wt.id);
+  }
+
+  /** 그 팀장의 다음 전달 앞에 시스템 줄 하나(깨우지 않는다). */
+  private worktreeNote(member: Member, ref: ServerTextRef): void {
+    if (this.store.getMember(member.id)) this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: formatSystem(this.store.renderText(ref)), wake: false });
+  }
+
+  /** 이 시각 뒤로 이 프로젝트의 공용 세션(작업본 기록 없는 팀장·총괄)이 턴을 돌았거나 지금 일하는 중이다. */
+  private sharedActiveSince(projectId: string, since: number): boolean {
+    if ((this.sharedTurnAt.get(projectId) ?? 0) >= since) return true;
+    for (const m of this.store.listMembers(projectId)) {
+      if (m.kind === "secretary" || m.kind === "root" || (m.kind === "worker" && this.store.getWorktreeForMember(m.id))) continue;
+      if (this.isBusy(m)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * W9 본판 변경 감지: 턴 시작 때와 끝의 본판 status 를 견주어 새로 생기거나 상태 글자가 바뀐 경로가 있고, 그동안 공용 세션이 돌지 않았으면
+   * 그 팀장에게 시스템 줄 하나, 총괄(PM)에게 아직 알리지 않은 경로만 알림 하나. 공용 세션이 같이 돌았으면 누구의 것인지 몰라 알리지 않는다. 막지는 않는다(D11).
+   */
+  private async noticeBaseWrites(member: Member, wt: WorktreeRecord, project: Project, started: WorktreeTurnStart): Promise<void> {
+    const before = await started.base;
+    if (this.closed || !before || this.sharedActiveSince(project.id, started.startedAt)) return;
+    const after = await this.worktrees.baseStatusOf(project);
+    if (this.closed || !after || this.sharedActiveSince(project.id, started.startedAt)) return;
+    const changed = [...after.entries()].filter(([path, state]) => before.get(path) !== state).map(([path]) => path).sort();
+    if (!changed.length) return;
+    const list = (paths: string[]) => paths.slice(0, 10).join(", ") + (paths.length > 10 ? ", …" : "");
+    this.worktreeNote(member, textRef("worktree.wrote_base", { files: list(changed), worktree: wt.path }));
+    const seen = this.baseWritesNoted.get(project.id) ?? [];
+    const fresh = changed.filter(path => !seen.includes(`${path}	${after.get(path)}`));
+    if (!fresh.length) return;
+    this.baseWritesNoted.set(project.id, [...seen, ...fresh.map(path => `${path}	${after.get(path)}`)].slice(-BASE_WRITES_NOTED_MAX));
+    const lead = this.store.getConductor(project.id);
+    if (lead) this.store.enqueue({ projectId: project.id, memberId: lead.id, kind: "system", text: formatSystem(this.store.renderText(textRef("worktree.wrote_base_lead", { name: member.name, files: list(fresh) }))), wake: false });
+  }
+
+  /**
+   * W9·W11: 미뤄 둔 맞추기(ff_pending). 턴이 없고 깨우는 전달이 줄에 없을 때 프로젝트 잠금(짧게 기다림) 안에서 worktreeHold 를 세우고
+   * applyPendingFf(깨끗하면 ff, ff 할 수 없으면 내림). 잠금을 못 잡으면 다음 턴 끝에 한다. 끝나면 남은 전달을 다시 민다.
+   */
+  private async pendingFfAtTurnEnd(memberId: string, worktreeId: string): Promise<void> {
+    const rt = this.runtime(memberId);
+    const blocked = () => !!(rt.turn || rt.starting || rt.reopening || rt.closing) || this.store.listPending(memberId).some(d => d.wake);
+    if (this.closed) return;
+    const first = this.store.getWorktree(worktreeId);
+    if (!first?.ffPending || first.state !== "active" || blocked()) return;
+    try {
+      await this.worktrees.withLock(first.projectId, WORKTREE_FF_LOCK_WAIT_MS, async () => {
+        const wt = this.store.getWorktree(worktreeId);
+        if (!wt?.ffPending || wt.state !== "active" || blocked()) return;
+        rt.worktreeHold = true;
+        try { await this.worktrees.applyPendingFf(wt); }
+        finally { rt.worktreeHold = false; }
+      });
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === "worktree_busy") && !this.closed) console.warn(`[worktree] ${memberId}: 미뤄 둔 맞추기 실패 (${(error as Error).message})`);
+    }
+    if (!this.closed && this.store.listPending(memberId).length) void this.pump(memberId);
+  }
+
+  /** 자리를 잡은 세션(끝나지 않은 실행·서버가 연 턴·core 가 일하는 중으로 본 세션). 동시 상한 둘(전체·작업본)이 같은 셈을 쓴다. */
+  private turnHolders(): Set<string> {
     const ids = new Set<string>();
     for (const run of this.store.listPendingExecutions()) {
       const member = this.store.getMember(run.memberId);
@@ -6091,9 +6479,23 @@ export class Orchestrator implements OrchestratorApi {
     }
     for (const [id, rt] of this.runtimes) if (rt.turn) ids.add(id);
     for (const member of this.store.listAllMembers()) if (member.origin !== "manual" && member.status !== "offline" && member.status !== "asleep" && this.backendOf(member) === "core" && this.coreOccupiesSlot(member.id)) ids.add(member.id);
-    let count = 0;
-    for (const id of ids) { const member = this.store.getMember(id); if (!member || !isLeadKind(member.kind)) count++; }
-    return count;
+    return ids;
+  }
+
+  /**
+   * 0.3.0(W15): 작업본 팀장(기록 active)이고, 같은 프로젝트의 **다른** 작업본 팀장 가운데 자리를 잡은 수가 maxActive 이상이면 그 수와 상한.
+   * 기록 기준이라 프로젝트를 꺼도 같다. 기록 없는 세션(꺼진 프로젝트·공용 팀장·총괄·비서)은 늘 null 이고 세지도 않는다.
+   */
+  private worktreeTurnLimit(member: Pick<Member, "id" | "kind" | "projectId">): { used: number; limit: number } | null {
+    if (member.kind !== "worker" || this.store.getWorktreeForMember(member.id)?.state !== "active") return null;
+    const limit = this.store.getWorktreeMode(member.projectId).maxActive;
+    let used = 0;
+    for (const id of this.turnHolders()) {
+      if (id === member.id) continue;
+      const other = this.store.getMember(id);
+      if (other && other.projectId === member.projectId && other.kind === "worker" && this.store.getWorktreeForMember(id)?.state === "active") used++;
+    }
+    return used >= limit ? { used, limit } : null;
   }
 
   private coreOccupiesSlot(memberId: string): boolean {
@@ -6550,7 +6952,11 @@ export class Orchestrator implements OrchestratorApi {
   private trustsFolder(member: Member): boolean {
     if (member.blockedReason !== "setup" || member.statusObservation?.error?.code !== "folder_trust" || member.origin !== "runner") return false;
     const project = this.store.getProject(member.projectId);
-    return !!project && !project.archived && project.runnerEnabled && member.cwd === project.cwd && this.store.projectFolderTrusted(project.id, member.cwd);
+    if (!project || project.archived || !project.runnerEnabled) return false;
+    // 0.3.0(W7): 그 팀장의 작업본 기록(active|removed)의 경로면 프로젝트 폴더의 신뢰를 물려받는다. 기록에 없는 .worktrees/* 는 지금처럼 결재함에 뜬다.
+    const worktree = member.cwd === project.cwd ? null : this.store.getWorktreeForMember(member.id);
+    const own = !!worktree && (worktree.state === "active" || worktree.state === "removed") && worktree.path === member.cwd;
+    return (member.cwd === project.cwd || own) && this.store.projectFolderTrusted(project.id, project.cwd);
   }
 
   /**
@@ -6663,6 +7069,7 @@ export class Orchestrator implements OrchestratorApi {
     }
 
     rt.turn = null;
+    this.noteTurnEnd(member, rt, turn);
     if (turn?.kind === "work") this.beginAskHold(member.id, rt, turn);
     const { posted, direct } = rt;
     rt.posted = false;
@@ -7072,7 +7479,23 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}) }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+  }
+
+  /**
+   * 0.3.0(R0): 지침의 작업본 조각 값. desiredConfig 의 worktreeRole 과 같은 조건이다(own → R1, shared → R2, lead·lead-merge → R3).
+   * R1 의 경로·브랜치는 기록에서 오므로 띄운 뒤 바뀌지 않는다(경로 고정). 해당이 없으면 빈 객체(지침은 지금 글자 그대로).
+   */
+  private worktreeRoleVars(member: Member, project: Project, pm: boolean): Pick<RoleVars, "WORKTREE" | "WORKTREE_LEAD"> {
+    const role = this.worktreeRoleOf(member);
+    if (role === "own") {
+      const wt = this.store.getWorktreeForMember(member.id)!;
+      const setup = wt.setup?.note?.trim() || this.store.renderText(textRef("worktree.setup_none"));
+      return { WORKTREE: { profile: "own", path: wt.path, branch: wt.branch, base: wt.baseRef, project: project.cwd, out: worktreeOutPath(project.cwd, wt.dir), setup } };
+    }
+    if (role === "shared") return { WORKTREE: { profile: "shared" } };
+    if (role === "lead" || role === "lead-merge") return { WORKTREE_LEAD: { pmMayMerge: role === "lead-merge", pm } };
+    return {};
   }
 
   /** 시스템 프롬프트·MCP 설정 파일을 쓴다. MCP 설정에 멤버 토큰이 들어가 본인만 읽게 한다. */
@@ -7101,9 +7524,14 @@ export class Orchestrator implements OrchestratorApi {
     let settingsFile: string | undefined;
     if (member.cli !== "codex" && member.cli !== "gemini") {
       settingsFile = join(dir, `${member.id}.settings.json`);
+      // 0.3.0(W8·W6): 작업본을 켠 프로젝트의 세션은 Claude 자체 작업본 도구를 끈다(막기 훅과 두 겹. 묻지 않기 모드에서도 넣는다). 작업본 팀장은
+      // 프로젝트의 추적 CLAUDE.md 를 빼고 읽는다(작업본에도 있어 두 번 실린다). 칸이 없는 세션의 설정 파일은 예전 글자 그대로다.
+      const worktreeRole = this.worktreeRoleOf(member);
+      const excludes = worktreeRole === "own" ? this.worktrees.claudeMdExcludes(member) : null;
       const settings = { statusLine: writeStatuslineWrapper(this.config.home),
         // 대표가 권한 방식을 확인하기 전에는 CLI 의 위험 모드 경고를 대신 꺼 주지 않는다.
-        ...(this.store.getSettings().permissionMode === "bypassPermissions" && this.store.getSettings().permissionAcknowledged !== false ? { skipDangerousModePermissionPrompt: true } : {}) };
+        ...(this.store.getSettings().permissionMode === "bypassPermissions" && this.store.getSettings().permissionAcknowledged !== false ? { skipDangerousModePermissionPrompt: true } : {}),
+        ...(worktreeRole ? { permissions: { deny: ["EnterWorktree", "ExitWorktree"] } } : {}), ...(excludes ? { claudeMdExcludes: excludes } : {}) };
       writeFileSync(settingsFile, `${JSON.stringify(settings)}\n`, { mode: 0o600 });
     }
     return { systemPromptFile, mcpConfigFile, resume, settingsFile };

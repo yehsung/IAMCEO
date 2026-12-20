@@ -136,8 +136,8 @@ Only what the code actually does.
 
 **What it does not do**
 
-- **No separate working folder per staff member.** Staff in a project share the project folder; there is no git worktree per session. The lead is instructed to send work that touches the same files to the same staff member, where it waits in a queue. Nothing locks files between staff.
-- **No automatic merging.** IAMCEO does not create branches or merge them for you.
+- **No separate working folder per staff member, unless you turn it on.** By default staff in a project share the project folder; there is no git worktree per session. The lead is instructed to send work that touches the same files to the same staff member, where it waits in a queue. Nothing locks files between staff. If you turn on per-lead worktrees for a project (git repositories only), each newly started lead works in its own worktree at `.worktrees/<name>` inside the project (branch `iamceo/<name>`), and IAMCEO creates and removes those worktrees. The guard against risky git commands and edits to the main copy applies only to those projects and is a safety net, not isolation → [Security](docs/security.en.md).
+- **No automatic merging, unless you turn worktrees on.** By default IAMCEO does not create branches or merge them for you. In a project with worktrees on, after a lead reports done and you say so (or you turn on 'PM may merge'), the lead's work is merged into the base branch with `team_merge` (`merge --no-ff`). Conflicts are returned as a file list, not resolved, and nothing is pushed.
 - **No sandbox of its own.** Agents run as your macOS user with the permission mode you chose → [Security](docs/security.en.md).
 
 ## How it works

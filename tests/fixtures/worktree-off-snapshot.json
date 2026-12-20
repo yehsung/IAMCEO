@@ -1,0 +1,535 @@
+{
+ "members": {
+  "a-lead": {
+   "kind": "conductor",
+   "cli": "claude",
+   "started": {
+    "argv": [
+     "/bin/echo",
+     "--session-id",
+     "<UUID>",
+     "--append-system-prompt-file",
+     "<HOME>/run/<a-lead>.rules.md",
+     "--mcp-config",
+     "<HOME>/run/<a-lead>.mcp.json",
+     "--permission-mode",
+     "bypassPermissions",
+     "--allowedTools",
+     "mcp__iamceo",
+     "-n",
+     "끈 프로젝트 총괄",
+     "--settings",
+     "sha256:72bbfe65d019319a:1573"
+    ],
+    "env": {
+     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+     "IAMCEO_MEMBER_ID": "<a-lead>"
+    },
+    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "geminiHook": null
+   },
+   "launch": {
+    "argv": [
+     "/bin/echo",
+     "--resume",
+     "<UUID>",
+     "--append-system-prompt-file",
+     "<HOME>/run/<a-lead>.rules.md",
+     "--mcp-config",
+     "<HOME>/run/<a-lead>.mcp.json",
+     "--permission-mode",
+     "bypassPermissions",
+     "--allowedTools",
+     "mcp__iamceo",
+     "-n",
+     "끈 프로젝트 총괄",
+     "--settings",
+     "sha256:72bbfe65d019319a:1573"
+    ],
+    "env": {
+     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+     "IAMCEO_MEMBER_ID": "<a-lead>"
+    },
+    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "geminiHook": null
+   },
+   "rules": "sha256:acc65bf91cbe9932:13440",
+   "desiredConfig": {
+    "model": null,
+    "effort": null,
+    "staffModel": null,
+    "staffEffort": null,
+    "tools": "no-connectors",
+    "compactWindow": 500000
+   },
+   "tools": [
+    "status:6dd88e946690df63",
+    "ask:92b1dd08ab7a8654",
+    "post:859797b9e8b01969",
+    "file:1193ce522cd671e7",
+    "todo:1b69df4629ca0309",
+    "ask_close:77c98b5a1ac2e0c9",
+    "todo_close:47ef00932c2585f0",
+    "todo_update:ecfaa4c265e533f6",
+    "withdraw:e3f788a55a4b3644",
+    "team_add:7050337d3fe60a63",
+    "team_assign:a9bf7879692a7865",
+    "team_compact:0fd64e1e0af0c367",
+    "team_sleep:936992d36e94cdcb",
+    "team_resume:ae63674a5e334751",
+    "team_close:5694517efab35239",
+    "team_model:af52d3cefc9c6edf",
+    "roster:d17a8aa30c55c39e",
+    "project_now:4ebf4c99918d636c",
+    "work_set:1167afbf9393a01f",
+    "work_list:3ec815b008e90ccd",
+    "work_remove:fa0f3dcae3918be0",
+    "board:767c159dd783a082",
+    "rule:78fb715181451c37"
+   ]
+  },
+  "a-pay": {
+   "kind": "worker",
+   "cli": "claude",
+   "started": {
+    "argv": [
+     "/bin/echo",
+     "--session-id",
+     "<UUID>",
+     "--append-system-prompt-file",
+     "<HOME>/run/<a-pay>.rules.md",
+     "--mcp-config",
+     "<HOME>/run/<a-pay>.mcp.json",
+     "--permission-mode",
+     "bypassPermissions",
+     "--allowedTools",
+     "mcp__iamceo",
+     "-n",
+     "결제 연동",
+     "--settings",
+     "sha256:caff3665eb979779:1568"
+    ],
+    "env": {
+     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+     "IAMCEO_MEMBER_ID": "<a-pay>"
+    },
+    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "geminiHook": null
+   },
+   "launch": {
+    "argv": [
+     "/bin/echo",
+     "--resume",
+     "<UUID>",
+     "--append-system-prompt-file",
+     "<HOME>/run/<a-pay>.rules.md",
+     "--mcp-config",
+     "<HOME>/run/<a-pay>.mcp.json",
+     "--permission-mode",
+     "bypassPermissions",
+     "--allowedTools",
+     "mcp__iamceo",
+     "-n",
+     "결제 연동",
+     "--settings",
+     "sha256:caff3665eb979779:1568"
+    ],
+    "env": {
+     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+     "IAMCEO_MEMBER_ID": "<a-pay>"
+    },
+    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "geminiHook": null
+   },
+   "rules": "sha256:cc0741af69526319:8432",
+   "desiredConfig": {
+    "model": null,
+    "effort": null,
+    "staffModel": null,
+    "staffEffort": null,
+    "tools": "no-connectors",
+    "compactWindow": 500000
+   },
+   "tools": [
+    "status:6dd88e946690df63",
+    "ask:92b1dd08ab7a8654",
+    "post:859797b9e8b01969",
+    "file:1193ce522cd671e7",
+    "todo:1b69df4629ca0309",
+    "ask_close:77c98b5a1ac2e0c9",
+    "todo_close:47ef00932c2585f0",
+    "todo_update:ecfaa4c265e533f6"
+   ]
+  },
+  "a-search": {
+   "kind": "worker",
+   "cli": "codex",
+   "started": {
+    "argv": [
+     "/bin/echo",
+     "-c",
+     "features.multi_agent=true",
+     "-c",
+     "check_for_update_on_startup=false",
+     "--dangerously-bypass-approvals-and-sandbox",
+     "-c",
+     "sha256:6002ad8a1c73e3df:8565",
+     "-c",
+     "mcp_servers.iamceo.command=\"<BUN>\"",
+     "-c",
+     "mcp_servers.iamceo.args=[\"--config=<HOME>/run/iamceo-empty-bunfig.toml\",\"--no-env-file\",\"<REPO>/bin/iamceo.ts\",\"mcp\"]",
+     "-c",
+     "mcp_servers.iamceo.default_tools_approval_mode=\"approve\"",
+     "-c",
+     "mcp_servers.iamceo.env_vars=[\"IAMCEO_URL\",\"IAMCEO_TOKEN\"]"
+    ],
+    "env": {
+     "IAMCEO_URL": "http://127.0.0.1:<PORT>",
+     "IAMCEO_TOKEN": "<TOKEN>",
+     "IAMCEO_MEMBER_ID": "<a-search>"
+    },
+    "settings": null,
+    "geminiHook": null
+   },
+   "launch": {
+    "argv": [
+     "/bin/echo",
+     "-c",
+     "features.multi_agent=true",
+     "-c",
+     "check_for_update_on_startup=false",
+     "--dangerously-bypass-approvals-and-sandbox",
+     "-c",
+     "sha256:6002ad8a1c73e3df:8565",
+     "-c",
+     "mcp_servers.iamceo.command=\"<BUN>\"",
+     "-c",
+     "mcp_servers.iamceo.args=[\"--config=<HOME>/run/iamceo-empty-bunfig.toml\",\"--no-env-file\",\"<REPO>/bin/iamceo.ts\",\"mcp\"]",
+     "-c",
+     "mcp_servers.iamceo.default_tools_approval_mode=\"approve\"",
+     "-c",
+     "mcp_servers.iamceo.env_vars=[\"IAMCEO_URL\",\"IAMCEO_TOKEN\"]",
+     "resume",
+     "<UUID>"
+    ],
+    "env": {
+     "IAMCEO_URL": "http://127.0.0.1:<PORT>",
+     "IAMCEO_TOKEN": "<TOKEN>",
+     "IAMCEO_MEMBER_ID": "<a-search>"
+    },
+    "settings": null,
+    "geminiHook": null
+   },
+   "rules": "sha256:c741be19615b02c2:8432",
+   "desiredConfig": {
+    "model": null,
+    "effort": null,
+    "staffModel": null,
+    "staffEffort": null
+   },
+   "tools": [
+    "status:6dd88e946690df63",
+    "ask:92b1dd08ab7a8654",
+    "post:859797b9e8b01969",
+    "file:1193ce522cd671e7",
+    "todo:1b69df4629ca0309",
+    "ask_close:77c98b5a1ac2e0c9",
+    "todo_close:47ef00932c2585f0",
+    "todo_update:ecfaa4c265e533f6"
+   ]
+  },
+  "a-docs": {
+   "kind": "worker",
+   "cli": "gemini",
+   "started": {
+    "argv": [
+     "/bin/echo",
+     "--add-dir",
+     "<HOME>/run/<a-docs>.gemini/agy/<a-docs>",
+     "--settings",
+     "sha256:02847762ea7dd7b7:471",
+     "--dangerously-skip-permissions"
+    ],
+    "env": {
+     "AGY_CLI_OSC7501": "on",
+     "AGY_CLI_HIDE_ACCOUNT_INFO": "1",
+     "IAMCEO_MEMBER_ID": "<a-docs>"
+    },
+    "settings": null,
+    "geminiHook": "{\"v\":1,\"cwd\":\"<WORK_A>\",\"injectDir\":\"<HOME>/run/<a-docs>.gemini/agy/<a-docs>\",\"injectDeny\":\"작업 폴더는 <WORK_A> 입니다. <HOME>/run/<a-docs>.gemini/agy/<a-docs> 는 IAMCEO 가 이 세션에 넣은 설정 폴더라 여기에 파일을 만들거나 고치지 않습니다. 같은 파일을 <WORK_A> 아래 경로로 다시 쓰세요.\",\"permission\":null,\"tier\":null}\n"
+   },
+   "launch": {
+    "argv": [
+     "/bin/echo",
+     "--add-dir",
+     "<HOME>/run/<a-docs>.gemini/agy/<a-docs>",
+     "--settings",
+     "sha256:02847762ea7dd7b7:471",
+     "--dangerously-skip-permissions"
+    ],
+    "env": {
+     "AGY_CLI_OSC7501": "on",
+     "AGY_CLI_HIDE_ACCOUNT_INFO": "1",
+     "IAMCEO_MEMBER_ID": "<a-docs>"
+    },
+    "settings": null,
+    "geminiHook": "{\"v\":1,\"cwd\":\"<WORK_A>\",\"injectDir\":\"<HOME>/run/<a-docs>.gemini/agy/<a-docs>\",\"injectDeny\":\"작업 폴더는 <WORK_A> 입니다. <HOME>/run/<a-docs>.gemini/agy/<a-docs> 는 IAMCEO 가 이 세션에 넣은 설정 폴더라 여기에 파일을 만들거나 고치지 않습니다. 같은 파일을 <WORK_A> 아래 경로로 다시 쓰세요.\",\"permission\":null,\"tier\":null}\n"
+   },
+   "rules": "sha256:e99bf98534f0c53f:8432",
+   "desiredConfig": {
+    "model": null,
+    "effort": null,
+    "staffModel": null,
+    "staffEffort": null
+   },
+   "tools": [
+    "status:6dd88e946690df63",
+    "ask:92b1dd08ab7a8654",
+    "post:859797b9e8b01969",
+    "file:1193ce522cd671e7",
+    "todo:1b69df4629ca0309",
+    "ask_close:77c98b5a1ac2e0c9",
+    "todo_close:47ef00932c2585f0",
+    "todo_update:ecfaa4c265e533f6"
+   ]
+  },
+  "b-pm": {
+   "kind": "conductor",
+   "cli": "claude",
+   "started": {
+    "argv": [
+     "/bin/echo",
+     "--session-id",
+     "<UUID>",
+     "--append-system-prompt-file",
+     "<HOME>/run/<b-pm>.rules.md",
+     "--mcp-config",
+     "<HOME>/run/<b-pm>.mcp.json",
+     "--permission-mode",
+     "bypassPermissions",
+     "--allowedTools",
+     "mcp__iamceo",
+     "-n",
+     "비서 프로젝트 총괄",
+     "--settings",
+     "sha256:e4347f82899f8234:1563"
+    ],
+    "env": {
+     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+     "IAMCEO_MEMBER_ID": "<b-pm>"
+    },
+    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "geminiHook": null
+   },
+   "launch": {
+    "argv": [
+     "/bin/echo",
+     "--resume",
+     "<UUID>",
+     "--append-system-prompt-file",
+     "<HOME>/run/<b-pm>.rules.md",
+     "--mcp-config",
+     "<HOME>/run/<b-pm>.mcp.json",
+     "--permission-mode",
+     "bypassPermissions",
+     "--allowedTools",
+     "mcp__iamceo",
+     "-n",
+     "비서 프로젝트 총괄",
+     "--settings",
+     "sha256:e4347f82899f8234:1563"
+    ],
+    "env": {
+     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+     "IAMCEO_MEMBER_ID": "<b-pm>"
+    },
+    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "geminiHook": null
+   },
+   "rules": "sha256:3fba2bdd62583ca3:12862",
+   "desiredConfig": {
+    "model": null,
+    "effort": null,
+    "staffModel": null,
+    "staffEffort": null,
+    "tools": "no-connectors",
+    "compactWindow": 500000,
+    "roleMode": "pm"
+   },
+   "tools": [
+    "status:6dd88e946690df63",
+    "ask:92b1dd08ab7a8654",
+    "post:859797b9e8b01969",
+    "file:1193ce522cd671e7",
+    "todo:1b69df4629ca0309",
+    "ask_close:77c98b5a1ac2e0c9",
+    "todo_close:47ef00932c2585f0",
+    "todo_update:ecfaa4c265e533f6",
+    "withdraw:e3f788a55a4b3644",
+    "team_add:7050337d3fe60a63",
+    "team_assign:96faf6ad3215a8f9",
+    "team_compact:0fd64e1e0af0c367",
+    "team_sleep:936992d36e94cdcb",
+    "team_resume:ae63674a5e334751",
+    "team_close:5694517efab35239",
+    "team_model:af52d3cefc9c6edf",
+    "roster:d17a8aa30c55c39e",
+    "project_now:4ebf4c99918d636c",
+    "work_set:1167afbf9393a01f",
+    "work_list:3ec815b008e90ccd",
+    "work_remove:fa0f3dcae3918be0",
+    "board:767c159dd783a082",
+    "owner_notify:280861ab0cdf248a"
+   ]
+  },
+  "b-ui": {
+   "kind": "worker",
+   "cli": "claude",
+   "started": {
+    "argv": [
+     "/bin/echo",
+     "--session-id",
+     "<UUID>",
+     "--append-system-prompt-file",
+     "<HOME>/run/<b-ui>.rules.md",
+     "--mcp-config",
+     "<HOME>/run/<b-ui>.mcp.json",
+     "--permission-mode",
+     "bypassPermissions",
+     "--allowedTools",
+     "mcp__iamceo",
+     "-n",
+     "화면 손질",
+     "--settings",
+     "sha256:5bce86fa27edb555:1563"
+    ],
+    "env": {
+     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+     "IAMCEO_MEMBER_ID": "<b-ui>"
+    },
+    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "geminiHook": null
+   },
+   "launch": {
+    "argv": [
+     "/bin/echo",
+     "--resume",
+     "<UUID>",
+     "--append-system-prompt-file",
+     "<HOME>/run/<b-ui>.rules.md",
+     "--mcp-config",
+     "<HOME>/run/<b-ui>.mcp.json",
+     "--permission-mode",
+     "bypassPermissions",
+     "--allowedTools",
+     "mcp__iamceo",
+     "-n",
+     "화면 손질",
+     "--settings",
+     "sha256:5bce86fa27edb555:1563"
+    ],
+    "env": {
+     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
+     "IAMCEO_MEMBER_ID": "<b-ui>"
+    },
+    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "geminiHook": null
+   },
+   "rules": "sha256:b4a6b332844e843d:8792",
+   "desiredConfig": {
+    "model": null,
+    "effort": null,
+    "staffModel": null,
+    "staffEffort": null,
+    "tools": "no-connectors",
+    "compactWindow": 500000
+   },
+   "tools": [
+    "status:6dd88e946690df63",
+    "ask:92b1dd08ab7a8654",
+    "post:859797b9e8b01969",
+    "file:1193ce522cd671e7",
+    "todo:1b69df4629ca0309",
+    "ask_close:77c98b5a1ac2e0c9",
+    "todo_close:47ef00932c2585f0",
+    "todo_update:ecfaa4c265e533f6"
+   ]
+  },
+  "b-secretary": {
+   "kind": "secretary",
+   "cli": "gemini",
+   "started": {
+    "argv": [
+     "/bin/echo",
+     "--add-dir",
+     "<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>",
+     "--settings",
+     "sha256:86ec33de1b99ff8d:496",
+     "--dangerously-skip-permissions"
+    ],
+    "env": {
+     "AGY_CLI_OSC7501": "on",
+     "AGY_CLI_HIDE_ACCOUNT_INFO": "1",
+     "IAMCEO_MEMBER_ID": "<b-secretary>"
+    },
+    "settings": null,
+    "geminiHook": "{\"v\":1,\"cwd\":\"<WORK_B>\",\"injectDir\":\"<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>\",\"injectDeny\":\"작업 폴더는 <WORK_B> 입니다. <HOME>/run/<b-secretary>.gemini/agy/<b-secretary> 는 IAMCEO 가 이 세션에 넣은 설정 폴더라 여기에 파일을 만들거나 고치지 않습니다. 같은 파일을 <WORK_B> 아래 경로로 다시 쓰세요.\",\"permission\":null,\"tier\":null}\n"
+   },
+   "launch": {
+    "argv": [
+     "/bin/echo",
+     "--add-dir",
+     "<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>",
+     "--settings",
+     "sha256:86ec33de1b99ff8d:496",
+     "--dangerously-skip-permissions"
+    ],
+    "env": {
+     "AGY_CLI_OSC7501": "on",
+     "AGY_CLI_HIDE_ACCOUNT_INFO": "1",
+     "IAMCEO_MEMBER_ID": "<b-secretary>"
+    },
+    "settings": null,
+    "geminiHook": "{\"v\":1,\"cwd\":\"<WORK_B>\",\"injectDir\":\"<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>\",\"injectDeny\":\"작업 폴더는 <WORK_B> 입니다. <HOME>/run/<b-secretary>.gemini/agy/<b-secretary> 는 IAMCEO 가 이 세션에 넣은 설정 폴더라 여기에 파일을 만들거나 고치지 않습니다. 같은 파일을 <WORK_B> 아래 경로로 다시 쓰세요.\",\"permission\":null,\"tier\":null}\n"
+   },
+   "rules": "sha256:163f129b9d63f347:3157",
+   "desiredConfig": {
+    "model": null,
+    "effort": null,
+    "staffModel": null,
+    "staffEffort": null
+   },
+   "tools": [
+    "post:3ac9980f6f967eae",
+    "board:c35b6c71bd94af72",
+    "request:78019dc700b99bba",
+    "requests:31a76eac475144f4",
+    "rule:bc83b95d0c13d286",
+    "decision_answer:7a84ad9d19d67184"
+   ]
+  }
+ },
+ "runScripts": {
+  "iamceo-context-statusline.mjs": "b37b662b26be1c37b8a7bf62e20de071beff0cc988152d7d95f175d57810477b",
+  "iamceo-gemini-hook-recorder.mjs": "fc161a8ed63a2a274c5a402c3a6cba989a25eaa90af5749288cd8d8170aebb5e",
+  "iamceo-gemini-statusline.mjs": "b6bb242a283ee006a11c4f9301f788aa2ca0a87608aca28bb056e90d1008c1d4",
+  "iamceo-gemini-tool-hook.mjs": "20e7118ea4aaeaa173b506de220ce0688627c8a562f0b4ef50e1c0272625dc98",
+  "iamceo-hook-recorder.mjs": "a01b6e7bcb98ede5921b9f9ab5475c0c24d01066de00a1f060917be541aedac2"
+ }
+}

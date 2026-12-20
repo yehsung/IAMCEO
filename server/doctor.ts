@@ -6,9 +6,10 @@ import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, type CliProvider, type DoctorAction, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
+import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type DoctorAction, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
+import type { WorktreeDoctorFacts } from "./flows/worktree.ts";
 import type { DevtoolsFacts } from "./devtools.ts";
 import { roleCustomizations, type RoleCustomization } from "./roles.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
@@ -93,6 +94,8 @@ export interface DoctorFacts {
   roles?: RoleCustomization[] | null;
   /** 0.2.13: 개발 도구(server/devtools.ts). 서버 안에서만 모은다. 없으면 `devtools` 항목이 없다. */
   devtools?: DevtoolsFacts | null;
+  /** 0.3.0(W13): 팀장별 작업본(server/flows/worktree.ts doctorFacts). 작업본을 쓰는 프로젝트가 없으면 없다(항목도 없다). */
+  worktrees?: WorktreeDoctorFacts | null;
 }
 
 // ---- 판정 ----
@@ -480,7 +483,35 @@ export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): Docto
   }
   const devtools = facts.devtools ? devtoolsCheck(facts.devtools, lang) : null;
   if (devtools) checks.push(devtools);
+  if (facts.worktrees?.projects.length) checks.push(worktreesCheck(facts.worktrees, lang));
   return facts.roles?.length ? [...checks, rolesCheck(facts.roles, lang)] : checks;
+}
+
+/**
+ * 0.3.0(W13): 팀장별 작업본. 쓰는 프로젝트마다 켜짐·상태별 수·지우는 중·반영 일지·prunable·IAMCEO 가 만들지 않은 iamceo/ 브랜치 작업본·빌드 폴더 합·
+ * 남은 산출물. 쓰기 서버가 아니거나 git 이 2.38 아래면 확인 필요. 작업본 전체 크기는 du 로 재지 않는다(APFS 복제를 원래 크기로 센다).
+ */
+function worktreesCheck(w: WorktreeDoctorFacts, lang: DoctorLang): DoctorCheck {
+  const lines = w.projects.map(p => {
+    const parts = [
+      p.enabled ? t(lang, "켜짐", "on") : t(lang, "꺼짐(기록 남음)", "off (records left)"),
+      t(lang, `일하는 ${p.active} · 치움 ${p.removed} · 닫는 중 ${p.closing} · 남음 ${p.kept}`, `active ${p.active} · cleared ${p.removed} · closing ${p.closing} · kept ${p.kept}`),
+      ...(p.removing ? [t(lang, `지우는 중 ${p.removing}`, `removing ${p.removing}`)] : []),
+      ...(p.merging ? [t(lang, `반영 일지 ${p.merging}`, `merge journal ${p.merging}`)] : []),
+      ...(p.prunable ? [`prunable ${p.prunable}`] : []),
+      ...(p.othersIamceo ? [t(lang, `IAMCEO 가 만들지 않은 iamceo/ 작업본 ${p.othersIamceo}`, `iamceo/ worktrees not made by IAMCEO ${p.othersIamceo}`)] : []),
+      ...(p.buildKb ? [t(lang, `빌드 폴더 ${gb(p.buildKb * 1024)}`, `build folders ${gb(p.buildKb * 1024)}`)] : []),
+      ...(p.outFiles ? [t(lang, `산출물 ${p.outFiles}개`, `${p.outFiles} output files`)] : []),
+    ];
+    return `${p.name}: ${parts.join(" · ")}`;
+  });
+  const fixes: string[] = [];
+  if (!w.writable) fixes.push(t(lang, "이 서버는 작업본을 다루는 서버(라이브 홈)가 아니라 저장소를 바꾸지 않습니다.", "This server isn't the live home, so it doesn't change repositories."));
+  if (!w.gitReady) fixes.push(t(lang, "git(명령줄 도구, 2.38 이상)을 쓸 수 없습니다. 터미널에서 xcode-select --install 로 설치하세요.", "git (command line tools, 2.38 or later) isn't available. Install it in Terminal with xcode-select --install."));
+  const removing = w.projects.some(p => p.removing || p.merging);
+  if (removing) fixes.push(t(lang, "지우는 중이거나 반영 중에 멈춘 작업본이 있습니다. 서버를 다시 켜면 마저 합니다.", "Some worktrees stopped while being removed or merged. Restarting the server finishes them."));
+  const lead = [t(lang, `git ${w.gitVersion ?? "?"}`, `git ${w.gitVersion ?? "?"}`), w.writable ? t(lang, "쓰기 서버", "writing server") : t(lang, "읽기만", "read-only")].join(" · ");
+  return { id: DOCTOR_WORKTREES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "팀장별 작업본", "Per-lead worktrees"), detail: [lead, ...lines].join("\n"), ...(fixes.length ? { fix: fixes.join(" ") } : {}) };
 }
 
 /** 고친 역할 지침을 읽는다. 읽다 실패해도 점검 전체를 막지 않는다. */

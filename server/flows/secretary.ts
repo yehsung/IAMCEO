@@ -173,6 +173,8 @@ export class SecretaryFlows {
   /**
    * 비서가 대표 말로 요청을 취소한다(request 도구 cancel). 근거는 취소를 말한 대표 글이다. 요청을 dropped 로 두고(까닭은 그 대표 글),
    * 팀 소식에 취소 기록 글을 남기고 PM 에게 취소 알림(kind request, 깨움)을 넣는다. 이미 취소했으면 그대로 돌려주고, 끝난 요청은 409 request_closed.
+   * create 와 달리 비상구 글(대표가 PM·팀장을 골라 보낸 글, channel 'team')도 근거로 받는다: 대표가 PM 에게 직접 '그만해'라고 한 요청을
+   * 비서가 추적판에서 닫을 수 있게. 그때 PM 에게 가는 취소 글에 '대표가 이미 직접 말함' 한 줄을 붙인다(같은 말을 두 번 받은 것으로 알게).
    * 오류: secretary_only·secretary_mode_off·request_not_found(404)·request_sources_invalid·request_source_not_owner·request_closed(409).
    */
   async cancelRequest(member: Member, input: RequestCancelInput): Promise<RequestResult> {
@@ -182,7 +184,7 @@ export class SecretaryFlows {
     const book = this.requireBook();
     const request = book.request(bareId(input.requestId));
     if (!request || request.projectId !== project.id) throw new ApiError(404, `요청을 찾을 수 없습니다: ${input.requestId}`, "request_not_found");
-    const sources = this.ownerSources(project.id, input.sourceMessageIds);
+    const sources = this.ownerSources(project.id, input.sourceMessageIds, { ownerDirect: true });
     if (request.stage === "dropped") return { request, created: false, deliveryId: null };
     if (request.stage === "done") throw new ApiError(409, "이미 끝난 요청입니다. 새 일이면 새 요청으로 넘기세요", "request_closed");
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
@@ -194,7 +196,8 @@ export class SecretaryFlows {
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_cancel_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequest(request.id, request.summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at })), note, [], true) });
+        text: formatRequest(request.id, request.summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at })), note, [], true,
+          sources.some(m => m.channel === "team")) });
       this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
       return delivery;
     });
@@ -394,15 +397,16 @@ export class SecretaryFlows {
   /**
    * 근거인 대표 글들(1~5개, 같은 id 는 한 번). 이 프로젝트에서 대표가 비서에게 쓴 비지 않은 대화 글(channel 없음)이어야 한다.
    * 대표가 PM·팀장을 골라 보낸 비상구 글(channel 'team')은 이미 그쪽에 갔다: 결재 답 근거(decision_answer)처럼 받지 않는다
-   * (비서가 그 일을 요청으로 다시 넘겨 PM·팀장이 같은 일을 두 번 받지 않게).
+   * (비서가 그 일을 요청으로 다시 넘겨 PM·팀장이 같은 일을 두 번 받지 않게). 취소(`ownerDirect`)만 받는다: 대표가 PM 에게 직접
+   * 그만하라고 한 요청을 비서가 닫는 길이다(일이 두 번 가지 않는다).
    */
-  private ownerSources(projectId: string, ids: readonly unknown[] | null | undefined): Message[] {
+  private ownerSources(projectId: string, ids: readonly unknown[] | null | undefined, options: { ownerDirect?: boolean } = {}): Message[] {
     const list = [...new Set((Array.isArray(ids) ? ids : []).map(bareId).filter(Boolean))];
     if (list.length < 1 || list.length > REQUEST_SOURCES_MAX) throw new ApiError(400, `대표 글 번호(source_message_ids)를 1~${REQUEST_SOURCES_MAX}개 주세요`, "request_sources_invalid");
     return list.map(id => {
       const message = this.store.getMessage(id);
       if (!message || message.projectId !== projectId || !message.mine || !message.body.trim()) throw new ApiError(400, `이 프로젝트에서 대표가 쓴 글이 아닙니다: ${id}`, "request_source_not_owner");
-      if (message.channel === "team") {
+      if (message.channel === "team" && !options.ownerDirect) {
         throw new ApiError(400, `대표가 PM·팀장에게 직접 보낸 글(비상구)이라 요청의 근거가 아닙니다. 그 글은 이미 받는 이에게 갔습니다: ${id}`, "request_source_not_owner");
       }
       return message;

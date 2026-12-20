@@ -2,7 +2,7 @@
 // A Gemini 비서의 MCP 서버 이름(iamceo_secretary: agy 의 전역 도구 정의 폴더가 팀장 것과 섞이지 않게), B 비상구 글의 채널, C 예약 핸들,
 // D 위조 줄 막기의 범위, E decision_answer 재호출, F 끝난 요청의 owner_notify 되풀이, G 끌 때 거둔 소식 창, H 결정 기록의 대표 글 대조,
 // J 모드가 꺼진 비서의 post·rule, K 연결 전 보류 풀기의 비서 요청, L 깨어 있는 팀장의 비서 모드 안내, N 모드가 꺼진 비서의 다시 열기·다시 잠재우기,
-// O 모드가 꺼진 비서의 보고 보완, P 비상구 글은 요청 근거가 아님(board 의 '대표 직접'), Q 끌 때 거둔 소식 창 여럿의 차례.
+// O 모드가 꺼진 비서의 보고 보완, P 비상구 글은 요청 create 의 근거가 아님(cancel 은 받음, board 의 '대표 직접'), Q 끌 때 거둔 소식 창 여럿의 차례.
 // 틀은 tests/secretary-fixture.ts(가짜 실행기 + 진짜 저장소·펌프). 실제 AI CLI 는 띄우지 않는다. 시험 글은 지어낸 것이다.
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -500,8 +500,8 @@ describe("O. 모드가 꺼진 비서의 보고 보완", () => {
   });
 });
 
-describe("P. 비상구 글은 요청의 근거가 아니다", () => {
-  test("request create·cancel 은 대표가 PM·팀장을 골라 보낸 글(channel team)을 request_source_not_owner 로 거절한다. board 팀 소식에는 '대표 직접 → 받는 이'로 적는다", async () => {
+describe("P. 비상구 글은 요청 create 의 근거가 아니다(cancel 은 받는다)", () => {
+  test("request create 는 대표가 PM·팀장을 골라 보낸 글(channel team)을 request_source_not_owner 로 거절한다. board 팀 소식에는 '대표 직접 → 받는 이'로 적는다", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);
     const toPm = await t.orch.sendUserMessage(t.project.id, { text: "PM 에게 직접: 배포 멈춰 주세요", targetMemberId: t.pm.id });
@@ -514,7 +514,6 @@ describe("P. 비상구 글은 요청의 근거가 아니다", () => {
     const refused = await t.call(t.secretary, "request", { action: "create", source_message_ids: [toWorker.id] });
     expect(refused).toMatchObject({ isError: true, text: expect.stringContaining("비상구") });
     const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
-    expect(await codeOf(() => t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [toPm.id] }))).toBe("request_source_not_owner");
     expect(t.orch.ownerRequest(t.project.id, request.id).stage).not.toBe("dropped");
     // 비서 board 의 팀 소식: 대표 자신의 글은 받는 이를 밝혀 '대표 직접 → 이름'(ownerDirect). 팀원 글은 그대로다.
     type News = { id: string; who: string; title: string; ownerDirect?: boolean };
@@ -524,6 +523,54 @@ describe("P. 비상구 글은 요청의 근거가 아니다", () => {
     const others = board.news.filter(n => n.id !== toPm.id && n.id !== toWorker.id);
     expect(others.length).toBeGreaterThan(0);
     for (const n of others) expect([n.who, n.ownerDirect]).toEqual([expect.not.stringContaining("대표 직접"), undefined]);
+  });
+
+  test("cancel 은 비상구 글도 근거로 받는다: 대표가 PM 에게 직접 '그만해'라고 한 요청을 비서가 닫는다. PM 에게 가는 취소 글에 '대표가 이미 직접 말함' 한 줄", async () => {
+    const t = await secretaryOn();
+    const said = await ownerSays(t, "결제 화면에 환불 버튼을 넣어 주세요");
+    t.runner.end(t.secretary.id);
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
+    // 대표가 비서를 거치지 않고 PM 에게 직접 멈추라고 했다(비상구 글, channel team).
+    const stop = await t.orch.sendUserMessage(t.project.id, { text: "환불 버튼 일은 그만해 주세요", targetMemberId: t.pm.id });
+    expect(t.store.requireMessage(stop.id).channel).toBe("team");
+    // create 는 여전히 받지 않는다(이미 받는 이에게 간 일을 다시 넘기지 않게).
+    expect(await codeOf(() => t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [stop.id] }))).toBe("request_source_not_owner");
+    const cancelled = await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [`#${stop.id}`] });
+    expect(cancelled.created).toBe(true);
+    expect(cancelled.request).toMatchObject({ stage: "dropped", closeNote: "환불 버튼 일은 그만해 주세요" });
+    const text = t.store.getDelivery(cancelled.deliveryId!)!.text;
+    expect(text).toStartWith(`[비서 요청 #${request.id} 취소] 결제 화면에 환불 버튼을 넣어 주세요`);
+    expect(text).toContain(`"환불 버튼 일은 그만해 주세요"\n#${stop.id}`);
+    const told = text.split("\n").filter(line => line.startsWith("대표가 이미 직접 말함"));
+    expect(told).toHaveLength(1);
+    // 그 한 줄은 대표 원문 뒤, 할 일 줄 앞이다.
+    const lines = text.split("\n");
+    expect(lines.indexOf(told[0]!)).toBeGreaterThan(lines.findIndex(line => line.startsWith(`#${stop.id}`)));
+    expect(lines.indexOf(told[0]!)).toBeLessThan(lines.findIndex(line => line.startsWith("할 일:")));
+    // 다시 불러도 그대로(이미 취소함). 도구로 불러도 같은 길이다.
+    expect(await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] })).toMatchObject({ created: false, deliveryId: null });
+
+    // 대표 대화 글로만 취소하면 그 줄이 없다.
+    const plain = await ownerSays(t, "로그인 화면 바꿔 주세요");
+    t.runner.end(t.secretary.id);
+    const { request: second } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [plain.id] });
+    const quit = await ownerSays(t, "로그인 화면 건은 취소할게요");
+    t.runner.end(t.secretary.id);
+    const byChat = await t.orch.cancelOwnerRequest(t.secretary, { requestId: second.id, sourceMessageIds: [quit.id] });
+    expect(t.store.getDelivery(byChat.deliveryId!)!.text).not.toContain("대표가 이미 직접 말함");
+
+    // 도구 손잡이(request cancel)도 받는다. 대표 대화 글과 비상구 글을 섞어도 그 줄이 한 번 붙는다.
+    const fresh = await ownerSays(t, "알림 문구를 고쳐 주세요");
+    t.runner.end(t.secretary.id);
+    const { request: third } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [fresh.id] });
+    const direct = await t.orch.sendUserMessage(t.project.id, { text: "알림 문구 일도 멈춰요", targetMemberId: t.pm.id });
+    const viaTool = await t.call(t.secretary, "request", { action: "cancel", request_id: third.id, source_message_ids: [fresh.id, direct.id] });
+    expect(viaTool.text).toBe(`요청 #${third.id} 를 취소했습니다. PM 에게 알렸습니다. 대표에게 짧게 답하세요`);
+    expect(t.orch.ownerRequest(t.project.id, third.id).stage).toBe("dropped");
+    const latest = t.store.db.query("SELECT id FROM deliveries WHERE member_id = ? AND kind = 'request' ORDER BY rowid DESC LIMIT 1").get(t.pm.id) as { id: string };
+    const toolText = t.store.getDelivery(latest.id)!.text;
+    expect(toolText).toStartWith(`[비서 요청 #${third.id} 취소]`);
+    expect(toolText.split("\n").filter(line => line.startsWith("대표가 이미 직접 말함"))).toHaveLength(1);
   });
 });
 

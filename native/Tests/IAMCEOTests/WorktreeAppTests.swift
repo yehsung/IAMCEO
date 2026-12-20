@@ -1,0 +1,304 @@
+import Foundation
+import XCTest
+@testable import IAMCEO
+
+/// 0.3.0 팀장별 작업본(앱 최소 A1~A5, §12-2·§12-4). 모든 칸은 서버가 실을 때만 있고, 없거나 모양이 어긋나면 지금 화면 그대로다.
+final class WorktreeAppTests: XCTestCase {
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(json.utf8))
+    }
+    private func json(_ value: some Encodable) throws -> String {
+        let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
+        return String(decoding: try encoder.encode(value), as: UTF8.self)
+    }
+
+    // MARK: A1 모델(compat 디코더)
+
+    func testProjectAndMemberWorktreesAreReadLenientlyAndMissingOnOldServers() throws {
+        let on = try decode(Project.self, #"{"id":"p","worktrees":{"enabled":true,"base":"main","pmMayMerge":false,"maxActive":1,"maxWorktrees":4,"writable":true}}"#)
+        XCTAssertEqual(on.worktrees, ProjectWorktrees(enabled: true, base: "main", pmMayMerge: false, maxActive: 1, maxWorktrees: 4, writable: true))
+        // 옛 서버·켠 적 없는 프로젝트(칸 없음)와 모양이 어긋난 칸은 모두 '없음'이고, 프로젝트는 그대로 읽힌다.
+        XCTAssertNil(try decode(Project.self, #"{"id":"p","name":"한 프로젝트"}"#).worktrees)
+        let broken = try decode(Project.self, #"{"id":"p","name":"한 프로젝트","worktrees":"yes"}"#)
+        XCTAssertNil(broken.worktrees)
+        XCTAssertEqual(broken.name, "한 프로젝트")
+        // 빠진 칸은 기본값(쓰기는 모르면 꺼짐 = 회색 스위치).
+        XCTAssertEqual(try decode(ProjectWorktrees.self, #"{"enabled":false,"maxActive":"two"}"#),
+                       ProjectWorktrees(enabled: false, base: "", pmMayMerge: false, maxActive: 2, maxWorktrees: 4, writable: false))
+
+        let member = try decode(Member.self, #"{"id":"w","name":"결제 연동","worktree":{"id":"wt_1","branch":"iamceo/payment","base":"main","state":"removed","ahead":3,"dirty":null,"outDir":"/r/.worktrees/.out/payment"}}"#)
+        XCTAssertEqual(member.worktree, MemberWorktree(id: "wt_1", branch: "iamceo/payment", base: "main", state: "removed", ahead: 3, dirty: nil, outDir: "/r/.worktrees/.out/payment"))
+        XCTAssertTrue(member.worktree?.isRemoved == true)
+        XCTAssertNil(try decode(Member.self, #"{"id":"w"}"#).worktree)
+        let odd = try decode(Member.self, #"{"id":"w","name":"결제 연동","worktree":[1]}"#)
+        XCTAssertNil(odd.worktree)
+        XCTAssertEqual(odd.name, "결제 연동")
+        // 모르는 새 상태 이름도 잃지 않는다.
+        XCTAssertEqual(try decode(MemberWorktree.self, #"{"state":"parked"}"#).state, "parked")
+    }
+
+    func testCapabilityFlagIsOptional() throws {
+        XCTAssertEqual(try decode(ServerCapabilities.self, #"{"contractVersion":2,"capabilities":{"worktrees":true}}"#).capabilities?.worktrees, true)
+        XCTAssertNil(try decode(ServerCapabilities.self, #"{"contractVersion":2,"capabilities":{"secretaryMode":true}}"#).capabilities?.worktrees)
+    }
+
+    // MARK: A5 대기 글
+
+    func testRunLimitScopeIsOptionalAndOnlyChangesTheWorktreeWaitText() throws {
+        XCTAssertEqual(try decode(DeliveryRunLimit.self, #"{"used":2,"limit":2,"scope":"worktree"}"#), DeliveryRunLimit(used: 2, limit: 2, scope: "worktree"))
+        XCTAssertNil(try decode(DeliveryRunLimit.self, #"{"used":4,"limit":4}"#).scope)
+        // 모양이 어긋난 scope 는 없는 것으로 읽고, 숫자는 그대로다.
+        XCTAssertEqual(try decode(DeliveryRunLimit.self, #"{"used":4,"limit":4,"scope":5}"#), DeliveryRunLimit(used: 4, limit: 4))
+        XCTAssertEqual(try json(DeliveryRunLimit(used: 4, limit: 4)), #"{"limit":4,"used":4}"#, "옛 꼴로 다시 쓴다(scope 칸 없음)")
+
+        // 칸이 없으면 지금 글 그대로, worktree 면 작업본 팀장 상한.
+        XCTAssertEqual(waitReasonLabel("run_limit", used: 4, limit: 4), "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(4/4)")
+        XCTAssertEqual(waitReasonLabel("run_limit", used: 2, limit: 2, scope: "worktree"), "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(2/2)")
+        XCTAssertEqual(waitReasonLabel("run_limit", scope: "worktree"), "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중")
+        XCTAssertEqual(waitReasonLabel("run_limit", used: 2, limit: 2, scope: "build"), "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(2/2)", "모르는 범위는 지금 글")
+        XCTAssertEqual(waitReasonLabel("member_busy", scope: "worktree"), "지금 하던 일이 끝나면 전달")
+
+        // 채팅 말풍선의 대기 줄과 대기열 요약도 같은 칸을 읽는다.
+        let summary = try decode(MemberDeliverySummary.self, #"{"memberId":"w","undeliveredCount":1,"unknownCount":0,"deliveringCount":0,"checkingCount":0,"needsOwnerCount":0,"waitingBehindCount":0,"oldestAt":null,"reasons":[],"waitReason":"run_limit","runLimit":{"used":2,"limit":2,"scope":"worktree"}}"#)
+        XCTAssertEqual(summary.runLimit?.scope, "worktree")
+        let message = Message(id: "m", mine: true,
+                              deliveryInfo: [MessageDeliveryInfo(deliveryId: "d", memberId: "w", waitReason: "run_limit", runLimit: DeliveryRunLimit(used: 2, limit: 2, scope: "worktree"))],
+                              delivery: "queued")
+        let lines = ChatDeliveryWait.lines(message, target: nil)
+        XCTAssertEqual(lines.first?.label(), "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(2/2)")
+        // 범위만 바뀌어도 말풍선이 다시 그려진다.
+        var other = message
+        other.deliveryInfo?[0].runLimit = DeliveryRunLimit(used: 2, limit: 2)
+        XCTAssertNotEqual(ChatThreadContent(items: [message]), ChatThreadContent(items: [other]))
+    }
+
+    // MARK: A2 설정 요청
+
+    func testTheSwitchSendsOnlyWhatChanged() throws {
+        let off = WorktreeChoice(nil)
+        XCTAssertEqual(off, WorktreeChoice(enabled: false, pmMayMerge: false), "켠 적 없는 프로젝트는 꺼짐")
+        XCTAssertEqual(try json(WorktreeChoice(enabled: true).request(from: off)), #"{"enabled":true}"#)
+        XCTAssertEqual(try json(WorktreeChoice(enabled: true, pmMayMerge: true).request(from: off)), #"{"enabled":true,"pmMayMerge":true}"#)
+        let saved = WorktreeChoice(ProjectWorktrees(enabled: true, base: "main", pmMayMerge: true, writable: true))
+        XCTAssertEqual(try json(WorktreeChoice(enabled: false, pmMayMerge: true).request(from: saved)), #"{"enabled":false}"#, "끄기는 설정만 끈다")
+        XCTAssertEqual(try json(WorktreeArchiveRequest()), "{}")
+        XCTAssertEqual(try json(WorktreeArchiveRequest(confirm: true)), #"{"confirm":true}"#)
+    }
+
+    /// §12-2: 쓰기 꺼진 서버(라이브 홈이 아님)는 스위치가 회색. 칸이 있으면 그 writable, 없으면 이 연결에서 거절당했는지로 안다.
+    func testWritableFollowsTheServer() {
+        XCTAssertTrue(WorktreeText.writable(nil, refused: false))
+        XCTAssertFalse(WorktreeText.writable(nil, refused: true))
+        XCTAssertFalse(WorktreeText.writable(ProjectWorktrees(enabled: true, writable: false), refused: false))
+        XCTAssertTrue(WorktreeText.writable(ProjectWorktrees(enabled: true, writable: true), refused: true), "칸이 먼저다")
+    }
+
+    // MARK: API
+
+    func testRequestsAndTheArchiveRefusal() async throws {
+        let ignoredOnce = WorktreeTestBox(true)
+        let network = try IsolatedTestNetwork { request in
+            let path = request.url?.path ?? ""
+            switch (request.httpMethod ?? "GET", path) {
+            case ("GET", "/api/projects/p/worktrees"):
+                // 원소 하나가 어긋나도(id 없음) 나머지는 읽는다.
+                return IsolatedTestHTTPReply(data: Data(#"{"worktrees":[{"id":"wt_1","memberId":"w","memberName":"결제 연동","handle":"payment","path":"/r/.worktrees/payment","branch":"iamceo/payment","base":"main","state":"kept","ahead":2,"dirty":0,"buildKb":null,"lastActiveAt":null,"outFiles":3},{"memberName":"고장"}],"others":[{"path":"/r/.worktrees/demo","branch":"feat/demo","prunable":false,"lockReason":null}],"eligible":true,"reason":null}"#.utf8))
+            case ("PUT", "/api/projects/p/worktrees"):
+                return IsolatedTestHTTPReply(data: Data(#"{"mode":{"enabled":true,"base":"main","pmMayMerge":false,"maxActive":2,"maxWorktrees":4},"project":{"id":"p","worktrees":{"enabled":true,"base":"main","pmMayMerge":false,"maxActive":2,"maxWorktrees":4,"writable":true}},"warnings":[{"code":"worktree.warn_swift","text":"Swift 빌드는 무겁다."}]}"#.utf8))
+            case ("POST", "/api/projects/p/worktrees/wt_1/archive"):
+                let confirmed = (request.httpBodyStream.map(Self.read) ?? request.httpBody).map { String(decoding: $0, as: UTF8.self) } == #"{"confirm":true}"#
+                if !confirmed && ignoredOnce.take() {
+                    return IsolatedTestHTTPReply(status: 409, data: Data(#"{"error":"보관되지 않고 지워질 파일이 있습니다. 목록을 확인한 뒤 다시 누르세요","code":"worktree_ignored_changes","ignored":[".env","supabase/new.sql"],"largeFiles":["big.mov"],"outFiles":3}"#.utf8))
+                }
+                if !confirmed {
+                    return IsolatedTestHTTPReply(status: 409, data: Data(#"{"error":"작업본 안에 다른 git 작업본이 있어 치우지 않았습니다. 그 사본을 먼저 정리하세요: /r/.worktrees/payment/.claude/worktrees/a","code":"worktree_nested"}"#.utf8))
+                }
+                return IsolatedTestHTTPReply(data: Data(#"{"id":"wt_1","state":"archived","archiveRef":"refs/iamceo/archive/payment-20261220-2300","outFiles":3}"#.utf8))
+            default:
+                throw URLError(.resourceUnavailable)
+            }
+        }
+        let api = network.makeAPIClient()
+
+        let list = try await api.worktreeList(projectID: "p")
+        XCTAssertEqual(list.worktrees.map(\.id), ["wt_1"])
+        XCTAssertEqual(list.worktrees.first?.outFiles, 3)
+        XCTAssertEqual(list.others, [WorktreeForeign(path: "/r/.worktrees/demo", branch: "feat/demo")])
+        XCTAssertFalse(list.isEmpty)
+
+        let saved = try await api.setWorktreeMode(projectID: "p", mode: WorktreeModeRequest(enabled: true))
+        XCTAssertEqual(saved.mode, WorktreeModeSetting(enabled: true, base: "main"))
+        XCTAssertEqual(saved.project.worktrees?.writable, true)
+        XCTAssertEqual(saved.warnings, [WorktreeWarning(code: "worktree.warn_swift", text: "Swift 빌드는 무겁다.")])
+        let put = try XCTUnwrap(network.requests.last)
+        XCTAssertEqual(put.httpMethod, "PUT")
+        // 켜기 검사·경고(잠금 대기·du)를 기다린다(쓰기 기본 20초보다 길게).
+        XCTAssertEqual(put.timeoutInterval, 90)
+
+        // 처음 누르면 지워질 파일 목록이 오고(409), 한 번 더 누르면 confirm 으로 치운다.
+        guard case .needsConfirm(let files) = try await api.archiveWorktree(projectID: "p", worktreeID: "wt_1", confirm: false) else {
+            return XCTFail("지워질 파일이 있으면 한 번 더 묻는다")
+        }
+        XCTAssertEqual(files, WorktreeArchiveRefusal(ignored: [".env", "supabase/new.sql"], largeFiles: ["big.mov"], outFiles: 3))
+        guard case .archived(let done) = try await api.archiveWorktree(projectID: "p", worktreeID: "wt_1", confirm: true) else {
+            return XCTFail("확인 뒤에는 치운다")
+        }
+        XCTAssertEqual(done.archiveRef, "refs/iamceo/archive/payment-20261220-2300")
+        XCTAssertEqual(network.requests.last?.timeoutInterval, 150)
+        // 중첩 작업본은 목록만 보이는 오류다(다시 묻지 않는다).
+        do {
+            _ = try await api.archiveWorktree(projectID: "p", worktreeID: "wt_1", confirm: false)
+            XCTFail("중첩 작업본은 거절")
+        } catch let error as APIError {
+            XCTAssertEqual(error.code, "worktree_nested")
+            XCTAssertTrue(error.message.contains(".claude/worktrees/a"))
+        }
+        await network.close()
+    }
+
+    /// 목록 모델: 쓰는 중이 아니면(api nil) 비우고, 치우기는 지워질 파일을 한 번 더 묻고, 거절 까닭을 남기고, 끝나면 다시 읽는다.
+    @MainActor func testListModelReadsArchivesAndRemembersRefusals() async throws {
+        let step = WorktreeTestBox(0)
+        let network = try IsolatedTestNetwork { request in
+            switch (request.httpMethod ?? "GET", request.url?.path ?? "") {
+            case ("GET", "/api/projects/p/worktrees"):
+                let kept = step.value < 2
+                return IsolatedTestHTTPReply(data: Data((kept
+                    ? #"{"worktrees":[{"id":"wt_1","memberName":"도면 변환","handle":"dxf","branch":"iamceo/dxf","state":"kept","ahead":5,"dirty":1,"outFiles":4}],"others":[],"eligible":true,"reason":null}"#
+                    : #"{"worktrees":[],"others":[],"eligible":true,"reason":null}"#).utf8))
+            case ("POST", "/api/projects/p/worktrees/wt_1/archive"):
+                step.value += 1
+                switch step.value {
+                case 1: return IsolatedTestHTTPReply(status: 409, data: Data(#"{"error":"보관되지 않고 지워질 파일이 있습니다. 목록을 확인한 뒤 다시 누르세요","code":"worktree_ignored_changes","ignored":[".env"],"largeFiles":[],"outFiles":4}"#.utf8))
+                case 2: return IsolatedTestHTTPReply(data: Data(#"{"id":"wt_1","state":"archived","archiveRef":"abc","outFiles":4}"#.utf8))
+                default: return IsolatedTestHTTPReply(status: 409, data: Data(#"{"error":"이 서버는 작업본을 다루는 서버가 아니라(라이브 홈이 아님) 저장소와 작업본 설정을 바꾸지 않습니다","code":"worktree_writes_disabled"}"#.utf8))
+                }
+            default: throw URLError(.resourceUnavailable)
+            }
+        }
+        let api = network.makeAPIClient()
+        let model = WorktreeListModel()
+        await model.load(api, projectID: "p")
+        let item = try XCTUnwrap(model.result?.worktrees.first)
+        XCTAssertEqual(item.state, "kept")
+
+        await model.archive(api, projectID: "p", item: item, confirm: false)
+        XCTAssertEqual(model.refusal?.files.ignored, [".env"], "지워질 파일을 보이고 한 번 더 묻는다")
+        XCTAssertNil(model.running)
+        XCTAssertNil(model.notice)
+
+        await model.archive(api, projectID: "p", item: item, confirm: true)
+        XCTAssertEqual(model.notice, "보관하고 치웠습니다. 산출물 4개는 남겼습니다.")
+        XCTAssertEqual(model.result?.isEmpty, true, "치운 뒤 다시 읽는다")
+        XCTAssertFalse(model.writesRefused)
+
+        await model.archive(api, projectID: "p", item: item, confirm: false)
+        XCTAssertTrue(model.writesRefused, "쓰기 서버가 아니면 회색으로 둔다")
+        XCTAssertNotNil(model.failure)
+
+        // 쓰는 중이 아니게 되면(Project.worktrees 없음) 목록을 비운다.
+        await model.load(nil, projectID: "p")
+        XCTAssertNil(model.result)
+        await network.close()
+    }
+
+    // MARK: 글
+
+    func testListAndMemberTexts() {
+        let working = Member(id: "w", status: "working")
+        XCTAssertEqual(WorktreeText.stateLabel("active", member: working), "일하는 중")
+        XCTAssertEqual(WorktreeText.stateLabel("active", member: Member(id: "w", status: "asleep")), "잠듦")
+        XCTAssertEqual(WorktreeText.stateLabel("active", member: nil), "쓰는 중")
+        XCTAssertEqual(["removing", "removed", "closing", "kept", "archived", "gone", "parked"].map { WorktreeText.stateLabel($0, member: working) },
+                       ["치우는 중", "치움", "닫는 중", "남음", "보관하고 치움", "정리됨", "parked"])
+
+        var item = WorktreeListItem(id: "wt_1", branch: "iamceo/payment", state: "kept", ahead: 3, dirty: 0, buildKb: 1_500_000, outFiles: 2)
+        XCTAssertEqual(WorktreeText.detail(item), "iamceo/payment · 앞섬 3 · 미커밋 0 · 빌드 1.5 GB · 남은 산출물 2개")
+        // 서버가 5초 안에 못 읽은 칸(null)과 없는 빌드·산출물은 뺀다.
+        item.ahead = nil; item.dirty = nil; item.buildKb = nil; item.outFiles = 0
+        XCTAssertEqual(WorktreeText.detail(item), "iamceo/payment")
+
+        XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(branch: "iamceo/payment", state: "active", ahead: 2, dirty: 1)), "자기 작업본 · iamceo/payment · 앞섬 2 · 미커밋 1")
+        XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(branch: "iamceo/payment", state: "active", ahead: 0, dirty: nil)), "자기 작업본 · iamceo/payment")
+
+        XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 0), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
+        XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 4), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다. 산출물 4개는 지우지 않고 남깁니다.")
+        let refusal = WorktreeArchiveRefusal(ignored: (1...10).map { "f\($0)" }, largeFiles: ["big.mov"], outFiles: 1)
+        XCTAssertEqual(WorktreeText.refusalMessage(refusal, limit: 3),
+                       "이 파일들은 보관되지 않고 지워집니다.\n무시 파일: f1, f2, f3 외 7개\n50MB 넘는 파일: big.mov\n산출물 1개는 지우지 않고 남깁니다.")
+        XCTAssertEqual(WorktreeText.archived(WorktreeArchiveResult(outFiles: 0)), "보관하고 치웠습니다.")
+        XCTAssertEqual(WorktreeText.archived(WorktreeArchiveResult(outFiles: 2)), "보관하고 치웠습니다. 산출물 2개는 남겼습니다.")
+        XCTAssertEqual(WorktreeText.baseLine(""), "켜면 지금 프로젝트 폴더의 브랜치가 본판이 됩니다")
+        XCTAssertEqual(WorktreeText.baseLine("main"), "본판 브랜치 main")
+        XCTAssertTrue(WorktreeText.explanation(maxActive: 1).hasSuffix("최대 1명입니다."))
+        XCTAssertEqual(WorktreeText.mergeTitle(pm: true), "PM이 알아서 반영(충돌 없을 때)")
+        XCTAssertEqual(WorktreeText.mergeTitle(pm: false), "총괄이 알아서 반영(충돌 없을 때)")
+    }
+
+    // MARK: AppStore
+
+    /// 줄은 서버가 capabilities.worktrees 를 알릴 때만. 옛 서버(칸 없음·404)는 지금 그대로(줄 없음). 다시 붙으면 쓰기 거절 기억을 지운다.
+    @MainActor func testStoreReadsTheCapabilityAndForgetsTheRefusalOnReconnect() async throws {
+        let capabilities = WorktreeTestBox(#"{"contractVersion":1,"capabilities":{"worktrees":true}}"#)
+        let network = try IsolatedTestNetwork { request in
+            switch request.url?.path ?? "" {
+            // 기능 조회는 bootstrap 을 받은 뒤에 한다.
+            case "/api/bootstrap": return IsolatedTestHTTPReply(data: try JSONEncoder().encode(Bootstrap(projects: [ProjectSummary(id: "p")])))
+            case "/api/capabilities":
+                let body = capabilities.value
+                return body.isEmpty ? IsolatedTestHTTPReply(status: 404) : IsolatedTestHTTPReply(data: Data(body.utf8))
+            default: return IsolatedTestHTTPReply(status: 404)
+            }
+        }
+        let store = AppStore(session: network.session, persistCredentials: false)
+        store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "fixture-only"
+        XCTAssertFalse(store.serverWorktrees, "연결 전")
+        await store.connect()
+        XCTAssertTrue(store.serverWorktrees)
+        store.worktreeWritesRefused = true
+
+        // 나갔다가 같은 주소가 되돌린 옛 서버(칸 없음)로 다시 붙으면: 줄이 없고 쓰기 거절 기억도 지운다.
+        store.disconnect()
+        capabilities.value = #"{"contractVersion":1,"capabilities":{}}"#
+        store.accessCode = "fixture-only"
+        await store.connect()
+        XCTAssertFalse(store.serverWorktrees, "되돌린 옛 서버")
+        XCTAssertFalse(store.worktreeWritesRefused, "다시 붙으면 다시 본다")
+        store.disconnect()
+
+        // 기능 조회가 없는 아주 옛 서버(404).
+        capabilities.value = ""
+        let oldest = AppStore(session: network.session, persistCredentials: false)
+        oldest.endpoint = network.endpoint.url.absoluteString; oldest.accessCode = "fixture-only"
+        await oldest.connect()
+        XCTAssertFalse(oldest.serverWorktrees)
+        oldest.disconnect()
+        await network.close()
+    }
+
+    private static func read(_ stream: InputStream) -> Data {
+        stream.open(); defer { stream.close() }
+        var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+}
+
+/// 시험 처리기(다른 스레드)와 시험 본문이 함께 쓰는 값.
+private final class WorktreeTestBox<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
+    }
+}
+private extension WorktreeTestBox where Value == Bool {
+    /// 참이면 한 번만 참을 돌려주고 거짓으로 바꾼다.
+    func take() -> Bool { lock.withLock { defer { stored = false }; return stored } }
+}

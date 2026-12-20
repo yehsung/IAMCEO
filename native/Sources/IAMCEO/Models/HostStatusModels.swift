@@ -2,8 +2,10 @@ import Foundation
 import Observation
 
 // 0.3.0 '메인 컴퓨터' 상태 카드(GET /api/host, capabilities.hostStatus). 명세: .pumasi/secretary/SPEC-host-status-0.3.0.md
-// 서버는 숫자만 주고 사람이 읽는 글은 앱이 만든다(HostStatusText). 홈 맨 위 카드와 자세히 보기 시트가 같은 값을 쓴다.
+// 서버는 숫자만 주고 사람이 읽는 글은 앱이 만든다(HostStatusText). 홈 맨 위 카드(iPhone 은 한 줄 요약)와 자세히 보기 시트가 같은 값을 쓴다.
 // 옛 서버(capabilities 에 hostStatus 가 없거나 /api/host 가 404)와 샘플 작업 공간에서는 카드가 없다(홈은 0.2.14 그대로).
+// 지원은 AppStore 가 기능 조회 때 정한다(serverHostStatus). 주는 서버면 값이 오기 전에도 같은 높이의 빈 자리를 먼저 그린다(늦게 끼어들어
+// 아래 결재 카드를 밀지 않게).
 
 /// CPU. 사용률은 서버가 요청과 요청 사이에서 잰다. 읽지 못한 값은 nil.
 struct HostCPU: Decodable, Sendable, Equatable {
@@ -210,6 +212,40 @@ enum HostStatusText {
     /// 마지막으로 받은 뒤 이만큼 지나면 머리에 '…기준'을 붙인다(10초마다 읽으니 두 번 넘게 놓친 것).
     static let staleAfter: TimeInterval = 30
 
+    /// 묵은 값의 머리: 받은 시각으로 "14:20 기준"(오늘이 아니면 날짜도). '방금 기준'처럼 상대 시간으로 적지 않는다(30~59초 묵은 값이 '방금'이 된다).
+    static func staleText(_ receivedAt: Date, now: Date = Date()) -> String {
+        let when = Calendar.current.isDate(receivedAt, inSameDayAs: now) ? koTime(receivedAt) : "\(appFormatted(receivedAt, ko: "M월 d일", en: "MMMd")) \(koTime(receivedAt))"
+        return String(localized: "\(when) 기준")
+    }
+
+    /// 카드 머리(iPhone 은 요약 끝)의 조용한 글. 값이 있으면 묵었을 때만 '…기준'. 값이 오기 전의 자리면 값이 오지 않는 까닭을
+    /// 앱에 있는 문구로 적는다: 서버에 닿지 못하면 '연결 끊김', 연결은 되는데 읽기가 실패했으면 '확인하지 못함'(프로젝트 규칙 줄과 같은 말).
+    /// 아직 읽는 중이면 nil(자리는 '—' 만).
+    static func note(hasValue: Bool, staleSince: Date?, failed: Bool, offline: Bool, now: Date = Date()) -> String? {
+        if hasValue { return staleSince.map { staleText($0, now: now) } }
+        if offline { return String(localized: "연결 끊김") }
+        return failed ? String(localized: "확인하지 못함") : nil
+    }
+
+    /// 값이 오기 전의 자리에 '연결 끊김'을 적을 연결: 붙지 못했거나(연결 실패: 밖에서 앱을 켬·서버 꺼짐) 붙은 뒤 끊겼다(showsOffline).
+    /// 앱을 켠 직후·처음 붙는 중은 아니다. 다시 붙는 중이라도 앞선 실패의 까닭이 남아 있으면(자동 재시도) 끊김으로 둔다:
+    /// 재시도마다 글이 '—' 와 오가지 않게.
+    static func offline(_ connection: ConnectionStatus, showsOffline: Bool, connectionIssue: Bool) -> Bool {
+        switch connection {
+        case .connected, .demo: false
+        case .failed: true
+        case .disconnected, .connecting: showsOffline || connectionIssue
+        }
+    }
+
+    /// iPhone 한 줄 요약에 싣는 한도 하나: 로그인된 CLI 의 중요한 창 가운데 가장 많이 쓴 것(80% 를 넘은 한도가 있으면 그것이다).
+    /// 같으면 카드의 차례(Claude → Codex → Gemini, 짧은 창부터)에서 앞의 것. 한도가 없으면 nil.
+    static func summaryLimit(_ status: HostStatus) -> UsageLimitWindow? {
+        var best: UsageLimitWindow?
+        for window in limitRows(status).flatMap(\.windows) where best.map({ window.usedPct > $0.usedPct }) ?? true { best = window }
+        return best
+    }
+
     static func percent(_ value: Double?) -> String {
         guard let value else { return "—" }
         return "\(Int(value.rounded()))%"
@@ -398,8 +434,9 @@ enum HostStatusText {
     }
 }
 
-/// 홈이 쥐는 '메인 컴퓨터' 상태. 홈이 보이고 앱이 앞에 있는 동안만 10초마다 읽는다(`run` 을 부르는 .task 가 화면을 떠나거나
-/// 앱이 뒤로 가면 끊는다). 연결이 바뀌면 앞 서버의 값과 지원 여부를 지운다.
+/// 홈이 쥐는 '메인 컴퓨터' 상태. 홈이 보이고 앱이 맨 앞에 있는 동안만 10초마다 읽는다(`run` 을 부르는 .task 가 화면을 떠나거나
+/// 앱이 뒤로 가면 끊는다). 이 서버가 주는지는 묻지 않고 AppStore 의 기능 조회 값을 받는다(`supported`).
+/// 다른 서버로 바뀌면 앞 서버의 값을 지운다. 같은 주소로 다시 붙거나 연결이 잠시 없는 동안은 마지막 값을 둔다(머리에 '…기준').
 @MainActor @Observable final class HostStatusPanel {
     static let interval: Duration = .seconds(10)
 
@@ -407,8 +444,8 @@ enum HostStatusText {
     private(set) var status: HostStatus?
     /// 마지막으로 값을 받은 때(이 기기의 시계: 서버 시계가 어긋나도 오래됨을 맞게 가른다).
     private(set) var receivedAt: Date?
-    /// 이 서버가 /api/host 를 준다(capabilities.hostStatus). nil 은 아직 확인하지 못함.
-    private(set) var supported: Bool?
+    /// 이 연결에서 /api/host 가 404·405·501 로 거절했다(알린 뒤 되돌린 옛 서버). 그 연결에서는 카드를 거둔다.
+    private(set) var refused = false
     /// 마지막 읽기가 실패했다.
     private(set) var failed = false
     /// 자세히 보기 시트.
@@ -416,16 +453,23 @@ enum HostStatusText {
 
     @ObservationIgnored private var owner: ObjectIdentifier?
     @ObservationIgnored private weak var ownerAPI: APIClient?
+    /// 값의 주인인 서버 주소(같은 주소로 다시 붙으면 값을 둔다).
+    @ObservationIgnored private var ownerNamespace: String?
     @ObservationIgnored private let pause: @MainActor (Duration) async throws -> Void
 
     init(pause: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.pause = pause
     }
 
-    /// 카드를 그릴 값. 샘플·옛 서버·아직 받은 값이 없으면 nil(카드 없음).
-    func visibleStatus(isDemo: Bool) -> HostStatus? {
-        guard !isDemo, supported == true else { return nil }
-        return status
+    /// 카드(또는 그 자리)를 그리는가: 샘플이 아니고, 서버가 준다고 알렸고(`supported`: AppStore.hostStatusSupported),
+    /// 이 연결에서 거절당하지 않았다. 값이 아직 없어도 그린다(같은 높이의 빈 자리).
+    func showsCard(supported: Bool?, isDemo: Bool) -> Bool {
+        !isDemo && supported == true && !refused
+    }
+
+    /// 카드에 그릴 값. 카드가 없거나 아직 받은 값이 없으면 nil.
+    func visibleStatus(supported: Bool?, isDemo: Bool) -> HostStatus? {
+        showsCard(supported: supported, isDemo: isDemo) ? status : nil
     }
 
     /// 받은 지 오래된 값이면 그때(머리에 '…기준'으로 보인다). 새 값이면 nil.
@@ -434,35 +478,34 @@ enum HostStatusText {
         return receivedAt
     }
 
-    /// 연결(APIClient)이 바뀌면 앞 서버의 값을 지운다. 같은 연결이면 그대로 둔다.
-    func attach(_ api: APIClient?) {
-        let id = api.map { ObjectIdentifier($0) }
-        if id == owner, api == nil || ownerAPI === api { return }
-        owner = id; ownerAPI = api
-        status = nil; receivedAt = nil; supported = nil; failed = false; detailOpen = false
+    /// 자세히 보기를 연다(받은 값이 있을 때만: 빈 자리의 단추는 꺼져 있지만, 혹시 눌려도 빈 시트가 뜨지 않게).
+    func openDetail() {
+        if status != nil { detailOpen = true }
     }
 
-    /// `active` 인 동안 지원을 확인하고 곧바로 한 번, 그 뒤 10초마다 읽는다. 끊으면(.task 취소) 멈춘다.
-    /// 옛 서버(지원 없음·404)면 더 읽지 않는다.
+    /// 연결(APIClient)이 바뀌면 거절 표시를 풀고, 다른 서버면 앞 서버의 값을 지운다. 같은 연결이거나 연결이 없는 동안(nil)은 그대로 둔다.
+    func attach(_ api: APIClient?) {
+        guard let api else { return }
+        let id = ObjectIdentifier(api)
+        if id == owner, ownerAPI === api { return }
+        let namespace = DraftStore.endpointNamespace(api.endpoint)
+        let sameServer = namespace == ownerNamespace
+        owner = id; ownerAPI = api; ownerNamespace = namespace
+        refused = false; failed = false
+        guard !sameServer else { return }
+        status = nil; receivedAt = nil; detailOpen = false
+    }
+
+    /// `active` 인 동안 곧바로 한 번, 그 뒤 10초마다 읽는다. 끊으면(.task 취소) 멈춘다. 지원 여부는 부르는 쪽이 `active` 에 담는다.
+    /// /api/host 가 거절하면(되돌린 옛 서버) 더 읽지 않는다.
     func run(_ api: APIClient?, active: Bool) async {
         attach(api)
-        guard active, let api else { return }
+        guard active, let api, !refused else { return }
         while !Task.isCancelled {
-            if supported == nil { await probe(api) }
-            guard !Task.isCancelled, supported != false else { return }
-            if supported == true { await load(api) }
-            guard !Task.isCancelled, supported != false else { return }
+            await load(api)
+            guard !Task.isCancelled, !refused else { return }
             do { try await pause(Self.interval) } catch { return }
         }
-    }
-
-    /// capabilities.hostStatus 를 본다. 조회가 실패하면 모르는 채로 두고 다음 차례에 다시 본다.
-    func probe(_ api: APIClient) async {
-        do {
-            let capabilities = try await api.capabilities()
-            guard !Task.isCancelled, ownerAPI === api else { return }
-            supported = capabilities.capabilities?.hostStatus == true
-        } catch { /* 다음 차례에 다시 본다 */ }
     }
 
     func load(_ api: APIClient) async {
@@ -473,7 +516,7 @@ enum HostStatusText {
         } catch let failure as APIError where [404, 405, 501].contains(failure.status) {
             // 되돌린 옛 서버: 이 연결에서는 카드를 거둔다.
             guard ownerAPI === api else { return }
-            supported = false; status = nil; receivedAt = nil; detailOpen = false
+            refused = true; status = nil; receivedAt = nil; detailOpen = false
         } catch {
             guard !Task.isCancelled, ownerAPI === api else { return }
             failed = true

@@ -1180,6 +1180,52 @@ export function ensureSecretarySchema(db: Database): string[] {
   return failed;
 }
 
+/**
+ * 0.3.0 팀장별 작업본 기록(member_worktrees). 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다: 모르는 표는 보지 않는다).
+ * 팀장 응답(Member.worktree)이 이 표를 읽으므로 표는 못 만들면 서버가 뜨지 않는다. 색인은 못 만들어도 뜨고 다음 시작 때 다시 한다.
+ * member_id 는 FK 가 없다: 닫기(removeMember)가 팀장 행을 지워도 정리 판단에 쓸 기록이 남는다. 시각은 모두 ms 정수다.
+ */
+export const WORKTREE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS member_worktrees (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    member_id TEXT,
+    member_name TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    dir TEXT NOT NULL,
+    path TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    base_ref TEXT NOT NULL,
+    base_sha TEXT NOT NULL,
+    state TEXT NOT NULL,
+    setup_json TEXT,
+    last_ahead INTEGER, last_behind INTEGER, last_dirty INTEGER, last_checked_at INTEGER,
+    last_active_at INTEGER,
+    last_build_kb INTEGER, last_build_at INTEGER,
+    done_head TEXT,
+    ff_pending INTEGER NOT NULL DEFAULT 0,
+    merge_started_at INTEGER, merge_target TEXT,
+    merged_at INTEGER, merge_commit TEXT, merge_base_before TEXT,
+    archive_ref TEXT,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, removed_at INTEGER
+  )`;
+const WORKTREE_INDEXES = [
+  "CREATE INDEX IF NOT EXISTS member_worktrees_member ON member_worktrees(member_id)",
+  "CREATE INDEX IF NOT EXISTS member_worktrees_project ON member_worktrees(project_id, state)",
+  `CREATE UNIQUE INDEX IF NOT EXISTS member_worktrees_live_path ON member_worktrees(project_id, path)
+    WHERE state IN ('active','removing','removed','closing','kept')`,
+];
+
+export function ensureWorktreeSchema(db: Database): string[] {
+  db.exec(WORKTREE_TABLE_SQL);
+  const failed: string[] = [];
+  for (const sql of WORKTREE_INDEXES) {
+    try { db.exec(sql); }
+    catch { failed.push(/INDEX IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
+  }
+  if (failed.length) console.warn(`[db] 작업본 색인을 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  return failed;
+}
+
 const PRE_MIGRATION_KEEP = 3;
 const PRE_MIGRATION_KEEP_MS = 86_400_000;
 
@@ -1283,6 +1329,8 @@ export function openDb(path: string): Database {
     ensureFileVersionSchema(db);
     // 0.3.0: 비서 모드의 채널 열과 색인. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureSecretarySchema(db);
+    // 0.3.0: 팀장별 작업본 기록 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
+    ensureWorktreeSchema(db);
     // 최근 사본 몇 개만 남긴다. 하루 안에 만든 것은 개수와 상관없이 둔다(방금 만든 사본은 늘 가장 최근 것이다).
     // 11-22: 예전에는 번호 이주가 실제로 돈 시작 때만 정리했는데, v33 뒤의 스키마 변경은 모두 ensure* 라 이주가 없어
     // v12~v32 사본 11개(263 MB)가 그대로 남았다. 이제 DB 를 열 때마다 본다(파일 목록 한 번이라 시작 시간에 영향이 없다).

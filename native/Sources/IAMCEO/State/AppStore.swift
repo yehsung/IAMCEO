@@ -112,6 +112,15 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectSecretary: ProjectSecretary?
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
     var serverSecretaryMode = false
+    /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 프로젝트 설정 창의 '팀장별 작업본' 줄을 이것으로 보인다.
+    var serverWorktrees = false
+    /// 0.3.0: 이 연결의 서버가 작업본 설정 PUT 을 worktree_writes_disabled 로 거절했다(라이브 홈이 아닌 시험 서버).
+    /// Project.worktrees(writable 칸)가 없는 프로젝트에서도 그 뒤로는 스위치를 회색으로 둔다. 다시 붙으면 지운다.
+    var worktreeWritesRefused = false
+    /// 0.3.0: 서버가 '메인 컴퓨터' 상태(GET /api/host)를 주는가(capabilities.hostStatus). nil 은 이번 연결에서 아직 모름(조회 전·조회 실패).
+    /// 홈 카드(HostStatusPanel)는 따로 묻지 않고 이 값(없으면 hostStatusSupported 의 기억)을 읽는다. 같은 서버로 다시 붙는 동안은 두고,
+    /// 다른 서버로 바꾸거나 나가면 지운다.
+    var serverHostStatus: Bool?
     /// 0.3.0: 같은 프로젝트에서 PM 이 명부에서 잠시 빠진 사이(앞 PM 이 닫히고 새 PM 을 띄우는 중) 팀 소식 칸이 머문 앞 PM.
     /// 새 PM 이 보이면 그 칸을 새 PM 으로 옮긴다(retargetTeamThread). 프로젝트가 바뀌거나 옮기면 지운다.
     @ObservationIgnored var parkedTeamPM: (projectID: String, pmID: String)?
@@ -588,6 +597,9 @@ final class AppStore: ProjectManagementStore {
         // 0.2.10: 받아 둔 옛 판·'더 보기'는 다른 서버로 바꿀 때 비운다. 같은 주소로 다시 붙는 동안에는 열어 둔 자료 화면이 그대로 쓰고,
         // 새 bootstrap 이 같은 서버로 확인되지 않으면(서버 ID·데이터 폴더가 다름) 그것을 받은 때 비운다(아래 sameWindowServer).
         serverArchiveLite = false; serverSecretaryMode = false
+        serverWorktrees = false; worktreeWritesRefused = false
+        // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
+        if !sameServer { serverHostStatus = nil }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0
@@ -787,6 +799,7 @@ final class AppStore: ProjectManagementStore {
         permissionChoiceOffered = nil; permissionChosenNamespace = nil; holdPairingRequest(nil)
         forgetServerAddresses(for: endpoint)
         forgetServerCLI()
+        forgetHostStatus(); serverHostStatus = nil
         resetConnectionEvidence()
         beginPushLogout()
         clearHostNavigation()
@@ -1467,6 +1480,36 @@ final class AppStore: ProjectManagementStore {
         navigationDefaults.set(value, forKey: Self.serverCLIKey)
     }
     private func forgetServerCLI() { navigationDefaults?.removeObject(forKey: Self.serverCLIKey) }
+
+    // MARK: 0.3.0 '메인 컴퓨터' 카드의 자리
+
+    static let hostStatusMemoryKey = "iamceo.hostStatus.v1"
+
+    /// 지금 주소의 서버에서 지난번에 '메인 컴퓨터' 값을 받았으면 그때 카드에 그린 한도 줄의 CLI(줄이 없었으면 빈 배열), 받은 적이 없으면 nil.
+    /// 다음 연결(앱을 다시 켠 때, 연결 전에 마지막 상태를 보는 동안 포함)에서 값이 오기 전의 자리가 같은 높이로 그려지게 기기에 남긴다.
+    /// 마지막 서버 하나만 남긴다(서버 주소와 CLI 이름뿐이다).
+    func rememberedHostStatus() -> [String]? {
+        guard let saved = navigationDefaults?.stringArray(forKey: Self.hostStatusMemoryKey), let head = saved.first,
+              let namespace = (try? ServerEndpoint(endpoint)).map(DraftStore.endpointNamespace), head == namespace else { return nil }
+        return saved.dropFirst().filter { RankSettingsCLI(rawValue: $0) != nil }
+    }
+
+    /// 값을 받을 때마다 부른다(같으면 쓰지 않는다).
+    func rememberHostStatus(limitCLIs: [String]) {
+        guard let navigationDefaults, let namespace = (try? ServerEndpoint(endpoint)).map(DraftStore.endpointNamespace) else { return }
+        let value = [namespace] + limitCLIs
+        guard navigationDefaults.stringArray(forKey: Self.hostStatusMemoryKey) != value else { return }
+        navigationDefaults.set(value, forKey: Self.hostStatusMemoryKey)
+    }
+
+    func forgetHostStatus() { navigationDefaults?.removeObject(forKey: Self.hostStatusMemoryKey) }
+
+    /// 홈에 '메인 컴퓨터' 카드를 그릴 서버인가: 이번 연결의 기능 조회 결과, 아직 없으면 이 서버에서 지난번에 값을 받았는지(받았으면 true).
+    /// 모르면 nil(카드 없음). 기억으로 그린 자리는 조회가 '없음'이라 하면 거둔다(그때 기억도 지운다).
+    var hostStatusSupported: Bool? {
+        serverHostStatus ?? (rememberedHostStatus() != nil ? true : nil)
+    }
+
     /// The terminal command the server at `endpoint` reported the last time this app connected to it.
     func serverCLI(for endpoint: String) -> String? {
         if let connected = connectedCredentials?.endpoint, connected == endpoint, let cli = bootstrap?.cli { return cli }

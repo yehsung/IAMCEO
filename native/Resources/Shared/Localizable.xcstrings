@@ -24174,6 +24174,523 @@
         }
       }
     },
+    "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(%lld/%lld)" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for a turn because the worktree staff limit is full (%lld/%lld)"
+          }
+        }
+      }
+    },
+    "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for a turn because the worktree staff limit is full"
+          }
+        }
+      }
+    },
+    "새로 띄우는 팀장부터 프로젝트 안 .worktrees/ 의 자기 작업본에서 일합니다. 본판 반영은 대표님 말이 있을 때 서버가 합니다. 동시에 일하는 작업본 팀장은 최대 %lld명입니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staff started from now on work in their own worktree under .worktrees/ in the project. The server merges into the main copy when you say so. Up to %lld worktree staff work at the same time."
+          }
+        }
+      }
+    },
+    "켜면 지금 프로젝트 폴더의 브랜치가 본판이 됩니다" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, the project folder's current branch becomes the main branch"
+          }
+        }
+      }
+    },
+    "본판 브랜치 %@" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Main branch %@"
+          }
+        }
+      }
+    },
+    "PM이 알아서 반영(충돌 없을 때)" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM merges on its own (when there's no conflict)"
+          }
+        }
+      }
+    },
+    "총괄이 알아서 반영(충돌 없을 때)" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lead merges on its own (when there's no conflict)"
+          }
+        }
+      }
+    },
+    "이 서버는 작업본을 다루는 서버가 아니라 읽기만 합니다" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server doesn't manage worktrees, so it only reads them"
+          }
+        }
+      }
+    },
+    "끄면 새로 띄우는 팀장만 프로젝트 폴더를 같이 씁니다. 이미 작업본에서 일하는 팀장과 남은 작업본은 그대로입니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When off, only newly started staff share the project folder. Staff already in a worktree and remaining worktrees stay as they are."
+          }
+        }
+      }
+    },
+    "꺼져 있지만 남은 작업본이 있어 반영과 정리는 그대로 됩니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's off, but worktrees remain, so merging and clearing still work."
+          }
+        }
+      }
+    },
+    "쓰는 중" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In use"
+          }
+        }
+      }
+    },
+    "치우는 중" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clearing"
+          }
+        }
+      }
+    },
+    "치움" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cleared"
+          }
+        }
+      }
+    },
+    "닫는 중" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closing"
+          }
+        }
+      }
+    },
+    "남음" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept"
+          }
+        }
+      }
+    },
+    "보관하고 치움" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived and cleared"
+          }
+        }
+      }
+    },
+    "정리됨" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cleaned up"
+          }
+        }
+      }
+    },
+    "앞섬 %lld" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld ahead"
+          }
+        }
+      }
+    },
+    "미커밋 %lld" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld uncommitted"
+          }
+        }
+      }
+    },
+    "빌드 %@" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build %@"
+          }
+        }
+      }
+    },
+    "남은 산출물 %lld개" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld outputs left"
+          }
+        }
+      }
+    },
+    "자기 작업본" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Own worktree"
+          }
+        }
+      }
+    },
+    "작업본을 치워 두었습니다. 앱에서 깨우면 같은 자리에 다시 만들어집니다" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The worktree was cleared. Wake the staff member in the app and it's made again in the same place"
+          }
+        }
+      }
+    },
+    "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unmerged commits are kept as an archive record, and the folder and branch are deleted."
+          }
+        }
+      }
+    },
+    "산출물 %lld개는 지우지 않고 남깁니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld outputs are kept, not deleted."
+          }
+        }
+      }
+    },
+    "이 파일들은 보관되지 않고 지워집니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These files won't be archived and will be deleted."
+          }
+        }
+      }
+    },
+    "무시 파일: %@" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignored files: %@"
+          }
+        }
+      }
+    },
+    "50MB 넘는 파일: %@" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files over 50 MB: %@"
+          }
+        }
+      }
+    },
+    "외 %lld개" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and %lld more"
+          }
+        }
+      }
+    },
+    "보관하고 치웠습니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived and cleared."
+          }
+        }
+      }
+    },
+    "산출물 %lld개는 남겼습니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld outputs were kept."
+          }
+        }
+      }
+    },
+    "팀장별 작업본" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per-staff worktrees"
+          }
+        }
+      }
+    },
+    "팀장별 작업본 켜기" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on per-staff worktrees"
+          }
+        }
+      }
+    },
+    "켜면 충돌이 없고 크지 않은 반영은 대표님 말 없이 합니다. push는 하지 않습니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, small merges without conflicts happen without your word. Nothing is pushed."
+          }
+        }
+      }
+    },
+    "남은 작업본을 보관하고 치울까요?" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive and clear the kept worktree?"
+          }
+        }
+      }
+    },
+    "보관하고 치우기" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive and clear"
+          }
+        }
+      }
+    },
+    "보관되지 않고 지워질 파일이 있습니다" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some files won't be archived and will be deleted"
+          }
+        }
+      }
+    },
+    "그래도 보관하고 치우기" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive and clear anyway"
+          }
+        }
+      }
+    },
+    "작업본 목록" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktrees"
+          }
+        }
+      }
+    },
+    "남음은 팀장이 닫힌 뒤에도 본판에 들어가지 않은 것이 있어 남긴 작업본입니다. 반영을 맡기거나 보관하고 치웁니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept means the staff member was closed while some work hadn't reached the main copy. Have it merged, or archive and clear it."
+          }
+        }
+      }
+    },
+    "작업본 목록을 확인하는 중입니다" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking worktrees"
+          }
+        }
+      }
+    },
+    "작업본 목록을 확인하지 못했습니다" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't check worktrees"
+          }
+        }
+      }
+    },
+    "치우는 중…" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clearing…"
+          }
+        }
+      }
+    },
+    "IAMCEO가 만들지 않음" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not made by IAMCEO"
+          }
+        }
+      }
+    },
+    "폴더 없음" : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder missing"
+          }
+        }
+      }
+    },
+    "보관하고 치우지 못했습니다. 연결을 확인한 뒤 다시 눌러 주세요." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't archive and clear. Check the connection and press again."
+          }
+        }
+      }
+    },
+    "이름·폴더는 저장했지만 팀장별 작업본 설정은 바꾸지 못했습니다." : {
+      "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved the name and folder, but couldn't change the per-staff worktree setting."
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -27893,6 +28410,1485 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "비서가 넘긴 대표 요청"
+          }
+        }
+      }
+    },
+    "server.text.worktree.add_reply" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Own worktree `.worktrees/{dir}` (branch {branch}) · output folder `.worktrees/.out/{dir}` · setup: {setup}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자기 작업본 `.worktrees/{dir}`(브랜치 {branch}) · 산출물 자리 `.worktrees/.out/{dir}` · 준비: {setup}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.add_repeat" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This lead was already started under the same name in this turn"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 턴에 같은 이름으로 이미 띄운 팀장입니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.recreated" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The worktree folder was gone, so it was remade from branch {branch}. Uncommitted changes are gone"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본 폴더가 사라져 브랜치 {branch}에서 다시 만들었다. 커밋하지 않은 변경은 없다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.recreated_lead" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}'s worktree folder was gone, so it was remade from branch {branch}. Uncommitted changes are gone"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 작업본 폴더가 사라져 브랜치 {branch}에서 다시 만들었다. 커밋하지 않은 변경은 없다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.setup_copied" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copied {count} ignored files"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무시된 파일 {count}개 복사"
+          }
+        }
+      }
+    },
+    "server.text.worktree.setup_cloned" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cloned node_modules in {count} places ({seconds} s)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "node_modules {count}곳 복제({seconds}초)"
+          }
+        }
+      }
+    },
+    "server.text.worktree.setup_install" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dependencies need installing (the lock file differs from the main copy): {command}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "의존성 설치 필요(잠금 파일이 본판과 다름): {command}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.setup_skipped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "skipped {count} over the size limit or not copyable"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count}개는 크기 상한을 넘거나 복사하지 못해 건너뜀"
+          }
+        }
+      }
+    },
+    "server.text.worktree.setup_timeout" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "setup didn't finish in time, so only part was done"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "준비가 시간 안에 끝나지 않아 일부만 했다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.setup_none" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nothing to copy or clone"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "복사·복제할 것이 없었다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.swept" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cleared the worktree folder {dir} after a long sleep. It is remade in the same place when woken"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오래 잠든 작업본 폴더 {dir}를 치웠습니다. 깨우면 같은 자리에 다시 만듭니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.remove_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clearing worktree {dir} failed, so it was put back ({step})"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본 {dir}를 지우다 실패해 되돌렸습니다({step})"
+          }
+        }
+      }
+    },
+    "server.text.worktree.kept_on_close" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name} was closed, but its worktree ({id}) has {ahead} unmerged commits, {dirty} uncommitted changes and {ignored} new ignored files, so it was kept. If it has no uncommitted changes, merge it with team_merge(worktree: {id}); otherwise the owner archives and clears it from the app's worktree list"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫은 {name}의 작업본({id})에 반영 안 된 커밋 {ahead} · 커밋 안 한 변경 {dirty} · 새 무시 파일 {ignored}이 있어 남겼다. 커밋 안 한 변경이 없으면 team_merge(worktree: {id})로 반영할 수 있고, 아니면 대표가 앱 작업본 목록에서 보관하고 치운다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.kept_todo" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{project}: {count} worktrees left"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{project}: 남은 작업본 {count}개"
+          }
+        }
+      }
+    },
+    "server.text.worktree.kept_todo_detail" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive and clear them from the worktree list in the app's project settings, or have the PM merge them (team_merge)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 프로젝트 관리의 작업본 목록에서 보관하고 치우거나, PM 에게 반영(team_merge)을 시킵니다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.kept_todo_closed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed because no worktrees are left"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "남은 작업본이 없어 닫았습니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.disk_todo_extra" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Worktrees: {kept} kept · largest build folders {top}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본: 남은 작업본(kept) {kept}개 · 빌드 폴더가 큰 작업본 {top}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_behind" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The main copy ({base}) is {count} commits behind its upstream"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판({base})이 upstream 보다 {count}커밋 뒤처져 있다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_dirty" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The main copy has {count} uncommitted changes (they can block merging worktrees)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판에 커밋 안 한 변경 {count}개가 있다(작업본 반영을 막을 수 있다)"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_disk_low" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only {free} of storage is free. No worktree is made below 15 GB"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간이 {free} 남았다. 15GB 아래에서는 작업본을 만들지 않는다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_disk_estimate" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Building in every worktree can use up to about {size} more"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본마다 빌드하면 최대 약 {size}를 더 쓴다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_copy" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied or cloned into each new worktree: {items}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본을 만들 때 복사·복제할 것: {items}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_ignored" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ignored files and folders that won't be in worktrees: {items}. List them in .worktreeinclude for leads to use (they're copied when a worktree is made). What a lead makes there is kept, not deleted, at cleanup"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본에는 없는 무시된 파일·폴더: {items}. 팀장이 쓰려면 .worktreeinclude 에 적는다(만들 때 복사된다). 팀장이 이 자리에 만든 것은 정리 때 지우지 않고 남긴다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_shared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count} shared leads ({asleep} asleep) keep using the project folder. Code work goes to new worktree leads"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공용 팀장 {count}명(잠듦 {asleep})은 계속 프로젝트 폴더를 쓴다. 코드 일은 새 작업본 팀장에게 간다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_watchers" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These tools running on the main copy may also see the copies in .worktrees/: {files}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판에서 도는 이 도구가 .worktrees/ 의 사본도 볼 수 있다: {files}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_mcp" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude MCP servers tied to this project path aren't loaded for worktree leads (Claude): {names}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트 경로에 묶인 Claude MCP 서버는 작업본 팀장(Claude)에게 실리지 않는다: {names}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_trust" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's no record of trusting the project folder, so a folder trust prompt reaches the Inbox for each worktree lead"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더를 신뢰한 기록이 없어, 작업본 팀장마다 폴더 신뢰 창이 결재함에 뜬다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_swift" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swift builds are heavy. One worktree lead working at a time is recommended"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swift 빌드는 무겁다. 동시에 일하는 작업본 팀장 수 1 을 권한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.archive_commit" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO archive: {name}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO 보관: {name}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.warn_unknown" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{what}: couldn't check"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{what}: 확인하지 못했다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.delete_left" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{left} worktrees weren't deleted; they were only unlocked and left as plain git worktrees ({removed} deleted). See them in Terminal with git worktree list"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본 {left}개는 지우지 않고 잠금만 풀어 보통 git 작업본으로 남겼습니다(지운 작업본 {removed}개). 터미널에서 git worktree list 로 볼 수 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.op_in_progress" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your worktree has a rebase, merge or cherry-pick in progress ({ops}). Finish it with --continue or stop it with --abort"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네 작업본에 진행 중인 rebase·merge·cherry-pick 이 있다({ops}). --continue 로 끝내거나 --abort 로 그만둔다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.branch_changed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The worktree branch isn't {branch} (now {head}). If you made commits there, note their sha, go back with git switch {branch}, then bring them in with git merge <sha>. Don't change branches"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본 브랜치가 {branch}가 아니다(지금 {head}). 그 위에서 만든 커밋이 있으면 sha 를 적어 두고, git switch {branch} 로 돌아간 뒤 git merge <sha> 로 가져온다. 브랜치를 바꾸지 마라"
+          }
+        }
+      }
+    },
+    "server.text.worktree.wrote_base" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "During your turn {files} changed in the main copy (the project folder). If you did it, make the same change at the same relative path in your worktree {worktree}, don't revert the main copy, and say so in your report"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네 턴 동안 본판(프로젝트 폴더)에서 {files} 이 바뀌었다. 네가 한 것이면 같은 변경을 네 작업본 {worktree} 의 같은 상대 경로에 하고, 본판 쪽은 되돌리지 말고 보고에 적는다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.wrote_base_lead" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The main copy changed during worktree lead {name}'s turn: {files}. It may be the owner or another program. Uncommitted changes in the main copy can block merging worktrees"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본 팀장 {name}의 턴 동안 본판이 바뀌었다: {files}. 대표나 다른 프로그램일 수도 있다. 본판에 커밋하지 않은 변경은 작업본 반영을 막을 수 있다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.run_limit_wait" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project limit on worktree leads working at once ({used}/{limit})"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트의 작업본 팀장 동시 상한({used}/{limit})"
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_prefix" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO worktree rule: "
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO 작업본 규칙: "
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_stash" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't use git stash (every worktree shares the stash). Commit the changes instead."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git stash 는 쓰지 않는다(stash 는 모든 작업본이 함께 쓴다). 대신 지금 변경을 커밋한다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_worktree" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO's server makes and removes worktrees. Don't use git worktree, EnterWorktree or ExitWorktree."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본은 IAMCEO 서버가 만들고 지운다. git worktree·EnterWorktree·ExitWorktree 를 쓰지 않는다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_agent_isolation" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't give sub-agents isolation (worktree or remote). Start them without isolation in this folder."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하위 에이전트에 isolation(worktree·remote)을 주지 않는다. isolation 없이 지금 폴더에서 띄운다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_agent_cwd_own" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start sub-agents inside your worktree {worktree}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하위 에이전트는 네 작업본 {worktree} 안에서 띄운다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_agent_cwd_shared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't start sub-agents under .worktrees/ (those are each lead's worktrees)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하위 에이전트를 .worktrees/ 아래에서 띄우지 않는다(팀장마다의 작업본이다)."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_clone" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't clone this project's repository. IAMCEO's server makes the copies (worktrees)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트 저장소를 clone 하지 않는다. 사본(작업본)은 IAMCEO 서버가 만든다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_clean" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't use -x, -X or -ff with git clean (it also deletes ignored .env files and other worktrees). To delete only untracked files, use git clean -fd."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git clean 의 -x·-X·-ff 는 쓰지 않는다(무시된 .env·다른 작업본까지 지운다). 추적하지 않는 파일만 지우려면 git clean -fd."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_push_force" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't force-push or use --mirror, --all, --prune or deleting pushes. Push one branch without force."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "force push·--mirror·--all·--prune·지우는 push 는 쓰지 않는다. 브랜치 하나를 force 없이 push 한다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_push_base" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't push to the base branch ({base}). The server merges into the main copy (the PM's team_merge)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기준 브랜치({base})로 push 하지 않는다. 본판 반영은 서버가 한다(PM 의 team_merge)."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_refs" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't use git {cmd} (it rewrites the repository's refs or history)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git {cmd} 는 쓰지 않는다(저장소의 참조·기록을 바꾼다)."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_config_own" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't change git config or git remote (.git/config is shared by the main copy and every worktree). Only read it (--get, --list)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git config·git remote 를 바꾸지 않는다(.git/config 는 본판과 모든 작업본이 함께 쓴다). 읽기(--get·--list)만 한다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_config_shared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't change this git setting (--global, --system and keys like core, alias, user, branch and remote spread to every worktree and to server merges)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 git 설정은 바꾸지 않는다(--global·--system 과 core·alias·user·branch·remote 같은 키는 모든 작업본과 서버 반영에 번진다)."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_dash_c" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't use git -c alias.* or core.*. Set the editor with GIT_EDITOR."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git -c alias.*·core.* 는 쓰지 않는다. 편집기는 GIT_EDITOR 로 정한다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_repo_env_own" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't use --git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE. Run git as is in your worktree {worktree}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "--git-dir·--work-tree·GIT_DIR·GIT_WORK_TREE·GIT_COMMON_DIR·GIT_INDEX_FILE 을 쓰지 않는다. 네 작업본 {worktree} 에서 그대로 git 을 부른다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_repo_env_shared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For this project's repository, run git in the project folder without --git-dir or GIT_DIR."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트 저장소에는 --git-dir·GIT_DIR 없이 프로젝트 폴더에서 git 을 부른다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_branch_own" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't switch, create or delete branches. Your only branch is {branch} (go back with git switch {branch}). To restore a file, use git restore <file>."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브랜치를 바꾸거나 만들거나 지우지 않는다. 네 브랜치는 {branch} 하나다(돌아갈 때는 git switch {branch}). 파일 되돌리기는 git restore <파일>."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_branch_shared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't delete or move iamceo/ branches or the base branch ({base})."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iamceo/ 브랜치와 기준 브랜치({base})는 지우거나 옮기지 않는다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_pull" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't pull from a remote (git pull). Take new changes from the main copy with git merge {base}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격을 받아 합치지 않는다(git pull). 본판의 새 변경은 git merge {base} 로 받는다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_remote_ref" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't merge remote branches (origin/… and the like). Take new changes from the main copy with git merge {base}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 브랜치(origin/… 등)를 받아 합치지 않는다. 본판의 새 변경은 git merge {base} 로 받는다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_add_force" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't commit ignored files (git add -f or --force). Add only files that belong in the repository with git add <path>."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "무시된 파일은 커밋하지 않는다(git add -f·--force). 저장소에 들어갈 파일만 git add <경로>."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_outside_own" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only read in the main copy and in other worktrees. Do this in your worktree {worktree}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판과 다른 작업본에서는 읽기만 한다. 이 일은 네 작업본 {worktree} 에서 한다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_rm_repo" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't delete {target} (it's a repository or worktree folder)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{target} 는 지우지 않는다(저장소·작업본 폴더다)."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_write_base" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't edit files in the main copy. Edit the same file at your worktree path {suggest}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판 파일은 고치지 않는다. 같은 파일을 네 작업본 경로 {suggest} 로 고친다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_write_other" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only read other leads' worktrees."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 팀장의 작업본은 읽기만 한다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_write_shared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't change anything under .worktrees/ (those are each lead's worktrees)."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".worktrees/ 아래는 고치지 않는다(팀장마다의 작업본이다)."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_write_git" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't edit git's own files (.git) directly."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git 관리 파일(.git)은 직접 고치지 않는다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.report_line" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Server check] Worktree {branch} · {ahead} commits ahead of the main copy ({base}) · {dirty} uncommitted changes"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[서버 확인] 작업본 {branch} · 본판({base})보다 {ahead}커밋 앞섬 · 커밋 안 한 변경 {dirty}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.uncommitted_on_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count} uncommitted changes ({files}). Commit only the code, tests and docs that belong in the repository with git add <path>; move outputs, screenshots and temporary files to {out} or delete them, then post a done report again (uncommitted changes never reach the main copy)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커밋 안 한 변경 {count}개({files}). 저장소에 들어갈 코드·시험·문서만 git add <경로> 로 골라 커밋하고, 산출물·스크린샷·임시 파일은 {out} 로 옮기거나 지운 뒤 다시 '완료' 로 보고한다(커밋하지 않은 변경은 본판에 들어가지 않는다)"
+          }
+        }
+      }
+    },
+    "server.text.worktree.unmerged_on_assign" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This lead's worktree has {count} commits not merged yet. If this is unrelated work, assign it after the merge (team_merge) or start a second lead"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 팀장의 작업본에 반영 안 된 커밋 {count}개가 있다. 관련 없는 일이면 반영(team_merge) 뒤에 맡기거나 2호를 띄운다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.request_mix_on_assign" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The unmerged work belongs to request {old}. Adding this instruction ({now}) merges both requests together, and the owner's words used for the merge must come after both requests were made"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "반영 안 된 일은 요청 {old} 의 것이다. 이 지시({now})를 얹으면 두 요청이 한 번에 반영되고, 반영 근거인 대표 원문은 두 요청이 모두 생긴 뒤의 글이어야 한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.shared_member_note" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This lead shares the project folder. For work that changes code, start a worktree lead with team_add (workspace own)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 팀장은 프로젝트 폴더를 같이 쓴다. 코드를 고치는 일이면 team_add(workspace own)로 작업본 팀장을 띄운다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged: {base} ← {branch} ({commits} commits, {files} files, {sha}). Commits merged: {subjects}. Nothing was pushed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "반영했습니다: {base} ← {branch} (커밋 {commits}, 파일 {files}, {sha}). 들어간 커밋: {subjects}. push 는 하지 않았습니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_requests" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests merged together: {list}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "함께 반영된 요청: {list}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_more" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and {count} more"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "외 {count}개"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_after_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count} commits made after the last done report went in too"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "마지막 완료 보고 뒤의 커밋 {count}개도 함께 들어갔다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_no_done_report" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged without a done report recorded for this worktree"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 작업본의 완료 보고 기록이 없는 채로 반영했다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_ff_later" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server moves the lead's branch to the main copy's tip when the lead is idle"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀장 브랜치를 본판 끝으로 맞추는 일은 그 팀장이 쉬는 때 서버가 한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.ff_ignored_blocked" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't bring your worktree up to the tip of {base}: files the main copy now tracks exist as ignored local files in your worktree ({files}). They weren't overwritten. Move them elsewhere and the server catches up at the end of your next turn"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네 작업본을 본판 {base}의 끝으로 맞추지 못했다: 본판이 새로 추적하는 파일이 네 작업본에 무시된 로컬 파일로 있다({files}). 덮어쓰지 않았다. 그 파일을 다른 곳으로 옮기면 다음 턴 끝에 서버가 맞춘다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_kept_cleared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The closed lead's kept worktree was cleared"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫힌 팀장의 남은 작업본을 지웠다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_kept_left" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The closed lead's worktree was kept ({reasons}). The owner archives and clears it from the app's worktree list"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "닫힌 팀장의 작업본은 남겼다({reasons}). 대표가 앱 작업본 목록에서 보관하고 치운다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_revert_hint" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To undo it: git revert -m 1 {sha} in the main copy"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "되돌리려면 본판에서 git revert -m 1 {sha}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_activity" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged into the main copy {sha} · {commits} commits · {files} files · requests {requests} · undo with git revert -m 1 {sha}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판 반영 {sha} · 커밋 {commits} · 파일 {files} · 요청 {requests} · 되돌리기 git revert -m 1 {sha}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_conflict" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conflicts, so nothing was merged: {files}. Use team_assign to have that lead \"run git merge {base} in the worktree, resolve the conflicts, test, commit and report done again\". If it fails twice, ask the owner (ask) with this file list"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "충돌이라 반영하지 않았다: {files}. team_assign 으로 그 팀장에게 \"작업본에서 git merge {base} 로 받아 충돌을 풀고 시험·커밋 뒤 다시 완료 보고\"를 맡긴다. 두 번 실패하면 이 파일 목록을 붙여 ask 로 대표에게 묻는다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_conflict_kept" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conflicts, so nothing was merged: {files}. It's a closed lead's worktree, so no lead can resolve them. Ask the owner (ask); they can archive and clear it from the app's worktree list"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "충돌이라 반영하지 않았다: {files}. 닫힌 팀장의 작업본이라 풀 팀장이 없다. ask 로 대표에게 묻는다(대표는 앱 작업본 목록에서 보관하고 치울 수 있다)"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_recovered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}'s merge finished before the server restarted ({branch} → {base}, {sha})"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버가 다시 켜지기 전에 {name}의 반영이 끝났다({branch} → {base}, {sha})"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_reverted_on_restart" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server restarted during {name}'s merge, so the main copy was put back. Call team_merge again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 반영 중 서버가 다시 켜져 본판을 되돌렸다. 다시 team_merge 를 부른다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_touched" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server restarted during {name}'s merge and the main copy changed meanwhile, so it was left alone. Check the main copy (git status)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 반영 중 서버가 다시 켜졌고 그사이 본판이 바뀌어 손대지 않았다. 본판 상태(git status)를 확인한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_left_dirty" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}'s merge couldn't be undone, so the main copy ({path}) was left mid-merge. The server won't touch it further and added a to-do for the owner"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 반영을 되돌리지 못해 본판({path})이 합치는 중 상태로 남았다. 서버는 더 손대지 않고 대표 할 일로 알렸다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_left_dirty_todo" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The main copy {path} was left mid-merge"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판 {path} 이 합치는 중 상태로 남았습니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_left_dirty_todo_detail" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check it with git status in a terminal. To stop the merge run git merge --abort; delete a leftover index.lock only when no other git is running."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에서 git status 로 확인합니다. 합치기를 그만두려면 git merge --abort, 남은 index.lock 은 다른 git 이 돌지 않을 때만 지웁니다."
           }
         }
       }

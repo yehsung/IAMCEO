@@ -213,6 +213,9 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
     // (모드를 켠 적 없는 프로젝트의 내보낸 파일은 예전과 같다).
     const requests = secretaryBook(store).exportAll(projectId);
     if (requests.length) await zip.add("requests.json", jsonArray([requests]), now);
+    // 0.3.0: 팀장별 작업본 기록. 기록이 하나라도 있을 때만 싣는다(켠 적 없는 프로젝트의 내보낸 파일은 예전과 같다).
+    const worktrees = store.listWorktrees(projectId);
+    if (worktrees.length) await zip.add("worktrees.json", jsonArray([worktrees]), now);
     await zip.add("files.json", jsonArray([data.files]), now);
     const included: { id: string; name: string; mime: string; size: number; path: string }[] = [];
     const missing: string[] = [];
@@ -225,7 +228,7 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
     }
     const manifest = {
       format: 1, exportedAt: now.toISOString(), appVersion: VERSION, project: { id: data.project.id, name: data.project.name, archived: data.project.archived },
-      counts: { messages: messageCount, decisions: data.decisions.length, todos: data.todos.length, work: data.work.length, files: data.files.length, attachments: included.length, rules: rules.length, ...(requests.length ? { requests: requests.length } : {}) },
+      counts: { messages: messageCount, decisions: data.decisions.length, todos: data.todos.length, work: data.work.length, files: data.files.length, attachments: included.length, rules: rules.length, ...(requests.length ? { requests: requests.length } : {}), ...(worktrees.length ? { worktrees: worktrees.length } : {}) },
       attachments: included, missingAttachments: missing,
     };
     await zip.add("manifest.json", [JSON.stringify(manifest, null, 2) + "\n"], now);

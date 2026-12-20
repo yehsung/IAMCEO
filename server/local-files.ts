@@ -38,7 +38,9 @@ export function localFileRoots(store: Store, projectId: string, memberId?: strin
   const project = store.requireProject(projectId);
   const members = store.listMembers(projectId);
   const hinted = memberId ? members.find(m => m.id === memberId)?.cwd : undefined;
-  return [...new Set([...(hinted ? [hinted] : []), project.cwd, ...members.map(m => m.cwd)])];
+  // 0.3.0(W13): 끝에 그 프로젝트 작업본 기록(active|removed|kept)의 경로를 더한다(닫힌 팀장의 kept 작업본 파일도 열린다). 기록이 없으면 지금과 같다.
+  const worktrees = (store.listWorktrees?.(projectId, ["active", "removed", "kept"]) ?? []).map(w => w.path);
+  return [...new Set([...(hinted ? [hinted] : []), project.cwd, ...members.map(m => m.cwd), ...worktrees])];
 }
 
 /** Resolve only project/member working directories; inspect both the named path and its real target. */

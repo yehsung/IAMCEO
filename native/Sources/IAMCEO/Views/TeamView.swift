@@ -963,7 +963,8 @@ struct MemberDetailView: View {
                             TeamFactRow(label: String(localized: "대기열")) {
                                 let summary = store.deliverySummary(memberID: m.id)
                                 let reason = waitReasonLabel(summary?.waitReason, since: summary?.waitingSince,
-                                                             used: summary?.runLimit?.used, limit: summary?.runLimit?.limit)
+                                                             used: summary?.runLimit?.used, limit: summary?.runLimit?.limit,
+                                                             scope: summary?.runLimit?.scope)
                                 Text([String(localized: "\(queued)건"), reason].compactMap { $0 }.joined(separator: " · "))
                                     .foregroundStyle(summary?.waitReason.map { waitReasonTone($0) == .attention } == true ? CE.attention : CE.ink)
                                     .monospacedDigit()
@@ -1145,8 +1146,13 @@ struct MemberDetailView: View {
             }
             if let command {
                 Divider()
+                // 0.3.0: 치워 둔 작업본(removed)은 폴더가 없어 명령이 그 자리로 가지 못한다. 앱에서 깨우면 서버가 같은 자리에 다시 만든다.
+                let removed = m.worktree?.isRemoved == true
                 Button { copyTerminalCommand(m, command: command) } label: { Label("터미널 명령 복사", systemImage: "doc.on.doc") }
-                    .help(command.attached ? "서버 컴퓨터의 터미널에서 실행하면 같은 CLI 터미널을 엽니다" : "서버 컴퓨터의 터미널에서 이 세션을 다시 엽니다")
+                    .disabled(removed)
+                    .help(removed ? WorktreeText.removedNote
+                          : command.attached ? String(localized: "서버 컴퓨터의 터미널에서 실행하면 같은 CLI 터미널을 엽니다") : String(localized: "서버 컴퓨터의 터미널에서 이 세션을 다시 엽니다"))
+                if removed { Text(WorktreeText.removedNote) }
             }
         } label: {
             // As tall as the 32pt buttons beside it, so the row keeps one height.
@@ -1194,14 +1200,25 @@ struct MemberDetailView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if !m.cwd.isEmpty {
                         TeamFactRow(label: String(localized: "폴더")) {
-                            HStack(alignment: .center, spacing: 8) {
-                                Text(m.cwd).font(CEFont.mono).foregroundStyle(CE.ink2)
-                                    .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                                    .help(m.cwd)
-                                #if os(macOS)
-                                // 0.2.13: 서버가 이 Mac 일 때만 Finder·에디터·터미널 앱으로 연다.
-                                FolderOpenMenu(path: m.cwd, owner: m.name)
-                                #endif
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(alignment: .center, spacing: 8) {
+                                    Text(m.cwd).font(CEFont.mono).foregroundStyle(CE.ink2)
+                                        .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                                        .help(m.cwd)
+                                    #if os(macOS)
+                                    // 0.2.13: 서버가 이 Mac 일 때만 Finder·에디터·터미널 앱으로 연다. 치워 둔 작업본은 폴더가 없다.
+                                    if m.worktree?.isRemoved != true { FolderOpenMenu(path: m.cwd, owner: m.name) }
+                                    #endif
+                                }
+                                // 0.3.0: 작업본 팀장이면 '자기 작업본 · iamceo/<이름>'(앞섬·미커밋). 기록이 없으면 지금 그대로다.
+                                if let worktree = m.worktree {
+                                    Text(WorktreeText.memberLine(worktree)).font(CEFont.meta).foregroundStyle(CE.ink3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if worktree.isRemoved {
+                                        Text(WorktreeText.removedNote).font(CEFont.meta).foregroundStyle(CE.ink3)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
                             }
                         }
                     }

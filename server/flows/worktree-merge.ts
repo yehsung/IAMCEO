@@ -1,0 +1,534 @@
+// 0.3.0 팀장별 작업본 ③: 본판 반영(명세 W11, §12-1·5·6·7)과 완료 보고·지시 응답·명부의 작업본 칸(W10). git 은 server/worktrees.ts 의 WorktreeGit 으로만 부른다.
+//
+// 반영(team_merge)
+// - 검사와 실행은 모두 한 번의 프로젝트 잠금(대기 20초, 넘으면 worktree_busy) 안에서 한다. 검사가 실패하면 아무것도 바꾸지 않는다.
+// - §12-1 의 검사: 그 팀장이 일하는 중이 아님 · 작업본이 깨끗함 · 근거(대표 원문 또는 pmMayMerge. 비서 모드 PM 이면 그 팀장에게 이어진 요청보다 뒤의
+//   대표 글이거나 가장 늦은 요청 자신의 원문, 이어진 요청이 취소됐으면 취소 뒤의 원문) · 충돌 없음 · 크기 상한. '링크마다 보고됨'과 merge_unreported 는 두지
+//   않는다. 완료 보고 때의 브랜치 끝(done_head)은 응답에 알리기만 한다.
+// - 본판에서 `merge --no-ff` 한다(사용자 훅·서명은 그대로 듣는다). 실패하면 `merge --abort` 로 되돌리고 HEAD·MERGE_HEAD·index.lock 을 확인한다.
+//   되돌리지 못했으면 merge_left_dirty(대표 할 일)이고 서버는 더 손대지 않는다.
+// - git 2.54 의 ort 전략은 `--no-overwrite-ignore` 를 주어도 무시 파일을 덮어쓴다(임시 저장소 실측). 그래서 merge-tree 결과로 바뀔 경로 가운데
+//   본판에 무시된 채 있는 파일을 먼저 찾아 merge_ignored_overwrite 로 거절한다.
+// - 반영 일지(merge_started_at·merge_target)는 시작 때 적고 끝나면 지운다. 그사이 서버가 죽으면 기동 복구(recoverMerge)가 마저 적거나 되돌린다.
+// - 사용자·AI 가 읽는 글은 shared/server-text.ts 의 textRef 와 shared/error-codes.ts 의 오류 코드뿐이다.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { ERROR_CODES, type ErrorCode } from "../../shared/error-codes.ts";
+import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
+import type { Member, OwnerRequest, Project, WorktreeRecord } from "../../shared/types.ts";
+import { secretaryBook } from "../secretary-book.ts";
+import { isPm } from "../secretary.ts";
+import { ApiError, type Store } from "../store.ts";
+import { LOCK_WAIT, WT_TIMEOUTS, outPath, porcelainPaths, revParse, summary, unlinkQuiet, wtError, type GitResult, type WorktreeGit, type WorktreeSummary } from "../worktrees.ts";
+import type { WorktreeFlows, WorktreeHost } from "./worktree.ts";
+
+/** 크기 상한(W11 검사 8): 이보다 크거나 원격에서 온 커밋이 있으면 대표 원문과 large 가 둘 다 있어야 한다. */
+export const MERGE_MAX_COMMITS = 100, MERGE_MAX_FILES = 300;
+/** 반영 커밋 메시지·응답에 싣는 커밋 제목 수. */
+const SUBJECTS_MAX = 20;
+/** 오류·안내에 싣는 파일 이름 수. */
+const FILES_MAX = 10;
+/** 서버가 연 할 일의 '누가'(system-watch 의 디스크 할 일과 같은 자료 값). */
+const SYSTEM_WHO = "시스템";
+/** 본판이 무엇을 하는 중이라는 표시(W11 검사 9). */
+const BUSY_MARKERS = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "index.lock"] as const;
+
+/** team_merge 의 인자(W16). member 와 worktree 가운데 꼭 하나(도구 스키마가 검사한다). */
+export interface TeamMergeInput { member?: string; worktree?: string; userQuote?: string; large?: boolean }
+
+/** WorktreeFlows 가 넘기는 것(그 안의 비공개 값을 이 모듈이 쓴다). */
+export interface MergeCtx {
+  flows: WorktreeFlows;
+  store: Store;
+  git: WorktreeGit;
+  host: WorktreeHost;
+  now: () => number;
+  log: (line: string) => void;
+}
+
+/** 본판 merge 한 번의 결과. 실패면 본판을 되돌렸는지(left_dirty 가 아니면 되돌림)와 까닭 코드·파일. */
+export type MergeRun = { ok: true; commit: string } | { ok: false; code: ErrorCode; files: string[] };
+
+/** 근거(W11 검사 4·5). quote 는 대표 원문으로, pm 은 설정 'PM 이 알아서 반영'으로 넘었다. requests 는 함께 반영될 이어진 요청(비서 모드 PM 일 때만). */
+interface MergeBasis { kind: "quote" | "pm"; requests: OwnerRequest[] }
+
+// ---- 반영(W11) ----
+
+/**
+ * team_merge(총괄·PM 의 도구). 쓰기 서버만. 검사·실행·맞추기·남은 작업본 판정을 한 번의 프로젝트 잠금 안에서 하고, 도구 응답 글(보고 언어)을 돌려준다.
+ * 충돌은 오류가 아니라 응답 글이다(본판·작업본은 그대로). 그 밖의 거절은 ApiError(오류 코드).
+ */
+export async function teamMerge(ctx: MergeCtx, lead: Member, input: TeamMergeInput): Promise<string> {
+  if (!ctx.flows.writesAllowed()) throw wtError(409, "worktree_writes_disabled");
+  if (!(await ctx.git.gitReady())) throw wtError(503, "worktree_git_unavailable");
+  let keptTouched = false;
+  try {
+    return await ctx.flows.withLock(lead.projectId, LOCK_WAIT.tool, async () => {
+      const outcome = await mergeLocked(ctx, lead, input);
+      keptTouched = outcome.kept;
+      return outcome.text;
+    });
+  } finally {
+    // 남은 작업본(kept)을 반영해 지웠으면 대표 할 일의 수를 고쳐 쓴다(0 이면 닫는다).
+    if (keptTouched) ctx.flows.refreshKeptTodo(lead.projectId);
+  }
+}
+
+async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): Promise<{ text: string; kept: boolean }> {
+  const { store, git, host } = ctx;
+  const project = store.requireProject(lead.projectId);
+  const render = (ref: ServerTextRef) => store.renderText(ref);
+  // 1. 대상: member 면 그 팀장의 active 기록, worktree 면 이 프로젝트의 active·kept 기록. removed 는 이미 반영하고 치운 것이다.
+  const wt = pickTarget(store, project, input);
+  const kept = wt.state === "kept";
+  const member = wt.memberId ? store.getMember(wt.memberId) : null;
+  // 2. 일하는 중이 아님(active 만. kept 는 팀장이 없다).
+  if (!kept && member && memberBusy(ctx, member)) throw wtError(409, "merge_member_working");
+  // 3. 깨끗함(무시 파일 빼고 untracked 포함).
+  const sum = existsSync(wt.path) ? await summary(git, project.cwd, wt) : null;
+  if (!sum) throw wtError(409, "merge_unknown");
+  if (sum.dirty > 0) throw withFiles(kept ? "merge_dirty_kept" : "merge_dirty", sum.dirtyFiles, sum.dirty);
+  // 4. 넣을 것: B = 본판 브랜치 끝, T = 작업본 브랜치 끝(sha 로 합친다: 그사이 팀장이 커밋해도 이 판만 들어간다).
+  const B = await revParse(git, project.cwd, `refs/heads/${wt.baseRef}`);
+  const T = await revParse(git, project.cwd, `refs/heads/${wt.branch}`);
+  if (!B || !T) throw wtError(409, "merge_unknown");
+  const commits = await countOf(git, project.cwd, ["rev-list", "--count", `${B}..${T}`]);
+  if (commits === null) throw wtError(409, "merge_unknown");
+  if (commits === 0) throw wtError(409, "merge_nothing");
+  // 5. 근거(대표 원문 또는 pmMayMerge, 비서 모드 PM 이면 이어진 요청과 시각을 맞춘다).
+  const basis = judgeBasis(ctx, lead, wt, input);
+  // 6. 크기: 커밋 수·바뀐 파일 수·원격에서 온 커밋(자기 브랜치를 올린 원격 ref 는 빼고 센다).
+  const changedFiles = await git.run(project.cwd, ["diff", "--name-only", "-z", `${B}...${T}`], { timeoutMs: WT_TIMEOUTS.read });
+  const local = await countOf(git, project.cwd, ["rev-list", "--count", `${B}..${T}`, "--not", "--exclude=*/iamceo/*", "--remotes"]);
+  if (changedFiles.code !== 0 || local === null) throw wtError(409, "merge_unknown");
+  const files = changedFiles.stdout.split("\0").filter(Boolean).length;
+  const remote = Math.max(0, commits - local);
+  if ((commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0) && !(input.large && basis.kind === "quote")) {
+    throw new ApiError(409, `${ERROR_CODES.merge_too_large.ko} (commits ${commits}, files ${files}, remote ${remote})`, "merge_too_large");
+  }
+  // 7. 본판이 기준 브랜치를 checkout 하고 있고, 진행 중인 merge·rebase·cherry-pick·index.lock 이 없다.
+  const head = await git.run(project.cwd, ["symbolic-ref", "-q", "HEAD"], { timeoutMs: WT_TIMEOUTS.quick });
+  if (head.code !== 0 || head.stdout.trim() !== `refs/heads/${wt.baseRef}`) throw wtError(409, "merge_base_not_checked_out");
+  const commonDir = join(project.cwd, ".git");
+  if (BUSY_MARKERS.some(name => existsSync(join(commonDir, name)))) throw wtError(409, "merge_project_busy");
+  // 7b. 본판에 stage 한 변경이 없다(git merge 도 이때 거절한다). 이것을 먼저 보아 두면, merge 가 도중에 죽어 index 만 바뀐 채 남았을 때
+  //     그 index 차이는 모두 이 merge 의 것이라 되돌려도 대표의 변경을 잃지 않는다(restoreBase).
+  const staged = await stagedPaths(git, project.cwd);
+  if (!staged) throw wtError(409, "merge_unknown");
+  if (staged.length) throw withFiles("merge_local_changes", staged, staged.length);
+  // 8. 충돌 미리 보기(본판은 건드리지 않는다). exit 1 = 충돌: 오류가 아니라 응답 글로 파일 목록을 돌려준다.
+  const preview = await git.run(project.cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", B, T], { timeoutMs: WT_TIMEOUTS.mergeTree });
+  if (preview.code === 1) {
+    const conflicted = preview.stdout.split("\n").slice(1).map(line => line.trim()).filter(Boolean);
+    const list = fileList(conflicted.length ? conflicted : ["?"]);
+    return { text: render(kept ? textRef("worktree.merge_conflict_kept", { files: list }) : textRef("worktree.merge_conflict", { files: list, base: wt.baseRef })), kept: false };
+  }
+  const tree = preview.stdout.split("\n")[0]?.trim() ?? "";
+  if (preview.code !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) { git.note("merge-tree", preview); throw wtError(409, "merge_unknown"); }
+  // 8b. 무시 파일 덮어쓰기: 합친 결과로 바뀔 경로 가운데 본판에 무시된 채(추적 안 됨) 있는 파일.
+  const changed = await changedPaths(git, project.cwd, B, tree);
+  if (!changed) throw wtError(409, "merge_unknown");
+  const ignored = await ignoredOnDisk(git, project.cwd, changed);
+  if (ignored === null) throw wtError(409, "merge_unknown");
+  if (ignored.length) throw withFiles("merge_ignored_overwrite", ignored, ignored.length);
+
+  // ---- 실행 ----
+  const subjectsAll = await commitSubjects(git, project.cwd, B, T);
+  const subjects = subjectsAll.slice(0, SUBJECTS_MAX);
+  const more = subjectsAll.length > SUBJECTS_MAX ? render(textRef("worktree.merge_more", { count: String(subjectsAll.length - SUBJECTS_MAX) })) : null;
+  const handle = member?.handle ?? wt.handle;
+  const message = [
+    `Merge branch '${wt.branch}' — ${member?.name ?? wt.memberName}`, "",
+    ...subjects.map(s => `- ${s}`), ...(more ? [`- ${more}`] : []), "",
+    `IAMCEO-Member: ${handle}`, ...basis.requests.map(r => `IAMCEO-Request: ${r.id}`), "",
+  ].join("\n");
+  const run = await mergeIntoBase(ctx, project, wt, { base: B, target: T, message, changed, tree });
+  if (!run.ok) {
+    if (run.code === "merge_left_dirty") leftDirty(ctx, project, wt);
+    throw run.files.length ? withFiles(run.code, run.files, run.files.length) : wtError(409, run.code);
+  }
+
+  // ---- 성공 뒤 ----
+  const sha = run.commit.slice(0, 9);
+  const now = ctx.now();
+  const requestList = basis.requests.map(r => `#${r.id}(${r.stage})`).join(", ");
+  store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: run.commit, mergeBaseBefore: B, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: !kept && !!member });
+  const activity = textRef("worktree.merge_activity", { sha, commits: String(commits), files: String(files), requests: requestList || "-" });
+  host.activity(lead.id, activity);
+  if (member && member.id !== lead.id) host.activity(member.id, activity);
+  const lines: string[] = [render(textRef("worktree.merge_done", {
+    base: wt.baseRef, branch: wt.branch, commits: String(commits), files: String(files), sha,
+    subjects: [...subjects, ...(more ? [more] : [])].join(" / ") || "-",
+  }))];
+  if (requestList) lines.push(render(textRef("worktree.merge_requests", { list: requestList })));
+  // 완료 보고 때의 브랜치 끝과 다르면 알린다(막지 않는다, §12-1).
+  if (!wt.doneHead) lines.push(render(textRef("worktree.merge_no_done_report")));
+  else if (wt.doneHead !== T) {
+    const after = await countOf(git, project.cwd, ["rev-list", "--count", `${wt.doneHead}..${T}`]);
+    lines.push(render(textRef("worktree.merge_after_done", { count: after === null ? "?" : String(after) })));
+  }
+  if (!kept && member) {
+    // 맞추기(W11 성공 뒤 3): 팀장이 쉬는 중이면 같은 잠금 안에서 worktreeHold 를 세우고 ff. 일하는 중이면 ff_pending 으로 두고 턴 끝(W9)이 한다.
+    await fastForwardAfterMerge(ctx, store.getWorktree(wt.id)!);
+    if (store.getWorktree(wt.id)?.ffPending) lines.push(render(textRef("worktree.merge_ff_later")));
+  }
+  let keptTouched = false;
+  if (kept) {
+    // 닫힌 팀장의 남은 작업본: ff 없이 정리 판정을 다시 한다(안전하면 지우고 gone, 아니면 kept 그대로. 반영 안 된 커밋은 0 이 됐다).
+    const outcome = await ctx.flows.removeWorktree(store.getWorktree(wt.id)!, "safe");
+    lines.push(render(outcome.removed ? textRef("worktree.merge_kept_cleared") : textRef("worktree.merge_kept_left", { reasons: (outcome.judge?.reasons ?? [outcome.reason ?? "?"]).join(", ") })));
+    keptTouched = true;
+  }
+  lines.push(render(textRef("worktree.merge_revert_hint", { sha })));
+  return { text: lines.join("\n"), kept: keptTouched };
+}
+
+/** 반영할 기록(W11 검사 1). 맞지 않으면 merge_not_worktree(반영할 수 있는 기록 목록과 함께) 또는 merge_nothing(removed). */
+function pickTarget(store: Store, project: Project, input: TeamMergeInput): WorktreeRecord {
+  let wt: WorktreeRecord | null = null;
+  if (input.member !== undefined) {
+    // 닫힌 팀장(명부에 없음)은 member 로 고를 수 없다: 아래 목록(남은 작업본 id)과 함께 merge_not_worktree 로 알려 worktree 로 다시 부르게 한다.
+    const member = store.findMember(project.id, input.member);
+    wt = member ? store.getWorktreeForMember(member.id) : null;
+    if (wt?.state === "removed") throw wtError(409, "merge_nothing");
+    if (wt?.state !== "active") wt = null;
+  } else if (input.worktree !== undefined) {
+    const found = store.getWorktree(input.worktree.trim());
+    if (found && found.projectId === project.id) {
+      if (found.state === "removed") throw wtError(409, "merge_nothing");
+      if (found.state === "active" || found.state === "kept") wt = found;
+    }
+  }
+  if (wt) return wt;
+  const candidates = store.listWorktrees(project.id, ["active", "kept"]).map(r => `${r.memberName}(${r.id}, ${r.state})`);
+  throw new ApiError(409, `${ERROR_CODES.merge_not_worktree.ko}${candidates.length ? `: ${candidates.join(", ")}` : ""}`, "merge_not_worktree");
+}
+
+/** 일하는 중(W11 검사 2): 상태 working, 또는 턴·띄우기·다시 열기·펌프·닫기·worktreeHold·끝나지 않은 생명주기 중 하나. */
+function memberBusy(ctx: MergeCtx, member: Member): boolean {
+  const fresh = ctx.store.getMember(member.id) ?? member;
+  return fresh.status === "working" || ctx.host.sessionBusy(member.id);
+}
+
+/**
+ * 근거(W11 검사 4·5, §12-1 ③). 대표 원문(findQuoteSource 로 확인된 글)이 '새것'이면 quote, 아니면 pmMayMerge 면 pm.
+ * 비서 모드 PM 이면 이 기록의 팀장에게 지난 반영 뒤 이어진 요청(단계 무엇이든)을 모두 함께 반영한다: 원문은 그 요청들 가운데 가장 늦게 생긴 것보다 뒤의
+ * 대표 글이거나 그 요청 자신의 원문이어야 새것이다. 이어진 요청에 취소(dropped)가 있으면 pmMayMerge 로는 넘지 못하고 취소 뒤의 원문이 있어야 한다.
+ */
+function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: TeamMergeInput): MergeBasis {
+  const { store } = ctx;
+  const mode = store.getWorktreeMode(lead.projectId);
+  const quote = input.userQuote?.trim() ? ctx.host.findQuoteSource?.(lead.projectId, input.userQuote) ?? null : null;
+  const requests = isPm(store, lead) ? linkedRequests(store, wt) : [];
+  const dropped = requests.filter(r => r.stage === "dropped");
+  const quoteAt = quote?.at ? Date.parse(quote.at) : NaN;
+  const after = (iso: string | null | undefined) => !!iso && Number.isFinite(quoteAt) && quoteAt > Date.parse(iso);
+  const latest = requests.reduce<OwnerRequest | null>((a, r) => (!a || Date.parse(r.createdAt) > Date.parse(a.createdAt) ? r : a), null);
+  const fresh = !!quote && (!latest || after(latest.createdAt) || (latest.stage !== "dropped" && latest.sourceMessageIds.includes(quote.id)))
+    && dropped.every(r => after(r.closedAt ?? r.createdAt));
+  const listed = (list: OwnerRequest[]) => list.map(r => `#${r.id}(${r.stage}) ${clip(r.summary, 60)}`).join("; ");
+  if (fresh) return { kind: "quote", requests };
+  if (dropped.length) {
+    if (quote) throw new ApiError(409, `${ERROR_CODES.merge_quote_stale.ko} (${listed(requests)})`, "merge_quote_stale");
+    throw new ApiError(409, `${ERROR_CODES.merge_quote_required.ko} (${listed(dropped)})`, "merge_quote_required");
+  }
+  if (mode.pmMayMerge) return { kind: "pm", requests };
+  if (quote) throw new ApiError(409, `${ERROR_CODES.merge_quote_stale.ko} (${listed(requests)})`, "merge_quote_stale");
+  throw wtError(409, "merge_quote_required");
+}
+
+/** 이 기록의 팀장에게 지난 반영(없으면 기록을 만든 때) 뒤에 이어진 요청(단계 무엇이든, 만든 차례). 시각은 ms 로 견준다(§12-7). */
+export function linkedRequests(store: Store, wt: Pick<WorktreeRecord, "memberId" | "mergedAt" | "createdAt">): OwnerRequest[] {
+  if (!wt.memberId) return [];
+  const since = wt.mergedAt ?? wt.createdAt;
+  const book = secretaryBook(store);
+  const ids = [...new Set(book.memberLinks(wt.memberId).filter(l => Date.parse(l.createdAt) > since).map(l => l.requestId))];
+  return ids.map(id => book.request(id)).filter((r): r is OwnerRequest => !!r).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
+
+/**
+ * 본판 merge 한 번(W11 실행 1~5). 잠금 안에서. 일지를 먼저 적고, 본판 HEAD 가 아직 B 인지 보고, `merge --no-ff -F <메시지 파일> T` 를 돌린다.
+ * 실패하면 까닭을 가른 뒤 `merge --abort`(MERGE_HEAD 가 있을 때) 로 되돌리고 HEAD == B·MERGE_HEAD 없음·index.lock 없음을 확인한다.
+ * 성공 기록(merged_at 등)과 일지 지우기는 부르는 쪽이 같은 쓰기로 한다. 실패하면 여기서 일지를 지운다.
+ */
+export async function mergeIntoBase(ctx: MergeCtx, project: Project, wt: WorktreeRecord, opts: { base: string; target: string; message: string; changed: string[]; tree: string }): Promise<MergeRun> {
+  const { store, git } = ctx;
+  ctx.flows.assertLocked(project.id);
+  const commonDir = join(project.cwd, ".git");
+  store.patchWorktree(wt.id, { mergeStartedAt: ctx.now(), mergeTarget: opts.target, mergeBaseBefore: opts.base });
+  const clearJournal = () => { if (store.getWorktree(wt.id)) store.patchWorktree(wt.id, { mergeStartedAt: null, mergeTarget: null }); };
+  if (await revParse(git, project.cwd, "HEAD") !== opts.base) { clearJournal(); return { ok: false, code: "merge_conflict_race", files: [] }; }
+  const file = join(ctx.host.home, "run", `wt-${wt.id}.merge-msg`);
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, opts.message, { mode: 0o600 });
+    // 사용자 훅·서명 설정은 존중한다(--no-verify 를 쓰지 않는다). 120초를 넘으면 묶음째 SIGKILL 한다(spawnGit).
+    const merged = await git.run(project.cwd, ["merge", "--no-ff", "--no-overwrite-ignore", "--no-edit", "-F", file, opts.target], { read: false, timeoutMs: WT_TIMEOUTS.merge });
+    if (merged.code === 0) return { ok: true, commit: await revParse(git, project.cwd, "HEAD") ?? opts.target };
+    git.note("merge", merged);
+    // 끝난 뒤 훅(post-merge)이 시간을 넘긴 것처럼 커밋은 이미 생겼으면 성공이다.
+    if (!existsSync(join(commonDir, "MERGE_HEAD")) && await isMergeOf(git, project.cwd, "HEAD", opts.base, opts.target)) {
+      return { ok: true, commit: await revParse(git, project.cwd, "HEAD") ?? opts.target };
+    }
+    const failure = await classifyFailure(git, project.cwd, merged, opts.changed);
+    const restored = await restoreBase(git, project.cwd, opts.base, { tree: opts.tree, changed: opts.changed });
+    clearJournal();
+    return restored ? failure : { ok: false, code: "merge_left_dirty", files: [] };
+  } finally { unlinkQuiet(file); }
+}
+
+/**
+ * merge 가 실패한 까닭(되돌리기 전에 본다). git 글은 언어 설정에 따라 바뀌므로 읽지 않고 상태로 가른다:
+ * MERGE_HEAD 가 없으면 시작 전에 거절한 것 → 바뀔 경로와 본판 status 가 겹치면 merge_local_changes(겹친 파일). MERGE_HEAD 가 있고 합치지 못한 경로가
+ * 있으면 검사와 실행 사이의 충돌(merge_conflict_race). 그 밖(훅·서명·시간 초과)은 merge_failed.
+ */
+async function classifyFailure(git: WorktreeGit, cwd: string, merged: GitResult, changed: string[]): Promise<MergeRun & { ok: false }> {
+  const commonDir = join(cwd, ".git");
+  if (!merged.timedOut && existsSync(join(commonDir, "MERGE_HEAD"))) {
+    const unmerged = await git.run(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"], { timeoutMs: WT_TIMEOUTS.read });
+    const files = unmerged.code === 0 ? unmerged.stdout.split("\0").filter(Boolean) : [];
+    if (files.length) return { ok: false, code: "merge_conflict_race", files };
+    return { ok: false, code: "merge_failed", files: [] };
+  }
+  if (!merged.timedOut) {
+    const status = await git.run(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeoutMs: WT_TIMEOUTS.read });
+    if (status.code === 0) {
+      const local = new Set(porcelainPaths(status.stdout));
+      const overlap = changed.filter(path => local.has(path));
+      if (overlap.length) return { ok: false, code: "merge_local_changes", files: overlap };
+    }
+  }
+  return { ok: false, code: "merge_failed", files: [] };
+}
+
+/**
+ * 되돌리기(W11 실행 4): MERGE_HEAD 가 있으면 `merge --abort`(15초). 없는데 index 가 이 merge 의 결과로 바뀐 채 남았으면(pre-merge-commit 훅이 도는 중
+ * 시간이 넘어 죽었다: git 은 MERGE_HEAD 를 훅이 실패한 뒤에야 적는다, 임시 저장소 실측) `reset --merge` 로 같은 되돌리기를 한다. 이때만 하는 조건:
+ * merge 전에 index == HEAD 였고(검사 7b), 지금 stage 된 경로가 모두 이 merge 가 바꾸는 경로이며 그 내용이 합친 결과 트리와 같다(대표의 것이 아니다).
+ * `reset --merge` 는 stage 되지 않은 작업 폴더 변경(대표의 미커밋)을 남긴다. 그 뒤 HEAD == B, MERGE_HEAD 없음, index.lock 없음, index == HEAD 이면 참.
+ * index.lock 은 지우지 않는다.
+ */
+async function restoreBase(git: WorktreeGit, cwd: string, base: string, merge?: { tree: string; changed: readonly string[] }): Promise<boolean> {
+  const commonDir = join(cwd, ".git");
+  if (existsSync(join(commonDir, "MERGE_HEAD"))) {
+    const aborted = await git.run(cwd, ["merge", "--abort"], { read: false, timeoutMs: WT_TIMEOUTS.abort });
+    git.note("merge --abort", aborted);
+  } else if (merge && !existsSync(join(commonDir, "index.lock")) && await revParse(git, cwd, "HEAD") === base) {
+    const staged = await stagedPaths(git, cwd);
+    const touched = new Set(merge.changed);
+    if (staged?.length && staged.every(path => touched.has(path))
+      && (await git.run(cwd, ["diff", "--cached", "--quiet", merge.tree, "--", ...staged], { timeoutMs: WT_TIMEOUTS.read })).code === 0) {
+      const reset = await git.run(cwd, ["reset", "-q", "--merge"], { read: false, timeoutMs: WT_TIMEOUTS.abort });
+      git.note("reset --merge", reset);
+    }
+  }
+  if (await revParse(git, cwd, "HEAD") !== base || existsSync(join(commonDir, "MERGE_HEAD")) || existsSync(join(commonDir, "index.lock"))) return false;
+  return (await stagedPaths(git, cwd))?.length === 0;
+}
+
+/** 되돌리지 못했다(merge_left_dirty): PM 에게 알림 하나, 대표 할 일 하나. 서버는 더 손대지 않는다. */
+function leftDirty(ctx: MergeCtx, project: Project, wt: WorktreeRecord): void {
+  ctx.log(`[worktree] ${wt.id}: merge left ${project.cwd} mid-merge`);
+  ctx.host.notifyLead(project.id, textRef("worktree.merge_left_dirty", { name: wt.memberName, path: project.cwd }), { news: true });
+  try {
+    ctx.store.createTodo({ projectId: project.id, who: SYSTEM_WHO, title: ctx.store.renderText(textRef("worktree.merge_left_dirty_todo", { path: project.cwd })),
+      detail: ctx.store.renderText(textRef("worktree.merge_left_dirty_todo_detail")) });
+  } catch (error) { ctx.log(`[worktree] merge todo: ${(error as Error).message}`); }
+}
+
+/**
+ * 반영 뒤 맞추기(W11 성공 뒤 3, §12-7): 잠금 안에서. 팀장이 쉬는 중이면 worktreeHold 를 세우고 applyPendingFf(깨끗하면 `merge --ff-only <base>`,
+ * ff 할 수 없으면 ff_pending 을 내린다). 일하는 중이면 ff_pending 그대로 두고 턴 끝(W9)이 한다.
+ */
+export async function fastForwardAfterMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<"done" | "skipped" | "dropped"> {
+  ctx.flows.assertLocked(wt.projectId);
+  const member = wt.memberId ? ctx.store.getMember(wt.memberId) : null;
+  if (!wt.ffPending || wt.state !== "active") return "skipped";
+  if (!member) { ctx.store.patchWorktree(wt.id, { ffPending: false }); return "dropped"; }
+  if (memberBusy(ctx, member)) return "skipped";
+  ctx.host.setHold(member.id, true);
+  try { return await ctx.flows.applyPendingFf(wt); }
+  finally { ctx.host.setHold(member.id, false); }
+}
+
+// ---- 기동 복구(W11, W6 기동 3) ----
+
+/**
+ * 반영 일지가 남은 기록(서버가 반영 중 죽었다). 잠금 안에서, 쓰기 서버만. 본판 HEAD 가 부모 (merge_base_before, merge_target) 인 merge 커밋이면
+ * 성공을 마저 적고(merge_recovered), MERGE_HEAD 가 merge_target 이면 `merge --abort` 뒤 확인하고(merge_reverted_on_restart, 되돌리지 못하면
+ * merge_left_dirty), 그 밖(사람이 이미 손댐)은 손대지 않는다(merge_touched). 모두 PM 에게 깨우지 않는 알림 하나. 끝에 일지를 지운다.
+ */
+export async function recoverMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<void> {
+  const { store, git, host } = ctx;
+  ctx.flows.assertLocked(wt.projectId);
+  if (wt.mergeStartedAt === null || !ctx.flows.writesAllowed()) return;
+  const project = store.requireProject(wt.projectId);
+  const commonDir = join(project.cwd, ".git");
+  const B = wt.mergeBaseBefore, T = wt.mergeTarget;
+  const name = wt.memberName;
+  const clear = () => store.patchWorktree(wt.id, { mergeStartedAt: null, mergeTarget: null });
+  if (B && T && !existsSync(join(commonDir, "MERGE_HEAD")) && await isMergeOf(git, project.cwd, "HEAD", B, T)) {
+    const commit = await revParse(git, project.cwd, "HEAD") ?? T;
+    const now = ctx.now();
+    const alive = !!(wt.memberId && store.getMember(wt.memberId));
+    store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: commit, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: wt.state === "active" && alive });
+    host.notifyLead(project.id, textRef("worktree.merge_recovered", { name, branch: wt.branch, base: wt.baseRef, sha: commit.slice(0, 9) }));
+    // 맞추기: 팀장이 쉬는 중이면 지금, 아니면 턴 끝(W9)이 한다.
+    if (wt.state === "active" && alive) await fastForwardAfterMerge(ctx, store.getWorktree(wt.id)!);
+    if (wt.state === "kept") {
+      await ctx.flows.removeWorktree(store.getWorktree(wt.id)!, "safe");
+      ctx.flows.refreshKeptTodo(project.id);
+    }
+    return;
+  }
+  const mergeHead = readHead(join(commonDir, "MERGE_HEAD"));
+  if (B && T && mergeHead === T) {
+    const restored = await restoreBase(git, project.cwd, B);
+    clear();
+    if (restored) host.notifyLead(project.id, textRef("worktree.merge_reverted_on_restart", { name }));
+    else leftDirty(ctx, project, wt);
+    return;
+  }
+  clear();
+  host.notifyLead(project.id, textRef("worktree.merge_touched", { name }));
+}
+
+// ---- 완료 보고·지시 응답·명부(W10) ----
+
+/** 완료 보고 때 구한 값(W10): 그 작업본 기록, 브랜치 끝(못 읽으면 null), 요약(못 읽으면 null). */
+export interface DoneSnapshot { wt: WorktreeRecord; head: string | null; sum: WorktreeSummary | null; out: string }
+
+/**
+ * 작업본 팀장(기록 active, 폴더 있음)의 완료 보고면 거래 전에 브랜치 끝(done_head)과 요약을 구한다(각 상한 3초). 그 밖(공용 팀장·꺼진 프로젝트·총괄)은 null.
+ * done_head 는 못 읽어도 null 로 적는다(반영 응답이 '완료 보고 기록 없음'을 알린다).
+ */
+export async function doneSnapshot(flows: WorktreeFlows, store: Store, member: Member): Promise<DoneSnapshot | null> {
+  if (member.kind !== "worker") return null;
+  const wt = store.getWorktreeForMember(member.id);
+  if (!wt || wt.state !== "active" || !existsSync(wt.path)) return null;
+  const project = store.getProject(wt.projectId);
+  if (!project) return null;
+  const [head, sum] = await Promise.all([flows.branchHead(wt, WT_TIMEOUTS.quick), flows.summaryOf(wt, WT_TIMEOUTS.quick)]);
+  return { wt, head, sum, out: outPath(project.cwd, wt.dir) };
+}
+
+/** 완료 보고의 기록 갱신(done_head·last_*, 거래 안에서). */
+export function recordDone(store: Store, snap: DoneSnapshot, now: number): void {
+  if (!store.getWorktree(snap.wt.id)) return;
+  store.patchWorktree(snap.wt.id, { doneHead: snap.head, ...(snap.sum ? { lastAhead: snap.sum.ahead, lastBehind: snap.sum.behind, lastDirty: snap.sum.dirty, lastCheckedAt: now } : {}) });
+}
+
+/** PM(총괄)에게 가는 report 전달 글 끝의 서버 줄(요약을 못 읽었으면 null). */
+export function doneReportLine(store: Store, snap: DoneSnapshot): string | null {
+  if (!snap.sum) return null;
+  return store.renderText(textRef("worktree.report_line", { branch: snap.wt.branch, base: snap.wt.baseRef, ahead: String(snap.sum.ahead), dirty: String(snap.sum.dirty) }));
+}
+
+/** 커밋 안 한 변경이 있으면 post 응답의 systemInstruction 에 붙일 안내(없으면 null). */
+export function doneUncommittedNote(store: Store, snap: DoneSnapshot): string | null {
+  if (!snap.sum || snap.sum.dirty <= 0) return null;
+  return store.renderText(textRef("worktree.uncommitted_on_done", { count: String(snap.sum.dirty), files: fileList(snap.sum.dirtyFiles), out: snap.out }));
+}
+
+/** 반영을 기다리는가(W10 roster mergeWaiting): 기록 active, 마지막으로 잰 앞섬이 0 보다 크고 그 뒤 반영되지 않았다. git 을 부르지 않는다. */
+export function mergeWaiting(wt: WorktreeRecord): boolean {
+  return wt.state === "active" && (wt.lastAhead ?? 0) > 0 && (wt.mergedAt === null || (wt.lastCheckedAt ?? 0) > wt.mergedAt);
+}
+
+/** 명부·비서 board 의 작업본 칸(W10). 작업본 팀장에게만, 캐시만 읽는다. 그 밖(공용 팀장·총괄·비서)은 빈 객체(칸 없음). */
+export function worktreeRosterFields(store: Store, member: Pick<Member, "id" | "kind" | "worktree">): { workspace?: "own"; ahead?: number | null; dirty?: number | null; mergeWaiting?: boolean } {
+  if (member.kind !== "worker" || !member.worktree) return {};
+  const wt = store.getWorktreeForMember(member.id);
+  if (!wt) return {};
+  return { workspace: "own", ahead: wt.lastAhead, dirty: wt.lastDirty, mergeWaiting: mergeWaiting(wt) };
+}
+
+/**
+ * team_assign 응답에 덧붙일 줄(W10): 작업본 팀장에게 반영 안 된 커밋이 있으면 unmerged_on_assign, 비서 모드 PM 이 이번 요청과 다른 이어진 요청 위에 얹으면
+ * request_mix_on_assign, 켜진 프로젝트의 공용 팀장이면 shared_member_note. 막지 않는다. 해당이 없으면 빈 목록(응답은 지금 그대로).
+ */
+export function assignNotes(store: Store, target: Member, opts: { pm: boolean; requestIds?: readonly string[] }): string[] {
+  if (target.kind !== "worker") return [];
+  const wt = store.getWorktreeForMember(target.id);
+  if (!wt) return sharedNotes(store, target);
+  const lines: string[] = [];
+  if (mergeWaiting(wt)) lines.push(store.renderText(textRef("worktree.unmerged_on_assign", { count: String(wt.lastAhead ?? 0) })));
+  if (opts.pm && opts.requestIds?.length) {
+    const now = new Set(opts.requestIds);
+    const others = linkedRequests(store, wt).map(r => r.id).filter(id => !now.has(id));
+    if (others.length) lines.push(store.renderText(textRef("worktree.request_mix_on_assign", { old: others.map(id => `#${id}`).join(", "), now: [...now].map(id => `#${id}`).join(", ") })));
+  }
+  return lines;
+}
+
+/** team_resume·team_assign 응답 줄(W10): 켜진 프로젝트(켜짐 기준)에서 대상이 공용 worker 면 shared_member_note. 그 밖은 빈 목록. */
+export function sharedNotes(store: Store, target: Member): string[] {
+  if (target.kind !== "worker" || !store.worktreeModeOn(target.projectId) || store.getWorktreeForMember(target.id)) return [];
+  return [store.renderText(textRef("worktree.shared_member_note"))];
+}
+
+// ---- 도움 ----
+
+/** 오류 코드 + 파일 이름(최대 10, 파일 이름 목록은 git 에서 온 글을 싣는 유일한 예외다). */
+function withFiles(code: ErrorCode, files: readonly string[], count: number): ApiError {
+  return new ApiError(409, `${ERROR_CODES[code].ko} (${count}: ${fileList(files)})`, code);
+}
+
+function fileList(files: readonly string[]): string {
+  return files.slice(0, FILES_MAX).join(", ") + (files.length > FILES_MAX ? ", …" : "");
+}
+
+function clip(value: string, max: number): string {
+  const chars = Array.from(value.replace(/\s+/g, " ").trim());
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
+}
+
+/** `rev-list --count …` 같은 수 하나. 못 읽으면 null. */
+async function countOf(git: WorktreeGit, cwd: string, args: string[]): Promise<number | null> {
+  const result = await git.run(cwd, args, { timeoutMs: WT_TIMEOUTS.read });
+  if (result.code !== 0) { git.note(args.slice(0, 2).join(" "), result); return null; }
+  const n = Number(result.stdout.trim());
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+/** 들어갈 커밋 제목(오래된 것부터). */
+async function commitSubjects(git: WorktreeGit, cwd: string, base: string, target: string): Promise<string[]> {
+  const result = await git.run(cwd, ["log", "--reverse", "--format=%s", `${base}..${target}`], { timeoutMs: WT_TIMEOUTS.read });
+  return result.code === 0 ? result.stdout.split("\n").map(s => s.trim()).filter(Boolean) : [];
+}
+
+/** 커밋 B 와 합친 결과 트리 사이에 바뀌는 경로(이름 바꿈은 둘로 본다). 못 읽으면 null. */
+async function changedPaths(git: WorktreeGit, cwd: string, base: string, tree: string): Promise<string[] | null> {
+  const result = await git.run(cwd, ["diff", "--name-only", "-z", "--no-renames", base, tree], { timeoutMs: WT_TIMEOUTS.read });
+  return result.code === 0 ? result.stdout.split("\0").filter(Boolean) : null;
+}
+
+/** 경로 가운데 본판 폴더에 있고, 추적하지 않으며 무시되는 파일(check-ignore 는 추적 파일을 내지 않는다). 못 읽으면 null. */
+async function ignoredOnDisk(git: WorktreeGit, cwd: string, paths: string[]): Promise<string[] | null> {
+  const present = paths.filter(path => { try { return existsSync(join(cwd, path)); } catch { return false; } });
+  if (!present.length) return [];
+  const checked = await git.run(cwd, ["check-ignore", "-z", "--stdin"], { timeoutMs: WT_TIMEOUTS.read, input: `${present.join("\0")}\0` });
+  // check-ignore: 0 = 하나 이상 무시됨, 1 = 없음, 그 밖 = 오류.
+  if (checked.code === 1) return [];
+  if (checked.code !== 0) { git.note("check-ignore", checked); return null; }
+  return checked.stdout.split("\0").filter(Boolean);
+}
+
+/** 본판 index 에서 HEAD 와 다른(stage 된) 경로. 못 읽으면 null. */
+async function stagedPaths(git: WorktreeGit, cwd: string): Promise<string[] | null> {
+  const result = await git.run(cwd, ["diff", "--cached", "--name-only", "-z", "--no-renames"], { timeoutMs: WT_TIMEOUTS.read });
+  return result.code === 0 ? result.stdout.split("\0").filter(Boolean) : null;
+}
+
+/** rev 가 부모 (first, second) 인 merge 커밋인가. */
+async function isMergeOf(git: WorktreeGit, cwd: string, rev: string, first: string, second: string): Promise<boolean> {
+  const parents = await git.run(cwd, ["rev-list", "--parents", "-n", "1", rev], { timeoutMs: WT_TIMEOUTS.quick });
+  if (parents.code !== 0) return false;
+  const [, p1, p2, p3] = parents.stdout.trim().split(/\s+/);
+  return p1 === first && p2 === second && p3 === undefined;
+}
+
+/** MERGE_HEAD 같은 파일의 첫 줄(없으면 null). */
+function readHead(path: string): string | null {
+  try { return readFileSync(path, "utf8").split("\n")[0]!.trim() || null; } catch { return null; }
+}

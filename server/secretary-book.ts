@@ -194,6 +194,16 @@ export class SecretaryBook {
       .map(r => ({ requestId: r.request_id, deliveryId: r.delivery_id, memberId: r.member_id, reportedKind: r.reported_kind ?? null }));
   }
 
+  /**
+   * 0.3.0 팀장별 작업본(W10·W11): 이 팀장에게 이은 링크의 요청 id 와 이은 때(ISO, 링크마다). 표가 없으면 빈 목록.
+   * '지난 반영 뒤' 를 가르는 시각 비교는 부르는 쪽이 ms 로 바꿔 한다(§12-7: ISO 글자와 ms 정수를 섞지 않는다).
+   */
+  memberLinks(memberId: string): { requestId: string; createdAt: string }[] {
+    if (!this.available()) return [];
+    return this.rows("SELECT request_id, created_at FROM owner_request_links WHERE member_id = ? ORDER BY created_at, rowid", memberId)
+      .map(r => ({ requestId: r.request_id as string, createdAt: r.created_at as string }));
+  }
+
   /** 링크에 그 팀장의 완료·막힘 보고를 적는다(같은 지시에 다시 보고하면 마지막 것이 남는다). */
   markLink(requestId: string, deliveryId: string, kind: "완료" | "막힘", messageId: string, at = nowIso()): void {
     this.run("UPDATE owner_request_links SET reported_kind = ?, reported_at = ?, report_message_id = ? WHERE request_id = ? AND delivery_id = ?", kind, at, messageId, requestId, deliveryId);

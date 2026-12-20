@@ -1175,6 +1175,7 @@ struct ChatThreadContent: Equatable {
             guard zip(a.deliveryInfo ?? [], b.deliveryInfo ?? []).allSatisfy({ x, y in
                 x.deliveryId == y.deliveryId && x.memberId == y.memberId && x.waitReason == y.waitReason
                     && x.waitingSince == y.waitingSince && x.runLimit?.used == y.runLimit?.used && x.runLimit?.limit == y.runLimit?.limit
+                    && x.runLimit?.scope == y.runLimit?.scope
             }) else { return false }
             return a.attachments.count == b.attachments.count && zip(a.attachments, b.attachments).allSatisfy { x, y in
                 x.id == y.id && x.name == y.name && x.mime == y.mime && x.size == y.size
@@ -1720,9 +1721,11 @@ struct ChatDeliveryWait {
     var since: String?
     var used: Int?
     var limit: Int?
+    /// 0.3.0: "worktree" 면 작업본 팀장 동시 상한(runLimit.scope).
+    var scope: String?
 
     func label(now: Date = Date()) -> String? {
-        waitReasonLabel(reason, since: since, used: used, limit: limit, now: now)
+        waitReasonLabel(reason, since: since, used: used, limit: limit, scope: scope, now: now)
     }
 
     static func lines(_ message: Message, target: Member?) -> [Self] {
@@ -1733,7 +1736,7 @@ struct ChatDeliveryWait {
             target.map { $0.id.utf8.elementsEqual(info.memberId.utf8) } ?? true
         }.compactMap { info -> Self? in
             guard let reason = info.waitReason, !reason.isEmpty else { return nil }
-            return Self(reason: reason, since: info.waitingSince, used: info.runLimit?.used, limit: info.runLimit?.limit)
+            return Self(reason: reason, since: info.waitingSince, used: info.runLimit?.used, limit: info.runLimit?.limit, scope: info.runLimit?.scope)
         }
         if pending, let phase = target?.lifecycleState?.phase, ["starting", "starting_unknown", "reconnecting"].contains(phase),
            !lines.contains(where: { $0.reason == "waking" }) {

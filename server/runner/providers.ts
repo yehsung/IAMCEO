@@ -6,7 +6,8 @@ import { CLI_INFO, isGeminiSubagentTier, type CliProvider } from "../../shared/t
 import type { RunnerMember, StartOpts } from "./types.ts";
 import { CoreError } from "./core-client.ts";
 import { writeStatuslineWrapper } from "./statusline.ts";
-import { hookEventsDir, hookSettings, mergeHooks } from "./hooks.ts";
+import { HOOK_TIMEOUT_SEC, hookEventsDir, hookSettings, mergeHooks } from "./hooks.ts";
+import { claudeGitGuardHooks, gitGuardConfigFile, writeGitGuardConfig, writeGitShim } from "../git-guard.ts";
 import { permissionHook } from "./permission-hook.ts";
 import { subagentEnv } from "./env.ts";
 import { geminiHookEventsDir, geminiHooksFile, geminiRecorderHookSet, type GeminiHookSet } from "./gemini-hooks.ts";
@@ -66,6 +67,16 @@ function toolPermissionHook(member: RunnerMember, home: string, bins: ProviderBi
   try { return permissionHook({ runDir: join(home, "run"), mcpConfigFile }); } catch { return undefined; }
 }
 
+/**
+ * 0.3.0(W8): 작업본을 켠 프로젝트 세션의 Claude PreToolUse 막기 훅(git-guard.ts). 만들지 못하면 null: 막기 때문에 CLI 를 못 띄우는 일은 없게 한다
+ * (서버 기록에 한 줄). 칸이 없는 세션(꺼진 프로젝트·비서)에는 아무것도 하지 않는다.
+ */
+function claudeGuardHooks(member: RunnerMember, home: string): Record<string, unknown> | null {
+  if (!member.worktreeLaunch) return null;
+  try { return claudeGitGuardHooks({ runDir: join(home, "run"), memberId: member.id, config: member.worktreeLaunch.guard, timeoutSec: HOOK_TIMEOUT_SEC }); }
+  catch (error) { console.warn(`[worktree] ${member.id}: git 막기 훅을 만들지 못해 빼고 띄웁니다 (${(error as Error).name})`); return null; }
+}
+
 export function providerFor(member: RunnerMember): CoreProvider { return member.cli ?? "claude"; }
 
 /** 이 CLI 로 띄울 실행 파일(설정값, 없으면 기본 이름). gemini 의 기본은 `agy` 다: 값 이름("gemini")을 명령으로 쓰면 옛 Gemini CLI 가 불린다. */
@@ -110,7 +121,7 @@ function geminiLaunch(member: RunnerMember, opts: StartOpts, bins: ProviderBins,
     const permission = member.permissionMode !== "bypassPermissions" && bins.toolPermission === true && process.env.IAMCEO_TOOL_PERMISSION !== "0" ? { mcpConfigFile: opts.mcpConfigFile } : null;
     // 서브에이전트 단계(shared/types.ts staffConfig 가 단계만 넘긴다): invoke_subagent 의 Model 을 바꿔 쓴다. 없으면 inherit(팀장 모델).
     const tier = isGeminiSubagentTier(member.subagentModel) ? member.subagentModel : null;
-    try { hookSets.push(geminiToolHookSet({ runDir: join(bins.contextHome, "run"), cwd: member.cwd, injectDir: plannedInjectDir, permission, tier })); }
+    try { hookSets.push(geminiToolHookSet({ runDir: join(bins.contextHome, "run"), cwd: member.cwd, injectDir: plannedInjectDir, permission, tier, ...(member.worktreeLaunch ? { gitGuard: member.worktreeLaunch.guard } : {}) })); }
     catch (error) { console.warn(`[gemini] ${member.id}: 도구 훅을 만들지 못해 빼고 띄웁니다. 작업 폴더 바로잡기가 없습니다 (${why(error)})`); }
   }
   // 0.3.0: 비서만 MCP 서버 이름이 'iamceo_secretary' 다(agy 의 전역 도구 정의 폴더 <agy 홈>/mcp/<서버>/ 가 팀장 것과 섞이지 않게, gemini-inject.ts).
@@ -125,7 +136,10 @@ function geminiLaunch(member: RunnerMember, opts: StartOpts, bins: ProviderBins,
   }
   const args: string[] = [];
   if (opts.resume && member.sessionId) args.push("--conversation", member.sessionId);
-  args.push("--add-dir", injectDir, "--settings", JSON.stringify(geminiSettings({ cwd: member.cwd, injectDir, permissionMode: member.permissionMode, autoFallback: member.geminiAutoFallback === true, statusLine, mcpServerName })));
+  args.push("--add-dir", injectDir);
+  // 0.3.0(W8): 작업본 팀장의 산출물 자리. 주입 폴더 뒤에 넘긴다(agy 의 첫 작업 공간은 정렬로 정해지고 주입 폴더가 앞선다).
+  for (const dir of member.worktreeLaunch?.addDirs ?? []) args.push("--add-dir", dir);
+  args.push("--settings", JSON.stringify(geminiSettings({ cwd: member.cwd, injectDir, permissionMode: member.permissionMode, autoFallback: member.geminiAutoFallback === true, statusLine, mcpServerName })));
   // 모델을 정하지 않았으면 effort 도 넘기지 않는다(위 설명): agy 의 기본 모델·기본 effort 로 뜬다.
   if (member.model) {
     args.push("--model", member.model);
@@ -151,6 +165,8 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
       "--permission-mode", member.permissionMode, "--allowedTools", "mcp__iamceo", "-n", member.name);
     if (member.model) args.push("--model", member.model);
     if (member.effort) args.push("--effort", member.effort);
+    // 0.3.0(W8): 작업본 팀장의 산출물 자리(작업본 밖이라 묻기 창·샌드박스에 막히지 않게 '추가 폴더'로 넘긴다).
+    for (const dir of member.worktreeLaunch?.addDirs ?? []) args.push("--add-dir", dir);
     // 0.2.13: 대표의 개인 도구 중 MCP 서버를 띄우는 플러그인은 끄고 띄운다(--settings 는 사용자 설정보다 앞선다). 이름이 이상한 것은 넘기지 않는다.
     const offPlugins = (member.claudeTools?.disablePlugins ?? []).filter((id) => /^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$/.test(id));
     const withPlugins = (settings: Record<string, unknown>) => offPlugins.length
@@ -159,7 +175,10 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
     if (bins.contextHome) {
       const settings = opts.settingsFile ? JSON.parse(readFileSync(opts.settingsFile, "utf8")) : {};
       // E1: 훅은 statusLine 과 같은 --settings 하나에 합친다. 사용자가 넘긴 설정의 hooks 는 덮지 않고 잇는다.
-      const hooks = claudeHooks(member, bins.contextHome, bins, opts.mcpConfigFile);
+      // 0.3.0(W8): 작업본을 켠 프로젝트의 세션이면 막기 훅(PreToolUse)을 더한다(묻지 않기 모드에서도. 승인 훅과 다르다).
+      const guard = claudeGuardHooks(member, bins.contextHome);
+      const own = claudeHooks(member, bins.contextHome, bins, opts.mcpConfigFile);
+      const hooks = guard ? mergeHooks(own ?? {}, guard) : own;
       args.push("--settings", JSON.stringify(withPlugins({ ...settings, statusLine: writeStatuslineWrapper(bins.contextHome), ...(hooks ? { hooks: mergeHooks(settings.hooks, hooks) } : {}) })));
     } else if (offPlugins.length) args.push("--settings", JSON.stringify(withPlugins(opts.settingsFile ? JSON.parse(readFileSync(opts.settingsFile, "utf8")) : {})));
     else if (opts.settingsFile) args.push("--settings", opts.settingsFile);
@@ -201,6 +220,8 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
   // 보고 한 줄마다 팀장이 멈췄다. Claude 의 --allowedTools mcp__iamceo 와 같게 IAMCEO 도구만 묻지 않고 돌린다(다른 MCP 서버·명령 승인은 그대로).
   // 이 설정 이름과 값(approve)은 0.166 실행 파일에도 있다.
   args.push("-c", `mcp_servers.iamceo.default_tools_approval_mode=${toml("approve")}`);
+  // 0.3.0(W4·W8): 작업본을 켠 프로젝트의 Codex 총괄·PM 은 team_add·team_merge(작업본 만들기·반영)가 IAMCEO 도구 기본 상한(60초)을 넘을 수 있다.
+  if (member.worktreeLaunch && (member.worktreeLaunch.role === "lead" || member.worktreeLaunch.role === "lead-merge")) args.push("-c", "mcp_servers.iamceo.tool_timeout_sec=300");
   const bridgeEnvironment = Object.entries(bridge.env || {});
   for (const [key, value] of bridgeEnvironment) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof value !== "string") throw new CoreError("config", `Invalid MCP environment value: ${key}`);
@@ -209,8 +230,20 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
   // Forward named environment variables instead of exposing bearer tokens in
   // the CLI argv/process list. Codex's MCP env_vars is invocation-scoped.
   args.push("-c", `mcp_servers.iamceo.env_vars=[${bridgeEnvironment.map(([key]) => toml(key)).join(",")}]`);
+  // 0.3.0(W8): 작업본 팀장의 '추가 폴더'(산출물 자리, 커밋이 쓰는 공용 git 폴더).
+  for (const dir of member.worktreeLaunch?.addDirs ?? []) args.push("--add-dir", dir);
   if (opts.resume && member.sessionId) args.push("resume", member.sessionId);
   env.IAMCEO_MEMBER_ID = member.id; // Claude 와 같다(대표 명령을 막는 표지).
+  // 0.3.0(W8): 작업본을 켠 프로젝트의 Codex 세션은 git shim 을 PATH 앞에 둔다(Codex 0.179 훅 주입은 출시 전 실측 §8-5 뒤에 정한다).
+  // 로그인 셸의 path_helper 가 PATH 순서를 바꾸면 shim 을 지나지 않는다(알려진 한계. 본판 쓰기는 턴 끝 점검이 알아차린다). 만들지 못하면 shim 없이 띄운다.
+  if (member.worktreeLaunch && bins.contextHome) {
+    try {
+      const runDir = join(bins.contextHome, "run");
+      writeGitGuardConfig(runDir, member.id, member.worktreeLaunch.guard);
+      env.PATH = `${writeGitShim(runDir)}:${process.env.PATH || "/usr/bin:/bin:/usr/sbin:/sbin"}`;
+      env.IAMCEO_GIT_GUARD = gitGuardConfigFile(runDir, member.id);
+    } catch (error) { console.warn(`[worktree] ${member.id}: git shim 을 만들지 못해 빼고 띄웁니다 (${(error as Error).name})`); }
+  }
   return { argv: [bin, ...args], env, sessionId: opts.resume ? member.sessionId : null };
 }
 

@@ -97,6 +97,16 @@ export interface OrchestratorApi {
    * 끄면 비서를 잠재우고 총괄을 되돌린다. 켜진 채 cli 만 바꾸면 비서의 AI 도구를 바꾼다(projects.chief_cli 는 그대로).
    */
   setSecretaryMode?(projectId: string, req: import("../shared/types.ts").SecretaryModeReq): Promise<import("../shared/types.ts").SecretaryModeResult>;
+  /** 0.3.0: 팀장별 작업본 설정(PUT /api/projects/:id/worktrees). 쓰기 서버가 아니면 worktree_writes_disabled. */
+  setWorktreeMode?(projectId: string, req: import("../shared/types.ts").WorktreeModeReq): Promise<import("../shared/types.ts").WorktreeModeResult>;
+  /** 0.3.0: 작업본 기록 목록·IAMCEO 가 만들지 않은 작업본·켜기 검사(GET /api/projects/:id/worktrees, 읽기만). */
+  worktreeList?(projectId: string): Promise<import("../shared/types.ts").WorktreeListResult>;
+  /** 0.3.0: 닫힌 팀장의 남은 작업본(kept)을 보관 ref 를 남기고 치운다(POST …/worktrees/:wid/archive). */
+  archiveWorktree?(projectId: string, worktreeId: string, confirm?: boolean): Promise<import("../shared/types.ts").WorktreeArchiveResult>;
+  /** 0.3.0: 점검표 'worktrees' 항목의 사실. 작업본을 쓰는 프로젝트가 없으면 null. */
+  worktreeDoctor?(): Promise<import("./flows/worktree.ts").WorktreeDoctorFacts | null>;
+  /** 0.3.0: 프로젝트를 지우기 전에 작업본을 정리한다. 기록이 없으면 null. */
+  beforeProjectDelete?(projectId: string): Promise<import("../shared/types.ts").ProjectDeleteWorktrees | null>;
   /** 0.2.11: 그 CLI 로 떠 있는 총괄·팀장 수와 새 판으로 다시 열기를 기다리는 수. */
   cliUpdateStatus?(cli: CliProvider): { live: number; pending: number };
   /** 실행 엔진(herdr-core) 상태. 아직 모르거나 엔진이 없으면 null. */

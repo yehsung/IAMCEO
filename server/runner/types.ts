@@ -48,6 +48,12 @@ export interface RunnerMember {
   claudeTools?: { connectors: boolean; disablePlugins: string[] };
   /** 0.2.13(Claude 만): 이 크기(토큰)에서 CLI 가 스스로 압축한다(CLAUDE_CODE_AUTO_COMPACT_WINDOW). 없으면 CLI 기본. */
   compactWindow?: number;
+  /**
+   * 0.3.0 팀장별 작업본(W8): 작업본을 켠 프로젝트의 세션(shared·lead)과 작업본 팀장(own)을 띄울 때만 있다(Orchestrator.launchMember). Member 의 worktree 칸(앱에 보이는 작업본 요약)과 다른 이름이다.
+   * guard 는 위험한 git·파일 쓰기 판정 설정(Claude PreToolUse 훅·agy 도구 훅·Codex git shim), addDirs 는 CLI 의 '추가 폴더'
+   * (own: 산출물 자리, Codex 는 공용 git 폴더도). lead·lead-merge 인 Codex 총괄은 IAMCEO 도구 시간 상한을 늘린다. 없으면 지금 그대로다.
+   */
+  worktreeLaunch?: { role: "own" | "shared" | "lead" | "lead-merge"; guard: import("../git-guard.ts").GitGuardConfig; addDirs: string[] };
 }
 
 export interface StartOpts {

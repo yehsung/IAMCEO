@@ -91,6 +91,8 @@ struct CapabilityFlags: Codable, Sendable {
     var windowedState: Bool? = nil
     /// 0.2.10: 보관 상태를 자료 본문 없이(`archive/state?lite=1`) 주는 서버. 옛 서버는 없다.
     var archiveLite: Bool? = nil
+    /// 0.3.0: 비서 모드(GET·PUT /api/projects/:id/secretary, Project.secretary, Message.channel, 쪽 읽기 scope owner·team)를 아는 서버. 옛 서버는 없다.
+    var secretaryMode: Bool? = nil
 }
 
 /// Both legacy invalidations and v2 changes retain the original domain payload.

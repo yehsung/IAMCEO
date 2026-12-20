@@ -189,8 +189,10 @@ struct OfficeView: View {
     }
 
     /// Lead first, then everyone in `state.members` order. Never sorted by status.
+    /// 0.3.0 비서 모드: the 비서 sits right after the lead (the first seat by the lead's desk), never at the lead's desk.
     private var shown: [Member] {
-        var ordered = members.filter { $0.kind != "worker" } + members.filter { $0.kind == "worker" }
+        var ordered = members.filter { $0.kind != "worker" && $0.kind != "secretary" } + members.filter { $0.kind == "secretary" }
+            + members.filter { $0.kind == "worker" }
         #if DEBUG
         ordered = OfficeDebug.members(ordered)
         if cycleWorking {
@@ -283,7 +285,7 @@ struct OfficeView: View {
         let scale = max(displayScale, 1)
         // The few leftover points (less than a sprite pixel) split evenly on both sides, on the device pixel grid.
         let originX = ((max(0, width - mapSize.width) / 2) * scale).rounded(.down) / scale
-        let lead = list.first { $0.kind != "worker" }?.id
+        let lead = list.first { $0.kind != "worker" && $0.kind != "secretary" }?.id
         let scene = OfficeScene(map: map, cast: current, plans: plans, residents: cache.residents(list.map(\.id), lead: lead),
                                 screens: screens(map, list), batteries: batteries(map, list), still: reduceMotion)
         let _ = fadeTick
@@ -558,7 +560,7 @@ struct OfficeView: View {
         return parts.joined(separator: ", ")
     }
 
-    private func openChat(_ member: Member) { router.openChat(member.kind == "worker" ? member.id : nil) }
+    private func openChat(_ member: Member) { router.openChat(store.chatTarget(forMember: member)) }
 
     /// Same as the detail's 지시: point the composer at this member (the docked composer on Mac and iPhone).
     private func instruct(_ member: Member) {
@@ -815,6 +817,7 @@ private struct OfficeStaticLayer: View, Equatable {
 /// The session name on the outer side of its desk's row, with the state dot and, while decisions wait for the CEO,
 /// their count at the trailing end. An asleep or absent member's plate recedes; the count never does.
 private struct OfficeNameplate: View {
+    @Environment(AppStore.self) private var store
     let member: Member?
     var decisions = 0
     var delivery: MemberDeliverySummary? = nil
@@ -833,8 +836,8 @@ private struct OfficeNameplate: View {
                         .lineLimit(isMac ? 1 : 2).truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    if member.kind != "worker", !member.name.contains(rankName(member.kind)) {
-                        Text(rankName(member.kind)).font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(CE.accent)
+                    if member.kind != "worker", !member.name.contains(store.rankTitle(member)) {
+                        Text(store.rankTitle(member)).font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(CE.accent)
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(CE.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: CERadius.r(3.5), style: .continuous))
                             .fixedSize()

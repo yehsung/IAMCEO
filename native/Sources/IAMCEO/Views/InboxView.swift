@@ -1579,6 +1579,12 @@ private struct AnsweredBody: View {
                     Text("메모: \(note)").font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(textLeading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                // 0.3.0 비서 모드: 비서가 대표님의 대화 글을 근거로 대신 답한 카드. 옆의 다른 꼬리표(사용 한도·도구 승인)와 같은 부품이다.
+                if decision.answeredBySecretary {
+                    Tag(String(localized: "비서가 대표님 말로 답함"), icon: "text.bubble")
+                        .padding(.top, 2)
+                        .help("비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다")
+                }
                 // 0.2.7: 답에 붙인 첨부. 대화의 첨부와 같은 부품(그림은 미리보기, 파일은 칩)이라 눌러 연다.
                 // 대화처럼 글 선택 밖에 둔다: 이 카드 본문은 글 선택이 켜져 있어, 칩의 이름 글자가 누름 대신 선택을 받지 않게.
                 if !decision.answerAttachments.isEmpty {

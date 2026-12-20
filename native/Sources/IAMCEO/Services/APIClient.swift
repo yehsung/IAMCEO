@@ -328,6 +328,9 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
         switch scope {
         case .project: query.append("scope=project")
         case .member(let memberID): query.append("scope=member&memberId=\(Self.segment(memberID))")
+        // 0.3.0 비서 모드: 대표 대화·팀 소식. 서버가 Project.secretary 를 실을 때만 이 범위가 생긴다.
+        case .owner: query.append("scope=owner")
+        case .team: query.append("scope=team")
         case .unknown: throw APIError(status: 0, message: String(localized: "지원하지 않는 대화 범위입니다."))
         }
         if let cursor { query.append("cursor=\(Self.segment(cursor))") }
@@ -346,6 +349,15 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
         try await request("/api/projects/\(Self.segment(projectID))/messages?around=\(Self.segment(messageID))&limit=\(limit)")
     }
     func archivedProjects() async throws -> [Project] { try await request("/api/projects/archived") }
+    /// 0.3.0 비서 모드. 저장된 설정(꺼졌어도 고른 AI 도구가 있다)과 그 프로젝트. 옛 서버는 404 다.
+    func secretaryMode(projectID: String) async throws -> SecretaryModeResult {
+        try await request("/api/projects/\(Self.segment(projectID))/secretary")
+    }
+    /// 켜면 서버가 비서를 띄우고(몇십 초 걸릴 수 있다) 총괄을 PM 으로 쉬는 때 다시 연다. 끄면 비서를 잠재운다. 같은 값을 다시 보내도 결과가 같다.
+    func setSecretaryMode(projectID: String, enabled: Bool, cli: String?) async throws -> SecretaryModeResult {
+        try await send("/api/projects/\(Self.segment(projectID))/secretary", method: "PUT",
+                       body: SecretaryModeRequest(enabled: enabled, cli: cli), timeout: 160)
+    }
     // B 묶음(설치 수명): 보관한 프로젝트 지우기와 프로젝트 내보내기. 옛 서버는 지우기에 405, 내보내기에 404 를 준다.
     func deleteProject(id: String) async throws -> ProjectDeleteResult {
         try await request("/api/projects/\(Self.segment(id))", method: "DELETE")

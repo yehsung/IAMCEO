@@ -1,0 +1,130 @@
+// 0.3.0 비서 모드 2단계 시험(요청 추적판·소식 묶음·비서의 결재 답)이 함께 쓰는 틀. tests/secretary-mode-core.test.ts 의 틀과 같다:
+// 실행기는 가짜(core 처럼 도는 턴에 끼워 넣지 못한다), 저장소·전달 펌프·도구는 진짜다. 시험 글은 지어낸 것이다.
+import { afterEach } from "bun:test";
+import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { APP_HEADERS, type Backend, type Member } from "../shared/types.ts";
+import { handleAgentTool } from "../server/agent-tools.ts";
+import { Bus } from "../server/bus.ts";
+import { loadConfig, updateConfigFile } from "../server/config.ts";
+import { openDb } from "../server/db.ts";
+import { startServer } from "../server/http.ts";
+import { Orchestrator, type OrchestratorTimings } from "../server/orchestrator.ts";
+import { PushEventRecorder } from "../server/push/events.ts";
+import { PushStore } from "../server/push/store.ts";
+import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
+import { Store } from "../server/store.ts";
+
+/** 운영의 CoreRunner 처럼 돌고 있는 턴에 끼워 넣지 못하는 가짜 실행기. */
+export class FakeRunner implements Runner {
+  store: Store | null = null;
+  kind: Backend = "core";
+  readonly interjects = false;
+  sent: { memberId: string; text: string }[] = [];
+  busy = new Set<string>();
+  starts: { memberId: string; cli: string; resume: boolean; rules: string }[] = [];
+  cb: (e: RunnerEvent) => void = () => {};
+  async available() { return { ok: true }; }
+  async start(m: RunnerMember, o: StartOpts) {
+    this.starts.push({ memberId: m.id, cli: m.cli ?? "claude", resume: o.resume, rules: readFileSync(o.systemPromptFile, "utf8") });
+    return { sessionId: m.sessionId ?? randomUUID(), paneId: `t-${m.id}-${this.starts.length}` };
+  }
+  sessionExists() { return true; }
+  async applyConfig(): Promise<SendResult> { throw new Error("core 는 같은 대화로 다시 연다"); }
+  async send(m: RunnerMember, text: string): Promise<SendResult> {
+    this.sent.push({ memberId: m.id, text });
+    this.busy.add(m.id);
+    const dispatch = this.store?.listDispatches(m.id).find(d => d.wireText === text && d.transportState === "write_started");
+    return { ok: true, ...(dispatch ? { receipt: { dispatchId: dispatch.dispatchId, receivedAt: new Date().toISOString(), source: "transport" as const } } : {}) };
+  }
+  isBusy(id: string) { return this.busy.has(id); }
+  async compact(): Promise<SendResult> { return { ok: true, started: false }; }
+  async setParallel(): Promise<SendResult> { return { ok: true }; }
+  async interrupt(m: RunnerMember) { setTimeout(() => this.end(m.id), 0); }
+  async stop(m: RunnerMember) { this.busy.delete(m.id); }
+  async screen() { return ""; }
+  on(cb: (e: RunnerEvent) => void) { this.cb = cb; }
+  async shutdown() {}
+  end(memberId: string) {
+    this.busy.delete(memberId);
+    this.cb({ type: "turn_end", memberId, finalText: "", isError: false });
+  }
+  fail(memberId: string, errorText: string) {
+    this.busy.delete(memberId);
+    this.cb({ type: "turn_end", memberId, finalText: "", isError: true, errorText });
+  }
+  textsTo(memberId: string) { return this.sent.filter(s => s.memberId === memberId).map(s => s.text); }
+}
+
+const closers: (() => Promise<void> | void)[] = [];
+afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
+
+export const until = async (cond: () => boolean, label: string, ms = 10_000) => {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`${label} 시간 초과`);
+    await Bun.sleep(5);
+  }
+};
+
+export function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnabled?: boolean } = {}) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-sec2-")));
+  const work = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-sec2-work-")));
+  const env = { IAMCEO_HOME: home, IAMCEO_PORT: "0" };
+  updateConfigFile({ accessCode: "code", hosts: ["127.0.0.1"], claudeBin: "/bin/false" }, env);
+  const config = loadConfig(env);
+  const db = openDb(config.dbPath);
+  const push = new PushStore(db);
+  const bus = new Bus();
+  const store = new Store(db, bus, new PushEventRecorder(push));
+  const runner = new FakeRunner();
+  runner.store = store;
+  store.patchSettings({ backend: "core" });
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings } });
+  closers.push(() => orch.shutdown());
+  const project = store.createProject({ name: "시범 웹", cwd: work, runnerEnabled: opts.runnerEnabled ?? true });
+  const call = (member: Member, name: string, args: Record<string, unknown>) => handleAgentTool(orch, store.requireMember(member.id), name, args);
+  return { home, work, config, db, bus, push, store, runner, orch, project, call };
+}
+
+/** 총괄을 시작하고(진짜 띄우기) 첫 펌프까지 끝낸 프로젝트. */
+export async function started(opts: Parameters<typeof setup>[0] = {}) {
+  const t = setup(opts);
+  const pm = await t.orch.startConductor(t.project.id);
+  await t.orch.pump(pm.id);
+  return { ...t, pm: t.store.requireMember(pm.id) };
+}
+
+/** 비서 모드를 켠 프로젝트. 총괄(PM)이 roleMode pm 으로 다시 열릴 때까지 기다린다. */
+export async function secretaryOn(opts: Parameters<typeof setup>[0] = {}) {
+  const t = await started(opts);
+  await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+  const secretary = t.store.getSecretary(t.project.id)!;
+  await until(() => t.store.getAppliedConfig(t.pm.id)?.roleMode === "pm" && !t.runner.isBusy(t.pm.id), "PM 다시 열기");
+  await until(() => t.store.listPending(t.pm.id).every(d => !d.wake) && t.store.listPending(secretary.id).every(d => !d.wake), "대기열 비움");
+  return { ...t, secretary };
+}
+
+/** 비서 모드 프로젝트에 팀장 하나를 띄우고 첫 펌프까지 끝낸다. */
+export async function withWorker<T extends Awaited<ReturnType<typeof secretaryOn>>>(t: T, name = "결제 연동", handle = "pay") {
+  const worker = (await t.orch.addMember(t.project.id, { name, handle })).member;
+  await t.orch.pump(worker.id);
+  return worker;
+}
+
+/** 대표가 비서에게 말하고, 비서가 그 글을 받아 일하는 중이 될 때까지 기다린다. */
+export async function ownerSays<T extends Awaited<ReturnType<typeof secretaryOn>>>(t: T, text: string) {
+  const message = await t.orch.sendUserMessage(t.project.id, { text });
+  await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(text)) && t.runner.isBusy(t.secretary.id), "비서가 받음");
+  return message;
+}
+
+/** 시험 HTTP 서버(기기 인증 Bearer code). */
+export async function httpApi(t: ReturnType<typeof setup>) {
+  const server = await startServer({ config: t.config, store: t.store, bus: t.bus, orch: t.orch, detectHosts: () => [] });
+  closers.push(async () => { await server.stop(); });
+  const base = `http://127.0.0.1:${server.port}`;
+  return (method: string, path: string, body?: unknown) => fetch(base + path, { method, headers: { Authorization: "Bearer code", [APP_HEADERS.platform]: "ios", ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+}

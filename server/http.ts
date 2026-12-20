@@ -46,7 +46,8 @@ import { serverIdentity } from "./server-identity.ts";
 import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from "./cli-version.ts";
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
 import { exportProjectZip, removeDeletedProjectFiles } from "./lifecycle/project-data.ts";
-import type { ProjectDeleteResult } from "../shared/types.ts";
+import type { OwnerRequestList, ProjectDeleteResult, SecretaryModeResult } from "../shared/types.ts";
+import { secretaryBook } from "./secretary-book.ts";
 import { ACCESS_LOG_LIMITS, authenticate, DeviceKeys, principalKey, safeEqual, type AuthOutcome, type Principal } from "./devices.ts";
 import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAllResult, DeviceRevokeResult } from "../shared/types.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
@@ -592,11 +593,13 @@ function messagePageQuery(url: URL): MessagePageOptions {
   strictQuery(url, ["scope", "memberId", "limit", "cursor"], "INVALID_MESSAGE_PAGE_QUERY");
   const scope = url.searchParams.get("scope") ?? "project";
   const memberId = url.searchParams.get("memberId");
-  if ((scope !== "project" && scope !== "member") || (scope === "project" && memberId !== null) ||
+  // 0.3.0: owner(대표 대화)·team(팀 소식). memberId 없이 온다. 옛 서버는 400 이라 새 앱은 capabilities.secretaryMode 를 보고 보낸다.
+  const whole = scope === "project" || scope === "owner" || scope === "team";
+  if ((!whole && scope !== "member") || (whole && memberId !== null) ||
       (scope === "member" && (!memberId || Buffer.byteLength(memberId) > 256))) {
     throw new ApiError(400, "대화 조회 조건이 잘못되었습니다", "INVALID_MESSAGE_PAGE_QUERY");
   }
-  return { scope: scope === "project" ? { kind: "project" } : { kind: "member", memberId: memberId! },
+  return { scope: scope === "project" || scope === "owner" || scope === "team" ? { kind: scope } : { kind: "member", memberId: memberId! },
     limit: strictLimit(url.searchParams.get("limit"), 200, 500), cursor: url.searchParams.get("cursor") ?? undefined };
 }
 
@@ -985,6 +988,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         // 0.2.10: 창 묶음(window=1, 끝난 항목 쪽 받기, 창 묶음 소켓)과 보관 상태 lite. 새 앱은 이 값이 있을 때만 보낸다(옛 서버는 400).
         windowedState: true,
         archiveLite: true,
+        // 0.3.0: 비서 모드(PUT /api/projects/:id/secretary, Project.secretary, Message.channel, 쪽 읽기 scope=owner·team).
+        secretaryMode: true,
       } };
       return Response.json(body);
     }),
@@ -1254,6 +1259,26 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const body = await parseBody(req, z.strictObject({ connectors: z.boolean().optional(), plugins: z.boolean().optional() }));
       if (!orch.setMemberTools) return Response.json({ memberTools: store.setMemberTools(id!, body), atNextTurn: 0 });
       return Response.json(orch.setMemberTools(id!, body));
+    }),
+    // ---- 0.3.0: 비서 모드. 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 capabilities.secretaryMode 를 보고 그 줄을 숨긴다) ----
+    // 켜면 비서를 띄우고 총괄을 PM 으로 쉬는 때 다시 연다. 끄면 비서를 잠재우고 총괄을 되돌린다. cli 만 바꾸면 비서의 AI 도구를 바꾼다.
+    route("GET", "/api/projects/:id/secretary", (_req, url, [id]) => {
+      strictQuery(url, []);
+      activeProject(id!);
+      return Response.json({ mode: store.getSecretaryMode(id!), project: store.requireProject(id!) } satisfies SecretaryModeResult);
+    }),
+    // 0.3.0(S4): 요청 추적판 읽기(열린 요청 전부 + 끝난 요청 최근 50개, 단계·시각·이어진 팀장 이름). 앱 화면은 0.3.1 이다. 보관한 프로젝트도 읽는다.
+    route("GET", "/api/projects/:id/requests", (_req, url, [id]) => {
+      strictQuery(url, []);
+      store.requireProject(id!);
+      return Response.json(secretaryBook(store).list(id!) satisfies OwnerRequestList);
+    }),
+    route("PUT", "/api/projects/:id/secretary", async (req, url, [id]) => {
+      strictQuery(url, []);
+      activeProject(id!);
+      const body = await parseBody(req, z.strictObject({ enabled: z.boolean(), cli: z.enum(["claude", "codex", "gemini"]).optional() }));
+      if (!orch.setSecretaryMode) throw new ApiError(501, "비서 모드를 지원하지 않습니다", "secretary_mode_unsupported");
+      return Response.json(await orch.setSecretaryMode(id!, body));
     }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);

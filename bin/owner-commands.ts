@@ -170,7 +170,8 @@ async function chooseProject(deps: OwnerCommandDeps, query: string | undefined):
 }
 
 function memberLines(members: Member[]): string {
-  return members.map(m => `  ${m.name} (@${m.handle}${m.kind === "worker" ? (m.role ? `, ${m.role.length > 40 ? `${m.role.slice(0, 40)}…` : m.role}` : "") : `, ${say("총괄", "lead")}`})`).join("\n");
+  // 0.3.0: 비서 모드의 비서는 '비서'로 보인다.
+  return members.map(m => `  ${m.name} (@${m.handle}${m.kind === "worker" ? (m.role ? `, ${m.role.length > 40 ? `${m.role.slice(0, 40)}…` : m.role}` : "") : m.kind === "secretary" ? `, ${say("비서", "assistant")}` : `, ${say("총괄", "lead")}`})`).join("\n");
 }
 
 /** --to 값: ID·핸들(@ 붙여도 된다)·이름이 꼭 맞는 팀장, 없으면 이름·핸들에 그 글자가 든 팀장. 여럿이면 후보를 보이고 실패한다. */
@@ -198,8 +199,11 @@ export async function sendCommand(args: string[], deps: OwnerCommandDeps): Promi
   const { project, state } = await chooseProject(deps, values.project);
   const target = values.to === undefined ? null : findMember(state.members, values.to);
   // 앱과 같다: 팀장을 고르면 그 팀장에게 직접('[대표 직접]', 총괄에게는 서버가 알린다), 총괄을 고르면 받는 사람을 비워 총괄 대화로 보낸다.
-  const worker = target?.kind === "worker" ? target : null;
-  const recipient = target?.name ?? state.members.find(m => m.kind !== "worker")?.name ?? say("총괄", "the lead");
+  // 0.3.0 비서 모드: 받는 사람을 비우면 비서가 받는다. 비서를 고르면 비운 것과 같고, PM(총괄)을 고르면 PM 에게 직접(비상구) 보낸다.
+  const secretaryMode = state.project?.secretary?.enabled === true;
+  const worker = target?.kind === "worker" || (secretaryMode && target?.kind === "conductor") ? target : null;
+  const lead = secretaryMode ? state.members.find(m => m.kind === "secretary") ?? state.members.find(m => m.kind === "conductor" || m.kind === "root") : state.members.find(m => m.kind !== "worker" && m.kind !== "secretary");
+  const recipient = target?.name ?? lead?.name ?? (secretaryMode ? say("비서", "the assistant") : say("총괄", "the lead"));
   // 메시지 ID 는 여기서 정한다(앱도 보낼 때마다 ID 를 만든다). 'cli_' 머리로 앱에서 보낸 글과 기록에서 가를 수 있다.
   const id = `cli_${randomUUID().replace(/-/g, "")}`;
   let message: Message;

@@ -92,6 +92,11 @@ export interface OrchestratorApi {
   cliUpdated?(cli: CliProvider): Promise<{ atNextTurn: number }>;
   /** 0.2.13: 이 프로젝트의 팀장에게 싣는 개인 도구를 바꾼다. 떠 있는 Claude 팀장은 쉬는 때에 같은 대화로 다시 열린다. */
   setMemberTools?(projectId: string, patch: import("../shared/types.ts").MemberToolsReq): { memberTools: import("../shared/types.ts").MemberTools; atNextTurn: number };
+  /**
+   * 0.3.0: 프로젝트의 비서 모드를 바꾼다(Orchestrator.setSecretaryMode). 켜면 비서를 띄우고(잠든 비서는 같은 세션으로 깨운다) 총괄을 PM 으로 쉬는 때 다시 연다.
+   * 끄면 비서를 잠재우고 총괄을 되돌린다. 켜진 채 cli 만 바꾸면 비서의 AI 도구를 바꾼다(projects.chief_cli 는 그대로).
+   */
+  setSecretaryMode?(projectId: string, req: import("../shared/types.ts").SecretaryModeReq): Promise<import("../shared/types.ts").SecretaryModeResult>;
   /** 0.2.11: 그 CLI 로 떠 있는 총괄·팀장 수와 새 판으로 다시 열기를 기다리는 수. */
   cliUpdateStatus?(cli: CliProvider): { live: number; pending: number };
   /** 실행 엔진(herdr-core) 상태. 아직 모르거나 엔진이 없으면 null. */

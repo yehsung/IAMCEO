@@ -108,6 +108,10 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectArchived: Bool?
     private(set) var projectConnectionOK: Bool?
     private(set) var projectName: String?
+    /// 0.3.0: 지금 프로젝트의 비서 모드(켜졌을 때만). nil 이면 모드가 꺼졌거나 옛 서버라 대화 화면은 지금 그대로다.
+    private(set) var projectSecretary: ProjectSecretary?
+    /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
+    var serverSecretaryMode = false
     var canWrite: Bool { capabilitiesLoaded && hasFreshProject && !showsOffline && !isRestarting && connectionStatus == .connected && !isRevalidating && !isArchive && projectArchived != true
         && selectedProjectID.map { projectResults[$0] != .checking } != false }
     /// A cached snapshot is for reading only. Realtime hosts need an atomic sync for this selection.
@@ -136,8 +140,9 @@ final class AppStore: ProjectManagementStore {
     }
     /// Consumers can check one recipient instead of treating all send actions as a global lock.
     func sendActionKey(projectID: String, targetMemberID: String?) -> String {
-        let scope = ChatHistoryKey.normalizedScope(targetMemberID: targetMemberID, members: members)
-        let target: String? = if case .member(let id) = scope { id } else { nil }
+        let scope = ChatHistoryKey.normalizedScope(targetMemberID: targetMemberID, members: members, secretary: projectSecretary)
+        // 0.3.0: 팀 소식 칸(PM 에게 직접)은 비서 칸과 따로 잠근다.
+        let target: String? = switch scope { case .member(let id): id; case .team: targetMemberID; default: nil }
         return "send:" + DraftStore.key(project: projectID, target: target)
     }
     func isSending(projectID: String, targetMemberID: String?) -> Bool {
@@ -182,16 +187,14 @@ final class AppStore: ProjectManagementStore {
         return histories.history(for: key)
     }
     var historyMessages: [Message] {
-        if notificationMessageID != nil, notificationScope == ChatHistoryKey.normalizedScope(targetMemberID: historyTarget, members: members) {
+        if notificationMessageID != nil,
+           notificationScope == ChatHistoryKey.normalizedScope(targetMemberID: historyTarget, members: members, secretary: projectSecretary) {
             return notificationMessages
         }
         // F1: 마지막으로 본 상태에는 이력 쪽이 없다. 그 상태에 든 최근 글만 보인다.
         if lastSeen != nil || (!isArchive && pagingSupport == .unsupported) {
-            let scope = ChatHistoryKey.normalizedScope(targetMemberID: historyTarget, members: members)
-            return messages.filter { row in
-                if case .member(let id) = scope { return row.memberId == id || row.targetMemberId == id }
-                return true
-            }
+            let scope = ChatHistoryKey.normalizedScope(targetMemberID: historyTarget, members: members, secretary: projectSecretary)
+            return messages.filter { scope.includes($0) }
         }
         return history?.items ?? []
     }
@@ -497,6 +500,8 @@ final class AppStore: ProjectManagementStore {
         if projectArchived != project?.archived { projectArchived = project?.archived }
         if projectConnectionOK != project?.connection.ok { projectConnectionOK = project?.connection.ok }
         if projectName != project?.name { projectName = project?.name }
+        let secretary = project?.secretaryMode
+        if projectSecretary != secretary { projectSecretary = secretary }
         let notices = state?.deliveryNotices?.version == 2 ? state?.deliveryNotices : nil
         if deliveryNotices != notices { deliveryNotices = notices }
     }
@@ -574,7 +579,7 @@ final class AppStore: ProjectManagementStore {
         strictWriteContract = false; syncSupported = false; realtimeSupported = false; capabilitiesLoaded = false; serverTakesRevisions = false
         // 0.2.10: 받아 둔 옛 판·'더 보기'는 다른 서버로 바꿀 때 비운다. 같은 주소로 다시 붙는 동안에는 열어 둔 자료 화면이 그대로 쓰고,
         // 새 bootstrap 이 같은 서버로 확인되지 않으면(서버 ID·데이터 폴더가 다름) 그것을 받은 때 비운다(아래 sameWindowServer).
-        serverArchiveLite = false
+        serverArchiveLite = false; serverSecretaryMode = false
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0
@@ -1830,7 +1835,8 @@ final class AppStore: ProjectManagementStore {
     private func historyKey(targetMemberID: String?) -> ChatHistoryKey? {
         guard let projectID = selectedProjectID, state != nil else { return nil }
         return ChatHistoryKey(namespace: writeNamespace, connectionGeneration: generation, projectID: projectID,
-                              scope: ChatHistoryKey.normalizedScope(targetMemberID: targetMemberID, members: members), archived: isArchive)
+                              scope: ChatHistoryKey.normalizedScope(targetMemberID: targetMemberID, members: members, secretary: projectSecretary),
+                              archived: isArchive)
     }
 
     private func loadActivatedHistory(_ key: ChatHistoryKey) async {
@@ -1991,7 +1997,8 @@ final class AppStore: ProjectManagementStore {
                 let snapshot: ProjectState = try await api.request("/api/projects/\(APIClient.segment(key.projectID))/state")
                 guard foreground, historyVisible, generation == key.connectionGeneration, projectGeneration == projectEpoch, histories.activeKey == key,
                       snapshot.project.id.utf8.elementsEqual(key.projectID.utf8), !snapshot.project.archived else { return }
-                let scope = ChatHistoryKey.normalizedScope(targetMemberID: historyTarget, members: snapshot.members)
+                let scope = ChatHistoryKey.normalizedScope(targetMemberID: historyTarget, members: snapshot.members,
+                                                           secretary: snapshot.project.secretaryMode)
                 state = mergingRecentMessageDelivery(snapshot)
                 if ChatHistoryKey.scopeBytes(scope) != ChatHistoryKey.scopeBytes(key.scope) {
                     if let owner = historyOwners.last {

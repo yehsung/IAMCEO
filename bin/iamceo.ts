@@ -709,7 +709,8 @@ async function join_(args: string[]): Promise<void> {
     body: { project: values.project, cwd, name: values.name, role: values.role, handle: values.handle, sessionId: values.session },
   });
   const state = await api<ProjectState>(config, `/api/projects/${encodeURIComponent(joined.project.id)}/state`);
-  const conductor = state.members.find((m) => m.kind !== "worker");
+  // 0.3.0: 비서 모드의 비서는 총괄이 아니다(팀장 지침의 '총괄은 X다'는 PM).
+  const conductor = state.members.find((m) => m.kind === "conductor" || m.kind === "root");
   // B1: 설정의 보고 언어를 직접 붙인 세션의 규칙에도 넣는다. 읽지 못하면 기본(한국어) 규칙을 쓴다.
   const reportLanguage = await api<Bootstrap>(config, "/api/bootstrap").then((boot) => boot.settings.reportLanguage, () => undefined);
 

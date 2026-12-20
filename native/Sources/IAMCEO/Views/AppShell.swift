@@ -383,7 +383,9 @@ struct AppShell: View {
     }
 
     private var attachmentRecipient: String {
-        router.chatTarget.flatMap { id in store.members.first { $0.id == id }?.name } ?? store.leadRankName
+        // 0.3.0: 대화 탭 밖의 입력칸은 팀 소식 칸이 골라져 있어도 비서에게 보낸다(dockedComposer 와 같은 받는 이).
+        let target = router.destination == .chat ? router.chatTarget : store.dockTarget(router.chatTarget)
+        return target.flatMap { id in store.members.first { $0.id == id }?.name } ?? store.leadRankName
     }
 
     private var attachmentPolicy: MacAttachmentPolicy {
@@ -423,8 +425,25 @@ struct AppShell: View {
         // On 대화 the composer belongs to the thread it sends to, not under the recipients column
         // (ChatView wide layout: 230pt column + 1pt divider).
         let leading: CGFloat = router.destination == .chat && store.state != nil ? 231 : 0
+        // 0.3.0 비서 모드: 대화 탭의 팀 소식 칸은 입력칸을 접어 둔다('PM에게 직접 말하기', 비상구). 다른 탭의 입력칸은 팀 소식 칸이
+        // 골라져 있어도 비서에게 보낸다(store.dockTarget). 모드가 꺼졌으면 둘 다 지금 그대로다.
+        let onChat = router.destination == .chat
+        let team = onChat && store.isTeamTarget(router.chatTarget)
+        let target = onChat ? $router.chatTarget : Binding(get: { store.dockTarget(router.chatTarget) }, set: { router.chatTarget = $0 })
         if !store.isArchive {
-            ComposerBar(target: $router.chatTarget, onOpenChat: router.destination == .chat ? nil : { router.go(.chat) })
+            Group {
+                if team && !router.teamComposerOpen {
+                    ChatTeamComposerFold()
+                } else {
+                    // 팀 소식 칸에서 PM 에게 보낸 글은 대표 대화(비서 칸)에 남는다(서버: 대표 글은 채널이 없다). 그래서 보낸 뒤
+                    // '보냈습니다 · 대화에서 보기'를 남겨 그 글로 갈 길을 준다(그 글을 열면 비서 칸으로 넘어간다). 입력칸은 펼친 채 둔다.
+                    ComposerBar(target: target, autoFocus: team, onOpenChat: team ? {} : onChat ? nil : { router.go(.chat) })
+                }
+            }
+            .onChange(of: router.focusComposer) { _, _ in
+                // '답하기'·'지시'가 PM 을 고르면 접힌 입력칸을 편다.
+                if router.destination == .chat, store.isTeamTarget(router.chatTarget) { router.teamComposerOpen = true }
+            }
             .environment(attachmentIntake)
             .disabled(router.memberID != nil)
             .frame(maxWidth: 832)
@@ -1475,7 +1494,8 @@ private struct PhoneDockedComposer: View {
 
     var body: some View {
         let pinned = pinned
-        let target = Binding<String?>(get: { pinned ?? router.chatTarget }, set: { router.chatTarget = $0 })
+        // 0.3.0 비서 모드: 대화 탭에 팀 소식 칸이 골라져 있어도 다른 탭의 입력칸은 비서에게 보낸다(store.dockTarget, 모드가 꺼졌으면 그대로).
+        let target = Binding<String?>(get: { pinned ?? store.dockTarget(router.chatTarget) }, set: { router.chatTarget = $0 })
         Group {
             if router.inlineFieldFocused && router.destination == tab {
                 // A card's own field has the keyboard: one field rides it, not two.
@@ -1564,7 +1584,11 @@ extension AppStore {
     }
 
     /// Rank name of the member who receives messages with no explicit target (총괄, or 본사 AI on HQ).
-    var leadRankName: String { members.first { $0.kind == "conductor" || $0.kind == "root" }.map { rankName($0.kind) } ?? String(localized: "총괄") }
+    /// 0.3.0: 비서 모드에서는 받는 이를 고르지 않은 글을 비서가 받는다.
+    var leadRankName: String {
+        if projectSecretary != nil { return rankName("secretary") }
+        return members.first { $0.kind == "conductor" || $0.kind == "root" }.map { rankName($0.kind) } ?? String(localized: "총괄")
+    }
 
     /// Counts are shared with the destination's list/header, including CLI approval filtering.
     func navBadge(for tab: Destination) -> Int {

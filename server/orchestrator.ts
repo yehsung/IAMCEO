@@ -52,9 +52,14 @@ import type {
   Member,
   MemberKind,
   Message,
+  OwnerRequest,
+  OwnerRequestList,
   PatchProjectReq,
   Project,
   PatchMemberReq,
+  SecretaryModeReq,
+  SecretaryModeResult,
+  SecretaryModeSetting,
   SendMessageReq,
   Settings,
   SettingsPatch,
@@ -90,10 +95,13 @@ import { BoardHygiene } from "./board-hygiene.ts";
 import { gitBranch } from "./git-branch.ts";
 import { TerminalControl } from "./terminal-control.ts";
 import { OwnerFlows } from "./flows/owner.ts";
+import { isPm, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupplementHead, tellOwnerLine } from "./secretary.ts";
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
+import { SecretaryFlows, type OwnerNotifyInput, type OwnerNotifyResult, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
+import { noteDigest, secretaryBook } from "./secretary-book.ts";
 // 지시·보고·ask 의 입력 모양은 flows/member.ts 에 있다. 예전처럼 이 파일에서 가져가는 곳(agent-tools.ts·시험)을 위해 내보낸다.
 export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/member.ts";
-import { conductorHandle, conductorName, DEFAULT_NAMES } from "./text.ts";
+import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "./text.ts";
 import { mustRender, sinceParam, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { SystemWatch } from "./system-watch.ts";
 import { probeDisk } from "./doctor.ts";
@@ -107,7 +115,8 @@ export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
 
 // ---- 공개 타입 ----
 export interface AgentToolsImpl {
-  listAgentTools(member: Member): AgentToolDef[] | Promise<AgentToolDef[]>;
+  /** host: 0.3.0 비서 모드의 PM 인지 가를 저장소를 가진 Orchestrator(없으면 PM 이 아닌 것으로 본다). */
+  listAgentTools(member: Member, host?: { store?: unknown }): AgentToolDef[] | Promise<AgentToolDef[]>;
   handleAgentTool(orch: Orchestrator, member: Member, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<AgentToolResult>;
 }
 
@@ -289,8 +298,8 @@ interface CliAccountEpoch { epoch: number; identity: string | null }
 type CliAccountEpochs = Record<CliAccountCli, CliAccountEpoch>;
 /** 한도·로그인 오류로 멈춘 팀장을 새 계정으로 다시 여는 까닭. */
 type AccountReopen = "usage" | "login";
-/** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. */
-function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root"; }
+/** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. 0.3.0: 비서도 같다(상한이 다 차도 대표 글이 바로 들어간다). */
+function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root" || kind === "secretary"; }
 /** 0.2.14: 시작 지연(start_not_ready)으로 스스로 다시 여는 것은 한 팀장에 이 시간 안에 한 번. */
 const START_RETRY_WINDOW_MS = 30 * 60_000;
 /** 그 자리에서 다시 열기를 해 보는 횟수(간격 timings.accountReopenRetryMs, 기본 30초). */
@@ -378,8 +387,11 @@ interface Runtime {
   resumedConversation: { sessionId: string; runIds: string[] } | null;
 }
 
-/** 0.2.7 묶음 1: 결재 답을 기다리는 동안에도 미루지 않는 대표 쪽 전달. */
-const OWNER_DELIVERY_KINDS: ReadonlySet<string> = new Set(["user_message", "answer", "todo_done"]);
+/**
+ * 0.2.7 묶음 1: 결재 답을 기다리는 동안에도 미루지 않는 대표 쪽 전달.
+ * 0.3.0: 비서가 PM 에게 넘긴 대표 요청(request)도 대표의 일이다(결재 직후 3분 미루기에서 뺀다). 모드가 꺼진 프로젝트에는 이 종류가 없다.
+ */
+const OWNER_DELIVERY_KINDS: ReadonlySet<string> = new Set(["user_message", "answer", "todo_done", "request"]);
 /** 0.2.7 묶음 1(점검 D5-1): 하던 턴을 멈추게 할 수 있는 대표 원문의 나이. 그보다 오래된 대표 글을 인용한 급한 지시는 턴이 끝나길 기다린다. */
 export const URGENT_QUOTE_FRESH_MS = 30 * 60_000;
 /** 0.2.7 묶음 1(점검 D1-3): 지연 알림에서 '정상 대기'로 보는 펌프 판정(그 팀장의 CLI 가 일하는 중으로 관측됨). */
@@ -665,6 +677,8 @@ export class Orchestrator implements OrchestratorApi {
   private readonly ownerFlows: OwnerFlows;
   /** 직원 쪽 업무 흐름: MCP 도구·지시·보고·ask·결재 닫기·수신함(flows/member.ts). */
   private readonly memberFlows: MemberFlows;
+  /** 0.3.0 비서 모드 흐름: 요청 추적판·PM 의 대표 알림·소식 묶음·비서의 결재 답(flows/secretary.ts). */
+  private readonly secretaryFlows: SecretaryFlows;
   /** 터미널 직접 조작·실행 엔진 상태·런타임 정보·v2 작업 영수증(terminal-control.ts). */
   private readonly terminal: TerminalControl;
 
@@ -712,6 +726,8 @@ export class Orchestrator implements OrchestratorApi {
       requireActive: project => this.requireActive(project),
       beginConductor: (project, retainOnFailure) => this.beginConductor(project, retainOnFailure),
       ensureConductor: projectId => this.ensureConductor(projectId),
+      beginSecretary: (project, retainOnFailure) => this.beginSecretary(project, retainOnFailure),
+      ensureSecretary: projectId => this.ensureSecretary(projectId),
       enableProject: projectId => this.enableProject(projectId),
       refreshHealth: () => this.refreshHealth(),
       refreshWaiting: memberId => this.refreshWaiting(memberId),
@@ -745,6 +761,19 @@ export class Orchestrator implements OrchestratorApi {
       reconcileTodoCorrections: () => this.ownerFlows.reconcileTodoCorrections(),
       attachmentsFor: (member, attachments) => this.ownerFlows.attachmentsFor(member, attachments),
     }, deps.agentTools ?? null);
+    this.secretaryFlows = new SecretaryFlows({
+      store: this.store,
+      pump: memberId => this.pump(memberId),
+      requireActive: project => this.requireActive(project),
+      archiving: projectId => this.archiving.has(projectId),
+      turnContext: memberId => this.runtime(memberId),
+      isBusy: member => this.isBusy(member),
+      attachmentsFor: (member, attachments) => this.ownerFlows.attachmentsFor(member, attachments),
+      beginConductor: (project, retainOnFailure) => this.beginConductor(project, retainOnFailure),
+      answerDecision: (decisionId, req, relayed) => this.ownerFlows.answerDecision(decisionId, req, relayed),
+    });
+    // 0.3.0(S5): 급한 소식 항목(결재가 열림·막힘)이 들어온 커밋 뒤 그 프로젝트의 소식 창을 바로 닫아 비서에게 보낸다. 나머지는 30초 틱이 본다.
+    this.store.onDigestDue = projectId => { if (!this.closed) this.secretaryFlows.flushDigests(projectId); };
     this.terminal = new TerminalControl({
       store: this.store,
       config: this.config,
@@ -1430,9 +1459,12 @@ export class Orchestrator implements OrchestratorApi {
 
   /** 끊긴 실행을 대화에 남기고 총괄을 깨워 알린다. 실행마다 한 번이다(claimExecutionNotice 안에서만 부른다). */
   private noticeInterrupted(member: Member, run: ExecutionJournal, why: string | ServerTextRef): void {
-    this.systemMessage(member.projectId, textRef("chat.run_interrupted", { name: member.name, run: run.runId, why }));
-    const conductor = this.store.getConductor(member.projectId);
-    if (conductor && conductor.id !== member.id) this.store.enqueue({ projectId: member.projectId, memberId: conductor.id, kind: "system", text: formatSystem(`${member.name}의 실행 ${run.runId}이 중단되었습니다. 전달 ${run.deliveryIds.join(", ")}. 기존 변경과 보고를 확인한 뒤 후속 지시를 결정하세요.`), wake: true });
+    const text = textRef("chat.run_interrupted", { name: member.name, run: run.runId, why });
+    this.systemMessage(member.projectId, text, member);
+    this.noteMemberAlert(member, text);
+    // 0.3.0(S6): 비서가 당한 것은 PM 에게 보내지 않는다(대표 대화에 남는다).
+    const conductor = this.teamLead(member);
+    if (conductor) this.store.enqueue({ projectId: member.projectId, memberId: conductor.id, kind: "system", text: formatSystem(`${member.name}의 실행 ${run.runId}이 중단되었습니다. 전달 ${run.deliveryIds.join(", ")}. 기존 변경과 보고를 확인한 뒤 후속 지시를 결정하세요.`), wake: true });
   }
 
   // ---- 재시작(Mac 또는 실행 엔진)으로 꺼진 팀장을 서버가 스스로 다시 열기 ----
@@ -1529,8 +1561,8 @@ export class Orchestrator implements OrchestratorApi {
     if (!member) { this.store.setRestartWake(memberId, null); return; }
     let wakeConductor: string | null = null;
     this.store.transaction(() => {
-      const conductor = this.store.getConductor(member.projectId);
-      const lead = conductor && conductor.id !== member.id ? conductor : null;
+      // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
+      const lead = this.teamLead(member);
       let resumeId = wake.resumeId && ["queued", "held"].includes(this.store.getDelivery(wake.resumeId)?.status ?? "") ? wake.resumeId : null;
       for (const runId of wake.runIds) {
         const run = this.store.getExecutionJournal(runId);
@@ -1544,7 +1576,7 @@ export class Orchestrator implements OrchestratorApi {
           resumeId ??= this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: RESTART_RESUME_TEXT, wake: true }).id;
           // Gemini: 이어 연 대화가 실제로는 새 대화였던 것이 나중에 드러나면, 이 실행을 그때 중단으로 다시 알린다(onGeminiConversationReplaced).
           this.runtimes.get(member.id)?.resumedConversation?.runIds.push(run.runId);
-          this.systemMessage(member.projectId, textRef("chat.run_restart_resumed", { name: member.name, run: run.runId }));
+          this.systemMessage(member.projectId, textRef("chat.run_restart_resumed", { name: member.name, run: run.runId }), member);
           // 총괄이 같은 일을 또 맡겨 두 번 하게 되지 않도록, 깨우지 않는 소식으로만 알린다.
           if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
             text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 Mac이나 실행 엔진의 재시작으로 끊겼습니다. 세션을 다시 열어 끊긴 곳부터 이어서 하게 했으니 같은 일을 다시 지시하지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
@@ -1594,8 +1626,7 @@ export class Orchestrator implements OrchestratorApi {
       if (member.paneId || !this.coreAbsenceConfirmed(member)) continue;
       ready.push(member);
     }
-    ready.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return [...ready.filter(m => m.kind !== "worker"), ...ready.filter(m => m.kind === "worker")];
+    return restartWakeOrder(ready);
   }
 
   private restartWaking: Promise<void> | null = null;
@@ -1652,9 +1683,11 @@ export class Orchestrator implements OrchestratorApi {
     // 요약 글·알림과 '알렸다' 표시를 한 번에 남긴다(그 사이 서버가 내려가 두 번 알리거나 빠뜨리지 않게).
     this.store.transaction(() => {
       for (const [projectId, { opened, failed }] of byProject) {
+        // 0.3.0: 비서 모드면 팀원만의 요약은 팀 소식, 비서가 들었으면 대표 대화에 남긴다.
+        const all = [...opened, ...failed];
         this.systemMessage(projectId, failed.length
           ? textRef("chat.restart_reopen_failed_summary", { total: String(opened.length + failed.length), opened: String(opened.length), names: failed.map(m => m.name).join(", ") })
-          : textRef("chat.restart_reopened_summary", { count: String(opened.length) }));
+          : textRef("chat.restart_reopened_summary", { count: String(opened.length) }), all.find(m => m.kind === "secretary") ?? all[0]);
       }
       const failed = [...byProject.values()].flatMap(entry => entry.failed.map(m => m.id));
       if (failed.length) this.store.recordRestartFailures(failed);
@@ -1728,11 +1761,24 @@ export class Orchestrator implements OrchestratorApi {
     if (!deliveries.some(d => d.wake) || deliveries.every(isTidy)) return;
     const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")));
     // 총괄의 직원 보고 확인 턴에는 대표에게 다시 최종 보고를 요구하지 않는다.
-    if (!supplementOnly && member.kind !== "worker" && !deliveries.some(d => d.wake && ["user_message", "answer"].includes(d.kind))) return;
+    // 0.3.0(S4): 비서 요청(request)으로 깬 PM 의 턴은 대표의 일이다. 모드가 켜져 있으면 아래 pmNotifyGap 이 owner_notify 로 판정한다(post 는 세지 않는다).
+    // 이 아래의 request 갈래는 요청을 받은 뒤 모드가 꺼져 총괄로 돌아온 턴에만 닿는다(예전처럼 어떤 보고든 센다). 비서의 소식(news)으로 깬 턴에는 요구하지 않는다.
+    const requests = deliveries.filter(d => d.wake && d.kind === "request");
+    const ownerWork = deliveries.some(d => d.wake && ["user_message", "answer"].includes(d.kind));
+    // 0.3.0(S4): 비서 모드의 PM 이 대표에게 알릴 요청 일을 owner_notify 로 남겼는가. PM 의 post 는 팀 소식이라 대표에게 가지 않으므로 세지 않는다.
+    // 비서 요청을 받은 턴과, 팀장 완료로 '보고됨'이 된 요청의 보고를 받은 턴이 대상이다. 그 밖의 PM 턴은 아래 예전 판정 그대로다.
+    if (isPm(this.store, member)) {
+      const gap = this.pmNotifyGap(member, run, deliveries, supplementOnly);
+      if (gap) {
+        if (gap.missing.length) this.requestPmNotify(member, run, gap.kind, gap.missing, supplementOnly);
+        return;
+      }
+    }
+    if (!supplementOnly && member.kind !== "worker" && !ownerWork && !requests.length) return;
     if (this.store.hasExecutionReport(run, opts)) return;
     this.store.claimExecutionNotice(run.runId, "report", () => {
       if (supplementOnly) {
-        this.store.createMessage({ id: `msg_missing_report_${run.runId}`, projectId: member.projectId, who: "시스템", kind: "시스템", text: textRef("chat.missing_report", { name: member.name }) });
+        this.store.createMessage({ id: `msg_missing_report_${run.runId}`, projectId: member.projectId, who: "시스템", kind: "시스템", text: textRef("chat.missing_report", { name: member.name }), about: member.id });
         this.store.appendActivity(member.id, "error", textRef("activity.missing_report_final"), `${run.runId}:missing_report_final`);
         // 일을 맡긴 총괄은 보고가 와야 깨어난다. 끝내 보고가 없으면 프로젝트가 조용히 멈추므로, 중단 알림과 같은 길로 총괄에게 한 번 알린다.
         // 시스템 글로 깬 총괄의 턴에는 보고 보완이 붙지 않고(위 조건), 이 자리는 실행마다 한 번만 돈다(claimExecutionNotice).
@@ -1746,7 +1792,63 @@ export class Orchestrator implements OrchestratorApi {
         return;
       }
       this.store.appendActivity(member.id, "system", textRef("activity.missing_report_requested"), `${run.runId}:missing_report`);
-      this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", ...(this.recovering ? { nextAttemptAt: new Date(Date.now() + this.timings.retryMs).toISOString() } : {}), text: formatSystem(`보고 보완: 실행 ${run.runId}의 결과만 post로 알려 주세요. 기존 업무를 다시 실행하지 마세요. 완료·막힘 또는 질문/위임 대기 상태를 명시하세요.`) });
+      // 보완 글의 머리('보고 보완: 실행 …의 결과만 post로')는 같다: 보완 턴의 보고가 원 실행의 보고로 이어진다(Store.hasReportMessage).
+      const requestIds = !ownerWork && !supplementOnly ? [...new Set(requests.map(d => /^\[비서 요청 #(\S+?)[\s\]]/.exec(d.text)?.[1]).filter(Boolean))] : [];
+      const ask = requests.length && !ownerWork && !supplementOnly
+        ? `받은 비서 요청${requestIds.length ? `(${requestIds.map(id => `#${id}`).join(", ")})` : ""}을 처리한 흔적 없이 턴이 끝났습니다. 팀장에게 맡기려면 team_assign(request_id), 직접 끝냈으면 owner_notify(완료, request_id), 못 하면 owner_notify(막힘, request_id)로 남기세요. 기존 업무를 다시 실행하지 마세요.`
+        : "기존 업무를 다시 실행하지 마세요. 완료·막힘 또는 질문/위임 대기 상태를 명시하세요.";
+      this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", ...(this.recovering ? { nextAttemptAt: new Date(Date.now() + this.timings.retryMs).toISOString() } : {}), text: formatSystem(`보고 보완: 실행 ${run.runId}의 결과만 post로 알려 주세요. ${ask}`) });
+    });
+  }
+
+  /**
+   * 0.3.0(S4): 비서 모드 PM 의 턴이 대표에게 알릴 요청 일을 owner_notify 로 남겼는가. null 이면 그런 턴이 아니다(예전 판정을 쓴다).
+   * - 비서 요청(request)으로 깬 턴: owner_notify 를 남겼거나 결재를 올렸어야 한다(일을 맡긴 턴은 앞에서 빠진다). post 는 세지 않는다.
+   * - 팀장 완료로 '보고됨'이 된 요청의 보고(report)를 받은 턴: 그 요청이 아직 '보고됨'이면 그 요청을 든 owner_notify 가 있어야 한다.
+   * PM 보고 보완 턴은 그것이 잇는 앞 실행의 전달로 판정한다(예전 머리의 보완 턴은 null). 대표 글·결재 답이 함께 실린 턴은 예전 판정이다.
+   * missing 은 아직 알리지 않은 요청 id 다(비었으면 처리했다).
+   */
+  private pmNotifyGap(member: Member, run: ExecutionJournal, deliveries: Delivery[], supplementOnly: boolean): { kind: "request" | "reported"; missing: string[] } | null {
+    let base = deliveries;
+    let since = run.createdAt;
+    if (supplementOnly) {
+      const sourceId = deliveries.map(d => PM_NOTIFY_SUPPLEMENT_SOURCE.exec(d.text)?.[1]).find(Boolean);
+      const source = sourceId ? this.store.getExecutionJournal(sourceId) : null;
+      if (!source || source.memberId !== member.id) return null;
+      base = source.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
+      if (source.createdAt < since) since = source.createdAt;
+    }
+    if (base.some(d => d.wake && (d.kind === "user_message" || d.kind === "answer"))) return null;
+    const book = secretaryBook(this.store);
+    const requestIds = [...new Set(base.filter(d => d.wake && d.kind === "request").map(d => /^\[비서 요청 #(\S+?)[\s\]]/.exec(d.text)?.[1]).filter((id): id is string => !!id))];
+    if (requestIds.length) {
+      const handled = book.notifiedSince(member.projectId, member.id, since) || this.store.listOpenDecisionsByMember(member.id).length > 0;
+      return { kind: "request", missing: handled ? [] : requestIds };
+    }
+    const reports = base.filter(d => d.wake && d.kind === "report" && d.refType === "message" && d.refId).map(d => d.refId!);
+    const reported = book.reportedRequestsByReports(member.projectId, reports);
+    if (!reported.length && !supplementOnly) return null;
+    return { kind: "reported", missing: reported.filter(id => !book.notifiedSince(member.projectId, member.id, since, id)) };
+  }
+
+  /**
+   * 0.3.0(S4): PM 이 요청 일을 owner_notify 로 남기지 않았다. 처음이면 보고 보완(머리 '…의 결과를 owner_notify로', server/secretary.ts)을 보내고,
+   * 보완 턴에서도 남기지 않았으면 예전 최종 누락 글과 함께 비서 소식(member_alert)으로 알린다: 대표는 그 요청이 어떻게 됐는지 모르므로 비서가 확인해 전한다.
+   */
+  private requestPmNotify(member: Member, run: ExecutionJournal, kind: "request" | "reported", requestIds: string[], supplementOnly: boolean): void {
+    const ids = requestIds.map(id => `#${id}`).join(", ");
+    this.store.claimExecutionNotice(run.runId, "report", () => {
+      if (supplementOnly) {
+        this.store.createMessage({ id: `msg_missing_report_${run.runId}`, projectId: member.projectId, who: "시스템", kind: "시스템", text: textRef("chat.missing_report", { name: member.name }), about: member.id });
+        this.store.appendActivity(member.id, "error", textRef("activity.missing_report_final"), `${run.runId}:missing_report_final`);
+        this.noteMemberAlert(member, `${josa(member.name, "이")} 요청 ${ids} 의 결과를 보완 요청 뒤에도 owner_notify 로 남기지 않았습니다. requests 와 board 의 팀 소식으로 확인해 대표에게 알리세요.`);
+        return;
+      }
+      this.store.appendActivity(member.id, "system", textRef("activity.missing_report_requested"), `${run.runId}:missing_report`);
+      const ask = kind === "request"
+        ? `받은 비서 요청(${ids})을 처리한 흔적 없이 턴이 끝났습니다. post 는 팀 소식에만 남고 대표에게 가지 않습니다. 팀장에게 맡기려면 team_assign(request_id), 직접 끝냈으면 owner_notify(완료, request_id), 못 하면 owner_notify(막힘, request_id)로 남기세요. 기존 업무를 다시 실행하지 마세요.`
+        : `요청 ${ids} 에 이은 팀장 일이 모두 완료로 보고됐는데 대표에게 알리지 않았습니다. 결과를 확인했으면 owner_notify(완료, request_id), 더 맡길 일이 있으면 team_assign(request_id), 막혔으면 owner_notify(막힘, request_id)로 남기세요. 기존 업무를 다시 실행하지 마세요.`;
+      this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", ...(this.recovering ? { nextAttemptAt: new Date(Date.now() + this.timings.retryMs).toISOString() } : {}), text: formatSystem(`${pmNotifySupplementHead(run.runId)} ${ask}`) });
     });
   }
 
@@ -2188,6 +2290,8 @@ export class Orchestrator implements OrchestratorApi {
       if ((m.status === "idle" || m.status === "waiting") && this.configPending(m)) void this.pump(m.id);
     });
     this.tickStep("orphans", () => void this.ownerFlows.retryOrphans().catch((e) => console.warn("보류된 말 전달 재시도 실패:", (e as Error).message)));
+    // 0.3.0(S5): 닫는 때가 지난 소식 창을 비서에게 보낸다(급한 항목은 커밋 뒤 바로 보낸다: Store.onDigestDue).
+    this.tickStep("owner_digest", () => { this.secretaryFlows.flushDigests(); });
     this.tickStep("pump", () => {
       const ids = new Set(
         this.store
@@ -2456,6 +2560,8 @@ export class Orchestrator implements OrchestratorApi {
     // 0.2.8: 로그인 오류로 끝난 턴의 막힘(blocked, 설정 막힘 login_required)은 일하는 중이 아니다. 다시 로그인한 뒤 같은 대화로 다시 연다.
     // 0.2.10: Gemini 팀장은 막힘 코드 대신 인증 오류로 끝난 실행으로 가린다(geminiLoginStopped).
     const loginStopped = account === "login" && (member.blockedCode === "login_required" || this.geminiLoginStopped(member));
+    // 0.3.0: 세션을 끝내면 적용 기록이 지워진다. 인계 글의 '역할 변경'은 그 전의 기록과 견준다.
+    const appliedRole = this.store.getAppliedConfig(member.id)?.roleMode ?? null;
     // 멈출 때 하던 실행은 세대를 바꾸기 전에 찾는다(바꾼 뒤에는 새 세대의 기록만 보인다).
     const loginRunId = loginStopped ? this.loginStopRun(member) : null;
     const handling = rt.closing || rt.starting || (!fromPump && rt.pumping) || rt.reopening || !!rt.turn || member.status === "working" || (member.status === "blocked" && !usage && !loginStopped);
@@ -2531,9 +2637,10 @@ export class Orchestrator implements OrchestratorApi {
       if (member.cli === "gemini" && !sameProvider) this.removeGeminiRunDir(member.id);
       if (resumable) this.store.patchMember(member.id, { sessionId: member.sessionId });
       this.store.patchMember(member.id, { ...patch, ...(freshSession ? { origin: "runner" as const } : {}), backend: this.store.effectiveBackend(), status: "idle", lastError: null });
-      if (member.kind !== "worker") this.store.setChiefCli(project.id, patch.cli!);
+      // 0.3.0: 비서의 CLI 는 프로젝트의 총괄 CLI(새 팀장의 기본 CLI)가 아니다. 총괄·본사 AI 만 덮는다.
+      if (member.kind === "conductor" || member.kind === "root") this.store.setChiefCli(project.id, patch.cli!);
       const handoff = [
-        `${this.configChangeLine(member, target, freshSession)}. ${resumable ? "같은 세션을 새 설정으로 이어 열었습니다" : !freshSession && sameProvider ? "이어 열 세션 기록이 없어 새 세션으로 열었습니다" : freshSession ? "이전 세션을 이어 열지 않은 새 세션입니다" : "이전 제공자의 세션을 재개하지 않는 새 세션입니다"}.`,
+        `${this.configChangeLine(member, target, freshSession, appliedRole)}. ${resumable ? "같은 세션을 새 설정으로 이어 열었습니다" : !freshSession && sameProvider ? "이어 열 세션 기록이 없어 새 세션으로 열었습니다" : freshSession ? "이전 세션을 이어 열지 않은 새 세션입니다" : "이전 제공자의 세션을 재개하지 않는 새 세션입니다"}.`,
         `역할: ${member.role}. 현재 상황: ${member.now}. 다음: ${member.next}.`,
         `프로젝트 상황: ${project.now}. board 도구로 대화·결재·작업을 확인하고 계속하세요.`,
       ].join("\n");
@@ -2726,12 +2833,16 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /** 설정 변경 인계 글의 첫머리. 같은 CLI 면 'claude → claude' 가 아니라 실제로 바뀐 것(모델·effort)을 적는다. */
-  private configChangeLine(before: Member, after: Member, freshSession: boolean): string {
+  private configChangeLine(before: Member, after: Member, freshSession: boolean, appliedRole: AppliedConfig["roleMode"] | null = null): string {
     if (before.cli !== after.cli) return `CLI 설정 변경: ${before.cli} → ${after.cli}`;
     const was = this.desiredConfig(before), now = this.desiredConfig(after);
     const changes = [
       was.model !== now.model ? `모델 변경: ${this.modelLabel(before)} → ${this.modelLabel(after)}` : null,
       was.effort !== now.effort ? `effort 변경: ${was.effort ?? "기본"} → ${now.effort ?? "기본"}` : null,
+      // 0.3.0: 비서 모드를 켜고 끌 때 총괄의 지침(PM ↔ 총괄)이 바뀐다. 세션을 끝내기 전의 적용 기록과 지금 뜻을 견준다.
+      before.kind === "conductor" && (appliedRole ?? null) !== (now.roleMode ?? null)
+        ? (now.roleMode === "pm" ? "역할 변경: 비서 모드가 켜져 PM 이 되었습니다. 대표 말은 비서가 받고, 너는 [비서 요청]을 받아 팀을 운영한다" : "역할 변경: 비서 모드가 꺼져 다시 대표와 직접 대화하는 총괄입니다")
+        : null,
     ].filter(Boolean);
     return changes.length ? changes.join(" · ") : freshSession ? "새 세션 시작" : "설정 변경";
   }
@@ -2756,8 +2867,8 @@ export class Orchestrator implements OrchestratorApi {
     let wakeConductor: string | null = null;
     let resumed = false;
     this.store.claimExecutionNotice(run.runId, "interruption", () => {
-      const conductor = this.store.getConductor(member.projectId);
-      const lead = conductor && conductor.id !== member.id ? conductor : null;
+      // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
+      const lead = this.teamLead(member);
       if (!continued || change.kind === "cli") {
         this.noticeInterrupted(member, run, change.kind === "account" ? textRef("why.usage_account_new_session") : change.kind === "model" ? textRef("why.usage_model_new_session", { model })
           : textRef("why.usage_cli_new_session", { cli: model }));
@@ -2767,13 +2878,13 @@ export class Orchestrator implements OrchestratorApi {
       resumed = true;
       if (change.kind === "account") {
         this.apiRecovery.continueAfter(member, USAGE_ACCOUNT_RESUME_TEXT);
-        this.systemMessage(member.projectId, textRef("chat.usage_account_resumed", { name: member.name, run: run.runId }));
+        this.systemMessage(member.projectId, textRef("chat.usage_account_resumed", { name: member.name, run: run.runId }), member);
         if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
           text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 사용 한도로 멈춰, 대표가 다른 계정으로 로그인한 뒤 같은 대화를 이어 열고 멈춘 곳부터 이어서 하게 했습니다. 같은 일을 다시 지시하거나 다른 직원을 새로 띄워 넘기지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
         return;
       }
       this.apiRecovery.continueAfter(member, usageModelResumeText(model));
-      this.systemMessage(member.projectId, textRef("chat.usage_model_resumed", { name: member.name, run: run.runId, model }));
+      this.systemMessage(member.projectId, textRef("chat.usage_model_resumed", { name: member.name, run: run.runId, model }), member);
       // 총괄이 같은 일을 또 맡기거나 새 직원에게 넘겨 두 번 하게 되지 않도록, 깨우지 않는 소식으로만 알린다.
       if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
         text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 사용 한도로 멈춰, 모델을 ${withRo(model)} 바꿔 같은 대화를 이어 열고 멈춘 곳부터 이어서 하게 했습니다. 같은 일을 다시 지시하거나 다른 직원을 새로 띄워 넘기지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
@@ -3005,6 +3116,11 @@ export class Orchestrator implements OrchestratorApi {
     if (!project.runnerEnabled) this.store.patchProject(projectId, { runnerEnabled: true });
     const conductor = await this.ensureConductor(projectId);
     if (conductor.status === "asleep") await this.resumeMember(conductor.id);
+    // 0.3.0: 비서 모드면 대표 글을 받을 비서도 띄운다(잠들었으면 깨운다). 멈춘 대표 글은 아래 enableProject 가 비서에게 넘긴다.
+    // 비서를 띄우지 못해도 총괄 시작과 멈춘 글 넘기기는 이어 한다(대표 글은 비서 앞에 붙잡아 두고 펌프가 다시 연다: OwnerFlows.adoptOrphans).
+    if (this.store.secretaryModeOn(projectId)) {
+      await this.ensureSecretary(projectId).catch(e => console.warn(`${project.name} 비서를 띄우지 못했습니다(총괄 시작은 이어 합니다):`, (e as Error).message));
+    }
     await this.enableProject(projectId);
     return this.store.requireMember(conductor.id);
   }
@@ -3484,6 +3600,186 @@ export class Orchestrator implements OrchestratorApi {
       this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now)}`), wake: false });
     }
     return spawn;
+  }
+
+  // ---- 0.3.0 비서 모드(.pumasi/secretary/SPEC-0.3.0.md S1) ----
+  /** 프로젝트마다 모드 바꾸기를 하나씩. 켜기·끄기가 겹치면 비서를 띄우다 잠재우는 일이 엇갈린다. */
+  private readonly secretaryModeWrites = new Set<string>();
+
+  /**
+   * 비서 모드를 바꾼다(PUT /api/projects/:id/secretary). 저장은 store.setSecretaryMode(본사는 secretary_hq_unsupported).
+   * - 켜기: 비서를 찾거나 띄운다(ensureSecretary, 잠든 비서는 같은 세션으로 깨운다). cli 가 비서의 지금 CLI 와 다르면 바꾼다(switchProvider 길, chief_cli 는 그대로).
+   *   총괄은 적용 기록의 roleMode 가 달라져 쉬는 때에 같은 대화로 다시 열린다(PM 지침).
+   * - 끄기: 비서 앞에 남은 대표 글·결재 답·할 일 완료를 총괄에게 옮기고 비서를 잠재운다(닫지 않는다). 총괄은 쉬는 때에 총괄 지침으로 다시 열린다.
+   * - 꺼진 채 cli 만 바꾸기: 저장만 한다(다음에 켤 때 그 CLI 로 뜬다. 잠든 비서는 켤 때 바꾼다).
+   */
+  async setSecretaryMode(projectId: string, req: SecretaryModeReq): Promise<SecretaryModeResult> {
+    this.requireActive(this.store.requireProject(projectId));
+    if (this.secretaryModeWrites.has(projectId)) throw new ApiError(409, ERROR_CODES.secretary_mode_busy.ko, "secretary_mode_busy");
+    this.secretaryModeWrites.add(projectId);
+    try {
+      const before = this.store.getSecretaryMode(projectId);
+      const mode = this.store.setSecretaryMode(projectId, { enabled: req.enabled, ...(req.cli ? { cli: req.cli } : {}) });
+      if (mode.enabled) {
+        try {
+          // 잠든(또는 아직 띄우지 않은) 비서의 CLI 가 다르면 깨우기 전에 바꿔 둔다: 다른 CLI 의 대화는 이어 열 수 없어 새 세션으로 뜬다(깨웠다가 다시 바꾸지 않는다).
+          const sleeping = this.store.getSecretary(projectId);
+          if (sleeping && sleeping.origin === "runner" && sleeping.cli !== mode.cli && (sleeping.status === "asleep" || (!sleeping.sessionId && !sleeping.paneId))) {
+            if (sleeping.cli === "gemini") this.removeGeminiRunDir(sleeping.id);
+            this.store.archiveAndRotateSession(sleeping.id, mode.cli, "provider_switch");
+          }
+          // 실행이 꺼진 프로젝트는 비서를 명부에만 올린다(총괄을 시작하면 함께 뜬다, startConductor). 대표 글은 그때까지 보류된다.
+          const secretary = await this.ensureSecretary(projectId);
+          // 깨어 있는 비서의 CLI 를 바꾼다(앱의 팀장 CLI 바꾸기와 같은 길: 일하는 중이면 409 cli_switch_busy). projects.chief_cli 는 그대로다.
+          if (secretary.cli !== mode.cli) await this.patchMemberConfig(secretary.id, { cli: mode.cli });
+        } catch (e) {
+          // 비서를 띄우거나 깨우거나 CLI 를 바꾸지 못했다: 오류로 답하므로 설정도 요청 전으로 되돌린다. 켜진 채 두면 대표 글이 뜨지 못한 비서 앞에
+          // 묶이고(앱에는 켜기 실패로 보인다) 총괄 시작까지 막혔다.
+          await this.revertSecretaryMode(projectId, before);
+          throw e;
+        }
+      } else if (before.enabled) {
+        await this.retireSecretary(projectId);
+      }
+      // 총괄(PM ↔ 총괄)의 지침을 쉬는 때에 바꾼다. 일하는 중이면 그 턴이 끝난 뒤다.
+      const lead = this.store.getConductor(projectId);
+      if (lead && before.enabled !== mode.enabled && this.configPending(lead)) void this.pump(lead.id);
+      return { mode, project: this.store.requireProject(projectId) };
+    } finally {
+      this.secretaryModeWrites.delete(projectId);
+    }
+  }
+
+  /**
+   * 비서를 찾거나 만든다(ensureConductor 와 같은 모양: 다른 요청이 띄우는 중이면 함께 기다린다). 잠든 비서는 같은 세션으로 깨운다
+   * (실행이 꺼진 프로젝트에서는 깨우지 않는다). 모드가 꺼진 프로젝트에서도 부르면 비서를 만든다: 부르는 쪽이 모드를 본다.
+   */
+  async ensureSecretary(projectId: string): Promise<Member> {
+    const project = this.store.requireProject(projectId);
+    this.requireActive(project);
+    const existing = this.store.getSecretary(projectId);
+    if (existing) {
+      await this.runtime(existing.id).starting;
+      const current = this.store.getSecretary(projectId);
+      if (!current) return this.ensureSecretary(projectId);
+      if (current.status === "asleep" && current.origin === "runner" && this.store.requireProject(projectId).runnerEnabled) return this.resumeMember(current.id);
+      return current;
+    }
+    const spawn = this.beginSecretary(project);
+    await spawn.ready;
+    return this.store.requireMember(spawn.member.id);
+  }
+
+  /**
+   * 비서를 명부에 올리고 띄우기 시작한다(beginConductor 와 같은 모양). 이름은 맡은 일('비서'), 핸들 secretary, CLI 는 비서 모드 설정, 폴더는 프로젝트 폴더.
+   * retainOnFailure: 띄우지 못해도 명부에 남겨 대표의 글을 붙잡아 둔다.
+   */
+  private beginSecretary(project: Project, retainOnFailure = false): { member: Member; ready: Promise<void> } {
+    // 대표가 비서 모드를 켰거나 말을 보냈다. 이제 편입만으로 켠 실행이 아니다.
+    this.store.setRunnerByAdopt(project.id, false);
+    const free = (base: string, sep: string): string => {
+      if (!this.store.findMember(project.id, base)) return base;
+      for (let n = 2; ; n++) if (!this.store.findMember(project.id, `${base}${sep}${n}`)) return `${base}${sep}${n}`;
+    };
+    const names = SECRETARY_NAMES[this.store.reportLang()];
+    const spawn = this.beginSpawn(project, { kind: "secretary", handle: free("secretary", "-"), name: free(names.name, " "), role: names.role, cli: this.store.getSecretaryMode(project.id).cli }, retainOnFailure);
+    if (project.now) {
+      this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now)}`), wake: false });
+    }
+    return spawn;
+  }
+
+  /**
+   * 비서 모드를 껐다. 비서 앞에 남은 대표 글(아직 넣지 않은 것)·결재 답·할 일 완료를 총괄에게 옮기고(대표 글이 사라지지 않게),
+   * 비서를 잠재운다(닫지 않는다: 다시 켜면 같은 세션으로 깨운다). 일하는 중이면 그 턴을 멈춘다. 잠재우지 못해도 모드는 꺼진 채다
+   * (대표 글은 이제 총괄이 받는다). 그때는 활동에 남긴다.
+   */
+  private async retireSecretary(projectId: string): Promise<void> {
+    const secretary = this.store.getSecretary(projectId);
+    if (!secretary) return;
+    await this.runtime(secretary.id).starting;
+    const moved = this.ownerFlows.handOverFromSecretary(projectId, secretary.id);
+    for (const id of new Set(moved.map(d => d.memberId))) void this.pump(id);
+    // 위에서 옮기지 못한 대표 글: 비서가 지금 받아 처리하던 것(끝나지 않은 실행에 실린 것. 잠재우면 그 턴이 끊긴다)과 넣는 중이던 것(보낸 봉투·전달 확인 중).
+    // 잠재운 뒤 총괄에게 다시 넣는다(비서 도구는 모드가 꺼지면 쓰지 못해, 그 턴이 이어져도 PM 에게 넘기지 못한다).
+    const inFlight = this.secretaryOwnerMessagesInFlight(secretary.id);
+    const current = this.store.getMember(secretary.id);
+    if (current && current.status !== "asleep" && current.origin === "runner") {
+      try { await this.sleepMember(current.id, { force: true }); }
+      catch (e) {
+        console.warn(`${current.name}: 비서 모드를 껐지만 잠재우지 못했습니다:`, (e as Error).message);
+        this.store.appendActivity(current.id, "error", textRef("activity.secretary_sleep_failed", { error: lastErrorParam((e as Error).message) }));
+      }
+    }
+    const resent = this.ownerFlows.handOverInFlight(projectId, inFlight);
+    for (const id of new Set(resent.map(d => d.memberId))) void this.pump(id);
+  }
+
+  /** 비서의 끝나지 않은 실행에 실린 대표 글과, 아직 비서 앞에 남은(넣는 중이라 옮기지 못한) 대표 글의 id. */
+  private secretaryOwnerMessagesInFlight(secretaryId: string): string[] {
+    const ids = new Set<string>();
+    for (const run of this.store.listPendingExecutions()) if (run.memberId === secretaryId) for (const id of run.deliveryIds) ids.add(id);
+    for (const d of this.store.listPending(secretaryId)) ids.add(d.id);
+    const messages = new Set<string>();
+    for (const id of ids) {
+      const d = this.store.getDelivery(id);
+      if (d && d.memberId === secretaryId && d.kind === "user_message" && d.refType === "message" && d.refId) messages.add(d.refId);
+    }
+    return [...messages];
+  }
+
+  /**
+   * 비서 모드 켜기(또는 켜진 채 CLI 바꾸기)가 실패했다: 설정을 요청 전으로 되돌린다. 꺼져 있던 프로젝트면 그 사이 생긴 비서를 다시 잠재우고(남은 대표 글은 총괄에게),
+   * 비서를 띄우다 실패해 받는 이 없이 남은 대표 글(고아)을 곧바로 총괄에게 넘긴다(30초 점검을 기다리지 않는다). 되돌리는 중의 오류는 로그만 남긴다.
+   */
+  private async revertSecretaryMode(projectId: string, before: SecretaryModeSetting): Promise<void> {
+    try {
+      this.store.setSecretaryMode(projectId, before);
+      if (before.enabled) return;
+      await this.retireSecretary(projectId);
+      if (this.store.requireProject(projectId).runnerEnabled && this.store.getConductor(projectId)) {
+        await this.ownerFlows.adoptOrphans(projectId);
+        for (const id of new Set(this.store.listUndelivered(projectId).map(d => d.memberId))) void this.pump(id);
+      }
+    } catch (e) {
+      console.warn(`${projectId} 비서 모드 켜기 실패 뒤 되돌리기 오류:`, (e as Error).message);
+    }
+  }
+
+  // ---- 0.3.0 비서 모드 2단계(S4 요청 추적판·S5 소식 묶음·S7 비서의 결재 답). 도구 손잡이(agent-tools.ts)가 부른다(flows/secretary.ts) ----
+  /** request 도구 create: 비서가 대표 글을 PM 에게 요청으로 넘긴다. 같은 첫 대표 글로 다시 부르면 이미 있는 요청(created false). */
+  createOwnerRequest(member: Member, input: RequestCreateInput): Promise<RequestResult> {
+    return this.secretaryFlows.createRequest(member, input);
+  }
+
+  /** request 도구 cancel: 비서가 대표 말(취소를 말한 대표 글)로 요청을 취소하고 PM 에게 알린다. */
+  cancelOwnerRequest(member: Member, input: RequestCancelInput): Promise<RequestResult> {
+    return this.secretaryFlows.cancelRequest(member, input);
+  }
+
+  /** 요청 추적판(requests 도구, GET /api/projects/:id/requests): 열린 요청 전부 + 끝난 요청 최근 closedLimit(기본 50)개. */
+  ownerRequests(projectId: string, closedLimit?: number): OwnerRequestList {
+    return this.secretaryFlows.listRequests(projectId, closedLimit);
+  }
+
+  /** 요청 하나(requests 도구의 request_id). 이 프로젝트의 것이 아니면 404 request_not_found. */
+  ownerRequest(projectId: string, requestId: string): OwnerRequest {
+    return this.secretaryFlows.getRequest(projectId, requestId);
+  }
+
+  /** owner_notify 도구: 비서 모드의 PM 이 대표에게 알릴 것을 남긴다(팀 소식 기록 글 + 비서 소식 + 요청 단계). */
+  ownerNotify(member: Member, input: OwnerNotifyInput): Promise<OwnerNotifyResult> {
+    return this.secretaryFlows.ownerNotify(member, input);
+  }
+
+  /** decision_answer 도구: 비서가 대표의 대화 글을 근거로 결재에 답한다(HTTP 답 길과 같은 검사를 거친다). */
+  answerDecisionAsSecretary(member: Member, input: SecretaryAnswerInput): Promise<Decision> {
+    return this.secretaryFlows.answerDecision(member, input);
+  }
+
+  /** 닫는 때가 지난 소식 창을 비서에게 보낸다(30초 틱과 급한 항목이 부른다). 시험은 now 를 앞으로 당겨 120초 창을 닫는다. */
+  flushOwnerDigests(projectId?: string, now?: number): Delivery[] {
+    return this.secretaryFlows.flushDigests(projectId, now);
   }
 
   async addMember(projectId: string, input: NewMemberInput, assignedBy?: Member): Promise<{ member: Member; assigned: AssignResult | null }> {
@@ -3989,7 +4285,8 @@ export class Orchestrator implements OrchestratorApi {
       rt.quickExitNotified = true;
       const text = member.lastError ? textRef("chat.quick_exit_error", { name: member.name, error: lastErrorParam(member.lastError) }) : textRef("chat.quick_exit", { name: member.name });
       this.store.appendActivity(member.id, "error", text);
-      this.systemMessage(member.projectId, text);
+      this.systemMessage(member.projectId, text, member);
+      this.noteMemberAlert(member, text);
       this.notifyInbox(textRef("notice.start_failed.title", { name: member.name }), text);
     }
     return true;
@@ -4107,7 +4404,8 @@ export class Orchestrator implements OrchestratorApi {
         return null;
       }
       this.noteGeminiResumeLost(before);
-      const conductor = this.store.getConductor(before.projectId);
+      // 0.3.0(S6): 비서가 당한 것은 PM 을 깨우지 않는다.
+      const conductor = this.teamLead(before);
       let noticed = false;
       for (const runId of resumed.runIds) {
         const run = this.store.getExecutionJournal(runId);
@@ -4115,7 +4413,7 @@ export class Orchestrator implements OrchestratorApi {
         this.noticeInterrupted(before, run, textRef("why.gemini_resume_lost"));
         noticed = true;
       }
-      return noticed && conductor && conductor.id !== before.id ? conductor.id : null;
+      return noticed && conductor ? conductor.id : null;
     });
     // 총괄의 전달은 트랜잭션이 끝난 뒤에 민다(settleRestartWake 와 같다).
     if (wakeConductor && !this.closed && !this.recovering) void this.pump(wakeConductor);
@@ -4146,6 +4444,8 @@ export class Orchestrator implements OrchestratorApi {
   async closeMember(memberId: string): Promise<string[]> {
     const member = this.store.requireMember(memberId);
     if (this.archiving.has(member.projectId)) throw new ApiError(409, "프로젝트 보관을 처리하는 중입니다", "archive_busy");
+    // 0.3.0: 비서는 닫지 않는다(비서 모드를 끄면 잠든다).
+    if (member.kind === "secretary") throw new ApiError(400, ERROR_CODES.secretary_close_refused.ko, "secretary_close_refused");
     if (member.kind !== "worker") throw new ApiError(400, "총괄은 닫을 수 없습니다", "lead_close_refused");
     const rt = this.runtime(memberId);
     if (rt.closing || (this.backendOf(member) === "core" && (rt.starting || rt.reopening || rt.pumping))) throw new ApiError(409, "세션을 처리하는 중입니다", "session_busy");
@@ -4475,9 +4775,9 @@ export class Orchestrator implements OrchestratorApi {
     // 검토 뒤: 대표가 이미 그 까닭의 알림을 받았거나(한도 카드·장애 글·승인 창) 할 일이 없는 대기(동시 상한·보관)는 막힘으로 알리지 않는다.
     // 그 대기가 풀린 뒤에도 30분 넘게 막혀 있으면 그때의 사유로 다시 본다(막힘 표시는 알릴 때만 적는다).
     if (OWNER_SIGNALED_WAITS.has(wait)) return;
-    const conductor = this.store.getConductor(d.projectId);
-    const relay = conductor && conductor.id !== member.id ? conductor : null;
-    const what = textRef(d.kind === "answer" ? "word.owner_answer" : d.kind === "user_message" ? "word.owner_message" : d.kind === "todo_done" ? "word.owner_todo_done" : "word.owner_instruction");
+    // 0.3.0(S6): 비서 앞의 지연은 PM 에게 알리지 않는다(대표 대화의 글로 남는다).
+    const relay = this.teamLead(member);
+    const what = textRef(d.kind === "answer" ? "word.owner_answer" : d.kind === "user_message" ? "word.owner_message" : d.kind === "todo_done" ? "word.owner_todo_done" : d.kind === "request" ? "word.owner_request" : "word.owner_instruction");
     // 0.2.7 배포 전 확인(real-cli P2): 턴은 끝났고 Codex 가 띄운 백그라운드 프로그램 때문에만 기다린다(핫픽스 B). 그 프로그램은 스스로 끝나지 않을 수 있고
     // (개발 서버) IAMCEO 는 끄지 않으므로 '하던 일을 마치는 중'(알림)이 아니라 막힘·푸시로, 대표가 할 일(/ps 로 보고 /stop 으로 닫기)을 알린다. 그 상태 하나에 한 번(아래).
     const programs = this.lingering(member);
@@ -4493,8 +4793,10 @@ export class Orchestrator implements OrchestratorApi {
       this.store.transaction(() => {
         if (!this.store.markDelayNotified(d.id, now)) return;
         const message = this.store.createMessage({ projectId: d.projectId, memberId: member.id, who: "시스템", kind: "막힘", text: ref });
+        // 0.3.0(S5): 비서 모드면 팀 소식의 막힘 글은 푸시가 나가지 않는다. 비서 소식(member_alert)으로 대표에게 전한다.
+        this.noteMemberAlert(member, ref);
         // 총괄에게 주는 글(AI 글)에는 전달 번호를 남긴다.
-        if (relay) this.store.enqueue({ projectId: d.projectId, memberId: relay.id, kind: "system", text: formatSystem(`${mustRender(ref, "ko")} (전달 ${d.id}) IAMCEO는 그 프로그램을 끄지 않습니다. 대표에게 이대로 알리세요.`), wake: false });
+        if (relay) this.store.enqueue({ projectId: d.projectId, memberId: relay.id, kind: "system", text: formatSystem(`${mustRender(ref, "ko")} (전달 ${d.id}) IAMCEO는 그 프로그램을 끄지 않습니다. ${this.tellOwner(relay, "대표에게 이대로 알리세요.")}`), wake: false });
         this.store.afterCommit(() => { if (relay) void this.pump(relay.id); this.notifyInbox(message.title, message.body); });
       });
       this.backgroundNoticed.set(member.id, since);
@@ -4521,12 +4823,14 @@ export class Orchestrator implements OrchestratorApi {
     }
     // 잠깐의 사유는 막힘으로 알리지 않는다(기한을 넘긴 판정·진전 없는 실행은 곧바로 알린다).
     if (!silent && verdict && !verdict.overdueAt && now - Date.parse(verdict.since) < DELAY_BLOCK_SETTLE_MS) return;
-    const code = d.kind === "answer" ? "chat.owner_answer_late" : d.kind === "user_message" ? "chat.owner_message_late" : d.kind === "todo_done" ? "chat.owner_todo_done_late" : "chat.owner_instruction_late";
+    const code = d.kind === "answer" ? "chat.owner_answer_late" : d.kind === "user_message" ? "chat.owner_message_late" : d.kind === "todo_done" ? "chat.owner_todo_done_late" : d.kind === "request" ? "chat.owner_request_late" : "chat.owner_instruction_late";
     const ref = textRef(code, d.kind === "answer" || d.kind === "user_message" ? { name: member.name, id: d.id } : { name: member.name });
     this.store.transaction(() => {
       if (!this.store.markDelayNotified(d.id, now)) return;
       // Existing report_blocked path persists one APNs event with the domain message.
       const message = this.store.createMessage({ projectId: d.projectId, memberId: member.id, who: "시스템", kind: "막힘", text: ref });
+      // 0.3.0(S5): 비서 모드면 팀 소식의 막힘 글은 푸시가 나가지 않는다. 비서 소식(member_alert)으로 대표에게 전한다.
+      this.noteMemberAlert(member, ref);
       // 0.2.7 배포 전 확인(문제 3): 새 글(지시·할 일 완료)은 대표 글에 번호가 없으므로 총괄 사본에만 붙인다. 예전 글(대표 글·결재 답)은 문장에 이미 있다.
       const lead = mustRender(ref, "ko");
       if (relay) this.store.enqueue({ projectId: d.projectId, memberId: relay.id, kind: "system", text: formatSystem(lead.includes(d.id) ? lead : `${lead} (전달 ${d.id})`), wake: false });
@@ -4917,8 +5221,10 @@ export class Orchestrator implements OrchestratorApi {
     // 0.2.13(Claude): 싣지 않는 개인 도구와 자동 압축 크기. Codex·Gemini 는 칸을 두지 않는다(예전 적용 기록과 글자까지 같다).
     const launch = this.claudeLaunch(member);
     const tools = this.claudeToolsSignature(launch);
+    // 0.3.0: 비서 모드가 켜진 프로젝트의 총괄(PM)만 칸을 둔다(모드가 꺼진 프로젝트는 예전 적용 기록과 글자까지 같다).
+    const roleMode = member.kind === "conductor" && this.store.secretaryModeOn(member.projectId) ? { roleMode: "pm" as const } : {};
     return { model, effort, staffModel: staff.model, staffEffort: staff.effort, ...(account ? { account } : {}), ...geminiMode, ...(cliUpdate ? { cliUpdate } : {}),
-      ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}) };
+      ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}), ...roleMode };
   }
 
   /**
@@ -4926,7 +5232,8 @@ export class Orchestrator implements OrchestratorApi {
    * 다시 여는 값(대화 전체를 캐시에 다시 쓴다)이 든다. 기준은 서버의 쉬는 때 압축이 바로 따르고, CLI 의 안전망 크기는 다음에 띄울 때 실린다.
    */
   private sameLaunchExtras(want: AppliedConfig, have: AppliedConfig): boolean {
-    return (want.tools ?? null) === (have.tools ?? null);
+    // 0.3.0: 총괄 ↔ PM(비서 모드)이 바뀌면 지침이 달라 같은 대화로 다시 연다.
+    return (want.tools ?? null) === (have.tools ?? null) && (want.roleMode ?? null) === (have.roleMode ?? null);
   }
 
   /**
@@ -5240,15 +5547,15 @@ export class Orchestrator implements OrchestratorApi {
     if (!run || run.memberId !== member.id || run.interruptionNotifiedAt) return;
     let wakeConductor: string | null = null;
     this.store.claimExecutionNotice(run.runId, "interruption", () => {
-      const conductor = this.store.getConductor(member.projectId);
-      const lead = conductor && conductor.id !== member.id ? conductor : null;
+      // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
+      const lead = this.teamLead(member);
       if (!continued) {
         this.noticeInterrupted(member, run, textRef("why.login_new_session"));
         wakeConductor = lead?.id ?? null;
         return;
       }
       this.apiRecovery.continueAfter(member, LOGIN_RESUME_TEXT);
-      this.systemMessage(member.projectId, textRef("chat.login_resumed", { name: member.name, run: run.runId }));
+      this.systemMessage(member.projectId, textRef("chat.login_resumed", { name: member.name, run: run.runId }), member);
       if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
         text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 로그인 오류로 멈춰, 대표가 다시 로그인한 뒤 같은 대화를 이어 열고 멈춘 곳부터 이어서 하게 했습니다. 같은 일을 다시 지시하거나 다른 직원을 새로 띄워 넘기지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
     });
@@ -5551,8 +5858,9 @@ export class Orchestrator implements OrchestratorApi {
     // 끝내 안 된다. 일을 영영 막지는 않되, 순차로 돈다는 것을 총괄이 알게 한다.
     rt.wantParallel = null;
     rt.parallelFails = 0;
-    const conductor = this.store.getConductor(member.projectId);
-    if (conductor && conductor.id !== member.id) {
+    // 0.3.0(S6): 비서의 병렬 실패는 PM 에게 알리지 않는다.
+    const conductor = this.teamLead(member);
+    if (conductor) {
       this.store.enqueue({ projectId: member.projectId, memberId: conductor.id, kind: "system", text: formatSystem(`${member.name} 병렬 ${want ? "켜기" : "끄기"} 실패: ${normalizeSpace(detail).slice(0, 200)}. 지금 설정대로 일을 넘겼습니다.`), wake: false });
     }
     return true;
@@ -5629,7 +5937,7 @@ export class Orchestrator implements OrchestratorApi {
         this.store.patchMember(memberId, { status: "error", lastError: detail });
         this.holdHeld(memberId, rt, this.timings.retryMs);
         // 실행기가 준 까닭(result.detail)은 그대로, 없을 때의 정해진 말만 코드로.
-        if (first) this.systemMessage(member.projectId, textRef("chat.delivery_failed", { name: member.name, detail: result.detail ?? textRef("why.delivery_failed") }));
+        if (first) this.systemMessage(member.projectId, textRef("chat.delivery_failed", { name: member.name, detail: result.detail ?? textRef("why.delivery_failed") }), member);
         return "retry_wait";
       }
     }
@@ -6371,7 +6679,9 @@ export class Orchestrator implements OrchestratorApi {
     if (kind === "usage_limit" && member.cli === "gemini") { this.geminiUsageFailure(member, errorText, errorKey, status); return; }
     if (kind === "usage_limit") { this.apiRecovery.usageFailure(member, errorText, null, errorKey); return; }
     this.store.patchMember(member.id, { status: "error", lastError: errorText });
-    this.systemMessage(member.projectId, textRef("chat.member_error", { name: member.name, error: errorText }));
+    const text = textRef("chat.member_error", { name: member.name, error: errorText });
+    this.systemMessage(member.projectId, text, member);
+    this.noteMemberAlert(member, text);
     if (member.kind === "worker") await this.reportToConductor(member, "막힘", "(자동) 턴 오류", errorText, true);
   }
 
@@ -6562,9 +6872,39 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   // ---- 도움 ----
-  /** 대화의 시스템 글. 코드를 주면 보고 언어로 그리고 코드를 함께 남긴다(Y). */
-  private systemMessage(projectId: string, body: string | ServerTextRef): void {
-    this.store.createMessage({ projectId, who: "시스템", kind: "시스템", ...(typeof body === "string" ? { body } : { text: body }) });
+  /**
+   * 대화의 시스템 글. 코드를 주면 보고 언어로 그리고 코드를 함께 남긴다(Y).
+   * 0.3.0: about 은 그 글이 다루는 팀원이다. 비서 모드면 그 팀원의 채널을 따른다(PM·팀장은 팀 소식, 비서·없음은 대표 대화).
+   */
+  private systemMessage(projectId: string, body: string | ServerTextRef, about?: Member | null): void {
+    this.store.createMessage({ projectId, who: "시스템", kind: "시스템", ...(typeof body === "string" ? { body } : { text: body }), ...(about ? { about: about.id } : {}) });
+  }
+
+  /**
+   * 0.3.0 비서 모드(S6): 팀원이 당한 사건(실행 끊김·재시작·한도·로그인·Gemini 대화 바뀜·전달 지연·병렬 실패)을 알릴 총괄.
+   * 당한 쪽이 비서면 null 이다: PM 에게 보내지 않고, 그 사건의 시스템 글이 대표 대화에 남는다(systemMessage 의 about).
+   * 팀장이 당한 것은 지금처럼 총괄(PM)이다(비서 소식에는 noteMemberAlert 로 얹는다). 총괄 자신이 당한 것도 지금처럼 null 이다.
+   */
+  private teamLead(member: Member): Member | null {
+    if (member.kind === "secretary") return null;
+    const conductor = this.store.getConductor(member.projectId);
+    return conductor && conductor.id !== member.id ? conductor : null;
+  }
+
+  /**
+   * 0.3.0 비서 모드(S5): 팀장·PM 이 오류·한도·로그인으로 멈췄거나 일이 끊겼거나 대표의 일이 30분 넘게 들어가지 않은 것을 비서 소식 묶음의
+   * member_alert 항목(깨움, 급하지 않음)으로 얹는다. 그 사건의 시스템 글은 팀 소식에 남고 푸시가 나가지 않으므로 대표에게는 비서가 전한다.
+   * 모드가 꺼진 프로젝트와 비서 자신의 사건은 거른다(비서 자신의 사건은 대표 대화의 시스템 글로 이미 남는다).
+   */
+  private noteMemberAlert(member: Member, text: string | ServerTextRef): void {
+    if (member.kind === "secretary" || !this.store.secretaryModeOn(member.projectId)) return;
+    const line = typeof text === "string" ? text : mustRender(text, "ko");
+    noteDigest(this.store, member.projectId, { kind: "member_alert", wake: true, refType: "member", refId: member.id, text: line });
+  }
+
+  /** 0.3.0(S6): 총괄에게 '대표에게 이대로 알려라'라고 쓰는 자리의 말. 비서 모드의 PM 이면 owner_notify 로 남기게 한다(server/secretary.ts). */
+  private tellOwner(lead: Member, legacy: string): string {
+    return tellOwnerLine(this.store, lead, legacy);
   }
 
   private runtime(memberId: string): Runtime {
@@ -6679,7 +7019,12 @@ export class Orchestrator implements OrchestratorApi {
     const tier = member.cli === "gemini" ? staffConfig(member.cli, settings).model : null;
     const subagentRule = tier ? `- 서브에이전트(invoke_subagent)의 단계(Model)는 대표가 정한 ${tier} 다. IAMCEO 가 그 값으로 맞추므로 Model 인자를 따로 고르지 않는다.`
       : staffEffort ? `- 서브에이전트·워크플로를 부를 때 effort=${staffEffort} 을 넘긴다.` : "";
-    return renderRole(member.kind, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id) }, this.config.rolesDir);
+    // 0.3.0(S10): 비서 모드가 켜진 프로젝트의 총괄은 PM 지침(pm.md)이다. desiredConfig 의 roleMode 와 같은 조건이라, 모드를 켜고 끄면 쉬는 때 같은 대화로
+    // 다시 열리며 이 지침으로 바뀐다. 그 프로젝트의 팀장 지침에는 비서 모드 안내가 붙는다(SECRETARY_MODE). 모드가 꺼졌으면 지금 그대로다.
+    const secretaryMode = this.store.secretaryModeOn(project.id);
+    const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
+    return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}) }, this.config.rolesDir);
   }
 
   /** 시스템 프롬프트·MCP 설정 파일을 쓴다. MCP 설정에 멤버 토큰이 들어가 본인만 읽게 한다. */
@@ -6724,6 +7069,15 @@ export class Orchestrator implements OrchestratorApi {
 function orderForBundle(pending: Delivery[]): Delivery[] {
   const wake = pending.filter((d) => d.wake);
   return [...pending.filter((d) => !d.wake), ...wake.filter((d) => d.urgent), ...wake.filter((d) => !d.urgent && d.kind === "answer"), ...wake.filter((d) => !d.urgent && d.kind !== "answer")];
+}
+
+/**
+ * 재시작으로 꺼진 팀장을 다시 여는 차례: 만든 순서로 줄 세운 뒤 0.3.0 비서 → 총괄(비서 모드의 PM)·본사 AI → 팀장. 대표가 말을 거는 쪽부터 연다.
+ * 비서가 없으면 예전 차례(총괄 먼저, 그다음 만든 순서) 그대로다.
+ */
+export function restartWakeOrder<T extends Pick<Member, "kind" | "createdAt">>(members: readonly T[]): T[] {
+  const ready = [...members].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return [...ready.filter(m => m.kind === "secretary"), ...ready.filter(m => m.kind !== "worker" && m.kind !== "secretary"), ...ready.filter(m => m.kind === "worker")];
 }
 
 /** CLI 없이 모델 이름만 받았을 때 Gemini(Antigravity CLI)로 띄워도 되는 이름: Gemini 계열뿐이다(addMember). */

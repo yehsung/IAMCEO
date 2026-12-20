@@ -48,6 +48,8 @@ describe("역할 지침: 새 규칙 조각이 정해진 절에 있다", () => {
       "file-versions": "잡다한 일", "ask-card": "대표에게 말하기", "todo-edit": "대표에게 말하기", "report-wording": "대표에게 말하기",
       "approval-wording": "대표에게 말하기", "owner-away-hq": "대표에게 말하기", "owner-rules": "상시 규칙 남기기", "mac-shared": "승인과 일하는 법",
     },
+    // 0.3.0: 비서 지침은 이 표의 대조 대상이 아니다(KINDS 에 없다). 타입(Record<MemberKind,…>)만 맞춘다.
+    secretary: {},
   };
   for (const kind of KINDS) {
     test(`${kind}: 조각마다 정해진 절, 다른 역할의 조각은 없다`, () => {

@@ -353,7 +353,8 @@ struct SettingsRefreshButton: View {
 
 /// A short choice of a few words (총괄 CLI): the app's segment pill with the violet drop on the chosen item. `fill`
 /// stretches it across a form field, as tall as an input (web select 44).
-private struct SettingsSegments: View {
+/// 0.3.0: 프로젝트 설정 창의 '비서가 쓸 AI'도 이 부품을 쓴다(새 프로젝트 창의 '총괄이 쓸 AI'와 같은 모양).
+struct SettingsSegments: View {
     struct Option: Identifiable {
         let id: String
         let title: String

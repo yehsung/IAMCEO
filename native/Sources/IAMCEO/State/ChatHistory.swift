@@ -43,16 +43,49 @@ struct ChatHistoryKey: Hashable, Sendable {
         hasher.combine(connectionGeneration); hasher.combine(archived); hasher.combine(Self.scopeBytes(scope))
     }
     /// Pass the selected project's roster. Removed member IDs remain valid historical scopes.
-    static func normalizedScope(targetMemberID: String?, members: [Member]) -> MessageScope {
+    /// 0.3.0 비서 모드(`secretary` 는 켜진 모드만, Project.secretaryMode): 받는 이 없음·비서는 대표 대화(.owner), PM 은 팀 소식(.team),
+    /// 팀장은 지금처럼 그 팀장의 대화다. 모드가 꺼졌으면(nil) 지금 그대로다.
+    static func normalizedScope(targetMemberID: String?, members: [Member], secretary: ProjectSecretary? = nil) -> MessageScope {
+        if let secretary {
+            guard let targetMemberID else { return .owner }
+            let target = Data(targetMemberID.utf8)
+            if secretary.memberId.map({ Data($0.utf8) == target }) == true
+                || members.contains(where: { $0.kind == "secretary" && Data($0.id.utf8) == target }) { return .owner }
+            if secretaryPM(secretary, members: members).map({ Data($0.utf8) == target }) == true { return .team }
+            return .member(memberId: targetMemberID)
+        }
         guard let targetMemberID else { return .project }
         let lead = members.first { $0.kind == "root" || $0.kind == "conductor" }
         return lead?.id.utf8.elementsEqual(targetMemberID.utf8) == true ? .project : .member(memberId: targetMemberID)
+    }
+    /// 0.3.0: 비서 모드의 PM(팀 소식 칸의 받는 이). 서버가 준 pmId, 없으면 명부의 총괄.
+    static func secretaryPM(_ secretary: ProjectSecretary, members: [Member]) -> String? {
+        secretary.pmId ?? members.first { $0.kind == "conductor" || $0.kind == "root" }?.id
+    }
+    /// 0.3.0: 이 글을 보이는 대화. 모드가 켜졌을 때만 쓴다: 팀장이 쓰거나 팀장에게 쓴 글은 그 팀장의 대화, 팀 소식 칸의 글은 팀 소식,
+    /// 그 밖(대표 글·비서 글·대표에게 하는 시스템 글, 대표가 PM 에게 직접 보낸 글)은 대표 대화다.
+    static func scope(for message: Message, members: [Member], secretary: ProjectSecretary) -> MessageScope {
+        let worker = [message.targetMemberId, message.memberId].compactMap { $0 }.first { id in
+            members.contains { $0.kind == "worker" && $0.id.utf8.elementsEqual(id.utf8) }
+        }
+        if let worker { return .member(memberId: worker) }
+        return message.isTeamChannel ? .team : .owner
+    }
+    /// 0.3.0: 그 대화를 여는 받는 이(router.chatTarget). 대표 대화는 nil, 팀 소식은 PM, 팀장은 그 팀장이다.
+    static func chatTarget(for scope: MessageScope, members: [Member], secretary: ProjectSecretary?) -> String? {
+        switch scope {
+        case .member(let id): return id
+        case .team: return secretary.flatMap { secretaryPM($0, members: members) }
+        default: return nil
+        }
     }
     static func scopeBytes(_ scope: MessageScope) -> Data {
         switch scope {
         case .project: return Data([0])
         case .member(let id): return Data([1]) + Data(id.utf8)
         case .unknown(let kind): return Data([2]) + Data(kind.utf8)
+        case .owner: return Data([3])
+        case .team: return Data([4])
         }
     }
 }
@@ -144,12 +177,7 @@ struct ChatHistory: Sendable {
     }
     func contains(_ message: Message) -> Bool {
         guard message.projectId.utf8.elementsEqual(key.projectID.utf8) else { return false }
-        switch key.scope {
-        case .project: return true
-        case .member(let id):
-            return message.memberId?.utf8.elementsEqual(id.utf8) == true || message.targetMemberId?.utf8.elementsEqual(id.utf8) == true
-        case .unknown: return false
-        }
+        return key.scope.includes(message)
     }
 
     mutating func addOptimistic(_ message: Message) {
@@ -333,6 +361,21 @@ struct ChatHistory: Sendable {
     }
 }
 
+extension MessageScope {
+    /// 이 범위가 보이는 글인가(프로젝트는 따로 본다). 서버 쪽 읽기와 같은 거르기다: 어긋나면 받은 쪽이 '기록이 바뀌었다'로 읽힌다.
+    func includes(_ message: Message) -> Bool {
+        switch self {
+        case .project: return true
+        case .member(let id):
+            return message.memberId?.utf8.elementsEqual(id.utf8) == true || message.targetMemberId?.utf8.elementsEqual(id.utf8) == true
+        // 0.3.0: 서버의 owner(channel IS NULL)·team(channel = 'team')과 같다.
+        case .owner: return message.channel == nil
+        case .team: return message.isTeamChannel
+        case .unknown: return false
+        }
+    }
+}
+
 /// An around response is a separate interval: it must never manufacture a page cursor or bridge a history gap.
 @MainActor @Observable
 final class ChatMessageFocus {
@@ -350,7 +393,7 @@ final class ChatMessageFocus {
 
     /// Returns a destination only for a valid project message outside the current conversation.
     @discardableResult
-    func open(_ id: String, key: ChatHistoryKey, available: [Message], members: [Member] = [],
+    func open(_ id: String, key: ChatHistoryKey, available: [Message], members: [Member] = [], secretary: ProjectSecretary? = nil,
               fetch: @Sendable () async throws -> [Message]) async -> MessageScope? {
         guard !Task.isCancelled else { return nil }
         let token = UUID()
@@ -376,10 +419,12 @@ final class ChatMessageFocus {
                 return nil
             }
             if !range.contains(message) {
+                clear()
+                // 0.3.0: 비서 모드에서는 그 글이 있는 칸(팀장 대화·팀 소식·대표 대화)으로 간다.
+                if let secretary { return ChatHistoryKey.scope(for: message, members: members, secretary: secretary) }
                 let member = [message.memberId, message.targetMemberId].compactMap { $0 }.first { id in
                     members.contains { $0.kind == "worker" && $0.id.utf8.elementsEqual(id.utf8) }
                 }
-                clear()
                 return member.map { .member(memberId: $0) } ?? .project
             }
             var unique: [Data: Message] = [:]

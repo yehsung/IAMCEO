@@ -9,6 +9,7 @@ import { VERSION } from "../config.ts";
 import { resolveInside } from "../files.ts";
 import { ApiError, type Store } from "../store.ts";
 import { projectRules } from "../project-rules.ts";
+import { secretaryBook } from "../secretary-book.ts";
 
 const MAX_ZIP_BYTES = 0xffff_fff0;
 const MAX_ENTRIES = 0xfff0;
@@ -208,6 +209,10 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
     // 0.2.7 묶음 5 검토: 대표 상시 규칙도 프로젝트 기록이다. 프로젝트를 지우면 표에서 함께 지워지므로(ON DELETE CASCADE) 내보낸 파일에 남긴다.
     const rules = projectRules(store).exportRows(projectId);
     await zip.add("rules.json", jsonArray([rules]), now);
+    // 0.3.0(S4): 비서 모드의 요청 추적판도 프로젝트 기록이다(지우지 않고, 프로젝트를 지우면 CASCADE). 요청이 있을 때만 싣는다
+    // (모드를 켠 적 없는 프로젝트의 내보낸 파일은 예전과 같다).
+    const requests = secretaryBook(store).exportAll(projectId);
+    if (requests.length) await zip.add("requests.json", jsonArray([requests]), now);
     await zip.add("files.json", jsonArray([data.files]), now);
     const included: { id: string; name: string; mime: string; size: number; path: string }[] = [];
     const missing: string[] = [];
@@ -220,7 +225,7 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
     }
     const manifest = {
       format: 1, exportedAt: now.toISOString(), appVersion: VERSION, project: { id: data.project.id, name: data.project.name, archived: data.project.archived },
-      counts: { messages: messageCount, decisions: data.decisions.length, todos: data.todos.length, work: data.work.length, files: data.files.length, attachments: included.length, rules: rules.length },
+      counts: { messages: messageCount, decisions: data.decisions.length, todos: data.todos.length, work: data.work.length, files: data.files.length, attachments: included.length, rules: rules.length, ...(requests.length ? { requests: requests.length } : {}) },
       attachments: included, missingAttachments: missing,
     };
     await zip.add("manifest.json", [JSON.stringify(manifest, null, 2) + "\n"], now);

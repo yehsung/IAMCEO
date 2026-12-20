@@ -40,10 +40,12 @@ import type {
   MessageKind,
   Project,
   ProjectConnection,
+  ProjectSecretary,
   ProjectState,
   ProjectStateWindow,
   ProjectSummary,
   Rank,
+  SecretaryModeSetting,
   Settings,
   SettingsPatch,
   Todo,
@@ -96,6 +98,8 @@ const MEMBER_REPORT_SQL = (alias: string, progress: boolean) => `${alias}who <> 
   progress ? ` OR (${alias}kind IN ('진행', '알림') AND ${alias}at >= ?)` : ""})`;
 import { mustRender, textLang, textRef, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
 import { activityTextFields, decisionTextFields, lastErrorCodeField, messageTextFields, readDecisionTexts, relocalizeDecisionTexts, renderDecisionText, renderOptions, storedDecisionTexts, storedText, type DecisionTextRefs } from "./text-refs.ts";
+// 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
+import { noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
 
 /**
  * status 가 그대로 HTTP 응답 코드가 되는 오류. 응답 몸은 `{ error: message, code, reason? }`.
@@ -186,6 +190,11 @@ export interface AppliedConfig {
   tools?: string;
   /** 0.2.13(Claude): 이 세션의 자동 압축 크기(CLAUDE_CODE_AUTO_COMPACT_WINDOW, 토큰). 문맥 기준·창이 바뀌면 쉴 때 다시 연다. */
   compactWindow?: number;
+  /**
+   * 0.3.0: 비서 모드가 켜진 프로젝트의 총괄(PM)로 띄운 세션이면 "pm"(지침이 PM 것이다). 칸이 없으면 지금처럼 총괄이다(모드가 꺼진 프로젝트의 적용 기록은 글자까지 같다).
+   * 다르면 쉴 때 같은 대화로 다시 열어 지침 파일을 다시 쓴다(모드를 켜고 끌 때).
+   */
+  roleMode?: "pm";
 }
 
 export interface NewDecision {
@@ -242,6 +251,12 @@ export interface NewMessage {
   deliveryNote?: string | null;
   /** 0.2.6 Y: 서버가 만든 글의 코드와 값. 주면 body(와 `<코드>.title` 제목)를 보고 언어로 그려 넣고 코드를 함께 저장한다. */
   text?: ServerTextRef;
+  /**
+   * 0.3.0 비서 모드: 글의 채널. 주지 않으면 서버가 정한다(Store.messageChannelFor: 모드 켜진 프로젝트에서 PM·팀장이 쓴 글이면 'team').
+   * 직원이 없는 시스템 글은 어느 팀원에 관한 글인지 about 으로 준다(그 팀원의 채널을 따른다). 대표 글과 모드가 꺼진 프로젝트의 글은 늘 NULL 이다.
+   */
+  channel?: "team" | null;
+  about?: string | null;
 }
 
 export interface NewFile {
@@ -492,6 +507,11 @@ export const DEFAULT_SETTINGS: Settings = {
 const FOLDER_TRUST_KEY = "folderTrust";
 /** 0.2.13: 프로젝트 id → 팀장에게 싣는 개인 도구(MemberTools). 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다). */
 const MEMBER_TOOLS_KEY = "memberTools";
+/**
+ * 0.3.0: 프로젝트 id → 비서 모드 설정(SecretaryModeSetting). memberTools 와 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다:
+ * 옛 서버로 되돌리면 모든 프로젝트가 지금처럼 총괄과 대화한다).
+ */
+const SECRETARY_MODE_KEY = "secretaryMode";
 /** 0.2.13: compactAtPct 의 뜻이 모델 전체 창 대비로 바뀐 뒤라는 표식. 없으면 처음 열 때 옛 기본 70 을 40 으로 옮긴다. */
 const COMPACT_BASIS_KEY = "compactBasis";
 /** 재시작으로 꺼졌고 아직 다시 열지 않은 팀장의 표식(팀장 id → RestartWake). 같은 까닭으로 settings 표의 별도 키다. */
@@ -727,6 +747,10 @@ function toDecisionBase(r: Row): Decision {
     ...(r.replaced_by ? { replacedBy: r.replaced_by as string } : {}),
     ...(r.answer_attachments && r.answer_attachments !== "[]" ? { answerAttachments: json<Attachment[]>(r.answer_attachments) } : {}),
     ...(r.last_answer_attachments && r.last_answer_attachments !== "[]" ? { lastAnswerAttachments: json<Attachment[]>(r.last_answer_attachments) } : {}),
+    // 0.3.0(S7): 비서가 대표 말로 답한 카드만 싣는다(대표의 답·옛 답은 칸이 없다: 출시 앱이 받던 모양 그대로). 열은 db.ts SECRETARY_COLUMNS.
+    ...(r.answered_by === "secretary" ? { answeredBy: "secretary" as const,
+      ...(r.answer_source_message_id ? { answerSourceMessageId: r.answer_source_message_id as string } : {}),
+      ...(typeof r.answer_quote === "string" ? { answerQuote: r.answer_quote } : {}) } : {}),
   };
 }
 
@@ -788,6 +812,8 @@ function toMessage(r: Row): Message {
     contextFileId: r.context_file_id ?? null,
     // Y: 서버가 만든 글의 코드. 문장이 코드와 맞을 때만.
     ...messageTextFields(r.text_ref, r.title, r.body),
+    // 0.3.0: 팀 소식 칸의 글만 싣는다(대표 대화의 글·모드가 꺼진 프로젝트의 글은 칸이 없다: 출시 앱이 받던 모양 그대로).
+    ...(r.channel === "team" ? { channel: "team" as const } : {}),
   };
 }
 
@@ -1339,7 +1365,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           this.run(`INSERT INTO delivery_stalls (delivery_id, detected_at) VALUES (?, ?)
             ON CONFLICT(delivery_id) DO UPDATE SET detected_at = excluded.detected_at, resolved_at = NULL`, delivery.id, new Date(now).toISOString());
           this.appendActivity(delivery.memberId, "error", textRef("activity.delivery_stalled"), `delivery-stalled:${delivery.id}`);
-          this.createMessage({ id: `msg_delivery_stalled_${delivery.id}`, projectId: delivery.projectId, who: "시스템", kind: "시스템", text: textRef("chat.delivery_stalled", { name: this.requireMember(delivery.memberId).name }) });
+          this.createMessage({ id: `msg_delivery_stalled_${delivery.id}`, projectId: delivery.projectId, who: "시스템", kind: "시스템", text: textRef("chat.delivery_stalled", { name: this.requireMember(delivery.memberId).name }), about: delivery.memberId });
         });
       }
     }
@@ -1386,7 +1412,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       for (const id of current.deliveryIds) {
         const delivery = this.getDelivery(id);
         if (delivery?.kind !== "system" || delivery.projectId !== run.projectId || delivery.memberId !== run.memberId) continue;
-        const sourceId = /^\[시스템\] 보고 보완: 실행 (\S+)의 결과만 post로/.exec(delivery.text)?.[1];
+        // 0.3.0: 비서 모드 PM 의 보완 머리('…의 결과를 owner_notify로', server/secretary.ts)도 같은 앞 실행으로 잇는다.
+        const sourceId = /^\[시스템\] 보고 보완: 실행 (\S+)의 결과(?:만 post로|를 owner_notify로)/.exec(delivery.text)?.[1];
         const source = sourceId ? this.getExecutionJournal(sourceId) : null;
         if (source && source.projectId === run.projectId && source.memberId === run.memberId && source.createdAt <= current.createdAt) pending.push(source);
       }
@@ -1418,7 +1445,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const deliveries = run.deliveryIds.map(id => this.getDelivery(id)).filter((d): d is Delivery => !!d && d.memberId === run.memberId);
     if (deliveries.some(d => d.kind === "system" && d.text.startsWith(formatSystem("보고 보완: 실행 ")))) return own;
     if (this.getMember(run.memberId)?.kind === "worker") return null;
-    return deliveries.some(d => d.wake && (d.kind === "user_message" || d.kind === "answer")) ? own : null;
+    // 0.3.0: 비서 요청(request)으로 깬 PM 의 턴도 대표의 일이다(모드가 꺼진 프로젝트에는 이 종류가 없다).
+    return deliveries.some(d => d.wake && (d.kind === "user_message" || d.kind === "answer" || d.kind === "request")) ? own : null;
   }
 
   /**
@@ -1779,6 +1807,82 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     } catch { return {}; }
   }
 
+  // ---- 0.3.0 비서 모드 ----
+  /**
+   * 이 프로젝트의 비서 모드. 고른 적이 없으면 { enabled: false, cli: "gemini" }. 본사(HQ)는 늘 꺼짐이다(켤 수 없다).
+   * 저장된 cli 가 모르는 값이면 gemini 로 읽는다.
+   */
+  getSecretaryMode(projectId: string): SecretaryModeSetting {
+    const saved = this.secretaryModeMap()[projectId];
+    const cli: CliProvider = saved?.cli === "claude" || saved?.cli === "codex" || saved?.cli === "gemini" ? saved.cli : "gemini";
+    const hq = this.row("SELECT is_hq FROM projects WHERE id = ?", projectId)?.is_hq;
+    return { enabled: saved?.enabled === true && !hq, cli };
+  }
+
+  /** 비서 모드가 켜진 프로젝트인가. */
+  secretaryModeOn(projectId: string): boolean {
+    return this.getSecretaryMode(projectId).enabled;
+  }
+
+  /**
+   * 비서 모드 설정을 저장한다(세션 띄우기·잠재우기는 Orchestrator.setSecretaryMode). 본사(HQ, 또는 본사 AI 가 있는 프로젝트)는 켤 수 없다.
+   * 값이 바뀌면 그 프로젝트(Project.secretary)를 화면에 다시 알린다.
+   */
+  setSecretaryMode(projectId: string, patch: Partial<SecretaryModeSetting>): SecretaryModeSetting {
+    return this.transaction(() => {
+      const project = this.requireProject(projectId);
+      if (patch.enabled === true && (project.isHq || this.row("SELECT 1 FROM members WHERE project_id = ? AND kind = 'root' LIMIT 1", projectId))) {
+        throw new ApiError(400, "본사에서는 비서 모드를 켤 수 없습니다", "secretary_hq_unsupported");
+      }
+      const before = this.getSecretaryMode(projectId);
+      const next: SecretaryModeSetting = {
+        enabled: typeof patch.enabled === "boolean" ? patch.enabled : before.enabled,
+        cli: patch.cli === "claude" || patch.cli === "codex" || patch.cli === "gemini" ? patch.cli : before.cli,
+      };
+      if (next.enabled === before.enabled && next.cli === before.cli && this.secretaryModeMap()[projectId]) return before;
+      const map = this.secretaryModeMap();
+      map[projectId] = next;
+      this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", SECRETARY_MODE_KEY, JSON.stringify(map));
+      this.emitProject(projectId);
+      return next;
+    });
+  }
+
+  private secretaryModeMap(): Record<string, Partial<SecretaryModeSetting>> {
+    const row = this.row("SELECT value FROM settings WHERE key = ?", SECRETARY_MODE_KEY);
+    try {
+      const value = row ? JSON.parse(row.value) : null;
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  }
+
+  /**
+   * 0.3.0: 이 직원이 쓰거나 이 직원에 관한 글의 채널. 모드가 켜진 프로젝트의 PM(conductor)·팀장(worker)이면 'team'(팀 소식),
+   * 그 밖(비서·직원 없음·모드 꺼짐)은 null(대표 대화).
+   */
+  messageChannelFor(projectId: string, memberId: string | null | undefined): "team" | null {
+    if (!memberId || !this.secretaryModeOn(projectId)) return null;
+    const kind = this.row("SELECT kind FROM members WHERE id = ? AND project_id = ?", memberId, projectId)?.kind;
+    return kind === "conductor" || kind === "worker" ? "team" : null;
+  }
+
+  /** Project.secretary: 모드를 켠 프로젝트에만. */
+  private projectSecretary(projectId: string): ProjectSecretary | null {
+    const mode = this.getSecretaryMode(projectId);
+    if (!mode.enabled) return null;
+    const secretary = this.row("SELECT id FROM members WHERE project_id = ? AND kind = 'secretary' ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
+    const pm = this.row("SELECT id FROM members WHERE project_id = ? AND kind IN ('root','conductor') ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
+    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm };
+  }
+
+  /** 프로젝트 하나를 화면에 다시 알린다(비서가 생기거나 모드가 바뀌어 Project.secretary 가 달라졌다). */
+  private emitProject(projectId: string): void {
+    this.afterCommit(() => {
+      const project = this.getProject(projectId);
+      if (project) this.bus.emit({ type: "project", project });
+    });
+  }
+
   /** 새 프로젝트를 만들 때 대표가 그 폴더를 신뢰한다고 답했다. 폴더가 바뀌면 이 기록은 더 맞지 않는다. */
   trustProjectFolder(projectId: string, cwd: string): void {
     this.transaction(() => {
@@ -1886,7 +1990,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.run("UPDATE decisions SET usage_limit_json = ?, title = ?, detail = ?, status = ?, options = ?, updated_at = ? WHERE id = ?",
         JSON.stringify(usage), title, detail, status, JSON.stringify(nextOptions), status === before.status ? before.updatedAt : this.nextDecisionStamp(id), id);
       const decision = this.requireDecision(id);
-      this.recorder?.decision(before, decision);
+      this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -1916,7 +2020,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    */
   listDelayedDeliveries(at: number): Delivery[] {
     return this.rows(`SELECT * FROM deliveries WHERE status IN ('queued','held') AND wake = 1 AND delay_notified_at IS NULL AND created_at <= ?
-      AND (kind IN ('answer','user_message','todo_done') OR (kind = 'instruction' AND (instr(text, ?) > 0 OR instr(text, ?) > 0))) ORDER BY rowid`,
+      AND (kind IN ('answer','user_message','todo_done','request') OR (kind = 'instruction' AND (instr(text, ?) > 0 OR instr(text, ?) > 0))) ORDER BY rowid`,
       new Date(at - 30 * 60_000).toISOString(), `\n${OWNER_QUOTE_LABELS[0]}: `, `\n${OWNER_QUOTE_LABELS[1]}: `).map(toDelivery);
   }
   /** '막힘' 급의 지연 알림을 했다고 적는다. 이미 적힌 것이면 false(같은 전달을 두 번 알리지 않는다). */
@@ -1929,7 +2033,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     this.transaction(() => {
       for (const row of this.rows("SELECT * FROM deliveries WHERE status = 'held' AND retry_reason = 'rejected_limit'")) {
         const d = toDelivery(row), r = this.getDeliveryRecovery(d.id)!;
-        const stale = ["instruction", "system", "report"].includes(d.kind) && at - Date.parse(d.createdAt) > 3_600_000;
+        // 0.3.0: 비서 소식(news)도 한 시간 지나면 묵은 것이다. 비서 요청(request)은 대표의 일이라 넣지 않는다(대표 글처럼 다시 보낸다).
+        const stale = ["instruction", "system", "report", "news"].includes(d.kind) && at - Date.parse(d.createdAt) > 3_600_000;
         this.patchDeliveryRetry(d.id, { retryReason: null, nextAttemptAt: null });
         if (!this.listDispatchesFor(d.memberId, d.id).length) this.run("UPDATE deliveries SET attempts = 0 WHERE id = ?", d.id);
         this.updateDeliveryRecovery(d.id, r.version, { phase: stale ? "needs_owner" : "resolved", reason: stale ? "stale_instruction" : "not_received", nextCheckAt: null });
@@ -1979,6 +2084,18 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   private emit(event: WsEvent): void {
     this.afterCommit(() => this.bus.emit(event));
+  }
+
+  /**
+   * 0.3.0 비서 모드(S5): 급한 소식 항목이 들어와 창을 지금 닫아야 한다(커밋 뒤에 부른다). Orchestrator 가 그 프로젝트의 창을 닫아 비서에게 보낸다.
+   * 없으면(시험의 맨 저장소) 30초 틱이 보낸다.
+   */
+  onDigestDue: ((projectId: string) => void) | null = null;
+
+  /** 결재 카드가 바뀐 자리: 푸시 기록(recorder)과 0.3.0 비서 소식(모드 프로젝트에서 카드가 열림)을 같은 트랜잭션에서 남긴다. */
+  private recordDecision(before: Decision | null, decision: Decision): void {
+    this.recorder?.decision(before, decision);
+    noteDecisionDigest(this, before, decision);
   }
 
   /** 원본과 outbox를 하나로 접수한다. pump도 최외곽 commit 이후에만 실행한다. */
@@ -2108,7 +2225,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   private projectFrom(r: Row): Project {
-    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id) };
+    const secretary = this.projectSecretary(r.id);
+    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}) };
   }
 
   /**
@@ -2490,10 +2608,28 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return r ? toMember(r) : null;
   }
 
-  /** 프로젝트의 총괄(본사는 root). */
+  /** 프로젝트의 총괄(본사는 root). 0.3.0 비서 모드에서는 PM 이다(비서는 kind secretary 라 여기서 빠진다). */
   getConductor(projectId: string): Member | null {
     const r = this.row(`${MEMBER_SELECT} WHERE m.project_id = ? AND m.kind IN ('root','conductor') ORDER BY m.created_at LIMIT 1`, projectId);
     return r ? toMember(r) : null;
+  }
+
+  /** 0.3.0: 프로젝트의 비서(kind secretary). 모드를 끄면 잠들 뿐 명부에 남는다(닫지 않는다). */
+  getSecretary(projectId: string): Member | null {
+    const r = this.row(`${MEMBER_SELECT} WHERE m.project_id = ? AND m.kind = 'secretary' ORDER BY m.created_at LIMIT 1`, projectId);
+    return r ? toMember(r) : null;
+  }
+
+  /**
+   * 0.3.0: 대표 글을 받는 쪽. 비서 모드가 켜졌고 비서가 있으면 비서, 아니면 총괄(getConductor).
+   * 모드가 켜졌는데 비서가 아직 없으면 총괄을 돌려준다: 띄우는 쪽(OwnerFlows.sendUserMessage)은 먼저 모드를 보고 비서를 띄운다.
+   */
+  getOwnerFacing(projectId: string): Member | null {
+    if (this.secretaryModeOn(projectId)) {
+      const secretary = this.getSecretary(projectId);
+      if (secretary) return secretary;
+    }
+    return this.getConductor(projectId);
   }
 
   createMember(input: NewMember): Member {
@@ -2533,6 +2669,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const member = this.requireMember(id);
       this.emit({ type: "member", member });
       this.emitProjects();
+      // 0.3.0: 비서가 생기면 Project.secretary.memberId 가 바뀐다.
+      if (member.kind === "secretary") this.emitProject(member.projectId);
       return member;
     });
   }
@@ -2769,7 +2907,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (texts) this.run("UPDATE decisions SET text_ref = ? WHERE id = ?", texts.stored, id);
       if (input.replaces) this.run("UPDATE decisions SET replaces = ? WHERE id = ?", input.replaces, id);
       const decision = this.requireDecision(id);
-      this.recorder?.decision(null, decision);
+      this.recordDecision(null, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -2809,8 +2947,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     throw new ApiError(409, "이미 처리한 결재입니다", "decision_already_answered");
   }
 
-  /** 멱등: changed=false 면 같은 답이 이미 기록되어 있어 아무것도 안 했다. 다른 답이면 409. */
-  answerDecision(id: string, req: AnswerReq): { decision: Decision; changed: boolean } {
+  /**
+   * 멱등: changed=false 면 같은 답이 이미 기록되어 있어 아무것도 안 했다. 다른 답이면 409.
+   * 0.3.0(S7): relayed 를 주면 비서가 대표의 대화 글을 근거로 답한 것이다(answered_by 'secretary' 와 근거 글·원문 사본을 같은 거래에서 적는다).
+   * 대표의 답(relayed 없음)은 그 칸을 비워 둔다(옛 답과 같다).
+   */
+  answerDecision(id: string, req: AnswerReq, relayed?: { secretaryId: string; sourceMessageId: string; quote: string }): { decision: Decision; changed: boolean } {
     return this.transaction(() => {
       const existing = this.checkAnswer(id, req);
       if (existing) return { decision: existing, changed: false };
@@ -2831,8 +2973,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         attachments.length ? JSON.stringify(attachments) : null,
         id,
       );
+      if (relayed) {
+        if (!this.hasDecisionAnswerColumns()) throw new ApiError(503, "비서가 답한 기록을 남길 수 없습니다", "decision_answer_unsupported");
+        this.run("UPDATE decisions SET answered_by = 'secretary', answered_by_member = ?, answer_source_message_id = ?, answer_quote = ? WHERE id = ?", relayed.secretaryId, relayed.sourceMessageId, relayed.quote, id);
+      }
       const decision = this.requireDecision(id);
-      this.recorder?.decision(before, decision);
+      this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -2854,7 +3000,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         if (before.usageLimit) this.run("UPDATE decisions SET usage_limit_json = ? WHERE id = ?", JSON.stringify({ ...before.usageLimit, stillLimited: false }), id);
       }
       const decision = this.requireDecision(id);
-      this.recorder?.decision(before, decision);
+      this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -2885,7 +3031,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         id,
       );
       const decision = this.requireDecision(id);
-      this.recorder?.decision(before, decision);
+      this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -2917,8 +3063,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         this.nextDecisionStamp(id),
         id,
       );
+      // 0.3.0(S7): 다시 열면 누가 답했는지도 지운다(다음 답이 정한다).
+      if (this.hasDecisionAnswerColumns()) this.run("UPDATE decisions SET answered_by = NULL, answered_by_member = NULL, answer_source_message_id = NULL, answer_quote = NULL WHERE id = ? AND answered_by IS NOT NULL", id);
       const decision = this.requireDecision(id);
-      this.recorder?.decision(before, decision);
+      this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -2942,7 +3090,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       );
       if (texts) this.run("UPDATE decisions SET text_ref = ? WHERE id = ?", texts.stored, id);
       const decision = this.requireDecision(id);
-      this.recorder?.decision(null, decision);
+      this.recordDecision(null, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -2963,7 +3111,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.run("UPDATE decisions SET status = 'delivered', choice = ?, note = ?, batch = 0, answered_at = ?, delivered_at = ?, updated_at = ? WHERE id = ? AND status = 'open'",
         answer.choice, answer.note, at, at, this.nextDecisionStamp(id), id);
       const decision = this.requireDecision(id);
-      this.recorder?.decision(before, decision);
+      this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -3039,6 +3187,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         at,
       );
       const todo = this.requireTodo(id);
+      // 0.3.0(S5): 비서 모드 프로젝트면 비서 소식에 얹는다(모드가 꺼졌으면 아무것도 하지 않는다).
+      noteTodoDigest(this, todo);
       this.bumpBoard(todo.projectId);
       this.emit({ type: "todo", todo });
       this.emitProjects();
@@ -3254,6 +3404,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   private messageScope(projectId: string, scope: MessageScope = { kind: "project" }): MessageScope {
     if (scope.kind === "project") return { kind: "project" };
+    // 0.3.0: 대표 대화(channel 없음)·팀 소식(channel 'team'). 모드가 꺼진 프로젝트의 owner 는 모든 글이다(그 글은 채널이 없다).
+    if (scope.kind === "owner" || scope.kind === "team") return { kind: scope.kind };
     if (!scope.memberId || Buffer.byteLength(scope.memberId) > 256) throw new ApiError(400, "대화 조회 조건이 잘못되었습니다", "INVALID_MESSAGE_PAGE_QUERY");
     const lead = this.listMembers(projectId).find((m) => m.kind === "root" || m.kind === "conductor");
     return lead?.id === scope.memberId ? { kind: "project" } : { kind: "member", memberId: scope.memberId };
@@ -3274,12 +3426,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         const bounded = (max: number) => z.string().min(1).refine((value) => Buffer.byteLength(value) <= max);
         const cursor = z.strictObject({
           v: z.literal(1), projectId: bounded(256),
-          scope: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("project") }), z.strictObject({ kind: z.literal("member"), memberId: bounded(256) })]),
+          scope: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("project") }), z.strictObject({ kind: z.literal("member"), memberId: bounded(256) }),
+            z.strictObject({ kind: z.literal("owner") }), z.strictObject({ kind: z.literal("team") })]),
           before: z.strictObject({ at: bounded(128), id: bounded(256) }),
         }).parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
         if (cursor.projectId !== projectId) throw new Error("project");
         if (JSON.stringify(cursor.scope) !== JSON.stringify(scope)) {
-          if (opts.scope?.kind === "member" && (cursor.scope.kind === "project" || (scope.kind === "project" && cursor.scope.memberId === opts.scope.memberId))) {
+          if (opts.scope?.kind === "member" && (cursor.scope.kind === "project" || (scope.kind === "project" && cursor.scope.kind === "member" && cursor.scope.memberId === opts.scope.memberId))) {
             throw new ApiError(409, "대화 대상이 변경되었습니다", "MESSAGE_SCOPE_CHANGED");
           }
           throw new Error("scope");
@@ -3292,8 +3445,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     }
     const seek = before ? " AND (at, id) < ($at, $id)" : "";
     const params = { $project: projectId, $limit: limit + 1, ...(before ? { $at: before.at, $id: before.id } : {}) };
-    const rows = scope.kind === "project"
-      ? this.db.query<Row, typeof params>(`SELECT * FROM messages WHERE project_id = $project${seek} ORDER BY at COLLATE BINARY DESC, id COLLATE BINARY DESC LIMIT $limit`).all(params)
+    // 0.3.0: 채널 열이 없는 DB(이주만 돌린 시험 DB)의 글은 모두 대표 대화다.
+    const channelFilter = scope.kind === "owner" ? (this.hasMessageChannel() ? " AND channel IS NULL" : "")
+      : scope.kind === "team" ? (this.hasMessageChannel() ? " AND channel = 'team'" : " AND 0") : null;
+    const rows = scope.kind === "project" || channelFilter !== null
+      ? this.db.query<Row, typeof params>(`SELECT * FROM messages WHERE project_id = $project${channelFilter ?? ""}${seek} ORDER BY at COLLATE BINARY DESC, id COLLATE BINARY DESC LIMIT $limit`).all(params)
       : this.db.query<Row, typeof params & { $member: string }>(`WITH authored AS (
           SELECT id, at FROM messages WHERE project_id = $project AND member_id = $member${seek}
           ORDER BY at COLLATE BINARY DESC, id COLLATE BINARY DESC LIMIT $limit
@@ -3302,7 +3458,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           ORDER BY at COLLATE BINARY DESC, id COLLATE BINARY DESC LIMIT $limit
         ), candidates AS (SELECT id, at FROM authored UNION SELECT id, at FROM targeted), page_keys AS (
           SELECT id, at FROM candidates ORDER BY at COLLATE BINARY DESC, id COLLATE BINARY DESC LIMIT $limit
-        ) SELECT m.* FROM page_keys k JOIN messages m ON m.id = k.id ORDER BY k.at COLLATE BINARY DESC, k.id COLLATE BINARY DESC`).all({ ...params, $member: scope.memberId });
+        ) SELECT m.* FROM page_keys k JOIN messages m ON m.id = k.id ORDER BY k.at COLLATE BINARY DESC, k.id COLLATE BINARY DESC`).all({ ...params, $member: (scope as Extract<MessageScope, { kind: "member" }>).memberId });
     const hasOlder = rows.length > limit;
     const items = this.messagesFrom(projectId, rows.slice(0, limit).reverse());
     const first = items[0];
@@ -3522,6 +3678,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       );
       if (input.contextFileId) this.run("UPDATE messages SET context_file_id = ? WHERE id = ?", input.contextFileId, id);
       if (input.text && lang) this.run("UPDATE messages SET text_ref = ? WHERE id = ?", storedText(input.text, lang), id);
+      // 0.3.0: 팀 소식 칸의 글. 모드가 꺼진 프로젝트·대표 글은 쓰지 않는다(열이 없는 시험 DB 도 그대로).
+      const channel = this.channelOf(input);
+      if (channel && this.hasMessageChannel()) this.run("UPDATE messages SET channel = ? WHERE id = ?", channel, id);
       const message = this.messageFrom(this.row("SELECT * FROM messages WHERE id = ?", id)!, false);
       // 보관 중 늦은 manual 보고도 저장한다. 푸시는 활성 프로젝트의 실제 작성자만 대상이다.
       if (this.recorder && !this.requireProject(message.projectId).archived && (!message.memberId || this.getMember(message.memberId)?.projectId === message.projectId)) this.recorder.message(message);
@@ -3539,6 +3698,31 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (!input.mine && input.memberId) this.noteReply(input.memberId);
       return message;
     });
+  }
+
+  /** 0.3.0: 새 글의 채널(NewMessage.channel 참고). */
+  private channelOf(input: NewMessage): "team" | null {
+    if (input.mine || !this.secretaryModeOn(input.projectId)) return null;
+    if (input.channel !== undefined) return input.channel;
+    return this.messageChannelFor(input.projectId, input.memberId ?? input.about);
+  }
+
+  private decisionAnswerColumns?: boolean;
+  /** 0.3.0(S7): decisions.answered_by 열들이 있는가(openDb 가 늘 더한다. 이주만 돌린 시험 DB 에는 없다). */
+  hasDecisionAnswerColumns(): boolean {
+    return this.decisionAnswerColumns ??= this.rows("PRAGMA table_info(decisions)").some((c) => c.name === "answer_source_message_id");
+  }
+
+  /** 0.3.0(S7): 이 대표 글을 이미 다른 결재의 답 근거로 쓴 결재(없으면 null). */
+  decisionAnsweredFrom(messageId: string, except?: string): string | null {
+    if (!this.hasDecisionAnswerColumns()) return null;
+    return this.row("SELECT id FROM decisions WHERE answer_source_message_id = ? AND id IS NOT ? LIMIT 1", messageId, except ?? null)?.id ?? null;
+  }
+
+  private messageChannelColumn?: boolean;
+  /** messages.channel 열이 있는가(openDb 가 늘 더한다. 이주만 돌린 시험 DB 에는 없다). */
+  private hasMessageChannel(): boolean {
+    return this.messageChannelColumn ??= this.rows("PRAGMA table_info(messages)").some((c) => c.name === "channel");
   }
 
   setMessageDelivery(id: string, delivery: Message["delivery"] | "dismissed", note: string | null = null): Message {
@@ -4081,6 +4265,31 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /**
+   * 0.3.0: 비서 모드를 끌 때 비서 앞에 남은 전달을 다른 팀원에게 옮긴다(같은 트랜잭션). 아직 넣지 않은 것(queued·held)만 지우고 rebuild 가 만든 전달로 대신한다
+   * (rebuild 가 null 이면 버린다: 비서만 읽을 글). 넣는 중이거나 넣었는지 모르는 것(복구 중·보낸 봉투에 든 것·직접 붙인 세션의 수신함에 든 것)은 건드리지 않는다.
+   * 새로 넣은 전달을 돌려준다.
+   */
+  reassignPending(memberId: string, rebuild: (delivery: Delivery) => NewDelivery | null): Delivery[] {
+    return this.transaction(() => {
+      const rows = this.rows(`SELECT * FROM deliveries WHERE member_id = ? AND status IN ('queued','held')
+        AND NOT EXISTS (SELECT 1 FROM delivery_recovery r WHERE r.delivery_id = deliveries.id AND r.phase NOT IN ('none','resolved','stopped')
+          AND NOT (r.phase = 'waiting' AND r.reason = 'input_busy'))
+        AND NOT EXISTS (SELECT 1 FROM delivery_dispatch_items i JOIN delivery_dispatches x ON x.id = i.dispatch_id WHERE i.delivery_id = deliveries.id AND x.transport_state != 'rejected')
+        AND NOT EXISTS (SELECT 1 FROM manual_inbox_items i JOIN manual_inbox_batches b ON b.id = i.batch_id WHERE i.delivery_id = deliveries.id AND b.acknowledged_at IS NULL)
+        ORDER BY rowid`, memberId);
+      const moved: Delivery[] = [];
+      for (const row of rows) {
+        const delivery = toDelivery(row);
+        const next = rebuild(delivery);
+        this.run("DELETE FROM deliveries WHERE id = ?", delivery.id);
+        if (next) moved.push(this.enqueue(next));
+      }
+      if (rows.length) this.emitMember(memberId);
+      return moved;
+    });
+  }
+
   /** 받은 줄 알았는데 턴이 입력을 읽기 전에 끝났다. 대기로 되돌린다. */
   requeueDelivered(id: string): Delivery {
     const d = this.requireDelivery(id);
@@ -4113,6 +4322,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         nowIso(),
         id,
       );
+      // 0.3.0(S4): 비서 요청이 PM 에게 들어갔거나(접수) 요청에 이어진 팀장 지시가 들어갔다(진행).
+      if (status === "delivered" && before.status !== "delivered" && (before.kind === "request" || before.kind === "instruction")) noteRequestDelivered(this, before);
       this.emitMember(before.memberId);
       return this.requireDelivery(id);
     });
@@ -4130,10 +4341,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.setDeliveryStatus(id, "failed", { lastError: error });
   }
 
-  /** 전달 봉투를 턴 키로 사용한다. 대표가 깨운 턴만 배정 확인 대상이다. */
+  /**
+   * 전달 봉투를 턴 키로 사용한다. 대표가 깨운 턴만 배정 확인 대상이다.
+   * 0.3.0: 비서가 넘긴 요청(request)으로 깬 PM 의 턴도 대표의 일이다(PM 의 team_assign 이 배정 기록에 남는다). 모드가 꺼진 프로젝트에는 이 종류가 없다.
+   */
   beginDelegationAck(runId: string, memberId: string, deliveries: Delivery[]): void {
     if (this.requireMember(memberId).kind === "worker") return;
-    const sourceIds = deliveries.filter(d => d.wake && (d.kind === "user_message" || d.kind === "answer"))
+    const sourceIds = deliveries.filter(d => d.wake && (d.kind === "user_message" || d.kind === "answer" || d.kind === "request"))
       .map(d => d.refId ?? d.id).sort();
     this.run("INSERT OR IGNORE INTO delegation_ack_turns (run_id, member_id, source_ids) VALUES (?, ?, ?)", runId, memberId, JSON.stringify(sourceIds));
   }
@@ -4184,8 +4398,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           const texts: string[] = JSON.parse(turn.post_texts);
           if (!pendingSources.length || texts.some(text => new RegExp(`(?<![\\p{L}\\p{N}_])${assignment.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s\\p{P}]|(?:에게|이|가|은|는|와|과|님|씨)(?=$|[\\s\\p{P}]))`, "u").test(text))) continue;
           const key = createHash("sha256").update(JSON.stringify([memberId, pendingSources, assignment.memberId])).digest("hex").slice(0, 32);
-          this.createMessage({ id: `msg_delegation_ack_${key}`, projectId: this.requireMember(memberId).projectId,
-            who: "시스템", kind: "시스템", text: textRef(assignment.queued ? "chat.assigned_queued" : "chat.assigned", { name: assignment.name, summary: assignment.summary }) });
+          // 0.3.0: 배정 확인 글은 그 턴의 주인을 따른다(비서 모드의 PM 이면 팀 소식, 비서면 대표 대화). 비서는 요청을 PM 에게 넘긴 것이다(request 도구).
+          const owner = this.requireMember(memberId);
+          const code = owner.kind === "secretary" ? (assignment.queued ? "chat.request_handed_queued" : "chat.request_handed") : assignment.queued ? "chat.assigned_queued" : "chat.assigned";
+          this.createMessage({ id: `msg_delegation_ack_${key}`, projectId: owner.projectId, about: memberId,
+            who: "시스템", kind: "시스템", text: textRef(code, { name: assignment.name, summary: assignment.summary }) });
         }
       }
     });
@@ -4952,7 +5169,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const batch = Math.max(1, Math.floor(options.batch ?? 500));
     const clock = options.clock ?? (() => performance.now());
     const started = clock(), budgetMs = options.budgetMs ?? 250;
-    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, complete: true };
+    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, complete: true };
     const steps: [keyof Omit<RecordPruneResult, "complete">, string, SQLQueryBindings[]][] = [
       // 복구 기록이 기한 안에 바뀐 전달(다시 확인·대표 판단)이 든 봉투도 아직 끝난 지 오래된 것이 아니다.
       ["wireTexts", `UPDATE delivery_dispatches SET wire_text = '' WHERE rowid IN (
@@ -4997,8 +5214,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         SELECT rowid FROM agent_operation_receipts WHERE created_at < ? ORDER BY created_at LIMIT ?)`, [recordCutoff]],
       ["recoveryOperations", `DELETE FROM delivery_recovery_operations WHERE rowid IN (
         SELECT rowid FROM delivery_recovery_operations WHERE created_at < ? ORDER BY created_at LIMIT ?)`, [recordCutoff]],
+      // 0.3.0(S5): 비서에게 보낸 소식 창(항목은 CASCADE). 열린 창은 두지 않는다(모드를 다시 켜면 나간다). 표가 없는 DB 는 건너뛴다(아래).
+      ["digests", `DELETE FROM owner_digests WHERE rowid IN (
+        SELECT rowid FROM owner_digests WHERE state = 'sent' AND sent_at < ? ORDER BY sent_at LIMIT ?)`, [recordCutoff]],
     ];
     for (const [key, sql, params] of steps) {
+      if (key === "digests" && !secretaryBook(this).available()) continue;
       const statement = this.db.query(sql);
       for (;;) {
         if (clock() - started > budgetMs) { result.complete = false; return result; }
@@ -5169,5 +5390,7 @@ export interface RecordPruneResult {
   receipts: number;
   agentReceipts: number;
   recoveryOperations: number;
+  /** 0.3.0: 지운 비서 소식 기록 줄 수(보낸 지 recordMs 지난 창과, CASCADE 로 함께 지워진 그 항목). */
+  digests: number;
   complete: boolean;
 }

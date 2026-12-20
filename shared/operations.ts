@@ -35,6 +35,11 @@ export interface ServerCapabilities {
     windowedState?: boolean;
     /** 0.2.10: `GET /api/projects/:id/archive/state?lite=1`(자료 본문을 뺀 보관 상태)을 받는다. 옛 서버는 400 이다. */
     archiveLite?: boolean;
+    /**
+     * 0.3.0: 비서 모드(PUT /api/projects/:id/secretary, Project.secretary, Message.channel, 대화 쪽 읽기의 scope=owner·team)를 안다.
+     * 없으면(옛 서버) 새 앱은 '비서 모드' 줄을 숨기고 지금처럼 그린다.
+     */
+    secretaryMode?: boolean;
   };
 }
 

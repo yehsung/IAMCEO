@@ -51,7 +51,8 @@ export function nameProblem(value: string): string | null {
 // 대화 작성자·`[보고 <이름>]` 에서 대표나 서버처럼 보이는 이름. '서버 담당'·'보고서 담당' 같은 이름은 그대로 받는다.
 const RESERVED_NAMES = new Set(["총괄", "본사AI", "시스템", "보고", "서버"]);
 const RESERVED_NAME_PREFIX = /^(?:대표|代表)/;
-export const RESERVED_HANDLES = new Set(["lead", "root"]);
+/** 서버가 정하는 자리의 핸들. 0.3.0: secretary 는 비서 모드의 비서 자리다. */
+export const RESERVED_HANDLES = new Set(["lead", "root", "secretary"]);
 
 /** 직원 이름 검사. 총괄·본사 AI 자신의 이름은 서버가 정하므로 여기를 지나지 않는다. */
 export function workerNameProblem(value: string): string | null {
@@ -85,6 +86,12 @@ export function conductorName(projectName: string, lang: TextLang = "ko"): strin
 export const DEFAULT_NAMES = {
   ko: { hq: "본사", hqAgent: "본사 AI", hqRole: "프로젝트 만들기와 잡다한 일", lead: "총괄", leadRole: "총괄" },
   en: { hq: "HQ", hqAgent: "HQ AI", hqRole: "Creating projects and odd jobs", lead: "Lead", leadRole: "Lead" },
+} as const satisfies Record<TextLang, Record<string, string>>;
+
+/** 0.3.0: 비서 모드의 비서 이름과 역할(만들 때의 보고 언어). 사람 이름·이니셜이 아니라 맡은 일로 짓는다. */
+export const SECRETARY_NAMES = {
+  ko: { name: "비서", role: "대표와 대화하고 요청을 PM에게 넘김" },
+  en: { name: "Assistant", role: "Talks with the owner and hands requests to the PM" },
 } as const satisfies Record<TextLang, Record<string, string>>;
 
 /**

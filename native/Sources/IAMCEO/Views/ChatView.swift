@@ -106,11 +106,10 @@ struct ChatMineRow: View {
         let value = message.deliveryNote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return value.isEmpty ? nil : plainDeliveryNote(value, code: message.deliveryCode)
     }
-    private var lead: Member? { store.members.first { $0.kind == "conductor" || $0.kind == "root" } }
-    /// Who the message waits on: the targeted member, or the lead for a project message.
+    /// Who the message waits on: the targeted member, or the lead for a project message (0.3.0 비서 모드: the 비서).
     private var target: Member? {
         if let id = message.targetMemberId { return store.members.first { $0.id == id } }
-        return lead
+        return store.frontMember
     }
     private var targetName: String? {
         guard showsTarget, message.targetMemberId != nil || message.targetName != nil else { return nil }
@@ -273,7 +272,7 @@ struct ChatMineRow: View {
             ChatFooterLink(title: String(localized: "터미널 열기")) { router.openTerminal(member.id) }
                 .help("승인 창을 터미널에서 처리하면 보류된 글이 다시 전달됩니다.")
         } else {
-            ChatFooterLink(title: member.kind == "worker" ? String(localized: "팀원 보기") : String(localized: "\(rankName(member.kind)) 보기")) { router.openMember(member.id) }
+            ChatFooterLink(title: member.kind == "worker" ? String(localized: "팀원 보기") : String(localized: "\(store.rankTitle(member)) 보기")) { router.openMember(member.id) }
         }
     }
 
@@ -390,7 +389,9 @@ struct ChatReportRow: View {
     @ViewBuilder private var cardActions: some View {
         let replyTarget: String?? = {
             guard let author else { return Optional<String?>.none }
-            return author.kind == "worker" ? Optional<String?>.some(author.id) : Optional<String?>.some(nil)
+            // A worker's own thread; the lead's reports are answered in the project conversation. 0.3.0 비서 모드: the 비서's
+            // in the 비서 thread, the PM's on 팀 소식 (its folded composer opens).
+            return Optional<String?>.some(store.chatTarget(forMember: author))
         }()
         let canReply = !store.isArchive && replyTarget != nil && router.chatTarget != replyTarget!
         if canReply, let author, let replyTarget {
@@ -588,7 +589,10 @@ private struct ChatThread: View {
 
     var body: some View {
         let scope = ChatScope(store: store, router: router)
-        let key = Data("\(drafts.namespace)|\(drafts.connectionGeneration)|\(scope.threadKey)|\(store.isArchive)".utf8).base64EncodedString()
+        // 0.3.0: 비서 모드를 켜고 끄면 같은 받는 이라도 범위(대표 대화·팀 소식 ↔ 프로젝트 대화)가 바뀐다. 그때 대화를 새로 열어 기록을 다시 켠다.
+        // 모드가 꺼진 열쇠는 지금 그대로다.
+        let mode = scope.mode == nil ? "" : "|secretary"
+        let key = Data("\(drafts.namespace)|\(drafts.connectionGeneration)|\(scope.threadKey)|\(store.isArchive)\(mode)".utf8).base64EncodedString()
         ChatConversation(scopeID: key, targetMemberID: router.chatTarget, projectID: store.selectedProjectID,
                          namespace: drafts.namespace).id(key)
     }
@@ -647,7 +651,7 @@ private struct ChatConversation: View {
         guard let history = store.history,
               history.key.projectID == projectID, history.key.namespace == namespace,
               ChatHistoryKey.scopeBytes(history.key.scope) == ChatHistoryKey.scopeBytes(
-                ChatHistoryKey.normalizedScope(targetMemberID: targetMemberID, members: store.members)) else { return nil }
+                ChatHistoryKey.normalizedScope(targetMemberID: targetMemberID, members: store.members, secretary: store.projectSecretary)) else { return nil }
         return history
     }
     private var notificationAnchor: String? {
@@ -905,6 +909,7 @@ private struct ChatConversation: View {
 
     private var emptyDetail: String {
         if store.isArchive { return String(localized: "보관된 기록은 여기서 읽을 수 있습니다.") }
+        if scope.isTeamThread { return String(localized: "PM과 팀장이 남긴 소식이 여기에 모입니다.") }
         if let member = scope.recipient { return String(localized: "\(member.name)에게 보낸 지시와 보고가 여기에 이어집니다.") }
         return String(localized: "아래 입력칸에 지시를 적으면 여기에 이어집니다.")
     }
@@ -928,11 +933,12 @@ private struct ChatConversation: View {
         queued = nil; restoring = nil; reading = nil; followID = nil; positionError = false; pinned = false
         let key = ChatHistoryKey(namespace: namespace, connectionGeneration: history?.key.connectionGeneration ?? UUID(),
                                  projectID: projectID,
-                                 scope: ChatHistoryKey.normalizedScope(targetMemberID: targetMemberID, members: store.members),
+                                 scope: ChatHistoryKey.normalizedScope(targetMemberID: targetMemberID, members: store.members,
+                                                                       secretary: store.projectSecretary),
                                  archived: store.isArchive)
         let api = store.api
         let navigationRevision = router.navigationRevision, projectRevision = router.projectResetRevision
-        let destination = await focus.open(id, key: key, available: baseItems, members: store.members) {
+        let destination = await focus.open(id, key: key, available: baseItems, members: store.members, secretary: store.projectSecretary) {
             guard let api else { throw APIError(status: 404, message: String(localized: "대화를 찾을 수 없습니다.")) }
             return try await api.chatMessagesAround(projectID: projectID, messageID: id, archived: key.archived)
         }
@@ -943,7 +949,10 @@ private struct ChatConversation: View {
               router.chatTarget.map({ Data($0.utf8) }) == targetMemberID.map({ Data($0.utf8) }) else { return }
         switch destination {
         case .member(let memberID): router.openChat(memberID)
-        case .project: router.openChat(nil)
+        case .project, .owner: router.openChat(nil)
+        case .team:
+            guard let pm = store.secretaryPMID else { return }
+            router.openChat(pm)
         case .unknown: return
         }
         router.chatMessageID = id
@@ -1301,6 +1310,8 @@ private struct ChatRecipientList: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 row(nil, scope: scope, problems: problems)
+                // 0.3.0 비서 모드: 비서(기본 칸) 아래에 팀 소식(PM·팀장의 글) 한 줄.
+                if let pm = scope.pm { teamRow(pm, scope: scope, problems: problems) }
                 if !scope.workers.isEmpty {
                     // Web .pj-heading: padding 14 12 6, 12 / 600 in ink-3.
                     Text("팀장")
@@ -1326,7 +1337,7 @@ private struct ChatRecipientList: View {
         let selected = scope.isSelected(member)
         let problem = problems[member?.id ?? "chief"]
         let draft = chatHasDraft(drafts, project: store.selectedProjectID, target: member?.id)
-        let detail = member ?? scope.lead
+        let detail = member ?? scope.front
         // Web .pj: min height 48, padding 7 12, radius 13, gap 10; name 14.5 / 600 at −.01em over a 12 sub-line, 1 apart.
         return Button { router.chatTarget = member?.id } label: {
             HStack(spacing: 10) {
@@ -1346,7 +1357,7 @@ private struct ChatRecipientList: View {
         .buttonStyle(RowButtonStyle(selected: selected, radius: CERadius.r(13)))
         .contextMenu {
             if !store.isArchive, let detail {
-                Button(detail.kind == "worker" ? "팀원 보기" : "\(rankName(detail.kind)) 보기") { router.openMember(detail.id) }
+                Button(detail.kind == "worker" ? "팀원 보기" : "\(store.rankTitle(detail)) 보기") { router.openMember(detail.id) }
                 if detail.status == "blocked" { Button("터미널 열기") { router.openTerminal(detail.id) } }
             }
         }
@@ -1354,15 +1365,55 @@ private struct ChatRecipientList: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    /// 0.3.0 비서 모드: '팀 소식' 줄. 다른 줄과 같은 모양(48pt, 이름 + 'PM · 상태' 한 줄)이고, 고르면 받는 이는 PM 이다(입력칸은 접혀 있다).
+    private func teamRow(_ pm: Member, scope: ChatScope, problems: [String: String]) -> some View {
+        let selected = scope.isTeamThread
+        let problem = problems[pm.id]
+        let draft = chatHasDraft(drafts, project: store.selectedProjectID, target: pm.id)
+        let info = MemberStatusInfo(pm)
+        return Button { router.chatTarget = pm.id } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(SecretaryText.teamNews).font(CEFont.rowTitle).tracking(-0.15).foregroundStyle(CE.ink).lineLimit(1)
+                        if draft { ChatDraftMark() }
+                    }
+                    HStack(spacing: 5) {
+                        StatusDot(tone: info.tone, pulsing: info.live, size: 6)
+                        Text("\(store.rankTitle(pm)) · \(info.label)")
+                            .font(CEFont.caption).foregroundStyle(CE.ink2).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                if let problem { ChatProblemMark(kind: problem) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        }
+        .buttonStyle(RowButtonStyle(selected: selected, radius: CERadius.r(13)))
+        .contextMenu {
+            if !store.isArchive {
+                Button("\(store.rankTitle(pm)) 보기") { router.openMember(pm.id) }
+                if pm.status == "blocked" { Button("터미널 열기") { router.openTerminal(pm.id) } }
+            }
+        }
+        .help("PM과 팀장이 남긴 소식")
+        .accessibilityLabel(scope.teamAccessibilityText(problem: problem, draft: draft))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     /// One quiet line, like the web project rows: status (dot carries the colour) or "총괄 · status".
+    /// 0.3.0 비서 모드: the row is already named "비서", so the line is the status alone.
     @ViewBuilder private func subtitle(_ member: Member?, scope: ChatScope) -> some View {
-        if let shown = member ?? scope.lead {
+        if let shown = member ?? scope.front {
             let info = MemberStatusInfo(shown)
             HStack(spacing: 5) {
                 StatusDot(tone: info.tone, pulsing: info.live, size: 6)
-                Text(member == nil ? "\(scope.leadTitle) · \(info.label)" : info.label)
+                Text(member == nil && scope.mode == nil ? "\(scope.leadTitle) · \(info.label)" : info.label)
                     .font(CEFont.caption).foregroundStyle(CE.ink2).lineLimit(1)
             }
+        } else if scope.mode != nil {
+            Text("비서를 띄우는 중입니다").font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
         } else {
             Text("총괄이 아직 없습니다").font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
         }
@@ -1375,15 +1426,18 @@ private struct ChatRecipientChips: View {
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
     private static let projectChipID = "chat-recipient-project"
+    private static let teamChipID = "chat-recipient-team"
 
     var body: some View {
         let scope = ChatScope(store: store, router: router)
         let problems = scope.deliveryProblems
-        let selectedID = scope.isProjectThread ? Self.projectChipID : (router.chatTarget ?? Self.projectChipID)
+        let selectedID = scope.isProjectThread ? Self.projectChipID : scope.isTeamThread ? Self.teamChipID : (router.chatTarget ?? Self.projectChipID)
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     chip(nil, scope: scope, problems: problems)
+                    // 0.3.0 비서 모드: 비서 칩 다음에 팀 소식 칩.
+                    if let pm = scope.pm { teamChip(pm, scope: scope, problems: problems) }
                     ForEach(scope.workers) { member in
                         chip(member, scope: scope, problems: problems)
                     }
@@ -1404,7 +1458,7 @@ private struct ChatRecipientChips: View {
         let draft = chatHasDraft(drafts, project: store.selectedProjectID, target: member?.id)
         return Button { router.chatTarget = member?.id } label: {
             HStack(spacing: 6) {
-                if let member = member ?? scope.lead {
+                if let member = member ?? scope.front {
                     let info = MemberStatusInfo(member)
                     StatusDot(tone: info.tone, pulsing: info.live, size: 6)
                 }
@@ -1422,6 +1476,32 @@ private struct ChatRecipientChips: View {
         .buttonStyle(.plain)
         .id(member?.id ?? Self.projectChipID)
         .accessibilityLabel(scope.accessibilityText(member, problem: problem, draft: draft))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// 0.3.0 비서 모드: '팀 소식' 칩. 다른 칩과 같은 모양(34pt 캡슐, PM 의 상태 점)이다.
+    private func teamChip(_ pm: Member, scope: ChatScope, problems: [String: String]) -> some View {
+        let selected = scope.isTeamThread
+        let problem = problems[pm.id]
+        let draft = chatHasDraft(drafts, project: store.selectedProjectID, target: pm.id)
+        let info = MemberStatusInfo(pm)
+        return Button { router.chatTarget = pm.id } label: {
+            HStack(spacing: 6) {
+                StatusDot(tone: info.tone, pulsing: info.live, size: 6)
+                Text(SecretaryText.teamNews).font(CEFont.meta.weight(.semibold)).lineLimit(1)
+                if draft { ChatDraftMark() }
+                if let problem { ChatProblemMark(kind: problem) }
+            }
+            .foregroundStyle(selected ? CE.ink : CE.ink2)
+            .padding(.horizontal, 13)
+            .frame(height: 34)
+            .background { ChatSelectionFill(shape: CECapsule(), selected: selected, rest: 0.06) }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(Self.teamChipID)
+        .accessibilityLabel(scope.teamAccessibilityText(problem: problem, draft: draft))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -1466,6 +1546,19 @@ private struct ChatThreadHeader: View {
         } else if scope.missingTarget {
             title(String(localized: "명부에 없는 대화 상대"))
                 .help("이 대상에게는 보낼 수 없습니다")
+        } else if scope.isTeamThread {
+            // 0.3.0 비서 모드: 팀 소식(PM·팀장의 글). PM 의 상태를 곁에 둔다.
+            title(SecretaryText.teamNews)
+                .help("PM과 팀장이 남긴 소식")
+            if let pm = scope.pm {
+                Text(store.rankTitle(pm)).font(CEFont.meta).foregroundStyle(CE.ink3).fixedSize()
+                statusBadge(pm)
+            }
+        } else if scope.mode != nil {
+            // 0.3.0 비서 모드: 비서와의 대화(대표 대화). 제목이 이미 '비서'다.
+            title(scope.threadTitle)
+                .help("비서와 나누는 대화")
+            if let front = scope.front { statusBadge(front) }
         } else {
             title(scope.threadTitle)
                 .help("모든 보고와 지시")
@@ -1486,7 +1579,7 @@ private struct ChatThreadHeader: View {
         } else if scope.missingTarget {
             Button("프로젝트 대화로") { router.chatTarget = nil }.ceSecondaryButton().controlSize(.small)
         } else if let member = scope.currentMember {
-            Button(member.kind == "worker" ? "팀원 보기" : "\(rankName(member.kind)) 보기") { router.openMember(member.id) }
+            Button(member.kind == "worker" ? "팀원 보기" : "\(store.rankTitle(member)) 보기") { router.openMember(member.id) }
                 .ceSecondaryButton().controlSize(.small)
         }
     }
@@ -1522,17 +1615,69 @@ private struct ChatCompactNotes: View {
 
 #if os(iOS)
 /// The recipient is the selected chip/row and the composer's placeholder ("{대상}에게 …"), so no extra target line.
+/// 0.3.0 비서 모드: on 팀 소식 the composer is folded to 'PM에게 직접 말하기' (the emergency exit) until opened.
 private struct ChatInlineComposer: View {
+    @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
 
     var body: some View {
         @Bindable var router = router
-        ComposerBar(target: $router.chatTarget, showsTargetPicker: false, respondsToFocusRequests: router.destination == .chat)
-            .padding(.horizontal, CESpace.m).padding(.top, 6).padding(.bottom, CESpace.s)
-            .background { ComposerFloor() }
+        let team = store.isTeamTarget(router.chatTarget)
+        Group {
+            if team && !router.teamComposerOpen {
+                ChatTeamComposerFold()
+                    .padding(.horizontal, CESpace.m).padding(.top, 2).padding(.bottom, CESpace.s)
+            } else {
+                // 팀 소식 칸에서 PM 에게 보낸 글은 비서 칸에 남는다: 보낸 뒤 '대화에서 보기'로 그 글을 연다. 입력칸은 펼친 채 둔다.
+                ComposerBar(target: $router.chatTarget, showsTargetPicker: false, respondsToFocusRequests: router.destination == .chat,
+                            autoFocus: team, onOpenChat: team ? {} : nil)
+                    .padding(.horizontal, CESpace.m).padding(.top, 6).padding(.bottom, CESpace.s)
+                    .background { ComposerFloor() }
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: router.teamComposerOpen)
+        // '답하기'·'지시'가 PM 을 고르면 접힌 입력칸을 편다.
+        .onChange(of: router.focusComposer) { _, _ in
+            if store.isTeamTarget(router.chatTarget), router.destination == .chat { router.teamComposerOpen = true }
+        }
     }
 }
 #endif
+
+/// 0.3.0 비서 모드: 팀 소식 칸의 접힌 입력칸. iPhone 의 접힌 입력칸(결재함·자료)과 같은 40pt 유리 캡슐 하나이고, 누르면 PM 에게 직접 쓰는
+/// 입력칸이 열린다(비상구: 보통은 비서에게 말하면 비서가 PM 에게 넘긴다). PM 에게 쓰던 글이 있으면 그렇게 말하고 점을 단다.
+struct ChatTeamComposerFold: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(DraftStore.self) private var drafts
+
+    var body: some View {
+        let target = store.secretaryPMID
+        let key = DraftStore.key(project: store.selectedProjectID, target: target)
+        let hasDraft = !drafts.text(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.files(for: key).isEmpty
+        let title = hasDraft ? String(localized: "PM에게 쓰던 글") : SecretaryText.pmDirect
+        HStack {
+            Spacer(minLength: 0)
+            Button { router.teamComposerOpen = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "square.and.pencil").font(.ceSystem(size: 14, weight: .semibold))
+                    Text(title).font(CEFont.secondary.weight(.semibold)).lineLimit(1)
+                    if hasDraft { Circle().fill(CE.accent).frame(width: 6, height: 6) }
+                }
+                .foregroundStyle(CE.ink)
+                .padding(.horizontal, 16).frame(height: 40)
+                .glassPanel(CECapsule())
+                .frame(minHeight: 44)
+                .contentShape(CECapsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(target == nil)
+            .help("비서를 거치지 않고 PM에게 바로 보냅니다")
+            .accessibilityLabel(title)
+            .accessibilityHint("비서를 거치지 않고 PM에게 바로 보냅니다")
+        }
+    }
+}
 
 // MARK: - Placeholder (no project state yet)
 
@@ -1619,21 +1764,46 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
 
     var lead: Member? { store.members.first { $0.kind == "conductor" || $0.kind == "root" } }
     var workers: [Member] { store.members.filter { $0.kind == "worker" } }
+    /// 0.3.0: 켜진 비서 모드. nil 이면 이 화면은 지금 그대로다.
+    var mode: ProjectSecretary? { store.projectSecretary }
+    /// 0.3.0: 팀 소식 칸의 PM. 모드가 꺼졌으면 nil.
+    var pm: Member? { store.secretaryPMID.flatMap { id in store.members.first { $0.id == id } } }
+    /// The member a message with no target goes to: the lead, or (0.3.0 비서 모드) the 비서.
+    var front: Member? { store.frontMember }
     /// nil (or the lead's own id) = the project conversation with the lead.
-    var isProjectThread: Bool { router.chatTarget == nil || router.chatTarget == lead?.id }
+    /// 0.3.0 비서 모드: nil (or the 비서's id) = the 비서 conversation (대표 대화). The PM's id is the 팀 소식 thread.
+    var isProjectThread: Bool {
+        // 쪽 기록 범위와 같은 규칙(ChatHistoryKey.normalizedScope)이라 칸과 기록이 어긋나지 않는다.
+        if mode != nil { return historyScope == .owner }
+        return router.chatTarget == nil || router.chatTarget == lead?.id
+    }
+    /// 0.3.0: 팀 소식 칸(PM·팀장의 글). 입력칸은 접혀 있고 'PM에게 직접 말하기'로 편다.
+    var isTeamThread: Bool { store.isTeamTarget(router.chatTarget) }
     var recipient: Member? {
-        guard !isProjectThread, let id = router.chatTarget else { return nil }
+        guard !isProjectThread, !isTeamThread, let id = router.chatTarget else { return nil }
         return store.members.first { $0.id == id }
     }
-    var currentMember: Member? { isProjectThread ? lead : recipient }
-    var missingTarget: Bool { !isProjectThread && recipient == nil }
+    var currentMember: Member? { isProjectThread ? front : isTeamThread ? pm : recipient }
+    var missingTarget: Bool { !isProjectThread && !isTeamThread && recipient == nil }
     var leadTitle: String { lead.map { rankName($0.kind) } ?? String(localized: "총괄") }
-    /// The all-messages thread: "본사 대화" on HQ, "프로젝트 대화" elsewhere.
-    var threadTitle: String { store.state?.project.isHq == true ? String(localized: "본사 대화") : String(localized: "프로젝트 대화") }
+    /// The all-messages thread: "본사 대화" on HQ, "프로젝트 대화" elsewhere. 0.3.0 비서 모드: the 비서's thread, "비서".
+    var threadTitle: String {
+        if mode != nil { return rankName("secretary") }
+        return store.state?.project.isHq == true ? String(localized: "본사 대화") : String(localized: "프로젝트 대화")
+    }
     var threadKey: String { DraftStore.key(project: store.selectedProjectID, target: isProjectThread ? nil : router.chatTarget) }
+    /// 0.3.0: 이 칸의 쪽 기록 범위(모드가 꺼졌으면 지금 그대로 project·member).
+    var historyScope: MessageScope {
+        ChatHistoryKey.normalizedScope(targetMemberID: router.chatTarget, members: store.members, secretary: mode)
+    }
 
     /// Project thread = everything; a member thread = their reports and what I sent them.
+    /// 0.3.0 비서 모드: the 비서 thread = 대표 대화 (no channel), 팀 소식 = channel 'team'.
     var messages: [Message] {
+        if mode != nil {
+            let scope = historyScope
+            return store.messages.filter { scope.includes($0) }
+        }
         guard !isProjectThread, let id = router.chatTarget else { return store.messages }
         return store.messages.filter { $0.memberId == id || $0.targetMemberId == id }
     }
@@ -1641,6 +1811,14 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
     func isSelected(_ member: Member?) -> Bool {
         guard let member else { return isProjectThread }
         return router.chatTarget == member.id
+    }
+    /// 0.3.0: 팀 소식 줄의 읽어 주기: '팀 소식, PM 대기, …'.
+    func teamAccessibilityText(problem: String?, draft: Bool) -> String {
+        var parts = [SecretaryText.teamNews]
+        if let pm { parts.append("\(store.rankTitle(pm)) \(MemberStatusInfo(pm).label)") }
+        if problem == "failed" { parts.append(String(localized: "전달 실패한 글 있음")) } else if problem == "held" { parts.append(String(localized: "보류된 전달 있음")) }
+        if draft { parts.append(String(localized: "쓰던 글 있음")) }
+        return parts.joined(separator: ", ")
     }
 
     /// Target key ("chief" for the project conversation) → "failed" / "held", only while that is my latest message there.
@@ -1660,7 +1838,7 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
     func note(for member: Member, wide: Bool) -> ChatNote? {
         let router = router
         let id = member.id
-        let detailTitle = member.kind == "worker" ? String(localized: "팀원 보기") : String(localized: "\(rankName(member.kind)) 보기")
+        let detailTitle = member.kind == "worker" ? String(localized: "팀원 보기") : String(localized: "\(store.rankTitle(member)) 보기")
         if MemberStatusInfo.isUncertain(member) {
             let info = MemberStatusInfo(member)
             return ChatNote(tone: info.tone, icon: info.icon, text: info.label,
@@ -1701,7 +1879,8 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
         guard let connection = store.state?.project.connection, !connection.ok, connection.reason == "runner_off" else { return nil }
         let router = router
         return ChatNote(tone: .attention, icon: "power",
-                        text: String(localized: "총괄이 꺼져 있어 지금은 보낼 수 없습니다 · 쓰던 글은 남아 있습니다"),
+                        text: mode != nil ? String(localized: "비서가 꺼져 있어 지금은 보낼 수 없습니다 · 쓰던 글은 남아 있습니다")
+                            : String(localized: "총괄이 꺼져 있어 지금은 보낼 수 없습니다 · 쓰던 글은 남아 있습니다"),
                         actionTitle: String(localized: "팀 화면으로"), action: { router.go(.team) })
     }
 
@@ -1709,6 +1888,9 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
         var parts = [member?.name ?? threadTitle]
         if let member {
             parts.append(MemberStatusInfo(member).label)
+        } else if mode != nil {
+            // 0.3.0: 줄 이름이 이미 '비서'다.
+            if let front { parts.append(MemberStatusInfo(front).label) }
         } else if let lead {
             parts.append("\(rankName(lead.kind)) \(MemberStatusInfo(lead).label)")
         }
@@ -2323,7 +2505,9 @@ func chatReplyName(_ member: Member) -> String {
 func chatLeadLabel(_ lead: Member) -> String {
     let rank = rankName(lead.kind)
     if lead.name.isEmpty { return rank }
-    let ranks = [rank] + (lead.kind == "conductor" ? ["총괄", "Lead"] : lead.kind == "root" ? ["본사 AI", "HQ AI"] : [])
+    // 0.3.0: 비서의 이름은 맡은 일 그대로다('비서'/'Assistant', server/text.ts SECRETARY_NAMES).
+    let ranks = [rank] + (lead.kind == "conductor" ? ["총괄", "Lead"] : lead.kind == "root" ? ["본사 AI", "HQ AI"]
+        : lead.kind == "secretary" ? ["비서", "Assistant"] : [])
     return ranks.contains { lead.name.contains($0) } ? lead.name : "\(rank) \(lead.name)"
 }
 

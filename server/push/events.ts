@@ -49,6 +49,9 @@ export class PushEventRecorder implements DomainRecorder {
   }
   message(message: Message): void {
     if (message.mine || !message.memberId || (message.kind !== "완료" && message.kind !== "막힘")) return;
+    // 0.3.0 비서 모드: 팀 소식 칸의 글(PM·팀장의 완료·막힘)은 알리지 않는다. 대표에게는 비서가 전한다(비서 글의 완료·막힘은 지금처럼 알린다).
+    // channel 은 모드가 켜진 프로젝트에서만 'team' 이 된다(Store.createMessage). 결재·할 일·승인 대기·오류 알림은 그대로다.
+    if (message.channel === "team") return;
     this.requireDomainTransaction();
     if (message.kind === "완료") this.push.appendReport(message);
     else this.push.recordEvent({ sourceKey: `report-blocked:${message.id}`, kind: "report_blocked", projectId: message.projectId,

@@ -183,9 +183,16 @@ extension AppStore {
                     guard context.messages.allSatisfy({ $0.projectId == project }), let anchor = context.messages.first(where: { $0.id == id }) else {
                         throw SubmissionError.mismatchedResult
                     }
-                    let targetID = anchor.targetMemberId ?? anchor.memberId
-                    if case .member(let memberID) = ChatHistoryKey.normalizedScope(targetMemberID: targetID, members: snapshot?.members ?? []) {
-                        route.chatTarget = memberID
+                    let members = snapshot?.members ?? []
+                    if let secretary = snapshot?.project.secretaryMode {
+                        // 0.3.0 비서 모드: 그 글이 있는 칸(팀장 대화·팀 소식·비서 칸)으로 연다.
+                        let scope = ChatHistoryKey.scope(for: anchor, members: members, secretary: secretary)
+                        route.chatTarget = ChatHistoryKey.chatTarget(for: scope, members: members, secretary: secretary)
+                    } else {
+                        let targetID = anchor.targetMemberId ?? anchor.memberId
+                        if case .member(let memberID) = ChatHistoryKey.normalizedScope(targetMemberID: targetID, members: members) {
+                            route.chatTarget = memberID
+                        }
                     }
                     route.chatMessageID = id
                 }
@@ -201,11 +208,10 @@ extension AppStore {
                 return
             }
             if case .chat = target, let id = route.chatMessageID {
-                notificationScope = ChatHistoryKey.normalizedScope(targetMemberID: route.chatTarget, members: snapshot?.members ?? [])
-                notificationMessages = context.messages.filter { message in
-                    if case .member(let member) = notificationScope { return message.memberId == member || message.targetMemberId == member }
-                    return true
-                }.sorted(by: ChatHistory.ordered)
+                notificationScope = ChatHistoryKey.normalizedScope(targetMemberID: route.chatTarget, members: snapshot?.members ?? [],
+                                                                   secretary: snapshot?.project.secretaryMode)
+                let scope = notificationScope ?? .project
+                notificationMessages = context.messages.filter { scope.includes($0) }.sorted(by: ChatHistory.ordered)
                 notificationMessageID = id
             }
             guard valid(), selectedEpoch == projectGeneration else { pendingNotification = nil; return }

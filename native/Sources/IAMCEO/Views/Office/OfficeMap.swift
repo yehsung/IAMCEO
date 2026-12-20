@@ -334,7 +334,8 @@ extension OfficeMap {
     }
 
     static func build(_ input: OfficeLayoutInput) -> OfficeMap {
-        let leadMember = input.members.first { $0.kind != "worker" }
+        // 0.3.0: 비서는 총괄 책상에 앉지 않는다(총괄 옆 첫 자리, OfficeView.shown 이 총괄 바로 뒤에 둔다).
+        let leadMember = input.members.first { $0.kind != "worker" && $0.kind != "secretary" }
         var seats = input.members.filter { $0.id != leadMember?.id }.map { Entry(id: $0.id, memberID: $0.id) }
         if input.placeholder { seats.append(Entry(id: "office-placeholder", memberID: nil)) }
         return build(input, lead: leadMember, seats: seats)

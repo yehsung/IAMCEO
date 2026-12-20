@@ -16,7 +16,8 @@ enum SampleWorkspaceData {
    "delivery": true,
    "push": true,
    "operations": true,
-   "revisions": true
+   "revisions": true,
+   "secretaryMode": true
   }
  },
  "models": {
@@ -4172,7 +4173,8 @@ enum SampleWorkspaceData {
    "delivery": true,
    "push": true,
    "operations": true,
-   "revisions": true
+   "revisions": true,
+   "secretaryMode": true
   }
  },
  "models": {

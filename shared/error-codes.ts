@@ -576,6 +576,33 @@ export const ERROR_CODES = {
   service_path_not_in_terminal: { ko: "터미널의 PATH에 있는 폴더만 더할 수 있습니다. 점검표를 다시 확인한 뒤 시도하세요", en: "Only folders in the Terminal PATH can be added. Check again, then try again" },
   service_path_full: { ko: "서비스 PATH에 더한 폴더가 너무 많습니다(32개). config.json 의 extraPath 를 정리하세요", en: "Too many folders were added to the service PATH (32). Tidy extraPath in config.json" },
   // ---- 끝 ----
+  // ---- 0.3.0 비서 모드(PUT /api/projects/:id/secretary, 비서 세션) ----
+  secretary_hq_unsupported: { ko: "본사에서는 비서 모드를 켤 수 없습니다", en: "Assistant mode can't be turned on for HQ" },
+  secretary_mode_unsupported: { ko: "비서 모드를 지원하지 않습니다", en: "Assistant mode isn't supported" },
+  secretary_close_refused: { ko: "비서는 닫을 수 없습니다. 비서 모드를 끄면 비서가 잠듭니다", en: "The assistant can't be closed. Turn off assistant mode to put it to sleep" },
+  secretary_mode_busy: { ko: "비서 모드를 바꾸는 중입니다. 잠시 뒤 다시 하세요", en: "Assistant mode is being changed. Try again in a moment" },
+  // ---- 끝 ----
+  // ---- 0.3.0 비서 모드 2단계: 요청 추적판·PM 의 대표 알림·비서의 결재 답(server/flows/secretary.ts) ----
+  secretary_only: { ko: "비서만 쓸 수 있습니다", en: "Only the assistant can do this" },
+  secretary_mode_off: { ko: "비서 모드가 꺼진 프로젝트입니다", en: "Assistant mode is off for this project" },
+  pm_only: { ko: "비서 모드의 PM(총괄)만 쓸 수 있습니다", en: "Only the PM (lead) in assistant mode can do this" },
+  request_sources_invalid: { ko: "대표 글 번호(source_message_ids)를 1~5개 주세요", en: "Give 1 to 5 of your message IDs (source_message_ids)" },
+  request_source_not_owner: { ko: "이 프로젝트에서 대표가 쓴 글이 아닙니다", en: "That isn't a message you wrote in this project" },
+  request_not_found: { ko: "요청을 찾을 수 없습니다", en: "Request not found" },
+  request_closed: { ko: "이미 끝났거나 취소한 요청입니다", en: "This request is already done or canceled" },
+  request_no_pm: { ko: "요청을 받을 PM(총괄)이 없습니다", en: "There is no PM (lead) to take the request" },
+  request_unsupported: { ko: "요청 추적판을 쓸 수 없습니다", en: "The request tracker isn't available" },
+  owner_notify_empty: { ko: "알릴 제목이 비었습니다", en: "The title to report is empty" },
+  decision_answer_source_invalid: { ko: "결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다", en: "The basis for the answer must be a message you wrote in this project's chat" },
+  decision_answer_source_stale: { ko: "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다", en: "A message older than 12 hours can't be used as the basis for an answer" },
+  decision_answer_source_used: { ko: "이 대표 글은 이미 다른 결재의 답 근거로 썼습니다", en: "This message was already used as the basis for another decision's answer" },
+  decision_answer_note_too_long: { ko: "메모는 2000자까지입니다", en: "The note can be up to 2000 characters" },
+  decision_answer_unsupported: { ko: "비서가 답한 기록을 남길 수 없습니다", en: "Can't record that the assistant answered" },
+  // ---- 끝 ----
+  // ---- 0.3.0 비서 모드 3단계: 도구(server/agent-tools.ts)·결정 기록(server/project-rules.ts) ----
+  agent_secretary_target: { ko: "비서는 팀 도구로 고를 수 없습니다", en: "The assistant can't be chosen with team tools" },
+  rule_source_invalid: { ko: "결정 기록의 근거는 이 프로젝트에서 대표가 쓴 글이어야 합니다", en: "A record must be based on a message you wrote in this project" },
+  // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -169,6 +169,9 @@ extension AppStore {
             // 0.2.10: 창 묶음·보관 상태 lite. 옛 서버는 이 값이 없어 예전 요청 그대로다(되돌린 서버의 400 은 APIClient 가 받아 끈다).
             // 화면은 이 값이 아니라 받은 묶음의 window 로 가르므로, 켜지기 전에 읽은 예전 묶음도 그대로 맞다.
             serverArchiveLite = capabilities.capabilities?.archiveLite == true
+            // 0.3.0: 비서 모드를 아는 서버. 옛 서버면 프로젝트 설정 창에 그 줄이 없다.
+            let secretaryMode = capabilities.capabilities?.secretaryMode == true
+            if serverSecretaryMode != secretaryMode { serverSecretaryMode = secretaryMode }
             await api.setWindowedState(capabilities.capabilities?.windowedState == true)
         } catch {
             guard epoch == generation, phase == foregroundGeneration else { return }

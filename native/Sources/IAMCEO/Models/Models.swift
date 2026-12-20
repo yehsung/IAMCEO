@@ -41,6 +41,60 @@ struct Project: Codable, Sendable, Identifiable, Equatable {
     var tidiedAt: String? = nil
     /// 0.2.13: 이 프로젝트의 Claude 총괄·팀장에게 싣는 개인 도구. 옛 서버면 nil(설정 창에 줄이 없다).
     var memberTools: MemberTools? = nil
+    /// 0.3.0 비서 모드. 서버는 켠 프로젝트에만 싣는다. 꺼졌거나 옛 서버면 nil 이라 대화 화면은 지금 그대로다.
+    var secretary: ProjectSecretary? = nil
+}
+/// 0.3.0: 프로젝트의 비서 모드(서버 shared/types.ts ProjectSecretary). 켜면 대표 글은 비서가 받고, 총괄은 PM 이 되어 '팀 소식' 칸(Message.channel 'team')에 쓴다.
+struct ProjectSecretary: Codable, Sendable, Equatable {
+    var enabled: Bool = false
+    /// 비서가 쓰는 AI 도구(claude·codex·gemini). 서버 기본은 gemini.
+    var cli: String = "gemini"
+    /// 지금 비서. 아직 띄우지 않았으면 nil.
+    var memberId: String? = nil
+    /// PM(이 프로젝트의 총괄). '팀 소식' 칸에서 PM 에게 직접 말할 때(비상구) 이 id 를 받는 이로 싣는다.
+    var pmId: String? = nil
+}
+/// 0.3.0: 저장된 비서 모드 설정(서버 SecretaryModeSetting). 고른 적이 없으면 꺼짐·gemini.
+struct SecretaryModeSetting: Codable, Sendable, Equatable {
+    var enabled: Bool = false
+    var cli: String = "gemini"
+}
+extension SecretaryModeSetting {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ModelKey.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: ModelKey("enabled")) ?? false
+        cli = c.lenient(String.self, forKey: ModelKey("cli")) ?? "gemini"
+    }
+}
+/// GET·PUT /api/projects/:id/secretary 의 응답.
+struct SecretaryModeResult: Decodable, Sendable {
+    var mode: SecretaryModeSetting
+    var project: Project
+}
+/// PUT /api/projects/:id/secretary 몸. cli 를 빼면 저장된 값 그대로다.
+struct SecretaryModeRequest: Encodable, Sendable {
+    var enabled: Bool
+    var cli: String?
+    private enum CodingKeys: String, CodingKey { case enabled, cli }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(enabled, forKey: .enabled)
+        // 서버는 모르는 칸·null 을 거절한다(z.strictObject, cli 는 enum 이거나 없음).
+        try c.encodeIfPresent(cli, forKey: .cli)
+    }
+}
+extension Project {
+    /// 0.3.0: 켜진 비서 모드. 꺼졌거나 옛 서버면 nil 이다(화면은 이것 하나로 모드를 가른다).
+    var secretaryMode: ProjectSecretary? { secretary?.enabled == true ? secretary : nil }
+}
+extension ProjectSecretary {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ModelKey.self)
+        enabled = c.lenient(Bool.self, forKey: ModelKey("enabled")) ?? false
+        cli = c.lenient(String.self, forKey: ModelKey("cli")) ?? "gemini"
+        memberId = c.lenient(String.self, forKey: ModelKey("memberId"))
+        pmId = c.lenient(String.self, forKey: ModelKey("pmId"))
+    }
 }
 /// 0.2.13: AI 팀에 싣는 개인 도구(claude.ai 커넥터·MCP 서버를 띄우는 Claude 플러그인). 기본은 둘 다 끔.
 struct MemberTools: Codable, Sendable, Equatable {
@@ -70,6 +124,7 @@ extension Project {
         connection = try c.decodeIfPresent(ProjectConnection.self, forKey: ModelKey("connection")) ?? ProjectConnection()
         tidiedAt = try c.decodeIfPresent(String.self, forKey: ModelKey("tidiedAt"))
         memberTools = try? c.decodeIfPresent(MemberTools.self, forKey: ModelKey("memberTools"))
+        secretary = c.lenient(ProjectSecretary.self, forKey: ModelKey("secretary"))
     }
 }
 
@@ -318,6 +373,9 @@ struct Decision: Codable, Sendable, Identifiable, Equatable {
     var answerAttachments: [Attachment] = []
     /// 0.2.7: 다시 열린 카드의 직전 답 첨부(lastNote 와 같은 몫). 답 첨부 초안이 비었으면 이것으로 채운다.
     var lastAnswerAttachments: [Attachment] = []
+    /// 0.3.0: 누가 답했나. "secretary" 면 비서가 대표의 대화 글(answerSourceMessageId)을 근거로 답했다. 옛 서버·대표가 앱에서 답한 카드는 nil.
+    var answeredBy: String? = nil
+    var answerSourceMessageId: String? = nil
 }
 extension Decision {
     init(from decoder: Decoder) throws {
@@ -362,6 +420,8 @@ extension Decision {
         replacedBy = c.lenient(String.self, forKey: ModelKey("replacedBy"))
         answerAttachments = (try? c.lossyArray(Attachment.self, forKey: ModelKey("answerAttachments"))) ?? []
         lastAnswerAttachments = (try? c.lossyArray(Attachment.self, forKey: ModelKey("lastAnswerAttachments"))) ?? []
+        answeredBy = c.lenient(String.self, forKey: ModelKey("answeredBy"))
+        answerSourceMessageId = c.lenient(String.self, forKey: ModelKey("answerSourceMessageId"))
         localizeServerText()
     }
 }
@@ -369,6 +429,8 @@ extension Decision {
 extension Decision {
     /// 도구 승인 카드. 선택지는 허용(이번 한 번만)·거절 둘이고, 답은 기다리는 CLI 에 바로 간다.
     var isToolPermission: Bool { kind == "tool_permission" }
+    /// 0.3.0 비서 모드: 비서가 대표의 대화 글을 근거로 대신 답한 카드.
+    var answeredBySecretary: Bool { answeredBy == "secretary" }
 }
 
 struct Todo: Codable, Sendable, Identifiable, Equatable {
@@ -488,6 +550,13 @@ struct Message: Codable, Sendable, Identifiable, Equatable {
     var deliveryRevision: Int? = nil
     /// Z(0.2.6): 받은 팀장이 이 대표 글에 어떻게 하고 있는가(서버가 정한다). 옛 서버는 싣지 않는다.
     var reply: MessageReply? = nil
+    /// 0.3.0 비서 모드: "team" 이면 '팀 소식' 칸의 글(PM·팀장 글, 팀 운영 시스템 글). nil 이면 대표 대화의 글이다
+    /// (대표 글·비서 글·대표에게 하는 시스템 글, 그리고 모드가 꺼진 프로젝트의 모든 글). 옛 서버는 싣지 않는다.
+    var channel: String? = nil
+}
+extension Message {
+    /// 0.3.0: 팀 소식 칸의 글인가.
+    var isTeamChannel: Bool { channel == "team" }
 }
 extension Message {
     init(from decoder: Decoder) throws {
@@ -522,6 +591,7 @@ extension Message {
         deliveryRevision = try c.decodeIfPresent(Int.self, forKey: ModelKey("deliveryRevision"))
         // 모양이 어긋난 답 상태는 없는 것으로 읽는다(글 자체는 그대로 보인다).
         reply = try? c.decodeIfPresent(MessageReply.self, forKey: ModelKey("reply"))
+        channel = c.lenient(String.self, forKey: ModelKey("channel"))
     }
 }
 
@@ -956,6 +1026,9 @@ extension SafeStringEnum {
 enum MessageScope: Codable, Sendable, Equatable, Hashable {
     case project
     case member(memberId: String)
+    /// 0.3.0 비서 모드: 대표 대화(channel 없는 글)와 팀 소식(channel 'team'). 서버가 Project.secretary 를 실을 때만 쓴다(옛 서버는 400).
+    case owner
+    case team
     case unknown(String)
 
     private enum CodingKeys: String, CodingKey { case kind, memberId }
@@ -964,6 +1037,8 @@ enum MessageScope: Codable, Sendable, Equatable, Hashable {
         switch try c.decodeIfPresent(String.self, forKey: .kind) {
         case "project": self = .project
         case "member": self = .member(memberId: try c.decode(String.self, forKey: .memberId))
+        case "owner": self = .owner
+        case "team": self = .team
         case let kind: self = .unknown(kind ?? "unknown")
         }
     }
@@ -974,6 +1049,8 @@ enum MessageScope: Codable, Sendable, Equatable, Hashable {
         case .member(let id):
             try c.encode("member", forKey: .kind)
             try c.encode(id, forKey: .memberId)
+        case .owner: try c.encode("owner", forKey: .kind)
+        case .team: try c.encode("team", forKey: .kind)
         case .unknown(let kind): try c.encode(kind, forKey: .kind)
         }
     }

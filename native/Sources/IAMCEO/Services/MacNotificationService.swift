@@ -92,7 +92,8 @@ struct MacNotificationTracker {
         let id = key(project, message.id)
         guard !reports.contains(id) else { return nil }
         rememberReport(id); sawMessage(project, at: message.at)
-        guard !message.mine, ["완료", "막힘"].contains(message.kind) else { return nil }
+        // 0.3.0 비서 모드: 팀 소식 칸의 글(PM·팀장의 보고)은 알리지 않는다. 대표에게 갈 일은 비서가 대표 대화로 전한다(서버 푸시도 같다).
+        guard !message.mine, !message.isTeamChannel, ["완료", "막힘"].contains(message.kind) else { return nil }
         return MacNotificationEvent(kind: message.kind == "완료" ? "report_complete" : "report_blocked", sourceID: message.id,
                                     target: .chat(projectId: project, memberId: message.memberId, messageId: message.id))
     }
@@ -418,7 +419,8 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         guard let store, let router else { return false }
         let frontmost = NSApp.isActive && NSApp.keyWindow?.identifier?.rawValue == "IAMCEO.MainWindow"
             && NSApp.keyWindow?.attachedSheet == nil && !router.showSettings
-        let chatTarget: String? = router.chatTarget ?? store.members.first(where: { ["conductor", "root"].contains($0.kind) })?.id
+        // 받는 이 없음 = 기본 칸의 직원(총괄, 0.3.0 비서 모드면 비서). 그 직원의 글 알림은 기본 칸을 보는 동안 띄우지 않는다.
+        let chatTarget: String? = router.chatTarget ?? store.frontMember?.id
         return MacNotificationPolicy.isVisible(target, frontmost: frontmost, projectID: store.selectedProjectID,
                                                 destination: router.destination, decisionID: router.decisionID,
                                                 memberID: router.memberID ?? router.terminalMemberID, chatTarget: chatTarget)

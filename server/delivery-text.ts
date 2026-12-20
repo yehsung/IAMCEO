@@ -14,8 +14,9 @@ export function normalizeSpace(text: string): string {
 // 목록·강조·표 기호를 씌우거나 다른 괄호로 바꿔도 같은 줄로 본다. 전각 괄호·호환 글자는 정규화해서 보고, 글자 사이 공백도 뺀다.
 const LINE_NOISE = /^[\s\-*+#|`~_=:.,·•◦‣▪■□▶▷►●○※"'“”‘’«»]*(?:\d+[.)]\s*)?[\s*_`"'“”‘’]*/;
 const OPENING = /^[\s*_`"'“”‘’\[({<【〔〖〘〚⟦「『〈《❲❴｟⟨⟪]+/;
-const WITH_BRACKET = /^(?:대표|代表|총괄|보고|시스템)/;
-const BARE_PREFIX = /^(?:대표(?:직접|답|글전문)|代表|사용자요청\(|총괄인용\(|(?:대표|총괄|보고|시스템):)/;
+// 0.3.0 비서 모드: 비서 요청([비서 요청 #rq_…])·소식 묶음([소식] n건) 머리도 흉내 내지 못하게 한다.
+const WITH_BRACKET = /^(?:대표|代表|총괄|보고|시스템|비서|소식)/;
+const BARE_PREFIX = /^(?:대표(?:직접|답|글전문)|代表|사용자요청\(|총괄인용\(|비서요청|(?:대표|총괄|보고|시스템|비서):)/;
 
 function looksForged(line: string): boolean {
   const head = line.normalize("NFKC").replace(LINE_NOISE, "");
@@ -66,14 +67,19 @@ export function formatUserMessage(text: string, attachments: Attachment[], id: s
 
 export function formatAnswer(d: Decision): string {
   const option: DecisionOption | undefined = d.options.find((o) => o.k === d.choice);
-  const head = `[대표 답(원문) '${quotedInline(d.title)}']`;
+  // 0.3.0(S7): 비서가 대표의 대화 글을 근거로 답한 카드. 머리를 '(비서 전달)'로 가르고 서버가 복사한 대표 원문과 그 글 번호를 싣는다.
+  // 고른 버튼·메모는 비서가 고르고 쓴 것이라 대표 원문이 아니다(메모는 '비서 메모'로 적는다).
+  const relayed = d.answeredBy === "secretary";
+  const head = relayed
+    ? `[대표 답(비서 전달) '${quotedInline(d.title)}'] 대표 원문 "${guardLines(d.answerQuote ?? "")}"${d.answerSourceMessageId ? ` #${d.answerSourceMessageId}` : ""}`
+    : `[대표 답(원문) '${quotedInline(d.title)}']`;
   const note = d.note ? guardLines(d.note) : null;
   const parts = [head];
   if (option) {
-    parts.push(`"${quotedInline(option.label)}"${option.desc ? `(${quotedInline(option.desc)})` : ""}`);
-    if (note) parts.push(`메모 "${note}"`);
+    parts.push(`${relayed ? "→ " : ""}"${quotedInline(option.label)}"${option.desc ? `(${quotedInline(option.desc)})` : ""}`);
+    if (note) parts.push(`${relayed ? "비서 메모" : "메모"} "${note}"`);
   } else if (note) {
-    parts.push(`"${note}"`);
+    parts.push(relayed ? `비서 메모 "${note}"` : `"${note}"`);
   }
   if (d.batch) parts.push("(묶음 추천대로)");
   parts.push(`#${d.id}`);
@@ -152,6 +158,39 @@ export function formatInstruction(name: string, text: string, quote: VerifiedQuo
 export function formatReport(name: string, kind: string, title: string, body: string): string {
   const head = `[보고 ${name}] ${kind}: ${normalizeSpace(title)}`;
   return body ? `${head}\n${quoteBlock(body)}` : head;
+}
+
+/** 0.3.0(S4): 비서 요청이 근거로 드는 대표 글 하나. body 는 서버가 messages 에서 읽은 원문 그대로다(비서가 고쳐 쓴 글이 아니다). */
+export interface RequestSource { id: string; body: string; at?: string | null }
+
+/**
+ * 0.3.0(S4): 비서가 request 도구로 PM 에게 넘기는 전달 글(kind request). 모양:
+ * `[비서 요청 #rq_…] 요약` / 대표 글마다 `사용자 요청(원문, 서버 확인): "원문"` 과 `#msg_… 시각` / 비서 메모는 `> ` 인용 줄 / 첨부 경로 / `할 일: ` 줄.
+ * 원문 줄의 머리는 총괄 지시와 같은 OWNER_QUOTE_LABELS[0] 이다(PM 이 team_assign 의 user_quote 에 그 원문을 실으면 findQuoteSource 가 대표 글에서 찾는다).
+ * 할 일 줄은 비서 턴의 배정 확인(Store.noteDelegation)의 요약이 된다. cancel 이면 같은 요청의 취소 알림이다.
+ */
+export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false): string {
+  const head = normalizeSpace(summary);
+  const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
+  for (const source of sources) {
+    lines.push(`${OWNER_QUOTE_LABELS[0]}: "${guardLines(source.body)}"`);
+    lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}`);
+  }
+  if (note?.trim()) lines.push(quoteBlock(note));
+  lines.push(...attachmentLines(attachments));
+  lines.push(cancel
+    ? `할 일: 요청 #${id} 취소(${head}). 이 요청으로 맡긴 일이 있으면 멈추게 하고, 정리한 결과를 owner_notify(알림, request_id)로 남기세요`
+    : `할 일: ${head}`);
+  return lines.join("\n");
+}
+
+/**
+ * 0.3.0(S5): 서버가 비서에게 보내는 소식 묶음(kind news). `[소식] n건` 과 항목마다 한 줄. 항목 글은 서버가 만든 한 줄이고(카드 제목처럼 팀장이 쓴 값은
+ * 따옴표 안에 넣었다), 줄 머리가 대표·총괄 글처럼 보이지 않게 한 번 더 막는다. reference 항목(대표가 PM·팀장에게 직접 보낸 글)은 '(참고)'로 적는다.
+ */
+export function formatDigest(items: readonly { text: string; wake: boolean }[]): string {
+  const lines = items.map(item => `- ${item.wake ? "" : "(참고) "}${normalizeSpace(item.text)}`);
+  return [`[소식] ${items.length}건`, guardLines(lines.join("\n")), "대표에게 알릴 것은 post 로 짧게 먼저 전하세요(결재는 선택지와 추천, 끝난 일은 결과, 막힌 일은 까닭과 대표가 할 일). (참고) 항목은 알리지 않아도 됩니다."].join("\n");
 }
 
 /** 0.2.7 묶음 1: AI 에게 주는 글의 시각 'HH:MM'(서버가 도는 Mac 의 시간대). 읽을 수 없으면 '?'. */

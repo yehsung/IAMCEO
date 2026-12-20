@@ -27,6 +27,8 @@ enum ServerTextCatalog {
         case "chat.owner_delivery_behind.title": return String(localized: "server.text.chat.owner_delivery_behind.title", defaultValue: "전달 대기")
         case "chat.owner_instruction_late": return String(localized: "server.text.chat.owner_instruction_late", defaultValue: "{name}에게 넘긴 대표 요청(총괄 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.")
         case "chat.owner_instruction_late.title": return String(localized: "server.text.chat.owner_instruction_late.title", defaultValue: "대표 전달 지연")
+        case "chat.owner_request_late": return String(localized: "server.text.chat.owner_request_late", defaultValue: "{name}에게 넘긴 대표 요청(비서 요청)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.")
+        case "chat.owner_request_late.title": return String(localized: "server.text.chat.owner_request_late.title", defaultValue: "대표 전달 지연")
         case "chat.owner_todo_done_late": return String(localized: "server.text.chat.owner_todo_done_late", defaultValue: "{name}에게 보낸 할 일 완료 소식이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.")
         case "chat.owner_todo_done_late.title": return String(localized: "server.text.chat.owner_todo_done_late.title", defaultValue: "대표 전달 지연")
         case "chat.owner_delivery_background": return String(localized: "server.text.chat.owner_delivery_background", defaultValue: "{name:이} 턴은 끝냈지만 Codex가 띄운 백그라운드 프로그램({count}개)이 남아 있어 {what:이} 들어가지 못합니다. {name}의 터미널에서 /ps 로 보고 /stop 으로 닫으면 들어갑니다.")
@@ -35,6 +37,12 @@ enum ServerTextCatalog {
         case "chat.compact_unconfirmed.title": return String(localized: "server.text.chat.compact_unconfirmed.title", defaultValue: "압축 확인 필요")
         case "chat.assigned": return String(localized: "server.text.chat.assigned", defaultValue: "총괄이 {name}에게 맡겼습니다: {summary}")
         case "chat.assigned_queued": return String(localized: "server.text.chat.assigned_queued", defaultValue: "총괄이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)")
+        case "chat.request_handed": return String(localized: "server.text.chat.request_handed", defaultValue: "비서가 {name}에게 요청을 넘겼습니다: {summary}")
+        case "chat.request_handed_queued": return String(localized: "server.text.chat.request_handed_queued", defaultValue: "비서가 {name}에게 요청을 넘겼습니다: {summary} (앞 일 끝나면 시작)")
+        case "chat.request_record": return String(localized: "server.text.chat.request_record", defaultValue: "요청 #{id}: {summary}")
+        case "chat.request_record.title": return String(localized: "server.text.chat.request_record.title", defaultValue: "비서 요청")
+        case "chat.request_cancel_record": return String(localized: "server.text.chat.request_cancel_record", defaultValue: "요청 #{id} 취소: {summary}")
+        case "chat.request_cancel_record.title": return String(localized: "server.text.chat.request_cancel_record.title", defaultValue: "비서 요청 취소")
         case "chat.api_resume_failed": return String(localized: "server.text.chat.api_resume_failed", defaultValue: "{name}의 인터넷 연결 복구 후 이어가기가 3회 실패했습니다. 터미널을 확인해 주세요.")
         case "chat.api_outage": return String(localized: "server.text.chat.api_outage", defaultValue: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어 갑니다.")
         case "chat.api_recovered": return String(localized: "server.text.chat.api_recovered", defaultValue: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.")
@@ -139,6 +147,7 @@ enum ServerTextCatalog {
         case "why.codex_log_unreadable": return String(localized: "server.text.why.codex_log_unreadable", defaultValue: "Codex 세션 기록을 끝까지 읽지 못했습니다")
         case "activity.claude_background_left": return String(localized: "server.text.activity.claude_background_left", defaultValue: "턴은 끝났습니다. Claude가 띄운 뒤 작업(워크플로·백그라운드 에이전트·셸 등)이 아직 돌고 있어 쉬는 중으로 둡니다. 그동안 온 전달은 바로 넣고, 잠재우기·CLI 바꾸기·설정 적용·문맥 압축은 그 작업이 끝난 뒤에 합니다. 작업이 끝나면 Claude가 그 알림을 받아 스스로 이어 갑니다")
         case "activity.start_retry": return String(localized: "server.text.activity.start_retry", defaultValue: "띄운 뒤 60초 넘게 준비를 알리지 않아 같은 대화로 한 번 다시 열었습니다")
+        case "activity.secretary_sleep_failed": return String(localized: "server.text.activity.secretary_sleep_failed", defaultValue: "비서 모드를 껐지만 비서를 잠재우지 못했습니다: {error}. 대표 글은 이제 총괄이 받습니다. 팀 화면에서 잠재워 주세요")
         case "todo.disk_low.title": return String(localized: "server.text.todo.disk_low.title", defaultValue: "서버 Mac 저장 공간이 {free} 남았습니다")
         case "todo.disk_critical.title": return String(localized: "server.text.todo.disk_critical.title", defaultValue: "서버 Mac 저장 공간이 {free}뿐입니다 · 곧 팀장들이 멈출 수 있습니다")
         case "todo.disk_low.detail": return String(localized: "server.text.todo.disk_low.detail", defaultValue: "저장 공간이 가득 차면 실행 엔진이 터미널 상태를 저장하지 못해 모든 팀장이 멈추고, 대화와 자료도 저장하지 못합니다. 시스템 설정 > 일반 > 저장 공간에서 큰 파일·캐시·안 쓰는 빌드 산출물을 지워 주세요. 남은 공간이 {recovered}를 넘으면 이 할 일은 저절로 닫힙니다.")
@@ -215,6 +224,7 @@ enum ServerTextCatalog {
         case "word.owner_message": return String(localized: "server.text.word.owner_message", defaultValue: "대표 메시지")
         case "word.owner_todo_done": return String(localized: "server.text.word.owner_todo_done", defaultValue: "할 일 완료 소식")
         case "word.owner_instruction": return String(localized: "server.text.word.owner_instruction", defaultValue: "대표 요청을 옮긴 총괄 지시")
+        case "word.owner_request": return String(localized: "server.text.word.owner_request", defaultValue: "비서가 넘긴 대표 요청")
         default: return nil
         }
     }

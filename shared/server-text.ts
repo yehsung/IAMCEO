@@ -62,6 +62,9 @@ export const SERVER_TEXTS = {
   // 대표 원문을 실은 총괄 지시·할 일 완료 소식이 진짜로 막혔을 때(막힘·푸시). 결재 답·대표 메시지는 위의 예전 글 그대로다.
   "chat.owner_instruction_late": { ko: "{name}에게 넘긴 대표 요청(총괄 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The lead's instruction carrying your request to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
   "chat.owner_instruction_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  // 0.3.0 비서 모드: 비서가 PM 에게 넘긴 대표 요청(kind request)이 30분 넘게 들어가지 않았다.
+  "chat.owner_request_late": { ko: "{name}에게 넘긴 대표 요청(비서 요청)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The request the assistant passed to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_request_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
   "chat.owner_todo_done_late": { ko: "{name}에게 보낸 할 일 완료 소식이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "Your to-do completion for {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
   "chat.owner_todo_done_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
   // 0.2.7 배포 전 확인(real-cli P2): 대표의 일이 Codex 가 남긴 백그라운드 프로그램 뒤에서 30분 넘게 기다린다. 스스로 풀리지 않으므로 막힘·푸시다.
@@ -72,6 +75,14 @@ export const SERVER_TEXTS = {
   "chat.compact_unconfirmed.title": { ko: "압축 확인 필요", en: "Compaction needs a check" },
   "chat.assigned": { ko: "총괄이 {name}에게 맡겼습니다: {summary}", en: "The lead handed {name} a task: {summary}" },
   "chat.assigned_queued": { ko: "총괄이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)", en: "The lead handed {name} a task: {summary} (starts after the current work)" },
+  // 0.3.0 비서 모드: 비서가 대표 글을 request 도구로 PM 에게 넘긴 턴의 확인 글(대표 대화). 맡김 = 답함이다.
+  "chat.request_handed": { ko: "비서가 {name}에게 요청을 넘겼습니다: {summary}", en: "The assistant passed your request to {name}: {summary}" },
+  "chat.request_handed_queued": { ko: "비서가 {name}에게 요청을 넘겼습니다: {summary} (앞 일 끝나면 시작)", en: "The assistant passed your request to {name}: {summary} (starts after the current work)" },
+  // 0.3.0 비서 모드: 팀 소식 칸의 요청 기록 글(쓴 이는 비서). 요청 추적판(GET /api/projects/:id/requests)의 한 줄과 같은 번호다.
+  "chat.request_record": { ko: "요청 #{id}: {summary}", en: "Request #{id}: {summary}" },
+  "chat.request_record.title": { ko: "비서 요청", en: "Assistant request" },
+  "chat.request_cancel_record": { ko: "요청 #{id} 취소: {summary}", en: "Request #{id} canceled: {summary}" },
+  "chat.request_cancel_record.title": { ko: "비서 요청 취소", en: "Assistant request canceled" },
   "chat.api_resume_failed": { ko: "{name}의 인터넷 연결 복구 후 이어가기가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
   "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어 갑니다.", en: "The internet connection is unstable, so {count} staff stopped. They continue automatically when it is back." },
   "chat.api_recovered": { ko: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.", en: "The internet connection is back, and {count} staff continue working." },
@@ -195,6 +206,8 @@ export const SERVER_TEXTS = {
   // Claude 가 자기 근거(세션 기록의 턴 끝·훅)로 끝낸 턴인데 실행 엔진은 working 을 알린다(CoreRunner.claudeQuiet, server/runner/claude-turn.ts).
   "activity.claude_background_left": { ko: "턴은 끝났습니다. Claude가 띄운 뒤 작업(워크플로·백그라운드 에이전트·셸 등)이 아직 돌고 있어 쉬는 중으로 둡니다. 그동안 온 전달은 바로 넣고, 잠재우기·CLI 바꾸기·설정 적용·문맥 압축은 그 작업이 끝난 뒤에 합니다. 작업이 끝나면 Claude가 그 알림을 받아 스스로 이어 갑니다", en: "The turn ended. Background work that Claude started (workflows, background agents, shells and so on) is still running, so it shows as idle. New deliveries go in right away; sleep, CLI switch, settings changes and context compaction wait until that work ends. When it ends, Claude gets notified and continues on its own" },
   "activity.start_retry": { ko: "띄운 뒤 60초 넘게 준비를 알리지 않아 같은 대화로 한 번 다시 열었습니다", en: "It hadn't reported ready for over 60 seconds after starting, so the same conversation was reopened once" },
+  // 0.3.0 비서 모드: 모드를 껐는데 비서를 잠재우지 못했다(대표 글은 이미 총괄이 받는다). 팀 화면에서 잠재우면 된다.
+  "activity.secretary_sleep_failed": { ko: "비서 모드를 껐지만 비서를 잠재우지 못했습니다: {error}. 대표 글은 이제 총괄이 받습니다. 팀 화면에서 잠재워 주세요", en: "Assistant mode is off, but the assistant couldn't be put to sleep: {error}. The lead now gets your messages. Put it to sleep from the Team screen" },
   "todo.disk_low.title": { ko: "서버 Mac 저장 공간이 {free} 남았습니다", en: "Only {free} free on the server Mac" },
   "todo.disk_critical.title": { ko: "서버 Mac 저장 공간이 {free}뿐입니다 · 곧 팀장들이 멈출 수 있습니다", en: "Only {free} free on the server Mac · staff may stop soon" },
   "todo.disk_low.detail": { ko: "저장 공간이 가득 차면 실행 엔진이 터미널 상태를 저장하지 못해 모든 팀장이 멈추고, 대화와 자료도 저장하지 못합니다. 시스템 설정 > 일반 > 저장 공간에서 큰 파일·캐시·안 쓰는 빌드 산출물을 지워 주세요. 남은 공간이 {recovered}를 넘으면 이 할 일은 저절로 닫힙니다.", en: "When the disk fills up, the engine can't save terminal state, so every staff member stops, and messages and files can't be saved. Free up large files, caches and unused build output in System Settings > General > Storage. This to-do closes by itself once more than {recovered} is free." },
@@ -283,6 +296,7 @@ export const SERVER_TEXTS = {
   "word.owner_message": { ko: "대표 메시지", en: "your message" },
   "word.owner_todo_done": { ko: "할 일 완료 소식", en: "your to-do completion" },
   "word.owner_instruction": { ko: "대표 요청을 옮긴 총괄 지시", en: "the lead's instruction with your request" },
+  "word.owner_request": { ko: "비서가 넘긴 대표 요청", en: "your request from the assistant" },
 
   // ---- 서버의 Mac 스크립트 알림(osascript) 전용. 앱 표에는 넣지 않는다 ----
   "notice.api_usage.title": { ko: "API 연결·사용 한도", en: "Internet connection · usage limit" },

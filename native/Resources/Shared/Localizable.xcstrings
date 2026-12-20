@@ -23523,6 +23523,204 @@
         }
       }
     },
+    "비서" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant"
+          }
+        }
+      }
+    },
+    "팀 소식" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team news"
+          }
+        }
+      }
+    },
+    "PM에게 직접 말하기" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk to the PM directly"
+          }
+        }
+      }
+    },
+    "PM에게 쓰던 글" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draft to the PM"
+          }
+        }
+      }
+    },
+    "비서를 거치지 않고 PM에게 바로 보냅니다" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends straight to the PM, without the assistant"
+          }
+        }
+      }
+    },
+    "PM과 팀장이 남긴 소식" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "News from the PM and staff"
+          }
+        }
+      }
+    },
+    "PM과 팀장이 남긴 소식이 여기에 모입니다." : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "News from the PM and staff gathers here."
+          }
+        }
+      }
+    },
+    "비서를 띄우는 중입니다" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting the assistant"
+          }
+        }
+      }
+    },
+    "비서와 나누는 대화" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your conversation with the assistant"
+          }
+        }
+      }
+    },
+    "비서가 꺼져 있어 지금은 보낼 수 없습니다 · 쓰던 글은 남아 있습니다" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant is off, so you can't send right now · your draft is kept"
+          }
+        }
+      }
+    },
+    "비서가 대표님 말로 답함" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered by the assistant from your words"
+          }
+        }
+      }
+    },
+    "비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant answered this decision based on what you said in the chat"
+          }
+        }
+      }
+    },
+    "비서 모드" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant mode"
+          }
+        }
+      }
+    },
+    "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 글은 대화의 '팀 소식' 칸에 모입니다." : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, the assistant takes what you say and answers right away, and hands the work to the PM (the current lead). Posts from the PM and staff gather under 'Team news' in the chat."
+          }
+        }
+      }
+    },
+    "비서 모드 켜기" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on assistant mode"
+          }
+        }
+      }
+    },
+    "저장하면 비서를 띄우고, 총괄은 쉬는 때 PM으로 다시 엽니다" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving starts the assistant, and the lead reopens as the PM when it is idle"
+          }
+        }
+      }
+    },
+    "비서가 쓸 AI" : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI for the assistant"
+          }
+        }
+      }
+    },
+    "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요." : {
+      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name and folder were saved, but assistant mode was not changed. Please save again in a moment."
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -23880,6 +24078,40 @@
         }
       }
     },
+    "server.text.chat.owner_request_late" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The request the assistant passed to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}에게 넘긴 대표 요청(비서 요청)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요."
+          }
+        }
+      }
+    },
+    "server.text.chat.owner_request_late.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery delayed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표 전달 지연"
+          }
+        }
+      }
+    },
     "server.text.chat.owner_todo_done_late" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -24012,6 +24244,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "총괄이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_handed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant passed your request to {name}: {summary}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서가 {name}에게 요청을 넘겼습니다: {summary}"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_handed_queued" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant passed your request to {name}: {summary} (starts after the current work)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서가 {name}에게 요청을 넘겼습니다: {summary} (앞 일 끝나면 시작)"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_record" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request #{id}: {summary}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청 #{id}: {summary}"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_record.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant request"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 요청"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_cancel_record" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request #{id} canceled: {summary}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청 #{id} 취소: {summary}"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_cancel_record.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant request canceled"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 요청 취소"
           }
         }
       }
@@ -25784,6 +26118,23 @@
         }
       }
     },
+    "server.text.activity.secretary_sleep_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant mode is off, but the assistant couldn't be put to sleep: {error}. The lead now gets your messages. Put it to sleep from the Team screen"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 모드를 껐지만 비서를 잠재우지 못했습니다: {error}. 대표 글은 이제 총괄이 받습니다. 팀 화면에서 잠재워 주세요"
+          }
+        }
+      }
+    },
     "server.text.todo.disk_low.title" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -27072,6 +27423,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "대표 요청을 옮긴 총괄 지시"
+          }
+        }
+      }
+    },
+    "server.text.word.owner_request" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "your request from the assistant"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서가 넘긴 대표 요청"
           }
         }
       }

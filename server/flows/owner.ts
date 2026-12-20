@@ -13,6 +13,8 @@ import { josa } from "../roles.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
+import type { RelayedAnswer } from "./secretary.ts";
+import { clipLine, noteDigest, secretaryBook } from "../secretary-book.ts";
 import { textRef } from "../../shared/server-text.ts";
 
 /** 대표 쪽 흐름이 Orchestrator 에서 받는 것: 원본 저장(store), 전달 의도와 펌프, 그리고 총괄 띄우기 같은 세션 수명의 입구. */
@@ -31,6 +33,10 @@ export interface OwnerFlowPort {
   /** 총괄을 명부에 올리고 띄우기 시작한다. retainOnFailure: 띄우지 못해도 명부에 남겨 대표의 글을 붙잡아 둔다. */
   beginConductor(project: Project, retainOnFailure: boolean): { member: Member; ready: Promise<void> };
   ensureConductor(projectId: string): Promise<Member>;
+  /** 0.3.0: 비서를 명부에 올리고 띄우기 시작한다(beginConductor 와 같은 모양). 없으면(옛 포트) 비서 모드에서도 총괄을 띄운다. */
+  beginSecretary?(project: Project, retainOnFailure: boolean): { member: Member; ready: Promise<void> };
+  /** 0.3.0: 비서를 찾거나 띄운다(잠든 비서는 깨운다). */
+  ensureSecretary?(projectId: string): Promise<Member>;
   /** 실행을 켠 프로젝트: 멈춘 글을 총괄에게 넘기고 모든 직원의 전달을 민다. */
   enableProject(projectId: string): Promise<void>;
   /** 실행기 연결만 다시 본다(화면 요청용). */
@@ -62,12 +68,22 @@ export class OwnerFlows {
     this.store = port.store;
   }
 
-  /** 받을 사람이 없어 멈춘 대표의 말·답·완료를 총괄에게 넘긴다. */
+  /**
+   * 받을 사람이 없어 멈춘 대표의 말·답·완료를 넘긴다. 대표 글은 대표 쪽(0.3.0 비서 모드면 비서), 결재 답·할 일 완료는 팀 쪽(총괄, 비서 모드의 PM)이다.
+   * 비서 모드가 꺼진 프로젝트는 예전처럼 셋 다 총괄에게 간다.
+   */
   async adoptOrphans(projectId: string): Promise<void> {
     if (this.orphanMessages(projectId).length + this.orphanAnswers(projectId).length + this.orphanTodos(projectId).length === 0) return;
+    const secretaryMode = this.store.secretaryModeOn(projectId) && !!this.port.beginSecretary;
+    if (secretaryMode) {
+      // 0.3.0: 대표 글(비서 쪽)을 먼저, 따로 넘긴다. 비서를 띄우지 못해도 던지지 않으므로 결재 답·할 일 완료(PM 쪽) 넘기기와
+      // 30초 점검의 다른 프로젝트를 막지 않는다. PM 쪽은 모드가 꺼진 프로젝트의 총괄과 같다(총괄을 띄우지 못하면 예전처럼 던진다).
+      this.adoptOrphanMessagesBySecretary(projectId);
+      if (this.orphanAnswers(projectId).length + this.orphanTodos(projectId).length === 0) return;
+    }
     const conductor = await this.port.ensureConductor(projectId);
     // 기다리는 사이 겹친 호출이 이미 넘겼을 수 있다. 여기부터 줄 세우기까지 await 가 없어야 두 번 넘기지 않는다.
-    const messages = this.orphanMessages(projectId);
+    const messages = secretaryMode ? [] : this.orphanMessages(projectId);
     const answers = this.orphanAnswers(projectId);
     const todos = this.orphanTodos(projectId);
     for (const message of messages) {
@@ -85,6 +101,96 @@ export class OwnerFlows {
       this.store.enqueue({ projectId, memberId: conductor.id, kind: "todo_done", text: this.todoDoneText(t, conductor), refType: "todo", refId: t.id });
       this.store.setTodoNoticePending(t.id, false);
     }
+  }
+
+  /**
+   * 0.3.0(S2): 비서 모드의 고아 대표 글을 비서에게 넘긴다(한 거래, 기다리지 않는다). 잠든 비서는 펌프가 같은 세션으로 깨운다.
+   * 비서가 없으면 대표 글을 보낼 때(sendUserMessage)와 같이 띄우기 시작하되 못 띄워도 명부에 남긴다(retainOnFailure): 글은 그 비서 앞에 보류되고
+   * 다시 열기는 펌프가 간격을 두고 되풀이한다. 예전에는 ensureSecretary 로 띄우다 실패하면 비서를 지우고 던져서, 30초 점검이 틱마다 비서를 새로
+   * 만들었다 지우고 뒤 차례 프로젝트(모드가 꺼진 프로젝트 포함)를 건너뛰었다. 여기서는 어떤 실패도 던지지 않고 로그만 남긴다.
+   */
+  private adoptOrphanMessagesBySecretary(projectId: string): void {
+    let booting: Promise<void> | null = null;
+    let secretaryId: string | null = null;
+    try {
+      const project = this.store.requireProject(projectId);
+      this.port.requireActive(project);
+      this.store.transaction(() => {
+        const messages = this.orphanMessages(projectId);
+        if (!messages.length) return;
+        let secretary = this.store.getSecretary(projectId);
+        if (!secretary) {
+          const spawn = this.port.beginSecretary!(project, true);
+          secretary = spawn.member;
+          booting = spawn.ready;
+        }
+        secretaryId = secretary.id;
+        for (const message of messages) {
+          this.store.enqueue({ projectId, memberId: secretary.id, kind: "user_message",
+            text: formatUserMessage(message.body, this.attachmentsFor(secretary, message.attachments), message.id, false) + this.messageContext(message), refType: "message", refId: message.id });
+        }
+      });
+    } catch (e) {
+      console.warn(`${projectId} 멈춘 대표 글을 비서에게 넘기지 못했습니다:`, (e as Error).message);
+      return;
+    }
+    if (booting) void (booting as Promise<void>).catch(e => console.warn(`${projectId} 멈춘 대표 글을 받을 비서를 띄우지 못했습니다:`, (e as Error).message));
+    if (secretaryId) void this.port.pump(secretaryId).catch(e => console.warn(`${projectId} 비서 전달 펌프 실패:`, (e as Error).message));
+  }
+
+  /**
+   * 0.3.0: 비서 모드를 껐다. 비서 앞에 남은 것(아직 넣지 않은 것)을 총괄에게 옮긴다(같은 트랜잭션). 대표 글은 총괄에게 가는 대표 글로,
+   * 결재 답·할 일 완료는 총괄의 폴더로 첨부를 이은 같은 글로 다시 만든다. 비서만 읽을 글(지금 상황·소식·시스템 글)은 버린다.
+   * 총괄이 없으면 옮기지 않고 대표 글만 받는 이 없는 글(고아)로 남긴다: 30초 점검(retryOrphans)이 총괄을 띄워 넘긴다. 새로 넣은 전달을 돌려준다.
+   */
+  handOverFromSecretary(projectId: string, secretaryId: string): Delivery[] {
+    return this.store.transaction(() => {
+      const lead = this.store.getConductor(projectId);
+      return this.store.reassignPending(secretaryId, (d): NewDelivery | null => {
+        if (!lead) return null;
+        if (d.kind === "user_message" && d.refType === "message" && d.refId) {
+          const message = this.store.getMessage(d.refId);
+          if (!message || message.projectId !== projectId) return null;
+          return { projectId, memberId: lead.id, kind: "user_message", text: formatUserMessage(message.body, this.attachmentsFor(lead, message.attachments), message.id, false) + this.messageContext(message), refType: "message", refId: message.id };
+        }
+        if (d.kind === "answer" && d.refType === "decision" && d.refId) {
+          const decision = this.store.getDecision(d.refId);
+          return decision ? { projectId, memberId: lead.id, kind: "answer", text: this.answerText(decision, lead), refType: "decision", refId: decision.id } : null;
+        }
+        if (d.kind === "todo_done" && d.refType === "todo" && d.refId) {
+          const todo = this.store.getTodo(d.refId);
+          return todo ? { projectId, memberId: lead.id, kind: "todo_done", text: this.todoDoneText(todo, lead), refType: "todo", refId: todo.id, wake: d.wake } : null;
+        }
+        return null;
+      });
+    });
+  }
+
+  /**
+   * 0.3.0: 비서 모드를 끄며 비서를 잠재웠다. 비서가 받아 처리하던(그 턴이 끊긴) 대표 글과, 넣는 중이라 handOverFromSecretary 가 옮기지 못한 대표 글을
+   * 총괄에게 다시 넣는다(같은 글 모양). 대표 글이 사라지지 않게 한다. 비서가 이미 요청으로 넘긴 글(PM 이 받았다)과 총괄에게 이미 간 글은 건너뛴다.
+   * 비서 앞에 남은 넣는 중의 전달은 지우지 않는다(전달 확인이 끝나야 정리된다). 총괄이 없으면 넣지 않는다. 새로 넣은 전달을 돌려준다.
+   */
+  handOverInFlight(projectId: string, messageIds: readonly string[]): Delivery[] {
+    if (!messageIds.length) return [];
+    return this.store.transaction(() => {
+      const lead = this.store.getConductor(projectId);
+      if (!lead) {
+        console.warn(`${projectId} 비서가 받던 대표 글 ${messageIds.length}건을 넘길 총괄이 없습니다`);
+        return [];
+      }
+      const book = secretaryBook(this.store);
+      const moved: Delivery[] = [];
+      for (const id of new Set(messageIds)) {
+        const message = this.store.getMessage(id);
+        if (!message || message.projectId !== projectId || !message.mine) continue;
+        if (book.requestIdContaining(projectId, id)) continue;
+        if (this.store.listDeliveriesByRef("message", id, projectId).some(d => d.memberId === lead.id && d.kind === "user_message")) continue;
+        moved.push(this.store.enqueue({ projectId, memberId: lead.id, kind: "user_message",
+          text: formatUserMessage(message.body, this.attachmentsFor(lead, message.attachments), message.id, false) + this.messageContext(message), refType: "message", refId: message.id }));
+      }
+      return moved;
+    });
   }
 
   /** 실행이 켜진 프로젝트에서 총괄을 못 띄워 멈춘 말이 있으면 다시 시도한다. 실행기가 돌아오면 저절로 풀린다. */
@@ -112,7 +218,8 @@ export class OwnerFlows {
       if (!project.runnerEnabled) continue;
       this.repairSourceIntents(project.id);
       if (this.store.getConductor(project.id)) {
-        await this.adoptOrphans(project.id);
+        // 한 프로젝트의 실패(총괄·비서를 띄우지 못함)가 뒤 차례 프로젝트의 복구·넘기기를 막지 않게 프로젝트마다 잡는다(총괄이 없을 때의 enableProject 와 같다).
+        await this.adoptOrphans(project.id).catch((e) => console.warn(`${project.name} 멈춘 글 넘기기 재시도 실패:`, (e as Error).message));
         for (const id of new Set(this.store.listUndelivered(project.id).map(d => d.memberId))) void this.port.pump(id);
         continue;
       }
@@ -167,15 +274,20 @@ export class OwnerFlows {
     this.port.requireActive(project);
     if (req.contextFileId && this.store.getFile(req.contextFileId)?.projectId !== projectId) throw new ApiError(400, "이 프로젝트의 자료가 아닙니다", "file_other_project");
     const attachments = (req.attachmentIds ?? []).map(id => this.store.getAttachment(id)).filter((a): a is Attachment => a !== null);
-    const target = req.targetMemberId ? this.store.requireMember(req.targetMemberId) : null;
-    if (target && target.projectId !== projectId) throw new ApiError(400, "이 프로젝트의 팀원이 아닙니다", "member_not_in_project");
-    let recipient = target ?? this.store.getConductor(projectId);
+    const chosen = req.targetMemberId ? this.store.requireMember(req.targetMemberId) : null;
+    if (chosen && chosen.projectId !== projectId) throw new ApiError(400, "이 프로젝트의 팀원이 아닙니다", "member_not_in_project");
+    // 0.3.0 비서 모드: 대표 글은 비서가 받는다. 비서를 고른 글은 받는 이를 비운 글과 같다(대표 글의 targetMemberId 는 null 로 남겨
+    // 비서의 턴이 '직접' 턴이 되지 않게 한다: 급한 지시의 근거·같은 지시 막기·답 상태 계산이 지금 그대로다). PM·팀장을 고르면 비상구로 지금처럼 직접 보낸다.
+    const target = chosen?.kind === "secretary" ? null : chosen;
+    const secretaryMode = !target && this.store.secretaryModeOn(projectId) && !!this.port.beginSecretary;
+    let recipient = target ?? (secretaryMode ? this.store.getSecretary(projectId) : this.store.getConductor(projectId));
     let booting: Promise<void> | null = null;
     const { value: message, deliveries } = this.store.withDeliveryIntents(() => {
       const message = this.store.createMessage({ id: req.id, projectId, mine: true, who: "나", kind: "나", body: req.text,
         targetMemberId: target?.id ?? null, targetName: target?.name ?? null, attachments, contextFileId: req.contextFileId, delivery: "queued" });
       if (!recipient && project.runnerEnabled) {
-        const spawn = this.port.beginConductor(project, true);
+        // 비서 모드인데 비서가 없으면 비서를 띄운다(총괄이 없을 때 총괄을 띄우는 것과 같은 모양).
+        const spawn = secretaryMode ? this.port.beginSecretary!(project, true) : this.port.beginConductor(project, true);
         recipient = spawn.member;
         booting = spawn.ready;
       }
@@ -187,11 +299,15 @@ export class OwnerFlows {
         text: formatUserMessage(message.body, this.attachmentsFor(recipient, attachments), message.id, !!target) + this.messageContext(message), refType: "message", refId: message.id }];
       const conductor = this.store.getConductor(projectId);
       // 0.2.7 묶음 1(점검 D1-6과 같은 까닭): 접수한 순간이라 아직 넣기 전이다. '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
+      // 0.3.0: 대표→비서 글에는 PM 사본을 보내지 않는다(비서가 요청으로 넘긴다). 비상구(대표가 PM·팀장을 고른 글)는 비서 소식의 깨우지 않는 항목(owner_direct)으로도 알린다(2단계).
       if (target && conductor && conductor.id !== target.id) intents.push({ projectId, memberId: conductor.id, kind: "system",
         text: formatSystem(`대표가 ${target.name}에게 직접 지시했습니다 #${message.id}. 서버가 ${target.name}에게 전달합니다(${this.port.deliveryOutlook(target.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요.`) + this.messageContext(message), wake: false });
+      // 0.3.0(S5): 비상구 글은 비서 소식의 깨우지 않는 항목(owner_direct)으로 비서에게도 알린다(참고만). 모드가 꺼졌으면 아무것도 하지 않는다.
+      if (target) noteDigest(this.store, projectId, { kind: "owner_direct", wake: false, refType: "message", refId: message.id,
+        text: `대표가 ${quotedInline(target.name)}에게 직접: "${quotedInline(clipLine(message.body, 200))}" #${message.id}` });
       return intents;
     });
-    if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} 총괄을 띄우지 못했습니다:`, (e as Error).message));
+    if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} ${secretaryMode ? "비서를" : "총괄을"} 띄우지 못했습니다:`, (e as Error).message));
     for (const id of new Set(deliveries.map(d => d.memberId))) void this.port.pump(id);
     return this.store.requireMessage(message.id);
   }
@@ -356,10 +472,15 @@ export class OwnerFlows {
     return { todo: await writing, revision };
   }
 
-  /** 보통 결재의 답(도구 승인·사용 한도 카드는 Orchestrator.answerDecision 이 먼저 가른다). 물은 직원에게 보내고, 총괄에게는 깨우지 않는 소식으로 알린다. */
-  answerDecision(decisionId: string, req: AnswerReq): Decision {
+  /**
+   * 보통 결재의 답(도구 승인·사용 한도 카드는 Orchestrator.answerDecision 이 먼저 가른다). 물은 직원에게 보내고, 총괄에게는 깨우지 않는 소식으로 알린다.
+   * 0.3.0(S7): relayed 는 비서가 대표의 대화 글을 근거로 답한 것이다(server/flows/secretary.ts 가 검사를 마치고 부른다). 카드에 누가 답했는지를 함께 적고,
+   * 팀장에게 가는 답 글은 '[대표 답(비서 전달) …] 대표 원문 "…"'(formatAnswer), PM 에게는 '비서가 대표 말 "…"로 답했습니다'로 알린다.
+   */
+  answerDecision(decisionId: string, req: AnswerReq, relayed?: RelayedAnswer): Decision {
     let booting: Promise<void> | null = null;
-    const { value: { decision, changed }, deliveries } = this.store.withDeliveryIntents(() => this.store.answerDecision(decisionId, req), ({ decision, changed }) => {
+    const by = relayed ? { secretaryId: relayed.secretary.id, sourceMessageId: relayed.sourceMessageId, quote: relayed.quote } : undefined;
+    const { value: { decision, changed }, deliveries } = this.store.withDeliveryIntents(() => this.store.answerDecision(decisionId, req, by), ({ decision, changed }) => {
       if (!changed) return [];
       const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
       let conductor = this.store.getConductor(decision.projectId);
@@ -373,8 +494,9 @@ export class OwnerFlows {
       const intents: NewDelivery[] = [];
       if (recipient && asker?.origin !== "manual") intents.push({ projectId: project.id, memberId: recipient.id, kind: "answer", text: this.answerText(decision, recipient), refType: "decision", refId: decision.id });
       // 0.2.7 묶음 1(점검 D1-6): 이 글은 답을 접수한 순간에 만든다. 그때는 아직 넣기 전이라 '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
+      const who = relayed ? `비서가 대표 말 "${quotedInline(normalizeSpace(relayed.quote).slice(0, 200))}"(#${relayed.sourceMessageId})로` : "대표가";
       if (conductor && recipient && conductor.id !== recipient.id) intents.push({ projectId: project.id, memberId: conductor.id, kind: "system",
-        text: formatSystem(`대표가 ${decision.who}의 결재에 답했습니다. 서버가 ${decision.who}에게 전달합니다(${this.port.deliveryOutlook(recipient.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요. 아직 들어갔는지는 roster 의 대기열로 봅니다.\n${formatAnswer(decision)}`), wake: false });
+        text: formatSystem(`${who} ${decision.who}의 결재에 답했습니다. 서버가 ${decision.who}에게 전달합니다(${this.port.deliveryOutlook(recipient.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요. 아직 들어갔는지는 roster 의 대기열로 봅니다.\n${formatAnswer(decision)}`), wake: false });
       return intents;
     });
     if (!changed) return decision;

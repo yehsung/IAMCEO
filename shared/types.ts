@@ -36,7 +36,11 @@ export interface RankConfig { model: string | null; effort: Effort | null }
 export type Ranks = Record<Rank, RankConfig>;
 /** CLI 마다의 직급표가 든 Settings 칸 이름(ranks 는 Claude). */
 export type RanksKey = "ranks" | "codexRanks" | "geminiRanks";
-export type MemberKind = "root" | "conductor" | "worker";
+/**
+ * 0.3.0: secretary 는 비서 모드 프로젝트에서 대표와만 말하는 세션이다(kind 가 바뀌지 않는 한 그 프로젝트의 비서). 총괄(conductor)은 그 프로젝트에서 PM 이 된다.
+ * 모르는 값은 출시 앱(0.2.14 아래)이 원문 그대로 보인다.
+ */
+export type MemberKind = "root" | "conductor" | "worker" | "secretary";
 export type MemberOrigin = "runner" | "adopted" | "manual";
 /** working 일하는 중 · waiting 내 답 기다림 · idle 대기 · blocked 승인·확인 창 앞 · asleep 잠듦 · offline 안 보임 · error 오류 */
 export type MemberStatus = "working" | "waiting" | "idle" | "blocked" | "asleep" | "offline" | "error";
@@ -71,7 +75,78 @@ export interface Project {
    * 끄면 호출마다 실리는 도구 이름·안내(Gmail·Higgsfield·Vercel 등 수백 개)가 빠져 토큰이 준다. 바꾸면 쉬는 때에 같은 대화로 다시 연다.
    */
   memberTools?: MemberTools;
+  /**
+   * 0.3.0: 비서 모드. 켠 프로젝트에만 싣는다(꺼졌거나 옛 서버면 없다: 앱은 지금 그대로 그린다).
+   * 켜면 대표 글은 비서가 받고, 총괄은 PM 이 되어 '팀 소식' 칸(Message.channel 'team')에 쓴다.
+   */
+  secretary?: ProjectSecretary;
 }
+
+/** 0.3.0: 프로젝트의 비서 모드(Project.secretary). PUT /api/projects/:id/secretary 로 바꾼다. */
+export interface ProjectSecretary {
+  enabled: boolean;
+  /** 비서가 쓰는 AI 도구. 기본 gemini. */
+  cli: CliProvider;
+  /** 지금 비서(kind secretary). 아직 없으면 null. */
+  memberId: string | null;
+  /** PM(이 프로젝트의 총괄, kind conductor). 없으면 null. 앱의 '팀 소식' 칸에서 PM 에게 직접 말할 때(비상구) 이 id 를 targetMemberId 로 싣는다. */
+  pmId: string | null;
+}
+/** 0.3.0: 저장된 비서 모드 설정(settings 표의 secretaryMode 키, 프로젝트 id 마다). 고른 적이 없으면 { enabled: false, cli: "gemini" }. */
+export interface SecretaryModeSetting { enabled: boolean; cli: CliProvider }
+/** 0.3.0: PUT /api/projects/:id/secretary 몸. cli 를 빼면 저장된 값(처음이면 gemini) 그대로다. */
+export interface SecretaryModeReq { enabled: boolean; cli?: CliProvider }
+/** 0.3.0: GET·PUT /api/projects/:id/secretary 응답. mode 는 저장된 값(꺼졌어도 고른 cli 가 있다), project 는 그 프로젝트(켰으면 secretary 칸이 있다). */
+export interface SecretaryModeResult { mode: SecretaryModeSetting; project: Project }
+
+/**
+ * 0.3.0 요청 추적판(S4)의 단계. 비서가 request 도구로 받음(received) → PM 에게 들어감(accepted) → PM 이 팀장에게 맡김(assigned) →
+ * 그 지시가 팀장에게 들어감(in_progress) → 이어진 팀장 일이 모두 완료 보고(reported) → PM 이 owner_notify(완료)로 끝냄(done).
+ * 이어진 팀장이 막힘을 보고했거나 PM 이 owner_notify(막힘)로 정하면 blocked(다시 맡기면 assigned), 비서가 대표 말로 취소하면 dropped.
+ */
+export type OwnerRequestStage = "received" | "accepted" | "assigned" | "in_progress" | "reported" | "done" | "blocked" | "dropped";
+/** 0.3.0: 요청에 이어진 팀장 지시 하나(PM 의 team_assign 이 만든 instruction 전달)와 그 팀장의 완료·막힘 보고. */
+export interface OwnerRequestLink {
+  deliveryId: string;
+  memberId: string;
+  /** 그 팀장의 지금 화면 이름. 닫혀 명부에 없으면 null. */
+  memberName: string | null;
+  createdAt: string;
+  /** 지시가 그 팀장에게 들어갔다(전달 delivered). */
+  delivered: boolean;
+  reportedKind: "완료" | "막힘" | null;
+  reportedAt: string | null;
+  reportMessageId: string | null;
+}
+/** 0.3.0: 요청 추적판의 한 줄(GET /api/projects/:id/requests, 비서의 requests 도구). */
+export interface OwnerRequest {
+  id: string;
+  projectId: string;
+  /** 근거인 대표 글(messages.id, mine). 첫 글이 요청의 열쇠다. */
+  sourceMessageIds: string[];
+  secretaryId: string | null;
+  pmId: string | null;
+  /** 비서의 요약(≤ 500자). */
+  summary: string;
+  /** 서버가 복사한 대표 원문(여러 글이면 이어 붙임, ≤ 8000자). */
+  quote: string;
+  /** 비서 메모. 없으면 null. */
+  note: string | null;
+  stage: OwnerRequestStage;
+  /** 지금 단계가 된 때. */
+  stageAt: string;
+  createdAt: string;
+  updatedAt: string;
+  /** done·dropped 가 된 때. 열린 요청은 null. */
+  closedAt: string | null;
+  /** 막힌 까닭(blocked)·끝낸 말(done)·취소 까닭(dropped). */
+  closeNote: string | null;
+  /** 팀 소식의 요청 기록 글. */
+  recordMessageId: string | null;
+  links: OwnerRequestLink[];
+}
+/** 0.3.0: 요청 추적판 읽기. open 은 열린 요청 전부(만든 차례), closed 는 끝난 요청(done·dropped) 최근 것부터 50개. */
+export interface OwnerRequestList { open: OwnerRequest[]; closed: OwnerRequest[] }
 
 /** 0.2.13: 팀장에게 싣는 대표의 개인 도구. 둘 다 기본 끔. 프로젝트 폴더의 .mcp.json 이나 그 폴더의 MCP 서버는 늘 그대로 싣는다. */
 export interface MemberTools {
@@ -314,6 +389,15 @@ export interface Decision {
   closedBy: string | null;
   closedAt: string | null;
   /**
+   * 0.3.0: 누가 답했는가. secretary 면 비서가 대표의 대화 글(answerSourceMessageId)을 근거로 decision_answer 도구로 답했다.
+   * 없으면(대표가 앱에서 답했거나 옛 서버·옛 답) 대표가 답한 것이다. 있을 때만 싣는다.
+   */
+  answeredBy?: "owner" | "secretary";
+  /** 0.3.0: 비서가 답한 근거인 대표 글(messages.id, mine). answeredBy 가 secretary 일 때만 있다. */
+  answerSourceMessageId?: string;
+  /** 0.3.0: 그 대표 글의 원문 사본(서버가 복사한 것, 비서가 고쳐 쓴 글이 아니다). answeredBy 가 secretary 일 때만 있다. */
+  answerQuote?: string;
+  /**
    * 0.2.6 Y: 서버가 만든 카드(도구 승인·사용 한도 등)의 글 코드(shared/server-text.ts). detail 의 코드이고, 제목은 `<코드>.title` 이 있으면 그것이다.
    * textLang 은 문장(title·detail·선택지·closeReason·reopenNote)을 그린 언어. 서버는 다시 그린 문장이 저장된 문장과 같을 때만 싣는다.
    * 새 앱은 화면 언어가 textLang 과 다르면 코드로 다시 그린다. 출시된 앱은 모르는 칸이라 문장을 그대로 보인다.
@@ -422,9 +506,18 @@ export interface Message {
   contextFileId?: string | null;
   /** 이 메시지의 아직 끝나지 않은 전달별 상태. 기존 delivery·deliveryNote는 유지한다. */
   deliveryInfo?: (DeliveryWaitInfo & { deliveryId: string; memberId: string })[];
+  /**
+   * 0.3.0 비서 모드: 'team' 이면 '팀 소식' 칸의 글이다(PM·팀장의 글, 팀 운영 시스템 글, 비서의 요청 기록). 없으면 대표 대화의 글이다
+   * (대표 글·비서 글·대표에게 하는 시스템 글, 그리고 모드가 꺼진 프로젝트의 모든 글). 있을 때만 싣는다.
+   */
+  channel?: "team";
 }
 
-export type MessageScope = { kind: "project" } | { kind: "member"; memberId: string };
+/**
+ * 대화 쪽 읽기의 범위. project 는 프로젝트의 모든 글, member 는 그 팀장이 쓰거나 그 팀장에게 쓴 글(총괄 id 면 project 로 바뀐다).
+ * 0.3.0 비서 모드: owner 는 대표 대화(channel 없음), team 은 팀 소식(channel 'team'). 모드가 꺼진 프로젝트의 owner 는 project 와 같은 글이다.
+ */
+export type MessageScope = { kind: "project" } | { kind: "member"; memberId: string } | { kind: "owner" } | { kind: "team" };
 export interface MessagePageOptions { scope?: MessageScope; cursor?: string; limit?: number }
 /** items는(at BINARY,id BINARY) 오름차순. cursor는 불투명하며 hasOlder=false이면 null. */
 export interface MessagePage {
@@ -499,7 +592,10 @@ export interface MessageReply {
   reason?: ReplyReason;
 }
 
-export type DeliveryKind = "user_message" | "answer" | "todo_done" | "instruction" | "report" | "system" | "compact";
+/**
+ * 0.3.0 비서 모드: request 는 비서가 request 도구로 PM 에게 넘긴 대표 요청, news 는 서버가 비서에게 보내는 소식 묶음([소식] n건).
+ */
+export type DeliveryKind = "user_message" | "answer" | "todo_done" | "instruction" | "report" | "system" | "compact" | "request" | "news";
 export type DeliveryStatus = "queued" | "held" | "delivering" | "delivered" | "failed";
 export interface Delivery {
   id: string;
@@ -923,6 +1019,17 @@ export interface OwnerRule {
   /** 남긴 세션의 화면 이름. */
   addedBy: string;
   createdAt: string;
+  /**
+   * 0.3.0 결정 기록(S9): 비서가 남긴 기록의 종류. rule 은 늘 지킬 규칙, decision 은 이번에 정한 결정. 비서가 종류를 정해 남긴 것에만 싣는다
+   * (없으면 지금까지처럼 상시 규칙이다).
+   */
+  kind?: "rule" | "decision";
+  /** 0.3.0: 대표가 그렇게 정한 까닭(비서가 적은 것). 있을 때만 싣는다. */
+  reason?: string;
+  /** 0.3.0: 이 기록이 대신한 앞 기록 id(`r_…`). 있을 때만 싣는다. */
+  supersedes?: string;
+  /** 0.3.0: 이 기록을 대신한 뒤 기록 id. 살아 있는 기록에는 없다(대신된 기록은 목록에서 빠진다). */
+  supersededBy?: string;
 }
 /** GET /api/projects/:id/rules. rules 는 남긴 순서, limit 은 프로젝트마다 살아 있을 수 있는 규칙 수(30). */
 export interface ProjectRulesList { rules: OwnerRule[]; limit: number }
@@ -952,9 +1059,13 @@ export function ranksFor(cli: CliProvider | undefined, s: Pick<Settings, RanksKe
   return s[ranksKey(cli)];
 }
 
-/** 세션의 직급. 총괄·본사 AI 는 부장, 직원 세션은 팀장. 서브에이전트(직원)는 세션이 없다. */
+/** 세션의 직급. 총괄·본사 AI·비서(0.3.0)는 부장, 직원 세션은 팀장. 서브에이전트(직원)는 세션이 없다. */
 export function memberRank(kind: MemberKind): Exclude<Rank, "staff"> {
-  return kind === "worker" ? "lead" : "manager";
+  switch (kind) {
+    case "worker": return "lead";
+    case "secretary": return "manager";
+    default: return "manager";
+  }
 }
 
 /** 이 직원이 써야 할 값. 직원별 지정이 직급 기본을 이긴다. */
@@ -1020,6 +1131,13 @@ export const WORKER_TOOLS = ["status", "ask", "post", "file", "todo", "ask_close
 export const CONDUCTOR_TOOLS = ["withdraw", "team_add", "team_assign", "team_compact", "team_sleep", "team_resume", "team_close", "team_model", "roster", "project_now", "work_set", "work_list", "work_remove", "board", "rule"] as const;
 export const ROOT_TOOLS = ["project_create", "project_list", "board", "rule"] as const;
 export const MANUAL_TOOLS = ["wait"] as const;
+/**
+ * 0.3.0 비서 모드(S8). 비서는 WORKER_TOOLS 를 받지 않고 이것만 받는다(대표에게 말하기·판 읽기·PM 에게 요청 넘기기·요청 추적판·결정 기록·대표 말로 결재 답하기).
+ * 비서의 post·board·rule 은 같은 이름의 비서용 판이다(server/agent-tools.ts SECRETARY_VARIANTS).
+ */
+export const SECRETARY_TOOLS = ["post", "board", "request", "requests", "rule", "decision_answer"] as const;
+/** 0.3.0 비서 모드(S8): 모드가 켜진 프로젝트의 총괄(PM)은 CONDUCTOR_TOOLS 에서 rule 을 빼고 이것을 더 받는다. */
+export const PM_TOOLS = ["owner_notify"] as const;
 
 // ---- A: 점검·진단(B3·D8) ----
 /** 점검 항목 id. 고정 목록이다(묶음 사이 약속 1). 앱·명령줄·문서가 이 이름으로 항목을 가리킨다. */

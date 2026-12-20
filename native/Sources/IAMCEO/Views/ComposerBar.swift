@@ -412,7 +412,8 @@ struct ComposerBar: View {
     /// The recipients of the target list (web .cmp-menu): the lead first ("기본"), then every worker with
     /// "@handle · role" and its status.
     private var targetEntries: [ComposerTargetEntry] {
-        let lead = store.members.first { $0.kind == "conductor" || $0.kind == "root" }
+        // 0.3.0 비서 모드: 기본은 비서(이름 '비서', 그 상태). PM 은 팀 소식 칸에서만 고른다(비상구).
+        let lead = store.frontMember
         let workers = store.members.filter { $0.kind == "worker" }
         return [ComposerTargetEntry(memberID: nil, name: leadName, sub: String(localized: "기본"), status: lead.map(MemberStatusInfo.presented))]
             + workers.map { member in

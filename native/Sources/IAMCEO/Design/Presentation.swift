@@ -17,7 +17,17 @@ func providerFullName(_ cli: String) -> String {
 var unknownCLIName: String { String(localized: "알 수 없는 CLI") }
 
 func rankName(_ kind: String) -> String {
-    switch kind { case "conductor": String(localized: "총괄"); case "root": String(localized: "본사 AI"); case "worker": String(localized: "팀장"); default: kind }
+    switch kind {
+    case "conductor": String(localized: "총괄"); case "root": String(localized: "본사 AI"); case "worker": String(localized: "팀장")
+    // 0.3.0: 비서 모드에서 대표와 말하는 세션.
+    case "secretary": String(localized: "비서")
+    default: kind
+    }
+}
+
+/// 0.3.0: 비서 모드(`pm`)의 총괄은 PM 이다(대표 대화는 비서가 받고 PM 은 팀을 맡는다). 모드가 꺼졌으면 rankName 그대로다.
+func rankName(_ kind: String, pm: Bool) -> String {
+    pm && kind == "conductor" ? "PM" : rankName(kind)
 }
 
 /// CLI execution state of a member. Never a statement about task completion — only a `완료` report says that.

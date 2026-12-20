@@ -12,14 +12,20 @@
 //   앱의 요청 자체가 대표의 뜻이라 원문을 대조하지 않는다. 뺀 행에는 removed_by='대표(<어느 앱>)'·remove_quote=NULL 을 남기고
 //   총괄(본사는 본사 AI) 활동에 한 줄 적으며, 세션 알림은 `rule` 도구로 뺄 때와 같은 길(적어 두고 다음 봉투에 싣기)을 탄다.
 //   더하기는 지금처럼 대화로만 한다.
+// - 0.3.0 결정 기록(.pumasi/secretary/SPEC-0.3.0.md S9): 비서 모드에서는 비서가 같은 표에 '대표 결정 기록'을 남긴다. 행마다 종류(rule 늘 지킬 규칙·
+//   decision 이번에 정한 결정)·까닭·대신한 앞 기록·남긴 세션 id 를 더 적는다(db.ts PROJECT_RULE_DECISION_COLUMNS). supersedes 로 앞 기록을 대신하면
+//   한 거래에서 앞 기록을 빼고(removed_at) superseded_by 에 새 기록을 적는다. 근거는 user_quote 대신 대표 글 번호(source_message_id)로도 받는다.
+//   비서·PM 지침에서는 지침 맨 앞의 '## 대표 결정 기록' 절로 싣는다(roles.ts ownerDecisionsSection). 이 칸들은 비서가 남긴 행에만 들어가서,
+//   모드를 켜지 않은 프로젝트의 행·지침·알림·내보내기는 예전과 같다.
 // 표는 db.ts PROJECT_RULES_TABLES(판 번호를 올리지 않는 보조 표)다.
 import type { Database } from "bun:sqlite";
 import { langsParam, textRef } from "../shared/server-text.ts";
 import type { Delivery, Member, OwnerRule, ProjectRuleRemoveResult, ProjectRulesList } from "../shared/types.ts";
-import { ensureProjectRules, newId, nowIso } from "./db.ts";
+import { ensureProjectRules, newId, nowIso, PROJECT_RULE_DECISION_COLUMNS } from "./db.ts";
 import { formatSystem, normalizeSpace, quotedInline, quoteNeedsContext, type QuoteSource } from "./delivery-text.ts";
-import { josa, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
+import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
 import { ApiError, type Store } from "./store.ts";
+import { isPm, PM_TELL_OWNER } from "./secretary.ts";
 
 /** 프로젝트마다 살아 있는 규칙 수의 한도. 지침이 끝없이 길어지지 않게 한다. */
 export const MAX_PROJECT_RULES = 30;
@@ -27,6 +33,10 @@ export const MAX_PROJECT_RULES = 30;
 export const RULE_TEXT_MAX = 300;
 /** 지침과 알림에 싣는 대표 원문의 길이 한도. 넘으면 잘라 '…'을 붙인다(원문 전체는 출처 id 로 찾는다). */
 const RULE_QUOTE_MAX = 500;
+/** 0.3.0: 결정 기록의 까닭 한 줄 길이 한도(도구 스키마와 같다). */
+export const RULE_REASON_MAX = 300;
+/** 0.3.0: 결정 기록의 종류. */
+export type RuleEntryKind = "rule" | "decision";
 
 export interface ProjectRule extends OwnerRuleLine {
   projectId: string;
@@ -36,12 +46,30 @@ export interface ProjectRule extends OwnerRuleLine {
   /** 남긴 세션의 화면 이름. */
   addedBy: string;
   createdAt: string;
+  // 0.3.0 결정 기록(S9). 비서가 남긴 행에만 값이 있다. 예전 행·모드를 켜지 않은 프로젝트의 행은 모두 null 이다.
+  kind: RuleEntryKind | null;
+  reason: string | null;
+  supersedes: string | null;
+  supersededBy: string | null;
+  /** 남긴 세션의 id. */
+  addedById: string | null;
 }
 
 type Row = Record<string, string | null>;
 
 function toRule(r: Row): ProjectRule {
-  return { id: r.id!, projectId: r.project_id!, text: r.text!, quote: r.quote!, sourceId: r.source_id ?? null, sourceAt: r.source_at ?? null, addedBy: r.added_by!, createdAt: r.created_at! };
+  return { id: r.id!, projectId: r.project_id!, text: r.text!, quote: r.quote!, sourceId: r.source_id ?? null, sourceAt: r.source_at ?? null, addedBy: r.added_by!, createdAt: r.created_at!,
+    kind: r.entry_kind === "rule" || r.entry_kind === "decision" ? r.entry_kind : null, reason: r.reason ?? null, supersedes: r.supersedes ?? null,
+    supersededBy: r.superseded_by ?? null, addedById: r.added_by_id ?? null };
+}
+
+/** 결정 기록 칸(비서가 남긴 add 에만 준다). 하나라도 있으면 결정 기록 열이 있어야 한다. */
+export interface RuleDecisionFields {
+  kind: RuleEntryKind;
+  reason: string | null;
+  /** 대신할 앞 기록(살아 있는 같은 프로젝트의 r_…). */
+  supersedes: string | null;
+  addedById: string;
 }
 
 /** 규칙 본문을 견주는 열쇠. 공백·대소문자만 다른 같은 규칙을 두 번 남기지 않는다. */
@@ -56,12 +84,22 @@ function clipQuote(text: string): string {
 
 export class ProjectRuleBook {
   private ready: boolean | null = null;
+  private decisionColumns: boolean | null = null;
   constructor(private readonly db: Database) {}
 
   /** 표를 쓸 수 있는가. openDb 가 만들지만, 이주 도중의 DB 를 바로 넘겨받은 경우에도 쓸 수 있게 없으면 만든다. */
   available(): boolean {
     if (this.ready !== true) this.ready = ensureProjectRules(this.db);
     return this.ready;
+  }
+
+  /** 0.3.0: 결정 기록 열(entry_kind 등)이 있는가. 없으면 상시 규칙은 지금처럼 돌고 결정 기록만 못 남긴다. 있음을 확인하면 다시 보지 않는다. */
+  hasDecisionColumns(): boolean {
+    if (this.decisionColumns === true) return true;
+    if (!this.available()) return false;
+    const columns = new Set(this.db.query<{ name: string }, []>("PRAGMA table_info(project_rules)").all().map(c => c.name));
+    this.decisionColumns = PROJECT_RULE_DECISION_COLUMNS.every(([column]) => columns.has(column));
+    return this.decisionColumns;
   }
 
   /** 살아 있는 규칙(남긴 순서). 표를 쓸 수 없으면 빈 목록(지침에 싣지 않는다). */
@@ -76,22 +114,47 @@ export class ProjectRuleBook {
     return row ? toRule(row) : null;
   }
 
-  /** 프로젝트 내보내기용: 뺀 규칙까지 모든 행(남긴 순서). */
+  /**
+   * 프로젝트 내보내기용: 뺀 규칙까지 모든 행(남긴 순서). 0.3.0 결정 기록 칸(entry_kind·reason·supersedes·superseded_by·added_by_id)은
+   * 값이 있는 행에만 싣는다(비서가 남긴 행. 모드를 켜지 않은 프로젝트의 rules.json 은 예전과 같다).
+   */
   exportRows(projectId: string): Record<string, string | null>[] {
     if (!this.available()) return [];
-    return this.db.query<Row, [string]>("SELECT id, text, quote, source_id, source_at, added_by, created_at, removed_at, removed_by, remove_quote FROM project_rules WHERE project_id = ? ORDER BY created_at, rowid").all(projectId);
+    const extra = this.hasDecisionColumns() ? `, ${PROJECT_RULE_DECISION_COLUMNS.map(([column]) => column).join(", ")}` : "";
+    return this.db.query<Row, [string]>(`SELECT id, text, quote, source_id, source_at, added_by, created_at, removed_at, removed_by, remove_quote${extra} FROM project_rules WHERE project_id = ? ORDER BY created_at, rowid`).all(projectId)
+      .map((row) => Object.fromEntries(Object.entries(row).filter(([key, value]) => value !== null || !PROJECT_RULE_DECISION_COLUMNS.some(([column]) => column === key))));
   }
 
-  add(input: { projectId: string; text: string; quote: string; source: QuoteSource; addedBy: string }): ProjectRule {
+  /**
+   * 규칙을 남긴다(부르는 쪽의 트랜잭션 안에서). decision 은 0.3.0 비서의 결정 기록 칸이다: 있으면 종류·까닭·남긴 세션 id 를 함께 적고,
+   * supersedes 가 있으면 그 앞 기록을 빼고(removed_at·removed_by·remove_quote = 이번 대표 원문) superseded_by 에 새 기록을 적는다.
+   * 대신하는 기록은 살아 있는 수를 늘리지 않으니 한도에 걸리지 않는다. decision 이 없으면 예전과 같은 행을 쓴다.
+   */
+  add(input: { projectId: string; text: string; quote: string; source: QuoteSource; addedBy: string; decision?: RuleDecisionFields }): ProjectRule {
     this.requireStorage();
+    const decision = input.decision;
+    if (decision && !this.hasDecisionColumns()) throw new ApiError(503, "대표 결정 기록 열을 쓸 수 없어 기록을 남기지 못했습니다. 잠시 뒤 다시 시도하세요", "storage_io");
     const live = this.list(input.projectId);
     const text = normalizeSpace(input.text);
-    const same = live.find((rule) => sameText(rule.text, text));
+    const replaceId = decision?.supersedes?.trim().replace(/^#/, "") || null;
+    const replaced = replaceId ? live.find((rule) => rule.id === replaceId) ?? null : null;
+    if (replaceId && !replaced) throw new ApiError(404, `대신할 기록을 찾을 수 없습니다: ${replaceId}. rule(list)로 살아 있는 기록의 id 를 보세요`, "rule_not_found");
+    const same = live.find((rule) => rule !== replaced && sameText(rule.text, text));
     if (same) throw new ApiError(409, `같은 상시 규칙이 이미 있습니다 #${same.id}: ${same.text}`, "rule_duplicate");
-    if (live.length >= MAX_PROJECT_RULES) throw new ApiError(409, `상시 규칙은 프로젝트마다 ${MAX_PROJECT_RULES}개까지입니다. rule(list)로 보고 낡은 규칙을 먼저 빼세요`, "rule_limit");
-    const rule: ProjectRule = { id: newId("r_"), projectId: input.projectId, text, quote: clipQuote(input.quote), sourceId: input.source.id, sourceAt: input.source.at ?? null, addedBy: input.addedBy, createdAt: nowIso() };
-    this.db.query("INSERT INTO project_rules (id, project_id, text, quote, source_id, source_at, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(rule.id, rule.projectId, rule.text, rule.quote, rule.sourceId, rule.sourceAt, rule.addedBy, rule.createdAt);
+    if (live.length - (replaced ? 1 : 0) >= MAX_PROJECT_RULES) throw new ApiError(409, `상시 규칙은 프로젝트마다 ${MAX_PROJECT_RULES}개까지입니다. rule(list)로 보고 낡은 규칙을 먼저 빼세요`, "rule_limit");
+    const rule: ProjectRule = { id: newId("r_"), projectId: input.projectId, text, quote: clipQuote(input.quote), sourceId: input.source.id, sourceAt: input.source.at ?? null, addedBy: input.addedBy, createdAt: nowIso(),
+      kind: decision?.kind ?? null, reason: decision?.reason?.trim() ? normalizeSpace(decision.reason) : null, supersedes: replaced?.id ?? null, supersededBy: null, addedById: decision?.addedById ?? null };
+    if (!decision) {
+      this.db.query("INSERT INTO project_rules (id, project_id, text, quote, source_id, source_at, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(rule.id, rule.projectId, rule.text, rule.quote, rule.sourceId, rule.sourceAt, rule.addedBy, rule.createdAt);
+      return rule;
+    }
+    this.db.query("INSERT INTO project_rules (id, project_id, text, quote, source_id, source_at, added_by, created_at, entry_kind, reason, supersedes, added_by_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(rule.id, rule.projectId, rule.text, rule.quote, rule.sourceId, rule.sourceAt, rule.addedBy, rule.createdAt, rule.kind, rule.reason, rule.supersedes, rule.addedById);
+    if (replaced) {
+      this.db.query("UPDATE project_rules SET removed_at = ?, removed_by = ?, remove_quote = ?, superseded_by = ? WHERE id = ?")
+        .run(rule.createdAt, input.addedBy, rule.quote, rule.id, replaced.id);
+    }
     return rule;
   }
 
@@ -125,12 +188,34 @@ export interface RuleToolHost {
   findQuoteSource(projectId: string, rawQuote: string): QuoteSource | null;
 }
 
+/**
+ * 0.3.0: sourceMessageId 는 user_quote 대신 근거로 줄 수 있는 대표 글 번호(#msg_…)다(비서의 rule). decision 칸(kind·reason·supersedes)은
+ * 비서가 남길 때만 쓴다(changeProjectRule 이 남긴 세션이 비서일 때 결정 기록으로 적는다).
+ */
 export type RuleChange =
-  | { action: "add"; text: string; userQuote?: string }
-  | { action: "remove"; id: string; userQuote?: string };
+  | { action: "add"; text: string; userQuote?: string; sourceMessageId?: string; kind?: RuleEntryKind; reason?: string | null; supersedes?: string | null }
+  | { action: "remove"; id: string; userQuote?: string; sourceMessageId?: string };
+
+/**
+ * 0.3.0: 대표 글 번호로 받은 근거. 이 프로젝트에서 대표가 쓴 비지 않은 글이어야 한다. user_quote 도 주었으면 그 글 안에 있어야 하고 그것이 인용이 된다
+ * (없으면 그 글 전체). 버튼 글·아주 짧은 글 거절은 인용 대조와 같다.
+ */
+function ownerQuoteFromMessage(host: RuleToolHost, projectId: string, rawId: string, rawQuote: string | undefined): { quote: string; source: QuoteSource } {
+  const id = rawId.trim().replace(/^#/, "");
+  const message = id ? host.store.getMessage(id) : null;
+  if (!message || message.projectId !== projectId || !message.mine || !message.body.trim()) {
+    throw new ApiError(400, `기록의 근거는 이 프로젝트에서 대표가 쓴 글이어야 합니다: ${rawId}`, "rule_source_invalid");
+  }
+  const quote = rawQuote?.trim() || message.body.trim();
+  if (!normalizeSpace(message.body).includes(normalizeSpace(quote))) throw new ApiError(403, "인용을 그 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
+  const source: QuoteSource = { id: message.id, text: message.body, at: message.at };
+  if (quoteNeedsContext({ text: quote, verified: true, source })) throw new ApiError(403, "버튼 글이나 아주 짧은 글은 상시 규칙의 근거가 못 되어 바꾸지 않았습니다. 대표가 그렇게 정한 문장을 실으세요", "rule_quote_weak");
+  return { quote, source };
+}
 
 /** 대표 원문 대조. 맞지 않거나 버튼 글·아주 짧은 글이면 거절한다(결재 닫기의 decided 와 같은 기준). */
-function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | undefined): { quote: string; source: QuoteSource } {
+function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | undefined, sourceMessageId?: string): { quote: string; source: QuoteSource } {
+  if (sourceMessageId !== undefined) return ownerQuoteFromMessage(host, projectId, sourceMessageId, raw);
   const quote = raw?.trim() ?? "";
   if (!quote) throw new ApiError(400, "상시 규칙을 더하거나 빼려면 user_quote 에 대표가 그렇게 정한 말을 글자 그대로 실어야 합니다", "rule_quote_required");
   const source = host.findQuoteSource(projectId, quote);
@@ -150,11 +235,12 @@ function noteRuleNotice(db: Database, member: Member, kind: NoticeKind, ruleId: 
   db.query("INSERT INTO project_rule_notices (member_id, project_id, kind, rule_id, created_at) VALUES (?, ?, ?, ?, ?)").run(member.id, member.projectId, kind, ruleId, nowIso());
 }
 
-/** 직접 붙인 세션에 바로 넣는 알림(wait 로 받아 간다). 바뀐 것 한 건과 안전 줄. */
+/** 직접 붙인 세션에 바로 넣는 알림(wait 로 받아 간다). 바뀐 것 한 건과 안전 줄. 0.3.0: 앞 기록을 대신했으면 그것도 적는다. */
 function manualNoticeText(kind: "add" | "remove", rule: ProjectRule, quote: string, actor: Member): string {
   const quoted = `"${quotedInline(rule.text)}"`;
+  const replaces = rule.supersedes ? ` 앞 기록 #${rule.supersedes} 는 이것으로 대신되어 빠졌다.` : "";
   return kind === "add"
-    ? formatSystem(`대표 상시 규칙이 하나 늘었습니다 #${rule.id}: ${quoted} (대표 원문 "${quotedInline(quote)}", ${josa(actor.name, "이")} 남김). 지금부터 이 규칙을 늘 따른다. 하던 일에도 해당되면 지금부터 바꾼다. ${RULE_GUARD}`)
+    ? formatSystem(`대표 상시 규칙이 하나 늘었습니다 #${rule.id}: ${quoted} (대표 원문 "${quotedInline(quote)}", ${josa(actor.name, "이")} 남김). 지금부터 이 규칙을 늘 따른다. 하던 일에도 해당되면 지금부터 바꾼다.${replaces} ${RULE_GUARD}`)
     : formatSystem(`대표 상시 규칙 #${rule.id} ${quoted}를 뺐습니다(대표 원문 "${quotedInline(quote)}", ${josa(actor.name, "이")} 뺌). 지금부터 이 규칙은 따르지 않는다.`);
 }
 
@@ -175,14 +261,21 @@ function noteRuleChange(store: Store, projectId: string, exceptId: string | null
   return { notified, asleep };
 }
 
-/** `rule` 도구. add·remove 는 저장과 알릴 것 적기를 한 트랜잭션으로 한다. 결과는 총괄에게 돌려줄 한 줄. */
+/**
+ * `rule` 도구. add·remove 는 저장과 알릴 것 적기를 한 트랜잭션으로 한다. 결과는 총괄에게 돌려줄 한 줄.
+ * 0.3.0(S9): 비서가 남기면 결정 기록이다(종류 기본 rule, 까닭, 대신할 앞 기록, 남긴 세션 id). 다른 세션이 남기면 예전과 같다.
+ */
 export function changeProjectRule(host: RuleToolHost, actor: Member, change: RuleChange): string {
   const book = projectRules(host.store);
   const project = host.store.requireProject(actor.projectId);
-  const { quote, source } = requireOwnerQuote(host, project.id, change.userQuote);
+  const { quote, source } = requireOwnerQuote(host, project.id, change.userQuote, change.sourceMessageId);
+  const secretary = actor.kind === "secretary";
+  const decision: RuleDecisionFields | undefined = secretary && change.action === "add"
+    ? { kind: change.kind ?? "rule", reason: change.reason ?? null, supersedes: change.supersedes?.trim() || null, addedById: actor.id }
+    : undefined;
   const { rule, notified, asleep } = host.store.transaction(() => {
     const rule = change.action === "add"
-      ? book.add({ projectId: project.id, text: change.text, quote, source, addedBy: actor.name })
+      ? book.add({ projectId: project.id, text: change.text, quote, source, addedBy: actor.name, decision })
       : book.remove({ projectId: project.id, id: change.id, quote, removedBy: actor.name });
     const reach = noteRuleChange(host.store, project.id, actor.id, change.action, rule,
       () => manualNoticeText(change.action, rule, change.action === "add" ? rule.quote : clipQuote(quote), actor));
@@ -192,19 +285,33 @@ export function changeProjectRule(host: RuleToolHost, actor: Member, change: Rul
   const reach = notified || asleep
     ? ` 깨어 있는 ${notified}명에게는 다음 입력과 함께 알리고, 잠든 ${asleep}명은 다음에 열 때 지침에 들어 있습니다. 직원마다 따로 전하지 마세요`
     : " 이 프로젝트의 세션이 새로 열릴 때 지침에 들어 있습니다";
-  return `상시 규칙 #${rule.id} 를 ${verb}.${reach}${change.action === "add" ? ". 대표에게 상시 규칙으로 남겼다고 한 줄 알리세요" : ""}`;
+  if (secretary) {
+    // 0.3.0(S9): 비서의 결정 기록. 비서는 대표에게 직접 말한다.
+    const label = rule.kind === "decision" ? "결정" : "규칙";
+    const replaced = rule.supersedes ? ` 앞 기록 #${rule.supersedes} 는 대신됨으로 뺐습니다.` : "";
+    return change.action === "add"
+      ? `대표 결정 기록 #${rule.id}(${label}) 를 남겼습니다.${replaced}${reach}. 대표에게 기록했다고 한 줄 알리세요`
+      : `대표 결정 기록 #${rule.id} 를 뺐습니다.${reach}`;
+  }
+  // 0.3.0(S6): 비서 모드의 PM 은 대표에게 직접 말하지 않는다(owner_notify). 모드가 꺼진 프로젝트는 예전 글 그대로다.
+  const tell = isPm(host.store, actor) ? `. ${PM_TELL_OWNER}` : ". 대표에게 상시 규칙으로 남겼다고 한 줄 알리세요";
+  return `상시 규칙 #${rule.id} 를 ${verb}.${reach}${change.action === "add" ? tell : ""}`;
 }
 
-/** `rule`(list) 결과. */
-export function listProjectRules(store: Pick<Store, "db">, projectId: string): string {
-  return JSON.stringify(projectRules(store).list(projectId).map((r) => ({ id: r.id, text: r.text, quote: r.quote, addedBy: r.addedBy, createdAt: r.createdAt })));
+/** `rule`(list) 결과. 0.3.0: detail 이면(비서) 결정 기록 칸(종류·까닭·대신한 앞 기록·대표가 말한 때)도 싣는다. */
+export function listProjectRules(store: Pick<Store, "db">, projectId: string, detail = false): string {
+  return JSON.stringify(projectRules(store).list(projectId).map((r) => detail
+    ? { id: r.id, kind: r.kind ?? "rule", text: r.text, ...(r.reason ? { reason: r.reason } : {}), ...(r.supersedes ? { supersedes: r.supersedes } : {}), quote: r.quote, ...(r.sourceId ? { sourceId: r.sourceId } : {}), saidAt: r.sourceAt ?? r.createdAt, addedBy: r.addedBy, createdAt: r.createdAt }
+    : { id: r.id, text: r.text, quote: r.quote, addedBy: r.addedBy, createdAt: r.createdAt }));
 }
 
 // ---- 0.2.13: 앱의 '상시 규칙' 화면(GET·DELETE /api/projects/:id/rules) ----
 
-/** 앱에 싣는 규칙 한 줄(저장된 것 그대로, 프로젝트 id 만 뺀다). */
+/** 앱에 싣는 규칙 한 줄(저장된 것 그대로, 프로젝트 id 만 뺀다). 0.3.0 결정 기록 칸은 값이 있을 때만 싣는다(예전 규칙의 응답은 그대로). */
 function ownerRuleOf(rule: ProjectRule): OwnerRule {
-  return { id: rule.id, text: rule.text, quote: rule.quote, sourceId: rule.sourceId, sourceAt: rule.sourceAt, addedBy: rule.addedBy, createdAt: rule.createdAt };
+  return { id: rule.id, text: rule.text, quote: rule.quote, sourceId: rule.sourceId, sourceAt: rule.sourceAt, addedBy: rule.addedBy, createdAt: rule.createdAt,
+    ...(rule.kind ? { kind: rule.kind } : {}), ...(rule.reason ? { reason: rule.reason } : {}), ...(rule.supersedes ? { supersedes: rule.supersedes } : {}),
+    ...(rule.supersededBy ? { supersededBy: rule.supersededBy } : {}) };
 }
 
 /** GET /api/projects/:id/rules. 살아 있는 규칙(남긴 순서)과 한도. 표를 쓸 수 없으면 빈 목록(지침에도 싣지 않는다). */
@@ -261,7 +368,7 @@ export function noteRulesAfterCompact(store: Pick<Store, "db">, member: Member):
  * 적어 둔 알릴 것이 있으면 한 건의 시스템 글(바뀐 것 + 지금 규칙 전체 + 안전 줄)로 만든다. 없거나 알릴 것이 없으면 null.
  * 규칙이 하나도 없는데 압축 뒤 알림만 적혀 있으면 알릴 것이 없다.
  */
-export function ruleNoticeText(store: Pick<Store, "db">, projectId: string, notes: { kind: string; ruleId: string | null }[]): string | null {
+export function ruleNoticeText(store: Pick<Store, "db">, projectId: string, notes: { kind: string; ruleId: string | null }[], style: "rules" | "decisions" = "rules"): string | null {
   const book = projectRules(store);
   if (!notes.length || !book.available()) return null;
   const rows = new Map<string, Row>();
@@ -274,13 +381,24 @@ export function ruleNoticeText(store: Pick<Store, "db">, projectId: string, note
     const row = note.ruleId ? rows.get(note.ruleId) : undefined;
     if (!row) return [];
     const text = `"${quotedInline(normalizeSpace(row.text!))}"`;
-    if (note.kind === "add") return [`- 더함 #${row.id}: ${text} (대표 원문 "${quotedInline(row.quote!)}", ${josa(row.added_by!, "이")} 남김)`];
+    // 0.3.0: 앞 기록을 대신한 결정 기록이면 그것도 적는다(예전 행에는 supersedes 가 없다).
+    if (note.kind === "add") return [`- 더함 #${row.id}: ${text} (대표 원문 "${quotedInline(row.quote!)}", ${josa(row.added_by!, "이")} 남김${row.supersedes ? `, #${row.supersedes} 를 대신함` : ""})`];
     // 0.2.13: 원문이 없으면 대표가 앱에서 직접 뺀 것이다.
     if (note.kind === "remove") return [row.remove_quote
       ? `- 뺌 #${row.id}: ${text} (대표 원문 "${quotedInline(row.remove_quote)}", ${josa(row.removed_by ?? "총괄", "이")} 뺌)`
       : `- 뺌 #${row.id}: ${text} (대표가 앱에서 직접 뺌)`];
     return [];
   });
+  // 0.3.0(S9): 비서·PM 은 지침 맨 앞의 '대표 결정 기록'과 같은 모양으로 받는다. 그 밖의 세션은 예전 글 그대로다.
+  if (style === "decisions") {
+    const lines = ownerDecisionsLines(book.list(projectId));
+    if (!changes.length && !lines.length) return null;
+    const head = changes.length ? `대표 결정 기록이 바뀌었습니다:\n${changes.join("\n")}` : "압축 뒤 이 프로젝트의 대표 결정 기록을 다시 보냅니다.";
+    const body = lines.length
+      ? `지금 이 프로젝트의 대표 결정 기록 전체다. 지침 맨 앞의 '${OWNER_DECISIONS_HEADING.slice(3)}'과 다르면 이 목록이 지금 것이다. 늘 따르고, 하던 일에도 해당되면 지금부터 바꾼다. ${RULE_GUARD}\n${lines.join("\n")}`
+      : `이제 남은 대표 결정 기록은 없다. 지침 맨 앞의 '${OWNER_DECISIONS_HEADING.slice(3)}'은 더 따르지 않는다.`;
+    return formatSystem(`${head}\n${body}`);
+  }
   const lines = ownerRulesLines(book.list(projectId));
   if (!changes.length && !lines.length) return null;
   const head = changes.length
@@ -303,7 +421,9 @@ export function takeRuleNotice(store: Store, member: Member): Delivery | null {
     const notes = store.db.query<{ kind: string; rule_id: string | null }, [string]>("SELECT kind, rule_id FROM project_rule_notices WHERE member_id = ? ORDER BY id").all(member.id);
     if (!notes.length) return null;
     store.db.query("DELETE FROM project_rule_notices WHERE member_id = ?").run(member.id);
-    const text = ruleNoticeText(store, member.projectId, notes.map((n) => ({ kind: n.kind, ruleId: n.rule_id })));
+    // 0.3.0(S9): 비서·PM 은 결정 기록 모양으로 받는다(지침 맨 앞 절과 같다).
+    const style = member.kind === "secretary" || isPm(store, member) ? "decisions" : "rules";
+    const text = ruleNoticeText(store, member.projectId, notes.map((n) => ({ kind: n.kind, ruleId: n.rule_id })), style);
     return text ? store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text, wake: false }) : null;
   });
 }

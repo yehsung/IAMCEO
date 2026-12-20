@@ -967,15 +967,38 @@ export const PROJECT_RULES_TABLES: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS project_rule_notices_member ON project_rule_notices(member_id, id)`,
 ];
 
+/**
+ * 0.3.0 결정 기록(.pumasi/secretary/SPEC-0.3.0.md S9): 비서가 남기는 대표 결정 기록은 상시 규칙 표의 행이다. 판 번호를 올리지 않고 열만 더한다.
+ * entry_kind 'rule'|'decision'(NULL 은 지금까지의 상시 규칙), reason 까닭, supersedes 이 행이 대신한 앞 행, superseded_by 이 행을 대신한 뒤 행,
+ * added_by_id 남긴 세션 id(added_by 는 화면 이름 그대로). 비서가 남긴 행에만 값이 들어간다(모드를 켜지 않은 프로젝트의 행은 예전과 같다).
+ * 이전 판 서버는 이 열을 모른 채 지나간다: 살아 있는 행(removed_at IS NULL)을 모두 상시 규칙으로 싣는다.
+ */
+export const PROJECT_RULE_DECISION_COLUMNS: readonly (readonly [column: string, type: string])[] = [
+  ["entry_kind", "TEXT"],
+  ["reason", "TEXT"],
+  ["supersedes", "TEXT"],
+  ["superseded_by", "TEXT"],
+  ["added_by_id", "TEXT"],
+];
+
 /** 만들지 못해도 서버는 뜬다. 그때 상시 규칙은 지침에 실리지 않고, `rule` 도구는 저장소 오류로 답한다(server/project-rules.ts). */
 export function ensureProjectRules(db: Database): boolean {
   try {
     db.transaction(() => { for (const sql of PROJECT_RULES_TABLES) db.exec(sql); })();
-    return true;
   } catch {
     console.warn("[db] 대표 상시 규칙 표를 만들지 못했습니다(다음 시작 때 다시 합니다)");
     return false;
   }
+  // 0.3.0(S9): 결정 기록 열. 따로 더한다: 열을 더하지 못해도 상시 규칙은 지금처럼 돌고 결정 기록만 못 쓴다(ProjectRuleBook.hasDecisionColumns).
+  try {
+    db.transaction(() => {
+      const columns = db.query<{ name: string }, []>("PRAGMA table_info(project_rules)").all();
+      for (const [column, type] of PROJECT_RULE_DECISION_COLUMNS) if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE project_rules ADD COLUMN ${column} ${type}`);
+    })();
+  } catch {
+    console.warn("[db] 대표 결정 기록 열을 더하지 못했습니다(다음 시작 때 다시 합니다)");
+  }
+  return true;
 }
 
 /**
@@ -1049,6 +1072,109 @@ export function ensureFileVersionSchema(db: Database): string[] {
   // 부분 색인이 그대로면 CREATE INDEX IF NOT EXISTS 가 아무것도 하지 않고 성공한다. 느린 길(표에서 읽기)이 조용히 남지 않게 실패로 적는다.
   try { if (partialRevisionIndex() && !failed.includes("files_revisions")) failed.push("files_revisions"); } catch { /* 읽지 못하면 넘어간다 */ }
   if (failed.length) console.warn(`[db] 자료 판 색인·기록 표를 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  return failed;
+}
+
+/**
+ * 0.3.0 비서 모드(.pumasi/secretary/SPEC-0.3.0.md). 판 번호를 올리지 않고 열·색인·표를 더하기만 한다(이전 판 서버도 이 DB 를 그대로 연다).
+ * - messages.channel: NULL 은 대표 대화, 'team' 은 팀 소식(PM·팀장의 글, 팀 운영 시스템 글). 모드가 꺼진 프로젝트의 글은 늘 NULL 이다.
+ *   이전 판 서버는 이 열을 모른 채 NULL 로 쓴다(모드를 모르는 서버의 글은 모두 대표 대화다).
+ * 뒤 단계(요청 추적판·소식 묶음·결재 답 근거·결정 기록)의 열·표도 이 목록에 더한다.
+ */
+export const SECRETARY_COLUMNS: readonly (readonly [table: string, column: string, type: string])[] = [
+  ["messages", "channel", "TEXT"],
+  // S7: 결재에 누가 답했나. NULL 은 대표(옛 답·앱의 답). 'secretary' 면 비서가 대표의 대화 글(answer_source_message_id)을 근거로 답했다.
+  // answered_by_member 는 그 비서, answer_quote 는 그 대표 글의 원문 사본(팀장에게 가는 답 글에 싣는다). 다시 열면 모두 지운다.
+  ["decisions", "answered_by", "TEXT"],
+  ["decisions", "answered_by_member", "TEXT"],
+  ["decisions", "answer_source_message_id", "TEXT"],
+  ["decisions", "answer_quote", "TEXT"],
+];
+export const SECRETARY_SCHEMA: readonly string[] = [
+  // 팀 소식 칸(scope=team)의 쪽 읽기. 대표 대화(channel IS NULL)는 글 대부분이라 messages_project_page 로 읽는다.
+  `CREATE INDEX IF NOT EXISTS messages_team_page ON messages(project_id, at COLLATE BINARY, id COLLATE BINARY) WHERE channel = 'team'`,
+  // S7: 한 대표 글은 결재 하나의 답 근거로만 쓴다(server/flows/secretary.ts answerDecision).
+  `CREATE INDEX IF NOT EXISTS decisions_answer_source ON decisions(answer_source_message_id) WHERE answer_source_message_id IS NOT NULL`,
+  // S4 요청 추적판(server/secretary-book.ts). 비서가 request 도구로 PM 에게 넘긴 대표 요청 하나가 한 줄이다. 지우지 않는다(프로젝트를 지우면 CASCADE).
+  // source_message_id 는 첫 대표 글(같은 첫 글로 다시 부르면 같은 요청), quote 는 서버가 복사한 대표 원문(여러 글이면 이어 붙임), summary·note 는 비서의 요약·메모.
+  // stage: received → accepted → assigned → in_progress → reported → done | blocked | dropped. close_note 는 막힌 까닭·끝낸 말·취소 까닭.
+  // record_message_id 는 팀 소식의 요청 기록 글, delivery_id 는 PM 에게 넣은 request 전달(PM 의 team_assign 이 이 요청에 이어지는 근거).
+  `CREATE TABLE IF NOT EXISTS owner_requests (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     source_message_id TEXT NOT NULL,
+     source_message_ids_json TEXT NOT NULL,
+     secretary_id TEXT,
+     pm_id TEXT,
+     summary TEXT NOT NULL,
+     quote TEXT NOT NULL,
+     note TEXT,
+     stage TEXT NOT NULL,
+     stage_at TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     closed_at TEXT,
+     close_note TEXT,
+     record_message_id TEXT,
+     delivery_id TEXT
+   )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS owner_requests_source ON owner_requests(project_id, source_message_id)`,
+  `CREATE INDEX IF NOT EXISTS owner_requests_project ON owner_requests(project_id, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS owner_requests_delivery ON owner_requests(delivery_id) WHERE delivery_id IS NOT NULL`,
+  // 요청에 이어진 팀장 지시(PM 의 team_assign 이 만든 instruction 전달)와 그 팀장의 완료·막힘 보고.
+  `CREATE TABLE IF NOT EXISTS owner_request_links (
+     request_id TEXT NOT NULL REFERENCES owner_requests(id) ON DELETE CASCADE,
+     delivery_id TEXT NOT NULL,
+     member_id TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     reported_kind TEXT,
+     reported_at TEXT,
+     report_message_id TEXT,
+     PRIMARY KEY (request_id, delivery_id)
+   )`,
+  `CREATE INDEX IF NOT EXISTS owner_request_links_delivery ON owner_request_links(delivery_id)`,
+  // S5 소식 묶음. 프로젝트마다 열린 창은 하나다. closes_at 이 NULL 이면 깨우지 않는 항목만 쌓인 창(다음 깨우는 항목이 오면 시각이 정해진다).
+  // 닫힐 때(state 'sent') 비서에게 news 전달 한 건(delivery_id)을 넣는다. 보낸 창은 recordMs(90일) 뒤 지운다(Store.pruneInternalRecords).
+  `CREATE TABLE IF NOT EXISTS owner_digests (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     secretary_id TEXT,
+     state TEXT NOT NULL,
+     opened_at TEXT NOT NULL,
+     closes_at TEXT,
+     sent_at TEXT,
+     delivery_id TEXT
+   )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS owner_digests_open ON owner_digests(project_id) WHERE state = 'open'`,
+  `CREATE INDEX IF NOT EXISTS owner_digests_sent ON owner_digests(sent_at) WHERE state = 'sent'`,
+  `CREATE TABLE IF NOT EXISTS owner_digest_items (
+     digest_id TEXT NOT NULL REFERENCES owner_digests(id) ON DELETE CASCADE,
+     seq INTEGER NOT NULL,
+     kind TEXT NOT NULL,
+     wake INTEGER NOT NULL,
+     ref_type TEXT,
+     ref_id TEXT,
+     request_id TEXT,
+     text TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     PRIMARY KEY (digest_id, seq)
+   )`,
+];
+
+/** 열은 실패하면 서버가 뜨지 않는다(글을 쓰고 읽을 때 늘 본다). 색인·표는 만들지 못해도 뜨고 다음 시작 때 다시 한다. */
+export function ensureSecretarySchema(db: Database): string[] {
+  db.transaction(() => {
+    for (const [table, column, type] of SECRETARY_COLUMNS) {
+      const columns = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
+      if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
+  })();
+  const failed: string[] = [];
+  for (const sql of SECRETARY_SCHEMA) {
+    try { db.exec(sql); }
+    catch { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
+  }
+  if (failed.length) console.warn(`[db] 비서 모드 색인·표를 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
   return failed;
 }
 
@@ -1153,6 +1279,8 @@ export function openDb(path: string): Database {
     ensureRevisionColumns(db);
     // 0.2.10: 자료 판 잇기의 색인과 기록 표. 판 열 뒤에 만든다. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureFileVersionSchema(db);
+    // 0.3.0: 비서 모드의 채널 열과 색인. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
+    ensureSecretarySchema(db);
     // 최근 사본 몇 개만 남긴다. 하루 안에 만든 것은 개수와 상관없이 둔다(방금 만든 사본은 늘 가장 최근 것이다).
     // 11-22: 예전에는 번호 이주가 실제로 돈 시작 때만 정리했는데, v33 뒤의 스키마 변경은 모두 ensure* 라 이주가 없어
     // v12~v32 사본 11개(263 MB)가 그대로 남았다. 이제 DB 를 열 때마다 본다(파일 목록 한 번이라 시작 시간에 영향이 없다).

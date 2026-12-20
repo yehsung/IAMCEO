@@ -10,6 +10,7 @@ import { josa } from "../roles.ts";
 import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
+import { checkAssignRequest, linkAssignment, noteTeamReport, unresolvedReportLine } from "./secretary.ts";
 
 export interface AssignInput {
   text: string;
@@ -18,6 +19,11 @@ export interface AssignInput {
   urgent?: boolean;
   /** 대표 메시지의 첨부 id. 그 직원 폴더로 이어 경로를 알린다. */
   attachmentIds?: string[];
+  /**
+   * 0.3.0(S4): 이 지시를 이을 비서 요청(#rq_…). 비서 모드의 PM 만 준다. 주지 않으면 PM 의 지금 턴에 실린 요청(하나든 여럿이든 모두)에 잇는다.
+   * 이 프로젝트의 끝나지 않은 요청이어야 한다(request_not_found 404·request_closed 409, PM 이 아니면 pm_only 403).
+   */
+  requestId?: string | null;
 }
 
 export interface AssignResult {
@@ -36,6 +42,8 @@ export interface AssignResult {
    * 그 프로그램이 끝나거나 터미널에서 /stop 으로 닫아야 들어간다(IAMCEO 는 끄지 않는다). 그 밖에는 없다.
    */
   backgroundPrograms?: number;
+  /** 0.3.0(S4): 이 지시를 이은 비서 요청 id. 이은 것이 없으면 없다. */
+  requestIds?: string[];
 }
 
 export interface PostInput {
@@ -328,7 +336,8 @@ export class MemberFlows {
   }
 
   async listAgentTools(member: Member): Promise<AgentToolDef[]> {
-    return (await this.tools()).listAgentTools(member);
+    // 0.3.0: 비서 모드의 PM 인지는 저장소로 가른다(도구 목록이 다르다).
+    return (await this.tools()).listAgentTools(member, this.port.host);
   }
 
   async handleAgentTool(member: Member, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<AgentToolResult> {
@@ -337,7 +346,8 @@ export class MemberFlows {
     const result = await tools.handleAgentTool(this.port.host, member, name, args, signal);
     if (!result.isError) {
       if (boardRevision !== null) this.noteBoardReview(member, boardRevision);
-      if (["team_assign", "team_add", "team_resume"].includes(name) && this.port.turnContext(member.id).turn) {
+      // 0.3.0: 비서가 request 도구로 PM 에게 넘긴 것도 일을 맡긴 것이다(대표 글의 '맡김 = 답함', 보고 보완을 요구하지 않는다).
+      if (["team_assign", "team_add", "team_resume", "request"].includes(name) && this.port.turnContext(member.id).turn) {
         this.port.turnContext(member.id).delegated = true;
         for (const run of this.store.listPendingExecutions().filter(run => run.memberId === member.id)) this.store.saveExecutionJournal({ ...run, reason: "awaiting_delegation", updatedAt: new Date().toISOString() });
       }
@@ -436,6 +446,8 @@ export class MemberFlows {
   /** team_assign. member 는 핸들 또는 화면 이름. 다른 프로젝트 직원은 찾지 못한다. */
   async assign(projectId: string, memberRef: string, input: AssignInput, assignedBy?: Member): Promise<AssignResult> {
     const target = this.port.requireInProject(projectId, memberRef);
+    // 0.3.0(S4): 이을 비서 요청은 지시를 넣기 전에 확인한다.
+    checkAssignRequest(this.store, assignedBy, input.requestId);
     const source = input.userQuote?.trim() ? this.findQuoteSource(projectId, input.userQuote) : null;
     const quote = input.userQuote?.trim() ? { text: input.userQuote, verified: source !== null, source } : null;
     this.refuseOwnerDirectRepeat(target, quote);
@@ -458,6 +470,7 @@ export class MemberFlows {
     const interjects = this.port.interjects(target);
     const blocker = input.urgent && busy && !interjects ? this.port.urgentBlocker(target, quote) : undefined;
     const stopping = blocker === null;
+    let requestIds: string[] = [];
     const delivery = this.store.transaction(() => {
       const delivery = this.store.enqueue({
         projectId,
@@ -468,6 +481,8 @@ export class MemberFlows {
       });
       // 끼워 넣을 수 없는 실행기에서는 긴급도 턴이 끝나야 나간다. 지시한 쪽에 '대기'로 알린다(하던 턴을 멈추고 넣을 때는 대기가 아니다).
       if (assignedBy) { this.store.setDeliveryAuthor(delivery.id, assignedBy.id); this.store.noteDelegation(assignedBy.id, delivery, busy && !(input.urgent && interjects) && !stopping); }
+      // 0.3.0(S4): 비서 모드의 PM 이 맡긴 지시를 비서 요청에 잇는다(같은 거래). 모드가 꺼졌으면 아무것도 하지 않는다.
+      requestIds = assignedBy ? linkAssignment(this.store, assignedBy, delivery, input.requestId) : [];
       return delivery;
     });
     const busySince = busy ? this.port.busySince(target.id) : null;
@@ -485,7 +500,8 @@ export class MemberFlows {
     // 0.2.7 배포 전 확인(real-cli P1·P2): 턴은 끝났지만 Codex 백그라운드 프로그램 때문에 기다리면 '하던 일이 끝나면'이 아니라 그 사실을 알린다.
     const programs = urgent?.outcome === "background" || this.store.requireDelivery(delivery.id).status === "delivered" ? null : this.port.backgroundPrograms(this.store.requireMember(target.id));
     return { delivery: this.store.requireDelivery(delivery.id), position, verified: quote?.verified ?? null, needsContext: quote ? quoteNeedsContext(quote) : false,
-      ...(urgent ? { urgent } : {}), ...(busy && urgent?.outcome !== "interrupted" ? { busySince } : {}), ...(programs ? { backgroundPrograms: programs } : {}) };
+      ...(urgent ? { urgent } : {}), ...(busy && urgent?.outcome !== "interrupted" ? { busySince } : {}), ...(programs ? { backgroundPrograms: programs } : {}),
+      ...(requestIds.length ? { requestIds } : {}) };
   }
 
   /**
@@ -501,6 +517,8 @@ export class MemberFlows {
       return quote.length < SHORT_QUOTE ? text === quote : includesWhole(text, quote);
     };
     for (const d of this.store.listAllDoneDecisions(projectId)) {
+      // 0.3.0(S7): 비서가 대표 말로 답한 카드의 버튼 글·메모는 비서가 고르고 쓴 것이다. 대표 원문은 아래 대표 글(messages)에서 맞춘다.
+      if (d.answeredBy === "secretary") continue;
       const option = d.options.find((o) => o.k === d.choice);
       // 버튼 글은 대표가 보고 누른 그대로만 친다. 설명·버튼 글의 일부는 직원이 쓴 글이라 대표의 말이 아니다.
       if (option && normalizeSpace(option.label) === quote) return { id: d.id, text: option.label, at: d.answeredAt, card: d.title };
@@ -552,12 +570,17 @@ export class MemberFlows {
     }), message => {
       this.store.noteDelegationPost(member.id, `${message.title}\n${message.body}`);
       this.store.saveReportReferences(member.projectId, { sourceMessageId: message.id, fileIds: files.map(file => file.id), decisionIds: input.decisionId ? [input.decisionId] : [], authoredAt: message.at, sequence: this.store.boardRevision(member.projectId), correctsMessageId: input.correctsMessageId ?? null });
-      if (this.missingApprovalCard(member, input)) {
+      // 0.3.0: 비서에게는 ask 가 없다(대표와 말하며 결재는 decision_answer·앱으로). 결재 카드를 올리라는 안내를 하지 않는다.
+      if (member.kind !== "secretary" && this.missingApprovalCard(member, input)) {
         systemInstruction = formatSystem(APPROVAL_CARD_INSTRUCTION);
         // post 응답으로 한 번만 돌려준다. 업무 입력을 enqueue하거나 직원을 깨우지 않는다.
         this.store.appendActivity(member.id, "system", systemInstruction, `approval-card:${message.id}`);
       }
-      return conductor && conductor.id !== member.id ? [{ projectId: member.projectId, memberId: conductor.id, kind: "report", text: this.reportText(message), wake: WAKE_POST_KINDS.has(input.kind), refType: "message", refId: message.id }] : [];
+      // 0.3.0(S4): 비서 요청에 이어진 지시를 받은 턴의 완료·막힘 보고를 요청에 적는다(막힘이면 비서에게 급한 소식). 모드가 꺼졌으면 아무것도 하지 않는다.
+      // 그 턴에 다른 일이 함께 있어 어느 요청의 보고인지 정하지 못했으면 PM 에게 가는 보고 글에 그 안내를 붙인다(PM 이 owner_notify 로 정한다).
+      const { unresolved } = noteTeamReport(this.store, member, message);
+      const report = this.reportText(message) + (unresolved.length ? `\n${unresolvedReportLine(unresolved)}` : "");
+      return conductor && conductor.id !== member.id ? [{ projectId: member.projectId, memberId: conductor.id, kind: "report", text: report, wake: WAKE_POST_KINDS.has(input.kind), refType: "message", refId: message.id }] : [];
     });
     rt.posted = true;
     // 0.2.14: 완료 보고를 했으면 그 일의 병렬은 끝났다. 다음에 보낼 것(지시가 아니어도)부터 끈다. 그 사이 병렬 지시가 줄에 섰으면 그것이 이긴다.
@@ -723,6 +746,9 @@ export class MemberFlows {
       if (input.kind !== "decided") throw new ApiError(400, "answered_decision_id는 decided에만 쓸 수 있습니다", "decision_close_invalid");
       answered = this.store.requireDecision(input.answeredDecisionId);
       if (answered.projectId !== member.projectId || !["answered", "delivered"].includes(answered.status) || !answered.answeredAt) throw new ApiError(409, "같은 프로젝트에서 대표가 실제로 답한 결재만 근거로 쓸 수 있습니다", "decision_close_evidence_invalid");
+      // 0.3.0(S7): 비서가 대표 말로 답한 카드의 답(고른 버튼·비서 메모)은 비서가 정한 것이라 대표가 답한 결재가 아니다. 근거로 받으면 그 답 글 전체가
+      // '사용자 요청(원문, 서버 확인)'으로 후속 지시에 실린다. 그 답의 근거인 대표 글을 user_quote 로 인용하게 한다(findQuoteSource 가 대표 글에서 맞춘다).
+      if (answered.answeredBy === "secretary") throw new ApiError(409, `결재 #${answered.id} 는 비서가 대표 말로 답한 결재라 근거로 쓸 수 없습니다. 대표가 정한 글${answered.answerSourceMessageId ? `(#${answered.answerSourceMessageId})` : ""}을 user_quote 로 인용하세요`, "decision_close_evidence_invalid");
       if (!(decision.group?.trim() && decision.group === answered.group) && (member.kind === "worker" || !input.sameIssue?.trim())) throw new ApiError(409, "같은 그룹이거나 총괄이 same_issue에 같은 안건인 이유를 명시해야 합니다", "decision_close_group_mismatch");
       quote = formatAnswer(answered);
     } else if (input.kind === "decided") {

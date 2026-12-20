@@ -461,7 +461,8 @@ export class ApiRecovery {
     const o = this.state.outage, a = o?.affected.find(a => a.memberId === memberId);
     if (!o || o.active || !a?.exhausted) return false;
     const since = a.exhaustedAt ?? "";
-    return pending.some(d => (d.kind === "user_message" || d.kind === "answer") && d.createdAt > since) && this.releaseExhausted(memberId);
+    // 0.3.0: 비서가 PM 에게 넘긴 대표 요청(request)도 대표가 새로 보낸 말이다(모드가 꺼진 프로젝트에는 이 종류가 없다).
+    return pending.some(d => (d.kind === "user_message" || d.kind === "answer" || d.kind === "request") && d.createdAt > since) && this.releaseExhausted(memberId);
   }
   /** Send a continuation alone before any previously queued input. */
   prioritize(memberId: string, deliveries: Delivery[]): Delivery[] {

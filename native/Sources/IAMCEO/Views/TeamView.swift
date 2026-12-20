@@ -715,7 +715,7 @@ struct MemberDetailView: View {
                 Text(m.name).font(CEFont.title).foregroundStyle(CE.ink).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 TeamMemberStatusBadge(member: m).fixedSize()
-                if m.kind != "worker" { Tag(rankName(m.kind), tone: .accent) }
+                if m.kind != "worker" { Tag(store.rankTitle(m), tone: .accent) }
                 if m.origin == "manual" { Tag(String(localized: "직접 띄움")) }
                 Spacer(minLength: 8)
                 CECloseButton(escapeCloses: false, action: onClose)
@@ -732,7 +732,7 @@ struct MemberDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 TeamMemberStatusBadge(member: m).fixedSize()
-                if m.kind != "worker" { Tag(rankName(m.kind), tone: .accent) }
+                if m.kind != "worker" { Tag(store.rankTitle(m), tone: .accent) }
                 if m.origin == "manual" { Tag(String(localized: "직접 띄움")) }
             }
             headerDetails(m)
@@ -879,8 +879,10 @@ struct MemberDetailView: View {
 
     /// The last few lines of this member's conversation room, oldest first like the chat. A worker's room is its
     /// reports and what I sent it; the lead's room is its reports and what I sent without a target.
+    /// 0.3.0 비서 모드: the 비서 has the lead's room (what I sent without a target goes to it); the PM's room is its reports
+    /// and what I sent it directly (its 팀 소식).
     private func recentTalk(_ m: Member) -> [Message] {
-        let room = m.kind == "worker"
+        let room = m.kind == "worker" || store.isTeamTarget(m.id)
             ? store.messages.filter { $0.memberId == m.id || $0.targetMemberId == m.id }
             : store.messages.filter { $0.memberId == m.id || ($0.mine && $0.targetMemberId == nil) }
         return Array(room.suffix(4))
@@ -1382,7 +1384,8 @@ struct MemberDetailView: View {
 
     private func openChat(_ m: Member) {
         leaveDetail()
-        router.openChat(m.kind == "worker" ? m.id : nil)
+        // 0.3.0 비서 모드: PM 의 대화방은 팀 소식 칸이다(모드가 꺼졌으면 팀장만 제 칸, 나머지는 프로젝트 대화).
+        router.openChat(store.chatTarget(forMember: m))
     }
 
     private func goInbox(_ member: Member) {

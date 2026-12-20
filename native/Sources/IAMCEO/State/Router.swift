@@ -60,11 +60,14 @@ final class Router {
     var memberID: String?
     var fileID: String?
     /// Composer / chat recipient. nil = 총괄 (project conversation).
+    /// 0.3.0 비서 모드: nil = 비서(대표 대화), PM 의 id = 팀 소식 칸.
     var chatTarget: String? {
         didSet {
-            if chatTarget.map({ Data($0.utf8) }) != oldValue.map({ Data($0.utf8) }) { chatMessageID = nil }
+            if chatTarget.map({ Data($0.utf8) }) != oldValue.map({ Data($0.utf8) }) { chatMessageID = nil; teamComposerOpen = false }
         }
     }
+    /// 0.3.0 비서 모드: 팀 소식 칸의 접힌 입력칸('PM에게 직접 말하기', 비상구)을 폈다. 받는 이가 바뀌면(다른 칸으로 가면) 다시 접는다.
+    var teamComposerOpen = false
     var chatMessageID: String?
     var navigationNotice: String?
     var projectManagement: ProjectManagementSelection?

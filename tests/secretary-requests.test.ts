@@ -1,0 +1,257 @@
+// 0.3.0 비서 모드 2단계 S4: 요청 추적판(.pumasi/secretary/SPEC-0.3.0.md 5장 'request').
+// - create: PM 에게 request 전달(깨움) + 팀 소식 기록 글 + 단계 received → accepted → assigned → in_progress → reported, owner_notify 완료 → done + 소식.
+// - 막힘 → blocked + 급한 소식, cancel → dropped, 같은 첫 글로 다시 부르면 같은 요청. 비서 턴은 '맡김 = 답함'.
+// - PM 의 요청 턴이 처리 없이 끝나면 '요청 처리' 보완, 한 턴의 요청이 여럿이면 request_id 로 고른다. GET /api/projects/:id/requests.
+// 틀은 tests/secretary-fixture.ts(가짜 실행기 + 진짜 저장소·펌프). 시험 글은 지어낸 것이다.
+import { describe, expect, test } from "bun:test";
+import type { OwnerRequestList } from "../shared/types.ts";
+import { secretaryBook } from "../server/secretary-book.ts";
+import { ApiError } from "../server/store.ts";
+import { httpApi, ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
+
+const codeOf = async (run: () => Promise<unknown> | unknown): Promise<string | null> => {
+  try { await run(); return null; } catch (e) { return e instanceof ApiError ? e.code ?? null : String(e); }
+};
+
+describe("S4 요청 만들기", () => {
+  test("create: PM 에게 request 전달 + 팀 소식 기록 글 + 받음 → 접수, 같은 첫 글이면 같은 요청, 비서 턴은 '맡김 = 답함'", async () => {
+    const t = await secretaryOn();
+    const message = await ownerSays(t, "결제 페이지에 환불 버튼을 넣어 주세요");
+    const result = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [`#${message.id}`], note: "환불은 카드 결제만\n부분 환불은 다음에" });
+    expect(result.created).toBe(true);
+    const request = result.request;
+    expect(request.id).toMatch(/^rq_/);
+    expect(request).toMatchObject({ sourceMessageIds: [message.id], secretaryId: t.secretary.id, pmId: t.pm.id, quote: "결제 페이지에 환불 버튼을 넣어 주세요", summary: "환불은 카드 결제만", links: [] });
+    // 팀 소식의 기록 글: 쓴 이는 비서(직원 칸 없음: 대표 글의 답으로 세지 않는다), 채널 team.
+    const record = t.store.requireMessage(request.recordMessageId!);
+    expect(record).toMatchObject({ channel: "team", who: "비서", kind: "지시", memberId: null, title: "비서 요청", body: `요청 #${request.id}: 환불은 카드 결제만` });
+    // PM 에게 kind request(깨움, refType message = 기록 글).
+    const delivery = t.store.getDelivery(result.deliveryId!)!;
+    expect(delivery).toMatchObject({ kind: "request", memberId: t.pm.id, wake: true, refType: "message", refId: record.id });
+    expect(delivery.text.split("\n")).toEqual([
+      `[비서 요청 #${request.id}] 환불은 카드 결제만`,
+      '사용자 요청(원문, 서버 확인): "결제 페이지에 환불 버튼을 넣어 주세요"',
+      `#${message.id} ${message.at}`,
+      "> 환불은 카드 결제만",
+      "> 부분 환불은 다음에",
+      "할 일: 환불은 카드 결제만",
+    ]);
+    await until(() => t.runner.textsTo(t.pm.id).some(x => x.includes(`[비서 요청 #${request.id}]`)), "PM 이 받음");
+    await until(() => t.orch.ownerRequest(t.project.id, request.id).stage === "accepted", "접수");
+    // 같은 첫 글로 다시 부르면 같은 요청(새 전달 없음).
+    const again = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
+    expect(again).toMatchObject({ created: false, deliveryId: result.deliveryId });
+    expect(again.request.id).toBe(request.id);
+    expect(t.store.listPending(t.pm.id).filter(d => d.kind === "request")).toHaveLength(0);
+    // 비서 턴 끝: 대표 대화에 '비서가 PM 에게 요청을 넘겼습니다', 대표 글은 답함(맡김 = 답함).
+    t.runner.end(t.secretary.id);
+    await until(() => t.store.requireMessage(message.id).reply?.state === "replied", "맡김 = 답함");
+    const ack = t.store.listMessagePage(t.project.id, { scope: { kind: "owner" } }).items.find(m => m.kind === "시스템" && m.body.includes("요청을 넘겼습니다"));
+    expect(ack?.body).toBe(`비서가 ${t.pm.name}에게 요청을 넘겼습니다: 환불은 카드 결제만`);
+    expect(ack?.channel).toBeUndefined();
+  });
+
+  test("assign → 진행 → 팀장 완료(reported) → PM owner_notify 완료(done) + 비서 소식(request_done)", async () => {
+    const t = await secretaryOn();
+    const worker = await withWorker(t);
+    const message = await ownerSays(t, "환불 버튼 넣어 주세요");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.pm.id) && t.runner.textsTo(t.pm.id).some(x => x.includes(request.id)), "PM 이 요청을 받음");
+    // 그 턴의 요청이 하나면 team_assign 이 저절로 잇는다. PM 이 실은 대표 원문은 지금처럼 대표 글에서 찾는다.
+    const assigned = await t.orch.assign(t.project.id, worker.handle, { text: "환불 버튼 추가", userQuote: "환불 버튼 넣어 주세요" }, t.store.requireMember(t.pm.id));
+    expect(assigned.requestIds).toEqual([request.id]);
+    expect(assigned.verified).toBe(true);
+    await until(() => t.orch.ownerRequest(t.project.id, request.id).stage === "in_progress", "진행");
+    expect(t.orch.ownerRequest(t.project.id, request.id).links).toEqual([expect.objectContaining({ memberId: worker.id, memberName: "결제 연동", delivered: true, reportedKind: null })]);
+    t.runner.end(t.pm.id);
+    // 팀장이 그 지시를 받은 턴에서 완료 보고 → reported(PM 이 그 보고를 받으므로 소식은 없다).
+    await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "완료", title: "환불 버튼 추가함" });
+    const reported = t.orch.ownerRequest(t.project.id, request.id);
+    expect(reported.stage).toBe("reported");
+    expect(reported.links[0]).toMatchObject({ reportedKind: "완료" });
+    expect(secretaryBook(t.store).openWindow(t.project.id)).toBeNull();
+    // PM 이 owner_notify(완료, request_id) → done, 팀 소식 기록 글, 비서 소식(120초 창).
+    const before = Date.now();
+    const notified = await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "환불 버튼 준비 끝", body: "카드 결제만 됩니다", requestId: request.id });
+    expect(notified.message).toMatchObject({ channel: "team", memberId: t.pm.id, kind: "완료", title: "환불 버튼 준비 끝" });
+    expect(notified.request).toMatchObject({ stage: "done", closeNote: "환불 버튼 준비 끝 — 카드 결제만 됩니다" });
+    expect(notified.request!.closedAt).not.toBeNull();
+    const window = secretaryBook(t.store).openWindow(t.project.id)!;
+    expect(Date.parse(window.closesAt!) - before).toBeGreaterThanOrEqual(119_000);
+    expect(t.orch.flushOwnerDigests(t.project.id)).toEqual([]);
+    const [news] = t.orch.flushOwnerDigests(t.project.id, Date.now() + 121_000);
+    expect(news).toMatchObject({ kind: "news", memberId: t.secretary.id, wake: true, refType: null });
+    expect(news!.text.split("\n")[0]).toBe("[소식] 1건");
+    expect(news!.text).toContain(`요청 #${request.id} '환불 버튼 넣어 주세요' 끝 — ${t.pm.name}: 환불 버튼 준비 끝 / 카드 결제만 됩니다 #${notified.message.id}`);
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식] 1건")), "비서가 소식을 받음");
+  });
+
+  test("팀장 막힘 → blocked + 급한 소식(곧바로 비서에게). PM 이 request_id 로 다시 맡기면 assigned", async () => {
+    const t = await secretaryOn();
+    const worker = await withWorker(t);
+    const message = await ownerSays(t, "정산 화면 고쳐 주세요");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.pm.id), "PM 이 요청을 받음");
+    await t.orch.assign(t.project.id, worker.handle, { text: "정산 화면 수정" }, t.store.requireMember(t.pm.id));
+    t.runner.end(t.pm.id);
+    await until(() => t.runner.isBusy(worker.id), "팀장 일하는 중");
+    const blocked = await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "막힘", title: "정산 API 키가 없습니다", body: "대표님이 키를 넣어 주셔야 합니다" });
+    const after = t.orch.ownerRequest(t.project.id, request.id);
+    expect(after).toMatchObject({ stage: "blocked", closeNote: "정산 API 키가 없습니다 — 대표님이 키를 넣어 주셔야 합니다", closedAt: null });
+    expect(after.links[0]).toMatchObject({ reportedKind: "막힘", reportMessageId: blocked.id });
+    // 급한 항목은 창을 바로 닫아 비서에게 보낸다(30초 틱을 기다리지 않는다).
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식] 1건") && x.includes(`요청 #${request.id}`) && x.includes("막힘")), "급한 소식");
+    // 막힌 요청을 PM 이 나중 턴에서 request_id 로 다시 맡기면 assigned.
+    const again = await t.orch.assign(t.project.id, worker.handle, { text: "키를 받았으니 다시", requestId: `#${request.id}` }, t.store.requireMember(t.pm.id));
+    expect(again.requestIds).toEqual([request.id]);
+    expect(["assigned", "in_progress"]).toContain(t.orch.ownerRequest(t.project.id, request.id).stage);
+  });
+
+  test("cancel: dropped + PM 에게 취소 알림, 다시 취소하면 그대로, 끝난 요청은 409. PM 의 owner_notify(막힘)도 blocked + 급한 소식", async () => {
+    const t = await secretaryOn();
+    const first = await ownerSays(t, "로그인 화면 디자인 바꿔 주세요");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [first.id] });
+    t.runner.end(t.secretary.id);
+    await until(() => t.orch.ownerRequest(t.project.id, request.id).stage === "accepted", "접수");
+    t.runner.end(t.pm.id);
+    const stop = await ownerSays(t, "아까 디자인 건은 취소할게요");
+    const cancelled = await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] });
+    expect(cancelled.created).toBe(true);
+    expect(cancelled.request).toMatchObject({ stage: "dropped", closeNote: "아까 디자인 건은 취소할게요" });
+    expect(t.store.getDelivery(cancelled.deliveryId!)).toMatchObject({ kind: "request", memberId: t.pm.id, wake: true });
+    expect(t.store.getDelivery(cancelled.deliveryId!)!.text).toStartWith(`[비서 요청 #${request.id} 취소] 로그인 화면 디자인 바꿔 주세요`);
+    expect(t.store.requireMessage(t.store.getDelivery(cancelled.deliveryId!)!.refId!)).toMatchObject({ channel: "team", body: `요청 #${request.id} 취소: 로그인 화면 디자인 바꿔 주세요` });
+    expect(await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] })).toMatchObject({ created: false, deliveryId: null });
+    t.runner.end(t.secretary.id);
+    // 다른 요청: PM 이 owner_notify(막힘)로 정하면 blocked + 급한 소식.
+    const other = await ownerSays(t, "알림 메일 문구 고쳐 주세요");
+    const second = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [other.id] })).request;
+    t.runner.end(t.secretary.id);
+    const pm = t.store.requireMember(t.pm.id);
+    await t.orch.ownerNotify(pm, { kind: "막힘", title: "메일 발송 계정이 없습니다", requestId: second.id });
+    expect(t.orch.ownerRequest(t.project.id, second.id)).toMatchObject({ stage: "blocked", closeNote: "메일 발송 계정이 없습니다" });
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식]") && x.includes(`요청 #${second.id}`) && x.includes("막힘")), "급한 소식");
+    // 끝난 요청은 취소하지 못한다.
+    await t.orch.ownerNotify(pm, { kind: "완료", title: "계정 받아 고쳤습니다", requestId: second.id });
+    expect(t.orch.ownerRequest(t.project.id, second.id).stage).toBe("done");
+    expect(await codeOf(() => t.orch.cancelOwnerRequest(t.secretary, { requestId: second.id, sourceMessageIds: [other.id] }))).toBe("request_closed");
+  });
+});
+
+describe("S4 PM 턴", () => {
+  test("한 턴에 요청이 여럿이면 request_id 로 고르고, 없으면 그 턴의 모든 요청에 잇는다", async () => {
+    const t = await secretaryOn();
+    const worker = await withWorker(t);
+    // PM 을 다른 일로 바쁘게 해 두 요청이 한 봉투로 나가게 한다(비상구로 대표가 PM 에게 직접).
+    await t.orch.sendUserMessage(t.project.id, { text: "PM 에게 직접: 배포 일정 알려 주세요", targetMemberId: t.pm.id });
+    await until(() => t.runner.isBusy(t.pm.id), "PM 일하는 중");
+    const a = await ownerSays(t, "첫째 일: 장바구니 고치기");
+    const b = await t.orch.sendUserMessage(t.project.id, { text: "둘째 일: 쿠폰 넣기" });
+    const ra = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [a.id] })).request;
+    const rb = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [b.id] })).request;
+    t.runner.end(t.pm.id);
+    await until(() => t.runner.textsTo(t.pm.id).some(x => x.includes(ra.id) && x.includes(rb.id)), "두 요청이 한 봉투로");
+    const pm = t.store.requireMember(t.pm.id);
+    expect((await t.orch.assign(t.project.id, worker.handle, { text: "쿠폰", requestId: rb.id }, pm)).requestIds).toEqual([rb.id]);
+    expect(t.orch.ownerRequest(t.project.id, ra.id).links).toEqual([]);
+    expect((await t.orch.assign(t.project.id, worker.handle, { text: "둘 다 확인" }, pm)).requestIds?.sort()).toEqual([ra.id, rb.id].sort());
+    expect(t.orch.ownerRequest(t.project.id, ra.id).links).toHaveLength(1);
+    expect(t.orch.ownerRequest(t.project.id, rb.id).links).toHaveLength(2);
+  });
+
+  test("PM 의 요청 턴이 team_assign·post·owner_notify 없이 끝나면 '요청 처리' 보완을 받는다", async () => {
+    const t = await secretaryOn();
+    const message = await ownerSays(t, "검색창 자동 완성 넣어 주세요");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.pm.id) && t.runner.textsTo(t.pm.id).some(x => x.includes(request.id)), "PM 이 요청을 받음");
+    t.runner.end(t.pm.id);
+    await until(() => t.runner.textsTo(t.pm.id).some(x => x.includes("보고 보완: 실행") && x.includes(`받은 비서 요청(#${request.id})을 처리한 흔적 없이`)), "요청 처리 보완");
+    const text = t.runner.textsTo(t.pm.id).find(x => x.includes("받은 비서 요청"))!;
+    expect(text).toContain("owner_notify(완료, request_id)");
+  });
+
+  test("비서 소식으로 깬 비서 턴과, 처리한 PM 턴에는 보완이 없다", async () => {
+    const t = await secretaryOn();
+    const message = await ownerSays(t, "문의 폼 고쳐 주세요");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.pm.id), "PM 이 요청을 받음");
+    await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "알림", title: "내일 오전에 맡기겠습니다", requestId: request.id });
+    const sent = t.runner.textsTo(t.pm.id).length;
+    t.runner.end(t.pm.id);
+    await Bun.sleep(50);
+    expect(t.runner.textsTo(t.pm.id).slice(sent).some(x => x.includes("보고 보완"))).toBe(false);
+    // 알림은 단계를 바꾸지 않는다(접수 그대로).
+    expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("accepted");
+  });
+});
+
+describe("S4 검사·읽기", () => {
+  test("거절: 비서가 아닌 이·대표 글이 아닌 것·글 수·모드 꺼짐, owner_notify 는 PM 만, request_id 는 PM 만", async () => {
+    const t = await secretaryOn();
+    const message = await ownerSays(t, "요청 검사용 대표 글");
+    expect(await codeOf(() => t.orch.createOwnerRequest(t.store.requireMember(t.pm.id), { sourceMessageIds: [message.id] }))).toBe("secretary_only");
+    const reply = t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: "비서", kind: "알림", title: "비서 글", body: "비서가 쓴 글" });
+    expect(await codeOf(() => t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [reply.id] }))).toBe("request_source_not_owner");
+    expect(await codeOf(() => t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [] }))).toBe("request_sources_invalid");
+    expect(await codeOf(() => t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: ["a", "b", "c", "d", "e", "f"] }))).toBe("request_sources_invalid");
+    expect(await codeOf(() => t.orch.ownerNotify(t.secretary, { kind: "알림", title: "비서는 못 쓴다" }))).toBe("pm_only");
+    expect(await codeOf(() => t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "알림", title: "x", requestId: "rq_none" }))).toBe("request_not_found");
+    expect(await codeOf(() => t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "알림", title: "  " }))).toBe("owner_notify_empty");
+    expect(await codeOf(() => t.orch.cancelOwnerRequest(t.secretary, { requestId: "rq_none", sourceMessageIds: [message.id] }))).toBe("request_not_found");
+    t.runner.end(t.secretary.id);
+    await t.orch.setSecretaryMode(t.project.id, { enabled: false });
+    expect(await codeOf(() => t.orch.createOwnerRequest(t.store.requireMember(t.secretary.id), { sourceMessageIds: [message.id] }))).toBe("secretary_mode_off");
+    // 모드가 꺼진 총괄은 owner_notify·request_id 를 쓰지 못한다(도구도 열리지 않는다, S8).
+    expect(await codeOf(() => t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "알림", title: "x" }))).toBe("pm_only");
+    const worker = (await t.orch.addMember(t.project.id, { name: "검사 팀장", handle: "chk" })).member;
+    expect(await codeOf(() => t.orch.assign(t.project.id, worker.handle, { text: "x", requestId: "rq_x" }, t.store.requireMember(t.pm.id)))).toBe("pm_only");
+  });
+
+  test("모드가 꺼진 프로젝트: 지시·보고가 요청에 잇지 않고 요청 줄도 없다", async () => {
+    const t = await started();
+    const worker = (await t.orch.addMember(t.project.id, { name: "보통 팀장", handle: "plain" })).member;
+    await t.orch.pump(worker.id);
+    const assigned = await t.orch.assign(t.project.id, worker.handle, { text: "보통 지시" }, t.store.requireMember(t.pm.id));
+    expect(assigned.requestIds).toBeUndefined();
+    await until(() => t.runner.isBusy(worker.id), "팀장 일하는 중");
+    await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "완료", title: "보통 완료" });
+    expect(t.orch.ownerRequests(t.project.id)).toEqual({ open: [], closed: [] });
+    expect(t.store.db.query("SELECT COUNT(*) AS n FROM owner_requests").get()).toEqual({ n: 0 });
+  });
+
+  test("30분 지연 알림 대상에 비서 요청이 든다", async () => {
+    const t = await secretaryOn();
+    await t.orch.sendUserMessage(t.project.id, { text: "PM 에게 직접: 잠깐 이것부터", targetMemberId: t.pm.id });
+    await until(() => t.runner.isBusy(t.pm.id), "PM 일하는 중");
+    const message = await ownerSays(t, "지연 시험용 요청");
+    const { request, deliveryId } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
+    expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("received");
+    expect(t.store.listDelayedDeliveries(Date.now() + 31 * 60_000).map(d => d.id)).toContain(deliveryId!);
+  });
+
+  test("GET /api/projects/:id/requests: 열린 것 전부 + 끝난 것(최근 것부터), 모르는 쿼리·프로젝트는 거절", async () => {
+    const t = await secretaryOn();
+    const api = await httpApi(t);
+    const m1 = await ownerSays(t, "첫 요청 글");
+    const r1 = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [m1.id] })).request;
+    const m2 = await t.orch.sendUserMessage(t.project.id, { text: "둘째 요청 글" });
+    const r2 = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [m2.id] })).request;
+    const m3 = await t.orch.sendUserMessage(t.project.id, { text: "셋째 요청 글" });
+    const r3 = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [m3.id] })).request;
+    await t.orch.cancelOwnerRequest(t.secretary, { requestId: r2.id, sourceMessageIds: [m2.id] });
+    await Bun.sleep(5);
+    await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "셋째 끝", requestId: r3.id });
+    const response = await api("GET", `/api/projects/${t.project.id}/requests`);
+    expect(response.status).toBe(200);
+    const list = await response.json() as OwnerRequestList;
+    expect(list.open.map(r => r.id)).toEqual([r1.id]);
+    expect(list.closed.map(r => [r.id, r.stage])).toEqual([[r3.id, "done"], [r2.id, "dropped"]]);
+    expect(list.open[0]).toMatchObject({ summary: "첫 요청 글", quote: "첫 요청 글", links: [] });
+    expect((await api("GET", `/api/projects/${t.project.id}/requests?x=1`)).status).toBe(400);
+    expect((await api("GET", `/api/projects/nope/requests`)).status).toBe(404);
+  });
+});

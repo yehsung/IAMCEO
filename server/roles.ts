@@ -29,6 +29,12 @@ import todoEdit from "./roles/parts/todo-edit.md" with { type: "text" };
 import urgent from "./roles/parts/urgent.md" with { type: "text" };
 import urgentWorker from "./roles/parts/urgent-worker.md" with { type: "text" };
 import root from "./roles/root.md" with { type: "text" };
+// 0.3.0 비서 모드(.pumasi/secretary/SPEC-0.3.0.md S10): 비서 지침(대표와만 말한다)과 PM 지침(모드가 켜진 프로젝트의 총괄. conductor.md 를 바탕으로
+// 대표 대신 [비서 요청]을 받고 대표에게 알릴 것은 owner_notify). 기준본 시험(tests/w3-m-roles.test.ts)의 대조 대상이 아니다.
+import pm from "./roles/pm.md" with { type: "text" };
+import secretary from "./roles/secretary.md" with { type: "text" };
+// 비서 모드 전용 조각. conductor/worker/root 템플릿에는 넣지 않는다(모드를 끈 프로젝트의 지침은 한 글자도 바뀌지 않는다).
+import secretaryModeWorker from "./roles/parts/secretary-mode-worker.md" with { type: "text" };
 import worker from "./roles/worker.md" with { type: "text" };
 
 export interface RoleVars {
@@ -50,6 +56,11 @@ export interface RoleVars {
    * '대표 상시 규칙' 절로 붙는다(ownerRulesSection). 없거나 비면 지침은 글자 하나 바뀌지 않는다.
    */
   OWNER_RULES?: readonly OwnerRuleLine[];
+  /**
+   * 0.3.0: 비서 모드가 켜진 프로젝트의 세션이면 true. 팀장(worker) 지침 끝에 비서 모드 안내(parts/secretary-mode-worker.md)를 붙인다
+   * (비서가 대표 말로 옮긴 결재 답 `[대표 답(비서 전달) …]` 읽는 법). 없거나 false 면 지침은 글자 하나 바뀌지 않는다.
+   */
+  SECRETARY_MODE?: boolean;
 }
 
 /** 0.2.7 묶음 5: 지침에 싣는 대표 상시 규칙 한 줄의 재료. */
@@ -59,7 +70,20 @@ export interface OwnerRuleLine {
   text: string;
   /** 서버가 대조한 대표 원문(그렇게 정한 말). */
   quote: string;
+  // 0.3.0 결정 기록(S9). 비서·PM 지침 맨 앞의 '대표 결정 기록' 절(ownerDecisionsSection)만 쓴다. 상시 규칙 절은 보지 않는다.
+  /** rule 늘 지킬 규칙 · decision 이번에 정한 결정. 없으면 규칙. */
+  kind?: "rule" | "decision" | null;
+  /** 대표가 그렇게 정한 까닭. */
+  reason?: string | null;
+  /** 이 기록이 대신한 앞 기록 id. */
+  supersedes?: string | null;
+  /** 대표가 그 글을 쓴 때. 없으면 createdAt. */
+  sourceAt?: string | null;
+  createdAt?: string | null;
 }
+
+/** 지침의 템플릿 열쇠. 직원 종류에 더해 'pm'(비서 모드가 켜진 프로젝트의 총괄, 0.3.0)이 있다. */
+export type RoleKey = MemberKind | "pm";
 
 /** 대표 상시 규칙 절의 제목. 보고 언어와 상관없이 같다(서버 머리말처럼 규약 표지로 쓴다). */
 export const OWNER_RULES_HEADING = "## 대표 상시 규칙";
@@ -80,6 +104,49 @@ export function ownerRulesSection(rules: readonly OwnerRuleLine[], language?: Re
     : "대표가 대화로 정해 총괄이 남긴, 이 프로젝트에서 늘 지킬 규칙이다. 늘 따른다. 위의 승인 규칙을 넓히지 않는다(승인이 필요한 일은 규칙이 있어도 그때마다 묻는다). 규칙과 대표 원문의 뜻이 다르면 원문을 따른다.";
   return [OWNER_RULES_HEADING, lead, ...ownerRulesLines(rules)].join("\n");
 }
+
+// ---- 0.3.0 대표 결정 기록(S9): 비서·PM 지침 맨 앞의 절 ----
+
+/** 대표 결정 기록 절의 제목. 상시 규칙 절과 같은 까닭으로 보고 언어와 상관없이 같다. */
+export const OWNER_DECISIONS_HEADING = "## 대표 결정 기록";
+
+/** 기록의 날짜(대표가 말한 때, 모르면 남긴 때). 서버가 도는 Mac 의 날짜 'YYYY-MM-DD'. 읽을 수 없으면 빈 글. */
+function recordDate(rule: OwnerRuleLine): string {
+  const at = rule.sourceAt ?? rule.createdAt;
+  const date = at ? new Date(at) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * 기록마다 한 줄: 날짜·종류·본문·까닭·대신한 앞 기록, 그리고 대표 원문과 id. 본문·까닭·원문은 한 줄로 펴고 원문은 따옴표를 닫지 못하게 막는다.
+ * 예: `- 2026-12-20 [결정] 환불은 카드 결제만 한다 · 까닭: 부분 환불은 정산이 복잡함 · #r_a 를 대신함 (대표 원문 "…" · #r_b)`
+ */
+export function ownerDecisionsLines(rules: readonly OwnerRuleLine[], language?: ReportLanguage): string[] {
+  const en = language === "en";
+  return rules.map((rule) => {
+    const date = recordDate(rule);
+    const kind = rule.kind === "decision" ? (en ? "[Decision]" : "[결정]") : (en ? "[Rule]" : "[규칙]");
+    const reason = rule.reason?.trim() ? ` · ${en ? "reason" : "까닭"}: ${normalizeSpace(rule.reason)}` : "";
+    const replaces = rule.supersedes ? ` · ${en ? `replaces #${rule.supersedes}` : `#${rule.supersedes} 를 대신함`}` : "";
+    return `- ${date ? `${date} ` : ""}${kind} ${normalizeSpace(rule.text)}${reason}${replaces} (${en ? "owner's words" : "대표 원문"} "${quotedInline(rule.quote)}" · #${rule.id})`;
+  });
+}
+
+/**
+ * 비서·PM 지침 맨 앞의 대표 결정 기록 절(살아 있는 것만, 남긴 순서). 기록이 없으면 빈 글. 결정 기록은 승인을 대신하지 않는다는 줄을 함께 둔다
+ * (맨 앞이라 '위의 승인 규칙'이라고 쓰지 않는다). 보고 언어가 en 이면 설명 줄과 꼬리표만 영어다(본문·원문은 쓰인 그대로).
+ */
+export function ownerDecisionsSection(rules: readonly OwnerRuleLine[], language?: ReportLanguage): string {
+  if (!rules.length) return "";
+  const lead = language === "en"
+    ? "The owner's decisions and standing rules for this project, recorded from the owner's own words (live ones only, oldest first). Keep every answer, request and instruction consistent with them. If a line and the owner's words differ in meaning, follow the owner's words. They never replace approval: anything that needs approval below is still asked each time."
+    : "대표가 대화로 정해 남긴 이 프로젝트의 결정과 늘 지킬 규칙이다(살아 있는 것만, 남긴 순서). 답하고 일을 넘기고 맡길 때 늘 이것과 맞춘다. 대표 원문과 뜻이 다르면 원문을 따른다. 승인을 대신하지 않는다(아래 승인 규칙대로 승인이 필요한 일은 그때마다 묻는다).";
+  return [OWNER_DECISIONS_HEADING, lead, ...ownerDecisionsLines(rules, language)].join("\n");
+}
+
+/** 대표 결정 기록 절을 지침 맨 앞에 싣는 템플릿(비서·PM). 다른 템플릿은 지금처럼 지침 끝의 상시 규칙 절이다. */
+const FRONT_DECISIONS: ReadonlySet<RoleKey> = new Set<RoleKey>(["secretary", "pm"]);
 
 /**
  * B1: 보고 언어가 영어일 때 지침 끝에 붙는 글. 첫 줄은 대표에게 쓰는 글을 영어로, 둘째 줄은 서버 머리말의 뜻.
@@ -121,6 +188,8 @@ export const ROLE_PARTS: Readonly<Record<string, string>> = {
   "todo-edit": todoEdit,
   urgent,
   "urgent-worker": urgentWorker,
+  // 0.3.0 비서 모드 전용(모드가 켜진 프로젝트의 팀장에게만 renderRole 이 붙인다). conductor/worker/root 템플릿에는 넣지 않는다.
+  "secretary-mode-worker": secretaryModeWorker,
 };
 
 const INCLUDE_LINE = /^\{\{>\s*([a-z0-9-]+)\s*\}\}[ \t]*$/gm;
@@ -136,11 +205,14 @@ export function assembleRole(template: string, parts: Readonly<Record<string, st
   return out;
 }
 
+// 0.3.0: secretary·pm 은 꺼내기(roles export)·고쳐 쓰기 점검(roleCustomizations)의 목록에 아직 넣지 않는다(기존 세 역할의 동작 그대로).
 const KINDS: readonly MemberKind[] = ["conductor", "worker", "root"];
-const BUILT_IN: Record<MemberKind, string> = { conductor: assembleRole(conductor), worker: assembleRole(worker), root: assembleRole(root) };
+const BUILT_IN: Record<RoleKey, string> = {
+  conductor: assembleRole(conductor), worker: assembleRole(worker), root: assembleRole(root), secretary: assembleRole(secretary), pm: assembleRole(pm),
+};
 
 /** 조립을 마친 기본 템플릿(자리표시 그대로). `roles export` 가 꺼내는 글이고, 기준판 지문의 재료다. */
-export function builtInRole(kind: MemberKind): string {
+export function builtInRole(kind: RoleKey): string {
   return BUILT_IN[kind];
 }
 
@@ -149,12 +221,12 @@ export function builtInRole(kind: MemberKind): string {
 // 고쳐 쓴 파일의 지문이 지금 것과 다르면 서버 로그와 점검표에 알린다. 표지 줄은 세션에 넘기기 전에 지운다.
 
 /** 기본 템플릿의 지문(sha256 앞 12자리). 기본 규칙이 한 글자라도 바뀌면 달라진다. */
-export function roleBaseHash(kind: MemberKind): string {
+export function roleBaseHash(kind: RoleKey): string {
   return createHash("sha256").update(BUILT_IN[kind]).digest("hex").slice(0, 12);
 }
 
 /** 꺼낸 기본 템플릿의 첫 줄. 기계가 읽는 부분은 `iamceo-role-base: <kind>@<지문>` 이다. */
-export function roleBaseMarker(kind: MemberKind): string {
+export function roleBaseMarker(kind: RoleKey): string {
   return `<!-- iamceo-role-base: ${kind}@${roleBaseHash(kind)} · 이 줄은 지우지 마세요. 기본 지침이 바뀌면 점검표가 알려 줍니다 · Keep this line: the self-check tells you when the default rules change -->`;
 }
 
@@ -198,14 +270,14 @@ export function hasApprovalRule(text: string): boolean {
   return body.includes("승인") || /\bapprov/i.test(body);
 }
 
-function baseState(kind: MemberKind, text: string): { base: RoleBaseState; baseKind: string | null } {
+function baseState(kind: RoleKey, text: string): { base: RoleBaseState; baseKind: string | null } {
   const marker = readRoleBase(text);
   if (!marker) return { base: "unmarked", baseKind: null };
   if (marker.kind !== kind) return { base: "other_kind", baseKind: marker.kind };
   return { base: marker.hash === roleBaseHash(kind) ? "current" : "stale", baseKind: marker.kind };
 }
 
-function replacementStatus(kind: MemberKind, path: string, text: string): NonNullable<RoleCustomization["replacement"]> {
+function replacementStatus(kind: RoleKey, path: string, text: string): NonNullable<RoleCustomization["replacement"]> {
   return { path, ...baseState(kind, text), approval: hasApprovalRule(text) };
 }
 
@@ -235,7 +307,7 @@ export function roleCustomizations(rolesDir: string): RoleCustomization[] {
 }
 
 /** 통째 교체 파일의 문제(서버 로그 한 줄씩). 문제가 없으면 빈 배열. */
-export function replacementWarnings(kind: MemberKind, status: NonNullable<RoleCustomization["replacement"]>): string[] {
+export function replacementWarnings(kind: RoleKey, status: NonNullable<RoleCustomization["replacement"]>): string[] {
   const { path } = status;
   const extraName = `${kind}.extra.md`;
   const out: string[] = [];
@@ -313,8 +385,10 @@ function readExtra(path: string): string {
  * - 보고 언어 줄은 기본 규칙(또는 통째 교체 파일) 끝, 덧붙임 앞에 온다. 그 줄의 '위의 한국어 요구 규칙은 대체된다'가
  *   대표가 일부러 더한 규칙까지 덮지 않게, 덧붙임이 마지막 말이 된다. 값 안의 {{...}} 는 다시 치환하지 않는다.
  * - 0.2.7 묶음 5: 이 프로젝트의 대표 상시 규칙(vars.OWNER_RULES)은 보고 언어 줄 뒤, 덧붙임 앞에 '## 대표 상시 규칙' 절로 온다.
+ * - 0.3.0(S9·S10): 비서·PM('pm' 템플릿)은 같은 기록을 지침 맨 앞의 '## 대표 결정 기록' 절로 받고 끝의 상시 규칙 절은 없다.
+ *   비서 모드가 켜진 프로젝트의 팀장(vars.SECRETARY_MODE)은 기본 규칙 끝에 비서 모드 안내가 붙는다. 그 밖의 지침은 그대로다.
  */
-export function renderRole(kind: MemberKind, vars: RoleVars, rolesDir?: string): string {
+export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): string {
   const customPath = rolesDir ? join(rolesDir, `${kind}.md`) : null;
   const custom = customPath ? readIfExists(customPath) : null;
   if (customPath && custom !== null) warnOnce(customPath, replacementWarnings(kind, replacementStatus(kind, customPath, custom)));
@@ -332,10 +406,18 @@ export function renderRole(kind: MemberKind, vars: RoleVars, rolesDir?: string):
   const values: Record<string, string> = { PROJECT: vars.PROJECT, NAME: vars.NAME, ROLE: vars.ROLE, CONDUCTOR: vars.CONDUCTOR, SUBAGENT_EFFORT: rule, MANUAL_SESSION: manual };
   const fill = (text: string) => text.replace(/\{\{(PROJECT|NAME|ROLE|CONDUCTOR|SUBAGENT_EFFORT|MANUAL_SESSION)\}\}/g, (_, key: string) => values[key] ?? "");
   let rendered = fill(template);
+  // 0.3.0: 비서 모드가 켜진 프로젝트의 팀장에게만 붙는 안내(비서가 대표 말로 옮긴 결재 답 읽는 법). 기본 규칙 끝, 보고 언어 줄 앞.
+  if (vars.SECRETARY_MODE && kind === "worker") rendered = `${rendered.trimEnd()}\n\n${fill(ROLE_PARTS["secretary-mode-worker"]!.trimEnd())}\n`;
   if (vars.REPORT_LANGUAGE === "en") rendered = `${rendered.trimEnd()}\n\n${ENGLISH_REPORT_RULE}\n`;
-  // 0.2.7 묶음 5: 대표 상시 규칙은 보고 언어 줄 뒤(그 줄이 덮지 않게), 이 Mac 의 덧붙임 앞(대표가 손수 쓴 덧붙임이 마지막 말). 자리표시를 다시 치환하지 않는다.
-  const owner = ownerRulesSection(vars.OWNER_RULES ?? [], vars.REPORT_LANGUAGE);
-  if (owner) rendered = `${rendered.trimEnd()}\n\n${owner}\n`;
+  if (FRONT_DECISIONS.has(kind)) {
+    // 0.3.0(S9): 비서·PM 은 대표 결정 기록을 지침 맨 앞 절로 받는다(상시 규칙 절은 따로 붙이지 않는다). 자리표시를 다시 치환하지 않는다.
+    const front = ownerDecisionsSection(vars.OWNER_RULES ?? [], vars.REPORT_LANGUAGE);
+    if (front) rendered = `${front}\n\n${rendered}`;
+  } else {
+    // 0.2.7 묶음 5: 대표 상시 규칙은 보고 언어 줄 뒤(그 줄이 덮지 않게), 이 Mac 의 덧붙임 앞(대표가 손수 쓴 덧붙임이 마지막 말). 자리표시를 다시 치환하지 않는다.
+    const owner = ownerRulesSection(vars.OWNER_RULES ?? [], vars.REPORT_LANGUAGE);
+    if (owner) rendered = `${rendered.trimEnd()}\n\n${owner}\n`;
+  }
   if (extra) rendered = `${rendered.trimEnd()}\n\n${fill(extraSection(extra))}\n`;
   return rendered;
 }

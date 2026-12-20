@@ -9,7 +9,7 @@ import type { DeliveryBaseline, DeliveryInspection, DeliveryRepair, Runner, Runn
 
 /** SQL, cursors and transactions belong exclusively to Store. */
 export type DeliveryRecoveryStore = Pick<Store,
-  "legacyAssignedMember" | "getConductor" | "unassignedMessageOperation" | "setNeedsOwnerCounter" | "transaction" | "afterCommit" | "requireProject" | "listProjects" | "requireMember" | "getMember" | "listMembers" | "memberRevisions" | "getSettings" |
+  "legacyAssignedMember" | "getConductor" | "getOwnerFacing" | "unassignedMessageOperation" | "setNeedsOwnerCounter" | "transaction" | "afterCommit" | "requireProject" | "listProjects" | "requireMember" | "getMember" | "listMembers" | "memberRevisions" | "getSettings" |
   "listDeliveries" | "requireDelivery" | "getDelivery" | "enqueue" | "getDeliveryRecovery" | "updateDeliveryRecovery" | "listDeliveryRecoveries" |
   "withDeliveryRead" | "deliveryNoticePreviews" | "listUnlinkedFailedMessages" | "listDeliveryRecoveryCandidates" | "hasDeliveryAttention" |
   "getDeliveryRetry" | "patchDeliveryRetry" | "saveDispatch" | "getDispatch" | "listDispatches" | "latestDispatchFor" | "updateDispatch" | "inputState" |
@@ -840,7 +840,8 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
           return { memberId: null, result: { operationId: request.operationId, messageId, deliveryId: null, outcome: "dismissed" as const, committedVersion: 1 } };
         }
         if (target && target.projectId === m.projectId) throw new ApiError(409, "이미 수신자가 지정된 메시지입니다", "message_recipient_set");
-        const member = this.store.getConductor(m.projectId);
+        // 0.3.0: 값 이름(send_to_conductor)은 출시 앱과의 약속이라 그대로 두고, 받는 쪽은 대표 글을 받는 쪽(비서 모드면 비서)이다.
+        const member = this.store.getOwnerFacing(m.projectId);
         if (!member) throw new ApiError(409, "프로젝트에 현재 총괄이 없습니다", "project_no_lead");
         const d = this.store.enqueue({ projectId: m.projectId, memberId: member.id, kind: "user_message", text: this.options.legacyMessageText?.(m) ?? m.body,
           refType: "message", refId: m.id });
@@ -861,7 +862,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
     const wait = this.store.deliveryWait(d);
     const stalled = wait.waitReason === "unknown" && this.store.deliveryStalled(d.id) && ["none", "resolved"].includes(r.phase);
     const sourceKey = `${d.refType}:${d.refId}`;
-    const preview = previews.get(sourceKey) ?? ({ user_message: "대표 메시지", answer: "결재 답변", todo_done: "업무 완료 알림", instruction: "업무 지시", report: "보고 전달", system: "시스템 지시", compact: "문맥 정리" }[d.kind]);
+    const preview = previews.get(sourceKey) ?? ({ user_message: "대표 메시지", answer: "결재 답변", todo_done: "업무 완료 알림", instruction: "업무 지시", report: "보고 전달", system: "시스템 지시", compact: "문맥 정리", request: "비서 요청", news: "비서 소식" }[d.kind]);
     return { ...wait, id: d.id, deliveryId: d.id, messageId: d.refType === "message" && previews.has(sourceKey) ? d.refId : null, memberId: d.memberId, projectId: d.projectId, kind: d.kind, status: d.status,
       phase: stalled ? "needs_owner" : r.phase === "resolved" ? "none" : r.phase, holdReason: d.holdReason, reason: stalled ? "stalled" : r.reason, note: wait.waitReason === "api_outage" ? ERROR_CODES.note_after_api_outage.ko : wait.waitReason === "usage_limit" ? ERROR_CODES.note_after_usage_limit.ko : stalled ? ERROR_CODES.note_stalled.ko : r.phase === "none" ? d.status === "failed" ? note("legacy_unknown") : ERROR_CODES.note_queued.ko : note(r.reason, r.evidence),
       version: r.version, createdAt: d.createdAt, lastCheckedAt: r.lastCheckedAt, nextCheckAt: r.nextCheckAt, autoAttempts: r.autoAttempts, evidence: r.evidence,

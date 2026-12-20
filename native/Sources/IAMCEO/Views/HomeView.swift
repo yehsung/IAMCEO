@@ -129,9 +129,10 @@ struct HomeView: View {
 
     private func memberName(_ id: String?) -> String? { id.flatMap { id in store.members.first { $0.id == id }?.name } }
     /// Chat target for a member's report: workers get their own thread, the lead lives in the project conversation.
+    /// 0.3.0 비서 모드: the PM lives on 팀 소식, the 비서 in the default (비서) thread.
     private func chatTarget(for memberID: String?) -> String? {
-        guard let memberID, store.members.first(where: { $0.id == memberID })?.kind == "worker" else { return nil }
-        return memberID
+        guard let memberID else { return nil }
+        return store.chatTarget(forMember: store.members.first { $0.id == memberID })
     }
 
     // MARK: - Layout

@@ -7,6 +7,14 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.3.1 — 2026-12-22
+
+- **비서와의 대화가 빨라지고 자연스러워졌습니다.** 대표 글 → 비서 첫 답이 중앙 19.3초에서 7~10초로 줄었습니다(실제 Gemini 실측). 비서는 글을 받으면 2초 안에 '읽는 중'을 보이고, 한 입력에 한 답만 합니다. 연달아 보낸 글은 한 말로 읽고, 끝난 일·막힌 일 소식은 대표 말에 답한 끝에 한 줄로 붙입니다. 말투는 해요체입니다. 비서 기본 모델은 Gemini 4 Neon(low)입니다.
+- **비서가 판을 보고 답합니다.** 서버가 매 입력에 지금 열린 결재·요청 단계·팀 상태·저장소 사실(원격·배포 설정 유무)을 붙여, 비서가 지어내지 않고 바로 답합니다. 끝난 일을 취소하라고 하면 "멈추라고 전했어요" 대신 되돌릴지 묻고, 되돌리기를 고르면 PM이 되돌립니다. 배포·푸시는 무엇을 배포할지 한 줄로 확인합니다.
+- **비서 화면.** 대화 안의 진행 카드, 빠른 답 단추, 결재 카드 잇기, 받아쓰기(Mac)를 더했습니다.
+- **'중단'·급한 지시 뒤 Claude 입력칸이 막히던 것을 고쳤습니다.** 생각 중인 Claude 를 멈추면 Claude Code 2.1.353 이 그 입력을 입력칸에 되살려, 그 팀장에게 가는 전달이 사람이 지울 때까지 막혔습니다. 서버가 넣은 글과 같을 때만 지우고 이어 넣습니다. 대표가 터미널에 쓴 글은 지우지 않습니다.
+- **비서 모드에서 결재를 기다리는 동안 다른 요청 일이 미뤄지지 않습니다.** 비서 모드를 끈 프로젝트는 예전 그대로입니다.
+
 ### 0.3.0 — 2026-12-21
 
 - **비서 모드(프로젝트마다 켬).** 대표는 비서 한 명과만 말하고, 비서가 요청을 PM(총괄)에게 넘겨 진행을 따라가며 끝나면 먼저 알려 줍니다. 요청마다 '받음 → 맡김 → 진행 → 보고 → 끝' 단계가 남고, PM·팀장의 글은 '팀 소식' 칸으로 갑니다. 대표가 정한 규칙·결정은 프로젝트의 결정 기록에 근거(대표의 말)와 함께 남아, 총괄이 매번 말을 바꾸지 않습니다. 비서 기본 AI 는 Gemini 입니다. 끄면 예전 그대로입니다.
@@ -253,6 +261,14 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - 첫 공개. 내 Mac에서 서버를 켜고 브라우저로 Claude Code 세션 여럿을 총괄과 팀으로 부립니다. 홈·결재함·팀·대화·자료 다섯 화면. Claude Code 전용, AGPL-3.0-only.
 
 ## English
+
+### 0.3.1 — 2026-12-22
+
+- **Faster, more natural assistant chat.** Your message → the assistant's first reply went from a 19.3 s median to 7–10 s (measured with real Gemini). The assistant shows 'reading' within 2 seconds, gives one reply per input, reads messages sent in a row as one, and adds done/blocked news as a line at the end of its reply. The default assistant model is Gemini 4 Neon (low).
+- **The assistant answers from the board.** Each input carries the open decisions, request stages, team status and repository facts (remote, deploy setup), so the assistant doesn't make things up. Asking to cancel finished work now asks whether to revert it instead of saying it was stopped. Deploys and pushes are confirmed in one line.
+- **Assistant screen.** Progress cards in the chat, quick-reply buttons, linked decision cards, and dictation (Mac).
+- **Fixed a stuck Claude input after Stop or an urgent instruction.** Claude Code 2.1.353 puts the stopped input back in the input box, which blocked deliveries to that member until someone cleared it. The server now clears it only when it is exactly what the server typed; text you typed is never cleared.
+- **In assistant mode, other requests no longer wait while a decision is pending.** Projects with assistant mode off behave as before.
 
 ### 0.3.0 — 2026-12-21
 

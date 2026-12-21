@@ -13,7 +13,7 @@ import { restoreRequestDecisions, retireRequestDecisions } from "../project-rule
 import { askedAbout, confirmQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
-import { handledNewsItems, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { closedDecisionNews, handledNewsItems, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
@@ -1029,11 +1029,14 @@ export function trimHandledNews(store: Store, secretary: Member, delivery: Deliv
   if (!dropped.length) return true;
   // 3차 실측(사소 B10): 뺀 항목에는 이미 전한 것과, 다시 연 요청의 낡은 '끝' 소식(staleDone: 대표에게 전하지 않았다)이 섞인다. 활동 문구를 갈라 적는다.
   const stale = dropped.filter(item => staleDone(store, item)).length;
-  const told = dropped.length - stale;
-  const note = `${[told ? `이미 대표에게 전한 소식 ${told}건` : null, stale ? `다시 연 요청의 지난 '끝' 소식 ${stale}건` : null].filter(Boolean).join("과 ")}을 뺐습니다`;
+  // 4차 확인(새 문제 5): 그 사이 닫힌 결재의 '올라왔어요' 소식도 따로 적는다.
+  const closed = dropped.filter(item => !staleDone(store, item) && closedDecisionNews(store, item)).length;
+  const told = dropped.length - stale - closed;
+  const note = `${[told ? `이미 대표에게 전한 소식 ${told}건` : null, stale ? `다시 연 요청의 지난 '끝' 소식 ${stale}건` : null, closed ? `이미 닫힌 결재 소식 ${closed}건` : null].filter(Boolean).join("과 ")}을 뺐습니다`;
   const noteActivity = () => {
     if (told) store.appendActivity(secretary.id, "system", textRef("activity.news_already_told", { count: String(told) }));
     if (stale) store.appendActivity(secretary.id, "system", textRef("activity.news_reopened_skipped", { count: String(stale) }));
+    if (closed) store.appendActivity(secretary.id, "system", textRef("activity.news_closed_decision_skipped", { count: String(closed) }));
   };
   if (!keep.some(item => item.wake)) {
     if (store.withdrawQueued(delivery.id, note)) { noteActivity(); return false; }

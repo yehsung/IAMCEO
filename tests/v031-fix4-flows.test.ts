@@ -363,3 +363,29 @@ describe("사소", () => {
     expect(foldTitleLines("고르세요\u2028• 갈색")).toEqual({ title: "고르세요", moved: "• 갈색" });
   });
 });
+
+describe("4차 확인 새 문제 5: 그 사이 닫힌 결재", () => {
+  test("결재가 비서에게 가기 전에 닫혔으면 '올라왔어요' 소식을 넣지 않고 활동에 따로 적는다", async () => {
+    const t = await secretaryOn();
+    await handed(t, "소개 페이지에 영업시간 넣어 줘", "영업시간 넣기");
+    const asked = await t.orch.registerAsk(t.store.requireMember(t.pm.id), { title: "주말 영업시간도 넣을까요?", options: [{ k: "a", label: "넣기" }, { k: "b", label: "빼기" }], rec: "a" });
+    const decisionId = asked.decision.id;
+    t.runner.end(t.pm.id);
+    // 비서는 대표의 다른 글에 답하는 중이라 소식은 줄에 선다.
+    await say(t, "오늘 날씨 어때?");
+    await until(() => t.runner.isBusy(t.secretary.id), "비서 답하는 중");
+    const sent = t.orch.flushOwnerDigests(undefined, Date.now() + DIGEST_WINDOW_MS + 1_000);
+    const news = sent.length ? sent : t.store.listPending(t.secretary.id).filter(d => d.kind === "news");
+    expect(news.length).toBeGreaterThanOrEqual(1);
+    // 지금 봉투의 판 요약에는 그때 열린 결재로 실려 있다(맞음). 닫힌 뒤의 봉투만 본다.
+    const before = t.runner.textsTo(t.secretary.id).length;
+    // 취소로 PM 이 그 결재를 '필요 없어짐'으로 닫았다(실측 A-s1: 소식이 붙잡힌 사이 15.4초에 닫힘).
+    t.store.closeDecision(decisionId, { kind: "obsolete", reason: "요청이 취소되어 필요 없어졌습니다", by: t.pm.id });
+    await endSecretary(t);
+    await until(() => news.every(d => t.store.getDelivery(d.id)?.status !== "queued"), "소식 전달 처리");
+    expect(t.runner.textsTo(t.secretary.id).slice(before).some(x => x.includes("주말 영업시간도 넣을까요?"))).toBe(false);
+    const line = t.store.listActivity(t.secretary.id, 500).find(a => a.textCode === "activity.news_closed_decision_skipped");
+    expect(line?.text).toBe("그 사이 닫힌 결재 소식 1건은 비서에게 넣지 않았습니다");
+    expect(t.store.listActivity(t.secretary.id, 500).map(a => a.textCode)).not.toContain("activity.news_already_told");
+  }, SLOW);
+});

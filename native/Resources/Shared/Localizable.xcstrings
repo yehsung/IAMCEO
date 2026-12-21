@@ -28966,6 +28966,23 @@
         }
       }
     },
+    "server.text.activity.news_closed_decision_skipped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left out {count} news item(s) about decisions that were closed in the meantime"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 사이 닫힌 결재 소식 {count}건은 비서에게 넣지 않았습니다"
+          }
+        }
+      }
+    },
     "server.text.activity.secretary_turn_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -29166,6 +29183,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "압축을 멈춘 뒤 입력칸에 글이 남아 있어 전달을 기다립니다. IAMCEO가 넣은 압축 명령이 되살아난 것이면 터미널에서 지워 주세요(대표가 쓴 글일 수 있어 IAMCEO는 지우지 않습니다)"
+          }
+        }
+      }
+    },
+    "server.text.activity.stopped_draft_cleared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The input of the stopped turn came back in the input box, so it was cleared (only text IAMCEO typed is cleared). Waiting deliveries continue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "멈춘 턴의 입력이 입력칸에 되살아나 지웠습니다(IAMCEO가 넣은 글과 같을 때만 지웁니다). 기다리던 전달을 이어 넣습니다"
           }
         }
       }

@@ -192,3 +192,25 @@ describe("N11: 준비 턴 봉투와 설정 인계 글", () => {
     expect(textsTo(t, t.secretary.id).find(x => x.includes(`#${said.id}`))).toContain("모델 변경");
   }, SLOW);
 });
+
+describe("4차 확인 새 문제 2: 비서 모드 팀장의 결재 직후 미루기", () => {
+  test("팀장이 결재를 연 뒤 PM 이 다른 요청 일을 같은 팀장에게 맡기면 그 지시는 미루지 않는다", async () => {
+    const t = await secretaryOn();
+    const site = await withWorker(t, "웹페이지 제작", "site");
+    if (t.runner.isBusy(site.id)) t.runner.end(site.id);
+    // 요청 X: 메인 가격 → 팀장. 팀장이 그 일에서 결재를 열고 턴을 끝낸다.
+    const x = (await handed(t, "메인의 아메리카노 값을 바꿔 줘")).request;
+    await t.orch.assign(t.project.id, site.handle, { text: "아메리카노 값 바꾸기" }, t.store.requireMember(t.pm.id));
+    await pmIdle(t);
+    await until(() => stage(t, x.id) === "in_progress" && t.runner.isBusy(site.id), "팀장 일하는 중");
+    await t.orch.registerAsk(t.store.requireMember(site.id), { title: "아메리카노 값을 4,500원으로 할까요?", options: [{ k: "a", label: "4,500원" }, { k: "b", label: "그대로" }], rec: "a" });
+    t.runner.end(site.id);
+    await until(() => !t.runner.isBusy(site.id), "팀장 쉼(결재 기다림)");
+    // 요청 Y: 소개 페이지 전화번호 → PM 이 같은 팀장에게 맡긴다. 예전에는 ask_hold 로 3분 미뤄졌다(실측 168.9초).
+    const y = (await handed(t, "소개 페이지 옛 전화번호 빼 줘")).request;
+    await t.orch.assign(t.project.id, site.handle, { text: "옛 전화번호 빼기" }, t.store.requireMember(t.pm.id));
+    await until(() => t.runner.isBusy(site.id) && textsTo(t, site.id).some(x => x.includes("옛 전화번호 빼기")), "다른 요청의 지시는 곧바로", 3_000);
+    expect(t.store.pumpVerdict(site.id)?.code).not.toBe("ask_hold");
+    expect(stage(t, y.id)).toBe("in_progress");
+  }, SLOW);
+});

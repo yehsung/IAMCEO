@@ -479,14 +479,23 @@ export function staleDone(store: Pick<Store, "db">, item: DigestItem): boolean {
 }
 
 /**
+ * 0.3.1 4차 확인(새 문제 5, 12-21 A-s1): 결재 열림 항목인데 그 결재가 지금은 닫혀 있다(취소로 PM 이 '필요 없어짐'으로 닫음, 대표가 이미 답함 등).
+ * 비서에게 '결재가 올라왔어요'로 전하지 않는다. 결재를 못 읽으면 낡지 않은 것으로 본다.
+ */
+export function closedDecisionNews(store: Pick<Store, "getDecision">, item: DigestItem): boolean {
+  if (item.kind !== "decision_opened" || item.refType !== "decision" || !item.refId) return false;
+  try { const decision = store.getDecision(item.refId); return !!decision && decision.status !== "open"; } catch { return false; }
+}
+
+/**
  * C4: 비서에게 넣으려는 소식 전달의 항목 가운데, 그 항목이 생긴 뒤 비서 글이 이미 decisionId·requestId 로 다룬 것(대표에게 이미 전함).
  * 결재 열림·결재를 단 PM 알림은 decision_id, 요청 끝·막힘은 request_id 로 본다. 남은 항목과 뺀 항목을 돌려준다.
- * 검토 뒤(srv-4): 다시 연 요청의 낡은 '끝' 항목(staleDone)도 뺀다.
+ * 검토 뒤(srv-4): 다시 연 요청의 낡은 '끝' 항목(staleDone)도 뺀다. 4차 확인: 이미 닫힌 결재의 열림 항목(closedDecisionNews)도 뺀다.
  */
 export function handledNewsItems(store: Store, secretary: Pick<Member, "id" | "projectId">, deliveryId: string): { keep: DigestItem[]; dropped: DigestItem[] } {
   const items = newsItems(store, deliveryId);
   const keep: DigestItem[] = [], dropped: DigestItem[] = [];
-  for (const item of items) (item.wake && (staleDone(store, item) || itemHandled(store, secretary, item)) ? dropped : keep).push(item);
+  for (const item of items) (item.wake && (staleDone(store, item) || closedDecisionNews(store, item) || itemHandled(store, secretary, item)) ? dropped : keep).push(item);
   return { keep, dropped };
 }
 

@@ -199,6 +199,7 @@ export const SERVER_TEXTS = {
   "activity.secretary_default_model_refused": { ko: "비서 기본 모델({model})로 띄운 Gemini 가 곧바로 끝나 CLI 기본 모델로 다시 띄웁니다(모델 목록을 받으면 다시 그 모델로 엽니다)", en: "Gemini exited right after starting with the assistant default model ({model}), so it will start again with the CLI default model (it goes back to that model once the model list arrives)" },
   "activity.news_already_told": { ko: "비서가 이미 대표에게 전한 소식 {count}건을 다시 넣지 않았습니다", en: "Skipped {count} news items the assistant had already told you" },
   "activity.news_reopened_skipped": { ko: "다시 연 요청의 지난 '끝' 소식 {count}건은 비서에게 넣지 않았습니다(덧붙인 일을 하는 중)", en: "Did not pass {count} outdated 'done' updates for a reopened request to the assistant (the added work is still in progress)" },
+  "activity.news_closed_decision_skipped": { ko: "그 사이 닫힌 결재 소식 {count}건은 비서에게 넣지 않았습니다", en: "Left out {count} news item(s) about decisions that were closed in the meantime" },
   "activity.secretary_turn_error": { ko: "비서 턴 오류: {error}", en: "Assistant turn error: {error}" },
   "activity.secretary_turn_retry": { ko: "비서 턴이 답하기 전에 오류로 끝나 같은 글을 한 번 다시 넣었습니다", en: "The assistant's turn ended with an error before answering, so the same messages went in once more" },
   "activity.secretary_monologue": { ko: "비서의 턴 끝 글이 대표에게 하는 말이 아니라 남기지 않았습니다: {text}", en: "The assistant's final text wasn't addressed to you, so it wasn't posted: {text}" },
@@ -214,6 +215,8 @@ export const SERVER_TEXTS = {
   // IAMCEO 가 넣은 그 명령과 글자까지 같을 때만 지운다(대표가 쓴 글은 지우지 않는다). 같다고 확인하지 못하면 지우지 않고 안내만 남긴다.
   "activity.compact_draft_cleared": { ko: "압축을 멈춘 뒤 입력칸에 되살아난 IAMCEO의 압축 명령을 지웠습니다(IAMCEO가 넣은 글과 글자까지 같을 때만 지웁니다). 기다리던 전달을 이어 넣습니다", en: "After the compaction was stopped, the compaction command IAMCEO had typed came back in the input box, so it was cleared (only text identical to what IAMCEO typed is cleared). Waiting deliveries continue" },
   "activity.compact_draft_left": { ko: "압축을 멈춘 뒤 입력칸에 글이 남아 있어 전달을 기다립니다. IAMCEO가 넣은 압축 명령이 되살아난 것이면 터미널에서 지워 주세요(대표가 쓴 글일 수 있어 IAMCEO는 지우지 않습니다)", en: "Text was left in the input box after the compaction was stopped, so deliveries wait. If it is the compaction command IAMCEO typed, clear it in the terminal (IAMCEO doesn't clear it because it may be yours)" },
+  // 0.3.1 4차 확인(새 문제 1): 서버가 생각 중인 Claude 의 턴을 멈추면 Claude 가 그 입력을 입력칸에 되살린다. IAMCEO 가 넣은 글과 같을 때만 지운다.
+  "activity.stopped_draft_cleared": { ko: "멈춘 턴의 입력이 입력칸에 되살아나 지웠습니다(IAMCEO가 넣은 글과 같을 때만 지웁니다). 기다리던 전달을 이어 넣습니다", en: "The input of the stopped turn came back in the input box, so it was cleared (only text IAMCEO typed is cleared). Waiting deliveries continue" },
   // 0.2.7 배포 전 재확인(real-cli-3 곁 문제): Claude 가 압축할 대화가 적어 압축 명령을 'Not enough messages to compact.' 로 끝냈다. 막힘이 아니다.
   "activity.compact_nothing": { ko: "압축하지 않았습니다: 압축할 대화가 아직 적다고 Claude가 답했습니다. 기다리던 전달을 이어 넣습니다", en: "Not compacted: Claude said there isn't enough conversation to compact yet. Waiting deliveries continue" },
   // Gemini(Antigravity CLI): 서버가 넣은 자동 압축 뒤의 첫 측정도 기준 이상이면 그 세션에서는 자동 압축을 더 하지 않는다(일마다 되풀이 막기).

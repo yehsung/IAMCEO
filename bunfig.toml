@@ -1,0 +1,3 @@
+[test]
+# 12-21: 시험 임시 폴더를 실행마다 한 뿌리에 모으고 끝나면 지운다(tests/preload-tmp.ts).
+preload = ["./tests/preload-tmp.ts"]

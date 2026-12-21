@@ -6187,6 +6187,15 @@ export class Orchestrator implements OrchestratorApi {
         const scope = new Set(hold.requests);
         held = new Set(pending.filter(d => held.has(d.id) && d.kind === "report" && this.deliveryRequestIds([d]).some(id => scope.has(id))).map(d => d.id));
         if (held.size && pending.some(d => d.wake && !held.has(d.id))) held = new Set();
+      } else if (member && member.kind === "worker" && this.store.secretaryModeOn(member.projectId)) {
+        // 0.3.1 4차 확인(새 문제 2, 12-21 A-n2): 비서 모드 팀장이 결재를 연 뒤 PM 이 다른 요청 일을 같은 팀장에게 맡기면 그 지시가 3분 미뤄졌다
+        // (대표 요청 → 완료 소식 228초). 다른 요청의 지시는 미루지 않는다. 결재를 연 턴의 요청 지시와 요청이 없는 전달은 0.2.7 그대로 미룬다.
+        const scope = new Set(hold.requests);
+        held = new Set([...held].filter(id => {
+          const d = pending.find(item => item.id === id)!;
+          const requests = d.kind === "instruction" ? this.deliveryRequestIds([d]) : [];
+          return !requests.length || requests.some(request => scope.has(request));
+        }));
       }
     }
     if (held.size && !hold.timer && !this.closed) {
@@ -6204,7 +6213,8 @@ export class Orchestrator implements OrchestratorApi {
     if (!open.length) return;
     // 3차 실측 N2: 비서 모드 PM 이면 그 결재를 연 턴이 다루던 요청(askHeld 가 그 요청의 보고만 미룬다).
     const member = this.store.getMember(memberId);
-    const requests = member && isPm(this.store, member) ? this.deliveryRequestIds(turn?.deliveries ?? []) : null;
+    // 0.3.1 4차 확인(새 문제 2): 비서 모드 팀장도 같다(askHeld 가 다른 요청의 지시는 미루지 않는다).
+    const requests = member && (isPm(this.store, member) || member.kind === "worker" && this.store.secretaryModeOn(member.projectId)) ? this.deliveryRequestIds(turn?.deliveries ?? []) : null;
     rt.askHold = { ids: open, until: Date.now() + this.timings.askHoldMs, timer: null, ...(requests ? { requests } : {}) };
   }
 

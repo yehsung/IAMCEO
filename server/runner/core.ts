@@ -407,6 +407,13 @@ export class CoreRunner implements FullRunner {
   private readonly geminiModes = new WeakMap<Track, { cycleMode: string; sandbox: boolean | null }>();
   /** 0.2.7 배포 전 확인(P3): 멈춘 압축(id)의 되살아난 명령을 지웠는가·안내했는가(track 마다, 압축마다 한 번). */
   private readonly compactDrafts = new WeakMap<Track, { id: string; cleared: boolean; noted: boolean }>();
+  /**
+   * 0.3.1 4차 확인(새 문제 1): 이 터미널에 마지막으로 넣은 글(넣기가 받아들여진 것만)과 그때의 터미널·세션·세대. 서버가 그 턴을 멈추면(interrupt)
+   * stoppedDrafts 로 옮겨, Claude 가 멈춘 입력을 입력칸에 되살렸을 때 IAMCEO 의 글인지 견주는 데 쓴다.
+   */
+  private readonly sentInputs = new WeakMap<Track, { text: string; terminalId: string; sessionId: string | null; generation: number | undefined }>();
+  /** 0.3.1 4차 확인(새 문제 1): 서버가 멈춘 턴의 입력(sentInputs 에서 옮김)과, 되살아난 그 글을 지웠는가. 다음 넣기가 받아들여지면 지운다. */
+  private readonly stoppedDrafts = new WeakMap<Track, { text: string; terminalId: string; sessionId: string | null; generation: number | undefined; cleared: boolean }>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly polling = new Set<Track>();
   private readonly inputRefreshes = new Map<Track, ReturnType<typeof setTimeout>>();
@@ -1553,7 +1560,7 @@ export class CoreRunner implements FullRunner {
       let draft = composerDraft(providerFor(member), screen.text);
       // 0.2.7 배포 전 확인(real-cli P3): 멈춘 압축의 명령을 Claude 가 입력칸에 되돌렸으면(IAMCEO 가 넣은 글과 글자까지 같을 때만) 지우고 다시 읽는다.
       // 지운 뒤에는 화면이 빈 입력칸을 보일 때까지만(최대 열 번 읽기) 기다린다. 비지 않으면 지금처럼 넣지 않는다(다음 시도가 다시 본다. 키는 다시 누르지 않는다).
-      if (draft && await this.clearCompactDraft(track, terminal, draft)) {
+      if (draft && (await this.clearCompactDraft(track, terminal, draft) || await this.clearStoppedDraft(track, terminal, draft))) {
         for (let read = 0; read < 10; read++) {
           if (read) await Bun.sleep(100);
           this.validateTrack(track);
@@ -1594,6 +1601,7 @@ export class CoreRunner implements FullRunner {
       const result = await this.call<{ turn: number; started?: boolean | null }>("terminal.send", { terminal: terminal.address, text: cleaned, ...(state === "idle" ? { if: "idle" } : quietInput ? { if: "working" } : {}), force: false, wait: false }, this.sendTimeoutMs);
       if (!Number.isSafeInteger(result.turn)) throw new CoreError("protocol", "Send reply has no valid turn counter", true);
       this.hookShadow?.sent(member.id, providerFor(member), { sessionId: track.sessionId, text: cleaned });
+      this.noteSentInput(track, terminal.address, cleaned);
       // started:false still means paste+Enter was delivered. Never resend it.
       await this.refresh(track).catch(() => undefined);
       return { ok: true, started: result.started ?? null, turn: result.turn };
@@ -2177,6 +2185,7 @@ export class CoreRunner implements FullRunner {
       const result = await this.call<{ turn: number; started?: boolean }>("terminal.send", { terminal: latest.address, text: dispatch.wireText, ...(final.snapshot.status === "idle" ? { if: "idle" } : {}), force: false, wait: false }, this.sendTimeoutMs);
       if (!Number.isSafeInteger(result.turn)) throw new CoreError("protocol", "Invalid repair send receipt", true);
       this.hookShadow?.sent(member.id, providerFor(member), { sessionId: track.sessionId, text: dispatch.wireText });
+      this.noteSentInput(track, latest.address, dispatch.wireText);
       track.pending = true;
       // The previous write was proved absent and this exact resend has a verified receipt.
       track.dispatches = track.dispatches.filter(item => item.dispatchId !== dispatch.dispatchId);
@@ -2468,6 +2477,12 @@ export class CoreRunner implements FullRunner {
       if (track && member.kind === "secretary") track.secretaryStopSent = true;
       const result = await this.call<{ outcome: string }>("terminal.interrupt", { terminal: terminal.address, timeout: 3 }, 6000);
       if (!["stopped", "exited"].includes(result.outcome)) throw new CoreError("not_stopped", `CLI interrupt outcome: ${result.outcome}`);
+      // 0.3.1 4차 확인(새 문제 1): Claude 2.1.353 은 아직 답을 내지 않은 턴을 멈추면 그 턴의 입력을 입력칸에 되살린다(긴 글은 '[Pasted text #N +M lines]').
+      // 그 글이 IAMCEO 가 넣은 것이면 다음 넣기 때 지우도록 적어 둔다(clearStoppedDraft). 압축 명령은 clearCompactDraft 가 따로 다룬다.
+      if (track && providerFor(member) === "claude" && result.outcome === "stopped" && !track.compact) {
+        const sent = this.sentInputs.get(track);
+        if (sent && sent.terminalId === terminal.address && sent.sessionId === track.sessionId && sent.generation === track.member.sessionGeneration) this.stoppedDrafts.set(track, { ...sent, cleared: false });
+      }
       if (track?.compact) { this.saveCompact(track, { ...track.compact, phase: "failed" }); track.pending = false; track.controlUncertain = false; track.uncertain = track.dispatches.length > 0; }
     } finally { release(); }
   }
@@ -2516,6 +2531,32 @@ export class CoreRunner implements FullRunner {
     await this.call("terminal.keys", { terminal: terminal.address, keys: ["ctrl+c"] }, this.sendTimeoutMs);
     console.warn(`[core] ${track.member.id}: 멈춘 압축의 명령이 입력칸에 되살아나 지웠습니다(IAMCEO 가 넣은 글과 같음, ctrl+c 한 번)`);
     this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true, text: textRef("activity.compact_draft_cleared") });
+    return true;
+  }
+  /** 넣기가 받아들여진 글을 적는다. 그 뒤의 멈춤만 이 글을 견준다: 앞선 멈춤의 표시는 새 넣기가 받아들여졌으니 지운다. */
+  private noteSentInput(track: Track, terminalId: string, text: string): void {
+    this.stoppedDrafts.delete(track);
+    if (providerFor(track.member) !== "claude") return;
+    this.sentInputs.set(track, { text, terminalId, sessionId: track.sessionId, generation: track.member.sessionGeneration });
+  }
+  /**
+   * 0.3.1 4차 확인(새 문제 1, 실측 12-21 A-s2): 서버가 생각 중인 Claude 의 턴을 멈추면(급한 취소·'중단') Claude 2.1.353 이 그 입력을 입력칸에 되살렸다
+   * (`❯ [Pasted text #7 +6 lines]`). 서버는 그 글을 사람 글로 보고 넣지 않아 PM 전달이 17분 넘게 막혔다. clearCompactDraft 와 같은 규칙으로 지운다:
+   * 이 터미널·세션·세대에서 서버가 멈춘 턴의 입력(stoppedDrafts)이고, 입력칸 글이 그 글과 글자까지 같거나(공백 빼고) 그 글 하나를 접은 붙여넣기
+   * 자리표시(줄 수가 그 글의 줄바꿈 수와 하나 안쪽으로 같다)일 때만, 쉬는 중이고 대표가 터미널을 쥐고 있지 않을 때 ctrl+c 한 번(멈춤마다 한 번)으로 지운다.
+   * 다른 글(대표가 쓴 글)은 지우지 않는다. 지웠으면 true(부르는 쪽이 입력칸을 다시 읽는다).
+   */
+  private async clearStoppedDraft(track: Track, terminal: CoreTerminal, draft: string): Promise<boolean> {
+    const stopped = this.stoppedDrafts.get(track);
+    if (providerFor(track.member) !== "claude" || !stopped || stopped.cleared) return false;
+    if (stopped.terminalId !== terminal.address || stopped.sessionId !== track.sessionId || stopped.generation !== track.member.sessionGeneration) return false;
+    if (!stoppedDraftMatches(draft, stopped.text)) return false;
+    if (this.manualLease(track.member.id) || !this.methods.has("terminal.keys") || this.claudeLingers(track, terminal) || !["idle", "done"].includes(this.stateOf(track, terminal) ?? "")) return false;
+    stopped.cleared = true;
+    this.bump(track);
+    await this.call("terminal.keys", { terminal: terminal.address, keys: ["ctrl+c"] }, this.sendTimeoutMs);
+    console.warn(`[core] ${track.member.id}: 서버가 멈춘 턴의 입력이 입력칸에 되살아나 지웠습니다(IAMCEO 가 넣은 글과 같음, ctrl+c 한 번)`);
+    this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true, text: textRef("activity.stopped_draft_cleared") });
     return true;
   }
   async checkStop(member: RunnerMember, opts: { whileWorking?: boolean } = {}): Promise<void> {
@@ -2980,6 +3021,21 @@ export function trustDialogLike(screen: string, provider: CoreProvider): boolean
  * CLI 마다의 입력칸 판독(입력 안전에만 쓴다). "" 는 빈 칸, 글이 있으면 그 글, null 은 입력칸을 알아보지 못했다(넣지 않는다).
  * CLI 를 더하면 여기서 컴파일 오류가 난다: 남의 판독기로 읽으면 빈 칸을 못 알아보거나(전달이 영영 안 들어감) 남의 글을 빈 칸으로 읽는다.
  */
+/**
+ * 0.3.1 4차 확인(새 문제 1): 입력칸 글(draft)이 IAMCEO 가 넣었다가 멈춘 입력(sent)이 되살아난 것인가. 글자까지 같거나(공백 빼고 견줌: 칸 너비로 접힌다),
+ * Claude 가 긴 붙여넣기를 접은 자리표시 하나뿐이고 그 줄 수가 sent 의 줄바꿈 수와 하나 안쪽으로 같을 때(sent 가 접힐 만큼 길 때만)만 true.
+ */
+export function stoppedDraftMatches(draft: string, sent: string): boolean {
+  const squash = (text: string) => text.replace(/\s+/g, "");
+  if (!squash(draft)) return false;
+  if (squash(draft) === squash(sent)) return true;
+  const placeholder = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/.exec(draft.trim());
+  if (!placeholder) return false;
+  const breaks = (sent.match(/\r\n|\r|\n/g) ?? []).length;
+  if (breaks < 3 && sent.length <= 800) return false;
+  const lines = placeholder[1] === undefined ? 0 : Number(placeholder[1]);
+  return Math.abs(lines - breaks) <= 1;
+}
 export function composerDraft(provider: CoreProvider, screen: string): string | null {
   switch (provider) {
     case "claude": return inputText(screen);

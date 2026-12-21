@@ -18154,6 +18154,17 @@
         }
       }
     },
+    "비서에게 말하기" : {
+      "comment" : "0.3.1 검토 고침(앱)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message the assistant"
+          }
+        }
+      }
+    },
     "지우기" : {
       "localizations" : {
         "en" : {
@@ -24895,7 +24906,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Requests in progress: %lld"
+            "value" : "In progress %lld"
           }
         }
       }
@@ -24917,7 +24928,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Requests blocked: %lld"
+            "value" : "Blocked %lld"
           }
         }
       }
@@ -25230,13 +25241,13 @@
         }
       }
     },
-    "%@ 일하는 중" : {
+    "%@%@ 일하는 중" : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ is working on it"
+            "value" : "%@%@ is working on it"
           }
         }
       }
@@ -25259,6 +25270,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@%@ already received it"
+          }
+        }
+      }
+    },
+    "%@%@ 물은 결재" : {
+      "comment" : "0.3.1 검토 고침(앱)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asked by %@%@"
           }
         }
       }
@@ -25329,13 +25351,13 @@
         }
       }
     },
-    "%@에게 바뀐 답을 전하고 앞 답으로 한 일은 되돌리게 합니다" : {
+    "%@에게 바뀐 답을 전하고, 앞 답으로 한 일은 새 답에 맞게 바로잡게 합니다(이미 나간 배포·발송은 보고합니다)" : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sends the new answer to %@ and has them undo what they did on the earlier one"
+            "value" : "Sends the new answer to %@, who adjusts what was done on the earlier one (anything already deployed or sent is reported)"
           }
         }
       }
@@ -25956,13 +25978,13 @@
         }
       }
     },
-    "되돌리기 어려운 결정일 수 있어요. 고른 뒤 한 번 더 확인해요." : {
+    "되돌리기 어려운 결정일 수 있어요." : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This may be hard to undo. You'll confirm once more after picking."
+            "value" : "This may be hard to undo."
           }
         }
       }
@@ -27547,6 +27569,23 @@
         }
       }
     },
+    "server.text.chat.secretary_choices_fallback" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options: {choices}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "고를 것: {choices}"
+          }
+        }
+      }
+    },
     "server.text.chat.secretary_turn_failed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -28818,6 +28857,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "비서의 턴 끝 글이 대표에게 하는 말이 아니라 남기지 않았습니다: {text}"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_final_dropped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant had already answered you in this turn, so its final text wasn't posted: {text}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서가 이 턴에 이미 대표에게 답해 턴 끝 글은 남기지 않았습니다: {text}"
           }
         }
       }

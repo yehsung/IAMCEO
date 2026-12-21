@@ -160,7 +160,7 @@ describe("S8 비서 도구", () => {
     expect(created.text).toMatch(new RegExp(`^요청 #${id} 를 PM에게 넘겼습니다\\((받음|PM 접수)\\)\\. 기다리지 말고 대표에게 맡겼다고 짧게 답하세요\\(턴 끝 글이 대표에게 갑니다\\)\\. 결과는 \\[소식\\]으로 옵니다$`));
     expect(t.orch.ownerRequest(t.project.id, id)).toMatchObject({ summary: "카드 결제만 먼저", sourceMessageIds: [said.id], quote: "결제 페이지에 환불 버튼을 넣어 주세요" });
     await until(() => t.runner.textsTo(t.pm.id).some(x => x.includes(`[비서 요청 #${id}]`)), "PM 이 받음");
-    expect((await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id] })).text).toMatch(new RegExp(`^이미 넘긴 요청입니다 #${id} \\(지금 단계: .+\\)\\. 다시 넘기지 않았습니다$`));
+    expect((await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id] })).text).toMatch(new RegExp(`^이미 넘긴 요청입니다 #${id} \\(지금 단계: .+\\)\\. 다시 넘기지 않았습니다\\. 대표에게 이미 맡겨 두었다고 짧게 답하세요\\(턴 끝 글이 대표에게 갑니다\\)$`));
     // 인자·근거 검사.
     expect(await t.call(t.secretary, "request", { action: "create" })).toMatchObject({ isError: true, text: expect.stringContaining("source_message_ids") });
     expect(await t.call(t.secretary, "request", { action: "cancel", source_message_ids: [said.id] })).toMatchObject({ isError: true, text: expect.stringContaining("cancel 에는 request_id") });
@@ -178,7 +178,7 @@ describe("S8 비서 도구", () => {
     t.runner.end(t.secretary.id);
     const stop = await ownerSays(t, "환불 버튼은 그만둬요");
     expect((await t.call(t.secretary, "request", { action: "cancel", request_id: id, source_message_ids: [stop.id] })).text).toBe(`요청 #${id} 를 취소했습니다. PM 에게 알렸습니다. 대표에게 짧게 답하세요`);
-    expect((await t.call(t.secretary, "request", { action: "cancel", request_id: id, source_message_ids: [stop.id] })).text).toBe(`요청 #${id} 는 이미 취소한 요청입니다`);
+    expect((await t.call(t.secretary, "request", { action: "cancel", request_id: id, source_message_ids: [stop.id] })).text).toBe(`요청 #${id} 는 이미 취소한 요청입니다. 대표에게 이미 취소돼 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)`);
     const after = JSON.parse((await t.call(t.secretary, "requests", {})).text);
     expect(after.open).toEqual([]);
     expect(after.closed).toEqual([expect.objectContaining({ id, stage: "dropped", stageText: "취소", closeNote: "환불 버튼은 그만둬요" })]);

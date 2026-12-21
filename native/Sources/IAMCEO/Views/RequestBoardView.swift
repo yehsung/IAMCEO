@@ -148,9 +148,11 @@ enum RequestBoardText {
                                    : String(localized: "비서가 PM에게 넘긴 요청 \(summary.open)건")
     }
 
-    /// VoiceOver 한 줄: '요청: 요약. 진행 중. 담당 결제 연동. 12분째.'
+    /// VoiceOver 한 줄: '요청: 요약. 진행 중. 담당 결제 연동 · 12분째. 막힌 까닭: …. 조건 바뀜 14:05'.
+    /// 카드·줄은 안쪽 글을 지우고 이 한 줄만 읽히므로, 화면에 보이는 막힌 까닭(대표가 할 일)·결과 한 줄·조건 바뀜도 넣는다.
     static func accessibility(_ request: OwnerRequest, now: Date) -> String {
-        [String(localized: "요청: \(request.summary)"), stage(request.stage), meta(request, now: now)].joined(separator: ". ")
+        [String(localized: "요청: \(request.summary)"), stage(request.stage), meta(request, now: now), closeLine(request), amended(request)]
+            .compactMap { $0 }.joined(separator: ". ")
     }
 }
 
@@ -198,6 +200,9 @@ struct RequestBoardList: View {
     @Environment(Router.self) private var router
     /// 시트 안이면 글로 갈 때 시트를 닫는다.
     var inSheet = false
+    /// Mac 시트의 다시 읽기 단추. 한 줄을 혼자 차지하지 않게 첫 절 머리('막힘 1') 줄 오른쪽에 둔다(절이 없으면 맨 위 오른쪽).
+    /// iPhone 시트는 당겨서 새로 고침만 쓰고, Mac 칸은 머리에 이미 있어 nil 이다.
+    var refresh: (() -> Void)? = nil
     @State private var expanded: Set<String> = []
     @State private var showAllClosed = false
     @State private var flashID: String?
@@ -219,17 +224,24 @@ struct RequestBoardList: View {
     /// 요약이 바뀌면 다시 읽는다(첫 번째는 바로, 그 뒤는 잇따른 바뀜을 묶으려고 0.25초 기다린다).
     private func sync(force: Bool) async {
         guard let key = store.requestBoardReloadKey, let project = store.selectedProjectID, store.connectionStatus == .connected else { return }
-        if panel.list != nil && !force {
+        // 기다리는 것은 같은 서버·프로젝트의 목록이 있을 때만이다. 프로젝트를 바꾼 직후에는 앞 프로젝트 목록을 0.25초 보이지 않고 바로 읽는다.
+        if panel.showsList(for: store.api, projectID: project) && !force {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
         }
         await panel.sync(store.api, projectID: project, key: key, force: force)
     }
 
+    /// 지금 고른 프로젝트의 목록(다른 서버·프로젝트의 목록이 남아 있으면 nil: 그 줄을 펼쳐 글로 가면 이 대화에 없는 글을 찾는다).
+    private var currentList: OwnerRequestList? {
+        guard let project = store.selectedProjectID, panel.showsList(for: store.api, projectID: project) else { return nil }
+        return panel.list
+    }
+
     @ViewBuilder private var notices: some View {
         if store.connectionStatus != .connected || store.lastSeen != nil {
             InlineNotice(tone: .neutral, icon: "wifi.slash", title: RequestBoardText.offline)
-        } else if panel.list != nil, let error = panel.error {
+        } else if currentList != nil, let error = panel.error {
             InlineNotice(tone: .attention, title: RequestBoardText.refreshFailed, detail: error,
                          actionTitle: String(localized: "다시 시도"), action: { Task { await sync(force: true) } }, wrapsAction: true)
         }
@@ -238,17 +250,23 @@ struct RequestBoardList: View {
     @ViewBuilder private var content: some View {
         if panel.unsupported {
             InlineNotice(tone: .neutral, icon: "arrow.up.circle", title: RequestBoardText.unsupportedTitle, detail: RequestBoardText.unsupportedDetail)
-        } else if let list = panel.list {
+        } else if let list = currentList {
             let parts = RequestBoardSections.split(list)
             if parts.blocked.isEmpty && parts.open.isEmpty && parts.closed.isEmpty {
+                if refresh != nil { HStack { Spacer(minLength: 0); refreshButton } }
                 EmptyTile(icon: "list.bullet.rectangle.portrait", title: RequestBoardText.emptyTitle, detail: RequestBoardText.emptyDetail)
             } else {
                 if parts.blocked.isEmpty && parts.open.isEmpty {
-                    Text(RequestBoardText.nothingOpen).font(CEFont.note).foregroundStyle(CE.ink2)
-                        .padding(.vertical, 4)
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(RequestBoardText.nothingOpen).font(CEFont.note).foregroundStyle(CE.ink2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if refresh != nil { refreshButton }
+                    }
+                    .padding(.vertical, 4)
                 }
-                section(RequestBoardText.sectionBlocked, parts.blocked)
-                section(RequestBoardText.sectionOpen, parts.open)
+                let first = !parts.blocked.isEmpty ? RequestBoardText.sectionBlocked : !parts.open.isEmpty ? RequestBoardText.sectionOpen : nil
+                section(RequestBoardText.sectionBlocked, parts.blocked, first: first)
+                section(RequestBoardText.sectionOpen, parts.open, first: first)
                 closedSection(parts.closed)
             }
         } else if let error = panel.error {
@@ -259,15 +277,25 @@ struct RequestBoardList: View {
         }
     }
 
-    @ViewBuilder private func section(_ title: String, _ rows: [OwnerRequest]) -> some View {
+    @ViewBuilder private func section(_ title: String, _ rows: [OwnerRequest], first: String?) -> some View {
         if !rows.isEmpty {
-            sectionHeader(title, count: rows.count)
+            sectionHeader(title, count: rows.count, refreshes: title == first)
             ForEach(rows) { row($0) }
+        }
+    }
+
+    /// 다시 읽기 단추(Mac 시트). 칸 머리의 단추와 같은 모양·같은 길.
+    @ViewBuilder private var refreshButton: some View {
+        if let refresh {
+            SettingsRefreshButton(label: RequestBoardText.refresh, busy: panel.loading, action: refresh)
+                .disabled(store.connectionStatus != .connected)
+                .layoutProbe("request.sheet.refresh")
         }
     }
 
     @ViewBuilder private func closedSection(_ rows: [OwnerRequest]) -> some View {
         if !rows.isEmpty {
+            // 열린 요청이 없으면 이 절이 첫 절이다(다시 읽기 단추는 위 '열린 요청 없음' 줄에 있다).
             sectionHeader(RequestBoardText.sectionClosed, count: rows.count)
             let shown = showAllClosed ? rows : Array(rows.prefix(5))
             ForEach(shown) { row($0) }
@@ -283,13 +311,20 @@ struct RequestBoardList: View {
         }
     }
 
-    private func sectionHeader(_ title: String, count: Int) -> some View {
+    private func sectionHeader(_ title: String, count: Int, refreshes: Bool = false) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
-            Text("\(count)").font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3)
+            HStack(spacing: 6) {
+                Text(title).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
+                Text("\(count)").font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if refreshes && refresh != nil {
+                Spacer(minLength: 4)
+                refreshButton
+            }
         }
         .padding(.top, 6)
-        .accessibilityAddTraits(.isHeader)
     }
 
     private func row(_ request: OwnerRequest) -> some View {
@@ -490,15 +525,14 @@ struct RequestBoardSheet: View {
     @Environment(Router.self) private var router
 
     var body: some View {
+        // 다시 읽기 단추가 목록 위 한 줄을 혼자 차지해 부제와 첫 절 사이가 크게 비었다(검토 app-ui-13). iPhone 은 당겨서 새로 고침만,
+        // Mac 은 첫 절 머리 줄 오른쪽에 둔다.
         CESheet(RequestBoardText.title, subtitle: store.currentProjectName, icon: "list.bullet.rectangle.portrait", width: 560) {
-            VStack(alignment: .leading, spacing: CESpace.s) {
-                HStack {
-                    Spacer(minLength: 0)
-                    SettingsRefreshButton(label: RequestBoardText.refresh, busy: store.requestBoard.loading) { refresh() }
-                        .disabled(store.connectionStatus != .connected)
-                }
-                RequestBoardList(inSheet: true)
-            }
+            #if os(macOS)
+            RequestBoardList(inSheet: true, refresh: refresh)
+            #else
+            RequestBoardList(inSheet: true)
+            #endif
         }
         #if os(iOS)
         .refreshable { await refreshNow() }

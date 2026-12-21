@@ -100,6 +100,7 @@ export const SERVER_TEXTS = {
   "chat.request_amend_record": { ko: "요청 덧붙임: {summary}", en: "Request updated: {summary}" },
   "chat.request_amend_record.title": { ko: "비서 요청 덧붙임", en: "Assistant request updated" },
   // 0.3.1(T11): 비서 턴이 대표에게 답하기 전에 오류로 끝났고 서버가 같은 글을 한 번 다시 넣어도 또 멈췄다. 오류 원문은 비서 활동에만 남는다.
+  "chat.secretary_choices_fallback": { ko: "고를 것: {choices}", en: "Options: {choices}" },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
   // 0.3.1(R4): 대표가 비서가 대표 말로 답한 결재를 앱에서 '다르게 답하기'로 바꿨다(대표 대화의 시스템 글). before·after 는 고른 선택지 이름(메모만이면 '메모').
   "chat.decision_reanswered": { ko: "대표님이 '{title}' 결재 답을 바꿨습니다: {before} → {after}", en: "You changed the answer to '{title}': {before} → {after}" },
@@ -188,6 +189,7 @@ export const SERVER_TEXTS = {
   "activity.secretary_turn_error": { ko: "비서 턴 오류: {error}", en: "Assistant turn error: {error}" },
   "activity.secretary_turn_retry": { ko: "비서 턴이 답하기 전에 오류로 끝나 같은 글을 한 번 다시 넣었습니다", en: "The assistant's turn ended with an error before answering, so the same messages went in once more" },
   "activity.secretary_monologue": { ko: "비서의 턴 끝 글이 대표에게 하는 말이 아니라 남기지 않았습니다: {text}", en: "The assistant's final text wasn't addressed to you, so it wasn't posted: {text}" },
+  "activity.secretary_final_dropped": { ko: "비서가 이 턴에 이미 대표에게 답해 턴 끝 글은 남기지 않았습니다: {text}", en: "The assistant had already answered you in this turn, so its final text wasn't posted: {text}" },
   "activity.urgent_interrupt_failed": { ko: "대표의 급한 지시를 넣으려고 하던 턴을 멈추려 했지만 멈추지 못했습니다. 그 턴이 끝나면 들어갑니다 ({detail})", en: "Tried to stop the current turn for your urgent instruction but couldn't. It goes in when that turn ends ({detail})" },
   "activity.urgent_interrupt_unconfirmed": { ko: "대표의 급한 지시를 넣으려고 하던 턴에 멈춤 키를 보냈지만 바로 멈춘 것은 확인하지 못했습니다. 멈추거나 그 턴이 끝나면 들어갑니다 ({detail})", en: "Sent the stop key to the current turn for your urgent instruction but couldn't confirm it stopped right away. It goes in when the turn stops or ends ({detail})" },
   // 0.2.7 배포 전 확인(real-cli P1): Codex 의 턴은 멈췄지만 실행하던 셸 명령이 백그라운드 터미널로 계속 돈다. IAMCEO 는 그 명령을 끄지 않는다.

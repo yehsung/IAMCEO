@@ -94,6 +94,10 @@ struct ChatMessageRow: View {
     var groupEnd = true
     /// 0.3.1(A3): 이 글 아래에 붙일 대화 안 요청 카드(비서 칸, 새 서버). 다른 칸은 비어 있어 지금 그대로다.
     var requestCards: [OwnerRequest] = []
+    /// 0.3.1(A4): 비서 말풍선이 결재 카드를 다 열린 카드로 그릴까(같은 결재는 가장 최근 비서 글에만).
+    var showsDecisionCard = true
+    /// 0.3.1: 글로 가기 강조. 비서 말풍선은 말풍선 모양에 그리고(ChatSecretaryRow), 다른 행은 행 테두리(rowView)다.
+    var highlighted = false
     var body: some View {
         if message.mine {
             if requestCards.isEmpty {
@@ -108,9 +112,19 @@ struct ChatMessageRow: View {
                 }
             }
         } else if message.kind == "시스템" {
-            ChatSystemRow(message: message)
+            if requestCards.isEmpty {
+                ChatSystemRow(message: message)
+            } else {
+                // 비서가 말 없이 턴을 끝내 서버가 남긴 확인 글('비서가 PM에게 요청을 넘겼습니다')이 요청의 답 글이면 그 아래에 붙인다.
+                // 여기서 카드를 버리면 PM 이 일을 시작해 목록을 다시 읽는 그때 카드가 대화에서 사라졌다(검토 app-state-1).
+                VStack(alignment: .leading, spacing: 6) {
+                    ChatSystemRow(message: message)
+                    ForEach(requestCards) { RequestProgressCard(request: $0) }
+                }
+            }
         } else if bubble {
-            ChatSecretaryRow(message: message, groupEnd: groupEnd, requestCards: requestCards)
+            ChatSecretaryRow(message: message, groupEnd: groupEnd, requestCards: requestCards, showsDecisionCard: showsDecisionCard,
+                             highlighted: highlighted)
         } else {
             ChatReportRow(message: message)
         }
@@ -664,22 +678,39 @@ private struct ChatReplyBubble: View {
 }
 
 /// Three dots that rise and brighten in turn. Reduce Motion (and a tab that is not on screen) keeps them still.
+/// 0.3.1 검토(app-ui-3): 예전에는 onAppear 에서 상태를 켜고 `.repeatForever` 애니메이션을 달았다. 처음 보일 때 부모 배치가 움직이면
+/// (답 줄이 꼬리에 붙고 맨 아래 따라가기가 여러 번 도는 때) 그 위치 이동까지 영원히 되풀이하는 애니메이션에 담겨, iPhone 에서 점 하나가
+/// 말풍선 밖 약 48pt 아래에서 깜박였다. 이제 애니메이션 없이 시각에서 바로 셈해 그린다(부모 위치는 늘 지금 배치 그대로다).
 struct ChatTypingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ceTabVisible) private var tabVisible
-    @State private var lifted = false
+    /// 한 번 오르고 내리는 데 걸리는 시간(0.45초씩), 점 사이의 늦음.
+    static let period: Double = 0.9
+    static let stagger: Double = 0.15
+
+    /// 그 시각의 점 하나의 들림(0 = 쉼, 1 = 가장 높고 밝음). easeInOut 으로 0.45초 오르고 0.45초 내린다.
+    static func lift(at time: TimeInterval, index: Int) -> Double {
+        guard time.isFinite else { return 0 }
+        var phase = (time - Double(index) * stagger).truncatingRemainder(dividingBy: period)
+        if phase < 0 { phase += period }
+        let half = period / 2
+        let x = phase < half ? phase / half : (period - phase) / half
+        return x * x * (3 - 2 * x)
+    }
+
     var body: some View {
         let moving = ChatReplyBoard.dotsMove(reduceMotion: reduceMotion, tabVisible: tabVisible)
-        HStack(spacing: 4) {
-            ForEach(0..<3, id: \.self) { index in
-                Circle().fill(CE.ink2).frame(width: 6, height: 6)
-                    .opacity(moving ? (lifted ? 1 : 0.3) : 0.75)
-                    .offset(y: moving && lifted ? -2 : 0)
-                    .animation(moving ? .easeInOut(duration: 0.45).repeatForever(autoreverses: true).delay(Double(index) * 0.15) : nil, value: lifted)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { index in
+                    let lift = moving ? Self.lift(at: time, index: index) : nil
+                    Circle().fill(CE.ink2).frame(width: 6, height: 6)
+                        .opacity(lift.map { 0.3 + 0.7 * $0 } ?? 0.75)
+                        .offset(y: lift.map { -2 * $0 } ?? 0)
+                }
             }
         }
-        .onAppear { lifted = moving }
-        .onChange(of: moving) { _, value in lifted = value }
     }
 }
 
@@ -855,9 +886,11 @@ private struct ChatConversation: View {
         if secretaryThread && store.serverSecretaryChat && !store.isArchive {
             cards = RequestCardPlacement.anchors(store.requestBoard.all, shown: Set(displayed.map(\.id)))
         }
+        // 0.3.1(A4): 결재 하나에 카드 하나. 같은 결재를 가리키는 비서 글 가운데 가장 최근 글만 다 열린 카드를 그린다.
+        let decisionCards = Set(ChatSecretaryRow.decisionCardOwners(displayed, bubbles: bubbles).values)
         return ChatRowContext(replies: replyMessageIDs, unresolved: scope.unresolvedIDs,
                               showsTarget: ChatHistoryKey.showsTargets(in: scope.historyScope),
-                              secretaryThread: secretaryThread, bubbles: bubbles, requestCards: cards)
+                              secretaryThread: secretaryThread, bubbles: bubbles, requestCards: cards, decisionCards: decisionCards)
     }
 
     /// 행 하나(날짜 구분 줄 또는 글). 앞쪽(LazyVStack)과 꼬리(VStack)가 같은 모양을 쓴다: 강조 테두리, 위치 보고, scroll id,
@@ -866,13 +899,17 @@ private struct ChatConversation: View {
         switch row {
         case .day(_, let label, let gap): ChatDaySeparator(label: label).padding(.top, CESpace.scaled(gap))
         case .message(let message, let gap, let bubble, let groupEnd):
+            let highlighted = anchor.highlightedMessageID?.utf8.elementsEqual(message.id.utf8) == true
             ChatMessageRow(message: message, isLatestProblem: context.unresolved.contains(message.id),
                            showsTarget: context.showsTarget,
                            hidesWaits: context.replies.contains(message.id),
                            secretaryThread: context.secretaryThread, bubble: bubble, groupEnd: groupEnd,
-                           requestCards: context.requestCards[message.id] ?? [])
+                           requestCards: context.requestCards[message.id] ?? [],
+                           showsDecisionCard: message.decisionId.map { _ in context.decisionCards.contains(message.id) } ?? true,
+                           highlighted: highlighted)
                 .overlay {
-                    if anchor.highlightedMessageID?.utf8.elementsEqual(message.id.utf8) == true {
+                    // 비서 말풍선은 말풍선 모양에 강조를 그린다(행은 칸 전체 폭이고 묶음 끝 시각이 테두리 아래에 깔렸다, 검토 app-ui-10).
+                    if highlighted && !(bubble && !message.mine && message.kind != "시스템") {
                         RoundedRectangle(cornerRadius: CERadius.card).strokeBorder(CE.accent, lineWidth: 2)
                             .allowsHitTesting(false)
                     }
@@ -1281,6 +1318,18 @@ private struct ChatConversation: View {
         if let line, let old = blankWatch.replyLineHeight, abs(old - line) > 0.5,
            pinned, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
         blankWatch.replyLineHeight = line
+        // 0.3.1(검토 app-state-3): 같은 마지막 글 행의 높이가 바뀌어도(말풍선 아래 요청 카드가 목록을 읽은 뒤 붙음·결재 카드가 커짐·확인
+        // 막대) 붙어 있으면 다시 맞춘다. 카드 한 장(약 75pt)은 80pt '붙어 있음' 여유 안이라 위 길이 따라가지 않아 카드 아래쪽이 입력칸
+        // 밑에 남았다. 새 글이 와 마지막 행이 바뀐 것은 목록을 바꾼 자리(followBottomSoon)가 맡는다.
+        if let last = displayed.last {
+            let id = chatMessageRowID(last.id)
+            let height = frames[id]?.height
+            if let height, let old = blankWatch.lastRow, old.id == id, abs(old.height - height) > 0.5,
+               pinned, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
+            blankWatch.lastRow = height.map { (id, $0) }
+        } else {
+            blankWatch.lastRow = nil
+        }
         watchBlank(frames, proxy: proxy)
     }
 
@@ -1569,7 +1618,7 @@ enum ChatThreadRow: Identifiable {
             case .mine: chrome = 36
             case .system: chrome = 24
             case .report: chrome = 56
-            // 말풍선 안 여백 20 + (묶음 끝이면) 시각 줄.
+            // 말풍선 안 여백 21(위 10·아래 11)보다 작게 + (묶음 끝이면) 시각 줄.
             case .bubble: chrome = groupEnd ? 38 : 20
             }
             return gap + ChatThreadLayout.estimatedHeight(body: message.body, chrome: chrome)
@@ -1591,6 +1640,8 @@ private struct ChatRowContext {
     var bubbles: Set<String> = []
     /// 0.3.1(A3): 글 id → 그 글 아래에 붙일 요청 카드. 비서 칸·새 서버가 아니면 비어 있다.
     var requestCards: [String: [OwnerRequest]] = [:]
+    /// 0.3.1(A4): 결재 카드를 다 열린 카드로 그릴 비서 글(같은 결재를 가리키는 글 가운데 가장 최근 것).
+    var decisionCards: Set<String> = []
 }
 
 /// Which side of the thread a message sits on (my bubbles, report cards, centred system pills).

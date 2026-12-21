@@ -113,7 +113,12 @@ describe("C7 비서 지침", () => {
       expect(choices.length).toBeGreaterThanOrEqual(2);
       expect(choices.length).toBeLessThanOrEqual(3);
       for (const c of choices) expect(Array.from(c).length).toBeLessThanOrEqual(20);
+      // 검토 compat-2: 질문 글에 고를 것의 이름이 들어 있다(옛 앱 0.2.13 은 단추를 그리지 못한다).
+      expect(choices.some((c) => String(e.args.title).includes(c))).toBe(true);
     }
+    expect(text).toContain("질문에 고를 것의 이름을 넣는다(옛 앱은 단추가 안 보인다).");
+    // 검토 engine-7: 대표 글과 함께 온 소식은 턴 끝 답 끝에(서버가 카드를 잇는다). 결재 카드 post 는 소식만 왔을 때.
+    expect(text).toContain("대표 글과 함께 왔으면 턴 끝 답 끝에 한 줄로(결재·요청 끝 한 건은 서버가 그 답에 카드를 잇는다).");
   });
 
   // S1·S2·S3 가 넣는 스키마 칸(request amend·reply, post choices, rule request_id)이 들어온 뒤에 통과한다. 도구 목록은 서버 흐름까지 불러오므로 안에서 불러온다.

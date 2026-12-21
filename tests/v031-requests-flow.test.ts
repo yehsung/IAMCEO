@@ -7,12 +7,14 @@
 // - R2 Project.secretary.requests 요약, 요청 줄이 바뀐 거래마다 project 사건 한 번(모드 켜진 프로젝트만), resultMessageId·replyMessageId·amendedAt.
 // - C9 라이브 홈이 아닌 서버의 Gemini 비서 MCP 서버 이름에 홈 해시, 도구 훅이 그 이름을 안다.
 // 틀은 tests/secretary-fixture.ts(가짜 실행기 + 진짜 저장소·펌프). 시험 글은 지어낸 것이다.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { WsEvent } from "../shared/types.ts";
+import type { ApiError } from "../server/store.ts";
+import type { CreatedWorktree } from "../server/flows/worktree.ts";
 import { josaKo, renderServerText, textRef } from "../shared/server-text.ts";
-import { projectRules, REQUEST_CLOSED_BY, takeRuleNotice } from "../server/project-rules.ts";
+import { projectRules, REQUEST_CLOSED_BY, takeRuleNotice, writeOwnerRule } from "../server/project-rules.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
 import { pmLabelRef, stripInternalIds } from "../server/secretary.ts";
 import { GEMINI_OWN_MCP_SERVERS, geminiMcpServerName, geminiOwnMcpServers, geminiSecretaryMcpServer } from "../server/runner/gemini-inject.ts";
@@ -82,6 +84,29 @@ describe("T06 PM 의 team_add·team_resume 도 요청에 잇는다", () => {
     expect(late).toMatchObject({ isError: true, text: expect.stringContaining("request_id 없이 다시 부르세요") });
   }, SLOW);
 
+  test("검토 flows-3: 작업본 팀장을 띄우는 동안(작업본 만들기 await) 요청이 취소되면 명부에 올리지 않고 request_closed, 만든 작업본은 되돌린다", async () => {
+    const t = await secretaryOn();
+    const { request } = await handed(t, "결제 화면 문구를 고쳐 주세요");
+    const stop = await say(t, "결제 문구 일은 취소할게요");
+    const pm = t.store.requireMember(t.pm.id);
+    // 작업본을 켠 프로젝트처럼(띄우는 팀장이 자기 작업본을 받는다). 작업본 만들기(git)는 가짜이고, 그 사이 대표가 요청을 취소한다.
+    const mode = spyOn(t.store, "worktreeModeOn").mockReturnValue(true);
+    const created = { id: "wt_flows3", dir: "flows3", path: t.work, branch: "iamceo/flows3", baseRef: "main", baseSha: "0".repeat(40), setup: null } as unknown as CreatedWorktree;
+    let rolledBack = 0;
+    const lock = spyOn(t.orch.worktrees, "withLock").mockImplementation(async (_project, _wait, fn) => fn());
+    const make = spyOn(t.orch.worktrees, "create").mockImplementation(async () => {
+      await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] });
+      return created;
+    });
+    const undo = spyOn(t.orch.worktrees, "rollbackCreate").mockImplementation(async () => { rolledBack++; });
+    const error = await t.orch.addMember(t.project.id, { name: "결제 문구", handle: "copy", firstInstruction: "결제 화면 문구 수정", requestId: request.id }, pm).then(() => null, e => e as ApiError);
+    for (const spy of [mode, lock, make, undo]) spy.mockRestore();
+    expect(error?.code).toBe("request_closed");
+    expect(rolledBack).toBe(1);
+    expect(t.store.listMembers(t.project.id).some(m => m.name === "결제 문구")).toBe(false);
+    expect(t.orch.ownerRequest(t.project.id, request.id)).toMatchObject({ stage: "dropped", links: [] });
+  }, SLOW);
+
   test("결재를 낀 일: 팀장 완료 보고가 결재 답 턴에서 나와도 그 결재를 연 지시의 요청을 '보고됨'으로 센다", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);
@@ -140,6 +165,47 @@ describe("T07 취소하면 실제로 멈춘다", () => {
     expect(cancel).toContain("같은 팀장에게 다시 멈추라고 지시하지 않는다");
   }, SLOW);
 
+  test("검토 flows-1: 두 요청(A·B)의 지시를 한 봉투로 받은 팀장은 A 를 취소해도 턴을 멈추지 않고 'A 만 그만두라'만 넣는다. 그 턴의 결재는 닫지 않고 PM 에게 알린다", async () => {
+    const t = await secretaryOn();
+    const worker = await withWorker(t, "결제 연동", "pay");
+    await t.orch.assign(t.project.id, worker.handle, { text: "다른 일: 로고 정리" });
+    await until(() => t.runner.isBusy(worker.id), "팀장이 다른 일을 하는 중");
+    const a = await say(t, "메뉴 페이지를 새로 만들어 주세요");
+    const ra = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [a.id] })).request;
+    const b = await say(t, "결제 페이지에 환불 버튼도 넣어 주세요");
+    const rb = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [b.id] })).request;
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.pm.id), "PM 일함");
+    const pm = t.store.requireMember(t.pm.id);
+    await t.orch.assign(t.project.id, worker.handle, { text: "메뉴 페이지 화면", requestId: ra.id }, pm);
+    await t.orch.assign(t.project.id, worker.handle, { text: "환불 버튼", requestId: rb.id }, pm);
+    t.runner.end(t.pm.id);
+    // 로고 일이 끝나면 A·B 지시가 한 봉투로 들어간다.
+    t.runner.end(worker.id);
+    await until(() => t.runner.isBusy(worker.id) && t.runner.textsTo(worker.id).some(x => x.includes("메뉴 페이지 화면") && x.includes("환불 버튼")), "A+B 한 봉투");
+    const sentBefore = t.runner.textsTo(worker.id).length;
+    const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "환불 버튼을 결제 화면 위에 둘까요", options: [{ k: "a", label: "위" }] });
+    const stop = await say(t, "메뉴 페이지는 취소해");
+    const result = await t.call(t.secretary, "request", { action: "cancel", request_id: ra.id, source_message_ids: [stop.id] });
+    expect(result.text).toContain("다른 일과 함께 하던 결제 연동에게 이 일만 그만두라고 전했습니다");
+    expect(result.text).toContain("'멈추라고 전했어요'");
+    expect(stage(t, ra.id)).toBe("dropped");
+    expect(stage(t, rb.id)).not.toBe("dropped");
+    // B 의 결재는 열린 채, 팀장의 턴은 멈추지 않았다(같은 턴의 B 일이 계속된다).
+    expect(t.store.requireDecision(decision.id).status).toBe("open");
+    await Bun.sleep(100);
+    expect(t.runner.isBusy(worker.id)).toBe(true);
+    expect(t.runner.textsTo(worker.id)).toHaveLength(sentBefore);
+    // 'A 만 그만두라'는 급한 알림이 줄 서 있다가 그 턴 끝에 맨 먼저 들어간다.
+    const notice = t.store.listPending(worker.id).find(d => d.text.includes("대표가 이 일을 취소했습니다"))!;
+    expect(notice).toMatchObject({ urgent: true, wake: true });
+    expect(notice.text).toContain("이 요청의 일만 그만둔다. 같은 턴에 함께 받은 다른 일은 계속한다");
+    expect(notice.text).not.toContain("하던 일을 지금 멈추고");
+    const cancel = t.store.listUndelivered(t.project.id).map(d => d.text).concat(t.runner.textsTo(t.pm.id)).find(text => text.startsWith(`[비서 요청 #${ra.id} 취소]`))!;
+    expect(cancel).toContain("이 일과 다른 일을 한 턴에 함께 하던 결제 연동에게는 턴을 멈추지 않고 이 일만 그만두라고 전했다");
+    expect(cancel).toContain("열린 결재 1건은 닫지 않았다");
+  }, SLOW);
+
   test("그 요청 일을 끝내고 다른 일을 하는 팀장은 멈추지 않고, 다른 일로 연 결재도 닫지 않는다", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);
@@ -157,7 +223,7 @@ describe("T07 취소하면 실제로 멈춘다", () => {
     const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "푸터 연락처를 뺄까요", options: [{ k: "a", label: "빼기" }] });
     const stop = await say(t, "공지 배너 건은 취소해 주세요");
     const result = await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] });
-    expect(result.halt).toEqual({ withdrawn: 0, stopping: [], closedDecisions: 0 });
+    expect(result.halt).toEqual({ withdrawn: 0, stopping: [], continuing: [], closedDecisions: 0, keptDecisions: 0 });
     expect(t.store.requireDecision(decision.id).status).toBe("open");
     expect(t.runner.textsTo(worker.id).some(x => x.includes("대표가 이 일을 취소했습니다"))).toBe(false);
   }, SLOW);
@@ -239,6 +305,35 @@ describe("T13 한 번짜리 결정은 요청이 끝나면 내려간다", () => {
     await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] });
     expect(projectRules(t.store).list(t.project.id).map(r => r.text)).toEqual(["금요일에는 배포하지 않는다"]);
   }, SLOW);
+
+  test("검토 flows-4: 요청에 묶인 한 번짜리 결정을 앱에서 고치거나 비서가 대신해도 묶음을 물려받아 요청이 끝나면 함께 내려간다. 상시 규칙으로 바꾸면 묶지 않는다", async () => {
+    const t = await secretaryOn();
+    const { request } = await handed(t, "이번 배포 준비해 주세요");
+    t.runner.end(t.pm.id);
+    const said = await say(t, "이번 배포는 금요일 오후에 해 주세요");
+    await t.call(t.secretary, "rule", { action: "add", kind: "decision", text: "이번 배포는 금요일 오후에 한다", request_id: request.id, source_message_id: said.id });
+    const [first] = projectRules(t.store).list(t.project.id);
+    // 대표가 앱 결정 기록 화면에서 글자를 고친다(대신하기, 종류를 주지 않으면 앞 기록의 종류).
+    const edited = writeOwnerRule(t.store, t.project.id, { text: "이번 배포는 금요일 저녁에 한다", supersedes: first!.id }, "macos");
+    expect(projectRules(t.store).list(t.project.id)).toEqual([expect.objectContaining({ id: edited.added.id, kind: "decision", requestId: request.id })]);
+    // 비서가 그 기록을 다시 대신해도(request_id 를 빠뜨려도) 묶음이 이어진다.
+    const again = await say(t, "아니 토요일 오전으로 바꿔 주세요");
+    await t.call(t.secretary, "rule", { action: "add", kind: "decision", text: "이번 배포는 토요일 오전에 한다", supersedes: edited.added.id, source_message_id: again.id });
+    const [third] = projectRules(t.store).list(t.project.id);
+    expect(third).toMatchObject({ text: "이번 배포는 토요일 오전에 한다", requestId: request.id });
+    // 상시 규칙으로 바꾸면 요청에 묶지 않는다(대표가 앞으로도 지킬 것으로 정했다).
+    const asked = await say(t, "알림 문구도 고쳐 주세요");
+    const other = (await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [asked.id] })).request;
+    const bound = await say(t, "알림 문구는 이번엔 존댓말로만");
+    await t.call(t.secretary, "rule", { action: "add", kind: "decision", text: "알림 문구는 이번엔 존댓말로 쓴다", request_id: other.id, source_message_id: bound.id });
+    const boundRule = projectRules(t.store).list(t.project.id).find(r => r.requestId === other.id)!;
+    const asRule = writeOwnerRule(t.store, t.project.id, { text: "알림 문구는 늘 존댓말로 쓴다", kind: "rule", supersedes: boundRule.id }, "ios");
+    expect(projectRules(t.store).list(t.project.id).find(r => r.id === asRule.added.id)?.requestId ?? null).toBeNull();
+    // 요청이 끝나면 물려받은 결정도 내려간다(T13).
+    await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "배포 준비 끝", requestId: request.id });
+    expect(projectRules(t.store).list(t.project.id).map(r => r.id)).toEqual([asRule.added.id]);
+    expect(t.store.db.query("SELECT removed_by FROM project_rules WHERE id = ?").get(third!.id)).toEqual({ removed_by: REQUEST_CLOSED_BY });
+  }, SLOW);
 });
 
 describe("T15·T22 board 대기 수와 인계 글", () => {
@@ -289,10 +384,25 @@ describe("C5 내부 말 숨기기·PM 이름", () => {
     expect(stripInternalIds("직접 말씀하신(#msg_Crlp5Fh0WqPn) 대로 했어요")).toEqual({ text: "직접 말씀하신 대로 했어요", removed: 1 });
     expect(stripInternalIds("요청 #rq_F1wgGfsWe4jR: 메인 페이지 제목 변경").text).toBe("요청: 메인 페이지 제목 변경");
     expect(stripInternalIds("결재 두 건(d_5UTn3x2Jamcx, d_QcdBqxHMFLDZ)을 열었어요").text).toBe("결재 두 건을 열었어요");
-    expect(stripInternalIds("자료(f_abcdefgh12, 첫 화면 시안)를 올렸어요").text).toBe("자료(첫 화면 시안)를 올렸어요");
-    expect(stripInternalIds("링크 #/p/x/files/f_abcdefgh12 와 build_d_abcdefgh12 는 그대로").removed).toBe(0);
-    expect(stripInternalIds("다음과 같습니다:\n- 하나 #dl_abcdefgh12\n- 둘").text).toBe("다음과 같습니다:\n- 하나\n- 둘");
+    expect(stripInternalIds("자료(f_abcdefgh1234, 첫 화면 시안)를 올렸어요").text).toBe("자료(첫 화면 시안)를 올렸어요");
+    expect(stripInternalIds("링크 #/p/x/files/f_abcdefgh1234 와 build_d_abcdefgh1234 는 그대로").removed).toBe(0);
+    expect(stripInternalIds("다음과 같습니다:\n- 하나 #dl_abcdefgh1234\n- 둘").text).toBe("다음과 같습니다:\n- 하나\n- 둘");
     expect(stripInternalIds("번호 없는 글.  두 칸 그대로").text).toBe("번호 없는 글.  두 칸 그대로");
+  });
+
+  test("stripInternalIds(검토 flows-5): 번호는 정확히 12자(대문자·숫자 하나 이상)만. 코드 이름·백틱 코드·URL 안은 그대로, 원래 글머리표는 남긴다", () => {
+    // 코드 이름·낱말(8~11자, 12자 소문자)은 번호가 아니다.
+    for (const line of ["`msg_template` 파일을 고쳤어요", "dl_firmware 폴더와 rq_handlers 모듈", "d_installation 단계", "r_comments1 과 d_overview2"]) {
+      expect(stripInternalIds(line)).toEqual({ text: line, removed: 0 });
+    }
+    // 백틱 코드·URL 안의 번호 모양은 코드·주소의 일부다.
+    for (const line of ["https://example.com/admin?tab=d_AbCdEfGh1234 에서", "https://site.com/page#r_Comments1234", "`d_AbCdEfGh1234` 를 찾으세요"]) {
+      expect(stripInternalIds(line)).toEqual({ text: line, removed: 0 });
+    }
+    expect(stripInternalIds("`rq_AbCdEfGh1234` 와 결재(d_AbCdEfGh1234)")).toEqual({ text: "`rq_AbCdEfGh1234` 와 결재", removed: 1 });
+    // 원래 있던 줄머리 글머리표는 남기고, 번호를 지운 자리에서 생긴 쉼표만 지운다.
+    expect(stripInternalIds("· 결재 d_AbCdEfGh1234 확인했어요").text).toBe("· 결재 확인했어요");
+    expect(stripInternalIds("rq_AbCdEfGh1234, 메인 페이지").text).toBe("메인 페이지");
   });
 
   test("비서 post 의 내부 번호를 지우고 활동에 센다. 그 턴의 요청 답 글로 잇는다(replyMessageId)", async () => {
@@ -330,6 +440,22 @@ describe("C5 내부 말 숨기기·PM 이름", () => {
     const error = t.store.createMessage({ projectId: t.project.id, memberId: pm.id, who: "시스템", kind: "막힘", text: textRef("chat.member_error", { name: pm.name, error: "exit 1" }) });
     expect(error.body).toBe("PM 오류: exit 1");
     expect(error.textParams).toMatchObject({ name: "PM" });
+  }, SLOW);
+
+  test("비서 board(검토 flows-7): PM 이 연 결재의 '물은 이'와 PM 의 팀 소식 글은 'PM'(저장된 이름 아님). 팀장이 연 결재는 팀장 이름 그대로", async () => {
+    const t = await secretaryOn();
+    const worker = await withWorker(t);
+    const pm = t.store.requireMember(t.pm.id);
+    const { decision: byPm } = await t.orch.registerAsk(pm, { title: "배포 날짜", options: [{ k: "a", label: "금요일" }, { k: "b", label: "월요일" }], rec: "a" });
+    const { decision: byWorker } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "환불 정책", options: [{ k: "a", label: "전액" }], rec: "a" });
+    await t.orch.recordPost(pm, { kind: "진행", title: "배포 준비를 살펴보는 중입니다" });
+    type Board = { decisions: { id: string; asked: string }[]; news: { title: string; who: string }[] };
+    const board = JSON.parse((await t.call(t.secretary, "board", {})).text) as Board;
+    expect(pm.name).not.toBe("PM");
+    expect(board.decisions.find(d => d.id === byPm.id)?.asked).toBe("PM");
+    expect(board.decisions.find(d => d.id === byWorker.id)?.asked).toBe("결제 연동");
+    expect(board.news.find(n => n.title === "배포 준비를 살펴보는 중입니다")?.who).toBe("PM");
+    expect(JSON.stringify(board)).not.toContain(pm.name);
   }, SLOW);
 
   test("조사: 정확히 'PM' 이면 '이·을·은', 'PM' 으로 끝나는 다른 이름·영문 이름은 예전 그대로. pmLabelRef 는 중첩 값도 바꾼다", () => {

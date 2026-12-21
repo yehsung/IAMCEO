@@ -534,8 +534,9 @@ final class SampleServer: @unchecked Sendable {
 
     /// 0.3.1(A3·A8): 견본 요청의 단계를 바꾼다(요청 카드가 그 자리에서 고쳐지는지 보는 시험·견본). 실제 서버처럼 요청 줄과 함께
     /// Project.secretary.requests 요약(열린 수·막힌 수·바뀐 때)을 고치고 project 사건을 낸다.
+    /// replyMessageID 를 주면 요청의 답 글(카드가 붙는 글)도 바꾼다.
     func moveOwnerRequest(_ id: String, projectID: String = SampleSecretaryWorkspace.projectID, to stage: String, closeNote: String? = nil,
-                          resultMessageID: String? = nil, now: Date = Date()) {
+                          resultMessageID: String? = nil, replyMessageID: String? = nil, now: Date = Date()) {
         lock.withLock {
             guard var board = ownerRequests[projectID], var project = projects[projectID] else { return }
             var open = board["open"] as? [Object] ?? [], closed = board["closed"] as? [Object] ?? []
@@ -545,6 +546,7 @@ final class SampleServer: @unchecked Sendable {
             request["stage"] = stage; request["stageAt"] = at; request["updatedAt"] = at
             if let closeNote { request["closeNote"] = closeNote }
             if let resultMessageID { request["resultMessageId"] = resultMessageID }
+            if let replyMessageID { request["replyMessageId"] = replyMessageID }
             if stage == "done" || stage == "dropped" { request["closedAt"] = at; closed.insert(request, at: 0) } else { request["closedAt"] = NSNull(); open.append(request) }
             board["open"] = open; board["closed"] = closed
             ownerRequests[projectID] = board

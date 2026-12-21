@@ -187,6 +187,12 @@ describe("R5 빠른 답 단추(Message.choices)·기록함 칩(Message.memory)",
     const asked = t.store.listMessages(t.project.id, { limit: 50 }).find(m => m.memberId === t.secretary.id && m.title === "어느 쪽을 고칠까요?")!;
     expect(asked.choices).toEqual(["결제 화면", "로그인 화면", "알아서 살펴보게 할게요"]);
     expect(t.store.getMessage(asked.id)!.choices).toEqual(["결제 화면", "로그인 화면", "알아서 살펴보게 할게요"]);
+    // 검토 compat-2: 질문에 고를 것의 이름이 하나도 없으면 옛 앱(choices 를 모름)을 위해 본문에 '고를 것: …' 한 줄을 함께 남긴다.
+    expect(asked.body).toBe("고를 것: 결제 화면 · 로그인 화면 · 알아서 살펴보게 할게요");
+    // 질문에 이름이 들어 있으면(지침대로) 덧붙이지 않는다.
+    await ok(tool(t, t.secretary, "post", { kind: "진행", title: "결제 화면과 로그인 화면 중 어디요?", choices: ["결제 화면", "로그인 화면"] }));
+    const named = t.store.listMessages(t.project.id, { limit: 50 }).find(m => m.memberId === t.secretary.id && m.title === "결제 화면과 로그인 화면 중 어디요?")!;
+    expect(named.body).toBe("");
     // choices 없이 말한 글에는 칸이 없다.
     await tool(t, t.secretary, "post", { kind: "알림", title: "확인했어요" });
     const plain = t.store.listMessages(t.project.id, { limit: 50 }).find(m => m.memberId === t.secretary.id && m.title === "확인했어요")!;

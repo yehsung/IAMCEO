@@ -53,6 +53,14 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(ChatSecretaryRow.parts(secretary("b", at: 0, title: "", body: "네, PM에게 맡겼어요.")), ["네, PM에게 맡겼어요."])
         XCTAssertEqual(ChatSecretaryRow.parts(secretary("c", at: 0, kind: "알림", title: "확인했어요", body: "(자동) 확인했어요")), ["확인했어요"])
         XCTAssertEqual(ChatSecretaryRow.parts(secretary("d", at: 0, title: "", body: "  ")), [])
+        // 옛 앱용 '고를 것: …' 줄(서버 chat.secretary_choices_fallback)은 단추가 함께 보일 때만 숨긴다.
+        var asked = secretary("e", at: 0, title: "", body: "어느 쪽을 고칠까요?\n고를 것: 결제 화면 · 로그인 화면")
+        XCTAssertEqual(ChatSecretaryRow.parts(asked), ["어느 쪽을 고칠까요?\n고를 것: 결제 화면 · 로그인 화면"], "choices 없으면 그대로")
+        asked.choices = ["결제 화면", "로그인 화면"]
+        XCTAssertEqual(ChatSecretaryRow.parts(asked), ["어느 쪽을 고칠까요?"])
+        var english = secretary("f", at: 0, title: "", body: "Which one?\nOptions: A · B")
+        english.choices = ["A", "B"]
+        XCTAssertEqual(ChatSecretaryRow.parts(english), ["Which one?"])
         // 종류 꼬리표 대신: 완료 초록 점, 막힘 빨간 점 + '막힘'. 진행·알림·답변은 없음.
         XCTAssertEqual(ChatSecretaryRow.mark("완료"), .done)
         XCTAssertEqual(ChatSecretaryRow.mark("막힘"), .blocked)
@@ -87,10 +95,12 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(ChatBubbleWidth.limit(width: 832, fraction: ChatBubbleMetrics.phoneFraction, cap: ChatBubbleMetrics.macMaxWidth), 620)
         XCTAssertEqual(ChatBubbleWidth.limit(width: 370, fraction: ChatBubbleMetrics.phoneFraction, cap: .infinity), 314.5, accuracy: 0.01)
         XCTAssertEqual(ChatBubbleWidth.limit(width: 300, fraction: ChatBubbleMetrics.phoneFraction, cap: ChatBubbleMetrics.macMaxWidth), 255, accuracy: 0.01)
-        // 명세 수치(웹의 내 말풍선 .th-mine 의 짝).
+        // 웹 기준 수치: 같은 비서 글을 웹은 .th-card .md(15px / 1.65)로, 내 말풍선 .th-mine 은 안 여백 10 15 11 로 그린다(검토 app-ui-2:
+        // 1.45·10/14 는 웹보다 촘촘했다). 내 말풍선(ChatBodyText)도 1.65 다.
         XCTAssertEqual(ChatBubbleMetrics.radius, 18); XCTAssertEqual(ChatBubbleMetrics.tail, 5)
-        XCTAssertEqual(ChatBubbleMetrics.paddingVertical, 10); XCTAssertEqual(ChatBubbleMetrics.paddingHorizontal, 14)
-        XCTAssertEqual(ChatBubbleMetrics.textSize, 15); XCTAssertEqual(ChatBubbleMetrics.lineHeight, 1.45)
+        XCTAssertEqual(ChatBubbleMetrics.paddingTop, 10); XCTAssertEqual(ChatBubbleMetrics.paddingBottom, 11)
+        XCTAssertEqual(ChatBubbleMetrics.paddingHorizontal, 15)
+        XCTAssertEqual(ChatBubbleMetrics.textSize, 15); XCTAssertEqual(ChatBubbleMetrics.lineHeight, 1.65)
         XCTAssertEqual(ChatBubbleMetrics.groupGap, 4); XCTAssertEqual(ChatBubbleMetrics.betweenGroups, 12)
         XCTAssertEqual(ChatBubbleMetrics.pillHeight, isMac ? 28 : 36)
     }
@@ -116,8 +126,70 @@ final class SecretaryChatTests: XCTestCase {
         let short = try await draw(secretary("s", at: 0, body: "네, 맡겼어요."), groupEnd: false)
         let narrow = try XCTUnwrap(short["secretary.bubble.surface"])
         XCTAssertLessThan(narrow.width, 200, "짧은 글은 글 폭만큼")
-        XCTAssertGreaterThanOrEqual(narrow.height, 15 + 20, "글 15pt + 안 여백 위아래 10")
+        XCTAssertGreaterThanOrEqual(narrow.height, 15 + 21, "글 15pt + 안 여백 위 10·아래 11")
         XCTAssertNil(short["secretary.bubble.time"], "묶음 안의 말풍선은 시각 없음")
+    }
+
+    /// 비서 말풍선 글의 줄 간격은 내 말풍선(ChatBodyText, 웹 .md 1.65)과 같다. 세 줄 답이 왼쪽만 촘촘하지 않다(검토 app-ui-2).
+    func testBubbleTextLinesAreAsRoomyAsMyBubble() {
+        let store = AppStore(demo: true)
+        defer { store.prepareForReplacement() }
+        let text = "환불 답장 초안을 다듬었어요\n절반은 배송 지연이에요\n내일 아침에 다시 알려 드릴게요"
+        func height<V: View>(_ view: V) -> CGFloat {
+            NSHostingView(rootView: view.environment(store).environment(Router()).frame(width: 500)).fittingSize.height
+        }
+        let secretary = height(SecretaryBubbleText(text: text))
+        let mine = height(ChatBodyText(text: text))
+        XCTAssertEqual(secretary, mine, accuracy: 0.5)
+        XCTAssertGreaterThan(secretary, 3 * 15 * 1.5, "세 줄에 1.45 보다 넉넉한 줄 간격")
+    }
+
+    /// 글로 가기('답 보기'·'결과 보기')의 강조는 비서 말풍선 모양에 그린다. 칸 전체 폭으로 그려 묶음 끝 시각을 덮지 않는다(검토 app-ui-10).
+    func testJumpHighlightHugsTheBubble() async throws {
+        let store = AppStore(session: try IsolatedTestNetwork().session, persistCredentials: false)
+        defer { store.prepareForReplacement() }
+        store.selectedProjectID = "p"
+        store.state = ProjectState(project: Project(id: "p", secretary: mode), members: roster)
+        let frames = try await SecretaryProbe.frames(ChatSecretaryRow(message: secretary("h", at: 0, body: "네, 맡겼어요."), groupEnd: true, highlighted: true)
+            .environment(store).environment(Router()).frame(width: 880),
+            size: CGSize(width: 900, height: 300), waitFor: ["secretary.bubble.highlight", "secretary.bubble.surface", "secretary.bubble.time"])
+        let ring = try XCTUnwrap(frames["secretary.bubble.highlight"]), surface = try XCTUnwrap(frames["secretary.bubble.surface"])
+        let time = try XCTUnwrap(frames["secretary.bubble.time"])
+        XCTAssertEqual(ring.width, surface.width, accuracy: 0.5, "말풍선 폭(칸 전체 880 이 아니다)")
+        XCTAssertEqual(ring.height, surface.height, accuracy: 0.5)
+        XCTAssertLessThan(ring.width, 300)
+        XCTAssertGreaterThanOrEqual(time.minY, ring.maxY, "시각 글자는 테두리 밖")
+        let plain = try await SecretaryProbe.frames(ChatSecretaryRow(message: secretary("h", at: 0, body: "네, 맡겼어요."), groupEnd: true)
+            .environment(store).environment(Router()).frame(width: 880),
+            size: CGSize(width: 900, height: 300), waitFor: ["secretary.bubble.surface"])
+        XCTAssertNil(plain["secretary.bubble.highlight"])
+    }
+
+    /// 비서가 말 없이 턴을 끝내 서버가 남긴 확인 글(kind 시스템)이 요청의 답 글이면, 요청 카드는 그 시스템 글 아래에 그린다.
+    /// 예전에는 시스템 행이 카드를 버려, PM 이 일을 시작해 목록을 다시 읽는 순간 카드가 대화에서 사라졌다(검토 app-state-1).
+    func testRequestCardUnderAServerSystemNoteIsDrawn() async throws {
+        let store = AppStore(session: try IsolatedTestNetwork().session, persistCredentials: false)
+        defer { store.prepareForReplacement() }
+        store.selectedProjectID = "p"
+        store.state = ProjectState(project: Project(id: "p", secretary: mode), members: roster)
+        let ack = message("msg_delegation_ack_1", at: 5, kind: "시스템", body: "비서가 PM에게 요청을 넘겼습니다")
+        let request = OwnerRequest(id: "rq_ack", projectId: "p", sourceMessageIds: ["o1"], summary: "로그인 화면 보기", stage: .inProgress,
+                                   stageAt: iso(10), createdAt: iso(0), updatedAt: iso(10))
+        let anchors = RequestCardPlacement.anchors([{ var value = request; value.replyMessageId = ack.id; return value }()], shown: ["o1", ack.id])
+        XCTAssertEqual(anchors[ack.id]?.map(\.id), ["rq_ack"], "답 글(시스템 확인 글)이 보이면 그 아래")
+        let frames = try await SecretaryProbe.frames(ChatMessageRow(message: ack, secretaryThread: true, requestCards: anchors[ack.id] ?? [])
+            .environment(store).environment(Router()).frame(width: 880),
+            size: CGSize(width: 900, height: 400), waitFor: ["request.card.rq_ack"])
+        XCTAssertNotNil(frames["request.card.rq_ack"])
+    }
+
+    /// 빠른 답·첫 만남 알약은 높이를 묶지 않는다: 글자가 커지면(iPhone Dynamic Type) 알약도 커진다. Mac 은 28 그대로(검토 app-ui-11).
+    func testPillsGrowWithTheirText() {
+        func height<V: View>(_ label: V) -> CGFloat {
+            NSHostingView(rootView: Button {} label: { label }.buttonStyle(SecretaryPillStyle())).fittingSize.height
+        }
+        XCTAssertEqual(height(Text("결제 화면")), 28, accuracy: 0.5, "Mac 기본 28")
+        XCTAssertGreaterThanOrEqual(height(Text("결제 화면").font(.system(size: 40))), 40, "큰 글자는 알약 밖으로 넘치지 않는다")
     }
     #endif
 
@@ -227,6 +299,12 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(String(format: try english("%@ · %lld초"), try english("진행판을 보는 중"), 12), "Checking the board · 12 s")
         XCTAssertEqual(String(format: try english("%@ · %lld초"), try english("오래 걸리고 있어요"), 52), "Taking a while · 52 s")
         XCTAssertEqual(String(format: try english("%@에게 전달됨"), "Assistant"), "Delivered to Assistant")
+        // 머리 상태 줄은 한 꼴로 짧게(내비 부제 한 줄에 다 들어가게, 검토 app-ui-12).
+        let headline = [String(format: try english("요청 %lld건 진행 중"), 1), String(format: try english("막힘 %lld"), 1),
+                        String(format: try english("결재 %lld"), 1)].joined(separator: " · ")
+        XCTAssertEqual(headline, "In progress 1 · Blocked 1 · Decisions 1")
+        XCTAssertEqual(String(format: try english("요청 막힘 %lld"), 2), "Blocked 2")
+        XCTAssertEqual(try english("비서에게 말하기"), "Message the assistant")
         for key in ["전달됨", "읽는 중", "답함", "읽음", "PM에게 넘기는 중", "결재에 답하는 중", "결정을 적는 중", "멈추기", "비서 준비 중", "대기 중",
                     "요청 %lld건 진행 중", "막힘 %lld", "요청 막힘 %lld", "결재 %lld", "기록함: %@", "지금 상황 알려 줘", "진행 중인 일", "결재할 것 있어?",
                     "멈췄어요. 다시 보내 주시면 이어서 읽을게요", "답 보기"] {
@@ -305,6 +383,48 @@ final class SecretaryChatTests: XCTestCase {
     }
 
     // MARK: A7 첫 만남
+
+    /// 비서 칸의 입력칸 안내는 받는 이(비서)를 말한다. 팀장을 고른 칸·모드 꺼진 프로젝트는 예전 그대로(검토 app-ui-8).
+    func testComposerPlaceholderNamesTheAssistantInItsThread() {
+        func text(secretary: Bool, recipient: String? = nil, namesLead: Bool = false, missing: Bool = false, hq: Bool = false) -> String {
+            ComposerBar.placeholder(missingTarget: missing, hq: hq, secretaryThread: secretary, recipientName: recipient, namesLead: namesLead,
+                                    leadName: secretary ? "비서" : "총괄", projectName: "고객 문의 자동화").text
+        }
+        XCTAssertEqual(text(secretary: true), "비서에게 말하기")
+        XCTAssertEqual(text(secretary: true, namesLead: true), "비서에게 말하기")
+        XCTAssertEqual(ComposerBar.placeholder(missingTarget: false, hq: false, secretaryThread: true, recipientName: nil, namesLead: false,
+                                               leadName: "비서", projectName: "고객 문의 자동화").project, "고객 문의 자동화", "프로젝트 머리는 그대로")
+        XCTAssertEqual(text(secretary: false), "지시나 질문", "모드 꺼짐: 0.3.0 그대로")
+        XCTAssertEqual(text(secretary: false, namesLead: true), "총괄에게 지시나 질문")
+        XCTAssertEqual(text(secretary: false, recipient: "화면"), "화면에게 직접 지시", "팀장을 고른 칸은 그대로")
+        XCTAssertEqual(text(secretary: true, missing: true), "명부에 없는 대상에게는 보낼 수 없습니다")
+        // 판정은 모드가 켜졌고 받는 이가 비서 칸일 때만.
+        let store = AppStore(demo: true)
+        defer { store.prepareForReplacement() }
+        store.state = ProjectState(project: Project(id: "p"), members: roster)
+        XCTAssertFalse(store.isSecretaryThread(nil), "모드 꺼짐")
+        store.state = ProjectState(project: Project(id: "p", secretary: mode), members: roster)
+        XCTAssertTrue(store.isSecretaryThread(nil))
+        XCTAssertTrue(store.isSecretaryThread("s"))
+        XCTAssertFalse(store.isSecretaryThread("w"), "팀장 칸")
+        XCTAssertFalse(store.isSecretaryThread("pm"), "팀 소식 칸")
+    }
+
+    /// 답 줄의 움직이는 점: 애니메이션 상태가 아니라 시각에서 셈한다(처음 보일 때 부모 위치 이동이 되풀이 애니메이션에 담겨 iPhone 에서
+    /// 점 하나가 말풍선 밖으로 빠졌다, 검토 app-ui-3). 0~1 사이, 0.9초마다 되풀이, 점마다 0.15초 늦다.
+    func testTypingDotsAreComputedFromTheClock() {
+        for index in 0..<3 {
+            for step in 0..<40 {
+                let value = ChatTypingDots.lift(at: 1000 + Double(step) * 0.05, index: index)
+                XCTAssertGreaterThanOrEqual(value, 0); XCTAssertLessThanOrEqual(value, 1)
+            }
+        }
+        XCTAssertEqual(ChatTypingDots.lift(at: 900, index: 0), 0, accuracy: 0.001, "주기의 시작은 쉼")
+        XCTAssertEqual(ChatTypingDots.lift(at: 900.45, index: 0), 1, accuracy: 0.001, "반 주기에 가장 높다")
+        XCTAssertEqual(ChatTypingDots.lift(at: 900.45 + 0.15, index: 1), 1, accuracy: 0.001, "다음 점은 0.15초 늦게")
+        XCTAssertEqual(ChatTypingDots.lift(at: 900.2, index: 0), ChatTypingDots.lift(at: 901.1, index: 0), accuracy: 0.001, "0.9초마다 되풀이")
+        XCTAssertEqual(ChatTypingDots.lift(at: .nan, index: 0), 0)
+    }
 
     func testWelcomeOffersThreeSuggestionsThatSendAsMyWords() {
         XCTAssertEqual(ChatBubbleMetrics.welcomeSuggestions, ["지금 상황 알려 줘", "진행 중인 일", "결재할 것 있어?"])

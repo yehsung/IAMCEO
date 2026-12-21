@@ -11,8 +11,11 @@ import os
 enum ChatThreadLayout {
     /// 맨 아래 꼬리로 LazyVStack 밖(일반 VStack)에 그릴 행 수의 위 한도. 화면 하나(iPhone 874pt)를 짧은 줄만으로도 넘기는 값.
     static let eagerTail = 30
-    /// 꼬리 행 수의 아래 한도(어림이 빗나가도 이만큼은 늘 실제 높이로 그린다).
-    static let minimumTail = 4
+    /// 꼬리 행 수의 아래 한도. 어림(`estimatedHeight`)은 늘 실제보다 작거나 같아, 어림 합이 예산(보이는 높이의 두 배)을 넘으면
+    /// 맨 아래에 붙어 있을 때 보이는 자리는 이미 실제 행으로 덮인다. 그래서 한 행이면 된다. 예전 4 는 긴 보고(30~55줄)가 이어지는
+    /// 팀 소식에서 어림 한두 장으로 예산을 채우고도 MarkdownText 보고 4장을 늘 배치해 첫 그림이 0.11~0.14초에서 0.32~0.40초로
+    /// 늘었다(디버그, 한 장에 약 0.06초, 검토 app-state-2). 모드가 꺼진 프로젝트의 대화 칸에도 걸린다.
+    static let minimumTail = 1
     /// 글 한 줄의 어림 높이(본문 15pt·줄높이 1.45 ≈ 22pt 보다 낮게 잡는다: 어림이 작을수록 꼬리가 넉넉해진다).
     static let estimatedLineHeight: CGFloat = 18
     /// 빈 화면이 보인 뒤 다시 판정하기까지 기다리는 시간(한 프레임 사이의 순간 빈 화면은 고치지 않는다).
@@ -117,6 +120,8 @@ struct ChatBlankHeal: Equatable {
     var lastReading: ChatVisibleAnchor?
     /// 감시가 보던 목록(행 수·마지막 행). 바뀌면 고치기 횟수를 처음부터 센다.
     var content: String = ""
+    /// 마지막 글 행과 그 높이(같은 행의 높이가 바뀌면 붙어 있을 때 다시 맞춘다).
+    var lastRow: (id: String, height: CGFloat)?
     /// 답 줄의 마지막 높이(한 줄 → 두 줄로 바뀌면 붙어 있을 때 다시 맞춘다).
     var replyLineHeight: CGFloat?
     /// 읽던 자리 되돌리기 감시(F6).

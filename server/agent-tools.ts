@@ -840,24 +840,26 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       const answer = (spoke: boolean, fallback: string) => spoke ? "대표에게 전했어요. 더 할 일이 없으면 글 없이 바로 끝내세요" : fallback;
       if (a.action === "cancel") {
         const { request, created, deliveryId, halt, replyMessageId } = await orch.cancelOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
-        if (!created) return reply(`요청 #${request.id} 는 이미 취소한 요청입니다`);
+        // 검토 뒤(flows-8): 아무것도 바꾸지 않았어도 reply 는 대표에게 남겼다. reply 가 없으면 턴 끝 글로 답하라고 한다(말 없이 끝내면 대표 글이 답 없이 남는다).
+        if (!created) return reply(`요청 #${request.id} 는 이미 취소한 요청입니다. ${answer(!!replyMessageId, "대표에게 이미 취소돼 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.3.1(T07): 서버가 한 일을 그대로 알린다. 일하던 팀장이 있으면 멈춘 것은 아직 확인 전이다: 대표에게 '멈추라고 전했어요'(진행형)로 답하게 한다.
         const did = [
           halt?.stopping.length ? `일하던 ${halt.stopping.join(", ")}에게 멈추라고 전했습니다` : null,
+          halt?.continuing.length ? `다른 일과 함께 하던 ${halt.continuing.join(", ")}에게 이 일만 그만두라고 전했습니다` : null,
           halt?.withdrawn ? `안 나간 지시 ${halt.withdrawn}건을 거뒀습니다` : null,
           halt?.closedDecisions ? `그 일로 열린 결재 ${halt.closedDecisions}건을 닫았습니다` : null,
         ].filter(Boolean);
         const pmNote = deliveryId ? "PM 에게 알렸습니다" : "받을 PM 이 없어 알리지는 못했습니다";
-        if (halt?.stopping.length) return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote} · ${did.join(" · ")}. ${answer(!!replyMessageId, "멈춘 것은 아직 확인 전이니 대표에게는 '멈추라고 전했어요'처럼 짧게 답하세요")}. 멈추고 정리한 결과는 [소식]으로 옵니다`);
+        if (halt?.stopping.length || halt?.continuing.length) return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote} · ${did.join(" · ")}. ${answer(!!replyMessageId, "멈춘 것은 아직 확인 전이니 대표에게는 '멈추라고 전했어요'처럼 짧게 답하세요")}. 멈추고 정리한 결과는 [소식]으로 옵니다`);
         return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote}${did.length ? ` · ${did.join(" · ")}` : ""}. ${answer(!!replyMessageId, "대표에게 짧게 답하세요")}`);
       }
       if (a.action === "amend") {
         const { request, created, replyMessageId } = await orch.amendOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
-        if (!created) return reply(`요청 #${request.id} 에 이미 실린 대표 글입니다(지금 단계: ${STAGE_TEXT[request.stage]}). 다시 보내지 않았습니다`);
+        if (!created) return reply(`요청 #${request.id} 에 이미 실린 대표 글입니다(지금 단계: ${STAGE_TEXT[request.stage]}). 다시 보내지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 전해져 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${STAGE_TEXT[request.stage]}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다`);
       }
       const { request, created, replyMessageId } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
-      if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${STAGE_TEXT[request.stage]}). 다시 넘기지 않았습니다`);
+      if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${STAGE_TEXT[request.stage]}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
       // 0.3.1(C5): 대표에게 PM 의 저장된 이름('X 총괄')을 옮기지 않게 'PM' 이라고만 한다.
       return reply(`요청 #${request.id} 를 PM에게 넘겼습니다(${STAGE_TEXT[request.stage]}). ${answer(!!replyMessageId, "기다리지 말고 대표에게 맡겼다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다`);
     },
@@ -968,17 +970,19 @@ function secretaryBoardView(orch: ToolHost, member: Member) {
     news = orch.store.listMessagePage(projectId, { scope: { kind: "team" }, limit: BOARD_NEWS_MAX }).items
       .map((m) => m.mine
         ? { id: m.id, who: `대표 직접 → ${m.targetName || (m.targetMemberId ? orch.store.getMember(m.targetMemberId)?.name : null) || "?"}`, kind: m.kind, title: clip(m.body, 120), at: m.at, ownerDirect: true as const }
-        : { id: m.id, who: m.who, kind: m.kind, title: clip(m.title || m.body, 120), at: m.at });
+        : { id: m.id, who: m.memberId && m.memberId === orch.store.getConductor(projectId)?.id ? "PM" : m.who, kind: m.kind, title: clip(m.title || m.body, 120), at: m.at });
   } catch { /* 보관된 프로젝트 등: 팀 소식 없이 싣는다 */ }
   let requests: ReturnType<typeof requestView>[] = [];
   try { requests = orch.ownerRequests(projectId, 0).open.map((r) => requestView(orch, r, now)); } catch { /* 요청 추적판을 쓸 수 없으면 비운다 */ }
   // 0.3.1(C3): 최근 24시간 안에 끝난 요청 5개(결과 한 줄). '아까 맡긴 거 끝났어?'에 requests 없이 답하게.
   let recentDone: ReturnType<typeof requestView>[] = [];
   try { recentDone = recentClosedRequests(orch.store, projectId, now).map((r) => requestView(orch, r, now)); } catch { /* 요청 추적판을 쓸 수 없으면 비운다 */ }
+  // 0.3.1(C5, 검토 flows-7): 결재의 '물은 이'도 PM 은 'PM'(판 요약 decisionLine·team 목록과 같게. 저장된 이름 'X 총괄' 을 대표에게 옮기지 않게).
+  const pmId = orch.store.getConductor(projectId)?.id ?? null;
   return {
     now: base.now, nowAt: base.nowAt,
     decisions: orch.store.listOpenDecisions(projectId).map((d) => ({
-      id: d.id, title: d.title, asked: d.who, createdAt: d.createdAt, ...(d.group ? { group: d.group } : {}),
+      id: d.id, title: d.title, asked: pmId && d.memberId === pmId ? "PM" : d.who, createdAt: d.createdAt, ...(d.group ? { group: d.group } : {}),
       ...(d.detail ? { detail: clip(d.detail, 300) } : {}),
       // 0.3.1(T10): 메모가 필요한 선택지(needsNote)·자료 id 도 싣는다(비서가 카드가 묻는 것을 함께 묻고 자료를 잇게).
       options: d.options.map((o) => ({ k: o.k, label: o.label, ...(o.desc ? { desc: o.desc } : {}), ...(o.needsNote ? { needsNote: true } : {}) })), ...(d.rec ? { rec: d.rec } : {}),

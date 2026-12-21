@@ -3,14 +3,17 @@ import SwiftUI
 // MARK: - 0.3.1 비서 대화 경험: 비서 칸의 화면 부품 (명세 §5 A1·A2·A5·A6·A7·A10)
 //
 // 모두 비서 모드의 비서 칸(대표 대화, scope owner)에서만 쓰인다. 모드가 꺼진 칸·팀 소식 칸·팀장 칸은 ChatView 의 0.3.0 모양 그대로다.
-// - A1 받은 말풍선(ChatSecretaryRow): 내 말풍선의 짝. 왼쪽, 모서리 18·18·18·5, 최대 폭 Mac 620 / iPhone 85%, 안 여백 10·14,
-//   글 15pt 줄높이 1.45. 종류 꼬리표 대신 완료는 초록 점, 막힘은 빨간 점 + '막힘'. 시각은 묶음 끝에만. 새 색 없이 지금 테마 토큰만.
+// - A1 받은 말풍선(ChatSecretaryRow): 내 말풍선의 짝. 왼쪽, 모서리 18·18·18·5, 최대 폭 Mac 620 / iPhone 85%, 안 여백 위 10·좌우 15·
+//   아래 11, 글 15pt 줄높이 1.65(웹 .th-mine·.md 와 같다, 검토 app-ui-2). 종류 꼬리표 대신 완료는 초록 점, 막힘은 빨간 점 + '막힘'.
+//   시각은 묶음 끝에만. 새 색 없이 지금 테마 토큰만.
 // - A2 발바닥 설명(SecretaryReceiptExplanation). 문구 규칙은 Design/ReplyPresentation.swift 의 SecretaryReply.
 // - A5 빠른 답 단추(ChatQuickReplies), A7 첫 만남(ChatSecretaryWelcome): 누르면 그 글이 대표 글로 보내진다(SecretaryQuickSend).
 // - A6 머리 상태 줄(ChatSecretaryHeadline): 누르면 요청판(Router.openRequestBoard).
 // - A10 기억 칩: 비서 글의 memory('기록함: …') → 결정 기록 화면.
 
 /// A1 수치 한곳(명세 §5 A1·A5). 웹에는 비서 말풍선이 없어, 내 말풍선(웹 .th-mine)의 짝으로 정한 값이다.
+/// 글과 안 여백은 웹이 같은 비서 글을 그리는 .th-card .md(15px / 1.65)와 내 말풍선 .th-mine(안 여백 10 15 11)에 맞춘다:
+/// 명세 A1 의 1.45·10/14 는 '보고 카드 본문과 같다'는 잘못된 근거에서 나온 값이라(카드 본문 MarkdownText 기본은 1.65) 웹보다 촘촘했다.
 enum ChatBubbleMetrics {
     /// 같은 사람의 잇단 말풍선(한 묶음) 사이.
     static let groupGap: CGFloat = 4
@@ -20,10 +23,11 @@ enum ChatBubbleMetrics {
     static let macMaxWidth: CGFloat = 620
     /// iPhone 최대 폭: 대화 칸 폭의 85%.
     static let phoneFraction: CGFloat = 0.85
-    static let paddingVertical: CGFloat = 10
-    static let paddingHorizontal: CGFloat = 14
+    static let paddingTop: CGFloat = 10
+    static let paddingBottom: CGFloat = 11
+    static let paddingHorizontal: CGFloat = 15
     static let textSize: CGFloat = 15
-    static let lineHeight: CGFloat = 1.45
+    static let lineHeight: CGFloat = 1.65
     /// 모서리 18·18·18·5(꼬리는 왼쪽 아래, 말하는 쪽).
     static let radius: CGFloat = 18
     static let tail: CGFloat = 5
@@ -90,7 +94,7 @@ struct ChatBubbleWidth: Layout {
     }
 }
 
-/// 말풍선 속 글: 15pt, 줄높이 1.45(보고 카드 본문과 같은 글꼴). 목록·코드처럼 짜인 글은 MarkdownText, 한 문단은 글 폭만큼.
+/// 말풍선 속 글: 15pt, 줄높이 1.65(보고 카드 본문·내 말풍선과 같다). 목록·코드처럼 짜인 글은 MarkdownText, 한 문단은 글 폭만큼.
 struct SecretaryBubbleText: View {
     let text: String
     var author: String?
@@ -122,6 +126,11 @@ struct ChatSecretaryRow: View {
     var groupEnd = true
     /// 0.3.1(A3): 이 말풍선 아래에 붙일 대화 안 요청 카드(비서가 '맡겼어요'라고 답한 글).
     var requestCards: [OwnerRequest] = []
+    /// 0.3.1(A4): 이 글의 결재 카드를 다 열린 카드로 그릴까. 같은 결재를 가리키는 비서 글이 여럿이면 가장 최근 글에만 카드를 그리고
+    /// 앞 글은 '결재함에서 답하기' 칩으로 둔다(요청 카드처럼 결재 하나에 카드 하나, `decisionCardOwners`).
+    var showsDecisionCard = true
+    /// 글로 가기('답 보기'·'결과 보기'·'원문 보기')의 강조. 행 전체가 아니라 말풍선 모양에 그린다(칸 전체 폭·시각 글자를 덮지 않게).
+    var highlighted = false
 
     /// 말풍선에 넣을 글(제목·본문). 자동 보고 머리('(자동) ')는 떼고, 본문이 제목과 같으면 한 번만.
     static func parts(_ message: Message) -> [String] {
@@ -129,7 +138,17 @@ struct ChatSecretaryRow: View {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             return (trimmed.hasPrefix("(자동) ") ? String(trimmed.dropFirst(5)) : trimmed).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let title = clean(message.title), body = clean(message.body)
+        let title = clean(message.title)
+        var body = clean(message.body)
+        // 서버는 빠른 답(choices)의 이름이 질문에 없으면 옛 앱(0.2.13)을 위해 본문 끝에 '고를 것: A · B' 한 줄을 붙인다
+        // (chat.secretary_choices_fallback). 새 앱은 같은 것을 단추로 보이므로 그 줄을 숨긴다.
+        if let choices = message.choices, !choices.isEmpty {
+            let kept = body.components(separatedBy: "\n").filter { line in
+                let t = line.trimmingCharacters(in: .whitespaces)
+                return !(t.hasPrefix("고를 것: ") || t.hasPrefix("Options: "))
+            }
+            body = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         var out: [String] = []
         if !title.isEmpty { out.append(title) }
         if !body.isEmpty && body != title { out.append(body) }
@@ -172,8 +191,17 @@ struct ChatSecretaryRow: View {
         guard newServer, !archive, let decision else { return false }
         return decision.kind == nil
     }
+    /// 결재 id → 그 결재를 가리키는 가장 최근 비서 글 id(말풍선으로 그리는 글만, 화면 차례대로 본다). 결재 소식 뒤에 대표가 '결재할 것
+    /// 있어?'를 눌러 비서가 같은 결재를 다시 이어도 선택지 카드는 하나다(카드마다 고른 것·확인이 따로 놀지 않게).
+    static func decisionCardOwners(_ messages: [Message], bubbles: Set<String>) -> [String: String] {
+        var owners: [String: String] = [:]
+        for message in messages where bubbles.contains(message.id) {
+            if let id = message.decisionId, !id.isEmpty { owners[id] = message.id }
+        }
+        return owners
+    }
     private var inlineDecision: Decision? {
-        guard let id = message.decisionId else { return nil }
+        guard showsDecisionCard, let id = message.decisionId else { return nil }
         let decision = store.decision(id: id)
         return Self.showsInlineDecision(decision, newServer: store.serverSecretaryChat, archive: store.isArchive) ? decision : nil
     }
@@ -184,21 +212,33 @@ struct ChatSecretaryRow: View {
             SecretaryBubbleText(text: text, author: message.memberId)
         }
         .padding(.horizontal, CESpace.scaled(ChatBubbleMetrics.paddingHorizontal))
-        .padding(.vertical, CESpace.scaled(ChatBubbleMetrics.paddingVertical))
+        .padding(.top, CESpace.scaled(ChatBubbleMetrics.paddingTop))
+        .padding(.bottom, CESpace.scaled(ChatBubbleMetrics.paddingBottom))
         if CE.style.bubble == .flat {
             // 작업대(평평한 줄): 보고 카드처럼 윗선 하나만, 내 글과 같은 720 폭.
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(ChatReceivedSurface())
+                .overlay { highlightRing }
                 .chatMessageMenu(message)
                 .frame(maxWidth: 720, alignment: .leading)
         } else {
             ChatBubbleWidth(fraction: ChatBubbleMetrics.phoneFraction, cap: isMac ? ChatBubbleMetrics.macMaxWidth : .infinity) {
                 content
                     .modifier(ChatReceivedSurface())
+                    .overlay { highlightRing }
                     .chatMessageMenu(message)
                     .layoutProbe("secretary.bubble.surface")
             }
+        }
+    }
+
+    /// 글로 가기 강조(다른 행의 행 테두리와 같은 2pt accent). 말풍선 모양 그대로.
+    @ViewBuilder private var highlightRing: some View {
+        if highlighted {
+            ChatReceivedBubbleShape.shape.strokeBorder(CE.accent, lineWidth: 2)
+                .allowsHitTesting(false)
+                .layoutProbe("secretary.bubble.highlight")
         }
     }
 
@@ -357,14 +397,18 @@ private struct SecretaryPillBody<Label: View>: View {
     let pressed: Bool
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let shape = CECapsule()
         label
             .font(ChatFont.chip)
             .foregroundStyle(enabled ? CE.ink : CE.ink3)
-            .lineLimit(1)
+            // iPhone 글자는 Dynamic Type 으로 커진다: 높이를 묶지 않고 아래 한도만 둔다(큰 글자에서 글이 알약 밖으로 넘치지 않게, 검토
+            // app-ui-11). 손쉬운 사용 크기에서는 두 줄까지. Mac 글자는 고정이라 28 그대로다.
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             .padding(.horizontal, 14)
-            .frame(height: ChatBubbleMetrics.pillHeight)
+            .padding(.vertical, isMac ? 0 : 6)
+            .frame(minHeight: ChatBubbleMetrics.pillHeight)
             .background(CE.wash.opacity(pressed ? 0.17 : hovering ? 0.13 : 0.07), in: shape)
             .overlay { shape.strokeBorder(CE.wash.opacity(0.1)) }
             .contentShape(shape)

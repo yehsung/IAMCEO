@@ -82,13 +82,25 @@ enum RequestCardText {
         case .received: doing = String(localized: "PM에게 넘김")
         case .accepted: doing = String(localized: "PM이 살피는 중")
         case .assigned: doing = String(localized: "\(who)에게 맡김")
-        case .inProgress, .unknown: doing = request.links.isEmpty ? String(localized: "PM이 살피는 중") : String(localized: "\(who) 일하는 중")
+        case .inProgress, .unknown:
+            doing = request.links.isEmpty ? String(localized: "PM이 살피는 중") : String(localized: "\(who)\(subject(who)) 일하는 중")
         case .reported: doing = String(localized: "PM이 마무리하는 중")
         case .done: doing = String(localized: "끝났어요")
         case .blocked: doing = String(localized: "막혔어요")
         case .dropped: doing = String(localized: "취소했어요")
         }
         return [doing, RequestBoardText.elapsed(request, now: now)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// 담당 이름 뒤의 이/가. 담당은 맡은 일 이름('답장 문구')이라 조사가 없으면 사람이 일하는 문장으로 읽히지 않는다.
+    /// '답장 문구 외 1'처럼 숫자로 끝나면 숫자를 읽은 소리(일·이·삼…)의 받침으로 정한다. 영어 화면은 빈 글자.
+    static func subject(_ who: String) -> String {
+        guard appUsesParticles else { return "" }
+        if let last = who.trimmingCharacters(in: .whitespacesAndNewlines).last, let digit = last.wholeNumberValue {
+            // 영(ㅇ)·일(ㄹ)·삼(ㅁ)·육(ㄱ)·칠(ㄹ)·팔(ㄹ)은 받침이 있다.
+            return [0, 1, 3, 6, 7, 8].contains(digit) ? "이" : "가"
+        }
+        return particleIGa(who)
     }
 }
 
@@ -111,7 +123,8 @@ struct RequestCardFeed: ViewModifier {
         content.task(id: active ? store.requestBoardReloadKey : nil) {
             guard active, let key = store.requestBoardReloadKey, let project = store.selectedProjectID,
                   store.connectionStatus == .connected else { return }
-            if store.requestBoard.list != nil {
+            // 잇따른 바뀜을 묶는 0.25초 기다림은 같은 서버·프로젝트의 목록이 있을 때만(다른 프로젝트 목록이면 바로 읽어 비운다).
+            if store.requestBoard.showsList(for: store.api, projectID: project) {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
             }

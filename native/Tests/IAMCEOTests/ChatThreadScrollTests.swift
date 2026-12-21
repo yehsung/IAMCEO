@@ -435,17 +435,27 @@ extension ChatThreadScrollTests {
             screen.window.layout()
             let viewport = try XCTUnwrap(screen.window.chatViewport())
             heights.insert(Int(viewport))
-            // 0.3.1 통합: iPhone 시뮬레이터(iPhone 17 Pro)에서 처음 돌려 보니 띠가 바뀐 뒤 맨 아래 표시가 보이는 끝보다 2~57pt 아래에 남는다.
-            // 굴린 뒤 LazyVStack 의 어림 높이가 다시 바뀌어(내용 높이 17050 → 15792) 최대 위치에서 그만큼 모자라고, 80pt 안의 밀림은
-            // '붙어 있음'으로 두는 규칙(ChatView.observe, 0.2.x 부터)이 고치지 않는다. 그래서 여기서는 사용자가 보는 것을 본다:
-            // 마지막 글은 입력칸 위에 온전히 보이고, 맨 아래 표시는 보이는 끝보다 위로 뜨지 않으며 그 80pt 여유 안에 있다.
-            // 정확히 다시 붙이기(아래 여백·답 줄까지)는 0.3.2 몫이다(observe 에서 늘 다시 굴리면 iPhone 에서 화면이 크게 튀었다).
+            // 0.3.1 통합: iPhone 시뮬레이터(iPhone 17 Pro)에서 처음 돌려 보니 띠가 바뀐 뒤 맨 아래 표시가 보이는 끝보다 2~57pt 아래에 남는다
+            // (1.5초 기다려도 같다). retryTick 마다 새 행이 붙어 맨 위 꼬리 행이 LazyVStack 으로 넘어가 어림 높이가 바뀌고(내용 높이
+            // 17050 → 15792) 최대 위치에서 그만큼 모자란다. iPhone 대화 칸은 900pt 아래라 꼬리 예산이 늘 1800 이므로, 보이는 높이 때문에
+            // 꼬리 행 수가 바뀌는 것은 아니다. 80pt 안의 밀림은 '붙어 있음'으로 두는 규칙(ChatView.observe, 0.2.x 부터)이 고치지 않는다.
+            // 그래서 마지막 글·맨 아래 표시는 사용자가 보는 것을 본다(80pt 상한은 observe 의 여유와 같아 그 자체로는 다시 붙이기를 검증하지
+            // 않는다). 남은 결함(답 줄 아래쪽이 입력칸 밑에 남음)은 아래에서 실패를 기대해 0.3.2 숙제로 보인다(검토 app-state-3).
             let visibleBottom = viewport - inset
             let bottom = try XCTUnwrap(screen.frames.value["history-bottom"]?.maxY)
             let lastRow = try XCTUnwrap(screen.frames.value[rowID(last.id)]?.maxY)
             XCTAssertLessThanOrEqual(lastRow, visibleBottom + 1, "띠 \(tick): 마지막 글이 입력칸 위에 온전히 보인다")
             XCTAssertGreaterThanOrEqual(bottom, visibleBottom - 2, "띠 \(tick): 맨 아래 표시가 보이는 끝보다 위로 뜨지 않는다")
             XCTAssertLessThanOrEqual(bottom, visibleBottom + 80, "띠 \(tick): 맨 아래 표시가 붙어 있음의 여유(80pt) 안에 있다")
+            if let reply = screen.frames.value[ChatThreadLayout.replyLineRow]?.maxY {
+                // 답 줄(비서 칸이면 '오래 걸리고 있어요 · 52초' + 멈추기)도 입력칸 위에 온전히 보여야 한다. 지금은 밀림(최대 약 55pt)이 아래
+                // 여백 44pt 를 넘어 아래쪽이 입력칸 밑에 남는다. 0.3.2: refit·followBottom 직후 짧은 창에서 붙어 있으면 밀림을 다시 따라간다.
+                let options = XCTExpectedFailure.Options()
+                options.isStrict = false
+                XCTExpectFailure("0.3.2 숙제: 띠가 바뀐 뒤 답 줄까지 정확히 다시 붙이기", options: options) {
+                    XCTAssertLessThanOrEqual(reply, visibleBottom + 1, "띠 \(tick): 답 줄이 입력칸 위에 온전히 보인다")
+                }
+            }
         }
         XCTAssertGreaterThan(heights.count, 1, "띠가 켜지고 꺼져 대화 칸 높이가 바뀌었다(시험의 전제)")
     }

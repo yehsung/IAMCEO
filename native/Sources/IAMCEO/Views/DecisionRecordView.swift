@@ -340,8 +340,10 @@ struct DecisionRecordContent: View {
                 if sourceTarget(rule) != nil {
                     Spacer(minLength: 4)
                     Button { openSource(rule) } label: {
+                        // iPhone 누를 자리는 44 로 넓히되 줄 높이는 글 높이 그대로(44 틀을 주면 줄이 44pt 가 되어 왼쪽 근거 글이 단추 기준선까지
+                        // 내려가고 제목 아래에 빈 띠가 생겼다, 검토 app-ui-16).
                         Text("\(DecisionRecordText.showSource) ›").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
-                            .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
+                            .quietHitArea()
                     }
                     .buttonStyle(.plain).fixedSize()
                     .layoutProbe("record.source.\(rule.id)")

@@ -23,6 +23,12 @@ export const SECRETARY_CHAT = {
   restartNewsTurn: true,
   /** C3 꼬리 끊기: 비서가 답한(post·request.reply) 뒤 이만큼 도구 호출이 없고 새 대표 글·소식이 기다리면 그 턴을 멈춘다. 0 이면 끈다. */
   tailCutMs: 2_000,
+  /**
+   * C3 꼬리 끊기(검토 engine-1): 답한 뒤 모델이 다음 도구(예: request.reply 뒤 그 요청 id 로 rule(decision), 대표 답 뒤 결재 소식 post)를 만드는 왕복을 끊지 않는다.
+   * Gemini(agy)는 답(마지막 도구) 뒤 새 모델 호출(PreInvocation 훅)이 시작됐으면 그 호출 뒤 이만큼 기다린다. 모델 호출 신호가 없으면(Claude·Codex, 훅 기록이 없는 agy)
+   * 마지막 도구 뒤 이만큼 기다린다(모델 왕복보다 길게). agy 의 빈 마무리 재시도(15~17초 간격)는 그 사이에 끊는다.
+   */
+  tailModelMs: 8_000,
   /** C3 준비 턴(Gemini 비서의 첫 턴 도구 정의 읽기 없애기). §6 M4 로 고른다: 지금은 지침의 도구 예로 먼저 본다(끔). */
   prepTurn: false,
   /** C3 판 요약 상한(글자). */
@@ -182,22 +188,29 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
 
 // ---- C3 대화 답 = 턴 끝 글 ----
 
-/** 대표에게 하는 말이 아니라 도구 결과를 혼잣말로 설명한 끝 글('대표님께 … 남겼습니다/답했습니다', 'I told the CEO …'). */
+/**
+ * 대표에게 하는 말이 아니라 도구 결과를 혼잣말로 설명한 줄('대표님께 답을 남겼습니다', '대표님에게 답변했습니다', 'I told the CEO …').
+ * 검토 뒤(engine-8): '대표님께' 뒤에는 그 도구 결과를 가리키는 말(답·글·소식·카드 …, 앞에 짧은 꾸밈말)과 동사만 온다. 예전에는 아무 글 80자를 받아
+ * '대표님께 말씀드린 대로 PM에게 전했어요' 같은 해요체 답까지 혼잣말로 걸렀다. 다른 받는 이(…에게·께·한테)나 '대로'가 끼면 혼잣말이 아니다.
+ */
 const MONOLOGUE = [
-  /^(?:(?:이미|방금|위와 같이|위처럼)\s*)?대표(?:님)?(?:께|에게|한테)\s.{0,80}?(?:남겼|답했|전했|알렸|보냈|말씀드렸|안내했|공유했)(?:습니다|어요|다)[.。!]?$/u,
+  /^(?:(?:이미|방금|위와 같이|위처럼)\s*)?대표(?:님)?(?:께|에게|한테)\s*(?:(?:(?!에게|께|한테|대로).){0,20}?(?:답|답변|답장|글|메시지|소식|알림|카드|결과|내용|안내|요약)(?:을|를|으로|로)?\s*)?(?:남겼|답했|답변했|답장했|전했|전달했|알렸|보냈|올렸|공유했|안내했|말씀드렸|인사했)(?:습니다|어요|다)[.。!]?$/u,
   /^(?:i(?:'ve| have)?\s+)?(?:told|informed|replied to|updated|notified|let)\s+the\s+(?:ceo|owner|user|boss)\b/i,
   /^(?:posted|replied|sent)\s+(?:the\s+)?(?:reply|answer|message|update)\b/i,
 ];
 
 /**
- * C3: 비서의 턴 끝 글을 대표에게 남길 답으로 다듬는다. 앞뒤 빈칸을 떼고, 혼잣말뿐이면 null(활동에만 남긴다). 내부 번호 지우기는 부르는 쪽이 한다.
+ * C3: 비서의 턴 끝 글을 대표에게 남길 답으로 다듬는다. 앞뒤 빈칸을 떼고, 혼잣말 줄은 뺀다(검토 뒤: 혼잣말 줄과 답 줄이 섞이면 답 줄만 남긴다).
+ * 혼잣말뿐이면 null(활동에만 남긴다). 내부 번호 지우기는 부르는 쪽이 한다.
  */
 export function secretaryAnswerText(finalText: string): string | null {
   const text = finalText.trim();
   if (!text) return null;
-  const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
-  if (lines.length && lines.every(line => MONOLOGUE.some(re => re.test(line)))) return null;
-  return text;
+  const monologue = (line: string) => MONOLOGUE.some(re => re.test(line.trim()));
+  const lines = text.split("\n");
+  if (!lines.some(line => line.trim() && monologue(line))) return text;
+  const kept = lines.filter(line => !line.trim() || !monologue(line)).join("\n").trim();
+  return kept || null;
 }
 
 // ---- 지금 턴의 봉투(C2 replyTo, C4 잇기) ----
@@ -259,6 +272,28 @@ export function newsLinks(store: Store, secretary: Pick<Member, "id" | "projectI
   if (!already.decisionId && decisions.length === 1 && store.getDecision(decisions[0]!)?.status === "open" && !linked("decision_id", decisions[0]!)) out.decisionId = decisions[0]!;
   if (requests.length === 1 && hasMessageRequestColumn(store) && !linked("request_id", requests[0]!)) out.requestId = requests[0]!;
   return out;
+}
+
+/**
+ * 검토 뒤(compat-3): 이 봉투의 소식으로 본 비서 답 글의 종류. 요청 막힘(PM 막힘 알림 포함)이 있으면 '막힘', 요청 끝(PM 완료 알림 포함)이 있으면 '완료', 아니면 '답변'.
+ * 모드가 켜진 프로젝트에서는 PM·팀장의 완료·막힘 글이 팀 소식 칸이라 푸시가 없다. 비서가 그 소식을 턴 끝 글로 전해도 늘 '답변'이면 iPhone 완료·막힘 푸시가
+ * 사라졌다(0.3.0 은 비서가 post(kind 완료·막힘)로 전해 푸시가 났다). 새 푸시 종류가 아니다(push/events.ts message 가 완료·막힘을 알린다).
+ */
+export function newsAnswerKind(store: Store, deliveries: readonly Delivery[]): "완료" | "막힘" | "답변" {
+  const items = deliveries.filter(d => d.kind === "news").flatMap(d => newsItems(store, d.id)).filter(item => item.wake);
+  const notifyKind = (item: DigestItem) => item.kind === "owner_notify" && item.refType === "message" && item.refId ? store.getMessage(item.refId)?.kind ?? null : null;
+  if (items.some(item => item.kind === "request_blocked" || notifyKind(item) === "막힘")) return "막힘";
+  if (items.some(item => item.kind === "request_done" || notifyKind(item) === "완료")) return "완료";
+  return "답변";
+}
+
+/**
+ * 검토 뒤(engine-9·flows-6·engine-7): 대표 말에 대한 답으로 칠 비서 글. 턴 끝 답·request.reply 글(제목 없음)은 늘 답이다. post 는 결재 카드(decision_id, 서버가 이은 것 포함)와
+ * 소식 글(kind 완료·막힘·알림)이 아닐 때만 답이다(요청 카드가 소식 말풍선 아래 붙거나, 결재 카드 post 만으로 대표 질문이 '답함'이 되지 않게).
+ */
+export const SECRETARY_ANSWER_SQL = "(title = '' OR (decision_id IS NULL AND kind NOT IN ('완료','막힘','알림')))";
+export function isSecretaryAnswer(message: Pick<Message, "title" | "decisionId" | "kind">): boolean {
+  return !message.title || (!message.decisionId && !["완료", "막힘", "알림"].includes(message.kind));
 }
 
 /** 이 직원의 지금 턴이 시작한 때(끝나지 않은 실행 가운데 가장 이른 것). 턴이 없으면 null. */

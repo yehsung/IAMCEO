@@ -35,6 +35,11 @@ export interface ReplyFacts {
   delivery: { status: DeliveryStatus; createdAt: string; deliveredAt: string | null };
   /** 아직 넣지 못한 전달의 대기 사유(Store.deliveryWait). */
   wait?: DeliveryWaitInfo | null;
+  /**
+   * 0.3.1(C2, 검토 engine-5·compat-1): 받는 비서의 펌프 판정이 모으기(gathering)다. 대기 사유는 retry_wait(대기열 화면은 '잠시 뒤 다시 보내는 중', 정체 감시 밖)지만
+   * 대표 글의 답 상태에는 사유를 싣지 않는다(앱이 retry_wait 를 '…에게 다시 보내는 중'으로 그려 실패 뒤 재시도로 읽혔다). 사유 없는 queued = '…에게 보내는 중'.
+   */
+  gathering?: boolean;
   /** 받은 팀장의 지금 상태. */
   member: Pick<Member, "status" | "blockedReason" | "fenceCode"> & { observationError?: string | null };
   /** 이 전달을 실은 실행. 직접 띄운 세션처럼 실행 기록이 없으면 null. */
@@ -117,6 +122,7 @@ export function judgeReply(facts: ReplyFacts): MessageReply | null {
   if (delivery.status === "queued" || delivery.status === "held" || delivery.status === "delivering") {
     // 넣는 중(delivering)은 결과를 모르는 동안이다. 대기 사유가 없으면 넣었는지 확인하는 중으로 본다.
     const reason: DeliveryWaitReason = facts.wait?.waitReason ?? (delivery.status === "delivering" ? "receipt_check" : "unknown");
+    if (facts.gathering && reason === "retry_wait") return make("queued", memberId, facts.wait?.waitingSince ?? delivery.createdAt);
     return make(PENDING[reason] ?? "queued", memberId, facts.wait?.waitingSince ?? delivery.createdAt, reason);
   }
   if (delivery.status !== "delivered") return null;

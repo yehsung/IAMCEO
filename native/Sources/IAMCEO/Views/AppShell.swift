@@ -567,10 +567,12 @@ struct AppShell: View {
     private func projectSwitcherLabel(_ tab: Destination) -> some View {
         let name = store.currentProjectName
         let others = otherProjectsNeeds
-        // 0.3.1(A6): 대화 탭의 비서 칸이면 제목 아래 부제('요청 2건 진행 중 · 막힘 1 · 결재 1'). 누르면 요청판 시트. 옛 서버·모드 꺼짐은 없다.
+        // 0.3.1(A6): 대화 탭의 비서 칸이면 제목 아래 부제('요청 2건 진행 중 · 막힘 1 · 결재 1'). 옛 서버·모드 꺼짐은 없다.
+        // 제목(프로젝트 바꾸기)과 부제(요청판)를 따로 누르게 하면 내비 막대 44pt 안에서 둘 다 24·18pt 로 작아져, 부제를 누르려다 프로젝트
+        // 메뉴가 열리기 쉬웠다(검토 app-ui-12). 그래서 둘을 한 메뉴(누를 자리 44)로 묶고, 부제가 있으면 메뉴 맨 위에 '요청판'을 둔다.
         let headline = tab == .chat && store.isSecretaryThread(router.chatTarget) ? store.secretaryHeadline : nil
-        return VStack(spacing: 0) {
-            Menu { projectMenuItems } label: {
+        return Menu { projectMenuItems(headline: headline) } label: {
+            VStack(spacing: 0) {
                 HStack(spacing: 6) {
                     Text(name).font(.headline).foregroundStyle(CE.ink).lineLimit(1)
                     Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(CE.ink2)
@@ -583,25 +585,29 @@ struct AppShell: View {
                             }
                         }
                 }
-                .frame(minHeight: headline == nil ? 44 : 24)
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel("프로젝트 \(name). 바꾸기")
-            .accessibilityValue(others.count > 0 ? String(localized: "다른 프로젝트에 확인할 일 \(others.count)건") : "")
-            if let headline {
-                Button { router.openRequestBoard() } label: {
-                    Text(headline).font(.caption).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1)
-                        .frame(minHeight: 18)
-                        .contentShape(Rectangle())
+                if let headline {
+                    Text(headline).font(.caption).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1).truncationMode(.tail)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(headline)
-                .accessibilityHint("요청판을 엽니다")
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel("프로젝트 \(name). 바꾸기")
+        .accessibilityValue([headline, others.count > 0 ? String(localized: "다른 프로젝트에 확인할 일 \(others.count)건") : nil]
+            .compactMap { $0 }.joined(separator: ". "))
     }
 
-    @ViewBuilder private var projectMenuItems: some View {
+    @ViewBuilder private func projectMenuItems(headline: String?) -> some View {
+        // 0.3.1(A6): 비서 칸 머리 부제의 갈 곳. 메뉴 맨 위에 부제 그대로 보인다.
+        if let headline {
+            Button { router.openRequestBoard() } label: {
+                Label {
+                    Text(RequestBoardText.title)
+                    Text(headline)
+                } icon: { Image(systemName: "list.bullet.rectangle.portrait") }
+            }
+            Divider()
+        }
         ForEach(store.projects.filter(\.isHq) + store.projects.filter { !$0.isHq }) { project in
             Button { Task { await store.selectProject(id: project.id) } } label: {
                 Label {
@@ -623,8 +629,8 @@ struct AppShell: View {
                 // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기. 0.3.1: 비서 모드(새 서버)면 '결정 기록…'.
                 Button(store.decisionRecordMode(id) ? ProjectRulesText.recordMenu : ProjectRulesText.rulesMenu) { router.showProjectRules(id: id) }
                     .disabled(!store.isDemo && store.connectionStatus != .connected)
-                // 0.3.1(A8): 비서 모드면 요청판(머리 부제가 없을 때도 지난 요청을 볼 수 있게).
-                if store.projectSecretary != nil {
+                // 0.3.1(A8): 비서 모드면 요청판(머리 부제가 없을 때도 지난 요청을 볼 수 있게). 부제가 있으면 맨 위에 이미 있다.
+                if store.projectSecretary != nil && headline == nil {
                     Button(RequestBoardText.menu) { router.openRequestBoard() }
                 }
                 if id != "hq", store.state?.project.isHq != true {

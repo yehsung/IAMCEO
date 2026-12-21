@@ -23,6 +23,16 @@ import Observation
         api.map { "\(ObjectIdentifier($0).hashValue)|\(projectID)" }
     }
 
+    /// 이 목록이 그 서버·프로젝트의 것인가(프로젝트를 바꾼 직후에는 앞 프로젝트 목록이 남아 있다. sync 가 비우기 전까지 그리지 않는다).
+    func showsList(for api: APIClient?, projectID: String) -> Bool {
+        list != nil && owner != nil && owner == Self.ownerKey(api, projectID: projectID)
+    }
+
+    /// 읽기가 취소되었나. URLSession 은 작업이 취소되면 CancellationError 가 아니라 URLError(.cancelled) 를 던진다.
+    static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
     func reset() {
         token &+= 1
         list = nil; unsupported = false; loading = false; error = nil; syncedKey = nil
@@ -57,8 +67,9 @@ import Observation
         } catch let failure as APIError where Self.isUnsupported(failure) {
             guard mine == token else { return }
             list = nil; unsupported = true; error = nil
-        } catch is CancellationError {
-            // 다음 계기에 다시 읽게 열쇠를 지운다.
+        } catch let error where Self.isCancellation(error) {
+            // 다음 계기에 다시 읽게 열쇠를 지운다. 취소는 오류가 아니다: '서버에 연결하지 못했습니다'를 띄우지 않는다
+            // (다시 읽기 열쇠가 읽는 도중 바뀌면 흔히 일어난다).
             if mine == token { syncedKey = nil }
         } catch {
             guard mine == token else { return }
@@ -87,8 +98,9 @@ extension AppStore {
         if let summary = requestSummary {
             // 비서의 마지막 대표 대화 글도 넣는다: 서버는 요청에 비서 답 글을 이을 때(reply_message_id) 요약의 바뀐 때를 올리지 않아,
             // 이것이 없으면 카드가 '맡겼어요' 말풍선 아래로 옮겨 가지 않는다(서버 담당에 보고함). 비서 답마다 한 번 더 읽는다.
-            let ids = secretaryMemberIDs
-            let reply = messages.last { !$0.mine && !$0.isTeamChannel && $0.memberId.map(ids.contains) == true }?.id ?? "-"
+            // 비서 글만이 아니라 대표 대화의 마지막 받은 글(종류 무관, 팀 소식 제외)을 본다: 비서가 말 없이 턴을 끝내면 서버가 남긴
+            // 확인 글(kind 시스템, memberId 없음)이 요청의 답 글이 되는데, 그때도 다시 읽어 카드를 그 글 아래로 옮긴다(검토 app-state-1).
+            let reply = messages.last { !$0.mine && !$0.isTeamChannel }?.id ?? "-"
             return "\(base)|\(summary.updatedAt ?? "-")|\(summary.open)|\(summary.blocked)|\(reply)"
         }
         let members = members.map { "\($0.id):\($0.status):\($0.queuedCount)" }.joined(separator: ",")

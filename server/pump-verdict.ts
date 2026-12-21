@@ -40,7 +40,8 @@ export const PUMP_VERDICTS = {
   waking: { wait: "waking", ko: "세션을 깨우는 중", watch: "waking", rejudge: false },
   session_busy: { wait: "waking", ko: "세션 처리 중(설정 적용·터미널 조작·기동 기록·닫기·재시작 복구)", watch: "waking", rejudge: false },
   retry_wait: { wait: "retry_wait", ko: "다시 보낼 시각을 기다린다", rejudge: false },
-  // 0.3.1(C2): 비서 모드의 비서에게 가는 대표 글을 잠깐(1.8초, 첫 글부터 최대 6초) 모은다. 앱에는 새 값 없이 '보내는 중'(retry_wait → queued)으로 보인다.
+  // 0.3.1(C2): 비서 모드의 비서에게 가는 대표 글을 잠깐(1.8초, 첫 글부터 최대 6초) 모은다. 대기 사유는 retry_wait(대기열 화면 '잠시 뒤 다시 보내는 중', 정체 감시 밖)다.
+  // 대표 글의 답 상태는 사유 없는 queued 로 싣는다(Store.messageReply → judgeReply gathering: 앱의 '…에게 보내는 중'. retry_wait 사유면 '다시 보내는 중'으로 보였다, 검토 engine-5).
   gathering: { wait: "retry_wait", ko: "이어 온 대표 글을 잠깐 모은다(비서)", rejudge: false },
   run_limit: { wait: "run_limit", ko: "동시에 일하는 팀장 수 상한", rejudge: false },
   archived: { wait: "archived", ko: "보관된 프로젝트", rejudge: false },

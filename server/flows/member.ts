@@ -12,7 +12,7 @@ import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, unresolvedReportLine } from "./secretary.ts";
 import { stripInternalIds } from "../secretary.ts";
-import { memoryForAnswer, newsLinks, replyTarget, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
 export interface AssignInput {
@@ -576,6 +576,13 @@ export class MemberFlows {
         const since = turnStartAt(this.store, member.id);
         // 0.3.1(R5): 빠른 답 단추와, 이 턴에 결정 기록을 남겼으면 '기록함' 칩.
         const choices = (input.choices ?? []).map(choice => choice.trim()).filter(Boolean);
+        // 검토 뒤(compat-2): 옛 앱(0.2.13)은 choices 칸을 모른다. 질문 글에 고를 것이 하나도 이름으로 없으면 본문 끝에 '고를 것: …' 한 줄을 함께 남긴다
+        // (지침은 질문에 이름을 넣게 한다. 이 줄은 그러지 않았을 때의 대체다).
+        const asked = `${input.title}\n${input.body ?? ""}`;
+        if (choices.length && !choices.some(choice => asked.includes(choice))) {
+          const line = this.store.renderText(textRef("chat.secretary_choices_fallback", { choices: choices.join(" · ") }));
+          input = { ...input, body: [input.body?.trim(), line].filter(Boolean).join("\n") };
+        }
         const memory = memoryForAnswer(this.store, member, since);
         secretaryLinks = { replyTo: replyTarget(this.store, deliveries), ...newsLinks(this.store, member, deliveries, { decisionId: input.decisionId }, since),
           ...(choices.length ? { choices } : {}), ...(memory ? { memory } : {}) };
@@ -595,7 +602,8 @@ export class MemberFlows {
       this.store.noteDelegationPost(member.id, `${message.title}\n${message.body}`);
       // 0.3.1(R2·C5): 비서의 말이면 이 턴에 넘긴 요청의 답 글로 잇고(요청 카드가 이 글 아래 붙는다), 지운 내부 번호 수를 활동에 남긴다.
       if (member.kind === "secretary") {
-        linkSecretaryReply(this.store, member, message.id);
+        // 검토 뒤(flows-6): 결재 카드·소식 post 는 요청의 답 글로 잇지 않는다(요청 카드가 엉뚱한 말풍선 아래 붙었다). 뒤의 답 글이 잇는다.
+        if (isSecretaryAnswer(message)) linkSecretaryReply(this.store, member, message.id);
         if (idsRemoved) this.store.appendActivity(member.id, "system", textRef("activity.internal_ids_removed", { count: String(idsRemoved) }));
       }
       this.store.saveReportReferences(member.projectId, { sourceMessageId: message.id, fileIds: files.map(file => file.id), decisionIds: input.decisionId ? [input.decisionId] : [], authoredAt: message.at, sequence: this.store.boardRevision(member.projectId), correctsMessageId: input.correctsMessageId ?? null });

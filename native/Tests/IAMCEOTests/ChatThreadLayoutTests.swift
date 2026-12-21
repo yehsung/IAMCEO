@@ -33,7 +33,7 @@ final class ChatThreadLayoutTests: XCTestCase {
         XCTAssertEqual(ChatThreadLayout.eagerTail, 30)
     }
 
-    /// 꼬리 행 수는 어림 높이로 정한다: 긴 카드가 이어지면 몇 행(최소 4), 짧은 줄이면 30행까지.
+    /// 꼬리 행 수는 어림 높이로 정한다: 긴 카드가 이어지면 어림 합이 예산을 넘는 데까지(최소 1), 짧은 줄이면 30행까지.
     func testTailCountFollowsEstimatedHeight() {
         let budget = ChatThreadLayout.tailBudget(viewportHeight: 874)
         XCTAssertEqual(budget, 1800)
@@ -41,8 +41,12 @@ final class ChatThreadLayoutTests: XCTestCase {
         XCTAssertEqual(ChatThreadLayout.tailBudget(viewportHeight: 1200), 2400)
         // 짧은 줄(50pt) 100개: 위 한도 30.
         XCTAssertEqual(ChatThreadLayout.tailCount(Array(repeating: 50, count: 100), budget: budget) { $0 }, 30)
-        // 긴 카드(800pt) 100개: 어림 합이 예산을 넘어도 아래 한도 4.
-        XCTAssertEqual(ChatThreadLayout.tailCount(Array(repeating: 800, count: 100), budget: budget) { $0 }, ChatThreadLayout.minimumTail)
+        // 긴 카드(800pt) 100개: 어림 합이 예산(1800)을 넘는 3행에서 멈춘다. 어림은 실제보다 작거나 같아 넘었으면 보이는 자리는 덮인다.
+        // 예전 아래 한도 4 는 긴 보고 한 장(MarkdownText 약 0.06초)을 더 배치해 첫 그림을 늦췄다(검토 app-state-2).
+        XCTAssertEqual(ChatThreadLayout.minimumTail, 1)
+        XCTAssertEqual(ChatThreadLayout.tailCount(Array(repeating: 800, count: 100), budget: budget) { $0 }, 3)
+        // 아주 긴 보고 하나가 예산을 혼자 넘으면 그 한 행만.
+        XCTAssertEqual(ChatThreadLayout.tailCount(Array(repeating: 2400, count: 10), budget: budget) { $0 }, 1)
         // 중간(300pt): 1800 을 넘을 때까지 = 6행.
         XCTAssertEqual(ChatThreadLayout.tailCount(Array(repeating: 300, count: 100), budget: budget) { $0 }, 6)
         // 맨 아래부터 센다: 아래쪽이 짧고 위쪽이 길면 짧은 줄을 더 넣는다.

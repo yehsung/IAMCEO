@@ -6,15 +6,18 @@
 // - 모드가 꺼진 프로젝트(총괄)는 그대로다.
 // 틀은 tests/secretary-fixture.ts(가짜 실행기 + 진짜 저장소·펌프). 비서의 도구는 운영처럼 Orchestrator.handleAgentTool 로 부른다(턴 상태가 적힌다).
 // 시험 글은 지어낸 것이다.
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Member } from "../shared/types.ts";
+import { textRef } from "../shared/server-text.ts";
 import { bracketed, formatRequestAmend } from "../server/delivery-text.ts";
 import { DIGEST_ACTIVE_WINDOW_MS, DIGEST_URGENT_MS, DIGEST_WINDOW_MS, digestDue, noteDigest, secretaryBook } from "../server/secretary-book.ts";
 import { BOARD_DIGEST_HEAD, boardDigest, gatherDeadline, HANDOVER_HEAD, PREP_TURN_TEXT, secretaryAnswerText } from "../server/secretary-conversation.ts";
 import { codexExecutionPreference } from "../server/runner/core.ts";
+import { CoreError } from "../server/runner/core-client.ts";
+import { projectRules } from "../server/project-rules.ts";
 import { providerLaunch } from "../server/runner/providers.ts";
 import type { RunnerMember, StartOpts } from "../server/runner/types.ts";
 import { ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
@@ -48,6 +51,12 @@ async function endUntil(t: T, memberId: string, cond: () => boolean, label: stri
     await Bun.sleep(30);
   }
 }
+/** agy 훅 기록(run/gemini-events/<비서>.jsonl)에 모델 호출 한 줄을 덧붙인다(기록 스크립트가 쓰는 모양, tests/v031-secretary-state.test.ts 와 같다). */
+function preInvocation(t: On, invocation = 0) {
+  const dir = join(t.home, "run", "gemini-events");
+  mkdirSync(dir, { recursive: true, mode: 0o755 });
+  appendFileSync(join(dir, `${t.secretary.id}.jsonl`), JSON.stringify({ v: 1, cli: "gemini", at: Date.now(), event: "PreInvocation", conversationId: "conv-test-1", invocation, markers: [] }) + "\n", { mode: 0o644 });
+}
 /** [소식] 부분만(판 요약을 빼고). */
 const newsPart = (envelope: string) => envelope.slice(envelope.indexOf("[소식]"));
 /** 대표 할 일 하나로 소식 창을 열고 지금 닫아 비서에게 [소식] 을 보낸다. */
@@ -75,6 +84,12 @@ describe("C2 모으기", () => {
     const before = textsTo(t, t.secretary.id).length;
     const first = await t.orch.sendUserMessage(t.project.id, { text: "메뉴 페이지도 하나 만들어 줘" });
     await until(() => t.store.pumpVerdict(t.secretary.id)?.code === "gathering", "모으는 중");
+    // 검토 engine-5·compat-1: 모으는 동안 대표 글의 답 상태는 사유 없는 queued('비서에게 보내는 중')다. retry_wait 사유면 앱이 '다시 보내는 중'으로 그린다.
+    // 대기열 화면의 대기 사유는 retry_wait 그대로다(정체 감시 밖).
+    const gathering = t.store.requireMessage(first.id).reply;
+    expect(gathering?.state).toBe("queued");
+    expect(gathering?.reason).toBeUndefined();
+    expect(t.store.deliveryWait(t.store.listPending(t.secretary.id).find(d => d.refId === first.id)!).waitReason).toBe("retry_wait");
     await Bun.sleep(100);
     const second = await t.orch.sendUserMessage(t.project.id, { text: "아 가격은 아메리카노 4500원" });
     await until(() => textsTo(t, t.secretary.id).length > before && t.runner.isBusy(t.secretary.id), "비서가 받음");
@@ -109,6 +124,11 @@ describe("C2 봉투 순서·소식 턴 다시 묶기", () => {
     expect(envelope.startsWith(BOARD_DIGEST_HEAD)).toBe(true);
     expect(envelope).toContain("[소식] 1건");
     expect(envelope.indexOf('[대표] "둘째 질문이에요"')).toBeLessThan(envelope.indexOf("[소식] 1건"));
+    // 검토 engine-10: 턴 시작 활동 줄에는 서버 머리(판 요약·이어받기)를 싣지 않는다(어느 대표 글로 돈 턴인지 보이게).
+    await until(() => t.store.listActivity(t.secretary.id, 300).some(a => a.kind === "turn_start" && a.text.includes("둘째 질문이에요")), "턴 시작 활동");
+    const starts = t.store.listActivity(t.secretary.id, 300).filter(a => a.kind === "turn_start").map(a => a.text);
+    for (const line of starts) expect([line.startsWith(BOARD_DIGEST_HEAD), line.startsWith(HANDOVER_HEAD)]).toEqual([false, false]);
+    expect(starts.find(line => line.includes("둘째 질문이에요"))!.startsWith("[대표]")).toBe(true);
   }, SLOW);
 
   test("소식만 받은 턴에 대표 글이 오면(대답 도구 전) 그 턴을 멈추고 대표 글 + 그 소식을 한 봉투로 다시 넣는다", async () => {
@@ -150,6 +170,71 @@ describe("C2 봉투 순서·소식 턴 다시 묶기", () => {
   }, SLOW);
 });
 
+describe("검토 engine-2·engine-6: 소식 턴 다시 묶기의 경합", () => {
+  test("engine-2: 멈춤 RPC 를 기다리는 동안 턴 끝(멈춤 표시로 끝 글을 버림)이 먼저 오고 RPC 가 no_turn 이어도 소식 사본은 대표 글과 함께 들어간다", async () => {
+    // 대표 글을 모으는 동안(사본이 아직 줄에 있을 때) 멈춤 RPC 가 실패로 돌아온다(검토 시나리오: 1.8초 모으기).
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 300, gatherMaxMs: 1_000, tailCutMs: 0 } } });
+    newsNow(t, "도메인 결제");
+    await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건")), "소식 턴");
+    // core 가 소식 답(끝 글)으로 턴을 먼저 끝내고, 멈춤 RPC 는 그 뒤 '멈출 턴 없음'으로 돌아온다.
+    t.runner.interrupt = async (m: RunnerMember) => {
+      endWith(t, m.id, "도메인 결제 할 일이 생겼어요.");
+      await Bun.sleep(40);
+      throw new CoreError("no_turn", "no turn to interrupt");
+    };
+    const said = await t.orch.sendUserMessage(t.project.id, { text: "지금 어디까지 됐어요?" });
+    await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${said.id}`)), "대표 글이 들어감");
+    const envelope = textsTo(t, t.secretary.id).find(x => x.includes(`#${said.id}`))!;
+    expect(envelope).toContain("[소식] 1건");
+    expect(envelope).toContain(bracketed("도메인 결제"));
+    // 버려진 끝 글은 대표에게 남지 않았다(그래서 소식이 다시 가야 한다).
+    expect(secretaryMessages(t).some(m => m.body.includes("도메인 결제 할 일이 생겼어요"))).toBe(false);
+  }, SLOW);
+
+  test("engine-6: 멈춤 RPC 를 기다리는 동안 비서의 소식 post 가 서버에 닿으면 사본을 거둬 같은 소식을 다시 넣지 않는다", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 0 } } });
+    newsNow(t, "앱 심사 서류");
+    await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건")), "소식 턴");
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    t.runner.interrupt = async (m: RunnerMember) => { await gate; setTimeout(() => t.runner.end(m.id), 0); };
+    const said = await t.orch.sendUserMessage(t.project.id, { text: "지금 상황은요?" });
+    await until(() => t.store.listPending(t.secretary.id).some(d => d.kind === "news"), "소식 사본");
+    const copy = t.store.listPending(t.secretary.id).find(d => d.kind === "news")!;
+    expect((await tool(t, t.secretary, "post", { kind: "알림", title: "앱 심사 서류 할 일이 생겼어요" })).isError).toBeUndefined();
+    release();
+    await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${said.id}`)), "대표 글이 들어감");
+    const envelope = textsTo(t, t.secretary.id).find(x => x.includes(`#${said.id}`))!;
+    expect(envelope).not.toContain("[소식]");
+    expect(t.store.getDelivery(copy.id)?.status).toBe("failed");
+  }, SLOW);
+
+  test("engine-6: 대답 도구가 도는 동안에는 소식 턴을 멈추지 않는다(도구가 끝나 대답했으면 대표 글은 줄 선다)", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 0 } } });
+    newsNow(t, "사업자 등록");
+    await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건")), "소식 턴");
+    const before = textsTo(t, t.secretary.id).length;
+    // post 가 도는 중(PM 깨우기를 기다리는 동안)에 대표 글이 온다.
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const original = t.orch.recordPost.bind(t.orch);
+    const spy = spyOn(t.orch, "recordPost").mockImplementation(async (member, input) => { const out = await original(member, input); await gate; return out; });
+    const posting = tool(t, t.secretary, "post", { kind: "알림", title: "사업자 등록 할 일이 생겼어요" });
+    await until(() => secretaryMessages(t).some(m => m.title === "사업자 등록 할 일이 생겼어요"), "글은 만들어짐");
+    const said = await t.orch.sendUserMessage(t.project.id, { text: "고마워요" });
+    await Bun.sleep(150);
+    expect(t.store.listPending(t.secretary.id).some(d => d.kind === "news")).toBe(false);
+    expect(textsTo(t, t.secretary.id)).toHaveLength(before);
+    release();
+    await posting;
+    spy.mockRestore();
+    await Bun.sleep(100);
+    expect(textsTo(t, t.secretary.id)).toHaveLength(before);
+    expect(t.store.listPending(t.secretary.id).some(d => d.refId === said.id)).toBe(true);
+    expect(activity(t, t.secretary.id).some(x => x.includes("소식만 받은 턴에"))).toBe(false);
+  }, SLOW);
+});
+
 describe("C2 request amend", () => {
   test("덧붙이기: 새 요청 없이 같은 요청으로 PM 에게 [비서 요청 덧붙임], 조건 바뀜·근거 더함, PM 의 보충 지시도 그 요청에 잇는다", async () => {
     const t = await secretaryOn();
@@ -185,6 +270,58 @@ describe("C2 request amend", () => {
     const late = await say(t, "아 모카도 넣어 줘");
     const closed = await tool(t, t.secretary, "request", { action: "amend", request_id: request.id, source_message_ids: [late.id] });
     expect(closed).toMatchObject({ isError: true, text: expect.stringContaining("새 요청(create)") });
+  }, SLOW);
+
+  test("검토 flows-2: 덧붙임의 reply('네, 전할게요')가 같은 요청의 막힘 소식을 '이미 전함'으로 지우지 않는다(요청 답 글에는 소식 표지 requestId 가 없다)", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 0 } } });
+    const worker = await withWorker(t);
+    const said = await say(t, "메뉴 페이지를 새로 만들어 주세요");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.pm.id) && textsTo(t, t.pm.id).some(x => x.includes(request.id)), "PM 이 받음");
+    await t.orch.assign(t.project.id, worker.handle, { text: "메뉴 페이지 화면", requestId: request.id }, t.store.requireMember(t.pm.id));
+    t.runner.end(t.pm.id);
+    await until(() => t.runner.isBusy(worker.id) && t.orch.ownerRequest(t.project.id, request.id).stage === "in_progress", "진행");
+    const more = await say(t, "그리고 메뉴에 로고도 넣어 줘");
+    // 비서가 대표 글을 받아 일하는 동안 팀장이 막힘을 보고한다(급한 소식 항목), 그 뒤 비서가 덧붙임에 답을 단다.
+    await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "막힘", title: "디자인 파일이 없어 멈췄습니다" });
+    await Bun.sleep(5);
+    const amended = await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [more.id], reply: "네, 로고도 같이 전할게요" });
+    expect(t.store.requireMessage(amended.replyMessageId!).requestId).toBeUndefined();
+    t.orch.flushOwnerDigests(undefined, Date.now() + 5_000);
+    t.runner.end(t.secretary.id);
+    await until(() => textsTo(t, t.secretary.id).some(x => x.includes("[소식]") && x.includes("디자인 파일이 없어 멈췄습니다")), "막힘 소식이 비서에게 감");
+    expect(activity(t, t.secretary.id).some(x => x.includes("이미 대표에게 전한 소식"))).toBe(false);
+  }, SLOW);
+
+  test("검토 flows-8: 아무것도 바꾸지 않은 request(이미 넘김·이미 취소·이미 실린 덧붙임)도 reply 는 대표에게 남기고, reply 가 없으면 턴 끝 글로 답하라고 한다", async () => {
+    const t = await secretaryOn();
+    const said = await say(t, "가격표를 다시 만들어 주세요");
+    const created = await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id] });
+    const id = /^요청 #(rq_\S+) 를/.exec(created.text)![1]!;
+    // 같은 대표 글로 다시: 다시 넘기지 않지만 reply 는 남는다.
+    const again = await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id], reply: "네, 이미 PM에게 맡겨 뒀어요." });
+    expect(again.text).toContain("다시 넘기지 않았습니다. 대표에게 전했어요");
+    expect(secretaryMessages(t).some(m => m.body === "네, 이미 PM에게 맡겨 뒀어요." && m.replyTo === said.id)).toBe(true);
+    // reply 없이 부르면 턴 끝 글로 답하라고 한다.
+    expect((await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id] })).text).toContain("턴 끝 글이 대표에게 갑니다");
+    // 이미 실린 덧붙임.
+    const amend = await tool(t, t.secretary, "request", { action: "amend", request_id: id, source_message_ids: [said.id], reply: "그 말씀은 이미 전해 뒀어요." });
+    expect(amend.text).toContain("다시 보내지 않았습니다. 대표에게 전했어요");
+    expect(secretaryMessages(t).some(m => m.body === "그 말씀은 이미 전해 뒀어요.")).toBe(true);
+    // 이미 취소한 요청.
+    const stop = await say(t, "가격표 건은 취소해 주세요");
+    await tool(t, t.secretary, "request", { action: "cancel", request_id: id, source_message_ids: [stop.id] });
+    const twice = await say(t, "가격표 건 취소한 거 맞죠? 취소해 주세요");
+    const cancelled = await tool(t, t.secretary, "request", { action: "cancel", request_id: id, source_message_ids: [twice.id], reply: "네, 취소돼 있어요." });
+    expect(cancelled.text).toContain("이미 취소한 요청입니다. 대표에게 전했어요");
+    const answer = secretaryMessages(t).find(m => m.body === "네, 취소돼 있어요.")!;
+    expect(answer.replyTo).toBe(twice.id);
+    // 답한 턴이라 끝 글은 대표에게 남지 않는다(보고 보완도 묻지 않는다).
+    const count = secretaryMessages(t).length;
+    endWith(t, t.secretary.id, "취소돼 있다고 말씀드렸어요.");
+    await until(() => t.store.requireMessage(twice.id).reply?.state === "replied", "답함");
+    expect(secretaryMessages(t)).toHaveLength(count);
   }, SLOW);
 
   test("formatRequestAmend: 머리·원문 줄·할 일(같은 팀장에게 보충 지시)", () => {
@@ -250,6 +387,18 @@ describe("C3 판 요약", () => {
     const next = textsTo(t, t.secretary.id).find(x => x.includes(`#${second.id}`))!;
     expect(next.split("\n")[0]).toMatch(/기준: 앞과 같음$/);
     expect(next).not.toContain("열린 결재·요청 없음.");
+    // 검토 engine-4: 압축(같은 세션·같은 세대) 뒤에는 판이 그대로여도 판 요약을 다 싣는다(앞 요약은 압축 요약 속에 흐려졌다).
+    // Claude 가 쉬는 동안 스스로 한 압축(활동 claude_idle_compacted)과 서버가 넣은 압축(afterCompacted) 모두.
+    t.runner.end(t.secretary.id);
+    await until(() => !t.runner.isBusy(t.secretary.id), "쉬는 중");
+    t.runner.cb({ type: "activity", memberId: t.secretary.id, kind: "system", notice: true, text: textRef("activity.claude_idle_compacted") });
+    await until(() => activity(t, t.secretary.id).some(x => x.includes("스스로 대화를 압축했습니다")), "압축 활동");
+    const third = await say(t, "지금 상황은요?");
+    const afterCompact = textsTo(t, t.secretary.id).find(x => x.includes(`#${third.id}`))!;
+    expect(afterCompact.split("\n")[0]).not.toMatch(/앞과 같음$/);
+    expect(afterCompact).toContain("열린 결재·요청 없음.");
+    const fourth = await say(t, "알겠어요");
+    expect(textsTo(t, t.secretary.id).find(x => x.includes(`#${fourth.id}`))!.split("\n")[0]).toMatch(/기준: 앞과 같음$/);
   }, SLOW);
 });
 
@@ -257,7 +406,7 @@ describe("C3 대화 답 = 턴 끝 글", () => {
   test("post 없이 끝난 턴의 끝 글이 비서 답(kind 답변, replyTo, 내부 번호 지움). 혼잣말뿐이면 활동에만", async () => {
     const t = await secretaryOn();
     const said = await say(t, "지금 몇 명 일해요?");
-    endWith(t, t.secretary.id, "  지금 2명 일하고 있어요. (#msg_abcdefgh12)  ");
+    endWith(t, t.secretary.id, "  지금 2명 일하고 있어요. (#msg_abcdefgh1234)  ");
     await until(() => secretaryMessages(t).length > 0, "비서 답");
     const answer = secretaryMessages(t).at(-1)!;
     expect(answer).toMatchObject({ kind: "답변", body: "지금 2명 일하고 있어요.", replyTo: said.id, title: "" });
@@ -272,6 +421,15 @@ describe("C3 대화 답 = 턴 끝 글", () => {
     expect(secretaryAnswerText("I told the CEO the link is ready.")).toBeNull();
     expect(secretaryAnswerText("네, 맡겼어요.")).toBe("네, 맡겼어요.");
   }, SLOW);
+
+  test("혼잣말 거름(검토 engine-8): 도구 결과를 설명하는 줄만 거르고, 해요체 답은 남긴다. 혼잣말 줄과 답 줄이 섞이면 답 줄만", () => {
+    // 대표에게 하는 해요체 답('말씀드린 대로 PM에게 전했어요')은 혼잣말이 아니다.
+    expect(secretaryAnswerText("대표님께 말씀드린 대로 PM에게 전했어요.")).toBe("대표님께 말씀드린 대로 PM에게 전했어요.");
+    // 도구 결과 설명은 동사가 무엇이든('답변했'·'올렸'·'인사했') 거른다.
+    for (const line of ["대표님에게 답변했습니다.", "대표님께 결재 카드를 올렸습니다", "이미 대표님께 PM 완료 소식을 전했습니다.", "대표에게 인사했습니다"]) expect(secretaryAnswerText(line)).toBeNull();
+    // 첫 줄 혼잣말 + 둘째 줄 답이면 답 줄만 대표에게 간다.
+    expect(secretaryAnswerText("대표님께 답을 남겼습니다.\n결제 화면 고치는 중이에요.")).toBe("결제 화면 고치는 중이에요.");
+  });
 
   test("post 로 답한 턴의 끝 글은 버린다. request(reply 없음) 뒤 끝 글이 답이면 '넘겼습니다' 글 없이 그 답이 요청의 답 글", async () => {
     const t = await secretaryOn();
@@ -292,14 +450,15 @@ describe("C3 대화 답 = 턴 끝 글", () => {
     expect(messages(t).some(m => m.textCode === "chat.request_handed" || m.textCode === "chat.request_handed_queued")).toBe(false);
   }, SLOW);
 
-  test("request.reply: 같은 거래에서 비서 글(답변·requestId·replyTo)을 남기고 요청의 답 글로 잇는다. 그 뒤 끝 글은 버린다", async () => {
+  test("request.reply: 같은 거래에서 비서 글(답변·replyTo)을 남기고 요청의 답 글로 잇는다(그 글의 requestId 는 없다: 소식 표지). 그 뒤 끝 글은 버린다", async () => {
     const t = await secretaryOn();
-    const said = await say(t, "로고 색 바꿔 주세요 #rq_bogus12345");
-    const result = await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id], note: "로고 색", reply: "네, PM에게 맡겼어요. (요청 #rq_abcdefgh12)" });
+    const said = await say(t, "로고 색 바꿔 주세요 #rq_bogus1234567");
+    const result = await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id], note: "로고 색", reply: "네, PM에게 맡겼어요. (요청 #rq_abcdefgh1234)" });
     expect(result.text).toMatch(/\. 대표에게 전했어요\. 더 할 일이 없으면 글 없이 바로 끝내세요\. 결과는 \[소식\]으로 옵니다$/);
     const id = /^요청 #(rq_\S+) 를/.exec(result.text)![1]!;
     const reply = secretaryMessages(t).at(-1)!;
-    expect(reply).toMatchObject({ kind: "답변", body: "네, PM에게 맡겼어요.", replyTo: said.id, requestId: id });
+    expect(reply).toMatchObject({ kind: "답변", body: "네, PM에게 맡겼어요.", replyTo: said.id });
+    expect(reply.requestId).toBeUndefined();
     expect(t.orch.ownerRequest(t.project.id, id).replyMessageId).toBe(reply.id);
     endWith(t, t.secretary.id, "PM 에게 넘기고 대표에게 답했습니다. 끝.");
     await Bun.sleep(60);
@@ -311,14 +470,109 @@ describe("C3 대화 답 = 턴 끝 글", () => {
   }, SLOW);
 });
 
+describe("검토 engine-7·engine-9·flows-6: 결재 카드·소식 post 와 대표 질문의 답", () => {
+  /** 비서가 앞 턴을 하는 동안 소식과 대표 글이 줄 서고, 그 턴이 끝나면 한 봉투로 들어간다. */
+  async function newsWithOwner(t: On, text: string, news: () => void) {
+    await say(t, "안녕하세요");
+    news();
+    t.orch.flushOwnerDigests(undefined, Date.now() + DIGEST_WINDOW_MS + 1_000);
+    const asked = await t.orch.sendUserMessage(t.project.id, { text });
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes(`#${asked.id}`) && x.includes("[소식]")), "대표 글 + 소식 봉투");
+    return asked;
+  }
+
+  test("engine-7: 결재 카드 post 만 한 턴의 끝 글은 대표 질문의 답으로 남는다. 답 글이 이미 있는 턴의 끝 글은 활동에만 남긴다", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 0 } } });
+    const worker = await withWorker(t);
+    let decisionId = "";
+    const asked = await newsWithOwner(t, "지금 어때요?", () => {
+      void t.orch.registerAsk(t.store.requireMember(worker.id), { title: "로고 색", options: [{ k: "a", label: "초록" }, { k: "b", label: "파랑" }], rec: "a" }).then(r => { decisionId = r.decision.id; });
+    });
+    await until(() => !!decisionId, "결재");
+    await tool(t, t.secretary, "post", { kind: "알림", title: "로고 색을 정해 주셔야 해요", decision_id: decisionId });
+    endWith(t, t.secretary.id, "PM이 결제 화면을 고치는 중이에요.");
+    await until(() => secretaryMessages(t).some(m => m.body === "PM이 결제 화면을 고치는 중이에요."), "끝 글 답");
+    expect(secretaryMessages(t).find(m => m.body === "PM이 결제 화면을 고치는 중이에요.")).toMatchObject({ kind: "답변", replyTo: asked.id });
+    // 같은 말이면(앞 post 에 다 들어 있으면) 다시 남기지 않는다.
+    const again = await say(t, "결재 뭐였죠?");
+    await tool(t, t.secretary, "post", { kind: "알림", title: "로고 색을 정해 주셔야 해요. 초록을 추천해요", decision_id: decisionId });
+    let count = secretaryMessages(t).length;
+    endWith(t, t.secretary.id, "로고 색을 정해 주셔야 해요.");
+    await until(() => activity(t, t.secretary.id).some(x => x.includes("이미 대표에게 답해 턴 끝 글은 남기지 않았습니다: 로고 색을")), "같은 말 활동");
+    expect(secretaryMessages(t)).toHaveLength(count);
+    void again;
+    // 답 글(진행 post)이 있는 턴의 끝 글은 예전처럼 대표에게 남기지 않고, 흔적은 활동에 남긴다.
+    await say(t, "고마워요");
+    await tool(t, t.secretary, "post", { kind: "진행", title: "네, 언제든 말씀하세요" });
+    count = secretaryMessages(t).length;
+    endWith(t, t.secretary.id, "인사에 답하고 끝냈습니다.");
+    await until(() => activity(t, t.secretary.id).some(x => x.includes("턴 끝 글은 남기지 않았습니다: 인사에 답하고 끝냈습니다.")), "버린 끝 글 활동");
+    expect(secretaryMessages(t)).toHaveLength(count);
+  }, SLOW);
+
+  test("engine-9·flows-6: 요청 카드는 소식 post 가 아니라 그 턴의 답 글(턴 끝 답) 아래에 붙는다. request 를 소식 post 앞에 불러도 같다", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 0 } } });
+    // 소식 post 먼저, 그다음 request(reply 없음), 끝 글 답.
+    const first = await newsWithOwner(t, "메뉴 페이지 하나 만들어 줘", () => { t.store.createTodo({ projectId: t.project.id, title: "도메인 결제" }); });
+    await tool(t, t.secretary, "post", { kind: "알림", title: "도메인 결제 할 일이 생겼어요" });
+    const created = await tool(t, t.secretary, "request", { action: "create", source_message_ids: [first.id] });
+    const id = /^요청 #(rq_\S+) 를/.exec(created.text)![1]!;
+    endWith(t, t.secretary.id, "메뉴 페이지는 PM에게 맡겼어요.");
+    await until(() => secretaryMessages(t).some(m => m.body === "메뉴 페이지는 PM에게 맡겼어요."), "끝 글 답");
+    expect(t.orch.ownerRequest(t.project.id, id).replyMessageId).toBe(secretaryMessages(t).find(m => m.body === "메뉴 페이지는 PM에게 맡겼어요.")!.id);
+    // request 먼저, 소식 post 나중.
+    const second = await newsWithOwner(t, "가격표도 만들어 줘", () => { t.store.createTodo({ projectId: t.project.id, title: "사업자 등록" }); });
+    const made = await tool(t, t.secretary, "request", { action: "create", source_message_ids: [second.id] });
+    const other = /^요청 #(rq_\S+) 를/.exec(made.text)![1]!;
+    await tool(t, t.secretary, "post", { kind: "알림", title: "사업자 등록 할 일이 생겼어요" });
+    expect(t.orch.ownerRequest(t.project.id, other).replyMessageId ?? null).toBeNull();
+    endWith(t, t.secretary.id, "가격표도 PM에게 맡겼어요.");
+    await until(() => secretaryMessages(t).some(m => m.body === "가격표도 PM에게 맡겼어요."), "끝 글 답");
+    expect(t.orch.ownerRequest(t.project.id, other).replyMessageId).toBe(secretaryMessages(t).find(m => m.body === "가격표도 PM에게 맡겼어요.")!.id);
+  }, SLOW);
+});
+
 describe("C3 post 뒤 꼬리 끊기", () => {
   test("답한 뒤 tailCutMs 넘게 도구 호출이 없고 새 대표 글이 기다리면 그 턴을 멈추고 기다리던 글을 넣는다", async () => {
-    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 150 } } });
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 150, tailModelMs: 150 } } });
     await say(t, "안녕하세요");
     await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요. 무엇을 도와드릴까요?" });
     const next = await t.orch.sendUserMessage(t.project.id, { text: "진행 상황 알려 줘" });
     await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${next.id}`)), "기다리던 글이 들어감", 5_000);
     expect(activity(t, t.secretary.id).some(x => x.includes("이미 답한 턴의 꼬리를 멈추고"))).toBe(true);
+  }, SLOW);
+
+  test("검토 engine-1: 모델 호출 신호가 없으면(훅 기록 없음·Claude) 마지막 도구 뒤 tailModelMs 까지는 끊지 않는다(다음 도구를 준비하는 왕복)", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 100, tailModelMs: 900 } } });
+    await say(t, "안녕하세요");
+    await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요. 무엇을 도와드릴까요?" });
+    const next = await t.orch.sendUserMessage(t.project.id, { text: "진행 상황 알려 줘" });
+    await Bun.sleep(400);
+    expect(textsTo(t, t.secretary.id).some(x => x.includes(`#${next.id}`))).toBe(false);
+    expect(t.runner.isBusy(t.secretary.id)).toBe(true);
+    await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${next.id}`)), "모델 왕복 창 뒤 끊고 넣음", 5_000);
+    expect(activity(t, t.secretary.id).some(x => x.includes("이미 답한 턴의 꼬리를 멈추고"))).toBe(true);
+  }, SLOW);
+
+  test("검토 engine-1: Gemini 가 request.reply 뒤 새 모델 호출을 시작했으면 끊지 않아 그 호출이 부른 rule(decision)이 남는다. 새 호출이 없으면 tailCutMs 에 끊는다", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 100, tailModelMs: 900, geminiHookPollMs: 20 } } });
+    const said = await say(t, "사이트 손봐줘, 이번엔 오류만");
+    preInvocation(t, 0);
+    await Bun.sleep(80);
+    const created = await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id], note: "사이트 오류 고치기", reply: "네, PM에게 맡겼어요." });
+    const id = /^요청 #(rq_\S+) 를/.exec(created.text)![1]!;
+    // 도구 결과를 받은 모델이 다음 호출(그 요청 id 로 rule)을 만드는 중이다. 그 사이 대표가 덧붙인다.
+    preInvocation(t, 1);
+    const more = await t.orch.sendUserMessage(t.project.id, { text: "아 그리고 로고도요" });
+    await Bun.sleep(450);
+    expect(textsTo(t, t.secretary.id).some(x => x.includes(`#${more.id}`))).toBe(false);
+    expect(t.runner.isBusy(t.secretary.id)).toBe(true);
+    const ruled = await tool(t, t.secretary, "rule", { action: "add", kind: "decision", text: "이번 사이트 손보기는 오류만 고친다", request_id: id, source_message_id: said.id });
+    expect(ruled.isError).toBeUndefined();
+    expect(projectRules(t.store).list(t.project.id)).toEqual([expect.objectContaining({ kind: "decision", requestId: id })]);
+    // 그 뒤 새 모델 호출이 없으면 tailCutMs 에 끊고 기다리던 글을 넣는다.
+    await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${more.id}`)), "끊고 넣음", 3_000);
   }, SLOW);
 
   test("아직 답하지 않은 턴은 끊지 않는다", async () => {
@@ -452,7 +706,29 @@ describe("C4 소식 창·급함·겹침 막기·잇기", () => {
     await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건") && x.includes(request.id)), "끝 소식");
     endWith(t, t.secretary.id, "끝났어요. 환불 버튼을 넣었어요.");
     await until(() => secretaryMessages(t).some(m => m.body === "끝났어요. 환불 버튼을 넣었어요."), "비서 글");
-    expect(secretaryMessages(t).find(m => m.body === "끝났어요. 환불 버튼을 넣었어요.")).toMatchObject({ requestId: request.id });
+    const answer = secretaryMessages(t).find(m => m.body === "끝났어요. 환불 버튼을 넣었어요.")!;
+    expect(answer).toMatchObject({ requestId: request.id });
+    // 검토 compat-3: 요청 끝 소식을 턴 끝 글로 전하면 그 글은 '완료'라 iPhone 완료 푸시가 난다(PM 의 완료 글은 팀 소식이라 푸시가 없다).
+    expect(answer.kind).toBe("완료");
+    expect(t.push.db.query("SELECT 1 FROM push_report_group_reports WHERE message_id = ?").get(answer.id)).toBeTruthy();
+    expect(t.push.listEvents().filter(e => e.kind === "report_complete")).toHaveLength(1);
+  }, SLOW);
+
+  test("검토 compat-3: 요청 막힘 소식을 턴 끝 글로 전하면 '막힘'(막힘 푸시), 소식이 없는 대답은 '답변' 그대로", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 0 } } });
+    const said = await say(t, "로그인 화면 고쳐 주세요");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
+    endWith(t, t.secretary.id, "네, 맡겼어요.");
+    await until(() => secretaryMessages(t).some(m => m.body === "네, 맡겼어요."), "답");
+    expect(secretaryMessages(t).find(m => m.body === "네, 맡겼어요.")!.kind).toBe("답변");
+    await until(() => t.runner.isBusy(t.pm.id), "PM 받음");
+    await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "막힘", title: "로그인 서버 열쇠가 없어 멈췄습니다", requestId: request.id });
+    await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식]") && x.includes("열쇠가 없어")), "막힘 소식");
+    endWith(t, t.secretary.id, "로그인 서버 열쇠가 없어 멈췄어요. 열쇠를 주시면 이어 갈게요.");
+    await until(() => secretaryMessages(t).some(m => m.body.startsWith("로그인 서버 열쇠가 없어")), "막힘 답");
+    const blocked = secretaryMessages(t).find(m => m.body.startsWith("로그인 서버 열쇠가 없어"))!;
+    expect(blocked.kind).toBe("막힘");
+    expect(t.push.listEvents().some(e => e.kind === "report_blocked" && (e.target as { messageId?: string }).messageId === blocked.id)).toBe(true);
   }, SLOW);
 });
 
@@ -467,6 +743,26 @@ describe("T11 비서 턴 오류", () => {
     await Bun.sleep(50);
     expect(messages(t)).toHaveLength(count);
     expect(t.store.requireMember(t.secretary.id).status).not.toBe("error");
+  }, SLOW);
+});
+
+describe("T11 비서 턴 오류: 로그인(인증) 오류", () => {
+  test("검토 engine-3: Gemini 비서의 인증 오류는 다시 넣지 않고 0.3.0 처럼 오류 글(로그인 단서)을 대표 칸에 남기고 오류 상태로 둔다", async () => {
+    const t = await secretaryOn();
+    expect(t.store.requireMember(t.secretary.id).cli).toBe("gemini");
+    const said = await say(t, "지금 상황 알려 줘");
+    const sent = textsTo(t, t.secretary.id).length;
+    endWith(t, t.secretary.id, "API Error: UNAUTHENTICATED (401) token has expired", true);
+    await until(() => t.store.requireMember(t.secretary.id).status === "error", "오류 상태");
+    await Bun.sleep(100);
+    // 같은 봉투를 다시 넣지 않았다('다시 보내 주세요' 안내도 없다).
+    expect(textsTo(t, t.secretary.id)).toHaveLength(sent);
+    expect(activity(t, t.secretary.id).some(x => x.includes("같은 글을 한 번 다시 넣었습니다"))).toBe(false);
+    const errors = messages(t).filter(m => m.textCode === "chat.member_error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.body).toContain("UNAUTHENTICATED");
+    expect(messages(t).some(m => m.textCode === "chat.secretary_turn_failed")).toBe(false);
+    expect(t.store.listPending(t.secretary.id).filter(d => d.refId === said.id)).toHaveLength(0);
   }, SLOW);
 });
 
@@ -556,11 +852,11 @@ describe("모드가 꺼진 프로젝트는 그대로", () => {
     expect(envelope).not.toContain(BOARD_DIGEST_HEAD);
     expect(envelope).not.toContain(HANDOVER_HEAD);
     expect(envelope.startsWith("[대표]")).toBe(true);
-    endWith(t, t.pm.id, "  오늘은 결제 붙이기예요. #msg_abcdefgh12 ");
+    endWith(t, t.pm.id, "  오늘은 결제 붙이기예요. #msg_abcdefgh1234 ");
     await until(() => messages(t).some(m => m.memberId === t.pm.id && m.kind === "답변"), "총괄 답");
     const answer = messages(t).find(m => m.memberId === t.pm.id && m.kind === "답변")!;
     // 예전 그대로: 공백·번호를 손대지 않고 replyTo 도 없다.
-    expect(answer.body).toBe("  오늘은 결제 붙이기예요. #msg_abcdefgh12 ");
+    expect(answer.body).toBe("  오늘은 결제 붙이기예요. #msg_abcdefgh1234 ");
     expect(answer.replyTo).toBeUndefined();
     const again = await t.orch.sendUserMessage(t.project.id, { text: "고마워" });
     // 모드가 꺼진 총괄은 예전처럼 끝 글 답 뒤에도 보고 보완을 받는다(그 턴을 끝내 가며 기다린다).

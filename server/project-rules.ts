@@ -43,6 +43,11 @@ export type RuleEntryKind = "rule" | "decision";
  * 이 값으로 가른다(superseded_by 가 없고 removed_by 가 이것).
  */
 export const REQUEST_CLOSED_BY = "요청 끝남";
+
+/** 검토 뒤(flows-4): 대신하는 결정이 물려받을 요청 묶음(앞 기록이 요청에 묶인 한 번짜리 결정일 때만). */
+function inheritedRequest(replaced: Pick<ProjectRule, "kind" | "requestId"> | null): string | null {
+  return replaced?.kind === "decision" && replaced.requestId ? replaced.requestId : null;
+}
 /** 0.3.1(R3): GET …/rules?history=1 이 싣는 지난 기록 수의 한도(최근에 끝난 것부터). 넘는 것은 내보내기에 남는다. */
 export const PAST_RULES_MAX = 200;
 
@@ -169,9 +174,11 @@ export class ProjectRuleBook {
     const same = live.find((rule) => rule !== replaced && sameText(rule.text, text));
     if (same) throw new ApiError(409, `같은 상시 규칙이 이미 있습니다 #${same.id}: ${same.text}`, "rule_duplicate");
     if (live.length - (replaced ? 1 : 0) >= MAX_PROJECT_RULES) throw new ApiError(409, `상시 규칙은 프로젝트마다 ${MAX_PROJECT_RULES}개까지입니다. rule(list)로 보고 낡은 규칙을 먼저 빼세요`, "rule_limit");
+    // 검토 뒤(flows-4): 요청에 묶인 한 번짜리 결정을 대신하는 결정은 그 묶음을 물려받는다(따로 주지 않았을 때). 안 그러면 요청이 끝나도 지침에 남는다.
+    const requestId = decision?.requestId ?? (decision?.kind === "decision" ? inheritedRequest(replaced) : null);
     const rule: ProjectRule = { id: newId("r_"), projectId: input.projectId, text, quote: clipQuote(input.quote), sourceId: input.source.id, sourceAt: input.source.at ?? null, addedBy: input.addedBy, createdAt: nowIso(),
       kind: decision?.kind ?? null, reason: decision?.reason?.trim() ? normalizeSpace(decision.reason) : null, supersedes: replaced?.id ?? null, supersededBy: null, addedById: decision?.addedById ?? null,
-      requestId: decision?.requestId ?? null, ownerWritten: false };
+      requestId, ownerWritten: false };
     if (!decision) {
       this.db.query("INSERT INTO project_rules (id, project_id, text, quote, source_id, source_at, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(rule.id, rule.projectId, rule.text, rule.quote, rule.sourceId, rule.sourceAt, rule.addedBy, rule.createdAt);
@@ -185,7 +192,21 @@ export class ProjectRuleBook {
       this.db.query("UPDATE project_rules SET removed_at = ?, removed_by = ?, remove_quote = ?, superseded_by = ? WHERE id = ?")
         .run(rule.createdAt, input.addedBy, rule.quote, rule.id, replaced.id);
     }
+    this.retireIfRequestClosed(rule);
     return rule;
+  }
+
+  /**
+   * 검토 뒤(flows-4): 물려받은(또는 준) 요청이 이미 끝났으면(done·dropped) 새 결정도 바로 '지난 결정'으로 내린다(retireForRequest 와 같은 표시).
+   * 요청 표가 없거나 그 요청을 찾지 못하면 그대로 둔다.
+   */
+  private retireIfRequestClosed(rule: ProjectRule): void {
+    if (!rule.requestId || rule.kind !== "decision" || !this.hasRecordColumns()) return;
+    let stage: string | null = null;
+    try { stage = this.db.query<{ stage: string }, [string, string]>("SELECT stage FROM owner_requests WHERE id = ? AND project_id = ?").get(rule.requestId, rule.projectId)?.stage ?? null; }
+    catch { return; }
+    if (stage !== "done" && stage !== "dropped") return;
+    this.db.query("UPDATE project_rules SET removed_at = ?, removed_by = ?, remove_quote = NULL WHERE id = ? AND removed_at IS NULL").run(rule.createdAt, REQUEST_CLOSED_BY, rule.id);
   }
 
   /**
@@ -209,13 +230,18 @@ export class ProjectRuleBook {
     const same = live.find((rule) => rule !== replaced && sameText(rule.text, text));
     if (same) throw new ApiError(409, `같은 기록이 이미 있습니다 #${same.id}: ${same.text}`, "rule_duplicate");
     if (live.length - (replaced ? 1 : 0) >= MAX_PROJECT_RULES) throw new ApiError(409, `결정 기록은 프로젝트마다 ${MAX_PROJECT_RULES}개까지입니다. 고치기로 대신하거나 하나를 빼세요`, "rule_limit");
+    // 검토 뒤(flows-4): 앱에서 요청에 묶인 한 번짜리 결정을 고치면(대신하기, 종류 decision 그대로) 그 묶음을 물려받는다. 안 그러면 묶임이 풀려 요청이 끝나도
+    // PM·팀장 지침의 결정 기록에 남는다(T13). 상시 규칙으로 바꾸면 묶지 않는다(대표가 앞으로도 지킬 것으로 정했다).
+    const requestId = kind === "decision" ? inheritedRequest(replaced) : null;
     const rule: ProjectRule = { id: newId("r_"), projectId: input.projectId, text, quote: clipQuote(text), sourceId: null, sourceAt: null, addedBy: input.by, createdAt: nowIso(),
-      kind, reason, supersedes: replaced?.id ?? null, supersededBy: null, addedById: null, requestId: null, ownerWritten: true };
+      kind, reason, supersedes: replaced?.id ?? null, supersededBy: null, addedById: null, requestId, ownerWritten: true };
     this.db.query("INSERT INTO project_rules (id, project_id, text, quote, source_id, source_at, added_by, created_at, entry_kind, reason, supersedes, added_by_id, added_via) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, NULL, 'owner_app')")
       .run(rule.id, rule.projectId, rule.text, rule.quote, rule.addedBy, rule.createdAt, rule.kind, rule.reason, rule.supersedes);
+    if (rule.requestId) this.db.query("UPDATE project_rules SET request_id = ? WHERE id = ?").run(rule.requestId, rule.id);
     if (replaced) {
       this.db.query("UPDATE project_rules SET removed_at = ?, removed_by = ?, remove_quote = NULL, superseded_by = ? WHERE id = ?").run(rule.createdAt, input.by, rule.id, replaced.id);
     }
+    this.retireIfRequestClosed(rule);
     return { rule, replaced: replaced ? { ...replaced, supersededBy: rule.id } : null };
   }
 

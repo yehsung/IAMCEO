@@ -1679,7 +1679,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (!delivery || !member || member.projectId !== message.projectId) return null;
       const facts: ReplyFacts = { memberId: member.id, delivery,
         member: { status: member.status, blockedReason: member.blockedReason ?? null, fenceCode: member.fenceCode, observationError: member.statusObservation?.error?.code ?? null } };
-      if (delivery.status === "queued" || delivery.status === "held" || delivery.status === "delivering") return judgeReply({ ...facts, wait: this.deliveryWait(delivery) });
+      if (delivery.status === "queued" || delivery.status === "held" || delivery.status === "delivering") {
+        // 0.3.1(C2, 검토 engine-5): 비서가 이어 온 대표 글을 모으는 중이면 답 상태에 retry_wait 사유를 싣지 않는다('다시 보내는 중'으로 보이지 않게).
+        return judgeReply({ ...facts, wait: this.deliveryWait(delivery), gathering: delivery.status === "queued" && this.pumpVerdict(member.id)?.code === "gathering" });
+      }
       if (delivery.status !== "delivered") return null;
       const run = this.replyRun(delivery.id);
       const start = run?.createdAt ?? delivery.deliveredAt ?? delivery.createdAt;

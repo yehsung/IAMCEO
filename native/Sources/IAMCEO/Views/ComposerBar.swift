@@ -174,9 +174,19 @@ struct ComposerBar: View {
 
     /// Web placeholders: the receiving project (0.2.7 D5-10) and who gets it. Drawn by `ComposerPlaceholderText`.
     private var placeholder: (project: String?, text: String) {
+        Self.placeholder(missingTarget: missingTarget, hq: store.state?.project.isHq == true, secretaryThread: store.isSecretaryThread(target),
+                         recipientName: recipient?.name, namesLead: namesLead, leadName: leadName, projectName: projectName)
+    }
+
+    /// 안내 글 규칙(화면 없이 시험한다).
+    /// 0.3.1: 비서 모드의 비서 칸은 받는 이가 비서다. '지시나 질문'은 받는 이를 말하지 않고(iPhone 은 받는 이 칩도 없다) 실행자에게
+    /// 하는 말투라, 비서와 나누는 대화로 쓴다(검토 app-ui-8). 팀장을 고른 칸·팀 소식 칸·모드 꺼진 프로젝트는 그대로다.
+    static func placeholder(missingTarget: Bool, hq: Bool, secretaryThread: Bool, recipientName: String?, namesLead: Bool, leadName: String,
+                            projectName: String?) -> (project: String?, text: String) {
         if missingTarget { return (nil, String(localized: "명부에 없는 대상에게는 보낼 수 없습니다")) }
-        if store.state?.project.isHq == true { return (nil, String(localized: "본사 AI에게 — 새 프로젝트 만들기 등")) }
-        let base = recipient.map { String(localized: "\($0.name)에게 직접 지시") }
+        if hq { return (nil, String(localized: "본사 AI에게 — 새 프로젝트 만들기 등")) }
+        if secretaryThread { return (projectName, String(localized: "비서에게 말하기")) }
+        let base = recipientName.map { String(localized: "\($0)에게 직접 지시") }
             ?? (namesLead ? String(localized: "\(leadName)에게 지시나 질문") : String(localized: "지시나 질문"))
         return (projectName, base)
     }

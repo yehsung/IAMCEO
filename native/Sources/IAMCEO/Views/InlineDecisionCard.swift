@@ -13,7 +13,8 @@ import SwiftUI
 enum InlineDecisionText {
     static var openInInbox: String { String(localized: "결재함에서 보기") }
     static var answerWithMemo: String { String(localized: "메모로 답하기") }
-    static var irreversible: String { String(localized: "되돌리기 어려운 결정일 수 있어요. 고른 뒤 한 번 더 확인해요.") }
+    /// 경고 한 줄. 모든 카드가 고른 뒤 확인 막대를 한 번 더 누르므로, 위험한 결재만 다르게 다룬다고 읽히는 말('고른 뒤 한 번 더 확인해요')은 쓰지 않는다.
+    static var irreversible: String { String(localized: "되돌리기 어려운 결정일 수 있어요.") }
     static var byOwnerWords: String { String(localized: "대표님 말로 답함") }
     static var changedByOwner: String { String(localized: "대표님이 답을 바꿈") }
     static var answerDifferently: String { String(localized: "다르게 답하기") }
@@ -27,7 +28,8 @@ enum InlineDecisionText {
     }
     /// 다르게 답하기 단추 옆의 결과 문장.
     static func reanswerConsequence(_ decision: Decision, who: String) -> String {
-        decision.status == "delivered" ? String(localized: "\(who)에게 바뀐 답을 전하고 앞 답으로 한 일은 되돌리게 합니다")
+        // 서버가 물은 이에게 보내는 글(ANSWER_CHANGE_TAIL)과 같은 약속만 한다: 되돌리기가 아니라 새 답에 맞게 바로잡기, 이미 나간 것은 보고.
+        decision.status == "delivered" ? String(localized: "\(who)에게 바뀐 답을 전하고, 앞 답으로 한 일은 새 답에 맞게 바로잡게 합니다(이미 나간 배포·발송은 보고합니다)")
                                        : String(localized: "아직 \(who)에게 들어가기 전이라 새 답만 전합니다")
     }
     /// 남은 시간(도움말).
@@ -37,6 +39,8 @@ enum InlineDecisionText {
         return hours >= 1 ? String(localized: "\(hours)시간 안에 바꿀 수 있습니다") : String(localized: "곧 바꿀 수 없게 됩니다")
     }
     static var reanswerTitle: String { String(localized: "다르게 답하기") }
+    /// 답 시트 머리의 부제(제목은 본문에 크게 나오므로 머리에는 누가 물었는지만).
+    static func askedBy(_ who: String) -> String { String(localized: "\(who)\(particleIGa(who)) 물은 결재") }
     static var answerTitle: String { String(localized: "결재 답하기") }
     static func secretaryAnswer(_ label: String) -> String { String(localized: "비서가 전한 답: '\(label)'") }
     static func ownerQuote(_ quote: String) -> String { String(localized: "근거로 든 대표님 말: '\(quote)'") }
@@ -45,14 +49,81 @@ enum InlineDecisionText {
     static var changedElsewhere: String { String(localized: "다른 곳에서 답이 먼저 바뀌었습니다. 결재함에서 지금 답을 확인해 주세요.") }
 }
 
-/// 되돌리기 어려운 결재(배포·삭제·외부 공개·결제 등)인지. 서버에 따로 표지가 없어 제목·배경·선택지 글의 낱말로 본다(넉넉히 경고한다).
+/// 되돌리기 어려운 결재(배포·삭제·외부 공개·발송 등)인지. 서버에 따로 표지가 없어 글로 본다(서버가 표지를 주면 그것을 따르게 바꾼다).
+/// 낱말 조각으로 짐작하면 '라이브러리'·'비공개'·'결제 화면'·'push notification' 같은 평범한 결재에도 경고가 붙고, 그러면 진짜 위험한
+/// 결재의 경고까지 지나치게 된다(0.3.1 검토). 그래서 좁게 본다.
+/// - 분명한 표현('되돌릴 수 없'·'되돌리기 어렵'·irreversible·can't be undone 등): 제목·배경·선택지 어디든. 배경에서 찾았으면 카드가
+///   배경을 그리지 않으므로 그 문장을 근거로 경고 옆에 보인다.
+/// - 한국어 동작 낱말: 어간 + 하다 꼴('배포할까요'·'삭제하기'·'푸시해')은 제목·선택지에서, 어간만 쓴 꼴은 선택지의 끝 낱말('지금 배포')일
+///   때만(배포·삭제·발송·출시. '카드 결제'·'앱 푸시'·'전체 공개'처럼 고르는 말이 되는 것은 뺀다).
+/// - 영어 동작 낱말: 제목·선택지의 첫 낱말(명령형 'Deploy now')이고 바로 뒤가 명사 묶음('Push notifications'·'Release notes')이 아닐 때.
 enum DecisionRisk {
-    /// '|' 로 나눈 낱말(소문자로 견준다).
-    static let words = "배포|라이브|삭제|지우|푸시|결제|외부 공개|공개|발송|출시|되돌릴 수 없|되돌리기 어렵|deploy|delete|push|publish|release|payment|go live|irreversible"
-        .split(separator: "|").map(String.init)
-    static func irreversible(_ decision: Decision) -> Bool {
-        let text = ([decision.title, decision.detail] + decision.options.map(\.label)).joined(separator: " ").lowercased()
-        return words.contains { text.contains($0) }
+    /// 판정 결과. evidence 는 배경(detail)에서 찾은 근거 문장(제목·선택지에서 찾았으면 화면에 이미 보이므로 nil).
+    struct Finding: Equatable { var evidence: String? }
+
+    /// 되돌릴 수 없다고 분명히 적은 말(소문자로 견준다). 낱말 목록은 '|' 로 나눈 한 줄(판정용, 화면 문구 아님).
+    static let phrases = list("되돌릴 수 없|되돌리기 어렵|되돌리기 힘") + ["irreversible", "can't be undone", "cannot be undone",
+                          "can not be undone", "hard to undo", "hard to take back", "can't take back", "cannot take back"]
+    /// 한국어 동작 어간. 뒤에 하다 꼴(verbEndings)이 붙은 낱말일 때만 동작으로 본다.
+    static let koreanStems = list("배포|삭제|푸시|발송|출시|결제|공개")
+    static let verbEndings = list("하기|해|해요|해줘|해도|해야|해서|합니다|합시다|할게요|할까요|할지|하자|하고|한다|하면")
+    /// '지우다'의 꼴(어간이 바뀌어 따로 둔다).
+    static let eraseForms = list("지우기|지워|지워요|지워줘|지울까요|지울게요|지우자|지우고|지웁니다")
+    /// 선택지 끝에 어간만 와도 동작으로 보는 것('지금 배포'·'바로 삭제').
+    static let bareStems = list("배포|삭제|발송|출시")
+    /// 영어 동작(첫 낱말)과, 바로 뒤에 오면 명사 묶음으로 보는 낱말.
+    static let englishVerbs = ["deploy", "delete", "push", "publish", "release", "ship"]
+    static let nounFollowers = ["notification", "notifications", "note", "notes", "alert", "alerts", "date", "dates", "schedule", "plan",
+                                "checklist", "button", "copy", "candidate"]
+    private static func list(_ words: String) -> [String] { words.split(separator: "|").map(String.init) }
+
+    static func irreversible(_ decision: Decision) -> Bool { assess(decision) != nil }
+
+    static func assess(_ decision: Decision) -> Finding? {
+        let labels = decision.options.map(\.label)
+        // 1) 분명한 표현: 제목·선택지면 근거 없이, 배경이면 그 문장을 근거로.
+        if ([decision.title] + labels).contains(where: statesIrreversible) { return Finding(evidence: nil) }
+        if let sentence = sentences(decision.detail).first(where: statesIrreversible) { return Finding(evidence: sentence) }
+        // 2) 동작 낱말.
+        if hasAction(decision.title, optionLabel: false) || labels.contains(where: { hasAction($0, optionLabel: true) }) {
+            return Finding(evidence: nil)
+        }
+        return nil
+    }
+
+    static func statesIrreversible(_ text: String) -> Bool {
+        let lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        return phrases.contains { lower.contains($0) }
+    }
+
+    /// 글 하나에 되돌리기 어려운 동작 낱말이 있는가. optionLabel 이면 끝 낱말의 어간만 꼴도 본다.
+    static func hasAction(_ text: String, optionLabel: Bool) -> Bool {
+        let words = text.lowercased().split { $0.isWhitespace }.map { $0.trimmingCharacters(in: .punctuationCharacters.union(.symbols)) }
+            .filter { !$0.isEmpty }
+        guard !words.isEmpty else { return false }
+        for word in words {
+            if eraseForms.contains(word) { return true }
+            for stem in koreanStems where word.hasPrefix(stem) && verbEndings.contains(String(word.dropFirst(stem.count))) { return true }
+        }
+        if optionLabel, let last = words.last, bareStems.contains(last) { return true }
+        if words.count >= 2, words[0] == "go", words[1] == "live" { return true }
+        if englishVerbs.contains(words[0]) { return words.count < 2 || !nounFollowers.contains(words[1]) }
+        return false
+    }
+
+    /// 배경 글을 문장으로 나눈다(마침표·물음표·느낌표·줄바꿈). 근거로 보일 한 줄은 140자에서 자른다.
+    static func sentences(_ text: String) -> [String] {
+        var out: [String] = [], current = ""
+        for character in text {
+            if character.isNewline {
+                out.append(current); current = ""
+                continue
+            }
+            current.append(character)
+            if ".!?。".contains(character) { out.append(current); current = "" }
+        }
+        out.append(current)
+        return out.map { plainOneLine($0) }.filter { !$0.isEmpty }.map { $0.count > 140 ? String($0.prefix(139)) + "…" : $0 }
     }
 }
 
@@ -150,11 +221,21 @@ struct InlineDecisionCard: View {
                 .lineSpacing(CELeading.spacing(14.5, 1.4))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            if DecisionRisk.irreversible(decision) {
-                Label(InlineDecisionText.irreversible, systemImage: "exclamationmark.triangle")
-                    .font(CEFont.secondary).foregroundStyle(CE.attention).lineSpacing(CELeading.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutProbe("decision.inline.warning")
+            if let risk = DecisionRisk.assess(decision) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(InlineDecisionText.irreversible, systemImage: "exclamationmark.triangle")
+                        .font(CEFont.secondary).foregroundStyle(CE.attention).lineSpacing(CELeading.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // 배경 문장에서 찾은 근거(카드는 배경을 그리지 않아, 없으면 까닭 없는 경고로 보인다).
+                    if let evidence = risk.evidence {
+                        Text(verbatim: "“\(evidence)”")
+                            .font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .layoutProbe("decision.inline.warning.evidence")
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .layoutProbe("decision.inline.warning")
             }
             if !decision.options.isEmpty { options }
             if let picked { confirm(picked) }
@@ -350,7 +431,8 @@ struct DecisionAnswerSheet: View {
     }
 
     var body: some View {
-        CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: decision.title,
+        // 제목은 본문에 크게 나오므로 머리 부제에는 누가 물었는지만 둔다(제목이 두 번 나오지 않게).
+        CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: InlineDecisionText.askedBy(who),
                 icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600) {
             VStack(alignment: .leading, spacing: 12) {
                 if reanswer { reanswerNotice }

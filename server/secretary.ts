@@ -44,29 +44,40 @@ export function pmLabelRef(ref: ServerTextRef, pmName: string, depth = 0): Serve
 }
 
 /**
- * 0.3.1(C5, ux-design R6): 대표에게 가는 비서 글(post·request.reply·턴 끝 답 글)의 내부 번호. '#' 가 붙거나 안 붙은 msg_·rq_·d_·dl_·r_·f_ 와 8자 이상.
- * 앞뒤가 다른 낱말·경로에 붙은 것(build_d_…, files/f_…)은 아니다.
+ * 0.3.1(C5, ux-design R6): 대표에게 가는 비서 글(post·request.reply·턴 끝 답 글)의 내부 번호. '#' 가 붙거나 안 붙은 msg_·rq_·d_·dl_·r_·f_ 와 정확히 12자
+ * (newId: 9바이트 base64url, '-'·'_' 는 x). 12자가 모두 소문자인 것은 낱말이다(d_installation 등, 무작위 번호가 그럴 확률은 10만분의 2): 대문자나 숫자가 하나는 있어야 한다.
+ * 앞뒤가 다른 낱말·경로에 붙은 것(build_d_…, files/f_…)은 아니다. 검토 뒤(flows-5): 예전에는 8자 이상이면 잡아 `msg_template`·`rq_handlers`·`dl_firmware` 같은
+ * 코드 이름까지 지웠다.
  */
-const INTERNAL_ID = /(?<![A-Za-z0-9_/])#?(?:msg|rq|d|dl|r|f)_[A-Za-z0-9]{8,}(?![A-Za-z0-9_])/g;
+const INTERNAL_ID = /(?<![A-Za-z0-9_/])#?(?:msg|rq|d|dl|r|f)_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{12}(?![A-Za-z0-9_])/g;
+/** 지우지 않는 자리: 백틱 코드(`…`)와 URL(scheme:// 부터 빈칸 전까지). 그 안의 번호 모양은 코드·주소의 일부다(?tab=d_…, #r_…). */
+const PROTECTED = /`[^`\n]*`|\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>"`]+/g;
+/** 지우지 않는 자리를 잠시 바꿔 두는 표(사용자 영역 글자 + 번호). 정리 정규식(빈칸·구두점)에 걸리지 않는다. */
+const MASK = /\uE000(\d+)\uE001/g;
 /** 괄호 하나(안에 괄호가 없다). 안에 내부 번호만 있으면(구두점·'결재' 같은 꼬리표만 남으면) 괄호째 지운다. */
 const PARENS = /\s*[(（]([^()（）\n]*)[)）]/g;
 /** 번호를 지우고 괄호 안에 남아도 뜻이 없는 것: 빈칸·구두점·번호 꼬리표 낱말. */
 const EMPTY_PARENS = /^[\s,.·:;/#\-–—]*(?:(?:요청|결재|전달|기록|자료|글|메시지|번호|id|ID)[\s,.·:;/#\-–—]*)*$/;
+/** 줄머리 글머리표(원래 있던 것은 남긴다. 번호를 지운 자리에서 생긴 쉼표·가운뎃점만 지운다). */
+const BULLET = /^[·•][ \t]*/;
 
 /**
  * 대표에게 가는 비서 글에서 내부 번호를 지운다(거절하면 모델 호출이 하나 더 들어 느려지므로 지우는 쪽을 고른다, ux-design R6).
- * 괄호 안에 번호만 있으면 괄호째, 그 밖은 번호만 지우고 남은 빈칸·구두점 앞 빈칸을 정리한다. 줄바꿈·마크다운 모양은 그대로 둔다.
+ * 괄호 안에 번호만 있으면 괄호째, 그 밖은 번호만 지우고 남은 빈칸·구두점 앞 빈칸을 정리한다. 줄바꿈·마크다운 모양·백틱 코드·URL·줄머리 글머리표는 그대로 둔다.
  * 지운 번호 수를 함께 돌려준다(비서 활동 줄에 남겨 지침 개선에 쓴다).
  */
 export function stripInternalIds(text: string): { text: string; removed: number } {
-  const removed = text.match(INTERNAL_ID)?.length ?? 0;
+  const kept: string[] = [];
+  const masked = text.replace(/[\uE000\uE001]/g, "").replace(PROTECTED, span => { kept.push(span); return `\uE000${kept.length - 1}\uE001`; });
+  const removed = masked.match(INTERNAL_ID)?.length ?? 0;
   if (!removed) return { text, removed: 0 };
   const has = (value: string) => value.search(INTERNAL_ID) >= 0;
   // 번호가 든 줄만 고친다(다른 줄의 빈칸·구두점은 손대지 않는다).
-  const out = text.split("\n").map(line => {
+  const out = masked.split("\n").map(line => {
     if (!has(line)) return line;
     const indent = line.match(/^[ \t]*/)![0];
-    const body = line.slice(indent.length)
+    const bullet = BULLET.exec(line.slice(indent.length))?.[0] ?? "";
+    const body = line.slice(indent.length + bullet.length)
       .replace(PARENS, (whole, inner: string) => {
         if (!has(inner)) return whole;
         const rest = inner.replace(INTERNAL_ID, "");
@@ -81,12 +92,12 @@ export function stripInternalIds(text: string): { text: string; removed: number 
       .replace(/[ \t]{2,}/g, " ")
       // 구두점 앞 빈칸
       .replace(/[ \t]+([.,!?:;)·])/g, "$1")
-      // 줄 앞뒤에 남은 쉼표·가운뎃점
+      // 줄 앞뒤에 남은 쉼표·가운뎃점(번호를 지운 자리에서 생긴 것. 원래 글머리표는 위에서 떼어 두었다)
       .replace(/^[ \t]*[,·][ \t]*/, "")
       .replace(/[ \t]*[,·][ \t]*$/, "")
       .trim();
-    return body ? indent + body : "";
-  }).join("\n");
+    return body ? indent + bullet + body : "";
+  }).join("\n").replace(MASK, (_whole, index: string) => kept[Number(index)] ?? "");
   return { text: out, removed };
 }
 

@@ -14,14 +14,15 @@ import { sinceText } from "./delivery-text.ts";
 import { josa } from "./roles.ts";
 import { withRo } from "./api-outage.ts";
 import { ApiError, type FileChainResult } from "./store.ts";
-import { oneLineProblem } from "./text.ts";
+import { foldTitleLines, oneLineProblem } from "./text.ts";
 import { canonicalPath as realOrSelf, isInside, isSecretPath, rejectHardLink, SECRET_DIRS } from "./secret-paths.ts";
 import { textRef } from "../shared/server-text.ts";
 import { changeProjectRule, listProjectRules, RULE_REASON_MAX, RULE_TEXT_MAX } from "./project-rules.ts";
 import { isPm } from "./secretary.ts";
 import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree-merge.ts";
 import { checkAssignRequest } from "./flows/secretary.ts";
-import { elapsedText, noteTurnMemory, recentClosedRequests, STAGE_TEXT } from "./secretary-conversation.ts";
+import { repoFactsLine } from "./repo-facts.ts";
+import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./secretary-conversation.ts";
 
 /**
  * 0.3.1(C3·재실측 문제 11): 비서가 post·request.reply 로 대표에게 말한 뒤의 도구 결과. 글 없이 끝내라고 하면 agy 가 빈 출력 오류로 모델을 다시 불렀다.
@@ -48,6 +49,15 @@ const text = z.string().trim().min(1);
 const oneLine = (max: number) =>
   text.superRefine((value, ctx) => {
     const problem = oneLineProblem(value, max);
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
+  });
+/**
+ * 0.3.1(3차 실측 사소): 비서 post 의 title. 줄바꿈은 거절하지 않고 처리에서 편다(foldTitleLines: 목록이면 본문으로, 아니면 빈칸으로). 편 뒤의 한 줄을 검사한다.
+ * JSON 스키마는 oneLine 과 같다(검사만 다르다).
+ */
+const foldedLine = (max: number) =>
+  text.superRefine((value, ctx) => {
+    const problem = oneLineProblem(foldTitleLines(value).title, max);
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   });
 const oneLineOpt = (max: number) =>
@@ -856,6 +866,8 @@ const TOOLS: Record<ToolName, Tool<any>> = {
           halt?.continuing.length ? `다른 일과 함께 하던 ${halt.continuing.join(", ")}에게 이 일만 그만두라고 전했습니다` : null,
           halt?.withdrawn ? `안 나간 지시 ${halt.withdrawn}건을 거뒀습니다` : null,
           halt?.closedDecisions ? `그 일로 열린 결재 ${halt.closedDecisions}건을 닫았습니다` : null,
+          // 검토 r4-3: 작업본 반영 전에 취소했다. 대표에게는 서버가 '이미 만든 것은 본판에 넣지 않게 전했어요'로 남겼다(reply 를 줬을 때).
+          halt?.unmerged?.length ? `${halt.unmerged.join(", ")}의 작업본에 만든 것은 본판에 넣지 않게 PM 에게 전했습니다${replyMessageId ? "(대표에게도 서버가 그렇게 남겼습니다)" : ""}` : null,
         ].filter(Boolean);
         const pmNote = deliveryId ? "PM 에게 알렸습니다" : "받을 PM 이 없어 알리지는 못했습니다";
         if (halt?.stopping.length || halt?.continuing.length) return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote} · ${did.join(" · ")}. ${answer(!!replyMessageId, "멈춘 것은 아직 확인 전이니 대표에게는 '멈추라고 전했어요'처럼 짧게 답하세요")}. 멈추고 정리한 결과는 [소식]으로 옵니다`);
@@ -863,15 +875,15 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       }
       if (a.action === "amend") {
         const { request, created, replyMessageId, notice } = await orch.amendOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
-        if (!created) return reply(`요청 #${request.id} 에 이미 실린 대표 글입니다(지금 단계: ${STAGE_TEXT[request.stage]}). 다시 보내지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 전해져 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
+        if (!created) return reply(`요청 #${request.id} 에 이미 실린 대표 글입니다(지금 단계: ${stageText(orch.store, request)}). 다시 보내지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 전해져 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.3.1(재실측 문제 5): 끝난 지 얼마 안 된 요청을 다시 열어 덧붙였으면 그 말(notice)도 싣는다.
-        return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${STAGE_TEXT[request.stage]}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
+        return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${stageText(orch.store, request)}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
       }
       const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
-      if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${STAGE_TEXT[request.stage]}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
+      if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${stageText(orch.store, request)}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
       // 0.3.1(C5): 대표에게 PM 의 저장된 이름('X 총괄')을 옮기지 않게 'PM' 이라고만 한다.
       // 0.3.1(재실측 문제 13): 되물음으로 끝난 앞 글을 근거에서 뺐으면 그 말(notice)도 싣는다.
-      return reply(`요청 #${request.id} 를 PM에게 넘겼습니다(${STAGE_TEXT[request.stage]}). ${answer(!!replyMessageId, "기다리지 말고 대표에게 맡겼다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
+      return reply(`요청 #${request.id} 를 PM에게 넘겼습니다(${stageText(orch.store, request)}). ${answer(!!replyMessageId, "기다리지 말고 대표에게 맡겼다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
     },
   ),
 
@@ -915,15 +927,15 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     async (orch, member, a) => {
       const { message, request, alreadyClosed } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null });
       // 이미 끝난 요청에 되풀이로 왔다: 서버는 아무것도 남기지 않았다(같은 알림이 비서·대표에게 두 번 가지 않게).
-      if (alreadyClosed) return reply(`요청 #${request?.id ?? a.request_id} 는 이미 끝난 요청입니다(${request ? STAGE_TEXT[request.stage] : "끝남"}). 앞서 남긴 알림 #${message.id} 이 있어 다시 남기지 않았습니다. 새 소식이면 request_id 없이 남기세요`);
-      return reply(`비서에게 알렸습니다 #${message.id}${request ? ` · 요청 #${request.id}: ${STAGE_TEXT[request.stage]}` : ""}. 대표에게 따로 post 하지 마세요`);
+      if (alreadyClosed) return reply(`요청 #${request?.id ?? a.request_id} 는 이미 끝난 요청입니다(${request ? stageText(orch.store, request) : "끝남"}). 앞서 남긴 알림 #${message.id} 이 있어 다시 남기지 않았습니다. 새 소식이면 request_id 없이 남기세요`);
+      return reply(`비서에게 알렸습니다 #${message.id}${request ? ` · 요청 #${request.id}: ${stageText(orch.store, request)}` : ""}. 대표에게 따로 post 하지 마세요`);
     },
   ),
 };
 
 // ---- 0.3.0 비서 모드: 같은 이름 도구의 비서·PM 판(.pumasi/secretary/SPEC-0.3.0.md S8·S9) ----
 
-// 요청 단계의 일상어(STAGE_TEXT)·걸린 시간(elapsedText)은 server/secretary-conversation.ts 에 있다(판 요약과 같은 글).
+// 요청 단계의 일상어(stageText: STAGE_TEXT, 작업본 반영 전이면 STAGE_UNMERGED_TEXT)·걸린 시간(elapsedText)은 server/secretary-conversation.ts 에 있다(판 요약과 같은 글).
 /** requests 도구가 싣는 끝난 요청 수(최근 것부터). */
 const REQUESTS_CLOSED_MAX = 10;
 /** 비서 board 에 싣는 최근 팀 소식 수. */
@@ -936,7 +948,7 @@ function requestView(orch: ToolHost, r: OwnerRequest, now: number, detail = fals
   // 0.3.1(C5): 비서·PM 이 대표에게 옮기는 이름이라 PM 은 'PM' 이다(저장된 이름 'X 총괄' 이 아니라).
   const pm = r.pmId && orch.store.getMember(r.pmId) ? "PM" : null;
   return {
-    id: r.id, stage: r.stage, stageText: STAGE_TEXT[r.stage], summary: r.summary,
+    id: r.id, stage: r.stage, stageText: stageText(orch.store, r), summary: r.summary,
     createdAt: r.createdAt, stageAt: r.stageAt, ...(r.closedAt ? { closedAt: r.closedAt } : {}), elapsed: elapsedText(end - Date.parse(r.createdAt)),
     ...(pm ? { pm } : {}),
     members: r.links.map((l) => ({ name: l.memberName ?? l.memberId, delivered: l.delivered, ...(l.reportedKind ? { reported: l.reportedKind } : {}) })),
@@ -989,8 +1001,12 @@ function secretaryBoardView(orch: ToolHost, member: Member) {
   try { recentDone = recentClosedRequests(orch.store, projectId, now).map((r) => requestView(orch, r, now)); } catch { /* 요청 추적판을 쓸 수 없으면 비운다 */ }
   // 0.3.1(C5, 검토 flows-7): 결재의 '물은 이'도 PM 은 'PM'(판 요약 decisionLine·team 목록과 같게. 저장된 이름 'X 총괄' 을 대표에게 옮기지 않게).
   const pmId = orch.store.getConductor(projectId)?.id ?? null;
+  // 3차 실측 N6(흐름 담당이 남긴 맞출 것): 판 요약 둘째 줄과 같은 저장소 한 줄(원격·배포 설정). 배포·푸시 확인에서 board 로 볼 때도 같은 말을 본다.
+  let repo: string | null = null;
+  try { repo = repoFactsLine(orch.store.requireProject(projectId).cwd, now); } catch { /* 폴더를 못 읽으면 싣지 않는다 */ }
   return {
     now: base.now, nowAt: base.nowAt,
+    ...(repo ? { repo } : {}),
     decisions: orch.store.listOpenDecisions(projectId).map((d) => ({
       id: d.id, title: d.title, asked: pmId && d.memberId === pmId ? "PM" : d.who, createdAt: d.createdAt, ...(d.group ? { group: d.group } : {}),
       ...(d.detail ? { detail: clip(d.detail, 300) } : {}),
@@ -1035,7 +1051,7 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
     z.strictObject({
       report_id: text.optional().describe("볼 보고·알림 글 id(msg_…). 볼 때는 이 필드만 준다"),
       kind: z.enum(["완료", "진행", "막힘", "알림"]).optional().describe("보통 진행 · 끝난 일 완료 · 막힌 일 막힘 · 그 밖의 소식 알림"),
-      title: oneLine(300).optional().describe("대표에게 하는 한 줄 말(첫마디)"),
+      title: foldedLine(300).optional().describe("대표에게 하는 한 줄 말(첫마디)"),
       body: z.string().optional().describe("자세한 말(마크다운)"),
       decision_id: z.string().optional().describe("이 말이 다루는 결재 id(d_...)"),
       file_ids: z.array(z.string()).optional().describe("이어 줄 자료 id(f_...)"),
@@ -1047,7 +1063,15 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
       } else if (a.kind === undefined || a.title === undefined) ctx.addIssue({ code: "custom", message: "말하기에는 kind와 title이 필요합니다" });
       if (a.choices && new Set(a.choices.map(c => c.toLowerCase())).size !== a.choices.length) ctx.addIssue({ code: "custom", path: ["choices"], message: "같은 단추를 두 번 쓸 수 없습니다" });
     }),
-    (orch, member, a) => { requireSecretaryMode(orch, member); return runPost(orch, member, a); },
+    (orch, member, a) => {
+      requireSecretaryMode(orch, member);
+      // 0.3.1(3차 실측 사소): title 의 줄바꿈을 편다(목록 줄은 본문 앞으로).
+      if (a.title !== undefined) {
+        const folded = foldTitleLines(a.title);
+        a = { ...a, title: folded.title, ...(folded.moved ? { body: [folded.moved, a.body?.trim()].filter(Boolean).join("\n") } : {}) };
+      }
+      return runPost(orch, member, a);
+    },
   ),
 
   board: tool(

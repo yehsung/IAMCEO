@@ -7,6 +7,7 @@
 import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, OwnerRequestStage } from "../shared/types.ts";
 import { bracketed, clockTime, dayText } from "./delivery-text.ts";
 import { projectRules } from "./project-rules.ts";
+import { repoFactsLine } from "./repo-facts.ts";
 import { clipLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
 import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
 import type { Store } from "./store.ts";
@@ -38,9 +39,18 @@ export const SECRETARY_CHAT = {
    * C3 꼬리 끊기(검토 engine-1): request.reply 로 답한 뒤 모델이 그 요청 id 로 다음 도구(rule decision)를 만드는 왕복을 끊지 않는다.
    * Gemini(agy)는 답(마지막 도구) 뒤 새 모델 호출(PreInvocation 훅)이 시작됐으면 그 호출 뒤 이만큼 기다린다. 모델 호출 신호가 없으면(Claude·Codex, 훅 기록이 없는 agy)
    * 마지막 도구 뒤 이만큼 기다린다. 재실측 문제 11: 8초 → 4초(실측: 답 뒤 이어 부른 도구는 모델 호출 시작 뒤 3.0·3.6·8.7초, 답 뒤 한 번 부르고 끝난 턴은
-   * 답에서 턴 끝까지 중앙 3.5초·열에 아홉 7.3초). post 로 답한 턴에는 이 창을 두지 않는다(Orchestrator.tailCutDue).
+   * 답에서 턴 끝까지 중앙 3.5초·열에 아홉 7.3초). 소식이 기다릴 때 post 로 답한 턴에는 이 창을 두지 않는다. 대표 글이 기다리면 어느 턴에도 두지 않는다(N4).
+   * 기다리는 것이 없으면(tailCutIdle) post 로 답한 턴에도 둔다(검토 r4-2, Orchestrator.tailCutDue).
    */
   tailModelMs: 4_000,
+  /**
+   * 3차 실측 N7: 비서가 post·request.reply 로 대표 글에 답한 턴은 기다리는 글이 없어도 꼬리를 끊는다(agy 는 도구 답 뒤 '네'를 쓰려고 모델을 한 번 더 부른다.
+   * 실측 꼬리 중앙 4.1초·최대 15초, 그동안 앱은 '비서 바쁨'이고 소식이 그 뒤로 밀렸다). 답 뒤 새 모델 호출이 보이면 그 호출 뒤 모델 왕복 창(tailModelMs) 뒤에 끊어
+   * 그 호출이 부를 도구(rule decision·board·확인 post)를 잃지 않는다(검토 r4-2). 결재 카드·소식 post 뒤 대표 글에 아직 답하지 않은 턴(끝 글이 답)과 함께 온 소식을
+   * 아직 다 전하지 않은 턴(검토 r4-1: 남은 소식은 뒤 post·끝 글이 전한다)은 끊지 않는다. Gemini 비서에만 건다(검토 r4-5: Claude·Codex 는 멈출 때마다 중단 기록이
+   * 남고 그 영향을 재지 않았다). false 면 예전처럼 기다리는 글이 있을 때만 끊는다.
+   */
+  tailCutIdle: true,
   /**
    * C3 준비 턴. 재실측 문제 14(12-21): 도구 정의 읽기는 한 번도 없었고, 새 agy 프로세스의 첫 입력 받기(약 6초)가 모드 켬·모델 바꿈·다시 켬 뒤 첫 답을 늦췄다.
    * 띄울 때(기다리는 깨우는 글이 없을 때) 보이지 않는 준비 턴 하나로 그 비용을 미리 치른다(실측: 준비 턴 뒤 첫 대표 글 읽기 2.1초·답 5.7초, 전에는 7.6초·13초.
@@ -94,11 +104,39 @@ export const HANDOVER_HEAD = "[이어받기 · 서버가 붙임]";
  */
 export const PREP_TURN_TEXT = "[시스템] 준비 턴: 대표 말이 아니다. 아무 도구도 부르지 말고 '네' 한 마디로 바로 끝내세요.";
 
-/** 요청 단계의 일상어(비서·PM 이 대표에게 그대로 옮길 수 있게). agent-tools.ts 의 requests·board 와 같은 글이다. */
+/**
+ * 요청 단계의 일상어(비서·PM 이 대표에게 그대로 옮길 수 있게). agent-tools.ts 의 requests·board 와 같은 글이다.
+ * 3차 실측 N1: reported 는 끝난 꼴로('팀장 보고 끝, PM 정리 중'을 모델이 진행 중으로 읽고 끝난 일을 cancel 했다. 지침의 '만들기 끝남'과 같은 말).
+ */
 export const STAGE_TEXT: Record<OwnerRequestStage, string> = {
-  received: "받음", accepted: "PM 접수", assigned: "팀장에게 맡김", in_progress: "진행 중", reported: "팀장 보고 끝, PM 정리 중",
+  received: "받음", accepted: "PM 접수", assigned: "팀장에게 맡김", in_progress: "진행 중", reported: "만들기 끝남(PM 정리 중)",
   done: "끝남", blocked: "막힘", dropped: "취소",
 };
+
+/**
+ * 검토 r4-3: 작업본 팀장이 만든 것이 아직 본판에 들어가지 않은 reported 요청의 단계 글. '만들기 끝남'이라 하지 않는다(지침이 그 말을 끝난 일로 읽고
+ * cancel 대신 되돌릴지 물어, 본판에 넣지 않으면 될 일이 '넣고 되돌리기'가 됐다). 이 단계의 취소는 서버가 받는다(본판에 넣지 않게 PM 에게 전한다).
+ */
+export const STAGE_UNMERGED_TEXT = "만들었고 본판 반영 전(PM 정리 중)";
+
+/**
+ * 검토 r4-3: reported 요청인데, 이 요청에 이어진 작업본 팀장의 작업본이 반영을 기다린다(마지막으로 잰 앞섬이 있고 그 뒤 반영되지 않았다,
+ * flows/worktree-merge.ts mergeWaiting 과 같은 기준). 지시가 지난 반영 뒤에 이어진 것만 본다. git 을 부르지 않는다. 작업본이 없는 프로젝트는 늘 false.
+ */
+export function reportedUnmerged(store: Pick<Store, "getWorktreeForMember">, request: Pick<OwnerRequest, "stage" | "links">): boolean {
+  if (request.stage !== "reported") return false;
+  return request.links.some(link => {
+    const wt = store.getWorktreeForMember(link.memberId);
+    if (!wt || wt.state !== "active" || (wt.lastAhead ?? 0) <= 0) return false;
+    if (wt.mergedAt !== null && (wt.lastCheckedAt ?? 0) <= wt.mergedAt) return false;
+    return Date.parse(link.createdAt) > (wt.mergedAt ?? wt.createdAt);
+  });
+}
+
+/** 요청 단계의 일상어(판 요약·requests·board·request 도구 답). 작업본 반영 전의 reported 만 STAGE_UNMERGED_TEXT. */
+export function stageText(store: Pick<Store, "getWorktreeForMember">, request: Pick<OwnerRequest, "stage" | "links">): string {
+  return reportedUnmerged(store, request) ? STAGE_UNMERGED_TEXT : STAGE_TEXT[request.stage];
+}
 
 /** 걸린 시간 'N시간 M분'(1시간이 안 되면 'M분'). */
 export function elapsedText(ms: number): string {
@@ -156,10 +194,10 @@ function decisionLine(store: Pick<Store, "getConductor">, d: Decision, detailMax
 }
 
 /** 요청 한 줄(요약·단계·담당·경과·막힌 까닭·조건 바뀜). */
-function requestLine(r: OwnerRequest, now: number, amended: boolean = false): DigestLine {
+function requestLine(r: OwnerRequest, now: number, amended: boolean = false, stage: string = STAGE_TEXT[r.stage]): DigestLine {
   const names = [...new Set(r.links.map(l => l.memberName ?? l.memberId))];
   const fixed = [
-    `- ${r.id} ${bracketed(clipLine(r.summary, 80))}`, STAGE_TEXT[r.stage],
+    `- ${r.id} ${bracketed(clipLine(r.summary, 80))}`, stage,
     ...(names.length ? [`담당 ${names.join(", ")}`] : []),
     ...(r.stage === "blocked" && r.closeNote ? [`막힌 까닭 ${bracketed(clipLine(r.closeNote, 120))}`] : []),
     // 0.3.1(재실측 문제 19): 덧붙인 내용을 다음 줄('덧붙임 hh:mm 「…」')에 실으면 여기서는 뺀다.
@@ -179,6 +217,9 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
   // 검토 뒤(talk-12): 날짜·요일도 싣는다('12-21(월) 14:00 기준'). 시각만 있으면 '금요일에는 배포하지 않는다' 같은 기록과 부딪히는지 가릴 수 없었다.
   const head = `${BOARD_DIGEST_HEAD} ${dayText(now)} ${clockTime(now)} 기준`;
   const lines: DigestLine[] = [];
+  // 3차 실측 N6: 저장소 원격·배포 설정을 서버가 아는 만큼 한 줄('저장소: 원격 없음(이 컴퓨터에만 있음) · 배포처: 모름(…)'). 파일만 읽고 폴더마다 캐시(repo-facts.ts).
+  const repo = repoFactsLine(project.cwd, now);
+  if (repo) lines.push({ text: repo, key: repo });
   const decisions = store.listOpenDecisions(projectId);
   if (decisions.length) {
     lines.push({ text: `결재 대기 ${decisions.length}:`, key: `d${decisions.length}` });
@@ -193,7 +234,8 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
     for (const r of requests) {
       // 0.3.1(재실측 문제 19): 대표가 덧붙인 조건이 있으면 요청 줄 아래 '덧붙임 hh:mm 「내용」' 한 줄(비서가 막 덧붙인 조건을 빠뜨리지 않게).
       const amendment = book.lastAmendment(r);
-      lines.push(requestLine(r, now, !!amendment));
+      // 검토 r4-3: 작업본 반영 전의 reported 는 '만들기 끝남'이 아니다(stageText).
+      lines.push(requestLine(r, now, !!amendment, stageText(store, r)));
       if (amendment) { const text = `  덧붙임 ${clockTime(amendment.at)} ${bracketed(clipLine(amendment.text, 100))}`; lines.push({ text, key: text }); }
     }
   }
@@ -384,12 +426,14 @@ export function newsLinks(store: Store, secretary: Pick<Member, "id" | "projectI
  * 모드가 켜진 프로젝트에서는 PM·팀장의 완료·막힘 글이 팀 소식 칸이라 푸시가 없다. 비서가 그 소식을 턴 끝 글로 전해도 늘 '답변'이면 iPhone 완료·막힘 푸시가
  * 사라졌다(0.3.0 은 비서가 post(kind 완료·막힘)로 전해 푸시가 났다). 새 푸시 종류가 아니다(push/events.ts message 가 완료·막힘을 알린다).
  */
-export function newsAnswerKind(store: Store, deliveries: readonly Delivery[]): "완료" | "막힘" | "답변" {
+export function newsAnswerKind(store: Store, deliveries: readonly Delivery[]): "완료" | "막힘" | "알림" | "답변" {
   // 검토 뒤(srv-4): 다시 연 요청의 '끝' 항목은 끝 소식으로 치지 않는다(덧붙인 일은 아직 하는 중이다).
   const items = deliveries.filter(d => d.kind === "news").flatMap(d => newsItems(store, d.id)).filter(item => item.wake && !staleDone(store, item));
   const notifyKind = (item: DigestItem) => item.kind === "owner_notify" && item.refType === "message" && item.refId ? store.getMessage(item.refId)?.kind ?? null : null;
   if (items.some(item => item.kind === "request_blocked" || notifyKind(item) === "막힘")) return "막힘";
   if (items.some(item => item.kind === "request_done" || notifyKind(item) === "완료")) return "완료";
+  // 3차 실측 N8: 대표 글 없이 소식만 받은 턴의 끝 글은 대표 질문의 답이 아니다(PM 의 취소 되돌림 알림이 '답변'으로 남아 대표 질문의 답처럼 보였다). post 의 kind 알림과 같게.
+  if (items.length && !deliveries.some(isOwnerChat)) return "알림";
   return "답변";
 }
 
@@ -425,7 +469,7 @@ export function hasMessageRequestColumn(store: Pick<Store, "db">): boolean {
  * 검토 뒤(srv-4, 재실측 문제 5): 요청 끝(request_done) 항목인데 그 요청이 지금은 끝나 있지 않다(끝난 직후 대표가 덧붙여 서버가 다시 열었다).
  * 이 항목은 낡았다: 비서에게 '끝' 소식으로 전하지 않는다(덧붙인 일은 아직 하는 중이다). 요청 표를 못 읽으면 낡지 않은 것으로 본다.
  */
-function staleDone(store: Pick<Store, "db">, item: DigestItem): boolean {
+export function staleDone(store: Pick<Store, "db">, item: DigestItem): boolean {
   if (item.kind !== "request_done" || !item.requestId) return false;
   try {
     const book = secretaryBook(store);
@@ -441,16 +485,43 @@ function staleDone(store: Pick<Store, "db">, item: DigestItem): boolean {
  */
 export function handledNewsItems(store: Store, secretary: Pick<Member, "id" | "projectId">, deliveryId: string): { keep: DigestItem[]; dropped: DigestItem[] } {
   const items = newsItems(store, deliveryId);
-  const withRequest = hasMessageRequestColumn(store);
-  const handled = (item: DigestItem): boolean => {
-    const decision = itemDecision(store, item);
-    if (decision && store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND decision_id = ? AND at >= ? LIMIT 1").get(secretary.projectId, secretary.id, decision, item.createdAt)) return true;
-    const request = itemRequest(item);
-    return !!request && withRequest && !!store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND request_id = ? AND at >= ? LIMIT 1").get(secretary.projectId, secretary.id, request, item.createdAt);
-  };
   const keep: DigestItem[] = [], dropped: DigestItem[] = [];
-  for (const item of items) (item.wake && (staleDone(store, item) || handled(item)) ? dropped : keep).push(item);
+  for (const item of items) (item.wake && (staleDone(store, item) || itemHandled(store, secretary, item)) ? dropped : keep).push(item);
   return { keep, dropped };
+}
+
+/** 그 소식 항목이 생긴 뒤 비서 글이 그 결재(decision_id)·요청(request_id)을 이어 다뤘다(대표에게 전함). 결재·요청이 없는 항목은 false. */
+function itemHandled(store: Pick<Store, "db" | "getMessage">, secretary: Pick<Member, "id" | "projectId">, item: DigestItem): boolean {
+  const decision = itemDecision(store, item);
+  if (decision && store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND decision_id = ? AND at >= ? LIMIT 1").get(secretary.projectId, secretary.id, decision, item.createdAt)) return true;
+  const request = itemRequest(item);
+  return !!request && hasMessageRequestColumn(store) && !!store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND request_id = ? AND at >= ? LIMIT 1").get(secretary.projectId, secretary.id, request, item.createdAt);
+}
+
+/**
+ * 검토 r4-1(3차 실측 N7 뒤): 이 비서 턴(since 뒤)에 실린 깨우는 소식 항목을 아직 다 전하지 않았다. 꼬리 끊기와 턴 끝 글(talk-8)이 본다.
+ * - 결재·요청 항목은 그 결재·요청을 이은 비서 글이 있으면 전한 것(handledNewsItems 와 같은 기준). 다시 연 요청의 낡은 '끝'은 세지 않는다.
+ * - 잇지 못하는 항목(PM 알림·팀원 멈춤, 요청 끝이 둘 이상이라 서버가 잇지 않은 것)은 이 턴의 잇지 않은 소식 글(post: 제목이 있고 완료·막힘·알림) 수가 그만큼 되어야 다 전한 것이다.
+ *   예전에는 소식 글이 하나라도 있으면 다 전한 것으로 보아, 소식 둘인 턴에서 첫 소식 post 뒤 끊겨 둘째 소식이 사라졌다. 한 글에 여러 소식을 담았으면 덜 전한 것으로 본다
+ *   (끊지 않고 턴이 스스로 끝나기를 기다린다: 예전 동작).
+ * 항목을 못 읽으면(창 표가 없음) 소식 글이 하나라도 있는지로 본다. 표·열을 못 읽으면 false(예전처럼 끝 글을 버린다).
+ */
+export function newsUntold(store: Store, secretary: Pick<Member, "id" | "projectId">, deliveries: readonly Delivery[], since: string): boolean {
+  const news = deliveries.filter(d => d.kind === "news" && d.wake);
+  if (!news.length) return false;
+  const withRequest = hasMessageRequestColumn(store);
+  try {
+    const items = news.flatMap(d => newsItems(store, d.id)).filter(item => item.wake && !staleDone(store, item));
+    if (!items.length) {
+      return !store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL
+        AND (decision_id IS NOT NULL${withRequest ? " OR request_id IS NOT NULL" : ""} OR (title != '' AND kind IN ('완료','막힘','알림'))) LIMIT 1`).get(secretary.projectId, secretary.id, since);
+    }
+    const pending = items.filter(item => !itemHandled(store, secretary, item)).length;
+    if (!pending) return false;
+    const row = store.db.query(`SELECT COUNT(*) AS n FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND channel IS NULL
+      AND decision_id IS NULL${withRequest ? " AND request_id IS NULL" : ""} AND title != '' AND kind IN ('완료','막힘','알림')`).get(secretary.projectId, secretary.id, since) as { n: number } | null;
+    return (row?.n ?? 0) < pending;
+  } catch { return false; }
 }
 
 // ---- 재실측 문제 12: 같은 흐름의 소식 묶기 ----

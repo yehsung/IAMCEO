@@ -35,6 +35,22 @@ export function oneLineProblem(value: string, max: number): string | null {
   return null;
 }
 
+/** 목록 줄의 머리('- 1안…', '• …', '1. …', '2) …', '3안: …'). */
+const LIST_LINE = /^(?:[-*•·]\s*|\d+[.)]\s*|\d+안(?:[\s:(：]|$))/u;
+
+/**
+ * 0.3.1(3차 실측 사소): 비서 post 의 title 에 든 줄바꿈을 편다(helium 이 결재 카드 title 에 '…골라 주세요.\n- 1안(추천): …' 목록을 넣어 거절됐고 소식이 3.1초 늦었다).
+ * 줄바꿈 글자(CR·LF·줄 구분자)와 탭만 다룬다(그 밖의 제어문자는 oneLineProblem 이 그대로 거절한다). 둘째 줄부터 목록 줄이 있으면 첫 줄이 title 이고 나머지 줄은
+ * moved(본문 앞에 붙일 것)로, 아니면 줄을 빈칸으로 이어 한 줄로 한다.
+ */
+export function foldTitleLines(value: string): { title: string; moved: string | null } {
+  const lines = value.replace(/\r\n?|[\u000b\u000c\u0085\u2028\u2029]/g, "\n").replace(/\t/g, " ").split("\n").map(line => line.trim()).filter(Boolean);
+  if (lines.length <= 1) return { title: lines[0] ?? value.trim(), moved: null };
+  const rest = lines.slice(1);
+  if (rest.some(line => LIST_LINE.test(line))) return { title: lines[0]!, moved: rest.join("\n") };
+  return { title: lines.join(" "), moved: null };
+}
+
 /** 직원 이름은 `[총괄] <이름>에게`·`[보고 <이름>]` 안에 그대로 들어간다. 접두어를 닫거나 흉내 낼 글자를 받지 않는다. */
 const NAME_FORBIDDEN = /[\[\]"'`<>]/;
 export const MAX_NAME = 40;

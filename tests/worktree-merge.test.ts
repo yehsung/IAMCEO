@@ -901,6 +901,9 @@ describe("비서 모드 PM 의 반영(W11 검사 5, §12-1)", () => {
     await t.orch.setWorktreeMode(t.project.id, { enabled: true, pmMayMerge: true });
     const e = await t.request("배너 바꿔 주세요");
     commit(t.wt.path, "banner.ts", "1\n", "배너");
+    // 3차 실측 N1·검토 r4-3: 팀장 일이 끝난(reported) 요청의 취소는 그 일이 아직 본판에 반영되지 않았을 때만 받는다(마지막으로 잰 앞섬으로 본다).
+    // 운영에서는 팀장 턴 안의 커밋을 턴 끝 점검(W9)이 재지만, 이 시험은 턴 밖에서 커밋하므로 그 점검 결과를 기록에 적는다.
+    t.store.patchWorktree(t.wt.id, { lastAhead: 1, lastCheckedAt: Date.now() });
     const stop = await t.owner("배너는 그만둬 주세요");
     await t.orch.cancelOwnerRequest(t.store.requireMember(t.secretary.id), { requestId: e.request.id, sourceMessageIds: [stop.id] });
     expect(t.orch.ownerRequest(t.project.id, e.request.id).stage).toBe("dropped");

@@ -106,6 +106,8 @@ export const SERVER_TEXTS = {
   "chat.request_amend_record.title": { ko: "비서 요청 덧붙임", en: "Assistant request updated" },
   // 0.3.1(T11): 비서 턴이 대표에게 답하기 전에 오류로 끝났고 서버가 같은 글을 한 번 다시 넣어도 또 멈췄다. 오류 원문은 비서 활동에만 남는다.
   "chat.secretary_choices_fallback": { ko: "고를 것: {choices}", en: "Options: {choices}" },
+  // 0.3.1(검토 r4-3): 작업본 팀장이 만들었고 아직 본판에 넣지 않은 요청을 대표가 취소했다. 멈출 것이 없어 비서의 '멈추라고 전했어요' 대신 서버가 남기는 답(비서 글).
+  "chat.secretary_cancel_unmerged": { ko: "네, 이미 만든 것은 본판에 넣지 않게 PM에게 전했어요.", en: "Got it. I told the PM not to merge what was already built." },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
   // 0.3.1(R4): 대표가 비서가 대표 말로 답한 결재를 앱에서 '다르게 답하기'로 바꿨다(대표 대화의 시스템 글). before·after 는 고른 선택지 이름(메모만이면 '메모').
   "chat.decision_reanswered": { ko: "대표님이 '{title}' 결재 답을 바꿨습니다: {before} → {after}", en: "You changed the answer to '{title}': {before} → {after}" },
@@ -193,7 +195,10 @@ export const SERVER_TEXTS = {
   "activity.secretary_owner_restart": { ko: "답하기 전에 대표가 이어 쓴 글이 와서 그 턴을 멈추고 앞 글과 새 글을 한 번에 다시 넣었습니다", en: "You added a message before the reply, so that turn was stopped and your earlier and new messages went in together" },
   "activity.secretary_prep_stop": { ko: "준비 턴 도중 대표 글이 와서 준비 턴을 멈추고 대표 글을 넣었습니다", en: "Your message arrived during the warm-up turn, so the warm-up was stopped and your message went in" },
   "activity.secretary_tail_cut": { ko: "대표에게 이미 답한 턴의 꼬리를 멈추고 기다리던 글을 넣었습니다", en: "Stopped the tail of a turn that had already answered you and put in the waiting messages" },
+  "activity.secretary_tail_end": { ko: "대표에게 이미 답한 턴의 마무리를 기다리지 않고 멈췄습니다", en: "Stopped the wrap-up of a turn that had already answered you" },
+  "activity.secretary_default_model_refused": { ko: "비서 기본 모델({model})로 띄운 Gemini 가 곧바로 끝나 CLI 기본 모델로 다시 띄웁니다(모델 목록을 받으면 다시 그 모델로 엽니다)", en: "Gemini exited right after starting with the assistant default model ({model}), so it will start again with the CLI default model (it goes back to that model once the model list arrives)" },
   "activity.news_already_told": { ko: "비서가 이미 대표에게 전한 소식 {count}건을 다시 넣지 않았습니다", en: "Skipped {count} news items the assistant had already told you" },
+  "activity.news_reopened_skipped": { ko: "다시 연 요청의 지난 '끝' 소식 {count}건은 비서에게 넣지 않았습니다(덧붙인 일을 하는 중)", en: "Did not pass {count} outdated 'done' updates for a reopened request to the assistant (the added work is still in progress)" },
   "activity.secretary_turn_error": { ko: "비서 턴 오류: {error}", en: "Assistant turn error: {error}" },
   "activity.secretary_turn_retry": { ko: "비서 턴이 답하기 전에 오류로 끝나 같은 글을 한 번 다시 넣었습니다", en: "The assistant's turn ended with an error before answering, so the same messages went in once more" },
   "activity.secretary_monologue": { ko: "비서의 턴 끝 글이 대표에게 하는 말이 아니라 남기지 않았습니다: {text}", en: "The assistant's final text wasn't addressed to you, so it wasn't posted: {text}" },

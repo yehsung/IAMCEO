@@ -214,13 +214,16 @@ describe("T07 취소하면 실제로 멈춘다", () => {
   test("그 요청 일을 끝내고 다른 일을 하는 팀장은 멈추지 않고, 다른 일로 연 결재도 닫지 않는다", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);
+    // 3차 실측 N1 뒤: 팀장 모두가 끝낸(reported) 요청은 취소를 409 로 돌린다(되돌릴지 묻는다). 그래서 같은 요청을 다른 팀장이 아직 하는 중인 판으로 본다.
+    const other = await withWorker(t, "배너 문구", "copy");
     const { request } = await handed(t, "공지 배너를 바꿔 주세요");
     await t.orch.assign(t.project.id, worker.handle, { text: "공지 배너 교체" }, t.store.requireMember(t.pm.id));
+    await t.orch.assign(t.project.id, other.handle, { text: "공지 배너 문구 다듬기" }, t.store.requireMember(t.pm.id));
     t.runner.end(t.pm.id);
-    await until(() => t.runner.isBusy(worker.id) && stage(t, request.id) === "in_progress", "배너 일");
+    await until(() => t.runner.isBusy(worker.id) && t.runner.isBusy(other.id) && stage(t, request.id) === "in_progress", "배너 일");
     await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "완료", title: "배너 바꿈" });
     t.runner.end(worker.id);
-    expect(stage(t, request.id)).toBe("reported");
+    expect(stage(t, request.id)).toBe("in_progress");
     // 요청과 상관없는 다른 일(PM 턴 밖의 지시)을 하며 결재를 연다.
     await until(() => !t.runner.isBusy(worker.id), "팀장 쉼");
     await t.orch.assign(t.project.id, worker.handle, { text: "다른 일: 푸터 정리" });
@@ -228,7 +231,8 @@ describe("T07 취소하면 실제로 멈춘다", () => {
     const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "푸터 연락처를 뺄까요", options: [{ k: "a", label: "빼기" }] });
     const stop = await say(t, "공지 배너 건은 취소해 주세요");
     const result = await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] });
-    expect(result.halt).toEqual({ withdrawn: 0, stopping: [], continuing: [], closedDecisions: 0, keptDecisions: 0 });
+    // 아직 그 요청 일을 하는 팀장만 멈춘다.
+    expect(result.halt).toEqual({ withdrawn: 0, stopping: [t.store.requireMember(other.id).name], continuing: [], closedDecisions: 0, keptDecisions: 0 });
     expect(t.store.requireDecision(decision.id).status).toBe("open");
     expect(t.runner.textsTo(worker.id).some(x => x.includes("대표가 이 일을 취소했습니다"))).toBe(false);
   }, SLOW);

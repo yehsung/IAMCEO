@@ -29,7 +29,7 @@ export function gitBranch(cwd: string, now = Date.now()): string | null {
  * 작은 일반 파일의 앞부분만 읽는다(검토 뒤). FIFO·장치(`/dev/zero`·`/dev/tty`)로 바꿔 둔 `.git`·`HEAD` 가 서버(이벤트 루프)를 멈추거나 메모리를
  * 채우지 않게, 막히지 않게 열고(O_NONBLOCK) 일반 파일이며 이 사용자(또는 root) 것인지 본 뒤 limit 바이트까지만 읽는다. 아니면 null.
  */
-function readSmallFile(path: string, limit: number): string | null {
+export function readSmallFile(path: string, limit: number): string | null {
   let fd: number;
   try { fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0)); } catch { return null; }
   try {

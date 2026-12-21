@@ -27640,6 +27640,23 @@
         }
       }
     },
+    "server.text.chat.secretary_cancel_unmerged" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it. I told the PM not to merge what was already built."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네, 이미 만든 것은 본판에 넣지 않게 PM에게 전했어요."
+          }
+        }
+      }
+    },
     "server.text.chat.secretary_turn_failed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -28881,6 +28898,40 @@
         }
       }
     },
+    "server.text.activity.secretary_tail_end" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped the wrap-up of a turn that had already answered you"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표에게 이미 답한 턴의 마무리를 기다리지 않고 멈췄습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_default_model_refused" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini exited right after starting with the assistant default model ({model}), so it will start again with the CLI default model (it goes back to that model once the model list arrives)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 기본 모델({model})로 띄운 Gemini 가 곧바로 끝나 CLI 기본 모델로 다시 띄웁니다(모델 목록을 받으면 다시 그 모델로 엽니다)"
+          }
+        }
+      }
+    },
     "server.text.activity.news_already_told" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -28894,6 +28945,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "비서가 이미 대표에게 전한 소식 {count}건을 다시 넣지 않았습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.news_reopened_skipped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Did not pass {count} outdated 'done' updates for a reopened request to the assistant (the added work is still in progress)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 연 요청의 지난 '끝' 소식 {count}건은 비서에게 넣지 않았습니다(덧붙인 일을 하는 중)"
           }
         }
       }

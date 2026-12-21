@@ -3,6 +3,7 @@
 //   앞 글이 빠졌다) PM 에게 가는 원문에 '비서가 되물은 글' 표시를 단다(flows/secretary.ts createRequest, delivery-text.ts formatRequest).
 // - 문제 6: 'ㅇㅇ ㄱㄱ' 같은 짧은 확인 답만 근거로 남으면 뜻이 사라진다. 결정 기록·결재 답의 근거 원문에 그 질문과 원래 지시 글을 함께 싣는다.
 // 대표 대화(channel 없음)의 글만 본다. 모드가 꺼진 프로젝트(비서가 없음)는 아무것도 하지 않는다(글자 그대로).
+import { SERVER_TEXTS } from "../shared/server-text.ts";
 import type { Message } from "../shared/types.ts";
 import { normalizeSpace } from "./delivery-text.ts";
 import { clipLine } from "./secretary-book.ts";
@@ -19,6 +20,19 @@ interface ChatRow { id: string; at: string; mine: number; member_id: string | nu
 
 function textOf(row: Pick<ChatRow, "title" | "body">): string {
   return (row.body ?? "").trim() || (row.title ?? "").trim();
+}
+
+/** 옛 앱용 '고를 것: …' 줄(flows/member.ts 가 질문 본문 끝에 붙이는 chat.secretary_choices_fallback, 보고 언어마다)의 머리. */
+const CHOICES_LINE_HEADS = Object.values(SERVER_TEXTS["chat.secretary_choices_fallback"]).map(template => template.slice(0, template.indexOf("{")).trim()).filter(Boolean);
+
+/**
+ * 3차 실측 N10: 비서 질문 글의 질문. 질문은 title 에 있다(지침: title 에 질문 한 줄). title 이 없으면 본문 첫 줄이되 '고를 것: …' 줄은 뺀다.
+ * 예전에는 본문을 먼저 읽어 근거 원문의 질문 자리에 단추 줄('확인 「고를 것: 평일 오후로 바꿀게요 · …」')이 들어갔다.
+ */
+function questionOf(row: Pick<ChatRow, "title" | "body">): string {
+  const title = (row.title ?? "").trim();
+  if (title) return title;
+  return (row.body ?? "").split("\n").map(line => line.trim()).find(line => line && !CHOICES_LINE_HEADS.some(head => line.startsWith(head))) ?? "";
 }
 
 function choicesOf(raw: string | null): string[] {
@@ -72,7 +86,7 @@ export function questionBefore(store: Store, answer: Pick<Message, "id" | "proje
   const choices = choicesOf(question.choices_json);
   if (!choices.length) return null;
   const original = question.reply_to ? rows(store, `SELECT ${COLUMNS} FROM messages WHERE id = ? AND project_id = ? AND mine = 1`, question.reply_to, answer.projectId)[0] : undefined;
-  return { id: question.id, at: question.at, text: textOf(question), choices, original: original && textOf(original) ? { id: original.id, text: textOf(original) } : null };
+  return { id: question.id, at: question.at, text: questionOf(question), choices, original: original && textOf(original) ? { id: original.id, text: textOf(original) } : null };
 }
 
 /**
@@ -85,7 +99,7 @@ export function confirmQuote(store: Store, answer: Pick<Message, "id" | "project
   if (!question || !isShortAnswer(answer.body, question.choices)) return null;
   if (!(Date.parse(answer.at) - Date.parse(question.at) <= CONFIRM_FRESH_MS)) return null;
   const said = normalizeSpace(answer.body);
-  const asked = clipLine(question.text, CONTEXT_MAX);
+  const asked = clipLine(question.text || question.choices.join(" · "), CONTEXT_MAX);
   return `${question.original ? `${clipLine(question.original.text, CONTEXT_MAX)} → ` : ""}확인 「${asked}」: ${said}`;
 }
 

@@ -6,7 +6,7 @@
 // - 문제 14: 준비 턴은 띄울 때마다 한 번, 도중에 대표 글이 오면 멈추고 대표 글을 넣는다. 준비 턴에는 대답 도구를 막는다.
 // - 문제 18: 비서 앞에 쌓인 설정 바꾸기 인계 글은 마지막 하나만 남는다.
 // 틀은 tests/secretary-fixture.ts(가짜 실행기 + 진짜 저장소·펌프). 실제 agy·Claude 로 본 결과는 보고(v031/fix3-E2.md)에 있다. 시험 글은 지어낸 것이다.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Member } from "../shared/types.ts";
@@ -48,7 +48,7 @@ describe("문제 2: 비서 기본 모델", () => {
     expect(mode.effort).toBeUndefined();
   }, SLOW);
 
-  test("저장된 effort 가 기본 모델에 맞으면 그것을 쓴다. 캐시에 없으면 지금처럼 CLI 기본", async () => {
+  test("저장된 effort 가 기본 모델에 맞으면 그것을 쓴다. 3차 실측 N5: 캐시가 없는 새 홈도 내장 목록의 기본(neon · low)으로 띄운다", async () => {
     const t = await started();
     geminiCache(t);
     t.store.setSecretaryMode(t.project.id, { effort: "medium" });
@@ -57,7 +57,54 @@ describe("문제 2: 비서 기본 모델", () => {
 
     const none = await started();
     await none.orch.setSecretaryMode(none.project.id, { enabled: true });
-    expect(none.store.getSecretary(none.project.id)).toMatchObject({ cli: "gemini", modelOverride: null, effortOverride: null });
+    expect(none.store.getSecretary(none.project.id)).toMatchObject({ cli: "gemini", modelOverride: SECRETARY_GEMINI_DEFAULT.model, effortOverride: SECRETARY_GEMINI_DEFAULT.effort });
+    expect(none.runner.starts.at(-1)).toMatchObject({ cli: "gemini" });
+  }, SLOW);
+
+  test("3차 실측 N5·검토 r4-4: 캐시 없이 내장 목록의 기본으로 띄운 비서가 첫 턴 전에 끝나면 띄울 때만 그 이름을 빼고(CLI 기본) 저장된 지정은 그대로 둔다. 캐시가 생기면 다시 그 이름이다", async () => {
+    const t = await started();
+    await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+    const secretary = t.store.getSecretary(t.project.id)!;
+    expect(secretary.modelOverride).toBe(SECRETARY_GEMINI_DEFAULT.model);
+    expect(t.store.getAppliedConfig(secretary.id)?.model).toBe(SECRETARY_GEMINI_DEFAULT.model);
+    await until(() => !t.runner.isBusy(secretary.id), "비서 쉼");
+    // 준비 턴을 끝낸 뒤의 종료는 첫 턴 전이 아니라 세지 않는다(launchedAt 은 첫 턴 끝에 지운다). 띄우자마자 끝난 꼴을 만들려고 다시 띄운 셈 친다.
+    (t.orch as unknown as { runtime(id: string): { launchedAt: number | null } }).runtime(secretary.id).launchedAt = Date.now();
+    // 옛 agy 처럼 모르는 --model 로 시작 전에 끝났다.
+    t.runner.cb({ type: "status", memberId: secretary.id, status: "gone" });
+    await until(() => activity(t, secretary.id).some(x => x.includes("CLI 기본 모델로 다시 띄웁니다")), "활동");
+    // 저장된 지정·설정은 그대로다(대표가 고른 값이 아니다. 예전에는 DB 지정을 비워 캐시가 생겨도 carbon 에 머물렀다).
+    expect(t.store.requireMember(secretary.id)).toMatchObject({ modelOverride: SECRETARY_GEMINI_DEFAULT.model, status: "offline" });
+    expect(t.store.getSecretaryMode(t.project.id).model).toBeUndefined();
+    // 다음 대표 글이 CLI 기본(모델 지정 없음)으로 다시 연다.
+    const launches = t.runner.starts.length;
+    const spy = spyOn(t.runner, "start");
+    await t.orch.sendUserMessage(t.project.id, { text: "안녕하세요" });
+    await until(() => t.runner.starts.length > launches, "CLI 기본으로 다시 띄움");
+    expect(spy.mock.calls.at(-1)![0]).toMatchObject({ model: null, effort: null });
+    await until(() => t.store.getAppliedConfig(secretary.id)?.model === null, "적용 기록(띄운 뒤 남는다)");
+    expect(t.store.getAppliedConfig(secretary.id)).toMatchObject({ model: null, effort: null });
+    // 같은 서버에서 새로 띄우는 다른 비서도 캐시가 생길 때까지 CLI 기본으로 뜬다(설정에는 기본 이름이 남는다).
+    const overrides = (t.orch as unknown as { secretaryOverrides(mode: unknown, cli: string): { modelOverride: string | null } }).secretaryOverrides(t.store.getSecretaryMode(t.project.id), "gemini");
+    expect(overrides.modelOverride).toBe(SECRETARY_GEMINI_DEFAULT.model);
+    // 캐시가 생겨 그 이름을 확인하면 바라는 설정이 다시 기본 이름이다(쉬는 때 그 이름으로 다시 연다).
+    geminiCache(t);
+    const desired = (t.orch as unknown as { desiredConfig(m: Member): { model: string | null; effort: string | null } }).desiredConfig(t.store.requireMember(secretary.id));
+    expect(desired).toMatchObject({ model: SECRETARY_GEMINI_DEFAULT.model, effort: SECRETARY_GEMINI_DEFAULT.effort });
+    spy.mockRestore();
+
+    // 캐시가 있으면(이름을 확인했다) 끝나도 건드리지 않는다.
+    const cached = await started();
+    geminiCache(cached);
+    await cached.orch.setSecretaryMode(cached.project.id, { enabled: true });
+    const other = cached.store.getSecretary(cached.project.id)!;
+    await until(() => !cached.runner.isBusy(other.id), "비서 쉼");
+    (cached.orch as unknown as { runtime(id: string): { launchedAt: number | null } }).runtime(other.id).launchedAt = Date.now();
+    cached.runner.cb({ type: "status", memberId: other.id, status: "gone" });
+    await until(() => cached.store.requireMember(other.id).status === "offline", "꺼짐");
+    expect(cached.store.requireMember(other.id).modelOverride).toBe(SECRETARY_GEMINI_DEFAULT.model);
+    expect(activity(cached, other.id).some(x => x.includes("CLI 기본 모델로 다시 띄웁니다"))).toBe(false);
+
   }, SLOW);
 
   test("엔진 1 보고 4: 다른 CLI 에서 고른 모델(gemini-4-neon · low)이 저장돼 있으면 claude 비서는 그 effort 를 물려받지 않는다", async () => {
@@ -221,15 +268,31 @@ describe("문제 12: 같은 흐름의 소식 묶기", () => {
     expect(newsHoldUntil(store, [item({})], working, 4_000, 15_000, 1_000)).toBeNull();
   });
 
-  test("PM 이 일하는 중에 연 결재는 같은 턴의 요청 끝 소식과 한 소식으로 간다", async () => {
+  test("팀장 일이 끝난(보고됨) 요청을 마무리하는 PM 턴에서 연 결재는 같은 턴의 요청 끝 소식과 한 소식으로 간다", async () => {
     const t = await secretaryOn();
+    const worker = await withWorker(t);
+    if (t.runner.isBusy(worker.id)) t.runner.end(worker.id);
     const said = await ownerSays(t, "로고 색 두 안 보여 줘");
     const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
     t.runner.end(t.secretary.id);
-    await until(() => t.runner.isBusy(t.pm.id), "PM 받음");
+    await until(() => t.runner.isBusy(t.pm.id) && textsTo(t, t.pm.id).some(x => x.includes(request.id)), "PM 받음");
+    await t.orch.assign(t.project.id, worker.handle, { text: "로고 두 안 만들기" }, t.store.requireMember(t.pm.id));
+    t.runner.end(t.pm.id);
+    await until(() => t.orch.ownerRequest(t.project.id, request.id).stage === "in_progress" && t.runner.isBusy(worker.id), "팀장이 일하는 중");
+    await t.orch.recordPost(t.store.requireMember(worker.id), { kind: "완료", title: "로고 두 안을 만들었습니다" });
+    t.runner.end(worker.id);
+    // PM 의 앞 턴(요청을 owner_notify 없이 끝낸 데 대한 보고 보완)을 끝내 가며 보고를 받을 때까지.
+    for (let i = 0; i < 20 && !textsTo(t, t.pm.id).some(x => x.includes("로고 두 안을 만들었습니다")); i++) {
+      if (t.runner.isBusy(t.pm.id)) t.runner.end(t.pm.id);
+      await Bun.sleep(50);
+    }
+    await until(() => t.runner.isBusy(t.pm.id) && textsTo(t, t.pm.id).some(x => x.includes("로고 두 안을 만들었습니다")), "PM 이 보고를 받음");
+    expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("reported");
+    // 앞에서 끝낸 보고 보완 턴이 남긴 소식(시험 틀의 부산물)은 먼저 보낸다.
+    t.orch.flushOwnerDigests(undefined, Date.now() + 10 * 60_000);
     const pm = t.store.requireMember(t.pm.id);
     const { decision } = await t.orch.registerAsk(pm, { title: "B안 로고를 지금 사이트에 넣을까요?", options: [{ k: "a", label: "넣기" }, { k: "b", label: "나중에" }], rec: "a" });
-    // 급함 3초 창이 지났어도 결재를 연 PM 의 턴이 아직 도는 중이라 보내지 않는다(결재를 열면 명부 상태는 '결재 기다림'이다).
+    // 급함 3초 창이 지났어도 결재를 연 PM 의 턴이 아직 그 요청을 마무리하는 중이라 보내지 않는다(결재를 열면 명부 상태는 '결재 기다림'이다).
     expect(t.store.requireMember(t.pm.id).status).toBe("waiting");
     expect(t.orch.flushOwnerDigests(undefined, Date.now() + 3_500)).toHaveLength(0);
     const held = secretaryBook(t.store).openWindow(t.project.id)!;
@@ -240,6 +303,23 @@ describe("문제 12: 같은 흐름의 소식 묶기", () => {
     expect(sent[0]!.text).toContain("[소식] 2건");
     expect(sent[0]!.text).toContain(decision.id);
     expect(sent[0]!.text).toContain(request.id);
+  }, SLOW);
+
+  test("3차 실측 N12: 끝 소식이 남을 근거가 없으면 붙잡지 않는다 — 새 요청을 받은 PM 턴의 결재, 일하는 팀장이 연 결재", async () => {
+    const t = await secretaryOn();
+    const said = await ownerSays(t, "로고 색 두 안 보여 줘");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.pm.id) && textsTo(t, t.pm.id).some(x => x.includes(request.id)), "PM 받음");
+    await t.orch.registerAsk(t.store.requireMember(t.pm.id), { title: "가격도 함께 바꿀까요?", options: [{ k: "a", label: "바꾸기" }, { k: "b", label: "그대로" }], rec: "a" });
+    expect(t.orch.flushOwnerDigests(undefined, Date.now() + 3_500)).toHaveLength(1);
+
+    const worker = await withWorker(t, "로고 디자인", "logo");
+    await t.orch.assign(t.project.id, worker.handle, { text: "로고 시안" });
+    await until(() => t.runner.isBusy(worker.id), "팀장이 일하는 중");
+    await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "로고 색", options: [{ k: "a", label: "초록" }, { k: "b", label: "파랑" }], rec: "a" });
+    expect(t.runner.isBusy(worker.id)).toBe(true);
+    expect(t.orch.flushOwnerDigests(undefined, Date.now() + 3_500)).toHaveLength(1);
   }, SLOW);
 
   test("결재를 연 팀장의 턴이 끝났으면(답을 기다림) 곧바로 보낸다", async () => {

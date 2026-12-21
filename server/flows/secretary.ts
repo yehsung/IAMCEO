@@ -13,7 +13,7 @@ import { restoreRequestDecisions, retireRequestDecisions } from "../project-rule
 import { askedAbout, confirmQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
-import { handledNewsItems, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, SECRETARY_ANSWER_SQL, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { handledNewsItems, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
@@ -89,6 +89,8 @@ export interface CancelHalt {
   closedDecisions: number;
   /** 검토 뒤(flows-1): 이 요청 일과 다른 일을 함께 하던 실행에서 열린 결재라 닫지 않은 수(어느 일의 결재인지 PM 이 정한다). */
   keptDecisions: number;
+  /** 검토 r4-3: 이 요청으로 만든 것이 아직 본판에 반영되지 않은 작업본 팀장(지금 이름). PM 에게 반영하지 말라고 전했다. 없으면 칸이 없다. */
+  unmerged?: string[];
 }
 /** owner_notify 도구. PM 이 대표에게 알릴 것을 남긴다(팀 소식의 기록 글 + 비서 소식 항목 + request_id 가 있으면 요청 단계). */
 export interface OwnerNotifyInput {
@@ -248,7 +250,8 @@ export class SecretaryFlows {
    * 0.3.1(T07): 취소하면 실제로 멈춘다. 같은 거래에서 (1) 이어진 아직 안 나간 지시를 거두고, (2) 그 요청 일을 하는 중인 팀장에게 취소 알림(급함)을 넣고,
    * (3) 그 팀장들이 이 요청 일로 연 열린 결재를 '취소됨'으로 닫고, (4) 이 요청에 묶인 한 번짜리 결정 기록을 '지난 결정'으로 내린다(T13).
    * 커밋 뒤 (2)의 팀장마다 하던 턴을 멈춘다(급한 지시의 멈춤 길, 근거 = 취소한 대표 글). PM 에게 가는 취소 글에 서버가 한 일을 적는다.
-   * 오류: secretary_only·secretary_mode_off·request_not_found(404)·request_sources_invalid·request_source_not_owner·request_closed(409).
+   * 오류: secretary_only·secretary_mode_off·request_not_found(404)·request_sources_invalid·request_source_not_owner·request_closed(409: 끝남, 그리고 3차 실측 N1 뒤
+   * 팀장 일이 끝나 PM 이 마무리하는 reported 도. 둘 다 되돌릴지 먼저 묻게 한다).
    */
   async cancelRequest(member: Member, input: RequestCancelInput): Promise<RequestResult> {
     const secretary = this.requireSecretary(member);
@@ -265,6 +268,13 @@ export class SecretaryFlows {
     }
     // 검토 뒤(talk-14): 끝난 일의 취소는 되돌릴지 묻는 것이다(지침 판단표). 묻지 않고 되돌리기 요청을 만들게 이끌지 않는다.
     if (request.stage === "done") throw new ApiError(409, "이미 끝난 요청이에요. 대표에게 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요", "request_closed");
+    // 0.3.1(3차 실측 N1): 'reported'(팀장이 일을 끝내 보고했고 PM 이 마무리하는 중)도 멈출 것이 없다. 받으면 비서가 "멈추라고 전했어요"라고 사실과 다르게 말했다
+    // (모델과 상관없이 4/4, 실제로는 PM 이 묻지 않고 되돌림). done 처럼 거절해 되돌릴지 묻게 한다. 거래 전이라 reply 도 남지 않는다.
+    // 검토 r4-3: 작업본 팀장이 만든 것이 아직 본판에 들어가지 않았으면(reportedUnmerged) 받는다. 본판에 넣지 않으면 될 일을 '넣고 되돌리기'로 만들지 않게
+    // PM 에게 반영하지 말라고 전하고, 대표에게는 서버가 사실대로 답한다(아래 chat.secretary_cancel_unmerged). 409 는 본판에 이미 들어간(공용 작업 폴더·반영 뒤) 경우만이다.
+    // 글은 요청 성격(조사·문서처럼 만든 것이 없는 일)과 상관없게 '끝난'으로 쓴다.
+    const unmerged = reportedUnmerged(this.store, request);
+    if (request.stage === "reported" && !unmerged) throw new ApiError(409, "팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). 대표에게 이미 끝났다고 말하고, 바뀐 것이 있으면 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요", "request_closed");
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const reason = clipLine(sources.map(m => m.body).join(" / "), REQUEST_SUMMARY_MAX);
     // 멈춤의 근거는 취소를 말한 대표 글(가장 늦은 것)이다.
@@ -278,6 +288,7 @@ export class SecretaryFlows {
     const delivery = this.store.transaction(() => {
       book.setStage(request.id, "dropped", reason);
       ({ halt, stops } = this.haltRequestWork(request, said));
+      if (unmerged) halt.unmerged = unmergedLeads(this.store, request);
       retireRequestDecisions(this.store, project.id, request.id);
       if (!pm) return null;
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
@@ -291,7 +302,9 @@ export class SecretaryFlows {
     });
     this.markDelegated(secretary);
     // 0.3.1(C3): reply 를 주면 대표에게 바로 남긴다('멈추라고 전했어요').
-    const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
+    // 검토 r4-3: 작업본 반영 전에 취소한 일은 멈출 것이 없다. 비서가 쓴 '멈추라고 전했어요' 대신 서버가 사실대로 남긴다(이미 만든 것을 본판에 넣지 않게 전함).
+    const answer = input.reply?.trim() && unmerged ? this.store.renderText(textRef("chat.secretary_cancel_unmerged")) : input.reply;
+    const replied = answer?.trim() ? recordSecretaryAnswer(this.store, secretary, answer, { news: false }) : null;
     if (replied) this.markAnswered(secretary);
     // 하던 턴 멈추기는 커밋 뒤(실행기 호출). 멈추지 못하면 취소 알림이 그 턴 끝에 맨 먼저 들어간다.
     if (delivery && pm && stopPm) stops = [...stops, { member: pm, delivery }];
@@ -852,9 +865,18 @@ function haltLine(halt: CancelHalt): string | null {
     halt.continuing.length ? `이 일과 다른 일을 한 턴에 함께 하던 ${halt.continuing.join(", ")}에게는 턴을 멈추지 않고 이 일만 그만두라고 전했다(다른 일은 계속한다)` : null,
     halt.closedDecisions ? `그 팀장이 이 일로 올린 열린 결재 ${halt.closedDecisions}건을 '취소됨'으로 닫았다` : null,
     halt.keptDecisions ? `이 일과 다른 일을 함께 하던 중에 열린 결재 ${halt.keptDecisions}건은 닫지 않았다(이 일의 결재면 그 팀장에게 정리를 맡긴다)` : null,
+    // 검토 r4-3: 팀장이 끝냈지만 아직 본판에 넣지 않은 요청의 취소다. 반영하지 않는다(team_merge 는 취소된 요청이 섞이면 대표 원문을 다시 요구한다).
+    halt.unmerged?.length ? `이 일은 ${halt.unmerged.join(", ")}의 작업본에 만들어졌고 아직 본판에 반영되지 않았다. 반영(team_merge)하지 않는다. 그 커밋은 그 팀장에게 작업본에서 되돌리게 한다` : null,
   ].filter(Boolean);
   // 0.3.1(재실측 문제 7): 정리 지시는 '정리:' 머리와 같은 request_id 로(예전 'request_id 없이'는 취소된 일을 다시 맡기는 길이 됐다).
   return done.length ? `서버가 한 일: ${done.join(" · ")}. 같은 팀장에게 다시 멈추라고 지시하지 않는다. 정리·되돌리기 지시가 필요하면 할 일을 '${CLEANUP_PREFIX}'로 시작해 같은 request_id 로 맡긴다` : null;
+}
+
+/** 검토 r4-3: 이 요청에 이어진 작업본 팀장 가운데 반영을 기다리는 이(지금 이름, 겹치지 않게). reportedUnmerged 와 같은 기준. */
+function unmergedLeads(store: Store, request: OwnerRequest): string[] {
+  const names = new Set<string>();
+  for (const link of request.links) if (reportedUnmerged(store, { stage: request.stage, links: [link] })) names.add(link.memberName ?? store.getMember(link.memberId)?.name ?? link.memberId);
+  return [...names];
 }
 
 /** 0.3.1(재실측 문제 7): PM 의 지금 턴(보고 보완으로 이어진 앞 실행까지)에 이 요청의 받은 요청·덧붙임 전달이 실렸는가. */
@@ -1005,11 +1027,18 @@ export function trimHandledNews(store: Store, secretary: Member, delivery: Deliv
   if (delivery.kind !== "news" || delivery.attempts > 0) return true;
   const { keep, dropped } = handledNewsItems(store, secretary, delivery.id);
   if (!dropped.length) return true;
-  const note = `이미 대표에게 전한 소식 ${dropped.length}건을 뺐습니다`;
+  // 3차 실측(사소 B10): 뺀 항목에는 이미 전한 것과, 다시 연 요청의 낡은 '끝' 소식(staleDone: 대표에게 전하지 않았다)이 섞인다. 활동 문구를 갈라 적는다.
+  const stale = dropped.filter(item => staleDone(store, item)).length;
+  const told = dropped.length - stale;
+  const note = `${[told ? `이미 대표에게 전한 소식 ${told}건` : null, stale ? `다시 연 요청의 지난 '끝' 소식 ${stale}건` : null].filter(Boolean).join("과 ")}을 뺐습니다`;
+  const noteActivity = () => {
+    if (told) store.appendActivity(secretary.id, "system", textRef("activity.news_already_told", { count: String(told) }));
+    if (stale) store.appendActivity(secretary.id, "system", textRef("activity.news_reopened_skipped", { count: String(stale) }));
+  };
   if (!keep.some(item => item.wake)) {
-    if (store.withdrawQueued(delivery.id, note)) { store.appendActivity(secretary.id, "system", textRef("activity.news_already_told", { count: String(dropped.length) })); return false; }
+    if (store.withdrawQueued(delivery.id, note)) { noteActivity(); return false; }
     return true;
   }
-  if (store.rewriteQueuedText(delivery.id, formatDigest(keep))) store.appendActivity(secretary.id, "system", textRef("activity.news_already_told", { count: String(dropped.length) }));
+  if (store.rewriteQueuedText(delivery.id, formatDigest(keep))) noteActivity();
   return true;
 }

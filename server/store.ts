@@ -1685,9 +1685,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (!delivery || !member || member.projectId !== message.projectId) return null;
       const facts: ReplyFacts = { memberId: member.id, delivery,
         member: { status: member.status, blockedReason: member.blockedReason ?? null, fenceCode: member.fenceCode, observationError: member.statusObservation?.error?.code ?? null } };
+      // 3차 실측 N9: 비서가 이미 읽은 글을 다시 묶은 사본(같은 비서에게 간 같은 글의 앞 전달이 들어갔다)이면 처음 읽은 때를 그대로 두고, 사본이 줄에 서는 동안에도
+      // '읽는 중'(working)이다(예전에는 working → behind → queued → working 으로 되돌아가 '읽는 중'이 1초쯤 꺼졌다가 다시 켜졌다). 막힘(한도·승인 등)은 그대로 보인다.
+      const firstRead = member.kind === "secretary" ? this.secretaryFirstRead(message.id, delivery) : null;
       if (delivery.status === "queued" || delivery.status === "held" || delivery.status === "delivering") {
         // 0.3.1(C2, 검토 engine-5): 비서가 이어 온 대표 글을 모으는 중이면 답 상태에 retry_wait 사유를 싣지 않는다('다시 보내는 중'으로 보이지 않게).
-        return judgeReply({ ...facts, wait: this.deliveryWait(delivery), gathering: delivery.status === "queued" && this.pumpVerdict(member.id)?.code === "gathering" });
+        const waiting = judgeReply({ ...facts, wait: this.deliveryWait(delivery), gathering: delivery.status === "queued" && this.pumpVerdict(member.id)?.code === "gathering" });
+        if (firstRead && waiting && ["queued", "behind", "checking", "waking"].includes(waiting.state)) return withSecretaryFields({ state: "working", memberId: member.id, since: firstRead }, { readAt: firstRead });
+        return waiting;
       }
       if (delivery.status !== "delivered") return null;
       const run = this.replyRun(delivery.id);
@@ -1712,15 +1717,29 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.1(R1): 비서가 받은 글이면 읽은 때(턴 시작)·답 글 id·지금 하는 일(Orchestrator 의 메모리 표, 그 턴의 실행일 때만)·오래 걸림을 더한다.
       // 모드가 꺼진 프로젝트의 글(받는 이가 총괄·팀장)은 0.3.0 과 같다.
       if (member.kind === "secretary" && result) {
+        // 3차 실측 N9: 다시 묶은 사본이 막 들어가 턴 시작을 아직 못 봤어도(delivered) 이미 읽은 글이다('읽는 중' 그대로).
+        if (firstRead && result.state === "delivered") result = { state: "working", memberId: member.id, since: firstRead };
         const live = run && OPEN_RUN.has(run.phase) ? run : runs.length > 1 && tail && OPEN_RUN.has(tail.phase) ? tail : null;
         const activity = result.state === "working" && live ? this.replyActivity?.(member.id, { runId: live.runId, createdAt: live.createdAt }) ?? null : null;
         // 읽은 때는 턴이 시작한 때다. 시작을 못 본 채 끝난 실행(아주 짧은 턴)은 받은 때로 대신한다. 아직 시작 전인 실행이면 없다.
-        const readAt = run?.startedAt ?? (run && !OPEN_RUN.has(run.phase) ? run.inputReceivedAt : null) ?? null;
+        // 3차 실측 N9: 다시 묶은 사본이면 처음 읽은 때(앞 전달의 턴 시작)를 그대로 싣는다.
+        const readAt = firstRead ?? run?.startedAt ?? (run && !OPEN_RUN.has(run.phase) ? run.inputReceivedAt : null) ?? null;
         result = withSecretaryFields(result, { readAt, replyId: reply?.id ?? null, doing: activity?.doing ?? null, slow: activity?.slow === true });
       }
       if (!this.db.inTransaction && replySettled(result, end !== null)) Store.remember(this.replySettledCache, message.id, result!);
       return result;
     });
+  }
+
+  /**
+   * 3차 실측 N9: 이 대표 글을 같은 받는 이(비서)가 앞 전달로 이미 읽은 때(그 턴이 시작한 때, 대표가 '읽는 중'을 본 때). 다시 묶기·오류 뒤 다시 넣은 사본의 답 상태만 쓴다.
+   * 앞 전달이 없거나(첫 전달) 그 턴의 시작을 보지 못했으면 null(지금 판정 그대로).
+   */
+  private secretaryFirstRead(messageId: string, delivery: Delivery): string | null {
+    const first = this.row(`SELECT id FROM deliveries WHERE ref_type = 'message' AND ref_id = ? AND kind = 'user_message' AND member_id = ? AND status = 'delivered'
+      AND rowid < (SELECT rowid FROM deliveries WHERE id = ?) ORDER BY rowid LIMIT 1`, messageId, delivery.memberId, delivery.id);
+    if (!first) return null;
+    return this.replyRun(first.id as string)?.startedAt ?? null;
   }
 
   /** 그 글의 가장 최근 대표 글 전달. 받는 이가 바뀌어(총괄에게 넘김) 여러 번 생겼으면 마지막 것이다. */
@@ -4952,7 +4971,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         // 0.3.0: 비서가 그 턴에 대표에게 글을 남겼으면(post) 넘긴 사실을 이미 말한 것이다. 시스템 글을 겹쳐 남기지 않는다(받은 기록만 남긴다).
         const spoke = owner.kind === "secretary" && turn.posted === 1;
         // 확정 기동 실패로 취소된 신규 직원의 outbox는 배정으로 알리지 않는다.
-        const retained = assignments.filter(a => this.getDelivery(a.deliveryId));
+        // 3차 실측(사소 B11): 비서 모드 PM 이 맡긴 뒤 대표가 그 요청을 취소했으면 '맡겼습니다'를 남기지 않는다(취소 뒤 팀 칸에 찍혔다). 취소 뒤 맡긴 정리 지시는 남긴다.
+        const cancelled = owner.kind === "conductor" && this.secretaryModeOn(owner.projectId);
+        const retained = assignments.filter(a => this.getDelivery(a.deliveryId) && !(cancelled && this.cancelledAfterAssign(a.deliveryId)));
         // 같은 직원에게 여러 번 보냈으면 마지막 지시를 한 줄로 보여 준다.
         for (const assignment of new Map(retained.map(a => [a.memberId, a])).values()) {
           const pendingSources = sources.filter(source => !this.row("SELECT 1 FROM delegation_ack_receipts WHERE member_id = ? AND source_id = ? AND target_id = ?", memberId, source, assignment.memberId));
@@ -4975,6 +4996,17 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           if (owner.kind === "secretary") for (const id of secretaryBook(this).requestsByDelivery(assignment.deliveryId)) secretaryBook(this).setReplyMessage(id, ack.id);
         }
       }
+    });
+  }
+
+  /** 3차 실측(사소 B11): 이 지시가 이어진 비서 요청이 모두 그 지시 뒤에 취소됐는가(이어진 요청이 없으면 false). */
+  private cancelledAfterAssign(deliveryId: string): boolean {
+    const delivery = this.getDelivery(deliveryId);
+    const book = secretaryBook(this);
+    const links = delivery ? book.linksByDeliveries([deliveryId]) : [];
+    return links.length > 0 && links.every(link => {
+      const request = book.request(link.requestId);
+      return request?.stage === "dropped" && !!request.closedAt && request.closedAt >= delivery!.createdAt;
     });
   }
 

@@ -1,0 +1,35 @@
+{
+ "type": "message",
+ "message": {
+  "id": "msg_lYWdj7vLIspj",
+  "projectId": "p_VB69OXYxYQOf",
+  "at": "2026-12-21T04:42:01.656Z",
+  "mine": true,
+  "memberId": null,
+  "who": "나",
+  "kind": "나",
+  "title": "",
+  "body": "지금 진행 상황 좀 알려 줄래요",
+  "targetMemberId": null,
+  "targetName": null,
+  "decisionId": null,
+  "fileId": null,
+  "attachments": [],
+  "delivery": "delivered",
+  "deliveryNote": null,
+  "deliveryRevision": 1,
+  "contextFileId": null,
+  "fileIds": [],
+  "supersedes": null,
+  "supersededBy": null,
+  "reply": {
+   "state": "working",
+   "memberId": "m_lWPtK77cH936",
+   "since": "2026-12-21T04:42:01.670Z",
+   "readAt": "2026-12-21T04:42:01.670Z",
+   "doing": "checking"
+  }
+ },
+ "epoch": "c5e5ad75-1f57-4423-8383-ebb63240abc3",
+ "seq": 157
+}

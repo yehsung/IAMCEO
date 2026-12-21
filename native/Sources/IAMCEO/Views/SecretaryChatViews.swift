@@ -1,0 +1,480 @@
+import SwiftUI
+
+// MARK: - 0.3.1 비서 대화 경험: 비서 칸의 화면 부품 (명세 §5 A1·A2·A5·A6·A7·A10)
+//
+// 모두 비서 모드의 비서 칸(대표 대화, scope owner)에서만 쓰인다. 모드가 꺼진 칸·팀 소식 칸·팀장 칸은 ChatView 의 0.3.0 모양 그대로다.
+// - A1 받은 말풍선(ChatSecretaryRow): 내 말풍선의 짝. 왼쪽, 모서리 18·18·18·5, 최대 폭 Mac 620 / iPhone 85%, 안 여백 10·14,
+//   글 15pt 줄높이 1.45. 종류 꼬리표 대신 완료는 초록 점, 막힘은 빨간 점 + '막힘'. 시각은 묶음 끝에만. 새 색 없이 지금 테마 토큰만.
+// - A2 발바닥 설명(SecretaryReceiptExplanation). 문구 규칙은 Design/ReplyPresentation.swift 의 SecretaryReply.
+// - A5 빠른 답 단추(ChatQuickReplies), A7 첫 만남(ChatSecretaryWelcome): 누르면 그 글이 대표 글로 보내진다(SecretaryQuickSend).
+// - A6 머리 상태 줄(ChatSecretaryHeadline): 누르면 요청판(Router.openRequestBoard).
+// - A10 기억 칩: 비서 글의 memory('기록함: …') → 결정 기록 화면.
+
+/// A1 수치 한곳(명세 §5 A1·A5). 웹에는 비서 말풍선이 없어, 내 말풍선(웹 .th-mine)의 짝으로 정한 값이다.
+enum ChatBubbleMetrics {
+    /// 같은 사람의 잇단 말풍선(한 묶음) 사이.
+    static let groupGap: CGFloat = 4
+    /// 묶음 사이·말하는 쪽이 바뀌는 곳.
+    static let betweenGroups: CGFloat = 12
+    /// Mac 최대 폭(내 말풍선과 같다).
+    static let macMaxWidth: CGFloat = 620
+    /// iPhone 최대 폭: 대화 칸 폭의 85%.
+    static let phoneFraction: CGFloat = 0.85
+    static let paddingVertical: CGFloat = 10
+    static let paddingHorizontal: CGFloat = 14
+    static let textSize: CGFloat = 15
+    static let lineHeight: CGFloat = 1.45
+    /// 모서리 18·18·18·5(꼬리는 왼쪽 아래, 말하는 쪽).
+    static let radius: CGFloat = 18
+    static let tail: CGFloat = 5
+    /// 빠른 답 알약 높이(Mac 28, iPhone 36).
+    static var pillHeight: CGFloat { isMac ? 28 : 36 }
+    /// 비서 칸 첫 만남의 제안 셋.
+    static var welcomeSuggestions: [String] {
+        [String(localized: "지금 상황 알려 줘"), String(localized: "진행 중인 일"), String(localized: "결재할 것 있어?")]
+    }
+}
+
+/// 받은 말풍선의 모양. 기본 테마는 18·18·18·5, 다른 테마는 그 테마의 말풍선 모서리(작업대는 작은 모서리).
+enum ChatReceivedBubbleShape {
+    static var shape: UnevenRoundedRectangle {
+        let style = CE.style
+        let r = style.isStandard ? ChatBubbleMetrics.radius : style.bubble == .flat ? style.controlRadius : style.bubbleRadius
+        let tail = style.isStandard ? ChatBubbleMetrics.tail : min(ChatBubbleMetrics.tail, r)
+        return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: tail, bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
+    }
+}
+
+/// 말풍선의 바탕. 보고 카드(ChatCardSurface)와 같은 판(웹 .th-card: 어두운 판 + 흰 .08 테두리 + 윗변 빛)을 말풍선 모양으로.
+/// 다른 테마는 그 테마의 보고 카드 규칙(ChatThemedCard), 투명도 줄이기는 단색 판.
+struct ChatReceivedSurface: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    func body(content: Content) -> some View {
+        let shape = ChatReceivedBubbleShape.shape
+        if !CE.isStandard {
+            ChatThemedCard(content: content, shape: shape)
+        } else if reduceTransparency {
+            content.background(CE.plateSolid, in: shape).overlay { shape.strokeBorder(CE.lineStrong) }
+        } else {
+            content
+                .background(ChatPalette.cardFill, in: shape)
+                .overlay {
+                    ZStack {
+                        shape.strokeBorder(CE.wash.opacity(0.08), lineWidth: 1)
+                        shape.strokeBorder(CE.wash.opacity(0.42), lineWidth: 0.5)
+                            .mask(alignment: .top) {
+                                LinearGradient(colors: [.white, CE.wash.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 8)
+                            }
+                    }
+                    .allowsHitTesting(false)
+                }
+        }
+    }
+}
+
+/// 말풍선 폭: 칸 폭 × fraction 과 cap 가운데 작은 값을 넘지 않고, 짧은 글은 글 폭만큼(앞쪽 정렬). 행 자체는 칸 폭을 다 쓴다.
+struct ChatBubbleWidth: Layout {
+    var fraction: CGFloat = ChatBubbleMetrics.phoneFraction
+    var cap: CGFloat = .infinity
+    static func limit(width: CGFloat, fraction: CGFloat, cap: CGFloat) -> CGFloat { max(0, min(cap, width * fraction)) }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let width = proposal.width ?? min(cap, 620)
+        let size = child.sizeThatFits(ProposedViewSize(width: Self.limit(width: width, fraction: fraction, cap: cap), height: nil))
+        return CGSize(width: proposal.width ?? size.width, height: size.height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        child.place(at: bounds.origin, anchor: .topLeading,
+                    proposal: ProposedViewSize(width: Self.limit(width: bounds.width, fraction: fraction, cap: cap), height: nil))
+    }
+}
+
+/// 말풍선 속 글: 15pt, 줄높이 1.45(보고 카드 본문과 같은 글꼴). 목록·코드처럼 짜인 글은 MarkdownText, 한 문단은 글 폭만큼.
+struct SecretaryBubbleText: View {
+    let text: String
+    var author: String?
+    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = ChatBubbleMetrics.textSize
+    var body: some View {
+        if ChatBodyText.isStructured(text) {
+            MarkdownText(text: text, size: ChatBubbleMetrics.textSize, lineHeight: ChatBubbleMetrics.lineHeight)
+                .foregroundStyle(CE.ink)
+                .environment(\.localFileAuthor, author)
+        } else {
+            Text(markdownInline(text))
+                .font(.ceSystem(size: size))
+                .lineSpacing(CELeading.spacing(size, ChatBubbleMetrics.lineHeight))
+                .foregroundStyle(CE.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .modifier(LocalFilePresentation())
+                .environment(\.localFileAuthor, author)
+        }
+    }
+}
+
+/// A1: 비서 칸에서 비서가 쓴 글 하나. 제목과 본문이 다 있으면 말풍선 둘(피클 '통화 끝!' + 자세히), 그 아래 첨부·결재 칩·정정 칩·
+/// 자료 칩·기억 칩(A10), 묶음 끝이면 시각. 복사: Mac 은 오른쪽 클릭 메뉴, iPhone 은 글을 길게 누르면 시스템 복사 메뉴.
+struct ChatSecretaryRow: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let message: Message
+    var groupEnd = true
+    /// 0.3.1(A3): 이 말풍선 아래에 붙일 대화 안 요청 카드(비서가 '맡겼어요'라고 답한 글).
+    var requestCards: [OwnerRequest] = []
+
+    /// 말풍선에 넣을 글(제목·본문). 자동 보고 머리('(자동) ')는 떼고, 본문이 제목과 같으면 한 번만.
+    static func parts(_ message: Message) -> [String] {
+        func clean(_ value: String) -> String {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (trimmed.hasPrefix("(자동) ") ? String(trimmed.dropFirst(5)) : trimmed).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let title = clean(message.title), body = clean(message.body)
+        var out: [String] = []
+        if !title.isEmpty { out.append(title) }
+        if !body.isEmpty && body != title { out.append(body) }
+        return out
+    }
+
+    /// 종류 꼬리표 대신: 완료는 초록 점, 막힘은 빨간 점 + '막힘'. 그 밖(진행·알림·답변)은 없음.
+    enum Mark: Equatable { case done, blocked }
+    static func mark(_ kind: String) -> Mark? {
+        switch kind {
+        case "완료": .done
+        case "막힘": .blocked
+        default: nil
+        }
+    }
+
+    var body: some View {
+        let parts = Self.parts(message)
+        VStack(alignment: .leading, spacing: ChatBubbleMetrics.groupGap) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, text in
+                bubble(text, marked: index == 0)
+                    .layoutProbe("secretary.bubble.\(index)")
+            }
+            if !message.attachments.isEmpty {
+                ChatAttachments(items: message.attachments).padding(.top, 2)
+            }
+            chips
+            // 0.3.1(A4): 이 글이 가리키는 결재 카드(새 서버). 결재함에서 답하기 칩 자리를 대신한다.
+            if let decision = inlineDecision { InlineDecisionCard(decision: decision).padding(.top, 2) }
+            // 0.3.1(A3): 맡긴 일의 진행 카드(그 자리에서 고쳐진다).
+            ForEach(requestCards) { RequestProgressCard(request: $0).padding(.top, 2) }
+            if groupEnd { footer }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 0.3.1(A4): 말풍선 아래 결재 카드로 그릴 결재. 새 서버(capabilities.secretaryChat)이고 보관함이 아니고, 그 결재가 화면에 있고,
+    /// 보통 결재(사용 한도·도구 승인은 답하는 길이 달라 칩 그대로)일 때만.
+    static func showsInlineDecision(_ decision: Decision?, newServer: Bool, archive: Bool) -> Bool {
+        guard newServer, !archive, let decision else { return false }
+        return decision.kind == nil
+    }
+    private var inlineDecision: Decision? {
+        guard let id = message.decisionId else { return nil }
+        let decision = store.decision(id: id)
+        return Self.showsInlineDecision(decision, newServer: store.serverSecretaryChat, archive: store.isArchive) ? decision : nil
+    }
+
+    @ViewBuilder private func bubble(_ text: String, marked: Bool) -> some View {
+        let content = HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if marked, let mark = Self.mark(message.kind) { markView(mark) }
+            SecretaryBubbleText(text: text, author: message.memberId)
+        }
+        .padding(.horizontal, CESpace.scaled(ChatBubbleMetrics.paddingHorizontal))
+        .padding(.vertical, CESpace.scaled(ChatBubbleMetrics.paddingVertical))
+        if CE.style.bubble == .flat {
+            // 작업대(평평한 줄): 보고 카드처럼 윗선 하나만, 내 글과 같은 720 폭.
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(ChatReceivedSurface())
+                .chatMessageMenu(message)
+                .frame(maxWidth: 720, alignment: .leading)
+        } else {
+            ChatBubbleWidth(fraction: ChatBubbleMetrics.phoneFraction, cap: isMac ? ChatBubbleMetrics.macMaxWidth : .infinity) {
+                content
+                    .modifier(ChatReceivedSurface())
+                    .chatMessageMenu(message)
+                    .layoutProbe("secretary.bubble.surface")
+            }
+        }
+    }
+
+    @ViewBuilder private func markView(_ mark: Mark) -> some View {
+        switch mark {
+        case .done:
+            StatusDot(tone: .success, size: 7)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+                .accessibilityLabel(messageKindLabel(message.kind))
+        case .blocked:
+            HStack(spacing: 5) {
+                StatusDot(tone: .danger, size: 7)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+                Text("막힘").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.danger).fixedSize()
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// 묶음 끝의 시각(웹 .th-foot 12.5 ink-2, 말풍선 가장자리에서 4 안). 툴팁은 날짜까지.
+    private var footer: some View {
+        Text(clockTime(message.at))
+            .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2)
+            .help(parseISODate(message.at).map(koDateTime) ?? "")
+            .padding(.leading, 4)
+            .layoutProbe("secretary.bubble.time")
+    }
+
+    /// 보고 카드의 칩을 그대로(결재함에서 답하기·정정·자료) + 0.3.1 기억 칩.
+    @ViewBuilder private var chips: some View {
+        let corrections = chatReportCorrections(message)
+        let decisionChip = message.decisionId != nil && inlineDecision == nil
+        if decisionChip || !corrections.isEmpty || message.memory != nil {
+            TeamWrapLayout(spacing: 8, lineSpacing: 8) {
+                if decisionChip, let id = message.decisionId {
+                    let decision = store.decisions.first { $0.id == id }
+                    let link = chatDecisionLink(decision)
+                    ChatJumpChip(title: store.isArchive ? String(localized: "결재 기록 보기") : link.title, prominent: !store.isArchive && link.open) { router.openDecision(id) }
+                        .help(decision.map { DecisionStateInfo($0).label } ?? String(localized: "결재함에서 찾아 엽니다"))
+                }
+                ForEach(corrections, id: \.title) { correction in
+                    ChatJumpChip(title: correction.title) { router.chatMessageID = correction.messageID }
+                }
+                if let memory = message.memory { memoryChip(memory) }
+            }
+            .padding(.top, 2)
+        }
+        if !chatReportFileIDs(message).isEmpty {
+            FileChips(fileIDs: chatReportFileIDs(message)).padding(.top, 2)
+        }
+    }
+
+    /// A10: 그 턴에 비서가 남긴 결정 기록. 누르면 결정 기록(상시 규칙) 화면.
+    private func memoryChip(_ memory: MessageMemory) -> some View {
+        ChatJumpChip(title: Self.memoryTitle(memory)) {
+            if let id = store.selectedProjectID { router.showProjectRules(id: id) }
+        }
+        .help("비서가 결정 기록에 남긴 것 · 결정 기록에서 보기")
+    }
+    static func memoryTitle(_ memory: MessageMemory) -> String { String(localized: "기록함: \(plainOneLine(memory.text))") }
+}
+
+/// A2: 비서 칸 발바닥 단어(전달됨·읽는 중·답함·읽음)를 눌렀을 때. 답했으면 '답 보기'로 그 답 글을 찾아 강조한다.
+struct SecretaryReceiptExplanation: View {
+    let receipt: SecretaryReceipt
+    let onShowReply: (String) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(receipt.label).font(CEFont.rowTitle)
+                .foregroundStyle(receipt.step == .delivered ? CE.ink2 : receipt.step == .read ? CE.ink3 : receipt.tone.color)
+            Text(receipt.explanation).font(CEFont.secondary).foregroundStyle(CE.ink2).ceLineHeight(13, 1.5)
+            if let id = receipt.replyID {
+                Button("답 보기") { onShowReply(id) }
+                    .ceSecondaryButton().controlSize(.small)
+                    .padding(.top, 4)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 280, alignment: .leading)
+        .padding(16)
+        .presentationCompactAdaptation(.popover)
+    }
+}
+
+/// A6: 비서 칸 머리 이름 아래 한 줄(Mac 12.5 ink2). 누르면 요청판.
+struct ChatSecretaryHeadline: View {
+    @Environment(Router.self) private var router
+    let text: String
+    var body: some View {
+        Button { router.openRequestBoard() } label: {
+            Text(text).font(CEFont.meta).foregroundStyle(CE.ink2).monospacedDigit()
+                .lineLimit(1).truncationMode(.tail)
+                .quietHitArea()
+        }
+        .buttonStyle(.plain)
+        .help("요청판 열기")
+        .layoutProbe("secretary.headline")
+        .accessibilityLabel(text)
+        .accessibilityHint("요청판을 엽니다")
+    }
+}
+
+/// A5·A7 의 보내기. 입력칸(ComposerBar)과 같은 길(store.sendMessage: 기기에 남긴 뒤 보내고, 접수되면 맨 아래로 따라간다).
+/// 입력칸에 쓰던 글이 있으면 보내지 않는다: 그 길은 그 받는 이의 초안을 보낼 글로 바꾸므로 쓰던 글을 덮는다.
+@MainActor enum SecretaryQuickSend {
+    /// Mac 단축키 ⌥⌘1~3. 명세는 ⌘1~3 이지만 ⌘1~5 는 이미 '이동' 메뉴(홈·결재함·팀·대화·자료)라, 같은 키로 글이 나가지 않게 옵션을 더한다.
+    static let shortcutModifiers: EventModifiers = [.command, .option]
+    static func shortcutLabel(_ index: Int) -> String { "⌥⌘\(index + 1)" }
+
+    /// 지금 누를 수 없는 까닭. nil 이면 보낼 수 있다.
+    static func blockReason(store: AppStore, target: String?) -> String? {
+        let drafts = store.drafts
+        let key = DraftStore.key(project: store.selectedProjectID, target: target)
+        if !drafts.text(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.files(for: key).isEmpty {
+            return String(localized: "입력칸에 쓰던 글이 있습니다. 그 글을 보내거나 지운 뒤 누르세요.")
+        }
+        // 입력칸의 보내기 막힘(ComposerBar.sendBlockReason)과 같은 까닭·같은 말. 글이 비었다는 까닭만 뺀다(보낼 글은 단추의 글).
+        guard store.canWrite else { return store.writeBlockedReason ?? String(localized: "최신 상태를 확인한 뒤 보내 주세요.") }
+        guard let project = store.selectedProjectID else { return String(localized: "프로젝트를 고른 뒤 보내 주세요.") }
+        if store.isSending(projectID: project, targetMemberID: target) { return String(localized: "앞선 글을 보내는 중입니다. 끝난 뒤 다시 보내 주세요.") }
+        if let target, !store.members.contains(where: { $0.id == target }) { return String(localized: "명부에서 빠진 대상입니다. 보낼 대상을 바꿔 주세요.") }
+        if !store.uiCanWrite { return store.writeBlockedReason ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요.") }
+        return nil
+    }
+
+    @discardableResult static func send(_ text: String, store: AppStore, target: String?) async -> Bool {
+        guard blockReason(store: store, target: target) == nil, let project = store.selectedProjectID else { return false }
+        let drafts = store.drafts
+        let key = DraftStore.key(project: project, target: target)
+        drafts.setText(text, for: key)
+        let snapshot = drafts.snapshot(for: key)
+        let ok = await store.sendMessage(text: text, targetMemberID: target)
+        guard ok else { return false }
+        // 입력칸이 보낸 것과 같게 '접수됨'을 알린다(대화가 그 글을 따라 맨 아래로 간다).
+        if let accepted = store.submissions?.messages(namespace: snapshot.namespace).first(where: {
+            let sent = $0.handoffDraft ?? $0.draft
+            return sent.key == snapshot.key && sent.generation == snapshot.generation && sent.revision == snapshot.revision && $0.status == .accepted
+        }) {
+            NotificationCenter.default.post(name: ComposerAcceptedMessage.notification,
+                                            object: ComposerAcceptedMessage(namespace: snapshot.namespace, projectID: project,
+                                                                            targetMemberID: target, messageID: accepted.id))
+        }
+        return true
+    }
+}
+
+/// 알약 단추(빠른 답·첫 만남 제안). 웹 칩처럼 흰 .07 바탕(누름 .17·올림 .13)에 흰 .1 테두리, 13.5 semibold. 높이 Mac 28·iPhone 36.
+struct SecretaryPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        SecretaryPillBody(label: configuration.label, pressed: configuration.isPressed)
+    }
+}
+
+private struct SecretaryPillBody<Label: View>: View {
+    let label: Label
+    let pressed: Bool
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        let shape = CECapsule()
+        label
+            .font(ChatFont.chip)
+            .foregroundStyle(enabled ? CE.ink : CE.ink3)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(height: ChatBubbleMetrics.pillHeight)
+            .background(CE.wash.opacity(pressed ? 0.17 : hovering ? 0.13 : 0.07), in: shape)
+            .overlay { shape.strokeBorder(CE.wash.opacity(0.1)) }
+            .contentShape(shape)
+            // iPhone: 보이는 알약은 36, 누를 자리는 44.
+            .padding(.vertical, isMac ? 0 : 4)
+            .contentShape(Rectangle())
+            .animation(.linear(duration: 0.12), value: hovering)
+            .onHover { hovering = $0 }
+    }
+}
+
+/// A5: 가장 최근 비서 글에 빠른 답(choices)이 있고 그 뒤 대표 글이 없을 때만, 입력칸 바로 위에 알약 단추. 누르면 그 글이 대표 글로 보내지고
+/// (보낸 글이 비서 글 뒤에 놓이니) 단추는 사라진다. 대표가 입력칸에 쓰기 시작해도 사라진다. Mac 한 줄(넘치면 줄바꿈)·⌥⌘1~3, iPhone 가로로 넘기는 한 줄.
+struct ChatQuickReplies: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(DraftStore.self) private var drafts
+    @State private var sending = false
+
+    /// 지금 띄울 빠른 답. 비서 칸이 아니거나, 쓰던 글이 있거나, 보관한 대화면 nil.
+    private var offer: (messageID: String, choices: [String])? {
+        guard !store.isArchive, store.isSecretaryThread(router.chatTarget) else { return nil }
+        let key = DraftStore.key(project: store.selectedProjectID, target: router.chatTarget)
+        guard drafts.text(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, drafts.files(for: key).isEmpty else { return nil }
+        let ids = store.secretaryMemberIDs, members = store.members
+        let thread = store.messages.filter { MessageScope.owner.includes($0) }
+        return SecretaryQuickReplies.choices(thread) { AppStore.isSecretaryMessage($0, secretaryIDs: ids, members: members) }
+    }
+
+    var body: some View {
+        if let offer {
+            let blocked = SecretaryQuickSend.blockReason(store: store, target: router.chatTarget)
+            Group {
+                #if os(macOS)
+                TeamWrapLayout(spacing: 8, lineSpacing: 6) { pills(offer.choices, blocked: blocked) }
+                    .frame(maxWidth: 832, alignment: .leading)
+                    .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 2)
+                    .frame(maxWidth: .infinity)
+                #else
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) { pills(offer.choices, blocked: blocked) }
+                }
+                .padding(.bottom, 2)
+                #endif
+            }
+            .id(offer.messageID)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("빠른 답")
+        }
+    }
+
+    @ViewBuilder private func pills(_ choices: [String], blocked: String?) -> some View {
+        ForEach(Array(choices.enumerated()), id: \.offset) { index, choice in
+            Button {
+                guard !sending else { return }
+                sending = true
+                Task {
+                    await SecretaryQuickSend.send(choice, store: store, target: router.chatTarget)
+                    sending = false
+                }
+            } label: { Text(choice) }
+            .buttonStyle(SecretaryPillStyle())
+            .layoutProbe("secretary.pill.\(index)")
+            .disabled(sending || blocked != nil)
+            .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: SecretaryQuickSend.shortcutModifiers)
+            .help(blocked ?? (isMac ? String(localized: "\(choice) 보내기 · \(SecretaryQuickSend.shortcutLabel(index))") : String(localized: "\(choice) 보내기")))
+            .accessibilityHint("이 말을 비서에게 보냅니다")
+        }
+    }
+}
+
+/// A7: 비서 칸이 비었을 때(모드를 켠 직후) 가운데 한 줄 설명과 제안 단추 셋. 누르면 대표 글로 보내진다(빠른 답과 같은 단추·같은 길).
+struct ChatSecretaryWelcome: View {
+    @Environment(AppStore.self) private var store
+    let targetMemberID: String?
+    @State private var sending = false
+
+    var body: some View {
+        let blocked = SecretaryQuickSend.blockReason(store: store, target: targetMemberID)
+        VStack(spacing: 16) {
+            // 웹 빈 화면(.empty)의 본문 줄과 같은 14 / 1.55.
+            Text("할 일이나 궁금한 것을 말로 하세요. 비서가 PM에게 맡기고, 진행과 결재를 여기서 알려 드려요.")
+                .font(ChatFont.emptyBody).foregroundStyle(CE.ink2)
+                .ceLineHeight(14, 1.55)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { suggestions(blocked: blocked) }
+                VStack(spacing: 8) { suggestions(blocked: blocked) }
+            }
+        }
+        .padding(.horizontal, CESpace.l).padding(.vertical, isMac ? 64 : 48)
+        .frame(maxWidth: .infinity)
+        .layoutProbe("secretary.welcome")
+    }
+
+    @ViewBuilder private func suggestions(blocked: String?) -> some View {
+        ForEach(ChatBubbleMetrics.welcomeSuggestions, id: \.self) { text in
+            Button {
+                guard !sending else { return }
+                sending = true
+                Task {
+                    await SecretaryQuickSend.send(text, store: store, target: targetMemberID)
+                    sending = false
+                }
+            } label: { Text(text) }
+            .buttonStyle(SecretaryPillStyle())
+            .disabled(sending || blocked != nil)
+            .help(blocked ?? String(localized: "\(text) 보내기"))
+            .accessibilityHint("이 말을 비서에게 보냅니다")
+        }
+    }
+}

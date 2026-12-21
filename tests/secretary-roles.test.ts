@@ -11,7 +11,7 @@ import { CONDUCTOR_TOOLS, PM_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, type Member, 
 import { listAgentTools } from "../server/agent-tools.ts";
 import type { AgentToolDef } from "../server/orchestrator-api.ts";
 import { MAX_PROJECT_RULES, projectRules, takeRuleNotice } from "../server/project-rules.ts";
-import { builtInRole, ENGLISH_REPORT_RULE, OWNER_DECISIONS_HEADING, OWNER_RULES_HEADING, ownerDecisionsSection, renderRole, ROLE_PARTS, type RoleKey } from "../server/roles.ts";
+import { APPROVAL_ID_LINE, builtInRole, ENGLISH_REPORT_RULE, OWNER_DECISIONS_HEADING, OWNER_RULES_HEADING, ownerDecisionsSection, renderRole, ROLE_PARTS, withoutApprovalIdLine, type RoleKey } from "../server/roles.ts";
 import { httpApi, ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
 
 const VARS = { PROJECT: "결제", NAME: "결제 연동", ROLE: "결제 연동", CONDUCTOR: "총괄" };
@@ -81,23 +81,30 @@ describe("S10 역할 지침", () => {
       expect({ key, left: text.match(/\{\{[^}]*\}\}/g) }).toEqual({ key, left: null });
       expect(text.trimEnd().split("\n## ").at(-1)!.startsWith("도구 응답 유실")).toBe(true);
       expect(text).toContain(ROLE_PARTS["tool-retry"]!.trim());
-      expect(text).toContain(ROLE_PARTS["report-wording"]!.trim());
     }
+    // 0.3.1(C7): 비서는 팀장 보고용 report-wording 대신 비서 전용 말하기(secretary-wording)를 받는다. PM 은 그대로 report-wording.
+    expect(renderRole("pm", VARS)).toContain(ROLE_PARTS["report-wording"]!.trim());
+    expect(renderRole("secretary", VARS)).toContain(ROLE_PARTS["secretary-wording"]!.trim());
+    expect(renderRole("secretary", VARS)).not.toContain(ROLE_PARTS["report-wording"]!.trim());
     const secretary = renderRole("secretary", VARS);
     expect(secretary.startsWith("너는 '결제' 프로젝트의 비서다(화면 이름: 결제 연동). 대표와 실시간으로 말하는 것은 너 하나다.")).toBe(true);
-    expect(secretary).toContain("일은 PM 총괄에게 넘긴다");
+    // 0.3.1(C5·C3·C2): 대표에게는 PM 을 'PM'으로 부른다(세션 이름은 따로), 대화 답은 턴 끝 글, 진행 질문은 판 요약, 대표 말 먼저.
+    expect(secretary).toContain("일은 PM에게 넘긴다(세션 이름 총괄, 대표에게는 'PM'이라고 부른다)");
     for (const line of [
-      "답은 반드시 `post`로 남긴다. 턴 끝의 글은 대표에게 가지 않는다.",
-      "진행을 물으면 기억으로 답하지 않는다. `board`(열린 결재·요청·팀·진행판·최근 팀 소식)나 `requests`를 읽고 답한다.",
-      "`[소식]`을 받으면 대표에게 먼저 `post`로 짧게 알린다.",
+      "대표에게 할 말은 턴 끝 글로 쓴다(서버가 대표에게 남긴다).",
+      "진행·상황 질문 → 판 요약으로 바로 답한다. 요약에 없는 자세한 것만 `board`·`requests`로 본다.",
+      "소식과 함께 오면 대표 말에 먼저 답하고 소식은 그 답 끝에 한 줄로.",
       "배포·결제·외부 공개·삭제처럼 되돌리기 어려운 결재는 대표가 앱에서 직접 누르도록 권한다.",
       "앞 기록이 바뀌면 새로 남기며 `supersedes`에 앞 기록 id(`r_…`)를 넣는다.",
     ]) expect(secretary).toContain(line);
     const pm = renderRole("pm", VARS);
     expect(pm.startsWith("너는 '결제' 프로젝트의 PM 결제 연동이다. 대표는 비서와 대화하고, 비서가 대표의 일을 `[비서 요청]`으로 너에게 넘긴다.")).toBe(true);
-    for (const part of ["staffing", "urgent", "handoff-lead", "approval-wording", "deliverables", "artifact-contract", "file-versions", "todo-edit", "ask-card", "model-choice", "mac-shared", "token-thrift"]) {
+    for (const part of ["staffing", "urgent", "handoff-lead", "deliverables", "artifact-contract", "file-versions", "todo-edit", "ask-card", "model-choice", "mac-shared", "token-thrift"]) {
       expect({ part, has: pm.includes(ROLE_PARTS[part]!.trim()) }).toEqual({ part, has: true });
     }
+    // 0.3.1(C5): approval-wording 은 '카드 id를 함께 적는다' 한 줄만 빼고 싣는다(결재는 decision_id 칸으로 잇는다).
+    expect(pm).toContain(withoutApprovalIdLine(ROLE_PARTS["approval-wording"]!).trim());
+    expect(pm).not.toContain(APPROVAL_ID_LINE);
     // PM 은 대표에게 직접 말하지 않는다: 총괄의 대표 대화 조각(ack-turn·owner-away·owner-rules)은 없다.
     for (const part of ["ack-turn", "owner-away", "owner-rules"]) expect({ part, has: pm.includes(ROLE_PARTS[part]!.trim()) }).toEqual({ part, has: false });
     for (const line of [
@@ -167,7 +174,9 @@ describe("S10 역할 지침", () => {
     expect(off).not.toContain("## 비서 모드");
     const addendum = ROLE_PARTS["secretary-mode-worker"]!.trim().replace("{{CONDUCTOR}}", "총괄");
     expect(on).toContain(addendum);
-    expect(on.replace(`${addendum}\n\n`, "")).toBe(off);
+    // 0.3.1(C5): 모드가 켜진 팀장은 approval-wording 의 id 줄도 빠진다. 그 밖은 안내 조각만 다르다.
+    expect(on.replace(`${addendum}\n\n`, "")).toBe(withoutApprovalIdLine(off));
+    expect(off).toContain(APPROVAL_ID_LINE);
     expect(on.indexOf("## 비서 모드")).toBeLessThan(on.indexOf("## Report language"));
     expect(on.indexOf("## Report language")).toBeLessThan(on.indexOf(OWNER_RULES_HEADING));
     expect(addendum).toContain("`[대표 답(비서 전달) '<카드 제목>'] 대표 원문 \"...\" #msg_… → \"<버튼 글>\"`");
@@ -193,7 +202,7 @@ describe("S10 역할 지침", () => {
     const secretaryRules = rulesOf(secretary.id);
     expect(secretaryRules.startsWith(`${OWNER_DECISIONS_HEADING}\n`)).toBe(true);
     expect(secretaryRules).toContain(`\n\n너는 '시범 웹' 프로젝트의 비서다(화면 이름: ${secretary.name}).`);
-    expect(secretaryRules).toContain(`일은 PM ${t.pm.name}에게 넘긴다`);
+    expect(secretaryRules).toContain(`일은 PM에게 넘긴다(세션 이름 ${t.pm.name}, 대표에게는 'PM'이라고 부른다)`);
     const s = { ...t, secretary, pm: t.store.requireMember(t.pm.id) } as Parameters<typeof withWorker>[0];
     const worker = await withWorker(s);
     const workerRules = rulesOf(worker.id);
@@ -299,7 +308,8 @@ describe("S9 결정 기록", () => {
     expect(pmNotice).toContain("지금 이 프로젝트의 대표 결정 기록 전체다. 지침 맨 앞의 '대표 결정 기록'과 다르면 이 목록이 지금 것이다.");
     expect(pmNotice).toContain(`[결정] 결제 문구는 반말로 쓴다 · 까닭: 젊은 고객이 많다 (대표 원문 "결제 문구는 반말로 가볍게 해 주세요" · #${old!.id})`);
     const workerNotice = takeRuleNotice(t.store, t.store.requireMember(worker.id))!.text;
-    expect(workerNotice).toContain(`[시스템] 대표 상시 규칙이 바뀌었습니다:\n- 더함 #${old!.id}`);
+    // 0.3.1(T13): 팀장 쪽 문구도 기록 종류에 맞춘다(한 번짜리 결정은 '대표 결정', 지금 목록은 '상시 규칙·결정').
+    expect(workerNotice).toContain(`[시스템] 대표 결정이 바뀌었습니다:\n- 더함 #${old!.id}`);
     expect(workerNotice).toContain(`- 결제 문구는 반말로 쓴다 (대표 원문 "결제 문구는 반말로 가볍게 해 주세요" · #${old!.id})`);
     expect(workerNotice).not.toContain("[결정]");
     // 비서 자신에게는 적지 않는다(남긴 세션).

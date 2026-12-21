@@ -2438,7 +2438,7 @@ private struct SettingsProjectsGroup: View {
                 Button("이름 바꾸기…") { router.manageProject(id: project.id, mode: .rename) }
                 Button("폴더 고치기…") { router.manageProject(id: project.id, mode: .settings) }
                 // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기(Mac 은 '고치기' 창의 '상시 규칙' 줄에서 연다).
-                Button("상시 규칙…") { router.showProjectRules(id: project.id) }
+                Button(store.decisionRecordMode(project.id) ? ProjectRulesText.recordMenu : ProjectRulesText.rulesMenu) { router.showProjectRules(id: project.id) }
                 if !project.isHq && project.id != "hq" {
                     Button("보관…") { router.manageProject(id: project.id, mode: .archive) }
                 }

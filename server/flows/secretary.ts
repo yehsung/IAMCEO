@@ -7,11 +7,13 @@
 // SQL 은 server/secretary-book.ts, 전달 글은 server/delivery-text.ts(formatRequest·formatDigest·formatAnswer)다.
 import type { AnswerReq, Attachment, Decision, Delivery, Member, Message, MessageKind, OwnerRequest, OwnerRequestList, Project } from "../../shared/types.ts";
 import { textRef } from "../../shared/server-text.ts";
-import { formatDigest, formatRequest, normalizeSpace, quotedInline } from "../delivery-text.ts";
+import { bracketed, formatDigest, formatRequest, formatRequestAmend, formatSystem, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD } from "../delivery-text.ts";
 import { newId } from "../db.ts";
+import { retireRequestDecisions } from "../project-rules.ts";
 import { clipLine, CLOSED_STAGES, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, secretaryBook } from "../secretary-book.ts";
-import { isPm } from "../secretary.ts";
-import { ApiError, type Store } from "../store.ts";
+import { isPm, PM_LABEL, stripInternalIds } from "../secretary.ts";
+import { handledNewsItems, memoryForAnswer, newsLinks, replyTarget, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
 export const DECISION_ANSWER_SOURCE_MS = 12 * 3_600_000;
@@ -30,12 +32,24 @@ export interface RequestCreateInput {
   note?: string | null;
   /** 비서의 한 줄 요약(≤ 500자). 없으면 메모 첫 줄, 그것도 없으면 첫 대표 글의 첫 줄. */
   summary?: string | null;
+  /** 0.3.1(C3): 대표에게 할 한 줄(≤ 300자). 서버가 같은 거래에서 비서 글로 남기고 그 요청의 답 글로 잇는다(호출 한 번에 '맡겼어요'). */
+  reply?: string | null;
 }
 /** request 도구 cancel. 취소를 말한 대표 글이 근거다. */
 export interface RequestCancelInput {
   requestId: string;
   sourceMessageIds: string[];
   note?: string | null;
+  /** 0.3.1(C3): 대표에게 할 한 줄(create 와 같다). */
+  reply?: string | null;
+}
+/** 0.3.1(C2): request 도구 amend. 진행 중인 요청에 대표가 덧붙인 조건(새 요청을 만들지 않는다). */
+export interface RequestAmendInput {
+  requestId: string;
+  /** 덧붙인 대표 글(이미 이 요청의 근거인 글은 빼고 센다). */
+  sourceMessageIds: string[];
+  note?: string | null;
+  reply?: string | null;
 }
 export interface RequestResult {
   request: OwnerRequest;
@@ -43,6 +57,19 @@ export interface RequestResult {
   created: boolean;
   /** PM 에게 넣은 request 전달. 이미 있던 요청이면 처음 넣은 것, PM 이 없어 넣지 못한 취소면 null. */
   deliveryId: string | null;
+  /** 0.3.1(T07): 취소에서 서버가 한 일. 취소를 새로 했을 때만 있다. */
+  halt?: CancelHalt;
+  /** 0.3.1(C3): reply 로 남긴 비서 글(대표 대화). reply 가 없거나 비면 없다. */
+  replyMessageId?: string;
+}
+/** 0.3.1(T07): 요청을 취소하며 서버가 같은 거래에서 한 일. */
+export interface CancelHalt {
+  /** 아직 나가지 않아 거둔 이은 지시 수. */
+  withdrawn: number;
+  /** 그 요청 일을 하는 중이라 멈추라고 전한 팀장(지금 이름). 멈춘 것은 아직 확인 전이다(커밋 뒤 하던 턴을 멈춘다). */
+  stopping: string[];
+  /** 그 팀장들이 이 요청 일로 올려 서버가 '취소됨'으로 닫은 열린 결재 수. */
+  closedDecisions: number;
 }
 /** owner_notify 도구. PM 이 대표에게 알릴 것을 남긴다(팀 소식의 기록 글 + 비서 소식 항목 + request_id 가 있으면 요청 단계). */
 export interface OwnerNotifyInput {
@@ -96,6 +123,13 @@ export interface SecretaryFlowPort {
   beginConductor(project: Project, retainOnFailure: boolean): { member: Member; ready: Promise<void> };
   /** 보통 결재의 답(OwnerFlows.answerDecision). relayed 는 비서가 대표 말로 답한 것. */
   answerDecision(decisionId: string, req: AnswerReq, relayed: RelayedAnswer): Decision;
+  /**
+   * 0.3.1(T07): 대표가 취소한 요청 일을 하는 중인 팀장의 지금 턴을 멈춘다(급한 지시의 '하던 턴 멈추고 넣기' 길, 근거 = 취소한 대표 글).
+   * delivery 는 그 팀장에게 넣은 취소 알림(급함)이라 멈추면 맨 먼저 들어간다. 멈출 수 없으면(승인 창·한도·압축 등) 그 턴이 끝나야 들어간다.
+   */
+  stopForCancel(member: Member, delivery: Delivery, sourceMessageId: string): Promise<"interrupted" | "unconfirmed" | "waiting">;
+  /** 0.3.1(C3): 비서가 이 턴에 대표에게 답했다(request.reply). 턴 끝 글은 버리고, 기다리는 글이 있으면 꼬리를 끊는다(Orchestrator). */
+  noteAnswered?(memberId: string): void;
 }
 
 /** '#msg_…' 처럼 붙여 온 # 를 뗀다. */
@@ -145,7 +179,7 @@ export class SecretaryFlows {
     const quote = clipText(sources.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX);
     let pm = this.store.getConductor(project.id);
     let booting: Promise<void> | null = null;
-    const { id, delivery } = this.store.transaction(() => {
+    const { id, delivery, replied } = this.store.transaction(() => {
       if (!pm && project.runnerEnabled) {
         const spawn = this.port.beginConductor(project, true);
         pm = spawn.member;
@@ -153,6 +187,7 @@ export class SecretaryFlows {
       }
       if (!pm) throw new ApiError(409, "요청을 받을 PM(총괄)이 없습니다. 실행이 꺼진 프로젝트입니다", "request_no_pm");
       const id = newId("rq_");
+      // 0.3.1(C5): 문장에는 요청 번호가 없다. 값 id 는 앱이 이 글을 요청판의 줄과 잇는 데 쓴다.
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_record", { id, summary: clipLine(summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, sources.flatMap(m => m.attachments));
@@ -160,14 +195,21 @@ export class SecretaryFlows {
         text: formatRequest(id, summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at })), note, attachments) });
       book.insertRequest({ id, projectId: project.id, sourceMessageIds: sources.map(m => m.id), secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
+      // 0.3.1(C3): reply 를 주면 그 글이 이 요청의 답 글이다(그 아래에 요청 카드가 붙는다). 같은 거래라 '맡겼어요'와 요청이 함께 남는다.
+      const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { requestId: id, news: false }) : null;
+      if (replied) book.setReplyMessage(id, replied.id);
+      // 0.3.1(R2): 같은 턴에 비서가 먼저 대표에게 답했으면(post 뒤 request) 그 글이 이 요청의 답 글이다. 아니면 뒤의 답 글·턴 끝 확인 글이 잇는다.
+      const said = replied ? null : earlierReply(this.store, secretary);
+      if (said) book.setReplyMessage(id, said);
       // 비서 턴의 배정 확인: 대표 글의 답 상태가 '맡김 = 답함'이 되고, 비서가 따로 말하지 않았으면 대표 대화에 '비서가 …에게 요청을 넘겼습니다'가 남는다.
       this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
-      return { id, delivery };
+      return { id, delivery, replied };
     });
     if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} 요청을 받을 총괄을 띄우지 못했습니다:`, (e as Error).message));
     this.markDelegated(secretary);
+    if (replied) this.markAnswered(secretary);
     await this.port.pump(delivery.memberId);
-    return { request: book.request(id)!, created: true, deliveryId: delivery.id };
+    return { request: book.request(id)!, created: true, deliveryId: delivery.id, ...(replied ? { replyMessageId: replied.id } : {}) };
   }
 
   /**
@@ -175,6 +217,9 @@ export class SecretaryFlows {
    * 팀 소식에 취소 기록 글을 남기고 PM 에게 취소 알림(kind request, 깨움)을 넣는다. 이미 취소했으면 그대로 돌려주고, 끝난 요청은 409 request_closed.
    * create 와 달리 비상구 글(대표가 PM·팀장을 골라 보낸 글, channel 'team')도 근거로 받는다: 대표가 PM 에게 직접 '그만해'라고 한 요청을
    * 비서가 추적판에서 닫을 수 있게. 그때 PM 에게 가는 취소 글에 '대표가 이미 직접 말함' 한 줄을 붙인다(같은 말을 두 번 받은 것으로 알게).
+   * 0.3.1(T07): 취소하면 실제로 멈춘다. 같은 거래에서 (1) 이어진 아직 안 나간 지시를 거두고, (2) 그 요청 일을 하는 중인 팀장에게 취소 알림(급함)을 넣고,
+   * (3) 그 팀장들이 이 요청 일로 연 열린 결재를 '취소됨'으로 닫고, (4) 이 요청에 묶인 한 번짜리 결정 기록을 '지난 결정'으로 내린다(T13).
+   * 커밋 뒤 (2)의 팀장마다 하던 턴을 멈춘다(급한 지시의 멈춤 길, 근거 = 취소한 대표 글). PM 에게 가는 취소 글에 서버가 한 일을 적는다.
    * 오류: secretary_only·secretary_mode_off·request_not_found(404)·request_sources_invalid·request_source_not_owner·request_closed(409).
    */
   async cancelRequest(member: Member, input: RequestCancelInput): Promise<RequestResult> {
@@ -189,21 +234,129 @@ export class SecretaryFlows {
     if (request.stage === "done") throw new ApiError(409, "이미 끝난 요청입니다. 새 일이면 새 요청으로 넘기세요", "request_closed");
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const reason = clipLine(sources.map(m => m.body).join(" / "), REQUEST_SUMMARY_MAX);
+    // 멈춤의 근거는 취소를 말한 대표 글(가장 늦은 것)이다.
+    const said = [...sources].sort((a, b) => a.at.localeCompare(b.at)).at(-1)!;
     const pm = this.store.getConductor(project.id);
+    let halt: CancelHalt = { withdrawn: 0, stopping: [], closedDecisions: 0 };
+    let stops: { member: Member; delivery: Delivery }[] = [];
     const delivery = this.store.transaction(() => {
       book.setStage(request.id, "dropped", reason);
+      ({ halt, stops } = this.haltRequestWork(request, said));
+      retireRequestDecisions(this.store, project.id, request.id);
       if (!pm) return null;
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_cancel_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
         text: formatRequest(request.id, request.summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at })), note, [], true,
-          sources.some(m => m.channel === "team")) });
+          sources.some(m => m.channel === "team"), haltLine(halt)) });
       this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
       return delivery;
     });
     this.markDelegated(secretary);
+    // 0.3.1(C3): reply 를 주면 대표에게 바로 남긴다('멈추라고 전했어요').
+    const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { requestId: request.id, news: false }) : null;
+    if (replied) this.markAnswered(secretary);
+    // 하던 턴 멈추기는 커밋 뒤(실행기 호출). 멈추지 못하면 취소 알림이 그 턴 끝에 맨 먼저 들어간다.
+    await Promise.all(stops.map(async ({ member: worker, delivery: notice }) => {
+      try { await this.port.stopForCancel(worker, notice, said.id); }
+      catch (e) { console.warn(`${worker.name}: 취소한 요청의 턴을 멈추지 못했습니다:`, (e as Error).message); }
+      void this.port.pump(worker.id);
+    }));
     if (delivery) await this.port.pump(delivery.memberId);
-    return { request: book.request(request.id)!, created: true, deliveryId: delivery?.id ?? null };
+    return { request: book.request(request.id)!, created: true, deliveryId: delivery?.id ?? null, halt, ...(replied ? { replyMessageId: replied.id } : {}) };
+  }
+
+  /**
+   * 0.3.1(C2, ux-design R8): 대표가 진행 중인 요청에 조건을 덧붙였다(request 도구 amend, "아 그리고 커밋도", "6시 말고 7시로"). 새 요청을 만들지 않고
+   * 한 거래에서: 요청의 근거 글·대표 원문에 덧붙인 글을 더하고 '조건 바뀜'(amended_at)을 적고, 팀 소식에 덧붙임 기록 글, PM 에게
+   * `[비서 요청 덧붙임 #rq]` 전달(kind request, 깨움)을 넣는다. 단계는 그대로다(PM 이 같은 팀장에게 보충 지시로 반영한다, pm.md).
+   * 이미 이 요청의 근거인 글뿐이면 아무것도 하지 않고 created false. 다른 요청에 넘긴 글이면 거절(request_source_used), 끝난 요청이면 409 request_closed.
+   */
+  async amendRequest(member: Member, input: RequestAmendInput): Promise<RequestResult> {
+    const secretary = this.requireSecretary(member);
+    const project = this.store.requireProject(secretary.projectId);
+    this.port.requireActive(project);
+    const book = this.requireBook();
+    const request = book.request(bareId(input.requestId));
+    if (!request || request.projectId !== project.id) throw new ApiError(404, `요청을 찾을 수 없습니다: ${input.requestId}`, "request_not_found");
+    if (CLOSED_STAGES.has(request.stage)) {
+      throw new ApiError(409, request.stage === "dropped" ? "대표가 취소한 요청이라 덧붙일 수 없습니다. 다시 할 일이면 새 요청(create)으로 넘기세요" : "이미 끝난 요청이라 덧붙일 수 없습니다. 이어지는 일이면 새 요청(create)으로 넘기세요", "request_closed");
+    }
+    const sources = this.ownerSources(project.id, input.sourceMessageIds);
+    const added = sources.filter(m => !request.sourceMessageIds.includes(m.id));
+    if (!added.length) return { request, created: false, deliveryId: null };
+    for (const m of added) {
+      const other = book.requestIdContaining(project.id, m.id);
+      if (other && other !== request.id) throw new ApiError(409, `이미 다른 요청(#${other})에 넘긴 대표 글입니다: ${m.id}`, "request_source_used");
+    }
+    const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
+    let pm = this.store.getConductor(project.id);
+    let booting: Promise<void> | null = null;
+    const { delivery, replied } = this.store.transaction(() => {
+      if (!pm && project.runnerEnabled) {
+        const spawn = this.port.beginConductor(project, true);
+        pm = spawn.member;
+        booting = spawn.ready;
+      }
+      if (!pm) throw new ApiError(409, "요청을 받을 PM(총괄)이 없습니다. 실행이 꺼진 프로젝트입니다", "request_no_pm");
+      const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
+        text: textRef("chat.request_amend_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
+      const attachments = this.port.attachmentsFor(pm, added.flatMap(m => m.attachments));
+      const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
+        text: formatRequestAmend(request.id, request.summary, added.map(m => ({ id: m.id, body: m.body, at: m.at })), note, attachments) });
+      book.addSources(request.id, added.map(m => m.id), clipText(added.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
+      book.markAmended(request.id);
+      const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { requestId: request.id, news: false }) : null;
+      this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
+      return { delivery, replied };
+    });
+    if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} 요청을 받을 총괄을 띄우지 못했습니다:`, (e as Error).message));
+    this.markDelegated(secretary);
+    if (replied) this.markAnswered(secretary);
+    await this.port.pump(delivery.memberId);
+    return { request: book.request(request.id)!, created: true, deliveryId: delivery.id, ...(replied ? { replyMessageId: replied.id } : {}) };
+  }
+
+  /**
+   * 0.3.1(T07): 취소한 요청의 일을 거둔다(cancelRequest 의 거래 안). 이은 지시 가운데 아직 나가지 않은 것은 거두고, 들어간 지시의 팀장이 지금 그 일을 하는 턴
+   * (turnDeliveryIds: 보고 보완·결재 답으로 이어진 앞 실행까지)이면 급한 취소 알림을 넣고(멈춤은 커밋 뒤), 그 팀장이 이 일을 맡은 뒤 올린 열린 결재(도구 승인·
+   * 사용 한도 카드는 빼고)를 '취소됨'으로 닫는다. 그 팀장이 쉬는 중이면 멈출 것이 없다.
+   */
+  private haltRequestWork(request: OwnerRequest, said: Message): { halt: CancelHalt; stops: { member: Member; delivery: Delivery }[] } {
+    const halt: CancelHalt = { withdrawn: 0, stopping: [], closedDecisions: 0 };
+    const stops: { member: Member; delivery: Delivery }[] = [];
+    const linked = new Set(request.links.map(link => link.deliveryId));
+    const since = new Map<string, string>();
+    for (const link of request.links) {
+      const delivery = this.store.getDelivery(link.deliveryId);
+      if (delivery && (delivery.status === "queued" || delivery.status === "held") && this.store.withdrawQueued(link.deliveryId, "대표가 요청을 취소해 서버가 거뒀습니다")) {
+        halt.withdrawn++;
+        continue;
+      }
+      const at = since.get(link.memberId);
+      if (!at || link.createdAt < at) since.set(link.memberId, link.createdAt);
+    }
+    for (const [memberId, from] of since) {
+      const worker = this.store.getMember(memberId);
+      if (!worker || worker.kind !== "worker") continue;
+      if (this.port.isBusy(worker) && [...turnDeliveryIds(this.store, worker)].some(id => linked.has(id))) {
+        const notice = this.store.enqueue({ projectId: worker.projectId, memberId: worker.id, kind: "system", wake: true, urgent: true,
+          text: formatSystem(`대표가 이 일을 취소했습니다(비서 요청 '${quotedInline(clipLine(request.summary, 120))}'). 대표 원문: "${quotedInline(clipLine(said.body, 300))}". 하던 일을 지금 멈추고 더 진행하지 않는다. 고친 파일은 되돌리거나 지우지 말고 그대로 둔다(정리는 PM 이 정한다). 지금까지 한 것과 남은 상태를 post(알림) 한 줄로 남기고 턴을 끝낸다.`) });
+        stops.push({ member: worker, delivery: notice });
+        halt.stopping.push(worker.name);
+      }
+      for (const decision of this.store.listOpenDecisionsByMember(worker.id)) {
+        if (decision.kind || decision.createdAt < from) continue;
+        // 그 결재를 연 실행(결재 답으로 이어진 앞 실행까지)이 이 요청의 지시를 실었을 때만이다(그 뒤 다른 일로 연 결재는 그대로 둔다).
+        const opened = executionAt(this.store, worker.id, decision.createdAt);
+        if (!opened || ![...chainDeliveryIds(this.store, worker.id, [opened])].some(id => linked.has(id))) continue;
+        try {
+          this.store.closeDecision(decision.id, { kind: null, reason: textRef("card.closed_request_cancelled"), by: "시스템" });
+          halt.closedDecisions++;
+        } catch (e) { if (!(e instanceof ApiError)) throw e; }
+      }
+    }
+    return { halt, stops };
   }
 
   /** 요청 추적판(GET /api/projects/:id/requests, requests 도구): 열린 요청 전부 + 끝난 요청 최근 closedLimit 개. 표가 없으면 빈 목록. */
@@ -254,18 +407,27 @@ export class SecretaryFlows {
       const message = this.store.createMessage({ projectId: project.id, memberId: pm.id, who: pm.name, kind, title, body, decisionId });
       // 배정 확인은 이 글을 PM 의 게시로 친다(대표 대신 비서에게 알렸으니 확인 글을 따로 남기지 않아도 된다).
       this.store.noteDelegationPost(pm.id, `${title}\n${body}`);
-      const said = `${quotedInline(clipLine(title, 120))}${body ? ` / ${quotedInline(clipLine(body, 300))}` : ""}`;
-      if (request && (input.kind === "완료" || input.kind === "막힘")) {
+      // 0.3.1(T19): 값은 「」로 감싼다(역슬래시 따옴표를 비서가 옮기지 않게).
+      const said = `${bracketed(clipLine(title, 120))}${body ? ` / ${bracketed(clipLine(body, 300))}` : ""}`;
+      // 0.3.1(C5): 비서가 읽는 소식에서도 PM 은 'PM' 이다(저장된 이름 'X 총괄' 을 대표에게 옮기지 않게).
+      // 취소한(dropped) 요청의 정리 알림은 단계를 바꾸지 않고 아래 owner_notify 로 남긴다(T07: '멈췄어요'를 바로 전하게 급함).
+      if (request && request.stage !== "dropped" && (input.kind === "완료" || input.kind === "막힘")) {
         book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
+        // 0.3.1(R2): 요청판 '결과 보기'가 이 글로 간다.
+        book.setResultMessage(request.id, message.id);
+        // 0.3.1(T13): 끝난 요청에 묶인 한 번짜리 결정은 '지난 결정'으로 내린다(지침에서 빠진다).
+        if (input.kind === "완료") retireRequestDecisions(this.store, project.id, request.id);
         noteDigest(this.store, project.id, {
           // 요청의 끝(완료)도 막힘처럼 바로 전한다(12-20 실측: 묶음 창 120초로 2분 25초 늦음). 대표가 맡긴 일의 결과다.
           kind: input.kind === "완료" ? "request_done" : "request_blocked", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id,
-          text: `요청 #${request.id} '${quotedInline(clipLine(request.summary, 80))}' ${input.kind === "완료" ? "끝" : "막힘"} — ${pm.name}: ${said} #${message.id}`,
+          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} ${input.kind === "완료" ? "끝" : "막힘"} — ${PM_LABEL}: ${said} #${message.id}`,
         });
       } else {
+        const cancelled = request?.stage === "dropped";
+        // 0.3.1(C4·T08): 완료(요청이 없어도)·막힘·결재·결재 답의 결과(decision_id 를 단 알림)·취소 정리는 급함(3초 모아 바로). 그 밖의 알림만 창을 기다린다.
         noteDigest(this.store, project.id, {
-          kind: "owner_notify", wake: true, urgent: input.kind === "막힘" || input.kind === "결재", refType: "message", refId: message.id, requestId: request?.id ?? null,
-          text: `${pm.name} 알림(${input.kind}): ${said}${decisionId ? ` (결재 #${decisionId})` : ""}${request ? ` (요청 #${request.id})` : ""} #${message.id}`,
+          kind: "owner_notify", wake: true, urgent: input.kind !== "알림" || cancelled || !!decisionId, refType: "message", refId: message.id, requestId: request?.id ?? null,
+          text: `${PM_LABEL} 알림(${input.kind}): ${said}${decisionId ? ` (결재 #${decisionId})` : ""}${request ? ` (요청 #${request.id}${cancelled ? ", 취소한 요청의 정리" : ""})` : ""} #${message.id}`,
         });
       }
       return message;
@@ -308,7 +470,8 @@ export class SecretaryFlows {
   /**
    * 비서가 대표의 대화 글을 근거로 결재에 답한다(decision_answer). 검사:
    * - 결재: 같은 프로젝트, 열림, 사용 한도·도구 승인 카드가 아님(대표만 답한다).
-   * - 근거 글: 이 프로젝트의 대표 글(mine), 대표 대화(팀 소식 아님), 비지 않음, 12시간 안, 다른 결재의 답 근거로 쓰지 않음.
+   * - 근거 글: 이 프로젝트의 대표 글(mine), 대표 대화(팀 소식 아님), 비지 않음, 12시간 안.
+   *   0.3.1(T12): 한 대표 글('둘 다 추천대로')을 여러 결재의 근거로 쓸 수 있다(결재마다 고른 것은 비서가, 대표 원문은 같은 글). 막는 것은 같은 결재에 다른 답뿐이다.
    * - choice 는 그 카드의 선택지, note ≤ 2000자, 둘 다 없으면 거절.
    * 그다음 HTTP 답 길과 같은 검사(같은 답이면 그대로·다른 답이면 409 checkAnswer, 실행기 연결 requireReachable, 한 카드에 한 답씩)를 거쳐
    * OwnerFlows.answerDecision 의 비서 갈래로 답한다(물은 팀장에게 '[대표 답(비서 전달) …]', PM 에게 '비서가 대표 말 "…"로 답했습니다').
@@ -336,8 +499,6 @@ export class SecretaryFlows {
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
     }
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
-    const used = this.store.decisionAnsweredFrom(source.id, decision.id);
-    if (used) throw new ApiError(409, `이 대표 글은 이미 결재 #${used} 의 답 근거로 썼습니다`, "decision_answer_source_used");
     const note = input.note == null ? null : input.note;
     if (note !== null && Array.from(note).length > DECISION_ANSWER_NOTE_MAX) throw new ApiError(400, `메모는 ${DECISION_ANSWER_NOTE_MAX}자까지입니다`, "decision_answer_note_too_long");
     const req: AnswerReq = { choice: input.choice ?? null, note };
@@ -380,6 +541,13 @@ export class SecretaryFlows {
     ctx.delegated = true;
     const at = new Date().toISOString();
     for (const run of this.store.listPendingExecutions().filter(run => run.memberId === member.id)) this.store.saveExecutionJournal({ ...run, reason: "awaiting_delegation", updatedAt: at });
+  }
+
+  /** 0.3.1(C3): 비서가 이 턴에 request.reply 로 대표에게 답했다. 턴 끝 글은 버린다(post 와 같다). */
+  private markAnswered(member: Member): void {
+    const ctx = this.port.turnContext(member.id);
+    if (ctx.turn) ctx.posted = true;
+    this.port.noteAnswered?.(member.id);
   }
 
   private requireSecretary(member: Member): Member {
@@ -431,7 +599,12 @@ export function checkAssignRequest(store: Store, assignedBy: Member | undefined,
   if (!assignedBy || !isPm(store, assignedBy)) throw new ApiError(403, "request_id 는 비서 모드의 PM(총괄)만 씁니다", "pm_only");
   const request = secretaryBook(store).request(bareId(requestId));
   if (!request || request.projectId !== assignedBy.projectId) throw new ApiError(404, `요청을 찾을 수 없습니다: ${requestId}`, "request_not_found");
-  if (CLOSED_STAGES.has(request.stage)) throw new ApiError(409, `이미 끝났거나 취소한 요청입니다: ${request.id}`, "request_closed");
+  // 0.3.1(T07): 취소 뒤 정리·이어지는 일은 그 요청에 잇지 않는다. 오류 글이 다음 할 일(request_id 없이 다시 부르기)을 말한다.
+  if (CLOSED_STAGES.has(request.stage)) {
+    throw new ApiError(409, request.stage === "dropped"
+      ? `대표가 취소한 요청입니다: ${request.id}. 취소 뒤 정리 지시면 request_id 없이 다시 부르세요(일하던 팀장은 서버가 이미 멈추게 했습니다)`
+      : `이미 끝난 요청입니다: ${request.id}. 이어지는 일이면 request_id 없이 다시 부르세요`, "request_closed");
+  }
 }
 
 /**
@@ -442,15 +615,111 @@ export function linkAssignment(store: Store, assignedBy: Member, delivery: Deliv
   if (!isPm(store, assignedBy)) return [];
   const book = secretaryBook(store);
   if (!book.available()) return [];
-  const ids = requestId
-    ? [bareId(requestId)]
-    : book.openRequestsByDeliveries(assignedBy.projectId, store.listPendingExecutions().filter(run => run.memberId === assignedBy.id).flatMap(run => run.deliveryIds)).map(r => r.id);
+  let ids: string[];
+  if (requestId) ids = [bareId(requestId)];
+  else {
+    const turn = store.listPendingExecutions().filter(run => run.memberId === assignedBy.id).flatMap(run => run.deliveryIds);
+    ids = book.openRequestsByDeliveries(assignedBy.projectId, turn).map(r => r.id);
+    // 0.3.1(C2): 덧붙임 전달(`[비서 요청 덧붙임 #rq]`)을 받은 턴의 지시도 그 요청에 잇는다(PM 이 request_id 를 빠뜨려도 보충 지시가 그 요청의 일로 센다).
+    for (const id of turn) {
+      const d = store.getDelivery(id);
+      const amended = d?.kind === "request" ? REQUEST_AMEND_HEAD.exec(d.text)?.[1] : undefined;
+      const open = amended ? book.request(amended) : null;
+      if (open && open.projectId === assignedBy.projectId && !CLOSED_STAGES.has(open.stage) && !ids.includes(open.id)) ids.push(open.id);
+    }
+  }
   for (const id of ids) book.addLink(id, delivery.id, delivery.memberId);
   return ids;
 }
 
 /** 보고 보완 글이 잇는 앞 실행(Store.hasReportMessage 와 같은 표지). */
 const SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의/;
+/** turnDeliveryIds 가 앞 실행을 거슬러 올라가는 단계 한도(결재 답 → 그 결재를 연 실행 → … 가 끝없이 이어지지 않게). */
+const TURN_CHAIN_MAX = 6;
+
+/** 이 팀장이 at 에 돌던(또는 그 직전에 시작한) 실행. 결재를 연 실행을 찾을 때 쓴다. */
+function executionAt(store: Store, memberId: string, at: string): ExecutionJournal | null {
+  const row = store.db.query("SELECT run_id FROM execution_journal WHERE member_id = ? AND created_at <= ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(memberId, at) as { run_id: string } | null;
+  return row ? store.getExecutionJournal(row.run_id) : null;
+}
+
+/**
+ * 이 팀장의 지금 턴(끝나지 않은 실행)에 실린 전달과, 그 턴이 이어 가는 앞 실행의 전달.
+ * - 보고 보완 글('[시스템] 보고 보완: 실행 <run>의 …')이면 그 앞 실행.
+ * - 0.3.1(T06): 그 팀장이 올린 결재의 답(kind answer, 대표·비서가 답함)이면 그 결재를 연 실행(결재를 낀 일의 완료 보고가 결재 답 턴에서 나온다).
+ * 몇 단계까지 거슬러 올라간다(TURN_CHAIN_MAX). 다른 팀장의 실행은 잇지 않는다.
+ */
+export function turnDeliveryIds(store: Store, member: Pick<Member, "id">): Set<string> {
+  return chainDeliveryIds(store, member.id, store.listPendingExecutions().filter(run => run.memberId === member.id));
+}
+
+/** 이 실행들에 실린 전달과, 보고 보완·결재 답으로 그 실행들이 이어 가는 앞 실행의 전달(turnDeliveryIds 의 몸). */
+function chainDeliveryIds(store: Store, memberId: string, runs: readonly ExecutionJournal[]): Set<string> {
+  const member = { id: memberId };
+  const ids = new Set(runs.flatMap(run => run.deliveryIds));
+  const seen = new Set(runs.map(run => run.runId));
+  const checked = new Set<string>();
+  for (let hop = 0; hop < TURN_CHAIN_MAX; hop++) {
+    let grew = false;
+    for (const id of [...ids]) {
+      if (checked.has(id)) continue;
+      checked.add(id);
+      const delivery = store.getDelivery(id);
+      let run: ExecutionJournal | null = null;
+      if (delivery?.kind === "system") {
+        const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1];
+        run = source ? store.getExecutionJournal(source) : null;
+      } else if (delivery?.kind === "answer" && delivery.refType === "decision" && delivery.refId) {
+        const decision = store.getDecision(delivery.refId);
+        run = decision?.memberId === member.id ? executionAt(store, member.id, decision.createdAt) : null;
+      }
+      if (!run || run.memberId !== member.id || seen.has(run.runId)) continue;
+      seen.add(run.runId);
+      for (const earlier of run.deliveryIds) if (!ids.has(earlier)) { ids.add(earlier); grew = true; }
+    }
+    if (!grew) break;
+  }
+  return ids;
+}
+
+/** 이 직원의 지금 턴이 시작한 때(끝나지 않은 실행 가운데 가장 이른 것). 턴이 없으면 null. */
+function turnStartOf(store: Store, memberId: string): string | null {
+  const runs = store.listPendingExecutions().filter(run => run.memberId === memberId);
+  return runs.length ? runs.map(run => run.createdAt).sort()[0]! : null;
+}
+
+/** 0.3.1(R2): 지금 턴에 비서가 이미 대표에게 남긴 마지막 글(post). 없으면 null. */
+function earlierReply(store: Store, secretary: Pick<Member, "id" | "projectId">): string | null {
+  const since = turnStartOf(store, secretary.id);
+  if (!since) return null;
+  const row = store.db.query("SELECT id FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? ORDER BY at DESC, rowid DESC LIMIT 1").get(secretary.projectId, secretary.id, since) as { id: string } | null;
+  return row?.id ?? null;
+}
+
+/**
+ * 0.3.1(R2·C3): 비서가 대표에게 답 글을 남겼다(post·request.reply·턴 끝 답 글. 부르는 쪽의 거래 안에서). 이 턴에 만든, 아직 답 글이 없는 요청에 그 글을 잇는다
+ * (앱이 그 글 아래에 요청 카드를 붙인다). 비서가 아니거나 모드가 꺼졌거나 턴이 없으면 아무것도 하지 않는다. 이은 요청 id 를 돌려준다.
+ */
+export function linkSecretaryReply(store: Store, secretary: Pick<Member, "id" | "kind" | "projectId">, messageId: string, turnSince?: string | null): string[] {
+  if (secretary.kind !== "secretary" || !store.secretaryModeOn(secretary.projectId)) return [];
+  // 0.3.1(C3): 턴 끝 답 글은 실행을 닫은 뒤에 남는다. 그때는 부르는 쪽이 그 턴이 시작한 때를 준다.
+  const since = turnSince ?? turnStartOf(store, secretary.id);
+  if (!since) return [];
+  const book = secretaryBook(store);
+  const ids = book.requestsAwaitingReply(secretary.id, since);
+  for (const id of ids) book.setReplyMessage(id, messageId);
+  return ids;
+}
+
+/** 0.3.1(T07): PM 에게 가는 취소 글에 붙이는 '서버가 한 일' 한 줄(AI 에게 주는 글). 한 일이 없으면 null. */
+function haltLine(halt: CancelHalt): string | null {
+  const done = [
+    halt.withdrawn ? `이 요청에 이은 안 나간 지시 ${halt.withdrawn}건을 거뒀다` : null,
+    halt.stopping.length ? `이 일을 하던 ${halt.stopping.join(", ")}에게 하던 턴을 멈추고 그만두라고 전했다(멈춘 결과는 그 팀장의 보고로 온다)` : null,
+    halt.closedDecisions ? `그 팀장이 이 일로 올린 열린 결재 ${halt.closedDecisions}건을 '취소됨'으로 닫았다` : null,
+  ].filter(Boolean);
+  return done.length ? `서버가 한 일: ${done.join(" · ")}. 같은 팀장에게 다시 멈추라고 지시하지 않는다. 정리 지시가 필요하면 request_id 없이 맡긴다` : null;
+}
 
 /** noteTeamReport 의 결과. */
 export interface TeamReportNote {
@@ -476,14 +745,7 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
   if (!store.secretaryModeOn(member.projectId)) return none;
   const book = secretaryBook(store);
   if (!book.available()) return none;
-  const runs = store.listPendingExecutions().filter(run => run.memberId === member.id);
-  const deliveryIds = new Set(runs.flatMap(run => run.deliveryIds));
-  for (const id of [...deliveryIds]) {
-    const delivery = store.getDelivery(id);
-    const source = delivery?.kind === "system" ? SUPPLEMENT_SOURCE.exec(delivery.text)?.[1] : undefined;
-    const run = source ? store.getExecutionJournal(source) : null;
-    if (run && run.memberId === member.id) for (const earlier of run.deliveryIds) deliveryIds.add(earlier);
-  }
+  const deliveryIds = turnDeliveryIds(store, member);
   const links = book.linksByDeliveries([...deliveryIds]).filter(link => link.memberId === member.id);
   const touched = [...new Set(links.map(link => link.requestId))];
   if (!touched.length) return none;
@@ -501,9 +763,11 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
     if (message.kind === "막힘") {
       if (request.stage === "blocked") continue;
       book.setStage(id, "blocked", clipLine(message.body ? `${message.title} — ${message.body}` : message.title, REQUEST_SUMMARY_MAX));
+      // 0.3.1(R2): 요청판 '결과 보기'는 막힘을 보고한 이 글로 간다.
+      book.setResultMessage(id, message.id);
       noteDigest(store, member.projectId, {
         kind: "request_blocked", wake: true, urgent: true, refType: "message", refId: message.id, requestId: id,
-        text: `요청 #${id} '${quotedInline(clipLine(request.summary, 80))}' 막힘 — ${quotedInline(clipLine(member.name, 40))}: ${quotedInline(clipLine(message.title, 160))} #${message.id}`,
+        text: `요청 #${id} ${bracketed(clipLine(request.summary, 80))} 막힘 — ${bracketed(clipLine(member.name, 40))}: ${bracketed(clipLine(message.title, 160))} #${message.id}`,
       });
     } else if (request.links.length && request.links.every(link => link.reportedKind === "완료")) {
       book.setStage(id, "reported");
@@ -515,4 +779,58 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
 /** PM 에게 가는 팀장 보고 글에 붙이는 줄: 이 보고가 어느 요청의 것인지 서버가 정하지 못했다(noteTeamReport 의 unresolved). AI 에게 주는 글. */
 export function unresolvedReportLine(requestIds: readonly string[]): string {
   return `이 보고를 쓴 턴에는 비서 요청 ${requestIds.map(id => `#${id}`).join(", ")} 의 지시가 다른 일과 함께 들어 있어, 서버가 어느 요청의 결과인지 정하지 않았습니다(요청 단계는 그대로). 보고를 읽고 요청마다 owner_notify(완료·막힘, request_id)로 정하세요.`;
+}
+
+/** 0.3.1(C3·C4) recordSecretaryAnswer 의 선택. */
+export interface SecretaryAnswerOptions {
+  /** 그 턴 봉투의 전달(턴 끝 글은 실행을 닫은 뒤라 부르는 쪽이 준다). 없으면 지금 턴(끝나지 않은 실행)의 전달. */
+  deliveries?: readonly Delivery[];
+  /** 그 턴이 시작한 때(같은 까닭). 없으면 지금 턴. */
+  since?: string | null;
+  /** 이 글이 다룬 요청(request.reply). */
+  requestId?: string | null;
+  /** 소식 한 건의 결재·요청을 이 글에 잇는가(request.reply 는 잇지 않는다: '맡겼어요'에 결재 카드를 붙이지 않게). 기본 true. */
+  news?: boolean;
+}
+
+/**
+ * 0.3.1(C3): 비서가 대표에게 한 답을 비서 글(kind '답변', 대표 대화)로 남긴다(request.reply·턴 끝 답 글). 한 거래에서: 내부 번호를 지우고(지운 수는 비서 활동),
+ * 그 턴 봉투의 마지막 대표 글을 replyTo 로, 소식 한 건의 결재·요청을 잇고(C4), 배정 확인에 '비서가 말함'을 적고(서버의 '넘겼습니다' 글을 겹쳐 남기지 않게),
+ * 이 턴에 만든 요청의 답 글로 잇는다. 지운 뒤 비면 null(아무것도 남기지 않는다).
+ */
+export function recordSecretaryAnswer(store: Store, secretary: Member, text: string, options: SecretaryAnswerOptions = {}): Message | null {
+  const stripped = stripInternalIds(text.trim());
+  const body = stripped.text.trim();
+  if (!body) return null;
+  return store.transaction(() => {
+    const deliveries = options.deliveries ?? turnDeliveries(store, secretary.id);
+    const since = options.since ?? turnStartAt(store, secretary.id);
+    const links = options.news === false ? {} : newsLinks(store, secretary, deliveries, {}, since);
+    const requestId = options.requestId ?? links.requestId ?? null;
+    // 0.3.1(R5): 이 턴에 결정 기록을 남겼으면 '기록함' 칩(한 기록에 칩 하나).
+    const memory = memoryForAnswer(store, secretary, since);
+    const message = store.createMessage({ projectId: secretary.projectId, memberId: secretary.id, who: secretary.name, kind: "답변", body,
+      replyTo: replyTarget(store, deliveries), decisionId: links.decisionId ?? null, requestId, ...(memory ? { memory } : {}) });
+    store.noteDelegationPost(secretary.id, body);
+    linkSecretaryReply(store, secretary, message.id, since);
+    if (stripped.removed) store.appendActivity(secretary.id, "system", textRef("activity.internal_ids_removed", { count: String(stripped.removed) }));
+    return message;
+  });
+}
+
+/**
+ * 0.3.1(C4 겹침 막기): 비서에게 넣으려는 소식 전달 가운데 비서가 그 뒤 이미 대표에게 전한 항목(decisionId·requestId 로 다룬 글)을 뺀다. 남은 깨우는 항목이 없으면
+ * 그 전달을 거두고(넣지 않는다) false, 몇 개만 뺐으면 글을 다시 쓰고 true, 그대로면 true. 이미 봉투에 실린 적이 있는 전달은 건드리지 않는다(true).
+ */
+export function trimHandledNews(store: Store, secretary: Member, delivery: Delivery): boolean {
+  if (delivery.kind !== "news" || delivery.attempts > 0) return true;
+  const { keep, dropped } = handledNewsItems(store, secretary, delivery.id);
+  if (!dropped.length) return true;
+  const note = `이미 대표에게 전한 소식 ${dropped.length}건을 뺐습니다`;
+  if (!keep.some(item => item.wake)) {
+    if (store.withdrawQueued(delivery.id, note)) { store.appendActivity(secretary.id, "system", textRef("activity.news_already_told", { count: String(dropped.length) })); return false; }
+    return true;
+  }
+  if (store.rewriteQueuedText(delivery.id, formatDigest(keep))) store.appendActivity(secretary.id, "system", textRef("activity.news_already_told", { count: String(dropped.length) }));
+  return true;
 }

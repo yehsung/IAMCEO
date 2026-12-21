@@ -58,6 +58,92 @@ extension AppStore {
     }
 }
 
+// MARK: - 0.3.1 비서 대화 경험(명세 §5 A1·A5·A6·A13)
+extension AppStore {
+    /// 비서 모드의 PM(총괄)인가. 모드가 꺼졌으면 늘 false.
+    func isSecretaryPM(_ member: Member) -> Bool {
+        guard let pm = secretaryPMID else { return false }
+        return member.id.utf8.elementsEqual(pm.utf8)
+    }
+    /// A13: 화면에 보일 직원 이름. 비서 모드의 PM 은 'PM'(저장된 이름 '학습 웹 총괄'은 그대로 두고 화면에서만), 그 밖은 저장된 이름.
+    func displayName(_ member: Member) -> String { isSecretaryPM(member) ? rankTitle(member) : member.name }
+    /// A13: 대화 카드의 보낸 이. 비서 모드의 팀 소식 칸(channel 'team')에 PM 이 쓴 글만 'PM'. 모드를 켜기 전의 총괄 글(채널 없음)은 그 이름 그대로다.
+    func senderName(_ message: Message) -> String {
+        guard projectSecretary != nil, message.isTeamChannel, let id = message.memberId, let pm = secretaryPMID,
+              id.utf8.elementsEqual(pm.utf8) else { return message.who }
+        return rankName("conductor", pm: true)
+    }
+    /// A13: 결재 카드의 물은 이. 비서 모드에서 PM 이 물은 결재는 'PM'.
+    func askerName(_ decision: Decision) -> String {
+        guard projectSecretary != nil, let id = decision.memberId, let pm = secretaryPMID, id.utf8.elementsEqual(pm.utf8) else { return decision.who }
+        return rankName("conductor", pm: true)
+    }
+    /// 대화 맨 아래 답 줄의 받는 이 이름(chatReplyName). 비서 모드의 PM 은 'PM'('PM이 답을 쓰는 중…').
+    func replyName(_ member: Member) -> String { isSecretaryPM(member) ? rankTitle(member) : chatReplyName(member) }
+
+    /// 비서(kind secretary)의 id. 모드를 켜고 끄며 바뀐 앞 비서도 명부에 있으면 들어간다.
+    var secretaryMemberIDs: Set<String> { Set(members.filter { $0.kind == "secretary" }.map(\.id)) }
+    /// A1: 비서 칸에서 받은 말풍선으로 그릴 글인가(비서가 쓴 글). 내 글·서버 시스템 글·모드 전 총괄 보고는 아니다.
+    /// 명부에서 빠진 앞 비서의 글은 서버가 붙인 이름('비서'/'Assistant', server/text.ts SECRETARY_NAMES)으로 안다.
+    nonisolated static func isSecretaryMessage(_ message: Message, secretaryIDs: Set<String>, members: [Member]) -> Bool {
+        guard !message.mine, message.kind != "시스템", let id = message.memberId else { return false }
+        if secretaryIDs.contains(id) { return true }
+        guard !members.contains(where: { $0.id.utf8.elementsEqual(id.utf8) }) else { return false }
+        return message.who == "비서" || message.who == "Assistant"
+    }
+
+    /// A6: 비서가 아직 준비 중인가(띄우기 전이거나 세션을 여는 중).
+    var secretaryPreparing: Bool {
+        guard projectSecretary != nil else { return false }
+        guard let secretary = secretaryMember else { return true }
+        return ["starting", "starting_unknown", "reconnecting"].contains(secretary.lifecycleState?.phase ?? "")
+    }
+    /// A6: 비서 칸 머리의 상태 줄('요청 2건 진행 중 · 막힘 1 · 결재 1' / '대기 중' / '비서 준비 중').
+    /// 모드가 꺼졌거나, 옛 서버(capabilities.secretaryChat 없음)거나, 보관한 대화면 nil(줄이 없다).
+    var secretaryHeadline: String? {
+        guard serverSecretaryChat, projectSecretary != nil, !isArchive else { return nil }
+        let open = decisions.filter { $0.status == "open" }.count
+        return SecretaryHeadline.text(summary: requestSummary, openDecisions: open, preparing: secretaryPreparing)
+    }
+    /// 그 받는 이(대화 탭의 chatTarget)가 비서 칸(대표 대화)인가. 모드가 꺼졌으면 false.
+    func isSecretaryThread(_ target: String?) -> Bool {
+        guard let mode = projectSecretary else { return false }
+        return ChatHistoryKey.normalizedScope(targetMemberID: target, members: members, secretary: mode) == .owner
+    }
+}
+
+/// A6: 머리 상태 줄 문구. 서버 요약(Project.secretary.requests: 열린 수·막힌 수)과 열린 결재 수로 만든다. 앱은 다시 세지 않는다.
+enum SecretaryHeadline {
+    static func text(summary: OwnerRequestSummary?, openDecisions: Int, preparing: Bool) -> String {
+        if preparing { return String(localized: "비서 준비 중") }
+        let open = max(0, summary?.open ?? 0)
+        // 열린 수에는 막힌 요청도 들어 있다(서버 OwnerRequestSummary).
+        let blocked = min(open, max(0, summary?.blocked ?? 0))
+        let working = open - blocked
+        var parts: [String] = []
+        if working > 0 { parts.append(String(localized: "요청 \(working)건 진행 중")) }
+        if blocked > 0 { parts.append(working > 0 ? String(localized: "막힘 \(blocked)") : String(localized: "요청 막힘 \(blocked)")) }
+        if openDecisions > 0 { parts.append(String(localized: "결재 \(openDecisions)")) }
+        return parts.isEmpty ? String(localized: "대기 중") : parts.joined(separator: " · ")
+    }
+}
+
+/// A5: 빠른 답 단추. 가장 최근 비서 글에 choices 가 있고 그 뒤 대표 글이 없을 때만(시스템 글은 건너뛴다). 2~3개, 빈 것은 뺀다.
+enum SecretaryQuickReplies {
+    static let limit = 3
+    static func choices(_ messages: [Message], isSecretary: (Message) -> Bool) -> (messageID: String, choices: [String])? {
+        for message in messages.reversed() {
+            if message.mine { return nil }
+            guard isSecretary(message) else { continue }
+            let picks = (message.choices ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            guard !picks.isEmpty else { return nil }
+            var seen = Set<String>()
+            return (message.id, Array(picks.filter { seen.insert($0).inserted }.prefix(limit)))
+        }
+        return nil
+    }
+}
+
 /// 팀 소식 칸의 접힌 입력칸을 펼 때 쓰는 문구 한곳.
 enum SecretaryText {
     /// 'PM에게 직접 말하기'(비상구).

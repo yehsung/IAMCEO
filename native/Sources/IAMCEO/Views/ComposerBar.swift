@@ -71,6 +71,8 @@ struct ComposerBar: View {
     #if os(macOS)
     @State private var focused = false
     @State private var attachmentReceiverID = UUID()
+    /// 0.3.1(A11): 받아쓰기 단추를 누른 횟수(입력칸이 바뀐 값을 보고 받아쓰기를 연다).
+    @State private var dictationRequest = 0
     #else
     @State private var focused = false
     /// The clipboard holds an image or a file (type check only; see ComposerPasteIntake).
@@ -657,7 +659,8 @@ struct ComposerBar: View {
                                 receive: { attachmentIntake.accept($0, policy: macAttachmentPolicy) },
                                 submit: { Task { await send() } },
                                 rejectionReason: { macAttachmentPolicy.reason ?? String(localized: "입력칸을 준비 중이라 첨부하지 못했습니다") },
-                                textRevision: { drafts.revision(for: draftKey) }, drafts: drafts, draftKey: draftKey)
+                                textRevision: { drafts.revision(for: draftKey) }, drafts: drafts, draftKey: draftKey,
+                                dictationRequest: dictationRequest)
                 .id([drafts.namespace, draftKey])
                 .overlay(alignment: .topLeading) {
                     if draftText.isEmpty {
@@ -667,6 +670,16 @@ struct ComposerBar: View {
                 }
                 .padding(.horizontal, 6).padding(.vertical, 11)
                 .frame(maxWidth: .infinity, minHeight: 44)
+            // 0.3.1(A11): 받아쓰기(시스템). 누르면 이 입력칸에 말로 적는다. 저절로 보내지 않는다. 모든 대화 칸의 입력칸에 있다.
+            if MacDictation.available {
+                Button { dictationRequest &+= 1 } label: {
+                    Image(systemName: "mic").font(.ceSystem(size: 16)).frame(width: 44, height: 44)
+                }
+                .buttonStyle(ComposerGhostStyle())
+                .help(String(localized: "받아쓰기 · 말한 글은 입력칸에만 들어가고 저절로 보내지 않습니다"))
+                .accessibilityLabel(String(localized: "받아쓰기"))
+                .layoutProbe("composer.dictation")
+            }
             #else
             IOSComposerTextView(text: text, focused: Binding(get: { focused }, set: { focused = $0 }),
                                 placeholder: String(localized: "\(recipientName)에게 보낼 글"),

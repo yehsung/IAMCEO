@@ -12,7 +12,7 @@ import { permissionHook } from "./permission-hook.ts";
 import { subagentEnv } from "./env.ts";
 import { geminiHookEventsDir, geminiHooksFile, geminiRecorderHookSet, type GeminiHookSet } from "./gemini-hooks.ts";
 import { geminiToolHookSet } from "./gemini-tool-hook.ts";
-import { geminiInjectDir, geminiMcpServerName, geminiSettings, writeGeminiInjectDir } from "./gemini-inject.ts";
+import { geminiInjectDir, geminiMcpServerName, geminiOwnMcpServers, geminiSettings, writeGeminiInjectDir } from "./gemini-inject.ts";
 import { geminiStatusLine } from "./gemini-statusline.ts";
 
 /** core 가 띄우는 CLI. "gemini" 는 Antigravity CLI 다: 띄우는 실행 파일은 `agy`(CLI_INFO.gemini.program)이고 값 이름과 다르다. */
@@ -121,12 +121,15 @@ function geminiLaunch(member: RunnerMember, opts: StartOpts, bins: ProviderBins,
     const permission = member.permissionMode !== "bypassPermissions" && bins.toolPermission === true && process.env.IAMCEO_TOOL_PERMISSION !== "0" ? { mcpConfigFile: opts.mcpConfigFile } : null;
     // 서브에이전트 단계(shared/types.ts staffConfig 가 단계만 넘긴다): invoke_subagent 의 Model 을 바꿔 쓴다. 없으면 inherit(팀장 모델).
     const tier = isGeminiSubagentTier(member.subagentModel) ? member.subagentModel : null;
-    try { hookSets.push(geminiToolHookSet({ runDir: join(bins.contextHome, "run"), cwd: member.cwd, injectDir: plannedInjectDir, permission, tier, ...(member.worktreeLaunch ? { gitGuard: member.worktreeLaunch.guard } : {}) })); }
+    // 0.3.1(C9): 도구 훅은 이 홈의 비서 서버 이름(라이브 홈이 아니면 홈 해시가 붙는다)도 IAMCEO 의 것으로 안다.
+    try { hookSets.push(geminiToolHookSet({ runDir: join(bins.contextHome, "run"), cwd: member.cwd, injectDir: plannedInjectDir, permission, tier, ownServers: geminiOwnMcpServers(bins.contextHome), ...(member.worktreeLaunch ? { gitGuard: member.worktreeLaunch.guard } : {}) })); }
     catch (error) { console.warn(`[gemini] ${member.id}: 도구 훅을 만들지 못해 빼고 띄웁니다. 작업 폴더 바로잡기가 없습니다 (${why(error)})`); }
   }
   // 0.3.0: 비서만 MCP 서버 이름이 'iamceo_secretary' 다(agy 의 전역 도구 정의 폴더 <agy 홈>/mcp/<서버>/ 가 팀장 것과 섞이지 않게, gemini-inject.ts).
-  const mcpServerName = geminiMcpServerName(member.kind);
-  const injectDir = writeGeminiInjectDir({ memberId: member.id, systemPromptFile: opts.systemPromptFile, mcpConfigFile: opts.mcpConfigFile, cwd: member.cwd, hooks: geminiHooksFile(...hookSets), mcpServerName });
+  // 0.3.1(C9): 라이브 홈이 아닌 서버의 비서는 홈 해시가 붙는다(판이 다른 IAMCEO 가 서로의 도구 정의를 덮지 않게).
+  const mcpServerName = geminiMcpServerName(member.kind, bins.contextHome);
+  // 0.3.1(C3): 비서에게는 규칙 첫 조각의 '작업 폴더·run_command' 절을 싣지 않는다(비서는 파일을 만지지 않는다. 그 절이 작업 폴더 살피기를 부추겼다).
+  const injectDir = writeGeminiInjectDir({ memberId: member.id, systemPromptFile: opts.systemPromptFile, mcpConfigFile: opts.mcpConfigFile, cwd: member.kind === "secretary" ? undefined : member.cwd, hooks: geminiHooksFile(...hookSets), mcpServerName });
   // 이 띄우기의 값. 상태줄 명령이 기록마다 적고, 실행기는 터미널 라벨의 같은 값으로 이 터미널의 기록을 가려낸다.
   const launchId = crypto.randomUUID().replaceAll("-", "");
   let statusLine: { type: "command"; command: string } | null = null;
@@ -190,6 +193,10 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
     // Claude Code 2.1.3xx shows a dim follow-up suggestion inside an empty composer. core's terminal.read is plain
     // text, so the suggestion reads exactly like a half-typed draft and blocks safe input. Off for this process only.
     env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false";
+    // 0.3.1(C3, T17): 비서는 IAMCEO 도구를 처음부터 싣는다. Claude Code 2.1.353 은 MCP 도구를 도구 검색(ToolSearch) 뒤로 미뤄, 새 세션마다 도구를 하나씩
+    // 불러오느라 0.9~2.5초를 썼다. ENABLE_TOOL_SEARCH=false 는 그 CLI 의 설정 이름이다(실행 파일에서 확인: 'ENABLE_TOOL_SEARCH=false', managed settings 의 env).
+    // 비서는 도구가 6개뿐이라 다 실어도 작다. 팀장·총괄은 그대로다.
+    if (member.kind === "secretary") env.ENABLE_TOOL_SEARCH = "false";
     // 0.2.13 검토: 이 터미널이 IAMCEO 가 띄운 AI 세션임을 그 안에서 도는 명령(bin/owner-commands.ts 의 send·inbox answer)이 알게 한다.
     env.IAMCEO_MEMBER_ID = member.id;
     return { argv: [bin, ...args], env, sessionId };

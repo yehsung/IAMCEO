@@ -3,6 +3,7 @@
 import type {
   AnswerApprovalReq,
   AnswerReq,
+  DecisionReanswerReq,
   ApprovalPrompt,
   CliAccountCli,
   CliProvider,
@@ -151,6 +152,8 @@ export interface OrchestratorApi {
   setTodoDone(todoId: string, done: boolean, completion?: { note?: string; fileIds?: string[]; outcome?: "done" | "dropped" | "delegated" }): Promise<Todo>;
   /** AI 가 닫은 결재(closeKind 있음)를 대표가 다시 연다. 아니면 409. */
   reopenDecision?(decisionId: string): Promise<Decision>;
+  /** 0.3.1(R4): 비서가 대표 말로 답한 결재를 대표가 다르게 다시 답한다. 검사(비서 답·24시간·한 번·판)는 저장소가 한다. 없으면(옛 포트) 501. */
+  reanswerDecision?(decisionId: string, req: DecisionReanswerReq): Promise<Decision>;
   /** '지금 판 정리'. 총괄에게 판 정리 지시를 넣는다(없거나 잠들었으면 띄운다). http 가 연결을 먼저 본다. */
   tidyBoard?(projectId: string): Promise<TidyResult>;
   /** force: 대표가 화면에서 '그래도 재우기'를 눌렀을 때만. */

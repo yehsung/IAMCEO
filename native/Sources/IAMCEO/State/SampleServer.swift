@@ -44,6 +44,11 @@ final class SampleServer: @unchecked Sendable {
     private var sockets: [UUID: SampleRealtimeTransport] = [:]
     private var activitySeq = 1000
     private var captured: [URLRequest] = []
+    /// 0.3.1: 비서 모드 견본 프로젝트의 요청판(GET /api/projects/:id/requests)과 결정 기록. seedSecretaryProject 가 채운다.
+    private var ownerRequests: [String: Object] = [:]
+    private var secretaryRules: [String: [Object]] = [:]
+    /// 0.3.1(R3): 결정 기록의 지난 기록(?history=1).
+    private var secretaryPastRules: [String: [Object]] = [:]
     /// 보낸 글이 '전달됨'이 되고 팀장이 받았다고 답하기까지의 간격. 시험이 줄인다.
     /// Z(0.2.6): 그 사이에는 '답 쓰는 중' 말풍선(reply working)이 보인다.
     var deliveryDelay: Duration = .milliseconds(700)
@@ -111,6 +116,10 @@ final class SampleServer: @unchecked Sendable {
         #if DEBUG
         // 화면 견본(Z): `--reply-preview` 는 최근 지시에 '답 쓰는 중' 줄을 띄운다(스크린샷·화면 확인용).
         if LaunchOptions.arguments.contains("--reply-preview") { previewReplies(now: now) }
+        // 0.3.1 빈 화면 재현: `--held-thread-preview` 는 '다시 보내는 중' 긴 대화를 넣고 20초마다 다시 보내기를 흉내 낸다.
+        if LaunchOptions.arguments.contains("--held-thread-preview") { startHeldPreview(now: now) }
+        // 0.3.1 비서 칸 견본: `--secretary-preview` 는 비서 모드 프로젝트(말풍선·요청 카드·결재·빠른 답·기억 칩)를 넣는다.
+        if LaunchOptions.arguments.contains("--secretary-preview") { seedSecretaryProjectLocked(now: now, ending: .choices) }
         #endif
     }
     deinit { SampleServerRegistry.shared.remove(id) }
@@ -201,6 +210,8 @@ final class SampleServer: @unchecked Sendable {
             return answerDecision(id: s[2], input: input)
         case ("POST", "decisions", 4) where s[3] == "reopen":
             return reopenDecision(id: s[2])
+        case ("POST", "decisions", 4) where s[3] == "reanswer":
+            return reanswerDecision(id: s[2], input: input)
         case ("POST", "todos", 4) where s[3] == "done" || s[3] == "drop":
             return writeTodo(id: s[2], drop: s[3] == "drop", input: input, versioned: versioned)
         case ("GET", "files", 3):
@@ -233,7 +244,18 @@ final class SampleServer: @unchecked Sendable {
         case ("GET", "projects", 4) where s[3] == "rules":
             // 0.2.13: 상시 규칙 창의 견본. 빼기는 받지 않는다(아래 default 의 501, 화면도 샘플에서는 빼기 단추를 끈다).
             guard projects[s[2]] != nil else { return missing("project_not_found") }
+            if let rules = secretaryRules[s[2]] {
+                // 0.3.1(R3): 비서 모드 프로젝트는 결정 기록(mode decisions, 지난 기록 수, ?history=1 이면 지난 기록).
+                let past = secretaryPastRules[s[2]] ?? []
+                var body: Object = ["rules": rules, "limit": 30, "mode": "decisions", "pastCount": past.count]
+                if query["history"] == "1" { body["past"] = past }
+                return Self.json(body)
+            }
             return Self.json(sampleRules(projectID: s[2]))
+        case ("GET", "projects", 4) where s[3] == "requests":
+            // 0.3.1: 비서 모드 견본의 요청판. 비서 모드가 아닌 프로젝트는 빈 판(실제 서버도 열린 요청이 없으면 빈 목록).
+            guard projects[s[2]] != nil else { return missing("project_not_found") }
+            return Self.json(ownerRequests[s[2]] ?? ["open": [Any](), "closed": [Any]()])
         case ("POST", "projects", 4) where s[3] == "tidy":
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             // 판 정리는 총괄에게 맡기는 일이다. 샘플에서는 맡겼다는 답만 한다(진행판은 그대로).
@@ -323,7 +345,12 @@ final class SampleServer: @unchecked Sendable {
         guard let project = projects[projectID] else { return missing("project_not_found") }
         var scope: Object = ["kind": "project"]
         var rows = project.messages
-        if query["scope"] == "member", let memberID = query["memberId"] {
+        if query["scope"] == "owner" || query["scope"] == "team" {
+            // 0.3.0 비서 모드: 대표 대화(채널 없음)·팀 소식(channel 'team'). 서버 Store 의 쪽 읽기와 같은 거르기다.
+            let team = query["scope"] == "team"
+            scope = ["kind": team ? "team" : "owner"]
+            rows = rows.filter { ($0["channel"] as? String == "team") == team }
+        } else if query["scope"] == "member", let memberID = query["memberId"] {
             // 총괄과의 대화는 프로젝트 전체 대화다(서버와 같은 규칙).
             let kind = (project.state["members"] as? [Object] ?? []).first { $0["id"] as? String == memberID }?["kind"] as? String
             if kind != "conductor" {
@@ -376,7 +403,9 @@ final class SampleServer: @unchecked Sendable {
         let target = targetID.flatMap { id in members.first { $0["id"] as? String == id } }
         if targetID != nil, target == nil { return fail("member_not_in_project", status: 400) }
         // 받은 팀장(받는 사람이 없으면 총괄)이 곧 받고, 조금 뒤 받았다고 답한다. 샘플이 살아 있는 팀처럼 보이게.
-        let recipient = target ?? members.first { $0["kind"] as? String == "conductor" }
+        // 0.3.1: 비서 모드 견본은 받는 이 없는 글을 비서가 받는다(PM·팀장을 고른 글은 팀 소식 칸, 서버와 같다).
+        let secretaryMode = Self.secretaryMode(project)
+        let recipient = target ?? members.first { $0["kind"] as? String == (secretaryMode ? "secretary" : "conductor") }
         let recipientID = recipient?["id"] as? String, recipientName = recipient?["name"] as? String ?? ""
         let sentAt = Self.timestamp()
         var message: Object = [
@@ -386,6 +415,7 @@ final class SampleServer: @unchecked Sendable {
             "delivery": "queued", "deliveryNote": NSNull(), "deliveryRevision": 0, "contextFileId": input["contextFileId"] ?? NSNull(),
             "fileIds": [Any](), "supersedes": NSNull(), "supersededBy": NSNull(),
         ]
+        if secretaryMode, target != nil { message["channel"] = "team" }
         // Z: 실제 서버처럼 보낸 글에 답 상태를 싣는다. 받기 전에는 보내는 중.
         if let recipientID { message["reply"] = Self.reply("queued", memberID: recipientID, since: sentAt, reason: "unknown") }
         project.messages.append(message)
@@ -411,6 +441,12 @@ final class SampleServer: @unchecked Sendable {
         project.messages[index]["deliveryRevision"] = (project.messages[index]["deliveryRevision"] as? Int ?? 0) + 1
         // Z: 받은 팀장이 이 글로 턴을 시작했다. 답이 올 때까지 '답 쓰는 중'.
         if let recipientID { project.messages[index]["reply"] = Self.reply("working", memberID: recipientID, since: Self.timestamp()) }
+        // 0.3.1: 비서는 읽기 시작한 때(readAt)와 하는 일(doing)을 싣는다. 먼저 생각하는 중, 조금 뒤 진행판을 보는 중.
+        if let recipientID, isSecretary(recipientID, in: project), var reply = project.messages[index]["reply"] as? Object {
+            reply["readAt"] = reply["since"]; reply["doing"] = "thinking"
+            project.messages[index]["reply"] = reply
+            later(.milliseconds(1200)) { server in server.secretaryDoing(messageID: messageID, projectID: projectID, doing: "checking") }
+        }
         if let recipientID, var members = project.state["members"] as? [Object], let at = members.firstIndex(where: { $0["id"] as? String == recipientID }) {
             let now = Self.timestamp()
             members[at]["status"] = "working"
@@ -436,6 +472,7 @@ final class SampleServer: @unchecked Sendable {
 
     private func acknowledge(projectID: String, memberID: String, name: String, text: String, messageID: String) {
         guard var project = projects[projectID] else { return }
+        if isSecretary(memberID, in: project) { secretaryAnswer(projectID: projectID, memberID: memberID, name: name, messageID: messageID); return }
         let answeredAt = Self.timestamp()
         let reply: Object = [
             "id": "sample-" + UUID().uuidString.lowercased(), "projectId": projectID, "at": answeredAt, "mine": false,
@@ -451,6 +488,113 @@ final class SampleServer: @unchecked Sendable {
         // Z: 답했다. 대화 맨 아래 '답 쓰는 중' 줄이 사라진다.
         if let index = project.messages.firstIndex(where: { $0["id"] as? String == messageID }) {
             project.messages[index]["reply"] = Self.reply("replied", memberID: memberID, since: answeredAt)
+        }
+        projects[projectID] = project
+        changed()
+    }
+
+    // MARK: 0.3.1 비서 모드 견본
+
+    /// 비서 모드 견본 프로젝트를 넣는다(이미 있으면 다시 만든다). 시험·화면 견본이 쓴다. 기본 샘플(둘러보기)에는 넣지 않는다.
+    /// 이 서버는 그때부터 capabilities.secretaryChat 을 true 로 답한다(빠른 답·기억 칩·요청 요약·하는 일을 싣는 서버).
+    func seedSecretaryProject(now: Date = Date(), ending: SampleSecretaryWorkspace.Ending = .choices) {
+        lock.withLock { seedSecretaryProjectLocked(now: now, ending: ending) }
+    }
+
+    private func seedSecretaryProjectLocked(now: Date, ending: SampleSecretaryWorkspace.Ending) {
+        // 칸을 빠뜨리지 않으려고 샘플의 다른 프로젝트 모양을 고쳐 쓴다.
+        guard let template = projects["sample-ir"] ?? projects.values.first(where: { !(($0.state["members"] as? [Object]) ?? []).isEmpty }),
+              let member = (template.state["members"] as? [Object])?.first(where: { $0["kind"] as? String == "worker" }) ?? (template.state["members"] as? [Object])?.first
+        else { return }
+        let summaries = bootstrap["projects"] as? [Object] ?? []
+        let summary = summaries.first { $0["id"] as? String == "sample-ir" } ?? summaries.last ?? [:]
+        let seed = SampleSecretaryWorkspace.build(now: now, language: language, ending: ending, memberTemplate: member, summaryTemplate: summary,
+                                                  projectTemplate: template.state["project"] as? Object ?? [:],
+                                                  noticeTemplate: template.deliveryNotices as? Object)
+        let pid = SampleSecretaryWorkspace.projectID
+        var state = seed.state
+        state.removeValue(forKey: "messages")
+        projects[pid] = Project(state: state, revisions: seed.revisions, messages: seed.messages, deliveryNotices: seed.deliveryNotices,
+                                activity: [:], memberNotices: [:])
+        ownerRequests[pid] = seed.requests
+        secretaryRules[pid] = seed.rules
+        secretaryPastRules[pid] = seed.pastRules
+        bootstrap["projects"] = summaries.filter { $0["id"] as? String != pid } + [seed.summary]
+        if var value = capabilities as? Object {
+            var flags = value["capabilities"] as? Object ?? [:]
+            flags["secretaryChat"] = true
+            // 0.3.1: 결정 기록 지난 기록 읽기(쓰기는 샘플에서 받지 않는다: 501)와 비서가 답한 결재 다시 답하기.
+            flags["decisionRecord"] = true
+            flags["decisionReanswer"] = true
+            value["capabilities"] = flags
+            capabilities = value
+        }
+        changed()
+    }
+
+    /// 0.3.1(A3·A8): 견본 요청의 단계를 바꾼다(요청 카드가 그 자리에서 고쳐지는지 보는 시험·견본). 실제 서버처럼 요청 줄과 함께
+    /// Project.secretary.requests 요약(열린 수·막힌 수·바뀐 때)을 고치고 project 사건을 낸다.
+    func moveOwnerRequest(_ id: String, projectID: String = SampleSecretaryWorkspace.projectID, to stage: String, closeNote: String? = nil,
+                          resultMessageID: String? = nil, now: Date = Date()) {
+        lock.withLock {
+            guard var board = ownerRequests[projectID], var project = projects[projectID] else { return }
+            var open = board["open"] as? [Object] ?? [], closed = board["closed"] as? [Object] ?? []
+            guard var request = (open + closed).first(where: { $0["id"] as? String == id }) else { return }
+            open.removeAll { $0["id"] as? String == id }; closed.removeAll { $0["id"] as? String == id }
+            let at = Self.timestamp(now)
+            request["stage"] = stage; request["stageAt"] = at; request["updatedAt"] = at
+            if let closeNote { request["closeNote"] = closeNote }
+            if let resultMessageID { request["resultMessageId"] = resultMessageID }
+            if stage == "done" || stage == "dropped" { request["closedAt"] = at; closed.insert(request, at: 0) } else { request["closedAt"] = NSNull(); open.append(request) }
+            board["open"] = open; board["closed"] = closed
+            ownerRequests[projectID] = board
+            if var info = project.state["project"] as? Object, var secretary = info["secretary"] as? Object {
+                secretary["requests"] = ["open": open.count, "blocked": open.filter { $0["stage"] as? String == "blocked" }.count, "updatedAt": at] as Object
+                info["secretary"] = secretary
+                project.state["project"] = info
+                projects[projectID] = project
+            }
+            changed()
+        }
+    }
+
+    private static func secretaryMode(_ project: Project) -> Bool {
+        ((project.state["project"] as? Object)?["secretary"] as? Object)?["enabled"] as? Bool == true
+    }
+
+    private func isSecretary(_ memberID: String, in project: Project) -> Bool {
+        (project.state["members"] as? [Object] ?? []).first { $0["id"] as? String == memberID }?["kind"] as? String == "secretary"
+    }
+
+    /// 비서가 아직 그 글을 읽는 중이면 하는 일을 바꾼다(서버는 도구를 부를 때마다 바꾼다).
+    private func secretaryDoing(messageID: String, projectID: String, doing: String) {
+        guard var project = projects[projectID], let index = project.messages.firstIndex(where: { $0["id"] as? String == messageID }),
+              var reply = project.messages[index]["reply"] as? Object, reply["state"] as? String == "working" else { return }
+        reply["doing"] = doing
+        project.messages[index]["reply"] = reply
+        projects[projectID] = project
+        changed()
+    }
+
+    /// 비서의 답: 꼬리표 없는 답변 글(replyTo = 그 대표 글), 대표 글의 답 상태는 답함(readAt·replyId 를 남긴다).
+    private func secretaryAnswer(projectID: String, memberID: String, name: String, messageID: String) {
+        guard var project = projects[projectID] else { return }
+        let answeredAt = Self.timestamp()
+        let replyID = "sample-" + UUID().uuidString.lowercased()
+        var answer: Object = [
+            "id": replyID, "projectId": projectID, "at": answeredAt, "mine": false, "memberId": memberID, "who": name, "kind": "답변", "title": "",
+            "body": language == .en ? "Sure, I'll check with the PM and get back to you." : "네, PM에게 확인해 보고 바로 알려 드릴게요.",
+            "targetMemberId": NSNull(), "targetName": NSNull(), "decisionId": NSNull(), "fileId": NSNull(), "attachments": [Any](),
+            "delivery": NSNull(), "deliveryNote": NSNull(), "deliveryRevision": 0, "contextFileId": NSNull(), "fileIds": [Any](),
+            "supersedes": NSNull(), "supersededBy": NSNull(),
+        ]
+        answer["replyTo"] = messageID
+        project.messages.append(answer)
+        if let index = project.messages.firstIndex(where: { $0["id"] as? String == messageID }) {
+            let readAt = (project.messages[index]["reply"] as? Object)?["readAt"] ?? answeredAt
+            var reply = Self.reply("replied", memberID: memberID, since: answeredAt)
+            reply["readAt"] = readAt; reply["replyId"] = replyID
+            project.messages[index]["reply"] = reply
         }
         projects[projectID] = project
         changed()
@@ -477,6 +621,136 @@ final class SampleServer: @unchecked Sendable {
             if let id = project.messages[index]["id"] as? String, let mark = marks[id] { project.messages[index]["reply"] = mark }
         }
         projects["sample-pay"] = project
+    }
+
+    // MARK: 0.3.1 빈 화면 재현(DEBUG 전용)
+
+    /// 0.3.1 재현: '다시 보내는 중' 대화. 높이가 크게 다른 글(30~60줄 보고 카드, 한 줄 시스템 알림, 내 글)을 섞어 넣고,
+    /// 맨 끝은 총괄에게 보낸 내 글(보류·'다시 보내는 중 · 8분째')이다. 전체는 200개 이하다(앱은 200개 넘는 쪽을 거절한다).
+    /// 상태 묶음은 최근 50개라 미리 보기 → 첫 쪽 넘김 길도 탄다. 프로젝트를 고르지 않으면 본사가 아닌 첫 프로젝트.
+    /// 실제 서버가 되풀이해 보낼 때 앱이 받는 변화는 `retryTick` 이 흉내 낸다.
+    func seedHeldThread(projectID: String? = nil, count: Int = 160, now: Date = Date()) {
+        lock.withLock { seedHeldThreadLocked(projectID: projectID, count: count, now: now) }
+    }
+
+    /// 보류 글의 다시 보내기 한 번: 시스템 알림 한 줄, 보류 글의 deliveryRevision·reply.since 를 바꾸고, 총괄 상태를
+    /// '안 보임 ↔ 확인 중'으로 뒤집는다(iPhone 대화 칸 위 메모 띠가 켜지고 꺼진다).
+    func retryTick(projectID: String? = nil) {
+        lock.withLock { retryTickLocked(projectID: projectID) }
+    }
+
+    private func heldProjectID(_ projectID: String?) -> String? {
+        if let projectID { return projects[projectID] == nil ? nil : projectID }
+        let order = (bootstrap["projects"] as? [Object] ?? []).filter { $0["isHq"] as? Bool != true }.compactMap { $0["id"] as? String }
+        return order.first { projects[$0] != nil }
+    }
+
+    private func seedHeldThreadLocked(projectID: String?, count: Int, now: Date) {
+        guard let pid = heldProjectID(projectID), var project = projects[pid] else { return }
+        let members = project.state["members"] as? [Object] ?? []
+        guard let chief = members.first(where: { $0["kind"] as? String == "conductor" }), let chiefID = chief["id"] as? String else { return }
+        let workers = members.filter { $0["kind"] as? String == "worker" }
+        let total = min(200, max(2, count))
+        let english = language == .en
+        var rows: [Object] = []
+        func row(_ id: String, at: Date, mine: Bool, member: Object?, kind: String, title: String, body: String) -> Object {
+            let who: Any = mine ? "나" : (member?["name"] ?? (english ? "System" : "시스템"))
+            let delivery: Any = mine ? "delivered" : NSNull()
+            return [
+                "id": id, "projectId": pid, "at": Self.timestamp(at), "mine": mine, "memberId": member?["id"] ?? NSNull(),
+                "who": who, "kind": kind, "title": title, "body": body,
+                "targetMemberId": NSNull(), "targetName": NSNull(), "decisionId": NSNull(), "fileId": NSNull(), "attachments": [Any](),
+                "delivery": delivery, "deliveryNote": NSNull(), "deliveryRevision": 0, "contextFileId": NSNull(),
+                "fileIds": [Any](), "supersedes": NSNull(), "supersededBy": NSNull(),
+            ]
+        }
+        // 이틀에 걸쳐 고르게 늘어놓는다(날짜 구분 줄도 생긴다). 맨 끝 글은 8분 전.
+        let start = now.addingTimeInterval(-2 * 86_400)
+        let step = (2 * 86_400 - 8 * 60) / Double(total)
+        for index in 0..<(total - 1) {
+            let at = start.addingTimeInterval(Double(index) * step)
+            let id = "held-\(index)"
+            switch index % 6 {
+            case 0, 3:
+                // 긴 보고 카드: 30~60줄 마크다운.
+                let lines = 30 + (index * 7) % 31
+                let member = workers.isEmpty ? chief : workers[index % workers.count]
+                var body = english ? "## Result\n" : "## 결과\n"
+                for line in 0..<lines {
+                    body += english ? "- Step \(line + 1): checked the payment screen copy and the receipt mail for case \(index)-\(line)\n"
+                        : "- \(line + 1)단계: 결제 화면 문구와 영수증 메일을 \(index)-\(line) 경우로 확인했습니다\n"
+                }
+                rows.append(row(id, at: at, mine: false, member: member, kind: "완료",
+                                title: english ? "Report \(index)" : "보고 \(index)", body: body))
+            case 1, 4:
+                // 한 줄 시스템 알림.
+                rows.append(row(id, at: at, mine: false, member: nil, kind: "시스템", title: "",
+                                body: english ? "Delivery check \(index)" : "전달 확인 \(index)"))
+            default:
+                rows.append(row(id, at: at, mine: true, member: nil, kind: "나", title: "",
+                                body: english ? "Please check case \(index)" : "\(index)번 경우를 봐 주세요"))
+            }
+        }
+        // 맨 끝: 총괄에게 보낸 내 글. 세션이 보이지 않아 보류됐고, 서버가 8분째 다시 보내는 중이다.
+        var held = row("held-last", at: now.addingTimeInterval(-8 * 60), mine: true, member: nil, kind: "나", title: "",
+                       body: english ? "Hold the release until the receipt mail is fixed" : "영수증 메일 고칠 때까지 배포는 보류해 주세요")
+        held["delivery"] = "held"
+        held["deliveryNote"] = english ? "The session is not visible" : "세션이 보이지 않음"
+        held["reply"] = Self.reply("queued", memberID: chiefID, since: Self.timestamp(now.addingTimeInterval(-8 * 60)), reason: "retry_wait")
+        rows.append(held)
+        project.messages = rows
+        if var list = project.state["members"] as? [Object], let at = list.firstIndex(where: { $0["id"] as? String == chiefID }) {
+            list[at]["status"] = "offline"
+            project.state["members"] = list
+        }
+        projects[pid] = project
+        changed()
+    }
+
+    private func retryTickLocked(projectID: String?) {
+        guard let pid = heldProjectID(projectID), var project = projects[pid] else { return }
+        let now = Date()
+        let english = language == .en
+        let ticks = project.messages.filter { ($0["id"] as? String)?.hasPrefix("held-retry-") == true }.count + 1
+        var notice: Object = [
+            "id": "held-retry-\(ticks)-" + UUID().uuidString.prefix(8).lowercased(), "projectId": pid, "at": Self.timestamp(now), "mine": false,
+            "memberId": NSNull(), "who": english ? "System" : "시스템", "kind": "시스템", "title": "",
+            "body": english ? "Retrying delivery to the lead (\(ticks))" : "총괄에게 다시 보내는 중 (\(ticks)번째)",
+        ]
+        for key in ["targetMemberId", "targetName", "decisionId", "fileId", "deliveryNote", "contextFileId", "supersedes", "supersededBy"] { notice[key] = NSNull() }
+        notice["attachments"] = [Any](); notice["fileIds"] = [Any](); notice["delivery"] = NSNull(); notice["deliveryRevision"] = 0
+        project.messages.append(notice)
+        if project.messages.count > 200 { project.messages.removeFirst(project.messages.count - 200) }
+        if let index = project.messages.lastIndex(where: { $0["delivery"] as? String == "held" }) {
+            project.messages[index]["deliveryRevision"] = (project.messages[index]["deliveryRevision"] as? Int ?? 0) + 1
+            if var reply = project.messages[index]["reply"] as? Object {
+                reply["since"] = Self.timestamp(now.addingTimeInterval(-8 * 60 - Double(ticks)))
+                project.messages[index]["reply"] = reply
+            }
+        }
+        if var list = project.state["members"] as? [Object], let at = list.firstIndex(where: { $0["kind"] as? String == "conductor" }) {
+            // 확인할 수 없는 관측이면 '상태 확인 불가' 띠가 켜지고, 확인된 관측이면 꺼진다.
+            let uncertain = ticks % 2 == 1
+            list[at]["status"] = "offline"
+            list[at]["statusObservation"] = ["source": "core", "observedAt": Self.timestamp(now), "freshness": uncertain ? "unknown" : "fresh",
+                                             "ownership": uncertain ? "unknown" : "verified", "consecutiveFailures": uncertain ? ticks : 0, "error": NSNull()] as Object
+            list[at]["updatedAt"] = Self.timestamp(now)
+            project.state["members"] = list
+        }
+        projects[pid] = project
+        changed()
+    }
+
+    /// `--held-thread-preview`: 위 대화를 넣고, 앱이 떠 있는 동안 20초마다 다시 보내기를 흉내 낸다(iPhone 은 뒤로 가면 앱째 멈춘다).
+    private func startHeldPreview(now: Date) {
+        seedHeldThreadLocked(projectID: nil, count: 160, now: now)
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                guard let self else { return }
+                self.retryTick()
+            }
+        }
     }
     #endif
 
@@ -505,6 +779,36 @@ final class SampleServer: @unchecked Sendable {
         projects[pid] = project
         changed()
         // 실제 서버처럼 답은 곧 물은 팀장에게 전달된다.
+        later(deliveryDelay) { server in server.markDelivered(decisionID: id) }
+        return Self.json(decision)
+    }
+
+    /// 0.3.1(R4) '다르게 답하기' 흉내: 비서가 대표 말로 답한 카드만, 기간 안, 한 번. 앞 답을 previousAnswer 로 남기고 대표 답으로 바꾼다.
+    private func reanswerDecision(id: String, input: Object) -> Reply {
+        guard let (pid, index) = decisionIndex(id), var project = projects[pid], var list = project.state["decisions"] as? [Object] else {
+            return missing("decision_not_found")
+        }
+        var decision = list[index]
+        let status = decision["status"] as? String ?? ""
+        if status == "open" { return fail("decision_reanswer_open", status: 409) }
+        if status == "closed" { return fail("decision_closed", status: 409) }
+        guard decision["answeredBy"] as? String == "secretary" else { return fail("decision_reanswer_not_secretary", status: 409) }
+        guard input["expectedVersion"] as? String == decision["updatedAt"] as? String else { return fail("decision_changed", status: 409) }
+        if let until = (decision["reanswerableUntil"] as? String).flatMap(parseISODate), until <= Date() { return fail("decision_reanswer_expired", status: 409) }
+        let choice = input["choice"] as? String
+        let note = (input["note"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        if choice == decision["choice"] as? String && note == decision["note"] as? String { return Self.json(decision) }
+        let now = Self.timestamp()
+        decision["previousAnswer"] = ["choice": decision["choice"] ?? NSNull(), "note": decision["note"] ?? NSNull(), "answeredBy": "secretary",
+                                      "answeredAt": decision["answeredAt"] ?? NSNull(), "sourceMessageId": decision["answerSourceMessageId"] ?? NSNull(),
+                                      "quote": decision["answerQuote"] ?? NSNull()] as Object
+        decision["choice"] = choice ?? NSNull(); decision["note"] = note ?? NSNull()
+        decision["status"] = "answered"; decision["answeredAt"] = now; decision["updatedAt"] = now; decision["deliveredAt"] = NSNull()
+        for key in ["answeredBy", "answerSourceMessageId", "answerQuote", "reanswerableUntil"] { decision.removeValue(forKey: key) }
+        list[index] = decision
+        project.state["decisions"] = list
+        projects[pid] = project
+        changed()
         later(deliveryDelay) { server in server.markDelivered(decisionID: id) }
         return Self.json(decision)
     }

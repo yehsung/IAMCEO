@@ -21,11 +21,38 @@ struct OwnerRule: Decodable, Sendable, Equatable, Identifiable {
     /// 남긴 세션의 화면 이름(총괄·본사 AI).
     var addedBy: String
     var createdAt: String
+    // 0.3.0 결정 기록(S9): 비서가 남긴 기록에만 있다. 0.3.1 에서 앱이 읽기 시작했다. 모르는 값은 nil(종류 nil = 규칙).
+    /// "rule" 늘 지킬 규칙 · "decision" 이번에 정한 결정.
+    var kind: String? = nil
+    var reason: String? = nil
+    /// 이 기록이 대신한 앞 기록 id.
+    var supersedes: String? = nil
+    /// 이 기록을 대신한 뒤 기록 id(지난 기록에만).
+    var supersededBy: String? = nil
+    // 0.3.1(R3): 모드가 켜진 프로젝트의 응답에만 있다. 모르는 sourceKind·endedAs 값은 nil.
+    /// 근거 글의 종류: "message"·"decision"·"todo"·"goal".
+    var sourceKind: String? = nil
+    /// 대표가 앱에서 직접 쓴 기록.
+    var ownerWritten: Bool = false
+    /// 이 결정이 묶인 요청(`rq_…`).
+    var requestId: String? = nil
+    /// 지난 기록(past)에만: 뺀 때·뺀 이·끝난 까닭("superseded"·"removed"·"request_closed")·대표가 앱에서 뺐나.
+    var removedAt: String? = nil
+    var removedBy: String? = nil
+    var endedAs: String? = nil
+    var removedByOwner: Bool = false
 
-    enum CodingKeys: String, CodingKey { case id, text, quote, sourceId, sourceAt, addedBy, createdAt }
+    enum CodingKeys: String, CodingKey {
+        case id, text, quote, sourceId, sourceAt, addedBy, createdAt
+        case kind, reason, supersedes, supersededBy, sourceKind, ownerWritten, requestId, removedAt, removedBy, endedAs, removedByOwner
+    }
 
-    init(id: String, text: String, quote: String = "", sourceId: String? = nil, sourceAt: String? = nil, addedBy: String = "", createdAt: String = "") {
+    init(id: String, text: String, quote: String = "", sourceId: String? = nil, sourceAt: String? = nil, addedBy: String = "", createdAt: String = "",
+         kind: String? = nil, reason: String? = nil, supersedes: String? = nil, supersededBy: String? = nil, sourceKind: String? = nil,
+         ownerWritten: Bool = false, requestId: String? = nil, removedAt: String? = nil, removedBy: String? = nil, endedAs: String? = nil, removedByOwner: Bool = false) {
         self.id = id; self.text = text; self.quote = quote; self.sourceId = sourceId; self.sourceAt = sourceAt; self.addedBy = addedBy; self.createdAt = createdAt
+        self.kind = kind; self.reason = reason; self.supersedes = supersedes; self.supersededBy = supersededBy; self.sourceKind = sourceKind
+        self.ownerWritten = ownerWritten; self.requestId = requestId; self.removedAt = removedAt; self.removedBy = removedBy; self.endedAs = endedAs; self.removedByOwner = removedByOwner
     }
 
     init(from decoder: Decoder) throws {
@@ -38,6 +65,17 @@ struct OwnerRule: Decodable, Sendable, Equatable, Identifiable {
         sourceAt = c.lenient(String.self, forKey: .sourceAt)
         addedBy = c.lenient(String.self, forKey: .addedBy) ?? ""
         createdAt = c.lenient(String.self, forKey: .createdAt) ?? ""
+        kind = c.lenient(String.self, forKey: .kind).flatMap { ["rule", "decision"].contains($0) ? $0 : nil }
+        reason = c.lenient(String.self, forKey: .reason)
+        supersedes = c.lenient(String.self, forKey: .supersedes)
+        supersededBy = c.lenient(String.self, forKey: .supersededBy)
+        sourceKind = c.lenient(String.self, forKey: .sourceKind).flatMap { ["message", "decision", "todo", "goal"].contains($0) ? $0 : nil }
+        ownerWritten = c.lenient(Bool.self, forKey: .ownerWritten) ?? false
+        requestId = c.lenient(String.self, forKey: .requestId)
+        removedAt = c.lenient(String.self, forKey: .removedAt)
+        removedBy = c.lenient(String.self, forKey: .removedBy)
+        endedAs = c.lenient(String.self, forKey: .endedAs).flatMap { ["superseded", "removed", "request_closed"].contains($0) ? $0 : nil }
+        removedByOwner = c.lenient(Bool.self, forKey: .removedByOwner) ?? false
     }
 }
 
@@ -46,18 +84,31 @@ struct OwnerRuleList: Decodable, Sendable, Equatable {
     var rules: [OwnerRule]
     /// 프로젝트마다 살아 있을 수 있는 규칙 수(30). 모르면 nil.
     var limit: Int?
+    /// 0.3.1(R3): "decisions" 면 비서 모드가 켜진 프로젝트('결정 기록' 화면). 없으면(꺼짐·옛 서버) 지금 '상시 규칙' 화면.
+    var mode: String? = nil
+    /// 0.3.1(mode 일 때만): 지난 기록(대신됨·뺌) 전체 수.
+    var pastCount: Int? = nil
+    /// 0.3.1: ?history=1 일 때만. 지난 기록, 최근에 끝난 것부터. 없으면 빈 목록.
+    var past: [OwnerRule] = []
 
-    enum CodingKeys: String, CodingKey { case rules, limit }
-    init(rules: [OwnerRule] = [], limit: Int? = nil) { self.rules = rules; self.limit = limit }
+    enum CodingKeys: String, CodingKey { case rules, limit, mode, pastCount, past }
+    init(rules: [OwnerRule] = [], limit: Int? = nil, mode: String? = nil, pastCount: Int? = nil, past: [OwnerRule] = []) {
+        self.rules = rules; self.limit = limit; self.mode = mode; self.pastCount = pastCount; self.past = past
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // 규칙 목록이 없으면 이 경로의 답이 아니다.
         rules = try c.requiredLossyArray(OwnerRule.self, forKey: .rules)
         limit = c.lenient(Int.self, forKey: .limit)
+        mode = c.lenient(String.self, forKey: .mode)
+        pastCount = c.lenient(Int.self, forKey: .pastCount)
+        past = c.lenientArray(OwnerRule.self, forKey: .past) ?? []
     }
 
     /// 한도까지 찼다(총괄이 새 규칙을 남기지 못한다).
     var isFull: Bool { limit.map { $0 > 0 && rules.count >= $0 } ?? false }
+    /// 0.3.1: '결정 기록' 화면으로 그릴 응답인가(모드가 켜진 프로젝트의 0.3.1+ 서버 응답).
+    var isDecisionRecord: Bool { mode == "decisions" }
 }
 
 /// 화면 글자. 시험이 같은 함수를 부른다.
@@ -116,10 +167,11 @@ enum ProjectRulesText {
     private var owner: String?
 
     /// 이 서버·이 프로젝트에 붙인다. 바뀌었으면 앞의 것을 지우고 읽는다.
-    func attach(_ api: APIClient?, projectID: String) async {
+    /// history: 0.3.1 결정 기록(모드 켜진 프로젝트, capabilities.decisionRecord)이면 지난 기록(past)까지 읽는다(?history=1).
+    func attach(_ api: APIClient?, projectID: String, history: Bool = false) async {
         let key = api.map { "\(ObjectIdentifier($0).hashValue)|\(projectID)" }
         if key != owner { reset(); owner = key }
-        await load(api, projectID: projectID)
+        await load(api, projectID: projectID, history: history)
     }
 
     func reset() {
@@ -135,14 +187,14 @@ enum ProjectRulesText {
     }
 
     /// 다시 읽는 동안에도 마지막 목록은 그대로 둔다.
-    func load(_ api: APIClient?, projectID: String) async {
+    func load(_ api: APIClient?, projectID: String, history: Bool = false) async {
         guard let api else { return }
         token &+= 1
         let mine = token
         loading = true
         defer { if mine == token { loading = false } }
         do {
-            let result: OwnerRuleList = try await api.request("/api/projects/\(APIClient.segment(projectID))/rules")
+            let result: OwnerRuleList = try await api.request("/api/projects/\(APIClient.segment(projectID))/rules" + (history ? "?history=1" : ""))
             guard mine == token else { return }
             list = result; unsupported = false; error = nil
         } catch let failure as APIError where Self.isUnsupported(failure) {
@@ -156,7 +208,9 @@ enum ProjectRulesText {
     }
 
     /// 하나를 뺀다. 뺀 뒤(이미 빠졌어도) 목록을 다시 읽는다. 뺐거나 이미 빠져 있었으면 true.
-    @discardableResult func remove(_ rule: OwnerRule, api: APIClient?, projectID: String) async -> Bool {
+    /// removedText·alreadyText·history: 0.3.1 결정 기록 화면이 자기 글과 지난 기록 읽기로 바꾼다(상시 규칙 화면은 기본값 그대로).
+    @discardableResult func remove(_ rule: OwnerRule, api: APIClient?, projectID: String, removedText: String = ProjectRulesText.removed,
+                                   alreadyText: String = ProjectRulesText.alreadyRemoved, history: Bool = false) async -> Bool {
         guard let api, removing == nil else { return false }
         let mine = token
         removing = rule.id; removeError = nil; notice = nil
@@ -167,15 +221,15 @@ enum ProjectRulesText {
             let _: Result = try await api.request("/api/projects/\(APIClient.segment(projectID))/rules/\(APIClient.segment(rule.id))", method: "DELETE")
             guard mine == token else { return true }
             list?.rules.removeAll { $0.id == rule.id }
-            notice = ProjectRulesText.removed
-            await load(api, projectID: projectID)
+            notice = removedText
+            await load(api, projectID: projectID, history: history)
             return true
         } catch let failure as APIError where failure.code == "rule_not_found" {
             // 다른 기기나 총괄이 먼저 뺐다. 목록만 맞춘다.
             guard mine == token else { return true }
             list?.rules.removeAll { $0.id == rule.id }
-            notice = ProjectRulesText.alreadyRemoved
-            await load(api, projectID: projectID)
+            notice = alreadyText
+            await load(api, projectID: projectID, history: history)
             return true
         } catch let failure as APIError where Self.isUnsupported(failure) {
             // 읽은 뒤 서버가 옛 판으로 돌아갔다.
@@ -191,7 +245,10 @@ enum ProjectRulesText {
         }
     }
 
-    private static func message(_ error: Error, fallback: String) -> String {
+    /// 0.3.1 결정 기록 화면이 쓰기(더하기·고치기) 결과를 같은 알림 자리에 보인다.
+    func setNotice(_ text: String?) { notice = text; removeError = nil }
+
+    static func message(_ error: Error, fallback: String) -> String {
         if let failure = error as? APIError, !failure.message.isEmpty { return failure.localizedDescription }
         if error is URLError { return String(localized: "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.") }
         return fallback
@@ -202,23 +259,42 @@ enum ProjectRulesText {
 struct ProjectRulesView: View {
     let projectID: String
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var panel = ProjectRulesPanel()
     @State private var confirming: OwnerRule?
+    /// 0.3.1 결정 기록의 편집 창(같은 시트 안에서 바꿔 끼운다). 편집 중이면 닫기·Esc 가 편집만 닫는다.
+    @State private var editor: DecisionRecordDraft?
 
     private var project: ProjectSummary? { store.projects.first { $0.id == projectID } }
     private var isHq: Bool { project?.isHq == true || projectID == "hq" }
     private var canRemove: Bool { !store.isDemo && store.connectionStatus == .connected && panel.removing == nil }
+    /// 0.3.1(A9): 응답이 mode "decisions" 면 결정 기록 화면. 첫 읽기 전에는 이 프로젝트가 비서 모드인지(새 서버)로 제목만 정한다.
+    private var isRecord: Bool { panel.list.map(\.isDecisionRecord) ?? (!panel.unsupported && store.decisionRecordMode(projectID)) }
+    /// 지난 기록까지 읽을까(새 서버 + 결정 기록).
+    private var wantsHistory: Bool { store.serverDecisionRecord && isRecord }
 
     var body: some View {
-        CESheet(ProjectRulesText.title, subtitle: project?.name, icon: "list.bullet.clipboard", width: 560) {
-            VStack(alignment: .leading, spacing: CESpace.s) {
-                header
-                content
+        CESheet(isRecord ? DecisionRecordText.title : ProjectRulesText.title, subtitle: project?.name,
+                icon: isRecord ? "checklist" : "list.bullet.clipboard", width: 560,
+                onClose: isRecord ? { if editor != nil { editor = nil } else { dismiss() } } : nil) {
+            if let list = panel.list, list.isDecisionRecord {
+                DecisionRecordContent(projectID: projectID, panel: panel, list: list, editor: $editor, history: wantsHistory)
+            } else {
+                VStack(alignment: .leading, spacing: CESpace.s) {
+                    header
+                    content
+                }
             }
         }
-        .task(id: reloadKey) { await panel.attach(store.api, projectID: projectID) }
+        .task(id: reloadKey) { await panel.attach(store.api, projectID: projectID, history: wantsHistory) }
+        // 처음 읽은 답이 결정 기록이면(메뉴가 모드를 몰랐을 때) 지난 기록까지 다시 읽는다.
+        .onChange(of: wantsHistory) { _, wants in if wants { Task { await panel.load(store.api, projectID: projectID, history: true) } } }
+        // 비서·PM·다른 기기가 기록을 바꾸면(Project.secretary.recordRevision) 열린 화면이 다시 읽는다. 고른 프로젝트만 안다.
+        .onChange(of: projectID == store.selectedProjectID ? store.recordRevision : nil) { old, new in
+            if old != nil || new != nil { Task { await panel.load(store.api, projectID: projectID, history: wantsHistory) } }
+        }
         #if os(iOS)
-        .refreshable { await panel.load(store.api, projectID: projectID) }
+        .refreshable { await panel.load(store.api, projectID: projectID, history: wantsHistory) }
         #endif
         .confirmationDialog(ProjectRulesText.confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible, presenting: confirming) { rule in
@@ -318,15 +394,19 @@ struct ProjectRulesField: View {
     @State private var panel = ProjectRulesPanel()
     @State private var showRules = false
 
+    /// 0.3.1(A9): 비서 모드 프로젝트(새 서버)면 '결정 기록'.
+    private var record: Bool { panel.list?.isDecisionRecord == true }
+
     var body: some View {
         Group {
             if !panel.unsupported {
-                SetupField(ProjectRulesText.title, hint: ProjectRulesText.emptyDetail(isHq: projectID == "hq" || store.projects.first { $0.id == projectID }?.isHq == true)) {
+                SetupField(record ? DecisionRecordText.title : ProjectRulesText.title,
+                           hint: record ? DecisionRecordText.fieldHint : ProjectRulesText.emptyDetail(isHq: projectID == "hq" || store.projects.first { $0.id == projectID }?.isHq == true)) {
                     HStack(spacing: 10) {
                         Text(summary).font(SetupFont.value).foregroundStyle(panel.list == nil ? CE.ink2 : CE.ink)
                         Spacer(minLength: 8)
                         Button("보기…") { showRules = true }.ceSecondaryButton()
-                            .accessibilityLabel(ProjectRulesText.title)
+                            .accessibilityLabel(record ? DecisionRecordText.title : ProjectRulesText.title)
                     }
                 }
             }
@@ -339,7 +419,7 @@ struct ProjectRulesField: View {
     }
 
     private var summary: String {
-        if let list = panel.list { return ProjectRulesText.count(list.rules.count) }
+        if let list = panel.list { return list.isDecisionRecord ? DecisionRecordText.count(list.rules.count) : ProjectRulesText.count(list.rules.count) }
         if panel.error != nil { return String(localized: "확인하지 못함") }
         return String(localized: "불러오는 중")
     }

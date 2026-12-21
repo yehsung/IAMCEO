@@ -1,0 +1,41 @@
+{
+ "type": "project",
+ "project": {
+  "id": "p_VB69OXYxYQOf",
+  "name": "시범 웹",
+  "isHq": false,
+  "cwd": "/Users/sample/work/site",
+  "runnerEnabled": true,
+  "now": "",
+  "creationGoal": null,
+  "nowAt": null,
+  "herdrTabId": null,
+  "archived": false,
+  "createdAt": "2026-12-21T04:42:01.312Z",
+  "updatedAt": "2026-12-21T04:42:01.312Z",
+  "connection": {
+   "ok": true,
+   "reason": null,
+   "detail": null
+  },
+  "tidiedAt": null,
+  "memberTools": {
+   "connectors": false,
+   "plugins": false
+  },
+  "secretary": {
+   "enabled": true,
+   "cli": "gemini",
+   "memberId": "m_lWPtK77cH936",
+   "pmId": "m_J5j4uzGhowSp",
+   "requests": {
+    "open": 1,
+    "blocked": 0,
+    "updatedAt": "2026-12-21T04:42:01.388Z"
+   },
+   "recordRevision": "1|2026-12-21T04:42:01.391Z"
+  }
+ },
+ "epoch": "c5e5ad75-1f57-4423-8383-ebb63240abc3",
+ "seq": 61
+}

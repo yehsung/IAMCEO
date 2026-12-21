@@ -387,7 +387,7 @@ struct MemberDetailView: View {
         }
         // Pushed (iOS): the app background. In the Mac drawer the shell's glass is the surface.
         .background { if onClose == nil { AmbientBackground() } }
-        .modifier(TeamPushTitle(title: member?.name ?? String(localized: "팀원"), enabled: onClose == nil))
+        .modifier(TeamPushTitle(title: member.map { store.displayName($0) } ?? String(localized: "팀원"), enabled: onClose == nil))
         .onAppear { if let member { loadConfig(member) } }
         .task(id: "\(store.writeNamespace)|\(memberID)") { await store.recoverWrites() }
         .onChange(of: store.writeNamespace) { _, _ in
@@ -712,10 +712,11 @@ struct MemberDetailView: View {
     private func drawerHeader(_ m: Member, onClose: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
-                Text(m.name).font(CEFont.title).foregroundStyle(CE.ink).lineLimit(1)
+                // 0.3.1(A13): 비서 모드의 PM 은 'PM'. 이름이 직급과 같으면 직급 꼬리표를 겹쳐 달지 않는다.
+                Text(store.displayName(m)).font(CEFont.title).foregroundStyle(CE.ink).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 TeamMemberStatusBadge(member: m).fixedSize()
-                if m.kind != "worker" { Tag(store.rankTitle(m), tone: .accent) }
+                if m.kind != "worker", store.displayName(m) != store.rankTitle(m) { Tag(store.rankTitle(m), tone: .accent) }
                 if m.origin == "manual" { Tag(String(localized: "직접 띄움")) }
                 Spacer(minLength: 8)
                 CECloseButton(escapeCloses: false, action: onClose)
@@ -732,7 +733,7 @@ struct MemberDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 TeamMemberStatusBadge(member: m).fixedSize()
-                if m.kind != "worker" { Tag(store.rankTitle(m), tone: .accent) }
+                if m.kind != "worker", store.displayName(m) != store.rankTitle(m) { Tag(store.rankTitle(m), tone: .accent) }
                 if m.origin == "manual" { Tag(String(localized: "직접 띄움")) }
             }
             headerDetails(m)

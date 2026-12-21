@@ -20,6 +20,8 @@ import type {
   DecisionCloseKind,
   DecisionCloseFollowUp,
   DecisionOption,
+  DecisionPreviousAnswer,
+  DecisionReanswerReq,
   DecisionStatus,
   Delivery,
   DeliveryKind,
@@ -38,6 +40,7 @@ import type {
   MemberStatus,
   Message,
   MessageKind,
+  MessageMemory,
   Project,
   ProjectConnection,
   ProjectSecretary,
@@ -70,13 +73,18 @@ import { cleanName, cleanText, conductorName, DEFAULT_NAMES, firstRunLang, strip
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
-import type { MemberTools, MemberToolsReq, MessageReply, MemberWorktree, ProjectWorktrees, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
+import type { MemberTools, MemberToolsReq, MessageReply, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
-import { judgeReply, replySettled, type ReplyFacts } from "./reply-state.ts";
+import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
 import { formatSystem, OWNER_QUOTE_LABELS } from "./delivery-text.ts";
 import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
 import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
 import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
+
+/** 0.3.1(R1): 비서 턴의 지금 활동(Store.setReplyActivity 가 받는 값). doing 은 하는 일, slow 는 오래(45초) 도구 호출도 글도 없음. */
+export interface SecretaryReplyActivity { doing?: SecretaryDoing | null; slow?: boolean }
+/** 0.3.1(R1): 아직 끝나지 않은 실행 단계(reply-state.ts 의 OPEN 과 같다). */
+const OPEN_RUN: ReadonlySet<ExecutionJournal["phase"]> = new Set(["starting", "received", "running", "unknown"]);
 
 // Z(0.2.6): 답 상태가 '이 실행을 잇는 서버 글'을 가려내는 규칙.
 /** 끊긴 턴을 잇는 서버 글(사용 한도·인터넷이 풀림, 재시작 뒤 다시 엶). api-outage.ts 가 이 모듈을 불러오므로 모듈을 읽을 때가 아니라 부를 때 본다. */
@@ -101,6 +109,7 @@ import { mustRender, textLang, textRef, type ServerTextRef, type TextLang } from
 import { activityTextFields, decisionTextFields, lastErrorCodeField, messageTextFields, readDecisionTexts, relocalizeDecisionTexts, renderDecisionText, renderOptions, storedDecisionTexts, storedText, type DecisionTextRefs } from "./text-refs.ts";
 // 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
 import { noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
+import { ownerName, pmLabelRef } from "./secretary.ts";
 
 /**
  * status 가 그대로 HTTP 응답 코드가 되는 오류. 응답 몸은 `{ error: message, code, reason? }`.
@@ -267,6 +276,14 @@ export interface NewMessage {
    */
   channel?: "team" | null;
   about?: string | null;
+  /** 0.3.1(C2): 비서 글이 답한 대표 글 id(Message.replyTo). 비서 글에만 준다. */
+  replyTo?: string | null;
+  /** 0.3.1(R5): 빠른 답 단추(Message.choices). 비서 글에만 준다. 검사(2~3개, 각 20자 이하)는 도구 쪽에서 한다. */
+  choices?: string[] | null;
+  /** 0.3.1(R5): '기록함' 칩(Message.memory). 비서 글에만 준다. */
+  memory?: MessageMemory | null;
+  /** 0.3.1(C4): 비서 글이 다룬 요청 id(Message.requestId). 비서 글에만 준다. */
+  requestId?: string | null;
 }
 
 export interface NewFile {
@@ -617,6 +634,43 @@ function json<T>(raw: string): T {
   return JSON.parse(raw) as T;
 }
 
+/** 깨진 JSON 은 없는 값으로 읽는다(덧칸 하나 때문에 글·카드 전체를 못 읽지 않게). */
+function looseJson(raw: unknown): unknown {
+  if (typeof raw !== "string" || !raw) return undefined;
+  try { return JSON.parse(raw); } catch { return undefined; }
+}
+
+/** 0.3.1(R5): messages.choices_json → Message.choices. 글자 배열이고 비어 있지 않을 때만. */
+function choicesOf(raw: unknown): string[] | undefined {
+  const value = looseJson(raw);
+  if (!Array.isArray(value)) return undefined;
+  const choices = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  return choices.length ? choices : undefined;
+}
+
+/** 0.3.1(R5): messages.memory_json → Message.memory({ruleId, text} 둘 다 글자일 때만). */
+function memoryOf(raw: unknown): MessageMemory | undefined {
+  const value = looseJson(raw) as Partial<MessageMemory> | undefined;
+  return value && typeof value === "object" && typeof value.ruleId === "string" && value.ruleId && typeof value.text === "string"
+    ? { ruleId: value.ruleId, text: value.text } : undefined;
+}
+
+/**
+ * 0.3.1(R4): decisions.previous_answer_json → Decision.previousAnswer. 저장 모양은 DecisionPreviousAnswer 에 내부 칸(batch·answeredByMember·status·
+ * deliveredAt 등)을 더한 JSON 이다. 앱에 싣는 칸만 골라 싣고, 모양이 어긋나면 칸을 뺀다.
+ */
+function previousAnswerOf(raw: unknown): DecisionPreviousAnswer | undefined {
+  const value = looseJson(raw) as Record<string, unknown> | undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.answeredAt !== "string") return undefined;
+  const text = (item: unknown): string | null => typeof item === "string" ? item : null;
+  return {
+    choice: text(value.choice), note: text(value.note), answeredBy: "secretary", answeredAt: value.answeredAt,
+    ...(typeof value.sourceMessageId === "string" && value.sourceMessageId ? { sourceMessageId: value.sourceMessageId } : {}),
+    ...(typeof value.quote === "string" ? { quote: value.quote } : {}),
+    ...(Array.isArray(value.attachments) && value.attachments.length ? { attachments: value.attachments as Attachment[] } : {}),
+  };
+}
+
 function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
 }
@@ -812,7 +866,28 @@ function toDecisionBase(r: Row): Decision {
     ...(r.answered_by === "secretary" ? { answeredBy: "secretary" as const,
       ...(r.answer_source_message_id ? { answerSourceMessageId: r.answer_source_message_id as string } : {}),
       ...(typeof r.answer_quote === "string" ? { answerQuote: r.answer_quote } : {}) } : {}),
+    // 0.3.1(R4): 대표가 다시 답해 바뀐 카드만 앞 답을 싣는다(열은 db.ts SECRETARY_COLUMNS). 다시 답할 수 있는 카드에만 그 기한.
+    ...previousAnswerField(r.previous_answer_json),
+    ...reanswerField(r),
   };
+}
+
+/** 0.3.1(R4): 비서가 대표 말로 답한 결재를 대표가 '다르게 답하기'로 바꿀 수 있는 기간(답한 때부터). */
+export const DECISION_REANSWER_WINDOW_MS = 24 * 60 * 60_000;
+
+/**
+ * 0.3.1(R4, critic A4): 다시 답할 수 있는 카드에만 reanswerableUntil(답한 때 + 24시간). 보통 결재(kind 없음)·비서가 답함·answered 또는 delivered·기간 안.
+ * 대표가 이미 바꾼 카드는 answered_by 가 'owner' 라 싣지 않는다(한 번만). 앱은 기간을 따로 셈하지 않는다.
+ */
+function reanswerField(r: Row): { reanswerableUntil?: string } {
+  if (r.answered_by !== "secretary" || r.usage_limit_json || r.tool_permission_json || (r.status !== "answered" && r.status !== "delivered") || typeof r.answered_at !== "string") return {};
+  const until = Date.parse(r.answered_at) + DECISION_REANSWER_WINDOW_MS;
+  return Number.isFinite(until) && until > Date.now() ? { reanswerableUntil: new Date(until).toISOString() } : {};
+}
+
+function previousAnswerField(raw: unknown): { previousAnswer?: DecisionPreviousAnswer } {
+  const previousAnswer = previousAnswerOf(raw);
+  return previousAnswer ? { previousAnswer } : {};
 }
 
 function toTodo(r: Row): Todo {
@@ -875,7 +950,16 @@ function toMessage(r: Row): Message {
     ...messageTextFields(r.text_ref, r.title, r.body),
     // 0.3.0: 팀 소식 칸의 글만 싣는다(대표 대화의 글·모드가 꺼진 프로젝트의 글은 칸이 없다: 출시 앱이 받던 모양 그대로).
     ...(r.channel === "team" ? { channel: "team" as const } : {}),
+    // 0.3.1(C2·R5): 비서 글의 덧칸. 값이 있을 때만 싣는다(열은 db.ts SECRETARY_COLUMNS. 다른 글·옛 글은 0.3.0 과 같은 모양).
+    ...secretaryMessageFields(r),
   };
+}
+
+function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId"> {
+  const choices = choicesOf(r.choices_json);
+  const memory = memoryOf(r.memory_json);
+  return { ...(typeof r.reply_to === "string" && r.reply_to ? { replyTo: r.reply_to } : {}), ...(choices ? { choices } : {}), ...(memory ? { memory } : {}),
+    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}) };
 }
 
 /** 0.2.10: 끝난 할 일·업무의 쪽 위치. (정렬 열쇠, id)를 base64url JSON 으로 싼다. 앱은 받은 그대로 돌려줄 뿐 풀지 않는다. */
@@ -1612,10 +1696,19 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const tailEnded = !!tail && (tail.phase === "ended" || tail.phase === "interrupted");
       // 핫픽스 C: 그 실행이 뒤 작업을 남기고 닫혀 아직 그 작업의 끝(미룬 결과 보고 확인)을 보지 못했다. 답은 그 작업 뒤에 Claude 가 스스로 연 턴에서 온다.
       const awaiting = tailEnded && this.backgroundAwaiting(tail!, nowIso(), member.paneId ?? null);
-      const result = judgeReply({ ...facts, run, reply,
+      let result = judgeReply({ ...facts, run, reply,
         later: runs.length > 1 ? tail : null,
         delegatedAt: runs.find(r => r.result === "success" && this.runDelegated(r.runId))?.endedAt ?? null,
         continuing: tailEnded && end === null && (awaiting || this.continuationPending(member.id, runs)) });
+      // 0.3.1(R1): 비서가 받은 글이면 읽은 때(턴 시작)·답 글 id·지금 하는 일(Orchestrator 의 메모리 표, 그 턴의 실행일 때만)·오래 걸림을 더한다.
+      // 모드가 꺼진 프로젝트의 글(받는 이가 총괄·팀장)은 0.3.0 과 같다.
+      if (member.kind === "secretary" && result) {
+        const live = run && OPEN_RUN.has(run.phase) ? run : runs.length > 1 && tail && OPEN_RUN.has(tail.phase) ? tail : null;
+        const activity = result.state === "working" && live ? this.replyActivity?.(member.id, { runId: live.runId, createdAt: live.createdAt }) ?? null : null;
+        // 읽은 때는 턴이 시작한 때다. 시작을 못 본 채 끝난 실행(아주 짧은 턴)은 받은 때로 대신한다. 아직 시작 전인 실행이면 없다.
+        const readAt = run?.startedAt ?? (run && !OPEN_RUN.has(run.phase) ? run.inputReceivedAt : null) ?? null;
+        result = withSecretaryFields(result, { readAt, replyId: reply?.id ?? null, doing: activity?.doing ?? null, slow: activity?.slow === true });
+      }
       if (!this.db.inTransaction && replySettled(result, end !== null)) Store.remember(this.replySettledCache, message.id, result!);
       return result;
     });
@@ -1734,6 +1827,19 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   /**
+   * 0.3.1(R1): 비서 턴의 지금 활동(하는 일·오래 걸림)을 주는 곳. Orchestrator 가 메모리 표로 갈아 끼운다(저장소는 그 표를 모른다). run 은 그 글의 지금 실행:
+   * 같은 턴의 실행이 아니면 null 을 돌려줘야 한다(앞 턴의 활동을 싣지 않게).
+   */
+  private replyActivity: ((memberId: string, run: { runId: string; createdAt: string }) => SecretaryReplyActivity | null) | null = null;
+  setReplyActivity(provider: ((memberId: string, run: { runId: string; createdAt: string }) => SecretaryReplyActivity | null) | null): void {
+    this.replyActivity = provider;
+  }
+  /** 0.3.1(R1): 비서의 하는 일·오래 걸림이 바뀌었다. 그 비서가 받은 대표 글의 답 상태를 다시 보고 바뀐 글만 낸다(새 사건 종류는 없다). */
+  noteReplyActivity(memberId: string): void {
+    this.noteReply(memberId);
+  }
+
+  /**
    * 이 팀장이 받은 대표 글의 답 상태가 바뀌었을 수 있다. 쓰기가 끝난 뒤(commit 뒤의 다른 알림까지 다 나간 뒤) 바뀐 글만 실시간으로 낸다.
    * 같은 쓰기가 글 사건을 따로 내면(전달 상태가 바뀐 글) 그 사건이 이미 새 답 상태를 실었으므로 다시 내지 않는다.
    */
@@ -1828,6 +1934,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     this.ensureHq();
     this.initPermissionAcknowledged(existing);
     this.initCompactBasis();
+    // 0.3.1(R2): 요청 줄이 바뀌면 모드가 켜진 프로젝트에만 커밋 뒤 project 사건 한 번(Project.secretary.requests 요약이 바뀐다).
+    secretaryBook(this).onChange = projectId => this.noteSecretaryChanged(projectId);
   }
 
   /**
@@ -1881,13 +1989,15 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   // ---- 0.3.0 비서 모드 ----
   /**
    * 이 프로젝트의 비서 모드. 고른 적이 없으면 { enabled: false, cli: "gemini" }. 본사(HQ)는 늘 꺼짐이다(켤 수 없다).
-   * 저장된 cli 가 모르는 값이면 gemini 로 읽는다.
+   * 저장된 cli 가 모르는 값이면 gemini 로 읽는다. 0.3.1(C8): 비서 모델·생각 수준은 저장된 글자 값이 있을 때만 싣는다(없으면 서버 기본).
    */
   getSecretaryMode(projectId: string): SecretaryModeSetting {
     const saved = this.secretaryModeMap()[projectId];
     const cli: CliProvider = saved?.cli === "claude" || saved?.cli === "codex" || saved?.cli === "gemini" ? saved.cli : "gemini";
     const hq = this.row("SELECT is_hq FROM projects WHERE id = ?", projectId)?.is_hq;
-    return { enabled: saved?.enabled === true && !hq, cli };
+    return { enabled: saved?.enabled === true && !hq, cli,
+      ...(typeof saved?.model === "string" && saved.model ? { model: saved.model } : {}),
+      ...(typeof saved?.effort === "string" && saved.effort ? { effort: saved.effort } : {}) };
   }
 
   /** 비서 모드가 켜진 프로젝트인가. */
@@ -1906,11 +2016,17 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         throw new ApiError(400, "본사에서는 비서 모드를 켤 수 없습니다", "secretary_hq_unsupported");
       }
       const before = this.getSecretaryMode(projectId);
+      // 0.3.1(C8): model·effort 는 patch 에 칸이 있으면 그 값(null·빈 글자 = 서버 기본으로 되돌림), 없으면 저장된 값 그대로다.
+      const model = patch.model !== undefined ? patch.model || null : before.model ?? null;
+      const effort = patch.effort !== undefined ? patch.effort || null : before.effort ?? null;
       const next: SecretaryModeSetting = {
         enabled: typeof patch.enabled === "boolean" ? patch.enabled : before.enabled,
         cli: patch.cli === "claude" || patch.cli === "codex" || patch.cli === "gemini" ? patch.cli : before.cli,
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
       };
-      if (next.enabled === before.enabled && next.cli === before.cli && this.secretaryModeMap()[projectId]) return before;
+      if (next.enabled === before.enabled && next.cli === before.cli && (next.model ?? null) === (before.model ?? null) && (next.effort ?? null) === (before.effort ?? null)
+        && this.secretaryModeMap()[projectId]) return before;
       const map = this.secretaryModeMap();
       map[projectId] = next;
       this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", SECRETARY_MODE_KEY, JSON.stringify(map));
@@ -1937,13 +2053,57 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return kind === "conductor" || kind === "worker" ? "team" : null;
   }
 
-  /** Project.secretary: 모드를 켠 프로젝트에만. */
+  /**
+   * Project.secretary: 모드를 켠 프로젝트에만. 0.3.1(R2): 요청판 요약(requests: 열린·막힌 수와 바뀐 때)을 싣는다. 요청 표가 없으면 칸을 뺀다.
+   */
   private projectSecretary(projectId: string): ProjectSecretary | null {
     const mode = this.getSecretaryMode(projectId);
     if (!mode.enabled) return null;
     const secretary = this.row("SELECT id FROM members WHERE project_id = ? AND kind = 'secretary' ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
     const pm = this.row("SELECT id FROM members WHERE project_id = ? AND kind IN ('root','conductor') ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
-    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm };
+    const requests = secretaryBook(this).summary(projectId);
+    const recordRevision = this.recordRevision(projectId);
+    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}) };
+  }
+
+  /**
+   * 0.3.1(R3): 결정 기록의 판(Project.secretary.recordRevision). 살아 있는 기록 수와 마지막으로 바뀐 때(더한 때·뺀 때 가운데 늦은 것)를 이은 글.
+   * project-rules.ts 를 가져오면 순환이 생겨 SQL 을 여기 둔다. 표가 없으면 null(칸을 뺀다).
+   */
+  private recordRevision(projectId: string): string | null {
+    try {
+      const row = this.row("SELECT COUNT(CASE WHEN removed_at IS NULL THEN 1 END) AS live, MAX(created_at) AS added, MAX(removed_at) AS removed FROM project_rules WHERE project_id = ?", projectId);
+      if (!row) return null;
+      const changed = [row.added, row.removed].filter((at): at is string => typeof at === "string").sort().at(-1) ?? "";
+      return `${row.live ?? 0}|${changed}`;
+    } catch { return null; }
+  }
+
+  /** 이번 바깥 거래에서 project 사건을 이미 줄 세운 프로젝트(noteSecretaryChanged). 거래가 실패하면 그 틀과 함께 버려진다. */
+  private readonly secretaryEmits = new WeakMap<(() => void)[], Set<string>>();
+
+  /**
+   * 0.3.1(R2·critic A9): 비서 칸(Project.secretary)의 요약이 바뀌었다(요청 줄·결정 기록). 모드가 켜진 프로젝트에만, 바깥 거래가 커밋된 뒤
+   * project 사건을 한 번 낸다(같은 거래에서 여러 번 불러도 한 번). 거래 밖이면 바로 낸다. 꺼진 프로젝트는 사건 수까지 0.3.0 과 같다.
+   */
+  noteSecretaryChanged(projectId: string): void {
+    if (!this.secretaryModeOn(projectId)) return;
+    const emit = () => {
+      const project = this.getProject(projectId);
+      if (project) this.bus.emit({ type: "project", project });
+    };
+    const outer = this.commitFrames[0];
+    if (!outer) {
+      if (this.db.inTransaction) return;
+      emit();
+      return;
+    }
+    let queued = this.secretaryEmits.get(outer);
+    if (!queued) { queued = new Set(); this.secretaryEmits.set(outer, queued); }
+    if (queued.has(projectId)) return;
+    queued.add(projectId);
+    // 바깥 틀에 바로 싣는다: 안쪽 저장점이 되돌려져도(같은 줄의 다른 쓰기는 남는다) 한 번은 낸다. 다시 읽어 내므로 해가 없다.
+    outer.push(emit);
   }
 
   /** 프로젝트 하나를 화면에 다시 알린다(비서가 생기거나 모드가 바뀌어 Project.secretary 가 달라졌다). */
@@ -2232,6 +2392,59 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
   /**
+   * 0.3.1(T07): 서버가 아직 쓰기 시작하지 않은 전달을 거둔다(대표가 비서에게 요청을 취소함 → 그 요청에 이은 지시). withdrawInstruction 과 같은 판정이지만
+   * 지은이를 따지지 않고 던지지 않는다: 이미 나갔거나 쓰기를 시작했으면 false(그 일은 멈춤 길이 맡는다). 거뒀으면 true.
+   */
+  withdrawQueued(id: string, reason: string): boolean {
+    return this.transaction(() => {
+      const d = this.getDelivery(id);
+      if (!d || !["queued", "held"].includes(d.status)) return false;
+      const envelopes = this.listDispatchesFor(d.memberId, id);
+      if (envelopes.some(x => ["write_started", "unknown", "accepted"].includes(x.transportState))) return false;
+      for (const dispatch of envelopes) if (dispatch.transportState === "prepared") this.updateDispatch(dispatch.dispatchId, "prepared", "rejected");
+      const r = this.getDeliveryRecovery(id);
+      if (r) this.updateDeliveryRecovery(id, r.version, { phase: "stopped", reason: "withdrawn", nextCheckAt: null });
+      this.markFailed(id, reason);
+      return true;
+    });
+  }
+  /**
+   * 0.3.1(R4): 대표가 결재 답을 바꿔 앞 답 전달을 그만둔다(아직 확정되지 않은 것: 넣는 중·복구 중·봉투에 든 대기). 복구 기록은 stopped(사유 superseded_answer:
+   * 대표의 '전달 확인 필요'에 뜨지 않는다), 상태는 실패다(대표가 '그만두기'를 누를 때와 같은 길이지만 카드를 다시 열지 않는다). 바꿈 글이 뒤따르므로 앞 답이
+   * 들어갔는지는 따지지 않는다. 들어갔거나 이미 실패한 전달이면 false.
+   */
+  supersedeDelivery(id: string, note: string): boolean {
+    return this.transaction(() => {
+      const d = this.getDelivery(id);
+      if (!d || d.status === "delivered" || d.status === "failed") return false;
+      const r = this.getDeliveryRecovery(id);
+      if (r && r.phase !== "stopped") this.updateDeliveryRecovery(id, r.version, { phase: "stopped", reason: "superseded_answer", nextCheckAt: null });
+      this.markFailed(id, note);
+      return true;
+    });
+  }
+  /**
+   * 0.3.1(C4 겹침 막기): 아직 한 번도 봉투에 실리지 않은(시도 0, 봉투 없음) 전달의 글을 바꾼다. 비서 소식(news)에서 이미 대표에게 전한 항목을 뺄 때만 쓴다.
+   * 이미 나갔거나 실렸으면 false(그대로 둔다).
+   */
+  rewriteQueuedText(id: string, text: string): boolean {
+    return this.transaction(() => {
+      const d = this.getDelivery(id);
+      if (!d || !["queued", "held"].includes(d.status) || d.attempts > 0 || this.listDispatchesFor(d.memberId, id).length) return false;
+      this.run("UPDATE deliveries SET text = ? WHERE id = ?", text, id);
+      return true;
+    });
+  }
+  /** 0.3.1(C4): 대표가 since(ISO) 뒤에 대표 대화(비서 칸, channel 없음)에 쓴 마지막 글의 시각. 없으면 null. */
+  lastOwnerChatAt(projectId: string, since: string): string | null {
+    const channel = this.hasMessageChannel() ? " AND channel IS NULL" : "";
+    return (this.row(`SELECT at FROM messages WHERE project_id = ? AND mine = 1 AND target_member_id IS NULL AND at >= ?${channel} ORDER BY at DESC LIMIT 1`, projectId, since)?.at as string | undefined) ?? null;
+  }
+  /** 0.3.1(C6): 이 직원이 그 CLI 로 마지막에 쓰던(세션을 돌리며 보관한) 세션 id. 없으면 null. 같은 CLI 로 돌아올 때 이어 연다. */
+  previousSessionFor(memberId: string, cli: CliProvider): string | null {
+    return (this.row("SELECT session_id FROM member_session_history WHERE member_id = ? AND cli = ? AND session_id IS NOT NULL ORDER BY archived_at DESC, rowid DESC LIMIT 1", memberId, cli)?.session_id as string | undefined) ?? null;
+  }
+  /**
    * 0.2.7 묶음 1(점검 D1-3·D5-2): 30분 넘게 나가지 않은, 대표에게서 온 깨우는 전달(대표 글·결재 답·할 일 완료, 대표 원문을 실은 총괄 지시) 가운데
    * '막힘' 알림을 아직 하지 않은 것. 알릴지·어떤 급으로 알릴지는 그 팀장의 지금 대기 사유를 보고 부르는 쪽(Orchestrator.notifyDelayedDeliveries)이 정한다.
    * 예전에는 사유와 상관없이 고르는 순간 알린 것으로 적어(claimDelayedDeliveries), 정상 대기도 '막힘'으로 알리고 진짜 막힘은 다시 보지 않았다.
@@ -2309,6 +2522,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    * 없으면(시험의 맨 저장소) 30초 틱이 보낸다.
    */
   onDigestDue: ((projectId: string) => void) | null = null;
+  /**
+   * 0.3.1(C4): 소식 창의 닫는 때(at, ms)를 정하거나 당겼다(커밋 뒤에 부른다). Orchestrator 가 그때에 맞춘 타이머를 건다.
+   * 없으면(시험의 맨 저장소) 30초 틱이 보낸다.
+   */
+  onDigestScheduled: ((projectId: string, at: number) => void) | null = null;
 
   /** 결재 카드가 바뀐 자리: 푸시 기록(recorder)과 0.3.0 비서 소식(모드 프로젝트에서 카드가 열림)을 같은 트랜잭션에서 남긴다. */
   private recordDecision(before: Decision | null, decision: Decision): void {
@@ -2650,6 +2868,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   projectSummaries(): ProjectSummary[] {
+    // 0.3.1(R3): 비서 모드가 켜진 프로젝트에만 secretaryMode: true(설정을 한 번 읽는다). 꺼진 프로젝트의 줄은 0.3.0 과 같다.
+    const modes = this.secretaryModeMap();
     return this.rows(
       `SELECT p.id, p.name, p.is_hq, p.cwd, p.now, p.runner_enabled, p.archived,
          (SELECT COUNT(*) FROM decisions d WHERE d.project_id = p.id AND d.status = 'open') AS decision_count,
@@ -2679,6 +2899,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       blockedCount: r.blocked_count,
       errorCount: r.error_count,
       memberCount: r.member_count,
+      ...(modes[r.id]?.enabled === true && !r.is_hq ? { secretaryMode: true as const } : {}),
     }));
   }
 
@@ -3209,6 +3430,71 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  private reanswerColumns?: boolean;
+  /** 0.3.1(R4): decisions.previous_answer_json·reanswered_at 열이 있는가(openDb 가 늘 더한다. 이주만 돌린 시험 DB 에는 없다). */
+  hasReanswerColumns(): boolean {
+    return this.reanswerColumns ??= this.rows("PRAGMA table_info(decisions)").some((c) => c.name === "reanswered_at");
+  }
+
+  /**
+   * 0.3.1(R4, plan-reading-reanswer (2)·critic A4): 비서가 대표 말로 답한 보통 결재를 대표가 다르게 다시 답한다(한 거래). 검사 차례: kind 있는 카드(사용 한도·
+   * 도구 승인) → not_secretary, 열림 → decision_reanswer_open, 닫힘 → decision_closed, 비서가 답한 카드가 아님(대표의 답·이미 바꾼 카드) → not_secretary
+   * (이미 바꾼 카드에 같은 답이 다시 오면 그대로 돌려준다: 응답을 잃은 앱의 재시도), expectedVersion → decision_changed, 답한 지 24시간 →
+   * decision_reanswer_expired, 답 검사(normalizeAnswer). 지금 답과 같으면 그대로(changed false).
+   * 적는 것: 앞 답(비서의 답·근거 글·원문 사본·첨부와 내부 칸)을 previous_answer_json 에, 새 답을 대표의 답(answered_by 'owner', 근거 칸 비움)으로,
+   * answered 로 되돌리고 delivered_at 을 비운다(새 답 전달이 들어가면 delivered). 푸시는 없다(열린 카드가 아니다).
+   */
+  reanswerDecision(id: string, req: DecisionReanswerReq, now = Date.now()): { decision: Decision; before: Decision; changed: boolean } {
+    return this.transaction(() => {
+      const before = this.requireDecision(id);
+      if (before.kind) throw new ApiError(409, ERROR_CODES.decision_reanswer_not_secretary.ko, "decision_reanswer_not_secretary");
+      if (before.status === "open") throw new ApiError(409, ERROR_CODES.decision_reanswer_open.ko, "decision_reanswer_open");
+      if (before.status === "closed") throw new ApiError(409, "이미 닫힌 결재입니다", "decision_closed");
+      const sameAs = (d: Decision): boolean => {
+        let a: ReturnType<Store["normalizeAnswer"]>;
+        try { a = this.normalizeAnswer(d, { choice: req.choice ?? null, note: req.note ?? null, fileIds: req.fileIds }); } catch { return false; }
+        const files = (d.answerAttachments ?? []).map((f) => f.id);
+        return d.choice === a.choice && d.note === a.note && files.length === a.fileIds.length && files.every((fileId) => a.fileIds.includes(fileId));
+      };
+      if (before.answeredBy !== "secretary") {
+        if (before.previousAnswer && sameAs(before)) return { decision: before, before, changed: false };
+        throw new ApiError(409, ERROR_CODES.decision_reanswer_not_secretary.ko, "decision_reanswer_not_secretary");
+      }
+      if (req.expectedVersion !== before.updatedAt) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
+      if (!before.answeredAt || !(Date.parse(before.answeredAt) + DECISION_REANSWER_WINDOW_MS > now)) throw new ApiError(409, ERROR_CODES.decision_reanswer_expired.ko, "decision_reanswer_expired");
+      const a = this.normalizeAnswer(before, { choice: req.choice ?? null, note: req.note ?? null, fileIds: req.fileIds });
+      if (sameAs(before)) return { decision: before, before, changed: false };
+      const attachments = a.fileIds.map((fileId) => {
+        const found = this.getAttachment(fileId);
+        if (!found) throw new ApiError(400, "업로드된 첨부를 찾을 수 없습니다", "upload_not_found");
+        return found;
+      });
+      const row = this.row("SELECT answered_by_member FROM decisions WHERE id = ?", id);
+      const previous = {
+        choice: before.choice, note: before.note, answeredBy: "secretary" as const, answeredAt: before.answeredAt,
+        ...(before.answerSourceMessageId ? { sourceMessageId: before.answerSourceMessageId } : {}),
+        ...(typeof before.answerQuote === "string" ? { quote: before.answerQuote } : {}),
+        ...(before.answerAttachments?.length ? { attachments: before.answerAttachments } : {}),
+        // 내부 칸(앱에 싣지 않는다): 묶음 답·답한 비서·그때의 상태·전달된 때.
+        batch: before.batch, answeredByMember: row?.answered_by_member ?? null, status: before.status, deliveredAt: before.deliveredAt,
+      };
+      const at = new Date(now).toISOString();
+      this.run(
+        `UPDATE decisions SET status = 'answered', choice = ?, note = ?, batch = 0, answered_at = ?, delivered_at = NULL, updated_at = ?, answer_attachments = ?,
+           last_choice = NULL, last_note = NULL, last_answer_attachments = NULL, reopen_note = NULL,
+           answered_by = 'owner', answered_by_member = NULL, answer_source_message_id = NULL, answer_quote = NULL, previous_answer_json = ?, reanswered_at = ?
+         WHERE id = ?`,
+        a.choice, a.note, at, this.nextDecisionStamp(id), attachments.length ? JSON.stringify(attachments) : null, JSON.stringify(previous), at, id,
+      );
+      const decision = this.requireDecision(id);
+      this.recordDecision(before, decision);
+      this.bumpBoard(decision.projectId);
+      this.emit({ type: "decision", decision });
+      this.emitProjects();
+      return { decision, before, changed: true };
+    });
+  }
+
   /** 전달됨·닫힘으로 옮기거나, 전달이 실패하면 answered 로 되돌린다. 닫으면 inbox 에서 빠진다. */
   setDecisionStatus(id: string, status: Extract<DecisionStatus, "answered" | "delivered" | "closed">): Decision {
     return this.transaction(() => {
@@ -3288,6 +3574,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       );
       // 0.3.0(S7): 다시 열면 누가 답했는지도 지운다(다음 답이 정한다).
       if (this.hasDecisionAnswerColumns()) this.run("UPDATE decisions SET answered_by = NULL, answered_by_member = NULL, answer_source_message_id = NULL, answer_quote = NULL WHERE id = ? AND answered_by IS NOT NULL", id);
+      // 0.3.1(R4): 다시 답해 바꾼 기록도 지운다(다시 열린 카드에 '바꿈'이 남지 않게. 이력은 활동 줄·대표 대화의 시스템 글에 남았다).
+      if (this.hasReanswerColumns()) this.run("UPDATE decisions SET previous_answer_json = NULL, reanswered_at = NULL WHERE id = ? AND (previous_answer_json IS NOT NULL OR reanswered_at IS NOT NULL)", id);
       const decision = this.requireDecision(id);
       this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
@@ -3872,6 +4160,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       }
       this.requireProject(input.projectId);
       const id = input.id ?? newId("msg_");
+      // 0.3.1(C5): 비서 모드 프로젝트의 서버 글은 PM 의 저장된 이름('X 총괄')을 'PM' 으로 부른다(값이 PM 이름과 같을 때만). 꺼진 프로젝트는 그대로다.
+      if (input.text && this.secretaryModeOn(input.projectId)) {
+        const pm = this.getConductor(input.projectId);
+        if (pm) input = { ...input, text: pmLabelRef(input.text, pm.name) };
+      }
       // Y: 서버가 만든 글은 코드로 보고 언어의 문장을 그린다(보고 언어 한국어면 예전 문장과 글자까지 같다).
       const lang = input.text ? this.reportLang() : null;
       if (input.text && lang) {
@@ -3904,6 +4197,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.0: 팀 소식 칸의 글. 모드가 꺼진 프로젝트·대표 글은 쓰지 않는다(열이 없는 시험 DB 도 그대로).
       const channel = this.channelOf(input);
       if (channel && this.hasMessageChannel()) this.run("UPDATE messages SET channel = ? WHERE id = ?", channel, id);
+      // 0.3.1(C2·R5): 비서 글의 덧칸. 준 글만 쓴다(다른 글·열이 없는 시험 DB 는 그대로).
+      if (input.replyTo || input.choices?.length || input.memory) {
+        this.run("UPDATE messages SET reply_to = ?, choices_json = ?, memory_json = ? WHERE id = ?",
+          input.replyTo || null, input.choices?.length ? JSON.stringify(input.choices) : null, input.memory ? JSON.stringify(input.memory) : null, id);
+      }
+      if (input.requestId) this.run("UPDATE messages SET request_id = ? WHERE id = ?", input.requestId, id);
       const message = this.messageFrom(this.row("SELECT * FROM messages WHERE id = ?", id)!, false);
       // 보관 중 늦은 manual 보고도 저장한다. 푸시는 활성 프로젝트의 실제 작성자만 대상이다.
       if (this.recorder && !this.requireProject(message.projectId).archived && (!message.memberId || this.getMember(message.memberId)?.projectId === message.projectId)) this.recorder.message(message);
@@ -3920,6 +4219,25 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // Z: 팀장이 대화에 쓴 글은 그 팀장이 받은 대표 글의 답일 수 있다.
       if (!input.mine && input.memberId) this.noteReply(input.memberId);
       return message;
+    });
+  }
+
+  /**
+   * 0.3.1(R5): 이미 남긴 비서 글에 '기록함' 칩(Message.memory)을 붙인다(같은 턴에 결정 기록을 글 뒤에 남겼다). 같으면 아무것도 하지 않는다.
+   * 바꿨으면 커밋 뒤 그 글의 message 사건을 낸다(새 사건 종류는 없다). 글이 없거나 열이 없으면 null.
+   */
+  setMessageMemory(messageId: string, memory: MessageMemory): Message | null {
+    return this.transaction(() => {
+      const before = this.getMessage(messageId);
+      if (!before) return null;
+      if (before.memory?.ruleId === memory.ruleId && before.memory.text === memory.text) return before;
+      try { this.run("UPDATE messages SET memory_json = ? WHERE id = ?", JSON.stringify(memory), messageId); }
+      catch { return null; }
+      this.afterCommit(() => {
+        const current = this.getMessage(messageId);
+        if (current) this.bus.emit({ type: "message", message: current });
+      });
+      return this.getMessage(messageId);
     });
   }
 
@@ -4627,9 +4945,17 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           if (spoke || !pendingSources.length || texts.some(text => new RegExp(`(?<![\\p{L}\\p{N}_])${assignment.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s\\p{P}]|(?:에게|이|가|은|는|와|과|님|씨)(?=$|[\\s\\p{P}]))`, "u").test(text))) continue;
           const key = createHash("sha256").update(JSON.stringify([memberId, pendingSources, assignment.memberId])).digest("hex").slice(0, 32);
           // 0.3.0: 배정 확인 글은 그 턴의 주인을 따른다(비서 모드의 PM 이면 팀 소식, 비서면 대표 대화). 비서는 요청을 PM 에게 넘긴 것이다(request 도구).
-          const code = owner.kind === "secretary" ? (assignment.queued ? "chat.request_handed_queued" : "chat.request_handed") : assignment.queued ? "chat.assigned_queued" : "chat.assigned";
-          this.createMessage({ id: `msg_delegation_ack_${key}`, projectId: owner.projectId, about: memberId,
-            who: "시스템", kind: "시스템", text: textRef(code, { name: assignment.name, summary: assignment.summary }) });
+          // 0.3.1(C5): 비서 모드면 받는 이의 이름을 지금 이름으로 다시 읽고(적은 뒤 프로젝트 이름 바꾸기로 낡을 수 있다) PM 은 'PM', PM 의 턴은 'PM이 …에게 맡겼습니다'.
+          const live = this.secretaryModeOn(owner.projectId);
+          const target = live ? this.getMember(assignment.memberId) : null;
+          const name = target ? ownerName(this, target) : assignment.name;
+          const code = owner.kind === "secretary" ? (assignment.queued ? "chat.request_handed_queued" : "chat.request_handed")
+            : live && owner.kind === "conductor" ? (assignment.queued ? "chat.pm_assigned_queued" : "chat.pm_assigned")
+            : assignment.queued ? "chat.assigned_queued" : "chat.assigned";
+          const ack = this.createMessage({ id: `msg_delegation_ack_${key}`, projectId: owner.projectId, about: memberId,
+            who: "시스템", kind: "시스템", text: textRef(code, { name, summary: assignment.summary }) });
+          // 0.3.1(R2): 비서가 따로 말하지 않은 턴이면 이 확인 글이 그 요청의 답 글이다(요청 카드가 이 글 아래 붙는다).
+          if (owner.kind === "secretary") for (const id of secretaryBook(this).requestsByDelivery(assignment.deliveryId)) secretaryBook(this).setReplyMessage(id, ack.id);
         }
       }
     });

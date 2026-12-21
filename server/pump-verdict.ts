@@ -40,6 +40,8 @@ export const PUMP_VERDICTS = {
   waking: { wait: "waking", ko: "세션을 깨우는 중", watch: "waking", rejudge: false },
   session_busy: { wait: "waking", ko: "세션 처리 중(설정 적용·터미널 조작·기동 기록·닫기·재시작 복구)", watch: "waking", rejudge: false },
   retry_wait: { wait: "retry_wait", ko: "다시 보낼 시각을 기다린다", rejudge: false },
+  // 0.3.1(C2): 비서 모드의 비서에게 가는 대표 글을 잠깐(1.8초, 첫 글부터 최대 6초) 모은다. 앱에는 새 값 없이 '보내는 중'(retry_wait → queued)으로 보인다.
+  gathering: { wait: "retry_wait", ko: "이어 온 대표 글을 잠깐 모은다(비서)", rejudge: false },
   run_limit: { wait: "run_limit", ko: "동시에 일하는 팀장 수 상한", rejudge: false },
   archived: { wait: "archived", ko: "보관된 프로젝트", rejudge: false },
   runner_off: { wait: "runner_off", ko: "실행기가 꺼져 있거나 연결할 수 없다", rejudge: false },

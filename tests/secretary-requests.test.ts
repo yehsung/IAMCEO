@@ -24,7 +24,8 @@ describe("S4 요청 만들기", () => {
     expect(request).toMatchObject({ sourceMessageIds: [message.id], secretaryId: t.secretary.id, pmId: t.pm.id, quote: "결제 페이지에 환불 버튼을 넣어 주세요", summary: "환불은 카드 결제만", links: [] });
     // 팀 소식의 기록 글: 쓴 이는 비서(직원 칸 없음: 대표 글의 답으로 세지 않는다), 채널 team.
     const record = t.store.requireMessage(request.recordMessageId!);
-    expect(record).toMatchObject({ channel: "team", who: "비서", kind: "지시", memberId: null, title: "비서 요청", body: `요청 #${request.id}: 환불은 카드 결제만` });
+    // 0.3.1(C5): 대표가 보는 기록 글에는 요청 번호가 없다(값 id 로 앱이 요청판의 줄과 잇는다).
+    expect(record).toMatchObject({ channel: "team", who: "비서", kind: "지시", memberId: null, title: "비서 요청", body: "요청: 환불은 카드 결제만", textParams: { id: request.id } });
     // PM 에게 kind request(깨움, refType message = 기록 글).
     const delivery = t.store.getDelivery(result.deliveryId!)!;
     expect(delivery).toMatchObject({ kind: "request", memberId: t.pm.id, wake: true, refType: "message", refId: record.id });
@@ -47,7 +48,9 @@ describe("S4 요청 만들기", () => {
     t.runner.end(t.secretary.id);
     await until(() => t.store.requireMessage(message.id).reply?.state === "replied", "맡김 = 답함");
     const ack = t.store.listMessagePage(t.project.id, { scope: { kind: "owner" } }).items.find(m => m.kind === "시스템" && m.body.includes("요청을 넘겼습니다"));
-    expect(ack?.body).toBe(`비서가 ${t.pm.name}에게 요청을 넘겼습니다: 환불은 카드 결제만`);
+    // 0.3.1(C5): 비서 모드의 PM 은 'PM' 이다. 이 확인 글이 그 요청의 답 글이다(요청 카드가 이 글 아래 붙는다).
+    expect(ack?.body).toBe("비서가 PM에게 요청을 넘겼습니다: 환불은 카드 결제만");
+    expect(t.orch.ownerRequest(t.project.id, request.id).replyMessageId).toBe(ack!.id);
     expect(ack?.channel).toBeUndefined();
   });
 
@@ -80,7 +83,8 @@ describe("S4 요청 만들기", () => {
     expect(secretaryBook(t.store).openWindow(t.project.id)).toBeNull();
     await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식] 1건")), "비서가 소식을 받음");
     const news = t.runner.textsTo(t.secretary.id).find(x => x.includes("[소식] 1건"))!;
-    expect(news).toContain(`요청 #${request.id} '환불 버튼 넣어 주세요' 끝 — ${t.pm.name}: 환불 버튼 준비 끝 / 카드 결제만 됩니다 #${notified.message.id}`);
+    // 0.3.1(T19): 소식 줄의 값은 「」로 감싼다.
+    expect(news).toContain(`요청 #${request.id} 「환불 버튼 넣어 주세요」 끝 — PM: 「환불 버튼 준비 끝」 / 「카드 결제만 됩니다」 #${notified.message.id}`);
   });
 
   test("팀장 막힘 → blocked + 급한 소식(곧바로 비서에게). PM 이 request_id 로 다시 맡기면 assigned", async () => {
@@ -118,7 +122,7 @@ describe("S4 요청 만들기", () => {
     expect(cancelled.request).toMatchObject({ stage: "dropped", closeNote: "아까 디자인 건은 취소할게요" });
     expect(t.store.getDelivery(cancelled.deliveryId!)).toMatchObject({ kind: "request", memberId: t.pm.id, wake: true });
     expect(t.store.getDelivery(cancelled.deliveryId!)!.text).toStartWith(`[비서 요청 #${request.id} 취소] 로그인 화면 디자인 바꿔 주세요`);
-    expect(t.store.requireMessage(t.store.getDelivery(cancelled.deliveryId!)!.refId!)).toMatchObject({ channel: "team", body: `요청 #${request.id} 취소: 로그인 화면 디자인 바꿔 주세요` });
+    expect(t.store.requireMessage(t.store.getDelivery(cancelled.deliveryId!)!.refId!)).toMatchObject({ channel: "team", body: "요청 취소: 로그인 화면 디자인 바꿔 주세요" });
     expect(await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] })).toMatchObject({ created: false, deliveryId: null });
     t.runner.end(t.secretary.id);
     // 다른 요청: PM 이 owner_notify(막힘)로 정하면 blocked + 급한 소식.

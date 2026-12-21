@@ -24,7 +24,8 @@ describe("S5 소식 창", () => {
     expect(t.orch.flushOwnerDigests()).toEqual([]);
     const sent = t.orch.flushOwnerDigests(undefined, Date.now() + DIGEST_WINDOW_MS + 1000);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.text.split("\n").slice(0, 2)).toEqual(["[소식] 1건", `- 할 일 #${todo.id} '도메인 결제' — ${t.pm.name} 부탁`]);
+    // 0.3.1(T19): 소식 줄의 값은 「」로 감싼다.
+    expect(sent[0]!.text.split("\n").slice(0, 2)).toEqual(["[소식] 1건", `- 할 일 #${todo.id} 「도메인 결제」 — 「${t.pm.name}」 부탁`]);
     expect(secretaryBook(t.store).window(window.id)).toMatchObject({ state: "sent", deliveryId: sent[0]!.id });
     expect(secretaryBook(t.store).openWindow(t.project.id)).toBeNull();
     await until(() => newsTo(t).length === 1, "비서가 소식을 받음");
@@ -32,14 +33,14 @@ describe("S5 소식 창", () => {
     expect(t.orch.flushOwnerDigests(undefined, Date.now() + 10 * DIGEST_WINDOW_MS)).toEqual([]);
   });
 
-  test("급한 항목: 팀장이 결재를 올리면 창을 기다리지 않고 곧바로 비서에게 간다(선택지·추천을 싣는다)", async () => {
+  test("급한 항목: 팀장이 결재를 올리면 120초 창을 기다리지 않고 곧(0.3.1: 3초 모아) 비서에게 간다(선택지·추천을 싣는다)", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);
     const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "환불 정책", options: [{ k: "a", label: "전액 환불" }, { k: "b", label: "부분 환불" }], rec: "a" });
     await until(() => newsTo(t).length === 1, "급한 소식");
     const news = newsTo(t)[0]!;
     expect(news).toContain("[소식] 1건");
-    expect(news).toContain(`- 결재 #${decision.id} '환불 정책' — 결제 연동 선택지: a='전액 환불'(추천), b='부분 환불'`);
+    expect(news).toContain(`- 결재 #${decision.id} 「환불 정책」 — 「결제 연동」 선택지: a 「전액 환불」(추천), b 「부분 환불」`);
     expect(secretaryBook(t.store).openWindow(t.project.id)).toBeNull();
   });
 
@@ -55,7 +56,7 @@ describe("S5 소식 창", () => {
     const [news] = t.orch.flushOwnerDigests(undefined, Date.now() + DIGEST_WINDOW_MS + 1000);
     const lines = news!.text.split("\n");
     expect(lines[0]).toBe("[소식] 2건");
-    expect(lines[1]).toBe(`- (참고) 대표가 결제 연동에게 직접: "결제 팀장에게 직접: 환불부터" #${direct.id}`);
+    expect(lines[1]).toBe(`- (참고) 대표가 「결제 연동」에게 직접: 「결제 팀장에게 직접: 환불부터」 #${direct.id}`);
     expect(lines[2]).toStartWith("- 할 일 #");
   });
 

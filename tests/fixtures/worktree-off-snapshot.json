@@ -358,7 +358,7 @@
     "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
     "geminiHook": null
    },
-   "rules": "sha256:3fba2bdd62583ca3:12862",
+   "rules": "sha256:d670e3a992939458:13656",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -378,11 +378,11 @@
     "todo_close:47ef00932c2585f0",
     "todo_update:ecfaa4c265e533f6",
     "withdraw:e3f788a55a4b3644",
-    "team_add:7050337d3fe60a63",
+    "team_add:d9090f39a676700b",
     "team_assign:96faf6ad3215a8f9",
     "team_compact:0fd64e1e0af0c367",
     "team_sleep:936992d36e94cdcb",
-    "team_resume:ae63674a5e334751",
+    "team_resume:d8076f713ad01b08",
     "team_close:5694517efab35239",
     "team_model:af52d3cefc9c6edf",
     "roster:d17a8aa30c55c39e",
@@ -451,7 +451,7 @@
     "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
     "geminiHook": null
    },
-   "rules": "sha256:b4a6b332844e843d:8792",
+   "rules": "sha256:083bc46dda7aa293:9232",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -480,7 +480,7 @@
      "--add-dir",
      "<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>",
      "--settings",
-     "sha256:86ec33de1b99ff8d:496",
+     "sha256:be140a3c71d8ad2b:507",
      "--dangerously-skip-permissions"
     ],
     "env": {
@@ -497,7 +497,7 @@
      "--add-dir",
      "<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>",
      "--settings",
-     "sha256:86ec33de1b99ff8d:496",
+     "sha256:be140a3c71d8ad2b:507",
      "--dangerously-skip-permissions"
     ],
     "env": {
@@ -508,7 +508,7 @@
     "settings": null,
     "geminiHook": "{\"v\":1,\"cwd\":\"<WORK_B>\",\"injectDir\":\"<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>\",\"injectDeny\":\"작업 폴더는 <WORK_B> 입니다. <HOME>/run/<b-secretary>.gemini/agy/<b-secretary> 는 IAMCEO 가 이 세션에 넣은 설정 폴더라 여기에 파일을 만들거나 고치지 않습니다. 같은 파일을 <WORK_B> 아래 경로로 다시 쓰세요.\",\"permission\":null,\"tier\":null}\n"
    },
-   "rules": "sha256:163f129b9d63f347:3157",
+   "rules": "sha256:e42a10bf0e068425:4611",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -516,12 +516,12 @@
     "staffEffort": null
    },
    "tools": [
-    "post:3ac9980f6f967eae",
-    "board:c35b6c71bd94af72",
-    "request:78019dc700b99bba",
+    "post:aee201d50b684a15",
+    "board:3e657d95cfe7360c",
+    "request:46b6d3fca67f88c7",
     "requests:31a76eac475144f4",
-    "rule:bc83b95d0c13d286",
-    "decision_answer:7a84ad9d19d67184"
+    "rule:0fe70a079c405a8c",
+    "decision_answer:125401c9f9623696"
    ]
   }
  },
@@ -529,7 +529,7 @@
   "iamceo-context-statusline.mjs": "b37b662b26be1c37b8a7bf62e20de071beff0cc988152d7d95f175d57810477b",
   "iamceo-gemini-hook-recorder.mjs": "fc161a8ed63a2a274c5a402c3a6cba989a25eaa90af5749288cd8d8170aebb5e",
   "iamceo-gemini-statusline.mjs": "b6bb242a283ee006a11c4f9301f788aa2ca0a87608aca28bb056e90d1008c1d4",
-  "iamceo-gemini-tool-hook.mjs": "20e7118ea4aaeaa173b506de220ce0688627c8a562f0b4ef50e1c0272625dc98",
+  "iamceo-gemini-tool-hook.mjs": "5a4a6bb13460f08aa56ff354e8956d1fa11efcebb7995e84b5553b042cc84240",
   "iamceo-hook-recorder.mjs": "a01b6e7bcb98ede5921b9f9ab5475c0c24d01066de00a1f060917be541aedac2"
  }
 }

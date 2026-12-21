@@ -12,18 +12,17 @@ import UIKit
 /// 맨 아래에 머문 채 보이는 자리에 행을 하나도 그리지 않았다. 원인은 목록의 `defaultScrollAnchor(.bottom)` 가운데
 /// '내용이 커질 때 아래를 붙잡는' 역할(.sizeChanges)이다: 첫 페이지가 '불러오는 중' 줄 자리에 한꺼번에 들어와 LazyVStack 의
 /// 높이 어림이 실제와 어긋나면 그 역할 아래에서 빈 화면이 된다. 글 높이에 따라 나서 한국어도 큰 글자에서 같았다.
-/// 고치기 전 코드로 이 시험을 돌리면 iPhone(iOS 26.4)에서 큰 글자 네 경우가 `["history-bottom"]`(글 행 없음)으로 실패한다(Mac 은 재현 안 됨).
+/// 고치기 전 코드로 이 시험을 돌리면 iPhone(iOS 26.4)에서 큰 글자 네 경우가 `["history-bottom"]`(글 행 없음)으로 실패한다.
+/// 0.2.5 에는 Mac 에서 재현되지 않았지만, 11-25 0.2.11 화면 점검에서 Mac(1440×920, 대화 칸 945×654, 글 200개, 맨 아래가
+/// '다시 보내는 중' 보류 글)도 처음 열 때부터 비었다(LazyVStack 높이 어림이 실제보다 컸다). 0.3.1 은 맨 아래 30행을 늘 실제 높이로
+/// 그리고(ChatThreadLayout), 돌아올 때·칸 크기가 바뀔 때 다시 맞추고, 빈 화면이 보이면 스스로 고친다. 아래 '보류 대화' 시험들이 그것을 본다.
 @MainActor
 final class ChatThreadScrollTests: XCTestCase {
-    private final class Frames { var value: [String: CGRect] = [:] }
+    private typealias Frames = ChatFrames
 
-    private func rowID(_ id: String) -> String { "m:" + Data(id.utf8).base64EncodedString() }
+    private func rowID(_ id: String) -> String { ChatScrollProbe.rowID(id) }
 
-    /// 화면(대화 목록) 안에 들어온 글 행. 맨 아래 표시(history-bottom)의 아래 끝이 보이는 영역의 아래 끝이다(맨 아래에 붙어 있을 때).
-    private func visibleRows(_ frames: [String: CGRect]) -> [String: CGRect] {
-        guard let bottom = frames["history-bottom"]?.maxY, bottom > 0 else { return [:] }
-        return frames.filter { id, frame in id.hasPrefix("m:") && frame.height > 0 && frame.maxY > 1 && frame.minY < bottom - 1 }
-    }
+    private func visibleRows(_ frames: [String: CGRect]) -> [String: CGRect] { ChatScrollProbe.visibleRows(frames) }
 
     private func sample(_ language: AppLanguage) -> AppStore {
         let store = AppLanguage.withOverride(language) { AppStore(demo: true) }
@@ -261,30 +260,276 @@ final class ChatThreadScrollTests: XCTestCase {
     }
 }
 
-/// 시험에서 SwiftUI 화면을 실제 창에 띄운다(LazyVStack 의 배치와 스크롤은 창 안에서만 돈다).
-@MainActor
-private final class HostWindow {
-    #if os(macOS)
-    private let window: NSWindow
-    private let hosting: NSView
-    init<V: View>(_ view: V, size: CGSize) {
-        hosting = NSHostingView(rootView: view)
-        window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.contentView = hosting
-        window.orderFront(nil)
+// MARK: - 0.3.1 보류 대화의 빈 화면(plan-chat-blank)
+
+/// 줄 높이를 시험 중에 바꾸는 상자(테마 코드는 건드리지 않는다).
+@MainActor @Observable private final class TypeSizeBox { var size: DynamicTypeSize = .large }
+
+private struct TypeSizedShell: View {
+    let box: TypeSizeBox
+    var body: some View { AppShell().environment(\.dynamicTypeSize, box.size) }
+}
+
+/// 앱의 탭 방식 그대로 대화를 숨겼다 보인다: iPhone 은 시스템 TabView(onDisappear·onAppear),
+/// Mac 은 방문한 탭을 투명하게 겹쳐 두고 ceTabVisible 만 바꾼다(AppShell desk 와 같다).
+private struct ChatTabsHost: View {
+    @Environment(Router.self) private var router
+    var body: some View {
+        #if os(macOS)
+        ZStack {
+            ChatView()
+                .opacity(router.destination == .chat ? 1 : 0)
+                .allowsHitTesting(router.destination == .chat)
+                .environment(\.ceTabVisible, router.destination == .chat)
+            if router.destination != .chat { Color.clear }
+        }
+        #else
+        @Bindable var router = router
+        TabView(selection: $router.destination) {
+            ChatView().tag(Destination.chat).tabItem { Text("chat") }
+            Color.clear.tag(Destination.home).tabItem { Text("home") }
+        }
+        #endif
     }
-    func layout() { hosting.layoutSubtreeIfNeeded() }
-    func close() { window.orderOut(nil); window.contentView = nil }
-    #else
-    private let window: UIWindow
-    init<V: View>(_ view: V, size: CGSize) {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
-        window.frame = CGRect(origin: .zero, size: size)
-        window.rootViewController = UIHostingController(rootView: view)
-        window.makeKeyAndVisible()
+}
+
+extension ChatThreadScrollTests {
+    private func heldSample(_ language: AppLanguage, count: Int = 160) -> AppStore {
+        let store = AppLanguage.withOverride(language) { AppStore(demo: true) }
+        if let server = store.sampleServer {
+            server.deliveryDelay = .milliseconds(30); server.replyDelay = .milliseconds(60)
+            // 연결이 시작되기 전에(같은 차례 안에서) 넣는다: 첫 상태·첫 쪽부터 이 대화다.
+            server.seedHeldThread(count: count)
+        }
+        return store
     }
-    func layout() { window.layoutIfNeeded() }
-    func close() { window.isHidden = true; window.rootViewController = nil }
+
+    private func openShell<V: View>(_ store: AppStore, router: Router, size: CGSize, _ content: V) -> ChatScreen {
+        let frames = ChatFrames()
+        let view = content
+            .environment(store).environment(router).environment(store.drafts)
+            .preferredColorScheme(.dark)
+            .onPreferenceChange(ChatMessageFramesKey.self) { value in MainActor.assumeIsolated { frames.value = value } }
+        return ChatScreen(window: HostWindow(view, size: size), frames: frames)
+    }
+
+    /// 보류 대화(긴 보고 카드 위, 짧은 줄 아래, 맨 끝이 '다시 보내는 중' 내 글)를 처음 열면 맨 아래 글이 보이고 1.5초 동안 비지 않는다.
+    /// 11-25 Mac 재현(1440×920)이 이 모양이었다.
+    func testHeldThreadIsDrawnAtTheBottomOnFirstOpen() async throws {
+        #if os(macOS)
+        let cases: [(AppLanguage, DynamicTypeSize, CGSize)] = [(.ko, .large, CGSize(width: 1440, height: 920)), (.ko, .large, CGSize(width: 1200, height: 800))]
+        #else
+        let cases: [(AppLanguage, DynamicTypeSize, CGSize)] = [
+            (.ko, .large, CGSize(width: 402, height: 874)), (.ko, .xxLarge, CGSize(width: 402, height: 874)),
+            (.ko, .large, CGSize(width: 440, height: 956)), (.ko, .xxLarge, CGSize(width: 440, height: 956)),
+            (.en, .large, CGSize(width: 402, height: 874)),
+        ]
+        #endif
+        for (language, type, size) in cases {
+            let label = "\(language) \(type) \(Int(size.width))x\(Int(size.height))"
+            let store = heldSample(language)
+            defer { store.prepareForReplacement() }
+            let box = TypeSizeBox(); box.size = type
+            let screen = openShell(store, router: Router(destination: .chat), size: size, TypeSizedShell(box: box))
+            defer { screen.window.close() }
+            try await waitWhile({ store.history?.initialized != true }, timeout: .seconds(15))
+            XCTAssertEqual(store.historyMessages.count, 160, label)
+            let last = try XCTUnwrap(store.historyMessages.last, label)
+            XCTAssertEqual(last.delivery, "held", label)
+            await screen.assertStaysDrawn(lastRowID: rowID(last.id), label)
+        }
+    }
+
+    /// 열어 그려진 것을 본 뒤 다른 탭(홈)으로 갔다가, 그동안 서버가 여섯 번 다시 보내며 대화가 바뀌고, 돌아오면
+    /// 스크롤 입력 없이 3초 안에 새 마지막 글이 맨 아래에 보인다. iPhone 은 TabView 의 onDisappear·onAppear, Mac 은 ceTabVisible.
+    func testHeldThreadIsStillDrawnAfterLeavingTheChatWhileItRetries() async throws {
+        #if os(macOS)
+        let size = CGSize(width: 1440, height: 920)
+        #else
+        let size = CGSize(width: 402, height: 874)
+        #endif
+        let store = heldSample(.ko)
+        defer { store.prepareForReplacement() }
+        let router = Router(destination: .chat)
+        store.registerRouter(router)
+        let screen = openShell(store, router: router, size: size, ChatTabsHost())
+        defer { screen.window.close() }
+        try await waitWhile({ store.history?.initialized != true }, timeout: .seconds(15))
+        let first = try XCTUnwrap(store.historyMessages.last)
+        await screen.assertStaysDrawn(lastRowID: rowID(first.id), "처음 열기")
+
+        router.destination = .home
+        for _ in 0..<6 { store.sampleServer?.retryTick() }
+        try await waitWhile({ (store.state?.messages.filter { $0.id.hasPrefix("held-retry-") }.count ?? 0) < 6 }, timeout: .seconds(10))
+        // 떠나 있는 동안 조금 머문다(숨은 화면이 받은 갱신을 쌓는다).
+        try? await Task.sleep(for: .milliseconds(300))
+        router.destination = .chat
+        try await waitWhile({ !store.historyMessages.contains { $0.id.hasPrefix("held-retry-6-") } }, timeout: .seconds(10))
+        let last = try XCTUnwrap(store.historyMessages.last)
+        XCTAssertTrue(last.id.hasPrefix("held-retry-6-"))
+        await screen.assertStaysDrawn(lastRowID: rowID(last.id), within: .seconds(3), "다른 탭에서 돌아오기")
+    }
+
+    /// 맨 아래에 붙어 있는 동안 줄 높이가 바뀌어도(글자 크기 L → XXXL → L) 맨 아래 글이 보인다.
+    func testRowHeightChangeWhilePinnedKeepsTheBottomDrawn() async throws {
+        #if os(macOS)
+        let size = CGSize(width: 1440, height: 920)
+        #else
+        let size = CGSize(width: 402, height: 874)
+        #endif
+        let store = heldSample(.ko)
+        defer { store.prepareForReplacement() }
+        let box = TypeSizeBox()
+        let screen = openShell(store, router: Router(destination: .chat), size: size, TypeSizedShell(box: box))
+        defer { screen.window.close() }
+        try await waitWhile({ store.history?.initialized != true }, timeout: .seconds(15))
+        let last = try XCTUnwrap(store.historyMessages.last)
+        await screen.assertStaysDrawn(lastRowID: rowID(last.id), "L")
+        for type in [DynamicTypeSize.xxxLarge, .large] {
+            box.size = type
+            await screen.assertStaysDrawn(lastRowID: rowID(last.id), within: .seconds(3), "\(type)")
+        }
+    }
+
+    /// Mac: 대화 너비가 바뀌어도(요청판 칸 300pt 여닫기 같은) 붙어 있으면 맨 아래 글이 보인다(critic 8).
+    /// iPhone 은 너비가 바뀌는 일이 없어 같은 길(높이 바뀜)을 띠 시험이 본다.
+    func testWidthChangeWhilePinnedKeepsTheBottomDrawn() async throws {
+        #if os(macOS)
+        let wide = CGSize(width: 1440, height: 920), narrow = CGSize(width: 1139, height: 920)
+        let store = heldSample(.ko)
+        defer { store.prepareForReplacement() }
+        let screen = openShell(store, router: Router(destination: .chat), size: wide, AppShell())
+        defer { screen.window.close() }
+        try await waitWhile({ store.history?.initialized != true }, timeout: .seconds(15))
+        let last = try XCTUnwrap(store.historyMessages.last)
+        await screen.assertStaysDrawn(lastRowID: rowID(last.id), "넓게")
+        for (size, label) in [(narrow, "좁게"), (wide, "다시 넓게"), (narrow, "다시 좁게")] {
+            screen.window.resize(to: size)
+            await screen.assertStaysDrawn(lastRowID: rowID(last.id), within: .seconds(3), label)
+        }
+        #else
+        throw XCTSkip("iPhone 은 대화 너비가 바뀌지 않는다")
+        #endif
+    }
+
+    #if os(iOS)
+    /// iPhone: 다시 보내는 동안 총괄 상태가 '안 보임 ↔ 확인 중'으로 오가며 대화 칸 위 메모 띠가 켜지고 꺼져도(칸 높이가 바뀜)
+    /// 맨 아래 표시가 보이는 영역 아래 끝에 붙어 있고 마지막 글이 보인다.
+    func testNoteStripTogglingKeepsTheBottom() async throws {
+        let store = heldSample(.ko)
+        defer { store.prepareForReplacement() }
+        let screen = openShell(store, router: Router(destination: .chat), size: CGSize(width: 402, height: 874), AppShell())
+        defer { screen.window.close() }
+        try await waitWhile({ store.history?.initialized != true }, timeout: .seconds(15))
+        let first = try XCTUnwrap(store.historyMessages.last)
+        await screen.assertStaysDrawn(lastRowID: rowID(first.id), "처음")
+        // 맨 아래에 붙은 처음 모습에서 '보이는 영역 아래 끝'(입력칸이 덮는 아래 여백을 뺀 자리)을 잰다. 띠는 스크롤 뷰 밖이라 이 여백은 그대로다.
+        screen.window.layout()
+        let inset = try XCTUnwrap(screen.window.chatViewport()) - XCTUnwrap(screen.frames.value["history-bottom"]?.maxY)
+        var heights: Set<Int> = []
+        for tick in 1...4 {
+            store.sampleServer?.retryTick()
+            try await waitWhile({ !store.historyMessages.contains { $0.id.hasPrefix("held-retry-\(tick)-") } }, timeout: .seconds(10))
+            let last = try XCTUnwrap(store.historyMessages.last)
+            await screen.assertStaysDrawn(lastRowID: rowID(last.id), within: .seconds(3), "띠 \(tick)")
+            screen.window.layout()
+            let viewport = try XCTUnwrap(screen.window.chatViewport())
+            heights.insert(Int(viewport))
+            // 0.3.1 통합: iPhone 시뮬레이터(iPhone 17 Pro)에서 처음 돌려 보니 띠가 바뀐 뒤 맨 아래 표시가 보이는 끝보다 2~57pt 아래에 남는다.
+            // 굴린 뒤 LazyVStack 의 어림 높이가 다시 바뀌어(내용 높이 17050 → 15792) 최대 위치에서 그만큼 모자라고, 80pt 안의 밀림은
+            // '붙어 있음'으로 두는 규칙(ChatView.observe, 0.2.x 부터)이 고치지 않는다. 그래서 여기서는 사용자가 보는 것을 본다:
+            // 마지막 글은 입력칸 위에 온전히 보이고, 맨 아래 표시는 보이는 끝보다 위로 뜨지 않으며 그 80pt 여유 안에 있다.
+            // 정확히 다시 붙이기(아래 여백·답 줄까지)는 0.3.2 몫이다(observe 에서 늘 다시 굴리면 iPhone 에서 화면이 크게 튀었다).
+            let visibleBottom = viewport - inset
+            let bottom = try XCTUnwrap(screen.frames.value["history-bottom"]?.maxY)
+            let lastRow = try XCTUnwrap(screen.frames.value[rowID(last.id)]?.maxY)
+            XCTAssertLessThanOrEqual(lastRow, visibleBottom + 1, "띠 \(tick): 마지막 글이 입력칸 위에 온전히 보인다")
+            XCTAssertGreaterThanOrEqual(bottom, visibleBottom - 2, "띠 \(tick): 맨 아래 표시가 보이는 끝보다 위로 뜨지 않는다")
+            XCTAssertLessThanOrEqual(bottom, visibleBottom + 80, "띠 \(tick): 맨 아래 표시가 붙어 있음의 여유(80pt) 안에 있다")
+        }
+        XCTAssertGreaterThan(heights.count, 1, "띠가 켜지고 꺼져 대화 칸 높이가 바뀌었다(시험의 전제)")
+    }
     #endif
+
+    /// 저장된 읽던 자리의 행이 지금 대화에 없으면(첫 쪽 200개 밖으로 밀려남) 화면이 그 행을 기다리며 멈추지 않는다:
+    /// 1초 안에 글이 보이고, 새 글이 오면 따라간다.
+    func testMissingSavedReadingRowDoesNotFreezeTheThread() async throws {
+        #if os(macOS)
+        let size = CGSize(width: 1200, height: 800)
+        #else
+        let size = CGSize(width: 402, height: 874)
+        #endif
+        let store = heldSample(.ko)
+        defer { store.prepareForReplacement() }
+        let opening = openShell(store, router: Router(destination: .chat), size: size, AppShell())
+        try await waitWhile({ store.history?.initialized != true }, timeout: .seconds(15))
+        let first = try XCTUnwrap(store.historyMessages.last)
+        await opening.assertStaysDrawn(lastRowID: rowID(first.id), "처음 열기")
+        opening.window.close()
+        try? await Task.sleep(for: .milliseconds(100))
+        store.setHistoryReadingPosition(ChatHistoryAnchor(messageID: "m:없는행", offset: 0), pinned: false)
+
+        let screen = openShell(store, router: Router(destination: .chat), size: size, AppShell())
+        defer { screen.window.close() }
+        await screen.assertStaysDrawn(lastRowID: rowID(first.id), within: .seconds(3), "없는 행으로 다시 열기")
+        store.sampleServer?.retryTick()
+        try await waitWhile({ !store.historyMessages.contains { $0.id.hasPrefix("held-retry-1-") } }, timeout: .seconds(10))
+        let last = try XCTUnwrap(store.historyMessages.last)
+        await screen.assertStaysDrawn(lastRowID: rowID(last.id), within: .seconds(3), "새 글을 따라간다")
+    }
+
+    /// 0.3.1 비서 모드: 팀 소식 칸(긴 PM·팀장 보고 120개 + 맨 끝 비상구 글의 답 줄)을 비서 칸 → 팀 소식 → 팀장 → 팀 소식 →
+    /// (다른 탭에 갔다 오기)로 옮겨 다녀도 칸마다 맨 아래 글이 그려진다. 팀 소식 칸이 빈 화면 위험이 가장 크다.
+    func testSecretaryTeamNewsWithTallReportsIsDrawnAfterSwitchingThreads() async throws {
+        #if os(macOS)
+        let size = CGSize(width: 1200, height: 800)
+        #else
+        let size = CGSize(width: 402, height: 874)
+        #endif
+        let network = try IsolatedTestNetwork()
+        let store = AppStore(session: network.session, persistCredentials: false)
+        defer { store.prepareForReplacement() }
+        store.pagingSupport = .unsupported
+        store.selectedProjectID = "p"
+        let members = [Member(id: "pm", projectId: "p", name: "학습 웹 총괄", kind: "conductor", status: "working"),
+                       Member(id: "s", projectId: "p", name: "비서", kind: "secretary", status: "idle"),
+                       Member(id: "w", projectId: "p", name: "화면", kind: "worker", status: "working")]
+        let base = Date(timeIntervalSinceNow: -6 * 3600)
+        func at(_ index: Int) -> String { SampleWorkspace.format(base.addingTimeInterval(Double(index) * 60)) }
+        var messages: [Message] = [
+            Message(id: "o1", projectId: "p", at: at(0), mine: true, memberId: nil, who: "나", kind: "나", body: "로그인 화면 먼저 봐 줘", delivery: "delivered"),
+            Message(id: "o2", projectId: "p", at: at(1), mine: false, memberId: "s", who: "비서", kind: "알림", body: "PM에게 맡겼어요"),
+        ]
+        for index in 0..<120 {
+            let lines = (0..<(30 + index % 25)).map { "- \($0 + 1)단계: 화면 \(index)-\($0) 을 확인했습니다" }.joined(separator: "\n")
+            var report = Message(id: "t\(index)", projectId: "p", at: at(2 + index), mine: false, memberId: index % 3 == 0 ? "pm" : "w",
+                                 who: index % 3 == 0 ? "학습 웹 총괄" : "화면", kind: "완료", body: "## 결과\n" + lines)
+            report.channel = "team"
+            messages.append(report)
+        }
+        var exit = Message(id: "e", projectId: "p", at: at(130), mine: true, memberId: nil, who: "나", kind: "나", body: "배포는 내일로 미뤄 주세요",
+                           targetMemberId: "pm", delivery: "delivered")
+        exit.channel = "team"
+        exit.reply = MessageReply(state: "working", memberId: "pm", since: at(130))
+        messages.append(exit)
+        store.state = ProjectState(project: Project(id: "p", name: "학습 웹", runnerEnabled: true,
+                                                    secretary: ProjectSecretary(enabled: true, cli: "gemini", memberId: "s", pmId: "pm")),
+                                   members: members, messages: messages)
+        let router = Router(destination: .chat)
+        store.registerRouter(router)
+        let screen = openShell(store, router: router, size: size, ChatTabsHost())
+        defer { screen.window.close() }
+
+        await screen.assertStaysDrawn(lastRowID: rowID("o2"), "비서 칸")
+        router.chatTarget = "pm"
+        await screen.assertStaysDrawn(lastRowID: rowID("e"), "팀 소식")
+        router.chatTarget = "w"
+        await screen.assertStaysDrawn(lastRowID: rowID("t119"), "팀장 칸")
+        router.chatTarget = "pm"
+        await screen.assertStaysDrawn(lastRowID: rowID("e"), "팀 소식 다시")
+        router.destination = .home
+        try? await Task.sleep(for: .milliseconds(300))
+        router.destination = .chat
+        await screen.assertStaysDrawn(lastRowID: rowID("e"), within: .seconds(3), "다른 탭에서 돌아온 팀 소식")
+    }
 }

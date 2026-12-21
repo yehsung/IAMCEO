@@ -28,6 +28,8 @@
 // 본 덤프와 따로, samples/<이름>/ 의 응답 견본도 태그마다 그 해석기에 먹인다(sampleFolders). 덤프를 만드는 서버 상태에 아직 없는 모양을
 // 실제 응답에 손으로 넣어 둔 것이다(samples/gemini: cli 가 gemini 인 팀장, geminiRanks, 모델 목록의 gemini 등). 견본의 manifest.json 은
 // 덤프와 같은 entries 에, 게이트 자체 검사용 teeth(그 파일에서 그 칸을 지운 사본은 실패해야 한다)를 둔다.
+// 견본 항목에 since(그 판 조건)를 적으면 그 조건을 켠 태그만 그 항목을 읽고 그 teeth 를 건다(samples/secretary-v031 의 결정 기록 GET 은
+// 0.2.13 부터의 앱만 부른다). samples/secretary-v031 은 0.3.1 서버의 비서 모드 프로젝트를 진짜 서버(시험 틀)로 만든 응답이다.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
@@ -211,7 +213,7 @@ function checkRelease(release: Release, dump: string, work: string): boolean {
   process.stdout.write(run.stdout.toString());
   if (run.stderr.length) process.stderr.write(run.stderr.toString());
   const teeth = checkTeeth(binary, dump, join(packageDir, "teeth"), release);
-  const samples = checkSamples(binary, join(packageDir, "sample-teeth"), release.tag);
+  const samples = checkSamples(binary, join(packageDir, "sample-teeth"), release);
   return run.exitCode === 0 && teeth && samples;
 }
 
@@ -238,18 +240,28 @@ export function deleteAt(body: unknown, path: (string | number)[]): boolean {
   return true;
 }
 
+/**
+ * 견본 항목의 since(예: "COMPAT_SINCE_0_2_13")가 이 태그의 defines 에 있는가. 없으면 그 항목은 이 앱이 받지 않는 응답이다
+ * (Harness.swift 도 건너뛴다). since 없는 항목은 모든 태그가 읽는다.
+ */
+export function sampleEntryApplies(entry: { since?: string } | undefined, release: Pick<Release, "defines">): boolean {
+  return !entry?.since || (release.defines ?? []).includes(entry.since);
+}
+
 /** 견본 폴더마다: 그대로는 통과해야 하고, teeth 로 망가뜨린 사본은 실패해야 한다. */
-function checkSamples(binary: string, work: string, tag: string): boolean {
+function checkSamples(binary: string, work: string, release: Release): boolean {
+  const tag = release.tag;
   let ok = true;
   for (const folder of sampleFolders()) {
     const name = basename(folder);
-    const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")) as { entries: { file: string }[]; teeth?: SampleTooth[] };
+    const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")) as { entries: { file: string; since?: string }[]; teeth?: SampleTooth[] };
     const run = Bun.spawnSync([binary, folder, join(here, "allow.json"), tag], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     process.stdout.write(run.stdout.toString().replaceAll(`[${tag}]`, `[${tag}] 견본 ${name}:`));
     if (run.stderr.length) process.stderr.write(run.stderr.toString());
     if (run.exitCode !== 0) { console.log(`실패 [${tag}] 견본 ${name}: 이 앱이 견본 응답을 그대로 읽지 못합니다(종료 코드 ${run.exitCode})`); ok = false; }
-    const teeth = manifest.teeth ?? [];
-    if (!teeth.length) { console.log(`실패 [${tag}] 견본 ${name}: manifest.json 에 teeth 가 없습니다(견본이 실제로 해석되는지 확인할 수 없다)`); ok = false; continue; }
+    // 이 태그가 받지 않는 항목(since)의 teeth 는 걸지 않는다(그 해석기는 그 항목을 건너뛰어 망가뜨려도 통과한다).
+    const teeth = (manifest.teeth ?? []).filter(tooth => sampleEntryApplies(manifest.entries.find(item => item.file === tooth.file), release));
+    if (!teeth.length) { console.log(`실패 [${tag}] 견본 ${name}: 이 태그에 걸 teeth 가 없습니다(견본이 실제로 해석되는지 확인할 수 없다)`); ok = false; continue; }
     let caught = 0;
     for (const [index, tooth] of teeth.entries()) {
       const entry = manifest.entries.find(item => item.file === tooth.file);

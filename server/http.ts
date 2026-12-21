@@ -20,7 +20,7 @@ import type { OrchestratorApi } from "./orchestrator-api.ts";
 import { ApiError, DONE_PAGE_MAX, STATE_WINDOW_DONE, STATE_WINDOW_RECENT_MS, type Store } from "./store.ts";
 import type { ErrorCode } from "../shared/error-codes.ts";
 import { classifyStorageError } from "./storage-errors.ts";
-import { SESSION_ID_RE, stripControls } from "./text.ts";
+import { oneLineProblem, SESSION_ID_RE, stripControls } from "./text.ts";
 import { Pairing, PAIR_CODE_TTL_MS, tailnetUrls, withMagicDnsNames } from "./pairing.ts";
 import { createPushHandler, type PushRoutesContext } from "./push/routes.ts";
 import { TerminalStreams, type SocketData as TerminalSocketData } from "./terminal-stream.ts";
@@ -55,7 +55,7 @@ import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAl
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { USAGE_MAX_DAYS } from "../shared/types.ts";
 import { readUsageLimits, UsageCollector, usageReport, type UsageSource } from "./usage.ts";
-import { ownerRulesList, projectRules, removeOwnerRule } from "./project-rules.ts";
+import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
 export { safeEqual };
@@ -424,6 +424,25 @@ const AnswerSchema = z.object({
   memberIds: z.array(z.string().min(1).max(200)).max(500).optional(),
   // 0.2.7 묶음 4(D3-4): 결재 답 첨부. 할 일 완료(TodoDoneSchema.fileIds)와 같은 한도.
   fileIds: z.array(z.string().min(1)).max(50).optional(),
+});
+// 0.3.1(R4): 결재 다시 답하기. 계약 머리와 상관없이 늘 엄격하다(모르는 칸 400).
+const ReanswerSchema = z.strictObject({
+  expectedVersion: nonEmpty,
+  choice: z.string().nullable().optional(),
+  note: z.string().nullable().optional(),
+  fileIds: z.array(z.string().min(1)).max(50).optional(),
+});
+// 0.3.1(R3): 대표가 앱에서 결정 기록을 더하거나 고친다(supersedes = 대신하기). 본문·까닭은 한 줄 300자(도구 스키마와 같다).
+const ruleLine = (max: number, required: boolean) => z.string().trim().superRefine((value, ctx) => {
+  if (required && !value) { ctx.addIssue({ code: "custom", message: "비어 있을 수 없습니다" }); return; }
+  const problem = oneLineProblem(value, max);
+  if (problem) ctx.addIssue({ code: "custom", message: problem });
+});
+const OwnerRuleWriteSchema = z.strictObject({
+  text: ruleLine(RULE_TEXT_MAX, true),
+  kind: z.enum(["rule", "decision"]).optional(),
+  reason: ruleLine(RULE_REASON_MAX, false).optional(),
+  supersedes: nonEmpty.max(64).optional(),
 });
 const TodoDropSchema = z.object({ reason: z.string().max(100_000).optional() });
 // outcome(0.2.7 묶음 4): 했음(done)·필요 없음(dropped)·팀장에게 맡김(delegated). 없으면 했음.
@@ -1010,6 +1029,11 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         hostStatus: true,
         // 0.3.0: 팀장별 작업본(PUT·GET /api/projects/:id/worktrees, Project.worktrees, Member.worktree, …/worktrees/:wid/archive).
         worktrees: true,
+        // 0.3.1: 결정 기록 쓰기·지난 기록(R3: POST·?history=1·mode), 결재 다시 답하기(R4: POST /api/decisions/:id/reanswer·reanswerableUntil),
+        // 비서 대화 칸의 새 칸(R1·R2·R5: reply.doing·readAt·replyId·slow, Message.choices·replyTo·memory, 요청 카드). 새 앱은 이 값이 있을 때만 그 단추·칸을 쓴다.
+        decisionRecord: true,
+        decisionReanswer: true,
+        secretaryChat: true,
       } };
       return Response.json(body);
     }),
@@ -1270,11 +1294,20 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     route("GET", "/api/decisions/:id", (_req, _url, [id]) => Response.json(store.requireDecision(id!))),
     // ---- 0.2.13: 대표 상시 규칙을 앱에서 보고 빼기(server/project-rules.ts). 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 그 줄을 숨긴다) ----
-    // 더하기 경로는 없다(지금처럼 대화로 총괄이 남긴다). 에이전트 도구에도 더하지 않는다.
+    // 0.3.1(R3): 비서 모드가 켜진 프로젝트는 '결정 기록'(mode·pastCount·sourceKind, ?history=1 이면 지난 기록)이고 앱에서 더하고 고칠 수 있다(POST).
+    // 꺼진 프로젝트의 GET 응답은 0.3.0 과 같고 쓰기는 409 secretary_mode_off(지금처럼 대화로 총괄이 남긴다). 에이전트 도구에는 더하지 않는다.
     route("GET", "/api/projects/:id/rules", (_req, url, [id]) => {
-      strictQuery(url, []);
+      strictQuery(url, ["history"]);
+      const history = url.searchParams.get("history");
+      if (history !== null && history !== "1") throw new ApiError(400, "조회 조건이 잘못되었습니다", "invalid_query");
       store.requireProject(id!);
-      return Response.json(ownerRulesList(store, id!));
+      return Response.json(ownerRulesList(store, id!, { history: history === "1" }));
+    }),
+    route("POST", "/api/projects/:id/rules", async (req, url, [id]) => {
+      strictQuery(url, []);
+      activeProject(id!);
+      const body = await parseBody(req, OwnerRuleWriteSchema);
+      return Response.json(writeOwnerRule(store, id!, body, readAppClient(req.headers)?.platform ?? null), { status: 201 });
     }),
     // 대표 화면에서 뺀 것은 요청 자체가 근거라 원문을 대조하지 않는다. 세션 알림·활동 줄은 removeOwnerRule 이 같은 트랜잭션에서 한다.
     route("DELETE", "/api/projects/:id/rules/:rule", (req, url, [id, rule]) => {
@@ -1436,6 +1469,24 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const answered = await once(`decision:${id}`, () => orch.answerDecision(id!, body));
       // 동시에 온 다른 답이 앞 요청의 결과를 받아 가면 안 된다.
       store.checkAnswer(id!, body);
+      return Response.json(answered);
+    }),
+    // 0.3.1(R4): 비서가 대표 말로 답한 결재를 다르게 다시 답하기. 옛 서버는 404(앱은 capabilities.decisionReanswer 를 보고 단추를 숨긴다).
+    // critic B1: once 는 줄 세우기가 아니라 '도는 약속 돌려주기'다. 같은 답의 재전송만 같은 열쇠로 묶고, 끝난 뒤 카드의 답이 이 요청과 같은지 다시 본다
+    // (다른 답이 앞 결과를 200 으로 받아 가지 않게. 서로 다른 두 요청은 저장소 거래 안의 판·비서 답 검사가 가른다).
+    route("POST", "/api/decisions/:id/reanswer", async (req, url, [id]) => {
+      strictQuery(url, []);
+      const card = store.requireDecision(id!);
+      const body = await parseBody(req, ReanswerSchema);
+      if (!orch.reanswerDecision) throw new ApiError(501, "지원하지 않습니다", "unsupported");
+      activeProject(card.projectId);
+      store.requireReachable(card.projectId, card.memberId ? store.getMember(card.memberId) : null);
+      const choice = body.choice?.trim() || null;
+      const note = body.note == null ? null : stripControls(body.note).trim() || null;
+      const files = [...new Set(body.fileIds ?? [])].sort();
+      const answered = await once(`reanswer:${id}:${JSON.stringify([choice, note, files])}`, () => orch.reanswerDecision!(id!, body));
+      const got = [...new Set((answered.answerAttachments ?? []).map(f => f.id))].sort();
+      if (answered.choice !== choice || answered.note !== note || got.join("\n") !== files.join("\n")) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
       return Response.json(answered);
     }),
     route("POST", "/api/decisions/:id/close", (_req, _url, [id]) => {

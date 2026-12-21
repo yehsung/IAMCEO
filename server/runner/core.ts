@@ -335,6 +335,8 @@ interface SubagentWatch { claude: ClaudeSubagentCursor | null; codex: CodexSubag
  * 막고, 팀장에게 일을 나누는 것은 이 줄과 상관없다고 적는다.
  */
 export function codexExecutionPreference(kind: MemberKind, parallel: boolean): string {
+  // 0.3.1(C3·L4): 비서에게는 싣지 않는다. 팀 도구가 없는 비서가 이 영어 단락을 읽고 '서브에이전트를 띄울까'를 고민했다(ux-design L4).
+  if (kind === "secretary") return "";
   if (parallel) return "IAMCEO execution preference: Use native subagents for independent work in parallel when useful; retain your normal approvals and tool access.\n\n";
   if (kind !== "worker") return "IAMCEO execution preference: Do not spawn native subagents yourself. This is only about your own subagents: it does not limit how you hand out work with the IAMCEO team tools, and independent work still goes to team members right away so they run at the same time.\n\n";
   return "IAMCEO execution preference: Work sequentially for this task; do not spawn subagents.\n\n";
@@ -1181,7 +1183,8 @@ export class CoreRunner implements FullRunner {
         await pause(200);
         screen = await read();
         // 0.3.0: 비서의 서버 이름은 iamceo_secretary 다(gemini-inject.ts geminiMcpServerName). 팀장·총괄은 예전처럼 `✓ iamceo` 를 기다린다.
-        const panel = geminiMcpPanel(screen, geminiMcpServerName(track.member.kind));
+        // 0.3.1(C9): 라이브 홈이 아닌 서버의 비서는 홈 해시가 붙은 이름이다(띄울 때와 같은 홈).
+        const panel = geminiMcpPanel(screen, geminiMcpServerName(track.member.kind, this.options.contextHome));
         opened ||= panel.open;
         if (panel.ready) break;
         // 창이 열렸는데 서버가 붙지 않으면 시간까지 기다린다. 창이 열리지 않으면(모양이 다르거나 글이 입력칸에 남았다) 조금만 기다린다.

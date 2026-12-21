@@ -91,7 +91,8 @@ function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnabled?: b
   const runner = new FakeRunner();
   runner.store = store;
   store.patchSettings({ backend: "core" });
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings } });
+  // 0.3.1(C2): 비서가 받는 대표 글 모으기(1.8초)는 이 틀에서 끈다(모으기는 tests/v031-secretary-conversation.test.ts 가 본다).
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, secretaryChat: { gatherMs: 0 }, ...opts.timings } });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시범 웹", cwd: work, runnerEnabled: opts.runnerEnabled ?? true });
   const call = (member: Member, name: string, args: Record<string, unknown>) => handleAgentTool(orch, store.requireMember(member.id), name, args);
@@ -127,7 +128,8 @@ describe("S1 비서 모드 켜기·끄기", () => {
     const secretary = t.store.getSecretary(t.project.id)!;
     expect(secretary).toMatchObject({ kind: "secretary", handle: "secretary", name: "비서", cli: "gemini", cwd: t.work, origin: "runner" });
     expect(result.mode).toEqual({ enabled: true, cli: "gemini" });
-    expect(result.project.secretary).toEqual({ enabled: true, cli: "gemini", memberId: secretary.id, pmId: t.pm.id });
+    // 0.3.1(R2·R3): 요청판 요약과 결정 기록의 판(살아 있는 수|마지막 바뀐 때)도 싣는다.
+    expect(result.project.secretary).toEqual({ enabled: true, cli: "gemini", memberId: secretary.id, pmId: t.pm.id, requests: { open: 0, blocked: 0, updatedAt: null }, recordRevision: "0|" });
     expect(t.store.chiefCli(t.project.id)).toBe("claude");
     // 대표 글을 받는 쪽은 비서, getConductor 는 그대로 PM 이다.
     expect(t.store.getOwnerFacing(t.project.id)?.id).toBe(secretary.id);
@@ -415,11 +417,17 @@ describe("S6 비서 자신의 사건은 대표 쪽으로", () => {
     await t.orch.sendUserMessage(t.project.id, { text: "오늘 할 일 알려 주세요" });
     await until(() => t.runner.isBusy(t.secretary.id), "비서 일하는 중");
     const pmPending = t.store.listPending(t.pm.id).length;
+    // 0.3.1(T11): 답 전 오류는 같은 글을 한 번 다시 넣고, 다시 넣은 턴도 오류면 대표 칸에 비서 말투의 안내 한 줄(CLI 원문은 비서 활동에만).
+    const sent = t.runner.textsTo(t.secretary.id).filter(x => x.includes("오늘 할 일 알려 주세요")).length;
+    t.runner.fail(t.secretary.id, "agy 가 멈췄습니다");
+    await until(() => t.runner.textsTo(t.secretary.id).filter(x => x.includes("오늘 할 일 알려 주세요")).length === sent + 1 && t.runner.isBusy(t.secretary.id), "같은 글을 한 번 다시 넣음");
     t.runner.fail(t.secretary.id, "agy 가 멈췄습니다");
     await until(() => t.store.requireMember(t.secretary.id).status === "error", "비서 오류");
     const items = () => t.store.listMessagePage(t.project.id, { limit: 500 }).items;
-    const secretaryError = items().find(m => m.body.includes("agy 가 멈췄습니다"))!;
+    const secretaryError = items().find(m => m.body.includes("비서가 답을 만들다 멈췄어요"))!;
     expect(secretaryError.channel).toBeUndefined();
+    expect(items().some(m => m.body.includes("agy 가 멈췄습니다"))).toBe(false);
+    expect(t.store.listActivity(t.secretary.id, 50).some(a => a.text.includes("agy 가 멈췄습니다"))).toBe(true);
     expect(t.store.listPending(t.pm.id).length).toBe(pmPending);
     expect(t.runner.textsTo(t.pm.id).some(x => x.includes("agy 가 멈췄습니다"))).toBe(false);
 

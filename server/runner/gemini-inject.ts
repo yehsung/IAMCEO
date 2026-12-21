@@ -18,8 +18,10 @@
 // 이 폴더는 agy 의 작업 폴더로 더해진다(--add-dir). 그 팀장의 AI 가 자기 규칙·MCP 설정·훅 파일을 읽고 고칠 수 있다(같은 사용자 권한이라 막을 수 없다).
 // 그래서 띄울 때마다 지금 값으로 다시 맞춘다. 같은 까닭으로 팀장 열쇠(IAMCEO_TOKEN)는 이 폴더 안에 두지 않는다: agy 의 폴더 검색·색인·@파일 끼워넣기가
 // 작업 폴더를 훑어도 열쇠가 모델 입력·대화 기록·산출물에 실리지 않게, 폴더 밖의 환경 파일에 두고 MCP 서버를 띄우는 sh 한 줄이 읽어 넘긴다(1.5.14 실측: 이 꼴로 도구가 불린다).
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { MemberKind } from "../../shared/types.ts";
 import { CoreError } from "./core-client.ts";
 
@@ -32,11 +34,36 @@ import { CoreError } from "./core-client.ts";
 export const GEMINI_MCP_SERVER = "iamceo";
 /** 비서(kind secretary)의 agy MCP 서버 이름(GEMINI_MCP_SERVER 설명). */
 export const GEMINI_SECRETARY_MCP_SERVER = "iamceo_secretary";
-/** IAMCEO 가 agy 에 넣는 MCP 서버 이름 전부. 도구 훅이 이 서버의 도구 호출은 결재함에 묻지 않는다(gemini-tool-hook.ts). */
+/** IAMCEO 가 agy 에 넣는 MCP 서버 이름 전부(홈과 상관없는 것). 도구 훅이 이 서버의 도구 호출은 결재함에 묻지 않는다(gemini-tool-hook.ts). */
 export const GEMINI_OWN_MCP_SERVERS: readonly string[] = [GEMINI_MCP_SERVER, GEMINI_SECRETARY_MCP_SERVER];
-/** 이 직원의 agy MCP 서버 이름: 비서만 GEMINI_SECRETARY_MCP_SERVER, 그 밖(종류를 모름 포함)은 GEMINI_MCP_SERVER. */
-export function geminiMcpServerName(kind: MemberKind | null | undefined): string {
-  return kind === "secretary" ? GEMINI_SECRETARY_MCP_SERVER : GEMINI_MCP_SERVER;
+
+/** 경로를 견줄 꼴(있으면 실제 경로, 없으면 절대 경로). */
+function canonicalHome(path: string): string {
+  try { return realpathSync(path); } catch { return resolve(path); }
+}
+
+/**
+ * 0.3.1(C9, T21): 비서의 agy MCP 서버 이름. agy 는 서버 이름마다 전역 폴더 <agy 홈>/mcp/<이름>/ 에 도구 정의를 쓰므로, 판이 다른 IAMCEO 서버
+ * (라이브와 개발·시험 서버)가 같은 이름을 쓰면 서로의 정의를 덮어 비서가 틀린 정의를 읽는다. 라이브 홈(~/.iamceo)이면 예전 이름 그대로,
+ * 다른 홈이면 홈 경로 해시 8자를 붙인다(이름 규칙 [a-z0-9_]{0,63} 안). 홈을 모르면(예전 부르는 쪽·시험) 예전 이름이다.
+ * 팀장·총괄의 'iamceo' 를 나누는 것은 0.3.2 다.
+ */
+export function geminiSecretaryMcpServer(home?: string | null): string {
+  if (!home) return GEMINI_SECRETARY_MCP_SERVER;
+  const at = canonicalHome(home);
+  if (at === canonicalHome(join(homedir(), ".iamceo"))) return GEMINI_SECRETARY_MCP_SERVER;
+  return `${GEMINI_SECRETARY_MCP_SERVER}_${createHash("sha256").update(at).digest("hex").slice(0, 8)}`;
+}
+
+/** 이 직원의 agy MCP 서버 이름: 비서만 geminiSecretaryMcpServer(home), 그 밖(종류를 모름 포함)은 GEMINI_MCP_SERVER. */
+export function geminiMcpServerName(kind: MemberKind | null | undefined, home?: string | null): string {
+  return kind === "secretary" ? geminiSecretaryMcpServer(home) : GEMINI_MCP_SERVER;
+}
+
+/** 0.3.1(C9): 이 홈의 IAMCEO 가 agy 에 넣는 MCP 서버 이름 전부(도구 훅의 OWN_SERVERS). 라이브 홈·홈을 모름이면 GEMINI_OWN_MCP_SERVERS 그대로다. */
+export function geminiOwnMcpServers(home?: string | null): readonly string[] {
+  const secretary = geminiSecretaryMcpServer(home);
+  return GEMINI_OWN_MCP_SERVERS.includes(secretary) ? GEMINI_OWN_MCP_SERVERS : [...GEMINI_OWN_MCP_SERVERS, secretary];
 }
 const MCP_SERVER_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 function checkedServerName(name: string | undefined): string {

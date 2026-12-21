@@ -327,6 +327,8 @@ struct AppShell: View {
                 }
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 0.3.1(A8): 요청판 칸이 보이는지 한곳에서 정해 대화(칸 그리기)와 아래 입력칸(비킴)이 같은 값을 쓴다.
+                .environment(\.requestColumnShown, requestColumnShown)
                 // One look under the toolbar on every tab. macOS shows the window's aurora under the toolbar only
                 // where a scroll view reaches it (홈, 결재함, 팀); over a fixed layout (대화, 자료) it paints a dark band,
                 // which in full screen runs across the whole top of the screen.
@@ -338,7 +340,10 @@ struct AppShell: View {
                 .background { WindowAnchoredBackdrop(windowSize: windowSize) }
                 // Sidebar max 320 + detail 560 stays inside the window minimum (1040).
                 .frame(minWidth: 560, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                    detailWidth = $0
+                    router.requestColumnFits = RequestBoardLayout.fits(detailWidth: $0)
+                }
                 // Member detail: a glass drawer over this column on every destination; the rail stays undimmed.
                 .overlay { if !store.isArchive { MemberDrawerHost(windowWidth: windowWidth) } }
                 // Kept for the Window menu and Mission Control; the toolbar shows `headline` instead (macOS 15+).
@@ -399,6 +404,12 @@ struct AppShell: View {
     /// Web: 108pt tab cells from a 1280pt window up, 92 below (the headline keeps its room).
     private var compactTabs: Bool { windowWidth < 1280 }
 
+    /// 0.3.1(A8): 대화 오른쪽에 요청판 칸을 그린다(대화 탭·비서 모드·보관함 아님·펼침·들어갈 폭).
+    private var requestColumnShown: Bool {
+        RequestBoardLayout.columnShown(onChat: router.destination == .chat && store.state != nil, modeOn: store.projectSecretary != nil,
+                                       archive: store.isArchive, open: router.requestBoardOpen, detailWidth: detailWidth)
+    }
+
     /// Room left of the centred tab pill: half of what the pill leaves, less the toolbar's edge and a gap.
     private var headlineWidth: CGFloat {
         let pill = CGFloat(Destination.allCases.count) * DestinationSwitcher.tabWidth(compact: compactTabs) + 8
@@ -425,6 +436,8 @@ struct AppShell: View {
         // On 대화 the composer belongs to the thread it sends to, not under the recipients column
         // (ChatView wide layout: 230pt column + 1pt divider).
         let leading: CGFloat = router.destination == .chat && store.state != nil ? 231 : 0
+        // 0.3.1(A8): 요청판 칸(300 + 선 1)이 보이면 입력칸이 그 칸 밑으로 깔리지 않게 오른쪽도 비킨다.
+        let trailing: CGFloat = requestColumnShown ? RequestBoardLayout.columnWidth + 1 : 0
         // 0.3.0 비서 모드: 대화 탭의 팀 소식 칸은 입력칸을 접어 둔다('PM에게 직접 말하기', 비상구). 다른 탭의 입력칸은 팀 소식 칸이
         // 골라져 있어도 비서에게 보낸다(store.dockTarget). 모드가 꺼졌으면 둘 다 지금 그대로다.
         let onChat = router.destination == .chat
@@ -450,12 +463,13 @@ struct AppShell: View {
             .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 14)
             .frame(maxWidth: .infinity)
             .padding(.leading, leading)
+            .padding(.trailing, trailing)
             .background {
                 // Violet light behind the glass (web .shell__bottom::after): an ellipse min(760, 110%) wide from the
                 // bar's top to 30pt below the window, violet .3 → .12 at 55% → 0, brightest behind the panel's middle.
                 // The default theme's light; the other themes fade the content out under the bar instead.
                 if CE.isStandard { GeometryReader { geo in
-                    let width = geo.size.width - leading
+                    let width = geo.size.width - leading - trailing
                     EllipticalGradient(stops: [
                         .init(color: CE.violet.opacity(0.3), location: 0),
                         .init(color: CE.violet.opacity(0.12), location: 0.55),
@@ -553,24 +567,38 @@ struct AppShell: View {
     private func projectSwitcherLabel(_ tab: Destination) -> some View {
         let name = store.currentProjectName
         let others = otherProjectsNeeds
-        return Menu { projectMenuItems } label: {
-            HStack(spacing: 6) {
-                Text(name).font(.headline).foregroundStyle(CE.ink).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(CE.ink2)
-                    .overlay(alignment: .topTrailing) {
-                        if others.count > 0 {
-                            Circle().fill(others.blocked ? CE.danger : CE.accent)
-                                .frame(width: 7, height: 7)
-                                .overlay { Circle().strokeBorder(CE.bg, lineWidth: 1.5) }
-                                .offset(x: 5, y: -4)
+        // 0.3.1(A6): 대화 탭의 비서 칸이면 제목 아래 부제('요청 2건 진행 중 · 막힘 1 · 결재 1'). 누르면 요청판 시트. 옛 서버·모드 꺼짐은 없다.
+        let headline = tab == .chat && store.isSecretaryThread(router.chatTarget) ? store.secretaryHeadline : nil
+        return VStack(spacing: 0) {
+            Menu { projectMenuItems } label: {
+                HStack(spacing: 6) {
+                    Text(name).font(.headline).foregroundStyle(CE.ink).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(CE.ink2)
+                        .overlay(alignment: .topTrailing) {
+                            if others.count > 0 {
+                                Circle().fill(others.blocked ? CE.danger : CE.accent)
+                                    .frame(width: 7, height: 7)
+                                    .overlay { Circle().strokeBorder(CE.bg, lineWidth: 1.5) }
+                                    .offset(x: 5, y: -4)
+                            }
                         }
-                    }
+                }
+                .frame(minHeight: headline == nil ? 44 : 24)
+                .contentShape(Rectangle())
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .accessibilityLabel("프로젝트 \(name). 바꾸기")
+            .accessibilityValue(others.count > 0 ? String(localized: "다른 프로젝트에 확인할 일 \(others.count)건") : "")
+            if let headline {
+                Button { router.openRequestBoard() } label: {
+                    Text(headline).font(.caption).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1)
+                        .frame(minHeight: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(headline)
+                .accessibilityHint("요청판을 엽니다")
+            }
         }
-        .accessibilityLabel("프로젝트 \(name). 바꾸기")
-        .accessibilityValue(others.count > 0 ? String(localized: "다른 프로젝트에 확인할 일 \(others.count)건") : "")
     }
 
     @ViewBuilder private var projectMenuItems: some View {
@@ -592,9 +620,13 @@ struct AppShell: View {
                 Button("꺼내기…") { router.manageProject(id: id, mode: .restore) }
                     .disabled(store.isDemo || store.connectionStatus != .connected)
             } else {
-                // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기.
-                Button("상시 규칙…") { router.showProjectRules(id: id) }
+                // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기. 0.3.1: 비서 모드(새 서버)면 '결정 기록…'.
+                Button(store.decisionRecordMode(id) ? ProjectRulesText.recordMenu : ProjectRulesText.rulesMenu) { router.showProjectRules(id: id) }
                     .disabled(!store.isDemo && store.connectionStatus != .connected)
+                // 0.3.1(A8): 비서 모드면 요청판(머리 부제가 없을 때도 지난 요청을 볼 수 있게).
+                if store.projectSecretary != nil {
+                    Button(RequestBoardText.menu) { router.openRequestBoard() }
+                }
                 if id != "hq", store.state?.project.isHq != true {
                     Button("보관…") { router.manageProject(id: id, mode: .archive) }.disabled(!store.canWrite)
                 }
@@ -726,9 +758,13 @@ struct ProjectSidebar: View {
         .contextMenu {
             Button("이름 바꾸기…") { router.manageProject(id: project.id, mode: .rename) }
                 .disabled(store.isDemo || store.connectionStatus != .connected)
-            // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기.
-            Button("상시 규칙…") { router.showProjectRules(id: project.id) }
+            // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기. 0.3.1: 비서 모드(새 서버)면 '결정 기록…'.
+            Button(store.decisionRecordMode(project.id) ? ProjectRulesText.recordMenu : ProjectRulesText.rulesMenu) { router.showProjectRules(id: project.id) }
                 .disabled(!store.isDemo && store.connectionStatus != .connected)
+            // 0.3.1(A8): 고른 프로젝트가 비서 모드면 요청판(대화 탭의 칸, 좁으면 시트).
+            if selected, store.projectSecretary != nil, !store.isArchive {
+                Button(RequestBoardText.menu) { router.go(.chat); router.openRequestBoard() }
+            }
             if !project.isHq && project.id != "hq" {
                 Button("보관…") { router.manageProject(id: project.id, mode: .archive) }.disabled(!store.canWrite)
             }

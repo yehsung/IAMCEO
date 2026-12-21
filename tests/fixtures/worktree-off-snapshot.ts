@@ -24,6 +24,9 @@ import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from ".
 import { Store } from "../../server/store.ts";
 
 const GiB = 1024 ** 3;
+/** 0.3.1(C9): 시험 홈의 Gemini 비서 MCP 서버 이름(iamceo_secretary_<홈 해시 8자>)과 그 자리표. 기준 판(0.3.0)에는 이런 이름이 없어 바뀌지 않는다. */
+const SECRETARY_SERVER_HASHED = /\biamceo_secretary_[0-9a-f]{8}\b/g;
+const SECRETARY_SERVER_LABEL = "iamceo_secretary_<HOMEHASH>";
 
 interface Capture { argv: string[]; env: Record<string, string>; settings: string | null; geminiHook: string | null }
 
@@ -158,7 +161,8 @@ export async function captureOffSnapshot(hooks: OffSnapshotHooks = {}): Promise<
     await until(() => [...labels.keys()].every(id => runner.starts.has(id)));
     // 비서 모드를 켠 뒤 PM 이 다시 열릴 수 있다(설정이 바뀜). 쉬는 때 기다리지 않고 지금 값으로 모은다.
     for (const [id, label] of labels) members[label] = one(id);
-    for (const name of readdirSync(join(home, "run")).filter(n => n.endsWith(".mjs")).sort()) runScripts[name] = createHash("sha256").update(readFileSync(join(home, "run", name), "utf8").split(home).join("<HOME>")).digest("hex");
+    // 0.3.1(C9): 라이브 홈이 아닌 홈의 Gemini 비서 MCP 서버 이름에는 홈 해시가 붙는다(시험 홈마다 다르다). 자리표로 바꿔 견준다.
+    for (const name of readdirSync(join(home, "run")).filter(n => n.endsWith(".mjs")).sort()) runScripts[name] = createHash("sha256").update(readFileSync(join(home, "run", name), "utf8").split(home).join("<HOME>").replace(SECRETARY_SERVER_HASHED, SECRETARY_SERVER_LABEL)).digest("hex");
     if (hooks.afterSecretary) {
       await hooks.afterSecretary(orch, b);
       secretaryAfter = one(secretary.id);
@@ -181,7 +185,8 @@ export async function captureOffSnapshot(hooks: OffSnapshotHooks = {}): Promise<
     swap(path, label);
     if (path.startsWith("/private/")) swap(path.slice("/private".length), label);
   }
-  text = text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<UUID>").replace(/\b[0-9a-f]{32}\b/g, "<HEX>").replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<PORT>");
+  text = text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<UUID>").replace(/\b[0-9a-f]{32}\b/g, "<HEX>").replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<PORT>")
+    .replace(SECRETARY_SERVER_HASHED, SECRETARY_SERVER_LABEL);
   for (const dir of [home, workA, workB]) rmSync(dir, { recursive: true, force: true });
   return JSON.parse(text) as OffSnapshot;
 }

@@ -805,6 +805,9 @@ func objectParticle(_ word: String) -> String { !appUsesParticles ? "" : hasFina
 /// 이/가 — the subject form, same rule.
 func subjectParticle(_ word: String) -> String { !appUsesParticles ? "" : hasFinalConsonant(word) ? "이" : "가" }
 private func hasFinalConsonant(_ word: String) -> Bool {
+    // 0.3.1(A13): 비서 모드의 PM 은 화면에서 'PM'(피엠)이라 받침이 있다('PM이', 'PM을'). 정확히 'PM' 일 때만이다:
+    // 'PM'으로 끝나는 다른 이름(모드 꺼진 프로젝트의 '결제 PM' 등)의 조사는 예전 그대로 둔다(critic D2).
+    if word == "PM" { return true }
     guard let scalar = word.unicodeScalars.last, (0xAC00...0xD7A3).contains(scalar.value) else { return false }
     return (scalar.value - 0xAC00) % 28 != 0
 }

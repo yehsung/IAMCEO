@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { appHeadersDumpDir, checkAppHeaders, loadReleases, MUTATIONS, mutationsFor, releaseSource, type ReleaseFile, type SliceFile } from "../scripts/compat-decoders/run.ts";
+import { appHeadersDumpDir, checkAppHeaders, deleteAt, loadReleases, MUTATIONS, mutationsFor, releaseSource, sampleEntryApplies, sampleFolders, type ReleaseFile, type SampleTooth, type SliceFile } from "../scripts/compat-decoders/run.ts";
 import { SERVER_TEXTS } from "../shared/server-text.ts";
 import { APP_HEADERS, REPLY_STATES } from "../shared/types.ts";
 
@@ -219,5 +219,75 @@ describe("0.2.6: 답 상태와 서버 글 코드", () => {
       const code = /^모르는 글 코드: '([^']+)'$/.exec(allow.contains)?.[1];
       if (code) expect(Object.keys(SERVER_TEXTS)).toContain(code);
     }
+  });
+});
+
+describe("0.2.13 과 0.3.1 비서 모드 견본(critic C1)", () => {
+  const releases = new Map(loadReleases().map(release => [release.tag, release]));
+  const folder = join(import.meta.dir, "../scripts/compat-decoders/samples/secretary-v031");
+  const manifest = JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8")) as
+    { entries: { file: string; type: string; checks: string[]; since?: string }[]; teeth: SampleTooth[] };
+  const read = (file: string) => JSON.parse(readFileSync(join(folder, file), "utf8")) as Record<string, any>;
+
+  test("v0.2.13(지금 깔린 Mac·iPhone 앱)은 앞 판 조건 + COMPAT_SINCE_0_2_13, 상시 규칙 해석부(OwnerRuleList)를 함께 둔다", () => {
+    const release = releases.get("v0.2.13")!;
+    expect(release.appHeaders).toEqual({ version: "0.2.13", platform: "ios", apiLevel: 1 });
+    expect(release.defines).toEqual(["COMPAT_SINCE_0_2_4", "COMPAT_SINCE_0_2_5", "COMPAT_SINCE_0_2_6", "COMPAT_SINCE_0_2_13"]);
+    const rules = release.files.filter((file): file is Exclude<ReleaseFile, string> => typeof file !== "string")
+      .find(file => file.path.endsWith("Views/ProjectRulesView.swift"));
+    expect(rules && "from" in rules && rules.from).toBe("/// 살아 있는 상시 규칙 한 줄(shared/types.ts OwnerRule).");
+    // 0.2.12 묶음은 그대로 다 든다(0.2.13 이 해석 파일을 빼지 않았다).
+    const paths = (tag: string) => releases.get(tag)!.files.map(file => typeof file === "string" ? file : file.path);
+    expect(paths("v0.2.13")).toEqual([...paths("v0.2.12"), "native/Sources/IAMCEO/Views/ProjectRulesView.swift"]);
+    for (const tag of [...releases.keys()].filter(tag => tag !== "v0.2.13")) expect(releases.get(tag)?.defines ?? []).not.toContain("COMPAT_SINCE_0_2_13");
+  });
+
+  test("견본 항목의 since: 그 조건을 켠 태그만 읽고 그 teeth 를 건다", () => {
+    const rules = manifest.entries.find(entry => entry.file === "rules-decisions.json")!;
+    expect(rules).toMatchObject({ type: "OwnerRuleList", since: "COMPAT_SINCE_0_2_13", checks: ["owner-rules"] });
+    expect(sampleEntryApplies(rules, releases.get("v0.2.13")!)).toBe(true);
+    expect(sampleEntryApplies(rules, releases.get("v0.2.12")!)).toBe(false);
+    expect(sampleEntryApplies(rules, releases.get("v0.2.2")!)).toBe(false);
+    expect(sampleEntryApplies(manifest.entries[0], releases.get("v0.2.2")!)).toBe(true);
+    expect(sampleEntryApplies(undefined, releases.get("v0.2.2")!)).toBe(true);
+    // 어느 태그에나 걸리는 teeth 가 있어야 한다(since 없는 항목의 teeth).
+    for (const release of releases.values()) {
+      const teeth = manifest.teeth.filter(tooth => sampleEntryApplies(manifest.entries.find(entry => entry.file === tooth.file), release));
+      expect(teeth.length).toBeGreaterThan(0);
+    }
+    // 모든 태그가 아는 검사만 since 없는 항목에 건다(앞 판 해석기는 모르는 검사 이름을 실패로 친다).
+    const universal = new Set(["contract-v2", "sync-ok", "notices-v2", "hello-v2", "event-payload"]);
+    for (const entry of manifest.entries.filter(item => !item.since)) for (const check of entry.checks) expect(universal.has(check)).toBe(true);
+  });
+
+  test("견본 폴더가 게이트 목록에 들고, teeth 는 견본의 실제 자리를 지운다", () => {
+    expect(sampleFolders().map(path => path.split("/").at(-1))).toEqual(expect.arrayContaining(["gemini", "secretary-v031"]));
+    for (const tooth of manifest.teeth) {
+      expect(manifest.entries.some(entry => entry.file === tooth.file)).toBe(true);
+      expect(deleteAt(read(tooth.file), tooth.delete)).toBe(true);
+    }
+  });
+
+  test("견본은 0.3.1 의 새 칸을 실제로 싣는다(옛 해석기가 그 칸을 만나 버리는지 보는 것이 목적)", () => {
+    const page = read("messages-page-project.json");
+    const items = page.items as Record<string, any>[];
+    const secretaryWrote = items.filter(message => message.who === "비서");
+    expect(secretaryWrote.some(message => message.kind === "답변" && typeof message.replyTo === "string" && typeof message.requestId === "string" && message.memory?.ruleId)).toBe(true);
+    expect(secretaryWrote.some(message => Array.isArray(message.choices) && message.choices.length >= 2)).toBe(true);
+    const mine = items.filter(message => message.mine);
+    expect(mine.some(message => message.reply?.state === "replied" && message.reply.readAt && message.reply.replyId)).toBe(true);
+    expect(mine.some(message => message.reply?.state === "working" && message.reply.doing === "checking")).toBe(true);
+    const project = read("sync-project.json").state.project;
+    expect(project.secretary).toMatchObject({ enabled: true, requests: { open: 1, blocked: 0 } });
+    expect(typeof project.secretary.recordRevision).toBe("string");
+    expect((read("bootstrap.json").projects as Record<string, any>[]).some(item => item.secretaryMode === true)).toBe(true);
+    expect(read("decision-secretary-answered.json")).toMatchObject({ answeredBy: "secretary", answerQuote: expect.any(String), reanswerableUntil: expect.any(String) });
+    expect(read("decision-reanswered.json").previousAnswer).toMatchObject({ answeredBy: "secretary", choice: "a" });
+    expect(read("rules-decisions.json")).toMatchObject({ mode: "decisions", pastCount: 0, past: [], rules: [{ kind: "decision", requestId: expect.any(String), sourceKind: "message" }] });
+    expect(read("ws-message-doing.json").message.reply.doing).toBe("checking");
+    expect(read("ws-project-requests.json").project.secretary.requests).toBeDefined();
+    expect(read("capabilities.json").capabilities).toMatchObject({ decisionRecord: true, decisionReanswer: true, secretaryChat: true });
+    // 기계 값(이 Mac 의 홈·임시 폴더)이 남지 않았다.
+    for (const entry of manifest.entries) expect(readFileSync(join(folder, entry.file), "utf8")).not.toMatch(/\/(private\/)?(var|tmp)\/|\/Users\/(?!sample["\/])/);
   });
 });

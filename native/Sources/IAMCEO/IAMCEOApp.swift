@@ -32,6 +32,19 @@ enum LaunchOptions {
             case .home: break
             }
         }
+        #if DEBUG
+        // 0.3.1 빈 화면 재현: `--chat-probe-cycle <초>` 는 대화 → 홈 → 대화를 그 간격으로 되풀이한다(손가락 없이 '다른 탭에 있다가 돌아오기').
+        if let seconds = value(after: "--chat-probe-cycle").flatMap(Double.init), seconds > 0 {
+            Task { @MainActor [weak router] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(seconds))
+                    guard let router else { return }
+                    router.destination = router.destination == .chat ? .home : .chat
+                    NSLog("[CHATPROBE] cycle destination=%@", router.destination.rawValue)
+                }
+            }
+        }
+        #endif
         return router
     }
 }

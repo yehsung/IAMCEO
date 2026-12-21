@@ -24691,6 +24691,2063 @@
         }
       }
     },
+    "멈췄어요. 다시 보내 주시면 이어서 읽을게요" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped. Send it again and I'll pick up from there"
+          }
+        }
+      }
+    },
+    "전달됨" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivered"
+          }
+        }
+      }
+    },
+    "%@에게 전달됐습니다. 곧 읽기 시작합니다." : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivered to %@. Reading starts shortly."
+          }
+        }
+      }
+    },
+    "%@%@ 이 글을 읽기 시작했습니다(%@)" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ started reading this (%3$@)"
+          }
+        }
+      }
+    },
+    "%@%@ 이 글을 읽고 있습니다" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ is reading this"
+          }
+        }
+      }
+    },
+    "답함" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replied"
+          }
+        }
+      }
+    },
+    "%@%@ 답했습니다" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ replied"
+          }
+        }
+      }
+    },
+    "읽음" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        }
+      }
+    },
+    "%@에게 전달됨" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivered to %@"
+          }
+        }
+      }
+    },
+    "오래 걸리고 있어요" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taking a while"
+          }
+        }
+      }
+    },
+    "%@%@ 생각하는 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ is thinking"
+          }
+        }
+      }
+    },
+    "진행판을 보는 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the board"
+          }
+        }
+      }
+    },
+    "PM에게 넘기는 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handing it to the PM"
+          }
+        }
+      }
+    },
+    "결재에 답하는 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answering the decision"
+          }
+        }
+      }
+    },
+    "결정을 적는 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing down the decision"
+          }
+        }
+      }
+    },
+    "%@%@ 읽는 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ is reading"
+          }
+        }
+      }
+    },
+    "%@ · %lld초" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld s"
+          }
+        }
+      }
+    },
+    "비서 준비 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant getting ready"
+          }
+        }
+      }
+    },
+    "요청 %lld건 진행 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests in progress: %lld"
+          }
+        }
+      }
+    },
+    "막힘 %lld" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked %lld"
+          }
+        }
+      }
+    },
+    "요청 막힘 %lld" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests blocked: %lld"
+          }
+        }
+      }
+    },
+    "대기 중" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standing by"
+          }
+        }
+      }
+    },
+    "요청판을 엽니다" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the request board"
+          }
+        }
+      }
+    },
+    "전달 상태: %@" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery: %@"
+          }
+        }
+      }
+    },
+    "비서가 하던 턴을 멈춥니다. 다시 보내면 이어서 읽습니다." : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stops the assistant's current turn. Send again and it picks up from there."
+          }
+        }
+      }
+    },
+    "지금 상황 알려 줘" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's the status?"
+          }
+        }
+      }
+    },
+    "진행 중인 일" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's in progress?"
+          }
+        }
+      }
+    },
+    "결재할 것 있어?" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anything for me to decide?"
+          }
+        }
+      }
+    },
+    "막힘" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked"
+          }
+        }
+      }
+    },
+    "비서가 결정 기록에 남긴 것 · 결정 기록에서 보기" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved to the decision record by the assistant · open the record"
+          }
+        }
+      }
+    },
+    "기록함: %@" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved: %@"
+          }
+        }
+      }
+    },
+    "답 보기" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show reply"
+          }
+        }
+      }
+    },
+    "요청판 열기" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the request board"
+          }
+        }
+      }
+    },
+    "입력칸에 쓰던 글이 있습니다. 그 글을 보내거나 지운 뒤 누르세요." : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's a draft in the message box. Send or clear it first."
+          }
+        }
+      }
+    },
+    "빠른 답" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick replies"
+          }
+        }
+      }
+    },
+    "%@ 보내기 · %@" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send “%1$@” · %2$@"
+          }
+        }
+      }
+    },
+    "%@ 보내기" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send “%@”"
+          }
+        }
+      }
+    },
+    "이 말을 비서에게 보냅니다" : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends this to the assistant"
+          }
+        }
+      }
+    },
+    "할 일이나 궁금한 것을 말로 하세요. 비서가 PM에게 맡기고, 진행과 결재를 여기서 알려 드려요." : {
+      "comment" : "0.3.1 비서 칸(명세 §5 A2·A5·A6·A7·A10)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just say what you need or want to know. The assistant hands the work to the PM and keeps you posted here on progress and decisions."
+          }
+        }
+      }
+    },
+    "1분 안에 끝남" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done within a minute"
+          }
+        }
+      }
+    },
+    "PM 확인" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With PM"
+          }
+        }
+      }
+    },
+    "PM에게 넘김" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handed to the PM"
+          }
+        }
+      }
+    },
+    "PM이 끝났다고 알렸습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM reported it done"
+          }
+        }
+      }
+    },
+    "PM이 마무리하는 중" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM is wrapping up"
+          }
+        }
+      }
+    },
+    "PM이 받아 살피는 중입니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM has it and is looking into it"
+          }
+        }
+      }
+    },
+    "PM이 살피는 중" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM is looking into it"
+          }
+        }
+      }
+    },
+    "PM이 팀장에게 맡겼고, 팀장이 아직 받지 않았습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM assigned it to a lead, who hasn't picked it up yet"
+          }
+        }
+      }
+    },
+    "%@ 바꾸기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change to%@"
+          }
+        }
+      }
+    },
+    "%@ 외 %lld" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ + %lld more"
+          }
+        }
+      }
+    },
+    "%@ 일하는 중" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is working on it"
+          }
+        }
+      }
+    },
+    "%@%@ 뺌" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed by %@%@"
+          }
+        }
+      }
+    },
+    "%@%@ 이미 받았습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@%@ already received it"
+          }
+        }
+      }
+    },
+    "%lld분 걸림" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Took %lld min"
+          }
+        }
+      }
+    },
+    "%lld분째" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min so far"
+          }
+        }
+      }
+    },
+    "%lld시간 %lld분 걸림" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Took %lld h %lld min"
+          }
+        }
+      }
+    },
+    "%lld시간 걸림" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Took %lld h"
+          }
+        }
+      }
+    },
+    "%lld시간 안에 바꿀 수 있습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can change it within %lld h"
+          }
+        }
+      }
+    },
+    "%lld시간째" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld h so far"
+          }
+        }
+      }
+    },
+    "%@에게 바뀐 답을 전하고 앞 답으로 한 일은 되돌리게 합니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends the new answer to %@ and has them undo what they did on the earlier one"
+          }
+        }
+      }
+    },
+    "%lld일 걸림" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Took %lld days"
+          }
+        }
+      }
+    },
+    "“%@”\n비서·PM·팀장은 다음 일부터 이 기록을 따르지 않습니다. 지난 기록에는 남습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”\nThe assistant, PM and leads stop following it from their next task. It stays in past records."
+          }
+        }
+      }
+    },
+    "가득 찼습니다(%lld개). 고치기로 대신하거나 하나를 빼세요." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full (%lld). Revise one to replace it, or remove one."
+          }
+        }
+      }
+    },
+    "같은 기록이 이미 있습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The same record already exists."
+          }
+        }
+      }
+    },
+    "결과 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See result"
+          }
+        }
+      }
+    },
+    "결재 답하기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer decision"
+          }
+        }
+      }
+    },
+    "결정" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision"
+          }
+        }
+      }
+    },
+    "결정 — 이번 일에서 정한 것" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision — settled for this work"
+          }
+        }
+      }
+    },
+    "결정 기록" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision record"
+          }
+        }
+      }
+    },
+    "결정 기록 다시 확인" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the decision record again"
+          }
+        }
+      }
+    },
+    "결정 기록…" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision record…"
+          }
+        }
+      }
+    },
+    "결정 기록이 없습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No decisions recorded"
+          }
+        }
+      }
+    },
+    "고쳤습니다. 비서·PM·팀장에게 다음 일부터 알립니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revised. The assistant, PM and leads get it from their next task."
+          }
+        }
+      }
+    },
+    "고친 기록" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revised"
+          }
+        }
+      }
+    },
+    "곧 바꿀 수 없게 됩니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soon it can't be changed"
+          }
+        }
+      }
+    },
+    "규칙" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule"
+          }
+        }
+      }
+    },
+    "규칙 — 앞으로 늘 지킬 방식" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule — how to always work from now on"
+          }
+        }
+      }
+    },
+    "근거로 든 대표님 말: '%@'" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your words it relied on: '%@'"
+          }
+        }
+      }
+    },
+    "기록 %lld개" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld records"
+          }
+        }
+      }
+    },
+    "기록 더하기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add record"
+          }
+        }
+      }
+    },
+    "기록 한 줄" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record"
+          }
+        }
+      }
+    },
+    "기록을 남기지 못했습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't save the record."
+          }
+        }
+      }
+    },
+    "기록을 뺐습니다. 비서·PM·팀장은 다음 일부터 따르지 않습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed. The assistant, PM and leads stop following it from their next task."
+          }
+        }
+      }
+    },
+    "까닭(선택)" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reason (optional)"
+          }
+        }
+      }
+    },
+    "까닭: %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reason: %@"
+          }
+        }
+      }
+    },
+    "끝: %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done: %@"
+          }
+        }
+      }
+    },
+    "끝난 때 %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished %@"
+          }
+        }
+      }
+    },
+    "끝난 요청" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished requests"
+          }
+        }
+      }
+    },
+    "끝난 요청 %lld개 더 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %lld more finished"
+          }
+        }
+      }
+    },
+    "끝났어요" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "끝남" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "남겼습니다. 비서·PM·팀장에게 다음 일부터 알립니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved. The assistant, PM and leads get it from their next task."
+          }
+        }
+      }
+    },
+    "넘긴 때 %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handed over %@"
+          }
+        }
+      }
+    },
+    "넘김" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handed over"
+          }
+        }
+      }
+    },
+    "다르게 답하기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer differently"
+          }
+        }
+      }
+    },
+    "다른 곳에서 답이 먼저 바뀌었습니다. 결재함에서 지금 답을 확인해 주세요." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The answer was changed elsewhere first. Check the current answer in Inbox."
+          }
+        }
+      }
+    },
+    "다른 곳에서 먼저 바뀐 기록입니다. 목록을 다시 읽었습니다. 쓰던 글은 새 기록으로 남길 수 있습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This record was changed elsewhere first. The list was reloaded; you can save what you wrote as a new record."
+          }
+        }
+      }
+    },
+    "다른 곳에서 이미 뺀 기록입니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This record was already removed elsewhere."
+          }
+        }
+      }
+    },
+    "닫힌 결재" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed decision"
+          }
+        }
+      }
+    },
+    "닫힌 팀장" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A closed lead"
+          }
+        }
+      }
+    },
+    "대신됨" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaced"
+          }
+        }
+      }
+    },
+    "대신할 기록" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record to replace"
+          }
+        }
+      }
+    },
+    "대신할 기록 고르기(선택)" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick a record to replace (optional)"
+          }
+        }
+      }
+    },
+    "대표 글 %lld개" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of your messages"
+          }
+        }
+      }
+    },
+    "대표 글 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See your message"
+          }
+        }
+      }
+    },
+    "대표 원문" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your words"
+          }
+        }
+      }
+    },
+    "대표님 남김" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added by you"
+          }
+        }
+      }
+    },
+    "대표님 말로 답함" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered from your words"
+          }
+        }
+      }
+    },
+    "대표님 말로 비서가 취소했습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant canceled it on your word"
+          }
+        }
+      }
+    },
+    "대표님이 답을 바꿈" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You changed the answer"
+          }
+        }
+      }
+    },
+    "대표님이 대화에서 정한 결정과 늘 지킬 규칙입니다. 비서와 PM은 지침 맨 앞에서, 팀장은 지침 끝에서 늘 봅니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decisions you made in chat and rules to always follow. The assistant and PM see them at the top of their instructions; leads see them at the end."
+          }
+        }
+      }
+    },
+    "대표님이 뺌" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed by you"
+          }
+        }
+      }
+    },
+    "대표님이 앱에서 직접 씀" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Written by you in the app"
+          }
+        }
+      }
+    },
+    "대화에서 정하면 비서가 남깁니다. 여기서 직접 더하고 고칠 수 있습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant records what you decide in chat. You can also add and revise records here."
+          }
+        }
+      }
+    },
+    "대화에서 정하면 비서가 여기에 남깁니다. 여기서 직접 더할 수도 있습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you decide something in chat, the assistant records it here. You can also add one yourself."
+          }
+        }
+      }
+    },
+    "더 오래된 판은 프로젝트 내보내기에 남아 있습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Older versions are kept in the project export."
+          }
+        }
+      }
+    },
+    "되돌리기 어려운 결정일 수 있어요. 고른 뒤 한 번 더 확인해요." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This may be hard to undo. You'll confirm once more after picking."
+          }
+        }
+      }
+    },
+    "마무리 중" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wrapping up"
+          }
+        }
+      }
+    },
+    "막혔습니다. 까닭을 보세요" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked. See why"
+          }
+        }
+      }
+    },
+    "막혔어요" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked"
+          }
+        }
+      }
+    },
+    "막힌 까닭: %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked: %@"
+          }
+        }
+      }
+    },
+    "막힘 보고 · %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reported blocked · %@"
+          }
+        }
+      }
+    },
+    "메모로 답하기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer with a note"
+          }
+        }
+      }
+    },
+    "메모로 바꾸기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change to a note"
+          }
+        }
+      }
+    },
+    "메모만" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note only"
+          }
+        }
+      }
+    },
+    "받아서 일하는 중" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working on it"
+          }
+        }
+      }
+    },
+    "받아쓰기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation"
+          }
+        }
+      }
+    },
+    "받아쓰기 · 말한 글은 입력칸에만 들어가고 저절로 보내지 않습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation · What you say goes into the box; nothing is sent on its own"
+          }
+        }
+      }
+    },
+    "배정" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned"
+          }
+        }
+      }
+    },
+    "보고 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See report"
+          }
+        }
+      }
+    },
+    "비서 메모" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant's note"
+          }
+        }
+      }
+    },
+    "비서 모드가 꺼져 결정 기록을 쓸 수 없습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant mode is off, so the decision record can't be edited."
+          }
+        }
+      }
+    },
+    "비서가 PM에게 넘겼고, PM이 앞 일을 마치면 받습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant handed it to the PM, who picks it up after the current work"
+          }
+        }
+      }
+    },
+    "비서가 PM에게 넘긴 요청" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests the assistant handed to the PM"
+          }
+        }
+      }
+    },
+    "비서가 PM에게 넘긴 요청 %lld건" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests handed to the PM: %lld"
+          }
+        }
+      }
+    },
+    "비서가 PM에게 넘긴 요청 %lld건 · 막힘 %lld" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests handed to the PM: %lld · blocked %lld"
+          }
+        }
+      }
+    },
+    "비서가 답했습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant replied"
+          }
+        }
+      }
+    },
+    "비서가 전한 답: '%@'" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant's answer: '%@'"
+          }
+        }
+      }
+    },
+    "비서에게 일을 말하면 비서가 PM에게 요청으로 넘기고, 여기에서 어디까지 왔는지 볼 수 있습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you give the assistant a task, it passes it to the PM as a request, and you can follow it here."
+          }
+        }
+      }
+    },
+    "뺌" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed"
+          }
+        }
+      }
+    },
+    "살아 있는 기록 %lld" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active records %lld"
+          }
+        }
+      }
+    },
+    "살아 있는 기록 %lld / %lld" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active records %lld / %lld"
+          }
+        }
+      }
+    },
+    "새 기록으로 남기기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save as a new record"
+          }
+        }
+      }
+    },
+    "샘플에서는 결정 기록을 바꿀 수 없습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The decision record can't be changed in the sample"
+          }
+        }
+      }
+    },
+    "서버가 옛 버전이라 요청판을 볼 수 없습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server is too old to show requests"
+          }
+        }
+      }
+    },
+    "서버를 업데이트하면 여기서 직접 더하고 고칠 수 있습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update the server to add and revise records here."
+          }
+        }
+      }
+    },
+    "서버를 업데이트하면 여기에서 볼 수 있습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update the server to see them here."
+          }
+        }
+      }
+    },
+    "서버에 연결되면 요청판을 새로 읽습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests will refresh when the server is connected."
+          }
+        }
+      }
+    },
+    "아직 %@에게 들어가기 전이라 새 답만 전합니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hasn't received it yet, so only the new answer is sent"
+          }
+        }
+      }
+    },
+    "아직 맡긴 요청이 없습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No requests yet"
+          }
+        }
+      }
+    },
+    "앞 기록과 바뀐 것이 없습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing changed from the earlier record."
+          }
+        }
+      }
+    },
+    "앞 답(비서): %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier answer (assistant): %@"
+          }
+        }
+      }
+    },
+    "앞 답(비서): %@ · %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier answer (assistant): %@ · %@"
+          }
+        }
+      }
+    },
+    "완료 보고 · %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reported done · %@"
+          }
+        }
+      }
+    },
+    "요청 끝남" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request finished"
+          }
+        }
+      }
+    },
+    "요청: %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request: %@"
+          }
+        }
+      }
+    },
+    "요청판" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests"
+          }
+        }
+      }
+    },
+    "요청판 다시 읽기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload requests"
+          }
+        }
+      }
+    },
+    "요청판 닫기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close requests"
+          }
+        }
+      }
+    },
+    "요청판…" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests…"
+          }
+        }
+      }
+    },
+    "요청판에서 이 요청 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See this request in Requests"
+          }
+        }
+      }
+    },
+    "요청판을 불러오는 중" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading requests"
+          }
+        }
+      }
+    },
+    "요청판을 불러오지 못했습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load requests."
+          }
+        }
+      }
+    },
+    "요청판을 새로 읽지 못했습니다. 마지막으로 읽은 내용입니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't refresh. Showing the last list."
+          }
+        }
+      }
+    },
+    "원문 전체 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all"
+          }
+        }
+      }
+    },
+    "이 기록을 뺄까요?" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove this record?"
+          }
+        }
+      }
+    },
+    "이미 반영되었을 수 있어 목록을 다시 읽었습니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may already have been saved, so the list was reloaded."
+          }
+        }
+      }
+    },
+    "저장하면 비서·PM·팀장에게 다음 일부터 알립니다." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once saved, the assistant, PM and leads get it from their next task."
+          }
+        }
+      }
+    },
+    "조건 바뀜 %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed %@"
+          }
+        }
+      }
+    },
+    "종류" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kind"
+          }
+        }
+      }
+    },
+    "지금 단계 %@부터" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This stage since %@"
+          }
+        }
+      }
+    },
+    "지금 답과 같습니다. 다른 선택지나 메모를 골라 주세요." : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That's the current answer. Pick another option or write a note."
+          }
+        }
+      }
+    },
+    "지금: %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now: %@"
+          }
+        }
+      }
+    },
+    "지난 기록 %lld개" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Past records %lld"
+          }
+        }
+      }
+    },
+    "지난 판 %lld개 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %lld earlier versions"
+          }
+        }
+      }
+    },
+    "지시 보냄" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent"
+          }
+        }
+      }
+    },
+    "진행 중인 요청이 없습니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing in progress"
+          }
+        }
+      }
+    },
+    "최근 50개까지 보입니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to the latest 50"
+          }
+        }
+      }
+    },
+    "취소: %@" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canceled: %@"
+          }
+        }
+      }
+    },
+    "취소됨" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canceled"
+          }
+        }
+      }
+    },
+    "취소했어요" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canceled"
+          }
+        }
+      }
+    },
+    "팀 소식에서 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See in team news"
+          }
+        }
+      }
+    },
+    "팀장이 끝냈다고 보고했고, PM이 정리하는 중입니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The lead reported it done; the PM is wrapping up"
+          }
+        }
+      }
+    },
+    "팀장이 일하는 중입니다" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A lead is working on it"
+          }
+        }
+      }
+    },
+    "펼치기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand"
+          }
+        }
+      }
+    },
+    "프로젝트 목표" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project goal"
+          }
+        }
+      }
+    },
+    "할 일 완료 메모" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To-do completion note"
+          }
+        }
+      }
+    },
+    "요청판에서 보기" : {
+      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See in Requests"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -24929,6 +26986,74 @@
         }
       }
     },
+    "server.text.chat.owner_message_late_plain" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your message to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}에게 보낸 대표 메시지가 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요."
+          }
+        }
+      }
+    },
+    "server.text.chat.owner_message_late_plain.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery delayed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표 전달 지연"
+          }
+        }
+      }
+    },
+    "server.text.chat.owner_answer_late_plain" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your decision answer to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}에게 보낸 대표 결재 답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요."
+          }
+        }
+      }
+    },
+    "server.text.chat.owner_answer_late_plain.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery delayed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표 전달 지연"
+          }
+        }
+      }
+    },
     "server.text.chat.delivery_failed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -25032,6 +27157,40 @@
       }
     },
     "server.text.chat.owner_instruction_late.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery delayed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표 전달 지연"
+          }
+        }
+      }
+    },
+    "server.text.chat.owner_pm_instruction_late" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM's instruction carrying your request to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}에게 넘긴 대표 요청(PM 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요."
+          }
+        }
+      }
+    },
+    "server.text.chat.owner_pm_instruction_late.title" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {
@@ -25218,6 +27377,40 @@
         }
       }
     },
+    "server.text.chat.pm_assigned" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM handed {name} a task: {summary}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM이 {name}에게 맡겼습니다: {summary}"
+          }
+        }
+      }
+    },
+    "server.text.chat.pm_assigned_queued" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM handed {name} a task: {summary} (starts after the current work)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)"
+          }
+        }
+      }
+    },
     "server.text.chat.request_handed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -25258,13 +27451,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Request #{id}: {summary}"
+            "value" : "Request: {summary}"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "요청 #{id}: {summary}"
+            "value" : "요청: {summary}"
           }
         }
       }
@@ -25292,13 +27485,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Request #{id} canceled: {summary}"
+            "value" : "Request canceled: {summary}"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "요청 #{id} 취소: {summary}"
+            "value" : "요청 취소: {summary}"
           }
         }
       }
@@ -25316,6 +27509,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "비서 요청 취소"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_amend_record" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request updated: {summary}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청 덧붙임: {summary}"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_amend_record.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant request updated"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 요청 덧붙임"
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_turn_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요"
+          }
+        }
+      }
+    },
+    "server.text.chat.decision_reanswered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You changed the answer to '{title}': {before} → {after}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표님이 '{title}' 결재 답을 바꿨습니다: {before} → {after}"
           }
         }
       }
@@ -26442,6 +28703,125 @@
         }
       }
     },
+    "server.text.activity.internal_ids_removed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed {count} internal IDs from a message to the owner"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표에게 보낸 글에서 내부 번호 {count}개를 지웠습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_news_restart" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your message arrived during a news-only turn, so that turn was stopped and your message went in together with the news"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소식만 받은 턴에 대표 글이 와서 그 턴을 멈추고 대표 글과 소식을 한 번에 다시 넣었습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_tail_cut" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped the tail of a turn that had already answered you and put in the waiting messages"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표에게 이미 답한 턴의 꼬리를 멈추고 기다리던 글을 넣었습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.news_already_told" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skipped {count} news items the assistant had already told you"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서가 이미 대표에게 전한 소식 {count}건을 다시 넣지 않았습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_turn_error" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant turn error: {error}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 턴 오류: {error}"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_turn_retry" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant's turn ended with an error before answering, so the same messages went in once more"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 턴이 답하기 전에 오류로 끝나 같은 글을 한 번 다시 넣었습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_monologue" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant's final text wasn't addressed to you, so it wasn't posted: {text}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서의 턴 끝 글이 대표에게 하는 말이 아니라 남기지 않았습니다: {text}"
+          }
+        }
+      }
+    },
     "server.text.activity.urgent_interrupt_failed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -26659,6 +29039,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "대표가 {where}에서 상시 규칙 #{id} \"{text}\"를 뺐습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.record_added_by_owner" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner added record #{id} \"{text}\" in {where}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 {where}에서 결정 기록 #{id} \"{text}\"를 남겼습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.record_replaced_by_owner" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner revised record #{old} in {where} (new record #{id}): \"{text}\""
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 {where}에서 결정 기록 #{old}를 고쳤습니다(새 기록 #{id}): \"{text}\""
+          }
+        }
+      }
+    },
+    "server.text.activity.record_removed_by_owner" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner removed record #{id} \"{text}\" in {where}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 {where}에서 결정 기록 #{id} \"{text}\"를 뺐습니다"
           }
         }
       }
@@ -28193,6 +30624,23 @@
         }
       }
     },
+    "server.text.card.closed_request_cancelled" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed because you canceled this work"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 이 일을 취소해 함께 닫혔습니다"
+          }
+        }
+      }
+    },
     "server.text.card.reopen_undelivered" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -28393,6 +30841,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "대표 요청을 옮긴 총괄 지시"
+          }
+        }
+      }
+    },
+    "server.text.word.owner_pm_instruction" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the PM's instruction with your request"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표 요청을 옮긴 PM 지시"
           }
         }
       }

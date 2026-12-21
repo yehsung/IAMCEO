@@ -82,6 +82,14 @@ export function quotedInline(text: string): string {
   return normalizeSpace(text).replace(/[\\'"]/g, "\\$&");
 }
 
+/**
+ * 0.3.1(T19): 비서가 읽는 소식·판 요약 줄의 값(카드 제목·요약·팀장이 쓴 말)을 「」로 감싼다. 역슬래시로 막으면(quotedInline) 비서가 그 글을 옮길 때
+ * '\'' 가 섞여 대표에게 보일 수 있다. 값 안의 「」는 『』로 바꿔 괄호를 닫지 못하게 하고, 줄 머리 위조는 guardLines(formatDigest)가 그대로 막는다.
+ */
+export function bracketed(text: string): string {
+  return `「${normalizeSpace(text).replace(/「/g, "『").replace(/」/g, "』")}」`;
+}
+
 function humanSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
@@ -125,6 +133,24 @@ export function formatAnswer(d: Decision, secretary = false): string {
   const files = d.answerAttachments ?? [];
   return files.length ? `${parts.join(" ")}\n대표가 올린 첨부: ${files.map((f) => f.id).join(", ")}` : parts.join(" ");
 }
+
+/** 0.3.1(R4): 결재 답의 짧은 이름(선택지 글, 메모만이면 '메모 "…"'). 다시 답하기 알림의 '앞 답 → 새 답'에 쓴다. */
+export function answerLabel(d: Pick<Decision, "options">, answer: { choice: string | null; note: string | null }): string {
+  const option = answer.choice ? d.options.find((o) => o.k === answer.choice) : undefined;
+  if (option) return `"${quotedInline(option.label)}"`;
+  if (answer.note?.trim()) return `메모 "${quotedInline(answer.note).slice(0, 200)}"`;
+  return "(답 없음)";
+}
+
+/**
+ * 0.3.1(R4): 비서가 대표 말로 전한 결재 답을 대표가 앱에서 바꿨고, 앞 답이 물은 팀장에게 이미 들어갔을 수 있을 때의 답 글 머리(kind answer).
+ * 머리 줄 다음에 새 답을 보통 답 글('[대표 답(원문) …]', 부르는 쪽이 formatAnswerFor 로 붙인다)로 싣고, 끝에 할 일 줄(answerChangeTail)을 붙인다.
+ * 하던 턴을 멈추게 하지 않는다(다음 입력으로 들어간다): 앞 답을 전제로 한 일은 새 답에 맞게 바로잡게 한다.
+ */
+export function formatAnswerChangeHead(d: Pick<Decision, "title" | "options">, previous: { choice: string | null; note: string | null }): string {
+  return `[대표 답 바꿈 '${quotedInline(d.title)}'] 앞서 비서가 대표 말로 전한 답(${answerLabel(d, previous)})은 취소합니다. 대표가 앱에서 직접 고른 새 답은 다음 줄입니다.`;
+}
+export const ANSWER_CHANGE_TAIL = "앞 답을 전제로 이미 한 일이 있으면 하던 일은 멈추지 않아도 됩니다. 새 답에 맞게 바로잡아 이어 가세요. 되돌릴 수 없는 일(배포·발송·외부 공개 등)이 이미 나갔으면 더 하지 말고 무엇이 나갔는지 보고하세요. 앞 답을 전제로 올린 결재가 있으면 ask_close 로 닫으세요.";
 
 /** 0.2.7 묶음 4: 결재 답 전달 글. linked 는 받는 팀장 폴더로 이은 첨부(OwnerFlows.attachmentsFor). */
 export function formatAnswerFor(d: Decision, linked: Attachment[], secretary = false): string {
@@ -210,7 +236,7 @@ export interface RequestSource { id: string; body: string; at?: string | null }
  * 비서 모드에서만 쓰는 글이라 대표 원문 줄의 위조 막기는 늘 모드 쪽이다(guardLines 의 secretary).
  */
 export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false,
-  ownerToldDirectly = false): string {
+  ownerToldDirectly = false, serverDid: string | null = null): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
@@ -221,9 +247,33 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   if (cancel && ownerToldDirectly) lines.push("대표가 이미 직접 말함: 위 대표 글은 대표가 PM·팀장에게 직접 보낸 글이다. 이미 그대로 멈췄으면 다시 멈추게 하지 말고 정리만 하세요");
   if (note?.trim()) lines.push(quoteBlock(note));
   lines.push(...attachmentLines(attachments));
+  // 0.3.1(T07): 취소에서 서버가 이미 한 일(지시 거두기·하던 턴 멈춤·결재 닫기). PM 이 같은 일을 다시 하지 않게 '할 일' 앞에 둔다.
+  if (cancel && serverDid) lines.push(serverDid);
   lines.push(cancel
     ? `할 일: 요청 #${id} 취소(${head}). 이 요청으로 맡긴 일이 있으면 멈추게 하고, 정리한 결과를 owner_notify(알림, request_id)로 남기세요`
     : `할 일: ${head}`);
+  return lines.join("\n");
+}
+
+/** 0.3.1(C2): PM 에게 가는 비서 요청·덧붙임·취소 글의 머리에서 요청 id 를 읽는다(`[비서 요청 #rq…]`, `[비서 요청 덧붙임 #rq…]`). */
+export const REQUEST_HEAD = /^\[비서 요청 (?:덧붙임 )?#(\S+?)[\s\]]/;
+/** 0.3.1(C2): 덧붙임 글의 머리만(PM 의 지시를 그 요청에 이을 때). */
+export const REQUEST_AMEND_HEAD = /^\[비서 요청 덧붙임 #(\S+?)[\s\]]/;
+
+/**
+ * 0.3.1(C2, ux-design R8): 비서가 진행 중인 요청에 대표가 덧붙인 조건을 PM 에게 넘기는 글(kind request). 새 요청이 아니다.
+ * `[비서 요청 덧붙임 #rq_…] 요약` / 덧붙인 대표 글마다 원문 줄(비서 요청과 같은 머리) / 비서 메모 / 첨부 / '할 일:' 줄(같은 팀장에게 보충 지시).
+ */
+export function formatRequestAmend(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[]): string {
+  const head = normalizeSpace(summary);
+  const lines = [`[비서 요청 덧붙임 #${id}] ${head}`];
+  for (const source of sources) {
+    lines.push(`${OWNER_QUOTE_LABELS[0]}: "${guardLines(source.body, true)}"`);
+    lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}`);
+  }
+  if (note?.trim()) lines.push(quoteBlock(note));
+  lines.push(...attachmentLines(attachments));
+  lines.push(`할 일: 요청 #${id}(${head})에 대표가 덧붙인 조건. 새로 시작하지 말고, 이 요청을 맡은 팀장에게 보충 지시(team_assign, 같은 request_id, 위 대표 원문을 user_quote 로)로 반영하세요. 아직 안 나간 지시가 있으면 거두고 합쳐 다시 맡기세요`);
   return lines.join("\n");
 }
 
@@ -234,7 +284,8 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
  */
 export function formatDigest(items: readonly { text: string; wake: boolean }[]): string {
   const lines = items.map(item => `- ${item.wake ? "" : "(참고) "}${normalizeSpace(item.text)}`);
-  return [`[소식] ${items.length}건`, guardLines(lines.join("\n"), true), "대표에게 알릴 것은 post 로 짧게 먼저 전하세요(결재는 선택지와 추천, 끝난 일은 결과, 막힌 일은 까닭과 대표가 할 일). (참고) 항목은 알리지 않아도 됩니다."].join("\n");
+  // 0.3.1(C3·C4): 대화 답은 턴 끝 글이다(post 는 카드·자료·단추가 필요할 때만). 결재 한 건·요청 끝 한 건은 서버가 그 답 글에 카드를 잇는다.
+  return [`[소식] ${items.length}건`, guardLines(lines.join("\n"), true), "대표에게 알릴 것만 짧게 전하세요(끝난 일은 결과와 근거, 막힌 일은 까닭과 대표가 할 일, 결재는 무엇을 정하는지 한 줄). 이미 말한 결재·완료와 (참고) 항목은 다시 말하지 않고, 할 말이 없으면 글 없이 끝내세요."].join("\n");
 }
 
 /** 0.2.7 묶음 1: AI 에게 주는 글의 시각 'HH:MM'(서버가 도는 Mac 의 시간대). 읽을 수 없으면 '?'. */

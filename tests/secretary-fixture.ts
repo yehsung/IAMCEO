@@ -82,7 +82,8 @@ export function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnab
   const runner = new FakeRunner();
   runner.store = store;
   store.patchSettings({ backend: "core" });
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings } });
+  // 0.3.1(C2): 비서가 받는 대표 글 모으기(1.8초)는 이 틀에서 끈다(모으기 시험은 secretaryChat 을 넘겨 켠다). 나머지 비서 대화 동작은 기본값이다.
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, secretaryChat: { gatherMs: 0 }, ...opts.timings } });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시범 웹", cwd: work, runnerEnabled: opts.runnerEnabled ?? true });
   const call = (member: Member, name: string, args: Record<string, unknown>) => handleAgentTool(orch, store.requireMember(member.id), name, args);

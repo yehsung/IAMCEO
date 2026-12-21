@@ -45,7 +45,7 @@ describe("S7 비서가 대표 말로 결재에 답하기", () => {
     expect(await (await api("POST", `/api/decisions/${t.decision.id}/answer`, { choice: "a", note: "대표님이 전액이라고 하셨습니다" })).json()).toMatchObject({ answeredBy: "secretary" });
   });
 
-  test("거절: 남의 글·오래된 글·다른 결재에 쓴 글·비서가 아닌 이·없는 선택지·긴 메모·빈 답", async () => {
+  test("거절: 남의 글·오래된 글·비서가 아닌 이·없는 선택지·긴 메모·빈 답. 한 글은 여러 결재의 근거가 된다(0.3.1 T12)", async () => {
     const t = await asked();
     const said = await ownerSays(t, "부분 환불로 가죠");
     const own = t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: "비서", kind: "알림", title: "비서 글", body: "전액 환불로 정했습니다" });
@@ -59,10 +59,12 @@ describe("S7 비서가 대표 말로 결재에 답하기", () => {
     expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, sourceMessageId: said.id }))).toBe("decision_answer_empty");
     expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: "d_none", choice: "a", sourceMessageId: said.id }))).toBe("decision_not_found");
     expect(t.store.requireDecision(t.decision.id).status).toBe("open");
-    // 한 대표 글은 결재 하나의 근거로만 쓴다.
+    // 0.3.1(T12): 한 대표 글('둘 다 추천대로')을 여러 결재의 근거로 쓸 수 있다. 막는 것은 같은 결재에 다른 답뿐이다.
     await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, choice: "b", sourceMessageId: said.id });
     const { decision: second } = await t.orch.registerAsk(t.store.requireMember(t.worker.id), { title: "환불 기한", options: [{ k: "a", label: "7일" }] });
-    expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: second.id, choice: "a", sourceMessageId: said.id }))).toBe("decision_answer_source_used");
+    expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: second.id, choice: "a", sourceMessageId: said.id }))).toBeNull();
+    expect(t.store.requireDecision(second.id)).toMatchObject({ answeredBy: "secretary", answerSourceMessageId: said.id, choice: "a" });
+    expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, choice: "a", sourceMessageId: said.id }))).toBe("decision_closed");
   });
 
   test("도구 승인·사용 한도 카드는 대표만 답한다", async () => {

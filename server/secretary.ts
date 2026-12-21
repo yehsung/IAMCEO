@@ -2,9 +2,12 @@
 // 설정 저장·조회는 Store(getSecretaryMode·setSecretaryMode·getSecretary·getOwnerFacing·messageChannelFor), 세션 띄우기·잠재우기는
 // Orchestrator(setSecretaryMode·ensureSecretary)가 맡는다. AI 에게 주는 글이라 shared/server-text.ts 에 넣지 않는다(그 파일의 원칙).
 import type { Member } from "../shared/types.ts";
+import { PM_LABEL, type ServerTextParam, type ServerTextRef } from "../shared/server-text.ts";
 import { formatSystem } from "./delivery-text.ts";
 import { secretaryModeWorkerText } from "./roles.ts";
 import type { Store } from "./store.ts";
+
+export { PM_LABEL };
 
 /**
  * 비서 모드의 PM(모드가 켜진 프로젝트의 총괄)인가. PM 은 대표에게 직접 말하지 않는다: 대표에게 알릴 것은 owner_notify 로 남기고 비서가 전한다.
@@ -12,6 +15,79 @@ import type { Store } from "./store.ts";
  */
 export function isPm(store: Pick<Store, "secretaryModeOn">, member: Pick<Member, "kind" | "projectId">): boolean {
   return member.kind === "conductor" && store.secretaryModeOn(member.projectId);
+}
+
+/**
+ * 0.3.1(C5·plan-reading-reanswer (3)): 대표(와 비서)가 보는 글에서 이 직원을 부르는 이름. 비서 모드의 PM 이면 'PM', 아니면 저장된 이름 그대로다.
+ * 저장된 이름('X 총괄')은 바꾸지 않는다(세션 이름·팀장 지침의 '총괄은 …'·프로젝트 이름 따라 바꾸기가 흔들리지 않게).
+ */
+export function ownerName(store: Pick<Store, "secretaryModeOn">, member: Pick<Member, "kind" | "projectId" | "name">): string {
+  return isPm(store, member) ? PM_LABEL : member.name;
+}
+
+/**
+ * 0.3.1(C5): 서버 글의 값 가운데 PM 의 저장된 이름과 같은 글자 값을 'PM' 으로 바꾼다(중첩된 코드 값까지). 바꿀 것이 없으면 같은 객체를 돌려준다.
+ * 부르는 쪽이 모드가 켜진 프로젝트인지 본다(꺼진 프로젝트는 지나가지 않는다: 글자 그대로).
+ */
+export function pmLabelRef(ref: ServerTextRef, pmName: string, depth = 0): ServerTextRef {
+  if (!ref.params || !pmName || depth > 4) return ref;
+  let changed = false;
+  const params: Record<string, ServerTextParam> = {};
+  for (const [key, value] of Object.entries(ref.params)) {
+    let next = value;
+    if (typeof value === "string") { if (value === pmName) next = PM_LABEL; }
+    else if (value && typeof value === "object" && typeof (value as ServerTextRef).code === "string") next = pmLabelRef(value as ServerTextRef, pmName, depth + 1);
+    if (next !== value) changed = true;
+    params[key] = next;
+  }
+  return changed ? { ...ref, params } : ref;
+}
+
+/**
+ * 0.3.1(C5, ux-design R6): 대표에게 가는 비서 글(post·request.reply·턴 끝 답 글)의 내부 번호. '#' 가 붙거나 안 붙은 msg_·rq_·d_·dl_·r_·f_ 와 8자 이상.
+ * 앞뒤가 다른 낱말·경로에 붙은 것(build_d_…, files/f_…)은 아니다.
+ */
+const INTERNAL_ID = /(?<![A-Za-z0-9_/])#?(?:msg|rq|d|dl|r|f)_[A-Za-z0-9]{8,}(?![A-Za-z0-9_])/g;
+/** 괄호 하나(안에 괄호가 없다). 안에 내부 번호만 있으면(구두점·'결재' 같은 꼬리표만 남으면) 괄호째 지운다. */
+const PARENS = /\s*[(（]([^()（）\n]*)[)）]/g;
+/** 번호를 지우고 괄호 안에 남아도 뜻이 없는 것: 빈칸·구두점·번호 꼬리표 낱말. */
+const EMPTY_PARENS = /^[\s,.·:;/#\-–—]*(?:(?:요청|결재|전달|기록|자료|글|메시지|번호|id|ID)[\s,.·:;/#\-–—]*)*$/;
+
+/**
+ * 대표에게 가는 비서 글에서 내부 번호를 지운다(거절하면 모델 호출이 하나 더 들어 느려지므로 지우는 쪽을 고른다, ux-design R6).
+ * 괄호 안에 번호만 있으면 괄호째, 그 밖은 번호만 지우고 남은 빈칸·구두점 앞 빈칸을 정리한다. 줄바꿈·마크다운 모양은 그대로 둔다.
+ * 지운 번호 수를 함께 돌려준다(비서 활동 줄에 남겨 지침 개선에 쓴다).
+ */
+export function stripInternalIds(text: string): { text: string; removed: number } {
+  const removed = text.match(INTERNAL_ID)?.length ?? 0;
+  if (!removed) return { text, removed: 0 };
+  const has = (value: string) => value.search(INTERNAL_ID) >= 0;
+  // 번호가 든 줄만 고친다(다른 줄의 빈칸·구두점은 손대지 않는다).
+  const out = text.split("\n").map(line => {
+    if (!has(line)) return line;
+    const indent = line.match(/^[ \t]*/)![0];
+    const body = line.slice(indent.length)
+      .replace(PARENS, (whole, inner: string) => {
+        if (!has(inner)) return whole;
+        const rest = inner.replace(INTERNAL_ID, "");
+        if (EMPTY_PARENS.test(rest)) return "";
+        // 번호만 지우고 괄호는 남긴다(앞 빈칸 그대로).
+        const lead = whole.slice(0, whole.length - whole.trimStart().length);
+        return `${lead}(${rest.replace(/\s{2,}/g, " ").replace(/^[\s,·]+|[\s,·]+$/g, "")})`;
+      })
+      .replace(INTERNAL_ID, "")
+      // 번호를 나열하던 쉼표·가운뎃점이 겹쳐 남은 것
+      .replace(/\s*([,·])\s*(?:[,·]\s*)+/g, "$1 ")
+      .replace(/[ \t]{2,}/g, " ")
+      // 구두점 앞 빈칸
+      .replace(/[ \t]+([.,!?:;)·])/g, "$1")
+      // 줄 앞뒤에 남은 쉼표·가운뎃점
+      .replace(/^[ \t]*[,·][ \t]*/, "")
+      .replace(/[ \t]*[,·][ \t]*$/, "")
+      .trim();
+    return body ? indent + body : "";
+  }).join("\n");
+  return { text: out, removed };
 }
 
 /** 서버가 총괄에게 '대표에게 이대로 알리세요'라고 쓰던 자리에서 PM 에게 쓰는 말(S6). */

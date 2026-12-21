@@ -580,7 +580,9 @@ describe("새 읽기 계약", () => {
     // secretaryMode(0.3.0): 비서 모드를 아는 서버 판이다(명세가 정한 새 표지).
     // hostStatus(0.3.0): '메인 컴퓨터' 상태(GET /api/host)를 주는 서버 판이다.
     // worktrees(0.3.0): 팀장별 작업본(PUT·GET /api/projects/:id/worktrees)을 아는 서버 판이다.
-    expect(capabilities).toEqual({ contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: false, push: false, operations: false, revisions: true, windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true } });
+    // decisionRecord·decisionReanswer·secretaryChat(0.3.1): 결정 기록 쓰기·결재 다시 답하기·비서 대화 칸(R1·R3·R4·R5)이 들어와 true 다.
+    expect(capabilities).toEqual({ contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: false, push: false, operations: false, revisions: true, windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true,
+      decisionRecord: true, decisionReanswer: true, secretaryChat: true } });
   });
 
   test("예외 로그에 비밀 query·헤더·오류 본문이 남지 않는다", async () => {

@@ -1,0 +1,20 @@
+{
+ "contractVersion": 2,
+ "capabilities": {
+  "paging": true,
+  "archive": true,
+  "realtime": true,
+  "delivery": false,
+  "push": false,
+  "operations": true,
+  "revisions": true,
+  "windowedState": true,
+  "archiveLite": true,
+  "secretaryMode": true,
+  "hostStatus": true,
+  "worktrees": true,
+  "decisionRecord": true,
+  "decisionReanswer": true,
+  "secretaryChat": true
+ }
+}

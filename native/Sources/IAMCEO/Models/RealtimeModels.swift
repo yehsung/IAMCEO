@@ -98,6 +98,13 @@ struct CapabilityFlags: Codable, Sendable {
     /// 0.3.0: 팀장별 작업본(GET·PUT /api/projects/:id/worktrees, Project.worktrees, Member.worktree)을 아는 서버. 옛 서버는 없다
     /// (그때 프로젝트 설정 창에 작업본 줄이 없다).
     var worktrees: Bool? = nil
+    /// 0.3.1(R3): 결정 기록 쓰기(POST …/rules)·지난 기록(?history=1)을 아는 서버. 없거나 false 면 history·POST 를 부르지 않고 메뉴 이름은 '상시 규칙…'.
+    var decisionRecord: Bool? = nil
+    /// 0.3.1(R4): 비서가 답한 결재를 '다르게 답하기'(POST /api/decisions/:id/reanswer)를 아는 서버. 없거나 false 면 그 단추를 숨긴다.
+    var decisionReanswer: Bool? = nil
+    /// 0.3.1(R1·R2·R5): 비서 대화 칸의 새 칸(Message.choices·replyTo·memory, 요청 카드, reply.doing)을 싣는 서버. 없거나 false 면
+    /// 빠른 답 단추·요청 카드·머리 상태 줄·기억 칩을 숨긴다(말풍선과 읽는 중 세 단계는 보인다).
+    var secretaryChat: Bool? = nil
 }
 
 /// Both legacy invalidations and v2 changes retain the original domain payload.

@@ -606,6 +606,14 @@ private struct ProjectManagementSheets: ViewModifier {
         .sheet(item: Binding(get: { enabled ? router.projectRules : nil }, set: {
             if enabled { router.projectRules = $0 }
         })) { ProjectRulesView(projectID: $0.projectID).id($0.id) }
+        // 0.3.1(A8): 요청판 시트(iPhone·좁은 Mac 창).
+        .sheet(isPresented: Binding(get: { enabled && router.requestBoardSheet }, set: {
+            if enabled { router.requestBoardSheet = $0; if !$0 { router.requestBoardFocusID = nil } }
+        })) { RequestBoardSheet() }
+        // 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기, 비서가 답한 결재의 다르게 답하기).
+        .sheet(item: Binding(get: { enabled ? router.decisionSheet : nil }, set: {
+            if enabled { router.decisionSheet = $0 }
+        })) { DecisionAnswerSheet(selection: $0).id($0.id) }
         // Results of a project or member made after its window was closed (C-09): one stack at the top of the window,
         // as wide as a reading column, so the next step ("첫 일 맡기기") is one tap away wherever the CEO is.
         .overlay(alignment: .top) {

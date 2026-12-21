@@ -16,7 +16,10 @@
 //   서버가 만든 글의 코드(대화 글·활동 줄·결재의 textCode·textParams·textLang, 결재의 optionTexts·closeReasonText·reopenNoteText:
 //   화면 언어가 그린 언어와 다르면 코드로 다시 그린다), 팀장 오류 줄의 코드(lastErrorCode: 영어 화면의 오류 줄)를 그 앱이 그대로 쓰는지.
 //   0.2.6 이 모르는 글·오류 코드는 받은 문장 그대로 보인다(설계된 대체). 새 서버의 새 글이면 기록으로 남겨 allow.json 으로만 넘긴다.
+// - 0.2.13 부터(COMPAT_SINCE_0_2_13): 상시 규칙 화면의 목록(GET /api/projects/:id/rules, ProjectRulesView.swift 에서 꺼낸 OwnerRuleList).
+//   0.3.1 서버는 비서 모드 프로젝트에 mode·pastCount·past·kind·requestId·sourceKind 같은 새 칸을 싣는다(0.2.13 은 모르는 칸이라 버린다).
 // 의도한 변경이면 allow.json 에 이유와 함께 적는다.
+// 덤프·견본 목록의 항목에 since(예: "COMPAT_SINCE_0_2_13")가 있으면 그 조건을 켠 해석기만 읽는다(앞 판 앱은 그 경로를 부르지 않는다).
 import Foundation
 
 /// run.ts 가 옛 소스의 두 곳에 이 호출을 끼워 넣는다(값은 그대로 두고 기록만 한다).
@@ -53,7 +56,7 @@ enum DumpReference {
 }
 
 /// status 는 그 응답의 HTTP 상태(덤프 목록에 없으면 200). 오류 답(APIError)을 읽을 때만 쓴다.
-struct Entry { let file: String; let type: String; let checks: [String]; let note: String; let status: Int }
+struct Entry { let file: String; let type: String; let checks: [String]; let note: String; let status: Int; var since: String? = nil }
 struct Allow { let release: String?; let file: String?; let contains: String; let reason: String }
 
 func decode<T: Decodable>(_ type: T.Type) -> (Data, Entry) throws -> Any { { data, _ in try JSONDecoder().decode(T.self, from: data) } }
@@ -85,9 +88,31 @@ func makeDecoders() -> [String: (Data, Entry) throws -> Any] {
     table["DeviceAccessList"] = decode(DeviceAccessList.self)
     table["APIError"] = { data, entry in apiError(data, status: entry.status) }
     #endif
+    #if COMPAT_SINCE_0_2_13
+    // 0.2.13: 상시 규칙 화면(ProjectRulesView.swift 에서 꺼낸 해석부).
+    table["OwnerRuleList"] = decode(OwnerRuleList.self)
+    #endif
     return table
 }
 let decoders = makeDecoders()
+
+/// 이 해석기가 켠 판 조건. 목록 항목의 since 가 여기에 없으면 그 항목은 이 앱이 받지 않는 응답이라 건너뛴다.
+let compiledSince: Set<String> = {
+    var on: Set<String> = []
+    #if COMPAT_SINCE_0_2_4
+    on.insert("COMPAT_SINCE_0_2_4")
+    #endif
+    #if COMPAT_SINCE_0_2_5
+    on.insert("COMPAT_SINCE_0_2_5")
+    #endif
+    #if COMPAT_SINCE_0_2_6
+    on.insert("COMPAT_SINCE_0_2_6")
+    #endif
+    #if COMPAT_SINCE_0_2_13
+    on.insert("COMPAT_SINCE_0_2_13")
+    #endif
+    return on
+}()
 
 #if COMPAT_SINCE_0_2_4
 /// 0.2.4 APIClient 가 2xx 가 아닌 답에서 APIError 를 만드는 세 줄을 그대로 옮겼다(원문은 요청 함수 한가운데라 꺼낼 수 없다).
@@ -417,6 +442,13 @@ func check(_ name: String, _ value: Any) -> String? {
     #if COMPAT_SINCE_0_2_6
     case "reply-shown", "server-text", "server-text-card", "last-error-code": return checkPresent026(name, value)
     #endif
+    #if COMPAT_SINCE_0_2_13
+    case "owner-rules":
+        // 0.2.13 상시 규칙 화면: 목록과 한도를 읽어야 줄과 '가득 참'이 보인다(원소를 버리면 ContractLog 기록으로 따로 잡힌다).
+        guard let list = value as? OwnerRuleList else { return "형이 맞지 않음" }
+        guard !list.rules.isEmpty else { return "규칙 목록이 비었다(0.2.13 화면에 줄이 하나도 안 보인다)" }
+        guard list.limit != nil else { return "한도(limit)를 읽지 못했다('가득 참'이 안 보인다)" }
+    #endif
     case "contract-v2":
         // AppStore: contractVersion == 2 && operations/realtime == true 가 아니면 v1 쓰기와 3초 조회로 내려간다.
         guard let caps = value as? ServerCapabilities else { return "형이 맞지 않음" }
@@ -477,7 +509,8 @@ func check(_ name: String, _ value: Any) -> String? {
     }
     let entries = rawEntries.compactMap { raw -> Entry? in
         guard let file = raw["file"] as? String, let type = raw["type"] as? String else { return nil }
-        return Entry(file: file, type: type, checks: raw["checks"] as? [String] ?? [], note: raw["note"] as? String ?? "", status: raw["status"] as? Int ?? 200)
+        return Entry(file: file, type: type, checks: raw["checks"] as? [String] ?? [], note: raw["note"] as? String ?? "", status: raw["status"] as? Int ?? 200,
+                     since: raw["since"] as? String)
     }
     if let identity = manifest["serverIdentity"] as? [String: Any] {
         DumpReference.serverID = identity["id"] as? String
@@ -491,8 +524,13 @@ func check(_ name: String, _ value: Any) -> String? {
             return Allow(release: raw["release"] as? String, file: raw["file"] as? String, contains: contains, reason: reason)
         }
     }
-    var failures = 0, allowed = 0
+    var failures = 0, allowed = 0, skipped = 0
     for entry in entries {
+        if let since = entry.since, !compiledSince.contains(since) {
+            skipped += 1
+            print("건너뜀 [\(release)] \(entry.file): \(since) 부터의 앱만 받는 응답")
+            continue
+        }
         guard let decoder = decoders[entry.type] else {
             print("실패 [\(release)] \(entry.file): 이 해석기가 모르는 형 \(entry.type)")
             failures += 1; continue
@@ -522,7 +560,7 @@ func check(_ name: String, _ value: Any) -> String? {
         failures += 1
         for problem in problems { print("실패 [\(release)] \(entry.file) (\(entry.note)): \(problem)") }
     }
-    print("[\(release)] 응답 \(entries.count)개 가운데 실패 \(failures)개" + (allowed > 0 ? ", 허용 \(allowed)건" : ""))
+    print("[\(release)] 응답 \(entries.count - skipped)개 가운데 실패 \(failures)개" + (allowed > 0 ? ", 허용 \(allowed)건" : "") + (skipped > 0 ? ", 건너뜀 \(skipped)개" : ""))
     return failures == 0 ? 0 : 1
 }
 

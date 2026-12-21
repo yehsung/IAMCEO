@@ -29,9 +29,15 @@ describe("S8 도구 목록", () => {
     // PM 의 team_assign 은 request_id 를 받는다. 비서의 rule·post 는 비서 판이다.
     expect(props(await tools(t.pm), "team_assign")).toEqual(["member", "text", "user_quote", "parallel", "urgent", "attachments", "request_id"]);
     expect(props(await tools(t.pm), "owner_notify")).toEqual(["kind", "title", "body", "request_id", "decision_id"]);
-    expect(props(await tools(t.secretary), "rule")).toEqual(["action", "kind", "text", "reason", "supersedes", "id", "source_message_id", "user_quote"]);
-    expect(props(await tools(t.secretary), "post")).toEqual(["report_id", "kind", "title", "body", "decision_id", "file_ids"]);
-    expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "request_id"]);
+    // 0.3.1(T13): 비서의 rule 은 kind decision 을 요청에 묶는 request_id 를 받는다.
+    expect(props(await tools(t.secretary), "rule")).toEqual(["action", "kind", "text", "reason", "supersedes", "request_id", "id", "source_message_id", "user_quote"]);
+    // 0.3.1(T06): PM 의 team_add·team_resume 도 첫 지시를 요청에 잇는 request_id 를 받는다.
+    expect(props(await tools(t.pm), "team_add").at(-1)).toBe("request_id");
+    expect(props(await tools(t.pm), "team_resume")).toEqual(["member", "first_instruction", "request_id"]);
+    // 0.3.1(R5): 비서 post 에 빠른 답 단추(choices).
+    expect(props(await tools(t.secretary), "post")).toEqual(["report_id", "kind", "title", "body", "decision_id", "file_ids", "choices"]);
+    // 0.3.1(C2·C3): request 는 reply(대표에게 할 한 줄)를 받고 action 에 amend 가 있다.
+    expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "request_id", "reply"]);
     expect(props(await tools(t.secretary), "requests")).toEqual(["request_id"]);
     expect(props(await tools(t.secretary), "decision_answer")).toEqual(["decision_id", "choice", "note", "source_message_id"]);
 
@@ -43,9 +49,17 @@ describe("S8 도구 목록", () => {
     expect(offTools).toEqual(listAgentTools(lead));
     expect(props(offTools, "team_assign")).toEqual(["member", "text", "user_quote", "parallel", "urgent", "attachments"]);
     expect(props(offTools, "rule")).toEqual(["action", "text", "id", "user_quote"]);
+    expect(props(offTools, "team_add")).not.toContain("request_id");
+    expect(props(offTools, "team_resume")).toEqual(["member", "first_instruction"]);
     expect(props(offTools, "post")).toEqual(["report_id", "kind", "title", "body", "file_ids", "decision_id", "group", "supersedes", "corrects_message_id"]);
-    // 모드 켜진 프로젝트의 PM 도 공통 도구(post·board 등)는 꺼진 총괄과 같은 판이다.
-    for (const name of ["post", "board", "ask", "team_add", "roster"]) expect((await tools(t.pm)).find(x => x.name === name)).toEqual(offTools.find(x => x.name === name));
+    // 모드 켜진 프로젝트의 PM 도 공통 도구(post·board 등)는 꺼진 총괄과 같은 판이다(team_add·team_resume 은 0.3.1 부터 request_id 만 더한 판).
+    for (const name of ["post", "board", "ask", "roster"]) expect((await tools(t.pm)).find(x => x.name === name)).toEqual(offTools.find(x => x.name === name));
+    for (const name of ["team_add", "team_resume"]) {
+      const pmTool = (await tools(t.pm)).find(x => x.name === name)!, offTool = offTools.find(x => x.name === name)!;
+      expect(pmTool.description).toBe(offTool.description);
+      const { request_id: _, ...rest } = (pmTool.inputSchema as { properties: Record<string, unknown> }).properties;
+      expect(rest).toEqual((offTool.inputSchema as { properties: Record<string, unknown> }).properties);
+    }
   });
 
   test("권한 경계: 비서는 팀 도구·팀장 도구를, PM 은 rule 을, 꺼진 총괄과 팀장은 비서·PM 도구를 쓰지 못한다", async () => {
@@ -89,9 +103,10 @@ describe("S8 비서 도구", () => {
     const said = await ownerSays(t, "배포는 언제 되나요?");
     const result = await t.call(t.secretary, "post", { kind: "진행", title: "배포는 대표님 승인 뒤 진행됩니다", body: "카드가 올라오면 알려 드릴게요" });
     expect(result.isError).toBeUndefined();
-    const id = /^대표에게 남겼습니다 #(\S+)$/.exec(result.text)![1]!;
-    const message = t.store.requireMessage(id);
-    expect(message).toMatchObject({ memberId: t.secretary.id, who: "비서", kind: "진행", title: "배포는 대표님 승인 뒤 진행됩니다" });
+    // 0.3.1(C3): 답은 이미 대표에게 갔다. 더 쓰지 말고 끝내라고 한다(꼬리 줄이기). 글은 그 턴 봉투의 대표 글에 답한 것으로 잇는다(replyTo).
+    expect(result.text).toBe("대표에게 전했어요. 더 할 일이 없으면 글 없이 바로 끝내세요");
+    const message = t.store.listMessages(t.project.id).filter(m => m.memberId === t.secretary.id).at(-1)!;
+    expect(message).toMatchObject({ memberId: t.secretary.id, who: "비서", kind: "진행", title: "배포는 대표님 승인 뒤 진행됩니다", replyTo: said.id });
     expect(message.channel).toBeUndefined();
     expect(t.store.listPending(t.pm.id).filter(d => d.kind === "report")).toEqual([]);
     expect(t.runner.textsTo(t.pm.id).some(x => x.includes("배포는 대표님 승인 뒤"))).toBe(false);
@@ -119,9 +134,10 @@ describe("S8 비서 도구", () => {
     const board = JSON.parse((await t.call(t.secretary, "board", {})).text);
     expect(board.decisions).toEqual([{ id: decision.id, title: "환불 정책", asked: "결제 연동", createdAt: decision.createdAt, group: "환불", detail: "카드 결제만 환불할지 정해야 합니다",
       options: [{ k: "a", label: "전액 환불", desc: "바로 돌려준다" }, { k: "b", label: "부분 환불" }], rec: "a" }]);
-    expect(board.requests).toEqual([expect.objectContaining({ id: request.id, summary: "환불 버튼 추가", pm: t.pm.name, members: [], sources: [said.id], elapsed: "0분" })]);
+    // 0.3.1(C5): 비서가 읽는 판에서 PM 은 'PM'(저장된 이름 'X 총괄' 을 대표에게 옮기지 않게).
+    expect(board.requests).toEqual([expect.objectContaining({ id: request.id, summary: "환불 버튼 추가", pm: "PM", members: [], sources: [said.id], elapsed: "0분" })]);
     expect(board.requests[0].stageText).toBe(({ received: "받음", accepted: "PM 접수" } as Record<string, string>)[board.requests[0].stage]);
-    expect(board.team).toEqual([expect.objectContaining({ name: t.pm.name, role: "PM" }), expect.objectContaining({ name: "결제 연동", role: worker.role })]);
+    expect(board.team).toEqual([expect.objectContaining({ name: "PM", role: "PM" }), expect.objectContaining({ name: "결제 연동", role: worker.role })]);
     expect(board.news.map((n: { title: string }) => n.title)).toEqual(expect.arrayContaining(["비서 요청", "환불 화면을 살펴보는 중입니다"]));
     expect(board.news.find((n: { title: string }) => n.title === "환불 화면을 살펴보는 중입니다")).toMatchObject({ who: "결제 연동", kind: "진행" });
     expect(board).toHaveProperty("todos");
@@ -140,19 +156,20 @@ describe("S8 비서 도구", () => {
     expect(created.isError).toBeUndefined();
     const id = /^요청 #(rq_\S+) 를 /.exec(created.text)![1]!;
     // 단계는 PM 이 바로 받았는지에 따라 받음 또는 PM 접수다(쉬는 PM 이면 넣자마자 접수).
-    expect(created.text).toMatch(new RegExp(`^요청 #${id} 를 ${t.pm.name}에게 넘겼습니다\\((받음|PM 접수)\\)\\. 기다리지 말고 대표에게 맡겼다고 post 로 짧게 답하세요\\. 결과는 \\[소식\\]으로 옵니다$`));
+    // 0.3.1(C3): 대화 답은 턴 끝 글이다(post 를 시키지 않는다).
+    expect(created.text).toMatch(new RegExp(`^요청 #${id} 를 PM에게 넘겼습니다\\((받음|PM 접수)\\)\\. 기다리지 말고 대표에게 맡겼다고 짧게 답하세요\\(턴 끝 글이 대표에게 갑니다\\)\\. 결과는 \\[소식\\]으로 옵니다$`));
     expect(t.orch.ownerRequest(t.project.id, id)).toMatchObject({ summary: "카드 결제만 먼저", sourceMessageIds: [said.id], quote: "결제 페이지에 환불 버튼을 넣어 주세요" });
     await until(() => t.runner.textsTo(t.pm.id).some(x => x.includes(`[비서 요청 #${id}]`)), "PM 이 받음");
     expect((await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id] })).text).toMatch(new RegExp(`^이미 넘긴 요청입니다 #${id} \\(지금 단계: .+\\)\\. 다시 넘기지 않았습니다$`));
     // 인자·근거 검사.
     expect(await t.call(t.secretary, "request", { action: "create" })).toMatchObject({ isError: true, text: expect.stringContaining("source_message_ids") });
     expect(await t.call(t.secretary, "request", { action: "cancel", source_message_ids: [said.id] })).toMatchObject({ isError: true, text: expect.stringContaining("cancel 에는 request_id") });
-    expect(await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id], request_id: id })).toMatchObject({ isError: true, text: expect.stringContaining("request_id 는 cancel 에만") });
+    expect(await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id], request_id: id })).toMatchObject({ isError: true, text: expect.stringContaining("request_id 는 amend·cancel 에만") });
     expect(await t.call(t.secretary, "request", { action: "create", source_message_ids: ["msg_none"] })).toMatchObject({ isError: true, text: expect.stringContaining("대표가 쓴 글이 아닙니다") });
     expect(await t.call(t.secretary, "request", { action: "create", source_message_ids: ["a", "b", "c", "d", "e", "f"] })).toMatchObject({ isError: true });
     // requests: 목록은 요약, request_id 는 자세히(대표 원문·비서 메모).
     const list = JSON.parse((await t.call(t.secretary, "requests", {})).text);
-    expect(list.open).toEqual([expect.objectContaining({ id, summary: "카드 결제만 먼저", members: [], sources: [said.id], pm: t.pm.name })]);
+    expect(list.open).toEqual([expect.objectContaining({ id, summary: "카드 결제만 먼저", members: [], sources: [said.id], pm: "PM" })]);
     expect(list.open[0].quote).toBeUndefined();
     expect(list.closed).toEqual([]);
     expect(JSON.parse((await t.call(t.secretary, "requests", { request_id: `#${id}` })).text)).toMatchObject({ id, quote: "결제 페이지에 환불 버튼을 넣어 주세요", memo: "카드 결제만 먼저\n부분 환불은 다음에" });

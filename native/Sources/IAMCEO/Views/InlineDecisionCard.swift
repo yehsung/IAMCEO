@@ -1,0 +1,454 @@
+import SwiftUI
+
+// MARK: - 0.3.1 대화 안 결재 카드 + 다르게 답하기 (명세 §5 A4, ux-design U3, plan-reading-reanswer (2))
+//
+// 비서 칸에서 비서 글이 결재(decisionId)를 가리키고 그 결재가 열려 있으면, 말풍선 아래에 결재 카드를 그린다. 결재함의 답 부분을
+// 그대로 쓴다: 선택지 단추(OptionTile, 권장은 채움), 고른 뒤 확인 막대(ConfirmBar)로 한 번 더 누르고, store.answerDecision 으로
+// 비서를 거치지 않고 바로 답한다. 메모가 필요하면 '메모로 답하기'(시트, 결재함과 같은 메모 초안), '결재함에서 보기'.
+// 답한 뒤에는 '답함: 파랑으로' 한 줄로 접힌다. 비서가 대표 말로 답한 카드는 '대표님 말로 답함' 꼬리표와, 새 서버
+// (capabilities.decisionReanswer)이고 서버가 기간 안이라고 준 카드(reanswerableUntil)면 '다르게 답하기'(시트, POST /reanswer).
+// 사용 한도·도구 승인 카드처럼 답하는 길이 다른 카드와, 화면에 없는(더 오래된) 결재는 예전 칩('결재함에서 답하기') 그대로다.
+
+/// 화면 글자 한곳.
+enum InlineDecisionText {
+    static var openInInbox: String { String(localized: "결재함에서 보기") }
+    static var answerWithMemo: String { String(localized: "메모로 답하기") }
+    static var irreversible: String { String(localized: "되돌리기 어려운 결정일 수 있어요. 고른 뒤 한 번 더 확인해요.") }
+    static var byOwnerWords: String { String(localized: "대표님 말로 답함") }
+    static var changedByOwner: String { String(localized: "대표님이 답을 바꿈") }
+    static var answerDifferently: String { String(localized: "다르게 답하기") }
+    static var closed: String { String(localized: "닫힌 결재") }
+    static var memoOnly: String { String(localized: "메모만") }
+    /// '답함: 파랑으로'.
+    static func answered(_ label: String) -> String { String(localized: "답함: \(label)") }
+    /// '앞 답(비서): A · 14:02'.
+    static func previous(_ label: String, at: String) -> String {
+        parseISODate(at) == nil ? String(localized: "앞 답(비서): \(label)") : String(localized: "앞 답(비서): \(label) · \(clockTime(at))")
+    }
+    /// 다르게 답하기 단추 옆의 결과 문장.
+    static func reanswerConsequence(_ decision: Decision, who: String) -> String {
+        decision.status == "delivered" ? String(localized: "\(who)에게 바뀐 답을 전하고 앞 답으로 한 일은 되돌리게 합니다")
+                                       : String(localized: "아직 \(who)에게 들어가기 전이라 새 답만 전합니다")
+    }
+    /// 남은 시간(도움말).
+    static func remaining(until: String?, now: Date = Date()) -> String? {
+        guard let until = parseISODate(until) else { return nil }
+        let hours = Int(until.timeIntervalSince(now) / 3600)
+        return hours >= 1 ? String(localized: "\(hours)시간 안에 바꿀 수 있습니다") : String(localized: "곧 바꿀 수 없게 됩니다")
+    }
+    static var reanswerTitle: String { String(localized: "다르게 답하기") }
+    static var answerTitle: String { String(localized: "결재 답하기") }
+    static func secretaryAnswer(_ label: String) -> String { String(localized: "비서가 전한 답: '\(label)'") }
+    static func ownerQuote(_ quote: String) -> String { String(localized: "근거로 든 대표님 말: '\(quote)'") }
+    static func alreadyReceived(_ who: String) -> String { String(localized: "\(who)\(particleIGa(who)) 이미 받았습니다") }
+    static var sameAnswer: String { String(localized: "지금 답과 같습니다. 다른 선택지나 메모를 골라 주세요.") }
+    static var changedElsewhere: String { String(localized: "다른 곳에서 답이 먼저 바뀌었습니다. 결재함에서 지금 답을 확인해 주세요.") }
+}
+
+/// 되돌리기 어려운 결재(배포·삭제·외부 공개·결제 등)인지. 서버에 따로 표지가 없어 제목·배경·선택지 글의 낱말로 본다(넉넉히 경고한다).
+enum DecisionRisk {
+    /// '|' 로 나눈 낱말(소문자로 견준다).
+    static let words = "배포|라이브|삭제|지우|푸시|결제|외부 공개|공개|발송|출시|되돌릴 수 없|되돌리기 어렵|deploy|delete|push|publish|release|payment|go live|irreversible"
+        .split(separator: "|").map(String.init)
+    static func irreversible(_ decision: Decision) -> Bool {
+        let text = ([decision.title, decision.detail] + decision.options.map(\.label)).joined(separator: " ").lowercased()
+        return words.contains { text.contains($0) }
+    }
+}
+
+extension Decision {
+    /// R4: 비서가 대표 말로 답한 보통 결재이고, 서버가 준 '바꿀 수 있는 마지막 때'가 아직 오지 않았다(기간은 서버가 정한다).
+    func canReanswer(now: Date = Date()) -> Bool {
+        guard kind == nil, answeredBySecretary, status == "answered" || status == "delivered",
+              let until = parseISODate(reanswerableUntil) else { return false }
+        return until > now
+    }
+    /// 고른 선택지의 이름(없으면 메모, 둘 다 없으면 nil).
+    var answerLabel: String? {
+        if let choice {
+            let label = options.first(where: { $0.k == choice })?.label ?? choice
+            if !label.isEmpty { return plainOneLine(label) }
+        }
+        if let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty { return plainOneLine(note) }
+        return nil
+    }
+}
+
+extension AppStore {
+    /// R4 단추를 보일까: 새 서버(capabilities.decisionReanswer) + 쓸 수 있음 + 보관함 아님 + 카드가 조건에 맞음.
+    func canReanswer(_ decision: Decision, now: Date = Date()) -> Bool {
+        serverDecisionReanswer && canWrite && !isArchive && decision.canReanswer(now: now)
+    }
+
+    /// R4: 비서가 대표 말로 답한 결재를 대표가 다르게 다시 답한다(POST /api/decisions/:id/reanswer). 서버가 카드를 바꾸고
+    /// 물은 이에게 바뀐 답을 전한다. 돌려받은 카드의 선택이 보낸 것과 다르면(같은 때 다른 답이 먼저 들어감) 실패로 본다.
+    @discardableResult func reanswerDecision(_ decision: Decision, choice: String?, note: String?, fileIDs: [String] = []) async -> Bool {
+        let cleaned = note.map(OwnerText.clean).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        let req = DecisionReanswerRequest(expectedVersion: decision.updatedAt, choice: choice, note: cleaned, fileIds: fileIDs.isEmpty ? nil : fileIDs)
+        let result: Decision? = await mutate("decision:\(decision.id)") { api in
+            try await api.send("/api/decisions/\(APIClient.segment(decision.id))/reanswer", body: req, contractVersion: strictWriteContract ? 2 : nil)
+        }
+        guard let result else { return false }
+        if result.choice != choice {
+            errorMessage = InlineDecisionText.changedElsewhere
+            return false
+        }
+        return true
+    }
+
+    /// 화면의 결재(지금 값). 결재함에서 더 불러온 끝난 카드는 store 에 없을 수 있다.
+    func decision(id: String) -> Decision? { decisions.first { $0.id == id } }
+}
+
+/// 대화 안 결재 카드. 비서 칸 말풍선 아래.
+struct InlineDecisionCard: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(DraftStore.self) private var drafts
+    let decision: Decision
+    @State private var choice: String?
+    @State private var busy = false
+    @State private var error: String?
+
+    private var who: String { let name = store.askerName(decision); return name.isEmpty ? String(localized: "담당자") : name }
+    private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
+    private var memo: String { drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+    private var lockReason: String? {
+        if store.isArchive { return nil }
+        return store.uiCanWrite ? nil : (store.writeBlockedReason ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요."))
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
+        Group {
+            if decision.status == "open" { openBody } else { answeredBody }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(decision.status == "open" ? CE.violet.opacity(0.08) : CE.wash.opacity(0.04), in: shape)
+        .overlay { shape.strokeBorder(decision.status == "open" ? CE.violet.opacity(0.45) : CE.wash.opacity(0.09)) }
+        .modifier(InlineDecisionWidth())
+        .animation(.easeOut(duration: 0.18), value: decision.status)
+        .animation(.easeOut(duration: 0.18), value: choice)
+        // 카드가 바뀌었으면(다시 열림·고쳐 올림) 고른 것을 지운다.
+        .onChange(of: decision.updatedAt) { _, _ in choice = nil }
+        .layoutProbe("decision.inline.\(decision.id)")
+    }
+
+    // MARK: 열린 카드
+
+    @ViewBuilder private var openBody: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                StatusDot(tone: .attention, size: 7)
+                Text(who).font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
+                Text(String(localized: "결재")).font(CEFont.meta).foregroundStyle(CE.ink2)
+                Spacer(minLength: 4)
+                Text(relativeTime(decision.createdAt)).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2).fixedSize()
+            }
+            Text(decision.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
+                .lineSpacing(CELeading.spacing(14.5, 1.4))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if DecisionRisk.irreversible(decision) {
+                Label(InlineDecisionText.irreversible, systemImage: "exclamationmark.triangle")
+                    .font(CEFont.secondary).foregroundStyle(CE.attention).lineSpacing(CELeading.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutProbe("decision.inline.warning")
+            }
+            if !decision.options.isEmpty { options }
+            if let picked { confirm(picked) }
+            actions
+            if let lockReason { Text(lockReason).font(CEFont.meta).foregroundStyle(CE.ink2) }
+            if let error { ErrorLine(text: error) }
+        }
+    }
+
+    /// Mac 은 단추 한 줄(넘치면 줄바꿈), iPhone 은 둘이면 가로, 셋 이상이면 세로로 꽉 찬 단추(누를 자리 44).
+    @ViewBuilder private var options: some View {
+        let items = decision.options
+        #if os(macOS)
+        TeamWrapLayout(spacing: 8, lineSpacing: 8) { ForEach(items, id: \.k) { optionButton($0) } }
+        #else
+        if items.count <= 2 {
+            HStack(spacing: 8) { ForEach(items, id: \.k) { optionButton($0).frame(maxWidth: .infinity) } }
+        } else {
+            VStack(spacing: 8) { ForEach(items, id: \.k) { optionButton($0).frame(maxWidth: .infinity) } }
+        }
+        #endif
+    }
+
+    private func optionButton(_ option: DecisionOption) -> some View {
+        let recommended = option.k == decision.rec
+        let selected = option.k == choice
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(12), style: .continuous)
+        return Button { choice = selected ? nil : option.k; error = nil } label: {
+            HStack(spacing: 6) {
+                if selected { Image(systemName: "checkmark").font(.ceSystem(size: 11, weight: .bold)) }
+                Text(option.label).lineLimit(2).multilineTextAlignment(.leading)
+                if recommended { Text("권장").font(CEFont.caption.weight(.semibold)).foregroundStyle(selected ? CE.onSelection : CE.accent) }
+            }
+            .font(ChatFont.chip)
+            .foregroundStyle(selected ? CE.onSelection : CE.ink)
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            .frame(minHeight: isMac ? 32 : 44)
+            .frame(maxWidth: isMac ? nil : .infinity)
+            .background(selected ? CE.violet.opacity(0.5) : recommended && choice == nil ? CE.violet.opacity(0.22) : CE.wash.opacity(0.07), in: shape)
+            .overlay { shape.strokeBorder(selected ? CE.accent : recommended ? CE.violet.opacity(0.8) : CE.wash.opacity(0.12), lineWidth: selected ? 2 : 1) }
+            .contentShape(shape)
+        }
+        .buttonStyle(OptionPressStyle())
+        .disabled(busy || lockReason != nil || store.isArchive)
+        .help(option.desc ?? option.label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityHint("고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
+        .layoutProbe("decision.inline.option.\(option.k)")
+    }
+
+    /// 결재함과 같은 두 번째 단계(처음 누름에는 아무것도 보내지 않는다). 메모가 있어야 하는 선택지는 메모로 답하기로 보낸다.
+    private func confirm(_ option: DecisionOption) -> some View {
+        let needsNote = option.needsNote && memo.isEmpty
+        return ConfirmBar(
+            quoted: option.label,
+            verb: String(localized: "\(particleRo(option.label)) 결정"),
+            hint: needsNote ? String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다") : memo.isEmpty ? nil : String(localized: "메모도 함께 보냅니다"),
+            busy: busy,
+            disabled: needsNote || lockReason != nil,
+            stretch: !isMac,
+            shiftedAt: Date.distantPast,
+            onConfirm: { Task { await submit(option) } },
+            onCancel: { choice = nil })
+        .transition(.opacity)
+        .layoutProbe("decision.inline.confirm")
+    }
+
+    private var actions: some View {
+        TeamWrapLayout(spacing: 8, lineSpacing: 8) {
+            Button(InlineDecisionText.answerWithMemo) { router.decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
+                .ceSecondaryButton().controlSize(.small)
+                .disabled(busy || lockReason != nil || store.isArchive)
+            Button(InlineDecisionText.openInInbox) { router.openDecision(decision.id) }
+                .ceGhostButton().controlSize(.small)
+        }
+    }
+
+    private func submit(_ option: DecisionOption) async {
+        guard !busy else { return }
+        busy = true; error = nil
+        let note = memo
+        let ok = await store.answerDecision(decision, choice: option.k, note: note.isEmpty ? nil : note)
+        busy = false
+        if ok {
+            if !note.isEmpty, drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) == note { drafts.clearMemo(decision.id) }
+            choice = nil
+        } else {
+            error = store.decision(id: decision.id).map { $0.status != "open" } == true
+                ? String(localized: "이미 처리된 결재입니다. 내 요청의 수락은 확인하지 못해 메모를 남겼습니다.")
+                : store.errorMessage.map(friendlyError) ?? String(localized: "답변 결과를 확인하지 못했습니다. 내 메모는 남겼습니다.")
+        }
+    }
+
+    // MARK: 답한 카드(접힘)
+
+    @ViewBuilder private var answeredBody: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: decision.status == "closed" ? "xmark.circle" : "checkmark.circle.fill")
+                    .font(.ceSystem(size: 12, weight: .semibold))
+                    .foregroundStyle(decision.status == "closed" ? CE.ink3 : CE.success)
+                Text(summaryLine).font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(InlineDecisionText.openInInbox) { router.openDecision(decision.id) }
+                    .buttonStyle(.plain).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent).fixedSize()
+            }
+            Text(decision.title).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if decision.answeredBySecretary {
+                Tag(InlineDecisionText.byOwnerWords, icon: "text.bubble")
+                    .help("비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다")
+                    .layoutProbe("decision.inline.secretaryTag")
+            } else if let previous = decision.previousAnswer {
+                HStack(spacing: 8) {
+                    Tag(InlineDecisionText.changedByOwner, icon: "arrow.triangle.2.circlepath")
+                    Text(InlineDecisionText.previous(previousLabel(previous), at: previous.answeredAt)).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
+                }
+            }
+            if store.canReanswer(decision) {
+                DecisionReanswerControl(decision: decision)
+                    .padding(.top, 2)
+            }
+        }
+    }
+
+    private var summaryLine: String {
+        if decision.status == "closed" { return InlineDecisionText.closed }
+        return decision.answerLabel.map(InlineDecisionText.answered) ?? InlineDecisionText.answered(InlineDecisionText.memoOnly)
+    }
+
+    private func previousLabel(_ previous: DecisionPreviousAnswer) -> String {
+        if let choice = previous.choice { return decision.options.first { $0.k == choice }?.label ?? choice }
+        return previous.note.map(plainOneLine) ?? InlineDecisionText.memoOnly
+    }
+}
+
+/// 카드 폭: 받은 말풍선과 같은 규칙.
+private struct InlineDecisionWidth: ViewModifier {
+    func body(content: Content) -> some View {
+        if CE.style.bubble == .flat {
+            content.frame(maxWidth: 720, alignment: .leading)
+        } else {
+            ChatBubbleWidth(fraction: ChatBubbleMetrics.phoneFraction, cap: isMac ? ChatBubbleMetrics.macMaxWidth : .infinity) { content }
+        }
+    }
+}
+
+/// R4 '다르게 답하기' 단추와 그 결과 문장(웹 ReopenButton 모양: 단추 옆에 무엇이 되는지). 대화 카드·결재함이 같이 쓴다.
+struct DecisionReanswerControl: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let decision: Decision
+
+    var body: some View {
+        let asker = store.askerName(decision)
+        let who = asker.isEmpty ? String(localized: "담당자") : asker
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Button(InlineDecisionText.answerDifferently) { router.decisionSheet = DecisionSheetSelection(decision: decision, mode: .reanswer) }
+                .ceSecondaryButton().controlSize(.small).fixedSize()
+                .disabled(!store.canWrite)
+                .help(InlineDecisionText.remaining(until: decision.reanswerableUntil) ?? "")
+                .layoutProbe("decision.reanswer.button")
+            Text(InlineDecisionText.reanswerConsequence(decision, who: who))
+                .font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// 결재 답 시트: 대화 안 결재 카드의 '메모로 답하기'(answer)와 비서가 답한 결재의 '다르게 답하기'(reanswer).
+/// 결재함 카드처럼 선택지(OptionTile)·메모·확인 막대(ConfirmBar)로 답한다. 시트 위 시트를 띄우지 않는다.
+struct DecisionAnswerSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(DraftStore.self) private var drafts
+    @Environment(\.dismiss) private var dismiss
+    let selection: DecisionSheetSelection
+    @State private var choice: String?
+    @State private var note = ""
+    @State private var memoOnly = false
+    @State private var busy = false
+    @State private var error: String?
+    @State private var loaded = false
+
+    private var decision: Decision { store.decision(id: selection.decision.id) ?? selection.decision }
+    private var reanswer: Bool { selection.mode == .reanswer }
+    private var who: String { let name = store.askerName(decision); return name.isEmpty ? String(localized: "담당자") : name }
+    private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
+    private var typed: Bool { !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// 답할 수 없게 바뀌었다(답 시트인데 이미 답함, 다시 답하기인데 기간이 지남 등).
+    private var stale: Bool { reanswer ? !decision.canReanswer() : decision.status != "open" }
+    private var sameAsNow: Bool {
+        reanswer && choice == decision.choice && note.trimmingCharacters(in: .whitespacesAndNewlines) == (decision.note ?? "")
+    }
+
+    var body: some View {
+        CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: decision.title,
+                icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600) {
+            VStack(alignment: .leading, spacing: 12) {
+                if reanswer { reanswerNotice }
+                if stale {
+                    InlineNotice(tone: .attention, icon: "arrow.triangle.2.circlepath", title: String(localized: "결재 내용이 바뀌었습니다"),
+                                 detail: String(localized: "지금은 '\(DecisionStateInfo(decision).label)' 상태입니다. 선택은 지우고 메모는 남겼습니다."))
+                }
+                Text(decision.title).font(CEFont.title).foregroundStyle(CE.ink)
+                    .lineSpacing(CELeading.spacing(16.5, 1.4))
+                    .fixedSize(horizontal: false, vertical: true)
+                if !decision.detail.isEmpty {
+                    MarkdownText(text: decision.detail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
+                        .environment(\.localFileAuthor, decision.memberId)
+                }
+                if !decision.options.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(decision.options, id: \.k) { option in
+                            OptionTile(option: option, recommended: option.k == decision.rec, picked: choice == option.k,
+                                       somethingPicked: choice != nil, wasLastChoice: reanswer && decision.choice == option.k) {
+                                choice = choice == option.k ? nil : option.k; memoOnly = false
+                            }
+                            .disabled(busy || stale)
+                        }
+                    }
+                }
+                TextField(decision.options.isEmpty ? "답을 적어 주세요" : "메모 (선택) — 다른 생각이나 조건", text: $note, axis: .vertical)
+                    .lineLimit(2...6)
+                    .lineSpacing(CELeading.spacing(15, 1.5))
+                    .ceField()
+                    .disabled(busy)
+                    .onChange(of: note) { _, value in if !reanswer { drafts.setMemo(value, for: decision.id) }; error = nil }
+                    .accessibilityLabel(decision.options.isEmpty ? "답" : "메모")
+                if !decision.options.isEmpty && typed && picked == nil && !memoOnly {
+                    Button(reanswer ? String(localized: "메모로 바꾸기") : String(localized: "메모만 보내기")) { memoOnly = true }
+                        .ceSecondaryButton().controlSize(.regular).fixedSize()
+                        .disabled(busy || stale)
+                }
+                if showsConfirm { confirmBar }
+                if sameAsNow && choice != nil { Text(InlineDecisionText.sameAnswer).font(CEFont.meta).foregroundStyle(CE.ink2) }
+                if let error { ErrorLine(text: error) }
+            }
+        }
+        #if os(iOS)
+        .presentationDetents([.large])
+        #endif
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if !reanswer { note = drafts.memo(for: decision.id) ?? "" }
+        }
+        .layoutProbe("decision.sheet.\(selection.mode.rawValue)")
+    }
+
+    @ViewBuilder private var reanswerNotice: some View {
+        let label = decision.answerLabel ?? InlineDecisionText.memoOnly
+        let quote = decision.answerQuote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let received = decision.status == "delivered" ? InlineDecisionText.alreadyReceived(who) : nil
+        let detail = [quote.isEmpty ? nil : InlineDecisionText.ownerQuote(plainOneLine(quote)), received].compactMap { $0 }.joined(separator: "\n")
+        InlineNotice(tone: .accent, icon: "text.bubble", title: InlineDecisionText.secretaryAnswer(label), detail: detail.isEmpty ? nil : detail)
+    }
+
+    private var showsConfirm: Bool {
+        guard !stale, !sameAsNow else { return false }
+        if decision.options.isEmpty { return typed }
+        return picked != nil || (memoOnly && typed)
+    }
+
+    private var confirmBar: some View {
+        let quoted = picked?.label ?? (decision.options.isEmpty ? plainOneLine(note) : nil)
+        let needsNote = picked?.needsNote == true && !typed
+        let verb: String
+        if reanswer { verb = quoted.map { String(localized: "\(particleRo($0)) 바꾸기") } ?? String(localized: "메모로 바꾸기") }
+        else if decision.options.isEmpty { verb = String(localized: "답 보내기") }
+        else { verb = quoted.map { String(localized: "\(particleRo($0)) 결정") } ?? String(localized: "메모만 보내기") }
+        return ConfirmBar(quoted: quoted, verb: verb,
+                          hint: needsNote ? String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다") : picked != nil && typed ? String(localized: "메모도 함께 보냅니다") : nil,
+                          busy: busy, disabled: needsNote || !store.uiCanWrite, stretch: !isMac, shiftedAt: Date.distantPast,
+                          onConfirm: { Task { await submit() } },
+                          onCancel: { choice = nil; memoOnly = false })
+    }
+
+    private func submit() async {
+        guard !busy else { return }
+        busy = true; error = nil
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sendChoice = decision.options.isEmpty ? nil : (memoOnly && picked == nil ? nil : choice)
+        let ok: Bool
+        if reanswer {
+            ok = await store.reanswerDecision(decision, choice: sendChoice, note: text.isEmpty ? nil : text)
+        } else {
+            ok = await store.answerDecision(decision, choice: sendChoice, note: text.isEmpty ? nil : text)
+        }
+        busy = false
+        if ok {
+            if !reanswer, drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) == text { drafts.clearMemo(decision.id) }
+            dismiss()
+        } else {
+            error = store.errorMessage.map(friendlyError) ?? String(localized: "답변 결과를 확인하지 못했습니다. 내 메모는 남겼습니다.")
+        }
+    }
+}

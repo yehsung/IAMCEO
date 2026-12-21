@@ -2,7 +2,7 @@
 // orchestrator.ts 에서 옮겨 왔다(동작은 그대로다). 원본을 저장소에 쓰고 전달 의도를 줄 세운 뒤 펌프를 민다.
 // 턴 상태는 Orchestrator 의 것을 TurnContext 로만 읽고 쓴다. 세션 수명·펌프는 Orchestrator 가 맡고, 여기서는 포트로만 부른다.
 import type { AgentOperationContext, ManualInboxAckRequest, ManualInboxAckResult, ManualInboxBatch } from "../../shared/operations.ts";
-import type { Attachment, Decision, DecisionCloseFollowUp, DecisionCloseKind, DecisionOption, Delivery, Member, Message, MessageKind, Project, Todo, TodoOutcome, WorkItem, WorkSec } from "../../shared/types.ts";
+import type { Attachment, Decision, DecisionCloseFollowUp, DecisionCloseKind, DecisionOption, Delivery, Member, Message, MessageKind, MessageMemory, Project, Todo, TodoOutcome, WorkItem, WorkSec } from "../../shared/types.ts";
 import { attachmentLines, formatAnswer, formatAnswerFor, formatInstruction, formatReport, formatSystem, isTidy, normalizeQuote, normalizeSpace, QUOTE_SCAN_PAGES, quotedInline, quoteMatches, quoteNeedsContext, type QuoteSource, type VerifiedQuote } from "../delivery-text.ts";
 import type { AgentToolDef, AgentToolResult, AskWaitResult } from "../orchestrator-api.ts";
 import type { AgentToolsImpl, Orchestrator, UrgentOutcome, UrgentStop, UrgentWaitReason } from "../orchestrator.ts";
@@ -10,7 +10,9 @@ import { josa } from "../roles.ts";
 import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
-import { checkAssignRequest, linkAssignment, noteTeamReport, unresolvedReportLine } from "./secretary.ts";
+import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, unresolvedReportLine } from "./secretary.ts";
+import { stripInternalIds } from "../secretary.ts";
+import { memoryForAnswer, newsLinks, replyTarget, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
 export interface AssignInput {
@@ -56,6 +58,8 @@ export interface PostInput {
   group?: string | null;
   correctsMessageId?: string | null;
   supersedes?: string | null;
+  /** 0.3.1(R5): 비서 글의 빠른 답 단추(2~3개, 각 20자 이하. 검사는 도구 스키마). 비서(모드 켜짐)의 말에만 싣는다. */
+  choices?: string[] | null;
 }
 
 export interface AskInput {
@@ -559,6 +563,24 @@ export class MemberFlows {
       const previous = this.store.requireMessage(input.correctsMessageId);
       if (previous.projectId !== member.projectId || previous.memberId !== member.id || previous.mine) throw new ApiError(400, "자신이 작성한 보고만 정정할 수 있습니다", "report_not_own");
     }
+    // 0.3.1(C5): 대표에게 가는 비서 글에서 내부 번호(#msg_·rq_·d_·dl_·r_·f_)를 지운다(자료 링크 줄은 서버가 붙이므로 그 앞에서). 지운 수는 비서 활동에.
+    let idsRemoved = 0;
+    // 0.3.1(C2·C4): 비서(모드 켜짐)의 말이면 그 턴 봉투의 마지막 대표 글(replyTo)과, 소식 한 건의 결재(decision_id 를 싣지 않았을 때)·요청 끝을 서버가 잇는다.
+    let secretaryLinks: { replyTo: string | null; decisionId?: string; requestId?: string; choices?: string[]; memory?: MessageMemory } | null = null;
+    if (member.kind === "secretary") {
+      const title = stripInternalIds(input.title), body = stripInternalIds(input.body ?? "");
+      idsRemoved = title.removed + body.removed;
+      if (idsRemoved) input = { ...input, title: title.text || input.title, body: body.text };
+      if (this.store.secretaryModeOn(member.projectId)) {
+        const deliveries = turnDeliveries(this.store, member.id);
+        const since = turnStartAt(this.store, member.id);
+        // 0.3.1(R5): 빠른 답 단추와, 이 턴에 결정 기록을 남겼으면 '기록함' 칩.
+        const choices = (input.choices ?? []).map(choice => choice.trim()).filter(Boolean);
+        const memory = memoryForAnswer(this.store, member, since);
+        secretaryLinks = { replyTo: replyTarget(this.store, deliveries), ...newsLinks(this.store, member, deliveries, { decisionId: input.decisionId }, since),
+          ...(choices.length ? { choices } : {}), ...(memory ? { memory } : {}) };
+      }
+    }
     const conductor = member.kind === "worker" ? this.store.getConductor(member.projectId) : null;
     // 0.3.0(W10): 작업본 팀장의 '완료' 보고면 거래 전에 브랜치 끝(done_head)과 요약(앞섬·미커밋)을 구한다(각 상한 3초). 공용 팀장·꺼진 프로젝트는 null(지금 그대로).
     const worktrees = (this.port.host as Partial<Orchestrator> | undefined)?.worktrees;
@@ -567,9 +589,15 @@ export class MemberFlows {
     const { value: message, deliveries } = this.store.withDeliveryIntents(() => this.store.createMessage({
       projectId: member.projectId, memberId: member.id, who: member.name, kind: input.kind,
       title: rt.direct ? `(직접) ${input.title}` : input.title,
-      body: [input.body ?? "", extra].filter(Boolean).join("\n\n"), decisionId: input.decisionId ?? null, fileId: files[0]?.id ?? null,
+      body: [input.body ?? "", extra].filter(Boolean).join("\n\n"), decisionId: input.decisionId ?? secretaryLinks?.decisionId ?? null, fileId: files[0]?.id ?? null,
+      ...(secretaryLinks ? { replyTo: secretaryLinks.replyTo, requestId: secretaryLinks.requestId ?? null, choices: secretaryLinks.choices ?? null, memory: secretaryLinks.memory ?? null } : {}),
     }), message => {
       this.store.noteDelegationPost(member.id, `${message.title}\n${message.body}`);
+      // 0.3.1(R2·C5): 비서의 말이면 이 턴에 넘긴 요청의 답 글로 잇고(요청 카드가 이 글 아래 붙는다), 지운 내부 번호 수를 활동에 남긴다.
+      if (member.kind === "secretary") {
+        linkSecretaryReply(this.store, member, message.id);
+        if (idsRemoved) this.store.appendActivity(member.id, "system", textRef("activity.internal_ids_removed", { count: String(idsRemoved) }));
+      }
       this.store.saveReportReferences(member.projectId, { sourceMessageId: message.id, fileIds: files.map(file => file.id), decisionIds: input.decisionId ? [input.decisionId] : [], authoredAt: message.at, sequence: this.store.boardRevision(member.projectId), correctsMessageId: input.correctsMessageId ?? null });
       // 0.3.0: 비서에게는 ask 가 없다(대표와 말하며 결재는 decision_answer·앱으로). 결재 카드를 올리라는 안내를 하지 않는다.
       if (member.kind !== "secretary" && this.missingApprovalCard(member, input)) {

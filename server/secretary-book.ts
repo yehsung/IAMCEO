@@ -5,9 +5,10 @@
 //   (Store 가 이 파일을 가져오므로 순환하지 않게 타입만 쓴다).
 // - 요청을 만들고 취소하고, PM 의 owner_notify·팀장 보고를 요청에 잇고, 소식 창을 닫아 비서에게 보내는 흐름은 server/flows/secretary.ts 다.
 import type { Database } from "bun:sqlite";
-import type { Decision, Delivery, OwnerRequest, OwnerRequestLink, OwnerRequestList, OwnerRequestStage, Todo } from "../shared/types.ts";
-import { newId, nowIso } from "./db.ts";
-import { normalizeSpace, quotedInline } from "./delivery-text.ts";
+import type { Decision, Delivery, OwnerRequest, OwnerRequestLink, OwnerRequestList, OwnerRequestStage, OwnerRequestSummary, Todo } from "../shared/types.ts";
+import { newId, nowIso, OWNER_REQUEST_COLUMNS } from "./db.ts";
+import { PM_LABEL } from "../shared/server-text.ts";
+import { bracketed, normalizeSpace } from "./delivery-text.ts";
 import type { Store } from "./store.ts";
 
 /** 비서 요약의 길이 한도. */
@@ -18,8 +19,14 @@ export const REQUEST_QUOTE_MAX = 8000;
 export const REQUEST_SOURCES_MAX = 5;
 /** 끝난 요청을 읽을 때 최근 몇 개까지 싣는가(GET /api/projects/:id/requests). */
 export const CLOSED_REQUESTS_LIMIT = 50;
-/** 소식 묶음 창: 깨우는 항목이 처음 들어온 때부터 이만큼 모았다가 비서에게 한 번에 보낸다(푸시 완료 묶음과 같은 길이). 급한 항목은 바로 닫는다. */
+/** 소식 묶음 창: 깨우는 항목이 처음 들어온 때부터 이만큼 모았다가 비서에게 한 번에 보낸다(푸시 완료 묶음과 같은 길이). 대표가 자리를 비웠을 때의 창이다. */
 export const DIGEST_WINDOW_MS = 120_000;
+/** 0.3.1(C4): 대표가 대화 중(최근 DIGEST_OWNER_ACTIVE_MS 안에 비서 칸에 글을 보냄)이면 깨우는 항목의 창. 맡긴 일의 결과를 12초 안에 전하려는 것이다. */
+export const DIGEST_ACTIVE_WINDOW_MS = 10_000;
+/** 0.3.1(C4): '대화 중'으로 보는 대표의 마지막 비서 칸 글 나이. */
+export const DIGEST_OWNER_ACTIVE_MS = 5 * 60_000;
+/** 0.3.1(C4): 급한 항목도 이만큼은 모은다(같은 흐름의 결재 둘·막힘이 몇 초 사이로 오면 한 번에, T08). */
+export const DIGEST_URGENT_MS = 3_000;
 
 /** 끝난 단계. 이 단계의 요청은 다시 잇지도 단계를 바꾸지도 않는다. */
 export const CLOSED_STAGES: ReadonlySet<OwnerRequestStage> = new Set(["done", "dropped"]);
@@ -80,7 +87,30 @@ export function clipLine(text: string, max: number): string {
 
 export class SecretaryBook {
   private ready: boolean | null = null;
+  private extraColumns: boolean | null = null;
+  /**
+   * 0.3.1(R2): 요청 줄이 실제로 바뀐 뒤(insert·단계·링크·보고·전달·답 글·결과 글·덧붙임) 부른다. Store 가 생성자에서 이어
+   * (Store.noteSecretaryChanged) 모드가 켜진 프로젝트에만 커밋 뒤 project 사건을 한 번 낸다. 없으면(시험의 맨 책) 아무것도 하지 않는다.
+   */
+  onChange: ((projectId: string) => void) | null = null;
   constructor(private readonly db: Database) {}
+
+  /** 0.3.1: 요청 줄의 덧열(reply_message_id·result_message_id·amended_at)이 있는가. 없으면(이주만 돈 시험 DB) 그 칸을 쓰지도 싣지도 않는다. */
+  hasExtraColumns(): boolean {
+    if (this.extraColumns === true) return true;
+    if (!this.available()) return false;
+    const columns = new Set(this.db.query<{ name: string }, []>("PRAGMA table_info(owner_requests)").all().map(c => c.name));
+    this.extraColumns = OWNER_REQUEST_COLUMNS.every(([column]) => columns.has(column));
+    return this.extraColumns;
+  }
+
+  private changed(projectId: string | null | undefined): void {
+    if (projectId) this.onChange?.(projectId);
+  }
+
+  private projectOf(requestId: string): string | null {
+    return this.row("SELECT project_id FROM owner_requests WHERE id = ?", requestId)?.project_id ?? null;
+  }
 
   /**
    * 표가 있는가(openDb 가 열 때마다 만든다. 이주만 돌린 시험 DB 에는 없다: 그때 요청·소식은 남지 않는다). 처음 한 번만 본다
@@ -110,6 +140,7 @@ export class SecretaryBook {
     this.run(`INSERT INTO owner_requests (id, project_id, source_message_id, source_message_ids_json, secretary_id, pm_id, summary, quote, note, stage, stage_at, created_at, updated_at, record_message_id, delivery_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)`,
       id, input.projectId, input.sourceMessageIds[0], JSON.stringify(input.sourceMessageIds), input.secretaryId, input.pmId, input.summary, input.quote, input.note, at, at, at, input.recordMessageId, input.deliveryId);
+    this.changed(input.projectId);
     return id;
   }
 
@@ -144,10 +175,80 @@ export class SecretaryBook {
    */
   setStage(id: string, stage: OwnerRequestStage, note?: string | null, at = nowIso()): boolean {
     const closed = CLOSED_STAGES.has(stage);
-    return this.run(`UPDATE owner_requests SET stage = ?, stage_at = CASE WHEN stage = ? THEN stage_at ELSE ? END, updated_at = ?,
+    const done = this.run(`UPDATE owner_requests SET stage = ?, stage_at = CASE WHEN stage = ? THEN stage_at ELSE ? END, updated_at = ?,
         closed_at = CASE WHEN ? THEN ? ELSE NULL END, close_note = CASE WHEN ? THEN ? ELSE close_note END
       WHERE id = ? AND stage NOT IN ('done','dropped')`,
       stage, stage, at, at, closed ? 1 : 0, at, note !== undefined ? 1 : 0, note ?? null, id) > 0;
+    if (done) this.changed(this.projectOf(id));
+    return done;
+  }
+
+  /**
+   * 0.3.1(R2): 요청을 끝내거나 막힘으로 알린 글(PM 의 owner_notify 기록 글, 막힘을 보고한 팀장 글). 다시 맡겨 끝나면 새 글로 바뀐다.
+   * 요청판의 '결과 보기'가 이 글로 간다(OwnerRequest.resultMessageId, done·blocked 일 때만 싣는다).
+   */
+  setResultMessage(id: string, messageId: string): void {
+    if (!this.hasExtraColumns()) return;
+    if (this.run("UPDATE owner_requests SET result_message_id = ? WHERE id = ? AND result_message_id IS NOT ?", messageId, id, messageId) > 0) this.changed(this.projectOf(id));
+  }
+
+  /**
+   * 0.3.1(R2·C3): 요청을 맡긴 턴에 비서가 대표에게 한 답 글(post·request.reply·턴 끝 답 글, 따로 말하지 않았으면 서버의 '넘겼습니다' 확인 글).
+   * 앱이 그 글 아래에 요청 카드를 붙인다. 이미 있으면 그대로 둔다(첫 답이 '맡겼어요' 글이다). 적었으면 true.
+   */
+  setReplyMessage(id: string, messageId: string): boolean {
+    if (!this.hasExtraColumns()) return false;
+    const done = this.run("UPDATE owner_requests SET reply_message_id = ? WHERE id = ? AND reply_message_id IS NULL", messageId, id) > 0;
+    if (done) this.changed(this.projectOf(id));
+    return done;
+  }
+
+  /** 0.3.1: PM 에게 넣은 이 request 전달로 만든 요청(배정 확인 글을 답 글로 이을 때). 표가 없으면 빈 목록. */
+  requestsByDelivery(deliveryId: string): string[] {
+    if (!this.available()) return [];
+    return this.rows("SELECT id FROM owner_requests WHERE delivery_id = ?", deliveryId).map(r => r.id as string);
+  }
+
+  /** 0.3.1: 이 비서가 since 뒤에 만든, 아직 답 글이 없는 요청(만든 차례). 비서의 답 글을 그 턴의 요청에 이을 때 쓴다. */
+  requestsAwaitingReply(secretaryId: string, since: string): string[] {
+    if (!this.hasExtraColumns()) return [];
+    return this.rows("SELECT id FROM owner_requests WHERE secretary_id = ? AND created_at >= ? AND reply_message_id IS NULL ORDER BY created_at, rowid", secretaryId, since).map(r => r.id as string);
+  }
+
+  /** 0.3.1(R2·C2): 대표가 조건을 덧붙였다(request action amend). 요청 카드의 '조건 바뀜 hh:mm'. 끝난 요청은 바꾸지 않는다. 바꿨으면 true. */
+  markAmended(id: string, at = nowIso()): boolean {
+    if (!this.hasExtraColumns()) return false;
+    const done = this.run("UPDATE owner_requests SET amended_at = ?, updated_at = ? WHERE id = ? AND stage NOT IN ('done','dropped')", at, at, id) > 0;
+    if (done) this.changed(this.projectOf(id));
+    return done;
+  }
+
+  /**
+   * 0.3.1(C2): 덧붙인 대표 글을 요청의 근거에 더한다(근거 목록 끝, 원문 사본은 빈 줄 하나 뒤에 이어 붙이고 REQUEST_QUOTE_MAX 에서 앞을 남긴다).
+   * 그 글로 다시 create 하면 이 요청을 돌려주고(requestIdContaining), requests 의 대표 원문에 덧붙인 말도 보인다. 끝난 요청은 바꾸지 않는다.
+   */
+  addSources(id: string, messageIds: readonly string[], quote: string, at = nowIso()): boolean {
+    const row = this.row("SELECT source_message_ids_json, source_message_id, quote, project_id FROM owner_requests WHERE id = ? AND stage NOT IN ('done','dropped')", id);
+    if (!row) return false;
+    const ids = json<string[]>(row.source_message_ids_json, [row.source_message_id]);
+    const next = [...ids, ...messageIds.filter(m => !ids.includes(m))];
+    const joined = [row.quote ?? "", quote].filter(Boolean).join("\n\n");
+    const chars = Array.from(joined);
+    const clipped = chars.length > REQUEST_QUOTE_MAX ? `${chars.slice(0, REQUEST_QUOTE_MAX).join("")}…` : joined;
+    this.run("UPDATE owner_requests SET source_message_ids_json = ?, quote = ?, updated_at = ? WHERE id = ?", JSON.stringify(next), clipped, at, id);
+    this.changed(row.project_id);
+    return true;
+  }
+
+  /**
+   * 0.3.1(R2): 요청판 요약(Project.secretary.requests). 끝나지 않은 요청 수·막힌 요청 수·가장 늦은 updated_at. 표가 없으면 null.
+   * 앱은 updatedAt 이 바뀌면 목록을 다시 읽는다.
+   */
+  summary(projectId: string): OwnerRequestSummary | null {
+    if (!this.available()) return null;
+    const row = this.row(`SELECT COALESCE(SUM(stage NOT IN ('done','dropped')), 0) AS open, COALESCE(SUM(stage = 'blocked'), 0) AS blocked, MAX(updated_at) AS updated_at
+      FROM owner_requests WHERE project_id = ?`, projectId);
+    return { open: Number(row?.open ?? 0), blocked: Number(row?.blocked ?? 0), updatedAt: row?.updated_at ?? null };
   }
 
   /**
@@ -181,10 +282,15 @@ export class SecretaryBook {
       projectId, JSON.stringify(reportMessageIds)).map(r => r.id as string);
   }
 
-  /** 팀장 지시를 요청에 잇는다. 다시 맡겼으면(받음·들어감·팀장 완료·막힘) '맡김'으로 돌린다. 진행 중이면 그대로 둔다. */
+  /**
+   * 팀장 지시를 요청에 잇는다. 다시 맡겼으면(받음·들어감·팀장 완료·막힘) '맡김'으로 돌린다. 진행 중이면 그대로 둔다.
+   * 0.3.1(R2): 링크를 새로 넣었으면 단계가 그대로여도 updated_at 을 올린다(요청판 요약의 '바뀐 때'가 두 번째 지시도 잡게).
+   */
   addLink(requestId: string, deliveryId: string, memberId: string, at = nowIso()): void {
-    this.run("INSERT OR IGNORE INTO owner_request_links (request_id, delivery_id, member_id, created_at) VALUES (?, ?, ?, ?)", requestId, deliveryId, memberId, at);
-    this.run(`UPDATE owner_requests SET stage = 'assigned', stage_at = ?, updated_at = ? WHERE id = ? AND stage IN ('received','accepted','reported','blocked')`, at, at, requestId);
+    const linked = this.run("INSERT OR IGNORE INTO owner_request_links (request_id, delivery_id, member_id, created_at) VALUES (?, ?, ?, ?)", requestId, deliveryId, memberId, at) > 0;
+    const staged = this.run(`UPDATE owner_requests SET stage = 'assigned', stage_at = ?, updated_at = ? WHERE id = ? AND stage IN ('received','accepted','reported','blocked')`, at, at, requestId) > 0;
+    if (linked && !staged) this.run("UPDATE owner_requests SET updated_at = ? WHERE id = ? AND stage NOT IN ('done','dropped')", at, requestId);
+    if (linked || staged) this.changed(this.projectOf(requestId));
   }
 
   /** 이 전달들에 이어진 요청 링크(그 팀장 것만 고르는 것은 부르는 쪽). */
@@ -208,16 +314,25 @@ export class SecretaryBook {
   markLink(requestId: string, deliveryId: string, kind: "완료" | "막힘", messageId: string, at = nowIso()): void {
     this.run("UPDATE owner_request_links SET reported_kind = ?, reported_at = ?, report_message_id = ? WHERE request_id = ? AND delivery_id = ?", kind, at, messageId, requestId, deliveryId);
     this.run("UPDATE owner_requests SET updated_at = ? WHERE id = ?", at, requestId);
+    this.changed(this.projectOf(requestId));
   }
 
-  /** 전달이 들어갔다(Store.setDeliveryStatus → delivered). PM 의 request 전달이면 받음 → 접수, 이어진 팀장 지시면 → 진행. */
-  delivered(d: Pick<Delivery, "id" | "kind">, at = nowIso()): void {
+  /**
+   * 전달이 들어갔다(Store.setDeliveryStatus → delivered). PM 의 request 전달이면 받음 → 접수, 이어진 팀장 지시면 → 진행.
+   * 0.3.1(R2): live(모드가 켜진 프로젝트)면 이어진 열린 요청의 updated_at 도 올린다(단계가 그대로인 두 번째 지시의 들어감도 요청판이 알게).
+   * 꺼진 프로젝트(예전에 이은 지시가 끈 뒤에 들어감)는 0.3.0 과 같은 쓰기만 한다.
+   */
+  delivered(d: Pick<Delivery, "id" | "kind"> & Partial<Pick<Delivery, "projectId">>, at = nowIso(), live = false): void {
+    let changed = false;
     if (d.kind === "request") {
-      this.run("UPDATE owner_requests SET stage = 'accepted', stage_at = ?, updated_at = ? WHERE delivery_id = ? AND stage = 'received'", at, at, d.id);
+      changed = this.run("UPDATE owner_requests SET stage = 'accepted', stage_at = ?, updated_at = ? WHERE delivery_id = ? AND stage = 'received'", at, at, d.id) > 0;
     } else if (d.kind === "instruction") {
-      this.run(`UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?
-        WHERE id IN (SELECT request_id FROM owner_request_links WHERE delivery_id = ?) AND stage IN ('received','accepted','assigned')`, at, at, d.id);
+      changed = this.run(`UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?
+        WHERE id IN (SELECT request_id FROM owner_request_links WHERE delivery_id = ?) AND stage IN ('received','accepted','assigned')`, at, at, d.id) > 0;
+      if (live) changed = this.run(`UPDATE owner_requests SET updated_at = ?
+        WHERE id IN (SELECT request_id FROM owner_request_links WHERE delivery_id = ?) AND stage NOT IN ('done','dropped') AND updated_at < ?`, at, d.id, at) > 0 || changed;
     }
+    if (changed) this.changed(d.projectId ?? null);
   }
 
   /** 요청 추적판 읽기: 열린 것 전부(만든 차례) + 끝난 것 최근 closedLimit 개(끝난 차례의 역순). */
@@ -247,7 +362,22 @@ export class SecretaryBook {
       id: r.id, projectId: r.project_id, sourceMessageIds: json<string[]>(r.source_message_ids_json, [r.source_message_id]), secretaryId: r.secretary_id ?? null, pmId: r.pm_id ?? null,
       summary: r.summary, quote: r.quote, note: r.note ?? null, stage: r.stage, stageAt: r.stage_at, createdAt: r.created_at, updatedAt: r.updated_at,
       closedAt: r.closed_at ?? null, closeNote: r.close_note ?? null, recordMessageId: r.record_message_id ?? null, links,
+      // 0.3.1: 있을 때만 싣는다(열은 db.ts OWNER_REQUEST_COLUMNS. 0.3.0 요청 줄·열이 없는 DB 는 칸이 없다).
+      ...(r.reply_message_id ? { replyMessageId: r.reply_message_id as string } : {}),
+      ...((): { resultMessageId?: string } => { const id = this.resultMessageOf(r); return id ? { resultMessageId: id } : {}; })(),
+      ...(r.amended_at ? { amendedAt: r.amended_at as string } : {}),
     };
+  }
+
+  /**
+   * 0.3.1(R2): 끝냄·막힘을 알린 글. 끝났거나(done) 막힌(blocked) 요청에만 있다(열린·취소한 요청은 없다). 열(result_message_id)이 먼저이고,
+   * 열이 비었으면(0.3.0 요청 줄) 그 요청의 소식 항목(request_done·request_blocked)에서 찾는다. 소식 항목이 정리됐으면(90일) 없다.
+   */
+  private resultMessageOf(r: Row): string | null {
+    if (r.stage !== "done" && r.stage !== "blocked") return null;
+    if (r.result_message_id) return r.result_message_id as string;
+    return this.row(`SELECT ref_id FROM owner_digest_items WHERE request_id = ? AND ref_type = 'message' AND kind IN ('request_done','request_blocked')
+      ORDER BY created_at DESC, seq DESC LIMIT 1`, r.id)?.ref_id ?? null;
   }
 
   // ---- 소식 묶음(S5) ----
@@ -325,6 +455,19 @@ export class SecretaryBook {
     return true;
   }
 
+  /** 0.3.1(C4): 이 news 전달로 보낸 창(겹침 막기·결재 잇기가 그 항목을 본다). 없으면 null. */
+  windowByDelivery(deliveryId: string): DigestWindow | null {
+    if (!this.available()) return null;
+    const row = this.row("SELECT * FROM owner_digests WHERE delivery_id = ?", deliveryId);
+    return row ? toWindow(row) : null;
+  }
+
+  /** 0.3.1(C2): 소식 전달을 다시 넣었다(소식 턴을 멈추고 대표 글과 다시 묶음). 그 창이 새 전달을 가리키게 한다. */
+  moveDelivery(from: string, to: string): void {
+    if (!this.available()) return;
+    this.run("UPDATE owner_digests SET delivery_id = ? WHERE delivery_id = ?", to, from);
+  }
+
   /** 시험·진단용: 창 하나. */
   window(id: string): DigestWindow | null {
     if (!this.available()) return null;
@@ -343,8 +486,19 @@ export function secretaryBook(store: Pick<Store, "db">): SecretaryBook {
 }
 
 /**
+ * 0.3.1(C4): 이 프로젝트에 지금 깨우는 소식 항목이 들어오면 창을 언제 닫을지. 급하면 DIGEST_URGENT_MS 뒤(같은 흐름 묶기), 대표가 대화 중이면
+ * DIGEST_ACTIVE_WINDOW_MS 뒤, 자리를 비웠으면 DIGEST_WINDOW_MS 뒤.
+ */
+export function digestDue(store: Pick<Store, "lastOwnerChatAt">, projectId: string, urgent: boolean, now = Date.now()): number {
+  if (urgent) return now + DIGEST_URGENT_MS;
+  const active = typeof store.lastOwnerChatAt === "function" && !!store.lastOwnerChatAt(projectId, new Date(now - DIGEST_OWNER_ACTIVE_MS).toISOString());
+  return now + (active ? DIGEST_ACTIVE_WINDOW_MS : DIGEST_WINDOW_MS);
+}
+
+/**
  * 소식 항목을 하나 얹는다(S5). 비서 모드가 꺼진 프로젝트는 남기지 않는다(다시 켤 때 묵은 소식이 한꺼번에 가지 않게).
- * 깨우는 항목이 들어왔는데 창의 닫는 때가 없으면 지금 + DIGEST_WINDOW_MS 로 정하고, 급한 항목은 닫는 때를 지금으로 당긴다(커밋 뒤 Store.onDigestDue 로 곧바로 보낸다).
+ * 깨우는 항목이 들어오면 닫는 때를 digestDue 로 정한다(이미 더 이른 닫는 때가 있으면 그대로). 0.3.1(C4): 급한 항목도 3초 모으고, 대표가 대화 중이면 10초 창이다.
+ * 닫는 때를 정하거나 당기면 커밋 뒤 Store.onDigestScheduled 로 그때에 맞춘 타이머를 건다(30초 틱은 서버가 다시 떴을 때 줍는 길이다).
  * 깨우지 않는 항목만 있으면 닫는 때를 정하지 않는다(다음 깨우는 항목과 함께 간다). 부르는 쪽의 트랜잭션 안에서도, 밖에서도 부를 수 있다.
  */
 export function noteDigest(store: Store, projectId: string, item: DigestItemInput, now = Date.now()): void {
@@ -356,20 +510,34 @@ export function noteDigest(store: Store, projectId: string, item: DigestItemInpu
     book.addItem(window.id, { ...item, text: clipLine(item.text, 600) }, at);
     if (!item.wake) return;
     const current = window.closesAt ? Date.parse(window.closesAt) : null;
-    const due = item.urgent ? now : now + DIGEST_WINDOW_MS;
-    if (current === null || due < current) book.setClosesAt(window.id, new Date(due).toISOString());
-    if (item.urgent) store.afterCommit(() => store.onDigestDue?.(projectId));
+    const due = digestDue(store, projectId, !!item.urgent, now);
+    if (current !== null && due >= current) return;
+    book.setClosesAt(window.id, new Date(due).toISOString());
+    store.afterCommit(() => store.onDigestScheduled?.(projectId, due));
   });
 }
 
-/** Store 의 결재 기록 자리에서 부른다: 모드 프로젝트에서 결재 카드가 (새로 또는 다시) 열리면 급한 소식 항목. */
+/**
+ * Store 의 결재 기록 자리에서 부른다: 모드 프로젝트에서 결재 카드가 (새로 또는 다시) 열리면 급한 소식 항목.
+ * 0.3.1(T10): 선택지·추천에 더해 추천 까닭(그 선택지의 설명)·메모가 필요한 선택지·자료 id·내용 앞 300자를 싣는다(비서가 board 없이 카드 내용을 전하게).
+ * 0.3.1(T19): 값은 「」로 감싼다(역슬래시 따옴표를 비서가 옮기지 않게).
+ */
 export function noteDecisionDigest(store: Store, before: Decision | null, after: Decision): void {
-  if (after.status !== "open" || before?.status === "open") return;
+  if (after.status !== "open" || before?.status === "open" || !store.secretaryModeOn(after.projectId)) return;
   const what = after.kind === "tool_permission" ? " (도구 승인 요청: 대표가 앱에서 직접 누른다)" : after.kind === "usage_limit" ? " (사용 한도: 대표가 앱에서 고른다)" : "";
-  const options = after.kind ? "" : after.options.length ? ` 선택지: ${after.options.map(o => `${o.k}='${quotedInline(clipLine(o.label, 40))}'${o.k === after.rec ? "(추천)" : ""}`).join(", ")}` : "";
+  const options = after.kind ? "" : after.options.length
+    ? ` 선택지: ${after.options.map(o => `${o.k} ${bracketed(clipLine(o.label, 40))}${o.k === after.rec ? `(추천${o.desc ? `: ${bracketed(clipLine(o.desc, 80))}` : ""})` : ""}`).join(", ")}` : "";
+  const memo = after.kind ? [] : after.options.filter(o => o.needsNote).map(o => o.k);
+  const extra = after.kind ? "" : [
+    memo.length ? ` 메모가 필요한 선택지: ${memo.join(",")}` : "",
+    after.fileId ? ` 자료 ${after.fileId}` : "",
+    after.detail.trim() ? ` 내용: ${bracketed(clipLine(after.detail, 300))}` : "",
+  ].join("");
+  // 0.3.1(C5): 물은 이가 PM 이면 저장된 이름('X 총괄') 대신 'PM'(비서가 대표에게 그 이름을 옮기지 않게). 소식은 모드가 켜진 프로젝트에만 남는다.
+  const who = after.memberId && store.getConductor(after.projectId)?.id === after.memberId ? PM_LABEL : after.who;
   noteDigest(store, after.projectId, {
     kind: "decision_opened", wake: true, urgent: true, refType: "decision", refId: after.id,
-    text: `결재 #${after.id} '${quotedInline(clipLine(after.title, 120))}' — ${quotedInline(clipLine(after.who, 40))}${before ? "(다시 열림)" : ""}${what}${options}`,
+    text: `결재 #${after.id} ${bracketed(clipLine(after.title, 120))} — ${bracketed(clipLine(who, 40))}${before ? "(다시 열림)" : ""}${what}${options}${extra}`,
   });
 }
 
@@ -377,12 +545,14 @@ export function noteDecisionDigest(store: Store, before: Decision | null, after:
 export function noteTodoDigest(store: Store, todo: Todo): void {
   noteDigest(store, todo.projectId, {
     kind: "todo_created", wake: true, refType: "todo", refId: todo.id,
-    text: `할 일 #${todo.id} '${quotedInline(clipLine(todo.title, 120))}'${todo.who ? ` — ${quotedInline(clipLine(todo.who, 40))} 부탁` : ""}`,
+    text: `할 일 #${todo.id} ${bracketed(clipLine(todo.title, 120))}${todo.who ? ` — ${bracketed(clipLine(todo.who, 40))} 부탁` : ""}`,
   });
 }
 
 /** Store.setDeliveryStatus 에서 부른다: 요청 단계(받음 → 접수, 맡김 → 진행). 표가 없으면 아무것도 하지 않는다. */
-export function noteRequestDelivered(store: Pick<Store, "db">, delivery: Pick<Delivery, "id" | "kind">): void {
+export function noteRequestDelivered(store: Pick<Store, "db"> & Partial<Pick<Store, "secretaryModeOn">>, delivery: Pick<Delivery, "id" | "kind"> & Partial<Pick<Delivery, "projectId">>): void {
   const book = secretaryBook(store);
-  if (book.available()) book.delivered(delivery);
+  if (!book.available()) return;
+  const live = !!delivery.projectId && typeof store.secretaryModeOn === "function" && store.secretaryModeOn(delivery.projectId);
+  book.delivered(delivery, nowIso(), live);
 }

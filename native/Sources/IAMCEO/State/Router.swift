@@ -24,6 +24,15 @@ struct ProjectRulesSelection: Identifiable, Equatable {
     var id: String { projectID }
 }
 
+/// 0.3.1(A4): 결재 답 시트. answer = 대화 안 결재 카드의 '메모로 답하기', reanswer = 비서가 답한 결재의 '다르게 답하기'(R4).
+enum DecisionSheetMode: String, Sendable { case answer, reanswer }
+struct DecisionSheetSelection: Identifiable, Equatable {
+    /// 연 때의 카드(지금 값은 store 에서 다시 찾는다. 결재됨의 더 불러온 카드처럼 store 에 없을 수도 있다).
+    let decision: Decision
+    let mode: DecisionSheetMode
+    var id: String { "\(decision.id):\(mode.rawValue)" }
+}
+
 struct NotificationRoute {
     let target: PushTarget
     var chatTarget: String? = nil
@@ -72,6 +81,17 @@ final class Router {
     var navigationNotice: String?
     var projectManagement: ProjectManagementSelection?
     var projectRules: ProjectRulesSelection?
+    /// 0.3.1(A8): Mac 대화 오른쪽의 요청판 칸이 펼쳐져 있다. 처음에는 접혀 있다(대화 폭이 웹 기준 밑으로 줄지 않게, critic A13).
+    /// 칸이 들어갈 폭이 아니면 펼쳐 있어도 그리지 않는다(넓히면 다시 보인다). iPhone 은 쓰지 않는다.
+    var requestBoardOpen = false
+    /// 0.3.1(A8): 요청판 시트(iPhone, 좁은 Mac 창). 머리 상태 줄·요청 카드·프로젝트 메뉴가 연다.
+    var requestBoardSheet = false
+    /// 0.3.1(A3·A8): 요청판에서 펼칠 요청 id(대화 안 요청 카드를 누르면). 요청판이 그 줄을 펼친 뒤 지운다.
+    var requestBoardFocusID: String?
+    /// 0.3.1(A8): Mac 에서 지금 대화 옆에 요청판 칸이 들어갈 폭인가(AppShell 이 폭이 바뀔 때 적는다).
+    @ObservationIgnored var requestColumnFits = false
+    /// 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기·다르게 답하기, 결재함의 다르게 답하기).
+    var decisionSheet: DecisionSheetSelection?
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
     @ObservationIgnored private var pendingRoute: NotificationRoute?
@@ -137,6 +157,17 @@ final class Router {
     func showProjectRules(id: String) {
         projectRules = ProjectRulesSelection(projectID: id)
     }
+    /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 은 칸이 들어갈 폭이면 대화 오른쪽 칸을 펼치고, 아니면(좁은 창·iPhone) 시트.
+    func openRequestBoard(focus requestID: String? = nil) {
+        requestBoardFocusID = requestID
+        if !usesPhoneNavigation && requestColumnFits && destination == .chat { requestBoardOpen = true }
+        else { requestBoardSheet = true }
+    }
+    /// 0.3.1: Mac 대화 머리의 '요청판' 단추. 칸이 들어갈 폭이면 칸을 여닫고, 아니면 시트.
+    func toggleRequestBoard() {
+        if !usesPhoneNavigation && requestColumnFits { requestBoardOpen.toggle(); if !requestBoardOpen { requestBoardFocusID = nil } }
+        else { requestBoardSheet = true }
+    }
 
     func cancelPendingNavigation() {
         navigationRevision &+= 1; pendingRoute = nil
@@ -171,6 +202,7 @@ final class Router {
         pendingRoute = nil
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
         showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil
+        requestBoardSheet = false; decisionSheet = nil
         switch route.target {
         case .home, .projectHome: destination = .home
         case .inbox(_, let id): openDecision(id)
@@ -194,7 +226,7 @@ final class Router {
     /// choice was one of them (it was not answered, so it may be offered again).
     @discardableResult func closeSheets() -> Bool {
         let wasChoosingPermission = showPermissionChoice
-        terminalMemberID = nil; projectManagement = nil; projectRules = nil
+        terminalMemberID = nil; projectManagement = nil; projectRules = nil; requestBoardSheet = false; decisionSheet = nil
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
         return wasChoosingPermission
     }
@@ -210,6 +242,7 @@ final class Router {
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil
         phonePaths = [:]
         chatMessageID = nil; showNewMember = false; navigationNotice = nil
+        requestBoardFocusID = nil; requestBoardSheet = false; decisionSheet = nil
         projectResetRevision &+= 1
         if let route = pendingRoute { apply(route) }
     }

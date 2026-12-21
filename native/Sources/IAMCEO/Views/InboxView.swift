@@ -481,6 +481,8 @@ struct InboxView: View {
                         reopenControl(busy: reopening.contains(id)) { Task { await reopen(current, inPlace: true) } }
                             .padding(.top, 2)
                     }
+                    // 0.3.1(R4): 비서가 대표 말로 답한 카드는 기간 안에 한 번 '다르게 답하기'(새 서버만).
+                    if store.canReanswer(current) { DecisionReanswerControl(decision: current).padding(.top, 2) }
                     if let error = reopenErrors[id] { ErrorLine(text: error) }
                 }
                 .padding(.vertical, 13).padding(.horizontal, wide ? 18 : 14)
@@ -580,6 +582,8 @@ struct InboxView: View {
                 reopenControl(busy: reopening.contains(id)) { Task { await reopen(decision, inPlace: false) } }
                     .padding(.top, 6)
             }
+            // 0.3.1(R4): 비서가 대표 말로 답한 카드의 '다르게 답하기'(새 서버, 기간 안, 한 번).
+            if store.canReanswer(decision) { DecisionReanswerControl(decision: decision).padding(.top, 6) }
             if let error = reopenErrors[id] { ErrorLine(text: error) }
             if hasMore {
                 DisclosureLink(title: expanded ? String(localized: "배경 접기") : String(localized: "배경 보기"), expanded: expanded,
@@ -1035,7 +1039,8 @@ private struct DecisionCard: View {
 
     private var decision: Decision { review.decision }
     private var stale: Bool { !busy && review.isStale(comparedTo: latest) }
-    private var whoName: String { decision.who.isEmpty ? String(localized: "담당자") : decision.who }
+    /// 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
+    private var whoName: String { let who = store.askerName(decision); return who.isEmpty ? String(localized: "담당자") : who }
     private var free: Bool { decision.options.isEmpty }
     private var typed: Bool { !review.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var picked: DecisionOption? { decision.options.first { $0.k == review.choice } }
@@ -1529,9 +1534,11 @@ private struct AnsweredBody: View {
     /// 0.2.7: '새 카드 보기'. 없으면 그 카드만 연다.
     var onOpenReplacement: ((String) -> Void)? = nil
     @Environment(Router.self) private var router
+    @Environment(AppStore.self) private var store
 
     private var closed: Bool { decision.status == "closed" }
-    private var who: String { decision.who.isEmpty ? String(localized: "담당자") : decision.who }
+    /// 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
+    private var who: String { let who = store.askerName(decision); return who.isEmpty ? String(localized: "담당자") : who }
 
     var body: some View {
         // Web .ibx-answered (gap 4): title 14.5 / 600 at 1.4; answer, memo and close reason 13.5 at 1.5; meta 12.5 at 1.45.
@@ -1584,6 +1591,18 @@ private struct AnsweredBody: View {
                     Tag(String(localized: "비서가 대표님 말로 답함"), icon: "text.bubble")
                         .padding(.top, 2)
                         .help("비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다")
+                    // 0.3.1(R4): 비서가 근거로 든 대표님 말(0.3.0 서버도 싣는다). 닫힌 카드의 '근거로 든 대표 말'과 같은 모양.
+                    if let quote = decision.answerQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty {
+                        Text(InlineDecisionText.ownerQuote(quote)).font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if let previous = decision.previousAnswer {
+                    // 0.3.1(R4): 대표가 '다르게 답하기'로 바꾼 카드. 앞 답(비서가 전한 답)을 옅게 남긴다.
+                    Tag(InlineDecisionText.changedByOwner, icon: "arrow.triangle.2.circlepath")
+                        .padding(.top, 2)
+                    let label = previous.choice.map { key in decision.options.first { $0.k == key }?.label ?? key } ?? previous.note.map(plainOneLine) ?? InlineDecisionText.memoOnly
+                    Text(InlineDecisionText.previous(label, at: previous.answeredAt)).font(CEFont.meta).foregroundStyle(CE.ink3).lineSpacing(metaLeading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 // 0.2.7: 답에 붙인 첨부. 대화의 첨부와 같은 부품(그림은 미리보기, 파일은 칩)이라 눌러 연다.
                 // 대화처럼 글 선택 밖에 둔다: 이 카드 본문은 글 선택이 켜져 있어, 칩의 이름 글자가 누름 대신 선택을 받지 않게.
@@ -1592,7 +1611,8 @@ private struct AnsweredBody: View {
                 }
                 if decision.status == "answered", let asker, ["blocked", "error", "asleep", "offline"].contains(asker.status) {
                     let info = MemberStatusInfo(asker.status)
-                    Label("\(asker.name)\(particleIGa(asker.name)) '\(info.label)' 상태라 아직 받지 못했습니다", systemImage: info.icon)
+                    let askerName = store.displayName(asker)
+                    Label("\(askerName)\(particleIGa(askerName)) '\(info.label)' 상태라 아직 받지 못했습니다", systemImage: info.icon)
                         .font(CEFont.note).foregroundStyle(CE.attention).lineSpacing(CELeading.note)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1614,9 +1634,11 @@ private struct AnsweredBody: View {
 /// "보냄 → 받음": 보냄 is always lit; 받음 lights only when the asker's CLI received the answer.
 private struct AnswerFlow: View {
     let decision: Decision
+    @Environment(AppStore.self) private var store
     var body: some View {
         let received = decision.status == "delivered"
-        let who = decision.who.isEmpty ? String(localized: "담당자") : decision.who
+        let asker = store.askerName(decision)
+        let who = asker.isEmpty ? String(localized: "담당자") : asker
         // Web .ibx-flow: 12.5 / 600, gap 5, a 12×8 arrow.
         HStack(spacing: 5) {
             Text("보냄").foregroundStyle(CE.success)
@@ -1965,20 +1987,22 @@ struct ErrorLine: View {
 
 /// Final consonant index of the last Hangul syllable (0 = none), or nil when the word does not end in Hangul.
 private func finalConsonant(_ word: String) -> UInt32? {
+    // 0.3.1(A13): 비서 모드의 PM('PM' = 피엠, 받침 ㅁ). 정확히 'PM' 일 때만(Presentation.swift hasFinalConsonant 와 같은 규칙).
+    if word.trimmingCharacters(in: .whitespacesAndNewlines) == "PM" { return 16 }
     guard let scalar = word.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.last,
           (0xAC00...0xD7A3).contains(scalar.value) else { return nil }
     return (scalar.value - 0xAC00) % 28
 }
 
 /// "로" / "으로" for the word, "(으)로" when it cannot be decided.
-private func particleRo(_ word: String) -> String {
+func particleRo(_ word: String) -> String {
     guard appUsesParticles else { return "" }
     guard let jong = finalConsonant(word) else { return "(으)로" }
     return jong == 0 || jong == 8 ? "로" : "으로"
 }
 
 /// "이" / "가" for the word, "이(가)" when it cannot be decided.
-private func particleIGa(_ word: String) -> String {
+func particleIGa(_ word: String) -> String {
     guard appUsesParticles else { return "" }
     guard let jong = finalConsonant(word) else { return "이(가)" }
     return jong == 0 ? "가" : "이"

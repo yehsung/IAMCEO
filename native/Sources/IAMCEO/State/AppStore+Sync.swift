@@ -175,6 +175,14 @@ extension AppStore {
             // 0.3.0: 팀장별 작업본을 아는 서버. 옛 서버면 프로젝트 설정 창에 그 줄이 없다.
             let worktrees = capabilities.capabilities?.worktrees == true
             if serverWorktrees != worktrees { serverWorktrees = worktrees }
+            // 0.3.1: 비서 대화 칸의 새 칸을 싣는 서버. 옛 서버면 비서 칸 머리의 상태 줄이 없다.
+            let secretaryChat = capabilities.capabilities?.secretaryChat == true
+            if serverSecretaryChat != secretaryChat { serverSecretaryChat = secretaryChat }
+            // 0.3.1: 결정 기록 쓰기·지난 기록(R3), 비서가 답한 결재 다시 답하기(R4)를 받는 서버. 옛 서버면 그 단추가 없다.
+            let decisionRecord = capabilities.capabilities?.decisionRecord == true
+            if serverDecisionRecord != decisionRecord { serverDecisionRecord = decisionRecord }
+            let decisionReanswer = capabilities.capabilities?.decisionReanswer == true
+            if serverDecisionReanswer != decisionReanswer { serverDecisionReanswer = decisionReanswer }
             // 0.3.0: '메인 컴퓨터' 상태를 주는 서버. 홈 카드는 이 값을 읽는다(따로 조회하지 않는다). 옛 서버면 지난번 기억도 지운다.
             let hostStatus = capabilities.capabilities?.hostStatus == true
             if serverHostStatus != hostStatus { serverHostStatus = hostStatus }

@@ -646,6 +646,16 @@ export const ERROR_CODES = {
   merge_left_dirty: { ko: "반영을 되돌리지 못해 본판이 합치는 중 상태로 남았습니다. 서버는 더 손대지 않고 대표에게 알렸습니다", en: "The merge couldn't be undone, so the main copy was left mid-merge. The server won't touch it further and told the owner" },
   merge_unknown: { ko: "작업본이나 본판의 상태를 읽지 못해 반영하지 않았습니다. 잠시 뒤 다시 부릅니다", en: "Couldn't read the state of the worktree or the main copy, so nothing was merged. Try again in a moment" },
   // ---- 끝 ----
+  // ---- 0.3.1 비서 대화 경험(.pumasi/secretary/SPEC-0.3.1.md): 결정 기록 쓰기(R3, POST /api/projects/:id/rules)·결재 다시 답하기(R4, POST /api/decisions/:id/reanswer) ----
+  rule_unchanged: { ko: "앞 기록과 바뀐 것이 없습니다", en: "Nothing changed from the earlier record" },
+  decision_reanswer_open: { ko: "아직 열린 결재입니다. 결재할 항목에서 답해 주세요", en: "This decision is still open. Answer it from your decisions" },
+  decision_reanswer_not_secretary: { ko: "비서가 대표님 말로 대신 답한 결재만 다르게 답할 수 있습니다", en: "Only a decision the assistant answered from your words can be answered differently" },
+  decision_reanswer_expired: { ko: "답한 지 하루가 지나 바꿀 수 없습니다. 비서에게 새로 말해 주세요", en: "It's been more than a day since it was answered, so it can't be changed. Tell the assistant instead" },
+  // 0.3.1(T13): 비서의 rule 도구에서 request_id 는 이번 일의 결정(kind decision)에만 묶는다.
+  rule_request_kind: { ko: "요청에는 이번 일의 결정만 묶을 수 있습니다", en: "Only a decision for this piece of work can be tied to a request" },
+  // 0.3.1(C2): 비서의 request amend 에서, 덧붙인 대표 글이 이미 다른 요청의 근거다.
+  request_source_used: { ko: "이미 다른 요청에 넘긴 대표 글입니다", en: "That message was already passed on as another request" },
+  // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -761,7 +761,8 @@ struct HomeView: View {
                 Text(decision.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                     .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
                 HStack(spacing: 6) {
-                    HomeSub(text: [decision.who, relativeTime(decision.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
+                    // 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
+                    HomeSub(text: [store.askerName(decision), relativeTime(decision.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
                     if let waited = Self.waitedLabel(decision, waitingSince: InboxHomePolicy.waitingStart(decision, members: store.members, notices: store.deliveryNotices)) { Tag(waited, tone: .attention) }
                 }
             }
@@ -1250,7 +1251,8 @@ struct HomeView: View {
             let mark = reportMark(message.kind)
             icon = mark.icon; tint = mark.tint
             title = message.title.isEmpty ? homePlainLine(message.body) : message.title
-            who = message.who; at = message.at; kind = String(localized: "\(messageKindLabel(message.kind)) 보고")
+            // 0.3.1(A13): 비서 모드 팀 소식의 PM 글은 'PM'.
+            who = store.senderName(message); at = message.at; kind = String(localized: "\(messageKindLabel(message.kind)) 보고")
             badge = message.kind.isEmpty ? nil : (messageKindLabel(message.kind), Self.reportTone(message.kind))
             action = { router.openChat(chatTarget(for: message.memberId)) }
         case .file(let file):

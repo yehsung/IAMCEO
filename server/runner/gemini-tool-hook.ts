@@ -174,7 +174,7 @@ GIT_GUARD_BLOCK
   if (name === 'run_command') kind = 'command';
   else if (WRITE_TOOLS.includes(name)) { const at = worst(); kind = at === 'inside' ? 'edit' : at === 'temp' ? 'edit_temp' : 'edit_outside'; }
   else if (READ_TOOLS.includes(name)) { const at = worst(); kind = at === 'inside' || ownDefinition() ? null : at === 'temp' ? 'read_temp' : 'read_outside'; }
-  // IAMCEO 가 넣은 MCP 서버(팀장·총괄 iamceo, 0.3.0 비서 iamceo_secretary)의 도구는 묻지 않는다(--settings 의 허용 규칙과 같다).
+  // IAMCEO 가 넣은 MCP 서버(팀장·총괄 iamceo, 0.3.0 비서 iamceo_secretary, 0.3.1 라이브 홈이 아닌 서버의 비서 iamceo_secretary_<홈 해시>)의 도구는 묻지 않는다(--settings 의 허용 규칙과 같다).
   else if (name === 'call_mcp_tool') kind = OWN_SERVERS.includes(args.ServerName) ? null : 'mcp';
   else if (WEB_TOOLS.includes(name)) kind = 'web';
   if (!kind) finish();
@@ -267,6 +267,11 @@ export interface GeminiToolHookScriptOptions {
   /** 시험에서만 줄인다. 실제로는 TOOL_PERMISSION_TTL_MS 보다 조금 길다(permission-hook.ts 와 같다). */
   totalMs?: number;
   pollMs?: number;
+  /**
+   * 0.3.1(C9): IAMCEO 가 agy 에 넣는 MCP 서버 이름(gemini-inject.ts geminiOwnMcpServers(홈)). 이 서버의 도구는 묻지 않는다.
+   * 없으면 GEMINI_OWN_MCP_SERVERS(라이브 홈과 같은 글자).
+   */
+  ownServers?: readonly string[];
 }
 
 /**
@@ -283,7 +288,7 @@ export function writeGeminiToolHook(runDir: string, options: GeminiToolHookScrip
   if (![local, total, poll].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error("Invalid gemini tool hook limits");
   const content = [`const LOCAL_MS = ${local};`, `const TOTAL_MS = ${total};`, `const POLL_MS = ${poll};`, "const MAX_STRING = 4000;", `const MAX_INPUT = ${16 * 1024 * 1024};`,
     `const WRITE_TOOLS = ${JSON.stringify(GEMINI_WRITE_TOOLS)};`, `const READ_TOOLS = ${JSON.stringify(GEMINI_READ_TOOLS)};`, `const WEB_TOOLS = ${JSON.stringify(GEMINI_WEB_TOOLS)};`,
-    `const PATH_KEYS = ${JSON.stringify(PATH_KEYS)};`, `const TIERS = ${JSON.stringify(GEMINI_SUBAGENT_TIERS)};`, `const OWN_SERVERS = ${JSON.stringify(GEMINI_OWN_MCP_SERVERS)};`,
+    `const PATH_KEYS = ${JSON.stringify(PATH_KEYS)};`, `const TIERS = ${JSON.stringify(GEMINI_SUBAGENT_TIERS)};`, `const OWN_SERVERS = ${JSON.stringify(options.ownServers ?? GEMINI_OWN_MCP_SERVERS)};`,
     ...(guard ? [`const GUARD_FACTORY = ${gitGuardFactory.toString()};`] : []), SCRIPT.replace(guard ? "GIT_GUARD_BLOCK" : "\nGIT_GUARD_BLOCK", guard ? GUARD_BLOCK : "")].join("\n");
   writePrivate(path, content);
   return path;

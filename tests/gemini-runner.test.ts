@@ -12,6 +12,7 @@ import { geminiStatusFromPayload, geminiStatusPath, readGeminiStatus } from "../
 import { GEMINI_FOLDER_TRUST_CODE, GEMINI_SETUP_CODE, GEMINI_SETUP_NOTE } from "../server/runner/gemini-screen.ts";
 import { geminiHookEventsDir, geminiHooksRecordTurns } from "../server/runner/gemini-hooks.ts";
 import { GEMINI_LAUNCH_LABEL } from "../server/runner/providers.ts";
+import { geminiSecretaryMcpServer } from "../server/runner/gemini-inject.ts";
 import { geminiStatusLineLaunch } from "../server/runner/gemini-statusline.ts";
 import type { DeliveryDispatch } from "../server/service-contracts.ts";
 import type { DeliveryProbe, RunnerEvent, RunnerMember, StartOpts } from "../server/runner/types.ts";
@@ -1451,7 +1452,9 @@ describe("첫 전달 앞에 MCP 를 띄운다(대화형 agy 는 MCP 서버를 �
     const f = await setup({ kind: "secretary", handle: "secretary", name: "비서" }, {}, { geminiMcpPrimeMs: 8_000 });
     const started = await f.runner.start(f.member, f.opts);
     const live = { ...f.member, paneId: started.paneId };
-    expect(Object.keys(JSON.parse(readFileSync(join(f.core.runs()[0]!.addDir!, ".agents", "mcp_config.json"), "utf8")).mcpServers)).toEqual(["iamceo_secretary"]);
+    // 0.3.1(C9): 라이브 홈(~/.iamceo)이 아닌 시험 홈이라 이름 끝에 홈 해시 8자가 붙는다(판이 다른 IAMCEO 가 agy 의 전역 도구 정의 폴더를 덮지 않게).
+    expect(Object.keys(JSON.parse(readFileSync(join(f.core.runs()[0]!.addDir!, ".agents", "mcp_config.json"), "utf8")).mcpServers)).toEqual([geminiSecretaryMcpServer(f.home)]);
+    expect(geminiSecretaryMcpServer(f.home)).toMatch(/^iamceo_secretary_[0-9a-f]{8}$/);
     const begun = Date.now();
     await turn(f, live, `첫 말 ${ITEM}`);
     expect(Date.now() - begun).toBeLessThan(5_000);

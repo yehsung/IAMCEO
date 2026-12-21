@@ -215,9 +215,32 @@ export interface ProjectSecretary {
   memberId: string | null;
   /** PM(이 프로젝트의 총괄, kind conductor). 없으면 null. 앱의 '팀 소식' 칸에서 PM 에게 직접 말할 때(비상구) 이 id 를 targetMemberId 로 싣는다. */
   pmId: string | null;
+  /**
+   * 0.3.1(R2): 요청판 요약. 요청 표가 있는 0.3.1+ 서버만 싣는다(없으면 0.3.0 서버). 앱은 머리 상태 줄·요청판 단추의 수와
+   * '요청판 목록을 다시 읽을 때'를 이것으로 안다. 요청 줄이 바뀌면 커밋 뒤 `project` 사건이 한 번 나간다(모드 켜진 프로젝트만).
+   */
+  requests?: OwnerRequestSummary;
+  /**
+   * 0.3.1(R3): 결정 기록의 판. 살아 있는 기록 수와 마지막으로 바뀐 때를 이은 글(예 `12|2026-12-21T…`). 값의 뜻은 보지 말고
+   * 바뀌었는지만 본다(열린 '결정 기록' 화면이 다시 읽는 계기). 표가 없으면 칸이 없다.
+   */
+  recordRevision?: string;
 }
-/** 0.3.0: 저장된 비서 모드 설정(settings 표의 secretaryMode 키, 프로젝트 id 마다). 고른 적이 없으면 { enabled: false, cli: "gemini" }. */
-export interface SecretaryModeSetting { enabled: boolean; cli: CliProvider }
+/** 0.3.1(R2): Project.secretary.requests. 요청판 요약. */
+export interface OwnerRequestSummary {
+  /** 끝나지 않은 요청(done·dropped 아님) 수. blocked·reported 포함. */
+  open: number;
+  /** stage blocked 인 요청 수. */
+  blocked: number;
+  /** 이 프로젝트 요청 줄 가운데 가장 늦은 updated_at(ISO). 요청이 없으면 null. 링크·보고만 바뀌어도 오른다. */
+  updatedAt: string | null;
+}
+/**
+ * 0.3.0: 저장된 비서 모드 설정(settings 표의 secretaryMode 키, 프로젝트 id 마다). 고른 적이 없으면 { enabled: false, cli: "gemini" }.
+ * 0.3.1(C8): model·effort 는 비서 모델·생각 수준의 저장값이다. 고른 적이 없으면 칸이 없고(서버 기본, 지금은 agy 기본) null 도 '서버 기본'이다.
+ * 비서를 띄울 때 넘긴다(Gemini 는 cache/gemini-models.json 에 이름이 있을 때만). 앱의 팀원 모델 고르기(PATCH /api/members/:id)로 바꾼 값이 여기 남는다.
+ */
+export interface SecretaryModeSetting { enabled: boolean; cli: CliProvider; model?: string | null; effort?: string | null }
 /** 0.3.0: PUT /api/projects/:id/secretary 몸. cli 를 빼면 저장된 값(처음이면 gemini) 그대로다. */
 export interface SecretaryModeReq { enabled: boolean; cli?: CliProvider }
 /** 0.3.0: GET·PUT /api/projects/:id/secretary 응답. mode 는 저장된 값(꺼졌어도 고른 cli 가 있다), project 는 그 프로젝트(켰으면 secretary 칸이 있다). */
@@ -268,6 +291,15 @@ export interface OwnerRequest {
   /** 팀 소식의 요청 기록 글. */
   recordMessageId: string | null;
   links: OwnerRequestLink[];
+  /**
+   * 0.3.1(C3 request.reply): 비서가 request 도구의 reply 로 대표에게 남긴 한 줄(비서 글, 대표 대화). 앱은 이 글 아래에 요청 카드를 붙인다.
+   * 있을 때만 싣는다(0.3.0 요청·reply 없이 만든 요청은 칸이 없다).
+   */
+  replyMessageId?: string;
+  /** 0.3.1(R2): 끝냄·막힘을 알린 글(PM 의 owner_notify 기록 글, 또는 막힘을 보고한 팀장 글). 앱의 '결과 보기'. 있을 때만 싣는다. */
+  resultMessageId?: string;
+  /** 0.3.1(C2 덧붙이기): 비서가 request(action amend)로 조건을 덧붙인 마지막 때. 앱의 '조건 바뀜 hh:mm'. 있을 때만 싣는다. */
+  amendedAt?: string;
 }
 /** 0.3.0: 요청 추적판 읽기. open 은 열린 요청 전부(만든 차례), closed 는 끝난 요청(done·dropped) 최근 것부터 50개. */
 export interface OwnerRequestList { open: OwnerRequest[]; closed: OwnerRequest[] }
@@ -298,6 +330,8 @@ export interface ProjectSummary extends Pick<Project, "id" | "name" | "isHq" | "
   blockedCount: number;
   errorCount: number;
   memberCount: number;
+  /** 0.3.1(R3): 비서 모드가 켜진 프로젝트만 true(꺼진 프로젝트는 칸이 없다). 고른 프로젝트가 아니어도 메뉴 이름을 '결정 기록…'으로 맞추는 데만 쓴다. */
+  secretaryMode?: true;
 }
 
 export type ContextWindowSource = "statusline" | "codex" | "headless" | "screen";
@@ -543,7 +577,32 @@ export interface Decision {
   answerAttachments?: Attachment[];
   /** 0.2.7 묶음 4: 다시 열린 카드의 직전 답 첨부(lastChoice·lastNote 와 같은 몫). 새 앱은 답 첨부 초안이 비었으면 이것으로 채운다. 새 답이 오면 지운다. 있을 때만 싣는다. */
   lastAnswerAttachments?: Attachment[];
+  /**
+   * 0.3.1(R4): 대표가 이 카드를 '다르게 답하기'(POST /api/decisions/:id/reanswer)로 바꿀 수 있는 마지막 때(ISO). 서버가 조건(보통 결재·비서가 답함·
+   * answered 또는 delivered·답한 지 24시간 안·한 번만)을 판정해 맞는 카드에만 싣는다. 앱은 기간을 따로 셈하지 않는다.
+   */
+  reanswerableUntil?: string;
+  /** 0.3.1(R4): 대표가 다시 답해 바뀐 카드의 앞 답(비서가 대표 말로 전한 답). 바뀐 카드에만 싣는다(이때 answeredBy 칸은 없다: 대표의 답이다). */
+  previousAnswer?: DecisionPreviousAnswer;
 }
+/** 0.3.1(R4): 다시 답하기로 바뀐 카드의 앞 답. 서버는 decisions.previous_answer_json 에 이 모양(내부 칸을 더할 수 있다)으로 적는다. */
+export interface DecisionPreviousAnswer {
+  choice: string | null;
+  note: string | null;
+  answeredBy: "secretary";
+  answeredAt: string;
+  /** 비서가 근거로 든 대표 글(messages.id). */
+  sourceMessageId?: string;
+  /** 그 대표 글의 원문 사본. */
+  quote?: string;
+  attachments?: Attachment[];
+}
+/**
+ * 0.3.1(R4): POST /api/decisions/:id/reanswer 몸(계약 머리와 상관없이 늘 엄격). expectedVersion 은 Decision.updatedAt.
+ * 답은 Decision(바뀐 카드). 같은 답이면 그대로 돌려준다. 옛 서버는 404(앱은 capabilities.decisionReanswer 를 보고 단추를 숨긴다).
+ */
+export interface DecisionReanswerReq { expectedVersion: string; choice?: string | null; note?: string | null; fileIds?: string[] }
+export type DecisionReanswerResult = Decision;
 /** decided 대표가 대화 등으로 이미 정함(서버가 대표 글로 확인) · obsolete 상황이 바뀌어 필요 없어짐 */
 export type DecisionCloseKind = "decided" | "obsolete";
 
@@ -638,7 +697,23 @@ export interface Message {
    * 모든 글). 비서의 결재 답(decision_answer)·요청(request)의 근거는 channel 이 없는 대표 글만이다. 있을 때만 싣는다.
    */
   channel?: "team";
+  /**
+   * 0.3.1(C2): 비서 글이 답한 대표 글(그 턴 봉투의 마지막 대표 글 id). 서버가 잇는다. 비서 글에만, 있을 때만 싣는다.
+   * 비서가 턴 끝 글로 답하면(kind '답변', 꼬리표 없음) 그 글에도 싣는다.
+   */
+  replyTo?: string;
+  /** 0.3.1(R5): 비서 글의 빠른 답 단추(2~3개, 각 20자 이하). 누르면 그 글이 대표 글로 보내진다. 있을 때만 싣는다. */
+  choices?: string[];
+  /** 0.3.1(R5): 그 턴에 비서가 결정 기록(rule)을 남겼으면 그 턴 비서 답 글에 싣는다(앱의 '기록함' 칩 → 결정 기록 화면). 있을 때만 싣는다. */
+  memory?: MessageMemory;
+  /**
+   * 0.3.1(C4): 이 비서 글이 다룬 요청(`rq_…`). request 의 reply 로 남긴 글, 요청 끝·막힘 소식 한 건을 전한 글에 서버가 잇는다.
+   * 서버는 이것으로 이미 대표에게 전한 소식을 다시 넣지 않는다(겹침 막기). 비서 글에만, 있을 때만 싣는다.
+   */
+  requestId?: string;
 }
+/** 0.3.1(R5): 비서 글의 '기록함' 칩. ruleId 는 결정 기록 id(`r_…`), text 는 그 기록 본문. */
+export interface MessageMemory { ruleId: string; text: string }
 
 /**
  * 대화 쪽 읽기의 범위. project 는 프로젝트의 모든 글, member 는 그 팀장이 쓰거나 그 팀장에게 쓴 글(총괄 id 면 project 로 바뀐다).
@@ -718,7 +793,21 @@ export interface MessageReply {
   since: string;
   /** queued·behind·waking·checking·blocked 일 때만. */
   reason?: ReplyReason;
+  // 0.3.1(R1): 아래 칸은 받는 이가 비서(kind secretary)일 때만 싣는다. 모드가 꺼진 글의 reply 는 0.3.0 과 같다. 앱은 셈하지 않고 그린다.
+  /** 이 글을 실은 턴이 시작한 때(서버 시각). working 의 since 와 같고, replied·no_reply 뒤에도 남는다('읽음 14:02'). */
+  readAt?: string;
+  /** replied 의 답 글 id. 맡김(request 만 하고 끝냄)으로 답함이면 없다. */
+  replyId?: string;
+  /** working 일 때 비서가 지금 하는 일(SecretaryDoing). 턴 끝 사건에서 지운다. */
+  doing?: SecretaryDoing;
+  /** working 인데 45초 넘게 도구 호출도 글도 없다(앱은 '오래 걸리고 있어요' + 멈추기). */
+  slow?: boolean;
 }
+/**
+ * 0.3.1(R1): 비서가 턴 안에서 하는 일. thinking 모델이 생각하는 중(agy PreInvocation 훅·Claude 턴 시작·도구 훅) · checking 진행판·요청 보기(board·requests) ·
+ * handing PM 에게 넘기기(request) · deciding 결재에 답하기(decision_answer) · recording 결정 적기(rule). 모르는 값은 앱이 '읽는 중'으로 본다.
+ */
+export type SecretaryDoing = "thinking" | "checking" | "handing" | "deciding" | "recording";
 
 /**
  * 0.3.0 비서 모드: request 는 비서가 request 도구로 PM 에게 넘긴 대표 요청, news 는 서버가 비서에게 보내는 소식 묶음([소식] n건).
@@ -1167,9 +1256,39 @@ export interface OwnerRule {
   supersedes?: string;
   /** 0.3.0: 이 기록을 대신한 뒤 기록 id. 살아 있는 기록에는 없다(대신된 기록은 목록에서 빠진다). */
   supersededBy?: string;
+  // 0.3.1(R3 결정 기록): 아래 칸은 모드가 켜진 프로젝트의 응답에만, 값이 있을 때만 싣는다(꺼진 프로젝트의 응답은 0.3.0 과 같다).
+  /** 근거 글의 종류. message 대화 글 · decision 결재 답·메모 · todo 할 일 완료 메모 · goal 프로젝트 목표. 찾지 못하면 없다. */
+  sourceKind?: "message" | "decision" | "todo" | "goal";
+  /** 대표가 앱에서 직접 쓴 기록(원문 = 본문, project_rules.added_via 'owner_app'). */
+  ownerWritten?: true;
+  /** 0.3.1(T13): 이 결정이 묶인 요청(`rq_…`). 그 요청이 끝나면(done·dropped) 결정은 지난 기록으로 내려간다. */
+  requestId?: string;
+  /** 지난 기록(past)에만: 뺀 때·뺀 이. */
+  removedAt?: string;
+  removedBy?: string;
+  /** 지난 기록(past)에만: 끝난 까닭. superseded 대신됨 · removed 뺌 · request_closed 묶인 요청이 끝나 내려감(T13). */
+  endedAs?: "superseded" | "removed" | "request_closed";
+  /** 지난 기록(past)에만: 대표가 앱에서 뺐다. */
+  removedByOwner?: true;
 }
 /** GET /api/projects/:id/rules. rules 는 남긴 순서, limit 은 프로젝트마다 살아 있을 수 있는 규칙 수(30). */
-export interface ProjectRulesList { rules: OwnerRule[]; limit: number }
+export interface ProjectRulesList {
+  rules: OwnerRule[];
+  limit: number;
+  /** 0.3.1(R3): 비서 모드가 켜진 프로젝트면 "decisions"(앱은 '결정 기록' 화면). 없으면 지금 '상시 규칙' 화면. */
+  mode?: "decisions";
+  /** 0.3.1(mode 일 때만): 지난 기록(대신됨·뺌) 전체 수. */
+  pastCount?: number;
+  /** 0.3.1: ?history=1 일 때만. 지난 기록, 최근에 끝난 것부터 최대 200. */
+  past?: OwnerRule[];
+}
+/**
+ * 0.3.1(R3): POST /api/projects/:id/rules 몸(모드가 켜진 프로젝트만). supersedes 가 있으면 그 기록을 대신한다(앱의 '고치기' = 대신하기).
+ * 요청 자체가 대표의 뜻이라 원문을 대조하지 않는다.
+ */
+export interface OwnerRuleWriteReq { text: string; kind?: "rule" | "decision"; reason?: string; supersedes?: string }
+/** 0.3.1(R3): POST /api/projects/:id/rules 의 201 답. replaced 는 대신한 앞 기록. notified·asleep 은 ProjectRuleRemoveResult 와 같은 뜻. */
+export interface OwnerRuleWriteResult { added: OwnerRule; replaced?: OwnerRule; notified: number; asleep: number }
 /**
  * DELETE /api/projects/:id/rules/:rule. 뺀 규칙과, 다음 입력과 함께 알릴 깨어 있는 세션 수(notified)·다음에 열 때 지침으로 받을 잠든 세션 수(asleep).
  */

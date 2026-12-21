@@ -14,6 +14,32 @@ struct MessageReply: Codable, Sendable, Equatable {
     var since: String? = nil
     /// queued·behind·waking·checking·blocked 의 까닭(서버의 waitReason, 또는 턴 도중의 approval·usage_limit·api_outage·error).
     var reason: String? = nil
+    // 0.3.1(R1): 받는 이가 비서일 때만 서버가 싣는다(모드 꺼진 글·옛 서버는 nil). 앱은 셈하지 않고 그린다.
+    /// 이 글을 실은 턴이 시작한 때. replied·no_reply 뒤에도 남는다.
+    var readAt: String? = nil
+    /// replied 의 답 글 id. 맡김으로 답함이면 nil.
+    var replyId: String? = nil
+    /// working 일 때 비서가 하는 일: thinking·checking·handing·deciding·recording. 모르는 값은 '읽는 중'으로 본다.
+    var doing: String? = nil
+    /// working 인데 45초 넘게 도구 호출도 글도 없다.
+    var slow: Bool? = nil
+
+    private enum CodingKeys: String, CodingKey { case state, memberId, since, reason, readAt, replyId, doing, slow }
+}
+extension MessageReply {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // 0.2.6 칸은 예전처럼 읽는다(모양이 어긋나면 답 상태 전체를 없는 것으로 본다: Message 가 try? 로 읽는다).
+        state = try c.decode(String.self, forKey: .state)
+        memberId = try c.decode(String.self, forKey: .memberId)
+        since = try c.decodeIfPresent(String.self, forKey: .since)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        // 0.3.1 칸은 부가 정보다: 모양이 어긋나면 그 칸만 없는 것으로 읽는다.
+        readAt = c.lenient(String.self, forKey: .readAt)
+        replyId = c.lenient(String.self, forKey: .replyId)
+        doing = c.lenient(String.self, forKey: .doing)
+        slow = c.lenient(Bool.self, forKey: .slow)
+    }
 }
 
 /// 대화 맨 아래 한 줄: 그 팀장이 내 글에 어떻게 하고 있는가.
@@ -26,6 +52,13 @@ struct ChatReplyStatus: Equatable, Identifiable, Sendable {
     let tone: Tone
     /// 받은 팀장이 이 글로 턴을 돌리고 있다: 움직이는 점 세 개.
     let typing: Bool
+    // 0.3.1(A2): 비서 칸에서만 쓰는 값. 다른 칸은 기본값 그대로다.
+    /// 문구의 갈래(상태·하는 일·오래 걸림). 경과 초가 바뀌어도 같다. 갈래가 바뀔 때만 '잠깐 앞 문구 유지'를 따진다.
+    var phase = ""
+    /// 일반 문구(읽는 중·생각하는 중)라 1초 동안 앞 문구를 그대로 둔다(그록봇 규칙: 구체 상태는 바로, 일반 상태는 늦게).
+    var holdsPrevious = false
+    /// 45초 넘게 도구 호출도 글도 없다: [멈추기] 단추를 단다.
+    var canStop = false
     var id: String { memberID }
     /// VoiceOver: 말줄임표 없이.
     var accessibilityLabel: String { label.hasSuffix("…") ? String(label.dropLast()) : label }
@@ -51,7 +84,8 @@ enum ChatReplyBoard {
     }
 
     /// 받는 이마다 한 줄. 차례는 그 글을 보낸 차례다. `names`: 팀장 id → 화면 이름(ChatView 의 chatReplyName: 그 팀장의 이름, 비었으면 직급).
-    static func statuses(_ messages: [Message], names: [String: String], now: Date = Date()) -> [ChatReplyStatus] {
+    /// `secretary`: 0.3.1 비서 칸(대표 대화). 문구·점·멈추기 단추가 비서 규칙(SecretaryReply)을 따른다. 다른 칸은 지금 그대로다.
+    static func statuses(_ messages: [Message], names: [String: String], now: Date = Date(), secretary: Bool = false) -> [ChatReplyStatus] {
         var pending: [String: [(index: Int, message: Message, reply: MessageReply)]] = [:]
         var order: [String] = []
         let said = messages.contains { $0.mine && ($0.reply?.state == "working" || $0.reply?.state == "delivered") } ? lastSaid(messages) : [:]
@@ -67,7 +101,7 @@ enum ChatReplyBoard {
             // 같은 순위면 나중 글.
             guard let pick = pending[memberID]?.max(by: { rank($0.reply.state) == rank($1.reply.state) ? $0.index < $1.index : rank($0.reply.state) < rank($1.reply.state) }) else { continue }
             let who = names[memberID] ?? pick.message.targetName ?? String(localized: "총괄")
-            rows.append((pick.index, status(pick.message.id, reply: pick.reply, name: who, now: now)))
+            rows.append((pick.index, status(pick.message.id, reply: pick.reply, name: who, now: now, secretary: secretary)))
         }
         return rows.sorted { $0.index < $1.index }.map(\.status)
     }
@@ -95,9 +129,13 @@ enum ChatReplyBoard {
         return said >= start
     }
 
-    static func status(_ messageID: String, reply: MessageReply, name: String, now: Date = Date()) -> ChatReplyStatus {
-        ChatReplyStatus(messageID: messageID, memberID: reply.memberId, state: reply.state, label: label(reply, name: name, now: now),
-                        tone: tone(reply), typing: reply.state == "working" || reply.state == "delivered")
+    static func status(_ messageID: String, reply: MessageReply, name: String, now: Date = Date(), secretary: Bool = false) -> ChatReplyStatus {
+        if secretary, let line = SecretaryReply.line(reply, name: name, now: now) {
+            return ChatReplyStatus(messageID: messageID, memberID: reply.memberId, state: reply.state, label: line.label, tone: line.tone,
+                                   typing: line.typing, phase: line.phase, holdsPrevious: line.holdsPrevious, canStop: line.canStop)
+        }
+        return ChatReplyStatus(messageID: messageID, memberID: reply.memberId, state: reply.state, label: label(reply, name: name, now: now),
+                               tone: tone(reply), typing: reply.state == "working" || reply.state == "delivered", phase: reply.state)
     }
 
     /// 한 줄의 말. 일하는 중이 1분을 넘으면 '읽고 일하는 중 · N분째', 기다림·막힘에도 1분이 넘으면 걸린 시간을 붙인다.
@@ -151,12 +189,13 @@ enum ChatReplyBoard {
         }
     }
 
-    /// 내 글 아래 작은 줄: 답 없이 끝났거나 답하기 전에 멈췄다.
-    static func footnote(_ reply: MessageReply?) -> String? {
+    /// 내 글 아래 작은 줄: 답 없이 끝났거나 답하기 전에 멈췄다. 0.3.1 비서 칸의 멈춤은 비서 말투로 다시 보내기를 권한다.
+    static func footnote(_ reply: MessageReply?, secretary: Bool = false) -> String? {
+        if secretary, reply?.state == "stopped" { return String(localized: "멈췄어요. 다시 보내 주시면 이어서 읽을게요") }
         switch reply?.state {
-        case "no_reply": String(localized: "읽었지만 답하지 않았습니다")
-        case "stopped": String(localized: "답하기 전에 멈췄습니다")
-        default: nil
+        case "no_reply": return String(localized: "읽었지만 답하지 않았습니다")
+        case "stopped": return String(localized: "답하기 전에 멈췄습니다")
+        default: return nil
         }
     }
 
@@ -171,5 +210,123 @@ enum ChatReplyBoard {
         if minutes < 60 { return String(localized: "\(base) · \(minutes)분째") }
         let hours = minutes / 60
         return hours < 24 ? String(localized: "\(base) · \(hours)시간째") : String(localized: "\(base) · \(hours / 24)일째")
+    }
+}
+
+// MARK: - 0.3.1 비서 칸의 '읽는 중·하는 일' (명세 §5 A2, ux-design 2.2 S1·S2·S3)
+//
+// 비서 칸(비서 모드의 대표 대화)에서만 쓴다. 서버가 판정한 답 상태(state·doing·slow·since·readAt·replyId)를 말로 옮기기만 한다.
+// - 내 말풍선 발바닥: 전달됨 → 읽는 중 → 답함(SecretaryReceipt). 다른 칸은 지금처럼 '받음'.
+// - 맨 아래 답 줄: 비서가 지금 하는 일(doing)을 그대로 말하고, 10초가 넘으면 '· 12초', 1분이 넘으면 '· N분째'를 붙인다.
+//   45초 넘게 도구 호출도 글도 없으면(slow) '오래 걸리고 있어요 · 52초' + [멈추기].
+// 옛 서버(0.3.0)는 doing·slow·readAt·replyId 를 싣지 않는다. 그때도 세 단계 단어와 '읽는 중'은 보인다.
+
+/// 내 말풍선 발바닥의 단계 단어(비서 칸). 전달이 '받음'(delivered)이고 답 상태가 있을 때만 값이 있다.
+struct SecretaryReceipt: Equatable, Sendable {
+    enum Step: String, Sendable { case delivered, reading, replied, read }
+    let step: Step
+    /// 발바닥 단어: 전달됨·읽는 중·답함·읽음.
+    let label: String
+    /// 눌렀을 때의 설명 한 줄.
+    let explanation: String
+    /// 답 글(서버 replyId). 있으면 설명에 '답 보기'.
+    let replyID: String?
+    var tone: Tone {
+        switch step {
+        case .delivered: .neutral
+        case .reading: .live
+        case .replied: .success
+        case .read: .dim
+        }
+    }
+}
+
+enum SecretaryReply {
+    /// 서버 doing 값. 모르는 값은 '읽는 중'으로 본다.
+    static let doings: Set<String> = ["thinking", "checking", "handing", "deciding", "recording"]
+
+    /// 발바닥 단계. 전달이 받음(delivered)이 아니거나(보내는 중·보류·실패) 답 상태가 없으면 nil(지금의 전달 단어를 쓴다).
+    static func receipt(_ message: Message, name: String) -> SecretaryReceipt? {
+        guard message.mine, message.delivery == "delivered", let reply = message.reply else { return nil }
+        let read = (reply.readAt ?? (reply.state == "working" ? reply.since : nil)).flatMap(parseISODate).map { koTime($0) }
+        switch reply.state {
+        case "delivered":
+            return SecretaryReceipt(step: .delivered, label: String(localized: "전달됨"),
+                                    explanation: String(localized: "\(name)에게 전달됐습니다. 곧 읽기 시작합니다."), replyID: nil)
+        case "stopped":
+            return SecretaryReceipt(step: .delivered, label: String(localized: "전달됨"),
+                                    explanation: String(localized: "답하기 전에 멈췄습니다"), replyID: nil)
+        case "working", "blocked":
+            let s = subjectParticle(name)
+            return SecretaryReceipt(step: .reading, label: String(localized: "읽는 중"),
+                                    explanation: read.map { String(localized: "\(name)\(s) 이 글을 읽기 시작했습니다(\($0))") } ?? String(localized: "\(name)\(s) 이 글을 읽고 있습니다"),
+                                    replyID: nil)
+        case "replied":
+            let s = subjectParticle(name)
+            return SecretaryReceipt(step: .replied, label: String(localized: "답함"),
+                                    explanation: String(localized: "\(name)\(s) 답했습니다"), replyID: reply.replyId)
+        case "no_reply":
+            return SecretaryReceipt(step: .read, label: String(localized: "읽음"),
+                                    explanation: String(localized: "읽었지만 답하지 않았습니다"), replyID: nil)
+        default:
+            return nil
+        }
+    }
+
+    struct Line: Equatable {
+        let label: String
+        let tone: Tone
+        let typing: Bool
+        let phase: String
+        let holdsPrevious: Bool
+        let canStop: Bool
+    }
+
+    /// 맨 아래 답 줄(비서 칸). 받음 전(보내는 중·앞 일·깨우는 중·확인 중)과 막힘은 nil 이라 지금 문구를 쓴다.
+    static func line(_ reply: MessageReply, name: String, now: Date) -> Line? {
+        switch reply.state {
+        case "delivered":
+            // 받았지만 턴은 아직 시작 전: 움직이지 않는 점 하나와 '비서에게 전달됨'.
+            return Line(label: String(localized: "\(name)에게 전달됨"), tone: .live, typing: false, phase: "delivered", holdsPrevious: false, canStop: false)
+        case "working":
+            let seconds = reply.since.flatMap(parseISODate).map { max(0, Int(now.timeIntervalSince($0))) } ?? 0
+            if reply.slow == true {
+                // 45초 넘게 아무 움직임이 없다: 경과는 늘 붙이고 [멈추기]를 단다.
+                return Line(label: elapsed(String(localized: "오래 걸리고 있어요"), seconds: seconds, always: true), tone: .attention, typing: false,
+                            phase: "working:slow", holdsPrevious: false, canStop: true)
+            }
+            let doing = reply.doing.flatMap { doings.contains($0) ? $0 : nil }
+            let s = subjectParticle(name)
+            let base: String
+            switch doing {
+            case "thinking": base = String(localized: "\(name)\(s) 생각하는 중")
+            case "checking": base = String(localized: "진행판을 보는 중")
+            case "handing": base = String(localized: "PM에게 넘기는 중")
+            case "deciding": base = String(localized: "결재에 답하는 중")
+            case "recording": base = String(localized: "결정을 적는 중")
+            default:
+                // 1분이 넘으면 지금처럼 '읽고 일하는 중 · N분째'.
+                base = seconds < 60 ? String(localized: "\(name)\(s) 읽는 중") : String(localized: "\(name)\(s) 읽고 일하는 중")
+            }
+            // 일반 문구(신호 없음·생각하는 중)는 늦게, 구체 문구(진행판·넘기기·결재·결정)는 바로 바꾼다.
+            let generic = doing == nil || doing == "thinking"
+            return Line(label: elapsed(base, seconds: seconds, always: false), tone: .live, typing: true,
+                        phase: "working:\(doing ?? "")", holdsPrevious: generic, canStop: false)
+        default:
+            return nil
+        }
+    }
+
+    /// 경과 꼬리: 10초 안은 말줄임표, 10~59초는 '· 12초', 1분부터는 '· N분째'(ChatReplyBoard.elapsed 와 같은 말).
+    /// `always`: 10초 안이어도 초를 붙인다(오래 걸림 줄).
+    static func elapsed(_ base: String, seconds: Int, always: Bool) -> String {
+        if seconds >= 60 {
+            let minutes = seconds / 60
+            if minutes < 60 { return String(localized: "\(base) · \(minutes)분째") }
+            let hours = minutes / 60
+            return hours < 24 ? String(localized: "\(base) · \(hours)시간째") : String(localized: "\(base) · \(hours / 24)일째")
+        }
+        if seconds >= 10 || always { return String(localized: "\(base) · \(seconds)초") }
+        return base + "…"
     }
 }

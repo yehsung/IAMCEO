@@ -4,9 +4,9 @@
 import { copyFileSync, existsSync, linkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { RevisionPrecondition, TodoDoneRequest, TodoWriteResult } from "../../shared/operations.ts";
-import type { AnswerReq, Attachment, Decision, Delivery, Member, Message, Project, SendMessageReq, Todo } from "../../shared/types.ts";
+import type { AnswerReq, Attachment, Decision, DecisionReanswerReq, Delivery, Member, Message, Project, SendMessageReq, Todo } from "../../shared/types.ts";
 import type { DeliveryRecovery } from "../delivery-recovery.ts";
-import { attachmentLines, formatAnswer, formatAnswerFor, formatSystem, formatTodoDone, formatTodoUndone, formatUserMessage, normalizeSpace, quotedInline } from "../delivery-text.ts";
+import { ANSWER_CHANGE_TAIL, answerLabel, attachmentLines, bracketed, formatAnswer, formatAnswerChangeHead, formatAnswerFor, formatSystem, formatTodoDone, formatTodoUndone, formatUserMessage, normalizeSpace, quotedInline } from "../delivery-text.ts";
 import { sanitizeName } from "../files.ts";
 import { HOLD_NOTES } from "../hold-codes.ts";
 import { josa } from "../roles.ts";
@@ -15,7 +15,7 @@ import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
 import type { RelayedAnswer } from "./secretary.ts";
 import { clipLine, noteDigest, secretaryBook } from "../secretary-book.ts";
-import { textRef } from "../../shared/server-text.ts";
+import { langsParam, textRef, type ServerTextParam } from "../../shared/server-text.ts";
 
 /** 대표 쪽 흐름이 Orchestrator 에서 받는 것: 원본 저장(store), 전달 의도와 펌프, 그리고 총괄 띄우기 같은 세션 수명의 입구. */
 export interface OwnerFlowPort {
@@ -308,7 +308,7 @@ export class OwnerFlows {
         text: formatSystem(`대표가 ${target.name}에게 직접 지시했습니다 #${message.id}. 서버가 ${target.name}에게 전달합니다(${this.port.deliveryOutlook(target.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요.`) + this.messageContext(message), wake: false });
       // 0.3.0(S5): 비상구 글은 비서 소식의 깨우지 않는 항목(owner_direct)으로 비서에게도 알린다(참고만). 모드가 꺼졌으면 아무것도 하지 않는다.
       if (target) noteDigest(this.store, projectId, { kind: "owner_direct", wake: false, refType: "message", refId: message.id,
-        text: `대표가 ${quotedInline(target.name)}에게 직접: "${quotedInline(clipLine(message.body, 200))}" #${message.id}` });
+        text: `대표가 ${bracketed(target.name)}에게 직접: ${bracketed(clipLine(message.body, 200))} #${message.id}` });
       return intents;
     });
     if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} ${secretaryMode ? "비서를" : "총괄을"} 띄우지 못했습니다:`, (e as Error).message));
@@ -508,6 +508,70 @@ export class OwnerFlows {
     this.port.wakeAsk(decisionId);
     if (decision.memberId) this.port.wakeInbox(decision.memberId);
     for (const id of new Set(deliveries.map(d => d.memberId))) void this.port.pump(id);
+    const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
+    if (asker && asker.origin !== "manual") this.port.refreshWaiting(asker.id);
+    return this.store.requireDecision(decisionId);
+  }
+
+  /**
+   * 0.3.1(R4, plan-reading-reanswer (2)·critic 3·4): 대표가 비서가 대표 말로 답한 결재를 앱에서 다르게 다시 답한다(POST /api/decisions/:id/reanswer).
+   * 한 거래에서: 카드를 대표의 새 답으로 바꾸고(store.reanswerDecision), 앞 답 전달을 가른다 —
+   * - 아직 봉투에 실리지 않은 앞 답 전달은 거두고(cancelPendingFor), 물은 이가 앞 답을 본 적이 없으면 보통 답 글('[대표 답(원문) …]')만 넣는다.
+   * - 넣는 중·넣음·복구 중인 것이 있으면 물은 이가 봤을 수 있다: '[대표 답 바꿈 …]' 머리 + 새 답 글 + 바로잡기 줄을 넣는다(하던 턴은 멈추지 않는다,
+   *   명세 R4). 아직 확정되지 않은 앞 답 전달은 stopped(superseded_answer)·실패로 닫는다(카드는 다시 열지 않고 '전달 확인 필요'도 띄우지 않는다).
+   * PM(물은 이가 PM 이 아니면)·비서(모드 켜짐)에게는 깨우지 않는 시스템 글, 대표 대화에는 '답을 바꿨습니다' 시스템 글(chat.decision_reanswered)을 남긴다.
+   * 받을 이는 결재 답과 같다(물은 이, 없으면 총괄). 직접 띄운 세션은 전달 없이 카드만 바꾼다(ask 대기를 깨운다).
+   */
+  reanswerDecision(decisionId: string, req: DecisionReanswerReq): Decision {
+    const card = this.store.requireDecision(decisionId);
+    const project = this.store.requireProject(card.projectId);
+    this.port.requireActive(project);
+    const pumps = new Set<string>();
+    const { decision, changed } = this.store.transaction(() => {
+      const result = this.store.reanswerDecision(decisionId, req);
+      if (!result.changed) return result;
+      const { decision, before } = result;
+      const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
+      const conductor = this.store.getConductor(project.id);
+      const recipient = asker ?? conductor;
+      const previous = { choice: before.choice, note: before.note };
+      // 앞 답 전달: 거둘 수 있는 것(아직 봉투에 실리지 않음)은 거두고, 남은 것 가운데 실패하지 않은 것이 있으면 물은 이가 앞 답을 봤을 수 있다.
+      const olds = this.store.listDeliveriesByRef("decision", decision.id, project.id).filter(d => d.kind === "answer");
+      this.store.cancelPendingFor("decision", decision.id);
+      const left = olds.map(d => this.store.getDelivery(d.id)).filter((d): d is Delivery => !!d);
+      const seen = left.some(d => d.status !== "failed");
+      for (const d of left) this.store.supersedeDelivery(d.id, "대표가 결재 답을 바꿔 앞 답 전달을 그만뒀습니다");
+      if (recipient && asker?.origin !== "manual") {
+        const answer = this.answerText(decision, recipient);
+        const text = seen ? [formatAnswerChangeHead(decision, previous), answer, ANSWER_CHANGE_TAIL].join("\n") : answer;
+        this.store.enqueue({ projectId: project.id, memberId: recipient.id, kind: "answer", text, refType: "decision", refId: decision.id });
+        pumps.add(recipient.id);
+      }
+      const was = answerLabel(decision, previous), now = answerLabel(decision, decision);
+      if (conductor && recipient && conductor.id !== recipient.id) {
+        this.store.enqueue({ projectId: project.id, memberId: conductor.id, kind: "system", wake: false,
+          text: formatSystem(`대표가 ${decision.who}의 결재 #${decision.id} '${quotedInline(decision.title)}' 답을 앱에서 바꿨습니다: 비서가 전한 답 ${was} → 대표 답 ${now}. 서버가 ${decision.who}에게 새 답을 전하고 앞 답으로 한 일을 바로잡게 했습니다. 같은 일을 다시 시키지 말고, 앞 답을 전제로 맡긴 일이 있으면 바로잡아 판을 맞추세요.`) });
+        pumps.add(conductor.id);
+      }
+      const secretary = this.store.secretaryModeOn(project.id) ? this.store.getSecretary(project.id) : null;
+      if (secretary && secretary.id !== recipient?.id && secretary.origin !== "manual") {
+        const quoted = before.answerSourceMessageId ? ` 대표 말 #${before.answerSourceMessageId} 로` : "";
+        this.store.enqueue({ projectId: project.id, memberId: secretary.id, kind: "system", wake: false,
+          text: formatSystem(`대표가 결재 #${decision.id} '${quotedInline(decision.title)}'의 답을 앱에서 바꿨습니다: 네가${quoted} 전한 ${was} → 대표 답 ${now}. 그 대표 글을 이 결재의 답으로 본 것이 맞지 않았습니다. 대표에게 다시 묻지 말고, 같은 일로 결정 기록을 남겼다면 supersedes 로 고치세요.`) });
+      }
+      // 대표 대화의 시스템 글(비서 모드면 비서 칸). 앞·새 답은 선택지 글, 메모만이면 '메모'(언어별).
+      const label = (answer: { choice: string | null; note: string | null }): ServerTextParam => {
+        const option = answer.choice ? decision.options.find(o => o.k === answer.choice) : undefined;
+        return option ? normalizeSpace(option.label) : langsParam("메모", "note");
+      };
+      this.store.createMessage({ projectId: project.id, who: "시스템", kind: "시스템", text: textRef("chat.decision_reanswered", { title: normalizeSpace(decision.title), before: label(previous), after: label(decision) }),
+        ...(secretary ? { about: secretary.id } : {}) });
+      return result;
+    });
+    if (!changed) return decision;
+    this.port.wakeAsk(decisionId);
+    if (decision.memberId) this.port.wakeInbox(decision.memberId);
+    for (const id of pumps) void this.port.pump(id);
     const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
     if (asker && asker.origin !== "manual") this.port.refreshWaiting(asker.id);
     return this.store.requireDecision(decisionId);

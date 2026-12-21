@@ -55,17 +55,31 @@ struct ProjectSecretary: Codable, Sendable, Equatable {
     var memberId: String? = nil
     /// PM(이 프로젝트의 총괄). '팀 소식' 칸에서 PM 에게 직접 말할 때(비상구) 이 id 를 받는 이로 싣는다.
     var pmId: String? = nil
+    /// 0.3.1(R2): 요청판 요약(열린 수·막힌 수·마지막 바뀐 때). 0.3.0 서버는 싣지 않는다(nil).
+    var requests: OwnerRequestSummary? = nil
+    /// 0.3.1(R3): 결정 기록의 판. 값의 뜻은 보지 말고 바뀌었는지만 본다(열린 결정 기록 화면을 다시 읽는 계기). 옛 서버는 nil.
+    var recordRevision: String? = nil
+}
+extension ProjectSecretary {
+    /// 0.3.1: 모드 판정에 쓰는 칸(enabled·cli·memberId·pmId)만 남긴 값. 요청판 요약·결정 기록 판은 자주 바뀌므로 대화 화면이 보는 값에서는 뺀다
+    /// (바뀔 때마다 비서 칸 전체가 다시 계산되지 않게). 요약이 필요한 화면은 state.project.secretary 에서 따로 읽는다.
+    var modeOnly: ProjectSecretary { ProjectSecretary(enabled: enabled, cli: cli, memberId: memberId, pmId: pmId) }
 }
 /// 0.3.0: 저장된 비서 모드 설정(서버 SecretaryModeSetting). 고른 적이 없으면 꺼짐·gemini.
 struct SecretaryModeSetting: Codable, Sendable, Equatable {
     var enabled: Bool = false
     var cli: String = "gemini"
+    /// 0.3.1(C8): 비서 모델·생각 수준의 저장값. nil 이면 서버 기본. 옛 서버는 싣지 않는다.
+    var model: String? = nil
+    var effort: String? = nil
 }
 extension SecretaryModeSetting {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: ModelKey.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: ModelKey("enabled")) ?? false
         cli = c.lenient(String.self, forKey: ModelKey("cli")) ?? "gemini"
+        model = c.lenient(String.self, forKey: ModelKey("model"))
+        effort = c.lenient(String.self, forKey: ModelKey("effort"))
     }
 }
 /// GET·PUT /api/projects/:id/secretary 의 응답.
@@ -96,6 +110,8 @@ extension ProjectSecretary {
         cli = c.lenient(String.self, forKey: ModelKey("cli")) ?? "gemini"
         memberId = c.lenient(String.self, forKey: ModelKey("memberId"))
         pmId = c.lenient(String.self, forKey: ModelKey("pmId"))
+        requests = c.lenient(OwnerRequestSummary.self, forKey: ModelKey("requests"))
+        recordRevision = c.lenient(String.self, forKey: ModelKey("recordRevision"))
     }
 }
 /// 0.2.13: AI 팀에 싣는 개인 도구(claude.ai 커넥터·MCP 서버를 띄우는 Claude 플러그인). 기본은 둘 다 끔.
@@ -150,6 +166,8 @@ struct ProjectSummary: Codable, Sendable, Identifiable, Equatable {
     var memberCount: Int = 0
     /// 0.2.7: 턴을 마쳤지만 서브에이전트가 일하는 팀장 수(서버의 workingCount 에는 들지 않는다). 구형 서버는 보내지 않는다(0).
     var subagentWorkingCount: Int = 0
+    /// 0.3.1(R3): 비서 모드가 켜진 프로젝트면 true. 꺼졌거나 옛 서버면 nil(메뉴 이름 '결정 기록…'을 고를 때만 쓴다).
+    var secretaryMode: Bool? = nil
 }
 extension ProjectSummary {
     init(from decoder: Decoder) throws {
@@ -171,6 +189,7 @@ extension ProjectSummary {
         errorCount = try c.decodeIfPresent(Int.self, forKey: ModelKey("errorCount")) ?? 0
         memberCount = try c.decodeIfPresent(Int.self, forKey: ModelKey("memberCount")) ?? 0
         subagentWorkingCount = try c.decodeIfPresent(Int.self, forKey: ModelKey("subagentWorkingCount")) ?? 0
+        secretaryMode = c.lenient(Bool.self, forKey: ModelKey("secretaryMode"))
     }
 }
 
@@ -382,6 +401,12 @@ struct Decision: Codable, Sendable, Identifiable, Equatable {
     /// 0.3.0: 누가 답했나. "secretary" 면 비서가 대표의 대화 글(answerSourceMessageId)을 근거로 답했다. 옛 서버·대표가 앱에서 답한 카드는 nil.
     var answeredBy: String? = nil
     var answerSourceMessageId: String? = nil
+    /// 0.3.0: 비서가 근거로 든 대표 글의 원문 사본(answeredBy 가 secretary 일 때만). 0.3.1 에서 앱이 읽기 시작했다.
+    var answerQuote: String? = nil
+    /// 0.3.1(R4): '다르게 답하기'를 할 수 있는 마지막 때(서버가 조건을 판정해 맞는 카드에만 싣는다). 옛 서버는 nil.
+    var reanswerableUntil: String? = nil
+    /// 0.3.1(R4): 대표가 다시 답해 바뀐 카드의 앞 답(비서가 전한 답). 바뀐 카드에만 있다.
+    var previousAnswer: DecisionPreviousAnswer? = nil
 }
 extension Decision {
     init(from decoder: Decoder) throws {
@@ -428,6 +453,9 @@ extension Decision {
         lastAnswerAttachments = (try? c.lossyArray(Attachment.self, forKey: ModelKey("lastAnswerAttachments"))) ?? []
         answeredBy = c.lenient(String.self, forKey: ModelKey("answeredBy"))
         answerSourceMessageId = c.lenient(String.self, forKey: ModelKey("answerSourceMessageId"))
+        answerQuote = c.lenient(String.self, forKey: ModelKey("answerQuote"))
+        reanswerableUntil = c.lenient(String.self, forKey: ModelKey("reanswerableUntil"))
+        previousAnswer = c.lenient(DecisionPreviousAnswer.self, forKey: ModelKey("previousAnswer"))
         localizeServerText()
     }
 }
@@ -560,6 +588,12 @@ struct Message: Codable, Sendable, Identifiable, Equatable {
     /// nil 이면 대표 대화의 글이다(대표가 비서에게 보낸 글·비서 글·대표에게 하는 시스템 글, 그리고 모드가 꺼진 프로젝트의 모든 글).
     /// 옛 서버는 싣지 않는다.
     var channel: String? = nil
+    /// 0.3.1(C2): 비서 글이 답한 대표 글 id. 비서 글에만 있다. 옛 서버는 nil.
+    var replyTo: String? = nil
+    /// 0.3.1(R5): 비서 글의 빠른 답 단추(2~3개). 옛 서버·다른 글은 nil.
+    var choices: [String]? = nil
+    /// 0.3.1(R5): 그 턴에 비서가 남긴 결정 기록('기록함' 칩). 옛 서버·다른 글은 nil.
+    var memory: MessageMemory? = nil
 }
 extension Message {
     /// 0.3.0: 팀 소식 칸의 글인가.
@@ -599,6 +633,9 @@ extension Message {
         // 모양이 어긋난 답 상태는 없는 것으로 읽는다(글 자체는 그대로 보인다).
         reply = try? c.decodeIfPresent(MessageReply.self, forKey: ModelKey("reply"))
         channel = c.lenient(String.self, forKey: ModelKey("channel"))
+        replyTo = c.lenient(String.self, forKey: ModelKey("replyTo"))
+        choices = c.lenientArray(String.self, forKey: ModelKey("choices")).flatMap { $0.isEmpty ? nil : $0 }
+        memory = c.lenient(MessageMemory.self, forKey: ModelKey("memory"))
     }
 }
 

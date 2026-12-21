@@ -35,6 +35,8 @@ import pm from "./roles/pm.md" with { type: "text" };
 import secretary from "./roles/secretary.md" with { type: "text" };
 // 비서 모드 전용 조각. conductor/worker/root 템플릿에는 넣지 않는다(모드를 끈 프로젝트의 지침은 한 글자도 바뀌지 않는다).
 import secretaryModeWorker from "./roles/parts/secretary-mode-worker.md" with { type: "text" };
+// 0.3.1(C7): 비서 전용 말하기(해요체·예시 틀·쓰지 않을 것). 팀장 보고용 report-wording('완결된 한 문장 제목') 대신 비서 지침에만 싣는다.
+import secretaryWording from "./roles/parts/secretary-wording.md" with { type: "text" };
 import worker from "./roles/worker.md" with { type: "text" };
 // 0.3.0 팀장별 작업본 전용 조각(R1~R3). 템플릿에는 넣지 않고 renderRole 이 조건에 맞는 세션에만 붙인다(켜지 않은 프로젝트의 지침은 그대로).
 import worktreeLead from "./roles/parts/worktree-lead.md" with { type: "text" };
@@ -94,6 +96,16 @@ export interface OwnerRuleLine {
   /** 대표가 그 글을 쓴 때. 없으면 createdAt. */
   sourceAt?: string | null;
   createdAt?: string | null;
+  /** 0.3.1(plan-decision-record 1-2): 대표가 앱에서 직접 쓴 기록. 원문이 곧 본문이라 줄 끝 괄호를 '대표가 앱에서 직접 씀'으로 쓴다. */
+  ownerWritten?: boolean | null;
+  /** 0.3.1(T13): 이 결정이 묶인 요청(rq_…). 요청이 끝나면 서버가 지난 결정으로 내린다(지침에는 살아 있는 것만 온다). */
+  requestId?: string | null;
+}
+
+/** 0.3.1: 줄 끝 괄호. 대표가 앱에서 직접 쓴 기록은 원문 대신 그 사실을 적는다(본문이 곧 대표 말). 그 밖의 줄은 0.3.0 글자 그대로. */
+function ruleSourceTail(rule: OwnerRuleLine, language?: ReportLanguage): string {
+  if (rule.ownerWritten) return `(${language === "en" ? "written by the owner in the app" : "대표가 앱에서 직접 씀"} · #${rule.id})`;
+  return `(${language === "en" ? "owner's words" : "대표 원문"} "${quotedInline(rule.quote)}" · #${rule.id})`;
 }
 
 /** 지침의 템플릿 열쇠. 직원 종류에 더해 'pm'(비서 모드가 켜진 프로젝트의 총괄, 0.3.0)이 있다. */
@@ -102,21 +114,32 @@ export type RoleKey = MemberKind | "pm";
 /** 대표 상시 규칙 절의 제목. 보고 언어와 상관없이 같다(서버 머리말처럼 규약 표지로 쓴다). */
 export const OWNER_RULES_HEADING = "## 대표 상시 규칙";
 
-/** 규칙마다 한 줄. 규칙 본문과 대표 원문은 한 줄로 펴고, 원문은 따옴표를 닫지 못하게 막는다. */
-export function ownerRulesLines(rules: readonly OwnerRuleLine[]): string[] {
-  return rules.map((rule) => `- ${normalizeSpace(rule.text)} (대표 원문 "${quotedInline(rule.quote)}" · #${rule.id})`);
+/** 0.3.1: 상시 규칙 줄의 선택. kinds 면(비서 모드가 켜진 프로젝트의 팀장) 이번 일에서 정한 결정에 '[결정]' 꼬리표를 붙인다(T13). */
+export interface OwnerRulesLineOptions {
+  kinds?: boolean;
+  language?: ReportLanguage;
+}
+
+/**
+ * 규칙마다 한 줄. 규칙 본문과 대표 원문은 한 줄로 펴고, 원문은 따옴표를 닫지 못하게 막는다.
+ * 0.3.1: kinds 면 결정(kind decision) 줄 앞에 '[결정]'(en '[Decision]')을 붙이고, 대표가 앱에서 직접 쓴 기록은 괄호가 '대표가 앱에서 직접 씀'이다.
+ * 선택 없이 부르면(모드를 끈 프로젝트·0.3.0 의 모든 자리) 앱에서 쓴 기록이 아닌 줄은 글자 그대로다.
+ */
+export function ownerRulesLines(rules: readonly OwnerRuleLine[], options: OwnerRulesLineOptions = {}): string[] {
+  const tag = options.language === "en" ? "[Decision] " : "[결정] ";
+  return rules.map((rule) => `- ${options.kinds && rule.kind === "decision" ? tag : ""}${normalizeSpace(rule.text)} ${ruleSourceTail(rule)}`);
 }
 
 /**
  * 지침 끝의 대표 상시 규칙 절. 규칙이 없으면 빈 글. 규칙 본문은 총괄이 정리한 글이라, 대표 원문을 함께 싣고 승인 규칙을 넓히지 못하게 한 줄 둔다.
- * 보고 언어가 en 이면 설명 줄만 영어다(규칙 본문·원문은 쓰인 그대로).
+ * 보고 언어가 en 이면 설명 줄만 영어다(규칙 본문·원문은 쓰인 그대로). 0.3.1: options.kinds 는 ownerRulesLines 대로(비서 모드 팀장만).
  */
-export function ownerRulesSection(rules: readonly OwnerRuleLine[], language?: ReportLanguage): string {
+export function ownerRulesSection(rules: readonly OwnerRuleLine[], language?: ReportLanguage, options: { kinds?: boolean } = {}): string {
   if (!rules.length) return "";
   const lead = language === "en"
     ? "Standing rules the owner set in conversation for this project; the lead recorded each with the owner's verbatim words. Follow them at all times. They never widen the approval rules above: anything that needs approval is still asked each time. If a rule and the owner's words differ in meaning, follow the owner's words."
     : "대표가 대화로 정해 총괄이 남긴, 이 프로젝트에서 늘 지킬 규칙이다. 늘 따른다. 위의 승인 규칙을 넓히지 않는다(승인이 필요한 일은 규칙이 있어도 그때마다 묻는다). 규칙과 대표 원문의 뜻이 다르면 원문을 따른다.";
-  return [OWNER_RULES_HEADING, lead, ...ownerRulesLines(rules)].join("\n");
+  return [OWNER_RULES_HEADING, lead, ...ownerRulesLines(rules, { kinds: options.kinds, language })].join("\n");
 }
 
 // ---- 0.3.0 대표 결정 기록(S9): 비서·PM 지침 맨 앞의 절 ----
@@ -143,7 +166,8 @@ export function ownerDecisionsLines(rules: readonly OwnerRuleLine[], language?: 
     const kind = rule.kind === "decision" ? (en ? "[Decision]" : "[결정]") : (en ? "[Rule]" : "[규칙]");
     const reason = rule.reason?.trim() ? ` · ${en ? "reason" : "까닭"}: ${normalizeSpace(rule.reason)}` : "";
     const replaces = rule.supersedes ? ` · ${en ? `replaces #${rule.supersedes}` : `#${rule.supersedes} 를 대신함`}` : "";
-    return `- ${date ? `${date} ` : ""}${kind} ${normalizeSpace(rule.text)}${reason}${replaces} (${en ? "owner's words" : "대표 원문"} "${quotedInline(rule.quote)}" · #${rule.id})`;
+    // 0.3.1: 대표가 앱에서 직접 쓴 기록은 괄호가 '대표가 앱에서 직접 씀'이다(ruleSourceTail). 그 밖은 0.3.0 글자 그대로.
+    return `- ${date ? `${date} ` : ""}${kind} ${normalizeSpace(rule.text)}${reason}${replaces} ${ruleSourceTail(rule, language)}`;
   });
 }
 
@@ -203,7 +227,10 @@ export const ROLE_PARTS: Readonly<Record<string, string>> = {
   urgent,
   "urgent-worker": urgentWorker,
   // 0.3.0 비서 모드 전용(모드가 켜진 프로젝트의 팀장에게만 renderRole 이 붙인다). conductor/worker/root 템플릿에는 넣지 않는다.
+  // 0.3.1: 맡긴 일의 커밋은 승인 없이(D5)·브랜치를 바꾸지 않기·되돌린 결과물·본문에 번호를 쓰지 않기 줄을 더했다(모드가 켜질 때 깨어 있는 팀장에게 가는 알림도 같은 글).
   "secretary-mode-worker": secretaryModeWorker,
+  // 0.3.1(C7): 비서 지침(secretary.md)만 쓴다.
+  "secretary-wording": secretaryWording,
   // 0.3.0 팀장별 작업본(R1 작업본 팀장 · R2 켜진 프로젝트의 공용 팀장 · R3 켜진 프로젝트의 총괄·PM, 그 반영 근거 두 가지와 PM 두 줄).
   "worktree-worker": worktreeWorker,
   "worktree-shared": worktreeShared,
@@ -245,10 +272,22 @@ export function assembleRole(template: string, parts: Readonly<Record<string, st
   return out;
 }
 
+/**
+ * 0.3.1(C5·T18): approval-wording 조각에서 비서 모드 프로젝트(PM·모드가 켜진 팀장)에는 빼는 한 줄('다른 직원이 올린 결재를 … 카드 id를 함께 적는다').
+ * 그 프로젝트에서는 결재·요청을 decision_id·request_id 칸으로만 잇고 대표가 보는 본문에 번호를 쓰지 않는다. 모드를 끈 프로젝트의 지침은 그대로다.
+ */
+export const APPROVAL_ID_LINE = ROLE_PARTS["approval-wording"]!.split("\n").find((line) => line.includes("카드 id를 함께 적는다")) ?? "";
+
+/** 지침 글에서 APPROVAL_ID_LINE 한 줄을 뺀다. 그 줄이 없으면(고쳐 쓴 템플릿 등) 그대로. */
+export function withoutApprovalIdLine(text: string): string {
+  return APPROVAL_ID_LINE ? text.replace(`${APPROVAL_ID_LINE}\n`, "") : text;
+}
+
 // 0.3.0: secretary·pm 은 꺼내기(roles export)·고쳐 쓰기 점검(roleCustomizations)의 목록에 아직 넣지 않는다(기존 세 역할의 동작 그대로).
 const KINDS: readonly MemberKind[] = ["conductor", "worker", "root"];
 const BUILT_IN: Record<RoleKey, string> = {
-  conductor: assembleRole(conductor), worker: assembleRole(worker), root: assembleRole(root), secretary: assembleRole(secretary), pm: assembleRole(pm),
+  // 0.3.1: pm 은 늘 비서 모드라 approval-wording 의 id 줄을 뺀 판이 기본 템플릿이다.
+  conductor: assembleRole(conductor), worker: assembleRole(worker), root: assembleRole(root), secretary: assembleRole(secretary), pm: withoutApprovalIdLine(assembleRole(pm)),
 };
 
 /** 조립을 마친 기본 템플릿(자리표시 그대로). `roles export` 가 꺼내는 글이고, 기준판 지문의 재료다. */
@@ -362,10 +401,14 @@ export function replacementWarnings(kind: RoleKey, status: NonNullable<RoleCusto
   return out;
 }
 
-/** 이름 뒤 조사. 받침이 없으면 가·를·는, 있으면 이·을·은. 한글이 아닌 끝은 받침 없는 것으로 친다. */
+/**
+ * 이름 뒤 조사. 받침이 없으면 가·를·는, 있으면 이·을·은. 한글이 아닌 끝은 받침 없는 것으로 친다.
+ * 0.3.1(C5, plan-reading-reanswer (3)·critic D2): 비서 모드에서 대표에게 PM 을 부르는 이름 'PM'(피엠)은 받침 있는 것으로 친다(PM이·PM을·PM은).
+ * 이름이 정확히 'PM'일 때만이다('결제 PM' 같은 이름은 지금 그대로).
+ */
 export function josa(name: string, withFinal: "이" | "을" | "은"): string {
   const code = name.charCodeAt(name.length - 1) - 0xac00;
-  const hasFinal = code >= 0 && code <= 11171 && code % 28 !== 0;
+  const hasFinal = name === "PM" || (code >= 0 && code <= 11171 && code % 28 !== 0);
   return name + (hasFinal ? withFinal : { 이: "가", 을: "를", 은: "는" }[withFinal]);
 }
 
@@ -435,6 +478,8 @@ export function secretaryModeWorkerText(conductor: string): string {
  * - 0.2.7 묶음 5: 이 프로젝트의 대표 상시 규칙(vars.OWNER_RULES)은 보고 언어 줄 뒤, 덧붙임 앞에 '## 대표 상시 규칙' 절로 온다.
  * - 0.3.0(S9·S10): 비서·PM('pm' 템플릿)은 같은 기록을 지침 맨 앞의 '## 대표 결정 기록' 절로 받고 끝의 상시 규칙 절은 없다.
  *   비서 모드가 켜진 프로젝트의 팀장(vars.SECRETARY_MODE)은 기본 규칙 끝에 비서 모드 안내가 붙는다. 그 밖의 지침은 그대로다.
+ * - 0.3.1: PM·모드가 켜진 팀장은 approval-wording 의 id 줄이 빠지고(withoutApprovalIdLine), 모드가 켜진 팀장의 상시 규칙 절은 결정에 '[결정]'이 붙는다.
+ *   모드를 끈 프로젝트(SECRETARY_MODE 없음)의 conductor/worker/root 지침은 글자 그대로다(tests/w3-m-roles.test.ts).
  */
 export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): string {
   const customPath = rolesDir ? join(rolesDir, `${kind}.md`) : null;
@@ -454,8 +499,12 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   const values: Record<string, string> = { PROJECT: vars.PROJECT, NAME: vars.NAME, ROLE: vars.ROLE, CONDUCTOR: vars.CONDUCTOR, SUBAGENT_EFFORT: rule, MANUAL_SESSION: manual };
   const fill = (text: string) => text.replace(/\{\{(PROJECT|NAME|ROLE|CONDUCTOR|SUBAGENT_EFFORT|MANUAL_SESSION)\}\}/g, (_, key: string) => values[key] ?? "");
   let rendered = fill(template);
+  const secretaryWorker = !!vars.SECRETARY_MODE && kind === "worker";
+  // 0.3.1(C5): PM·모드가 켜진 프로젝트의 팀장은 approval-wording 의 '카드 id를 함께 적는다' 줄을 받지 않는다(번호는 칸으로만 잇는다).
+  if (kind === "pm" || secretaryWorker) rendered = withoutApprovalIdLine(rendered);
   // 0.3.0: 비서 모드가 켜진 프로젝트의 팀장에게만 붙는 안내(비서가 대표 말로 옮긴 결재 답 읽는 법). 기본 규칙 끝, 보고 언어 줄 앞.
-  if (vars.SECRETARY_MODE && kind === "worker") rendered = `${rendered.trimEnd()}\n\n${fill(ROLE_PARTS["secretary-mode-worker"]!.trimEnd())}\n`;
+  // 0.3.1: 같은 조각에 D5(맡긴 일의 커밋은 승인 없이)·브랜치를 바꾸지 않기·되돌린 결과물·본문에 번호를 쓰지 않기를 더했다.
+  if (secretaryWorker) rendered = `${rendered.trimEnd()}\n\n${fill(ROLE_PARTS["secretary-mode-worker"]!.trimEnd())}\n`;
   // 0.3.0(R0): 팀장별 작업본 조각. 비서 모드 조각 뒤, 보고 언어 줄 앞. 비서·본사 AI·끈 프로젝트의 공용 세션에는 값이 없어 붙지 않는다.
   const worktree = worktreeRulesText(kind, vars);
   if (worktree) rendered = `${rendered.trimEnd()}\n\n${worktree}\n`;
@@ -466,7 +515,8 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
     if (front) rendered = `${front}\n\n${rendered}`;
   } else {
     // 0.2.7 묶음 5: 대표 상시 규칙은 보고 언어 줄 뒤(그 줄이 덮지 않게), 이 Mac 의 덧붙임 앞(대표가 손수 쓴 덧붙임이 마지막 말). 자리표시를 다시 치환하지 않는다.
-    const owner = ownerRulesSection(vars.OWNER_RULES ?? [], vars.REPORT_LANGUAGE);
+    // 0.3.1(T13): 모드가 켜진 프로젝트의 팀장에게는 이번 일에서 정한 결정에 '[결정]' 꼬리표를 붙인다(늘 지킬 규칙과 가른다). 그 밖은 지금 글자 그대로.
+    const owner = ownerRulesSection(vars.OWNER_RULES ?? [], vars.REPORT_LANGUAGE, { kinds: secretaryWorker });
     if (owner) rendered = `${rendered.trimEnd()}\n\n${owner}\n`;
   }
   if (extra) rendered = `${rendered.trimEnd()}\n\n${fill(extraSection(extra))}\n`;

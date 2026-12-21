@@ -1,0 +1,34 @@
+{
+ "type": "message",
+ "message": {
+  "id": "msg_U7JnvSdL8peZ",
+  "projectId": "p_VB69OXYxYQOf",
+  "at": "2026-12-21T04:42:01.379Z",
+  "mine": false,
+  "memberId": "m_lWPtK77cH936",
+  "who": "비서",
+  "kind": "답변",
+  "title": "",
+  "body": "네, PM에게 맡겼어요. 끝나면 바로 알려 드릴게요.",
+  "targetMemberId": null,
+  "targetName": null,
+  "decisionId": null,
+  "fileId": null,
+  "attachments": [],
+  "delivery": null,
+  "deliveryNote": null,
+  "deliveryRevision": 0,
+  "contextFileId": null,
+  "replyTo": "msg_an8MlXL6EMek",
+  "memory": {
+   "ruleId": "r_HxNcE15oZCr5",
+   "text": "이번 손보기는 로그인 속도만 본다"
+  },
+  "requestId": "rq_iQqYyzuyyOJ7",
+  "fileIds": [],
+  "supersedes": null,
+  "supersededBy": null
+ },
+ "epoch": "c5e5ad75-1f57-4423-8383-ebb63240abc3",
+ "seq": 62
+}

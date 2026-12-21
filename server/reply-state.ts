@@ -16,7 +16,7 @@
 //   그동안 이 글은 끝난 상태 그대로이고, 그 턴에서 쓴 글은 이 글의 답이 아니다.
 // - 핫픽스 C: Claude 가 뒤 작업을 남기고 끝낸 턴(실행 기록 사유 claude_background_task)은 그 작업이 끝나 결과 보고를 확인할 때까지 '잇는 중'(continuing)이다.
 //   그동안 들어간 무관한 실행은 창을 닫지 않고 그 실행이 돈 구간만 창에서 뺀다(저장소가 정한다).
-import type { DeliveryStatus, DeliveryWaitInfo, DeliveryWaitReason, Member, MessageReply, ReplyReason, ReplyState } from "../shared/types.ts";
+import type { DeliveryStatus, DeliveryWaitInfo, DeliveryWaitReason, Member, MessageReply, ReplyReason, ReplyState, SecretaryDoing } from "../shared/types.ts";
 
 /** 실행 기록에서 판정에 쓰는 칸. */
 export interface ReplyRun {
@@ -143,4 +143,34 @@ export function judgeReply(facts: ReplyFacts): MessageReply | null {
   // 한도·인터넷이 풀려 이어가기를 넣었거나 재시작 뒤 서버가 다시 열 차례면, 이어가기 실행이 만들어지기 전에도 '멈춤'을 띄우지 않는다.
   if (facts.continuing) return make("working", memberId, began);
   return make("stopped", memberId, ended);
+}
+
+/**
+ * 0.3.1(R1): 비서가 받는 대표 글의 답 상태에 싣는 덧칸(plan-reading-reanswer (1), ux-design S1·S2·S3). 판정은 judgeReply 그대로이고 그 결과에 칸만 더한다.
+ * 받는 이가 비서일 때만 부른다(모드가 꺼진 글의 reply 는 0.3.0 과 같다). 앱은 셈하지 않고 그린다.
+ */
+export interface SecretaryReplyFacts {
+  /** 이 글을 실은 턴이 시작한 때(실행 기록의 시작, 없으면 수신). 턴이 시작하기 전(delivered)이면 싣지 않는다. */
+  readAt?: string | null;
+  /** 답 창 안의 첫 답 글 id(replied 일 때만 싣는다. 맡기고 끝낸 답함이면 없다). */
+  replyId?: string | null;
+  /** working 일 때 비서가 지금 하는 일(Orchestrator 의 메모리 표, 같은 턴일 때만). */
+  doing?: SecretaryDoing | null;
+  /** working 인데 오래(45초) 도구 호출도 글도 없다. */
+  slow?: boolean;
+}
+
+/** 턴이 시작한 뒤의 상태(읽은 때를 싣는다). queued·behind·waking·checking·delivered 는 아직 읽기 전이다. */
+const STARTED = new Set<ReplyState>(["working", "blocked", "replied", "no_reply", "stopped"]);
+
+export function withSecretaryFields(reply: MessageReply | null, facts: SecretaryReplyFacts): MessageReply | null {
+  if (!reply) return reply;
+  const out: MessageReply = { ...reply };
+  if (facts.readAt && STARTED.has(reply.state)) out.readAt = facts.readAt;
+  if (reply.state === "replied" && facts.replyId) out.replyId = facts.replyId;
+  if (reply.state === "working") {
+    if (facts.doing) out.doing = facts.doing;
+    if (facts.slow) out.slow = true;
+  }
+  return out;
 }

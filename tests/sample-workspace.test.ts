@@ -752,6 +752,9 @@ ${english}
 function sampleCapabilities(response: { capabilities?: Record<string, unknown> }) {
   // 0.3.0: 샘플 서버는 '메인 컴퓨터' 상태(GET /api/host)도 주지 않는다. 샘플 모드의 홈에는 그 카드가 없다(값이 이 Mac 마다 달라 견본으로 두지 않는다).
   // 0.3.0: 샘플 서버는 팀장별 작업본도 다루지 않는다(샘플 프로젝트는 git 저장소가 아니다).
-  const { windowedState: _windowed, archiveLite: _archiveLite, hostStatus: _hostStatus, worktrees: _worktrees, ...capabilities } = response.capabilities ?? {};
+  // 0.3.1: 샘플 서버는 결정 기록 쓰기·결재 다시 답하기를 받지 않고(쓰기는 501 sample_unsupported), 비서 대화 칸의 새 칸도 아직 싣지 않는다.
+  // 샘플에 비서 모드 프로젝트 견본(명세 §5)을 넣는 담당이 그 기능을 흉내 내면 해당 표지를 여기서 빼지 않게 고친다.
+  const { windowedState: _windowed, archiveLite: _archiveLite, hostStatus: _hostStatus, worktrees: _worktrees,
+    decisionRecord: _decisionRecord, decisionReanswer: _decisionReanswer, secretaryChat: _secretaryChat, ...capabilities } = response.capabilities ?? {};
   return { ...response, capabilities };
 }

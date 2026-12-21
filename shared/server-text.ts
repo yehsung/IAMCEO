@@ -52,6 +52,11 @@ export const SERVER_TEXTS = {
   "chat.owner_message_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
   "chat.owner_answer_late": { ko: "{name}에게 보낸 대표 결재 답이 30분 넘게 전달되지 않았습니다. 전달 #{id}를 확인해 주세요.", en: "Your decision answer to {name} has not been delivered for over 30 minutes. Check delivery #{id}." },
   "chat.owner_answer_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  // 0.3.1(C5): 비서 모드 프로젝트의 같은 알림. 대표가 보는 글에 전달 번호(#dl_…)를 싣지 않는다(PM 사본에만 서버가 붙인다). 꺼진 프로젝트는 위 글 그대로다.
+  "chat.owner_message_late_plain": { ko: "{name}에게 보낸 대표 메시지가 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "Your message to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_message_late_plain.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  "chat.owner_answer_late_plain": { ko: "{name}에게 보낸 대표 결재 답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "Your decision answer to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_answer_late_plain.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
   "chat.delivery_failed": { ko: "{name}에게 전달하지 못했습니다: {detail}", en: "Couldn't deliver to {name}: {detail}" },
   "chat.delivery_stalled": { ko: "{name}에게 전달이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.", en: "Delivery to {name} is not moving. Press 'Check again' in the delivery details. The original input won't be sent twice." },
   "chat.delivery_stalled.title": { ko: "전달 확인 필요", en: "Delivery needs checking" },
@@ -62,6 +67,9 @@ export const SERVER_TEXTS = {
   // 대표 원문을 실은 총괄 지시·할 일 완료 소식이 진짜로 막혔을 때(막힘·푸시). 결재 답·대표 메시지는 위의 예전 글 그대로다.
   "chat.owner_instruction_late": { ko: "{name}에게 넘긴 대표 요청(총괄 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The lead's instruction carrying your request to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
   "chat.owner_instruction_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  // 0.3.1(C5·PM 이름): 비서 모드의 PM 이 대표 요청을 옮겨 맡긴 지시가 늦다. 꺼진 프로젝트는 위 '총괄 지시' 글 그대로다.
+  "chat.owner_pm_instruction_late": { ko: "{name}에게 넘긴 대표 요청(PM 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The PM's instruction carrying your request to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_pm_instruction_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
   // 0.3.0 비서 모드: 비서가 PM 에게 넘긴 대표 요청(kind request)이 30분 넘게 들어가지 않았다.
   "chat.owner_request_late": { ko: "{name}에게 넘긴 대표 요청(비서 요청)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The request the assistant passed to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
   "chat.owner_request_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
@@ -75,14 +83,26 @@ export const SERVER_TEXTS = {
   "chat.compact_unconfirmed.title": { ko: "압축 확인 필요", en: "Compaction needs a check" },
   "chat.assigned": { ko: "총괄이 {name}에게 맡겼습니다: {summary}", en: "The lead handed {name} a task: {summary}" },
   "chat.assigned_queued": { ko: "총괄이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)", en: "The lead handed {name} a task: {summary} (starts after the current work)" },
+  // 0.3.1(C5·PM 이름): 비서 모드의 PM 턴의 배정 확인(팀 소식). 저장된 이름('X 총괄') 대신 'PM' 이라 부른다. 꺼진 프로젝트는 위 글 그대로다.
+  "chat.pm_assigned": { ko: "PM이 {name}에게 맡겼습니다: {summary}", en: "The PM handed {name} a task: {summary}" },
+  "chat.pm_assigned_queued": { ko: "PM이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)", en: "The PM handed {name} a task: {summary} (starts after the current work)" },
   // 0.3.0 비서 모드: 비서가 대표 글을 request 도구로 PM 에게 넘긴 턴의 확인 글(대표 대화). 맡김 = 답함이다.
   "chat.request_handed": { ko: "비서가 {name}에게 요청을 넘겼습니다: {summary}", en: "The assistant passed your request to {name}: {summary}" },
   "chat.request_handed_queued": { ko: "비서가 {name}에게 요청을 넘겼습니다: {summary} (앞 일 끝나면 시작)", en: "The assistant passed your request to {name}: {summary} (starts after the current work)" },
-  // 0.3.0 비서 모드: 팀 소식 칸의 요청 기록 글(쓴 이는 비서). 요청 추적판(GET /api/projects/:id/requests)의 한 줄과 같은 번호다.
-  "chat.request_record": { ko: "요청 #{id}: {summary}", en: "Request #{id}: {summary}" },
+  // 0.3.0 비서 모드: 팀 소식 칸의 요청 기록 글(쓴 이는 비서).
+  // 0.3.1(C5): 대표가 보는 글에서 요청 번호를 뺐다. 값 id 는 그대로 싣는다(앱이 그 글을 요청판의 줄과 잇는다. 문장에는 쓰지 않는다).
+  // 0.3.0 서버가 남긴 글('요청 #rq_…: …')은 이 틀로 다시 그리면 달라 코드 없이 문장 그대로 간다(서버의 코드 확인 규칙).
+  "chat.request_record": { ko: "요청: {summary}", en: "Request: {summary}" },
   "chat.request_record.title": { ko: "비서 요청", en: "Assistant request" },
-  "chat.request_cancel_record": { ko: "요청 #{id} 취소: {summary}", en: "Request #{id} canceled: {summary}" },
+  "chat.request_cancel_record": { ko: "요청 취소: {summary}", en: "Request canceled: {summary}" },
   "chat.request_cancel_record.title": { ko: "비서 요청 취소", en: "Assistant request canceled" },
+  // 0.3.1(C2): 비서가 진행 중인 요청에 대표가 덧붙인 조건을 PM 에게 넘긴 기록(팀 소식 칸, 쓴 이는 비서). 값 id 는 요청판 잇기용.
+  "chat.request_amend_record": { ko: "요청 덧붙임: {summary}", en: "Request updated: {summary}" },
+  "chat.request_amend_record.title": { ko: "비서 요청 덧붙임", en: "Assistant request updated" },
+  // 0.3.1(T11): 비서 턴이 대표에게 답하기 전에 오류로 끝났고 서버가 같은 글을 한 번 다시 넣어도 또 멈췄다. 오류 원문은 비서 활동에만 남는다.
+  "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
+  // 0.3.1(R4): 대표가 비서가 대표 말로 답한 결재를 앱에서 '다르게 답하기'로 바꿨다(대표 대화의 시스템 글). before·after 는 고른 선택지 이름(메모만이면 '메모').
+  "chat.decision_reanswered": { ko: "대표님이 '{title}' 결재 답을 바꿨습니다: {before} → {after}", en: "You changed the answer to '{title}': {before} → {after}" },
   "chat.api_resume_failed": { ko: "{name}의 인터넷 연결 복구 후 이어가기가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
   "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어 갑니다.", en: "The internet connection is unstable, so {count} staff stopped. They continue automatically when it is back." },
   "chat.api_recovered": { ko: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.", en: "The internet connection is back, and {count} staff continue working." },
@@ -159,6 +179,15 @@ export const SERVER_TEXTS = {
   // 0.2.7 묶음 1(점검 D5-1): 대표 원문을 실은 급한 지시로 하던 턴을 멈춤('하던 턴 멈추고 넣기').
   // 0.2.7 배포 전 확인(문제 3): 대표가 보는 활동 줄에 내부 번호(#dl_…)를 싣지 않는다.
   "activity.urgent_interrupt": { ko: "대표의 급한 지시를 넣으려고 하던 턴을 멈췄습니다", en: "Stopped the current turn to put in your urgent instruction" },
+  // 0.3.1(C5): 비서가 대표에게 보낸 글에서 서버가 내부 번호(#msg_·rq_·d_·dl_·r_·f_)를 지웠다(비서 활동 줄, 지침 개선에 쓴다).
+  "activity.internal_ids_removed": { ko: "대표에게 보낸 글에서 내부 번호 {count}개를 지웠습니다", en: "Removed {count} internal IDs from a message to the owner" },
+  // 0.3.1(C2·C3·C4·T11): 비서 대화의 서버 동작(비서 활동 줄).
+  "activity.secretary_news_restart": { ko: "소식만 받은 턴에 대표 글이 와서 그 턴을 멈추고 대표 글과 소식을 한 번에 다시 넣었습니다", en: "Your message arrived during a news-only turn, so that turn was stopped and your message went in together with the news" },
+  "activity.secretary_tail_cut": { ko: "대표에게 이미 답한 턴의 꼬리를 멈추고 기다리던 글을 넣었습니다", en: "Stopped the tail of a turn that had already answered you and put in the waiting messages" },
+  "activity.news_already_told": { ko: "비서가 이미 대표에게 전한 소식 {count}건을 다시 넣지 않았습니다", en: "Skipped {count} news items the assistant had already told you" },
+  "activity.secretary_turn_error": { ko: "비서 턴 오류: {error}", en: "Assistant turn error: {error}" },
+  "activity.secretary_turn_retry": { ko: "비서 턴이 답하기 전에 오류로 끝나 같은 글을 한 번 다시 넣었습니다", en: "The assistant's turn ended with an error before answering, so the same messages went in once more" },
+  "activity.secretary_monologue": { ko: "비서의 턴 끝 글이 대표에게 하는 말이 아니라 남기지 않았습니다: {text}", en: "The assistant's final text wasn't addressed to you, so it wasn't posted: {text}" },
   "activity.urgent_interrupt_failed": { ko: "대표의 급한 지시를 넣으려고 하던 턴을 멈추려 했지만 멈추지 못했습니다. 그 턴이 끝나면 들어갑니다 ({detail})", en: "Tried to stop the current turn for your urgent instruction but couldn't. It goes in when that turn ends ({detail})" },
   "activity.urgent_interrupt_unconfirmed": { ko: "대표의 급한 지시를 넣으려고 하던 턴에 멈춤 키를 보냈지만 바로 멈춘 것은 확인하지 못했습니다. 멈추거나 그 턴이 끝나면 들어갑니다 ({detail})", en: "Sent the stop key to the current turn for your urgent instruction but couldn't confirm it stopped right away. It goes in when the turn stops or ends ({detail})" },
   // 0.2.7 배포 전 확인(real-cli P1): Codex 의 턴은 멈췄지만 실행하던 셸 명령이 백그라운드 터미널로 계속 돈다. IAMCEO 는 그 명령을 끄지 않는다.
@@ -178,6 +207,10 @@ export const SERVER_TEXTS = {
   "activity.tidy": { ko: "판 정리: {text}", en: "Board tidy-up: {text}" },
   // 0.2.13: 대표가 앱(프로젝트 설정의 '상시 규칙')에서 규칙을 뺐다. 총괄(본사는 본사 AI)의 활동에 남는다. where 는 언어별 값(iPhone 앱·Mac 앱·앱).
   "activity.rule_removed_by_owner": { ko: "대표가 {where}에서 상시 규칙 #{id} \"{text}\"를 뺐습니다", en: "The owner removed standing rule #{id} \"{text}\" in {where}" },
+  // 0.3.1(R3): 비서 모드가 켜진 프로젝트에서 대표가 앱의 '결정 기록' 화면에서 더하고·고치고(대신하기)·뺐다. PM 의 활동에 남는다. 꺼진 프로젝트는 위 줄 그대로다.
+  "activity.record_added_by_owner": { ko: "대표가 {where}에서 결정 기록 #{id} \"{text}\"를 남겼습니다", en: "The owner added record #{id} \"{text}\" in {where}" },
+  "activity.record_replaced_by_owner": { ko: "대표가 {where}에서 결정 기록 #{old}를 고쳤습니다(새 기록 #{id}): \"{text}\"", en: "The owner revised record #{old} in {where} (new record #{id}): \"{text}\"" },
+  "activity.record_removed_by_owner": { ko: "대표가 {where}에서 결정 기록 #{id} \"{text}\"를 뺐습니다", en: "The owner removed record #{id} \"{text}\" in {where}" },
   "activity.delivery_stalled": { ko: "전달이 진행되지 않고 있습니다. 다시 확인해 주세요", en: "Delivery is not moving. Please check it again" },
   "activity.delivery_corrected": { ko: "전달 기록에서 수신을 확인해 표시를 바로잡았습니다 ({id})", en: "The delivery record showed it was received, so the status was corrected ({id})" },
   "activity.submit_only": { ko: "입력칸의 지시를 다시 넣지 않고 제출합니다 ({id})", en: "Submitting the instruction already in the input box without entering it again ({id})" },
@@ -278,6 +311,8 @@ export const SERVER_TEXTS = {
   "card.usage_limit.option_resume": { ko: "계정을 바꿨거나 한도를 늘렸어요 · 이어가기", en: "I switched accounts or raised my limit · Continue" },
   // 결재 카드의 닫힘·다시 열림
   "card.closed_member_removed": { ko: "{name:이} 명부에서 빠져 함께 닫혔습니다", en: "Closed along with {name}, who left the team" },
+  // 0.3.1(T07): 비서 모드에서 대표가 요청을 취소해, 그 일로 팀장이 올린 열린 결재를 서버가 함께 닫았다.
+  "card.closed_request_cancelled": { ko: "대표가 이 일을 취소해 함께 닫혔습니다", en: "Closed because you canceled this work" },
   "card.reopen_undelivered": { ko: "전달하지 못했습니다. 다시 결정해 주세요", en: "It couldn't be delivered. Please decide again" },
   "card.reopen_not_connected": { ko: "연결 전이라 전달되지 않았습니다. 다시 결정해 주세요", en: "It wasn't delivered because nothing was connected yet. Please decide again" },
   // 0.2.7 묶음 1(점검 D3-10): 대표가 결재 답의 전달을 그만뒀다.
@@ -296,6 +331,8 @@ export const SERVER_TEXTS = {
   "word.owner_message": { ko: "대표 메시지", en: "your message" },
   "word.owner_todo_done": { ko: "할 일 완료 소식", en: "your to-do completion" },
   "word.owner_instruction": { ko: "대표 요청을 옮긴 총괄 지시", en: "the lead's instruction with your request" },
+  // 0.3.1(C5·PM 이름): 비서 모드의 PM 이 옮긴 지시. 꺼진 프로젝트는 위 낱말 그대로다.
+  "word.owner_pm_instruction": { ko: "대표 요청을 옮긴 PM 지시", en: "the PM's instruction with your request" },
   "word.owner_request": { ko: "비서가 넘긴 대표 요청", en: "your request from the assistant" },
 
   // ---- 0.3.0 팀장별 작업본(server/flows/worktree.ts). ① 서버 바닥: 만들기·준비·깨우기·정리·켜기 경고 ----
@@ -439,8 +476,15 @@ export function textRef(code: ServerTextCode, params?: Record<string, ServerText
   return params && Object.keys(params).length ? { code, params } : { code };
 }
 
-/** 이름 뒤 조사(이·을·은). 받침이 없으면 가·를·는. 한글이 아닌 끝은 받침 없는 것으로 친다(server/roles.ts josa 와 같다). */
+/** 0.3.1: 비서 모드 프로젝트에서 대표가 보는 글이 PM(모드의 총괄)을 부르는 이름. ko·en 이 같다. */
+export const PM_LABEL = "PM";
+
+/**
+ * 이름 뒤 조사(이·을·은). 받침이 없으면 가·를·는. 한글이 아닌 끝은 받침 없는 것으로 친다(server/roles.ts josa 와 같다).
+ * 0.3.1: 값이 정확히 'PM'(PM_LABEL)이면 '피엠'으로 읽어 받침 있음('PM이'). 'PM' 으로 끝나는 다른 이름('결제 PM')은 예전 그대로다.
+ */
 export function josaKo(word: string, withFinal: "이" | "을" | "은"): string {
+  if (word === PM_LABEL) return word + withFinal;
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   const hasFinal = code >= 0 && code <= 11171 && code % 28 !== 0;
   return word + (hasFinal ? withFinal : { 이: "가", 을: "를", 은: "는" }[withFinal]);

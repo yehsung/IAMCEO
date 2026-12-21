@@ -1,0 +1,139 @@
+{
+ "about": "0.3.1 서버의 비서 모드 프로젝트 응답 견본(critic C1: 지금 깔린 0.2.13 앱과 그 앞 판이 새 칸을 버리고 그대로 읽는가). 진짜 서버(tests/secretary-fixture.ts 틀: 진짜 저장소·펌프·HTTP·실시간, 가짜 실행기)로 0.2.13 앱 머리글을 실어 받았다: 모드 켠 프로젝트(Project.secretary.requests·recordRevision, ProjectSummary.secretaryMode), 비서 글의 kind 답변·replyTo·requestId·choices·memory, 대표 글 reply 의 readAt·replyId·doing, 비서가 대표 말로 답한 결재(answeredBy·answerQuote·reanswerableUntil), 대표가 다시 답한 결재(previousAnswer), 결정 기록 GET(mode decisions·kind·requestId·sourceKind·pastCount·past). 만든 스크립트는 통합 기록(0.3.1 impl-integrate.md)에 있다. 기계 값(홈·작업 폴더)은 견본 값으로 바꿨다. 결정 기록 GET 은 0.2.13 부터의 앱만 부르므로 since 로 그 해석기에만 먹인다. teeth 는 게이트 자체 검사: 그 파일에서 그 칸을 지운 사본은 그 항목을 읽는 모든 출시 태그의 해석기에서 실패해야 한다.",
+ "entries": [
+  {
+   "file": "capabilities.json",
+   "type": "ServerCapabilities",
+   "checks": [
+    "contract-v2"
+   ],
+   "note": "새 기능 표지 decisionRecord·decisionReanswer·secretaryChat"
+  },
+  {
+   "file": "bootstrap.json",
+   "type": "Bootstrap",
+   "checks": [],
+   "note": "프로젝트 목록의 secretaryMode"
+  },
+  {
+   "file": "sync-project.json",
+   "type": "SyncSnapshot",
+   "checks": [
+    "sync-ok"
+   ],
+   "note": "비서 모드 프로젝트 동기화(lite): requests·recordRevision, 비서 글 새 칸, 결재 새 칸"
+  },
+  {
+   "file": "state.json",
+   "type": "ProjectState",
+   "checks": [],
+   "note": "비서 모드 프로젝트 상태(lite)"
+  },
+  {
+   "file": "messages-page-project.json",
+   "type": "MessagePage",
+   "checks": [],
+   "note": "대화 첫 페이지: 답변·choices·memory·replyTo·requestId, 대표 글 reply 의 readAt·replyId·doing"
+  },
+  {
+   "file": "decision-secretary-answered.json",
+   "type": "Decision",
+   "checks": [],
+   "note": "비서가 대표 말로 답한 결재(answerQuote·reanswerableUntil)"
+  },
+  {
+   "file": "decision-reanswered.json",
+   "type": "Decision",
+   "checks": [],
+   "note": "대표가 앱에서 다시 답한 결재(previousAnswer)"
+  },
+  {
+   "file": "ws-message-doing.json",
+   "type": "RealtimeEvent",
+   "checks": [
+    "event-payload"
+   ],
+   "note": "실시간 사건: 비서가 읽고 일하는 중인 대표 글(reply.doing·readAt)"
+  },
+  {
+   "file": "ws-message-memory.json",
+   "type": "RealtimeEvent",
+   "checks": [
+    "event-payload"
+   ],
+   "note": "실시간 사건: 기록함 칩이 붙은 비서 답 글(memory)"
+  },
+  {
+   "file": "ws-project-requests.json",
+   "type": "RealtimeEvent",
+   "checks": [
+    "event-payload"
+   ],
+   "note": "실시간 사건: 요청 요약·결정 기록 판이 바뀐 프로젝트"
+  },
+  {
+   "file": "rules-decisions.json",
+   "type": "OwnerRuleList",
+   "checks": [
+    "owner-rules"
+   ],
+   "since": "COMPAT_SINCE_0_2_13",
+   "note": "결정 기록 GET ?history=1(mode decisions·kind·requestId·sourceKind·pastCount·past) — 0.2.13 상시 규칙 화면"
+  }
+ ],
+ "teeth": [
+  {
+   "name": "비서 모드 프로젝트의 id 가 빠짐",
+   "file": "sync-project.json",
+   "delete": [
+    "state",
+    "project",
+    "id"
+   ]
+  },
+  {
+   "name": "다시 답한 결재의 id 가 빠짐",
+   "file": "decision-reanswered.json",
+   "delete": [
+    "id"
+   ]
+  },
+  {
+   "name": "비서가 답한 결재의 id 가 빠짐",
+   "file": "decision-secretary-answered.json",
+   "delete": [
+    "id"
+   ]
+  },
+  {
+   "name": "일하는 중 사건에 글이 빠짐",
+   "file": "ws-message-doing.json",
+   "delete": [
+    "message"
+   ]
+  },
+  {
+   "name": "요청 요약 사건에 프로젝트가 빠짐",
+   "file": "ws-project-requests.json",
+   "delete": [
+    "project"
+   ]
+  },
+  {
+   "name": "결정 기록의 id 가 빠짐",
+   "file": "rules-decisions.json",
+   "delete": [
+    "rules",
+    0,
+    "id"
+   ]
+  },
+  {
+   "name": "결정 기록 목록이 빠짐",
+   "file": "rules-decisions.json",
+   "delete": [
+    "rules"
+   ]
+  }
+ ]
+}

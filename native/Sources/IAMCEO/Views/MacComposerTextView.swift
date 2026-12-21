@@ -20,8 +20,15 @@ struct MacComposerTextView: NSViewRepresentable {
     var draftKey: String? = nil
     /// The theme on screen when this was made (read in the parent's body): a new theme updates the text colours.
     var themeKey = CE.style.key
+    /// 0.3.1(A11): 받아쓰기 단추를 누를 때마다 오른다. 바뀌면 이 입력칸을 첫 응답자로 만들고 시스템 받아쓰기를 연다.
+    var dictationRequest = 0
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeCoordinator() -> Coordinator {
+        let coordinator = Coordinator(self)
+        // 다시 만들어진 입력칸(받는 이 바뀜 등)이 앞서 누른 받아쓰기를 다시 열지 않게.
+        coordinator.dictationRequest = dictationRequest
+        return coordinator
+    }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.drawsBackground = false
@@ -75,6 +82,17 @@ struct MacComposerTextView: NSViewRepresentable {
         view.submit = submit
         view.setAccessibilityLabel(placeholder)
         context.coordinator.synchronize(view, text: text, revision: textRevision?())
+        if context.coordinator.dictationRequest != dictationRequest {
+            context.coordinator.dictationRequest = dictationRequest
+            if dictationRequest > 0 {
+                // 입력칸을 먼저 첫 응답자로(받아쓴 글이 여기에 들어간다), 그다음 편집 메뉴의 '받아쓰기 시작'과 같은 동작.
+                DispatchQueue.main.async { [weak view] in
+                    guard let view, view.isEditable else { return }
+                    view.window?.makeFirstResponder(view)
+                    MacDictation.start()
+                }
+            }
+        }
         if focused, view.window?.firstResponder !== view {
             // Focus requests also arrive while the hosting view is being installed.
             DispatchQueue.main.async { [weak view] in
@@ -119,6 +137,8 @@ struct MacComposerTextView: NSViewRepresentable {
         var parent: MacComposerTextView
         /// The theme the editor's colours were last set for (makeNSView sets the first).
         var themeKey = CE.style.key
+        /// 0.3.1(A11): 마지막으로 처리한 받아쓰기 요청(처음 만든 값은 0 이라 붙을 때 받아쓰기를 열지 않는다).
+        var dictationRequest = 0
         private var lastRevision: Int?
         private var lastPublishedText: String?
         private var lastObservedText: String?
@@ -347,5 +367,17 @@ struct MacComposerTextView: NSViewRepresentable {
             catch { intake?.reportRejection(MacAttachmentReadError.dropped.localizedDescription); return false }
         }
     }
+}
+
+/// 0.3.1(A11, D4): Mac 시스템 받아쓰기. 편집 메뉴 '받아쓰기 시작'(startDictation:)과 같은 동작이다. 이 동작은 NSApplication 이 받는다
+/// (macOS 27.0.1 에서 확인: NSApplication 은 응답, NSTextView·NSResponder 는 아님). 새 권한·Info.plist 칸이 없다. 받아쓰기가 꺼진 Mac 은
+/// 시스템이 켤지 묻는다. 받아쓴 글은 입력칸에만 들어가고 저절로 보내지 않는다.
+@MainActor enum MacDictation {
+    static let selector = Selector(("startDictation:"))
+    /// 이 Mac 에서 받아쓰기 동작을 받을 곳이 있는가(단추를 보일지).
+    static var available: Bool { NSApplication.shared.responds(to: selector) }
+    /// 시험은 이것을 바꿔 실제 받아쓰기 창을 열지 않는다.
+    static var starter: () -> Bool = { NSApp.sendAction(selector, to: nil, from: nil) }
+    @discardableResult static func start() -> Bool { starter() }
 }
 #endif

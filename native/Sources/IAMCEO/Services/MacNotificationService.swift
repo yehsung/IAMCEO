@@ -11,6 +11,7 @@ struct MacNotificationEvent: Sendable, Equatable {
         case "approval_wait": String(localized: "팀원이 승인·선택을 기다립니다")
         case "report_complete": String(localized: "완료 보고가 도착했습니다")
         case "report_blocked": String(localized: "막힘 보고가 도착했습니다")
+        case "secretary_reply": String(localized: "비서가 답했습니다")
         default: String(localized: "대표님이 할 일이 있습니다")
         }
     }
@@ -25,11 +26,15 @@ struct MacNotificationTracker {
     private var reportOrder: [String] = []
     private var held: Set<String> = []
     private var latestMessageAt: [String: String] = [:]
+    /// 0.3.1(A12): 비서(kind secretary)인 직원(프로젝트:id). 비서가 대표 대화에 쓴 답도 알린다.
+    private var secretaries: Set<String> = []
+    /// 본 적 있는 직원(프로젝트:id). 명부에서 빠진 앞 비서의 글은 서버가 붙인 이름으로 안다.
+    private var knownMembers: Set<String> = []
 
     mutating func seed(_ state: ProjectState) {
         let project = state.project.id
         for decision in state.decisions { decisions[key(project, decision.id)] = decision.status }
-        for member in state.members { members[key(project, member.id)] = approvalState(member) }
+        for member in state.members { members[key(project, member.id)] = approvalState(member); noteKind(member, project: project) }
         for todo in state.todos { todos.insert(key(project, todo.id)) }
         for message in state.messages { rememberReport(key(project, message.id)); sawMessage(project, at: message.at) }
         held.remove(project)
@@ -44,6 +49,7 @@ struct MacNotificationTracker {
         let project = state.project.id
         guard !held.contains(project) else { seed(state); return [] }
         var found: [MacNotificationEvent] = []
+        for member in state.members { noteKind(member, project: project) }
         for decision in state.decisions { if let event = note(decision, project: project) { found.append(event) } }
         for member in state.members { if let event = note(member, project: project) { found.append(event) } }
         for todo in state.todos { if let event = note(todo, project: project) { found.append(event) } }
@@ -79,6 +85,7 @@ struct MacNotificationTracker {
         return MacNotificationEvent(kind: "decision", sourceID: decision.id, target: .inbox(projectId: project, decisionId: decision.id))
     }
     private mutating func note(_ member: Member, project: String) -> MacNotificationEvent? {
+        noteKind(member, project: project)
         let id = key(project, member.id), current = approvalState(member), previous = members[id]
         members[id] = current
         guard !current.isEmpty, previous != current else { return nil }
@@ -93,9 +100,26 @@ struct MacNotificationTracker {
         guard !reports.contains(id) else { return nil }
         rememberReport(id); sawMessage(project, at: message.at)
         // 0.3.0 비서 모드: 팀 소식 칸의 글(PM·팀장의 보고)은 알리지 않는다. 대표에게 갈 일은 비서가 대표 대화로 전한다(서버 푸시도 같다).
-        guard !message.mine, !message.isTeamChannel, ["완료", "막힘"].contains(message.kind) else { return nil }
-        return MacNotificationEvent(kind: message.kind == "완료" ? "report_complete" : "report_blocked", sourceID: message.id,
-                                    target: .chat(projectId: project, memberId: message.memberId, messageId: message.id))
+        guard !message.mine, !message.isTeamChannel else { return nil }
+        let target = PushTarget.chat(projectId: project, memberId: message.memberId, messageId: message.id)
+        if ["완료", "막힘"].contains(message.kind) {
+            return MacNotificationEvent(kind: message.kind == "완료" ? "report_complete" : "report_blocked", sourceID: message.id, target: target)
+        }
+        // 0.3.1(A12): 비서가 대표 대화에 쓴 답(완료·막힘이 아닌 대화 답도). 그 비서 칸을 보고 있으면 띄우지 않는다(isVisible).
+        guard message.kind != "시스템", isSecretary(message, project: project) else { return nil }
+        return MacNotificationEvent(kind: "secretary_reply", sourceID: message.id, target: target)
+    }
+    private mutating func noteKind(_ member: Member, project: String) {
+        let id = key(project, member.id)
+        knownMembers.insert(id)
+        if member.kind == "secretary" { secretaries.insert(id) } else { secretaries.remove(id) }
+    }
+    /// 비서의 글인가: 명부의 비서이거나, 명부에서 빠진 앞 비서(서버가 붙인 이름 '비서'/'Assistant').
+    private func isSecretary(_ message: Message, project: String) -> Bool {
+        guard let member = message.memberId else { return false }
+        let id = key(project, member)
+        if secretaries.contains(id) { return true }
+        return !knownMembers.contains(id) && (message.who == "비서" || message.who == "Assistant")
     }
 
     private func key(_ project: String, _ id: String) -> String { project + ":" + id }

@@ -1,0 +1,20 @@
+{
+ "rules": [
+  {
+   "id": "r_HxNcE15oZCr5",
+   "text": "이번 손보기는 로그인 속도만 본다",
+   "quote": "로그인 화면이 느려요. 좀 봐 줄래요?",
+   "sourceId": "msg_an8MlXL6EMek",
+   "sourceAt": "2026-12-21T04:42:01.357Z",
+   "addedBy": "비서",
+   "createdAt": "2026-12-21T04:42:01.391Z",
+   "kind": "decision",
+   "requestId": "rq_iQqYyzuyyOJ7",
+   "sourceKind": "message"
+  }
+ ],
+ "limit": 30,
+ "mode": "decisions",
+ "pastCount": 0,
+ "past": []
+}

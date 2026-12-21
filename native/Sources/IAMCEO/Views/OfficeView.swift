@@ -325,7 +325,7 @@ struct OfficeView: View {
                 OfficeBench(members: benched, decisions: open) { id in router.memberID = id }
             }
             OfficeMessageBox(subject: boxSubject(everyone), queue: boxQueue(everyone), decisions: open, compactAt: compactAt,
-                             still: reduceMotion) { id in router.memberID = id }
+                             still: reduceMotion, displayName: { [store] in store.displayName($0) }) { id in router.memberID = id }
             // Everyone awake at a glance (the web's member cards): what each one is doing, one row per member.
             let awake = nowList(everyone)
             if !awake.isEmpty {
@@ -542,7 +542,8 @@ struct OfficeView: View {
     }
 
     private func deskHelp(_ member: Member, decisions: Int, due: Int?) -> String {
-        var title = decisions > 0 ? String(localized: "\(member.name) · 결재 \(decisions)건 · 대화방 정보 보기") : String(localized: "\(member.name) · 대화방 정보 보기")
+        let name = store.displayName(member)
+        var title = decisions > 0 ? String(localized: "\(name) · 결재 \(decisions)건 · 대화방 정보 보기") : String(localized: "\(name) · 대화방 정보 보기")
         if let summary = store.deliverySummary(memberID: member.id), summary.needsOwnerCount > 0 {
             title += String(localized: " · 전달 확인 \(summary.needsOwnerCount)건 · 상세에서 근거 확인")
         }
@@ -551,7 +552,7 @@ struct OfficeView: View {
     }
 
     private func accessibilityText(_ member: Member, decisions: Int) -> String {
-        var parts = [member.name, officeStateLabel(member), officeDetail(member)]
+        var parts = [store.displayName(member), officeStateLabel(member), officeDetail(member)]
         if decisions > 0 { parts.append(String(localized: "결재 \(decisions)건")) }
         if let summary = store.deliverySummary(memberID: member.id), summary.needsOwnerCount > 0 {
             parts.append(String(localized: "전달 확인 \(summary.needsOwnerCount)건, 상세에서 근거 확인"))
@@ -832,11 +833,13 @@ private struct OfficeNameplate: View {
                 HStack(spacing: 5) {
                     dot(officeStateKey(member))
                     // iPhone: four desks share a row, so a name may take two short lines rather than end in "…".
-                    Text(member.name).font(.ceSystem(size: isMac ? 12 : 11.5, weight: .semibold)).foregroundStyle(away ? CE.ink2 : CE.ink)
+                    // 0.3.1(A13): 비서 모드의 PM 은 'PM'(이름이 직급과 같으면 직급 꼬리표를 겹쳐 달지 않는다).
+                    let name = store.displayName(member)
+                    Text(name).font(.ceSystem(size: isMac ? 12 : 11.5, weight: .semibold)).foregroundStyle(away ? CE.ink2 : CE.ink)
                         .lineLimit(isMac ? 1 : 2).truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    if member.kind != "worker", !member.name.contains(store.rankTitle(member)) {
+                    if member.kind != "worker", !name.contains(store.rankTitle(member)) {
                         Text(store.rankTitle(member)).font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(CE.accent)
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(CE.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: CERadius.r(3.5), style: .continuous))
@@ -894,6 +897,7 @@ private struct OfficeNameplate: View {
 }
 
 private struct OfficeContextPreview: View {
+    @Environment(AppStore.self) private var store
     let member: Member
 
     var body: some View {
@@ -901,7 +905,7 @@ private struct OfficeContextPreview: View {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 OfficeStateDot(status: officeStateKey(member), size: 8)
                     .alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 }
-                Text(member.name).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
+                Text(store.displayName(member)).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
                 Text(officeStateLabel(member)).font(CEFont.meta.weight(.semibold))
                     .foregroundStyle(member.presentedStatus == "idle" ? CE.ink3 : MemberStatusInfo(member).tone.color)
                     .lineLimit(1).fixedSize()
@@ -921,6 +925,7 @@ private struct OfficeContextPreview: View {
 /// Members without a desk (past `OfficeSeating.workerDesks`, the longest unused): one quiet row of small plates under the
 /// scene, most recently active first, each opening the member's detail. Working again brings a member back to a desk.
 private struct OfficeBench: View {
+    @Environment(AppStore.self) private var store
     let members: [Member]
     let decisions: [String: Int]
     let open: (String) -> Void
@@ -951,7 +956,7 @@ private struct OfficeBench: View {
         return Button { open(member.id) } label: {
             HStack(spacing: 6) {
                 OfficeStateDot(status: officeStateKey(member), size: 6)
-                Text(member.name).font(.ceSystem(size: 12.5, weight: .semibold)).foregroundStyle(CE.ink2).lineLimit(1)
+                Text(store.displayName(member)).font(.ceSystem(size: 12.5, weight: .semibold)).foregroundStyle(CE.ink2).lineLimit(1)
                 if let when, !when.isEmpty {
                     Text(when).font(.ceSystem(size: 11.5)).foregroundStyle(CE.ink3).monospacedDigit().lineLimit(1)
                 }
@@ -972,8 +977,8 @@ private struct OfficeBench: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("\(member.name) · \(officeStateLabel(member))" + (when.map { String(localized: " · 마지막 작업 \($0)") } ?? "") + "\n" + Self.explanation)
-        .accessibilityLabel([member.name, officeStateLabel(member), when.map { String(localized: "마지막 작업 \($0)") }, count > 0 ? String(localized: "결재 \(count)건") : nil]
+        .help("\(store.displayName(member)) · \(officeStateLabel(member))" + (when.map { String(localized: " · 마지막 작업 \($0)") } ?? "") + "\n" + Self.explanation)
+        .accessibilityLabel([store.displayName(member), officeStateLabel(member), when.map { String(localized: "마지막 작업 \($0)") }, count > 0 ? String(localized: "결재 \(count)건") : nil]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint("대화방 정보 보기")
     }
@@ -990,6 +995,8 @@ struct OfficeMessageBox: View {
     let decisions: [String: Int]
     let compactAt: Int
     let still: Bool
+    /// 0.3.1(A13): 화면 이름(비서 모드의 PM 은 'PM'). 없으면 저장된 이름.
+    var displayName: @MainActor (Member) -> String = { $0.name }
     let open: (String) -> Void
 
     /// Hovered or selected, else whoever needs the CEO most. It does not rotate: a line that changes while it is
@@ -1092,7 +1099,7 @@ struct OfficeMessageBox: View {
         let info = MemberStatusInfo(member)
         let showsState = officeBubbleShowsState(member)
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(member.name).font(.ceSystem(size: isMac ? 14 : 15, weight: .semibold)).foregroundStyle(CE.ink).lineLimit(1)
+            Text(displayName(member)).font(.ceSystem(size: isMac ? 14 : 15, weight: .semibold)).foregroundStyle(CE.ink).lineLimit(1)
                 .layoutProbe("office.bubble.name")
             if showsState {
                 dot
@@ -1125,6 +1132,7 @@ struct OfficeMessageBox: View {
 /// doing, open decisions, when it last reported). Mac: one line (dot · name · what · 결재 · time); iPhone: the name line,
 /// then up to two lines of what. Hovering a row lights that member's desk; a row opens the member's detail.
 private struct OfficeNowList: View {
+    @Environment(AppStore.self) private var store
     let members: [Member]
     let decisions: [String: Int]
     let selected: String?
@@ -1170,7 +1178,7 @@ private struct OfficeNowList: View {
                         OfficeStateDot(status: officeStateKey(member), size: 8)
                             .frame(width: 8)
                             .alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 }
-                        Text(member.name).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
+                        Text(store.displayName(member)).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
                             .frame(width: nameWidth, alignment: .leading)
                         what.font(CEFont.note).lineLimit(1).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)

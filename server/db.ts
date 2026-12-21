@@ -981,6 +981,18 @@ export const PROJECT_RULE_DECISION_COLUMNS: readonly (readonly [column: string, 
   ["added_by_id", "TEXT"],
 ];
 
+/**
+ * 0.3.1(.pumasi/secretary/SPEC-0.3.1.md T13·R3): 결정 기록의 두 열. 판 번호를 올리지 않고 열만 더한다.
+ * request_id 는 이 결정이 묶인 요청(`rq_…`, 비서의 rule 도구 kind decision 의 request_id). 그 요청이 끝나면(done·dropped) 결정을 지난 기록으로 내린다.
+ * added_via 는 NULL(세션이 남김) | 'owner_app'(대표가 앱에서 직접 씀, POST /api/projects/:id/rules).
+ * 결정 기록 열(PROJECT_RULE_DECISION_COLUMNS)과 따로 더한다: 이 열을 못 더해도 0.3.0 결정 기록은 그대로 돈다(ProjectRuleBook.hasRecordColumns).
+ * 이전 판 서버는 이 열을 모른 채 지나간다(대표가 앱에서 쓴 행은 quote = 본문이라 '대표 원문 "본문"'으로 맞게 실린다).
+ */
+export const PROJECT_RULE_RECORD_COLUMNS: readonly (readonly [column: string, type: string])[] = [
+  ["request_id", "TEXT"],
+  ["added_via", "TEXT"],
+];
+
 /** 만들지 못해도 서버는 뜬다. 그때 상시 규칙은 지침에 실리지 않고, `rule` 도구는 저장소 오류로 답한다(server/project-rules.ts). */
 export function ensureProjectRules(db: Database): boolean {
   try {
@@ -997,6 +1009,15 @@ export function ensureProjectRules(db: Database): boolean {
     })();
   } catch {
     console.warn("[db] 대표 결정 기록 열을 더하지 못했습니다(다음 시작 때 다시 합니다)");
+  }
+  // 0.3.1(T13·R3): 묶인 요청·대표가 앱에서 씀 열. 위와 따로 더한다(못 더해도 상시 규칙·0.3.0 결정 기록은 돈다).
+  try {
+    db.transaction(() => {
+      const columns = db.query<{ name: string }, []>("PRAGMA table_info(project_rules)").all();
+      for (const [column, type] of PROJECT_RULE_RECORD_COLUMNS) if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE project_rules ADD COLUMN ${column} ${type}`);
+    })();
+  } catch {
+    console.warn("[db] 대표 결정 기록의 0.3.1 열을 더하지 못했습니다(다음 시작 때 다시 합니다)");
   }
   return true;
 }
@@ -1091,6 +1112,27 @@ export const SECRETARY_COLUMNS: readonly (readonly [table: string, column: strin
   ["decisions", "answered_by_member", "TEXT"],
   ["decisions", "answer_source_message_id", "TEXT"],
   ["decisions", "answer_quote", "TEXT"],
+  // 0.3.1(.pumasi/secretary/SPEC-0.3.1.md C2·R5): 비서 글의 덧칸. 비서 글에만 값이 들어간다(대표 글·팀장 글·모드가 꺼진 프로젝트의 글은 NULL).
+  // reply_to 는 그 글이 답한 대표 글 id, choices_json 은 빠른 답 단추(string[] JSON), memory_json 은 '기록함' 칩({ruleId,text} JSON).
+  ["messages", "reply_to", "TEXT"],
+  ["messages", "choices_json", "TEXT"],
+  ["messages", "memory_json", "TEXT"],
+  // 0.3.1(C4): 비서 글이 다룬 요청 id(Message.requestId). request.reply 글과 요청 끝·막힘 소식을 전한 글에만 값이 있다.
+  ["messages", "request_id", "TEXT"],
+  // 0.3.1(R4): 비서가 대표 말로 답한 결재를 대표가 다시 답한 기록. previous_answer_json 은 앞 답(DecisionPreviousAnswer 모양에 내부 칸을 더한 JSON),
+  // reanswered_at 은 다시 답한 때. 다시 열면(reopenDecision) 둘 다 지운다.
+  ["decisions", "previous_answer_json", "TEXT"],
+  ["decisions", "reanswered_at", "TEXT"],
+];
+/**
+ * 0.3.1(C3·R2·C2): 요청 추적판(owner_requests)의 덧열. 표는 아래 SECRETARY_SCHEMA 가 만들므로 표를 만든 뒤에 더하고, 못 더해도 서버는 뜬다
+ * (표가 없거나 열이 없으면 칸을 싣지 않는다: 0.3.0 요청 줄 그대로). reply_message_id 는 request.reply 로 남긴 비서 글,
+ * result_message_id 는 끝냄·막힘을 알린 글, amended_at 은 마지막 덧붙임(request action amend) 때.
+ */
+export const OWNER_REQUEST_COLUMNS: readonly (readonly [column: string, type: string])[] = [
+  ["reply_message_id", "TEXT"],
+  ["result_message_id", "TEXT"],
+  ["amended_at", "TEXT"],
 ];
 export const SECRETARY_SCHEMA: readonly string[] = [
   // 팀 소식 칸(scope=team)의 쪽 읽기. 대표 대화(channel IS NULL)는 글 대부분이라 messages_project_page 로 읽는다.
@@ -1161,6 +1203,8 @@ export const SECRETARY_SCHEMA: readonly string[] = [
      created_at TEXT NOT NULL,
      PRIMARY KEY (digest_id, seq)
    )`,
+  // 0.3.1(R2): 요청의 끝냄·막힘 알림 글 찾기(열 result_message_id 가 없는 0.3.0 요청 줄)와 끝난 요청의 되풀이 알림 판정(closedNoticeOf).
+  `CREATE INDEX IF NOT EXISTS owner_digest_items_request ON owner_digest_items(request_id, created_at) WHERE request_id IS NOT NULL`,
 ];
 
 /** 열은 실패하면 서버가 뜨지 않는다(글을 쓰고 읽을 때 늘 본다). 색인·표는 만들지 못해도 뜨고 다음 시작 때 다시 한다. */
@@ -1176,6 +1220,14 @@ export function ensureSecretarySchema(db: Database): string[] {
     try { db.exec(sql); }
     catch { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
   }
+  // 0.3.1: 요청 표의 덧열(표가 있을 때만).
+  try {
+    db.transaction(() => {
+      const columns = db.query<{ name: string }, []>("PRAGMA table_info(owner_requests)").all();
+      if (!columns.length) return;
+      for (const [column, type] of OWNER_REQUEST_COLUMNS) if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE owner_requests ADD COLUMN ${column} ${type}`);
+    })();
+  } catch { failed.push("owner_requests 0.3.1 열"); }
   if (failed.length) console.warn(`[db] 비서 모드 색인·표를 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
   return failed;
 }

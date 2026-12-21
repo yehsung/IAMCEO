@@ -47,6 +47,21 @@ export interface ServerCapabilities {
      * 없으면(옛 서버, 404) 새 앱은 '팀장별 작업본' 줄을 숨긴다.
      */
     worktrees?: boolean;
+    /**
+     * 0.3.1(R3): 결정 기록 쓰기(POST /api/projects/:id/rules)·지난 기록(GET …/rules?history=1)·ProjectRulesList.mode·ProjectSecretary.recordRevision 을 안다.
+     * 없거나 false 면 새 앱은 history·POST 를 부르지 않고 메뉴 이름도 '상시 규칙…' 그대로다.
+     */
+    decisionRecord?: boolean;
+    /**
+     * 0.3.1(R4): 비서가 대표 말로 답한 결재를 대표가 다르게 다시 답하기(POST /api/decisions/:id/reanswer, Decision.reanswerableUntil·previousAnswer)를 안다.
+     * 없거나 false 면 새 앱은 '다르게 답하기' 단추를 숨긴다.
+     */
+    decisionReanswer?: boolean;
+    /**
+     * 0.3.1(R5·R1·R2): 비서 대화 칸의 새 칸을 싣는 서버다. Message.choices·replyTo·memory, OwnerRequest.replyMessageId(대화 안 요청 카드),
+     * MessageReply.readAt·replyId·doing·slow. 없거나 false 면 새 앱은 빠른 답 단추·요청 카드·머리 상태 줄·기억 칩을 숨긴다(말풍선과 읽는 중 세 단계는 보인다).
+     */
+    secretaryChat?: boolean;
   };
 }
 

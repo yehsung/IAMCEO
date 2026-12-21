@@ -60,7 +60,7 @@ describe("T06 PM 의 team_add·team_resume 도 요청에 잇는다", () => {
     expect(stage(t, request.id)).toBe("reported");
   }, SLOW);
 
-  test("team_add·team_resume 의 request_id: 그 요청에만 잇고, 끝났거나 취소한 요청이면 띄우기 전에 'request_id 없이' 로 거절", async () => {
+  test("team_add·team_resume 의 request_id: 그 요청에만 잇고, 끝났거나 취소한 요청이면 띄우기 전에 거절(취소한 요청은 '정리:' 지시만, 끝난 요청은 'request_id 없이')", async () => {
     const t = await secretaryOn();
     const sleeper = await withWorker(t, "정산 화면", "settle");
     await t.orch.sleepMember(sleeper.id);
@@ -72,7 +72,11 @@ describe("T06 PM 의 team_add·team_resume 도 요청에 잇는다", () => {
     await t.orch.cancelOwnerRequest(t.secretary, { requestId: second.id, sourceMessageIds: [stop.id] });
     t.runner.end(t.secretary.id);
     const refused = await t.call(t.pm, "team_add", { name: "메일 문구", role: "문구", first_instruction: "메일 문구 정리", request_id: second.id });
-    expect(refused).toMatchObject({ isError: true, text: expect.stringContaining("request_id 없이 다시 부르세요") });
+    // 0.3.1(재실측 문제 7): 취소한 요청의 일은 'request_id 없이 다시'로 살리지 않는다. 정리·되돌리기만 '정리:' 머리로 받는다.
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("이 요청의 일은 더 맡기지 않습니다");
+    expect(refused.text).not.toContain("request_id 없이 다시 부르세요");
+    expect(refused.text).toContain("'정리:'로 시작해 같은 request_id 로");
     expect(t.store.listMembers(t.project.id).some(m => m.name === "메일 문구")).toBe(false);
     const reopened = await t.call(t.pm, "team_resume", { member: sleeper.handle, first_instruction: "정산 화면 숫자를 오른쪽 정렬", request_id: request.id });
     expect(reopened.isError).toBeUndefined();
@@ -159,8 +163,9 @@ describe("T07 취소하면 실제로 멈춘다", () => {
     expect(notice).toContain('대표 원문: "메뉴 페이지는 취소해"');
     expect(notice).toContain("하던 일을 지금 멈추고");
     // PM 에게 가는 취소 글: 서버가 한 일.
+    // 0.3.1(재실측 문제 7): PM 의 보고 보완 턴이 이 요청을 다루는 중이라 그 턴을 멈추고 취소가 들어간다(봉투 안, 결재 질문·멈춤 안내 뒤).
     const cancel = t.store.listUndelivered(t.project.id).concat(t.runner.textsTo(t.pm.id).map(text => ({ text }) as never))
-      .map(d => (d as { text: string }).text).find(text => text.startsWith(`[비서 요청 #${request.id} 취소]`))!;
+      .map(d => (d as { text: string }).text).find(text => text.includes(`[비서 요청 #${request.id} 취소]`))!;
     expect(cancel).toContain("서버가 한 일: 이 요청에 이은 안 나간 지시 1건을 거뒀다 · 이 일을 하던 결제 연동에게 하던 턴을 멈추고 그만두라고 전했다");
     expect(cancel).toContain("같은 팀장에게 다시 멈추라고 지시하지 않는다");
   }, SLOW);
@@ -201,7 +206,7 @@ describe("T07 취소하면 실제로 멈춘다", () => {
     expect(notice).toMatchObject({ urgent: true, wake: true });
     expect(notice.text).toContain("이 요청의 일만 그만둔다. 같은 턴에 함께 받은 다른 일은 계속한다");
     expect(notice.text).not.toContain("하던 일을 지금 멈추고");
-    const cancel = t.store.listUndelivered(t.project.id).map(d => d.text).concat(t.runner.textsTo(t.pm.id)).find(text => text.startsWith(`[비서 요청 #${ra.id} 취소]`))!;
+    const cancel = t.store.listUndelivered(t.project.id).map(d => d.text).concat(t.runner.textsTo(t.pm.id)).find(text => text.includes(`[비서 요청 #${ra.id} 취소]`))!;
     expect(cancel).toContain("이 일과 다른 일을 한 턴에 함께 하던 결제 연동에게는 턴을 멈추지 않고 이 일만 그만두라고 전했다");
     expect(cancel).toContain("열린 결재 1건은 닫지 않았다");
   }, SLOW);

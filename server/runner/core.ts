@@ -17,7 +17,7 @@ import { claudeQuietScreen, inputText, screenContextPct } from "./claude-screen.
 import { GEMINI_FOLDER_TRUST_CODE, GEMINI_SELECTED_OPTION, GEMINI_SETUP_CODE, GEMINI_SETUP_NOTE, geminiDraft, geminiFolderTrust, geminiMcpPanel, geminiRetry, geminiSetupBlocked, geminiTurnToStop } from "./gemini-screen.ts";
 import { geminiStatusPath, readGeminiStatus, type GeminiStatusRecord } from "./gemini-status.ts";
 import { clearGeminiTurn, geminiHookEventsDir, geminiHookLastWrite, geminiHooksRecordTurns, geminiTurnWatch, parseGeminiHookLine, readGeminiDeliveryEvidence, readGeminiHookConversation, readGeminiTurnStop, type GeminiHookConversationWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./gemini-hooks.ts";
-import { geminiHasModelResponse, geminiPromptTokens, geminiTranscriptPath, geminiTranscriptRoot } from "./gemini-transcript.ts";
+import { geminiHasModelResponse, geminiPromptTokens, geminiTranscriptPath, geminiTranscriptRoot, geminiTurnFinalText } from "./gemini-transcript.ts";
 import { geminiTurnErrorText } from "../gemini-errors.ts";
 import { geminiInjectDir, geminiMcpServerName } from "./gemini-inject.ts";
 import { validWindow } from "./context.ts";
@@ -29,7 +29,7 @@ import { GEMINI_LAUNCH_LABEL, providerFor, providerLaunch, isProviderArgv, type 
 import { codexBindingMarker, discoverCodexSession, observeCompactBoundary, type CodexBindingCursor, type CompactBoundaryBaseline, type CompactBoundaryCursor } from "./core-context.ts";
 import { readDeliveryEvidence, readJsonlRange, parseCodexSessionMeta, providerLogPath, type DeliveryEvidenceCursor, type JsonlCursor } from "./delivery-evidence.ts";
 import type { DeliveryDispatch, RunnerRecoveryStore, TerminalLease } from "../service-contracts.ts";
-import { readTranscriptTail, transcriptPath } from "./transcript.ts";
+import { readClaudeTurnFinal, readTranscriptTail, transcriptPath } from "./transcript.ts";
 import { HookShadow } from "./hook-compare.ts";
 import { HookEventReader, HookFileReader, hookEventsMark, hookEventsTrusted, isCompactEndHook, isHookEventsMark, type HookEventsMark } from "./hook-events.ts";
 import { hookEventsDir } from "./hooks.ts";
@@ -120,6 +120,8 @@ export interface CoreRunnerDeps {
    * 이만큼(pollNow) 이어지면 팀장 활동에 까닭을 한 번 남긴다. 판정은 바꾸지 않는다. 기본 30초.
    */
   backgroundNoticeMs?: number;
+  /** 0.3.1(C3): 비서 턴 끝 글을 대화 기록에서 다시 읽으며 기다리는 가장 긴 시간(기본 SECRETARY_FINAL_WAIT_MS). 시험에서 줄인다. */
+  secretaryFinalWaitMs?: number;
 }
 interface Track {
   /** 0.2.13: 이 터미널에서 '다른 계정 세션' 질문에 스스로 답하는 중인가, 몇 번 해 보았나(answerAccountSwitch). 세 번이면 그만두고 막힘으로 알린다. */
@@ -165,6 +167,8 @@ interface Track {
   geminiCompactHook: { id: string; reader: HookFileReader<GeminiHookRecord>; received: boolean; seen: boolean } | null;
   /** Antigravity CLI: 턴 끝(Stop)의 terminationReason·오류 글을 찾는 읽기(붙을 때의 사건 파일 끝부터). 훅을 넣지 않는 환경이면 null. */
   geminiTurn: GeminiTurnWatch | null;
+  /** 0.3.1(C3): 비서의 지금 턴에 멈춤 키를 보냈다(꼬리 끊기·소식 턴 다시 묶기). 그 턴의 끝 글은 버려지므로 기록을 기다리지 않는다(secretaryTurnFinal). */
+  secretaryStopSent?: boolean;
   /**
    * Antigravity CLI: 이 터미널의 MCP 서버를 첫 전달 전에 띄웠는가(primeGeminiMcp). "needed": 아직 입력이 없었다(대화형 agy 는 MCP 를 첫 입력 때 띄운다).
    * "done": 띄웠거나 이미 입력이 있었다(더 하지 않는다). 숫자: 창을 닫지 못한 횟수(두 번이면 그만둔다).
@@ -193,6 +197,8 @@ const ENGINE_FAULT = /registry writer stopped|cannot save terminals|no space lef
 const ENGINE_FAULT_FRESH_MS = 5 * 60_000;
 const BLOCKED_KINDS: Record<string, "permission" | "selection" | "setup"> = { permission: "permission", selection: "selection", setup: "setup", question: "selection", auth: "setup" };
 const SILENT_SETTLE_MS = 750;
+/** 0.3.1(C3): 비서 턴이 끝났다는 보고 뒤 그 턴의 끝 글이 대화 기록에 쓰이기를 기다리는 가장 긴 시간(CoreRunnerDeps.secretaryFinalWaitMs). */
+const SECRETARY_FINAL_WAIT_MS = 1_500;
 const unsupported = (detail: string): Extract<SendResult, { ok: false }> => ({ ok: false, reason: "error", retryable: false, deliveryEffect: "not_written", detail });
 
 /**
@@ -889,6 +895,8 @@ export class CoreRunner implements FullRunner {
       // Antigravity CLI: 이 턴의 Stop 훅 기록. 오류로 끝난 턴의 까닭(오류 글 발췌)이 여기 있다: 장애·사용 한도·그 밖을 가르는 근거다(server/gemini-errors.ts).
       const gemini = providerFor(track.member) === "gemini";
       const stop = gemini ? await this.geminiTurnStop(track, state === "error") : null;
+      // 0.3.1(C3): 비서의 턴 끝 글. 오류·사용 한도·보고가 사라져 끝으로 읽은 턴은 읽지 않는다(서버도 그 글을 쓰지 않는다).
+      const finalText = state !== "error" && !usage && !track.lost && stop?.reason !== "ERROR" ? await this.secretaryTurnFinal(track, stop) : (track.secretaryStopSent = false, "");
       this.validateTrack(track);
       track.endedTurn = terminal.turn ?? track.endedTurn;
       track.pending = false;
@@ -903,7 +911,7 @@ export class CoreRunner implements FullRunner {
       // working connection (inferred). When the CLI's own error line sits above the composer, end it as that error.
       const failed = track.lost && !usage && wording ? screenTurnError(screen!) : geminiFailed;
       track.lastError = usage?.raw ?? (state === "error" ? gemini ? geminiTurnErrorText({ oscMsg: terminal.status?.msg, stopError: stop?.error ?? null }) : terminal.status?.msg || "CLI reported an error" : failed);
-      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: state === "error" || !!usage || !!failed, ...(state === "error" || usage || failed ? { errorText: track.lastError! } : {}), ...(track.lost ? { inferred: true } : {}) });
+      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: failed ? "" : finalText, isError: state === "error" || !!usage || !!failed, ...(state === "error" || usage || failed ? { errorText: track.lastError! } : {}), ...(track.lost ? { inferred: true } : {}) });
     }
     if (status === "gone") track.pending = false;
     if (screen !== null && ["idle", "done", "error"].includes(state ?? "") && !usage) {
@@ -975,6 +983,61 @@ export class CoreRunner implements FullRunner {
       stop = read();
     }
     return stop;
+  }
+  /**
+   * 0.3.1(C3, 재실측 문제 1): 비서의 이 턴 끝 글(대표에게 하는 답). 턴 끝 사건(finalText)에 실어야 서버가 '턴 끝 글 = 답'으로 남기고 보고 보완 턴을 넣지 않는다
+   * (예전에는 늘 빈 글이라 글로 답한 턴마다 '보고 보완' 둘째 턴이 5~8초 붙었다). 비서가 아니면 늘 빈 글이다: 0.3.0 처럼 총괄·팀장의 턴 끝 글은 싣지 않는다
+   * (서버의 fallbackReport 가 그 글을 대표·총괄에게 옮기는 길은 이 실행기에서 닿은 적이 없다).
+   * Gemini 는 agy 대화 기록(geminiTurnFinalText), Claude 는 자기 세션 기록(readClaudeTurnFinal)에서 이 턴 봉투의 표지가 든 입력 뒤 마지막 모델 글을 읽는다.
+   * 턴 끝 보고가 기록보다 먼저 올 수 있어 덜 쓰였으면 wait 동안 다시 읽는다(Gemini 는 Stop NO_TOOL_CALL 을 본 턴만: Esc 로 멈춘 턴은 Stop 이 없고 글도 버려진다).
+   * 끝내 못 읽으면 빈 글(예전처럼 서버가 보고 보완을 묻는다). Codex 는 읽지 않는다(빈 글).
+   */
+  private async secretaryTurnFinal(track: Track, stop: GeminiHookRecord | null): Promise<string> {
+    const stopped = !!track.secretaryStopSent;
+    track.secretaryStopSent = false;
+    if (track.member.kind !== "secretary" || !track.sessionId) return "";
+    const provider = providerFor(track.member);
+    if (provider !== "gemini" && provider !== "claude") return "";
+    const markers = this.turnMarkers(track);
+    if (!markers.length) return "";
+    const sessionId = track.sessionId;
+    const read = (): { state: "done" | "pending" | "none"; text: string } => {
+      if (provider === "gemini") return geminiTurnFinalText(this.providerHome(track.member), sessionId, markers);
+      const path = this.logPath(track);
+      return path ? readClaudeTurnFinal(path, markers) : { state: "pending", text: "" };
+    };
+    // Gemini: Stop NO_TOOL_CALL(정상 끝)을 봤거나 훅 기록이 없는 환경이면 기다린다. 서버가 멈춘 턴(꼬리 끊기)은 기다리지 않는다(그 끝 글은 버려진다, 대표 글이 기다린다).
+    const wait = !stopped && (provider === "claude" || stop?.reason === "NO_TOOL_CALL" || !track.geminiTurn);
+    const limit = this.deps.secretaryFinalWaitMs ?? SECRETARY_FINAL_WAIT_MS;
+    let result = read();
+    for (let waited = 0; wait && result.state === "pending" && waited < limit && !this.closed && this.tracks.get(track.member.id) === track; waited += 50) {
+      await Bun.sleep(50);
+      result = read();
+    }
+    return result.state === "done" ? result.text : "";
+  }
+  /**
+   * 0.3.1(C3): 지금 끝난 턴의 입력에 실린 전달 표지. 이 세대·이 터미널에 마지막으로 쓴 봉투(lastWrittenRun)의 묶음·전달 표지가 먼저이고,
+   * Gemini 는 이 턴의 모델 호출 훅(PreInvocation, 아직 비우기 전의 pending)의 묶음 표지와 이 실행기가 마지막으로 넣은 묶음 표지도 더한다.
+   */
+  private turnMarkers(track: Track): string[] {
+    const out = new Set<string>();
+    const generation = track.member.sessionGeneration;
+    try {
+      const dispatch = generation === undefined ? null : this.deps.recoveryStore?.lastWrittenRun?.(track.member.id, generation)?.dispatch ?? null;
+      if (dispatch && dispatch.memberId === track.member.id && dispatch.backend === "core" && dispatch.cli === providerFor(track.member) && dispatch.identity.terminalId === track.terminal.address) {
+        out.add(dispatch.bundleMarker);
+        for (const item of dispatch.markers) out.add(item.marker);
+      }
+    } catch { /* 저장소를 읽지 못했다: 아래 근거만 쓴다 */ }
+    if (providerFor(track.member) === "gemini") {
+      const pre = track.geminiTurn?.pending.findLast(record => record.event === "PreInvocation" && (!track.sessionId || !record.conversationId || record.conversationId === track.sessionId) && record.markers?.length);
+      for (const marker of pre?.markers ?? []) if (marker.startsWith("#iamceo_b_")) out.add(marker);
+      const sent = [...this.geminiSessionWatch.get(track)?.sent ?? []].at(-1);
+      if (sent) out.add(sent);
+    }
+    out.delete("");
+    return [...out];
   }
   /**
    * 0.2.13: 턴 도중·쉬는 동안에도 약 1분마다 대화 기록의 마지막 모델 호출 크기를 알린다(live: 화면의 % 만 고친다).
@@ -1850,10 +1913,12 @@ export class CoreRunner implements FullRunner {
         track.completing = true;
         try { await this.reportContext(track); } finally { track.completing = false; }
       }
+      // 0.3.1(C3): 뒤 작업을 남기고 끝낸 비서 턴의 끝 글(오류로 끝난 턴은 읽지 않는다).
+      const finalText = quiet.error ? (track.secretaryStopSent = false, "") : await this.secretaryTurnFinal(track, null);
       this.validateTrack(track);
       const errorText = quiet.error ? `${quiet.error.error}${quiet.error.text ? `: ${quiet.error.text}` : ""}` : null;
       track.lastError = errorText;
-      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: !!errorText, ...(errorText ? { errorText } : {}),
+      this.event(track, { type: "turn_end", memberId: track.member.id, finalText, isError: !!errorText, ...(errorText ? { errorText } : {}),
         ...(quiet.kind === "error" ? {} : { reason: quiet.kind === "login" ? CLAUDE_LOGIN_REASON : CLAUDE_BACKGROUND_REASON }), turn: null, ...(measuredTurn !== null ? { contextTurn: measuredTurn } : {}) });
     }
     const key = `${track.member.id}:${track.member.sessionGeneration ?? -1}:${terminal.address}`;
@@ -2400,6 +2465,7 @@ export class CoreRunner implements FullRunner {
         if (!geminiTurnToStop(terminal.status, !!track?.pending, screen)) throw new CoreError("no_turn", "No turn to stop: Antigravity CLI is not in a turn that an interrupt key can stop", false, "not_written");
       }
       if (track) this.bump(track);
+      if (track && member.kind === "secretary") track.secretaryStopSent = true;
       const result = await this.call<{ outcome: string }>("terminal.interrupt", { terminal: terminal.address, timeout: 3 }, 6000);
       if (!["stopped", "exited"].includes(result.outcome)) throw new CoreError("not_stopped", `CLI interrupt outcome: ${result.outcome}`);
       if (track?.compact) { this.saveCompact(track, { ...track.compact, phase: "failed" }); track.pending = false; track.controlUncertain = false; track.uncertain = track.dispatches.length > 0; }

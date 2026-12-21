@@ -27,6 +27,7 @@ import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, ty
 import { ApiError, type Store } from "./store.ts";
 import { isPm, PM_TELL_OWNER, secretaryModeWorkerNotice } from "./secretary.ts";
 import { secretaryBook } from "./secretary-book.ts";
+import { confirmQuote } from "./secretary-asked.ts";
 
 /** 프로젝트마다 살아 있는 규칙 수의 한도. 지침이 끝없이 길어지지 않게 한다. */
 export const MAX_PROJECT_RULES = 30;
@@ -270,6 +271,18 @@ export class ProjectRuleBook {
     return rows;
   }
 
+  /**
+   * 0.3.1(문제 5): 끝난 요청을 다시 열었다(끝난 지 몇 분 안의 덧붙임). 그 요청이 끝날 때(since 뒤) '요청 끝남'으로 내려간 한 번짜리 결정을 되살린다.
+   * 대표가 따로 뺀 기록·대신한 기록은 그대로 둔다. 되살린 기록을 돌려준다. 열이 없으면 아무것도 하지 않는다.
+   */
+  restoreForRequest(projectId: string, requestId: string, since: string): ProjectRule[] {
+    if (!this.available() || !this.hasRecordColumns()) return [];
+    const rows = this.db.query<Row, [string, string, string, string]>("SELECT * FROM project_rules WHERE project_id = ? AND request_id = ? AND removed_by = ? AND removed_at >= ? AND superseded_by IS NULL AND entry_kind = 'decision' ORDER BY created_at, rowid")
+      .all(projectId, requestId, REQUEST_CLOSED_BY, since);
+    for (const row of rows) this.db.query("UPDATE project_rules SET removed_at = NULL, removed_by = NULL, remove_quote = NULL WHERE id = ?").run(row.id);
+    return rows.map(row => toRule({ ...row, removed_at: null, removed_by: null, remove_quote: null }));
+  }
+
   /** quote 가 null 이면 대표가 앱에서 뺀 것이다(대조할 원문이 없다). */
   remove(input: { projectId: string; id: string; quote: string | null; removedBy: string }): ProjectRule {
     this.requireStorage();
@@ -324,6 +337,9 @@ function ownerQuoteFromMessage(host: RuleToolHost, projectId: string, rawId: str
   const normalized = normalizeQuote(quote);
   if (!normalized || !quoteMatches(message.body, normalized)) throw new ApiError(403, "인용을 그 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
   const source: QuoteSource = { id: message.id, text: message.body, at: message.at };
+  // 0.3.1(문제 6): 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다(뜻이 남게). 모드 켜진 프로젝트만.
+  const confirmed = confirmQuote(host.store, message);
+  if (confirmed) return { quote: confirmed, source };
   if (quoteNeedsContext({ text: quote, verified: true, source })) throw new ApiError(403, "버튼 글이나 아주 짧은 글은 상시 규칙의 근거가 못 되어 바꾸지 않았습니다. 대표가 그렇게 정한 문장을 실으세요", "rule_quote_weak");
   return { quote, source };
 }
@@ -335,6 +351,10 @@ function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | 
   if (!quote) throw new ApiError(400, "상시 규칙을 더하거나 빼려면 user_quote 에 대표가 그렇게 정한 말을 글자 그대로 실어야 합니다", "rule_quote_required");
   const source = host.findQuoteSource(projectId, quote);
   if (!source) throw new ApiError(403, "인용을 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
+  // 0.3.1(문제 6): 원문으로 준 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답이면 질문과 원래 지시 글을 함께 싣는다(source_message_id 길과 같다). 모드 켜진 프로젝트만.
+  const message = source.card == null ? host.store.getMessage(source.id) : null;
+  const confirmed = message && normalizeSpace(message.body) === normalizeQuote(quote) ? confirmQuote(host.store, message) : null;
+  if (confirmed) return { quote: confirmed, source };
   if (quoteNeedsContext({ text: quote, verified: true, source })) throw new ApiError(403, "버튼 글이나 아주 짧은 글은 상시 규칙의 근거가 못 되어 바꾸지 않았습니다. 대표가 그렇게 정한 문장을 실으세요", "rule_quote_weak");
   return { quote, source };
 }
@@ -450,6 +470,20 @@ export function retireRequestDecisions(store: Store, projectId: string, requestI
   }
   if (retired.length) store.noteSecretaryChanged(projectId);
   return retired.length;
+}
+
+/**
+ * 0.3.1(문제 5): 끝난 요청을 다시 열었다(부르는 쪽의 거래 안에서). 그 요청이 끝날 때 내려간 한 번짜리 결정을 되살리고, 깨어 있는 세션에 다음 봉투와 함께 알린다
+ * (규칙을 더할 때와 같은 길). 되살린 수를 돌려준다.
+ */
+export function restoreRequestDecisions(store: Store, projectId: string, requestId: string, since: string): number {
+  const restored = projectRules(store).restoreForRequest(projectId, requestId, since);
+  for (const rule of restored) {
+    noteRuleChange(store, projectId, null, "add", rule,
+      () => formatSystem(`대표 결정 기록 #${rule.id} "${quotedInline(rule.text)}"는 묶인 요청이 다시 열려 다시 따릅니다(대표 원문 "${quotedInline(rule.quote)}"). ${RULE_GUARD}`));
+  }
+  if (restored.length) store.noteSecretaryChanged(projectId);
+  return restored.length;
 }
 
 /** `rule`(list) 결과. 0.3.0: detail 이면(비서) 결정 기록 칸(종류·까닭·대신한 앞 기록·대표가 말한 때)도 싣는다. */

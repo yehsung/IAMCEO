@@ -5,10 +5,10 @@
 // - AI 에게 주는 글이라 shared/server-text.ts 에 넣지 않는다(server/secretary.ts 와 같은 원칙). 대표가 보는 글은 server-text 코드로 남긴다.
 // - 이 파일은 store.ts 의 값을 가져오지 않는다(타입만): Store 가 secretary-book.ts 를 가져오고, 이 파일은 그 위에 선다.
 import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, OwnerRequestStage } from "../shared/types.ts";
-import { bracketed, clockTime } from "./delivery-text.ts";
+import { bracketed, clockTime, dayText } from "./delivery-text.ts";
 import { projectRules } from "./project-rules.ts";
 import { clipLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
-import { PM_LABEL } from "./secretary.ts";
+import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
 import type { Store } from "./store.ts";
 
 /**
@@ -21,16 +21,32 @@ export const SECRETARY_CHAT = {
   gatherMaxMs: 6_000,
   /** C2: 소식만 받은 비서 턴에 대표 글이 오면(아직 대답 도구 전) 그 턴을 멈추고 대표 글 + 그 소식을 한 봉투로 다시 넣는다. §6 M6 에서 멈춤을 못 견디면 false. */
   restartNewsTurn: true,
-  /** C3 꼬리 끊기: 비서가 답한(post·request.reply) 뒤 이만큼 도구 호출이 없고 새 대표 글·소식이 기다리면 그 턴을 멈춘다. 0 이면 끈다. */
-  tailCutMs: 2_000,
   /**
-   * C3 꼬리 끊기(검토 engine-1): 답한 뒤 모델이 다음 도구(예: request.reply 뒤 그 요청 id 로 rule(decision), 대표 답 뒤 결재 소식 post)를 만드는 왕복을 끊지 않는다.
-   * Gemini(agy)는 답(마지막 도구) 뒤 새 모델 호출(PreInvocation 훅)이 시작됐으면 그 호출 뒤 이만큼 기다린다. 모델 호출 신호가 없으면(Claude·Codex, 훅 기록이 없는 agy)
-   * 마지막 도구 뒤 이만큼 기다린다(모델 왕복보다 길게). agy 의 빈 마무리 재시도(15~17초 간격)는 그 사이에 끊는다.
+   * 재실측 문제 8: 대표 글 턴도 아직 대답 도구(post·request·decision_answer·rule) 전에 새 대표 글이 오면 그 턴을 멈추고 앞 글 + 새 글을 한 봉투로 다시 넣는다
+   * (소식 턴과 같은 길. 12-21 실측: 2.1초 간격으로 쓴 셋 가운데 첫 글만 봉투에 들어가 답이 둘로 갈렸다). 모으기(gatherMs)는 늘리지 않는다(모든 답이 늦어진다).
    */
-  tailModelMs: 8_000,
-  /** C3 준비 턴(Gemini 비서의 첫 턴 도구 정의 읽기 없애기). §6 M4 로 고른다: 지금은 지침의 도구 예로 먼저 본다(끔). */
-  prepTurn: false,
+  restartOwnerTurn: true,
+  /** 재실측 문제 8: 한 대표 글을 이만큼 넘게 다시 묶지 않는다(대표가 쉬지 않고 이어 써도 첫 글의 답이 끝없이 밀리지 않게). */
+  restartOwnerMax: 2,
+  /**
+   * C3 꼬리 끊기: 비서가 답한(post·request.reply) 뒤 이만큼 도구 호출이 없고 새 대표 글·소식이 기다리면 그 턴을 멈춘다. 0 이면 끈다.
+   * 재실측 문제 11(12-21): 2초 + 멈춤 0.9초로 기다리던 대표 글을 읽기까지 3.1~3.6초였다. 대표 글은 어차피 모으기(gatherMs 1.8초)를 거치므로 1초에 끊으면
+   * 멈춤(약 0.9초)이 모으기 안에 끝나 꼬리가 대표에게 보이지 않는다(명세 §2 목표 1.5초).
+   */
+  tailCutMs: 1_000,
+  /**
+   * C3 꼬리 끊기(검토 engine-1): request.reply 로 답한 뒤 모델이 그 요청 id 로 다음 도구(rule decision)를 만드는 왕복을 끊지 않는다.
+   * Gemini(agy)는 답(마지막 도구) 뒤 새 모델 호출(PreInvocation 훅)이 시작됐으면 그 호출 뒤 이만큼 기다린다. 모델 호출 신호가 없으면(Claude·Codex, 훅 기록이 없는 agy)
+   * 마지막 도구 뒤 이만큼 기다린다. 재실측 문제 11: 8초 → 4초(실측: 답 뒤 이어 부른 도구는 모델 호출 시작 뒤 3.0·3.6·8.7초, 답 뒤 한 번 부르고 끝난 턴은
+   * 답에서 턴 끝까지 중앙 3.5초·열에 아홉 7.3초). post 로 답한 턴에는 이 창을 두지 않는다(Orchestrator.tailCutDue).
+   */
+  tailModelMs: 4_000,
+  /**
+   * C3 준비 턴. 재실측 문제 14(12-21): 도구 정의 읽기는 한 번도 없었고, 새 agy 프로세스의 첫 입력 받기(약 6초)가 모드 켬·모델 바꿈·다시 켬 뒤 첫 답을 늦췄다.
+   * 띄울 때(기다리는 깨우는 글이 없을 때) 보이지 않는 준비 턴 하나로 그 비용을 미리 치른다(실측: 준비 턴 뒤 첫 대표 글 읽기 2.1초·답 5.7초, 전에는 7.6초·13초.
+   * 준비 턴은 gemini-4-neon-low 입력 약 15k 토큰·출력 45 토큰 한 번). 도중에 대표 글이 오면 멈추고 대표 글을 넣는다.
+   */
+  prepTurn: true,
   /** C3 판 요약 상한(글자). */
   boardDigestMax: 1_200,
   /** C6 이어받기 상한(글자). */
@@ -45,14 +61,38 @@ export const SECRETARY_CHAT = {
   doingEmitGapMs: 2_000,
   /** R1: Gemini 비서 턴 동안 agy 훅 기록(PreInvocation = 모델 호출)을 읽는 간격. */
   geminiHookPollMs: 1_000,
+  /**
+   * 재실측 문제 18: 막 띄운 비서 CLI 가 아직 준비를 알리지 않았으면 '새 세션'·모델 바꾸기가 끝내기 전에 이만큼까지 기다린다(12-21 bench-A: 모델을 바꾸고
+   * 48ms 뒤 '새 세션'이 409 close_busy 'Resolve the current CLI turn/dialog' 였다. agy 는 입력 받기까지 약 6초).
+   */
+  launchSettleMs: 15_000,
+  /**
+   * 재실측 문제 12(명세 C4 의 급함 3초 창 위에): 닫을 때가 된 소식 창에 '이어질 소식'(결재 열림·PM 의 알림)만 있고 그 글을 낸 PM·팀장이 아직 같은 턴에서
+   * 일하는 중이면, 첫 깨우는 항목부터 이만큼까지 창을 더 연다(12-21 실측: 결재 열림 6.8초 뒤 요청 끝, 결재와 멈춤 7.6초 차가 따로 갔다). 0 이면 끈다.
+   * 끝·막힘·팀원 멈춤 소식이 든 창은 더 열지 않는다(대표가 대화 중이면 PM 완료 → 비서 칸 12초).
+   */
+  newsHoldMaxMs: 15_000,
+  /** 재실측 문제 12: 창을 더 열 때 다시 보는 간격(그 PM·팀장의 턴이 끝나면 이만큼 안에 보낸다). */
+  newsHoldStepMs: 1_000,
 } as const;
+
+/**
+ * 재실측 문제 2(12-21 실측 결정, 명세 §2·C8): 비서 모드 설정에 모델이 없고 CLI 가 Gemini 일 때 쓰는 기본. 위험한 일을 확인 없이 넘긴 적이 없는 모델은
+ * neon·carbon 뿐이었고, 그 가운데 neon · low 가 가장 빠르고 고르다(첫 답 중앙 9.2·최대 15.1초, carbon medium 은 중앙 23.8·최대 41.7초).
+ * 계정마다 모델 이름이 다를 수 있어 `agy models` 캐시(cache/gemini-models.json)에 이 이름이 있을 때만 쓴다. 없으면 예전처럼 CLI 기본이다.
+ */
+export const SECRETARY_GEMINI_DEFAULT = { model: "gemini-4-neon", effort: "low" } as const;
 
 /** 판 요약 머리. 지침(server/roles/secretary.md '입력')이 이 앞부분으로 알아본다. */
 export const BOARD_DIGEST_HEAD = "[판 요약 · 서버가 붙임, 대표 말 아님]";
 /** 이어받기 머리. 지침이 이 앞부분으로 알아본다. */
 export const HANDOVER_HEAD = "[이어받기 · 서버가 붙임]";
-/** 준비 턴 글(C3, 설정 상수 prepTurn). 이 글만 받은 턴의 끝 글은 대표에게 남기지 않는다. */
-export const PREP_TURN_TEXT = "[시스템] 준비 턴: 대표 말이 아니다. 쓸 IAMCEO 도구(board·requests·request·post·decision_answer·rule)의 인자 모양만 확인하고, 아무 도구도 부르지 말고 글 없이 바로 끝내세요.";
+/**
+ * 준비 턴 글(C3, 설정 상수 prepTurn). 이 글만 받은 턴의 끝 글은 대표에게 남기지 않는다.
+ * 재실측 문제 14: 짧게(토큰), 도구를 부르지 않고 '네' 한 마디로 끝낸다(agy 는 글 없는 끝을 오류로 보고 모델을 다시 부른다, 엔진 1 보고). 12-21 실측에서 도구 정의
+ * read_file 은 한 번도 없어 도구 인자 확인은 시키지 않는다. 이 턴의 일은 agy 새 프로세스의 첫 입력 받기(약 6초)를 대표 첫 글 전에 치르는 것이다.
+ */
+export const PREP_TURN_TEXT = "[시스템] 준비 턴: 대표 말이 아니다. 아무 도구도 부르지 말고 '네' 한 마디로 바로 끝내세요.";
 
 /** 요청 단계의 일상어(비서·PM 이 대표에게 그대로 옮길 수 있게). agent-tools.ts 의 requests·board 와 같은 글이다. */
 export const STAGE_TEXT: Record<OwnerRequestStage, string> = {
@@ -116,13 +156,14 @@ function decisionLine(store: Pick<Store, "getConductor">, d: Decision, detailMax
 }
 
 /** 요청 한 줄(요약·단계·담당·경과·막힌 까닭·조건 바뀜). */
-function requestLine(r: OwnerRequest, now: number): DigestLine {
+function requestLine(r: OwnerRequest, now: number, amended: boolean = false): DigestLine {
   const names = [...new Set(r.links.map(l => l.memberName ?? l.memberId))];
   const fixed = [
     `- ${r.id} ${bracketed(clipLine(r.summary, 80))}`, STAGE_TEXT[r.stage],
     ...(names.length ? [`담당 ${names.join(", ")}`] : []),
     ...(r.stage === "blocked" && r.closeNote ? [`막힌 까닭 ${bracketed(clipLine(r.closeNote, 120))}`] : []),
-    ...(r.amendedAt ? [`조건 바뀜 ${clockTime(r.amendedAt)}`] : []),
+    // 0.3.1(재실측 문제 19): 덧붙인 내용을 다음 줄('덧붙임 hh:mm 「…」')에 실으면 여기서는 뺀다.
+    ...(r.amendedAt && !amended ? [`조건 바뀜 ${clockTime(r.amendedAt)}`] : []),
   ];
   return { text: [...fixed.slice(0, 2), `${elapsedText(now - Date.parse(r.createdAt))}째`, ...fixed.slice(2)].join(" · "), key: fixed.join(" · ") };
 }
@@ -135,7 +176,8 @@ function requestLine(r: OwnerRequest, now: number): DigestLine {
 export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projectId">, now = Date.now(), max: number = SECRETARY_CHAT.boardDigestMax): { text: string; key: string; same: string } {
   const projectId = secretary.projectId;
   const project = store.requireProject(projectId);
-  const head = `${BOARD_DIGEST_HEAD} ${clockTime(now)} 기준`;
+  // 검토 뒤(talk-12): 날짜·요일도 싣는다('12-21(월) 14:00 기준'). 시각만 있으면 '금요일에는 배포하지 않는다' 같은 기록과 부딪히는지 가릴 수 없었다.
+  const head = `${BOARD_DIGEST_HEAD} ${dayText(now)} ${clockTime(now)} 기준`;
   const lines: DigestLine[] = [];
   const decisions = store.listOpenDecisions(projectId);
   if (decisions.length) {
@@ -148,7 +190,12 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
   const requests = book.available() ? book.list(projectId, 0).open : [];
   if (requests.length) {
     lines.push({ text: `요청 진행 ${requests.length}:`, key: `r${requests.length}` });
-    for (const r of requests) lines.push(requestLine(r, now));
+    for (const r of requests) {
+      // 0.3.1(재실측 문제 19): 대표가 덧붙인 조건이 있으면 요청 줄 아래 '덧붙임 hh:mm 「내용」' 한 줄(비서가 막 덧붙인 조건을 빠뜨리지 않게).
+      const amendment = book.lastAmendment(r);
+      lines.push(requestLine(r, now, !!amendment));
+      if (amendment) { const text = `  덧붙임 ${clockTime(amendment.at)} ${bracketed(clipLine(amendment.text, 100))}`; lines.push({ text, key: text }); }
+    }
   }
   const closed = book.available() ? recentClosedRequests(store, projectId, now) : [];
   if (closed.length) {
@@ -164,7 +211,9 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
     lines.push({ text: "팀:", key: "t" });
     for (const m of team) {
       const name = m.kind === "conductor" ? PM_LABEL : m.name;
-      const doing = m.now?.trim() ? (m.status === "working" ? ` · 지금 ${bracketed(clipLine(m.now, 60))}` : ` · 마지막 일 ${bracketed(clipLine(m.now, 60))}`) : "";
+      // 0.3.1(재실측 문제 19): 쉬는(잠든) 팀원의 진행형 마지막 일은 끝난 꼴로('…바꾸는 중' → '…바꾸는 일」 끝남'). 결재 기다림·막힘·오류와 이미 끝난 말은 그대로.
+      const finished = (m.status === "idle" || m.status === "asleep") && m.now?.trim() ? finishedWork(m.now) : null;
+      const doing = m.now?.trim() ? (m.status === "working" ? ` · 지금 ${bracketed(clipLine(m.now, 60))}` : finished ? ` · 마지막 일 ${bracketed(clipLine(finished, 60))} 끝남` : ` · 마지막 일 ${bracketed(clipLine(m.now, 60))}`) : "";
       const text = `- ${name} · ${STATUS_TEXT[m.status] ?? m.status}${doing}`;
       lines.push({ text, key: text });
     }
@@ -196,21 +245,77 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
 const MONOLOGUE = [
   /^(?:(?:이미|방금|위와 같이|위처럼)\s*)?대표(?:님)?(?:께|에게|한테)\s*(?:(?:(?!에게|께|한테|대로).){0,20}?(?:답|답변|답장|글|메시지|소식|알림|카드|결과|내용|안내|요약)(?:을|를|으로|로)?\s*)?(?:남겼|답했|답변했|답장했|전했|전달했|알렸|보냈|올렸|공유했|안내했|말씀드렸|인사했)(?:습니다|어요|다)[.。!]?$/u,
   /^(?:i(?:'ve| have)?\s+)?(?:told|informed|replied to|updated|notified|let)\s+the\s+(?:ceo|owner|user|boss)\b/i,
-  /^(?:posted|replied|sent)\s+(?:the\s+)?(?:reply|answer|message|update)\b/i,
+  /^(?:i(?:'ve| have)?\s+)?(?:posted|replied|sent)\s+(?:the\s+|a\s+)?(?:reply|answer|message|update)\b/i,
+  // 재실측(12-21 bench-B·bench-A): 서버 지시('완료·막힘 … 상태를 명시하세요')를 따라 쓴 보고꼴. '완료:'·'답변 완료:'·'현황 안내 완료:'·'기록 완료:' 머리,
+  // '…라고 안내했어요'·'…차이를 안내해 드렸어요'(대표에게 한 말을 3인칭으로 보고), '…여쭤보았어요'·'인사에 답했어요'.
+  // 검토 뒤(talk-6): '완료:' 머리는 좁힌다. 대화 동작 머리('답변 완료:'·'현황 안내 완료:'·'전달 완료:')는 늘 보고꼴이고, 그 밖('완료:'·'기록 완료:'·'확인 완료:')은
+  // 대표에게 한 일(답·안내·여쭘·인사·기록)을 보고할 때만이다('지금 2건이에요\n완료: 메인 제목 바꾸기'·'확인 완료: 오후로 바꿨어요'는 답이다).
+  /^(?:(?:현황|진행)\s*){0,2}(?:답변|응답|안내|인사|대화|전달)\s*완료\s*[:：]/u,
+  /^(?:(?:현황|진행|기록|결재|확인)\s*){0,2}완료\s*[:：].*(?:답했|답하고|답변했|안내했|안내해\s*드렸|여쭤|인사|말씀드렸|남겨\s*두었|남겼|기록했|알렸|전했)/u,
+  // 검토 뒤(talk-6): PM·팀장이 한 말을 옮긴 줄('PM이 내일 배포한다고 안내했어요')은 혼잣말이 아니다.
+  /^(?!.*(?:PM|팀장|총괄|직원)(?:이|가|은|는|께서|에게|께|한테)\s).*(?:라고|다고|자고|냐고)\s*(?:안내|말씀)(?:했|해\s*드렸|드렸)(?:어요|습니다|다)[.。!]?$/u,
+  /(?:을|를)\s*안내해\s*드렸(?:어요|습니다|다)[.。!]?$/u,
+  /여쭤\s*(?:보았|봤)(?:어요|습니다|다)[.。!]?$/u,
+  /^인사에\s*답(?:했|하고|변했)/u,
 ];
+/** 영어 혼잣말 머리(Claude 가 서버에 하는 보고: 'I've handed the CEO's request to the PM …'). 첫 줄이 이 꼴이면 글 전체가 보고다(대표는 한국어로 듣는다). */
+const ENGLISH_REPORT = /^(?:i(?:'ve| have| had)?\s+)(?:told|informed|posted|replied|sent|handed|passed|forwarded|relayed|delegated|let|updated|notified|answered|acknowledged|greeted|asked|confirmed|recorded|logged|created|opened|filed)\b/i;
+/** 검토 뒤(talk-6): 영어 보고꼴은 대표를 3인칭으로 가리킬 때만이다('… the CEO's request'). 'I've asked the PM to fix the title.'은 영어로 쓰는 대표에게 한 답이다. */
+const OWNER_THIRD = /\b(?:the\s+)?(?:ceo|owner|user|boss)(?:'s)?\b/i;
+
+/** 글자로 치지 않는 것: 폭 없는 글자(U+200B~U+200D·U+2060·U+FEFF)와 그 HTML 꼴(&#x200B; 등). JS trim 은 U+200B 를 지우지 못한다(재실측: carbon '&#x200B;', neon '\u200b'). */
+const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]|&(?:#x0*200[bcd]|#0*820[345]|#x0*2060|#0*8288|#x0*feff|#0*65279|ZeroWidthSpace|zwj|zwnj|NoBreak);/giu;
+/** 답에서 지우는 폭 없는 글자(이모지 잇기 U+200D 는 남긴다). */
+const INVISIBLE_OUT = /[\u200B\u2060\uFEFF]|&(?:#x0*200b|#0*8203|#x0*2060|#0*8288|#x0*feff|#0*65279|ZeroWidthSpace|NoBreak);/giu;
+/**
+ * 턴 끝 찌꺼기(답이 아니다): 빈칸·문장부호·기호를 뺀 뒤 남는 것이 없거나 맞장구 한 마디·도구 뒤 마무리뿐인 글('.', '네.', '전했어요.', '(전달 완료)').
+ * 도구 결과가 "할 말이 없으면 '네' 한 마디로 끝내세요"라고 이끈다(agy 는 글 없는 끝을 오류로 보고 모델을 다시 부른다, 재실측 문제 11).
+ */
+const FILLER = new Set(["네", "넵", "넹", "예", "응", "ㅇㅇ", "ok", "okay", "done", "완료", "전했어요", "전달했어요", "전달완료", "알렸어요", "남겼어요", "끝"]);
+export function isSecretaryFiller(text: string): boolean {
+  const bare = text.replace(INVISIBLE, "").replace(/[\s\p{P}\p{S}]/gu, "").toLowerCase();
+  return !bare || FILLER.has(bare);
+}
 
 /**
- * C3: 비서의 턴 끝 글을 대표에게 남길 답으로 다듬는다. 앞뒤 빈칸을 떼고, 혼잣말 줄은 뺀다(검토 뒤: 혼잣말 줄과 답 줄이 섞이면 답 줄만 남긴다).
- * 혼잣말뿐이면 null(활동에만 남긴다). 내부 번호 지우기는 부르는 쪽이 한다.
+ * C3: 비서의 턴 끝 글을 대표에게 남길 답으로 다듬는다. 폭 없는 글자와 앞뒤 빈칸을 떼고, 찌꺼기(isSecretaryFiller)면 null, 혼잣말 줄은 뺀다
+ * (검토 뒤: 혼잣말 줄과 답 줄이 섞이면 답 줄만 남긴다. 첫 줄이 영어 보고꼴이면 전체가 보고다). 혼잣말뿐이면 null(활동에만 남긴다). 내부 번호 지우기는 부르는 쪽이 한다.
  */
 export function secretaryAnswerText(finalText: string): string | null {
-  const text = finalText.trim();
+  if (isSecretaryFiller(finalText)) return null;
+  const text = finalText.replace(INVISIBLE_OUT, "").trim();
   if (!text) return null;
-  const monologue = (line: string) => MONOLOGUE.some(re => re.test(line.trim()));
   const lines = text.split("\n");
+  const head = lines.find(line => line.trim())?.trim() ?? "";
+  if (ENGLISH_REPORT.test(head) && OWNER_THIRD.test(head)) return null;
+  const monologue = (line: string) => MONOLOGUE.some(re => re.test(line.trim()));
   if (!lines.some(line => line.trim() && monologue(line))) return text;
   const kept = lines.filter(line => !line.trim() || !monologue(line)).join("\n").trim();
-  return kept || null;
+  return kept && !isSecretaryFiller(kept) ? kept : null;
+}
+
+/**
+ * 검토 뒤(talk-7): 소식만 받은 턴(또는 대표 글에는 이미 답한 턴)의 끝 글에서 '전하지 않겠다'는 판단 혼잣말 문장('이미 전한 소식이라 따로 말하지 않을게요',
+ * '(참고) 항목이라 대표님께 전하지 않았어요', 'No update needed'). 그 턴의 끝 글은 대표에게 소식으로 남으므로(푸시도 난다) 이런 문장은 뺀다.
+ */
+const NEWS_SKIP = [
+  /(?:말하지|전하지|알리지|말씀드리지|전해\s*드리지|알려\s*드리지)\s*않(?:을게요|겠|았|습니다|아요|고|을\s*거)/u,
+  /넘어갈게요|넘어가겠|넘어갑니다/u,
+  /(?:전할|알릴|말할|드릴|말씀드릴)\s*(?:새\s*)?(?:소식|것|말|내용)이\s*없/u,
+  /할\s*말이\s*없/u,
+  /\bno (?:update|news|reply)\b|\bnothing (?:new|to (?:tell|report|say|share|add))\b/i,
+];
+/**
+ * 검토 뒤(talk-7·talk-8): 소식을 전하는 끝 글을 다듬는다. secretaryAnswerText 를 거친 뒤 '전하지 않겠다'는 문장(NEWS_SKIP)을 뺀다. 남는 말이 없으면 null.
+ */
+export function secretaryNewsAnswerText(finalText: string): string | null {
+  const answer = secretaryAnswerText(finalText);
+  if (!answer) return null;
+  const sentences = answer.split(/(?<=[.!?。])\s+|\n+/u).map(part => part.trim()).filter(Boolean);
+  const kept = sentences.filter(sentence => !NEWS_SKIP.some(re => re.test(sentence)));
+  if (kept.length === sentences.length) return answer;
+  const text = kept.join(" ").trim();
+  return text && !isSecretaryFiller(text) ? text : null;
 }
 
 // ---- 지금 턴의 봉투(C2 replyTo, C4 잇기) ----
@@ -280,7 +385,8 @@ export function newsLinks(store: Store, secretary: Pick<Member, "id" | "projectI
  * 사라졌다(0.3.0 은 비서가 post(kind 완료·막힘)로 전해 푸시가 났다). 새 푸시 종류가 아니다(push/events.ts message 가 완료·막힘을 알린다).
  */
 export function newsAnswerKind(store: Store, deliveries: readonly Delivery[]): "완료" | "막힘" | "답변" {
-  const items = deliveries.filter(d => d.kind === "news").flatMap(d => newsItems(store, d.id)).filter(item => item.wake);
+  // 검토 뒤(srv-4): 다시 연 요청의 '끝' 항목은 끝 소식으로 치지 않는다(덧붙인 일은 아직 하는 중이다).
+  const items = deliveries.filter(d => d.kind === "news").flatMap(d => newsItems(store, d.id)).filter(item => item.wake && !staleDone(store, item));
   const notifyKind = (item: DigestItem) => item.kind === "owner_notify" && item.refType === "message" && item.refId ? store.getMessage(item.refId)?.kind ?? null : null;
   if (items.some(item => item.kind === "request_blocked" || notifyKind(item) === "막힘")) return "막힘";
   if (items.some(item => item.kind === "request_done" || notifyKind(item) === "완료")) return "완료";
@@ -316,8 +422,22 @@ export function hasMessageRequestColumn(store: Pick<Store, "db">): boolean {
 // ---- C4 겹침 막기 ----
 
 /**
+ * 검토 뒤(srv-4, 재실측 문제 5): 요청 끝(request_done) 항목인데 그 요청이 지금은 끝나 있지 않다(끝난 직후 대표가 덧붙여 서버가 다시 열었다).
+ * 이 항목은 낡았다: 비서에게 '끝' 소식으로 전하지 않는다(덧붙인 일은 아직 하는 중이다). 요청 표를 못 읽으면 낡지 않은 것으로 본다.
+ */
+function staleDone(store: Pick<Store, "db">, item: DigestItem): boolean {
+  if (item.kind !== "request_done" || !item.requestId) return false;
+  try {
+    const book = secretaryBook(store);
+    const stage = book.available() ? book.request(item.requestId)?.stage : undefined;
+    return !!stage && stage !== "done";
+  } catch { return false; }
+}
+
+/**
  * C4: 비서에게 넣으려는 소식 전달의 항목 가운데, 그 항목이 생긴 뒤 비서 글이 이미 decisionId·requestId 로 다룬 것(대표에게 이미 전함).
  * 결재 열림·결재를 단 PM 알림은 decision_id, 요청 끝·막힘은 request_id 로 본다. 남은 항목과 뺀 항목을 돌려준다.
+ * 검토 뒤(srv-4): 다시 연 요청의 낡은 '끝' 항목(staleDone)도 뺀다.
  */
 export function handledNewsItems(store: Store, secretary: Pick<Member, "id" | "projectId">, deliveryId: string): { keep: DigestItem[]; dropped: DigestItem[] } {
   const items = newsItems(store, deliveryId);
@@ -329,8 +449,55 @@ export function handledNewsItems(store: Store, secretary: Pick<Member, "id" | "p
     return !!request && withRequest && !!store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND request_id = ? AND at >= ? LIMIT 1").get(secretary.projectId, secretary.id, request, item.createdAt);
   };
   const keep: DigestItem[] = [], dropped: DigestItem[] = [];
-  for (const item of items) (item.wake && handled(item) ? dropped : keep).push(item);
+  for (const item of items) (item.wake && (staleDone(store, item) || handled(item)) ? dropped : keep).push(item);
   return { keep, dropped };
+}
+
+// ---- 재실측 문제 12: 같은 흐름의 소식 묶기 ----
+
+/**
+ * 끝·막힘·팀원 멈춤 소식(곧바로 전한다). PM 알림은 그 글의 종류가 완료·막힘이거나, 끝났거나 취소한 요청의 알림('멈췄어요' 정리, T07)이면 끝 소식이다.
+ */
+function terminalNews(store: Pick<Store, "getMessage"> & Partial<Pick<Store, "db">>, item: DigestItem): boolean {
+  if (item.kind === "request_done" || item.kind === "request_blocked" || item.kind === "member_alert") return true;
+  if (item.kind !== "owner_notify" || item.refType !== "message" || !item.refId) return false;
+  const kind = store.getMessage(item.refId)?.kind;
+  if (kind === "완료" || kind === "막힘") return true;
+  if (!item.requestId || !store.db) return false;
+  try {
+    const book = secretaryBook(store as Pick<Store, "db">);
+    const stage = book.available() ? book.request(item.requestId)?.stage : undefined;
+    return stage === "dropped" || stage === "done";
+  } catch { return false; }
+}
+
+/** 그 소식을 낸 PM·팀장(결재 열림은 물은 이, PM 알림은 그 글을 쓴 PM). 모르면 null. */
+function newsAuthor(store: Pick<Store, "getDecision" | "getMessage">, item: DigestItem): string | null {
+  if (item.kind === "decision_opened" && item.refType === "decision" && item.refId) return store.getDecision(item.refId)?.memberId ?? null;
+  if (item.kind === "owner_notify" && item.refType === "message" && item.refId) return store.getMessage(item.refId)?.memberId ?? null;
+  return null;
+}
+
+/**
+ * 재실측 문제 12(명세 C4 의 급함 3초 창 위에): 닫을 때가 된 소식 창을 더 열어 둘 때(ms). 아니면 null(지금 보낸다).
+ * 창의 깨우는 항목에 끝·막힘·팀원 멈춤 소식이 없고, '이어질 소식'(결재 열림·PM 알림)을 낸 PM·팀장의 턴이 아직 도는 중(working: 같은 턴에서 다음 결재·완료를
+ * 낼 수 있다. 결재를 열면 명부 상태는 '결재 기다림'이 되므로 상태가 아니라 턴으로 본다)이면
+ * stepMs 뒤에 다시 본다. 첫 깨우는 항목부터 maxMs 를 넘기지 않는다(12-21 실측: PM 이 결재를 열고 6.8초 뒤 요청을 끝내 비서가 두 번 말했다).
+ * 끝 소식은 늘 곧바로 간다(대표가 대화 중이면 PM 완료 → 비서 칸 12초): 앞서 붙잡아 둔 결재 소식도 그 끝 소식과 한 번에 간다.
+ */
+export function newsHoldUntil(store: Pick<Store, "getDecision" | "getMessage"> & Partial<Pick<Store, "db">>, items: readonly DigestItem[], working: (memberId: string) => boolean, now = Date.now(),
+  maxMs: number = SECRETARY_CHAT.newsHoldMaxMs, stepMs: number = SECRETARY_CHAT.newsHoldStepMs): number | null {
+  if (maxMs <= 0) return null;
+  const wake = items.filter(item => item.wake);
+  const times = wake.map(item => Date.parse(item.createdAt)).filter(Number.isFinite);
+  if (!times.length) return null;
+  const cap = Math.min(...times) + maxMs;
+  if (now >= cap || wake.some(item => terminalNews(store, item))) return null;
+  const busy = wake.some(item => {
+    const author = newsAuthor(store, item);
+    return !!author && working(author);
+  });
+  return busy ? Math.min(now + Math.max(stepMs, 50), cap) : null;
 }
 
 // ---- C6 이어받기 ----
@@ -357,7 +524,9 @@ export function handoverText(store: Store, secretary: Pick<Member, "id" | "proje
   const awayIds = new Set(away.map(r => r.id));
   const recent = rows.filter(r => !awayIds.has(r.id)).slice(-20);
   const label = (r: ChatRow) => r.mine === 1 ? "대표" : r.member_id === secretary.id ? "비서" : conductor && r.member_id === conductor.id ? "총괄(PM)" : r.member_id ? clipLine(r.who || "팀원", 20) : "시스템";
-  const line = (r: ChatRow) => `- ${clockTime(r.at)} ${label(r)}: ${bracketed(clipLine(r.title?.trim() || r.body || r.kind, 120))}`;
+  // 0.3.1(재실측 문제 3): 시스템 글은 내부 번호를 지우고 싣는다(예전 서버가 남긴 '요청 #rq_… 취소(…). 이 요청으로…' 같은 잘린 확인 글).
+  const said = (r: ChatRow) => { const text = r.title?.trim() || r.body || r.kind; return !r.mine && !r.member_id ? stripInternalIds(text).text || text : text; };
+  const line = (r: ChatRow) => `- ${clockTime(r.at)} ${label(r)}: ${bracketed(clipLine(said(r), 120))}`;
   const rules = projectRules(store).list(projectId);
   if (!recent.length && !away.length && !rules.length) return null;
   const out = [`${HANDOVER_HEAD} 새로 이어받은 세션이라 서버가 앞 대화를 옮겨 붙였다(대표 말 아님). 이어받았다고 말하지 않는다. 여기 없는 지난 일은 추측하지 않는다.`];

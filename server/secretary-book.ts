@@ -184,6 +184,18 @@ export class SecretaryBook {
   }
 
   /**
+   * 0.3.1(재실측 문제 5): 끝난(done) 요청을 다시 연다(끝난 지 몇 분 안에 대표가 조건을 덧붙임). 단계는 'PM 접수'(덧붙임 전달을 PM 이 받아 보충 지시로 반영한다),
+   * 끝난 때·끝낸 말·결과 글을 비운다. 취소한(dropped) 요청은 열지 않는다. 열었으면 true.
+   */
+  reopen(id: string, at = nowIso()): boolean {
+    const done = this.run(`UPDATE owner_requests SET stage = 'accepted', stage_at = ?, updated_at = ?, closed_at = NULL, close_note = NULL WHERE id = ? AND stage = 'done'`, at, at, id) > 0;
+    if (!done) return false;
+    if (this.hasExtraColumns()) this.run("UPDATE owner_requests SET result_message_id = NULL WHERE id = ?", id);
+    this.changed(this.projectOf(id));
+    return true;
+  }
+
+  /**
    * 0.3.1(R2): 요청을 끝내거나 막힘으로 알린 글(PM 의 owner_notify 기록 글, 막힘을 보고한 팀장 글). 다시 맡겨 끝나면 새 글로 바뀐다.
    * 요청판의 '결과 보기'가 이 글로 간다(OwnerRequest.resultMessageId, done·blocked 일 때만 싣는다).
    */
@@ -333,6 +345,24 @@ export class SecretaryBook {
         WHERE id IN (SELECT request_id FROM owner_request_links WHERE delivery_id = ?) AND stage NOT IN ('done','dropped') AND updated_at < ?`, at, d.id, at) > 0 || changed;
     }
     if (changed) this.changed(d.projectId ?? null);
+  }
+
+  /**
+   * 0.3.1(재실측 문제 19): 이 요청에 대표가 마지막으로 덧붙인 조건(판 요약의 '덧붙임 hh:mm 내용' 줄). 처음 넘길 때의 근거 글은 PM 에게 넣은 요청 전달에
+   * 적힌 글 번호(`#msg_…` 줄)로 가르고, 그 뒤 근거에 더해진 글 가운데 마지막 것을 돌려준다. 덧붙임이 없거나 처음 전달을 읽지 못하면 null.
+   */
+  lastAmendment(request: Pick<OwnerRequest, "id" | "sourceMessageIds" | "amendedAt">): { at: string; text: string } | null {
+    if (!request.amendedAt || !this.available()) return null;
+    const head = this.row("SELECT d.text AS text FROM owner_requests r JOIN deliveries d ON d.id = r.delivery_id WHERE r.id = ?", request.id)?.text as string | undefined;
+    if (!head) return null;
+    const first = new Set([...head.matchAll(/^#(msg_\S+)/gm)].map(m => m[1]!));
+    const added = request.sourceMessageIds.filter(id => !first.has(id));
+    for (const id of [...added].reverse()) {
+      const row = this.row("SELECT at, body, title FROM messages WHERE id = ?", id);
+      const text = row ? String(row.body ?? "").trim() || String(row.title ?? "").trim() : "";
+      if (row && text) return { at: row.at as string, text };
+    }
+    return null;
   }
 
   /** 요청 추적판 읽기: 열린 것 전부(만든 차례) + 끝난 것 최근 closedLimit 개(끝난 차례의 역순). */

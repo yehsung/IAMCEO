@@ -175,6 +175,13 @@ export interface QuoteSource {
   at?: string | null;
   /** 버튼 글이면 그 결재 카드의 제목. 버튼 글만으로는 무엇에 대한 답인지 알 수 없다. */
   card?: string | null;
+  /**
+   * 0.3.1(문제 6): 비서가 이 대표 글을 근거로 결재에 답했으면 '결재 「제목」에 비서가 대표 말로 답한 안: 「선택지」'(여럿이면 ' / ' 로 잇는다). 모드 켜진 프로젝트에서만
+   * MemberFlows.findQuoteSource 가 채운다. 'ㅇㅇ ㄱㄱ' 같은 짧은 답만 실린 팀장 지시가 무엇을 고른 것인지 알 수 있게 formatInstruction 이 원문 칸에 싣는다.
+   */
+  picked?: string | null;
+  /** 검토 뒤(talk-11): picked 가운데 되돌리기 어려운 결재(배포·푸시·삭제·되돌리기 등)가 있다. 그러면 '문맥 확인 필요' 이름표를 그대로 둔다. */
+  pickedRisky?: boolean;
 }
 
 export interface VerifiedQuote {
@@ -202,12 +209,16 @@ export function formatInstruction(name: string, text: string, quote: VerifiedQuo
   const lines = [`[총괄] ${name}에게`];
   if (quote) {
     const cited = normalizeSpace(quote.text);
-    const label = !quote.verified ? "총괄 인용(미확인)" : quoteNeedsContext(quote) ? OWNER_QUOTE_LABELS[1] : OWNER_QUOTE_LABELS[0];
+    // 0.3.1(문제 6): 비서가 결재에 답한 근거 글이면 무엇을 고른 것인지 함께 실었으니 짧은 글이어도 문맥이 있다(모드 켜진 프로젝트만 picked 가 있다).
+    // 검토 뒤(talk-11): 비서가 대표 말로 답한 되돌리기 어려운 결재(배포·푸시·삭제·되돌리기 등)의 안이면 대표 말 길이와 상관없이 '문맥 확인 필요'다
+    // (안은 비서가 고른 것이다. 고른 안은 함께 싣고, 팀장은 결재 제목을 보고 지금 일과 같은 안건일 때만 근거로 친다: worker.md).
+    const picked = quote.verified && quote.source?.picked ? quote.source.picked : null;
+    const label = !quote.verified ? "총괄 인용(미확인)" : (picked ? !!quote.source?.pickedRisky : quoteNeedsContext(quote)) ? OWNER_QUOTE_LABELS[1] : OWNER_QUOTE_LABELS[0];
     const source = quote.source ? normalizeSpace(quote.source.text) : "";
     const whole = !!quote.source && source === cited;
     const stamp = quote.source?.at ? ` ${quote.source.at}` : "";
     const origin = !whole || !quote.source ? "" : quote.source.card != null ? ` 결재 #${quote.source.id} '${quotedInline(quote.source.card)}'에서 고른 답${stamp}` : ` #${quote.source.id}${stamp}`;
-    lines.push(`${label}: "${cited}"${origin}`);
+    lines.push(picked ? `${label}: ${picked} — 대표 말 "${cited}"${origin}` : `${label}: "${cited}"${origin}`);
     if (quote.source && !whole) {
       lines.push(`대표 글 전문 #${quote.source.id}: "${source.length > QUOTE_SOURCE_MAX ? `${source.slice(0, QUOTE_SOURCE_MAX)}…` : source}"`);
     }
@@ -225,7 +236,11 @@ export function formatReport(name: string, kind: string, title: string, body: st
 }
 
 /** 0.3.0(S4): 비서 요청이 근거로 드는 대표 글 하나. body 는 서버가 messages 에서 읽은 원문 그대로다(비서가 고쳐 쓴 글이 아니다). */
-export interface RequestSource { id: string; body: string; at?: string | null }
+export interface RequestSource {
+  id: string; body: string; at?: string | null;
+  /** 0.3.1(재실측 문제 13): 비서가 이 글에 빠른 답 단추로 되물었고, 함께 실린 뒤 대표 글이 그 답·구체화다(formatRequest 가 표시를 단다). */
+  asked?: boolean;
+}
 
 /**
  * 0.3.0(S4): 비서가 request 도구로 PM 에게 넘기는 전달 글(kind request). 모양:
@@ -241,7 +256,8 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
     lines.push(`${OWNER_QUOTE_LABELS[0]}: "${guardLines(source.body, true)}"`);
-    lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}`);
+    // 0.3.1(재실측 문제 13): 비서가 되물은 앞 글이면 뒤 대표 글이 그 답이라고 같은 줄에 적는다(원문은 그대로 싣는다).
+    lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}${source.asked ? " (비서가 이 글에 되물었고, 아래 대표 글이 그 답이다)" : ""}`);
   }
   // 취소의 근거에 비상구 글(대표가 PM·팀장에게 직접 보낸 글)이 있으면: 같은 말을 비서에게서 한 번 더 받은 것임을 알린다.
   if (cancel && ownerToldDirectly) lines.push("대표가 이미 직접 말함: 위 대표 글은 대표가 PM·팀장에게 직접 보낸 글이다. 이미 그대로 멈췄으면 다시 멈추게 하지 말고 정리만 하세요");
@@ -249,8 +265,9 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   lines.push(...attachmentLines(attachments));
   // 0.3.1(T07): 취소에서 서버가 이미 한 일(지시 거두기·하던 턴 멈춤·결재 닫기). PM 이 같은 일을 다시 하지 않게 '할 일' 앞에 둔다.
   if (cancel && serverDid) lines.push(serverDid);
+  // 0.3.1(문제 7): 취소한 요청의 일은 새로 맡기지 않는다(request_id 를 빼고 다시 맡겨 살리지 않게). 정리·되돌리기만 '정리:' 머리와 같은 request_id 로 맡긴다.
   lines.push(cancel
-    ? `할 일: 요청 #${id} 취소(${head}). 이 요청으로 맡긴 일이 있으면 멈추게 하고, 정리한 결과를 owner_notify(알림, request_id)로 남기세요`
+    ? `할 일: 요청 #${id} 취소(${head}). 이 요청으로 맡긴 일이 있으면 멈추게 하고, 정리한 결과를 owner_notify(알림, request_id)로 남기세요. 이 요청의 일은 새로 맡기지 않습니다(request_id 를 빼고 다시 맡기지도 않습니다). 취소한 일의 정리·되돌리기 지시만 할 일을 '${CLEANUP_PREFIX}'로 시작해 같은 request_id 로 맡기세요`
     : `할 일: ${head}`);
   return lines.join("\n");
 }
@@ -259,12 +276,17 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
 export const REQUEST_HEAD = /^\[비서 요청 (?:덧붙임 )?#(\S+?)[\s\]]/;
 /** 0.3.1(C2): 덧붙임 글의 머리만(PM 의 지시를 그 요청에 이을 때). */
 export const REQUEST_AMEND_HEAD = /^\[비서 요청 덧붙임 #(\S+?)[\s\]]/;
+/**
+ * 0.3.1(문제 3): 요청·덧붙임·취소 글의 첫 줄 전부. [1] 덧붙임이면 '덧붙임 ', [2] 요청 id, [3] 취소면 ' 취소', [4] 요청 요약(formatRequest·formatRequestAmend 의 head).
+ * 비서 턴의 배정 확인(Store.noteDelegation)이 '할 일:' 줄(PM 에게 주는 지시문) 대신 이 요약과 종류로 대표 칸의 확인 글을 쓴다.
+ */
+export const REQUEST_ACK_HEAD = /^\[비서 요청 (덧붙임 )?#(\S+?)( 취소)?\] ?(.*)$/;
 
 /**
  * 0.3.1(C2, ux-design R8): 비서가 진행 중인 요청에 대표가 덧붙인 조건을 PM 에게 넘기는 글(kind request). 새 요청이 아니다.
  * `[비서 요청 덧붙임 #rq_…] 요약` / 덧붙인 대표 글마다 원문 줄(비서 요청과 같은 머리) / 비서 메모 / 첨부 / '할 일:' 줄(같은 팀장에게 보충 지시).
  */
-export function formatRequestAmend(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[]): string {
+export function formatRequestAmend(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], reopenedFrom: string | null = null): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 덧붙임 #${id}] ${head}`];
   for (const source of sources) {
@@ -273,8 +295,25 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
   }
   if (note?.trim()) lines.push(quoteBlock(note));
   lines.push(...attachmentLines(attachments));
+  // 0.3.1(문제 5): 끝난 지 몇 분 안의 요청에 덧붙였다. 서버가 그 요청을 다시 열었다(끝 알림 뒤 새로 시작하는 일이 아니라 같은 일의 조건이 바뀐 것).
+  if (reopenedFrom) lines.push(`이 요청은 ${clockTime(reopenedFrom)}에 끝났다고 알렸지만 대표가 곧바로 조건을 덧붙여 서버가 다시 열었습니다. 반영한 뒤 다시 owner_notify(완료, request_id)로 알리세요`);
   lines.push(`할 일: 요청 #${id}(${head})에 대표가 덧붙인 조건. 새로 시작하지 말고, 이 요청을 맡은 팀장에게 보충 지시(team_assign, 같은 request_id, 위 대표 원문을 user_quote 로)로 반영하세요. 아직 안 나간 지시가 있으면 거두고 합쳐 다시 맡기세요`);
   return lines.join("\n");
+}
+
+/**
+ * 0.3.1(문제 7): 취소한 요청에 잇는 정리·되돌리기 지시의 머리. 할 일이 이것으로 시작해야 취소한 요청 id 로 맡길 수 있다(그 밖의 일은 취소한 요청에 잇지 않는다).
+ * '[정리]'·'되돌리기:'·'[되돌리기]' 도 받는다.
+ */
+export const CLEANUP_PREFIX = "정리:";
+const CLEANUP_HEAD = /^\s*(?:\[(?:정리|되돌리기)\]|(?:정리|되돌리기)\s*[:：])/;
+/** 할 일이 취소한 일의 정리·되돌리기 지시인가(머리로 가린다). */
+export function isCleanupTask(text: string | null | undefined): boolean {
+  return !!text && CLEANUP_HEAD.test(cleanText(text));
+}
+/** formatInstruction 이 만든 지시 글의 '할 일:' 줄(없으면 null). */
+export function instructionTask(text: string): string | null {
+  return text.split("\n").find(line => line.startsWith("할 일: "))?.slice(5) ?? null;
 }
 
 /**
@@ -282,10 +321,15 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
  * 따옴표 안에 넣었다), 줄 머리가 대표·총괄 글처럼 보이지 않게 한 번 더 막는다(늘 모드 쪽: '[비서 요청'·'[소식]' 머리도 막는다).
  * reference 항목(대표가 PM·팀장에게 직접 보낸 글)은 '(참고)'로 적는다.
  */
+/** 소식 묶음 끝 안내(formatDigest). 비서 지침의 소식 줄과 같은 뜻이다. */
+export const DIGEST_TAIL = "대표에게 알릴 것만 짧게 전하세요(끝난 일은 무엇이 바뀌었는지 쉬운 말로(커밋 번호·파일 이름 없이), 막힌 일은 까닭과 대표가 할 일, 결재는 무엇을 정하는지와 안마다 내용 한 줄). PM이 대표 확인을 구하면 꼭 전하고 물으세요. 이미 말한 결재·완료와 (참고) 항목은 다시 말하지 않고, 할 말이 없으면 '네' 한 마디로 끝내세요.";
+
 export function formatDigest(items: readonly { text: string; wake: boolean }[]): string {
   const lines = items.map(item => `- ${item.wake ? "" : "(참고) "}${normalizeSpace(item.text)}`);
   // 0.3.1(C3·C4): 대화 답은 턴 끝 글이다(post 는 카드·자료·단추가 필요할 때만). 결재 한 건·요청 끝 한 건은 서버가 그 답 글에 카드를 잇는다.
-  return [`[소식] ${items.length}건`, guardLines(lines.join("\n"), true), "대표에게 알릴 것만 짧게 전하세요(끝난 일은 결과와 근거, 막힌 일은 까닭과 대표가 할 일, 결재는 무엇을 정하는지 한 줄). 이미 말한 결재·완료와 (참고) 항목은 다시 말하지 않고, 할 말이 없으면 글 없이 끝내세요."].join("\n");
+  // 검토 뒤(srv-5·talk-1): 이 끝 안내는 지침보다 뒤(모델 바로 앞)에 놓여 모델이 이것을 따른다. 비서 지침(secretary.md 소식 줄)과 같은 뜻으로 맞춘다:
+  // 끝난 일은 쉬운 말로(커밋 번호·파일 이름 없이, 문제 15), 결재는 안마다 내용 한 줄, PM 의 확인 요청은 꼭 전하고 묻기(문제 6).
+  return [`[소식] ${items.length}건`, guardLines(lines.join("\n"), true), DIGEST_TAIL].join("\n");
 }
 
 /** 0.2.7 묶음 1: AI 에게 주는 글의 시각 'HH:MM'(서버가 도는 Mac 의 시간대). 읽을 수 없으면 '?'. */
@@ -293,6 +337,13 @@ export function clockTime(at: string | number): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return "?";
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+/** 검토 뒤(talk-12): AI 에게 주는 글의 날짜 'MM-DD(요일)'(서버가 도는 Mac 의 시간대). 비서가 '금요일엔 배포 안 함' 같은 기록과 견줄 수 있게. 읽을 수 없으면 '?'. */
+export function dayText(at: string | number): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return "?";
+  return `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}(${"일월화수목금토"[date.getDay()]})`;
 }
 
 /** 0.2.7 묶음 1: 'HH:MM부터 N분째'(AI 에게 주는 글). 시작을 모르면 빈 글. */

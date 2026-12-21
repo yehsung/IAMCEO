@@ -10,10 +10,17 @@ import { josa } from "../roles.ts";
 import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
-import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, unresolvedReportLine } from "./secretary.ts";
-import { stripInternalIds } from "../secretary.ts";
-import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { ERROR_CODES } from "../../shared/error-codes.ts";
+import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, teamFacing, unresolvedReportLine } from "./secretary.ts";
+import { isPm, stripInternalIds } from "../secretary.ts";
+import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
+
+/**
+ * 검토 뒤(talk-11): 되돌리기 어려운 결재(제목·고른 안의 낱말로 본다. 서버에 따로 표지가 없다). 비서가 대표 말로 답한 이런 결재의 안은 팀장 지시 원문 칸에서
+ * '서버 확인'으로 올리지 않는다. 넓게 잡는다(잘못 잡으면 예전처럼 '문맥 확인 필요'일 뿐이다).
+ */
+const RISKY_DECISION = /배포|푸시|삭제|지우|지워|발송|출시|결제|공개|되돌리|되돌린|되살리|\b(?:deploy|push|delete|publish|release|revert|reset)\b/i;
 
 export interface AssignInput {
   text: string;
@@ -451,8 +458,8 @@ export class MemberFlows {
   /** team_assign. member 는 핸들 또는 화면 이름. 다른 프로젝트 직원은 찾지 못한다. */
   async assign(projectId: string, memberRef: string, input: AssignInput, assignedBy?: Member): Promise<AssignResult> {
     const target = this.port.requireInProject(projectId, memberRef);
-    // 0.3.0(S4): 이을 비서 요청은 지시를 넣기 전에 확인한다.
-    checkAssignRequest(this.store, assignedBy, input.requestId);
+    // 0.3.0(S4): 이을 비서 요청은 지시를 넣기 전에 확인한다. 0.3.1(문제 7): 취소한 요청엔 정리 지시(할 일이 '정리:')만 잇는다.
+    checkAssignRequest(this.store, assignedBy, input.requestId, input.text);
     const source = input.userQuote?.trim() ? this.findQuoteSource(projectId, input.userQuote) : null;
     const quote = input.userQuote?.trim() ? { text: input.userQuote, verified: source !== null, source } : null;
     this.refuseOwnerDirectRepeat(target, quote);
@@ -464,6 +471,8 @@ export class MemberFlows {
       ctx.wantParallel = input.parallel === true || ctx.wantParallel === true;
     }
     const project = this.store.requireProject(projectId);
+    // 0.3.1(재실측 문제 16): 비서 모드·작업본을 켠 프로젝트면 저장소가 팀장의 작업 자리(.iamceo/)를 무시하게 한다(기다리지 않는다, 폴더마다 한 번. 꺼진 프로젝트는 하지 않는다).
+    void (this.port.host as Partial<Orchestrator> | undefined)?.worktrees?.ensureScratchExcluded(project);
     const busy = this.port.isBusy(target);
     const attachments = (input.attachmentIds ?? []).map((id) => {
       const attachment = this.store.getAttachment(id);
@@ -534,11 +543,33 @@ export class MemberFlows {
     for (let page = 0; page < QUOTE_SCAN_PAGES; page++) {
       const messages = this.store.listMessageBodies(projectId, { before, limit: 500 });
       const found = [...messages].reverse().find((m) => m.mine && matches(m.body));
-      if (found) return { id: found.id, text: found.body, at: found.at };
+      if (found) return { id: found.id, text: found.body, at: found.at, ...this.pickedBy(projectId, found.id) };
       if (messages.length < 500) return null;
       before = messages[0]!.at;
     }
     return null;
+  }
+
+  /**
+   * 0.3.1(재실측 문제 6): 비서 모드 프로젝트에서 비서가 이 대표 글을 근거로 답한 결재(들)의 '결재 「제목」에 비서가 대표 말로 답한 안: 「선택지」'. 없으면 빈 객체.
+   * 'ㅇㅇ ㄱㄱ' 만 실린 팀장 지시(PM 이 그 글을 user_quote 로 실음)가 무엇을 고른 것인지 알 수 있게 formatInstruction 이 원문 칸에 싣는다. 꺼진 프로젝트는 그대로다.
+   * 검토 뒤(talk-11): 안은 비서가 대표 말을 읽고 고른 것이라 '대표가 고른 안'이 아니다. 되돌리기 어려운 결재(배포·푸시·삭제·되돌리기 등)면 pickedRisky
+   * (formatInstruction 이 '문맥 확인 필요' 이름표를 그대로 둔다: 비서가 안을 잘못 골랐을 때 팀장이 결재 제목을 보고 거를 수 있게).
+   */
+  private pickedBy(projectId: string, messageId: string): { picked?: string; pickedRisky?: boolean } {
+    if (!this.store.secretaryModeOn(projectId)) return {};
+    let rows: { title: string; options: string; choice: string | null; note: string | null }[];
+    try {
+      rows = this.store.db.query("SELECT title, options, choice, note FROM decisions WHERE project_id = ? AND answer_source_message_id = ? AND answered_by = 'secretary' AND status != 'open' ORDER BY answered_at, rowid LIMIT 3")
+        .all(projectId, messageId) as typeof rows;
+    } catch { return {}; }
+    const picks = rows.map(row => {
+      let label: string | null = null;
+      try { label = (JSON.parse(row.options) as { k: string; label: string }[]).find(o => o.k === row.choice)?.label ?? null; } catch { /* 선택지 없음 */ }
+      const chosen = label ? `「${quotedInline(label)}」` : row.note?.trim() ? `메모 「${quotedInline(normalizeSpace(row.note).slice(0, 200))}」` : null;
+      return chosen ? { line: `결재 「${quotedInline(row.title)}」에 비서가 대표 말로 답한 안: ${chosen}`, risky: RISKY_DECISION.test(`${row.title} ${label ?? ""}`) } : null;
+    }).filter((pick): pick is { line: string; risky: boolean } => !!pick);
+    return picks.length ? { picked: picks.map(pick => pick.line).join(" / "), ...(picks.some(pick => pick.risky) ? { pickedRisky: true } : {}) } : {};
   }
 
   async recordPost(member: Member, input: PostInput): Promise<Message & { systemInstruction?: string }> {
@@ -571,6 +602,11 @@ export class MemberFlows {
       const title = stripInternalIds(input.title), body = stripInternalIds(input.body ?? "");
       idsRemoved = title.removed + body.removed;
       if (idsRemoved) input = { ...input, title: title.text || input.title, body: body.text };
+      // 검토 뒤(talk-4): 대표에게 하는 말 없이 보고꼴·혼잣말('완료: 인사에 답하고 … 여쭤보았어요')뿐인 post 는 대표 칸에 남기지 않고 다시 쓰게 한다
+      // (턴 끝 글은 secretaryAnswerText 로 거르는데 post 는 그대로 대표 칸에 kind 완료로 남았다). 찌꺼기('네')도 같다.
+      if (this.store.secretaryModeOn(member.projectId) && !secretaryAnswerText(`${input.title}\n${input.body ?? ""}`)) {
+        throw new ApiError(400, ERROR_CODES.secretary_post_monologue.ko, "secretary_post_monologue");
+      }
       if (this.store.secretaryModeOn(member.projectId)) {
         const deliveries = turnDeliveries(this.store, member.id);
         const since = turnStartAt(this.store, member.id);
@@ -588,6 +624,13 @@ export class MemberFlows {
           ...(choices.length ? { choices } : {}), ...(memory ? { memory } : {}) };
       }
     }
+    // 0.3.1(재실측 문제 15): 비서 모드 PM 의 글은 팀 소식 칸에 남는다. 자료 id 는 자료 이름 「…」과 칩으로, 그 밖의 내부 번호는 지운다(꺼진 프로젝트 총괄은 글자 그대로).
+    let pmFileId: string | null = null;
+    if (isPm(this.store, member)) {
+      const shown = teamFacing(this.store, member.projectId, input.title, input.body ?? "", files[0]?.id ?? null);
+      input = { ...input, title: shown.title, body: shown.body };
+      pmFileId = shown.fileId;
+    }
     const conductor = member.kind === "worker" ? this.store.getConductor(member.projectId) : null;
     // 0.3.0(W10): 작업본 팀장의 '완료' 보고면 거래 전에 브랜치 끝(done_head)과 요약(앞섬·미커밋)을 구한다(각 상한 3초). 공용 팀장·꺼진 프로젝트는 null(지금 그대로).
     const worktrees = (this.port.host as Partial<Orchestrator> | undefined)?.worktrees;
@@ -596,7 +639,7 @@ export class MemberFlows {
     const { value: message, deliveries } = this.store.withDeliveryIntents(() => this.store.createMessage({
       projectId: member.projectId, memberId: member.id, who: member.name, kind: input.kind,
       title: rt.direct ? `(직접) ${input.title}` : input.title,
-      body: [input.body ?? "", extra].filter(Boolean).join("\n\n"), decisionId: input.decisionId ?? secretaryLinks?.decisionId ?? null, fileId: files[0]?.id ?? null,
+      body: [input.body ?? "", extra].filter(Boolean).join("\n\n"), decisionId: input.decisionId ?? secretaryLinks?.decisionId ?? null, fileId: files[0]?.id ?? pmFileId,
       ...(secretaryLinks ? { replyTo: secretaryLinks.replyTo, requestId: secretaryLinks.requestId ?? null, choices: secretaryLinks.choices ?? null, memory: secretaryLinks.memory ?? null } : {}),
     }), message => {
       this.store.noteDelegationPost(member.id, `${message.title}\n${message.body}`);

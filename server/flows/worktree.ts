@@ -18,7 +18,7 @@ import { langsParam, renderServerText, textRef, type ServerTextCode, type Server
 import type { Member, Project, ProjectDeleteWorktrees, WorktreeArchiveRefusal, WorktreeArchiveResult, WorktreeListItem, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState, WorktreeWarning } from "../../shared/types.ts";
 import {
   BRANCH_PREFIX, BUILD_DIRS, LIVE_STATES, LOCK_WAIT, OUT_DIR, ProjectLocks, TRASH_DIR, WORKTREE_MIN_FREE_BYTES, WORKTREES_DIR, WT_TIMEOUTS,
-  adminDir, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, findBuildDirs, foreignEntries, headBranch, ignoredFingerprint,
+  adminDir, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, ensureScratchExcluded, findBuildDirs, foreignEntries, headBranch, ignoredFingerprint,
   inProgress, isInside, listGitWorktrees, lockOwner, lockReason, moveToTrash, outPath, porcelainPaths, purgeTrashEntry, realish, removeOutIfEmpty, revParse, summary, trashEntries,
   unlinkQuiet, worktreePath, writesAllowed, wtError, type WorktreeGit, type WorktreeListEntry, type WorktreeSummary,
 } from "../worktrees.ts";
@@ -130,6 +130,26 @@ export class WorktreeFlows {
 
   /** §12-2: 이 서버가 저장소에 써도 되는가(라이브 홈, 또는 IAMCEO_WORKTREE_WRITES=1). */
   writesAllowed(): boolean { return writesAllowed(this.host.home, this.host.env); }
+
+  /** 0.3.1(재실측 문제 16): .iamceo/ 무시 줄을 이미 확인한(또는 확인 중인) 프로젝트 폴더. 서버가 뜬 동안 한 번만 본다. */
+  private readonly scratchChecked = new Map<string, Promise<boolean>>();
+
+  /**
+   * 0.3.1(재실측 문제 16): 비서 모드나 작업본을 켠 프로젝트의 저장소가 팀장의 작업 자리(.iamceo/: 캡처·임시 브라우저 프로필·되돌린 결과물)를 무시하게 한다
+   * (`<공용 .git>/info/exclude` 에 `.iamceo/` 한 줄, 사용자 .gitignore 는 건드리지 않는다). 둘 다 꺼진 프로젝트·쓰기 서버가 아닌 서버(라이브 DB 사본 시험 서버)는
+   * 하지 않는다. 프로젝트 폴더마다 서버가 뜬 동안 한 번(실패하면 다음에 다시). 던지지 않는다.
+   */
+  ensureScratchExcluded(project: Pick<Project, "id" | "cwd">): Promise<boolean> {
+    if (!(this.store.secretaryModeOn(project.id) || this.store.worktreeModeOn(project.id)) || !this.writesAllowed() || !project.cwd) return Promise.resolve(false);
+    const known = this.scratchChecked.get(project.cwd);
+    if (known) return known;
+    const task = ensureScratchExcluded(this.git, project.cwd).catch(() => false).then(ok => {
+      if (!ok) this.scratchChecked.delete(project.cwd);
+      return ok;
+    });
+    this.scratchChecked.set(project.cwd, task);
+    return task;
+  }
 
   withLock<T>(projectId: string, waitMs: number, fn: () => Promise<T>): Promise<T> { return this.locks.with(projectId, waitMs, fn); }
   /** 명세 이름(W3 withProjectLock). withLock 과 같다. */

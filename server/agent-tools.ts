@@ -23,6 +23,12 @@ import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree
 import { checkAssignRequest } from "./flows/secretary.ts";
 import { elapsedText, noteTurnMemory, recentClosedRequests, STAGE_TEXT } from "./secretary-conversation.ts";
 
+/**
+ * 0.3.1(C3·재실측 문제 11): 비서가 post·request.reply 로 대표에게 말한 뒤의 도구 결과. 글 없이 끝내라고 하면 agy 가 빈 출력 오류로 모델을 다시 불렀다.
+ * '네' 한 마디로 끝내게 하고, 그 끝 글은 서버가 버린다(isSecretaryFiller).
+ */
+export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요";
+
 type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS)[number];
 type ToolHost = Orchestrator & Partial<AgentWorkflowService> & Pick<OrchestratorApi, "manualInbox" | "acknowledgeManualInbox">;
 
@@ -289,7 +295,9 @@ async function runPost(orch: ToolHost, member: Member, a: {
   const message = await orch.recordPost(member, { kind: a.kind, title: a.title, body: a.body, fileIds: a.file_ids, decisionId: a.decision_id, group: a.group, correctsMessageId: a.corrects_message_id, supersedes: a.supersedes, ...(a.choices ? { choices: a.choices } : {}) });
   // 0.3.0: 비서의 post 는 대표에게 한 말이다(보고가 아니다).
   // 0.3.1(C3): 답은 이미 대표에게 갔다. 더 쓰지 말고 끝내게 한다(post 뒤 꼬리를 줄인다. 그래도 남은 꼬리는 서버가 끊는다).
-  if (member.kind === "secretary") return reply("대표에게 전했어요. 더 할 일이 없으면 글 없이 바로 끝내세요");
+  // 재실측 문제 11: agy 는 글 없는 끝을 오류('model output must contain either output text or tool calls')로 보고 모델을 다시 불러 꼬리가 4~10초 늘었다.
+  // '네' 한 마디로 끝내게 한다(그 끝 글은 서버가 찌꺼기로 버린다: secretary-conversation.ts isSecretaryFiller).
+  if (member.kind === "secretary") return reply(SECRETARY_SPOKE);
   return reply(`보고했습니다 #${message.id}${message.systemInstruction ? `\n${message.systemInstruction}` : ""}`);
 }
 
@@ -368,7 +376,7 @@ const TEAM_RESUME_SHAPE = { member: memberRef, first_instruction: z.string().opt
 async function runTeamResume(orch: ToolHost, member: Member, a: { member: string; first_instruction?: string; request_id?: string }): Promise<AgentToolResult> {
   const other = requireOther(orch, member, a.member);
   // 0.3.1(T06): 이을 요청은 다시 열기 전에 확인한다(끝난 요청이면 열지 않고 거절).
-  if (a.request_id !== undefined && a.first_instruction?.trim()) checkAssignRequest(orch.store, member, a.request_id);
+  if (a.request_id !== undefined && a.first_instruction?.trim()) checkAssignRequest(orch.store, member, a.request_id, a.first_instruction);
   const target = await orch.resumeMember(other.id, a.first_instruction, member, a.request_id ?? null);
   // 0.3.0(W10): 켜진 프로젝트의 공용 팀장이면 '코드 일은 작업본 팀장에게' 한 줄(막지 않는다).
   return reply(`${josa(target.name, "을")} 다시 열었습니다${worktreeLines(orch, () => sharedNotes(orch.store, target))}`);
@@ -822,7 +830,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   // ---- 0.3.0 비서 모드(.pumasi/secretary/SPEC-0.3.0.md S8). 처리는 Orchestrator → server/flows/secretary.ts ----
   // 비서 도구는 Gemini 가 틀리지 않게 평평한 글자·목록·고르기 값만 쓴다(교차 조건은 superRefine 이 알린다).
   request: tool(
-    "대표의 일을 PM 에게 요청으로 넘기거나(create), 진행 중인 요청에 대표가 덧붙인 조건을 더하거나(amend), 대표 말로 취소한다(cancel). source_message_ids 는 대표가 너에게 쓴 글 번호(#msg_…)다: create 는 그 일을 말한 대표 글(1~5개), amend 는 덧붙인 말을 한 대표 글, cancel 은 그만두라고 한 대표 글. 대표가 PM·팀장에게 직접 보낸 글(팀 소식의 '대표 직접')은 이미 그쪽에 갔으니 create·amend 에서는 받지 않는다(cancel 은 받는다: 대표가 PM 에게 직접 그만하라고 한 요청을 닫을 때). 서버가 대표 원문을 그대로 실으니 고쳐 쓰거나 요약하지 않는다. 같은 첫 대표 글로 다시 부르면 이미 넘긴 요청을 돌려준다. amend 는 새 요청을 만들지 않고 같은 요청으로 PM 에게 덧붙임을 보낸다(단계 그대로). reply 에 대표에게 할 한 줄을 주면 서버가 바로 대표에게 남긴다(그러면 턴 끝 글 없이 끝낸다). 넘긴 뒤 기다리지 않는다.",
+    "대표의 일을 PM 에게 요청으로 넘기거나(create), 진행 중인 요청에 대표가 덧붙인 조건을 더하거나(amend), 대표 말로 취소한다(cancel). source_message_ids 는 대표가 너에게 쓴 글 번호(#msg_…)다: create 는 그 일을 말한 대표 글(1~5개), amend 는 덧붙인 말을 한 대표 글, cancel 은 그만두라고 한 대표 글. 대표가 PM·팀장에게 직접 보낸 글(팀 소식의 '대표 직접')은 이미 그쪽에 갔으니 create·amend 에서는 받지 않는다(cancel 은 받는다: 대표가 PM 에게 직접 그만하라고 한 요청을 닫을 때). 서버가 대표 원문을 그대로 실으니 고쳐 쓰거나 요약하지 않는다. 같은 첫 대표 글로 다시 부르면 이미 넘긴 요청을 돌려준다. amend 는 새 요청을 만들지 않고 같은 요청으로 PM 에게 덧붙임을 보낸다(단계 그대로). reply 에 대표에게 할 한 줄을 주면 서버가 바로 대표에게 남긴다(그러면 더 말하지 않고 '네' 한 마디로 끝낸다). 넘긴 뒤 기다리지 않는다.",
     z.strictObject({
       action: z.enum(["create", "amend", "cancel"]).describe("create 넘기기 · amend 진행 중 요청에 덧붙이기 · cancel 취소"),
       source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, amend 는 덧붙인 글, cancel 은 그만두라고 한 글"),
@@ -837,7 +845,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     async (orch, member, a) => {
       const said = a.reply?.trim() ? a.reply : null;
       // 0.3.1(C3): reply 로 대표에게 말했으면 턴 끝 글 없이 끝내게 한다(꼬리를 줄인다). 말하지 않았으면 턴 끝 글이 대표에게 가는 답이다.
-      const answer = (spoke: boolean, fallback: string) => spoke ? "대표에게 전했어요. 더 할 일이 없으면 글 없이 바로 끝내세요" : fallback;
+      const answer = (spoke: boolean, fallback: string) => spoke ? SECRETARY_SPOKE : fallback;
       if (a.action === "cancel") {
         const { request, created, deliveryId, halt, replyMessageId } = await orch.cancelOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
         // 검토 뒤(flows-8): 아무것도 바꾸지 않았어도 reply 는 대표에게 남겼다. reply 가 없으면 턴 끝 글로 답하라고 한다(말 없이 끝내면 대표 글이 답 없이 남는다).
@@ -854,14 +862,16 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         return reply(`요청 #${request.id} 를 취소했습니다. ${pmNote}${did.length ? ` · ${did.join(" · ")}` : ""}. ${answer(!!replyMessageId, "대표에게 짧게 답하세요")}`);
       }
       if (a.action === "amend") {
-        const { request, created, replyMessageId } = await orch.amendOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
+        const { request, created, replyMessageId, notice } = await orch.amendOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
         if (!created) return reply(`요청 #${request.id} 에 이미 실린 대표 글입니다(지금 단계: ${STAGE_TEXT[request.stage]}). 다시 보내지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 전해져 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
-        return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${STAGE_TEXT[request.stage]}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다`);
+        // 0.3.1(재실측 문제 5): 끝난 지 얼마 안 된 요청을 다시 열어 덧붙였으면 그 말(notice)도 싣는다.
+        return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${STAGE_TEXT[request.stage]}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
       }
-      const { request, created, replyMessageId } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
+      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
       if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${STAGE_TEXT[request.stage]}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
       // 0.3.1(C5): 대표에게 PM 의 저장된 이름('X 총괄')을 옮기지 않게 'PM' 이라고만 한다.
-      return reply(`요청 #${request.id} 를 PM에게 넘겼습니다(${STAGE_TEXT[request.stage]}). ${answer(!!replyMessageId, "기다리지 말고 대표에게 맡겼다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다`);
+      // 0.3.1(재실측 문제 13): 되물음으로 끝난 앞 글을 근거에서 뺐으면 그 말(notice)도 싣는다.
+      return reply(`요청 #${request.id} 를 PM에게 넘겼습니다(${STAGE_TEXT[request.stage]}). ${answer(!!replyMessageId, "기다리지 말고 대표에게 맡겼다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
     },
   ),
 
@@ -1021,7 +1031,7 @@ const SECRETARY_CHOICE_MAX = 20;
 /** 비서 판: 대표에게 하는 말(post), 넓힌 판(board), 결정 기록(rule). 이름은 같고 인자·설명·처리가 비서에 맞다. */
 const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   post: tool(
-    "대표에게 말한다(대표 대화에 남는다). 보통의 대화 답은 이 도구 없이 턴 끝 글로 쓴다(서버가 대표에게 남긴다). 이 도구는 구조가 필요할 때만: 소식 전하기(kind 완료·막힘·알림), 결재 카드 잇기(decision_id), 자료 잇기(file_ids), 되묻기·확인의 빠른 답 단추(choices). 이것으로 말했으면 턴 끝 글 없이 바로 끝낸다. title 은 한 줄 말, body 는 자세히. report_id 만 주면 이 프로젝트의 보고·알림 글 원본과 자료를 본다(게시하지 않는다).",
+    "대표에게 말한다(대표 대화에 남는다). 보통의 대화 답은 이 도구 없이 턴 끝 글로 쓴다(서버가 대표에게 남긴다). 이 도구는 구조가 필요할 때만: 소식 전하기(kind 완료·막힘·알림), 결재 카드 잇기(decision_id), 자료 잇기(file_ids), 되묻기·확인의 빠른 답 단추(choices). 이것으로 말했으면 더 말하지 않고 '네' 한 마디로 끝낸다. title 은 한 줄 말, body 는 자세히. report_id 만 주면 이 프로젝트의 보고·알림 글 원본과 자료를 본다(게시하지 않는다).",
     z.strictObject({
       report_id: text.optional().describe("볼 보고·알림 글 id(msg_…). 볼 때는 이 필드만 준다"),
       kind: z.enum(["완료", "진행", "막힘", "알림"]).optional().describe("보통 진행 · 끝난 일 완료 · 막힌 일 막힘 · 그 밖의 소식 알림"),

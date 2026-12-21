@@ -18285,6 +18285,26 @@
         }
       }
     },
+    "비서 기본값 (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant default (%@)"
+          }
+        }
+      }
+    },
+    "비서 기본값 (low)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant default (low)"
+          }
+        }
+      }
+    },
     "직급 기본값 (%@)" : {
       "localizations" : {
         "en" : {
@@ -27439,13 +27459,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The assistant passed your request to {name}: {summary}"
+            "value" : "Handed it to {name}: {summary}"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "비서가 {name}에게 요청을 넘겼습니다: {summary}"
+            "value" : "{name}에게 맡겼어요: {summary}"
           }
         }
       }
@@ -27463,6 +27483,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "비서가 {name}에게 요청을 넘겼습니다: {summary} (앞 일 끝나면 시작)"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_amend_handed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passed your added condition for “{summary}” to {name}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「{summary}」에 덧붙인 조건을 {name}에게 전했어요"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_cancel_handed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passed your cancellation of “{summary}” to {name}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「{summary}」 취소를 {name}에게 전했어요"
           }
         }
       }
@@ -28772,6 +28826,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "소식만 받은 턴에 대표 글이 와서 그 턴을 멈추고 대표 글과 소식을 한 번에 다시 넣었습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_owner_restart" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You added a message before the reply, so that turn was stopped and your earlier and new messages went in together"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답하기 전에 대표가 이어 쓴 글이 와서 그 턴을 멈추고 앞 글과 새 글을 한 번에 다시 넣었습니다"
+          }
+        }
+      }
+    },
+    "server.text.activity.secretary_prep_stop" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your message arrived during the warm-up turn, so the warm-up was stopped and your message went in"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "준비 턴 도중 대표 글이 와서 준비 턴을 멈추고 대표 글을 넣었습니다"
           }
         }
       }

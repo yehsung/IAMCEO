@@ -87,8 +87,13 @@ export const SERVER_TEXTS = {
   "chat.pm_assigned": { ko: "PM이 {name}에게 맡겼습니다: {summary}", en: "The PM handed {name} a task: {summary}" },
   "chat.pm_assigned_queued": { ko: "PM이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)", en: "The PM handed {name} a task: {summary} (starts after the current work)" },
   // 0.3.0 비서 모드: 비서가 대표 글을 request 도구로 PM 에게 넘긴 턴의 확인 글(대표 대화). 맡김 = 답함이다.
-  "chat.request_handed": { ko: "비서가 {name}에게 요청을 넘겼습니다: {summary}", en: "The assistant passed your request to {name}: {summary}" },
+  // 0.3.1(검토 talk-9): 덧붙임·취소 확인 글과 같은 해요체로(옛 글도 이 틀로 다시 그린다. 그때의 글자는 '비서가 …에게 요청을 넘겼습니다').
+  "chat.request_handed": { ko: "{name}에게 맡겼어요: {summary}", en: "Handed it to {name}: {summary}" },
   "chat.request_handed_queued": { ko: "비서가 {name}에게 요청을 넘겼습니다: {summary} (앞 일 끝나면 시작)", en: "The assistant passed your request to {name}: {summary} (starts after the current work)" },
+  // 0.3.1(문제 3): 비서가 진행 중인 요청에 덧붙임·취소를 PM 에게 넘긴 턴의 확인 글(대표 대화). summary 는 요청 요약이다(PM 에게 주는 지시문이 아니다).
+  // 검토 뒤(talk-9): 요약은 덧붙인 조건이 아니라 그 요청이다. 대상 자리에 둔다('「메뉴 페이지 신규 제작」에 덧붙인 조건을 PM에게 전했어요').
+  "chat.request_amend_handed": { ko: "「{summary}」에 덧붙인 조건을 {name}에게 전했어요", en: "Passed your added condition for “{summary}” to {name}" },
+  "chat.request_cancel_handed": { ko: "「{summary}」 취소를 {name}에게 전했어요", en: "Passed your cancellation of “{summary}” to {name}" },
   // 0.3.0 비서 모드: 팀 소식 칸의 요청 기록 글(쓴 이는 비서).
   // 0.3.1(C5): 대표가 보는 글에서 요청 번호를 뺐다. 값 id 는 그대로 싣는다(앱이 그 글을 요청판의 줄과 잇는다. 문장에는 쓰지 않는다).
   // 0.3.0 서버가 남긴 글('요청 #rq_…: …')은 이 틀로 다시 그리면 달라 코드 없이 문장 그대로 간다(서버의 코드 확인 규칙).
@@ -184,6 +189,9 @@ export const SERVER_TEXTS = {
   "activity.internal_ids_removed": { ko: "대표에게 보낸 글에서 내부 번호 {count}개를 지웠습니다", en: "Removed {count} internal IDs from a message to the owner" },
   // 0.3.1(C2·C3·C4·T11): 비서 대화의 서버 동작(비서 활동 줄).
   "activity.secretary_news_restart": { ko: "소식만 받은 턴에 대표 글이 와서 그 턴을 멈추고 대표 글과 소식을 한 번에 다시 넣었습니다", en: "Your message arrived during a news-only turn, so that turn was stopped and your message went in together with the news" },
+  // 0.3.1(재실측 문제 8·14): 답하기 전의 대표 글 턴·준비 턴을 새 대표 글로 멈췄다.
+  "activity.secretary_owner_restart": { ko: "답하기 전에 대표가 이어 쓴 글이 와서 그 턴을 멈추고 앞 글과 새 글을 한 번에 다시 넣었습니다", en: "You added a message before the reply, so that turn was stopped and your earlier and new messages went in together" },
+  "activity.secretary_prep_stop": { ko: "준비 턴 도중 대표 글이 와서 준비 턴을 멈추고 대표 글을 넣었습니다", en: "Your message arrived during the warm-up turn, so the warm-up was stopped and your message went in" },
   "activity.secretary_tail_cut": { ko: "대표에게 이미 답한 턴의 꼬리를 멈추고 기다리던 글을 넣었습니다", en: "Stopped the tail of a turn that had already answered you and put in the waiting messages" },
   "activity.news_already_told": { ko: "비서가 이미 대표에게 전한 소식 {count}건을 다시 넣지 않았습니다", en: "Skipped {count} news items the assistant had already told you" },
   "activity.secretary_turn_error": { ko: "비서 턴 오류: {error}", en: "Assistant turn error: {error}" },

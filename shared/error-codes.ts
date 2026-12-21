@@ -655,6 +655,10 @@ export const ERROR_CODES = {
   rule_request_kind: { ko: "요청에는 이번 일의 결정만 묶을 수 있습니다", en: "Only a decision for this piece of work can be tied to a request" },
   // 0.3.1(C2): 비서의 request amend 에서, 덧붙인 대표 글이 이미 다른 요청의 근거다.
   request_source_used: { ko: "이미 다른 요청에 넘긴 대표 글입니다", en: "That message was already passed on as another request" },
+  // 0.3.1(재실측 문제 5): PM 의 owner_notify(완료)인데 대표가 그 요청에 덧붙인 조건이 아직 PM 에게 들어가지 않았다(반영한 뒤 완료로 알린다).
+  request_amend_pending: { ko: "덧붙인 조건이 기다려요. 반영한 뒤 완료로 알리세요", en: "An added condition is still waiting. Apply it, then report completion" },
+  // 0.3.1(검토 talk-4): 비서의 post 가 대표에게 하는 말이 아니라 한 일을 보고하는 꼴('완료: 인사에 답하고 … 여쭤보았어요')뿐이다. 대표 칸에 남기지 않는다.
+  secretary_post_monologue: { ko: "대표에게 하는 말이 아니라 한 일을 보고하는 꼴입니다. 대표에게 할 말을 해요체로 다시 쓰세요", en: "That reads as a report of what you did, not something said to the owner. Rewrite it as what you'd say to them" },
   // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;
 

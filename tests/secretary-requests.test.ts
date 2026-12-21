@@ -47,9 +47,10 @@ describe("S4 요청 만들기", () => {
     // 비서 턴 끝: 대표 대화에 '비서가 PM 에게 요청을 넘겼습니다', 대표 글은 답함(맡김 = 답함).
     t.runner.end(t.secretary.id);
     await until(() => t.store.requireMessage(message.id).reply?.state === "replied", "맡김 = 답함");
-    const ack = t.store.listMessagePage(t.project.id, { scope: { kind: "owner" } }).items.find(m => m.kind === "시스템" && m.body.includes("요청을 넘겼습니다"));
+    const ack = t.store.listMessagePage(t.project.id, { scope: { kind: "owner" } }).items.find(m => m.kind === "시스템" && m.textCode === "chat.request_handed");
     // 0.3.1(C5): 비서 모드의 PM 은 'PM' 이다. 이 확인 글이 그 요청의 답 글이다(요청 카드가 이 글 아래 붙는다).
-    expect(ack?.body).toBe("비서가 PM에게 요청을 넘겼습니다: 환불은 카드 결제만");
+    // 0.3.1(검토 talk-9): 해요체('PM에게 맡겼어요: …').
+    expect(ack?.body).toBe("PM에게 맡겼어요: 환불은 카드 결제만");
     expect(t.orch.ownerRequest(t.project.id, request.id).replyMessageId).toBe(ack!.id);
     expect(ack?.channel).toBeUndefined();
   });

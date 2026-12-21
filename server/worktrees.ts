@@ -616,6 +616,35 @@ export async function ensureExcluded(git: WorktreeGit, cwd: string, commonDir: s
   } catch { return false; }
 }
 
+/** 0.3.1(재실측 문제 16): 팀장이 프로젝트 안에 두는 작업 자리(캡처·임시 브라우저 프로필·되돌린 결과물 보관 .iamceo/trash). 저장소에 올라가지 않게 무시한다. */
+export const SCRATCH_DIR = ".iamceo";
+
+/**
+ * 0.3.1(재실측 문제 16): `<공용 .git>/info/exclude` 끝에 `.iamceo/` 한 줄(어느 깊이의 .iamceo 폴더든). 이미 무시되면(사용자 .gitignore 포함) 더하지 않는다.
+ * 작업본이나 하위 폴더에서 불러도 공용 git 폴더(`rev-parse --git-common-dir`)의 exclude 를 쓴다(.gitignore 는 건드리지 않는다). git 저장소가 아니면 false.
+ */
+export async function ensureScratchExcluded(git: WorktreeGit, cwd: string): Promise<boolean> {
+  const probe = `${SCRATCH_DIR}/x`;
+  const check = await git.run(cwd, ["check-ignore", "-q", probe]);
+  if (check.code === 0) return true;
+  // 128: 저장소가 아님. 1: 무시되지 않음(더한다).
+  if (check.code !== 1) return false;
+  const common = await git.run(cwd, ["rev-parse", "--git-common-dir"]);
+  const raw = common.code === 0 ? common.stdout.trim() : "";
+  if (!raw) return false;
+  const commonDir = resolve(cwd, raw);
+  const infoDir = join(commonDir, "info"), file = join(infoDir, "exclude");
+  try {
+    mkdirSync(infoDir, { recursive: true });
+    const before = existsSync(file) ? readFileSync(file, "utf8") : "";
+    if (!before.split("\n").some(line => line.trim() === `${SCRATCH_DIR}/` || line.trim() === `/${SCRATCH_DIR}/`)) {
+      if (!existsSync(file)) writeFileSync(file, "", { mode: 0o644 });
+      appendFileSync(file, `${before && !before.endsWith("\n") ? "\n" : ""}${SCRATCH_DIR}/\n`);
+    }
+    return (await git.run(cwd, ["check-ignore", "-q", probe])).code === 0;
+  } catch { return false; }
+}
+
 /** 브랜치가 있는가. */
 export async function branchExists(git: WorktreeGit, cwd: string, branch: string): Promise<boolean> {
   return (await git.run(cwd, ["show-ref", "--verify", "-q", `refs/heads/${branch}`])).code === 0;

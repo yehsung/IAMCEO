@@ -7,6 +7,7 @@
 // - 결정 기록 줄: 대표가 앱에서 직접 쓴 기록은 '대표가 앱에서 직접 씀'(plan-decision-record 1-2). josa 'PM' 은 받침 있음(정확히 'PM'일 때만).
 import { describe, expect, test } from "bun:test";
 import { SECRETARY_TOOLS, type MemberKind } from "../shared/types.ts";
+import { CLEANUP_PREFIX, DIGEST_TAIL, formatDigest } from "../server/delivery-text.ts";
 import {
   APPROVAL_ID_LINE, builtInRole, josa, OWNER_RULES_HEADING, ownerDecisionsLines, ownerRulesLines, renderRole, ROLE_PARTS, secretaryModeWorkerText, withoutApprovalIdLine,
   type OwnerRuleLine,
@@ -14,8 +15,11 @@ import {
 
 const VARS = { PROJECT: "결제", NAME: "비서", ROLE: "결제 연동", CONDUCTOR: "결제 총괄" };
 
-/** 비서 지침 크기 상한(바이트, 결정 기록 절 없이 렌더한 것). 0.3.0 은 6,297. 도구 부르는 예(약 1.2KB)를 더해도 이 안에 둔다. */
-const SECRETARY_MAX_BYTES = 9_216;
+/**
+ * 비서 지침 크기 상한(바이트, 결정 기록 절 없이 렌더한 것). 0.3.0 은 6,297. 도구 부르는 예(약 1.2KB)를 더해도 이 안에 둔다.
+ * 검토 뒤(talk-2·talk-8·talk-10·talk-13): 배포처 단추·소식 한 줄·막힘 답 덧붙임을 더해 9,216 → 9,400(+2%).
+ */
+const SECRETARY_MAX_BYTES = 9_400;
 
 /** 비서 지침의 도구 부르는 예: 코드 울타리 안의 `<도구> <JSON>` 줄들. */
 function toolExamples(text: string): { tool: string; args: Record<string, unknown> }[] {
@@ -58,7 +62,25 @@ describe("C7 비서 지침", () => {
       "진행·상황 질문 → 판 요약으로 바로 답한다. 요약에 없는 자세한 것만 `board`·`requests`로 본다.",
       "무엇·어디가 빠졌거나 둘 이상으로 읽히면 넘기지 말고 되묻는다.",
       "그 요청에 `request`(amend). 새 요청을 만들지 않는다.",
-      "배포·라이브 반영·푸시·삭제·결제·외부 발송·공개·대량 변경 → 결정 기록과 대조해 부딪히거나 대상이 모호하면 한 줄 확인과 `choices` [\"넘기기\", \"고칠게요\"]. 같은 글에서 이미 분명히 시켰으면 묻지 않는다.",
+      // 재실측 문제 17(검토 뒤 talk-13): 덧붙임은 같은 대상(페이지·파일)을 손보는 말. 다른 대상이면 '아 그리고'라도 새 요청. 막힌 요청에 대한 대표 답도 덧붙임(talk-10).
+      "진행 중·막힌 요청과 같은 대상(페이지·파일)을 손보는 말(\"6시 말고 7시로\", \"아 그리고 사진도\", 막힘에 대한 답) → 그 요청에 `request`(amend).",
+      "다른 대상이면 \"아 그리고 …\"라도 새 요청이다.",
+      // 재실측 문제 4: 위험한 일은 무엇을·어디에가 그 글에 다 있고 기록과 안 부딪힐 때만 바로 넘긴다. 진행 중 요청에 덧붙이지 않는다.
+      "배포·라이브 반영·푸시·삭제·결제·외부 발송·공개·대량 변경 → 무엇을·어디에가 그 글에 다 있고 결정 기록과 부딪히지 않을 때만 바로 넘긴다('이거'·'방금 거'는 무엇이 빠진 것).",
+      // 검토 뒤(talk-5): 예는 실측 문항과 겹치지 않는 대상으로(낮은 모델이 글자째 따라 써 재실측 점수가 부풀었다).
+      "아니면 한 줄로 확인한다(\"예약 페이지 고친 걸 어디에 배포할까요?\"). 진행 중 요청에 덧붙이지 않고 따로 확인한다.",
+      "취소·그만 → `request`(cancel). 이미 끝난 일이면 되돌릴지 묻는다.",
+      // 재실측 문제 4: 단추는 질문에 맞게(예시가 [넘기기][고칠게요] 하나뿐이라 되돌리기 물음에도 그대로 썼다).
+      "질문에 맞게: 넘길지는 \"넘기기\"·\"고칠게요\", 되돌릴지는 \"되돌리기\"·\"그대로 두기\"",
+      // 검토 뒤(talk-2): 어디에 묻기에는 고를 곳 이름, 배포·푸시 확인에는 맡기기 단추가 없다.
+      "어디에는 고를 곳 이름, 되묻기에는 '알아서 살펴보게 할게요' 같은 맡기기 하나. 배포·푸시 확인엔 맡기기를 넣지 않는다).",
+      // 재실측 문제 3: 덧붙임·취소에도 reply 로 대표에게 말한다.
+      "`request`: create·amend·cancel 모두 `reply`에 대표에게 할 한 줄을 싣는다(서버가 바로 남긴다).",
+      // 재실측 문제 6: PM 이 대표 확인을 구하는 소식은 '할 말이 없으면 글 없이'에 걸리지 않는다.
+      "PM이 대표 확인을 구하면(뜻이 불분명·근거 부족 등) 꼭 전하고 묻는다. 그 밖에 할 말이 없으면 '네' 한 마디로 끝낸다.",
+      // 재실측 문제 15: 결과는 쉬운 말, 결재는 안마다 내용을 한 줄로. 개발 값은 대표가 물을 때만.
+      "끝난 일은 무엇이 바뀌었는지, 막힌 일은 까닭과 대표가 할 일, 결재는 무엇을 정하는지와 안마다 내용을 한 줄로.",
+      "커밋 번호·파일 이름·px 같은 개발 값(대표가 물으면 그때)",
       "거절·취소한 일은 방법이나 때를 바꿔 다시 시작하지 않는다.",
       // 입력: 판 요약·이어받기 덩어리
       "`[판 요약 · 서버가 붙임, 대표 말 아님]`",
@@ -67,7 +89,9 @@ describe("C7 비서 지침", () => {
       "한 입력에 한 답. 대표 글이 여럿이면 한 말로 읽는다. 소식과 함께 오면 대표 말에 먼저 답하고 소식은 그 답 끝에 한 줄로.",
       // 대화 답 = 턴 끝 글, post 는 구조가 필요할 때만
       "대표에게 할 말은 턴 끝 글로 쓴다(서버가 대표에게 남긴다).",
-      "`post`나 `request`의 `reply`로 말했으면 턴 끝 글 없이 끝낸다.",
+      // 재실측 문제 11(엔진 담당과 맞춤): agy 는 글 없는 끝을 오류로 보고 모델을 다시 부른다. 할 말이 없으면 '네' 한 마디(서버가 찌꺼기로 버린다).
+      // 검토 뒤(talk-8): reply 로 답한 턴에 함께 온 소식은 턴 끝 글 한 줄(서버가 소식 답으로 남긴다).
+      "`post`나 `request`의 `reply`로 말했으면 턴 끝 글은 함께 온 소식 한 줄만, 없으면 '네' 한 마디로 끝낸다.",
       // 되묻기·choices
       "`choices`에 단추 2~3개(20자 안, 누르면 그 글이 대표 말로 온다.",
       "'알아서 살펴보게 할게요' 같은 맡기기 하나",
@@ -92,9 +116,30 @@ describe("C7 비서 지침", () => {
       "\"네, PM에게 맡겼어요. 끝나면 바로 알려 드릴게요.\"",
       "\"대표님께 … 남겼습니다\" 같은 혼잣말",
     ]) expect({ line, has: text.includes(line) }).toEqual({ line, has: true });
-    // 0.3.0 의 '턴 끝 글은 대표에게 가지 않는다'·'건마다 처리'는 없다.
+    // 0.3.0 의 '턴 끝 글은 대표에게 가지 않는다'·'건마다 처리'는 없다. 재실측 문제 11: '글 없이 끝낸다'도 없다(agy 빈 출력 오류).
+    expect(text).not.toContain("글 없이 끝낸다");
     expect(text).not.toContain("턴 끝의 글은 대표에게 가지 않는다");
     expect(text).not.toContain("건마다 처리한다");
+    // 재실측 문제 4: '같은 글에서 이미 분명히 시켰으면 묻지 않는다'(이거 배포해줘를 분명한 지시로 읽음)는 없다.
+    expect(text).not.toContain("이미 분명히 시켰으면 묻지 않는다");
+    // 재실측 문제 15: 비서가 커밋 번호·파일·px 를 근거로 대표에게 옮기게 하는 말과 예가 없다.
+    expect(text).not.toContain("숫자·파일·커밋");
+    expect(text).not.toContain("(커밋 abc1234)");
+    expect(text).not.toContain("숫자와 이름으로");
+    expect(text).not.toContain("선택지를 글로 되풀이하지 않는다");
+    // 검토 뒤(talk-2·talk-5): '어디에'를 묻지 않는 옛 배포 확인 예와 실측 문항을 닮은 예는 없다.
+    for (const old of ["라이브에 바로 반영하는 일이에요", "메인 제목 바꾼 걸", "라떼는 5000원", "진한 갈색", "소개 페이지 맨 아래", "메뉴판을 새로"]) expect({ old, has: text.includes(old) }).toEqual({ old, has: false });
+  });
+
+  test("검토 srv-5·talk-1: 소식 묶음 끝 안내(지침보다 뒤에 놓인다)가 지침의 소식 줄과 같은 뜻이다", () => {
+    const tail = formatDigest([{ text: "요청 #rq_x 「메인 제목」 끝 — PM: 「바꿨습니다(커밋 9be4fd4)」 #msg_y", wake: true }]).split("\n").at(-1)!;
+    expect(tail).toBe(DIGEST_TAIL);
+    // 지침: 끝난 일은 무엇이 바뀌었는지(쉬운 말), 결재는 안마다 내용 한 줄, PM 의 확인 요청은 꼭 전하고 묻기, 할 말이 없으면 '네'.
+    expect(text).toContain("끝난 일은 무엇이 바뀌었는지, 막힌 일은 까닭과 대표가 할 일, 결재는 무엇을 정하는지와 안마다 내용을 한 줄로.");
+    for (const line of ["끝난 일은 무엇이 바뀌었는지 쉬운 말로(커밋 번호·파일 이름 없이)", "막힌 일은 까닭과 대표가 할 일", "결재는 무엇을 정하는지와 안마다 내용 한 줄", "PM이 대표 확인을 구하면 꼭 전하고 물으세요.", "할 말이 없으면 '네' 한 마디로 끝내세요."]) {
+      expect({ line, has: tail.includes(line) }).toEqual({ line, has: true });
+    }
+    for (const old of ["결과와 근거", "글 없이 끝내세요"]) expect({ old, has: tail.includes(old) }).toEqual({ old, has: false });
   });
 
   test("도구 부르는 예: 여섯 도구를 모두 싣고, 줄마다 `<도구> <JSON>` 꼴로 읽힌다(Gemini 가 정의 파일을 읽지 않게)", () => {
@@ -103,8 +148,11 @@ describe("C7 비서 지침", () => {
     expect(new Set(examples.map((e) => e.tool))).toEqual(new Set(SECRETARY_TOOLS));
     const actions = examples.filter((e) => e.tool === "request").map((e) => e.args.action);
     expect(actions).toEqual(["create", "amend", "cancel"]);
-    const create = examples.find((e) => e.tool === "request" && e.args.action === "create")!;
-    expect(typeof create.args.reply).toBe("string");
+    // 재실측 문제 3: create 뿐 아니라 amend·cancel 예에도 reply 가 있다(덧붙임·취소에 비서 말이 없던 것).
+    for (const e of examples.filter((x) => x.tool === "request")) expect({ action: e.args.action, reply: typeof e.args.reply }).toEqual({ action: e.args.action, reply: "string" });
+    // 재실측 문제 15: 결재 카드 예는 안마다 내용을 한 줄에 싣는다.
+    const card = examples.find((e) => e.tool === "post" && typeof e.args.decision_id === "string")!;
+    expect(String(card.args.title)).toMatch(/1안.*2안/);
     expect(examples.some((e) => e.tool === "post" && Array.isArray(e.args.choices))).toBe(true);
     expect(examples.some((e) => e.tool === "rule" && e.args.kind === "decision" && typeof e.args.request_id === "string")).toBe(true);
     // 예의 빠른 답 단추는 20자 안, 2~3개.
@@ -148,14 +196,25 @@ describe("C7·T07·D5 PM 지침", () => {
     for (const line of [
       "`[비서 요청 덧붙임 #rq_…]`: 진행 중인 그 요청에 대표가 조건을 더하거나 바꿨다",
       "새로 시작하지 않는다. 그 요청을 맡은 직원에게 보충 지시(`team_assign`, 같은 `request_id`, `user_quote`에 덧붙인 대표 원문)로 반영한다.",
-      "`team_assign`(`urgent`, `user_quote`에 취소한 대표 원문, `request_id` 없이)으로 그만두게 한다. 취소는 하던 일을 끊으라는 말이라 `urgent`를 쓴다.",
+      "`team_assign`(`urgent`, `user_quote`에 취소한 대표 원문)으로 그만두게 한다. 취소는 하던 일을 끊으라는 말이라 `urgent`를 쓴다.",
+      // 재실측 문제 7(흐름 담당의 CLEANUP_PREFIX 와 맞춤): 취소한 요청에는 '정리:'로 시작하는 정리·되돌리기 지시만 같은 request_id 로 잇는다.
+      "멈추게 하거나 되돌리는 지시는 `text`를 '정리:'로 시작하고 같은 `request_id`를 넣는다(취소한 요청에는 정리 지시만 이어진다).",
       "취소된 일은 방법이나 때를 바꿔 다시 시작하지 않는다.",
       "여럿이면 지시마다 `team_assign`·`team_add`의 `request_id`에 그 요청 id(`rq_…`)를 넣는다.",
       "프로젝트 폴더를 함께 쓰는 직원(작업본 없음)에게 새 브랜치를 만들거나 체크아웃을 바꾸라고 시키지 않는다.",
       "맡긴 일 안의 커밋을 직원이 대표 결재 없이 알아서 한다. 커밋할지 묻는 결재를 올리게 하지 않는다. 배포·푸시·삭제·결제·외부 공개는 지금처럼 대표 결재를 받는다.",
       "`완료`의 `title`은 결과를 숫자·파일·커밋으로 한 줄에 적는다",
       "본문에는 결재·요청·대표 글 번호(d_…·rq_…·msg_…)와 브랜치 이름을 쓰지 않는다.",
+      // 재실측 문제 7: 취소는 다른 건보다 먼저, 취소된 요청엔 새 일 없음, 그 일의 커밋은 묻지 않고 git revert, 결재 없이 알림.
+      "다른 건과 함께 오면 취소부터 처리하고, 취소된 요청에는 새 일(덧붙임 반영 포함)을 맡기지 않는다.",
+      "이 일로 생긴 커밋은 대표에게 묻지 않고 되돌린다: 그 직원에게 같은 원문으로 `git revert`를 맡기고(멈추게 하는 지시에 함께), 되돌릴지 묻는 결재를 올리지 않는다.",
+      "되돌렸으면 \"되돌렸어요(기록에 남아 다시 살릴 수 있어요)\"라고 적는다.",
+      // 재실측 문제 6(검토 뒤 talk-10): 근거가 짧은 확인 답뿐이면 짐작하지 않고 `ask`로 확인한다(막힘 알림은 대표의 답이 PM 에게 돌아올 길이 없었다).
+      "대표 원문이 'ㅇㅇ'·'ㄱㄱ' 같은 짧은 확인 답뿐이라 무엇을 정했는지 드러나지 않으면 짐작해 맡기지 않는다. 그 확인을 `ask`(선택지 둘",
+      "비서가 대표에게 묻고 대표의 답을 결재 답으로 너에게 돌려준다.",
     ]) expect({ line, has: pm.includes(line) }).toEqual({ line, has: true });
+    // 재실측 문제 7: PM 지침의 정리 머리는 서버가 취소한 요청에 지시를 잇는 머리(CLEANUP_PREFIX)와 같다.
+    expect(pm).toContain(`'${CLEANUP_PREFIX}'로 시작하고 같은 \`request_id\`를 넣는다`);
     // 커밋은 '대신 답하지 않는' 질문 목록에서 빠졌다(D5). 푸시·삭제는 그대로.
     expect(pm).toContain("선택·승인·착수·제출·발송·푸시·삭제·비용에 관한 질문은");
     expect(pm).not.toContain("발송·커밋·푸시");
@@ -181,6 +240,10 @@ describe("D5·C5·T20 모드가 켜진 프로젝트의 팀장", () => {
       "되돌리거나 빼낸 결과물은 프로젝트 밖 임시 폴더로 옮기지 않는다.",
       "보고에는 어디에 남았고 어떻게 되살리는지 사실대로 적는다.",
       "`post` 제목·본문에 결재·요청·대표 글 번호(d_…·rq_…·msg_…)와 브랜치 이름을 쓰지 않는다.",
+      // 재실측 문제 16: 캡처·시안·인계 메모·브라우저 프로필은 커밋하지 않고 .iamceo/ 아래에.
+      "캡처·스크린샷·결재용 시안·인계 메모·브라우저 프로필 같은 작업 자료는 커밋하지 않는다. 작업 폴더 안 `.iamceo/` 아래",
+      // 재실측 문제 7(팀장 몫): 취소한 일의 커밋 되돌리기는 결재 없이 git revert.
+      "대표가 취소한 일의 커밋을 되돌리라는 PM 지시는 결재 없이 `git revert`로 한다(기록에 남아 되살릴 수 있다).",
     ]) {
       expect({ line, on: on.includes(line) }).toEqual({ line, on: true });
       expect({ line, off: off.includes(line) }).toEqual({ line, off: false });

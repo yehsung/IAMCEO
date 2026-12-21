@@ -104,7 +104,8 @@ describe("S8 비서 도구", () => {
     const result = await t.call(t.secretary, "post", { kind: "진행", title: "배포는 대표님 승인 뒤 진행됩니다", body: "카드가 올라오면 알려 드릴게요" });
     expect(result.isError).toBeUndefined();
     // 0.3.1(C3): 답은 이미 대표에게 갔다. 더 쓰지 말고 끝내라고 한다(꼬리 줄이기). 글은 그 턴 봉투의 대표 글에 답한 것으로 잇는다(replyTo).
-    expect(result.text).toBe("대표에게 전했어요. 더 할 일이 없으면 글 없이 바로 끝내세요");
+    // 재실측 문제 11: agy 는 글 없는 끝을 빈 출력 오류로 보고 모델을 다시 부른다. '네' 한 마디로 끝내게 한다(서버가 그 끝 글을 버린다).
+    expect(result.text).toBe("대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요");
     const message = t.store.listMessages(t.project.id).filter(m => m.memberId === t.secretary.id).at(-1)!;
     expect(message).toMatchObject({ memberId: t.secretary.id, who: "비서", kind: "진행", title: "배포는 대표님 승인 뒤 진행됩니다", replyTo: said.id });
     expect(message.channel).toBeUndefined();

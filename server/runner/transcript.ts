@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { hasExactMarker } from "./delivery-evidence.ts";
 
 export interface TranscriptTail {
   /** 마지막 사용자 입력 뒤 주 세션의 마지막 글. 없으면 빈 글. */
@@ -99,6 +100,82 @@ export function parseTranscriptTail(text: string): TranscriptTail {
   if (compaction) { tail.compactedAfterUsage = true; tail.contextTokens = compaction.postTokens; }
   if (phase === "idle") tail.idleCompaction = true;
   return tail;
+}
+
+/**
+ * 0.3.1(C3, 재실측 문제 1) 턴 끝 글 읽기의 결과. done: 이 턴(표지가 든 사용자 글)이 끝났다(text 는 마지막 모델 글, 도구 호출 뒤 글 없이 끝났으면 빈 글).
+ * pending: 아직 덜 쓰였다(이 턴의 입력을 못 찾았거나 끝 표시가 없다). none: 표지가 없다(더 기다리지 않는다).
+ */
+export interface ClaudeTurnFinal { state: "done" | "pending" | "none"; text: string }
+
+/** Claude 가 Esc 로 멈춘 턴에 남기는 사용자 줄(그 턴은 글 없이 끝났다). */
+const CLAUDE_INTERRUPTED = /^\[Request interrupted by user/;
+
+/**
+ * 0.3.1(C3): 표지(#iamceo_…)가 든 마지막 사용자 글 뒤(다음 봉투 앞까지), 주 세션의 마지막 모델 글. 한 응답이 블록마다 다른 줄로 나뉘어 message.id 로 잇는다(parseTranscriptTail 과 같다).
+ * 글 뒤에 도구 호출(tool_use)·도구 결과가 오면 그 글은 턴 끝 글이 아니다(도구 앞의 '확인해 볼게요' 같은 글). 끝났다는 근거는 턴 끝 줄(stop_hook_summary·turn_duration)이나
+ * 마지막 응답의 stop_reason(end_turn·stop_sequence·max_tokens)이다. API 오류 같은 가짜 응답(<synthetic>)은 글로 치지 않는다. Esc 로 멈춘 턴은 빈 글로 끝났다.
+ */
+export function parseClaudeTurnFinal(text: string, markers: readonly string[]): ClaudeTurnFinal {
+  const wanted = markers.filter(marker => typeof marker === "string" && marker.length > 0);
+  if (!wanted.length) return { state: "none", text: "" };
+  const entries: Record<string, any>[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try { const entry = JSON.parse(line); if (entry && typeof entry === "object" && !Array.isArray(entry)) entries.push(entry); } catch { /* 조각난 줄 */ }
+  }
+  const userTexts = (entry: Record<string, any>): string[] => {
+    if (entry.type !== "user" || entry.isSidechain || entry.isMeta) return [];
+    const content = entry.message?.content;
+    if (typeof content === "string") return [content];
+    return Array.isArray(content) ? content.filter((block: any) => block?.type === "text" && typeof block.text === "string").map((block: any) => block.text as string) : [];
+  };
+  const start = entries.findLastIndex(entry => userTexts(entry).some(body => wanted.some(marker => hasExactMarker(body, marker))));
+  if (start < 0) return { state: "pending", text: "" };
+  let answer: { id: string | null; texts: string[] } = { id: null, texts: [] };
+  let ended = false;
+  for (const entry of entries.slice(start + 1)) {
+    if (entry.isSidechain) continue;
+    if (entry.type === "system" && (entry.subtype === "stop_hook_summary" || entry.subtype === "turn_duration")) { ended = true; continue; }
+    if (entry.type === "user") {
+      const texts = userTexts(entry);
+      if (texts.some(body => CLAUDE_INTERRUPTED.test(body.trim()))) return { state: "done", text: "" };
+      // 다른 봉투(묶음 표지가 든 글)는 다음 턴이다.
+      if (texts.some(body => body.includes("#iamceo_b_"))) break;
+      const content = entry.message?.content;
+      // 도구 결과·새 입력(턴 도중 넣은 글)이 오면 앞의 글은 끝 글이 아니다.
+      if (texts.length || (Array.isArray(content) && content.some((block: any) => block?.type === "tool_result"))) { answer = { id: null, texts: [] }; ended = false; }
+      continue;
+    }
+    if (entry.type !== "assistant") continue;
+    const message = entry.message;
+    if (!message || typeof message !== "object") continue;
+    ended = false;
+    if (message.model === "<synthetic>" || entry.isApiErrorMessage === true) { answer = { id: null, texts: [] }; continue; }
+    const id = typeof message.id === "string" ? message.id : null;
+    for (const block of Array.isArray(message.content) ? message.content : []) {
+      if (block?.type === "tool_use") answer = { id: null, texts: [] };
+      else if (block?.type === "text" && typeof block.text === "string" && block.text) {
+        if (id === null || answer.id !== id) answer = { id, texts: [] };
+        answer.texts.push(block.text);
+      }
+    }
+    if (["end_turn", "stop_sequence", "max_tokens"].includes(message.stop_reason)) ended = true;
+  }
+  return ended ? { state: "done", text: answer.texts.join("\n") } : { state: "pending", text: "" };
+}
+
+/** 0.3.1(C3): 세션 기록 꼬리(1 MiB)에서 이 턴의 끝 글(parseClaudeTurnFinal). 파일을 못 읽으면 none. */
+export function readClaudeTurnFinal(path: string, markers: readonly string[], maxBytes = DEFAULT_TAIL_BYTES): ClaudeTurnFinal {
+  let fd: number;
+  try { fd = openSync(path, "r"); } catch { return { state: "none", text: "" }; }
+  try {
+    const size = statSync(path).size;
+    const length = Math.min(size, maxBytes);
+    const buffer = Buffer.alloc(length);
+    readSync(fd, buffer, 0, length, size - length);
+    return parseClaudeTurnFinal(buffer.toString("utf8"), markers);
+  } catch { return { state: "none", text: "" }; } finally { closeSync(fd); }
 }
 
 /** 파일이 없거나 못 읽으면 null. 세션 파일은 수백 MB 일 수 있어 꼬리만 읽는다. */

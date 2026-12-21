@@ -560,5 +560,7 @@ enum ServerErrorText {
         "decision_reanswer_expired": (ko: "답한 지 하루가 지나 바꿀 수 없습니다. 비서에게 새로 말해 주세요", en: "It's been more than a day since it was answered, so it can't be changed. Tell the assistant instead"),
         "rule_request_kind": (ko: "요청에는 이번 일의 결정만 묶을 수 있습니다", en: "Only a decision for this piece of work can be tied to a request"),
         "request_source_used": (ko: "이미 다른 요청에 넘긴 대표 글입니다", en: "That message was already passed on as another request"),
+        "request_amend_pending": (ko: "덧붙인 조건이 기다려요. 반영한 뒤 완료로 알리세요", en: "An added condition is still waiting. Apply it, then report completion"),
+        "secretary_post_monologue": (ko: "대표에게 하는 말이 아니라 한 일을 보고하는 꼴입니다. 대표에게 할 말을 해요체로 다시 쓰세요", en: "That reads as a report of what you did, not something said to the owner. Rewrite it as what you'd say to them"),
     ]
 }

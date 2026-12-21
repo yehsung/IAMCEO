@@ -14,7 +14,7 @@
 // UNVERIFIED-INTERACTIVE: 그 줄이 OSC done 보고보다 먼저 쓰이는지(같은 inode 로 곧바로 덧붙는지)는 따로 재지 않았다(압축 끝은 쉬는 중 + CHECKPOINT 를 함께 본다).
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
-import { providerLogPath } from "./delivery-evidence.ts";
+import { hasExactMarker, providerLogPath } from "./delivery-evidence.ts";
 
 export const GEMINI_CHECKPOINT_HEAD = "# Resuming from a compaction";
 const CONVERSATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
@@ -88,6 +88,38 @@ export function geminiPromptTokens(geminiHome: string, conversationId: string): 
     return { tokens: input + (cached ?? 0), model: typeof entry.model === "string" && entry.model.length <= 200 ? entry.model : null, at: typeof entry.created_at === "string" ? entry.created_at : null };
   }
   return null;
+}
+
+/**
+ * 0.3.1(C3, 재실측 문제 1) 턴 끝 글 읽기의 결과. done: 이 턴의 입력 뒤 모델이 마지막 응답을 마쳤다(text 는 그 응답의 글, 도구 호출로 끝났거나 글이 없으면 빈 글).
+ * pending: 아직 덜 쓰였다(이 턴의 입력을 아직 못 찾았거나, 입력·도구 결과·오류 뒤에 모델 응답이 없다). none: 기록을 읽지 못한다·표지가 없다(더 기다리지 않는다).
+ */
+export interface GeminiTurnFinal { state: "done" | "pending" | "none"; text: string }
+
+/**
+ * 0.3.1(C3): 이 턴(전달 묶음 표지가 든 마지막 USER_INPUT) 뒤 모델의 마지막 응답 글. 실측(agy 1.6.1, 12-21 sec031b): 한 턴은 USER_INPUT → MODEL PLANNER_RESPONSE
+ * (content = 글, tool_calls = 도구) → MODEL GENERIC(도구 결과) → … 이고, 글로 끝낸 턴의 마지막 PLANNER_RESPONSE 에는 tool_calls 가 없다. 빈 출력은
+ * SYSTEM ERROR_MESSAGE('model output must contain either output text or tool calls') 뒤 다시 부른 PLANNER_RESPONSE('​' 등)로 남는다.
+ * SYSTEM_MESSAGE·CHECKPOINT 는 건너뛴다. 다음 봉투(묶음 표지가 든 USER_INPUT) 앞까지가 이 턴이다. 표지 없는 입력(사람이 친 글)이 끼면 그 뒤의 마지막 응답이다.
+ */
+export function geminiTurnFinalText(geminiHome: string, conversationId: string, markers: readonly string[]): GeminiTurnFinal {
+  const wanted = markers.filter(marker => typeof marker === "string" && marker.length > 0);
+  if (!wanted.length) return { state: "none", text: "" };
+  const entries = tailEntries(geminiHome, conversationId);
+  if (!entries) return { state: "none", text: "" };
+  const start = entries.findLastIndex(entry => entry.type === "USER_INPUT" && typeof entry.content === "string" && wanted.some(marker => hasExactMarker(entry.content as string, marker)));
+  if (start < 0) return { state: "pending", text: "" };
+  let final: Record<string, unknown> | null = null;
+  let after = false; // 마지막 응답 뒤에 도구 결과·입력·오류가 이어졌다(그 뒤 응답이 아직 없다)
+  for (const entry of entries.slice(start + 1)) {
+    // 다른 봉투(묶음 표지가 든 입력)는 다음 턴이다. 표지 없는 입력(사람이 친 글)은 이 턴에 이어진다.
+    if (entry.type === "USER_INPUT" && typeof entry.content === "string" && entry.content.includes("#iamceo_b_")) break;
+    if (entry.type === "PLANNER_RESPONSE" && entry.source === "MODEL") { final = entry; after = false; continue; }
+    if (entry.source === "MODEL" || entry.type === "USER_INPUT" || entry.type === "ERROR_MESSAGE") after = true;
+  }
+  if (!final || after) return { state: "pending", text: "" };
+  if (Array.isArray(final.tool_calls) && final.tool_calls.length) return { state: "pending", text: "" };
+  return { state: "done", text: typeof final.content === "string" ? final.content : "" };
 }
 
 /** 이 대화에 모델의 답(source MODEL)이 하나라도 있는가(끝부분 1 MiB 안). 기록을 읽지 못하면 null. 답이 없는 대화에 맨 /compact 를 넣지 않는다. */

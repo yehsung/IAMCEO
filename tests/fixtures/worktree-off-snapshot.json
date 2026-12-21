@@ -358,7 +358,7 @@
     "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
     "geminiHook": null
    },
-   "rules": "sha256:d670e3a992939458:13656",
+   "rules": "sha256:e970ff07290ad407:14105",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -451,7 +451,7 @@
     "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
     "geminiHook": null
    },
-   "rules": "sha256:083bc46dda7aa293:9232",
+   "rules": "sha256:028b4e4bb90e853d:9428",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -508,7 +508,7 @@
     "settings": null,
     "geminiHook": "{\"v\":1,\"cwd\":\"<WORK_B>\",\"injectDir\":\"<HOME>/run/<b-secretary>.gemini/agy/<b-secretary>\",\"injectDeny\":\"작업 폴더는 <WORK_B> 입니다. <HOME>/run/<b-secretary>.gemini/agy/<b-secretary> 는 IAMCEO 가 이 세션에 넣은 설정 폴더라 여기에 파일을 만들거나 고치지 않습니다. 같은 파일을 <WORK_B> 아래 경로로 다시 쓰세요.\",\"permission\":null,\"tier\":null}\n"
    },
-   "rules": "sha256:2d02bc67377088cf:4725",
+   "rules": "sha256:bdcab433eb19f3e5:4855",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -516,9 +516,9 @@
     "staffEffort": null
    },
    "tools": [
-    "post:aee201d50b684a15",
+    "post:8ee25badaff39422",
     "board:3e657d95cfe7360c",
-    "request:46b6d3fca67f88c7",
+    "request:c010570d5ec3afca",
     "requests:31a76eac475144f4",
     "rule:0fe70a079c405a8c",
     "decision_answer:125401c9f9623696"

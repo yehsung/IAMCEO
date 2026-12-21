@@ -101,6 +101,43 @@ export function stripInternalIds(text: string): { text: string; removed: number 
   return { text: out, removed };
 }
 
+/** 0.3.1(재실측 문제 15): 자료 id(INTERNAL_ID 의 f_ 꼴). */
+const FILE_ID = /(?<![A-Za-z0-9_/])#?f_(?=[a-z]*[A-Z0-9])[A-Za-z0-9]{12}(?![A-Za-z0-9_])/g;
+
+/**
+ * 0.3.1(재실측 문제 15): 대표가 보는 글의 자료 id(f_…)를 그 자료 이름 「…」으로 바꾼다(titleOf 가 이름을 주는 것만). 백틱 코드·URL 안은 그대로다.
+ * 바꾼 것이 없으면 글 그대로다. 나머지 내부 번호 지우기는 부르는 쪽이 stripInternalIds 로 한다.
+ */
+export function labelFileIds(text: string, titleOf: (id: string) => string | null): string {
+  if (!text.includes("f_")) return text;
+  const kept: string[] = [];
+  const masked = text.replace(/[\uE000\uE001]/g, "").replace(PROTECTED, span => { kept.push(span); return `\uE000${kept.length - 1}\uE001`; });
+  let changed = false;
+  const out = masked.replace(FILE_ID, whole => {
+    const title = titleOf(whole.replace(/^#/, ""));
+    if (!title) return whole;
+    changed = true;
+    return `「${title.replace(/[「」\n]/g, " ").trim()}」`;
+  });
+  return changed ? out.replace(MASK, (_whole, index: string) => kept[Number(index)] ?? "") : text;
+}
+
+/**
+ * 0.3.1(재실측 문제 19): 쉬는 팀원의 '마지막 일'(Member.now: '사이트 버튼 색을 초록으로 바꾸는 중')을 끝난 꼴로('…바꾸는 일'). 진행형 끝('-는 중'·'-고 있어요'·
+ * '명사 중')만 고친다. 진행형이 아니면(이미 '멈췄습니다' 같은 끝난 말) null. 판 요약이 '마지막 일 「…」 끝남'으로 싣는다(비서가 끝난 일을 '하는 중'으로 읽지 않게).
+ */
+export function finishedWork(text: string): string | null {
+  const t = text.trim().replace(/[.。…]+$/, "").trim();
+  const tail = "(?:이에요|이예요|입니다|이다|임|이야)?";
+  const progressive = new RegExp(`는\\s*중${tail}$`);
+  if (progressive.test(t)) return t.replace(progressive, "는 일");
+  const ongoing = /고\s*있(?:어요|습니다|다|음|어)$/;
+  if (ongoing.test(t)) return t.replace(ongoing, "는 일");
+  const noun = new RegExp(`([가-힣A-Za-z0-9])\\s*중${tail}$`);
+  if (noun.test(t)) return t.replace(noun, "$1");
+  return null;
+}
+
 /** 서버가 총괄에게 '대표에게 이대로 알리세요'라고 쓰던 자리에서 PM 에게 쓰는 말(S6). */
 export const PM_TELL_OWNER = "대표에게 직접 말하지 말고, 대표가 알아야 할 것은 owner_notify 로 남기세요.";
 
@@ -121,8 +158,19 @@ export function pmNotifySupplementHead(runId: string): string {
 /** PM 보고 보완 글이 잇는 앞 실행 id. */
 export const PM_NOTIFY_SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의 결과를 owner_notify로/;
 
-/** 보고 보완 글(예전 머리와 PM 머리 모두)이 잇는 앞 실행 id. */
-export const REPORT_SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의 결과(?:만 post로|를 owner_notify로)/;
+/**
+ * 검토 뒤(talk-4): 비서(모드 켜짐)에게 보내는 보고 보완 글. 예전 글('결과만 post로 … 완료·막힘 또는 질문/위임 대기 상태를 명시하세요')을 따라
+ * 비서가 대표 칸에 '완료: 인사에 답하고 … 여쭤보았어요' 같은 보고꼴 글을 남겼다. 대표에게 할 말을 대화로 쓰게 한다.
+ * 턴 끝 글을 실행기가 읽는 CLI(Gemini·Claude)는 턴 끝 글로, 읽지 못하는 CLI(Codex: 끝 글이 늘 빈 글)는 post 로 쓰게 한다.
+ * '보고 보완: 실행 <run>의 결과' 까지는 같아 보완 턴의 말이 원 실행으로 이어진다(REPORT_SUPPLEMENT_SOURCE).
+ */
+export function secretarySupplementText(runId: string, finalTextRead: boolean): string {
+  const how = finalTextRead ? "턴 끝 글 한두 문장(해요체)" : "`post`(kind 진행) 한두 문장(해요체)";
+  return `보고 보완: 실행 ${runId}의 결과를 대표에게 말해 주세요. 대표 글에 아직 답이 남지 않았어요. 대표에게 할 말을 ${how}으로 쓰세요. '완료:' 같은 보고 꼴이나 '…라고 안내했어요' 같은 혼잣말로 쓰지 말고, 한 일을 다시 하지 마세요.`;
+}
+
+/** 보고 보완 글(예전 머리·PM 머리·비서 머리)이 잇는 앞 실행 id. */
+export const REPORT_SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\S+)의 결과(?:만 post로|를 owner_notify로|를 대표에게)/;
 
 /**
  * 비서 모드를 켜거나 껐을 때 이미 깨어 있는 팀장에게 다음 봉투와 함께 싣는 안내(깨우지 않는 시스템 글, project-rules.ts takeRuleNotice).

@@ -265,8 +265,9 @@ describe("C2 request amend", () => {
     await endUntil(t, t.pm.id, () => t.runner.isBusy(t.pm.id) && textsTo(t, t.pm.id).at(-1)!.includes(`[비서 요청 덧붙임 #${request.id}]`), "PM 이 덧붙임을 받음");
     await t.orch.assign(t.project.id, worker.handle, { text: "라떼 가격 5000원 반영" }, t.store.requireMember(t.pm.id));
     expect(t.orch.ownerRequest(t.project.id, request.id).links).toHaveLength(2);
-    // 끝난 요청에는 덧붙이지 않는다(새 요청으로).
+    // 끝난 지 오래된(재실측 문제 5: 10분 넘은) 요청에는 덧붙이지 않는다(새 요청으로). 10분 안이면 다시 연다(tests/v031-flow-fixes.test.ts).
     await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "메뉴 페이지 끝", requestId: request.id });
+    t.db.query("UPDATE owner_requests SET closed_at = ? WHERE id = ?").run(new Date(Date.now() - 11 * 60_000).toISOString(), request.id);
     const late = await say(t, "아 모카도 넣어 줘");
     const closed = await tool(t, t.secretary, "request", { action: "amend", request_id: request.id, source_message_ids: [late.id] });
     expect(closed).toMatchObject({ isError: true, text: expect.stringContaining("새 요청(create)") });
@@ -350,7 +351,8 @@ describe("C3 판 요약", () => {
     t.orch.setProjectNow(t.project.id, "결제 붙이는 중");
     const now = Date.now();
     const digest = boardDigest(t.store, t.secretary, now);
-    expect(digest.text.split("\n")[0]).toMatch(new RegExp(`^\\[판 요약 · 서버가 붙임, 대표 말 아님\\] \\d\\d:\\d\\d 기준$`));
+    // 검토 뒤(talk-12): 날짜·요일까지('12-21(월) 14:00 기준').
+    expect(digest.text.split("\n")[0]).toMatch(new RegExp(`^\\[판 요약 · 서버가 붙임, 대표 말 아님\\] \\d\\d-\\d\\d\\([일월화수목금토]\\) \\d\\d:\\d\\d 기준$`));
     expect(digest.text).toContain(`- ${decision.id} 「환불 정책」 · 물은 이 결제 연동 · 선택지 a 「전액 환불」(추천: 가장 단순) / b 「메모에 적은 대로」 · 메모가 필요한 선택지 b · 내용 「카드 결제만 먼저 환불할지 정합니다」`);
     expect(digest.text).toContain(`- ${open} 「로그인 오류 고치기」 · 막힘 · 1시간 0분째 · 막힌 까닭 「키가 없음」`);
     expect(digest.text).toContain(`- ${done} 「README 한 줄」`);
@@ -434,7 +436,7 @@ describe("C3 대화 답 = 턴 끝 글", () => {
   test("post 로 답한 턴의 끝 글은 버린다. request(reply 없음) 뒤 끝 글이 답이면 '넘겼습니다' 글 없이 그 답이 요청의 답 글", async () => {
     const t = await secretaryOn();
     await say(t, "안녕");
-    expect((await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요" })).text).toBe("대표에게 전했어요. 더 할 일이 없으면 글 없이 바로 끝내세요");
+    expect((await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요" })).text).toBe("대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요");
     const count = secretaryMessages(t).length;
     endWith(t, t.secretary.id, "대표에게 인사했습니다");
     await Bun.sleep(60);
@@ -454,7 +456,7 @@ describe("C3 대화 답 = 턴 끝 글", () => {
     const t = await secretaryOn();
     const said = await say(t, "로고 색 바꿔 주세요 #rq_bogus1234567");
     const result = await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id], note: "로고 색", reply: "네, PM에게 맡겼어요. (요청 #rq_abcdefgh1234)" });
-    expect(result.text).toMatch(/\. 대표에게 전했어요\. 더 할 일이 없으면 글 없이 바로 끝내세요\. 결과는 \[소식\]으로 옵니다$/);
+    expect(result.text).toMatch(/\. 대표에게 전했어요\. 할 말이 없으면 '네' 한 마디로 끝내세요\. 결과는 \[소식\]으로 옵니다$/);
     const id = /^요청 #(rq_\S+) 를/.exec(result.text)![1]!;
     const reply = secretaryMessages(t).at(-1)!;
     expect(reply).toMatchObject({ kind: "답변", body: "네, PM에게 맡겼어요.", replyTo: said.id });
@@ -531,6 +533,26 @@ describe("검토 engine-7·engine-9·flows-6: 결재 카드·소식 post 와 대
     await until(() => secretaryMessages(t).some(m => m.body === "가격표도 PM에게 맡겼어요."), "끝 글 답");
     expect(t.orch.ownerRequest(t.project.id, other).replyMessageId).toBe(secretaryMessages(t).find(m => m.body === "가격표도 PM에게 맡겼어요.")!.id);
   }, SLOW);
+
+  test("검토 srv-2: 결재 카드 post 뒤(대표 글엔 아직 답 전) 새 대표 글이 와도 기본 tailCutMs(1초)에 끊지 않고 턴 끝 답을 남긴다", async () => {
+    // 기본 tailCutMs·tailModelMs 그대로(engine-7 시험은 tailCutMs 0 이라 이 경우를 보지 않는다).
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0 } } });
+    const worker = await withWorker(t);
+    let decisionId = "";
+    const asked = await newsWithOwner(t, "지금 어때요?", () => {
+      void t.orch.registerAsk(t.store.requireMember(worker.id), { title: "로고 색", options: [{ k: "a", label: "초록" }, { k: "b", label: "파랑" }], rec: "a" }).then(r => { decisionId = r.decision.id; });
+    });
+    await until(() => !!decisionId, "결재");
+    await tool(t, t.secretary, "post", { kind: "알림", title: "로고 색을 정해 주셔야 해요", decision_id: decisionId });
+    const more = await t.orch.sendUserMessage(t.project.id, { text: "아 그리고 결제 화면은?" });
+    await Bun.sleep(1_600);
+    expect(t.runner.isBusy(t.secretary.id)).toBe(true);
+    expect(activity(t, t.secretary.id).some(x => x.includes("이미 답한 턴의 꼬리를 멈추고"))).toBe(false);
+    endWith(t, t.secretary.id, "PM이 결제 화면을 고치는 중이에요.");
+    await until(() => secretaryMessages(t).some(m => m.body === "PM이 결제 화면을 고치는 중이에요."), "끝 글 답");
+    expect(secretaryMessages(t).find(m => m.body === "PM이 결제 화면을 고치는 중이에요.")).toMatchObject({ kind: "답변", replyTo: asked.id });
+    await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${more.id}`)), "다음 대표 글은 턴 뒤에 들어감");
+  }, SLOW);
 });
 
 describe("C3 post 뒤 꼬리 끊기", () => {
@@ -543,10 +565,10 @@ describe("C3 post 뒤 꼬리 끊기", () => {
     expect(activity(t, t.secretary.id).some(x => x.includes("이미 답한 턴의 꼬리를 멈추고"))).toBe(true);
   }, SLOW);
 
-  test("검토 engine-1: 모델 호출 신호가 없으면(훅 기록 없음·Claude) 마지막 도구 뒤 tailModelMs 까지는 끊지 않는다(다음 도구를 준비하는 왕복)", async () => {
+  test("검토 engine-1: request.reply 로 답했고 모델 호출 신호가 없으면(훅 기록 없음·Claude) 마지막 도구 뒤 tailModelMs 까지는 끊지 않는다(다음 도구를 준비하는 왕복)", async () => {
     const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 100, tailModelMs: 900 } } });
-    await say(t, "안녕하세요");
-    await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요. 무엇을 도와드릴까요?" });
+    const said = await say(t, "README 맨 아래에 한 줄 추가해 주세요");
+    await tool(t, t.secretary, "request", { action: "create", source_message_ids: [said.id], note: "README 한 줄", reply: "네, PM에게 맡겼어요." });
     const next = await t.orch.sendUserMessage(t.project.id, { text: "진행 상황 알려 줘" });
     await Bun.sleep(400);
     expect(textsTo(t, t.secretary.id).some(x => x.includes(`#${next.id}`))).toBe(false);
@@ -575,8 +597,23 @@ describe("C3 post 뒤 꼬리 끊기", () => {
     await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${more.id}`)), "끊고 넣음", 3_000);
   }, SLOW);
 
+  test("재실측 문제 11: post 로 답한 턴은 새 모델 호출이 시작됐어도 모델 왕복 창 없이 tailCutMs 에 끊는다(agy 는 post 0.05초 뒤 다음 호출을 시작한다)", async () => {
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 100, tailModelMs: 5_000, geminiHookPollMs: 20 } } });
+    await say(t, "안녕하세요");
+    preInvocation(t, 0);
+    await Bun.sleep(40);
+    await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요. 무엇을 도와드릴까요?" });
+    preInvocation(t, 1);
+    const startedAt = Date.now();
+    const next = await t.orch.sendUserMessage(t.project.id, { text: "진행 상황 알려 줘" });
+    await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${next.id}`)), "창 없이 끊고 넣음", 3_000);
+    expect(Date.now() - startedAt).toBeLessThan(2_500);
+    expect(activity(t, t.secretary.id).some(x => x.includes("이미 답한 턴의 꼬리를 멈추고"))).toBe(true);
+  }, SLOW);
+
   test("아직 답하지 않은 턴은 끊지 않는다", async () => {
-    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 100, restartNewsTurn: false } } });
+    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0, tailCutMs: 100, restartNewsTurn: false, restartOwnerTurn: false } } });
+    // 재실측 문제 8: 대답 전 대표 글 턴 다시 묶기(restartOwnerTurn)는 따로 시험한다(tests/v031-engine2.test.ts). 여기서는 꼬리 끊기만 본다.
     await say(t, "README 내용 알려 줘");
     const next = await t.orch.sendUserMessage(t.project.id, { text: "그리고 하나 더" });
     await Bun.sleep(400);

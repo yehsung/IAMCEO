@@ -92,7 +92,8 @@ function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnabled?: b
   runner.store = store;
   store.patchSettings({ backend: "core" });
   // 0.3.1(C2): 비서가 받는 대표 글 모으기(1.8초)는 이 틀에서 끈다(모으기는 tests/v031-secretary-conversation.test.ts 가 본다).
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, secretaryChat: { gatherMs: 0 }, ...opts.timings } });
+  // 재실측 문제 14: 띄울 때의 준비 턴(운영 기본 켬)도 끈다(준비 턴은 tests/v031-engine2.test.ts 가 본다).
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, secretaryChat: { gatherMs: 0, prepTurn: false }, ...opts.timings } });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시범 웹", cwd: work, runnerEnabled: opts.runnerEnabled ?? true });
   const call = (member: Member, name: string, args: Record<string, unknown>) => handleAgentTool(orch, store.requireMember(member.id), name, args);

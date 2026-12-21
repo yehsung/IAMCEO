@@ -76,7 +76,7 @@ import { deliveryNoteCode } from "./hold-codes.ts";
 import type { MemberTools, MemberToolsReq, MessageReply, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
-import { formatSystem, OWNER_QUOTE_LABELS } from "./delivery-text.ts";
+import { formatSystem, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
 import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
 import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
 import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
@@ -85,6 +85,11 @@ import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
 export interface SecretaryReplyActivity { doing?: SecretaryDoing | null; slow?: boolean }
 /** 0.3.1(R1): 아직 끝나지 않은 실행 단계(reply-state.ts 의 OPEN 과 같다). */
 const OPEN_RUN: ReadonlySet<ExecutionJournal["phase"]> = new Set(["starting", "received", "running", "unknown"]);
+/**
+ * 0.3.1(재실측 문제 3): 새로 쓰지 않는 서버 글 코드. 비서 턴의 넘김 확인 글은 더 이상 '(앞 일 끝나면 시작)'을 붙이지 않지만, 0.3.0·0.3.1 앞 판 서버가 남긴
+ * 그 글을 앱이 자기 화면 언어로 다시 그릴 수 있게 문구 표(shared/server-text.ts)에 남겨 둔다.
+ */
+export const RETIRED_TEXT_CODES = ["chat.request_handed_queued"] as const;
 
 // Z(0.2.6): 답 상태가 '이 실행을 잇는 서버 글'을 가려내는 규칙.
 /** 끊긴 턴을 잇는 서버 글(사용 한도·인터넷이 풀림, 재시작 뒤 다시 엶). api-outage.ts 가 이 모듈을 불러오므로 모듈을 읽을 때가 아니라 부를 때 본다. */
@@ -109,7 +114,7 @@ import { mustRender, textLang, textRef, type ServerTextRef, type TextLang } from
 import { activityTextFields, decisionTextFields, lastErrorCodeField, messageTextFields, readDecisionTexts, relocalizeDecisionTexts, renderDecisionText, renderOptions, storedDecisionTexts, storedText, type DecisionTextRefs } from "./text-refs.ts";
 // 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
 import { noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
-import { ownerName, pmLabelRef } from "./secretary.ts";
+import { ownerName, pmLabelRef, stripInternalIds } from "./secretary.ts";
 
 /**
  * status 가 그대로 HTTP 응답 코드가 되는 오류. 응답 몸은 `{ error: message, code, reason? }`.
@@ -1562,7 +1567,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         const delivery = this.getDelivery(id);
         if (delivery?.kind !== "system" || delivery.projectId !== run.projectId || delivery.memberId !== run.memberId) continue;
         // 0.3.0: 비서 모드 PM 의 보완 머리('…의 결과를 owner_notify로', server/secretary.ts)도 같은 앞 실행으로 잇는다.
-        const sourceId = /^\[시스템\] 보고 보완: 실행 (\S+)의 결과(?:만 post로|를 owner_notify로)/.exec(delivery.text)?.[1];
+        // 검토 뒤(talk-4): 비서의 보완 머리('…의 결과를 대표에게', server/secretary.ts secretarySupplementText)도.
+        const sourceId = /^\[시스템\] 보고 보완: 실행 (\S+)의 결과(?:만 post로|를 owner_notify로|를 대표에게)/.exec(delivery.text)?.[1];
         const source = sourceId ? this.getExecutionJournal(sourceId) : null;
         if (source && source.projectId === run.projectId && source.memberId === run.memberId && source.createdAt <= current.createdAt) pending.push(source);
       }
@@ -4910,9 +4916,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       return;
     }
     const target = this.requireMember(delivery.memberId);
-    const first = delivery.text.split("\n").find(line => line.startsWith("할 일: "))?.slice(5) ?? "";
-    const summary = Array.from(cleanText(first).replace(/\s+/g, " ").trim()).slice(0, 60).join("");
-    assignments.push({ deliveryId: delivery.id, memberId: target.id, name: target.name, summary, queued });
+    // 0.3.1(문제 3): 비서가 PM 에게 넣은 요청·덧붙임·취소(kind request, 모드 켜진 프로젝트에만 있다)는 '할 일:' 줄(PM 에게 주는 지시문, #rq_ 가 든다)이 아니라
+    // 머리의 요청 요약으로 적고, 덧붙임·취소인지 함께 적는다(대표 칸의 확인 글이 종류에 맞는 문구가 된다). 내부 번호는 지운다.
+    const handed = delivery.kind === "request" ? REQUEST_ACK_HEAD.exec(delivery.text.split("\n")[0] ?? "") : null;
+    const first = handed ? handed[4]! : delivery.text.split("\n").find(line => line.startsWith("할 일: "))?.slice(5) ?? "";
+    const whole = Array.from(cleanText(first).replace(/\s+/g, " ").trim());
+    const clipped = whole.slice(0, 60).join("");
+    // 검토 뒤(talk-9): 비서 턴의 요청 요약은 잘렸으면 '…'를 붙인다(모드 꺼진 프로젝트의 총괄 배정 확인은 0.3.0 글자 그대로).
+    const summary = handed ? `${stripInternalIds(clipped).text.trim()}${whole.length > 60 ? "…" : ""}` : clipped;
+    const variant = handed?.[1] ? "amend" as const : handed?.[3] ? "cancel" as const : undefined;
+    assignments.push({ deliveryId: delivery.id, memberId: target.id, name: target.name, summary, queued, ...(variant ? { variant } : {}) });
     this.run("UPDATE delegation_ack_turns SET assignments = ? WHERE run_id = ?", JSON.stringify(assignments), turn.run_id);
   }
 
@@ -4934,7 +4947,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         this.run("UPDATE delegation_ack_turns SET ended = 1 WHERE run_id = ?", turn.run_id);
         const sources: string[] = JSON.parse(turn.source_ids);
         if (!sources.length) continue;
-        const assignments: { deliveryId: string; memberId: string; name: string; summary: string; queued: boolean }[] = JSON.parse(turn.assignments);
+        const assignments: { deliveryId: string; memberId: string; name: string; summary: string; queued: boolean; variant?: "amend" | "cancel" }[] = JSON.parse(turn.assignments);
         const owner = this.requireMember(memberId);
         // 0.3.0: 비서가 그 턴에 대표에게 글을 남겼으면(post) 넘긴 사실을 이미 말한 것이다. 시스템 글을 겹쳐 남기지 않는다(받은 기록만 남긴다).
         const spoke = owner.kind === "secretary" && turn.posted === 1;
@@ -4952,7 +4965,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           const live = this.secretaryModeOn(owner.projectId);
           const target = live ? this.getMember(assignment.memberId) : null;
           const name = target ? ownerName(this, target) : assignment.name;
-          const code = owner.kind === "secretary" ? (assignment.queued ? "chat.request_handed_queued" : "chat.request_handed")
+          // 0.3.1(문제 3): 비서 턴의 확인 글은 PM 이 바쁜지('앞 일 끝나면 시작')를 싣지 않고, 덧붙임·취소는 전용 문구다(대표 칸에 PM 지시문이 잘려 보이던 것).
+          const code = owner.kind === "secretary" ? (assignment.variant === "amend" ? "chat.request_amend_handed" : assignment.variant === "cancel" ? "chat.request_cancel_handed" : "chat.request_handed")
             : live && owner.kind === "conductor" ? (assignment.queued ? "chat.pm_assigned_queued" : "chat.pm_assigned")
             : assignment.queued ? "chat.assigned_queued" : "chat.assigned";
           const ack = this.createMessage({ id: `msg_delegation_ack_${key}`, projectId: owner.projectId, about: memberId,

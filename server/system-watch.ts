@@ -6,6 +6,7 @@
 // 알리는 길: 본사(없으면 첫 프로젝트)에 '대표 할 일'을 하나 연다. 할 일은 이미 iPhone 알림(todo_created)과 앱의 할 일 목록으로 가므로
 // 앱·알림 중계를 바꾸지 않는다. 같은 일로는 할 일을 하나만 열고(서버를 다시 켜도), 나아지면 스스로 닫는다. Mac 알림도 한 번 띄운다.
 // 판정·전달은 바꾸지 않는다. 읽기만 하고 알리기만 한다.
+import type { Todo } from "../shared/types.ts";
 import type { Store } from "./store.ts";
 import type { DiskFacts } from "./doctor.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
@@ -110,13 +111,23 @@ export class SystemWatch {
     state.engine = null; state.engineClearSince = null;
   }
 
+  /** 할 일을 적지 못한 채 Mac 알림만 낸 글의 코드. */
+  private unsaved: string | null = null;
   /** 본사(없으면 첫 프로젝트)에 대표 할 일을 열고 Mac 에도 한 번 알린다. 연 할 일 ID. */
   private open(title: ServerTextRef, detail: ServerTextRef, extra: ServerTextRef | null = null): string | null {
     const { store } = this.options;
     const project = store.listProjects()[0];
     if (!project) return null;
-    const todo = store.createTodo({ projectId: project.id, who: "시스템", title: store.renderText(title), detail: extra ? `${store.renderText(detail)}\n${store.renderText(extra)}` : store.renderText(detail) });
-    try { this.options.notify(`IAMCEO · ${todo.title}`.slice(0, 60), todo.detail.slice(0, 200)); } catch { /* Mac 알림은 덤이다 */ }
+    const notify = (head: string, body: string): void => { try { this.options.notify(`IAMCEO · ${head}`.slice(0, 60), body.slice(0, 200)); } catch { /* Mac 알림은 덤이다 */ } };
+    let todo: Todo;
+    try { todo = store.createTodo({ projectId: project.id, who: "시스템", title: store.renderText(title), detail: extra ? `${store.renderText(detail)}\n${store.renderText(extra)}` : store.renderText(detail) }); }
+    catch (error) {
+      // 디스크가 가득 차 할 일조차 적지 못했다: 그때야말로 대표가 알아야 한다. 같은 일로는 한 번만(적을 수 있게 되면 할 일로 다시 연다).
+      if (this.unsaved !== title.code) { this.unsaved = title.code; notify(store.renderText(title), store.renderText(detail)); }
+      throw error;
+    }
+    this.unsaved = null;
+    notify(todo.title, todo.detail);
     return todo.id;
   }
   private close(todoId: string, reason: ServerTextRef, outcome: "done" | "dropped" = "done"): void {

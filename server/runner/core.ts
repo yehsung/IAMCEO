@@ -28,7 +28,7 @@ import { CoreError, coreRpc, coreSocketPath, type CoreHello, type CoreTerminal }
 import { GEMINI_LAUNCH_LABEL, providerFor, providerLaunch, isProviderArgv, type CoreProvider, type ProviderBins } from "./providers.ts";
 import { codexBindingMarker, discoverCodexSession, observeCompactBoundary, type CodexBindingCursor, type CompactBoundaryBaseline, type CompactBoundaryCursor } from "./core-context.ts";
 import { readDeliveryEvidence, readJsonlRange, parseCodexSessionMeta, providerLogPath, type DeliveryEvidenceCursor, type JsonlCursor } from "./delivery-evidence.ts";
-import type { DeliveryDispatch, RunnerRecoveryStore, TerminalLease } from "../service-contracts.ts";
+import type { DeliveryDispatch, InterruptReason, RunnerRecoveryStore, StoppedInputState, TerminalLease } from "../service-contracts.ts";
 import { readClaudeTurnFinal, readTranscriptTail, transcriptPath } from "./transcript.ts";
 import { HookShadow } from "./hook-compare.ts";
 import { HookEventReader, HookFileReader, hookEventsMark, hookEventsTrusted, isCompactEndHook, isHookEventsMark, type HookEventsMark } from "./hook-events.ts";
@@ -409,11 +409,11 @@ export class CoreRunner implements FullRunner {
   private readonly compactDrafts = new WeakMap<Track, { id: string; cleared: boolean; noted: boolean }>();
   /**
    * 0.3.1 4차 확인(새 문제 1): 이 터미널에 마지막으로 넣은 글(넣기가 받아들여진 것만)과 그때의 터미널·세션·세대. 서버가 그 턴을 멈추면(interrupt)
-   * stoppedDrafts 로 옮겨, Claude 가 멈춘 입력을 입력칸에 되살렸을 때 IAMCEO 의 글인지 견주는 데 쓴다.
+   * stoppedInputs 로 옮겨, Claude 가 멈춘 입력을 입력칸에 되살렸을 때 IAMCEO 의 글인지 견주는 데 쓴다.
    */
   private readonly sentInputs = new WeakMap<Track, { text: string; terminalId: string; sessionId: string | null; generation: number | undefined }>();
-  /** 0.3.1 4차 확인(새 문제 1): 서버가 멈춘 턴의 입력(sentInputs 에서 옮김)과, 되살아난 그 글을 지웠는가. 다음 넣기가 받아들여지면 지운다. */
-  private readonly stoppedDrafts = new WeakMap<Track, { text: string; terminalId: string; sessionId: string | null; generation: number | undefined; cleared: boolean }>();
+  /** 서버가 멈춘 턴의 입력(StoppedInputState). 저장소가 원본이고 여기는 읽어 둔 것이다: 서버가 다시 떠도 되살아난 글을 알아보고 다시 싣는다. */
+  private readonly stoppedInputs = new WeakMap<Track, StoppedInputState>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly polling = new Set<Track>();
   private readonly inputRefreshes = new Map<Track, ReturnType<typeof setTimeout>>();
@@ -1557,19 +1557,9 @@ export class CoreRunner implements FullRunner {
       }
       // Never erase a person's draft or deliver through an unidentified dialog.
       // An empty composer never establishes readiness; only the OSC gate above can permit input.
-      let draft = composerDraft(providerFor(member), screen.text);
-      // 0.2.7 배포 전 확인(real-cli P3): 멈춘 압축의 명령을 Claude 가 입력칸에 되돌렸으면(IAMCEO 가 넣은 글과 글자까지 같을 때만) 지우고 다시 읽는다.
-      // 지운 뒤에는 화면이 빈 입력칸을 보일 때까지만(최대 열 번 읽기) 기다린다. 비지 않으면 지금처럼 넣지 않는다(다음 시도가 다시 본다. 키는 다시 누르지 않는다).
-      if (draft && (await this.clearCompactDraft(track, terminal, draft) || await this.clearStoppedDraft(track, terminal, draft))) {
-        for (let read = 0; read < 10; read++) {
-          if (read) await Bun.sleep(100);
-          this.validateTrack(track);
-          screen = await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 });
-          draft = inputText(screen.text);
-          if (draft === "") break;
-        }
-        inputEpoch = track.epoch;
-      }
+      const settled = await this.settledDraft(track, terminal, screen.text);
+      const draft = settled.draft;
+      if (settled.cleared) { screen = { text: settled.screen }; inputEpoch = track.epoch; }
       track.composerEmpty = draft === "";
       track.composerSeen = draft !== null;
       if (draft !== "") return { ok: false, reason: "input_busy", retryable: false, deliveryEffect: "not_written", detail: draft === null ? "Cannot identify an empty CLI composer" : "A user draft is present; IAMCEO leaves it untouched" };
@@ -1583,7 +1573,8 @@ export class CoreRunner implements FullRunner {
       const prefix = (providerFor(member) === "codex" || providerFor(member) === "gemini") && preference !== undefined ? codexExecutionPreference(member.kind, preference) : "";
       const binding = providerFor(member) === "codex" && !track.sessionId && track.nonce ? codexBindingMarker(track.nonce) + "\n\n" : "";
       // 0.3.2: 되살아난 입력을 지웠으면 그 글은 Claude 의 대화에서도 빠졌다(12-22 라이브 기록 확인). 다음 전달 끝에 다시 싣는다(슬래시 명령에는 붙이지 않는다).
-      const lost = opts.marker && !text.trimStart().startsWith("/") ? this.lostInput(track, terminal.address) : "";
+      // 전달보다 먼저 들어가는 제어 명령(/effort ultracode)은 표지가 없다: 싣지도, 다시 실을 글을 치우지도 않는다(noteSentInput).
+      const lost = opts.marker && !text.trimStart().startsWith("/") ? this.lostInput(track) : "";
       const cleaned = cleanText(binding + prefix + text + lost);
       if (!cleaned.trim()) return unsupported("Message is empty");
       // Core generation 1 only permits if:idle|working. A done/error report has
@@ -1603,7 +1594,7 @@ export class CoreRunner implements FullRunner {
       const result = await this.call<{ turn: number; started?: boolean | null }>("terminal.send", { terminal: terminal.address, text: cleaned, ...(state === "idle" ? { if: "idle" } : quietInput ? { if: "working" } : {}), force: false, wait: false }, this.sendTimeoutMs);
       if (!Number.isSafeInteger(result.turn)) throw new CoreError("protocol", "Send reply has no valid turn counter", true);
       this.hookShadow?.sent(member.id, providerFor(member), { sessionId: track.sessionId, text: cleaned });
-      this.noteSentInput(track, terminal.address, cleaned);
+      this.noteSentInput(track, terminal.address, cleaned, opts.marker ? "delivery" : "control");
       // started:false still means paste+Enter was delivered. Never resend it.
       await this.refresh(track).catch(() => undefined);
       return { ok: true, started: result.started ?? null, turn: result.turn };
@@ -2187,7 +2178,7 @@ export class CoreRunner implements FullRunner {
       const result = await this.call<{ turn: number; started?: boolean }>("terminal.send", { terminal: latest.address, text: dispatch.wireText, ...(final.snapshot.status === "idle" ? { if: "idle" } : {}), force: false, wait: false }, this.sendTimeoutMs);
       if (!Number.isSafeInteger(result.turn)) throw new CoreError("protocol", "Invalid repair send receipt", true);
       this.hookShadow?.sent(member.id, providerFor(member), { sessionId: track.sessionId, text: dispatch.wireText });
-      this.noteSentInput(track, latest.address, dispatch.wireText);
+      this.noteSentInput(track, latest.address, dispatch.wireText, "resend");
       track.pending = true;
       // The previous write was proved absent and this exact resend has a verified receipt.
       track.dispatches = track.dispatches.filter(item => item.dispatchId !== dispatch.dispatchId);
@@ -2233,10 +2224,10 @@ export class CoreRunner implements FullRunner {
       if (terminal.state !== "live" || !["idle", "done"].includes(this.stateOf(track, terminal) || "")) return { ok: false, reason: "blocked", retryable: true, deliveryEffect: "not_written", detail: "Compact requires an idle or finished CLI" };
       // Antigravity CLI 가 로그인·첫 설정에서 막혀 있으면 아무것도 넣지 않는다(쉬는 중 보고가 아니라 위에서 이미 걸리지만, 보고 모양이 바뀌어도 키가 가지 않게).
       if (provider === "gemini" && geminiSetupBlocked(terminal.status)) return { ok: false, reason: "blocked", retryable: true, deliveryEffect: "not_written", detail: "Antigravity CLI is waiting for sign-in or first-run setup" };
+      const { screen, draft } = await this.settledDraft(track, terminal, await this.screen(member));
       const epoch = track.epoch;
-      const screen = await this.screen(member);
       // Gemini: 입력칸 판독(geminiDraft)은 1.5.14 실측 화면 기준이다(tests/fixtures/cli/gemini/1.5.14). 빈 칸으로 읽힐 때만 넣는다(모르면 null → 넣지 않는다).
-      if (composerDraft(provider, screen) !== "") return { ok: false, reason: "input_busy", retryable: true, deliveryEffect: "not_written" };
+      if (draft !== "") return { ok: false, reason: "input_busy", retryable: true, deliveryEffect: "not_written" };
       const home = this.providerHome(member);
       const path = provider === "gemini" ? this.geminiTranscript(track) : this.logPath(track);
       if (!path) return { ...unsupported("Native session log is unavailable"), deliveryEffect: "not_written" };
@@ -2427,8 +2418,7 @@ export class CoreRunner implements FullRunner {
       const terminal = await this.refresh(track);
       if (this.claudeLingers(track, terminal) || this.codexIdleTerminals(track, terminal) !== null) return { ok: false, reason: "busy", retryable: true };
       if (!["idle", "done"].includes(this.stateOf(track, terminal) || "")) return { ok: false, reason: "blocked", retryable: true };
-      const screen = await this.screen(member);
-      const draft = composerDraft(providerFor(member), screen);
+      const { draft } = await this.settledDraft(track, terminal, await this.screen(member));
       if (draft !== "") return { ok: false, reason: "input_busy", retryable: false, detail: "Configuration reload requires an identifiable empty composer; the user draft is preserved" };
       const resumed = { ...member, sessionId, paneId: null };
       providerLaunch(resumed, { ...opts, resume: true }, this.options); // Validate before stopping.
@@ -2447,7 +2437,7 @@ export class CoreRunner implements FullRunner {
     if (!this.owns(terminal, member)) throw new CoreError("conflict", "Refusing to control a core terminal without matching IAMCEO ownership labels");
     return terminal;
   }
-  async interrupt(member: RunnerMember): Promise<void> {
+  async interrupt(member: RunnerMember, why: InterruptReason = "owner"): Promise<void> {
     const release = this.reserve(member.id);
     try {
       const terminal = await this.owned(member);
@@ -2477,16 +2467,29 @@ export class CoreRunner implements FullRunner {
       }
       if (track) this.bump(track);
       if (track && member.kind === "secretary") track.secretaryStopSent = true;
-      const result = await this.call<{ outcome: string }>("terminal.interrupt", { terminal: terminal.address, timeout: 3 }, 6000);
-      if (!["stopped", "exited"].includes(result.outcome)) throw new CoreError("not_stopped", `CLI interrupt outcome: ${result.outcome}`);
       // 0.3.1 4차 확인(새 문제 1): Claude 2.1.353 은 아직 답을 내지 않은 턴을 멈추면 그 턴의 입력을 입력칸에 되살린다(긴 글은 '[Pasted text #N +M lines]').
       // 그 글이 IAMCEO 가 넣은 것이면 다음 넣기 때 지우도록 적어 둔다(clearStoppedDraft). 압축 명령은 clearCompactDraft 가 따로 다룬다.
-      if (track && providerFor(member) === "claude" && result.outcome === "stopped" && !track.compact) {
-        const sent = this.sentInputs.get(track);
-        if (sent && sent.terminalId === terminal.address && sent.sessionId === track.sessionId && sent.generation === track.member.sessionGeneration) this.stoppedDrafts.set(track, { ...sent, cleared: false });
-      }
+      // 멈춤 키보다 먼저 적는다: core 가 3초 안에 확인하지 못한 뒤(still_working) 늦게 멈춰도 알아본다. 멈추지 않고 끝나면 다음 전달이 치운다.
+      const sent = track && !(track.compact && !["failed", "succeeded"].includes(track.compact.phase)) ? this.lastInput(track, terminal) : null;
+      if (track && sent) this.saveStopped(track, { ...this.stoppedState(track), stopped: { ...sent, why, keyed: false } });
+      const result = await this.call<{ outcome: string }>("terminal.interrupt", { terminal: terminal.address, timeout: 3 }, 6000);
+      if (!["stopped", "exited"].includes(result.outcome)) throw new CoreError("not_stopped", `CLI interrupt outcome: ${result.outcome}`);
       if (track?.compact) { this.saveCompact(track, { ...track.compact, phase: "failed" }); track.pending = false; track.controlUncertain = false; track.uncertain = track.dispatches.length > 0; }
     } finally { release(); }
+  }
+  /**
+   * 0.3.2 점검: 글은 받았지만(paste+Enter) CLI 가 끝내 턴을 열지 않은 입력을 놓는다. 턴 번호가 오르지 않아 pending 이 풀리지 않고, 시간으로 끝내지 않는 것이
+   * 원칙이라 대표가 '중단'을 눌렀을 때만 부른다. core 가 쉬는 중이고 그 뒤로 끝난 턴이 없을 때만 놓고 true. 넣은 글이 입력칸에 남아 있으면 다음 넣기가 지우고 다시 싣는다.
+   */
+  async releaseUnstarted(member: RunnerMember): Promise<boolean> {
+    const track = this.tracks.get(member.id);
+    if (!track?.pending || this.sending.has(member.id) || track.completing || track.uncertain || track.compact && !["failed", "succeeded"].includes(track.compact.phase)) return false;
+    const terminal = await this.refresh(track);
+    if (terminal.state !== "live" || !["idle", "done"].includes(this.stateOf(track, terminal) ?? "") || (terminal.turn ?? 0) > track.endedTurn) return false;
+    const sent = this.lastInput(track, terminal);
+    if (sent && !this.stoppedState(track).stopped) this.saveStopped(track, { ...this.stoppedState(track), stopped: { ...sent, why: "owner", keyed: false } });
+    track.pending = false; this.bump(track);
+    return true;
   }
   /**
    * 0.2.7 배포 전 확인(P4): 이 CLI 에 멈출 턴이 없는가. core 가 쉬는 중(idle·done·error)을 알리거나(Claude 의 뒤 작업만 남은 끝난 턴도 done 이다),
@@ -2535,35 +2538,88 @@ export class CoreRunner implements FullRunner {
     this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true, text: textRef("activity.compact_draft_cleared") });
     return true;
   }
-  /** 넣기가 받아들여진 글을 적는다. 그 뒤의 멈춤만 이 글을 견준다: 앞선 멈춤의 표시는 새 넣기가 받아들여졌으니 지운다. */
-  /** 0.3.2: 지운 되살아난 입력(stoppedDrafts, cleared)을 다시 싣는 글. 없으면 빈 글. 전달 표지는 뺀다(앞 전달을 다시 받은 것으로 세지 않게). 넣은 뒤 noteSentInput 이 치운다. */
-  private lostInput(track: Track, terminalId: string): string {
-    const stopped = this.stoppedDrafts.get(track);
-    if (!stopped?.cleared || stopped.terminalId !== terminalId || stopped.sessionId !== track.sessionId || stopped.generation !== track.member.sessionGeneration) return "";
-    const text = stopped.text.replace(/#iamceo_[\w-]+/g, "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-    return text ? `\n\n[시스템] 방금 멈춘 턴에 실렸던 글입니다. 읽기 전에 멈춰 이 대화에서 빠졌기에 서버가 다시 싣습니다. 위 글과 어긋나거나 취소된 일은 하지 말고, 나머지는 놓치지 마세요.\n${text}` : "";
+  /**
+   * 입력칸의 글을 읽되, IAMCEO 가 넣었다가 되살아난 글(멈춘 압축의 명령·멈춘 턴의 입력)이면 지우고 다시 읽는다. 대표가 쓴 글은 그대로 돌려준다.
+   * 지운 뒤에는 화면이 빈 입력칸을 보일 때까지만(최대 열 번 읽기) 기다린다. 비지 않으면 그 글을 돌려준다(다음 시도가 다시 본다. 키는 다시 누르지 않는다).
+   * 전달·압축·설정 적용·재우기가 함께 쓴다.
+   */
+  private async settledDraft(track: Track, terminal: CoreTerminal, screen: string): Promise<{ screen: string; draft: string | null; cleared: boolean }> {
+    let draft = composerDraft(providerFor(track.member), screen);
+    if (!draft || !(await this.clearCompactDraft(track, terminal, draft) || await this.clearStoppedDraft(track, terminal, draft))) return { screen, draft, cleared: false };
+    for (let read = 0; read < 10; read++) {
+      if (read) await Bun.sleep(100);
+      this.validateTrack(track);
+      screen = (await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 })).text;
+      draft = inputText(screen);
+      if (draft === "") break;
+    }
+    return { screen, draft, cleared: true };
   }
-  private noteSentInput(track: Track, terminalId: string, text: string): void {
-    this.stoppedDrafts.delete(track);
+  private stoppedState(track: Track): StoppedInputState {
+    let state = this.stoppedInputs.get(track);
+    if (!state) this.stoppedInputs.set(track, state = (providerFor(track.member) === "claude" ? this.deps.recoveryStore?.stoppedInput?.(track.member.id) : null) ?? { stopped: null, lost: null });
+    return state;
+  }
+  private saveStopped(track: Track, state: StoppedInputState): void {
+    const before = this.stoppedState(track);
+    this.stoppedInputs.set(track, state);
+    if (!before.stopped && !before.lost && !state.stopped && !state.lost) return;
+    try { this.deps.recoveryStore?.saveStoppedInput?.(track.member.id, state.stopped || state.lost ? state : null); }
+    catch (error) { console.warn(`[core] ${track.member.id}: 멈춘 턴의 입력을 저장하지 못했습니다(메모리에는 남음):`, (error as Error).message); }
+  }
+  /** 지금 도는 턴에 IAMCEO 가 넣은 글. 서버가 턴 도중 다시 떠 메모리에 없으면 이 터미널에 마지막으로 쓴 봉투로 안다. */
+  private lastInput(track: Track, terminal: CoreTerminal): { text: string; terminalId: string; sessionId: string | null; generation: number | undefined } | null {
+    if (providerFor(track.member) !== "claude") return null;
+    const generation = track.member.sessionGeneration, sent = this.sentInputs.get(track);
+    if (sent && sent.terminalId === terminal.address && sent.sessionId === track.sessionId && sent.generation === generation) return sent;
+    if (generation === undefined) return null;
+    try {
+      const run = this.deps.recoveryStore?.lastWrittenRun?.(track.member.id, generation);
+      if (!run?.dispatch || run.ended || run.dispatch.identity.terminalId !== terminal.address) return null;
+      return { text: cleanText(run.dispatch.wireText), terminalId: terminal.address, sessionId: track.sessionId, generation };
+    } catch { return null; }
+  }
+  /** 지운 되살아난 입력(lost)을 다시 싣는 글. 없으면 빈 글. 같은 대화를 이어 연 터미널이면 터미널이 바뀌어도 싣는다. */
+  private lostInput(track: Track): string {
+    const lost = this.stoppedState(track).lost;
+    if (!lost || lost.sessionId !== track.sessionId) return "";
+    return lost.parts.map(part => "\n\n" + (part.byOwner
+      ? "[시스템] 대표가 '중단'을 눌러 멈춘 턴에 실렸던 글입니다. 답하기 전에 멈춰 이 대화에서 빠졌기에 서버가 참고로 다시 싣습니다. 멈춘 일은 대표나 총괄이 다시 시키기 전에는 하지 말고, 함께 실렸던 보고·알림만 확인하세요."
+      : "[시스템] 방금 멈춘 턴에 실렸던 글입니다. 읽기 전에 멈춰 이 대화에서 빠졌기에 서버가 다시 싣습니다. 위 글과 어긋나거나 취소된 일은 하지 말고, 나머지는 놓치지 마세요.") + "\n" + part.text).join("");
+  }
+  /**
+   * 넣기가 받아들여진 글을 적는다. 그 뒤의 멈춤만 이 글을 견준다: 앞선 멈춤의 표시는 새 넣기가 받아들여졌으니 지운다.
+   * 다시 실을 글(lost)은 그것을 실은 전달(delivery)이 받아들여졌을 때만 치운다. 제어 명령(control)과 봉투 그대로의 재전송(resend)에는 실리지 않았다.
+   */
+  private noteSentInput(track: Track, terminalId: string, text: string, kind: "delivery" | "control" | "resend"): void {
     if (providerFor(track.member) !== "claude") return;
-    this.sentInputs.set(track, { text, terminalId, sessionId: track.sessionId, generation: track.member.sessionGeneration });
+    this.saveStopped(track, { stopped: null, lost: kind === "delivery" ? null : this.stoppedState(track).lost });
+    if (kind !== "control") this.sentInputs.set(track, { text, terminalId, sessionId: track.sessionId, generation: track.member.sessionGeneration });
   }
   /**
    * 0.3.1 4차 확인(새 문제 1, 실측 12-21 A-s2): 서버가 생각 중인 Claude 의 턴을 멈추면(급한 취소·'중단') Claude 2.1.353 이 그 입력을 입력칸에 되살렸다
    * (`❯ [Pasted text #7 +6 lines]`). 서버는 그 글을 사람 글로 보고 넣지 않아 PM 전달이 17분 넘게 막혔다. clearCompactDraft 와 같은 규칙으로 지운다:
-   * 이 터미널·세션·세대에서 서버가 멈춘 턴의 입력(stoppedDrafts)이고, 입력칸 글이 그 글과 글자까지 같거나(공백 빼고) 그 글 하나를 접은 붙여넣기
+   * 이 터미널·세션·세대에서 서버가 멈춘 턴의 입력(StoppedInputState.stopped)이고, 입력칸 글이 그 글과 글자까지 같거나(공백 빼고) 그 글 하나를 접은 붙여넣기
    * 자리표시(줄 수가 그 글의 줄바꿈 수와 하나 안쪽으로 같다)일 때만, 쉬는 중이고 대표가 터미널을 쥐고 있지 않을 때 ctrl+c 한 번(멈춤마다 한 번)으로 지운다.
    * 다른 글(대표가 쓴 글)은 지우지 않는다. 지웠으면 true(부르는 쪽이 입력칸을 다시 읽는다).
    */
   private async clearStoppedDraft(track: Track, terminal: CoreTerminal, draft: string): Promise<boolean> {
-    const stopped = this.stoppedDrafts.get(track);
-    if (providerFor(track.member) !== "claude" || !stopped || stopped.cleared) return false;
+    const { stopped, lost } = this.stoppedState(track);
+    if (providerFor(track.member) !== "claude" || !stopped || stopped.keyed) return false;
     if (stopped.terminalId !== terminal.address || stopped.sessionId !== track.sessionId || stopped.generation !== track.member.sessionGeneration) return false;
     if (!stoppedDraftMatches(draft, stopped.text)) return false;
     if (this.manualLease(track.member.id) || !this.methods.has("terminal.keys") || this.claudeLingers(track, terminal) || !["idle", "done"].includes(this.stateOf(track, terminal) ?? "")) return false;
-    stopped.cleared = true;
+    // 지우면 그 글은 어디에도 없다. 키를 누르기 전에 다시 실을 글로 적는다. 전달 표지는 뺀다(앞 전달을 다시 받은 것으로 세지 않게).
+    const text = stopped.text.replace(/#iamceo_[\w-]+/g, "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+    const parts = lost && lost.sessionId === track.sessionId ? lost.parts : [];
+    this.saveStopped(track, { stopped: { ...stopped, keyed: true }, lost: stopped.why === "secretary" || !text ? lost : { sessionId: track.sessionId, parts: [...parts, { text, byOwner: stopped.why === "owner" }] } });
     this.bump(track);
-    await this.call("terminal.keys", { terminal: terminal.address, keys: ["ctrl+c"] }, this.sendTimeoutMs);
+    try { await this.call("terminal.keys", { terminal: terminal.address, keys: ["ctrl+c"] }, this.sendTimeoutMs); }
+    catch (error) {
+      // 키가 가지 않은 것이 확실하면 다음 시도가 다시 지운다. 결과를 모르면 다시 누르지 않는다(빈 칸의 두 번째 ctrl+c 는 Claude 를 끝낼 수 있다).
+      if (error instanceof CoreError && !error.uncertain) this.saveStopped(track, { stopped, lost });
+      throw error;
+    }
     console.warn(`[core] ${track.member.id}: 서버가 멈춘 턴의 입력이 입력칸에 되살아나 지웠습니다(IAMCEO 가 넣은 글과 같음, ctrl+c 한 번)`);
     this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true, text: textRef("activity.stopped_draft_cleared") });
     return true;
@@ -2585,7 +2641,7 @@ export class CoreRunner implements FullRunner {
     if (!opts.whileWorking && !quiet) throw new CoreError("busy", "Resolve the current CLI turn/dialog before changing its provider or configuration");
     if (quiet) {
       const screen = await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 });
-      const draft = composerDraft(providerFor(member), screen.text);
+      const draft = track ? (await this.settledDraft(track, terminal, screen.text)).draft : composerDraft(providerFor(member), screen.text);
       // 닫기·강제 재우기(whileWorking)는 마지막 탈출구다. 오류로 끝난 CLI 는 예전에 초안 확인 없이 끝냈다: 오류 배너가 입력칸을 가려
       // 알아보지 못하는(null) 화면은 막지 않는다. 쓰던 글이 보이면 지금처럼 지킨다.
       const unreadableAfterError = draft === null && !!opts.whileWorking && this.stateOf(track, terminal) === "error";

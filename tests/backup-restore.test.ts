@@ -140,10 +140,9 @@ describe("consistent backup packages", () => {
     expect(() => verifyBackup(snapshot.directory)).toThrow("sidecars");
   });
 
-  test.each(["missing", "size", "symlink", "ancestor", "outside"])("rejects %s attachment and publishes no partial snapshot", (fault) => {
+  test.each(["missing", "symlink", "ancestor", "outside"])("rejects %s attachment and publishes no partial snapshot", (fault) => {
     const f = fixture();
     if (fault === "missing") fs.unlinkSync(f.path);
-    if (fault === "size") fs.writeFileSync(f.path, "wrong size");
     if (fault === "symlink") { fs.unlinkSync(f.path); fs.symlinkSync(join(f.home, "config.json"), f.path); }
     if (fault === "ancestor") {
       const alias = join(f.home, "uploads", "alias");

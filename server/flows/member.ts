@@ -455,6 +455,30 @@ export class MemberFlows {
     }
   }
 
+  /**
+   * 총괄의 지시 한 건을 줄 세운다. team_assign 과 결재 닫기의 후속 지시가 함께 쓴다: 받는 이 이름, 지은이(거두기의 근거), 배정 안내, 비서 요청 잇기가
+   * 어느 길로 와도 같다. 검사를 모두 마친 뒤 부른다. 펌프는 부르는 쪽이 한다.
+   */
+  private queueInstruction(target: Member, input: { text: string; quote: VerifiedQuote | null; attachments?: Attachment[]; urgent?: boolean; parallel?: boolean; by?: Member; requestId?: string | null; waiting: boolean }): { delivery: Delivery; requestIds: string[] } {
+    // 0.2.14: 병렬은 지시마다 정한다. 넘기지 않은 지시는 병렬 없이 돈다(앞 지시의 설정을 물려받지 않는다). 아직 적용하지 않은 병렬 지시가
+    // 줄에 있으면(함께 묶여 나간다) 켠 채로 둔다. 거절된 지시는 병렬 설정도 바꾸지 않는다(검사는 부르는 쪽이 먼저 한다. 적용은 펌프가 보낼 때다).
+    // 12-18 check 기록: 지시 935건 중 88%가 parallel 을 넘기지 않아 켜진 상태를 물려받았고, 켜진 지 하루 넘은 상태의 일 827턴이 에이전트에 451M(7.6%)을 썼다.
+    const ctx = this.port.turnContext(target.id);
+    ctx.wantParallel = input.parallel === true || ctx.wantParallel === true;
+    return this.store.transaction(() => {
+      const delivery = this.store.enqueue({
+        projectId: target.projectId,
+        memberId: target.id,
+        kind: "instruction",
+        text: [formatInstruction(target.name, input.text, input.quote), ...attachmentLines(this.port.attachmentsFor(target, input.attachments ?? []))].join("\n"),
+        urgent: input.urgent,
+      });
+      if (input.by) { this.store.setDeliveryAuthor(delivery.id, input.by.id); this.store.noteDelegation(input.by.id, delivery, input.waiting); }
+      // 0.3.0(S4): 비서 모드의 PM 이 맡긴 지시를 비서 요청에 잇는다(같은 거래). 모드가 꺼졌으면 아무것도 하지 않는다.
+      return { delivery, requestIds: input.by ? linkAssignment(this.store, input.by, delivery, input.requestId) : [] };
+    });
+  }
+
   /** team_assign. member 는 핸들 또는 화면 이름. 다른 프로젝트 직원은 찾지 못한다. */
   async assign(projectId: string, memberRef: string, input: AssignInput, assignedBy?: Member): Promise<AssignResult> {
     const target = this.port.requireInProject(projectId, memberRef);
@@ -463,13 +487,6 @@ export class MemberFlows {
     const source = input.userQuote?.trim() ? this.findQuoteSource(projectId, input.userQuote) : null;
     const quote = input.userQuote?.trim() ? { text: input.userQuote, verified: source !== null, source } : null;
     this.refuseOwnerDirectRepeat(target, quote);
-    // 0.2.14: 병렬은 지시마다 정한다. 넘기지 않은 지시는 병렬 없이 돈다(앞 지시의 설정을 물려받지 않는다). 아직 적용하지 않은 병렬 지시가
-    // 줄에 있으면(함께 묶여 나간다) 켠 채로 둔다. 거절된 지시는 병렬 설정도 바꾸지 않는다(아래 검사들이 던지기 전에 정하지만, 적용은 펌프가 보낼 때다).
-    // 12-18 check 기록: 지시 935건 중 88%가 parallel 을 넘기지 않아 켜진 상태를 물려받았고, 켜진 지 하루 넘은 상태의 일 827턴이 에이전트에 451M(7.6%)을 썼다.
-    {
-      const ctx = this.port.turnContext(target.id);
-      ctx.wantParallel = input.parallel === true || ctx.wantParallel === true;
-    }
     const project = this.store.requireProject(projectId);
     // 0.3.1(재실측 문제 16): 비서 모드·작업본을 켠 프로젝트면 저장소가 팀장의 작업 자리(.iamceo/)를 무시하게 한다(기다리지 않는다, 폴더마다 한 번. 꺼진 프로젝트는 하지 않는다).
     void (this.port.host as Partial<Orchestrator> | undefined)?.worktrees?.ensureScratchExcluded(project);
@@ -484,21 +501,9 @@ export class MemberFlows {
     const interjects = this.port.interjects(target);
     const blocker = input.urgent && busy && !interjects ? this.port.urgentBlocker(target, quote) : undefined;
     const stopping = blocker === null;
-    let requestIds: string[] = [];
-    const delivery = this.store.transaction(() => {
-      const delivery = this.store.enqueue({
-        projectId,
-        memberId: target.id,
-        kind: "instruction",
-        text: [formatInstruction(target.name, input.text, quote), ...attachmentLines(this.port.attachmentsFor(target, attachments))].join("\n"),
-        urgent: input.urgent,
-      });
-      // 끼워 넣을 수 없는 실행기에서는 긴급도 턴이 끝나야 나간다. 지시한 쪽에 '대기'로 알린다(하던 턴을 멈추고 넣을 때는 대기가 아니다).
-      if (assignedBy) { this.store.setDeliveryAuthor(delivery.id, assignedBy.id); this.store.noteDelegation(assignedBy.id, delivery, busy && !(input.urgent && interjects) && !stopping); }
-      // 0.3.0(S4): 비서 모드의 PM 이 맡긴 지시를 비서 요청에 잇는다(같은 거래). 모드가 꺼졌으면 아무것도 하지 않는다.
-      requestIds = assignedBy ? linkAssignment(this.store, assignedBy, delivery, input.requestId) : [];
-      return delivery;
-    });
+    // 끼워 넣을 수 없는 실행기에서는 긴급도 턴이 끝나야 나간다. 지시한 쪽에 '대기'로 알린다(하던 턴을 멈추고 넣을 때는 대기가 아니다).
+    const { delivery, requestIds } = this.queueInstruction(target, { text: input.text, quote, attachments, urgent: input.urgent, parallel: input.parallel, by: assignedBy,
+      requestId: input.requestId, waiting: busy && !(input.urgent && interjects) && !stopping });
     const busySince = busy ? this.port.busySince(target.id) : null;
     let urgent: UrgentOutcome | undefined;
     if (stopping) {
@@ -815,9 +820,6 @@ export class MemberFlows {
    * 닫으면 물은 직원에게 깨우지 않고 알리고, ask 를 기다리던 직접 띄운 CLI 는 풀어 준다.
    */
   async closeDecision(member: Member, request: { id: string; kind: "decided" | "obsolete"; reason: string; userQuote?: string; answeredDecisionId?: string; sameIssue?: string; followUp: DecisionCloseFollowUp }): Promise<Decision> {
-    if (this.store.requireDecision(request.id).kind === "usage_limit") throw new ApiError(403, "사용 한도 알림은 대표만 닫을 수 있습니다", "usage_notice_owner_only");
-    // K(E2): 도구 승인 카드는 대표만 답한다. AI 가 닫으면 대표가 볼 승인 요청이 사라진다.
-    if (this.store.requireDecision(request.id).kind === "tool_permission") throw new ApiError(403, "도구 승인 요청은 대표만 답할 수 있습니다", "tool_permission_owner_only");
     return this.closeAsk(member, request);
   }
 
@@ -825,6 +827,9 @@ export class MemberFlows {
     const decision = this.store.getDecision(input.id);
     if (!decision || decision.projectId !== member.projectId) throw new ApiError(404, `결재를 찾을 수 없습니다: ${input.id}`, "decision_not_found");
     if (member.kind === "worker" && decision.memberId !== member.id) throw new ApiError(403, "직원은 자기가 올린 결재만 닫을 수 있습니다", "decision_not_own");
+    if (decision.kind === "usage_limit") throw new ApiError(403, "사용 한도 알림은 대표만 닫을 수 있습니다", "usage_notice_owner_only");
+    // K(E2): 도구 승인 카드는 대표만 답한다. AI 가 닫으면 대표가 볼 승인 요청이 사라진다. follow_up 없이 부르는 길도 여기로 온다.
+    if (decision.kind === "tool_permission") throw new ApiError(403, "도구 승인 요청은 대표만 답할 수 있습니다", "tool_permission_owner_only");
     if (decision.status !== "open") throw new ApiError(409, decision.status === "closed" ? "이미 닫힌 결재입니다" : "대표가 이미 답한 결재입니다. 닫지 않습니다", "decision_closed");
     const reason = normalizeSpace(input.reason);
     let quote: string | null = null;
@@ -849,17 +854,24 @@ export class MemberFlows {
       sourceId = source.id;
     }
     const followUp = input.followUp;
+    let evidence: VerifiedQuote | null = null;
     if (followUp?.kind === "instruction") {
+      // 후속 지시는 '[총괄]' 지시로 나간다. 팀 도구가 없는 팀장은 다른 팀장에게 지시하지 못한다.
+      if (member.kind === "worker") throw new ApiError(403, "후속 지시는 총괄만 할 수 있습니다. 팀장은 follow_up 을 none 으로 닫고 할 일은 총괄에게 알리세요", "follow_up_invalid");
       const target = this.store.requireMember(followUp.memberId);
       if (target.projectId !== member.projectId || !followUp.text.trim()) throw new ApiError(400, "후속 지시의 대상·내용을 확인하세요", "follow_up_invalid");
       if ("sourceDecisionId" in followUp) {
         if (!answered || followUp.sourceDecisionId !== answered.id) throw new ApiError(409, "후속 지시의 대표 답이 닫기 근거와 다릅니다", "follow_up_mismatch");
+        evidence = { text: quote!, verified: true, source: { id: answered.id, text: quote!, at: answered.answeredAt! } };
       } else {
         const source = this.store.requireMessage(followUp.sourceMessageId);
         if (answered || source.projectId !== member.projectId || !source.mine) throw new ApiError(400, "후속 지시의 대표 원문을 확인하세요", "follow_up_invalid");
         if (input.kind === "decided" && source.id !== sourceId) throw new ApiError(409, "후속 지시의 대표 원문이 닫기 근거와 다릅니다", "follow_up_mismatch");
-        this.refuseOwnerDirectRepeat(target, { text: input.userQuote ?? source.body, verified: true,
-          source: { id: source.id, text: source.body, at: source.at } });
+        // 인용은 그 대표 글에 글자 그대로 있어야 한다. 지시에 '사용자 요청(원문, 서버 확인)'으로 실린다(obsolete 로 닫을 때는 위 대조를 거치지 않는다).
+        const cited = input.userQuote?.trim() ? normalizeQuote(input.userQuote) : null;
+        if (cited !== null && !(cited && quoteMatches(source.body, cited))) throw new ApiError(409, "user_quote 를 source_message_id 의 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 쓴 문장을 그대로 싣거나 user_quote 를 빼세요", "follow_up_mismatch");
+        evidence = { text: cited ?? source.body, verified: true, source: { id: source.id, text: source.body, at: source.at } };
+        this.refuseOwnerDirectRepeat(target, evidence);
       }
     }
     const closed = this.store.transaction(() => {
@@ -875,10 +887,8 @@ export class MemberFlows {
       if (followUp) {
         this.store.setDecisionFollowUp(decision.id, followUp);
         if (followUp.kind === "instruction") {
-          const source = "sourceMessageId" in followUp ? this.store.requireMessage(followUp.sourceMessageId) : null;
-          const original = source ? { id: source.id, text: source.body, at: source.at } : { id: answered!.id, text: quote!, at: answered!.answeredAt! };
-          const delivery = this.store.enqueue({ projectId: member.projectId, memberId: followUp.memberId, kind: "instruction", text: formatInstruction(member.name, `${followUp.text}\n결재 #${decision.id} 닫기의 후속 지시`, { text: source ? input.userQuote ?? source.body : quote!, verified: true, source: original }) });
-          this.store.noteDelegation(member.id, delivery, this.port.isBusy(this.store.requireMember(followUp.memberId)));
+          const target = this.store.requireMember(followUp.memberId);
+          this.queueInstruction(target, { text: `${followUp.text}\n결재 #${decision.id} 닫기의 후속 지시`, quote: evidence, by: member, waiting: this.port.isBusy(target) });
           this.store.afterCommit(() => { void this.port.pump(followUp.memberId); });
         }
       }

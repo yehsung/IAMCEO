@@ -61,7 +61,14 @@ describe("판정 표(W8)", () => {
       [`git -C ${project} commit -m x`, wt, "no"], [`git -C ${project} add -A`, wt, "no"], [`git -C ${project} merge iamceo/pay`, wt, "no"], [`git -C ${project}/.worktrees/other commit -m x`, wt, "no"],
       [`git -C ${project} status`, wt, "ok"], [`git -C ${project} log --oneline`, wt, "ok"], [`git -C ${project} diff`, wt, "ok"], [`git -C ${project} fetch`, wt, "ok"], [`git -C ${project} worktree list`, wt, "ok"],
       [`rm -rf ${project}/.git`, wt, "no"], [`rm -rf ${project}/.git/objects`, wt, "no"], [`rm -rf ${project}/.worktrees`, wt, "no"], [`rm -rf ${project}/.worktrees/other`, wt, "no"], [`rm -rf ${wt}`, wt, "no"], ["rm -rf .git", wt, "no"],
-      [`rm -rf ${project}`, wt, "no"], ["rm -rf node_modules dist", wt, "ok"], ["rm -f .git", wt, "ok"],
+      [`rm -rf ${project}`, wt, "no"], ["rm -rf node_modules dist", wt, "ok"], ["rm -f .git", wt, "no"], ["rm .git && git init", wt, "no"], ["mv .git .git.bak", wt, "no"], ["mv a b", wt, "ok"], ["rm -f a.txt", wt, "ok"],
+      // 0.3.2 점검: 본판 소스를 통째로 지우는 것과 $PWD 로 적은 .git 도 막는다. 산출물 자리는 자기 것만.
+      [`rm -rf ${project}/src`, wt, "no"], [`rm -rf ${project}/*`, wt, "no"], ["rm -rf ../../src", wt, "no"], ['rm -rf "$PWD/.git"', wt, "no"], ['rm -rf "${PWD}/dist"', wt, "ok"],
+      [`rm -rf ${project}/.worktrees/.out/pay/x`, wt, "ok"], ["rm -rf /tmp/iamceo-none", wt, "ok"], ['rm -rf "$TMPDIR/x"', wt, "ok"],
+      // 풀 수 없는 폴더로 간 뒤에는 어디인지 모르니 통과한다(머리말: 오탐보다 놓침). 아는 절대 경로로 가면 다시 본다.
+      ["cd $(mktemp -d) && git init && git config user.name x && git stash", wt, "ok"], ['cd "$(mktemp -d)" && git config user.name x', wt, "ok"], ['cd "$TMP" && git stash', wt, "ok"],
+      ['git -C "$REPO" config user.name x', wt, "ok"], ['pushd "$TMP"; git stash; popd; git stash', wt, "no"], [`cd "$TMP"; cd ${wt} && git stash`, wt, "no"], ['cd "$TMP" && cd sub && rm -rf .git', wt, "ok"],
+      ['echo "$(date)"; git stash', wt, "no"], ['cd "$PWD/src" && git stash', wt, "no"],
       ["git init", "/tmp", "ok"], ["git commit -m x", "/tmp", "ok"], ["git config --global user.name x", "/tmp", "no"],
       // `--` 뒤 인자(git 이 받아 동작함을 임시 저장소로 실측): -- 뒤가 경로인 checkout·reset 만 빼고 대상으로 본다.
       ["git merge -- origin/main", wt, "no"], ["git rebase -- origin/main", wt, "no"], ["git cherry-pick -- origin/main", wt, "no"], ["git switch -- main", wt, "no"], ["git switch -- iamceo/pay", wt, "ok"],
@@ -231,7 +238,7 @@ async function runScript(command: string, stdin: string, env: Record<string, str
 describe("생성한 훅 스크립트가 서버 함수와 같은 답을 낸다", () => {
   const inputs = (project: string, wt: string, other: string): [string, Record<string, unknown>, string][] => [
     ["Bash", { command: "git stash" }, wt], ["Bash", { command: "git status && git commit -m x" }, wt], ["Bash", { command: `cd ${project} && git add -A` }, wt],
-    ["Bash", { command: "npm test" }, wt], ["Bash", { command: "rm -rf .git" }, wt], ["Bash", { command: "git switch iamceo/pay" }, wt],
+    ["Bash", { command: "npm test" }, wt], ["Bash", { command: 'cd "$TMP" && git stash' }, wt], ["Bash", { command: "cd $(mktemp -d) && git init" }, wt], ["Bash", { command: 'rm -rf "$PWD/.git"' }, wt], ["Bash", { command: "rm -rf .git" }, wt], ["Bash", { command: "git switch iamceo/pay" }, wt],
     ["Edit", { file_path: join(project, "src", "a.ts") }, wt], ["Write", { file_path: join(wt, "a.ts") }, wt], ["MultiEdit", { file_path: join(other, "x") }, wt],
     ["NotebookEdit", { notebook_path: join(project, "n.ipynb") }, wt], ["Agent", { isolation: "worktree", prompt: "x" }, wt], ["Task", { cwd: "/tmp" }, wt],
     ["Agent", { prompt: "x" }, wt], ["EnterWorktree", {}, wt], ["ExitWorktree", {}, wt],

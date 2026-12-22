@@ -75,7 +75,7 @@ import { josa, renderRole, type RoleVars } from "./roles.ts";
 import { noteRulesAfterCompact, noteSecretaryModeChange, projectRules, takeRuleNotice } from "./project-rules.ts";
 import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
-import type { DeliveryDispatch, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
+import type { DeliveryDispatch, InterruptReason, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
 import type { DeliveryRecoveryRequest, DeliveryRecoveryResult, MemberTools, MemberToolsReq, ProjectDeleteWorktrees, WorktreeArchiveResult, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeRecord } from "../shared/types.ts";
 import type { DecisionReanswerReq, SecretaryDoing } from "../shared/types.ts";
 import { geminiHookEventsDir, geminiTurnWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./runner/gemini-hooks.ts";
@@ -119,7 +119,7 @@ import { ERROR_CODES } from "../shared/error-codes.ts";
 import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 
 // 전달 글(§4)은 delivery-text.ts 가 만든다. 예전처럼 이 파일에서 가져가는 곳(시험)을 위해 같은 이름으로 내보낸다.
-import { COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
+import { quotedInline, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
 export { formatAnswer, formatInstruction, formatReport, formatSystem, formatTidy, formatTodoDone, formatTodoUndone, formatUserMessage, guardLines, normalizeSpace, quoteNeedsContext, TIDY_HEAD } from "./delivery-text.ts";
 export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
 
@@ -779,6 +779,9 @@ function macNotifier(): ((title: string, body: string) => void) | undefined {
     }
   };
 }
+
+/** 멈춤 키가 가지 않은 것이 확정인 실패인가. core 의 not_stopped(키는 갔다)와 결과 모름은 뒤늦게 멈출 수 있어 아니다. */
+const stopRefused = (e: unknown): boolean => e instanceof ApiError || (e instanceof CoreError && !e.uncertain && e.kind !== "not_stopped");
 
 export class Orchestrator implements OrchestratorApi {
   readonly store: Store;
@@ -3673,8 +3676,53 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   async memberInterrupt(memberId: string): Promise<Member> {
-    await this.interruptTurn(memberId);
+    const member = this.store.requireMember(memberId);
+    const generation = this.store.memberRevisions(memberId).sessionGeneration;
+    const runs = this.store.listPendingExecutions().filter(run => run.memberId === memberId);
+    // 0.3.2 점검: 대표가 멈춘 턴에는 보고 보완을 묻지 않는다. 물으면 그 글이 팀장을 곧바로 다시 깨워, 방금 멈춘 일을 이어서 하게 했다.
+    await this.stoppingRuns(runs.map(run => run.runId), async () => {
+      try { await this.interruptTurn(memberId, "owner"); }
+      catch (e) {
+        if (!(e instanceof ApiError && e.code === "interrupt_no_turn") || !await this.releaseUnstartedRun(member, generation)) throw e;
+        return;
+      }
+      await this.releaseUnstartedRun(member, generation);
+    });
     return this.store.requireMember(memberId);
+  }
+
+  /**
+   * 멈추려는 실행을 '보고 보완을 묻지 않음'(urgentStopped)으로 적고 멈춘다. 턴 끝이 멈춤 응답보다 먼저 올 수 있어 멈추기 전에 적는다.
+   * 멈추지 못한 것이 확정인 실패면 거둔다. core 의 not_stopped(멈춤 키는 갔다)·결과 모름은 뒤늦게 멈출 수 있어 그대로 둔다.
+   */
+  private async stoppingRuns<T>(runs: readonly string[], stop: () => Promise<T>): Promise<T> {
+    for (const id of runs) this.urgentStopped.add(id);
+    try {
+      const result = await stop();
+      // 턴 끝 이벤트를 받기 전에 서버가 다시 떠도 묻지 않게 실행 기록에도 적는다(메모리 표식은 재시작으로 사라진다).
+      for (const id of runs) this.store.claimExecutionNotice(id, "report", () => {});
+      return result;
+    } catch (e) {
+      if (stopRefused(e)) for (const id of runs) this.urgentStopped.delete(id);
+      throw e;
+    }
+  }
+
+  /**
+   * 0.3.2 점검: 넣은 글이 턴을 열지 않은 채(Enter 가 삼켜짐) 남은 실행. 턴이 없어 끝나지도 않고, 그 팀장의 전달이 재시작 뒤에도 모두 막혔다.
+   * 대표가 '중단'을 눌렀고 넣은 지 5초가 넘었는데 CLI 가 여전히 쉬는 중이면 그 실행을 중단으로 닫는다. 닫았으면 true.
+   */
+  private async releaseUnstartedRun(member: Member, generation: number): Promise<boolean> {
+    const runner = this.runners.get(this.backendOf(member)), rt = this.runtime(member.id);
+    if (!(runner instanceof CoreRunner) || rt.turn && rt.turn.kind !== "work") return false;
+    const open = this.store.listPendingExecutions().filter(run => run.memberId === member.id && run.identity.sessionGeneration === generation);
+    if (!open.length || open.some(run => Date.now() - Date.parse(run.createdAt) < 5_000)) return false;
+    if (!await runner.releaseUnstarted(this.runnerMember(member, this.store.requireProject(member.projectId))).catch(() => false)) return false;
+    if (this.store.memberRevisions(member.id).sessionGeneration !== generation) return false;
+    this.endExecution(member, "interrupted", textRef("why.input_unstarted"));
+    rt.turn = null;
+    setImmediate(() => void this.pump(member.id));
+    return true;
   }
 
   /**
@@ -3683,7 +3731,7 @@ export class Orchestrator implements OrchestratorApi {
    * 백그라운드 터미널 N개로 남음'이면 N 을 돌려준다. 턴은 멈췄으므로 실패가 아니다(예전에는 앱에 500 'CLI interrupt outcome: still_working'이 떠
    * 멈춘 턴이 실패로 보였다). 그 명령이 계속 돈다는 것은 실행기의 활동 줄(codex_background_after_stop)과 30분 막힘 알림이 알린다.
    */
-  private async interruptTurn(memberId: string): Promise<number | null> {
+  private async interruptTurn(memberId: string, why: InterruptReason): Promise<number | null> {
     const member = this.store.requireMember(memberId);
     const rt = this.runtime(memberId);
     const project = this.store.requireProject(member.projectId);
@@ -3698,7 +3746,7 @@ export class Orchestrator implements OrchestratorApi {
     try { compacting = this.store.getContextState(memberId)?.compaction ?? null; } catch { compacting = null; }
     const compactInFlight = rt.turn?.kind === "compact";
     try {
-      await runner.interrupt(this.runnerMember(member, project));
+      await runner.interrupt(this.runnerMember(member, project), why);
     } catch (e) {
       // 0.2.7 배포 전 확인(real-cli P4): 멈출 턴이 없는(쉬는) CLI 에는 키를 보내지 않았다. 그 턴은 이미 끝났으니 중단된 턴으로 적지 않는다.
       if (e instanceof CoreError && e.kind === "no_turn") {
@@ -3902,7 +3950,6 @@ export class Orchestrator implements OrchestratorApi {
    */
   async interruptForUrgent(member: Member, delivery: Delivery, sourceId: string): Promise<UrgentStop> {
     const runs = this.store.listPendingExecutions().filter(run => run.memberId === member.id).map(run => run.runId);
-    for (const id of runs) this.urgentStopped.add(id);
     // 턴 끝이 멈춤 응답보다 먼저 올 수 있어 안내 글은 멈추기 전에 줄 세운다(급한 지시와 같은 봉투로 나가게). 멈춘 것이 확인되기 전이라 어느 쪽이든 맞는 글로 쓴다.
     const notice = this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", wake: false,
       text: formatSystem(`대표의 급한 지시(전달 ${delivery.id})를 먼저 넣으려고 하던 턴을 멈추게 했습니다. 그 지시를 먼저 하세요. 하던 일이 멈췄으면, 그 지시와 어긋나지 않을 때 이어서 하고 어긋나면 그만두세요.`) });
@@ -3911,18 +3958,16 @@ export class Orchestrator implements OrchestratorApi {
     let programs: number | null;
     try {
       // real-cli P1: 화면이 '턴은 멈췄고 백그라운드 터미널만 남음'이면 interruptTurn 이 그 수를 돌려준다(그 명령이 끝나거나 /stop 해야 들어간다).
-      programs = await this.interruptTurn(member.id);
+      programs = await this.stoppingRuns(runs, () => this.interruptTurn(member.id, "urgent"));
     } catch (e) {
       const detail = ((e as Error)?.message ?? String(e)).slice(0, 200);
       // 보내지 못한 것이 확정인 실패만 되돌린다. core 의 not_stopped(멈춤 키는 갔다)·결과 모름·알 수 없는 오류는 멈췄을 수 있다.
-      const definite = e instanceof ApiError || (e instanceof CoreError && !e.uncertain && e.kind !== "not_stopped");
-      if (!definite) {
+      if (!stopRefused(e)) {
         this.urgentStopSources.add(key);
         this.store.appendActivity(member.id, "system", textRef("activity.urgent_interrupt_unconfirmed", { detail }), key);
         return "unconfirmed";
       }
       const noTurn = e instanceof ApiError && e.code === "interrupt_no_turn";
-      for (const id of runs) this.urgentStopped.delete(id);
       if (turn && rt.turn === turn && !already) turn.interrupted = false;
       this.store.transaction(() => {
         const current = this.store.getDelivery(notice.id);
@@ -4720,15 +4765,7 @@ export class Orchestrator implements OrchestratorApi {
     const rt = this.runtime(member.id);
     if (rt.turn !== turn) return false;
     const runs = this.store.listPendingExecutions().filter(run => run.memberId === member.id).map(run => run.runId);
-    for (const id of runs) this.urgentStopped.add(id);
-    try {
-      await this.interruptTurn(member.id);
-      return true;
-    } catch (e) {
-      const definite = e instanceof ApiError || (e instanceof CoreError && !e.uncertain && e.kind !== "not_stopped");
-      if (definite) for (const id of runs) this.urgentStopped.delete(id);
-      return !definite;
-    }
+    return this.stoppingRuns(runs, () => this.interruptTurn(member.id, "secretary")).then(() => true, e => !stopRefused(e));
   }
 
   /**
@@ -5767,12 +5804,17 @@ export class Orchestrator implements OrchestratorApi {
       this.confirmStop(memberId);
       const dropped: string[] = [];
       const doneTodos: Todo[] = [];
+      const undelivered: Delivery[] = [];
       for (const d of this.store.listPending(memberId)) {
-        if (d.refType === "message" && d.refId) this.store.setMessageDelivery(d.refId, "failed", `${josa(member.name, "이")} 닫혔습니다`);
+        if (d.refType === "message" && d.refId) {
+          this.store.setMessageDelivery(d.refId, "failed", `${josa(member.name, "이")} 닫혔습니다`);
+          if (d.kind === "user_message") dropped.push(`대표 글 #${d.refId} '${quotedInline(this.store.getMessage(d.refId)?.body ?? "")}'`);
+        }
         else if (d.kind === "todo_done" && d.refId) {
           const todo = this.store.getTodo(d.refId);
           if (todo?.done) doneTodos.push(todo);
-        } else if (d.kind === "instruction") dropped.push(normalizeSpace(d.text.replace(/^\[총괄\][^\n]*\n/, "")).slice(0, 120));
+        } else if (d.kind === "answer") undelivered.push(d);
+        else if (d.kind === "instruction") dropped.push(normalizeSpace(d.text.replace(/^\[총괄\][^\n]*\n/, "")).slice(0, 120));
       }
       for (const d of this.store.listOpenDecisionsByMember(memberId)) {
         this.store.closeDecision(d.id, { kind: null, reason: textRef("card.closed_member_removed", { name: member.name }), by: "시스템" });
@@ -5793,6 +5835,14 @@ export class Orchestrator implements OrchestratorApi {
       for (const todo of doneTodos) {
         if (conductor) await this.deliver({ projectId: member.projectId, memberId: conductor.id, kind: "todo_done", text: this.ownerFlows.todoDoneText(todo, conductor), refType: "todo", refId: todo.id, wake: false });
         else this.store.setTodoNoticePending(todo.id, true);
+      }
+      // 0.3.2 점검: 대표가 이미 정한 결재 답도 같다. 예전에는 말없이 사라지고 결재는 '답함'으로 남아, 총괄은 그 결정이 전해진 줄 알았다.
+      for (const d of undelivered) {
+        const decision = d.refId ? this.store.getDecision(d.refId) : null;
+        const title = decision ? ` (결재 #${decision.id} '${quotedInline(decision.title)}')` : "";
+        dropped.push(`대표의 결재 답${title}`);
+        if (conductor && conductor.id !== memberId) await this.deliver({ projectId: member.projectId, memberId: conductor.id, kind: "system", wake: false,
+          text: formatSystem(`${josa(member.name, "이")} 닫혀 대표의 결재 답이 전해지지 못했습니다${title}. 이 답에 따른 일이 남았는지 확인하세요. 답 원문:\n${d.text}`) });
       }
       return dropped;
     } finally { rt.closing = false; }

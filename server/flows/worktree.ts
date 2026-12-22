@@ -18,7 +18,7 @@ import { langsParam, renderServerText, textRef, type ServerTextCode, type Server
 import type { Member, Project, ProjectDeleteWorktrees, WorktreeArchiveRefusal, WorktreeArchiveResult, WorktreeListItem, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState, WorktreeWarning } from "../../shared/types.ts";
 import {
   BRANCH_PREFIX, BUILD_DIRS, LIVE_STATES, LOCK_WAIT, OUT_DIR, ProjectLocks, TRASH_DIR, WORKTREE_MIN_FREE_BYTES, WORKTREES_DIR, WT_TIMEOUTS,
-  adminDir, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, ensureScratchExcluded, findBuildDirs, foreignEntries, headBranch, ignoredFingerprint,
+  adminDir, worktreePresence, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, ensureScratchExcluded, findBuildDirs, foreignEntries, headBranch, ignoredFingerprint,
   inProgress, isInside, listGitWorktrees, lockOwner, lockReason, moveToTrash, outPath, porcelainPaths, purgeTrashEntry, realish, removeOutIfEmpty, revParse, summary, trashEntries,
   unlinkQuiet, worktreePath, writesAllowed, wtError, type WorktreeGit, type WorktreeListEntry, type WorktreeSummary,
 } from "../worktrees.ts";
@@ -480,11 +480,12 @@ export class WorktreeFlows {
     const project = this.store.requireProject(wt.projectId);
     const reasons: string[] = [];
     let ahead: number | null = null, dirty: number | null = null, ignored: string[] = [], nested: string[] = [];
-    const present = existsSync(wt.path) && !!adminDir(wt.path);
+    const presence = worktreePresence(wt.path);
     const ancestor = await this.git.run(project.cwd, ["merge-base", "--is-ancestor", `refs/heads/${wt.branch}`, `refs/heads/${wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
     if (ancestor.code !== 0) reasons.push(ancestor.code === 1 ? "unmerged" : "unknown");
     // 폴더가 없으면 잃을 미커밋·무시 파일도 없다. 브랜치만 본다.
-    if (!present) return { safe: reasons.length === 0, reasons, ahead, dirty, ignored, nested };
+    if (presence === "gone") return { safe: reasons.length === 0, reasons, ahead, dirty, ignored, nested };
+    if (presence === "broken") return { safe: false, reasons: [...new Set([...reasons, "unknown"])], ahead, dirty, ignored, nested };
     if (inProgress(wt.path).length) reasons.push("in_progress");
     const head = await revParse(this.git, wt.path, "HEAD", WT_TIMEOUTS.read);
     if (!head) reasons.push("unknown");
@@ -546,6 +547,7 @@ export class WorktreeFlows {
     const project = this.store.requireProject(wt.projectId);
     await this.git.run(project.cwd, ["worktree", "unlock", wt.path], { read: false });
     if (existsSync(wt.path)) {
+      if (mode !== "force" && worktreePresence(wt.path) === "broken") return this.putBack(wt, previous, mode, "git link check");
       if (mode === "safe") {
         const status = await this.git.run(wt.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"], { timeoutMs: WT_TIMEOUTS.read });
         if (status.code !== 0 || status.stdout !== "") {
@@ -1057,7 +1059,8 @@ export class WorktreeFlows {
     if (wt.state !== "kept") throw wtError(409, "worktree_archive_not_kept");
     this.requireWrites();
     const project = this.store.requireProject(wt.projectId);
-    const present = existsSync(wt.path) && !!adminDir(wt.path);
+    const presence = worktreePresence(wt.path), present = presence === "linked";
+    if (presence === "broken") throw wtError(409, "worktree_link_broken");
     const outFiles = countFiles(outPath(project.cwd, wt.dir));
     let commit: string | null;
     if (present) {

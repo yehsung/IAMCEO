@@ -27912,6 +27912,23 @@
         }
       }
     },
+    "server.text.why.input_unstarted" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the text that was typed never started a turn, so Stop closed it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "넣은 글이 시작되지 않은 채 멈춰 있어 '중단'으로 닫았습니다"
+          }
+        }
+      }
+    },
     "server.text.why.slept" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -32287,13 +32304,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Don't delete {target} (it's a repository or worktree folder)."
+            "value" : "Don't delete {target} (it's a repository, main copy, or worktree folder)."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{target} 는 지우지 않는다(저장소·작업본 폴더다)."
+            "value" : "{target} 는 지우지 않는다(저장소·본판·작업본 폴더다)."
           }
         }
       }

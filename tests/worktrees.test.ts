@@ -806,6 +806,29 @@ describe("정리(W12)·한 바퀴", () => {
 });
 
 describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)", () => {
+  test("0.3.2 점검: .git 연결이 끊긴 작업본은 '없음'이 아니라 '확인할 수 없음'이다: 닫기·정리·보관 모두 지우지 않는다", async () => {
+    for (const broken of ["removed", "reinit"] as const) {
+      const t = await enabled(); const { member, wt } = await addOwn(t);
+      t.runner.end(member.id);
+      rmSync(join(wt.path, ".git"));
+      if (broken === "reinit") ok(wt.path, "init", "-q", "-b", "main");
+      writeFileSync(join(wt.path, "unsaved.txt"), "소중한 작업");
+      await until(() => !t.runner.isBusy(member.id), "쉼");
+      const judge = await t.orch.worktrees.withLock(t.project.id, 1000, () => t.orch.worktrees.safeToRemove(t.store.getWorktree(wt.id)!));
+      expect(judge).toMatchObject({ safe: false, reasons: ["unknown"] });
+      for (let i = 0; ; i++) { try { await t.orch.closeMember(member.id); break; } catch (e) { if (i > 50) throw e; await Bun.sleep(50); } }
+      await until(() => t.store.getWorktree(wt.id)!.state === "kept", "남김");
+      await t.orch.worktrees.sweep({ force: true, ignoreAge: true });
+      for (const confirm of [false, true]) await expect(t.orch.worktrees.archive(t.project.id, wt.id, confirm)).rejects.toMatchObject({ code: "worktree_link_broken" });
+      expect(readFileSync(join(wt.path, "unsaved.txt"), "utf8")).toBe("소중한 작업");
+      expect(t.store.getWorktree(wt.id)!.state).toBe("kept");
+      // 대표가 폴더를 직접 지우면 예전처럼 치울 수 있다.
+      rmSync(wt.path, { recursive: true });
+      await t.orch.worktrees.archive(t.project.id, wt.id, false);
+      expect(["archived", "gone"]).toContain(t.store.getWorktree(wt.id)!.state);
+    }
+  }, 60_000);
+
   test("떼어진 HEAD 위 커밋·진행 중 표시가 있으면 72시간 정리·닫기에서 지우지 않는다(kept). HEAD 가 base 의 조상이면 지운다. 보관 ref 는 그 커밋을 담는다", async () => {
     const t = await enabled();
     await t.orch.setWorktreeMode(t.project.id, { enabled: true, maxWorktrees: 8 });

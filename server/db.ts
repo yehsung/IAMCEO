@@ -1209,6 +1209,12 @@ export const SECRETARY_SCHEMA: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS owner_digest_items_request ON owner_digest_items(request_id, created_at) WHERE request_id IS NOT NULL`,
 ];
 
+/** 0.3.2 점검: 서버가 멈춘 턴의 입력(StoppedInputState JSON). 팀장마다 한 줄이고, 다시 실은 전달이 받아들여지면 지운다. */
+const STOPPED_INPUT_SCHEMA = `CREATE TABLE IF NOT EXISTS stopped_inputs (
+     member_id TEXT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+     state_json TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   )`;
 /** 열은 실패하면 서버가 뜨지 않는다(글을 쓰고 읽을 때 늘 본다). 색인·표는 만들지 못해도 뜨고 다음 시작 때 다시 한다. */
 export function ensureSecretarySchema(db: Database): string[] {
   db.transaction(() => {
@@ -1218,7 +1224,7 @@ export function ensureSecretarySchema(db: Database): string[] {
     }
   })();
   const failed: string[] = [];
-  for (const sql of SECRETARY_SCHEMA) {
+  for (const sql of [...SECRETARY_SCHEMA, STOPPED_INPUT_SCHEMA]) {
     try { db.exec(sql); }
     catch { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
   }

@@ -533,6 +533,7 @@ enum ServerErrorText {
         "worktree_missing": (ko: "작업본을 찾거나 다시 만들지 못해 띄우지 않았습니다", en: "Couldn't find or remake the worktree, so the session wasn't started"),
         "worktree_project_move_unsupported": (ko: "남은 작업본이 있는 프로젝트의 폴더는 바꿀 수 없습니다. 먼저 작업본 팀장을 닫고 남은 작업본을 치우세요", en: "The folder of a project with remaining worktrees can't change. Close the worktree leads and clear the remaining worktrees first"),
         "worktree_archive_not_kept": (ko: "닫힌 팀장의 남은 작업본(kept)만 보관하고 치울 수 있습니다", en: "Only a kept worktree of a closed lead can be archived and cleared"),
+        "worktree_link_broken": (ko: "작업본 폴더의 git 연결(.git)이 끊겨 안에 저장 안 된 것이 있는지 확인할 수 없습니다. 지우지 않았습니다. 필요한 파일을 옮기고 그 폴더를 직접 지운 뒤 다시 누르세요", en: "The worktree folder's git link (.git) is broken, so there's no way to check it for unsaved work. Nothing was deleted. Move out any files you need, delete the folder yourself, then try again"),
         "worktree_nested": (ko: "작업본 안에 다른 git 작업본이나 저장소(서브모듈 포함)가 있어 치우지 않았습니다. 그 안의 커밋·변경은 보관되지 않으니 먼저 옮기거나 정리하세요", en: "There's another git worktree or repository (including a submodule) inside this worktree, so it wasn't cleared. Its commits and changes can't be archived, so move or clean it up first"),
         "worktree_ignored_changes": (ko: "보관되지 않고 지워질 파일이 있습니다. 목록을 확인한 뒤 다시 누르세요", en: "Some files won't be archived and will be deleted. Check the list, then press again"),
         "worktree_not_found": (ko: "작업본 기록을 찾을 수 없습니다", en: "Worktree record not found"),

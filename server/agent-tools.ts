@@ -714,7 +714,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     async (orch, member, a) => {
       const target = requireOther(orch, member, a.member);
       const dropped = await orch.closeMember(target.id);
-      return reply(`${josa(target.name, "을")} 닫았습니다${dropped.length ? `. 나가지 않은 지시 ${dropped.length}건: ${dropped.join(" / ")}` : ""}`);
+      return reply(`${josa(target.name, "을")} 닫았습니다${dropped.length ? `. 나가지 않은 지시${dropped.some(x => x.startsWith("대표")) ? "·대표 글·답" : ""} ${dropped.length}건: ${dropped.join(" / ")}` : ""}`);
     },
   ),
 

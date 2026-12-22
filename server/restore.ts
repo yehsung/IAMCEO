@@ -129,6 +129,18 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
       db.query(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(JSON.stringify(value), row.id);
     }
   }
+  // 0.3.2 점검: 결재 답의 첨부(0.2.7)도 같은 모양이다. 전달 글에 이 경로가 실린다. 없는 첨부를 가리키면 그 항목만 그대로 둔다(열은 옛 백업에 없을 수 있다).
+  const columns = new Set(db.query<{ name: string }, []>("PRAGMA table_info(decisions)").all().map((c) => c.name));
+  for (const column of ["answer_attachments", "last_answer_attachments", "previous_answer_json"].filter((c) => columns.has(c))) {
+    for (const row of db.query<{ id: string; value: string }, []>(`SELECT id, ${column} AS value FROM decisions WHERE ${column} IS NOT NULL`).all()) {
+      const value = JSON.stringify(JSON.parse(row.value), (_key, item: unknown) => {
+        const entry = item as { id?: unknown; path?: unknown } | null;
+        const path = entry && typeof entry === "object" && typeof entry.id === "string" && typeof entry.path === "string" ? paths.get(entry.id) : undefined;
+        return path ? { ...entry, path } : item;
+      });
+      if (value !== row.value) db.query(`UPDATE decisions SET ${column} = ? WHERE id = ?`).run(value, row.id);
+    }
+  }
   // Project working directories may also live inside IAMCEO_HOME. External cwd
   // and native session identities remain references, never copied or executed.
   for (const table of ["projects", "members"]) {

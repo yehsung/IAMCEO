@@ -266,6 +266,16 @@ export function worktreePath(projectCwd: string, dir: string): string { return j
 export function outPath(projectCwd: string, dir: string): string { return join(projectCwd, WORKTREES_DIR, OUT_DIR, dir); }
 
 /**
+ * 작업본 폴더가 있는가. gone 은 폴더가 없거나 비었다(잃을 것이 없다). broken 은 파일이 든 폴더인데 git 연결(.git 파일)이 없거나 다르다:
+ * 그 안의 git 명령은 본판을 보므로 저장 안 된 것이 있는지 확인할 수 없다. 없는 것으로 치지 않는다(지우면 되돌릴 수 없다).
+ */
+export function worktreePresence(wtPath: string): "gone" | "linked" | "broken" {
+  if (adminDir(wtPath)) return "linked";
+  try { return readdirSync(wtPath).length ? "broken" : "gone"; }
+  catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? "gone" : "broken"; }
+}
+
+/**
  * 작업본의 git 관리 폴더(`<commonDir>/worktrees/<이름>/`). 늘 `<작업본>/.git` 파일의 `gitdir:` 줄로 찾는다(dir 로 짐작하지 않는다:
  * git 은 이 이름을 경로 끝 이름으로 짓고 겹치면 숫자를 붙인다). 파일이 없거나 형식이 다르면 null.
  */

@@ -1,6 +1,7 @@
 import type { ActivityKind, ApprovalOption, ApprovalPrompt, Backend, BlockedReason, CliProvider, DeliveryEvidence, DeliveryFinding, Effort, MemberKind, MemberOrigin, PermissionMode, StatusObservation } from "../../shared/types.ts";
 import type { ContextReading } from "./context.ts";
 import type { ServerTextRef } from "../../shared/server-text.ts";
+import type { InterruptReason } from "../service-contracts.ts";
 
 // 실행기 계약. 운영이 등록하는 실행기는 core 하나다(server/runner/core.ts 의 CoreRunner).
 // 옛 herdr·headless 실행기는 지웠다. 그 실행기만 내던 이벤트(context·subagents·background)와 전용 옵션도 함께 없앴다.
@@ -274,7 +275,8 @@ export interface Runner {
   occupiesTurnSlot?(memberId: string): boolean;
   compact(m: RunnerMember, focus: string, o: StartOpts): Promise<SendResult>;
   setParallel(m: RunnerMember, on: boolean, o: StartOpts): Promise<SendResult>; // /effort ultracode on|off
-  interrupt(m: RunnerMember): Promise<void>;
+  /** why: 누가 멈췄나(기본 owner). 멈춘 턴의 입력을 다음 전달에 어떻게 다시 실을지 정한다(StoppedInputState). */
+  interrupt(m: RunnerMember, why?: InterruptReason): Promise<void>;
   /**
    * 잠재우기: 터미널을 끝낸다(세션 기록은 남는다). {whileWorking:false} 면 최종 상태를 다시 검사하고,
    * 실제 종료를 확인한 뒤 resolve 한다.

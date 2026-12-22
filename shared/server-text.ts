@@ -128,6 +128,7 @@ export const SERVER_TEXTS = {
   // 0.2.10: 이어 연 줄 알았던 Gemini(Antigravity CLI) 대화가 실제로는 새 대화였다(재시작 이어가기로 처리했던 실행을 중단으로 다시 알린다).
   "why.gemini_resume_lost": { ko: "이전 대화를 이어 열지 못해 새 대화로 열렸습니다(앞 대화의 맥락 없음)", en: "the previous conversation couldn't be reopened, so a new one was opened (the earlier context is gone)" },
   // 실행 중단의 까닭(endExecution 의 사유). journal 에는 한국어 문장 그대로 남는다.
+  "why.input_unstarted": { ko: "넣은 글이 시작되지 않은 채 멈춰 있어 '중단'으로 닫았습니다", en: "the text that was typed never started a turn, so Stop closed it" },
   "why.slept": { ko: "팀원을 잠재워 실행을 종료했습니다", en: "the staff member was put to sleep, which ended the run" },
   "why.closed": { ko: "팀원을 닫아 실행을 종료했습니다", en: "the staff member was closed, which ended the run" },
   "why.settings_changed": { ko: "세션 설정을 변경했습니다", en: "the session settings changed" },
@@ -424,7 +425,7 @@ export const SERVER_TEXTS = {
   "worktree.guard_remote_ref": { ko: "원격 브랜치(origin/… 등)를 받아 합치지 않는다. 본판의 새 변경은 git merge {base} 로 받는다.", en: "Don't merge remote branches (origin/… and the like). Take new changes from the main copy with git merge {base}." },
   "worktree.guard_add_force": { ko: "무시된 파일은 커밋하지 않는다(git add -f·--force). 저장소에 들어갈 파일만 git add <경로>.", en: "Don't commit ignored files (git add -f or --force). Add only files that belong in the repository with git add <path>." },
   "worktree.guard_outside_own": { ko: "본판과 다른 작업본에서는 읽기만 한다. 이 일은 네 작업본 {worktree} 에서 한다.", en: "Only read in the main copy and in other worktrees. Do this in your worktree {worktree}." },
-  "worktree.guard_rm_repo": { ko: "{target} 는 지우지 않는다(저장소·작업본 폴더다).", en: "Don't delete {target} (it's a repository or worktree folder)." },
+  "worktree.guard_rm_repo": { ko: "{target} 는 지우지 않는다(저장소·본판·작업본 폴더다).", en: "Don't delete {target} (it's a repository, main copy, or worktree folder)." },
   "worktree.guard_write_base": { ko: "본판 파일은 고치지 않는다. 같은 파일을 네 작업본 경로 {suggest} 로 고친다.", en: "Don't edit files in the main copy. Edit the same file at your worktree path {suggest}." },
   "worktree.guard_write_other": { ko: "다른 팀장의 작업본은 읽기만 한다.", en: "Only read other leads' worktrees." },
   "worktree.guard_write_shared": { ko: ".worktrees/ 아래는 고치지 않는다(팀장마다의 작업본이다).", en: "Don't change anything under .worktrees/ (those are each lead's worktrees)." },

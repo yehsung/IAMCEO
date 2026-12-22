@@ -480,6 +480,7 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
     yield;
     const db = new Database(join(stage, "iamceo.db"), { readonly: true });
     const attachments: BackupManifest["attachments"] = [];
+    const resized: { id: string; size: number }[] = [];
     try {
       for (const [index, row] of attachmentRows(db).entries()) {
         if (/\.p8$/i.test(row.name) || /\.p8$/i.test(row.path)) throw new Error("p8 cannot be included in backups");
@@ -493,11 +494,20 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
         const sourcePath = backupPath(join(home, "uploads"), join(home, relative(root, row.path)));
         const path = `attachments/${index}.bin`;
         const copied = backupFile(sourcePath, join(stage, path));
-        if (copied.size !== row.size) throw new Error("Backup attachment size mismatch");
+        // 올린 뒤 바뀐 첨부 하나 때문에 백업 전체를 잃지 않는다: 지금 파일을 담고, 사본 DB 의 크기를 그 파일에 맞춘다(원본 DB 는 그대로).
+        if (copied.size !== row.size) resized.push({ id: row.id, size: copied.size });
         attachments.push({ id: row.id, sourcePath: row.path, path, ...copied });
         yield;
       }
     } finally { db.close(); }
+    if (resized.length) {
+      const copy = new Database(join(stage, "iamceo.db"));
+      try {
+        copy.exec("PRAGMA journal_mode = DELETE");
+        copy.transaction(() => { for (const { id, size } of resized) copy.query("UPDATE attachments SET size = ? WHERE id = ?").run(size, id); })();
+      } finally { copy.close(); }
+      console.warn(`[backup] 올린 뒤 크기가 바뀐 첨부 ${resized.length}개를 지금 내용으로 담았습니다: ${resized.slice(0, 5).map((r) => r.id).join(", ")}`);
+    }
     const configs: BackupManifest["configs"] = [];
     for (const path of ["config.json", "apns.json"] as const) {
       if (path === "apns.json" && !existsSync(join(home, path))) continue;

@@ -1,7 +1,7 @@
 import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname } from "node:path";
 
-export interface LogWriterOptions { maxBytes?: number; generations?: number; maxPendingBytes?: number }
+export interface LogWriterOptions { maxBytes?: number; generations?: number; maxPendingBytes?: number; retryMs?: number; now?: () => number }
 
 /** Prefixes each non-empty line with the time the supervisor received it, so runtime warnings and
  * stack dumps the server never formatted are also datable. State carries across chunk boundaries. */
@@ -42,11 +42,16 @@ export class BoundedLogWriter {
   private pending = 0;
   private scheduled?: ReturnType<typeof setImmediate>;
   private closed = false;
+  private failedAt = 0;
+  private readonly retryMs: number;
+  private readonly now: () => number;
 
   constructor(readonly path: string, options: LogWriterOptions = {}) {
     this.maxBytes = options.maxBytes ?? 10 * 1024 * 1024;
     this.generations = options.generations ?? 5;
     this.maxPendingBytes = options.maxPendingBytes ?? 1024 * 1024;
+    this.retryMs = options.retryMs ?? 30_000;
+    this.now = options.now ?? Date.now;
     for (const value of [this.maxBytes, this.generations, this.maxPendingBytes]) {
       if (!Number.isSafeInteger(value) || value < 1) throw new Error("Invalid log bound");
     }
@@ -75,6 +80,7 @@ export class BoundedLogWriter {
     if (this.closed) throw new Error("Log writer is closed");
     const length = chunk.byteLength;
     if (length === 0) return true;
+    if (this.failed && this.now() - this.failedAt >= this.retryMs) this.recover();
     if (this.failed || length > this.maxPendingBytes - this.pending) { this.droppedBytes += length; return false; }
     // Copy: a caller may reuse its read buffer before the next drain.
     this.queue.push(Buffer.from(chunk));
@@ -101,7 +107,7 @@ export class BoundedLogWriter {
           this.size += count;
         }
       } catch {
-        this.failed = true;
+        this.failed = true; this.failedAt = this.now();
         this.droppedBytes += chunk.length - offset;
         // Never recursively log a disk failure through the same writer.
         if (this.fd !== undefined) { closeSync(this.fd); this.fd = undefined; }
@@ -109,6 +115,13 @@ export class BoundedLogWriter {
     }
   }
 
+  /** 디스크가 잠깐 찬 것처럼 지나가는 실패 뒤에 다시 연다. 예전에는 한 번 실패하면 서버를 다시 켤 때까지 그 로그가 끊겼다. 무엇이 빠졌는지 한 줄 남긴다. */
+  private recover(): void {
+    try { this.reopen(); } catch { this.failedAt = this.now(); return; }
+    this.failed = false;
+    const note = Buffer.from(`\n${new Date(this.now()).toISOString()} [log] 로그를 쓰지 못해 지금까지 ${this.droppedBytes}바이트를 버렸습니다. 다시 씁니다\n`);
+    this.queue.push(note); this.pending += note.length;
+  }
   private reopen(): void {
     const fd = openSync(this.path, constants.O_CREAT | constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
     try {

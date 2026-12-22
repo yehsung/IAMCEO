@@ -199,9 +199,16 @@ export class SecretaryFlows {
     // 뒤 글이 함께 실렸을 때만 표시한다(앞 글 하나만 넘겼으면 그 글이 요청이다).
     const latest = sources.reduce((a, b) => (b.at > a.at ? b : a), sources[0]!);
     const asked = new Set(sources.filter(m => m.id !== latest.id && askedAbout(this.store, m)).map(m => m.id));
-    const existing = book.requestIdBySource(project.id, sources[0]!.id);
-    if (existing) {
-      const request = book.request(existing)!;
+    const before = book.requestIdBySource(project.id, sources[0]!.id), existing = before ? book.request(before) : null;
+    let key = sources[0]!;
+    if (existing && CLOSED_STAGES.has(existing.stage)) {
+      // 0.3.2 점검: 취소했거나 끝난 일을 대표가 다시 하라고 했다. 예전에는 '이미 넘긴 요청'으로 돌려줘, 일은 아무에게도 가지 않는데 대표에게는 '다시 맡겼어요'가 남았다.
+      // 아직 요청의 열쇠(첫 근거)로 쓰지 않은 대표 글을 열쇠로 새 요청을 만든다. 그런 글이 없으면 다시 하라는 말이 없는 것이라, reply 를 남기지 않고 거절한다.
+      const fresh = [...sources].reverse().find(m => !book.requestIdBySource(project.id, m.id));
+      if (!fresh) throw new ApiError(409, `그 대표 글로 넘긴 요청 #${existing.id} 는 이미 ${existing.stage === "dropped" ? "취소됐습니다" : "끝났습니다"}. 넘기지 않았고 대표에게 남긴 말도 없습니다. 대표가 다시 하라고 했으면 그 말을 한 대표 글 번호도 source_message_ids 에 넣어 create 하세요`, "request_closed");
+      key = fresh;
+    } else if (existing) {
+      const request = existing;
       // 검토 뒤(flows-8): 이미 넘긴 요청이어도 reply 는 대표에게 남긴다(도구 설명대로 '턴 끝 글 없이 끝낸다'를 따른 비서의 대표 글이 답 없이 남지 않게).
       const replied = this.replyWithoutChange(secretary, input.reply);
       return { request, created: false, deliveryId: this.createDeliveryOf(request), ...(replied ? { replyMessageId: replied.id } : {}) };
@@ -225,7 +232,7 @@ export class SecretaryFlows {
       const attachments = this.port.attachmentsFor(pm, sources.flatMap(m => m.attachments));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
         text: formatRequest(id, summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) })), note, attachments) });
-      book.insertRequest({ id, projectId: project.id, sourceMessageIds: sources.map(m => m.id), secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
+      book.insertRequest({ id, projectId: project.id, sourceMessageIds: [key.id, ...sources.filter(m => m.id !== key.id).map(m => m.id)], secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
       const reverted = input.reverts ? book.request(bareId(input.reverts)) : null;
       if (reverted && reverted.projectId === project.id && reverted.id !== id) book.setReverts(id, reverted.id);
@@ -338,6 +345,9 @@ export class SecretaryFlows {
     const before = this.store.db.query<{ id: string }, [string, string]>(
       "SELECT id FROM messages WHERE project_id = ? AND COALESCE(channel, '') <> 'team' AND id <> ? ORDER BY at DESC, rowid DESC LIMIT 1").get(message.projectId, message.id);
     if (!before || ![request.replyMessageId, ...request.sourceMessageIds].includes(before.id)) return null;
+    // 0.3.2 점검: 앞 글이 되물음('끝나면 배포까지 할까요?')이면 '하지마'는 그 물음의 답일 수 있다. 일 전체를 멈추지 않고 비서가 정한다.
+    const said = this.store.requireMessage(before.id);
+    if (!said.mine && (said.choices?.length || /[?？]/.test(said.body))) return null;
     return this.cancelRequest(secretary, { requestId: request.id, sourceMessageIds: [message.id] });
   }
 

@@ -123,15 +123,24 @@ export function snapshotDatabase(source: string, target: string): number {
 export function restoreDatabase(owner: HomeOwner, snapshot: string, aside: string): void {
   const live = join(owner.home, "iamceo.db");
   if (!existsSync(snapshot)) throw new LifecycleError(say(`되돌릴 DB 사본이 없습니다: ${snapshot}`, `The database copy to restore is missing: ${snapshot}`));
-  mkdirSync(aside, { recursive: true, mode: 0o700 });
-  for (const suffix of ["", "-wal", "-shm"]) {
-    if (existsSync(live + suffix)) renameSync(live + suffix, join(aside, `iamceo.db${suffix}`));
-  }
+  // 사본을 다 옮겨 적은 뒤에야 지금 DB 를 뺀다. 예전에는 먼저 빼서, 복사가 실패하면(디스크 가득 참 등) DB 가 없는 홈이 남고 서버가 빈 DB 로 떴다.
   const temp = join(owner.home, `.iamceo.db.restore-${process.pid}`);
-  copyFileSync(snapshot, temp, constants.COPYFILE_EXCL);
-  chmodSync(temp, 0o600);
-  fsyncFile(temp);
-  renameSync(temp, live);
+  const moved: string[] = [];
+  try {
+    rmSync(temp, { force: true }); // 같은 번호의 프로세스가 도중에 죽어 남긴 것
+    copyFileSync(snapshot, temp, constants.COPYFILE_EXCL);
+    chmodSync(temp, 0o600);
+    fsyncFile(temp);
+    mkdirSync(aside, { recursive: true, mode: 0o700 });
+    for (const suffix of ["", "-wal", "-shm"]) {
+      if (existsSync(live + suffix)) { renameSync(live + suffix, join(aside, `iamceo.db${suffix}`)); moved.push(suffix); }
+    }
+    renameSync(temp, live);
+  } catch (error) {
+    for (const suffix of moved) renameSync(join(aside, `iamceo.db${suffix}`), live + suffix);
+    rmSync(temp, { force: true });
+    throw error;
+  }
   const dir = openSync(owner.home, constants.O_RDONLY | constants.O_DIRECTORY);
   try { fsyncSync(dir); } finally { closeSync(dir); }
 }

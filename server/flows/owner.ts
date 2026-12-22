@@ -1,7 +1,7 @@
 // 대표 쪽 업무 흐름(G): 대표의 메시지·결재 답·할 일 완료, 대표가 AI 가 닫은 결재를 다시 열기,
 // 받을 사람이 없어 멈춘 대표의 글을 총괄에게 넘기기. orchestrator.ts 에서 옮겨 왔다(동작은 그대로다).
 // 원본을 저장소에 쓰고 전달 의도를 줄 세운 뒤 펌프를 민다. 총괄 띄우기·펌프·턴 상태는 Orchestrator 가 맡고, 여기서는 포트로만 부른다.
-import { copyFileSync, existsSync, linkSync, mkdirSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { RevisionPrecondition, TodoDoneRequest, TodoWriteResult } from "../../shared/operations.ts";
 import type { AnswerReq, Attachment, Decision, DecisionReanswerReq, Delivery, Member, Message, Project, SendMessageReq, Todo } from "../../shared/types.ts";
@@ -332,12 +332,14 @@ export class OwnerFlows {
       // 전에 올라온 첨부의 이름에는 위험한 글자가 남아 있을 수 있다. 전달 글에 들어가는 경로는 이 이름으로 만든다.
       const dest = join(dir, `${a.id}-${sanitizeName(a.name)}`);
       try {
-        if (!existsSync(dest)) {
-          try {
-            linkSync(a.path, dest);
-          } catch {
-            copyFileSync(a.path, dest);
-          }
+        // 0.3.2 점검: 링크가 아니라 복제(APFS 는 공간을 더 쓰지 않는다)로 준다. 링크면 팀장이 받은 파일을 제자리에서 고칠 때 대표의 원본도 바뀌고,
+        // 크기가 달라진 원본 때문에 정기 백업까지 실패했다. 예전에 링크로 준 것은 다시 전달할 때 복제로 바꾼다.
+        const given = statSync(dest, { throwIfNoEntry: false }), source = given && given.nlink > 1 ? statSync(a.path) : null;
+        if (!given || (source && source.ino === given.ino && source.dev === given.dev)) {
+          const temp = `${dest}.${process.pid}.tmp`;
+          rmSync(temp, { force: true });
+          copyFileSync(a.path, temp, constants.COPYFILE_FICLONE);
+          renameSync(temp, dest);
         }
         return { ...a, path: dest };
       } catch {
@@ -454,6 +456,7 @@ export class OwnerFlows {
     if (decision.status !== "closed" || !decision.closeKind) throw new ApiError(409, "AI가 닫은 결재만 다시 열 수 있습니다", "decision_reopen_refused");
     // Y: 다시 연 까닭은 코드로 남겨 보고 언어로 그린다(한국어면 예전 문장 그대로).
     const who = decision.closedBy ?? "AI";
+    const followUp = this.store.getDecisionFollowUp(decisionId);
     const reopened = this.store.reopenDecision(decisionId, decision.closeReason ? textRef("card.reopen_by_owner_reason", { who, reason: normalizeSpace(decision.closeReason) }) : textRef("card.reopen_by_owner", { who }));
     const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
     const note = `대표가 결재 #${decision.id} 를 다시 열었습니다(질문 '${quotedInline(decision.title)}'). 닫은 것은 취소이며 답이 오면 전달됩니다`;
@@ -463,8 +466,11 @@ export class OwnerFlows {
       // 핫픽스 B 남은 것: Codex 백그라운드 프로그램만 남은 팀장도 턴은 끝났다(명부는 쉬는 중). 다시 연 결재를 기다리는 '결재 기다림'으로 바꾼다.
       if (fresh?.status === "idle" && (this.port.turnEnded ? this.port.turnEnded(fresh) : !this.port.isBusy(fresh))) this.port.settle(fresh);
     }
+    // 닫으며 준 후속 지시는 이미 나갔을 수 있다. 그 일을 하는 팀장에게도 닫음이 취소됐다고 알린다.
+    const doer = followUp?.kind === "instruction" ? this.store.getMember(followUp.memberId) : null;
+    if (doer && doer.id !== asker?.id && doer.origin !== "manual") await this.port.deliver({ projectId: decision.projectId, memberId: doer.id, kind: "system", text: formatSystem(`${note}. 그 결재를 닫으며 받은 후속 지시는 대표의 답이 올 때까지 새로 진행하지 마세요`), wake: false });
     const lead = this.store.getConductor(decision.projectId);
-    if (lead && lead.id !== asker?.id) await this.port.deliver({ projectId: decision.projectId, memberId: lead.id, kind: "system", text: formatSystem(note), wake: false });
+    if (lead && lead.id !== asker?.id && lead.id !== doer?.id) await this.port.deliver({ projectId: decision.projectId, memberId: lead.id, kind: "system", text: formatSystem(note), wake: false });
     return this.store.requireDecision(reopened.id);
   }
 

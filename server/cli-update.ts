@@ -305,7 +305,16 @@ class UpdateLog {
     const chunk = redactLog(text).slice(0, LOG_LIMIT - this.written);
     try { this.written += writeSync(this.fd, chunk); } catch { /* 로그는 진단용이다. 쓰지 못해도 업데이트는 이어 간다 */ }
   }
-  close(): void { if (this.fd !== null) { try { closeSync(this.fd); } catch { /* 이미 닫혔다 */ } this.fd = null; } }
+  close(): void {
+    if (this.fd === null) return;
+    try { closeSync(this.fd); } catch { /* 이미 닫혔다 */ }
+    this.fd = null;
+    // 떨어진 명령은 파일에 바로 쓴다(0.2.14). 끝난 뒤 한 번 비밀을 가린다(npm 이 계정이 든 저장소 주소를 오류에 찍는 경우).
+    try {
+      const text = readFileSync(this.path, "utf8"), clean = redactLog(text);
+      if (clean !== text) writeFileSync(this.path, clean, { mode: 0o600 });
+    } catch { /* 진단용이다 */ }
+  }
 }
 
 type StepResult = { kind: "ok" } | { kind: "failed"; code: ErrorCode };
@@ -681,7 +690,7 @@ export class CliUpdates {
             try { await this.options.onInstalled?.(cli, installed); } catch (error) { console.warn("[cli-update] 새 판 적용을 시작하지 못했습니다:", (error as Error).message); }
             this.watchPending();
           } else this.finish(run, "cli_update_interrupted");
-        } finally { log.close(); this.clearInFlight(cli); }
+        } finally { log.close(); if (!this.stopped) this.clearInFlight(cli); } // 멈추는 중이면 남긴다: 다음 서버가 이어서 기다린다(execute 와 같다)
       })().catch(error => { console.error(`[cli-update] 끊긴 업데이트를 마무리하지 못했습니다:`, (error as Error).message); if (run.phase !== "done" && run.phase !== "failed") this.finish(run, "cli_update_interrupted"); })
         .finally(() => { this.active.delete(cli); });
       this.active.set(cli, work);

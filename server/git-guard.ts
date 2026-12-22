@@ -114,6 +114,8 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
   const within = (path: string, root: string | null | undefined): boolean => !!root && (path === root || path.startsWith(root === "/" ? "/" : root + "/"));
   const parentOf = (path: string): string => { const cut = path.lastIndexOf("/"); return cut <= 0 ? "/" : path.slice(0, cut); };
   const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+  /** 풀지 못한 폴더(변수·명령 치환). 실제로 없는 절대 경로라 어떤 프로젝트에도 들지 않는다. 이 판정은 통째로 글이 되어 CLI 안에서 돌므로 여기 안에 둔다. */
+  const UNKNOWN_DIR = "/.iamceo-unknown-dir";
   const places = (ctx: GitGuardCtx) => {
     const project = real(ctx.project);
     return {
@@ -165,7 +167,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     let i = 1;
     for (; i < argv.length; i++) {
       const a = argv[i]!;
-      if (a === "-C") { cwd = resolve(cwd, argv[i + 1] ?? "."); i++; continue; }
+      if (a === "-C") { cwd = moved(cwd, argv[i + 1] ?? "."); i++; continue; }
       if (a === "-c") { configs.push(argv[i + 1] ?? ""); i++; continue; }
       if (a.startsWith("-c") && !a.startsWith("--") && a.length > 2) { configs.push(a.slice(2)); continue; }
       if (a.startsWith("--config-env=")) { configs.push(a.slice(13)); continue; }
@@ -349,16 +351,29 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
   };
 
   // ---- rm ----
+  /**
+   * dir 에서 target 으로 갈 자리. `$PWD`·`$HOME` 은 풀고, 그 밖의 변수·명령 치환이 든 경로는 어디인지 모르는 폴더(UNKNOWN_DIR)로 본다:
+   * 그 아래의 상대 경로 판정은 프로젝트 밖이라 통과한다(오탐보다 놓침, 머리말). 절대 경로로 가면 다시 안다.
+   */
+  const moved = (dir: string, target: string): string => {
+    const path = target.replace(/^\$(?:PWD|\{PWD\})(?=\/|$)/, dir).replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, deps.home);
+    return /[$`]/.test(path) ? UNKNOWN_DIR : resolve(dir, path);
+  };
   const judgeRm = (words: string[], dir: string, ctx: GitGuardCtx): GuardVerdict => {
     const s = split(words.slice(1), []);
-    if (!hasFlag(s.flags, ["--recursive"], "rR")) return ok;
     const P = places(ctx);
+    // 자기 작업본의 .git 은 파일이라 -r 없이도 지워지고 옮겨진다. 연결이 끊기면 그 안의 git 명령이 본판을 본다.
+    const own = P.own === null ? undefined : [...s.positional, ...(s.after ?? [])].find((t) => real(moved(dir, t)) === P.own + "/.git");
+    if (own !== undefined) return no("rm_repo", { target: own });
+    if (nameOf(words[0]!) === "mv" || !hasFlag(s.flags, ["--recursive"], "rR")) return ok;
     for (const target of [...s.positional, ...(s.after ?? [])]) {
-      const p = real(resolve(dir, target));
+      const p = real(moved(dir, target));
       const parent = parentOf(p);
       const protectedPath = within(P.common, p) || within(p, P.common) || p === P.trees
         || (parent === P.trees && nameOf(p) !== ".out") || (!!P.own && p === P.own + "/.git");
-      if (protectedPath) return no("rm_repo", { target });
+      // 본판의 소스를 통째로 지우는 것도 막는다(own 은 Edit·Write 로도 본판을 고치지 못한다). `<본판>/*` 는 본판 자체로 본다.
+      const base = P.own !== null && ctx.profile === "own" && within(p.replace(/\/\*+$/, ""), P.project) && !within(p, P.own) && !within(p, P.out);
+      if (protectedPath || base) return no("rm_repo", { target });
     }
     return ok;
   };
@@ -504,7 +519,12 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     for (const piece of lex(command)) {
       if (piece.paren === "(") { stack.push({ dir, prev, dirs: dirs.slice(), env: { ...env } }); continue; }
       if (piece.paren === ")") { const back = stack.pop(); if (back) { dir = back.dir; prev = back.prev; dirs = back.dirs; env = back.env; } continue; }
-      if (piece.bad || !piece.words) continue;
+      if (piece.bad || !piece.words) {
+        // `cd $(mktemp -d)` 처럼 풀지 못한 폴더로 갔다. 그 뒤의 상대 경로 명령은 어디인지 모른다.
+        const head = piece.words?.find((w) => !ASSIGN.test(w) && !KEYWORDS.includes(w));
+        if (head === "cd" || head === "pushd") go(UNKNOWN_DIR);
+        continue;
+      }
       const words = piece.words.slice();
       const local: Record<string, string | undefined> = {};
       while (words.length && ASSIGN.test(words[0]!)) assign(words.shift()!, local);
@@ -546,7 +566,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
       if (name === "cd") {
         const target = words.slice(1).find((w) => w === "-" || !w.startsWith("-"));
         if (target === "-") { if (prev !== null) go(prev); continue; }
-        go(target === undefined ? deps.home : resolve(dir, target));
+        go(target === undefined ? deps.home : moved(dir, target));
         continue;
       }
       if (name === "dirs") { if (words.includes("-c")) dirs = []; continue; }
@@ -563,7 +583,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
             continue;
           }
           if (arg === undefined) { if (dirs.length) { const top = dirs[0]!; dirs = [dir, ...dirs.slice(1)]; go(top); } continue; }
-          const next = arg === "-" ? prev : resolve(dir, arg);
+          const next = arg === "-" ? prev : moved(dir, arg);
           if (next === null) continue;
           if (noCd) { dirs = [next, ...dirs]; continue; }
           dirs = [dir, ...dirs];
@@ -581,7 +601,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
         continue;
       }
       if (name === "git") { const verdict = judgeArgv(words, dir, ctx, { ...env, ...local }); if (!verdict.ok) return verdict; continue; }
-      if (name === "rm") { const verdict = judgeRm(words, dir, ctx); if (!verdict.ok) return verdict; continue; }
+      if (name === "rm" || name === "mv") { const verdict = judgeRm(words, dir, ctx); if (!verdict.ok) return verdict; continue; }
     }
     return ok;
   };

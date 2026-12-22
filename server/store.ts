@@ -60,7 +60,7 @@ import type {
 } from "../shared/types.ts";
 import { BLOCKED_CODES, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, type BlockedCode } from "../shared/types.ts";
 import type { MemberRevisions, OperationKind, OperationReceipt, OperationStatus, SyncRevisions, ManualInboxBatch } from "../shared/operations.ts";
-import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, DomainRecorder, LifecycleJournal, MessageReadStore, ProjectPatchStore, RunnerRecoveryStore, TerminalLease, RunnerRecoveryState, ReportReferences, BoardReview } from "./service-contracts.ts";
+import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, DomainRecorder, LifecycleJournal, MessageReadStore, ProjectPatchStore, RunnerRecoveryStore, StoppedInputState, TerminalLease, RunnerRecoveryState, ReportReferences, BoardReview } from "./service-contracts.ts";
 import type { RunnerTerminalIdentity } from "./runner/types.ts";
 import type { Bus } from "./bus.ts";
 import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
@@ -3603,6 +3603,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.0(S7): 다시 열면 누가 답했는지도 지운다(다음 답이 정한다).
       if (this.hasDecisionAnswerColumns()) this.run("UPDATE decisions SET answered_by = NULL, answered_by_member = NULL, answer_source_message_id = NULL, answer_quote = NULL WHERE id = ? AND answered_by IS NOT NULL", id);
       // 0.3.1(R4): 다시 답해 바꾼 기록도 지운다(다시 열린 카드에 '바꿈'이 남지 않게. 이력은 활동 줄·대표 대화의 시스템 글에 남았다).
+      this.run("UPDATE decisions SET follow_up_json = NULL WHERE id = ? AND follow_up_json IS NOT NULL", id);
       if (this.hasReanswerColumns()) this.run("UPDATE decisions SET previous_answer_json = NULL, reanswered_at = NULL WHERE id = ? AND (previous_answer_json IS NOT NULL OR reanswered_at IS NOT NULL)", id);
       const decision = this.requireDecision(id);
       this.recordDecision(before, decision);
@@ -5748,6 +5749,18 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   lastWrittenRun(memberId: string, generation: number): { dispatch: DeliveryDispatch | null; ended: boolean } | null {
     const run = this.lastWrittenExecution(memberId, generation);
     return run ? { dispatch: this.getDispatch(run.runId), ended: run.phase === "ended" || run.phase === "interrupted" } : null;
+  }
+
+  /** RunnerRecoveryStore.stoppedInput: 서버가 멈춘 턴의 입력(되살아나면 지울 글, 다음 전달에 다시 실을 글). 읽지 못하면 없는 것으로 본다. */
+  stoppedInput(memberId: string): StoppedInputState | null {
+    try {
+      const r = this.row("SELECT state_json FROM stopped_inputs WHERE member_id = ?", memberId);
+      return r ? JSON.parse(r.state_json) as StoppedInputState : null;
+    } catch { return null; }
+  }
+  saveStoppedInput(memberId: string, state: StoppedInputState | null): void {
+    if (state) this.run("INSERT INTO stopped_inputs (member_id, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(member_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at", memberId, JSON.stringify(state), nowIso());
+    else this.run("DELETE FROM stopped_inputs WHERE member_id = ?", memberId);
   }
 
   claimExecutionNotice(runId: string, kind: "interruption" | "report", write: () => void): boolean {

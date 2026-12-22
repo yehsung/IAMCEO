@@ -126,7 +126,20 @@ export interface RunnerRecoveryState {
   lease: TerminalLease | null;
   unresolvedDispatches: DeliveryDispatch[];
 }
+/**
+ * 0.3.2 점검: 서버가 멈춘 Claude 턴의 입력. Claude 는 답을 내기 전에 멈춘 입력을 입력칸에 되살리고 대화에서는 뺀다. 서버가 다시 떠도 남게 저장한다.
+ * - stopped: 되살아나면 지울 글(이 터미널·세션·세대에서 IAMCEO 가 넣은 것). keyed 는 지우는 키를 이미 눌렀는가(멈춤마다 한 번).
+ * - lost: 지워서 대화에서 빠진 글. 같은 세션(sessionId)에 다음 전달이 받아들여질 때까지 남는다. byOwner 는 대표가 '중단'으로 멈춘 것.
+ */
+export interface StoppedInputState {
+  stopped: { text: string; terminalId: string; sessionId: string | null; generation: number | undefined; why: InterruptReason; keyed: boolean } | null;
+  lost: { sessionId: string | null; parts: { text: string; byOwner: boolean }[] } | null;
+}
+/** 누가 멈췄나. owner 앱의 '중단', urgent 급한 지시, secretary 비서 턴 다시 묶기·꼬리 끊기(서버가 같은 글을 다시 줄 세우므로 다시 싣지 않는다). */
+export type InterruptReason = "owner" | "urgent" | "secretary";
 export interface RunnerRecoveryStore {
+  stoppedInput?(memberId: string): StoppedInputState | null;
+  saveStoppedInput?(memberId: string, state: StoppedInputState | null): void;
   /** Start journal supplies launch time for terminals created before the startedAt label. */
   getLifecycleJournal?(operationId: string): LifecycleJournal | null;
   inputState(memberId: string): RunnerRecoveryState;

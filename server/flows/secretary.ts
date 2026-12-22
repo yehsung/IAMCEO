@@ -322,6 +322,26 @@ export class SecretaryFlows {
   }
 
   /**
+   * 0.3.2(N3): 방금 맡긴 일에 이어 대표가 '취소해'처럼 취소만 말했으면 비서의 턴을 기다리지 않고 서버가 바로 cancelRequest 를 부른다(비서 길은 8초쯤이라
+   * 작은 일은 팀장이 먼저 끝냈다, 실측 0/2). 대표에게 하는 답은 그대로 비서가 한다(판 요약에 '취소'가 보이고, cancel 을 또 불러도 이미 취소로 답한다).
+   * 뜻이 하나뿐일 때만이다: 열린 요청이 하나, 맡긴 지 QUICK_CANCEL_MS 안, 열린 결재 없음, 비서 칸의 바로 앞 글이 그 요청의 답 글(또는 근거 글). 아니면 비서가 정한다.
+   */
+  quickCancel(secretary: Member, message: Message): Promise<RequestResult> | null {
+    if (!quickCancelText(message.body) || message.attachments.length || message.contextFileId) return null;
+    const book = secretaryBook(this.store);
+    if (!book.available()) return null;
+    const open = book.list(message.projectId, 0).open;
+    const request = open[0];
+    if (!request || open.length !== 1 || request.stage === "reported" || request.stage === "blocked") return null;
+    if (Date.parse(message.at) - Date.parse(request.createdAt) > QUICK_CANCEL_MS) return null;
+    if (this.store.listOpenDecisions(message.projectId).length) return null;
+    const before = this.store.db.query<{ id: string }, [string, string]>(
+      "SELECT id FROM messages WHERE project_id = ? AND COALESCE(channel, '') <> 'team' AND id <> ? ORDER BY at DESC, rowid DESC LIMIT 1").get(message.projectId, message.id);
+    if (!before || ![request.replyMessageId, ...request.sourceMessageIds].includes(before.id)) return null;
+    return this.cancelRequest(secretary, { requestId: request.id, sourceMessageIds: [message.id] });
+  }
+
+  /**
    * 0.3.1(C2, ux-design R8): 대표가 진행 중인 요청에 조건을 덧붙였다(request 도구 amend, "아 그리고 커밋도", "6시 말고 7시로"). 새 요청을 만들지 않고
    * 한 거래에서: 요청의 근거 글·대표 원문에 덧붙인 글을 더하고 '조건 바뀜'(amended_at)을 적고, 팀 소식에 덧붙임 기록 글, PM 에게
    * `[비서 요청 덧붙임 #rq]` 전달(kind request, 깨움)을 넣는다. 단계는 그대로다(PM 이 같은 팀장에게 보충 지시로 반영한다, pm.md).
@@ -738,6 +758,16 @@ export function checkAssignRequest(store: Store, assignedBy: Member | undefined,
 }
 
 /** 0.3.1(재실측 문제 7): 취소한 요청의 일을 맡기려 할 때의 오류 글(AI 에게 주는 글). */
+/** 맡긴 지 이만큼 안의 취소만 서버가 바로 받는다. */
+const QUICK_CANCEL_MS = 2 * 60_000;
+const QUICK_CANCEL = /^(아+|아니+|아니다|아냐|야|앗|어|잠깐만?|잠시만)*(방금(거|꺼|한거|그거)?|그거|이거|그일|그건)?(그냥)?(취소|취소(해|할게|하자|할래)|하지마(세요)?|하지말아|그만|그만(해|하자)|멈춰|중단|중단해|스톱|stop|cancel)(요|줘|줘요|주세요)?$/;
+
+/** 취소만 말한 글인가. 글 전체가 맞아야 한다('취소 버튼 만들어 줘'·'환불 취소해'는 아니다). */
+export function quickCancelText(text: string): boolean {
+  const said = text.normalize("NFC").toLowerCase().replace(/[\s.,!~…ㅋㅎㅠㅜ]+/g, "");
+  return said.length <= 24 && QUICK_CANCEL.test(said);
+}
+
 function cancelledWorkRefusal(head: string): string {
   return `${head} 이 요청의 일은 더 맡기지 않습니다(request_id 를 빼고 다시 불러도 맡기지 마세요. 일하던 팀장은 서버가 이미 멈추게 했습니다). 취소한 일의 정리·되돌리기 지시만 할 일을 '${CLEANUP_PREFIX}'로 시작해 같은 request_id 로 부르세요`;
 }

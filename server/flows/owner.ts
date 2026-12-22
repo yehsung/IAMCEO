@@ -35,6 +35,8 @@ export interface OwnerFlowPort {
   ensureConductor(projectId: string): Promise<Member>;
   /** 0.3.0: 비서를 명부에 올리고 띄우기 시작한다(beginConductor 와 같은 모양). 없으면(옛 포트) 비서 모드에서도 총괄을 띄운다. */
   beginSecretary?(project: Project, retainOnFailure: boolean): { member: Member; ready: Promise<void> };
+  /** 0.3.2(N3): 방금 맡긴 일의 분명한 취소면 서버가 바로 멈춘다(SecretaryFlows.quickCancel). 아니면 null. */
+  quickCancel?(secretary: Member, message: Message): Promise<unknown> | null;
   /** 0.3.0: 비서를 찾거나 띄운다(잠든 비서는 깨운다). */
   ensureSecretary?(projectId: string): Promise<Member>;
   /** 실행을 켠 프로젝트: 멈춘 글을 총괄에게 넘기고 모든 직원의 전달을 민다. */
@@ -312,6 +314,11 @@ export class OwnerFlows {
       return intents;
     });
     if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} ${secretaryMode ? "비서를" : "총괄을"} 띄우지 못했습니다:`, (e as Error).message));
+    // 0.3.2(N3): 비서에게 전달하기 전에 멈춘다(비서가 받는 판 요약에 '취소'가 보이게). 못 하면 예전처럼 비서가 정한다.
+    if (secretaryMode && recipient && !booting) {
+      try { void this.port.quickCancel?.(recipient, message)?.catch(e => console.warn(`${project.name} 바로 취소하지 못했습니다:`, (e as Error).message)); }
+      catch (e) { console.warn(`${project.name} 바로 취소하지 못했습니다:`, (e as Error).message); }
+    }
     for (const id of new Set(deliveries.map(d => d.memberId))) void this.port.pump(id);
     return this.store.requireMessage(message.id);
   }

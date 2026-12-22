@@ -903,6 +903,7 @@ export class Orchestrator implements OrchestratorApi {
       beginConductor: (project, retainOnFailure) => this.beginConductor(project, retainOnFailure),
       ensureConductor: projectId => this.ensureConductor(projectId),
       beginSecretary: (project, retainOnFailure) => this.beginSecretary(project, retainOnFailure),
+      quickCancel: (secretary, message) => this.secretaryFlows.quickCancel(secretary, message),
       ensureSecretary: projectId => this.ensureSecretary(projectId),
       enableProject: projectId => this.enableProject(projectId),
       refreshHealth: () => this.refreshHealth(),

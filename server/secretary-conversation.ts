@@ -243,7 +243,7 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
   if (closed.length) {
     lines.push({ text: "최근 끝난 요청(24시간):", key: "c" });
     for (const r of closed) {
-      const text = `- ${r.id} ${bracketed(clipLine(r.summary, 80))} ${r.closedAt ? `${clockTime(r.closedAt)} ` : ""}${r.stage === "dropped" ? "취소" : "끝"}${r.closeNote ? ` · ${bracketed(clipLine(r.closeNote, 120))}` : ""}`;
+      const text = `- ${r.id} ${bracketed(clipLine(r.summary, 80))} ${r.closedAt ? `${clockTime(r.closedAt)} ` : ""}${r.stage === "dropped" ? "취소(멈추라고 PM 에게 전함)" : "끝"}${r.closeNote ? ` · ${bracketed(clipLine(r.closeNote, 120))}` : ""}`;
       lines.push({ text, key: text });
     }
   }

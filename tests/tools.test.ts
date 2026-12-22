@@ -487,14 +487,16 @@ describe("총괄 도구", () => {
     expect(store.listActivity(w.id).filter(a => a.text === reason)).toHaveLength(1);
   });
 
-  test("직원 AI의 ask_close 후속 지시도 대표 직접 지시를 다시 인용하면 차단하고 결재는 유지", async () => {
-    const { store, project, orch, call } = await setup();
+  test("ask_close 후속 지시도 대표 직접 지시를 다시 인용하면 차단하고 결재는 유지. 팀장은 후속 지시를 할 수 없다", async () => {
+    const { store, project, orch, lead, call } = await setup();
     const { member: w } = await orch.addMember(project.id, { name: "메뉴 가격표", handle: "menu" });
     const { decision } = await orch.registerAsk(w, { title: "메뉴 가격을 바꿀까요?" });
     const message = await orch.sendUserMessage(project.id, { text: "대표가 가격을 정했으니 메뉴 가격표를 최신 가격으로 수정해 주세요", targetMemberId: w.id });
     const before = store.listDeliveries(project.id).length;
-    const result = await call(w, "ask_close", { id: decision.id, kind: "decided", reason: "대표가 직접 결정", user_quote: message.body,
-      follow_up: { kind: "instruction", member_id: w.id, text: "가격표를 수정하세요", source_message_id: message.id } });
+    const input = { id: decision.id, kind: "decided", reason: "대표가 직접 결정", user_quote: message.body,
+      follow_up: { kind: "instruction", member_id: w.id, text: "가격표를 수정하세요", source_message_id: message.id } };
+    expect((await call(w, "ask_close", input)).text).toContain("후속 지시는 총괄만 할 수 있습니다");
+    const result = await call(lead, "ask_close", input);
     expect(result.isError).toBe(true);
     expect(result.text).toContain(`대표가 이미 메뉴 가격표에게 직접 보낸 지시입니다(#${message.id})`);
     expect(store.listDeliveries(project.id)).toHaveLength(before);

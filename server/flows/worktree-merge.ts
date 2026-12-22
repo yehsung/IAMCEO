@@ -23,7 +23,7 @@ import type { Member, OwnerRequest, Project, WorktreeRecord } from "../../shared
 import { secretaryBook } from "../secretary-book.ts";
 import { isPm } from "../secretary.ts";
 import { ApiError, type Store } from "../store.ts";
-import { LOCK_WAIT, WT_TIMEOUTS, mergeProcessAlive, outPath, porcelainPaths, revParse, summary, unlinkQuiet, wtError, type GitResult, type WorktreeGit, type WorktreeSummary } from "../worktrees.ts";
+import { LOCK_WAIT, WT_TIMEOUTS, baseStatus, branchExists, mergeProcessAlive, outPath, porcelainPaths, revParse, summary, unlinkQuiet, wtError, type GitResult, type WorktreeGit, type WorktreeSummary } from "../worktrees.ts";
 import type { WorktreeFlows, WorktreeHost } from "./worktree.ts";
 
 /** 크기 상한(W11 검사 8): 이보다 크거나 원격에서 온 커밋이 있으면 대표 원문과 large 가 둘 다 있어야 한다. */
@@ -113,6 +113,7 @@ async function mergeLocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput): 
   // 4. 넣을 것: B = 본판 브랜치 끝, T = 작업본 브랜치 끝(sha 로 합친다: 그사이 팀장이 커밋해도 이 판만 들어간다).
   const B = await revParse(git, project.cwd, `refs/heads/${wt.baseRef}`);
   const T = await revParse(git, project.cwd, `refs/heads/${wt.branch}`);
+  if (!B && !(await branchExists(git, project.cwd, wt.baseRef))) throw wtError(409, "worktree_base_missing");
   if (!B || !T) throw wtError(409, "merge_unknown");
   const commits = await countOf(git, project.cwd, ["rev-list", "--count", `${B}..${T}`]);
   if (commits === null) throw wtError(409, "merge_unknown");
@@ -315,6 +316,7 @@ export async function mergeIntoBase(ctx: MergeCtx, project: Project, wt: Worktre
   const clearJournal = () => { if (store.getWorktree(wt.id)) store.patchWorktree(wt.id, { mergeStartedAt: null, mergeTarget: null }); };
   if (await revParse(git, project.cwd, "HEAD") !== opts.base) { clearJournal(); return { ok: false, code: "merge_conflict_race", files: [] }; }
   const file = join(ctx.host.home, "run", `wt-${wt.id}.merge-msg`);
+  const before = await baseStatus(git, project.cwd, WT_TIMEOUTS.read);
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     writeFileSync(file, opts.message, { mode: 0o600 });
@@ -326,10 +328,11 @@ export async function mergeIntoBase(ctx: MergeCtx, project: Project, wt: Worktre
     if (!existsSync(join(commonDir, "MERGE_HEAD")) && await isMergeOf(git, project.cwd, "HEAD", opts.base, opts.target)) {
       return { ok: true, commit: await revParse(git, project.cwd, "HEAD") ?? opts.target };
     }
-    const failure = await classifyFailure(git, project.cwd, merged, opts.changed);
+    const failure = await classifyFailure(git, project.cwd, merged, opts.changed, before);
     const restored = await restoreBase(git, project.cwd, opts.base, { tree: opts.tree, changed: opts.changed });
+    const left = restored ? await clearMergeLeftovers(git, project.cwd, before, opts) : [];
     clearJournal();
-    return restored ? failure : { ok: false, code: "merge_left_dirty", files: [] };
+    return restored && !left.length ? failure : { ok: false, code: "merge_left_dirty", files: left };
   } finally { unlinkQuiet(file); }
 }
 
@@ -338,7 +341,7 @@ export async function mergeIntoBase(ctx: MergeCtx, project: Project, wt: Worktre
  * MERGE_HEAD 가 없으면 시작 전에 거절한 것 → 바뀔 경로와 본판 status 가 겹치면 merge_local_changes(겹친 파일). MERGE_HEAD 가 있고 합치지 못한 경로가
  * 있으면 검사와 실행 사이의 충돌(merge_conflict_race). 그 밖(훅·서명·시간 초과)은 merge_failed.
  */
-async function classifyFailure(git: WorktreeGit, cwd: string, merged: GitResult, changed: string[]): Promise<MergeRun & { ok: false }> {
+async function classifyFailure(git: WorktreeGit, cwd: string, merged: GitResult, changed: string[], before: Map<string, string> | null): Promise<MergeRun & { ok: false }> {
   const commonDir = join(cwd, ".git");
   if (!merged.timedOut && existsSync(join(commonDir, "MERGE_HEAD"))) {
     const unmerged = await git.run(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"], { timeoutMs: WT_TIMEOUTS.read });
@@ -350,7 +353,8 @@ async function classifyFailure(git: WorktreeGit, cwd: string, merged: GitResult,
     const status = await git.run(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeoutMs: WT_TIMEOUTS.read });
     if (status.code === 0) {
       // 같은 경로이거나, 한쪽이 다른 쪽의 상위 폴더 자리다(추적 안 된 파일 자리에 폴더를 만드는 것도 git 이 거절한다).
-      const local = porcelainPaths(status.stdout).map(path => path.replace(/\/$/, ""));
+      // merge 가 쓰다 만 파일은 대표의 변경이 아니다: merge 전에도 있던 것만 본다.
+      const local = porcelainPaths(status.stdout).filter(path => !before || before.has(path)).map(path => path.replace(/\/$/, ""));
       const crosses = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
       const overlap = local.filter(path => changed.some(c => crosses(c, path)));
       if (overlap.length) return { ok: false, code: "merge_local_changes", files: overlap };
@@ -382,6 +386,35 @@ async function restoreBase(git: WorktreeGit, cwd: string, base: string, merge?: 
   }
   if (await revParse(git, cwd, "HEAD") !== base || existsSync(join(commonDir, "MERGE_HEAD")) || existsSync(join(commonDir, "index.lock"))) return false;
   return (await stagedPaths(git, cwd))?.length === 0;
+}
+
+/**
+ * 0.3.2 점검: git merge 가 파일을 쓰다가 실패하면(쓸 수 없는 폴더, 디스크 부족) 이미 쓴 파일이 본판에 남는다. git 은 되돌리지 않고, 다음 반영은
+ * 그 파일을 '본판의 저장 안 된 변경'으로 보고 계속 거절했다. merge 전에 깨끗했던 경로이고 내용이 합친 결과와 똑같은 것만 되돌린다.
+ * 하나라도 다르면(사람이 그사이 썼을 수 있다) 손대지 않고 그 경로를 돌려준다.
+ */
+async function clearMergeLeftovers(git: WorktreeGit, cwd: string, before: Map<string, string> | null, opts: { base: string; tree: string; changed: readonly string[] }): Promise<string[]> {
+  const after = await baseStatus(git, cwd, WT_TIMEOUTS.read);
+  if (!before || !after) return [];
+  const blob = async (at: string, path: string) => {
+    const found = await git.run(cwd, ["rev-parse", "--verify", "-q", `${at}:${path}`], { timeoutMs: WT_TIMEOUTS.read });
+    return found.code === 0 ? found.stdout.trim() : "";
+  };
+  const left: string[] = [];
+  for (const path of opts.changed) {
+    if (before.has(path) || !after.has(path)) continue;
+    const full = join(cwd, path);
+    const [ours, merged, original] = await Promise.all([
+      existsSync(full) ? git.run(cwd, ["hash-object", "--path", path, "--", full], { timeoutMs: WT_TIMEOUTS.read }).then(r => r.code === 0 ? r.stdout.trim() : null) : "",
+      blob(opts.tree, path), blob(opts.base, path),
+    ]);
+    if (ours === null || ours !== merged) { left.push(path); continue; }
+    if (original) {
+      const back = await git.run(cwd, ["checkout", "-q", opts.base, "--", `:(literal)${path}`], { read: false, timeoutMs: WT_TIMEOUTS.abort });
+      if (back.code !== 0) left.push(path);
+    } else unlinkQuiet(full);
+  }
+  return left;
 }
 
 /** 되돌리지 못했다(merge_left_dirty): PM 에게 알림 하나, 대표 할 일 하나. 서버는 더 손대지 않는다. */

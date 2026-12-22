@@ -731,6 +731,3 @@ async function defaultFetchText(url: string, signal: AbortSignal): Promise<strin
 
 /** 서버 문맥이 들고 다니는 모양. 시험은 가짜를 넣는다. */
 export type CliUpdateSource = Pick<CliUpdates, "list" | "info" | "check" | "update">;
-
-/** 사람이 읽는 이름(알림 문구). */
-export function cliUpdateName(cli: CliProvider): string { return CLI_INFO[cli].name; }

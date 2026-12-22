@@ -48,15 +48,6 @@ export async function waitReady(config: Config, expected: ExpectedRuntime, timeo
   throw new LifecycleError(say(`서버가 제한 시간 안에 준비되지 않았습니다: ${reason}`, `The server was not ready in time: ${reason}`));
 }
 
-/** 서버가 이 주소에서 아직 답하는가(인증 없는 /api/health). 연결이 거절되면 false. */
-export async function serverAnswers(config: Pick<Config, "hosts" | "port">, fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  if (!config.port) return false;
-  try {
-    await fetchImpl(`${localBase(config)}/api/health`, { redirect: "error", signal: AbortSignal.timeout(2_000) });
-    return true;
-  } catch { return false; }
-}
-
 /** 다른 프로세스(내려가는 중인 서버)가 홈을 놓을 때까지 기다린다. */
 export async function waitHomeOwner(home: string, timeoutMs: number, sleep: (ms: number) => Promise<unknown>): Promise<HomeOwner> {
   const deadline = Date.now() + timeoutMs;

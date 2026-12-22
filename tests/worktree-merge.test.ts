@@ -395,6 +395,24 @@ describe("반영(W11, §12-1)", () => {
     expect(many.text).toContain("files 301");
   });
 
+  test("0.3.2 점검: 쓰다가 실패한 반영이 본판에 남긴 파일을 치운다. 그래서 원인을 고치면 다시 반영된다. 대표가 만든 파일은 그대로다", async () => {
+    const t = await enabled({ pmMayMerge: true });
+    commit(t.work, "a-old.txt", "옛것\n", "old"); commit(t.work, "locked/keep.txt", "k\n", "locked");
+    const { wt } = await addOwn(t);
+    ok(wt.path, "merge", "-q", "--ff-only", "main");
+    commit(wt.path, "a-new.txt", "새것\n", "새 파일"); commit(wt.path, "a-old.txt", "고침\n", "고침"); commit(wt.path, "locked/x.txt", "x\n", "막힌 폴더");
+    writeFileSync(join(t.work, "대표메모.txt"), "내 글");
+    const status = git(t.work, "status", "--porcelain").out, B = head(t.work);
+    chmodSync(join(t.work, "locked"), 0o555);
+    try { expect(await codeOf(t.orch.teamMerge(t.lead, { member: "pay" }))).toBe("merge_failed"); }
+    finally { chmodSync(join(t.work, "locked"), 0o755); }
+    expect(head(t.work)).toBe(B);
+    expect(git(t.work, "status", "--porcelain").out).toBe(status);
+    expect(existsSync(join(t.work, "a-new.txt"))).toBe(false);
+    expect(await codeOf(t.orch.teamMerge(t.lead, { member: "pay" }))).toBe("ok");
+    expect(existsSync(join(t.work, "대표메모.txt"))).toBe(true);
+  });
+
   test("실패하는 commit-msg 훅 → abort 뒤 HEAD·MERGE_HEAD·status 가 반영 전과 같고 merge_failed. 시간 초과(느린 훅)도 같다", async () => {
     // merge 명령만 시간 상한을 1.5초로 줄인다(나머지 git 은 그대로).
     const spawn: GitSpawn = (argv, o) => spawnGit(argv, argv.includes("--no-ff") && argv.includes("merge") ? { ...o, timeoutMs: 1_500 } : o);

@@ -227,6 +227,13 @@ describe("켜기 검사·쓰기 서버(W1·§12-2)", () => {
     ok(t.work, "branch", "dev");
     await addOwn(t);
     expect(await codeOf(t.orch.setWorktreeMode(t.project.id, { enabled: true, base: "dev" }))).toBe("worktree_base_locked");
+    // 0.3.2 점검: 기준 브랜치의 이름이 바뀌면 까닭을 알리고, 남은 작업본이 있어도 새 이름으로 옮긴다. 다른 줄기(갈라진 커밋이 없음)로는 옮기지 않는다.
+    ok(t.work, "branch", "-m", "main", "master");
+    expect(await codeOf(addOwn(t, "둘째", "second"))).toBe("worktree_base_missing");
+    ok(t.work, "checkout", "-q", "--orphan", "other"); ok(t.work, "commit", "-q", "--allow-empty", "-m", "다른 줄기"); ok(t.work, "checkout", "-q", "-f", "master");
+    expect(await codeOf(t.orch.setWorktreeMode(t.project.id, { enabled: true, base: "other" }))).toBe("worktree_base_locked");
+    expect((await t.orch.setWorktreeMode(t.project.id, { enabled: true, base: "master" })).mode.base).toBe("master");
+    expect(t.store.listWorktrees(t.project.id).map(w => w.baseRef)).toEqual(["master"]);
     const off = await t.orch.setWorktreeMode(t.project.id, { enabled: false });
     expect(off.mode.enabled).toBe(false);
     expect(off.project.worktrees?.enabled).toBe(false);
@@ -615,6 +622,14 @@ describe("정리(W12)·한 바퀴", () => {
     expect(t.runner.starts.at(-1)).toMatchObject({ memberId: member.id, cwd: wt.path, folderAtStart: true });
     expect(t.store.getWorktree(wt.id)!.state).toBe("active");
     expect(existsSync(join(wt.path, ".env"))).toBe(true);
+    // 0.3.2 점검: git 이 숨긴 변경(skip-worktree)이 있으면 깨끗하다고 보지 않는다. 표시만 있고 내용이 같으면 막지 않는다.
+    const tracked = ok(wt.path, "ls-files").split("\n").find(f => !f.startsWith("."))!, kept = readFileSync(join(wt.path, tracked));
+    ok(wt.path, "update-index", "--skip-worktree", tracked);
+    const judge = () => t.orch.worktrees.withLock(t.project.id, 5_000, () => t.orch.worktrees.safeToRemove(t.store.getWorktree(wt.id)!));
+    writeFileSync(join(wt.path, tracked), "내가 고친 설정\n");
+    expect(await judge()).toMatchObject({ safe: false, reasons: ["ignored"], ignored: [tracked] });
+    writeFileSync(join(wt.path, tracked), kept);
+    expect((await judge()).reasons).toEqual([]);
     // 닫기: 깨끗하고 본판에 들어간 것 → gone(폴더·브랜치·빈 산출물 폴더).
     await t.orch.closeMember(member.id);
     await until(() => t.store.getWorktree(wt.id)!.state === "gone", "닫기 판정");

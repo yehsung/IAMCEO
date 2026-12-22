@@ -770,7 +770,7 @@ export function checkAssignRequest(store: Store, assignedBy: Member | undefined,
 /** 0.3.1(재실측 문제 7): 취소한 요청의 일을 맡기려 할 때의 오류 글(AI 에게 주는 글). */
 /** 맡긴 지 이만큼 안의 취소만 서버가 바로 받는다. */
 const QUICK_CANCEL_MS = 2 * 60_000;
-const QUICK_CANCEL = /^(아+|아니+|아니다|아냐|야|앗|어|잠깐만?|잠시만)*(방금(거|꺼|한거|그거)?|그거|이거|그일|그건)?(그냥)?(취소|취소(해|할게|하자|할래)|하지마(세요)?|하지말아|그만|그만(해|하자)|멈춰|중단|중단해|스톱|stop|cancel)(요|줘|줘요|주세요)?$/;
+const QUICK_CANCEL = /^(아+|아니+|아니다|아냐|야|앗|어|잠깐만?|잠시만)*(방금(거|꺼|한거|그거)?|그거|이거|그일|그건)?(그냥|일단)?(취소|취소(해|해라|할게|하자|할래|부탁해)|하지마(세요|라)?|하지말아|그만|그만(해|해라|하세요|하자)|멈춰|멈춰라|멈추세요|중단|중단해|중지|중지해|스톱|스탑|stop|cancel)(요|줘|줘요|주세요)?$/;
 
 /** 취소만 말한 글인가. 글 전체가 맞아야 한다('취소 버튼 만들어 줘'·'환불 취소해'는 아니다). */
 export function quickCancelText(text: string): boolean {
@@ -992,11 +992,17 @@ export interface TeamReportNote {
 export function noteTeamReport(store: Store, member: Member, message: Message): TeamReportNote {
   const none: TeamReportNote = { requestIds: [], unresolved: [] };
   if (member.kind !== "worker" || (message.kind !== "완료" && message.kind !== "막힘")) return none;
-  if (!store.secretaryModeOn(member.projectId)) return none;
+  // 0.3.2 점검: 모드를 끈 뒤에도 전에 이은 요청의 단계는 맞춘다(소식은 남기지 않는다). 끈 사이 끝난 일이 다시 켰을 때 '진행 중'으로 남았다.
+  const live = store.secretaryModeOn(member.projectId);
   const book = secretaryBook(store);
   if (!book.available()) return none;
   const deliveryIds = turnDeliveryIds(store, member);
-  const links = book.linksByDeliveries([...deliveryIds]).filter(link => link.memberId === member.id);
+  let links = book.linksByDeliveries([...deliveryIds]).filter(link => link.memberId === member.id);
+  if (!links.length && [...deliveryIds].some(id => store.getDelivery(id)?.kind === "answer")) {
+    // 결재 답만 실린 턴이다: 막혀 있던 그 요청의 일을 이어서 한 것이다(요청이 하나일 때만).
+    const resumed = book.blockedOf(member.id, "open");
+    if (resumed.length === 1) links = (book.request(resumed[0]!)?.links ?? []).filter(link => link.memberId === member.id && link.reportedKind === "막힘").map(link => ({ ...link, requestId: resumed[0]! }));
+  }
   const touched = [...new Set(links.map(link => link.requestId))];
   if (!touched.length) return none;
   const linked = new Set(links.map(link => link.deliveryId));
@@ -1005,21 +1011,23 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
     const delivery = store.getDelivery(id);
     return !!delivery && delivery.memberId === member.id && (delivery.kind === "instruction" || delivery.kind === "user_message");
   });
-  if (touched.length > 1 || otherWork) return { requestIds: [], unresolved: touched };
+  if (touched.length > 1 || otherWork) return { requestIds: [], unresolved: live ? touched : [] };
   for (const link of links) book.markLink(link.requestId, link.deliveryId, message.kind, message.id);
   for (const id of touched) {
     const request = book.request(id);
     if (!request || CLOSED_STAGES.has(request.stage)) continue;
     if (message.kind === "막힘") {
-      if (request.stage === "blocked") continue;
-      book.setStage(id, "blocked", clipLine(message.body ? `${message.title} — ${message.body}` : message.title, REQUEST_SUMMARY_MAX));
+      const reason = clipLine(message.body ? `${message.title} — ${message.body}` : message.title, REQUEST_SUMMARY_MAX);
+      // 같은 까닭을 다시 말한 것이면 소식을 되풀이하지 않는다. 다른 까닭이면 새 막힘이다.
+      if (request.stage === "blocked" && request.closeNote === reason) continue;
+      book.setStage(id, "blocked", reason);
       // 0.3.1(R2): 요청판 '결과 보기'는 막힘을 보고한 이 글로 간다.
       book.setResultMessage(id, message.id);
-      noteDigest(store, member.projectId, {
+      if (live) noteDigest(store, member.projectId, {
         kind: "request_blocked", wake: true, urgent: true, refType: "message", refId: message.id, requestId: id,
         text: `요청 #${id} ${bracketed(clipLine(request.summary, 80))} 막힘 — ${bracketed(clipLine(member.name, 40))}: ${bracketed(clipLine(message.title, 160))} #${message.id}`,
       });
-    } else if (request.links.length && request.links.every(link => link.reportedKind === "완료")) {
+    } else if (request.links.length && request.links.every(link => link.reportedKind === "완료" || link.memberName === null && !link.reportedKind)) {
       book.setStage(id, "reported");
     }
   }

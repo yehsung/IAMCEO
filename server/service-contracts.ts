@@ -183,16 +183,6 @@ export interface PushReportGroupStore {
   appendReport(message: Message): PushReportGroup;
   closeDueGroups(now: string): void;
 }
-export interface OrchestratorServicePorts {
-  projects?: ProjectManagementService;
-  delivery?: DeliveryRecoveryService;
-  writes?: VersionedWriteService;
-  operations?: OperationService;
-  manualInbox?: ManualInboxService;
-  agentOperations?: AgentOperationService;
-  workflow?: AgentWorkflowService;
-  context?: ContextCompactionService;
-}
 
 /** 원본 저장+전달 의도는 같은 Store transaction으로 처리하고 commit 뒤 pump한다. */
 export interface DeliveryIntentResult<T> { value: T; deliveries: Delivery[] }

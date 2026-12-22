@@ -359,7 +359,20 @@ export class SecretaryBook {
       if (live) changed = this.run(`UPDATE owner_requests SET updated_at = ?
         WHERE id IN (SELECT request_id FROM owner_request_links WHERE delivery_id = ?) AND stage NOT IN ('done','dropped') AND updated_at < ?`, at, d.id, at) > 0 || changed;
     }
+    // 0.3.2 점검: 막힘을 보고한 팀장에게 결재 답이 들어갔다 = 그 요청의 일이 다시 돈다. 그대로 두면 판이 옛 까닭으로 계속 '막힘'이다.
+    // 그 팀장이 막힌 요청이 둘 이상이면 어느 것의 답인지 모르므로 두지 않는다(PM 이 정한다).
+    else if (d.kind === "answer" && live) {
+      const member = this.row("SELECT member_id AS id FROM deliveries WHERE id = ?", d.id)?.id as string | undefined;
+      const blocked = member ? this.blockedOf(member) : [];
+      if (blocked.length === 1) changed = this.run("UPDATE owner_requests SET stage = 'in_progress', stage_at = ?, updated_at = ?, close_note = NULL WHERE id = ? AND stage = 'blocked'", at, at, blocked[0]!) > 0;
+    }
     if (changed) this.changed(d.projectId ?? null);
+  }
+
+  /** 이 팀장이 막힘을 보고한 열린 요청(결재 답을 받아 다시 도는 것 포함, reopened 이면 그것만). */
+  blockedOf(memberId: string, stage: "blocked" | "open" = "blocked"): string[] {
+    return this.rows(`SELECT DISTINCT r.id AS id FROM owner_requests r JOIN owner_request_links l ON l.request_id = r.id
+      WHERE l.member_id = ? AND l.reported_kind = '막힘' AND ${stage === "blocked" ? "r.stage = 'blocked'" : "r.stage NOT IN ('done','dropped')"}`, memberId).map(r => r.id as string);
   }
 
   /**

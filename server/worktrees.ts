@@ -367,12 +367,6 @@ export function excludePathspecs(scope: "worktree" | "base" = "worktree"): strin
     ...(scope === "base" ? [`:(exclude)${WORKTREES_DIR}`] : [])];
 }
 
-/** 경로가 BUILD_DIRS 아래이거나 그 꼴인가(경고·지문에서 뺀다). */
-export function underBuildDir(rel: string): boolean {
-  const parts = rel.replace(/\/$/, "").split("/");
-  return parts.some((part, i) => BUILD_DIRS.some(b => b.startsWith("*.") ? i === parts.length - 1 && part.endsWith(b.slice(1)) : part === b));
-}
-
 /**
  * 무시 파일 지문(파일 단위): `ls-files -o -i --exclude-standard -z`(BUILD_DIRS·.DS_Store 를 pathspec 으로 뺀다. 본판에서 잴 때만 .worktrees 도
  * 뺀다)로 나온 파일마다 (상대 경로, 크기, 수정 시각 ms). --directory 를 쓰지 않는다: 그 목록은 이미 무시된 폴더 안에 새로 생긴 파일을 드러내지 않는다.

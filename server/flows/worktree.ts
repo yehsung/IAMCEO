@@ -185,15 +185,20 @@ export class WorktreeFlows {
     this.requireWrites();
     return this.withLock(projectId, LOCK_WAIT.tool, async () => {
       const before = this.store.getWorktreeMode(projectId);
-      const live = this.store.liveWorktreeCount(projectId) > 0;
       const wantBase = req.base?.trim();
+      const left = this.store.liveWorktreeCount(projectId) > 0;
+      // 0.3.2 점검: 기준 브랜치의 이름이 바뀌었으면(main → master) 남은 작업본이 있어도 새 이름으로 옮긴다. 예전에는 모두 치울 때까지 아무것도 못 했다.
+      // 이름만 바뀐 것인지 본다: 남은 작업본이 갈라진 커밋이 모두 새 브랜치 안에 있어야 한다.
+      const moved = left && !!wantBase && wantBase !== before.base && !!before.base && await this.git.gitReady()
+        && !(await branchExists(this.git, project.cwd, before.base)) && await this.holdsAllBases(project, wantBase);
+      const live = left && !moved;
       if (live && wantBase !== undefined && wantBase !== "" && wantBase !== before.base) throw wtError(409, "worktree_base_locked");
       let base = live ? before.base : (wantBase || before.base);
       const turningOn = req.enabled && !before.enabled;
       if (req.enabled) {
         if (project.isHq || this.store.listMembers(projectId).some(m => m.kind === "root")) throw wtError(400, "worktree_hq_unsupported");
         // 켤 때(또는 켠 채 기준 브랜치를 바꿀 때) 저장소를 검사한다. 남은 기록이 있으면 기준은 기록의 것 그대로다.
-        if (turningOn || (wantBase && wantBase !== before.base)) {
+        if (turningOn || moved || (wantBase && wantBase !== before.base)) {
           const eligible = await checkEligible(this.git, project.cwd, live ? before.base || undefined : wantBase || undefined);
           if (!eligible.ok) throw wtError(eligible.code === "worktree_git_unavailable" ? 503 : 400, eligible.code);
           base = live ? before.base : eligible.base;
@@ -206,9 +211,19 @@ export class WorktreeFlows {
         maxWorktrees: req.maxWorktrees ?? before.maxWorktrees,
       };
       const mode = this.store.setWorktreeMode(projectId, next);
+      if (moved && base !== before.base) for (const wt of this.store.listWorktrees(projectId, LIVE_STATES)) if (wt.baseRef === before.base) this.store.patchWorktree(wt.id, { baseRef: base });
       const warnings = turningOn ? await this.enableWarnings(this.store.requireProject(projectId), mode) : [];
       return { mode, project: this.store.requireProject(projectId), warnings };
     });
+  }
+
+  /** 남은 작업본이 갈라져 나온 커밋이 모두 이 브랜치 안에 있는가. */
+  private async holdsAllBases(project: Project, base: string): Promise<boolean> {
+    for (const wt of this.store.listWorktrees(project.id, LIVE_STATES)) {
+      if (!wt.baseSha) continue;
+      if ((await this.git.run(project.cwd, ["merge-base", "--is-ancestor", wt.baseSha, `refs/heads/${base}`], { timeoutMs: WT_TIMEOUTS.read })).code !== 0) return false;
+    }
+    return true;
   }
 
   /** 켤 때 응답 경고(W1 아홉 줄, 막지 않는다). 줄마다 상한 5초, 넘으면 '확인하지 못했다'. 모두 읽기만. */
@@ -363,7 +378,7 @@ export class WorktreeFlows {
     const commonDir = join(project.cwd, ".git");
     const baseRef = mode.base;
     const baseSha = baseRef ? await revParse(this.git, project.cwd, `refs/heads/${baseRef}`) : null;
-    if (!baseSha) throw wtError(409, "worktree_create_failed");
+    if (!baseSha) throw wtError(409, baseRef && await this.git.gitReady() && !(await branchExists(this.git, project.cwd, baseRef)) ? "worktree_base_missing" : "worktree_create_failed");
     const entries = await listGitWorktrees(this.git, project.cwd, WT_TIMEOUTS.other) ?? [];
     const dir = await this.pickDir(project, input.handle, live, entries);
     if (!(await ensureExcluded(this.git, project.cwd, commonDir, dir))) throw wtError(500, "worktree_create_failed");
@@ -500,6 +515,10 @@ export class WorktreeFlows {
     const changed = changedIgnored(wt.setup?.fingerprint, now);
     if (changed === null) reasons.push("fingerprint");
     else if (changed.length) { ignored = changed; reasons.push("ignored"); }
+    // skip-worktree·assume-unchanged 표시를 한 파일의 변경은 git status 가 보여 주지 않는다. 그대로 지우면 고친 내용이 말없이 사라진다.
+    const hidden = await this.hiddenChanges(wt.path);
+    if (hidden === null) reasons.push("unknown");
+    else if (hidden.length) { ignored = [...ignored, ...hidden]; reasons.push("ignored"); }
     const entries = await listGitWorktrees(this.git, project.cwd, WT_TIMEOUTS.read);
     if (!entries) reasons.push("unknown");
     else {
@@ -510,6 +529,23 @@ export class WorktreeFlows {
     }
     if (hasInitializedSubmodule(wt.path)) reasons.push("submodule");
     return { safe: reasons.length === 0, reasons: [...new Set(reasons)], ahead, dirty, ignored, nested };
+  }
+
+  /** git status 에서 숨긴 추적 파일 가운데 내용이 index 와 다른 것. 못 읽으면 null. */
+  private async hiddenChanges(cwd: string): Promise<string[] | null> {
+    const flags = await this.git.run(cwd, ["ls-files", "-v", "-z"], { timeoutMs: WT_TIMEOUTS.read });
+    if (flags.code !== 0) return null;
+    const paths = flags.stdout.split("\0").filter(l => /^[Sa-z] /.test(l)).map(l => l.slice(2)).filter(p => existsSync(join(cwd, p)));
+    const out: string[] = [];
+    for (const path of paths) {
+      const [index, file] = await Promise.all([
+        this.git.run(cwd, ["rev-parse", "--verify", "-q", `:${path}`], { timeoutMs: WT_TIMEOUTS.read }),
+        this.git.run(cwd, ["hash-object", "--path", path, "--", path], { timeoutMs: WT_TIMEOUTS.read }),
+      ]);
+      if (index.code !== 0 || file.code !== 0) return null;
+      if (index.stdout.trim() !== file.stdout.trim()) out.push(path);
+    }
+    return out;
   }
 
   /**
@@ -853,12 +889,6 @@ export class WorktreeFlows {
 
   /** 반영 뒤 맞추기(팀장이 쉬면 worktreeHold 를 세우고 applyPendingFf). 잠금 안에서. */
   fastForward(wt: WorktreeRecord): Promise<"done" | "skipped" | "dropped" | "blocked"> { return fastForwardAfterMerge(this.mergeCtx(), wt); }
-
-  /** 기록에 없는 git 작업본(읽기만). */
-  async listForeign(project: Project): Promise<ReturnType<typeof foreignEntries> | null> {
-    const entries = await listGitWorktrees(this.git, project.cwd);
-    return entries ? foreignEntries(entries, project.cwd, this.store.listWorktrees(project.id)) : null;
-  }
 
   /** `git worktree repair <경로들>`(인자 없는 repair 는 효과가 없었다). 쓰기 서버만. */
   async repair(project: Project, paths: string[]): Promise<boolean> {

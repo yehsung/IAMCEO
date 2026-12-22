@@ -110,6 +110,35 @@ describe("S4 요청 만들기", () => {
     expect(["assigned", "in_progress"]).toContain(t.orch.ownerRequest(t.project.id, request.id).stage);
   });
 
+  test("0.3.2 점검: 막힌 팀장이 결재 답을 받아 다시 일하면 진행으로 돌아가고, 다른 까닭으로 또 막히면 새로 알린다. 모드를 꺼도 끝난 단계는 맞춘다", async () => {
+    const t = await secretaryOn();
+    const worker = await withWorker(t);
+    const message = await ownerSays(t, "정산 화면 고쳐 주세요");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
+    t.runner.end(t.secretary.id);
+    await until(() => t.runner.isBusy(t.pm.id), "PM 이 요청을 받음");
+    await t.orch.assign(t.project.id, worker.handle, { text: "정산 화면 수정" }, t.store.requireMember(t.pm.id));
+    t.runner.end(t.pm.id);
+    await until(() => t.runner.isBusy(worker.id), "팀장 일하는 중");
+    const self = () => t.store.requireMember(worker.id), stage = () => t.orch.ownerRequest(t.project.id, request.id);
+    const { decision } = await t.orch.registerAsk(self(), { title: "색을 정해 주세요", options: [{ k: "a", label: "파랑" }, { k: "b", label: "빨강" }] });
+    await t.orch.recordPost(self(), { kind: "막힘", title: "색 결정이 필요합니다" });
+    expect(stage().stage).toBe("blocked");
+    t.runner.end(worker.id);
+    await until(() => !t.runner.isBusy(worker.id), "턴 끝");
+    await t.orch.answerDecision(decision.id, { choice: "a" });
+    await until(() => t.runner.isBusy(worker.id), "답을 받고 다시 일함");
+    await until(() => stage().stage === "in_progress", "진행으로 돌아감");
+    expect(stage().closeNote).toBeNull();
+    await t.orch.recordPost(self(), { kind: "막힘", title: "서버 비밀번호가 없습니다" });
+    expect(stage()).toMatchObject({ stage: "blocked", closeNote: "서버 비밀번호가 없습니다" });
+    const news = () => t.store.listDeliveries(t.project.id).filter(d => d.memberId === t.secretary.id && d.text.includes("서버 비밀번호가 없습니다")).length;
+    await until(() => news() > 0, "새 막힘 소식");
+    await t.orch.setSecretaryMode(t.project.id, { enabled: false });
+    await t.orch.recordPost(self(), { kind: "완료", title: "비밀번호를 찾아 끝냈습니다" });
+    expect(stage().stage).toBe("reported");
+  });
+
   test("cancel: dropped + PM 에게 취소 알림, 다시 취소하면 그대로, 끝난 요청은 409. PM 의 owner_notify(막힘)도 blocked + 급한 소식", async () => {
     const t = await secretaryOn();
     const first = await ownerSays(t, "로그인 화면 디자인 바꿔 주세요");

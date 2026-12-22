@@ -227,6 +227,8 @@ const DEFAULT_TIMINGS: OrchestratorTimings = {
  * 대표가 프로젝트를 만들며 폴더를 신뢰한다고 답했을 때만 고르는 선택지. 실측한 창의 글자와 정확히 같아야 한다.
  * 'Yes, I trust this repository': Claude Code 2.1.353 이 작업본(git worktree) 안에서 띄우면 묻는 판(12-21 실측). 창 경로는 본 저장소 폴더다(core-approval.ts).
  */
+/** 새 설정으로 다시 여는 쉬는 세션의 동시 수. */
+const CONFIG_REOPEN_LIMIT = 2;
 const TRUST_OPTION_LABELS = ["Yes, I trust this folder", "Yes, I trust this repository", "Trust and continue"];
 /** 한 세션에서 폴더 신뢰 창에 자동으로 답해 보는 횟수의 상한. 넘으면 대표에게 맡긴다. */
 const MAX_AUTO_TRUST_ATTEMPTS = 2;
@@ -6443,7 +6445,12 @@ export class Orchestrator implements OrchestratorApi {
     const lingering = this.claudeLingering(member);
     const reopenHeld = lingering || this.codexIdleLingering(member) !== null;
     // 쉬는 동안 바뀐 설정을 먼저 맞춘다. 일을 넣고 나면 턴이 끝날 때까지 못 맞춘다.
-    if (runner.applyConfig && this.configPending(member) && !reopenHeld) {
+    // 0.3.2 점검: 할 일이 없는 세션은 한 번에 CONFIG_REOPEN_LIMIT 개까지만 다시 연다. 직급 기본 모델 하나를 바꿨을 때 쉬는 팀장 수십 명이
+    // 한꺼번에 닫혔다 열려 Mac 이 멎을 만큼 무거웠다. 깨우는 글이 기다리면 줄을 서지 않는다. 앞 세션이 끝나면 다음을 민다.
+    let configDue = !!runner.applyConfig && this.configPending(member) && !reopenHeld;
+    this.configQueue.delete(memberId);
+    if (configDue && this.configReopening.size >= CONFIG_REOPEN_LIMIT && !pending.some((d) => d.wake)) { this.configQueue.add(memberId); configDue = false; }
+    if (configDue) {
       // 재실측 문제 9: 비서 모드를 켜거나 꺼 PM ↔ 총괄 지침이 바뀌었는데 막 띄운 CLI 가 아직 아무 상태도 알리지 않았다(폴더 신뢰 창 전 등). 지금 끝내기는
       // 'Resolve the current CLI turn/dialog' 로 거절되고, 예전에는 그 한 번으로 설정 적용을 포기해 PM 이 총괄 지침으로 남았다(12-21 bench-A 프로젝트 만들고
       // 0.14초 뒤 비서 켜기). 준비를 알릴 때까지 기다린다(쉬는 중 알림·이 재시도가 다시 민다). 띄운 뒤 inputBusyLimitMs 가 지나면 예전 길(시작 지연 막힘)로 간다.
@@ -6453,7 +6460,17 @@ export class Orchestrator implements OrchestratorApi {
       }
       rt.pumpStage = "sync_config";
       this.judged(memberId, "session_busy");
-      if (!(await this.syncConfig(member, rt))) return this.judged(memberId, rt.holdUntil > Date.now() ? "retry_wait" : "config_failed");
+      this.configReopening.add(memberId);
+      let synced = false;
+      try { synced = await this.syncConfig(member, rt); }
+      finally {
+        this.configReopening.delete(memberId);
+        // 기다리던 것을 모두 밀어 본다(자리가 없으면 다시 줄에 선다). 하나만 밀면 그것이 그사이 일하기 시작했을 때 줄이 끊긴다.
+        const waiting = [...this.configQueue];
+        this.configQueue.clear();
+        if (!this.closed) for (const id of waiting) void this.pump(id);
+      }
+      if (!synced) return this.judged(memberId, rt.holdUntil > Date.now() ? "retry_wait" : "config_failed");
       member = this.store.requireMember(memberId);
     }
 
@@ -7793,6 +7810,10 @@ export class Orchestrator implements OrchestratorApi {
     const runner = this.runners.get("core");
     return !!runner && (runner.occupiesTurnSlot ? runner.occupiesTurnSlot(memberId) : runner.isBusy(memberId));
   }
+
+  /** 새 설정으로 다시 여는 중인 세션과 차례를 기다리는 세션(할 일이 없는 것만 기다린다). */
+  private readonly configReopening = new Set<string>();
+  private readonly configQueue = new Set<string>();
 
   private resumePumps(): void {
     if (this.closed) return;

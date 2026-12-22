@@ -195,7 +195,7 @@ function decisionLine(store: Pick<Store, "getConductor">, d: Decision, detailMax
 
 /** 요청 한 줄(요약·단계·담당·경과·막힌 까닭·조건 바뀜). */
 function requestLine(r: OwnerRequest, now: number, amended: boolean = false, stage: string = STAGE_TEXT[r.stage]): DigestLine {
-  const names = [...new Set(r.links.map(l => l.memberName ?? l.memberId))];
+  const names = [...new Set(r.links.map(l => l.memberName ?? "닫힌 팀장"))];
   const fixed = [
     `- ${r.id} ${bracketed(clipLine(r.summary, 80))}`, stage,
     ...(names.length ? [`담당 ${names.join(", ")}`] : []),
@@ -267,12 +267,14 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
   // 상한 안에서 줄을 싣고, 넘치면 남은 줄 수를 알리고 board 로 미룬다.
   const out: string[] = [head];
   let size = head.length;
-  let cut = 0;
+  let cut = 0, lostRequests = false;
   for (const line of lines) {
-    if (cut || size + 1 + line.text.length > max - 24) { cut++; continue; }
+    if (cut || size + 1 + line.text.length > max - 48) { cut++; if (line.key === `r${requests.length}`) lostRequests = true; continue; }
     out.push(line.text);
     size += 1 + line.text.length;
   }
+  // 결재가 많아 요청 묶음이 통째로 빠지면 몇 건인지는 알린다(비서가 진행 중인 요청이 없는 줄 알고 답하지 않게).
+  if (lostRequests) out.push(`요청 진행 ${requests.length}(내용은 board)`);
   if (cut) out.push(`(더 있음 ${cut}줄: board)`);
   return { text: out.join("\n"), key: lines.map(l => l.key).join("\n"), same: `${head}: 앞과 같음` };
 }

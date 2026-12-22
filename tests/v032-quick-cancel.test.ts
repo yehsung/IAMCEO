@@ -19,8 +19,8 @@ async function handOff(t: On, body = "메뉴 페이지를 새로 만들어 주�
 
 describe("0.3.2 맡기자마자 취소", () => {
   test("취소만 말한 글만 알아본다", () => {
-    for (const text of ["취소", "취소해", "취소해줘", "아니다 취소해 줘", "아 잠깐만 취소!", "방금 거 취소해 주세요", "하지마", "하지 말아 줘", "그만해", "그만", "멈춰줘", "중단해 주세요", "Stop"]) expect([text, quickCancelText(text)]).toEqual([text, true]);
-    for (const text of ["취소 버튼 만들어 줘", "환불 취소해", "취소하지 마", "취소하고 로그인부터 해줘", "취소됐어?", "그만둘까?", "아니", "그거", "하지마라는 문구 넣어줘", "멈추면 알려줘", ""]) expect([text, quickCancelText(text)]).toEqual([text, false]);
+    for (const text of ["취소", "취소해", "취소해줘", "아니다 취소해 줘", "아 잠깐만 취소!", "방금 거 취소해 주세요", "하지마", "하지 말아 줘", "그만해", "그만", "멈춰줘", "중단해 주세요", "Stop", "취소해라", "그만 하세요", "취소 부탁해요", "일단 멈춰", "스탑", "중지해"]) expect([text, quickCancelText(text)]).toEqual([text, true]);
+    for (const text of ["취소 버튼 만들어 줘", "환불 취소해", "취소하지 마", "취소하고 로그인부터 해줘", "취소됐어?", "그만둘까?", "아니", "그거", "하지마라는 문구 넣어줘", "멈추면 알려줘", "일단 해줘", "중지 버튼 넣어줘", ""]) expect([text, quickCancelText(text)]).toEqual([text, false]);
   });
 
   test("비서 턴 전에 요청이 닫히고, 팀장에게 멈춤이 가고, 비서가 다시 취소해도 한 번만이다", async () => {

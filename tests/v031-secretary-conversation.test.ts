@@ -374,8 +374,12 @@ describe("C3 판 요약", () => {
     for (let i = 0; i < 12; i++) {
       await t.orch.registerAsk(t.store.requireMember(worker.id), { title: `시안 ${i + 1} 고르기 ${"가".repeat(60)}`, detail: "나".repeat(400), options: [{ k: "a", label: "그대로" }, { k: "b", label: "바꾸기" }], rec: "a" });
     }
+    const said = await say(t, "정산 화면 고쳐 주세요");
+    await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
     const digest = boardDigest(t.store, t.secretary);
     expect(digest.text.length).toBeLessThanOrEqual(1_200);
+    // 0.3.2 점검: 결재에 밀려 요청 묶음이 빠져도 진행 중인 요청이 있다는 것은 알린다.
+    expect(digest.text).toContain("요청 진행 1(내용은 board)");
     expect(digest.text).toMatch(/\(더 있음 \d+줄: board\)$/);
   }, SLOW);
 

@@ -428,10 +428,12 @@ export class ModelCatalogReader {
           if (rank.effort != null) throw new ApiError(400, `${cli}에서 지원하지 않는 effort입니다`, "effort_unsupported");
           continue;
         }
-        this.requireModel(cli, rank.model);
         const previous = current?.[field][rankKey];
         const model = rank.model === undefined ? previous?.model : rank.model;
         const effort = rank.effort === undefined ? previous?.effort : rank.effort;
+        // 앱은 설정 전체를 보낸다. 바뀌지 않은 직급은 저장된 모델이 목록에서 빠졌어도 거절하지 않는다(다른 칸의 저장까지 막힌다).
+        if (previous && (model ?? null) === (previous.model ?? null) && (effort ?? null) === (previous.effort ?? null)) continue;
+        this.requireModel(cli, rank.model);
         if (rank.model !== undefined && rank.model !== previous?.model && rank.effort === undefined &&
             effort != null && !this.efforts(cli, model).includes(effort)) {
           patch[field]![rankKey] = { ...rank, effort: null };

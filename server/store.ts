@@ -812,7 +812,7 @@ function toWorktree(r: Row): WorktreeRecord {
 
 /** patchWorktree 가 고칠 수 있는 칸 → 열. */
 const WORKTREE_COLUMNS = {
-  memberId: "member_id", memberName: "member_name", handle: "handle", state: "state", setup: "setup_json", baseSha: "base_sha",
+  memberId: "member_id", memberName: "member_name", handle: "handle", state: "state", setup: "setup_json", baseRef: "base_ref", baseSha: "base_sha",
   lastAhead: "last_ahead", lastBehind: "last_behind", lastDirty: "last_dirty", lastCheckedAt: "last_checked_at", lastActiveAt: "last_active_at",
   lastBuildKb: "last_build_kb", lastBuildAt: "last_build_at", doneHead: "done_head", ffPending: "ff_pending",
   mergeStartedAt: "merge_started_at", mergeTarget: "merge_target", mergedAt: "merged_at", mergeCommit: "merge_commit", mergeBaseBefore: "merge_base_before",
@@ -4811,11 +4811,6 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return rows.map(toDelivery);
   }
 
-  /** 그 대상을 가리키는 전달 중 실제로 나간 마지막 글. 체크를 여러 번 풀어도 상대가 지금 무엇을 믿는지 안다. */
-  lastDeliveredTextFor(refType: NonNullable<Delivery["refType"]>, refId: string): string | null {
-    return (this.row("SELECT text FROM deliveries WHERE ref_type = ? AND ref_id = ? AND status = 'delivered' ORDER BY rowid DESC LIMIT 1", refType, refId)?.text as string | undefined) ?? null;
-  }
-
   /** 서버가 죽기 직전에 넣고 있던 전달(복구 전). */
   listDelivering(): Delivery[] {
     return this.rows("SELECT * FROM deliveries WHERE status = 'delivering' ORDER BY rowid").map(toDelivery);
@@ -4862,14 +4857,6 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
-  /** 받은 줄 알았는데 턴이 입력을 읽기 전에 끝났다. 대기로 되돌린다. */
-  requeueDelivered(id: string): Delivery {
-    const d = this.requireDelivery(id);
-    this.run("UPDATE deliveries SET status = 'queued', delivered_at = NULL, hold_reason = NULL WHERE id = ?", id);
-    this.emitMember(d.memberId);
-    return this.requireDelivery(id);
-  }
-
   /** 서버가 죽어 delivering 에 멈춘 것을 되돌린다. 되돌린 수를 돌려준다. */
   requeueDelivering(): number {
     return this.db.query("UPDATE deliveries SET status = 'queued' WHERE status = 'delivering'").run().changes;
@@ -4895,7 +4882,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         id,
       );
       // 0.3.0(S4): 비서 요청이 PM 에게 들어갔거나(접수) 요청에 이어진 팀장 지시가 들어갔다(진행).
-      if (status === "delivered" && before.status !== "delivered" && (before.kind === "request" || before.kind === "instruction")) noteRequestDelivered(this, before);
+      if (status === "delivered" && before.status !== "delivered" && (before.kind === "request" || before.kind === "instruction" || before.kind === "answer")) noteRequestDelivered(this, before);
       this.emitMember(before.memberId);
       return this.requireDelivery(id);
     });
@@ -5061,11 +5048,6 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.rows("SELECT * FROM activity WHERE member_id = ? ORDER BY id DESC LIMIT ?", memberId, n).reverse().map(toActivity);
   }
 
-  /** 마지막 턴 시작 시각. 활동이 아무리 쌓여도 찾는다. */
-  lastTurnStart(memberId: string): string | null {
-    return (this.row("SELECT at FROM activity WHERE member_id = ? AND kind = 'turn_start' ORDER BY id DESC LIMIT 1", memberId)?.at as string | undefined) ?? null;
-  }
-
   /**
    * 0.3.0(12-21 실측): 그 팀장이 마지막으로 쓴 보고 글이 '완료' 인가. 서버가 그 팀장 이름으로 남긴 글(who='시스템')은 세지 않는다. 글이 없으면 거짓.
    * 완료 보고 직후 부른 team_merge 가 그 팀장의 턴 끝을 기다릴지 정한다(worktree-merge.ts).
@@ -5074,11 +5056,6 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const row = this.row(`SELECT kind FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND who <> '시스템'
       ORDER BY at COLLATE BINARY DESC, id COLLATE BINARY DESC LIMIT 1`, projectId, memberId);
     return row?.kind === "완료";
-  }
-
-  /** since 이후에 그 직원이 쓴 글이 있는가(이번 턴에 이미 보고했는가). */
-  hasMessageBySince(memberId: string, since: string): boolean {
-    return this.row("SELECT 1 FROM messages WHERE member_id = ? AND at >= ? LIMIT 1", memberId, since) !== null;
   }
 
   /** 대표가 이 프로젝트에서 보낸 글에 그 첨부가 붙어 있는가. 다른 프로젝트의 첨부를 지시로 끌어오지 못하게 한다. */

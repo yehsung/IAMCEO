@@ -6550,7 +6550,7 @@ export class Orchestrator implements OrchestratorApi {
     rt.composerWaitSince = null;
 
     // 0.2.14: 총괄·본사 AI(대표와 말하는 쪽)는 동시 실행 상한에 걸지 않고 세지도 않는다. 12-18 라이브: 팀장 9명이 상한 9를 다 써서
-    // 총괄 다섯이 대표 글을 받지 못했다(한 프로젝트 24건 46분). 자리가 나도 줄 선 팀장들이 먼저 가져갔다.
+    // 총괄 다섯이 대표 글을 받지 못했다(한 프로젝트에서 24건, 46분). 자리가 나도 줄 선 팀장들이 먼저 가져갔다.
     // 0.3.0(W9): 작업본을 확인·맞추는 중(띄우기 앞 준비, 미뤄 둔 ff)인 팀장에게는 턴을 시작하지 않는다. 기록 없는 팀장은 늘 거짓이다.
     if (rt.worktreeHold) {
       this.scheduleRetry(memberId, rt, Date.now() + this.timings.retryMs);

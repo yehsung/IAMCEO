@@ -18,10 +18,10 @@ final class WorktreeAppTests: XCTestCase {
         let on = try decode(Project.self, #"{"id":"p","worktrees":{"enabled":true,"base":"main","pmMayMerge":false,"maxActive":1,"maxWorktrees":4,"writable":true}}"#)
         XCTAssertEqual(on.worktrees, ProjectWorktrees(enabled: true, base: "main", pmMayMerge: false, maxActive: 1, maxWorktrees: 4, writable: true))
         // 옛 서버·켠 적 없는 프로젝트(칸 없음)와 모양이 어긋난 칸은 모두 '없음'이고, 프로젝트는 그대로 읽힌다.
-        XCTAssertNil(try decode(Project.self, #"{"id":"p","name":"한 프로젝트"}"#).worktrees)
-        let broken = try decode(Project.self, #"{"id":"p","name":"한 프로젝트","worktrees":"yes"}"#)
+        XCTAssertNil(try decode(Project.self, #"{"id":"p","name":"쇼핑몰"}"#).worktrees)
+        let broken = try decode(Project.self, #"{"id":"p","name":"쇼핑몰","worktrees":"yes"}"#)
         XCTAssertNil(broken.worktrees)
-        XCTAssertEqual(broken.name, "한 프로젝트")
+        XCTAssertEqual(broken.name, "쇼핑몰")
         // 빠진 칸은 기본값(쓰기는 모르면 꺼짐 = 회색 스위치).
         XCTAssertEqual(try decode(ProjectWorktrees.self, #"{"enabled":false,"maxActive":"two"}"#),
                        ProjectWorktrees(enabled: false, base: "", pmMayMerge: false, maxActive: 2, maxWorktrees: 4, writable: false))

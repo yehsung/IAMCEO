@@ -56,27 +56,31 @@ enum ChatThreadLayout {
     static let replyLineID = "chat-reply-line"
 }
 
-/// 빈 화면이 보였을 때 스스로 고치는 순서(값 타입 상태 기계). 한 '빈 화면 동안' 최대 3번, 그 뒤에는 멈추고 기록만 남긴다.
+/// 빈 화면이 보였을 때 스스로 고치는 순서(값 타입 상태 기계). 한 '빈 화면 동안' 최대 6번, 그 뒤에는 멈추고 기록만 남긴다.
+/// 0.3.3: 예전에는 0.5초 안에 세 번을 다 쓰고 포기했다. 기기가 바쁘면 새로 만든 목록이 자리를 잡기 전이라 빈 채로 남았다(12-22 iPhone 시험
+/// 12번 중 1번). 네 번째부터는 기다리는 시간을 늘리며 목록 새로 만들기와 최신으로 가기를 번갈아 한다.
 struct ChatBlankHeal: Equatable {
     enum Action: Equatable { case followBottom, restoreReading, rebuild, jumpToLatest }
-    static let limit = 3
+    static let limit = 6
     private(set) var attempts = 0
-    /// 세 번을 다 썼다(다음 행동 없음). 행이 다시 보이거나 사용자가 잡으면 reset 으로 처음부터.
+    /// 여섯 번을 다 썼다(다음 행동 없음). 행이 다시 보이거나 사용자가 잡으면 reset 으로 처음부터.
     var exhausted: Bool { attempts >= Self.limit }
 
     /// blank 가 아니면 상태를 비우고 nil. blank 이면 다음 행동:
     /// 1번째 = pinned ? .followBottom : (hasReading ? .restoreReading : .followBottom),
-    /// 2번째 = .rebuild(0.3.2: 굳은 목록은 굴려도 돌아오지 않는다), 3번째 = .jumpToLatest, 그 뒤 nil.
+    /// 2번째 = .rebuild(0.3.2: 굳은 목록은 굴려도 돌아오지 않는다), 그 뒤 = .jumpToLatest 와 .rebuild 를 번갈아, limit 뒤 nil.
     mutating func next(blank: Bool, pinned: Bool, hasReading: Bool) -> Action? {
         guard blank else { attempts = 0; return nil }
         guard attempts < Self.limit else { return nil }
         attempts += 1
         switch attempts {
         case 1: return pinned || !hasReading ? .followBottom : .restoreReading
-        case 2: return .rebuild
-        default: return .jumpToLatest
+        default: return attempts.isMultiple(of: 2) ? .rebuild : .jumpToLatest
         }
     }
+
+    /// 다음 판정까지 기다리는 시간: 세 번째까지는 150ms, 그 뒤 300·600·1200ms.
+    var wait: Duration { ChatThreadLayout.blankRecheck * (1 << max(0, attempts - 2)) }
 
     mutating func reset() { attempts = 0 }
 }

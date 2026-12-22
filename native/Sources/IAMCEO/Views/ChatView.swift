@@ -1425,7 +1425,7 @@ private struct ChatConversation: View {
     }
 
     /// F5(안전망): 보이는 자리에 글 행·답 줄이 하나도 없으면 150ms 뒤 그때의 최신 위치로 다시 보고, 그래도 비었으면
-    /// 읽던 자리 → 맨 아래 → 최신으로 차례로 스스로 고친다(한 빈 화면 동안 최대 3번). 행이 다시 보이거나, 사용자가 잡거나,
+    /// 읽던 자리 → 맨 아래 → 최신으로 차례로 스스로 고친다(한 빈 화면 동안 최대 6번, 갈수록 오래 기다린다). 행이 다시 보이거나, 사용자가 잡거나,
     /// 목록이 바뀌면 처음부터 센다.
     private func watchBlank(_ frames: [String: CGRect], proxy: ScrollViewProxy) {
         let watch = blankWatch
@@ -1437,7 +1437,7 @@ private struct ChatConversation: View {
         guard watch.pending == nil, !watch.heal.exhausted else { return }
         watch.pending = Task { @MainActor in
             while !Task.isCancelled {
-                try? await Task.sleep(for: ChatThreadLayout.blankRecheck)
+                try? await Task.sleep(for: watch.heal.wait)
                 guard !Task.isCancelled else { return }
                 // 되돌리기·사용자 스크롤 등으로 감시할 때가 아니면 멈춘다(횟수는 그대로: 같은 빈 화면이 이어지면 다음 차례부터).
                 guard blankWatchActive else { watch.pending = nil; return }
@@ -1547,8 +1547,9 @@ private struct ChatConversation: View {
         // 미리 보기 동안의 자리는 남기지 않는다(아직 이 대화의 기록이 아니다).
         guard !showingContext, !focus.loading, history != nil, restoring == nil, !previewing else { return }
         let value = reading.map { ChatHistoryAnchor(messageID: $0.messageID, offset: Double($0.top)) }
-        // 맨 아래에 붙어 있는 동안의 자리는 남기지 않는다(자리는 위로 넘겼을 때만 쓴다).
-        if history?.pinnedToBottom != pinned || (!pinned && history?.anchor != value) {
+        // 맨 아래에 붙어 있을 때도 남긴다: 이 쓰기가 화면을 다시 계산시켜 막 바꾼 목록이 자리를 잡는다. 빼면 iPhone 에서 큰 글자의 긴 대화를
+        // 처음 열 때 빈 화면으로 굳었다(12-22, 뺀 판 12번 중 6번, 0.3.2 는 12번 중 0번).
+        if history?.anchor != value || history?.pinnedToBottom != pinned {
             store.setHistoryReadingPosition(value, pinned: pinned)
         }
     }

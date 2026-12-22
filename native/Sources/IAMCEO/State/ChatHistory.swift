@@ -501,9 +501,15 @@ final class ChatHistoryCache {
     }
     func setReadingPosition(_ anchor: ChatHistoryAnchor?, pinned: Bool, for key: ChatHistoryKey) {
         guard let history = histories[key] else { return }
-        anchors[key] = pinned ? nil : anchor
-        if history.pinnedToBottom != pinned { histories[key]?.pinnedToBottom = pinned }
-        if pinned, history.unreadCount > 0 || history.anchor != nil { histories[key]?.jumpToLatest() }
+        if pinned {
+            // 붙어 있을 때는 관찰되는 칸에 그대로 쓴다(ChatView.savePosition 참고).
+            anchors[key] = nil
+            histories[key]?.anchor = anchor; histories[key]?.pinnedToBottom = true
+            histories[key]?.jumpToLatest()
+            return
+        }
+        anchors[key] = anchor
+        if history.pinnedToBottom { histories[key]?.pinnedToBottom = false }
     }
     func removeAll() { histories = [:]; anchors = [:]; recency = []; activeKey = nil }
     func invalidate(projectID: String) {

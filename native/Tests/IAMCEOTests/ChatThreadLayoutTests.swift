@@ -66,12 +66,17 @@ final class ChatThreadLayoutTests: XCTestCase {
 
     func testHealTriesReadingThenBottomThenLatestAndStops() {
         var heal = ChatBlankHeal()
+        XCTAssertEqual(heal.wait, .milliseconds(150))
         XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .restoreReading)
         XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .rebuild)
         XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .jumpToLatest)
+        XCTAssertEqual(heal.wait, .milliseconds(300), "바쁜 기기에서는 새 목록이 자리를 잡을 때까지 더 기다린다")
+        XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .rebuild)
+        XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .jumpToLatest)
+        XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .rebuild)
         XCTAssertTrue(heal.exhausted)
-        XCTAssertNil(heal.next(blank: true, pinned: false, hasReading: true), "세 번 뒤에는 멈추고 기록만 남긴다")
-        XCTAssertEqual(heal.attempts, 3)
+        XCTAssertNil(heal.next(blank: true, pinned: false, hasReading: true), "여섯 번 뒤에는 멈추고 기록만 남긴다")
+        XCTAssertEqual(heal.attempts, 6)
 
         // 맨 아래에 붙어 있었거나 읽던 자리가 없으면 첫 번째도 맨 아래로.
         var pinned = ChatBlankHeal()

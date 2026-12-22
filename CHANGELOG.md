@@ -7,6 +7,14 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.3.2 — 2026-12-22
+
+- **대화 화면이 겹치거나 비던 것을 고쳤습니다.** 앞 글이 뒤에 비치거나, 최신 글이 안 보이거나, iPhone 에서 대화를 처음 열 때·다른 탭에서 돌아올 때 화면이 비던 문제입니다.
+- **결재·알림에서 글을 열면 멀리 있는 글까지 찾아갑니다.** iOS 26.4 에서 중간에 멈추던 것을 고쳤습니다.
+- **맡기자마자 "취소해"라고 하면 바로 멈춥니다(비서 모드).** 비서의 답을 기다리지 않고 서버가 PM 에게 멈추라고 전합니다.
+- **멈춘 턴에 실렸던 글을 팀장이 놓치지 않습니다.** Claude 는 답하기 전에 멈춘 입력을 대화에서 뺍니다. 서버가 그 글을 다음 전달 끝에 다시 싣습니다.
+- **되돌리기가 끝나면 원래 요청도 끝난 것으로 닫습니다(비서 모드).**
+
 ### 0.3.1 — 2026-12-22
 
 - **비서와의 대화가 빨라지고 자연스러워졌습니다.** 대표 글 → 비서 첫 답이 중앙 19.3초에서 7~10초로 줄었습니다(실제 Gemini 실측). 비서는 글을 받으면 2초 안에 '읽는 중'을 보이고, 한 입력에 한 답만 합니다. 연달아 보낸 글은 한 말로 읽고, 끝난 일·막힌 일 소식은 대표 말에 답한 끝에 한 줄로 붙입니다. 말투는 해요체입니다. 비서 기본 모델은 Gemini 4 Neon(low)입니다.
@@ -261,6 +269,14 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - 첫 공개. 내 Mac에서 서버를 켜고 브라우저로 Claude Code 세션 여럿을 총괄과 팀으로 부립니다. 홈·결재함·팀·대화·자료 다섯 화면. Claude Code 전용, AGPL-3.0-only.
 
 ## English
+
+### 0.3.2 — 2026-12-22
+
+- **Fixed overlapping or blank chats.** Older messages could show through, the latest message could be missing, and on iPhone a chat could be blank when first opened or after returning from another tab.
+- **Opening a message from a decision or notification now reaches messages far up the chat.** On iOS 26.4 it could stop partway.
+- **Saying "cancel" right after handing off work stops it immediately (assistant mode).** The server tells the PM to stop without waiting for the assistant's reply.
+- **Members no longer miss text from a stopped turn.** Claude drops input that was stopped before it answered; the server now includes that text at the end of the next delivery.
+- **When a revert finishes, the original request is closed too (assistant mode).**
 
 ### 0.3.1 — 2026-12-22
 

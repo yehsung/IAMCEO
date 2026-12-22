@@ -165,7 +165,7 @@ describe("S8 비서 도구", () => {
     // 인자·근거 검사.
     expect(await t.call(t.secretary, "request", { action: "create" })).toMatchObject({ isError: true, text: expect.stringContaining("source_message_ids") });
     expect(await t.call(t.secretary, "request", { action: "cancel", source_message_ids: [said.id] })).toMatchObject({ isError: true, text: expect.stringContaining("cancel 에는 request_id") });
-    expect(await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id], request_id: id })).toMatchObject({ isError: true, text: expect.stringContaining("request_id 는 amend·cancel 에만") });
+    expect(await t.call(t.secretary, "request", { action: "create", source_message_ids: [said.id], request_id: id })).toMatchObject({ isError: true, text: expect.stringContaining("create 의 request_id 는 끝난 일을 되돌릴 때만") });
     expect(await t.call(t.secretary, "request", { action: "create", source_message_ids: ["msg_none"] })).toMatchObject({ isError: true, text: expect.stringContaining("대표가 쓴 글이 아닙니다") });
     expect(await t.call(t.secretary, "request", { action: "create", source_message_ids: ["a", "b", "c", "d", "e", "f"] })).toMatchObject({ isError: true });
     // requests: 목록은 요약, request_id 는 자세히(대표 원문·비서 메모).

@@ -1133,6 +1133,8 @@ export const OWNER_REQUEST_COLUMNS: readonly (readonly [column: string, type: st
   ["reply_message_id", "TEXT"],
   ["result_message_id", "TEXT"],
   ["amended_at", "TEXT"],
+  // 0.3.2: 이 요청이 되돌리는 앞 요청. 되돌리기가 끝나면 서버가 PM 정리만 남은(reported) 앞 요청도 끝낸다.
+  ["reverts_request_id", "TEXT"],
 ];
 export const SECRETARY_SCHEMA: readonly string[] = [
   // 팀 소식 칸(scope=team)의 쪽 읽기. 대표 대화(channel IS NULL)는 글 대부분이라 messages_project_page 로 읽는다.

@@ -215,6 +215,19 @@ export class SecretaryBook {
     return done;
   }
 
+  /** 0.3.2: 이 요청이 앞 요청을 되돌리는 것이라고 적는다(비서의 create + request_id). */
+  setReverts(id: string, revertedId: string): void {
+    if (!this.hasExtraColumns()) return;
+    this.run("UPDATE owner_requests SET reverts_request_id = ? WHERE id = ?", revertedId, id);
+  }
+
+  /** 0.3.2: 이 요청이 되돌린 앞 요청 가운데 아직 '보고됨'(PM 정리만 남음)인 것. 다시 일하는 중이거나 이미 끝난 요청은 null. */
+  revertedLeftOpen(id: string): string | null {
+    if (!this.hasExtraColumns()) return null;
+    return this.row(`SELECT a.id FROM owner_requests b JOIN owner_requests a ON a.id = b.reverts_request_id AND a.project_id = b.project_id
+      WHERE b.id = ? AND a.stage = 'reported'`, id)?.id ?? null;
+  }
+
   /** 0.3.1: PM 에게 넣은 이 request 전달로 만든 요청(배정 확인 글을 답 글로 이을 때). 표가 없으면 빈 목록. */
   requestsByDelivery(deliveryId: string): string[] {
     if (!this.available()) return [];
@@ -283,7 +296,9 @@ export class SecretaryBook {
     if (!this.available() || (request.stage !== "done" && request.stage !== "dropped")) return null;
     const since = request.stage === "dropped" ? request.closedAt ?? "" : "";
     return this.row(`SELECT ref_id FROM owner_digest_items WHERE request_id = ? AND ref_type = 'message' AND created_at >= ? AND kind IN ('owner_notify','request_done','request_blocked')
-      ORDER BY created_at DESC, seq DESC LIMIT 1`, request.id, since)?.ref_id ?? null;
+      ORDER BY created_at DESC, seq DESC LIMIT 1`, request.id, since)?.ref_id
+      // 0.3.2: 되돌리기가 끝나며 서버가 함께 끝낸 요청은 제 소식이 없다. 뒤늦은 완료가 '끝' 소식을 또 만들지 않게 결과 글을 앞 글로 본다.
+      ?? (request.stage === "done" && this.hasExtraColumns() ? this.row("SELECT result_message_id FROM owner_requests WHERE id = ?", request.id)?.result_message_id ?? null : null);
   }
 
   /** 이 팀장 보고 글들로 '보고됨'(이어진 팀장 일이 모두 완료)이 되어 아직 그 단계에 있는 요청(만든 차례). PM 이 owner_notify 로 끝내야 한다. */

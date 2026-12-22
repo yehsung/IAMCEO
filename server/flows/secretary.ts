@@ -40,6 +40,8 @@ export interface RequestCreateInput {
   summary?: string | null;
   /** 0.3.1(C3): 대표에게 할 한 줄(≤ 300자). 서버가 같은 거래에서 비서 글로 남기고 그 요청의 답 글로 잇는다(호출 한 번에 '맡겼어요'). */
   reply?: string | null;
+  /** 0.3.2: 되돌리기 요청이면 되돌릴 앞 요청 id. 이 요청이 끝나면 PM 정리만 남은 앞 요청도 끝난다. 모르는 번호면 잇지 않는다(대표의 일은 그대로 넘긴다). */
+  reverts?: string | null;
 }
 /** request 도구 cancel. 취소를 말한 대표 글이 근거다. */
 export interface RequestCancelInput {
@@ -225,6 +227,8 @@ export class SecretaryFlows {
         text: formatRequest(id, summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) })), note, attachments) });
       book.insertRequest({ id, projectId: project.id, sourceMessageIds: sources.map(m => m.id), secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
+      const reverted = input.reverts ? book.request(bareId(input.reverts)) : null;
+      if (reverted && reverted.projectId === project.id && reverted.id !== id) book.setReverts(id, reverted.id);
       // 0.3.1(C3): reply 를 주면 그 글이 이 요청의 답 글이다(그 아래에 요청 카드가 붙는다). 같은 거래라 '맡겼어요'와 요청이 함께 남는다.
       const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
       if (replied) book.setReplyMessage(id, replied.id);
@@ -267,14 +271,14 @@ export class SecretaryFlows {
       return { request, created: false, deliveryId: null, ...(replied ? { replyMessageId: replied.id } : {}) };
     }
     // 검토 뒤(talk-14): 끝난 일의 취소는 되돌릴지 묻는 것이다(지침 판단표). 묻지 않고 되돌리기 요청을 만들게 이끌지 않는다.
-    if (request.stage === "done") throw new ApiError(409, "이미 끝난 요청이에요. 대표에게 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요", "request_closed");
+    if (request.stage === "done") throw new ApiError(409, "이미 끝난 요청이에요. 대표에게 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)", "request_closed");
     // 0.3.1(3차 실측 N1): 'reported'(팀장이 일을 끝내 보고했고 PM 이 마무리하는 중)도 멈출 것이 없다. 받으면 비서가 "멈추라고 전했어요"라고 사실과 다르게 말했다
     // (모델과 상관없이 4/4, 실제로는 PM 이 묻지 않고 되돌림). done 처럼 거절해 되돌릴지 묻게 한다. 거래 전이라 reply 도 남지 않는다.
     // 검토 r4-3: 작업본 팀장이 만든 것이 아직 본판에 들어가지 않았으면(reportedUnmerged) 받는다. 본판에 넣지 않으면 될 일을 '넣고 되돌리기'로 만들지 않게
     // PM 에게 반영하지 말라고 전하고, 대표에게는 서버가 사실대로 답한다(아래 chat.secretary_cancel_unmerged). 409 는 본판에 이미 들어간(공용 작업 폴더·반영 뒤) 경우만이다.
     // 글은 요청 성격(조사·문서처럼 만든 것이 없는 일)과 상관없게 '끝난'으로 쓴다.
     const unmerged = reportedUnmerged(this.store, request);
-    if (request.stage === "reported" && !unmerged) throw new ApiError(409, "팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). 대표에게 이미 끝났다고 말하고, 바뀐 것이 있으면 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요", "request_closed");
+    if (request.stage === "reported" && !unmerged) throw new ApiError(409, "팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). 대표에게 이미 끝났다고 말하고, 바뀐 것이 있으면 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)", "request_closed");
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const reason = clipLine(sources.map(m => m.body).join(" / "), REQUEST_SUMMARY_MAX);
     // 멈춤의 근거는 취소를 말한 대표 글(가장 늦은 것)이다.
@@ -516,7 +520,16 @@ export class SecretaryFlows {
         // 0.3.1(R2): 요청판 '결과 보기'가 이 글로 간다.
         book.setResultMessage(request.id, message.id);
         // 0.3.1(T13): 끝난 요청에 묶인 한 번짜리 결정은 '지난 결정'으로 내린다(지침에서 빠진다).
-        if (input.kind === "완료") retireRequestDecisions(this.store, project.id, request.id);
+        if (input.kind === "완료") {
+          retireRequestDecisions(this.store, project.id, request.id);
+          // 0.3.2(4차 실측): 되돌리기가 끝났는데 원래 요청이 '만들기 끝남(PM 정리 중)'으로 남았다(1/2). PM 이 잊어도 서버가 함께 끝낸다. 소식은 이 완료 하나다.
+          const reverted = book.revertedLeftOpen(request.id);
+          if (reverted) {
+            book.setStage(reverted, "done", clipLine(`되돌림 — ${title}`, REQUEST_SUMMARY_MAX));
+            book.setResultMessage(reverted, message.id);
+            retireRequestDecisions(this.store, project.id, reverted);
+          }
+        }
         noteDigest(this.store, project.id, {
           // 요청의 끝(완료)도 막힘처럼 바로 전한다(12-20 실측: 묶음 창 120초로 2분 25초 늦음). 대표가 맡긴 일의 결과다.
           kind: input.kind === "완료" ? "request_done" : "request_blocked", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id,

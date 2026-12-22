@@ -845,12 +845,12 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       action: z.enum(["create", "amend", "cancel"]).describe("create 넘기기 · amend 진행 중 요청에 덧붙이기 · cancel 취소"),
       source_message_ids: z.array(text).max(5).optional().describe("대표 글 번호(#msg_… 그대로, 1~5개). create 는 일을 말한 글, amend 는 덧붙인 글, cancel 은 그만두라고 한 글"),
       note: z.string().optional().describe("PM 에게 덧붙일 맥락(대표 원문을 대신하지 않는다). create 의 첫 줄은 요청 추적판에 보일 한 줄 요약"),
-      request_id: text.optional().describe("amend·cancel: 그 요청 id(rq_…). 판 요약·requests 로 본다"),
+      request_id: text.optional().describe("amend·cancel: 그 요청 id(rq_…). create 는 끝난 일을 되돌릴 때만, 되돌릴 요청 id. 판 요약·requests 로 본다"),
       reply: oneLine(300).optional().describe("대표에게 할 한 줄(300자까지, 예: '네, PM에게 맡겼어요.'). 서버가 바로 대표 대화에 남긴다"),
     }).superRefine((a, ctx) => {
       if (!a.source_message_ids?.length) ctx.addIssue({ code: "custom", path: ["source_message_ids"], message: "대표 글 번호(source_message_ids)를 1~5개 주세요" });
       if (a.action !== "create" && !a.request_id) ctx.addIssue({ code: "custom", path: ["request_id"], message: `${a.action} 에는 request_id 가 필요합니다` });
-      if (a.action === "create" && a.request_id !== undefined) ctx.addIssue({ code: "custom", path: ["request_id"], message: "request_id 는 amend·cancel 에만 씁니다" });
+      if (a.action === "create" && a.request_id !== undefined && !/되돌/.test(a.note ?? "")) ctx.addIssue({ code: "custom", path: ["request_id"], message: "create 의 request_id 는 끝난 일을 되돌릴 때만 씁니다(note 를 \"「…」 되돌리기\"로). 덧붙이기는 amend 입니다" });
     }),
     async (orch, member, a) => {
       const said = a.reply?.trim() ? a.reply : null;
@@ -879,7 +879,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         // 0.3.1(재실측 문제 5): 끝난 지 얼마 안 된 요청을 다시 열어 덧붙였으면 그 말(notice)도 싣는다.
         return reply(`요청 #${request.id} 에 덧붙인 조건을 PM에게 넘겼습니다(지금 단계: ${stageText(orch.store, request)}). ${answer(!!replyMessageId, "대표에게 반영하겠다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}. 결과는 [소식]으로 옵니다${notice ? `. ${notice}` : ""}`);
       }
-      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
+      const { request, created, replyMessageId, notice } = await orch.createOwnerRequest(member, { sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said, reverts: a.request_id ?? null });
       if (!created) return reply(`이미 넘긴 요청입니다 #${request.id} (지금 단계: ${stageText(orch.store, request)}). 다시 넘기지 않았습니다. ${answer(!!replyMessageId, "대표에게 이미 맡겨 두었다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
       // 0.3.1(C5): 대표에게 PM 의 저장된 이름('X 총괄')을 옮기지 않게 'PM' 이라고만 한다.
       // 0.3.1(재실측 문제 13): 되물음으로 끝난 앞 글을 근거에서 뺐으면 그 말(notice)도 싣는다.

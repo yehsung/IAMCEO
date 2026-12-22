@@ -162,7 +162,7 @@ import XCTest
         FileManager.default.createFile(atPath: core.path, contents: Data(), attributes: [.posixPermissions: 0o755])
         let environment = FullStopRunner.childEnvironment(["PATH": "/usr/bin"], daemon: daemon)
         XCTAssertEqual(environment["IAMCEO_CORE_BIN"], core.path)
-        XCTAssertEqual(environment["IAMCEO_LANG"], "ko")
+        XCTAssertEqual(environment["IAMCEO_LANG"], AppLanguage.current.rawValue)
         XCTAssertEqual(environment["PATH"], "/usr/bin")
         XCTAssertEqual(FullStopRunner.childEnvironment(["IAMCEO_CORE_BIN": "/qa/herdr-core"], daemon: daemon)["IAMCEO_CORE_BIN"], "/qa/herdr-core")
     }

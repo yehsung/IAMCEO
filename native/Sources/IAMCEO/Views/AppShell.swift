@@ -187,7 +187,8 @@ struct AppShell: View {
         .onChange(of: "\(store.selectedProjectID ?? ""):\(store.isArchive)") { _, _ in router.resetForProjectChange() }
         // The store is shared by every window: a window that appears later (a second Mac window, or one reopened
         // after ⌘W) must not tear down a live or in-progress connection.
-        .task {
+        // 저장한 접속 코드를 읽으면(restoredCredentials) 그때 시작한다.
+        .task(id: store.restoredCredentials) {
             // F1: 마지막으로 본 상태를 띄운 채 시작했어도(bootstrap 이 그 상태) 연결은 평소대로 시작한다.
             guard !store.isDemo, store.bootstrap == nil || (store.lastSeen != nil && store.api == nil),
                   store.connectionStatus != .connecting,

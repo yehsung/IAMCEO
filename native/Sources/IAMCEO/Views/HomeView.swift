@@ -82,9 +82,8 @@ struct HomeView: View {
         }
     }
 
-    static func openReport(_ notice: MissingReportNotice, members: [Member], router: Router) {
-        let member = members.first { $0.id == notice.memberId }
-        router.openChat(member?.kind == "worker" ? notice.memberId : nil)
+    static func openReport(_ notice: MissingReportNotice, store: AppStore, router: Router) {
+        router.openChat(store.chatTarget(forMember: store.members.first { $0.id == notice.memberId }))
         router.chatMessageID = notice.messageId
     }
 
@@ -517,7 +516,7 @@ struct HomeView: View {
                 ForEach(notices) { notice in
                     HStack {
                         HomeRowButton(action: {
-                            Self.openReport(notice, members: store.members, router: router)
+                            Self.openReport(notice, store: store, router: router)
                         }) {
                             Text(notice.displayTitle()).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                         }
@@ -584,7 +583,7 @@ struct HomeView: View {
         case .unassigned(let count): unassignedRows(count)
         case .failedMessage(let message):
             HStack(spacing: 8) {
-                HomeRowButton(bleedTrailing: false, action: { router.openChat(chatTarget(for: message.targetMemberId)) }) {
+                HomeRowButton(bleedTrailing: false, action: { router.openChat(chatTarget(for: message.targetMemberId)); router.chatMessageID = message.id }) {
                     turnLine("exclamationmark.bubble", tint: CE.danger) {
                         Text(homePlainLine(message.body)).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                             .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
@@ -1254,7 +1253,7 @@ struct HomeView: View {
             // 0.3.1(A13): 비서 모드 팀 소식의 PM 글은 'PM'.
             who = store.senderName(message); at = message.at; kind = String(localized: "\(messageKindLabel(message.kind)) 보고")
             badge = message.kind.isEmpty ? nil : (messageKindLabel(message.kind), Self.reportTone(message.kind))
-            action = { router.openChat(chatTarget(for: message.memberId)) }
+            action = { router.openChat(chatTarget(for: message.memberId)); router.chatMessageID = message.id }
         case .file(let file):
             icon = fileKindIcon(file.kind); tint = CE.ink3
             title = file.title
@@ -1576,39 +1575,6 @@ private struct HomeIconButton: View {
 
     private var ink: Color { isEnabled ? (hovering ? CE.ink : CE.ink2) : CE.ink3.opacity(0.75) }
     private var fill: Color { CE.wash.opacity(isEnabled ? (hovering ? 0.12 : 0.07) : 0.035) }
-}
-
-/// iPhone row action that has no room for words (다시 보내기): a 34pt quiet glass circle — the same look as the
-/// row's text capsules (터미널) — in a 44pt hit area, its edge on the card's text edge.
-private struct HomeCircleButton: View {
-    let icon: String
-    let busy: Bool
-    let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-
-    private let size: CGFloat = 34
-    private let hit: CGFloat = 44
-
-    var body: some View {
-        Button(action: action) {
-            Group {
-                if busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: icon).font(.ceSystem(size: 15, weight: .semibold))
-                }
-            }
-            .foregroundStyle(isEnabled ? CE.ink : CE.ink3)
-            .frame(width: size, height: size)
-            .background(CE.wash.opacity(isEnabled ? 0.07 : 0), in: Circle())
-            .background(.ultraThinMaterial.opacity(isEnabled ? 1 : 0.5), in: Circle())
-            .overlay { if isEnabled { GlassRim(shape: Circle()) } else { Circle().strokeBorder(CE.line) } }
-            .frame(width: hit, height: hit)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(HomePressStyle())
-        .padding(.trailing, -(hit - size) / 2)
-    }
 }
 
 /// Segmented capsule: each part's width is proportional to its count, 1pt gaps between parts.

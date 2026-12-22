@@ -34,10 +34,10 @@ final class FullStopRunner {
         return FileManager.default.isExecutableFile(atPath: core.path) ? core : nil
     }
 
-    /// 멈추기에 넘길 환경: 명령줄 문구는 한국어, 실행 엔진 자리는 앱 안의 것(이미 정해져 있으면 그대로).
+    /// 멈추기에 넘길 환경: 명령줄 문구는 앱 화면 언어, 실행 엔진 자리는 앱 안의 것(이미 정해져 있으면 그대로).
     nonisolated static func childEnvironment(_ base: [String: String], daemon: URL) -> [String: String] {
         var environment = base
-        environment["IAMCEO_LANG"] = "ko"
+        environment["IAMCEO_LANG"] = AppLanguage.current.rawValue
         if environment["IAMCEO_CORE_BIN"]?.isEmpty ?? true, let core = core(beside: daemon) { environment["IAMCEO_CORE_BIN"] = core.path }
         return environment
     }

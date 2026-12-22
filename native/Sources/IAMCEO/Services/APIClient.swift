@@ -112,7 +112,6 @@ actor APIClient {
         while fileBodyOrder.count > 32 { fileBodyCache.removeValue(forKey: fileBodyOrder.removeFirst()) }
         return file
     }
-    func clearFileBodyCache() { fileBodyCache.removeAll(); fileBodyOrder.removeAll() }
     func setWindowedState(_ enabled: Bool) { windowedState = enabled && liteStateEnabled }
     /// 0.2.7: 한 자료의 모든 판(최신 판이 먼저, 본문 없이). 옛 서버는 404 다.
     func fileVersions(id: String) async throws -> [FileDoc] {

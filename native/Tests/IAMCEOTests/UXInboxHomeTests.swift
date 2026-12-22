@@ -353,10 +353,13 @@ private final class UXInboxServer: @unchecked Sendable {
         await network.close()
     }
 
-    func testMissingReportOpensItsMessageAndEmployeeWithoutRetryingWork() {
+    func testMissingReportOpensItsMessageAndEmployeeWithoutRetryingWork() async throws {
         let router = Router()
         let notice = MissingReportNotice(kind: "missing_report", runId: "run", memberId: "worker", messageId: "message", createdAt: "", title: "결과 보고 누락")
-        HomeView.openReport(notice, members: [Member(id: "worker", kind: "worker")], router: router)
+        let network = try IsolatedTestNetwork(handler: UXInboxServer().handle)
+        let store = await connect(network)
+        defer { store.disconnect() }
+        HomeView.openReport(notice, store: store, router: router)
         XCTAssertEqual(router.destination, .chat)
         XCTAssertEqual(router.chatTarget, "worker")
         XCTAssertEqual(router.chatMessageID, "message")

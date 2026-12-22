@@ -2531,16 +2531,6 @@
         }
       }
     },
-    "AI 계정 로그인이 풀렸습니다. Mac 터미널에서 다시 로그인해 주세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The AI account was signed out. Sign in again in Terminal on the Mac."
-          }
-        }
-      }
-    },
     "AI 모델" : {
       "localizations" : {
         "en" : {
@@ -6792,16 +6782,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Last error"
-          }
-        }
-      }
-    },
-    "마지막 일" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last work"
           }
         }
       }
@@ -15702,16 +15682,6 @@
         }
       }
     },
-    "이전 세션의 기록을 보관하고 새 세션을 엽니다. CLI 내부 대화 기록이나 추론은 넘어가지 않고 역할·현재 일·다음만 인계 메모로 남깁니다. 인계 메모는 대기열에 들어가 다음 지시와 함께 전달됩니다. 이전 실행기의 터미널은 직접 종료할 때까지 그대로 둡니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keeps the previous session's records and opens a new session. The CLI's internal conversation and reasoning don't carry over; only the role, current work and next steps are left in a handoff note. The note goes into the queue and is delivered with the next instruction. The previous runner's terminal stays until you close it yourself."
-          }
-        }
-      }
-    },
     "이전 실행기 세션 · 새 세션으로 이어가야 합니다" : {
       "localizations" : {
         "en" : {
@@ -16875,16 +16845,6 @@
         }
       }
     },
-    "저장했습니다. 모델과 생각 깊이는 다음 실행부터 적용됩니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved. The model and thinking depth apply from the next run."
-          }
-        }
-      }
-    },
     "저장했습니다. 받는 사람 차례가 되면 넣습니다." : {
       "localizations" : {
         "en" : {
@@ -17869,16 +17829,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resend, accepting the risk of a duplicate delivery?"
-          }
-        }
-      }
-    },
-    "지금" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Now"
           }
         }
       }
@@ -20086,16 +20036,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "By member"
-          }
-        }
-      }
-    },
-    "팀원별로 지정한 값이 먼저입니다. 바꾼 값은 세션을 다시 열 때 적용됩니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Values set per member come first. Changes apply when a session reopens."
           }
         }
       }
@@ -32821,6 +32761,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "터미널에서 git status 로 확인합니다. 합치기를 그만두려면 git merge --abort, 남은 index.lock 은 다른 git 이 돌지 않을 때만 지웁니다."
+          }
+        }
+      }
+    },
+    "저장해 둔 접속 코드를 읽고 있습니다. 키체인 허용 창이 떠 있으면 답해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading the saved access code. If a keychain permission window is open, please answer it."
+          }
+        }
+      }
+    },
+    "저장해 둔 접속 코드를 읽고 있습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading the saved access code."
+          }
+        }
+      }
+    },
+    "키체인에서 접속 코드를 읽지 못했습니다. 다시 읽거나 아래에서 새로 연결해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't read the access code from the keychain. Read it again, or connect again below."
+          }
+        }
+      }
+    },
+    "AI 계정 로그인이 풀렸습니다. 설정의 AI 계정에서 다시 로그인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI account was signed out. Sign in again under AI accounts in Settings."
+          }
+        }
+      }
+    },
+    "팀원별로 지정한 값이 먼저입니다. 저장하면 쉬는 팀장은 같은 대화로 차례로 다시 열리고, 일하는 팀장은 턴이 끝난 뒤, 잠든 팀장은 깨울 때 바뀝니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Values set per member come first. When you save, idle leads reopen one after another in the same conversation, working leads change after their turn, and sleeping leads change when woken."
+          }
+        }
+      }
+    },
+    "저장했습니다. 쉬는 팀장부터 같은 대화로 차례로 다시 엽니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved. Idle leads are reopening one after another in the same conversation."
+          }
+        }
+      }
+    },
+    "저장했습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved."
+          }
+        }
+      }
+    },
+    "이전 세션의 기록을 보관하고 새 세션을 엽니다. CLI 내부 대화 기록이나 추론은 넘어가지 않고 역할·현재 일·다음만 인계 메모로 남깁니다. 인계 메모는 대기열에 들어가 다음 지시와 함께 전달됩니다. 이전 세션은 끝냅니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keeps the previous session's records and opens a new session. The CLI's internal conversation and reasoning don't carry over; only the role, current work and next steps are left in a handoff note. The note goes into the queue and is delivered with the next instruction. The previous session is ended."
           }
         }
       }

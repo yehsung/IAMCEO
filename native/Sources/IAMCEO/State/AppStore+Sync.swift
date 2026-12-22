@@ -482,6 +482,9 @@ extension AppStore {
                 // v2 서버가 확인됐다. 일시적으로 실패한 기능 조회를 다시 해 구형 쓰기 방식에 묶이지 않게 한다.
                 Task { [weak self] in await self?.discoverCapabilities() }
             }
+            // 이미 한 번 다 읽은 뒤 다시 붙은 소켓인데 읽기가 돌고 있으면(끊김 뒤 재시도는 화면 상태만 읽는다), 끊긴 동안의 대화 글이 빠질 수 있다.
+            // 그 읽기에 이어 대화 기록·활동·전달도 한 번 다시 읽는다.
+            if refreshTask != nil, fullPassCursor != nil { dirty.formUnion([.history, .activity, .delivery]); historyInvalidationRevision &+= 1 }
             // Join an in-flight snapshot. Its result is checked against this hello's cursor below.
             if refreshTask == nil {
                 if let cursor = event.cursor, let read = fullPassCursor, read == appliedSnapshotCursor,

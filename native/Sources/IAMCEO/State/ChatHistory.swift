@@ -474,6 +474,8 @@ final class ChatHistoryCache {
     private(set) var activeKey: ChatHistoryKey?
     private(set) var histories: [ChatHistoryKey: ChatHistory] = [:]
     private var recency: [ChatHistoryKey] = []
+    /// 읽던 자리는 스크롤하는 내내 바뀐다. 관찰하지 않는 칸에 두어, 자리만 바뀔 때 대화 화면 전체를 다시 계산하지 않게 한다.
+    @ObservationIgnored private var anchors: [ChatHistoryKey: ChatHistoryAnchor] = [:]
 
     func activate(_ key: ChatHistoryKey) {
         if let activeKey, activeKey != key { histories[activeKey]?.cancel() }
@@ -482,10 +484,14 @@ final class ChatHistoryCache {
         recency.removeAll { $0 == key }; recency.append(key)
         while recency.count > 3 {
             let victim = recency.removeFirst()
-            histories.removeValue(forKey: victim)
+            histories.removeValue(forKey: victim); anchors.removeValue(forKey: victim)
         }
     }
-    func history(for key: ChatHistoryKey) -> ChatHistory? { histories[key] }
+    func history(for key: ChatHistoryKey) -> ChatHistory? {
+        guard var history = histories[key] else { return nil }
+        if let anchor = anchors[key] { history.anchor = anchor }
+        return history
+    }
     func cancelLoad(for key: ChatHistoryKey) { histories[key]?.cancel() }
     func finishInitialLoadIfIdle(for key: ChatHistoryKey) { histories[key]?.finishInitialLoadIfIdle() }
     func receive(_ message: Message, namespace: String, connectionGeneration: UUID) {
@@ -494,13 +500,15 @@ final class ChatHistoryCache {
         }
     }
     func setReadingPosition(_ anchor: ChatHistoryAnchor?, pinned: Bool, for key: ChatHistoryKey) {
-        histories[key]?.anchor = anchor; histories[key]?.pinnedToBottom = pinned
-        if pinned { histories[key]?.jumpToLatest() }
+        guard let history = histories[key] else { return }
+        anchors[key] = pinned ? nil : anchor
+        if history.pinnedToBottom != pinned { histories[key]?.pinnedToBottom = pinned }
+        if pinned, history.unreadCount > 0 || history.anchor != nil { histories[key]?.jumpToLatest() }
     }
-    func removeAll() { histories = [:]; recency = []; activeKey = nil }
+    func removeAll() { histories = [:]; anchors = [:]; recency = []; activeKey = nil }
     func invalidate(projectID: String) {
         for key in Array(histories.keys) where key.projectID == projectID {
-            histories.removeValue(forKey: key); recency.removeAll { $0 == key }
+            histories.removeValue(forKey: key); anchors.removeValue(forKey: key); recency.removeAll { $0 == key }
             if activeKey == key { activeKey = nil }
         }
     }

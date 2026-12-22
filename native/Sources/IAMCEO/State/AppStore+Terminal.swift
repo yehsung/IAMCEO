@@ -2,10 +2,11 @@ import Foundation
 #if os(iOS)
 import UIKit
 
-@MainActor private final class TerminalReleaseBackgroundTask {
+/// 앱이 뒤로 가도 하던 요청 하나를 끝낼 시간을 받는다.
+@MainActor final class ShortBackgroundTask {
     private var id: UIBackgroundTaskIdentifier = .invalid
-    init() {
-        id = UIApplication.shared.beginBackgroundTask(withName: "Release terminal control") { [weak self] in
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
             Task { @MainActor in self?.end() }
         }
     }
@@ -213,7 +214,7 @@ extension AppStore {
         if let pending = terminalReleases[member.id] { return await pending.value }
         guard let releasingLeaseID = terminalLeases[member.id]?.leaseId else { return true }
         #if os(iOS)
-        let background = TerminalReleaseBackgroundTask()
+        let background = ShortBackgroundTask("Release terminal control")
         #endif
         let task = Task {
             #if os(iOS)

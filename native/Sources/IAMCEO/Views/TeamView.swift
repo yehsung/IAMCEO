@@ -432,7 +432,7 @@ struct MemberDetailView: View {
                             leaveDetail()
                             switch ref.type {
                             case "decision": router.openDecision(ref.id)
-                            case "message": router.openChat(m.kind == "worker" ? m.id : nil); router.chatMessageID = ref.id
+                            case "message": router.openChat(store.chatTarget(forMember: m)); router.chatMessageID = ref.id
                             case "file", "attachment": router.openFile(ref.id)
                             default: router.go(.home)
                             }
@@ -655,7 +655,7 @@ struct MemberDetailView: View {
             }
             Button("취소", role: .cancel) {}
         } message: {
-            Text("이전 세션의 기록을 보관하고 새 세션을 엽니다. CLI 내부 대화 기록이나 추론은 넘어가지 않고 역할·현재 일·다음만 인계 메모로 남깁니다. 인계 메모는 대기열에 들어가 다음 지시와 함께 전달됩니다. 이전 실행기의 터미널은 직접 종료할 때까지 그대로 둡니다.")
+            Text("이전 세션의 기록을 보관하고 새 세션을 엽니다. CLI 내부 대화 기록이나 추론은 넘어가지 않고 역할·현재 일·다음만 인계 메모로 남깁니다. 인계 메모는 대기열에 들어가 다음 지시와 함께 전달됩니다. 이전 세션은 끝냅니다.")
         }
         .confirmationDialog("세션을 다시 열까요?", isPresented: $confirmConfig, titleVisibility: .visible) {
             Button("적용하고 다시 열기") {
@@ -1400,7 +1400,9 @@ struct MemberDetailView: View {
     /// Drafts are keyed per target, so nothing already typed moves to someone else.
     private func instruct(_ m: Member) {
         leaveDetail()
-        router.chatTarget = m.kind == "worker" ? m.id : nil
+        let target = store.chatTarget(forMember: m)
+        // 비서 모드의 PM 은 대화 탭의 팀 소식 칸에서만 직접 말할 수 있다(다른 탭의 입력칸은 비서에게 보낸다).
+        if store.isTeamTarget(target) { router.openChat(target); router.teamComposerOpen = true } else { router.chatTarget = target }
         router.focusComposer &+= 1
     }
 
@@ -1502,8 +1504,8 @@ struct MemberDetailView: View {
         return changed && hasLiveCoreSession(m)
     }
 
-    /// 같은 CLI 에서 모델·effort 만 바꿀 때 같은 대화를 이어 연다고 안내하는가(RankSettingsCLI.resumesOnConfigChange: Claude, Gemini).
-    /// 그 밖(Codex, CLI 전환, 세션 기록 없음, 이 앱이 모르는 CLI)은 새 세션으로 안내한다.
+    /// 같은 CLI 에서 모델·effort 만 바꿀 때 같은 대화를 이어 연다고 안내하는가(RankSettingsCLI.resumesOnConfigChange).
+    /// 그 밖(CLI 전환, 세션 기록 없음, 이 앱이 모르는 CLI)은 새 세션으로 안내한다.
     private func resumesConversation(_ m: Member, target: String) -> Bool {
         target == m.cli && RankSettingsCLI(cli: m.cli)?.resumesOnConfigChange == true && !(m.sessionId ?? "").isEmpty
     }
@@ -1906,7 +1908,7 @@ import Observation
 @MainActor @Observable
 final class MemberCreationNotice {
     enum Outcome: Sendable, Equatable {
-        case created(String), partial(String?, String), failed(String), hostChanged
+        case created(String), partial(String?, String), failed(String), refused(String), hostChanged
     }
     static let shared = MemberCreationNotice()
     private(set) var namespace = ""
@@ -1946,6 +1948,11 @@ final class MemberCreationNotice {
         } catch {
             guard sameHost() else { return hostChanged() }
             failed = true
+            // 서버가 분명히 거절했다(이름·모델 오류, 충돌). 만들어지지 않았으니 고쳐서 다시 누를 수 있다.
+            if let status = (error as? APIError)?.status, (400..<500).contains(status), status != 408 {
+                message = friendlyLoadError(error, what: "팀장", verb: "만들지")
+                return .refused(message!)
+            }
             let detail = friendlyLoadError(error, what: "팀장 만들기 결과", verb: "확인하지")
             // Read the original project even if the user switched projects while waiting.
             let snapshot: ProjectState? = try? await client.request("/api/projects/\(APIClient.segment(project.id))/state")
@@ -2157,6 +2164,7 @@ struct NewMemberView: View {
         let result = await MemberCreationNotice.shared.create(store: store, name: trimmedName,
             role: role.trimmingCharacters(in: .whitespacesAndNewlines), provider: selection.provider,
             model: trimmedModel.isEmpty ? nil : trimmedModel)
+        if case .refused = result { submitted = false }
         let notice = MemberCreationNotice.shared
         if !presented, router.navigationNotice == nil || router.navigationNotice == backgroundMessage,
            notice.namespace == ProjectCreationNotice.scope(store) || result == .hostChanged {
@@ -2260,13 +2268,6 @@ private struct DetailPressStyle: ButtonStyle {
 }
 
 private extension View {
-    /// Text field on a flat plate: a light well instead of `ceField`'s dark one.
-    func detailField() -> some View {
-        self.textFieldStyle(.plain)
-            .padding(.horizontal, 11).padding(.vertical, 8)
-            .background(CE.wash.opacity(0.05), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.line) }
-    }
 }
 
 // MARK: - Shared helpers (file-private)
@@ -2414,11 +2415,6 @@ private func teamFailure(_ text: String) -> some View {
 private func teamIsLegacy(_ member: Member) -> Bool {
     if let backend = member.backend, backend != "core" { return true }
     return member.origin == "adopted"
-}
-
-/// "마지막 일" only when the session is down. idle only means the CLI turn settled, never that the work is done.
-private func teamNowLabel(_ member: Member) -> String {
-    ["asleep", "offline"].contains(member.status) && !member.now.isEmpty ? String(localized: "마지막 일") : String(localized: "지금")
 }
 
 private func teamInlineMarkdown(_ value: String) -> AttributedString { markdownInline(value) }

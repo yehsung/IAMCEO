@@ -119,8 +119,9 @@ final class NotificationInbox {
 
     /// A foreign server never changes endpoints or consumes the current host's pending route.
     func consume(serverID: String) -> NotificationLink? {
-        guard let first = pending.first, first.serverID == serverID.lowercased() else { return nil }
-        return pending.removeFirst()
+        // 다른 서버의 알림이 앞에 있어도 이 서버의 것은 꺼낸다(다른 서버 것은 그대로 남는다).
+        guard let index = pending.firstIndex(where: { $0.serverID == serverID.lowercased() }) else { return nil }
+        return pending.remove(at: index)
     }
     func discardPending() { pending = [] }
 }

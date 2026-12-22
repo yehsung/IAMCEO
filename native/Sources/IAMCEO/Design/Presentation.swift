@@ -583,23 +583,6 @@ enum WorkSection: String, CaseIterable, Identifiable, Sendable {
     var tone: Tone { switch self { case .doing: .live; case .next: .neutral; case .hold: .attention; case .done: .success } }
 }
 
-/// Something that stops work until the CEO acts. Each case keeps its own data meaning.
-enum StopItem: Identifiable, Sendable {
-    case approval(Member)
-    case memberError(Member)
-    case failedDelivery(Message)
-    case heldDelivery(Message)
-
-    var id: String {
-        switch self {
-        case .approval(let m): "approval:\(m.id)"
-        case .memberError(let m): "error:\(m.id)"
-        case .failedDelivery(let m): "failed:\(m.id)"
-        case .heldDelivery(let m): "held:\(m.id)"
-        }
-    }
-}
-
 /// Newest first; for equal timestamps the later-registered item comes first.
 func newestFirst(_ decisions: [Decision]) -> [Decision] {
     Array(decisions.reversed()).sorted { $0.createdAt > $1.createdAt }
@@ -678,15 +661,6 @@ func plainOneLine(_ text: String) -> String {
     return lines.filter { !$0.isEmpty }.joined(separator: " ")
 }
 
-func buildStops(members: [Member], messages: [Message]) -> [StopItem] {
-    var items: [StopItem] = []
-    items += members.filter { $0.status == "blocked" }.map(StopItem.approval)
-    items += members.filter { $0.status == "error" }.map(StopItem.memberError)
-    items += unresolvedDeliveries(messages, status: "failed").map(StopItem.failedDelivery)
-    items += unresolvedDeliveries(messages, status: "held").map(StopItem.heldDelivery)
-    return items
-}
-
 /// Reports worth surfacing on Home: newest first; echo kinds (알림, 답변) only fill leftover slots.
 func recentReports(_ messages: [Message], limit: Int = 4) -> [Message] {
     let reports = messages.filter { !$0.mine && ["완료", "진행", "질문", "막힘", "알림", "답변"].contains($0.kind) }
@@ -725,7 +699,7 @@ func friendlyError(_ raw: String, code: String?) -> String {
         return String(localized: "사용 한도에 닿았습니다. 한도가 풀리면 자동으로 이어 갑니다. 다른 모델로 바꾸면 바로 이어 갑니다.")
     }
     if has("not logged in") || has("please run /login") || has("authentication") || has("unauthorized") {
-        return String(localized: "AI 계정 로그인이 풀렸습니다. Mac 터미널에서 다시 로그인해 주세요.")
+        return String(localized: "AI 계정 로그인이 풀렸습니다. 설정의 AI 계정에서 다시 로그인해 주세요.")
     }
     if has("starting_unknown") { return String(localized: "세션을 시작했는지 아직 확인하지 못했습니다. 상태를 다시 확인하고 있습니다.") }
     if has("cli reported an error") { return String(localized: "AI 프로그램이 오류를 알렸습니다. 터미널에서 내용을 확인해 주세요.") }

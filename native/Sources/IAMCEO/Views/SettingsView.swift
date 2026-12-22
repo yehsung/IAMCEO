@@ -722,6 +722,10 @@ struct ConnectionView: View {
         GeometryReader { proxy in
             ScrollView {
                 card
+                    // 저장한 접속 코드를 읽는 짧은 사이에는 연결 카드를 띄우지 않는다(이미 연결한 기기에서 카드가 깜빡이지 않게).
+                    .opacity(store.credentialRestore == .reading ? 0 : 1)
+                    .disabled(store.credentialRestore == .reading)
+                    .accessibilityHidden(store.credentialRestore == .reading)
                     .frame(maxWidth: 420)
                     .padding(.horizontal, CESpace.l)
                     .padding(.vertical, isMac ? 36 : CESpace.xxl)
@@ -736,13 +740,18 @@ struct ConnectionView: View {
         #if os(macOS)
         .onAppear {
             if !store.isDemo { serviceProgram = Self.readServiceProgram() }
-            guard !connecting, store.accessCode.isEmpty else { return }
-            focus = store.endpoint.isEmpty ? .endpoint : .code
+            focusFirstField()
         }
+        .onChange(of: store.credentialRestore) { _, _ in focusFirstField() }
         #endif
     }
 
     #if os(macOS)
+    private func focusFirstField() {
+        guard !connecting, !store.credentialRestore.isPending, store.accessCode.isEmpty else { return }
+        focus = store.endpoint.isEmpty ? .endpoint : .code
+    }
+
     /// Reads only; never loads or changes the service.
     private static func readServiceProgram() -> [String]? {
         guard let data = try? Data(contentsOf: LocalHostService.servicePlistURL),
@@ -786,6 +795,7 @@ struct ConnectionView: View {
                 .ceLineHeight(14.5, 1.55)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 6)
+            credentialNotice
             #if os(iOS)
             if restoringConnection {
                 if connecting {
@@ -843,6 +853,26 @@ struct ConnectionView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.ceInsideGlass, true)
         .modifier(ThickCardSurface())
+    }
+
+    /// 저장해 둔 접속 코드를 읽지 못하는 까닭. 기다리지 않고 아래에서 새로 연결해도 된다.
+    @ViewBuilder private var credentialNotice: some View {
+        switch store.credentialRestore {
+        case .idle, .reading: EmptyView()
+        case .slow:
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(isMac ? "저장해 둔 접속 코드를 읽고 있습니다. 키체인 허용 창이 떠 있으면 답해 주세요." : "저장해 둔 접속 코드를 읽고 있습니다.")
+                    .font(CEFont.note).foregroundStyle(CE.ink2)
+                    .lineSpacing(CELeading.note)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .refused:
+            VStack(alignment: .leading, spacing: 8) {
+                SetupError(String(localized: "키체인에서 접속 코드를 읽지 못했습니다. 다시 읽거나 아래에서 새로 연결해 주세요."))
+                Button("다시 읽기") { store.restoreSavedCredentials() }.ceSecondaryButton()
+            }
+        }
     }
 
     private var connectionFailure: some View {
@@ -1075,6 +1105,8 @@ struct SettingsView: View {
     @State private var customRanks: Set<String> = []
     @State private var saveError: String?
     @State private var savedNotice = false
+    /// 방금 저장한 것에 모델·생각 깊이가 들어 있었는가(팀장 세션이 다시 열린다).
+    @State private var savedRanks = false
     @State private var noticeTask: Task<Void, Never>?
     @State private var busy: Busy?
     @State private var syncError: String?
@@ -1757,7 +1789,7 @@ struct SettingsView: View {
     private func rankGroup(_ cli: RankSettingsCLI) -> some View {
         let rows = Self.rankRows.filter { $0.cli == cli }
         let last = cli == rankCLIs.last
-        return SettingsGroup(cli.title, footnote: last ? String(localized: "팀원별로 지정한 값이 먼저입니다. 바꾼 값은 세션을 다시 열 때 적용됩니다.") : nil, accessory: {
+        return SettingsGroup(cli.title, footnote: last ? String(localized: "팀원별로 지정한 값이 먼저입니다. 저장하면 쉬는 팀장은 같은 대화로 차례로 다시 열리고, 일하는 팀장은 턴이 끝난 뒤, 잠든 팀장은 깨울 때 바뀝니다.") : nil, accessory: {
             // web .st-ranks thead th: 13/600 ink-2, over the value in each select.
             #if os(macOS)
             HStack(spacing: 8) {
@@ -1904,8 +1936,10 @@ struct SettingsView: View {
     private func modelError(for rank: RankRow) -> String? {
         // 단계 메뉴는 고르기만 한다(글로 넣지 않는다).
         if rank.tiers != nil { return nil }
+        // 고치지 않은 직급은 저장된 모델이 목록에서 빠졌어도 막지 않는다(권한·언어 같은 다른 칸의 저장까지 막혔다).
+        if !customRanks.contains(rank.id), model(of: rank) == settingsTrim(base.rankConfig(rank.key, cli: rank.cli)?.model ?? "") { return nil }
         if store.modelCatalog.list(for: rank.cli).unknownCurrent(model(of: rank)) != nil {
-            return String(localized: "\(rank.title): 목록에서 모델을 선택해 주세요")
+            return "\(rank.cli.title) " + String(localized: "\(rank.title): 목록에서 모델을 선택해 주세요")
         }
         return RankSettingsEditing.modelError(model(of: rank), custom: customRanks.contains(rank.id), title: rank.title)
     }
@@ -2154,7 +2188,7 @@ struct SettingsView: View {
                     .fixedSize()
                 } else {
                     Image(systemName: "checkmark.circle.fill").font(.ceSystem(size: 15)).foregroundStyle(CE.success)
-                    Text("저장했습니다. 모델과 생각 깊이는 다음 실행부터 적용됩니다.")
+                    Text(savedRanks ? "저장했습니다. 쉬는 팀장부터 같은 대화로 차례로 다시 엽니다." : "저장했습니다.")
                         .font(CEFont.note).foregroundStyle(CE.success).lineLimit(2)
                         .ceLineHeight(13.5, 1.4)
                     Spacer(minLength: 0)
@@ -2245,6 +2279,8 @@ struct SettingsView: View {
             baseMacAlerts = macAlerts
             #endif
             let saved = store.bootstrap?.settings ?? next
+            savedRanks = Self.rankRows.contains { let old = base.rankConfig($0.key, cli: $0.cli), new = saved.rankConfig($0.key, cli: $0.cli)
+                return old?.model != new?.model || old?.effort != new?.effort }
             base = saved
             draft = saved
             customRanks = []

@@ -21,6 +21,12 @@ final class AppStore: ProjectManagementStore {
     var accessCode: String
     /// Captured at launch; typing credentials must never turn first-time setup into recovery.
     private(set) var restoredCredentials = false
+    /// 저장해 둔 접속 코드를 키체인에서 읽는 일(AppStore+Credentials).
+    var credentialRestore = CredentialRestore.idle
+    /// nil 이면 이 실행은 접속 코드를 남기지 않는다(샘플·시험).
+    @ObservationIgnored let vault: (any AccessCodeVault)?
+    /// 키체인에 들어 있다고 아는 값. 같은 값을 다시 저장하지 않는다.
+    @ObservationIgnored var storedCredentials: (endpoint: String, code: String)?
     var connectionStatus: ConnectionStatus = .disconnected
     // Keep the server reason available for internal decisions; only the UI getter translates it.
     private(set) var rawErrorMessage: String?
@@ -271,18 +277,6 @@ final class AppStore: ProjectManagementStore {
     /// 등록을 store가 비울 때마다 오른다. 떠 있는 활동 목록이 이것을 보고 다시 등록한다.
     private(set) var activityEpoch = 0
     var activityErrors: [String: String] = [:]
-    var syncDescription: String {
-        if isDemo { return "Sample workspace" }
-        switch realtimeStatus {
-        case .paused: return "Updates paused in background"
-        case .connecting: return "Connecting to live updates…"
-        case .syncing: return "Synchronizing latest state…"
-        case .live: return lowPowerMode ? "Live · power saving" : "Connected live"
-        case .legacy: return "Connected · legacy change notifications"
-        case .fallback: return "Live updates interrupted · checking periodically"
-        case .blocked: return "Check server address and access settings"
-        }
-    }
     @ObservationIgnored private let injectedSession: URLSession?
     /// F8: 샘플 모드의 가짜 서버. 샘플이 아니면 nil.
     @ObservationIgnored let sampleServer: SampleServer?
@@ -428,7 +422,8 @@ final class AppStore: ProjectManagementStore {
          retryJitter: @escaping @Sendable (Double) -> Double = { $0 * Double.random(in: 0.8...1.2) },
          lowPowerMode: Bool = ProcessInfo.processInfo.isLowPowerModeEnabled,
          pushNotifications: PushNotificationService? = nil, navigationDefaults: UserDefaults? = nil,
-         restoreCredentials: Bool = true, offline: OfflineStateStore? = nil) {
+         restoreCredentials: Bool = true, offline: OfflineStateStore? = nil, vault: (any AccessCodeVault)? = nil) {
+        self.vault = vault ?? (persistCredentials && !demo ? KeychainStore.shared : nil)
         self.navigationDefaults = demo ? nil : (navigationDefaults ?? (persistCredentials ? .standard : nil))
         // F8: 샘플은 기기 안의 가짜 서버에 실제 연결과 같은 길로 붙는다. 넘겨받은 세션·실시간 연결은 쓰지 않는다
         // (샘플의 요청은 어떤 경우에도 그 서버 밖으로 나가지 않는다).
@@ -475,9 +470,7 @@ final class AppStore: ProjectManagementStore {
         #endif
         let savedEndpoint = self.persistCredentials && restoreCredentials ? (UserDefaults.standard.string(forKey: "iamceo.endpoint") ?? defaultEndpoint) : defaultEndpoint
         endpoint = savedEndpoint
-        accessCode = self.persistCredentials && restoreCredentials ? (KeychainStore.accessCode(for: savedEndpoint) ?? "") : ""
-        restoredCredentials = ConnectionRecovery.showsSavedConnection(endpoint: endpoint, accessCode: accessCode, useQR: false)
-        retriesSavedConnection = restoredCredentials && !demo
+        accessCode = ""
         if let sample {
             endpoint = SampleServer.endpoint
             accessCode = SampleServer.accessCode
@@ -485,8 +478,8 @@ final class AppStore: ProjectManagementStore {
             Task { [weak self] in await self?.connect() }
         }
         updateStateCollections()
-        // F1: 저장한 연결의 마지막 상태가 있으면 빈 연결 화면 대신 그것을 읽기 전용으로 띄운다(연결은 화면이 평소대로 시작한다).
-        if restoreCredentials && restoredCredentials { restoreLastSeen() }
+        // 접속 코드는 뒤에서 읽는다. 읽으면 adoptRestoredCredentials 가 마지막 상태를 띄우고 화면이 연결을 시작한다.
+        if restoreCredentials { restoreSavedCredentials() }
         // Injected test sessions never subscribe to the machine's network or application lifecycle.
         if session == nil, !demo {
             let monitor = NWPathMonitor()
@@ -541,8 +534,16 @@ final class AppStore: ProjectManagementStore {
         if deliveryNotices != notices { deliveryNotices = notices }
     }
 
+    /// 저장한 접속 코드를 읽었다. F1: 그 연결의 마지막 상태가 있으면 빈 연결 화면 대신 읽기 전용으로 띄운다(연결은 화면이 평소대로 시작한다).
+    func adoptRestoredCredentials() {
+        retriesSavedConnection = !isDemo
+        restoreLastSeen()
+        restoredCredentials = ConnectionRecovery.showsSavedConnection(endpoint: endpoint, accessCode: accessCode, useQR: false)
+    }
+
     func connect() async {
         connectRetryAttempt = 0
+        credentialRestore = .idle
         // Returning from a sample must not write saved state until the owner actually connects.
         if pendingDraftRecovery {
             do {
@@ -668,14 +669,15 @@ final class AppStore: ProjectManagementStore {
             runtime = initial.runtime
             endpoint = validated.url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             if persistCredentials { UserDefaults.standard.set(endpoint, forKey: "iamceo.endpoint") }
-            do { if persistCredentials { try KeychainStore.save(accessCode, for: endpoint) } }
-            catch { errorMessage = error.localizedDescription }
+            storeCredentials(accessCode, for: endpoint)
             connectedCredentials = (endpoint, accessCode.trimmingCharacters(in: .whitespacesAndNewlines))
             // F1: 새로 붙은 서버다. 앞서 남긴 다른 연결의 마지막 상태는 지운다(이 서버의 상태는 곧 다시 남긴다).
             if !sameServer { offline.clearLastSeen() }
             // V: 대기열은 서버 신원으로 가린다. 이 서버의 몫은 이 주소 몫으로 모아 보내고(같은 서버를 다른 주소로 붙은 경우 포함),
             // 다른 서버의 몫은 지우지 않고 대기열 화면에 따로 둔다. 같은 주소에 다시 붙어도 서버가 바뀌었을 수 있어 늘 본다.
             reconcileOutbox(server: initial)
+            // 같은 서버를 다른 주소로 붙었으면 그 주소에서 쓰던 초안을 이어 쓴다.
+            drafts.claim(serverID: ServerVersionInfo.normalizedID(initial.server?.id))
             rememberServerAddresses()
             rememberServerCLI()
             connectionIssue = nil
@@ -832,7 +834,8 @@ final class AppStore: ProjectManagementStore {
         forgetOutboxForLeaving()
         projectCache.removeAll(); validatedProjectGeneration = nil; validatedWriteGeneration = nil
         generation = UUID(); projectGeneration = UUID()
-        if persistCredentials { KeychainStore.remove(for: endpoint) }
+        credentialRestore = .idle
+        forgetCredentials(for: endpoint)
         realtimeStatus = .paused; isRevalidating = false
         receivedCursor = nil; appliedSnapshotCursor = nil
         modelCatalog = .fallback
@@ -933,7 +936,7 @@ final class AppStore: ProjectManagementStore {
         guard foreground != active else { return }
         foreground = active; foregroundGeneration = UUID()
         // F1: 앞으로 나오면 잠긴 동안 못 읽은 대기열을 다시 읽고, 뒤로 가면 서버가 확인해 준 마지막 상태를 남긴다.
-        if active { offline.reloadIfNeeded() } else { Task { [weak self] in await self?.saveLastSeenNow() } }
+        if active { offline.reloadIfNeeded(); retryLockedCredentials() } else { Task { [weak self] in await self?.saveLastSeenNow() } }
         if active {
             if pendingConnect {
                 Task { [weak self] in await self?.connect() }
@@ -1031,7 +1034,7 @@ final class AppStore: ProjectManagementStore {
             writeRevisions = nil; settingsEdit = nil; settingsConflict = nil
             pendingActions.removeAll()
             connectionStatus = .failed
-            if persistCredentials { KeychainStore.remove(for: endpoint) }
+            forgetCredentials(for: endpoint)
             accessCode = ""
         }
     }
@@ -1112,6 +1115,11 @@ final class AppStore: ProjectManagementStore {
         let actionKey = sendActionKey(projectID: projectID, targetMemberID: targetMemberID)
         let actionOwner = holdAction(actionKey)
         defer { if epoch == generation { releaseAction(actionKey, owner: actionOwner) } }
+        #if os(iOS)
+        // 보내기를 누르고 바로 앱을 나가도 그 요청은 끝낼 시간을 받는다.
+        let background = ShortBackgroundTask("Send message")
+        defer { background.end() }
+        #endif
         blockedOnly = false
         let key = DraftStore.key(project: projectID, target: targetMemberID)
         do {
@@ -1319,12 +1327,6 @@ final class AppStore: ProjectManagementStore {
         }
         return result != nil
     }
-    /// Kept for existing screens; detailed per-card evidence is also exposed in batchResults.
-    func answerBatch(_ decisions: [Decision], notes: [String: String] = [:]) async -> (sent: Int, failures: [String]) {
-        let results = await answerBatchResults(decisions, notes: notes)
-        return (results.values.filter { $0 == .accepted }.count,
-                decisions.filter { results[$0.id] != .accepted }.map(\.title))
-    }
 
     /// files: 카드별 결재 답 첨부(0.2.7). 메모처럼 그 카드의 답에 싣고, 서버가 같은 첨부로 답했는지까지 맞춰 본다.
     func answerBatchResults(_ decisions: [Decision], notes: [String: String] = [:], files: [String: [String]] = [:]) async -> [String: CardWriteStatus] {
@@ -1460,6 +1462,8 @@ final class AppStore: ProjectManagementStore {
     /// The Mac this app is connected to, or the saved one it is still trying to reach.
     private var currentServerEndpoint: String? {
         if let connected = connectedCredentials?.endpoint { return connected }
+        // 저장한 코드를 아직 읽는 중이어도 이 주소의 서버를 쓰던 기기다(QR 이 말없이 다른 Mac 으로 바꾸지 않게).
+        if credentialRestore.isPending { return endpoint }
         return restoredCredentials && !accessCode.isEmpty ? endpoint : nil
     }
 
@@ -1686,12 +1690,6 @@ final class AppStore: ProjectManagementStore {
         let req = CreateProjectRequest(name: name, cwd: cwd, goal: goal, startConductor: true, chiefCli: provider, trustFolder: trustFolder ? true : nil)
         let result: Project? = await mutate("create-project") { api in try await api.send("/api/projects", body: req, timeout: 150) }
         if let result { await selectProject(id: result.id) }
-        return result != nil
-    }
-    @discardableResult func createMember(name: String, role: String = "", provider: String = "claude", model: String? = nil) async -> Bool {
-        guard let projectID = selectedProjectID else { return false }
-        let req = CreateMemberRequest(name: name, role: role, cli: provider, modelOverride: model)
-        let result: Member? = await mutate("create-member") { api in try await api.send("/api/projects/\(APIClient.segment(projectID))/members", body: req, timeout: 150) }
         return result != nil
     }
     @discardableResult func memberAction(_ member: Member, action: String) async -> Bool {
@@ -2000,6 +1998,8 @@ final class AppStore: ProjectManagementStore {
         let current = state?.messages.first { $0.id.utf8.elementsEqual(message.id.utf8) }
         let merged = message.mergingDelivery(from: accepted).mergingDelivery(from: current)
             .mergingDelivery(from: messageDeliveryUpdates[id])
+        // 오래 켜 둔 앱에서 본 글이 모두 남지 않게 한다. 비워도 접수 기록과 지금 상태에서 다시 합친다.
+        if messageDeliveryUpdates.count > 1500 { messageDeliveryUpdates = [:] }
         messageDeliveryUpdates[id] = merged
         return merged
     }
@@ -2632,10 +2632,6 @@ extension AppStore {
     func startRepositoryClone(repo: String, parent: String) async throws -> String {
         guard !isDemo, canWrite, let api else { throw APIError(status: 0, message: String(localized: "가져오기는 연결된 서버에서만 할 수 있습니다.")) }
         return try await api.cloneRepository(repo: repo, parent: parent)
-    }
-    func repositoryCloneJob(_ id: String) async throws -> GitHubCloneJob {
-        guard !isDemo, let api else { throw APIError(status: 0, message: String(localized: "서버에 연결해 주세요.")) }
-        return try await api.cloneJob(id)
     }
     private func demoFolderContents(path: String?) throws -> FolderListing {
         let home = "/Users/demo"

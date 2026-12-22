@@ -121,6 +121,7 @@ final class DraftStore {
         var generation = UUID()
         // Optional for compatibility with drafts saved before upload notices were persisted.
         var uploadFailures: [DraftUploadFailure]?
+        var isEmpty: Bool { text.isEmpty && attachments.isEmpty && (uploadFailures ?? []).isEmpty }
     }
     private struct Handoff: Codable {
         var restoredDraft: DraftSnapshot?
@@ -129,6 +130,8 @@ final class DraftStore {
         var records: [String: Record] = [:]
         var memos: [String: String] = [:]
         var handoffs: [String: Handoff]?
+        /// 이 주소에서 마지막으로 확인한 서버의 ID. 같은 서버를 다른 주소로 붙으면 초안을 옮긴다.
+        var serverID: String?
     }
     private(set) var namespace: String
     private(set) var connectionGeneration = UUID()
@@ -181,6 +184,38 @@ final class DraftStore {
     func selectNamespace(_ value: String) {
         namespace = value
         connectionGeneration = UUID() // A → B → A must also invalidate old callbacks.
+    }
+
+    /// 지금 주소의 서버가 `serverID` 로 확인됐다. 같은 서버의 다른 주소(100.x ↔ ts.net)에서 쓰던 초안·결재 메모를 이 주소로 옮긴다.
+    /// 이 주소에 이미 쓰던 것이 있는 칸은 건드리지 않는다(옛 주소에 그대로 남는다).
+    func claim(serverID: String?) {
+        guard let serverID, namespace != "unassigned" else { return }
+        var here = hosts[namespace] ?? Host()
+        let stamped = here.serverID == serverID
+        here.serverID = serverID
+        var moved: [String] = []
+        for (address, host) in hosts where address != namespace && host.serverID == serverID {
+            var rest = host
+            for (key, record) in host.records where !record.isEmpty && here.records[key]?.isEmpty ?? true {
+                var taken = record
+                // 이 칸을 보던 편집 창의 옛 번호와 겹치지 않게 한다.
+                taken.revision = max(record.revision, here.records[key]?.revision ?? 0) + 1
+                taken.textRevision = taken.revision
+                taken.attachmentRevisions = Dictionary(uniqueKeysWithValues: taken.attachments.map { ($0.id, taken.revision) })
+                taken.generation = UUID()
+                here.records[key] = taken
+                rest.records[key] = Record(revision: record.revision + 1, textRevision: record.revision + 1)
+                moved.append(key)
+            }
+            for (id, memo) in host.memos where !memo.isEmpty && (here.memos[id] ?? "").isEmpty {
+                here.memos[id] = memo; rest.memos.removeValue(forKey: id)
+            }
+            hosts[address] = rest
+        }
+        guard !stamped || !moved.isEmpty || here.memos != (hosts[namespace]?.memos ?? [:]) else { return }
+        hosts[namespace] = here
+        for key in moved { synchronizeEditors(snapshot(for: key)) }
+        save()
     }
 
     var texts: [String: String] { (hosts[namespace]?.records ?? [:]).mapValues(\.text) }
@@ -401,7 +436,7 @@ final class DraftStore {
     }
     func clearMemo(_ decisionID: String) { hosts[namespace]?.memos.removeValue(forKey: decisionID); save() }
     func removeAll() {
-        hosts[namespace] = Host(handoffs: hosts[namespace]?.handoffs)
+        hosts[namespace] = Host(handoffs: hosts[namespace]?.handoffs, serverID: hosts[namespace]?.serverID)
         connectionGeneration = UUID()
         save()
     }

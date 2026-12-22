@@ -1244,7 +1244,8 @@ private struct ChatConversation: View {
         guard ChatThreadContent(items: displayed) != ChatThreadContent(items: incoming) else { return }
         // 맨 아래에 머문 채 첫 쪽을 받으면 자리 보존 없이 그대로 바꾼다. 미리 보기의 첫 배치가 아직 자리를 잡는 중일 수 있어,
         // 앞쪽에 글이 늘어도 '읽던 자리'를 따지지 않는다(읽던 자리는 맨 아래다).
-        if handoff, pinned, !anchor.isPreservingPosition {
+        // 손으로 넘기는 중이면 목록을 새로 만들지 않고 아래 '읽던 자리 지키기' 길로 바꾼다.
+        if handoff, pinned, !anchor.isPreservingPosition, !anchor.isInteracting {
             displayed = incoming; queued = nil
             // 0.3.2: 앞쪽에 글이 한꺼번에 늘어 목록이 빈 채 굳는 일이 있었다. 맨 아래에 있으니 새 목록으로 바꿔 그린다.
             rebuildList(proxy)
@@ -1280,6 +1281,8 @@ private struct ChatConversation: View {
         #endif
         if anchor.isInteracting && !wasInteracting { intentUsed = false }
         wasInteracting = anchor.isInteracting
+        // 되돌리는 사이 사람이 넘기기 시작했으면 그 사람이 고른 자리가 맞다. 손을 뗀 뒤 튕겨 돌아가지 않게 되돌리기를 그친다.
+        if let target = restoring, anchor.isInteracting { finishRestoring(target) }
         if let restoring {
             // 0.3.2: 한 번 맞추면 그 위의 어림한 높이가 실제로 바뀌며 행이 다시 밀려난다. 다음 위치 보고에서 제자리인 것을 볼 때까지 맞춘다.
             guard let frame = frames[restoring.messageID] else {
@@ -1544,7 +1547,8 @@ private struct ChatConversation: View {
         // 미리 보기 동안의 자리는 남기지 않는다(아직 이 대화의 기록이 아니다).
         guard !showingContext, !focus.loading, history != nil, restoring == nil, !previewing else { return }
         let value = reading.map { ChatHistoryAnchor(messageID: $0.messageID, offset: Double($0.top)) }
-        if history?.anchor != value || history?.pinnedToBottom != pinned {
+        // 맨 아래에 붙어 있는 동안의 자리는 남기지 않는다(자리는 위로 넘겼을 때만 쓴다).
+        if history?.pinnedToBottom != pinned || (!pinned && history?.anchor != value) {
             store.setHistoryReadingPosition(value, pinned: pinned)
         }
     }

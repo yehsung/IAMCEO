@@ -452,7 +452,7 @@ struct FilesView: View {
             let result: FileResource
             if full.kind == "artifact" {
                 result = try FileResource(api: api, data: Data(try await FileResources.artifact(full.id, api: api).utf8), name: full.title + ".html")
-            } else if let first = full.attachments.first { result = try await FileResources.attachment(first, api: api) }
+            } else if full.body.isEmpty || full.kind != "document", let first = full.attachments.first { result = try await FileResources.attachment(first, api: api) }
             else { result = try FileResource(api: api, data: Data(full.body.utf8), name: full.title + ".txt") }
             guard store.stillCurrent(api, project: full.projectId) else { return }
             listSharing = result
@@ -467,7 +467,7 @@ struct FilesView: View {
             if full.kind == "artifact" {
                 // Quick Look receives source text. Executable HTML stays inside SandboxedHTML.
                 resource = try FileResource(api: api, data: Data(try await FileResources.artifact(full.id, api: api).utf8), name: full.title + ".html.txt")
-            } else if let attachment = full.attachments.first { resource = try await FileResources.attachment(attachment, api: api) }
+            } else if full.body.isEmpty || full.kind != "document", let attachment = full.attachments.first { resource = try await FileResources.attachment(attachment, api: api) }
             else { resource = try FileResource(api: api, data: Data(full.body.utf8), name: full.title + ".txt") }
             guard store.stillCurrent(api, project: file.projectId) else { return }
             listPreviewResource = resource; listPreview = resource.url

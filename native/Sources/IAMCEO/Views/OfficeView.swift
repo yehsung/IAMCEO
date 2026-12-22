@@ -220,7 +220,7 @@ struct OfficeView: View {
                 CESegmentPill(selection: listSelection, items: [(false, String(localized: "사무실")), (true, String(localized: "목록"))])
                     .accessibilityLabel("팀 보기")
                 if showsList {
-                    OfficeNowList(members: list, decisions: openDecisions, selected: router.memberID,
+                    OfficeNowList(members: nowList(list) + list.filter { $0.status == "asleep" }, decisions: openDecisions, selected: router.memberID,
                                   hover: { _, _ in }) { router.openMember($0) }
                 } else { stage(list) }
                 #else
@@ -565,7 +565,9 @@ struct OfficeView: View {
 
     /// Same as the detail's 지시: point the composer at this member (the docked composer on Mac and iPhone).
     private func instruct(_ member: Member) {
-        router.chatTarget = member.kind == "worker" ? member.id : nil
+        let target = store.chatTarget(forMember: member)
+        // 비서 모드의 PM 은 대화 탭의 팀 소식 칸에서만 직접 말할 수 있다(다른 탭의 입력칸은 비서에게 보낸다).
+        if store.isTeamTarget(target) { router.openChat(target); router.teamComposerOpen = true } else { router.chatTarget = target }
         router.focusComposer &+= 1
     }
 
@@ -1139,16 +1141,17 @@ private struct OfficeNowList: View {
     let hover: (String, Bool) -> Void
     let open: (String) -> Void
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 120
+    private var awake: Int { members.count { $0.status != "asleep" } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("지금 하는 일").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
-                Text("\(members.count)").font(CEFont.meta).foregroundStyle(CE.ink3).monospacedDigit()
+                Text("\(awake)").font(CEFont.meta).foregroundStyle(CE.ink3).monospacedDigit()
             }
             .padding(.horizontal, isMac ? 2 : 4)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("지금 하는 일, \(members.count)명")
+            .accessibilityLabel("지금 하는 일, \(awake)명")
             .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
@@ -1166,10 +1169,12 @@ private struct OfficeNowList: View {
         let count = decisions[member.id] ?? 0
         let time = relativeTime(member.nowAt)
         let detail = officeDetail(member)
-        let quiet = ["idle", "offline"].contains(member.presentedStatus)
+        let asleep = member.status == "asleep"
+        let quiet = asleep || ["idle", "offline"].contains(member.presentedStatus)
         let urgent = ["waiting", "blocked", "error"].contains(member.status)
         // Who needs the CEO says so before what it is doing; the error itself is the line for a failed session.
-        let lead = urgent && member.status != "error" ? Text("\(officeStateLabel(member)) · ").foregroundStyle(info.tone.color).fontWeight(.semibold) : Text("")
+        let lead = urgent && member.status != "error" ? Text("\(officeStateLabel(member)) · ").foregroundStyle(info.tone.color).fontWeight(.semibold)
+            : asleep ? Text("\(officeStateLabel(member)) · ").foregroundStyle(CE.ink3) : Text("")
         let what = lead + Text(detail).foregroundStyle(member.status == "error" ? CE.danger : (quiet ? CE.ink3 : CE.ink2))
         return Button { open(member.id) } label: {
             Group {

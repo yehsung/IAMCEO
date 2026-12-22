@@ -63,13 +63,8 @@ enum RankSettingsCLI: String, CaseIterable {
         }
     }
     /// 같은 CLI 에서 모델·effort 만 바꾸면 같은 대화를 이어 연다고 안내하는가(팀장 실행 설정의 문구).
-    /// Codex 는 예전부터 '새 세션'으로 안내한다. Gemini 는 서버가 `agy --conversation <id>` 로 같은 대화를 연다.
-    var resumesOnConfigChange: Bool {
-        switch self {
-        case .claude, .gemini: true
-        case .codex: false
-        }
-    }
+    /// 셋 다 같은 대화를 연다(claude --resume, codex resume, agy --conversation).
+    var resumesOnConfigChange: Bool { true }
     /// 앱에서 이 CLI 의 계정으로 로그인할 수 있는가(AI 계정 화면, 사용 한도 카드의 '다른 계정으로 로그인').
     /// 0.2.10 부터 Antigravity CLI 도 된다(서버가 `agy acp --login` 을 띄운다). 그 서버가 아니면 로그인 시트가 서버의 답(409 등)을 그대로 보인다.
     var signsInFromApp: Bool {

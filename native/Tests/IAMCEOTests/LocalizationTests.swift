@@ -555,7 +555,7 @@ final class AppLanguageTests: XCTestCase {
             XCTAssertEqual(friendlyError("Authentication required"), "Authentication required", "401 문장이 AI 로그인 안내가 되지 않는다")
             XCTAssertEqual(friendlyError("Authentication required. This device was disconnected. Make a new QR on the Mac and connect again"),
                            "Authentication required. This device was disconnected. Make a new QR on the Mac and connect again")
-            XCTAssertEqual(friendlyError("Not logged in · Please run /login"), "AI 계정 로그인이 풀렸습니다. Mac 터미널에서 다시 로그인해 주세요.",
+            XCTAssertEqual(friendlyError("Not logged in · Please run /login"), "AI 계정 로그인이 풀렸습니다. 설정의 AI 계정에서 다시 로그인해 주세요.",
                            "CLI 의 로그인 문장은 여전히 AI 로그인 안내")
         }
         // 한국어 화면은 예전과 같다: 한글이 없는 문장은 일반 문장, 401 대표 문장은 그대로.

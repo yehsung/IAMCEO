@@ -78,6 +78,7 @@ func loadErrorVerb(_ verb: String) -> String {
     case "불러오지": return "load"
     case "바꾸지": return "change"
     case "열지": return "open"
+    case "만들지": return "create"
     default: return verb.range(of: #"\p{Hangul}"#, options: .regularExpression) == nil ? verb : "load"
     }
 }
@@ -104,6 +105,7 @@ func loadErrorNoun(_ what: String) -> String {
     case "프로젝트 상태": return "project status"
     case "페이지": return "page"
     case "팀장 만들기 결과": return "result of adding the staff member"
+    case "팀장": return "staff member"
     case "승인 창": return "approval prompt"
     case "초안": return "draft"
     case "이전 전송": return "earlier send"

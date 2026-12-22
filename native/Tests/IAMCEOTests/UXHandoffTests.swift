@@ -260,7 +260,8 @@ private final class HandoffServer: @unchecked Sendable {
                 guard case .partial(let id, _) = outcome else { XCTFail("Expected partial success"); store.disconnect(); await network.close(); continue }
                 XCTAssertEqual(id, "new-member")
             } else {
-                guard case .failed = outcome else { XCTFail("Expected failure"); store.disconnect(); await network.close(); continue }
+                // 서버가 분명히 거절했다(4xx): 만들지 않았으니 입력을 고쳐 다시 누를 수 있다.
+                guard case .refused = outcome else { XCTFail("Expected refusal"); store.disconnect(); await network.close(); continue }
                 XCTAssertNil(notice.memberID)
             }
             XCTAssertTrue(notice.failed)

@@ -413,7 +413,7 @@ private extension View {
     }
 }
 
-/// 6pt 막대(ContextMeter 와 같은 바탕·색 규칙: 평소 조용한 글자색, 80% 이상 주의, 95% 이상 경고).
+/// 6pt 막대(평소 조용한 글자색, 80% 이상 주의, 95% 이상 경고).
 private struct HostMeter: View {
     let value: Double?
     let level: HostLevel

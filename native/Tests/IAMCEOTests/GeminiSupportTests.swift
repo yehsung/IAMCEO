@@ -68,7 +68,7 @@ import UIKit
         XCTAssertEqual(RankSettingsCLI.allCases.map(\.signsInFromApp), [true, true, true])
         XCTAssertNil(RankSettingsCLI(cli: "something_new")?.signsInFromApp, "모르는 CLI 에도 로그인 단추를 내지 않는다")
         // 모델·effort 만 바꿀 때 '같은 대화를 이어 연다'고 안내하는 CLI. Codex 는 예전 그대로 새 세션 안내다.
-        XCTAssertEqual(RankSettingsCLI.allCases.map(\.resumesOnConfigChange), [true, false, true])
+        XCTAssertEqual(RankSettingsCLI.allCases.map(\.resumesOnConfigChange), [true, true, true])
         // 터미널에서 그 대화를 다시 여는 명령. Gemini 는 agy 다(gemini 는 옛 Gemini CLI).
         XCTAssertEqual(RankSettingsCLI.claude.resumeCommand, "claude --resume")
         XCTAssertEqual(RankSettingsCLI.codex.resumeCommand, "codex resume")

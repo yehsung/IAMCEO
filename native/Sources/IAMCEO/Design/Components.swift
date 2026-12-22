@@ -6,19 +6,15 @@ import Observation
 // Plate(padding:raised:) { }                    content card: dark see-through web card (cardGlass), no Liquid Glass
 // .cardGlass(shape, raised:) / .glassPanel(shape) the card surface for custom shapes / for a box floating over content
 // .cardPill(tint:) + TabDrop()                   the card surface for a pill of tabs/segments, and its selected drop
-// SectionHeader(title:count:countTone:action:onAction:)
 // Tag(_ text, tone:, icon:)                       small typed label (결재, 할 일, 승인 필요, 진행…)
 // StatusDot(tone:, pulsing:, size:)               live state dot
 // StatusBadge(status:)                            member CLI status dot + label (MemberStatusInfo)
-// ProviderTag(cli:, model:, requested:)           "Claude · sonnet" (+ requested override in amber)
 // CountBadge(count:, tone:)                       numeric capsule for nav/tabs
 // MetaText(_ parts: [String?])                    "a · b · c" in meta style, empty parts dropped
 // InlineNotice(tone:, icon:, title:, detail:, actionTitle:, action:)
 // CompactEmpty(icon:, title:, detail:)
 // CESheet(title, subtitle:, icon:, width:) { body } footer: { buttons }   every popup (no NavigationStack/toolbar)
 // CECloseButton { }                               round quiet ×, Esc
-// Avatar(name:, cli:, size:)                      neutral session glyph (no person initials)
-// ContextMeter(pct:)                              tiny bar + "문맥 n%"
 // MarkdownText(text:size:)                        the web board's markdown: tables, quotes, lists, code
 // relativeTime(_ iso:) / clockTime(_ iso:)        "방금", "3분 전", "14:20", "어제 14:20", "11월 4일"
 
@@ -405,33 +401,6 @@ struct CardShadow<S: InsettableShape>: View {
     }
 }
 
-struct SectionHeader: View {
-    let title: String
-    var count: Int? = nil
-    var countTone: Tone = .neutral
-    var action: String? = nil
-    var onAction: (() -> Void)? = nil
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(title).font(CEFont.section).foregroundStyle(CE.ink2)
-            if let count {
-                Text("\(count)").font(CEFont.micro).monospacedDigit()
-                    .foregroundStyle(count > 0 && countTone != .neutral ? countTone.color : CE.ink3)
-            }
-            Spacer(minLength: 8)
-            if let action, let onAction {
-                Button(action: onAction) {
-                    HStack(spacing: 3) { Text(action); Image(systemName: "chevron.right").font(.ceSystem(size: 8, weight: .bold)) }
-                        .frame(minHeight: isMac ? nil : 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).font(CEFont.meta).foregroundStyle(CE.accent)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Web badge (.badge: 20 tall, 12px/650, padding 0 7): a small tinted capsule (완료 = ok, 질문 = accent,
 /// 막힘 = danger, others neutral).
 struct Tag: View {
@@ -549,24 +518,6 @@ struct StatusBadge: View {
         case .neutral: CE.wash.opacity(0.06)
         case .dim: Color.clear
         }
-    }
-}
-
-/// Quiet provider/model text; shown in details, not in every row.
-struct ProviderTag: View {
-    let cli: String
-    var model: String? = nil
-    var requested: String? = nil
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(providerName(cli)).foregroundStyle(CE.ink2)
-            if let model, !model.isEmpty { Text(model).foregroundStyle(CE.ink3) }
-            if let requested, !requested.isEmpty, requested != model { Text("→ \(requested)").foregroundStyle(CE.attention) }
-        }
-        .font(CEFont.micro)
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -924,35 +875,6 @@ struct CompactEmpty: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, CESpace.s)
-    }
-}
-
-/// Session mark. Sessions are named by their work, never given a person's initial, so this is a neutral terminal glyph.
-struct Avatar: View {
-    let name: String
-    var cli = "claude"
-    var size: CGFloat = 28
-    var body: some View {
-        Image(systemName: "terminal")
-            .font(.ceSystem(size: size * 0.42, weight: .medium))
-            .foregroundStyle(CE.ink2)
-            .frame(width: size, height: size)
-            .background(CE.wash.opacity(0.08), in: RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
-
-struct ContextMeter: View {
-    let pct: Double
-    var body: some View {
-        let value = min(max(pct, 0), 100)
-        HStack(spacing: 5) {
-            CECapsule().fill(CE.wash.opacity(0.1)).frame(width: 34, height: 4)
-                .overlay(alignment: .leading) { CECapsule().fill(value >= 80 ? CE.attention : CE.ink3).frame(width: 34 * value / 100, height: 4) }
-            Text("문맥 \(Int(value))%").font(CEFont.meta).foregroundStyle(CE.ink3).monospacedDigit()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("문맥 사용 \(Int(value))퍼센트")
     }
 }
 
@@ -1599,38 +1521,6 @@ func relativeTime(_ value: String?, now: Date = Date()) -> String {
 struct RowDivider: View {
     var inset: CGFloat = 14
     var body: some View { Rectangle().fill(CE.line).frame(height: 1).padding(.leading, inset) }
-}
-
-/// Small state dot followed by quiet text ("● 승인 창 앞"). Colour lives in the dot only.
-struct DotLabel: View {
-    let text: String
-    var tone: Tone = .neutral
-    var emphasized = false
-    init(_ text: String, tone: Tone = .neutral, emphasized: Bool = false) { self.text = text; self.tone = tone; self.emphasized = emphasized }
-    var body: some View {
-        HStack(spacing: 5) {
-            Circle().fill(tone.color).frame(width: 6, height: 6)
-            Text(text).font(CEFont.meta.weight(emphasized ? .semibold : .regular)).foregroundStyle(emphasized ? tone.color : CE.ink2).lineLimit(1)
-        }
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Caption above a group of rows inside a panel.
-struct PanelCaption: View {
-    let title: String
-    var count: Int? = nil
-    var body: some View {
-        HStack(spacing: 5) {
-            Text(title)
-            if let count { Text("\(count)").monospacedDigit() }
-            Spacer(minLength: 0)
-        }
-        .font(CEFont.micro).foregroundStyle(CE.ink3)
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
-        .accessibilityAddTraits(.isHeader)
-    }
 }
 
 extension View {

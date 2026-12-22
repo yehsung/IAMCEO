@@ -11,6 +11,7 @@
 // - 턴이 아닌 줄: isMeta·isCompactSummary 줄, 로컬 명령(<command-name>…, <local-command-stdout>…), attachment, api-request*, queue-operation
 //   enqueue·remove, system 의 다른 종류(compact_boundary, informational, local_command …). 사이드체인(isSidechain) 줄은 보지 않는다.
 // 훅(hook-events.ts): UserPromptSubmit(전달 표지) 이 턴을 열고 Stop·StopFailure(error) 가 닫는다.
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import type { HookEventRecord } from "./hook-events.ts";
 import { hasExactMarker, jsonObject, parseProviderUserText, providerLogPath, readJsonlRange, type JsonlCursor } from "./delivery-evidence.ts";
@@ -40,6 +41,11 @@ export interface ClaudeTurnQuery {
   baseline: { offset: number; fileIdentity: string | null };
   /** 그 전달의 묶음 표지와 전달 표지. 이것이 든 받은 글 뒤의 턴만 센다. */
   markers: string[];
+  /**
+   * 0.3.3: 이 세대에 서버가 넣은 글이 없을 때만 쓴다(표지가 없다). 이 CLI 를 띄운 시각(ms) 뒤에 적힌 줄만 보고, 그 뒤에 열린 턴은 모두 센다.
+   * 앞 프로세스가 적은 줄과 시각이 없는 줄은 보지 않는다.
+   */
+  since?: number;
 }
 /** 턴의 오류 분류값(기록의 error 또는 StopFailure 의 error)과 CLI 가 보인 오류 글(기록에만 있다). */
 export interface ClaudeTurnError { error: string; text: string | null }
@@ -62,6 +68,34 @@ export interface ClaudeTurnResult {
   /** ended 일 때 마지막으로 닫힌 턴이 API 오류로 끝났으면 그 오류. */
   error: ClaudeTurnError | null;
   cursor: ClaudeTurnCursor | null;
+}
+
+/**
+ * 0.3.3: 서버가 넣은 글이 없는 세대에서 기록을 읽기 시작할 자리: 끝에서 CHUNK_BYTES 안의 첫 줄 머리(작은 기록이면 처음). 마지막 턴이 닫혔는지만
+ * 보므로 앞부분은 필요 없다(라이브 기록은 200MB 에 가깝다). 읽지 못하거나 그 안에 줄 끝이 없으면 null.
+ */
+export function claudeTailBaseline(home: string, path: string): { offset: number; fileIdentity: string } | null {
+  const target = providerLogPath(join(home, "projects"), path);
+  if (!target) return null;
+  let fd: number;
+  try { fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch { return null; }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) return null;
+    const fileIdentity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;
+    const from = stat.size - CHUNK_BYTES;
+    if (from <= 0) return { offset: 0, fileIdentity };
+    const bytes = Buffer.alloc(64 * 1024);
+    for (let at = from; at < stat.size;) {
+      const length = readSync(fd, bytes, 0, bytes.length, at);
+      if (!length) return null;
+      const end = bytes.subarray(0, length).indexOf(10);
+      if (end >= 0) return { offset: at + end + 1, fileIdentity };
+      at += length;
+    }
+    return null;
+  } catch { return null; }
+  finally { closeSync(fd); }
 }
 
 /** 한 번에 읽는 상한. 넘으면 scan_pending 이고 다음 관측이 이어 읽는다. */
@@ -92,17 +126,19 @@ function errorText(message: Record<string, unknown> | null): string | null {
 export function readClaudeTurn(query: ClaudeTurnQuery, previous?: ClaudeTurnCursor | null): ClaudeTurnResult {
   const root = join(query.home, "projects");
   const markers = query.markers.filter(marker => typeof marker === "string" && marker.length > 0);
-  const key = JSON.stringify([root, query.path, query.sessionId, query.baseline, markers]);
+  const since = query.since !== undefined && Number.isFinite(query.since) ? query.since : null;
+  const key = JSON.stringify([root, query.path, query.sessionId, query.baseline, markers, ...(since === null ? [] : [since])]);
   const unknown = (code: string, cursor: ClaudeTurnCursor | null = null): ClaudeTurnResult => ({ outcome: "unknown", code, error: null, cursor });
   if (!providerLogPath(root, query.path)) return unknown("path_unavailable");
-  if (!markers.length) return unknown("marker_missing");
-  const state = previous && previous.key === key ? previous : { key, log: null, anchored: false, open: false, ended: 0, pending: null, last: null };
+  if (!markers.length && since === null) return unknown("marker_missing");
+  const state = previous && previous.key === key ? previous : { key, log: null, anchored: since !== null, open: false, ended: 0, pending: null, last: null };
   const range = readJsonlRange(root, query.path, state.log, { startOffset: query.baseline.offset, fileIdentity: query.baseline.fileIdentity, maxBytes: CHUNK_BYTES });
   if (!range.cursor || !["complete_range", "corrupt_log", "partial_log", "scan_pending"].includes(range.code)) return unknown(range.code);
   const next: ClaudeTurnCursor = { ...state, log: range.cursor };
   for (const record of range.records) {
     const entry = jsonObject(record.value);
     if (!entry || entry.isSidechain) continue;
+    if (since !== null && !(typeof entry.timestamp === "string" && Date.parse(entry.timestamp) >= since)) continue;
     // 세션은 파일 이름(세션 ID)과 줄의 sessionId 로 묶는다. 줄의 cwd 는 Bash 의 cd 를 따르는 지금 폴더라 보지 않는다(핫픽스 A).
     if (typeof entry.sessionId === "string" && entry.sessionId !== query.sessionId) return unknown("session_conflict", next);
     if (entry.type === "system") {

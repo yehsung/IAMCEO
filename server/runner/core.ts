@@ -21,7 +21,7 @@ import { geminiHasModelResponse, geminiPromptTokens, geminiTranscriptPath, gemin
 import { geminiTurnErrorText } from "../gemini-errors.ts";
 import { geminiInjectDir, geminiMcpServerName } from "./gemini-inject.ts";
 import { validWindow } from "./context.ts";
-import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, CLAUDE_SUBSCRIPTION_ERROR, claudeHookTurn, readClaudeTurn, type ClaudeHookTurnState, type ClaudeTurnCursor, type ClaudeTurnError } from "./claude-turn.ts";
+import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, CLAUDE_SUBSCRIPTION_ERROR, claudeHookTurn, claudeTailBaseline, readClaudeTurn, type ClaudeHookTurnState, type ClaudeTurnCursor, type ClaudeTurnError } from "./claude-turn.ts";
 import { defaultClaudeHome, findSessionFile } from "./session-files.ts";
 import { readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type CodexSubagentState, type SubagentReading } from "./subagents.ts";
 import { CoreError, coreRpc, coreSocketPath, type CoreHello, type CoreTerminal } from "./core-client.ts";
@@ -316,6 +316,8 @@ interface ClaudeWatch {
   hook: { runId: string; reader: HookEventReader; state: ClaudeHookTurnState } | null;
   /** 이 서버가 claudeQuiet 으로 턴 끝을 이미 낸 업무. */
   closedRun: string | null;
+  /** 0.3.3: 이 세대에 서버가 넣은 글이 없을 때 기록을 읽기 시작한 자리(claudeSelfTurn). */
+  self: { path: string; offset: number; fileIdentity: string } | null;
 }
 
 /**
@@ -1777,7 +1779,7 @@ export class CoreRunner implements FullRunner {
   private claudeQuiet(track: Track, terminal: CoreTerminal, screen: string | null, initial: boolean): ClaudeQuiet | null {
     if (providerFor(track.member) !== "claude") return null;
     let watch = this.claudeWatch.get(track);
-    if (!watch) this.claudeWatch.set(track, watch = { state: null, cursor: null, hook: null, closedRun: null });
+    if (!watch) this.claudeWatch.set(track, watch = { state: null, cursor: null, hook: null, closedRun: null, self: null });
     const turn = terminal.turn ?? 0;
     if (terminal.state !== "live" || terminal.status?.state !== "working" || !!track.compact && !["failed", "succeeded"].includes(track.compact.phase)) return watch.state = null;
     const previous = watch.state?.turn === turn ? watch.state : null;
@@ -1848,8 +1850,11 @@ export class CoreRunner implements FullRunner {
     let run: { dispatch: DeliveryDispatch | null; ended: boolean } | null;
     try { run = generation === undefined ? null : this.deps.recoveryStore?.lastWrittenRun?.(track.member.id, generation) ?? null; }
     catch { return unknown("store_unreadable"); }
-    const dispatch = run?.dispatch;
-    if (!run || !dispatch || dispatch.memberId !== track.member.id || dispatch.cli !== "claude" || dispatch.backend !== "core") return unknown("no_dispatch");
+    if (!run) return this.deps.recoveryStore?.lastWrittenRun && generation !== undefined ? this.claudeSelfTurn(track, watch, generation) : unknown("no_dispatch");
+    const dispatch = run.dispatch;
+    if (!dispatch || dispatch.memberId !== track.member.id || dispatch.cli !== "claude" || dispatch.backend !== "core") return unknown("no_dispatch");
+    // 0.3.3: 재웠다가 같은 세대로 다시 연 터미널이다(마지막 봉투는 끝난 앞 터미널의 것). 이 터미널에 넣은 글은 아직 없다.
+    if (run.ended && generation !== undefined && dispatch.identity.sessionGeneration === generation && dispatch.identity.terminalId !== track.terminal.address) return this.claudeSelfTurn(track, watch, generation);
     if (dispatch.identity.sessionGeneration !== generation || dispatch.identity.terminalId !== track.terminal.address || (dispatch.identity.sessionId !== null && dispatch.identity.sessionId !== track.sessionId)) return unknown("other_terminal");
     const ids = { runId: dispatch.dispatchId, runEnded: run.ended };
     const markers = [dispatch.bundleMarker, ...dispatch.markers.map(item => item.marker)];
@@ -1865,6 +1870,32 @@ export class CoreRunner implements FullRunner {
     }
     if (record.outcome !== "unknown") return { ...record, ...ids };
     return { ...(this.claudeHookVerdict(track, watch, dispatch, markers) ?? record), ...ids };
+  }
+  /**
+   * 0.3.3(12-23 라이브): 이 터미널에 서버가 넣은 글이 하나도 없는데 Claude 가 스스로 턴을 돌았다(다시 연 뒤 다른 세션의 글·예약 알림·뒤 작업 알림,
+   * 대표가 터미널에 직접 쓴 글). 그 턴이 뒤 작업을 남기고 끝나면 근거로 삼을 봉투가 없어, 뒤 작업이 끝날 때까지 '일하는 중'으로 보였다
+   * (총괄의 감시 셸 하나로 대표 글과 보고가 1시간 반 넘게 묶임). 이 CLI 를 띄운 시각 뒤에 적힌 기록만으로 마지막 턴이 닫혔는지 본다.
+   * 닫을 업무가 없으므로 runEnded 다: 쉬는 중으로만 보이고 턴 끝 사건은 내지 않는다. 띄운 시각(라벨)을 모르면 정하지 않는다.
+   */
+  private claudeSelfTurn(track: Track, watch: ClaudeWatch, generation: number): { outcome: "ended" | "running" | "unknown"; code: string; error: ClaudeTurnError | null; runId: string | null; runEnded: boolean } {
+    const unknown = (code: string) => ({ outcome: "unknown" as const, code, error: null, runId: null, runEnded: false });
+    // 넣는 중이거나 결과를 모르는 입력이 있으면 그 입력의 근거로만 정한다.
+    if (track.pending || track.uncertain || track.dispatches.length) return unknown("input_unresolved");
+    const since = Date.parse(track.terminal.labels?.["iamceo.startedAt"] ?? "");
+    if (!Number.isFinite(since)) return unknown("since_unknown");
+    const path = this.logPath(track);
+    if (!path || !track.sessionId) return unknown("log_missing");
+    const home = this.providerHome(track.member);
+    if (watch.self?.path !== path) {
+      const tail = claudeTailBaseline(home, path);
+      watch.self = tail && { path, ...tail };
+    }
+    if (!watch.self) return unknown("log_missing");
+    const read = readClaudeTurn({ home, path, sessionId: track.sessionId, baseline: { offset: watch.self.offset, fileIdentity: watch.self.fileIdentity }, markers: [], since }, watch.cursor);
+    watch.cursor = read.cursor;
+    // 기록 파일이 바뀌었으면 다음 관측이 새 자리부터 읽는다.
+    if (read.code === "file_changed" || read.code === "invalid_offset") watch.self = null;
+    return { outcome: read.outcome, code: read.code, error: read.error, runId: `self:${generation}:${track.terminal.address}`, runEnded: true };
   }
   /**
    * 기록으로 정하지 못한 턴을 훅으로 본다. 봉투를 쓰기 직전의 사건 파일 자리(baseline.hookMark) 뒤에 덧붙은 줄만, 믿을 수 있는 사건 파일에서만 읽는다

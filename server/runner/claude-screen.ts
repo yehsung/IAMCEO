@@ -132,7 +132,11 @@ export function claudeQuietScreen(screen: string): { label: string | null } | nu
     if (/esc to interrupt/i.test(line)) return null;
     if (!SPINNER_HEAD.test(line)) continue;
     // 좁은 칸에서는 상태 줄이 다음 줄로 접힌다.
-    const joined = lines.slice(i, Math.min(box.top, i + 3)).map((l) => l.trim()).filter(Boolean).join(" ");
+    // 0.3.3(12-23 라이브): 빈 줄 너머는 접힌 줄이 아니다. 끝난 턴의 줄 아래 다른 세션의 글 `› Message from @…: … (ctrl+o to expand)` 까지 이어 붙여
+    // 그 말줄임을 도는 상태 줄(`Thinking… (12s`)로 읽었다.
+    const wrapped = lines.slice(i, Math.min(box.top, i + 3)).map((l) => l.trim());
+    const gap = wrapped.indexOf("");
+    const joined = (gap < 0 ? wrapped : wrapped.slice(0, gap)).join(" ");
     const wait = /^[·✢✳✶✻✽]\s+Waiting for (\d+ .+?) to finish\b/.exec(joined);
     if (wait) { label ??= wait[1]!.replace(/\s+/g, " "); continue; }
     // 도는 상태 줄(Thinking… (12s …, 첫 1초의 괄호 없는 Finagling…)이다. 끝난 턴의 줄(Worked for 3m · Cogitated for 13s …)은 그대로 둔다.

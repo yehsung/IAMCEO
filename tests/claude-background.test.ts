@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentToolsImpl, PostInput } from "../server/orchestrator.ts";
 import { claudeQuietScreen } from "../server/runner/claude-screen.ts";
-import { claudeHookTurn, readClaudeTurn, type ClaudeTurnQuery } from "../server/runner/claude-turn.ts";
+import { claudeHookTurn, claudeTailBaseline, readClaudeTurn, type ClaudeTurnQuery } from "../server/runner/claude-turn.ts";
 import type { HookEventRecord } from "../server/runner/hook-events.ts";
 import { hookEventsDir, hookEventsFile } from "../server/runner/hooks.ts";
 import { parseTranscriptTail, transcriptPath } from "../server/runner/transcript.ts";
@@ -91,6 +91,14 @@ describe("화면: 턴을 끝내고 입력을 받을 수 있는 Claude", () => {
     expect(claudeQuietScreen(composerScreen("⏺ 답\n✻ Cooked for 8s · done 7:04 AM · 1 shell still running\n  ◻ 배포 확인"))).toEqual({ label: "1 shell" });
     expect(claudeQuietScreen(composerScreen("⏺ 답\n✢ Finagling…"))).toBeNull();
   });
+
+  // 12-23 라이브: 끝난 턴의 줄 아래 다른 세션의 글이 줄여 보이면(`… (ctrl+o to expand)`) 빈 줄을 건너 이어 붙여 도는 상태 줄로 읽었다.
+  test("0.3.3: 끝난 턴의 줄 아래 줄여 보인 다른 세션의 글은 도는 상태 줄이 아니다. 접힌 상태 줄은 그대로 읽는다", () => {
+    const peer = "✻ Cogitated for 7s · done 오전 1:17\n\n› Message from @검토: 말씀하신 폴더는 비우셔도 됩니다. 필요한 파일은 제 폴더에 … (ctrl+o\n  to expand)\n\n  Ran 1 shell command\n\n⏺ 비웁니다.";
+    expect(claudeQuietScreen(composerScreen(`${peer}\n\n✻ Cogitated for 4s · done 오전 1:19 · 2 shells still running`))).toEqual({ label: "2 shells" });
+    expect(claudeQuietScreen(composerScreen(`${peer}\n\n✻ Cogitated for 4s · done 오전 1:19`))).toEqual({ label: null });
+    expect(claudeQuietScreen(composerScreen(`${peer}\n\n✻ Thinking about\n  it… (4s · 12 tokens)`))).toBeNull();
+  });
 });
 
 describe("Claude 기록: 전달 뒤의 턴이 닫혔는가", () => {
@@ -151,6 +159,47 @@ describe("Claude 기록: 전달 뒤의 턴이 닫혔는가", () => {
     expect(readClaudeTurn(partial.query(at), first.cursor)).toMatchObject({ outcome: "ended" });
     // 서브에이전트(사이드체인)의 응답은 주 대화의 턴을 열지 않는다.
     expect(readClaudeTurn(log(head + rows(prompt("sess", MARKER), answer("sess"), stopSummary("sess"), { ...answer("sess"), isSidechain: true })).query(at))).toMatchObject({ outcome: "ended" });
+  });
+});
+
+describe("0.3.3 Claude 기록: 서버가 넣은 글이 없는 세대", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "iamceo-claude-self-"));
+  const since = Date.parse("2026-12-23T00:00:00.000Z");
+  const stamped = (at: number, ...values: Record<string, unknown>[]) => rows(...values.map(value => ({ ...value, timestamp: new Date(at).toISOString() })));
+  function self(text: string) {
+    const home = mkdtempSync(join(scratch, "home-")), path = join(home, "projects", "-work", "sess.jsonl");
+    mkdirSync(join(home, "projects", "-work"), { recursive: true });
+    writeFileSync(path, text);
+    const baseline = claudeTailBaseline(home, path)!;
+    return { path, baseline, read: (cursor?: ReturnType<typeof readClaudeTurn>["cursor"]) => readClaudeTurn({ home, path, sessionId: "sess", baseline, markers: [], since }, cursor) };
+  }
+  const old = stamped(since - 60_000, prompt("sess", "앞 프로세스의 일"), answer("sess"), stopSummary("sess"), turnDuration("sess"));
+
+  test("CLI 를 띄운 뒤의 턴만 센다: 앞 프로세스가 끝낸 턴은 근거가 아니고, 열리면 running, 닫히면 ended, 알림으로 다시 열리면 running", () => {
+    const log = self(old);
+    const none = log.read();
+    expect(none).toMatchObject({ outcome: "unknown", code: "no_turn_end" });
+    appendFileSync(log.path, stamped(since + 1000, prompt("sess", "다른 세션의 글"), toolUse("sess", "Bash"), toolResult("sess")));
+    const open = log.read(none.cursor);
+    expect(open).toMatchObject({ outcome: "running", code: "turn_open" });
+    appendFileSync(log.path, stamped(since + 2000, answer("sess"), stopSummary("sess"), turnDuration("sess"), enqueue("sess"), localCommand("sess")));
+    const ended = log.read(open.cursor);
+    expect(ended).toMatchObject({ outcome: "ended", code: "turn_end", error: null });
+    appendFileSync(log.path, stamped(since + 3000, dequeue("sess"), notification("sess")));
+    expect(log.read(ended.cursor)).toMatchObject({ outcome: "running" });
+    expect(log.read()).toMatchObject({ outcome: "running" });
+  });
+  test("로그인 오류로 끝난 턴은 그 오류와 함께 ended", () => {
+    expect(self(old + stamped(since + 1000, prompt("sess", "글"), apiError("sess"), turnDuration("sess"))).read()).toMatchObject({ outcome: "ended", error: { error: "authentication_failed" } });
+  });
+  test("큰 기록은 끝의 4MB 안 첫 줄 머리부터 읽는다. 폴더 밖의 파일·없는 파일은 읽지 않는다", () => {
+    const filler = stamped(since - 60_000, answer("sess", "가".repeat(100_000))).repeat(20);
+    const log = self(filler + stamped(since + 1000, prompt("sess", "글"), answer("sess"), stopSummary("sess")));
+    expect(log.baseline.offset).toBeGreaterThan(0);
+    expect(readFileSync(log.path)[log.baseline.offset - 1]).toBe(10);
+    expect(log.read()).toMatchObject({ outcome: "ended" });
+    expect(claudeTailBaseline(join(scratch, "other"), log.path)).toBeNull();
+    expect(claudeTailBaseline(join(log.path, "..", "..", ".."), join(log.path, "..", "none.jsonl"))).toBeNull();
   });
 });
 
@@ -286,6 +335,46 @@ describe("뒤 작업을 남기고 턴을 끝낸 Claude 팀장", () => {
     expect(nudges(t, w.id)).toHaveLength(0);
     expect(endLines() - linesBefore).toBe(3);
     expect(t.store.listPendingExecutions().filter(r => r.memberId === w.id)).toHaveLength(0);
+  }, 40_000);
+
+  // 12-23 라이브: 총괄이 새 CLI 판으로 다시 열린 뒤 다른 세션의 글로만 턴을 돌고 감시 셸을 남겼다. 이 세대에 서버가 넣은 봉투가 없어 근거를 찾지 못해,
+  // 쉬는 총괄이 1시간 반 넘게 '일하는 중'이었고 대표 글 둘과 보고가 묶였다.
+  for (const fresh of [false, true]) test(`0.3.3: 다시 연 뒤(${fresh ? "새 세대" : "같은 세대"}) 서버가 넣은 글 없이 스스로 돈 턴이 뒤 작업을 남기고 끝나도 기다리던 글을 넣는다. 턴이 열려 있는 동안은 일하는 중이다`, async () => {
+    const t = await setup();
+    const w = await worker(t);
+    await t.orch.sleepMember(w.id);
+    await t.waitFor("잠듦", () => t.member(w.id).status === "asleep");
+    await t.orch.resumeMember(w.id);
+    await t.idle(w.id);
+    const session = t.member(w.id).sessionId!, path = transcript(t, t.member(w.id));
+    // 같은 세대로 다시 열면 마지막 봉투는 앞 터미널의 것이고, 새 세대(CLI 판·설정을 바꿔 다시 연 때)면 봉투가 아예 없다.
+    if (fresh) {
+      const lastWrittenRun = t.store.lastWrittenRun.bind(t.store);
+      const terminal = t.core.terminalOf(w.id)!.address;
+      t.store.lastWrittenRun = (id, generation) => { const run = lastWrittenRun(id, generation); return run?.dispatch?.identity.terminalId === terminal ? run : null; };
+    } else expect(t.store.lastWrittenRun(w.id, t.store.memberRevisions(w.id).sessionGeneration)?.dispatch?.identity.terminalId).not.toBe(t.core.terminalOf(w.id)!.address);
+    const first = lastRun(t, w.id)?.runId;
+    const ends = () => activityCodes(t, w.id).filter(code => code === "activity.turn_end").length, before = ends();
+    t.core.typeDirectly(w.id, "다른 세션의 글 @fake:hold");
+    await t.waitFor("스스로 연 턴은 일하는 중", () => t.member(w.id).status === "working" && t.core.held(w.id));
+    // 화면이 입력칸 모양이어도 기록의 턴이 열려 있으면 일하는 중이고 넣지 않는다.
+    t.core.setScreen(w.id, WAIT_SCREEN);
+    const sends = () => t.core.calls.filter(c => c.method === "terminal.send").length, sent = sends();
+    const { delivery } = await t.orch.assign(t.project.id, w.handle, { text: "기다리던 대표 글 @fake:hold" });
+    await Bun.sleep(QUIET_MS);
+    expect(t.member(w.id).status).toBe("working");
+    expect(sends()).toBe(sent);
+    // 턴은 끝났고 감시 셸만 남았다: core 는 여전히 working 이다.
+    appendFileSync(path, rows(stopSummary(session), turnDuration(session)));
+    await t.waitFor("묶였던 글이 들어감", () => t.core.turns(w.id).some(turn => turn.prompt.includes("기다리던 대표 글")));
+    expect(sends()).toBe(sent + 1);
+    expect(t.core.calls.filter(c => c.method === "terminal.send").at(-1)!.params).toMatchObject({ if: "working", force: false });
+    await t.waitFor("전달됨", () => t.store.requireDelivery(delivery.id).status === "delivered" && lastRun(t, w.id)?.runId !== first && lastRun(t, w.id)?.phase === "running");
+    // 닫을 업무가 없던 턴이므로 턴 끝 줄을 만들지 않았다. 넣은 업무는 평소처럼 자기 봉투의 근거로 닫힌다.
+    expect(ends()).toBe(before);
+    appendFileSync(path, rows(stopSummary(session), turnDuration(session)));
+    await t.waitFor("넣은 업무 닫힘", () => lastRun(t, w.id)?.phase === "ended" && t.member(w.id).status === "idle");
+    expect(lastRun(t, w.id)).toMatchObject({ result: "success", reason: "claude_background_task" });
   }, 40_000);
 
   test("결과를 끝내 보고하지 않았으면 보고 보완은 뒤 작업이 끝난 뒤의 턴 끝에서 한 번 요구한다", async () => {

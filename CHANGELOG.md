@@ -10,6 +10,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 ### 0.3.3 — 2026-12-22
 
 - **전체 점검에서 찾은 문제 약 60가지를 고쳤습니다.** 큰 것은 아래와 같습니다.
+- **쉬는 총괄에게 글이 안 들어가던 문제를 고쳤습니다.** 다시 열린 총괄이나 팀장이 뒤에서 도는 프로그램을 남기고 일을 끝내면, 그 프로그램이 끝날 때까지 "일하는 중"으로 보여 글과 보고가 밀렸습니다.
 - **Mac 앱이 키체인 허용 창 때문에 멈추지 않습니다.** 접속 코드를 읽지 못하면 까닭과 '다시 읽기'를 보입니다.
 - **쓰던 초안을 잃지 않습니다.** 같은 서버를 다른 주소로 열어도 이어지고, iPhone 에서 보내고 바로 앱을 닫아도 전송을 마칩니다.
 - **총괄에게 지시, 보고 열기, 보내지 못한 글 열기가 맞는 대화로 갑니다.** 팀장 추가가 거절되면 까닭을 보고 고쳐 다시 누를 수 있습니다.
@@ -284,6 +285,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 ### 0.3.3 — 2026-12-22
 
 - **Fixed about 60 problems found in a full review.** The main ones are below.
+- **Messages reach a lead that is actually idle.** When a reopened lead or team member finished its turn but left a program running in the background, it kept showing as working and messages and reports waited until that program ended.
 - **The Mac app no longer freezes behind a keychain prompt.** If the access code can't be read, the app says why and offers 'Read again'.
 - **Drafts are kept.** They carry over when you open the same server at another address, and on iPhone a message finishes sending even if you close the app right away.
 - **Instructing the lead, opening a report and opening an unsent message now go to the right chat.** If adding a staff member is refused, you see why and can fix it and try again.

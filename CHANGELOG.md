@@ -7,6 +7,17 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.3.3 — 2026-12-22
+
+- **전체 점검에서 찾은 문제 약 60가지를 고쳤습니다.** 큰 것은 아래와 같습니다.
+- **Mac 앱이 키체인 허용 창 때문에 멈추지 않습니다.** 접속 코드를 읽지 못하면 까닭과 '다시 읽기'를 보입니다.
+- **쓰던 초안을 잃지 않습니다.** 같은 서버를 다른 주소로 열어도 이어지고, iPhone 에서 보내고 바로 앱을 닫아도 전송을 마칩니다.
+- **총괄에게 지시, 보고 열기, 보내지 못한 글 열기가 맞는 대화로 갑니다.** 팀장 추가가 거절되면 까닭을 보고 고쳐 다시 누를 수 있습니다.
+- **멈춘 턴의 글과 못 전한 결재 답이 사라지지 않습니다.** 서버를 다시 켠 뒤에도 이어지고, 팀장을 닫으면 못 전한 결재 답은 총괄이 받습니다.
+- **비서 모드의 요청 단계가 실제와 맞습니다.** 결재에 답하면 막힌 요청이 진행으로 돌아가고, 다른 까닭으로 또 막히면 새로 알립니다.
+- **팀장별 작업본을 더 조심해서 다룹니다.** git 연결이 끊겼거나 숨긴 변경이 있는 작업본은 지우지 않고, 실패한 반영이 남긴 파일을 치우며, 기준 브랜치 이름이 바뀌어도 따라갑니다.
+- **백업이 첨부 하나 때문에 실패하지 않습니다.** 백업하는 동안 바뀐 첨부가 있어도 나머지를 끝까지 저장합니다.
+
 ### 0.3.2 — 2026-12-22
 
 - **대화 화면이 겹치거나 비던 것을 고쳤습니다.** 앞 글이 뒤에 비치거나, 최신 글이 안 보이거나, iPhone 에서 대화를 처음 열 때·다른 탭에서 돌아올 때 화면이 비던 문제입니다.
@@ -33,7 +44,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 ### 0.2.14 — 2026-12-19
 
 - **총괄이 팀장 일에 막혀 대표 글을 못 받던 것을 고쳤습니다.** 팀장들이 동시 실행 상한(설정의 '동시에 일하는 수')을 다 쓰면 총괄·본사 AI도 그 상한에 걸려, 쉬는 중인데도 대표 글이 수십 분 줄에 서 있었습니다. 이제 총괄·본사 AI는 상한에 걸리지도 자리를 차지하지도 않습니다(12-19 라이브에 먼저 반영).
-- **병렬은 지시마다 정합니다.** 총괄이 지시에 `parallel`을 넘기지 않으면 그 일은 병렬(ultracode·서브에이전트) 없이 돌고, 앞 지시의 설정을 물려받지 않습니다. 완료 보고 뒤에도 꺼집니다. check 프로젝트 6주 기록에서 지시의 88%가 앞 설정을 물려받아, 켜진 지 하루가 넘은 병렬이 전체 토큰의 7.6%를 썼습니다.
+- **병렬은 지시마다 정합니다.** 총괄이 지시에 `parallel`을 넘기지 않으면 그 일은 병렬(ultracode·서브에이전트) 없이 돌고, 앞 지시의 설정을 물려받지 않습니다. 완료 보고 뒤에도 꺼집니다. 한 프로젝트의 6주 기록에서 지시의 88%가 앞 설정을 물려받아, 켜진 지 하루가 넘은 병렬이 전체 토큰의 7.6%를 썼습니다.
 - **사용 한도 카드가 남아 있던 것을 고쳤습니다.** 한도에 걸린 뒤 그 팀장이 턴을 무사히 끝내면(대표가 터미널에서 직접 이어 간 턴 포함) 카드에서 빠지고 보류된 일이 나갑니다. 한도 메뉴 없이 이미 일하는 팀장은 '이어가기'를 누르면 '창을 닫지 못했습니다' 대신 카드에서 빠집니다.
 - **계정을 바꿨을 때 일하는 중이던 팀장도 새 계정으로 다시 열립니다.** 예전에는 3분 안에 못 열면 포기해 옛 계정·한도 보류로 남았습니다. 이제 그 턴이 끝나면 같은 대화로 다시 엽니다.
 - **'Claude 구독을 쓸 수 없음(결제 연체)' 오류를 로그인 오류처럼 다룹니다.** 그 팀장은 '로그인 필요'로 멈추고, 다른 계정으로 바꾸면 곧바로 같은 대화로 다시 열려 멈춘 일을 이어 갑니다.
@@ -270,6 +281,17 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 ## English
 
+### 0.3.3 — 2026-12-22
+
+- **Fixed about 60 problems found in a full review.** The main ones are below.
+- **The Mac app no longer freezes behind a keychain prompt.** If the access code can't be read, the app says why and offers 'Read again'.
+- **Drafts are kept.** They carry over when you open the same server at another address, and on iPhone a message finishes sending even if you close the app right away.
+- **Instructing the lead, opening a report and opening an unsent message now go to the right chat.** If adding a staff member is refused, you see why and can fix it and try again.
+- **Text from stopped turns and undelivered decision answers are no longer lost.** They survive a server restart, and when a staff member is closed the lead receives any undelivered answer.
+- **Request stages in assistant mode match what is happening.** Answering a decision moves a blocked request back to in progress, and a new reason for being blocked is reported again.
+- **Per-lead worktrees are handled more carefully.** Worktrees with a broken git link or hidden changes are never deleted, files left by a failed merge are cleaned up, and a renamed base branch is followed.
+- **One changed attachment no longer fails a whole backup.** Everything else is still saved.
+
 ### 0.3.2 — 2026-12-22
 
 - **Fixed overlapping or blank chats.** Older messages could show through, the latest message could be missing, and on iPhone a chat could be blank when first opened or after returning from another tab.
@@ -296,7 +318,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 ### 0.2.14 — 2026-12-19
 
 - **The lead no longer misses your messages while staff are busy.** When staff filled the concurrent-turn limit, the lead and HQ AI were held by the same limit, so your messages waited tens of minutes even though the lead was idle. The lead and HQ AI are now outside the limit and don't take a slot (shipped to live first on 12-19).
-- **Parallel mode is decided per instruction.** When the lead doesn't pass `parallel`, that task runs without parallel mode (ultracode, subagents) instead of inheriting the previous setting, and it also turns off after a completion report. In six weeks of the check project, 88% of instructions inherited the previous setting, and parallel mode left on for over a day used 7.6% of all tokens.
+- **Parallel mode is decided per instruction.** When the lead doesn't pass `parallel`, that task runs without parallel mode (ultracode, subagents) instead of inheriting the previous setting, and it also turns off after a completion report. Over six weeks in one project, 88% of instructions inherited the previous setting, and parallel mode left on for over a day used 7.6% of all tokens.
 - **Usage-limit cards no longer linger.** When a limited staff member finishes a turn successfully after the limit (including a turn the owner continued in the terminal), it leaves the card and its held work goes out. Pressing 'Continue' for a member that is already working without a limit menu now removes it from the card instead of failing.
 - **After an account change, staff who were working also reopen on the new account.** Before, IAMCEO gave up after three minutes and left them on the old account. Now it reopens the same conversation when that turn ends.
 - **'Claude Code can't use your Claude subscription' (past-due payment) is handled like a sign-in error.** The member stops as 'sign-in needed', and switching to another account reopens the same conversation right away and resumes.

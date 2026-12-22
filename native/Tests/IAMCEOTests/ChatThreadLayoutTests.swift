@@ -4,6 +4,15 @@ import XCTest
 
 /// 0.3.1 대화 목록의 순수 규칙(화면 없이): 꼬리 나누기, 빈 화면 판정, 스스로 고치는 차례, 칸 크기 바뀜.
 final class ChatThreadLayoutTests: XCTestCase {
+    func testStepTowardFollowsTheOrderOfTheRows() {
+        let rows = ["m:1", "m:2", "m:3", "m:4"], shown = ["m:2": CGRect(x: 0, y: 0, width: 9, height: 9), "m:3": CGRect(x: 0, y: 9, width: 9, height: 9)]
+        XCTAssertEqual(ChatThreadLayout.stepToward("m:1", rows: rows, frames: shown, viewportHeight: 100), -80, accuracy: 0.01)
+        XCTAssertEqual(ChatThreadLayout.stepToward("m:4", rows: rows, frames: shown, viewportHeight: 100), 80, accuracy: 0.01)
+        XCTAssertEqual(ChatThreadLayout.stepToward("m:4", rows: rows, frames: ["history-bottom": .zero], viewportHeight: 100), 0, "보이는 글이 없다")
+        XCTAssertEqual(ChatThreadLayout.stepToward("m:x", rows: rows, frames: shown, viewportHeight: 100), 0, "없는 글")
+        XCTAssertEqual(ChatThreadLayout.stepToward("m:1", rows: rows, frames: shown, viewportHeight: 0), 0)
+    }
+
     func testLostLatestWhenPinnedButAnOlderRowIsShown() {
         let bottom = CGRect(x: 0, y: 711, width: 900, height: 1)
         let old = ["history-bottom": bottom, "m:old": CGRect(x: 0, y: -75, width: 900, height: 417)]

@@ -11,8 +11,9 @@ import os
 enum ChatThreadLayout {
     /// 빈 화면이 보인 뒤 다시 판정하기까지 기다리는 시간(한 프레임 사이의 순간 빈 화면은 고치지 않는다).
     static let blankRecheck: Duration = .milliseconds(150)
-    /// 읽던 자리로 되돌리는 행이 이만큼 지나도 위치가 보고되지 않으면 한 번 더 굴리고, 또 지나면 되돌리기를 푼다.
-    static let restoreWatch: Duration = .seconds(1)
+    /// 읽던 자리로 되돌리는 행의 위치가 이만큼 지나도 보고되지 않으면 그쪽으로 움직인다. restoreTries 번 뒤에는 되돌리기를 푼다.
+    static let restoreWatch: Duration = .milliseconds(125)
+    static let restoreTries = 16
     /// 0.3.2: 읽던 자리·찾아간 글을 제자리에 맞추는 횟수의 끝(어림이 계속 흔들려도 여기서 멈춘다).
     static let restoreMoveLimit = 8
 
@@ -32,6 +33,15 @@ enum ChatThreadLayout {
         guard let lastRow, viewportHeight.isFinite, viewportHeight > 0 else { return false }
         guard let frame = frames[lastRow], frame.minY.isFinite, frame.maxY.isFinite, frame.height > 0 else { return true }
         return frame.maxY <= 0 || frame.minY >= viewportHeight
+    }
+
+    /// 0.3.2: 아직 배치되지 않은 행(target)으로 가려면 움직일 거리(위로 음수). 보이는 행이 없거나 순서를 모르면 0.
+    static func stepToward(_ target: String, rows: [String], frames: [String: CGRect], viewportHeight: CGFloat) -> CGFloat {
+        guard viewportHeight.isFinite, viewportHeight > 0, let goal = rows.firstIndex(of: target) else { return 0 }
+        let shown = rows.indices.filter { frames[rows[$0]] != nil }
+        guard let first = shown.first, let last = shown.last else { return 0 }
+        if goal < first { return -viewportHeight * 0.8 }
+        return goal > last ? viewportHeight * 0.8 : 0
     }
 
     /// 대화 칸 크기가 바뀌었다고 볼 만큼 달라졌는가(높이: 위쪽 띠·입력칸·키보드, 너비: Mac 요청판 칸 여닫기·창 크기).

@@ -1503,19 +1503,23 @@ private struct ChatConversation: View {
         if let id = focus.messageID, target.messageID == chatMessageRowID(id) { anchor.highlight(messageID: id) }
     }
 
-    /// F6: 읽던 자리(저장된 자리·알림·글 링크 초점·빈 화면 고치기)로 되돌린다. 그 행의 위치가 1초 안에 보고되지 않으면 한 번 더
-    /// 굴리고, 또 1초가 지나도 그대로면 되돌리기를 풀어 observe 가 다시 돈다(예전에는 영영 멈췄다).
+    /// F6: 읽던 자리(저장된 자리·알림·글 링크 초점·빈 화면 고치기)로 되돌린다. 그 행의 위치가 보고될 때까지 그쪽으로
+    /// 한 화면씩 움직이고(restoreTries 번까지), 그래도 그대로면 되돌리기를 풀어 observe 가 다시 돈다(예전에는 영영 멈췄다).
     private func beginRestoring(_ target: ChatHistoryAnchor, proxy: ScrollViewProxy) {
         restoring = target
         let watch = blankWatch
         watch.restoreMoves = 0
         watch.restoreTask?.cancel()
         watch.restoreTask = Task { @MainActor in
-            try? await Task.sleep(for: ChatThreadLayout.restoreWatch)
-            guard !Task.isCancelled, restoring?.messageID.utf8.elementsEqual(target.messageID.utf8) == true else { return }
-            if watch.frames[target.messageID] == nil { proxy.scrollTo(target.messageID, anchor: .top) }
-            try? await Task.sleep(for: ChatThreadLayout.restoreWatch)
-            guard !Task.isCancelled, restoring?.messageID.utf8.elementsEqual(target.messageID.utf8) == true else { return }
+            // 0.3.2: 멀리 있는 행은 어림 때문에 한 번에 닿지 않는다(iOS 26.4 는 두 행 아래에서 멈췄고, 같은 scrollTo 를 다시 불러도 움직이지 않았다).
+            // 보이는 행과의 앞뒤를 보고 그쪽으로 한 화면씩 움직여 닿는다.
+            for _ in 0..<ChatThreadLayout.restoreTries {
+                try? await Task.sleep(for: ChatThreadLayout.restoreWatch)
+                guard !Task.isCancelled, restoring?.messageID.utf8.elementsEqual(target.messageID.utf8) == true else { return }
+                guard watch.frames[target.messageID] == nil, !anchor.isInteracting else { continue }
+                let step = ChatThreadLayout.stepToward(target.messageID, rows: displayed.map { chatMessageRowID($0.id) }, frames: watch.frames, viewportHeight: viewportHeight)
+                if step == 0 || abs(anchor.adjustOffset(by: step)) < 1 { proxy.scrollTo(target.messageID, anchor: .center) }
+            }
             // 맞춘 뒤 위치가 더 바뀌지 않아 보고가 그친 것은 제자리다.
             if watch.frames[target.messageID] != nil { finishRestoring(target); observe(watch.frames, proxy: proxy); return }
             ChatBlankWatch.log.notice("읽던 자리 되돌리기를 풂(행 위치 보고 없음) rows=\(displayed.count, privacy: .public) \(ChatBlankWatch.platform, privacy: .public)")

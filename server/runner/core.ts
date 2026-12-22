@@ -1582,7 +1582,9 @@ export class CoreRunner implements FullRunner {
       // Antigravity CLI 도 자기 서브에이전트를 스스로 띄울 수 있다. Codex 와 같은 실행 선호 줄을 붙인다(끄고 켜는 명령은 없다).
       const prefix = (providerFor(member) === "codex" || providerFor(member) === "gemini") && preference !== undefined ? codexExecutionPreference(member.kind, preference) : "";
       const binding = providerFor(member) === "codex" && !track.sessionId && track.nonce ? codexBindingMarker(track.nonce) + "\n\n" : "";
-      const cleaned = cleanText(binding + prefix + text);
+      // 0.3.2: 되살아난 입력을 지웠으면 그 글은 Claude 의 대화에서도 빠졌다(12-22 라이브 기록 확인). 다음 전달 끝에 다시 싣는다(슬래시 명령에는 붙이지 않는다).
+      const lost = opts.marker && !text.trimStart().startsWith("/") ? this.lostInput(track, terminal.address) : "";
+      const cleaned = cleanText(binding + prefix + text + lost);
       if (!cleaned.trim()) return unsupported("Message is empty");
       // Core generation 1 only permits if:idle|working. A done/error report has
       // no exact conditional; force:false still refuses any approval dialog.
@@ -2534,6 +2536,13 @@ export class CoreRunner implements FullRunner {
     return true;
   }
   /** 넣기가 받아들여진 글을 적는다. 그 뒤의 멈춤만 이 글을 견준다: 앞선 멈춤의 표시는 새 넣기가 받아들여졌으니 지운다. */
+  /** 0.3.2: 지운 되살아난 입력(stoppedDrafts, cleared)을 다시 싣는 글. 없으면 빈 글. 전달 표지는 뺀다(앞 전달을 다시 받은 것으로 세지 않게). 넣은 뒤 noteSentInput 이 치운다. */
+  private lostInput(track: Track, terminalId: string): string {
+    const stopped = this.stoppedDrafts.get(track);
+    if (!stopped?.cleared || stopped.terminalId !== terminalId || stopped.sessionId !== track.sessionId || stopped.generation !== track.member.sessionGeneration) return "";
+    const text = stopped.text.replace(/#iamceo_[\w-]+/g, "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+    return text ? `\n\n[시스템] 방금 멈춘 턴에 실렸던 글입니다. 읽기 전에 멈춰 이 대화에서 빠졌기에 서버가 다시 싣습니다. 위 글과 어긋나거나 취소된 일은 하지 말고, 나머지는 놓치지 마세요.\n${text}` : "";
+  }
   private noteSentInput(track: Track, terminalId: string, text: string): void {
     this.stoppedDrafts.delete(track);
     if (providerFor(track.member) !== "claude") return;

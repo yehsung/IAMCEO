@@ -28,7 +28,7 @@ async function thinkingClaude(t: CoreEnv, restore: (sent: string) => string | nu
   t.core.intercept((call: FakeCoreCall) => {
     const terminal = t.core.terminalOf(m.id)!;
     if (call.params.terminal !== terminal.address) return undefined;
-    if (call.method === "terminal.send" && String(call.params.text).includes("오래 생각할 일")) {
+    if (call.method === "terminal.send" && String(call.params.text).includes("오래 생각할 일") && !String(call.params.text).includes("방금 멈춘 턴")) {
       sent = String(call.params.text);
       terminal.status = { state: "working" };
       return { result: { turn: terminal.turn ?? 0, started: true } };
@@ -57,6 +57,23 @@ describe("서버가 멈춘 Claude 턴의 입력이 입력칸에 되살아남", (
     await t.waitFor("전달", () => t.core.turns(m.id).some(turn => turn.prompt.includes("기다리던 일")));
     expect(t.core.keys.filter(k => k.terminal === t.core.terminalOf(m.id)!.address).map(k => k.keys)).toEqual([["ctrl+c"]]);
     await t.waitFor("활동 줄", () => codes(t, m.id).includes("activity.stopped_draft_cleared"));
+  }, 30_000);
+
+  test("0.3.2: 지운 글은 Claude 의 대화에서도 빠졌으니 다음 전달 끝에 표지 없이 한 번 다시 싣는다", async () => {
+    const t = await setup();
+    const { m, sent } = await thinkingClaude(t, text => text);
+    const marker = /#iamceo_b_[\w-]+/.exec(sent())![0];
+    t.core.onKeys((_terminal, pressed) => { if (pressed.includes("ctrl+c")) t.core.setDraft(m.id, ""); });
+    await t.orch.assign(t.project.id, m.handle, { text: "기다리던 일 @fake:post=끝" });
+    await t.waitFor("전달", () => t.core.turns(m.id).some(turn => turn.prompt.includes("기다리던 일")));
+    const prompt = t.core.turns(m.id).find(turn => turn.prompt.includes("기다리던 일"))!.prompt;
+    expect(prompt.indexOf("기다리던 일")).toBeLessThan(prompt.indexOf("방금 멈춘 턴에 실렸던 글"));
+    expect(prompt).toContain("오래 생각할 일");
+    expect(prompt).not.toContain(marker);
+    await t.idle(m.id);
+    await t.orch.assign(t.project.id, m.handle, { text: "그다음 일 @fake:post=끝" });
+    await t.waitFor("다음 전달", () => t.core.turns(m.id).some(turn => turn.prompt.includes("그다음 일")));
+    expect(t.core.turns(m.id).find(turn => turn.prompt.includes("그다음 일"))!.prompt).not.toContain("방금 멈춘 턴에 실렸던 글");
   }, 30_000);
 
   test("Claude 가 긴 붙여넣기를 접은 자리표시('[Pasted text #7 +N lines]')로 되살려도 지운다", async () => {

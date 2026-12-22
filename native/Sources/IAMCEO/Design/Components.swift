@@ -68,13 +68,18 @@ struct Plate<Content: View>: View {
     }
 }
 
+enum CEContentColumn {
+    /// 화면 맨 아래 여백(웹 .page 44, iPhone 28).
+    static var bottomSpace: CGFloat { isMac ? 44 : 28 }
+}
+
 extension View {
     /// The one content column every screen uses (web .page: 880 wide including its 24pt gutters, so cards line up
     /// with the docked composer and do not jump when switching tabs).
-    func ceContentColumn(top: CGFloat = 12) -> some View {
+    func ceContentColumn(top: CGFloat = 12, bottom: CGFloat = CEContentColumn.bottomSpace) -> some View {
         self.padding(.horizontal, isMac ? 24 : 16)
             .padding(.top, top)
-            .padding(.bottom, isMac ? 44 : 28)
+            .padding(.bottom, bottom)
             .frame(maxWidth: 880)
             .frame(maxWidth: .infinity)
     }

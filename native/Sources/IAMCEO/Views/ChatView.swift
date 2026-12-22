@@ -792,6 +792,8 @@ private struct ChatConversation: View {
     @State private var presentedPreview = false
     /// 0.3.1: 빈 화면 감시·읽던 자리 감시의 상태 상자(참조라 바꿔도 몸체를 다시 계산하지 않는다).
     @State private var blankWatch = ChatBlankWatch()
+    /// 0.3.2: 목록을 새로 만들 때 올린다(rebuildList).
+    @State private var listGeneration = 0
     /// Mac 은 방문한 탭을 투명하게 겹쳐 둔다(onDisappear·onAppear 가 오지 않는다). 다시 보일 때 따라잡는다.
     @Environment(\.ceTabVisible) private var tabVisible
     @Environment(\.scenePhase) private var scenePhase
@@ -929,44 +931,44 @@ private struct ChatConversation: View {
                 // and scroll id, so anchoring and restoring still land on the row itself.
                 let context = rowContext
                 let rows = chatThreadRows(displayed, bubbles: context.bubbles)
-                VStack(alignment: .leading, spacing: 0) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        historyControls
-                            .chatScrollRow(id: "history-top", coordinateSpace: scopeID)
-                        if displayed.isEmpty && loaded {
-                            if context.secretaryThread && !store.isArchive {
-                                // 0.3.1(A7): 비서 칸의 첫 만남. 한 줄 설명과 제안 단추 셋(누르면 대표 글로 보낸다).
-                                ChatSecretaryWelcome(targetMemberID: targetMemberID)
-                                    .padding(.top, 10)
-                            } else {
-                                ChatEmpty(title: String(localized: "아직 대화가 없습니다"), detail: emptyDetail)
-                                    .padding(.top, 10)
-                            }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    historyControls
+                        .chatScrollRow(id: "history-top", coordinateSpace: scopeID)
+                    if displayed.isEmpty && loaded {
+                        if context.secretaryThread && !store.isArchive {
+                            // 0.3.1(A7): 비서 칸의 첫 만남. 한 줄 설명과 제안 단추 셋(누르면 대표 글로 보낸다).
+                            ChatSecretaryWelcome(targetMemberID: targetMemberID)
+                                .padding(.top, 10)
+                        } else {
+                            ChatEmpty(title: String(localized: "아직 대화가 없습니다"), detail: emptyDetail)
+                                .padding(.top, 10)
                         }
-                        ForEach(rows) { row in rowView(row, context: context) }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // 0.3.2: 글은 모두 위의 한 LazyVStack 에 둔다. 0.3.1 은 맨 아래 글들을 밖의 VStack 으로 나눴는데, LazyVStack 이 제 높이를
-                    // 어림보다 크게 그려 앞쪽 글이 꼬리 글 뒤에 겹치거나 최신 글이 화면 밖에 남았다(12-22 라이브 DB 사본, 72~397pt).
-                    // 어림이 어긋나 빈 자리나 옛 글에 멈추는 것은 아래 watchBlank 가 고친다.
+                    ForEach(rows) { row in rowView(row, context: context) }
+                    // 0.3.2: 답 줄·아래 여백·맨 아래 표시도 글과 같은 LazyVStack 에 둔다. 밖에 두면 그 자리는 목록이 어림한 높이로 정해져, 어림이 어긋난
+                    // 문서에서는 맨 아래로 굴려도 글이 없는 빈 자리였다(iPhone 첫 열기·탭 돌아오기, 12-22). 0.3.1 처럼 맨 아래 글들을 밖의 VStack 으로
+                    // 나누면 앞쪽 글이 그 뒤에 겹친다(라이브 DB 사본 72~397pt). 안에 두면 늘 마지막 글 바로 아래다.
                     if !context.replies.isEmpty {
                         ChatReplyIndicators(messages: displayed, names: replyNames, secretaryThread: context.secretaryThread)
                             .chatScrollRow(id: ChatThreadLayout.replyLineRow, coordinateSpace: scopeID)
                             .id(ChatThreadLayout.replyLineID)
                             .padding(.top, 12)
                     }
+                    // The web's 44pt bottom keeps the last line clear of the composer's fade; the marker after it is the true end
+                    // of the content, so scrolling to it shows that bottom space too.
+                    Color.clear.frame(height: 1).id(Self.bottomID)
+                        .chatScrollRow(id: "history-bottom", coordinateSpace: scopeID)
+                        .accessibilityHidden(true)
+                        .padding(.top, CEContentColumn.bottomSpace)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background { ChatScrollHostProbe(anchor: anchor, scope: scopeID).frame(width: 0, height: 0) }
-                // The one content column (880 with 24 gutters, so cards and bubbles line up with the docked composer)
-                // and the web's 44pt bottom, which keeps the last line clear of the composer's fade.
-                .ceContentColumn(top: 14)
-                // The bottom marker is the true end of the content, so scrolling to it shows that bottom space too.
-                Color.clear.frame(height: 1).id(Self.bottomID)
-                    .chatScrollRow(id: "history-bottom", coordinateSpace: scopeID)
-                    .accessibilityHidden(true)
+                // The one content column (880 with 24 gutters, so cards and bubbles line up with the docked composer).
+                .ceContentColumn(top: 14, bottom: 0)
             }
             .modifier(ChatThreadBottomAnchor())
             .chatScrollAnchoring(anchor, scope: scopeID)
+            .id(listGeneration)
             .background(GeometryReader { geometry in
                 Color.clear.onAppear { viewportHeight = geometry.size.height }
                     .onChange(of: geometry.size) { old, size in
@@ -1244,7 +1246,8 @@ private struct ChatConversation: View {
         // 앞쪽에 글이 늘어도 '읽던 자리'를 따지지 않는다(읽던 자리는 맨 아래다).
         if handoff, pinned, !anchor.isPreservingPosition {
             displayed = incoming; queued = nil
-            followBottomSoon(proxy)
+            // 0.3.2: 앞쪽에 글이 한꺼번에 늘어 목록이 빈 채 굳는 일이 있었다. 맨 아래에 있으니 새 목록으로 바꿔 그린다.
+            rebuildList(proxy)
             return
         }
         queued = incoming
@@ -1311,6 +1314,8 @@ private struct ChatConversation: View {
                 if anchor.isInteracting || nearBottom { pinned = nearBottom }
                 if pinned && !nearBottom && !anchor.isInteracting { followBottom(proxy) }
             } else if anchor.isInteracting { pinned = false }
+            // 0.3.2: 맨 아래 표시도 LazyVStack 안이라 화면에서 멀면 위치가 없다. 붙어 있었으면(내용이 크게 늘었다) 따라간다.
+            else if pinned { followBottom(proxy) }
             reading = ChatScrollAnchor.firstVisible(frames: frames, viewportHeight: viewportHeight)
             if let reading { blankWatch.lastReading = reading }
             savePosition()
@@ -1450,7 +1455,9 @@ private struct ChatConversation: View {
     private func heal(_ action: ChatBlankHeal.Action, proxy: ScrollViewProxy) {
         switch action {
         case .followBottom:
-            resettle(proxy, nudge: blankWatch.heal.attempts > 1)
+            resettle(proxy)
+        case .rebuild:
+            rebuildList(proxy)
         case .restoreReading:
             guard let reading = blankWatch.lastReading, contains(row: reading.messageID) else { followBottom(proxy); return }
             beginRestoring(ChatHistoryAnchor(messageID: reading.messageID, offset: Double(reading.top)), proxy: proxy)
@@ -1462,19 +1469,32 @@ private struct ChatConversation: View {
 
     /// 0.3.2: 맨 아래에 붙은 채 옛 글·빈 자리에 멈춘 목록을 다시 앉힌다. followBottom 은 마지막 글 → 맨 아래 표시로 한 번에 굴려, 어림이 틀린
     /// 문서에서는 이미 '맨 아래'라 움직이지 않는다. 마지막 글로 먼저 가서 그 행을 배치시킨 다음 차례에 맨 아래로 간다.
-    /// 그래도 그대로면(nudge) 한 화면 올렸다 내려와 목록이 높이를 다시 재게 한다.
-    private func resettle(_ proxy: ScrollViewProxy, nudge: Bool) {
+    private func resettle(_ proxy: ScrollViewProxy) {
         let revision = scrollRevision
         Task { @MainActor in
-            if nudge {
-                anchor.adjustOffset(by: -viewportHeight)
-                try? await Task.sleep(for: .milliseconds(40))
-            }
-            guard isVisible, scrollRevision == revision, !anchor.isInteracting else { return }
             if let target = lastRowTarget { proxy.scrollTo(target, anchor: .bottom) }
             try? await Task.sleep(for: .milliseconds(40))
             guard isVisible, scrollRevision == revision, !anchor.isInteracting, pinned else { return }
             proxy.scrollTo(Self.bottomID, anchor: .bottom)
+        }
+    }
+
+    /// 0.3.2: 목록(ScrollView)을 새로 만든다. LazyVStack 은 앞쪽에 글이 한꺼번에 늘면 아무 행도 배치하지 않은 채 굳어 굴려도 돌아오지 않는 일이 있다
+    /// (50개 → 160개, 12-22 Mac 시험). 새 목록은 처음부터 맨 아래에서 배치한다. 붙어 있지 않았으면 읽던 자리로 되돌린다.
+    private func rebuildList(_ proxy: ScrollViewProxy) {
+        listGeneration += 1
+        blankWatch.frames = [:]
+        if !pinned, let reading = blankWatch.lastReading, contains(row: reading.messageID) {
+            let revision = scrollRevision
+            beginRestoring(ChatHistoryAnchor(messageID: reading.messageID, offset: Double(reading.top)), proxy: proxy)
+            Task { @MainActor in
+                await Task.yield()
+                guard isVisible, scrollRevision == revision else { return }
+                proxy.scrollTo(reading.messageID, anchor: .top)
+            }
+        } else {
+            pinned = true
+            followBottomSoon(proxy)
         }
     }
 

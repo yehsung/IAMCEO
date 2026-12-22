@@ -15,7 +15,7 @@ final class ChatThreadLayoutTests: XCTestCase {
                                                    viewportHeight: 712, lastRow: "m:new"), "긴 마지막 글의 아래쪽이 보인다")
         XCTAssertTrue(ChatThreadLayout.lostLatest(frames: ["history-bottom": bottom, ChatThreadLayout.replyLineRow: CGRect(x: 0, y: 681, width: 900, height: 30)],
                                                   viewportHeight: 764, lastRow: "m:new"), "답 줄만 있고 글이 그려지지 않았다")
-        XCTAssertFalse(ChatThreadLayout.lostLatest(frames: [:], viewportHeight: 712, lastRow: "m:new"), "위치 보고가 아직 없다")
+        XCTAssertTrue(ChatThreadLayout.lostLatest(frames: [:], viewportHeight: 712, lastRow: "m:new"), "아무것도 배치되지 않았다")
         XCTAssertFalse(ChatThreadLayout.lostLatest(frames: old, viewportHeight: 0, lastRow: "m:new"))
         XCTAssertFalse(ChatThreadLayout.lostLatest(frames: old, viewportHeight: 712, lastRow: nil))
     }
@@ -52,13 +52,13 @@ final class ChatThreadLayoutTests: XCTestCase {
         XCTAssertFalse(ChatThreadLayout.isBlank(frames: frames, viewportHeight: 654, hasRows: false), "빈 대화는 '아직 대화가 없습니다'가 맡는다")
         XCTAssertFalse(ChatThreadLayout.isBlank(frames: frames, viewportHeight: 0, hasRows: true), "칸 크기를 아직 모른다")
         XCTAssertFalse(ChatThreadLayout.isBlank(frames: frames, viewportHeight: .infinity, hasRows: true))
-        XCTAssertFalse(ChatThreadLayout.isBlank(frames: [:], viewportHeight: 654, hasRows: true), "위치 보고가 아직 없다")
+        XCTAssertTrue(ChatThreadLayout.isBlank(frames: [:], viewportHeight: 654, hasRows: true), "글이 있는데 아무것도 배치되지 않았다")
     }
 
     func testHealTriesReadingThenBottomThenLatestAndStops() {
         var heal = ChatBlankHeal()
         XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .restoreReading)
-        XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .followBottom)
+        XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .rebuild)
         XCTAssertEqual(heal.next(blank: true, pinned: false, hasReading: true), .jumpToLatest)
         XCTAssertTrue(heal.exhausted)
         XCTAssertNil(heal.next(blank: true, pinned: false, hasReading: true), "세 번 뒤에는 멈추고 기록만 남긴다")
@@ -67,7 +67,7 @@ final class ChatThreadLayoutTests: XCTestCase {
         // 맨 아래에 붙어 있었거나 읽던 자리가 없으면 첫 번째도 맨 아래로.
         var pinned = ChatBlankHeal()
         XCTAssertEqual(pinned.next(blank: true, pinned: true, hasReading: true), .followBottom)
-        XCTAssertEqual(pinned.next(blank: true, pinned: true, hasReading: true), .followBottom)
+        XCTAssertEqual(pinned.next(blank: true, pinned: true, hasReading: true), .rebuild)
         XCTAssertEqual(pinned.next(blank: true, pinned: true, hasReading: true), .jumpToLatest)
         var noReading = ChatBlankHeal()
         XCTAssertEqual(noReading.next(blank: true, pinned: false, hasReading: false), .followBottom)

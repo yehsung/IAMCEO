@@ -17,9 +17,9 @@ enum ChatThreadLayout {
     static let restoreMoveLimit = 8
 
     /// 보이는 자리(0..viewportHeight)에 글 행('m:' 로 시작)이나 답 줄('reply-line')이 하나도 걸치지 않았는가.
-    /// 보일 행이 없거나(hasRows false) 크기를 모르면 false.
+    /// 보일 행이 없거나(hasRows false) 크기를 모르면 false. 0.3.2: 모든 것이 한 LazyVStack 안이라 위치 보고가 하나도 없는 것도 빈 화면이다.
     static func isBlank(frames: [String: CGRect], viewportHeight: CGFloat, hasRows: Bool) -> Bool {
-        guard hasRows, viewportHeight.isFinite, viewportHeight > 0, !frames.isEmpty else { return false }
+        guard hasRows, viewportHeight.isFinite, viewportHeight > 0 else { return false }
         return !frames.contains { id, frame in
             (id.hasPrefix("m:") || id == replyLineRow) && frame.minY.isFinite && frame.maxY.isFinite && frame.height > 0
                 && frame.maxY > 0 && frame.minY < viewportHeight
@@ -29,7 +29,7 @@ enum ChatThreadLayout {
     /// 0.3.2: 맨 아래에 붙어 있다는데 마지막 글이 보이지 않는가(붙어 있을 때만 부른다). 옛 글에 멈췄거나 답 줄만 떠 있는 화면이다
     /// (답 줄과 아래 여백은 100pt 안쪽이라 붙어 있으면 마지막 글이 늘 함께 보인다).
     static func lostLatest(frames: [String: CGRect], viewportHeight: CGFloat, lastRow: String?) -> Bool {
-        guard let lastRow, viewportHeight.isFinite, viewportHeight > 0, !frames.isEmpty else { return false }
+        guard let lastRow, viewportHeight.isFinite, viewportHeight > 0 else { return false }
         guard let frame = frames[lastRow], frame.minY.isFinite, frame.maxY.isFinite, frame.height > 0 else { return true }
         return frame.maxY <= 0 || frame.minY >= viewportHeight
     }
@@ -48,7 +48,7 @@ enum ChatThreadLayout {
 
 /// 빈 화면이 보였을 때 스스로 고치는 순서(값 타입 상태 기계). 한 '빈 화면 동안' 최대 3번, 그 뒤에는 멈추고 기록만 남긴다.
 struct ChatBlankHeal: Equatable {
-    enum Action: Equatable { case followBottom, restoreReading, jumpToLatest }
+    enum Action: Equatable { case followBottom, restoreReading, rebuild, jumpToLatest }
     static let limit = 3
     private(set) var attempts = 0
     /// 세 번을 다 썼다(다음 행동 없음). 행이 다시 보이거나 사용자가 잡으면 reset 으로 처음부터.
@@ -56,14 +56,14 @@ struct ChatBlankHeal: Equatable {
 
     /// blank 가 아니면 상태를 비우고 nil. blank 이면 다음 행동:
     /// 1번째 = pinned ? .followBottom : (hasReading ? .restoreReading : .followBottom),
-    /// 2번째 = .followBottom, 3번째 = .jumpToLatest, 그 뒤 nil.
+    /// 2번째 = .rebuild(0.3.2: 굳은 목록은 굴려도 돌아오지 않는다), 3번째 = .jumpToLatest, 그 뒤 nil.
     mutating func next(blank: Bool, pinned: Bool, hasReading: Bool) -> Action? {
         guard blank else { attempts = 0; return nil }
         guard attempts < Self.limit else { return nil }
         attempts += 1
         switch attempts {
         case 1: return pinned || !hasReading ? .followBottom : .restoreReading
-        case 2: return .followBottom
+        case 2: return .rebuild
         default: return .jumpToLatest
         }
     }

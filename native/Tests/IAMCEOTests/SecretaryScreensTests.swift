@@ -486,7 +486,8 @@ final class SecretaryScreensTests: XCTestCase {
         let lastID = SampleSecretaryWorkspace.choicesMessageID
         let last = ChatScrollProbe.rowID(lastID)
         await screen.assertStaysDrawn(lastRowID: last, "처음")
-        let cards = await pollUntil("요청 카드(맡김 말풍선 아래)", timeout: .seconds(10)) { window.layout(); return probes.value["request.card.rq_sample2"] != nil }
+        // 그 카드의 말풍선은 화면 위쪽이라 그려지지 않을 수 있다(LazyVStack). 목록을 읽은 것만 본다.
+        let cards = await pollUntil("요청 목록을 읽음", timeout: .seconds(10)) { window.layout(); return store.requestBoard.request("rq_sample2") != nil }
         XCTAssertTrue(cards)
         func bottomGap() -> CGFloat? {
             window.layout()

@@ -872,7 +872,7 @@ private struct ChatConversation: View {
             && history?.hasOlder == true && history?.loading == nil && history?.isBridging == false
             && history?.storeChanged == false && !anchor.isPreservingPosition
     }
-    /// 0.3.1: 행을 그릴 때 함께 넘기는 값. 한 번 셈해 앞쪽·꼬리 두 ForEach 가 같이 쓴다.
+    /// 0.3.1: 행을 그릴 때 함께 넘기는 값. 한 번 셈해 모든 행이 같이 쓴다.
     private var rowContext: ChatRowContext {
         let secretaryThread = scope.mode != nil && scope.isProjectThread
         // 0.3.1(A1): 비서 칸에서 받은 말풍선으로 그릴 글(비서가 쓴 글). 다른 칸은 비어 있어 지금 그대로다.
@@ -893,7 +893,7 @@ private struct ChatConversation: View {
                               secretaryThread: secretaryThread, bubbles: bubbles, requestCards: cards, decisionCards: decisionCards)
     }
 
-    /// 행 하나(날짜 구분 줄 또는 글). 앞쪽(LazyVStack)과 꼬리(VStack)가 같은 모양을 쓴다: 강조 테두리, 위치 보고, scroll id,
+    /// 행 하나(날짜 구분 줄 또는 글). 강조 테두리, 위치 보고, scroll id,
     /// 행 위 간격(위치 보고 밖이라 되돌리기는 행 자체에 닿는다). 간격·줄 높이·글자는 0.3.0 과 같다.
     @ViewBuilder private func rowView(_ row: ChatThreadRow, context: ChatRowContext) -> some View {
         switch row {
@@ -929,8 +929,6 @@ private struct ChatConversation: View {
                 // and scroll id, so anchoring and restoring still land on the row itself.
                 let context = rowContext
                 let rows = chatThreadRows(displayed, bubbles: context.bubbles)
-                let parts = ChatThreadLayout.split(rows, isDay: \.isDay, tail: ChatThreadLayout.tailCount(
-                    rows, budget: ChatThreadLayout.tailBudget(viewportHeight: viewportHeight), estimate: \.estimatedHeight))
                 VStack(alignment: .leading, spacing: 0) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         historyControls
@@ -945,21 +943,18 @@ private struct ChatConversation: View {
                                     .padding(.top, 10)
                             }
                         }
-                        ForEach(parts.lazy) { row in rowView(row, context: context) }
+                        ForEach(rows) { row in rowView(row, context: context) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    // 0.3.1: 맨 아래 행들(ChatThreadLayout.eagerTail)은 LazyVStack 밖에서 늘 실제 높이로 그린다. LazyVStack 의 높이
-                    // 어림이 실제보다 커도 그 위쪽만 어긋나고, 따라가기·처음 위치가 보여 주는 맨 아래에는 실제로 배치된 행만 있다.
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(parts.tail) { row in rowView(row, context: context) }
-                        if !context.replies.isEmpty {
-                            ChatReplyIndicators(messages: displayed, names: replyNames, secretaryThread: context.secretaryThread)
-                                .chatScrollRow(id: ChatThreadLayout.replyLineRow, coordinateSpace: scopeID)
-                                .id(ChatThreadLayout.replyLineID)
-                                .padding(.top, 12)
-                        }
+                    // 0.3.2: 글은 모두 위의 한 LazyVStack 에 둔다. 0.3.1 은 맨 아래 글들을 밖의 VStack 으로 나눴는데, LazyVStack 이 제 높이를
+                    // 어림보다 크게 그려 앞쪽 글이 꼬리 글 뒤에 겹치거나 최신 글이 화면 밖에 남았다(12-22 라이브 DB 사본, 72~397pt).
+                    // 어림이 어긋나 빈 자리나 옛 글에 멈추는 것은 아래 watchBlank 가 고친다.
+                    if !context.replies.isEmpty {
+                        ChatReplyIndicators(messages: displayed, names: replyNames, secretaryThread: context.secretaryThread)
+                            .chatScrollRow(id: ChatThreadLayout.replyLineRow, coordinateSpace: scopeID)
+                            .id(ChatThreadLayout.replyLineID)
+                            .padding(.top, 12)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .background { ChatScrollHostProbe(anchor: anchor, scope: scopeID).frame(width: 0, height: 0) }
                 // The one content column (880 with 24 gutters, so cards and bubbles line up with the docked composer)
@@ -1240,7 +1235,7 @@ private struct ChatConversation: View {
                 await Task.yield()
                 guard isVisible, scrollRevision == revision else { return }
                 if let restoring { proxy.scrollTo(restoring.messageID, anchor: .top) }
-                else { followBottom(proxy) }
+                else { followBottom(proxy); recheckBlankSoon(proxy) }
             }
             return
         }
@@ -1283,13 +1278,20 @@ private struct ChatConversation: View {
         if anchor.isInteracting && !wasInteracting { intentUsed = false }
         wasInteracting = anchor.isInteracting
         if let restoring {
-            guard let frame = frames[restoring.messageID] else { return }
-            if !anchor.isInteracting {
-                anchor.adjustOffset(by: frame.minY - CGFloat(restoring.offset))
-                self.restoring = nil
-                if let id = focus.messageID, restoring.messageID == chatMessageRowID(id) {
-                    anchor.highlight(messageID: id)
+            // 0.3.2: 한 번 맞추면 그 위의 어림한 높이가 실제로 바뀌며 행이 다시 밀려난다. 다음 위치 보고에서 제자리인 것을 볼 때까지 맞춘다.
+            guard let frame = frames[restoring.messageID] else {
+                if blankWatch.restoreMoves > 0, blankWatch.restoreMoves < ChatThreadLayout.restoreMoveLimit, !anchor.isInteracting {
+                    blankWatch.restoreMoves += 1
+                    proxy.scrollTo(restoring.messageID, anchor: .top)
                 }
+                return
+            }
+            if !anchor.isInteracting {
+                let delta = frame.minY - CGFloat(restoring.offset)
+                let moved = abs(delta) > 0.5 ? anchor.adjustOffset(by: delta) : 0
+                blankWatch.restoreMoves += 1
+                if abs(moved) > 0.5, blankWatch.restoreMoves < ChatThreadLayout.restoreMoveLimit { return }
+                finishRestoring(restoring)
             }
             return
         }
@@ -1339,7 +1341,7 @@ private struct ChatConversation: View {
         displayed.contains { chatMessageRowID($0.id).utf8.elementsEqual(id.utf8) }
     }
 
-    /// 맨 아래 따라가기의 첫 목표: 답 줄이 있으면 답 줄, 없으면 마지막 글 행. 둘 다 꼬리(늘 실제 높이)에 있다.
+    /// 맨 아래 따라가기의 첫 목표: 답 줄이 있으면 답 줄, 없으면 마지막 글 행.
     private var lastRowTarget: String? {
         guard let last = displayed.last else { return nil }
         return replyMessageIDs.isEmpty ? chatMessageRowID(last.id) : ChatThreadLayout.replyLineID
@@ -1363,6 +1365,26 @@ private struct ChatConversation: View {
             await Task.yield()
             guard isVisible, scrollRevision == revision else { return }
             followBottom(proxy, animation: animation)
+            recheckBlankSoon(proxy)
+        }
+    }
+
+    /// 0.3.2: 맨 아래로 굴린 뒤 정말 마지막 글이 보이는지 한 번 확인한다. SwiftUI 는 한 프레임에 위치가 여러 번 바뀌면 마지막 보고를 빠뜨려,
+    /// 화면은 비었는데 가진 위치에는 글이 보인다고 남는다(12-22 시험 창 사진: 답 줄만 보임). 1pt 움직였다 돌아와 새 위치를 받은 다음 본다.
+    /// 잇달아 불리면 마지막 한 번만 돈다.
+    private func recheckBlankSoon(_ proxy: ScrollViewProxy) {
+        let revision = scrollRevision, watch = blankWatch
+        watch.settle?.cancel()
+        watch.settle = Task { @MainActor in
+            try? await Task.sleep(for: ChatThreadLayout.blankRecheck)
+            guard !Task.isCancelled, scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
+            anchor.adjustOffset(by: -1)
+            try? await Task.sleep(for: .milliseconds(40))
+            guard !Task.isCancelled, scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
+            followBottom(proxy)
+            try? await Task.sleep(for: .milliseconds(40))
+            guard !Task.isCancelled, scrollRevision == revision else { return }
+            watchBlank(watch.frames, proxy: proxy)
         }
     }
 
@@ -1391,6 +1413,7 @@ private struct ChatConversation: View {
 
     private func isBlankNow(_ frames: [String: CGRect]) -> Bool {
         ChatThreadLayout.isBlank(frames: frames, viewportHeight: viewportHeight, hasRows: !displayed.isEmpty)
+            || (pinned && !showingContext && ChatThreadLayout.lostLatest(frames: frames, viewportHeight: viewportHeight, lastRow: displayed.last.map { chatMessageRowID($0.id) }))
     }
 
     /// F5(안전망): 보이는 자리에 글 행·답 줄이 하나도 없으면 150ms 뒤 그때의 최신 위치로 다시 보고, 그래도 비었으면
@@ -1427,7 +1450,7 @@ private struct ChatConversation: View {
     private func heal(_ action: ChatBlankHeal.Action, proxy: ScrollViewProxy) {
         switch action {
         case .followBottom:
-            followBottom(proxy)
+            resettle(proxy, nudge: blankWatch.heal.attempts > 1)
         case .restoreReading:
             guard let reading = blankWatch.lastReading, contains(row: reading.messageID) else { followBottom(proxy); return }
             beginRestoring(ChatHistoryAnchor(messageID: reading.messageID, offset: Double(reading.top)), proxy: proxy)
@@ -1437,11 +1460,35 @@ private struct ChatConversation: View {
         }
     }
 
+    /// 0.3.2: 맨 아래에 붙은 채 옛 글·빈 자리에 멈춘 목록을 다시 앉힌다. followBottom 은 마지막 글 → 맨 아래 표시로 한 번에 굴려, 어림이 틀린
+    /// 문서에서는 이미 '맨 아래'라 움직이지 않는다. 마지막 글로 먼저 가서 그 행을 배치시킨 다음 차례에 맨 아래로 간다.
+    /// 그래도 그대로면(nudge) 한 화면 올렸다 내려와 목록이 높이를 다시 재게 한다.
+    private func resettle(_ proxy: ScrollViewProxy, nudge: Bool) {
+        let revision = scrollRevision
+        Task { @MainActor in
+            if nudge {
+                anchor.adjustOffset(by: -viewportHeight)
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            guard isVisible, scrollRevision == revision, !anchor.isInteracting else { return }
+            if let target = lastRowTarget { proxy.scrollTo(target, anchor: .bottom) }
+            try? await Task.sleep(for: .milliseconds(40))
+            guard isVisible, scrollRevision == revision, !anchor.isInteracting, pinned else { return }
+            proxy.scrollTo(Self.bottomID, anchor: .bottom)
+        }
+    }
+
+    private func finishRestoring(_ target: ChatHistoryAnchor) {
+        restoring = nil
+        if let id = focus.messageID, target.messageID == chatMessageRowID(id) { anchor.highlight(messageID: id) }
+    }
+
     /// F6: 읽던 자리(저장된 자리·알림·글 링크 초점·빈 화면 고치기)로 되돌린다. 그 행의 위치가 1초 안에 보고되지 않으면 한 번 더
     /// 굴리고, 또 1초가 지나도 그대로면 되돌리기를 풀어 observe 가 다시 돈다(예전에는 영영 멈췄다).
     private func beginRestoring(_ target: ChatHistoryAnchor, proxy: ScrollViewProxy) {
         restoring = target
         let watch = blankWatch
+        watch.restoreMoves = 0
         watch.restoreTask?.cancel()
         watch.restoreTask = Task { @MainActor in
             try? await Task.sleep(for: ChatThreadLayout.restoreWatch)
@@ -1449,6 +1496,8 @@ private struct ChatConversation: View {
             if watch.frames[target.messageID] == nil { proxy.scrollTo(target.messageID, anchor: .top) }
             try? await Task.sleep(for: ChatThreadLayout.restoreWatch)
             guard !Task.isCancelled, restoring?.messageID.utf8.elementsEqual(target.messageID.utf8) == true else { return }
+            // 맞춘 뒤 위치가 더 바뀌지 않아 보고가 그친 것은 제자리다.
+            if watch.frames[target.messageID] != nil { finishRestoring(target); observe(watch.frames, proxy: proxy); return }
             ChatBlankWatch.log.notice("읽던 자리 되돌리기를 풂(행 위치 보고 없음) rows=\(displayed.count, privacy: .public) \(ChatBlankWatch.platform, privacy: .public)")
             restoring = nil
             watch.restoreTask = nil
@@ -1606,27 +1655,9 @@ enum ChatThreadRow: Identifiable {
         case .message(let message, _, _, _): chatMessageRowID(message.id)
         }
     }
-    /// 날짜 구분 줄인가(꼬리를 나눌 때 날짜와 첫 글을 함께 둔다).
-    var isDay: Bool { if case .day = self { true } else { false } }
-    /// 0.3.1: 꼬리 행 수를 정하는 낮은 어림 높이(행 위 간격 포함). 실제 배치를 쓰지 않는다.
-    var estimatedHeight: CGFloat {
-        switch self {
-        case .day(_, _, let gap): return gap + 18
-        case .message(let message, let gap, let bubble, let groupEnd):
-            let chrome: CGFloat
-            switch bubble ? .bubble : chatSide(message) {
-            case .mine: chrome = 36
-            case .system: chrome = 24
-            case .report: chrome = 56
-            // 말풍선 안 여백 21(위 10·아래 11)보다 작게 + (묶음 끝이면) 시각 줄.
-            case .bubble: chrome = groupEnd ? 38 : 20
-            }
-            return gap + ChatThreadLayout.estimatedHeight(body: message.body, chrome: chrome)
-        }
-    }
 }
 
-/// 0.3.1: 행 하나를 그릴 때 함께 넘기는 값(앞쪽·꼬리 두 ForEach 가 같은 `rowView` 를 쓴다).
+/// 0.3.1: 행 하나를 그릴 때 함께 넘기는 값.
 /// 비서 칸 표지(secretaryThread)는 0.3.1 비서 말풍선·읽는 중(A2)이 쓰는 자리다.
 private struct ChatRowContext {
     /// 답 줄이 대신 말하는 내 글(그 글 발바닥의 대기 사유를 뺀다).

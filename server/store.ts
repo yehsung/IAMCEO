@@ -74,6 +74,7 @@ import { MAX_PROJECT_NAME, MAX_ROLE, nameProblem, oneLineProblem, RESERVED_HANDL
 import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLang, firstRunLang, legacySecretaryLang, secretaryName, stripControls } from "./text.ts";
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
+import { attachmentColumns, attachmentRefs } from "./attachment-refs.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
@@ -4319,12 +4320,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           else if (ref && typeof ref === "object" && typeof (ref as { id?: unknown }).id === "string") candidates.add((ref as { id: string }).id);
         }
       };
-      for (const r of this.rows("SELECT attachments AS v FROM messages WHERE project_id = ?", id)) collect(r.v);
-      for (const r of this.rows("SELECT attachments AS v FROM files WHERE project_id = ?", id)) collect(r.v);
-      for (const r of this.rows("SELECT images AS v FROM decisions WHERE project_id = ?", id)) collect(r.v);
-      // 0.2.7 묶음 4: 결재 답 첨부와 다시 열린 카드의 직전 답 첨부.
-      for (const r of this.rows("SELECT answer_attachments AS a, last_answer_attachments AS b FROM decisions WHERE project_id = ?", id)) { collect(r.a); collect(r.b); }
-      for (const r of this.rows("SELECT completion_file_ids AS v FROM todos WHERE project_id = ?", id)) collect(r.v);
+      // 같은 표에 같은 판에서 생긴 칸은 한 줄씩 함께 읽는다(지우는 순서가 예전과 같다).
+      for (const [, columns] of Map.groupBy(attachmentColumns(this.db), ({ table, since }) => `${table} ${since ?? ""}`)) {
+        for (const r of this.rows(`SELECT ${columns.map(({ column }) => column).join(", ")} FROM ${columns[0]!.table} WHERE project_id = ?`, id)) for (const { column, shape } of columns) {
+          if (shape === "nested" || shape === "id") for (const ref of attachmentRefs(shape, r[column])) candidates.add(ref.id);
+          else collect(r[column]);
+        }
+      }
       // 다른 프로젝트의 기록이 같은 첨부를 가리키면 남긴다. 첨부 행이 있는 후보만, 다른 프로젝트의 기록을 한 번만 읽어 가린다.
       // 11-22: 예전에는 첨부마다 다른 프로젝트 전체를 instr 로 훑어(후보 × 기록) 큰 프로젝트 하나 지우는 동안 서버가 6초 멈췄다.
       const rows = [...candidates].map(attachmentId => this.row("SELECT id, path FROM attachments WHERE id = ?", attachmentId)).filter((r): r is Row => !!r);
@@ -4339,6 +4341,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.run("DELETE FROM push_events WHERE project_id = ?1 OR member_id IN (SELECT id FROM members WHERE project_id = ?1)", id);
       this.run("DELETE FROM lifecycle_journal WHERE project_id = ?1 OR member_id IN (SELECT id FROM members WHERE project_id = ?1)", id);
       this.run("DELETE FROM execution_journal WHERE project_id = ?1 OR member_id IN (SELECT id FROM members WHERE project_id = ?1)", id);
+      if (this.row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'agent_tool_shapes'")) this.run("DELETE FROM agent_tool_shapes WHERE member_id IN (SELECT id FROM members WHERE project_id = ?)", id);
       if (this.row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'project_settings_v4'")) this.run("DELETE FROM project_settings_v4 WHERE project_id = ?", id);
       const pictures = projectPictures(this.db, id);
       this.run("DELETE FROM projects WHERE id = ?", id);
@@ -4356,18 +4359,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   /**
-   * `ids` 중 다른 프로젝트의 대화·자료·결재(그림·답·직전 답)·할 일·전달 글 어딘가에 글자 그대로 들어 있는 것.
+   * `ids` 중 다른 프로젝트에서 첨부를 가리키는 칸(attachment-refs.ts)이나 전달 글 어딘가에 글자 그대로 들어 있는 것.
    * 예전 질의(첨부마다 `instr(열, id) > 0`)와 같은 답을, 그 기록을 한 번만 읽어 낸다: 어떤 id 든 그 첫 두 글자(앵커)가 나오는
    * 자리에서만 시작할 수 있으므로, 앵커가 나오는 자리마다 그 길이의 글자를 잘라 후보 집합에서 찾는다. 다 찾으면 바로 멈춘다.
    */
   private attachmentsMentionedElsewhere(projectId: string, ids: string[]): Set<string> {
     const found = new Set<string>();
     const remaining = new Set(ids);
+    const columns = attachmentColumns(this.db);
     // 빈 id 는 앵커가 없다(instr 은 NULL 이 아닌 모든 값에서 1, COALESCE 한 열은 NULL 에서도 1): 예전 질의 그대로 묻는다.
-    if (remaining.delete("") && this.row(`SELECT 1 FROM messages WHERE project_id != ?1 AND instr(attachments, ?2) > 0
-        UNION ALL SELECT 1 FROM files WHERE project_id != ?1 AND instr(attachments, ?2) > 0
-        UNION ALL SELECT 1 FROM decisions WHERE project_id != ?1 AND (instr(images, ?2) > 0 OR instr(COALESCE(answer_attachments, ''), ?2) > 0 OR instr(COALESCE(last_answer_attachments, ''), ?2) > 0)
-        UNION ALL SELECT 1 FROM todos WHERE project_id != ?1 AND instr(completion_file_ids, ?2) > 0
+    if (remaining.delete("") && this.row(`${columns.map(({ table, column }) => `SELECT 1 FROM ${table} WHERE project_id != ?1 AND instr(COALESCE(${column}, ''), ?2) > 0`).join("\n        UNION ALL ")}
         UNION ALL SELECT 1 FROM deliveries WHERE project_id != ?1 AND instr(text, ?2) > 0 LIMIT 1`, projectId, "")) found.add("");
     if (!remaining.size) return found;
     const anchors = new Map<string, Set<number>>();
@@ -4378,12 +4379,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       lengths.add(id.length);
     }
     const decoder = new TextDecoder();
-    const sql = `SELECT attachments AS v FROM messages WHERE project_id != ?1
-      UNION ALL SELECT attachments FROM files WHERE project_id != ?1
-      UNION ALL SELECT images FROM decisions WHERE project_id != ?1
-      UNION ALL SELECT answer_attachments FROM decisions WHERE project_id != ?1
-      UNION ALL SELECT last_answer_attachments FROM decisions WHERE project_id != ?1
-      UNION ALL SELECT completion_file_ids FROM todos WHERE project_id != ?1
+    const sql = `${columns.map(({ table, column }) => `SELECT ${column} AS v FROM ${table} WHERE project_id != ?1`).join("\n      UNION ALL ")}
       UNION ALL SELECT text FROM deliveries WHERE project_id != ?1`;
     // 다 찾으면 도중에 멈춘다. 멈춘 문장은 읽기 트랜잭션을 쥔 채 남으므로 보관하는 문장(db.query)을 쓰지 않고 끝나면 닫는다(WAL 이 접히지 않는 것을 막는다).
     using statement = this.db.prepare<{ v: unknown }, [string]>(sql);

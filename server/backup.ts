@@ -4,6 +4,7 @@ import { chmodSync, closeSync, constants, copyFileSync, existsSync, fchmodSync, 
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { VERSION } from "./config.ts";
+import { attachmentColumns, attachmentRefs, warnAttachmentMismatch } from "./attachment-refs.ts";
 import { MIGRATIONS } from "./db.ts";
 import { PICTURE_DIR, pictureInventory, pictureName, pictureOwners, plainSchemaVersion, revivePicture } from "./artifact-pictures.ts";
 import { acquireHomeOwner, HomeOwnershipError, normalizeHome, withHomeOwner } from "./home-owner.ts";
@@ -475,14 +476,16 @@ function* verifySteps(directory: string): Steps<BackupSnapshot> {
     const pictures = pictureInventory(db), packed = new Map([...manifest.artifactPictures ?? [], ...manifest.missingArtifactPictures ?? []].map((entry) => [entry.sha256, entry.size]));
     if (pictures.length !== packed.size || pictures.some((picture) => packed.get(picture.sha256) !== picture.size)) throw new Error("Backup artifact picture inventory mismatch");
     const refsSchema = z.array(z.object({ id: z.string(), path: z.string() }));
-    for (const [table, column] of [["messages", "attachments"], ["files", "attachments"], ["decisions", "images"]]) {
-      let checked = 0;
-      for (const row of db.query<{ value: string }, []>(`SELECT ${column} AS value FROM ${table}`).all()) {
-        const refs = refsSchema.parse(JSON.parse(row.value));
-        if (refs.some((ref) => !entries.has(ref.id))) throw new Error("Backup record references a missing attachment");
+    for (const item of attachmentColumns(db).filter(({ shape }) => shape === "objects" || shape === "nested")) {
+      let checked = 0, missing = 0;
+      for (const row of db.query<{ value: string }, []>(`SELECT ${item.column} AS value FROM ${item.table}${item.since ? ` WHERE ${item.column} IS NOT NULL` : ""}`).all()) {
+        // 나중에 생긴 칸(결재 답의 첨부)은 0.4.0 부터 본다. 이미 있는 백업을 못 쓰게 만들지 않도록 경고만 남긴다.
+        if (item.since) missing += attachmentRefs(item.shape, row.value).filter((ref) => !entries.has(ref.id)).length;
+        else if (refsSchema.parse(JSON.parse(row.value)).some((ref) => !entries.has(ref.id))) throw new Error("Backup record references a missing attachment");
         // 11-22: 이 확인이 한 덩어리로 서버를 40 ms 붙잡았다(행 수에 비례). 몇백 행마다 양보한다.
         if (++checked % 500 === 0) yield;
       }
+      warnAttachmentMismatch("backup", item, missing);
     }
   } finally { db.close(); }
   return { directory, manifest };

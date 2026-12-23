@@ -4,6 +4,7 @@ import { Bus } from "../server/bus.ts";
 import { openDb } from "../server/db.ts";
 import { Store } from "../server/store.ts";
 import { DISK_CRITICAL_BYTES, DISK_LOW_BYTES, DISK_RECOVERED_BYTES, SystemWatch, type EngineFault } from "../server/system-watch.ts";
+import { WORKTREE_MIN_FREE_BYTES } from "../server/worktrees.ts";
 
 const closers: (() => void)[] = [];
 afterEach(() => { for (const close of closers.splice(0)) close(); });
@@ -49,6 +50,28 @@ describe("SystemWatch", () => {
     f.watch.tick();
     expect(f.todos().filter(t => !t.done)).toEqual([]);
     expect(f.todos().find(t => t.id === urgent[0]!.id)).toMatchObject({ done: true, outcome: "done" });
+  });
+
+  test("경계: 20GB 부터는 조용하고, 그 아래면 알리고, 25GB 가 되면 닫고, 3GB 아래면 급하다. 작업본은 지금처럼 15GB 까지 만든다", () => {
+    const GiB = 1024 ** 3, f = fixture();
+    const open = () => f.todos().filter(t => !t.done).map(t => t.title.includes("곧 팀장들이 멈출 수 있습니다") ? "critical" : "low");
+    const at = (free: number) => { f.free = free; f.watch.tick(); return open(); };
+    expect(at(20 * GiB)).toEqual([]);
+    expect(at(20 * GiB - 1)).toEqual(["low"]);
+    expect(f.todos()[0]!.detail).toContain("25GB");
+    expect(at(25 * GiB - 1)).toEqual(["low"]);
+    expect(at(25 * GiB)).toEqual([]);
+    expect(at(3 * GiB)).toEqual(["low"]);
+    expect(at(3 * GiB - 1)).toEqual(["critical"]);
+    expect(WORKTREE_MIN_FREE_BYTES).toBe(15 * GiB);
+  });
+
+  test("작업본 치우기는 알림보다 늦게, 예전 값(10GB·3GB 아래로 내려갈 때마다 한 번, 15GB 로 돌아오면 다시)에서 한다", () => {
+    const GiB = 1024 ** 3, f = fixture();
+    let free = 0, cleaned = 0;
+    const make = () => new SystemWatch({ store: f.store, home: "/fake", disk: () => ({ freeBytes: free, totalBytes: 500 * GiB }), engineFault: () => null, notify: () => {}, intervalMs: 0, onDiskLow: () => { cleaned++; } });
+    const at = (gib: number) => { free = gib * GiB; const before = cleaned; make().tick(); make().tick(); return cleaned - before; };
+    expect([19, 10, 9.9, 9, 14.9, 9, 2.9, 5, 15, 9, 30, 2.9].map(at)).toEqual([0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1]);
   });
 
   test("대표가 할 일을 닫았으면 나아지기 전에는 같은 수준으로 다시 열지 않는다", () => {

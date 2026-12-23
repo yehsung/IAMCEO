@@ -52,7 +52,8 @@ struct DecisionItemsPanel: View {
         let picks = live.picks(decision, drafts)
         VStack(alignment: .leading, spacing: 12) {
             // 목록이 길어도 처음에 보이게 위에 둔다.
-            if !picks.open.isEmpty {
+            // 추천으로 채울 항목이 하나도 남지 않은 카드(되돌리기 어려운 것만 남음)에는 두지 않는다.
+            if picks.offersRecommendations {
                 let all = Button("추천대로 모두 고르기") { edit { $0.takeRecommendations() } }
                     .disabled(store.isArchive || !picks.canTakeRecommendations)
                 if isMac { all.ceSecondaryButton().controlSize(.small) } else { all.buttonStyle(DecisionPillStyle(filled: false)) }
@@ -146,6 +147,8 @@ struct DecisionItemsPanel: View {
         } else {
             Button { live.noting.insert(item.id); live.focusNext = item.id } label: { Label("메모 남기기", systemImage: "square.and.pencil") }
                 .ceGhostButton().controlSize(.small)
+                // 폰: 단추 안쪽 여백(16)만큼 당겨 글이 위 줄과 같은 자리에서 시작하게 한다.
+                .padding(.leading, isMac ? 0 : -16)
                 .disabled(store.isArchive)
                 .accessibilityLabel("\(item.title) 메모")
         }
@@ -205,7 +208,8 @@ struct DecisionItemsSendBar: View {
                 if let error = session.error { ErrorLine(text: error) }
             }
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: edge, vertical: .center))
-            // 시트의 아래 줄은 앞에 빈칸(Spacer)이 있어, 그대로 두면 폭을 반씩 나눈다.
+            // 시트의 아래 줄은 앞에 빈칸(Spacer)과 간격 8이 있어, 그대로 두면 폭을 반씩 나누고 왼쪽이 본문과 어긋난다.
+            .padding(.leading, pinned && !isMac ? -8 : 0)
             .layoutPriority(1)
             .layoutProbe("decision.items.footer")
         }

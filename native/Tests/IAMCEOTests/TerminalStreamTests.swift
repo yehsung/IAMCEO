@@ -237,7 +237,7 @@ final class TerminalStreamTests: XCTestCase {
                 XCTAssertEqual(control.cols, Int(viewport.width / 6)); XCTAssertEqual(control.rows, Int(viewport.height / 12))
             }
         }
-        XCTAssertEqual(TerminalPlatform.iPhone.observeHint, "읽기 전용 · 클릭하거나 입력하면 입력을 시작합니다")
+        XCTAssertEqual(TerminalPlatform.iPhone.observeHint, "보기만 하는 중 · 끌어서 지난 내용을 봅니다")
         XCTAssertEqual(TerminalPlatform.mac.observeHint, "읽기 전용 · 클릭하거나 입력하면 입력을 시작합니다")
     }
     func testPlatformSizePolicyIsSentInRequest() async throws {

@@ -140,6 +140,8 @@ struct DecisionItemPicks: Equatable {
     /// 되돌릴 수 없는 항목과 추천에 메모가 필요한 항목은 두고, 아직 손대지 않은 항목만 추천으로 채운다.
     private var recommendable: [DecisionItem] { open.filter { $0.takesRecommendation && picks[$0.id] == nil } }
     var canTakeRecommendations: Bool { !recommendable.isEmpty }
+    /// 아직 답하지 않은 항목 가운데 추천으로 채울 수 있는 것이 있다(이미 골랐어도).
+    var offersRecommendations: Bool { open.contains(where: \.takesRecommendation) }
     mutating func takeRecommendations() {
         for item in recommendable { picks[item.id] = DecisionItemPick(choice: item.rec) }
     }

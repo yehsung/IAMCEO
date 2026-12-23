@@ -16,7 +16,10 @@ enum TerminalPlatform: Sendable {
     var controlSizePolicy: TerminalSizePolicy { .fit }
     var openingMode: TerminalStreamMode { .observe }
     var buffersStartingInput: Bool { true }
-    var observeHint: String { String(localized: "읽기 전용 · 클릭하거나 입력하면 입력을 시작합니다") }
+    var observeHint: String {
+        self == .iPhone ? String(localized: "보기만 하는 중 · 끌어서 지난 내용을 봅니다")
+            : String(localized: "읽기 전용 · 클릭하거나 입력하면 입력을 시작합니다")
+    }
     func usesCoreGrid(mode: TerminalStreamMode) -> Bool { mode == .observe || controlSizePolicy == .core }
     func acceptsKeyboard(mode: TerminalStreamMode) -> Bool { mode == .control }
 }

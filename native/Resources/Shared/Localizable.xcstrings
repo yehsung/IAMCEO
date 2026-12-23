@@ -33654,6 +33654,17 @@
         }
       }
     },
+    "보기만 하는 중 · 끌어서 지난 내용을 봅니다" : {
+      "comment" : "0.3.5 iPhone 터미널: 보기만 할 때의 상태 줄",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View only · drag to see earlier output"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

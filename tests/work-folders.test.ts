@@ -286,7 +286,7 @@ describe("작업 폴더 정리", () => {
       diskDetailExtra: () => [work.biggest()].filter(line => line !== null) });
     watch.tick();
     const detail = f.store.listTodos(f.hq.id)[0]!.detail!;
-    expect(detail.split("\n").at(-1)).toMatch(/^많이 차지하는 폴더\(.+에 잰 크기\): 예시 \/ g 6\.0GB · 예시 \/ e 5\.0GB · 예시 \/ d 4\.0GB · 예시 \/ c 3\.0GB · 예시 \/ b 2\.0GB$/);
+    expect(detail.split("\n").at(-1)).toMatch(/^용량을 많이 차지하는 폴더\(.+ 기준\): 예시 \/ g 6\.0GB · 예시 \/ e 5\.0GB · 예시 \/ d 4\.0GB · 예시 \/ c 3\.0GB · 예시 \/ b 2\.0GB$/);
   });
 
   test("작업 스레드에서 잰 값이 바로 잰 값과 같다. 백업은 첨부와 복제한 DB 를 세지 않는다", async () => {

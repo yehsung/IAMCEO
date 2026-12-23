@@ -22184,6 +22184,12 @@
     "보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 끌어서 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다." : {
       "comment" : "0.3.5 iPhone 터미널",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 스크롤해 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33021,6 +33027,12 @@
     "보내신 글과 비교" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보내신 메시지와 비교"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33054,6 +33066,12 @@
     "보내신 글에 없던 문장이에요" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보내신 메시지에 없던 문장이에요"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33087,6 +33105,12 @@
     "첨부한 그림 %lld" : {
       "comment" : "0.3.5 요청 항목(서버가 지은 이름과 까닭)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첨부한 이미지 %lld"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33153,6 +33177,12 @@
     "%lld가지 중 %lld 끝" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld가지 중 %lld가지 완료"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33164,6 +33194,12 @@
     "%@ 가지 중 %@ 가지 끝" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 가지 중 %@ 가지 완료"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33175,6 +33211,12 @@
     "%@ 가지 중 끝난 것 없음" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 가지 중 완료된 것 없음"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33186,6 +33228,12 @@
     "보내신 글과 한 곳 달라요" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보내신 메시지와 한 곳 달라요"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33197,6 +33245,12 @@
     "보내신 글과 %@ 곳 달라요" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보내신 메시지와 %@ 곳 달라요"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33274,6 +33328,12 @@
     "장표는 글자를 못 견줬어요" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "장표는 텍스트를 비교하지 못했어요"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33285,6 +33345,12 @@
     "글자를 못 견줬어요" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트를 비교하지 못했어요"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33296,6 +33362,12 @@
     "시키신 일의 목록 보기" : {
       "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시키신 일 목록 보기"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33646,6 +33718,12 @@
     "답변 결과를 확인하지 못했습니다. 고른 것은 남겼습니다." : {
       "comment" : "0.3.5 목록 결재",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답변 결과를 확인하지 못했습니다. 고른 항목은 그대로 두었습니다."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -33657,6 +33735,12 @@
     "보기만 하는 중 · 끌어서 지난 내용을 봅니다" : {
       "comment" : "0.3.5 iPhone 터미널: 보기만 할 때의 상태 줄",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보기만 하는 중 · 스크롤해 지난 내용을 봅니다"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -35156,7 +35240,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{hours}시간 넘게 쉬어 잠재웠습니다. 일을 맡기면 이어서 엽니다"
+            "value" : "{hours}시간 넘게 쉬어 잠재웠습니다. 일을 맡기면 대화를 이어서 엽니다"
           }
         }
       }
@@ -35581,7 +35665,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "기다리던 지난 알림 {count}건을 싣지 않고 정리했습니다"
+            "value" : "대기 중이던 지난 알림 {count}건을 반영하지 않고 정리했습니다"
           }
         }
       }
@@ -37009,7 +37093,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**작업 폴더 {count}개, 약 {size}**\n팀장이 시험하고 빌드하면서 만든 폴더입니다. 모두 14일 넘게 바뀌지 않았습니다. 앱 보관본(xcarchive·ipa·dSYM)이나 커밋·푸시하지 않은 작업이 있는 폴더는 뺐습니다.\n{list}"
+            "value" : "**작업 폴더 {count}개, 약 {size}**\n팀장이 테스트하고 빌드하면서 만든 폴더입니다. 모두 14일 넘게 바뀌지 않았습니다. 앱 보관본(xcarchive·ipa·dSYM)이나 커밋·푸시하지 않은 작업이 있는 폴더는 뺐습니다.\n{list}"
           }
         }
       }
@@ -37043,7 +37127,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "**서브에이전트 기록 {count}개, 약 {size}**\n서브에이전트가 일한 과정을 적은 파일로, 30일 넘게 바뀌지 않은 것만 골랐습니다. 팀장과 나눈 대화와 결과물은 그대로 남습니다. 옮기면 그때 멈춘 워크플로를 이어서 돌릴 수 없습니다."
+            "value" : "**서브에이전트 기록 {count}개, 약 {size}**\n서브에이전트가 일한 과정을 적은 파일로, 30일 넘게 바뀌지 않은 것만 골랐습니다. 팀장과 나눈 대화와 결과물은 그대로 남습니다. 옮기면 중단된 워크플로를 이어서 실행할 수 없습니다."
           }
         }
       }
@@ -37247,7 +37331,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "서브에이전트 기록 {files}개(약 {size})는 휴지통에 넣지 못했습니다. {path} 폴더에 모아 두었고, 하루에 한 번 다시 넣어 봅니다. 그때까지는 휴지통을 비워도 이만큼은 늘어나지 않습니다"
+            "value" : "서브에이전트 기록 {files}개(약 {size})는 휴지통에 넣지 못했습니다. {path} 폴더에 모아 두었고, 하루에 한 번 다시 시도합니다. 그때까지는 휴지통을 비워도 이만큼의 저장 공간은 늘어나지 않습니다"
           }
         }
       }
@@ -39559,7 +39643,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "많이 차지하는 폴더({at}에 잰 크기): {list}"
+            "value" : "용량을 많이 차지하는 폴더({at} 기준): {list}"
           }
         }
       }

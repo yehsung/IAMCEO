@@ -327,6 +327,6 @@ describe("실제 Orchestrator MCP receipt", () => {
     expect((await read()).text).toContain("새 일");
     for (const name of ["board", "roster"]) expect((await f.orch.handleAgentOperation(lead, name, {}, { operationId: crypto.randomUUID() })).isError).toBeFalsy();
     expect(receipts()).toBe(2);
-    await expect(f.orch.handleAgentOperation(lead, "board", {}, { operationId: "콜론:안 됨" })).rejects.toMatchObject({ code: "invalid_operation_id" });
+    expect(await rejection(f.orch.handleAgentOperation(lead, "board", {}, { operationId: "콜론:안 됨" }))).toMatchObject({ code: "invalid_operation_id" });
   });
 });

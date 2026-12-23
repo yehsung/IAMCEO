@@ -876,6 +876,8 @@ describe("비서 모드 PM 의 반영(W11 검사 5, §12-1)", () => {
       await Bun.sleep(5);
       const assigned = await t.call(pm(), "team_assign", { member: "pay", text, request_id: made.id });
       await endTurn(t, member);
+      // 턴 끝 점검(W9)은 뒤에서 git 을 돌려 앞섬을 적는다. 끝나기를 기다리지 않으면 바쁜 기기에서 시험이 이어서 적은 값을 덮는다.
+      await until(() => !(t.orch as unknown as { worktreeTurnEnding: Map<string, number> }).worktreeTurnEnding.has(member.id), "턴 끝 점검");
       return { said, request: made, assigned };
     };
     const owner = async (text: string) => { const m = await t.orch.sendUserMessage(t.project.id, { text }); await Bun.sleep(5); return m; };

@@ -308,4 +308,25 @@ describe("실제 Orchestrator MCP receipt", () => {
     expect(await orch.handleAgentOperation(member, "post", args, { operationId: unknownId })).toMatchObject({ text: "crash: unknown", isError: true });
     expect(f.store.listMessages(f.project.id)).toHaveLength(2);
   });
+
+  test("보기만 하는 도구는 영수증을 남기지 않고, 겹쳐 온 같은 부름은 한 번만 돈다. 쓰는 도구는 두 줄 그대로다", async () => {
+    const f = fixture();
+    const lead = f.store.createMember({ projectId: f.project.id, handle: "lead", name: "총괄", kind: "conductor", origin: "manual" });
+    const receipts = () => f.store.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM agent_operation_receipts").get()!.n;
+    let reads = 0;
+    const listWork = f.store.listWork.bind(f.store);
+    f.store.listWork = (...args) => { reads++; return listWork(...args); };
+    const context = { operationId: crypto.randomUUID() };
+    const read = () => f.orch.handleAgentOperation(lead, "work_list", {}, context);
+    const [first, second] = await Promise.all([read(), read()]);
+    expect(reads).toBe(1);
+    expect(second).toEqual(first!);
+    // 끝난 뒤 다시 부르면 그때의 값을 새로 읽는다.
+    await f.orch.handleAgentOperation(lead, "work_set", { sec: "doing", title: "새 일" }, { operationId: crypto.randomUUID() });
+    expect(receipts()).toBe(2);
+    expect((await read()).text).toContain("새 일");
+    for (const name of ["board", "roster"]) expect((await f.orch.handleAgentOperation(lead, name, {}, { operationId: crypto.randomUUID() })).isError).toBeFalsy();
+    expect(receipts()).toBe(2);
+    await expect(f.orch.handleAgentOperation(lead, "board", {}, { operationId: "콜론:안 됨" })).rejects.toMatchObject({ code: "invalid_operation_id" });
+  });
 });

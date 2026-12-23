@@ -113,7 +113,7 @@ export class StorageMaintenance {
   }
 
   /**
-   * E4: 끝난 지 오래된 안쪽 기록(보낸 글 사본 30일, 실행 기록·영수증 90일)을 정리한다.
+   * E4: 끝난 지 오래된 안쪽 기록(보낸 글 사본 30일, 실행 기록·영수증 90일, 팀장 도구의 영수증 14일)을 정리한다.
    * 정리 대상과 남기는 것의 정의는 Store.pruneInternalRecords 에 있다. 실패해도 파일 정리는 이어 간다.
    */
   pruneRecords(now = Date.now()): RecordPruneResult | null {

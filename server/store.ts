@@ -6076,13 +6076,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    *   직원 상태가 읽는 세대별 마지막 행, 전달 대기 판정이 읽는 직원별 마지막 시작 실행, 사용 한도 판정이 읽는 세대별 마지막 입력 실행,
    *   결과 보고 누락 안내가 걸린 실행, 표에서 rowid 가 가장 큰 행(다음 rowid 가 줄어들지 않게).
    * - 자동 검사 기록(check_runs, 0.3.5): 적은 지 recordMs 가 지난 것.
-   * - 영수증: 끝난 operation_receipts, agent_operation_receipts, delivery_recovery_operations 중 recordMs 가 지난 것.
+   * - 영수증: 끝난 operation_receipts, delivery_recovery_operations 중 recordMs 가 지난 것. 팀장 도구의 영수증(agent_operation_receipts)은
+   *   같은 부름의 재시도를 가리는 데만 쓰므로 agentReceiptMs 만 둔다.
    * 한 번에 batch 행씩 짧은 트랜잭션으로 하고, budgetMs 를 넘기면 남은 것은 다음 정리로 미룬다(complete=false).
    */
-  pruneInternalRecords(options: { now?: number; wireTextMs?: number; recordMs?: number; batch?: number; budgetMs?: number; clock?: () => number } = {}): RecordPruneResult {
+  pruneInternalRecords(options: { now?: number; wireTextMs?: number; recordMs?: number; agentReceiptMs?: number; batch?: number; budgetMs?: number; clock?: () => number } = {}): RecordPruneResult {
     const now = options.now ?? Date.now();
-    const wireTextMs = options.wireTextMs ?? 30 * 86_400_000, recordMs = options.recordMs ?? 90 * 86_400_000;
-    if (!Number.isFinite(now) || now < 0 || !(wireTextMs > 0) || !(recordMs > 0)) throw new Error("Invalid retention time");
+    const wireTextMs = options.wireTextMs ?? 30 * 86_400_000, recordMs = options.recordMs ?? 90 * 86_400_000, agentReceiptMs = options.agentReceiptMs ?? 14 * 86_400_000;
+    if (!Number.isFinite(now) || now < 0 || !(wireTextMs > 0) || !(recordMs > 0) || !(agentReceiptMs > 0)) throw new Error("Invalid retention time");
     const wireCutoff = new Date(now - wireTextMs).toISOString(), recordCutoff = new Date(now - recordMs).toISOString();
     const batch = Math.max(1, Math.floor(options.batch ?? 500));
     const clock = options.clock ?? (() => performance.now());
@@ -6129,7 +6130,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       ["receipts", `DELETE FROM operation_receipts WHERE rowid IN (
         SELECT rowid FROM operation_receipts WHERE status != 'pending' AND updated_at < ? ORDER BY updated_at LIMIT ?)`, [recordCutoff]],
       ["agentReceipts", `DELETE FROM agent_operation_receipts WHERE rowid IN (
-        SELECT rowid FROM agent_operation_receipts WHERE created_at < ? ORDER BY created_at LIMIT ?)`, [recordCutoff]],
+        SELECT rowid FROM agent_operation_receipts WHERE created_at < ? ORDER BY created_at LIMIT ?)`, [new Date(now - agentReceiptMs).toISOString()]],
       ["recoveryOperations", `DELETE FROM delivery_recovery_operations WHERE rowid IN (
         SELECT rowid FROM delivery_recovery_operations WHERE created_at < ? ORDER BY created_at LIMIT ?)`, [recordCutoff]],
       // 0.3.0(S5): 비서에게 보낸 소식 창(항목은 CASCADE). 열린 창은 두지 않는다(모드를 다시 켜면 나간다). 표가 없는 DB 는 건너뛴다(아래).

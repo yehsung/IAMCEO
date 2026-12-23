@@ -1,11 +1,9 @@
 // MCP stdio 서버. 세션 안에서 돌며 도구 목록·호출을 IAMCEO 서버로 중계한다.
 // stdout 은 MCP 프로토콜 전용이다. 로그는 stderr 로만.
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+// 세션마다 하나씩 오래 떠 있으므로 가볍게 둔다: 값을 불러오는 것은 package.json 과 mcp-stdio.ts 뿐이다(서버 코드·MCP SDK·zod 를 불러오지 않는다).
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { CallToolRequestSchema, ListToolsRequestSchema, type ServerNotification } from "@modelcontextprotocol/sdk/types.js";
-import { VERSION } from "../server/config.ts";
+import pkg from "../package.json" with { type: "json" };
+import { serveStdio, type RequestContext } from "./mcp-stdio.ts";
 import type { AgentToolDef, AgentToolResult, AskWaitResult } from "../server/orchestrator-api.ts";
 
 const ASK_POLL_MS = 50_000;
@@ -17,6 +15,7 @@ const DEFAULT_PROGRESS_MS = 60_000;
 const DEFAULT_CONNECT_RETRY_MS = 45_000;
 // 도구 목록은 세션이 뜰 때 한 번 묻는다. CLI 의 MCP 시작 한도 안에 끝나야 한다.
 const LIST_RETRY_MS = 20_000;
+const UUID = /^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
 
 /** 전송/응답 유실. 재요청은 같은 operationId 또는 읽기 요청에서만 허용한다. */
 class BridgeError extends Error {
@@ -114,32 +113,26 @@ export async function runBridge(env: NodeJS.ProcessEnv = process.env): Promise<v
     }
   }
 
-  const server = new Server({ name: "iamceo", version: VERSION }, { capabilities: { tools: {} } });
-
-  server.setRequestHandler(ListToolsRequestSchema, async (_request, extra) => {
+  async function listTools(extra: RequestContext) {
     const tools = await callWithRetry<AgentToolDef[]>("/agent/tools", undefined, extra.signal, Math.min(retryMs, LIST_RETRY_MS));
     return { tools: tools.map((t) => ({ ...t, inputSchema: {
       ...t.inputSchema, type: "object" as const,
       properties: { ...t.inputSchema.properties as Record<string, unknown>, operation_id: { type: "string", format: "uuid", description: "응답 유실 재요청 때만 이전 operation ID를 넣는다. 새 호출은 생략한다. 같은 ID의 다른 인자는 거부된다." } },
     } })) };
-  });
+  }
 
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const { operation_id, ...args } = request.params.arguments ?? {};
-    if (operation_id !== undefined && !z.uuid().safeParse(operation_id).success) return toolError("operation_id는 UUID여야 합니다");
+  async function callTool(name: string, given: Record<string, unknown>, extra: RequestContext) {
+    const { operation_id, ...args } = given;
+    if (operation_id !== undefined && !(typeof operation_id === "string" && UUID.test(operation_id))) return toolError("operation_id는 UUID여야 합니다");
     // MCP request ID/본문 해시는 새 호출의 신원이 아니다. 전송 전에 생성하고 재요청에만 재사용한다.
-    const operationId = operation_id === undefined ? randomUUID() : operation_id as string;
-    const progressToken = extra._meta?.progressToken;
+    const operationId = operation_id === undefined ? randomUUID() : operation_id;
     let progress = 0;
     const heartbeat =
-      progressToken === undefined
+      extra.progressToken === undefined
         ? null
-        : setInterval(() => {
-            const notification: ServerNotification = { method: "notifications/progress", params: { progressToken, progress: ++progress, message: "기다리는 중" } };
-            void extra.sendNotification(notification).catch((e) => console.error("progress 전송 실패:", e));
-          }, progressMs);
+        : setInterval(() => extra.progress(++progress, "기다리는 중"), progressMs);
     try {
-      const body = { operationId, name: request.params.name, args: request.params.name === "wait" ? { ...args, batch: true } : args };
+      const body = { operationId, name, args: name === "wait" ? { ...args, batch: true } : args };
       const result = await callWithRetry<AgentToolResult>("/agent/tool", body, extra.signal, retryMs);
       const text = result.wait ? await waitForAnswer(result.wait.decisionId, extra.signal) : result.text;
       return { content: [{ type: "text" as const, text }], ...(result.isError ? { isError: true } : {}) };
@@ -150,12 +143,12 @@ export async function runBridge(env: NodeJS.ProcessEnv = process.env): Promise<v
     } finally {
       if (heartbeat) clearInterval(heartbeat);
     }
-  });
+  }
 
   // 세션이 끝나면 stdin 이 닫힌다. 롱폴이 걸려 있어도 고아로 남지 않는다.
   process.stdin.on("end", () => process.exit(0));
   process.stdin.on("close", () => process.exit(0));
-  await server.connect(new StdioServerTransport());
+  serveStdio({ name: "iamceo", version: pkg.version }, { listTools, callTool });
 }
 
 if (import.meta.main) await runBridge();

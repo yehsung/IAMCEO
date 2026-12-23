@@ -29,19 +29,17 @@
     "build:check": "bash scripts/check.sh build",
     "release:mac": "bun scripts/release-mac.ts",
     "typecheck": "tsc --noEmit",
-    "build": "bun build bin/iamceo.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/iamceo",
+    "build": "bun build bin/iamceo.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --splitting --outfile dist/iamceo",
     "build:release": "bun scripts/build-release.ts",
     "setup:core": "bun scripts/setup-core.ts",
     "native:build": "swift build --package-path native",
     "native:test": "swift test --package-path native",
     "build:native": "bun scripts/build-native.ts"
   },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "zod": "^4.6.7"
-  },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/bun": "latest",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "zod": "^4.6.7"
   }
 }

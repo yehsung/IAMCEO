@@ -1,6 +1,9 @@
 import Foundation
 import XCTest
 @testable import IAMCEO
+#if os(iOS)
+import AVFoundation
+#endif
 #if os(macOS)
 import AppKit
 import AVKit
@@ -64,6 +67,28 @@ final class VideoPlaybackSourceTests: XCTestCase {
     }
     #endif
 }
+
+#if os(iOS)
+/// 무음 모드에서도 자료의 영상과 음악에서 소리가 나야 한다. 시뮬레이터에는 무음 스위치가 없어, 소리를 정하는 값(방식)을 본다.
+@MainActor
+final class MediaSoundTests: XCTestCase {
+    func testLaunchedAppPlaysMediaEvenWhenSilenced() async throws {
+        // 시험 앱이 켜지며 스스로 정한 값이다. 여기서 부르지 않는다: 켤 때 정하는 줄이 빠지면 이 시험이 떨어져야 한다.
+        for _ in 0..<50 where AVAudioSession.sharedInstance().category != .playback { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(AVAudioSession.sharedInstance().category, .playback)
+        XCTAssertFalse(AVAudioSession.sharedInstance().categoryOptions.contains(.mixWithOthers))
+    }
+
+    func testClosingAPlayerThatNeverPlayedOnlyPausesIt() {
+        let player = AVPlayer(url: URL(fileURLWithPath: "/private/tmp/iamceo-missing-\(UUID()).m4a"))
+        MediaSound.track(player)
+        MediaSound.finish(player)
+        MediaSound.finish(nil)
+        XCTAssertEqual(player.rate, 0)
+        XCTAssertEqual(AVAudioSession.sharedInstance().category, .playback)
+    }
+}
+#endif
 
 #if os(macOS)
 @MainActor

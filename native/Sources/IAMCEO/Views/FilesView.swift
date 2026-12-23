@@ -2667,7 +2667,8 @@ private struct MediaBlock: View {
             if abs(width - value) > 0.5 { width = value }
         }
         .task(id: attachment.id) { await prepare() }
-        .onDisappear { player?.pause(); audio?.stop() }
+        .onDisappear { MediaSound.finish(player); audio?.stop() }
+        .onAppear { if let player { MediaSound.track(player) }; if let audio { MediaSound.track(audio.player) } }
         .modifier(AttachmentActions(attachment: attachment))
     }
 
@@ -2688,7 +2689,7 @@ private struct MediaBlock: View {
                 let rect = CGRect(origin: .zero, size: loaded.0).applying(loaded.1)
                 if rect.width != 0, rect.height != 0 { aspect = abs(rect.width / rect.height) }
             }
-            if player == nil { player = AVPlayer(url: url) }
+            if player == nil { let made = AVPlayer(url: url); MediaSound.track(made); player = made }
         } else if audio == nil {
             audio = AudioModel(url: url)
         }
@@ -2705,6 +2706,7 @@ private struct MediaBlock: View {
 
     init(url: URL) {
         player = AVPlayer(url: url)
+        MediaSound.track(player)
         // Also fires when playback starts, stops or jumps, so `playing` follows the end of the track.
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
@@ -2736,7 +2738,7 @@ private struct MediaBlock: View {
     }
 
     func stop() {
-        player.pause()
+        MediaSound.finish(player)
         playing = false
     }
 }

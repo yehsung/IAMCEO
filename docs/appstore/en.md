@@ -77,6 +77,7 @@ What's New in 0.3.5 (up to 4,000 characters). The previous store version was 0.3
 
 ```text
 • Decide several things on one card. Pick an answer and add a note for each item, then send them together. Items you leave out stay on the card. Requires Mac server 0.3.5 or later.
+• Videos and music in Files now play with sound, even in silent mode.
 • Scroll back through earlier output in the terminal. While you look back, new output doesn't move the screen, and a Bottom button takes you back.
 • Fixed the terminal sliding sideways and redrawing whenever the keyboard opened or closed.
 • Watching a project uses far less data, because only the parts that changed are downloaded. Requires Mac server 0.3.5 or later.

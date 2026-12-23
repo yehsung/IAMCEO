@@ -104,6 +104,7 @@ private struct PresentationReply: @unchecked Sendable {
 final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        MediaSound.prepare()
         // 0.3.4: 서버가 push 로 실시간 표시를 열면 시스템이 앱을 뒤에서 깨운다. 그때도 새 토큰을 올린다.
         GlanceService.shared?.launched()
         return true

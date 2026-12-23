@@ -31,6 +31,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **저장 공간이 모자랄 때 무엇이 차지하는지 보입니다.** 알림에 가장 큰 폴더 다섯 개의 이름과 크기가 함께 나옵니다.
 - **iPhone에서 앱을 볼 때 데이터를 훨씬 덜 씁니다.** 팀원 상태가 바뀔 때마다 프로젝트 전체를 다시 받던 것을, 바뀐 부분만 받게 했습니다. 큰 프로젝트에서 한 번에 받는 양이 약 0.35MB에서 0.02MB로 줄었습니다. 앱과 Mac 서버가 모두 이 버전이어야 합니다.
 - **iPhone에서 상태 막대를 탭해 대화 맨 위로 가면 그 자리에 머뭅니다.** 맨 아래로 다시 끌려 내려오던 문제를 고쳤습니다. VoiceOver로 스크롤할 때도 같습니다. 상태 막대 탭 이동은 iOS 17.4 이상에서 동작합니다.
+- **iPhone 자료함에서 영상과 음악을 틀면 무음 모드에서도 소리가 납니다.** 파일로 내려받아야만 소리가 나던 문제를 고쳤습니다. 재생을 마치고 닫으면 듣던 음악이 다시 이어집니다.
 - **iPhone 터미널에서 스크롤해 지난 내용을 봅니다.** 위를 보는 동안에는 새 출력이 와도 보던 위치를 유지하고, '맨 아래로' 버튼이 나옵니다. 전체 화면으로 실행되는 Claude Code는 입력을 시작한 뒤에 지난 내용을 볼 수 있으며, 보기만 할 때 위로 더 스크롤하면 그 방법을 알려 줍니다.
 - **iPhone 터미널 화면이 흔들리지 않습니다.** 새 출력이 올 때마다 화면이 좌우로 밀리던 문제와, 키보드가 오르내릴 때마다 터미널 전체를 다시 그리던 문제를 고쳤습니다.
 - **터미널을 보기만 했는데 팀원의 화면 크기가 바뀌던 문제를 고쳤습니다.** Mac을 다시 켜는 등 실행 엔진이 새로 시작된 뒤부터 적용됩니다.
@@ -354,6 +355,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **When storage runs low, you see what is using it.** The notice names the five largest folders and their sizes.
 - **The iPhone app uses far less data while you watch a project.** Whenever a teammate's status changed, the app downloaded the whole project again; now it downloads only the parts that changed. On a large project one update went from about 0.35 MB to 0.02 MB. Both the app and the Mac server need this version.
 - **Tapping the iPhone status bar to jump to the top of a chat now stays there.** The chat no longer pulls you back to the bottom. The same goes for scrolling with VoiceOver. The status bar fix needs iOS 17.4 or later.
+- **Videos and music in Files play with sound on iPhone, even in silent mode.** Before, you had to download the file to hear it. When you close the player, the music you were listening to picks up again.
 - **Drag to see earlier output in the iPhone terminal.** While you look back, new output no longer moves the screen, and a Bottom button appears. Claude Code in full-screen mode can be scrolled back after you start input; if you pull past the top while only watching, the app tells you how.
 - **The iPhone terminal no longer jumps around.** It used to slide sideways with every new output and redraw the whole terminal whenever the keyboard opened or closed.
 - **Just watching a terminal no longer changes its size for the staff member.** This takes effect once the runtime engine starts again, for example after restarting the Mac.

@@ -126,7 +126,8 @@ describe("다른 계정으로 로그인한 뒤", () => {
     await t.waitFor("쉬는 팀장 다시 열림", () => t.runs(idle.id).length === idleRuns + 1);
     expect(t.runs(idle.id).at(-1)!.resumeFlag).toBe(idle.sessionId);
     await t.waitFor("활동 줄", () => activityCodes(t, idle.id).includes("activity.account_reopen"));
-    expect(t.store.getAppliedConfig(idle.id)?.account).toBe(1);
+    // 활동 줄은 새 터미널을 띄우기 전에, 적용한 계정 세대는 다 띄운 뒤에 적힌다(Orchestrator.applyStarted).
+    await t.waitFor("적용한 계정 세대", () => t.store.getAppliedConfig(idle.id)?.account === 1);
     // 일하는 팀장은 그 턴을 끊지 않는다.
     await Bun.sleep(QUIET_MS);
     expect(t.runs(busy.id)).toHaveLength(busyRuns);

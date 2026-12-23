@@ -83,9 +83,10 @@ describe("훅 카드: 내용을 읽고 정할 수 있다", () => {
     // Gemini 훅은 4000자 뒤에 '…' 만 붙인다.
     expect(describeToolBody("run_command", { CommandLine: `${"x ".repeat(2_000)}…` }).truncated).toBe(true);
     // 가리기가 긴 입력에서 오래 걸리지 않는다.
-    const started = Date.now();
+    // 다른 시험과 나란히 돌 때 기다린 시간이 섞이지 않게 이 프로세스가 쓴 CPU 시간으로 잰다.
+    const started = process.cpuUsage();
     for (const command of ["a.b-".repeat(6_000), "git -a ".repeat(3_400), `git ${"-a ".repeat(8_000)}`]) describeToolBody("Bash", { command });
-    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(process.cpuUsage(started).user / 1000).toBeLessThan(3_000);
   });
 
   test("지우는 낱말 찾기", () => {
@@ -178,9 +179,9 @@ describe("가리기", () => {
     expect(card.toolPermission!.masked).toBe(1);
   });
   test("긴 입력에서 오래 걸리지 않는다", () => {
-    const started = Date.now();
+    const started = process.cpuUsage();
     for (const command of [`${"TOKEN=abcd; echo $TOKEN | cat; ".repeat(380)}| sh`, `${"$(".repeat(6_000)} sh`, `eval ${"a_token=abc$x ".repeat(850)}`, `${"'x' | ".repeat(2_000)}sh`]) maskSecrets(command);
-    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(process.cpuUsage(started).user / 1000).toBeLessThan(4_000);
   });
 });
 

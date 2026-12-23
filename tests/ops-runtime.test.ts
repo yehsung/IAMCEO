@@ -288,7 +288,8 @@ describe("operations runtime", () => {
     const started = Date.now();
     // 명령줄 문구는 실행 환경의 언어를 따른다(server/cli-text.ts).
     await expect(shutdownWithinBudget(() => pending, 30)).rejects.toThrow(/종료 예산|15-second budget/);
-    expect(Date.now() - started).toBeLessThan(500);
+    // 30ms 한도로 끝났는가. 기본 예산(15초)과만 갈리면 된다.
+    expect(Date.now() - started).toBeLessThan(5_000);
     finish();
     await expect(shutdownWithinBudget(async () => { throw new Error("cleanup failed"); })).rejects.toThrow("cleanup failed");
   });

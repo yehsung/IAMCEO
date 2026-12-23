@@ -411,15 +411,20 @@ describe("relay answers", () => {
     expect(existsSync(join(dir, PUSH_RELAY_FILE))).toBe(false);
   });
   test("no answer in time: unknown (never resent), within the worker's 10 second guard", async () => {
+    // 답은 시험이 끝날 때까지 오지 않는다. 한도(150ms)에 끝나는지만 보고, Mac 이 바빠 늦어진 것은 봐준다.
+    let answer!: () => void;
+    const answered = new Promise<void>(resolve => { answer = resolve; });
     const relay = fakeRelay(async (entry, issued) => {
-      if (entry.path === "/v1/push") await Bun.sleep(500);
+      if (entry.path === "/v1/push") await answered;
       return defaultReply(entry, issued);
     });
+    // 가짜 중계를 닫기 전에 풀어 준다(남은 요청이 있으면 닫기가 기다린다).
+    cleanups.push(() => answer());
     const dir = home();
     const { client } = relayClient(dir, relay.url, { timeoutMs: 150 });
     const started = performance.now();
     expect(await client.send(notification("test", Date.now()))).toEqual({ state: "unknown", reason: "timeout" });
-    expect(performance.now() - started).toBeLessThan(450);
+    expect(performance.now() - started).toBeLessThan(5_000);
     expect(new RelayClient({ home: dir, url: relay.url, timeoutMs: 60_000 })).toBeDefined();
   });
   test("registration failures: limit holds with Retry-After; server errors retry; nothing is saved", async () => {

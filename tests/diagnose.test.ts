@@ -25,6 +25,7 @@ const DECISION = "결재본문-SECRET-어느 쪽으로 할까요";
 const DELIVERY = "전달본문-SECRET-이 일을 맡아 주세요";
 const ATTACHMENT = "첨부내용-SECRET-pdf-bytes";
 const PUSH = "pushtoken-SECRET-0123456789abcdef";
+const GLANCE_TOKEN = "glance-fixture-token-0123";
 const ENV_VALUE = "envvalue-SECRET-do-not-copy";
 
 function temp(prefix: string): string {
@@ -51,6 +52,7 @@ function seededHome() {
     .run(project.id, member.id, DELIVERY, at, `오류 ${DELIVERY}`);
   store.db.query(`INSERT INTO push_devices (id,label,platform,bundle_id,environment,token,authorization,enabled,state,registered_at,last_seen_at,expires_at)
     VALUES ('device','기기','ios','com.yehsung.iamceo','sandbox',?,'authorized',1,'active',?,?,?)`).run(PUSH, at, at, "2027-01-01T00:00:00.000Z");
+  store.db.query("INSERT INTO glance_subscriptions (device_id,kind,token,environment,registered_at,updated_at) VALUES ('device','widget',?,'sandbox',?,?)").run(GLANCE_TOKEN, at, at);
   mkdirSync(config.uploadsDir, { recursive: true });
   writeFileSync(join(config.uploadsDir, "upload.bin"), ATTACHMENT);
   const logs = join(home, "logs");
@@ -59,6 +61,7 @@ function seededHome() {
     "2026-11-13T00:00:00.000Z [startup] ready durationMs=120.0 pid=1 version=0.2.4",
     `2026-11-13T00:00:01.000Z 접속 코드 ${ACCESS} 를 잘못 찍은 줄`,
     `2026-11-13T00:00:02.000Z 팀장 열쇠 ${token}`,
+    `2026-11-13T00:00:02.500Z 위젯 토큰 ${GLANCE_TOKEN}`,
     "2026-11-13T00:00:03.000Z Authorization: Bearer abcdefgh12345678",
     "2026-11-13T00:00:04.000Z [loop-monitor] timer:onTick count=3 maxMs=812.0",
     "",
@@ -93,7 +96,7 @@ function unzip(buffer: Buffer): Map<string, string> {
   return files;
 }
 
-const SECRETS = (token: string) => [ACCESS, BODY, DECISION, DELIVERY, ATTACHMENT, PUSH, ENV_VALUE, token, "abcdefgh12345678", "결제 실패 화면"];
+const SECRETS = (token: string) => [ACCESS, BODY, DECISION, DELIVERY, ATTACHMENT, PUSH, GLANCE_TOKEN, ENV_VALUE, token, "abcdefgh12345678", "결제 실패 화면"];
 
 describe("진단 파일 만들기", () => {
   test("필요한 것은 모으고, 본문·첨부·접속 코드·열쇠·알림 토큰·환경 변수 값은 넣지 않는다", async () => {

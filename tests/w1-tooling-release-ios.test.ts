@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   appleTeamId, ascClient, ascCredentials, ascRequest, ascToken, defaultBuildNumber, exportOptionsPlist, iosBundleId,
-  parseIosReleaseOptions, submitForReview, uploadScreenshots, type AscApi,
+  checkWidgets, parseIosReleaseOptions, submitForReview, uploadScreenshots, type AscApi,
 } from "../scripts/release-ios";
 import pkg from "../package.json";
 
@@ -254,4 +254,14 @@ test("release-ios --help: explains the commands and names every environment vari
   const result = dryFixture().run("--help");
   expect(result.code, result.output).toBe(0);
   for (const text of ["upload", "submit", "screenshots", "--dry-run", "ASC_KEY_PATH", "ASC_KEY_ID", "ASC_ISSUER_ID", "APPLE_TEAM_ID", "docs/releasing.md"]) expect(result.output).toContain(text);
+});
+
+test("0.3.4: the widget extension must match the app's version, push entitlement and keychain group before upload", () => {
+  const plist = (push: boolean, group: string) => `<plist><dict>${push ? "<key>aps-environment</key><string>development</string>" : ""}<key>keychain-access-groups</key><array><string>${group}</string></array></dict></plist>`;
+  const check = (over: { version?: string; push?: boolean; group?: string } = {}) => () => checkWidgets("0.3.4", "7",
+    bundle => bundle ? plist(over.push ?? true, over.group ?? "T.app") : plist(true, "T.app"), key => key === "CFBundleVersion" ? "7" : over.version ?? "0.3.4");
+  expect(check()).not.toThrow();
+  expect(check({ version: "0.3.3" })).toThrow("version");
+  expect(check({ push: false })).toThrow("push entitlement");
+  expect(check({ group: "T.other" })).toThrow("keychain group");
 });

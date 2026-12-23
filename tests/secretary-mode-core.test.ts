@@ -130,7 +130,7 @@ describe("S1 비서 모드 켜기·끄기", () => {
     expect(secretary).toMatchObject({ kind: "secretary", handle: "secretary", name: "비서", cli: "gemini", cwd: t.work, origin: "runner" });
     expect(result.mode).toEqual({ enabled: true, cli: "gemini" });
     // 0.3.1(R2·R3): 요청판 요약과 결정 기록의 판(살아 있는 수|마지막 바뀐 때)도 싣는다.
-    expect(result.project.secretary).toEqual({ enabled: true, cli: "gemini", memberId: secretary.id, pmId: t.pm.id, requests: { open: 0, blocked: 0, updatedAt: null }, recordRevision: "0|" });
+    expect(result.project.secretary).toEqual({ enabled: true, cli: "gemini", memberId: secretary.id, pmId: t.pm.id, requests: { open: 0, blocked: 0, updatedAt: null }, recordRevision: "0|", character: "aing" });
     expect(t.store.chiefCli(t.project.id)).toBe("claude");
     // 대표 글을 받는 쪽은 비서, getConductor 는 그대로 PM 이다.
     expect(t.store.getOwnerFacing(t.project.id)?.id).toBe(secretary.id);
@@ -383,7 +383,7 @@ describe("S3 채널(대표 대화 / 팀 소식)", () => {
     expect(t.store.listMessagePage(t.project.id, { scope: { kind: "team" }, limit: 500 }).items).toEqual([]);
   });
 
-  test("팀 소식 칸의 완료·막힘은 푸시하지 않는다. 비서 글의 완료·막힘은 지금처럼 푸시한다", async () => {
+  test("팀 소식 칸의 완료·막힘은 푸시하지 않는다. 비서 글의 완료·막힘은 글마다 푸시한다(0.3.4)", async () => {
     const t = await secretaryOn();
     const w = (await t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" })).member;
     const grouped = () => t.db.query<{ message_id: string }, []>("SELECT message_id FROM push_report_group_reports").all().map(r => r.message_id);
@@ -394,8 +394,8 @@ describe("S3 채널(대표 대화 / 팀 소식)", () => {
     const secretaryBlocked = await t.orch.recordPost(t.store.requireMember(t.secretary.id), { kind: "막힘", title: "키가 필요합니다" });
     expect(grouped()).not.toContain(workerDone.id);
     expect(events()).not.toContain(`report-blocked:${pmBlocked.id}`);
-    expect(grouped()).toContain(secretaryDone.id);
-    expect(events()).toContain(`report-blocked:${secretaryBlocked.id}`);
+    expect(grouped()).not.toContain(secretaryDone.id);
+    expect(events()).toEqual([`secretary:${secretaryDone.id}`, `secretary:${secretaryBlocked.id}`]);
   });
 
   test("PM 턴의 배정 확인 글은 팀 소식이다", async () => {
@@ -505,5 +505,31 @@ describe("HTTP: 비서 모드 경로와 표지", () => {
     }
     expect((await api("GET", `/api/projects/${t.project.id}/messages/page?scope=team&memberId=x`)).status).toBe(400);
     expect((await api("GET", `/api/projects/${t.project.id}/messages/page?scope=nope`)).status).toBe(400);
+  });
+});
+
+describe("0.3.4: 프로젝트마다 비서의 모습", () => {
+  test("처음 켤 때 다른 프로젝트가 쓰지 않는 모습을 주고, 고른 것은 모드를 껐다 켜도 남는다", async () => {
+    const t = setup();
+    const server = await startServer({ config: t.config, store: t.store, bus: t.bus, orch: t.orch, detectHosts: () => [] });
+    closers.push(async () => { await server.stop(); });
+    const put = (id: string, body: unknown) => fetch(`http://127.0.0.1:${server.port}/api/projects/${id}/secretary/character`,
+      { method: "PUT", headers: { Authorization: "Bearer code", [APP_HEADERS.platform]: "ios", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const other = t.store.createProject({ name: "둘째", cwd: t.work, runnerEnabled: false });
+    const summary = (id: string) => t.store.projectSummaries().find(p => p.id === id)!;
+    // 꺼진 프로젝트의 줄은 0.3.0 과 같다(칸이 없다).
+    expect("secretaryCharacter" in summary(other.id)).toBe(false);
+    t.store.setSecretaryMode(t.project.id, { enabled: true });
+    t.store.setSecretaryMode(other.id, { enabled: true });
+    expect(summary(t.project.id).secretaryCharacter).toBe("aing");
+    expect(summary(other.id).secretaryCharacter).toBe("aing_gold");
+    const picked = await put(other.id, { character: "aing_rainbow" });
+    expect(picked.status).toBe(200);
+    expect(((await picked.json()) as SecretaryModeResult).project.secretary!.character).toBe("aing_rainbow");
+    expect((await put(other.id, { character: "nobody" })).status).toBe(400);
+    t.store.setSecretaryMode(other.id, { enabled: false });
+    expect("secretaryCharacter" in summary(other.id)).toBe(false);
+    t.store.setSecretaryMode(other.id, { enabled: true });
+    expect(t.store.requireProject(other.id).secretary!.character).toBe("aing_rainbow");
   });
 });

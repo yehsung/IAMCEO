@@ -48,6 +48,7 @@ import type {
   ProjectStateWindow,
   ProjectSummary,
   Rank,
+  SecretaryCharacter,
   SecretaryModeSetting,
   Settings,
   SettingsPatch,
@@ -58,7 +59,7 @@ import type {
   WorkSec,
   WsEvent,
 } from "../shared/types.ts";
-import { BLOCKED_CODES, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, type BlockedCode } from "../shared/types.ts";
+import { BLOCKED_CODES, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, SECRETARY_CHARACTERS, type BlockedCode } from "../shared/types.ts";
 import type { MemberRevisions, OperationKind, OperationReceipt, OperationStatus, SyncRevisions, ManualInboxBatch } from "../shared/operations.ts";
 import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, DomainRecorder, LifecycleJournal, MessageReadStore, ProjectPatchStore, RunnerRecoveryStore, StoppedInputState, TerminalLease, RunnerRecoveryState, ReportReferences, BoardReview } from "./service-contracts.ts";
 import type { RunnerTerminalIdentity } from "./runner/types.ts";
@@ -113,7 +114,7 @@ const MEMBER_REPORT_SQL = (alias: string, progress: boolean) => `${alias}who <> 
 import { mustRender, textLang, textRef, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
 import { activityTextFields, decisionTextFields, lastErrorCodeField, messageTextFields, readDecisionTexts, relocalizeDecisionTexts, renderDecisionText, renderOptions, storedDecisionTexts, storedText, type DecisionTextRefs } from "./text-refs.ts";
 // 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
-import { noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
+import { DIGEST_DECISION_AWAY_MS, noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
 import { ownerName, pmLabelRef, stripInternalIds } from "./secretary.ts";
 
 /**
@@ -544,6 +545,8 @@ const MEMBER_TOOLS_KEY = "memberTools";
  * 옛 서버로 되돌리면 모든 프로젝트가 지금처럼 총괄과 대화한다).
  */
 const SECRETARY_MODE_KEY = "secretaryMode";
+/** 0.3.4: 프로젝트 id → 비서의 모습(SecretaryCharacter). 옛 판이 secretaryMode 를 다시 써도 남게 별도 키로 둔다. */
+const SECRETARY_CHARACTER_KEY = "secretaryCharacter";
 /**
  * 0.3.0: 프로젝트 id → 팀장별 작업본 설정(WorktreeModeSetting). 같은 까닭으로 settings 표의 별도 키다(옛 판은 무시한다:
  * 옛 서버로 되돌리면 새 팀장은 지금처럼 프로젝트 폴더에서 일한다).
@@ -2058,9 +2061,48 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const map = this.secretaryModeMap();
       map[projectId] = next;
       this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", SECRETARY_MODE_KEY, JSON.stringify(map));
+      if (next.enabled && !before.enabled) this.assignSecretaryCharacter(projectId, map);
       this.emitProject(projectId);
       return next;
     });
+  }
+
+  // ---- 0.3.4 비서의 모습(아잉이 종류) ----
+  private secretaryCharacterMap(): Record<string, unknown> {
+    const row = this.row("SELECT value FROM settings WHERE key = ?", SECRETARY_CHARACTER_KEY);
+    try {
+      const value = row ? JSON.parse(row.value) : null;
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  }
+
+  /** 이 프로젝트 비서의 모습. 고른 적이 없거나 모르는 값이면 첫째(aing). */
+  secretaryCharacter(projectId: string, map = this.secretaryCharacterMap()): SecretaryCharacter {
+    return SECRETARY_CHARACTERS.find(id => id === map[projectId]) ?? SECRETARY_CHARACTERS[0];
+  }
+
+  setSecretaryCharacter(projectId: string, character: SecretaryCharacter): void {
+    this.transaction(() => {
+      this.requireProject(projectId);
+      const map = this.secretaryCharacterMap();
+      if (map[projectId] === character) return;
+      this.writeSecretaryCharacters({ ...map, [projectId]: character });
+      this.emitProject(projectId);
+      // 다른 프로젝트를 보고 있는 기기의 목록·메뉴는 projects(요약)로 그린다.
+      this.emitProjects();
+    });
+  }
+
+  /** 모드를 켤 때 고른 적이 없으면, 비서 모드가 켜진 다른 프로젝트가 쓰지 않는 앞의 모습을 준다(다 쓰면 첫째). */
+  private assignSecretaryCharacter(projectId: string, modes: Record<string, Partial<SecretaryModeSetting>>): void {
+    const map = this.secretaryCharacterMap();
+    if (map[projectId] !== undefined) return;
+    const used = new Set(Object.keys(modes).filter(id => id !== projectId && modes[id]?.enabled === true).map(id => this.secretaryCharacter(id, map)));
+    this.writeSecretaryCharacters({ ...map, [projectId]: SECRETARY_CHARACTERS.find(id => !used.has(id)) ?? SECRETARY_CHARACTERS[0] });
+  }
+
+  private writeSecretaryCharacters(map: Record<string, unknown>): void {
+    this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", SECRETARY_CHARACTER_KEY, JSON.stringify(map));
   }
 
   private secretaryModeMap(): Record<string, Partial<SecretaryModeSetting>> {
@@ -2091,7 +2133,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const pm = this.row("SELECT id FROM members WHERE project_id = ? AND kind IN ('root','conductor') ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
     const requests = secretaryBook(this).summary(projectId);
     const recordRevision = this.recordRevision(projectId);
-    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}) };
+    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId) };
   }
 
   /**
@@ -2556,6 +2598,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    */
   onDigestScheduled: ((projectId: string, at: number) => void) | null = null;
 
+  /** 0.3.4: 대표가 자리를 비운 때 결재 열림을 비서 소식으로 전하기 전에 모으는 시간(ms). 0 이면 바로(3초). */
+  decisionGatherMs = DIGEST_DECISION_AWAY_MS;
+
   /** 결재 카드가 바뀐 자리: 푸시 기록(recorder)과 0.3.0 비서 소식(모드 프로젝트에서 카드가 열림)을 같은 트랜잭션에서 남긴다. */
   private recordDecision(before: Decision | null, decision: Decision): void {
     this.recorder?.decision(before, decision);
@@ -2898,6 +2943,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   projectSummaries(): ProjectSummary[] {
     // 0.3.1(R3): 비서 모드가 켜진 프로젝트에만 secretaryMode: true(설정을 한 번 읽는다). 꺼진 프로젝트의 줄은 0.3.0 과 같다.
     const modes = this.secretaryModeMap();
+    const characters = this.secretaryCharacterMap();
     return this.rows(
       `SELECT p.id, p.name, p.is_hq, p.cwd, p.now, p.runner_enabled, p.archived,
          (SELECT COUNT(*) FROM decisions d WHERE d.project_id = p.id AND d.status = 'open') AS decision_count,
@@ -2905,7 +2951,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
          (SELECT COUNT(*) FROM members m WHERE m.project_id = p.id AND m.status = 'working') AS working_count,
          (SELECT COUNT(*) FROM members m WHERE m.project_id = p.id AND m.status = 'idle' AND m.subagents > 0) AS subagent_working_count,
          (SELECT COUNT(*) FROM members m WHERE m.project_id = p.id AND m.status = 'blocked' AND m.blocked_reason = 'permission') AS blocked_count,
-         (SELECT COUNT(*) FROM members m WHERE m.project_id = p.id AND m.status = 'blocked' AND m.blocked_reason IN ('permission', 'selection')) AS attention_blocked_count,
+         (SELECT COUNT(*) FROM members m WHERE m.project_id = p.id AND m.status = 'blocked' AND m.blocked_reason IN ('permission', 'selection')
+           -- 승인 카드가 열린 직원은 그 카드(decision_count)로만 센다. 앱의 InboxHomePolicy.needsCount 와 같다.
+           AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.member_id = m.id AND d.status = 'open' AND d.tool_permission_json IS NOT NULL)) AS attention_blocked_count,
          (SELECT COUNT(*) FROM members m WHERE m.project_id = p.id AND m.status = 'error') AS error_count,
          (SELECT COUNT(*) FROM members m WHERE m.project_id = p.id) AS member_count
        FROM projects p WHERE p.archived = 0 ORDER BY p.is_hq DESC, p.created_at, p.rowid`,
@@ -2927,7 +2975,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       blockedCount: r.blocked_count,
       errorCount: r.error_count,
       memberCount: r.member_count,
-      ...(modes[r.id]?.enabled === true && !r.is_hq ? { secretaryMode: true as const } : {}),
+      ...(modes[r.id]?.enabled === true && !r.is_hq ? { secretaryMode: true as const, secretaryCharacter: this.secretaryCharacter(r.id, characters) } : {}),
     }));
   }
 
@@ -3616,7 +3664,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   // ---- K(E2): 도구 승인 카드 ----
   /** CLI 의 PermissionRequest 훅이 올린 요청을 카드로 연다. 요약(toolPermission)만 저장한다. 질문 글·총괄 알림은 만들지 않는다. */
-  createToolPermissionDecision(input: NewDecision & { memberId: string; toolPermission: ToolPermissionInfo }): Decision {
+  /** continues(0.3.4): 이미 알린 카드를 잇는 카드다(그 카드의 id). 같은 일을 또 알리지 않는다: 결재 푸시를 내지 않고, 비서가 전한 글은 새 카드를 가리키게 한다. */
+  createToolPermissionDecision(input: NewDecision & { memberId: string; toolPermission: ToolPermissionInfo; continues?: string }): Decision {
     return this.transaction(() => {
       this.requireProject(input.projectId);
       const id = newId("d_");
@@ -3630,7 +3679,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       );
       if (texts) this.run("UPDATE decisions SET text_ref = ? WHERE id = ?", texts.stored, id);
       const decision = this.requireDecision(id);
-      this.recordDecision(null, decision);
+      if (input.continues) {
+        this.recorder?.decision(null, decision, { continues: input.continues });
+        const secretary = this.getSecretary(input.projectId);
+        if (!secretary || !this.moveDecisionLink(secretary, input.continues, id)) noteDecisionDigest(this, null, decision);
+      } else this.recordDecision(null, decision);
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
@@ -3657,6 +3710,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.emitProjects();
       return decision;
     });
+  }
+
+  /** 이 팀장의 가장 나중 도구 승인 카드. */
+  lastToolPermission(memberId: string): Decision | null {
+    const r = this.row("SELECT * FROM decisions WHERE member_id = ? AND tool_permission_json IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1", memberId);
+    return r ? toDecision(r) : null;
   }
 
   /** 열린 도구 승인 카드 전부(서버가 시작할 때 지난 실행의 것을 닫는다). */
@@ -4248,6 +4307,23 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // Z: 팀장이 대화에 쓴 글은 그 팀장이 받은 대표 글의 답일 수 있다.
       if (!input.mine && input.memberId) this.noteReply(input.memberId);
       return message;
+    });
+  }
+
+  /**
+   * 0.3.4: 비서가 앞 결재(from)를 전한 글이 새 판(to)을 가리키게 한다(앱의 대화 안 카드가 그 자리에서 새 카드로 바뀐다). 바꾼 글마다 커밋 뒤 message 사건을 낸다.
+   * 바꾼 글 수를 돌려준다. 0 이면 앞 결재를 전한 적이 없거나, 그 뒤 대표가 비서 칸에 글을 써서 그 글이 위로 밀려났다(새 카드가 묻히지 않게 새로 알린다).
+   */
+  moveDecisionLink(secretary: Pick<Member, "id" | "projectId">, from: string, to: string): number {
+    return this.transaction(() => {
+      const told = this.rows("SELECT id, at FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND decision_id = ? ORDER BY at", secretary.projectId, secretary.id, from) as { id: string; at: string }[];
+      if (!told.length || this.lastOwnerChatAt(secretary.projectId, told.at(-1)!.at)) return 0;
+      const ids = told.map(r => r.id);
+      for (const id of ids) this.run("UPDATE messages SET decision_id = ? WHERE id = ?", to, id);
+      this.afterCommit(() => {
+        for (const id of ids) { const current = this.getMessage(id); if (current) this.bus.emit({ type: "message", message: current }); }
+      });
+      return ids.length;
     });
   }
 
@@ -5088,6 +5164,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private restartOwned(memberId: string): boolean {
     const state = this.getRestartWake(memberId)?.state;
     return state === "pending" || state === "opening";
+  }
+
+  /** 0.3.4: 막힌 채 다른 창으로 넘어갔는데 카드로 올릴 수 없다. '승인 대기' 푸시를 한 번 더 낸다. */
+  recordApprovalReminder(memberId: string): void {
+    const member = this.getMember(memberId);
+    if (member) this.transaction(() => this.recorder?.approvalReminder?.(member));
   }
 
   /** 재시작 다시 열기 한 묶음에서 열지 못한 팀장들: 오류 알림을 한 번만 낸다(D2-4·D4-2). 지운 팀장은 뺀다. */

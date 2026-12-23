@@ -25,7 +25,7 @@ import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerMember, SendResult } from "../server/runner/types.ts";
 import { Store } from "../server/store.ts";
 import { LAST_ERROR_CODES } from "../server/text-refs.ts";
-import { TOOL_PERMISSION_OPTIONS, toolActionRef, toolPermissionCard, toolPermissionCardTexts } from "../server/tool-permission.ts";
+import { TOOL_PERMISSION_OPTIONS, toolActionRef, toolPermissionCardTexts } from "../server/tool-permission.ts";
 import { appHeadersDumpDir, loadReleases, type AppHeaders } from "../scripts/compat-decoders/run.ts";
 import { API_LEVEL, APP_HEADERS, DEFAULT_GEMINI_RANKS, type CliUpdateInfo, type DeviceAccessList } from "../shared/types.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
@@ -181,8 +181,10 @@ test("출시 앱이 읽는 실제 응답과 실시간 사건을 빠짐없이 받
     // K(E2): 도구 승인 카드. 출시 앱은 kind 를 글자로 읽고 toolPermission 은 모른 채 보통 결재(허용·거절 두 선택지)로 보여 준다.
     // 서버(tool-permission.ts)가 만드는 꼴 그대로: 0.2.6 Y 의 글 코드(제목·본문 코드와 값 안의 코드·언어별 값, 선택지 이름·설명 코드)를 함께 남긴다.
     const toolTtl = 600_000;
-    const toolInfo = { tool: "Bash", action: store.renderText(toolActionRef("Bash")), target: "bun test", cwd: isolated.paths.work, expiresAt: new Date(Date.now() + toolTtl).toISOString() };
-    const toolCard = store.createToolPermissionDecision({ projectId: project.id, memberId: member.id, who: member.name, ...toolPermissionCard(member, toolInfo, toolTtl),
+    const toolInfo = { tool: "Bash", action: store.renderText(toolActionRef("Bash")), target: "bun test", cwd: isolated.paths.work, expiresAt: new Date(Date.now() + toolTtl).toISOString(),
+      // 0.3.4 의 새 칸(출시 앱은 모르는 칸이라 버린다).
+      source: "hook" as const, command: "bun test", truncated: false, deletes: false, description: "시험 돌리기", reason: store.renderText({ code: "card.tool_permission.why_delete_guard" }), reasonText: { code: "card.tool_permission.why_delete_guard" } };
+    const toolCard = store.createToolPermissionDecision({ projectId: project.id, memberId: member.id, who: member.name, title: "",
       options: TOOL_PERMISSION_OPTIONS, toolPermission: toolInfo, texts: toolPermissionCardTexts(member, toolInfo, toolTtl) });
     store.createTodo({ projectId: project.id, memberId: member.id, title: "할 일" });
     store.upsertWork({ projectId: project.id, sec: "doing", title: "결제 화면" });
@@ -384,7 +386,7 @@ test("출시 앱이 읽는 실제 응답과 실시간 사건을 빠짐없이 받
     expect(coded("chat.run_interrupted")?.textParams?.why).toEqual({ code: "why.slept" });
     expect(coded("chat.owner_delivery_behind")?.textParams?.what).toEqual({ code: "word.owner_message" });
     const tool = state.decisions.find((d: Record<string, any>) => d.kind === "tool_permission") as Record<string, any>;
-    expect(tool.textCode).toBe("card.tool_permission");
+    expect(tool.textCode).toBe("card.tool_permission.ask");
     expect(Object.keys(tool.optionTexts ?? {}).sort()).toEqual(tool.options.map((o: Record<string, string>) => o.k).sort());
     expect(state.decisions.some((d: Record<string, any>) => d.reopenNoteText?.code === "card.reopen_undelivered" && d.textLang === "ko")).toBe(true);
     expect(state.decisions.some((d: Record<string, any>) => d.closeReasonText?.code === "card.replaced")).toBe(true);

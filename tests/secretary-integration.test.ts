@@ -51,7 +51,8 @@ describe("A. Gemini 비서의 MCP 서버 이름", () => {
     const home = temp();
     const shapes = (kind: RunnerMember["kind"], id: string) => {
       const opts = runFiles(home, id);
-      const launch = providerLaunch(member(kind, id), opts);
+      // 0.3.4: agy 가 없는 컴퓨터(GitHub 자동 시험)에서도 돌게 실행기 자리를 준다(띄우지 않는다).
+      const launch = providerLaunch(member(kind, id), opts, { geminiBin: "/fake/agy" });
       const injectDir = flag(launch.argv, "--add-dir");
       const config = JSON.parse(readFileSync(join(injectDir, ".agents", "mcp_config.json"), "utf8")) as { mcpServers: Record<string, { args: string[] }> };
       const settings = JSON.parse(flag(launch.argv, "--settings")) as { permissions: { allow: string[] } };

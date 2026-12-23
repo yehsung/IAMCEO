@@ -7,7 +7,7 @@ import { openDb } from "../server/db.ts";
 import { PushEventRecorder, pushErrorDigest } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
 import { Store } from "../server/store.ts";
-import { DEFAULT_PUSH_BUNDLE_ID } from "../shared/push.ts";
+import { DEFAULT_PUSH_BUNDLE_ID, PUSH_APPROVAL_CARD_DELAY_MS } from "../shared/push.ts";
 import type { Member, MessageKind, WsEvent } from "../shared/types.ts";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 import type { IsolatedRuntime } from "./fixtures/isolated-runtime.ts";
@@ -136,6 +136,46 @@ describe("domain recorder", () => {
     f.transition({ status: "blocked", blockedReason: "permission" });
     expect(f.push.getEpisode(f.member.id)?.blockedGeneration).toBe(2);
     expect(f.push.listEvents()).toHaveLength(2);
+  });
+  const openCard = (f: ReturnType<typeof fixture>, continues?: string) => f.store.transaction(() => {
+    const card = f.store.createToolPermissionDecision({ projectId: f.project.id, memberId: f.member.id, who: "직원", title: "t", options: [], ...(continues ? { continues } : {}),
+      toolPermission: { tool: "Bash", action: "명령 실행", target: "ls", cwd: null, expiresAt: new Date().toISOString() } });
+    f.recorder.decision(null, card, continues ? { continues } : {});
+    return card;
+  });
+  const states = (f: ReturnType<typeof fixture>) => f.push.listEvents().map(event => [event.kind, f.push.listDeliveries(event.id)[0]?.state]);
+  test("승인 대기는 8초 미루고, 그 안에 결재 카드가 열리면 거둔다(알림은 결재 하나). 폴더 신뢰는 미루지 않는다", () => {
+    const f = fixture(); f.enabled();
+    f.transition({ status: "blocked", blockedReason: "permission" });
+    expect(f.push.listDeliveries()[0].nextAttemptAt).toBe(new Date(start + PUSH_APPROVAL_CARD_DELAY_MS).toISOString());
+    f.advance(5_000);
+    openCard(f);
+    expect(states(f)).toEqual([["approval_wait", "cancelled"], ["decision", "queued"]]);
+    const g = fixture(); g.enabled();
+    g.transition({ status: "blocked", blockedReason: "setup", statusObservation: { source: "core", freshness: "fresh", ownership: "verified", observedAt: "now", consecutiveFailures: 0,
+      error: { code: "folder_trust", note: "폴더 신뢰 확인 창" } } });
+    expect(g.push.listDeliveries()[0].nextAttemptAt).toBe(new Date(start).toISOString());
+  });
+  test("이미 알린 카드를 잇는 카드는 다시 알리지 않고, 앞 알림이 나가지 못했으면 대신 알린다", () => {
+    for (const sent of [true, false]) {
+      const f = fixture(); f.enabled();
+      f.transition({ status: "blocked", blockedReason: "permission" });
+      const first = openCard(f);
+      if (sent) f.db.query("UPDATE push_deliveries SET state='accepted' WHERE state='queued'").run();
+      f.store.transaction(() => f.store.closeDecision(first.id, { kind: null, reason: "서버 다시 시작", by: "시스템" }));
+      openCard(f, first.id);
+      expect([sent, states(f).filter(([kind]) => kind === "decision")]).toEqual([sent, sent ? [["decision", "accepted"]] : [["decision", "cancelled"], ["decision", "queued"]]]);
+    }
+  });
+  test("막힌 채 카드로 못 올리는 창으로 넘어가면 승인 대기를 한 번 더 낸다. 막혀 있지 않으면 내지 않는다", () => {
+    const f = fixture(); f.enabled();
+    const remind = () => f.store.transaction(() => f.recorder.approvalReminder(f.store.requireMember(f.member.id)));
+    remind();
+    expect(f.push.listEvents()).toEqual([]);
+    f.transition({ status: "blocked", blockedReason: "permission" });
+    remind();
+    expect(states(f)).toEqual([["approval_wait", "cancelled"], ["approval_wait", "queued"]]);
+    expect(f.push.listDeliveries(f.push.listEvents()[1].id)[0].nextAttemptAt).toBe(new Date(start).toISOString());
   });
   test("confirmed folder trust uses one approval episode across ticks, observation outages and restarts", () => {
     const f = fixture(true); f.enabled();

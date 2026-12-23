@@ -11,6 +11,8 @@ import type { InterruptReason } from "../service-contracts.ts";
  * not_blocked: 승인 창 앞이 아니다. unrecognized: 창은 있으나 승인 창으로 못 읽었다. changed: 보여 준 창과 지금 창이 다르다(current 에 새 창).
  * no_option: 그런 번호가 없다. no_effect: 눌렀는데 창이 그대로다. gone: 터미널이 없다.
  */
+/** 0.3.4: 화면에서 읽은 확인 창과 그 지문(창의 글·터미널 주소·세션 세대). */
+export interface RunnerScreenPrompt { fingerprint: string; dialog: import("./screen-dialog.ts").ScreenDialog; /** false 면 지금은 키를 보낼 수 없다(앞 입력의 결과를 모름, 키를 모르는 엔진). */ answerable?: boolean }
 export type ApprovalAnswer =
   | { ok: true; prompt: ApprovalPrompt; chosen: ApprovalOption }
   | { ok: false; reason: "not_blocked" | "unrecognized" | "changed" | "no_option" | "no_effect" | "gone" | "input_busy"; current?: ApprovalPrompt | null };
@@ -291,6 +293,10 @@ export interface Runner {
   approval?(m: RunnerMember): Promise<ApprovalPrompt | null>;
   /** 화면을 다시 읽어 fingerprint 가 같을 때만 고른 선택지에 맞는 키를 한 번 보내고 상태를 다시 관측한다. */
   answerApproval?(m: RunnerMember, fingerprint: string, option: number): Promise<ApprovalAnswer>;
+  /** 0.3.4 화면 카드: CLI 가 막힘을 알린 지금의 확인 창. 막힘이 아니거나 다른 길이 있는 창(폴더 신뢰·계정 전환·사용 한도·로그인)이면 null. */
+  screenPrompt?(m: RunnerMember): Promise<RunnerScreenPrompt | null>;
+  /** 화면을 다시 읽어 지문이 같을 때만 대표의 답을 한 번 보내고, 창이 바뀌는지 본다. */
+  answerScreenPrompt?(m: RunnerMember, fingerprint: string, reply: import("../tool-permission.ts").ScreenPromptReply): Promise<import("../tool-permission.ts").ScreenPromptOutcome>;
   on(cb: (e: RunnerEvent) => void): void;
   shutdown(): Promise<void>;
   /**

@@ -293,3 +293,18 @@ describe("operations runtime", () => {
     await expect(shutdownWithinBudget(async () => { throw new Error("cleanup failed"); })).rejects.toThrow("cleanup failed");
   });
 });
+
+test("0.3.4: 실행기가 APNs 키를 위젯·실시간 표시의 보내기에 잇는다. 키를 내주지 않는 보내기면 받지 않는다", async () => {
+  const pushAvailable = async (sender: ReturnType<typeof client> & { signer?: (environment: string) => never | null }) => {
+    let available: boolean | undefined;
+    const runtime = await startOpsRuntime(config(), { client: sender, createOrchestrator: fakeOrchestrator,
+      startServer: async context => { available = context.glanceSender?.available("production"); return startServer(context); } });
+    await runtime.stop();
+    return available;
+  };
+  expect(await pushAvailable(client())).toBe(false);
+  const asked: string[] = [];
+  const signer = (environment: string) => { asked.push(environment); return {} as never; };
+  expect(await pushAvailable({ ...client(), signer })).toBe(true);
+  expect(asked).toContain("production");
+});

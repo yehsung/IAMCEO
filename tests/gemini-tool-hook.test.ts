@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GEMINI_TOOL_HOOK_LOCAL_TIMEOUT_SEC, GEMINI_WRITE_TOOLS, geminiInjectDenyReason, geminiToolHookConfigFile, geminiToolHookSet } from "../server/runner/gemini-tool-hook.ts";
 import { geminiHooksFile, geminiRecorderHookSet, GEMINI_HOOKS_NAME } from "../server/runner/gemini-hooks.ts";
-import { PERMISSION_HOOK_TIMEOUT_SEC } from "../server/runner/permission-hook.ts";
+import { PERMISSION_CUT_MARK, PERMISSION_HOOK_TIMEOUT_SEC } from "../server/runner/permission-hook.ts";
 import { providerLaunch } from "../server/runner/providers.ts";
 
 const dirs: string[] = [];
@@ -274,6 +274,19 @@ describe("결재함 승인(스크립트를 실제로 돌리고, 서버는 가짜
     await runHook(t.command, preToolUse("run_command", { CommandLine: "npm install", BypassSandbox: true, WaitMsBeforeAsync: 5000 }, t.workspaces));
     expect(server.seen).toHaveLength(1);
     expect(server.seen[0]!.body).toMatchObject({ geminiKind: "command", toolInput: { CommandLine: "npm install", BypassSandbox: true, Cwd: t.project } });
+  });
+  test("긴 글·긴 목록·깊은 구조를 잘라 낸 자리에는 표지를 남긴다(서버가 다 보이지 않는 카드로 둔다)", async () => {
+    const server = fakeServer(() => ({ id: null, state: "closed" }));
+    const t = permissionLayout(server.url);
+    const send = async (Content: unknown) => {
+      await runHook(t.command, preToolUse("write_file", { Path: join(t.project, "a.txt"), Content }, t.workspaces));
+      return (server.seen.at(-1)!.body.toolInput as Record<string, unknown>).Content;
+    };
+    expect(await send("x".repeat(24_000))).toBe("x".repeat(24_000));
+    expect(await send("x".repeat(24_001))).toBe("x".repeat(24_000) + PERMISSION_CUT_MARK);
+    expect((await send(Array(41).fill(1)) as unknown[]).at(-1)).toBe(PERMISSION_CUT_MARK);
+    expect(await send(Object.fromEntries(Array.from({ length: 61 }, (_, i) => [`k${i}`, 1])))).toHaveProperty([PERMISSION_CUT_MARK], true);
+    expect(JSON.stringify(await send([[[[[["깊음"]]]]]]))).toContain(PERMISSION_CUT_MARK);
   });
   test("거절 → deny + 대표 메모(모델이 받는 까닭), 기다림(pending) 뒤의 답도 받는다", async () => {
     let polls = 0;

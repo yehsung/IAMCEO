@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Decision, Member, Message } from "../../shared/types.ts";
 import type { DomainRecorder } from "../service-contracts.ts";
+import { PUSH_APPROVAL_CARD_DELAY_MS, PUSH_SECRETARY_DECISION_DELAY_MS } from "../../shared/push.ts";
 import { PushStore } from "./store.ts";
 import type { PushEpisode } from "./store.ts";
 
@@ -37,18 +38,42 @@ export class PushEventRecorder implements DomainRecorder {
   private requireDomainTransaction(): void {
     if (!this.push.db.inTransaction) throw new Error("PushEventRecorder requires the domain transaction on the same database");
   }
-  decision(before: Decision | null, after: Decision): void {
+  private isSecretary(memberId: string): boolean {
+    return this.push.db.query<{ kind: string }, [string]>("SELECT kind FROM members WHERE id=?").get(memberId)?.kind === "secretary";
+  }
+  /** 비서가 대표에게 전할 결재인가: 비서 모드가 켜져 있고 비서가 일할 수 있을 때. 사용 한도·도구 승인처럼 바로 답해야 하는 결재는 미루지 않는다. */
+  private secretaryTells(decision: Decision): boolean {
+    if (decision.kind || decision.toolPermission || !decision.projectId) return false;
+    const status = this.push.db.query<{ status: string }, [string]>("SELECT status FROM members WHERE project_id=? AND kind='secretary'").get(decision.projectId)?.status;
+    return status === "working" || status === "idle";
+  }
+  decision(before: Decision | null, after: Decision, context: { continues?: string } = {}): void {
     this.requireDomainTransaction();
     this.push.transaction(() => {
-      if (after.status === "open" && (!before || before.status !== "open")) {
+      // 잇는 카드: 앞 카드의 알림이 아직 나가지 않았으면(막 닫히며 거둬졌으면) 이 카드가 대신 알린다.
+      if (context.continues) this.push.cancelInvalidPending();
+      const told = !!context.continues && !this.push.decisionUnsent(context.continues);
+      if (!told && after.status === "open" && (!before || before.status !== "open")) {
         this.push.recordEvent({ sourceKey: `ask:${after.id}:${after.updatedAt}`, kind: "decision", projectId: after.projectId,
-          memberId: after.memberId, target: { screen: "inbox", projectId: after.projectId, decisionId: after.id }, occurredAt: this.push.timestamp() });
+          memberId: after.memberId, target: { screen: "inbox", projectId: after.projectId, decisionId: after.id }, occurredAt: this.push.timestamp() },
+          undefined, this.secretaryTells(after) ? PUSH_SECRETARY_DECISION_DELAY_MS : 0);
       }
       this.push.cancelInvalidPending();
     });
   }
   message(message: Message): void {
-    if (message.mine || !message.memberId || (message.kind !== "완료" && message.kind !== "막힘")) return;
+    if (message.mine || !message.memberId) return;
+    // 0.3.4: 비서가 대표 대화에 쓴 글은 사람이 보낸 메시지처럼 글마다 한 번 알린다(완료 글도 2분씩 묶지 않는다).
+    if (message.channel !== "team" && message.who !== "시스템" && message.kind !== "시스템" && this.isSecretary(message.memberId)) {
+      this.requireDomainTransaction();
+      if (message.decisionId) this.push.cancelDecision(message.decisionId);
+      // 결재를 전하는 글은 종류 설정(완료·막힘)에 막히지 않는 비서 글로 보낸다: 거둔 결재 알림을 이 알림이 대신한다.
+      const kind = message.decisionId ? "secretary_reply" : message.kind === "완료" ? "report_complete" : message.kind === "막힘" ? "report_blocked" : "secretary_reply";
+      this.push.recordEvent({ sourceKey: `secretary:${message.id}`, kind, projectId: message.projectId, memberId: message.memberId,
+        target: { screen: "chat", projectId: message.projectId, memberId: message.memberId, messageId: message.id }, occurredAt: this.push.timestamp() });
+      return;
+    }
+    if (message.kind !== "완료" && message.kind !== "막힘") return;
     // 0.3.0 비서 모드: 팀 소식 칸의 글(PM·팀장의 완료·막힘)은 알리지 않는다. 대표에게는 비서가 전한다(비서 글의 완료·막힘은 지금처럼 알린다).
     // channel 은 모드가 켜진 프로젝트에서만 'team' 이 된다(Store.createMessage). 결재·할 일·승인 대기·오류 알림은 그대로다.
     if (message.channel === "team") return;
@@ -80,9 +105,24 @@ export class PushEventRecorder implements DomainRecorder {
       episode.errorDigest = error ? digest ?? episode.errorDigest : null;
       this.push.saveEpisode(episode);
       if (newBlocked) this.push.recordEvent({ sourceKey: `blocked:${after.id}:${episode.blockedGeneration}`, kind: "approval_wait",
-        projectId: after.projectId, memberId: after.id, target: { screen: "team", projectId: after.projectId, memberId: after.id }, occurredAt: this.push.timestamp() });
+        projectId: after.projectId, memberId: after.id, target: { screen: "team", projectId: after.projectId, memberId: after.id }, occurredAt: this.push.timestamp() },
+        // 폴더 신뢰·첫 설정 창(setup)은 도구 승인 카드가 되지 않으므로 미루지 않는다.
+        undefined, after.blockedReason === "setup" ? 0 : PUSH_APPROVAL_CARD_DELAY_MS);
       if (newError) this.push.recordEvent({ sourceKey: `error:${after.id}:${episode.errorGeneration}`, kind: "error",
         projectId: after.projectId, memberId: after.id, target: { screen: "team", projectId: after.projectId, memberId: after.id }, occurredAt: this.push.timestamp() });
+      this.push.cancelInvalidPending();
+    });
+  }
+  /** 막힌 채 다른 창으로 넘어갔는데 카드로 올릴 수 없다: 앞 창의 알림과 다른 새 사건으로 '승인 대기'를 한 번 더 낸다. */
+  approvalReminder(member: Member): void {
+    this.requireDomainTransaction();
+    this.push.transaction(() => {
+      const episode = this.push.getEpisode(member.id);
+      if (!episode?.blockedActive) return;
+      episode.blockedGeneration++;
+      this.push.saveEpisode(episode);
+      this.push.recordEvent({ sourceKey: `blocked:${member.id}:${episode.blockedGeneration}`, kind: "approval_wait",
+        projectId: member.projectId, memberId: member.id, target: { screen: "team", projectId: member.projectId, memberId: member.id }, occurredAt: this.push.timestamp() });
       this.push.cancelInvalidPending();
     });
   }

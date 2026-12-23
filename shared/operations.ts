@@ -62,6 +62,12 @@ export interface ServerCapabilities {
      * MessageReply.readAt·replyId·doing·slow. 없거나 false 면 새 앱은 빠른 답 단추·요청 카드·머리 상태 줄·기억 칩을 숨긴다(말풍선과 읽는 중 세 단계는 보인다).
      */
     secretaryChat?: boolean;
+    /** 0.3.4: 프로젝트마다 비서의 모습 고르기(PUT /api/projects/:id/secretary/character, ProjectSecretary.character). 없으면 새 앱은 고르기를 숨긴다. */
+    secretaryCharacters?: boolean;
+    /** 0.3.4: 위젯이 읽는 한 묶음(`GET /api/glance`, shared/glance.ts)을 준다. 없으면(옛 서버, 404) 위젯은 업데이트를 안내한다. */
+    glance?: boolean;
+    /** 0.3.4: 위젯·실시간 표시의 푸시 토큰(`PUT·DELETE /api/glance/push`)을 받는다. 이 Mac 에 APNs 키가 있을 때만 true(중계로는 보내지 않는다). */
+    glancePush?: boolean;
   };
 }
 

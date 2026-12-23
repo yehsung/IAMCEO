@@ -9,7 +9,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
 import { fileKindOf, memberRank, PERMISSION_MODES, type Bootstrap, type EngineStatus, type HerdrInfo, type TailnetStatus, type Member, type MessagePageOptions, type SyncSnapshot, type SyncCursor, type FileDoc, type WorkItem, type WsEvent } from "../shared/types.ts";
-import { CLI_PROVIDERS, REPORT_LANGUAGES } from "../shared/types.ts";
+import { CLI_PROVIDERS, REPORT_LANGUAGES, SECRETARY_CHARACTERS } from "../shared/types.ts";
 import type { OperationReceipt, ServerCapabilities } from "../shared/operations.ts";
 import type { DeliveryRecoveryService } from "./service-contracts.ts";
 import { ARTIFACT_CSP, buildArtifactSrcdoc } from "../shared/artifact-kit.ts";
@@ -22,7 +22,7 @@ import type { ErrorCode } from "../shared/error-codes.ts";
 import { classifyStorageError } from "./storage-errors.ts";
 import { oneLineProblem, SESSION_ID_RE, stripControls } from "./text.ts";
 import { Pairing, PAIR_CODE_TTL_MS, tailnetUrls, withMagicDnsNames } from "./pairing.ts";
-import { createPushHandler, type PushRoutesContext } from "./push/routes.ts";
+import { createPushHandler, requestLanguage, type PushRoutesContext } from "./push/routes.ts";
 import { TerminalStreams, type SocketData as TerminalSocketData } from "./terminal-stream.ts";
 type SocketData = TerminalSocketData & { lite?: boolean; window?: boolean };
 import { ModelCatalogReader } from "./models.ts";
@@ -40,6 +40,10 @@ import type { GitHooksRestoreResult, ServicePathAddResult } from "../shared/type
 import { createDiagnostics, type DiagnoseInput } from "./diagnose.ts";
 import { readSizeVitals, readVitals } from "./vitals.ts";
 import { defaultHostStatusDeps, HostStatusReader, type HostStatusDeps } from "./host-status.ts";
+import { GlanceReader } from "./glance.ts";
+import { GlancePusher, type GlancePusherDeps } from "./push/glance.ts";
+import { GlanceSubscriptions } from "./push/glance-store.ts";
+import { GLANCE_PUSH_KINDS, type GlancePushRemoveResult } from "../shared/glance.ts";
 import type { CliAccountsResponse, CliLogin, CliProvider, CliUpdateInfo, CliUpdatesResponse, DiagnoseResult } from "../shared/types.ts";
 import { CLI_INFO } from "../shared/types.ts";
 import { appVersionAtLeast, compatFields, readAppClient, SeenApps } from "./app-version.ts";
@@ -105,6 +109,10 @@ export interface ServerContext {
    * 시험(IAMCEO_TEST)에서 run 을 넣지 않으면 vm_stat·sysctl·pmset 을 돌리지 않는다(그 칸이 null).
    */
   hostStatus?: Partial<HostStatusDeps>;
+  /** 0.3.4: 위젯·실시간 표시의 보내기(server/push/glance-sender.ts). 이 Mac 의 APNs 키를 쓴다. 없으면 토큰을 받지 않는다. */
+  glanceSender?: GlancePusherDeps["sender"];
+  /** 시험용. 실시간 표시의 시계와 타이머. */
+  glanceClock?: Pick<GlancePusherDeps, "now" | "setTimer" | "clearTimer">;
 }
 
 /**
@@ -578,6 +586,14 @@ async function parseBody<S extends z.ZodType>(req: Request, schema: S): Promise<
   return validateBody(raw, schema);
 }
 
+const glanceDeviceId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).transform(value => value.toLowerCase());
+const glanceActivityId = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
+/** 0.3.4: 위젯·실시간 표시의 토큰 등록. 활동의 ID·시작 시각은 activity 에만, 그때는 꼭 있어야 한다. */
+const GlancePushSchema = z.strictObject({ deviceId: glanceDeviceId, kind: z.enum(GLANCE_PUSH_KINDS), token: z.string().max(1024).regex(/^(?:[0-9a-f]{2})+$/i),
+  environment: z.enum(["sandbox", "production"]), activityId: glanceActivityId.optional(), activityStartedAt: z.number().int().min(1_500_000_000).max(10_000_000_000).optional() })
+  .refine(body => (body.kind === "activity") === (body.activityId !== undefined) && (body.kind === "activity") === (body.activityStartedAt !== undefined), { path: ["activityId"], message: "activity 일 때만 activityStartedAt 과 함께 보냅니다" });
+const GlancePushRemoveSchema = z.strictObject({ deviceId: glanceDeviceId, kind: z.enum([...GLANCE_PUSH_KINDS, "live"]).optional(), activityId: glanceActivityId.optional() });
+
 function validateBody<S extends z.ZodType>(raw: unknown, schema: S): z.output<S> {
   const parsed = schema.safeParse(raw);
   if (parsed.success) return parsed.data;
@@ -791,18 +807,24 @@ type PrincipalOf = (req: Request) => Principal | null;
 /** N(C8): 연결 QR 주소의 맨 앞에 실을 HTTPS 주소. 대표가 켜고 지금 확인될 때만. */
 type PairHttpsUrl = () => Promise<string | null>;
 
-function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, pairHttpsUrl: PairHttpsUrl = async () => null): Route[] {
-  const { config, store, orch, bus } = ctx;
-  const models = new ModelCatalogReader(config);
-  // 0.3.0: '메인 컴퓨터' 상태. 서버 시작 시각은 이 프로세스가 뜬 때(한 번만 센다). 계정은 서버가 이미 읽어 둔 것만(새로 읽지 않는다).
+/** '메인 컴퓨터' 상태. 서버 시작 시각은 이 프로세스가 뜬 때(한 번만 센다). 계정은 서버가 이미 읽어 둔 것만(새로 읽지 않는다). */
+function serverHostStatus(ctx: ServerContext): HostStatusReader {
+  const { config, store } = ctx;
   const processStartedAt = new Date(Date.now() - process.uptime() * 1000).toISOString();
-  const hostStatus = new HostStatusReader({
+  return new HostStatusReader({
     ...defaultHostStatusDeps(
       () => { const size = readSizeVitals(config.dbPath); return { version: VERSION, startedAt: processStartedAt, rssMb: size.rssMb, dbMb: size.dbMb }; },
       () => readUsageLimits(store.db),
       () => ctx.cliLogins?.knownAccounts() ?? []),
     ...ctx.hostStatus,
   });
+}
+/** 재는 값은 하나를 같이 쓴다: 홈의 카드·위젯·실시간 표시가 겹쳐 불러도 명령은 3초에 한 번이다. */
+interface GlanceServices { host: HostStatusReader; reader: GlanceReader; pusher: GlancePusher | null }
+
+function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, glance: GlanceServices, pairHttpsUrl: PairHttpsUrl = async () => null): Route[] {
+  const { config, store, orch, bus } = ctx;
+  const models = new ModelCatalogReader(config);
   const folders = new Folders(ctx.folderHome);
   const github = new GitHub(folders, { ...process.env }, 600_000, { stateHome: config.home, freeBytes: ctx.githubFreeBytes });
   const legacyProjectPatches = new Set<string>();
@@ -1034,6 +1056,11 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         decisionRecord: true,
         decisionReanswer: true,
         secretaryChat: true,
+        // 0.3.4: 프로젝트마다 비서의 모습 고르기(PUT /api/projects/:id/secretary/character).
+        secretaryCharacters: true,
+        // 0.3.4: 위젯이 읽는 한 묶음(GET /api/glance)과, 이 Mac 의 APNs 키로 위젯·실시간 표시를 갱신할 수 있는가(PUT /api/glance/push).
+        glance: true,
+        glancePush: glance.pusher?.available() ?? false,
       } };
       return Response.json(body);
     }),
@@ -1111,7 +1138,27 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     // 읽기만 한다. 3초 안의 요청은 같은 값을 받고, 외부 명령이 실패하면 그 칸만 null 이다.
     route("GET", "/api/host", async (_req, url) => {
       strictQuery(url, []);
-      return Response.json(await hostStatus.read(), { headers: { "Cache-Control": "no-store" } });
+      return Response.json(await glance.host.read(), { headers: { "Cache-Control": "no-store" } });
+    }),
+    // ---- 0.3.4: 위젯과 잠금화면 실시간 표시(shared/glance.ts). 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404 ----
+    route("GET", "/api/glance", async (_req, url) => {
+      strictQuery(url, []);
+      return Response.json(await glance.reader.read(), { headers: { "Cache-Control": "no-store" } });
+    }),
+    route("PUT", "/api/glance/push", async (req, url) => {
+      strictQuery(url, []);
+      const body = await parseBody(req, GlancePushSchema);
+      // 본문을 기다리는 사이 끊긴 기기의 토큰을 남기지 않는다.
+      if (!stillAuthorized(req)) throw new ApiError(401, ERROR_CODES.auth_changed.ko, "auth_changed");
+      if (!glance.pusher?.available(body.environment)) throw new ApiError(409, ERROR_CODES.glance_push_unavailable.ko, "glance_push_unavailable");
+      const principal = principalOf(req);
+      return Response.json(glance.pusher.register(body, requestLanguage(req), principal?.kind === "device" ? principal.id : null));
+    }),
+    route("DELETE", "/api/glance/push", (_req, url) => {
+      strictQuery(url, ["deviceId", "kind", "activityId"]);
+      const query = validateBody(Object.fromEntries(url.searchParams), GlancePushRemoveSchema);
+      const result: GlancePushRemoveResult = { ok: true, removed: glance.pusher?.remove(query.deviceId, query.kind ?? null, query.activityId ?? null) ?? 0 };
+      return Response.json(result);
     }),
     route("GET", "/api/sync", async (req, url) => {
       strictQuery(url, ["projectId", "lite", "window"]);
@@ -1343,6 +1390,14 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       if (!orch.setSecretaryMode) throw new ApiError(501, "비서 모드를 지원하지 않습니다", "secretary_mode_unsupported");
       return Response.json(await orch.setSecretaryMode(id!, body));
     }),
+    // 0.3.4: 비서의 모습(아잉이 종류)만 바꾼다. 비서 세션·모드는 건드리지 않아 일하는 중에도 된다.
+    route("PUT", "/api/projects/:id/secretary/character", async (req, url, [id]) => {
+      strictQuery(url, []);
+      activeProject(id!);
+      const body = await parseBody(req, z.strictObject({ character: z.enum(SECRETARY_CHARACTERS) }));
+      store.setSecretaryCharacter(id!, body.character);
+      return Response.json({ mode: store.getSecretaryMode(id!), project: store.requireProject(id!) } satisfies SecretaryModeResult);
+    }),
     // ---- 0.3.0: 팀장별 작업본. 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 capabilities.worktrees 를 보고 그 줄을 숨긴다) ----
     // 쓰기 서버(라이브 홈)가 아니면 PUT·보관은 worktree_writes_disabled. 목록은 읽기만이라 어느 서버에서나 된다.
     route("GET", "/api/projects/:id/worktrees", async (_req, url, [id]) => {
@@ -1455,11 +1510,13 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       }
       if (store.requireDecision(id!).kind === "tool_permission") {
         // K(E2): 도구 승인 카드의 답은 기다리는 훅에 바로 간다. 실행 엔진 연결과 상관없어 도달 검사를 하지 않는다. 같은 답의 재전송은 그 카드를 돌려준다.
-        const repeated = store.checkAnswer(id!, body);
+        // 글로 답한 화면 카드는 글을 저장하지 않으므로 같은 글인지를 카드 쪽이 안다(sameTypedAnswer).
+        const check = () => orch.sameTypedAnswer?.(id!, body) ? store.requireDecision(id!) : store.checkAnswer(id!, body);
+        const repeated = check();
         if (repeated) return Response.json(repeated);
         const answered = await once(`decision:${id}`, () => orch.answerDecision(id!, body));
         // 동시에 온 다른 답이 앞 요청의 결과를 받아 가면 안 된다.
-        store.checkAnswer(id!, body);
+        check();
         return Response.json(answered);
       }
       const duplicate = store.checkAnswer(id!, body);
@@ -1980,16 +2037,25 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     const v4 = peer ? v4ToInt(peer) : null;
     return peer === "::1" || (v4 !== null && inSubnet(v4, LOOPBACK_V4.base, LOOPBACK_V4.mask));
   };
+  /** 자격을 잃은 기기의 위젯·실시간 표시 등록을 지운다. 실패해도 끊기를 막지 않는다(보내기 전에 다시 거른다). */
+  const revokeGlance = (sharedCode = false): void => { try { glancePusher?.accessRevoked(sharedCode); } catch { console.error("위젯 등록 정리 실패"); } };
   /** 기기 열쇠를 모두 끊은 뒤: 그 열쇠로 연 실시간 연결·터미널 스트림을 닫고 열려 있는 QR 도 무른다. */
   const afterRevokeAll = (): void => {
     pairing.invalidate();
     dropSockets(data => !!data.deviceId, "이 기기의 연결이 끊겼습니다. 다시 연결하세요");
+    revokeGlance();
   };
   const grantIsCurrent = (grant: { principal: Principal; generation: number } | undefined): boolean =>
     !!grant && (grant.principal.kind === "device" ? deviceKeys.isActive(grant.principal.id) : grant.generation === authGeneration);
   const stillAuthorized: StillAuthorized = req => grantIsCurrent(grants.get(req));
   const principalOf: PrincipalOf = req => grants.get(req)?.principal ?? null;
-  const routes = apiRoutes(ctx, () => reachableUrls(hosts, boundPort), pairing, monitor, tailnetField, stillAuthorized, principalOf, () => tailnetHttps.pairingUrl());
+  // 0.3.4: 위젯·실시간 표시. 등록된 토큰이 없으면 타이머도 재기도 없다.
+  const hostStatus = serverHostStatus(ctx), glanceReader = new GlanceReader(store, hostStatus, now => readUsageLimits(store.db, now, { keepReset: true }));
+  const glancePusher = ctx.push && ctx.glanceSender ? new GlancePusher({ subscriptions: new GlanceSubscriptions(store.db, ctx.glanceClock?.now), sender: ctx.glanceSender,
+    work: () => glanceReader.work(), read: () => glanceReader.read(), serverId: () => ctx.push!.store.serverId,
+    ready: () => ctx.daemon?.().ready !== false, ...ctx.glanceClock }) : null;
+  const routes = apiRoutes(ctx, () => reachableUrls(hosts, boundPort), pairing, monitor, tailnetField, stillAuthorized, principalOf,
+    { host: hostStatus, reader: glanceReader, pusher: glancePusher }, () => tailnetHttps.pairingUrl());
   const pushHandler = ctx.push ? createPushHandler(ctx.push) : null;
   const sockets = new Set<ServerWebSocket<SocketData>>();
   const v2Sockets = new Set<ServerWebSocket<SocketData>>();
@@ -2041,7 +2107,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       const auth = authorize(req, server);
       if (!auth.ok) return refuseAuth(auth);
       seenApps.note(readAppClient(req.headers));
-      if (ctx.daemon?.().ready === false && (path === "/api/sync" || path === "/api/readiness" || path === "/api/runtime" || path === "/api/bootstrap" || /^\/api\/projects\/[^/]+\/state$/.test(path) || path === "/api/push/status")) return starting();
+      if (ctx.daemon?.().ready === false && (path === "/api/sync" || path === "/api/readiness" || path === "/api/runtime" || path === "/api/bootstrap" || /^\/api\/projects\/[^/]+\/state$/.test(path) || path === "/api/push/status" || path.startsWith("/api/glance"))) return starting();
       const terminal = /^\/api\/members\/([^/]+)\/terminal\/stream$/.exec(path);
       if (terminal) {
         if (req.method !== "GET") return fail(405, "허용되지 않는 메서드입니다", "method_not_allowed");
@@ -2279,6 +2345,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     pairing.invalidate();
     // G: 공용 코드로 연 연결만 닫는다. 기기 열쇠로 붙은 기기(새 QR 로 연결한 iPhone)는 그대로다.
     dropSockets(data => !data.deviceId, "접속 코드가 바뀌었습니다. 다시 연결하세요");
+    revokeGlance(true);
     deviceKeys.recordRotation(peer);
     const result: AuthRotateResult = { accessCode, version: VERSION, ...(revokedDevices !== undefined ? { revokedDevices } : {}) };
     return durabilityUnknown ? fail(500, "교체된 설정의 디스크 동기화를 확인하지 못했습니다. 이 Mac에서 iamceo open으로 현재 코드를 확인하세요", "AUTH_ROTATION_OUTCOME_UNKNOWN") : Response.json(result);
@@ -2344,6 +2411,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     if (!device) return fail(404, ERROR_CODES.device_not_found.ko, "device_not_found");
     // 그 기기의 실시간 연결과 터미널 스트림을 바로 닫는다. HTTP 는 다음 요청부터 401 device_revoked.
     dropSockets(data => data.deviceId === id, "이 기기의 연결이 끊겼습니다. 다시 연결하세요");
+    revokeGlance();
     // 그 기기가 만든 QR 도 무른다(지금은 QR 을 공용 코드로만 만들 수 있지만, 그 약속이 바뀌어도 끊은 기기의 QR 이 남지 않게).
     pairing.invalidateOwner(principalKey({ kind: "device", id: id! }));
     const result: DeviceRevokeResult = { ok: true, device: { ...device, current: grant.principal.kind === "device" && grant.principal.id === id } };
@@ -2509,6 +2577,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     }
   }), WS_PING_MS);
   pingTimer.unref?.();
+  glancePusher?.start(bus);
 
   let publishedEpoch = bus.epoch;
   const unsubscribe = bus.subscribe((event, cursor) => {
@@ -2553,6 +2622,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
         clearInterval(hostTimer);
         clearInterval(pingTimer);
         clearInterval(accessLogTimer);
+        // 재던 중이면 몇 초 걸릴 수 있다. 아래의 연결 닫기를 늦추지 않고 끝에서 기다린다.
+        const glanceStopped = glancePusher?.stop().catch(() => undefined);
         if (ownUsage) { ownUsage.stop(); if (ctx.usage === ownUsage) ctx.usage = undefined; }
         if (ownLogins) { await ownLogins.close().catch(() => undefined); if (ctx.cliLogins === ownLogins) ctx.cliLogins = undefined; }
         if (ownUpdates) { await ownUpdates.stop(); if (ctx.cliUpdates === ownUpdates) ctx.cliUpdates = undefined; }
@@ -2572,6 +2643,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
         // Bun 1.3.14는 서버가 먼저 닫은 WS를 pendingWebSockets에 남긴다.
         // force stop은 한 번만 호출하고 실제 요청/소켓의 종료를 직접 기다린다.
         await (closedEpochSockets ? Promise.all([...requests]) : Promise.all(stopped));
+        await glanceStopped;
         // 남은 요청까지 끝난 뒤 모아 둔 접속 기록을 쓴다(DB 는 부르는 쪽이 이 뒤에 닫는다. 이미 닫혔으면 조용히 넘어간다).
         deviceKeys.flush();
         if (!ctx.loopMonitor) monitor.stop();

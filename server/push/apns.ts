@@ -9,7 +9,7 @@ import type { TextLang } from "../../shared/server-text.ts";
 import { CLI_INFO, type CliProvider } from "../../shared/types.ts";
 
 export const APNS_ORIGINS = Object.freeze({ sandbox: "https://api.sandbox.push.apple.com:443", production: "https://api.push.apple.com:443" });
-export const APNS_TTL_MS = Object.freeze({ decision: 3_600_000, approval_wait: 900_000, error: 900_000, report_complete: 3_600_000, todo_created: 3_600_000, report_blocked: 900_000, test: 300_000, tailnet_off: 900_000, cli_update: 6 * 3_600_000 });
+export const APNS_TTL_MS = Object.freeze({ decision: 3_600_000, approval_wait: 900_000, error: 900_000, report_complete: 3_600_000, todo_created: 3_600_000, report_blocked: 900_000, test: 300_000, tailnet_off: 900_000, cli_update: 6 * 3_600_000, secretary_reply: 3_600_000 });
 
 export interface APNsNotification {
   environment: PushEnvironment;
@@ -105,12 +105,15 @@ export const PUSH_BODIES: Record<TextLang, Record<PushEventKind | "report_more",
     // 0.2.7(D4-3)
     tailnet_off: "서버 Mac의 Tailscale이 꺼져 있어 iPhone에서 연결할 수 없습니다. Mac에서 Tailscale을 켜 주세요.",
     // 0.2.11: 실제 글은 CLI_UPDATE_BODIES(이름·판). 이 줄은 그 틀을 못 쓸 때만의 대신 글이다(target 검사가 통과하면 쓰이지 않는다).
-    cli_update: "AI 도구 새 판이 나왔습니다." },
+    cli_update: "AI 도구 새 판이 나왔습니다.",
+    // 0.3.4
+    secretary_reply: "비서 아잉이가 메시지를 보냈어요." },
   en: { decision: "There is a new decision.", approval_wait: "Your confirmation is needed to continue.", error: "Please check a problem with a run.",
     report_complete: "A completion report arrived.", todo_created: "There is a new to-do for you.", report_blocked: "Please check a blocked report.",
     test: "Checking iPhone notifications.", report_more: "More completion reports arrived.",
     tailnet_off: "Tailscale is off on your server Mac, so this iPhone can't connect. Turn Tailscale on on the Mac.",
-    cli_update: "A new version of an AI tool is available." },
+    cli_update: "A new version of an AI tool is available.",
+    secretary_reply: "Your assistant Aing sent you a message." },
 };
 /** 0.2.11 cli_update: CLI 이름과 판만 넣는다(target 의 cli·version 은 아래에서 검사한 값이다). */
 export const CLI_UPDATE_BODIES: Record<TextLang, (name: string, version: string) => string> = {
@@ -134,7 +137,7 @@ export function buildAPNsPayload(notification: APNsNotification): PushPayload {
       if (hint.screen !== "team" || !id(hint.projectId) || !id(hint.memberId)) throw new Error("invalid_payload");
       target = { screen: "team", projectId: hint.projectId, memberId: hint.memberId };
       break;
-    case "report_complete": case "report_blocked":
+    case "report_complete": case "report_blocked": case "secretary_reply":
       if (hint.screen !== "chat" || !id(hint.projectId) || !id(hint.messageId) ||
           (hint.memberId !== null && !id(hint.memberId)) || (hint.groupId !== undefined && !uuid(hint.groupId))) throw new Error("invalid_payload");
       target = { screen: "chat", projectId: hint.projectId, memberId: hint.memberId, messageId: hint.messageId,
@@ -415,6 +418,16 @@ export class APNsClient {
       return { ...provider };
     });
   }
+  /** 0.3.4: 위젯·실시간 표시(glance-sender.ts)가 같은 키의 서명 토큰을 나눠 쓴다. 키가 없는 환경은 null. */
+  signer(environment: PushEnvironment): { credential: APNsCredential; tokens: APNsTokenCache } | null {
+    const credential = this.config.credentials[environment];
+    return credential && !this.#closed ? { credential, tokens: this.tokensOf(credential) } : null;
+  }
+  private tokensOf(credential: APNsCredential): APNsTokenCache {
+    let tokens = this.#tokens.get(credential.cacheKey);
+    if (!tokens) { tokens = new APNsTokenCache(credential, this.now); this.#tokens.set(credential.cacheKey, tokens); }
+    return tokens;
+  }
   send(notification: APNsNotification): Promise<APNsResult> {
     // Snapshot before queuing: callers cannot change a token or target while awaiting a stream.
     const snapshot = { ...notification, target: { ...notification.target } };
@@ -440,8 +453,7 @@ export class APNsClient {
       if (!uuid(notification.deliveryId) || !/^(?:[0-9a-fA-F]{2}){1,512}$/.test(notification.deviceToken)) throw new Error();
       body = serializeAPNsPayload(buildAPNsPayload(notification));
     } catch { return { state: "failed", reason: "invalid_payload" }; }
-    let tokens = this.#tokens.get(credential.cacheKey);
-    if (!tokens) { tokens = new APNsTokenCache(credential, this.now); this.#tokens.set(credential.cacheKey, tokens); }
+    const tokens = this.tokensOf(credential);
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         if (this.#closed) return { state: "unavailable", reason: "shutdown" };

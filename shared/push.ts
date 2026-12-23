@@ -7,12 +7,13 @@ export type PushKind = (typeof PUSH_KINDS)[number];
  * 알림 사건의 종류. 기기 설정 칸(PushKind)에 더해, 설정 칸이 없는 것: test(연결 확인)와
  * tailnet_off(0.2.7 D4-3: 서버 Mac 의 Tailscale 이 꺼져 iPhone 에서 연결할 수 없다. '실행 문제(error)' 설정을 따른다).
  * cli_update(0.2.11: 서버 Mac 의 AI 도구에 새 판이 나왔다. 판마다 한 번. 종류별 설정 칸 없이 기기의 알림 켜기만 따른다).
+ * secretary_reply(0.3.4: 비서 모드에서 비서가 대표 대화에 쓴 글. 글마다 한 번. 완료·막힘 글은 그 종류로 간다. 설정 칸 없이 기기의 알림 켜기만 따른다).
  * 출시 앱은 모르는 종류의 알림을 눌러도 화면을 옮기지 않을 뿐 배너는 그대로 보인다(문구는 서버·중계가 만든다).
  */
-export type PushEventKind = PushKind | "test" | "tailnet_off" | "cli_update";
-/** 이 종류의 알림을 보낼지 정하는 기기 설정 칸. test·cli_update 는 늘 보낸다(null). */
+export type PushEventKind = PushKind | "test" | "tailnet_off" | "cli_update" | "secretary_reply";
+/** 이 종류의 알림을 보낼지 정하는 기기 설정 칸. test·cli_update·secretary_reply 는 늘 보낸다(null). */
 export function pushPreferenceOf(kind: PushEventKind): PushKind | null {
-  return kind === "test" || kind === "cli_update" ? null : kind === "tailnet_off" ? "error" : kind;
+  return kind === "test" || kind === "cli_update" || kind === "secretary_reply" ? null : kind === "tailnet_off" ? "error" : kind;
 }
 export type PushPreferences = Record<PushKind, boolean>;
 /** 종류 기본값과 전체 opt-in은 별개다. 새 기기의 enabled는 false다. */
@@ -26,6 +27,17 @@ export const DEFAULT_PUSH_PREFERENCES: Readonly<PushPreferences> = Object.freeze
 });
 export const DEFAULT_PUSH_BUNDLE_ID = "com.yehsung.iamceo";
 export const PUSH_REPORT_GROUP_WINDOW_MS = 120_000;
+/**
+ * 0.3.4 비서 모드: 새 결재 알림을 미루는 시간. 그 안에 비서가 그 결재를 전하면 비서 글 알림 하나만 간다(같은 일로 두 번 울리지 않게).
+ * 비서가 못 전하면 이 시간 뒤에 결재 알림이 그대로 간다. 실제 기록에서 비서는 보통 8~13초, 자리를 비운 동안 모아도 1분 남짓에 전했다.
+ */
+export const PUSH_SECRETARY_DECISION_DELAY_MS = 120_000;
+
+/**
+ * 0.3.4: '승인 대기' 알림을 미루는 시간. 막힌 창은 훅이 곧바로, 또는 서버가 5초 뒤 화면을 읽어 결재 카드로 올린다. 카드가 열리면 결재 알림 하나만 가고
+ * 이 알림은 거둔다(PushStore.isEventCurrent). 카드가 열리지 않으면 이 시간 뒤에 그대로 간다.
+ */
+export const PUSH_APPROVAL_CARD_DELAY_MS = 8_000;
 
 export type PushEnvironment = "sandbox" | "production";
 export type PushAuthorization = "authorized" | "provisional" | "ephemeral" | "denied" | "notDetermined";

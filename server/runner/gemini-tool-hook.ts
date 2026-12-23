@@ -38,7 +38,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSy
 import { dirname, isAbsolute, join } from "node:path";
 import { bunScriptCommand, shellQuote as quote } from "./bun-script.ts";
 import type { GeminiHookSet } from "./gemini-hooks.ts";
-import { PERMISSION_HOOK_TIMEOUT_SEC, TOOL_PERMISSION_POLL_MS, TOOL_PERMISSION_TTL_MS } from "./permission-hook.ts";
+import { PERMISSION_CUT_MARK, PERMISSION_HOOK_TIMEOUT_SEC, TOOL_PERMISSION_POLL_MS, TOOL_PERMISSION_TTL_MS } from "./permission-hook.ts";
 import { GEMINI_SUBAGENT_TIERS, isGeminiSubagentTier, type GeminiSubagentTier } from "../../shared/types.ts";
 import { GEMINI_OWN_MCP_SERVERS } from "./gemini-inject.ts";
 import { gitGuardFactory, guardStandalone, type GitGuardConfig } from "../git-guard.ts";
@@ -202,13 +202,13 @@ GIT_GUARD_BLOCK
     const data = await response.json();
     return isObject(data) ? data : null;
   };
-  // 긴 글은 자르고, 깊은 구조·긴 목록은 잘라 낸다. 가리기·요약은 서버가 한다.
+  // 긴 글은 자르고, 깊은 구조·긴 목록은 잘라 낸다. 자른 자리에는 표지(CUT)를 남긴다: 서버가 '다 보이지 않는 카드'로 둔다. 가리기·요약은 서버가 한다.
   const shrink = (value, depth) => {
-    if (typeof value === 'string') return value.length > MAX_STRING ? value.slice(0, MAX_STRING) + '…' : value;
+    if (typeof value === 'string') return value.length > MAX_STRING ? value.slice(0, MAX_STRING) + CUT : value;
     if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
-    if (depth >= 5) return '…';
-    if (Array.isArray(value)) return value.slice(0, 40).map((item) => shrink(item, depth + 1));
-    if (isObject(value)) { const out = {}; for (const key of Object.keys(value).slice(0, 60)) out[key] = shrink(value[key], depth + 1); return out; }
+    if (depth >= 5) return CUT;
+    if (Array.isArray(value)) return value.slice(0, 40).map((item) => shrink(item, depth + 1)).concat(value.length > 40 ? [CUT] : []);
+    if (isObject(value)) { const out = {}, keys = Object.keys(value); for (const key of keys.slice(0, 60)) out[key] = shrink(value[key], depth + 1); if (keys.length > 60) out[CUT] = true; return out; }
     return null;
   };
   const text = (value, max) => typeof value === 'string' && value.length > 0 ? value.slice(0, max) : null;
@@ -286,7 +286,7 @@ export function writeGeminiToolHook(runDir: string, options: GeminiToolHookScrip
   const total = options.totalMs ?? TOOL_PERMISSION_TTL_MS + 30_000;
   const poll = options.pollMs ?? TOOL_PERMISSION_POLL_MS;
   if (![local, total, poll].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error("Invalid gemini tool hook limits");
-  const content = [`const LOCAL_MS = ${local};`, `const TOTAL_MS = ${total};`, `const POLL_MS = ${poll};`, "const MAX_STRING = 4000;", `const MAX_INPUT = ${16 * 1024 * 1024};`,
+  const content = [`const LOCAL_MS = ${local};`, `const TOTAL_MS = ${total};`, `const POLL_MS = ${poll};`, "const MAX_STRING = 24000;", `const CUT = ${JSON.stringify(PERMISSION_CUT_MARK)};`, `const MAX_INPUT = ${16 * 1024 * 1024};`,
     `const WRITE_TOOLS = ${JSON.stringify(GEMINI_WRITE_TOOLS)};`, `const READ_TOOLS = ${JSON.stringify(GEMINI_READ_TOOLS)};`, `const WEB_TOOLS = ${JSON.stringify(GEMINI_WEB_TOOLS)};`,
     `const PATH_KEYS = ${JSON.stringify(PATH_KEYS)};`, `const TIERS = ${JSON.stringify(GEMINI_SUBAGENT_TIERS)};`, `const OWN_SERVERS = ${JSON.stringify(options.ownServers ?? GEMINI_OWN_MCP_SERVERS)};`,
     ...(guard ? [`const GUARD_FACTORY = ${gitGuardFactory.toString()};`] : []), SCRIPT.replace(guard ? "GIT_GUARD_BLOCK" : "\nGIT_GUARD_BLOCK", guard ? GUARD_BLOCK : "")].join("\n");

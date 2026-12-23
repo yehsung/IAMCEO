@@ -69,6 +69,7 @@ function seedOutbound(db: Database): void {
   db.query("INSERT INTO push_meta (id,server_id,created_at) VALUES (1,'server-original',?)").run(at);
   db.query(`INSERT INTO push_devices (id,label,platform,bundle_id,environment,token,authorization,enabled,state,registered_at,last_seen_at,expires_at)
     VALUES ('device','기기','ios','com.yehsung.iamceo','sandbox','fixture-token','authorized',1,'active',?,?,?)`).run(at, at, "2027-01-01T00:00:00.000Z");
+  db.query("INSERT INTO glance_subscriptions (device_id,kind,token,environment,registered_at,updated_at) VALUES ('device','widget','fixture-glance','sandbox',?,?)").run(at, at);
   for (const state of ["queued", "retry", "sending", "accepted", "unknown"]) {
     db.query("INSERT INTO push_events (id,source_key,kind,target,occurred_at,expires_at) VALUES (?,?,'decision','{}',?,?)").run(state, state, at, "2027-01-01T00:00:00.000Z");
     db.query("INSERT INTO push_deliveries (id,event_id,device_id,registration_generation,state,next_attempt_at,expires_at) VALUES (?,?,'device',1,?,?,?)").run(state, state, state, at, "2027-01-01T00:00:00.000Z");
@@ -455,6 +456,9 @@ describe("separate-home restore and outbound reconciliation", () => {
     const state = JSON.parse(db.query<{ value: string }, []>("SELECT value FROM settings WHERE key='restoreReconciliation'").get()!.value);
     expect(state).toMatchObject({ enabledProjects: ["p"], reconciliationRequired: true, outboundEnabled: false, mode });
     expect(f.db.query("SELECT enabled FROM push_devices").get()).toEqual({ enabled: 1 });
+    // 위젯·실시간 표시의 토큰은 복원한 홈에 남지 않는다(원본은 그대로).
+    expect(db.query("SELECT COUNT(*) AS n FROM glance_subscriptions").get()).toEqual({ n: 0 });
+    expect(f.db.query("SELECT COUNT(*) AS n FROM glance_subscriptions").get()).toEqual({ n: 1 });
     expect(verifyRestoredHome(f.destination)).toEqual(result);
   });
 

@@ -12,7 +12,7 @@ import { formatTextDate, isServerOnlyText, mustRender, renderServerText, SERVER_
 import { Store } from "../server/store.ts";
 import { josa } from "../server/roles.ts";
 import { ApiRecovery, USAGE_RESUME_OPTION, withRo } from "../server/api-outage.ts";
-import { describeToolRequest, describeToolTargets, TOOL_PERMISSION_OPTIONS, toolActionRef, toolPermissionCard, toolPermissionCardTexts } from "../server/tool-permission.ts";
+import { describeToolRequest, describeToolTargets, TOOL_PERMISSION_NOTE_ONLY, TOOL_PERMISSION_OPTIONS, toolActionRef, toolPermissionCardTexts } from "../server/tool-permission.ts";
 import { RESTART_EXIT_NOTE, RESTART_REOPENED_NOTE } from "../server/restart-wake.ts";
 import { conductorName, DEFAULT_NAMES, firstRunLang } from "../server/text.ts";
 import { deliveryNoteCode, NOTE_CODES } from "../server/hold-codes.ts";
@@ -236,17 +236,19 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
       expect([tool, ko(toolActionRef(tool))]).toEqual([tool, action]);
       for (const cwd of ["/private/tmp/w", null]) {
         const info = { tool, action, target, cwd, expiresAt: "2026-11-14T01:00:00.000Z" };
-        const old = toolPermissionCard({ name: "결제 연동" }, info, 600_000);
         const refs = toolPermissionCardTexts({ name: "결제 연동" }, info, 600_000);
-        expect(ko(refs.text)).toBe(old.detail);
-        expect(ko({ code: "card.tool_permission.title", params: refs.text.params })).toBe(old.title);
+        // 0.3.4: 본문에 왜 묻는지·내용·폴더·남은 시간이 있고, 마지막 줄은 메모만 보낸 답의 뜻이다.
+        const detail = ko(refs.text);
+        expect(detail).toContain(`**${action}**`);
+        expect(detail).toContain(target);
+        expect(detail).toContain("먼저 묻도록 설정되어 있습니다");
+        expect(detail.includes("\n폴더: /private/tmp/w\n")).toBe(cwd !== null);
+        expect(detail.split("\n").at(-1)).toBe(TOOL_PERMISSION_NOTE_ONLY);
+        expect(ko({ code: "card.tool_permission.ask.title", params: refs.text.params })).toStartWith(`${action}: `);
         expect(en(refs.text)).not.toMatch(/명령 실행|폴더:|허용·거절/);
-        // 두 언어의 대상을 실어도 한국어는 그대로, 영어에는 한국어 붙임말이 없다(이름도 영문이면 한글이 하나도 없다).
+        // 두 언어의 대상을 실으면 영어에는 한국어 붙임말이 없다(이름도 영문이면 한글이 하나도 없다).
         const both = toolPermissionCardTexts({ name: "dev" }, { ...info, target: describeToolTargets(tool, input).ko }, 600_000, describeToolTargets(tool, input));
-        const oldDev = toolPermissionCard({ name: "dev" }, info, 600_000);
-        expect(ko(both.text)).toBe(oldDev.detail);
-        expect(ko({ code: "card.tool_permission.title", params: both.text.params })).toBe(oldDev.title);
-        expect([tool, HANGUL.test(en(both.text)), HANGUL.test(en({ code: "card.tool_permission.title", params: both.text.params }))]).toEqual([tool, false, false]);
+        expect([tool, HANGUL.test(en(both.text)), HANGUL.test(en({ code: "card.tool_permission.ask.title", params: both.text.params }))]).toEqual([tool, false, false]);
       }
       expect([tool, HANGUL.test(en(toolActionRef(tool)))]).toEqual([tool, false]);
       expect([tool, HANGUL.test(describeToolRequest(tool, input, "en").target)]).toEqual([tool, false]);
@@ -340,7 +342,9 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
       // 0.2.7(D4-3) 새 종류. 기존 문구는 그대로다.
       tailnet_off: "서버 Mac의 Tailscale이 꺼져 있어 iPhone에서 연결할 수 없습니다. Mac에서 Tailscale을 켜 주세요.",
       // 0.2.11 새 종류의 대신 글(실제 글은 CLI_UPDATE_BODIES 의 이름·판 틀).
-      cli_update: "AI 도구 새 판이 나왔습니다." });
+      cli_update: "AI 도구 새 판이 나왔습니다.",
+      // 0.3.4 비서 글마다.
+      secretary_reply: "비서 아잉이가 메시지를 보냈어요." });
     for (const value of Object.values(PUSH_BODIES.en)) expect(HANGUL.test(value)).toBe(false);
   });
 
@@ -419,21 +423,21 @@ describe("저장과 응답: 코드는 문장과 맞을 때만 싣는다", () => 
     const info = { tool: "Bash", action: "명령 실행", target: "bun test", cwd: null, expiresAt: "2026-11-14T01:00:00.000Z" };
     const card = store.createToolPermissionDecision({ projectId: project.id, memberId: member.id, who: member.name, title: "t", detail: "d", options: TOOL_PERMISSION_OPTIONS,
       toolPermission: info, texts: toolPermissionCardTexts(member, info, 600_000) });
-    expect(card).toMatchObject({ title: "명령 실행: bun test", textLang: "ko", textCode: "card.tool_permission" });
+    expect(card).toMatchObject({ title: "명령 실행: bun test", textLang: "ko", textCode: "card.tool_permission.ask" });
     expect(card.options.map(o => o.label)).toEqual(["허용", "거절"]);
     store.patchSettings({ reportLanguage: "en" });
     const closed = store.closeDecision(card.id, { kind: null, reason: textRef("card.closed_member_removed", { name: "dev" }), by: "시스템" });
-    expect(closed).toMatchObject({ title: "Run a command: bun test", closeReason: "Closed along with dev, who left the team", textLang: "en", textCode: "card.tool_permission" });
+    expect(closed).toMatchObject({ title: "Run a command: bun test", closeReason: "Closed along with dev, who left the team", textLang: "en", textCode: "card.tool_permission.ask" });
     expect(HANGUL.test(closed.detail.replace(member.name, ""))).toBe(false);
     expect(closed.options.map(o => [o.label, o.desc])).toEqual([["Allow", "Runs it this one time only"], ["Deny", "Doesn't run it and tells the staff member"]]);
     expect(Object.keys(closed.optionTexts ?? {})).toEqual(["allow", "deny"]);
     expect(closed.closeReasonText).toEqual(textRef("card.closed_member_removed", { name: "dev" }));
     // 한국어 앱은 모든 칸을 코드로 다시 한국어로 그린다(한 카드가 한 언어).
     expect(ko({ code: closed.textCode!, params: closed.textParams })).toBe(card.detail);
-    expect(ko({ code: "card.tool_permission.title", params: closed.textParams })).toBe(card.title);
+    expect(ko({ code: "card.tool_permission.ask.title", params: closed.textParams })).toBe(card.title);
     // 같은 언어로 다시 열면(대표가 다시 엶) 앞 칸은 그대로, 다시 연 까닭만 더해진다.
     const again = store.reopenDecision(card.id, textRef("card.reopen_by_owner", { who: "dev" }));
-    expect(again).toMatchObject({ title: closed.title, detail: closed.detail, reopenNote: "You reopened the decision dev had closed", textLang: "en", textCode: "card.tool_permission" });
+    expect(again).toMatchObject({ title: closed.title, detail: closed.detail, reopenNote: "You reopened the decision dev had closed", textLang: "en", textCode: "card.tool_permission.ask" });
     expect(again.optionTexts).toEqual(closed.optionTexts);
   });
 
@@ -668,7 +672,9 @@ describe("영어 문장의 쓸모", () => {
       // 0.3.0 팀장별 작업본(② 막기 까닭·동시 상한 대기 글 코드 포함, ③ 반영·완료 보고·지시 응답 줄).
       "server/flows/worktree.ts", "server/git-guard.ts", "server/pump-verdict.ts", "server/flows/worktree-merge.ts"].map(p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8")).join("\n");
     // 대화 글·카드의 제목(`<코드>.title`)은 코드에서 저절로 고른다. 나머지는 textRef("코드") 나 표(ACTION_CODES)로 쓴다.
-    const unused = Object.keys(SERVER_TEXTS).filter(code => !code.endsWith(".title") && !sources.includes(`"${code}"`));
+    // card.tool_permission 은 0.3.4 전에 저장된 카드의 코드다(새 카드는 .ask). 옛 카드를 그 언어로 다시 그리는 데 쓴다.
+    const stored = new Set(["card.tool_permission"]);
+    const unused = Object.keys(SERVER_TEXTS).filter(code => !code.endsWith(".title") && !stored.has(code) && !sources.includes(`"${code}"`));
     expect(unused).toEqual([]);
   });
   test("보고 언어 값", () => {

@@ -185,6 +185,8 @@ function quarantineOutbound(db: Database, at: string): void {
     lease_until=NULL,finished_at=? WHERE state IN ('queued','retry','sending')`).run(at);
   db.query("UPDATE push_report_groups SET state='cancelled',closed_at=? WHERE state='open'").run(at);
   db.query("UPDATE push_report_group_recipients SET cancelled_at=? WHERE cancelled_at IS NULL").run(at);
+  // 0.3.4: 위젯·실시간 표시의 토큰은 복원하지 않는다(앱이 다시 연결되면 올린다). 그 표가 없는 옛 백업도 있다.
+  if (db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='glance_subscriptions'").get()) db.exec("DELETE FROM glance_subscriptions");
 }
 
 function quarantine(db: Database, manifest: BackupManifest, mode: "same-host" | "clone", at: string): string | null {

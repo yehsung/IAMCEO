@@ -795,6 +795,36 @@ export function ensureAuthTables(db: Database): boolean {
 }
 
 /**
+ * 0.3.4: 위젯·실시간 표시의 푸시 토큰(server/push/glance-store.ts). 기기와 종류(widget·activity·activity_start)마다 한 줄.
+ * 표만 더한다: 이전 판 서버는 모른 채 지나간다. auth_device_id 는 등록한 기기 열쇠(공용 접속 코드로 올렸으면 NULL)이고, 끊긴 기기의 줄을 지우는 데 쓴다.
+ * activity_started_at·start_after·start_log·ended_started_at 은 밀리초다.
+ */
+export const GLANCE_TABLE = `CREATE TABLE IF NOT EXISTS glance_subscriptions (
+  device_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  token TEXT NOT NULL,
+  environment TEXT NOT NULL,
+  language TEXT,
+  auth_device_id TEXT,
+  activity_id TEXT,
+  activity_started_at INTEGER,
+  start_log TEXT NOT NULL DEFAULT '[]',
+  start_after INTEGER,
+  ended_started_at INTEGER,
+  registered_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (device_id, kind)
+)`;
+
+/** 만들지 못해도 서버는 뜬다. 그때는 토큰을 받지 않는다(capabilities.glancePush 가 false). */
+export function ensureGlanceTable(db: Database): boolean {
+  try { db.exec(GLANCE_TABLE); return true; } catch {
+    console.warn("[db] 위젯·실시간 표시 등록 표를 만들지 못했습니다(다음 시작 때 다시 합니다)");
+    return false;
+  }
+}
+
+/**
  * F(E9): 보류·거절 사유 코드 열. members.fence_code(lastError 가 뜻하는 보류), messages.delivery_code(deliveryNote 가 뜻하는 보류),
  * operation_receipts.reason(넓은 거절 코드 아래의 좁은 사유). server/hold-codes.ts 가 쓰고 맞춘다.
  * 색인과 같은 까닭으로 MIGRATIONS 에 넣지 않는다: 판 번호를 올리면 이전 판 서버가 이 DB 를 열지 못한다. 열을 더하기만 한다(지우거나 이름을 바꾸지 않는다).
@@ -1391,6 +1421,8 @@ export function openDb(path: string): Database {
     ensureSecretarySchema(db);
     // 0.3.0: 팀장별 작업본 기록 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureWorktreeSchema(db);
+    // 0.3.4: 위젯·실시간 표시의 토큰 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
+    ensureGlanceTable(db);
     // 최근 사본 몇 개만 남긴다. 하루 안에 만든 것은 개수와 상관없이 둔다(방금 만든 사본은 늘 가장 최근 것이다).
     // 11-22: 예전에는 번호 이주가 실제로 돈 시작 때만 정리했는데, v33 뒤의 스키마 변경은 모두 ensure* 라 이주가 없어
     // v12~v32 사본 11개(263 MB)가 그대로 남았다. 이제 DB 를 열 때마다 본다(파일 목록 한 번이라 시작 시간에 영향이 없다).

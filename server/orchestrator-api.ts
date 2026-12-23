@@ -175,6 +175,8 @@ export interface OrchestratorApi {
   requestToolPermission?(member: Member, input: ToolPermissionRequest, signal?: AbortSignal): Promise<ToolPermissionPoll>;
   /** K(E2): 같은 카드를 다시 기다린다(/agent/permission/wait). 모르는 카드는 closed. */
   waitToolPermission?(member: Member, id: string, signal?: AbortSignal): Promise<ToolPermissionPoll>;
+  /** 0.3.4: 글로 답한 화면 카드에 온 답이 앞의 것과 같은가. null 이면 그런 카드가 아니다. */
+  sameTypedAnswer?(decisionId: string, req: AnswerReq): boolean | null;
   /** 터미널에서 CLI 를 부르는 명령. */
   cliCommand?(): string;
   listAgentTools(member: Member): AgentToolDef[] | Promise<AgentToolDef[]>;

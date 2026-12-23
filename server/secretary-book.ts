@@ -32,25 +32,39 @@ export const DIGEST_URGENT_MS = 3_000;
 export const CLOSED_STAGES: ReadonlySet<OwnerRequestStage> = new Set(["done", "dropped"]);
 
 /**
+ * 0.3.4(12-23 실사용: 8시간에 비서 글 44개): PM 의 급하지 않은 알림(owner_quiet)은 모아 두었다가 한 글로 전한다. 결재·막힘·완료·급한 알림은 예전처럼 바로 간다.
+ * 대표가 맡긴 요청의 소식은 30분, 그 밖은 2시간이다. 그 사이 다른 소식이 먼저 나가도 함께 싣지 않는다(결재 글이 길어지지 않게).
+ */
+export const DIGEST_QUIET_MS = 2 * 3_600_000;
+export const DIGEST_QUIET_REQUEST_MS = 30 * 60_000;
+/** 0.3.4: 대표가 자리를 비운 때 결재 열림을 이만큼 모은다(잇달아 올라온 카드·1분 안에 고쳐 올린 카드를 한 번에). 결재 푸시는 그대로 바로 간다. */
+export const DIGEST_DECISION_AWAY_MS = 60_000;
+/** 0.3.4: 같은 글의 팀원 경고를 이 안에 다시 전하지 않는다(12-23 실사용: 23분 사이에 같은 경고 둘). 고친 뒤 다시 난 오류를 놓치지 않게 짧게 둔다. */
+export const MEMBER_ALERT_REPEAT_MS = 3_600_000;
+
+/**
  * 소식 항목 종류.
  * - decision_opened: 모드 프로젝트에서 결재 카드가 열림(급함). owner_notify: PM 의 대표 알림(막힘·결재는 급함).
  * - request_done·request_blocked(급함): 요청이 끝남·막힘. todo_created: 대표 할 일이 생김.
+ * - owner_quiet(0.3.4): PM 의 급하지 않은 알림. 모아 두었다가 한 글로 전한다.
  * - owner_direct: 대표가 비상구로 PM·팀장에게 직접 보낸 글(깨우지 않음, 참고만). member_alert: 팀장·PM 이 오류·한도·로그인으로 멈춤·일이 끊김.
  */
-export type DigestItemKind = "decision_opened" | "owner_notify" | "request_done" | "request_blocked" | "todo_created" | "owner_direct" | "member_alert";
+export type DigestItemKind = "decision_opened" | "owner_notify" | "owner_quiet" | "request_done" | "request_blocked" | "todo_created" | "owner_direct" | "member_alert";
 export interface DigestItemInput {
   kind: DigestItemKind;
   /** 깨우는 항목. 깨우지 않는 항목만 있으면 창을 열지 않고 다음 창에 얹힌다. */
   wake: boolean;
   /** 급한 항목: 창을 지금 닫는다(곧바로 비서에게 간다). */
   urgent?: boolean;
+  /** 0.3.4: 자리를 비운 대표에게 급한 항목을 이만큼(ms) 더 모은다(결재 열림: 잇달아 올라온 카드를 한 번에). 대화 중이면 DIGEST_URGENT_MS 그대로. */
+  awayMs?: number;
   refType?: string | null;
   refId?: string | null;
   requestId?: string | null;
   /** 비서에게 가는 한 줄(AI 에게 주는 글). 부르는 쪽이 한 줄로 만든다. */
   text: string;
 }
-export interface DigestItem extends Required<Omit<DigestItemInput, "urgent">> { seq: number; createdAt: string }
+export interface DigestItem extends Required<Omit<DigestItemInput, "urgent" | "awayMs">> { seq: number; createdAt: string }
 export interface DigestWindow {
   id: string;
   projectId: string;
@@ -283,7 +297,7 @@ export class SecretaryBook {
   notifiedSince(projectId: string, memberId: string, since: string, requestId?: string | null): boolean {
     if (!this.available()) return false;
     return !!this.row(`SELECT 1 FROM messages m WHERE m.project_id = ? AND m.member_id = ? AND m.at >= ?
-        AND EXISTS (SELECT 1 FROM owner_digest_items i WHERE i.ref_type = 'message' AND i.ref_id = m.id AND i.kind IN ('owner_notify','request_done','request_blocked')${requestId ? " AND i.request_id = ?" : ""})
+        AND EXISTS (SELECT 1 FROM owner_digest_items i WHERE i.ref_type = 'message' AND i.ref_id = m.id AND i.kind IN ('owner_notify','owner_quiet','request_done','request_blocked')${requestId ? " AND i.request_id = ?" : ""})
       LIMIT 1`, projectId, memberId, since, ...(requestId ? [requestId] : []));
   }
 
@@ -295,7 +309,7 @@ export class SecretaryBook {
   closedNoticeOf(request: Pick<OwnerRequest, "id" | "stage" | "closedAt">): string | null {
     if (!this.available() || (request.stage !== "done" && request.stage !== "dropped")) return null;
     const since = request.stage === "dropped" ? request.closedAt ?? "" : "";
-    return this.row(`SELECT ref_id FROM owner_digest_items WHERE request_id = ? AND ref_type = 'message' AND created_at >= ? AND kind IN ('owner_notify','request_done','request_blocked')
+    return this.row(`SELECT ref_id FROM owner_digest_items WHERE request_id = ? AND ref_type = 'message' AND created_at >= ? AND kind IN ('owner_notify','owner_quiet','request_done','request_blocked')
       ORDER BY created_at DESC, seq DESC LIMIT 1`, request.id, since)?.ref_id
       // 0.3.2: 되돌리기가 끝나며 서버가 함께 끝낸 요청은 제 소식이 없다. 뒤늦은 완료가 '끝' 소식을 또 만들지 않게 결과 글을 앞 글로 본다.
       ?? (request.stage === "done" && this.hasExtraColumns() ? this.row("SELECT result_message_id FROM owner_requests WHERE id = ?", request.id)?.result_message_id ?? null : null);
@@ -472,6 +486,27 @@ export class SecretaryBook {
       : this.rows("SELECT * FROM owner_digests WHERE state = 'open' AND closes_at IS NOT NULL AND closes_at <= ? ORDER BY closes_at", at)).map(toWindow);
   }
 
+  /**
+   * 0.3.4: 창을 보낼 때 아직 때가 안 된 모아 두는 소식(owner_quiet)을 새 열린 창으로 옮긴다(보낸 창에서 뺀다). markSent 뒤에 같은 거래에서 부른다.
+   * 새 창의 닫는 때는 옮긴 항목 가운데 가장 이른 때다. 정한 때(ms)를 돌려준다.
+   */
+  carryQuiet(from: DigestWindow, items: readonly DigestItem[]): number {
+    const at = items[0]!.createdAt;
+    const next = this.ensureWindow(from.projectId, from.secretaryId, at);
+    let seq = (this.row("SELECT MAX(seq) AS seq FROM owner_digest_items WHERE digest_id = ?", next.id)?.seq ?? 0) as number;
+    for (const item of items) this.run("UPDATE owner_digest_items SET digest_id = ?, seq = ? WHERE digest_id = ? AND seq = ?", next.id, ++seq, from.id, item.seq);
+    const due = Math.min(...items.map(quietDue), ...(next.closesAt ? [Date.parse(next.closesAt)] : []));
+    this.setClosesAt(next.id, new Date(due).toISOString());
+    return due;
+  }
+
+  /** 0.3.4: since 뒤에 같은 종류·같은 글의 소식 항목이 이미 있는가(같은 경고를 되풀이해 전하지 않게). */
+  hasRecent(projectId: string, kind: DigestItemKind, text: string, since: string): boolean {
+    if (!this.available()) return false;
+    return !!this.row(`SELECT 1 AS hit FROM owner_digest_items i JOIN owner_digests w ON w.id = i.digest_id
+      WHERE w.project_id = ? AND i.kind = ? AND i.text = ? AND i.created_at >= ? LIMIT 1`, projectId, kind, clipLine(text, 600), since);
+  }
+
   items(windowId: string): DigestItem[] {
     if (!this.available()) return [];
     return this.rows("SELECT * FROM owner_digest_items WHERE digest_id = ? ORDER BY seq", windowId).map(toItem);
@@ -547,10 +582,16 @@ export function secretaryBook(store: Pick<Store, "db">): SecretaryBook {
  * 0.3.1(C4): 이 프로젝트에 지금 깨우는 소식 항목이 들어오면 창을 언제 닫을지. 급하면 DIGEST_URGENT_MS 뒤(같은 흐름 묶기), 대표가 대화 중이면
  * DIGEST_ACTIVE_WINDOW_MS 뒤, 자리를 비웠으면 DIGEST_WINDOW_MS 뒤.
  */
-export function digestDue(store: Pick<Store, "lastOwnerChatAt">, projectId: string, urgent: boolean, now = Date.now()): number {
-  if (urgent) return now + DIGEST_URGENT_MS;
+export function digestDue(store: Pick<Store, "lastOwnerChatAt">, projectId: string, urgent: boolean, now = Date.now(), awayMs = 0): number {
+  if (urgent && !awayMs) return now + DIGEST_URGENT_MS;
   const active = typeof store.lastOwnerChatAt === "function" && !!store.lastOwnerChatAt(projectId, new Date(now - DIGEST_OWNER_ACTIVE_MS).toISOString());
+  if (urgent) return now + (active ? DIGEST_URGENT_MS : awayMs);
   return now + (active ? DIGEST_ACTIVE_WINDOW_MS : DIGEST_WINDOW_MS);
+}
+
+/** 0.3.4: 모아 두는 소식(owner_quiet) 항목을 전할 때(ms). 대표가 맡긴 요청의 소식은 더 일찍 전한다. */
+export function quietDue(item: Pick<DigestItem, "requestId" | "createdAt">): number {
+  return Date.parse(item.createdAt) + (item.requestId ? DIGEST_QUIET_REQUEST_MS : DIGEST_QUIET_MS);
 }
 
 /**
@@ -568,7 +609,7 @@ export function noteDigest(store: Store, projectId: string, item: DigestItemInpu
     book.addItem(window.id, { ...item, text: clipLine(item.text, 600) }, at);
     if (!item.wake) return;
     const current = window.closesAt ? Date.parse(window.closesAt) : null;
-    const due = digestDue(store, projectId, !!item.urgent, now);
+    const due = item.kind === "owner_quiet" ? quietDue({ requestId: item.requestId ?? null, createdAt: at }) : digestDue(store, projectId, !!item.urgent, now, item.awayMs);
     if (current !== null && due >= current) return;
     book.setClosesAt(window.id, new Date(due).toISOString());
     store.afterCommit(() => store.onDigestScheduled?.(projectId, due));
@@ -582,6 +623,14 @@ export function noteDigest(store: Store, projectId: string, item: DigestItemInpu
  */
 export function noteDecisionDigest(store: Store, before: Decision | null, after: Decision): void {
   if (after.status !== "open" || before?.status === "open" || !store.secretaryModeOn(after.projectId)) return;
+  // 0.3.4: 같은 질문을 고쳐 다시 올린 카드(replaces, 제목·추천·선택지가 같음: 비서가 한 말이 그대로 맞다)이고 비서가 앞 카드를 이미 전했으면, 새로 말하지 않고 그 비서 글이 새 카드를 가리키게 한다
+  // (12-23 실사용: 같은 제목의 결재가 새 판마다 '올려 드렸어요'로 또 왔다). 결재 알림(푸시)과 결재함은 그대로다.
+  // 추천이나 선택지가 바뀌었으면 새로 말한다(옛 추천을 읽은 대표의 "그렇게 해"가 새 추천으로 답이 되지 않게).
+  const prev = !before && after.replaces ? store.getDecision(after.replaces) : null;
+  if (prev && after.replaces && sameQuestion(prev, after)) {
+    const secretary = store.getSecretary(after.projectId);
+    if (secretary && store.moveDecisionLink(secretary, after.replaces, after.id)) return;
+  }
   const what = after.kind === "tool_permission" ? " (도구 승인 요청: 대표가 앱에서 직접 누른다)" : after.kind === "usage_limit" ? " (사용 한도: 대표가 앱에서 고른다)" : "";
   const options = after.kind ? "" : after.options.length
     ? ` 선택지: ${after.options.map(o => `${o.k} ${bracketed(clipLine(o.label, 40))}${o.k === after.rec ? `(추천${o.desc ? `: ${bracketed(clipLine(o.desc, 80))}` : ""})` : ""}`).join(", ")}` : "";
@@ -594,9 +643,15 @@ export function noteDecisionDigest(store: Store, before: Decision | null, after:
   // 0.3.1(C5): 물은 이가 PM 이면 저장된 이름('X 총괄') 대신 'PM'(비서가 대표에게 그 이름을 옮기지 않게). 소식은 모드가 켜진 프로젝트에만 남는다.
   const who = after.memberId && store.getConductor(after.projectId)?.id === after.memberId ? PM_LABEL : after.who;
   noteDigest(store, after.projectId, {
-    kind: "decision_opened", wake: true, urgent: true, refType: "decision", refId: after.id,
+    kind: "decision_opened", wake: true, urgent: true, awayMs: store.decisionGatherMs, refType: "decision", refId: after.id,
     text: `결재 #${after.id} ${bracketed(clipLine(after.title, 120))} — ${bracketed(clipLine(who, 40))}${before ? "(다시 열림)" : ""}${what}${options}${extra}`,
   });
+}
+
+/** 고쳐 올린 결재가 비서가 이미 한 말(무엇을 정하는지·추천)을 그대로 두는가. 내용(detail)·자료만 바뀐 것은 카드가 보인다. */
+function sameQuestion(a: Decision, b: Decision): boolean {
+  const options = (d: Decision) => JSON.stringify(d.options.map(o => [o.k, o.label, o.desc ?? "", !!o.needsNote]));
+  return a.title.trim() === b.title.trim() && (a.rec ?? null) === (b.rec ?? null) && options(a) === options(b);
 }
 
 /** Store.createTodo 에서 부른다: 모드 프로젝트에서 대표 할 일이 생기면 소식 항목(급하지 않다). */

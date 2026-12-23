@@ -825,7 +825,7 @@ describe("C4 소식 창·급함·겹침 막기·잇기", () => {
     expect(digestDue(t.store, t.project.id, false, Date.now() + 6 * 60_000)).toBe(Date.now() + 6 * 60_000 + DIGEST_WINDOW_MS);
   }, SLOW);
 
-  test("급함: PM 의 완료 알림(요청 없어도)·결재 단 알림은 3초 창, 그 밖의 알림은 대화 창. 닫는 때에 맞춘 타이머가 보낸다", async () => {
+  test("급함: PM 의 완료 알림(요청 없어도)·결재 단 알림은 3초 창, 그 밖의 알림은 모아 둔다(0.3.4). 닫는 때에 맞춘 타이머가 보낸다", async () => {
     const t = await secretaryOn();
     const book = secretaryBook(t.store);
     const pm = t.store.requireMember(t.pm.id);
@@ -836,9 +836,10 @@ describe("C4 소식 창·급함·겹침 막기·잇기", () => {
     const urgent = book.openWindow(t.project.id)!;
     expect(Date.parse(urgent.closesAt!) - Date.now()).toBeLessThanOrEqual(DIGEST_URGENT_MS);
     // 30초 틱(시험 틀은 60초) 없이 닫는 때의 타이머가 보낸다.
-    await until(() => textsTo(t, t.secretary.id).some(x => x.includes("[소식] 2건")), "급한 소식", 8_000);
-    const news = textsTo(t, t.secretary.id).find(x => x.includes("[소식] 2건"))!;
+    await until(() => textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건")), "급한 소식", 8_000);
+    const news = textsTo(t, t.secretary.id).find(x => x.includes("[소식] 1건"))!;
     expect(news).toContain("PM 알림(완료): 「대표 직접 일 끝났습니다」");
+    expect(news).not.toContain("디자인 시안");
     expect(news).not.toContain("\\'");
   }, SLOW);
 
@@ -899,8 +900,8 @@ describe("C4 소식 창·급함·겹침 막기·잇기", () => {
     expect(answer).toMatchObject({ requestId: request.id });
     // 검토 compat-3: 요청 끝 소식을 턴 끝 글로 전하면 그 글은 '완료'라 iPhone 완료 푸시가 난다(PM 의 완료 글은 팀 소식이라 푸시가 없다).
     expect(answer.kind).toBe("완료");
-    expect(t.push.db.query("SELECT 1 FROM push_report_group_reports WHERE message_id = ?").get(answer.id)).toBeTruthy();
-    expect(t.push.listEvents().filter(e => e.kind === "report_complete")).toHaveLength(1);
+    // 0.3.4: 비서 글은 2분씩 묶지 않고 글마다 바로 한 번 알린다.
+    expect(t.push.listEvents().filter(e => e.kind === "report_complete").map(e => (e.target as { messageId?: string }).messageId)).toEqual([answer.id]);
   }, SLOW);
 
   test("검토 compat-3: 요청 막힘 소식을 턴 끝 글로 전하면 '막힘'(막힘 푸시), 소식이 없는 대답은 '답변' 그대로", async () => {

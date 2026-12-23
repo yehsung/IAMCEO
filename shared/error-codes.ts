@@ -354,6 +354,7 @@ export const ERROR_CODES = {
   push_not_completion_report: { ko: "완료 보고가 아닙니다", en: "This is not a completion report" },
   push_event_not_found: { ko: "알림을 찾을 수 없습니다", en: "Notification not found" },
   push_target_not_found: { ko: "알림 대상을 찾을 수 없습니다", en: "Notification target not found" },
+  glance_push_unavailable: { ko: "이 서버에서는 위젯과 실시간 표시를 바로 갱신할 수 없습니다", en: "This server can't push updates to widgets or Live Activities" },
   // ---- 요청 경계(주소·출처·실시간 연결)(F) ----
   address_not_allowed: { ko: "허용되지 않은 주소입니다", en: "This address is not allowed" },
   origin_not_allowed: { ko: "허용되지 않은 출처입니다", en: "This origin is not allowed" },
@@ -436,6 +437,14 @@ export const ERROR_CODES = {
   /** AI 가 도구 승인 카드를 닫으려 했다. 대표만 답한다. 403. */
   tool_permission_owner_only: { ko: "도구 승인 요청은 대표만 답할 수 있습니다", en: "Only the owner can answer a tool-approval request" },
   tool_permission_unsupported: { ko: "도구 승인 요청을 지원하지 않습니다", en: "Tool-approval requests are not supported" },
+  // 0.3.4: 다 보이지 않는 카드의 허용, 화면 카드(터미널 확인 창)의 답
+  tool_permission_truncated: { ko: "내용이 길어 다 보이지 않아 여기서는 허용할 수 없습니다. 거절하거나 터미널에서 직접 답해 주세요", en: "It is too long to show in full, so you can't allow it here. Deny it, or answer in the terminal" },
+  tool_permission_choice_required: { ko: "선택지를 하나 골라 주세요", en: "Choose one of the options" },
+  tool_permission_text_too_long: { ko: "글이 너무 깁니다. 4000자 안으로 줄여 주세요", en: "The text is too long. Keep it within 4,000 characters" },
+  tool_permission_sending: { ko: "앞에 누른 답을 보내는 중입니다", en: "Your earlier answer is still being sent" },
+  tool_permission_controlled: { ko: "지금 터미널을 직접 조작하는 중이라 답을 보내지 않았습니다. 조작을 마친 뒤 다시 눌러 주세요", en: "The terminal is under direct control, so the answer wasn't sent. Finish there, then try again" },
+  tool_permission_not_sent: { ko: "터미널에 답을 보내지 못했습니다. 잠시 뒤 다시 눌러 주세요", en: "Couldn't send the answer to the terminal. Try again in a moment" },
+  tool_permission_screen_changed: { ko: "터미널의 창이 바뀌어 답을 보내지 않았습니다. 새 카드가 올라오면 다시 답해 주세요", en: "The terminal prompt changed, so the answer wasn't sent. Answer again when a new card appears" },
   // ---- 기기 끊기 권한(0.2.5 X) — DELETE /api/devices/:id ----
   /** 다른 기기를 끊으려 했는데 서버가 도는 Mac 에서 온 요청이 아니다. 각 기기는 자기 연결만 끊을 수 있다. 403. */
   device_revoke_local_only: { ko: "다른 기기는 서버가 도는 Mac에서 끊을 수 있습니다", en: "Other devices can be disconnected on the Mac that runs the server" },

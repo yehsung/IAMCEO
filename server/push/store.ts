@@ -237,7 +237,8 @@ export class PushStore implements PushReportGroupStore {
       attempts: r.attempts, nextAttemptAt: r.next_attempt_at, leaseUntil: r.lease_until, lastStatus: r.last_status,
       lastReason: r.last_reason, acceptedAt: r.accepted_at, expiresAt: r.expires_at, finishedAt: r.finished_at }));
   }
-  recordEvent(input: Omit<PushEvent, "id" | "expiresAt">, recipients?: { deviceId: string; registrationGeneration: number }[]): PushEvent {
+  /** delayMs: 첫 발송을 그만큼 미룬다(그 안에 사건이 무효가 되거나 거두면 나가지 않는다). */
+  recordEvent(input: Omit<PushEvent, "id" | "expiresAt">, recipients?: { deviceId: string; registrationGeneration: number }[], delayMs = 0): PushEvent {
     return this.transaction(() => {
       const existing = this.eventBySource(input.sourceKey);
       if (existing) return existing;
@@ -253,7 +254,7 @@ export class PushStore implements PushReportGroupStore {
         const row = this.row(recipient.deviceId);
         if (row && row.registration_generation === recipient.registrationGeneration && this.eligible(row, input.kind, at)) {
           this.run(`INSERT OR IGNORE INTO push_deliveries(id,event_id,device_id,registration_generation,state,next_attempt_at,expires_at)
-            VALUES(?,?,?,?,'queued',?,?)`, randomUUID(), id, row.id, row.registration_generation, at, expiresAt);
+            VALUES(?,?,?,?,'queued',?,?)`, randomUUID(), id, row.id, row.registration_generation, delayMs > 0 ? new Date(Date.parse(at) + delayMs).toISOString() : at, expiresAt);
         }
       }
       return saved;
@@ -278,6 +279,9 @@ export class PushStore implements PushReportGroupStore {
     if (value.kind === "report_blocked") {
       return value.target.screen === "chat" && !!this.one("SELECT 1 FROM messages WHERE id=? AND project_id=? AND member_id=? AND mine=0 AND kind='막힘'", value.target.messageId, value.projectId, value.memberId);
     }
+    if (value.kind === "secretary_reply") {
+      return value.target.screen === "chat" && !!this.one("SELECT 1 FROM messages WHERE id=? AND project_id=? AND member_id=? AND mine=0", value.target.messageId, value.projectId, value.memberId);
+    }
     if (value.kind === "report_complete") {
       if (value.target.screen !== "chat") return false;
       return !!this.one("SELECT 1 FROM messages WHERE id=? AND project_id=? AND member_id=? AND mine=0 AND kind='완료'", value.target.messageId, value.projectId, value.memberId);
@@ -301,6 +305,16 @@ export class PushStore implements PushReportGroupStore {
   cancelSource(sourceKey: string): void {
     const event = this.eventBySource(sourceKey);
     if (event) this.run("UPDATE push_deliveries SET state='cancelled',finished_at=? WHERE event_id=? AND state IN ('queued','retry')", this.timestamp(), event.id);
+  }
+  /** 0.3.4: 비서가 이 결재를 전했다. 아직 나가지 않은 결재 알림을 거둔다(비서 글 알림이 대신 간다). */
+  cancelDecision(decisionId: string): void {
+    this.run(`UPDATE push_deliveries SET state='cancelled',finished_at=? WHERE state IN ('queued','retry') AND event_id IN
+      (SELECT id FROM push_events WHERE kind='decision' AND json_extract(target,'$.decisionId')=?)`, this.timestamp(), decisionId);
+  }
+  /** 이 결재의 알림 가운데 나가지 못하고 거둔 것이 있는가. */
+  decisionUnsent(decisionId: string): boolean {
+    return !!this.one(`SELECT 1 FROM push_deliveries d JOIN push_events e ON e.id=d.event_id
+      WHERE d.state='cancelled' AND e.kind='decision' AND json_extract(e.target,'$.decisionId')=?`, decisionId);
   }
   cancelInvalidPending(): void {
     this.transaction(() => {

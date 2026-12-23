@@ -12,7 +12,7 @@ import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
 import { PushWorker } from "../server/push/worker.ts";
 import type { PushWorkerOptions } from "../server/push/worker.ts";
-import { DEFAULT_PUSH_BUNDLE_ID } from "../shared/push.ts";
+import { DEFAULT_PUSH_BUNDLE_ID, PUSH_APPROVAL_CARD_DELAY_MS } from "../shared/push.ts";
 import type { PushEnvironment, PushKind } from "../shared/push.ts";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 import { EventEmitter } from "node:events";
@@ -112,7 +112,10 @@ describe("outbox claims and event revalidation", () => {
   test("all four kinds and test reach HTTP/2 with stable IDs, TTL and fixed private payloads", async () => {
     const f = fixture(); f.enabled();
     for (const kind of ["decision", "approval_wait", "error", "report_complete", "test"] as const) {
-      f.event(kind); await f.worker.tick();
+      f.event(kind);
+      // 승인 대기는 결재 카드가 열릴 틈(8초)을 두고 나간다.
+      if (kind === "approval_wait") { await f.worker.tick(); expect(f.transport.requests).toHaveLength(1); f.advance(PUSH_APPROVAL_CARD_DELAY_MS); }
+      await f.worker.tick();
     }
     expect(f.transport.requests).toHaveLength(5);
     expect(f.push.listDeliveries().every((d) => d.state === "accepted" && d.attempts === 1 && d.leaseUntil === null)).toBe(true);

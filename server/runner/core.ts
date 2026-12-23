@@ -9,6 +9,7 @@ import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readd
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ApprovalPrompt, Backend, DeliveryEvidence, MemberKind } from "../../shared/types.ts";
+import { screenDialog } from "./screen-dialog.ts";
 import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFolderTrust, type FolderTrustDialog } from "./core-approval.ts";
 import { cleanText, clipUtf16 } from "../text.ts";
 import { defaultGeminiHome } from "../config.ts";
@@ -33,7 +34,8 @@ import { readClaudeTurnFinal, readTranscriptTail, transcriptPath } from "./trans
 import { HookShadow } from "./hook-compare.ts";
 import { HookEventReader, HookFileReader, hookEventsMark, hookEventsTrusted, isCompactEndHook, isHookEventsMark, type HookEventsMark } from "./hook-events.ts";
 import { hookEventsDir } from "./hooks.ts";
-import type { FullRunner, RunnerEvent, RunnerMember, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, DeliveryProbe, DeliveryInspection, DeliveryRepair, DeliveryLogBaseline, RunnerTerminalIdentity, RunnerReattachResult, RunnerObservation } from "./types.ts";
+import type { ScreenPromptOutcome, ScreenPromptReply } from "../tool-permission.ts";
+import type { FullRunner, RunnerEvent, RunnerMember, RunnerScreenPrompt, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, DeliveryProbe, DeliveryInspection, DeliveryRepair, DeliveryLogBaseline, RunnerTerminalIdentity, RunnerReattachResult, RunnerObservation } from "./types.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 
 /**
@@ -112,6 +114,8 @@ export interface CoreRunnerDeps {
    */
   quiescence?: (memberId: string, dispatch: DeliveryDispatch) => { originalWrite: "not_written" | "rejected" | "settled" | "unresolved"; externalInput: boolean | null; unconfirmed?: boolean; riskApproved?: boolean };
   submitKeyVerified?: boolean;
+  /** 0.3.4: 화면 카드의 답을 보낸 뒤 창이 바뀌기를 기다리는 가장 긴 시간. 없으면 5초. */
+  screenAnswerSettleMs?: number;
   compactStore?: { load(memberId: string): CoreCompactState | null; save(memberId: string, state: CoreCompactState): void };
   /** E1: 훅 기록과 지금 판정을 맞대어 세기만 한다. 없으면 contextHome 이 있고 훅을 넣을 때 만든다. false 면 끈다. */
   hookShadow?: HookShadow | false;
@@ -144,6 +148,8 @@ interface Track {
   member: RunnerMember; terminal: CoreTerminal; sessionId: string | null; pending: boolean; uncertain: boolean; status: string | null;
   /** Uncertainty from input that has no dispatch (manual control, approval keys, parallel command). The store cannot resolve it. */
   controlUncertain: boolean;
+  /** 0.3.4: 화면 카드의 답을 보냈는지 몰라 입력을 막았다(controlUncertain). 그 창의 지문. 창이 바뀐 것을 보면 이 막음만 푼다(liftScreenFence). */
+  screenFence?: string | null;
   /** The persisted input state could not be read when this terminal was bound. Input stays fenced until a re-read succeeds. */
   restorePending: boolean;
   /** The Codex rollout file of this session, once found. */
@@ -573,6 +579,8 @@ export class CoreRunner implements FullRunner {
       track.uncertain = track.dispatches.length > 0 || !!track.compact && !["failed", "succeeded"].includes(track.compact.phase);
       if (!track.uncertain) { track.evidence.clear(); return true; }
     }
+    // 화면 카드의 답을 기다리던 창에서 벗어났다(막힘이 풀렸다).
+    if (track.screenFence && ["working", "idle", "done", "error"].includes(track.terminal.status?.state ?? "") && this.liftScreenFence(track)) return true;
     if (!track.uncertain || track.controlUncertain || !this.deps.recoveryStore) return false;
     if (track.compact && !["failed", "succeeded"].includes(track.compact.phase)) return false;
     // The store read costs as much as the dispatch history. Recheck a fresh fence soon, a long one (waiting for the owner) every 5s.
@@ -586,6 +594,15 @@ export class CoreRunner implements FullRunner {
     track.dispatches = unresolved.filter(d => d.transportState !== "rejected" && (!marker || d.bundleMarker !== marker));
     if (track.dispatches.length) return false;
     track.uncertain = false; track.settleTries = 0;
+    track.evidence.clear();
+    return true;
+  }
+  /** 화면 카드의 답 뒤에 창이 바뀐 것을 보았다: 그 답 때문에 막은 입력만 푼다. 다른 까닭(전달·압축)이 없어 다 풀렸으면 true. */
+  private liftScreenFence(track: Track): boolean {
+    if (!track.screenFence) return false;
+    track.screenFence = null; track.controlUncertain = false;
+    track.uncertain = track.dispatches.length > 0 || !!track.compact && !["failed", "succeeded"].includes(track.compact.phase);
+    if (track.uncertain) return false;
     track.evidence.clear();
     return true;
   }
@@ -1601,7 +1618,7 @@ export class CoreRunner implements FullRunner {
       await this.refresh(track).catch(() => undefined);
       return { ok: true, started: result.started ?? null, turn: result.turn };
     } catch (error) {
-      if (track && deliveryAttempted && (!(error instanceof CoreError) || error.uncertain)) { track.pending = false; track.uncertain = true; track.controlUncertain ||= !opts.marker; return { ...unsupported(`Delivery may have occurred; do not resend automatically. ${error instanceof Error ? error.message : String(error)}`), deliveryEffect: "unknown" }; }
+      if (track && deliveryAttempted && (!(error instanceof CoreError) || error.uncertain)) { track.pending = false; track.uncertain = true; if (!opts.marker) { track.controlUncertain = true; track.screenFence = null; } return { ...unsupported(`Delivery may have occurred; do not resend automatically. ${error instanceof Error ? error.message : String(error)}`), deliveryEffect: "unknown" }; }
       if (track && deliveryAttempted) track.pending = false;
       if (error instanceof CoreError && ["blocked", "status_mismatch", "busy"].includes(error.kind)) return { ok: false, reason: error.kind === "blocked" ? "blocked" : "busy", retryable: true, detail: error.message, deliveryEffect: deliveryAttempted ? "rejected" : "not_written" };
       return { ok: false, reason: error instanceof CoreError && error.deliveryEffect === "not_written" ? "down" : "error", retryable: error instanceof CoreError && error.deliveryEffect === "not_written", deliveryEffect: !deliveryAttempted ? "not_written" : error instanceof CoreError ? error.deliveryEffect : "unknown", detail: error instanceof Error ? error.message : String(error) };
@@ -2294,7 +2311,7 @@ export class CoreRunner implements FullRunner {
         if (!uncertain) track.pending = false;
         const next: CoreCompactState = { ...track.compact, phase: uncertain ? "uncertain" : "failed" };
         track.compact = next; // Preserve in-memory fence even when persistence fails after input.
-        try { this.saveCompact(track, next); } catch { track.uncertain = true; track.controlUncertain = true; }
+        try { this.saveCompact(track, next); } catch { track.uncertain = true; track.controlUncertain = true; track.screenFence = null; }
       }
       return { ok: false, reason: "error", retryable: false, deliveryEffect: !attempted ? "not_written" : error instanceof CoreError ? error.deliveryEffect : "unknown", detail: error instanceof Error ? error.message : String(error) };
     } finally { release(); }
@@ -2968,10 +2985,100 @@ export class CoreRunner implements FullRunner {
       await this.refresh(track).catch(() => undefined); // Exit after 'No' is an observed exit, never a successful work turn.
       return { ok: true, prompt: current, chosen };
     } catch (error) {
-      if (track && attempted && (!(error instanceof CoreError) || error.uncertain)) track.uncertain = track.controlUncertain = true;
+      if (track && attempted && (!(error instanceof CoreError) || error.uncertain)) { track.uncertain = track.controlUncertain = true; track.screenFence = null; }
       if (!attempted && error instanceof CoreError && error.kind === "not_found") return { ok: false, reason: "gone" };
       if (!attempted && error instanceof CoreError && error.kind === "conflict") return { ok: false, reason: "changed" };
       throw error;
+    } finally { release(); }
+  }
+  /** 0.3.4 화면 카드: 지금 막 확인한 막힘 신호와 화면에서 읽은 확인 창. 다른 길이 있는 창·입력칸이 보이는 화면이면 null. 키는 보내지 않는다. */
+  private async readDialog(track: Track, member: RunnerMember): Promise<RunnerScreenPrompt | null> {
+    await this.refresh(track);
+    const { status, address, state } = track.terminal, provider = providerFor(track.member), epoch = track.epoch;
+    if (state !== "live" || status?.state !== "blocked" || BLOCKED_KINDS[status.kind || ""] === "setup") return null;
+    const { text } = await this.call<{ text: string }>("terminal.read", { terminal: address, lines: 0 });
+    this.validateTrack(track);
+    if (track.epoch !== epoch || track.terminal.address !== address) throw new CoreError("conflict", "Terminal changed while reading the dialog");
+    if (folderTrust(provider, text, member) || provider === "claude" && claudeAccountSwitch(text) || screenWordingKnown(provider) && usageLimitMenu(text) ||
+      provider === "gemini" && (geminiSetupBlocked(status) || geminiFolderTrust(status, text)) || composerDraft(provider, text) !== null) return null;
+    const dialog = screenDialog(text, provider, track.terminal.cols);
+    if (!dialog) return null;
+    const fingerprint = createHash("sha256").update(JSON.stringify([address, member.sessionGeneration ?? null, dialog.key])).digest("hex").slice(0, 32);
+    if (track.screenFence && track.screenFence !== fingerprint) this.liftScreenFence(track);
+    return { dialog, fingerprint };
+  }
+  async screenPrompt(member: RunnerMember): Promise<RunnerScreenPrompt | null> {
+    const track = this.tracks.get(member.id);
+    if (!track) return null;
+    this.assertMember(track, member);
+    const prompt = await this.readDialog(track, member);
+    if (!prompt) return null;
+    this.settleUncertain(track, undefined, true);
+    // 입력이 막혀 있거나 키를 보낼 수 없는 엔진이면 카드에 답해도 닿지 않는다. 부르는 쪽이 터미널로 안내한다.
+    return { ...prompt, answerable: this.methods.has("terminal.keys") && !track.uncertain && (!track.compact || ["failed", "succeeded"].includes(track.compact.phase)) };
+  }
+  /**
+   * 화면 카드의 답. 대표가 본 창(fingerprint)일 때만, 고른 줄로 옮기고 그 줄이 골라진 것을 다시 읽은 뒤에만 Enter 를 한 번 보낸다.
+   * 답이 되는 키(Enter·Esc·글)는 어떤 경우에도 두 번 보내지 않는다. 옮기기만 하고 그만둔 것은 답이 아니다(failed, 다시 해도 된다).
+   */
+  async answerScreenPrompt(member: RunnerMember, fingerprint: string, reply: ScreenPromptReply): Promise<ScreenPromptOutcome> {
+    let release: () => void;
+    try { release = this.reserve(member.id); } catch { return this.manualLease(member.id) ? "controlled" : "failed"; }
+    const track = this.tracks.get(member.id);
+    /** writing: 키를 넣는 요청의 답을 기다리는 중. answered: 답이 되는 키를 보냈다(또는 보내는 중). */
+    let writing = false, answered = false;
+    try {
+      if (!track) return "gone";
+      this.assertMember(track, member);
+      this.settleUncertain(track);
+      if (this.manualLease(member.id)) return "controlled";
+      if (track.uncertain || track.compact && !["failed", "succeeded"].includes(track.compact.phase) || !this.methods.has("terminal.keys")) return "failed";
+      const identity = this.identity(track), address = track.terminal.address;
+      const same = (prompt: RunnerScreenPrompt | null) => prompt?.fingerprint === fingerprint && this.sameIdentity(identity, this.identity(track));
+      const write = async (method: "terminal.keys" | "terminal.send", params: Record<string, unknown>) => { this.bump(track); writing = true; await this.call(method, { terminal: address, ...params }, this.sendTimeoutMs); writing = false; };
+      let prompt = await this.readDialog(track, member);
+      if (!prompt) return "gone";
+      if (!same(prompt)) return "changed";
+      const { rows } = prompt.dialog;
+      const target = reply.kind === "option" ? rows.find(row => row.n === reply.option) : reply.kind === "text" && rows.length ? rows.find(row => row.input) : null;
+      if (target === undefined) return "failed";
+      if (target && prompt.dialog.selected !== target.n) {
+        const distance = rows.indexOf(target) - rows.findIndex(row => row.n === prompt!.dialog.selected);
+        if (this.manualLease(member.id)) return "controlled";
+        await write("terminal.keys", { keys: Array(Math.abs(distance)).fill(distance < 0 ? "up" : "down") });
+        for (let i = 0; i < 20; i++) {
+          prompt = await this.readDialog(track, member);
+          if (!prompt) return "gone";
+          if (!same(prompt)) return "changed";
+          if (prompt.dialog.selected === target.n) break;
+          await Bun.sleep(100);
+        }
+      }
+      // 누르기 직전에 한 번 더 읽는다. 옮겨지지 않았으면 Enter 를 보내지 않는다.
+      prompt = await this.readDialog(track, member);
+      if (!prompt) return "gone";
+      if (!same(prompt)) return "changed";
+      if (target && prompt.dialog.selected !== target.n) return "failed";
+      if (this.manualLease(member.id)) return "controlled";
+      answered = true;
+      // 엔진(herdr-core 0.1.18)의 상태 조건은 terminal.send 의 idle·working 뿐이고 terminal.keys 에는 없다. '막혀 있을 때만'은 걸 수 없어 바로 앞에서 다시 읽는 것으로 지킨다.
+      if (reply.kind === "text") await write("terminal.send", { text: cleanText(reply.text), force: true, wait: false });
+      else await write("terminal.keys", { keys: [reply.kind === "key" ? reply.key : "enter"] });
+      const deadline = Date.now() + (this.deps.screenAnswerSettleMs ?? 5_000);
+      do {
+        const after = await this.readDialog(track, member).catch(error => { if (error instanceof CoreError && error.kind === "conflict" && !this.closed && this.tracks.get(member.id) === track) return prompt; throw error; });
+        if (!after || after.fingerprint !== fingerprint) return "sent";
+        await Bun.sleep(100);
+      } while (Date.now() < deadline);
+      return "unclear";
+    } catch (error) {
+      const known = error instanceof CoreError ? error : null;
+      // 터미널이 끝났다: 답한 뒤면 그 답의 결과다(나가기를 고른 경우).
+      if (known && !known.uncertain && ["not_found", "finished"].includes(known.kind)) return answered && !writing ? "sent" : "gone";
+      // 쓰기의 결과를 모른다: 늦게 도착할 키가 다음 창에 닿지 않게 입력을 막아 둔다(answerApproval 과 같다).
+      if (track && writing && (!known || known.uncertain)) { track.uncertain = track.controlUncertain = true; track.screenFence = fingerprint; return "unclear"; }
+      if (answered && !writing) return "unclear";
+      return known?.kind === "conflict" ? "changed" : "failed";
     } finally { release(); }
   }
   private manualLease(memberId: string): TerminalLease | null {
@@ -3033,7 +3140,7 @@ export class CoreRunner implements FullRunner {
         if (action.action === "input") { await this.call("terminal.send", { terminal: terminal.address, text: cleanText(action.text!), force: true, wait: false }, this.sendTimeoutMs); track.geminiMcp = "done"; }
         else await this.call("terminal.keys", { terminal: terminal.address, keys: [action.key] }, this.sendTimeoutMs);
       } catch (error) {
-        if (!(error instanceof CoreError) || error.uncertain) track.uncertain = track.controlUncertain = true;
+        if (!(error instanceof CoreError) || error.uncertain) { track.uncertain = track.controlUncertain = true; track.screenFence = null; }
         throw error;
       }
       // Drain any observation started before the ACK while resolution remains

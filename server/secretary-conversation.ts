@@ -396,7 +396,7 @@ export function newsItems(store: Pick<Store, "db">, deliveryId: string): DigestI
 /** 소식 항목이 다루는 결재 id(결재 열림, 결재를 단 PM 알림). 없으면 null. */
 function itemDecision(store: Pick<Store, "getMessage">, item: DigestItem): string | null {
   if (item.refType === "decision" && item.refId) return item.refId;
-  if (item.kind === "owner_notify" && item.refType === "message" && item.refId) return store.getMessage(item.refId)?.decisionId ?? null;
+  if ((item.kind === "owner_notify" || item.kind === "owner_quiet") && item.refType === "message" && item.refId) return store.getMessage(item.refId)?.decisionId ?? null;
   return null;
 }
 
@@ -414,11 +414,12 @@ export function newsLinks(store: Store, secretary: Pick<Member, "id" | "projectI
   const news = deliveries.filter(d => d.kind === "news");
   if (!news.length) return {};
   const items = news.flatMap(d => newsItems(store, d.id)).filter(item => item.wake);
-  const decisions = [...new Set(items.map(item => itemDecision(store, item)).filter((id): id is string => !!id))];
+  // 0.3.4: 열린 결재만 센다. 1분 모으는 사이 고쳐 올려 닫힌 앞 카드가 함께 있으면 둘로 세어 새 카드를 잇지 못했다.
+  const decisions = [...new Set(items.map(item => itemDecision(store, item)).filter((id): id is string => !!id && store.getDecision(id)?.status === "open"))];
   const requests = [...new Set(items.map(itemRequest).filter((id): id is string => !!id))];
   const linked = (column: "decision_id" | "request_id", id: string) => !!since && !!store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND ${column} = ? LIMIT 1`).get(secretary.projectId, secretary.id, since, id);
   const out: { decisionId?: string; requestId?: string } = {};
-  if (!already.decisionId && decisions.length === 1 && store.getDecision(decisions[0]!)?.status === "open" && !linked("decision_id", decisions[0]!)) out.decisionId = decisions[0]!;
+  if (!already.decisionId && decisions.length === 1 && !linked("decision_id", decisions[0]!)) out.decisionId = decisions[0]!;
   if (requests.length === 1 && hasMessageRequestColumn(store) && !linked("request_id", requests[0]!)) out.requestId = requests[0]!;
   return out;
 }
@@ -484,7 +485,11 @@ export function staleDone(store: Pick<Store, "db">, item: DigestItem): boolean {
  * 0.3.1 4차 확인(새 문제 5, 12-21 A-s1): 결재 열림 항목인데 그 결재가 지금은 닫혀 있다(취소로 PM 이 '필요 없어짐'으로 닫음, 대표가 이미 답함 등).
  * 비서에게 '결재가 올라왔어요'로 전하지 않는다. 결재를 못 읽으면 낡지 않은 것으로 본다.
  */
-export function closedDecisionNews(store: Pick<Store, "getDecision">, item: DigestItem): boolean {
+export function closedDecisionNews(store: Pick<Store, "getDecision" | "getMessage">, item: DigestItem): boolean {
+  // 0.3.4: 모아 둔 결재 덧말('저는 1안을 권합니다')도 그 사이 결재가 닫혔으면 전할 것이 없다.
+  if (item.kind === "owner_quiet") {
+    try { const id = itemDecision(store, item); return !!id && store.getDecision(id)?.status !== "open"; } catch { return false; }
+  }
   if (item.kind !== "decision_opened" || item.refType !== "decision" || !item.refId) return false;
   try { const decision = store.getDecision(item.refId); return !!decision && decision.status !== "open"; } catch { return false; }
 }
@@ -570,7 +575,7 @@ function newsAuthor(store: Pick<Store, "getDecision" | "getMessage">, item: Dige
 export function newsHoldUntil(store: Pick<Store, "getDecision" | "getMessage"> & Partial<Pick<Store, "db">>, items: readonly DigestItem[], working: (memberId: string) => boolean, now = Date.now(),
   maxMs: number = SECRETARY_CHAT.newsHoldMaxMs, stepMs: number = SECRETARY_CHAT.newsHoldStepMs): number | null {
   if (maxMs <= 0) return null;
-  const wake = items.filter(item => item.wake);
+  const wake = items.filter(item => item.wake && item.kind !== "owner_quiet");
   const times = wake.map(item => Date.parse(item.createdAt)).filter(Number.isFinite);
   if (!times.length) return null;
   const cap = Math.min(...times) + maxMs;

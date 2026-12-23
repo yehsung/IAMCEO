@@ -621,13 +621,14 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
 /**
  * 계정 한도의 provider·window 별 마지막 값(표가 한 줄씩만 둔다). 7일 넘게 못 봤거나 초기화 시각이 지난 값은 뺀다.
  * `/api/usage` 의 limits 와 0.3.0 '메인 컴퓨터' 상태(`/api/host`)가 함께 쓴다. 표가 없으면(만들지 못한 DB) 빈 목록.
+ * `keepReset`: 초기화 시각이 지난 값도 준다(위젯이 '초기화됨'과 '그 한도가 없음'을 가르게).
  */
-export function readUsageLimits(db: Database, now = Date.now()): UsageLimitWindow[] {
+export function readUsageLimits(db: Database, now = Date.now(), { keepReset = false } = {}): UsageLimitWindow[] {
   if (!tablesReady(db)) return [];
   return (db.query("SELECT provider, window_id, window_minutes, used_pct, resets_at, observed_at FROM usage_limits").all() as Row[])
     .filter(row => {
       const observed = Date.parse(row.observed_at as string), resets = row.resets_at === null ? null : Date.parse(row.resets_at as string);
-      return Number.isFinite(observed) && observed >= now - LIMIT_STALE_MS && (resets === null || !Number.isFinite(resets) || resets > now);
+      return Number.isFinite(observed) && observed >= now - LIMIT_STALE_MS && (keepReset || resets === null || !Number.isFinite(resets) || resets > now);
     })
     .map((row): UsageLimitWindow => ({ provider: row.provider as CliProvider, window: row.window_id as string, windowMinutes: (row.window_minutes as number | null) ?? null,
       usedPct: row.used_pct as number, resetsAt: (row.resets_at as string | null) ?? null, observedAt: row.observed_at as string }))

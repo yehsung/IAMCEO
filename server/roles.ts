@@ -16,6 +16,7 @@ import fileVersions from "./roles/parts/file-versions.md" with { type: "text" };
 import handoff from "./roles/parts/handoff.md" with { type: "text" };
 import handoffLead from "./roles/parts/handoff-lead.md" with { type: "text" };
 import macShared from "./roles/parts/mac-shared.md" with { type: "text" };
+import shortCommands from "./roles/parts/short-commands.md" with { type: "text" };
 import tokenThrift from "./roles/parts/token-thrift.md" with { type: "text" };
 import modelChoice from "./roles/parts/model-choice.md" with { type: "text" };
 import ownerAway from "./roles/parts/owner-away.md" with { type: "text" };
@@ -214,6 +215,8 @@ export const ROLE_PARTS: Readonly<Record<string, string>> = {
   handoff,
   "handoff-lead": handoffLead,
   "mac-shared": macShared,
+  // 0.3.4: 길게 이은 명령이 삭제 안전 확인 창을 띄우지 않게.
+  "short-commands": shortCommands,
   "token-thrift": tokenThrift,
   "model-choice": modelChoice,
   "owner-away": ownerAway,

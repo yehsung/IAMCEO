@@ -171,12 +171,15 @@ export interface LifecycleJournal {
 
 /** 도메인 쓰기와 동기 실행한다. 네트워크 발신/Bus 방송/wake는 최외곽 commit 뒤다. */
 export interface DomainRecorder {
-  decision(before: Decision | null, after: Decision): void;
+  /** context.continues: 이미 알린 카드(그 id)를 잇는 새 카드다. 앞 카드의 알림이 나갔으면 다시 알리지 않는다. */
+  decision(before: Decision | null, after: Decision, context?: { continues?: string }): void;
   message(message: Message): void;
   /** context.restartOwned: 재시작으로 꺼져 서버가 스스로 다시 여는 중인 팀장(그 오류는 묶음으로 알린다, D2-4·D4-2). */
   member(before: Member, after: Member, context?: { restartOwned?: boolean }): void;
   /** 재시작 다시 열기 묶음에서 열지 못한 팀장들. 오류 알림을 한 번만 낸다. */
   restartFailures?(members: readonly Member[]): void;
+  /** 아직 막혀 있는 팀장의 '승인 대기'를 한 번 더 알린다(다른 창으로 넘어갔는데 카드로 올릴 수 없다). */
+  approvalReminder?(member: Member): void;
 }
 export interface PushReportGroupStore {
   /** 같은 project/member의 첫 보고부터 고정 120초, 창 연장/취소 그룹 부활 없음. */

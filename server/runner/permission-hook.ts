@@ -5,7 +5,7 @@
 //   아무것도 쓰지 않으면 CLI 는 터미널의 원래 승인 창으로 간다(서버가 없음, 시간이 지남, 연결이 끊김, 모르는 응답).
 //   종료 코드 2 는 CLI 가 '거절'로 읽으므로 셸에서도 0 으로 끝낸다(`; exit 0`).
 // - 팀장 열쇠는 명령줄에 싣지 않는다. 서버가 팀장마다 쓰는 MCP 설정 파일(0600)에서 주소와 열쇠를 읽는다.
-// - 도구 입력은 줄여서 보낸다(긴 글은 자르고, 깊은 구조는 잘라 냄). 가리기·요약은 서버가 한다(server/tool-permission.ts).
+// - 도구 입력은 줄여서 보낸다(긴 글은 자르고, 깊은 구조는 잘라 냄. 글 하나에 2만 4천 자까지). 가리기·요약은 서버가 한다(server/tool-permission.ts).
 // - 허용은 '이번 한 번만'이다. 승인 규칙(updatedPermissions)은 보내지 않는다.
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -17,6 +17,8 @@ export const TOOL_PERMISSION_TTL_MS = 10 * 60_000;
 export const TOOL_PERMISSION_POLL_MS = 50_000;
 
 export const PERMISSION_HOOK_MARKER = "iamceo-permission-hook";
+/** 0.3.4: 훅이 줄인 자리에 남기는 표지. 서버가 보고 '다 보이지 않는 카드'로 둔다(허용을 받지 않는다). */
+export const PERMISSION_CUT_MARK = "…[iamceo:cut]";
 /** CLI 가 이 훅을 기다리는 최대 시간(초). 서버가 카드를 닫는 시간보다 넉넉히 길다(서버가 먼저 '닫힘'으로 답한다). */
 export const PERMISSION_HOOK_TIMEOUT_SEC = Math.ceil(TOOL_PERMISSION_TTL_MS / 1000) + 60;
 
@@ -39,15 +41,17 @@ process.on('unhandledRejection', () => finish());
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGPIPE']) { try { process.on(signal, () => finish()); } catch {} }
 const started = Date.now();
 const safety = setTimeout(() => finish(), TOTAL_MS + 5000);
-// 긴 글은 자르고, 깊은 구조·긴 목록은 잘라 낸다. 서버는 이것으로 요약을 만든다.
+// 긴 글은 자르고, 깊은 구조·긴 목록은 잘라 낸다. 자른 자리에는 표지(CUT)를 남긴다.
 function shrink(value, depth) {
-  if (typeof value === 'string') return value.length > MAX_STRING ? value.slice(0, MAX_STRING) + '…' : value;
+  if (typeof value === 'string') return value.length > MAX_SHOWN ? value.slice(0, MAX_SHOWN) + CUT : value;
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
-  if (depth >= 5) return '…';
-  if (Array.isArray(value)) return value.slice(0, 40).map((item) => shrink(item, depth + 1));
+  if (depth >= 5) return CUT;
+  if (Array.isArray(value)) return value.slice(0, 40).map((item) => shrink(item, depth + 1)).concat(value.length > 40 ? [CUT] : []);
   if (typeof value === 'object') {
     const out = {};
-    for (const key of Object.keys(value).slice(0, 60)) out[key] = shrink(value[key], depth + 1);
+    const keys = Object.keys(value);
+    for (const key of keys.slice(0, 60)) out[key] = shrink(value[key], depth + 1);
+    if (keys.length > 60) out[CUT] = true;
     return out;
   }
   return null;
@@ -115,7 +119,7 @@ export function writePermissionHook(runDir: string, options: PermissionHookOptio
   const total = options.totalMs ?? TOOL_PERMISSION_TTL_MS + 30_000;
   const poll = options.pollMs ?? TOOL_PERMISSION_POLL_MS;
   if (!Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(poll) || poll <= 0) throw new Error("Invalid permission hook limits");
-  const content = `const TOTAL_MS = ${total};\nconst POLL_MS = ${poll};\nconst MAX_STRING = 4000;\nconst MAX_INPUT = ${16 * 1024 * 1024};\n${SCRIPT}`;
+  const content = `const TOTAL_MS = ${total};\nconst POLL_MS = ${poll};\nconst MAX_SHOWN = 24000;\nconst CUT = ${JSON.stringify(PERMISSION_CUT_MARK)};\nconst MAX_INPUT = ${16 * 1024 * 1024};\n${SCRIPT}`;
   let same = false;
   try { same = readFileSync(path, "utf8") === content; } catch { /* 처음 */ }
   if (!same) {

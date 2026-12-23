@@ -184,6 +184,8 @@ const LATER_PARTS: string[] = [
   "staffing",
   // 0.2.13: 토큰 아끼기(12-11 사용 기록 실측: 한 호출에 셸 명령 하나, 그 68% 가 읽기·검색)
   "token-thrift",
+  // 0.3.4: 삭제 안전 확인 창(12-23 점검: 승인 대기 46건 거의 다). 삭제가 없어도 길게 이은 명령에 뜬다
+  "short-commands",
 ];
 
 function multiset(items: string[]): Map<string, number> {

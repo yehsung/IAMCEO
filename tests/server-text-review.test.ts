@@ -140,7 +140,7 @@ describe("도구 승인 카드의 '무엇을'과 대상", () => {
     expect(HANGUL.test(`${card.title}\n${card.detail}`)).toBe(false);
     expect(HANGUL.test(store.listActivity(member.id).at(-1)!.text)).toBe(false);
     expect(notices).toEqual(["dev tool approval|Write a file: /tmp/x.txt (5 characters)"]);
-    expect(card.textParams?.target).toEqual({ ko: "/tmp/x.txt (5자)", en: "/tmp/x.txt (5 characters)" });
+    expect(card.textParams?.target).toEqual({ ko: "/tmp/x.txt (5자)\n+ hello", en: "/tmp/x.txt (5 characters)\n+ hello" });
     expect(renderServerText({ code: "card.tool_permission.title", params: card.textParams }, "ko")).toBe("파일 쓰기: /tmp/x.txt (5자)");
     tp.answer(card.id, { choice: "allow" });
     await pending;
@@ -154,9 +154,12 @@ describe("도구 승인 카드의 '무엇을'과 대상", () => {
     const command = `echo ${"x".repeat(700)}`;
     const pending = tp.request(member, { toolName: "Bash", toolInput: { command }, sessionId: "s", cwd: null });
     const card = store.listOpenToolPermissions()[0]!;
-    expect(card.detail).toContain("…(105자 더 있음)");
+    // 0.3.4: 요약(target)은 예전처럼 자르고, 본문에는 명령 전문을 싣는다.
+    expect(card.toolPermission!.target).toContain("…(105자 더 있음)");
+    expect(card.detail).toContain(command);
+    expect(card.title).toContain("자 더 있음)");
     const english = renderServerText({ code: card.textCode!, params: card.textParams }, "en")!;
-    expect(english).toContain("… (105 more characters)");
+    expect(english).toContain(command);
     expect(HANGUL.test(english)).toBe(false);
     expect(HANGUL.test(renderServerText({ code: "card.tool_permission.title", params: card.textParams }, "en")!)).toBe(false);
     tp.answer(card.id, { choice: "deny" });

@@ -11,9 +11,9 @@ import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAm
 import { newId } from "../db.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
 import { askedAbout, confirmQuote } from "../secretary-asked.ts";
-import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, secretaryBook } from "../secretary-book.ts";
+import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
-import { closedDecisionNews, handledNewsItems, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
@@ -101,6 +101,8 @@ export interface OwnerNotifyInput {
   body?: string | null;
   requestId?: string | null;
   decisionId?: string | null;
+  /** 0.3.4: 대표가 지금 바로 알아야 하는 알림(모아 두지 않는다). */
+  urgent?: boolean;
 }
 export interface OwnerNotifyResult {
   /** 팀 소식 칸에 남은 기록 글(쓴 이는 PM). alreadyClosed 면 앞서 남긴 그 요청의 알림 글이다(새로 남기지 않았다). */
@@ -109,6 +111,8 @@ export interface OwnerNotifyResult {
   request: OwnerRequest | null;
   /** request_id 의 요청이 이미 끝났다(done·dropped): 단계를 바꾸지 않았고 기록 글·비서 소식도 다시 만들지 않았다(같은 알림 되풀이). */
   alreadyClosed?: boolean;
+  /** 0.3.4: 바로 전하지 않고 모아 두었다(owner_quiet). */
+  gathered?: true;
 }
 /** decision_answer 도구. */
 export interface SecretaryAnswerInput {
@@ -537,6 +541,7 @@ export class SecretaryFlows {
     // 0.3.1(재실측 문제 15): 팀 소식 칸에 남는 PM 글은 자료 id 를 자료 이름(「…」)으로 바꾸고 첫 자료를 칩으로 잇고, 그 밖의 내부 번호는 지운다.
     // 비서에게 가는 소식(said)은 원문 그대로다(비서가 자료를 post 의 file_ids 로 잇는다).
     const shown = teamFacing(this.store, project.id, title, body);
+    let gathered = false;
     const message = this.store.transaction(() => {
       const message = this.store.createMessage({ projectId: project.id, memberId: pm.id, who: pm.name, kind, title: shown.title, body: shown.body, decisionId, fileId: shown.fileId });
       // 배정 확인은 이 글을 PM 의 게시로 친다(대표 대신 비서에게 알렸으니 확인 글을 따로 남기지 않아도 된다).
@@ -567,16 +572,21 @@ export class SecretaryFlows {
         });
       } else {
         const cancelled = request?.stage === "dropped";
+        // 0.3.4: 그 밖의 알림과 아직 열린 결재의 덧말(카드는 서버가 따로 전한다)은 모아 둔다. PM 이 급하다고 했거나, 대표가 PM 에게 직접 한 말에 답하는 턴이면 바로 간다.
+        const openCard = !!decisionId && this.store.getDecision(decisionId)?.status === "open";
+        const quiet = !cancelled && !input.urgent && (input.kind === "알림" ? !decisionId || openCard : input.kind === "결재" && openCard)
+          && !turnDeliveries(this.store, pm.id).some(isOwnerChat);
+        gathered = quiet;
         // 0.3.1(C4·T08): 완료(요청이 없어도)·막힘·결재·결재 답의 결과(decision_id 를 단 알림)·취소 정리는 급함(3초 모아 바로). 그 밖의 알림만 창을 기다린다.
         noteDigest(this.store, project.id, {
-          kind: "owner_notify", wake: true, urgent: input.kind !== "알림" || cancelled || !!decisionId, refType: "message", refId: message.id, requestId: request?.id ?? null,
+          kind: quiet ? "owner_quiet" : "owner_notify", wake: true, urgent: input.kind !== "알림" || !!input.urgent || cancelled || !!decisionId, refType: "message", refId: message.id, requestId: request?.id ?? null,
           text: `${PM_LABEL} 알림(${input.kind}): ${said}${decisionId ? ` (결재 #${decisionId})` : ""}${request ? ` (요청 #${request.id}${cancelled ? ", 취소한 요청의 정리" : ""})` : ""} #${message.id}`,
         });
       }
       return message;
     });
     this.port.turnContext(pm.id).posted = true;
-    return { message: this.store.requireMessage(message.id), request: request ? book.request(request.id) : null };
+    return { message: this.store.requireMessage(message.id), request: request ? book.request(request.id) : null, ...(gathered ? { gathered: true as const } : {}) };
   }
 
   // ---- S5 소식 묶음 ----
@@ -597,14 +607,22 @@ export class SecretaryFlows {
       // 재실측 문제 12: 같은 흐름의 다음 소식이 곧 올 수 있으면(이어질 소식을 낸 PM·팀장이 아직 일하는 중) 창을 잠깐 더 연다.
       const hold = this.port.holdNews?.(book.items(window.id), now) ?? null;
       if (hold !== null) { book.setClosesAt(window.id, new Date(hold).toISOString()); this.store.onDigestScheduled?.(project.id, hold); continue; }
+      let carried: number | null = null;
       const delivery = this.store.transaction(() => {
         // 그 사이 다른 호출이 이미 보냈으면 건너뛴다.
         if (book.openWindow(project.id)?.id !== window.id) return null;
-        const items = book.items(window.id);
+        const all = book.items(window.id);
+        // 0.3.4: 모아 두는 소식은 제때가 되어야 나간다(먼저 나가는 결재·완료 글에 얹지 않는다). 하나라도 때가 되면 모아 둔 것을 한 글로 함께 보낸다.
+        const quiet = all.filter(item => item.kind === "owner_quiet");
+        const later = quiet.some(item => quietDue(item) <= now) ? [] : quiet;
+        const items = later.length ? all.filter(item => item.kind !== "owner_quiet") : all;
+        if (!items.some(item => item.wake)) { if (later.length) { carried = Math.min(...later.map(quietDue)); book.setClosesAt(window.id, new Date(carried).toISOString()); } return null; }
         const delivery = this.store.enqueue({ projectId: project.id, memberId: secretary.id, kind: "news", wake: true, text: formatDigest(items) });
         book.markSent(window.id, delivery.id, at);
+        if (later.length) carried = book.carryQuiet(window, later);
         return delivery;
       });
+      if (carried !== null) this.store.onDigestScheduled?.(project.id, carried);
       if (!delivery) continue;
       sent.push(delivery);
       void this.port.pump(secretary.id);

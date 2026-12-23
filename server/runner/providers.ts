@@ -37,7 +37,7 @@ export interface ProviderBins {
   hookEvents?: boolean;
   /**
    * K(E2) 도구 승인 훅. 서버가 띄우는 실행기(createOrchestrator)만 true 로 켠다: 받을 서버(/agent/permission)가 있어야 뜻이 있다.
-   * IAMCEO_TOOL_PERMISSION=0 이면 끈다. contextHome 이 있을 때만, 묻지 않기 팀장에게는 넣지 않는다.
+   * IAMCEO_TOOL_PERMISSION=0 이면 끈다. contextHome 이 있을 때만 넣는다. 0.3.4: Claude 는 묻지 않기 팀장에게도 넣는다(Gemini 는 그대로 넣지 않는다).
    */
   toolPermission?: boolean;
 }
@@ -53,17 +53,18 @@ function claudeHooks(member: RunnerMember, home: string, bins: ProviderBins, mcp
   // 합치기: 사건 기록과 도구 승인을 따로 만든다. 한쪽을 만들지 못해도(잘못된 팀장 ID, 잘못된 승인 명령) 다른 쪽은 그대로 넣는다.
   const hooks: Record<string, unknown> = {};
   if (events) { try { Object.assign(hooks, hookSettings({ memberId: member.id, eventsDir })); } catch { /* 기록 훅 없이 */ } }
-  const permission = toolPermissionHook(member, home, bins, mcpConfigFile);
+  const permission = toolPermissionHook(home, bins, mcpConfigFile);
   if (permission) { try { Object.assign(hooks, hookSettings({ memberId: member.id, eventsDir, events: false, permissionHook: permission })); } catch { /* 승인 훅 없이 */ } }
   return Object.keys(hooks).length ? hooks : null;
 }
 
 /**
- * K(E2): 도구 승인 창을 결재함에서 답하게 하는 PermissionRequest 훅. 묻지 않기(bypassPermissions) 팀장에게는 넣지 않는다(승인 창이 없다).
+ * K(E2): 도구 승인 창을 결재함에서 답하게 하는 PermissionRequest 훅. 0.3.4: 묻지 않기(bypassPermissions) 팀장에게도 넣는다: Claude 2.1.356 은 그
+ * 모드에서도 삭제일 수 있는 명령 앞에서 창을 띄우고(실측), 훅은 그 창이 뜰 때만 돈다. 평소 명령에는 돌지 않는다.
  * 만들지 못하면 넣지 않는다: 그때는 지금처럼 터미널의 원래 승인 창만 뜬다.
  */
-function toolPermissionHook(member: RunnerMember, home: string, bins: ProviderBins, mcpConfigFile: string): { command: string; timeoutSec: number } | undefined {
-  if (member.permissionMode === "bypassPermissions" || bins.toolPermission !== true || process.env.IAMCEO_TOOL_PERMISSION === "0") return undefined;
+function toolPermissionHook(home: string, bins: ProviderBins, mcpConfigFile: string): { command: string; timeoutSec: number } | undefined {
+  if (bins.toolPermission !== true || process.env.IAMCEO_TOOL_PERMISSION === "0") return undefined;
   try { return permissionHook({ runDir: join(home, "run"), mcpConfigFile }); } catch { return undefined; }
 }
 
@@ -116,7 +117,7 @@ function geminiLaunch(member: RunnerMember, opts: StartOpts, bins: ProviderBins,
     catch (error) { console.warn(`[gemini] ${member.id}: 훅 기록을 만들지 못해 훅 없이 띄웁니다. 전달 수신 확인과 대화 id 의 둘째 근거(훅 기록)가 없습니다 (${why(error)})`); }
   }
   // 도구 호출 직전 판정(작업 폴더 바로잡기, 결재함 승인). 사건 기록과 따로다: IAMCEO_HOOK_EVENTS=0 이어도 싣는다(산출물이 주입 폴더에 생기지 않게).
-  // 승인은 Claude 와 같은 조건이다(toolPermissionHook): 받을 서버가 있고(bins.toolPermission), 묻지 않기 팀장이 아니고, IAMCEO_TOOL_PERMISSION=0 이 아닐 때.
+  // 승인은 받을 서버가 있고(bins.toolPermission), 묻지 않기 팀장이 아니고, IAMCEO_TOOL_PERMISSION=0 이 아닐 때.
   if (bins.contextHome) {
     const permission = member.permissionMode !== "bypassPermissions" && bins.toolPermission === true && process.env.IAMCEO_TOOL_PERMISSION !== "0" ? { mcpConfigFile: opts.mcpConfigFile } : null;
     // 서브에이전트 단계(shared/types.ts staffConfig 가 단계만 넘긴다): invoke_subagent 의 Model 을 바꿔 쓴다. 없으면 inherit(팀장 모델).
@@ -182,6 +183,8 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
       const guard = claudeGuardHooks(member, bins.contextHome);
       const own = claudeHooks(member, bins.contextHome, bins, opts.mcpConfigFile);
       const hooks = guard ? mergeHooks(own ?? {}, guard) : own;
+      // 0.3.4: 승인 훅을 실제로 넣은 세션은 삭제 확인 창의 2분 자동 거절을 끈다(2.1.356). 대표가 카드에 답하기 전에 거절로 끝나지 않게.
+      if (own && "PermissionRequest" in own) env.CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT = "1";
       args.push("--settings", JSON.stringify(withPlugins({ ...settings, statusLine: writeStatuslineWrapper(bins.contextHome), ...(hooks ? { hooks: mergeHooks(settings.hooks, hooks) } : {}) })));
     } else if (offPlugins.length) args.push("--settings", JSON.stringify(withPlugins(opts.settingsFile ? JSON.parse(readFileSync(opts.settingsFile, "utf8")) : {})));
     else if (opts.settingsFile) args.push("--settings", opts.settingsFile);

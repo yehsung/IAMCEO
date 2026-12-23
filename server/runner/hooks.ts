@@ -136,7 +136,7 @@ export interface HookSettingsInput {
   memberId: string;
   /** $IAMCEO_HOME/run/events. 기록 스크립트는 그 위 폴더(run/)에 둔다. */
   eventsDir: string;
-  /** K(도구 승인): PermissionRequest 훅. 있으면 같은 hooks 객체에 넣는다. 묻지 않기 팀장에게는 넘기지 않는다(K 가 정한다). */
+  /** K(도구 승인): PermissionRequest 훅. 있으면 같은 hooks 객체에 넣는다. 누구에게 넣을지는 K 가 정한다(providers.ts). */
   permissionHook?: { command: string; timeoutSec: number };
   /** false 면 다섯 사건 기록을 빼고 permissionHook 만 넣는다(IAMCEO_HOOK_EVENTS=0). 기본 true. */
   events?: boolean;

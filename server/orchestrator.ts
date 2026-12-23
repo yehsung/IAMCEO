@@ -88,6 +88,7 @@ import { providerLaunch } from "./runner/providers.ts";
 import { CoreRunner, codexBackgroundTerminals, ensureCoreServer, eofLogBaseline, type CoreCompactState, type CoreRunnerDeps, type CoreRunnerOptions } from "./runner/core.ts";
 import { approvalSummary } from "./runner/core-approval.ts";
 import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON } from "./runner/claude-turn.ts";
+import { ScreenPrompts } from "./screen-prompt.ts";
 import { ToolPermissions, type GeminiEffectiveMode, type ToolPermissionPoll, type ToolPermissionRequest } from "./tool-permission.ts";
 import { exactSource, measureContext, pctOfWindow, validWindow } from "./runner/context.ts";
 import { mcpPluginIds } from "./claude-plugins.ts";
@@ -101,7 +102,7 @@ import { OwnerFlows } from "./flows/owner.ts";
 import { isPm, PM_LABEL, pmLabelRef, PM_NOTIFY_SUPPLEMENT_SOURCE, pmNotifySupplementHead, secretarySupplementText, stripInternalIds, tellOwnerLine } from "./secretary.ts";
 import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type PostInput } from "./flows/member.ts";
 import { checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
-import { noteDigest, secretaryBook } from "./secretary-book.ts";
+import { MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
 import { boardDigest, conductorHandoverText, gatherDeadline, handoverText, isOwnerChat, newsHoldUntil, newsUntold, PREP_TURN_TEXT, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_CHAT, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
 import { cleanText } from "./text.ts";
 // 지시·보고·ask 의 입력 모양은 flows/member.ts 에 있다. 예전처럼 이 파일에서 가져가는 곳(agent-tools.ts·시험)을 위해 내보낸다.
@@ -175,6 +176,8 @@ export interface OrchestratorTimings extends RestartWakePacing {
   accountRefreshWaitMs?: number;
   /** 0.3.0(12-21 실측): 완료 보고 직후 부른 team_merge 가 그 작업본 팀장의 턴 끝을 기다리는 가장 긴 시간. 없으면 MERGE_TURN_WAIT_MS(12초). */
   mergeTurnWaitMs?: number;
+  /** 0.3.4: 막힌 팀장의 확인 창을 다시 읽는 간격. 없으면 1.5초(server/screen-prompt.ts). */
+  screenPromptSweepMs?: number;
   /** 0.3.0(12-21 실측): 폴더 신뢰 창을 처음 본 뒤 자동 답을 누르기까지 기다리는 시간. 없으면 AUTO_TRUST_SETTLE_MS(1초). */
   autoTrustSettleMs?: number;
   /** 0.3.0(12-21 실측): 자동 답을 누른 뒤 창이 닫히기를 기다리는 가장 긴 시간. 넘으면 답하지 못한 것으로 보고 대표에게 알린다. 없으면 AUTO_TRUST_VERIFY_MS(5초). */
@@ -839,6 +842,8 @@ export class Orchestrator implements OrchestratorApi {
   private updateEpochs: Partial<Record<CliProvider, number>> | null = null;
   /** K(E2): 도구 승인 카드와 그 답을 기다리는 훅(server/tool-permission.ts). */
   readonly toolPermissions: ToolPermissions;
+  /** 0.3.4: 훅이 없는 확인 창을 화면에서 읽어 같은 카드로 띄운다(server/screen-prompt.ts). */
+  private readonly screenPrompts: ScreenPrompts;
   private settingsWriting = false;
   private readonly projectPatches = new Set<string>();
   private readonly providerHomes: OrchestratorDeps["providerHomes"];
@@ -1014,8 +1019,23 @@ export class Orchestrator implements OrchestratorApi {
     // K(E2): 허용하며 남긴 메모는 훅의 답에 실을 수 없어 팀장의 다음 입력으로 보낸다(결재와 묶지 않는다: 전달 실패가 카드를 다시 열지 않게).
     this.toolPermissions = new ToolPermissions({ store: this.store, notify: (title, body) => this.notifyInbox(title, body),
       deliverNote: (member, decision) => { this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: formatAnswer(decision, this.store.secretaryModeOn(member.projectId)) }); void this.pump(member.id); },
-      stillBlocked: member => this.notifyInbox(textRef("notice.approval_wait.title", { name: member.name }), textRef("notice.tool_card_unanswered")),
+      // 0.3.4: 훅 카드가 닫혀도 창이 남아 있으면 화면 카드로 잇는다. 읽지 못할 때만 터미널에서 답하라고 알린다.
+      stillBlocked: member => void this.screenPrompts.open(member.id).then(open => { if (!open) this.notifyInbox(textRef("notice.approval_wait.title", { name: member.name }), textRef("notice.tool_card_unanswered")); }),
       geminiMode: member => this.geminiEffectiveMode(member) });
+    this.screenPrompts = new ScreenPrompts({ member: id => this.store.getMember(id), cards: this.toolPermissions, settleMs: this.timings.blockedNoticeMs, sweepMs: this.timings.screenPromptSweepMs,
+      read: async member => this.runtime(member.id).closing ? null : await this.runners.get(this.backendOf(member))?.screenPrompt?.(this.runnerMember(member, this.store.requireProject(member.projectId))) ?? null,
+      guide: member => {
+        this.notifyInbox(textRef("notice.approval_wait.title", { name: member.name }), textRef("notice.screen_in_terminal"));
+        this.store.recordApprovalReminder(member.id);
+      },
+      answer: async (memberId, fingerprint, reply) => {
+        const member = this.store.getMember(memberId);
+        const runner = member && !this.runtime(memberId).closing ? this.runners.get(this.backendOf(member)) : null;
+        if (!member || !runner?.answerScreenPrompt) return "gone";
+        const project = this.store.requireProject(member.projectId);
+        if (project.archived) return "gone";
+        return runner.answerScreenPrompt(this.runnerMember(member, project), fingerprint, reply);
+      } });
     this.store.repairRejectedLimit();
     this.apiRecovery = new ApiRecovery({ ...deps.apiRecovery, store: this.store,
       notify: (projectId, text, alertOwner = true) => { this.systemMessage(projectId, text); if (alertOwner) this.store.afterCommit(() => this.notifyInbox(textRef("notice.api_usage.title"), text)); },
@@ -2641,6 +2661,7 @@ export class Orchestrator implements OrchestratorApi {
     this.recoveryTimer = null;
     for (const memberId of [...this.blockedNoticeTimers.keys()]) this.cancelBlockedNotices(memberId);
     for (const memberId of [...this.networkRetries.keys()]) this.noteNetworkRetry(null, false, memberId);
+    this.screenPrompts.dispose();
     this.toolPermissions.dispose();
     for (const { timer } of this.digestTimers.values()) clearTimeout(timer);
     this.digestTimers.clear();
@@ -3621,14 +3642,16 @@ export class Orchestrator implements OrchestratorApi {
   async requestToolPermission(member: Member, input: ToolPermissionRequest, signal?: AbortSignal): Promise<ToolPermissionPoll> {
     return this.toolPermissions.request(member, input, signal);
   }
+  /** 0.3.4: 글로 답한 화면 카드에 온 답이 앞의 것과 같은가. null 이면 그런 카드가 아니다(글은 저장하지 않아 저장소가 견줄 수 없다). */
+  sameTypedAnswer(decisionId: string, req: AnswerReq): boolean | null { return this.toolPermissions.sameTypedAnswer(decisionId, req); }
   /** K(E2): 같은 카드를 다시 기다린다(/agent/permission/wait). */
   async waitToolPermission(member: Member, id: string, signal?: AbortSignal): Promise<ToolPermissionPoll> {
     return this.toolPermissions.wait(member, id, signal);
   }
 
   async answerDecision(decisionId: string, req: AnswerReq): Promise<Decision> {
-    // K(E2): 도구 승인 카드의 답은 기다리는 훅에 바로 돌려준다. 팀장에게 결재 답 글로 보내지 않는다.
-    if (this.store.requireDecision(decisionId).kind === "tool_permission") return this.toolPermissions.answer(decisionId, req);
+    // K(E2): 도구 승인 카드의 답은 기다리는 훅에(0.3.4 화면 카드면 터미널의 창에) 바로 돌려준다. 팀장에게 결재 답 글로 보내지 않는다.
+    if (this.store.requireDecision(decisionId).kind === "tool_permission") return this.toolPermissions.answerCard(decisionId, req);
     if (this.store.requireDecision(decisionId).kind === "usage_limit") {
       const card = this.store.requireDecision(decisionId);
       this.requireActive(this.store.requireProject(card.projectId));
@@ -6162,7 +6185,7 @@ export class Orchestrator implements OrchestratorApi {
         if (!this.store.markDelayNotified(d.id, now)) return;
         const message = this.store.createMessage({ projectId: d.projectId, memberId: member.id, who: "시스템", kind: "막힘", text: ref });
         // 0.3.0(S5): 비서 모드면 팀 소식의 막힘 글은 푸시가 나가지 않는다. 비서 소식(member_alert)으로 대표에게 전한다.
-        this.noteMemberAlert(member, ref);
+        this.noteMemberAlert(member, ref, true);
         // 총괄에게 주는 글(AI 글)에는 전달 번호를 남긴다.
         if (relay) this.store.enqueue({ projectId: d.projectId, memberId: relay.id, kind: "system", text: formatSystem(`${mustRender(ref, "ko")} (전달 ${d.id}) IAMCEO는 그 프로그램을 끄지 않습니다. ${this.tellOwner(relay, "대표에게 이대로 알리세요.")}`), wake: false });
         this.store.afterCommit(() => { if (relay) void this.pump(relay.id); this.notifyInbox(message.title, message.body); });
@@ -6199,7 +6222,7 @@ export class Orchestrator implements OrchestratorApi {
       // Existing report_blocked path persists one APNs event with the domain message.
       const message = this.store.createMessage({ projectId: d.projectId, memberId: member.id, who: "시스템", kind: "막힘", text: ref });
       // 0.3.0(S5): 비서 모드면 팀 소식의 막힘 글은 푸시가 나가지 않는다. 비서 소식(member_alert)으로 대표에게 전한다.
-      this.noteMemberAlert(member, ref);
+      this.noteMemberAlert(member, ref, true);
       // 0.2.7 배포 전 확인(문제 3): 새 글(지시·할 일 완료)은 대표 글에 번호가 없으므로 총괄 사본에만 붙인다. 예전 글(대표 글·결재 답)은 문장에 이미 있다.
       const lead = mustRender(ref, "ko");
       if (relay) this.store.enqueue({ projectId: d.projectId, memberId: relay.id, kind: "system", text: formatSystem(lead.includes(d.id) ? lead : `${lead} (전달 ${d.id})`), wake: false });
@@ -8223,6 +8246,7 @@ export class Orchestrator implements OrchestratorApi {
     // 새 막힘이면 앞선 막힘에서 지켜보던 알림은 거둔다.
     // 빈 기록을 둔다: 이 막힘은 이 서버가 처음 본 것이다(지난 실행에서 알린 막힘으로 잇지 않는다. recallBlockedNotice).
     if (entering) { this.blockedNotices.set(member.id, new Set()); this.cancelBlockedNotices(member.id); } else this.recallBlockedNotice(member);
+    this.screenPrompts.blocked(member.id, !entering);
     const key = blocked.blockedCode ?? "blocked";
     const notify = entering || (!!blocked.blockedCode && !this.blockedNotices.get(member.id)?.has(key));
     // 명부의 막힘과 승인 카드는 위에서 곧바로 반영됐다. 늦추는 것은 대표에게 가는 알림뿐이다(scheduleBlockedNotice).
@@ -8371,6 +8395,8 @@ export class Orchestrator implements OrchestratorApi {
     if (member.blockedCode === "login_required") return;
     // K(E2): 이 승인 창은 도구 승인 카드로 이미 알렸다(또는 방금 답했다). 같은 일을 두 번 알리지 않는다.
     if (this.toolPermissions.covers(member.id)) return;
+    // 0.3.4: 훅 카드가 없는 확인 창은 화면을 읽어 카드로 띄운다. 카드가 스스로 알리므로 '승인 대기' 알림을 겹쳐 내지 않는다.
+    if (await this.screenPrompts.open(member.id) || this.toolPermissions.covers(member.id)) return;
     let body: ServerTextRef = textRef("notice.approval_prompt");
     try {
       const a = await this.memberApproval(member.id);
@@ -8808,11 +8834,14 @@ export class Orchestrator implements OrchestratorApi {
    * member_alert 항목(깨움, 급하지 않음)으로 얹는다. 그 사건의 시스템 글은 팀 소식에 남고 푸시가 나가지 않으므로 대표에게는 비서가 전한다.
    * 모드가 꺼진 프로젝트와 비서 자신의 사건은 거른다(비서 자신의 사건은 대표 대화의 시스템 글로 이미 남는다).
    */
-  private noteMemberAlert(member: Member, text: string | ServerTextRef): void {
+  private noteMemberAlert(member: Member, text: string | ServerTextRef, repeats = false): void {
     if (member.kind === "secretary" || !this.store.secretaryModeOn(member.projectId)) return;
     // 0.3.1(C5): 비서가 읽는 소식에서도 PM 은 'PM' 이다(저장된 이름을 대표에게 옮기지 않게). 코드 글은 값을 바꾸고, 미리 만든 글은 그 이름을 바꾼다.
     const pm = this.store.getConductor(member.projectId);
     const line = typeof text === "string" ? (pm && member.id === pm.id ? text.split(pm.name).join(PM_LABEL) : text) : mustRender(pm ? pmLabelRef(text, pm.name) : text, "ko");
+    // 0.3.4: 전달마다 되풀이되는 경고('30분 넘게 전달되지 않았습니다' 등, repeats)는 같은 글이면 1시간에 한 번만 전한다. 시스템 글은 팀 소식에 그대로 남는다.
+    // 오류·끊김은 거르지 않는다(대표가 고친 뒤 같은 오류로 또 멈춘 것을 놓치지 않게).
+    if (repeats && secretaryBook(this.store).hasRecent(member.projectId, "member_alert", line, new Date(Date.now() - MEMBER_ALERT_REPEAT_MS).toISOString())) return;
     noteDigest(this.store, member.projectId, { kind: "member_alert", wake: true, refType: "member", refId: member.id, text: line });
   }
 

@@ -916,19 +916,20 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   ),
 
   owner_notify: tool(
-    "대표가 알아야 할 것을 남긴다(비서 모드의 PM). 대표에게 직접 말하는 대신 이것으로 남기면 서버가 모아 비서에게 보내고, 비서가 대표에게 전한다. 팀 소식 칸에도 기록된다. 요청(#rq_…)을 끝내면 kind 완료와 request_id, 막히면 막힘과 request_id. 대표의 결재가 필요한 것은 결재와 decision_id. 그 밖에 대표가 알아야 할 소식은 알림. 같은 것을 두 번 남기지 않는다.",
+    "대표가 알아야 할 것을 남긴다(비서 모드의 PM). 대표에게 직접 말하는 대신 이것으로 남기면 서버가 모아 비서에게 보내고, 비서가 대표에게 전한다. 팀 소식 칸에도 기록된다. 요청(#rq_…)을 끝내면 kind 완료와 request_id, 막히면 막힘과 request_id. 대표의 결재가 필요한 것은 결재와 decision_id. 그 밖에 대표가 알아야 할 소식은 알림(서버가 모아 두었다가 한 번에 전한다). 같은 것을 두 번 남기지 않는다.",
     z.strictObject({
       kind: z.enum(["완료", "막힘", "결재", "알림"]).describe("완료 끝남 · 막힘 진행 불가(까닭과 대표가 할 일) · 결재 대표의 판단이 필요함 · 알림 그 밖의 소식"),
       title: oneLine(300).describe("대표가 읽을 결과 핵심 한 문장(무엇이 어떻게 됐는지)"),
       body: z.string().optional().describe("결과 핵심, 대표가 확인하거나 정할 것, 자료 id(마크다운)"),
       request_id: text.optional().describe("이 알림이 다루는 비서 요청 id(rq_…). [비서 요청 #rq_…] 의 것"),
       decision_id: text.optional().describe("이 알림이 다루는 결재 id(d_...)"),
+      urgent: z.boolean().optional().describe("알림을 모아 두지 않고 지금 전한다. 대표가 지금 모르면 손해나 실수가 생길 때만 true(예: 지금 누르면 안 되는 단추). 진행 소식에는 쓰지 않는다"),
     }),
     async (orch, member, a) => {
-      const { message, request, alreadyClosed } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null });
+      const { message, request, alreadyClosed, gathered } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null, urgent: a.urgent ?? false });
       // 이미 끝난 요청에 되풀이로 왔다: 서버는 아무것도 남기지 않았다(같은 알림이 비서·대표에게 두 번 가지 않게).
       if (alreadyClosed) return reply(`요청 #${request?.id ?? a.request_id} 는 이미 끝난 요청입니다(${request ? stageText(orch.store, request) : "끝남"}). 앞서 남긴 알림 #${message.id} 이 있어 다시 남기지 않았습니다. 새 소식이면 request_id 없이 남기세요`);
-      return reply(`비서에게 알렸습니다 #${message.id}${request ? ` · 요청 #${request.id}: ${stageText(orch.store, request)}` : ""}. 대표에게 따로 post 하지 마세요`);
+      return reply(`${gathered ? "알림을 모아 두었습니다(다른 소식과 함께 전합니다. 대표가 물으면 비서가 바로 볼 수 있습니다)" : "비서에게 알렸습니다"} #${message.id}${request ? ` · 요청 #${request.id}: ${stageText(orch.store, request)}` : ""}. 대표에게 따로 post 하지 마세요`);
     },
   ),
 };
@@ -1056,7 +1057,7 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
       decision_id: z.string().optional().describe("이 말이 다루는 결재 id(d_...)"),
       file_ids: z.array(z.string()).optional().describe("이어 줄 자료 id(f_...)"),
       // 0.3.1(R5): 빠른 답 단추. 앱이 입력칸 위에 띄우고, 누르면 그 글이 대표 말로 온다.
-      choices: z.array(oneLine(SECRETARY_CHOICE_MAX)).min(2).max(3).optional().describe("되묻기·확인의 빠른 답 단추 2~3개(각 20자 안). 누르면 그 글이 대표 말로 온다. 되묻기에는 '알아서 살펴보게 할게요' 같은 맡기기 하나"),
+      choices: z.array(oneLine(SECRETARY_CHOICE_MAX)).min(2).max(3).optional().describe("되묻기·확인의 빠른 답 단추 2~3개(각 20자 안). 누르면 그 글이 대표 말로 온다. 되묻기에는 '알아서 해 줘' 같은 맡기기 하나"),
     }).superRefine((a, ctx) => {
       if (a.report_id !== undefined) {
         if ([a.kind, a.title, a.body, a.decision_id, a.file_ids, a.choices].some(v => v !== undefined)) ctx.addIssue({ code: "custom", message: "report_id 조회와 말하기 인자는 함께 줄 수 없습니다" });

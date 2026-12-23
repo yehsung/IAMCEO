@@ -322,10 +322,10 @@ export function instructionTask(text: string): string | null {
  * reference 항목(대표가 PM·팀장에게 직접 보낸 글)은 '(참고)'로 적는다.
  */
 /** 소식 묶음 끝 안내(formatDigest). 비서 지침의 소식 줄과 같은 뜻이다. */
-export const DIGEST_TAIL = "대표에게 알릴 것만 짧게 전하세요(끝난 일은 무엇이 바뀌었는지 쉬운 말로(커밋 번호·파일 이름 없이), 막힌 일은 까닭과 대표가 할 일, 결재는 무엇을 정하는지와 안마다 내용 한 줄). PM이 대표 확인을 구하면 꼭 전하고 물으세요. 이미 말한 결재·완료와 (참고) 항목은 다시 말하지 않고, 할 말이 없으면 '네' 한 마디로 끝내세요.";
+export const DIGEST_TAIL = "대표에게 알릴 것만 짧게 전하세요(끝난 일은 무엇이 바뀌었는지 쉬운 말로(커밋 번호·파일 이름 없이), 막힌 일은 까닭과 대표가 할 일, 결재는 무엇을 정하는지와 추천을 한 문장으로. 선택지는 글 아래 카드에 보이니 늘어놓지 않는다). 전할 결재가 둘 이상이면 한 글에 모으지 말고 결재마다 post에 decision_id를 넣어 하나씩 올리세요. PM이 대표 확인을 구하면 꼭 전하고 물으세요. (모음) 항목은 지난 진행 소식이라 따로 말하지 말고 한 글, 세 줄 안으로 합치되 대표에게 달라지는 것이 없으면 빼세요. 이미 말한 결재·완료와 (참고) 항목은 다시 말하지 않고, 할 말이 없으면 '네' 한 마디로 끝내세요.";
 
-export function formatDigest(items: readonly { text: string; wake: boolean }[]): string {
-  const lines = items.map(item => `- ${item.wake ? "" : "(참고) "}${normalizeSpace(item.text)}`);
+export function formatDigest(items: readonly { text: string; wake: boolean; kind?: string }[]): string {
+  const lines = items.map(item => `- ${item.kind === "owner_quiet" ? "(모음) " : item.wake ? "" : "(참고) "}${normalizeSpace(item.text)}`);
   // 0.3.1(C3·C4): 대화 답은 턴 끝 글이다(post 는 카드·자료·단추가 필요할 때만). 결재 한 건·요청 끝 한 건은 서버가 그 답 글에 카드를 잇는다.
   // 검토 뒤(srv-5·talk-1): 이 끝 안내는 지침보다 뒤(모델 바로 앞)에 놓여 모델이 이것을 따른다. 비서 지침(secretary.md 소식 줄)과 같은 뜻으로 맞춘다:
   // 끝난 일은 쉬운 말로(커밋 번호·파일 이름 없이, 문제 15), 결재는 안마다 내용 한 줄, PM 의 확인 요청은 꼭 전하고 묻기(문제 6).

@@ -12,7 +12,7 @@ import { openDb } from "../server/db.ts";
 import { startServer, type RunningServer, type ServerContext } from "../server/http.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
 import { PushStore } from "../server/push/store.ts";
-import { permissionHook, PERMISSION_HOOK_MARKER, PERMISSION_HOOK_TIMEOUT_SEC, TOOL_PERMISSION_TTL_MS } from "../server/runner/permission-hook.ts";
+import { permissionHook, PERMISSION_CUT_MARK, PERMISSION_HOOK_MARKER, PERMISSION_HOOK_TIMEOUT_SEC, TOOL_PERMISSION_TTL_MS } from "../server/runner/permission-hook.ts";
 import { providerLaunch } from "../server/runner/providers.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
 import { Store } from "../server/store.ts";
@@ -336,8 +336,10 @@ describe("permission-hook: CLI 가 부르는 명령", () => {
     expect(server.seen.map(s => s.path)).toEqual(["/agent/permission", "/agent/permission/wait", "/agent/permission/wait"]);
     expect(server.seen[0]!.auth).toBe("Bearer member-token-secret");
     expect(server.seen[0]!.body).toMatchObject({ toolName: "Bash", sessionId: "sess-1", cwd: "/tmp/w", permissionMode: "default" });
-    // 긴 입력은 줄여서 보낸다.
-    expect(((server.seen[0]!.body.toolInput as Record<string, string>).content).length).toBeLessThanOrEqual(4001);
+    // 0.3.4: 카드에 그대로 보이므로 글 하나에 2만 4천 자까지 보내고, 자른 자리에 표지를 남긴다(파일에 쓸 글도 같다).
+    expect((server.seen[0]!.body.toolInput as Record<string, string>).content).toBe("x".repeat(10_000));
+    await runHook(hook.command, hookInput({ tool_name: "Write", tool_input: { file_path: "/tmp/a", content: "x".repeat(30_000) } }));
+    expect((server.seen.at(-1)!.path === "/agent/permission" ? server.seen.at(-1)! : server.seen.findLast(s => s.path === "/agent/permission")!).body.toolInput).toEqual({ file_path: "/tmp/a", content: "x".repeat(24_000) + PERMISSION_CUT_MARK });
     expect(server.seen[1]!.body).toEqual({ id: "d_1" });
   });
 
@@ -406,9 +408,24 @@ describe("providerLaunch: 도구 승인 훅을 넣는 팀장", () => {
     }
   });
 
-  test("묻지 않기 팀장·Codex·켜지 않은 실행기·IAMCEO_TOOL_PERMISSION=0 에는 넣지 않는다", () => {
+  test("0.3.4: 묻지 않기 Claude 팀장에게도 넣고, 훅을 넣은 세션에서만 삭제 확인 창의 자동 거절을 끈다", () => {
     const dir = temp();
-    expect(hooksOf(providerLaunch(member({ permissionMode: "bypassPermissions" }), opts(dir), { claudeBin: "/fake/claude", contextHome: dir, toolPermission: true, hookEvents: false }).argv)).toBeUndefined();
+    const bypass = member({ permissionMode: "bypassPermissions" });
+    const on = providerLaunch(bypass, opts(dir), { claudeBin: "/fake/claude", contextHome: dir, toolPermission: true, hookEvents: false });
+    expect(Object.keys(hooksOf(on.argv)!)).toEqual(["PermissionRequest"]);
+    expect(on.argv[on.argv.indexOf("--permission-mode") + 1]).toBe("bypassPermissions");
+    expect(on.env.CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT).toBe("1");
+    // 켜지 않은 실행기, 훅을 만들지 못한 세션, 다른 CLI 에는 변수가 없다.
+    const without = [
+      providerLaunch(bypass, opts(dir), { claudeBin: "/fake/claude", contextHome: dir }),
+      providerLaunch(bypass, { ...opts(dir), mcpConfigFile: "relative.mcp.json" }, { claudeBin: "/fake/claude", contextHome: dir, toolPermission: true }),
+      providerLaunch(member({ cli: "codex", permissionMode: "bypassPermissions" }), opts(dir), { codexBin: "/fake/codex", contextHome: dir, toolPermission: true }),
+    ];
+    for (const launch of without) expect("CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT" in launch.env).toBe(false);
+  });
+
+  test("Codex·켜지 않은 실행기·IAMCEO_TOOL_PERMISSION=0 에는 넣지 않는다", () => {
+    const dir = temp();
     expect(hooksOf(providerLaunch(member(), opts(dir), { claudeBin: "/fake/claude", contextHome: dir, hookEvents: false }).argv)).toBeUndefined();
     const codex = providerLaunch(member({ cli: "codex" }), opts(dir), { codexBin: "/fake/codex", contextHome: dir, toolPermission: true });
     expect(codex.argv.join(" ")).not.toContain("PermissionRequest");

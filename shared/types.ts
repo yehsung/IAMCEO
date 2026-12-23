@@ -207,6 +207,14 @@ export interface WorktreeArchiveRefusal { ignored: string[]; largeFiles: string[
 export interface WorktreeArchiveResult { id: string; state: WorktreeState; archiveRef: string | null; outFiles: number }
 
 /** 0.3.0: 프로젝트의 비서 모드(Project.secretary). PUT /api/projects/:id/secretary 로 바꾼다. */
+/**
+ * 0.3.4: 비서의 모습(아잉이 종류). 프로젝트마다 하나를 고르고 앱은 그 그림으로 어느 프로젝트의 비서인지 구분해 보인다.
+ * 순서는 앱의 고르기 화면 순서이고, 비서 모드를 처음 켤 때 다른 프로젝트가 쓰지 않는 앞의 것을 준다. 모르는 값이면 앱은 첫째(aing)로 그린다.
+ */
+export const SECRETARY_CHARACTERS = ["aing", "aing_gold", "aing_rainbow", "aing_ruby", "aing_busan", "aing_seoul", "aing_dev", "aing_cake_strawberry", "aing_cake_choco", "aing_hwoo", "aing_pepero", "aing_santa", "aing_reindeer"] as const;
+export type SecretaryCharacter = (typeof SECRETARY_CHARACTERS)[number];
+/** 0.3.4: PUT /api/projects/:id/secretary/character 몸. 응답은 SecretaryModeResult 다(비서 세션은 건드리지 않는다). */
+export interface SecretaryCharacterReq { character: SecretaryCharacter }
 export interface ProjectSecretary {
   enabled: boolean;
   /** 비서가 쓰는 AI 도구. 기본 gemini. */
@@ -225,6 +233,8 @@ export interface ProjectSecretary {
    * 바뀌었는지만 본다(열린 '결정 기록' 화면이 다시 읽는 계기). 표가 없으면 칸이 없다.
    */
   recordRevision?: string;
+  /** 0.3.4: 이 프로젝트 비서의 모습. 없으면(옛 서버) 앱은 aing 으로 그린다. */
+  character?: SecretaryCharacter;
 }
 /** 0.3.1(R2): Project.secretary.requests. 요청판 요약. */
 export interface OwnerRequestSummary {
@@ -332,6 +342,8 @@ export interface ProjectSummary extends Pick<Project, "id" | "name" | "isHq" | "
   memberCount: number;
   /** 0.3.1(R3): 비서 모드가 켜진 프로젝트만 true(꺼진 프로젝트는 칸이 없다). 고른 프로젝트가 아니어도 메뉴 이름을 '결정 기록…'으로 맞추는 데만 쓴다. */
   secretaryMode?: true;
+  /** 0.3.4: 비서 모드가 켜진 프로젝트만. 프로젝트 목록에서 비서의 모습으로 구분해 보인다. */
+  secretaryCharacter?: SecretaryCharacter;
 }
 
 export type ContextWindowSource = "statusline" | "codex" | "headless" | "screen";
@@ -494,11 +506,11 @@ export interface UsageLimit { cli: CliProvider; resetsAt: string | null; memberI
 export interface ApiOutageState { since: string; affectedMemberIds: string[]; lastProbeAt: string | null }
 /**
  * K(E2): 팀장의 CLI 가 도구 승인 창 앞에 서며 올린 요청(PermissionRequest 훅). kind "tool_permission" 결재 카드에 실린다.
- * 도구 입력 원문은 싣지도 저장하지도 않는다: 비밀이 담길 수 있어 서버가 자르고 가린 요약만 둔다.
- * 선택지는 늘 allow(허용, 이번 한 번만)·deny(거절) 둘이다. 출시된 앱(0.2.2·0.2.3)은 이 칸을 모르고 보통 결재로 보여 주며, 같은 답 경로로 답한다.
+ * 비밀로 보이는 값은 서버가 가린 뒤에만 싣고 저장한다. 훅 카드(source "hook")의 선택지는 늘 allow(허용, 이번 한 번만)·deny(거절) 둘이다.
+ * 화면 카드(source "screen", 0.3.4)의 선택지는 창의 번호 선택지(opt1·opt2…) 또는 enter·esc 다. 출시된 앱은 모르는 칸을 버리고 보통 결재로 보여 주며, 같은 답 경로로 답한다.
  */
 export interface ToolPermissionInfo {
-  /** CLI 의 도구 이름 그대로(Bash, Edit, mcp__서버__도구 등). */
+  /** CLI 의 도구 이름 그대로(Bash, Edit, mcp__서버__도구 등). 화면 카드에서 모르면 빈 글. */
   tool: string;
   /** 무엇을 하는지 짧은 한국어(명령 실행, 파일 고치기 등). */
   action: string;
@@ -506,8 +518,33 @@ export interface ToolPermissionInfo {
   target: string;
   /** 팀장이 일하는 폴더. */
   cwd: string | null;
-  /** 이때까지 답이 없으면 카드가 닫히고 터미널의 원래 승인 창에서 답해야 한다. */
-  expiresAt: string;
+  /** 이때까지 답이 없으면 카드가 닫히고 터미널의 원래 승인 창에서 답해야 한다. 화면 카드는 정한 시간이 없어 null 이다. */
+  expiresAt: string | null;
+  /** 0.3.4: 어디서 온 카드인가. hook = CLI 의 훅이 올린 요청, screen = 서버가 터미널 화면을 읽은 것. 없으면 옛 카드(hook 과 같다). */
+  source?: "hook" | "screen";
+  /** 0.3.4: 명령 전문(비밀 값은 가림, 8000자까지). 명령을 돌리는 도구일 때만 있다. */
+  command?: string;
+  /** 0.3.4: 명령이 아닌 도구의 내용 전문(비밀 값은 가림, 8000자까지). 대상, 바뀌는 내용(빠지는 줄 '- ', 더하는 줄 '+ '), 나머지 입력. 훅 카드에만 있다. */
+  body?: string;
+  /** 0.3.4: command·body·screenText 에서 비밀로 보여 가린 곳의 수. 0 이면 가린 것이 없다. */
+  masked?: number;
+  /** 0.3.4: 길어서 보이지 않는 부분이 있다. 앱은 '허용'을 잠그고, 서버도 허용을 거절한다(거절은 된다). */
+  truncated?: boolean;
+  /** 0.3.4: 직원(AI)이 쓴 한 줄 설명. 서버가 확인한 사실이 아니다. */
+  description?: string;
+  /** 0.3.4: 왜 묻는지 쉬운 한 문장(보고 언어로 그린 글)과 그 글 코드. */
+  reason?: string;
+  reasonText?: ServerTextRef;
+  /** 0.3.4: 명령에 지우는 낱말(rm, delete, git worktree remove 등)이 있는가. 명령이 아니면 없다. */
+  deletes?: boolean;
+  /** 0.3.4: deletes 의 까닭이 지우는 낱말이 아니라 되돌리기 어려운 명령(git reset --hard·clean·stash drop·checkout --)이다. 그럴 때만 true 로 있다. */
+  irreversible?: boolean;
+  /** 0.3.4: 화면 카드의 화면 아랫부분(비밀 값은 가림, 30줄까지). */
+  screenText?: string;
+  /** 0.3.4: 화면 카드에 글로 답할 수 있다(선택 없이 메모만 보내면 그 글을 터미널에 넣고 Enter 를 누른다). */
+  acceptsText?: boolean;
+  /** 0.3.4: 화면 카드가 가리키는 창의 지문. 서버가 다시 뜬 뒤 같은 창을 알아보는 데만 쓴다(앱은 쓰지 않는다). */
+  fingerprint?: string;
 }
 export interface Decision {
   kind?: "usage_limit" | "tool_permission";

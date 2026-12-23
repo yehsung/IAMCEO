@@ -98,6 +98,19 @@ test("needsCount includes permission, selection, errors and owner delivery atten
   expect(f.store.projectSummaries().find(p => p.id === f.project.id)!.needsDanger).toBe(false);
 });
 
+test("0.3.4: 승인 카드가 열린 직원은 그 카드로 한 번만 센다. 카드가 닫혔는데 아직 막혀 있으면 직원으로 센다", () => {
+  const f = fixture(), member = f.member(), other = f.member();
+  const needs = () => f.store.projectSummaries().find(p => p.id === f.project.id)!.needsCount;
+  f.store.patchMember(member.id, { status: "blocked", blockedReason: "permission" });
+  f.store.patchMember(other.id, { status: "blocked", blockedReason: "permission" });
+  expect(needs()).toBe(2);
+  const card = f.store.createToolPermissionDecision({ projectId: f.project.id, memberId: member.id, who: member.name, title: "승인", options: [],
+    toolPermission: { tool: "Bash", action: "명령 실행", target: "ls", cwd: null, expiresAt: new Date(Date.now() + 60_000).toISOString() } });
+  expect(needs()).toBe(2);
+  f.store.db.query("UPDATE decisions SET status = 'cancelled' WHERE id = ?").run(card.id);
+  expect(needs()).toBe(2);
+});
+
 test("explicit corrections expose both directions and all report files; reject foreign authors and branches", async () => {
   const f = fixture(), worker = f.member(), other = f.member();
   const a = f.store.createFile({ projectId: f.project.id, title: "첫 자료", body: "one" });

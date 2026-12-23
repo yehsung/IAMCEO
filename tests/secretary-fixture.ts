@@ -79,6 +79,8 @@ export function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnab
   const push = new PushStore(db);
   const bus = new Bus();
   const store = new Store(db, bus, new PushEventRecorder(push));
+  // 0.3.4: 결재를 1분 모으기는 끈다(그 시험은 tests/v034-news.test.ts 가 값을 되돌려 본다).
+  store.decisionGatherMs = 0;
   const runner = new FakeRunner();
   runner.store = store;
   store.patchSettings({ backend: "core" });

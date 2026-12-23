@@ -10,7 +10,7 @@ import * as net from "node:net";
 import { join } from "node:path";
 import * as tls from "node:tls";
 import { DEFAULT_PUSH_BUNDLE_ID } from "../../shared/push.ts";
-import type { PushProviderStatus } from "../../shared/push.ts";
+import type { PushEnvironment, PushProviderStatus } from "../../shared/push.ts";
 import { APNS_TTL_MS, APNsClient, buildAPNsPayload } from "./apns.ts";
 import type { APNsNotification, APNsResult } from "./apns.ts";
 import { loadAPNsConfig } from "./config.ts";
@@ -493,7 +493,7 @@ export function relayPushBody(notification: APNsNotification): Record<string, un
   };
 }
 
-type Sender = Pick<APNsClient, "send" | "status" | "close">;
+type Sender = Pick<APNsClient, "send" | "status" | "close"> & Partial<Pick<APNsClient, "signer">>;
 export interface PushClientOptions {
   home: string;
   /** config.json 의 pushRelay. false 면 중계를 쓰지 않는다. 없으면 켬. */
@@ -523,6 +523,8 @@ export class PushRouter {
     if (notification.environment === "production" && this.relay) return this.relay.send(notification);
     return this.direct.send(notification);
   }
+  /** 0.3.4: 이 Mac 의 키로 직접 보낼 수 있는 환경만(위젯·실시간 표시는 중계로 보내지 않는다). */
+  signer(environment: PushEnvironment): ReturnType<APNsClient["signer"]> { return this.direct.signer?.(environment) ?? null; }
   close(): void {
     try { this.direct.close(); } finally { this.relay?.close(); }
   }

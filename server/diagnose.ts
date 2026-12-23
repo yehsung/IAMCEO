@@ -59,7 +59,7 @@ function collectSecrets(input: DiagnoseInput): string[] {
   // 알림 중계 설치 비밀(push-relay.json). 파일 자체는 넣지 않지만 로그에 섞였을 때를 대비해 가린다.
   for (const value of pushRelaySecrets(input.home)) secrets.add(value);
   if (input.db) {
-    for (const sql of ["SELECT token AS v FROM members", "SELECT token AS v FROM push_devices WHERE token IS NOT NULL"]) {
+    for (const sql of ["SELECT token AS v FROM members", "SELECT token AS v FROM push_devices WHERE token IS NOT NULL", "SELECT token AS v FROM glance_subscriptions"]) {
       try { for (const row of input.db.query<{ v: string | null }, []>(sql).all()) if (row.v) secrets.add(row.v); } catch { /* 옛 스키마 */ }
     }
   }

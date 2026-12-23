@@ -10,6 +10,7 @@ import { deflateRawSync } from "node:zlib";
 import type { DiagnoseResult, DoctorReport } from "../shared/types.ts";
 import { formatDoctorReport, SERVICE_LABEL } from "./doctor.ts";
 import type { Config } from "./config.ts";
+import { pictureStatus, plainSchemaVersion } from "./artifact-pictures.ts";
 import { HOOK_COMPARE_FILE, hookEventsDir } from "./runner/hooks.ts";
 import { pushRelaySecrets, pushRelaySummary } from "./push/relay.ts";
 
@@ -115,7 +116,8 @@ function databaseSummary(db: Database): Record<string, unknown> {
   const verdicts = new Map(safeRows(() => all("SELECT member_id, code, since, overdue_at FROM member_delivery_verdicts"), [])
     .map(row => [String(row.member_id), { code: row.code, since: row.since, overdueAt: row.overdue_at }]));
   return {
-    schemaVersion: safeRows(() => db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? null, null),
+    schemaVersion: safeRows(() => plainSchemaVersion(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version), null),
+    artifactPictures: safeRows(() => { const { folder: _folder, ...status } = pictureStatus(db); return status; }, null),
     rowCounts: counts,
     settings,
     projects: safeRows(() => all("SELECT * FROM projects ORDER BY created_at").map(row =>

@@ -21,7 +21,7 @@
 // Codex 실측(0.16x): 네이티브 서브에이전트는 자기 rollout 을 가진다. 첫 줄 session_meta.payload.source.subagent.thread_spawn.parent_thread_id 가
 //   부모 세션을 가리키고, 일은 event_msg task_started → task_complete(중단은 turn_aborted)다. 부모는 자식이 일하는 동안 대개 자기 턴을 열어 둔다.
 //   자식이 끝 사건 없이 끝나는 길(부모 턴 중단·close_agent)은 실측하지 못했다: 열린 자식의 수는 추정(estimated)이고, 0 일 때만 exact 다.
-import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync } from "node:fs";
+import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isTurnInput } from "./claude-turn.ts";
 import { jsonObject, providerLogPath, readJsonlRange, type JsonlCursor } from "./delivery-evidence.ts";
@@ -116,6 +116,8 @@ export interface ClaudeSubagentCursor {
   /** 다른 세션의 줄을 만났다. 이 세션의 다음 턴 끝까지 unknown 이다. */
   conflict?: boolean;
   runs: Record<string, WorkflowRun>;
+  /** 0.3.5: 기록을 끝까지 읽은 때의 파일(기기·번호·만든 때·크기·고친 때)과 그 값. 파일이 그대로면 다시 열지 않고 이 값을 쓴다(도는 워크플로가 있으면 두지 않는다). */
+  settled?: { file: string; reading: SubagentReading & { detail?: ClaudeSubagentResult["detail"] } } | null;
 }
 export interface ClaudeSubagentResult extends SubagentReading {
   /** 다음 읽기가 이어 갈 자리. null 이면 다음에 기록 끝에서부터 다시 잡는다. */
@@ -269,13 +271,37 @@ function pendingRuns(root: string, query: ClaudeSubagentQuery, state: ClaudeSuba
   return out;
 }
 
+function fileStamp(path: string): { size: number; file: string } | null {
+  try {
+    const stat = statSync(path);
+    return { size: stat.size, file: `${stat.dev}:${stat.ino}:${stat.birthtimeMs}:${stat.size}:${stat.mtimeMs}` };
+  } catch { return null; }
+}
+
 /**
  * 주 대화 기록(봉투 기준선과 무관하게 기록 끝 쪽부터)을 이어 읽어 지금 돌고 있는 서브에이전트 수를 낸다.
  * 수 = 백그라운드 에이전트 + 워크플로마다 그 안에서 돌고 있는 에이전트(단계 사이라 없으면 1) + 열린 턴의 전경 에이전트.
+ *
+ * 0.3.5: 1초마다 불린다. 끝까지 읽은 기록 파일이 그 뒤로 그대로면(쉬는 팀장 대부분) 다시 열지 않고 앞 값을 낸다. 워크플로가 도는 동안은 실행 기록이
+ * 따로 자라므로 늘 다시 읽는다.
  */
 export function readClaudeSubagents(query: ClaudeSubagentQuery, previous?: ClaudeSubagentCursor | null): ClaudeSubagentResult {
+  const key = JSON.stringify([join(query.home, "projects"), query.path, query.sessionId, query.since]);
+  if (previous?.settled && previous.key === key && previous.settled.file === fileStamp(query.path)?.file) return { ...previous.settled.reading, cursor: previous };
+  const read = scanClaudeSubagents(query, key, previous);
+  const cursor = read.cursor;
+  if (cursor) {
+    const { cursor: _, readTo, ...reading } = read;
+    // 읽은 뒤의 크기가 읽은 데까지와 같을 때만 '끝까지 읽음'이다(그 사이 줄이 더 붙었으면 다음 관측이 읽는다).
+    const stamp = readTo === undefined || (reading.detail?.workflows ?? 0) > 0 ? null : fileStamp(query.path);
+    cursor.settled = stamp && stamp.size === readTo ? { file: stamp.file, reading } : null;
+    return { ...reading, cursor };
+  }
+  return read;
+}
+
+function scanClaudeSubagents(query: ClaudeSubagentQuery, key: string, previous?: ClaudeSubagentCursor | null): ClaudeSubagentResult & { /** 이번에 읽은 데까지(파일 자리). */ readTo?: number } {
   const root = join(query.home, "projects");
-  const key = JSON.stringify([root, query.path, query.sessionId, query.since]);
   const unknown = (code: string, cursor: ClaudeSubagentCursor | null = null): ClaudeSubagentResult => ({ ...unknownReading(code), cursor });
   if (!Number.isFinite(query.since)) return unknown("since_unknown");
   const target = providerLogPath(root, query.path);
@@ -304,7 +330,7 @@ export function readClaudeSubagents(query: ClaudeSubagentQuery, previous?: Claud
   // 기록 끝까지 따라잡는 중이다(한 관측 사이에 4MiB 넘게 덧붙었다). 읽은 데까지의 값을 estimated 로 내고 다음 관측이 이어 읽는다.
   const behind = range.code === "scan_pending";
   // 이 CLI 의 턴 끝을 아직 못 봤고 읽은 범위가 이 CLI 의 첫 줄까지 닿지도 않는다: 근거가 없다.
-  if (!next.snapshot && next.covered !== true) return unknown(next.conflict ? "session_conflict" : "no_turn_end", next);
+  if (!next.snapshot && next.covered !== true) return { ...unknown(next.conflict ? "session_conflict" : "no_turn_end", next), readTo: range.cursor.readOffset };
   const base = next.snapshot ?? { agents: 0, workflows: 0 };
   const agents = Math.max(0, base.agents + next.launchedAgents - next.doneAgents);
   const workflows = Math.max(0, base.workflows + next.launchedWorkflows - next.doneWorkflows);
@@ -318,7 +344,7 @@ export function readClaudeSubagents(query: ClaudeSubagentQuery, previous?: Claud
   const changed = behind || next.open || next.skipped || next.launchedAgents > 0 || next.doneAgents > 0 || next.launchedWorkflows > 0 || next.doneWorkflows > 0 || next.foreground.length > 0 || workflows > 0;
   return { quality: changed ? "estimated" : "exact", count: agents + workflowAgents + next.foreground.length,
     code: behind ? "scan_pending" : next.open ? "turn_open" : workflows > 0 ? "workflow_journal" : next.snapshot ? "turn_end" : "no_turn_yet", cursor: next,
-    detail: { agents, workflows, workflowAgents, foreground: next.foreground.length } };
+    detail: { agents, workflows, workflowAgents, foreground: next.foreground.length }, readTo: range.cursor.readOffset };
 }
 
 // ───────── Codex ─────────

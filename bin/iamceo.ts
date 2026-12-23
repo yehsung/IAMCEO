@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 // IAMCEO CLI. mcp 는 세션마다 뜨므로 서버 코드를 끌어오지 않게 명령별로 늦게 불러온다.
-import { createReadStream, existsSync, fstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, fstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { connect } from "node:net";
-import { homedir, networkInterfaces, userInfo } from "node:os";
+import { homedir, loadavg, networkInterfaces, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
@@ -11,6 +11,8 @@ import pkg from "../package.json" with { type: "json" };
 import { CLI_INFO, EFFORTS, type Bootstrap, type Effort, type Member, type Project, type ProjectState } from "../shared/types.ts";
 import { appendPath, DEFAULT_PORT, homeDir, detectTailscaleIp, isTailscaleV4, loadConfig, updateConfigFile, type Config } from "../server/config.ts";
 import { cliLang, say } from "../server/cli-text.ts";
+import type { Database } from "bun:sqlite";
+import type { PictureAction, PictureActionResult } from "../server/artifact-pictures.ts";
 
 const USAGE = `쓰는 법: iamceo <명령>
   serve                  서버를 켠다
@@ -34,6 +36,9 @@ const USAGE = `쓰는 법: iamceo <명령>
                          기존 운영판 덤프를 프로젝트로 가져온다
   files tidy [--project ID] [--show-titles] | --apply --plan 번호 | --undo 번호
                          쌓인 자료 판(v1…v11)을 판 묶음으로 접는 계획을 보여 주고(바꾸지 않음), 확인한 계획을 적용하거나 되돌린다
+  files pictures [move [--all] [--dry-run] | put-back [--dry-run] [--allow-missing] | new-files on|off | sweep [--apply] | compact]
+                         자료 안의 그림을 DB 밖 파일로 한 번만 담아 DB를 줄인다. 그냥 부르면 지금 상태만 보여 준다.
+                         옮긴 뒤 옛 판으로 내리려면 먼저 put-back 으로 되돌린다
   backup [--directory 경로] 검증된 DB·첨부·설정 백업
   restore <백업폴더> --destination 경로 [--clone]
                          비어 있거나 없는 홈에 복원하고 발신을 격리한다
@@ -85,6 +90,9 @@ const USAGE_EN = `Usage: iamceo <command>
                          import an old board dump as a project
   files tidy [--project ID] [--show-titles] | --apply --plan N | --undo N
                          show how piled-up file versions (v1…v11) would fold into version groups (changes nothing), then apply or undo it
+  files pictures [move [--all] [--dry-run] | put-back [--dry-run] [--allow-missing] | new-files on|off | sweep [--apply] | compact]
+                         keep each picture inside artifacts once, in a file outside the database, so the database shrinks. On its own
+                         it only shows the current state. Before going back to an older build, run put-back first
   backup [--directory path] checked backup of the database, attachments and settings
   restore <backup folder> --destination path [--clone]
                          restore into an empty or missing home with outgoing delivery switched off
@@ -232,7 +240,8 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
   let sweepTimer: ReturnType<typeof setInterval> | undefined;
   let vitalsTimer: ReturnType<typeof setInterval> | undefined;
   let maintenanceTimer: ReturnType<typeof setTimeout> | undefined;
-  const loopMonitor = new LoopMonitor({ cpu: () => { const used = process.cpuUsage(); return (used.user + used.system) / 1000; } });
+  const cpuMs = () => { const used = process.cpuUsage(); return (used.user + used.system) / 1000; };
+  const loopMonitor = new LoopMonitor({ cpu: cpuMs });
   const stopIngress = () => {
     ready = false;
     // The runtime's stop collects failures after initialization releases its DB work.
@@ -271,6 +280,8 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     const identity = await buildId();
     db = openDb(config.dbPath);
     requireRestoreOutboundEnabled(db, config.home);
+    const { countQueries, readVitals, vitalsLine, workLine } = await import("../server/vitals.ts");
+    const queryCounts = countQueries(db);
     // 이 Mac 의 키(apns.json)가 있으면 직접, production 키가 없으면 알림 중계(config.json 의 pushRelay:false 로 끔). 뜰 때는 중계에 접속하지 않는다.
     // 시험 모드(IAMCEO_TEST=1)는 pushRelayUrl 을 직접 적었을 때만 중계를 쓴다(serverPushRelayOptions).
     client ??= createPushClient({ home: config.home, ...serverPushRelayOptions(config) });
@@ -291,6 +302,7 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     Reflect.set(orch, "onTick", () => loopMonitor.run("timer:onTick", () => onTick.call(tickOwner)));
     // 11-16(D4-5): 틱 안의 단계도 따로 잰다(느린 틱이 다시 나오면 'slow tick:<단계>' 줄이 남는다).
     orch.measureTickSteps((name, work) => loopMonitor.run(name, work));
+    orch.measureWork((name, work) => loopMonitor.run(name, work), name => loopMonitor.segment(name));
     const runtimeInfo = orch.runtimeInfo.bind(orch);
     orch.runtimeInfo = async () => ({ ...await runtimeInfo(), daemon: { ready, buildId: identity, version: VERSION }, ...(backups ? { backup: backups.status() } : {}) });
     const context = { config, store, bus, orch, delivery: orch.deliveryRecovery, loopMonitor,
@@ -317,9 +329,13 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
       records: store,
       // B5: 내보내기 도중에 서버가 꺼져 남은 임시 zip(1시간 넘은 것만). 업그레이드 기록(upgrades/)은 넘기지 않는다.
       exportsDir: join(config.home, "exports") });
-    const { readVitals, vitalsLine } = await import("../server/vitals.ts");
+    // 0.3.5: 5분 줄에 그 사이 서버가 쓴 CPU·쿼리·전달 처리 수와 Mac 부하를 붙인다(첫 줄은 준비를 마친 때부터).
+    const workCounters = () => ({ atMs: performance.now(), cpuMs: cpuMs(), ...queryCounts(), pumps: tickOwner.pumpRuns ?? 0 });
+    let lastWork = workCounters();
     const vitals = () => loopMonitor.run("timer:vitals", () => {
-      try { const { line, warn } = vitalsLine(readVitals(db!, config.dbPath)); (warn ? console.warn : console.info)(line); }
+      const now = workCounters(), work = workLine(lastWork, now, loadavg());
+      lastWork = now;
+      try { const { line, warn } = vitalsLine(readVitals(db!, config.dbPath), work); (warn ? console.warn : console.info)(line); }
       catch { /* 진단 한 줄이 서버를 흔들면 안 된다 */ }
     });
     const sweep = () => loopMonitor.run("timer:storageSweep", () => {
@@ -751,6 +767,7 @@ const TIDY_USAGE = () => say("쓰는 법: iamceo files tidy [--project 프로젝
 
 async function filesCommand(args: string[]): Promise<void> {
   const [sub, ...rest] = args;
+  if (sub === "pictures") return picturesCommand(rest);
   if (sub !== "tidy") throw new CliError(TIDY_USAGE());
   const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
     project: { type: "string" }, "show-titles": { type: "boolean" }, apply: { type: "boolean" }, plan: { type: "string" }, undo: { type: "string" }, json: { type: "boolean" },
@@ -876,6 +893,166 @@ export function formatTidy(result: CliTidyResult, action: CliTidyAction): string
       `Earlier tidy-up ${batch.batchId} (${batch.createdAt}): ${batch.links} link(s)${batch.undone ? `, ${batch.undone} undone` : ""} · undo with iamceo files tidy --undo ${batch.batchId}`));
   }
   return lines.join("\n");
+}
+
+// ---- 0.3.5 files pictures: 자료 html 안의 그림을 DB 밖 파일로 옮긴다(server/artifact-pictures.ts) ----
+const PICTURES_USAGE = () => say("쓰는 법: iamceo files pictures [--json] | move [--all] [--dry-run] | put-back [--dry-run] [--allow-missing] | new-files on|off | sweep [--apply] | compact",
+  "Usage: iamceo files pictures [--json] | move [--all] [--dry-run] | put-back [--dry-run] [--allow-missing] | new-files on|off | sweep [--apply] | compact");
+export type PictureCall = (action: PictureAction) => Promise<PictureActionResult>;
+
+export function parsePictureArgs(args: string[]): { action: PictureAction | { action: "compact" }; json: boolean } {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
+    all: { type: "boolean" }, "dry-run": { type: "boolean" }, apply: { type: "boolean" }, "allow-missing": { type: "boolean" }, json: { type: "boolean" } } });
+  const [verb = "status", value, ...extra] = positionals;
+  const allowed: Record<string, string[]> = { status: [], move: ["all", "dry-run"], "put-back": ["dry-run", "allow-missing"], "new-files": [], sweep: ["apply"], compact: [] };
+  const flags = Object.keys(values).filter(key => key !== "json");
+  if (!Object.hasOwn(allowed, verb) || extra.length || flags.some(flag => !allowed[verb]!.includes(flag)) || (verb === "new-files" ? value !== "on" && value !== "off" : value !== undefined)) throw new CliError(PICTURES_USAGE());
+  const dry = values["dry-run"] ? { dryRun: true } : {};
+  const action = verb === "move" ? { action: "move" as const, ...(values.all ? { all: true } : {}), ...dry }
+    : verb === "put-back" ? { action: "put-back" as const, ...dry, ...(values["allow-missing"] ? { allowMissing: true } : {}) }
+    : verb === "new-files" ? { action: "new-files" as const, on: value === "on" }
+    : verb === "sweep" ? { action: "sweep" as const, ...(values.apply ? { apply: true } : {}) }
+    : { action: verb as "status" | "compact" };
+  return { action, json: !!values.json };
+}
+
+export interface PictureTotals { action: "move" | "put-back"; dryRun: boolean; scanned: number; changed: number; pictures: number; uniquePictures?: number; uniqueBytes?: number; bytesBefore: number; bytesAfter: number; failed: string[]; withoutPictures?: string[] }
+
+/** 묶음을 끝까지 이어 부른다. 도중에 멈춰도 한 일은 남고, 다시 부르면 남은 것부터 한다. */
+export async function runPictureBatches(call: PictureCall, action: Extract<PictureAction, { action: "move" | "put-back" }>, progress: (totals: PictureTotals) => void = () => {}): Promise<PictureTotals> {
+  const totals: PictureTotals = { action: action.action, dryRun: action.dryRun === true, scanned: 0, changed: 0, pictures: 0, bytesBefore: 0, bytesAfter: 0, failed: [] };
+  const seen = new Map<string, number>();
+  for (let cursor: string | undefined; ;) {
+    const result = await call({ ...action, ...(cursor ? { cursor } : {}) });
+    if (!("batch" in result)) throw new Error("Unexpected answer");
+    const batch = result.batch;
+    for (const key of ["scanned", "changed", "pictures", "bytesBefore", "bytesAfter"] as const) totals[key] += batch[key];
+    totals.failed.push(...batch.failed);
+    if (batch.withoutPictures) (totals.withoutPictures ??= []).push(...batch.withoutPictures);
+    for (const [hash, size] of batch.seen ?? []) seen.set(hash, size);
+    if (batch.done) break;
+    if (batch.cursor === cursor) throw new Error("No progress");
+    cursor = batch.cursor;
+    progress(totals);
+  }
+  if (totals.dryRun) { totals.uniquePictures = seen.size; totals.uniqueBytes = [...seen.values()].reduce((sum, size) => sum + size, 0); }
+  return totals;
+}
+
+const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1)}MB`;
+
+const shortList = (ids: string[]) => `${ids.slice(0, 10).join(", ")}${ids.length > 10 ? " …" : ""}`;
+
+export function formatPictures(result: PictureActionResult | PictureTotals): string {
+  if ("status" in result) {
+    const s = result.status;
+    return [
+      s.movedFiles ? say(`그림을 파일로 옮긴 자료 ${s.movedFiles}개 (원래 html ${mb(s.htmlBytes)}) · 그림 파일 ${s.pictures}개 ${mb(s.pictureBytes)}\n  폴더: ${s.folder ?? "-"}`,
+        `${s.movedFiles} artifact(s) keep their pictures in files (${mb(s.htmlBytes)} of original HTML) · ${s.pictures} picture file(s), ${mb(s.pictureBytes)}\n  Folder: ${s.folder ?? "-"}`)
+        : say("그림을 파일로 옮긴 자료가 없습니다. 모두 DB 안에 있습니다.", "No artifact has its pictures moved. Everything is inside the database."),
+      say(`새 자료의 그림을 따로 담기: ${s.newFiles ? "켜짐" : "꺼짐(기본)"}`, `Keep pictures of new artifacts in files: ${s.newFiles ? "on" : "off (default)"}`),
+      s.olderServersBlocked ? say("0.3.4 이하 서버는 지금 이 DB를 열지 못합니다. 옛 판으로 내리기 전에 iamceo files pictures put-back 을 실행하세요.", "Servers up to 0.3.4 cannot open this database now. Run iamceo files pictures put-back before going back to one.")
+        : say("미리 보기: iamceo files pictures move --dry-run", "To preview: iamceo files pictures move --dry-run"),
+      ...(s.missingFiles?.length ? [say(`그림 파일이 없어 열 수 없는 자료 ${s.missingFiles.length}개: ${shortList(s.missingFiles)}\n  앞선 백업에 있으면 하루 한 번 하는 백업이나 put-back 이 되살립니다.`,
+        `${s.missingFiles.length} artifact(s) cannot be opened because a picture file is missing: ${shortList(s.missingFiles)}\n  If an earlier backup has it, the daily backup or put-back brings it back.`)] : []),
+    ].join("\n");
+  }
+  if ("sweep" in result) {
+    const { files, bytes, folder } = result.sweep;
+    if (!files) return say("치울 그림 파일이 없습니다(모두 어느 자료가 쓰고 있거나 하루가 안 됐습니다).", "No picture file to clear (all are used by an artifact or less than a day old).");
+    return folder ? say(`어느 자료도 쓰지 않는 그림 파일 ${files}개(${mb(bytes)})를 뺐습니다.`, `Took out ${files} picture file(s) no artifact uses (${mb(bytes)}).`)
+      : say(`어느 자료도 쓰지 않는 그림 파일 ${files}개(${mb(bytes)}). 아직 바꾼 것은 없습니다. 휴지통으로 옮기려면 --apply 를 붙이세요.`, `${files} picture file(s) no artifact uses (${mb(bytes)}). Nothing changed yet. Add --apply to move them to the Trash.`);
+  }
+  if ("batch" in result) throw new Error("Unexpected answer");
+  const lines: string[] = [];
+  const failed = result.failed.length ? say(`바꾸지 못해 그대로 둔 자료 ${result.failed.length}개: ${result.failed.slice(0, 10).join(", ")}${result.failed.length > 10 ? " …" : ""}`,
+    `${result.failed.length} artifact(s) could not be changed and were left as they were: ${result.failed.slice(0, 10).join(", ")}${result.failed.length > 10 ? " …" : ""}`) : null;
+  if (result.action === "move") {
+    lines.push(result.dryRun ? say(`시험 실행(바꾼 것 없음): 자료 ${result.changed}개의 그림 ${result.pictures}개를 옮길 수 있습니다. DB 안 html ${mb(result.bytesBefore)} → ${mb(result.bytesAfter)}, 그림 파일은 겹치지 않는 ${result.uniquePictures}개 ${mb(result.uniqueBytes ?? 0)}`,
+      `Dry run (nothing changed): ${result.pictures} picture(s) in ${result.changed} artifact(s) can move. HTML in the database ${mb(result.bytesBefore)} → ${mb(result.bytesAfter)}; ${result.uniquePictures} distinct picture file(s), ${mb(result.uniqueBytes ?? 0)}`)
+      : say(`자료 ${result.changed}개의 그림 ${result.pictures}개를 옮겼습니다. DB 안 html ${mb(result.bytesBefore)} → ${mb(result.bytesAfter)}`,
+        `Moved ${result.pictures} picture(s) of ${result.changed} artifact(s). HTML in the database ${mb(result.bytesBefore)} → ${mb(result.bytesAfter)}`));
+    if (!result.dryRun && result.changed) lines.push(say("DB 파일 크기는 서버를 끄고 iamceo files pictures compact 를 실행해야 줄어듭니다. 0.3.4 이하로 내리려면 먼저 iamceo files pictures put-back 을 실행하세요.",
+      "The database file itself shrinks only after you stop the server and run iamceo files pictures compact. Before going back to 0.3.4 or older, run iamceo files pictures put-back."));
+  } else {
+    lines.push(result.dryRun ? say(`시험 실행(바꾼 것 없음): 자료 ${result.changed}개를 DB로 되돌릴 수 있습니다. DB 안 html ${mb(result.bytesBefore)} → ${mb(result.bytesAfter)}`,
+      `Dry run (nothing changed): ${result.changed} artifact(s) can go back into the database. HTML in the database ${mb(result.bytesBefore)} → ${mb(result.bytesAfter)}`)
+      : say(`자료 ${result.changed}개를 DB로 되돌렸습니다. DB 안 html ${mb(result.bytesBefore)} → ${mb(result.bytesAfter)}. 새 자료의 그림을 따로 담기도 껐습니다. 그림 파일은 그대로 둡니다.`,
+        `Put ${result.changed} artifact(s) back into the database. HTML in the database ${mb(result.bytesBefore)} → ${mb(result.bytesAfter)}. Keeping pictures of new artifacts in files is off too. The picture files stay.`));
+    if (result.withoutPictures?.length) lines.push(say(`${result.dryRun ? "그림이 없어 비우고 되돌릴" : "그림이 어디에도 없어 그 자리만 비우고 되돌린"} 자료 ${result.withoutPictures.length}개: ${shortList(result.withoutPictures)}`,
+      `${result.withoutPictures.length} artifact(s) ${result.dryRun ? "would go" : "went"} back with lost pictures left blank: ${shortList(result.withoutPictures)}`));
+    if (!result.dryRun) lines.push(result.failed.length ? say("그림 파일을 찾지 못해 되돌리지 못한 자료가 있어 0.3.4 이하 서버는 아직 이 DB를 열지 못합니다. artifact-media 폴더를 되살린 뒤 다시 실행하거나, --allow-missing 을 붙여 없는 그림만 비우고 되돌리세요.", "Some artifacts could not be put back because a picture file is missing, so servers up to 0.3.4 still cannot open this database. Bring back the artifact-media folder and run this again, or add --allow-missing to put them back with the lost pictures left blank.")
+      : say("이제 0.3.4 이하 서버도 이 DB를 엽니다.", "Servers up to 0.3.4 can open this database again."));
+  }
+  if (failed) lines.push(failed);
+  return lines.join("\n");
+}
+
+/** 서버가 꺼져 있으면 잠금을 쥐고 DB 를 바로 열고, 켜져 있으면 그 서버를 거친다(runFileTidy 와 같다). offline 은 꺼진 홈에서만 하는 일이다. */
+async function withPictureStore<T>(run: (call: PictureCall) => Promise<T>, offline?: (config: Config, db: Database) => T): Promise<T> {
+  const { acquireHomeOwner } = await import("../server/home-owner.ts");
+  let owner: ReturnType<typeof acquireHomeOwner> | null = null;
+  try { owner = acquireHomeOwner(homeDir()); }
+  catch (error) { if ((error as { code?: string }).code !== "home_in_use") throw error; }
+  if (!owner) {
+    if (offline) throw new CliError(say("켜져 있는 서버가 DB를 쓰고 있습니다. 서버를 끈 뒤 다시 실행하세요.", "The running server is using the database. Stop it and run this again."));
+    const config = loadConfig();
+    return run((action) => picturesViaServer(config, action));
+  }
+  try {
+    const config = loadConfig();
+    if (!existsSync(config.dbPath)) throw new CliError(say(`데이터가 없습니다: ${config.dbPath}`, `There is no data yet: ${config.dbPath}`));
+    const [{ Bus }, { openDb }, { Store }] = await Promise.all([import("../server/bus.ts"), import("../server/db.ts"), import("../server/store.ts")]);
+    const db = openDb(config.dbPath);
+    try {
+      if (offline) return offline(config, db);
+      const store = new Store(db, new Bus());
+      return await run((action) => store.artifactPictures(action));
+    } finally { db.close(); }
+  } finally { owner.release(); }
+}
+
+export async function picturesViaServer(config: Config, action: PictureAction, request: typeof fetch = fetch): Promise<PictureActionResult> {
+  let response: Response;
+  try {
+    response = await request(localServerUrl(config, "/api/artifact-pictures"), { method: "POST", headers: { Authorization: `Bearer ${config.accessCode}`, "Content-Type": "application/json" },
+      body: JSON.stringify(action), redirect: "error", signal: AbortSignal.timeout(120_000) });
+  } catch {
+    throw new CliError(say("켜져 있는 서버의 답을 받지 못했습니다. 여기까지 한 일은 남아 있습니다. 같은 명령을 다시 실행하면 남은 것부터 합니다.", "No answer from the running server. What was done so far is kept; run the same command again to continue."));
+  }
+  const parsed = await response.json().catch(() => null) as (PictureActionResult & { error?: string; code?: string }) | null;
+  if (response.status === 404 && parsed?.code === "route_not_found") throw new CliError(say("켜져 있는 서버가 이 명령을 모릅니다(옛 버전). 서버를 올린 뒤 다시 실행하세요.", "The running server does not know this command (an older version). Update it and run this again."));
+  if (!response.ok || !parsed) throw new CliError(typeof parsed?.error === "string" ? parsed.error : say(`서버 오류(${response.status})`, `Server error (${response.status})`));
+  return parsed;
+}
+
+/** 빈자리를 돌려받아 DB 파일을 줄인다(VACUUM). 도는 동안 DB 크기의 두 배쯤 자리가 필요하고 다른 일을 할 수 없어 서버가 꺼져 있을 때만 한다. */
+export function compactDatabase(config: Pick<Config, "home" | "dbPath">, db: Database): { before: number; after: number } {
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  const before = statSync(config.dbPath).size, disk = statfsSync(config.home);
+  if (Number(disk.bavail) * Number(disk.bsize) < before * 2.2) throw new CliError(say(`남은 저장 공간이 모자랍니다. DB(${mb(before)})의 두 배쯤이 필요합니다.`, `Not enough free space: about twice the database (${mb(before)}) is needed.`));
+  db.exec("VACUUM");
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  return { before, after: statSync(config.dbPath).size };
+}
+
+async function picturesCommand(args: string[]): Promise<void> {
+  const { action, json } = parsePictureArgs(args);
+  if (action.action === "compact") {
+    const { before, after } = await withPictureStore<{ before: number; after: number }>(async () => { throw new Error("unreachable"); }, compactDatabase);
+    console.log(json ? JSON.stringify({ before, after }) : say(`DB 파일을 줄였습니다: ${mb(before)} → ${mb(after)}`, `Database file compacted: ${mb(before)} → ${mb(after)}`));
+    return;
+  }
+  const result = await withPictureStore<PictureActionResult | PictureTotals>((call) => action.action === "move" || action.action === "put-back"
+    ? runPictureBatches(call, action, (totals) => { if (!json) console.error(say(`… 자료 ${totals.scanned}개 확인, ${totals.changed}개 ${totals.dryRun ? "대상" : "완료"}`, `… ${totals.scanned} checked, ${totals.changed} ${totals.dryRun ? "eligible" : "done"}`)); })
+    : call(action));
+  console.log(json ? JSON.stringify(result, null, 2) : formatPictures(result));
+  if ("sweep" in result && result.sweep.folder) {
+    // 지우지 않는다. macOS 의 trash 명령이 휴지통으로 보내고, 없거나 실패하면 옮겨 둔 폴더를 알려 준다.
+    const trash = existsSync("/usr/bin/trash") && !(process.env.IAMCEO_TEST === "1") && Bun.spawnSync(["/usr/bin/trash", result.sweep.folder], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+    if (!json) console.log(trash ? say("휴지통으로 옮겼습니다.", "They are in the Trash.") : say(`휴지통으로 옮기지 못해 이 폴더에 모아 두었습니다. 확인한 뒤 직접 지우세요: ${result.sweep.folder}`, `They could not go to the Trash, so they are collected here. Check and delete them yourself: ${result.sweep.folder}`));
+  }
+  if ("failed" in result && result.failed.length && !result.dryRun) process.exitCode = 1;
 }
 
 // ---- import ----

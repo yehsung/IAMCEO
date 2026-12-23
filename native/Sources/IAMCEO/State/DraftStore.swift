@@ -137,14 +137,20 @@ final class DraftStore {
     private(set) var connectionGeneration = UUID()
     private(set) var persistenceError: String?
     private var hosts: [String: Host] = [:]
+    /// 쓰던 글이나 첨부가 있는 칸. 글자마다가 아니라 비었다·찼다가 바뀔 때만 달라져, 대화 목록은 초안 글 대신 이것을 본다.
+    private var filled: Set<String> = []
+    /// 글자를 칠 때 저장을 이만큼 모은다(0 이면 바로). 보내기·첨부·지우기·주소 바꾸기는 늘 바로 저장한다.
+    @ObservationIgnored private let textSaveDelay: Duration
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private let storage: LocalStateStorage
     @ObservationIgnored private var canPersist = true
     /// 0.2.7: forwardUploads 의 옛 열쇠 → 새 열쇠(이름 공간별). 저장하지 않는다.
     @ObservationIgnored private var uploadForwards: [String: String] = [:]
 
     init(persist: Bool = true, namespace: String = "unassigned", storageURL: URL? = nil, defaults: UserDefaults? = nil,
-         persistMigration: Bool = true) {
+         persistMigration: Bool = true, textSaveDelay: Duration = .zero) {
         self.namespace = namespace
+        self.textSaveDelay = textSaveDelay
         storage = LocalStateStorage(enabled: persist, url: storageURL, defaults: defaults ?? .standard, key: "iamceo.drafts.v2")
         do {
             if let saved = try storage.read([String: Host].self) { hosts = saved }
@@ -164,6 +170,7 @@ final class DraftStore {
                 if persistMigration { save() }
             }
         } catch { persistenceError = error.localizedDescription; canPersist = false }
+        trackFilled()
     }
 
     /// Length prefixes distinguish nil from literal IDs, and prevent delimiter collisions.
@@ -223,11 +230,13 @@ final class DraftStore {
     var memos: [String: String] { hosts[namespace]?.memos ?? [:] }
     func text(for key: String) -> String { hosts[namespace]?.records[key]?.text ?? "" }
     func files(for key: String) -> [Attachment] { hosts[namespace]?.records[key]?.attachments ?? [] }
+    /// 이 칸에 쓰던 글(빈칸만은 뺌)이나 첨부가 있는가.
+    func hasContent(for key: String) -> Bool { filled.contains(Self.fieldKey(namespace, key)) }
     func revision(for key: String) -> Int { hosts[namespace]?.records[key]?.revision ?? 0 }
 
     func setText(_ value: String, for key: String) {
         guard !value.utf8.elementsEqual(text(for: key).utf8) else { return }
-        edit(key) { record in record.text = value; record.textRevision = record.revision }
+        edit(key, typing: true) { record in record.text = value; record.textRevision = record.revision }
     }
     func addFile(_ file: Attachment, for key: String) {
         guard !files(for: key).contains(where: { $0.id == file.id }) else { return }
@@ -324,8 +333,11 @@ final class DraftStore {
         guard canPersist else { throw APIError(status: 0, message: persistenceError ?? String(localized: "초안을 저장하지 못했습니다")) }
         let previous = hosts
         let result = change()
-        do { try storage.write(hosts); persistenceError = nil; return result }
-        catch {
+        do {
+            try storage.write(hosts)
+            pendingSave?.cancel(); pendingSave = nil // 방금 전부 썼다.
+            persistenceError = nil; trackFilled(); return result
+        } catch {
             hosts = previous
             persistenceError = error.localizedDescription
             throw error
@@ -391,7 +403,7 @@ final class DraftStore {
     /// 옛 열쇠의 세대는 그대로 둔다(비우면 올리던 것이 끝나도 버려진다). 올리기처럼 앱이 켜져 있는 동안만이다.
     func forwardUploads(from old: String, to new: String) {
         guard old != new else { return }
-        uploadForwards[Self.forwardKey(namespace, old)] = new
+        uploadForwards[Self.fieldKey(namespace, old)] = new
         guard let failures = hosts[namespace]?.records[old]?.uploadFailures, !failures.isEmpty else { return }
         var record = hosts[namespace]?.records[new] ?? Record()
         let present = Set((record.uploadFailures ?? []).map(\.id))
@@ -404,10 +416,10 @@ final class DraftStore {
     func uploadDestination(_ token: DraftUploadToken) -> String {
         var key = token.key
         var seen: Set<String> = [key]
-        while let next = uploadForwards[Self.forwardKey(token.namespace, key)], seen.insert(next).inserted { key = next }
+        while let next = uploadForwards[Self.fieldKey(token.namespace, key)], seen.insert(next).inserted { key = next }
         return key
     }
-    private static func forwardKey(_ namespace: String, _ key: String) -> String { "\(namespace)\n\(key)" }
+    private static func fieldKey(_ namespace: String, _ key: String) -> String { "\(namespace)\n\(key)" }
     func dismissUploadFailure(_ id: UUID) {
         for key in hosts[namespace]?.records.keys.map({ $0 }) ?? [] {
             hosts[namespace]?.records[key]?.uploadFailures?.removeAll { $0.id == id }
@@ -432,7 +444,7 @@ final class DraftStore {
     }
     func memo(for decisionID: String) -> String? { hosts[namespace]?.memos[decisionID] }
     func setMemo(_ value: String, for decisionID: String) {
-        hosts[namespace, default: Host()].memos[decisionID] = value; save()
+        hosts[namespace, default: Host()].memos[decisionID] = value; saveSoon()
     }
     func clearMemo(_ decisionID: String) { hosts[namespace]?.memos.removeValue(forKey: decisionID); save() }
     func removeAll() {
@@ -440,14 +452,38 @@ final class DraftStore {
         connectionGeneration = UUID()
         save()
     }
-    private func edit(_ key: String, _ change: (inout Record) -> Void) {
+    private func edit(_ key: String, typing: Bool = false, _ change: (inout Record) -> Void) {
         var record = hosts[namespace]?.records[key] ?? Record()
         record.revision += 1
         change(&record)
         hosts[namespace, default: Host()].records[key] = record
-        save()
+        if typing { saveSoon() } else { save() }
     }
+    private func trackFilled() {
+        var now: Set<String> = []
+        for (address, host) in hosts {
+            for (key, record) in host.records where !record.attachments.isEmpty || record.text.contains(where: { !$0.isWhitespace }) {
+                now.insert(Self.fieldKey(address, key))
+            }
+        }
+        if now != filled { filled = now }
+    }
+    /// 글자마다 초안 전체를 파일에 쓰지 않는다. 첫 글자부터 `textSaveDelay` 뒤에 그때까지의 것을 한 번 쓴다.
+    private func saveSoon() {
+        guard textSaveDelay > .zero else { save(); return }
+        trackFilled()
+        guard pendingSave == nil else { return }
+        pendingSave = Task { [weak self, textSaveDelay] in
+            do { try await Task.sleep(for: textSaveDelay) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+    /// 모으던 글을 지금 쓴다. 앱이 뒤로 가거나 끝날 때 부른다.
+    func flush() { if pendingSave != nil { save() } }
     private func save() {
+        pendingSave?.cancel(); pendingSave = nil
+        trackFilled()
         guard canPersist else { return }
         do { try storage.write(hosts); persistenceError = nil }
         catch { persistenceError = error.localizedDescription }

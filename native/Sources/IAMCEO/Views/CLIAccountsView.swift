@@ -66,6 +66,8 @@ struct CLIAccountsResponse: Decodable, Sendable {
     /// 0.2.10: Gemini(Antigravity CLI)까지 모든 줄. 서버가 agy 가 깔려 있을 때만 싣는다(옛 서버는 없다).
     var allAccounts: [CLIAccount]? = nil
     var allLogins: [CLILogin]? = nil
+    /// 0.3.5: 마지막으로 읽은 값을 실었고 서버가 뒤에서 다시 읽는 중이다. 잠시 뒤 다시 부르면 새 값이 온다(옛 서버는 없다).
+    var refreshing: Bool? = nil
     /// 화면에 그릴 줄: 새 칸이 있으면 그것, 없으면 옛 칸.
     var shownAccounts: [CLIAccount] { allAccounts ?? accounts }
     var shownLogins: [CLILogin] { allLogins ?? logins }
@@ -223,9 +225,19 @@ enum CLIAccountText {
         loading = true
         defer { if mine == token { loading = false } }
         do {
-            let result = try await api.cliAccounts(refresh: refresh)
+            var result = try await api.cliAccounts(refresh: refresh)
             guard mine == token else { return }
             accounts = result.shownAccounts; logins = result.shownLogins; unsupported = false; known = true; error = nil
+            // 0.3.5: 옛 값을 먼저 보였다. 서버가 다시 읽기(길면 15초)를 마칠 때까지 다시 불러 새 값으로 바꾼다. 그동안 새로 고침 표시가 돈다.
+            var tries = 0
+            while result.refreshing == true, tries < 12 {
+                tries += 1
+                try await Task.sleep(for: .milliseconds(1_500))
+                guard mine == token else { return }
+                result = try await api.cliAccounts()
+                guard mine == token else { return }
+                accounts = result.shownAccounts; logins = result.shownLogins
+            }
         } catch let failure as APIError where [404, 405, 501].contains(failure.status) {
             guard mine == token else { return }
             accounts = []; logins = []; unsupported = true; known = true; error = nil

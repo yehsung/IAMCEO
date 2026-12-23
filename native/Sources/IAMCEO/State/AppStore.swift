@@ -458,7 +458,8 @@ final class AppStore: ProjectManagementStore {
         self.pushNotifications = demo ? nil : pushNotifications
         #endif
         pushSettings = self.pushNotifications?.settingsStore ?? PushSettingsStore()
-        let composerDrafts = drafts ?? DraftStore(persist: persistCredentials && !demo, persistMigration: restoreCredentials)
+        let composerDrafts = drafts ?? DraftStore(persist: persistCredentials && !demo, persistMigration: restoreCredentials,
+                                                     textSaveDelay: .milliseconds(300))
         self.drafts = composerDrafts
         // F1: 샘플과 기기에 남기지 않는 실행(시험)은 마지막 상태도 대기열도 파일로 남기지 않는다.
         self.offline = offline ?? OfflineStateStore(persist: persistCredentials && !demo)

@@ -72,7 +72,8 @@ import { DEFAULT_CONTEXT_WINDOW, DEFAULT_CONTEXT_WINDOWS, exactSource } from "./
 import { MAX_PROJECT_NAME, MAX_ROLE, nameProblem, oneLineProblem, RESERVED_HANDLES, workerNameProblem } from "./text.ts";
 import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLang, firstRunLang, legacySecretaryLang, secretaryName, stripControls } from "./text.ts";
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
-import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
+import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
+import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
 import type { MemberTools, MemberToolsReq, MessageReply, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
@@ -117,6 +118,7 @@ import { activityTextFields, decisionTextFields, lastErrorCodeField, messageText
 // 0.3.5 자동 검사의 장부(server/checks/book.ts). 같은 까닭으로 그 파일도 이 파일의 값을 가져오지 않는다(타입만).
 import { checksBook, decisionTextCheck, normalizeChecks } from "./checks/book.ts";
 import { DIGEST_DECISION_AWAY_MS, noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
+import { reminderTodoId } from "./stale-notices.ts";
 import { ownerName, pmLabelRef, stripInternalIds } from "./secretary.ts";
 
 /**
@@ -213,6 +215,8 @@ export interface AppliedConfig {
    * 다르면 쉴 때 같은 대화로 다시 열어 지침 파일을 다시 쓴다(모드를 켜고 끌 때).
    */
   roleMode?: "pm";
+  /** 0.3.5: 다른 Claude 세션이 직접 보낸 글을 거절하고 띄운 PM 이면 "refuse"(Orchestrator.refusesPeers). 그 밖의 세션에는 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다. */
+  peerInbound?: "refuse";
   /**
    * 0.3.0 팀장별 작업본(W8, ② 가 desiredConfig·sameLaunchExtras 에 채운다): own(작업본 기록이 있는 팀장) · shared(켜진 프로젝트의 공용 worker) ·
    * lead / lead-merge(켜진 프로젝트의 conductor, pmMayMerge 면 lead-merge). 해당할 때만 싣는다(꺼진 프로젝트의 적용 기록은 글자까지 같다).
@@ -424,6 +428,7 @@ export function refreshFileSearchIndex(db: Database, options: { fileId?: string;
             (kind === "file" && !attachments.length && (!file.path || ["document", "artifact", "table", "code"].includes(fileKindOf(file.path))));
           let body = text ? file.body ?? "" : "";
           if (text) {
+            if (file.html !== null) file.html = indexedArtifactHtml(db, file.id, file.html, 65536);
             if (file.binary || /[\u0000-\u0008\u000b\u000e-\u001f]/u.test((file.html ?? "") + body)) throw new Error("Non-text body");
             if (kind === "artifact" || /\.html?$/i.test(file.path ?? "")) body = fileSearchHTMLText(file.html ?? body);
           }
@@ -2422,6 +2427,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       JSON.stringify({ url: value.url, port: value.port, at: value.at, ...(typeof value.home === "string" ? { home: value.home } : {}) }));
   }
 
+  /** 0.3.5(디스크-4): IAMCEO 가 띄운(직접 띄운 세션 제외) Claude 세션 id 들. 30일 넘은 서브에이전트 기록을 고를 때 대표가 따로 연 세션을 빼는 데 쓴다. */
+  listClaudeSessionIds(): string[] {
+    return this.rows(`SELECT m.session_id AS id FROM members m WHERE m.cli = 'claude' AND m.origin <> 'manual' AND m.session_id IS NOT NULL
+      UNION SELECT u.session_id FROM usage_sessions u JOIN members m ON m.id = u.member_id WHERE u.provider = 'claude' AND m.origin <> 'manual'
+      UNION SELECT d.native_session_id FROM delivery_dispatches d JOIN members m ON m.id = d.member_id WHERE d.cli = 'claude' AND m.origin <> 'manual' AND d.native_session_id IS NOT NULL`).map(row => row.id as string);
+  }
   loadApiRecovery<T>(key: string): T | null {
     const row = this.row("SELECT value FROM api_recovery_state WHERE key = ?", key);
     return row ? json<T>(row.value) : null;
@@ -3807,6 +3818,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.transaction(() => {
       const row = this.row("SELECT done, stale_notified_at FROM todos WHERE id = ?", todo.id);
       if (!row || row.done || row.stale_notified_at && now - Date.parse(row.stale_notified_at) < 3 * 86_400_000) return false;
+      // 0.3.5: 쉬는 팀장에게는 3일마다 같은 할 일의 안내가 쌓이기만 했다(한 명에게 39건). 아직 넣지 않은 앞 안내는 이 글로 대신한다.
+      for (const d of this.listPending(memberId)) if (d.attempts === 0 && reminderTodoId(d) === todo.id) this.withdrawQueued(d.id, "같은 할 일의 새 안내로 대신했습니다");
       this.enqueue({ projectId: todo.projectId, memberId, kind: "system", text, wake: false });
       this.run("UPDATE todos SET stale_notified_at = ? WHERE id = ?", new Date(now).toISOString(), todo.id);
       return true;
@@ -4144,8 +4157,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    * 보관한 프로젝트를 지운다. 보관되지 않았으면 409 project_not_archived. 보관은 모든 팀장의 안전한 종료를 확인한 뒤에만 되므로
    * 지울 때 띄워 둔 세션은 없다. 대화·결재·할 일·업무·자료와 그 팀장들의 실행 기록·전달·푸시 사건을 한 트랜잭션에서 지운다.
    * 다른 프로젝트가 가리키지 않는 첨부의 행도 지우고 그 파일 경로를 돌려준다(디스크의 파일은 커밋 뒤 호출하는 쪽이 지운다).
+   * 0.3.5: pictures 는 이 프로젝트의 자료만 쓰던 그림 파일의 해시다(server/artifact-pictures.ts).
    */
-  deleteArchivedProject(id: string): { project: Project; memberIds: string[]; attachments: { id: string; path: string }[] } {
+  deleteArchivedProject(id: string): { project: Project; memberIds: string[]; attachments: { id: string; path: string }[]; pictures: string[] } {
     return this.transaction(() => {
       const project = this.requireProject(id);
       if (!project.archived || project.isHq) throw new ApiError(409, "보관한 프로젝트만 지울 수 있습니다", "project_not_archived");
@@ -4181,6 +4195,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.run("DELETE FROM lifecycle_journal WHERE project_id = ?1 OR member_id IN (SELECT id FROM members WHERE project_id = ?1)", id);
       this.run("DELETE FROM execution_journal WHERE project_id = ?1 OR member_id IN (SELECT id FROM members WHERE project_id = ?1)", id);
       if (this.row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'project_settings_v4'")) this.run("DELETE FROM project_settings_v4 WHERE project_id = ?", id);
+      const pictures = projectPictures(this.db, id);
       this.run("DELETE FROM projects WHERE id = ?", id);
       for (const attachment of attachments) this.run("DELETE FROM attachments WHERE id = ?", attachment.id);
       const trust = this.folderTrust();
@@ -4191,7 +4206,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       for (const memberId of memberIds) this.setRestartWake(memberId, null);
       this.lastConnections.delete(id);
       this.emitProjects();
-      return { project, memberIds, attachments };
+      return { project, memberIds, attachments, pictures: unreferencedPictures(this.db, pictures) };
     }, "immediate");
   }
 
@@ -4225,7 +4240,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       UNION ALL SELECT last_answer_attachments FROM decisions WHERE project_id != ?1
       UNION ALL SELECT completion_file_ids FROM todos WHERE project_id != ?1
       UNION ALL SELECT text FROM deliveries WHERE project_id != ?1`;
-    for (const row of this.db.query<{ v: unknown }, [string]>(sql).iterate(projectId)) {
+    // 다 찾으면 도중에 멈춘다. 멈춘 문장은 읽기 트랜잭션을 쥔 채 남으므로 보관하는 문장(db.query)을 쓰지 않고 끝나면 닫는다(WAL 이 접히지 않는 것을 막는다).
+    using statement = this.db.prepare<{ v: unknown }, [string]>(sql);
+    for (const row of statement.iterate(projectId)) {
       if (row.v === null || row.v === undefined) continue;
       const text = typeof row.v === "string" ? row.v : row.v instanceof Uint8Array ? decoder.decode(row.v) : String(row.v);
       for (const [anchor, lengths] of anchors) {
@@ -4243,7 +4260,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   /** 프로젝트 내보내기용 읽기. 토큰·전달 내부 기록은 싣지 않는다. 대화는 오래된 것부터 묶음으로 읽는다(큰 프로젝트도 메모리에 다 올리지 않는다). */
   projectExport(id: string): { project: Project; members: Member[]; decisions: Decision[]; todos: Todo[]; work: WorkItem[];
-    files: (FileDoc & { html: string | null })[]; messageCount: number; messages(batch?: number): Generator<Message[]> } {
+    fileCount: number; fileAttachments: Attachment[][]; files(): Generator<FileDoc & { html: string | null }>; messageCount: number; messages(batch?: number): Generator<Message[]> } {
     const project = this.requireProject(id);
     const read = (sql: string, ...params: SQLQueryBindings[]) => this.rows(sql, ...params);
     return {
@@ -4252,7 +4269,15 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       decisions: this.rows("SELECT * FROM decisions WHERE project_id = ? ORDER BY created_at, rowid", id).map(toDecision),
       todos: this.listTodos(id),
       work: this.listWork(id),
-      files: this.rows("SELECT * FROM files WHERE project_id = ? ORDER BY sort_order, rowid", id).map(r => ({ ...toFile(r), html: (r.html as string | null) ?? null })),
+      fileCount: (this.row("SELECT COUNT(*) AS n FROM files WHERE project_id = ?", id)?.n as number) ?? 0,
+      fileAttachments: this.rows("SELECT attachments FROM files WHERE project_id = ? ORDER BY sort_order, rowid", id).map(r => JSON.parse(r.attachments as string) as Attachment[]),
+      files: function* (this: Store) {
+        // 0.3.5: 자료를 한 건씩 읽는다. 예전에는 프로젝트의 모든 판 html 을 한꺼번에 메모리에 올렸다.
+        for (const { id: fileId } of read("SELECT id FROM files WHERE project_id = ? ORDER BY sort_order, rowid", id)) {
+          const row = this.row("SELECT * FROM files WHERE id = ?", fileId);
+          if (row) yield { ...toFile(row), html: this.getFileHtml(fileId) };
+        }
+      }.bind(this),
       messageCount: (this.row("SELECT COUNT(*) AS n FROM messages WHERE project_id = ?", id)?.n as number) ?? 0,
       *messages(batch = 500) {
         let after: { at: string; id: string } | null = null;
@@ -4483,7 +4508,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   /** 아티팩트 원본. 예전 자료는 첨부에 들어 있어 호출하는 쪽이 첨부에서 읽는다. */
   getFileHtml(id: string): string | null {
-    return (this.row("SELECT html FROM files WHERE id = ?", id)?.html as string | null | undefined) ?? null;
+    try { return readArtifactHtml(this.db, id); }
+    catch (error) {
+      if (error instanceof ArtifactPictureError) throw new ApiError(404, errorText("artifact_picture_missing"), "artifact_picture_missing");
+      throw error;
+    }
+  }
+
+  /** 0.3.5 iamceo files pictures: 자료 그림을 파일로 옮기기·되돌리기·상태(server/artifact-pictures.ts). 화면에 보이는 것은 바뀌지 않아 사건을 보내지 않는다. */
+  artifactPictures(input: PictureAction): Promise<PictureActionResult> {
+    return runPictureAction(this.db, input, (fileId) => { refreshFileSearchIndex(this.db, { fileId, limit: 1 }); });
   }
 
   /**
@@ -4616,6 +4650,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const order = this.row("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM files WHERE project_id = ?", input.projectId)!.n as number;
       // 0.2.10: 새 판의 replaces 는 처음 넣을 때 함께 쓴다(큰 html 행을 한 번 더 고쳐 쓰지 않는다).
       const linkColumn = replaced && this.fileRevisions.columns;
+      // 0.3.5: 설정(기본 꺼짐)을 켰으면 html 안의 그림을 파일로 빼고 행에는 나머지 글만 넣는다(server/artifact-pictures.ts).
+      const pictures = prepareNewHtml(this.db, input.html);
       this.run(
         `INSERT INTO files (id, project_id, title, who, member_id, summary, body, path, attachments, created_at, sort_order, kind, html${linkColumn ? ", replaces" : ""}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${linkColumn ? ", ?" : ""})`,
         id,
@@ -4630,9 +4666,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         createdAt,
         order,
         input.kind ?? null,
-        input.html ?? null,
+        pictures ? pictures.text : input.html ?? null,
         ...(linkColumn ? [replaced!.id] : []),
       );
+      pictures?.record(id);
       if (replaced) {
         if (!linkColumn) this.run("UPDATE files SET replaces = ? WHERE id = ?", replaced.id, id);
         this.run("UPDATE files SET replaced_by = ? WHERE id = ?", id, replaced.id);

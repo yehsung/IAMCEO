@@ -126,6 +126,7 @@ struct IAMCEOApp: App {
                 // The app's own notifications and Dock badge (A-82, A-101): started once with the first window, kept
                 // for the app's life (it only posts when the owner turned Mac notifications on in 설정).
                 .task { MacNotificationService.shared.start(store: store, router: sharedRouter) }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in drafts.flush() }
                 // D6 새 버전 확인(하루 한 번)과 D1 '옛 버전 서버를 새 버전으로 다시 시작' 질문(앱 빌드마다 한 번).
                 .modifier(VersionWatchHooks(store: store))
             #else
@@ -136,6 +137,7 @@ struct IAMCEOApp: App {
             #endif
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase != .active { drafts.flush() }
             lifecycle.active = ApplicationLifecycle.syncs(in: phase)
             lifecycle.apply(to: store)
             #if os(iOS)

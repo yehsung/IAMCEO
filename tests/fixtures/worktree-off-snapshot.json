@@ -19,7 +19,7 @@
      "-n",
      "끈 프로젝트 총괄",
      "--settings",
-     "sha256:7d2b97ba9bd18d02:1856"
+     "sha256:3a25db168c014f94:2893"
     ],
     "env": {
      "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
@@ -28,7 +28,7 @@
      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
      "IAMCEO_MEMBER_ID": "<a-lead>"
     },
-    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "settings": "sha256:3a94b87ad1f28274:1217",
     "geminiHook": null
    },
    "launch": {
@@ -47,7 +47,7 @@
      "-n",
      "끈 프로젝트 총괄",
      "--settings",
-     "sha256:7d2b97ba9bd18d02:1856"
+     "sha256:3a25db168c014f94:2893"
     ],
     "env": {
      "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
@@ -56,10 +56,10 @@
      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
      "IAMCEO_MEMBER_ID": "<a-lead>"
     },
-    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "settings": "sha256:3a94b87ad1f28274:1217",
     "geminiHook": null
    },
-   "rules": "sha256:ced42e32da5578b0:13576",
+   "rules": "sha256:11e2ca52d41862ba:13983",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -113,7 +113,7 @@
      "-n",
      "결제 연동",
      "--settings",
-     "sha256:16ad1971ee2c5135:1850"
+     "sha256:0fe1d34ea52d7bfd:2887"
     ],
     "env": {
      "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
@@ -122,7 +122,7 @@
      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
      "IAMCEO_MEMBER_ID": "<a-pay>"
     },
-    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "settings": "sha256:3a94b87ad1f28274:1217",
     "geminiHook": null
    },
    "launch": {
@@ -141,7 +141,7 @@
      "-n",
      "결제 연동",
      "--settings",
-     "sha256:16ad1971ee2c5135:1850"
+     "sha256:0fe1d34ea52d7bfd:2887"
     ],
     "env": {
      "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
@@ -150,10 +150,10 @@
      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
      "IAMCEO_MEMBER_ID": "<a-pay>"
     },
-    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "settings": "sha256:3a94b87ad1f28274:1217",
     "geminiHook": null
    },
-   "rules": "sha256:8ecc251591be3674:8568",
+   "rules": "sha256:00eec1a3767e622b:8975",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -185,7 +185,7 @@
      "check_for_update_on_startup=false",
      "--dangerously-bypass-approvals-and-sandbox",
      "-c",
-     "sha256:bbbf547f67ac0141:8702",
+     "sha256:f2f94c0e90925624:9111",
      "-c",
      "mcp_servers.iamceo.command=\"<BUN>\"",
      "-c",
@@ -212,7 +212,7 @@
      "check_for_update_on_startup=false",
      "--dangerously-bypass-approvals-and-sandbox",
      "-c",
-     "sha256:bbbf547f67ac0141:8702",
+     "sha256:f2f94c0e90925624:9111",
      "-c",
      "mcp_servers.iamceo.command=\"<BUN>\"",
      "-c",
@@ -232,7 +232,7 @@
     "settings": null,
     "geminiHook": null
    },
-   "rules": "sha256:d940a892a647486a:8568",
+   "rules": "sha256:44fb45897c4239c2:8975",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -287,7 +287,7 @@
     "settings": null,
     "geminiHook": "{\"v\":1,\"cwd\":\"<WORK_A>\",\"injectDir\":\"<HOME>/run/<a-docs>.gemini/agy/<a-docs>\",\"injectDeny\":\"작업 폴더는 <WORK_A> 입니다. <HOME>/run/<a-docs>.gemini/agy/<a-docs> 는 IAMCEO 가 이 세션에 넣은 설정 폴더라 여기에 파일을 만들거나 고치지 않습니다. 같은 파일을 <WORK_A> 아래 경로로 다시 쓰세요.\",\"permission\":null,\"tier\":null}\n"
    },
-   "rules": "sha256:4a0111bc670220ed:8568",
+   "rules": "sha256:17363d72e5243f7d:8975",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -324,7 +324,7 @@
      "-n",
      "비서 프로젝트 총괄",
      "--settings",
-     "sha256:dd6785a7cb91de00:1844"
+     "sha256:6a779e334c18d4d6:2881"
     ],
     "env": {
      "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
@@ -333,7 +333,7 @@
      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
      "IAMCEO_MEMBER_ID": "<b-pm>"
     },
-    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "settings": "sha256:3a94b87ad1f28274:1217",
     "geminiHook": null
    },
    "launch": {
@@ -352,7 +352,7 @@
      "-n",
      "비서 프로젝트 총괄",
      "--settings",
-     "sha256:dd6785a7cb91de00:1844"
+     "sha256:df0183b61049cbcf:2912"
     ],
     "env": {
      "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
@@ -361,10 +361,10 @@
      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
      "IAMCEO_MEMBER_ID": "<b-pm>"
     },
-    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "settings": "sha256:24b0148d33ab6682:1248",
     "geminiHook": null
    },
-   "rules": "sha256:14a23464f31ba51f:14582",
+   "rules": "sha256:f1d013c37719d03e:15187",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -372,7 +372,8 @@
     "staffEffort": null,
     "tools": "no-connectors",
     "compactWindow": 500000,
-    "roleMode": "pm"
+    "roleMode": "pm",
+    "peerInbound": "refuse"
    },
    "tools": [
     "status:6dd88e946690df63",
@@ -419,7 +420,7 @@
      "-n",
      "화면 손질",
      "--settings",
-     "sha256:23a4d1af6f14a565:1844"
+     "sha256:bca5a9fc6b072a46:2881"
     ],
     "env": {
      "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
@@ -428,7 +429,7 @@
      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
      "IAMCEO_MEMBER_ID": "<b-ui>"
     },
-    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "settings": "sha256:3a94b87ad1f28274:1217",
     "geminiHook": null
    },
    "launch": {
@@ -447,7 +448,7 @@
      "-n",
      "화면 손질",
      "--settings",
-     "sha256:23a4d1af6f14a565:1844"
+     "sha256:bca5a9fc6b072a46:2881"
     ],
     "env": {
      "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
@@ -456,10 +457,10 @@
      "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false",
      "IAMCEO_MEMBER_ID": "<b-ui>"
     },
-    "settings": "{\"statusLine\":{\"type\":\"command\",\"command\":\"BUN_BE_BUN=1 '<BUN>' --config='<HOME>/run/iamceo-empty-bunfig.toml' --no-env-file '<HOME>/run/iamceo-context-statusline.mjs' '<HOME>'\"}}\n",
+    "settings": "sha256:3a94b87ad1f28274:1217",
     "geminiHook": null
    },
-   "rules": "sha256:e22fccf391c604b9:9564",
+   "rules": "sha256:fbbf924610b88a67:10210",
    "desiredConfig": {
     "model": null,
     "effort": null,
@@ -534,7 +535,7 @@
    "tools": [
     "post:ca107ca7e35ecf98",
     "board:3e657d95cfe7360c",
-    "request:59e0a306754b6358",
+    "request:d2f7053f45b9778a",
     "requests:31a76eac475144f4",
     "rule:0fe70a079c405a8c",
     "decision_answer:125401c9f9623696"

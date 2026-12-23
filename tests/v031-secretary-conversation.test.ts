@@ -14,7 +14,7 @@ import type { Member } from "../shared/types.ts";
 import { textRef } from "../shared/server-text.ts";
 import { bracketed, formatRequestAmend } from "../server/delivery-text.ts";
 import { DIGEST_ACTIVE_WINDOW_MS, DIGEST_URGENT_MS, DIGEST_WINDOW_MS, digestDue, noteDigest, secretaryBook } from "../server/secretary-book.ts";
-import { BOARD_DIGEST_HEAD, boardDigest, gatherDeadline, HANDOVER_HEAD, PREP_TURN_TEXT, secretaryAnswerText } from "../server/secretary-conversation.ts";
+import { BOARD_DIGEST_HEAD, boardDigest, gatherDeadline, HANDOVER_HEAD, PREP_TURN_TEXT, SECRETARY_CHAT, secretaryAnswerText } from "../server/secretary-conversation.ts";
 import { codexExecutionPreference } from "../server/runner/core.ts";
 import { CoreError } from "../server/runner/core-client.ts";
 import { projectRules } from "../server/project-rules.ts";
@@ -66,16 +66,16 @@ function newsNow(t: On, title: string) {
 }
 
 describe("C2 모으기", () => {
-  test("gatherDeadline: 마지막 대표 글 + 1.8초, 첫 글부터 최대 6초. 대표 글이 없거나 0초면 모으지 않는다", () => {
+  test("gatherDeadline: 마지막 대표 글 + 0.6초, 첫 글부터 최대 6초. 대표 글이 없거나 0초면 모으지 않는다", () => {
     const at = (ms: number) => new Date(Date.UTC(2026, 11, 21, 3, 0, 0) + ms).toISOString();
     const base = Date.parse(at(0));
     const owner = (ms: number, id = `msg_${ms}`) => ({ kind: "user_message" as const, refType: "message" as const, refId: id, wake: true, createdAt: at(ms) });
     expect(gatherDeadline([])).toBeNull();
     expect(gatherDeadline([{ kind: "news", refType: null, refId: null, wake: true, createdAt: at(0) }])).toBeNull();
-    expect(gatherDeadline([owner(0)])).toBe(base + 1_800);
-    expect(gatherDeadline([owner(0), owner(1_000)])).toBe(base + 2_800);
+    expect(gatherDeadline([owner(0)])).toBe(base + 600);
+    expect(gatherDeadline([owner(0), owner(300)])).toBe(base + 900);
     // 새 글이 계속 와도 첫 글부터 6초를 넘지 않는다.
-    expect(gatherDeadline([owner(0), owner(5_000)])).toBe(base + 6_000);
+    expect(gatherDeadline([owner(0), owner(5_700)])).toBe(base + 6_000);
     expect(gatherDeadline([owner(0)], 0)).toBeNull();
   });
 
@@ -98,6 +98,64 @@ describe("C2 모으기", () => {
     expect(sent[0]).toContain(`#${first.id}`);
     expect(sent[0]).toContain(`#${second.id}`);
   }, SLOW);
+
+  // 0.3.5: 모으기(1.8초 → 0.6초)와 꼬리 끊기를 운영 값 그대로 함께 본다. 가짜 실행기의 멈춤은 실측(약 0.9초)만큼 늦춘다.
+  describe("0.3.5 운영 값의 기다림", () => {
+    const live = () => secretaryOn({ timings: { secretaryChat: { gatherMs: SECRETARY_CHAT.gatherMs, gatherMaxMs: SECRETARY_CHAT.gatherMaxMs } } });
+    /** 비서의 앞 턴을 끝내 쉬는 중으로 두고, 그 뒤 비서에게 들어간 봉투만 모은다. */
+    async function quiet(t: On) {
+      await endUntil(t, t.secretary.id, () => !t.runner.isBusy(t.secretary.id) && !t.store.listPending(t.secretary.id).some(d => d.wake), "비서가 쉼");
+      const before = textsTo(t, t.secretary.id).length;
+      return () => textsTo(t, t.secretary.id).slice(before);
+    }
+
+    test("글 하나: 0.6초 뒤에 들어간다(예전 1.8초)", async () => {
+      const t = await live(), sent = await quiet(t);
+      const at = Date.now(), said = await t.orch.sendUserMessage(t.project.id, { text: "지금 뭐 하고 있어?" });
+      await until(() => sent().some(x => x.includes(`#${said.id}`)), "비서가 받음");
+      expect(Date.now() - at).toBeGreaterThanOrEqual(550);
+      expect(Date.now() - at).toBeLessThan(1_500);
+    }, SLOW);
+
+    test("0.3초 사이로 보낸 두 글은 한 봉투로 들어간다", async () => {
+      const t = await live(), sent = await quiet(t);
+      const first = await t.orch.sendUserMessage(t.project.id, { text: "예약 화면 고쳐 줘" });
+      await Bun.sleep(300);
+      const second = await t.orch.sendUserMessage(t.project.id, { text: "아 날짜 고르는 쪽만" });
+      await until(() => sent().length > 0, "비서가 받음");
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0]).toContain(`#${first.id}`);
+      expect(sent()[0]).toContain(`#${second.id}`);
+    }, SLOW);
+
+    test("1.2초 간격으로 이어 쓴 네 글: 한 번 다시 묶은 뒤에는 1.8초 모아, 앞 셋이 버려지거나 마지막 글만 따로 가지 않는다", async () => {
+      const t = await live(), sent = await quiet(t);
+      t.runner.interrupt = async member => { setTimeout(() => t.runner.end(member.id), 900); };
+      const said: string[] = [];
+      for (const text of ["예약 화면에서", "날짜 고르는 데가", "하루씩 밀려", "아이폰에서만 그래"]) {
+        if (said.length) await Bun.sleep(1_200);
+        said.push((await t.orch.sendUserMessage(t.project.id, { text })).id);
+      }
+      await until(() => sent().some(x => x.includes(`#${said[3]}`)), "마지막 글을 받음");
+      expect(sent()).toHaveLength(2);
+      for (const id of said) expect(sent()[1]).toContain(`#${id}`);
+    }, SLOW);
+
+    test("비서가 막 답한 뒤 온 글: 꼬리를 0.4초에 끊어, 멈춤 0.9초를 더해도 예전(1.9초)보다 먼저 들어간다", async () => {
+      const t = await live();
+      await quiet(t);
+      t.runner.interrupt = async member => { setTimeout(() => t.runner.end(member.id), 900); };
+      const asked = await t.orch.sendUserMessage(t.project.id, { text: "안녕하세요" });
+      await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${asked.id}`)) && t.runner.isBusy(t.secretary.id), "비서가 받음");
+      await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요. 무엇을 도와드릴까요?" });
+      const at = Date.now(), next = await t.orch.sendUserMessage(t.project.id, { text: "진행 상황 알려 줘" });
+      await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${next.id}`)), "다음 글을 받음", 5_000);
+      const waited = Date.now() - at;
+      expect(waited).toBeGreaterThanOrEqual(1_200);
+      expect(waited).toBeLessThan(1_850);
+      expect(secretaryMessages(t).filter(m => m.replyTo === asked.id)).toHaveLength(1);
+    }, SLOW);
+  });
 
   test("모드가 꺼진 프로젝트의 총괄은 모으지 않는다(대표 글이 곧바로 간다)", async () => {
     const t = await started({ timings: { secretaryChat: { gatherMs: 5_000, gatherMaxMs: 6_000 } } });

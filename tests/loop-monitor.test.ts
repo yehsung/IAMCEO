@@ -82,3 +82,21 @@ test("a lag report carries the CPU time of that interval when a CPU clock is giv
     expect(lines.filter(line => line.startsWith("[loop-monitor] slow")).every(line => !line.includes("cpuMs"))).toBe(true);
   } finally { monitor.stop(); }
 });
+
+test("0.3.5: segment names the stretch after an await, up to the point where the callback yields", async () => {
+  let now = 0;
+  const lines: string[] = [];
+  const monitor = new LoopMonitor({ now: () => now, log: line => lines.push(line) });
+  try {
+    // run() alone sees only the part before the first await.
+    await monitor.run("pump", async () => {
+      await Promise.resolve();
+      monitor.segment("pump:after");
+      now += 900;
+      await Bun.sleep(0);
+      now += 5; // not part of the named stretch
+    });
+    monitor.sample();
+    expect(lines).toEqual(["[loop-monitor] slow pump:after count=1 maxMs=900.0", "[loop-monitor] lag work=pump:after count=1 maxMs=655.0"]);
+  } finally { monitor.stop(); }
+});

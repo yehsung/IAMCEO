@@ -1,4 +1,5 @@
 import { mkdtempSync, mkdirSync } from "node:fs";
+import { removeTree } from "./preload-tmp.ts";
 import { join } from "node:path";
 import { Bus } from "../server/bus.ts";
 import { loadConfig } from "../server/config.ts";
@@ -25,6 +26,6 @@ export async function folderFixture(path?: string, environment?: (home: string) 
       headers: { ...(authorized ? { Authorization: `Bearer ${config.accessCode}` } : {}), "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
-    close: async () => { await server.stop(); store.db.close(); },
+    close: async () => { await server.stop(); store.db.close(); removeTree(root); },
   };
 }

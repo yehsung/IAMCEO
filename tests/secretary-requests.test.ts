@@ -55,6 +55,46 @@ describe("S4 요청 만들기", () => {
     expect(ack?.channel).toBeUndefined();
   });
 
+  test("0.3.5: 한 글의 두 일을 create 둘로 나누면 둘째는 거절하고 대표에게 말을 남기지 않는다. 같은 글로 amend 하면 남은 일이 PM 에게 간다", async () => {
+    const t = await secretaryOn();
+    const said = await ownerSays(t, "메뉴 페이지 만들고 예약 버그도 고쳐 줘");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id], note: "메뉴 페이지 만들기", reply: "네, 메뉴 페이지 맡겼어요" });
+    const spoken = () => t.store.listMessages(t.project.id, { limit: 200 }).filter(m => m.memberId === t.secretary.id).map(m => m.body);
+    const before = spoken();
+    const second = { sourceMessageIds: [said.id], note: "예약 버그", reply: "둘 다 맡겼어요" };
+    await expect(t.orch.createOwnerRequest(t.secretary, second)).rejects.toMatchObject({ status: 409, code: "request_source_used", message: expect.stringContaining(`request_id ${request.id}`) });
+    expect(spoken()).toEqual(before);
+    // 같은 메모로 다시 부른 것(응답이 끊김)은 예전처럼 이미 있는 요청이다.
+    expect(await t.orch.createOwnerRequest(t.secretary, { ...second, note: "메뉴 페이지 만들기", reply: null })).toMatchObject({ created: false });
+
+    const amended = await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, ...second });
+    expect(amended.created).toBe(true);
+    const wire = t.store.getDelivery(amended.deliveryId!)!;
+    expect(wire).toMatchObject({ kind: "request", memberId: t.pm.id });
+    expect(wire.text).toContain(`[비서 요청 덧붙임 #${request.id}]`);
+    expect(wire.text).toContain("> 예약 버그");
+    expect(wire.text).toContain(`#${said.id}`);
+    expect(spoken().filter(x => x.includes("둘 다 맡겼어요"))).toHaveLength(1);
+    // 같은 덧붙임을 다시 불러도 두 번 가지 않는다.
+    expect(await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, ...second, reply: null })).toMatchObject({ created: false, deliveryId: null });
+    expect(t.orch.ownerRequest(t.project.id, request.id).sourceMessageIds).toEqual([said.id]);
+  });
+
+  test("0.3.5: 첫 메모가 둘째 일을 말하기만 했으면 넘긴 것이 아니다. 메모 전체가 같을 때만 다시 부른 것으로 본다(여러 줄 메모·인용이 든 대표 글도)", async () => {
+    const t = await secretaryOn();
+    const said = await ownerSays(t, "> 지난번 말\n메뉴 페이지 만들고 예약 버그도 고쳐 줘");
+    const wires = () => t.store.listDeliveries(t.project.id).filter(d => d.kind === "request").length;
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id], note: "메뉴 페이지 만들기. 예약 버그는 따로 넘김" });
+    const second = { sourceMessageIds: [said.id], note: "예약 버그", reply: null };
+    await expect(t.orch.createOwnerRequest(t.secretary, second)).rejects.toMatchObject({ status: 409, code: "request_source_used" });
+    expect(await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, ...second })).toMatchObject({ created: true });
+    const long = { requestId: request.id, sourceMessageIds: [said.id], note: "예약 버그\n\n> 날짜가 하루 밀린다\n- 아이폰에서만", reply: null };
+    expect(await t.orch.amendOwnerRequest(t.secretary, long)).toMatchObject({ created: true });
+    const count = wires();
+    for (const again of [{ requestId: request.id, ...second }, long]) expect(await t.orch.amendOwnerRequest(t.secretary, again)).toMatchObject({ created: false, deliveryId: null });
+    expect(wires()).toBe(count);
+  });
+
   test("assign → 진행 → 팀장 완료(reported) → PM owner_notify 완료(done) + 비서 소식(request_done)", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);

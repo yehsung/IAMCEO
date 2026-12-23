@@ -13,7 +13,9 @@ ios_release() {
   if [ -n "$ios_booted" ]; then xcrun simctl shutdown "$ios_booted" >/dev/null 2>&1 || true; ios_booted=""; fi
   if [ -n "$ios_lock" ]; then rm -f "$ios_lock/owner"; rmdir "$ios_lock" 2>/dev/null || true; ios_lock=""; fi
 }
+server_child=""
 cleanup() {
+  if [ -n "$server_child" ]; then kill "$server_child" 2>/dev/null || true; wait "$server_child" 2>/dev/null || true; server_child=""; fi
   ios_release
   # Tests create read-only dirs on purpose. A cleanup failure must never change the checks' exit status.
   python3 - "$CHECK_ROOT" <<'PY' || printf 'check: could not remove %s\n' "$CHECK_ROOT" >&2
@@ -56,42 +58,41 @@ report() {
   printf '%s\n' "$1"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY" || true; fi
 }
-# Without arguments every file runs in its own process: a leaked timer or handle in one file cannot fail
-# another, and a failure names its file. A failed file is re-run once in a fresh process. Failing twice
-# fails the gate; passing the second time is reported as FLAKY, never hidden. IAMCEO_TEST_RETRY=0 turns
-# the re-run off. The default per-test limit is 30 s (slow CI runners); explicit per-test limits still apply.
+# With arguments: one bun process for the named files. Without: every file in its own process, IAMCEO_TEST_JOBS (default 4)
+# at a time; a failed file is re-run once and reported as FLAKY or FAILED (scripts/run-test-files.ts has the rules).
+# The runner is waited for in the background so that a signal reaches cleanup at once, and cleanup stops the runner,
+# which stops every file it is running.
 server() {
   if [ "$#" -gt 0 ]; then
     bun test "$@"
     return
   fi
-  local limit=${IAMCEO_TEST_TIMEOUT_MS:-30000} file total=0
-  local failed=() flaky=() broken=()
-  for file in tests/*.test.ts; do
-    total=$((total + 1))
-    bun test --timeout="$limit" "./$file" || failed+=("$file")
-  done
-  if [ "${#failed[@]}" -gt 0 ]; then
-    for file in "${failed[@]}"; do
-      if [ "${IAMCEO_TEST_RETRY:-1}" = 0 ]; then broken+=("$file"); continue; fi
-      printf '\n== re-run in a fresh process: %s\n' "$file"
-      if bun test --timeout="$limit" "./$file"; then flaky+=("$file"); else broken+=("$file"); fi
-    done
-  fi
-  report "server tests: $total files, ${#broken[@]} failed, ${#flaky[@]} flaky"
-  if [ "${#flaky[@]}" -gt 0 ]; then
-    for file in "${flaky[@]}"; do report "FLAKY: $file (failed once, passed on re-run)"; done
-  fi
-  if [ "${#broken[@]}" -gt 0 ]; then
-    for file in "${broken[@]}"; do report "FAILED: $file"; done
-    return 1
-  fi
+  local code=0
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  IAMCEO_CHECK_ROOT="$CHECK_ROOT" bun scripts/run-test-files.ts tests/*.test.ts &
+  server_child=$!
+  wait "$server_child" || code=$?
+  server_child=""
+  trap - INT TERM HUP
+  return "$code"
+}
+# The native test steps keep their build folder in this checkout (.tmp/check/<step>, ignored by git), so only what changed is
+# compiled again. IAMCEO_CHECK_CLEAN=1 builds from nothing in the temporary folder and throws the result away.
+# The module caches must stay in the same place too: their paths are compiler arguments. Safe to delete at any time.
+native_folder() {
+  if [ "${IAMCEO_CHECK_CLEAN:-0}" = 1 ]; then native_dir="$CHECK_ROOT/native-$1"; else native_dir="$PWD/.tmp/check/$1"; fi
+  mkdir -p "$native_dir"
+  export CLANG_MODULE_CACHE_PATH="$native_dir/clang" SWIFTPM_MODULECACHE_OVERRIDE="$native_dir/swift-module"
 }
 # A skipped native test is not a passed one: list every skip. With IAMCEO_REQUIRE_APPKIT_TESTS=1 (a run
 # outside the sandbox) a skipped drag-and-drop upload test fails the check.
 swift_check() {
-  local args=(--package-path native --build-system native --scratch-path "$CHECK_ROOT/swift-build"
-    --cache-path "$CHECK_ROOT/swift-cache" --config-path "$CHECK_ROOT/swift-config" --security-path "$CHECK_ROOT/swift-security")
+  local native_dir
+  native_folder swift
+  local args=(--package-path native --build-system native --scratch-path "$native_dir/build"
+    --cache-path "$native_dir/cache" --config-path "$native_dir/config" --security-path "$native_dir/security")
   local log="$CHECK_ROOT/swift-test.log" status=0 skipped
   swift build "${args[@]}"
   swift test "${args[@]}" 2>&1 | tee "$log" || status=$?
@@ -239,7 +240,7 @@ ios_failure_details() {
 }
 ios_check() {
   local devices="$CHECK_ROOT/simulators.json" picked udid state name log="$CHECK_ROOT/ios-test.log" status=0
-  local project="$CHECK_ROOT/ios/native/IAMCEO.xcodeproj" derived="$CHECK_ROOT/dd-ios-test" failed skipped count retry="$CHECK_ROOT/ios-retry.log"
+  local native_dir project derived failed skipped count retry="$CHECK_ROOT/ios-retry.log"
   # 신호를 받으면 exit 로 바꿔 EXIT 의 cleanup(xcodebuild 멈춤·켠 기기 끄기·잠금 풀기)을 돌린다. 이 단계에서만.
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -260,10 +261,13 @@ $picked
 EOF_PICKED
   printf 'iPhone simulator: %s, %s\n' "$name" "$state"
   # 시험은 #filePath 로 저장소의 다른 파일(shared/artifact-kit.ts)도 읽는다: 같은 배치로 복사한다.
-  mkdir -p "$CHECK_ROOT/ios/native"
-  cp -R native/Sources native/Configuration native/Resources native/Tests native/project.yml "$CHECK_ROOT/ios/native/"
-  cp -R shared "$CHECK_ROOT/ios/shared"
-  xcodegen generate --spec "$CHECK_ROOT/ios/native/project.yml" --project "$CHECK_ROOT/ios/native" --quiet
+  # 빌드 폴더를 다시 쓰려면 복사본의 자리와 파일 시각이 그대로여야 한다: rsync 는 바뀐 파일만 옮기고 지운 파일은 지운다.
+  native_folder ios
+  project="$native_dir/source/native/IAMCEO.xcodeproj" derived="$native_dir/derived"
+  mkdir -p "$native_dir/source/native"
+  rsync -a --delete native/Sources native/Configuration native/Resources native/Tests native/project.yml "$native_dir/source/native/"
+  rsync -a --delete shared "$native_dir/source/"
+  xcodegen generate --spec "$native_dir/source/native/project.yml" --project "$native_dir/source/native" --quiet
   local run=(xcodebuild -project "$project" -scheme IAMCEO-iOS-Tests -configuration Debug
     -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$derived" CODE_SIGNING_ALLOWED=NO)
   # 처음에 꺼져 있던 기기는 xcodebuild 가 켠다: 어떻게 끝나든 cleanup 이 끄도록 적어 둔다.

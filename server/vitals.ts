@@ -25,8 +25,31 @@ export function readVitals(db: Database, dbPath: string, memory: () => { rss: nu
   return { ...readSizeVitals(dbPath, memory), rows };
 }
 
+/** 켠 뒤로 쌓인 값(cpuMs·queries·prepares·pumps)과 그때의 시각. 두 번 재면 그 사이의 값을 알 수 있다. */
+export interface WorkCounters { atMs: number; cpuMs: number; queries: number; prepares: number; pumps: number }
+
+/**
+ * 0.3.5: 이 연결로 부른 쿼리 수와 그 가운데 문장을 새로 준비한 수를 센다. 준비한 수가 쿼리 수에 가까우면 문장 보관(server/db.ts STATEMENT_CACHE_SIZE)이
+ * 듣지 않는 것이다. db.query 는 보관한 것이 없을 때 이 연결의 prepare 를 부른다. SQL 글은 남기지 않는다.
+ */
+export function countQueries(db: Database): () => { queries: number; prepares: number } {
+  let queries = 0, prepares = 0;
+  const query = db.query, prepare = db.prepare;
+  db.query = function (this: Database, ...args: Parameters<Database["query"]>) { queries++; return query.apply(this, args); } as Database["query"];
+  db.prepare = function (this: Database, ...args: Parameters<Database["prepare"]>) { prepares++; return prepare.apply(this, args); } as Database["prepare"];
+  return () => ({ queries, prepares });
+}
+
+/** 앞 줄 뒤로 서버가 한 일: 서버가 바빴는지(cpuPct) Mac 이 바빴는지(load) 나중에 가를 수 있게 [vitals] 줄 끝에 붙인다. */
+export function workLine(before: WorkCounters, now: WorkCounters, load: readonly number[]): string {
+  const seconds = Math.max(1, now.atMs - before.atMs) / 1000;
+  const rate = (value: number) => (Math.max(0, value) / seconds).toFixed(1);
+  return `overSec=${Math.round(seconds)} cpuMs=${Math.round(now.cpuMs - before.cpuMs)} cpuPct=${(Math.max(0, now.cpuMs - before.cpuMs) / seconds / 10).toFixed(1)} ` +
+    `load=${load.map(value => value.toFixed(1)).join("/")} queriesPerSec=${rate(now.queries - before.queries)} preparesPerSec=${rate(now.prepares - before.prepares)} pumpsPerSec=${rate(now.pumps - before.pumps)}`;
+}
+
 /** 느려지는 원인이 서버가 커진 탓인지 가릴 수 있게 주기적으로 한 줄을 남긴다. 크게 넘으면 경고로 적는다. */
-export function vitalsLine(vitals: Vitals): { line: string; warn: boolean } {
+export function vitalsLine(vitals: Vitals, work?: string): { line: string; warn: boolean } {
   const warn = vitals.rssMb > 1024 || vitals.walMb > 256;
-  return { warn, line: `[vitals] rssMb=${vitals.rssMb} heapMb=${vitals.heapMb} dbMb=${vitals.dbMb} walMb=${vitals.walMb} ${Object.entries(vitals.rows).map(([table, n]) => `${table}=${n}`).join(" ")}${warn ? " — 메모리나 WAL 이 평소보다 큽니다" : ""}` };
+  return { warn, line: `[vitals] rssMb=${vitals.rssMb} heapMb=${vitals.heapMb} dbMb=${vitals.dbMb} walMb=${vitals.walMb} ${Object.entries(vitals.rows).map(([table, n]) => `${table}=${n}`).join(" ")}${work ? ` ${work}` : ""}${warn ? " — 메모리나 WAL 이 평소보다 큽니다" : ""}` };
 }

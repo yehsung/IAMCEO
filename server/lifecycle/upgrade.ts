@@ -6,6 +6,7 @@
 import { closeSync, constants, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { needsOlderDatabase, picturesMovedSince } from "../artifact-pictures.ts";
 import { say } from "../cli-text.ts";
 import { homeDir, loadConfig, type Config } from "../config.ts";
 import { normalizeHome } from "../home-owner.ts";
@@ -247,7 +248,7 @@ async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context,
     try {
       const live = join(owner.home, "iamceo.db");
       const now = existsSync(live) ? databaseSchema(live) : null;
-      if (record.database && record.from.schemaVersion !== null && now !== null && now > record.from.schemaVersion) {
+      if (record.database && record.from.schemaVersion !== null && now !== null && needsOlderDatabase(record.from.schemaVersion, now)) {
         const aside = join(dir, `after-upgrade-${when}`);
         restoreDatabase(owner, record.database, aside);
         databaseRestored = true;
@@ -554,12 +555,16 @@ export async function rollback(options: { dryRun?: boolean; yes?: boolean; timeo
   const running = verifyRunningBuild(record, inst, ctx);
   const live = join(inst.home, "iamceo.db");
   const schema = existsSync(live) ? databaseSchema(live) : null;
-  const needsDatabase = !!record.database && record.from.schemaVersion !== null && schema !== null && schema > record.from.schemaVersion;
+  const needsDatabase = !!record.database && record.from.schemaVersion !== null && schema !== null && needsOlderDatabase(record.from.schemaVersion, schema);
   const label = record.mode === "git" ? `${record.from.rev?.slice(0, 12)} (${record.from.version})` : record.from.version;
   ctx.log(say(`직전 판으로 되돌립니다: 지금 ${running} → ${label} (업그레이드 기록 ${recordTime(record)})`, `Rolling back: now ${running} → ${label} (upgrade recorded ${recordTime(record)})`));
   if (needsDatabase) ctx.log(say(
     `DB 스키마가 올라가 있어(${record.from.schemaVersion} → ${schema}) 업그레이드 전 DB 사본으로 되돌립니다. 업그레이드 뒤 쌓인 대화·결재는 지우지 않고 ${upgradeDir(inst.home, record.id)} 안에 옆 사본으로 남깁니다(오래된 업그레이드 기록을 정리할 때도 지우지 않습니다).`,
     `The database schema moved up (${record.from.schemaVersion} → ${schema}), so the pre-upgrade copy is restored. Conversations and decisions made after the upgrade are kept aside in ${upgradeDir(inst.home, record.id)} (old upgrade records are cleaned up without touching it).`));
+  // 0.3.5: 업그레이드 뒤에 자료 그림을 파일로 옮긴 것뿐이면, 되돌려 놓고 내리면 그 사이의 대화를 그대로 가져갈 수 있다.
+  if (needsDatabase && picturesMovedSince(record.from.schemaVersion!, schema!)) ctx.log(say(
+    "업그레이드 뒤에 자료 그림을 파일로 옮겼습니다. 직전 판은 이 DB를 열지 못합니다. 먼저 iamceo files pictures put-back 으로 그림을 DB에 되돌려 놓으면 DB 사본으로 돌아가지 않아도 될 수 있습니다.",
+    "Artifact pictures were moved to files after the upgrade, and the previous build cannot open this database. Run iamceo files pictures put-back first and the pre-upgrade copy may not be needed."));
   const httpsLine = httpsPlanLine(inst);
   if (httpsLine) ctx.log(httpsLine);
   if (options.dryRun) return { status: "dry_run", mode: inst.kind, from: record.to.version, to: record.from.version, id: record.id, databaseRestored: needsDatabase };

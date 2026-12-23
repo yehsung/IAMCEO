@@ -435,7 +435,7 @@ struct StatusDot: View {
     var pulsing = false
     var size: CGFloat = 8
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.ceMoves) private var moves
     var body: some View {
         Group {
             if CE.style.statusShape == .bar {
@@ -454,9 +454,13 @@ struct StatusDot: View {
             }
         }
         .background {
-            // 숨은 탭에서는 맥동을 그리지 않는다(반복 애니메이션이 화면 주사율로 계속 돈다).
-            if StatusDot.pulses(pulsing: pulsing, reduceMotion: reduceMotion, tabVisible: tabVisible) {
+            // 숨은 탭과 가려진 창에서는 맥동을 그리지 않는다.
+            if StatusDot.pulses(pulsing: pulsing, reduceMotion: reduceMotion, tabVisible: moves) {
+                #if os(macOS)
+                LayerPulse(color: tone.color, size: size).frame(width: size, height: size)
+                #else
                 StatusPulse(color: tone.color, size: size)
+                #endif
             }
         }
         .accessibilityHidden(true)
@@ -468,7 +472,8 @@ struct StatusDot: View {
     }
 }
 
-/// 맥동 원. 나타날 때마다 자기 상태로 애니메이션을 새로 시작하므로, 나중에 일하기 시작한 직원의 점이나
+#if !os(macOS)
+/// 맥동 원(iPhone. Mac 은 LayerPulse). 나타날 때마다 자기 상태로 애니메이션을 새로 시작하므로, 나중에 일하기 시작한 직원의 점이나
 /// 다시 보이게 된 탭의 점도 맥동한다.
 private struct StatusPulse: View {
     let color: Color
@@ -481,6 +486,7 @@ private struct StatusPulse: View {
             .onAppear { expanded = true }
     }
 }
+#endif
 
 /// Web status pill: tinted capsule with dot and label in the status colour.
 struct StatusBadge: View {

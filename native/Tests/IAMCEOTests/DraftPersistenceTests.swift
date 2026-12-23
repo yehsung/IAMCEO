@@ -286,3 +286,50 @@ final class DraftPersistenceTests: XCTestCase {
         XCTAssertNotEqual(try store.terminalClaim(namespace: "a", memberID: "m", sessionGeneration: 1), try store.terminalClaim(namespace: "b", memberID: "m", sessionGeneration: 1))
     }
 }
+
+@MainActor final class DraftTypingTests: XCTestCase {
+    private func file() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("draft-typing-\(UUID().uuidString).json") }
+
+    func testTypingIsSavedTogetherAndSendingSavesAtOnce() async throws {
+        let url = file(); defer { try? FileManager.default.removeItem(at: url) }
+        let drafts = DraftStore(namespace: "a", storageURL: url, textSaveDelay: .milliseconds(120))
+        let key = DraftStore.key(project: "p", target: nil)
+        for text in ["안", "안녕", "안녕하"] { drafts.setText(text, for: key) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "글자마다 파일을 쓰지 않는다")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(DraftStore(namespace: "a", storageURL: url).text(for: key), "안녕하")
+
+        drafts.setText("보낼 글", for: key)
+        XCTAssertTrue(try drafts.detachSubmission(drafts.snapshot(for: key), id: "s1"))
+        XCTAssertEqual(DraftStore(namespace: "a", storageURL: url).text(for: key), "", "보내기는 바로 저장한다")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(DraftStore(namespace: "a", storageURL: url).text(for: key), "", "모으던 저장이 보낸 글을 되살리지 않는다")
+    }
+
+    func testFlushWritesWhatWasWaiting() throws {
+        let url = file(); defer { try? FileManager.default.removeItem(at: url) }
+        let drafts = DraftStore(namespace: "a", storageURL: url, textSaveDelay: .seconds(60))
+        let key = DraftStore.key(project: "p", target: nil)
+        drafts.setText("끝까지", for: key); drafts.setMemo("메모", for: "d1")
+        drafts.flush()
+        let restored = DraftStore(namespace: "a", storageURL: url)
+        XCTAssertEqual(restored.text(for: key), "끝까지"); XCTAssertEqual(restored.memo(for: "d1"), "메모")
+    }
+
+    /// 앱-5: 대화 목록은 글자마다가 아니라 비었다·찼다가 바뀔 때만 다시 계산한다.
+    func testOnlyEmptyOrFilledNotifiesTheThread() {
+        let drafts = DraftStore(persist: false, namespace: "a")
+        let key = DraftStore.key(project: "p", target: nil)
+        func notified(_ change: () -> Void) -> Bool {
+            let seen = Flag()
+            withObservationTracking { _ = drafts.hasContent(for: key) } onChange: { seen.on = true }
+            change()
+            return seen.on
+        }
+        XCTAssertFalse(notified { drafts.setText("  ", for: key) }); XCTAssertFalse(drafts.hasContent(for: key))
+        XCTAssertTrue(notified { drafts.setText("가", for: key) }); XCTAssertTrue(drafts.hasContent(for: key))
+        XCTAssertFalse(notified { drafts.setText("가나", for: key) })
+        XCTAssertTrue(notified { drafts.clear(key) }); XCTAssertFalse(drafts.hasContent(for: key))
+    }
+    private final class Flag: @unchecked Sendable { var on = false }
+}

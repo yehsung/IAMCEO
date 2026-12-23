@@ -187,6 +187,8 @@ describe("DB 검사·VACUUM INTO·DB 해시는 작업 스레드에서 돈다", (
     fs.writeFileSync(file, randomBytes(300_000));
     const link = join(dir, "link.bin");
     fs.symlinkSync(file, link);
+    // Bun 은 보관하지 않은 문장이 치워져야 연결을 정말 닫는다. 늦게 닫히는 연결이 잠금을 쥔 순간을 다른 스레드의 검사가 만나지 않게 한다.
+    Bun.gc(true);
     return { valid, future, empty, orphan, corrupt, missing: join(dir, "missing.db"), file, link, dir };
   }
 

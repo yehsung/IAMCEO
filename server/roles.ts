@@ -294,11 +294,27 @@ export function withoutApprovalIdLine(text: string): string {
   return APPROVAL_ID_LINE ? text.replace(`${APPROVAL_ID_LINE}\n`, "") : text;
 }
 
-// 0.3.0: secretary·pm 은 꺼내기(roles export)·고쳐 쓰기 점검(roleCustomizations)의 목록에 아직 넣지 않는다(기존 세 역할의 동작 그대로).
-const KINDS: readonly MemberKind[] = ["conductor", "worker", "root"];
+/**
+ * 0.3.5: 공통 조각(model-choice·urgent)이 총괄 기준으로 쓴 말을 PM 지침에서만 바꾸는 표. PM 에게는 `rule` 도구가 없고, 대표에게 직접 말하지 않고 `owner_notify`로 남긴다.
+ * 조각을 고쳐 앞 문장이 사라지면 조립이 던진다(시험과 서버 시작에서 드러난다). 모드를 끈 프로젝트의 총괄 지침은 글자 그대로다.
+ */
+export const PM_WORDING: readonly (readonly [string, string])[] = [
+  ["모델을 바꾸라는 말이면 `rule`로 남기지 않는다. 앱 설정의 'AI 모델'에서 팀장 기본 모델을 바꾸면 된다고 대표에게 알린다", "모델을 바꾸라는 말이면 앱 설정의 'AI 모델'에서 팀장 기본 모델을 바꾸면 된다고 `owner_notify`(`알림`)로 남긴다"],
+  ["- 대표에게는 `team_assign` 결과에 적힌 대로만 전한다.", "- 급한 지시가 어떻게 들어갔는지 `owner_notify`에 적을 때는 `team_assign` 결과에 적힌 대로만 적는다."],
+  ["결과에 적힌 대기 사실을 대표에게 그대로 알린다.", "결과에 적힌 대기 사실을 `owner_notify`(`알림`)로 그대로 남긴다."],
+];
+function withPmWording(text: string): string {
+  return PM_WORDING.reduce((out, [from, to]) => {
+    if (!out.includes(from)) throw new Error(`PM 지침에서 바꿀 문장이 없습니다: ${from}`);
+    return out.replace(from, () => to);
+  }, text);
+}
+
+/** 고쳐 쓸 수 있는 역할 전부: 꺼내기(roles export)와 고쳐 쓴 지침 점검(roleCustomizations)의 차례. 0.3.5: 비서 모드의 PM·비서도 넣었다. */
+const KINDS: readonly RoleKey[] = ["conductor", "worker", "root", "pm", "secretary"];
 const BUILT_IN: Record<RoleKey, string> = {
   // 0.3.1: pm 은 늘 비서 모드라 approval-wording 의 id 줄을 뺀 판이 기본 템플릿이다.
-  conductor: assembleRole(conductor), worker: assembleRole(worker), root: assembleRole(root), secretary: assembleRole(secretary), pm: withoutApprovalIdLine(assembleRole(pm)),
+  conductor: assembleRole(conductor), worker: assembleRole(worker), root: assembleRole(root), secretary: assembleRole(secretary), pm: withPmWording(withoutApprovalIdLine(assembleRole(pm))),
 };
 
 /** 조립을 마친 기본 템플릿(자리표시 그대로). `roles export` 가 꺼내는 글이고, 기준판 지문의 재료다. */
@@ -337,7 +353,7 @@ export type RoleBaseState = "current" | "stale" | "unmarked" | "other_kind";
 
 /** 이 Mac 사용자가 고쳐 둔 역할 지침 하나(`<rolesDir>/<kind>.md`, `<kind>.extra.md`). */
 export interface RoleCustomization {
-  kind: MemberKind;
+  kind: RoleKey;
   /** `<kind>.md`: 기본 규칙 전체를 대신한다. base 는 기준판 표지와 지금 기본 규칙의 비교, approval 은 승인 규칙이 남아 있는지(hasApprovalRule). */
   replacement: { path: string; base: RoleBaseState; baseKind: string | null; approval: boolean } | null;
   /**
@@ -477,6 +493,13 @@ function readExtra(path: string): string {
  */
 export function secretaryModeWorkerText(conductor: string): string {
   return ROLE_PARTS["secretary-mode-worker"]!.replace(/^## [^\n]*\n/, "").replace(/\{\{CONDUCTOR\}\}/g, conductor).trim();
+}
+
+/** 0.3.5: 위 안내 가운데 'PM 에게 직접 글을 보내지 않는다' 한 줄. PM 이 직접 글을 거절하기 시작한 것을 이미 깨어 있는 팀장에게 알릴 때 쓴다(지침과 같은 문장). */
+export function pmDirectText(): string {
+  const line = ROLE_PARTS["secretary-mode-worker"]!.split("\n").find((text) => text.startsWith("- PM에게는 `SendMessage`로"));
+  if (!line) throw new Error("secretary-mode-worker.md 에 PM 직접 글 줄이 없습니다");
+  return line;
 }
 
 /**

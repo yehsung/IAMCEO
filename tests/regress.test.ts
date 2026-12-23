@@ -1454,7 +1454,7 @@ describe("역할 템플릿 꺼내기", () => {
     const { exportRoles, renderRole } = await import("../server/roles.ts");
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-roles-x-")));
     const paths = exportRoles(dir);
-    expect(paths.map((p) => p.split("/").at(-1)).sort()).toEqual(["conductor.example.md", "root.example.md", "worker.example.md"]);
+    expect(paths.map((p) => p.split("/").at(-1)).sort()).toEqual(["conductor.example.md", "pm.example.md", "root.example.md", "secretary.example.md", "worker.example.md"]);
     expect(readFileSync(join(dir, "worker.example.md"), "utf8")).toContain("## 승인");
     const vars = { PROJECT: "p", NAME: "n", ROLE: "r", CONDUCTOR: "c" };
     expect(renderRole("worker", vars, dir)).toContain("## 승인"); // example 은 쓰이지 않는다

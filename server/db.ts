@@ -4,6 +4,7 @@ import { chmodSync, existsSync, lstatSync, readdirSync, statSync, unlinkSync } f
 import { basename, dirname, join } from "node:path";
 import { fileSearchMigration, scheduleFileSearchBackfill } from "./store.ts";
 import { reconcileHoldCodes } from "./hold-codes.ts";
+import { ensureArtifactPictureSchema, plainSchemaVersion } from "./artifact-pictures.ts";
 
 export const MIGRATIONS: string[] = [
   `
@@ -1441,6 +1442,13 @@ function removePreMigrationBackups(path: string, select: (all: ReturnType<typeof
   } catch { /* 목록을 못 읽으면 그대로 둔다. */ }
 }
 
+/**
+ * 0.3.5: 연결마다 보관할 준비된 SQL 문장 수. Bun 의 기본은 처음 부른 20문장뿐이고(먼저 온 것이 끝까지 남는다) 이주 때 쓴 문장이 그 자리를 채워,
+ * 서버가 자주 쓰는 큰 문장도 부를 때마다 새로 준비했다(쉬는 팀장 31명 전달 처리 한 바퀴: 쿼리 1,813번 가운데 1,519번, CPU 70ms → 23ms).
+ * 서버가 쓰는 문장은 수백 가지다. IN 목록처럼 길이가 달라지는 문장이 끝없이 쌓이지 않게 상한을 둔다(넘친 문장은 예전처럼 그때그때 준비한다).
+ */
+export const STATEMENT_CACHE_SIZE = 1_000;
+
 export function openDb(path: string): Database {
   let backup: string | undefined;
   // 읽기/쓰기 연결은 close만으로도 남아 있던 WAL을 checkpoint할 수 있다.
@@ -1480,6 +1488,9 @@ export function openDb(path: string): Database {
     } finally { probe.close(); }
   }
   const db = new Database(path, { create: true });
+  // 표 모양이 바뀌는 동안에는 문장을 보관하지 않는다: Bun 은 보관한 문장의 열 이름을 다시 읽지 않아, 열을 더하거나 표를 다시 만든 뒤의
+  // `SELECT *` 가 옛 이름으로 읽힌다. 이주가 끝난 뒤부터 보관한다(값은 프로세스 전체의 것이라 끝나면 늘 되돌린다).
+  Database.MAX_QUERY_CACHE_SIZE = 0;
   try {
     // 홈 배타 잠금은 호출자가 소유한다. 새/빈 DB를 포함해 실제 사용 연결에서도 재확인한다.
     supportedVersion(db);
@@ -1522,6 +1533,8 @@ export function openDb(path: string): Database {
     ensureWorktreeSchema(db);
     // 0.3.4: 위젯·실시간 표시의 토큰 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureGlanceTable(db);
+    // 0.3.5: 자료 그림을 옮긴 기록 표. 판 번호를 올리지 않는다(옮긴 자료가 없으면 이전 판 서버도 이 DB 를 그대로 연다).
+    ensureArtifactPictureSchema(db);
     // 최근 사본 몇 개만 남긴다. 하루 안에 만든 것은 개수와 상관없이 둔다(방금 만든 사본은 늘 가장 최근 것이다).
     // 11-22: 예전에는 번호 이주가 실제로 돈 시작 때만 정리했는데, v33 뒤의 스키마 변경은 모두 ensure* 라 이주가 없어
     // v12~v32 사본 11개(263 MB)가 그대로 남았다. 이제 DB 를 열 때마다 본다(파일 목록 한 번이라 시작 시간에 영향이 없다).
@@ -1533,6 +1546,8 @@ export function openDb(path: string): Database {
   } catch (error) {
     db.close();
     throw error;
+  } finally {
+    Database.MAX_QUERY_CACHE_SIZE = STATEMENT_CACHE_SIZE;
   }
 }
 
@@ -1546,7 +1561,7 @@ function walIsEmpty(path: string): boolean {
 }
 
 function supportedVersion(db: Database): number {
-  const { user_version: current } = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!;
+  const current = plainSchemaVersion(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version);
   if (current > MIGRATIONS.length) {
     throw new Error(`지원하지 않는 미래 DB 스키마입니다 (DB v${current}, 지원 v${MIGRATIONS.length}). 호스트를 업데이트해 주세요.`);
   }
@@ -1555,11 +1570,13 @@ function supportedVersion(db: Database): number {
 }
 
 function migrate(db: Database): void {
-  const { user_version: current } = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!;
+  const { user_version: stored } = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!;
+  // 0.3.5: 자료 그림을 파일로 옮긴 DB 의 표시(PICTURE_SCHEMA_FENCE)는 이주가 지우지 않는다.
+  const current = plainSchemaVersion(stored), fence = stored - current;
   for (let v = current; v < MIGRATIONS.length; v++) {
     db.transaction(() => {
       db.exec(MIGRATIONS[v]!);
-      db.exec(`PRAGMA user_version = ${v + 1}`);
+      db.exec(`PRAGMA user_version = ${fence + v + 1}`);
     })();
   }
 }

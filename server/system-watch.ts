@@ -36,7 +36,7 @@ export interface SystemWatchOptions {
   /** 0.3.0(W12-3): 저장 공간 할 일을 새로 열 때(low·critical 단계 진입) 부른다. 잠든 팀장의 안전한 작업본을 치운다. 없으면 아무것도 하지 않는다. */
   onDiskLow?: () => void;
   /** 0.3.0(W12-3): 저장 공간 할 일 상세 끝에 덧붙일 줄. 살아 있는 작업본 기록이 없으면 null 이라 글은 지금과 같다. */
-  diskDetailExtra?: () => ServerTextRef | null;
+  diskDetailExtra?: () => ServerTextRef | ServerTextRef[] | null;
 }
 interface Opened { todoId: string; since: string }
 interface WatchState { disk?: (Opened & { level: "low" | "critical" }) | null; engine?: Opened | null; engineClearSince?: number | null }
@@ -83,8 +83,8 @@ export class SystemWatch {
     if (opened && (opened.level === level || opened.level === "critical")) return;
     if (opened) this.close(opened.todoId, textRef("todo.closed.disk_escalated"), "dropped");
     const params = { free: formatFree(free) };
-    let extra: ServerTextRef | null = null;
-    try { extra = this.options.diskDetailExtra?.() ?? null; } catch { extra = null; }
+    let extra: ServerTextRef[] = [];
+    try { extra = [this.options.diskDetailExtra?.() ?? []].flat(); } catch { extra = []; }
     const todo = this.open(textRef(level === "critical" ? "todo.disk_critical.title" : "todo.disk_low.title", params), textRef("todo.disk_low.detail", { ...params, recovered: formatFree(DISK_RECOVERED_BYTES) }), extra);
     try { this.options.onDiskLow?.(); } catch { /* 정리는 덤이다 */ }
     if (!todo) return;
@@ -114,13 +114,13 @@ export class SystemWatch {
   /** 할 일을 적지 못한 채 Mac 알림만 낸 글의 코드. */
   private unsaved: string | null = null;
   /** 본사(없으면 첫 프로젝트)에 대표 할 일을 열고 Mac 에도 한 번 알린다. 연 할 일 ID. */
-  private open(title: ServerTextRef, detail: ServerTextRef, extra: ServerTextRef | null = null): string | null {
+  private open(title: ServerTextRef, detail: ServerTextRef, extra: readonly ServerTextRef[] = []): string | null {
     const { store } = this.options;
     const project = store.listProjects()[0];
     if (!project) return null;
     const notify = (head: string, body: string): void => { try { this.options.notify(`IAMCEO · ${head}`.slice(0, 60), body.slice(0, 200)); } catch { /* Mac 알림은 덤이다 */ } };
     let todo: Todo;
-    try { todo = store.createTodo({ projectId: project.id, who: "시스템", title: store.renderText(title), detail: extra ? `${store.renderText(detail)}\n${store.renderText(extra)}` : store.renderText(detail) }); }
+    try { todo = store.createTodo({ projectId: project.id, who: "시스템", title: store.renderText(title), detail: [detail, ...extra].map(line => store.renderText(line)).join("\n") }); }
     catch (error) {
       // 디스크가 가득 차 할 일조차 적지 못했다: 그때야말로 대표가 알아야 한다. 같은 일로는 한 번만(적을 수 있게 되면 할 일로 다시 연다).
       if (this.unsaved !== title.code) { this.unsaved = title.code; notify(store.renderText(title), store.renderText(detail)); }

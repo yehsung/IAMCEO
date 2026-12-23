@@ -5,6 +5,7 @@ import { homedir, networkInterfaces } from "node:os";
 import { detectTailscaleIp, generateAccessCode, isTailscaleV4, isTailscaleV6, updateConfigFile } from "./config.ts";
 import { JsonCompressor } from "./compress.ts";
 import { MIGRATIONS } from "./db.ts";
+import { ArtifactPicturesBusyError, plainSchemaVersion } from "./artifact-pictures.ts";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
@@ -59,7 +60,7 @@ import { checksBook } from "./checks/book.ts";
 import { secretaryBook } from "./secretary-book.ts";
 import { ACCESS_LOG_LIMITS, authenticate, DeviceKeys, principalKey, safeEqual, type AuthOutcome, type Principal } from "./devices.ts";
 import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAllResult, DeviceRevokeResult } from "../shared/types.ts";
-import { ERROR_CODES } from "../shared/error-codes.ts";
+import { ERROR_CODES, errorText } from "../shared/error-codes.ts";
 import { USAGE_MAX_DAYS } from "../shared/types.ts";
 import { readUsageLimits, UsageCollector, usageReport, type UsageSource } from "./usage.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
@@ -332,6 +333,8 @@ const HERDR_UNUSED: HerdrInfo = Object.freeze({ installed: false, running: false
 
 /** Gemini(Antigravity CLI) 줄·로그인을 아는 첫 앱 버전. 이보다 낮다고 머리글로 밝힌 앱에는 계정 목록이 Gemini 줄을 기다리지 않는다. */
 const GEMINI_APP_VERSION = "0.2.10";
+/** 계정 목록의 refreshing 을 읽고 잠시 뒤 다시 부르는 첫 앱 버전. 버전을 모르거나 이보다 낮으면 예전처럼 새로 읽은 값을 기다려 준다(옛 값에 머물지 않게). */
+const ACCOUNTS_REFRESHING_APP_VERSION = "0.3.5";
 
 /** 옛 herdr 실행기 전용이던 주소와 그 자리에 답할 안내. */
 const GONE_ROUTES: [method: string, path: string, message: string][] = [
@@ -965,7 +968,9 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
           const bodyText = kind === "artifact" || attachments.length ? "" : local.info.content ?? "";
           const html = kind === "artifact" ? local.info.content ?? null : null;
           const sameBytes = async () => {
-            if (!existing || existing.kind !== kind || existing.body !== bodyText || store.getFileHtml(existing.id) !== html || existing.attachments.length !== attachments.length) return false;
+            // 그림 파일이 깨진 옛 자료는 '같은 자료'로 치지 않는다: 원본에서 새로 올릴 수 있어야 한다.
+            const storedHtml = () => { try { return store.getFileHtml(existing!.id); } catch (error) { if (error instanceof ApiError && error.code === "artifact_picture_missing") return undefined; throw error; } };
+            if (!existing || existing.kind !== kind || existing.body !== bodyText || storedHtml() !== html || existing.attachments.length !== attachments.length) return false;
             for (let i = 0; i < attachments.length; i++) {
               const oldPath = resolveInside(config.uploadsDir, existing.attachments[i]!.path);
               const newPath = resolveInside(config.uploadsDir, attachments[i]!.path);
@@ -1085,14 +1090,16 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     // 옛 칸은 Gemini 줄 읽기(`agy models`, 느리면 15초)를 기다리지 않는다(CliLogins.geminiRow). 버전 머리글로 Gemini 를 모르는 출시 앱(0.2.10 아래)이면
     // 기다리지 않고 마지막으로 읽은 값만 싣는다(그 앱은 새 칸을 읽지 않는다. 읽은 적이 없으면 새 칸 없이 0.2.9 와 같은 모양). 그 밖(새 앱·버전을 모르는 요청)은
     // 처음 한 번만 끝까지 기다리고, 그 뒤로는 다시 읽기를 2초까지만 기다린 뒤 마지막 값을 싣는다.
+    // 0.3.5: refreshing 을 아는 앱(0.3.5 부터)이면, 새로 고침(refresh=1)이 아닐 때 Claude·Codex 줄까지 0.5초까지만 기다리고 마지막 값을 싣는다. 뒤에서 아직 읽는 중이면 refreshing 을 함께 싣는다.
     route("GET", "/api/cli-accounts", async (req, url) => {
       strictQuery(url, ["refresh"]);
       const logins = requireLogins();
       const force = url.searchParams.get("refresh") === "1";
-      const geminiMode = appVersionAtLeast(readAppClient(req.headers), GEMINI_APP_VERSION) === false ? "cached" : "wait";
-      const [accounts, gemini] = await Promise.all([logins.accounts(force), logins.geminiRow(force, geminiMode)]);
+      const client = readAppClient(req.headers), quick = appVersionAtLeast(client, ACCOUNTS_REFRESHING_APP_VERSION) === true;
+      const geminiMode = appVersionAtLeast(client, GEMINI_APP_VERSION) === false ? "cached" : "wait";
+      const [accounts, gemini] = await Promise.all([logins.accounts(force, quick), logins.geminiRow(force, geminiMode, quick)]);
       const all = logins.list();
-      const body: CliAccountsResponse = { accounts, logins: all.filter(login => isLegacyLoginCli(login.cli)), ...(gemini ? { allAccounts: [...accounts, gemini], allLogins: all } : {}) };
+      const body: CliAccountsResponse = { accounts, logins: all.filter(login => isLegacyLoginCli(login.cli)), ...(gemini ? { allAccounts: [...accounts, gemini], allLogins: all } : {}), ...(quick && logins.refreshing() ? { refreshing: true as const } : {}) };
       return Response.json(body, { headers: { "Cache-Control": "no-store" } });
     }),
     route("POST", "/api/cli-login", async (req, url) => {
@@ -1542,7 +1549,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const duplicate = store.checkAnswer(id!, body);
       if (duplicate) return Response.json(duplicate);
       const decision = store.requireDecision(id!);
-      store.requireReachable(decision.projectId, decision.memberId ? store.getMember(decision.memberId) : null);
+      if (!orch.handlesAnswer?.(id!, body)) store.requireReachable(decision.projectId, decision.memberId ? store.getMember(decision.memberId) : null);
       const answered = await once(`decision:${id}`, () => orch.answerDecision(id!, body));
       // 동시에 온 다른 답이 앞 요청의 결과를 받아 가면 안 된다.
       store.checkAnswer(id!, body);
@@ -1623,6 +1630,22 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     route("POST", "/api/file-tidy/undo", async (req) => {
       const body = await parseBody(req, z.strictObject({ batchId: z.string().regex(/^tb_[A-Za-z0-9]+$/) }));
       return Response.json(store.undoFileTidy(body.batchId));
+    }),
+    // 0.3.5 iamceo files pictures: 자료 그림을 파일로 옮기기·되돌리기(부를 때마다 1.5초쯤의 한 묶음만 하고 다음 자리를 돌려준다)·상태·정리. 이 Mac 에서 온 요청만.
+    route("POST", "/api/artifact-pictures", async (req) => {
+      const cursor = z.string().max(100).optional(), dryRun = z.boolean().optional();
+      const body = await parseBody(req, z.discriminatedUnion("action", [
+        z.strictObject({ action: z.literal("status") }),
+        z.strictObject({ action: z.literal("move"), all: z.boolean().optional(), dryRun, cursor }),
+        z.strictObject({ action: z.literal("put-back"), dryRun, allowMissing: z.boolean().optional(), cursor }),
+        z.strictObject({ action: z.literal("new-files"), on: z.boolean() }),
+        z.strictObject({ action: z.literal("sweep"), apply: z.boolean().optional() }),
+      ]));
+      try { return Response.json(await store.artifactPictures(body), { headers: { "Cache-Control": "no-store" } }); }
+      catch (error) {
+        if (error instanceof ArtifactPicturesBusyError) throw new ApiError(409, errorText("artifact_pictures_busy"), "artifact_pictures_busy");
+        throw error;
+      }
     }),
     route("GET", "/api/files/:id", (_req, url, [id]) => {
       strictQuery(url, []);
@@ -2164,6 +2187,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       if (/^\/api\/projects\/[^/]+\/export$/.test(path) && !isLocalRequest(server.requestIP(req)?.address, req.headers)) return fail(403, "프로젝트 내보내기는 이 Mac 에서만 할 수 있습니다", "LOCAL_ONLY");
       // 0.2.10: 판 정리(iamceo files tidy)는 이 Mac 의 명령줄이 부른다.
       if ((path === "/api/file-tidy" || path.startsWith("/api/file-tidy/")) && !isLocalRequest(server.requestIP(req)?.address, req.headers)) return fail(403, "판 정리는 이 Mac 에서만 할 수 있습니다", "LOCAL_ONLY");
+      if (path === "/api/artifact-pictures" && !isLocalRequest(server.requestIP(req)?.address, req.headers)) return fail(403, "이 Mac 안에서만 쓸 수 있는 경로입니다", "LOCAL_ONLY");
       if (path === "/api/push" || path.startsWith("/api/push/")) {
         return pushHandler ? pushHandler(req, url) : fail(501, "푸시를 지원하지 않습니다", "push_unsupported");
       }
@@ -2193,7 +2217,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     strictQuery(url, []);
     const runtime = await ctx.orch.runtimeInfo?.();
     const daemon = ctx.daemon?.() ?? null;
-    const schemaVersion = store.db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+    const schemaVersion = plainSchemaVersion(store.db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version);
     const ok = daemon?.ready === true && schemaVersion === MIGRATIONS.length;
     return Response.json({ ok, version: VERSION, daemon, schema: { version: schemaVersion, supportedVersion: MIGRATIONS.length },
       core: runtime?.core ?? null, ...engineField(ctx.orch), ...tailnetField(), hosts: [...bindings.values()].map(binding => ({ ...binding })),
@@ -2324,7 +2348,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
           ready: daemon?.ready ?? null, pid: process.pid, uptimeSec: Math.round(process.uptime()),
           // 진단을 부른 앱의 버전(버전 머리글을 보내는 앱만). 명령줄이 부르면 null.
           requestedBy: readAppClient(req.headers),
-          schema: { version: store.db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? null, supportedVersion: MIGRATIONS.length },
+          schema: { version: plainSchemaVersion(store.db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version), supportedVersion: MIGRATIONS.length },
           core: runtime?.core ?? null, engine: ctx.orch.engineStatus?.() ?? null, tailnet: tailnet.status() ?? null,
           // N(C8) 합치기: HTTPS 주소의 상태와 까닭 코드만(주소 = 이 Mac 의 tailnet 이름은 넣지 않는다).
           tailnetHttps: facts.tailscale.https ? { state: facts.tailscale.https.state, problem: facts.tailscale.https.problem?.code ?? null, checkedAt: facts.tailscale.https.checkedAt } : null,

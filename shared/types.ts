@@ -1784,6 +1784,8 @@ export interface CliAccountsResponse {
   /** 0.2.10: Gemini(Antigravity CLI)까지 모든 줄. agy 가 이 Mac 에 깔려 있거나 Gemini 로그인이 남아 있을 때만 싣는다(아니면 응답이 예전 그대로다). */
   allAccounts?: CliAccount[];
   allLogins?: CliLogin[];
+  /** 0.3.5: 마지막으로 읽은 값을 실었고 뒤에서 다시 읽는 중이다. 몇 초 뒤 다시 읽으면 새 값이 온다. 버전 머리글이 0.3.5 이상인 앱에만 싣는다. */
+  refreshing?: true;
 }
 export interface StartCliLoginReq { cli: CliAccountCli; restart?: boolean }
 export interface CliLoginCodeReq { code: string }

@@ -3,7 +3,8 @@
 //
 // 맞대는 다섯 가지
 // - receipt   수신 표지: 보내기가 성공(전송 영수증)한 봉투의 묶음 표지 ↔ UserPromptSubmit 에 실린 같은 표지
-// - turn_end  턴 끝: 실행기의 turn_end(OSC 상태 보고·사라진 보고 추정) ↔ Stop·StopFailure
+// - turn_end  턴 끝: 실행기의 turn_end(OSC 상태 보고·사라진 보고 추정) ↔ Stop·StopFailure. 서버가 넣지 않은 글(뒤 작업 알림·다른 세션의 글·터미널에
+//             직접 친 글)이 연 턴은 맞댈 짝이 원래 없어 selfTurns 로 따로 센다(0.3.5: 라이브 나흘의 짝 없는 Stop 341건 가운데 339건이 이것이었다).
 // - error_kind 오류 분류: turn_end 의 오류 글을 classifyTurnError 로 나눈 것 ↔ StopFailure 의 분류값
 // - compact   압축 경계: 세션 기록에서 찾은 압축 완료(compacted) ↔ PostCompact. 서버는 자기가 시킨 압축만 compacted 로 안다.
 //             CLI 가 스스로 한 자동 압축(PostCompact trigger=auto: 쉬는 동안 압축·턴 도중 자동 압축)은 맞댈 짝이 원래 없어 불일치로 세지 않고
@@ -43,6 +44,8 @@ export interface HookCompareSnapshot {
   unreadable: { lines: number; gaps: number };
   /** 0.2.7: 서버가 시키지 않은 CLI 자체 자동 압축(PostCompact trigger=auto)의 수. 맞대지 않는다(불일치 아님). 옛 비교 파일에는 없다. */
   cliAutoCompactions?: number;
+  /** 0.3.5: 서버가 글을 넣지 않은 턴(뒤 작업 알림·다른 세션의 글·대표가 터미널에 직접 친 글로 열림)의 끝 훅 수. 맞대지 않는다(불일치 아님). 옛 비교 파일에는 없다. */
+  selfTurns?: number;
   clears: { count: number; lastAt: string | null; decision: "record_only" };
   recentMismatches: { at: string; category: HookCompareCategory; reason: string; memberId: string }[];
 }
@@ -66,6 +69,8 @@ interface MemberState {
   terminalId: string | null;
   sessions: { id: string; since: number }[];
   hooksSeen: boolean;
+  /** 지금 열린 턴을 서버의 봉투(표지)가 열었는가. 턴이 닫혀 있거나 여는 글을 못 봤으면 null. */
+  openedBy: "server" | "self" | null;
   cleared: Set<string>;
   expectations: Expectation[];
   candidates: HookEventRecord[];
@@ -110,6 +115,9 @@ export class HookShadow {
   private readonly counts = Object.fromEntries(HOOK_COMPARE_CATEGORIES.map(c => [c, { matched: 0, mismatched: 0, reasons: {} as Record<string, number> }])) as Record<HookCompareCategory, { matched: number; mismatched: number; reasons: Record<string, number> }>;
   private noHookData = 0;
   private cliAutoCompactions = 0;
+  private selfTurns = 0;
+  /** 서버가 넣지 않은 글이 연 턴의 Stop·StopFailure. */
+  private readonly selfEnds = new WeakSet<HookEventRecord>();
   private invalidLines = 0;
   private clears = { count: 0, lastAt: null as string | null };
   private readonly recent: HookCompareSnapshot["recentMismatches"] = [];
@@ -226,7 +234,7 @@ export class HookShadow {
       membersWatched: this.members.size, membersWithHooks: withHooks,
       overall: { matched, mismatched, rate: rate(matched, mismatched) }, categories, noHookData: this.noHookData,
       unreadable: { lines: this.invalidLines, gaps }, clears: { ...this.clears, decision: "record_only" }, recentMismatches: [...this.recent],
-      cliAutoCompactions: this.cliAutoCompactions,
+      cliAutoCompactions: this.cliAutoCompactions, selfTurns: this.selfTurns,
     };
   }
 
@@ -241,7 +249,7 @@ export class HookShadow {
         const oldest = [...this.members.entries()].sort((a, b) => a[1].lastActive - b[1].lastActive)[0];
         if (oldest) this.members.delete(oldest[0]);
       }
-      m = { reader, terminalId: null, sessions: [], hooksSeen: false, cleared: new Set(), expectations: [], candidates: [], sessionQueue: [], lastActive: this.now() };
+      m = { reader, terminalId: null, sessions: [], hooksSeen: false, openedBy: null, cleared: new Set(), expectations: [], candidates: [], sessionQueue: [], lastActive: this.now() };
       this.members.set(memberId, m);
     }
     m.lastActive = this.now();
@@ -262,6 +270,12 @@ export class HookShadow {
   private take(memberId: string, m: MemberState, record: HookEventRecord): void {
     m.hooksSeen = true;
     if (record.event === "SessionStart" && record.source === "clear" && record.sessionId) m.cleared.add(record.sessionId);
+    // 턴 도중에 끼어든 표지 없는 입력은 그 턴의 임자를 바꾸지 않는다: 서버의 봉투가 하나라도 든 턴의 끝은 지금처럼 맞댄다.
+    if (record.event === "UserPromptSubmit") m.openedBy = record.markers?.length || m.openedBy === "server" ? "server" : "self";
+    if (record.event === "Stop" || record.event === "StopFailure") {
+      if (m.openedBy === "self") this.selfEnds.add(record);
+      m.openedBy = null;
+    }
     // 이 서버 실행 전에 남은 기록은 '훅이 켜져 있다'와 /clear 이력으로만 쓴다.
     if (record.at < this.startedAt) return;
     if (record.event === "Stop" && this.turnOk) { try { this.turnOk(memberId, record.at); } catch { /* 쓰는 쪽의 실패는 비교를 멈추지 않는다 */ } }
@@ -340,6 +354,7 @@ export class HookShadow {
       if (r.event === "UserPromptSubmit") this.count("receipt", false, memberId, "hook_only");
       else if (r.event === "PostCompact" && r.trigger === "auto") { this.cliAutoCompactions++; this.dirty = true; }
       else if (r.event === "PostCompact") this.count("compact", false, memberId, "hook_only");
+      else if (this.selfEnds.has(r)) { this.selfTurns++; this.dirty = true; }
       else this.count("turn_end", false, memberId, r.event === "StopFailure" ? `hook_only_error:${r.error}` : "hook_only");
       return false;
     });
@@ -371,7 +386,7 @@ export class HookShadow {
     if (now - this.summarizedAt < this.windows.summaryEveryMs) return;
     this.summarizedAt = now;
     const s = this.snapshot();
-    const key = JSON.stringify([s.overall, s.noHookData, s.cliAutoCompactions]);
+    const key = JSON.stringify([s.overall, s.noHookData, s.cliAutoCompactions, s.selfTurns]);
     if (key === this.summarizedKey || (s.overall.matched + s.overall.mismatched + s.noHookData === 0)) return;
     const mismatchKey = JSON.stringify([s.overall.mismatched, s.noHookData]);
     if (mismatchKey === this.summarizedMismatchKey && now - this.summaryLoggedAt < this.windows.summaryQuietMs) return;
@@ -419,5 +434,5 @@ function rate(matched: number, mismatched: number): number | null {
 export function summaryLine(s: HookCompareSnapshot): string {
   const pct = (r: number | null) => r === null ? "-" : `${r}%`;
   const parts = HOOK_COMPARE_CATEGORIES.map(c => `${LABEL[c]} ${s.categories[c].matched}/${s.categories[c].matched + s.categories[c].mismatched}`);
-  return `[hooks] 훅 기록 비교(판정은 그대로): 일치 ${s.overall.matched}/${s.overall.matched + s.overall.mismatched}(${pct(s.overall.rate)}) · ${parts.join(" · ")} · 훅 기록 없음 ${s.noHookData} · /clear ${s.clears.count} · CLI 자체 자동 압축 ${s.cliAutoCompactions ?? 0}(맞대지 않음)`;
+  return `[hooks] 훅 기록 비교(판정은 그대로): 일치 ${s.overall.matched}/${s.overall.matched + s.overall.mismatched}(${pct(s.overall.rate)}) · ${parts.join(" · ")} · 훅 기록 없음 ${s.noHookData} · /clear ${s.clears.count} · 서버가 넣지 않은 턴 ${s.selfTurns ?? 0}(맞대지 않음) · CLI 자체 자동 압축 ${s.cliAutoCompactions ?? 0}(맞대지 않음)`;
 }

@@ -19,6 +19,8 @@ export function extendPushSchema(db: Database): void {
     // One-time installation baseline: existing work must not produce old alerts.
     db.exec("INSERT INTO push_todo_observations SELECT id FROM todos");
   }
+  // 표를 다시 만들었거나 열을 더했을 수 있다. 앞 모양으로 준비해 둔 문장은 버린다(server/db.ts openDb 의 까닭과 같다).
+  db.clearQueryCache();
 }
 
 /**

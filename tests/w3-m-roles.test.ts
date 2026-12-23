@@ -470,7 +470,7 @@ describe("통째 교체 파일의 기준판 표지", () => {
   test("roles export 는 첫 줄에 지금 기본 규칙의 표지를 넣고, 그대로 쓰면 기본과 같은 지침이 나오며 경고가 없다", () => {
     const dir = rolesDir();
     const paths = exportRoles(dir);
-    expect(paths.map(p => p.split("/").at(-1))).toEqual(["conductor.example.md", "root.example.md", "worker.example.md"]);
+    expect(paths.map(p => p.split("/").at(-1))).toEqual(["conductor.example.md", "pm.example.md", "root.example.md", "secretary.example.md", "worker.example.md"]);
     for (const kind of KINDS) {
       const example = readFileSync(join(dir, `${kind}.example.md`), "utf8");
       const [first, ...rest] = example.split("\n");
@@ -575,6 +575,29 @@ describe("점검표의 '고쳐 쓴 역할 지침'", () => {
     expect(doctorChecks(facts(roleCustomizations(dir))).at(-1)!.state).toBe("ok");
     expect(hasApprovalRule("approve before pushing")).toBe(true);
     expect(hasApprovalRule(`${roleBaseMarker("worker")}\n맡은 일만 한다`)).toBe(false);
+  });
+
+  test("0.3.5: 비서 모드를 켠 프로젝트가 있는데 총괄 지침만 고쳐 두었으면 PM 에게는 들어가지 않는다고 알린다. pm 쪽에 무엇이든 있으면 조용하다", () => {
+    const dir = rolesDir();
+    writeFileSync(join(dir, "conductor.extra.md"), "- 덧붙인 규칙\n");
+    const check = (on: boolean | undefined, lang: "ko" | "en" = "ko") => doctorChecks({ ...facts(roleCustomizations(dir)), ...(on === undefined ? {} : { secretaryModeInUse: on }) }, lang).at(-1)!;
+    // 비서 모드를 켠 프로젝트가 없거나 모르면 지금 그대로 정상이다.
+    expect(check(undefined).state).toBe("ok");
+    expect(check(false).state).toBe("ok");
+    expect(check(true)).toMatchObject({ state: "warn", detail: "총괄: 덧붙임" });
+    expect(check(true).fix).toContain("conductor.extra.md");
+    expect(check(true).fix).toContain("pm.extra.md");
+    expect(check(true, "en").fix).toContain("pm.extra.md");
+    writeFileSync(join(dir, "pm.extra.md"), "- 덧붙인 규칙\n");
+    expect(check(true)).toMatchObject({ state: "ok", detail: "총괄: 덧붙임 · PM: 덧붙임" });
+  });
+
+  test("0.3.5: PM·비서 지침을 고친 파일도 점검에 보이고, 꺼낸 예시를 그대로 쓰면 경고가 없다", () => {
+    const dir = rolesDir();
+    exportRoles(dir);
+    for (const kind of ["pm", "secretary"] as const) writeFileSync(join(dir, `${kind}.md`), readFileSync(join(dir, `${kind}.example.md`), "utf8"));
+    expect(roleCustomizations(dir).map(c => [c.kind, c.replacement?.base])).toEqual([["pm", "current"], ["secretary", "current"]]);
+    expect(doctorChecks(facts(roleCustomizations(dir))).at(-1)!.detail).toStartWith("PM: 통째 교체");
   });
 
   test("읽지 못하는 덧붙임은 확인 필요와 그 파일 이름으로 보인다(리뷰 roles-5)", () => {

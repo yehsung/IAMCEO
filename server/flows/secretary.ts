@@ -222,6 +222,12 @@ export class SecretaryFlows {
       key = fresh;
     } else if (existing) {
       const request = existing;
+      // 0.3.5: 한 대표 글의 두 일을 요청 둘로 나누면 둘째 메모가 PM 에게 가지 않는데 대표에게는 '둘 다 맡겼어요'가 남았다. 메모가 다르면 넘기지도, reply 를 남기지도 않고
+      // 같은 글로 덧붙이는 길(amend)을 알린다. 같은 메모(응답이 끊겨 다시 부름)와 메모 없는 부름은 예전처럼 이미 있는 요청을 돌려준다.
+      const other = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
+      if (other !== null && !this.noteHanded(request, other)) {
+        throw new ApiError(409, `그 대표 글은 이미 요청 #${request.id}(${request.summary})로 넘겼습니다. 이번 메모는 넘기지 않았고 대표에게 남긴 말도 없습니다. 같은 글의 남은 일이면 amend 로 덧붙이세요(request_id ${request.id}, 같은 source_message_ids, note 에 남은 일, reply). 이미 넘긴 일을 다시 부른 것이면 더 넘길 것이 없습니다`, "request_source_used");
+      }
       // 검토 뒤(flows-8): 이미 넘긴 요청이어도 reply 는 대표에게 남긴다(도구 설명대로 '턴 끝 글 없이 끝낸다'를 따른 비서의 대표 글이 답 없이 남지 않게).
       const replied = this.replyWithoutChange(secretary, input.reply);
       return { request, created: false, deliveryId: this.createDeliveryOf(request), ...(replied ? { replyMessageId: replied.id } : {}) };
@@ -387,7 +393,10 @@ export class SecretaryFlows {
     }
     const sources = this.ownerSources(project.id, input.sourceMessageIds);
     const added = sources.filter(m => !request.sourceMessageIds.includes(m.id));
-    if (!added.length) {
+    const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
+    // 0.3.5: 이미 실린 글이라도 아직 넘기지 않은 메모면 그 글의 남은 일이다(한 글에 두 일). 원문을 다시 싣고 메모를 PM 에게 넘긴다.
+    const rest = !added.length && note !== null && !this.noteHanded(request, note);
+    if (!added.length && !rest) {
       // 검토 뒤(flows-8): 이미 실린 글이라 덧붙이지 않았어도 reply 는 대표에게 남긴다.
       const replied = this.replyWithoutChange(secretary, input.reply);
       return { request, created: false, deliveryId: null, ...(replied ? { replyMessageId: replied.id } : {}) };
@@ -396,7 +405,6 @@ export class SecretaryFlows {
       const other = book.requestIdContaining(project.id, m.id);
       if (other && other !== request.id) throw new ApiError(409, `이미 다른 요청(#${other})에 넘긴 대표 글입니다: ${m.id}`, "request_source_used");
     }
-    const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     let pm = this.store.getConductor(project.id);
     let booting: Promise<void> | null = null;
     const { delivery, replied } = this.store.transaction(() => {
@@ -415,7 +423,7 @@ export class SecretaryFlows {
         text: textRef("chat.request_amend_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, added.flatMap(m => m.attachments));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequestAmend(request.id, request.summary, added.map(m => ({ id: m.id, body: m.body, at: m.at })), note, attachments, reopen ? request.closedAt : null) });
+        text: formatRequestAmend(request.id, request.summary, (rest ? sources : added).map(m => ({ id: m.id, body: m.body, at: m.at })), note, attachments, reopen ? request.closedAt : null) });
       book.addSources(request.id, added.map(m => m.id), clipText(added.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
       noteRequestSources(this.store, project.id, request.id, added);
@@ -734,6 +742,15 @@ export class SecretaryFlows {
     ctx.delegated = true;
     const at = new Date().toISOString();
     for (const run of this.store.listPendingExecutions().filter(run => run.memberId === member.id)) this.store.saveExecutionJournal({ ...run, reason: "awaiting_delegation", updatedAt: at });
+  }
+
+  /** 0.3.5: 이 메모를 이 요청(또는 그 덧붙임)으로 이미 PM 에게 넘겼는가. PM 에게 간 글에는 메모만 줄마다 인용('> ')으로 실려 있다(대표 원문은 따옴표 안).
+   * 메모 전체가 같을 때만 넘긴 것이다: 첫 메모가 "예약 버그는 따로 넘김"처럼 둘째 일을 말하기만 해도 들어 있는 글자로 견주면 둘째 일이 빠졌다. */
+  private noteHanded(request: OwnerRequest, note: string): boolean {
+    if (request.note === note) return true;
+    const wanted = normalizeSpace(note);
+    return this.store.db.query<{ text: string }, [string, string]>("SELECT text FROM deliveries WHERE project_id = ? AND kind = 'request' AND instr(text, ?) > 0").all(request.projectId, `#${request.id}]`)
+      .some(row => (row.text.match(/^>.*(?:\n>.*)*/gm) ?? []).some(block => normalizeSpace(block.replace(/^>/gm, "")) === wanted));
   }
 
   /**

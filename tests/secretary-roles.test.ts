@@ -11,7 +11,7 @@ import { CONDUCTOR_TOOLS, PM_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, type Member, 
 import { listAgentTools } from "../server/agent-tools.ts";
 import type { AgentToolDef } from "../server/orchestrator-api.ts";
 import { MAX_PROJECT_RULES, projectRules, takeRuleNotice } from "../server/project-rules.ts";
-import { APPROVAL_ID_LINE, builtInRole, ENGLISH_REPORT_RULE, OWNER_DECISIONS_HEADING, OWNER_RULES_HEADING, ownerDecisionsSection, renderRole, ROLE_PARTS, withoutApprovalIdLine, type RoleKey } from "../server/roles.ts";
+import { APPROVAL_ID_LINE, builtInRole, ENGLISH_REPORT_RULE, OWNER_DECISIONS_HEADING, OWNER_RULES_HEADING, ownerDecisionsSection, PM_WORDING, renderRole, ROLE_PARTS, withoutApprovalIdLine, type RoleKey } from "../server/roles.ts";
 import { httpApi, ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
 
 const VARS = { PROJECT: "결제", NAME: "결제 연동", ROLE: "결제 연동", CONDUCTOR: "총괄" };
@@ -99,9 +99,12 @@ describe("S10 역할 지침", () => {
     ]) expect(secretary).toContain(line);
     const pm = renderRole("pm", VARS);
     expect(pm.startsWith("너는 '결제' 프로젝트의 PM 결제 연동이다. 대표는 비서와 대화하고, 비서가 대표의 일을 `[비서 요청]`으로 너에게 넘긴다.")).toBe(true);
+    // 0.3.5: 총괄 말로 적힌 조각의 세 문장(없는 rule 도구, '대표에게 알린다')은 PM 말로 바꿔 싣는다. 나머지는 그대로다.
+    const pmWords = (text: string) => PM_WORDING.reduce((out, [from, to]) => out.replace(from, () => to), text);
     for (const part of ["staffing", "urgent", "handoff-lead", "deliverables", "artifact-contract", "file-versions", "todo-edit", "ask-card", "model-choice", "mac-shared", "token-thrift"]) {
-      expect({ part, has: pm.includes(ROLE_PARTS[part]!.trim()) }).toEqual({ part, has: true });
+      expect({ part, has: pm.includes(pmWords(ROLE_PARTS[part]!).trim()) }).toEqual({ part, has: true });
     }
+    for (const [from, to] of PM_WORDING) { expect(pm).not.toContain(from); expect(pm).toContain(to); }
     // 0.3.1(C5): approval-wording 은 '카드 id를 함께 적는다' 한 줄만 빼고 싣는다(결재는 decision_id 칸으로 잇는다).
     expect(pm).toContain(withoutApprovalIdLine(ROLE_PARTS["approval-wording"]!).trim());
     expect(pm).not.toContain(APPROVAL_ID_LINE);
@@ -123,9 +126,8 @@ describe("S10 역할 지침", () => {
 
   test("지침이 말하는 도구 이름·인자·값이 실제 스키마와 글자까지 같다(비서·PM·비서 모드 팀장)", () => {
     expect(mismatches(builtInRole("secretary"), secretaryTools(), ["operation_id"])).toEqual([]);
-    // PM 지침의 `rule` 은 공통 조각(model-choice)의 '`rule`로 남기지 않는다' 한 줄뿐이다(PM 에게 rule 도구는 없다).
-    expect(mismatches(builtInRole("pm"), pmTools(), ["operation_id", "rule"])).toEqual([]);
-    expect(builtInRole("pm").split("`rule`").length - 1).toBe(1);
+    // 0.3.5: PM 에게 없는 rule 도구는 지침에도 나오지 않는다.
+    expect(mismatches(builtInRole("pm"), pmTools(), ["operation_id"])).toEqual([]);
     expect(mismatches(ROLE_PARTS["secretary-mode-worker"]!, workerTools())).toEqual([]);
     // 비서 지침은 비서에게 없는 도구를 시키지 않는다(점검 방법 자체의 확인).
     expect(mismatches("`team_assign` 로 맡긴다", secretaryTools())).toEqual(["없는 도구: team_assign"]);

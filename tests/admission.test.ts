@@ -52,7 +52,7 @@ function fixture(maxConcurrentTurns = 2) {
   const runner = new FakeRunner();
   const orchestrators: Orchestrator[] = [];
   function orchestrator() {
-    const orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), timings: { tickMs: 60_000, healthMs: 60_000, turnErrorRetryMs: 1000 } });
+    const orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), timings: { tickMs: 60_000, healthMs: 60_000, turnErrorRetryMs: 1000, storageRetryMs: 20 } });
     orchestrators.push(orch);
     return orch;
   }
@@ -200,4 +200,36 @@ test("recovery writes use the same reserved capacity and persist their execution
   expect(repairs).toBe(1);
   expect(f.store.listPendingExecutions()).toHaveLength(1);
   expect(f.store.listPendingExecutions()[0]).toMatchObject({ runId: dispatch.dispatchId, deliveryIds: [delivery.id], phase: "received" });
+});
+
+test("0.3.5(platform-7): 디스크가 가득 차 턴 끝을 적지 못하면, 적을 수 있게 된 뒤 그 턴 끝을 다시 처리한다", async () => {
+  const f = fixture(1); const worker = f.member();
+  await f.orch.assign(f.project.id, worker.handle, { text: "Task" });
+  const [first] = f.store.listPendingExecutions();
+  const save = f.store.saveExecutionJournal.bind(f.store);
+  let failures = 0;
+  f.store.saveExecutionJournal = run => { if (run.phase === "ended" && failures < 2) { failures++; throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL", errno: 13 }); } return save(run); };
+  const ends = () => f.store.listActivity(worker.id).filter(a => a.kind === "turn_end").length;
+  f.runner.end(worker, 1);
+  await until(() => failures === 1);
+  expect(ends()).toBe(0);
+  await until(() => f.store.listPendingExecutions().every(run => run.runId !== first!.runId) && ends() === 1);
+  // 같은 끝이 또 와도 한 번만 처리한다.
+  f.runner.end(worker, 1);
+  await Bun.sleep(30);
+  expect([failures, ends()]).toEqual([2, 1]);
+});
+
+test("0.3.5(platform-7): 한도 오류로 끝난 턴도, 실행을 닫기 전 단계(다시 보낼 때 적기)에서 디스크가 차면 다시 처리한다", async () => {
+  const f = fixture(1); const worker = f.member();
+  await f.orch.assign(f.project.id, worker.handle, { text: "Task" });
+  const [first] = f.store.listPendingExecutions();
+  const patch = f.store.patchDeliveryRetry.bind(f.store);
+  let failures = 0;
+  f.store.patchDeliveryRetry = (...args) => { if (failures < 2) { failures++; throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL", errno: 13 }); } return patch(...args); };
+  f.runner.end(worker, 1, "usage limit reached");
+  await until(() => failures === 1);
+  expect(f.store.getExecutionJournal(first!.runId)!.phase).not.toBe("ended");
+  await until(() => f.store.getExecutionJournal(first!.runId)!.phase === "ended");
+  expect(failures).toBe(2);
 });

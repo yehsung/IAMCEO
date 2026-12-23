@@ -122,6 +122,18 @@ A revised version of a file folds under "Earlier versions", so the Files tab sho
 
 While the server is running the command goes through the server on this Mac (the app shows the result right away); while it is stopped it opens the data directly.
 
+## Keeping artifact pictures outside the database
+
+The pictures inside an artifact go into the database again with every new version. If you have many artifacts and `~/.iamceo/iamceo.db` has grown, each picture can be kept once, in a file. What you see in the app, exported files and search results stay the same, and an update never does this on its own.
+
+1. Run `iamceo files pictures move --dry-run` in Terminal. It only shows how much would be saved.
+2. Run `iamceo files pictures move` to move the older versions first. Add `--all` to include the latest versions. The server can stay on, and if you stop halfway, running it again continues with what is left.
+3. The database file itself shrinks only when you stop the server and run `iamceo files pictures compact`. It needs free space of about twice the database while it runs.
+
+The pictures are in `~/.iamceo/artifact-media` and are included in backups. If you delete that folder, the moved artifacts cannot be opened. If a file goes missing or is damaged, the next backup brings it back from an earlier backup. If no backup has it, the backup leaves out only that picture, and `iamceo doctor` tells you which artifacts cannot be opened and what to do.
+
+**Before going back to 0.3.4 or older**, run `iamceo files pictures put-back` on the new version first. An older version refuses to open data whose pictures were moved. Afterwards, `iamceo files pictures sweep` lists picture files no artifact uses, and `--apply` moves them to the Trash. Backups made after moving can only be restored by 0.3.5 or later.
+
 ## Exporting and deleting a project
 
 An archived project can be exported or deleted, one project at a time.

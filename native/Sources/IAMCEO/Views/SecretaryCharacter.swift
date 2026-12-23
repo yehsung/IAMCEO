@@ -98,13 +98,13 @@ struct SecretaryAvatar: View {
     var size: CGFloat = 32
     var lively = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.ceMoves) private var moves
 
     /// 그 시각의 들림(0~1). 위치 이동은 배치와 따로 시각에서 바로 셈한다(ChatTypingDots 와 같은 까닭).
     static func breath(at time: TimeInterval) -> Double { time.isFinite ? (1 - cos(time * 2 * .pi / 1.6)) / 2 : 0 }
 
     var body: some View {
-        let moving = lively && !reduceMotion && tabVisible
+        let moving = lively && !reduceMotion && moves
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
             let lift = moving ? Self.breath(at: context.date.timeIntervalSinceReferenceDate) : 0
             Image(character.image(mood))

@@ -365,6 +365,29 @@ describe("HookShadow: 지금 판정과 맞대어 세기만", () => {
     expect(t.s.snapshot().categories.compact).toMatchObject({ matched: 1, mismatched: 0 });
     expect(summaryLine(t.s.snapshot())).toEndWith("CLI 자체 자동 압축 2(맞대지 않음)");
   });
+  test("0.3.5: 서버가 넣지 않은 글이 연 턴의 끝은 불일치가 아니라 따로 센다. 여는 글을 못 본 Stop 과 서버 봉투가 연 턴의 Stop 은 지금처럼 맞댄다", () => {
+    const t = shadow(); t.begin();
+    const settle = () => { t.s.tick(); t.advance(400_000); t.s.tick(); };
+    t.write("SessionStart", { source: "startup" });
+    t.write("UserPromptSubmit", { markers: [] }); t.advance(1000); t.write("Stop"); // 뒤 작업 알림·다른 세션의 글
+    t.advance(1000); t.write("UserPromptSubmit", { markers: [] }); t.advance(1000); t.write("StopFailure", { error: "rate_limit" });
+    settle();
+    expect(t.s.snapshot().categories.turn_end).toMatchObject({ matched: 0, mismatched: 0, reasons: {} });
+    expect(t.s.snapshot().selfTurns).toBe(2);
+    expect(t.logs.filter(line => line.includes("불일치"))).toEqual([]);
+    // 스스로 연 턴이라도 지금 판정이 그 끝을 봤으면 일치다.
+    t.write("UserPromptSubmit", { markers: [] }); t.advance(1000); t.write("Stop"); t.ev({ type: "turn_end", finalText: "", isError: false });
+    settle();
+    expect(t.s.snapshot()).toMatchObject({ selfTurns: 2, categories: { turn_end: { matched: 1, mismatched: 0 } } });
+    // 서버 봉투가 연 턴(도중에 표지 없는 글이 끼어들어도)과, 여는 글을 못 본 Stop.
+    t.s.sent("m_one", "claude", { sessionId: "sess-1", text: BUNDLE });
+    t.write("UserPromptSubmit", { markers: [BUNDLE] }); t.write("UserPromptSubmit", { markers: [] }); t.advance(1000); t.write("Stop");
+    t.advance(1000); t.write("Stop");
+    settle();
+    expect(t.s.snapshot().categories.turn_end).toMatchObject({ matched: 1, mismatched: 2, reasons: { hook_only: 2 } });
+    expect(t.s.snapshot().selfTurns).toBe(2);
+    expect(summaryLine(t.s.snapshot())).toContain("서버가 넣지 않은 턴 2(맞대지 않음)");
+  });
   test("0.2.7: 요약 줄은 새 불일치가 생겼을 때 30분에 한 번까지, 일치만 늘면 6시간에 한 번", () => {
     const t = shadow(); t.begin();
     t.write("SessionStart", { source: "startup" });

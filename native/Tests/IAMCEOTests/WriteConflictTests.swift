@@ -2,9 +2,15 @@ import Foundation
 import XCTest
 @testable import IAMCEO
 
+/// 열 배 빠른 시계: 스냅샷 읽기 사이의 간격(0.5초)을 0.05초로 기다린다. 앱이 재는 시간의 순서와 비율은 그대로다.
+private struct FastClock: RealtimeClock {
+    func now() async -> Duration { .seconds(ProcessInfo.processInfo.systemUptime * 10) }
+    func sleep(for duration: Duration) async throws { try await Task.sleep(for: duration / 10) }
+}
+
 @MainActor final class WriteConflictTests: XCTestCase {
-    private func connect(_ network: IsolatedTestNetwork) async -> AppStore {
-        let store = AppStore(session: network.session, persistCredentials: false)
+    private func connect(_ network: IsolatedTestNetwork, clock: any RealtimeClock = SystemRealtimeClock()) async -> AppStore {
+        let store = AppStore(session: network.session, persistCredentials: false, clock: clock)
         store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "test"
         await store.connect(); store.setForeground(false)
         return store
@@ -308,7 +314,7 @@ import XCTest
                 default: return try server.handle(request)
                 }
             }
-            let store = await connect(network)
+            let store = await connect(network, clock: FastClock())
             let member = try XCTUnwrap(store.members.first), todo = try XCTUnwrap(store.todos.first)
             let settings = await store.updateSettings(Settings())
             let patch = await store.patchMember(member, provider: "codex", model: nil, effort: nil)

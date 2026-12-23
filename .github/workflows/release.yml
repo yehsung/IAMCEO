@@ -2,6 +2,7 @@
 # 감독자: 같은 태그를 release-mac.ts --ref vX.Y.Z --upload 로 빌드/서명/공증/첨부,
 # DMG와 설치를 확인한 다음 gh release edit vX.Y.Z --draft=false --latest 로 공개한다.
 # release-mac.ts --upload --publish 는 확인을 마친 감독자용 선택 경로다.
+# 순서: main 에 올리기 → ci 통과 → 태그(docs/releasing.md 2절). 같은 커밋에서 ci 가 통과했으면 여기서 호환 검사와 서버 시험을 다시 돌리지 않는다.
 name: release
 on:
   push:
@@ -11,7 +12,24 @@ on:
 permissions:
   contents: write
 jobs:
+  ci:
+    # 이 태그의 커밋에서 ci 워크플로가 이미 통과했는가. 확실할 때만 true 다. 이 작업이 실패해도 아래 검사는 그대로 돈다.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "passed=$(bash scripts/ci-passed.sh "$(git rev-parse HEAD)" "$GITHUB_REPOSITORY")" >> "$GITHUB_OUTPUT"
   compat:
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.passed != 'true' }}
     # 출시 앱 호환(D5): 태그를 미는 순간 지금 서버가 출시한 앱의 해석 코드와 어긋나면 초안을 만들지 않는다.
     # macos-latest 의 Xcode 26.6 컴파일러는 이 코드에서 죽으므로 ci.yml 의 native 작업과 같은 Xcode 27 이미지를 쓴다.
     runs-on: xcode-27
@@ -32,7 +50,9 @@ jobs:
       - name: 출시 앱 호환
         run: bash scripts/check.sh compat
   release:
-    needs: compat
+    needs: [ci, compat]
+    # 호환 검사는 통과했거나, ci 가 이미 통과해서 건너뛴 것이어야 한다.
+    if: ${{ !cancelled() && (needs.compat.result == 'success' || (needs.compat.result == 'skipped' && needs.ci.outputs.passed == 'true')) }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -48,6 +68,7 @@ jobs:
         run: test "v$(bun -e 'console.log(require("./package.json").version)')" = "$GITHUB_REF_NAME"
       - run: bun run check:ts
       - name: 단위 시험
+        if: ${{ needs.ci.outputs.passed != 'true' }}
         # check.sh supplies IAMCEO_TEST=1, temporary HOME/IAMCEO_HOME, port 0,
         # non-live socket paths and fake provider/core executables.
         run: bun run test:server

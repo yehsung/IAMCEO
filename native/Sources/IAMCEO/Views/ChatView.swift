@@ -774,7 +774,7 @@ private struct ChatReplyBubble: View {
 /// 말풍선 밖 약 48pt 아래에서 깜박였다. 이제 애니메이션 없이 시각에서 바로 셈해 그린다(부모 위치는 늘 지금 배치 그대로다).
 struct ChatTypingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.ceMoves) private var moves
     /// 한 번 오르고 내리는 데 걸리는 시간(0.45초씩), 점 사이의 늦음.
     static let period: Double = 0.9
     static let stagger: Double = 0.15
@@ -790,7 +790,7 @@ struct ChatTypingDots: View {
     }
 
     var body: some View {
-        let moving = ChatReplyBoard.dotsMove(reduceMotion: reduceMotion, tabVisible: tabVisible)
+        let moving = ChatReplyBoard.dotsMove(reduceMotion: reduceMotion, tabVisible: moves)
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 4) {
@@ -3298,8 +3298,7 @@ func chatDecisionLink(_ decision: Decision?) -> (title: String, open: Bool) {
 }
 
 @MainActor private func chatHasDraft(_ drafts: DraftStore, project: String?, target: String?) -> Bool {
-    let key = DraftStore.key(project: project, target: target)
-    return !drafts.text(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.files(for: key).isEmpty
+    drafts.hasContent(for: DraftStore.key(project: project, target: target))
 }
 
 /// Z(0.2.6): who the reply line at the bottom of the thread names (a staff member by name, its rank when the name is empty).

@@ -14,6 +14,20 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **처음에는 지켜보기만 합니다.** 업데이트한 직후에는 아무것도 막지 않고 화면도 그대로입니다. 켜면 위의 표시가 보입니다. 아직 앱 설정에는 스위치가 없고 Mac 서버의 설정(`checks`)으로 켭니다.
 - **못 하는 것:** pptx·pdf·그림 속 글은 견주지 못해 `글자를 못 견줬어요`라고 알립니다. 답이 비었는지와 글자가 같은지만 보므로, 했다는 답이 정말인지나 잘 만들었는지는 가리지 못합니다.
 - **하루 넘게 쉰 팀장은 저절로 잠듭니다.** 쉬는 팀장 한 명이 메모리를 약 0.2GB 쓰던 것을 비웁니다. 대화는 그대로 남고, 일을 맡기면 이어서 엽니다. 열린 결재나 쓰던 글이 있거나 뒤에서 도는 작업이 있으면 재우지 않습니다. 설정에서 시간을 바꾸거나 끌 수 있습니다.
+- **Claude 팀원이 토큰을 덜 씁니다.** 명령 하나의 긴 출력은 1만 6천 자를 넘으면 앞부분만 대화에 넣고 전체는 파일로 남깁니다. 거의 쓰지 않는 기본 스킬은 이름만 싣고, 부르면 그대로 동작합니다. 직접 정해 둔 Claude 설정과 같은 이름으로 직접 만든 스킬은 바꾸지 않습니다.
+- **비서 모드에서 팀장이 PM에게 하는 보고는 모두 IAMCEO를 거칩니다.** Claude 세션끼리 직접 보내는 글은 PM이 받지 않고, 보낸 쪽은 거절됐다는 안내를 받습니다. 직접 띄운 세션에는 영향이 없습니다.
+- **총괄 지침을 고쳐 쓰는 분께 점검이 알려 줍니다.** 비서 모드를 켠 프로젝트에서는 총괄 지침에 더한 글이 PM에게 들어가지 않으므로 `pm.extra.md`에도 적으라고 안내합니다. `iamceo roles export`는 PM과 비서 지침도 꺼냅니다.
+- **비서가 약 1초 빨리 답을 시작합니다.** 이어서 보내는 글을 기다리는 시간을 1.8초에서 0.6초로 줄였습니다. 답을 마치자마자 보낸 글도 더 빨리 받습니다.
+- **비서에게 한 글로 두 가지를 맡겨도 하나가 빠지지 않습니다.** 둘째 일이 PM에게 가지 않았는데 '둘 다 맡겼어요'라고 답하던 문제를 고쳤습니다.
+- **AI 계정 화면이 바로 열립니다.** 마지막으로 읽은 상태를 먼저 보여 주고, 다시 확인이 끝나면 새 상태로 바꿉니다. 새 버전 앱에서만 그렇습니다.
+- **오래 기다린 소식이 새 소식처럼 전해지지 않습니다.** 이미 끝난 할 일의 알림, 같은 안내의 되풀이, 일주일이 지난 진행 보고는 전하지 않고 거둡니다. 할 일을 마치며 적은 답은 오래됐어도 전하고, 오래된 글이라고 함께 알립니다. 무엇을 거뒀는지는 활동 기록에 남습니다.
+- **작업본을 만들지 못하면 까닭을 알려 줍니다.** Git LFS가 없거나 훅이 실패하거나 같은 이름의 브랜치가 있을 때 git이 말한 까닭 한 줄이 함께 보입니다.
+- **쉬는 팀원이 많을 때 서버가 CPU를 덜 씁니다.**
+- **자료 그림을 파일로 한 번만 담아 데이터를 줄일 수 있습니다.** 판마다 되풀이해 저장하던 그림을 `iamceo files pictures move`로 옮깁니다. 저절로 옮기지 않고, 자료가 보이는 모습은 그대로입니다. 옮긴 뒤 0.3.4 이하로 내리려면 먼저 `iamceo files pictures put-back`으로 되돌려야 합니다.
+- **매일 하는 백업이 저장 공간을 거의 쓰지 않습니다.** 대화 데이터를 통째로 다시 쓰지 않고 바뀐 만큼만 자리를 차지하게 담습니다. 일주일에 한 번은 지금처럼 온전한 사본을 따로 만듭니다.
+- **자료의 그림 파일 하나가 없어져도 백업이 멈추지 않습니다.** 앞선 백업에 그 그림이 있으면 되살리고, 없으면 나머지를 모두 담은 뒤 `iamceo doctor`가 어느 자료의 그림이 빠졌는지 알려 줍니다.
+- **오래된 작업 폴더를 모아 한 번에 묻습니다.** 팀장이 시험하고 빌드하며 만든 폴더 가운데 14일 넘게 그대로인 것을 결재 카드에 목록으로 보여 주고, 고르면 휴지통으로 옮깁니다. 앱 보관본이나 커밋·푸시하지 않은 작업이 있는 폴더는 빼고, 30일 넘은 서브에이전트 기록은 따로 고를 수 있습니다. 고른 뒤에 다시 쓰기 시작한 폴더는 옮기지 않습니다.
+- **저장 공간이 모자랄 때 무엇이 차지하는지 보입니다.** 알림에 가장 큰 폴더 다섯 개의 이름과 크기가 함께 나옵니다.
 
 ### 0.3.4 — 2026-12-23
 
@@ -316,6 +330,20 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **It starts by only watching.** Right after the update nothing is blocked and the screens look the same. The cards above appear once it's turned on. There is no switch in the app yet; it is the Mac server setting `checks`.
 - **What it can't do:** Text inside pptx, pdf and images isn't compared, and the list says so. It only checks that every item has an answer and that the letters match, so it can't tell whether "done" is true or the work is good.
 - **Staff that rest for over a day go to sleep on their own.** Each resting staff member was holding about 0.2 GB of memory. The conversation stays, and it reopens when you give it work. Staff with an open decision, an unsent draft or background work stay awake. You can change the time or turn this off in Settings.
+- **Claude staff use fewer tokens.** When one command prints more than 16,000 characters, only the beginning goes into the conversation and the full output stays in a file. Built-in skills that are hardly ever used are listed by name only and still work when called. Claude settings you chose yourself, and your own skills with the same names, are left alone.
+- **With the secretary on, every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions, and the sender is told it was refused. Sessions you start yourself are not affected.
+- **The checkup now warns people who edit the lead's rules.** In projects with the secretary on, additions to the lead's rules don't reach the PM, so it asks you to add them to `pm.extra.md` too. `iamceo roles export` also writes the PM and secretary rules.
+- **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message, and picks up a message sent right after its answer faster too.
+- **Handing the assistant two things in one message no longer drops one.** It could answer "passed both on" when the second never reached the PM.
+- **The AI accounts screen opens right away.** It shows the last known state first and updates when the check is done. This needs the new version of the app.
+- **Old waiting notices no longer arrive as if they were new.** Reminders for finished to-dos, repeats of the same notice and progress reports older than a week are withdrawn instead of delivered. Answers you wrote when finishing a to-do are still delivered, marked as old. The activity log says what was withdrawn.
+- **When a worktree can't be created, you see why.** One line from git is shown, for example when Git LFS is missing, a hook fails or a branch name is already taken.
+- **The server uses less CPU when many team members are idle.**
+- **Artifact pictures can be kept once, in files, so the data shrinks.** `iamceo files pictures move` moves the pictures that were stored again with every version. It never happens on its own and artifacts look the same. Before going back to 0.3.4 or older, run `iamceo files pictures put-back` first.
+- **Daily backups take almost no extra space.** The conversation data is no longer written out in full each time; only what changed takes up room. Once a week a full separate copy is still made.
+- **One missing artifact picture no longer stops backups.** If an earlier backup still has the picture, it is restored. If not, everything else is backed up and `iamceo doctor` tells you which artifacts are missing a picture.
+- **Old work folders are collected into one question.** Folders the staff made while testing and building that haven't changed for 14 days are listed on a decision card, and go to the Trash if you choose so. Folders with app archives or uncommitted or unpushed work are left out, and subagent records older than 30 days are a separate choice. A folder that is used again after you choose is not moved.
+- **When storage runs low, you see what is using it.** The notice names the five largest folders and their sizes.
 
 ### 0.3.4 — 2026-12-23
 

@@ -100,6 +100,13 @@ describe("틱 단계별 계측 (D4-5)", () => {
     const orch = new Orchestrator({ config, store, runners: new Map(), notifier: () => {} });
     const names: string[] = [];
     orch.measureTickSteps((name, work) => { names.push(name); return work(); });
+    // 0.3.5: 전달 처리와 실행기 사건도 이름이 남는다(팀장 ID 없이).
+    const work: string[] = [];
+    orch.measureWork((name, run) => { work.push(name); return run(); }, () => {});
+    const worker = store.listMembers(project.id).find(member => member.kind === "worker")!, before = orch.pumpRuns;
+    await orch.pump(worker.id);
+    expect(work).toEqual(["pump"]);
+    expect(orch.pumpRuns).toBe(before + 1);
     (Reflect.get(orch, "onTick") as () => void).call(orch);
     await orch.shutdown();
     expect(names).toEqual(expect.arrayContaining(["tick:api_recovery", "tick:delayed_notice", "tick:stalls", "tick:members", "tick:compact", "tick:in_flight", "tick:config", "tick:pump", "tick:board"]));

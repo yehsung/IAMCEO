@@ -195,6 +195,16 @@ export function hasPassingCheckRun(runsJson: string): boolean {
     ["release", "ci"].includes((run as { workflowName?: unknown }).workflowName as string) && (run as { conclusion?: unknown }).conclusion === "success");
 }
 
+/**
+ * What the commit's runs prove. "ci" = the ci workflow passed (server, relay, native and app builds). "release" = only the release
+ * workflow passed; it runs the server tests and the decoder check, not the native tests, relay tests or app builds. null = neither.
+ */
+export function passingChecks(runsJson: string): "ci" | "release" | null {
+  if (!hasPassingCheckRun(runsJson)) return null;
+  const runs = JSON.parse(runsJson) as { workflowName?: unknown; conclusion?: unknown }[];
+  return runs.some(run => run?.workflowName === "ci" && run.conclusion === "success") ? "ci" : "release";
+}
+
 /** codesign -d --verbose=4 output; signed time alone is not a secure timestamp. */
 export function hasNotarizationSignature(details: string): boolean {
   return /Authority=Developer ID Application:/.test(details) && /flags=.*\bruntime\b/.test(details) &&
@@ -353,7 +363,11 @@ export async function releaseMac(options: ReleaseOptions): Promise<void> {
       const checks = ["gh", "run", "list", "--repo", "yehsung/IAMCEO", "--commit", commit, "--json", "workflowName,conclusion", "--limit", "50"];
       if (options.allowUntested) console.log(`WARNING: --allow-untested: uploading ${tag} without a successful CI run of ${commit}.`);
       else if (dry) { run(checks, root); console.log("[dry-run] Require a successful release or ci workflow run of this commit; abort otherwise"); }
-      else if (!hasPassingCheckRun(read(checks))) throw new Error(`No successful CI run (release or ci workflow) of ${commit}. Fix or re-run the checks first; --allow-untested overrides and is logged`);
+      else {
+        const passed = passingChecks(read(checks));
+        if (!passed) throw new Error(`No successful CI run (release or ci workflow) of ${commit}. Fix or re-run the checks first (push main, wait for ci, then tag: docs/releasing.md); --allow-untested overrides and is logged`);
+        if (passed === "release") console.log(`WARNING: the ci workflow has not passed for ${commit}; only the release workflow has. Native tests, relay tests and app builds of this commit are not confirmed by CI.`);
+      }
     }
     if (!dry) mkdirSync(source);
     run(["git", "archive", "--format=tar", "--output", join(work, "source.tar"), commit], root);

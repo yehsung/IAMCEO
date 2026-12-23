@@ -38,6 +38,7 @@ SwiftUI macOS / iOS ── REST sync + WS v2 ─┐
 | `server/push/` | APNs 알림 대기열·기기 설정·완료 보고 묶음·발신 |
 | `server/home-owner.ts`, `server/backup.ts`, `server/restore.ts` | 데이터 홈 잠금, 검증된 백업과 별도 홈 복원 |
 | `server/storage-maintenance.ts`, `server/log-writer.ts` | 참조를 보존하는 저장소 정리, 안쪽 기록의 보존 기한(보낸 글 사본 30일, 끝난 실행 기록·영수증 90일), 크기 제한 로그 회전 |
+| `server/work-folders.ts`, `server/folder-scan.ts` | 팀장 작업 폴더·큰 폴더 재기(하루 한 번, 작업 스레드)와 대표 승인 뒤 휴지통으로 옮기기 |
 | `server/doctor.ts`, `server/diagnose.ts` | 실행 환경 점검표(`GET /api/doctor`, `iamceo doctor`), 진단 파일(`POST /api/diagnose`·`iamceo diagnose`, 이 Mac에서만) |
 | `server/lifecycle/` | `iamceo upgrade`·`rollback`(DB 사본 예행, 직전 판 기록, 기동 실패 시 되돌리기)·`uninstall`, 보관 프로젝트 삭제와 프로젝트 내보내기 |
 | `server/app-version.ts`, `server/cli-version.ts` | 앱 버전 머리글과 실제로 어긋날 때만의 호환 안내, Claude·Codex 버전 기록과 견본 확인 |
@@ -141,9 +142,10 @@ APNs 발신 대기열은 CLI 입력 대기열과 별개다. 새 기기는 알림
 | `iamceo.db` | WAL SQLite의 프로젝트·멤버·결재·할 일·업무·대화·파일·전달·설정과 실행 기록 |
 | `iamceo.db.pre-v*.bak` | 마이그레이션 전 DB 백업, 권한 0600. DB 를 열 때마다 최근 3개(하루 안의 것은 모두)만 남긴다 |
 | `uploads/`, `inbox/<member>/` | 첨부 원본과 멤버에게 전달할 파일 |
+| `artifact-media/<앞 두 글자>/<sha256>` | `iamceo files pictures` 로 자료 html 에서 빼낸 그림(내용 해시 이름, 0600). 옮긴 자료가 없으면 폴더도 없다. 이 폴더를 지우면 그 자료를 열 수 없다. 백업에 함께 든다 |
 | `roles/`, `run/`, `logs/` | 역할 템플릿, 호출별 규칙·MCP 설정·core 소켓, 서비스 로그 |
 | `core-state/`, `core-config/` | IAMCEO 전용 core 상태·설정 |
-| `backups/` | 정기 백업(일별 7개·주별 4개, APFS 면 첨부는 clone). 배포·설치 직전 사본(`pre-*`·`app-pre-*`)은 종류마다 최근 3개 |
+| `backups/` | 정기 백업(일별 7개·주별 4개, APFS 면 첨부와 DB 는 clone, 온전한 DB 사본은 이레에 한 번). 배포·설치 직전 사본(`pre-*`·`app-pre-*`)은 종류마다 최근 3개 |
 | `diagnostics/` | 진단 파일 폴더와 zip, 최근 5개 |
 | `cli-versions.json` | 서버가 읽은 Claude·Codex 버전과 처음 본 시각(비밀 없음) |
 | `run/events/` | Claude 훅 사건 기록(`<팀장>.jsonl`, 1MiB 넘으면 `.1` 로 한 번 돌림, 30일 안 쓰면 지움)과 비교 숫자 `compare.json`. 글 본문 없음. 판정에는 아직 쓰지 않음(spec '추가 계약 3차') |

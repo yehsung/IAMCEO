@@ -440,7 +440,7 @@ private struct ThemeTracking: ViewModifier {
 }
 
 extension View {
-    func themeRoot() -> some View { modifier(ThemeRoot()) }
+    func themeRoot() -> some View { modifier(ThemeRoot()).tracksWindowVisibility() }
 }
 
 /// The terminal surface's colours, the same in every theme. What a CLI prints (Claude Code, Codex and Antigravity colour

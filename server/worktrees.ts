@@ -15,7 +15,9 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { normalizeHome } from "./home-owner.ts";
 import { githubEnvironment } from "./github.ts";
 import { ApiError, type Store } from "./store.ts";
+import { redactSecrets } from "./secret-mask.ts";
 import { DISK_RECOVERED_BYTES } from "./system-watch.ts";
+import { cleanText } from "./text.ts";
 import type { Project, WorktreeFingerprint, WorktreeForeign, WorktreeRecord, WorktreeState } from "../shared/types.ts";
 import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 
@@ -183,6 +185,21 @@ export interface WorktreeGitDeps {
   gitPath?: string | null;
   now?: () => number;
   log?: (line: string) => void;
+}
+
+/**
+ * 0.3.5: 실패한 git 명령의 까닭 한 줄(대표·PM 에게 보이는 글). 마지막 fatal·error 줄, 없으면(훅의 글 등) 마지막 줄이다.
+ * 절대 경로는 마지막 이름만 남기고, 비밀 값으로 보이는 글은 가리고, 길면 자른다. 전체 글은 서버 기록에만 있다(WorktreeGit.note).
+ */
+export function gitFailureLine(result: GitResult): string {
+  if (result.timedOut) return "git: timed out";
+  const lines = cleanText(result.stderr.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "")).split("\n").map(line => line.trim())
+    .filter(line => line && !/^(?:Preparing worktree|Updating files:|HEAD is now at|hint:)/.test(line));
+  const line = lines.findLast(item => /^(?:fatal|error):/i.test(item)) ?? lines.at(-1);
+  if (!line) return `git: exit code ${result.code}`;
+  const plain = redactSecrets(line).replace(/(^|[\s'"(=:])((?:~|\/)[^\s'"():]*\/)([^\s'"():\/]+)/g, "$1…/$3");
+  const chars = Array.from(plain);
+  return `git: ${chars.length > 200 ? `${chars.slice(0, 200).join("")}…` : plain}`;
 }
 
 /** git 실행기(판 확인 캐시 포함). 시험은 spawn 을 바꿔 느린 명령을 흉내 낸다. */

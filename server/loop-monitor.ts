@@ -40,15 +40,28 @@ export class LoopMonitor {
     return this.capture(name, work, true);
   }
 
+  /**
+   * Names the synchronous stretch that starts here and ends when the running callback yields. Call it right after an
+   * `await`: run() only times the part of an async function before its first await. The microtask runs as soon as the
+   * current stretch gives way, so the callback itself needs no wrapping.
+   */
+  segment(name: string): void {
+    if (this.stopped) return;
+    const started = this.now();
+    queueMicrotask(() => this.finish(name, started, true));
+  }
+
   private capture<T>(name: string, work: () => T, reportSlow: boolean): T {
     const started = this.now();
     try { return work(); }
-    finally {
-      const durationMs = this.now() - started;
-      // A fast request immediately before an OS/GC pause is not evidence that it blocked the loop.
-      if (durationMs > this.intervalMs && (!this.longest || durationMs > this.longest.durationMs)) this.longest = { name, durationMs };
-      if (reportSlow && durationMs > this.thresholdMs) this.report(`slow ${name}`, durationMs);
-    }
+    finally { this.finish(name, started, reportSlow); }
+  }
+
+  private finish(name: string, started: number, reportSlow: boolean): void {
+    const durationMs = this.now() - started;
+    // A fast request immediately before an OS/GC pause is not evidence that it blocked the loop.
+    if (durationMs > this.intervalMs && (!this.longest || durationMs > this.longest.durationMs)) this.longest = { name, durationMs };
+    if (reportSlow && durationMs > this.thresholdMs) this.report(`slow ${name}`, durationMs);
   }
 
   async runAsync<T>(name: string, work: () => Promise<T>): Promise<T> {

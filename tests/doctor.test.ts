@@ -163,6 +163,7 @@ describe("점검 판정", () => {
     expect(backup({ failing: true, failures: 3, cause: "ENOSPC" })).toMatchObject({ state: "fail", detail: "정기 백업이 3번 이어서 실패했습니다 (ENOSPC)" });
     expect(backup({ lastSuccessAt: new Date(NOW.getTime() - 72 * HOUR).toISOString() })).toMatchObject({ state: "warn", detail: "마지막 백업이 3일 전입니다" });
     expect(backup({ lastSuccessAt: null, homeAgeMs: HOUR }).state).toBe("unknown");
+    expect(backup({ missingPictures: { count: 2, files: ["f_a", "f_b"] } })).toMatchObject({ state: "warn", detail: expect.stringContaining("열리지 않는 자료: f_a, f_b"), fix: expect.stringContaining("--allow-missing") });
     expect(backup({ lastSuccessAt: null, homeAgeMs: 30 * 24 * HOUR }).state).toBe("warn");
     expect(backup({}).detail).toBe("마지막 백업 3시간 전");
     expect(byId(healthy({ backup: null })).backup!.state).toBe("unknown");

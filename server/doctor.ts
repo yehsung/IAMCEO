@@ -64,6 +64,8 @@ export interface BackupFacts {
   failing: boolean;
   failures: number;
   cause: string | null;
+  /** 0.3.5: 마지막 백업에 담지 못한 자료 그림과 그것을 쓰는 자료 id. 백업에도 없어 되살릴 수 없는 것이다. */
+  missingPictures?: { count: number; files: string[] };
   intervalMs: number;
   /** 데이터베이스가 생긴 지 얼마나 됐나(ms). 막 설치한 곳에 백업이 아직 없는 것은 문제가 아니다. */
   homeAgeMs: number | null;
@@ -92,6 +94,8 @@ export interface DoctorFacts {
   disk: DiskFacts | null;
   /** E10: 이 Mac 에서 고쳐 둔 역할 지침(~/.iamceo/roles). 고친 것이 없거나 모르면 비거나 없다. 있을 때만 `roles` 항목이 붙는다. */
   roles?: RoleCustomization[] | null;
+  /** 0.3.5: 비서 모드를 켠 프로젝트가 있다. 그 프로젝트의 총괄은 PM 이라 conductor 지침 파일 대신 pm 것을 읽는다(rolesCheck). 모르면 없다(알리지 않는다). */
+  secretaryModeInUse?: boolean;
   /** 0.2.13: 개발 도구(server/devtools.ts). 서버 안에서만 모은다. 없으면 `devtools` 항목이 없다. */
   devtools?: DevtoolsFacts | null;
   /** 0.3.0(W13): 팀장별 작업본(server/flows/worktree.ts doctorFacts). 작업본을 쓰는 프로젝트가 없으면 없다(항목도 없다). */
@@ -345,6 +349,13 @@ function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   }
   const age = f.now.getTime() - Date.parse(b.lastSuccessAt);
   if (age > 2 * b.intervalMs) return check("backup", "warn", title, t(lang, `마지막 백업이 ${ago(age, lang)}입니다`, `Last backup ${ago(age, lang)}`), keepOn);
+  if (b.missingPictures) {
+    const { count, files } = b.missingPictures, ids = `${files.slice(0, 3).join(", ")}${files.length > 3 ? " …" : ""}`;
+    return check("backup", "warn", title,
+      t(lang, `마지막 백업 ${ago(age, lang)} · 자료 그림 ${count}개가 없어 빼고 백업했습니다. 열리지 않는 자료: ${ids}`, `Last backup ${ago(age, lang)} · ${count} artifact picture(s) are missing and were left out. Artifacts that cannot be opened: ${ids}`),
+      t(lang, "휴지통이나 다른 백업에 데이터 폴더의 artifact-media 폴더가 있으면 제자리에 돌려놓으세요. 어디에도 없으면 iamceo files pictures put-back --allow-missing 을 실행하세요. 파일로 옮긴 그림을 모두 데이터베이스로 되돌리면서 없는 그림만 비워, 자료가 다시 열립니다.",
+        "If the Trash or another backup has the data folder's artifact-media folder, put it back. If not, run iamceo files pictures put-back --allow-missing: it moves all pictures back into the database and leaves only the lost ones blank, so the artifacts open again."));
+  }
   return check("backup", "ok", title, t(lang, `마지막 백업 ${ago(age, lang)}`, `Last backup ${ago(age, lang)}`));
 }
 
@@ -363,8 +374,11 @@ function diskCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
  * E10: 고쳐 둔 역할 지침. 고친 것이 있을 때만 붙는다(고정 목록 밖의 `roles`). 통째 교체 파일에 기준판 표지가 없거나 옛것이면,
  * 또는 승인 규칙이 빠졌으면, 또는 덧붙임 파일을 읽지 못하면 확인 필요. 읽을 수 있는 덧붙임(<kind>.extra.md)은 기본 규칙 개선을 그대로 받으므로 정상이다.
  */
-function rolesCheck(roles: RoleCustomization[], lang: DoctorLang): DoctorCheck {
-  const name = (kind: RoleCustomization["kind"]) => kind === "conductor" ? t(lang, "총괄", "lead") : kind === "worker" ? t(lang, "팀장", "staff") : t(lang, "본사 AI", "HQ agent");
+function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeInUse = false): DoctorCheck {
+  const names: Record<RoleCustomization["kind"], string> = {
+    conductor: t(lang, "총괄", "lead"), worker: t(lang, "팀장", "staff"), root: t(lang, "본사 AI", "HQ agent"), pm: "PM", secretary: t(lang, "비서", "secretary"),
+  };
+  const name = (kind: RoleCustomization["kind"]) => names[kind];
   const base: Record<string, string> = {
     current: "",
     stale: t(lang, "이전 기본 지침 기준", "based on older defaults"),
@@ -403,6 +417,13 @@ function rolesCheck(roles: RoleCustomization[], lang: DoctorLang): DoctorCheck {
     const files = unreadable.join(", ");
     fixes.push(t(lang, `${files} 를 읽을 수 없어 넣지 않았습니다(폴더이거나 읽기 권한이 없음). 글 파일로 고치거나 지우세요.`,
       `${files} could not be read, so it was left out (it is a folder or not readable). Make it a plain text file or delete it.`));
+  }
+  // 0.3.5: 비서 모드를 켜면 총괄이 PM 이 되어, 총괄 지침에 더하거나 고친 글이 그 프로젝트에서 말없이 빠진다. pm 쪽에 무엇이든 두었으면 아는 것으로 본다.
+  const lead = roles.find(role => role.kind === "conductor");
+  if (secretaryModeInUse && lead && !roles.some(role => role.kind === "pm")) {
+    const files = [...(lead.replacement ? ["conductor.md"] : []), ...(lead.extra ? ["conductor.extra.md"] : [])].join(", ");
+    fixes.push(t(lang, `비서 모드를 켠 프로젝트에는 총괄 지침에 고쳐 둔 글(${files})이 들어가지 않습니다. 그 프로젝트의 총괄은 PM으로 일하며 pm.extra.md를 읽습니다. 그대로 지킬 규칙은 pm.extra.md 에도 적으세요.`,
+      `Projects with the secretary on don't use your edits to the lead's rules (${files}). The lead works as the PM there and reads pm.extra.md. Copy the rules you still want into pm.extra.md.`));
   }
   const fix = fixes.length ? fixes.join(" ") : undefined;
   return { id: DOCTOR_ROLES_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "고쳐 쓴 역할 지침", "Edited role rules"), detail: parts.join(" · "), ...(fix ? { fix } : {}) };
@@ -484,7 +505,7 @@ export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): Docto
   const devtools = facts.devtools ? devtoolsCheck(facts.devtools, lang) : null;
   if (devtools) checks.push(devtools);
   if (facts.worktrees?.projects.length) checks.push(worktreesCheck(facts.worktrees, lang));
-  return facts.roles?.length ? [...checks, rolesCheck(facts.roles, lang)] : checks;
+  return facts.roles?.length ? [...checks, rolesCheck(facts.roles, lang, facts.secretaryModeInUse)] : checks;
 }
 
 /**
@@ -688,7 +709,7 @@ export function defaultDoctorProbes(): DoctorProbes {
 }
 
 type DoctorConfig = Pick<Config, "home" | "dbPath" | "claudeBin" | "codexBin" | "geminiBin" | "claudeHome" | "codexHome" | "coreBin"> & { hostsAuto?: boolean };
-type BackupStatusLike = { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null };
+type BackupStatusLike = { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; missingPictures?: { count: number; files: string[] } };
 
 /** 서버 안에서 모은다(GET /api/doctor). 실행 엔진·Tailscale 꺼짐·백업 상태는 서버가 이미 아는 값을 쓴다. */
 export interface ServerDoctorInput {
@@ -763,10 +784,12 @@ export async function serverDoctorFacts(input: ServerDoctorInput): Promise<Docto
     service,
     backup: {
       lastSuccessAt, failing: backupStatus?.failing ?? false, failures: backupStatus?.failures ?? 0, cause: backupStatus?.cause ?? null,
+      ...(backupStatus?.missingPictures ? { missingPictures: backupStatus.missingPictures } : {}),
       intervalMs: input.backupIntervalMs ?? 86_400_000, homeAgeMs: homeAgeMs(config.dbPath, now),
     },
     disk: probes.disk(config.home),
     roles: readRoles(config.home),
+    secretaryModeInUse: readSecretaryModeInUse(config.dbPath),
     devtools: input.devtools ?? null,
   };
 }
@@ -828,6 +851,7 @@ export async function localDoctorFacts(input: LocalDoctorInput): Promise<DoctorF
     } : null,
     disk: probes.disk(existsSync(input.home) ? input.home : homedir()),
     roles: existsSync(input.home) ? readRoles(input.home) : null,
+    ...(config ? { secretaryModeInUse: readSecretaryModeInUse(config.dbPath) } : {}),
   };
 }
 
@@ -848,6 +872,15 @@ function readTailnetSeen(dbPath: string): boolean {
 
 function readCodexInUse(dbPath: string): boolean | null {
   return readDb<boolean | null>(dbPath, db => !!db.query("SELECT 1 FROM members m JOIN projects p ON p.id = m.project_id WHERE m.cli = 'codex' AND p.archived = 0 LIMIT 1").get(), null);
+}
+
+/** 비서 모드를 켠(보관하지 않은) 프로젝트가 하나라도 있는가. settings 의 secretaryMode 는 프로젝트 id → 설정이다(store.ts). */
+function readSecretaryModeInUse(dbPath: string): boolean {
+  return readDb(dbPath, db => {
+    const saved = db.query<{ value: string }, []>("SELECT value FROM settings WHERE key = 'secretaryMode'").get();
+    const map = saved ? JSON.parse(saved.value) as Record<string, { enabled?: unknown }> : {};
+    return db.query<{ id: string }, []>("SELECT id FROM projects WHERE archived = 0").all().some(row => map[row.id]?.enabled === true);
+  }, false);
 }
 
 /** 상태줄 기록을 읽어 볼 Gemini 팀장 수의 위. */

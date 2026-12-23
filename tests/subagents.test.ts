@@ -3,7 +3,7 @@
 // 상태(status)는 바꾸지 않는다: 턴을 끝낸 팀장은 서브에이전트가 돌아도 '쉬는 중'(입력을 받음)이고, 앱이 subagentState 로 '서브에이전트 일하는 중'을 보인다.
 // 기록 견본은 이 Mac 의 실제 기록(Claude Code 2.1.3xx 주 대화·워크플로 journal, Codex rollout)의 줄 종류·키·순서를 흉내 낸 가짜 글이다.
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, appendFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type ClaudeSubagentResult, type CodexSubagentState } from "../server/runner/subagents.ts";
@@ -91,6 +91,30 @@ describe("Claude 기록: 지금 돌고 있는 서브에이전트 수", () => {
     expect(t.read()).toMatchObject({ quality: "exact", count: 1 });
     t.append(enqueue(t.s, "a2fake", "completed", "Agent \"가짜 조사\" finished"), dequeue(t.s), notified(t.s, "a2fake", "completed", "Agent \"가짜 조사\" finished"), answer(t.s), stopSummary(t.s), turnDuration(t.s));
     expect(t.read()).toMatchObject({ quality: "exact", count: 0 });
+  });
+
+  test("0.3.5: 끝까지 읽은 기록이 그대로면 파일을 다시 열지 않고 앞 값을 낸다. 한 줄이라도 늘거나 워크플로가 돌면 다시 읽는다", () => {
+    const t = session();
+    t.append(prompt(t.s), call(t.s, "toolu_a1", "Agent"), agentLaunched(t.s, "toolu_a1", "a1fake"), answer(t.s), stopSummary(t.s), turnDuration(t.s, { agents: 1 }));
+    expect(t.read()).toMatchObject({ quality: "exact", count: 1 });
+    // 읽기 권한을 빼도(크기·고친 때는 그대로) 값이 나온다: 파일을 열지 않았다.
+    chmodSync(t.path, 0o000);
+    try { expect(t.read()).toMatchObject({ quality: "exact", count: 1, code: "turn_end", detail: { agents: 1, workflows: 0 } }); }
+    finally { chmodSync(t.path, 0o600); }
+    // 덜 쓴 줄까지 읽은 때도 그대로면 앞 값이고, 그 줄이 마저 쓰이면 반영한다.
+    const ending = JSON.stringify(enqueue(t.s, "a1fake", "completed", "Agent \"가짜 조사\" finished"));
+    appendFileSync(t.path, ending.slice(0, 40));
+    expect(t.read()).toMatchObject({ count: 1 });
+    expect(t.read()).toMatchObject({ count: 1 });
+    appendFileSync(t.path, `${ending.slice(40)}\n`);
+    expect(t.read()).toMatchObject({ quality: "estimated", count: 0 });
+    // 워크플로가 도는 동안은 주 대화 기록이 그대로여도 실행 기록을 다시 읽는다.
+    t.append(prompt(t.s), call(t.s, "toolu_w1", "Workflow"), workflowLaunched(t.s, "toolu_w1", "wfake1", "wf_fake-009"));
+    t.journal("wf_fake-009", started("aw1"));
+    t.append(answer(t.s), stopSummary(t.s), turnDuration(t.s, { workflows: 1 }));
+    expect(t.read()).toMatchObject({ count: 1, code: "workflow_journal" });
+    t.journal("wf_fake-009", started("aw2"), started("aw3"));
+    expect(t.read()).toMatchObject({ count: 3, code: "workflow_journal" });
   });
 
   test("중간 알림('자기 뒤 작업을 기다림')은 끝으로 세지 않는다. 같은 끝 알림은 한 번만 센다. 셸·Monitor 알림은 서브에이전트가 아니다", () => {

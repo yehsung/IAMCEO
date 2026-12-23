@@ -5,7 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pkg from "../package.json";
-import { hasPassingCheckRun, parseReleaseOptions } from "../scripts/release-mac.ts";
+import { hasPassingCheckRun, parseReleaseOptions, passingChecks } from "../scripts/release-mac.ts";
 
 const root = resolve(import.meta.dir, "..");
 const cleanups: (() => void)[] = [];
@@ -20,11 +20,13 @@ function fixture(tests: string[] = []) {
   });
   const repo = join(dir, "repo"), bin = join(dir, "bin"), scratch = join(dir, "tmp"), summary = join(dir, "summary.md");
   for (const path of [join(repo, "scripts"), join(repo, "tests"), bin, scratch]) mkdirSync(path, { recursive: true });
-  copyFileSync(join(root, "scripts/check.sh"), join(repo, "scripts/check.sh"));
+  for (const name of ["check.sh", "run-test-files.ts"]) copyFileSync(join(root, "scripts", name), join(repo, "scripts", name));
   for (const name of tests) writeFileSync(join(repo, "tests", name), "");
   const script = (name: string, body: string) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o700); };
+  // 파일마다 돌리는 스크립트(run-test-files.ts)만 진짜 bun 으로 돌고, 그것이 부르는 bun test 는 가짜다. 부른 차례를 보려고 하나씩 돌린다.
   // 마지막 인자(파일 이름)에 따라 결과를 정한다: broken 은 늘 실패, flaky 는 처음만 실패, locked 는 읽기 전용 폴더를 남긴다.
-  script("bun", `printf '%s\\n' "$*" >> "$FIXTURE/calls.log"
+  script("bun", `if [ "$1" = scripts/run-test-files.ts ]; then exec "${process.execPath}" "$@"; fi
+printf '%s\\n' "$*" >> "$FIXTURE/calls.log"
 for arg in "$@"; do file=$arg; done
 case "$file" in
   *broken*) exit 1 ;;
@@ -35,7 +37,7 @@ exit 0`);
   script("swift", `printf 'swift %s\\n' "$1" >> "$FIXTURE/calls.log"
 if [ "$1" = test ]; then cat "$FIXTURE/swift-test.out"; exit "$(cat "$FIXTURE/swift-test.code")"; fi
 exit 0`);
-  const env = { PATH: `${bin}:${process.env.PATH}`, TMPDIR: scratch, HOME: dir, FIXTURE: dir, GITHUB_STEP_SUMMARY: summary };
+  const env = { PATH: `${bin}:${process.env.PATH}`, TMPDIR: scratch, HOME: dir, FIXTURE: dir, GITHUB_STEP_SUMMARY: summary, IAMCEO_TEST_JOBS: "1" };
   const check = (args: string[], extra: Record<string, string> = {}) => {
     const result = Bun.spawnSync(["/bin/bash", join(repo, "scripts/check.sh"), ...args], { env: { ...env, ...extra }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     return { code: result.exitCode, output: result.stdout.toString() + result.stderr.toString() };
@@ -196,6 +198,43 @@ test("release: CI 판정은 release·ci 워크플로의 성공만 통과로 본�
   expect(parseReleaseOptions(["--upload", "--skip-tests", "--allow-untested"])).toMatchObject({ upload: true, skipTests: true, allowUntested: true });
 });
 
+test("release: 무엇이 통과했는지 가린다. release 만 통과했으면 앱 시험·앱 빌드는 확인되지 않은 것이다", () => {
+  const run = (workflowName: string, conclusion: string) => ({ workflowName, conclusion });
+  expect(passingChecks(JSON.stringify([run("release", "success"), run("ci", "success")]))).toBe("ci");
+  expect(passingChecks(JSON.stringify([run("release", "success"), run("ci", "failure")]))).toBe("release");
+  expect(passingChecks(JSON.stringify([run("release", "success")]))).toBe("release");
+  expect(passingChecks(JSON.stringify([run("ci", "cancelled")]))).toBeNull();
+  expect(passingChecks("")).toBeNull();
+});
+
+test("check.sh swift: 빌드 폴더를 이 체크아웃의 .tmp/check 에 두고 다시 쓴다. IAMCEO_CHECK_CLEAN=1 이면 임시 폴더에서 새로 빌드한다", () => {
+  const f = fixture();
+  writeFileSync(join(f.dir, "swift-test.out"), "Test Case '-[IAMCEOTests.StoreTests testOne]' passed (0.001 seconds).\n");
+  writeFileSync(join(f.dir, "swift-test.code"), "0");
+  // 컴파일러에 넘어가는 경로가 하나라도 실행마다 바뀌면 처음부터 다시 빌드한다. 모듈 캐시 둘도 함께 본다.
+  f.script("swift", `printf '%s | %s | %s\\n' "$*" "$CLANG_MODULE_CACHE_PATH" "$SWIFTPM_MODULECACHE_OVERRIDE" >> "$FIXTURE/calls.log"
+if [ "$1" = test ]; then cat "$FIXTURE/swift-test.out"; fi`);
+  const calls = (extra: Record<string, string> = {}) => {
+    writeFileSync(join(f.dir, "calls.log"), "");
+    const result = f.check(["swift"], extra);
+    expect(result.code, result.output).toBe(0);
+    return f.calls();
+  };
+  const first = calls(), kept = join(f.dir, "repo/.tmp/check/swift");
+  expect(calls()).toEqual(first);
+  for (const call of first) {
+    expect(call).toContain(`--scratch-path ${kept}/build`);
+    expect(call).not.toContain(f.scratch);
+  }
+  expect(first[0]).toContain(`| ${kept}/clang | ${kept}/swift-module`);
+  const clean = calls({ IAMCEO_CHECK_CLEAN: "1" });
+  for (const call of clean) { expect(call).toContain(f.scratch); expect(call).not.toContain(kept); }
+  expect(calls({ IAMCEO_CHECK_CLEAN: "1" })).not.toEqual(clean);
+  expect(readdirSync(f.scratch)).toEqual([]);
+  // git 이 무시하는 자리다.
+  expect(readFileSync(join(root, ".gitignore"), "utf8").split("\n")).toContain("/.tmp/");
+});
+
 function releaseFixture() {
   const f = fixture();
   const sha = "0".repeat(39) + "1";
@@ -266,4 +305,74 @@ test.skipIf(process.platform !== "darwin" || process.arch !== "arm64")("release:
   expect(forced.output).not.toContain("No successful CI run");
   expect(f.calls().filter(call => call === "gh run list")).toHaveLength(before);
   expect(f.calls().filter(call => call === "git archive")).toHaveLength(2);
+});
+
+test.skipIf(process.platform !== "darwin" || process.arch !== "arm64")("release: ci 는 통과하지 않고 release 만 통과한 커밋은 경고하고 올린다", () => {
+  const f = releaseFixture();
+  const only = f.release(["--upload"], [{ workflowName: "release", conclusion: "success" }, { workflowName: "ci", conclusion: "failure" }]);
+  expect(only.output).toContain("WARNING: the ci workflow has not passed");
+  expect(f.calls()).toContain("git archive");
+  const both = f.release(["--upload"], [{ workflowName: "release", conclusion: "success" }, { workflowName: "ci", conclusion: "success" }]);
+  expect(both.output).not.toContain("WARNING");
+});
+
+// ---- release.yml: 같은 커밋에서 ci 가 통과했으면 다시 돌리지 않는다 ----
+
+const SHA = "a".repeat(40), REPO = "owner/repo";
+const ciRun = (patch: Record<string, unknown> = {}) => ({ head_sha: SHA, path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", event: "push", head_repository: { full_name: REPO }, ...patch });
+
+test("ci-passed: 같은 커밋·같은 저장소의 끝난 ci 성공만 true. 조금이라도 다르거나 못 읽으면 false 다", () => {
+  const f = fixture();
+  f.script("gh", `printf 'gh %s\\n' "$*" >> "$FIXTURE/calls.log"; cat "$FIXTURE/runs.json"; exit "$(cat "$FIXTURE/gh.code")"`);
+  const ask = (answer: string, args = [SHA, REPO], code = 0) => {
+    writeFileSync(join(f.dir, "runs.json"), answer); writeFileSync(join(f.dir, "gh.code"), String(code));
+    const result = Bun.spawnSync(["/bin/bash", join(root, "scripts/ci-passed.sh"), ...args], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    return [result.stdout.toString(), result.exitCode];
+  };
+  const runs = (...list: unknown[]) => JSON.stringify({ workflow_runs: list });
+  expect(ask(runs(ciRun()))).toEqual(["true\n", 0]);
+  expect(f.calls()[0]).toBe(`gh api repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${SHA}&per_page=50`);
+  expect(ask(runs(ciRun({ conclusion: "failure" }), ciRun({ event: "workflow_dispatch" })))).toEqual(["true\n", 0]);
+  const no = ["false\n", 1];
+  for (const patch of [{ conclusion: "failure" }, { conclusion: "cancelled" }, { status: "in_progress", conclusion: null }, { head_sha: "b".repeat(40) },
+    { event: "pull_request" }, { path: ".github/workflows/release.yml" }, { head_repository: { full_name: "fork/repo" } }, { head_repository: null }]) {
+    expect(ask(runs(ciRun(patch))), JSON.stringify(patch)).toEqual(no);
+  }
+  expect(ask(runs())).toEqual(no);
+  expect(ask("")).toEqual(no);
+  expect(ask("not json")).toEqual(no);
+  expect(ask(JSON.stringify({ message: "Not Found" }))).toEqual(no);
+  expect(ask(runs(ciRun()), [SHA, REPO], 1)).toEqual(no);
+  expect(ask(runs(ciRun()), ["v0.0.1", REPO])).toEqual(no);
+});
+
+test("release.yml: ci 가 통과한 커밋이면 호환 검사와 단위 시험만 건너뛰고, 모르면 돌린다. 호환 검사가 실패하면 초안을 만들지 않는다", () => {
+  type Step = { name?: string; if?: string; run?: string; id?: string; env?: Record<string, string> };
+  type Job = { needs?: string | string[]; if?: string; outputs?: Record<string, string>; permissions?: Record<string, string>; steps: Step[] };
+  const { jobs } = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/release.yml"), "utf8")) as { jobs: Record<string, Job> };
+  const { ci, compat, release } = jobs as { ci: Job; compat: Job; release: Job };
+  expect(ci.outputs).toEqual({ passed: "${{ steps.look.outputs.passed }}" });
+  expect(ci.permissions).toEqual({ contents: "read", actions: "read" });
+  expect(ci.steps.find(step => step.id === "look")!.run).toContain("bash scripts/ci-passed.sh");
+
+  // 조건식을 그대로 계산해 본다. 워크플로 식의 뜻은 자바스크립트와 같은 범위(==, !=, &&, ||, !)만 쓴다.
+  const holds = (expression: string, passed: string, compatResult: string, cancelled = false) =>
+    new Function("cancelled", "needs", `return ${expression.replace(/^\$\{\{|\}\}$/g, "")}`)(() => cancelled, { ci: { outputs: { passed } }, compat: { result: compatResult } }) as boolean;
+  expect(compat.needs).toBe("ci");
+  expect(holds(compat.if!, "true", "")).toBe(false);
+  // 찾는 작업이 실패하면 값이 비어 있다: 돌린다.
+  for (const passed of ["false", ""]) expect(holds(compat.if!, passed, "")).toBe(true);
+  expect(holds(compat.if!, "false", "", true)).toBe(false);
+
+  expect(release.needs).toEqual(["ci", "compat"]);
+  expect(holds(release.if!, "true", "skipped")).toBe(true);
+  expect(holds(release.if!, "false", "success")).toBe(true);
+  for (const [passed, result] of [["false", "failure"], ["true", "failure"], ["false", "skipped"], ["", "skipped"], ["false", "cancelled"]] as const) expect(holds(release.if!, passed, result)).toBe(false);
+  expect(holds(release.if!, "true", "skipped", true)).toBe(false);
+
+  const unit = release.steps.find(step => step.run?.includes("test:server"))!;
+  expect(holds(unit.if!, "true", "skipped")).toBe(false);
+  for (const passed of ["false", ""]) expect(holds(unit.if!, passed, "success")).toBe(true);
+  // 버전 대조·타입 검사·자산 만들기는 늘 한다.
+  expect(release.steps.filter(step => step.if).map(step => step.name)).toEqual([unit.name]);
 });

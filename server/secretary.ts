@@ -4,7 +4,7 @@
 import type { Member } from "../shared/types.ts";
 import { PM_LABEL, type ServerTextParam, type ServerTextRef } from "../shared/server-text.ts";
 import { formatSystem } from "./delivery-text.ts";
-import { secretaryModeWorkerText } from "./roles.ts";
+import { pmDirectText, secretaryModeWorkerText } from "./roles.ts";
 import type { Store } from "./store.ts";
 
 export { PM_LABEL };
@@ -181,4 +181,9 @@ export function secretaryModeWorkerNotice(enabled: boolean, conductor: string): 
   return enabled
     ? formatSystem(`이 프로젝트가 비서 모드로 바뀌었습니다. 지침에는 아직 없으니 지금부터 아래를 함께 따른다(세션이 다시 열리면 지침의 '비서 모드' 절에 들어 있다).\n${secretaryModeWorkerText(conductor)}`)
     : formatSystem(`이 프로젝트의 비서 모드가 꺼졌습니다. 대표는 다시 총괄(${conductor})에게 직접 말한다. 지침이나 앞 안내의 '비서 모드' 내용은 더 따르지 않는다(네 post 는 다시 대표 대화에 남는다). 입력 구분·승인·보고는 그대로다.`);
+}
+
+/** 0.3.5: 비서 모드가 이미 켜진 채 새 판으로 올라 PM 이 직접 글을 거절하기 시작했다. 떠 있던 팀장의 지침에는 그 줄이 없어 다음 봉투에 한 번 싣는다. */
+export function pmDirectNotice(conductor: string): string {
+  return formatSystem(`이 프로젝트의 PM(${conductor})은 이제 다른 세션이 직접 보낸 글을 받지 않습니다. 지침에는 아직 없으니 지금부터 아래를 따른다.\n${pmDirectText()}`);
 }

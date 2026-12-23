@@ -4,7 +4,7 @@
 // - CI: PR 트리거, 앱 빌드 작업, .bun-version.
 // 실제 공증·업로드·push·시뮬레이터는 쓰지 않는다. tap 은 임시 폴더의 bare 저장소, 시뮬레이터·xcodebuild 는 가짜 실행 파일이다.
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pkg from "../package.json";
@@ -313,6 +313,32 @@ test("check.sh ios: 꺼져 있는 가장 새 iOS 의 iPhone 을 고르고(이름
   expect(existsSync(f.lock)).toBe(false);
 });
 
+test("check.sh ios: 소스 복사본과 빌드 폴더를 .tmp/check 에 두고 다시 쓴다. 바뀌지 않은 파일의 시각은 그대로, 지운 파일은 사라진다. IAMCEO_CHECK_CLEAN=1 이면 임시 폴더다", () => {
+  const f = iosFixture(MANY), kept = join(f.dir, "repo/.tmp/check/ios");
+  const build = (extra: Record<string, string> = {}) => {
+    const before = f.calls().length, result = f.check(extra);
+    expect(result.code, result.output).toBe(0);
+    return f.calls().slice(before).find(call => call.startsWith("xcodebuild"))!;
+  };
+  writeFileSync(join(f.dir, "repo/native/Sources/old.swift"), "");
+  const first = build();
+  expect(first).toContain(`-project ${kept}/source/native/IAMCEO.xcodeproj`);
+  expect(first).toContain(`-derivedDataPath ${kept}/derived`);
+  const copy = (name: string) => join(kept, "source/native/Sources", name);
+  expect(statSync(copy("a.swift")).mtimeMs).toBeCloseTo(statSync(join(f.dir, "repo/native/Sources/a.swift")).mtimeMs, -4);
+  const untouched = statSync(copy("a.swift")).ino;
+  rmSync(join(f.dir, "repo/native/Sources/old.swift"));
+  writeFileSync(join(f.dir, "repo/native/Sources/new.swift"), "new");
+  expect(build()).toBe(first);
+  expect(statSync(copy("a.swift")).ino).toBe(untouched);
+  expect(readdirSync(join(kept, "source/native/Sources")).sort()).toEqual(["a.swift", "new.swift"]);
+  expect(existsSync(join(kept, "source/shared/artifact-kit.ts"))).toBe(true);
+  const clean = build({ IAMCEO_CHECK_CLEAN: "1" });
+  expect(clean).not.toContain(kept);
+  expect(clean).toContain(f.scratch);
+  expect(readdirSync(f.scratch)).toEqual([]);
+});
+
 test("check.sh ios: IAMCEO_IOS_SIMULATOR 로 고른 켜진 기기는 쓰기만 하고 끄지 않는다", () => {
   const f = iosFixture(MANY);
   const result = f.check({ IAMCEO_IOS_SIMULATOR: "BOOTED-27" });
@@ -451,7 +477,7 @@ test("project: iPhone 시험 타깃은 같은 시험 폴더를 쓰고, 시험을
   expect(Object.keys(project.schemes["IAMCEO-macOS"].build.targets)).toEqual(["IAMCEO-macOS"]);
   // 앱만 빌드하는 곳은 Tests 를 복사하지 않는다(그래서 시험 소스는 optional). iPhone 시험 단계는 복사한다.
   expect(text("scripts/build-native.ts")).not.toContain('"Tests"');
-  expect(text("scripts/check.sh")).toContain("cp -R native/Sources native/Configuration native/Resources native/Tests native/project.yml \"$CHECK_ROOT/ios/native/\"");
+  expect(text("scripts/check.sh")).toContain("rsync -a --delete native/Sources native/Configuration native/Resources native/Tests native/project.yml \"$native_dir/source/native/\"");
 });
 
 test("시험 파일: Mac 에만 있는 API 는 #if os(macOS) 안에서만 쓴다(iPhone 시험 타깃이 같은 폴더를 컴파일한다)", () => {

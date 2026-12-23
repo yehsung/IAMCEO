@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync, closeSync, constants, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { say } from "../cli-text.ts";
+import { cloneDatabase } from "../backup.ts";
 import type { Config } from "../config.ts";
 import { acquireHomeOwner, HomeOwnershipError, type HomeOwner } from "../home-owner.ts";
 import { LifecycleError } from "./launchd.ts";
@@ -81,12 +82,7 @@ function fsyncFile(path: string): void {
   try { fsyncSync(fd); } finally { closeSync(fd); }
 }
 
-/**
- * 원본은 읽기 전용으로만 연다. VACUUM INTO 가 반영된 WAL 까지 담은 독립 사본을 만들고, 사본을 무결성 검사한다.
- * 돌려주는 값은 사본의 스키마 판이다.
- */
-export function snapshotDatabase(source: string, target: string): number {
-  mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+function copyWholeDatabase(source: string, target: string): void {
   try {
     const db = new Database(source, { readonly: true });
     try { db.exec("PRAGMA busy_timeout = 5000"); db.query("VACUUM INTO ?").run(target); }
@@ -96,6 +92,15 @@ export function snapshotDatabase(source: string, target: string): number {
     if ((error as { code?: string }).code !== "SQLITE_CANTOPEN" || (statSync(`${source}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) throw error;
     copyFileSync(source, target, constants.COPYFILE_EXCL);
   }
+}
+
+/**
+ * 되돌리는 데 쓰는 DB 사본. APFS 볼륨이면 복제해(server/backup.ts cloneDatabase) 바로 끝나고 자리를 차지하지 않는다. 안 되면 예전처럼 원본을 읽기
+ * 전용으로 열어 VACUUM INTO 로 반영된 WAL 까지 담은 독립 사본을 만든다. 어느 쪽이든 사본을 무결성 검사한다. 돌려주는 값은 사본의 스키마 판이다.
+ */
+export function snapshotDatabase(source: string, target: string): number {
+  mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+  if (!cloneDatabase(source, target)) copyWholeDatabase(source, target);
   chmodSync(target, 0o600);
   const copy = new Database(target, { readonly: true });
   try {

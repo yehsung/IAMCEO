@@ -1,11 +1,12 @@
 import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { constants, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { backupFile, backupPath, checkBackupDatabase, readBackupJson, syncBackupDirectory, verifyBackup } from "./backup.ts";
 import type { BackupManifest } from "./backup.ts";
 import { openDb } from "./db.ts";
+import { PICTURE_DIR, pictureInventory, pictureName } from "./artifact-pictures.ts";
 import { generateAccessCode } from "./config.ts";
 import { revokeAllDeviceKeys } from "./devices.ts";
 import { acquireHomeOwner, normalizeHome } from "./home-owner.ts";
@@ -20,6 +21,8 @@ const stateSchema = z.object({
   mode: z.enum(["same-host", "clone"]), reconciliationRequired: z.literal(true), outboundEnabled: z.literal(false),
   serverId: z.string().nullable(),
   files: z.array(z.object({ path: z.string(), size: z.number().int().nonnegative().safe(), sha256: z.string().regex(/^[a-f0-9]{64}$/) })),
+  // 0.3.5: 백업할 때 이미 없던 자료 그림(manifest 의 missingArtifactPictures). 있을 때만 적는다.
+  missingArtifactPictures: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional(),
 }).strict();
 
 const reconciliationSchema = z.object({
@@ -239,6 +242,14 @@ export function restoreBackup(options: RestoreOptions): RestoreResult {
       const copied = backupFile(backupPath(snapshot.directory, join(snapshot.directory, entry.path)), join(stage, path));
       if (copied.size !== entry.size || copied.sha256 !== entry.sha256) throw new Error("Restore copy hash mismatch");
     }
+    // 0.3.5: 자료 그림(server/artifact-pictures.ts). 이름이 곧 내용 해시라 자리는 그대로다.
+    const pictures = (snapshot.manifest.artifactPictures ?? []).map((entry) => join(PICTURE_DIR, pictureName(entry.sha256)));
+    for (const [index, path] of pictures.entries()) {
+      const entry = snapshot.manifest.artifactPictures![index]!;
+      mkdirSync(dirname(join(stage, path)), { recursive: true, mode: 0o700 });
+      const copied = backupFile(backupPath(snapshot.directory, join(snapshot.directory, path)), join(stage, path));
+      if (copied.size !== entry.size || copied.sha256 !== entry.sha256) throw new Error("Restore copy hash mismatch");
+    }
     // Migrations are owned by db.ts and run only on this private, verified copy.
     const db = openDb(join(stage, "iamceo.db"));
     let serverId: string | null;
@@ -262,10 +273,11 @@ export function restoreBackup(options: RestoreOptions): RestoreResult {
     // 같은 Mac 복원(same-host)은 코드와 기기 열쇠를 그대로 둔다(그 Mac 의 기기가 다시 연결하지 않아도 된다).
     if (mode === "clone") config.accessCode = generateAccessCode();
     writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
-    const files = ["iamceo.db", ...snapshot.manifest.configs.map((entry) => entry.path), ...snapshot.manifest.attachments.map((entry) => join("uploads", entry.path.slice("attachments/".length)))];
+    const files = ["iamceo.db", ...snapshot.manifest.configs.map((entry) => entry.path), ...snapshot.manifest.attachments.map((entry) => join("uploads", entry.path.slice("attachments/".length))), ...pictures];
     const state = { format: 1, snapshotId: snapshot.manifest.id, restoredAt: at, mode, destinationHome: destination,
       reconciliationRequired: true, outboundEnabled: false, serverId: serverId!,
       files: files.map((path) => ({ path, ...backupFile(join(stage, path)) })),
+      ...(snapshot.manifest.missingArtifactPictures ? { missingArtifactPictures: snapshot.manifest.missingArtifactPictures.map((entry) => entry.sha256) } : {}),
     };
     writeFileSync(join(stage, "restore-state.json"), JSON.stringify(state, null, 2) + "\n", { mode: 0o600, flag: "wx" });
     verifyRestoredHome(stage);
@@ -274,6 +286,8 @@ export function restoreBackup(options: RestoreOptions): RestoreResult {
       try { fsyncSync(fd); } finally { closeSync(fd); }
     }
     syncBackupDirectory(join(stage, "uploads"));
+    for (const folder of new Set(pictures.map((path) => dirname(path)))) syncBackupDirectory(join(stage, folder));
+    if (pictures.length) syncBackupDirectory(join(stage, PICTURE_DIR));
     syncBackupDirectory(stage);
     for (const path of [...readdirSync(stage).filter((name) => name !== "restore-state.json"), "restore-state.json"]) {
       renameSync(join(stage, path), join(destination, path));
@@ -291,13 +305,15 @@ export function restoreBackup(options: RestoreOptions): RestoreResult {
   }
 }
 
+const PICTURE_PATH = /^artifact-media\/([a-f0-9]{2})\/\1[a-f0-9]{62}$/;
+
 /** Verify immediately after restore, before any runtime opens/migrates the copy. */
 export function verifyRestoredHome(home: string): RestoreResult {
   home = normalizeHome(home);
   const state = stateSchema.parse(readBackupJson(backupPath(home, join(home, "restore-state.json"))));
   if (!state.files.some((entry) => entry.path === "iamceo.db") || !state.files.some((entry) => entry.path === "config.json") || new Set(state.files.map((entry) => entry.path)).size !== state.files.length) throw new Error("Invalid restored inventory");
   for (const entry of state.files) {
-    if (!["iamceo.db", "config.json", "apns.json"].includes(entry.path) && !/^uploads\/\d+\.bin$/.test(entry.path)) throw new Error("Invalid restored path");
+    if (!["iamceo.db", "config.json", "apns.json"].includes(entry.path) && !/^uploads\/\d+\.bin$/.test(entry.path) && !PICTURE_PATH.test(entry.path)) throw new Error("Invalid restored path");
     const actual = backupFile(backupPath(home, join(home, entry.path)));
     if (actual.size !== entry.size || actual.sha256 !== entry.sha256) throw new Error("Restored size/hash mismatch");
   }
@@ -316,6 +332,9 @@ export function verifyRestoredHome(home: string): RestoreResult {
       if (!entry || entry.size !== attachment.size) throw new Error("Restored attachment inventory mismatch");
       paths.set(attachment.id, attachment.path);
     }
+    const restoredPictures = new Map(state.files.filter((entry) => PICTURE_PATH.test(entry.path)).map((entry) => [entry.path, entry]));
+    const missing = new Set(state.missingArtifactPictures), pictures = pictureInventory(db).filter((picture) => !missing.has(picture.sha256));
+    if (pictures.length !== restoredPictures.size || pictures.some((picture) => { const entry = restoredPictures.get(join(PICTURE_DIR, pictureName(picture.sha256))); return entry?.size !== picture.size || entry.sha256 !== picture.sha256; })) throw new Error("Restored artifact picture inventory mismatch");
     if (state.files.filter((entry) => entry.path.startsWith("uploads/")).length !== attachments.length) throw new Error("Restored attachment inventory mismatch");
     for (const [table, column] of [["messages", "attachments"], ["files", "attachments"], ["decisions", "images"]]) {
       for (const row of db.query<{ value: string }, []>(`SELECT ${column} AS value FROM ${table}`).all()) {

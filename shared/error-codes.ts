@@ -174,6 +174,7 @@ export const ERROR_CODES = {
   usage_notice_not_found: { ko: "사용 한도 알림을 찾을 수 없습니다", en: "Usage-limit notice not found" },
   usage_notice_only: { ko: "사용 한도 알림만 닫을 수 있습니다", en: "Only usage-limit notices can be closed" },
   usage_notice_owner_only: { ko: "사용 한도 알림은 대표만 닫을 수 있습니다", en: "Only the owner can close a usage-limit notice" },
+  storage_cleanup_owner_only: { ko: "폴더 정리는 대표만 답할 수 있습니다. 앱에서 골라 달라고 알려 주세요", en: "Only the owner can answer this cleanup card. Ask them to choose in the app" },
   usage_notice_pending: { ko: "카드의 팀장이 모두 이어가기 결과를 기다리는 중입니다", en: "Every staff member on the card is waiting for the result of continuing" },
   usage_notice_changed: { ko: "알림 상태가 바뀌었습니다. 다시 확인해 주세요", en: "The notice changed. Please check it again" },
   usage_notice_member_changed: { ko: "카드의 팀장이 바뀌었습니다. 카드를 다시 확인해 주세요", en: "The staff on the card changed. Please check the card again" },
@@ -288,6 +289,9 @@ export const ERROR_CODES = {
   file_not_found: { ko: "자료를 찾을 수 없습니다", en: "File not found" },
   file_other_project: { ko: "이 프로젝트의 자료가 아닙니다", en: "This file isn't in this project" },
   file_source_missing: { ko: "원본을 찾을 수 없습니다", en: "The original can't be found" },
+  // 0.3.5(자료 그림을 파일로 옮긴 자료): 그림 파일이 없거나 내용이 다르다. 그림이 빠진 채로 내주지 않는다.
+  artifact_picture_missing: { ko: "이 자료에 든 그림 파일이 없거나 깨져서 열 수 없습니다. 앞선 백업에 그 그림이 있으면 다음 백업 때(하루 한 번) 되살아나 다시 열립니다", en: "A picture file this artifact needs is missing or damaged, so it can't be opened. If an earlier backup has the picture, the next daily backup brings it back and the artifact opens again" },
+  artifact_pictures_busy: { ko: "자료 그림 옮기기가 이미 돌고 있습니다. 끝난 뒤 다시 하세요", en: "Artifact pictures are already being moved. Try again when that finishes" },
   file_too_large: { ko: "파일은 50MB 까지 올릴 수 있습니다", en: "Files can be up to 50 MB" },
   file_source_ambiguous: { ko: "path·content·html 은 하나만 줍니다", en: "Give only one of path, content or html" },
   file_source_required: { ko: "path·content·html·images 중 하나가 필요합니다", en: "One of path, content, html or images is required" },

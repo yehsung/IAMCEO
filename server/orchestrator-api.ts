@@ -177,6 +177,8 @@ export interface OrchestratorApi {
   waitToolPermission?(member: Member, id: string, signal?: AbortSignal): Promise<ToolPermissionPoll>;
   /** 0.3.4: 글로 답한 화면 카드에 온 답이 앞의 것과 같은가. null 이면 그런 카드가 아니다. */
   sameTypedAnswer?(decisionId: string, req: AnswerReq): boolean | null;
+  /** 0.3.5: 이 답을 서버가 스스로 처리하는가. 참이면 http 가 실행기 연결을 보지 않는다. */
+  handlesAnswer?(decisionId: string, req: AnswerReq): boolean;
   /** 터미널에서 CLI 를 부르는 명령. */
   cliCommand?(): string;
   listAgentTools(member: Member): AgentToolDef[] | Promise<AgentToolDef[]>;

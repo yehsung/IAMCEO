@@ -14,7 +14,7 @@ import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFold
 import { cleanText, clipUtf16 } from "../text.ts";
 import { defaultGeminiHome } from "../config.ts";
 import { childEnv, GEMINI_REMOTE_ENV } from "./env.ts";
-import { claudeQuietScreen, inputText, screenContextPct } from "./claude-screen.ts";
+import { claudeBusyReason, claudeQuietScreen, inputText, screenContextPct } from "./claude-screen.ts";
 import { GEMINI_FOLDER_TRUST_CODE, GEMINI_SELECTED_OPTION, GEMINI_SETUP_CODE, GEMINI_SETUP_NOTE, geminiDraft, geminiFolderTrust, geminiMcpPanel, geminiRetry, geminiSetupBlocked, geminiTurnToStop } from "./gemini-screen.ts";
 import { geminiStatusPath, readGeminiStatus, type GeminiStatusRecord } from "./gemini-status.ts";
 import { clearGeminiTurn, geminiHookEventsDir, geminiHookLastWrite, geminiHooksRecordTurns, geminiTurnWatch, parseGeminiHookLine, readGeminiDeliveryEvidence, readGeminiHookConversation, readGeminiTurnStop, type GeminiHookConversationWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./gemini-hooks.ts";
@@ -324,6 +324,8 @@ interface ClaudeWatch {
   closedRun: string | null;
   /** 0.3.3: 이 세대에 서버가 넣은 글이 없을 때 기록을 읽기 시작한 자리(claudeSelfTurn). */
   self: { path: string; offset: number; fileIdentity: string } | null;
+  /** 0.3.5: 기록은 턴이 끝났다는데 화면이 아니라고 한 때(pollNow, noteClaudeScreenBusy). 같은 working 에서 한 번만 적는다. */
+  busy?: { turn: number; since: number; checkedAt: number; endedSince: number | null; noted: boolean } | null;
 }
 
 /**
@@ -875,6 +877,7 @@ export class CoreRunner implements FullRunner {
     // Pump input has its own mandatory composer read. Diagnostic screen reads must
     // not consume that attempt's deadline or hide its pre-write timeout boundary.
     const screen = terminal.state === "live" && (!this.operation.getStore() || status === "blocked") ? await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 }).then(r => r.text, () => null) : null;
+    this.workSegment?.("observe");
     this.validateTrack(track);
     // 0.2.7: 서브에이전트 수. 붙는 순간의 첫 관측에서는 내지 않는다(아직 pane 사건 전이라 총괄이 이 터미널을 모른다). 다음 관측이 낸다.
     if (!initial) this.observeSubagents(track, terminal);
@@ -1382,12 +1385,16 @@ export class CoreRunner implements FullRunner {
       return !geminiHooksRecordTurns(join(geminiInjectDir(opts.systemPromptFile, member.id), ".agents", "hooks.json"));
     } catch { return true; }
   }
+  /** 0.3.5: 관측에서 답을 받은 뒤 이어지는 동기 구간의 이름을 지연 감시에 알린다(LoopMonitor.segment). 넘기지 않으면 재지 않는다. */
+  measureWork(segment: (name: string) => void): void { this.workSegment = segment; }
+  private workSegment: ((name: string) => void) | null = null;
   private refresh(track: Track): Promise<CoreTerminal> {
     if (track.refresh) return track.refresh;
     const startedAt = this.pollNow();
     const pending = (async () => {
       try {
         const terminal = await this.call<CoreTerminal>("terminal.get", { terminal: track.terminal.address });
+        this.workSegment?.("observe");
         this.validateTrack(track);
         if (!this.owns(terminal, track.member) || !isProviderArgv(terminal.argv, providerFor(track.member), this.configuredBin(providerFor(track.member))) || terminal.cwd !== track.member.cwd) throw new CoreError("conflict", "Core terminal ownership changed");
         if (!this.manualLease(track.member.id)) { this.discoverBinding(track); this.discoverGeminiSession(track); this.observeGeminiMode(track); }
@@ -1805,7 +1812,8 @@ export class CoreRunner implements FullRunner {
     // 사람이 터미널을 쥐고 있으면 기록을 새로 읽지 않는다(inspectLocked 와 같다).
     if (this.manualLease(track.member.id)) return watch.state = previous;
     const quiet = claudeQuietScreen(screen);
-    if (!quiet) return watch.state = null;
+    if (!quiet) { this.noteClaudeScreenBusy(track, watch, turn, screen); return watch.state = null; }
+    watch.busy = null;
     const verdict = this.claudeTurnVerdict(track, watch);
     if (verdict.outcome !== "ended" || !verdict.runId) return watch.state = null;
     // 붙는 순간의 첫 관측에서는 아직 닫지 않은 업무를 닫지 않는다. 다음 관측이 턴 끝을 먼저 내고 쉬는 중을 알린다(Codex 와 같다).
@@ -1813,6 +1821,25 @@ export class CoreRunner implements FullRunner {
     const kind = !verdict.error ? "background" : CLAUDE_LOGIN_ERRORS.has(verdict.error.error) ? "login" : "error";
     const same = previous?.kind === kind && previous.runId === verdict.runId ? previous : null;
     return watch.state = { kind, turn, runId: verdict.runId, runEnded: verdict.runEnded, reported: !!same?.reported || verdict.runEnded || watch.closedRun === verdict.runId, error: verdict.error, label: quiet.label };
+  }
+  /**
+   * 0.3.5: 턴이 끝났는데 몇 분 '일하는 중'으로 남는 드문 경우의 까닭을 찾는 기록. 세션 기록이 그 턴을 닫았다는데 화면이 아니라고 하는 상태가
+   * 30초 넘게 이어지면 걸린 규칙과 그 줄의 꼴만 서버 기록에 한 줄 남긴다. 판정은 바꾸지 않는다. 일하는 동안 기록을 거듭 읽지 않게 10초에 한 번만 본다.
+   */
+  private noteClaudeScreenBusy(track: Track, watch: ClaudeWatch, turn: number, screen: string): void {
+    const now = this.pollNow(), limit = this.deps.backgroundNoticeMs ?? 30_000;
+    if (watch.busy?.turn !== turn) watch.busy = { turn, since: now, checkedAt: now, endedSince: null, noted: false };
+    const seen = watch.busy;
+    if (seen.noted || now - seen.checkedAt < Math.min(10_000, limit)) return;
+    seen.checkedAt = now;
+    let ended = false;
+    try { ended = this.claudeTurnVerdict(track, watch).outcome === "ended"; } catch { /* 기록용이다. 관측을 막지 않는다 */ }
+    if (!ended) { seen.endedSince = null; return; }
+    seen.endedSince ??= now;
+    if (now - seen.endedSince < limit) return;
+    seen.noted = true;
+    const why = claudeBusyReason(screen);
+    console.warn(`[claude] ${track.member.id}: 세션 기록은 턴이 끝났다는데 화면이 일하는 중으로 읽혀 ${Math.round((now - seen.endedSince) / 1000)}초째 '일하는 중'입니다 (${why ? `${why.code}: ${why.shape}` : "unknown"})`);
   }
   /**
    * 0.2.7(묶음 6): 이 팀장에게서 지금 돌고 있는 서브에이전트 수를 CLI 자기 기록으로 잰다(server/runner/subagents.ts). 읽기만 하고,

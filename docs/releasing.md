@@ -57,12 +57,12 @@ bash scripts/check.sh server tests/w1-tooling-version.test.ts
 
 ### 순서
 
-1. **(사람)** 버전을 올린 커밋을 `main`에 올리고 CI가 통과했는지 확인합니다. CI는 서버 시험(`server`), 앱 시험(`native`), 앱 빌드(`apps`) 세 작업이고, 모두 통과해야 초록입니다(§6). 앱 시험과 앱 빌드는 릴리스를 빌드하는 것과 같은 Xcode 27.2로 돕니다(GitHub의 `xcode-27` 이미지). `native` 작업은 끝에 출시 앱 호환 검사(§5)도 돌립니다.
+1. **(사람)** 버전을 올린 커밋을 `main`에 올리고 **CI가 통과할 때까지 기다린 뒤에** 태그를 만듭니다. 태그를 먼저 올리면 같은 시험이 `ci`와 `release`에서 두 번 돌고, 실패했을 때 태그를 옮겨야 합니다. 통과했는지는 `bash scripts/ci-passed.sh`로 봅니다(지금 커밋에서 통과했으면 `true`). CI는 서버 시험(`server`), 앱 시험(`native`), 앱 빌드(`apps`) 세 작업이고, 모두 통과해야 초록입니다(§6). 앱 시험과 앱 빌드는 릴리스를 빌드하는 것과 같은 Xcode 27.2로 돕니다(GitHub의 `xcode-27` 이미지). `native` 작업은 끝에 출시 앱 호환 검사(§5)도 돌립니다.
 2. **(사람)** 태그를 만들어 올립니다.
    ```sh
    git tag v0.0.0 && git push origin v0.0.0
    ```
-3. **(자동)** `.github/workflows/release.yml`이 먼저 출시 앱 호환 검사(`compat` 작업, §5)를 돌리고, 통과하면 태그와 `package.json` 버전이 같은지 보고, 타입 검사와 서버 시험을 돌린 뒤, CLI 실행 파일 두 개와 `SHA256SUMS`를 붙인 **초안(draft)** 릴리스를 만듭니다. 초안은 "최신 릴리스"를 바꾸지 않습니다.
+3. **(자동)** `.github/workflows/release.yml`이 태그의 커밋에서 `ci` 워크플로가 이미 통과했는지 먼저 봅니다(`ci` 작업, `scripts/ci-passed.sh`). 통과했으면 출시 앱 호환 검사와 서버 시험을 다시 돌리지 않습니다. 통과하지 않았거나, 아직 돌고 있거나, 확인하지 못했으면 출시 앱 호환 검사(`compat` 작업, §5)와 서버 시험을 여기서 모두 돌립니다. 그 밖의 단계(태그와 `package.json` 버전 대조, 타입 검사)는 늘 돌고, 끝나면 CLI 실행 파일 두 개와 `SHA256SUMS`를 붙인 **초안(draft)** 릴리스를 만듭니다. 초안은 "최신 릴리스"를 바꾸지 않습니다.
    - 워크플로가 실패하면 원인을 고친 뒤 `gh workflow run release.yml --ref v0.0.0`으로 다시 돌립니다.
 4. **(스크립트)** 먼저 무엇을 할지 봅니다. 아무것도 만들거나 올리지 않습니다.
    ```sh
@@ -72,7 +72,7 @@ bash scripts/check.sh server tests/w1-tooling-version.test.ts
    ```sh
    bun scripts/release-mac.ts --ref v0.0.0 --upload
    ```
-   - 그 커밋의 CI(`ci` 또는 `release`)가 성공해 있어야 올립니다. `--allow-untested`로 건너뛸 수 있지만, 실패 원인이 코드가 아니라는 것을 확인했을 때만 쓰고 릴리스 기록에 남깁니다.
+   - 그 커밋의 CI(`ci` 또는 `release`)가 성공해 있어야 올립니다. `release`만 통과했으면 앱 시험·중계 시험·앱 빌드가 확인되지 않았다고 경고합니다. `--allow-untested`로 건너뛸 수 있지만, 실패 원인이 코드가 아니라는 것을 확인했을 때만 쓰고 릴리스 기록에 남깁니다.
    - 앱 시험(`check.sh swift`)을 빌드 전에 돌립니다. `--skip-tests`는 같은 조건에서만 씁니다.
    - 지금 Bun이 그 커밋의 `.bun-version`과 다르면 빌드하지 않습니다.
    - 공증·스테이플을 마친 DMG를 읽기 전용으로 마운트하고, 그 안의 서버(`IAMCEO.app/Contents/Resources/runtime/iamceo`)를 launchd가 띄우는 방식 그대로(감독 프로세스와 로그) 띄워 봅니다. 임시 홈, 포트 0, 가짜 CLI를 쓰고 실행 엔진은 없습니다. `/api/readiness`가 그 파일의 SHA-256을 build ID로, 릴리스 버전을 버전으로 알리고, 인증된 읽기가 되고, SIGTERM에 깨끗이 멈춰야 합니다. 하나라도 어긋나면 아무것도 올리지 않고 멈춥니다. 결과는 단계마다 한 줄씩 찍힙니다.
@@ -188,8 +188,8 @@ bun scripts/release-ios.ts api GET '/v1/apps?fields[apps]=bundleId'
 ## 5. 출시된 앱과의 호환 확인
 
 - `bash scripts/check.sh compat`(`bun run test:compat`)은 새 서버의 실제 응답을 출시된 앱(태그마다)의 해석 코드로 풀어 봅니다. `bash scripts/check.sh`(전체)에도 들어 있습니다. 출시 태그를 git에서 읽으므로 태그가 있는 저장소에서 돌립니다(태그가 없으면 건너뛰지 않고 실패합니다).
-- CI는 `ci.yml`의 `native` 작업과 `release.yml`의 `compat` 작업에서 이 검사를 돌립니다. 둘 다 Xcode 27.2(`xcode-27` 이미지)를 쓰고, 태그를 받으려고 `actions/checkout`에 `fetch-depth: 0`을 줍니다. `release.yml`은 이 검사가 실패하면 초안을 만들지 않습니다.
-- 새 앱을 출시하면 그 태그를 `scripts/compat-decoders/releases.json`에 더합니다(그 태그에서 따로 빌드할 해석 코드 파일 목록과 함께). 지금 v0.2.2·v0.2.3·v0.2.4·v0.2.5·v0.2.6·v0.2.7·v0.2.8·v0.2.9·v0.2.10·v0.2.11·v0.2.12가 들어 있습니다(v0.2.7~v0.2.12 는 v0.2.6 과 같은 파일·검사로, 그 판들이 새로 읽는 칸의 따로 검사는 아직 없다). iPhone과 Mac이 같은 태그로 나가면 해석 코드가 같아 한 항목입니다. 버전 머리글을 보내는 앱(0.2.4부터)은 `appHeaders`(그 앱이 보내는 값)를 적고, 그 판에서 새로 읽는 응답 칸이 있으면 `Harness.swift`에 `COMPAT_SINCE_<판>` 조건의 검사를 더해 `defines`에 앞 판의 조건과 함께 켭니다. 화면 코드와 섞인 파일은 해석부만 잘라 쓰고(`from`·`to`), 따로 빌드할 수 없는 판정 몇 줄을 옮겨 쓰면 `mirrored`(또는 빌드하지 않는 `mirrorOnly` 항목)로 그 줄이 태그 원문에 그대로 있는지 확인합니다. 검사는 매번 진짜 응답을 한 군데씩 망가뜨린 사본으로 자기가 실제로 잡는지도 봅니다(`run.ts`의 `MUTATIONS`, 그 판부터만 거는 것은 `since`).
+- CI는 `ci.yml`의 `native` 작업과 `release.yml`의 `compat` 작업에서 이 검사를 돌립니다. 둘 다 Xcode 27.2(`xcode-27` 이미지)를 쓰고, 태그를 받으려고 `actions/checkout`에 `fetch-depth: 0`을 줍니다. `release.yml`은 이 검사가 실패하면 초안을 만들지 않고, 같은 커밋의 `ci`가 이미 통과했으면 다시 돌리지 않습니다.
+- 새 앱을 출시하면 그 태그를 `scripts/compat-decoders/releases.json`에 더합니다(그 태그에서 따로 빌드할 해석 코드 파일 목록과 함께). 지금 v0.2.2·v0.2.3·v0.2.4·v0.2.5·v0.2.6·v0.2.7·v0.2.8·v0.2.9·v0.2.10·v0.2.11·v0.2.12·v0.2.13·v0.3.3이 들어 있습니다(v0.2.7~v0.2.12는 v0.2.6과 같은 파일·검사이고, v0.3.3은 v0.2.13의 검사에 요청판·비서 대화·작업본 모델 파일을 더한 것입니다. 그 판들이 새로 읽는 칸만 따로 보는 검사는 아직 없습니다). 가장 새 출시 태그가 이 목록에 없으면 `tests/compat-decoders.test.ts`가 실패합니다. 지금 커밋에 붙었거나 그 뒤에 나온 태그는 세지 않으므로, 태그를 만든 다음 커밋에서 더하면 됩니다. iPhone과 Mac이 같은 태그로 나가면 해석 코드가 같아 한 항목입니다. 버전 머리글을 보내는 앱(0.2.4부터)은 `appHeaders`(그 앱이 보내는 값)를 적고, 그 판에서 새로 읽는 응답 칸이 있으면 `Harness.swift`에 `COMPAT_SINCE_<판>` 조건의 검사를 더해 `defines`에 앞 판의 조건과 함께 켭니다. 화면 코드와 섞인 파일은 해석부만 잘라 쓰고(`from`·`to`), 따로 빌드할 수 없는 판정 몇 줄을 옮겨 쓰면 `mirrored`(또는 빌드하지 않는 `mirrorOnly` 항목)로 그 줄이 태그 원문에 그대로 있는지 확인합니다. 검사는 매번 진짜 응답을 한 군데씩 망가뜨린 사본으로 자기가 실제로 잡는지도 봅니다(`run.ts`의 `MUTATIONS`, 그 판부터만 거는 것은 `since`).
 - 0.2.6부터의 해석기는 모든 응답에서 대표 글의 답 상태(`reply`), 서버가 만든 글의 코드(`textCode`·`textParams`·`textLang`, 결재의 `optionTexts`·`closeReasonText`·`reopenNoteText`), 팀장 오류 줄의 코드(`lastErrorCode`)를 그 앱이 그대로 그리는지 봅니다. 새 서버가 글 코드를 더하면 그 코드를 모르는 출시 앱은 받은 문장(보고 언어)을 그대로 보이므로, 덤프에 그 글이 실리면 게이트가 `모르는 글 코드` 기록으로 멈춥니다. 그 앱에서 그렇게 보여도 되면 `scripts/compat-decoders/allow.json`에 판(`release`)과 이유를 적고, 아니면 서버가 그 앱에 맞게 보내도록 고칩니다.
 - 앱은 모든 요청에 `X-IAMCEO-App-Version`, `X-IAMCEO-App-Build`, `X-IAMCEO-App-Platform`(macos|ios), `X-IAMCEO-Api-Level`을 붙입니다. 서버는 머리글을 보낸 앱에만 Bootstrap의 `server`(버전·API 단계)를 싣고, 실제로 맞지 않을 때만 `compat`을 싣습니다. 붙은 앱 목록은 `/api/readiness`의 `apps`에 보입니다.
 - 서버와 앱이 서로 알아야 하는 것이 바뀌어 API 단계를 올릴 때는 `shared/types.ts`의 `API_LEVEL`(필요하면 `MIN_APP_API_LEVEL`)과 앱의 `AppVersion.apiLevel`을 함께 올립니다. `MIN_APP_API_LEVEL`을 올리면 그보다 낮은 앱에 '앱을 업데이트하세요'가 뜨므로, 출시된 앱이 실제로 깨질 때만 올립니다.
@@ -197,6 +197,8 @@ bun scripts/release-ios.ts api GET '/v1/apps?fields[apps]=bundleId'
 ## 6. 시험과 CI
 
 - CI(`.github/workflows/ci.yml`)는 `main`·`native-redesign`에 올릴 때와 그 두 가지로 가는 PR마다 돕니다. 작업은 서버 시험(`server`), 알림 중계 시험(`relay`, `check.sh relay`: `relay/functions`의 타입 검사와 시험, Node 22), 앱 시험(`native`, `check.sh swift`), 앱 빌드(`apps`, `check.sh build`: Mac·iPhone 앱을 서명 없이 컴파일) 넷이고, 모두 통과해야 초록입니다.
+- `bash scripts/check.sh server`는 시험 파일마다 새 프로세스를 띄우고 한 번에 네 개씩 나란히 돌립니다(`scripts/run-test-files.ts`). 동시에 돌릴 수는 `IAMCEO_TEST_JOBS`로 바꿉니다(`1`이면 하나씩). 출력은 파일이 끝날 때 한 덩어리로 나오고, 응답 시간을 재는 파일 둘은 나머지가 끝난 뒤 혼자 돕니다. 실패한 파일은 마지막에 하나씩 새 프로세스에서 한 번 더 돌려 통과하면 FLAKY, 또 실패하면 FAILED로 알립니다(`IAMCEO_TEST_RETRY=0`이면 다시 돌리지 않습니다). 파일을 적으면 그 파일만 한 프로세스에서 돌립니다.
+- `check.sh swift`와 `check.sh ios`는 빌드 폴더를 이 체크아웃의 `.tmp/check/`에 남겨 다음 실행에서 바뀐 것만 다시 컴파일합니다. git에는 들어가지 않고, 언제든 지워도 됩니다(체크아웃마다 따로 자리를 차지하므로 다 쓴 작업 폴더에서는 지웁니다). `IAMCEO_CHECK_CLEAN=1`을 주면 임시 폴더에서 처음부터 빌드하고 남기지 않습니다. CI와 `release-mac.ts`는 늘 새로 받은 소스에서 돌아 처음부터 빌드합니다.
 - **iPhone 시험은 로컬에서만 돕니다.** `bash scripts/check.sh ios`가 같은 앱 시험(`native/Tests`)을 iPhone 시뮬레이터에서 돌립니다(`native/project.yml`의 `IAMCEO-iOS-Tests`). Mac에서만 되는 시험은 `#if os(macOS)` 안에 두고, iPhone 전용 경로(입력칸, 배경 복귀, 알림 탭)는 `IPhoneOnlyTests.swift`가 봅니다. `bash scripts/check.sh`(전체)에도 들어 있고, iPhone 시뮬레이터가 없는 Mac에서는 건너뛰었다고 알립니다.
   - 시뮬레이터는 이 Mac에 있는 것에서 고릅니다. `IAMCEO_IOS_SIMULATOR`(이름이나 UDID)를 주면 그것을, 아니면 이름이 `iPhone `으로 시작하는 기기 중 꺼져 있는 것(쓰는 중일 수 있는 켜진 기기는 뒤로)을 가장 새 iOS부터 고릅니다.
   - 부팅은 `xcodebuild`가 합니다. 이미 켜져 있던 시뮬레이터는 끄거나 지우지 않고, 이 단계가 켠 기기만 끝나면 끕니다. 도중에 Ctrl-C나 종료 신호로 끊겨도 `xcodebuild`를 멈추고 켠 기기를 끕니다.
@@ -205,3 +207,15 @@ bun scripts/release-ios.ts api GET '/v1/apps?fields[apps]=bundleId'
   - 시험을 품는 앱은 출시 앱과 소스가 같고 번들 ID만 다른 시험 전용 앱입니다. 시뮬레이터에 깔린 출시 앱의 저장된 연결이나 키체인을 건드리지 않습니다.
   - 실패한 시험만 한 번 더 돌려 통과하면 FLAKY로 남깁니다(`IAMCEO_TEST_RETRY=0`이면 다시 돌리지 않습니다).
   - CI에 넣지 않은 이유: CI의 `xcode-27` 이미지에 어떤 iPhone 시뮬레이터가 있는지 확인하지 못했습니다. 넣으려면 그 이미지에서 `xcrun simctl list devices available`을 먼저 확인하고, 로컬에서 세 번 연속 통과하는지 본 뒤 막는 작업으로 더합니다.
+
+## 7. 감독자 Mac에 바로 올리기
+
+릴리스를 내기 전에 이 Mac에서 도는 서버와 앱을 새 커밋으로 바꿀 때 씁니다. 다른 사용자는 쓰지 않습니다(`install.sh`와 `iamceo upgrade`를 씁니다). 두 스크립트 모두 `--dry-run`을 먼저 돌려 무엇을 할지 봅니다. `--dry-run`은 읽기만 합니다.
+
+- **서버**: `bash scripts/deploy-live.sh <지금 커밋> <올릴 커밋> --dry-run`
+  - launchd 서비스가 소스 폴더에서 돌 때만 씁니다. 라이브 폴더와 데이터 폴더, 포트는 서비스 설정(`~/Library/LaunchAgents/com.iamceo.server.plist`)에서 읽습니다.
+  - 라이브 폴더에 커밋하지 않은 변경이 있거나, `main`이 아니거나, 적은 커밋과 다르거나, 앞으로만 합칠 수 없으면 아무것도 하지 않습니다.
+  - DB와 서비스 설정, 앞 커밋 번호를 데이터 폴더의 `backups/pre-<커밋>-<시각>/`에 두고 백업을 검사한 뒤에만 합치고 서비스를 다시 시작합니다. 끝나면 응답, 새 오류 줄, 팀원 상태, 실행 엔진이 그대로인지 보이고 되돌리는 명령을 알려 줍니다. 스스로 되돌리지는 않습니다.
+- **Mac 앱**: `bun run build:native`로 빌드한 뒤 `bash scripts/install-mac.sh <빌드한 IAMCEO.app> --dry-run`
+  - 서명을 먼저 하고 설치합니다. 서명하지 않은 앱을 그대로 넣으면 macOS가 다른 앱으로 보고 키체인 창을 띄운 채 앱이 멈춥니다. 팀과 서버 실행 파일의 권한은 설치된 앱에서 읽고, 인증서는 `SIGN_IDENTITY`나 키체인에서 찾습니다. 서명 조건이 설치된 앱과 같을 때만 바꿉니다.
+  - 앞 앱은 데이터 폴더의 `backups/app-pre-<판>-<시각>/`에 두고, 새 앱을 넣지 못하면 제자리로 돌려놓습니다.

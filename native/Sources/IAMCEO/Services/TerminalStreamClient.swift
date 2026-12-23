@@ -141,6 +141,31 @@ final class TerminalStreamClient {
         return session
     }
     deinit { session?.invalidateAndCancel() }
+    /// 망이 조용히 끊기면 서버는 자기 ping 으로 알아채지만 앱은 모른 채 멈춘 화면을 '보기'로 보였다. 20초마다 묻고 10초 안에 답이 없으면
+    /// 소켓을 닫아 원래의 다시 잇기 길로 보낸다.
+    static let pingEvery: Duration = .seconds(20)
+    static let pingWait: Duration = .seconds(10)
+    static func watchSilence(every: Duration = pingEvery, wait: Duration = pingWait, ping: @escaping @Sendable () async -> Bool, lost: () -> Void) async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: every) } catch { return }
+            let answered = await withTaskGroup(of: Bool.self) { group in
+                group.addTask { await ping() }
+                group.addTask { try? await Task.sleep(for: wait); return false }
+                let first = await group.next() ?? false
+                group.cancelAll()
+                return first
+            }
+            guard !Task.isCancelled else { return }
+            if !answered { lost(); return }
+        }
+    }
+    /// 답은 한 번만 넘긴다(시스템이 pong 처리기를 두 번 부르거나, 닫힌 소켓에서 늦게 부를 수 있다).
+    private static func ping(_ socket: URLSessionWebSocketTask) async -> Bool {
+        let (answers, reply) = AsyncStream<Bool>.makeStream()
+        socket.sendPing { error in reply.yield(error == nil); reply.finish() }
+        for await answer in answers { return answer }
+        return false
+    }
     static func isUnsupported(status: Int) -> Bool { [404, 405, 501].contains(status) }
     static func reconnectDelay(attempt: Int) -> Double { [1, 2, 4, 8, 15][min(4, max(0, attempt))] }
     /// 거절이 이어질 때의 느린 재시도 간격. 서버는 세션을 다시 여는 동안에도 같은 거절 코드로 답한다.
@@ -167,7 +192,12 @@ final class TerminalStreamClient {
                     guard !Task.isCancelled, self.connection == token else { return }
                     let ws = self.networkSession().webSocketTask(with: request)
                     self.socket = ws
-                    if self.receiveMessage == nil { ws.resume() }
+                    var silence: Task<Void, Never>?
+                    if self.receiveMessage == nil {
+                        ws.resume()
+                        silence = Task { await Self.watchSilence(ping: { await Self.ping(ws) }, lost: { ws.cancel(with: .goingAway, reason: nil) }) }
+                    }
+                    defer { silence?.cancel() }
                     while !Task.isCancelled {
                         let message: URLSessionWebSocketTask.Message
                         if let receive = self.receiveMessage { message = try await receive(request) }

@@ -18,7 +18,7 @@ import { langsParam, renderServerText, textRef, type ServerTextCode, type Server
 import type { Member, Project, ProjectDeleteWorktrees, WorktreeArchiveRefusal, WorktreeArchiveResult, WorktreeListItem, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState, WorktreeWarning } from "../../shared/types.ts";
 import {
   BRANCH_PREFIX, BUILD_DIRS, LIVE_STATES, LOCK_WAIT, OUT_DIR, ProjectLocks, TRASH_DIR, WORKTREE_MIN_FREE_BYTES, WORKTREES_DIR, WT_TIMEOUTS,
-  adminDir, worktreePresence, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, ensureScratchExcluded, findBuildDirs, foreignEntries, headBranch, ignoredFingerprint,
+  adminDir, worktreePresence, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, ensureScratchExcluded, findBuildDirs, foreignEntries, gitFailureLine, headBranch, ignoredFingerprint,
   inProgress, isInside, listGitWorktrees, lockOwner, lockReason, moveToTrash, outPath, porcelainPaths, purgeTrashEntry, realish, removeOutIfEmpty, revParse, summary, trashEntries,
   unlinkQuiet, worktreePath, writesAllowed, wtError, type WorktreeGit, type WorktreeListEntry, type WorktreeSummary,
 } from "../worktrees.ts";
@@ -387,7 +387,8 @@ export class WorktreeFlows {
     if (added.code !== 0) {
       this.git.note("worktree add", added);
       await this.rollbackCreate(project, { path, dir, branch });
-      throw wtError(500, "worktree_create_failed");
+      // 0.3.5: LFS 명령 없음·훅 실패·'iamceo' 브랜치가 이미 있음이 모두 같은 글이라 무엇을 고칠지 알 수 없었다. git 이 말한 까닭 한 줄을 붙인다.
+      throw new ApiError(500, `${ERROR_CODES.worktree_create_failed.ko} (${gitFailureLine(added)})`, "worktree_create_failed");
     }
     try { mkdirSync(outPath(project.cwd, dir), { recursive: true, mode: 0o755 }); } catch { /* 산출물 자리는 없어도 띄운다 */ }
     const setup = await this.prepare(project.cwd, path, WT_TIMEOUTS.prepareAdd);

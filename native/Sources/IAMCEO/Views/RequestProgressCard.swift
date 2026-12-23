@@ -265,9 +265,12 @@ private struct RequestLiveStepRow: View {
 /// 지금 줄 끝에서 깜박이는 커서. 동작 줄이기면 켜진 채 멈춘다.
 private struct RequestCursor: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ceMoves) private var moves
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.55, paused: reduceMotion)) { context in
-            let on = reduceMotion || Int(context.date.timeIntervalSinceReferenceDate / 0.55) % 2 == 0
+        // 0.55초마다 한 번만 그린다. .animation 일정은 최소 간격을 줘도 화면 주사율에 맞춰 앱을 깨운다.
+        let still = reduceMotion || !moves
+        TimelineView(.periodic(from: ChatReplyIndicatorsClock.epoch, by: still ? 3600 : 0.55)) { context in
+            let on = still || Int(context.date.timeIntervalSinceReferenceDate / 0.55) % 2 == 0
             RoundedRectangle(cornerRadius: 1).fill(CE.live).frame(width: 6, height: 12).opacity(on ? 0.9 : 0).offset(y: 2)
         }
         .accessibilityHidden(true)

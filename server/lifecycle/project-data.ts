@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import type { Config } from "../config.ts";
 import { VERSION } from "../config.ts";
+import { PICTURE_DIR, pictureName } from "../artifact-pictures.ts";
 import { resolveInside } from "../files.ts";
 import { ApiError, type Store } from "../store.ts";
 import { projectRules } from "../project-rules.ts";
@@ -188,7 +189,7 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
         if (row) attachments.set(id, { id, name: row.name, mime: row.mime, size: row.size, path: row.path });
       }
     };
-    for (const file of data.files) note(file.attachments);
+    for (const list of data.fileAttachments) note(list);
     for (const decision of data.decisions) {
       note((decision as { images?: unknown }).images);
       // 0.2.7 묶음 4: 결재 답 첨부와 다시 열린 카드의 직전 답 첨부.
@@ -220,7 +221,9 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
     // 0.3.0: 팀장별 작업본 기록. 기록이 하나라도 있을 때만 싣는다(켠 적 없는 프로젝트의 내보낸 파일은 예전과 같다).
     const worktrees = store.listWorktrees(projectId);
     if (worktrees.length) await zip.add("worktrees.json", jsonArray([worktrees]), now);
-    await zip.add("files.json", jsonArray([data.files]), now);
+    // 0.3.5: 자료는 한 건씩 읽어 흘려 쓴다(판마다 든 html 을 한꺼번에 메모리에 올리지 않는다). 그림 파일이 없는 자료가 있으면 내보내기가 오류로 멈춘다.
+    const files = function* () { for (const file of data.files()) yield [file]; };
+    await zip.add("files.json", jsonArray(files()), now);
     const included: { id: string; name: string; mime: string; size: number; path: string }[] = [];
     const missing: string[] = [];
     for (const attachment of attachments.values()) {
@@ -232,7 +235,7 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
     }
     const manifest = {
       format: 1, exportedAt: now.toISOString(), appVersion: VERSION, project: { id: data.project.id, name: data.project.name, archived: data.project.archived },
-      counts: { messages: messageCount, decisions: data.decisions.length, todos: data.todos.length, work: data.work.length, files: data.files.length, attachments: included.length, rules: rules.length, ...(requests.length ? { requests: requests.length } : {}), ...(requestItems.length ? { requestItems: requestItems.length } : {}), ...(worktrees.length ? { worktrees: worktrees.length } : {}) },
+      counts: { messages: messageCount, decisions: data.decisions.length, todos: data.todos.length, work: data.work.length, files: data.fileCount, attachments: included.length, rules: rules.length, ...(requests.length ? { requests: requests.length } : {}), ...(requestItems.length ? { requestItems: requestItems.length } : {}), ...(worktrees.length ? { worktrees: worktrees.length } : {}) },
       attachments: included, missingAttachments: missing,
     };
     await zip.add("manifest.json", [JSON.stringify(manifest, null, 2) + "\n"], now);
@@ -262,8 +265,8 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
   }
 }
 
-/** 지운 프로젝트의 디스크 자취: 다른 곳이 가리키지 않는 첨부 파일, 팀장에게 건넨 파일함, 세션 설정(토큰이 든 MCP 설정 포함). */
-export function removeDeletedProjectFiles(config: Pick<Config, "home" | "uploadsDir" | "inboxDir">, deleted: { memberIds: string[]; attachments: { id: string; path: string }[] }): { attachments: number; failed: number } {
+/** 지운 프로젝트의 디스크 자취: 다른 곳이 가리키지 않는 첨부 파일과 자료 그림, 팀장에게 건넨 파일함, 세션 설정(토큰이 든 MCP 설정 포함). */
+export function removeDeletedProjectFiles(config: Pick<Config, "home" | "uploadsDir" | "inboxDir">, deleted: { memberIds: string[]; attachments: { id: string; path: string }[]; pictures?: string[] }): { attachments: number; failed: number } {
   let attachments = 0, failed = 0;
   for (const attachment of deleted.attachments) {
     const path = resolveInside(config.uploadsDir, attachment.path);
@@ -271,6 +274,11 @@ export function removeDeletedProjectFiles(config: Pick<Config, "home" | "uploads
     try {
       if (existsSync(path) && lstatSync(path).isFile()) { unlinkSync(path); attachments++; }
     } catch { failed++; }
+  }
+  // 0.3.5: 지운 프로젝트의 자료만 쓰던 그림 파일(server/artifact-pictures.ts).
+  for (const hash of deleted.pictures ?? []) {
+    const path = resolveInside(join(config.home, PICTURE_DIR), join(config.home, PICTURE_DIR, pictureName(hash)));
+    try { if (path && lstatSync(path).isFile()) unlinkSync(path); } catch { failed++; }
   }
   const run = join(config.home, "run");
   const runFiles = existsSync(run) ? readdirSync(run) : [];

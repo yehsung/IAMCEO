@@ -5,12 +5,12 @@
 // 2. 로그인 오류(authentication_failed)로 끝난 턴: core 가 끝을 알리지 않아도 오류로 닫고 '로그인 필요' 막힘으로 보이며 전달은 보류한다.
 // 3. 쉬는 동안의 자동 압축(Compacted while idle): 실행 기록이 없으면 턴 끝으로 세지 않고 문맥은 압축 뒤 값으로 둔다.
 // 기록·화면 견본은 라이브 기록의 줄 종류·키·순서를 흉내 낸 가짜 글이다(tests/fixtures/cli/claude/2.1.323/ 의 합성 견본과 같은 모양).
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentToolsImpl, PostInput } from "../server/orchestrator.ts";
-import { claudeQuietScreen } from "../server/runner/claude-screen.ts";
+import { claudeBusyReason, claudeQuietScreen } from "../server/runner/claude-screen.ts";
 import { claudeHookTurn, claudeTailBaseline, readClaudeTurn, type ClaudeTurnQuery } from "../server/runner/claude-turn.ts";
 import type { HookEventRecord } from "../server/runner/hook-events.ts";
 import { hookEventsDir, hookEventsFile } from "../server/runner/hooks.ts";
@@ -98,6 +98,21 @@ describe("화면: 턴을 끝내고 입력을 받을 수 있는 Claude", () => {
     expect(claudeQuietScreen(composerScreen(`${peer}\n\n✻ Cogitated for 4s · done 오전 1:19 · 2 shells still running`))).toEqual({ label: "2 shells" });
     expect(claudeQuietScreen(composerScreen(`${peer}\n\n✻ Cogitated for 4s · done 오전 1:19`))).toEqual({ label: null });
     expect(claudeQuietScreen(composerScreen(`${peer}\n\n✻ Thinking about\n  it… (4s · 12 tokens)`))).toBeNull();
+  });
+});
+
+describe("0.3.5: 화면이 왜 일하는 중으로 읽혔는가(기록용)", () => {
+  test("걸린 규칙과 글자를 가린 줄만 준다. 끝난 화면이면 없다", () => {
+    expect(claudeBusyReason(IDLE_SCREEN)).toBeNull();
+    expect(claudeBusyReason(WAIT_SCREEN)).toBeNull();
+    expect(claudeBusyReason(WORKING_SCREEN)?.code).toBe("interrupt_hint");
+    expect(claudeBusyReason(composerScreen("", "비밀 plan 42"))).toEqual({ code: "draft", shape: "가가 aaaa 00" });
+    for (const screen of [WORKING_SCREEN, "아무 화면"]) {
+      const why = claudeBusyReason(screen)!;
+      expect(claudeQuietScreen(screen)).toBeNull();
+      expect(why.shape.replace(/[a가x0]/g, "")).not.toMatch(/[\p{L}\p{N}]/u);
+      expect(why.shape.length).toBeLessThanOrEqual(60);
+    }
   });
 });
 
@@ -432,6 +447,26 @@ describe("뒤 작업을 남기고 턴을 끝낸 Claude 팀장", () => {
     expect(lastRun(t, w.id)).toMatchObject({ runId, phase: "running" });
     t.core.setDraft(w.id, "");
     await t.waitFor("화면이 비면 닫힘", () => lastRun(t, w.id)?.phase === "ended");
+  }, 40_000);
+
+  test("0.3.5: 기록은 턴 끝인데 화면이 계속 일하는 중으로 읽히면 그 까닭을 서버 기록에 한 번만 남기고 판정은 그대로 둔다", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const t = await setup({ runnerDeps: { backgroundNoticeMs: 60 } });
+      const w = await worker(t);
+      const lines = () => warn.mock.calls.map(call => String(call[0])).filter(text => text.startsWith(`[claude] ${w.id}: 세션 기록은 턴이 끝났다는데`));
+      const { path, runId } = await atWork(t, w);
+      t.core.setScreen(w.id, WORKING_SCREEN);
+      await Bun.sleep(QUIET_MS);
+      expect(lines()).toEqual([]); // 기록에도 턴이 열려 있다: 정말 일하는 중이다
+      appendFileSync(path, rows(stopSummary(w.sessionId!), turnDuration(w.sessionId!)));
+      await t.waitFor("까닭 기록", () => lines().length > 0);
+      await Bun.sleep(QUIET_MS);
+      expect(lines()).toHaveLength(1);
+      expect(lines()[0]).toMatch(/\(interrupt_hint: /);
+      expect(lastRun(t, w.id)).toMatchObject({ runId, phase: "running" });
+      expect(t.member(w.id).status).toBe("working");
+    } finally { warn.mockRestore(); }
   }, 40_000);
 
   test("기록을 읽을 수 없으면 봉투를 쓰기 직전의 훅 자리 뒤에 덧붙은 같은 세션의 Stop 으로 닫는다(믿을 수 있는 사건 파일만)", async () => {

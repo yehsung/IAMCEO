@@ -12,7 +12,7 @@ import { openDb } from "../server/db.ts";
 import { startServer, type RunningServer } from "../server/http.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
 import { Store } from "../server/store.ts";
-import type { CliAccountsResponse, CliLogin } from "../shared/types.ts";
+import { API_LEVEL, APP_HEADERS, type CliAccountsResponse, type CliLogin } from "../shared/types.ts";
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -420,6 +420,41 @@ async function boot(logins?: CliLogins) {
 }
 
 describe("GET /api/cli-accounts · /api/cli-login", () => {
+  test("0.3.5: 마지막으로 읽은 값이 있으면 느린 다시 읽기를 기다리지 않고 그 값과 refreshing 을 준다. 새로 고침과 refreshing 을 모르는 앱은 새 값을 끝까지 기다린다", async () => {
+    let clock = Date.now(), delay = 0, email = "first@example.com";
+    const t = fixture({ now: () => clock, accountRowWaitMs: 50, readAccount: async cli => {
+      const shown = email;
+      if (delay) await Bun.sleep(delay);
+      return { account: { cli, installed: true, loggedIn: true, email: shown, organization: null, plan: null, method: null, checkedAt: new Date(clock).toISOString() }, identity: null };
+    } });
+    const h = await boot(t.logins);
+    const get = async (query = "", version: string | null = "0.3.5") => { const at = performance.now(), body = await (await h.request(`/api/cli-accounts${query}`, version ? { headers: { [APP_HEADERS.version]: version, [APP_HEADERS.platform]: "ios", [APP_HEADERS.apiLevel]: String(API_LEVEL) } } : {})).json() as CliAccountsResponse; return { ms: performance.now() - at, body, email: body.accounts[0]!.email }; };
+    // 처음: 읽은 값이 없어 끝까지 기다린다.
+    delay = 300;
+    const first = await get();
+    expect(first).toMatchObject({ email: "first@example.com" });
+    expect(first.body.refreshing).toBeUndefined();
+    // 1분 뒤 다시 열었다. 다시 읽기가 3초 걸려도 곧바로 앞 값이 온다.
+    clock += 61_000; delay = 3_000; email = "second@example.com";
+    const stale = await get();
+    expect(stale).toMatchObject({ email: "first@example.com", body: { refreshing: true } });
+    expect(stale.ms).toBeLessThan(1_500);
+    // 뒤에서 다 읽으면 새 값이고 refreshing 은 없다.
+    const settled = await until("다시 읽은 값", () => t.logins.refreshing() ? null : true, 8_000).then(() => get());
+    expect(settled.email).toBe("second@example.com");
+    expect(settled.body.refreshing).toBeUndefined();
+    // 새로 고침은 그 자리에서 새 값을 기다린다.
+    delay = 400; email = "third@example.com";
+    expect(await get("?refresh=1")).toMatchObject({ email: "third@example.com" });
+    // 이미 나간 앱(0.3.4)과 버전을 모르는 요청은 refreshing 을 읽지 않는다: 예전처럼 새 값을 기다려 준다(옛 계정에 머물지 않게).
+    for (const [version, next] of [["0.3.4", "fourth@example.com"], [null, "fifth@example.com"]] as const) {
+      clock += 61_000; email = next;
+      const old = await get("", version);
+      expect(old.email).toBe(next);
+      expect(old.body).not.toHaveProperty("refreshing");
+    }
+  }, 20_000);
+
   test("인증이 필요하고, 계정·로그인 모양을 약속대로 준다. 코드 붙여넣기·그만두기·모르는 로그인·잘못된 요청", async () => {
     const t = fixture();
     const h = await boot(t.logins);

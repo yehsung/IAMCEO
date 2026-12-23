@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, closeSync, constants, copyFileSync, existsSync, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statfsSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { VERSION } from "./config.ts";
 import { MIGRATIONS } from "./db.ts";
+import { PICTURE_DIR, pictureInventory, pictureName, pictureOwners, plainSchemaVersion, revivePicture } from "./artifact-pictures.ts";
 import { acquireHomeOwner, HomeOwnershipError, normalizeHome, withHomeOwner } from "./home-owner.ts";
 import { classifyStorageError, toStorageError } from "./storage-errors.ts";
 import type { LoopMonitor } from "./loop-monitor.ts";
@@ -21,6 +22,11 @@ const manifestSchema = z.object({
   database: digestSchema.extend({ path: z.literal("iamceo.db") }),
   configs: z.array(digestSchema.extend({ path: z.enum(["config.json", "apns.json"]) })).min(1).max(2),
   attachments: z.array(digestSchema.extend({ id: z.string().min(1), sourcePath: z.string().refine(isAbsolute), path: z.string().regex(/^attachments\/\d+\.bin$/) })),
+  // 0.3.5: DB 밖 파일로 옮긴 자료 그림(server/artifact-pictures.ts). 스냅샷 안의 자리는 해시로 정해진다. 옮긴 자료가 없으면 칸이 없다:
+  // 그런 스냅샷은 이전 판도 그대로 읽고, 이 칸이 있는 것은 이전 판이 거절한다(그 판은 그림을 되살리지 못한다).
+  artifactPictures: z.array(digestSchema).min(1).optional(),
+  // 백업할 때 라이브에도 앞선 백업에도 없던 그림과 그것을 쓰는 자료 id. 그림 하나 때문에 대화·결재까지 백업하지 못하는 일이 없게 나머지를 담는다.
+  missingArtifactPictures: z.array(digestSchema.extend({ files: z.array(z.string()) })).min(1).optional(),
   externalSecrets: z.object({ apnsP8: z.literal("separate_backup_required_not_included") }).strict(),
   verification: z.object({ integrity: z.literal("ok"), foreignKeys: z.literal("ok"), attachments: z.literal("ok") }).strict(),
 }).strict();
@@ -30,13 +36,14 @@ export interface BackupSnapshot { directory: string; manifest: BackupManifest }
 export interface BackupOptions { home: string; backupDir: string; now?: Date; /** 시험용: 백업 폴더의 남은 바이트. */ freeBytes?: (root: string) => number }
 
 /**
- * 한 덩어리로 오래 걸리는 일(DB 무결성·외래 키 검사, VACUUM INTO, DB 파일 전체 해시). 정기 백업은 이것을 작업 스레드에서
+ * 한 덩어리로 오래 걸리는 일(DB 무결성·외래 키 검사, DB 복제·VACUUM INTO, DB 파일 전체 해시). 정기 백업은 이것을 작업 스레드에서
  * 돌려 서버를 멈추지 않는다(11-22: 원본 검사·VACUUM INTO·사본 검사가 서버 스레드를 1.4초까지 붙잡았고 DB 크기에 비례해 늘었다).
  * 동기 호출(createBackup·verifyBackup·restore)과 작업 스레드를 쓸 수 없을 때는 예전처럼 이 스레드에서 돈다.
  */
 export type BackupTask =
   | { op: "check"; path: string; maxVersion: number }
   | { op: "vacuum"; source: string; target: string }
+  | { op: "clone"; source: string; target: string }
   | { op: "digest"; path: string };
 
 interface BackupTaskDeps {
@@ -46,6 +53,9 @@ interface BackupTaskDeps {
   readSync: typeof readSync;
   closeSync: typeof closeSync;
   fsyncSync: typeof fsyncSync;
+  statSync: typeof statSync;
+  copyFileSync: typeof copyFileSync;
+  rmSync: typeof rmSync;
   constants: typeof constants;
   createHash: typeof createHash;
 }
@@ -56,7 +66,9 @@ interface BackupTaskDeps {
  */
 function backupTask(deps: BackupTaskDeps, task: BackupTask | { op: "checkOpen"; db: Database; maxVersion: number }): unknown {
   const check = (db: Database, maxVersion: number): number => {
-    const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+    const stored = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+    // 1000 은 server/artifact-pictures.ts PICTURE_SCHEMA_FENCE(자료 그림을 파일로 옮긴 DB 의 표시). 이 함수는 바깥 이름을 쓸 수 없다.
+    const version = stored >= 1000 && stored < 2000 ? stored - 1000 : stored;
     if (version < 1 || version > maxVersion) throw new Error("Unsupported backup DB schema");
     const checks = db.query<{ integrity_check: string }, []>("PRAGMA integrity_check").all();
     if (checks.length !== 1 || checks[0]!.integrity_check !== "ok") throw new Error("Backup DB integrity check failed");
@@ -82,6 +94,44 @@ function backupTask(deps: BackupTaskDeps, task: BackupTask | { op: "checkOpen"; 
       return { size, sha256: hash.digest("hex") };
     } finally { closeSync(input); }
   }
+  if (task.op === "clone") {
+    // 디스크-3: WAL 을 본 파일에 다 옮기고, 쓰기 잠금을 쥔 채(그 사이 아무도 쓰지 못한다) 파일을 APFS 로 복제한다. 사본은 원본과 블록을
+    // 나눠 가져 자리를 차지하지 않는다. 담지 못했으면 false: 부르는 쪽이 VACUUM INTO 로 한다. 잠금은 수십 ms 만 쥔다.
+    const { openSync, closeSync, fsyncSync, statSync, copyFileSync, rmSync, constants } = deps;
+    let cloned = false;
+    const db = new deps.Database(task.source, { readwrite: true, create: false });
+    try {
+      db.exec("PRAGMA busy_timeout = 250");
+      for (let attempt = 0; attempt < 5 && !cloned; attempt++) {
+        let locked = false;
+        try {
+          const checkpoint = db.query<{ busy: number }, []>("PRAGMA wal_checkpoint(TRUNCATE)").get();
+          if (checkpoint?.busy) continue;
+          db.exec("BEGIN IMMEDIATE");
+          locked = true;
+          // 체크포인트와 잠금 사이에 누가 썼으면 그 글은 아직 WAL 에만 있다. 처음부터 다시 한다.
+          if ((statSync(`${task.source}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) continue;
+          copyFileSync(task.source, task.target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE);
+          cloned = true;
+        } catch (error) {
+          if (!String((error as { code?: unknown }).code).startsWith("SQLITE_BUSY")) throw error;
+        } finally { if (locked) db.exec("ROLLBACK"); }
+      }
+    } finally { db.close(); }
+    if (!cloned) return false;
+    // 사본의 머리에는 WAL 로 쓰던 표시가 남아 있다. 옆 파일(-wal·-shm) 없이 읽기 전용으로 열리는 한 파일로 바꾼다.
+    const copy = new deps.Database(task.target, { readwrite: true, create: false });
+    try {
+      const mode = copy.query<{ journal_mode: string }, []>("PRAGMA journal_mode = DELETE").get();
+      if (mode?.journal_mode !== "delete") throw new Error("Backup DB copy kept its write-ahead log");
+    } finally { copy.close(); }
+    // macOS 의 SQLite 는 저널 방식을 바꿔 닫아도 -shm 을 남긴다. 닫힌 사본의 것이라 내용이 없다.
+    if ((statSync(`${task.target}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) throw new Error("Backup DB copy kept its write-ahead log");
+    for (const suffix of ["-wal", "-shm"]) rmSync(task.target + suffix, { force: true });
+    const fd = openSync(task.target, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try { fsyncSync(fd); } finally { closeSync(fd); }
+    return true;
+  }
   if (task.op === "vacuum") {
     const db = new deps.Database(task.source, { readonly: true });
     try {
@@ -98,7 +148,23 @@ function backupTask(deps: BackupTaskDeps, task: BackupTask | { op: "checkOpen"; 
 }
 
 /** Live bindings: tests that spy on node:fs see these reads too. */
-const hereDeps = (): BackupTaskDeps => ({ Database, openSync, fstatSync, readSync, closeSync, fsyncSync, constants, createHash });
+const hereDeps = (): BackupTaskDeps => ({ Database, openSync, fstatSync, readSync, closeSync, fsyncSync, statSync, copyFileSync, rmSync, constants, createHash });
+
+/**
+ * DB 를 APFS 복제로 담는다(부르는 스레드에서). 담았으면 true. 복제할 수 없는 볼륨이거나 잠금을 얻지 못했으면 만들다 만 것을 치우고 false 다:
+ * 부르는 쪽이 VACUUM INTO 로 한다. 원본에는 WAL 을 본 파일로 옮기는 것 말고는 쓰지 않는다. target 은 아직 없는 이름이어야 한다.
+ */
+export function cloneDatabase(source: string, target: string): boolean {
+  if (existsSync(target)) throw new Error("Database copy target already exists");
+  try { if (runTaskHere({ op: "clone", source, target }) === true) return true; }
+  catch { /* 아래에서 치우고 VACUUM INTO 로 넘긴다. DB 가 상한 것이면 그쪽 검사가 까닭을 말한다. */ }
+  removeDatabaseCopy(target);
+  return false;
+}
+
+function removeDatabaseCopy(target: string): void {
+  for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(target + suffix, { force: true });
+}
 
 function runTaskHere(task: BackupTask): unknown {
   return backupTask(hereDeps(), task);
@@ -108,10 +174,10 @@ let workerUrl: string | undefined;
 /** A blob module, so a compiled binary needs no extra entry point. */
 function backupWorkerUrl(): string {
   return workerUrl ??= URL.createObjectURL(new Blob([`import { Database } from "bun:sqlite";
-import { openSync, fstatSync, readSync, closeSync, fsyncSync, constants } from "node:fs";
+import { openSync, fstatSync, readSync, closeSync, fsyncSync, statSync, copyFileSync, rmSync, constants } from "node:fs";
 import { createHash } from "node:crypto";
 const task = ${backupTask.toString()};
-const deps = { Database, openSync, fstatSync, readSync, closeSync, fsyncSync, constants, createHash };
+const deps = { Database, openSync, fstatSync, readSync, closeSync, fsyncSync, statSync, copyFileSync, rmSync, constants, createHash };
 self.onmessage = (event) => {
   let reply;
   try { reply = { ok: true, value: task(deps, event.data) }; }
@@ -363,6 +429,8 @@ function checkManifest(manifest: BackupManifest): void {
   if (new Date(manifest.createdAt).toISOString() !== manifest.createdAt) throw new Error("Invalid snapshot time");
   if (new Set(manifest.configs.map((entry) => entry.path)).size !== manifest.configs.length || !manifest.configs.some((entry) => entry.path === "config.json")) throw new Error("Invalid config inventory");
   if (new Set(manifest.attachments.map((entry) => entry.id)).size !== manifest.attachments.length || new Set(manifest.attachments.map((entry) => entry.path)).size !== manifest.attachments.length) throw new Error("Duplicate backup attachment");
+  const pictures = [...manifest.artifactPictures ?? [], ...manifest.missingArtifactPictures ?? []];
+  if (new Set(pictures.map((entry) => entry.sha256)).size !== pictures.length) throw new Error("Duplicate backup artifact picture");
   // 아래 DB 검사(`check`)가 파일에 거는 범위와 같다. 표시 길에는 DB 검사가 없어 manifest 의 판 번호로 본다(이주가 적은 앞 판으로 되돌린 경우).
   if (manifest.schemaVersion < 1 || manifest.schemaVersion > MIGRATIONS.length) throw new Error("Unsupported backup DB schema");
 }
@@ -378,6 +446,11 @@ function* verifySteps(directory: string): Steps<BackupSnapshot> {
     const path = backupPath(directory, join(directory, entry.path));
     // The DB file and any large attachment are one long read each: the worker reads them. Small files are read here between yields as before.
     const actual = entry === manifest.database || entry.size >= WORKER_DIGEST_BYTES ? yield* task<Digest>({ op: "digest", path }) : backupFile(path);
+    if (actual.size !== entry.size || actual.sha256 !== entry.sha256) throw new Error("Backup size/hash mismatch");
+    yield;
+  }
+  for (const entry of manifest.artifactPictures ?? []) {
+    const actual = backupFile(backupPath(directory, picturePath(directory, entry.sha256)));
     if (actual.size !== entry.size || actual.sha256 !== entry.sha256) throw new Error("Backup size/hash mismatch");
     yield;
   }
@@ -398,6 +471,9 @@ function* verifySteps(directory: string): Steps<BackupSnapshot> {
         return tail && tail !== ".." && !tail.startsWith(`..${sep}`) && !isAbsolute(tail);
       })) throw new Error("Invalid source attachment path");
     }
+    // 자료가 가리키는 그림과, 담은 그림·빠졌다고 적은 그림이 하나도 어긋나지 않아야 한다(크기까지).
+    const pictures = pictureInventory(db), packed = new Map([...manifest.artifactPictures ?? [], ...manifest.missingArtifactPictures ?? []].map((entry) => [entry.sha256, entry.size]));
+    if (pictures.length !== packed.size || pictures.some((picture) => packed.get(picture.sha256) !== picture.size)) throw new Error("Backup artifact picture inventory mismatch");
     const refsSchema = z.array(z.object({ id: z.string(), path: z.string() }));
     for (const [table, column] of [["messages", "attachments"], ["files", "attachments"], ["decisions", "images"]]) {
       let checked = 0;
@@ -410,6 +486,23 @@ function* verifySteps(directory: string): Steps<BackupSnapshot> {
     }
   } finally { db.close(); }
   return { directory, manifest };
+}
+
+function picturePath(root: string, sha256: string): string { return join(root, PICTURE_DIR, pictureName(sha256)); }
+
+/** 그림 파일 하나의 문제(없음·링크·읽지 못함·디스크 오류). 공간 부족 같은 백업 전체의 실패는 여기 들지 않는다. */
+const PICTURE_UNREADABLE = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EACCES", "EPERM", "EIO"]);
+
+/** 라이브의 그림을 스냅샷에 담는다. 없거나 이름(내용 해시)과 다르면 만들다 만 것을 치우고 null. */
+function packPicture(home: string, picture: Digest, target: string): Digest | null {
+  try {
+    const copied = backupFile(backupPath(home, picturePath(home, picture.sha256)), target);
+    if (copied.sha256 === picture.sha256 && copied.size === picture.size) return copied;
+  } catch (error) {
+    if (!PICTURE_UNREADABLE.has((error as { code?: string }).code ?? "") && (error as Error).message !== "Backup symlink refused") throw error;
+  }
+  rmSync(target, { force: true });
+  return null;
 }
 
 const STALE_PENDING_MS = 3_600_000;
@@ -442,12 +535,34 @@ export function createBackup(options: BackupOptions): BackupSnapshot {
   } catch (error) { throw toStorageError(error, "백업 실패"); }
 }
 
+/** 복제본도 라이브 DB 가 바뀌는 만큼은 갈라진다(라이브 측정: 10분에 4 MB). 시작할 때 이만큼은 남아 있어야 한다. */
+const CLONE_HEADROOM = 0.05;
+
 /** 스냅샷 하나에는 DB 사본과 첨부 전체가 든다. 그 1.5배가 남아 있지 않으면 쓰기 전에 그만둔다. */
 function requireBackupSpace(root: string, bytes: number, freeBytes?: (root: string) => number): void {
   let free: number;
   try { free = freeBytes ? freeBytes(root) : (() => { const disk = statfsSync(root); return Number(disk.bavail) * Number(disk.bsize); })(); }
   catch { return; } // 남은 공간을 알 수 없으면 예전처럼 진행한다.
   if (free < bytes * 1.5) throw Object.assign(new Error("Not enough free space for a backup snapshot"), { code: "ENOSPC" });
+}
+
+/**
+ * 디스크-3: DB 사본의 두 종류. 보통은 라이브 DB 와 블록을 나눠 갖는 복제본이라 자리를 거의 차지하지 않지만, 디스크의 그 블록이 상하면 둘 다 상한다.
+ * 그래서 일주일에 하나는 VACUUM INTO 로 통째로 새로 쓴다. 복제본에만 이 표시 파일을 둔다(표시가 없으면 통째로 쓴 것이다: 0.3.4 까지의 스냅샷이 그렇다).
+ * manifest 에 적지 않는 까닭: 이전 판은 모르는 칸이 든 manifest 를 거절해, 판을 되돌리면 백업을 복원할 수 없게 된다. 검증·복원은 두 종류가 같다.
+ */
+const CLONED_MARK = ".cloned-database";
+export const FULL_COPY_INTERVAL_MS = 7 * 86_400_000;
+export function isFullCopy(directory: string): boolean { return !existsSync(join(directory, CLONED_MARK)); }
+
+/** 이 홈의 통째로 쓴 사본이 일주일 안에 있는가. 하루 백업의 몇 분 어긋남으로 여드레째로 밀리지 않게 한 시간을 덜 센다. */
+function hasRecentFullCopy(root: string, home: string, now: number): boolean {
+  // 이름의 시각과 표시 파일로 먼저 거른다(첨부가 많으면 manifest 하나가 크다).
+  return readdirSync(root).filter((name) => SNAPSHOT_NAME.test(name)).sort().reverse().some((name) => {
+    const at = Number(name.slice(9, 22)), directory = join(root, name);
+    if (at > now || now - at >= FULL_COPY_INTERVAL_MS - 3_600_000 || !isFullCopy(directory)) return false;
+    try { return readCandidate(directory, name).manifest.sourceHome === home; } catch { return false; }
+  });
 }
 
 /** The caller owns both home and root for every step. */
@@ -464,22 +579,50 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
     mkdirSync(join(stage, "attachments"), { mode: 0o700 });
     const database = backupPath(home, join(home, "iamceo.db"));
     const source = new Database(database, { readonly: true });
-    let attachmentBytes: number;
-    try { attachmentBytes = source.query<{ total: number | null }, []>("SELECT SUM(size) AS total FROM attachments").get()?.total ?? 0; }
+    let attachmentBytes: number, sourceVersion = 0;
+    try { sourceVersion = plainSchemaVersion(source.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version); attachmentBytes = (source.query<{ total: number | null }, []>("SELECT SUM(size) AS total FROM attachments").get()?.total ?? 0) + pictureInventory(source).reduce((sum, picture) => sum + picture.size, 0); }
     finally { source.close(); }
     // 공간이 모자란 채로 시작하면 수백 MB 를 썼다 지우기를 되풀이하고, 같은 디스크를 쓰는 다른 세션의 쓰기까지 실패시킨다.
     // 첨부를 APFS clone 으로 담을 수 있으면 첨부는 공간을 쓰지 않으므로 새로 쓰는 DB 사본만 센다.
     const clones = cloneSupported(home, stage);
-    requireBackupSpace(root, statSync(database).size + (clones ? 0 : attachmentBytes), options.freeBytes);
-    yield* task({ op: "check", path: database, maxVersion: MIGRATIONS.length });
-    yield;
-    yield* task({ op: "vacuum", source: database, target: join(stage, "iamceo.db") });
-    chmodSync(join(stage, "iamceo.db"), 0o600);
+    const size = statSync(database).size, files = clones ? 0 : attachmentBytes;
+    // DB 도 복제할 수 있으면 복제한다. 일주일에 하나는 통째로 새로 쓰되, 그럴 자리가 없으면 백업을 거르지 않고 복제본으로 남긴다.
+    // 이 판이 모르는 DB 는 WAL 도 옮기지 않는다: 아래 원본 검사가 그대로 거절한다.
+    const known = sourceVersion >= 1 && sourceVersion <= MIGRATIONS.length;
+    let clone = clones && known && hasRecentFullCopy(root, home, now.getTime());
+    if (clones && known && !clone) {
+      try { requireBackupSpace(root, size, options.freeBytes); } catch { clone = true; }
+    }
+    requireBackupSpace(root, (clone ? size * CLONE_HEADROOM : size) + files, options.freeBytes);
+    const target = join(stage, "iamceo.db");
+    if (clone) {
+      let made: unknown = false;
+      try { made = yield* task({ op: "clone", source: database, target }); }
+      catch { /* 아래에서 치우고 통째로 쓴다. DB 가 상한 것이면 그쪽 검사가 까닭을 말한다. */ }
+      if (made === true) writeFileSync(join(stage, CLONED_MARK), "", { mode: 0o600, flag: "wx" });
+      else {
+        clone = false;
+        removeDatabaseCopy(target);
+        console.warn("[backup] DB 를 복제로 담지 못해 통째로 새로 씁니다");
+        requireBackupSpace(root, size + files, options.freeBytes);
+      }
+      yield;
+    }
+    if (!clone) {
+      // 복제본은 원본과 바이트가 같아 아래의 사본 검사 하나로 넉넉하다. VACUUM INTO 는 원본이 온전한지 먼저 본다.
+      yield* task({ op: "check", path: database, maxVersion: MIGRATIONS.length });
+      yield;
+      yield* task({ op: "vacuum", source: database, target });
+    }
+    chmodSync(target, 0o600);
     yield;
     const schemaVersion = yield* task<number>({ op: "check", path: join(stage, "iamceo.db"), maxVersion: MIGRATIONS.length });
     yield;
     const db = new Database(join(stage, "iamceo.db"), { readonly: true });
     const attachments: BackupManifest["attachments"] = [];
+    const pictures: NonNullable<BackupManifest["artifactPictures"]> = [];
+    const missing: NonNullable<BackupManifest["missingArtifactPictures"]> = [];
+    let revived = 0;
     const resized: { id: string; size: number }[] = [];
     try {
       for (const [index, row] of attachmentRows(db).entries()) {
@@ -499,7 +642,20 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
         attachments.push({ id: row.id, sourcePath: row.path, path, ...copied });
         yield;
       }
+      // 방금 담은 DB 사본이 가리키는 그림만. 이름이 내용 해시라 해시가 다르면 라이브 파일이 상한 것이다: 상한 것은 담지 않는다.
+      // 없거나 상한 그림은 앞선 백업에서 라이브에 되살린 뒤 담고, 거기에도 없으면 빠졌다고 적고 나머지 백업을 끝낸다.
+      for (const picture of pictureInventory(db)) {
+        const target = picturePath(stage, picture.sha256);
+        mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+        let copied = packPicture(home, picture, target);
+        if (!copied && revivePicture(join(home, PICTURE_DIR), root, picture)) { copied = packPicture(home, picture, target); revived++; }
+        if (copied) pictures.push(copied);
+        else missing.push({ ...picture, files: pictureOwners(db, picture.sha256) });
+        yield;
+      }
     } finally { db.close(); }
+    if (revived) console.warn(`[backup] 없어지거나 깨진 자료 그림 ${revived}개를 앞선 백업에서 되살렸습니다`);
+    if (missing.length) console.warn(`[backup] 자료 그림 ${missing.length}개는 앞선 백업에도 없어 빼고 백업합니다. 그 그림을 쓰는 자료: ${missingPictureFiles(missing).slice(0, 5).join(", ")}`);
     if (resized.length) {
       const copy = new Database(join(stage, "iamceo.db"));
       try {
@@ -520,6 +676,8 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
       format: 1, id, createdAt, applicationVersion: VERSION, sourceHome: home,
       sourceHomeAliases: home === resolve(options.home) ? [] : [resolve(options.home)], schemaVersion,
       database: { path: "iamceo.db", ...databaseDigest }, configs, attachments,
+      ...(pictures.length ? { artifactPictures: pictures } : {}),
+      ...(missing.length ? { missingArtifactPictures: missing } : {}),
       externalSecrets: { apnsP8: "separate_backup_required_not_included" },
       verification: { integrity: "ok", foreignKeys: "ok", attachments: "ok" },
     };
@@ -533,6 +691,8 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
       try { fsyncSync(fd); } finally { closeSync(fd); }
     }
     syncBackupDirectory(join(stage, "attachments"));
+    for (const folder of new Set(pictures.map((entry) => dirname(picturePath(stage, entry.sha256))))) syncBackupDirectory(folder);
+    if (pictures.length) syncBackupDirectory(join(stage, PICTURE_DIR));
     syncBackupDirectory(stage);
     const directory = join(root, id);
     renameSync(stage, directory);
@@ -546,6 +706,8 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
     if (existsSync(stage)) rmSync(stage, { recursive: true });
   }
 }
+
+function missingPictureFiles(missing: NonNullable<BackupManifest["missingArtifactPictures"]>): string[] { return [...new Set(missing.flatMap((entry) => entry.files))].sort(); }
 
 const SNAPSHOT_NAME = /^snapshot-\d{13}-[a-f0-9-]{36}$/;
 const newestFirst = (a: BackupSnapshot, b: BackupSnapshot) => b.manifest.createdAt.localeCompare(a.manifest.createdAt) || b.manifest.id.localeCompare(a.manifest.id);
@@ -562,13 +724,18 @@ type Verified = Map<string, string>;
  * A snapshot at rest: every file its manifest names (and the manifest), by inode, size and change times. Writing a file's bytes
  * always moves its ctime, which user space cannot set back, so an equal stamp means nothing was written since it was verified.
  */
-function snapshotStamp(snapshot: BackupSnapshot): string | null {
+function* snapshotStamp(snapshot: BackupSnapshot): Steps<string | null> {
   try {
     // backupPath 와 같게 링크를 거부한다: 각 파일은 아래 lstat 의 isFile 이, 사이의 attachments 폴더는 여기서 본다
     // (폴더를 밖으로 옮기고 링크를 두면 안의 파일 inode·ctime 은 그대로라 stamp 만으로는 모른다).
     if (snapshot.manifest.attachments.length && !lstatSync(join(snapshot.directory, "attachments")).isDirectory()) return null;
+    const pictures = (snapshot.manifest.artifactPictures ?? []).map((entry) => `${PICTURE_DIR}/${pictureName(entry.sha256)}`);
+    for (const folder of new Set(pictures.flatMap((path) => [PICTURE_DIR, dirname(path)]))) if (!lstatSync(join(snapshot.directory, folder)).isDirectory()) return null;
     const hash = createHash("sha256").update(`${snapshot.manifest.id}\n`);
-    for (const path of ["manifest.json", snapshot.manifest.database.path, ...snapshot.manifest.configs.map((entry) => entry.path), ...snapshot.manifest.attachments.map((entry) => entry.path)]) {
+    let looked = 0;
+    for (const path of ["manifest.json", snapshot.manifest.database.path, ...snapshot.manifest.configs.map((entry) => entry.path), ...snapshot.manifest.attachments.map((entry) => entry.path), ...pictures]) {
+      // 0.3.5: 자료 그림까지 만 개가 넘을 수 있다. 한 덩어리로 서버를 붙잡지 않는다.
+      if (++looked % 1000 === 0) yield;
       const stat = lstatSync(join(snapshot.directory, path));
       if (!stat.isFile()) return null;
       hash.update(`${path}\0${stat.ino}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\n`);
@@ -605,8 +772,7 @@ function writeMark(snapshot: BackupSnapshot, stamp: string): void {
 }
 
 /** After a full verification. `persist` writes the mark; the caller then owns the backup root. */
-function remember(verified: Verified, snapshot: BackupSnapshot, persist: boolean): void {
-  const stamp = snapshotStamp(snapshot);
+function remember(verified: Verified, snapshot: BackupSnapshot, stamp: string | null, persist: boolean): void {
   if (!stamp) return;
   verified.set(snapshot.directory, stamp);
   if (persist && readMark(snapshot) !== stamp) writeMark(snapshot, stamp);
@@ -616,13 +782,13 @@ function remember(verified: Verified, snapshot: BackupSnapshot, persist: boolean
  * True when this exact snapshot was verified in full before (by this process, or by an earlier one per its mark) and still passes
  * every cheap check verifySteps makes. Only the hashes and the DB checks are skipped; anything else that fails goes to full verification.
  */
-function alreadyVerified(verified: Verified, snapshot: BackupSnapshot): boolean {
+function* alreadyVerified(verified: Verified, snapshot: BackupSnapshot): Steps<boolean> {
   try {
     // stamp 는 manifest 에 적힌 파일만 본다: 그 밖에 생긴 옆 파일과 이 판이 열 수 있는 판 번호인지는 따로 본다.
     checkStandalone(snapshot.directory);
     checkManifest(snapshot.manifest);
   } catch { return false; }
-  const stamp = snapshotStamp(snapshot);
+  const stamp = yield* snapshotStamp(snapshot);
   if (!stamp || (verified.get(snapshot.directory) ?? readMark(snapshot)) !== stamp) return false;
   try { for (const config of snapshot.manifest.configs) checkConfig(join(snapshot.directory, config.path)); }
   catch { return false; }
@@ -650,7 +816,7 @@ function* listSteps(backupDir: string, verified?: Verified): Steps<BackupSnapsho
         // Do not re-hash every retained snapshot each day, nor after every restart. Deletion and restore always verify in full.
         let candidate: BackupSnapshot | undefined;
         try { candidate = readCandidate(directory, entry.name); } catch { /* Verified in full below, which reports why. */ }
-        if (candidate && alreadyVerified(verified, candidate)) {
+        if (candidate && (yield* alreadyVerified(verified, candidate))) {
           snapshots.push(candidate);
           yield;
           continue;
@@ -659,7 +825,7 @@ function* listSteps(backupDir: string, verified?: Verified): Steps<BackupSnapsho
       const snapshot = yield* verifySteps(directory);
       if (snapshot.manifest.id !== entry.name) continue;
       snapshots.push(snapshot);
-      if (verified) remember(verified, snapshot, true);
+      if (verified) remember(verified, snapshot, yield* snapshotStamp(snapshot), true);
     } catch { /* Keep damaged candidates for diagnosis; they cannot suppress a new backup. */ }
     yield;
   }
@@ -694,19 +860,29 @@ function* pruneSteps(root: string, daily: number, weekly: number, verified?: Ver
   const snapshots = yield* listSteps(root, verified);
   const homes = new Map<string, { days: Set<string>; weeks: Set<string> }>();
   const removed: string[] = [];
+  const weekOf = (snapshot: BackupSnapshot): string => {
+    const date = new Date(snapshot.manifest.createdAt);
+    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+    return date.toISOString().slice(0, 10);
+  };
+  // 디스크-3: 한 주를 대표하는 것은 그 주에 통째로 쓴 사본이다(없으면 예전처럼 그 주의 마지막 것).
+  const representative = new Map<string, BackupSnapshot>();
+  for (const snapshot of snapshots) {
+    const key = `${weekOf(snapshot)}\n${snapshot.manifest.sourceHome}`, chosen = representative.get(key);
+    if (!chosen || (!isFullCopy(chosen.directory) && isFullCopy(snapshot.directory))) representative.set(key, snapshot);
+  }
   for (const snapshot of snapshots) {
     // A shared backup volume must not let one home's snapshots evict another's.
     let buckets = homes.get(snapshot.manifest.sourceHome);
     if (!buckets) { buckets = { days: new Set(), weeks: new Set() }; homes.set(snapshot.manifest.sourceHome, buckets); }
     const { days, weeks } = buckets;
     const day = snapshot.manifest.createdAt.slice(0, 10);
-    const date = new Date(snapshot.manifest.createdAt);
-    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
-    const week = date.toISOString().slice(0, 10);
+    const week = weekOf(snapshot);
     const keepDay = !days.has(day) && days.size < daily;
-    const keepWeek = !weeks.has(week) && weeks.size < weekly;
-    days.add(day);
+    // `weeks` 는 만난 차례(최근 주부터)다. 주마다 하나만 남기고, 최근 `weekly` 주까지만 본다.
     weeks.add(week);
+    const keepWeek = [...weeks].indexOf(week) < weekly && representative.get(`${week}\n${snapshot.manifest.sourceHome}`) === snapshot;
+    days.add(day);
     if (keepDay || keepWeek) continue;
     // Recheck immediately before deleting; never traverse unrelated directories.
     verified?.delete(snapshot.directory);
@@ -857,6 +1033,8 @@ export class BackupManager {
   lastError: Error | null = null;
   private timer?: ReturnType<typeof setInterval>;
   private lastSuccessAt?: number;
+  /** 마지막 백업에서 뺀 자료 그림. 백업은 성공이지만 그 자료는 열리지 않는다. */
+  private missingPictures: { count: number; files: string[] } | null = null;
   private failures = 0;
   private retryAt = 0;
   private readonly verified: Verified = new Map();
@@ -877,9 +1055,15 @@ export class BackupManager {
     return classifyStorageError(error) ?? coded ?? message ?? (error instanceof Error ? error.name : "unknown");
   }
   /** 진단용. 백업이 며칠째 실패하고 있어도 알 길이 없던 것을 화면·로그가 읽을 수 있게 한다. */
-  status(): { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; nextAttemptAt: string | null } {
+  status(): { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; nextAttemptAt: string | null; missingPictures?: { count: number; files: string[] } } {
     return { lastSuccessAt: this.lastSuccessAt === undefined ? null : new Date(this.lastSuccessAt).toISOString(), failing: this.lastError !== null, failures: this.failures,
-      cause: this.lastError ? this.cause(this.lastError) : null, nextAttemptAt: this.retryAt ? new Date(this.retryAt).toISOString() : null };
+      cause: this.lastError ? this.cause(this.lastError) : null, nextAttemptAt: this.retryAt ? new Date(this.retryAt).toISOString() : null,
+      ...(this.missingPictures ? { missingPictures: this.missingPictures } : {}) };
+  }
+  private succeeded(manifest: BackupManifest): void {
+    this.lastSuccessAt = Date.parse(manifest.createdAt);
+    const missing = manifest.missingArtifactPictures;
+    this.missingPictures = missing ? { count: missing.length, files: missingPictureFiles(missing) } : null;
   }
   /**
    * 오래된 보관분 정리. 실패해도 방금 만든 백업은 성공이다: 정리만 간격을 늘려 가며 다시 한다.
@@ -901,9 +1085,10 @@ export class BackupManager {
   }
   private log(line: string): void { (this.options.log ?? (text => console.error(text)))(line); }
   /** After a full verification outside a root-owning step (restart, a new snapshot): mark it only while owning the backup folder. */
-  private remember(snapshot: BackupSnapshot): void {
-    try { withHomeOwner(this.options.backupDir, () => remember(this.verified, snapshot, true)); }
-    catch { remember(this.verified, snapshot, false); }
+  private async remember(snapshot: BackupSnapshot, cooperation: Cooperation): Promise<void> {
+    const stamp = await cooperate(snapshotStamp(snapshot), cooperation, (next) => next());
+    try { withHomeOwner(this.options.backupDir, () => remember(this.verified, snapshot, stamp, true)); }
+    catch { remember(this.verified, snapshot, stamp, false); }
   }
   /**
    * 배포·설치 직전 사본 정리. 새 스냅샷을 만들기 전에 한다(디스크가 차서 스냅샷을 못 만들 때도 공간을 돌려받는다). 실패해도 백업은 이어 간다.
@@ -943,13 +1128,13 @@ export class BackupManager {
         for (const candidate of backupCandidates(this.options.backupDir)) {
           if (candidate.manifest.sourceHome !== key) continue;
           // Verified in full by an earlier process and untouched since (its mark): no re-hash on every deploy.
-          if (alreadyVerified(this.verified, candidate)) {
-            this.lastSuccessAt = Date.parse(candidate.manifest.createdAt);
+          if (await cooperate(alreadyVerified(this.verified, candidate), cooperation, (next) => next())) {
+            this.succeeded(candidate.manifest);
             break;
           }
           try {
-            this.remember(await cooperate(verifySteps(candidate.directory), cooperation, (next) => next()));
-            this.lastSuccessAt = Date.parse(candidate.manifest.createdAt);
+            await this.remember(await cooperate(verifySteps(candidate.directory), cooperation, (next) => next()), cooperation);
+            this.succeeded(candidate.manifest);
             break;
           } catch (error) { if (error instanceof BackupCancelled) throw error; }
         }
@@ -971,8 +1156,8 @@ export class BackupManager {
         } finally { home.release(); }
       } catch (error) { throw error instanceof BackupCancelled ? error : toStorageError(error, "백업 실패"); }
       // The snapshot exists now: a failed prune must not make the retry create another full copy.
-      this.lastSuccessAt = Date.parse(snapshot.manifest.createdAt);
-      this.remember(snapshot);
+      this.succeeded(snapshot.manifest);
+      await this.remember(snapshot, cooperation);
       await this.prune(cooperation, now);
       if (this.loggedCause !== null) (this.options.log ?? (line => console.error(line)))(`[backup] 정기 백업이 다시 성공했습니다 (${snapshot.manifest.createdAt})`);
       this.lastError = null;

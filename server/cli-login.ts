@@ -464,6 +464,8 @@ export interface CliLoginDeps {
   keepMs?: number;
   /** 시험용: 계정 목록이 Gemini 줄을 다시 읽기를 기다리는 가장 긴 시간(ms). 기본 2초. */
   geminiRowWaitMs?: number;
+  /** 시험용: 새로 고침이 아닌 계정 목록 응답이 다시 읽기를 기다리는 가장 긴 시간(ms). 기본 0.5초. */
+  accountRowWaitMs?: number;
   /** 시험용: 계정 읽기를 바꾼다. */
   readAccount?: (cli: CliAccountCli) => Promise<AccountRead>;
   /** 로그인이 끝난 뒤 떠 있는 팀장에게 새 계정을 적용한다(오케스트레이터). */
@@ -501,6 +503,11 @@ interface Session {
 const ACTIVE: ReadonlySet<CliLoginPhase> = new Set(["starting", "waiting", "verifying"]);
 /** 계정 목록 응답이 Gemini 줄을 다시 읽기(`agy models`)를 기다리는 가장 긴 시간. 넘으면 마지막으로 읽은 값을 싣는다(CliLogins.geminiRow). */
 const GEMINI_ROW_WAIT_MS = 2_000;
+/**
+ * 0.3.5: 대표가 새로 고침을 누르지 않은 계정 목록 응답이 다시 읽기를 기다리는 가장 긴 시간(CLI 모두). refreshing 을 읽어 다시 부르는 앱에만 쓴다(그 전 앱은
+ * 옛 값에 머문다). 마지막으로 읽은 값이 있을 때만이고, 넘으면 그 값을 싣고 읽기는 뒤에서 끝난다(응답의 refreshing). 예전에는 1분이 지난 뒤 열 때마다 `agy models` 를 2초 기다리고도 대개 옛 값을 실었다.
+ */
+const ACCOUNT_ROW_WAIT_MS = 500;
 
 export class CliLoginError extends Error {
   constructor(readonly status: number, readonly code: ErrorCode, message?: string) { super(message ?? ERROR_CODES[code].ko); }
@@ -564,9 +571,22 @@ export class CliLogins {
   private now(): number { return (this.deps.now ?? Date.now)(); }
   private log(line: string): void { (this.deps.log ?? ((l: string) => console.log(l)))(`[cli-login] ${line}`); }
 
-  /** 출시 앱이 아는 두 CLI(Claude·Codex)의 지금 계정. force 면 캐시(1분)를 건너뛴다. */
-  async accounts(force = false): Promise<CliAccount[]> {
-    return Promise.all(LEGACY_CLI_ACCOUNT_CLIS.map(async cli => (await this.account(cli, force)).account));
+  /**
+   * 출시 앱이 아는 두 CLI(Claude·Codex)의 지금 계정. force 면 캐시(1분)를 건너뛰고 새로 읽은 값을 끝까지 기다린다.
+   * 0.3.5: quick(refreshing 을 아는 앱)이고 force 가 아니고 마지막으로 읽은 값이 있으면 다시 읽기를 잠깐(ACCOUNT_ROW_WAIT_MS)만 기다리고 그 값을 준다.
+   */
+  async accounts(force = false, quick = false): Promise<CliAccount[]> {
+    return Promise.all(LEGACY_CLI_ACCOUNT_CLIS.map(async cli => {
+      const read = this.account(cli, force), last = force || !quick ? null : this.lastRead.get(cli)?.read ?? null;
+      return (last ? await within(read, this.rowWaitMs()) ?? this.lastRead.get(cli)?.read ?? last : await read).account;
+    }));
+  }
+
+  private rowWaitMs(): number { return this.deps.accountRowWaitMs ?? ACCOUNT_ROW_WAIT_MS; }
+
+  /** 0.3.5: 계정 목록에 보이는 CLI 가운데 아직 다시 읽는 중인 것이 있다(이번 응답에 마지막 값을 실었다. 조금 뒤 다시 부르면 새 값이 온다). */
+  refreshing(): boolean {
+    return [...this.accountCache].some(([cli, entry]) => !entry.done && (cli !== "gemini" || this.geminiShown()));
   }
 
   /** 0.3.0: 지금까지 마지막으로 읽어 둔 계정(새로 읽지 않는다. CLI 를 띄우지 않는다). '메인 컴퓨터' 상태(GET /api/host)가 쓴다. */
@@ -588,18 +608,18 @@ export class CliLogins {
   /**
    * 계정 목록(GET /api/cli-accounts)에 실을 Gemini 줄. `agy models` 가 느리거나 멈춰도 응답(옛 칸의 Claude·Codex 줄까지)을 붙잡지 않는다.
    * - 이미 도는 읽기가 있으면 그것을 쓴다(agy 를 겹쳐 띄우지 않는다). 아니면 1분이 지났거나 force 일 때 다시 읽기를 건다.
-   * - 마지막으로 읽은 값이 있으면: "wait" 는 그 읽기를 2초(GEMINI_ROW_WAIT_MS)까지만, "cached" 는 기다리지 않고, 그 안에 끝나지 않으면 마지막 값을 싣는다
+   * - 마지막으로 읽은 값이 있으면: "wait" 는 그 읽기를 2초(GEMINI_ROW_WAIT_MS, quick 이고 force 가 아니면 ACCOUNT_ROW_WAIT_MS)까지만, "cached" 는 기다리지 않고, 그 안에 끝나지 않으면 마지막 값을 싣는다
    *   (읽기는 뒤에서 끝나 다음 응답에 실린다).
    * - 아직 한 번도 읽지 못했으면: "wait" 는 끝날 때까지(`agy models` 의 제한 시간 15초 안) 기다리고, "cached" 는 null(이번 응답에 Gemini 줄이 없다).
    * 보일 때가 아니면 null(agy 를 띄우지 않는다).
    */
-  async geminiRow(force: boolean, mode: "wait" | "cached"): Promise<CliAccount | null> {
+  async geminiRow(force: boolean, mode: "wait" | "cached", quick = false): Promise<CliAccount | null> {
     if (!this.geminiShown()) return null;
     const cached = this.accountCache.get("gemini");
     const read = cached && !cached.done ? cached.read : this.account("gemini", force);
     const last = this.lastRead.get("gemini")?.read ?? null;
     if (!last) return mode === "wait" ? (await read).account : null;
-    const fresh = await within(read, mode === "wait" ? (this.deps.geminiRowWaitMs ?? GEMINI_ROW_WAIT_MS) : 0);
+    const fresh = await within(read, mode !== "wait" ? 0 : quick && !force ? this.rowWaitMs() : this.deps.geminiRowWaitMs ?? GEMINI_ROW_WAIT_MS);
     return (fresh ?? last).account;
   }
 

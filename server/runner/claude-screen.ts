@@ -116,20 +116,40 @@ const QUIET_LOOKBACK = 14;
  * 뒤 작업 이름은 2.1.331 의 턴 끝 줄 꼬리(`· 1 shell still running`)로도 읽는다.
  */
 export function claudeQuietScreen(screen: string): { label: string | null } | null {
-  if (inputText(screen) !== "") return null;
+  const read = readQuiet(screen);
+  return "busy" in read ? null : read;
+}
+
+/**
+ * 0.3.5: claudeQuietScreen 이 아니라고 한 까닭과 그 줄의 꼴. 끝난 화면이면 null. 판정에는 쓰지 않고 서버 기록에만 남긴다(CoreRunner.noteClaudeScreenBusy).
+ * 줄은 글자를 가려(한글 → 가, 영문 → a, 숫자 → 0) 60자까지만 준다: 대화 내용은 남기지 않고 어느 규칙에 어떤 꼴이 걸렸는지만 알 수 있다.
+ */
+export function claudeBusyReason(screen: string): { code: string; shape: string } | null {
+  const read = readQuiet(screen);
+  if (!("busy" in read)) return null;
+  const shape = read.line.trim().replace(/\s+/g, " ").slice(0, 60).replace(/\p{Script=Hangul}/gu, "가").replace(/[A-Za-z]/g, "a").replace(/\p{N}/gu, "0")
+    .replace(/(?![a가])\p{L}/gu, "x");
+  return { code: read.busy, shape };
+}
+
+function readQuiet(screen: string): { label: string | null } | { busy: string; line: string } {
+  const busy = (code: string, line = "") => ({ busy: code, line });
+  const typed = inputText(screen);
+  if (typed !== "") return busy(typed === null ? "no_input_box" : "draft", typed ?? "");
   const lines = scanDim(screen).map((l) => l.text);
   const box = inputBox(lines);
-  if (!box) return null;
-  if (lines.slice(box.bottom + 1).some((line) => /esc to interrupt/i.test(line))) return null;
+  if (!box) return busy("no_input_box");
+  const footer = lines.slice(box.bottom + 1).find((line) => /esc to interrupt/i.test(line));
+  if (footer !== undefined) return busy("footer_interrupt", footer);
   let label: string | null = null;
   let nearest = true;
   for (let i = box.top - 1, seen = 0; i >= 0 && seen < QUIET_LOOKBACK; i--) {
     const line = lines[i]!;
     if (!line.trim() || /^\s{24,}\S/.test(line)) continue;
     seen++;
-    if (nearest && /^\s*[❯>]/.test(line)) return null;
+    if (nearest && /^\s*[❯>]/.test(line)) return busy("prompt_echo", line);
     nearest = false;
-    if (/esc to interrupt/i.test(line)) return null;
+    if (/esc to interrupt/i.test(line)) return busy("interrupt_hint", line);
     if (!SPINNER_HEAD.test(line)) continue;
     // 좁은 칸에서는 상태 줄이 다음 줄로 접힌다.
     // 0.3.3(12-23 라이브): 빈 줄 너머는 접힌 줄이 아니다. 끝난 턴의 줄 아래 다른 세션의 글 `› Message from @…: … (ctrl+o to expand)` 까지 이어 붙여
@@ -140,10 +160,10 @@ export function claudeQuietScreen(screen: string): { label: string | null } | nu
     const wait = /^[·✢✳✶✻✽]\s+Waiting for (\d+ .+?) to finish\b/.exec(joined);
     if (wait) { label ??= wait[1]!.replace(/\s+/g, " "); continue; }
     // 도는 상태 줄(Thinking… (12s …, 첫 1초의 괄호 없는 Finagling…)이다. 끝난 턴의 줄(Worked for 3m · Cogitated for 13s …)은 그대로 둔다.
-    if (/…\s*\(|\.\.\.\s*\(/.test(joined)) return null;
+    if (/…\s*\(|\.\.\.\s*\(/.test(joined)) return busy("status_timer", joined);
     // 괄호 없는 말줄임은 그 줄 하나만 본다: 짧아서 접히지 않고, 이어 붙이면 아래 할 일 목록 줄의 "…" 까지 상태 줄로 읽는다.
     if (!STATUS_LINE.test(line)) continue;
-    if (SPINNING.test(line)) return null;
+    if (SPINNING.test(line)) return busy("status_spinning", line);
     const left = STILL_RUNNING.exec(line.trimEnd()) ?? STILL_RUNNING.exec(joined);
     if (left) label ??= left[1]!.replace(/\s+/g, " ");
   }

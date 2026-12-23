@@ -72,7 +72,7 @@ import { CLI_INFO, CLI_PROVIDERS, memberConfig, staffConfig } from "../shared/ty
 import type { Config } from "./config.ts";
 import { briefly, type AgentToolDef, type AgentToolResult, type AskWaitResult, type OrchestratorApi } from "./orchestrator-api.ts";
 import { josa, renderRole, type RoleVars } from "./roles.ts";
-import { noteRulesAfterCompact, noteSecretaryModeChange, projectRules, takeRuleNotice } from "./project-rules.ts";
+import { notePmRefusesPeers, noteRulesAfterCompact, noteSecretaryModeChange, projectRules, takeRuleNotice } from "./project-rules.ts";
 import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, InterruptReason, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
@@ -92,6 +92,7 @@ import { ScreenPrompts } from "./screen-prompt.ts";
 import { ToolPermissions, type GeminiEffectiveMode, type ToolPermissionPoll, type ToolPermissionRequest } from "./tool-permission.ts";
 import { exactSource, measureContext, pctOfWindow, validWindow } from "./runner/context.ts";
 import { mcpPluginIds } from "./claude-plugins.ts";
+import { claudeSessionSettings } from "./claude-session-settings.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, RunnerStartResult, RunnerTerminalIdentity, RunnerReattachResult, DeliveryRepair } from "./runner/types.ts";
 import { ApiError, type AppliedConfig, type ExecutionJournal, type NewDelivery, type Store, type WorktreeRole } from "./store.ts";
 import { clipUtf16, RESERVED_HANDLES } from "./text.ts";
@@ -112,6 +113,8 @@ export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/mem
 import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "./text.ts";
 import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { SystemWatch } from "./system-watch.ts";
+import { WorkFolders } from "./work-folders.ts";
+import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
 import { newWorktreeId, WorktreeFlows, type CreatedWorktree, type WorktreeDoctorFacts } from "./flows/worktree.ts";
@@ -122,6 +125,7 @@ import { ERROR_CODES } from "../shared/error-codes.ts";
 import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 
 // 전달 글(§4)은 delivery-text.ts 가 만든다. 예전처럼 이 파일에서 가져가는 곳(시험)을 위해 같은 이름으로 내보낸다.
+import { isTidyNote, tidyNote, tidyNotices } from "./stale-notices.ts";
 import { quotedInline, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
 export { formatAnswer, formatInstruction, formatReport, formatSystem, formatTidy, formatTodoDone, formatTodoUndone, formatUserMessage, guardLines, normalizeSpace, quoteNeedsContext, TIDY_HEAD } from "./delivery-text.ts";
 export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
@@ -170,6 +174,8 @@ export interface OrchestratorTimings extends RestartWakePacing {
   accountReopenRetryMs?: number;
   /** 0.2.14: 저장 공간·엔진 고장 감시 간격(기본 1분). 0 이면 감시하지 않는다(시험). */
   systemWatchMs?: number;
+  /** 디스크가 가득 차 적지 못한 턴 끝을 다시 처리하기까지. 없으면 5초. */
+  storageRetryMs?: number;
   /** 0.2.12: 한도 카드의 이어가기가 바뀐 계정을 찾았을 때 다시 열기를 기다리는 가장 긴 시간. 없으면 ACCOUNT_RESUME_WAIT_MS. */
   accountResumeWaitMs?: number;
   /** 0.2.13: 턴 끝 측정 뒤 쉬는 때 압축을 판단하기까지(상태가 쉬는 중으로 바뀌기를 기다린다). 없으면 3초. */
@@ -436,6 +442,8 @@ const CANCEL_STOP_RETRY_MS = 60_000;
 function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
   return d.kind === "system" && d.text === PREP_TURN_TEXT;
 }
+/** 0.3.5: 넣지 않고 거둔 지난 알림의 전달 기록에 남기는 까닭. */
+const STALE_REASONS = { superseded: "같은 알림의 새 글로 대신했습니다", closed: "그 할 일이 닫혀 보내지 않았습니다", old: "오래 기다린 지난 소식이라 보내지 않았습니다" } as const;
 /**
  * 재실측 문제 18: 설정 바꾸기 인계 글인가(switchProvider 가 formatSystem 으로 줄 세운 글: configChangeLine 머리 + '…세션…' 여는 말).
  * 비서 앞에 쌓인 앞 인계 글을 새 글로 대신할 때만 쓴다.
@@ -868,6 +876,8 @@ export class Orchestrator implements OrchestratorApi {
   private readonly secretaryFlows: SecretaryFlows;
   /** 0.3.0 팀장별 작업본(server/flows/worktree.ts). git 은 server/worktrees.ts 한 곳에서 부른다. */
   readonly worktrees: WorktreeFlows;
+  /** 0.3.5(디스크-1·4): 오래된 작업 폴더·서브에이전트 기록 정리(server/work-folders.ts). */
+  readonly workFolders: WorkFolders;
   /** 0.3.0: 같은 이름 team_add 를 묶는 표(부른 이에게 턴이 없을 때, 진행 중인 호출만). 열쇠 = 프로젝트·부른 이·이름. */
   private readonly addsInFlight = new Map<string, Promise<AddMemberResult>>();
   /** 터미널 직접 조작·실행 엔진 상태·런타임 정보·v2 작업 영수증(terminal-control.ts). */
@@ -969,7 +979,11 @@ export class Orchestrator implements OrchestratorApi {
       isBusy: member => this.isBusy(member),
       attachmentsFor: (member, attachments) => this.ownerFlows.attachmentsFor(member, attachments),
       beginConductor: (project, retainOnFailure) => this.beginConductor(project, retainOnFailure),
-      answerDecision: (decisionId, req, relayed) => this.ownerFlows.answerDecision(decisionId, req, relayed),
+      answerDecision: (decisionId, req, relayed) => {
+        // 0.3.5(디스크-1): 폴더를 휴지통으로 옮기는 카드는 비서가 대신 답하지 않는다.
+        if (this.workFolders.owns(decisionId)) throw new ApiError(403, ERROR_CODES.storage_cleanup_owner_only.ko, "storage_cleanup_owner_only");
+        return this.ownerFlows.answerDecision(decisionId, req, relayed);
+      },
       stopForCancel: (member, delivery, sourceId) => this.stopForCancel(member, delivery, sourceId),
       noteAnswered: memberId => this.noteSecretaryAnswered(memberId),
       // 재실측 문제 12: 같은 흐름의 다음 소식이 곧 올 수 있으면 소식 창을 잠깐 더 연다(시험이 timings.secretaryChat 으로 덮는다).
@@ -984,6 +998,8 @@ export class Orchestrator implements OrchestratorApi {
     this.store.setReplyActivity((memberId, run) => this.secretaryReplyActivity(memberId, run));
     // 0.3.0: 팀장별 작업본. 쓰기 허용은 라이브 홈(또는 IAMCEO_WORKTREE_WRITES=1)일 때만(§12-2).
     const worktreeEnv = deps.worktreeEnv ?? process.env;
+    this.workFolders = new WorkFolders({ store: this.store, home: this.config.home, claudeHome: this.config.claudeHome, git: new WorktreeGit(), writable: () => worktreeWritesAllowed(this.config.home),
+      say: (projectId, ref) => { if (!this.closed) this.systemMessage(projectId, ref); } });
     this.worktrees = new WorktreeFlows({
       store: this.store, home: this.config.home, git: deps.worktreeGit ?? new WorktreeGit({ env: worktreeEnv }), env: worktreeEnv,
       claudeConfigPath: this.config.claudeHome ? join(this.config.claudeHome, ".claude.json") : join(homedir(), ".claude.json"),
@@ -1150,14 +1166,39 @@ export class Orchestrator implements OrchestratorApi {
         const member = this.store.getMember(event.memberId);
         if (member && member.backend && member.backend !== runner.kind) return;
         if (this.runtimes.get(event.memberId)?.closing && (event.type !== "status" || event.status === "gone")) return;
-        const before = this.eventQueues.get(event.memberId);
-        const pending = (before ? before.then(async () => {
-          if (!this.closed) await this.onRunnerEvent(event);
-        }) : this.onRunnerEvent(event)).catch((e) => console.error("실행기 이벤트 처리 오류:", event.type, e));
-        this.eventQueues.set(event.memberId, pending);
-        void pending.finally(() => { if (this.eventQueues.get(event.memberId) === pending) this.eventQueues.delete(event.memberId); });
+        this.queueRunnerEvent(event);
       });
     }
+  }
+
+  /** 팀장마다 온 순서대로 처리한다. */
+  private queueRunnerEvent(event: RunnerEvent): void {
+    const before = this.eventQueues.get(event.memberId);
+    const pending = (before ? before.then(async () => {
+      if (!this.closed) await this.measured(`runner:${event.type}`, () => this.onRunnerEvent(event));
+    }) : this.measured(`runner:${event.type}`, () => this.onRunnerEvent(event))).catch((e) => console.error("실행기 이벤트 처리 오류:", event.type, e));
+    this.eventQueues.set(event.memberId, pending);
+    void pending.finally(() => { if (this.eventQueues.get(event.memberId) === pending) this.eventQueues.delete(event.memberId); });
+  }
+
+  private readonly turnEndRetries = new Set<ReturnType<typeof setTimeout>>();
+  /**
+   * 0.3.5(platform-7): 디스크가 가득 차 턴 끝을 하나도 적지 못했다. 그 턴을 '아직 끝을 못 본 것'으로 되돌리고 잠시 뒤 다시 처리한다. 예전에는 본 것으로만 남아
+   * 같은 끝이 다시 와도 버렸고, 실행 기록이 '도는 중'으로 남았다. 그 사이 새 세션·새 턴이 시작됐으면 다시 온 끝은 onRunnerEvent 가 예전처럼 거른다.
+   */
+  private savingTurnEnd(event: Extract<RunnerEvent, { type: "turn_end" }>, write: () => void): void {
+    try { write(); }
+    catch (error) {
+      if (isStorageFull(error) && event.turn != null) this.retryTurnEnd(event, event.turn);
+      throw error;
+    }
+  }
+  private retryTurnEnd(event: RunnerEvent, turn: number): void {
+    const seen = this.observedTurns.get(event.memberId);
+    if (seen?.ended === turn) this.observedTurns.set(event.memberId, { ...seen, ended: -1 });
+    const timer = setTimeout(() => { this.turnEndRetries.delete(timer); if (!this.closed) this.queueRunnerEvent(event); }, this.timings.storageRetryMs ?? 5_000);
+    timer.unref?.();
+    this.turnEndRetries.add(timer);
   }
 
   /** Serve startup owns a private daemon; diagnostics remain read-only and shutdown leaves it alive. */
@@ -2477,8 +2518,9 @@ export class Orchestrator implements OrchestratorApi {
         notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs,
         // 0.3.0(W12-3): 디스크 부족 단계에 들어서면 잠든 팀장의 안전한 작업본을 치우고, 기록이 있을 때만 할 일 상세에 작업본 줄을 덧붙인다.
         onDiskLow: () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.onDiskLow().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); },
-        diskDetailExtra: () => this.worktrees.diskTodoExtra() });
+        diskDetailExtra: () => [this.workFolders.biggest(), this.worktrees.diskTodoExtra()].filter(line => line !== null) });
       this.systemWatch.start();
+      this.workFolders.start();
     }
   }
 
@@ -2572,6 +2614,18 @@ export class Orchestrator implements OrchestratorApi {
   private tickMeasure: (<T>(name: string, work: () => T) => T) | null = null;
   /** 서버 조립(bin/iamceo.ts)이 지연 감시(LoopMonitor.run)를 넘긴다. 넘기지 않으면 지금처럼 재지 않는다. */
   measureTickSteps(run: <T>(name: string, work: () => T) => T): void { this.tickMeasure = run; }
+  /**
+   * 0.3.5: 가장 자주 도는 세 일(전달 처리 pump, 실행기 사건 runner:<종류>, 터미널 관측 observe)에도 이름을 붙인다. 이름이 없어 12-12 이후 멈춤 기록 66건 가운데
+   * 54건이 '원인 모름'이었다. 이름에 팀장 ID 는 넣지 않는다. segment 는 await 뒤에 이어지는 구간의 이름이다(LoopMonitor.segment).
+   */
+  measureWork(run: <T>(name: string, work: () => T) => T, segment: (name: string) => void): void {
+    this.workMeasure = { run, segment };
+    for (const runner of this.runners.values()) if (runner instanceof CoreRunner) runner.measureWork(segment);
+  }
+  private workMeasure: { run: <T>(name: string, work: () => T) => T; segment: (name: string) => void } | null = null;
+  private measured<T>(name: string, work: () => T): T { return this.workMeasure ? this.workMeasure.run(name, work) : work(); }
+  /** 0.3.5: 서버를 켠 뒤 전달 처리(pumpOnce)가 돈 횟수. 5분 상태 줄([vitals])이 앞 줄과의 차이를 적는다. */
+  pumpRuns = 0;
   private readonly tickFailures = new Map<string, number>();
   private tickFailed(name: string, error: unknown): void {
     // 같은 실패가 틱마다 되풀이되면 1분에 한 줄만 남긴다.
@@ -2683,6 +2737,9 @@ export class Orchestrator implements OrchestratorApi {
     if (this.tick) clearInterval(this.tick);
     if (this.healthTimer) clearInterval(this.healthTimer);
     this.systemWatch?.stop();
+    this.workFolders.stop();
+    for (const timer of this.turnEndRetries) clearTimeout(timer);
+    this.turnEndRetries.clear();
     this.geminiModels?.stop();
     this.geminiQuota?.stop();
     if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
@@ -2940,7 +2997,7 @@ export class Orchestrator implements OrchestratorApi {
     // 0.2.10: Gemini 팀장은 막힘 코드 대신 인증 오류로 끝난 실행으로 가린다(geminiLoginStopped).
     const loginStopped = account === "login" && (member.blockedCode === "login_required" || this.geminiLoginStopped(member));
     // 0.3.0: 세션을 끝내면 적용 기록이 지워진다. 인계 글의 '역할 변경'은 그 전의 기록과 견준다.
-    const appliedRole = this.store.getAppliedConfig(member.id)?.roleMode ?? null;
+    const applied = this.store.getAppliedConfig(member.id), appliedRole = applied?.roleMode ?? null;
     // 멈출 때 하던 실행은 세대를 바꾸기 전에 찾는다(바꾼 뒤에는 새 세대의 기록만 보인다).
     const loginRunId = loginStopped ? this.loginStopRun(member) : null;
     const handling = rt.closing || rt.starting || (!fromPump && rt.pumping) || rt.reopening || !!rt.turn || member.status === "working" || (member.status === "blocked" && !usage && !loginStopped);
@@ -3010,6 +3067,7 @@ export class Orchestrator implements OrchestratorApi {
         const carryStop = this.rotateCompactStop(member, resumable && sameProvider && member.cli === "claude");
         this.store.archiveAndRotateSession(member.id, patch.cli!, freshSession ? "fresh_session" : sameProvider ? "settings_change" : "provider_switch");
         carryStop();
+        this.notePeersRefused(this.store.requireMember(member.id), applied, this.desiredConfig(target));
         // 옛 터미널은 끝났다. 새 터미널을 띄우기 전에 보류를 풀고 이어가기 글을 줄에 세운다: 띄우기가 실패해도 다음 기동이 그 글부터 넣는다.
         if (usage) continued = this.resumeAfterUsageStop(member, usage, resumable, account === "usage" ? { kind: "account", label: "" } : sameProvider ? { kind: "model", label: this.modelLabel(target) } : { kind: "cli", label: cliShortName(patch.cli) });
         if (loginStopped) this.resumeAfterLoginStop(member, loginRunId, resumable && sameProvider);
@@ -3671,6 +3729,8 @@ export class Orchestrator implements OrchestratorApi {
     return this.toolPermissions.request(member, input, signal);
   }
   /** 0.3.4: 글로 답한 화면 카드에 온 답이 앞의 것과 같은가. null 이면 그런 카드가 아니다(글은 저장하지 않아 저장소가 견줄 수 없다). */
+  /** 이 답을 서버가 스스로 처리하는가(오래된 작업 폴더 카드). 그러면 실행기 연결을 묻지 않는다. */
+  handlesAnswer(decisionId: string, req: AnswerReq): boolean { return this.workFolders.owns(decisionId) && !req.note?.trim(); }
   sameTypedAnswer(decisionId: string, req: AnswerReq): boolean | null { return this.toolPermissions.sameTypedAnswer(decisionId, req); }
   /** K(E2): 같은 카드를 다시 기다린다(/agent/permission/wait). */
   async waitToolPermission(member: Member, id: string, signal?: AbortSignal): Promise<ToolPermissionPoll> {
@@ -3708,6 +3768,9 @@ export class Orchestrator implements OrchestratorApi {
       void task.then(done, done);
       return task;
     }
+    // 0.3.5(디스크-1): 오래된 작업 폴더 카드에서 선택지만 고른 답은 서버가 맡는다. 메모가 있으면 보통 결재처럼 총괄에게 간다.
+    const cleaned = this.workFolders.answer(decisionId, req);
+    if (cleaned) return cleaned;
     return this.ownerFlows.answerDecision(decisionId, req);
   }
 
@@ -4775,7 +4838,8 @@ export class Orchestrator implements OrchestratorApi {
     const cut = base + this.chat.tailCutMs;
     const pending = this.store.listPending(memberId);
     // 3차 실측 N4: 대표 글이 기다리면 request.reply 턴도 창 없이 끊는다(맡긴 직후 '얼마나 걸려?'·'아 취소해'가 4.3~4.6초 뒤에 읽혔다. 대표 글이 rule 보다 먼저다).
-    if (pending.some(isOwnerChat)) return cut;
+    // 0.3.5: 대표 글이 기다리면 더 일찍 끊는다(tailCutOwnerMs). 모으기를 0.6초로 줄여 멈춤이 그 안에 끝나려면 1초를 기다릴 수 없다.
+    if (pending.some(isOwnerChat)) return base + Math.min(this.chat.tailCutOwnerMs, this.chat.tailCutMs);
     // 3차 실측 N7: 답한 뒤 다른 도구를 부른 턴(workAfterAnswer)도 request.reply 턴처럼 창을 둔다. 검토 r4-2: 기다리는 것이 없으면 늘 창을 둔다.
     if (pending.some(d => d.wake) && !state.replied && !state.workAfterAnswer) return cut;
     const entry = this.secretaryActivity.get(memberId);
@@ -5342,7 +5406,9 @@ export class Orchestrator implements OrchestratorApi {
     if (!started.rejoined) this.runtime(memberId).resumedConversation = stored.cli === "gemini" && resumedFrom && started.sessionId === resumedFrom ? { sessionId: resumedFrom, runIds: [] } : null;
     // 이미 떠 있던 칸에 붙었으면 이번 인자가 들어간 것이 아니다.
     if (!started.rejoined && sent) {
+      const before = this.store.getAppliedConfig(memberId);
       this.store.setAppliedConfig(memberId, sent);
+      this.notePeersRefused(stored, before, sent);
       this.runtime(memberId).configGaveUp = null;
       this.runtime(memberId).roleSwitchRetries = 0;
       this.store.clearDeferredMemberConfig(memberId);
@@ -6083,7 +6149,8 @@ export class Orchestrator implements OrchestratorApi {
       try {
         do {
           rt.again = false;
-          await this.pumpOnce(memberId);
+          this.pumpRuns++;
+          await this.measured("pump", () => this.pumpOnce(memberId));
         } while (rt.again && !this.closed);
       } catch (e) {
         // 정리 중의 오류가 다시 새면 rt.pumping 이 거부되고, 호출부 대부분은 void 라 프로세스가 끝난다.
@@ -6408,6 +6475,7 @@ export class Orchestrator implements OrchestratorApi {
     if (member.backend === "core" && this.terminal.terminalLeaseListeners.size) {
       await this.pumpWait(memberId, "lease_cleanup", () => Promise.all([...this.terminal.terminalLeaseListeners].map(ended => ended(memberId, null))));
     }
+    this.workMeasure?.segment("pump");
     if (this.store.inputState(memberId).lease) return this.judged(memberId, "manual_control");
     if (this.terminal.terminalMutations.has(memberId)) return this.judged(memberId, "session_busy");
     if (member.backend === "core" && member.statusObservation && member.statusObservation.ownership !== "verified" && !(member.status === "offline" && member.statusObservation.error?.code === "no_owned_terminal")) return this.judged(memberId, "ownership_unverified");
@@ -6643,14 +6711,16 @@ export class Orchestrator implements OrchestratorApi {
     }
     if (!hasWake) return this.judged(memberId, asking.size ? "ask_hold" : "no_wake");
 
-    // 0.3.1(C2 모으기): 비서 모드의 비서가 받는 대표 글은 펌프 전에 잠깐(마지막 글 + 1.8초, 첫 글부터 최대 6초) 모아 한 봉투로 넣는다(연달아 보낸 글이
+    // 0.3.1(C2 모으기): 비서 모드의 비서가 받는 대표 글은 펌프 전에 잠깐(마지막 글 + 0.6초, 다시 묶은 글이면 1.8초, 첫 글부터 최대 6초) 모아 한 봉투로 넣는다(연달아 보낸 글이
     // 따로 답해지고 요청이 갈라지던 T03). 모드가 꺼진 프로젝트·PM·팀장 직접 글은 모으지 않는다(지금 그대로 곧바로).
     const secretaryChat = this.secretaryChatOn(member);
     // 재실측 문제 14: 준비 턴이 장애·한도로 끊긴 뒤의 이어가기 글뿐이면 그 이어가기도 준비 턴으로 넣는다(resumesPrep).
     const resumePrep = secretaryChat && this.resumesPrep(member, this.sendablePending(memberId));
     const prepTurn = secretaryChat && (resumePrep || (!this.dropSupersededPrep(memberId) && this.sendablePending(memberId).some(isPrepTurn)));
     if (secretaryChat && !prepTurn) {
-      const due = gatherDeadline(this.sendablePending(memberId), this.chat.gatherMs, this.chat.gatherMaxMs);
+      const waiting = this.sendablePending(memberId);
+      const again = this.chat.gatherMs > 0 && waiting.some(d => isOwnerChat(d) && this.ownerRestarts.has(d.refId!));
+      const due = gatherDeadline(waiting, again ? Math.max(this.chat.gatherMs, this.chat.regatherMs) : this.chat.gatherMs, this.chat.gatherMaxMs);
       if (due !== null && due > Date.now()) {
         this.scheduleRetry(memberId, rt, due);
         return this.judged(memberId, "gathering");
@@ -6682,6 +6752,7 @@ export class Orchestrator implements OrchestratorApi {
       this.releaseSlots();
       return this.judged(memberId, fresh.some(d => d.wake) ? "retry_wait" : later.size ? "ask_hold" : "no_wake");
     }
+    fresh = this.tidyWaitingNotices(member, fresh);
     // 0.2.7 묶음 5 검토: 깨어 있는 동안 바뀐 대표 상시 규칙(압축 뒤 다시 알릴 목록 포함)은 대기열에 미리 두지 않고, 실제로 봉투를 보낼 이때 한 건으로 만들어 싣는다.
     // 재시작으로 끊긴 일의 이어가기 글은 혼자 나가므로(sendablePending) 그 봉투에는 싣지 않는다.
     const resumeId = this.store.getRestartWake(memberId)?.resumeId;
@@ -6789,7 +6860,24 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.0 팀장별 작업본(W8): 막기·지침(R1~R3)·Codex 인자가 달라지는 세션만 칸을 둔다(꺼진 프로젝트·비서·본사 AI 는 예전 적용 기록과 글자까지 같다).
     const worktreeRole = this.worktreeRoleOf(member);
     return { model, effort, staffModel: staff.model, staffEffort: staff.effort, ...(account ? { account } : {}), ...geminiMode, ...(cliUpdate ? { cliUpdate } : {}),
-      ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}), ...roleMode, ...(worktreeRole ? { worktreeRole } : {}) };
+      ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}), ...roleMode,
+      ...(this.refusesPeers(member) ? { peerInbound: "refuse" as const } : {}), ...(worktreeRole ? { worktreeRole } : {}) };
+  }
+
+  /**
+   * 0.3.5: 다른 Claude 세션이 직접 보낸 글(SendMessage)을 거절하고 띄울 세션인가. 비서 모드가 켜진 프로젝트의 PM(Claude)뿐이다: 그 글은 묶기·'진행 보고는 깨우지 않기'를
+   * 거치지 않고 PM 을 바로 깨우고, 대표가 볼 기록도 남지 않았다(12-21~23: PM 334턴 가운데 194턴이 도구 없이 끝나거나 답장뿐이었다). 모드를 끈 프로젝트는 그대로다.
+   */
+  private refusesPeers(member: Pick<Member, "kind" | "cli" | "projectId">): boolean {
+    return member.kind === "conductor" && member.cli === "claude" && this.store.secretaryModeOn(member.projectId);
+  }
+
+  /**
+   * 0.3.5: 이미 PM 이던 세션이 이번 띄우기부터 직접 글을 거절한다. 떠 있는 팀장의 지침에는 그 말이 없으니 알린다(모드를 새로 켤 때는 켜짐 안내에 같은 줄이 있다).
+   * 다시 여는 길(switchProvider)은 세션을 바꾸며 적용 기록을 지우므로 그 거래에서, 잠든 PM 을 깨우는 길은 띄운 뒤(applyStarted)에 부른다.
+   */
+  private notePeersRefused(pm: Member, before: AppliedConfig | null, now: AppliedConfig): void {
+    if (now.peerInbound && before?.roleMode === "pm" && !before.peerInbound) notePmRefusesPeers(this.store, pm);
   }
 
   /**
@@ -6845,7 +6933,8 @@ export class Orchestrator implements OrchestratorApi {
   private sameLaunchExtras(want: AppliedConfig, have: AppliedConfig): boolean {
     // 0.3.0: 총괄 ↔ PM(비서 모드)이 바뀌면 지침이 달라 같은 대화로 다시 연다.
     // 0.3.0(W8·R4): 작업본 칸(worktreeRole)이 바뀌면(켜고 끄기, pmMayMerge) 훅·지침·Codex 인자가 달라 같은 대화로 다시 연다. 칸이 없는 옛 기록은 null 이다.
-    return (want.tools ?? null) === (have.tools ?? null) && (want.roleMode ?? null) === (have.roleMode ?? null) && (want.worktreeRole ?? null) === (have.worktreeRole ?? null);
+    // 0.3.5: PM 이 다른 세션의 직접 글을 거절하는가(peerInbound). 이 칸이 없는 옛 기록의 PM 은 새 판을 띄운 뒤 쉬는 때에 한 번 다시 열려 거절과 새 지침을 싣는다.
+    return (want.tools ?? null) === (have.tools ?? null) && (want.roleMode ?? null) === (have.roleMode ?? null) && (want.peerInbound ?? null) === (have.peerInbound ?? null) && (want.worktreeRole ?? null) === (have.worktreeRole ?? null);
   }
 
   /**
@@ -7262,6 +7351,29 @@ export class Orchestrator implements OrchestratorApi {
    * 원본이 바뀐 전달(체크를 푼 할 일의 완료 알림, 다시 열린 결재의 답, 지워진 글)은 봉투에 넣을 수 없다.
    * 한 건이 봉투 전체를 거절시켜 그 직원의 대기열이 통째로 영영 막혔다. 보낼 뜻이 없어진 것만 거두고 나머지는 보낸다.
    */
+  /**
+   * 0.3.5: 이번 봉투에 실을 깨우지 않는 알림을 정리한다(stale-notices.ts). 대신할 새 글이 있거나 끝난 일·오래된 진행 소식은 거두고, 남긴 것이 오래됐으면
+   * 맨 앞에 그 사실을 한 줄로 밝힌다. 이어가기 봉투(재시작으로 끊긴 일)는 건드리지 않는다. 정리에 실패하면 예전처럼 모두 싣는다.
+   */
+  private tidyWaitingNotices(member: Member, deliveries: Delivery[]): Delivery[] {
+    if (!deliveries.some(d => !d.wake)) return deliveries;
+    const resumeId = this.store.getRestartWake(member.id)?.resumeId;
+    if (resumeId && deliveries.some(d => d.id === resumeId)) return deliveries;
+    try {
+      return this.store.transaction(() => {
+        const tidy = tidyNotices(deliveries, { now: Date.now(), todoOpen: id => this.store.getTodo(id)?.done === false, configHandoff: isConfigHandoff });
+        const gone = new Set(tidy.drop.filter(item => this.store.withdrawQueued(item.id, STALE_REASONS[item.why])).map(item => item.id));
+        if (gone.size) this.store.appendActivity(member.id, "system", textRef("activity.waiting_notices_tidied", { count: String(gone.size) }));
+        const rest = deliveries.filter(d => !gone.has(d.id));
+        const note = rest.some(isTidyNote) ? null : tidyNote(tidy);
+        return note ? [this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: note, wake: false }), ...rest] : rest;
+      });
+    } catch (e) {
+      console.warn(`[delivery] ${member.id}: 기다리던 알림을 정리하지 못했습니다:`, (e as Error).message);
+      return deliveries;
+    }
+  }
+
   private dropChangedSources(deliveries: Delivery[]): Delivery[] {
     return deliveries.filter(d => {
       if (d.kind === "compact" || this.deliveryRecovery.sourceRevision(d) !== null) return true;
@@ -8111,7 +8223,7 @@ export class Orchestrator implements OrchestratorApi {
         return this.onStatus(this.store.requireMember(member.id), e.status);
       case "turn_end":
         // 0.3.1(C3): 비서의 턴 끝 글이 대표에게 하는 답이면 실행을 닫을 때 보고 보완을 묻지 않는다(답 글은 onTurnEnd 가 남긴다).
-        this.noteSecretaryFinal(member, e);
+        this.savingTurnEnd(e, () => this.noteSecretaryFinal(member, e));
         // Gemini: 이어 띄운 뒤의 첫 턴이 같은 대화 id 로 끝났다. 그 대화가 이어 열린 것이다(새 대화였다면 첫 글을 받을 때 id 가 바뀌어 왔다).
         // 오류로 끝난 턴은 근거가 아니다(대화가 만들어지기 전에 끝났을 수 있다): 표식을 남겨 다음 턴에서 가린다.
         if (!e.isError) this.runtime(member.id).resumedConversation = null;
@@ -8120,7 +8232,7 @@ export class Orchestrator implements OrchestratorApi {
         if (this.backendOf(member) === "core" && e.isError && (member.cli === "gemini" ? geminiKind === "usage_limit" || geminiKind === "auth" : /quota|rate.?limit|usage.?limit|authentication|unauthorized|한도|인증/i.test(e.errorText ?? ""))) {
           const reason = member.cli === "gemini" ? geminiKind === "auth" ? "processing_auth" : "processing_quota" : /auth|unauthorized|인증/i.test(e.errorText ?? "") ? "processing_auth" : "processing_quota";
           const due = new Date(Date.now() + this.timings.turnErrorRetryMs).toISOString();
-          for (const run of pending) for (const id of run.deliveryIds) this.store.patchDeliveryRetry(id, { nextAttemptAt: due, retryScope: `member:${member.id}`, retryReason: reason });
+          this.savingTurnEnd(e, () => { for (const run of pending) for (const id of run.deliveryIds) this.store.patchDeliveryRetry(id, { nextAttemptAt: due, retryScope: `member:${member.id}`, retryReason: reason }); });
         }
         {
           // 0.2.9: 아직 넣는 중인 봉투의 실행은 이 턴 끝으로 닫지 않는다. 쓰기 결과가 나오면 정한다(deferredEnds → settleDispatch).
@@ -8130,7 +8242,8 @@ export class Orchestrator implements OrchestratorApi {
           const held: ReadonlySet<string> = e.isError ? new Set() : writing;
           const memberHandled = pending.length > held.size;
           for (const runId of held) this.deferredEnds.set(runId, { event: e, memberHandled });
-          this.endExecution(member, e.isError ? "error" : "success", e.errorText ?? e.reason ?? null, e.exitCode ?? null, e.turn, false, held);
+          // 한 트랜잭션이라 아무것도 적히지 않았고, 턴 문맥(onTurnEnd)도 아직 건드리지 않았다. 처음부터 다시 해도 겹치지 않는다.
+          this.savingTurnEnd(e, () => this.endExecution(member, e.isError ? "error" : "success", e.errorText ?? e.reason ?? null, e.exitCode ?? null, e.turn, false, held));
           if (held.size && !memberHandled) return;
         }
         if (e.isError && !pending.length && member.status === "error" && member.lastError === (e.errorText ?? "오류")) return;
@@ -9075,7 +9188,9 @@ export class Orchestrator implements OrchestratorApi {
       const settings = { statusLine: writeStatuslineWrapper(this.config.home),
         // 대표가 권한 방식을 확인하기 전에는 CLI 의 위험 모드 경고를 대신 꺼 주지 않는다.
         ...(this.store.getSettings().permissionMode === "bypassPermissions" && this.store.getSettings().permissionAcknowledged !== false ? { skipDangerousModePermissionPrompt: true } : {}),
-        ...(worktreeRole ? { permissions: { deny: ["EnterWorktree", "ExitWorktree"] } } : {}), ...(excludes ? { claudeMdExcludes: excludes } : {}) };
+        ...(worktreeRole ? { permissions: { deny: ["EnterWorktree", "ExitWorktree"] } } : {}), ...(excludes ? { claudeMdExcludes: excludes } : {}),
+        // 0.3.5: 긴 명령 출력은 파일로, 드물게 쓰는 스킬은 이름만, PM 은 다른 세션의 직접 글을 거절(claude-session-settings.ts).
+        ...claudeSessionSettings({ claudeHome: this.providerHomes?.claudeHome ?? defaultClaudeHome(), projectDirs: [project.cwd, member.cwd], refusePeers: this.refusesPeers(member) }) };
       writeFileSync(settingsFile, `${JSON.stringify(settings)}\n`, { mode: 0o600 });
     }
     return { systemPromptFile, mcpConfigFile, resume, settingsFile };

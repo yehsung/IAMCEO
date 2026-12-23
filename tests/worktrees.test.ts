@@ -18,7 +18,7 @@ import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
 import { ApiError, Store } from "../server/store.ts";
 import { CoreError } from "../server/runner/core-client.ts";
-import { adminDir, changedIgnored, cloneTree, ignoredFingerprint, inProgress, lockOwner, ProjectLocks, spawnGit, WorktreeGit, writesAllowed, type GitSpawn } from "../server/worktrees.ts";
+import { gitFailureLine, adminDir, changedIgnored, cloneTree, ignoredFingerprint, inProgress, lockOwner, ProjectLocks, spawnGit, WorktreeGit, writesAllowed, type GitSpawn } from "../server/worktrees.ts";
 import { SWEEP_IDLE_MS } from "../server/flows/worktree.ts";
 import { localFileRoots } from "../server/local-files.ts";
 import { exportProjectZip } from "../server/lifecycle/project-data.ts";
@@ -141,6 +141,35 @@ async function addOwn(t: Awaited<ReturnType<typeof enabled>>, name = "결제 연
   await t.orch.pump(added.member.id);
   return { member: t.store.requireMember(added.member.id), wt: t.store.getWorktreeForMember(added.member.id)! };
 }
+
+describe("0.3.5 만들기 실패의 까닭", () => {
+  const failure = async (t: Awaited<ReturnType<typeof enabled>>) => { try { await t.orch.addMember(t.project.id, { name: "결제 연동", handle: "pay" }); return null; } catch (e) { return e as { code?: string; message: string }; } };
+
+  test("같은 worktree_create_failed 라도 git 이 말한 까닭 한 줄이 붙는다(훅 실패, 'iamceo' 브랜치가 이미 있음). 이 Mac 의 폴더 경로와 비밀 값은 싣지 않는다", async () => {
+    const hook = await enabled();
+    const secret = `ghp_${"a1B2".repeat(9)}`;
+    writeFileSync(join(hook.work, ".git", "hooks", "post-checkout"), `#!/bin/sh\necho "fatal: hook needs $PWD/setup.sh token ${secret}" >&2\nexit 3\n`, { mode: 0o755 });
+    const refused = await failure(hook);
+    expect(refused?.code).toBe("worktree_create_failed");
+    expect(refused?.message).toStartWith("작업본을 만들지 못했습니다 (git: fatal: hook needs …/setup.sh");
+    expect(refused?.message).not.toContain(hook.work);
+    expect(refused?.message).not.toContain(secret);
+
+    const taken = await enabled();
+    ok(taken.work, "branch", "iamceo");
+    const blocked = await failure(taken);
+    expect(blocked?.code).toBe("worktree_create_failed");
+    expect(blocked?.message).toContain("refs/heads/iamceo");
+  }, 60_000);
+
+  test("gitFailureLine: 진행 글은 까닭이 아니다. 글이 없으면 종료 코드, 시간이 넘었으면 그렇게 적는다", () => {
+    const result = (stderr: string, extra = {}) => ({ code: 128, stdout: "", stderr, timedOut: false, ...extra });
+    expect(gitFailureLine(result("Preparing worktree (new branch 'iamceo/pay')\ngit-lfs: command not found\nerror: external filter 'git-lfs smudge -- %f' failed 127\nfatal: a.bin: smudge filter lfs failed\n"))).toBe("git: fatal: a.bin: smudge filter lfs failed");
+    expect(gitFailureLine(result("Preparing worktree (new branch 'iamceo/pay')\nHEAD is now at 1a2b3c4 init\n"))).toBe("git: exit code 128");
+    expect(gitFailureLine(result("", { code: -1, timedOut: true }))).toBe("git: timed out");
+    expect(gitFailureLine(result(`fatal: ${"가".repeat(400)}`)).length).toBeLessThan(220);
+  });
+});
 
 const codeOf = async (work: Promise<unknown>) => { try { await work; return "ok"; } catch (e) { return e instanceof ApiError ? e.code : (e as Error).message; } };
 const snapshot = (dir: string) => ({

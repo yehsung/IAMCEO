@@ -499,7 +499,7 @@ struct ChatQuickReplies: View {
         // 방금 보낸 글이 이미 떠 있으면 단추는 바로 물러난다.
         guard !store.isArchive, store.isSecretaryThread(router.chatTarget), isMac || store.sendingEcho(to: router.chatTarget) == nil else { return nil }
         let key = DraftStore.key(project: store.selectedProjectID, target: router.chatTarget)
-        guard drafts.text(for: key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, drafts.files(for: key).isEmpty else { return nil }
+        guard !drafts.hasContent(for: key) else { return nil }
         let ids = store.secretaryMemberIDs, members = store.members
         let thread = store.messages.filter { MessageScope.owner.includes($0) }
         return SecretaryQuickReplies.choices(thread) { AppStore.isSecretaryMessage($0, secretaryIDs: ids, members: members) }

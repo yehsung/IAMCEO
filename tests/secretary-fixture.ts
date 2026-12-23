@@ -86,7 +86,7 @@ export function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnab
   runner.store = store;
   store.patchSettings({ backend: "core" });
   for (const [key, value] of Object.entries(opts.settingRows ?? {})) store.db.query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
-  // 0.3.1(C2): 비서가 받는 대표 글 모으기(1.8초)는 이 틀에서 끈다(모으기 시험은 secretaryChat 을 넘겨 켠다). 나머지 비서 대화 동작은 기본값이다.
+  // 0.3.1(C2): 비서가 받는 대표 글 모으기(0.6초)는 이 틀에서 끈다(모으기 시험은 secretaryChat 을 넘겨 켠다). 나머지 비서 대화 동작은 기본값이다.
   // 재실측 문제 14: 준비 턴(prepTurn, 운영 기본 켬)도 이 틀에서는 끈다(띄울 때마다 보이지 않는 턴이 하나 더 돈다). 준비 턴 시험은 prepTurn: true 를 넘긴다.
   // 시험이 넘긴 secretaryChat 은 이 기본 위에 얹는다.
   const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings, secretaryChat: { gatherMs: 0, prepTurn: false, ...opts.timings?.secretaryChat } } });

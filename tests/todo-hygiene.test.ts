@@ -88,7 +88,51 @@ test("stale reminders are passive, durable, and limited to once per 72 hours", a
   const restarted = new Orchestrator({ config: loadConfig({ IAMCEO_HOME: t.home, IAMCEO_PORT: "0" }), store: t.store, runners: new Map() });
   expect(restarted.checkStaleTodos(now + DAY)).not.toContain(old.id);
   expect(t.orch.checkStaleTodos(now + 3 * DAY)).toContain(old.id);
-  expect(t.store.listPending(t.worker.id).filter(d => d.text.includes(`#${old.id}`))).toHaveLength(2);
+  // 0.3.5: 아직 넣지 않은 앞 안내는 새 안내로 대신한다(예전에는 쉬는 팀장에게 3일마다 쌓였다).
+  const waiting = t.store.listPending(t.worker.id).filter(d => d.text.includes(`#${old.id}`));
+  expect(waiting).toHaveLength(1);
+  expect(waiting[0]!.id).not.toBe(notice.id);
+  expect(t.store.getDelivery(notice.id)?.status).toBe("failed");
+});
+
+test("0.3.5: 새 지시와 함께 나가는 묵은 알림 — 닫힌 할 일·오래된 진행 소식은 빼고, 남긴 오래된 글은 오래됐다고 밝힌다", async () => {
+  const t = await setup();
+  const queue = (text: string, extra: Partial<Parameters<typeof t.store.enqueue>[0]> = {}, days = 0) => {
+    const d = t.store.enqueue({ projectId: t.project.id, memberId: t.worker.id, kind: "system", text: `[시스템] ${text}`, wake: false, ...extra });
+    if (days) t.store.db.query("UPDATE deliveries SET created_at = ? WHERE id = ?").run(new Date(Date.now() - days * DAY).toISOString(), d.id);
+    return d.id;
+  };
+  const closed = t.oldTodo(), open = t.oldTodo();
+  const reminder = (id: string, days: number) => `네가 부탁한 대표의 할 일 #${id} 'ASC 로그인' 이 ${days}일째 열려 있다. 다음에 그 일을 할 때 됐는지 직접 확인해라.`;
+  const closedReminder = queue(reminder(closed.id, 4)), firstReminder = queue(reminder(open.id, 4), {}, 5), lastReminder = queue(reminder(open.id, 9));
+  t.store.setTodoDone(closed.id, true);
+  const oldReport = queue("진행: 옛 소식", { kind: "report" }, 20), newReport = queue("진행: 어제 소식", { kind: "report" }, 1);
+  const firstConfig = queue("설정 변경. 같은 세션을 새 설정으로 이어 열었습니다.\n옛 설정", {}, 30), lastConfig = queue("설정 변경. 같은 세션을 새 설정으로 이어 열었습니다.\n새 설정", {}, 20);
+  // 모르는 종류(대표 답 원문이 실릴 수 있다)는 오래됐어도 뺄 수 없다.
+  const answer = queue("같은 안건의 결재는 대표가 답한 결재에 따라 닫혔습니다. 대표 답 원문: 그대로 진행", {}, 12);
+  // 대표가 마친 할 일에는 대표가 적은 답이 실린다. 이 글 말고는 볼 곳이 없다.
+  const finished = queue("대표 완료: ASC 로그인. 답: 새 계정으로 했어요", { kind: "todo_done", refType: "todo", refId: closed.id }, 15);
+  const sent = t.runner.sent.length;
+  await t.orch.pump(t.worker.id);
+  expect(t.runner.sent).toHaveLength(sent); // 깨우지 않는 글만으로는 나가지 않고, 정리도 하지 않는다.
+  expect(t.store.getDelivery(oldReport)?.status).toBe("queued");
+
+  t.store.enqueue({ projectId: t.project.id, memberId: t.worker.id, kind: "instruction", text: "[총괄] 새 지시" });
+  await t.orch.pump(t.worker.id);
+  expect(t.runner.sent).toHaveLength(sent + 1);
+  const wire = t.runner.sent.at(-1)!;
+  expect([closedReminder, firstReminder, oldReport, firstConfig].map(id => t.store.getDelivery(id)?.status)).toEqual(["failed", "failed", "failed", "failed"]);
+  expect([lastReminder, newReport, lastConfig, answer, finished].map(id => t.store.getDelivery(id)?.status)).not.toContain("failed");
+  expect(wire).not.toContain(`#${closed.id} 'ASC`);
+  expect(wire).not.toContain("옛 소식");
+  expect(wire).not.toContain("옛 설정");
+  for (const kept of [`#${open.id} 'ASC 로그인' 이 9일째`, "어제 소식", "새 설정", "대표 답 원문", "새 계정으로 했어요", "새 지시"]) expect(wire).toContain(kept);
+  expect(wire).toContain("7일 넘게 기다린 진행 보고·할 일 알림 1건은 싣지 않았습니다");
+  expect(wire).toContain("3건은 7일 넘게 기다린 것입니다");
+  expect(wire.indexOf("기다리던 지난 알림")).toBeLessThan(wire.indexOf("어제 소식"));
+  // 거둔 글은 '전달 확인 필요'로 뜨지 않고 활동에 한 줄로 남는다.
+  expect(t.orch.deliveryRecovery.memberNotices(t.worker.id, { limit: 50 }).items).toEqual([]);
+  expect(t.store.listActivity(t.worker.id).some(item => item.text.includes("지난 알림 4건"))).toBe(true);
 });
 
 test("strict three-day boundary, no recipient retry, and sleeping requester keep next-turn semantics", async () => {

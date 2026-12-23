@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { BackupManager, backupFile, createBackup, DEFAULT_BACKUP_POLICY, listBackups, pruneBackups, verifyBackup } from "../server/backup.ts";
+import { BackupManager, backupFile, createBackup, DEFAULT_BACKUP_POLICY, isFullCopy, listBackups, pruneBackups, verifyBackup } from "../server/backup.ts";
 import type { BackupSnapshot } from "../server/backup.ts";
 import { openDb, MIGRATIONS } from "../server/db.ts";
 import { acquireHomeOwner } from "../server/home-owner.ts";
@@ -573,7 +573,10 @@ describe("backup cadence, overlap and retention", () => {
     const retained = listBackups(f.root);
     expect(removed.length + retained.length).toBe(snapshots.length);
     const dates = retained.map((snapshot) => snapshot.manifest.createdAt.slice(0, 10));
-    for (const date of ["2026-11-04", "2026-11-03", "2026-11-02", "2026-11-01", "2026-10-31", "2026-10-30", "2026-10-29", "2026-10-25", "2026-10-18"]) expect(dates).toContain(date);
+    for (const date of ["2026-11-04", "2026-11-03", "2026-11-02", "2026-11-01", "2026-10-31", "2026-10-30", "2026-10-29"]) expect(dates).toContain(date);
+    // 앞선 두 주는 그 주에 통째로 쓴 사본(이레마다 하나)이 남는다.
+    expect(dates.filter((date) => date < "2026-10-29")).toEqual(["2026-10-22", "2026-10-15"]);
+    for (const kept of retained.filter((snapshot) => snapshot.manifest.createdAt < "2026-10-29")) expect(isFullCopy(kept.directory)).toBe(true);
     expect(retained).toHaveLength(9);
     expect(fs.existsSync(damaged.directory)).toBe(true);
     expect(fs.existsSync(join(f.root, ".pending-unrelated"))).toBe(true);

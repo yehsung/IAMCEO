@@ -5,6 +5,7 @@ import Foundation
 /// - 받은 말풍선(답변·완료·막힘·알림, 잇단 말풍선 묶음), 내 글의 '답함'(readAt·replyId), 요청 카드(replyMessageId·resultMessageId·amendedAt),
 ///   결재 카드(비서 글의 decisionId, 비서가 대표 말로 답한 결재), 빠른 답(choices), 기억 칩(memory), 하는 일(doing)·오래 걸림(slow).
 /// - `--permission-cards` 를 함께 주면 0.3.4 승인 카드 네 갈래(permissionCards)도 결재함과 비서 칸에 넣는다.
+/// - `--request-items` 를 함께 주면 0.3.5 요청 항목(addRequestItems: 시키신 일의 셈과 목록, 보내신 글과 다른 결재)도 넣는다.
 /// - 팀 소식 칸(channel 'team')의 PM 글: 저장된 이름은 '문의 자동화 총괄'이고 화면은 'PM'(A13).
 /// 자료는 SampleWorkspaceData 처럼 실제 서버가 만든 것이 아니다(0.3.1 서버 기능이 아직 함께 만들어지는 중이라 지어낸 값). 모양은
 /// shared/types.ts 와 같게 맞췄다. 통합 때 tests/sample-workspace.test.ts 로 실제 서버 응답을 만들게 되면 이 파일을 그것으로 바꾼다.
@@ -37,6 +38,9 @@ enum SampleSecretaryWorkspace {
         /// 0.3.1(R3): 결정 기록의 지난 기록.
         var pastRules: [Object] = []
         var deliveryNotices: Any
+        /// 0.3.5: 요청 id → 항목 목록(GET …/requests/:requestId/items 의 답). 비었으면 항목을 모르는 서버다.
+        var requestItems: [String: Object] = [:]
+        var files: [Object] = []
     }
 
     /// `template`: 같은 모양의 팀원 한 명(샘플의 다른 프로젝트 것). 칸을 빠뜨리지 않으려고 그것을 고쳐 쓴다.
@@ -256,6 +260,114 @@ enum SampleSecretaryWorkspace {
         ]]
         return Seed(summary: summary, state: state, messages: messages, revisions: revisions, requests: requests, rules: rules, pastRules: past,
                     deliveryNotices: notices)
+    }
+
+    static let itemsFileID = "f-sec-reply"
+
+    /// 0.3.5 요청 항목 견본. 요청 카드의 덧줄 셋(다른 곳·못 한 것·남은 것)과 목록의 모든 상태(끝·못 함·아직·그림), 넘어간 말, 비교,
+    /// 글이 다른 결재 하나를 한 프로젝트에서 본다. 모양은 shared/types.ts 의 RequestItemsResult 와 같다. 글은 모두 지어낸 예시다.
+    static func addRequestItems(to seed: inout Seed, now: Date, language: AppLanguage) {
+        func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
+        // 항목으로 나눌 만한 대표 글로 바꾼다(하신 말은 이 글에서 자른 것이다).
+        let copyWords = t("환불 답장 문구도 같이 다듬어 줘. 문의 번호를 답장 맨 위에 넣고, 배송 지연 안내는 붙인 그림처럼 바꿔 줘. 영어 답장도 하나 만들어 줘. 오늘도 고생 많았어!",
+                          "Please polish the refund reply copy too. Put the ticket number at the top of the reply, and make the late-delivery notice look like the picture. Write one reply in English as well. Thanks for today!")
+        let mailWords = t("자동 답장도 켜 줘. 밤 10시 뒤에는 보내지 말고, 주말에도 똑같이 해 줘", "Turn on auto-replies as well. Don't send any after 10 pm, and do the same on weekends")
+        let refundWords = t("어제 들어온 문의 중에 환불 건만 따로 모아 줘. 환불 금액 합계도 알려 줘", "Pull out just the refund tickets from yesterday. Tell me the total refund amount too")
+        let bodies = ["sa-a1": copyWords, "sa-c1": mailWords, "sa-b1": refundWords]
+        for index in seed.messages.indices { if let body = (seed.messages[index]["id"] as? String).flatMap({ bodies[$0] }) { seed.messages[index]["body"] = body } }
+
+        func item(_ n: Int, _ request: String, _ text: String, quote: String?, source: String, state: String, note: String? = nil, ref: String? = nil, file: String? = nil,
+                  via: String? = "worker", member: String) -> Object {
+            var value: Object = ["id": "ri_\(request)_\(n)", "n": n, "text": text, "quote": quote ?? NSNull(), "sourceKind": "message", "sourceId": source,
+                                 "state": state, "members": [member]]
+            if quote == nil { value["attachmentId"] = "at_sample_\(n)" }
+            if let note { value["note"] = note }
+            if let ref { value["ref"] = ref }
+            if let file { value["refFileId"] = file }
+            if let via, state != "open" { value["via"] = via }
+            return value
+        }
+        let reply = t("답장 문구", "Reply copy"), mail = t("메일 연결", "Mail hookup"), triage = t("문의 분류", "Ticket triage")
+        let fileTitle = t("환불 답장 초안", "Refund reply draft")
+        seed.requestItems = [
+            "rq_sample2": [
+                "items": [
+                    item(1, "sample2", t("환불 답장 문구 다듬기", "Polish the refund reply copy"), quote: t("환불 답장 문구도 같이 다듬어 줘", "Please polish the refund reply copy too"),
+                         source: "sa-a1", state: "done", ref: itemsFileID, file: itemsFileID, member: reply),
+                    item(2, "sample2", t("답장 맨 위에 문의 번호 넣기", "Ticket number at the top"),
+                         quote: t("문의 번호를 답장 맨 위에 넣고", "Put the ticket number at the top of the reply"), source: "sa-a1", state: "open", member: reply),
+                    item(3, "sample2", t("영어 답장 만들기", "Write an English reply"), quote: t("영어 답장도 하나 만들어 줘", "Write one reply in English as well"),
+                         source: "sa-a1", state: "not_done", note: t("영어로 온 문의가 아직 없어 어떤 말투로 쓸지 정하지 못했어요", "No tickets in English yet, so there's no tone to follow"), member: reply),
+                    // 첨부의 이름은 서버가 한국어로 짓고, 영어 화면에서는 앱이 바꿔 그린다(RequestItemsText.itemName).
+                    item(4, "sample2", "첨부한 그림 1", quote: nil, source: "sa-a1", state: "done", ref: t("배송 지연 안내 화면", "Late-delivery notice screen"),
+                         via: "pm", member: reply),
+                ],
+                "skipped": [["quote": t("오늘도 고생 많았어!", "Thanks for today!"), "note": t("인사말", "A greeting")]],
+                "texts": [
+                    ["keepId": "kt_sample1", "fileId": itemsFileID, "fileName": fileTitle, "compared": "different", "diffs": [
+                        ["was": t("불편을 드려 죄송합니다. 환불은 영업일 3일 안에 처리됩니다.", "We're sorry for the trouble. Your refund will be processed within 3 business days."),
+                         "now": t("불편을 끼쳐 죄송합니다. 환불은 영업일 3일 안에 처리됩니다.", "We apologize for the trouble. Your refund will be processed within 3 business days."), "page": 1],
+                        ["was": NSNull(), "now": t("언제든 다시 문의해 주시면 빠르게 도와드리겠습니다.", "Write to us again any time and we'll help right away."), "page": 1],
+                        ["was": t("감사합니다.", "Thank you."), "now": t("고맙습니다.", "Thanks so much."), "page": 2,
+                         "ownerWords": t("끝인사는 고맙습니다로 바꿔 줘", "Change the closing line to Thanks so much")],
+                    ] as [Object]] as Object,
+                    ["keepId": "kt_sample2", "fileId": NSNull(), "fileName": t("답장 안내 장표", "Reply guide slides"), "compared": "not_compared", "reason": "few_letters",
+                     "diffs": [Any]()] as Object,
+                ],
+            ],
+            "rq_sample3": [
+                "items": [
+                    item(1, "sample3", t("자동 답장 켜기", "Turn on auto-replies"), quote: t("자동 답장도 켜 줘", "Turn on auto-replies as well"), source: "sa-c1", state: "open", member: mail),
+                    item(2, "sample3", t("밤 10시 뒤에는 보내지 않기", "Nothing after 10 pm"), quote: t("밤 10시 뒤에는 보내지 말고", "Don't send any after 10 pm"), source: "sa-c1",
+                         state: "done", ref: t("답장 시간 설정", "Reply hours setting"), member: mail),
+                    item(3, "sample3", t("주말에도 똑같이", "Same on weekends"), quote: t("주말에도 똑같이 해 줘", "do the same on weekends"), source: "sa-c1", state: "open", member: mail),
+                ],
+                "skipped": [Any](), "texts": [Any](),
+            ],
+            "rq_sample1": [
+                "items": [
+                    item(1, "sample1", t("환불 건만 모으기", "Collect the refund tickets"),
+                         quote: t("어제 들어온 문의 중에 환불 건만 따로 모아 줘", "Pull out just the refund tickets from yesterday"), source: "sa-b1", state: "answered",
+                         note: t("48건 가운데 환불은 12건이에요", "12 of the 48 tickets were refunds"), member: triage),
+                    item(2, "sample1", t("환불 금액 합계", "Total refund amount"), quote: t("환불 금액 합계도 알려 줘", "Tell me the total refund amount too"), source: "sa-b1",
+                         state: "not_done", note: t("금액이 적히지 않은 문의가 4건 있어요", "4 tickets have no amount in them"), member: triage),
+                ],
+                "skipped": [Any](), "texts": [Any](),
+            ],
+        ]
+
+        // 요청 줄의 셈은 목록에서 센다(서버와 같은 규칙: done 은 했음·답함).
+        func counted(_ requests: Any?) -> [Object] {
+            (requests as? [Object] ?? []).map { request in
+                guard let id = request["id"] as? String, let detail = seed.requestItems[id], let items = detail["items"] as? [Object] else { return request }
+                func with(_ states: String...) -> [Object] { items.filter { states.contains($0["state"] as? String ?? "") } }
+                var value = request
+                value["itemCounts"] = ["total": items.count, "done": with("done", "answered").count, "notDone": with("not_done").count, "open": with("open").count] as Object
+                value["openItemNames"] = with("open").prefix(3).compactMap { $0["text"] }
+                value["notDoneItems"] = with("not_done").prefix(3).map { ["text": $0["text"] ?? "", "note": $0["note"] ?? ""] as Object }
+                if id == "rq_sample2" { value["textDiffs"] = 2 }
+                if let source = (request["sourceMessageIds"] as? [String])?.first, let body = bodies[source] { value["quote"] = body }
+                return value
+            }
+        }
+        seed.requests = ["open": counted(seed.requests["open"]), "closed": counted(seed.requests["closed"])]
+
+        let file: Object = [
+            "id": itemsFileID, "kind": "document", "projectId": projectID, "title": fileTitle, "who": reply, "memberId": "m-reply",
+            "summary": t("환불 문의에 보낼 답장", "The reply for refund tickets"),
+            "body": t("불편을 끼쳐 죄송합니다. 환불은 영업일 3일 안에 처리됩니다.\n\n언제든 다시 문의해 주시면 빠르게 도와드리겠습니다.\n\n고맙습니다.",
+                      "We apologize for the trouble. Your refund will be processed within 3 business days.\n\nWrite to us again any time and we'll help right away.\n\nThanks so much."),
+            "path": NSNull(), "attachments": [Any](), "createdAt": SampleWorkspace.format(now.addingTimeInterval(-30 * 60)), "order": 1,
+        ]
+        seed.files = [file]
+        var decisions = seed.state["decisions"] as? [Object] ?? []
+        if let index = decisions.firstIndex(where: { $0["id"] as? String == openDecisionID }) {
+            decisions[index]["fileId"] = itemsFileID
+            decisions[index]["textCheck"] = ["diffs": 2, "compared": true, "requestId": "rq_sample2"] as Object
+        }
+        seed.state["decisions"] = decisions
+        seed.state["messages"] = seed.messages
+        seed.state["files"] = [file]
     }
 
     /// 0.3.4 승인 카드 네 갈래: 지우는 명령(훅), 다 보이지 않는 명령(훅), 번호 창(화면), 못 읽은 창(화면·글로 답하기).

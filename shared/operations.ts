@@ -68,6 +68,11 @@ export interface ServerCapabilities {
     glance?: boolean;
     /** 0.3.4: 위젯·실시간 표시의 푸시 토큰(`PUT·DELETE /api/glance/push`)을 받는다. 이 Mac 에 APNs 키가 있을 때만 true(중계로는 보내지 않는다). */
     glancePush?: boolean;
+    /**
+     * 0.3.5: 요청 항목 목록(`GET /api/projects/:id/requests/:requestId/items`, OwnerRequest.itemCounts·notDoneItems·textDiffs, Decision.textCheck)을 안다.
+     * 없거나 false 면(옛 서버, 항목 표를 만들지 못한 서버) 새 앱은 그 줄과 목록을 그리지 않는다.
+     */
+    requestItems?: boolean;
   };
 }
 

@@ -1271,6 +1271,103 @@ export function ensureSecretarySchema(db: Database): string[] {
 }
 
 /**
+ * 0.3.5 자동 검사(server/checks/book.ts). 판 번호를 올리지 않고 표를 더하기만 한다(이전 판 서버도 이 DB 를 그대로 연다: 모르는 표는 보지 않는다).
+ * 대표 글은 베끼지 않는다: 글·결재 번호와 시작·끝 자리(UTF-16), 그때 원문의 지문(source_hash)만 적는다.
+ * - request_items: 대표가 시킨 일 하나. text 가 NULL 이면 아직 나누지 않은 통째 항목. request_items_place 가 같은 자리를 두 번 만들지 않게 한다.
+ * - request_item_links: 그 항목을 맡은 직원(지시·결재 답 전달마다 한 줄)과 그 답. - keep_texts·keep_waivers: 글자 그대로 지킬 대표 글과 대표 말로 풀린 곳.
+ * - check_runs: 검사 기록(숫자·id·자리·지문만). recordMs(90일) 뒤 지운다(Store.pruneInternalRecords). - agent_tool_shapes: 그 세션이 받아 간 도구 모양.
+ */
+export const CHECKS_SCHEMA: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS request_items (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     request_id TEXT REFERENCES owner_requests(id) ON DELETE CASCADE,
+     n INTEGER NOT NULL,
+     source_kind TEXT NOT NULL,
+     source_id TEXT NOT NULL,
+     start_at INTEGER, end_at INTEGER,
+     source_hash TEXT NOT NULL,
+     attachment_id TEXT,
+     text TEXT,
+     state TEXT NOT NULL DEFAULT 'open',
+     state_note TEXT, state_ref TEXT,
+     state_by TEXT, state_via TEXT,
+     state_at TEXT,
+     wait_for TEXT, wait_until TEXT,
+     returns INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS request_items_request ON request_items(request_id, n)`,
+  `CREATE INDEX IF NOT EXISTS request_items_open ON request_items(project_id) WHERE state = 'open'`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS request_items_place ON request_items
+     (source_kind, source_id, COALESCE(attachment_id,''), COALESCE(start_at,-1), COALESCE(end_at,-1)) WHERE state <> 'replaced'`,
+  `CREATE TABLE IF NOT EXISTS request_item_links (
+     item_id TEXT NOT NULL REFERENCES request_items(id) ON DELETE CASCADE,
+     delivery_id TEXT NOT NULL,
+     member_id TEXT NOT NULL,
+     state TEXT,
+     note TEXT, ref TEXT, report_message_id TEXT, answered_at TEXT,
+     created_at TEXT NOT NULL,
+     PRIMARY KEY (item_id, delivery_id)
+   )`,
+  `CREATE INDEX IF NOT EXISTS request_item_links_delivery ON request_item_links(delivery_id)`,
+  `CREATE TABLE IF NOT EXISTS keep_texts (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     source_kind TEXT NOT NULL, source_id TEXT NOT NULL, source_hash TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     start_at INTEGER NOT NULL, end_at INTEGER NOT NULL,
+     context_file_id TEXT,
+     added_by TEXT NOT NULL,
+     state TEXT NOT NULL DEFAULT 'on',
+     off_reason TEXT, off_source_id TEXT, off_start INTEGER, off_end INTEGER,
+     passed_at TEXT,
+     asked_extra_json TEXT NOT NULL DEFAULT '[]',
+     returns INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+   )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS keep_texts_place ON keep_texts(source_kind, source_id, kind, start_at, end_at)`,
+  `CREATE TABLE IF NOT EXISTS keep_waivers (
+     keep_id TEXT NOT NULL REFERENCES keep_texts(id) ON DELETE CASCADE,
+     piece_start INTEGER NOT NULL, piece_end INTEGER NOT NULL,
+     now_hash TEXT NOT NULL,
+     source_kind TEXT NOT NULL, source_id TEXT NOT NULL,
+     quote_start INTEGER NOT NULL, quote_end INTEGER NOT NULL,
+     member_id TEXT NOT NULL, created_at TEXT NOT NULL,
+     PRIMARY KEY (keep_id, piece_start, piece_end, now_hash)
+   )`,
+  `CREATE TABLE IF NOT EXISTS check_runs (
+     id TEXT PRIMARY KEY,
+     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     at TEXT NOT NULL, mode TEXT NOT NULL,
+     place TEXT NOT NULL,
+     member_id TEXT, run_id TEXT, request_id TEXT, file_id TEXT, keep_id TEXT,
+     result TEXT NOT NULL,
+     code TEXT,
+     attempt_hash TEXT,
+     detail_json TEXT NOT NULL DEFAULT '{}'
+   )`,
+  `CREATE INDEX IF NOT EXISTS check_runs_page ON check_runs(project_id, at)`,
+  `CREATE INDEX IF NOT EXISTS check_runs_run ON check_runs(run_id) WHERE run_id IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS check_runs_keep ON check_runs(keep_id, at) WHERE keep_id IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS check_runs_file ON check_runs(file_id) WHERE file_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS agent_tool_shapes (
+     member_id TEXT PRIMARY KEY, shape TEXT NOT NULL, seen_at TEXT NOT NULL
+   )`,
+];
+
+/** 만들지 못해도 서버는 뜬다(표가 하나라도 없으면 검사는 off 로 돈다: ChecksBook.available). 다음 시작 때 다시 한다. */
+export function ensureChecksSchema(db: Database): string[] {
+  const failed: string[] = [];
+  for (const sql of CHECKS_SCHEMA) {
+    try { db.exec(sql); }
+    catch { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
+  }
+  if (failed.length) console.warn(`[db] 자동 검사 표를 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  return failed;
+}
+
+/**
  * 0.3.0 팀장별 작업본 기록(member_worktrees). 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다: 모르는 표는 보지 않는다).
  * 팀장 응답(Member.worktree)이 이 표를 읽으므로 표는 못 만들면 서버가 뜨지 않는다. 색인은 못 만들어도 뜨고 다음 시작 때 다시 한다.
  * member_id 는 FK 가 없다: 닫기(removeMember)가 팀장 행을 지워도 정리 판단에 쓸 기록이 남는다. 시각은 모두 ms 정수다.
@@ -1419,6 +1516,8 @@ export function openDb(path: string): Database {
     ensureFileVersionSchema(db);
     // 0.3.0: 비서 모드의 채널 열과 색인. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureSecretarySchema(db);
+    // 0.3.5: 자동 검사의 표(요청 항목·지킬 글·검사 기록). 요청 표를 가리키므로 그 뒤에 만든다. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
+    ensureChecksSchema(db);
     // 0.3.0: 팀장별 작업본 기록 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureWorktreeSchema(db);
     // 0.3.4: 위젯·실시간 표시의 토큰 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).

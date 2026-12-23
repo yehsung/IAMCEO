@@ -106,7 +106,8 @@ export async function captureOffSnapshot(hooks: OffSnapshotHooks = {}): Promise<
   mkdirSync(config.codexHome, { recursive: true });
   const db = openDb(config.dbPath);
   const store = new Store(db, new Bus(), new PushEventRecorder(new PushStore(db)));
-  store.patchSettings({ backend: "core" });
+  // 0.3.5: 이 고정본은 자동 검사가 없던 때의 모양이다(켰을 때의 도구·지침은 tests/checks-*.test.ts).
+  store.patchSettings({ backend: "core", checks: { items: "off", text: "off" } });
   const runner = new SnapshotRunner();
   runner.bins = { claudeBin: "/bin/echo", codexBin: "/bin/echo", geminiBin: "/bin/echo", contextHome: home, toolPermission: true, hookEvents: true };
   const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1" };

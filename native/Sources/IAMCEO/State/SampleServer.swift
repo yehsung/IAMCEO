@@ -46,6 +46,8 @@ final class SampleServer: @unchecked Sendable {
     private var captured: [URLRequest] = []
     /// 0.3.1: 비서 모드 견본 프로젝트의 요청판(GET /api/projects/:id/requests)과 결정 기록. seedSecretaryProject 가 채운다.
     private var ownerRequests: [String: Object] = [:]
+    /// 0.3.5: 요청 id → 항목 목록. 견본에 넣은 때만 있다.
+    private var requestItems: [String: Object] = [:]
     private var secretaryRules: [String: [Object]] = [:]
     /// 0.3.1(R3): 결정 기록의 지난 기록(?history=1).
     private var secretaryPastRules: [String: [Object]] = [:]
@@ -119,7 +121,10 @@ final class SampleServer: @unchecked Sendable {
         // 0.3.1 빈 화면 재현: `--held-thread-preview` 는 '다시 보내는 중' 긴 대화를 넣고 20초마다 다시 보내기를 흉내 낸다.
         if LaunchOptions.arguments.contains("--held-thread-preview") { startHeldPreview(now: now) }
         // 0.3.1 비서 칸 견본: `--secretary-preview` 는 비서 모드 프로젝트(말풍선·요청 카드·결재·빠른 답·기억 칩)를 넣는다.
-        if LaunchOptions.arguments.contains("--secretary-preview") { seedSecretaryProjectLocked(now: now, ending: .choices) }
+        if LaunchOptions.arguments.contains("--secretary-preview") {
+            // `--request-items` 를 함께 주면 0.3.5 요청 항목도 넣는다.
+            seedSecretaryProjectLocked(now: now, ending: .choices, items: LaunchOptions.arguments.contains("--request-items"))
+        }
         #endif
     }
     deinit { SampleServerRegistry.shared.remove(id) }
@@ -258,6 +263,11 @@ final class SampleServer: @unchecked Sendable {
             // 0.3.1: 비서 모드 견본의 요청판. 비서 모드가 아닌 프로젝트는 빈 판(실제 서버도 열린 요청이 없으면 빈 목록).
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             return Self.json(ownerRequests[s[2]] ?? ["open": [Any](), "closed": [Any]()])
+        case ("GET", "projects", 6) where s[3] == "requests" && s[5] == "items":
+            // 0.3.5: 요청 하나의 항목 목록.
+            guard projects[s[2]] != nil else { return missing("project_not_found") }
+            guard let items = requestItems[s[4]] else { return missing("request_not_found") }
+            return Self.json(items)
         case ("POST", "projects", 4) where s[3] == "tidy":
             guard projects[s[2]] != nil else { return missing("project_not_found") }
             // 판 정리는 총괄에게 맡기는 일이다. 샘플에서는 맡겼다는 답만 한다(진행판은 그대로).
@@ -499,26 +509,30 @@ final class SampleServer: @unchecked Sendable {
 
     /// 비서 모드 견본 프로젝트를 넣는다(이미 있으면 다시 만든다). 시험·화면 견본이 쓴다. 기본 샘플(둘러보기)에는 넣지 않는다.
     /// 이 서버는 그때부터 capabilities.secretaryChat 을 true 로 답한다(빠른 답·기억 칩·요청 요약·하는 일을 싣는 서버).
-    func seedSecretaryProject(now: Date = Date(), ending: SampleSecretaryWorkspace.Ending = .choices) {
-        lock.withLock { seedSecretaryProjectLocked(now: now, ending: ending) }
+    /// `items`: 0.3.5 요청 항목도 넣는다(capabilities.requestItems). 빼면 항목을 모르는 서버다.
+    func seedSecretaryProject(now: Date = Date(), ending: SampleSecretaryWorkspace.Ending = .choices, items: Bool = false) {
+        lock.withLock { seedSecretaryProjectLocked(now: now, ending: ending, items: items) }
     }
 
-    private func seedSecretaryProjectLocked(now: Date, ending: SampleSecretaryWorkspace.Ending) {
+    private func seedSecretaryProjectLocked(now: Date, ending: SampleSecretaryWorkspace.Ending, items: Bool) {
         // 칸을 빠뜨리지 않으려고 샘플의 다른 프로젝트 모양을 고쳐 쓴다.
         guard let template = projects["sample-ir"] ?? projects.values.first(where: { !(($0.state["members"] as? [Object]) ?? []).isEmpty }),
               let member = (template.state["members"] as? [Object])?.first(where: { $0["kind"] as? String == "worker" }) ?? (template.state["members"] as? [Object])?.first
         else { return }
         let summaries = bootstrap["projects"] as? [Object] ?? []
         let summary = summaries.first { $0["id"] as? String == "sample-ir" } ?? summaries.last ?? [:]
-        let seed = SampleSecretaryWorkspace.build(now: now, language: language, ending: ending, memberTemplate: member, summaryTemplate: summary,
+        var seed = SampleSecretaryWorkspace.build(now: now, language: language, ending: ending, memberTemplate: member, summaryTemplate: summary,
                                                   projectTemplate: template.state["project"] as? Object ?? [:],
                                                   noticeTemplate: template.deliveryNotices as? Object)
+        if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         let pid = SampleSecretaryWorkspace.projectID
         var state = seed.state
         state.removeValue(forKey: "messages")
         projects[pid] = Project(state: state, revisions: seed.revisions, messages: seed.messages, deliveryNotices: seed.deliveryNotices,
                                 activity: [:], memberNotices: [:])
         ownerRequests[pid] = seed.requests
+        requestItems = seed.requestItems
+        for file in seed.files { if let id = file["id"] as? String { files[id] = file } }
         secretaryRules[pid] = seed.rules
         secretaryPastRules[pid] = seed.pastRules
         let others = summaries.filter { $0["id"] as? String != pid }
@@ -530,6 +544,7 @@ final class SampleServer: @unchecked Sendable {
             // 0.3.1: 결정 기록 지난 기록 읽기(쓰기는 샘플에서 받지 않는다: 501)와 비서가 답한 결재 다시 답하기.
             flags["decisionRecord"] = true
             flags["decisionReanswer"] = true
+            if items { flags["requestItems"] = true }
             value["capabilities"] = flags
             capabilities = value
         }

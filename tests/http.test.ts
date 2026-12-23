@@ -583,7 +583,7 @@ describe("새 읽기 계약", () => {
     // decisionRecord·decisionReanswer·secretaryChat(0.3.1): 결정 기록 쓰기·결재 다시 답하기·비서 대화 칸(R1·R3·R4·R5)이 들어와 true 다.
     // glance(0.3.4): 위젯이 읽는 한 묶음을 준다. glancePush 는 이 Mac 에 APNs 키가 있을 때만 true 다.
     expect(capabilities).toEqual({ contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: false, push: false, operations: false, revisions: true, windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true,
-      decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, glance: true, glancePush: false } });
+      decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, glance: true, glancePush: false, requestItems: true } });
   });
 
   test("예외 로그에 비밀 query·헤더·오류 본문이 남지 않는다", async () => {

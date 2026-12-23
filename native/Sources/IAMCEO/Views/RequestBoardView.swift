@@ -168,8 +168,11 @@ enum RequestBoardText {
 
     /// VoiceOver 한 줄: '요청: 요약. 진행 중. 담당 결제 연동 · 12분째. 막힌 까닭: …. 조건 바뀜 14:05'.
     /// 카드·줄은 안쪽 글을 지우고 이 한 줄만 읽히므로, 화면에 보이는 막힌 까닭(대표가 할 일)·결과 한 줄·조건 바뀜도 넣는다.
+    /// 0.3.5: 시키신 일의 셈('네 가지 중 세 가지 끝')과 카드의 덧줄도 넣는다. 덧줄이 따로 누르는 줄인 iPhone 카드는 뺀 요청(withoutItems)을 준다.
     static func accessibility(_ request: OwnerRequest, now: Date) -> String {
-        [String(localized: "요청: \(request.summary)"), stage(request.stage), meta(request, now: now), closeLine(request), amended(request)]
+        [String(localized: "요청: \(request.summary)"), stage(request.stage),
+         request.shownItemCounts.map { RequestItemsText.spokenCount(total: $0.total, done: $0.done) }, meta(request, now: now),
+         request.itemsLine.map(RequestItemsText.line), closeLine(request), amended(request)]
             .compactMap { $0 }.joined(separator: ". ")
     }
 }
@@ -314,8 +317,8 @@ struct RequestBoardList: View {
 
     /// 지금 고른 프로젝트의 목록(다른 서버·프로젝트의 목록이 남아 있으면 nil: 그 줄을 펼쳐 글로 가면 이 대화에 없는 글을 찾는다).
     private var currentList: OwnerRequestList? {
-        guard let project = store.selectedProjectID, panel.showsList(for: store.api, projectID: project) else { return nil }
-        return panel.list
+        guard let project = store.selectedProjectID, panel.showsList(for: store.api, projectID: project), let list = panel.list else { return nil }
+        return store.serverRequestItems ? list : OwnerRequestList(open: list.open.map(\.withoutItems), closed: list.closed.map(\.withoutItems))
     }
 
     @ViewBuilder private var notices: some View {
@@ -547,6 +550,7 @@ struct RequestBoardRow: View {
 
     private var phoneDetail: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if request.hasItemList { RequestItemsList(projectID: request.projectId, requestID: request.id) }
             if !request.quote.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(request.sourceMessageIds.count > 1 ? RequestBoardText.ownerWordsCount(request.sourceMessageIds.count) : RequestBoardText.ownerWords)
@@ -593,6 +597,7 @@ struct RequestBoardRow: View {
 
     @ViewBuilder private var detail: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if request.hasItemList { RequestItemsList(projectID: request.projectId, requestID: request.id).padding(.bottom, 4) }
             if !request.quote.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(request.sourceMessageIds.count > 1 ? RequestBoardText.ownerWordsCount(request.sourceMessageIds.count) : RequestBoardText.ownerWords)

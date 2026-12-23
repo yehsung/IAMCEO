@@ -9,7 +9,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
 import { fileKindOf, memberRank, PERMISSION_MODES, type Bootstrap, type EngineStatus, type HerdrInfo, type TailnetStatus, type Member, type MessagePageOptions, type SyncSnapshot, type SyncCursor, type FileDoc, type WorkItem, type WsEvent } from "../shared/types.ts";
-import { CLI_PROVIDERS, REPORT_LANGUAGES, SECRETARY_CHARACTERS } from "../shared/types.ts";
+import { CHECK_MODES, CLI_PROVIDERS, REPORT_LANGUAGES, SECRETARY_CHARACTERS } from "../shared/types.ts";
 import type { OperationReceipt, ServerCapabilities } from "../shared/operations.ts";
 import type { DeliveryRecoveryService } from "./service-contracts.ts";
 import { ARTIFACT_CSP, buildArtifactSrcdoc } from "../shared/artifact-kit.ts";
@@ -51,8 +51,11 @@ import { serverIdentity } from "./server-identity.ts";
 import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from "./cli-version.ts";
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
 import { exportProjectZip, removeDeletedProjectFiles } from "./lifecycle/project-data.ts";
-import type { OwnerRequestList, ProjectDeleteResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult } from "../shared/types.ts";
+import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult } from "../shared/types.ts";
 import { WorktreeArchiveRefused } from "./flows/worktree.ts";
+import { noteAgentTools } from "./flows/checks.ts";
+import { requestItems, withItemCounts } from "./flows/text-checks.ts";
+import { checksBook } from "./checks/book.ts";
 import { secretaryBook } from "./secretary-book.ts";
 import { ACCESS_LOG_LIMITS, authenticate, DeviceKeys, principalKey, safeEqual, type AuthOutcome, type Principal } from "./devices.ts";
 import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAllResult, DeviceRevokeResult } from "../shared/types.ts";
@@ -456,6 +459,8 @@ const TodoDropSchema = z.object({ reason: z.string().max(100_000).optional() });
 // outcome(0.2.7 묶음 4): 했음(done)·필요 없음(dropped)·팀장에게 맡김(delegated). 없으면 했음.
 const TodoDoneSchema = z.object({ done: z.boolean(), note: z.string().max(100_000).optional(), fileIds: z.array(z.string().min(1)).max(50).optional(), outcome: z.enum(["done", "dropped", "delegated"]).optional() });
 const SleepSchema = z.object({ force: z.boolean().optional() });
+// 0.3.5: 자동 검사 스위치(운영용). 고친 칸만 보내도 된다.
+const checksPatch = z.strictObject({ items: z.enum(CHECK_MODES).optional(), text: z.enum(CHECK_MODES).optional() });
 const SettingsSchema = z
   .object({
     backend,
@@ -479,6 +484,8 @@ const SettingsSchema = z
     reportLanguage: z.enum(REPORT_LANGUAGES),
     // 0.2.11: AI 도구 새 판 알림(끄면 새 판 푸시·Mac 알림·앱 띠를 내지 않는다).
     notifyCliUpdates: z.boolean(),
+    // 0.3.5: 자동 검사 스위치. 받은 설정을 통째로 돌려보내는 화면이 있어 PUT 도 받는다.
+    checks: checksPatch,
   })
   .partial()
   .strict();
@@ -569,7 +576,7 @@ function operationResponse(receipt: OperationReceipt): Response {
       const { memberId, action, claimId, sessionGeneration, inputSequence, leaseId, expiresAt } = receipt.result;
       result = { memberId, action, claimId, sessionGeneration, inputSequence, leaseId, expiresAt }; break;
     }
-    case "settings": result = { settings: publicFields(receipt.result.settings, ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault", "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates"]), revision: receipt.result.revision }; break;
+    case "settings": result = { settings: publicFields(receipt.result.settings, ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault", "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks"]), revision: receipt.result.revision }; break;
     case "member_config": result = { member: receiptMember(receipt.result.member), configRevision: receipt.result.configRevision, sessionGeneration: receipt.result.sessionGeneration }; break;
     case "todo_done": result = { todo: publicFields(receipt.result.todo, ["id", "projectId", "memberId", "who", "title", "detail", "done", "doneAt", "createdAt", "outcome", "closeReason", "closedBy"]), revision: receipt.result.revision }; break;
   }
@@ -1061,6 +1068,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         // 0.3.4: 위젯이 읽는 한 묶음(GET /api/glance)과, 이 Mac 의 APNs 키로 위젯·실시간 표시를 갱신할 수 있는가(PUT /api/glance/push).
         glance: true,
         glancePush: glance.pusher?.available() ?? false,
+        // 0.3.5: 요청의 항목 목록(GET /api/projects/:id/requests/:requestId/items)과 요청·결재의 새 칸. 항목 표를 만들지 못한 서버는 false.
+        requestItems: checksBook(store).available(),
       } };
       return Response.json(body);
     }),
@@ -1381,7 +1390,16 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     route("GET", "/api/projects/:id/requests", (_req, url, [id]) => {
       strictQuery(url, []);
       store.requireProject(id!);
-      return Response.json(secretaryBook(store).list(id!) satisfies OwnerRequestList);
+      const { open, closed } = secretaryBook(store).list(id!), counted = (r: OwnerRequest) => withItemCounts(store, r);
+      return Response.json({ open: open.map(counted), closed: closed.map(counted) } satisfies OwnerRequestList);
+    }),
+    // 0.3.5: 요청 하나의 항목 목록과 대표 글을 견준 결과. 검사가 on 이 아니면 비어 있다. 보관한 프로젝트도 읽는다.
+    route("GET", "/api/projects/:id/requests/:rid/items", async (_req, url, [id, requestId]) => {
+      strictQuery(url, []);
+      store.requireProject(id!);
+      const request = secretaryBook(store).request(requestId!);
+      if (request?.projectId !== id) throw new ApiError(404, "요청을 찾을 수 없습니다", "request_not_found");
+      return Response.json(await requestItems(store, request!) satisfies RequestItemsResult);
     }),
     route("PUT", "/api/projects/:id/secretary", async (req, url, [id]) => {
       strictQuery(url, []);
@@ -1694,10 +1712,12 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     // 옛 herdr 실행기와 함께 없앤 기능의 주소. 출시된 앱(0.2.2)은 부르지 않지만, 옛 화면·스크립트가 불러도 404(없는 주소)가 아니라
     // 410(없어진 기능)과 다음에 할 일을 받게 한다. 무엇도 읽거나 바꾸지 않는다.
     ...GONE_ROUTES.map(([method, path, message]) => route(method, path, async () => { throw new ApiError(410, message, "feature_removed"); })),
+    // 0.3.5: 지금 설정(자동 검사 스위치를 볼 자리). bootstrap 의 settings 와 같다.
+    route("GET", "/api/settings", async () => Response.json(store.getSettings())),
     route("PATCH", "/api/settings", async req => {
       const expected = contractV2(req) ? precondition(req) : null;
-      const body = await parseBody(req, z.strictObject({ macScriptNotifications: z.boolean().optional(), permissionAcknowledged: z.literal(true).optional() })
-        .refine(value => value.macScriptNotifications !== undefined || value.permissionAcknowledged !== undefined, "바꿀 설정이 필요합니다"));
+      const body = await parseBody(req, z.strictObject({ macScriptNotifications: z.boolean().optional(), permissionAcknowledged: z.literal(true).optional(), checks: checksPatch.optional() })
+        .refine(value => value.macScriptNotifications !== undefined || value.permissionAcknowledged !== undefined || value.checks !== undefined, "바꿀 설정이 필요합니다"));
       if (expected) {
         if (!orch.updateSettingsV2) throw new ApiError(501, "검토 버전이 있는 설정 변경을 지원하지 않습니다", "revisioned_settings_unsupported");
         return Response.json(await orch.updateSettingsV2(body, expected));
@@ -1729,7 +1749,12 @@ function agentRoutes({ store, orch }: ServerContext, member: Member): Route[] {
     if (store.requireProject(member.projectId).archived) throw new ApiError(404, "프로젝트를 찾을 수 없습니다", "project_not_found");
   };
   return [
-    route("GET", "/agent/tools", async () => Response.json(await orch.listAgentTools(member))),
+    route("GET", "/agent/tools", async () => {
+      const tools = await orch.listAgentTools(member);
+      // 0.3.5: 이 세션이 어떤 모양의 도구를 받아 갔는지 적는다. 항목에 답할 칸이 없는 옛 도구를 든 세션의 보고는 돌려보내지 않는다.
+      noteAgentTools(store, member, tools);
+      return Response.json(tools);
+    }),
     route("POST", "/agent/tool", async (req) => {
       const body = await parseBody(req, contractV2(req) ? AgentOperationSchema : AgentToolSchema.extend({ operationId: operationIdSchema.optional() }).passthrough());
       const { name, args, operationId } = body.operationId ? validateBody(body, AgentOperationSchema) : body;

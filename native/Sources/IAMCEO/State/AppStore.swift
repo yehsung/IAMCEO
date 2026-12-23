@@ -135,6 +135,8 @@ final class AppStore: ProjectManagementStore {
     /// 0.3.4: 서버가 위젯의 값(GET /api/glance)을 주는가, 실시간 표시를 고쳐 줄 수 있는가(capabilities.glance·glancePush).
     var serverGlance = false
     var serverGlancePush = false
+    /// 0.3.5: 서버가 요청 항목을 주는가(capabilities.requestItems). 아니면 요청 카드·요청판·결재 카드가 0.3.4 그대로다.
+    var serverRequestItems = false
     /// 0.3.4: 위젯을 눌러 들어온 화면. 연결되어 프로젝트가 열리면 옮기고 지운다(openPendingGlance).
     var pendingGlance: GlanceDestination?
     /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
@@ -628,7 +630,7 @@ final class AppStore: ProjectManagementStore {
         // 새 bootstrap 이 같은 서버로 확인되지 않으면(서버 ID·데이터 폴더가 다름) 그것을 받은 때 비운다(아래 sameWindowServer).
         serverArchiveLite = false; serverSecretaryMode = false; serverSecretaryChat = false; serverSecretaryCharacters = false
         serverDecisionRecord = false; serverDecisionReanswer = false
-        serverGlance = false; serverGlancePush = false
+        serverGlance = false; serverGlancePush = false; serverRequestItems = false
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
         if !sameServer { serverHostStatus = nil }

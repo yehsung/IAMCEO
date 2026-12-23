@@ -1,0 +1,436 @@
+// 0.3.5 자동 검사 T9: 대표가 그대로 쓰라고 준 글(전문·바꾸기)과 자료를 견준다(.pumasi/checks-035/SPEC-0.3.5.md 5절·9-1).
+// 글자를 맞추는 규칙은 tests/checks-owner-text.test.ts 가 보고, 여기는 post·ask·file·읽기 API 에 이은 흐름을 본다. 대표 글과 자료는 모두 지어낸 문장이다.
+import { describe, expect, spyOn, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import type { Decision, FileDoc, OwnerRequest, OwnerRequestList, RequestItemsResult } from "../shared/types.ts";
+import { exportProjectZip } from "../server/lifecycle/project-data.ts";
+import { ensureKeeps, reviewPostText } from "../server/flows/text-checks.ts";
+import { assigned, checksOn, ok, ONE, posts, refused, reports, requested, rest, SPEED, TWO, type Checks } from "./checks-fixture.ts";
+import { httpApi, until, withWorker } from "./secretary-fixture.ts";
+
+const SLOW = 30_000;
+const ORDER = "(이 쪽은 설명이 길어 보이니 숫자를 크게 보이게 해줘)";
+const PAGES = [
+  ["저희 서비스는 문제를 풀며 배우는 앱입니다.", "하루에 다섯 문제씩만 풀면 충분합니다.", "처음 쓰는 분도 일 분 안에 시작할 수 있습니다."],
+  ["틀린 문제는 사흘 뒤에 다시 나옵니다.", "그래서 잊을 때쯤 한 번 더 떠올리게 됩니다.", "두 번 맞힌 문제는 목록에서 조용히 사라집니다."],
+  ["선생님은 반 전체의 진도를 한눈에 봅니다.", "막힌 학생에게 먼저 말을 걸 수 있습니다.", "숙제는 버튼 하나로 모두에게 나눠 줄 수 있습니다."],
+  ["지금 이용자는 천 명입니다.", ORDER, "한 달에 한 번은 이용자와 직접 이야기합니다."],
+  ["부모님은 매주 일요일 저녁에 요약을 받습니다.", "요약에는 이번 주에 푼 문제와 틀린 문제가 들어 있습니다.", "길게 읽지 않아도 아이의 상태를 알 수 있습니다."],
+  ["앞으로는 말하기 연습도 넣을 계획입니다.", "발음은 녹음한 소리와 나란히 들려줍니다.", "다음 봄에는 학교 열 곳과 함께 시작합니다."],
+  ["가격은 한 달에 커피 두 잔 값입니다.", "형제가 함께 쓰면 두 번째부터는 절반만 받습니다.", "언제든 그만둘 수 있고 남은 날은 돌려드립니다."],
+  ["저희는 네 명이 이 앱을 만들고 있습니다.", "모두 아이를 가르쳐 본 경험이 있습니다.", "배우는 일이 즐거워지도록 끝까지 다듬겠습니다."],
+  ["작년 가을에 처음 열었을 때는 문제가 삼백 개뿐이었습니다.", "지금은 과목마다 단원별로 나뉜 문제를 골라 풀 수 있습니다.", "새 문제는 매주 화요일 아침에 선생님 두 분이 살핀 뒤 올립니다."],
+  ["궁금한 점은 앱 안의 물음표를 누르면 바로 물을 수 있습니다.", "답은 하루를 넘기지 않으려고 애쓰고 있습니다.", "끝까지 들어 주셔서 고맙습니다."],
+];
+const SCRIPT = PAGES.map((lines, i) => [`${i + 1}쪽`, ...lines].join("\n")).join("\n\n") + "\n\n이대로 장표 만들어봐";
+const FIRST = PAGES[0]![0]!;
+/** 장표 html. edits 는 문장 바꾸기(빈 글이면 뺀다), extra 는 1쪽 둘째 문장 뒤에 끼우는 문장. */
+function deck(edits: Record<string, string> = {}, extra: string[] = []): string {
+  const line = (s: string) => { const now = edits[s] ?? s; return now ? `<p>${now}</p>` : ""; };
+  return `<!doctype html><title>장표</title>${PAGES.map((lines, i) => `<section><h2>${i + 1}쪽</h2>${lines.filter(l => l !== ORDER).map((l, j) => line(l) + (i === 0 && j === 1 ? extra.map(line).join("") : "")).join("")}</section>`).join("\n")}`;
+}
+/** 절반쯤만 같은 앞선 초안. */
+const DRAFT = deck(Object.fromEntries(PAGES.slice(6).flat().map(l => [l, `초안 ${l.length}번째 글이라 나중에 모두 고칩니다.`])));
+
+const idOf = (reply: string) => /#(f_[A-Za-z0-9_-]+)/.exec(reply)![1]!;
+async function upload(t: Checks, title: string, args: Record<string, unknown>) {
+  const reply = await ok(t.call(t.worker, "file", { title, ...args }));
+  await Bun.sleep(3);
+  return { id: idOf(reply), reply };
+}
+/** 대표가 전문을 주고, 팀장이 그 일을 맡았다. */
+async function scripted(opts: Parameters<typeof checksOn>[0] = {}, more: Record<string, unknown> = {}) {
+  const t = await checksOn({ text: "on", ...opts });
+  const draft = await upload(t, "앱 소개 초안", { html: DRAFT });
+  const { request, said } = await requested(t, SCRIPT);
+  await until(() => t.book.keeps(t.project.id).length > 0, "지킬 글 등록");
+  await assigned(t, { text: "앱 소개 장표 만들기", request_id: request.id, items: [{ item: t.book.items(request.id)[0]!.id }], ...more });
+  const keep = t.book.keeps(t.project.id)[0]!, item = t.book.items(request.id)[0]!;
+  const done = (fileIds: string[], rest: Record<string, unknown> = {}) => t.call(t.worker, "post", { kind: "완료", title: "장표를 만들었습니다", body: "장표 새 판입니다", file_ids: fileIds, results: [{ item: item.id, state: "done", ref: `#${fileIds[0] ?? "첫 화면"}` }], ...rest });
+  /** 팀장이 턴을 끝내고 같은 항목을 다시 맡는다. */
+  const again = async (text: string) => { await rest_(); await assigned(t, { text, request_id: request.id, items: [{ item: item.id }] }); };
+  const rest_ = async () => { await rest(t, t.worker); await rest(t, t.pm); };
+  return { ...t, draft, request, said, keep, item, done, again };
+}
+const lastRun = (t: Checks, keepId: string) => t.book.runs(t.project.id).find(r => r.keepId === keepId && r.place === "post");
+
+describe("전문", () => {
+  test("접수 뒤 따로 적고, 지시에 [지킬 글] 이 붙는다. 그대로 쓴 새 판은 통과하고 통과한 때가 남는다", async () => {
+    const t = await scripted();
+    expect(t.keep).toMatchObject({ kind: "full", sourceId: t.said.id, passedAt: null });
+    expect(t.runner.textsTo(t.worker.id).at(-1)!).toContain(`[지킬 글] ${t.keep.id} 전문(대표 글 #${t.said.id}, 29문장). 글자 그대로 쓴다. 괄호로 시킨 1곳은 뺐다.`);
+    const file = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희 서비스는", "저희서비스는") }) });
+    expect(file.reply).not.toContain("다릅니다");
+    const reply = await ok(t.done([file.id]));
+    expect(reply).toContain("항목 1개 모두 답함");
+    expect(reply).toContain("띄어쓰기가 다른 곳 1(막지 않음)");
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "pass", fileId: file.id, requestId: t.request.id, detail: { diffs: 0, kept: 27, spacing: 1 } });
+    expect(t.book.keep(t.keep.id)!.passedAt).not.toBeNull();
+    expect(reports(t).at(-1)!).not.toContain("[지킬 글]");
+  }, SLOW);
+
+  test("바꾼 문장·빠진 문장·낀 문장을 한 번에 알려 준다. 고친 판은 받고, 괄호로 시킨 곳은 PM 에게만 보인다", async () => {
+    const t = await scripted(), gone = PAGES[2]![1]!, added = "이미 절반이 넘는 분이 다시 찾아온 앱입니다.";
+    const bad = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리"), [gone]: "" }, [added]) });
+    expect(bad.reply).toContain(`대표가 준 글 ${t.keep.id} 과 세 곳 다릅니다.`);
+    const refusal = await refused(t.done([bad.id]));
+    expect(refusal).toContain(`완료를 저장하지 않았습니다. 자료 #${bad.id} 이 대표가 준 글과 세 곳 다릅니다.\n1) ${t.keep.id}:1 (1쪽) 바뀜\n   대표 글: ${FIRST}\n   지금 글: ${FIRST.replace("저희", "우리")}\n2) ${t.keep.id}:`);
+    expect(refusal).toContain(`(3쪽) 빠짐\n   대표 글: ${gone}\n3) ${t.keep.id}:+2 (1쪽) 대표 글에 없던 문장\n   지금 글: ${added}\n대표 글대로 고친 새 판을 file 로 올리고`);
+    expect(posts(t).filter(m => m.kind === "완료")).toEqual([]);
+    expect(t.book.keep(t.keep.id)).toMatchObject({ returns: 1, passedAt: null });
+    // 다른 곳의 글은 저장하지 않는다(번호와 수만).
+    const stored = JSON.stringify(["check_runs", "keep_texts", "keep_waivers"].flatMap(table => t.db.query(`SELECT * FROM ${table}`).all()));
+    for (const text of [FIRST, gone, added]) expect(stored).not.toContain(text.slice(0, 8));
+
+    const good = await upload(t, "앱 소개", { html: deck({ "지금 이용자는 천 명입니다.": "지금 이용자는 1,000명입니다." }), replaces: bad.id });
+    expect(good.reply).not.toContain("다릅니다");
+    await ok(t.done([good.id]));
+    expect(reports(t).at(-1)!).toContain(`막지 않은 다른 곳 1\n- ${t.keep.id}:`);
+    expect(reports(t).at(-1)!).toContain(`   원래: 지금 이용자는 천 명입니다.\n   지금: 지금 이용자는 1,000명입니다.\n   괄호 지시: ${ORDER}`);
+  }, SLOW);
+
+  test("낀 문장은 지시 하나에 한 번만 되묻는다. 고친 것 없이 같은 보고면 바로 받되 항목은 열어 둔다", async () => {
+    const t = await scripted(), added = "이미 절반이 넘는 분이 다시 찾아온 앱입니다.";
+    const file = await upload(t, "앱 소개", { html: deck({}, [added]) });
+    expect(await refused(t.done([file.id]))).toContain("대표 글에 없던 문장");
+    const reply = await ok(t.done([file.id], { body: "그 문장은 앞 회의에서 나온 말입니다" }));
+    expect(reply).toContain("항목 1개 모두 답함");
+    expect(reports(t).at(-1)!).toContain(`대표 글과 다른 채 온 곳 1\n- ${t.keep.id}:+2 (1쪽)\n   원래: (없던 문장)\n   지금: ${added}`);
+    expect(t.book.item(t.item.id)!.state).toBe("done");
+
+    await t.again("한 번 더 다듬기");
+    const bad = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }), replaces: file.id });
+    await refused(t.done([bad.id]));
+    const same = await ok(t.done([bad.id]));
+    expect(same).toContain("고친 것 없이 같은 보고라 '했음'으로 적지 않았습니다");
+    expect(t.book.item(t.item.id)!.state).toBe("open");
+    expect(reports(t).at(-1)!).toContain(`[서버 검사] 걸린 채 온 보고입니다: 대표 글과 다른 곳 1(${t.keep.id})`);
+  }, SLOW);
+
+  test("'답함'이라 해도 전문과 견준다. 돌려보낸 보고를 세 번째에 다시 내도 항목은 열려 있다", async () => {
+    const t = await scripted(), bad = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }) });
+    const answered = { results: [{ item: t.item.id, state: "answered", note: "장표에 담았습니다" }] };
+    expect(await refused(t.done([bad.id], answered))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
+    expect(await refused(t.done([bad.id], { ...answered, title: "말만 바꾼 보고" }))).toContain("완료를 저장하지 않았습니다");
+    // A, B, A: 한 턴의 횟수를 다 써서 받지만 고친 것은 없다.
+    expect(await ok(t.done([bad.id], answered))).toContain("고친 것 없이 같은 보고라 '답함'으로 적지 않았습니다");
+    expect(t.book.item(t.item.id)!.state).toBe("open");
+    expect(reports(t).at(-1)!).toContain(`[항목] 적지 않은 답: ${t.item.id}:`);
+  }, SLOW);
+
+  test("통과한 뒤 많이 바뀌면 지킬 글에서 내리고, 새 전문이 오면 앞 전문을 내린다", async () => {
+    const t = await scripted();
+    await ok(t.done([(await upload(t, "앱 소개", { html: deck() })).id]));
+    await t.again("새 흐름으로");
+    const file = await upload(t, "앱 소개", { html: deck(Object.fromEntries(PAGES.slice(1, 4).flat().map((l, i) => [l, `새로 쓴 ${i}번째 문장은 흐름이 완전히 다릅니다.`]))) });
+    await ok(t.done([file.id]));
+    expect(t.book.keep(t.keep.id)).toMatchObject({ on: false, offReason: "많이 바뀜" });
+    expect(reports(t).at(-1)!).toContain("통과한 뒤 많이 바뀌어 지킬 글에서 내렸습니다");
+
+    const second = await requested(t, SCRIPT.replace("하루에 다섯", "하루에 여섯")), third = await requested(t, SCRIPT.replace("하루에 다섯", "하루에 일곱"));
+    await until(() => t.book.keeps(t.project.id).some(k => k.sourceId === third.said.id), "새 전문 등록");
+    await ensureKeeps(t.store, t.project.id, "message", third.said.id);
+    expect(t.book.keeps(t.project.id).map(k => k.sourceId)).toEqual([third.said.id]);
+    expect(t.db.query("SELECT off_reason FROM keep_texts WHERE source_id = ?").get(second.said.id)).toEqual({ off_reason: "새 전문" });
+  }, SLOW);
+});
+
+test("섞인 지시만 맡은 팀장에게는 전문을 붙이지 않는다", async () => {
+  const t = await checksOn({ text: "on" });
+  await upload(t, "앱 소개 초안", { html: DRAFT });
+  const { request } = await requested(t, SCRIPT);
+  await until(() => t.book.keeps(t.project.id).length > 0, "지킬 글 등록");
+  const items = [{ quote: FIRST, text: "대본" }, { quote: "이대로 장표 만들어봐", text: "장표 만들기" }];
+  const other = t.shaped(await withWorker(t, "대본 담당", "words"));
+  await assigned(t, { text: "대본 옮기기", request_id: request.id, items: [items[0]] }, other);
+  await assigned(t, { text: "장표 틀 만들기", request_id: request.id, items: [items[1]] });
+  expect(t.runner.textsTo(other.id).at(-1)!).toContain("[지킬 글]");
+  expect(t.runner.textsTo(t.worker.id).at(-1)!).not.toContain("[지킬 글]");
+  const [words, frame] = t.book.items(request.id);
+  await ok(t.call(t.worker, "post", { kind: "완료", title: "틀", body: "틀만 만들었습니다", results: [{ item: frame!.id, state: "done", ref: "장표 틀" }] }));
+  expect(await refused(t.call(other, "post", { kind: "완료", title: "대본", body: "옮겼습니다", results: [{ item: words!.id, state: "done", ref: "대본" }] }))).toContain(`- ${words!.id} 대본 · 지킬 글 kt_`);
+}, SLOW);
+
+describe("대표 말로 풀기(owner_words)", () => {
+  test("짧은 말·없는 말·단추 글·앞선 글·다른 쪽 괄호는 까닭을 대고 거절한다. 맞는 말이면 풀리고, 지금 글이 또 바뀌면 다시 걸린다", async () => {
+    const t = await checksOn({ text: "on" });
+    await t.orch.sendUserMessage(t.project.id, { text: "첫 문장은 조금 더 부드럽게 써도 괜찮아요" });
+    const card = t.store.createDecision({ projectId: t.project.id, memberId: t.worker.id, who: t.worker.name, title: "말투", options: [{ k: "a", label: "첫 문장을 우리로 시작하는 안으로 갑니다" }], rec: "a" });
+    t.orch.answerDecision(card.id, { choice: "a" });
+    await rest(t, t.worker);
+    await upload(t, "앱 소개 초안", { html: DRAFT });
+    const { request, said } = await requested(t, SCRIPT);
+    await until(() => t.book.keeps(t.project.id).length > 0, "지킬 글 등록");
+    const item = t.book.items(request.id)[0]!, keep = t.book.keeps(t.project.id)[0]!;
+    await assigned(t, { text: "장표 만들기", request_id: request.id, items: [{ item: item.id }] });
+    const later = "맨 앞 문장은 우리 서비스로 시작해도 좋겠어요";
+    t.store.createMessage({ projectId: t.project.id, mine: true, kind: "지시", body: later });
+    const first = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }) });
+    const why = async (quote: string) => {
+      t.db.query("DELETE FROM check_runs").run(); t.db.query("UPDATE keep_texts SET returns = 0").run();
+      return await refused(t.call(t.worker, "post", { kind: "완료", title: "장표", body: quote, file_ids: [first.id], results: [{ item: item.id, state: "done", ref: "장표" }], owner_words: [{ piece: `${keep.id}:1`, quote }] }));
+    };
+    expect(await why("우리 서비스로")).toContain(`- ${keep.id}:1 "우리 서비스로": 12자보다 짧습니다`);
+    expect(await why("첫 문장은 저희 대신 우리로 바꿔 주세요")).toContain("대표 글에 없습니다");
+    expect(await why("첫 문장을 우리로 시작하는 안으로 갑니다")).toContain("단추 글이라 뜻을 알 수 없습니다");
+    expect(await why("첫 문장은 조금 더 부드럽게 써도 괜찮아요")).toContain("전문보다 앞서 한 말이거나 다른 쪽의 지시입니다");
+    expect(await why(ORDER)).toContain("전문보다 앞서 한 말이거나 다른 쪽의 지시입니다");
+    expect(t.book.runs(t.project.id)[0]).toMatchObject({ result: "returned", code: "owner_words_invalid" });
+    expect(t.book.waivers(keep.id)).toEqual([]);
+
+    const post = (fileId: string, words: string[] = []) => t.call(t.worker, "post", { kind: "완료", title: "장표", body: `판 ${fileId}`, file_ids: [fileId], results: [{ item: item.id, state: "done", ref: "장표" }], ...(words.length ? { owner_words: words.map(piece => ({ piece, quote: later })) } : {}) });
+    t.db.query("DELETE FROM check_runs").run();
+    const reply = await ok(post(first.id, [`${keep.id}:1`, "ri_none"]));
+    expect(reply).toContain("쓰지 않은 owner_words: ri_none");
+    expect(reports(t).at(-1)!).toContain(`   원래: ${FIRST}\n   지금: ${FIRST.replace("저희", "우리")}\n   대표 말: ${later}`);
+    expect(t.book.waivers(keep.id)).toMatchObject([{ memberId: t.worker.id }]);
+
+    // 다음 판에서 같은 자리가 그대로면 다시 묻지 않고, 또 바뀌면 다시 걸린다.
+    await rest(t, t.worker); await rest(t, t.pm);
+    await assigned(t, { text: "다른 쪽 다듬기", request_id: request.id, items: [{ item: item.id }] });
+    const third = await upload(t, "앱 소개", { html: deck({ [FIRST]: "우리 서비스는 문제를 풀며 크는 앱입니다." }), replaces: first.id });
+    expect(await refused(post(third.id))).toContain(`${keep.id}:1 (1쪽) 바뀜`);
+    // 앞 판을 이어도 새 판과 견준다: 대표가 보는 것은 새 판이다.
+    const old = await refused(post(first.id));
+    expect(old).toContain(`${keep.id}:1 (1쪽) 바뀜`);
+    expect(old).toContain(`이은 자료에 새 판이 있어 새 판과 견줬습니다: #${first.id} → #${third.id}`);
+    // 풀린 글로 되돌린 새 판이면 앞 판을 이어도 받는다.
+    const fourth = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }), replaces: third.id });
+    expect(await ok(post(first.id))).not.toContain("다릅니다");
+    expect(lastRun(t, keep.id)).toMatchObject({ result: "pass", fileId: fourth.id });
+    expect(reports(t).at(-1)!).toContain(`#${first.id} → #${fourth.id}`);
+    expect(said.id).toBe(keep.sourceId);
+  }, SLOW);
+});
+
+describe("못 견준 때", () => {
+  test("자료가 없으면 자료를 달라고 하고, 글자를 뽑을 수 없는 자료는 받고 '같음'이라 하지 않는다", async () => {
+    const t = await scripted();
+    expect(await refused(t.done([]))).toContain("견줄 자료가 없습니다");
+    expect(t.book.runs(t.project.id)[0]).toMatchObject({ result: "returned", code: "item_needs_file" });
+    await Bun.write(join(t.work, "deck.pptx"), "PK 그림뿐인 장표");
+    const file = await upload(t, "앱 소개 원본", { path: join(t.work, "deck.pptx") });
+    await ok(t.done([file.id]));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "not_compared", code: "few_letters", fileId: file.id });
+    expect(t.book.keep(t.keep.id)!.passedAt).toBeNull();
+    expect(reports(t).at(-1)!).toContain("견주지 못했습니다. 자료에서 글자를 뽑을 수 없습니다");
+  }, SLOW);
+
+  test("다른 글이면 한 번만 되묻는다", async () => {
+    const t = await scripted();
+    const file = await upload(t, "회의 기록", { content: "회의에서 나온 이야기를 모두 옮겨 적은 자료입니다. ".repeat(20) });
+    expect(await refused(t.done([file.id]))).toContain("절반도 없습니다");
+    await ok(t.done([file.id], { body: "이 자료가 맞습니다" }));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "not_compared", code: "other_text" });
+    expect(reports(t).at(-1)!).toContain("대표 글과 다른 글입니다");
+  }, SLOW);
+
+  test("옛 도구를 든 세션은 견주지 않고 받는다", async () => {
+    const t = await scripted({ shaped: false });
+    const file = await upload(t, "앱 소개", { html: deck({ [FIRST]: "다른 문장으로 바꿔 놓았습니다." }) });
+    await ok(t.done([file.id]));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "not_compared", code: "old_tools" });
+  }, SLOW);
+
+  test("첨부가 디스크에서 사라졌거나 글자 모양이 깨졌거나 자료가 지워졌어도 보고는 저장된다", async () => {
+    const t = await scripted(), big = `${SCRIPT}\n${"덧붙인 줄입니다.\n".repeat(60_000)}`;
+    await Bun.write(join(t.work, "big.txt"), big);
+    t.store.patchSettings({ checks: { text: "off" } }); // 올릴 때 읽은 글을 기억하지 않게
+    const gone = await upload(t, "큰 대본", { path: join(t.work, "big.txt") });
+    t.store.patchSettings({ checks: { text: "on" } });
+    const doc = t.store.getFile(gone.id)!;
+    expect(doc.body).toBe("");
+    for (const a of doc.attachments) rmSync(a.path, { force: true });
+    await ok(t.done([gone.id]));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "not_compared", code: "few_letters" });
+
+    await t.again("깨진 파일");
+    await Bun.write(join(t.work, "broken.txt"), new Uint8Array([0xff, 0xfe, 0xb0, 0xa1, ...Array.from({ length: 4000 }, (_, i) => (i * 37) % 256)]));
+    const broken = await upload(t, "깨진 대본", { path: join(t.work, "broken.txt") });
+    await refused(t.done([broken.id]));
+    await ok(t.done([broken.id], { body: "다시 올렸습니다" }));
+
+    await t.again("없는 자료");
+    const kept = await upload(t, "앱 소개", { html: deck() });
+    await ok(t.call(t.worker, "post", { kind: "완료", title: "장표", body: "끝", file_ids: [kept.id], results: [{ item: t.item.id, state: "done", ref: "f_none 과 화면" }] }));
+    expect(posts(t).filter(m => m.kind === "완료")).toHaveLength(3);
+    // 견준 자료가 그 뒤 없어지면 읽을 때 '같음'이 아니라 '못 견줌'이다.
+    t.db.exec("PRAGMA foreign_keys = OFF"); t.db.query("DELETE FROM files WHERE id = ?").run(kept.id); t.db.exec("PRAGMA foreign_keys = ON");
+    const api = await httpApi(t);
+    expect((await (await api("GET", `/api/projects/${t.project.id}/requests/${t.request.id}/items`)).json() as RequestItemsResult).texts).toMatchObject([{ keepId: t.keep.id, compared: "not_compared", reason: "no_file", diffs: [] }]);
+  }, SLOW);
+
+  test("견주다 고장 나도 보고·자료·카드는 그대로 간다", async () => {
+    const t = await scripted(), warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const broken = spyOn(t.store, "getFileHtml").mockImplementation(() => { throw new TypeError("시험 고장"); });
+      const file = await upload(t, "앱 소개", { html: deck({ [FIRST]: "바뀐 첫 문장입니다." }) });
+      await ok(t.done([file.id]));
+      broken.mockRestore();
+      expect(posts(t).filter(m => m.kind === "완료")).toHaveLength(1);
+      expect(t.book.item(t.item.id)!.state).toBe("done");
+      expect(t.book.runs(t.project.id).filter(r => r.result === "broken").map(r => r.place).sort()).toEqual(["file", "post"]);
+    } finally { warn.mockRestore(); }
+  }, SLOW);
+
+  test("2MB 자료 여럿을 읽어도 서버를 오래 붙잡지 않는다", async () => {
+    const t = await checksOn({ text: "on" }), filler = "<p>긴 자료를 채우는 평범한 문장입니다.</p>";
+    for (let i = 0; i < 6; i++) t.store.createFile({ projectId: t.project.id, title: `큰 자료 ${i}`, who: t.worker.name, memberId: t.worker.id, kind: "artifact", html: `<h1>${i}</h1>${filler.repeat(20_000)}` });
+    await Bun.sleep(5);
+    const message = t.store.createMessage({ projectId: t.project.id, mine: true, kind: "지시", body: SCRIPT });
+    let longest = 0, last = performance.now(), on = true;
+    const beat = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; if (on) setTimeout(beat, 0); };
+    beat();
+    const read = spyOn(t.store, "getFileHtml");
+    await ensureKeeps(t.store, t.project.id, "message", message.id);
+    on = false;
+    expect(read).toHaveBeenCalledTimes(6);
+    expect(t.book.keeps(t.project.id)).toEqual([]);
+    console.log(`가장 길게 멈춘 때 ${longest.toFixed(1)}ms`);
+    // 자료 하나를 뽑는 동안만 멈춘다. 느린 기계를 헤아려 넉넉히 둔다(여섯을 한 번에 하면 넘는다).
+    expect(longest).toBeLessThan(400);
+  }, SLOW);
+});
+
+describe("바꾸기", () => {
+  const NOTE = "느린 -> 차분한 으로 전부 고쳐 주세요";
+  const page = (word: string) => `<h1>소개</h1><p>${word} 음악이 흐르는 화면입니다.</p><p>아이가 ${word} 속도로 따라올 수 있습니다.</p>${"<p>그 밖의 안내 문장은 그대로 두었습니다.</p>".repeat(12)}`;
+  async function swapped(opts: Parameters<typeof checksOn>[0] = {}) {
+    const t = await checksOn({ text: "on", ...opts }), old = await upload(t, "소개 화면", { html: page("느린") });
+    await rest(t, t.secretary); await rest(t, t.pm);
+    const said = await t.orch.sendUserMessage(t.project.id, { text: NOTE, contextFileId: old.id });
+    await until(() => t.runner.isBusy(t.secretary.id), "비서가 받음");
+    const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
+    await rest(t, t.secretary);
+    await until(() => t.runner.isBusy(t.pm.id) && t.book.keeps(t.project.id).length > 0, "PM 이 받음");
+    const item = t.book.items(request.id)[0]!, keep = t.book.keeps(t.project.id)[0]!;
+    await assigned(t, { text: "낱말 바꾸기", request_id: request.id, items: [{ item: item.id }] });
+    const done = (id: string, body = "바꿨습니다") => t.call(t.worker, "post", { kind: "완료", title: "낱말", body, file_ids: [id], results: [{ item: item.id, state: "done", ref: "소개 화면" }] });
+    return { ...t, old, request, item, keep, done };
+  }
+
+  test("앞말이 남으면 돌려보내고, 다 바꾸면 받는다. 닫힌 뒤에 되돌아가면 file 의 답으로만 알린다", async () => {
+    const t = await swapped();
+    expect(t.keep).toMatchObject({ kind: "swap", contextFileId: t.old.id });
+    expect(t.runner.textsTo(t.worker.id).at(-1)!).toContain(`[지킬 글] ${t.keep.id} 바꾸기(대표 글 #${t.keep.sourceId}): "${NOTE}". 글자 그대로 바꾼다.`);
+    expect(await refused(t.done(t.old.id))).toContain(`${t.keep.id}:swap '느린' 이 2곳 남았습니다(대표: 느린 → 차분한). 예: "…`);
+    const good = await upload(t, "소개 화면", { html: page("차분한"), replaces: t.old.id });
+    expect(good.reply).not.toContain(":swap");
+    await ok(t.done(good.id));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "pass", detail: { diffs: 0, verdict: "ok" } });
+    const back = await upload(t, "소개 화면", { html: page("느린"), replaces: good.id });
+    expect(back.reply).toContain(`${t.keep.id}:swap '느린' 이 2곳 남았습니다`);
+  }, SLOW);
+
+  test("결재 카드의 자료를 보고 쓴 메모의 바꾸기도 견준다", async () => {
+    const t = await checksOn({ text: "on" }), old = await upload(t, "소개 화면", { html: page("느린") });
+    const card = t.store.createDecision({ projectId: t.project.id, memberId: t.worker.id, who: t.worker.name, title: "이 화면으로 갈까요", options: [{ k: "a", label: "이대로" }], rec: "a", fileId: old.id });
+    t.orch.answerDecision(card.id, { choice: "a", note: "느린 -> 차분한" });
+    await until(() => t.book.keeps(t.project.id).length > 0 && t.runner.isBusy(t.worker.id), "메모의 지킬 글");
+    const item = t.book.itemsOfSource("decision_note", card.id)[0]!, done = (id: string) => t.call(t.worker, "post", { kind: "완료", title: "낱말", body: id, file_ids: [id], results: [{ item: item.id, state: "done", ref: "소개 화면" }] });
+    expect(await refused(done(old.id))).toContain(":swap '느린' 이 2곳 남았습니다");
+    await ok(done((await upload(t, "소개 화면", { html: page("차분한"), replaces: old.id })).id));
+  }, SLOW);
+
+  test("같은 자료에 온 나중 바꾸기가 이긴다. 자료의 글을 옮긴 화살표 줄은 바꾸기가 아니다", async () => {
+    const t = await swapped();
+    const good = await upload(t, "소개 화면", { html: page("차분한"), replaces: t.old.id });
+    const says = async (body: string, contextFileId: string) => {
+      await Bun.sleep(3);
+      const m = t.store.createMessage({ projectId: t.project.id, mine: true, kind: "지시", body, contextFileId });
+      await ensureKeeps(t.store, t.project.id, "message", m.id);
+      return m.id;
+    };
+    const next = await says("차분한 -> 고요한", good.id);
+    expect(t.book.keeps(t.project.id).map(k => k.sourceId)).toEqual([next]);
+    expect(t.book.keep(t.keep.id)).toMatchObject({ on: false, offReason: "새 바꾸기" });
+    const table = t.store.createFile({ projectId: t.project.id, title: "표", who: "가", memberId: t.worker.id, kind: "document", body: "처음 -> 나중\n처음 화면" });
+    await says("처음 -> 나중", table.id);
+    expect(t.book.keeps(t.project.id).map(k => k.sourceId)).toEqual([next]);
+  }, SLOW);
+});
+
+describe("표시만 하는 자리", () => {
+  test("결재 카드는 막지 않고 견준 결과를 싣는다. 요청과 항목 목록에도 다른 곳이 보인다", async () => {
+    const t = await scripted(), api = await httpApi(t), changed = FIRST.replace("저희", "우리");
+    const get = async <T>(path: string) => { const res = await api("GET", path); expect(res.status).toBe(200); return await res.json() as T; };
+    expect((await get<{ capabilities: { requestItems?: boolean } }>("/api/capabilities")).capabilities.requestItems).toBe(true);
+    const file = await upload(t, "앱 소개", { html: deck({ [FIRST]: changed, "지금 이용자는 천 명입니다.": "지금 이용자는 1,000명입니다." }) });
+    const events: Decision[] = [];
+    t.bus.subscribe(e => { if (e.type === "decision") events.push(e.decision); });
+    await ok(t.call(t.worker, "ask", { title: "이 장표로 갈까요", detail: "새 장표입니다", options: [{ k: "a", label: "이대로" }], rec: "a", file_id: file.id }));
+    await until(() => events.some(d => d.textCheck), "카드 표시");
+    expect(events.at(-1)!.textCheck).toEqual({ diffs: 1, compared: true, requestId: t.request.id });
+    expect((await get<Decision[]>(`/api/projects/${t.project.id}/decisions?status=open`))[0]!.textCheck?.diffs).toBe(1);
+
+    const list = await get<OwnerRequestList>(`/api/projects/${t.project.id}/requests`);
+    expect(list.open[0]).toMatchObject({ id: t.request.id, textDiffs: 1 } satisfies Partial<OwnerRequest>);
+    const { items, texts } = await get<RequestItemsResult>(`/api/projects/${t.project.id}/requests/${t.request.id}/items`);
+    expect(items).toEqual([]); // 아직 나누지 않은 통째 항목은 싣지 않는다
+    expect(texts).toEqual([{ keepId: t.keep.id, fileId: file.id, fileName: "앱 소개", compared: "different", diffs: [
+      { was: FIRST, now: changed, page: 1 }, { was: "지금 이용자는 천 명입니다.", now: "지금 이용자는 1,000명입니다.", page: 4, ownerWords: ORDER }] }]);
+    // 새 판이 열린 카드에 이어지면 카드의 표시도 새로 한다.
+    events.length = 0;
+    const good = await upload(t, "앱 소개", { html: deck(), replaces: file.id });
+    expect(events.at(-1)).toMatchObject({ fileId: good.id, textCheck: { diffs: 0, compared: true } });
+    // 끄면 견준 적이 있어도 싣지 않는다.
+    t.store.patchSettings({ checks: { text: "off" } });
+    expect((await get<Decision[]>(`/api/projects/${t.project.id}/decisions?status=open`))[0]).not.toHaveProperty("textCheck");
+    expect((await get<RequestItemsResult>(`/api/projects/${t.project.id}/requests/${t.request.id}/items`)).texts).toEqual([]);
+    expect((await api("GET", `/api/projects/${t.project.id}/requests/rq_none/items`)).status).toBe(404);
+    expect((await api("GET", `/api/projects/${t.project.id}/requests/${t.request.id}/items?x=1`)).status).toBe(400);
+  }, SLOW);
+
+  test("watch 는 적기만 한다: 보고를 받고, 직원·PM·앱에 아무 줄도 없다", async () => {
+    const t = await scripted({ text: "watch" }), api = await httpApi(t);
+    const file = await upload(t, "앱 소개", { html: deck({ [FIRST]: "바뀐 첫 문장은 이렇게 시작합니다." }) });
+    expect(file.reply).not.toContain("다릅니다");
+    const reply = await ok(t.done([file.id]));
+    expect(reply + reports(t).at(-1)!).not.toMatch(/다릅니다|\[지킬 글\]|\[서버 검사\]/);
+    expect(t.book.runs(t.project.id).filter(r => r.mode === "watch").map(r => [r.place, r.result, r.code]).sort()).toEqual([["file", "shown", null], ["post", "returned", "owner_text_changed"], ["post", "shown", null]]);
+    expect(t.book.keep(t.keep.id)!.returns).toBe(0);
+    const list = await (await api("GET", `/api/projects/${t.project.id}/requests`)).json() as OwnerRequestList;
+    expect([...list.open, ...list.closed][0]).not.toHaveProperty("textDiffs");
+  }, SLOW);
+
+  test("항목 목록: 이름·대표 말·답, 넘어간 말. 요청에는 수와 남은 이름", async () => {
+    const t = await checksOn({ text: "on" }), api = await httpApi(t), { request } = await requested(t, TWO);
+    await assigned(t, { text: "고치기", request_id: request.id, items: [SPEED, { quote: "아래 단추는 왼쪽으로 옮겨 줘", text: "단추 왼쪽으로" }] });
+    const [speed, move] = t.book.items(request.id);
+    await ok(t.call(t.worker, "post", { kind: "완료", title: "일부", body: "하나 끝", results: [{ item: speed!.id, state: "done", ref: "첫 화면" }] }));
+    const at = `/api/projects/${t.project.id}/requests`, list = await (await api("GET", at)).json() as OwnerRequestList;
+    expect(list.open[0]).toMatchObject({ itemCounts: { total: 2, done: 1, notDone: 0, open: 1 }, openItemNames: ["단추 왼쪽으로"] });
+    const got = await (await api("GET", `${at}/${request.id}/items`)).json() as RequestItemsResult;
+    expect(got.items.map(i => [i.id, i.text, i.quote, i.state, i.members])).toEqual([[speed!.id, "속도 조절", SPEED.quote, "done", [t.worker.name]], [move!.id, "단추 왼쪽으로", "아래 단추는 왼쪽으로 옮겨 줘", "open", [t.worker.name]]]);
+    expect(got.texts).toEqual([]);
+  }, SLOW);
+
+  test("지킬 글이 없는 보고는 자료를 읽지 않는다", async () => {
+    const t = await checksOn({ text: "on" }), { request } = await requested(t, ONE);
+    await assigned(t, { text: "환불 단추", request_id: request.id, items: [{ item: t.book.items(request.id)[0]!.id }] });
+    const file: FileDoc = t.store.createFile({ projectId: t.project.id, title: "화면", who: t.worker.name, memberId: t.worker.id, kind: "artifact", html: deck() }), read = spyOn(t.store, "getFileHtml");
+    expect(await reviewPostText(t.store, t.worker, { kind: "완료", title: "끝", fileIds: [file.id], results: [{ item: t.book.items(request.id)[0]!.id, state: "done", ref: file.id }] })).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+  }, SLOW);
+});
+
+test("내보내기에 항목과 답이 실린다. 항목이 없는 프로젝트는 예전 파일 그대로다", async () => {
+  const t = await checksOn(), { request } = await requested(t, ONE);
+  const zip = async () => {
+    const made = await exportProjectZip(t.store, t.config, t.project.id);
+    const file = join(t.home, "out.zip");
+    await Bun.write(file, await new Response(made.stream).arrayBuffer());
+    const read = (name: string) => Bun.spawnSync(["/usr/bin/unzip", "-p", file, name]).stdout.toString();
+    return { names: Bun.spawnSync(["/usr/bin/unzip", "-Z1", file]).stdout.toString().trim().split("\n"), read };
+  };
+  const full = await zip();
+  expect(full.names).toContain("request-items.json");
+  expect(JSON.parse(full.read("request-items.json"))).toMatchObject([{ requestId: request.id, quote: ONE, state: "open", links: [] }]);
+  expect(JSON.parse(full.read("manifest.json")).counts.requestItems).toBe(1);
+  t.db.query("DELETE FROM request_items").run();
+  const plain = await zip();
+  expect(plain.names).not.toContain("request-items.json");
+  expect(JSON.parse(plain.read("manifest.json")).counts).not.toHaveProperty("requestItems");
+}, SLOW);

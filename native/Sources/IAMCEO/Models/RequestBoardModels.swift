@@ -98,6 +98,14 @@ struct OwnerRequest: Codable, Sendable, Equatable, Identifiable {
     var resultMessageId: String? = nil
     /// 0.3.1: 마지막으로 조건을 덧붙인 때('조건 바뀜 hh:mm').
     var amendedAt: String? = nil
+    /// 0.3.5: 시키신 일의 항목 수. 보일 항목이 둘 이상이거나 못 한 것이 있을 때만 온다(아래 두 칸도 같다).
+    var itemCounts: RequestItemCounts? = nil
+    /// 0.3.5: 아직 답이 없는 항목의 이름(셋까지).
+    var openItemNames: [String] = []
+    /// 0.3.5: 못 한 항목의 이름과 까닭(셋까지).
+    var notDoneItems: [RequestNotDoneItem] = []
+    /// 0.3.5: 보내신 글과 다른 채 나간 곳의 수.
+    var textDiffs: Int? = nil
 }
 extension OwnerRequest {
     init(from decoder: Decoder) throws {
@@ -122,6 +130,10 @@ extension OwnerRequest {
         replyMessageId = c.lenient(String.self, forKey: RequestKey("replyMessageId"))
         resultMessageId = c.lenient(String.self, forKey: RequestKey("resultMessageId"))
         amendedAt = c.lenient(String.self, forKey: RequestKey("amendedAt"))
+        itemCounts = c.lenient(RequestItemCounts.self, forKey: RequestKey("itemCounts"))
+        openItemNames = c.lenientArray(String.self, forKey: RequestKey("openItemNames")) ?? []
+        notDoneItems = c.lenientArray(RequestNotDoneItem.self, forKey: RequestKey("notDoneItems")) ?? []
+        textDiffs = c.lenient(Int.self, forKey: RequestKey("textDiffs"))
     }
 }
 

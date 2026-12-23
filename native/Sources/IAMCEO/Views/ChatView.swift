@@ -995,7 +995,7 @@ private struct ChatConversation: View {
         // 0.3.1(A3): 대화 안 요청 카드. 새 서버(capabilities.secretaryChat)의 비서 칸만, 보관함은 빼고.
         var cards: [String: [OwnerRequest]] = [:]
         if secretaryThread && store.serverSecretaryChat && !store.isArchive {
-            cards = RequestCardPlacement.anchors(store.requestBoard.all, shown: Set(displayed.map(\.id)))
+            cards = RequestCardPlacement.anchors(store.requestBoard.all.map(store.shownRequest), shown: Set(displayed.map(\.id)))
         }
         // 0.3.1(A4): 결재 하나에 카드 하나. 같은 결재를 가리키는 비서 글 가운데 가장 최근 글만 다 열린 카드를 그린다.
         let decisionCards = Set(ChatSecretaryRow.decisionCardOwners(displayed, bubbles: bubbles).values)

@@ -63,8 +63,10 @@ export interface DigestItemInput {
   requestId?: string | null;
   /** 비서에게 가는 한 줄(AI 에게 주는 글). 부르는 쪽이 한 줄로 만든다. */
   text: string;
+  /** 0.3.5: 이 줄의 길이 한도(기본 600). 끝에 남은 항목 수를 붙인 소식이 그 앞에서 잘리지 않게 한다. */
+  max?: number;
 }
-export interface DigestItem extends Required<Omit<DigestItemInput, "urgent" | "awayMs">> { seq: number; createdAt: string }
+export interface DigestItem extends Required<Omit<DigestItemInput, "urgent" | "awayMs" | "max">> { seq: number; createdAt: string }
 export interface DigestWindow {
   id: string;
   projectId: string;
@@ -120,6 +122,12 @@ export class SecretaryBook {
 
   private changed(projectId: string | null | undefined): void {
     if (projectId) this.onChange?.(projectId);
+  }
+
+  /** 0.3.5: 요청의 항목(server/checks/book.ts)이 바뀌었다. 요청 줄이 바뀐 것과 같은 길로 요청판을 갱신한다(updated_at 을 올리고 onChange). 끝난 요청도 같다. */
+  touch(requestId: string, at = nowIso()): void {
+    if (!this.available()) return;
+    if (this.run("UPDATE owner_requests SET updated_at = MAX(updated_at, ?) WHERE id = ?", at, requestId) > 0) this.changed(this.projectOf(requestId));
   }
 
   private projectOf(requestId: string): string | null {
@@ -606,7 +614,7 @@ export function noteDigest(store: Store, projectId: string, item: DigestItemInpu
   store.transaction(() => {
     const at = new Date(now).toISOString();
     const window = book.ensureWindow(projectId, store.getSecretary(projectId)?.id ?? null, at);
-    book.addItem(window.id, { ...item, text: clipLine(item.text, 600) }, at);
+    book.addItem(window.id, { ...item, text: clipLine(item.text, item.max ?? 600) }, at);
     if (!item.wake) return;
     const current = window.closesAt ? Date.parse(window.closesAt) : null;
     const due = item.kind === "owner_quiet" ? quietDue({ requestId: item.requestId ?? null, createdAt: at }) : digestDue(store, projectId, !!item.urgent, now, item.awayMs);

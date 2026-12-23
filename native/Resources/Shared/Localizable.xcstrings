@@ -32941,6 +32941,381 @@
         }
       }
     },
+    "시키신 일" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you asked for"
+          }
+        }
+      }
+    },
+    "목록을 불러오지 못했습니다." : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load the list."
+          }
+        }
+      }
+    },
+    "하신 말" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You said"
+          }
+        }
+      }
+    },
+    "원문으로 가기" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to the original"
+          }
+        }
+      }
+    },
+    "PM이 확인" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked by the PM"
+          }
+        }
+      }
+    },
+    "보내신 글과 비교" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compared with your text"
+          }
+        }
+      }
+    },
+    "원래" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before"
+          }
+        }
+      }
+    },
+    "지금" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now"
+          }
+        }
+      }
+    },
+    "보내신 글에 없던 문장이에요" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This wasn't in your text"
+          }
+        }
+      }
+    },
+    "빠졌어요" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missing"
+          }
+        }
+      }
+    },
+    "넘어간 말 %lld" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skipped %lld"
+          }
+        }
+      }
+    },
+    "첨부한 그림 %lld" : {
+      "comment" : "0.3.5 요청 항목(서버가 지은 이름과 까닭)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attached picture %lld"
+          }
+        }
+      }
+    },
+    "첨부한 파일 %lld" : {
+      "comment" : "0.3.5 요청 항목(서버가 지은 이름과 까닭)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attached file %lld"
+          }
+        }
+      }
+    },
+    "요청을 취소함" : {
+      "comment" : "0.3.5 요청 항목(서버가 지은 이름과 까닭)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request cancelled"
+          }
+        }
+      }
+    },
+    "%lld곳 더 보기" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %lld more"
+          }
+        }
+      }
+    },
+    "%lld쪽" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page %lld"
+          }
+        }
+      }
+    },
+    "바꾸라고 하신 말: %@" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You asked for this change: %@"
+          }
+        }
+      }
+    },
+    "%lld가지 중 %lld 끝" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld of %1$lld done"
+          }
+        }
+      }
+    },
+    "%@ 가지 중 %@ 가지 끝" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ of %1$@ done"
+          }
+        }
+      }
+    },
+    "%@ 가지 중 끝난 것 없음" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0 of %@ done"
+          }
+        }
+      }
+    },
+    "보내신 글과 한 곳 달라요" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 place differs from your text"
+          }
+        }
+      }
+    },
+    "보내신 글과 %@ 곳 달라요" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ places differ from your text"
+          }
+        }
+      }
+    },
+    "%lld가지는 못 했어요" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld not done"
+          }
+        }
+      }
+    },
+    "%lld가지는 못 했어요: %@" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld not done: %@"
+          }
+        }
+      }
+    },
+    "남은 것: %@" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left: %@"
+          }
+        }
+      }
+    },
+    "못 함" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not done"
+          }
+        }
+      }
+    },
+    "아직" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not yet"
+          }
+        }
+      }
+    },
+    "같아요" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same as your text"
+          }
+        }
+      }
+    },
+    "장표는 글자를 못 견줬어요" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't compare the text in the slides"
+          }
+        }
+      }
+    },
+    "글자를 못 견줬어요" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't compare the text"
+          }
+        }
+      }
+    },
+    "시키신 일의 목록 보기" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See what you asked for"
+          }
+        }
+      }
+    },
+    "request.item.done" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끝"
+          }
+        }
+      }
+    },
+    "request.item.answered" : {
+      "comment" : "0.3.5 요청 항목(시키신 일의 목록, 보내신 글과의 비교)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답함"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

@@ -571,5 +571,16 @@ enum ServerErrorText {
         "request_source_used": (ko: "이미 다른 요청에 넘긴 대표 글입니다", en: "That message was already passed on as another request"),
         "request_amend_pending": (ko: "덧붙인 조건이 기다려요. 반영한 뒤 완료로 알리세요", en: "An added condition is still waiting. Apply it, then report completion"),
         "secretary_post_monologue": (ko: "대표에게 하는 말이 아니라 한 일을 보고하는 꼴입니다. 대표에게 할 말을 해요체로 다시 쓰세요", en: "That reads as a report of what you did, not something said to the owner. Rewrite it as what you'd say to them"),
+        "items_unanswered": (ko: "맡은 항목에 답이 없어요", en: "Assigned items have no answer"),
+        "item_not_yours": (ko: "이 지시에서 맡은 항목이 아니에요", en: "This item isn't part of the instruction"),
+        "item_result_incomplete": (ko: "항목 답에 빠진 칸이 있어요", en: "An item answer is missing a field"),
+        "item_needs_file": (ko: "대표 글과 견줄 자료가 필요해요", en: "A file to compare with the owner's text is needed"),
+        "item_quote_missing": (ko: "대표 글에 없는 문장이에요", en: "That sentence isn't in the owner's message"),
+        "item_request_needed": (ko: "어느 요청의 항목인지 정해 주세요", en: "Choose which request the items belong to"),
+        "item_not_found": (ko: "항목을 찾을 수 없습니다", en: "Item not found"),
+        "item_worker_said_no": (ko: "직원이 못 했다고 한 항목이에요", en: "The worker said this item wasn't done"),
+        "items_left": (ko: "아직 답이 없는 항목이 있어요", en: "Some items still have no answer"),
+        "owner_text_changed": (ko: "대표 글과 다른 곳이 있어요", en: "The result differs from the owner's text"),
+        "owner_words_invalid": (ko: "근거로 쓸 수 없는 대표 말이에요", en: "That quote can't be used as a reason"),
     ]
 }

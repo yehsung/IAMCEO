@@ -15,11 +15,14 @@ import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
+import { checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
 export const DECISION_ANSWER_SOURCE_MS = 12 * 3_600_000;
 /** 비서가 결재 답에 붙이는 메모의 길이 한도. */
 export const DECISION_ANSWER_NOTE_MAX = 2000;
+/** 0.3.5: 남은 항목 수를 덧붙인 소식 한 줄의 한도(보통은 noteDigest 의 600). */
+const DIGEST_COUNTS_MAX = 1500;
 /** 비서 메모(request 의 note)의 길이 한도. 넘으면 자른다. */
 const REQUEST_NOTE_MAX = 4000;
 /** 팀장 답 글에 싣는 대표 원문 사본의 길이 한도. */
@@ -103,6 +106,8 @@ export interface OwnerNotifyInput {
   decisionId?: string | null;
   /** 0.3.4: 대표가 지금 바로 알아야 하는 알림(모아 두지 않는다). */
   urgent?: boolean;
+  /** 0.3.5: PM 이 직접 확인한 항목의 답. */
+  results?: readonly ItemResultInput[];
 }
 export interface OwnerNotifyResult {
   /** 팀 소식 칸에 남은 기록 글(쓴 이는 PM). alreadyClosed 면 앞서 남긴 그 요청의 알림 글이다(새로 남기지 않았다). */
@@ -113,6 +118,10 @@ export interface OwnerNotifyResult {
   alreadyClosed?: boolean;
   /** 0.3.4: 바로 전하지 않고 모아 두었다(owner_quiet). */
   gathered?: true;
+  /** 0.3.5: 빈 항목이 남아 요청을 닫지 않고 '일부 끝'으로 전했다. 남은 것의 이름. */
+  partial?: string[];
+  /** 0.3.5: 도구 답 끝에 덧붙일 줄(PM 에게 주는 글). */
+  notes?: string[];
 }
 /** decision_answer 도구. */
 export interface SecretaryAnswerInput {
@@ -238,6 +247,8 @@ export class SecretaryFlows {
         text: formatRequest(id, summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) })), note, attachments) });
       book.insertRequest({ id, projectId: project.id, sourceMessageIds: [key.id, ...sources.filter(m => m.id !== key.id).map(m => m.id)], secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
+      // 0.3.5: 근거 대표 글마다 항목을 적는다(자동 검사가 꺼졌으면 아무것도 하지 않는다).
+      noteRequestSources(this.store, project.id, id, sources);
       const reverted = input.reverts ? book.request(bareId(input.reverts)) : null;
       if (reverted && reverted.projectId === project.id && reverted.id !== id) book.setReverts(id, reverted.id);
       // 0.3.1(C3): reply 를 주면 그 글이 이 요청의 답 글이다(그 아래에 요청 카드가 붙는다). 같은 거래라 '맡겼어요'와 요청이 함께 남는다.
@@ -302,6 +313,7 @@ export class SecretaryFlows {
     const stopPm = !!pm && this.port.isBusy(pm) && pmTurnHandles(this.store, pm, request.id);
     const delivery = this.store.transaction(() => {
       book.setStage(request.id, "dropped", reason);
+      noteRequestCancelled(this.store, request.id);
       ({ halt, stops } = this.haltRequestWork(request, said));
       if (unmerged) halt.unmerged = unmergedLeads(this.store, request);
       retireRequestDecisions(this.store, project.id, request.id);
@@ -406,6 +418,7 @@ export class SecretaryFlows {
         text: formatRequestAmend(request.id, request.summary, added.map(m => ({ id: m.id, body: m.body, at: m.at })), note, attachments, reopen ? request.closedAt : null) });
       book.addSources(request.id, added.map(m => m.id), clipText(added.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
+      noteRequestSources(this.store, project.id, request.id, added);
       const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
       this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
       return { delivery, replied };
@@ -506,7 +519,8 @@ export class SecretaryFlows {
    * (요청의 완료 → request_done, 요청의 막힘 → request_blocked(급함), 그 밖은 owner_notify: 막힘·결재는 급함) + request_id 의 단계(완료 → done, 막힘 → blocked).
    * 이미 끝난(done·dropped) 요청에 되풀이로 오면 아무것도 남기지 않고 앞서 남긴 알림 글과 alreadyClosed 로 돌려준다(같은 알림이 비서·대표에게 두 번 가지
    * 않게. 취소된 요청의 정리 결과 한 번은 받는다). 이 턴은 보고한 것으로 친다.
-   * 오류: pm_only(403)·owner_notify_empty(400)·request_not_found(404)·decision_not_found(404).
+   * 0.3.5: 완료인데 요청에 빈 항목이 있으면 409 items_left 로 두 번까지 돌려보내고, 그다음은 요청을 닫지 않고 '일부 끝'으로 전한다(flows/checks.ts checkNotify).
+   * 오류: pm_only(403)·owner_notify_empty(400)·request_not_found(404)·decision_not_found(404)·items_left(409)·item_not_found(404)·item_result_incomplete(400)·item_worker_said_no(409).
    */
   async ownerNotify(member: Member, input: OwnerNotifyInput): Promise<OwnerNotifyResult> {
     const pm = this.store.requireMember(member.id);
@@ -538,19 +552,30 @@ export class SecretaryFlows {
       this.markDelegated(pm);
       throw new ApiError(409, "덧붙인 조건이 기다려요: 대표가 이 요청에 덧붙인 조건이 아직 들어가지 않아 완료로 닫지 않았습니다. 이 턴을 끝내면 그 덧붙임이 들어갑니다. 반영한 뒤 완료로 알리세요", "request_amend_pending");
     }
+    const check = checkNotify(this.store, pm, request, input.kind, input.results);
+    const partial = check?.partial ?? null;
+    const hint = closeRequestHint(this.store, pm, input.kind, request);
     // 0.3.1(재실측 문제 15): 팀 소식 칸에 남는 PM 글은 자료 id 를 자료 이름(「…」)으로 바꾸고 첫 자료를 칩으로 잇고, 그 밖의 내부 번호는 지운다.
     // 비서에게 가는 소식(said)은 원문 그대로다(비서가 자료를 post 의 file_ids 로 잇는다).
     const shown = teamFacing(this.store, project.id, title, body);
     let gathered = false;
     const message = this.store.transaction(() => {
-      const message = this.store.createMessage({ projectId: project.id, memberId: pm.id, who: pm.name, kind, title: shown.title, body: shown.body, decisionId, fileId: shown.fileId });
+      // '일부 끝'은 완료가 아니다: 팀 소식에도 알림으로 남긴다.
+      const message = this.store.createMessage({ projectId: project.id, memberId: pm.id, who: pm.name, kind: partial ? "알림" : kind, title: shown.title, body: shown.body, decisionId, fileId: shown.fileId });
       // 배정 확인은 이 글을 PM 의 게시로 친다(대표 대신 비서에게 알렸으니 확인 글을 따로 남기지 않아도 된다).
       this.store.noteDelegationPost(pm.id, `${title}\n${body}`);
       // 0.3.1(T19): 값은 「」로 감싼다(역슬래시 따옴표를 비서가 옮기지 않게).
       const said = `${bracketed(clipLine(title, 120))}${body ? ` / ${bracketed(clipLine(body, 300))}` : ""}`;
       // 0.3.1(C5): 비서가 읽는 소식에서도 PM 은 'PM' 이다(저장된 이름 'X 총괄' 을 대표에게 옮기지 않게).
       // 취소한(dropped) 요청의 정리 알림은 단계를 바꾸지 않고 아래 owner_notify 로 남긴다(T07: '멈췄어요'를 바로 전하게 급함).
-      if (request && request.stage !== "dropped" && (input.kind === "완료" || input.kind === "막힘")) {
+      settleByNotice(this.store, check, message.id);
+      // 0.3.5: 이어진 요청마다 남은 수(checks 가 on 일 때만, 아니면 빈 글). 덧붙이면 그만큼 소식 한 줄의 한도를 늘린다.
+      const counts = partial ? "" : countsLine(this.store, pm, request);
+      const room = counts ? { max: DIGEST_COUNTS_MAX } : {};
+      if (request && partial) {
+        noteDigest(this.store, project.id, { kind: "owner_notify", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id, max: DIGEST_COUNTS_MAX,
+          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} 일부 끝 — ${partialText(this.store, request.id, partial)} — ${PM_LABEL}: ${said} #${message.id}` });
+      } else if (request && request.stage !== "dropped" && (input.kind === "완료" || input.kind === "막힘")) {
         book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
         // 0.3.1(R2): 요청판 '결과 보기'가 이 글로 간다.
         book.setResultMessage(request.id, message.id);
@@ -568,7 +593,7 @@ export class SecretaryFlows {
         noteDigest(this.store, project.id, {
           // 요청의 끝(완료)도 막힘처럼 바로 전한다(12-20 실측: 묶음 창 120초로 2분 25초 늦음). 대표가 맡긴 일의 결과다.
           kind: input.kind === "완료" ? "request_done" : "request_blocked", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id,
-          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} ${input.kind === "완료" ? "끝" : "막힘"} — ${PM_LABEL}: ${said} #${message.id}`,
+          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} ${input.kind === "완료" ? "끝" : "막힘"} — ${PM_LABEL}: ${said} #${message.id}${counts}`, ...room,
         });
       } else {
         const cancelled = request?.stage === "dropped";
@@ -580,13 +605,15 @@ export class SecretaryFlows {
         // 0.3.1(C4·T08): 완료(요청이 없어도)·막힘·결재·결재 답의 결과(decision_id 를 단 알림)·취소 정리는 급함(3초 모아 바로). 그 밖의 알림만 창을 기다린다.
         noteDigest(this.store, project.id, {
           kind: quiet ? "owner_quiet" : "owner_notify", wake: true, urgent: input.kind !== "알림" || !!input.urgent || cancelled || !!decisionId, refType: "message", refId: message.id, requestId: request?.id ?? null,
-          text: `${PM_LABEL} 알림(${input.kind}): ${said}${decisionId ? ` (결재 #${decisionId})` : ""}${request ? ` (요청 #${request.id}${cancelled ? ", 취소한 요청의 정리" : ""})` : ""} #${message.id}`,
+          text: `${PM_LABEL} 알림(${input.kind}): ${said}${decisionId ? ` (결재 #${decisionId})` : ""}${request ? ` (요청 #${request.id}${cancelled ? ", 취소한 요청의 정리" : ""})` : ""} #${message.id}${cancelled ? "" : counts}`, ...room,
         });
       }
       return message;
     });
     this.port.turnContext(pm.id).posted = true;
-    return { message: this.store.requireMessage(message.id), request: request ? book.request(request.id) : null, ...(gathered ? { gathered: true as const } : {}) };
+    const notes = [...(check?.dropped ?? []).map(why => `적지 않은 답: ${why}`), ...(hint ? [hint] : [])];
+    return { message: this.store.requireMessage(message.id), request: request ? book.request(request.id) : null, ...(gathered ? { gathered: true as const } : {}),
+      ...(partial ? { partial } : {}), ...(notes.length ? { notes } : {}) };
   }
 
   // ---- S5 소식 묶음 ----
@@ -867,8 +894,15 @@ export function turnDeliveryIds(store: Store, member: Pick<Member, "id">): Set<s
   return chainDeliveryIds(store, member.id, store.listPendingExecutions().filter(run => run.memberId === member.id));
 }
 
-/** 이 실행들에 실린 전달과, 보고 보완·결재 답으로 그 실행들이 이어 가는 앞 실행의 전달(turnDeliveryIds 의 몸). */
-function chainDeliveryIds(store: Store, memberId: string, runs: readonly ExecutionJournal[]): Set<string> {
+/** 0.3.5: 결재를 올린 턴이 다루던 요청(결재에 쓴 대표 메모를 그 요청의 항목으로 적는다). 끝난 요청뿐이거나 여럿이라 못 정하면 null. */
+export function decisionRequestId(store: Store, decision: Pick<Decision, "projectId" | "memberId" | "createdAt">): string | null {
+  const run = decision.memberId ? executionAt(store, decision.memberId, decision.createdAt) : null;
+  const requests = run ? openRequestsOf(store, decision.projectId, chainDeliveryIds(store, run.memberId, [run])) : [];
+  return requests.length === 1 ? requests[0]!.id : null;
+}
+
+/** 이 실행들에 실린 전달과, 보고 보완·결재 답으로 그 실행들이 이어 가는 앞 실행의 전달(turnDeliveryIds 의 몸). 실행을 닫은 뒤면 부르는 쪽이 그 턴의 전달을 준다. */
+export function chainDeliveryIds(store: Store, memberId: string, runs: readonly Pick<ExecutionJournal, "runId" | "deliveryIds">[]): Set<string> {
   const member = { id: memberId };
   const ids = new Set(runs.flatMap(run => run.deliveryIds));
   const seen = new Set(runs.map(run => run.runId));

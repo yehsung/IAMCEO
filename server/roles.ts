@@ -46,6 +46,9 @@ import worktreeMergePm from "./roles/parts/worktree-merge-pm.md" with { type: "t
 import worktreeMergeQuote from "./roles/parts/worktree-merge-quote.md" with { type: "text" };
 import worktreeShared from "./roles/parts/worktree-shared.md" with { type: "text" };
 import worktreeWorker from "./roles/parts/worktree-worker.md" with { type: "text" };
+// 0.3.5 자동 검사 전용 조각. 템플릿에는 넣지 않고, 비서 모드이고 항목 검사가 off 가 아닌 프로젝트의 팀장·PM 에게만 renderRole 이 붙인다.
+import checksPm from "./roles/parts/checks-pm.md" with { type: "text" };
+import checksWorker from "./roles/parts/checks-worker.md" with { type: "text" };
 
 export interface RoleVars {
   PROJECT: string;
@@ -71,6 +74,8 @@ export interface RoleVars {
    * (비서가 대표 말로 옮긴 결재 답 `[대표 답(비서 전달) …]` 읽는 법). 없거나 false 면 지침은 글자 하나 바뀌지 않는다.
    */
   SECRETARY_MODE?: boolean;
+  /** 0.3.5: 자동 검사(items)가 켜졌거나 지켜보기인 프로젝트의 팀장·PM 이면 true. 맡은 항목에 답하는 법(팀장)·항목으로 나누는 법(PM)을 붙인다. 없거나 false 면 그대로. */
+  CHECKS?: boolean;
   /**
    * 0.3.0 팀장별 작업본(R0, ② 가 채운다). own = 작업본 기록이 있는 팀장(R1 parts/worktree-worker.md), shared = 켜진 프로젝트의 공용 worker(R2).
    * desiredConfig 의 worktreeRole 과 같은 조건으로 정한다. 비서·본사 AI·끈 프로젝트의 공용 세션·총괄은 없다(지침은 지금 글자 그대로).
@@ -232,6 +237,9 @@ export const ROLE_PARTS: Readonly<Record<string, string>> = {
   // 0.3.0 비서 모드 전용(모드가 켜진 프로젝트의 팀장에게만 renderRole 이 붙인다). conductor/worker/root 템플릿에는 넣지 않는다.
   // 0.3.1: 맡긴 일의 커밋은 승인 없이(D5)·브랜치를 바꾸지 않기·되돌린 결과물·본문에 번호를 쓰지 않기 줄을 더했다(모드가 켜질 때 깨어 있는 팀장에게 가는 알림도 같은 글).
   "secretary-mode-worker": secretaryModeWorker,
+  // 0.3.5 자동 검사(renderRole 의 vars.CHECKS).
+  "checks-pm": checksPm,
+  "checks-worker": checksWorker,
   // 0.3.1(C7): 비서 지침(secretary.md)만 쓴다.
   "secretary-wording": secretaryWording,
   // 0.3.0 팀장별 작업본(R1 작업본 팀장 · R2 켜진 프로젝트의 공용 팀장 · R3 켜진 프로젝트의 총괄·PM, 그 반영 근거 두 가지와 PM 두 줄).
@@ -511,6 +519,8 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   // 0.3.0(R0): 팀장별 작업본 조각. 비서 모드 조각 뒤, 보고 언어 줄 앞. 비서·본사 AI·끈 프로젝트의 공용 세션에는 값이 없어 붙지 않는다.
   const worktree = worktreeRulesText(kind, vars);
   if (worktree) rendered = `${rendered.trimEnd()}\n\n${worktree}\n`;
+  // 0.3.5: 자동 검사 조각. 작업본 조각 뒤, 보고 언어 줄 앞.
+  if (vars.CHECKS && (kind === "worker" || kind === "pm")) rendered = `${rendered.trimEnd()}\n\n${ROLE_PARTS[kind === "pm" ? "checks-pm" : "checks-worker"]!.trimEnd()}\n`;
   if (vars.REPORT_LANGUAGE === "en") rendered = `${rendered.trimEnd()}\n\n${ENGLISH_REPORT_RULE}\n`;
   if (FRONT_DECISIONS.has(kind)) {
     // 0.3.0(S9): 비서·PM 은 대표 결정 기록을 지침 맨 앞 절로 받는다(상시 규칙 절은 따로 붙이지 않는다). 자리표시를 다시 치환하지 않는다.

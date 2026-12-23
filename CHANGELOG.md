@@ -7,6 +7,13 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.3.5 — 준비 중
+
+- **시킨 일이 빠지지 않는지 봅니다(비서 모드).** 한 번에 여러 가지를 시키거나 그림을 붙이면 하나씩 나눠 적어 두고, 팀장과 PM 이 끝났다고 할 때 하나마다 했는지, 못 했으면 까닭을 답하게 합니다. 요청 카드에 `4가지 중 3 끝`과 못 한 것의 까닭이 보이고, 누르면 하신 말과 결과가 나란히 나옵니다. 결재에 답하며 쓴 메모도 같습니다.
+- **그대로 쓰라고 준 글이 바뀌지 않습니다(비서 모드).** 대본처럼 긴 글이나 `A -> B` 처럼 바꾸라고 한 말을 올라온 자료와 글자까지 견줍니다. 다르면 팀장이 보고하기 전에 고치게 하고, 그래도 다른 채 온 곳은 요청 카드와 결재 카드에 `보내신 글과 두 곳 달라요`로 보입니다. 원래 글, 지금 글, 바꾸라고 하신 말을 볼 수 있습니다.
+- **처음에는 지켜보기만 합니다.** 업데이트한 직후에는 아무것도 막지 않고 화면도 그대로입니다. 켜면 위의 표시가 보입니다. 아직 앱 설정에는 스위치가 없고 Mac 서버의 설정(`checks`)으로 켭니다.
+- **못 하는 것:** pptx·pdf·그림 속 글은 견주지 못해 `글자를 못 견줬어요`라고 알립니다. 답이 비었는지와 글자가 같은지만 보므로, 했다는 답이 정말인지나 잘 만들었는지는 가리지 못합니다.
+
 ### 0.3.4 — 2026-12-23
 
 - **터미널 확인 창을 앱에서 답합니다.** 팀장이 터미널에서 허용을 기다리며 멈추면 결재 카드가 뜹니다. 무엇을 하려는지, 왜 물었는지, 실제 명령, 지우는 명령인지를 보고 대화나 결재함에서 허용·거절합니다. 명령이 너무 길어 다 보이지 않으면 허용은 잠기고, 누르는 사이 창이 바뀌었으면 보내지 않습니다. Mac 암호나 웹사이트 로그인처럼 본인이 해야 하는 일은 대신하지 못합니다.
@@ -300,6 +307,13 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - 첫 공개. 내 Mac에서 서버를 켜고 브라우저로 Claude Code 세션 여럿을 총괄과 팀으로 부립니다. 홈·결재함·팀·대화·자료 다섯 화면. Claude Code 전용, AGPL-3.0-only.
 
 ## English
+
+### 0.3.5 — In progress
+
+- **Nothing you asked for gets dropped (assistant mode).** When you ask for several things at once or attach pictures, each one is listed. Leads and the PM must answer every item when they say they're done: finished, or not and why. The request card shows `3 of 4 done` and the reason for anything left out. Tap it to see your words next to the result. Notes you write when answering a decision count too.
+- **Text you said to use as is stays as is (assistant mode).** Long text such as a script, and changes you spell out like `A -> B`, are compared letter by letter with the file that comes back. If something differs, the lead has to fix it before reporting. Anything that still differs shows on the request and decision cards as `2 places differ from your text`, with the original, the current text and the words you used to ask for the change.
+- **It starts by only watching.** Right after the update nothing is blocked and the screens look the same. The cards above appear once it's turned on. There is no switch in the app yet; it is the Mac server setting `checks`.
+- **What it can't do:** Text inside pptx, pdf and images isn't compared, and the list says so. It only checks that every item has an answer and that the letters match, so it can't tell whether "done" is true or the work is good.
 
 ### 0.3.4 — 2026-12-23
 

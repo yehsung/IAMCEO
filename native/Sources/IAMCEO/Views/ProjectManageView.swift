@@ -625,6 +625,10 @@ private struct ProjectManagementSheets: ViewModifier {
         .sheet(isPresented: Binding(get: { enabled && router.requestBoardSheet }, set: {
             if enabled { router.requestBoardSheet = $0; if !$0 { router.requestBoardFocusID = nil } }
         })) { RequestBoardSheet() }
+        // 0.3.5: 요청 항목 시트(iPhone).
+        .sheet(item: Binding(get: { enabled ? router.requestItems : nil }, set: {
+            if enabled { router.requestItems = $0 }
+        })) { RequestItemsSheet(selection: $0).id($0.id) }
         // 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기, 비서가 답한 결재의 다르게 답하기).
         .sheet(item: Binding(get: { enabled ? router.decisionSheet : nil }, set: {
             if enabled { router.decisionSheet = $0 }

@@ -9,6 +9,7 @@ import { VERSION } from "../config.ts";
 import { resolveInside } from "../files.ts";
 import { ApiError, type Store } from "../store.ts";
 import { projectRules } from "../project-rules.ts";
+import { checksBook } from "../checks/book.ts";
 import { secretaryBook } from "../secretary-book.ts";
 
 const MAX_ZIP_BYTES = 0xffff_fff0;
@@ -213,6 +214,9 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
     // (모드를 켠 적 없는 프로젝트의 내보낸 파일은 예전과 같다).
     const requests = secretaryBook(store).exportAll(projectId);
     if (requests.length) await zip.add("requests.json", jsonArray([requests]), now);
+    // 0.3.5: 요청의 항목과 직원의 답. 항목이 있을 때만 싣는다. 검사 기록(check_runs)은 세어 보는 숫자라 싣지 않는다.
+    const requestItems = checksBook(store).exportItems(projectId);
+    if (requestItems.length) await zip.add("request-items.json", jsonArray([requestItems]), now);
     // 0.3.0: 팀장별 작업본 기록. 기록이 하나라도 있을 때만 싣는다(켠 적 없는 프로젝트의 내보낸 파일은 예전과 같다).
     const worktrees = store.listWorktrees(projectId);
     if (worktrees.length) await zip.add("worktrees.json", jsonArray([worktrees]), now);
@@ -228,7 +232,7 @@ export async function exportProjectZip(store: Store, config: Pick<Config, "home"
     }
     const manifest = {
       format: 1, exportedAt: now.toISOString(), appVersion: VERSION, project: { id: data.project.id, name: data.project.name, archived: data.project.archived },
-      counts: { messages: messageCount, decisions: data.decisions.length, todos: data.todos.length, work: data.work.length, files: data.files.length, attachments: included.length, rules: rules.length, ...(requests.length ? { requests: requests.length } : {}), ...(worktrees.length ? { worktrees: worktrees.length } : {}) },
+      counts: { messages: messageCount, decisions: data.decisions.length, todos: data.todos.length, work: data.work.length, files: data.files.length, attachments: included.length, rules: rules.length, ...(requests.length ? { requests: requests.length } : {}), ...(requestItems.length ? { requestItems: requestItems.length } : {}), ...(worktrees.length ? { worktrees: worktrees.length } : {}) },
       attachments: included, missingAttachments: missing,
     };
     await zip.add("manifest.json", [JSON.stringify(manifest, null, 2) + "\n"], now);

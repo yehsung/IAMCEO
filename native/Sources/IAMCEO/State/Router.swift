@@ -24,6 +24,13 @@ struct ProjectRulesSelection: Identifiable, Equatable {
     var id: String { projectID }
 }
 
+/// 0.3.5: 요청 항목 시트(iPhone). 시키신 일의 목록과 보내신 글과의 비교.
+struct RequestItemsSelection: Identifiable, Equatable {
+    let projectID: String
+    let requestID: String
+    var id: String { "\(projectID):\(requestID)" }
+}
+
 /// 0.3.1(A4): 결재 답 시트. answer = 대화 안 결재 카드의 '메모로 답하기', reanswer = 비서가 답한 결재의 '다르게 답하기'(R4).
 enum DecisionSheetMode: String, Sendable { case answer, reanswer }
 struct DecisionSheetSelection: Identifiable, Equatable {
@@ -101,6 +108,8 @@ final class Router {
     var requestBoardSheet = false
     /// 0.3.1(A3·A8): 요청판에서 펼칠 요청 id(대화 안 요청 카드를 누르면). 요청판이 그 줄을 펼친 뒤 지운다.
     var requestBoardFocusID: String?
+    /// 0.3.5: 요청 항목 시트(iPhone). 요청 카드의 '4가지 중 3 끝'과 결재 카드의 '보기'가 연다.
+    var requestItems: RequestItemsSelection?
     /// 0.3.1(A8): Mac 에서 지금 대화 옆에 요청판 칸이 들어갈 폭인가(AppShell 이 폭이 바뀔 때 적는다).
     @ObservationIgnored var requestColumnFits = false
     /// 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기·다르게 답하기, 결재함의 다르게 답하기).
@@ -198,6 +207,13 @@ final class Router {
         if !usesPhoneNavigation && requestColumnFits && destination == .chat { requestBoardOpen = true }
         else { requestBoardSheet = true }
     }
+    /// 0.3.5: 요청 하나의 항목 목록 열기. iPhone 은 시트, Mac 은 요청판에서 그 요청 줄을 펼친 자리.
+    func openRequestItems(projectID: String, requestID: String) {
+        if usesPhoneNavigation { requestItems = RequestItemsSelection(projectID: projectID, requestID: requestID) }
+        else { openRequestBoard(focus: requestID) }
+    }
+    /// 0.3.5: 항목 목록에서 글·자료·결재로 갈 때 그 목록이 든 시트를 닫는다(시트가 가리면 옮겨 간 화면이 보이지 않는다).
+    func leaveRequestItems() { requestItems = nil; requestBoardSheet = false; pendingDecisions = false }
     /// 0.3.1: Mac 대화 머리의 '요청판' 단추. 칸이 들어갈 폭이면 칸을 여닫고, 아니면 시트.
     func toggleRequestBoard() {
         if !usesPhoneNavigation && requestColumnFits { requestBoardOpen.toggle(); if !requestBoardOpen { requestBoardFocusID = nil } }
@@ -237,7 +253,7 @@ final class Router {
         pendingRoute = nil
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
         showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil; secretaryCharacter = nil
-        requestBoardSheet = false; decisionSheet = nil; pendingDecisions = false; secretaryMenu = false
+        requestBoardSheet = false; requestItems = nil; decisionSheet = nil; pendingDecisions = false; secretaryMenu = false
         if let screen = route.screen {
             if screen == .chat { openChat(nil) } else { phonePaths[screen] = []; go(screen) }
             navigationNotice = route.notice
@@ -271,7 +287,7 @@ final class Router {
     /// choice was one of them (it was not answered, so it may be offered again).
     @discardableResult func closeSheets() -> Bool {
         let wasChoosingPermission = showPermissionChoice
-        terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; requestBoardSheet = false; decisionSheet = nil
+        terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
         pendingDecisions = false; secretaryMenu = false
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
         return wasChoosingPermission
@@ -289,7 +305,7 @@ final class Router {
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil
         phonePaths = [:]
         chatMessageID = nil; showNewMember = false; navigationNotice = nil
-        requestBoardFocusID = nil; requestBoardSheet = false; decisionSheet = nil
+        requestBoardFocusID = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
         pendingDecisions = false; secretaryMenu = false
         if chatFirst, pendingRoute == nil, !isOpeningNotification { restoreDestination(.chat) }
         projectResetRevision &+= 1

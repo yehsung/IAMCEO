@@ -1,0 +1,668 @@
+// 0.3.5 자동 검사의 글자 비교 흐름(.pumasi/checks-035/SPEC-0.3.5.md 5절·9-1). 대표가 그대로 쓰라고 준 글(지킬 글)을 찾아 적고, 보고(post)·결재 카드(ask)·자료(file)에 붙은 글과 견준다.
+// 글자를 맞추고 다른 곳을 찾는 일은 server/checks/owner-text.ts(순수 함수), 저장은 server/checks/book.ts, 돌려보내는 일은 server/flows/checks.ts 의 decideReturn 이 한다.
+// - 자료를 읽고 견주는 일은 저장 거래 밖에서 자료 하나마다 이벤트 루프를 놓아 주며 한다. 접수(요청·결재 답)는 기다리지 않는다: 지킬 글은 접수한 뒤 따로 적고(keepLater), 아직 없으면 검사할 때 적는다.
+// - 견주지 못한 것은 not_compared 로 적고 '같음'으로 치지 않는다. 여기가 고장 나도 보고·카드·자료는 그대로 간다(broken 기록만).
+// - 다른 곳의 글은 저장하지 않는다. 조각 번호와 수만 check_runs 에 적고, 보여 줄 때 원문과 자료에서 다시 자른다.
+import type { Database } from "bun:sqlite";
+import { basename } from "node:path";
+import type { CheckMode, Decision, FileDoc, Member, OwnerRequest, RequestItemsResult, RequestTextCheck, TextNotComparedReason } from "../../shared/types.ts";
+import { checksBook, countDiffs, textHash, type CheckItem, type CheckPlace, type CheckRunInput, type ItemSourceKind, type KeepText } from "../checks/book.ts";
+import { candidate, checkOwnerWords, chooseFile, compareFull, extractText, findSwaps, fingerprint, fullTextProbe, judgeFull, judgeSwap, mentionedPages, parseSwap, prepare, replacesFull, seenShare, settleSwaps, TextMemory, textKindOf, units,
+  type Added, type Candidate, type Compared, type Diff, type Doc, type Extracted, type FullVerdict, type OwnerWords, type Said, type Swap, type SwapResult, type Unit } from "../checks/owner-text.ts";
+import { fold, hasAsk, type Range } from "../checks/pieces.ts";
+import { quotedInline } from "../delivery-text.ts";
+import { clipLine, secretaryBook } from "../secretary-book.ts";
+import type { Store } from "../store.ts";
+import { type CheckedPost, checkModes, type Finding, lateItems, looseWords, noteBroken, reportDeliveries, runOf } from "./checks.ts";
+
+/** 새 글이 전문인지 볼 때 훑는 앞선 자료 수(최근 것부터). */
+const PRIOR_FILES = 40;
+/** 이보다 긴 글은 읽지 않고 '못 견줌'으로 둔다. */
+const RAW_MAX = 4_000_000;
+/** 거절 글에 늘어놓는 다른 곳(7절), PM 보고에 붙이는 곳(5-5), 앱에 보이는 곳과 글 길이(9-1). */
+const SHOW_WORKER = 10, SHOW_PM = 5, SHOW_APP = 50, APP_TEXT_MAX = 500;
+const LINE_MAX = 300;
+
+const breath = () => new Promise<void>(resolve => setImmediate(resolve));
+
+// ---- 자료의 글 ----
+
+interface FileRef { id: string; title: string }
+interface Memory { texts: TextMemory; looked: Set<string>; running: Map<string, Promise<void>> }
+const memories = new WeakMap<Database, Memory>();
+function memoryOf(store: Store): Memory {
+  let m = memories.get(store.db);
+  if (!m) { m = { texts: new TextMemory(), looked: new Set(), running: new Map() }; memories.set(store.db, m); }
+  return m;
+}
+
+/** 자료의 원래 글. 글자를 뽑을 수 없거나 너무 크거나 첨부가 없어졌으면 null. */
+async function rawText(store: Store, file: FileDoc, kind: "html" | "text"): Promise<string | null> {
+  const saved = kind === "html" ? store.getFileHtml(file.id) ?? file.body : file.body;
+  if (saved) return saved.length <= RAW_MAX ? saved : null;
+  // 큰 마크다운처럼 본문을 저장하지 않은 자료는 첨부 원본에서 읽는다.
+  const attached = file.attachments.find(a => textKindOf("file", a.name) === kind);
+  if (!attached) return "";
+  try {
+    const source = Bun.file(attached.path);
+    return source.size <= RAW_MAX ? await source.text() : null;
+  } catch { return null; }
+}
+
+async function extractedOf(store: Store, file: FileDoc): Promise<Extracted | null> {
+  const kind = textKindOf(file.kind, file.path && basename(file.path)) ?? file.attachments.map(a => textKindOf(file.kind, a.name)).find(k => k) ?? null;
+  if (!kind) return null;
+  const { texts } = memoryOf(store), known = texts.peek(file.id);
+  if (known) return known;
+  await breath();
+  const raw = await rawText(store, file, kind);
+  if (raw === null) return null;
+  // 한글 하나로 묶이지 않는 글자(깨진 파일)도 그대로 둔다: 지킬 문장이 없으면 '다른 글', 있으면 그 자리만 다르다고 나온다.
+  return texts.keep(file.id, extractText(kind, raw));
+}
+
+// ---- 대표 말 ----
+
+interface Source { projectId: string; kind: ItemSourceKind; id: string; body: string; at: string; /** 대표가 보던 자료: 글에 붙은 자료, 메모면 그 결재 카드의 자료. */ contextFileId: string | null }
+function sourceOf(store: Store, kind: ItemSourceKind, id: string): Source | null {
+  const row = store.db.query(kind === "message" ? "SELECT project_id, body, at, context_file_id AS file FROM messages WHERE id = ?"
+    : "SELECT project_id, note AS body, answered_at AS at, file_id AS file FROM decisions WHERE id = ?").get(id) as { project_id: string; body: string | null; at: string | null; file: string | null } | null;
+  return row?.body ? { projectId: row.project_id, kind, id, body: row.body, at: row.at ?? "", contextFileId: row.file } : null;
+}
+/** 지킬 글의 원문. 그 뒤 원문이 바뀌었으면(결재를 다시 답함) null. */
+function keepSource(store: Store, keep: KeepText): Source | null {
+  const source = sourceOf(store, keep.sourceKind, keep.sourceId);
+  return source && textHash(source.body) === keep.sourceHash ? source : null;
+}
+
+/** 대표가 이 프로젝트에서 한 말(때 차례): 대표 글과 결재에 쓴 메모, 그리고 근거로 쓸 수 없는 단추 글(button). */
+function ownerSaid(store: Store, projectId: string): Said[] {
+  const said: Said[] = (store.db.query("SELECT id, body, at FROM messages WHERE project_id = ? AND mine = 1").all(projectId) as { id: string; body: string; at: string }[]).map(m => ({ ...m, kind: "message" }));
+  const answers = store.db.query("SELECT id, note, choice, options, answered_at AS at FROM decisions WHERE project_id = ? AND answered_at IS NOT NULL AND COALESCE(answered_by, 'owner') <> 'secretary'")
+    .all(projectId) as { id: string; note: string | null; choice: string | null; options: string; at: string }[];
+  for (const d of answers) {
+    if (d.note?.trim()) said.push({ id: d.id, kind: "decision_note", body: d.note, at: d.at });
+    if (!d.choice) continue;
+    let label: unknown;
+    try { label = (JSON.parse(d.options) as { k: string; label: string }[]).find(o => o.k === d.choice)?.label; } catch { /* 읽지 못하는 선택지는 근거가 아니다 */ }
+    if (typeof label === "string") said.push({ id: d.id, kind: "decision_note", body: label, at: d.at, button: true });
+  }
+  return said.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+}
+
+/** 자료의 가장 새 판의 id. 같은 자료의 판인지 볼 때 쓴다(본문을 읽지 않는다). */
+function newestOf(store: Store, id: string): string {
+  const seen = new Set<string>();
+  let at = id;
+  while (!seen.has(at)) {
+    seen.add(at);
+    const next = (store.db.query("SELECT replaced_by AS next FROM files WHERE id = ?").get(at) as { next: string | null } | null)?.next;
+    if (!next) break;
+    at = next;
+  }
+  return at;
+}
+
+/** 지금 지키는 바꾸기 한 줄. */
+interface LiveSwap { keep: KeepText; source: Source; swap: Omit<Swap, "start" | "end">; line: string }
+
+/** 검사 한 번 동안 자료와 대표 말을 한 번씩만 읽는다. */
+class Look {
+  readonly book;
+  private files = new Map<string, Promise<Candidate<FileRef> | null>>();
+  private saidRows: Said[] | null = null;
+  private knownText: string | null = null;
+  constructor(readonly store: Store, readonly projectId: string) { this.book = checksBook(store); }
+
+  /** 견줄 자료. 없거나 다른 프로젝트의 자료면 null. */
+  load(id: string): Promise<Candidate<FileRef> | null> {
+    let found = this.files.get(id);
+    if (!found) {
+      found = (async () => {
+        const file = this.store.getFile(id);
+        if (!file || file.projectId !== this.projectId) return null;
+        return candidate({ id: file.id, title: file.title }, await extractedOf(this.store, file));
+      })();
+      this.files.set(id, found);
+    }
+    return found;
+  }
+  async loadAll(ids: Iterable<string>): Promise<Candidate<FileRef>[]> {
+    const out: Candidate<FileRef>[] = [];
+    for (const id of new Set(ids)) { const c = await this.load(id); if (c) out.push(c); }
+    return out;
+  }
+  said(): Said[] { return this.saidRows ??= ownerSaid(this.store, this.projectId); }
+  /** 대표가 쓴 적 있는 글 모두(낀 문장인지 볼 때). */
+  known(): string { return this.knownText ??= this.said().filter(s => !s.button).map(s => fold(s.body).t).join("\n"); }
+
+  /** 지금 지키는 바꾸기들(때 차례). 같은 자료에 온 나중 말이 이긴 것은 뺀다. write 면 그것을 지킬 글에서 내린다. */
+  swaps(write: boolean): LiveSwap[] {
+    const groups = new Map<string, LiveSwap[]>();
+    for (const keep of this.book.keeps(this.projectId)) {
+      if (keep.kind !== "swap") continue;
+      const source = keepSource(this.store, keep), line = source?.body.slice(keep.range.start, keep.range.end) ?? "", swap = parseSwap(line);
+      if (!source || !swap) continue;
+      const group = keep.contextFileId ? newestOf(this.store, keep.contextFileId) : "";
+      groups.set(group, [...groups.get(group) ?? [], { keep, source, swap, line: clipLine(line, LINE_MAX) }]);
+    }
+    const inTime = (a: LiveSwap, b: LiveSwap) => a.source.at < b.source.at ? -1 : a.source.at > b.source.at ? 1 : a.keep.range.start - b.keep.range.start;
+    return [...groups.values()].flatMap(group => {
+      group.sort(inTime);
+      const settled = settleSwaps(group.map(g => g.swap));
+      return group.flatMap((g, i) => {
+        if (settled[i]) return [{ ...g, swap: settled[i]! }];
+        if (write) this.book.dropKeep(g.keep.id, { reason: "새 바꾸기" });
+        return [];
+      });
+    }).sort(inTime);
+  }
+}
+
+// ---- 5-1 지킬 글 적기 ----
+
+/** 대표 말을 접수한 뒤 따로, 그 말에 지킬 글이 있는지 본다(접수를 붙잡지 않는다). 거래 안에서 불러도 된다: 되돌려졌으면 아무것도 하지 않는다. */
+export function keepLater(store: Store, projectId: string, kind: ItemSourceKind, id: string): void {
+  if (checkModes(store, projectId).text === "off") return;
+  setTimeout(() => { void ensureKeeps(store, projectId, kind, id); }, 0).unref();
+}
+
+/** 이 대표 말의 지킬 글이 적혀 있게 한다. 같은 말은 한 번만 본다. 고장 나면 적지 않고 넘어간다. */
+export function ensureKeeps(store: Store, projectId: string, kind: ItemSourceKind, id: string): Promise<void> {
+  const { running } = memoryOf(store), key = `${kind}:${id}`;
+  const now = running.get(key);
+  if (now) return now;
+  const run = registerKeeps(store, projectId, kind, id).catch(e => {
+    // 서버를 닫는 사이에 돈 것은 알릴 일이 아니다.
+    try { store.db.query("SELECT 1").get(); } catch { return; }
+    console.warn("[checks] 지킬 글을 적지 못했습니다:", (e as Error)?.message ?? e);
+  }).finally(() => { running.delete(key); });
+  running.set(key, run);
+  return run;
+}
+
+async function registerKeeps(store: Store, projectId: string, kind: ItemSourceKind, id: string): Promise<void> {
+  const { looked } = memoryOf(store), book = checksBook(store), source = sourceOf(store, kind, id);
+  if (!source || source.projectId !== projectId) return;
+  const key = `${kind}:${id}:${textHash(source.body)}`;
+  if (looked.has(key)) return;
+  const look = new Look(store, projectId), base = { projectId, sourceKind: kind, sourceId: id, body: source.body, addedBy: "server" };
+  if (source.contextFileId && /->|→|=>/.test(source.body)) {
+    const seen = (await look.load(source.contextFileId))?.doc;
+    // 그 줄이 통째로 자료에 있으면 바꾸라는 말이 아니라 자료의 글을 옮긴 것이다.
+    if (seen) for (const s of findSwaps(source.body, seen)) {
+      if (!seen.folded.t.includes(fold(source.body.slice(s.start, s.end)).t)) book.addKeep({ ...base, kind: "swap", range: { start: s.start, end: s.end }, contextFileId: source.contextFileId });
+    }
+    look.swaps(true);
+  }
+  const probe = fullTextProbe(source.body);
+  if (probe) {
+    const prior = store.db.query("SELECT id FROM files WHERE project_id = ? AND created_at < ? AND (kind IS NULL OR kind NOT IN ('image','video','audio','pdf')) ORDER BY created_at DESC, sort_order DESC LIMIT ?").all(projectId, source.at, PRIOR_FILES) as { id: string }[];
+    for (const { id: fileId } of prior) {
+      const file = store.getFile(fileId), text = file && await extractedOf(store, file);
+      if (!text || !probe(fold(text.text).t)) continue;
+      const { keep } = book.addKeep({ ...base, kind: "full", range: { start: 0, end: source.body.length } });
+      await supersede(store, keep.id);
+      break;
+    }
+  }
+  looked.add(key);
+}
+
+/** 새 전문이 왔다: 많이 겹치는 앞 전문과, 새 전문이 다르게 쓴 앞선 바꾸기를 내린다(대표가 나중에 쓴 글이 먼저다). */
+export async function supersede(store: Store, keepId: string): Promise<void> {
+  const book = checksBook(store), full = book.keep(keepId), mine = full?.on && full.kind === "full" ? keepSource(store, full) : null;
+  if (!full || !mine) return;
+  const look = new Look(store, full.projectId), text = prepare(mine.body);
+  for (const old of book.keeps(full.projectId)) {
+    const source = old.id === full.id ? null : keepSource(store, old);
+    if (!source || source.at >= mine.at) continue;
+    if (old.kind === "full") { if (replacesFull(source.body, mine.body)) book.dropKeep(old.id, { reason: "새 전문" }); continue; }
+    const swap = parseSwap(source.body.slice(old.range.start, old.range.end)), seen = old.contextFileId ? (await look.load(old.contextFileId))?.doc : null;
+    // 같은 자료를 고친 전문일 때만이다. 다른 글이면 바꾸기는 그대로 산다.
+    if (swap && seen && seenShare(mine.body, [seen.folded.t]) >= 0.4 && judgeSwap(swap, null, text).verdict !== "ok") book.dropKeep(old.id, { reason: "새 전문" });
+  }
+}
+
+/** 전문의 조각. PM 이 따로 이름 붙인, 시키는 말투의 문장('소리도 켜 줘')은 지킬 글이 아니라 지시다. */
+export function keepUnits(store: Store, keep: Pick<KeepText, "sourceKind" | "sourceId">, body: string): Unit[] {
+  const named = checksBook(store).itemsOfSource(keep.sourceKind, keep.sourceId).filter(i => i.range && !i.whole).map(i => i.range!);
+  return units(body).map(u => u.why === null && named.some(r => overlaps(r, u)) && hasAsk(body.slice(u.start, u.end)) ? { ...u, why: "order" } : u);
+}
+const overlaps = (a: Range, b: Range) => a.start < b.end && b.start < a.end;
+
+/**
+ * 이 항목이 지켜야 할 글. 전문은 그 대표 말의 항목 모두에 붙지만, 전문의 글이 아니라 섞인 지시만 맡은 항목은
+ * 전문의 글을 맡은 항목이 따로 있으면 뺀다(소리를 켠 직원에게 대본을 내놓으라고 하지 않게).
+ */
+export function keepsForItem(store: Store, item: CheckItem): KeepText[] {
+  const book = checksBook(store), keeps = book.keepsOf(item), full = keeps.find(k => k.kind === "full"), source = full && keepSource(store, full);
+  if (!source || !item.range) return keeps;
+  const text = keepUnits(store, full, source.body).filter(u => u.why !== "head" && u.why !== "order"), holds = (r: Range | null) => !!r && text.some(u => overlaps(u, r));
+  const elsewhere = () => book.itemsOfSource(item.sourceKind, item.sourceId).some(i => i.id !== item.id && i.state !== "not_ask" && holds(i.range));
+  return holds(item.range) || !elsewhere() ? keeps : keeps.filter(k => k.kind !== "full");
+}
+
+// ---- 견주기 ----
+
+/** 전문 하나를 견준 것. */
+interface FullLook { kind: "full"; keep: KeepText; source: Source; us: Unit[]; swaps: LiveSwap[]; pointed: Map<number, string>; file: FileRef; doc: Doc; compared: Compared }
+/** 바꾸기 하나를 견준 것. */
+interface SwapLook { kind: "swap"; keep: KeepText; live: LiveSwap; file: FileRef; result: SwapResult }
+/** 못 견준 것. */
+interface NoLook { kind: "none"; keep: KeepText; file: FileRef | null; reason: TextNotComparedReason }
+type Looked = FullLook | SwapLook | NoLook;
+
+/** 전문을 견줄 준비: 전문 뒤의 바꾸기와, 대표가 짚어 말한 쪽. 같은 글에 든 바꾸기 줄은 전문의 문장으로 치지 않는다. */
+function fullPlan(look: Look, keep: KeepText) {
+  const source = keepSource(look.store, keep);
+  if (!source) return null;
+  const mine = (s: LiveSwap) => s.source.kind === source.kind && s.source.id === source.id;
+  const swaps = look.swaps(false).filter(s => mine(s) || s.source.at > source.at);
+  const us = keepUnits(look.store, keep, source.body).filter(u => !swaps.some(s => mine(s) && overlaps(s.keep.range, u)));
+  // 다른 전문의 '12쪽' 머리는 이 전문의 쪽을 짚은 말이 아니다.
+  const texts = new Set(look.book.keeps(look.projectId).filter(k => k.kind === "full").map(k => `${k.sourceKind}:${k.sourceId}`));
+  const pointed = new Map<number, string>();
+  for (const s of look.said()) if (!s.button && s.at > source.at && !texts.has(`${s.kind}:${s.id}`)) for (const page of mentionedPages(s.body)) pointed.set(page, s.body);
+  return { source, us, swaps, pointed, opts: { swaps: swaps.map(s => s.swap), pages: new Set(pointed.keys()) } };
+}
+function compare(look: Look, keep: KeepText, plan: NonNullable<ReturnType<typeof fullPlan>>, doc: Doc): Compared {
+  const waivers = look.book.waivers(keep.id).map(w => ({ ...w.piece, nowHash: w.nowHash }));
+  return compareFull(plan.source.body, plan.us, doc, { ...plan.opts, waivers, known: look.known() });
+}
+
+async function lookFull(look: Look, keep: KeepText, files: readonly Candidate<FileRef>[]): Promise<FullLook | NoLook | null> {
+  const plan = fullPlan(look, keep);
+  if (!plan) return null;
+  await breath();
+  const chosen = chooseFile(plan.source.body, plan.us, files, plan.opts);
+  if ("reason" in chosen) return { kind: "none", keep, file: files[0]?.file ?? null, reason: chosen.reason };
+  return { kind: "full", keep, source: plan.source, us: plan.us, swaps: plan.swaps, pointed: plan.pointed, file: chosen.file, doc: chosen.doc, compared: compare(look, keep, plan, chosen.doc) };
+}
+
+/** 바꾸기를 볼 자료: 대표가 보던 자료의 새 판이 먼저고, 없으면 글이 절반 넘게 같은 자료다. similar 를 끄면 새 판만 본다. */
+async function lookSwap(look: Look, live: LiveSwap, files: readonly Candidate<FileRef>[], similar = true): Promise<SwapLook | NoLook> {
+  const { keep } = live, none = (reason: TextNotComparedReason, file: FileRef | null = files[0]?.file ?? null): NoLook => ({ kind: "none", keep, file, reason });
+  if (!files.length) return none("no_file");
+  await breath();
+  const before = keep.contextFileId ? await look.load(keep.contextFileId) : null, root = keep.contextFileId && newestOf(look.store, keep.contextFileId);
+  const next = root ? files.filter(f => newestOf(look.store, f.file.id) === root).at(-1) : undefined;
+  if (next && !next.doc) return none("few_letters", next.file);
+  let hit: { file: FileRef; doc: Doc } | null = next?.doc ? { file: next.file, doc: next.doc } : null;
+  if (!hit && similar && before?.doc) {
+    const text = before.doc.text.slice(0, 200_000), found = chooseFile(text, units(text), files);
+    if ("reason" in found) return none(found.reason);
+    hit = found;
+  }
+  return hit ? { kind: "swap", keep, live, file: hit.file, result: judgeSwap(live.swap, before?.doc ?? null, hit.doc) } : none("other_text");
+}
+
+// ---- 보이는 글 ----
+
+const line = (text: string | null) => clipLine(text ?? "", LINE_MAX);
+const placeOf = (keepId: string, n: number, page: number | null, added = false) => `${keepId}:${added ? "+" : ""}${n}${page === null ? "" : ` (${page}쪽)`}`;
+const COUNTS = ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"];
+const places = (n: number) => COUNTS[n] ? `${COUNTS[n]} 곳` : `${n}곳`;
+const swapWords = (s: LiveSwap) => `대표: ${s.swap.gone} → ${s.swap.keep ?? "(없앰)"}`;
+function swapLine(l: SwapLook): string {
+  const { swap } = l.live;
+  return l.result.verdict === "lost" ? `${l.keep.id}:swap '${swap.keep}' 이 없습니다(${swapWords(l.live)})`
+    : `${l.keep.id}:swap '${swap.gone}' 이 ${l.result.left}곳 남았습니다(${swapWords(l.live)}). 예: "…${quotedInline(l.result.sample ?? "")}…"`;
+}
+
+/** 직원에게 돌려주는 다른 곳. room 줄까지 적고 나머지는 '외 n곳'. */
+function wrongLines(keepId: string, missing: readonly Diff[], added: readonly Added[], room: number): string[] {
+  const all = [
+    ...missing.map(d => [`${placeOf(keepId, d.n, d.page)} ${d.now === null ? "빠짐" : "바뀜"}`, `   대표 글: ${line(d.was)}`, ...(d.now === null ? [] : [`   지금 글: ${line(d.now)}`])]),
+    ...added.map(a => [`${placeOf(keepId, a.n, a.page, true)} 대표 글에 없던 문장`, `   지금 글: ${line(a.now)}`]),
+  ];
+  const shown = all.slice(0, Math.max(0, room)).flatMap(([head, ...rest], i) => [`${i + 1}) ${head}`, ...rest]);
+  return all.length > room ? [...shown, `외 ${all.length - Math.max(0, room)}곳`] : shown;
+}
+
+/** 다른 곳이 대표가 시킨 대로 바뀐 것이면 그 대표 말. 아니면 null. */
+function ownerWordsOf(look: Look, l: FullLook, d: { start: number; end: number; page: number | null; nowHash: string; waived: boolean } & Partial<Pick<Diff, "because" | "direction" | "was">>): string | null {
+  if (d.waived) {
+    const w = look.book.waivers(l.keep.id).find(x => x.piece.start === d.start && x.piece.end === d.end && x.nowHash === d.nowHash);
+    return w ? sourceOf(look.store, w.sourceKind, w.sourceId)?.body.slice(w.quote.start, w.quote.end) ?? null : null;
+  }
+  const cut = (r: Range) => l.source.body.slice(r.start, r.end);
+  if (d.because === "paren" && d.direction) return cut(d.direction);
+  if (d.because === "paren" || d.because === "page") return l.us.filter(u => u.why === "paren" && u.page === d.page).map(cut).join(" ") || null;
+  if (d.because === "pointed" && d.page !== null) return l.pointed.get(d.page) ?? null;
+  if (d.because === "swap") return l.swaps.filter(s => fold(d.was ?? "").t.includes(fold(s.swap.gone).t)).map(s => s.line).join(" / ") || null;
+  return null;
+}
+
+/** PM 보고 글에 붙는, 전문 하나의 결과. 막을 곳(wrong)·풀린 곳·시킨 대로 바뀐 곳을 다섯까지 세 줄로 보인다. */
+function pmLines(look: Look, l: FullLook, v: FullVerdict): string[] {
+  const { compared: c, keep, file } = l, wrong = [...v.missing, ...v.ask, ...v.extra];
+  const explained = [...c.diffs.filter(d => d.waived), ...c.added.filter(a => a.waived), ...v.tell];
+  const show = (list: readonly (Diff | Added)[]) => [...list.slice(0, SHOW_PM).flatMap(d => {
+    const added = !("was" in d), words = ownerWordsOf(look, l, d);
+    return [`- ${placeOf(keep.id, d.n, d.page, added)}`, `   원래: ${added ? "(없던 문장)" : line(d.was)}`, `   지금: ${d.now === null ? "(빠짐)" : line(d.now)}`,
+      ...(words ? [`   ${!d.waived && !added && (d.because === "paren" || d.because === "page") ? "괄호 지시" : "대표 말"}: ${line(words)}`] : [])];
+  }), ...(list.length > SHOW_PM ? [`- 외 ${list.length - SHOW_PM}곳`] : [])];
+  const head = `[지킬 글] ${keep.id} 전문과 자료 #${file.id}:`;
+  return [
+    ...(wrong.length ? [`${head} 대표 글과 다른 채 온 곳 ${wrong.length}`, ...show(wrong)] : []),
+    ...(explained.length ? [`${head} 막지 않은 다른 곳 ${explained.length}`, ...show(explained)] : []),
+    ...(v.many ? [`${head} 대표 글에 없는 문장 ${v.many}개(설명이 섞인 자료로 보고 되묻지 않았습니다)`] : []),
+    ...(v.verdict === "retire" ? [`${head} 통과한 뒤 많이 바뀌어 지킬 글에서 내렸습니다. 대표가 새 전문을 주면 다시 견줍니다`] : []),
+  ];
+}
+const WHY_NOT: Record<TextNotComparedReason, string> = { no_file: "견줄 자료가 없습니다", few_letters: "자료에서 글자를 뽑을 수 없습니다(그림으로 된 장표·pdf 등)", other_text: "대표 글과 다른 글입니다", old_tools: "옛 도구를 쓰는 세션입니다" };
+
+// ---- 5-4 직원의 완료(post) ----
+
+/** 보고 하나를 견준 것. 받게 되면 saveTextReview 가 적는다. */
+export interface TextReview {
+  mode: Exclude<CheckMode, "off">;
+  findings: Finding[];
+  /** 받은 뒤에 적을 결과(지킬 글마다 하나). */
+  runs: Omit<CheckRunInput, "projectId" | "mode" | "place">[];
+  /** 처음 통과한 전문, 많이 바뀌어 내릴 전문. */
+  passed: string[];
+  retired: string[];
+  /** 직원의 도구 답과 PM 보고 글에 붙일 줄(on 일 때만). */
+  reply: string[];
+  report: string[];
+}
+
+const WORDS_WHY: Record<Extract<OwnerWords, { ok: false }>["why"], string> = { short: "12자보다 짧습니다", missing: "대표 글에 없습니다", button: "단추 글이라 뜻을 알 수 없습니다", place: "전문보다 앞서 한 말이거나 다른 쪽의 지시입니다" };
+const FIX_TEXT = "대표 글대로 고친 새 판을 file 로 올리고 다시 보고하세요. 대표가 바꾸라고 한 곳이면 owner_words 에 조각 번호와 대표의 말을 글자 그대로 넣으세요. 대표 글의 오타로 보이면 그대로 두고 보고에 적으세요.";
+const FIX_SWAP = "대표 글대로 고친 새 판을 file 로 올리고 다시 보고하세요. 대표 글의 오타로 보이면 그대로 두고 보고에 적으세요.";
+const FIX_WORDS = "owner_words 의 quote 에는 대표가 그 자리를 바꾸라고 쓴 말을 12자 이상 글자 그대로 넣으세요.";
+const FIX_FILE = "결과를 글자로 읽을 수 있는 자료(html·md·txt)로 file 에 올리고 file_ids 로 이어 다시 보고하세요.";
+
+/** 견줄 지킬 글과 까닭. must 는 그 항목을 했다고 답했다(자료가 있어야 한다). block 은 그 항목이 아직 열려 있다(닫힌 뒤에는 적기만 한다). */
+interface Scope { keep: KeepText; items: CheckItem[]; must: boolean; block: boolean }
+
+/**
+ * 직원의 완료 보고를 저장하기 전에 지킬 글과 견준다(저장 거래 밖). 볼 것이 없거나 꺼졌으면 바로 null 이고, 고장 나면 broken 만 적고 null 이다.
+ * 돌려보낼지는 정하지 않는다: 걸린 것(findings)을 checkPost 가 항목 검사와 함께 decideReturn 에 넘긴다.
+ */
+export async function reviewPostText(store: Store, member: Member, post: CheckedPost): Promise<TextReview | null> {
+  if (member.kind !== "worker" || post.kind !== "완료") return null;
+  const mode = checkModes(store, member.projectId).text;
+  if (mode === "off") return null;
+  try {
+    const book = checksBook(store), deliveryIds = reportDeliveries(store, member);
+    const said = new Map((post.results ?? []).map(r => [r.item.trim().replace(/^#/, ""), r]));
+    const late = said.size ? lateItems(store, member, deliveryIds).map(l => ({ item: l.item, answer: null })) : [];
+    const assigned = [...new Map([...late, ...book.assigned(deliveryIds, member.id)].map(a => [a.item.id, a])).values()].filter(a => a.item.range && a.item.state !== "replaced");
+    const claims = (id: string) => said.get(id)?.state === "done" || said.get(id)?.state === "answered";
+    // 했다고(또는 답했다고) 답한 항목만 본다. 둘 다 항목을 끝낸다. 답이 하나도 없는 보고(항목 검사가 돌려보낸다)는 자료가 맞으면 함께 견줘 한 번에 알려 준다.
+    const mine = assigned.filter(a => said.size ? claims(a.item.id) : !a.answer && a.item.state === "open").map(a => a.item);
+    if (!mine.length) return null;
+    for (const item of mine) await ensureKeeps(store, member.projectId, item.sourceKind, item.sourceId);
+    const scopes = new Map<string, Scope>();
+    for (const item of mine) for (const keep of keepsForItem(store, item)) {
+      const s = scopes.get(keep.id) ?? { keep, items: [], must: false, block: false };
+      s.items.push(item); s.must ||= said.size > 0; s.block ||= item.state === "open";
+      scopes.set(keep.id, s);
+    }
+    if (!scopes.size) return null;
+    return await reviewScopes(new Look(store, member.projectId), mode, member, post, [...scopes.values()], deliveryIds);
+  } catch (e) {
+    noteBroken(store, { projectId: member.projectId, mode, place: "post", memberId: member.id, runId: runOf(store, member.id) }, e);
+    return null;
+  }
+}
+
+async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member, post: CheckedPost, scopes: readonly Scope[], deliveryIds: string[]): Promise<TextReview> {
+  const { store, book } = look, out: TextReview = { mode, findings: [], runs: [], passed: [], retired: [], reply: [], report: [] };
+  const base = { memberId: member.id, runId: runOf(store, member.id) }, requestOf = (s: Scope) => s.items.find(i => i.requestId)?.requestId ?? null;
+  // 고칠 칸(owner_words)이 없는 옛 도구를 든 세션은 견주지 않는다.
+  if (!book.hasCheckTools(member.id)) {
+    out.runs = scopes.map(s => ({ ...base, requestId: requestOf(s), keepId: s.keep.id, result: "not_compared", code: "old_tools" }));
+    return out;
+  }
+  const live = new Map(look.swaps(true).map(s => [s.keep.id, s]));
+  const refs = (post.results ?? []).flatMap(r => [...(r.ref ?? "").matchAll(/(?<![A-Za-z0-9_-])f_[A-Za-z0-9_-]+/g)].map(m => m[0]));
+  // 이은 자료에 이미 새 판이 있으면 새 판과 견준다: 대표가 보는 것은 새 판이다.
+  const linked = [...new Set([...post.fileIds ?? [], ...refs])].map(id => ({ id, now: newestOf(store, id) })), old = linked.filter(f => f.now !== f.id && store.getFile(f.id)?.projectId === look.projectId);
+  const files = await look.loadAll(linked.map(f => f.now)), newer = old.length ? [`이은 자료에 새 판이 있어 새 판과 견줬습니다: ${old.slice(0, 5).map(f => `#${f.id} → #${f.now}`).join(", ")}`] : [];
+  const words = (post.ownerWords ?? []).map(w => ({ ...w, at: /^#?(kt_[A-Za-z0-9_-]+):(\+?)(\d+)$/.exec(w.piece.trim()) }));
+  const unused = new Set(words);
+  let room = SHOW_WORKER, spacing = 0;
+  // 한 자료를 못 견주면 그 글의 지킬 글이 모두 같은 말을 한다. 모아서 한 번만 적는다.
+  const blind = new Map<string, string[]>(), needFile: Record<"no_file" | "other_text", Scope[]> = { no_file: [], other_text: [] };
+
+  for (const scope of scopes) {
+    const { keep } = scope, swap = live.get(keep.id);
+    if (keep.kind === "swap" && !swap) continue; // 나중에 온 바꾸기가 이겼다
+    const l: Looked | null = swap ? await lookSwap(look, swap, files) : await lookFull(look, keep, files);
+    if (!l) continue;
+    const run = { ...base, requestId: requestOf(scope), keepId: keep.id, fileId: l.file?.id ?? null }, holds = scope.items.filter(i => i.state === "open").map(i => i.id);
+    const find = (f: Omit<Finding, "mode" | "itemIds" | "keepIds" | "holds">) => { if (scope.block) out.findings.push({ mode, itemIds: [], keepIds: [keep.id], holds, ...f }); };
+
+    if (l.kind === "none") {
+      if (!scope.must) continue;
+      out.runs.push({ ...run, result: "not_compared", code: l.reason });
+      if (l.reason !== "no_file") { const key = `자료 #${l.file?.id ?? ""} 를 견주지 못했습니다. ${WHY_NOT[l.reason]}`; blind.set(key, [...blind.get(key) ?? [], keep.id]); }
+      if (scope.block && (l.reason === "no_file" || (l.reason === "other_text" && !keep.passedAt && !book.otherAsked(keep.id, member.projectId)))) needFile[l.reason].push(scope);
+      continue;
+    }
+
+    if (l.kind === "swap") {
+      const { verdict, left } = l.result, wrong = verdict === "left" || verdict === "lost";
+      out.runs.push({ ...run, result: wrong || verdict === "few" ? "shown" : "pass", detail: { diffs: wrong ? 1 : 0, left, verdict } });
+      if (verdict === "few") out.report.push(`[지킬 글] ${swapLine(l)}`);
+      if (wrong) {
+        out.report.push(`[지킬 글] 자료 #${l.file.id}: ${swapLine(l)}`);
+        find({ code: "owner_text_changed", brief: `대표가 바꾸라고 한 말(${keep.id}:swap)`, fix: FIX_SWAP, detail: { left, verdict },
+          what: [verdict === "left" ? `자료 #${l.file.id} 에 대표가 바꾸라고 한 말이 남았습니다.` : `자료 #${l.file.id} 에 대표가 바꿔 쓰라고 한 말이 없습니다.`, ...(room-- > 0 ? [swapLine(l)] : [])] });
+      }
+      continue;
+    }
+
+    // 대표 말로 풀기(5-5). 맞는 인용은 바로 적는다: 다른 까닭으로 돌려보내도 다시 대지 않아도 된다.
+    const full: FullLook = l, bad: string[] = [], blocking = judgeFull(full.compared, { passed: !!keep.passedAt, asked: false });
+    let waived = false;
+    for (const w of words) {
+      if (w.at?.[1] !== keep.id) continue;
+      unused.delete(w);
+      const n = Number(w.at[3]), added = !!w.at[2];
+      const targets = (added ? full.compared.added : full.compared.diffs).filter(d => d.n === n && !d.waived);
+      if (!targets.length) continue; // 이미 고쳤거나 풀린 곳이다
+      const { source } = full, verdict = checkOwnerWords(w.quote, n, { said: { id: source.id, kind: source.kind, body: source.body, at: source.at }, units: full.us }, look.said());
+      if (verdict.ok) {
+        for (const t of targets) book.addWaiver({ keepId: keep.id, piece: { start: t.start, end: t.end }, nowHash: t.nowHash, sourceKind: verdict.said.kind, sourceId: verdict.said.id, quote: verdict.quote, memberId: member.id });
+        waived = true;
+      } else if ([...blocking.missing, ...blocking.ask].some(d => targets.includes(d as Diff & Added))) bad.push(`- ${placeOf(keep.id, n, null, added)} "${quotedInline(clipLine(w.quote, 80))}": ${WORDS_WHY[verdict.why]}`);
+    }
+    // 풀린 곳이 생겼으면 다시 견준다.
+    const plan = waived ? fullPlan(look, keep) : null, now = plan ? { ...full, compared: compare(look, keep, plan, full.doc) } : full, c = now.compared, v = judgeFull(c, { passed: !!keep.passedAt, asked: book.extraAsked(keep.id, deliveryIds) });
+    const wrong = [...v.missing, ...v.ask, ...v.extra], numbers = { total: c.total, kept: c.kept, missing: v.missing.length, added: v.ask.length + v.extra.length, many: v.many, soft: v.tell.length,
+      waived: c.diffs.filter(d => d.waived).length + c.added.filter(a => a.waived).length, spacing: c.spacing, pieces: wrong.slice(0, SHOW_APP).map(d => d.n) };
+    out.runs.push({ ...run, result: wrong.length ? "shown" : "pass", detail: { diffs: wrong.length, ...numbers, verdict: v.verdict } });
+    if (v.verdict === "retire") out.retired.push(keep.id); else if (v.clean) out.passed.push(keep.id);
+    out.report.push(...pmLines(look, now, v));
+    spacing += c.spacing;
+    if (v.verdict !== "return") continue;
+    const count = v.missing.length + v.ask.length;
+    find({ code: "owner_text_changed", brief: `대표 글과 다른 곳 ${count}(${keep.id})`, fix: FIX_TEXT, detail: { ...numbers, fileId: full.file.id },
+      what: [`자료 #${full.file.id} 이 대표가 준 글과 ${places(count)} 다릅니다.`, ...wrongLines(keep.id, v.missing, v.ask, room)],
+      ...(v.ask.length ? { onReturn: () => book.noteExtraAsked(keep.id, deliveryIds) } : {}) });
+    room -= Math.min(room, count);
+    if (bad.length) find({ code: "owner_words_invalid", brief: "근거로 쓸 수 없는 대표 말", fix: FIX_WORDS, what: ["근거로 쓸 수 없는 대표 말입니다.", ...bad] });
+  }
+  if (newer.length && out.runs.some(r => r.result !== "not_compared")) out.report.unshift(`[지킬 글] ${newer[0]}`);
+  for (const f of out.findings) if (f.code === "owner_text_changed") { f.what.push(...newer.splice(0)); break; }
+  for (const [why, keeps] of blind) out.report.push(`[지킬 글] ${keeps.join(", ")}: ${why}`);
+  for (const reason of ["no_file", "other_text"] as const) {
+    const list = needFile[reason], keepIds = list.map(s => s.keep.id), items = new Map(list.flatMap(s => s.items.map(i => [i.id, i])));
+    if (!list.length) continue;
+    out.findings.push({ mode, code: "item_needs_file", itemIds: [], keepIds, holds: [...items.values()].filter(i => i.state === "open").map(i => i.id), brief: `지킬 글과 견줄 자료 없음(${keepIds.join(", ")})`, fix: FIX_FILE,
+      ...(reason === "other_text" ? { detail: { other: keepIds } } : {}),
+      what: [reason === "other_text" ? "보고에 이은 자료에 대표가 그대로 쓰라고 준 글이 절반도 없습니다." : "대표가 그대로 쓰라고 준 글이 붙은 항목인데 견줄 자료가 없습니다.",
+        ...[...items.values()].map(i => `- ${i.id}${i.text ? ` ${i.text}` : ""} · 지킬 글 ${list.filter(s => s.items.includes(i)).map(s => s.keep.id).join(", ")}`)] });
+  }
+  if (spacing) out.reply.push(`띄어쓰기가 다른 곳 ${spacing}(막지 않음)`);
+  if (unused.size) out.reply.push(`쓰지 않은 owner_words: ${[...unused].slice(0, 5).map(w => clipLine(w.piece, 60)).join(", ")}(이 보고에서 견준 전문의 조각 번호가 아닙니다)`);
+  if (mode === "watch") { out.reply = []; out.report = []; }
+  return out;
+}
+
+/** 받은 보고의 결과를 적는다(보고를 저장하는 거래 안). 통과한 때와 내리기는 watch 에서도 적는다: 켠 뒤와 같은 잣대로 세어 보려는 것이다. */
+export function saveTextReview(store: Store, member: Member, review: TextReview | null): { reply: string[]; report: string[] } {
+  if (!review) return { reply: [], report: [] };
+  try {
+    store.transaction(() => {
+      const book = checksBook(store);
+      for (const run of review.runs) book.record({ ...run, projectId: member.projectId, mode: review.mode, place: "post" });
+      for (const id of review.passed) book.keepPassed(id);
+      for (const id of review.retired) book.dropKeep(id, { reason: "많이 바뀜" });
+      if (review.mode === "on") touchRequests(store, review.runs.map(r => r.requestId));
+    });
+    return review;
+  } catch (e) {
+    noteBroken(store, { projectId: member.projectId, mode: review.mode, place: "post", memberId: member.id }, e);
+    return { reply: [], report: [] };
+  }
+}
+function touchRequests(store: Store, ids: readonly (string | null | undefined)[]): void {
+  for (const id of new Set(ids)) if (id) secretaryBook(store).touch(id);
+}
+
+// ---- 자료(file)와 결재 카드(ask): 막지 않는다 ----
+
+/** 자료 하나를 이 프로젝트의 지킬 글과 견준다. 절반 넘게 겹치는 전문과, 그 자료를 보고 한 바꾸기만이다. 이 턴에 맡은 전문은 못 견준 것도 준다. */
+async function lookFile(look: Look, member: Member, fileId: string): Promise<{ looks: Looked[]; requestOf: (keep: KeepText) => string | null }> {
+  const { store, book } = look, mine = member.kind === "worker" ? book.assigned(reportDeliveries(store, member), member.id).map(a => a.item).filter(i => i.range && i.state !== "replaced") : [];
+  for (const item of mine) await ensureKeeps(store, look.projectId, item.sourceKind, item.sourceId);
+  const turn = new Set(mine.flatMap(i => keepsForItem(store, i)).map(k => k.id)), file = await look.load(fileId), looks: Looked[] = [];
+  const requestOf = (keep: KeepText) => book.itemsOfSource(keep.sourceKind, keep.sourceId).find(i => i.requestId)?.requestId ?? null;
+  if (!file) return { looks, requestOf };
+  for (const keep of book.keeps(look.projectId)) {
+    if (keep.kind !== "full") continue;
+    const l = await lookFull(look, keep, [file]);
+    if (l && (l.kind !== "none" || turn.has(keep.id))) looks.push(l);
+  }
+  for (const live of look.swaps(true)) {
+    const l = await lookSwap(look, live, [file], turn.has(live.keep.id));
+    if (l.kind !== "none") looks.push(l);
+  }
+  return { looks, requestOf };
+}
+
+/** 자료나 카드를 견준 결과를 적고, 직원에게 알릴 줄을 돌려준다. */
+function noteFileLooks(look: Look, member: Member, mode: TextReview["mode"], place: CheckPlace, looks: readonly Looked[], requestOf: (keep: KeepText) => string | null): string[] {
+  const { book } = look, lines: string[] = [];
+  let room = SHOW_WORKER;
+  look.store.transaction(() => {
+    for (const l of looks) {
+      const run = { projectId: look.projectId, mode, place, memberId: member.id, requestId: requestOf(l.keep), keepId: l.keep.id, fileId: l.file?.id ?? null };
+      if (l.kind === "none") { book.record({ ...run, result: "not_compared", code: l.reason }); continue; }
+      if (l.kind === "swap") {
+        const wrong = l.result.verdict === "left" || l.result.verdict === "lost";
+        book.record({ ...run, result: wrong ? "shown" : "pass", detail: { diffs: wrong ? 1 : 0, left: l.result.left, verdict: l.result.verdict } });
+        if (wrong && room-- > 0) lines.push(swapLine(l));
+        continue;
+      }
+      // 카드와 자료에서는 되묻지 않으니 낀 문장도 다른 곳으로 센다.
+      const v = judgeFull(l.compared, { passed: !!l.keep.passedAt, asked: true }), count = v.missing.length + v.extra.length;
+      book.record({ ...run, result: count ? "shown" : "pass", detail: { diffs: count, total: l.compared.total, kept: l.compared.kept, missing: v.missing.length, added: v.extra.length, many: v.many, soft: v.tell.length } });
+      if (count) { lines.push(`대표가 준 글 ${l.keep.id} 과 ${places(count)} 다릅니다.`, ...wrongLines(l.keep.id, v.missing, v.extra, room)); room -= Math.min(room, count); }
+    }
+  });
+  return lines;
+}
+
+/**
+ * 자료를 올린 뒤 지킬 글과 견줘 도구 답에 붙일 줄을 만든다(on 일 때만 줄이 있다). 자료는 이미 저장됐고, 막지 않는다.
+ * 열린 결재 카드가 이 자료로 옮겨 왔으면 그 카드의 표시도 새로 한다.
+ */
+export async function checkFile(store: Store, member: Member, fileId: string): Promise<string[]> {
+  const mode = checkModes(store, member.projectId).text;
+  if (mode === "off") return [];
+  try {
+    const cards = (store.db.query("SELECT id FROM decisions WHERE project_id = ? AND status = 'open' AND file_id = ?").all(member.projectId, fileId) as { id: string }[]).map(r => r.id);
+    const look = new Look(store, member.projectId), { looks, requestOf } = await lookFile(look, member, fileId);
+    // 못 견준 것은 카드에서만 뜻이 있다('같음'이라고 하지 않으려는 것이다).
+    const lines = noteFileLooks(look, member, mode, cards.length ? "ask" : "file", cards.length ? looks : looks.filter(l => l.kind !== "none"), requestOf);
+    if (mode !== "on") return [];
+    if (looks.length) for (const id of cards) store.refreshDecision(id);
+    return lines.length ? [...lines, "보고하기 전에 고치면 됩니다. 대표가 바꾸라고 한 곳이면 완료 보고의 owner_words 에 조각 번호와 대표의 말을 글자 그대로 넣으세요."] : [];
+  } catch (e) {
+    noteBroken(store, { projectId: member.projectId, mode, place: "file", memberId: member.id }, e);
+    return [];
+  }
+}
+
+/** 결재 카드가 올라간 뒤 따로, 붙은 자료를 견줘 카드에 표시한다. 카드를 붙잡지 않는다. */
+export function checkAskLater(store: Store, member: Member, decision: Decision): void {
+  const mode = decision.fileId ? checkModes(store, member.projectId).text : "off";
+  if (mode === "off") return;
+  setTimeout(() => { void (async () => {
+    try {
+      const look = new Look(store, member.projectId), { looks, requestOf } = await lookFile(look, member, decision.fileId!);
+      noteFileLooks(look, member, mode, "ask", looks, requestOf);
+      if (mode !== "on" || !looks.length) return;
+      store.refreshDecision(decision.id);
+      touchRequests(store, looks.map(l => requestOf(l.keep)));
+    } catch (e) {
+      try { store.db.query("SELECT 1").get(); } catch { return; } // 서버를 닫는 사이다
+      noteBroken(store, { projectId: member.projectId, mode, place: "ask", memberId: member.id }, e);
+    }
+  })(); }, 0).unref();
+}
+
+// ---- 9-1 읽기 ----
+
+/** 앱에 싣는 요청에 항목 수와 다른 곳의 수를 더한다. 항목 검사가 on 이 아니면 받은 그대로다. */
+export function withItemCounts(store: Store, request: OwnerRequest): OwnerRequest {
+  const modes = checkModes(store, request.projectId);
+  if (modes.items !== "on") return request;
+  const book = checksBook(store), { counts, openNames, notDone, shown } = book.overview(request.id), loose = shown ? looseWords(store, request.id) : [], textDiffs = modes.text === "on" ? countDiffs(book.requestTexts(request.id)) : 0;
+  // 센 것은 다 끝났는데 나누지 않은 말이 남았으면 수를 싣지 않는다('2/2 끝'으로 보이지 않게). 못 한 것이 있으면 그것을 알려야 하니 싣는다.
+  const counted = shown && !(loose.length && !counts.open && !counts.notDone), names = [...openNames, ...(counts.open ? loose.map(w => clipLine(w, 40)) : [])];
+  return {
+    ...request,
+    ...(counted ? { itemCounts: counts } : {}),
+    ...(counted && names.length ? { openItemNames: names.slice(0, 3) } : {}),
+    ...(notDone.length ? { notDoneItems: notDone.slice(0, 3) } : {}),
+    ...(textDiffs ? { textDiffs } : {}),
+  };
+}
+
+/** 요청 하나의 항목 목록(GET …/requests/:requestId/items). 검사가 on 이 아니면 모두 비어 있다. */
+export async function requestItems(store: Store, request: OwnerRequest): Promise<RequestItemsResult> {
+  const modes = checkModes(store, request.projectId);
+  if (modes.items !== "on") return { items: [], skipped: [], texts: [] };
+  const book = checksBook(store), look = new Look(store, request.projectId), texts: RequestTextCheck[] = [];
+  if (modes.text === "on") for (const run of book.requestTexts(request.id)) {
+    const text = await textCheckOf(look, book.keep(run.keepId!)!, run.fileId, run.result === "not_compared" ? run.code as TextNotComparedReason : null);
+    // 바꾸기는 여럿일 수 있다. 다 된 것과, 같은 자료를 못 견줬다고 이미 말한 것은 되풀이하지 않는다.
+    if (text && !(text.swap && (text.compared === "same" || (text.compared === "not_compared" && texts.some(t => t.fileId === text.fileId && t.compared === "not_compared"))))) { const { swap: _, ...row } = text; texts.push(row); }
+  }
+  return { ...book.listing(request.id), texts };
+}
+
+const appText = (text: string | null) => text === null ? null : clipLine(text, APP_TEXT_MAX - 1);
+async function textCheckOf(look: Look, keep: KeepText, fileId: string | null, reason: TextNotComparedReason | null): Promise<(RequestTextCheck & { swap: boolean }) | null> {
+  const file = fileId ? await look.load(fileId) : null;
+  const row = { keepId: keep.id, fileId: file?.file.id ?? null, fileName: file?.file.title ?? null, swap: keep.kind === "swap" }, none = (why: TextNotComparedReason) => ({ ...row, compared: "not_compared" as const, reason: why, diffs: [] });
+  if (reason) return none(reason);
+  if (!file) return none("no_file");
+  if (!file.doc) return none("few_letters");
+  if (keep.kind === "swap") {
+    const live = look.swaps(false).find(s => s.keep.id === keep.id);
+    if (!live) return null;
+    const { verdict, sample } = judgeSwap(live.swap, null, file.doc);
+    return verdict === "ok" ? { ...row, compared: "same", diffs: [] } : { ...row, compared: "different", diffs: [{ was: appText(live.line), now: appText(sample) }] };
+  }
+  const plan = fullPlan(look, keep);
+  if (!plan) return null;
+  const compared = compare(look, keep, plan, file.doc), l: FullLook = { kind: "full", keep, ...plan, file: file.file, doc: file.doc, compared };
+  // 설명이 섞인 자료(낀 문장이 많음)는 그 문장들을 늘어놓지 않는다.
+  const { many } = judgeFull(compared, { passed: !!keep.passedAt, asked: true });
+  const all = [...compared.diffs, ...compared.added.filter(a => a.waived || !many)].map(d => {
+    const words = ownerWordsOf(look, l, d);
+    return { was: appText("was" in d ? d.was : null), now: appText(d.now), ...(d.page === null ? {} : { page: d.page }), ...(words ? { ownerWords: appText(words)! } : {}) };
+  });
+  // 시키지 않은 곳을 먼저 보인다: 쉰 곳을 넘어도 그것이 잘리지 않는다.
+  const diffs = [...all.filter(d => !d.ownerWords), ...all.filter(d => d.ownerWords)].slice(0, SHOW_APP);
+  return { ...row, compared: diffs.length ? "different" : "same", diffs };
+}

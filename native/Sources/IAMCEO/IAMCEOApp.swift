@@ -43,7 +43,7 @@ enum LaunchOptions {
         if demo, initial == .chat, let target = value(after: "--open-later") {
             Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.chatTarget = target }
         }
-        // `--show <menu·decisions·requests·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
+        // `--show <menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
         if demo, initial == .chat, let shown = value(after: "--show") {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(3))
@@ -54,6 +54,7 @@ enum LaunchOptions {
                 case "requests": router.openRequestBoard()
                 case "characters": router.secretaryCharacter = SecretaryCharacterSelection(projectID: value(after: "--project") ?? SampleSecretaryWorkspace.projectID)
                 case "settings": router.showSettings = true
+                case "items": router.openRequestItems(projectID: SampleSecretaryWorkspace.projectID, requestID: "rq_sample2")
                 case "live": router.chatMessageID = "sa-a2"
                 case "card1": router.chatMessageID = "sa-p1"
                 case "card3": router.chatMessageID = "sa-p3"

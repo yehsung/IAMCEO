@@ -310,9 +310,68 @@ export interface OwnerRequest {
   resultMessageId?: string;
   /** 0.3.1(C2 덧붙이기): 비서가 request(action amend)로 조건을 덧붙인 마지막 때. 앱의 '조건 바뀜 hh:mm'. 있을 때만 싣는다. */
   amendedAt?: string;
+  /**
+   * 0.3.5: 대표가 시킨 일의 항목 수(앱의 '4가지 중 3 끝'). done 은 했음·답함, notDone 은 못 함, open 은 아직. 시킨 말이 아닌 것은 total 에서 뺀다.
+   * 항목 검사(설정 checks.items)가 on 이고, 보일 항목이 둘 이상이거나 못 한 것이 있을 때만 싣는다(아래 두 칸도 같다).
+   */
+  itemCounts?: { total: number; done: number; notDone: number; open: number };
+  /** 0.3.5: 아직 답이 없는 항목의 이름(셋까지). */
+  openItemNames?: string[];
+  /** 0.3.5: 못 한 항목의 이름과 까닭(셋까지). 앱의 '1가지는 못 했어요: …'. */
+  notDoneItems?: { text: string; note: string }[];
+  /** 0.3.5: 대표가 준 글과 다른 채 나간 곳의 수. 앱의 '보내신 글과 두 곳 달라요'. 다른 곳이 있을 때만 싣는다. */
+  textDiffs?: number;
 }
 /** 0.3.0: 요청 추적판 읽기. open 은 열린 요청 전부(만든 차례), closed 는 끝난 요청(done·dropped) 최근 것부터 50개. */
 export interface OwnerRequestList { open: OwnerRequest[]; closed: OwnerRequest[] }
+
+/** 0.3.5: 항목 하나의 상태. open 아직 · done 끝 · answered 답함 · not_done 못 함. 시킨 말이 아닌 것은 RequestItemsResult.skipped 로 따로 준다. */
+export type RequestItemState = "open" | "done" | "answered" | "not_done";
+/** 0.3.5: 대표가 시킨 일 하나(GET /api/projects/:id/requests/:requestId/items). */
+export interface RequestItem {
+  id: string;
+  /** 요청 안 차례(1부터). 다시 쓰지 않으므로 사이가 빌 수 있다. */
+  n: number;
+  /** 대표가 알아볼 짧은 이름. */
+  text: string;
+  /** 대표의 말(읽을 때 원문에서 자른다, ≤ 500자). 첨부 항목은 null. */
+  quote: string | null;
+  attachmentId?: string;
+  /** message 는 대표 글, decision_note 는 대표가 결재에 쓴 메모. sourceId 는 그 글·결재의 id. */
+  sourceKind: "message" | "decision_note";
+  sourceId: string;
+  state: RequestItemState;
+  /** 못 한 까닭이나 답. */
+  note?: string;
+  /** 어디를 보면 되는지(자료 id·주소·커밋·화면 이름). */
+  ref?: string;
+  /** ref 가 이 프로젝트의 자료면 그 id(앱이 바로 연다). */
+  refFileId?: string;
+  /** 누가 채웠나. pm 이면 앱에 'PM이 확인'. */
+  via?: "worker" | "pm" | "server";
+  /** 맡은 직원의 화면 이름. */
+  members: string[];
+}
+/** 0.3.5: 대표 글과 자료를 견주지 못한 까닭. no_file 자료 없음 · few_letters 글자가 거의 없음(장표 그림·pdf 등) · other_text 다른 글 · old_tools 옛 도구를 든 세션. */
+export type TextNotComparedReason = "no_file" | "few_letters" | "other_text" | "old_tools";
+/** 0.3.5: 대표가 그대로 쓰라고 준 글 하나와 결과를 견준 것. */
+export interface RequestTextCheck {
+  keepId: string;
+  fileId: string | null;
+  fileName: string | null;
+  /** 견주지 못한 것은 same 이 아니라 not_compared 다. */
+  compared: "same" | "different" | "not_compared";
+  reason?: TextNotComparedReason;
+  /** 다른 곳(50개까지, 글은 각 ≤ 500자). was 가 null 이면 대표 글에 없던 문장, now 가 null 이면 빠진 문장. ownerWords 는 바꾸라고 한 대표의 말. */
+  diffs: { was: string | null; now: string | null; page?: number; ownerWords?: string }[];
+}
+/** 0.3.5: 요청 하나의 항목 목록(GET /api/projects/:id/requests/:requestId/items). 없는 요청은 404 request_not_found. 보관한 프로젝트도 읽는다. */
+export interface RequestItemsResult {
+  items: RequestItem[];
+  /** 시킨 말이 아니라고 본 부분. 앱 이름은 '넘어간 말'. */
+  skipped: { quote: string; note?: string }[];
+  texts: RequestTextCheck[];
+}
 
 /** 0.2.13: 팀장에게 싣는 대표의 개인 도구. 둘 다 기본 끔. 프로젝트 폴더의 .mcp.json 이나 그 폴더의 MCP 서버는 늘 그대로 싣는다. */
 export interface MemberTools {
@@ -594,6 +653,11 @@ export interface Decision {
   answerSourceMessageId?: string;
   /** 0.3.0: 그 대표 글의 원문 사본(서버가 복사한 것, 비서가 고쳐 쓴 글이 아니다). answeredBy 가 secretary 일 때만 있다. */
   answerQuote?: string;
+  /**
+   * 0.3.5: 이 카드에 붙은 자료를 대표가 준 글과 견준 결과. diffs 는 다른 곳의 수, compared 가 false 면 견주지 못했다(앱은 아무 말도 하지 않는다).
+   * requestId 가 있으면 앱의 '보기'가 그 요청의 항목 목록을 연다. 글자 비교(설정 checks.text)가 on 일 때만 싣는다.
+   */
+  textCheck?: { diffs: number; compared: boolean; requestId?: string };
   /**
    * 0.2.6 Y: 서버가 만든 카드(도구 승인·사용 한도 등)의 글 코드(shared/server-text.ts). detail 의 코드이고, 제목은 `<코드>.title` 이 있으면 그것이다.
    * textLang 은 문장(title·detail·선택지·closeReason·reopenNote)을 그린 언어. 서버는 다시 그린 문장이 저장된 문장과 같을 때만 싣는다.
@@ -1047,7 +1111,19 @@ export interface Settings {
    * 기본 켬. 늘 내려 보내 앱이 '이 서버는 이 칸을 안다'고 알게 한다(없으면 옛 서버: 앱은 칸을 그리지 않는다).
    */
   notifyCliUpdates?: boolean;
+  /**
+   * 0.3.5: 자동 검사 스위치(비서 모드인 프로젝트에서만 돈다). items 는 시킨 일의 항목, text 는 대표 글 그대로(글자 비교). 기본 둘 다 watch.
+   * items 가 off 면 text 도 off 로 본다. 운영 스위치라 앱 설정 화면에는 넣지 않는다. 없으면 옛 서버다.
+   */
+  checks?: CheckSettings;
 }
+
+/** 0.3.5: off 0.3.4 와 같다 · watch 적기만 하고 돌려보내지 않는다(앱·비서에게 보이지 않는다) · on 돌려보내고 앱과 비서 소식에 보인다. */
+export type CheckMode = "off" | "watch" | "on";
+export const CHECK_MODES = ["off", "watch", "on"] as const satisfies readonly CheckMode[];
+export interface CheckSettings { items: CheckMode; text: CheckMode }
+/** 저장된 값이 없을 때. 새로 설치한 곳도 처음에는 막지 않고 적기만 한다. */
+export const DEFAULT_CHECKS: Readonly<CheckSettings> = { items: "watch", text: "watch" };
 
 /** B1: 대표에게 쓰는 글의 언어. */
 export type ReportLanguage = "ko" | "en";
@@ -1249,7 +1325,9 @@ export interface CreateProjectReq {
 export interface CreateMemberReq { name: string; role?: string; cli?: CliProvider; modelOverride?: string | null }
 export interface PatchProjectReq { name?: string; cwd?: string; runnerEnabled?: boolean; now?: string; archived?: boolean }
 /** PUT /api/settings. ranks·codexRanks·geminiRanks 는 고친 칸만 보내도 된다(나머지 유지). */
-export type SettingsPatch = Partial<Omit<Settings, RanksKey | "resetEfforts">> & {
+export type SettingsPatch = Partial<Omit<Settings, RanksKey | "resetEfforts" | "checks">> & {
+  /** 0.3.5: 고친 칸만 보내도 된다(나머지 유지). */
+  checks?: Partial<CheckSettings>;
   ranks?: Partial<Record<Rank, Partial<RankConfig>>>;
   codexRanks?: Partial<Record<Rank, Partial<RankConfig>>>;
   geminiRanks?: Partial<Record<Rank, Partial<RankConfig>>>;
@@ -1430,8 +1508,8 @@ export const MANUAL_TOOLS = ["wait"] as const;
  * 비서의 post·board·rule 은 같은 이름의 비서용 판이다(server/agent-tools.ts SECRETARY_VARIANTS).
  */
 export const SECRETARY_TOOLS = ["post", "board", "request", "requests", "rule", "decision_answer"] as const;
-/** 0.3.0 비서 모드(S8): 모드가 켜진 프로젝트의 총괄(PM)은 CONDUCTOR_TOOLS 에서 rule 을 빼고 이것을 더 받는다. */
-export const PM_TOOLS = ["owner_notify"] as const;
+/** 0.3.0 비서 모드(S8): 모드가 켜진 프로젝트의 총괄(PM)은 CONDUCTOR_TOOLS 에서 rule 을 빼고 이것을 더 받는다. 0.3.5: request_items 는 자동 검사(항목)가 off 가 아닐 때만. */
+export const PM_TOOLS = ["owner_notify", "request_items"] as const;
 /**
  * 0.3.0 팀장별 작업본(W16): 작업본을 쓰는 중인 프로젝트(켜짐 또는 살아 있는 작업본 기록)의 총괄·PM 은 이것을 더 받는다(본판 반영).
  * 쓰지 않는 프로젝트의 총괄은 받지 않는다(도구 목록이 지금 그대로다).

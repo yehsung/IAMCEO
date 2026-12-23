@@ -445,6 +445,8 @@ struct Decision: Codable, Sendable, Identifiable, Equatable {
     var reanswerableUntil: String? = nil
     /// 0.3.1(R4): 대표가 다시 답해 바뀐 카드의 앞 답(비서가 전한 답). 바뀐 카드에만 있다.
     var previousAnswer: DecisionPreviousAnswer? = nil
+    /// 0.3.5: 이 카드에 붙은 자료를 대표가 준 글과 견준 결과. 옛 서버·견주지 않은 카드는 nil.
+    var textCheck: DecisionTextCheck? = nil
 }
 extension Decision {
     init(from decoder: Decoder) throws {
@@ -494,6 +496,7 @@ extension Decision {
         answerQuote = c.lenient(String.self, forKey: ModelKey("answerQuote"))
         reanswerableUntil = c.lenient(String.self, forKey: ModelKey("reanswerableUntil"))
         previousAnswer = c.lenient(DecisionPreviousAnswer.self, forKey: ModelKey("previousAnswer"))
+        textCheck = c.lenient(DecisionTextCheck.self, forKey: ModelKey("textCheck"))
         localizeServerText()
     }
 }

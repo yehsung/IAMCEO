@@ -14,6 +14,8 @@ import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
 import type { RelayedAnswer } from "./secretary.ts";
+import type { CheckItem } from "../checks/book.ts";
+import { assignedText, assignItems, noteDecisionChanged, noteDecisionMemo, openMemoItems } from "./checks.ts";
 import { clipLine, noteDigest, secretaryBook } from "../secretary-book.ts";
 import { langsParam, textRef, type ServerTextParam } from "../../shared/server-text.ts";
 
@@ -497,24 +499,32 @@ export class OwnerFlows {
   answerDecision(decisionId: string, req: AnswerReq, relayed?: RelayedAnswer): Decision {
     let booting: Promise<void> | null = null;
     const by = relayed ? { secretaryId: relayed.secretary.id, sourceMessageId: relayed.sourceMessageId, quote: relayed.quote } : undefined;
-    const { value: { decision, changed }, deliveries } = this.store.withDeliveryIntents(() => this.store.answerDecision(decisionId, req, by), ({ decision, changed }) => {
-      if (!changed) return [];
-      const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
-      let conductor = this.store.getConductor(decision.projectId);
-      const project = this.store.requireProject(decision.projectId);
-      if (!asker && !conductor && project.runnerEnabled && !this.store.runnerByAdopt(project.id)) {
-        const spawn = this.port.beginConductor(project, true);
-        conductor = spawn.member;
-        booting = spawn.ready;
-      }
-      const recipient = asker ?? conductor;
-      const intents: NewDelivery[] = [];
-      if (recipient && asker?.origin !== "manual") intents.push({ projectId: project.id, memberId: recipient.id, kind: "answer", text: this.answerText(decision, recipient), refType: "decision", refId: decision.id });
-      // 0.2.7 묶음 1(점검 D1-6): 이 글은 답을 접수한 순간에 만든다. 그때는 아직 넣기 전이라 '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
-      const who = relayed ? `비서가 대표 말 "${quotedInline(normalizeSpace(relayed.quote).slice(0, 200))}"(#${relayed.sourceMessageId})로` : "대표가";
-      if (conductor && recipient && conductor.id !== recipient.id) intents.push({ projectId: project.id, memberId: conductor.id, kind: "system",
-        text: formatSystem(`${who} ${decision.who}의 결재에 답했습니다. 서버가 ${decision.who}에게 전달합니다(${this.port.deliveryOutlook(recipient.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요. 아직 들어갔는지는 roster 의 대기열로 봅니다.\n${formatAnswer(decision, this.store.secretaryModeOn(project.id))}`), wake: false });
-      return intents;
+    let memo: CheckItem[] = [];
+    const { value: { decision, changed }, deliveries } = this.store.transaction(() => {
+      const answered = this.store.withDeliveryIntents(() => this.store.answerDecision(decisionId, req, by), ({ decision, changed }) => {
+        if (!changed) return [];
+        // 0.3.5: 대표가 덧붙인 메모는 항목이다(자동 검사가 꺼졌으면 빈 목록). 물은 팀장에게 가는 답 글에 싣고, 그 전달에 잇는다.
+        memo = noteDecisionMemo(this.store, decision);
+        const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
+        let conductor = this.store.getConductor(decision.projectId);
+        const project = this.store.requireProject(decision.projectId);
+        if (!asker && !conductor && project.runnerEnabled && !this.store.runnerByAdopt(project.id)) {
+          const spawn = this.port.beginConductor(project, true);
+          conductor = spawn.member;
+          booting = spawn.ready;
+        }
+        const recipient = asker ?? conductor;
+        const intents: NewDelivery[] = [];
+        if (recipient && asker?.origin !== "manual") intents.push({ projectId: project.id, memberId: recipient.id, kind: "answer", text: this.answerText(decision, recipient) + (recipient.kind === "worker" ? assignedText(this.store, project.id, memo) : ""), refType: "decision", refId: decision.id });
+        // 0.2.7 묶음 1(점검 D1-6): 이 글은 답을 접수한 순간에 만든다. 그때는 아직 넣기 전이라 '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
+        const who = relayed ? `비서가 대표 말 "${quotedInline(normalizeSpace(relayed.quote).slice(0, 200))}"(#${relayed.sourceMessageId})로` : "대표가";
+        if (conductor && recipient && conductor.id !== recipient.id) intents.push({ projectId: project.id, memberId: conductor.id, kind: "system",
+          text: formatSystem(`${who} ${decision.who}의 결재에 답했습니다. 서버가 ${decision.who}에게 전달합니다(${this.port.deliveryOutlook(recipient.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요. 아직 들어갔는지는 roster 의 대기열로 봅니다.\n${formatAnswer(decision, this.store.secretaryModeOn(project.id))}`), wake: false });
+        return intents;
+      });
+      const answer = answered.deliveries.find(d => d.kind === "answer");
+      if (answer && this.store.getMember(answer.memberId)?.kind === "worker") assignItems(this.store, memo, answer);
+      return answered;
     });
     if (!changed) return decision;
     if (booting) void (booting as Promise<void>).catch(e => console.warn("결재 답을 받을 총괄을 띄우지 못했습니다:", (e as Error).message));
@@ -548,6 +558,9 @@ export class OwnerFlows {
       const conductor = this.store.getConductor(project.id);
       const recipient = asker ?? conductor;
       const previous = { choice: before.choice, note: before.note };
+      // 0.3.5: 메모가 바뀌었으면 앞 메모의 항목을 내리고 새로 만든다. 그대로면 아직 답하지 않은 것을 새 답에 다시 잇는다.
+      const renewed = noteDecisionChanged(this.store, before, decision);
+      const memo = recipient?.kind === "worker" ? (renewed.length ? renewed : openMemoItems(this.store, decision)) : [];
       // 앞 답 전달: 거둘 수 있는 것(아직 봉투에 실리지 않음)은 거두고, 남은 것 가운데 실패하지 않은 것이 있으면 물은 이가 앞 답을 봤을 수 있다.
       const olds = this.store.listDeliveriesByRef("decision", decision.id, project.id).filter(d => d.kind === "answer");
       this.store.cancelPendingFor("decision", decision.id);
@@ -555,9 +568,9 @@ export class OwnerFlows {
       const seen = left.some(d => d.status !== "failed");
       for (const d of left) this.store.supersedeDelivery(d.id, "대표가 결재 답을 바꿔 앞 답 전달을 그만뒀습니다");
       if (recipient && asker?.origin !== "manual") {
-        const answer = this.answerText(decision, recipient);
+        const answer = this.answerText(decision, recipient) + assignedText(this.store, project.id, memo);
         const text = seen ? [formatAnswerChangeHead(decision, previous), answer, ANSWER_CHANGE_TAIL].join("\n") : answer;
-        this.store.enqueue({ projectId: project.id, memberId: recipient.id, kind: "answer", text, refType: "decision", refId: decision.id });
+        assignItems(this.store, memo, this.store.enqueue({ projectId: project.id, memberId: recipient.id, kind: "answer", text, refType: "decision", refId: decision.id }));
         pumps.add(recipient.id);
       }
       const was = answerLabel(decision, previous), now = answerLabel(decision, decision);

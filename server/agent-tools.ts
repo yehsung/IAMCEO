@@ -13,7 +13,7 @@ import type { AssignResult, Orchestrator, UrgentWaitReason } from "./orchestrato
 import { sinceText } from "./delivery-text.ts";
 import { josa } from "./roles.ts";
 import { withRo } from "./api-outage.ts";
-import { ApiError, type FileChainResult } from "./store.ts";
+import { ApiError, type FileChainResult, type Store } from "./store.ts";
 import { foldTitleLines, oneLineProblem } from "./text.ts";
 import { canonicalPath as realOrSelf, isInside, isSecretPath, rejectHardLink, SECRET_DIRS } from "./secret-paths.ts";
 import { textRef } from "../shared/server-text.ts";
@@ -21,6 +21,8 @@ import { changeProjectRule, listProjectRules, RULE_REASON_MAX, RULE_TEXT_MAX } f
 import { isPm } from "./secretary.ts";
 import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree-merge.ts";
 import { checkAssignRequest } from "./flows/secretary.ts";
+import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems, type RequestItemsArgs } from "./flows/checks.ts";
+import { checkFile } from "./flows/text-checks.ts";
 import { repoFactsLine } from "./repo-facts.ts";
 import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./secretary-conversation.ts";
 
@@ -173,18 +175,20 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
 }
 
 /**
- * 0.3.0 도구 판의 세 깃발(W16, 명세 §2 세 가지 기준). 서로 따로 붙는다.
+ * 0.3.0 도구 판의 깃발(W16, 명세 §2 세 가지 기준. 0.3.5 에 checks 를 더함). 서로 따로 붙는다.
  * - pm: 비서 모드의 PM(pmOf).
  * - wtAdd: 작업본을 켠 프로젝트의 총괄·PM(켜짐 기준) — team_add 에 workspace 인자와 작업본 설명.
  * - wtMerge: 작업본을 쓰는 중인 프로젝트(켜짐 또는 살아 있는 작업본 기록)의 총괄·PM(쓰는 중 기준) — team_merge 를 더 받는다.
+ * - checks(0.3.5): 비서 모드이고 자동 검사(items)가 off 가 아닌 프로젝트의 팀장·PM — 항목에 답하는 칸과 request_items.
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags { pm: boolean; wtAdd: boolean; wtMerge: boolean }
+interface ToolFlags { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
-  const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean } | undefined;
-  const lead = member.kind === "conductor";
+  const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
+  const lead = member.kind === "conductor", pm = pmOf(host, member);
   return {
-    pm: pmOf(host, member),
+    pm,
+    checks: (pm || member.kind === "worker") && typeof store?.secretaryModeOn === "function" && store.secretaryModeOn(member.projectId) && checkModes(store as Store, member.projectId).items !== "off",
     wtAdd: lead && typeof store?.worktreeModeOn === "function" && store.worktreeModeOn(member.projectId),
     wtMerge: lead && typeof store?.worktreeInUse === "function" && store.worktreeInUse(member.projectId),
   };
@@ -228,7 +232,12 @@ function assignNote(result: AssignResult, pm = false): string {
   const note = assignNoteText(result);
   if (!pm) return note;
   const linked = result.requestIds?.length ? ` · 요청 ${result.requestIds.map((id) => `#${id}`).join(", ")} 에 이었습니다` : "";
-  return note.replaceAll(TELL_OWNER_AS_IS, TELL_OWNER_AS_IS_PM) + linked;
+  return note.replaceAll(TELL_OWNER_AS_IS, TELL_OWNER_AS_IS_PM) + linked + itemLines(result);
+}
+
+/** 0.3.5: 맡긴 항목과 아직 나누지 않은 말. 없으면 빈 글. */
+function itemLines(result: AssignResult | null): string {
+  return (result?.itemNotes ?? []).map((line) => `\n${line}`).join("");
 }
 
 function assignNoteText(result: AssignResult): string {
@@ -288,6 +297,7 @@ function boardView(orch: Orchestrator, projectId: string) {
 /** post 도구의 처리(보고 게시 또는 report_id 조회). 비서의 post 판도 같은 처리를 쓴다(그 판에 없는 인자는 undefined). */
 async function runPost(orch: ToolHost, member: Member, a: {
   report_id?: string; kind?: "완료" | "진행" | "막힘" | "알림"; title?: string; body?: string; file_ids?: string[]; decision_id?: string; group?: string; supersedes?: string; corrects_message_id?: string; choices?: string[];
+  results?: ItemResultInput[]; owner_words?: { piece: string; quote: string }[];
 }): Promise<AgentToolResult> {
   if (a.report_id !== undefined) {
     if (!orch.reportReferences) throw new ApiError(501, "보고 참조 조회를 지원하지 않습니다", "report_lookup_unsupported");
@@ -302,13 +312,14 @@ async function runPost(orch: ToolHost, member: Member, a: {
     return reply(JSON.stringify({ ...refs, source, files }));
   }
   if (a.kind === undefined || a.title === undefined) throw new ApiError(400, "보고 게시에는 kind와 title이 필요합니다", "report_fields_required");
-  const message = await orch.recordPost(member, { kind: a.kind, title: a.title, body: a.body, fileIds: a.file_ids, decisionId: a.decision_id, group: a.group, correctsMessageId: a.corrects_message_id, supersedes: a.supersedes, ...(a.choices ? { choices: a.choices } : {}) });
+  const message = await orch.recordPost(member, { kind: a.kind, title: a.title, body: a.body, fileIds: a.file_ids, decisionId: a.decision_id, group: a.group, correctsMessageId: a.corrects_message_id, supersedes: a.supersedes, ...(a.choices ? { choices: a.choices } : {}),
+    ...(a.results ? { results: a.results } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}) });
   // 0.3.0: 비서의 post 는 대표에게 한 말이다(보고가 아니다).
   // 0.3.1(C3): 답은 이미 대표에게 갔다. 더 쓰지 말고 끝내게 한다(post 뒤 꼬리를 줄인다. 그래도 남은 꼬리는 서버가 끊는다).
   // 재실측 문제 11: agy 는 글 없는 끝을 오류('model output must contain either output text or tool calls')로 보고 모델을 다시 불러 꼬리가 4~10초 늘었다.
   // '네' 한 마디로 끝내게 한다(그 끝 글은 서버가 찌꺼기로 버린다: secretary-conversation.ts isSecretaryFiller).
   if (member.kind === "secretary") return reply(SECRETARY_SPOKE);
-  return reply(`보고했습니다 #${message.id}${message.systemInstruction ? `\n${message.systemInstruction}` : ""}`);
+  return reply([`보고했습니다 #${message.id}`, message.systemInstruction, ...(message.itemNotes ?? [])].filter(Boolean).join("\n"));
 }
 
 /** 0.2.10: file 도구의 답. 서버가 이은 앞 판을 밝혀 팀장이 바로잡을 수 있게 한다. 제목은 한 줄 80자까지. */
@@ -353,10 +364,13 @@ const TEAM_ADD_SHAPE = {
   parallel: z.boolean().optional().describe("병렬(ultracode)로 시작. 대표가 서브에이전트·병렬을 말했으면 true(서브에이전트는 이 직원의 세션 안에서 돈다)"),
 };
 
+/** 0.3.5: 첫 지시 없이 items 만 온 team_add·team_resume 의 답 끝 줄. */
+const ITEMS_NEED_INSTRUCTION = "first_instruction 이 없어 items 를 맡기지 않았습니다. 할 일과 함께 team_assign 으로 맡기세요";
+
 /** team_add 의 처리(작업본 판과 같다). workspace 는 작업본을 켠 프로젝트의 판에만 있다(꺼진 프로젝트는 addMember 가 보지 않는다). */
 async function runTeamAdd(orch: ToolHost, member: Member, a: {
   name: string; role: string; cli?: (typeof CLI_PROVIDERS)[number]; model?: string | null; handle?: string; cwd?: string; first_instruction?: string; user_quote?: string; parallel?: boolean; workspace?: "own" | "shared";
-  request_id?: string;
+  request_id?: string; items?: ItemArg[];
 }): Promise<AgentToolResult> {
   const { member: added, assigned, repeated, worktree } = await orch.addMember(member.projectId, {
     name: a.name,
@@ -371,25 +385,28 @@ async function runTeamAdd(orch: ToolHost, member: Member, a: {
     ...(a.workspace ? { workspace: a.workspace } : {}),
     // 0.3.1(T06): 비서 모드의 PM 판에만 있는 칸. 첫 지시를 비서 요청에 잇는다(주지 않아도 그 턴의 요청이 하나면 서버가 잇는다).
     ...(a.request_id !== undefined ? { requestId: a.request_id } : {}),
+    ...(a.items ? { items: a.items } : {}),
   }, member);
   // 0.3.0(W4): 작업본을 만들었으면 그 자리·산출물 자리·준비 메모, 같은 턴의 되풀이면 그 말을 덧붙인다(꺼진 프로젝트의 답은 지금 그대로).
   const worktreeNote = [
     ...(worktree ? [orch.store.renderText(textRef("worktree.add_reply", { dir: worktree.dir, branch: worktree.branch, setup: worktree.setup.note }))] : []),
     ...(repeated ? [orch.store.renderText(textRef("worktree.add_repeat"))] : []),
   ];
-  return reply(`${added.name}(${added.handle}) 직원을 띄웠습니다${worktreeNote.length ? ` · ${worktreeNote.join(" · ")}` : ""}${assigned ? `. ${assignNote(assigned, pmOf(orch, member))}` : ""}`);
+  return reply(`${added.name}(${added.handle}) 직원을 띄웠습니다${worktreeNote.length ? ` · ${worktreeNote.join(" · ")}` : ""}${assigned ? `. ${assignNote(assigned, pmOf(orch, member))}` : ""}${!assigned && a.items?.length && !repeated ? `\n${ITEMS_NEED_INSTRUCTION}` : ""}`);
 }
 
 const TEAM_RESUME_DESCRIPTION = "잠든 직원을 대화 기록 그대로 다시 연다.";
 const TEAM_RESUME_SHAPE = { member: memberRef, first_instruction: z.string().optional() };
 /** team_resume 의 처리(PM 판과 같다). request_id 는 PM 판에만 있다(0.3.1 T06). */
-async function runTeamResume(orch: ToolHost, member: Member, a: { member: string; first_instruction?: string; request_id?: string }): Promise<AgentToolResult> {
+async function runTeamResume(orch: ToolHost, member: Member, a: { member: string; first_instruction?: string; request_id?: string; items?: ItemArg[] }): Promise<AgentToolResult> {
   const other = requireOther(orch, member, a.member);
   // 0.3.1(T06): 이을 요청은 다시 열기 전에 확인한다(끝난 요청이면 열지 않고 거절).
   if (a.request_id !== undefined && a.first_instruction?.trim()) checkAssignRequest(orch.store, member, a.request_id, a.first_instruction);
-  const target = await orch.resumeMember(other.id, a.first_instruction, member, a.request_id ?? null);
+  if (a.first_instruction?.trim()) planItems(orch.store, member, a.items, a.request_id);
+  let assigned: AssignResult | null = null;
+  const target = await orch.resumeMember(other.id, a.first_instruction, member, a.request_id ?? null, { args: a.items, assigned: (result) => { assigned = result; } });
   // 0.3.0(W10): 켜진 프로젝트의 공용 팀장이면 '코드 일은 작업본 팀장에게' 한 줄(막지 않는다).
-  return reply(`${josa(target.name, "을")} 다시 열었습니다${worktreeLines(orch, () => sharedNotes(orch.store, target))}`);
+  return reply(`${josa(target.name, "을")} 다시 열었습니다${worktreeLines(orch, () => sharedNotes(orch.store, target))}${itemLines(assigned)}${!a.first_instruction?.trim() && a.items?.length ? `\n${ITEMS_NEED_INSTRUCTION}` : ""}`);
 }
 
 /** 0.3.0 팀장별 작업본(W16): 작업본을 켠 프로젝트의 총괄·PM 의 team_add 의 workspace 인자. */
@@ -408,6 +425,61 @@ const PM_REQUEST_ID = text.optional().describe("첫 지시로 처리할 비서 �
 const TEAM_ADD_PM: Tool<any> = tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, request_id: PM_REQUEST_ID }), runTeamAdd);
 /** 0.3.1(T06): PM 의 team_add(작업본 켜짐). */
 const TEAM_ADD_WORKSPACE_PM: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID }), runTeamAdd);
+
+// ---- 0.3.5 자동 검사의 칸(.pumasi/checks-035/SPEC-0.3.5.md 6절). 비서 모드이고 항목 검사가 off 가 아닌 프로젝트의 판에만 있다 ----
+const ITEM_ID = z.string().regex(/^#?ri_[A-Za-z0-9_-]+$/);
+const RESULT = z.strictObject({
+  item: ITEM_ID.describe("[맡은 항목]의 id(ri_…)"),
+  state: z.enum(["done", "answered", "not_done", "not_ask"]).describe("done 했음 · answered 물음에 답함 · not_done 안 했거나 못 함 · not_ask 시킨 말이 아님"),
+  ref: oneLineOpt(300).optional().describe("done 이면 필수: 대표가 어디를 보면 되는지(자료 id·주소·커밋·화면 이름)"),
+  note: oneLineOpt(300).optional().describe("not_done 이면 까닭, answered 면 답"),
+});
+const OWNER_WORDS = z.strictObject({
+  piece: z.string().describe("돌려준 글의 조각 번호(kt_…:12, 낀 문장은 kt_…:+12)"),
+  quote: z.string().describe("바꾸라고 한 대표의 말을 글자 그대로(12자 이상)"),
+});
+const ITEM_SPLIT = z.strictObject({ quote: z.string().describe("대표 글에서 이 일을 시킨 부분을 글자 그대로"), text: oneLine(120).describe("대표가 알아볼 짧은 이름") });
+const ITEM_PICK = z.strictObject({ item: ITEM_ID.describe("이미 나눈 항목 id") });
+const ITEMS_ARG = z.array(z.union([ITEM_SPLIT, ITEM_PICK])).max(60).optional().describe("이 지시가 맡는 항목. 대표 글에서 새로 나누거나(quote·text) 이미 나눈 항목을 고른다(item). 직원은 완료 보고 때 항목마다 답한다");
+
+const POST_DESCRIPTION = "대화에 보고를 남긴다. 완료·막힘은 턴을 마치기 전에 반드시, 진행·알림은 필요할 때. 질문은 ask 로 한다. report_id만 주면 같은 프로젝트 보고의 원본·전체 자료·결재·작성 순서·정정 관계를 조회한다(게시하지 않는다).";
+const POST_SHAPE = {
+  report_id: text.optional().describe("조회할 보고 원본 메시지 id. 조회할 때는 이 필드만 준다"),
+  kind: z.enum(["완료", "진행", "막힘", "알림"]).optional(),
+  title: oneLine(300).optional().describe("대표가 읽을 결과 핵심 한 문장(무엇이 어떻게 됐는지). 시각·번호·이름만 이어 붙이지 않는다"),
+  body: z.string().optional().describe("결과 핵심, 바뀐 파일·커밋, 대표가 확인하거나 정할 것(마크다운)"),
+  file_ids: z.array(z.string()).optional().describe("이어 줄 자료 id"),
+  decision_id: z.string().optional().describe("이어 줄 결재 id"),
+  group: oneLineOpt(80).optional().describe("같은 업무의 결재 묶음 이름(ask의 group과 같은 값)"),
+  supersedes: text.optional().describe("정정할 자신의 이전 보고 ID; corrects_message_id와 같은 의미"),
+  corrects_message_id: text.optional().describe("정정할 자신의 이전 보고 원본 메시지 id"),
+};
+/** report_id 는 조회라 다른 칸과 함께 줄 수 없고, 게시에는 kind 와 title 이 필요하다. */
+function postArgsCheck(a: Record<string, unknown>, ctx: z.RefinementCtx): void {
+  if (a.report_id !== undefined) {
+    if (Object.entries(a).some(([key, value]) => key !== "report_id" && value !== undefined)) ctx.addIssue({ code: "custom", message: "report_id 조회와 보고 게시 인자는 함께 줄 수 없습니다" });
+  } else if (a.kind === undefined || a.title === undefined) ctx.addIssue({ code: "custom", message: "보고 게시에는 kind와 title이 필요합니다" });
+}
+
+const OWNER_NOTIFY_DESCRIPTION = "대표가 알아야 할 것을 남긴다(비서 모드의 PM). 대표에게 직접 말하는 대신 이것으로 남기면 서버가 모아 비서에게 보내고, 비서가 대표에게 전한다. 팀 소식 칸에도 기록된다. 요청(#rq_…)을 끝내면 kind 완료와 request_id, 막히면 막힘과 request_id. 대표의 결재가 필요한 것은 결재와 decision_id. 그 밖에 대표가 알아야 할 소식은 알림(서버가 모아 두었다가 한 번에 전한다). 같은 것을 두 번 남기지 않는다.";
+const OWNER_NOTIFY_SHAPE = {
+  kind: z.enum(["완료", "막힘", "결재", "알림"]).describe("완료 끝남 · 막힘 진행 불가(까닭과 대표가 할 일) · 결재 대표의 판단이 필요함 · 알림 그 밖의 소식"),
+  title: oneLine(300).describe("대표가 읽을 결과 핵심 한 문장(무엇이 어떻게 됐는지)"),
+  body: z.string().optional().describe("결과 핵심, 대표가 확인하거나 정할 것, 자료 id(마크다운)"),
+  request_id: text.optional().describe("이 알림이 다루는 비서 요청 id(rq_…). [비서 요청 #rq_…] 의 것"),
+  decision_id: text.optional().describe("이 알림이 다루는 결재 id(d_...)"),
+  urgent: z.boolean().optional().describe("알림을 모아 두지 않고 지금 전한다. 대표가 지금 모르면 손해나 실수가 생길 때만 true(예: 지금 누르면 안 되는 단추). 진행 소식에는 쓰지 않는다"),
+};
+/** owner_notify 의 처리(0.3.5: results 는 자동 검사 판에만 있다). */
+async function runOwnerNotify(orch: ToolHost, member: Member, a: { kind: "완료" | "막힘" | "결재" | "알림"; title: string; body?: string; request_id?: string; decision_id?: string; urgent?: boolean; results?: ItemResultInput[] }): Promise<AgentToolResult> {
+  const { message, request, alreadyClosed, gathered, partial, notes } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null, urgent: a.urgent ?? false, ...(a.results ? { results: a.results } : {}) });
+  const more = (notes ?? []).map((line) => `\n${line}`).join("");
+  // 0.3.5: 빈 항목이 남은 채 세 번째로 온 완료. 비서에게는 '일부 끝'으로 갔고 요청은 열려 있다.
+  if (partial) return reply(`일부 끝으로 비서에게 알렸습니다 #${message.id} · 요청 #${request?.id ?? a.request_id} 은 닫지 않았습니다. 남은 것: ${partial.slice(0, 5).join(", ")}${partial.length > 5 ? ` 외 ${partial.length - 5}` : ""}. 끝나면 완료로 다시 남기세요${more}`);
+  // 이미 끝난 요청에 되풀이로 왔다: 서버는 아무것도 남기지 않았다(같은 알림이 비서·대표에게 두 번 가지 않게).
+  if (alreadyClosed) return reply(`요청 #${request?.id ?? a.request_id} 는 이미 끝난 요청입니다(${request ? stageText(orch.store, request) : "끝남"}). 앞서 남긴 알림 #${message.id} 이 있어 다시 남기지 않았습니다. 새 소식이면 request_id 없이 남기세요`);
+  return reply(`${gathered ? "알림을 모아 두었습니다(다른 소식과 함께 전합니다. 대표가 물으면 비서가 바로 볼 수 있습니다)" : "비서에게 알렸습니다"} #${message.id}${request ? ` · 요청 #${request.id}: ${stageText(orch.store, request)}` : ""}. 대표에게 따로 post 하지 마세요${more}`);
+}
 
 const TOOLS: Record<ToolName, Tool<any>> = {
   status: tool(
@@ -453,22 +525,8 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   ),
 
   post: tool(
-    "대화에 보고를 남긴다. 완료·막힘은 턴을 마치기 전에 반드시, 진행·알림은 필요할 때. 질문은 ask 로 한다. report_id만 주면 같은 프로젝트 보고의 원본·전체 자료·결재·작성 순서·정정 관계를 조회한다(게시하지 않는다).",
-    z.strictObject({
-      report_id: text.optional().describe("조회할 보고 원본 메시지 id. 조회할 때는 이 필드만 준다"),
-      kind: z.enum(["완료", "진행", "막힘", "알림"]).optional(),
-      title: oneLine(300).optional().describe("대표가 읽을 결과 핵심 한 문장(무엇이 어떻게 됐는지). 시각·번호·이름만 이어 붙이지 않는다"),
-      body: z.string().optional().describe("결과 핵심, 바뀐 파일·커밋, 대표가 확인하거나 정할 것(마크다운)"),
-      file_ids: z.array(z.string()).optional().describe("이어 줄 자료 id"),
-      decision_id: z.string().optional().describe("이어 줄 결재 id"),
-      group: oneLineOpt(80).optional().describe("같은 업무의 결재 묶음 이름(ask의 group과 같은 값)"),
-      supersedes: text.optional().describe("정정할 자신의 이전 보고 ID; corrects_message_id와 같은 의미"),
-      corrects_message_id: text.optional().describe("정정할 자신의 이전 보고 원본 메시지 id"),
-    }).superRefine((a, ctx) => {
-      if (a.report_id !== undefined) {
-        if ([a.kind, a.title, a.body, a.file_ids, a.decision_id, a.group, a.corrects_message_id, a.supersedes].some(v => v !== undefined)) ctx.addIssue({ code: "custom", message: "report_id 조회와 보고 게시 인자는 함께 줄 수 없습니다" });
-      } else if (a.kind === undefined || a.title === undefined) ctx.addIssue({ code: "custom", message: "보고 게시에는 kind와 title이 필요합니다" });
-    }),
+    POST_DESCRIPTION,
+    z.strictObject(POST_SHAPE).superRefine(postArgsCheck),
     (orch, member, a) => runPost(orch, member, a),
   ),
 
@@ -584,7 +642,8 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         try { publication?.fail(createStorageReferences(orch.store, join(orch.dataDir, "inbox"))); } catch { /* Unknown cleanup stays active and protected. */ }
         throw toStorageError(error, "자료 게시");
       }
-      return reply(fileReply(result, a.replaces));
+      // 0.3.5: 대표가 그대로 쓰라고 준 글과 다른 곳을 보고 전에 알린다. 자료는 이미 올라갔고 막지 않는다.
+      return reply([fileReply(result, a.replaces), ...await checkFile(orch.store, member, result.file.id)].join("\n"));
     },
   ),
 
@@ -915,22 +974,20 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     },
   ),
 
-  owner_notify: tool(
-    "대표가 알아야 할 것을 남긴다(비서 모드의 PM). 대표에게 직접 말하는 대신 이것으로 남기면 서버가 모아 비서에게 보내고, 비서가 대표에게 전한다. 팀 소식 칸에도 기록된다. 요청(#rq_…)을 끝내면 kind 완료와 request_id, 막히면 막힘과 request_id. 대표의 결재가 필요한 것은 결재와 decision_id. 그 밖에 대표가 알아야 할 소식은 알림(서버가 모아 두었다가 한 번에 전한다). 같은 것을 두 번 남기지 않는다.",
+  owner_notify: tool(OWNER_NOTIFY_DESCRIPTION, z.strictObject(OWNER_NOTIFY_SHAPE), runOwnerNotify),
+
+  request_items: tool(
+    "대표가 시킨 말을 나눈 목록을 보고 고친다(비서 모드의 PM). 아무것도 주지 않으면 열린 항목과 아직 나누지 않은 말, 지킬 글을 돌려준다.",
     z.strictObject({
-      kind: z.enum(["완료", "막힘", "결재", "알림"]).describe("완료 끝남 · 막힘 진행 불가(까닭과 대표가 할 일) · 결재 대표의 판단이 필요함 · 알림 그 밖의 소식"),
-      title: oneLine(300).describe("대표가 읽을 결과 핵심 한 문장(무엇이 어떻게 됐는지)"),
-      body: z.string().optional().describe("결과 핵심, 대표가 확인하거나 정할 것, 자료 id(마크다운)"),
-      request_id: text.optional().describe("이 알림이 다루는 비서 요청 id(rq_…). [비서 요청 #rq_…] 의 것"),
-      decision_id: text.optional().describe("이 알림이 다루는 결재 id(d_...)"),
-      urgent: z.boolean().optional().describe("알림을 모아 두지 않고 지금 전한다. 대표가 지금 모르면 손해나 실수가 생길 때만 true(예: 지금 누르면 안 되는 단추). 진행 소식에는 쓰지 않는다"),
+      request_id: text.optional().describe("볼 요청(rq_…). 없으면 열린 항목 전부"),
+      split: z.array(ITEM_SPLIT).max(60).optional().describe("맡기지 않고 나누기만 한다. request_id 가 필요하다"),
+      settle: z.array(RESULT).max(60).optional().describe("직접 확인한 항목의 답"),
+      not_ask: z.array(z.strictObject({ quote: z.string(), note: oneLine(120) })).max(60).optional().describe("시킨 말이 아닌 부분. 여러 개를 한 번에"),
+      wait: z.array(z.strictObject({ item: ITEM_ID, for: oneLine(120), until: z.iso.date().optional() })).max(60).optional(),
+      keep: z.array(z.strictObject({ message_id: text })).max(10).optional().describe("대표가 '이 글 그대로'라고 준 글"),
+      unkeep: z.array(z.strictObject({ keep: text, reason: oneLine(120), quote: z.string() })).max(10).optional().describe("지킬 글에서 빼기. 대표가 그렇게 말한 원문이 필요하다"),
     }),
-    async (orch, member, a) => {
-      const { message, request, alreadyClosed, gathered } = await orch.ownerNotify(member, { kind: a.kind, title: a.title, body: a.body ?? null, requestId: a.request_id ?? null, decisionId: a.decision_id ?? null, urgent: a.urgent ?? false });
-      // 이미 끝난 요청에 되풀이로 왔다: 서버는 아무것도 남기지 않았다(같은 알림이 비서·대표에게 두 번 가지 않게).
-      if (alreadyClosed) return reply(`요청 #${request?.id ?? a.request_id} 는 이미 끝난 요청입니다(${request ? stageText(orch.store, request) : "끝남"}). 앞서 남긴 알림 #${message.id} 이 있어 다시 남기지 않았습니다. 새 소식이면 request_id 없이 남기세요`);
-      return reply(`${gathered ? "알림을 모아 두었습니다(다른 소식과 함께 전합니다. 대표가 물으면 비서가 바로 볼 수 있습니다)" : "비서에게 알렸습니다"} #${message.id}${request ? ` · 요청 #${request.id}: ${stageText(orch.store, request)}` : ""}. 대표에게 따로 post 하지 마세요`);
-    },
+    (orch, member, a: RequestItemsArgs) => reply(manageItems(orch.store, member, a)),
   ),
 };
 
@@ -1115,32 +1172,60 @@ const SECRETARY_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   ),
 };
 
+const TEAM_ASSIGN_PM_SHAPE = {
+  ...TEAM_ASSIGN_SHAPE,
+  urgent: TEAM_ASSIGN_SHAPE.urgent.describe("대표가 '지금 바로'·'멈추고'처럼 하던 일을 끊고 넣으라고 했을 때만 true. 일하는 중인 직원이면, 대표가 그렇게 쓴 문장을 user_quote 로 실었고(서버가 대표 글과 맞춰 봄: 30분 안의 대표 글, 결재 버튼 글·짧은 글·다른 직원에게 쓴 글은 안 됨) 승인 창·사용 한도·압축·직접 조작 중이 아닐 때만 서버가 하던 턴을 멈추고 이 지시를 맨 먼저 넣는다. 같은 대표 글로는 한 직원의 턴을 한 번만 멈춘다(보충 지시는 urgent 없이). 무엇을 했는지는 이 도구의 답에 나오니 대표에게 알릴 때 그대로 owner_notify 로 남긴다"),
+  request_id: text.optional().describe("이 지시로 처리할 비서 요청 id(rq_…). 지금 받은 [비서 요청]이 하나면 생략해도 서버가 잇는다. 여럿이면 지시마다 넣는다"),
+};
+/** PM 의 team_assign 처리(0.3.5: items 는 자동 검사 판에만 있다). */
+async function runTeamAssignPm(orch: ToolHost, member: Member, a: { member: string; text: string; user_quote?: string; parallel?: boolean; urgent?: boolean; attachments?: string[]; request_id?: string; items?: ItemArg[] }): Promise<AgentToolResult> {
+  const target = requireOther(orch, member, a.member);
+  const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments, requestId: a.request_id ?? null, ...(a.items ? { items: a.items } : {}) }, member);
+  // 0.3.0(W10): 작업본 줄에 더해, 반영 안 된 다른 요청의 일 위에 얹으면 그 말도 한 줄.
+  return reply(`${target.name}: ${assignNote(result, true)}${worktreeLines(orch, () => assignNotes(orch.store, orch.store.getMember(target.id) ?? target, { pm: true, requestIds: result.requestIds }))}`);
+}
+
 /** PM 판: team_assign 에 비서 요청(request_id)을 잇는다. 대표에게 알리라는 응답 글은 owner_notify 로 바뀐다(assignNote). */
 const PM_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
-  team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject({
-    ...TEAM_ASSIGN_SHAPE,
-    urgent: TEAM_ASSIGN_SHAPE.urgent.describe("대표가 '지금 바로'·'멈추고'처럼 하던 일을 끊고 넣으라고 했을 때만 true. 일하는 중인 직원이면, 대표가 그렇게 쓴 문장을 user_quote 로 실었고(서버가 대표 글과 맞춰 봄: 30분 안의 대표 글, 결재 버튼 글·짧은 글·다른 직원에게 쓴 글은 안 됨) 승인 창·사용 한도·압축·직접 조작 중이 아닐 때만 서버가 하던 턴을 멈추고 이 지시를 맨 먼저 넣는다. 같은 대표 글로는 한 직원의 턴을 한 번만 멈춘다(보충 지시는 urgent 없이). 무엇을 했는지는 이 도구의 답에 나오니 대표에게 알릴 때 그대로 owner_notify 로 남긴다"),
-    request_id: text.optional().describe("이 지시로 처리할 비서 요청 id(rq_…). 지금 받은 [비서 요청]이 하나면 생략해도 서버가 잇는다. 여럿이면 지시마다 넣는다"),
-  }), async (orch, member, a) => {
-    const target = requireOther(orch, member, a.member);
-    const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments, requestId: a.request_id ?? null }, member);
-    // 0.3.0(W10): 작업본 줄에 더해, 반영 안 된 다른 요청의 일 위에 얹으면 그 말도 한 줄.
-    return reply(`${target.name}: ${assignNote(result, true)}${worktreeLines(orch, () => assignNotes(orch.store, orch.store.getMember(target.id) ?? target, { pm: true, requestIds: result.requestIds }))}`);
-  }),
+  team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject(TEAM_ASSIGN_PM_SHAPE), runTeamAssignPm),
   // 0.3.1(T06): team_resume 의 첫 지시도 비서 요청에 잇는다.
   team_resume: tool(TEAM_RESUME_DESCRIPTION, z.strictObject({ ...TEAM_RESUME_SHAPE, request_id: PM_REQUEST_ID }), runTeamResume),
   team_add: TEAM_ADD_PM,
 };
 
+/** 0.3.5 자동 검사(깃발 checks)의 팀장 판: 완료 보고에 맡은 항목의 답(results)과 대표가 바꾸라고 한 말(owner_words). 직접 띄운 직원도 같다. */
+const WORKER_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
+  post: tool(POST_DESCRIPTION, z.strictObject({
+    ...POST_SHAPE,
+    results: z.array(RESULT).max(60).optional().describe("[맡은 항목]의 답. 완료 보고 때 항목마다 하나씩. 아직 하는 중인 항목은 적지 않는다"),
+    owner_words: z.array(OWNER_WORDS).max(40).optional().describe("지킬 글과 다르다고 돌려받은 곳 가운데 대표가 바꾸라고 한 곳"),
+  }).superRefine(postArgsCheck), runPost),
+};
+/** 0.3.5 자동 검사의 PM 판: 맡길 때 대표 글을 항목으로 나누고(items), 완료를 알릴 때 직접 확인한 답을 채운다(results). */
+const PM_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
+  team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject({ ...TEAM_ASSIGN_PM_SHAPE, items: ITEMS_ARG }), runTeamAssignPm),
+  team_resume: tool(TEAM_RESUME_DESCRIPTION, z.strictObject({ ...TEAM_RESUME_SHAPE, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamResume),
+  team_add: tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd),
+  owner_notify: tool(OWNER_NOTIFY_DESCRIPTION, z.strictObject({ ...OWNER_NOTIFY_SHAPE, results: z.array(RESULT).max(60).optional().describe("네가 직접 확인한 항목의 답. 직원이 답한 것은 서버가 이미 안다") }), runOwnerNotify),
+};
+/** 0.3.5: 작업본을 켠 프로젝트의 PM 의 team_add 에 items 를 더한 것. */
+const TEAM_ADD_WORKSPACE_PM_CHECKS: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd);
+/** 0.3.5 에 더한 칸. 도구를 새 모양으로 받아 간 세션이 검사를 끈 뒤에 보내면 떼어 버린다(엄격한 스키마가 보고·지시를 통째로 거절하지 않게). */
+const CHECK_ARGS: Partial<Record<ToolName, readonly string[]>> = { post: ["results", "owner_words"], team_assign: ["items"], team_add: ["items"], team_resume: ["items"], owner_notify: ["results"] };
+function withoutCheckArgs(member: Member, name: ToolName, args: Record<string, unknown>): Record<string, unknown> {
+  const extra = member.kind === "worker" || member.kind === "conductor" ? CHECK_ARGS[name] : undefined;
+  return extra?.some((key) => key in args) ? Object.fromEntries(Object.entries(args).filter(([key]) => !extra.includes(key))) : args;
+}
+
 /**
  * 이 직원이 쓸 수 있는 도구. 0.3.0(S8): 비서는 SECRETARY_TOOLS 만(WORKER_TOOLS 를 받지 않는다), 비서 모드의 PM(pm)은 CONDUCTOR_TOOLS 에서 rule 을 빼고
- * owner_notify 를 더한다. 그 밖(모드를 끈 프로젝트의 총괄 등)은 지금 그대로다. 권한 경계는 handleAgentTool 이 이 목록으로 지킨다.
+ * owner_notify 를(자동 검사가 off 가 아니면 request_items 도) 더한다. 그 밖(모드를 끈 프로젝트의 총괄 등)은 지금 그대로다. 권한 경계는 handleAgentTool 이 이 목록으로 지킨다.
  */
 function namesFor(member: Member, flags: ToolFlags): readonly ToolName[] {
   if (member.kind === "secretary") return SECRETARY_TOOLS;
   return [
     ...WORKER_TOOLS,
-    ...(member.kind === "conductor" ? (flags.pm ? [...CONDUCTOR_TOOLS.filter((name) => name !== "rule"), ...PM_TOOLS] : CONDUCTOR_TOOLS) : []),
+    ...(member.kind === "conductor" ? (flags.pm ? [...CONDUCTOR_TOOLS.filter((name) => name !== "rule"), ...PM_TOOLS.filter((name) => name !== "request_items" || flags.checks)] : CONDUCTOR_TOOLS) : []),
     // 0.3.0(W16): 작업본을 쓰는 중인 프로젝트의 총괄·PM 만(끈 뒤에도 살아 있는 기록이 남은 동안).
     ...(member.kind === "conductor" && flags.wtMerge ? WORKTREE_LEAD_TOOLS : []),
     ...(member.kind === "root" ? ROOT_TOOLS : []),
@@ -1150,11 +1235,13 @@ function namesFor(member: Member, flags: ToolFlags): readonly ToolName[] {
 
 /**
  * 이름이 같은 도구의 판. 비서는 SECRETARY_VARIANTS. 그 밖은 이름마다 깃발로 고른다: 작업본을 켠 프로젝트의 team_add 는 workspace 판(PM 이어도 같은 판이고
- * PM 응답은 처리 안에서 가른다), PM 은 PM_VARIANTS 에 있으면 그것, 아니면 TOOLS.
+ * PM 응답은 처리 안에서 가른다), PM 은 PM_VARIANTS 에 있으면 그것, 아니면 TOOLS. 0.3.5: 자동 검사 깃발이면 WORKER_CHECK_VARIANTS·PM_CHECK_VARIANTS 가 먼저다.
  */
 function toolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   if (member.kind === "secretary") return SECRETARY_VARIANTS[name] ?? TOOLS[name];
-  if (name === "team_add" && flags.wtAdd) return flags.pm ? TEAM_ADD_WORKSPACE_PM : TEAM_ADD_WORKSPACE;
+  if (name === "team_add" && flags.wtAdd) return flags.pm ? (flags.checks ? TEAM_ADD_WORKSPACE_PM_CHECKS : TEAM_ADD_WORKSPACE_PM) : TEAM_ADD_WORKSPACE;
+  const checked = flags.checks ? (flags.pm ? PM_CHECK_VARIANTS : WORKER_CHECK_VARIANTS)[name] : undefined;
+  if (checked) return checked;
   return (flags.pm ? PM_VARIANTS[name] : undefined) ?? TOOLS[name];
 }
 
@@ -1172,7 +1259,7 @@ export async function handleAgentTool(orch: Orchestrator, member: Member, name: 
   const flags = flagsOf(orch, member);
   if (!(namesFor(member, flags) as readonly string[]).includes(name)) return { text: `쓸 수 없는 도구입니다: ${name}`, isError: true };
   const tool = toolFor(member, flags, name as ToolName);
-  const parsed = (tool.schema as z.ZodType).safeParse(args);
+  const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? args : withoutCheckArgs(member, name as ToolName, args));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "인자"}: ${i.message}`).join("; ");
     return { text: `인자가 잘못되었습니다. ${issues}`, isError: true };

@@ -299,6 +299,7 @@ struct InlineDecisionCard: View {
             .buttonStyle(.plain)
             .accessibilityHint(InlineDecisionText.seeDetail)
             .layoutProbe("decision.inline.detail")
+            DecisionTextCheckLine(decision: decision)
             Group {
                 if let picked { VStack(spacing: 8) { phoneConfirm(picked) } } else { phoneChoices }
             }
@@ -405,6 +406,7 @@ struct InlineDecisionCard: View {
                 .accessibilityElement(children: .combine)
                 .layoutProbe("decision.inline.warning")
             }
+            DecisionTextCheckLine(decision: decision)
             if !decision.options.isEmpty { options }
             if let picked { confirm(picked) }
             actions
@@ -628,6 +630,9 @@ struct DecisionAnswerSheet: View {
     @State private var busy = false
     @State private var error: String?
     @State private var loaded = false
+    /// 0.3.5: 이 시트를 닫은 뒤 열 요청의 항목 목록.
+    @State private var itemsAfterClose: String?
+    @Environment(Router.self) private var router
 
     private var decision: Decision { store.decision(id: selection.decision.id) ?? selection.decision }
     private var reanswer: Bool { selection.mode == .reanswer }
@@ -655,6 +660,11 @@ struct DecisionAnswerSheet: View {
             loaded = true
             if !reanswer { note = drafts.memo(for: decision.id) ?? "" }
         }
+        .onDisappear {
+            guard let request = itemsAfterClose else { return }
+            itemsAfterClose = nil
+            router.openRequestItems(projectID: decision.projectId, requestID: request)
+        }
         .layoutProbe("decision.sheet.\(selection.mode.rawValue)")
     }
 
@@ -672,6 +682,8 @@ struct DecisionAnswerSheet: View {
                 MarkdownText(text: decision.detail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
                     .environment(\.localFileAuthor, decision.memberId)
             }
+            // 닫히는 시트 위에는 다른 시트를 띄울 수 없어, 이 시트가 다 닫힌 뒤에 연다.
+            if !reanswer { DecisionTextCheckLine(decision: decision) { itemsAfterClose = $0; dismiss() } }
             if !decision.options.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(decision.options, id: \.k) { option in

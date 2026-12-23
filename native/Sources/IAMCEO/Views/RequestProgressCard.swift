@@ -22,20 +22,75 @@ struct RequestProgressCard: View {
     }
 
     private var folded: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            foldedLine
+            // 0.3.5: 끝난 요청에 못 한 것이나 보내신 글과 다른 곳이 있으면 둘째 줄.
+            if let line = request.itemsLine {
+                Button { openItems() } label: {
+                    RequestItemsLineLabel(line: line).font(CEFont.meta).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 27).padding(.bottom, 10)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(RequestItemsText.line(line))
+                .accessibilityHint(RequestCardText.itemsHelp)
+                .padding(.top, -8)
+                .layoutProbe("request.card.items.\(request.id)")
+            }
+        }
+        .layoutProbe("request.card.\(request.id)")
+    }
+
+    private func openItems() { router.openRequestItems(projectID: request.projectId, requestID: request.id) }
+
+    private var foldedLine: some View {
         Button { router.openRequestBoard(focus: request.id) } label: {
             ChatFoldedCardLabel(icon: request.stage == .done ? "checkmark.circle.fill" : "xmark.circle", tint: request.stage == .done ? CE.success : CE.ink3,
                                 state: RequestBoardText.stage(request.stage), title: request.summary)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
+        .accessibilityLabel(RequestBoardText.accessibility(request.itemsLine == nil ? request : request.withoutItems, now: Date()))
         .accessibilityHint(RequestCardText.openHelp)
         .accessibilityAddTraits(.isButton)
-        .layoutProbe("request.card.\(request.id)")
     }
 
     /// 0.3.4 iPhone: 지금 누가 무엇을 하는지 줄로 흐르는 카드. 줄은 서버가 아는 사실(단계·맡긴 팀장·그 팀장이 적은 '지금 하는 일')만 쓴다.
+    /// 0.3.5: 서버가 시키신 일의 셈을 실은 요청은 같은 판 아래에 그 한 줄이 붙는다(누르면 항목 목록). 없으면 0.3.4 와 같다.
     private var live: some View {
+        let shape = RoundedRectangle(cornerRadius: ChatBubbleMetrics.radius, style: .continuous)
+        let items = request.shownItemCounts != nil || request.itemsLine != nil
+        return VStack(alignment: .leading, spacing: 0) {
+            liveMain(items: items)
+            if items { liveItems }
+        }
+        .background(items ? ChatBubbleMetrics.messengerFill : .clear, in: shape)
+        .modifier(RequestCardWidth())
+        .layoutProbe("request.card.\(request.id)")
+    }
+
+    /// '4가지 중 3 끝 · 남은 것: 속도 조절 ›'. 누를 자리는 44.
+    private var liveItems: some View {
+        Button { openItems() } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                RequestItemsLineLabel(line: request.itemsLine, count: request.shownItemCounts).font(.footnote).lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).foregroundStyle(CE.ink3)
+            }
+            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 13)
+            .contentShape(Rectangle().inset(by: -3))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(RequestCardText.itemsAccessibility(request))
+        .accessibilityHint(RequestCardText.itemsHelp)
+        .accessibilityAddTraits(.isButton)
+        .layoutProbe("request.card.items.\(request.id)")
+    }
+
+    private func liveMain(items: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: ChatBubbleMetrics.radius, style: .continuous)
         let blocked = request.stage == .blocked
         let steps = RequestLiveSteps.steps(request, members: store.members)
@@ -55,20 +110,18 @@ struct RequestProgressCard: View {
                 }
             }
             .multilineTextAlignment(.leading)
-            .padding(.horizontal, 14).padding(.vertical, 13)
+            .padding(.horizontal, 14).padding(.top, 13).padding(.bottom, items ? 0 : 13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(ChatBubbleMetrics.messengerFill, in: shape)
+            .background(items ? .clear : ChatBubbleMetrics.messengerFill, in: shape)
             .contentShape(shape)
             .clipShape(shape)
         }
         .buttonStyle(.plain)
         .animation(.spring(duration: 0.45, bounce: 0.12), value: steps)
-        .modifier(RequestCardWidth())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([RequestBoardText.accessibility(request, now: Date())] + steps.suffix(1).map(\.text)).joined(separator: ". "))
+        .accessibilityLabel(([RequestBoardText.accessibility(request.withoutItems, now: Date())] + steps.suffix(1).map(\.text)).joined(separator: ". "))
         .accessibilityHint(RequestCardText.openHelp)
         .accessibilityAddTraits(.isButton)
-        .layoutProbe("request.card.\(request.id)")
     }
 
     /// 상태와 걸린 시간 한 줄.
@@ -143,6 +196,12 @@ struct RequestProgressCard: View {
             TimelineView(.periodic(from: ChatReplyIndicatorsClock.epoch, by: 30)) { timeline in
                 Text(RequestCardText.statusLine(request, now: timeline.date)).font(CEFont.meta).foregroundStyle(CE.ink2).monospacedDigit()
                     .lineLimit(1)
+            }
+            // 0.3.5: 겹쳐도 한 줄만(다른 곳 → 못 한 것 → 남은 것). 카드를 누르면 요청판에서 이 요청을 펼쳐 목록을 보인다.
+            if let line = request.itemsLine {
+                RequestItemsLineLabel(line: line).font(CEFont.meta).lineSpacing(CELeading.meta).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutProbe("request.card.items.\(request.id)")
             }
             if let line = RequestBoardText.closeLine(request) {
                 Text(line).font(CEFont.secondary).foregroundStyle(request.stage == .blocked ? CE.danger : CE.ink2)
@@ -253,7 +312,16 @@ enum RequestCardText {
         case .blocked: doing = String(localized: "막혔어요")
         case .dropped: doing = String(localized: "취소했어요")
         }
-        return [doing, RequestBoardText.elapsed(request, now: now)].compactMap { $0 }.joined(separator: " · ")
+        // 0.3.5: 시키신 일이 둘 이상이면 앞에 '4가지 중 3 끝'.
+        let count = request.shownItemCounts.map { RequestItemsText.count(total: $0.total, done: $0.done) }
+        return [count, doing, RequestBoardText.elapsed(request, now: now)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static var itemsHelp: String { String(localized: "시키신 일의 목록 보기") }
+    /// iPhone 카드 아래 줄을 읽어 주는 글: '네 가지 중 세 가지 끝, 남은 것: 속도 조절'.
+    static func itemsAccessibility(_ request: OwnerRequest) -> String {
+        [request.shownItemCounts.map { RequestItemsText.spokenCount(total: $0.total, done: $0.done) }, request.itemsLine.map(RequestItemsText.line)]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 
     /// 담당 이름 뒤의 이/가. 담당은 맡은 일 이름('답장 문구')이라 조사가 없으면 사람이 일하는 문장으로 읽히지 않는다.

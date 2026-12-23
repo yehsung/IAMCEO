@@ -14,6 +14,8 @@ import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, teamFacing, unresolvedReportLine } from "./secretary.ts";
 import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
+import { checkAskLater, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
 /**
@@ -34,6 +36,8 @@ export interface AssignInput {
    * 이 프로젝트의 끝나지 않은 요청이어야 한다(request_not_found 404·request_closed 409, PM 이 아니면 pm_only 403).
    */
   requestId?: string | null;
+  /** 0.3.5: 이 지시가 맡는 항목(비서 모드의 PM 만). 대표 글에서 새로 나누거나 이미 나눈 항목을 고른다. 꺼졌으면 보지 않는다. */
+  items?: readonly ItemArg[];
 }
 
 export interface AssignResult {
@@ -54,6 +58,8 @@ export interface AssignResult {
   backgroundPrograms?: number;
   /** 0.3.0(S4): 이 지시를 이은 비서 요청 id. 이은 것이 없으면 없다. */
   requestIds?: string[];
+  /** 0.3.5: 맡긴 항목과 아직 나누지 않은 말(PM 에게 주는 도구 답의 끝 줄). 말할 것이 없으면 없다. */
+  itemNotes?: string[];
 }
 
 export interface PostInput {
@@ -67,6 +73,10 @@ export interface PostInput {
   supersedes?: string | null;
   /** 0.3.1(R5): 비서 글의 빠른 답 단추(2~3개, 각 20자 이하. 검사는 도구 스키마). 비서(모드 켜짐)의 말에만 싣는다. */
   choices?: string[] | null;
+  /** 0.3.5: 맡은 항목의 답(팀장). */
+  results?: readonly ItemResultInput[];
+  /** 0.3.5: 대표가 바꾸라고 한 말(지킬 글의 조각마다). */
+  ownerWords?: readonly { piece: string; quote: string }[];
 }
 
 export interface AskInput {
@@ -431,7 +441,7 @@ export class MemberFlows {
           this.store.acknowledgeManualInbox(member.id, batch.id);
         } else this.store.setDecisionStatus(decisionId, "delivered");
       }
-      const text = answered ? formatAnswerFor(decision, this.port.attachmentsFor(current, decision.answerAttachments ?? []), this.store.secretaryModeOn(current.projectId)) : formatSystem(`결재가 닫혔습니다${decision.closeReason ? `: ${normalizeSpace(decision.closeReason)}` : ""}. 이 질문의 답은 오지 않습니다 #${decision.id}`);
+      const text = answered ? formatAnswerFor(decision, this.port.attachmentsFor(current, decision.answerAttachments ?? []), this.store.secretaryModeOn(current.projectId)) + assignedText(this.store, current.projectId, openMemoItems(this.store, decision)) : formatSystem(`결재가 닫혔습니다${decision.closeReason ? `: ${normalizeSpace(decision.closeReason)}` : ""}. 이 질문의 답은 오지 않습니다 #${decision.id}`);
       this.port.settle(current);
       return { done: true, text, decision: this.store.requireDecision(decisionId) };
     };
@@ -459,23 +469,27 @@ export class MemberFlows {
    * 총괄의 지시 한 건을 줄 세운다. team_assign 과 결재 닫기의 후속 지시가 함께 쓴다: 받는 이 이름, 지은이(거두기의 근거), 배정 안내, 비서 요청 잇기가
    * 어느 길로 와도 같다. 검사를 모두 마친 뒤 부른다. 펌프는 부르는 쪽이 한다.
    */
-  private queueInstruction(target: Member, input: { text: string; quote: VerifiedQuote | null; attachments?: Attachment[]; urgent?: boolean; parallel?: boolean; by?: Member; requestId?: string | null; waiting: boolean }): { delivery: Delivery; requestIds: string[] } {
+  private queueInstruction(target: Member, input: { text: string; quote: VerifiedQuote | null; attachments?: Attachment[]; urgent?: boolean; parallel?: boolean; by?: Member; requestId?: string | null; plan?: ItemPlan | null; waiting: boolean }): { delivery: Delivery; requestIds: string[]; itemNotes: string[] } {
     // 0.2.14: 병렬은 지시마다 정한다. 넘기지 않은 지시는 병렬 없이 돈다(앞 지시의 설정을 물려받지 않는다). 아직 적용하지 않은 병렬 지시가
     // 줄에 있으면(함께 묶여 나간다) 켠 채로 둔다. 거절된 지시는 병렬 설정도 바꾸지 않는다(검사는 부르는 쪽이 먼저 한다. 적용은 펌프가 보낼 때다).
     // 12-18 check 기록: 지시 935건 중 88%가 parallel 을 넘기지 않아 켜진 상태를 물려받았고, 켜진 지 하루 넘은 상태의 일 827턴이 에이전트에 451M(7.6%)을 썼다.
     const ctx = this.port.turnContext(target.id);
     ctx.wantParallel = input.parallel === true || ctx.wantParallel === true;
     return this.store.transaction(() => {
+      // 0.3.5: 맡기는 항목을 적고 지시 끝에 [맡은 항목] 을 붙인다(항목이 없으면 지시 글은 그대로다).
+      const { items, text: assigned } = itemsForInstruction(this.store, input.by, input.plan);
       const delivery = this.store.enqueue({
         projectId: target.projectId,
         memberId: target.id,
         kind: "instruction",
-        text: [formatInstruction(target.name, input.text, input.quote), ...attachmentLines(this.port.attachmentsFor(target, input.attachments ?? []))].join("\n"),
+        text: [formatInstruction(target.name, input.text, input.quote), ...attachmentLines(this.port.attachmentsFor(target, input.attachments ?? []))].join("\n") + assigned,
         urgent: input.urgent,
       });
       if (input.by) { this.store.setDeliveryAuthor(delivery.id, input.by.id); this.store.noteDelegation(input.by.id, delivery, input.waiting); }
       // 0.3.0(S4): 비서 모드의 PM 이 맡긴 지시를 비서 요청에 잇는다(같은 거래). 모드가 꺼졌으면 아무것도 하지 않는다.
-      return { delivery, requestIds: input.by ? linkAssignment(this.store, input.by, delivery, input.requestId) : [] };
+      const requestIds = input.by ? linkAssignment(this.store, input.by, delivery, input.requestId) : [];
+      assignItems(this.store, items, delivery);
+      return { delivery, requestIds, itemNotes: assignItemNotes(this.store, input.by, input.plan, items, requestIds) };
     });
   }
 
@@ -484,6 +498,8 @@ export class MemberFlows {
     const target = this.port.requireInProject(projectId, memberRef);
     // 0.3.0(S4): 이을 비서 요청은 지시를 넣기 전에 확인한다. 0.3.1(문제 7): 취소한 요청엔 정리 지시(할 일이 '정리:')만 잇는다.
     checkAssignRequest(this.store, assignedBy, input.requestId, input.text);
+    // 0.3.5: 맡길 항목도 지시를 넣기 전에 푼다(대표 글에 없는 인용이면 거절한다).
+    const plan = planItems(this.store, assignedBy, input.items, input.requestId);
     const source = input.userQuote?.trim() ? this.findQuoteSource(projectId, input.userQuote) : null;
     const quote = input.userQuote?.trim() ? { text: input.userQuote, verified: source !== null, source } : null;
     this.refuseOwnerDirectRepeat(target, quote);
@@ -502,8 +518,8 @@ export class MemberFlows {
     const blocker = input.urgent && busy && !interjects ? this.port.urgentBlocker(target, quote) : undefined;
     const stopping = blocker === null;
     // 끼워 넣을 수 없는 실행기에서는 긴급도 턴이 끝나야 나간다. 지시한 쪽에 '대기'로 알린다(하던 턴을 멈추고 넣을 때는 대기가 아니다).
-    const { delivery, requestIds } = this.queueInstruction(target, { text: input.text, quote, attachments, urgent: input.urgent, parallel: input.parallel, by: assignedBy,
-      requestId: input.requestId, waiting: busy && !(input.urgent && interjects) && !stopping });
+    const { delivery, requestIds, itemNotes } = this.queueInstruction(target, { text: input.text, quote, attachments, urgent: input.urgent, parallel: input.parallel, by: assignedBy,
+      requestId: input.requestId, plan, waiting: busy && !(input.urgent && interjects) && !stopping });
     const busySince = busy ? this.port.busySince(target.id) : null;
     let urgent: UrgentOutcome | undefined;
     if (stopping) {
@@ -520,7 +536,7 @@ export class MemberFlows {
     const programs = urgent?.outcome === "background" || this.store.requireDelivery(delivery.id).status === "delivered" ? null : this.port.backgroundPrograms(this.store.requireMember(target.id));
     return { delivery: this.store.requireDelivery(delivery.id), position, verified: quote?.verified ?? null, needsContext: quote ? quoteNeedsContext(quote) : false,
       ...(urgent ? { urgent } : {}), ...(busy && urgent?.outcome !== "interrupted" ? { busySince } : {}), ...(programs ? { backgroundPrograms: programs } : {}),
-      ...(requestIds.length ? { requestIds } : {}) };
+      ...(requestIds.length ? { requestIds } : {}), ...(itemNotes.length ? { itemNotes } : {}) };
   }
 
   /**
@@ -577,7 +593,8 @@ export class MemberFlows {
     return picks.length ? { picked: picks.map(pick => pick.line).join(" / "), ...(picks.some(pick => pick.risky) ? { pickedRisky: true } : {}) } : {};
   }
 
-  async recordPost(member: Member, input: PostInput): Promise<Message & { systemInstruction?: string }> {
+  /** itemNotes(0.3.5): 도구 답 끝에 붙일 항목 줄. 맡은 항목에 답이 없는 완료면 400 을 던진다(server/flows/checks.ts checkPost). */
+  async recordPost(member: Member, input: PostInput): Promise<Message & { systemInstruction?: string; itemNotes?: string[] }> {
     const rt = this.port.turnContext(member.id);
     if (input.supersedes && input.correctsMessageId && input.supersedes !== input.correctsMessageId) throw new ApiError(400, "정정 대상이 서로 다릅니다", "correction_target_mismatch");
     input = { ...input, correctsMessageId: input.supersedes ?? input.correctsMessageId };
@@ -636,6 +653,11 @@ export class MemberFlows {
       input = { ...input, title: shown.title, body: shown.body };
       pmFileId = shown.fileId;
     }
+    // 0.3.5: 자료의 글을 대표가 그대로 쓰라고 준 글과 견준다(꺼졌거나 볼 것이 없으면 null). 걸린 것은 아래 checkPost 가 항목과 함께 돌려보낸다.
+    const textReview = await reviewPostText(this.store, member, input);
+    // 0.3.5: 맡은 항목의 답을 본다. 걸리면 여기서 던지고 아무것도 저장하지 않는다(돌려보낸 횟수는 아래 저장 거래 밖에 남는다). 꺼졌으면 null.
+    const check = checkPost(this.store, member, input, textReview?.findings);
+    let itemNotes: string[] = [];
     const conductor = member.kind === "worker" ? this.store.getConductor(member.projectId) : null;
     // 0.3.0(W10): 작업본 팀장의 '완료' 보고면 거래 전에 브랜치 끝(done_head)과 요약(앞섬·미커밋)을 구한다(각 상한 3초). 공용 팀장·꺼진 프로젝트는 null(지금 그대로).
     const worktrees = (this.port.host as Partial<Orchestrator> | undefined)?.worktrees;
@@ -664,6 +686,8 @@ export class MemberFlows {
       // 0.3.0(S4): 비서 요청에 이어진 지시를 받은 턴의 완료·막힘 보고를 요청에 적는다(막힘이면 비서에게 급한 소식). 모드가 꺼졌으면 아무것도 하지 않는다.
       // 그 턴에 다른 일이 함께 있어 어느 요청의 보고인지 정하지 못했으면 PM 에게 가는 보고 글에 그 안내를 붙인다(PM 이 owner_notify 로 정한다).
       const { unresolved } = noteTeamReport(this.store, member, message);
+      const itemLines = savePostAnswers(this.store, member, check, message), textLines = saveTextReview(this.store, member, textReview);
+      itemNotes = [...itemLines.reply, ...textLines.reply];
       // 0.3.0(W10): 완료 보고의 done_head·last_* 를 적고, PM 에게 가는 보고 끝에 서버 줄, 커밋 안 한 변경이 있으면 post 응답에 안내(결재 안내와 이어 붙인다).
       let serverLine: string | null = null;
       if (done) {
@@ -672,14 +696,14 @@ export class MemberFlows {
         const uncommitted = doneUncommittedNote(this.store, done);
         if (uncommitted) systemInstruction = [systemInstruction, formatSystem(uncommitted)].filter(Boolean).join("\n");
       }
-      const report = this.reportText(message) + (unresolved.length ? `\n${unresolvedReportLine(unresolved)}` : "") + (serverLine ? `\n${serverLine}` : "");
+      const report = this.reportText(message) + (unresolved.length ? `\n${unresolvedReportLine(unresolved)}` : "") + (serverLine ? `\n${serverLine}` : "") + [...itemLines.report, ...textLines.report].map(line => `\n${line}`).join("");
       return conductor && conductor.id !== member.id ? [{ projectId: member.projectId, memberId: conductor.id, kind: "report", text: report, wake: WAKE_POST_KINDS.has(input.kind), refType: "message", refId: message.id }] : [];
     });
     rt.posted = true;
     // 0.2.14: 완료 보고를 했으면 그 일의 병렬은 끝났다. 다음에 보낼 것(지시가 아니어도)부터 끈다. 그 사이 병렬 지시가 줄에 섰으면 그것이 이긴다.
     if (input.kind === "완료" && member.parallel && rt.wantParallel !== true) rt.wantParallel = false;
     await Promise.all(deliveries.map(d => this.port.pump(d.memberId)));
-    return { ...this.store.requireMessage(message.id), ...(systemInstruction ? { systemInstruction } : {}) };
+    return { ...this.store.requireMessage(message.id), ...(systemInstruction ? { systemInstruction } : {}), ...(itemNotes.length ? { itemNotes } : {}) };
   }
 
   private missingApprovalCard(member: Member, input: PostInput): boolean {
@@ -785,6 +809,8 @@ export class MemberFlows {
     const rt = this.port.turnContext(member.id);
     rt.posted = true;
     if (rt.turn) (rt.turn.askedDecisionIds ??= new Set()).add(decision.id);
+    // 0.3.5: 카드에 붙은 자료를 대표 글과 견줘 표시한다(카드를 붙잡지 않는다).
+    checkAskLater(this.store, member, decision);
     this.port.notifyInbox(textRef("notice.decision.title", { name: member.name }), input.title);
     await Promise.all(deliveries.map(d => this.port.pump(d.memberId)));
     const replacedNote = (replaced ? ` 앞 카드 #${replaced.id} 는 닫고 이 카드에 이었습니다.` : this.replaceHint(member, decision, input))
@@ -956,7 +982,10 @@ export class MemberFlows {
     if (this.store.requireProject(member.projectId).archived || this.port.archiving(member.projectId)) return;
     this.store.transaction(() => {
       for (const decision of this.store.listUnreceivedAnswers(member.id)) {
-        if (!this.store.listDeliveriesByRef("decision", decision.id, member.projectId).some(d => d.memberId === member.id)) this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: formatAnswerFor(decision, this.port.attachmentsFor(member, decision.answerAttachments ?? []), this.store.secretaryModeOn(member.projectId)), refType: "decision", refId: decision.id });
+        if (this.store.listDeliveriesByRef("decision", decision.id, member.projectId).some(d => d.memberId === member.id)) continue;
+        // 0.3.5: 대표 메모의 항목은 답을 받아 가는 이 전달에 잇는다.
+        const memo = openMemoItems(this.store, decision);
+        assignItems(this.store, memo, this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: formatAnswerFor(decision, this.port.attachmentsFor(member, decision.answerAttachments ?? []), this.store.secretaryModeOn(member.projectId)) + assignedText(this.store, member.projectId, memo), refType: "decision", refId: decision.id }));
       }
     });
   }

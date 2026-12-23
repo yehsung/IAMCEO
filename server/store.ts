@@ -59,7 +59,7 @@ import type {
   WorkSec,
   WsEvent,
 } from "../shared/types.ts";
-import { BLOCKED_CODES, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, SECRETARY_CHARACTERS, type BlockedCode } from "../shared/types.ts";
+import { BLOCKED_CODES, DEFAULT_CHECKS, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, SECRETARY_CHARACTERS, type BlockedCode } from "../shared/types.ts";
 import type { MemberRevisions, OperationKind, OperationReceipt, OperationStatus, SyncRevisions, ManualInboxBatch } from "../shared/operations.ts";
 import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, DomainRecorder, LifecycleJournal, MessageReadStore, ProjectPatchStore, RunnerRecoveryStore, StoppedInputState, TerminalLease, RunnerRecoveryState, ReportReferences, BoardReview } from "./service-contracts.ts";
 import type { RunnerTerminalIdentity } from "./runner/types.ts";
@@ -114,6 +114,8 @@ const MEMBER_REPORT_SQL = (alias: string, progress: boolean) => `${alias}who <> 
 import { mustRender, textLang, textRef, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
 import { activityTextFields, decisionTextFields, lastErrorCodeField, messageTextFields, readDecisionTexts, relocalizeDecisionTexts, renderDecisionText, renderOptions, storedDecisionTexts, storedText, type DecisionTextRefs } from "./text-refs.ts";
 // 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
+// 0.3.5 자동 검사의 장부(server/checks/book.ts). 같은 까닭으로 그 파일도 이 파일의 값을 가져오지 않는다(타입만).
+import { checksBook, decisionTextCheck, normalizeChecks } from "./checks/book.ts";
 import { DIGEST_DECISION_AWAY_MS, noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
 import { ownerName, pmLabelRef, stripInternalIds } from "./secretary.ts";
 
@@ -534,6 +536,8 @@ export const DEFAULT_SETTINGS: Settings = {
   reportLanguage: "ko",
   // 0.2.11: AI 도구 새 판 알림. 같은 까닭으로 늘 내려 보낸다(settings 표의 키 하나, 옛 판은 무시한다).
   notifyCliUpdates: true,
+  // 0.3.5: 자동 검사 스위치(settings 표의 키 하나, 옛 판은 무시한다). 처음에는 막지 않고 적기만 한다.
+  checks: DEFAULT_CHECKS,
 };
 
 /** 대표가 새 프로젝트를 만들며 신뢰한다고 답한 폴더(프로젝트 id → 그때의 폴더). settings 표의 별도 키라 스키마를 바꾸지 않는다. */
@@ -3334,6 +3338,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.transaction(() => {
       const member = this.requireMember(id);
       this.run("DELETE FROM members WHERE id = ?", id);
+      // 0.3.5: 이 직원이 답하지 않은 요청 항목은 더 기다리지 않는다(맡은 항목이 없으면 아무것도 하지 않는다).
+      checksBook(this).memberClosed(id);
       this.emit({ type: "member_removed", projectId: member.projectId, memberId: id });
       this.emitProjects();
     });
@@ -3342,7 +3348,17 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   // ---- 결재 ----
   getDecision(id: string): Decision | null {
     const r = this.row("SELECT * FROM decisions WHERE id = ?", id);
-    return r ? toDecision(r) : null;
+    return r ? this.readDecision(r) : null;
+  }
+  /** 0.3.5: 붙은 자료를 대표 글과 견준 결과를 더한다(글자 비교가 on 이고 견준 적이 있을 때만). */
+  private readDecision = (r: Row): Decision => {
+    const decision = toDecision(r), textCheck = decisionTextCheck(this, decision);
+    return textCheck ? { ...decision, textCheck } : decision;
+  };
+  /** 0.3.5: 카드는 그대로인데 견준 결과(textCheck)가 새로 생겼다. 앱이 다시 그리게 알린다. */
+  refreshDecision(id: string): void {
+    const decision = this.getDecision(id);
+    if (decision) this.emit({ type: "decision", decision });
   }
 
   requireDecision(id: string): Decision {
@@ -3358,11 +3374,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       "SELECT * FROM decisions WHERE project_id = ? AND status != 'open' ORDER BY COALESCE(answered_at, created_at) DESC, rowid DESC LIMIT 50",
       projectId,
     );
-    return [...open, ...done].map(toDecision);
+    return [...open, ...done].map(this.readDecision);
   }
 
   listOpenDecisions(projectId: string): Decision[] {
-    return this.rows("SELECT * FROM decisions WHERE project_id = ? AND status = 'open' ORDER BY created_at, rowid", projectId).map(toDecision);
+    return this.rows("SELECT * FROM decisions WHERE project_id = ? AND status = 'open' ORDER BY created_at, rowid", projectId).map(this.readDecision);
   }
 
   /** 처리된 결재를 이어 받는다. before 는 그보다 앞서 답한 것만. */
@@ -3372,7 +3388,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const rows = opts.before
       ? this.rows(`SELECT * FROM decisions WHERE project_id = ? AND status != 'open' AND ${when} < ? ORDER BY ${when} DESC, rowid DESC LIMIT ?`, projectId, opts.before, limit)
       : this.rows(`SELECT * FROM decisions WHERE project_id = ? AND status != 'open' ORDER BY ${when} DESC, rowid DESC LIMIT ?`, projectId, limit);
-    return rows.map(toDecision);
+    return rows.map(this.readDecision);
   }
 
   /** 대표가 답한 결재 전부. 승인 근거 대조는 화면용 50건 제한을 받지 않는다. */
@@ -3673,6 +3689,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   reopenDecision(id: string, reason: string | ServerTextRef = textRef("card.reopen_undelivered")): Decision {
     return this.transaction(() => {
       const before = this.requireDecision(id);
+      // 0.3.5: 거둔 답의 메모로 만든 항목도 내린다. 다음 답이 새로 만든다(같은 메모로 다시 답해도 그 답 전달에 이어지게).
+      try { checksBook(this).answerWithdrawn(before); } catch (e) { console.warn("[checks] 다시 연 결재의 항목을 내리지 못했습니다:", (e as Error)?.message ?? e); }
       // Y: 서버가 정한 다시 연 까닭은 코드로 그린다. 닫힌 이유의 코드는 닫힌 이유와 함께 지워진다(응답에서 문장과 맞춰 보므로 남아도 나가지 않는다).
       const why = typeof reason === "string" ? reason : this.withDecisionText(id, "reopenNote", reason);
       this.run(
@@ -5242,6 +5260,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     // 저장값이 없는 DB(이 칸이 생기기 전)와 일부 직급만 저장된 값도 칸은 늘 다 있어야 한다.
     settings.geminiRanks = Object.fromEntries((Object.keys(DEFAULT_GEMINI_RANKS) as Rank[]).map((rank) => [rank, { ...DEFAULT_GEMINI_RANKS[rank], ...settings.geminiRanks?.[rank] }])) as Settings["geminiRanks"];
     settings.contextWindows = { ...DEFAULT_CONTEXT_WINDOWS, ...settings.contextWindows };
+    settings.checks = normalizeChecks(settings.checks);
     return settings;
   }
 
@@ -5260,6 +5279,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (patch.geminiRanks) {
         next.geminiRanks = Object.fromEntries((Object.keys(DEFAULT_GEMINI_RANKS) as Rank[]).map((rank) => [rank, { ...before.geminiRanks[rank], ...patch.geminiRanks![rank] }]));
       }
+      if (patch.checks) next.checks = normalizeChecks({ ...before.checks, ...patch.checks });
       this.transaction(() => {
         for (const key of Object.keys(DEFAULT_SETTINGS)) {
           if (next[key] === undefined) continue;
@@ -5875,6 +5895,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    * - 실행 기록·생명주기 기록: 끝난(ended·interrupted / confirmed·refused) 지 recordMs 가 지난 것을 지운다. 단 아래는 남긴다.
    *   직원 상태가 읽는 세대별 마지막 행, 전달 대기 판정이 읽는 직원별 마지막 시작 실행, 사용 한도 판정이 읽는 세대별 마지막 입력 실행,
    *   결과 보고 누락 안내가 걸린 실행, 표에서 rowid 가 가장 큰 행(다음 rowid 가 줄어들지 않게).
+   * - 자동 검사 기록(check_runs, 0.3.5): 적은 지 recordMs 가 지난 것.
    * - 영수증: 끝난 operation_receipts, agent_operation_receipts, delivery_recovery_operations 중 recordMs 가 지난 것.
    * 한 번에 batch 행씩 짧은 트랜잭션으로 하고, budgetMs 를 넘기면 남은 것은 다음 정리로 미룬다(complete=false).
    */
@@ -5886,7 +5907,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const batch = Math.max(1, Math.floor(options.batch ?? 500));
     const clock = options.clock ?? (() => performance.now());
     const started = clock(), budgetMs = options.budgetMs ?? 250;
-    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, worktrees: 0, complete: true };
+    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, worktrees: 0, checkRuns: 0, complete: true };
     const steps: [keyof Omit<RecordPruneResult, "complete">, string, SQLQueryBindings[]][] = [
       // 복구 기록이 기한 안에 바뀐 전달(다시 확인·대표 판단)이 든 봉투도 아직 끝난 지 오래된 것이 아니다.
       ["wireTexts", `UPDATE delivery_dispatches SET wire_text = '' WHERE rowid IN (
@@ -5937,10 +5958,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.0: 정리가 끝난 작업본 기록(gone·archived). 이 표의 시각은 ms 정수라 기한도 ms 로 견준다.
       ["worktrees", `DELETE FROM member_worktrees WHERE rowid IN (
         SELECT rowid FROM member_worktrees WHERE state IN ('gone','archived') AND updated_at < ? ORDER BY updated_at LIMIT ?)`, [now - recordMs]],
+      // 0.3.5: 자동 검사 기록. 항목·지킬 글은 요청처럼 지우지 않는다(프로젝트를 지우면 CASCADE). 표가 없는 DB 는 건너뛴다(아래).
+      ["checkRuns", `DELETE FROM check_runs WHERE rowid IN (
+        SELECT rowid FROM check_runs WHERE at < ? ORDER BY at LIMIT ?)`, [recordCutoff]],
     ];
     for (const [key, sql, params] of steps) {
       if (key === "digests" && !secretaryBook(this).available()) continue;
       if (key === "worktrees" && !this.worktreesReady) continue;
+      if (key === "checkRuns" && !checksBook(this).available()) continue;
       const statement = this.db.query(sql);
       for (;;) {
         if (clock() - started > budgetMs) { result.complete = false; return result; }
@@ -6115,5 +6140,7 @@ export interface RecordPruneResult {
   digests: number;
   /** 0.3.0: 지운 작업본 기록(gone·archived 가 된 지 recordMs 지난 것). */
   worktrees: number;
+  /** 0.3.5: 지운 자동 검사 기록(check_runs, recordMs 지난 것). */
+  checkRuns: number;
   complete: boolean;
 }

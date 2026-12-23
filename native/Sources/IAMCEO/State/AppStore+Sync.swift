@@ -186,6 +186,9 @@ extension AppStore {
             if serverDecisionRecord != decisionRecord { serverDecisionRecord = decisionRecord }
             let decisionReanswer = capabilities.capabilities?.decisionReanswer == true
             if serverDecisionReanswer != decisionReanswer { serverDecisionReanswer = decisionReanswer }
+            // 0.3.5: 요청 항목(시키신 일의 목록과 보내신 글과의 비교)을 주는 서버. 옛 서버면 그 줄이 없다.
+            let requestItems = capabilities.capabilities?.requestItems == true
+            if serverRequestItems != requestItems { serverRequestItems = requestItems }
             // 0.3.0: '메인 컴퓨터' 상태를 주는 서버. 홈 카드는 이 값을 읽는다(따로 조회하지 않는다). 옛 서버면 지난번 기억도 지운다.
             let hostStatus = capabilities.capabilities?.hostStatus == true
             if serverHostStatus != hostStatus { serverHostStatus = hostStatus }

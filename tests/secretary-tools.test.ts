@@ -18,13 +18,14 @@ const refused = (name: string) => ({ text: `쓸 수 없는 도구입니다: ${na
 
 describe("S8 도구 목록", () => {
   test("비서는 SECRETARY_TOOLS 만, PM 은 −rule +owner_notify, 팀장은 그대로, 꺼진 프로젝트의 총괄은 스키마까지 지금 그대로", async () => {
-    const t = await secretaryOn();
+    // 0.3.5: 자동 검사를 끈 모양이다(켰을 때의 칸과 request_items 는 tests/checks-tools-shape.test.ts).
+    const t = await secretaryOn({ settingRows: { checks: { items: "off", text: "off" } } });
     const worker = await withWorker(t);
     const tools = async (m: Member) => t.orch.listAgentTools(t.store.requireMember(m.id));
     expect((await tools(t.secretary)).map(x => x.name)).toEqual([...SECRETARY_TOOLS]);
     expect(SECRETARY_TOOLS).toEqual(["post", "board", "request", "requests", "rule", "decision_answer"]);
-    expect((await tools(t.pm)).map(x => x.name)).toEqual([...WORKER_TOOLS, ...CONDUCTOR_TOOLS.filter(n => n !== "rule"), ...PM_TOOLS]);
-    expect(PM_TOOLS).toEqual(["owner_notify"]);
+    expect((await tools(t.pm)).map(x => x.name)).toEqual([...WORKER_TOOLS, ...CONDUCTOR_TOOLS.filter(n => n !== "rule"), "owner_notify"]);
+    expect(PM_TOOLS).toEqual(["owner_notify", "request_items"]);
     expect((await tools(worker)).map(x => x.name)).toEqual([...WORKER_TOOLS]);
     // PM 의 team_assign 은 request_id 를 받는다. 비서의 rule·post 는 비서 판이다.
     expect(props(await tools(t.pm), "team_assign")).toEqual(["member", "text", "user_quote", "parallel", "urgent", "attachments", "request_id"]);
@@ -202,7 +203,8 @@ describe("S8 비서 도구", () => {
   });
 
   test("PM: team_assign 의 request_id 로 요청에 잇고, owner_notify 로 요청을 끝내 비서 소식을 남긴다. 꺼진 총괄의 team_assign 은 request_id 를 모른다", async () => {
-    const t = await secretaryOn();
+    // 0.3.5: 답 글의 끝까지 본다. 자동 검사가 붙이는 항목 줄은 tests/checks-*.test.ts 가 본다.
+    const t = await secretaryOn({ settingRows: { checks: { items: "off", text: "off" } } });
     const worker = await withWorker(t);
     const said = await ownerSays(t, "환불 버튼 넣어 주세요");
     const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });

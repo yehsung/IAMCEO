@@ -1124,6 +1124,7 @@ private struct DecisionCard: View {
                     }
                     if !decision.images.isEmpty { ImageStrip(images: decision.images) }
                     if let fileID = (latest ?? decision).fileId { FileChip(title: fileTitle) { onOpenFile(fileID) } }
+                    DecisionTextCheckLine(decision: latest ?? decision)
                     if let permission {
                         permissionArea(permission)
                     } else if decision.kind == "usage_limit" {

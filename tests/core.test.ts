@@ -409,7 +409,9 @@ describe("store", () => {
       // w2 B1: 보고 언어는 늘 내려간다(앱이 이 값이 있을 때만 설정 줄을 보인다).
       reportLanguage: "ko",
       // 0.2.11: AI 도구 새 판 알림(기본 켬). 같은 까닭으로 늘 내려간다.
-      notifyCliUpdates: true });
+      notifyCliUpdates: true,
+      // 0.3.5: 자동 검사 스위치(처음에는 막지 않고 적기만 한다).
+      checks: { items: "watch", text: "watch" } });
     expect(s.patchSettings({ compactAtPct: 60 }).compactAtPct).toBe(60);
     expect(ev.at(-1)).toMatchObject({ type: "settings" });
     expect(new Store(db, bus).getSettings().compactAtPct).toBe(60);

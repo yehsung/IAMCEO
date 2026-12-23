@@ -410,6 +410,8 @@ export const SERVER_TEXTS = {
   "card.reopen_not_connected": { ko: "연결 전이라 전달되지 않았습니다. 다시 결정해 주세요", en: "It wasn't delivered because nothing was connected yet. Please decide again" },
   // 0.2.7 묶음 1(점검 D3-10): 대표가 결재 답의 전달을 그만뒀다.
   "card.reopen_stopped": { ko: "전달이 중단된 응답입니다. {name:이} 받지 못했을 수 있으니 다시 결정해 주세요", en: "You stopped delivering this answer, so {name} may not have it. Please decide again" },
+  // 0.4.0: 답하면 서버가 실행하는 카드(server/server-cards.ts)를 실행하기 바로 앞에서 다시 보니 대상이 달라졌다.
+  "card.server_changed": { ko: "카드를 올린 뒤 내용이 바뀌어 실행하지 않았습니다. 다시 확인해 주세요", en: "It wasn't carried out because things changed after this card was made. Please check it again" },
   "card.reopen_by_owner": { ko: "{who:이} 닫았던 결재를 대표가 다시 열었습니다", en: "You reopened the decision {who} had closed" },
   "card.reopen_by_owner_reason": { ko: "{who:이} 닫았던 결재를 대표가 다시 열었습니다(닫은 이유: {reason})", en: "You reopened the decision {who} had closed (reason it was closed: {reason})" },
   // 0.2.7 묶음 4: ask 도구 replaces 로 새 카드가 앞 카드를 대신해 닫힌 이유.

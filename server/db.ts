@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileSearchMigration, scheduleFileSearchBackfill } from "./store.ts";
 import { reconcileHoldCodes } from "./hold-codes.ts";
 import { ensureArtifactPictureSchema, plainSchemaVersion } from "./artifact-pictures.ts";
+import { ensureV34Columns, V34_TABLES } from "./db-v34.ts";
 
 export const MIGRATIONS: string[] = [
   `
@@ -693,6 +694,8 @@ export const MIGRATIONS: string[] = [
    ALTER TABLE decisions ADD COLUMN usage_limit_json TEXT;
    ALTER TABLE deliveries ADD COLUMN assigned_by TEXT;
    ALTER TABLE deliveries ADD COLUMN delay_notified_at TEXT;`,
+  // v34: 0.4.0 의 새 표(db-v34.ts). 있던 표의 칸은 openDb 가 ensureV34Columns 로 더한다. 33 으로 내리는 길: iamceo db step-down 33.
+  V34_TABLES,
 ];
 
 /**
@@ -1533,6 +1536,8 @@ export function openDb(path: string): Database {
     ensureChecksSchema(db);
     // 0.3.0: 팀장별 작업본 기록 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureWorktreeSchema(db);
+    // 0.4.0: 있던 표에 더하는 칸. 위에서 만든 표(자동 검사)에도 더하므로 그 뒤에 한다.
+    ensureV34Columns(db);
     // 0.3.4: 위젯·실시간 표시의 토큰 표. 판 번호를 올리지 않는다(이전 판 서버도 이 DB 를 그대로 연다).
     ensureGlanceTable(db);
     // 0.3.5: 자료 그림을 옮긴 기록 표. 판 번호를 올리지 않는다(옮긴 자료가 없으면 이전 판 서버도 이 DB 를 그대로 연다).

@@ -3,10 +3,11 @@
 #
 #   bash scripts/deploy-live.sh <지금 커밋> <올릴 커밋이나 브랜치> [--dry-run] [--live 폴더] [--port 번호] [--label 이름]
 #
-# 차례: 라이브 폴더 상태 확인 → DB·서비스 설정·지금 커밋 백업(백업 검사까지) → 앞으로만 합치기 → 서비스 다시 시작 → 응답·로그·팀원 확인.
+# 차례: 라이브 폴더 상태 확인 → DB·서비스 설정·지금 커밋 백업(백업 검사까지) → DB 코드가 바뀌었으면 그 사본으로 예행 → 앞으로만 합치기 → 서비스 다시 시작 → 응답·로그·팀원 확인.
 # - 라이브 폴더는 서비스 설정(plist)에서 읽는다. --live 나 IAMCEO_LIVE_DIR 로 바꾼다. 데이터 폴더(IAMCEO_HOME)와 포트도 서비스 설정을 따른다.
 # - <지금 커밋>은 라이브에 떠 있다고 알고 있는 커밋(7자리 이상)이다. 다르면 아무것도 하지 않는다(다른 사람이 먼저 올린 경우).
 # - 하나라도 어긋나면 그 자리에서 멈춘다. 끝에 되돌리는 명령을 보인다(스스로 되돌리지 않는다).
+# - 예행이 실패하거나 새 서버가 뜨는 데 60초(IAMCEO_DEPLOY_REHEARSE_MAX)를 넘으면 합치기 전에 멈춘다(준비 확인은 120초까지만 기다린다).
 # - --dry-run 은 읽기만 하는 확인(폴더·커밋)을 하고 나머지는 할 일만 보인다. 백업·합치기·다시 시작을 하지 않는다.
 set -u
 usage() { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -47,11 +48,13 @@ if not port:
 print(os.path.dirname(os.path.dirname(entry)) if entry else "")
 print(data)
 print(port or 7878)
+print((plist.get("ProgramArguments") or [""])[0])
 PY
 ) || stop "서비스 설정을 읽지 못했습니다: $PLIST"
 SERVED=$(printf '%s\n' "$FACTS" | sed -n 1p)
 DATA=$(printf '%s\n' "$FACTS" | sed -n 2p)
 [ -n "$PORT" ] || PORT=$(printf '%s\n' "$FACTS" | sed -n 3p)
+RUNNER=$(printf '%s\n' "$FACTS" | sed -n 4p)
 [ -n "$SERVED" ] || stop "이 서비스는 소스 폴더에서 돌지 않습니다(앱에 든 서버는 iamceo upgrade 로 올립니다)"
 [ -n "$LIVE" ] || LIVE=$SERVED
 [ "$(cd "$LIVE" 2>/dev/null && pwd -P)" = "$(cd "$SERVED" 2>/dev/null && pwd -P)" ] || stop "서비스가 도는 폴더($SERVED)와 다릅니다: $LIVE"
@@ -72,6 +75,24 @@ VERSION=$(live_git show "$NEW:package.json" 2>/dev/null | python3 -c 'import jso
 live_git diff --quiet "$HEAD_NOW" "$NEW" -- bun.lock || [ "${IAMCEO_DEPS_READY:-}" = "$NEW7" ] || stop "설치할 패키지가 바뀌었습니다(bun.lock). 이 도구는 패키지를 설치하지 않습니다. 라이브 폴더의 node_modules 를 새 bun.lock 에 맞춘 뒤 IAMCEO_DEPS_READY=$NEW7 을 붙여 다시 부르세요"
 printf '라이브 %s, 데이터 %s, 포트 %s\n%s → %s (커밋 %s개)\n' "$LIVE" "$DATA" "$PORT" "$(printf '%.7s' "$HEAD_NOW")" "$NEW7" "$(live_git rev-list --count "$HEAD_NOW..$NEW")"
 
+# 0.4.0: DB 의 표를 만드는 코드가 바뀌었는가. 바뀌었으면 백업 사본으로 먼저 올려 본다.
+SCHEMA=0
+live_git diff --quiet "$HEAD_NOW" "$NEW" -- server/db.ts 'server/db-*.ts' || SCHEMA=1
+# 지금 판은 33 까지만 열고 올릴 판은 34 를 쓴다. 되돌릴 때 사본으로 돌아가지 않고 판 번호만 내린다.
+STEP_DOWN=0
+if live_git cat-file -e "$NEW:server/db-v34.ts" 2>/dev/null && ! live_git cat-file -e "$HEAD_NOW:server/db-v34.ts" 2>/dev/null; then STEP_DOWN=1; fi
+if [ "$SCHEMA" = 1 ]; then
+  # 백업, 예행 사본, 예행이 이주 앞에 뜨는 사본이 한때 함께 있다. WAL 몫까지 네 배를 본다.
+  python3 - "$DBF" <<'PY' || stop "저장 공간을 비운 뒤 다시 부르세요"
+import os, shutil, sys
+size = sum(os.path.getsize(p) for p in (sys.argv[1], sys.argv[1] + "-wal") if os.path.exists(p))
+free = shutil.disk_usage(os.path.dirname(sys.argv[1])).free
+print("DB %.1fGB, 남은 공간 %.1fGB" % (size / 1e9, free / 1e9))
+if free < size * 4:
+    print("남은 공간이 DB 의 네 배보다 적습니다", file=sys.stderr); sys.exit(1)
+PY
+fi
+
 members() { sqlite3 "file:$DBF?mode=ro" "select status,count(*) from members group by 1" | tr '\n' ' '; echo; }
 # 실행 엔진(팀원의 터미널을 쥔 프로세스)은 서버를 다시 시작해도 그대로여야 한다. 이 데이터 폴더의 소켓을 쥔 것만 본다(시험 엔진이 함께 떠 있을 수 있다).
 engines() { for p in $(lsof -t "$DATA"/run/core*.sock 2>/dev/null | sort -un); do ps -o pid=,lstart= -p "$p"; done; }
@@ -87,6 +108,22 @@ if [ "$DRY" = 0 ]; then
   mkdir -m 700 -p "$BK" && sqlite3 "file:$DBF?mode=ro" ".backup '$BK/iamceo.db'" && cp -p "$PLIST" "$BK/" && printf '%s\n' "$HEAD_NOW" > "$BK/old-rev.txt" || stop "백업 실패"
   [ "$(sqlite3 "$BK/iamceo.db" 'pragma quick_check')" = ok ] || stop "백업 검사 실패"
   rm -f "$BK/iamceo.db-shm" "$BK/iamceo.db-wal"
+fi
+
+if [ "$SCHEMA" = 1 ]; then
+  LIMIT=${IAMCEO_DEPLOY_REHEARSE_MAX:-60}
+  show "예행: 올릴 코드로 백업 사본을 이주하고 띄워 본다(${LIMIT}초를 넘으면 멈춤)"
+  if [ "$DRY" = 0 ]; then
+    STAGE=$(mktemp -d "${TMPDIR:-/tmp}/iamceo-deploy.XXXXXX") || stop "예행 폴더를 만들지 못했습니다"
+    live_git archive "$NEW" | tar -x -C "$STAGE" && ln -s "$LIVE/node_modules" "$STAGE/node_modules" || { rm -rf "$STAGE"; stop "올릴 코드를 풀지 못했습니다"; }
+    TOOK=$(cd "$STAGE" && nice "$RUNNER" "$STAGE/bin/iamceo.ts" db rehearse "$BK/iamceo.db" 2>&1)
+    MS=$(printf '%s\n' "$TOOK" | sed -n 's/^startup_ms=\([0-9][0-9]*\)$/\1/p' | tail -1)
+    rm -rf "$STAGE"
+    rm -f "$BK/iamceo.db-shm" "$BK/iamceo.db-wal"
+    [ -n "$MS" ] || { printf '%s\n' "$TOOK" | tail -5; stop "예행이 실패했습니다. 라이브는 그대로입니다"; }
+    echo "예행에서 뜨는 데 $((MS / 1000))초"
+    [ "$MS" -le $((LIMIT * 1000)) ] || stop "예행에서 뜨는 데 $((MS / 1000))초가 걸렸습니다(${LIMIT}초까지). 라이브는 그대로입니다. 대표에게 알리고 시간을 정한 뒤 IAMCEO_DEPLOY_REHEARSE_MAX 와 IAMCEO_DEPLOY_WAIT 를 늘려 다시 부르세요"
+  fi
 fi
 
 show "git -C $LIVE merge --ff-only $NEW7"
@@ -147,6 +184,11 @@ fi
 
 # 0.3.5: 자료 그림을 파일로 옮긴 DB 는 그 방식을 모르는 옛 커밋이 열지 않는다. 옮기는 것은 배포 뒤의 일일 수 있어 늘 적는다.
 show "되돌리기 전에: 자료 그림을 파일로 옮겼거나 새 자료의 그림을 따로 담게 켰으면(iamceo files pictures 로 확인) 지금 판에서 iamceo files pictures put-back 을 먼저 실행합니다. 하지 않으면 0.3.4 이하 서버는 뜨지 않습니다"
-show "되돌리기(필요할 때 직접): git -C $LIVE reset --keep $(printf '%.7s' "$HEAD_NOW") && launchctl kickstart -k $TARGET   (DB 구조가 바뀐 판이면 서비스를 내리고 $BK/iamceo.db 로 복원. 그 뒤의 대화와 결재는 사라집니다)"
+OLD7=$(printf '%.7s' "$HEAD_NOW")
+if [ "$STEP_DOWN" = 1 ]; then
+  show "되돌리기(필요할 때 직접): launchctl bootout $TARGET; IAMCEO_HOME='$DATA' '$RUNNER' '$LIVE/bin/iamceo.ts' db step-down 33 --close-cards && git -C '$LIVE' reset --keep $OLD7; launchctl bootstrap gui/$(id -u) '$PLIST'   (DB 를 사본으로 바꾸지 않고 판 번호만 내려 그 뒤의 대화와 결재가 남습니다. 막히면 까닭을 보이고 지금 판이 그대로 다시 뜹니다. 그때 $BK/iamceo.db 로 복원하는 것은 대표가 정합니다: 그 뒤의 대화가 사라집니다)"
+else
+  show "되돌리기(필요할 때 직접): git -C $LIVE reset --keep $OLD7 && launchctl kickstart -k $TARGET   (DB 구조가 바뀐 판이면 서비스를 내리고 $BK/iamceo.db 로 복원. 그 뒤의 대화와 결재는 사라집니다)"
+fi
 show "되돌린 뒤: 비서 모드 PM 은 새 판의 도구를 쥐고 있어 도구 호출이 거절될 수 있습니다. 쉬는 때 한 번 재웠다 깨우세요"
 [ "$FAILED" = 0 ] || stop "올렸지만 확인이 끝나지 않았습니다. 위 내용을 보고 되돌릴지 정하세요"

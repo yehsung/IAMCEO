@@ -49,6 +49,10 @@ import worktreeWorker from "./roles/parts/worktree-worker.md" with { type: "text
 // 0.3.5 자동 검사 전용 조각. 템플릿에는 넣지 않고, 비서 모드이고 항목 검사가 off 가 아닌 프로젝트의 팀장·PM 에게만 renderRole 이 붙인다.
 import checksPm from "./roles/parts/checks-pm.md" with { type: "text" };
 import checksWorker from "./roles/parts/checks-worker.md" with { type: "text" };
+import flowGithub from "./roles/parts/github.md" with { type: "text" };
+import flowInterject from "./roles/parts/interject.md" with { type: "text" };
+import flowPrograms from "./roles/parts/programs.md" with { type: "text" };
+import flowProvisional from "./roles/parts/provisional.md" with { type: "text" };
 
 export interface RoleVars {
   PROJECT: string;
@@ -76,6 +80,8 @@ export interface RoleVars {
   SECRETARY_MODE?: boolean;
   /** 0.3.5: 자동 검사(items)가 켜졌거나 지켜보기인 프로젝트의 팀장·PM 이면 true. 맡은 항목에 답하는 법(팀장)·항목으로 나누는 법(PM)을 붙인다. 없거나 false 면 그대로. */
   CHECKS?: boolean;
+  /** 0.4.0: 이 프로젝트에서 듣는 새 기능(project-flow.ts flowRoles). 켜진 것의 조각(FLOW_PARTS)만 붙는다. 없으면 지침은 글자 하나 바뀌지 않는다. */
+  FLOW?: Partial<Record<FlowPart, boolean>>;
   /**
    * 0.3.0 팀장별 작업본(R0, ② 가 채운다). own = 작업본 기록이 있는 팀장(R1 parts/worktree-worker.md), shared = 켜진 프로젝트의 공용 worker(R2).
    * desiredConfig 의 worktreeRole 과 같은 조건으로 정한다. 비서·본사 AI·끈 프로젝트의 공용 세션·총괄은 없다(지침은 지금 글자 그대로).
@@ -268,6 +274,22 @@ export function worktreeRulesText(kind: RoleKey, vars: Pick<RoleVars, "WORKTREE"
     return kind === "pm" || vars.WORKTREE_LEAD.pm ? `${lead}\n${ROLE_PARTS["worktree-lead-pm"]!.trimEnd()}` : lead;
   }
   return "";
+}
+
+/**
+ * 0.4.0 새 기능의 조각과 받는 역할. 기능 갈래는 자기 md 에 글을 쓰기만 하면 된다: 비어 있는 조각은 붙이지 않는다.
+ * 비서 지침은 늘리지 않는다. 어느 템플릿에도 넣지 않으므로 기본 규칙의 지문(roleBaseHash)은 그대로다.
+ */
+export type FlowPart = "interject" | "provisional" | "programs" | "github";
+const FLOW_PARTS: Readonly<Record<FlowPart, { text: string; kinds: readonly RoleKey[] }>> = {
+  interject: { text: flowInterject, kinds: ["conductor", "pm"] },
+  provisional: { text: flowProvisional, kinds: ["conductor", "pm", "worker"] },
+  programs: { text: flowPrograms, kinds: ["worker"] },
+  github: { text: flowGithub, kinds: ["conductor", "pm"] },
+};
+/** 켜진 기능의 조각 글(적힌 순서). */
+export function flowPartsText(kind: RoleKey, flow: RoleVars["FLOW"], parts = FLOW_PARTS): string {
+  return (Object.keys(parts) as FlowPart[]).filter((key) => flow?.[key] && parts[key].kinds.includes(kind)).map((key) => parts[key].text.trim()).filter(Boolean).join("\n\n");
 }
 
 const INCLUDE_LINE = /^\{\{>\s*([a-z0-9-]+)\s*\}\}[ \t]*$/gm;
@@ -544,6 +566,9 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   if (worktree) rendered = `${rendered.trimEnd()}\n\n${worktree}\n`;
   // 0.3.5: 자동 검사 조각. 작업본 조각 뒤, 보고 언어 줄 앞.
   if (vars.CHECKS && (kind === "worker" || kind === "pm")) rendered = `${rendered.trimEnd()}\n\n${ROLE_PARTS[kind === "pm" ? "checks-pm" : "checks-worker"]!.trimEnd()}\n`;
+  // 0.4.0: 켜진 새 기능의 조각. 자동 검사 조각 뒤, 보고 언어 줄 앞.
+  const flow = flowPartsText(kind, vars.FLOW);
+  if (flow) rendered = `${rendered.trimEnd()}\n\n${flow}\n`;
   if (vars.REPORT_LANGUAGE === "en") rendered = `${rendered.trimEnd()}\n\n${ENGLISH_REPORT_RULE}\n`;
   if (FRONT_DECISIONS.has(kind)) {
     // 0.3.0(S9): 비서·PM 은 대표 결정 기록을 지침 맨 앞 절로 받는다(상시 규칙 절은 따로 붙이지 않는다). 자리표시를 다시 치환하지 않는다.

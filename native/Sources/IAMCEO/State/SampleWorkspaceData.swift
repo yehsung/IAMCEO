@@ -22,7 +22,17 @@ enum SampleWorkspaceData {
    "glance": true,
    "glancePush": false,
    "requestItems": true,
-   "syncParts": true
+   "syncParts": true,
+   "interject": false,
+   "provisionalDecisions": false,
+   "buildQueue": false,
+   "changes": false,
+   "mergeCards": false,
+   "checkpoints": false,
+   "github": false,
+   "programs": false,
+   "preview": false,
+   "leftovers": false
   }
  },
  "models": {
@@ -4189,7 +4199,17 @@ enum SampleWorkspaceData {
    "glance": true,
    "glancePush": false,
    "requestItems": true,
-   "syncParts": true
+   "syncParts": true,
+   "interject": false,
+   "provisionalDecisions": false,
+   "buildQueue": false,
+   "changes": false,
+   "mergeCards": false,
+   "checkpoints": false,
+   "github": false,
+   "programs": false,
+   "preview": false,
+   "leftovers": false
   }
  },
  "models": {

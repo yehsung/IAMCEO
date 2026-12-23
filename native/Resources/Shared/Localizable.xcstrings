@@ -38900,6 +38900,23 @@
         }
       }
     },
+    "server.text.card.server_changed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It wasn't carried out because things changed after this card was made. Please check it again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드를 올린 뒤 내용이 바뀌어 실행하지 않았습니다. 다시 확인해 주세요"
+          }
+        }
+      }
+    },
     "server.text.card.reopen_by_owner" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

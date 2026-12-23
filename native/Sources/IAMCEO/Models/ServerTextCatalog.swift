@@ -309,6 +309,7 @@ enum ServerTextCatalog {
         case "card.reopen_undelivered": return String(localized: "server.text.card.reopen_undelivered", defaultValue: "전달하지 못했습니다. 다시 결정해 주세요")
         case "card.reopen_not_connected": return String(localized: "server.text.card.reopen_not_connected", defaultValue: "연결 전이라 전달되지 않았습니다. 다시 결정해 주세요")
         case "card.reopen_stopped": return String(localized: "server.text.card.reopen_stopped", defaultValue: "전달이 중단된 응답입니다. {name:이} 받지 못했을 수 있으니 다시 결정해 주세요")
+        case "card.server_changed": return String(localized: "server.text.card.server_changed", defaultValue: "카드를 올린 뒤 내용이 바뀌어 실행하지 않았습니다. 다시 확인해 주세요")
         case "card.reopen_by_owner": return String(localized: "server.text.card.reopen_by_owner", defaultValue: "{who:이} 닫았던 결재를 대표가 다시 열었습니다")
         case "card.reopen_by_owner_reason": return String(localized: "server.text.card.reopen_by_owner_reason", defaultValue: "{who:이} 닫았던 결재를 대표가 다시 열었습니다(닫은 이유: {reason})")
         case "card.replaced": return String(localized: "server.text.card.replaced", defaultValue: "새 카드로 대체했습니다")

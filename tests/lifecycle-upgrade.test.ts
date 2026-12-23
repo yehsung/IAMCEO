@@ -382,6 +382,123 @@ describe("설치판 업그레이드", () => {
   });
 });
 
+// 0.4.0: 33 을 쓰던 판(0.3.5)으로 되돌릴 때는 DB 를 사본으로 바꾸지 않고 판 번호만 내린다(server/lifecycle/step-down.ts).
+describe("34 → 33 되돌리기", () => {
+  const sql = <T>(home: string, run: (db: Database) => T): T => { const db = new Database(join(home, "iamceo.db")); try { return run(db); } finally { db.close(); } };
+  async function stepped(options: { ready?: boolean; from?: string } = {}) {
+    const f = releaseFixture(), path = join(f.home, "iamceo.db"), from = options.from ?? "0.3.5";
+    makeApp(f.app, from);
+    // 새 판이 뜨면 34 로 올리고 그 뒤의 말 하나를 적는다. 옛 판은 33 만 연다.
+    sql(f.home, db => { db.exec("PRAGMA user_version = 33"); });
+    f.onStart(version => {
+      if (version === "0.4.0") sql(f.home, db => db.exec("PRAGMA user_version = 34; INSERT OR REPLACE INTO settings (key, value) VALUES ('after-upgrade', '1')"));
+      else if (schemaOf(path) % 1000 > 33) f.failing.add(version);
+    });
+    f.service.launchctl("bootout"); f.service.launchctl("bootstrap");
+    if (options.ready === false) f.failing.add("0.4.0");
+    const upgraded = await upgrade({ from: f.release("0.4.0") }, f.deps()).then(outcome => outcome.status, error => (error as Error).message);
+    const kept = () => sql(f.home, db => db.query("SELECT value FROM settings WHERE key = 'after-upgrade'").get() !== null);
+    const uploadCard = () => {
+      const project = sql(f.home, db => db.query<{ id: string }, []>("SELECT id FROM projects WHERE is_hq = 0").get()!.id);
+      withStore(path, "createDecision", [{ projectId: project, memberId: null, who: "총괄", title: "GitHub에 올릴까요?", options: [{ k: "yes", label: "올리기" }] }], f.env);
+      sql(f.home, db => db.query("INSERT INTO server_cards SELECT id, project_id, 'push', '{}', 'asked', NULL, NULL, 1, 1 FROM decisions").run());
+    };
+    const card = () => sql(f.home, db => db.query("SELECT d.status, c.state FROM decisions d JOIN server_cards c ON c.decision_id = d.id").get());
+    const program = (state: string) => sql(f.home, db => db.query("INSERT OR REPLACE INTO member_runs (id, project_id, member_name, name, command, cwd, state, pid, proc_started, home, updated_at) SELECT 'run', id, 'x', 'web', 'x', '/x', ?, 4321, 'then', ?, 1 FROM projects WHERE is_hq = 0").run(state, f.home));
+    const dir = () => dirname(listUpgradeRecords(f.home)[0]!.plist);
+    return { ...f, path, upgraded, kept, uploadCard, card, program, dir };
+  }
+
+  test("--yes 없이 판 번호만 내리고 업그레이드 뒤의 기록을 그대로 둔다. 열린 올리기 카드는 닫는다", async () => {
+    const f = await stepped();
+    expect(f.upgraded).toBe("upgraded");
+    f.uploadCard();
+    expect(await rollback({ dryRun: true }, f.deps())).toMatchObject({ status: "dry_run", databaseRestored: false, steppedDown: true });
+    expect(schemaOf(f.path)).toBe(34);
+    expect(f.card()).toEqual({ status: "open", state: "asked" });
+    expect(await rollback({}, f.deps())).toMatchObject({ status: "rolled_back", to: "0.3.5", databaseRestored: false, steppedDown: true });
+    expect(schemaOf(f.path)).toBe(33);
+    expect(f.kept()).toBe(true);
+    expect(f.card()).toEqual({ status: "closed", state: "closed" });
+    expect(f.service.current).toBe("0.3.5");
+    expect(readdirSync(f.dir()).filter(name => name.startsWith("after-upgrade-"))).toEqual([]);
+    expect(f.logs.join("\n")).toContain("판 번호만 34 → 33");
+  });
+
+  test("막히면 까닭을 보이고 아무것도 바꾸지 않는다. --yes 만으로는 사본으로 가지 않고, --yes --database-copy 면 예전처럼 사본으로 돌아간다", async () => {
+    const f = await stepped();
+    sql(f.home, db => db.exec("INSERT INTO restores SELECT 'rs', id, 'ck', '/x', 't', '[]', 'running', 1, NULL FROM projects WHERE is_hq = 0"));
+    const bootouts = () => f.service.calls.filter(call => call === "bootout").length, before = bootouts();
+    for (const options of [{}, { yes: true }]) await expect(rollback(options, f.deps())).rejects.toThrow("파일을 되돌리는 중인 것이 1건");
+    await expect(rollback({ databaseCopy: true }, f.deps())).rejects.toThrow("--yes");
+    expect(await rollback({ dryRun: true }, f.deps())).toMatchObject({ steppedDown: true });
+    expect(f.logs.join("\n")).toContain("--yes --database-copy");
+    expect(bootouts()).toBe(before);
+    expect(versionAt(f.app)).toBe("0.4.0");
+    expect(schemaOf(f.path)).toBe(34);
+    const done = await rollback({ yes: true, databaseCopy: true }, f.deps());
+    expect(done).toMatchObject({ status: "rolled_back", databaseRestored: true });
+    expect(done.steppedDown).toBeUndefined();
+    expect(schemaOf(f.path)).toBe(33);
+    expect(f.kept()).toBe(false);
+    expect(readdirSync(f.dir()).some(name => name.startsWith("after-upgrade-"))).toBe(true);
+  });
+
+  test("미리 볼 때는 괜찮았는데 서비스를 내린 사이에 막는 것이 생기면, 코드를 바꾸기 전에 멈추고 서비스를 다시 올린다", async () => {
+    const f = await stepped();
+    const launchctl = (...args: string[]) => { if (args[0] === "bootout") f.program("running"); return f.service.launchctl(...args); };
+    await expect(rollback({}, f.deps({ launchctl }))).rejects.toThrow("켜 둔 프로그램이 1개");
+    expect(versionAt(f.app)).toBe("0.4.0");
+    expect(f.service.current).toBe("0.4.0");
+    expect(schemaOf(f.path)).toBe(34);
+    expect(latestRollbackTarget(f.home)?.phase).toBe("done");
+    let alive = true;
+    const processes = { startedAt: () => alive ? "then" : null, signal: () => { alive = false; } };
+    expect(await rollback({ stopPrograms: true }, f.deps({ processes }))).toMatchObject({ status: "rolled_back", steppedDown: true });
+    expect(alive).toBe(false);
+    expect(sql(f.home, db => db.query("SELECT state FROM member_runs").get())).toEqual({ state: "stopped" });
+  });
+
+  test("직전 판이 준비되지 않으면 판 번호와 닫은 카드까지 원래대로 돌린다", async () => {
+    const f = await stepped();
+    f.uploadCard();
+    f.failing.add("0.3.5");
+    await expect(rollback({}, f.deps())).rejects.toThrow("바꾼 것을 모두 원래대로 돌렸습니다");
+    expect(schemaOf(f.path)).toBe(34);
+    expect(f.card()).toEqual({ status: "open", state: "asked" });
+    expect(f.service.current).toBe("0.4.0");
+    f.failing.delete("0.3.5");
+    expect(await rollback({}, f.deps())).toMatchObject({ status: "rolled_back", steppedDown: true });
+  });
+
+  test("새 서버가 준비되지 못한 자동 되돌리기도 먼저 판 번호를 내린다. 막히면 사본으로 돌아간다", async () => {
+    const f = await stepped({ ready: false });
+    expect(f.upgraded).toContain("판 번호만 33 으로 내렸습니다");
+    expect(schemaOf(f.path)).toBe(33);
+    expect(f.kept()).toBe(true);
+    expect(f.service.current).toBe("0.3.5");
+    // 다시 올릴 때 막는 것이 생긴다.
+    f.onStart(version => { if (version === "0.4.0") { sql(f.home, db => db.exec("PRAGMA user_version = 34")); f.program("running"); } });
+    await expect(upgrade({ from: f.release("0.4.0") }, f.deps())).rejects.toThrow("DB 도 업그레이드 전 사본으로 되돌렸습니다");
+    expect(schemaOf(f.path)).toBe(33);
+    expect(f.service.current).toBe("0.3.5");
+  });
+
+  test("업그레이드 뒤에 자료 그림을 옮겼으면 0.3.5 로는 1033 으로 내리고, 그 표시를 모르는 0.3.4 로는 사본으로 간다", async () => {
+    const f = await stepped();
+    sql(f.home, db => db.exec("PRAGMA user_version = 1034"));
+    f.onStart(() => {});
+    expect(await rollback({}, f.deps())).toMatchObject({ steppedDown: true });
+    expect(schemaOf(f.path)).toBe(1033);
+    const old = await stepped({ from: "0.3.4" });
+    sql(old.home, db => db.exec("PRAGMA user_version = 1034"));
+    await expect(rollback({}, old.deps())).rejects.toThrow("--yes");
+    expect(old.logs.join("\n")).toContain("put-back");
+    expect(await rollback({ yes: true }, old.deps())).toMatchObject({ databaseRestored: true });
+    expect(schemaOf(old.path)).toBe(33);
+  });
+});
+
 describe("git 체크아웃 업그레이드", () => {
   function gitFixture() {
     const base = baseFixture();

@@ -55,7 +55,7 @@ struct DraftUploadToken: Sendable {
     let draftGeneration: UUID
 }
 
-struct DraftUploadFailure: Codable, Identifiable {
+struct DraftUploadFailure: Codable, Identifiable, Equatable {
     let id: UUID
     let name: String
     let detail: String
@@ -97,7 +97,8 @@ final class DraftStore {
         editors.values.contains { $0.namespace == sent.namespace && $0.key == sent.key }
     }
     func canRestoreSubmission(_ sent: DraftSnapshot) -> Bool {
-        let record = hosts[sent.namespace]?.records[sent.key]
+        _ = mark(sent.namespace, sent.key).state
+        let record = stored[sent.namespace]?.records[sent.key]
         return (record?.text.isEmpty ?? true) && (record?.attachments.isEmpty ?? true)
             && editors.values.filter { $0.namespace == sent.namespace && $0.key == sent.key }.allSatisfy { $0.canRestore() }
     }
@@ -105,11 +106,14 @@ final class DraftStore {
         hosts[sent.namespace]?.handoffs?[id]?.restoredDraft
     }
     func matches(_ snapshot: DraftSnapshot) -> Bool {
-        guard let record = hosts[snapshot.namespace]?.records[snapshot.key] else { return false }
+        _ = mark(snapshot.namespace, snapshot.key).state
+        guard let record = stored[snapshot.namespace]?.records[snapshot.key] else { return false }
         return record.generation == snapshot.generation && record.revision == snapshot.revision
     }
     func isCurrentGeneration(_ snapshot: DraftSnapshot) -> Bool {
-        snapshot.namespace == namespace && hosts[snapshot.namespace]?.records[snapshot.key]?.generation == snapshot.generation
+        guard snapshot.namespace == namespace else { return false }
+        _ = mark(snapshot.namespace, snapshot.key).state
+        return stored[snapshot.namespace]?.records[snapshot.key]?.generation == snapshot.generation
     }
 
     private struct Record: Codable {
@@ -136,7 +140,63 @@ final class DraftStore {
     private(set) var namespace: String
     private(set) var connectionGeneration = UUID()
     private(set) var persistenceError: String?
-    private var hosts: [String: Host] = [:]
+    /// 초안 전체의 본체. 화면은 아래 칸별 읽기(`text(for:)`·`files(for:)`·`memo(for:)` …)를 거쳐 자기 칸이 바뀔 때만 알림을 받는다.
+    @ObservationIgnored private var stored: [String: Host] = [:]
+    /// 전체를 읽는 길(`texts`·`pendingCount` …)은 무엇이 바뀌든 알림을 받는다.
+    private var anyChange = 0
+    private var hosts: [String: Host] {
+        get { _ = anyChange; return stored }
+        set { let old = stored; stored = newValue; notify(from: old) }
+    }
+
+    /// 한 칸을 읽는 화면에 알리는 번호. 값마다 따로 있어 글을 쳐도 첨부만 보는 화면은 다시 계산되지 않는다.
+    @MainActor @Observable
+    fileprivate final class FieldMark {
+        var text = 0
+        var files = 0
+        var failures = 0
+        /// 번호·세대·비었는지.
+        var state = 0
+    }
+    @MainActor @Observable
+    fileprivate final class MemoMark { var value = 0 }
+    private struct FieldID: Hashable { let namespace: String, key: String }
+    /// 한 번이라도 읽은 칸만 있다. 읽지 않은 칸은 알릴 화면도 없다.
+    @ObservationIgnored private var fieldMarks: [FieldID: FieldMark] = [:]
+    @ObservationIgnored private var memoMarks: [FieldID: MemoMark] = [:]
+
+    private func mark(_ namespace: String, _ key: String) -> FieldMark {
+        let id = FieldID(namespace: namespace, key: key)
+        if let mark = fieldMarks[id] { return mark }
+        let mark = FieldMark()
+        fieldMarks[id] = mark
+        return mark
+    }
+    private func memoMark(_ namespace: String, _ id: String) -> MemoMark {
+        let id = FieldID(namespace: namespace, key: id)
+        if let mark = memoMarks[id] { return mark }
+        let mark = MemoMark()
+        memoMarks[id] = mark
+        return mark
+    }
+    /// 값이 정말 달라진 칸에만 알린다. 어느 길로 바뀌었든(보내기, 되돌리기, 주소 옮기기) `hosts` 를 거치므로 빠지는 길이 없다.
+    private func notify(from old: [String: Host]) {
+        anyChange += 1
+        for (id, mark) in fieldMarks {
+            let a = old[id.namespace]?.records[id.key], b = stored[id.namespace]?.records[id.key]
+            if a == nil && b == nil { continue }
+            // String 의 == 는 NFC 와 NFD 를 같다고 본다. 입력칸은 글자 그대로를 맞춰야 하므로 바이트로 견준다.
+            if !(a?.text ?? "").utf8.elementsEqual((b?.text ?? "").utf8) { mark.text += 1 }
+            if (a?.attachments ?? []) != (b?.attachments ?? []) { mark.files += 1 }
+            if (a?.uploadFailures ?? []) != (b?.uploadFailures ?? []) { mark.failures += 1 }
+            if a?.revision != b?.revision || a?.generation != b?.generation
+                || a?.text.isEmpty != b?.text.isEmpty || a?.attachments.isEmpty != b?.attachments.isEmpty { mark.state += 1 }
+        }
+        for (id, mark) in memoMarks {
+            let a = old[id.namespace]?.memos[id.key], b = stored[id.namespace]?.memos[id.key]
+            if (a == nil) != (b == nil) || !(a ?? "").utf8.elementsEqual((b ?? "").utf8) { mark.value += 1 }
+        }
+    }
     /// 쓰던 글이나 첨부가 있는 칸. 글자마다가 아니라 비었다·찼다가 바뀔 때만 달라져, 대화 목록은 초안 글 대신 이것을 본다.
     private var filled: Set<String> = []
     /// 글자를 칠 때 저장을 이만큼 모은다(0 이면 바로). 보내기·첨부·지우기·주소 바꾸기는 늘 바로 저장한다.
@@ -146,6 +206,8 @@ final class DraftStore {
     @ObservationIgnored private var canPersist = true
     /// 0.2.7: forwardUploads 의 옛 열쇠 → 새 열쇠(이름 공간별). 저장하지 않는다.
     @ObservationIgnored private var uploadForwards: [String: String] = [:]
+    /// 위 열쇠표가 바뀐 횟수. 올리는 중인 첨부를 그리는 화면(`uploadDestination`)이 새 열쇠를 바로 알게 한다.
+    private var forwardRevision = 0
 
     init(persist: Bool = true, namespace: String = "unassigned", storageURL: URL? = nil, defaults: UserDefaults? = nil,
          persistMigration: Bool = true, textSaveDelay: Duration = .zero) {
@@ -228,11 +290,20 @@ final class DraftStore {
     var texts: [String: String] { (hosts[namespace]?.records ?? [:]).mapValues(\.text) }
     var attachments: [String: [Attachment]] { (hosts[namespace]?.records ?? [:]).mapValues(\.attachments) }
     var memos: [String: String] { hosts[namespace]?.memos ?? [:] }
-    func text(for key: String) -> String { hosts[namespace]?.records[key]?.text ?? "" }
-    func files(for key: String) -> [Attachment] { hosts[namespace]?.records[key]?.attachments ?? [] }
+    func text(for key: String) -> String {
+        _ = mark(namespace, key).text
+        return stored[namespace]?.records[key]?.text ?? ""
+    }
+    func files(for key: String) -> [Attachment] {
+        _ = mark(namespace, key).files
+        return stored[namespace]?.records[key]?.attachments ?? []
+    }
     /// 이 칸에 쓰던 글(빈칸만은 뺌)이나 첨부가 있는가.
     func hasContent(for key: String) -> Bool { filled.contains(Self.fieldKey(namespace, key)) }
-    func revision(for key: String) -> Int { hosts[namespace]?.records[key]?.revision ?? 0 }
+    func revision(for key: String) -> Int {
+        _ = mark(namespace, key).state
+        return stored[namespace]?.records[key]?.revision ?? 0
+    }
 
     func setText(_ value: String, for key: String) {
         guard !value.utf8.elementsEqual(text(for: key).utf8) else { return }
@@ -377,10 +448,14 @@ final class DraftStore {
         return DraftUploadToken(namespace: namespace, connectionGeneration: connectionGeneration, key: key, draftGeneration: sent.generation)
     }
     func isCurrentUpload(_ token: DraftUploadToken) -> Bool {
-        token.namespace == namespace && token.connectionGeneration == connectionGeneration
-            && token.draftGeneration == hosts[namespace]?.records[token.key]?.generation
+        guard token.namespace == namespace, token.connectionGeneration == connectionGeneration else { return false }
+        _ = mark(namespace, token.key).state
+        return token.draftGeneration == stored[namespace]?.records[token.key]?.generation
     }
-    func uploadFailures(for key: String) -> [DraftUploadFailure] { hosts[namespace]?.records[key]?.uploadFailures ?? [] }
+    func uploadFailures(for key: String) -> [DraftUploadFailure] {
+        _ = mark(namespace, key).failures
+        return stored[namespace]?.records[key]?.uploadFailures ?? []
+    }
     func failUpload(name: String, token: DraftUploadToken, id: UUID = UUID(), sourceID: String? = nil, detail: String) {
         let key = uploadDestination(token)
         var record = hosts[token.namespace]?.records[key] ?? Record()
@@ -404,6 +479,7 @@ final class DraftStore {
     func forwardUploads(from old: String, to new: String) {
         guard old != new else { return }
         uploadForwards[Self.fieldKey(namespace, old)] = new
+        forwardRevision += 1
         guard let failures = hosts[namespace]?.records[old]?.uploadFailures, !failures.isEmpty else { return }
         var record = hosts[namespace]?.records[new] ?? Record()
         let present = Set((record.uploadFailures ?? []).map(\.id))
@@ -414,6 +490,7 @@ final class DraftStore {
     }
     /// 올린 첨부가 들어갈 열쇠: 대체된 결재 카드의 열쇠면 새 카드 열쇠, 아니면 그 열쇠.
     func uploadDestination(_ token: DraftUploadToken) -> String {
+        _ = forwardRevision
         var key = token.key
         var seen: Set<String> = [key]
         while let next = uploadForwards[Self.fieldKey(token.namespace, key)], seen.insert(next).inserted { key = next }
@@ -442,7 +519,10 @@ final class DraftStore {
         }.count ?? 0)
             + memos.values.filter { !$0.isEmpty }.count
     }
-    func memo(for decisionID: String) -> String? { hosts[namespace]?.memos[decisionID] }
+    func memo(for decisionID: String) -> String? {
+        _ = memoMark(namespace, decisionID).value
+        return stored[namespace]?.memos[decisionID]
+    }
     func setMemo(_ value: String, for decisionID: String) {
         hosts[namespace, default: Host()].memos[decisionID] = value; saveSoon()
     }

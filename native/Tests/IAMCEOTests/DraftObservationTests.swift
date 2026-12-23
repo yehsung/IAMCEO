@@ -219,6 +219,53 @@ import AppKit
         }
     }
 
+    // MARK: 상관없는 칸에는 알리지 않는다
+
+    func testOnlyTheReadersOfTheChangedFieldAreTold() throws {
+        let drafts = DraftStore(persist: false, namespace: "a")
+        drafts.setText("처음", for: chief); drafts.setText("처음", for: lead); drafts.setMemo("메모", for: "d1")
+        let readers: [(name: String, read: () -> Void)] = [
+            ("이 칸 글", { _ = drafts.text(for: self.chief) }), ("이 칸 첨부", { _ = drafts.files(for: self.chief) }),
+            ("이 칸 올리기 실패", { _ = drafts.uploadFailures(for: self.chief) }), ("이 칸 번호", { _ = drafts.revision(for: self.chief) }),
+            ("이 칸 있음", { _ = drafts.hasContent(for: self.chief) }),
+            ("다른 칸 글", { _ = drafts.text(for: self.lead) }), ("다른 칸 첨부", { _ = drafts.files(for: self.lead) }),
+            ("다른 칸 올리기 실패", { _ = drafts.uploadFailures(for: self.lead) }), ("다른 칸 번호", { _ = drafts.revision(for: self.lead) }),
+            ("다른 칸 있음", { _ = drafts.hasContent(for: self.lead) }),
+            ("메모 1", { _ = drafts.memo(for: "d1") }), ("메모 2", { _ = drafts.memo(for: "d2") }),
+            ("남은 초안 수", { _ = drafts.pendingCount }),
+        ]
+        func told(_ change: () throws -> Void) rethrows -> Set<String> {
+            let flags = readers.map { reader -> Flag in
+                let flag = Flag()
+                withObservationTracking(reader.read, onChange: { flag.on = true })
+                return flag
+            }
+            try change()
+            return Set(zip(readers, flags).filter { $0.1.on }.map(\.0.name))
+        }
+        // '쓰던 것이 있는가'는 전부터 어느 칸이든 비었다·찼다가 바뀔 때만 함께 알린다(글자마다가 아니다).
+        let filled: Set = ["이 칸 있음", "다른 칸 있음"]
+        XCTAssertEqual(told { drafts.setText("한 글자 더", for: chief) }, ["이 칸 글", "이 칸 번호", "남은 초안 수"], "글을 친 칸만")
+        XCTAssertEqual(told { drafts.setText("한 글자 더", for: chief) }, [], "같은 글이면 아무에게도")
+        XCTAssertEqual(told { drafts.addFile(file("f"), for: chief) }, ["이 칸 첨부", "이 칸 번호", "남은 초안 수"])
+        let token = drafts.uploadToken(for: chief)
+        XCTAssertEqual(told { drafts.failUpload(name: "사진", token: token, detail: "못 올림") }, ["이 칸 올리기 실패", "남은 초안 수"])
+        XCTAssertEqual(told { drafts.setMemo("고친 메모", for: "d1") }, ["메모 1", "남은 초안 수"])
+        XCTAssertEqual(try told { try drafts.detachSubmission(drafts.snapshot(for: chief), id: "s") },
+                       filled.union(["이 칸 글", "이 칸 첨부", "이 칸 번호", "남은 초안 수"]), "보낸 뒤 비워진 칸만")
+        XCTAssertTrue(told { drafts.selectNamespace("b") }.isSuperset(of: ["이 칸 글", "다른 칸 글", "메모 1", "다른 칸 있음"]), "주소가 바뀌면 모두")
+        XCTAssertEqual(drafts.text(for: chief), "")
+        XCTAssertEqual(told { drafts.setText("새 주소", for: chief) }, filled.union(["이 칸 글", "이 칸 번호", "남은 초안 수"]))
+    }
+
+    /// 대체된 결재 카드에서 넘어온 올리는 중 첨부: 새 카드가 바로 다시 그려진다.
+    func testForwardingAnUploadTellsTheNewCard() {
+        let drafts = DraftStore(persist: false, namespace: "a")
+        let token = drafts.uploadToken(for: "decision:old")
+        XCTAssertTrue(notified({ _ = drafts.uploadDestination(token) }) { drafts.forwardUploads(from: "decision:old", to: "decision:new") })
+        XCTAssertEqual(drafts.uploadDestination(token), "decision:new")
+    }
+
     #if os(macOS)
     /// 실제 입력칸 둘(창 둘)이 같은 칸을 본다. 한쪽에 쓰면 다른 쪽에 보이고, 조합 중인 글자는 끊기지 않으며, 보낸 뒤에는 둘 다 빈다.
     func testTwoWindowsShareOneFieldWhileTypingComposingAndSending() async throws {

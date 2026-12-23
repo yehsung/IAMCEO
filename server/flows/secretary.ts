@@ -17,7 +17,7 @@ import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
-import { checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice } from "./checks.ts";
+import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
 export const DECISION_ANSWER_SOURCE_MS = 12 * 3_600_000;
@@ -274,6 +274,9 @@ export class SecretaryFlows {
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const summary = clipLine(input.summary?.trim() || firstLine(note) || firstLine(sources[0]!.body), REQUEST_SUMMARY_MAX);
     const quote = clipText(sources.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX);
+    // 0.3.5: 한 대표 글을 하던 요청에 덧붙이고(amend) 남은 일을 새 요청으로 넘기면 두 글에 같은 원문이 실린다. PM 이 두 번 맡기지 않게 어디서 다루는지 적는다.
+    const elsewhere = checkModes(this.store, project.id).items === "off" ? [] : [...new Set(sources.map(m => book.requestIdContaining(project.id, m.id)))].flatMap(other => (other && book.request(other)) || []);
+    const shared = elsewhere.filter(r => !CLOSED_STAGES.has(r.stage)).map(r => ({ id: r.id, summary: r.summary }));
     let pm = this.store.getConductor(project.id);
     let booting: Promise<void> | null = null;
     const { id, delivery, replied } = this.store.transaction(() => {
@@ -289,7 +292,7 @@ export class SecretaryFlows {
         text: textRef("chat.request_record", { id, summary: clipLine(summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, sources.flatMap(m => m.attachments));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequest(id, summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) })), note, attachments) });
+        text: formatRequest(id, summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) })), note, attachments, false, false, null, shared) });
       book.insertRequest({ id, projectId: project.id, sourceMessageIds: [key.id, ...sources.filter(m => m.id !== key.id).map(m => m.id)], secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
       // 0.3.5: 근거 대표 글마다 항목을 적는다(자동 검사가 꺼졌으면 아무것도 하지 않는다).
@@ -621,7 +624,7 @@ export class SecretaryFlows {
       const room = counts ? { max: DIGEST_COUNTS_MAX } : {};
       if (request && partial) {
         noteDigest(this.store, project.id, { kind: "owner_notify", wake: true, urgent: true, refType: "message", refId: message.id, requestId: request.id, max: DIGEST_COUNTS_MAX,
-          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} 일부 끝 — ${partialText(this.store, request.id, partial)} — ${PM_LABEL}: ${said} #${message.id}` });
+          text: `요청 #${request.id} ${bracketed(clipLine(request.summary, 80))} 일부 끝 — ${partialText(this.store, request, partial)} — ${PM_LABEL}: ${said} #${message.id}` });
       } else if (request && request.stage !== "dropped" && (input.kind === "완료" || input.kind === "막힘")) {
         book.setStage(request.id, input.kind === "완료" ? "done" : "blocked", clipLine(body ? `${title} — ${body}` : title, REQUEST_SUMMARY_MAX));
         // 0.3.1(R2): 요청판 '결과 보기'가 이 글로 간다.

@@ -2,7 +2,7 @@
 // (.pumasi/checks-035/SPEC-0.3.5.md 4-5 (나)·4-6·4-7·4-8). 틀은 tests/checks-fixture.ts. 대표 글은 지어낸 문장이다.
 import { describe, expect, test } from "bun:test";
 import { assigned, checksOn, itemOf, MOVE, news, ok, ONE, refused, requested, rest, SPEED, TWO, type Checks } from "./checks-fixture.ts";
-import { httpApi, ownerSays, until } from "./secretary-fixture.ts";
+import { httpApi, ownerSays, until, withWorker } from "./secretary-fixture.ts";
 
 const SLOW = 30_000;
 const finish = (t: Checks, requestId: string | undefined, more: Record<string, unknown> = {}) => t.call(t.pm, "owner_notify", { kind: "완료", title: "첫 화면을 고쳤습니다", ...(requestId ? { request_id: requestId } : {}), ...more });
@@ -108,6 +108,56 @@ describe("T10 요청을 끝내는 완료", () => {
   }, SLOW);
 });
 
+describe("무엇이 완료를 막나", () => {
+  test("나누지 않고 여러 팀장에게 맡긴 한 마디는 모두 답하기 전에는 PM 의 완료로 끝나지 않는다", async () => {
+    const t = await checksOn(), other = t.shaped(await withWorker(t, "결제 화면", "pay-screen"));
+    const { request } = await requested(t, ONE), whole = t.book.items(request.id)[0]!;
+    await assigned(t, { text: "웹 쪽 버튼", request_id: request.id, items: [{ item: whole.id }] });
+    await assigned(t, { text: "앱 쪽 버튼", request_id: request.id, items: [{ item: whole.id }] }, other);
+    const answer = (m: typeof other) => t.call(m, "post", { kind: "완료", title: "버튼을 넣었습니다", results: [{ item: whole.id, state: "done", ref: "첫 화면" }] });
+    await ok(answer(t.worker));
+    const text = await refused(finish(t, request.id));
+    expect(text).toContain("1가지 중 답이 없는 것이 1가지입니다");
+    expect(text).toContain(`${whole.id} 통째 "${ONE}" — ${other.name} 답 없음`);
+    expect(t.book.item(whole.id)!.state).toBe("open");
+    await ok(answer(other));
+    await ok(finish(t, request.id));
+    expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("done");
+  }, SLOW);
+
+  test("설명·불평·감탄은 PM 의 도구 답에만 보이고 완료를 막지 않는다. 시킨 말과 물음은 막는다", async () => {
+    const t = await checksOn();
+    // 시킨 말이 하나뿐이면 나누지 않아도 완료가 답이다.
+    const plain = await requested(t, "어제부터 첫 화면이 느립니다. 손님 두 분이 불편하다고 했습니다. 속도를 고쳐 줘");
+    await ok(finish(t, plain.request.id));
+    expect(t.book.items(plain.request.id)[0]).toMatchObject({ state: "done", via: "server" });
+    const mixed = await requested(t, "오 진짜 괜찮은데 첫 화면 속도 조절 좀 해줘. 어제부터 손님들이 많이 불편해합니다. 언제쯤 끝날까요?");
+    const text = await ok(t.call(t.pm, "request_items", { request_id: mixed.request.id, split: [SPEED] }));
+    expect(text).toContain('아직 나누지 않은 말: "어제부터 손님들이 많이 불편해합니다.", "언제쯤 끝날까요?"');
+    const refusal = await refused(finish(t, mixed.request.id, { results: [done(itemOf(t, mixed.request.id, SPEED.text).id)] }));
+    expect(refusal).toContain('- 아직 나누지 않은 말: "언제쯤 끝날까요?"');
+    expect(refusal).not.toContain("불편해합니다");
+  }, SLOW);
+
+  test("말에 딸린 캡처는 따로 세지 않는다. 그림만 보낸 글이나 PM 이 맡긴 그림은 센다", async () => {
+    const t = await checksOn(), source = { projectId: t.project.id, sourceKind: "message" as const };
+    const { request, said } = await requested(t, TWO);
+    t.book.addSource({ ...source, requestId: request.id, sourceId: said.id, body: said.body, attachments: [{ id: "att_1" }] });
+    const shot = t.book.items(request.id).find(i => i.attachmentId)!;
+    await ok(t.call(t.pm, "request_items", { request_id: request.id, split: [SPEED, MOVE] }));
+    expect(t.book.overview(request.id).counts.total).toBe(2);
+    expect(t.book.openItems(t.project.id).map(o => o.item.id)).not.toContain(shot.id);
+    await ok(finish(t, request.id, { results: [SPEED, MOVE].map(x => done(itemOf(t, request.id, x.text).id)) }));
+    expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("done");
+
+    const next = await requested(t, ONE);
+    t.book.addSource({ ...source, requestId: next.request.id, sourceId: next.said.id, body: next.said.body, attachments: [{ id: "att_2" }] });
+    const given = t.book.items(next.request.id).find(i => i.attachmentId)!;
+    await assigned(t, { text: "그림대로 고치기", request_id: next.request.id, items: [{ item: given.id }] });
+    expect(await refused(finish(t, next.request.id))).toContain(`${given.id} 첨부한 그림 1`);
+  }, SLOW);
+});
+
 describe("T11 나가는 길의 남은 수", () => {
   test("알림·막힘 소식에 남은 수가 붙고 막지 않는다. request_id 가 없으면 이 턴에 이어진 요청을 적는다", async () => {
     const t = await checksOn();
@@ -134,8 +184,8 @@ describe("T11 나가는 길의 남은 수", () => {
     await ok(t.call(t.pm, "request_items", { settle: [done(ids[0]!)] }));
     const more = await ownerSays(t, "제목 글자도 조금 키워 줘");
     await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [said.id, more.id] });
-    expect(await tell("속도부터 고쳤습니다")).toEndWith(' · 이 요청 2가지 중 1 끝, 남은 것: 단추 왼쪽으로, "제목 글자도 조금 키워 줘"');
-    expect(JSON.stringify(await row())).toContain('"openItemNames":["단추 왼쪽으로","제목 글자도 조금 키워 줘"]');
+    expect(await tell("속도부터 고쳤습니다")).toEndWith(' · 이 요청 2가지 중 1 끝, 남은 것: 단추 왼쪽으로, 나누지 않은 말 있음: "제목 글자도 조금 키워 줘"');
+    expect(JSON.stringify(await row())).toContain('"openItemNames":["단추 왼쪽으로"]');
     await ok(t.call(t.pm, "request_items", { settle: [done(ids[1]!)] }));
     expect(await tell("단추도 옮겼습니다")).toEndWith(' · 이 요청 나눈 2가지는 끝, 나누지 않은 말 있음: "제목 글자도 조금 키워 줘"');
     expect(JSON.stringify(await row())).not.toContain("itemCounts");

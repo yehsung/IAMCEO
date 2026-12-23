@@ -74,6 +74,9 @@ function folders(path: string): string[] {
   } catch { return []; }
 }
 
+/** 다음 팀장에게 넘기려고 적어 둔 파일(RESUME·HANDOFF)이 바로 안에 있는가. 카드에 표시해 대표가 보고 고르게 한다. */
+function hasHandoff(path: string): boolean { try { return readdirSync(path).some(name => /^(?:RESUME|HANDOFF)(?:[-_. ]|$)/i.test(name)); } catch { return false; } }
+
 export class WorkFolders {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<void> | null = null;
@@ -190,7 +193,8 @@ export class WorkFolders {
 
   private open(project: Project, listed: ListedFolder[], records: Card["records"]): void {
     const { store } = this.options;
-    const lines = (lang: "ko" | "en") => listed.map(item => mustRender(textRef("card.work_folders.line", { name: item.name.replace(/[`\n]/g, " "), size: sizeText(item.bytes), at: { at: new Date(item.newest).toISOString() } }), lang)).join("\n");
+    const handoff = new Set(listed.map(item => item.path).filter(hasHandoff));
+    const lines = (lang: "ko" | "en") => listed.map(item => mustRender(textRef(handoff.has(item.path) ? "card.work_folders.line_handoff" : "card.work_folders.line", { name: item.name.replace(/[`\n]/g, " "), size: sizeText(item.bytes), at: { at: new Date(item.newest).toISOString() } }), lang)).join("\n");
     const folderPart = listed.length ? textRef("card.work_folders.folders", { count: String(listed.length), size: sizeText(sum(listed)), list: langsParam(lines("ko"), lines("en")) }) : null;
     const recordPart = records ? textRef("card.work_folders.records", { count: String(records.files), size: sizeText(records.bytes) }) : null;
     const parts: ServerTextParam = folderPart && recordPart ? textRef("card.work_folders.both", { folders: folderPart, records: recordPart }) : (folderPart ?? recordPart)!;

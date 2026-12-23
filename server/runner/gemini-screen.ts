@@ -28,6 +28,11 @@ export const GEMINI_STATUS_OURS = /^\s*IAMCEO(?: · \S.*)?$/;
  * 그 위에 `↑/↓ Navigate · …` 안내 줄이 붙는다(그래서 그런 화면은 입력칸으로 읽히지 않는다).
  */
 export const GEMINI_STATUS_DEFAULT = /^\s*\? for shortcuts(?:\s.*)?$/;
+/**
+ * 쉬는 화면에 Esc 가 닿으면 입력칸 아래 가로줄과 바닥줄 사이에 끼는 안내(1.6.3 실측). 글을 넣을 때까지 저절로 사라지지 않고, 입력칸은 그대로 쓸 수 있다.
+ * 턴을 끊는 Esc 가 턴이 끝나는 때와 겹치면 남는다. 모르는 줄로 보면 그 뒤의 대표 글이 '쓰던 글 있음'으로 영영 기다린다.
+ */
+export const GEMINI_REWIND_HINT = /^\s{1,4}press esc again to rewind$/;
 /** 입력칸 아래에 올 수 있는 바닥줄 수의 상한. 넘으면 모르는 화면이다. */
 export const GEMINI_STATUS_MAX_LINES = 3;
 /** 입력칸 한 칸의 줄 수 상한(여러 줄 초안). 넘으면 모르는 화면이다. */
@@ -93,7 +98,7 @@ const ruleWidth = (line: string | undefined): number => line !== undefined && GE
 interface ComposerBox { lines: string[]; top: number; bottom: number; width: number }
 
 /**
- * 입력칸의 자리. 화면 맨 아래에서 위로 [바닥줄 1~3줄] → 전체 너비 가로줄 → ([서브에이전트 줄들] → 같은 너비 가로줄) → 입력 줄들 → 같은 너비 가로줄이
+ * 입력칸의 자리. 화면 맨 아래에서 위로 [바닥줄 1~3줄] → (되감기 안내 한 줄) → 전체 너비 가로줄 → ([서브에이전트 줄들] → 같은 너비 가로줄) → 입력 줄들 → 같은 너비 가로줄이
  * 정확히 맞을 때만 돌려준다. 아니면 null.
  * - 바닥줄은 IAMCEO 상태줄이나 agy 기본 상태줄뿐이어야 한다. 다른 줄(안내 줄 `↑/↓ Navigate …`, 메뉴, 빈 줄)이 하나라도 섞이면 null.
  * - '전체 너비'는 바닥줄 바로 위 가로줄의 칸 수로 정한다. 입력칸 위 가로줄은 그 위로 처음 만나는 같은 칸 수의 가로줄이다: 지난 입력 상자의
@@ -106,6 +111,7 @@ function composerBox(screen: string): ComposerBox | null {
   let status = 0;
   while (at >= 0 && (GEMINI_STATUS_OURS.test(lines[at]!) || GEMINI_STATUS_DEFAULT.test(lines[at]!))) { status++; at--; }
   if (status < 1 || status > GEMINI_STATUS_MAX_LINES) return null;
+  if (at >= 0 && GEMINI_REWIND_HINT.test(lines[at]!)) at--;
   const width = ruleWidth(lines[at]);
   if (!width || at < 2) return null;
   let bottom = at;

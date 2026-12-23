@@ -1,0 +1,18 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini Carbon (Medium)
+    ▀▀▀▀▀▀▀▀      /private/tmp/iamceo-cli-fixture/work
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+⚠ Warning
+  ⎿  --effort is not supported for model "gemini-3.8-flash". Using "Gemini Carbon (Medium)" instead.
+
+
+ ┃ Introducing Gemini Helium
+ ┃ The next evolution of Gemini models for efficient, fast tasks.
+ ┃ esc to dismiss
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+IAMCEO · Gemini Carbon (Medium) · ctx 0%

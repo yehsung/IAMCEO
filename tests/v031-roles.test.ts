@@ -6,7 +6,8 @@
 //   모드를 끈 프로젝트의 conductor/worker/root 지침은 글자 그대로다(기준본 대조는 tests/w3-m-roles.test.ts).
 // - 결정 기록 줄: 대표가 앱에서 직접 쓴 기록은 '대표가 앱에서 직접 씀'(plan-decision-record 1-2). josa 'PM' 은 받침 있음(정확히 'PM'일 때만).
 import { describe, expect, test } from "bun:test";
-import { SECRETARY_TOOLS, type MemberKind } from "../shared/types.ts";
+import { SECRETARY_TOOLS, type Member, type MemberKind } from "../shared/types.ts";
+import { listAgentTools } from "../server/agent-tools.ts";
 import { CLEANUP_PREFIX, DIGEST_TAIL, formatDigest } from "../server/delivery-text.ts";
 import {
   APPROVAL_ID_LINE, builtInRole, josa, OWNER_RULES_HEADING, ownerDecisionsLines, ownerRulesLines, renderRole, ROLE_PARTS, secretaryModeWorkerText, withoutApprovalIdLine,
@@ -188,6 +189,11 @@ describe("C7 비서 지침", () => {
     expect(String(card.args.title)).not.toMatch(/1안|2안/);
     expect(examples.some((e) => e.tool === "post" && Array.isArray(e.args.choices))).toBe(true);
     expect(examples.some((e) => e.tool === "rule" && e.args.kind === "decision" && typeof e.args.request_id === "string")).toBe(true);
+    // 0.3.5: 항목별 답의 모양을 보인다(비서가 {"1":"…"}·[{index}] 로 두 번 틀려 답이 늦었다). 예는 실제 도구가 받는 모양이다.
+    const answer = listAgentTools({ kind: "secretary", origin: "runner", projectId: "p_x" } as Member).find((x) => x.name === "decision_answer")!.inputSchema.properties as Record<string, any>;
+    const items = examples.filter((e) => e.tool === "decision_answer").flatMap((e) => (e.args.items as Record<string, unknown>[] | undefined) ?? []);
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) { for (const key of Object.keys(item)) expect(Object.keys(answer.items.items.properties)).toContain(key); expect(Object.keys(item)).toEqual(expect.arrayContaining(answer.items.items.required)); }
     // 예의 빠른 답 단추는 20자 안, 2~3개.
     for (const e of examples.filter((x) => Array.isArray(x.args.choices))) {
       const choices = e.args.choices as string[];

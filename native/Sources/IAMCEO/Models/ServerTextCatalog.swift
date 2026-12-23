@@ -204,6 +204,7 @@ enum ServerTextCatalog {
         case "card.work_folders.both": return String(localized: "server.text.card.work_folders.both", defaultValue: "{folders}\n\n{records}")
         case "card.work_folders.folders": return String(localized: "server.text.card.work_folders.folders", defaultValue: "**작업 폴더 {count}개, 약 {size}**\n팀장이 테스트하고 빌드하면서 만든 폴더입니다. 모두 14일 넘게 바뀌지 않았습니다. 앱 보관본(xcarchive·ipa·dSYM)이나 커밋·푸시하지 않은 작업이 있는 폴더는 뺐습니다.\n{list}")
         case "card.work_folders.line": return String(localized: "server.text.card.work_folders.line", defaultValue: "- {name} · {size} · 마지막 변경 {at}")
+        case "card.work_folders.line_handoff": return String(localized: "server.text.card.work_folders.line_handoff", defaultValue: "- {name} · {size} · 마지막 변경 {at} · 인계 파일 있음")
         case "card.work_folders.records": return String(localized: "server.text.card.work_folders.records", defaultValue: "**서브에이전트 기록 {count}개, 약 {size}**\n서브에이전트가 일한 과정을 적은 파일로, 30일 넘게 바뀌지 않은 것만 골랐습니다. 팀장과 나눈 대화와 결과물은 그대로 남습니다. 옮기면 중단된 워크플로를 이어서 실행할 수 없습니다.")
         case "card.work_folders.option_all": return String(localized: "server.text.card.work_folders.option_all", defaultValue: "모두 휴지통으로")
         case "card.work_folders.option_all_desc": return String(localized: "server.text.card.work_folders.option_all_desc", defaultValue: "작업 폴더와 서브에이전트 기록을 모두 옮깁니다")

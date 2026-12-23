@@ -348,7 +348,12 @@ export class ChecksBook {
     return this.rows(`SELECT i.* FROM request_items i LEFT JOIN owner_requests r ON r.id = i.request_id
       WHERE i.project_id = ? AND i.state = 'open' AND (r.id IS NULL OR r.stage NOT IN ('done','dropped')) AND (i.wait_until IS NULL OR i.wait_until < ?)
       ORDER BY i.created_at, i.n, i.rowid`, projectId, today).map(toItem)
-      .map(item => ({ item, waiting: currentLinks(this.links(item.id)).filter(l => !l.state) }));
+      .filter(item => !this.attachedTo(item)).map(item => ({ item, waiting: this.waiting(item.id) }));
+  }
+
+  /** 이 항목을 맡고 아직 답하지 않은 직원(닫힌 직원은 뺀다). */
+  waiting(itemId: string): ItemLink[] {
+    return currentLinks(this.links(itemId)).filter(l => !l.state);
   }
 
   /** 항목을 맡은 직원과 답(맡긴 차례). */
@@ -385,8 +390,16 @@ export class ChecksBook {
     return item.text ?? clipLine(this.quoteOf(item) ?? "", 40);
   }
 
+  /**
+   * 글에 딸린 첨부인가: 같은 대표 글에 시킨 말이 있고 PM 이 따로 맡기거나 답하지 않은 그림·파일. 말의 증거로 붙인 화면이 대부분이라 따로 세지 않고 완료도 막지 않는다.
+   * 그림만 보낸 글이거나 PM 이 그 그림을 항목으로 맡겼으면 따로 센다.
+   */
+  attachedTo(item: CheckItem): boolean {
+    return !!item.attachmentId && item.state === "open" && !this.links(item.id).length && this.itemsOfSource(item.sourceKind, item.sourceId).some(i => i.range && i.state !== "not_ask");
+  }
+
   private visible(requestId: string): CheckItem[] {
-    return this.items(requestId).filter(i => i.state !== "not_ask" && (!i.whole || i.state === "not_done"));
+    return this.items(requestId).filter(i => i.state !== "not_ask" && (!i.whole || i.state === "not_done") && !this.attachedTo(i));
   }
 
   /** 요청의 항목 수. 시킨 말이 아닌 것은 빼고, 아직 나누지 않은 통째 항목은 세지 않는다(못 했다고 한 것은 센다). */
@@ -498,7 +511,8 @@ export class ChecksBook {
 
   /**
    * 대표 말의 한 자리에 이름을 붙여 항목으로 나눈다. 그 말의 통째 항목은 replaced 가 된다(자리가 똑같으면 통째 항목에 이름만 붙인다: 맡은 이와 답이 남는다).
-   * 같은 자리에 이미 항목이 있으면 그 항목이다(이름은 이번 것으로 바꾸고, 시킨 말이 아니라고 적었던 자리면 다시 연다).
+   * 같은 자리에 이미 항목이 있으면 그 항목이다(시킨 말이 아니라고 적었던 자리면 다시 연다). 이름은 이번 것으로 바꾸되, 이름 붙여 맡은 이가 이미 있으면 그대로 둔다:
+   * 같은 말을 여러 직원에게 다른 이름으로 나눠 맡겨도 앞서 맡은 이의 답이 남의 이름으로 적히지 않게.
    * 통째 항목에 직원이 '못 함'이라 답했으면 나눈 항목도 그 답을 잇는다(나누기로 '못 함'을 지우지 못한다). 돌려보낸 횟수도 잇는다.
    * 자리가 원문 밖이거나 비었거나 원문이 없으면 null.
    */
@@ -509,7 +523,7 @@ export class ChecksBook {
       if (!spot) return null;
       const before = this.item(spot.id)!;
       if (!spot.created) {
-        this.run("UPDATE request_items SET text = ?, updated_at = ? WHERE id = ?", input.text, at, spot.id);
+        if (before.whole || before.state === "not_ask" || !this.links(spot.id).length) this.run("UPDATE request_items SET text = ?, updated_at = ? WHERE id = ?", input.text, at, spot.id);
         if (before.state === "not_ask") {
           this.write(spot.id, { state: "open", note: null, ref: null, by: null }, null, at);
           this.settleLinks(spot.id, "link", at);
@@ -729,6 +743,11 @@ export class ChecksBook {
     if (!this.available()) return null;
     const row = this.row("SELECT * FROM keep_texts WHERE id = ?", id.replace(/^#/, ""));
     return row ? toKeep(row) : null;
+  }
+
+  /** 이 글의 전문을 이미 적었는가(뺀 것도). PM 이 범위를 정하거나 뺀 전문을 서버가 다른 범위로 다시 만들지 않게. */
+  hasFull(kind: ItemSourceKind, id: string, hash: string): boolean {
+    return this.available() && !!this.row("SELECT 1 FROM keep_texts WHERE source_kind = ? AND source_id = ? AND source_hash = ? AND kind = 'full' LIMIT 1", kind, id, hash);
   }
 
   /** 프로젝트에서 지금 지키는 글(만든 차례). */

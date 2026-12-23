@@ -1,0 +1,20 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       Gemini Carbon (Medium)
+    ▀▀▀▀▀▀▀▀      /private/tmp/iamceo-cli-fixture/work
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> IAMCEO execution preference: Do not spawn native subagents yourself. This is only about your own subagents: it does not limit how you hand out work with the
+  IAMCEO team tools, and independent work still goes to team members right away so they run at the same time.
+
+  [대표] "시험입니다. 도구를 쓰지 말고 1부터 30까지 한 줄에 하나씩 세어 주세요."
+  #msg_rlhzoyVIJ6G8
+  #iamceo_7n2yrfmn2EVTQai2wtGeuw
+  #iamceo_b_mSaW3DtrGTXNBToGjnJlaA
+⢿ Generating...
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+IAMCEO · Gemini Carbon (Medium) · ctx 0%

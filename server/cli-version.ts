@@ -20,7 +20,8 @@ export const VERIFIED_CLI_VERSIONS: Record<CliProvider, string[]> = {
   // Antigravity CLI(`agy`). 1.5.14 에서 명령줄·훅·상태줄·MCP 를 실측했고, 대표의 첫 설정 뒤 대화형 화면(입력칸·승인 창·폴더 신뢰 창·진행 줄)·상태줄 입력·
   // 훅 입력·OSC 7501 견본을 tests/fixtures/cli/gemini/1.5.14 에 두었다(견본 시험 tests/cli-fixtures.test.ts).
   // 1.5.16(0.2.11 출시 전 실측): 격리 서버로 같은 화면·상태줄·훅·압축 기록을 다시 받았고 0.2.10 판독 그대로 맞았다(진행 줄에 지난 시간이 붙는 것만 다르다).
-  gemini: ["1.5.14", "1.5.16"],
+  // 1.6.3(0.3.5 출시 전 실측): 화면만 다시 받았다. 쉬는 화면에 Esc 가 닿으면 남는 'press esc again to rewind' 줄 때문에 판독을 고쳤다. 승인 창·서브에이전트·훅은 1.5.16 견본이 마지막이다.
+  gemini: ["1.5.14", "1.5.16", "1.6.3"],
 };
 
 /** 버전을 읽는 CLI 전부(shared 의 CLI_PROVIDERS 와 같다). gemini 줄은 agy 가 없으면 installed=false 로 실린다. */

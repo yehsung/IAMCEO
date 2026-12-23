@@ -14,6 +14,7 @@ import type { AssignResult, Orchestrator, UrgentWaitReason } from "./orchestrato
 import { sinceText } from "./delivery-text.ts";
 import { josa } from "./roles.ts";
 import { withRo } from "./api-outage.ts";
+import { checksBook } from "./checks/book.ts";
 import { ApiError, type FileChainResult, type Store } from "./store.ts";
 import { foldTitleLines, oneLineProblem } from "./text.ts";
 import { canonicalPath as realOrSelf, isInside, isSecretPath, rejectHardLink, SECRET_DIRS } from "./secret-paths.ts";
@@ -1015,7 +1016,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       settle: z.array(RESULT).max(60).optional().describe("직접 확인한 항목의 답"),
       not_ask: z.array(z.strictObject({ quote: z.string(), note: oneLine(120) })).max(60).optional().describe("시킨 말이 아닌 부분. 여러 개를 한 번에"),
       wait: z.array(z.strictObject({ item: ITEM_ID, for: oneLine(120), until: z.iso.date().optional() })).max(60).optional(),
-      keep: z.array(z.strictObject({ message_id: text })).max(10).optional().describe("대표가 '이 글 그대로'라고 준 글"),
+      keep: z.array(z.strictObject({ message_id: text, from: text.optional().describe("본문의 첫 문장"), to: text.optional().describe("본문의 끝 문장") })).max(10).optional().describe("대표가 '이 글 그대로'라고 준 글. 앞뒤에 대표가 한 말이 섞였으면 from·to 로 본문만"),
       unkeep: z.array(z.strictObject({ keep: text, reason: oneLine(120), quote: z.string() })).max(10).optional().describe("지킬 글에서 빼기. 대표가 그렇게 말한 원문이 필요하다"),
     }),
     (orch, member, a: RequestItemsArgs) => reply(manageItems(orch.store, member, a)),
@@ -1251,6 +1252,18 @@ function withoutCheckArgs(member: Member, name: ToolName, args: Record<string, u
 }
 
 /**
+ * 옛 도구를 든 팀장(배포 전에 뜬 세션)도 지시 글에서 '[맡은 항목] results 에 답한다'를 읽고, 자기 도구에 없는 칸을 지어 넣는다(대개 JSON 글자로).
+ * 그 때문에 보고를 거절하지 않는다: 읽을 수 있으면 읽고, 모양이 틀리면 그 칸만 버리고 보고를 받는다.
+ */
+function lenientCheckArgs(store: Store, member: Member, name: ToolName, schema: z.ZodType, args: Record<string, unknown>): Record<string, unknown> {
+  const extra = member.kind === "worker" && name === "post" ? CHECK_ARGS.post!.filter((key) => key in args) : [];
+  if (!extra.length || checksBook(store).hasCheckTools(member.id)) return args;
+  const read = (value: unknown): unknown => { try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return value; } };
+  const kept = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, extra.includes(key) ? read(value) : value]));
+  return schema.safeParse(kept).success ? kept : withoutCheckArgs(member, name, args);
+}
+
+/**
  * 이 직원이 쓸 수 있는 도구. 0.3.0(S8): 비서는 SECRETARY_TOOLS 만(WORKER_TOOLS 를 받지 않는다), 비서 모드의 PM(pm)은 CONDUCTOR_TOOLS 에서 rule 을 빼고
  * owner_notify 를(자동 검사가 off 가 아니면 request_items 도) 더한다. 그 밖(모드를 끈 프로젝트의 총괄 등)은 지금 그대로다. 권한 경계는 handleAgentTool 이 이 목록으로 지킨다.
  */
@@ -1292,7 +1305,7 @@ export async function handleAgentTool(orch: Orchestrator, member: Member, name: 
   const flags = flagsOf(orch, member);
   if (!(namesFor(member, flags) as readonly string[]).includes(name)) return { text: `쓸 수 없는 도구입니다: ${name}`, isError: true };
   const tool = toolFor(member, flags, name as ToolName);
-  const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? args : withoutCheckArgs(member, name as ToolName, args));
+  const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? lenientCheckArgs(orch.store, member, name as ToolName, tool.schema as z.ZodType, args) : withoutCheckArgs(member, name as ToolName, args));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "인자"}: ${i.message}`).join("; ");
     return { text: `인자가 잘못되었습니다. ${issues}`, isError: true };

@@ -208,6 +208,21 @@ export function fullTextProbe(body: string): ((seen: string) => boolean) | null 
     return mine.length > 0 && (mine.length - left.length) / mine.length >= FULL_SHARE;
   };
 }
+/** 뒤에 붙인 글을 두고 하는 말('이 글 그대로', '전문을 다시 넣을게'). '이 글은 …'처럼 글 자체의 첫 문장일 수 있는 말만으로는 아니다. */
+const ABOUT_TEXT = /[그이]대로\s?(?:써|넣|올|해|만들|반영|사용|보내|붙|실)|(?:이|아래|다음|밑에)\s?(?:글|문구|문장|대본|원고|내용)\s?(?:그대로|대로|을|를|으?로)|(?:전문|원문|본문)(?:을|를|이야|으로|[.:,!]|$|\s(?:그대로|다시|보내|보낼|넣|붙))/;
+/** 건네며 시키는 끝말. '확인해 주세요'처럼 손님에게도 하는 말은 넣지 않는다. */
+const HANDING_OVER = /(?:(?:써|넣어|올려|바꿔|붙여|만들어|실어|(?:그대로|이대로|반영|사용|교체|적용|게시|등록)\s?해)\s?(?:줘|주세요|줄래|봐|둬|라)?|(?:할|넣을|줄|보낼|붙일|올릴|드릴)\s?게(?:요)?)[.!~:：…ㅋㅎㅠㅜ)\s]*$/;
+/**
+ * 전문에서 지킬 본문의 자리. 첫 빈 줄 앞의 짧은 덩어리(조각 넷 이하)가 뒤의 글을 건네는 말이면 뺀다: 대표가 AI 에게 한 말까지 결과에 있으라고 하지 않게.
+ * 조금이라도 본문일 수 있으면 글 전체다(PM 이 request_items 의 keep 에 시작·끝 인용으로 고칠 수 있다).
+ */
+export function fullRange(body: string): Range {
+  const all = { start: 0, end: body.length }, gap = /\S[^\S\r\n]*(?:\r?\n[^\S\r\n]*){2,}(?=\S)/.exec(body);
+  if (!gap) return all;
+  const head = body.slice(0, gap.index + 1), start = gap.index + gap[0].length, parts = pieces(head).map(p => head.slice(p.start, p.end));
+  if (parts.length > 4 || letters(head) > 200 || letters(body.slice(start)) < letters(head)) return all;
+  return parts.some(p => ABOUT_TEXT.test(p)) && parts.some(p => HANDING_OVER.test(p)) ? { start, end: body.length } : all;
+}
 /** 새 전문이 앞 전문을 갈음하는가(어느 쪽으로든 40% 넘게 겹침). */
 export function replacesFull(older: string, newer: string): boolean {
   return seenShare(older, [fold(newer).t]) > FULL_SHARE || seenShare(newer, [fold(older).t]) > FULL_SHARE;
@@ -453,7 +468,8 @@ function scraps(raw: string): Scrap[] {
   return out;
 }
 /** '다·요·까·죠'로 끝나는 문장인가. 부호가 없으면 '수요'·'필요' 같은 이름씨는 뺀다. */
-const isStatement = (s: string) => letters(s) >= 12 && (/[다요까죠][.?!。]+["'”’)]*$/.test(s) || (/[다요까죠]$/.test(s) && !/(?:수요|필요|주요|개요|중요|소요|강요)$/.test(s)));
+// 메시지·결재 번호를 댄 줄('대표 답 #d_…')은 근거를 적은 주석이지 결과 글이 아니다.
+const isStatement = (s: string) => letters(s) >= 12 && !/#(?:msg|d)_[A-Za-z0-9]{6}/.test(s) && (/[다요까죠][.?!。]+["'”’)]*$/.test(s) || (/[다요까죠]$/.test(s) && !/(?:수요|필요|주요|개요|중요|소요|강요)$/.test(s)));
 
 /** 전문과 자료를 견준다. 순서가 바뀐 것은 다른 것으로 치지 않는다. */
 export function compareFull(body: string, us: readonly Unit[], doc: Doc, opts: CompareOptions = {}): Compared {

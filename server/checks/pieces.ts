@@ -122,6 +122,8 @@ const bare = (s: string) => s.normalize("NFC").replace(URL_RE, " ").replace(/[�
 
 /** 시키는 말투가 있는가. */
 export const hasAsk = (s: string): boolean => ASK.test(bare(s));
+/** 답을 기다리는 말인가: 시키는 말투이거나 물음이다. 설명·불평·감탄은 PM 에게 보이기만 하고 완료를 막지 않는다. */
+export const wantsAnswer = (s: string): boolean => hasAsk(s) || /[?？][\s)\]"'”’~ㅋㅎㅠㅜ]*$/.test(bare(s));
 /** 뜻 없는 조각(링크·웃음·번호·짧은 감탄)인가. 짧아도 시키는 말투('빼'·'해줘')면 아니다. */
 export function noise(s: string): boolean {
   const t = bare(s);
@@ -159,7 +161,7 @@ export function pieces(body: string): Range[] {
 /** 뜻 있는 조각만. 둘 이상이면 PM 이 나눠야 하는 글이다. */
 export const askPieces = (body: string): Range[] => pieces(body).filter(p => !noise(body.slice(p.start, p.end)));
 
-/** 항목 자리에 덮이지 않은 말. 한 조각을 일부만 인용했으면 남은 글자가 6개 이상일 때만 드러낸다. */
+/** 항목 자리에 덮이지 않은 말. 한 조각을 일부만 인용했으면 남은 글자가 6개 이상이고 시키는 말투나 물음일 때만 드러낸다(앞머리 감탄사 같은 자투리는 버린다). */
 export function uncovered(body: string, items: readonly Range[]): Range[] {
   const hit = new Uint8Array(body.length);
   for (const r of items) hit.fill(1, Math.max(0, r.start), Math.max(0, r.end));
@@ -172,7 +174,8 @@ export function uncovered(body: string, items: readonly Range[]): Range[] {
       if (open || from < 0) continue;
       const whole = from === p.start && i === p.end;
       const r = whole ? p : tidy(body, from, i);
-      if (whole || letters(bare(body.slice(r.start, r.end))) >= 6) out.push(r);
+      const text = body.slice(r.start, r.end);
+      if (whole || (letters(bare(text)) >= 6 && wantsAnswer(text))) out.push(r);
       from = -1;
     }
   }

@@ -7,9 +7,9 @@ import type { Database } from "bun:sqlite";
 import { basename } from "node:path";
 import type { CheckMode, Decision, FileDoc, Member, OwnerRequest, RequestItemsResult, RequestTextCheck, TextNotComparedReason } from "../../shared/types.ts";
 import { checksBook, countDiffs, textHash, type CheckItem, type CheckPlace, type CheckRunInput, type ItemSourceKind, type KeepText } from "../checks/book.ts";
-import { candidate, checkOwnerWords, chooseFile, compareFull, extractText, findSwaps, fingerprint, fullTextProbe, judgeFull, judgeSwap, mentionedPages, parseSwap, prepare, replacesFull, seenShare, settleSwaps, TextMemory, textKindOf, units,
+import { candidate, checkOwnerWords, chooseFile, compareFull, extractText, findSwaps, fingerprint, fullRange, fullTextProbe, judgeFull, judgeSwap, mentionedPages, parseSwap, prepare, replacesFull, seenShare, settleSwaps, TextMemory, textKindOf, units,
   type Added, type Candidate, type Compared, type Diff, type Doc, type Extracted, type FullVerdict, type OwnerWords, type Said, type Swap, type SwapResult, type Unit } from "../checks/owner-text.ts";
-import { fold, hasAsk, type Range } from "../checks/pieces.ts";
+import { fold, hasAsk, letters, type Range } from "../checks/pieces.ts";
 import { ownerItemAnswers, ownerNote } from "../decision-items.ts";
 import { quotedInline } from "../delivery-text.ts";
 import { clipLine, secretaryBook } from "../secretary-book.ts";
@@ -203,13 +203,13 @@ async function registerKeeps(store: Store, projectId: string, kind: ItemSourceKi
     }
     look.swaps(true);
   }
-  const probe = fullTextProbe(source.body);
+  const probe = book.hasFull(kind, id, textHash(source.body)) ? null : fullTextProbe(source.body);
   if (probe) {
     const prior = store.db.query("SELECT id FROM files WHERE project_id = ? AND created_at < ? AND (kind IS NULL OR kind NOT IN ('image','video','audio','pdf')) ORDER BY created_at DESC, sort_order DESC LIMIT ?").all(projectId, source.at, PRIOR_FILES) as { id: string }[];
     for (const { id: fileId } of prior) {
       const file = store.getFile(fileId), text = file && await extractedOf(store, file);
       if (!text || !probe(fold(text.text).t)) continue;
-      const { keep } = book.addKeep({ ...base, kind: "full", range: { start: 0, end: source.body.length } });
+      const { keep } = book.addKeep({ ...base, kind: "full", range: fullRange(source.body) });
       await supersede(store, keep.id);
       break;
     }
@@ -232,10 +232,29 @@ export async function supersede(store: Store, keepId: string): Promise<void> {
   }
 }
 
-/** 전문의 조각. PM 이 따로 이름 붙인, 시키는 말투의 문장('소리도 켜 줘')은 지킬 글이 아니라 지시다. */
-export function keepUnits(store: Store, keep: Pick<KeepText, "sourceKind" | "sourceId">, body: string): Unit[] {
-  const named = checksBook(store).itemsOfSource(keep.sourceKind, keep.sourceId).filter(i => i.range && !i.whole).map(i => i.range!);
-  return units(body).map(u => u.why === null && named.some(r => overlaps(r, u)) && hasAsk(body.slice(u.start, u.end)) ? { ...u, why: "order" } : u);
+/**
+ * 전문의 조각. PM 이 따로 이름 붙인, 시키는 말투의 문장('소리도 켜 줘')은 지킬 글이 아니라 지시다.
+ * 고객에게 보이는 글에는 '~해 주세요'가 흔하다. 그래서 시킨 말이 아니라고(not_ask) 적은 자리와 본문을 통째로 인용한 항목은 지시로 보지 않고,
+ * '올려 주세요'처럼 높여 시키는 문장은 PM 이 따로 이름 붙였을 때만 지시다. 본문으로 정한 자리(range) 밖의 말은 견주지 않는다.
+ */
+export function keepUnits(store: Store, keep: Pick<KeepText, "sourceKind" | "sourceId" | "kind" | "range">, body: string): Unit[] {
+  const all = units(body), cut = (u: Range) => body.slice(u.start, u.end);
+  const plainly = all.filter(u => u.why === null && !hasAsk(cut(u)));
+  const named = checksBook(store).itemsOfSource(keep.sourceKind, keep.sourceId).filter(i => i.range && !i.whole && i.state !== "not_ask").map(i => i.range!)
+    .filter(r => plainly.filter(u => overlaps(r, u)).length < 3);
+  const marked = new Set(all.filter(u => u.why === "paren" && u.page !== null).map(u => u.page));
+  return all.map((u): Unit => {
+    if (keep.kind === "full" && u.start < keep.range.start) return { ...u, why: "head", soft: false };
+    if (keep.kind === "full" && u.end > keep.range.end) return { ...u, why: hasAsk(cut(u)) ? "order" : "head", soft: false };
+    const picked = named.some(r => overlaps(r, u));
+    if (u.why === "order" && !picked && /주세요[.!~\s]*$/.test(cut(u))) return { ...u, why: null, soft: marked.has(u.page) };
+    return u.why === null && picked && hasAsk(cut(u)) ? { ...u, why: "order" } : u;
+  });
+}
+/** 이 대표 말에 지금 지키는 전문이 있으면 그 본문의 조각(지시·괄호·머리는 뺀다). 나누지 않은 말을 셀 때 본문을 빼는 데 쓴다. */
+export function fullBody(store: Store, projectId: string, kind: ItemSourceKind, id: string, body: string): Unit[] {
+  const full = checksBook(store).keeps(projectId).find(k => k.kind === "full" && k.sourceKind === kind && k.sourceId === id && k.sourceHash === textHash(body));
+  return full ? keepUnits(store, full, body).filter(u => u.why === null || u.why === "before") : [];
 }
 const overlaps = (a: Range, b: Range) => a.start < b.end && b.start < a.end;
 
@@ -302,7 +321,14 @@ async function lookSwap(look: Look, live: LiveSwap, files: readonly Candidate<Fi
     if ("reason" in found) return none(found.reason);
     hit = found;
   }
-  return hit ? { kind: "swap", keep, live, file: hit.file, result: judgeSwap(live.swap, before?.doc ?? null, hit.doc) } : none("other_text");
+  if (hit) return { kind: "swap", keep, live, file: hit.file, result: judgeSwap(live.swap, before?.doc ?? null, hit.doc) };
+  // 붙은 것이 그림·PDF·PPT 나 그림만 담은 화면뿐이면 다른 글이 온 것이 아니라 견줄 수 없는 것이다.
+  return none(files.every(f => !f.doc || letters(f.doc.text) < 200) ? "few_letters" : "other_text");
+}
+/** 이 바꾸기를 맡은 항목이 모두 끝났는가. 끝난 뒤에는 뒷말이 없는 자료(다른 자료일 때가 많다)를 알리지 않고, 앞말이 다시 나타난 것만 알린다. */
+function swapClosed(look: Look, keep: KeepText): boolean {
+  const items = look.book.itemsOfSource(keep.sourceKind, keep.sourceId).filter(i => i.range && overlaps(i.range, keep.range));
+  return items.length > 0 && items.every(i => i.state === "done" || i.state === "answered");
 }
 
 // ---- 보이는 글 ----
@@ -564,7 +590,7 @@ function noteFileLooks(look: Look, member: Member, mode: TextReview["mode"], pla
       const run = { projectId: look.projectId, mode, place, memberId: member.id, requestId: requestOf(l.keep), keepId: l.keep.id, fileId: l.file?.id ?? null };
       if (l.kind === "none") { book.record({ ...run, result: "not_compared", code: l.reason }); continue; }
       if (l.kind === "swap") {
-        const wrong = l.result.verdict === "left" || l.result.verdict === "lost";
+        const wrong = l.result.verdict === "left" || (l.result.verdict === "lost" && !swapClosed(look, l.keep));
         book.record({ ...run, result: wrong ? "shown" : "pass", detail: { diffs: wrong ? 1 : 0, left: l.result.left, verdict: l.result.verdict } });
         if (wrong && room-- > 0) lines.push(swapLine(l));
         continue;
@@ -623,13 +649,13 @@ export function checkAskLater(store: Store, member: Member, decision: Decision):
 export function withItemCounts(store: Store, request: OwnerRequest): OwnerRequest {
   const modes = checkModes(store, request.projectId);
   if (modes.items !== "on") return request;
-  const book = checksBook(store), { counts, openNames, notDone, shown } = book.overview(request.id), loose = shown ? looseWords(store, request.id) : [], textDiffs = modes.text === "on" ? countDiffs(book.requestTexts(request.id)) : 0;
+  const book = checksBook(store), { counts, openNames, notDone, shown } = book.overview(request.id), loose = shown ? looseWords(store, request.projectId, request.id) : [], textDiffs = modes.text === "on" ? countDiffs(book.requestTexts(request.id)) : 0;
   // 센 것은 다 끝났는데 나누지 않은 말이 남았으면 수를 싣지 않는다('2/2 끝'으로 보이지 않게). 못 한 것이 있으면 그것을 알려야 하니 싣는다.
-  const counted = shown && !(loose.length && !counts.open && !counts.notDone), names = [...openNames, ...(counts.open ? loose.map(w => clipLine(w, 40)) : [])];
+  const counted = shown && !(loose.length && !counts.open && !counts.notDone);
   return {
     ...request,
     ...(counted ? { itemCounts: counts } : {}),
-    ...(counted && names.length ? { openItemNames: names.slice(0, 3) } : {}),
+    ...(counted && openNames.length ? { openItemNames: openNames.slice(0, 3) } : {}),
     ...(notDone.length ? { notDoneItems: notDone.slice(0, 3) } : {}),
     ...(textDiffs ? { textDiffs } : {}),
   };
@@ -641,7 +667,7 @@ export async function requestItems(store: Store, request: OwnerRequest): Promise
   if (modes.items !== "on") return { items: [], skipped: [], texts: [] };
   const book = checksBook(store), look = new Look(store, request.projectId), texts: RequestTextCheck[] = [];
   if (modes.text === "on") for (const run of book.requestTexts(request.id)) {
-    const text = await textCheckOf(look, book.keep(run.keepId!)!, run.fileId, run.result === "not_compared" ? run.code as TextNotComparedReason : null);
+    const text = await textCheckOf(look, book.keep(run.keepId!)!, run.fileId, run.result === "not_compared" ? run.code as TextNotComparedReason : null, run.result === "pass");
     // 바꾸기는 여럿일 수 있다. 다 된 것과, 같은 자료를 못 견줬다고 이미 말한 것은 되풀이하지 않는다.
     if (text && !(text.swap && (text.compared === "same" || (text.compared === "not_compared" && texts.some(t => t.fileId === text.fileId && t.compared === "not_compared"))))) { const { swap: _, ...row } = text; texts.push(row); }
   }
@@ -649,7 +675,7 @@ export async function requestItems(store: Store, request: OwnerRequest): Promise
 }
 
 const appText = (text: string | null) => text === null ? null : clipLine(text, APP_TEXT_MAX - 1);
-async function textCheckOf(look: Look, keep: KeepText, fileId: string | null, reason: TextNotComparedReason | null): Promise<(RequestTextCheck & { swap: boolean }) | null> {
+async function textCheckOf(look: Look, keep: KeepText, fileId: string | null, reason: TextNotComparedReason | null, passed: boolean): Promise<(RequestTextCheck & { swap: boolean }) | null> {
   const file = fileId ? await look.load(fileId) : null;
   const row = { keepId: keep.id, fileId: file?.file.id ?? null, fileName: file?.file.title ?? null, swap: keep.kind === "swap" }, none = (why: TextNotComparedReason) => ({ ...row, compared: "not_compared" as const, reason: why, diffs: [] });
   if (reason) return none(reason);
@@ -659,7 +685,7 @@ async function textCheckOf(look: Look, keep: KeepText, fileId: string | null, re
     const live = look.swaps(false).find(s => s.keep.id === keep.id);
     if (!live) return null;
     const { verdict, sample } = judgeSwap(live.swap, null, file.doc);
-    return verdict === "ok" ? { ...row, compared: "same", diffs: [] } : { ...row, compared: "different", diffs: [{ was: appText(live.line), now: appText(sample) }] };
+    return verdict === "ok" || (verdict === "lost" && passed) ? { ...row, compared: "same", diffs: [] } : { ...row, compared: "different", diffs: [{ was: appText(live.line), now: appText(sample) }] };
   }
   const plan = fullPlan(look, keep);
   if (!plan) return null;

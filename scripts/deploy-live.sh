@@ -66,11 +66,15 @@ NEW=$(live_git rev-parse --verify -q "$TO^{commit}") || stop "올릴 커밋을 �
 [ "$NEW" != "$HEAD_NOW" ] || stop "이미 그 커밋입니다"
 live_git merge-base --is-ancestor "$HEAD_NOW" "$NEW" || stop "앞으로만 합칠 수 없습니다"
 NEW7=$(printf '%.7s' "$NEW")
+# 새 서버가 health 에서 스스로 말하는 판과 견준다('/' 는 준비 전에도, 꺼지는 중인 옛 서버도 200 을 준다).
+VERSION=$(live_git show "$NEW:package.json" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null)
+[ -n "$VERSION" ] || stop "올릴 커밋의 판(package.json)을 읽지 못했습니다"
+live_git diff --quiet "$HEAD_NOW" "$NEW" -- bun.lock || [ "${IAMCEO_DEPS_READY:-}" = "$NEW7" ] || stop "설치할 패키지가 바뀌었습니다(bun.lock). 이 도구는 패키지를 설치하지 않습니다. 라이브 폴더의 node_modules 를 새 bun.lock 에 맞춘 뒤 IAMCEO_DEPS_READY=$NEW7 을 붙여 다시 부르세요"
 printf '라이브 %s, 데이터 %s, 포트 %s\n%s → %s (커밋 %s개)\n' "$LIVE" "$DATA" "$PORT" "$(printf '%.7s' "$HEAD_NOW")" "$NEW7" "$(live_git rev-list --count "$HEAD_NOW..$NEW")"
 
 members() { sqlite3 "file:$DBF?mode=ro" "select status,count(*) from members group by 1" | tr '\n' ' '; echo; }
-# 실행 엔진(팀원의 터미널을 쥔 프로세스)은 서버를 다시 시작해도 그대로여야 한다.
-engines() { for p in $(pgrep -x herdr-core); do ps -o pid=,lstart= -p "$p"; done; }
+# 실행 엔진(팀원의 터미널을 쥔 프로세스)은 서버를 다시 시작해도 그대로여야 한다. 이 데이터 폴더의 소켓을 쥔 것만 본다(시험 엔진이 함께 떠 있을 수 있다).
+engines() { for p in $(lsof -t "$DATA"/run/core*.sock 2>/dev/null | sort -un); do ps -o pid=,lstart= -p "$p"; done; }
 TARGET="gui/$(id -u)/$LABEL"
 BK="$DATA/backups/pre-$NEW7-$(date +%Y%m%d-%H%M%S)"
 
@@ -98,22 +102,34 @@ if [ "$DRY" = 0 ]; then
   date; launchctl kickstart -k "$TARGET" || stop "서비스를 다시 시작하지 못했습니다. 커밋은 이미 $NEW7 입니다"
 fi
 
-show "http://127.0.0.1:$PORT/ 가 답할 때까지(최대 120초) 기다린 뒤 25초 더 지켜보기"
+WATCH=${IAMCEO_DEPLOY_WATCH:-25}
+show "http://127.0.0.1:$PORT/api/health 가 $VERSION 이라고 답할 때까지(최대 ${IAMCEO_DEPLOY_WAIT:-120}초) 기다린 뒤 ${WATCH}초 더 지켜보고 다시 확인"
 FAILED=0
 if [ "$DRY" = 0 ]; then
-  python3 - "$PORT" <<'PY' || FAILED=1
-import sys, time, urllib.request
-began = time.time()
-while time.time() - began < 120:
+  python3 - "$PORT" "$VERSION" "${IAMCEO_DEPLOY_WAIT:-120}" "$WATCH" <<'PY' || FAILED=1
+import json, sys, time, urllib.request
+port, want, limit, watch = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
+def health():
     try:
-        print("응답", urllib.request.urlopen("http://127.0.0.1:%s/" % sys.argv[1], timeout=2).status, "%.1f초" % (time.time() - began))
-        break
-    except Exception:
-        time.sleep(.3)
-else:
-    print("응답 없음")
-    sys.exit(1)
-time.sleep(25)
+        with urllib.request.urlopen("http://127.0.0.1:%s/api/health" % port, timeout=5) as answer: got = json.load(answer)
+        return "" if got.get("ok") is True and got.get("version") == want else "다른 판 %s" % got.get("version")
+    except Exception as error: return "답 없음(%s)" % type(error).__name__
+began = time.time()
+while True:
+    why = health()
+    if not why: break
+    if time.time() - began >= limit:
+        print("주의: 새 서버가 준비되지 않았습니다: %s" % why); sys.exit(1)
+    time.sleep(.3)
+print("응답 %s %.1f초" % (want, time.time() - began), flush=True)
+time.sleep(watch)
+# 바쁜 때의 늦은 답 하나로 틀렸다고 하지 않게 세 번까지 본다.
+for _ in range(3):
+    why = health()
+    if not why: break
+    time.sleep(1)
+if why:
+    print("주의: 뜬 뒤에 서버가 멈췄습니다: %s" % why); sys.exit(1)
 PY
 fi
 
@@ -123,7 +139,7 @@ if [ "$DRY" = 0 ]; then
   launchctl print "$TARGET" | grep -E "^[[:space:]]+pid|job state"
   grep -a "version=" "$DATA/logs/server.log" | tail -1 | cut -c1-200
   echo "-- 새 오류 줄"; tail -n +$((ERRORS + 1)) "$DATA/logs/server.err.log" 2>/dev/null | cut -c1-220 | tail -20
-  members
+  members; echo "(비서 모드 PM 은 새 도구를 받으러 한 번 다시 열리고, 하루 넘게 쉰 팀장은 저절로 잠듭니다. 위 숫자가 달라져도 이상이 아닙니다)"
   AFTER=$(engines); printf '%s\n' "$AFTER"
   [ "$AFTER" = "$ENGINES" ] || { echo "주의: 실행 엔진 프로세스가 바뀌었습니다. 팀원 터미널을 확인하세요"; FAILED=1; }
   for _ in 1 2 3 4 5; do curl -s -m 5 -o /dev/null -w "%{http_code} %{time_total}s  " "http://127.0.0.1:$PORT/"; done; echo
@@ -132,4 +148,5 @@ fi
 # 0.3.5: 자료 그림을 파일로 옮긴 DB 는 그 방식을 모르는 옛 커밋이 열지 않는다. 옮기는 것은 배포 뒤의 일일 수 있어 늘 적는다.
 show "되돌리기 전에: 자료 그림을 파일로 옮겼거나 새 자료의 그림을 따로 담게 켰으면(iamceo files pictures 로 확인) 지금 판에서 iamceo files pictures put-back 을 먼저 실행합니다. 하지 않으면 0.3.4 이하 서버는 뜨지 않습니다"
 show "되돌리기(필요할 때 직접): git -C $LIVE reset --keep $(printf '%.7s' "$HEAD_NOW") && launchctl kickstart -k $TARGET   (DB 구조가 바뀐 판이면 서비스를 내리고 $BK/iamceo.db 로 복원. 그 뒤의 대화와 결재는 사라집니다)"
+show "되돌린 뒤: 비서 모드 PM 은 새 판의 도구를 쥐고 있어 도구 호출이 거절될 수 있습니다. 쉬는 때 한 번 재웠다 깨우세요"
 [ "$FAILED" = 0 ] || stop "올렸지만 확인이 끝나지 않았습니다. 위 내용을 보고 되돌릴지 정하세요"

@@ -116,6 +116,16 @@ describe("작업 폴더 정리", () => {
     expect(work.owns(card.id)).toBe(false);
   });
 
+  test("인계 파일(RESUME·HANDOFF)이 바로 안에 있는 폴더는 카드 줄에 표시한다", async () => {
+    const f = fixture(), work = f.make();
+    writeFileSync(join(f.folder("handed", 600e6), "HANDOFF.md"), "다음 할 일");
+    writeFileSync(join(f.folder("plain", 600e6), "handoffs.txt"), "이름만 비슷한 파일");
+    await work.tick();
+    const line = (name: string) => f.card()!.detail.split("\n").find(l => l.includes(`예시 / ${name}`))!;
+    expect(line("handed")).toEndWith(" · 인계 파일 있음");
+    expect(line("plain")).not.toContain("인계");
+  });
+
   test("14일 안에 바뀐 것, 앱 보관본, 커밋·푸시하지 않은 작업, 쓰는 중인 것, 확인하지 못한 것은 올리지 않는다", async () => {
     const busy = new Set<string>();
     const f = fixture({ inUse: async () => busy });

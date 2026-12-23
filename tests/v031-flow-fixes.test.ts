@@ -477,6 +477,8 @@ describe("문제 19 판 요약", () => {
     expect(finishedWork(REAL_NOW.idle)).toBe("소개 페이지 휴무일을 '매주 화요일 휴무'로 고치는 일");
     expect(finishedWork("메인 페이지 제목을 '오늘의 커피 1'로 바꾸는 중")).toBe("메인 페이지 제목을 '오늘의 커피 1'로 바꾸는 일");
     expect(finishedWork("버튼 색을 바꾸고 있어요")).toBe("버튼 색을 바꾸는 일");
+    // 0.3.5: 어간 끝의 ㄹ 은 '는' 앞에서 빠진다. 겹받침은 그대로다.
+    for (const [now, done] of [["소개 페이지를 만들고 있어요", "소개 페이지를 만드는 일"], ["여백을 늘리고 있습니다", "여백을 늘리는 일"], ["문을 열고 있다", "문을 여는 일"], ["글을 읽고 있어요", "글을 읽는 일"]]) expect(finishedWork(now!)).toBe(done!);
     expect(finishedWork("로고 확인 중")).toBe("로고 확인");
     expect(finishedWork(REAL_NOW.stopped)).toBeNull();
   });

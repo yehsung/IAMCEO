@@ -80,6 +80,19 @@ describe("S4 요청 만들기", () => {
     expect(t.orch.ownerRequest(t.project.id, request.id).sourceMessageIds).toEqual([said.id]);
   });
 
+  test("0.3.5: 하던 요청에 덧붙인 글로 새 요청도 넘기면, PM 에게 그 글의 다른 부분을 어느 요청에서 다루는지 알린다. 검사를 끄면 예전 글 그대로다", async () => {
+    for (const items of ["watch", "off"] as const) {
+      const t = await secretaryOn({ settingRows: { checks: { items, text: "off" } } });
+      const first = await ownerSays(t, "메뉴 페이지를 만들어 줘");
+      const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [first.id], note: "메뉴 페이지 만들기", reply: null });
+      const mixed = await ownerSays(t, "아 그리고 가격도 넣어 줘. 예약 버그는 따로 고쳐 줘");
+      await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [mixed.id], note: "가격 넣기", reply: null });
+      const next = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [mixed.id], note: "예약 버그 고치기", reply: null });
+      const text = t.store.getDelivery(next.deliveryId!)!.text, line = `같은 대표 글의 다른 부분은 요청 #${request.id}(메뉴 페이지 만들기) 에서 다룹니다. 이 요청으로는 할 일에 적은 것만 맡기세요\n할 일: `;
+      if (items === "off") expect(text).not.toContain("다른 부분은"); else expect(text).toContain(line);
+    }
+  });
+
   test("0.3.5: 첫 메모가 둘째 일을 말하기만 했으면 넘긴 것이 아니다. 메모 전체가 같을 때만 다시 부른 것으로 본다(여러 줄 메모·인용이 든 대표 글도)", async () => {
     const t = await secretaryOn();
     const said = await ownerSays(t, "> 지난번 말\n메뉴 페이지 만들고 예약 버그도 고쳐 줘");

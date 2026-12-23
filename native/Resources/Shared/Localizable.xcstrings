@@ -37115,6 +37115,23 @@
         }
       }
     },
+    "server.text.card.work_folders.line_handoff" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "- {name} · {size} · last changed {at} · has a handoff file"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "- {name} · {size} · 마지막 변경 {at} · 인계 파일 있음"
+          }
+        }
+      }
+    },
     "server.text.card.work_folders.records" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

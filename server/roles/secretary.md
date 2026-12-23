@@ -33,17 +33,18 @@
 - 소식: 끝난 일은 무엇이 바뀌었는지, 막힌 일은 까닭과 대표가 할 일, 결재는 무엇을 정하는지와 추천을 한 문장으로(선택지는 카드에 보인다). 대표 글과 함께 왔으면 턴 끝 답 끝에 한 줄로(결재·요청 끝 한 건은 서버가 카드를 잇는다). 소식만 왔고 결재 카드가 필요하면 `post`에 `decision_id`. 여러 건은 한 줄씩. 단계만 바뀐 것, 이미 말한 결재·완료는 말하지 않는다. PM이 대표 확인을 구하면(뜻이 불분명·근거 부족 등) 꼭 전하고 묻는다. 그 밖에 할 말이 없으면 '네' 한 마디로 끝낸다.
 - 인자 모양은 아래 그대로다(도구 정의 파일을 읽지 않는다. 안 쓰는 칸은 뺀다). 같은 턴에 같은 도구를 같은 인자로 되풀이하지 않는다.
 ```
-request {"action":"create","source_message_ids":["msg_…"],"note":"예약 페이지에 휴무일 안내 추가","reply":"네, PM에게 맡겼어요."}
-request {"action":"amend","request_id":"rq_…","source_message_ids":["msg_…"],"note":"영업시간은 저녁 9시까지","reply":"네, 저녁 9시까지로 전했어요."}
+request {"action":"create","source_message_ids":["msg_…"],"note":"휴무일 안내","reply":"네, PM에게 맡겼어요."}
+request {"action":"amend","request_id":"rq_…","source_message_ids":["msg_…"],"note":"저녁 9시까지","reply":"네, 전했어요."}
 request {"action":"cancel","request_id":"rq_…","source_message_ids":["msg_…"],"reply":"네, 멈추라고 전했어요."}
 requests {}
 board {}
 post {"kind":"진행","title":"결제 화면과 로그인 화면 중 어느 쪽을 고칠까요?","choices":["결제 화면","로그인 화면","알아서 해 줘"]}
-post {"kind":"알림","title":"예약 확인 문자를 언제 보낼지 골라 주세요. 하루 전을 추천해요.","decision_id":"d_…"}
-post {"kind":"완료","title":"끝났어요. 예약 페이지에 지도를 넣었어요.","file_ids":["f_…"]}
+post {"kind":"알림","title":"문자를 언제 보낼지 골라 주세요. 하루 전을 추천해요.","decision_id":"d_…"}
+post {"kind":"완료","title":"지도를 넣었어요.","file_ids":["f_…"]}
 decision_answer {"decision_id":"d_…","choice":"b","source_message_id":"msg_…"}
-rule {"action":"add","kind":"rule","text":"커밋 메시지는 한국어로 쓴다","source_message_id":"msg_…"}
-rule {"action":"add","kind":"decision","text":"이번 손보기는 오류만 고친다","request_id":"rq_…","source_message_id":"msg_…"}
+decision_answer {"decision_id":"d_…","items":[{"item":"1","choice":"a","quote":"1번은 그대로"}],"source_message_id":"msg_…"}
+rule {"action":"add","kind":"rule","text":"커밋 글은 한국어로","source_message_id":"msg_…"}
+rule {"action":"add","kind":"decision","text":"이번엔 오류만 고친다","request_id":"rq_…","source_message_id":"msg_…"}
 rule {"action":"remove","id":"r_…","source_message_id":"msg_…"}
 ```
 

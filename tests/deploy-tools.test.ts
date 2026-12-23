@@ -1,5 +1,5 @@
 // 감독자용 배포 도구(scripts/deploy-live.sh, scripts/install-mac.sh)의 --dry-run 과 앞선 상태 확인.
-// 임시 홈·임시 git 저장소·가짜 실행 파일만 쓴다. 진짜 서비스·앱·키체인은 부르지 않는다(실제 실행은 여기서 시험하지 않는다).
+// 임시 홈·임시 git 저장소·가짜 실행 파일만 쓴다. 진짜 서비스·앱·키체인은 부르지 않는다(실제 실행은 가짜 서비스와 가짜 앱으로만 본다).
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,9 +41,9 @@ function liveFixture() {
     return result.stdout.toString().trim();
   };
   git("init", "-q", "-b", "main");
-  box.put(join(live, "bin/iamceo.ts"), "// one"); git("add", "."); git("commit", "-qm", "one");
+  box.put(join(live, "bin/iamceo.ts"), "// one"); box.put(join(live, "package.json"), `{"version":"0.9.0"}`); box.put(join(live, "bun.lock"), "one"); git("add", "."); git("commit", "-qm", "one");
   const old = git("rev-parse", "HEAD");
-  git("checkout", "-qb", "next"); box.put(join(live, "bin/iamceo.ts"), "// two"); git("commit", "-qam", "two");
+  git("checkout", "-qb", "next"); box.put(join(live, "bin/iamceo.ts"), "// two"); box.put(join(live, "package.json"), `{"version":"0.9.1"}`); git("commit", "-qam", "two");
   const next = git("rev-parse", "HEAD");
   git("checkout", "-q", "main");
   const data = join(box.home, "data");
@@ -62,7 +62,7 @@ test("deploy-live --dry-run: 백업·합치기·다시 시작을 차례대로 �
   const result = f.run("deploy-live.sh", [f.old.slice(0, 7), "next", "--dry-run"]);
   expect(result.code, result.output).toBe(0);
   const at = (needle: string) => { const index = result.output.indexOf(needle); expect(index, needle).toBeGreaterThanOrEqual(0); return index; };
-  const order = [at("[dry-run] 백업:"), at("[dry-run] git -C"), at("[dry-run] launchctl kickstart -k gui/"), at("[dry-run] http://127.0.0.1:7990/"), at("[dry-run] 확인:"), at("[dry-run] 되돌리기")];
+  const order = [at("[dry-run] 백업:"), at("[dry-run] git -C"), at("[dry-run] launchctl kickstart -k gui/"), at("[dry-run] http://127.0.0.1:7990/api/health 가 0.9.1 이라고 답할 때까지"), at("[dry-run] 확인:"), at("[dry-run] 되돌리기")];
   expect(order).toEqual([...order].sort((a, b) => a - b));
   // 자료 그림을 옮긴 DB 는 옛 서버가 열지 않는다. 되돌리는 명령보다 먼저 알린다.
   expect(at("iamceo files pictures put-back 을 먼저")).toBeLessThan(at("reset --keep"));
@@ -73,6 +73,52 @@ test("deploy-live --dry-run: 백업·합치기·다시 시작을 차례대로 �
   expect(f.ran()).toBe("");
   expect(f.git("rev-parse", "HEAD")).toBe(f.old);
   expect(f.tree()).toEqual(before);
+});
+
+/** 진짜로 실행해 보는 틀: 서비스는 가짜 launchctl 이 띄우는 작은 health 서버다. body 는 그 서버의 답(version)과 살아 있는 초. */
+function deployed(serves: { version: string; seconds: number }) {
+  const f = liveFixture(), port = 20_000 + Math.floor(Math.random() * 20_000);
+  f.put(join(f.data, "config.json"), JSON.stringify({ port }));
+  f.put(join(f.dir, "serve.py"), `import http.server, sys, threading, os
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"ok":true,"version":"${serves.version}"}')
+    def log_message(self, *a): pass
+threading.Timer(${serves.seconds}, lambda: os._exit(0)).start()
+http.server.ThreadingHTTPServer(("127.0.0.1", ${port}), H).serve_forever()
+`);
+  for (const name of ["cp", "mkdir", "rm"]) f.script(name, `exec /bin/${name} "$@"`);
+  f.script("sqlite3", `case "$*" in *.backup*) : > "$(printf '%s' "$2" | cut -d"'" -f2)" ;; *quick_check*) echo ok ;; *) echo "idle|3" ;; esac`);
+  f.script("launchctl", `case "$1" in kickstart) nohup /usr/bin/python3 "${f.dir}/serve.py" >/dev/null 2>&1 & ;; print) echo "	job state = running" ;; esac`);
+  f.script("curl", `printf '200 0.001s  '`);
+  // 이 데이터 폴더의 엔진은 그대로고, 그 사이 다른 폴더의 시험 엔진 하나가 꺼진다.
+  f.script("lsof", `case "$*" in *${f.data}/run/core*) echo ${process.pid} ;; esac`);
+  f.script("pgrep", `[ -e "${f.dir}/seen" ] || { : > "${f.dir}/seen"; echo ${process.pid}; }`);
+  return f.run("deploy-live.sh", [f.old, "next"], { IAMCEO_DEPLOY_WAIT: "4", IAMCEO_DEPLOY_WATCH: "3" });
+}
+
+test("deploy-live: 새 판이 준비돼 계속 답할 때만 성공이다. 늦게 죽는 판과 다른 판이 답하는 것은 실패로 끝난다", () => {
+  const good = deployed({ version: "0.9.1", seconds: 12 });
+  expect(good.code, good.output).toBe(0);
+  expect(good.output).toContain("응답 0.9.1");
+  expect(good.output).toContain("하루 넘게 쉰 팀장은 저절로 잠듭니다");
+  expect(good.output).toContain("비서 모드 PM 은 새 판의 도구를 쥐고 있어");
+  const late = deployed({ version: "0.9.1", seconds: 2.5 });
+  expect(late.code, late.output).toBe(1);
+  expect(late.output).toContain("뜬 뒤에 서버가 멈췄습니다");
+  const other = deployed({ version: "0.9.0", seconds: 8 });
+  expect(other.code, other.output).toBe(1);
+  expect(other.output).toContain("다른 판 0.9.0");
+}, 90_000);
+
+test("deploy-live: 설치할 패키지가 바뀐 커밋은 준비했다고 적기 전에는 올리지 않는다", () => {
+  const f = liveFixture();
+  f.git("checkout", "-q", "next"); f.put(join(f.live, "bun.lock"), "two"); f.git("commit", "-qam", "deps");
+  const to = f.git("rev-parse", "HEAD"); f.git("checkout", "-q", "main");
+  const refused = f.run("deploy-live.sh", [f.old, to, "--dry-run"]);
+  expect(refused.code, refused.output).toBe(1);
+  expect(refused.output).toContain("설치할 패키지가 바뀌었습니다");
+  expect(f.run("deploy-live.sh", [f.old, to, "--dry-run"], { IAMCEO_DEPS_READY: to.slice(0, 7) }).code).toBe(0);
 });
 
 test("deploy-live: 라이브가 적은 커밋이 아니거나, 바뀐 파일이 있거나, 앞으로만 합칠 수 없거나, 다른 폴더면 백업 전에 멈춘다", () => {
@@ -134,7 +180,7 @@ test("install-mac --dry-run: 서명 → 서명 조건 확인 → 앞 앱 백업�
   const result = f.run("install-mac.sh", [built, "--dry-run", "--installed", f.installed]);
   expect(result.code, result.output).toBe(0);
   const at = (needle: string) => { const index = result.output.indexOf(needle); expect(index, needle).toBeGreaterThanOrEqual(0); return index; };
-  const order = [at("설치된 앱 0.9.0 → 새 앱 0.9.1"), at("[dry-run] 서명("), at("[dry-run] 확인: 서명이 온전하고"), at("[dry-run] 확인: 앱에 든 서버"), at("[dry-run] 앞 앱을"), at("[dry-run] 앱 열고")];
+  const order = [at("설치된 앱 0.9.0 → 새 앱 0.9.1"), at("[dry-run] 서명("), at("[dry-run] 확인: 서명이 온전하고"), at("[dry-run] 확인: 앱에 든 서버"), at("[dry-run] 새 앱을"), at("[dry-run] 앱 열고")];
   expect(order).toEqual([...order].sort((a, b) => a - b));
   expect(result.output).not.toMatch(/^== /m);
   expect(f.ran()).toBe("");
@@ -146,6 +192,34 @@ test("install-mac --dry-run: 서명 → 서명 조건 확인 → 앞 앱 백업�
   expect(again.output).toContain("이미 설치된 앱과 같은 조건으로 서명돼 있습니다");
   expect(again.output).not.toContain("서명(");
   expect(f.ran()).toBe("");
+});
+
+test("install-mac: 새 앱을 옆에 먼저 복사해 확인한 뒤 바꾼다. 복사에 실패하면 설치된 앱은 그대로다. 낮은 판은 --version 을 적어야 넣는다", () => {
+  const f = appFixture(), version = (path: string) => /String<\/key><string>([^<]+)/.exec(readFileSync(join(path, "Contents/Info.plist"), "utf8"))![1];
+  const apps = () => readdirSync(join(f.dir, "Apps"));
+  const build = (name: string, v: string) => {
+    const path = f.app(join(f.dir, name, "IAMCEO.app"), { version: v, team: "FIXTURETM1" }), server = join(path, "Contents/Resources/runtime/iamceo");
+    writeFileSync(server, `#!/bin/sh\necho ${v}\n`); chmodSync(server, 0o700);
+    return path;
+  };
+  for (const name of ["mv", "mkdir", "rm"]) f.script(name, `exec /bin/${name} "$@"`);
+  const built = build("built", "0.9.1"), older = build("older", "0.8.9");
+  f.script("ditto", `/bin/mkdir -p "$2"; exit 1`);
+  const failed = f.run("install-mac.sh", [built, "--installed", f.installed], { IAMCEO_HOME: join(f.home, "data") });
+  expect(failed.code, failed.output).toBe(1);
+  expect(failed.output).toContain("설치된 앱은 그대로입니다");
+  expect([apps(), version(f.installed)]).toEqual([["IAMCEO.app"], "0.9.0"]);
+
+  const low = f.run("install-mac.sh", [older, "--dry-run", "--installed", f.installed]);
+  expect(low.code, low.output).toBe(1);
+  expect(low.output).toContain("설치된 앱보다 낮은 판입니다");
+  expect(f.run("install-mac.sh", [older, "--dry-run", "--installed", f.installed, "--version", "0.8.9"]).code).toBe(0);
+
+  // 여는 단계는 가짜라 '떠 있지 않다'로 끝난다. 그때까지 앱은 바뀌어 있다.
+  f.script("ditto", `exec /bin/cp -R "$1" "$2"`); f.script("open", "exit 0"); f.script("python3", "exit 0");
+  const done = f.run("install-mac.sh", [built, "--installed", f.installed], { IAMCEO_HOME: join(f.home, "data") });
+  expect(done.output).toContain("앱이 떠 있지 않습니다");
+  expect([apps(), version(f.installed)]).toEqual([["IAMCEO.app"], "0.9.1"]);
 });
 
 test("install-mac: 판·앱이 다르거나, 설치된 앱이 없거나 배포 서명이 아니거나, 같은 팀의 인증서가 없으면 아무것도 하지 않고 멈춘다", () => {

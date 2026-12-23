@@ -132,10 +132,16 @@ export function finishedWork(text: string): string | null {
   const progressive = new RegExp(`는\\s*중${tail}$`);
   if (progressive.test(t)) return t.replace(progressive, "는 일");
   const ongoing = /고\s*있(?:어요|습니다|다|음|어)$/;
-  if (ongoing.test(t)) return t.replace(ongoing, "는 일");
+  if (ongoing.test(t)) return `${beforeNeun(t.replace(ongoing, "").trimEnd())}는 일`;
   const noun = new RegExp(`([가-힣A-Za-z0-9])\\s*중${tail}$`);
   if (noun.test(t)) return t.replace(noun, "$1");
   return null;
+}
+
+/** '는' 앞에서 어간 끝의 ㄹ 이 빠진다('만들고 있어요' → '만드는'). */
+function beforeNeun(stem: string): string {
+  const code = stem.charCodeAt(stem.length - 1) - 0xac00;
+  return code >= 0 && code < 11172 && code % 28 === 8 ? stem.slice(0, -1) + String.fromCharCode(0xac00 + code - 8) : stem;
 }
 
 /** 서버가 총괄에게 '대표에게 이대로 알리세요'라고 쓰던 자리에서 PM 에게 쓰는 말(S6). */

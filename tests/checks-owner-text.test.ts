@@ -1,7 +1,7 @@
 // 0.3.5 T4: 대표 글 그대로(전문·바꾸기). 문서 5-8 의 예와 경계. 예문은 모두 지어낸 글이다.
 import { describe, expect, test } from "bun:test";
 import {
-  applySwap, candidate, checkOwnerWords, chooseFile, compareFull, extractText, findSwaps, fingerprint, htmlLines, isFullText, judgeFull, judgeSwap,
+  applySwap, candidate, checkOwnerWords, chooseFile, compareFull, extractText, findSwaps, fingerprint, fullRange, htmlLines, isFullText, judgeFull, judgeSwap,
   mentionedPages, parseSwap, prepare, replacesFull, settleSwaps, TextMemory, textKindOf, units, type Added, type Compared, type CompareOptions, type Diff, type Said, type Swap,
 } from "../server/checks/owner-text.ts";
 import { fold } from "../server/checks/pieces.ts";
@@ -102,6 +102,19 @@ describe("전문의 조각", () => {
   });
 });
 
+describe("지킬 본문의 자리", () => {
+  const text = "가을 새 메뉴를 소개합니다. 밤과 고구마로 만든 음료 세 가지입니다.\n\n주문은 앱에서 할 수 있습니다. 매장에서 받을 때는 이름을 말씀해 주세요.";
+  const kept = (body: string) => { const r = fullRange(body); return body.slice(r.start, r.end); };
+  test("빈 줄로 나뉜, 뒤의 글을 건네는 말은 뺀다", () => {
+    for (const head of ["전문을 다시 넣을게. 이 글 그대로 올려줘", "아래 글 그대로 써줘:", "이 문구로 바꿔 주세요", "본문 보낼게!"]) for (const gap of ["\n\n", "\r\n\r\n", "\n \n\n"]) expect(kept(head + gap + text)).toBe(text);
+  });
+  test("본문일 수 있는 첫 문단은 그대로 둔다", () => {
+    for (const head of ["이 글은 가을 메뉴를 정리한 안내입니다.", "아래 내용을 확인해 주세요.", "안녕하세요, 저희 가게입니다.", "전문가가 고른 메뉴입니다. 천천히 즐겨 주세요.", "산지의 맛 그대로 담았습니다. 주문서에 이름을 써 주세요.", "다음 글을 읽고 답해 주세요."]) expect(kept(`${head}\n\n${text}`)).toBe(`${head}\n\n${text}`);
+    expect(kept(text)).toBe(text);
+    expect(kept("이 글 그대로 써줘\n가을 새 메뉴를 소개합니다.")).toContain("그대로");
+  });
+});
+
 describe("견주기", () => {
   test("따옴표·줄표·말줄임표·굵게 표시·조합형은 같은 글로 본다", () => {
     const body = "“배움”은 반복입니다… 저희는 그렇게 믿습니다 — 정말로요.";
@@ -112,6 +125,11 @@ describe("견주기", () => {
     const c = check(SCRIPT, result);
     expect(c.diffs.map(d => [d.n, d.page, d.now])).toEqual([[1, 1, "우리 서비스는 문제를 풀며 배우는 앱입니다."], [4, 2, null]]);
     expect(c.added.map(a => a.now)).toEqual(["학교 열 곳이 이미 함께하고 있습니다."]);
+  });
+  test("메시지·결재 번호를 댄 근거 줄은 낀 문장이 아니다", () => {
+    const body = "첫 문장은 이렇게 시작하는 글입니다.\n둘째 문장은 그다음에 오는 글입니다.", added = (line: string) => compareFull(body, units(body), prepare(body.replace("\n", `\n${line}\n`))).added.length;
+    expect(added("근거는 대표 답 #d_Ab12Cd34Ef 에 있는 그대로입니다.")).toBe(0);
+    expect(added("근거는 대표 답에 있는 그대로입니다.")).toBe(1);
   });
   test("바뀐 문장 옆에 낀 문장은 따로 세고, 둘로 나눈 문장은 짝으로 묶는다", () => {
     const near = check(SCRIPT, SCRIPT.replace("하루에 다섯 문제씩 풀면 됩니다.", "하루에 여섯 문제씩 풀면 됩니다.\n학교 열 곳이 이미 함께하고 있습니다."));

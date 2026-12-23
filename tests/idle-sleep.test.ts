@@ -10,12 +10,13 @@ const at = (hours: number) => new Date(NOW - hours * HOUR).toISOString();
 const member = (patch: Partial<Member> = {}) => ({ id: "a", kind: "worker", origin: "runner", status: "idle", queuedCount: 0, sessionId: "s",
   lastActiveAt: at(30), nowAt: at(40), createdAt: at(400), ...patch }) as Member;
 
-test("하루 넘게 쉰 팀장만 고른다: 총괄·비서·직접 띄운 세션·일하는 팀장·대기열이 있는 팀장은 아니다", () => {
+test("하루 넘게 쉰 팀장만 고른다: 총괄·비서·직접 띄운 세션·일하는 팀장은 아니다. 대기열 수로는 거르지 않는다", () => {
   expect(idleSleepDue(member(), 24, NOW)).toBe(true);
   for (const patch of [{ kind: "conductor" }, { kind: "secretary" }, { kind: "root" }, { origin: "manual" }, { origin: "adopted" }, { status: "working" }, { status: "blocked" },
-    { status: "asleep" }, { status: "waiting" }, { queuedCount: 1 }, { sessionId: null }, { lastActiveAt: at(23) }, { nowAt: at(1) }] as Partial<Member>[])
+    { status: "asleep" }, { status: "waiting" }, { sessionId: null }, { lastActiveAt: at(23) }, { nowAt: at(1) }] as Partial<Member>[])
     expect([patch, idleSleepDue(member(patch), 24, NOW)]).toEqual([patch, false]);
   expect(idleSleepDue(member(), 0, NOW)).toBe(false);
+  expect(idleSleepDue(member({ queuedCount: 39 }), 24, NOW)).toBe(true);
   expect(lastMoved(member({ lastActiveAt: null, nowAt: null }))).toBe(NOW - 400 * HOUR);
 });
 
@@ -33,6 +34,18 @@ test("10분에 한 번 차례로 재우고, 거절된 팀장은 6시간 뒤에 �
   expect(tried).toEqual(["a", "b"]);
   await sleeper.run(NOW + IDLE_SLEEP_RETRY_MS);
   expect(tried).toEqual(["a", "b", "a"]);
+});
+
+test("서버: 깨우지 않는 소식만 쌓인 팀장은 재우고 소식은 남긴다. 깨우는 글이 기다리면 재우지 않는다", async () => {
+  const t = await started();
+  const told = await withWorker(t as never, "디자인", "design"), called = await withWorker(t as never, "결제 연동", "pay");
+  const queue = (memberId: string, wake: boolean) => t.store.enqueue({ projectId: t.project.id, memberId, kind: "system", text: `[시스템] 소식 ${wake}`, wake });
+  const note = queue(told.id, false);
+  queue(called.id, true);
+  expect(t.store.requireMember(told.id).queuedCount).toBe(1);
+  expect(await t.orch.sleepIdleMembers(Date.now() + 25 * HOUR)).toEqual([told.id]);
+  expect(t.store.listPending(told.id).map(d => d.id)).toEqual([note.id]);
+  expect(t.store.requireMember(called.id).status).not.toBe("asleep");
 });
 
 test("서버: 쉰 팀장은 잠들고 까닭이 남는다. 열린 결재가 있으면 깨어 있고, 끄면 아무도 재우지 않는다", async () => {

@@ -249,9 +249,10 @@ export interface RequestSource {
  * 할 일 줄은 비서 턴의 배정 확인(Store.noteDelegation)의 요약이 된다. cancel 이면 같은 요청의 취소 알림이다. 취소 근거에 비상구 글이 있으면
  * (`ownerToldDirectly`) 원문 줄 뒤에 '대표가 이미 직접 말함' 한 줄이 붙는다.
  * 비서 모드에서만 쓰는 글이라 대표 원문 줄의 위조 막기는 늘 모드 쪽이다(guardLines 의 secretary).
+ * shared 는 같은 대표 글이 이미 실린 다른 열린 요청이다(0.3.5): 그 글의 다른 부분을 어디서 다루는지 한 줄로 적는다.
  */
 export function formatRequest(id: string, summary: string, sources: readonly RequestSource[], note: string | null, attachments: Attachment[], cancel = false,
-  ownerToldDirectly = false, serverDid: string | null = null): string {
+  ownerToldDirectly = false, serverDid: string | null = null, shared: readonly { id: string; summary: string }[] = []): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
@@ -265,6 +266,7 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   lines.push(...attachmentLines(attachments));
   // 0.3.1(T07): 취소에서 서버가 이미 한 일(지시 거두기·하던 턴 멈춤·결재 닫기). PM 이 같은 일을 다시 하지 않게 '할 일' 앞에 둔다.
   if (cancel && serverDid) lines.push(serverDid);
+  if (shared.length) lines.push(`같은 대표 글의 다른 부분은 ${shared.map(r => `요청 #${r.id}(${normalizeSpace(r.summary)})`).join(", ")} 에서 다룹니다. 이 요청으로는 할 일에 적은 것만 맡기세요`);
   // 0.3.1(문제 7): 취소한 요청의 일은 새로 맡기지 않는다(request_id 를 빼고 다시 맡겨 살리지 않게). 정리·되돌리기만 '정리:' 머리와 같은 request_id 로 맡긴다.
   lines.push(cancel
     ? `할 일: 요청 #${id} 취소(${head}). 이 요청으로 맡긴 일이 있으면 멈추게 하고, 정리한 결과를 owner_notify(알림, request_id)로 남기세요. 이 요청의 일은 새로 맡기지 않습니다(request_id 를 빼고 다시 맡기지도 않습니다). 취소한 일의 정리·되돌리기 지시만 할 일을 '${CLEANUP_PREFIX}'로 시작해 같은 request_id 로 맡기세요`

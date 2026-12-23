@@ -35,6 +35,18 @@ describe("맡은 항목", () => {
     expect(t.runner.textsTo(other.id).at(-1)!).not.toContain("맡은 항목");
   }, SLOW);
 
+  test("같은 말을 여러 팀장에게 다른 이름으로 나눠 맡겨도 앞서 맡은 이의 이름을 덮지 않는다. 지시 글에는 그 팀장에게 준 이름이 보인다", async () => {
+    const t = await checksOn(), other = t.shaped(await withWorker(t, "문서 정리", "docs"));
+    const { request } = await requested(t, ONE);
+    await assigned(t, { text: "웹에 넣기", request_id: request.id, items: [{ quote: ONE, text: "웹 환불 버튼" }] });
+    await assigned(t, { text: "앱에 넣기", request_id: request.id, items: [{ quote: ONE, text: "앱 환불 버튼" }] }, other);
+    const [item, ...rest] = t.book.items(request.id);
+    expect([item!.text, rest]).toEqual(["웹 환불 버튼", []]);
+    expect(t.runner.textsTo(other.id).at(-1)!).toContain(`- ${item!.id} 앱 환불 버튼 — 대표 말: "${ONE}"`);
+    expect(await ok(t.call(t.worker, "post", { ...DONE, results: [{ item: item!.id, state: "done", ref: "첫 화면" }] }))).toContain("항목 1개 모두 답함");
+    expect(t.book.links(item!.id).map(l => l.state)).toEqual(["done", null]);
+  }, SLOW);
+
   test("덮지 않은 말을 PM 에게 알린다. 대표 글에 없는 인용은 거절하고 아무것도 남기지 않는다", async () => {
     const t = await checksOn();
     const { request } = await requested(t, TWO);
@@ -118,6 +130,16 @@ describe("T7 팀장의 완료", () => {
     expect(reports(t).at(-1)).toContain(`다시 보세요: ${t.speed.id} 속도 조절(`);
   }, SLOW);
 
+  test("옛 도구를 든 팀장이 results 를 글자로 넣거나 틀리게 넣어도 보고를 받는다. 새 도구면 거절한다", async () => {
+    const t = await working({ shaped: false }), results = [{ item: t.speed.id, state: "done", ref: "첫 화면" }];
+    expect(await ok(t.call(t.worker, "post", { ...DONE, results: JSON.stringify(results) }))).toContain("보고했습니다");
+    expect(t.book.item(t.speed.id)!.state).toBe("done");
+    expect(await ok(t.call(t.worker, "post", { ...DONE, title: "나머지도 끝냈습니다", results: "단추 왼쪽으로: 했음", owner_words: "없음" }))).toContain("보고했습니다");
+    expect(t.book.item(t.move.id)!.state).toBe("open");
+    t.book.noteToolShape(t.worker.id, "checks1");
+    expect(await refused(t.call(t.worker, "post", { ...DONE, results: JSON.stringify(results) }))).toContain("인자가 잘못되었습니다. results");
+  }, SLOW);
+
   test("급한 지시의 완료는 막지 않고 표시만 한다", async () => {
     const t = await working({}, { urgent: true });
     expect(await ok(t.call(t.worker, "post", DONE))).toContain("아직: 속도 조절, 단추 왼쪽으로");
@@ -126,13 +148,19 @@ describe("T7 팀장의 완료", () => {
     expect(t.book.item(t.speed.id)!.returns).toBe(0);
   }, SLOW);
 
-  test("항목을 맡지 않은 지시와 앞 지시의 항목은 보지 않는다", async () => {
+  test("항목을 맡지 않은 지시와 앞 지시의 항목으로는 막지 않는다. 앞서 맡은 항목이 비었으면 도구 답에서만 알린다", async () => {
     const t = await working();
     await rest(t, t.worker);
     const runs = t.book.runs(t.project.id).length;
     await assigned(t, { text: "다른 일 하나" });
-    expect(await ok(t.call(t.worker, "post", { ...DONE, title: "다른 일을 끝냈습니다" }))).toMatch(/^보고했습니다 #\S+$/);
+    expect(await ok(t.call(t.worker, "post", { ...DONE, title: "다른 일을 끝냈습니다" }))).toMatch(new RegExp(`^보고했습니다 #\\S+\n앞서 맡은 항목에 아직 답이 없습니다: ${t.speed.id} 속도 조절, ${t.move.id} 단추 왼쪽으로\\. .*results 에 답하세요$`));
     expect(t.book.runs(t.project.id)).toHaveLength(runs);
+    // 알려 준 대로 답하면 적히고, 남은 것만 다시 알린다. 다 답하면 아무 줄도 없다.
+    const later = (id: string, kind = "진행") => t.call(t.worker, "post", { kind, title: "앞서 맡은 일의 답", results: [{ item: id, state: "done", ref: "첫 화면" }] });
+    expect(await ok(later(t.speed.id))).not.toContain("아직 답이 없습니다");
+    expect(await ok(t.call(t.worker, "post", { ...DONE, title: "하나 더 끝냈습니다" }))).toContain(`아직 답이 없습니다: ${t.move.id} 단추 왼쪽으로. `);
+    expect(await ok(later(t.move.id, "완료"))).not.toContain("아직 답이 없습니다");
+    expect(t.book.items(t.request.id).filter(i => i.state === "open")).toEqual([]);
   }, SLOW);
 
   test("앞 지시에서 '아직'으로 남긴 항목의 답을 다음 지시의 보고에서도 받는다. 이미 답한 항목은 막지 않고 적지 않은 까닭을 PM 에게도 알린다", async () => {

@@ -44,6 +44,19 @@ describe("geminiDraft: 빈 입력칸", () => {
   });
 });
 
+describe("geminiDraft: 쉬는 화면에 Esc 가 닿은 뒤(1.6.3)", () => {
+  const HINT = "  press esc again to rewind";
+  test("되감기 안내 한 줄은 아는 줄이다: 빈 칸은 빈 칸, 쓰던 글은 쓰던 글로 읽는다", () => {
+    for (const status of [OURS, DEFAULT_STATUS]) {
+      expect(geminiDraft(composer(["> "], [HINT, status]))).toBe("");
+      expect(geminiDraft(composer(["> 쓰던 글"], [HINT, status]))).toBe("쓰던 글");
+    }
+  });
+  test("자리나 글이 다르면 여전히 모르는 화면이다", () => {
+    for (const below of [[HINT], [OURS, HINT], [HINT, HINT, OURS], [`${HINT} now`, OURS], ["press esc again to rewind", OURS]]) expect([below, geminiDraft(composer(["> "], below))]).toEqual([below, null]);
+  });
+});
+
 describe("geminiDraft: 쓴 글", () => {
   test("한 줄", () => {
     expect(geminiDraft(composer(["> 배포 전에 로그를 한 번 더 봐 줘"]))).toBe("배포 전에 로그를 한 번 더 봐 줘");

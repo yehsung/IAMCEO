@@ -9,7 +9,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ### 0.3.5 — 준비 중
 
-- **시킨 일이 빠지지 않는지 확인합니다(비서 모드).** 한 번에 여러 가지를 시키거나 이미지를 첨부하면 하나씩 나눠 기록해 두고, 팀장과 PM이 완료했다고 할 때 항목별로 완료 여부와 처리하지 못한 이유를 답하게 합니다. 요청 카드에 `4가지 중 3 완료`와 처리하지 못한 이유가 보이고, 누르면 요청한 내용과 결과가 나란히 나옵니다. 결재에 남긴 메모도 같습니다.
+- **시킨 일이 빠지지 않는지 확인합니다(비서 모드).** 한 번에 여러 가지를 시키면 하나씩 나눠 기록해 두고, 팀장과 PM이 완료했다고 할 때 항목별로 완료 여부와 처리하지 못한 이유를 답하게 합니다. 요청 카드에 `4가지 중 3 완료`와 처리하지 못한 이유가 보이고, 누르면 요청한 내용과 결과가 나란히 나옵니다. 결재에 남긴 메모도 같습니다.
 - **그대로 쓰라고 보낸 내용이 바뀌지 않습니다(비서 모드).** 대본처럼 긴 텍스트나 `A -> B`처럼 수정을 지시한 내용을 올라온 자료와 글자 단위로 비교합니다. 다른 부분이 있으면 팀장이 보고하기 전에 고치게 하고, 그래도 다른 채로 올라오면 요청 카드와 결재 카드에 `보내신 메시지와 두 곳 달라요`로 표시됩니다. 원본, 현재 내용, 수정 지시를 함께 볼 수 있습니다.
 - **처음에는 지켜보기만 합니다.** 업데이트한 직후에는 아무것도 막지 않고 화면도 그대로입니다. 켜면 위의 표시가 보입니다. 아직 앱 설정에는 스위치가 없고 Mac 서버의 설정(`checks`)으로 켭니다.
 - **확인하지 못하는 것:** pptx·pdf·이미지 속 글자는 비교하지 못해 `글자를 비교하지 못했어요`라고 알립니다. 답변이 비었는지와 글자가 일치하는지만 확인하므로, 실제로 처리했는지나 완성도는 판단하지 못합니다.
@@ -18,6 +18,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **비서 모드에서 팀장이 PM에게 하는 보고는 모두 IAMCEO를 거칩니다.** Claude 세션끼리 직접 보내는 메시지는 PM이 받지 않고, 보낸 쪽은 거절됐다는 안내를 받습니다. 직접 띄운 세션에는 영향이 없습니다.
 - **총괄 지침을 고쳐 쓰는 경우 점검 시 안내가 나옵니다.** 비서 모드를 켠 프로젝트에서는 총괄 지침에 추가한 내용이 PM에게 적용되지 않으므로 `pm.extra.md`에도 적으라고 알려 줍니다. `iamceo roles export`는 PM과 비서 지침도 함께 내보냅니다.
 - **비서가 약 1초 빨리 답변을 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다. 답변을 마치자마자 보낸 메시지도 더 빨리 받습니다.
+- **비서에게 보낸 메시지가 멈춰 있던 문제를 고쳤습니다.** Antigravity CLI 화면에 되감기 안내가 남아 있으면 메시지가 들어가지 않았습니다. Antigravity CLI 1.6.3에서 확인했습니다.
 - **비서에게 한 메시지로 두 가지를 맡겨도 하나가 빠지지 않습니다.** 두 번째 일이 PM에게 전달되지 않았는데도 '둘 다 맡겼어요'라고 답하던 문제를 고쳤습니다.
 - **AI 계정 화면이 바로 열립니다.** 마지막으로 불러온 상태를 먼저 보여 주고, 다시 확인한 뒤 최신 상태로 바꿉니다. 새 버전 앱에서만 적용됩니다.
 - **오래 밀린 알림이 새 알림처럼 전달되지 않습니다.** 이미 완료된 작업의 알림, 중복 안내, 일주일이 지난 진행 보고는 보내지 않고 정리합니다. 작업을 마치며 남긴 답변은 오래됐더라도 전달하되 오래된 메시지임을 함께 알립니다. 정리한 내역은 활동 기록에 남습니다.
@@ -26,7 +27,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **자료의 이미지를 파일로 한 번만 저장해 용량을 줄일 수 있습니다.** 버전마다 중복 저장하던 이미지를 `iamceo files pictures move`로 옮깁니다. 자동으로 옮기지 않으며, 자료가 보이는 모습은 그대로입니다. 옮긴 뒤 0.3.4 이하 버전으로 내리려면 먼저 `iamceo files pictures put-back`으로 되돌려야 합니다.
 - **매일 하는 백업이 저장 공간을 거의 쓰지 않습니다.** 대화 데이터를 통째로 다시 쓰지 않고 바뀐 만큼만 공간을 차지하도록 저장합니다. 일주일에 한 번은 기존처럼 전체 사본을 따로 만듭니다.
 - **자료의 이미지 파일 하나가 없어져도 백업이 멈추지 않습니다.** 이전 백업에 해당 이미지가 있으면 복구하고, 없으면 나머지를 모두 백업한 뒤 `iamceo doctor`가 어느 자료의 이미지가 빠졌는지 알려 줍니다.
-- **오래된 작업 폴더를 모아 한 번에 정리할지 묻습니다.** 팀장이 테스트하고 빌드하며 만든 폴더 중 14일 넘게 그대로인 것을 결재 카드에 목록으로 보여 주고, 선택하면 휴지통으로 옮깁니다. 앱 보관본이나 커밋·푸시하지 않은 작업이 있는 폴더는 제외하고, 30일 넘은 서브에이전트 기록은 따로 선택할 수 있습니다. 선택한 뒤 다시 쓰기 시작한 폴더는 옮기지 않습니다.
+- **오래된 작업 폴더를 모아 한 번에 정리할지 묻습니다.** 팀장이 테스트하고 빌드하며 만든 폴더 중 14일 넘게 그대로인 것을 결재 카드에 목록으로 보여 주고, 선택하면 휴지통으로 옮깁니다. 앱 보관본이나 커밋·푸시하지 않은 작업이 있는 폴더는 제외하고, 30일 넘은 서브에이전트 기록은 따로 선택할 수 있습니다. 인계 파일이 있는 폴더는 목록에 표시합니다. 선택한 뒤 다시 쓰기 시작한 폴더는 옮기지 않습니다.
 - **저장 공간이 모자랄 때 무엇이 차지하는지 보입니다.** 알림에 가장 큰 폴더 다섯 개의 이름과 크기가 함께 나옵니다.
 - **iPhone에서 앱을 볼 때 데이터를 훨씬 덜 씁니다.** 팀원 상태가 바뀔 때마다 프로젝트 전체를 다시 받던 것을, 바뀐 부분만 받게 했습니다. 큰 프로젝트에서 한 번에 받는 양이 약 0.35MB에서 0.02MB로 줄었습니다. 앱과 Mac 서버가 모두 이 버전이어야 합니다.
 - **iPhone에서 상태 막대를 탭해 대화 맨 위로 가면 그 자리에 머뭅니다.** 맨 아래로 다시 끌려 내려오던 문제를 고쳤습니다. VoiceOver로 스크롤할 때도 같습니다. 상태 막대 탭 이동은 iOS 17.4 이상에서 동작합니다.
@@ -331,7 +332,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 
 ### 0.3.5 — In progress
 
-- **Nothing you asked for gets dropped (assistant mode).** When you ask for several things at once or attach pictures, each one is listed. Leads and the PM must answer every item when they say they're done: finished, or not and why. The request card shows `3 of 4 done` and the reason for anything left out. Tap it to see your words next to the result. Notes you write when answering a decision count too.
+- **Nothing you asked for gets dropped (assistant mode).** When you ask for several things at once, each one is listed. Leads and the PM must answer every item when they say they're done: finished, or not and why. The request card shows `3 of 4 done` and the reason for anything left out. Tap it to see your words next to the result. Notes you write when answering a decision count too.
 - **Text you said to use as is stays as is (assistant mode).** Long text such as a script, and changes you spell out like `A -> B`, are compared letter by letter with the file that comes back. If something differs, the lead has to fix it before reporting. Anything that still differs shows on the request and decision cards as `2 places differ from your text`, with the original, the current text and the words you used to ask for the change.
 - **It starts by only watching.** Right after the update nothing is blocked and the screens look the same. The cards above appear once it's turned on. There is no switch in the app yet; it is the Mac server setting `checks`.
 - **What it can't do:** Text inside pptx, pdf and images isn't compared, and the list says so. It only checks that every item has an answer and that the letters match, so it can't tell whether "done" is true or the work is good.
@@ -340,6 +341,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **With the secretary on, every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions, and the sender is told it was refused. Sessions you start yourself are not affected.
 - **The checkup now warns people who edit the lead's rules.** In projects with the secretary on, additions to the lead's rules don't reach the PM, so it asks you to add them to `pm.extra.md` too. `iamceo roles export` also writes the PM and secretary rules.
 - **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message, and picks up a message sent right after its answer faster too.
+- **Messages to the assistant no longer get stuck.** They were held while a rewind hint was left on the Antigravity CLI screen. Checked with Antigravity CLI 1.6.3.
 - **Handing the assistant two things in one message no longer drops one.** It could answer "passed both on" when the second never reached the PM.
 - **The AI accounts screen opens right away.** It shows the last known state first and updates when the check is done. This needs the new version of the app.
 - **Old waiting notices no longer arrive as if they were new.** Reminders for finished to-dos, repeats of the same notice and progress reports older than a week are withdrawn instead of delivered. Answers you wrote when finishing a to-do are still delivered, marked as old. The activity log says what was withdrawn.
@@ -348,7 +350,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **Artifact pictures can be kept once, in files, so the data shrinks.** `iamceo files pictures move` moves the pictures that were stored again with every version. It never happens on its own and artifacts look the same. Before going back to 0.3.4 or older, run `iamceo files pictures put-back` first.
 - **Daily backups take almost no extra space.** The conversation data is no longer written out in full each time; only what changed takes up room. Once a week a full separate copy is still made.
 - **One missing artifact picture no longer stops backups.** If an earlier backup still has the picture, it is restored. If not, everything else is backed up and `iamceo doctor` tells you which artifacts are missing a picture.
-- **Old work folders are collected into one question.** Folders the staff made while testing and building that haven't changed for 14 days are listed on a decision card, and go to the Trash if you choose so. Folders with app archives or uncommitted or unpushed work are left out, and subagent records older than 30 days are a separate choice. A folder that is used again after you choose is not moved.
+- **Old work folders are collected into one question.** Folders the staff made while testing and building that haven't changed for 14 days are listed on a decision card, and go to the Trash if you choose so. Folders with app archives or uncommitted or unpushed work are left out, and subagent records older than 30 days are a separate choice. Folders with a handoff file are marked in the list. A folder that is used again after you choose is not moved.
 - **When storage runs low, you see what is using it.** The notice names the five largest folders and their sizes.
 - **The iPhone app uses far less data while you watch a project.** Whenever a teammate's status changed, the app downloaded the whole project again; now it downloads only the parts that changed. On a large project one update went from about 0.35 MB to 0.02 MB. Both the app and the Mac server need this version.
 - **Tapping the iPhone status bar to jump to the top of a chat now stays there.** The chat no longer pulls you back to the bottom. The same goes for scrolling with VoiceOver. The status bar fix needs iOS 17.4 or later.

@@ -302,23 +302,25 @@ describe("T6 여러 직원의 답 합치기", () => {
 });
 
 describe("요청에서 보는 수", () => {
-  test("이름 붙인 항목과 첨부만 세고 시킨 말이 아닌 것은 뺀다. 목록은 대표 말과 결과를 싣는다", () => {
+  test("이름 붙인 항목만 세고 시킨 말이 아닌 것과 글에 딸린 첨부는 뺀다. 목록은 대표 말과 결과를 싣는다", () => {
     const t = book(), r = t.request(BODY, [{ id: "att_1" }]), a = t.worker("a", "가");
-    expect(t.checks.overview(r.id)).toEqual({ counts: { total: 1, done: 0, notDone: 0, open: 1 }, openNames: ["첨부한 그림 1"], notDone: [], shown: false });
+    expect(t.checks.overview(r.id)).toEqual({ counts: { total: 0, done: 0, notDone: 0, open: 0 }, openNames: [], notDone: [], shown: false });
     const one = t.split(r, "첫 화면 글자를 키워 줘.", "글자 키우기"), two = t.split(r, "아래 단추는 왼쪽으로 옮겨 줘", "단추 옮기기");
     const file = t.store.createFile({ projectId: t.project.id, title: "화면", body: "내용" });
     const da = t.give(one, a.id, 1);
     t.answer(one, a.id, da, "done", 2, { ref: `자료 #${file.id}` });
     t.checks.settleByPm(t.pm.id, { itemId: two.id, state: "not_done", note: "자리가 없습니다" });
-    expect(t.checks.overview(r.id)).toEqual({ counts: { total: 3, done: 1, notDone: 1, open: 1 }, openNames: ["첨부한 그림 1"], notDone: [{ text: "단추 옮기기", note: "자리가 없습니다" }], shown: true });
+    expect(t.checks.overview(r.id)).toEqual({ counts: { total: 2, done: 1, notDone: 1, open: 0 }, openNames: [], notDone: [{ text: "단추 옮기기", note: "자리가 없습니다" }], shown: true });
     expect(t.checks.listing(r.id).items).toEqual([
-      { id: expect.any(String), n: 2, text: "첨부한 그림 1", quote: null, attachmentId: "att_1", sourceKind: "message", sourceId: r.message, state: "open", members: [] },
       { id: one.id, n: 3, text: "글자 키우기", quote: "첫 화면 글자를 키워 줘.", sourceKind: "message", sourceId: r.message, state: "done", ref: `자료 #${file.id}`, refFileId: file.id, via: "worker", members: ["가"] },
       { id: two.id, n: 4, text: "단추 옮기기", quote: "아래 단추는 왼쪽으로 옮겨 줘", sourceKind: "message", sourceId: r.message, state: "not_done", note: "자리가 없습니다", via: "pm", members: [] }]);
     // 다른 프로젝트의 자료는 잇지 않는다.
     const other = t.store.createProject({ name: "다른 곳", cwd: "/private/tmp/iamceo-checks-other" }), far = t.store.createFile({ projectId: other.id, title: "남의 것", body: "내용" });
     t.answer(one, a.id, da, "done", 3, { ref: far.id });
-    expect(t.checks.listing(r.id).items[1]).not.toHaveProperty("refFileId");
+    expect(t.checks.listing(r.id).items[0]).not.toHaveProperty("refFileId");
+    // PM 이 그림을 따로 맡기면 센다.
+    t.give(t.checks.items(r.id).find(i => i.attachmentId)!, a.id, 4);
+    expect(t.checks.listing(r.id).items[0]).toMatchObject({ text: "첨부한 그림 1", attachmentId: "att_1", state: "open", members: ["가"] });
   });
 
   test("기다리는 날까지 빈 항목 줄에서 빠지고, 끝난 요청의 것도 뺀다. 취소하면 열린 항목이 닫힌다", () => {

@@ -11,9 +11,12 @@ export function lastMoved(member: Pick<Member, "lastActiveAt" | "nowAt" | "creat
   return Math.max(...[member.lastActiveAt, member.nowAt, member.createdAt].map(at => (at ? Date.parse(at) : 0) || 0));
 }
 
-/** 재워 볼 만한가. 총괄·비서·본사 AI 와 직접 띄운 세션은 재우지 않는다. 정말 재워도 되는지(결재·대기열·초안·뒤 작업)는 sleepMember 가 본다. */
+/**
+ * 재워 볼 만한가. 총괄·비서·본사 AI 와 직접 띄운 세션은 재우지 않는다. 정말 재워도 되는지(결재·대기열·초안·뒤 작업)는 sleepMember 가 본다.
+ * 대기열 수(queuedCount)로 거르지 않는다: 깨우지 않는 소식(설정 안내·할 일 알림)도 세므로, 오래 쉰 팀장일수록 걸려 아무도 잠들지 못했다. 깨우는 글은 sleepMember 가 막는다.
+ */
 export function idleSleepDue(member: Member, hours: number, now: number): boolean {
-  return hours > 0 && member.kind === "worker" && member.origin === "runner" && member.status === "idle" && member.queuedCount === 0
+  return hours > 0 && member.kind === "worker" && member.origin === "runner" && member.status === "idle"
     && !!member.sessionId && now - lastMoved(member) >= hours * 3_600_000;
 }
 

@@ -48,7 +48,11 @@ TEAM=$(team "$TARGET")
 [ -n "$TEAM" ] || stop "설치된 앱에 배포 서명이 없어 같은 서명인지 견줄 수 없습니다"
 REQUIREMENT=$(requirement "$TARGET"); RIGHTS=$(rights "$TARGET")
 [ -n "$REQUIREMENT" ] && [ -n "$RIGHTS" ] || stop "설치된 앱의 서명 조건을 읽지 못했습니다"
-printf '설치된 앱 %s → 새 앱 %s\n' "$(info "$TARGET" CFBundleShortVersionString)" "$VERSION"
+BEFORE=$(info "$TARGET" CFBundleShortVersionString)
+printf '설치된 앱 %s → 새 앱 %s\n' "$BEFORE" "$VERSION"
+if [ -z "$WANT" ] && [ "$BEFORE" != "$VERSION" ] && [ "$(printf '%s\n%s\n' "$BEFORE" "$VERSION" | sort -V | tail -1)" = "$BEFORE" ]; then
+  stop "설치된 앱보다 낮은 판입니다. 되돌리는 것이면 --version $VERSION 을 붙이세요"
+fi
 
 same_signature() {
   codesign --verify --deep --strict "$APP" 2>/dev/null && [ "$(team "$APP")" = "$TEAM" ] \
@@ -88,11 +92,14 @@ if [ -n "$PID" ]; then
 fi
 DATA=${IAMCEO_HOME:-$HOME/.iamceo}
 BK="$DATA/backups/app-pre-$VERSION-$(date +%Y%m%d-%H%M%S)"
-show "앞 앱을 $BK/ 로 옮기고 새 앱을 $TARGET 에 복사"
+# 복사와 서명 확인을 옆 이름으로 먼저 끝낸다: 복사하다 끊겨도 설치된 앱은 그대로다. 바꾸는 동안은 이름만 두 번 바뀐다.
+NEXT="${TARGET%.app}.new-$$.app"
+show "새 앱을 $NEXT 로 복사해 서명을 확인한 뒤, 앞 앱을 $BK/ 로 옮기고 $TARGET 로 이름 바꾸기"
 if [ "$DRY" = 0 ]; then
-  mkdir -p "$BK" && mv "$TARGET" "$BK/IAMCEO.app" || stop "앞 앱을 옮기지 못했습니다"
-  if ! ditto "$APP" "$TARGET" || ! codesign --verify --deep --strict "$TARGET"; then
-    rm -rf "$TARGET" && mv "$BK/IAMCEO.app" "$TARGET" && stop "새 앱을 넣지 못해 앞 앱을 제자리에 돌려놓았습니다"
+  if ! ditto "$APP" "$NEXT" || ! codesign --verify --deep --strict "$NEXT"; then rm -rf "$NEXT"; stop "새 앱을 복사하지 못했습니다. 설치된 앱은 그대로입니다"; fi
+  mkdir -p "$BK" && mv "$TARGET" "$BK/IAMCEO.app" || { rm -rf "$NEXT"; stop "앞 앱을 옮기지 못했습니다"; }
+  if ! mv "$NEXT" "$TARGET"; then
+    mv "$BK/IAMCEO.app" "$TARGET" && stop "새 앱을 넣지 못해 앞 앱을 제자리에 돌려놓았습니다. 새 앱: $NEXT"
     stop "새 앱을 넣지 못했습니다. 앞 앱: $BK/IAMCEO.app"
   fi
 fi

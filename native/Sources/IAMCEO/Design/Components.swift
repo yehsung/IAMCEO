@@ -915,14 +915,22 @@ struct MarkdownText: View {
     /// When the body opens with `# <this title>` (documents repeat their own title), that heading is not drawn again.
     var omitTitle: String?
     @ScaledMetric private var size: CGFloat
+    /// 글자 크기 설정으로 키우기 전의 크기. 인용문 안의 글에는 이것을 넘긴다(`size` 를 넘기면 iPhone 에서 두 번 커진다).
+    let baseSize: CGFloat
+    /// 인용문 안으로 몇 번 들어왔는가.
+    private let quoteDepth: Int
+    /// '>' 가 이보다 깊게 겹치면 더 들어가지 않고 남은 글을 그대로 보인다. 뷰가 끝없이 깊어지지 않게 한다.
+    static let maxQuoteDepth = 8
 
     /// The web line height (1.65 for documents and chat; inbox and home details use 1.6 / 1.55).
     private let lineHeight: CGFloat
 
-    init(text: String, size: CGFloat = 15, lineHeight: CGFloat = 1.65, omitTitle: String? = nil) {
+    init(text: String, size: CGFloat = 15, lineHeight: CGFloat = 1.65, omitTitle: String? = nil, quoteDepth: Int = 0) {
         self.text = text
         self.omitTitle = omitTitle
         self.lineHeight = lineHeight
+        self.quoteDepth = quoteDepth
+        baseSize = size
         _size = ScaledMetric(wrappedValue: size, relativeTo: .subheadline)
     }
 
@@ -962,10 +970,13 @@ struct MarkdownText: View {
                     VStack(alignment: .leading, spacing: (size * 0.25).rounded()) {
                         ForEach(Array(items.enumerated()), id: \.offset) { _, item in listRow(item) }
                     }
+                case .quote(let value) where quoteDepth >= Self.maxQuoteDepth:
+                    Text(inline(value)).font(.ceSystem(size: size)).lineSpacing(leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .quote(let value):
                     HStack(alignment: .top, spacing: 12) {
                         RoundedRectangle(cornerRadius: CERadius.r(1)).fill(onBubble ? CE.palette.onOwnerBubble.opacity(0.5) : onAccent ? CE.wash.opacity(0.5) : CE.accent.opacity(0.7)).frame(width: 2)
-                        MarkdownText(text: value, size: size, lineHeight: lineHeight)
+                        MarkdownText(text: value, size: baseSize, lineHeight: lineHeight, quoteDepth: quoteDepth + 1)
                             .foregroundStyle(onBubble ? CE.palette.ownerMuted : onAccent ? Color(hex: 0xE6DFFF) : CE.ink2)
                     }
                     .fixedSize(horizontal: false, vertical: true)

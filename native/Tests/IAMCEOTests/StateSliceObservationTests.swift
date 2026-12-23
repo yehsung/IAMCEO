@@ -155,4 +155,94 @@ private final class SliceServer: @unchecked Sendable {
         XCTAssertTrue(store.stillCurrent(nil, project: nil))
         await network.close()
     }
+
+    /// 0.4.0(C1): 나눈 값은 언제나 `state` 와 같고, 자기 값이 바뀔 때는 꼭 알리며, 상관없는 칸이 바뀔 때는 알리지 않는다.
+    func testEverySliceFollowsItsPartOfTheStateAndIgnoresTheRest() throws {
+        let store = AppStore(persistCredentials: false)
+        store.setForeground(false)
+        /// 화면이 읽는 조각 값과, 나누기 전에 화면이 쓰던 식.
+        let slices: [(name: String, slice: @MainActor () -> String, whole: @MainActor () -> String)] = [
+            ("hasState", { "\(store.hasState)" }, { "\(store.state != nil)" }),
+            ("stateProject", { "\(String(describing: store.stateProject))" }, { "\(String(describing: store.state?.project))" }),
+            ("projectIsHq", { "\(String(describing: store.projectIsHq))" }, { "\(String(describing: store.state?.project.isHq))" }),
+            ("projectRunnerEnabled", { "\(String(describing: store.projectRunnerEnabled))" }, { "\(String(describing: store.state?.project.runnerEnabled))" }),
+            ("projectConnection", { "\(String(describing: store.projectConnection))" }, { "\(String(describing: store.state?.project.connection))" }),
+            ("projectConnectionOK", { "\(String(describing: store.projectConnectionOK))" }, { "\(String(describing: store.state?.project.connection.ok))" }),
+            ("projectArchived", { "\(String(describing: store.projectArchived))" }, { "\(String(describing: store.state?.project.archived))" }),
+            ("projectName", { "\(String(describing: store.projectName))" }, { "\(String(describing: store.state?.project.name))" }),
+            ("stateProjectID", { "\(String(describing: store.stateProjectID))" }, { "\(String(describing: store.state?.project.id))" }),
+            ("doneDecisionCount", { "\(store.doneDecisionCount)" }, { "\(store.state?.doneDecisionCount ?? 0)" }),
+            ("stateWindow", { "\(String(describing: store.stateWindow))" }, { "\(String(describing: store.state?.window))" }),
+        ]
+        let head: Set = ["hasState", "stateProject", "projectIsHq", "projectRunnerEnabled", "projectConnection", "projectConnectionOK", "projectArchived",
+                         "projectName", "stateProjectID"]
+        var filled = ProjectState(project: Project(id: "p", name: "가"), members: [Member(id: "m", projectId: "p", status: "idle")])
+        filled.project.connection.ok = true
+        filled.doneDecisionCount = 3
+        filled.window = ProjectStateWindow(doneTodos: 5)
+        /// 바꾸는 일과, 그 일로 알림이 와야 하는 값.
+        let steps: [(name: String, apply: () -> Void, reaches: Set<String>)] = [
+            ("상태를 받음", { store.state = filled }, head.union(["doneDecisionCount", "stateWindow"])),
+            ("직원 상태", { store.state?.members[0].status = "working" }, []),
+            ("대화 글", { store.state?.messages = [Message(id: "a", projectId: "p", body: "글")] }, []),
+            ("결재", { store.state?.decisions = [Decision(id: "d", projectId: "p", title: "결재")] }, []),
+            ("할 일", { store.state?.todos = [Todo(id: "t", projectId: "p", title: "할 일")] }, []),
+            ("업무", { store.state?.work = [WorkItem(id: "w", projectId: "p", title: "업무")] }, []),
+            ("자료", { store.state?.files = [FileDoc(id: "f", projectId: "p", title: "자료")] }, []),
+            ("이름", { store.state?.project.name = "나" }, ["stateProject", "projectName"]),
+            ("지금 하는 일", { store.state?.project.now = "일" }, ["stateProject"]),
+            ("실행기", { store.state?.project.runnerEnabled = true }, ["stateProject", "projectRunnerEnabled"]),
+            ("연결 까닭", { store.state?.project.connection.reason = "runner_off" }, ["stateProject", "projectConnection"]),
+            ("연결 끊김", { store.state?.project.connection.ok = false }, ["stateProject", "projectConnection", "projectConnectionOK"]),
+            ("본사", { store.state?.project.isHq = true }, ["stateProject", "projectIsHq"]),
+            ("보관", { store.state?.project.archived = true }, ["stateProject", "projectArchived"]),
+            ("끝난 결재 수", { store.state?.doneDecisionCount = 4 }, ["doneDecisionCount"]),
+            ("창 묶음의 수", { store.state?.window?.doneTodos = 6 }, ["stateWindow"]),
+            ("창 묶음 없음", { store.state?.window = nil }, ["stateWindow"]),
+            ("같은 상태를 다시 넣음", { let same = store.state; store.state = same }, []),
+            ("다른 프로젝트", { store.state = ProjectState(project: Project(id: "q", name: "다")) },
+             ["stateProject", "projectIsHq", "projectRunnerEnabled", "projectConnection", "projectArchived", "projectName", "stateProjectID", "doneDecisionCount"]),
+            ("상태 없음", { store.state = nil }, head),
+        ]
+        for step in steps {
+            let counters = slices.map { slice -> SliceCounter in
+                let counter = SliceCounter()
+                withObservationTracking { _ = slice.slice() } onChange: { counter.increment() }
+                return counter
+            }
+            step.apply()
+            for (slice, counter) in zip(slices, counters) {
+                XCTAssertEqual(slice.slice(), slice.whole(), "\(step.name): \(slice.name) 이 상태와 같다")
+                XCTAssertEqual(counter.count, step.reaches.contains(slice.name) ? 1 : 0, "\(step.name): \(slice.name) 을 읽는 화면의 알림")
+            }
+        }
+    }
+
+    /// 화면이 `store.state` 를 통째로 읽으면 직원 한 명의 상태만 바뀌어도 화면 전체가 다시 계산된다. 필요한 조각 값을 읽는다.
+    /// 정말로 전부가 필요한 곳만 까닭과 함께 여기에 적는다.
+    func testScreensDoNotReadTheWholeState() throws {
+        let allowed: [String: (count: Int, why: String)] = [
+            "Views/ArchiveView.swift": (1, "보관함은 상태 전체(업무·할 일·결재·대화)를 한 화면에 그리고, 보관한 프로젝트라 바뀌지 않는다"),
+            "Views/ProjectManageView.swift": (2, "샘플에서 설정 창을 열 때 한 번 사본을 뜬다. 화면을 그리면서 읽지 않는다"),
+        ]
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/IAMCEO")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "swift" }
+        XCTAssertGreaterThan(files.count, 100, "앱 소스를 찾지 못했다")
+        var found: [String: Int] = [:]
+        for file in files {
+            let path = String(file.path.dropFirst(sources.path.count + 1))
+            // AppStore 자신(State)은 상태의 주인이다. 앱 언어 저장소의 store 는 다른 것이다.
+            guard !path.hasPrefix("State/"), path != "Services/AppLanguagePreference.swift" else { continue }
+            let text = try String(contentsOf: file, encoding: .utf8)
+            let count = text.matches(of: #/\bstore\.state\b/#).count
+            if count > 0 { found[path] = count }
+        }
+        for (path, count) in found.sorted(by: { $0.key < $1.key }) {
+            XCTAssertLessThanOrEqual(count, allowed[path]?.count ?? 0,
+                                     "\(path): store.state 를 통째로 읽는다. AppStore 의 조각 값(stateProject·projectIsHq·hasState …)을 읽는다")
+        }
+        for (path, entry) in allowed { XCTAssertEqual(found[path] ?? 0, entry.count, "\(path): 허용 목록(\(entry.why))이 낡았다") }
+    }
 }

@@ -45,9 +45,9 @@ final class ComposerAttachmentUploads {
 
     /// Local intake does not require network freshness or an active runner.
     static func blockedReason(in store: AppStore, target: String?) -> String? {
-        if store.isArchive || store.state?.project.archived == true { return String(localized: "보관한 프로젝트는 첨부할 수 없습니다") }
+        if store.isArchive || store.projectArchived == true { return String(localized: "보관한 프로젝트는 첨부할 수 없습니다") }
         if store.selectedProjectID == nil { return String(localized: "프로젝트를 고른 뒤 첨부해 주세요") }
-        if let target, store.state != nil, !store.members.contains(where: { $0.id == target }) { return String(localized: "명부에 없는 대상에게는 첨부할 수 없습니다") }
+        if let target, store.hasState, !store.members.contains(where: { $0.id == target }) { return String(localized: "명부에 없는 대상에게는 첨부할 수 없습니다") }
         return nil
     }
 

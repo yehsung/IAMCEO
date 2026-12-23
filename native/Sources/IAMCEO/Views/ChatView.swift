@@ -24,7 +24,7 @@ struct ChatView: View {
     @Environment(\.requestColumnShown) private var columnShown
 
     var body: some View {
-        if store.state == nil {
+        if !store.hasState {
             ChatPlaceholder()
         } else if wide {
             // Column width + divider = 231pt: AppShell offsets the docked Mac composer by exactly this much.
@@ -191,7 +191,7 @@ struct ChatMineRow: View {
         if let notice = store.connectionNotice { return notice }
         if store.showsOffline { return String(localized: "서버에 연결되지 않아 지금은 다시 보낼 수 없습니다") }
         if store.connectionStatus != .connected { return String(localized: "잠시 연결을 확인하는 중") }
-        if let connection = store.state?.project.connection, !connection.ok {
+        if let connection = store.projectConnection, !connection.ok {
             return connection.ownerDetail ?? String(localized: "이 프로젝트의 실행 연결에 문제가 있어 지금은 다시 보낼 수 없습니다")
         }
         if store.isSending(projectID: message.projectId, targetMemberID: message.targetMemberId) { return String(localized: "보내는 중입니다") }
@@ -2054,7 +2054,7 @@ private struct ChatRecipientList: View {
                     ForEach(scope.workers) { member in
                         row(member, scope: scope, problems: problems)
                     }
-                } else if store.state?.project.isHq != true {
+                } else if store.projectIsHq != true {
                     Text("팀장이 아직 없습니다")
                         .font(CEFont.meta).foregroundStyle(CE.ink3)
                         .padding(.horizontal, 12).padding(.top, 12)
@@ -2261,6 +2261,8 @@ private struct ChatThreadHeader: View {
     @Environment(Router.self) private var router
 
     var body: some View {
+        // 상태 배지의 도움말('n분째')이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
+        let _ = MinuteClock.shared.minute
         let scope = ChatScope(store: store, router: router)
         let note = store.isArchive ? nil : scope.runnerOffNote ?? scope.currentMember.flatMap { scope.note(for: $0, wide: true) }
         HStack(spacing: 10) {
@@ -2560,7 +2562,7 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
     /// The all-messages thread: "본사 대화" on HQ, "프로젝트 대화" elsewhere. 0.3.0 비서 모드: the 비서's thread, "비서".
     var threadTitle: String {
         if mode != nil { return SecretaryCharacter.name }
-        return store.state?.project.isHq == true ? String(localized: "본사 대화") : String(localized: "프로젝트 대화")
+        return store.projectIsHq == true ? String(localized: "본사 대화") : String(localized: "프로젝트 대화")
     }
     var threadKey: String { DraftStore.key(project: store.selectedProjectID, target: isProjectThread ? nil : router.chatTarget) }
     /// 0.3.0: 이 칸의 쪽 기록 범위(모드가 꺼졌으면 지금 그대로 project·member).
@@ -2654,7 +2656,7 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
 
     /// The composer footer already shows the connection detail; this adds the way out for a stopped runner.
     var runnerOffNote: ChatNote? {
-        guard let connection = store.state?.project.connection, !connection.ok, connection.reason == "runner_off" else { return nil }
+        guard let connection = store.projectConnection, !connection.ok, connection.reason == "runner_off" else { return nil }
         let router = router
         return ChatNote(tone: .attention, icon: "power",
                         text: mode != nil ? String(localized: "비서가 꺼져 있어 지금은 보낼 수 없습니다 · 쓰던 글은 남아 있습니다")

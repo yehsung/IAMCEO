@@ -75,8 +75,8 @@ struct HomeView: View {
     private static let tidyHint = String(localized: "결재·할 일·진행판을 지금 상태로 맞춥니다")
 
     var body: some View {
-        if let state = store.state {
-            content(state)
+        if let project = store.stateProject {
+            content(project)
         } else {
             placeholder
         }
@@ -98,7 +98,7 @@ struct HomeView: View {
     private var contentWidth: CGFloat { min(width, Self.columnWidth) - hPad * 2 }
     /// Web: auto-fit columns of at least 320.
     private var twoColumn: Bool { wide && contentWidth >= 652 }
-    private var isHq: Bool { store.state?.project.isHq == true }
+    private var isHq: Bool { store.projectIsHq == true }
     private var leadLabel: String { isHq ? String(localized: "본사 AI") : String(localized: "총괄") }
     /// Web .hm-row / .hm-check: 44 on every platform.
     private var rowMinHeight: CGFloat { 44 }
@@ -143,16 +143,16 @@ struct HomeView: View {
 
     // MARK: - Layout
 
-    private func content(_ state: ProjectState) -> some View {
+    private func content(_ project: Project) -> some View {
         // 경과 시간 표시('3분 전', 'n시간째 기다림')와 오래된 결재 우선 정렬이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
         _ = MinuteClock.shared.minute
         let turn = turnRows(attention)
         return ScrollView {
             VStack(alignment: .leading, spacing: CESpace.m) {
                 #if os(iOS)
-                if asStatus { statusCards(state, turn) } else { homeCards(state, turn) }
+                if asStatus { statusCards(project, turn) } else { homeCards(project, turn) }
                 #else
-                homeCards(state, turn)
+                homeCards(project, turn)
                 #endif
             }
             .ceContentColumn()
@@ -177,11 +177,11 @@ struct HomeView: View {
         .onChange(of: turn.waiting) { _, _ in lastTodoShift = Date() }
     }
 
-    @ViewBuilder private func homeCards(_ state: ProjectState, _ turn: HomeTurn) -> some View {
+    @ViewBuilder private func homeCards(_ project: Project, _ turn: HomeTurn) -> some View {
         // 0.3.0: 서버가 hostStatus 를 알릴 때만 그린다(옛 서버·샘플이면 없다). 값이 오기 전에도 같은 높이의 자리를 그린다.
         HostStatusCard(panel: host)
-        gateCard(state.project)
-        nowCard(state.project)
+        gateCard(project)
+        nowCard(project)
         missingReports
         columns(turn)
     }
@@ -191,14 +191,14 @@ struct HomeView: View {
 
     #if os(iOS)
     /// 막힌 것(있을 때만) → 컴퓨터 → AI 한도 → 이 프로젝트.
-    @ViewBuilder private func statusCards(_ state: ProjectState, _ turn: HomeTurn) -> some View {
-        gateCard(state.project)
+    @ViewBuilder private func statusCards(_ project: Project, _ turn: HomeTurn) -> some View {
+        gateCard(project)
         missingReports
         if turn.waiting { turnCard(turn) }
         StatusComputerCard(panel: host)
         StatusLimitsCard(panel: host)
         StatusProjectCard()
-        nowCard(state.project)
+        nowCard(project)
         progressCard
         // 끝난 할 일만 남았으면 맨 아래에 접어 둔다.
         if !turn.waiting, !turn.rows.isEmpty { turnCard(turn) }

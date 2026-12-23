@@ -313,7 +313,7 @@ struct TerminalWindowContent: View {
     @State private var retained: Member?
     var body: some View {
         Group {
-            if let retained, store.members.first(where: { $0.id == memberID }) == nil, store.state?.project.id == retained.projectId {
+            if let retained, store.members.first(where: { $0.id == memberID }) == nil, store.stateProjectID == retained.projectId {
                 // 같은 프로젝트를 보고 있는데 명부에 없다: 직원이 빠진 것이다. 옛 서버용 화면으로 바꿔 실패하는 조회를 되풀이하지 않는다.
                 EmptyTile(icon: "terminal", title: String(localized: "팀원이 명부에서 빠졌습니다"), detail: String(localized: "이 터미널은 닫혔습니다. 팀에서 팀원을 다시 선택해 주세요."))
             } else if let member = store.members.first(where: { $0.id == memberID }) ?? retained {

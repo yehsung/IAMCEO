@@ -60,7 +60,7 @@ final class ProjectCreationNotice {
         let namespace = scope(store), navigation = router.navigationRevision
         if store.selectedProjectID != id { await store.selectProject(id: id) }
         guard namespace == scope(store), router.navigationRevision == navigation else { return false }
-        guard store.selectedProjectID == id, store.state?.project.id == id else {
+        guard store.selectedProjectID == id, store.stateProjectID == id else {
             router.navigationNotice = String(localized: "프로젝트를 열지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.")
             return false
         }

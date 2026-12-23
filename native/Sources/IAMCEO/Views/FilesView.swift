@@ -120,7 +120,7 @@ struct FilesView: View {
     var body: some View {
         @Bindable var router = router
         Group {
-            if store.state == nil {
+            if !store.hasState {
                 placeholder
             } else if store.files.isEmpty {
                 emptyLibrary

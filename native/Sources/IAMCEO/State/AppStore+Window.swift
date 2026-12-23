@@ -80,20 +80,17 @@ extension AppStore {
         return home == newHome
     }
 
-    /// 지금 묶음이 창 묶음인가.
-    var stateWindow: ProjectStateWindow? { state?.window }
-
     // MARK: 끝난 할 일
 
     /// 홈 '완료한 할 일'에 보일 끝난 할 일(창 묶음 + 더 받은 것). 창 묶음이 아니면 nil(화면은 예전 규칙 그대로).
     var windowedDoneTodos: [Todo]? {
-        guard let window = state?.window else { return nil }
+        guard let window = stateWindow else { return nil }
         let older = olderDone.projectID == selectedProjectID ? olderDone.todos : []
         return DoneOrder.todos(DoneOrder.merged(current: todos, older: older, more: window.todosCursor != nil, finished: \.done, key: DoneOrder.todoKey))
     }
     /// 창 밖에 끝난 할 일이 더 있는가.
     var canLoadOlderTodos: Bool {
-        guard let window = state?.window else { return false }
+        guard let window = stateWindow else { return false }
         if olderDone.projectID == selectedProjectID, olderDone.todosCursor != nil || olderDone.todosExhausted { return !olderDone.todosExhausted }
         return window.todosCursor != nil
     }
@@ -183,14 +180,14 @@ extension AppStore {
 
     /// 완료 칸 업무(창 묶음 + 더 받은 것, 최근 끝낸 순서). 창 묶음이 아니면 nil.
     var windowedDoneWork: [WorkItem]? {
-        guard let window = state?.window else { return nil }
+        guard let window = stateWindow else { return nil }
         let older = olderDone.projectID == selectedProjectID ? olderDone.work : []
         return DoneOrder.work(DoneOrder.merged(current: work, older: older, more: window.workCursor != nil, finished: { $0.sec == "done" }, key: DoneOrder.workKey))
     }
     /// 완료 칸 전체 수. 창 묶음이면 서버가 센 수, 아니면 목록에서 센다.
-    var doneWorkTotal: Int { state?.window?.doneWork ?? work.filter { $0.sec == "done" }.count }
+    var doneWorkTotal: Int { stateWindow?.doneWork ?? work.filter { $0.sec == "done" }.count }
     var canLoadOlderWork: Bool {
-        guard let window = state?.window else { return false }
+        guard let window = stateWindow else { return false }
         if olderDone.projectID == selectedProjectID, olderDone.workCursor != nil || olderDone.workExhausted { return !olderDone.workExhausted }
         return window.workCursor != nil
     }
@@ -230,7 +227,7 @@ extension AppStore {
 
     /// 창 묶음에서 이 자료의 판을 다 알려면 받아야 하는가: 목록에 없는 자료(옛 판 링크), 서버가 센 판 수보다 아는 앞 판이 적은 최신 판.
     func needsFileChain(_ file: FileDoc) -> Bool {
-        guard state?.window != nil else { return false }
+        guard stateWindow != nil else { return false }
         if !files.contains(where: { $0.id == file.id }) { return true }
         if let versions = file.versions, versions > 1 { return FileVersions.previous(of: file, in: versionFiles).count + 1 < versions }
         return false

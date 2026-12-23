@@ -826,6 +826,12 @@ export class CoreRunner implements FullRunner {
       const hello = await this.call<CoreHello>("hello", { generation: 1 });
       if (hello.generation !== 1) return { outcome: "conflict", code: "unsupported_generation" };
       this.methods = new Set(hello.methods);
+      // 지금 붙어 있는 터미널 그대로라는 답은 이 팀장·이 세션을 내건 터미널만 받아도 같다. 다른 답이면 아래에서 전체 목록으로 정한다.
+      const claims = observed && member.paneId === observed.terminal.address ? await this.liveClaims(member) : null;
+      if (claims) {
+        const joined = await this.reattachFrom(member, claims, observed);
+        if (joined.outcome === "rejoined") return joined;
+      }
       const snapshot = await this.call<{ terminals: CoreTerminal[] }>("terminal.list");
       const result = await this.reattachFrom(member, snapshot.terminals.filter((terminal) => terminal.state === "live"), observed);
       // A mutation ran while we looked without the lock: do not judge absence or conflict from that snapshot.
@@ -837,6 +843,22 @@ export class CoreRunner implements FullRunner {
       return { outcome: error instanceof CoreError && error.kind === "conflict" ? "conflict" : "unknown", code: error instanceof CoreError ? error.kind : "error", detail: error instanceof Error ? error.message : String(error) };
     }
     finally { release?.(); }
+  }
+  /**
+   * 이 팀장이나 이 세션의 라벨을 단 살아 있는 터미널만. 감독이 팀장마다 5초에 한 번 보는데, 전체 목록은 터미널이 31개면 한 번에 130KB 라
+   * 쉬는 때 서버 CPU 의 큰 몫이었다(12-24 실측). 엔진이 라벨로 거르는 것을 거절하면 null(전체 목록을 쓴다).
+   */
+  private async liveClaims(member: RunnerMember): Promise<CoreTerminal[] | null> {
+    const live = new Map<string, CoreTerminal>();
+    try {
+      for (const labels of [{ "iamceo.member": member.id }, ...(member.sessionId ? [{ "iamceo.session": member.sessionId }] : [])]) {
+        for (const terminal of (await this.call<{ terminals: CoreTerminal[] }>("terminal.list", { labels })).terminals) if (terminal.state === "live") live.set(terminal.address, terminal);
+      }
+    } catch (error) {
+      if (error instanceof CoreError && error.deliveryEffect === "rejected") return null;
+      throw error;
+    }
+    return [...live.values()];
   }
   private async reattachFrom(member: RunnerMember, live: CoreTerminal[], observed: Track | null = null): Promise<RunnerReattachResult> {
     const matches = live.filter((terminal) => terminal.labels?.["iamceo.member"] === member.id && terminal.labels?.["iamceo.project"] === member.projectId);

@@ -1,0 +1,193 @@
+// 0.4.0 의 새 계약 타입. shared/types.ts 가 모두 다시 내보내므로 쓰는 쪽은 types.ts 에서 읽는다.
+//
+// 뒤 갈래가 자기 칸을 채우는 법
+// - 자기 구역에만 더한다. 있던 타입(Decision·Member·Project·DeliveryWaitInfo·ServerCapabilities)에 붙는 칸은 types.ts·operations.ts 에 이미 있다.
+// - 응답의 칸은 값이 있을 때만 싣는다(출시된 앱이 받던 모양을 지킨다).
+// - 기능이 실제로 될 때 server/http.ts 의 능력 값을 true 로 바꾼다. 그 전에는 새 앱도 단추를 보이지 않는다.
+import type { Project } from "./types.ts";
+
+// ---- 공통: 프로젝트마다 고르는 0.4.0 기능(server/project-flow.ts) ----
+/** 본사(HQ)는 모두 false. 고른 칸만 저장하고 나머지는 처음 값으로 읽는다. */
+export interface ProjectFlow {
+  /** 일하는 팀장에게 바로 말 전하기(S1). */
+  interject: boolean;
+  /** 답을 기다리는 동안 추천안으로 먼저 진행(S2). */
+  provisional: boolean;
+  /** 추천안으로 시작하기 전에 기다리는 시간(10~240분). */
+  provisionalWaitMinutes: number;
+  /** 턴마다 되돌릴 자리 남기기(S6). */
+  checkpoints: boolean;
+  /** GitHub 에 올리기(S7). */
+  github: boolean;
+  /** 켤 때 서버가 적는 저장소(owner/name). 읽기만 한다. */
+  githubRepo?: string;
+  /** 팀장이 프로그램을 켜 두기(S9). */
+  programs: boolean;
+}
+/** PUT /api/projects/:id/flow 몸. 보낸 칸만 바꾼다. githubRepo 는 받지 않는다. */
+export type ProjectFlowPatch = Partial<Omit<ProjectFlow, "githubRepo">>;
+/** GET·PUT /api/projects/:id/flow. flow 는 저장된 설정(고르지 않은 칸은 처음 값)이고, 지금 듣는 것은 project.flow 다. */
+export interface ProjectFlowResult { flow: ProjectFlow; project: Project }
+
+// ---- S1 바로 말 전하기 ---- (새 타입 없음: DeliveryWaitInfo.interject)
+
+// ---- S2 추천안으로 먼저 진행 ----
+export interface DecisionProvisional {
+  state: "waiting" | "running" | "done" | "held" | "confirmed" | "changed" | "ended";
+  choice: string;
+  itemIds?: string[];
+  undo: string;
+  startsAt: string;
+  startedAt?: string;
+}
+
+// ---- S3 빌드 줄 세우기 ----
+/** settings 의 buildQueue. */
+export interface BuildQueueSetting { enabled: boolean; slots: 1 | 2 | 3 }
+export type BuildTicket =
+  | { state: "pass" } | { state: "granted"; ticket: string; prefix: string }
+  | { state: "queued"; ticket: string; ahead: number } | { state: "deny"; reason: string };
+export interface BuildQueueState {
+  enabled: boolean;
+  slots: number;
+  running: { ticket: string; memberId: string; label: string; since: string }[];
+  waiting: { ticket: string; memberId: string; label: string; since: string; ahead: number }[];
+}
+
+// ---- S4 바뀐 파일 보기 · S5 반영 카드 ----
+export type ChangeScope = "open" | "unpushed" | "all" | "last_merge" | `turn:${string}`;
+export type ChangeRisk = "deleted" | "database" | "env" | "dependency" | "ci" | "secret" | "large";
+export interface ChangeSource {
+  id: string;
+  kind: "shared" | "worktree";
+  memberId: string | null;
+  title: string;
+  scopes: ChangeScope[];
+  branch: string | null;
+  base: string | null;
+  workingMembers: string[];
+  overlaps?: { with: string; files: string[]; conflict: boolean }[];
+}
+export interface ChangeFile {
+  path: string;
+  oldPath?: string;
+  status: "added" | "modified" | "deleted" | "renamed" | "type";
+  added: number | null;
+  removed: number | null;
+  kind: "text" | "image" | "binary" | "submodule" | "generated" | "hidden";
+  risks: ChangeRisk[];
+  uncommitted?: true;
+  shared?: true;
+  oldBytes?: number;
+  newBytes?: number;
+}
+export interface ChangeSet {
+  source: ChangeSource;
+  scope: ChangeScope;
+  key: string;
+  files: ChangeFile[];
+  total: number;
+  added: number;
+  removed: number;
+  truncated: boolean;
+  commits: { sha: string; subject: string; at: string }[];
+  reviews: ReviewItemState[];
+}
+export interface DiffLine { t: " " | "+" | "-"; o?: number; n?: number; s: string; cut?: true }
+export interface FileDiff { path: string; key: string; hunks: { header: string; lines: DiffLine[] }[]; next: number | null; masked: number }
+/** text 는 1000자까지. */
+export interface ReviewItem { path: string; side: "old" | "new"; line: number; text: string }
+/** items 는 1~30개. */
+export interface ReviewReq { id: string; source: string; scope: ChangeScope; key: string; to?: string; note?: string; items: ReviewItem[] }
+export interface ReviewItemState extends ReviewItem { messageId: string; at: string; state: "same" | "changed" | "gone" }
+/** Decision.change: 서버가 실행하는 카드(merge·push·pr)가 가리키는 변경. */
+export interface DecisionChange {
+  kind: "merge" | "push" | "pr";
+  source: string;
+  key: string;
+  files: number;
+  risks: ChangeRisk[];
+  state: "asked" | "running" | "done" | "failed";
+}
+
+// ---- S6 되돌리기 ----
+export type RestoreWhy = "together" | "changed_later" | "large" | "missing" | "folder" | "link" | "converted" | "expired";
+export interface CheckpointItem { id: string; label: string; startedAt: string; endedAt: string; files: number; canRestore: boolean; why?: RestoreWhy }
+export interface RestorePlan { key: string; restore: ChangeFile[]; keep: { path: string; why: RestoreWhy }[]; merged: boolean; committed: boolean; busy: string[] }
+export interface RestoreResult { id: string; restored: number; canUndo: boolean }
+
+// ---- S7 GitHub ----
+export interface GitHubStatus {
+  enabled: boolean;
+  repo: string | null;
+  public: boolean | null;
+  problem: "not_installed" | "signed_out" | "no_permission" | "offline" | null;
+  targets: GitHubTarget[];
+}
+export interface GitHubTarget {
+  id: string;
+  kind: "push" | "pr";
+  branch: string;
+  number?: number;
+  url?: string;
+  title?: string;
+  memberId?: string;
+  state: "watching" | "passed" | "failed" | "merged" | "closed" | "stopped";
+  failed: { name: string; url: string | null }[];
+  threads: number;
+  updatedAt: string;
+  canSyncBase?: true;
+}
+/** GitHub 를 켠 프로젝트의 총괄·PM 만 받는 도구(server/agent-tools.ts 의 깃발 github). */
+export const GITHUB_TOOLS = ["github"] as const;
+
+// ---- S8 남은 프로그램 ----
+export interface LeftoverProgram {
+  id: string;
+  kind: "dev_server" | "browser" | "java" | "other";
+  label: string;
+  projectId: string;
+  memberId: string | null;
+  startedAt: string;
+  processes: number;
+  bytes: number | null;
+  ports: number[];
+  command: string;
+}
+/** GET /api/host/leftovers */
+export interface LeftoverList { observedAt: string; items: LeftoverProgram[] }
+/** POST /api/host/leftovers/stop { ids } */
+export interface LeftoverStopResult { stopped: string[]; skipped: string[] }
+
+// ---- S9 프로그램 켜 두기 · S10 미리 보기 ----
+/** 프로그램을 켠 프로젝트의 팀장(worker)만 받는 도구. WORKER_TOOLS 에 넣지 않는다. */
+export const PROGRAM_TOOLS = ["run"] as const;
+export type RunToolArgs = {
+  action: "start" | "stop" | "restart" | "logs" | "list";
+  name?: string;
+  command?: string;
+  cwd?: string;
+  screen?: boolean;
+  port?: number;
+  lines?: number;
+};
+export interface ProgramRun {
+  id: string;
+  projectId: string;
+  memberId: string | null;
+  memberName: string;
+  name: string;
+  screen: boolean;
+  port: number | null;
+  state: "waiting" | "starting" | "running" | "stopped" | "failed";
+  stopReason?: "owner" | "member" | "idle" | "crashed" | "reboot" | "unknown" | "worktree_removed";
+  exitCode?: number;
+  startedAt: string | null;
+  bytes?: number | null;
+  command: string;
+}
+/** GET /api/projects/:id/runs */
+export interface ProgramRunList { runs: ProgramRun[] }
+/** GET /api/runs/:id/logs */
+export interface ProgramRunLogs { text: string; cut: boolean }
+export interface PreviewTicket { host: string; port: number; proxyPort: number; username: string; password: string; expiresAt: string }

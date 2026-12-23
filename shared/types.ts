@@ -1,6 +1,10 @@
 // IAMCEO 공유 계약: 서버·웹·MCP가 함께 쓰는 타입. 바꾸려면 docs/spec.md 와 같이 바꾼다.
 import type { ErrorCode } from "./error-codes.ts";
 import type { ServerTextParam, ServerTextRef, TextLang } from "./server-text.ts";
+import type { DecisionChange, DecisionProvisional, ProjectFlow } from "./v040.ts";
+
+/** 0.4.0 의 기능별 타입(shared/v040.ts). 쓰는 쪽은 이 파일에서 읽는다. */
+export * from "./v040.ts";
 
 /**
  * 실행기 종류. 지금 쓰는 것은 "core" 하나다. "herdr"·"headless" 는 지워진 옛 실행기의 값으로,
@@ -85,6 +89,8 @@ export interface Project {
    * 없으면(켠 적 없음·옛 서버) 앱은 지금 그대로 그린다.
    */
   worktrees?: ProjectWorktrees;
+  /** 0.4.0: 이 프로젝트에서 쓰는 새 기능(GET·PUT /api/projects/:id/flow). 하나라도 켜진 프로젝트에만 싣는다. */
+  flow?: ProjectFlow;
 }
 
 /** 0.3.0: Project.worktrees. writable 은 이 서버가 저장소에 쓸 수 있는가(라이브 홈의 서버만, server/worktrees.ts writesAllowed). */
@@ -548,6 +554,8 @@ export interface Member {
   contextState?: CoreContextState | null;
   /** 0.3.0: 작업본 팀장이면 그 작업본(브랜치·상태·앞섬·미커밋·산출물 자리). 기록이 없으면 싣지 않는다(옛 앱·꺼진 프로젝트는 지금 그대로). */
   worktree?: MemberWorktree;
+  /** 0.4.0: 빌드 차례를 기다리는 중(S3). ahead 는 앞에 선 빌드 수. 기다릴 때만 싣는다. */
+  buildWait?: { since: string; ahead: number; label: string };
 }
 
 /** 결재 답을 근거로 닫는 경우 후속 지시도 같은 검증된 답을 참조한다. */
@@ -724,6 +732,10 @@ export interface Decision {
   reanswerableUntil?: string;
   /** 0.3.1(R4): 대표가 다시 답해 바뀐 카드의 앞 답(비서가 대표 말로 전한 답). 바뀐 카드에만 싣는다(이때 answeredBy 칸은 없다: 대표의 답이다). */
   previousAnswer?: DecisionPreviousAnswer;
+  /** 0.4.0: 답하면 서버가 실행하는 카드(반영·올리기·PR)가 가리키는 변경. server_cards 줄이 있는 그 카드에만 싣는다. */
+  change?: DecisionChange;
+  /** 0.4.0: 답을 기다리는 동안 추천안으로 먼저 진행하는 상태(S2). 있을 때만 싣는다. */
+  provisional?: DecisionProvisional;
 }
 /** 0.3.1(R4): 다시 답하기로 바뀐 카드의 앞 답. 서버는 decisions.previous_answer_json 에 이 모양(내부 칸을 더할 수 있다)으로 적는다. */
 export interface DecisionPreviousAnswer {
@@ -911,6 +923,8 @@ export interface DeliveryWaitInfo {
   waitingSince: string;
   /** 0.3.0: scope "worktree" 면 프로젝트의 작업본 팀장 동시 상한(W15)이다. 작업본 기록이 없는 세션에는 칸이 없다. */
   runLimit?: { used: number; limit: number; scope?: "worktree" };
+  /** 0.4.0: 턴이 끝나기를 기다리지 않고 지금 하는 작업 하나가 끝나면 끼워 넣을 글이다(S1). 그럴 때만 싣는다. */
+  interject?: true;
 }
 
 // ---- Z(0.2.6): 대표 글의 '답 상태'(채팅의 '답 쓰는 중' 표시) ----

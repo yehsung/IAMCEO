@@ -1,0 +1,185 @@
+// 0.4.0 1-3~1-5: 프로젝트마다 고르는 새 기능과 빌드 줄 설정. 기능이 아직 안 되는 동안에는 켜도 응답·도구가 그대로다.
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Bus } from "../server/bus.ts";
+import { loadConfig, updateConfigFile } from "../server/config.ts";
+import { openDb } from "../server/db.ts";
+import { startServer } from "../server/http.ts";
+import type { OrchestratorApi } from "../server/orchestrator-api.ts";
+import { buildQueueSetting, flowOn, FlowRefused, projectFlowField, projectFlows, savedFlow, V040_READY, v040Capabilities } from "../server/project-flow.ts";
+import { Store } from "../server/store.ts";
+import { removeTree } from "./preload-tmp.ts";
+
+const closers: (() => unknown)[] = [];
+afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
+const ALL = Object.fromEntries(Object.keys(V040_READY).map(key => [key, true])) as Record<keyof typeof V040_READY, boolean>;
+const OFF = { interject: false, provisional: false, provisionalWaitMinutes: 30, checkpoints: false, github: false, programs: false };
+
+function fixture() {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-flow-")));
+  closers.push(() => removeTree(cwd));
+  const db = openDb(":memory:"); closers.push(() => db.close());
+  const bus = new Bus(), store = new Store(db, bus);
+  const project = store.createProject({ name: "예시", cwd });
+  const raw = (key: string) => store.db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(key)?.value ?? null;
+  const put = (key: string, value: string) => store.db.query("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(key, value);
+  const worktrees = (enabled: boolean) => store.setWorktreeMode(project.id, { enabled, base: "main", pmMayMerge: false, maxActive: 2, maxWorktrees: 4 });
+  return { cwd, db, bus, store, project, raw, put, worktrees };
+}
+
+describe("처음 값과 저장", () => {
+  test("고르지 않은 칸은 비서 모드와 작업본을 따른다. 고른 칸만 저장하고, 직접 켠 것은 비서 모드를 꺼도 남는다", async () => {
+    const f = fixture(), id = f.project.id, flows = projectFlows(f.store);
+    expect(flows.get(id)).toEqual(OFF);
+    f.worktrees(true);
+    expect(flows.get(id)).toEqual({ ...OFF, checkpoints: true, programs: true });
+    f.worktrees(false);
+    f.store.setSecretaryMode(id, { enabled: true });
+    expect(flows.get(id)).toEqual({ ...OFF, interject: true, checkpoints: true, programs: true });
+    expect(f.raw("projectFlow")).toBeNull();
+
+    await flows.set(id, { interject: true, programs: false, provisionalWaitMinutes: 45 });
+    expect(JSON.parse(f.raw("projectFlow")!)).toEqual({ [id]: { interject: true, programs: false, provisionalWaitMinutes: 45 } });
+    f.store.setSecretaryMode(id, { enabled: false });
+    expect(flows.get(id)).toEqual({ ...OFF, interject: true, provisionalWaitMinutes: 45 });
+    // 다른 프로젝트에는 번지지 않는다.
+    const other = f.store.createProject({ name: "다른 예시", cwd: f.cwd });
+    expect(flows.get(other.id)).toEqual(OFF);
+  });
+
+  test("깨진 글과 모르는 값은 처음 값으로 읽고, 다시 저장하면 바로잡힌다", async () => {
+    const f = fixture(), id = f.project.id;
+    for (const broken of ["{", "[]", "null", "3", JSON.stringify({ [id]: "x" }), JSON.stringify({ [id]: { interject: "yes", provisional: 1, provisionalWaitMinutes: 5, programs: null, githubRepo: "a/b" } })]) {
+      f.put("projectFlow", broken);
+      expect(savedFlow(f.store, id)).toEqual(OFF);
+    }
+    await projectFlows(f.store).set(id, { provisional: true });
+    expect(savedFlow(f.store, id).provisional).toBe(true);
+    for (const broken of ["{", "[]", JSON.stringify({ enabled: "yes", slots: 9 })]) {
+      f.put("buildQueue", broken);
+      expect(buildQueueSetting(f.store)).toEqual({ enabled: false, slots: 1 });
+    }
+  });
+
+  test("본사는 저장된 값이 있어도 모두 false 이고 켤 수 없다", async () => {
+    const f = fixture(), hq = f.store.requireProject("hq");
+    f.put("projectFlow", JSON.stringify({ [hq.id]: { interject: true, programs: true } }));
+    expect(savedFlow(f.store, hq.id)).toEqual(OFF);
+    await expect(projectFlows(f.store).set(hq.id, { programs: true })).rejects.toMatchObject({ code: "flow_hq_unsupported" });
+  });
+
+  test("github 는 검사를 지나야 켜지고 저장소는 서버가 적는다. 끄면 지운다", async () => {
+    const f = fixture(), id = f.project.id, flows = projectFlows(f.store);
+    await expect(flows.set(id, { github: true })).rejects.toBeInstanceOf(FlowRefused);
+    flows.checkGitHub = async () => { throw new FlowRefused("github_not_ready", "로그인이 필요합니다"); };
+    await expect(flows.set(id, { github: true, programs: true })).rejects.toThrow("로그인이 필요합니다");
+    expect(f.raw("projectFlow")).toBeNull();
+    let checks = 0;
+    flows.checkGitHub = async () => { checks++; return "someone/example"; };
+    expect(await flows.set(id, { github: true })).toMatchObject({ github: true, githubRepo: "someone/example" });
+    await flows.set(id, { github: true });
+    expect(checks).toBe(1);
+    expect(await flows.set(id, { github: false })).toEqual(OFF);
+    expect(f.raw("projectFlow")).not.toContain("someone");
+  });
+
+  test("바뀌었을 때만 화면과 듣는 쪽에 알린다. 듣는 쪽 하나가 실패해도 저장과 나머지는 그대로다", async () => {
+    const f = fixture(), id = f.project.id, flows = projectFlows(f.store), events: string[] = [], seen: string[] = [];
+    f.bus.subscribe(event => { if (event.type === "project") events.push(event.project.id); });
+    flows.onChange(() => { throw new Error("고장"); });
+    flows.onChange((projectId, before, after) => { seen.push(`${projectId === id} ${before.programs} ${after.programs}`); });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await flows.set(id, { programs: true });
+      await flows.set(id, { programs: true });
+      await flows.set(id, {});
+    } finally { warn.mockRestore(); }
+    expect(seen).toEqual(["true false true"]);
+    expect(events).toHaveLength(1);
+  });
+
+  test("프로젝트를 지우면 그 줄도 지워진다", async () => {
+    const f = fixture(), keep = f.store.createProject({ name: "남는 예시", cwd: f.cwd }), flows = projectFlows(f.store);
+    await flows.set(f.project.id, { programs: true });
+    await flows.set(keep.id, { programs: true });
+    f.store.patchProject(f.project.id, { archived: true });
+    f.store.deleteArchivedProject(f.project.id);
+    expect(JSON.parse(f.raw("projectFlow")!)).toEqual({ [keep.id]: { programs: true } });
+  });
+});
+
+describe("기능이 되기 전과 뒤", () => {
+  test("아직 안 되는 기능은 켜 두어도 듣지 않고 Project 응답도 그대로다", async () => {
+    const f = fixture(), id = f.project.id;
+    f.store.setSecretaryMode(id, { enabled: true });
+    await projectFlows(f.store).set(id, { programs: true, provisional: true });
+    expect(f.store.requireProject(id)).not.toHaveProperty("flow");
+    for (const feature of ["interject", "provisional", "checkpoints", "github", "programs"] as const) expect(flowOn(f.store, id, feature)).toBe(false);
+    expect(Object.values(v040Capabilities(f.store.db))).toEqual(Array(10).fill(false));
+  });
+
+  test("되는 기능만 듣고, 하나라도 켜진 프로젝트에만 싣는다", () => {
+    const f = fixture(), id = f.project.id;
+    expect(projectFlowField(f.store, id, ALL)).toEqual({});
+    f.store.setSecretaryMode(id, { enabled: true });
+    expect(projectFlowField(f.store, id, ALL).flow).toEqual({ ...OFF, interject: true, checkpoints: true, programs: true });
+    expect(projectFlowField(f.store, id, { ...V040_READY, programs: true }).flow).toEqual({ ...OFF, programs: true });
+    expect(projectFlowField(f.store, id, { ...V040_READY, github: true })).toEqual({});
+    expect(flowOn(f.store, id, "programs", ALL)).toBe(true);
+    expect(flowOn(f.store, id, "provisional", ALL)).toBe(false);
+  });
+
+  test("능력 값은 그 표와 칸이 있을 때만 true 다", () => {
+    const f = fixture();
+    expect(v040Capabilities(f.db, ALL)).toEqual(ALL);
+    f.db.exec("DROP TABLE server_cards; DROP TABLE member_runs; ALTER TABLE decisions DROP COLUMN provisional_json");
+    expect(v040Capabilities(f.db, ALL)).toEqual({ ...ALL, mergeCards: false, programs: false, provisionalDecisions: false });
+  });
+});
+
+describe("경로", () => {
+  async function serve() {
+    const f = fixture();
+    const env = { IAMCEO_HOME: join(f.cwd, "home"), IAMCEO_PORT: "0" };
+    updateConfigFile({ accessCode: "flow-code", hosts: ["127.0.0.1"] }, env);
+    const orch = { cliCommand: () => "fixture-cli", engineStatus: () => null } as unknown as OrchestratorApi;
+    const server = await startServer({ config: loadConfig(env), store: f.store, bus: f.bus, orch, detectHosts: () => [] });
+    closers.push(() => server.stop());
+    const call = async (path: string, method = "GET", body?: unknown, auth = true) => {
+      const response = await fetch(`http://127.0.0.1:${server.port}${path}`, { method, headers: { ...(auth ? { Authorization: `Bearer flow-code` } : {}), "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) as any : null };
+    };
+    return { ...f, call };
+  }
+
+  test("flow: 읽고 보낸 칸만 바꾼다. 모르는 칸·범위 밖·저장소 이름은 거절한다", async () => {
+    const f = await serve(), path = `/api/projects/${f.project.id}/flow`;
+    expect((await f.call(path, "GET", undefined, false)).status).toBe(401);
+    expect(await f.call(path)).toMatchObject({ status: 200, body: { flow: OFF, project: { id: f.project.id } } });
+    expect(await f.call(path, "PUT", { provisional: true, provisionalWaitMinutes: 240 })).toMatchObject({ status: 200, body: { flow: { ...OFF, provisional: true, provisionalWaitMinutes: 240 } } });
+    expect((await f.call(path)).body.flow.provisionalWaitMinutes).toBe(240);
+    expect((await f.call(path)).body.project).not.toHaveProperty("flow");
+    for (const bad of [{ provisionalWaitMinutes: 9 }, { provisionalWaitMinutes: 241 }, { provisionalWaitMinutes: 10.5 }, { githubRepo: "a/b" }, { other: true }, { programs: "yes" }]) {
+      expect(await f.call(path, "PUT", bad)).toMatchObject({ status: 400, body: { code: "invalid_body" } });
+    }
+    expect(await f.call(path, "PUT", { github: true })).toMatchObject({ status: 409, body: { code: "github_not_ready" } });
+    expect(await f.call("/api/projects/hq/flow", "PUT", { programs: true })).toMatchObject({ status: 400, body: { code: "flow_hq_unsupported" } });
+    expect(await f.call("/api/projects/none/flow")).toMatchObject({ status: 404 });
+    expect(await f.call(`${path}?x=1`)).toMatchObject({ status: 400, body: { code: "invalid_query" } });
+    f.store.patchProject(f.project.id, { archived: true });
+    expect(await f.call(path)).toMatchObject({ status: 404, body: { code: "project_not_found" } });
+  });
+
+  test("build-queue: 설정만 읽고 쓴다", async () => {
+    const f = await serve(), path = "/api/build-queue";
+    expect((await f.call(path, "GET", undefined, false)).status).toBe(401);
+    expect(await f.call(path)).toEqual({ status: 200, body: { enabled: false, slots: 1, running: [], waiting: [] } });
+    expect((await f.call(path, "PUT", { enabled: true })).body).toEqual({ enabled: true, slots: 1, running: [], waiting: [] });
+    expect((await f.call(path, "PUT", { slots: 3 })).body).toMatchObject({ enabled: true, slots: 3 });
+    for (const bad of [{ slots: 4 }, { slots: 0 }, { enabled: 1 }, { waiting: [] }]) expect(await f.call(path, "PUT", bad)).toMatchObject({ status: 400, body: { code: "invalid_body" } });
+    expect(buildQueueSetting(f.store)).toEqual({ enabled: true, slots: 3 });
+  });
+});

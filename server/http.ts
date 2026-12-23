@@ -65,6 +65,9 @@ import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAl
 import { ERROR_CODES, errorText } from "../shared/error-codes.ts";
 import { USAGE_MAX_DAYS } from "../shared/types.ts";
 import { readUsageLimits, UsageCollector, usageReport, type UsageSource } from "./usage.ts";
+import { v040Capabilities } from "./project-flow.ts";
+import { flowRoutes } from "./routes/flow.ts";
+import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
@@ -689,12 +692,7 @@ function projectForCwd(store: Store, cwd: string): string | null {
 }
 
 // ---- 라우팅 ----
-type Handler = (req: Request, url: URL, params: string[]) => Response | Promise<Response>;
-interface Route {
-  method: string;
-  pattern: RegExp;
-  handler: Handler;
-}
+type Handler = RouteHandler;
 
 /**
  * 오류 응답 몸 `{ error, code, reason? }`. 동작을 가르는 것은 code·reason 이고 error 는 표시용 문장이다(출시된 앱이 읽으므로 이름은 그대로).
@@ -915,6 +913,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
   const activeProject = (id: string): void => {
     if (store.requireProject(id).archived) throw new ApiError(404, "프로젝트를 찾을 수 없습니다", "project_not_found");
   };
+  const kit: RouteKit = { store, route, parseBody, strictQuery, activeProject };
   const archivedProject = (id: string): void => {
     if (!store.requireProject(id).archived) throw new ApiError(404, "프로젝트를 찾을 수 없습니다", "project_not_found");
   };
@@ -1085,6 +1084,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         requestItems: checksBook(store).available(),
         // 0.3.5: 상태 동기화에서 바뀐 칸만 받기(머리글 X-IAMCEO-Sync-Parts, sync-parts.ts).
         syncParts: true,
+        // 0.4.0: 새 기능 열 가지. 그 기능이 실제로 될 때 project-flow.ts 의 V040_READY 에서 연다.
+        ...v040Capabilities(store.db),
       } };
       return Response.json(body);
     }),
@@ -1472,6 +1473,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         throw error;
       }
     }),
+    // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----
+    ...flowRoutes(kit),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);
       const v2 = contractV2(req);

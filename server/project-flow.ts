@@ -1,0 +1,185 @@
+// 0.4.0 의 새 기능을 켜고 끄는 설정과 능력 값. 명세는 0.4.0 의 1-3·1-4.
+//
+// 뒤 갈래가 기능을 여는 법
+// 1. 자기 기능이 실제로 될 때 V040_READY 의 자기 칸만 true 로 바꾼다. 그 전에는 능력 값(GET /api/capabilities)이 false 이고, 처음 값이 켜짐인 설정도
+//    도구·지침·Project.flow 를 바꾸지 않는다(0.3.5 와 글자까지 같다).
+// 2. 기능 코드는 늘 flowOn(store, projectId, "…") 으로 묻는다. 저장된 값(savedFlow)을 바로 쓰지 않는다.
+// 3. 켜고 끌 때 할 일(표시 파일 지우기·프로그램 끄기 등)은 projectFlows(store).onChange 에 건다. 비서 모드·작업본을 바꾸면 고르지 않은 칸의 값도 따라
+//    바뀌는데 그때는 부르지 않는다. 그 순간을 알아야 하면 그 모드를 바꾸는 자리에서 따로 다룬다.
+// 4. github 를 켤 때의 검사는 projectFlows(store).checkGitHub 에 넣는다. 없으면 켤 수 없다(github_not_ready).
+//
+// store.ts 가 이 파일을 부르므로 Store 는 타입으로만 쓴다.
+import type { Database } from "bun:sqlite";
+import type { BuildQueueSetting, Project, ProjectFlow, ProjectFlowPatch } from "../shared/types.ts";
+import type { ServerCapabilities } from "../shared/operations.ts";
+import { ERROR_CODES } from "../shared/error-codes.ts";
+import type { Store } from "./store.ts";
+
+type V040Capability = "interject" | "provisionalDecisions" | "buildQueue" | "changes" | "mergeCards" | "checkpoints" | "github" | "programs" | "preview" | "leftovers";
+
+/** 기능이 실제로 되는가. 이 한 표가 능력 값과 설정이 듣는지를 함께 정한다. */
+export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
+  interject: false,
+  provisionalDecisions: false,
+  buildQueue: false,
+  changes: false,
+  mergeCards: false,
+  checkpoints: false,
+  github: false,
+  programs: false,
+  preview: false,
+  leftovers: false,
+};
+
+/** 능력마다 있어야 하는 표·칸(이주가 되지 않은 DB 면 false). 없는 것은 늘 된다. */
+const NEEDS: Partial<Record<V040Capability, readonly [table: string, column?: string]>> = {
+  interject: ["delivery_dispatches", "channel"],
+  provisionalDecisions: ["decisions", "provisional_json"],
+  mergeCards: ["server_cards"],
+  checkpoints: ["turn_checkpoints"],
+  github: ["github_targets"],
+  programs: ["member_runs"],
+};
+
+/** GET /api/capabilities 에 싣는 0.4.0 의 칸. 미리 보기(preview)는 문이 실제로 열렸는지를 그 갈래가 여기에 더한다. */
+export function v040Capabilities(db: Database, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): Pick<ServerCapabilities["capabilities"], V040Capability> {
+  const has = ([table, column]: readonly [string, string?]) => column
+    ? !!db.query("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column)
+    : !!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table);
+  return Object.fromEntries((Object.keys(ready) as V040Capability[]).map(key => [key, ready[key] && (!NEEDS[key] || has(NEEDS[key]))])) as Record<V040Capability, boolean>;
+}
+
+// ---- 프로젝트마다 고르는 기능 ----
+export type FlowFeature = "interject" | "provisional" | "checkpoints" | "github" | "programs";
+const FEATURE_CAPABILITY: Readonly<Record<FlowFeature, V040Capability>> = {
+  interject: "interject", provisional: "provisionalDecisions", checkpoints: "checkpoints", github: "github", programs: "programs",
+};
+const FEATURES = Object.keys(FEATURE_CAPABILITY) as FlowFeature[];
+
+/** settings 의 키. { [projectId]: 고른 칸 } */
+export const PROJECT_FLOW_KEY = "projectFlow";
+export const BUILD_QUEUE_KEY = "buildQueue";
+export const PROVISIONAL_WAIT_MINUTES = { min: 10, max: 240, initial: 30 } as const;
+export const DEFAULT_BUILD_QUEUE: BuildQueueSetting = { enabled: false, slots: 1 };
+
+type FlowStore = Pick<Store, "db" | "secretaryModeOn" | "worktreeModeOn">;
+
+function readObject(store: Pick<Store, "db">, key: string): Record<string, unknown> {
+  const row = store.db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(key);
+  try {
+    const value: unknown = row ? JSON.parse(row.value) : null;
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch { return {}; }
+}
+function writeObject(store: Pick<Store, "db">, key: string, value: unknown): void {
+  store.db.query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+}
+
+/** 이 프로젝트의 설정: 고른 칸은 그 값, 나머지는 처음 값. 본사는 모두 false. 깨진 값은 처음 값으로 읽는다. */
+export function savedFlow(store: FlowStore, projectId: string): ProjectFlow {
+  const off: ProjectFlow = { interject: false, provisional: false, provisionalWaitMinutes: PROVISIONAL_WAIT_MINUTES.initial, checkpoints: false, github: false, programs: false };
+  if (store.db.query<{ is_hq: number }, [string]>("SELECT is_hq FROM projects WHERE id = ?").get(projectId)?.is_hq) return off;
+  const raw = readObject(store, PROJECT_FLOW_KEY)[projectId];
+  const saved = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const secretary = store.secretaryModeOn(projectId), team = secretary || store.worktreeModeOn(projectId);
+  const pick = (key: FlowFeature, initial: boolean) => typeof saved[key] === "boolean" ? saved[key] : initial;
+  const wait = saved.provisionalWaitMinutes, github = pick("github", false);
+  return {
+    interject: pick("interject", secretary),
+    provisional: pick("provisional", false),
+    provisionalWaitMinutes: Number.isInteger(wait) && (wait as number) >= PROVISIONAL_WAIT_MINUTES.min && (wait as number) <= PROVISIONAL_WAIT_MINUTES.max ? wait as number : PROVISIONAL_WAIT_MINUTES.initial,
+    checkpoints: pick("checkpoints", team),
+    github,
+    ...(github && typeof saved.githubRepo === "string" && saved.githubRepo ? { githubRepo: saved.githubRepo } : {}),
+    programs: pick("programs", team),
+  };
+}
+
+/** 이 프로젝트에서 그 기능이 지금 듣는가(기능이 되고, 켜져 있음). 아직 안 되는 기능이면 DB 를 읽지 않는다. */
+export function flowOn(store: FlowStore, projectId: string, feature: FlowFeature, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): boolean {
+  return ready[FEATURE_CAPABILITY[feature]] && savedFlow(store, projectId)[feature];
+}
+
+/** Project.flow: 듣는 기능이 하나라도 켜진 프로젝트에만. 아직 안 되는 기능은 false 로 싣는다. */
+export function projectFlowField(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): { flow?: ProjectFlow } {
+  if (!FEATURES.some(key => ready[FEATURE_CAPABILITY[key]])) return {};
+  const flow = savedFlow(store, projectId);
+  for (const key of FEATURES) if (!ready[FEATURE_CAPABILITY[key]]) flow[key] = false;
+  if (!flow.github) delete flow.githubRepo;
+  return FEATURES.some(key => flow[key]) ? { flow } : {};
+}
+
+/** 설정을 바꾸지 못했다. ApiError 를 만드는 것은 경로(routes/flow.ts)가 한다(store.ts 와 서로 부르지 않게). */
+export class FlowRefused extends Error {
+  constructor(readonly code: "flow_hq_unsupported" | "github_not_ready", message: string = ERROR_CODES[code].ko) { super(message); }
+}
+
+type FlowChange = (projectId: string, before: ProjectFlow, after: ProjectFlow) => void;
+
+export class ProjectFlows {
+  /** github 를 켤 때 gh·로그인·origin·쓰기 권한을 보고 저장소(owner/name)를 준다. 걸리면 FlowRefused("github_not_ready", 까닭). S7 이 넣는다. */
+  checkGitHub: ((project: Project) => Promise<string>) | null = null;
+  private readonly changed: FlowChange[] = [];
+  constructor(private readonly store: Store) {}
+
+  /** 설정이 저장된 뒤에 부른다. 하나가 실패해도 나머지는 돈다. */
+  onChange(listener: FlowChange): void { this.changed.push(listener); }
+
+  get(projectId: string): ProjectFlow { return savedFlow(this.store, projectId); }
+
+  /** 보낸 칸만 바꾼다. */
+  async set(projectId: string, patch: ProjectFlowPatch): Promise<ProjectFlow> {
+    const project = this.store.requireProject(projectId);
+    if (project.isHq) throw new FlowRefused("flow_hq_unsupported");
+    let repo: string | null = null;
+    if (patch.github && !this.get(projectId).github) {
+      if (!this.checkGitHub) throw new FlowRefused("github_not_ready");
+      repo = await this.checkGitHub(project);
+    }
+    const { before, after } = this.store.transaction(() => {
+      this.store.requireProject(projectId);
+      const before = this.get(projectId), map = readObject(this.store, PROJECT_FLOW_KEY), raw = map[projectId];
+      const next: Record<string, unknown> = { ...(raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) };
+      for (const [key, value] of Object.entries(patch)) if (value !== undefined) next[key] = value;
+      if (repo) next.githubRepo = repo;
+      if (patch.github === false) delete next.githubRepo;
+      writeObject(this.store, PROJECT_FLOW_KEY, { ...map, [projectId]: next });
+      return { before, after: this.get(projectId) };
+    });
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      this.store.touchProject(projectId);
+      for (const listener of this.changed) {
+        try { listener(projectId, before, after); } catch (e) { console.warn("[flow] 설정이 바뀐 뒤의 일을 하지 못했습니다:", (e as Error)?.message ?? e); }
+      }
+    }
+    return after;
+  }
+}
+
+const flows = new WeakMap<Database, ProjectFlows>();
+/** 이 저장소의 설정(같은 DB 면 같은 것). */
+export function projectFlows(store: Store): ProjectFlows {
+  let found = flows.get(store.db);
+  if (!found) { found = new ProjectFlows(store); flows.set(store.db, found); }
+  return found;
+}
+
+/** 프로젝트를 지우는 거래 안에서 그 프로젝트의 줄을 뺀다. */
+export function forgetFlow(store: Pick<Store, "db">, projectId: string): void {
+  const map = readObject(store, PROJECT_FLOW_KEY);
+  if (!(projectId in map)) return;
+  delete map[projectId];
+  writeObject(store, PROJECT_FLOW_KEY, map);
+}
+
+// ---- S3 빌드 줄의 설정(줄 자체는 그 갈래가 만든다) ----
+export function buildQueueSetting(store: Pick<Store, "db">): BuildQueueSetting {
+  const saved = readObject(store, BUILD_QUEUE_KEY);
+  return { enabled: saved.enabled === true, slots: saved.slots === 2 || saved.slots === 3 ? saved.slots : DEFAULT_BUILD_QUEUE.slots };
+}
+export function saveBuildQueueSetting(store: Pick<Store, "db" | "transaction">, patch: Partial<BuildQueueSetting>): BuildQueueSetting {
+  return store.transaction(() => {
+    writeObject(store, BUILD_QUEUE_KEY, { ...buildQueueSetting(store), ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) });
+    return buildQueueSetting(store);
+  });
+}

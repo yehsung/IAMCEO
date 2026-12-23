@@ -65,6 +65,7 @@ import type { MemberRevisions, OperationKind, OperationReceipt, OperationStatus,
 import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, DomainRecorder, LifecycleJournal, MessageReadStore, ProjectPatchStore, RunnerRecoveryStore, StoppedInputState, TerminalLease, RunnerRecoveryState, ReportReferences, BoardReview } from "./service-contracts.ts";
 import type { RunnerTerminalIdentity } from "./runner/types.ts";
 import type { Bus } from "./bus.ts";
+import { forgetFlow, projectFlowField } from "./project-flow.ts";
 import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
 import { baseTitle, pickPrevious, planTidy, tidyFamilies, tidyReport, unchainedKey, VERSION_WINDOW_MS, type ChainBasis, type ChainFile, type TidyBlocks, type TidyPlan, type TidyReport } from "./file-versions.ts";
 import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY } from "./tailnet-https.ts";
@@ -2220,6 +2221,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     outer.push(emit);
   }
 
+  /** 0.4.0: 이 저장소 밖에서 저장한 프로젝트 설정(project-flow.ts)이 바뀌었다고 화면에 알린다. */
+  touchProject(projectId: string): void { this.emitProject(projectId); }
+
   /** 프로젝트 하나를 화면에 다시 알린다(비서가 생기거나 모드가 바뀌어 Project.secretary 가 달라졌다). */
   private emitProject(projectId: string): void {
     this.afterCommit(() => {
@@ -2786,7 +2790,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private projectFrom(r: Row): Project {
     const secretary = this.projectSecretary(r.id);
     const worktrees = this.projectWorktrees(r.id);
-    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}) };
+    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}), ...projectFlowField(this, r.id) };
   }
 
   /**
@@ -4349,6 +4353,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", FOLDER_TRUST_KEY, JSON.stringify(trust));
       }
       for (const memberId of memberIds) this.setRestartWake(memberId, null);
+      forgetFlow(this, id);
       this.lastConnections.delete(id);
       this.emitProjects();
       return { project, memberIds, attachments, pictures: unreferencedPictures(this.db, pictures) };

@@ -1481,6 +1481,7 @@ export async function diagnoseCommand(args: string[]): Promise<void> {
     const report = await doctorReportForCli(cliLang());
     let db: import("bun:sqlite").Database | null = null;
     try { if (existsSync(config.dbPath)) db = new Database(config.dbPath, { readonly: true }); } catch { db = null; }
+    db?.exec("PRAGMA busy_timeout = 3000");
     try {
       result = await createDiagnostics({ home: config.home, dbPath: config.dbPath, config, db, source: "cli",
         versions: { server: VERSION, buildId: await buildId().catch(() => null) }, doctor: report, server: null });

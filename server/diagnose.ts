@@ -2,6 +2,7 @@
 // 백업 상태, DB 의 상태 요약(ID·상태·시각·개수)을 ~/.iamceo/diagnostics/<시각>/ 에 모으고 같은 이름의 .zip 을 만든다.
 // 넣지 않는 것: 대화·보고·결재·할 일·자료의 본문, 첨부 파일, 접속 코드, 팀장 열쇠(MCP 토큰), 알림 토큰, 환경 변수 값.
 // DB 는 허용 목록의 열만 옮기고(본문 열은 아예 읽지 않는다), 로그는 아는 비밀을 지운 뒤 끝부분만 넣는다.
+// 비밀 목록을 읽지 못했으면 로그와 충돌 보고서는 넣지 않는다.
 import type { Database } from "bun:sqlite";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { arch, homedir, platform, release } from "node:os";
@@ -52,28 +53,41 @@ export interface DiagnoseInput {
 
 // ---- 가리기 ----
 
-/** 로그·요약에 섞일 수 있는 비밀. 접속 코드, 팀장 열쇠, 알림 토큰. */
-function collectSecrets(input: DiagnoseInput): string[] {
+/** 로그·요약에 섞일 수 있는 비밀. 접속 코드, 팀장 열쇠, 알림 토큰.
+ *  complete=false 면 DB 에서 다 읽지 못한 것이라, 가릴 것을 모르는 로그는 넣으면 안 된다. */
+function collectSecrets(input: DiagnoseInput): { secrets: string[]; complete: boolean } {
   const secrets = new Set<string>();
   if (input.config?.accessCode) secrets.add(input.config.accessCode);
   for (const value of input.extraSecrets ?? []) secrets.add(value);
   // 알림 중계 설치 비밀(push-relay.json). 파일 자체는 넣지 않지만 로그에 섞였을 때를 대비해 가린다.
   for (const value of pushRelaySecrets(input.home)) secrets.add(value);
+  // DB 파일이 있는데 열지 못했으면 읽지 못한 것이다.
+  let complete = input.db !== null || !existsSync(input.dbPath);
   if (input.db) {
     for (const sql of ["SELECT token AS v FROM members", "SELECT token AS v FROM push_devices WHERE token IS NOT NULL", "SELECT token AS v FROM glance_subscriptions"]) {
-      try { for (const row of input.db.query<{ v: string | null }, []>(sql).all()) if (row.v) secrets.add(row.v); } catch { /* 옛 스키마 */ }
+      try { for (const row of input.db.query<{ v: string | null }, []>(sql).all()) if (row.v) secrets.add(row.v); }
+      catch (error) {
+        // 표나 칸이 아직 없는 옛 DB 에는 그 비밀도 없다. 잠김·깨짐 같은 다른 오류는 못 읽은 것이다.
+        if (error instanceof Error && /^no such (table|column)\b/.test(error.message)) continue;
+        complete = false;
+        break;
+      }
     }
   }
   // 너무 짧은 값은 평범한 낱말까지 지운다. 접속 코드·열쇠는 모두 이보다 길다.
-  return [...secrets].filter(value => value.length >= 8).sort((a, b) => b.length - a.length);
+  return { secrets: [...secrets].filter(value => value.length >= 8).sort((a, b) => b.length - a.length), complete };
 }
 
-export function redact(text: string, secrets: readonly string[]): string {
+/** keep: 비밀과 모양이 같지만 남길 값(빌드 번호). */
+export function redact(text: string, secrets: readonly string[], keep: readonly string[] = []): string {
   let out = text;
   for (const secret of secrets) out = out.split(secret).join(MASK);
   return out
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi, `$1${MASK}`)
-    .replace(/((?:IAMCEO_TOKEN|accessCode|access_code|token|password|secret|api[_-]?key)["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/-]{8,}/gi, `$1${MASK}`);
+    .replace(/((?:IAMCEO_TOKEN|accessCode|access_code|token|password|secret|api[_-]?key)["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/-]{8,}/gi, `$1${MASK}`)
+    // DB 에서 이미 지워진 옛 값은 목록에 없다. 팀장 열쇠와 기기 알림 토큰(16진수)은 모양으로도 가린다.
+    .replace(/tk_[A-Za-z0-9]{16,}/g, MASK)
+    .replace(/[0-9a-f]{64,}/gi, value => keep.includes(value) ? value : MASK);
 }
 
 // ---- 모으기 ----
@@ -352,9 +366,12 @@ export async function createDiagnostics(input: DiagnoseInput): Promise<DiagnoseR
   const dir = join(root, base);
   mkdirSync(join(dir, "logs"), { recursive: true, mode: 0o700 });
 
-  const secrets = collectSecrets(input);
+  const { secrets, complete } = collectSecrets(input);
+  // 잠긴 DB 는 위에서 이미 기다려 보았다. 명령줄에서 연 연결은 남은 질의마다 또 기다리지 않는다.
+  if (!complete && input.source === "cli") try { input.db?.exec("PRAGMA busy_timeout = 0"); } catch { /* 요약도 비게 된다 */ }
+  const keep = input.versions.buildId ? [input.versions.buildId] : [];
   const files: { name: string; text: string }[] = [];
-  const add = (name: string, text: string) => files.push({ name, text: redact(text, secrets) });
+  const add = (name: string, text: string) => files.push({ name, text: redact(text, secrets, keep) });
   const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
   const config = input.config;
 
@@ -362,6 +379,7 @@ export async function createDiagnostics(input: DiagnoseInput): Promise<DiagnoseR
   add("summary.json", json({
     createdAt: now.toISOString(),
     source: input.source,
+    ...(complete ? {} : { omitted: "비밀 목록을 읽지 못해 로그를 뺐습니다 · logs left out: the list of secrets to mask could not be read" }),
     versions: { server: input.versions.server, buildId: input.versions.buildId ?? null, bun: Bun.version, os: `${platform()} ${release()}`, arch: arch() },
     server: input.server ?? null,
     config: config ? {
@@ -389,16 +407,18 @@ export async function createDiagnostics(input: DiagnoseInput): Promise<DiagnoseR
   let dbBytes: Record<string, number | null> = {};
   for (const suffix of ["", "-wal", "-shm"]) dbBytes[`iamceo.db${suffix}`] = safeRows(() => statSync(`${input.dbPath}${suffix}`).size, null);
   add("backups.json", json({ dbBytes, snapshots: backupList(join(input.home, "backups")) }));
-  const logDir = input.logDir ?? join(input.home, "logs");
-  for (const name of ["server.log", "server.err.log"]) {
-    const tail = readTail(join(logDir, name), LOG_TAIL_BYTES);
-    if (tail !== null) add(`logs/${name}.txt`, tail);
-    const previous = readTail(join(logDir, `${name}.1`), LOG_PREVIOUS_TAIL_BYTES);
-    if (previous !== null) add(`logs/${name}.1.txt`, previous);
+  if (complete) {
+    const logDir = input.logDir ?? join(input.home, "logs");
+    for (const name of ["server.log", "server.err.log"]) {
+      const tail = readTail(join(logDir, name), LOG_TAIL_BYTES);
+      if (tail !== null) add(`logs/${name}.txt`, tail);
+      const previous = readTail(join(logDir, `${name}.1`), LOG_PREVIOUS_TAIL_BYTES);
+      if (previous !== null) add(`logs/${name}.1.txt`, previous);
+    }
+    add("events.txt", eventLines(logDir).join("\n") + "\n");
+    const crashDir = input.crashReportsDir === undefined ? join(homedir(), "Library", "Logs", "DiagnosticReports") : input.crashReportsDir;
+    if (crashDir) add("crash-reports.txt", crashReports(crashDir));
   }
-  add("events.txt", eventLines(logDir).join("\n") + "\n");
-  const crashDir = input.crashReportsDir === undefined ? join(homedir(), "Library", "Logs", "DiagnosticReports") : input.crashReportsDir;
-  if (crashDir) add("crash-reports.txt", crashReports(crashDir));
   const ledger = safeRows(() => readFileSync(join(input.home, "cli-versions.json"), "utf8"), null);
   if (ledger !== null) add("cli-versions.json", ledger);
   // E1: 서버가 run/events/compare.json 에 남긴 일치·불일치 숫자. 세션 기록·글 본문은 없다.

@@ -2603,6 +2603,7 @@ final class AppStore: ProjectManagementStore {
         if base.boardTidyHours != draft.boardTidyHours { patch.boardTidyHours = draft.boardTidyHours }
         // An older server has no such setting (nil); never send it there, the strict schema would refuse the whole save.
         if base.reportLanguage != nil, base.reportLanguage != draft.reportLanguage { patch.reportLanguage = draft.reportLanguage }
+        if base.idleSleepHours != nil, base.idleSleepHours != draft.idleSleepHours { patch.idleSleepHours = draft.idleSleepHours }
         // CLI 마다의 직급표에서 고친 칸만(모델·effort 따로). 고친 것이 없으면 그 표는 싣지 않는다.
         for cli in RankSettingsCLI.allCases {
             let before = base[keyPath: cli.ranksKeyPath], after = draft[keyPath: cli.ranksKeyPath]

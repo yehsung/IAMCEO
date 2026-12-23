@@ -530,6 +530,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyMac: false,
   macScriptNotifications: true,
   boardTidyHours: 6,
+  // 0.3.5: 하루 넘게 쉰 팀장을 재워 메모리를 비운다(settings 표의 키 하나, 옛 판은 무시한다).
+  idleSleepHours: 24,
   // 저장된 값이 없는 DB 는 이 Store 를 처음 열 때 정한다(initPermissionAcknowledged). 여기 값은 그 전의 안전한 기본이다.
   permissionAcknowledged: true,
   // B1: 늘 내려 보내 앱이 '이 서버는 보고 언어를 안다'고 알게 한다. settings 표의 키 하나라 옛 판으로 되돌려도 무시된다.

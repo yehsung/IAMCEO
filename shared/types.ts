@@ -1096,6 +1096,8 @@ export interface Settings {
   macScriptNotifications?: boolean; // 기본 true; notifyMac 동의와 별개인 서버 알림 경로 스위치
   /** 총괄에게 판 정리(결재·내 할 일·진행판·지금 상황)를 맡기는 간격(시간). 0 이면 끈다. 기본 6. */
   boardTidyHours: number;
+  /** 0.3.5: 이만큼(시간) 쉰 팀장을 스스로 재운다. 0 이면 끈다. 기본 24. */
+  idleSleepHours: number;
   /**
    * 대표가 권한 방식(묻지 않고 실행 등)을 확인했는가. 새로 만든 빈 DB 는 false, 이미 쓰던 DB 는 true 로 시작한다.
    * true 로만 바꿀 수 있다. 없으면 구형 서버이며 앱은 true 로 읽는다.

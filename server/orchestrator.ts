@@ -96,6 +96,7 @@ import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts, Terminal
 import { ApiError, type AppliedConfig, type ExecutionJournal, type NewDelivery, type Store, type WorktreeRole } from "./store.ts";
 import { clipUtf16, RESERVED_HANDLES } from "./text.ts";
 import { BoardHygiene } from "./board-hygiene.ts";
+import { IdleSleeper } from "./idle-sleep.ts";
 import { gitBranch } from "./git-branch.ts";
 import { TerminalControl } from "./terminal-control.ts";
 import { OwnerFlows } from "./flows/owner.ts";
@@ -858,6 +859,7 @@ export class Orchestrator implements OrchestratorApi {
   private readonly geminiQuota: GeminiQuotaReader | null;
   /** 판 정리·묵은 할 일 알림·직접 띄운 CLI 의 상태(board-hygiene.ts). */
   private readonly boardHygiene: BoardHygiene;
+  private readonly idleSleeper: IdleSleeper;
   /** 대표 쪽 업무 흐름: 메시지·결재 답·할 일, 받을 사람 없이 멈춘 대표의 글(flows/owner.ts). */
   private readonly ownerFlows: OwnerFlows;
   /** 직원 쪽 업무 흐름: MCP 도구·지시·보고·ask·결재 닫기·수신함(flows/member.ts). */
@@ -894,6 +896,13 @@ export class Orchestrator implements OrchestratorApi {
     });
     this.deliveryRecovery = deps.deliveryRecovery ?? new OrchestratorDeliveryRecovery(this.store, member => this.recoveryRunner(member), dispatch => this.writerDone(dispatch), memberId => this.repairAdmitted(memberId), dispatch => this.writing(dispatch));
     this.timings = { ...DEFAULT_TIMINGS, ...deps.timings };
+    this.idleSleeper = new IdleSleeper({
+      members: () => this.closed || this.recovering ? [] : this.store.listAllMembers(),
+      hours: () => this.store.getSettings().idleSleepHours,
+      resumable: (member) => this.runnerOf(member).sessionExists?.(this.runnerMember(member, this.store.requireProject(member.projectId))) !== false,
+      sleep: (member) => this.sleepMember(member.id),
+      slept: (member, hours) => { this.store.appendActivity(member.id, "system", textRef("activity.idle_slept", { hours: String(hours) })); },
+    });
     this.boardHygiene = new BoardHygiene({
       store: this.store,
       timings: this.timings,
@@ -2613,9 +2622,13 @@ export class Orchestrator implements OrchestratorApi {
     });
     // 0.3.0(W12-2): 10분 간격으로 오래 잠든 팀장의 깨끗한 작업본을 치우고 빌드 폴더 크기를 잰다(기록이 없으면 할 일이 없다).
     this.tickStep("worktree_sweep", () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.sweep().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); });
+    this.tickStep("idle_sleep", () => { void this.sleepIdleMembers().catch(e => console.warn("오래 쉰 팀장 재우기 실패:", (e as Error).message)); });
     // 0.3.0(W11): 반영 중 서버가 다시 켜졌는데 그 merge 의 git 이 아직 돌아 기동 복구가 남겨 둔 반영 일지를 다시 본다(일지가 없으면 git 을 부르지 않는다).
     this.tickStep("worktree_merge_journal", () => { void this.worktrees.recheckMerges().catch(e => console.warn("작업본 반영 일지 확인 실패:", (e as Error).message)); });
   }
+
+  /** 0.3.5: 오래 쉰 팀장을 재운다(idle-sleep.ts). 10분에 한 번만 본다. */
+  sleepIdleMembers(now = Date.now()): Promise<string[]> { return this.idleSleeper.run(now); }
 
   /** Passive reminders never pump, start a session, or wake a sleeping member. 판 정리는 board-hygiene.ts 가 맡는다. */
   checkStaleTodos(now = Date.now()): string[] {

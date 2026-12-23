@@ -25,6 +25,19 @@ import XCTest
         XCTAssertNil(encoded["reportLanguage"])
     }
 
+    /// 0.3.5 쉬는 팀장 재우기: 이 칸을 모르는 옛 서버에는 줄도 값도 만들지 않고, 이것만 바꿔도 저장할 수 있다.
+    func testIdleSleepHoursIsOptionalAndCountsAsAnEdit() throws {
+        XCTAssertNil(try decode(Settings.self, "{}").idleSleepHours)
+        XCTAssertEqual(try decode(Settings.self, #"{"idleSleepHours":0}"#).idleSleepHours, 0)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings())) as? [String: Any])
+        XCTAssertNil(encoded["idleSleepHours"])
+        var base = Settings(); base.idleSleepHours = 24
+        var draft = base; draft.idleSleepHours = 0
+        XCTAssertNotEqual(SettingsView.signature(draft), SettingsView.signature(base))
+        XCTAssertTrue(SettingsView.generalEdited(draft, base))
+        XCTAssertEqual([0, 12, 24, 72].map(SettingsView.idleSleepLabel), ["끔", "12시간 뒤", "1일 뒤", "3일 뒤"])
+    }
+
     func testChoicesAreNamedInTheirOwnLanguage() {
         XCTAssertEqual(SettingsView.reportLanguages, ["ko", "en"])
         XCTAssertEqual(SettingsView.reportLanguages.map(SettingsView.reportLanguageLabel), ["한국어", "English"])

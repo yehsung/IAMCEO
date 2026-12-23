@@ -151,6 +151,7 @@ export const SERVER_TEXTS = {
   "activity.exit": { ko: "초기/실행 종료: {reason} (exit_code={code})", en: "Session ended: {reason} (exit code {code})" },
   "activity.decision_closed_by_answer": { ko: "결재 #{id}를 대표 답 #{answer}에 따라 닫았습니다: {issue}", en: "Closed decision #{id} based on your answer #{answer}: {issue}" },
   "activity.decision_closed_by_answer_group": { ko: "결재 #{id}를 대표 답 #{answer}에 따라 닫았습니다 (같은 그룹)", en: "Closed decision #{id} based on your answer #{answer} (same group)" },
+  "activity.idle_slept": { ko: "{hours}시간 넘게 쉬어 잠재웠습니다. 일을 맡기면 이어서 엽니다", en: "Put to sleep after resting for over {hours} hours. It reopens when you give it work" },
   "activity.restart_reopened": { ko: "Mac이나 실행 엔진이 다시 시작되어 꺼졌던 세션을 이어서 열었습니다", en: "The Mac or the engine restarted; the session that closed was reopened to continue" },
   // 0.2.10: Gemini(Antigravity CLI)는 이어 열 대화를 열지 못하면 오류 없이 새 대화를 연다. 대화 id 가 바뀐 것으로 안다.
   "activity.gemini_auto_fallback": { ko: "Antigravity CLI가 이번 실행에서 auto 모드로 뜨지 않았습니다. 쉬는 때에 같은 대화를 auto 대신의 모드(파일 고치기·샌드박스 안 명령만 자동 승인)로 다시 엽니다", en: "Antigravity CLI didn't start in auto mode this time. When idle, the same conversation reopens in a mode that stands in for auto (only file edits and sandboxed commands are approved automatically)" },

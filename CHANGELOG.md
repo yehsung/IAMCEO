@@ -13,6 +13,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **그대로 쓰라고 준 글이 바뀌지 않습니다(비서 모드).** 대본처럼 긴 글이나 `A -> B` 처럼 바꾸라고 한 말을 올라온 자료와 글자까지 견줍니다. 다르면 팀장이 보고하기 전에 고치게 하고, 그래도 다른 채 온 곳은 요청 카드와 결재 카드에 `보내신 글과 두 곳 달라요`로 보입니다. 원래 글, 지금 글, 바꾸라고 하신 말을 볼 수 있습니다.
 - **처음에는 지켜보기만 합니다.** 업데이트한 직후에는 아무것도 막지 않고 화면도 그대로입니다. 켜면 위의 표시가 보입니다. 아직 앱 설정에는 스위치가 없고 Mac 서버의 설정(`checks`)으로 켭니다.
 - **못 하는 것:** pptx·pdf·그림 속 글은 견주지 못해 `글자를 못 견줬어요`라고 알립니다. 답이 비었는지와 글자가 같은지만 보므로, 했다는 답이 정말인지나 잘 만들었는지는 가리지 못합니다.
+- **하루 넘게 쉰 팀장은 저절로 잠듭니다.** 쉬는 팀장 한 명이 메모리를 약 0.2GB 쓰던 것을 비웁니다. 대화는 그대로 남고, 일을 맡기면 이어서 엽니다. 열린 결재나 쓰던 글이 있거나 뒤에서 도는 작업이 있으면 재우지 않습니다. 설정에서 시간을 바꾸거나 끌 수 있습니다.
 
 ### 0.3.4 — 2026-12-23
 
@@ -314,6 +315,7 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **Text you said to use as is stays as is (assistant mode).** Long text such as a script, and changes you spell out like `A -> B`, are compared letter by letter with the file that comes back. If something differs, the lead has to fix it before reporting. Anything that still differs shows on the request and decision cards as `2 places differ from your text`, with the original, the current text and the words you used to ask for the change.
 - **It starts by only watching.** Right after the update nothing is blocked and the screens look the same. The cards above appear once it's turned on. There is no switch in the app yet; it is the Mac server setting `checks`.
 - **What it can't do:** Text inside pptx, pdf and images isn't compared, and the list says so. It only checks that every item has an answer and that the letters match, so it can't tell whether "done" is true or the work is good.
+- **Staff that rest for over a day go to sleep on their own.** Each resting staff member was holding about 0.2 GB of memory. The conversation stays, and it reopens when you give it work. Staff with an open decision, an unsent draft or background work stay awake. You can change the time or turn this off in Settings.
 
 ### 0.3.4 — 2026-12-23
 

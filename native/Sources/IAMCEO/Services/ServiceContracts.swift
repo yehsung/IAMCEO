@@ -103,6 +103,8 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var permissionAcknowledged: Bool? = nil
     /// "ko" | "en". Only sent when changed, which the settings screen allows only on a server that reports it.
     var reportLanguage: String? = nil
+    /// 0.3.5. Only sent when changed, on a server that reports it.
+    var idleSleepHours: Int? = nil
 }
 
 struct TodoPatchRequest: Encodable, Sendable { let done: Bool }

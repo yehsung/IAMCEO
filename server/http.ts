@@ -478,6 +478,8 @@ const SettingsSchema = z
     macScriptNotifications: z.boolean(),
     // 0 이면 끈다. 화면은 끔·3·6·12·24 를 고르게 한다.
     boardTidyHours: z.number().int().min(0).max(168),
+    // 0 이면 끈다. 화면은 끔·12시간·1일·3일·7일을 고르게 한다.
+    idleSleepHours: z.number().int().min(0).max(720),
     // 확인은 되돌리지 않는다. 받은 설정을 통째로 돌려보내는 화면이 있어 false 도 받되, 바꾸지는 않는다(acknowledged).
     permissionAcknowledged: z.boolean(),
     // B1: 대표에게 쓰는 글의 언어. 서버 머리말([대표]·[총괄])은 언어와 상관없이 그대로다.
@@ -576,7 +578,7 @@ function operationResponse(receipt: OperationReceipt): Response {
       const { memberId, action, claimId, sessionGeneration, inputSequence, leaseId, expiresAt } = receipt.result;
       result = { memberId, action, claimId, sessionGeneration, inputSequence, leaseId, expiresAt }; break;
     }
-    case "settings": result = { settings: publicFields(receipt.result.settings, ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault", "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks"]), revision: receipt.result.revision }; break;
+    case "settings": result = { settings: publicFields(receipt.result.settings, ["backend", "permissionMode", "ranks", "codexRanks", "geminiRanks", "maxConcurrentTurns", "compactAtPct", "contextWindowDefault", "contextWindows", "maxAwakeWorkers", "notifyMac", "macScriptNotifications", "boardTidyHours", "idleSleepHours", "permissionAcknowledged", "reportLanguage", "notifyCliUpdates", "checks"]), revision: receipt.result.revision }; break;
     case "member_config": result = { member: receiptMember(receipt.result.member), configRevision: receipt.result.configRevision, sessionGeneration: receipt.result.sessionGeneration }; break;
     case "todo_done": result = { todo: publicFields(receipt.result.todo, ["id", "projectId", "memberId", "who", "title", "detail", "done", "doneAt", "createdAt", "outcome", "closeReason", "closedBy"]), revision: receipt.result.revision }; break;
   }

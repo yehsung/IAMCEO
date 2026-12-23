@@ -1599,6 +1599,10 @@ struct SettingsView: View {
                     numberControl(String(localized: "팀장 수 경보"), unit: String(localized: "명"), value: $draft.maxAwakeWorkers, range: 1...256)
                 }
                 RowDivider(inset: 0)
+                if let hours = draft.idleSleepHours {
+                    SettingsRow(String(localized: "쉬는 팀장 재우기"), hint: String(localized: "메모리를 비웁니다. 일을 맡기면 대화를 이어서 엽니다"), hintBelowOnPhone: true) { idleSleepMenu(hours) }
+                    RowDivider(inset: 0)
+                }
                 SettingsRow(String(localized: "문맥 기준"), hint: Self.compactAtHint, hintBelowOnPhone: true) {
                     numberControl(String(localized: "문맥 기준"), unit: "%", value: $draft.compactAtPct, range: 1...100, step: 5)
                 }
@@ -1622,6 +1626,18 @@ struct SettingsView: View {
             options.append(SettingsChoiceTiles.Option(id: draft.permissionMode, title: draft.permissionMode, detail: String(localized: "서버에 저장된 값입니다")))
         }
         return options
+    }
+
+    private func idleSleepMenu(_ current: Int) -> some View {
+        SetupMenu(Self.idleSleepLabel(current), compact: true, label: String(localized: "쉬는 팀장 재우기")) {
+            ForEach(Array(Set([0, 12, 24, 72, 168, base.idleSleepHours ?? 24, current])).sorted(), id: \.self) { hours in
+                Toggle(Self.idleSleepLabel(hours), isOn: menuCheck(current == hours) { draft.idleSleepHours = hours })
+            }
+        }
+        .frame(width: isMac ? 120 : 128)
+    }
+    static func idleSleepLabel(_ hours: Int) -> String {
+        hours == 0 ? String(localized: "끔") : hours % 24 == 0 ? String(localized: "\(hours / 24)일 뒤") : String(localized: "\(hours)시간 뒤")
     }
 
     private var tidyMenu: some View {
@@ -2325,6 +2341,7 @@ struct SettingsView: View {
         if mine.notifyCliUpdates != previous.notifyCliUpdates, next.notifyCliUpdates != nil { next.notifyCliUpdates = mine.notifyCliUpdates }
         if mine.boardTidyHours != previous.boardTidyHours { next.boardTidyHours = mine.boardTidyHours }
         if mine.reportLanguage != previous.reportLanguage { next.reportLanguage = mine.reportLanguage }
+        if mine.idleSleepHours != previous.idleSleepHours, next.idleSleepHours != nil { next.idleSleepHours = mine.idleSleepHours }
         next = RankSettingsEditing.rebase(previous: previous, mine: mine, onto: next)
         base = edit.base; draft = next; store.setSettingsDraft(next)
         saveError = String(localized: "새 설정과 내 변경을 확인한 뒤 저장해 주세요.")
@@ -2450,7 +2467,7 @@ struct SettingsView: View {
     /// B1: the report language is part of it, so changing only the language can be saved and another device's change shows up here.
     static func signature(_ settings: Settings) -> String {
         var parts = [settings.permissionMode, "\(settings.maxConcurrentTurns)", "\(settings.compactAtPct)", "\(settings.maxAwakeWorkers)", "\(settings.notifyMac)", "\(Int(settings.boardTidyHours.rounded()))", settings.reportLanguage ?? "",
-                     settings.notifyCliUpdates.map { "\($0)" } ?? ""]
+                     settings.notifyCliUpdates.map { "\($0)" } ?? "", settings.idleSleepHours.map { "\($0)" } ?? ""]
         parts += RankSettingsEditing.signature(settings)
         return parts.joined(separator: "|")
     }
@@ -2460,7 +2477,7 @@ struct SettingsView: View {
         draft.permissionMode != base.permissionMode || draft.maxConcurrentTurns != base.maxConcurrentTurns
             || draft.maxAwakeWorkers != base.maxAwakeWorkers || draft.compactAtPct != base.compactAtPct
             || Int(draft.boardTidyHours.rounded()) != Int(base.boardTidyHours.rounded())
-            || (draft.reportLanguage ?? "") != (base.reportLanguage ?? "")
+            || (draft.reportLanguage ?? "") != (base.reportLanguage ?? "") || draft.idleSleepHours != base.idleSleepHours
     }
 }
 

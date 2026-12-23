@@ -208,7 +208,7 @@ export interface OpsRuntimeOptions {
   owner?: import("../server/home-owner.ts").HomeOwner;
   createOrchestrator?: typeof import("../server/orchestrator.ts").createOrchestrator;
   startServer?: typeof import("../server/http.ts").startServer;
-  client?: Pick<import("../server/push/apns.ts").APNsClient, "send" | "status" | "close">;
+  client?: Pick<import("../server/push/apns.ts").APNsClient, "send" | "status" | "close"> & Partial<Pick<import("../server/push/apns.ts").APNsClient, "signer">>;
   backupPolicy?: Partial<import("../server/backup.ts").BackupPolicy>;
   sweepIntervalMs?: number;
   /** First expensive maintenance runs after readiness and a quiet startup window. */
@@ -262,10 +262,10 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
   options.signal?.addEventListener("abort", stopIngress, { once: true });
   try {
     const [{ Bus }, { openDb }, http, orchestration, { Store }, { PushStore }, { PushEventRecorder }, { PushWorker },
-      { createPushClient, serverPushRelayOptions }, { BackupManager }, { StorageMaintenance, createStorageReferences }, { requireRestoreOutboundEnabled }] = await Promise.all([
+      { createPushClient, serverPushRelayOptions }, { GlanceSender }, { BackupManager }, { StorageMaintenance, createStorageReferences }, { requireRestoreOutboundEnabled }] = await Promise.all([
       import("../server/bus.ts"), import("../server/db.ts"), import("../server/http.ts"), import("../server/orchestrator.ts"),
       import("../server/store.ts"), import("../server/push/store.ts"), import("../server/push/events.ts"), import("../server/push/worker.ts"),
-      import("../server/push/relay.ts"), import("../server/backup.ts"), import("../server/storage-maintenance.ts"),
+      import("../server/push/relay.ts"), import("../server/push/glance-sender.ts"), import("../server/backup.ts"), import("../server/storage-maintenance.ts"),
       import("../server/restore.ts"),
     ]);
     const identity = await buildId();
@@ -295,7 +295,8 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     orch.runtimeInfo = async () => ({ ...await runtimeInfo(), daemon: { ready, buildId: identity, version: VERSION }, ...(backups ? { backup: backups.status() } : {}) });
     const context = { config, store, bus, orch, delivery: orch.deliveryRecovery, loopMonitor,
       daemon: () => ({ ready, buildId: identity, version: VERSION }),
-      push: { store: push, providers: () => client!.status(), wake: () => worker?.wake() } };
+      push: { store: push, providers: () => client!.status(), wake: () => worker?.wake() },
+      glanceSender: new GlanceSender(environment => client!.signer?.(environment) ?? null) };
     server = await (options.startServer ?? http.startServer)(context);
     if (options.signal?.aborted) stopIngress();
     // 팀장의 도구 연결은 이 Mac 안에서만 받는다. loopback 주소가 열려 있으면 그 주소를 쓴다.

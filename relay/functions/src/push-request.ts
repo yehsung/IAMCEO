@@ -27,7 +27,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^(?:[0-9a-fA-F]{2}){1,512}$/;
 // 0.2.7(D4-3): tailnet_off(서버 Mac 의 Tailscale 꺼짐). 이 판 전의 중계는 모르는 종류라 거절한다(400, 그 전달만 실패. Mac 은 중계를 멈추지 않는다).
 // 0.2.11: cli_update(서버 Mac 의 AI 도구 새 판). target 에 cli·version 이 더 든다(글을 그 값으로 만든다. 검사는 buildAPNsPayload).
-const KINDS: readonly string[] = [...PUSH_KINDS, "test", "tailnet_off", "cli_update"];
+// 0.3.4: secretary_reply(비서 글마다). 이 판 전의 중계는 거절한다(그 전달만 실패).
+const KINDS: readonly string[] = [...PUSH_KINDS, "test", "tailnet_off", "cli_update", "secretary_reply"];
 const TARGET_KEYS = new Set(["screen", "projectId", "decisionId", "memberId", "messageId", "groupId", "cli", "version"]);
 
 function object(value: unknown): value is Record<string, unknown> {

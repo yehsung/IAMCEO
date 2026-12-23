@@ -53,7 +53,18 @@ When it starts, the server reads the installed Claude Code and Codex versions, r
 
 ### A tool-approval card closed
 
-With the permission mode set to "ask only when risky" or "ask every time", a staff member's tool-permission prompt also appears in 결재함 (Inbox) as a "도구 승인" (Tool approval) card. **허용** (Allow) runs it this one time; **거절** (Deny) does not run it and tells the staff member, with your note. Pick one of the two. A note sent without choosing counts as **거절** (Deny). The card closes when you have not answered within 10 minutes, when the prompt was answered in the terminal first, or when the server stops or restarts. A closed card cannot be reopened: if the staff member is still stopped, open that staff member's terminal from the team screen and answer the prompt there. If no card appears at all, check whether that staff member runs in "don't ask" mode or is a Codex staff member (cards appear for Claude Code and Gemini staff). With "ask only when risky", a Gemini (Antigravity CLI) staff member's shell commands are judged by Antigravity itself: a risky command shows its approval prompt in that staff member's terminal instead of a card (with the approval-wait notification), while files outside the project folder, web pages and other connected tools come as cards. A staff member reopened in the closest mode because auto did not start also asks with a card before running a command outside the sandbox. Gemini cards also appear for tools a subagent wants to use.
+When a staff member stops at a prompt, the prompt appears in 결재함 (Inbox) as a "도구 승인" (Tool approval) card. This can happen even in "don't ask" mode, because Claude Code stops on its own and asks before a command that might delete something. The card shows the command or the change as it is, says whether it deletes something or is hard to undo, and counts the places hidden because they look secret.
+
+There are two kinds of card.
+
+- **Allow or deny** (Claude Code and Gemini): **허용** (Allow) runs it this one time; **거절** (Deny) does not run it and tells the staff member, with your note. A note sent without choosing counts as **거절** (Deny). The card closes when you have not answered within 10 minutes, when the prompt was answered in the terminal first, or when the server stops or restarts.
+- **Screen card** (any other prompt, from any CLI including Codex): the choices in the terminal appear as buttons, and the server presses the one you pick. There is no time limit; the card closes when the prompt closes or changes. If the prompt takes text, what you write in the note field is typed into the terminal. That text is not stored.
+
+A closed card cannot be reopened. If the prompt is still there, a new card appears shortly. The cases below can't be answered in the app, or only in part, so open that staff member's terminal from the team screen and answer there.
+
+- **A card that says part of it isn't visible:** the command or change is too long to show in full. In the app you can only deny it.
+- **A prompt where you tick several items, a prompt that keeps changing, or a terminal whose input is held because the result of an earlier answer is unknown:** you get an approval-wait notification instead of a card.
+- **A card that says the result of your earlier answer is unknown:** the server could not confirm that your answer went through, and the same prompt is still showing. Checking the terminal is the safer way to answer.
 
 ### A usage limit was hit
 

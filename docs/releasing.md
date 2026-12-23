@@ -112,6 +112,8 @@ bash scripts/check.sh server tests/w1-tooling-version.test.ts
 
 ## 3. iPhone 릴리스
 
+iPhone 앱 안에는 위젯 확장(`IAMCEO-Widgets`, 번들 ID `com.yehsung.iamceo.widgets`)이 함께 들어갑니다(0.3.4부터). 버전과 빌드 번호는 앱과 같은 값이 저절로 들어갑니다. 처음 한 번은 이 번들 ID가 Apple 개발자 계정에 푸시 알림 권한과 함께 등록되어야 합니다. 스크립트의 `-allowProvisioningUpdates`가 묶는 단계에서 등록합니다. 올릴 때는 이 Mac의 `Apple Distribution` 인증서와 App Store 프로필 두 개(`IAMCEO AppStore`, `IAMCEO Widgets AppStore`)로 서명합니다. 없으면 스크립트가 빌드 전에 멈춥니다. 인증서를 새로 받거나 프로필이 만료되면 Apple 개발자 사이트나 App Store Connect API(`POST /v1/profiles`, `IOS_APP_STORE`)로 같은 이름의 프로필을 다시 만들어 Xcode의 프로필 폴더에 넣습니다.
+
 ### 준비물
 
 - Mac, Xcode, XcodeGen, Bun

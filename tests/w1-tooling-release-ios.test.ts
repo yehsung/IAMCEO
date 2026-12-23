@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   appleTeamId, ascClient, ascCredentials, ascRequest, ascToken, defaultBuildNumber, exportOptionsPlist, iosBundleId,
-  checkWidgets, parseIosReleaseOptions, submitForReview, uploadScreenshots, type AscApi,
+  checkWidgets, missingProfiles, parseIosReleaseOptions, STORE_PROFILES, submitForReview, uploadScreenshots, type AscApi,
 } from "../scripts/release-ios";
 import pkg from "../package.json";
 
@@ -67,8 +67,12 @@ test("release-ios: the bundle identifier comes from the iPhone target of project
 test("release-ios: export options upload to App Store Connect and leave the version numbers alone", () => {
   const plist = exportOptionsPlist("ABCDE12345");
   for (const text of ["<key>method</key><string>app-store-connect</string>", "<key>destination</key><string>upload</string>",
-    "<key>teamID</key><string>ABCDE12345</string>", "<key>signingStyle</key><string>automatic</string>",
+    "<key>teamID</key><string>ABCDE12345</string>", "<key>signingStyle</key><string>manual</string>",
+    "<key>com.yehsung.iamceo</key><string>IAMCEO AppStore</string><key>com.yehsung.iamceo.widgets</key><string>IAMCEO Widgets AppStore</string>",
     "<key>manageAppVersionAndBuildNumber</key><false/>"]) expect(plist).toContain(text);
+  expect(Object.keys(STORE_PROFILES)).toContain(iosBundleId(projectYml));
+  expect(missingProfiles(["IAMCEO AppStore", "other"])).toEqual(["IAMCEO Widgets AppStore"]);
+  expect(missingProfiles(Object.values(STORE_PROFILES))).toEqual([]);
 });
 
 test("release-ios: credentials come from the environment only, and errors name the variable, never its value", () => {

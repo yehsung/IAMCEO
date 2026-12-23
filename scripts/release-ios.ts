@@ -8,8 +8,8 @@
  * upload builds git archive inputs only, never the working tree.
  */
 import { createHash, createPrivateKey, sign } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
@@ -105,6 +105,26 @@ export function iosBundleId(projectYml: string): string {
   return id;
 }
 
+export const WIDGETS = "PlugIns/IAMCEO-Widgets.appex";
+/** The widget extension must ship inside the app: same version, push entitlement, and the same keychain group as the app (it reads the app's connection from there). */
+export function checkWidgets(version: string, build: string, entitlements: (bundle: string) => string, info: (key: string) => string): void {
+  if (info("CFBundleShortVersionString") !== version || info("CFBundleVersion") !== build) throw new Error("The widget extension's version differs from the app; nothing was uploaded");
+  const [app, widgets] = ["", WIDGETS].map(bundle => {
+    const xml = entitlements(bundle);
+    const groups = /<key>keychain-access-groups<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(xml)?.[1] ?? "";
+    return { push: xml.includes("<key>aps-environment</key>"), groups: [...groups.matchAll(/<string>([^<]+)<\/string>/g)].map(match => match[1]!) };
+  });
+  if (!app!.push || !widgets!.push) throw new Error("The app or its widget extension lacks the push entitlement; nothing was uploaded");
+  if (!app!.groups.length || app!.groups[0] !== widgets!.groups[0]) throw new Error("The app and its widget extension do not share a keychain group; nothing was uploaded");
+}
+
+/** App Store profiles by name, one per signed bundle. Automatic signing would need cloud signing access, which the API key may not have. */
+export const STORE_PROFILES: Record<string, string> = { "com.yehsung.iamceo": "IAMCEO AppStore", "com.yehsung.iamceo.widgets": "IAMCEO Widgets AppStore" };
+/** Names of the profiles that are not installed on this Mac. Read before the long build, not after it. */
+export function missingProfiles(installed: string[]): string[] {
+  return Object.values(STORE_PROFILES).filter(name => !installed.includes(name));
+}
+
 export function exportOptionsPlist(teamId: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -112,7 +132,9 @@ export function exportOptionsPlist(teamId: string): string {
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>upload</string>
   <key>teamID</key><string>${teamId}</string>
-  <key>signingStyle</key><string>automatic</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Apple Distribution</string>
+  <key>provisioningProfiles</key><dict>${Object.entries(STORE_PROFILES).map(([bundle, name]) => `<key>${bundle}</key><string>${name}</string>`).join("")}</dict>
   <key>uploadSymbols</key><true/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
@@ -268,6 +290,11 @@ export function uploadBuild(options: IosReleaseOptions, env: Env = process.env):
     if (process.platform !== "darwin") throw new Error("Build on a Mac with Xcode and XcodeGen");
     credentials = ascCredentials(env); team = appleTeamId(env);
     for (const tool of ["git", "tar", "xcodegen", "xcodebuild"]) if (!Bun.which(tool)) throw new Error(`Required release tool missing: ${tool}`);
+    const folder = join(homedir(), "Library/Developer/Xcode/UserData/Provisioning Profiles");
+    const names = !existsSync(folder) ? [] : readdirSync(folder).filter(file => file.endsWith(".mobileprovision"))
+      .map(file => /<key>Name<\/key>\s*<string>([^<]*)</.exec(read(["/usr/bin/security", "cms", "-D", "-i", join(folder, file)]))?.[1] ?? "");
+    const missing = missingProfiles(names);
+    if (missing.length) throw new Error(`App Store provisioning profile not installed: ${missing.join(", ")} (docs/releasing.md)`);
   }
   const work = dry ? "$WORK" : mkdtempSync(join(tmpdir(), "iamceo-ios-release-"));
   const native = join(work, "native");
@@ -301,6 +328,9 @@ export function uploadBuild(options: IosReleaseOptions, env: Env = process.env):
       const info = join(archive, "Info.plist");
       const print = (key: string) => read(["/usr/libexec/PlistBuddy", "-c", `Print :ApplicationProperties:${key}`, info]);
       if (print("CFBundleShortVersionString") !== version || print("CFBundleVersion") !== build) throw new Error("The archive's version or build number differs from the release; nothing was uploaded");
+      const app = join(archive, "Products", "Applications", "IAMCEO.app");
+      checkWidgets(version, build, bundle => read(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", join(app, bundle)]),
+        key => read(["/usr/libexec/PlistBuddy", "-c", `Print :${key}`, join(app, WIDGETS, "Info.plist")]));
       writeFileSync(join(work, "ExportOptions.plist"), exportOptionsPlist(team));
     }
     run(["xcodebuild", "-exportArchive", "-archivePath", archive, "-exportOptionsPlist", join(work, "ExportOptions.plist"), "-exportPath", join(work, "export"), ...auth], dry ? root : native);

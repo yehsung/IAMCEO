@@ -51,7 +51,16 @@ By default Tailscale encrypts the link between the iPhone and the Mac, and the a
 - **If turning notifications on failed before**, update the server and then turn the notification switch on again in the iPhone app's settings (the first prompt does not come back).
 - If notification settings say "The notification service is temporarily unavailable", the relay cannot be reached for now. The server sends again on its own; just wait.
 
-A notification carries a fixed sentence and identifiers only, never conversation content. Tapping it never answers, approves or types anything for you. The fixed sentence is in that iPhone's app language, Korean or English (from 0.2.6). The server learns the language from the app's requests, and when it uses the notification relay it passes along that one language value (`ko` or `en`).
+A notification carries a fixed sentence and identifiers only, never conversation content (if you turn on the Live Activity on the Lock Screen, current work and decision titles come through Apple; see Widgets & Lock Screen below). Tapping it never answers, approves or types anything for you. The fixed sentence is in that iPhone's app language, Korean or English (from 0.2.6). The server learns the language from the app's requests, and when it uses the notification relay it passes along that one language value (`ko` or `en`).
+
+## Widgets & Lock Screen (0.3.4 and later)
+
+Requires Mac server 0.3.4 or later. The app's Settings → Widgets & Lock Screen shows how to add them, with a preview.
+
+- **IAMCEO widget:** your Mac's CPU, memory and storage, how many members are working, and what they are doing. It comes in Lock Screen and Home Screen sizes. For the round Lock Screen widget, you choose which value it shows.
+- **AI limits widget:** how much of the 5-hour and weekly limits Claude, Codex and Gemini have used, and when they reset. The server collects what each tool reports while it runs, so a tool that hasn't run for a while keeps its older value, shown with its age.
+- **Updates:** iOS decides how often widgets refresh, usually every 15 to 60 minutes. The time of the values is shown with them. Home Screen widgets also have a refresh button.
+- **Live Activity on the Lock Screen:** once turned on, it stays on the Lock Screen and in the Dynamic Island and updates as work changes. It is off at first. While it is on, member and project names, current work and decision titles reach your iPhone through Apple's push service. iOS keeps it for up to 8 hours at a time. It is available only when your Mac holds the app's own Apple push key, so installs that use the notification relay don't show the switch.
 
 ## Switching or renewing AI accounts (0.2.8 and later)
 

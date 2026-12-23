@@ -184,13 +184,13 @@ struct InboxView: View {
         return InboxHomePolicy.approvals(store.members).filter { !answerable.contains($0.id) }
     }
     private var uncertainMembers: [Member] { store.members.filter { MemberStatusInfo.isUncertain($0) && !MemberStatusInfo.isNetworkPause($0.statusObservation?.error?.code) } }
-    private var gateOpen: Bool { store.canWrite && store.state?.project.connection.ok == true }
+    private var gateOpen: Bool { store.canWrite && store.projectConnectionOK == true }
     /// Why answers are impossible right now (nil = open). Every reason is global, so it is explained once:
     /// disconnection by the pinned StatusStrips, plus one notice above the list (disconnected / runner).
     private var answerLock: AnswerLock? {
         // F1: 기기에 남긴 마지막 상태를 보는 중이면 끊긴 것과 같다(메모는 남고, 연결되면 답할 수 있다).
         if store.showsOffline || store.lastSeen != nil { return .disconnected }
-        if store.state?.project.connection.ok != true { return .runner }
+        if store.projectConnectionOK != true { return .runner }
         return nil
     }
     /// Fallback for the per-card lock explanation. Draft fields remain available while disconnected.
@@ -245,12 +245,12 @@ struct InboxView: View {
         return (loaded + older).sorted { doneKey($0) > doneKey($1) }
     }
     private func doneKey(_ decision: Decision) -> String { decision.answeredAt ?? decision.closedAt ?? decision.createdAt }
-    private var doneCount: Int { max(store.state?.doneDecisionCount ?? 0, doneList.count) }
+    private var doneCount: Int { max(store.doneDecisionCount, doneList.count) }
 
     // MARK: - Layout
 
     @ViewBuilder private var content: some View {
-        if store.state == nil {
+        if !store.hasState {
             if store.isLoading {
                 EmptyTile(loading: true, title: isMac ? String(localized: "결재를 불러오는 중입니다") : String(localized: "불러오는 중"))
             } else {
@@ -301,7 +301,7 @@ struct InboxView: View {
 
     /// Notices above the open list, grouped so the section rhythm (22) does not open up between them.
     private var hasOpenNotices: Bool {
-        let runnerDown = store.connectionStatus == .connected && store.state?.project.connection.ok == false
+        let runnerDown = store.connectionStatus == .connected && store.projectConnectionOK == false
         return runnerDown || (answerLock == .disconnected && !openDecisions.isEmpty) || linkMissing || !uncertainMembers.isEmpty
     }
 
@@ -316,11 +316,11 @@ struct InboxView: View {
     private var emptyDetail: String {
         if !isMac { return String(localized: "새 결재가 오면 여기에 보여요.") }
         guard store.members.contains(where: { $0.presentedStatus == "working" }) else { return String(localized: "새 결재가 오면 여기에 나타납니다.") }
-        return store.state?.project.isHq == true ? String(localized: "본사 AI가 일하는 중입니다. 대화에서 상황을 볼 수 있습니다.") : String(localized: "팀원들이 일하는 중입니다. 대화나 팀에서 상황을 볼 수 있습니다.")
+        return store.projectIsHq == true ? String(localized: "본사 AI가 일하는 중입니다. 대화에서 상황을 볼 수 있습니다.") : String(localized: "팀원들이 일하는 중입니다. 대화나 팀에서 상황을 볼 수 있습니다.")
     }
 
     @ViewBuilder private var connectionNotice: some View {
-        if store.connectionStatus == .connected, let connection = store.state?.project.connection, !connection.ok {
+        if store.connectionStatus == .connected, let connection = store.projectConnection, !connection.ok {
             InlineNotice(tone: .attention, icon: "bolt.horizontal.circle", title: String(localized: "지금은 결재에 답할 수 없습니다"),
                          detail: connection.ownerDetail ?? String(localized: "이 프로젝트의 실행 연결에 문제가 있습니다. 연결되면 답할 수 있습니다."),
                          actionTitle: connection.reason == "runner_off" ? String(localized: "팀 화면으로") : nil,
@@ -545,7 +545,7 @@ struct InboxView: View {
 
     private var doneView: some View {
         let list = doneList
-        let moreAvailable = (store.state?.doneDecisionCount ?? 0) > list.count && store.api != nil && !olderExhausted
+        let moreAvailable = store.doneDecisionCount > list.count && store.api != nil && !olderExhausted
         return VStack(alignment: .leading, spacing: 10) {
             if linkMissing { missingLinkNotice }
             if let notice = reopenedNotice {
@@ -734,7 +734,7 @@ struct InboxView: View {
 
     /// 방문이 끝났다: 이미 처리된 카드를 '결재할 항목'에서 치운다(구획 전환, 결재함을 떠남).
     private func settleVisit() {
-        session.settleVisit(decisions: store.state == nil ? nil : store.decisions)
+        session.settleVisit(decisions: store.hasState ? store.decisions : nil)
         sync()
     }
 
@@ -988,7 +988,7 @@ struct InboxView: View {
     // MARK: - Deep links
 
     private func handleLink(_ proxy: ScrollViewProxy) {
-        guard let id = router.decisionID, store.state != nil else { return }
+        guard let id = router.decisionID, store.hasState else { return }
         guard let decision = latest(id) ?? olderDone.first(where: { $0.id == id }) else { resolveMissingLink(id); return }
         router.decisionID = nil
         linkMissing = false

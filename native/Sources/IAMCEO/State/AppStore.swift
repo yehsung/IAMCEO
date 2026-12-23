@@ -115,6 +115,19 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectArchived: Bool?
     private(set) var projectConnectionOK: Bool?
     private(set) var projectName: String?
+    /// 0.4.0: 화면이 `state` 를 통째로 읽지 않게 나눈 값. 직원 한 명의 상태나 대화 글이 바뀌어도 아래 값을 읽는 화면은 다시 계산되지 않는다.
+    /// 상태를 받았는가(`state != nil`).
+    private(set) var hasState = false
+    /// 프로젝트 머리 전체(`state?.project`). 이름·지금 상황·연결·실행기처럼 여러 칸을 함께 그리는 화면이 읽는다.
+    private(set) var stateProject: Project?
+    /// 상태가 없으면 nil 이다(본사가 아님과 아직 모름은 다르다).
+    private(set) var projectIsHq: Bool?
+    private(set) var projectRunnerEnabled: Bool?
+    private(set) var projectConnection: ProjectConnection?
+    /// 서버가 센 끝난 결재 수(상태가 없으면 0).
+    private(set) var doneDecisionCount = 0
+    /// 지금 묶음이 창 묶음이면 그 수와 '더 보기' 위치(AppStore+Window.swift).
+    private(set) var stateWindow: ProjectStateWindow?
     /// 0.3.0: 지금 프로젝트의 비서 모드(켜졌을 때만). nil 이면 모드가 꺼졌거나 옛 서버라 대화 화면은 지금 그대로다.
     private(set) var projectSecretary: ProjectSecretary?
     /// 0.3.1(R2): 지금 프로젝트의 요청판 요약(Project.secretary.requests). 0.3.0 서버·모드 꺼짐은 nil. 바뀔 때만 다시 넣는다.
@@ -536,6 +549,13 @@ final class AppStore: ProjectManagementStore {
         if projectArchived != project?.archived { projectArchived = project?.archived }
         if projectConnectionOK != project?.connection.ok { projectConnectionOK = project?.connection.ok }
         if projectName != project?.name { projectName = project?.name }
+        if hasState != (state != nil) { hasState = state != nil }
+        if stateProject != project { stateProject = project }
+        if projectIsHq != project?.isHq { projectIsHq = project?.isHq }
+        if projectRunnerEnabled != project?.runnerEnabled { projectRunnerEnabled = project?.runnerEnabled }
+        if projectConnection != project?.connection { projectConnection = project?.connection }
+        if doneDecisionCount != (state?.doneDecisionCount ?? 0) { doneDecisionCount = state?.doneDecisionCount ?? 0 }
+        if stateWindow != state?.window { stateWindow = state?.window }
         // 0.3.1: 요청판 요약·결정 기록 판은 빼고 담는다(바뀔 때마다 비서 칸을 보는 화면이 다시 계산되지 않게. 필요한 화면은 state 에서 읽는다).
         let secretary = project?.secretaryMode?.modeOnly
         if projectSecretary != secretary { projectSecretary = secretary }
@@ -1682,7 +1702,7 @@ final class AppStore: ProjectManagementStore {
     func reviewedTodoRevision(_ todo: Todo) -> Int? {
         guard let revision = writeRevisions?.todos?[todo.id] else { return nil }
         if let reviewed = reviewedTodos[todo.id] { return Self.same(reviewed, todo) ? revision : nil }
-        guard state?.window != nil, olderDone.projectID == selectedProjectID, olderDone.todoRevisions[todo.id] == revision,
+        guard stateWindow != nil, olderDone.projectID == selectedProjectID, olderDone.todoRevisions[todo.id] == revision,
               let older = olderDone.todos.first(where: { $0.id == todo.id }), Self.same(older, todo) else { return nil }
         return revision
     }

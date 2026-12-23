@@ -86,7 +86,7 @@ struct ComposerBar: View {
     private var recipient: Member? { target.flatMap { id in store.members.first { $0.id == id } } }
     /// The target is no longer on the roster (closed, or reached through an old link). Never relabel it as the lead:
     /// the request would still carry the old id.
-    private var missingTarget: Bool { target != nil && store.state != nil && recipient == nil }
+    private var missingTarget: Bool { target != nil && store.hasState && recipient == nil }
     /// The project lead (총괄, or 본사 AI on HQ) receives messages with no explicit target.
     private var leadName: String { store.leadRankName }
     private var recipientName: String { missingTarget ? String(localized: "명부에 없는 대상") : recipient?.name ?? leadName }
@@ -177,7 +177,7 @@ struct ComposerBar: View {
 
     /// Web placeholders: the receiving project (0.2.7 D5-10) and who gets it. Drawn by `ComposerPlaceholderText`.
     private var placeholder: (project: String?, text: String) {
-        Self.placeholder(missingTarget: missingTarget, hq: store.state?.project.isHq == true, secretaryThread: store.isSecretaryThread(target),
+        Self.placeholder(missingTarget: missingTarget, hq: store.projectIsHq == true, secretaryThread: store.isSecretaryThread(target),
                          recipientName: recipient?.name, namesLead: namesLead, leadName: leadName, projectName: projectName)
     }
 
@@ -197,8 +197,8 @@ struct ComposerBar: View {
 
     /// 0.2.7(D5-10): 이 입력칸이 보내는 프로젝트. 다른 프로젝트 칸에 쓰는 실수를 막으려고 빈 입력칸과 Mac 의 보내기 안내에 밝힌다. 본사는 없다.
     private var projectName: String? {
-        guard let project = store.state?.project, !project.isHq, !project.name.isEmpty else { return nil }
-        return project.name
+        guard store.projectIsHq == false, let name = store.projectName, !name.isEmpty else { return nil }
+        return name
     }
 
     private var blockedReason: (text: String, tone: Tone)? {
@@ -270,7 +270,7 @@ struct ComposerBar: View {
     }
 
     var body: some View {
-        if store.isArchive || store.state?.project.archived == true {
+        if store.isArchive || store.projectArchived == true {
             Text("보관한 대화 · 읽기 전용").font(CEFont.meta).foregroundStyle(CE.ink3)
         } else {
             panel
@@ -856,7 +856,7 @@ struct ComposerBar: View {
 
     #if os(macOS)
     private var macAttachmentPolicy: MacAttachmentPolicy {
-        MacAttachmentPolicy(archived: store.isArchive || store.state?.project.archived == true,
+        MacAttachmentPolicy(archived: store.isArchive || store.projectArchived == true,
                             connected: store.connectionStatus == .connected,
                             writable: canAttach && store.selectedProjectID != nil,
                             missingTarget: missingTarget, composerCovered: router.memberID != nil)
@@ -1428,17 +1428,12 @@ struct ComposerChipThumb: View {
         if let cached = composerThumbCache[file.id] { image = cached; return }
         guard file.size <= 20 * 1024 * 1024, let api = store.api,
               let data = try? await api.attachmentData(file),
-              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 60,
-        ]
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return }
+              let cgImage = await PreviewImages.decodeOffMain(data, maxPixel: 60) else { return }
         let thumb = Image(decorative: cgImage, scale: 1)
         if composerThumbCache.count > 100 { composerThumbCache.removeAll() }
         composerThumbCache[file.id] = thumb
-        image = thumb
+        // 줄이는 동안 다른 첨부로 바뀌었으면 그 첨부의 그림을 덮지 않는다.
+        if !Task.isCancelled { image = thumb }
     }
 }
 

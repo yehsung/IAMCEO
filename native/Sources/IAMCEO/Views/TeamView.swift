@@ -35,8 +35,8 @@ struct TeamView: View {
         ScrollView {
             // Web .tm: 12 between panels, in the one shared content column.
             VStack(alignment: .leading, spacing: CESpace.m) {
-                if let state = store.state {
-                    sections(state)
+                if let project = store.stateProject {
+                    sections(project)
                 } else if store.isLoading {
                     EmptyTile(loading: true, title: String(localized: "팀을 불러오는 중입니다"))
                 } else {
@@ -50,9 +50,8 @@ struct TeamView: View {
         .modifier(TeamDetailPresentation(memberID: $router.memberID))
     }
 
-    @ViewBuilder private func sections(_ state: ProjectState) -> some View {
-        let project = state.project
-        let members = state.members
+    @ViewBuilder private func sections(_ project: Project) -> some View {
+        let members = store.members, work = store.work
         let needsStart = !project.runnerEnabled || project.connection.reason == "runner_off" || members.isEmpty
 
         if !project.connection.ok, project.connection.reason != "runner_off" {
@@ -64,10 +63,10 @@ struct TeamView: View {
         }
         // 지금 상황 lives on Home; the office shows who works where. 팀장 추가 sits in the office header.
         if !members.isEmpty {
-            OfficeView(project: project, members: members, decisions: state.decisions)
+            OfficeView(project: project, members: members, decisions: store.decisions)
         }
-        if !state.work.isEmpty {
-            TeamWorkList(work: state.work)
+        if !work.isEmpty {
+            TeamWorkList(work: work)
         }
         if members.isEmpty && !project.isHq {
             // Web .tm-adopt-entry: the glass button on its own row at the end, size m (44pt, 15 semibold).
@@ -203,6 +202,8 @@ private struct TeamWorkList: View {
     private static let limit = 8
 
     var body: some View {
+        // 완료 칸의 'n분 전'이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
+        let _ = MinuteClock.shared.minute
         let active = effectiveFilter
         let items = visible(active)
         let shown = showAll ? items : Array(items.prefix(Self.limit))
@@ -415,6 +416,8 @@ struct MemberDetailView: View {
     private var compactAt: Int { store.bootstrap?.settings.compactAtPct ?? 70 }
 
     var body: some View {
+        // 마지막 활동·기다린 시간이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
+        let _ = MinuteClock.shared.minute
         let member = current
         Group {
             if let member { content(member) } else { missing }
@@ -547,7 +550,7 @@ struct MemberDetailView: View {
     private func compactBlock(_ m: Member) -> String? {
         if let reason = readOnlyReason { return reason }
         if m.origin == "manual" { return String(localized: "직접 띄운 세션은 원래 터미널에서 압축하세요.") }
-        if store.state?.project.runnerEnabled != true { return String(localized: "실행이 꺼져 있어 압축할 수 없습니다.") }
+        if store.projectRunnerEnabled != true { return String(localized: "실행이 꺼져 있어 압축할 수 없습니다.") }
         if m.paneId == nil || ["asleep", "offline", "gone"].contains(m.status) { return String(localized: "열린 세션이 있어야 압축할 수 있습니다.") }
         if (m.backend ?? store.bootstrap?.settings.backend) == "core", m.contextState == nil || m.sessionId == nil {
             return String(localized: "세션 기록 확인 중 · 문맥 압축 대기")
@@ -730,7 +733,7 @@ struct MemberDetailView: View {
             if let onClose {
                 HStack { Spacer(); CECloseButton(escapeCloses: false, action: onClose) }
             }
-            if store.state == nil && store.isLoading {
+            if !store.hasState && store.isLoading {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("불러오는 중입니다").font(CEFont.note).foregroundStyle(CE.ink2) }
             } else {
                 CompactEmpty(icon: "person.crop.circle.badge.questionmark", title: String(localized: "찾을 수 없는 팀원입니다"), detail: String(localized: "명부에서 빠졌거나 다른 프로젝트의 팀원입니다."))
@@ -1043,7 +1046,7 @@ struct MemberDetailView: View {
         let manual = m.origin == "manual"
         let legacy = teamIsLegacy(m)
         let busyTurn = ["working", "blocked"].contains(m.status)
-        let runnerOn = store.state?.project.runnerEnabled ?? false
+        let runnerOn = store.projectRunnerEnabled ?? false
         let wakeable = ["asleep", "offline", "error"].contains(m.status)
         let approvalHoldsMain = m.status == "blocked" && !manual && !legacy
         // Only when there is a CLI to look at: an open pane, or a state that has one.
@@ -1957,7 +1960,7 @@ final class MemberCreationNotice {
 
     func create(store: AppStore, name: String, role: String, provider: String, model: String?) async -> Outcome {
         guard !running, store.canWrite, !store.pendingActions.contains("create-member"),
-              let client = store.api, let project = store.state?.project,
+              let client = store.api, let project = store.stateProject,
               !project.isHq, project.runnerEnabled else { return .failed(String(localized: "지금은 팀장을 추가할 수 없습니다.")) }
         namespace = ProjectCreationNotice.scope(store)
         projectID = project.id; memberID = nil; failed = false; running = true
@@ -2013,7 +2016,7 @@ final class MemberCreationNotice {
         if store.selectedProjectID != projectID { await store.selectProject(id: projectID) }
         guard namespace == ProjectCreationNotice.scope(store), store.stillCurrent(client),
               router.navigationRevision == navigation else { return false }
-        guard store.state?.project.id == projectID, store.members.contains(where: { $0.id == memberID }) else {
+        guard store.stateProjectID == projectID, store.members.contains(where: { $0.id == memberID }) else {
             router.navigationNotice = String(localized: "팀장을 열지 못했습니다. 팀에서 준비 상태를 확인해 주세요.")
             return false
         }
@@ -2067,7 +2070,7 @@ struct NewMemberView: View {
     private var blockReason: String? {
         if store.isDemo { return String(localized: "샘플에서는 팀장을 추가할 수 없습니다. 실제 Mac에 연결하면 추가할 수 있습니다.") }
         if !store.canWrite { return String(localized: "서버에 연결되지 않아 추가할 수 없습니다.") }
-        guard let project = store.state?.project else { return String(localized: "프로젝트를 불러온 뒤 추가할 수 있습니다.") }
+        guard let project = store.stateProject else { return String(localized: "프로젝트를 불러온 뒤 추가할 수 있습니다.") }
         if project.isHq { return String(localized: "본사에는 팀장을 추가하지 않습니다.") }
         if !project.runnerEnabled { return String(localized: "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 총괄을 먼저 시작하세요.") }
         return nil

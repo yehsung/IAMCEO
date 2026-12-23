@@ -378,6 +378,11 @@ private final class FileDownloadProgress: NSObject, URLSessionDownloadDelegate, 
         return image
     }
 
+    /// 이미 읽은 원본을 메인 스레드 밖에서 줄인다(20MB 사진은 해석에만 수백 ms 가 걸린다).
+    nonisolated static func decodeOffMain(_ data: Data, maxPixel: Int) async -> CGImage? {
+        await Task.detached(priority: .userInitiated) { Decoded(image: decode(data, maxPixel: maxPixel)) }.value.image
+    }
+
     /// Downsampled decode so a thread full of screenshots does not hold full-size bitmaps.
     nonisolated static func decode(_ data: Data, maxPixel: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

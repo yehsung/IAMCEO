@@ -409,7 +409,7 @@ struct AppShell: View {
     }
 
     private var attachmentPolicy: MacAttachmentPolicy {
-        MacAttachmentPolicy(archived: store.isArchive || store.state?.project.archived == true,
+        MacAttachmentPolicy(archived: store.isArchive || store.projectArchived == true,
                             connected: store.connectionStatus == .connected,
                             writable: store.uiCanWrite && store.selectedProjectID != nil,
                             missingTarget: router.chatTarget != nil && !store.members.contains { $0.id == router.chatTarget },
@@ -421,7 +421,7 @@ struct AppShell: View {
 
     /// 0.3.1(A8): 대화 오른쪽에 요청판 칸을 그린다(대화 탭·비서 모드·보관함 아님·펼침·들어갈 폭).
     private var requestColumnShown: Bool {
-        RequestBoardLayout.columnShown(onChat: router.destination == .chat && store.state != nil, modeOn: store.projectSecretary != nil,
+        RequestBoardLayout.columnShown(onChat: router.destination == .chat && store.hasState, modeOn: store.projectSecretary != nil,
                                        archive: store.isArchive, open: router.requestBoardOpen, detailWidth: detailWidth)
     }
 
@@ -450,7 +450,7 @@ struct AppShell: View {
         @Bindable var router = router
         // On 대화 the composer belongs to the thread it sends to, not under the recipients column
         // (ChatView wide layout: 230pt column + 1pt divider).
-        let leading: CGFloat = router.destination == .chat && store.state != nil ? 231 : 0
+        let leading: CGFloat = router.destination == .chat && store.hasState ? 231 : 0
         // 0.3.1(A8): 요청판 칸(300 + 선 1)이 보이면 입력칸이 그 칸 밑으로 깔리지 않게 오른쪽도 비킨다.
         let trailing: CGFloat = requestColumnShown ? RequestBoardLayout.columnWidth + 1 : 0
         // 0.3.0 비서 모드: 대화 탭의 팀 소식 칸은 입력칸을 접어 둔다('PM에게 직접 말하기', 비상구). 다른 탭의 입력칸은 팀 소식 칸이
@@ -652,7 +652,7 @@ struct AppShell: View {
                 .buttonStyle(SecretaryRoundButtonStyle())
                 Spacer(minLength: 0)
                 // 팀 화면의 '팀장 추가'(시스템 막대가 있을 때는 그 막대의 '+').
-                if router.destination == .team, let project = store.state?.project, !project.isHq, teamCanAddMember(store, project) {
+                if router.destination == .team, let project = store.stateProject, !project.isHq, teamCanAddMember(store, project) {
                     Button { router.showNewMember = true } label: { Image(systemName: "plus") }
                         .font(.system(size: 17, weight: .medium)).foregroundStyle(CE.ink)
                         .buttonStyle(SecretaryRoundButtonStyle())
@@ -812,7 +812,7 @@ struct AppShell: View {
                 if store.projectSecretary != nil && headline == nil {
                     Button(RequestBoardText.menu) { router.openRequestBoard() }
                 }
-                if id != "hq", store.state?.project.isHq != true {
+                if id != "hq", store.projectIsHq != true {
                     Button("보관…") { router.manageProject(id: id, mode: .archive) }.disabled(!store.canWrite)
                 }
             }
@@ -872,7 +872,7 @@ struct ProjectSidebar: View {
             VStack(alignment: .leading, spacing: 2) {
                 brand
                 ForEach(hq) { row($0) }
-                if store.isArchive, let project = store.state?.project {
+                if store.isArchive, let project = store.stateProject {
                     // Same type and insets as a project row (name 14.5/600, sub 12 ink-2, 3pt apart, 7/12).
                     VStack(alignment: .leading, spacing: 3) {
                         Label(project.name, systemImage: "archivebox").font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)

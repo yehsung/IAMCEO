@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { backupFile, backupPath, checkBackupDatabase, readBackupJson, syncBackupDirectory, verifyBackup } from "./backup.ts";
 import type { BackupManifest } from "./backup.ts";
+import { attachmentColumns, attachmentRefs, warnAttachmentMismatch } from "./attachment-refs.ts";
 import { openDb } from "./db.ts";
 import { PICTURE_DIR, pictureInventory, pictureName } from "./artifact-pictures.ts";
 import { generateAccessCode } from "./config.ts";
@@ -121,7 +122,8 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
   const paths = new Map(manifest.attachments.map((entry) => [entry.id, join(destination, "uploads", entry.path.slice("attachments/".length))]));
   for (const [id, path] of paths) db.query("UPDATE attachments SET path = ? WHERE id = ?").run(path, id);
   // These columns store full Attachment objects, including their absolute path.
-  for (const [table, column] of [["messages", "attachments"], ["files", "attachments"], ["decisions", "images"]]) {
+  const columns = attachmentColumns(db);
+  for (const { table, column } of columns.filter(({ shape, since }) => shape === "objects" && !since)) {
     for (const row of db.query<{ id: string; value: string }, []>(`SELECT id, ${column} AS value FROM ${table}`).all()) {
       const entries = z.array(z.object({ id: z.string(), path: z.string() }).passthrough()).parse(JSON.parse(row.value));
       const value = entries.map((entry) => {
@@ -133,15 +135,14 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
     }
   }
   // 0.3.2 점검: 결재 답의 첨부(0.2.7)도 같은 모양이다. 전달 글에 이 경로가 실린다. 없는 첨부를 가리키면 그 항목만 그대로 둔다(열은 옛 백업에 없을 수 있다).
-  const columns = new Set(db.query<{ name: string }, []>("PRAGMA table_info(decisions)").all().map((c) => c.name));
-  for (const column of ["answer_attachments", "last_answer_attachments", "previous_answer_json"].filter((c) => columns.has(c))) {
-    for (const row of db.query<{ id: string; value: string }, []>(`SELECT id, ${column} AS value FROM decisions WHERE ${column} IS NOT NULL`).all()) {
+  for (const { table, column } of columns.filter(({ shape, since }) => since && (shape === "objects" || shape === "nested"))) {
+    for (const row of db.query<{ id: string; value: string }, []>(`SELECT id, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`).all()) {
       const value = JSON.stringify(JSON.parse(row.value), (_key, item: unknown) => {
         const entry = item as { id?: unknown; path?: unknown } | null;
         const path = entry && typeof entry === "object" && typeof entry.id === "string" && typeof entry.path === "string" ? paths.get(entry.id) : undefined;
         return path ? { ...entry, path } : item;
       });
-      if (value !== row.value) db.query(`UPDATE decisions SET ${column} = ? WHERE id = ?`).run(value, row.id);
+      if (value !== row.value) db.query(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(value, row.id);
     }
   }
   // Project working directories may also live inside IAMCEO_HOME. External cwd
@@ -336,11 +337,15 @@ export function verifyRestoredHome(home: string): RestoreResult {
     const missing = new Set(state.missingArtifactPictures), pictures = pictureInventory(db).filter((picture) => !missing.has(picture.sha256));
     if (pictures.length !== restoredPictures.size || pictures.some((picture) => { const entry = restoredPictures.get(join(PICTURE_DIR, pictureName(picture.sha256))); return entry?.size !== picture.size || entry.sha256 !== picture.sha256; })) throw new Error("Restored artifact picture inventory mismatch");
     if (state.files.filter((entry) => entry.path.startsWith("uploads/")).length !== attachments.length) throw new Error("Restored attachment inventory mismatch");
-    for (const [table, column] of [["messages", "attachments"], ["files", "attachments"], ["decisions", "images"]]) {
-      for (const row of db.query<{ value: string }, []>(`SELECT ${column} AS value FROM ${table}`).all()) {
+    for (const item of attachmentColumns(db).filter(({ shape }) => shape === "objects" || shape === "nested")) {
+      let mismatched = 0;
+      for (const row of db.query<{ value: string }, []>(`SELECT ${item.column} AS value FROM ${item.table}${item.since ? ` WHERE ${item.column} IS NOT NULL` : ""}`).all()) {
+        // 나중에 생긴 칸은 relocateAttachments 도 없는 첨부를 그대로 둔다. 여기서도 막지 않고 경고만 남긴다.
+        if (item.since) { mismatched += attachmentRefs(item.shape, row.value).filter((ref) => paths.get(ref.id) !== ref.path).length; continue; }
         const refs = z.array(z.object({ id: z.string(), path: z.string() })).parse(JSON.parse(row.value));
         if (refs.some((ref) => paths.get(ref.id) !== ref.path)) throw new Error("Restored embedded attachment path mismatch");
       }
+      warnAttachmentMismatch("restore", item, mismatched);
     }
     if (db.query("SELECT 1 FROM projects WHERE runner_enabled != 0 LIMIT 1").get() ||
         db.query("SELECT 1 FROM deliveries WHERE status IN ('queued','delivering') LIMIT 1").get() ||

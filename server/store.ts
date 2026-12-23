@@ -74,6 +74,7 @@ import { MAX_PROJECT_NAME, MAX_ROLE, nameProblem, oneLineProblem, RESERVED_HANDL
 import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLang, firstRunLang, legacySecretaryLang, secretaryName, stripControls } from "./text.ts";
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
+import { attachmentColumns, attachmentRefs } from "./attachment-refs.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
@@ -571,6 +572,8 @@ const WORKTREE_MODE_KEY = "worktreeMode";
 export const DEFAULT_WORKTREE_MODE: WorktreeModeSetting = { enabled: false, base: "", pmMayMerge: false, maxActive: 2, maxWorktrees: 4 };
 /** 살아 있는 작업본 기록(§2): 이 상태의 기록이 있는 동안 그 프로젝트는 '쓰는 중'이다. */
 const LIVE_WORKTREE_SQL = "('active','removing','removed','closing','kept')";
+/** 팀장이 지금 쓰는 작업본(닫는 중이거나 닫힌 뒤 남은 것은 뺀다). */
+const CURRENT_WORKTREE_SQL = "('active','removing','removed')";
 /** 0.2.13: compactAtPct 의 뜻이 모델 전체 창 대비로 바뀐 뒤라는 표식. 없으면 처음 열 때 옛 기본 70 을 40 으로 옮긴다. */
 const COMPACT_BASIS_KEY = "compactBasis";
 /** 재시작으로 꺼졌고 아직 다시 열지 않은 팀장의 표식(팀장 id → RestartWake). 같은 까닭으로 settings 표의 별도 키다. */
@@ -625,7 +628,7 @@ const MAX_ACTIVITY_TEXT = 4000;
 // 현재 세대의 마지막 생성 순서를 따른다. 이전 journal의 늦은 갱신은 새 작업을 덮지 않는다.
 /** 0.3.0: 팀원 응답의 작업본 칸(Member.worktree). 작업본 표가 없는 DB(이주 도중에 바로 넘겨받은 DB)에서는 NULL 로 읽는다. */
 const MEMBER_WORKTREE_COLUMN = `(SELECT json_object('id', w.id, 'dir', w.dir, 'path', w.path, 'branch', w.branch, 'base', w.base_ref, 'state', w.state, 'ahead', w.last_ahead, 'dirty', w.last_dirty)
-    FROM member_worktrees w WHERE w.member_id = m.id AND w.state IN ('active','removing','removed') ORDER BY w.created_at DESC LIMIT 1) AS worktree_json`;
+    FROM member_worktrees w WHERE w.member_id = m.id AND w.state IN ${CURRENT_WORKTREE_SQL} ORDER BY w.created_at DESC LIMIT 1) AS worktree_json`;
 const MEMBER_SELECT_HEAD = `SELECT m.*, (SELECT COUNT(*) FROM deliveries d WHERE d.member_id = m.id AND d.status IN ('queued','held')) AS queued_count,`;
 const MEMBER_SELECT = `${MEMBER_SELECT_HEAD}
   ${MEMBER_WORKTREE_COLUMN},
@@ -2311,7 +2314,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 그 팀장이 지금 쓰는 작업본(active|removing|removed). 없으면 null(공용 팀장·총괄·비서·꺼진 프로젝트). */
   getWorktreeForMember(memberId: string): WorktreeRecord | null {
     if (!this.worktreesReady) return null;
-    const r = this.row("SELECT * FROM member_worktrees WHERE member_id = ? AND state IN ('active','removing','removed') ORDER BY created_at DESC LIMIT 1", memberId);
+    const r = this.row(`SELECT * FROM member_worktrees WHERE member_id = ? AND state IN ${CURRENT_WORKTREE_SQL} ORDER BY created_at DESC LIMIT 1`, memberId);
     return r ? toWorktree(r) : null;
   }
 
@@ -4319,12 +4322,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           else if (ref && typeof ref === "object" && typeof (ref as { id?: unknown }).id === "string") candidates.add((ref as { id: string }).id);
         }
       };
-      for (const r of this.rows("SELECT attachments AS v FROM messages WHERE project_id = ?", id)) collect(r.v);
-      for (const r of this.rows("SELECT attachments AS v FROM files WHERE project_id = ?", id)) collect(r.v);
-      for (const r of this.rows("SELECT images AS v FROM decisions WHERE project_id = ?", id)) collect(r.v);
-      // 0.2.7 묶음 4: 결재 답 첨부와 다시 열린 카드의 직전 답 첨부.
-      for (const r of this.rows("SELECT answer_attachments AS a, last_answer_attachments AS b FROM decisions WHERE project_id = ?", id)) { collect(r.a); collect(r.b); }
-      for (const r of this.rows("SELECT completion_file_ids AS v FROM todos WHERE project_id = ?", id)) collect(r.v);
+      // 같은 표에 같은 판에서 생긴 칸은 한 줄씩 함께 읽는다(지우는 순서가 예전과 같다).
+      for (const [, columns] of Map.groupBy(attachmentColumns(this.db), ({ table, since }) => `${table} ${since ?? ""}`)) {
+        for (const r of this.rows(`SELECT ${columns.map(({ column }) => column).join(", ")} FROM ${columns[0]!.table} WHERE project_id = ?`, id)) for (const { column, shape } of columns) {
+          if (shape === "nested" || shape === "id") for (const ref of attachmentRefs(shape, r[column])) candidates.add(ref.id);
+          else collect(r[column]);
+        }
+      }
       // 다른 프로젝트의 기록이 같은 첨부를 가리키면 남긴다. 첨부 행이 있는 후보만, 다른 프로젝트의 기록을 한 번만 읽어 가린다.
       // 11-22: 예전에는 첨부마다 다른 프로젝트 전체를 instr 로 훑어(후보 × 기록) 큰 프로젝트 하나 지우는 동안 서버가 6초 멈췄다.
       const rows = [...candidates].map(attachmentId => this.row("SELECT id, path FROM attachments WHERE id = ?", attachmentId)).filter((r): r is Row => !!r);
@@ -4339,6 +4343,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.run("DELETE FROM push_events WHERE project_id = ?1 OR member_id IN (SELECT id FROM members WHERE project_id = ?1)", id);
       this.run("DELETE FROM lifecycle_journal WHERE project_id = ?1 OR member_id IN (SELECT id FROM members WHERE project_id = ?1)", id);
       this.run("DELETE FROM execution_journal WHERE project_id = ?1 OR member_id IN (SELECT id FROM members WHERE project_id = ?1)", id);
+      if (this.row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'agent_tool_shapes'")) this.run("DELETE FROM agent_tool_shapes WHERE member_id IN (SELECT id FROM members WHERE project_id = ?)", id);
       if (this.row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'project_settings_v4'")) this.run("DELETE FROM project_settings_v4 WHERE project_id = ?", id);
       const pictures = projectPictures(this.db, id);
       this.run("DELETE FROM projects WHERE id = ?", id);
@@ -4356,18 +4361,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   /**
-   * `ids` 중 다른 프로젝트의 대화·자료·결재(그림·답·직전 답)·할 일·전달 글 어딘가에 글자 그대로 들어 있는 것.
+   * `ids` 중 다른 프로젝트에서 첨부를 가리키는 칸(attachment-refs.ts)이나 전달 글 어딘가에 글자 그대로 들어 있는 것.
    * 예전 질의(첨부마다 `instr(열, id) > 0`)와 같은 답을, 그 기록을 한 번만 읽어 낸다: 어떤 id 든 그 첫 두 글자(앵커)가 나오는
    * 자리에서만 시작할 수 있으므로, 앵커가 나오는 자리마다 그 길이의 글자를 잘라 후보 집합에서 찾는다. 다 찾으면 바로 멈춘다.
    */
   private attachmentsMentionedElsewhere(projectId: string, ids: string[]): Set<string> {
     const found = new Set<string>();
     const remaining = new Set(ids);
+    const columns = attachmentColumns(this.db);
     // 빈 id 는 앵커가 없다(instr 은 NULL 이 아닌 모든 값에서 1, COALESCE 한 열은 NULL 에서도 1): 예전 질의 그대로 묻는다.
-    if (remaining.delete("") && this.row(`SELECT 1 FROM messages WHERE project_id != ?1 AND instr(attachments, ?2) > 0
-        UNION ALL SELECT 1 FROM files WHERE project_id != ?1 AND instr(attachments, ?2) > 0
-        UNION ALL SELECT 1 FROM decisions WHERE project_id != ?1 AND (instr(images, ?2) > 0 OR instr(COALESCE(answer_attachments, ''), ?2) > 0 OR instr(COALESCE(last_answer_attachments, ''), ?2) > 0)
-        UNION ALL SELECT 1 FROM todos WHERE project_id != ?1 AND instr(completion_file_ids, ?2) > 0
+    if (remaining.delete("") && this.row(`${columns.map(({ table, column }) => `SELECT 1 FROM ${table} WHERE project_id != ?1 AND instr(COALESCE(${column}, ''), ?2) > 0`).join("\n        UNION ALL ")}
         UNION ALL SELECT 1 FROM deliveries WHERE project_id != ?1 AND instr(text, ?2) > 0 LIMIT 1`, projectId, "")) found.add("");
     if (!remaining.size) return found;
     const anchors = new Map<string, Set<number>>();
@@ -4378,12 +4381,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       lengths.add(id.length);
     }
     const decoder = new TextDecoder();
-    const sql = `SELECT attachments AS v FROM messages WHERE project_id != ?1
-      UNION ALL SELECT attachments FROM files WHERE project_id != ?1
-      UNION ALL SELECT images FROM decisions WHERE project_id != ?1
-      UNION ALL SELECT answer_attachments FROM decisions WHERE project_id != ?1
-      UNION ALL SELECT last_answer_attachments FROM decisions WHERE project_id != ?1
-      UNION ALL SELECT completion_file_ids FROM todos WHERE project_id != ?1
+    const sql = `${columns.map(({ table, column }) => `SELECT ${column} AS v FROM ${table} WHERE project_id != ?1`).join("\n      UNION ALL ")}
       UNION ALL SELECT text FROM deliveries WHERE project_id != ?1`;
     // 다 찾으면 도중에 멈춘다. 멈춘 문장은 읽기 트랜잭션을 쥔 채 남으므로 보관하는 문장(db.query)을 쓰지 않고 끝나면 닫는다(WAL 이 접히지 않는 것을 막는다).
     using statement = this.db.prepare<{ v: unknown }, [string]>(sql);
@@ -6080,13 +6078,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    *   직원 상태가 읽는 세대별 마지막 행, 전달 대기 판정이 읽는 직원별 마지막 시작 실행, 사용 한도 판정이 읽는 세대별 마지막 입력 실행,
    *   결과 보고 누락 안내가 걸린 실행, 표에서 rowid 가 가장 큰 행(다음 rowid 가 줄어들지 않게).
    * - 자동 검사 기록(check_runs, 0.3.5): 적은 지 recordMs 가 지난 것.
-   * - 영수증: 끝난 operation_receipts, agent_operation_receipts, delivery_recovery_operations 중 recordMs 가 지난 것.
+   * - 영수증: 끝난 operation_receipts, delivery_recovery_operations 중 recordMs 가 지난 것. 팀장 도구의 영수증(agent_operation_receipts)은
+   *   같은 부름의 재시도를 가리는 데만 쓰므로 agentReceiptMs 만 둔다.
    * 한 번에 batch 행씩 짧은 트랜잭션으로 하고, budgetMs 를 넘기면 남은 것은 다음 정리로 미룬다(complete=false).
    */
-  pruneInternalRecords(options: { now?: number; wireTextMs?: number; recordMs?: number; batch?: number; budgetMs?: number; clock?: () => number } = {}): RecordPruneResult {
+  pruneInternalRecords(options: { now?: number; wireTextMs?: number; recordMs?: number; agentReceiptMs?: number; batch?: number; budgetMs?: number; clock?: () => number } = {}): RecordPruneResult {
     const now = options.now ?? Date.now();
-    const wireTextMs = options.wireTextMs ?? 30 * 86_400_000, recordMs = options.recordMs ?? 90 * 86_400_000;
-    if (!Number.isFinite(now) || now < 0 || !(wireTextMs > 0) || !(recordMs > 0)) throw new Error("Invalid retention time");
+    const wireTextMs = options.wireTextMs ?? 30 * 86_400_000, recordMs = options.recordMs ?? 90 * 86_400_000, agentReceiptMs = options.agentReceiptMs ?? 14 * 86_400_000;
+    if (!Number.isFinite(now) || now < 0 || !(wireTextMs > 0) || !(recordMs > 0) || !(agentReceiptMs > 0)) throw new Error("Invalid retention time");
     const wireCutoff = new Date(now - wireTextMs).toISOString(), recordCutoff = new Date(now - recordMs).toISOString();
     const batch = Math.max(1, Math.floor(options.batch ?? 500));
     const clock = options.clock ?? (() => performance.now());
@@ -6133,7 +6132,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       ["receipts", `DELETE FROM operation_receipts WHERE rowid IN (
         SELECT rowid FROM operation_receipts WHERE status != 'pending' AND updated_at < ? ORDER BY updated_at LIMIT ?)`, [recordCutoff]],
       ["agentReceipts", `DELETE FROM agent_operation_receipts WHERE rowid IN (
-        SELECT rowid FROM agent_operation_receipts WHERE created_at < ? ORDER BY created_at LIMIT ?)`, [recordCutoff]],
+        SELECT rowid FROM agent_operation_receipts WHERE created_at < ? ORDER BY created_at LIMIT ?)`, [new Date(now - agentReceiptMs).toISOString()]],
       ["recoveryOperations", `DELETE FROM delivery_recovery_operations WHERE rowid IN (
         SELECT rowid FROM delivery_recovery_operations WHERE created_at < ? ORDER BY created_at LIMIT ?)`, [recordCutoff]],
       // 0.3.0(S5): 비서에게 보낸 소식 창(항목은 CASCADE). 열린 창은 두지 않는다(모드를 다시 켜면 나간다). 표가 없는 DB 는 건너뛴다(아래).

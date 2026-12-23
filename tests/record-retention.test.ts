@@ -225,6 +225,19 @@ describe("보존 기한 정리(Store.pruneInternalRecords)", () => {
     expect(s.db.query("SELECT operation_id FROM agent_operation_receipts").all()).toEqual([{ operation_id: "a-new" }]);
   });
 
+  test("팀장 도구의 영수증은 14일만 둔다. 앱의 영수증과 복구 기록은 90일 그대로다", () => {
+    const s = seed();
+    const d = s.delivery(s.m.id, "delivered");
+    for (const [id, days] of [["over", 14.01], ["under", 13.99]] as const) {
+      s.receipt(`r-${id}`, "applied", ago(days));
+      s.db.query("INSERT INTO agent_operation_receipts (operation_id, member_id, project_id, tool_name, request_json, result_json, created_at) VALUES (?, ?, ?, 'post', '{}', '{}', ?)").run(`a-${id}`, s.m.id, s.project.id, ago(days));
+      s.db.query("INSERT INTO delivery_recovery_operations (operation_id, delivery_id, request_json, result_json, created_at) VALUES (?, ?, '{}', '{}', ?)").run(`o-${id}`, d, ago(days));
+    }
+    expect(s.store.pruneInternalRecords({ now: NOW })).toMatchObject({ receipts: 0, agentReceipts: 1, recoveryOperations: 0, complete: true });
+    expect(s.db.query("SELECT operation_id FROM agent_operation_receipts").all()).toEqual([{ operation_id: "a-under" }]);
+    expect(() => s.store.pruneInternalRecords({ now: NOW, agentReceiptMs: 0 })).toThrow();
+  });
+
   test("대화·결재·할 일·자료·전달·활동은 아무리 오래돼도 지우지 않는다", () => {
     const s = seed();
     const d = s.delivery(s.m.id, "delivered", "resolved", ago(400));

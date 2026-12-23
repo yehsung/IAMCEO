@@ -285,6 +285,13 @@ export const SERVER_TEXTS = {
   "card.work_folders.line": { ko: "- {name} · {size} · 마지막 변경 {at}", en: "- {name} · {size} · last changed {at}" },
   "card.work_folders.line_handoff": { ko: "- {name} · {size} · 마지막 변경 {at} · 인계 파일 있음", en: "- {name} · {size} · last changed {at} · has a handoff file" },
   "card.work_folders.records": { ko: "**서브에이전트 기록 {count}개, 약 {size}**\n서브에이전트가 일한 과정을 적은 파일로, 30일 넘게 바뀌지 않은 것만 골랐습니다. 팀장과 나눈 대화와 결과물은 그대로 남습니다. 옮기면 중단된 워크플로를 이어서 실행할 수 없습니다.", en: "**Subagent records: {count} files, about {size}**\nFiles that logged how subagents worked, unchanged for 30 days. Conversations with the staff and their results stay. Workflows that stopped back then can no longer be resumed." },
+  // 0.4.0(S13): 보내지 않은 첨부, 팀 기억에서 가리키는 폴더.
+  "card.work_folders.line_memory": { ko: "- {name} · {size} · 마지막 변경 {at} · 팀 기억에서 가리킴", en: "- {name} · {size} · last changed {at} · mentioned in team memory" },
+  "card.work_folders.with_unsent": { ko: "{parts}\n\n**보내지 않은 첨부 {count}개, 약 {size}**\n올려 두고 어디에도 보내지 않은 파일로, 30일 넘은 것만 골랐습니다. '모두 휴지통으로'를 고를 때만 옮깁니다. 앱에 쓰다 만 글이 있으면 그 글의 첨부는 다시 올려야 합니다.", en: "{parts}\n\n**Unsent attachments: {count}, about {size}**\nFiles uploaded more than 30 days ago but never sent. They move only if you choose “Move everything to the Trash”. If an unfinished draft uses one, you'll need to upload it again." },
+  "card.work_folders.option_everything": { ko: "모두 휴지통으로", en: "Move everything to the Trash" },
+  "card.work_folders.option_everything_desc": { ko: "보내지 않은 첨부까지 위에 적은 것을 모두 옮깁니다", en: "Moves everything listed above, including the unsent attachments" },
+  "chat.work_folders_moved_unsent": { ko: "휴지통으로 옮겼습니다: 작업 폴더 {folders}개, 서브에이전트 기록 {files}개, 보내지 않은 첨부 {unsent}개(약 {size}). 휴지통을 비우면 저장 공간이 늘어납니다", en: "Moved to the Trash: {folders} work folders, {files} subagent records and {unsent} unsent attachments (about {size}). Empty the Trash to free the space" },
+  "chat.work_folders_moved_unsent_some": { ko: "휴지통으로 옮겼습니다: 작업 폴더 {folders}개, 서브에이전트 기록 {files}개, 보내지 않은 첨부 {unsent}개(약 {size}). 그사이 바뀌었거나 옮기지 못한 {left}개는 남겨 두었습니다. 휴지통을 비우면 저장 공간이 늘어납니다", en: "Moved to the Trash: {folders} work folders, {files} subagent records and {unsent} unsent attachments (about {size}). Left alone because they changed or couldn't be moved: {left}. Empty the Trash to free the space" },
   "card.work_folders.option_all": { ko: "모두 휴지통으로", en: "Move both to the Trash" },
   "card.work_folders.option_all_desc": { ko: "작업 폴더와 서브에이전트 기록을 모두 옮깁니다", en: "Moves the work folders and the subagent records" },
   "card.work_folders.option_folders": { ko: "작업 폴더만 휴지통으로", en: "Move the work folders only" },

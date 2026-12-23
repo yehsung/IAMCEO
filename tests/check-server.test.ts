@@ -52,6 +52,12 @@ test("떨어진 파일은 새 프로세스에서 한 번 더: 통과하면 FLAKY
   expect(runs.filter(line => line === "ok").length).toBe(1);
   expect(new Set(runs.filter(line => line.startsWith("shaky"))).size).toBe(2);
   expect(f.read("summary.md")).toContain("FLAKY: tests/shaky.test.ts");
+  // 0.4.0(S13 B3): 처음 떨어진 까닭을 끝에 다시 보여 준다. 통과한 시험의 줄은 옮기지 않는다.
+  const end = flaky.output.slice(flaky.output.indexOf("== first failure of tests/shaky.test.ts"));
+  expect(end).toContain("Expected: false");
+  expect(end).toContain("(fail) shaky");
+  expect(end).not.toContain("(pass)");
+  expect(end.indexOf("(fail) shaky")).toBeLessThan(end.indexOf("server tests: 2 files"));
 
   const g = fixture({ ok: `test("ok", () => {});`, bad: `test("bad", () => { expect(1).toBe(2); });` });
   const broken = g.check();
@@ -59,6 +65,7 @@ test("떨어진 파일은 새 프로세스에서 한 번 더: 통과하면 FLAKY
   expect(broken.output).toContain("server tests: 2 files, 1 failed, 0 flaky");
   expect(broken.output).toContain("FAILED: tests/bad.test.ts");
   expect(broken.output).not.toContain("FAILED: tests/ok.test.ts");
+  expect(broken.output).not.toContain("== first failure of");
 
   // 다시 돌리기를 끄면 한 번 떨어진 것으로 실패다.
   const h = fixture({ shaky: `test("shaky", () => { const first = !existsSync(dir + "/seen"); writeFileSync(dir + "/seen", ""); expect(first).toBe(false); });` });

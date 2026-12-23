@@ -1,8 +1,9 @@
 // D8 진단 파일: 버전·서비스 상태·점검표·로그 끝부분·멈춤 기록·백업 상태를 한 폴더와 zip 에 모은다.
 // 대화·결재·할 일·전달의 본문, 첨부, 접속 코드, 팀장 열쇠, 알림 토큰, 환경 변수 값은 들어가지 않는다(여기서 확인한다).
 // POST /api/diagnose 는 이 Mac 에서 온 요청만 받는다. `iamceo diagnose` 는 서버가 꺼져 있어도 만든다.
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -68,6 +69,26 @@ function seededHome() {
   ].join("\n"));
   writeFileSync(join(logs, "server.err.log.1"), "2026-11-12T23:59:00.000Z [crash-guard] 2026-11-12T23:59:00.000Z uncaughtException — 서버는 계속 돕니다\n");
   return { home, config, store, bus, project, member, token };
+}
+
+/** 시험의 DB 연결을 닫고 파일을 새로 옮겨 둔다. 닫은 연결이 늦게 풀려도 다음 연결이 혼자 잠글 수 있다. */
+function detachDb(t: { store: Store; config: Config }): void {
+  const path = t.config.dbPath;
+  t.store.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  t.store.db.close();
+  copyFileSync(path, `${path}.copy`);
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(`${path}${suffix}`, { force: true });
+  renameSync(`${path}.copy`, path);
+  // 평소처럼 옆 파일(-wal·-shm)을 남긴다. 없으면 읽기 전용 연결이 열지 못한다.
+  const once = new Database(path);
+  once.exec("SELECT COUNT(*) FROM members");
+  once.close(true);
+}
+/** 다른 프로세스가 DB 를 혼자 쥔 것과 같다. 읽기도 SQLITE_BUSY 가 된다. */
+function lockDb(path: string): Database {
+  const holder = new Database(path);
+  holder.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN IMMEDIATE; UPDATE members SET updated_at = updated_at; COMMIT");
+  return holder;
 }
 
 /** 폴더 안 모든 파일의 글. */
@@ -211,6 +232,108 @@ describe("진단 파일 만들기", () => {
   });
 });
 
+// ---- 0.4.0(S13 B1): 비밀 목록을 읽지 못하면 로그를 넣지 않는다 ----
+
+const LOG_FILES = ["logs/server.log.txt", "logs/server.err.log.1.txt", "events.txt", "crash-reports.txt"];
+
+describe("비밀 목록을 읽지 못한 진단 파일", () => {
+  /** 폴더와 zip 의 모든 글. */
+  async function make(t: ReturnType<typeof seededHome>, db: Database | null) {
+    const crashReportsDir = join(t.home, "crash");
+    mkdirSync(crashReportsDir, { recursive: true });
+    writeFileSync(join(crashReportsDir, "iamceo-1.ips"), "x");
+    const result = await createDiagnostics({ home: t.home, dbPath: t.config.dbPath, config: t.config, db, source: "cli",
+      versions: { server: VERSION, buildId: "ab".repeat(32) }, doctor: null, service: async () => null, crashReportsDir });
+    const dir = result.path.slice(0, -4), zipped = unzip(readFileSync(result.path));
+    return { dir, result, names: [...zipped.keys()].map(name => name.slice(name.indexOf("/") + 1)), all: folderText(dir) + [...zipped.values()].join("\n"),
+      summary: JSON.parse(readFileSync(join(dir, "summary.json"), "utf8")) };
+  }
+  /** 로그에 섞인 모양 없는 비밀(위젯 토큰)까지 없어야 한다. */
+  const expectNoLogs = (t: ReturnType<typeof seededHome>, made: Awaited<ReturnType<typeof make>>) => {
+    for (const secret of SECRETS(t.token)) expect(made.all).not.toContain(secret);
+    for (const name of LOG_FILES) expect(made.names).not.toContain(name);
+    expect(made.summary.omitted).toContain("비밀 목록을 읽지 못해 로그를 뺐습니다");
+    // 나머지는 그대로 만든다.
+    for (const name of ["README.txt", "summary.json", "service.txt", "backups.json"]) expect(made.names).toContain(name);
+    expect(made.summary.versions.server).toBe(VERSION);
+  };
+
+  test("열쇠를 읽는 질의가 BUSY 면 로그와 충돌 보고서를 뺀다", async () => {
+    const t = seededHome();
+    cleanups.push(() => t.store.db.close());
+    for (const table of ["members", "push_devices", "glance_subscriptions"]) {
+      const busy = new Proxy(t.store.db, { get(target, key) {
+        if (key === "query") return (sql: string) => {
+          if (sql.startsWith("SELECT token") && sql.includes(table)) throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+          return target.query(sql);
+        };
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      } });
+      const made = await make(t, busy);
+      expectNoLogs(t, made);
+      expect(JSON.parse(readFileSync(join(made.dir, "database.json"), "utf8")).rowCounts.messages).toBe(2);
+    }
+  });
+
+  test("다른 연결이 DB 를 잠근 채면 진짜 BUSY 에서도 같다. 풀리면 로그가 다시 들어간다", async () => {
+    const t = seededHome();
+    detachDb(t);
+    const holder = lockDb(t.config.dbPath);
+    const reader = new Database(t.config.dbPath, { readonly: true });
+    cleanups.push(() => reader.close());
+    expect(() => reader.query("SELECT token FROM members").all()).toThrow("locked");
+    expectNoLogs(t, await make(t, reader));
+    holder.close();
+    const again = await make(t, reader);
+    for (const secret of SECRETS(t.token)) expect(again.all).not.toContain(secret);
+    for (const name of LOG_FILES) expect(again.names).toContain(name);
+    expect(again.summary.omitted).toBeUndefined();
+  });
+
+  test("DB 파일이 깨졌거나 열지 못했으면 뺀다. DB 파일이 아예 없으면 가릴 열쇠도 없으니 넣는다", async () => {
+    const t = seededHome();
+    t.store.db.close();
+    expectNoLogs(t, await make(t, null));
+    for (const suffix of ["-wal", "-shm"]) rmSync(`${t.config.dbPath}${suffix}`, { force: true });
+    writeFileSync(t.config.dbPath, "이것은 DB 가 아니다 ".repeat(500));
+    const broken = new Database(t.config.dbPath, { readonly: true });
+    expectNoLogs(t, await make(t, broken));
+    broken.close();
+    rmSync(t.config.dbPath);
+    const none = await make(t, null);
+    for (const name of LOG_FILES) expect(none.names).toContain(name);
+    expect(none.summary.omitted).toBeUndefined();
+  });
+
+  test("표나 칸이 없는 옛 DB 는 읽은 만큼 가리고 로그를 넣는다", async () => {
+    const t = seededHome();
+    cleanups.push(() => t.store.db.close());
+    writeFileSync(join(t.home, "logs", "server.log"), `2026-11-13T00:00:02.000Z 접속 코드 ${ACCESS} 팀장 열쇠 ${t.token} 알림 ${PUSH}\n`);
+    const old = new Database(":memory:");
+    cleanups.push(() => old.close());
+    old.exec("CREATE TABLE members (id TEXT, project_id TEXT, created_at TEXT); CREATE TABLE push_devices (id TEXT, token TEXT)");
+    old.query("INSERT INTO push_devices VALUES ('d', ?)").run(PUSH);
+    const made = await make(t, old);
+    for (const name of LOG_FILES) expect(made.names).toContain(name);
+    expect(made.summary.omitted).toBeUndefined();
+    expect(readFileSync(join(made.dir, "logs/server.log.txt"), "utf8")).toBe("2026-11-13T00:00:02.000Z 접속 코드 [가림] 팀장 열쇠 [가림] 알림 [가림]\n");
+  });
+
+  test("DB 에 없는 옛 열쇠와 64자 16진수는 모양으로 가린다. 빌드 번호는 그대로 둔다", async () => {
+    const t = seededHome();
+    cleanups.push(() => t.store.db.close());
+    const old = "tk_" + "Ab3".repeat(8), device = "0f9A".repeat(16), build = "ab".repeat(32);
+    writeFileSync(join(t.home, "logs", "server.log"), `2026-11-13T00:00:02.000Z [startup] 옛 열쇠 ${old} url=%3D${old} 기기 ${device} build ${build}\n`);
+    const made = await make(t, t.store.db);
+    expect(made.all).not.toContain(old);
+    expect(made.all).not.toContain(device);
+    expect(made.summary.versions.buildId).toBe(build);
+    expect(readFileSync(join(made.dir, "events.txt"), "utf8")).toContain(`build ${build}`);
+    expect(redact("tk_short task_1234567890abcdef1234 0123abcd", [])).toBe("tk_short task_1234567890abcdef1234 0123abcd");
+  });
+});
+
 // ---- POST /api/diagnose ----
 
 async function boot() {
@@ -271,7 +394,7 @@ const BIN = resolve(import.meta.dir, "..", "bin", "iamceo.ts");
 describe("iamceo diagnose", () => {
   test("서버가 꺼져 있어도 이 Mac 에서 만든다. 데이터 폴더가 없으면 만들지 않고 알린다", async () => {
     const t = seededHome();
-    t.store.db.close();
+    detachDb(t);
     const userHome = temp("iamceo-diagnose-user-");
     const env: Record<string, string> = {};
     for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
@@ -300,5 +423,14 @@ describe("iamceo diagnose", () => {
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain("아직 시작한 적이 없어");
     expect(existsSync(missing)).toBe(false);
+
+    // 0.4.0(S13 B1): 다른 프로세스가 DB 를 쥔 채면 3초까지 기다린 뒤, 로그를 뺀 진단 파일을 만든다.
+    const holder = lockDb(t.config.dbPath);
+    cleanups.push(() => holder.close());
+    const locked = await run(t.home);
+    expect(locked.code).toBe(0);
+    const lockedDir = /진단 파일을 만들었습니다: (\S+\.zip)/.exec(locked.stdout)![1]!.slice(0, -4);
+    for (const secret of SECRETS(t.token)) expect(folderText(lockedDir)).not.toContain(secret);
+    expect(existsSync(join(lockedDir, "logs/server.log.txt"))).toBe(false);
   }, 30_000);
 });

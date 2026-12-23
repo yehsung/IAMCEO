@@ -16,7 +16,6 @@ import { normalizeHome } from "./home-owner.ts";
 import { githubEnvironment } from "./github.ts";
 import { ApiError, type Store } from "./store.ts";
 import { redactSecrets } from "./secret-mask.ts";
-import { DISK_RECOVERED_BYTES } from "./system-watch.ts";
 import { cleanText } from "./text.ts";
 import type { Project, WorktreeFingerprint, WorktreeForeign, WorktreeRecord, WorktreeState } from "../shared/types.ts";
 import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
@@ -37,8 +36,8 @@ export const BUILD_DIRS = ["node_modules", ".build", "build", ".gradle", "Derive
   ".pytest_cache", ".mypy_cache", ".ruff_cache", ".eslintcache", ".expo", ".svelte-kit", "test-results", "*.tsbuildinfo"] as const;
 /** 무시 파일 지문이 이보다 많으면 '셀 수 없음'(그 작업본은 자동으로 지우지 않는다). */
 export const FINGERPRINT_LIMIT = 5000;
-/** 작업본을 만들거나 다시 만들 때 남아야 하는 저장 공간(system-watch 의 회복 값과 같다: 만들자마자 low 단계로 떨어지지 않게). */
-export const WORKTREE_MIN_FREE_BYTES = DISK_RECOVERED_BYTES;
+/** 작업본을 만들거나 다시 만들 때 남아야 하는 저장 공간. 저장 공간 알림(system-watch, 20GB)과 따로 정한다: 알림을 일찍 받아도 작업본은 지금처럼 만든다. */
+export const WORKTREE_MIN_FREE_BYTES = 15 * 1024 ** 3;
 /** 시간 상한(ms, W3). remove 는 휴지 자리로 옮긴 폴더를 비우는 상한이다(큰 node_modules 복제도 끝나게 길게). */
 export const WT_TIMEOUTS = { add: 30_000, read: 10_000, mergeTree: 30_000, merge: 120_000, abort: 15_000, prepareAdd: 45_000, prepareWake: 60_000, du: 10_000, other: 15_000, quick: 3_000, list: 5_000, remove: 600_000 } as const;
 /** 잠금 대기 상한(ms): team_add·team_merge 20초, 그 밖 180초. */

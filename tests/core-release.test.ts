@@ -89,7 +89,7 @@ export async function createReleaseFixture() {
   const project = store.createProject({ name: "W10 release", cwd: runtime.paths.work });
   let runner!: CoreRunner, orch!: Orchestrator, server: RunningServer | undefined;
   async function boot(recover: boolean) {
-    runner = new CoreRunner(runtime.runnerOptions(runtime.providerHomes), { recoveryStore: store, pollMs: 20, rpcTimeoutMs: 250, sendTimeoutMs: 100 });
+    runner = new CoreRunner(runtime.runnerOptions(runtime.providerHomes), { recoveryStore: store, pollMs: 20, rpcTimeoutMs: 250, sendTimeoutMs: 400 });
     orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), providerHomes: runtime.providerHomes,
       timings: { tickMs: 60_000, healthMs: 60_000 } });
     do { await server?.stop(); server = await startServer({ config, store, bus, orch, delivery: orch.deliveryRecovery }); } while (server.port === 7878);

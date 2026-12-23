@@ -6,7 +6,8 @@
  * - IAMCEO_TEST_JOBS files at once (default 4). Most files wait for timers and fake runners, they do not use the CPU.
  *   The output of a file is printed in one piece when the file ends.
  * - A failed file runs once more, alone, in a fresh process after all the others. Failing twice fails the run; passing the
- *   second time is reported as FLAKY, never hidden. IAMCEO_TEST_RETRY=0 turns the re-run off.
+ *   second time is reported as FLAKY, never hidden: its first failure is printed again at the end, so that the reason is
+ *   looked at before the test is called flaky. IAMCEO_TEST_RETRY=0 turns the re-run off.
  * - The default per-test limit is IAMCEO_TEST_TIMEOUT_MS (30 s, slow CI runners); explicit per-test limits still apply.
  * - Files running at the same time must not share a home. The folders check.sh made (HOME, IAMCEO_HOME, …) are replaced by
  *   empty ones per file. TMPDIR stays: tests/preload-tmp.ts already gives every process its own folder below it, and a
@@ -30,6 +31,7 @@ const limit = process.env.IAMCEO_TEST_TIMEOUT_MS || "30000";
 const checkRoot = process.env.IAMCEO_CHECK_ROOT;
 const work = checkRoot ?? mkdtempSync(join(tmpdir(), "iamceo-files."));
 const running = new Map<ChildProcess, string>();
+const firstFailure = new Map<string, string>();
 let runs = 0, stopping = false;
 
 /** Synchronous, so that nothing is lost when this process exits right after. */
@@ -46,6 +48,13 @@ function say(text: string | Buffer): void {
 function report(line: string): void {
   say(`${line}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`); } catch { /* the summary is optional */ }
+}
+
+/** What bun printed for the first failed test: everything after the test before it, up to its "(fail)" line. Without one (a crash), the last lines. */
+function failureOf(output: string): string {
+  const lines = output.trimEnd().split("\n"), at = lines.findIndex(line => line.startsWith("(fail)"));
+  const from = at < 0 ? 0 : lines.slice(0, at).findLastIndex(line => line.startsWith("(pass)") || line.startsWith("(skip)")) + 1;
+  return lines.slice(from, at < 0 ? undefined : at + 1).slice(-40).join("\n");
 }
 
 /** Runs one file and prints its output in one piece. true = passed. */
@@ -73,8 +82,10 @@ async function runFile(file: string): Promise<boolean> {
   });
   closeSync(out);
   if (!stopping) {
-    say(readFileSync(log));
+    const output = readFileSync(log);
+    say(output);
     if (!passed) say(`== failed: ${file}\n`);
+    if (!passed && !firstFailure.has(file)) firstFailure.set(file, failureOf(output.toString()));
   }
   if (!checkRoot) rmSync(own, { recursive: true, force: true });
   return passed;
@@ -116,6 +127,7 @@ for (const file of files.filter(item => failed.has(item))) {
 // A stop is under way: it ends this process with the signal's exit code.
 if (stopping) await new Promise(() => {});
 if (!checkRoot) rmSync(work, { recursive: true, force: true });
+for (const file of flaky) say(`\n== first failure of ${file} (it passed on re-run)\n${firstFailure.get(file)}\n\n`);
 report(`server tests: ${files.length} files, ${broken.length} failed, ${flaky.length} flaky`);
 for (const file of flaky) report(`FLAKY: ${file} (failed once, passed on re-run)`);
 for (const file of broken) report(`FAILED: ${file}`);

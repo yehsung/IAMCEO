@@ -19,6 +19,9 @@ import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, ty
 import { checkAskLater, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
+/** 보기만 하는 도구. 다시 불러도 바뀌는 것이 없어 영수증을 남기지 않는다(A-9). 쓰는 도구를 넣으면 재시도가 두 번 실행된다. */
+const READ_ONLY_TOOLS: ReadonlySet<string> = new Set(["board", "roster", "work_list", "project_list", "requests"]);
+
 export interface AssignInput {
   text: string;
   userQuote?: string;
@@ -379,6 +382,13 @@ export class MemberFlows {
     const current = this.store.requireMember(member.id);
     if (current.projectId !== member.projectId) throw new ApiError(404, "팀원을 찾을 수 없습니다", "member_not_found");
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(context.operationId)) throw new ApiError(400, "operationId가 잘못되었습니다", "invalid_operation_id");
+    if (READ_ONLY_TOOLS.has(name)) {
+      // 겹쳐 온 같은 부름만 하나로 묶는다. ':'는 외부 operation ID에 없어 아래 맵의 열쇠와 겹치지 않는다.
+      const key = `read:${current.id}:${name}:${JSON.stringify(args)}:${context.operationId}`;
+      const reading = this.agentOperations.get(key) ?? this.handleAgentTool(current, name, args, signal).finally(() => { this.agentOperations.delete(key); });
+      this.agentOperations.set(key, reading);
+      return reading;
+    }
     let reserved = false;
     const previous = this.store.agentOperation(current.id, name, context.operationId, args, () => {
       reserved = true;

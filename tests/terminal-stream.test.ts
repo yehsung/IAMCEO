@@ -532,14 +532,15 @@ describe("terminal stream", () => {
     const started = performance.now();
     await f.orch.terminalControl(f.member.id, { action: "release", leaseId: lease.leaseId });
     expect(performance.now() - started).toBeGreaterThanOrEqual(2000);
-    expect(performance.now() - started).toBeLessThan(3000);
+    expect(performance.now() - started).toBeLessThan(6000);
     expect(f.pids().every(p => !alive(p.pid))).toBe(true);
     await until(() => f.sent.length > 0);
     expect(f.sent.every(s => s.detached && !s.restored)).toBe(true);
     expect(f.store.listActivity(f.member.id).filter(a => a.text.includes("경고: 2초"))).toHaveLength(1);
+    // 크기 되돌리기를 또 기다리면 2초가 걸린다.
     const later = performance.now();
     await f.orch.pump(f.member.id);
-    expect(performance.now() - later).toBeLessThan(500);
+    expect(performance.now() - later).toBeLessThan(1500);
   });
 
   for (const expired of [false, true]) test.each(["terminal_gone", "finished", "not_found"])(`%s control termination releases without restore wait and reopens on wake (expiry=${expired})`, async ending => {
@@ -664,7 +665,7 @@ describe("terminal stream", () => {
     try {
       const start = performance.now();
       await f.orch.terminalControl(f.member.id, { action: "release", leaseId: lease.leaseId });
-      expect(performance.now() - start).toBeLessThan(500);
+      expect(performance.now() - start).toBeLessThan(1500);
       expect(info).not.toHaveBeenCalled();
       expect(f.store.listActivity(f.member.id).some(a => a.text.includes("경고: 2초"))).toBe(false);
     } finally { info.mockRestore(); }

@@ -52,7 +52,8 @@ describe("CLI 새 판이 깔린 뒤", () => {
     await t.waitFor("쉬는 팀장 다시 열림", () => t.runs(idle.id).length === idleRuns + 1);
     expect(t.runs(idle.id).at(-1)!.resumeFlag).toBe(idle.sessionId);
     await t.waitFor("활동 줄", () => activityCodes(t, idle.id).includes("activity.cli_update_reopen"));
-    expect(t.store.getAppliedConfig(idle.id)?.cliUpdate).toBe(1);
+    // 활동 줄은 새 터미널을 띄우기 전에, 적용한 새 판 세대는 다 띄운 뒤에 적힌다(Orchestrator.applyStarted).
+    await t.waitFor("적용한 새 판 세대", () => t.store.getAppliedConfig(idle.id)?.cliUpdate === 1);
     expect(t.member(idle.id).sessionId).toBe(idle.sessionId);
     // 일하는 팀장은 그 턴을 끊지 않는다. 아직 남은 수에 든다.
     await Bun.sleep(QUIET_MS);
@@ -89,7 +90,7 @@ describe("CLI 새 판이 깔린 뒤", () => {
     await t.orch.resumeMember(w.id);
     await t.waitFor("깨움", () => t.runs(w.id).length === runsBefore + 1);
     await t.idle(w.id);
-    expect(t.store.getAppliedConfig(w.id)?.cliUpdate).toBe(1);
+    await t.waitFor("적용한 새 판 세대", () => t.store.getAppliedConfig(w.id)?.cliUpdate === 1);
     await Bun.sleep(QUIET_MS);
     expect(t.runs(w.id)).toHaveLength(runsBefore + 1);
   }, 60_000);

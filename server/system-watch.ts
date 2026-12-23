@@ -13,11 +13,16 @@ import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 
 const GiB = 1024 ** 3;
 /** 이보다 적게 남으면 할 일을 연다. */
-export const DISK_LOW_BYTES = 10 * GiB;
+export const DISK_LOW_BYTES = 20 * GiB;
 /** 이보다 적게 남으면 더 급한 할 일로 바꿔 다시 알린다. */
 export const DISK_CRITICAL_BYTES = 3 * GiB;
 /** 이보다 많이 돌아오면 닫는다(경계에서 열고 닫기를 되풀이하지 않게 여는 값보다 높다). */
-export const DISK_RECOVERED_BYTES = 15 * GiB;
+export const DISK_RECOVERED_BYTES = 25 * GiB;
+/**
+ * 잠든 팀장의 작업본을 치우는 값과, 다시 치울 수 있게 되는 값. 알림보다 낮게 둔다: 작업본은 15GB 가 있어야 다시 만들 수 있어
+ * (worktrees.ts), 알림과 함께 20GB 에서 치우면 그 팀장을 다시 열지 못할 수 있다.
+ */
+const CLEANUP_BYTES = 10 * GiB, CLEANUP_AGAIN_BYTES = 15 * GiB;
 /** 엔진 고장 오류가 이만큼 멎으면 나았다고 보고 닫는다. */
 const ENGINE_RECOVERED_MS = 5 * 60_000;
 const STATE_KEY = "system_watch";
@@ -33,13 +38,13 @@ export interface SystemWatchOptions {
   now?: () => number;
   /** 0 이면 타이머 없이 tick() 을 직접 부른다(시험). 기본 1분. */
   intervalMs?: number;
-  /** 0.3.0(W12-3): 저장 공간 할 일을 새로 열 때(low·critical 단계 진입) 부른다. 잠든 팀장의 안전한 작업본을 치운다. 없으면 아무것도 하지 않는다. */
+  /** 0.3.0(W12-3): 저장 공간이 10GB·3GB 아래로 내려갈 때마다 한 번 부른다. 잠든 팀장의 안전한 작업본을 치운다. 없으면 아무것도 하지 않는다. */
   onDiskLow?: () => void;
   /** 0.3.0(W12-3): 저장 공간 할 일 상세 끝에 덧붙일 줄. 살아 있는 작업본 기록이 없으면 null 이라 글은 지금과 같다. */
   diskDetailExtra?: () => ServerTextRef | ServerTextRef[] | null;
 }
 interface Opened { todoId: string; since: string }
-interface WatchState { disk?: (Opened & { level: "low" | "critical" }) | null; engine?: Opened | null; engineClearSince?: number | null }
+interface WatchState { disk?: (Opened & { level: "low" | "critical" }) | null; /** 마지막으로 작업본을 치운 단계. */ cleaned?: "low" | "critical" | null; engine?: Opened | null; engineClearSince?: number | null }
 
 export function formatFree(bytes: number): string {
   return `${(bytes / GiB).toFixed(bytes < 10 * GiB ? 1 : 0)}GB`;
@@ -64,7 +69,7 @@ export class SystemWatch {
     try {
       const state = this.load();
       const disk = this.options.disk(this.options.home);
-      if (disk) this.watchDisk(state, disk.freeBytes);
+      if (disk) { this.watchDisk(state, disk.freeBytes); this.cleanUp(state, disk.freeBytes); }
       this.watchEngine(state, disk?.freeBytes ?? null);
       this.save(state);
     } catch (error) { console.warn("[system] 저장 공간·엔진 감시를 하지 못했습니다:", (error as Error).message); }
@@ -86,10 +91,17 @@ export class SystemWatch {
     let extra: ServerTextRef[] = [];
     try { extra = [this.options.diskDetailExtra?.() ?? []].flat(); } catch { extra = []; }
     const todo = this.open(textRef(level === "critical" ? "todo.disk_critical.title" : "todo.disk_low.title", params), textRef("todo.disk_low.detail", { ...params, recovered: formatFree(DISK_RECOVERED_BYTES) }), extra);
-    try { this.options.onDiskLow?.(); } catch { /* 정리는 덤이다 */ }
     if (!todo) return;
     state.disk = { todoId: todo, since: new Date(this.now()).toISOString(), level };
     console.warn(`[system] 저장 공간이 ${params.free} 남아 대표 할 일을 열었습니다(${level})`);
+  }
+
+  private cleanUp(state: WatchState, free: number): void {
+    if (free >= CLEANUP_AGAIN_BYTES) state.cleaned = null;
+    const level = free < DISK_CRITICAL_BYTES ? "critical" : free < CLEANUP_BYTES ? "low" : null;
+    if (!level || state.cleaned === level || state.cleaned === "critical") return;
+    state.cleaned = level;
+    try { this.options.onDiskLow?.(); } catch { /* 정리는 덤이다 */ }
   }
 
   private watchEngine(state: WatchState, free: number | null): void {

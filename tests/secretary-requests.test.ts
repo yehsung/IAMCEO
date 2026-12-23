@@ -25,7 +25,7 @@ describe("S4 요청 만들기", () => {
     // 팀 소식의 기록 글: 쓴 이는 비서(직원 칸 없음: 대표 글의 답으로 세지 않는다), 채널 team.
     const record = t.store.requireMessage(request.recordMessageId!);
     // 0.3.1(C5): 대표가 보는 기록 글에는 요청 번호가 없다(값 id 로 앱이 요청판의 줄과 잇는다).
-    expect(record).toMatchObject({ channel: "team", who: "비서", kind: "지시", memberId: null, title: "비서 요청", body: "요청: 환불은 카드 결제만", textParams: { id: request.id } });
+    expect(record).toMatchObject({ channel: "team", who: t.secretary.name, kind: "지시", memberId: null, title: "비서 요청", body: "요청: 환불은 카드 결제만", textParams: { id: request.id } });
     // PM 에게 kind request(깨움, refType message = 기록 글).
     const delivery = t.store.getDelivery(result.deliveryId!)!;
     expect(delivery).toMatchObject({ kind: "request", memberId: t.pm.id, wake: true, refType: "message", refId: record.id });

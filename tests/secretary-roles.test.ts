@@ -228,13 +228,13 @@ describe("S9 결정 기록", () => {
     expect(added.isError).toBeUndefined();
     const [rule] = projectRules(t.store).list(t.project.id);
     expect(added.text).toBe(`대표 결정 기록 #${rule!.id}(규칙) 를 남겼습니다. 깨어 있는 1명에게는 다음 입력과 함께 알리고, 잠든 0명은 다음에 열 때 지침에 들어 있습니다. 직원마다 따로 전하지 마세요. 대표에게 기록했다고 한 줄 알리세요`);
-    expect(rule).toMatchObject({ kind: "rule", reason: "고객 문의가 많았다", quote: said.body, sourceId: said.id, sourceAt: said.at, addedBy: "비서", addedById: t.secretary.id, supersedes: null, supersededBy: null });
+    expect(rule).toMatchObject({ kind: "rule", reason: "고객 문의가 많았다", quote: said.body, sourceId: said.id, sourceAt: said.at, addedBy: "시범 웹 비서", addedById: t.secretary.id, supersedes: null, supersededBy: null });
     // decision 종류, user_quote 근거(그 글의 일부).
     const second = await ownerSays(t, "환불은 이번에는 카드 결제만 먼저 해요");
     await t.call(t.secretary, "rule", { action: "add", kind: "decision", text: "환불은 카드 결제만 먼저 한다", user_quote: "환불은 이번에는 카드 결제만 먼저 해요" });
     const listed = JSON.parse((await t.call(t.secretary, "rule", { action: "list" })).text);
     expect(listed).toEqual([
-      { id: rule!.id, kind: "rule", text: "결제 화면 문구는 존댓말로 쓴다", reason: "고객 문의가 많았다", quote: said.body, sourceId: said.id, saidAt: said.at, addedBy: "비서", createdAt: rule!.createdAt },
+      { id: rule!.id, kind: "rule", text: "결제 화면 문구는 존댓말로 쓴다", reason: "고객 문의가 많았다", quote: said.body, sourceId: said.id, saidAt: said.at, addedBy: "시범 웹 비서", createdAt: rule!.createdAt },
       expect.objectContaining({ kind: "decision", text: "환불은 카드 결제만 먼저 한다", quote: "환불은 이번에는 카드 결제만 먼저 해요", sourceId: second.id }),
     ]);
     const api = await httpApi(t);
@@ -260,7 +260,7 @@ describe("S9 결정 기록", () => {
     expect(replaced.text).toStartWith(`대표 결정 기록 #${now!.id}(결정) 를 남겼습니다. 앞 기록 #${old!.id} 는 대신됨으로 뺐습니다.`);
     expect(projectRules(t.store).list(t.project.id)).toEqual([expect.objectContaining({ id: now!.id, supersedes: old!.id })]);
     expect(t.store.db.query("SELECT removed_at IS NOT NULL AS removed, removed_by, remove_quote, superseded_by FROM project_rules WHERE id = ?").get(old!.id))
-      .toEqual({ removed: 1, removed_by: "비서", remove_quote: "아니 결제 문구는 존댓말로 바꿔 주세요", superseded_by: now!.id });
+      .toEqual({ removed: 1, removed_by: "시범 웹 비서", remove_quote: "아니 결제 문구는 존댓말로 바꿔 주세요", superseded_by: now!.id });
     expect(await t.call(t.secretary, "rule", { action: "add", text: "없는 것을 대신", supersedes: "r_none", source_message_id: changed.id })).toMatchObject({ isError: true, text: expect.stringContaining("대신할 기록을 찾을 수 없습니다: r_none") });
     // 30개가 차면 새로 남기지 못하고, 대신하기는 된다.
     const book = projectRules(t.store);
@@ -304,7 +304,7 @@ describe("S9 결정 기록", () => {
     await t.call(t.secretary, "rule", { action: "add", kind: "decision", text: "결제 문구는 반말로 쓴다", reason: "젊은 고객이 많다", source_message_id: first.id });
     const [old] = projectRules(t.store).list(t.project.id);
     const pmNotice = takeRuleNotice(t.store, t.store.requireMember(t.pm.id))!.text;
-    expect(pmNotice).toContain(`[시스템] 대표 결정 기록이 바뀌었습니다:\n- 더함 #${old!.id}: "결제 문구는 반말로 쓴다" (대표 원문 "결제 문구는 반말로 가볍게 해 주세요", 비서가 남김)`);
+    expect(pmNotice).toContain(`[시스템] 대표 결정 기록이 바뀌었습니다:\n- 더함 #${old!.id}: "결제 문구는 반말로 쓴다" (대표 원문 "결제 문구는 반말로 가볍게 해 주세요", 시범 웹 비서가 남김)`);
     expect(pmNotice).toContain("지금 이 프로젝트의 대표 결정 기록 전체다. 지침 맨 앞의 '대표 결정 기록'과 다르면 이 목록이 지금 것이다.");
     expect(pmNotice).toContain(`[결정] 결제 문구는 반말로 쓴다 · 까닭: 젊은 고객이 많다 (대표 원문 "결제 문구는 반말로 가볍게 해 주세요" · #${old!.id})`);
     const workerNotice = takeRuleNotice(t.store, t.store.requireMember(worker.id))!.text;
@@ -319,7 +319,7 @@ describe("S9 결정 기록", () => {
     await t.call(t.secretary, "rule", { action: "add", kind: "decision", text: "결제 문구는 존댓말로 쓴다", supersedes: old!.id, source_message_id: changed.id });
     const [now] = projectRules(t.store).list(t.project.id);
     const again = takeRuleNotice(t.store, t.store.requireMember(t.pm.id))!.text;
-    expect(again).toContain(`- 더함 #${now!.id}: "결제 문구는 존댓말로 쓴다" (대표 원문 "아니 결제 문구는 존댓말로 바꿔 주세요", 비서가 남김, #${old!.id} 를 대신함)`);
+    expect(again).toContain(`- 더함 #${now!.id}: "결제 문구는 존댓말로 쓴다" (대표 원문 "아니 결제 문구는 존댓말로 바꿔 주세요", 시범 웹 비서가 남김, #${old!.id} 를 대신함)`);
     expect(again).toContain(`[결정] 결제 문구는 존댓말로 쓴다 · #${old!.id} 를 대신함`);
     expect(again).not.toContain("반말로 쓴다 ·");
   });

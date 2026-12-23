@@ -11,7 +11,7 @@ import XCTest
     var notices: [Notice] = []
     var events = 0
     func requestPermission() async throws -> Bool { true }
-    func deliver(identifier: String, title: String, metadata: Data) async throws { events += 1 }
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws { events += 1 }
     func deliverNotice(identifier: String, title: String, body: String) async throws {
         notices.append(Notice(identifier: identifier, title: title, body: body))
     }

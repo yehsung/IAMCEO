@@ -107,7 +107,7 @@ describe("S8 비서 도구", () => {
     // 재실측 문제 11: agy 는 글 없는 끝을 빈 출력 오류로 보고 모델을 다시 부른다. '네' 한 마디로 끝내게 한다(서버가 그 끝 글을 버린다).
     expect(result.text).toBe("대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요");
     const message = t.store.listMessages(t.project.id).filter(m => m.memberId === t.secretary.id).at(-1)!;
-    expect(message).toMatchObject({ memberId: t.secretary.id, who: "비서", kind: "진행", title: "배포는 대표님 승인 뒤 진행됩니다", replyTo: said.id });
+    expect(message).toMatchObject({ memberId: t.secretary.id, who: t.secretary.name, kind: "진행", title: "배포는 대표님 승인 뒤 진행됩니다", replyTo: said.id });
     expect(message.channel).toBeUndefined();
     expect(t.store.listPending(t.pm.id).filter(d => d.kind === "report")).toEqual([]);
     expect(t.runner.textsTo(t.pm.id).some(x => x.includes("배포는 대표님 승인 뒤"))).toBe(false);

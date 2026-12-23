@@ -212,8 +212,11 @@ struct ComposerBar: View {
         return store.file(id: id).flatMap { $0.projectId == store.selectedProjectID ? $0 : nil }
     }
 
+    /// 메신저 모양의 대화에서는 보낸 말풍선이 바로 보인다. 같은 말을 입력창에 또 적느라 창이 커졌다 줄지 않는다.
+    private var shownSentTo: String? { slim && onOpenChat == nil ? nil : sentTo }
+
     private var hasMetaRow: Bool {
-        contextFile != nil || targetPickerShown || fixedRecipientShown || !files.isEmpty || !pendingUploads.isEmpty || dropTargeted || sentTo != nil
+        contextFile != nil || targetPickerShown || fixedRecipientShown || !files.isEmpty || !pendingUploads.isEmpty || dropTargeted || shownSentTo != nil
             || quietBlock != nil || (isMac && focused) || !missingUploads.isEmpty
     }
 
@@ -447,8 +450,8 @@ struct ComposerBar: View {
                 .accessibilityElement(children: .combine)
             } else if dropTargeted {
                 Text("놓으면 첨부됩니다").font(hintFont).foregroundStyle(CE.ink2).lineLimit(1).layoutPriority(1)
-            } else if let sentTo {
-                sentHint(sentTo).layoutPriority(1)
+            } else if let shownSentTo {
+                sentHint(shownSentTo).layoutPriority(1)
             }
             if files.isEmpty && pendingUploads.isEmpty { Spacer(minLength: 0) }
             #if os(macOS)

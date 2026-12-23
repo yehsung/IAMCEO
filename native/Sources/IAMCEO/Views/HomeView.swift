@@ -149,12 +149,11 @@ struct HomeView: View {
         let turn = turnRows(attention)
         return ScrollView {
             VStack(alignment: .leading, spacing: CESpace.m) {
-                // 0.3.0: 서버가 hostStatus 를 알릴 때만 그린다(옛 서버·샘플이면 없다). 값이 오기 전에도 같은 높이의 자리를 그린다.
-                HostStatusCard(panel: host)
-                gateCard(state.project)
-                nowCard(state.project)
-                missingReports
-                columns(turn)
+                #if os(iOS)
+                if asStatus { statusCards(state, turn) } else { homeCards(state, turn) }
+                #else
+                homeCards(state, turn)
+                #endif
             }
             .ceContentColumn()
         }
@@ -168,7 +167,8 @@ struct HomeView: View {
             Button("필요 없음으로 정리", role: .destructive) { dropTodo(todo) }
             Button("취소", role: .cancel) {}
         } message: { todo in
-            Text(todo.who.isEmpty ? "홈의 내 차례에서 빠집니다." : "\(todo.who)에게 알리고 홈의 내 차례에서 빠집니다. 다시 필요하면 다시 부탁할 것입니다.")
+            Text(asStatus ? (todo.who.isEmpty ? "목록에서 빠집니다." : "\(todo.who)에게 알리고 목록에서 빠집니다. 다시 필요하면 다시 부탁할 것입니다.")
+                 : todo.who.isEmpty ? "홈의 내 차례에서 빠집니다." : "\(todo.who)에게 알리고 홈의 내 차례에서 빠집니다. 다시 필요하면 다시 부탁할 것입니다.")
         }
         .onChange(of: store.selectedProjectID) { _, _ in resetLocalState() }
         .onChange(of: store.drafts.namespace) { _, _ in resetLocalState() }
@@ -176,6 +176,35 @@ struct HomeView: View {
         .onChange(of: turn.rows.map(\.id)) { _, _ in lastTodoShift = Date() }
         .onChange(of: turn.waiting) { _, _ in lastTodoShift = Date() }
     }
+
+    @ViewBuilder private func homeCards(_ state: ProjectState, _ turn: HomeTurn) -> some View {
+        // 0.3.0: 서버가 hostStatus 를 알릴 때만 그린다(옛 서버·샘플이면 없다). 값이 오기 전에도 같은 높이의 자리를 그린다.
+        HostStatusCard(panel: host)
+        gateCard(state.project)
+        nowCard(state.project)
+        missingReports
+        columns(turn)
+    }
+
+    /// 0.3.4: iPhone 비서 모드의 '현황' 탭인가. 결재함·팀·자료 탭에 있는 것은 여기서 되풀이하지 않는다.
+    private var asStatus: Bool { !isMac && store.chatFirst }
+
+    #if os(iOS)
+    /// 막힌 것(있을 때만) → 컴퓨터 → AI 한도 → 이 프로젝트.
+    @ViewBuilder private func statusCards(_ state: ProjectState, _ turn: HomeTurn) -> some View {
+        gateCard(state.project)
+        missingReports
+        if turn.waiting { turnCard(turn) }
+        StatusComputerCard(panel: host)
+        StatusLimitsCard(panel: host)
+        StatusProjectCard()
+        nowCard(state.project)
+        progressCard
+        // 끝난 할 일만 남았으면 맨 아래에 접어 둔다.
+        if !turn.waiting, !turn.rows.isEmpty { turnCard(turn) }
+        StatusServerLine(panel: host)
+    }
+    #endif
 
     /// Mac: left = 내 차례 (the primary card), right = 팀 · 진척 · 최근.
     /// iPhone: one column, 내 차례 → 팀 → 진척 → 최근. An empty column gives its width to the other.
@@ -534,11 +563,13 @@ struct HomeView: View {
     /// need me, the newest open decisions, open todos. A todo error and the 완료 fold (with its rows) come last.
     /// `waiting` is false when only finished todos (or a todo error) remain: then 내 차례 is the full-width clear line.
     private func turnRows(_ attention: HomeAttention) -> HomeTurn {
-        var rows: [HomeTurnRow] = attention.members.map { .member($0.member, $0.delivery) }
+        // 현황에서는 결재함에 있는 것(결재·도구 승인)을 뺀다.
+        let people = asStatus ? attention.members.filter { $0.member.status == "error" || $0.delivery != nil } : attention.members
+        var rows: [HomeTurnRow] = people.map { .member($0.member, $0.delivery) }
         rows += attention.missingMembers.map(HomeTurnRow.delivery)
         if attention.unassigned > 0 { rows.append(.unassigned(attention.unassigned)) }
         rows += attention.failedMessages.map(HomeTurnRow.failedMessage)
-        let open = openDecisions
+        let open = asStatus ? [] : openDecisions
         // Old or blocking decisions stay ahead of fresh, unrelated decisions.
         let shown = open.prefix(Self.topDecisions) + open.dropFirst(Self.topDecisions).filter { Self.waitedLong($0, waitingSince: InboxHomePolicy.waitingStart($0, members: store.members, notices: store.deliveryNotices)) }
         rows += shown.map(HomeTurnRow.decision)
@@ -548,7 +579,7 @@ struct HomeView: View {
         let waiting = !rows.isEmpty
         // Web .hm-count: everything that waits on me — every open decision (also those behind "n건 더"), not the
         // follow-up, error or fold lines.
-        let count = InboxHomePolicy.needsCount(decisions: store.decisions, todos: store.todos,
+        let count = asStatus ? store.statusBadge : InboxHomePolicy.needsCount(decisions: store.decisions, todos: store.todos,
                                                members: store.members, notices: store.deliveryNotices)
         if let todoError { rows.append(.todoError(todoError)) }
         let done = doneTodos
@@ -566,7 +597,8 @@ struct HomeView: View {
     }
 
     private func turnCard(_ turn: HomeTurn) -> some View {
-        HomeCard(title: String(localized: "내 차례"), count: turn.count, more: openDecisions.isEmpty ? nil : String(localized: "결재함"), onMore: { router.go(.inbox) }) {
+        HomeCard(title: !asStatus ? String(localized: "내 차례") : turn.waiting ? String(localized: "확인할 것") : String(localized: "할 일"),
+                 count: turn.count, more: asStatus || openDecisions.isEmpty ? nil : String(localized: "결재함"), onMore: { router.go(.inbox) }) {
             ForEach(Array(turn.rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 && row.dividerAbove { HomeDivider() }
                 turnRow(row)
@@ -1860,12 +1892,17 @@ enum InboxHomePolicy {
 
     /// Matches the server's additive needsCount, including separate delivery interventions for one employee.
     static func needsCount(decisions: [Decision], todos: [Todo], members: [Member], notices: DeliveryNotices?) -> Int {
-        decisions.filter { $0.status == "open" }.count + todos.filter { !$0.done }.count
+        decisions.filter { $0.status == "open" }.count
             + members.filter { member in
                 member.status == "blocked" && ["permission", "selection"].contains(member.blockedReason ?? "")
                     && !decisions.contains { $0.status == "open" && $0.isToolPermission && $0.memberId == member.id }
             }.count
-            + members.filter { $0.status == "error" }.count
+            + besidesInboxCount(todos: todos, members: members, notices: notices)
+    }
+
+    /// 결재함에 없는, 대표를 기다리는 것: 할 일 · 오류 난 팀장 · 전하지 못한 글.
+    static func besidesInboxCount(todos: [Todo], members: [Member], notices: DeliveryNotices?) -> Int {
+        todos.filter { !$0.done }.count + members.filter { $0.status == "error" }.count
             + (notices?.members.reduce(0) { $0 + max(0, $1.needsOwnerCount) } ?? 0)
             + max(0, notices?.unassigned.needsOwnerCount ?? 0)
     }

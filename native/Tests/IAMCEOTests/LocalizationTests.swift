@@ -125,7 +125,7 @@ private struct Catalog: Decodable {
 }
 
 /// 0.3.4: 위젯(함께 쓰는 폴더와 확장)의 문구도 같은 표를 쓴다.
-private let appSources = ["IAMCEO", "IAMCEOGlance", "IAMCEOWidgets"].map { nativeRoot.appendingPathComponent("Sources/\($0)") }
+private let appSources = ["IAMCEO", "IAMCEOGlance", "IAMCEOWidgets", "IAMCEONotify"].map { nativeRoot.appendingPathComponent("Sources/\($0)") }
 private extension SourceLiterals {
     static func swiftFiles(under folders: [URL]) -> [URL] { folders.flatMap { swiftFiles(under: $0) } }
 }
@@ -147,15 +147,21 @@ final class KoreanTextFreezeTests: XCTestCase {
         XCTAssertEqual(missing, [], "한국어 화면 글자가 바뀌었다. 일부러 바꿨다면 native/Tests/Fixtures/korean-text-changed.json 에 이유를 적는다")
     }
 
-    /// 한국어 기기는 영어 표를 읽지 않는다: 한국어 열쇠에 열쇠와 다른 한국어 번역을 두지 않는다(한국어 표가 생기면 원문 대신 그 값이 보인다).
-    func testCatalogNeverOverridesKoreanText() throws {
+    /// 0.3.4 부터 문구 표의 한국어 값이 화면 글을 정한다(코드의 원문을 그대로 두고 표에서 다듬는다). 다듬은 글도 한국어이고, 값이 들어갈 자리가 원문과 같아야 한다.
+    func testPolishedKoreanKeepsTheValuesInPlace() throws {
         let catalog = try Catalog.load()
         XCTAssertEqual(catalog.sourceLanguage, "ko")
-        let overridden = catalog.strings.compactMap { key, entry -> String? in
-            guard SourceLiterals.hasHangul(key), let ko = entry.localizations?["ko"] else { return nil }
-            return ko.values.allSatisfy { $0 == key } ? nil : key
+        var polished = 0
+        let problems = catalog.strings.flatMap { key, entry -> [String] in
+            guard SourceLiterals.hasHangul(key), let ko = entry.localizations?["ko"] else { return [] }
+            return ko.values.filter { $0 != key }.compactMap { value in
+                polished += 1
+                if !SourceLiterals.hasHangul(value) { return "한국어가 아니다: \(key) → \(value)" }
+                return LocalizationCatalogTests.specifierProblem(source: key, translation: value).map { "\($0): \(key) → \(value)" }
+            }
         }
-        XCTAssertEqual(overridden, [])
+        XCTAssertEqual(problems, [])
+        XCTAssertGreaterThan(polished, 100, "표의 다듬은 한국어를 읽지 못했다")
     }
 
     /// 4차 리뷰 lang-6: 한국어도 영어도 고르지 않은 기기(일본어만 등)는 영어로 떨어진다(앱의 대체 언어 en).
@@ -164,9 +170,9 @@ final class KoreanTextFreezeTests: XCTestCase {
     /// 생기도록, 그 항목에 원문과 같은 한국어 값을 둔다(4차 확인: 한국어 기기에서 '5 decisions'·영어 권한 창이 나왔다).
     func testOtherLanguagesFallBackToEnglishWhileKoreanStaysAvailable() throws {
         let project = try String(contentsOf: nativeRoot.appendingPathComponent("project.yml"), encoding: .utf8)
-        XCTAssertEqual(project.components(separatedBy: "CFBundleDevelopmentRegion: en").count - 1, 3, "Mac·iPhone 앱과 위젯 확장")
+        XCTAssertEqual(project.components(separatedBy: "CFBundleDevelopmentRegion: en").count - 1, 4, "Mac·iPhone 앱과 위젯·알림 확장")
         XCTAssertFalse(project.contains("CFBundleDevelopmentRegion: ko"))
-        XCTAssertEqual(project.components(separatedBy: "CFBundleLocalizations: [ko, en]").count - 1, 3)
+        XCTAssertEqual(project.components(separatedBy: "CFBundleLocalizations: [ko, en]").count - 1, 4)
         XCTAssertTrue(project.contains("developmentLanguage: ko"), "문구 표의 원문 언어는 한국어 그대로")
         var korean: [String: String] = [:]
         for plist in ["Configuration/macOS-Info.plist", "Configuration/iOS-Info.plist"] {
@@ -176,7 +182,7 @@ final class KoreanTextFreezeTests: XCTestCase {
             for (key, value) in info where key.hasSuffix("UsageDescription") { korean[key] = value as? String }
         }
 
-        // 복수형·끼워 넣기로 나뉜 영어 항목은 모두 한국어 값(원문 그대로)을 가진다. 하나라도 한국어 복수형이 있어야 ko.lproj 에 stringsdict 가 생긴다.
+        // 복수형·끼워 넣기로 나뉜 영어 항목은 모두 한국어 값을 가진다(0.3.4 부터 원문을 다듬은 글일 수 있다. 값이 들어갈 자리는 같아야 한다). 하나라도 한국어 복수형이 있어야 ko.lproj 에 stringsdict 가 생긴다.
         let raw = try rawCatalog("Resources/Shared/Localizable.xcstrings")
         let catalog = try Catalog.load()
         var split: [String] = [], missing: [String] = [], koreanPlurals = 0
@@ -186,10 +192,12 @@ final class KoreanTextFreezeTests: XCTestCase {
             split.append(key)
             guard let ko = localizations["ko"] as? [String: Any] else { missing.append(key); continue }
             if (ko["variations"] as? [String: Any])?["plural"] != nil { koreanPlurals += 1 }
-            XCTAssertEqual(catalog.strings[key]?.localizations?["ko"]?.values.allSatisfy { $0 == key }, true, "한국어 값은 원문 그대로: \(key)")
+            let values = catalog.strings[key]?.localizations?["ko"]?.values ?? []
+            XCTAssertFalse(values.isEmpty || values.contains(""), "한국어 값이 비었다: \(key)")
+            for value in values { XCTAssertNil(LocalizationCatalogTests.specifierProblem(source: key, translation: value), "한국어 값의 값 자리: \(key) → \(value)") }
         }
         XCTAssertGreaterThan(split.count, 30)
-        XCTAssertEqual(missing, [], "영어가 복수형으로 나뉜 항목은 한국어 값(원문 그대로)도 둔다. 없으면 한국어 기기가 그 문구를 영어로 본다")
+        XCTAssertEqual(missing, [], "영어가 복수형으로 나뉜 항목은 한국어 값도 둔다. 없으면 한국어 기기가 그 문구를 영어로 본다")
         XCTAssertGreaterThan(koreanPlurals, 0)
 
         // 권한 안내: 한국어 값이 Info.plist 원문과 같고 'translated' 다(빌드는 'new' 상태의 값을 넣지 않아 ko.lproj 에 파일이 생기지 않았다).
@@ -229,7 +237,7 @@ final class KoreanTextFreezeTests: XCTestCase {
 
     #if os(macOS)
     /// 빌드가 쓰는 컴파일러(xcstringstool)로 두 표를 직접 컴파일해 본다: ko.lproj 에 en.lproj 의 파일이 모두 있고,
-    /// 한국어 복수형은 원문 그대로 풀리며, 한국어 권한 안내는 Info.plist 의 원문이다.
+    /// 한국어 복수형은 문구 표의 한국어 값으로 풀리며, 한국어 권한 안내는 Info.plist 의 원문이다.
     /// 빌드된 앱 번들 자체는 scripts/check-app-languages.sh(check.sh build, CI)가 같은 조건으로 본다.
     func testCompiledKoreanTablesHaveEveryFileTheEnglishOnesHave() throws {
         let find = Process()
@@ -260,9 +268,11 @@ final class KoreanTextFreezeTests: XCTestCase {
 
         let plurals = try XCTUnwrap(NSDictionary(contentsOf: out.appendingPathComponent("ko.lproj/Localizable.stringsdict")) as? [String: [String: Any]])
         XCTAssertGreaterThan(plurals.count, 30)
+        let catalog = try Catalog.load()
         for (key, rule) in plurals {
             XCTAssertEqual(rule["NSStringLocalizedFormatKey"] as? String, "%#@value@", key)
-            XCTAssertEqual((rule["value"] as? [String: Any])?["other"] as? String, key, "한국어 복수형은 원문 그대로: \(key)")
+            let written = catalog.strings[key]?.localizations?["ko"]?.values ?? []
+            XCTAssertEqual((rule["value"] as? [String: Any])?["other"] as? String, written.first, "빌드된 한국어 복수형은 문구 표의 한국어 값이다: \(key)")
             XCTAssertEqual(Set(((rule["value"] as? [String: Any]) ?? [:]).keys.filter { !$0.hasPrefix("NSString") }), ["other"], key)
         }
         let permissions = try XCTUnwrap(NSDictionary(contentsOf: out.appendingPathComponent("ko.lproj/InfoPlist.strings")) as? [String: String])
@@ -297,7 +307,7 @@ final class LocalizationCatalogTests: XCTestCase {
     }
 
     /// 번역의 형식 지정자가 열쇠(또는 열쇠가 id 면 한국어 기본값)의 것과 맞는다. 쓰지 않는 값은 끝에만 둘 수 있다.
-    private static func specifierProblem(source: String, translation: String) -> String? {
+    fileprivate static func specifierProblem(source: String, translation: String) -> String? {
         let types = specifiers(source).map(\.1)
         var used = Set<Int>(), next = 0
         for (position, kind) in specifiers(translation) {

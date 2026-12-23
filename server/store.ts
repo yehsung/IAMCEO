@@ -70,7 +70,7 @@ import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY } from "./tailnet-https.ts";
 import { isDeliveryWaitReason, MEMBER_GATE_WAITS, verdictPatience, verdictWait, WATCHED_WAITS, type PumpVerdict, type StoredPumpVerdict } from "./pump-verdict.ts";
 import { DEFAULT_CONTEXT_WINDOW, DEFAULT_CONTEXT_WINDOWS, exactSource } from "./runner/context.ts";
 import { MAX_PROJECT_NAME, MAX_ROLE, nameProblem, oneLineProblem, RESERVED_HANDLES, workerNameProblem } from "./text.ts";
-import { cleanName, cleanText, conductorName, DEFAULT_NAMES, firstRunLang, stripControls } from "./text.ts";
+import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLang, firstRunLang, legacySecretaryLang, secretaryName, stripControls } from "./text.ts";
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
@@ -1967,6 +1967,23 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     this.initCompactBasis();
     // 0.3.1(R2): 요청 줄이 바뀌면 모드가 켜진 프로젝트에만 커밋 뒤 project 사건 한 번(Project.secretary.requests 요약이 바뀐다).
     secretaryBook(this).onChange = projectId => this.noteSecretaryChanged(projectId);
+    this.nameLegacySecretaries();
+  }
+
+  /**
+   * 0.3.4: 예전 비서는 프로젝트마다 이름이 모두 '비서'/'Assistant' 였다. DB 를 열 때 그 기본 이름만 '<프로젝트> 비서' 로 고친다(보관한 프로젝트·잠든 비서도).
+   * 고친 이름은 다시 걸리지 않아 몇 번 열어도 같다. 하나를 못 고쳐도(쓸 수 없는 DB 등) 그 비서만 옛 이름으로 두고 서버는 뜬다.
+   */
+  private nameLegacySecretaries(): void {
+    let rows: Row[];
+    try { rows = this.rows("SELECT m.id, m.name, m.project_id, p.name AS project_name FROM members m JOIN projects p ON p.id = m.project_id WHERE m.kind = 'secretary' ORDER BY m.created_at, m.rowid"); }
+    catch (e) { console.warn("비서 이름을 확인하지 못했습니다:", (e as Error).message); return; }
+    for (const r of rows) {
+      const lang = legacySecretaryLang(r.name);
+      if (!lang) continue;
+      try { this.patchMember(r.id, { name: this.freeSecretaryName(r.project_id, r.project_name, lang, r.id) }); }
+      catch (e) { console.warn(`${r.project_name}: 비서 이름에 프로젝트 이름을 붙이지 못했습니다:`, (e as Error).message); }
+    }
   }
 
   /**
@@ -2866,6 +2883,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return null;
   }
 
+  /** 0.3.4: 이 프로젝트에서 쓰이지 않은 비서의 기본 이름. 같은 이름의 팀장이 있으면 '가게 비서 2'. exceptId 는 이름을 바꾸는 비서 자신. */
+  freeSecretaryName(projectId: string, projectName: string, lang: TextLang, exceptId = ""): string {
+    for (let n = 1; ; n++) {
+      const name = secretaryName(projectName, lang, n);
+      if (!this.row("SELECT 1 FROM members WHERE project_id = ? AND id != ? AND name = ?", projectId, exceptId, name)) return name;
+    }
+  }
+
   validateProjectPatch(id: string, patch: ProjectPatch): ProjectPatch {
     const project = this.requireProject(id);
     if (patch.archived === true && patch.runnerEnabled === true) throw new ApiError(400, "보관과 실행 켜기를 함께 요청할 수 없습니다", "project_archive_and_run");
@@ -2907,6 +2932,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         const lead = this.getConductor(id);
         const leadLang = lead?.kind === "conductor" ? this.defaultLeadLang(lead.name, before.name) : null;
         if (lead && leadLang) this.patchMember(lead.id, { name: this.projectConductorName(project.name, leadLang) });
+        // 0.3.4: 비서의 기본 이름도 같은 언어로 따라간다. 겹치면 번호를 붙인다(이름 바꾸기를 막지 않는다).
+        const secretary = this.getSecretary(id);
+        const secretaryLang = secretary ? defaultSecretaryLang(secretary.name, before.name) : null;
+        if (secretary && secretaryLang) this.patchMember(secretary.id, { name: this.freeSecretaryName(id, project.name, secretaryLang, secretary.id) });
       }
       this.emit({ type: "project", project });
       this.emitProjects();
@@ -3123,7 +3152,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 핸들 또는 화면 이름으로 찾는다. 같은 프로젝트 안에서만. */
   findMember(projectId: string, handleOrName: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND (m.handle = ? OR m.name = ?) ORDER BY m.handle = ? DESC`, projectId, handleOrName, handleOrName, handleOrName);
-    return r ? toMember(r) : null;
+    if (r) return toMember(r);
+    // 0.3.4: 비서의 옛 이름('비서')으로 부르면 그 비서다(이미 떠 있던 세션은 옛 이름을 안다). 같은 이름의 팀장이 있으면 위에서 그 팀장이다.
+    return legacySecretaryLang(handleOrName) ? this.getSecretary(projectId) : null;
   }
 
   /** 프로젝트의 총괄(본사는 root). 0.3.0 비서 모드에서는 PM 이다(비서는 kind secretary 라 여기서 빠진다). */
@@ -3160,6 +3191,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (this.row("SELECT 1 FROM members WHERE project_id = ? AND name = ?", input.projectId, input.name)) {
         throw new ApiError(409, `이미 있는 이름입니다: ${input.name}`, "name_taken");
       }
+      // 0.3.4: 비서의 이름이 '<프로젝트> 비서'가 되어도 '비서'는 그 비서를 부르는 말이다(findMember). 팀장이 그 이름을 가져가지 않는다.
+      if (input.kind === "worker" && legacySecretaryLang(input.name) && this.getSecretary(input.projectId)) throw new ApiError(409, `이미 있는 이름입니다: ${input.name}`, "name_taken");
       const id = newId("m_");
       const at = nowIso();
       this.run(

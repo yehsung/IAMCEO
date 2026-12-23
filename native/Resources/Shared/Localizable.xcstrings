@@ -32754,6 +32754,193 @@
         }
       }
     },
+    "목록에서 빠집니다." : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It leaves the list."
+          }
+        }
+      }
+    },
+    "%@에게 알리고 목록에서 빠집니다. 다시 필요하면 다시 부탁할 것입니다." : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is told and it leaves the list. They'll ask again if it's needed."
+          }
+        }
+      }
+    },
+    "확인할 것" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs your attention"
+          }
+        }
+      }
+    },
+    "현황" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status"
+          }
+        }
+      }
+    },
+    "기다리는 결재를 엽니다" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the waiting decisions"
+          }
+        }
+      }
+    },
+    "%@ 일하는 중" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is working"
+          }
+        }
+      }
+    },
+    "결재 %lld건 기다리는 중" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting on %lld decisions"
+          }
+        }
+      }
+    },
+    "%@ 오류" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ has an error"
+          }
+        }
+      }
+    },
+    "막힌 요청 %lld건" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld requests blocked"
+          }
+        }
+      }
+    },
+    "진행 중인 요청 %lld건" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld requests in progress"
+          }
+        }
+      }
+    },
+    "계정·사용량" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts & usage"
+          }
+        }
+      }
+    },
+    "AI 계정과 사용량" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI accounts and usage"
+          }
+        }
+      }
+    },
+    "IAMCEO 서버 %@ · 켜진 지 %@" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO server %1$@ · up %2$@"
+          }
+        }
+      }
+    },
+    "IAMCEO 서버 %@" : {
+      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO server %@"
+          }
+        }
+      }
+    },
+    "%@ 비서" : {
+      "comment" : "0.3.4 알림 제목의 프로젝트 이름",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Assistant"
+          }
+        }
+      }
+    },
+    "메시지를 보냈어요." : {
+      "comment" : "0.3.4 알림 제목의 프로젝트 이름",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent you a message."
+          }
+        }
+      }
+    },
+    "메시지를 보냈어요" : {
+      "comment" : "0.3.4 알림 제목의 프로젝트 이름",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent you a message"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

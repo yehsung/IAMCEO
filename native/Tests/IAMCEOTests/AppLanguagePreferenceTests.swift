@@ -260,7 +260,7 @@ final class AppLanguageWiringTests: XCTestCase {
         let source = try String(contentsOf: sources.appendingPathComponent("Views/SettingsView.swift"), encoding: .utf8)
         let content = try XCTUnwrap(source.range(of: "@ViewBuilder private func sectionContent(_ item: SettingsSection) -> some View {"))
         let empty = try XCTUnwrap(source.range(of: "EmptyTile(", range: content.upperBound..<source.endIndex))
-        let locked = try XCTUnwrap(source.range(of: "if store.bootstrap == nil && item != .connection {", range: content.upperBound..<empty.lowerBound))
+        let locked = try XCTUnwrap(source.range(of: "if store.bootstrap == nil && item.needsServer {", range: content.upperBound..<empty.lowerBound))
         XCTAssertTrue(source[locked.upperBound..<empty.lowerBound].contains("if item == .general { appLanguageGroup }"),
                       "연결 전 빈 화면 위에 언어 줄")
         let connection = try XCTUnwrap(source.range(of: "struct ConnectionView: View {"))

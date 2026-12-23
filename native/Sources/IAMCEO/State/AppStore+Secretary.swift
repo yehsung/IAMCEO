@@ -103,12 +103,12 @@ extension AppStore {
     /// 비서(kind secretary)의 id. 모드를 켜고 끄며 바뀐 앞 비서도 명부에 있으면 들어간다.
     var secretaryMemberIDs: Set<String> { Set(members.filter { $0.kind == "secretary" }.map(\.id)) }
     /// A1: 비서 칸에서 받은 말풍선으로 그릴 글인가(비서가 쓴 글). 내 글·서버 시스템 글·모드 전 총괄 보고는 아니다.
-    /// 명부에서 빠진 앞 비서의 글은 서버가 붙인 이름('비서'/'Assistant', server/text.ts SECRETARY_NAMES)으로 안다.
+    /// 명부에서 빠진 앞 비서의 글은 서버가 붙인 이름(SecretaryName)으로 안다.
     nonisolated static func isSecretaryMessage(_ message: Message, secretaryIDs: Set<String>, members: [Member]) -> Bool {
         guard !message.mine, message.kind != "시스템", let id = message.memberId else { return false }
         if secretaryIDs.contains(id) { return true }
         guard !members.contains(where: { $0.id.utf8.elementsEqual(id.utf8) }) else { return false }
-        return message.who == "비서" || message.who == "Assistant"
+        return SecretaryName.isGiven(message.who)
     }
 
     /// A6: 비서가 아직 준비 중인가(띄우기 전이거나 세션을 여는 중).

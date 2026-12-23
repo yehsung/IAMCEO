@@ -238,7 +238,7 @@ import UIKit
 
     /// 실제 `FileReader` 를 가짜 서버의 판 두 개(옛 판을 연다)로 띄운다. 시험은 한국어 열쇠를 보므로, 한 줄에 다 들어가지 않게
     /// 작성자 이름을 조금 길게(영어 iPhone 의 'Document' + 'check 총괄' + '14 min ago' 와 같은 처지), 옛 판 안내는 한국어도
-    /// 넘치는 좁은 너비(iPhone 화면 확대 320)로 잰다. 머리 줄을 예전 HStack 으로 되돌리면 작성자가 줄어 실패하고,
+    /// 넘치는 좁은 너비(280. 0.3.4 의 iPhone 은 테두리 상자가 없어 320 에는 옆에 들어간다)로 잰다. 머리 줄을 예전 HStack 으로 되돌리면 작성자가 줄어 실패하고,
     /// 안내에서 `wrapsAction` 을 빼면 단추가 옆에 남아 실패한다.
     func testRealFileReaderKeepsTheWholeAuthorAndTheNewerVersionButton() async throws {
         let (store, network) = try await fileVersionsStore()
@@ -248,7 +248,7 @@ import UIKit
         #if os(macOS)
         let reader = CGSize(width: 360, height: 700), tight = CGSize(width: 280, height: 700), base: CGFloat = 118
         #else
-        let reader = CGSize(width: 390, height: 844), tight = CGSize(width: 320, height: 844), base: CGFloat = 112
+        let reader = CGSize(width: 390, height: 844), tight = CGSize(width: 280, height: 844), base: CGFloat = 112
         #endif
         func screen() -> some View {
             FileReader(file: old, framed: !isMac).environment(store).environment(router).environment(\.ceWide, isMac)

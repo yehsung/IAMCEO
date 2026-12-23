@@ -4336,20 +4336,20 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /**
-   * 비서를 명부에 올리고 띄우기 시작한다(beginConductor 와 같은 모양). 이름은 맡은 일('비서'), 핸들 secretary, CLI 는 비서 모드 설정, 폴더는 프로젝트 폴더.
+   * 비서를 명부에 올리고 띄우기 시작한다(beginConductor 와 같은 모양). 이름은 '<프로젝트> 비서'(secretaryName), 핸들 secretary, CLI 는 비서 모드 설정, 폴더는 프로젝트 폴더.
    * retainOnFailure: 띄우지 못해도 명부에 남겨 대표의 글을 붙잡아 둔다.
    */
   private beginSecretary(project: Project, retainOnFailure = false): { member: Member; ready: Promise<void> } {
     // 대표가 비서 모드를 켰거나 말을 보냈다. 이제 편입만으로 켠 실행이 아니다.
     this.store.setRunnerByAdopt(project.id, false);
-    const free = (base: string, sep: string): string => {
+    const freeHandle = (base: string): string => {
       if (!this.store.findMember(project.id, base)) return base;
-      for (let n = 2; ; n++) if (!this.store.findMember(project.id, `${base}${sep}${n}`)) return `${base}${sep}${n}`;
+      for (let n = 2; ; n++) if (!this.store.findMember(project.id, `${base}-${n}`)) return `${base}-${n}`;
     };
-    const names = SECRETARY_NAMES[this.store.reportLang()];
+    const lang = this.store.reportLang();
     // 0.3.1(C8): 비서 모드 설정에 저장된 모델·effort 를 넘긴다(그 CLI 의 목록에 있을 때만. 없으면 CLI 기본).
     const mode = this.store.getSecretaryMode(project.id);
-    const spawn = this.beginSpawn(project, { kind: "secretary", handle: free("secretary", "-"), name: free(names.name, " "), role: names.role, cli: mode.cli, ...this.secretaryOverrides(mode, mode.cli) }, retainOnFailure);
+    const spawn = this.beginSpawn(project, { kind: "secretary", handle: freeHandle("secretary"), name: this.store.freeSecretaryName(project.id, project.name, lang), role: SECRETARY_NAMES[lang].role, cli: mode.cli, ...this.secretaryOverrides(mode, mode.cli) }, retainOnFailure);
     if (project.now) {
       this.store.enqueue({ projectId: project.id, memberId: spawn.member.id, kind: "system", text: formatSystem(`지금 상황: ${guardLines(project.now, this.store.secretaryModeOn(project.id))}`), wake: false });
     }

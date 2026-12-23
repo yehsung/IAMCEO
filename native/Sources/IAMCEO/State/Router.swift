@@ -10,8 +10,6 @@ enum Destination: String, CaseIterable, Identifiable {
 
 enum PhoneRoute: Hashable {
     case member(String), file(String)
-    /// 0.3.4: iPhone 비서 모드. 홈은 탭이 아니라 비서 대화 위에 쌓인다.
-    case screen(Destination)
 }
 
 enum ProjectManagementMode: String { case rename, archive, restore, settings }
@@ -109,7 +107,7 @@ final class Router {
     var decisionSheet: DecisionSheetSelection?
     /// 0.3.4: 기다리는 결재를 모아 답하는 시트(iPhone 비서 대화 오른쪽 위 '결재 N').
     var pendingDecisions = false
-    /// 0.3.4: 비서 대화 왼쪽 위 메뉴(결재함·요청판·팀 소식·팀·자료·홈·결정 기록·설정).
+    /// 0.3.4: 비서 모드 화면의 왼쪽 위 메뉴(프로젝트 목록·새 프로젝트·보관함·설정).
     var secretaryMenu = false
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
@@ -143,13 +141,13 @@ final class Router {
         Binding(get: { self.phonePaths[tab] ?? [] }, set: { self.phonePaths[tab] = $0 })
     }
 
-    /// 0.3.4: iPhone 비서 모드의 탭. 비서 대화가 첫 탭(메인)이고 홈('한눈에 보기')은 탭이 아니라 대화 위에 쌓인다.
-    static let secretaryTabs: [Destination] = [.chat, .inbox, .team, .files]
+    /// 0.3.4: iPhone 비서 모드의 탭. 비서 대화가 첫 탭(메인)이고, 홈 자리는 맨 오른쪽의 '현황'(컴퓨터·AI 한도·이 프로젝트)이다.
+    static let secretaryTabs: [Destination] = [.chat, .inbox, .team, .files, .home]
     var secretaryTab: Binding<Destination> {
-        Binding(get: { self.destination == .home ? .chat : self.destination }, set: { tab in
+        Binding(get: { self.destination }, set: { tab in
             // 이미 보고 있는 대화 탭을 다시 누르면 비서 대화의 맨 아래(최신)로 간다.
-            if tab == .chat, self.destination == .chat || self.destination == .home {
-                self.phonePaths[.home] = []; self.phonePaths[.chat] = []; self.chatTarget = nil
+            if tab == .chat, self.destination == .chat {
+                self.phonePaths[.chat] = []; self.chatTarget = nil
                 self.latestChatRequest &+= 1
             }
             self.destination = tab
@@ -159,24 +157,6 @@ final class Router {
     var secretaryDetailOpen: Bool {
         if phonePaths[destination]?.isEmpty == false { return true }
         return destination == .team && memberID != nil || destination == .files && fileID != nil
-    }
-
-    /// 대화 탭의 길. 화면 이동(destination)과 화면마다의 길(phonePaths)은 비서 모드가 아닐 때와 같은 값이라, 이 라우터를 부르는 곳은
-    /// 어느 뼈대인지 몰라도 된다.
-    var secretaryPath: Binding<[PhoneRoute]> {
-        Binding(get: {
-            self.destination == .home ? [.screen(.home)] + (self.phonePaths[.home] ?? []) : self.phonePaths[.chat] ?? []
-        }, set: { self.setSecretaryPath($0) })
-    }
-    func setSecretaryPath(_ path: [PhoneRoute]) {
-        if case .screen(let screen)? = path.first {
-            phonePaths[screen] = Array(path.dropFirst())
-            if destination != screen { destination = screen }
-        } else {
-            // 홈을 밀어 닫았다: 대화로 돌아온다.
-            if destination == .home { phonePaths[.home] = []; destination = .chat }
-            phonePaths[.chat] = path
-        }
     }
 
     func go(_ destination: Destination) { cancelPendingNavigation(); self.destination = destination }

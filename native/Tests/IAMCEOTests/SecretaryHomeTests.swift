@@ -13,21 +13,64 @@ final class SecretaryHomeTests: XCTestCase {
 
     // MARK: 길
 
-    /// 결재함·팀·자료는 탭이고(대표 12-23 "하단바는 냅두자"), 홈만 대화 위에 쌓인다.
-    func testTabsKeepTheChatFirstAndHomeStacksOverIt() {
-        XCTAssertEqual(Router.secretaryTabs, [.chat, .inbox, .team, .files])
+    /// 대화가 첫 탭, 홈 자리는 맨 오른쪽 '현황'이다(대표 12-23 "하단바 맨 오른쪽에 탭을 하나 더").
+    func testTabsKeepTheChatFirstAndStatusLast() {
+        XCTAssertEqual(Router.secretaryTabs, [.chat, .inbox, .team, .files, .home])
+        XCTAssertLessThanOrEqual(Router.secretaryTabs.count, 5, "여섯부터는 시스템이 '더 보기'로 접는다")
         let router = Router(destination: .chat, usesPhoneNavigation: true)
-        XCTAssertEqual(router.secretaryTab.wrappedValue, .chat); XCTAssertEqual(router.secretaryPath.wrappedValue, [])
         router.go(.files); router.openFile("f1")
-        XCTAssertEqual(router.secretaryTab.wrappedValue, .files)
-        XCTAssertEqual(router.path(for: .files).wrappedValue, [.file("f1")]); XCTAssertEqual(router.secretaryPath.wrappedValue, [], "대화의 길은 그대로")
+        XCTAssertEqual(router.secretaryTab.wrappedValue, .files); XCTAssertTrue(router.secretaryDetailOpen)
+        XCTAssertEqual(router.path(for: .files).wrappedValue, [.file("f1")]); XCTAssertEqual(router.path(for: .chat).wrappedValue, [], "대화의 길은 그대로")
         router.go(.home)
-        XCTAssertEqual(router.secretaryTab.wrappedValue, .chat, "홈은 대화 탭 안에 있다")
-        XCTAssertEqual(router.secretaryPath.wrappedValue, [.screen(.home)])
-        router.setSecretaryPath([])
-        XCTAssertEqual(router.destination, .chat)
+        XCTAssertEqual(router.secretaryTab.wrappedValue, .home); XCTAssertFalse(router.secretaryDetailOpen)
+        router.secretaryTab.wrappedValue = .chat
+        XCTAssertEqual(router.destination, .chat); XCTAssertEqual(router.latestChatRequest, 0)
         router.openDecision("d1")
         XCTAssertEqual(router.secretaryTab.wrappedValue, .inbox); XCTAssertEqual(router.decisionID, "d1")
+    }
+
+    // MARK: 아잉이 밑의 지금 하는 일
+
+    private func worker(_ id: String, _ status: String, now: String = "", at: String? = nil) -> Member {
+        var value = Member(id: id); value.name = "\(id) 담당"; value.kind = "worker"; value.status = status; value.now = now; value.nowAt = at
+        return value
+    }
+    private func reply(_ state: String, doing: String? = nil, slow: Bool = false, reason: String? = nil) -> ChatReplyStatus {
+        ChatReplyBoard.status("m", reply: MessageReply(state: state, memberId: "s", since: "2026-12-23T03:00:00.000Z", reason: reason, doing: doing, slow: slow),
+                              name: "아잉이", now: .distantPast, secretary: true)
+    }
+
+    func testStatusSaysWhatTheSecretaryDoesFirstThenTheTeam() {
+        let members = [worker("a", "working", now: "표를 만드는 중", at: "2026-12-23T03:00:00.000Z"),
+                       worker("b", "working", now: "문구를 다듬는 중", at: "2026-12-23T03:05:00.000Z"), worker("c", "idle", now: "지난 일")]
+        let checking = SecretaryStatus.resolve(reply: reply("working", doing: "checking"), members: members)
+        XCTAssertEqual(checking.text, String(localized: "진행판을 보는 중") + "…"); XCTAssertFalse(checking.generic); XCTAssertEqual(checking.kind, .working)
+        XCTAssertTrue(SecretaryStatus.resolve(reply: reply("working")).generic, "'읽는 중'은 늦게 바꾼다")
+        XCTAssertEqual(SecretaryStatus.resolve(reply: reply("working", slow: true)).kind, .waitsForMe)
+        let team = SecretaryStatus.resolve(members: members, decisions: 2)
+        XCTAssertEqual(team.text, "문구를 다듬는 중"); XCTAssertEqual(team.others, 1); XCTAssertEqual(team.who, "b 담당")
+        XCTAssertFalse(team.opensDecisions)
+    }
+
+    func testStatusFallsBackToWhatWaitsAndThenRests() {
+        let idle = [worker("a", "idle", now: "지난 일")]
+        let waiting = SecretaryStatus.resolve(members: idle, decisions: 2, requests: OwnerRequestSummary(open: 3, blocked: 1))
+        XCTAssertEqual(waiting.kind, .waitsForMe); XCTAssertTrue(waiting.opensDecisions)
+        XCTAssertEqual(SecretaryStatus.resolve(members: [worker("a", "error")], requests: OwnerRequestSummary(open: 3, blocked: 1)).who, "a 담당")
+        XCTAssertEqual(SecretaryStatus.resolve(members: idle, requests: OwnerRequestSummary(open: 3, blocked: 1)).kind, .stuck)
+        XCTAssertEqual(SecretaryStatus.resolve(members: idle, requests: OwnerRequestSummary(open: 3, blocked: 0)).kind, .idle)
+        XCTAssertEqual(SecretaryStatus.resolve(members: idle).text, String(localized: "쉬는 중"))
+        XCTAssertEqual(SecretaryStatus.resolve(offline: true, reply: reply("working"), members: idle).kind, .stuck)
+    }
+
+    /// 현황 탭의 배지는 결재함이 세는 것을 빼고 센다.
+    func testStatusBadgeLeavesOutWhatTheInboxCounts() {
+        var todo = Todo(id: "t"); todo.done = false
+        var blocked = worker("a", "blocked"); blocked.blockedReason = "permission"
+        let members = [blocked, worker("b", "error")]
+        var decision = Decision(id: "d"); decision.status = "open"
+        XCTAssertEqual(InboxHomePolicy.besidesInboxCount(todos: [todo], members: members, notices: nil), 2)
+        XCTAssertEqual(InboxHomePolicy.needsCount(decisions: [decision], todos: [todo], members: members, notices: nil), 4)
     }
 
     /// 보고 있는 대화 탭을 다시 누르면 비서 대화의 맨 아래로 간다. 다른 탭에서 돌아올 때는 읽던 자리를 지킨다.

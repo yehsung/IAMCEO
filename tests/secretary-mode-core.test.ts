@@ -121,13 +121,13 @@ async function secretaryOn(opts: Parameters<typeof setup>[0] = {}) {
 const channelOf = (store: Store, id: string) => store.requireMessage(id).channel ?? null;
 
 describe("S1 비서 모드 켜기·끄기", () => {
-  test("켜면 비서(종류 secretary·핸들 secretary·이름 '비서'·기본 Gemini, 프로젝트 폴더)를 띄우고 Project.secretary 를 싣는다. 총괄 CLI 는 그대로다", async () => {
+  test("켜면 비서(종류 secretary·핸들 secretary·이름 '<프로젝트> 비서'·기본 Gemini, 프로젝트 폴더)를 띄우고 Project.secretary 를 싣는다. 총괄 CLI 는 그대로다", async () => {
     const t = await started();
     expect(t.store.getSecretaryMode(t.project.id)).toEqual({ enabled: false, cli: "gemini" });
     expect(t.store.requireProject(t.project.id).secretary).toBeUndefined();
     const result = await t.orch.setSecretaryMode(t.project.id, { enabled: true });
     const secretary = t.store.getSecretary(t.project.id)!;
-    expect(secretary).toMatchObject({ kind: "secretary", handle: "secretary", name: "비서", cli: "gemini", cwd: t.work, origin: "runner" });
+    expect(secretary).toMatchObject({ kind: "secretary", handle: "secretary", name: "시범 웹 비서", cli: "gemini", cwd: t.work, origin: "runner" });
     expect(result.mode).toEqual({ enabled: true, cli: "gemini" });
     // 0.3.1(R2·R3): 요청판 요약과 결정 기록의 판(살아 있는 수|마지막 바뀐 때)도 싣는다.
     expect(result.project.secretary).toEqual({ enabled: true, cli: "gemini", memberId: secretary.id, pmId: t.pm.id, requests: { open: 0, blocked: 0, updatedAt: null }, recordRevision: "0|", character: "aing" });

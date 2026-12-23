@@ -646,10 +646,9 @@ private struct ChatReplyLine: View {
         guard status.holdsPrevious, let previous, let shownPhase, shownPhase != status.phase else { return status }
         return previous
     }
-    /// 메신저 모양에서 점 옆에 글까지 보일 줄: 구체적으로 하는 일, 오래 걸림, 막힘. '읽는 중'·'생각하는 중'·'보내는 중'은 점만 움직인다.
+    /// 메신저 모양에서 점 옆에 글까지 보일 줄: 오래 걸림, 막힘. 지금 하는 일은 머리의 아잉이 밑에 나온다(SecretaryStatusHeader).
     static func showsLabel(_ line: ChatReplyStatus) -> Bool {
-        if line.canStop || ![.neutral, .live].contains(line.tone) { return true }
-        return line.phase.hasPrefix("working:") && !line.holdsPrevious
+        line.canStop || ![.neutral, .live].contains(line.tone)
     }
 
     var body: some View {
@@ -3314,7 +3313,7 @@ func chatReplyName(_ member: Member) -> String {
 func chatLeadLabel(_ lead: Member) -> String {
     let rank = rankName(lead.kind)
     if lead.name.isEmpty { return rank }
-    // 0.3.0: 비서의 이름은 맡은 일 그대로다('비서'/'Assistant', server/text.ts SECRETARY_NAMES).
+    // 0.3.0: 비서의 이름은 그대로 쓴다('<프로젝트> 비서'/'<Project> Assistant', server/text.ts secretaryName).
     let ranks = [rank] + (lead.kind == "conductor" ? ["총괄", "Lead"] : lead.kind == "root" ? ["본사 AI", "HQ AI"]
         : lead.kind == "secretary" ? ["비서", "Assistant"] : [])
     return ranks.contains { lead.name.contains($0) } ? lead.name : "\(rank) \(lead.name)"

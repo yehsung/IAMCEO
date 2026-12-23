@@ -166,7 +166,9 @@ export function buildAPNsPayload(notification: APNsNotification): PushPayload {
   const bodies = PUSH_BODIES[lang];
   const body = notification.kind === "report_complete" && notification.reportSummary ? bodies.report_more
     : notification.kind === "cli_update" && "cli" in target ? CLI_UPDATE_BODIES[lang](CLI_UPDATE_NAMES[target.cli], target.version) : bodies[notification.kind];
-  return { aps: { alert: { title: "IAMCEO", body }, sound: "default", "thread-id": `iamceo:${notification.serverId}` },
+  // 0.3.4: 프로젝트가 있는 알림은 iPhone 앱의 알림 확장이 기기에 남겨 둔 프로젝트 이름으로 제목을 바꿔 보인다. 이름은 싣지 않는다.
+  // 중계는 Mac 의 페이로드를 받지 않고 이 함수로 스스로 만든다: 옛 중계는 이 칸 없이 보내고(제목은 IAMCEO 그대로) 다시 배포하면 싣는다.
+  return { aps: { alert: { title: "IAMCEO", body }, sound: "default", "thread-id": `iamceo:${notification.serverId}`, ...("projectId" in target ? { "mutable-content": 1 as const } : {}) },
     iamceo: { v: 1, serverId: notification.serverId, eventId: notification.eventId, kind: notification.kind, target } };
 }
 

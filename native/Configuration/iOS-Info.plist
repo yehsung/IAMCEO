@@ -38,6 +38,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>IAMCEONamesGroup</key>
+	<string>$(AppIdentifierPrefix)com.yehsung.iamceo.names</string>
 	<key>IAMCEOPushEnvironment</key>
 	<string>$(APNS_ENVIRONMENT)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

@@ -12,10 +12,17 @@ extension AppStore {
 
     /// 연결됐거나 서버가 할 수 있는 일을 알게 됐다.
     func syncGlance() {
-        guard let glance, !isDemo, api != nil, capabilitiesLoaded, !capabilityProbeFailed, let credentials = connectedCredentials else { return }
+        guard let glance, !isDemo else { return }
+        ProjectNameKeeper.shared?.follow(self)
+        guard api != nil, capabilitiesLoaded, !capabilityProbeFailed, let credentials = connectedCredentials else { return }
         glance.connected(Self.glanceAccess(endpoint: credentials.endpoint, code: credentials.code, language: .current, glancePush: serverGlancePush,
                                            installationID: pushNotifications?.installationID, environment: glanceEnvironment),
                          serverID: serverID, supported: serverGlance)
+    }
+    /// 이 주소의 연결을 지웠다. 알림 확장이 읽던 그 서버의 프로젝트 이름도 지운다.
+    func forgetProjectNames(for endpoint: String, keeper: ProjectNameKeeper? = ProjectNameKeeper.shared) {
+        guard let keeper, !isDemo, let address = (try? ServerEndpoint(endpoint))?.url.absoluteString else { return }
+        for (serverID, known) in knownServerEndpoints where known == address { keeper.forget(serverID: serverID) }
     }
     private var glanceEnvironment: PushEnvironment {
         PushNotificationService.environment(infoValue: Bundle.main.object(forInfoDictionaryKey: "IAMCEOPushEnvironment") as? String)

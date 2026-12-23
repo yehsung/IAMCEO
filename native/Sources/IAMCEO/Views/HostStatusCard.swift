@@ -133,20 +133,7 @@ struct HostStatusCardView: View {
         .layoutProbe(status == nil ? "host.placeholder" : "host.value")
     }
 
-    /// CPU · 램 · SSD. 한 줄에 들어가지 않으면(큰 글자) 세 줄로.
-    private var gauges: some View {
-        let cpu = HostGauge(id: "cpu", title: "CPU", value: status?.cpu.usagePct, level: HostLevel(pct: status?.cpu.usagePct),
-                            detail: status.flatMap(HostStatusText.cpuDetail))
-        let memory = HostGauge(id: "memory", title: String(localized: "램"), value: status?.memory.usedPct,
-                               level: status.map(HostStatusText.memoryLevel) ?? .normal,
-                               detail: status.flatMap(HostStatusText.memoryDetail), detailLevel: HostLevel(pressure: status?.memory.pressure))
-        let disk = HostGauge(id: "disk", title: "SSD", value: status?.disk?.usedPct, level: HostLevel(pct: status?.disk?.usedPct),
-                             detail: status.flatMap(HostStatusText.diskDetail), detailLevel: HostLevel(pct: status?.disk?.usedPct))
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: isMac ? 20 : 14) { cpu; memory; disk }
-            VStack(alignment: .leading, spacing: 10) { cpu; memory; disk }
-        }
-    }
+    private var gauges: some View { HostGauges(status: status) }
 
     /// 로그인된 CLI 마다 한 줄. 넓으면 "2시간 뒤 초기화", 좁으면 "2시간 뒤", 그래도 넘치면 창이 다음 줄로.
     private func limits(_ rows: [HostLimitRow]) -> some View {
@@ -205,8 +192,26 @@ struct HostStatusCardView: View {
     }
 }
 
+/// CPU · 램 · SSD. 한 줄에 들어가지 않으면(큰 글자) 세 줄로.
+struct HostGauges: View {
+    let status: HostStatus?
+    var body: some View {
+        let cpu = HostGauge(id: "cpu", title: "CPU", value: status?.cpu.usagePct, level: HostLevel(pct: status?.cpu.usagePct),
+                            detail: status.flatMap(HostStatusText.cpuDetail))
+        let memory = HostGauge(id: "memory", title: String(localized: "램"), value: status?.memory.usedPct,
+                               level: status.map(HostStatusText.memoryLevel) ?? .normal,
+                               detail: status.flatMap(HostStatusText.memoryDetail), detailLevel: HostLevel(pressure: status?.memory.pressure))
+        let disk = HostGauge(id: "disk", title: "SSD", value: status?.disk?.usedPct, level: HostLevel(pct: status?.disk?.usedPct),
+                             detail: status.flatMap(HostStatusText.diskDetail), detailLevel: HostLevel(pct: status?.disk?.usedPct))
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: isMac ? 20 : 14) { cpu; memory; disk }
+            VStack(alignment: .leading, spacing: 10) { cpu; memory; disk }
+        }
+    }
+}
+
 /// 계기 하나: 이름과 값, 막대, 아래 한 줄(값이 없으면 '—': 줄이 빠져 높이가 바뀌지 않게).
-private struct HostGauge: View {
+struct HostGauge: View {
     let id: String
     let title: String
     let value: Double?
@@ -419,7 +424,7 @@ private extension View {
 }
 
 /// 6pt 막대(평소 조용한 글자색, 80% 이상 주의, 95% 이상 경고).
-private struct HostMeter: View {
+struct HostMeter: View {
     let value: Double?
     let level: HostLevel
 

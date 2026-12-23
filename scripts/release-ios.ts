@@ -118,8 +118,21 @@ export function checkWidgets(version: string, build: string, entitlements: (bund
   if (!app!.groups.length || app!.groups[0] !== widgets!.groups[0]) throw new Error("The app and its widget extension do not share a keychain group; nothing was uploaded");
 }
 
+export const NOTIFY = "PlugIns/IAMCEO-Notify.appex";
+/** The notification extension must ship inside the app: same version, and exactly the keychain group that holds the project names (never the one with the app's connection). */
+export function checkNotify(version: string, build: string, entitlements: (bundle: string) => string, info: (key: string) => string): void {
+  if (info("CFBundleShortVersionString") !== version || info("CFBundleVersion") !== build) throw new Error("The notification extension's version differs from the app; nothing was uploaded");
+  const [app, notify] = ["", NOTIFY].map(bundle => {
+    const groups = /<key>keychain-access-groups<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(entitlements(bundle))?.[1] ?? "";
+    return [...groups.matchAll(/<string>([^<]+)<\/string>/g)].map(match => match[1]!);
+  });
+  if (!notify!.length || !notify!.every(group => app!.slice(1).includes(group))) throw new Error("The app and its notification extension do not share the project-name group; nothing was uploaded");
+  if (info("IAMCEONamesGroup") !== notify![0]) throw new Error("The notification extension does not read the project-name group; nothing was uploaded");
+}
+
 /** App Store profiles by name, one per signed bundle. Automatic signing would need cloud signing access, which the API key may not have. */
-export const STORE_PROFILES: Record<string, string> = { "com.yehsung.iamceo": "IAMCEO AppStore", "com.yehsung.iamceo.widgets": "IAMCEO Widgets AppStore" };
+export const STORE_PROFILES: Record<string, string> = { "com.yehsung.iamceo": "IAMCEO AppStore", "com.yehsung.iamceo.widgets": "IAMCEO Widgets AppStore",
+  "com.yehsung.iamceo.notify": "IAMCEO Notify AppStore" };
 /** Names of the profiles that are not installed on this Mac. Read before the long build, not after it. */
 export function missingProfiles(installed: string[]): string[] {
   return Object.values(STORE_PROFILES).filter(name => !installed.includes(name));
@@ -329,8 +342,10 @@ export function uploadBuild(options: IosReleaseOptions, env: Env = process.env):
       const print = (key: string) => read(["/usr/libexec/PlistBuddy", "-c", `Print :ApplicationProperties:${key}`, info]);
       if (print("CFBundleShortVersionString") !== version || print("CFBundleVersion") !== build) throw new Error("The archive's version or build number differs from the release; nothing was uploaded");
       const app = join(archive, "Products", "Applications", "IAMCEO.app");
-      checkWidgets(version, build, bundle => read(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", join(app, bundle)]),
-        key => read(["/usr/libexec/PlistBuddy", "-c", `Print :${key}`, join(app, WIDGETS, "Info.plist")]));
+      const entitlements = (bundle: string) => read(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", join(app, bundle)]);
+      const infoOf = (bundle: string) => (key: string) => read(["/usr/libexec/PlistBuddy", "-c", `Print :${key}`, join(app, bundle, "Info.plist")]);
+      checkWidgets(version, build, entitlements, infoOf(WIDGETS));
+      checkNotify(version, build, entitlements, infoOf(NOTIFY));
       writeFileSync(join(work, "ExportOptions.plist"), exportOptionsPlist(team));
     }
     run(["xcodebuild", "-exportArchive", "-archivePath", archive, "-exportOptionsPlist", join(work, "ExportOptions.plist"), "-exportPath", join(work, "export"), ...auth], dry ? root : native);

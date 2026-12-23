@@ -92,6 +92,8 @@ targets:
         embed: false
       # 0.3.4: 위젯과 잠금화면 실시간 표시. 앱 안(PlugIns)에 넣어 함께 서명하고 올린다.
       - target: IAMCEO-Widgets
+      # 0.3.4: 알림 제목에 프로젝트 이름을 붙이는 확장.
+      - target: IAMCEO-Notify
     type: application
     platform: iOS
     attributes:
@@ -109,6 +111,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        IAMCEONamesGroup: $(AppIdentifierPrefix)com.yehsung.iamceo.names
         IAMCEOPushEnvironment: $(APNS_ENVIRONMENT)
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: 연결 QR을 읽고, 대화에 붙일 사진을 찍습니다.
@@ -191,6 +194,42 @@ targets:
           APNS_ENVIRONMENT: development
         Release:
           APNS_ENVIRONMENT: production
+  # 0.3.4: 알림 서비스 확장. 서버는 알림에 프로젝트 이름을 싣지 않으므로, 앱이 남긴 이름을 찾아 제목을 바꾼다. 네트워크는 쓰지 않는다.
+  # 이름만 두는 키체인 그룹(….iamceo.names)은 앱(iOS.entitlements)과 이 확장만 가진다. 확장은 접속 정보가 든 그룹을 볼 수 없다. 시험 전용 앱에는 위젯처럼 넣지 않는다.
+  IAMCEO-Notify:
+    type: app-extension
+    platform: iOS
+    # 확장이 쓸 수 있는 메모리가 작다. 앱과 함께 쓰는 것은 이름과 문구 규칙(ProjectNotice) 한 파일뿐이다.
+    sources:
+      - path: Sources/IAMCEONotify
+        excludes: [Info.plist, Notify.entitlements]
+      - Sources/IAMCEOGlance/ProjectNotice.swift
+      - Resources/Widgets/PrivacyInfo.xcprivacy
+      - Resources/Shared
+    info:
+      path: Sources/IAMCEONotify/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [ko, en]
+        CFBundleDisplayName: IAMCEO
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        IAMCEONamesGroup: $(AppIdentifierPrefix)com.yehsung.iamceo.names
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yehsung.iamceo.notify
+        DEVELOPMENT_TEAM: MQ2KQK37WD
+        PRODUCT_NAME: IAMCEO-Notify
+        PRODUCT_MODULE_NAME: IAMCEONotify
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Sources/IAMCEONotify/Notify.entitlements
+        CURRENT_PROJECT_VERSION: '1'
   # E8: iPhone 에서도 같은 시험(Tests/IAMCEOTests)을 돌린다. `bash scripts/check.sh ios` 가 시뮬레이터로 돌린다.
   # 시험을 품는 앱은 출시 앱과 소스는 같고 번들 ID 만 다른 시험 전용 앱이다. 시뮬레이터에 깔린 출시 앱
   # (com.yehsung.iamceo)의 저장된 연결·키체인을 덮어쓰거나, 시험 중에 그 연결로 실제 서버에 붙지 않게 한다.

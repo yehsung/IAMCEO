@@ -70,6 +70,7 @@ extension AppStore {
 
     func forgetCredentials(for endpoint: String) {
         glance?.forget(endpoint)
+        forgetProjectNames(for: endpoint)
         guard let vault else { return }
         storedCredentials = nil
         Task { await vault.remove(for: endpoint) }

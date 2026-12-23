@@ -1,0 +1,55 @@
+import Foundation
+
+/// 0.3.4(대표 12-23): 머리의 아잉이 밑 한 줄. 어느 탭에서든 시킨 일이 지금 어떻게 되고 있는지 보인다.
+/// 서버가 아는 사실(비서의 답 상태·팀장이 적은 '지금 하는 일'·결재·요청 수)만 옮긴다.
+struct SecretaryStatus: Equatable {
+    enum Kind: Equatable { case working, waitsForMe, stuck, idle }
+    var kind: Kind
+    var text: String
+    /// 함께 일하는 다른 팀원 수('+2').
+    var others = 0
+    /// 일하는 팀원의 이름(읽어 주기에만 쓴다).
+    var who: String? = nil
+    /// '읽는 중'·'쉬는 중'처럼 뜻이 넓은 글. 잠깐 스쳐 가지 않게 화면이 1초 늦게 바꾼다.
+    var generic = false
+    /// 눌렀을 때 결재를 모아 답하는 시트를 연다(그 밖은 요청판).
+    var opensDecisions = false
+
+    /// 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
+    static func resolve(offline: Bool = false, preparing: Bool = false, reply: ChatReplyStatus? = nil, members: [Member] = [],
+                        decisions: Int = 0, requests: OwnerRequestSummary? = nil) -> SecretaryStatus {
+        if offline { return SecretaryStatus(kind: .stuck, text: String(localized: "연결 끊김")) }
+        if preparing { return SecretaryStatus(kind: .working, text: String(localized: "준비하는 중"), generic: true) }
+        if let reply {
+            if reply.canStop { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "오래 걸리고 있어요")) }
+            let calm = [.neutral, .live].contains(reply.tone)
+            return SecretaryStatus(kind: calm ? .working : reply.tone == .danger ? .stuck : .waitsForMe, text: reply.label, generic: calm && (reply.holdsPrevious || !reply.typing))
+        }
+        let busy = members.filter { $0.kind != "secretary" && ($0.presentedStatus == "working" || $0.subagentsAtWorkLine != nil) }
+            .sorted { ($0.nowAt ?? "", $0.id) > ($1.nowAt ?? "", $1.id) }
+        if let lead = busy.first {
+            // 턴이 끝나고 서브에이전트만 일하면 적어 둔 글은 지난 일이다.
+            let doing = lead.presentedStatus == "working" ? plainOneLine(lead.now) : ""
+            return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "\(lead.name) 일하는 중") : doing, others: busy.count - 1, who: lead.name)
+        }
+        if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중"), opensDecisions: true) }
+        if let broken = members.first(where: { $0.status == "error" }) { return SecretaryStatus(kind: .stuck, text: String(localized: "\(broken.name) 오류"), who: broken.name) }
+        let open = max(0, requests?.open ?? 0), blocked = min(open, max(0, requests?.blocked ?? 0))
+        if blocked > 0 { return SecretaryStatus(kind: .stuck, text: String(localized: "막힌 요청 \(blocked)건")) }
+        if open > 0 { return SecretaryStatus(kind: .idle, text: String(localized: "진행 중인 요청 \(open)건")) }
+        return SecretaryStatus(kind: .idle, text: String(localized: "쉬는 중"), generic: true)
+    }
+}
+
+extension AppStore {
+    var secretaryStatus: SecretaryStatus {
+        var reply: ChatReplyStatus?
+        if let secretary = secretaryMember {
+            // 경과 시간은 뺀다: 초를 세면 머리가 계속 흔들린다(대화 안 답 줄은 오래 걸리면 멈추기를 단다).
+            reply = ChatReplyBoard.statuses(Array(messages.suffix(80)), names: [secretary.id: replyName(secretary)], now: .distantPast, secretary: true)
+                .last { $0.memberID == secretary.id }
+        }
+        return .resolve(offline: showsOffline, preparing: secretaryPreparing, reply: reply, members: members,
+                        decisions: openDecisions.count, requests: requestSummary)
+    }
+}

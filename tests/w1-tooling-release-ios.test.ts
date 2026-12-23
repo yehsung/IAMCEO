@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   appleTeamId, ascClient, ascCredentials, ascRequest, ascToken, defaultBuildNumber, exportOptionsPlist, iosBundleId,
-  checkWidgets, missingProfiles, parseIosReleaseOptions, STORE_PROFILES, submitForReview, uploadScreenshots, type AscApi,
+  checkNotify, checkWidgets, missingProfiles, parseIosReleaseOptions, STORE_PROFILES, submitForReview, uploadScreenshots, type AscApi,
 } from "../scripts/release-ios";
 import pkg from "../package.json";
 
@@ -71,7 +71,7 @@ test("release-ios: export options upload to App Store Connect and leave the vers
     "<key>com.yehsung.iamceo</key><string>IAMCEO AppStore</string><key>com.yehsung.iamceo.widgets</key><string>IAMCEO Widgets AppStore</string>",
     "<key>manageAppVersionAndBuildNumber</key><false/>"]) expect(plist).toContain(text);
   expect(Object.keys(STORE_PROFILES)).toContain(iosBundleId(projectYml));
-  expect(missingProfiles(["IAMCEO AppStore", "other"])).toEqual(["IAMCEO Widgets AppStore"]);
+  expect(missingProfiles(["IAMCEO AppStore", "other"])).toEqual(["IAMCEO Widgets AppStore", "IAMCEO Notify AppStore"]);
   expect(missingProfiles(Object.values(STORE_PROFILES))).toEqual([]);
 });
 
@@ -268,4 +268,17 @@ test("0.3.4: the widget extension must match the app's version, push entitlement
   expect(check({ version: "0.3.3" })).toThrow("version");
   expect(check({ push: false })).toThrow("push entitlement");
   expect(check({ group: "T.other" })).toThrow("keychain group");
+});
+
+test("release-ios: the notification extension ships with the app's version and reads only the project names", () => {
+  const groups = (...ids: string[]) => `<dict><key>keychain-access-groups</key><array>${ids.map(id => `<string>${id}</string>`).join("")}</array></dict>`;
+  const check = (app: string, notify: string, version = "0.3.4", group = "T.app.names") => () => checkNotify("0.3.4", "1", bundle => bundle ? notify : app,
+    key => ({ CFBundleShortVersionString: version, CFBundleVersion: "1", IAMCEONamesGroup: group })[key] ?? "");
+  const app = groups("T.app", "T.app.names"), notify = groups("T.app.names");
+  expect(check(app, notify)).not.toThrow();
+  expect(check(app, notify, "0.3.3")).toThrow("version differs");
+  expect(check(groups("T.app"), notify)).toThrow("do not share");
+  expect(check(app, "<dict/>")).toThrow("do not share");
+  expect(check(app, groups("T.app.names", "T.app"))).toThrow("do not share");
+  expect(check(app, notify, "0.3.4", "app.names")).toThrow("does not read");
 });

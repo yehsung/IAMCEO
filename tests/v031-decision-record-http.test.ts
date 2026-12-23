@@ -97,7 +97,7 @@ describe("R3 GET 결정 기록", () => {
     const history = await (await api("GET", `/api/projects/${t.project.id}/rules?history=1`)).json() as ProjectRulesList;
     expect(history.past!.map(r => r.id)).toEqual([second.id, first.id]);
     expect(history.past![0]).toMatchObject({ id: second.id, endedAs: "removed", removedBy: "대표(iPhone 앱)", removedByOwner: true, sourceKind: "message" });
-    expect(history.past![1]).toMatchObject({ id: first.id, endedAs: "superseded", supersededBy: replacement.id, reason: "팀이 한국어로 읽는다", removedBy: "비서" });
+    expect(history.past![1]).toMatchObject({ id: first.id, endedAs: "superseded", supersededBy: replacement.id, reason: "팀이 한국어로 읽는다", removedBy: "시범 웹 비서" });
     expect(history.past![1]).not.toHaveProperty("removedByOwner");
     expect(typeof history.past![0]!.removedAt).toBe("string");
     // 요청에 묶인 한 번짜리 결정이 그 요청이 끝나 내려가면 endedAs request_closed(대표가 뺀 것이 아니다).

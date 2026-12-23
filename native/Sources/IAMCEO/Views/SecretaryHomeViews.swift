@@ -3,9 +3,10 @@ import SwiftUI
 // MARK: - 0.3.4 비서 대화가 메인(iPhone)
 //
 // 대표(12-23): "비서와의 채팅창도 그냥 그게 메인이 되게끔 나머지들은 좀 숨겨놓고 원할때 언제든 접근가능하게". 비서 모드 프로젝트에서는
-// 대화가 첫 탭이고(AppShell.secretaryPhone) 결재함·팀·자료가 아래 막대에 함께 있다. 이 파일은 대화 화면의 나머지 길이다:
-// - SecretaryLeadingButton: 왼쪽 위. 네 탭에서는 메뉴, 메뉴에서 들어간 화면이면 비서 대화로 돌아가기.
-// - SecretaryDrawer / SecretaryMenu: 왼쪽에서 밀려 나오는 메뉴. 맡긴 일·팀 소식·결정 기록·한눈에 보기·설정과 아잉이 바꾸기.
+// 대화가 첫 탭이고(AppShell.secretaryPhone) 결재함·팀·자료·현황(StatusTabViews)이 아래 막대에 함께 있다. 이 파일은 그 둘레다:
+// - SecretaryStatusHeader: 어느 탭에서나 가운데 위에 있는 아잉이와 지금 하는 일.
+// - SecretaryLeadingButton: 왼쪽 위. 다섯 탭에서는 메뉴, 팀 소식·팀장 칸이면 비서 대화로 돌아가기.
+// - SecretaryDrawer / SecretaryMenu: 왼쪽에서 밀려 나오는 프로젝트 목록과 새 프로젝트·보관함·설정.
 // - PendingDecisionsButton / PendingDecisionsSheet: 기다리는 결재를 그 자리에서 모아 답한다.
 
 /// 화면 글자 한곳.
@@ -16,7 +17,7 @@ enum SecretaryHomeText {
     static var openInbox: String { String(localized: "결재함 전체 보기") }
     static func pending(_ count: Int) -> String { String(localized: "결재 \(count)") }
     static func inboxLine(_ count: Int) -> String { count > 0 ? String(localized: "기다리는 결재 \(count)건") : String(localized: "기다리는 결재 없음") }
-    static var homeTitle: String { String(localized: "한눈에 보기") }
+    static var statusTitle: String { String(localized: "현황") }
     static func requestLine(_ summary: OwnerRequestSummary?) -> String? {
         let open = max(0, summary?.open ?? 0), blocked = min(open, max(0, summary?.blocked ?? 0))
         if open == 0 { return nil }
@@ -48,15 +49,69 @@ struct SheetSource: ViewModifier {
     }
 }
 
-/// 왼쪽 위 단추. 네 탭에서는 메뉴, 메뉴에서 들어간 화면(한눈에 보기·팀 소식·팀장 칸)에서는 비서 대화로 돌아가기.
-struct SecretaryLeadingButton: View {
+/// 가운데 위의 아잉이와 지금 하는 일. 누르면 요청판(결재를 기다리는 중이면 그 결재).
+struct SecretaryStatusHeader: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
-    @Environment(DraftStore.self) private var drafts
-    let back: (() -> Void)?
+    /// 팀 소식·팀장 칸이면 그 이름(상태 대신 어느 칸인지 보인다).
+    let thread: String?
+    @State private var shown: SecretaryStatus?
 
     var body: some View {
-        let look = back == nil && (store.navBadgeDanger(for: .home) || store.teamThreadsNeedLook(router: router, drafts: drafts))
+        let live = store.secretaryStatus, look = store.secretaryLook
+        let status = live.generic ? shown ?? live : live
+        Button { if status.opensDecisions { router.pendingDecisions = true } else { router.openRequestBoard() } } label: {
+            VStack(spacing: -5) {
+                SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 46, lively: look.lively)
+                Group {
+                    if let thread { Text(thread).font(.footnote.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1) }
+                    else { line(status) }
+                }
+                .padding(.horizontal, 11).padding(.vertical, 4)
+                .frame(maxWidth: 270).fixedSize(horizontal: true, vertical: false)
+                .liquidGlass(Capsule())
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.snappy(duration: 0.3), value: status)
+        .task(id: live) {
+            // 뜻이 넓은 글로 바뀔 때만 1초 뒤에: 진행판을 보다가 잠깐 생각하는 사이에 글이 깜박이지 않는다.
+            if live.generic, shown != nil { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return } }
+            shown = live
+        }
+        .onChange(of: store.selectedProjectID) { _, _ in shown = nil }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([store.currentProjectName, thread ?? ([status.who, status.text].compactMap { $0 }.joined(separator: ", "))].joined(separator: ". "))
+        .accessibilityHint(status.opensDecisions ? "기다리는 결재를 엽니다" : "요청판을 엽니다")
+        .accessibilityAddTraits([.isButton, .updatesFrequently])
+    }
+
+    private func line(_ status: SecretaryStatus) -> some View {
+        HStack(spacing: 6) {
+            StatusDot(tone: tone(status.kind), pulsing: status.kind == .working, size: 7)
+            Text(status.text).font(.footnote.weight(.medium)).foregroundStyle(status.kind == .idle ? CE.ink2 : CE.ink)
+                .lineLimit(1).truncationMode(.tail)
+                .id(status.text).transition(.push(from: .bottom).combined(with: .opacity))
+            if status.others > 0 { Text(verbatim: "+\(status.others)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(CE.ink3).fixedSize() }
+        }
+        .clipped()
+    }
+
+    private func tone(_ kind: SecretaryStatus.Kind) -> Tone {
+        switch kind { case .working: .live; case .waitsForMe: .attention; case .stuck: .danger; case .idle: .neutral }
+    }
+}
+
+/// 왼쪽 위 단추. 다섯 탭에서는 메뉴(점은 다른 프로젝트에 볼 것이 있다는 뜻), 팀 소식·팀장 칸에서는 비서 대화로 돌아가기.
+struct SecretaryLeadingButton: View {
+    @Environment(Router.self) private var router
+    let back: (() -> Void)?
+    /// 다른 프로젝트에 확인할 일의 수.
+    let others: Int
+
+    var body: some View {
+        let look = back == nil && others > 0
         Button { if let back { back() } else { router.secretaryMenu = true } } label: {
             Image(systemName: back == nil ? "line.3.horizontal" : "chevron.left")
                 .contentTransition(.symbolEffect(.replace))
@@ -65,7 +120,7 @@ struct SecretaryLeadingButton: View {
                 }
         }
         .accessibilityLabel(back == nil ? SecretaryHomeText.menu : SecretaryHomeText.backToSecretary)
-        .accessibilityValue(look ? String(localized: "확인할 것 있음") : "")
+        .accessibilityValue(look ? String(localized: "다른 프로젝트에 확인할 일 \(others)건") : "")
     }
 }
 
@@ -119,6 +174,7 @@ struct SecretaryDrawer: ViewModifier {
     let driver: SecretaryTabDriver
     /// 메뉴에서 들어간 화면이면 돌아가기. 그때 왼쪽 끝을 밀면 메뉴 대신 돌아간다. 밀 때마다 지금 화면을 묻는다.
     let back: () -> (() -> Void)?
+    let openArchive: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 0 닫힘, 1 열림.
     @State private var progress: CGFloat = 0
@@ -164,7 +220,7 @@ struct SecretaryDrawer: ViewModifier {
             }
             ZStack {
                 if filled {
-                    SecretaryMenu(lively: router.secretaryMenu) { action in
+                    SecretaryMenu(openArchive: openArchive) { action in
                         // 밀어서 닫는 손가락이 줄 위에서 떨어져도 누른 것이 아니다.
                         guard !dragging else { return }
                         router.secretaryMenu = false
@@ -221,66 +277,100 @@ struct SecretaryDrawer: ViewModifier {
     }
 }
 
-/// 왼쪽 메뉴에 든 것. 고르면 메뉴가 닫히면서 그 화면이 열린다.
+/// 왼쪽 메뉴: 프로젝트를 오가는 목록(메신저의 대화 목록처럼 아잉이·이름·지금 상태·기다리는 수). 고르면 닫히면서 그 프로젝트의 대화가 열린다.
 struct SecretaryMenu: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
-    @Environment(DraftStore.self) private var drafts
-    let lively: Bool
+    let openArchive: () -> Void
     let leave: (@escaping () -> Void) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("프로젝트").font(.title3.weight(.semibold)).foregroundStyle(CE.ink).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button { leave { router.showNewProject = true } } label: {
+                    Image(systemName: "plus").font(.system(size: 17, weight: .medium)).foregroundStyle(CE.ink).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain).disabled(!store.canWrite)
+                .accessibilityLabel("새 프로젝트")
+            }
+            .padding(.leading, 22).padding(.trailing, 12).padding(.top, 8).padding(.bottom, 4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    if let character = store.secretaryCharacter { profile(character).padding(.bottom, 10) }
-                    row("checklist", RequestBoardText.title, SecretaryHomeText.requestLine(store.requestSummary)) { router.openRequestBoard() }
-                    row("bubble.left", SecretaryText.teamNews, nil, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
-                    row("bookmark", DecisionRecordText.title, nil) {
-                        if let id = store.selectedProjectID { router.showProjectRules(id: id) }
-                    }
-                    row("square.grid.2x2", SecretaryHomeText.homeTitle, nil, dot: store.navBadgeDanger(for: .home)) { router.go(.home) }
+                    ForEach(store.projects.filter(\.isHq) + store.projects.filter { !$0.isHq }) { project in projectRow(project) }
                 }
-                .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 12)
+                .padding(.horizontal, 10).padding(.bottom, 12)
             }
             .scrollBounceBehavior(.basedOnSize)
-            row("gearshape", String(localized: "설정"), nil) { router.showSettings = true }
-                .padding(.horizontal, 10).padding(.vertical, 6)
+            VStack(spacing: 0) {
+                row("archivebox", String(localized: "보관함"), action: openArchive)
+                row("gearshape", String(localized: "설정")) { router.showSettings = true }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
         }
         .buttonStyle(SecretaryMenuRowStyle())
     }
 
-    /// 이 프로젝트의 아잉이. 새 서버면 눌러서 바꾼다.
-    private func profile(_ character: SecretaryCharacter) -> some View {
-        let changes = store.serverSecretaryCharacters
-        return Button {
-            guard let id = store.selectedProjectID else { return }
-            leave { router.secretaryCharacter = SecretaryCharacterSelection(projectID: id) }
-        } label: {
-            HStack(spacing: 12) {
-                SecretaryAvatar(character: character, size: 44, lively: lively)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.currentProjectName).font(.headline).foregroundStyle(CE.ink).lineLimit(1)
-                    if changes { Text("캐릭터 바꾸기").font(.footnote).foregroundStyle(CE.ink2) }
+    private func projectRow(_ project: ProjectSummary) -> some View {
+        let selected = project.id == store.selectedProjectID
+        let count = store.projectNeedsCount(project), line = projectRailLine(project)
+        return HStack(spacing: 0) {
+            Button {
+                leave { if !selected { Task { await store.selectProject(id: project.id) } } }
+            } label: {
+                HStack(spacing: 12) {
+                    if let character = store.secretaryCharacter(of: project) { SecretaryAvatar(character: character, size: 40) }
+                    else { Image(systemName: project.isHq ? "building.2" : "folder").font(.system(size: 17)).foregroundStyle(CE.ink2).frame(width: 40, height: 40) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(project.name).font(.callout.weight(selected ? .semibold : .medium)).foregroundStyle(CE.ink).lineLimit(1).minimumScaleFactor(0.85)
+                        Text(line).font(.footnote).foregroundStyle(CE.ink2).lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    CountBadge(count: count, tone: store.projectNeedsDanger(project) ? .danger : .accent)
                 }
-                Spacer(minLength: 8)
+                .frame(minHeight: 60)
             }
-            .frame(minHeight: 60)
+            // 옆에 '…' 단추가 있는 줄은 그 사이를 붙여 이름이 덜 잘리게 한다.
+            .padding(.trailing, selected ? -14 : 0)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(project.name), \(line)\(count > 0 ? String(localized: ", 확인할 일 \(count)건") : "")")
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            // 지금 프로젝트는 단추로, 나머지는 길게 눌러 연다.
+            if selected {
+                Menu { manage(project) } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(CE.ink2)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("\(project.name) 관리")
+            }
         }
-        .disabled(!changes)
-        .accessibilityElement(children: .combine)
+        .background(CE.surface.opacity(selected ? 1 : 0), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contextMenu { manage(project) }
     }
 
-    private func row(_ icon: String, _ title: String, _ detail: String?, dot: Bool = false, action: @escaping () -> Void) -> some View {
+    @ViewBuilder private func manage(_ project: ProjectSummary) -> some View {
+        let offline = !store.isDemo && store.connectionStatus != .connected
+        if store.serverSecretaryCharacters, store.secretaryCharacter(of: project) != nil {
+            Button { leave { router.secretaryCharacter = SecretaryCharacterSelection(projectID: project.id) } } label: { Label("캐릭터 바꾸기", systemImage: "face.smiling") }
+                .disabled(offline)
+        }
+        Button { leave { router.manageProject(id: project.id, mode: .rename) } } label: { Label("이름 바꾸기…", systemImage: "pencil") }
+            .disabled(store.isDemo || offline)
+        if !project.isHq, project.id != "hq" {
+            Button { leave { router.manageProject(id: project.id, mode: .archive) } } label: { Label("보관…", systemImage: "archivebox") }
+                .disabled(!store.canWrite)
+        }
+    }
+
+    private func row(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button { leave(action) } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 16, weight: .regular)).foregroundStyle(CE.ink2).frame(width: 24)
+                Image(systemName: icon).font(.system(size: 16, weight: .regular)).foregroundStyle(CE.ink2).frame(width: 40)
                 Text(title).foregroundStyle(CE.ink)
                 Spacer(minLength: 8)
-                if let detail { Text(detail).font(.footnote).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1) }
-                if dot { Circle().fill(CE.danger).frame(width: 8, height: 8).accessibilityLabel("확인할 것 있음") }
             }
-            .frame(minHeight: 48)
+            .frame(minHeight: 46)
         }
         .accessibilityElement(children: .combine)
     }

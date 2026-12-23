@@ -120,7 +120,8 @@ export interface PushEventTargetResult {
 export interface PushTestRequest { requestId: string }
 export interface PushTestResult { notificationId: string; state: "queued" }
 export interface PushPayload {
-  aps: { alert: { title: "IAMCEO"; body: string }; sound: "default"; "thread-id": string };
+  /** mutable-content(0.3.4): 프로젝트가 있는 알림에만. iPhone 앱의 알림 확장이 기기에 남겨 둔 이름으로 제목을 바꾼다. */
+  aps: { alert: { title: "IAMCEO"; body: string }; sound: "default"; "thread-id": string; "mutable-content"?: 1 };
   iamceo: { v: 1; serverId: string; eventId: string; kind: PushEventKind; target: PushEventTarget };
 }
 export type PushDeliveryState = "queued" | "sending" | "retry" | "accepted" | "cancelled" | "invalid" | "expired" | "failed" | "unknown";

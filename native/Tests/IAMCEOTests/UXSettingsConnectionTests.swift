@@ -80,8 +80,12 @@ private final class UXMemoryDefaults: UserDefaults, @unchecked Sendable {
     var permitted = true
     var delivered = 0
     var metadata: Data?
+    /// 마지막 알림의 제목·본문·묶음.
+    var shown: [String] = []
     func requestPermission() async throws -> Bool { permissions += 1; return permitted }
-    func deliver(identifier: String, title: String, metadata: Data) async throws { delivered += 1; self.metadata = metadata }
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws {
+        delivered += 1; self.metadata = metadata; shown = [title, body, thread ?? ""]
+    }
     func deliverNotice(identifier: String, title: String, body: String) async throws { delivered += 1 }
     func clear() { clears += 1 }
 }
@@ -379,6 +383,13 @@ private final class UXMemoryDefaults: UserDefaults, @unchecked Sendable {
         let metadata = try XCTUnwrap(delivery.metadata)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: metadata) as? [String: Any])
         XCTAssertEqual(Set(object.keys), ["serverID", "target"])
+        // 0.3.4: 프로젝트 이름을 모르면 예전 문구, 알면 제목이 이름이고 프로젝트마다 묶인다.
+        XCTAssertEqual(delivery.shown, ["새 결재가 있습니다", "IAMCEO에서 확인해 주세요.", ""])
+        await enabled.notify(event, serverID: server, project: "가게", visible: false)
+        XCTAssertEqual(delivery.shown, ["가게", "새 결재가 있습니다", "iamceo:\(server):p"])
+        let reply = MacNotificationEvent(kind: "secretary_reply", sourceID: "m", target: .chat(projectId: "p", memberId: "s", messageId: "m"))
+        await enabled.notify(reply, serverID: server, project: "가게", visible: false)
+        XCTAssertEqual(delivery.shown, ["가게 비서", "메시지를 보냈어요", "iamceo:\(server):p"])
         XCTAssertEqual(network.requests.count, 1)
         let refused = try IsolatedTestNetwork { _ in IsolatedTestHTTPReply(status: 404) }
         let rejected = MacNotificationService(defaults: nil, delivery: UXMacDelivery())

@@ -107,11 +107,34 @@ export const DEFAULT_NAMES = {
   en: { hq: "HQ", hqAgent: "HQ AI", hqRole: "Creating projects and odd jobs", lead: "Lead", leadRole: "Lead" },
 } as const satisfies Record<TextLang, Record<string, string>>;
 
-/** 0.3.0: 비서 모드의 비서 이름과 역할(만들 때의 보고 언어). 사람 이름·이니셜이 아니라 맡은 일로 짓는다. */
+/** 0.3.0: 비서 모드의 비서 이름과 역할(만들 때의 보고 언어). 사람 이름·이니셜이 아니라 맡은 일로 짓는다. 0.3.4: 이름은 프로젝트를 붙인 secretaryName 으로 쓴다. */
 export const SECRETARY_NAMES = {
   ko: { name: "비서", role: "대표와 대화하고 요청을 PM에게 넘김" },
   en: { name: "Assistant", role: "Talks with the owner and hands requests to the PM" },
 } as const satisfies Record<TextLang, Record<string, string>>;
+
+/**
+ * 0.3.4: 비서도 프로젝트마다 하나라 총괄처럼 프로젝트 이름을 붙인다('가게 비서' / 'Shop Assistant'). n 이 2 이상이면 겹친 이름의 번호('가게 비서 2').
+ * 프로젝트 이름은 100자까지고 이름에 못 쓰는 글자도 들 수 있다: 그 글자를 빼고 프로젝트 쪽을 줄여 '비서'가 늘 남고 이름 검사(nameProblem)를 지난다.
+ */
+export function secretaryName(projectName: string, lang: TextLang = "ko", n = 1): string {
+  const tail = `${SECRETARY_NAMES[lang].name}${n > 1 ? ` ${n}` : ""}`;
+  const head = cleanName(projectName, "").slice(0, MAX_NAME - tail.length - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+  return head ? `${head} ${tail}` : tail;
+}
+
+/** 0.3.4 전에 서버가 붙이던 비서 이름('비서'·'Assistant', 겹치면 ' 2'). 그 언어, 아니면 null. */
+export function legacySecretaryLang(name: string): TextLang | null {
+  for (const lang of ["ko", "en"] as const) if (name.replace(/ \d+$/, "") === SECRETARY_NAMES[lang].name) return lang;
+  return null;
+}
+
+/** 비서의 지금 이름이 서버가 붙인 기본 이름(이 프로젝트 이름의 것이거나 옛 것)이면 그 언어. 직접 바꾼 이름이면 null. */
+export function defaultSecretaryLang(name: string, projectName: string): TextLang | null {
+  const n = Number(/ (\d{1,6})$/.exec(name)?.[1] ?? 1);
+  for (const lang of ["ko", "en"] as const) if (name === secretaryName(projectName, lang) || name === secretaryName(projectName, lang, n)) return lang;
+  return legacySecretaryLang(name);
+}
 
 /**
  * 0.2.6 Y: 새로 설치한 서버의 첫 실행 언어. IAMCEO_LANG 만 본다(앱이 '이 Mac에서 시작'으로 서비스를 등록할 때 앱 화면 언어를,

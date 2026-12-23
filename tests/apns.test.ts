@@ -172,7 +172,7 @@ describe("APNs request and result contract", () => {
     expect(request.headers).toEqual({ ":method": "POST", ":path": "/3/device/aa0123", ":scheme": "https", ":authority": "api.sandbox.push.apple.com",
       authorization: expect.stringMatching(/^bearer /), "apns-topic": DEFAULT_PUSH_BUNDLE_ID, "apns-push-type": "alert", "apns-priority": "10",
       "apns-id": n.deliveryId, "apns-collapse-id": n.eventId, "apns-expiration": "1800003600", "content-type": "application/json" });
-    expect(JSON.parse(request.body)).toEqual({ aps: { alert: { title: "IAMCEO", body: "새 결재가 도착했습니다." }, sound: "default", "thread-id": `iamceo:${n.serverId}` },
+    expect(JSON.parse(request.body)).toEqual({ aps: { alert: { title: "IAMCEO", body: "새 결재가 도착했습니다." }, sound: "default", "thread-id": `iamceo:${n.serverId}`, "mutable-content": 1 },
       iamceo: { v: 1, serverId: n.serverId, eventId: n.eventId, kind: "decision", target: { screen: "inbox", projectId: "p_1", decisionId: "d_1" } } });
     for (const secret of ["canary", n.deviceToken, "PRIVATE KEY", f.path, f.entry.teamId, f.entry.keyId]) expect(request.body).not.toContain(secret);
     // 워커의 10초 감시보다 짧아야 '보내지 못함'이 '모름'으로 기록되지 않는다.
@@ -186,7 +186,7 @@ describe("APNs request and result contract", () => {
       const request = transport.requests.at(-1)!;
       expect(Number(request.headers["apns-expiration"]) * 1000).toBe(Date.parse(n.expiresAt));
       expect(JSON.parse(request.body).iamceo.kind).toBe(kind);
-      expect(Object.keys(JSON.parse(request.body).aps).sort()).toEqual(["alert", "sound", "thread-id"]);
+      expect(Object.keys(JSON.parse(request.body).aps).sort()).toEqual(["alert", ...(kind === "test" ? [] : ["mutable-content"]), "sound", "thread-id"]);
     }
   });
   test("invalid token, target, UUID and expired/oversized TTL are rejected before transport", async () => {

@@ -737,6 +737,7 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertEqual(try tracker.event(event(told))?.identifier, "decision:d1")
         XCTAssertEqual(MacNotificationEvent(kind: "decision", sourceID: "d1", target: .inbox(projectId: "p", decisionId: "d1")).identifier, "decision:d1")
         XCTAssertEqual(reply?.target, .chat(projectId: "p", memberId: "s", messageId: "a"))
+        XCTAssertEqual(reply?.projectID, "p")
         // 비서의 완료는 예전 완료 알림 그대로.
         XCTAssertEqual(try tracker.event(event(Message(id: "b", projectId: "p", at: iso(2), memberId: "s", kind: "완료")))?.kind, "report_complete")
         // 다른 직원의 대화 글, 팀 소식 칸, 내 글, 시스템 글은 알리지 않는다(0.3.0 그대로).
@@ -747,6 +748,7 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertNil(try tracker.event(event(Message(id: "f", projectId: "p", at: iso(6), memberId: "s", kind: "시스템"))))
         // 명부에서 빠진 앞 비서의 글은 서버가 붙인 이름으로 안다. 같은 글은 두 번 알리지 않는다.
         XCTAssertEqual(try tracker.event(event(Message(id: "g", projectId: "p", at: iso(7), memberId: "s-old", who: "비서", kind: "답변")))?.kind, "secretary_reply")
+        XCTAssertEqual(try tracker.event(event(Message(id: "g2", projectId: "p", at: iso(7), memberId: "s-old", who: "비서", kind: "답변")))?.kind, "secretary_reply")
         XCTAssertNil(try tracker.event(event(Message(id: "a", projectId: "p", at: iso(1), memberId: "s", kind: "답변"))))
         // 그 비서 칸을 앞에서 보고 있으면 띄우지 않는다. 앱이 뒤에 있거나 다른 칸·다른 탭이면 띄운다.
         let target = PushTarget.chat(projectId: "p", memberId: "s", messageId: "a")

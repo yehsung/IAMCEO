@@ -18,6 +18,18 @@ struct MacNotificationEvent: Sendable, Equatable {
         default: String(localized: "대표님이 할 일이 있습니다")
         }
     }
+    /// 알림에 보일 제목과 본문. 프로젝트 이름을 알면 제목이 이름이다(iPhone 의 ProjectNotice 와 같은 규칙).
+    func text(project: String?) -> (title: String, body: String) {
+        guard let project, !project.isEmpty else { return (title, String(localized: "IAMCEO에서 확인해 주세요.")) }
+        guard kind == "secretary_reply" else { return (project, title) }
+        return (ProjectNotice.secretaryTitle(project), String(localized: "메시지를 보냈어요"))
+    }
+    var projectID: String? {
+        switch target {
+        case .projectHome(let project), .inbox(let project, _), .team(let project, _), .chat(let project, _, _, _): project
+        case .home, .unknown: nil
+        }
+    }
 }
 
 /// Only new events notify. Initial snapshots, repeated changes and our own messages stay quiet.
@@ -117,12 +129,12 @@ struct MacNotificationTracker {
         knownMembers.insert(id)
         if member.kind == "secretary" { secretaries.insert(id) } else { secretaries.remove(id) }
     }
-    /// 비서의 글인가: 명부의 비서이거나, 명부에서 빠진 앞 비서(서버가 붙인 이름 '비서'/'Assistant').
+    /// 비서의 글인가: 명부의 비서이거나, 명부에서 빠진 앞 비서(SecretaryName).
     private func isSecretary(_ message: Message, project: String) -> Bool {
         guard let member = message.memberId else { return false }
         let id = key(project, member)
         if secretaries.contains(id) { return true }
-        return !knownMembers.contains(id) && (message.who == "비서" || message.who == "Assistant")
+        return !knownMembers.contains(id) && SecretaryName.isGiven(message.who)
     }
 
     private func key(_ project: String, _ id: String) -> String { project + ":" + id }
@@ -189,7 +201,8 @@ import UserNotifications
 
 @MainActor protocol MacNotificationDelivering {
     func requestPermission() async throws -> Bool
-    func deliver(identifier: String, title: String, metadata: Data) async throws
+    /// thread: 알림 센터에서 묶이는 이름(프로젝트마다). nil 이면 묶지 않는다.
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws
     /// An operating notice with its own fixed text (Tailscale is off). It opens nothing in particular.
     func deliverNotice(identifier: String, title: String, body: String) async throws
     func clear()
@@ -199,12 +212,13 @@ import UserNotifications
     func requestPermission() async throws -> Bool {
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
     }
-    func deliver(identifier: String, title: String, metadata: Data) async throws {
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws {
         let content = UNMutableNotificationContent()
         content.title = title
-        content.body = String(localized: "IAMCEO에서 확인해 주세요.")
+        content.body = body
+        if let thread { content.threadIdentifier = thread }
         content.sound = .default
-        // Fixed copy only: no report text, project names, paths, credentials or terminal contents.
+        // Fixed copy and the project name only: no report text, paths, credentials or terminal contents.
         content.userInfo = ["iamceoMac": metadata]
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
@@ -439,7 +453,8 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     private func post(_ event: MacNotificationEvent, serverID: String, generation: UUID) async {
         guard hostGeneration == generation, store?.serverID == serverID else { return }
-        await notify(event, serverID: serverID, visible: isTargetVisible(event.target))
+        let project = store?.projects.first { $0.id == event.projectID }?.name
+        await notify(event, serverID: serverID, project: project, visible: isTargetVisible(event.target))
     }
 
     private func isTargetVisible(_ target: PushTarget) -> Bool {
@@ -453,11 +468,13 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
                                                 memberID: router.memberID ?? router.terminalMemberID, chatTarget: chatTarget)
     }
 
-    func notify(_ event: MacNotificationEvent, serverID: String, visible: Bool) async {
+    func notify(_ event: MacNotificationEvent, serverID: String, project: String? = nil, visible: Bool) async {
         guard enabled, !visible,
               let metadata = try? JSONEncoder().encode(MacNotificationEnvelope(serverID: serverID, target: event.target)) else { return }
+        let text = event.text(project: project)
+        let thread = project?.isEmpty != false ? nil : event.projectID.map { ProjectNotice.thread(serverID: serverID, projectID: $0) }
         do {
-            try await delivery.deliver(identifier: "\(serverID):\(event.identifier)", title: event.title, metadata: metadata)
+            try await delivery.deliver(identifier: "\(serverID):\(event.identifier)", title: text.title, body: text.body, thread: thread, metadata: metadata)
         } catch { permissionNotice = friendlyLoadError(error, what: "Mac 알림", verb: "띄우지") }
     }
 

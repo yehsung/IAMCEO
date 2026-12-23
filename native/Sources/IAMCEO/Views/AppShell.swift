@@ -519,8 +519,8 @@ struct AppShell: View {
     // MARK: iPhone (iPad is not supported: the iOS app is iPhone-only)
 
     #if os(iOS)
-    /// 0.3.4: 비서 모드 프로젝트는 비서 대화가 메인이다(대표 12-23). 아래 막대는 아잉이(대화)·결재함·팀·자료 넷이고, 가끔 보는 것(맡긴 일·
-    /// 팀 소식·결정 기록·한눈에 보기·설정)은 대화 왼쪽 위 메뉴에 있다.
+    /// 0.3.4: 비서 모드 프로젝트는 비서 대화가 메인이다(대표 12-23). 아래 막대는 아잉이(대화)·결재함·팀·자료·현황이고, 왼쪽 위 메뉴에서 프로젝트를
+    /// 바꾼다.
     @ViewBuilder private var phone: some View {
         if store.chatFirst { secretaryPhone } else { tabbedPhone }
     }
@@ -549,8 +549,10 @@ struct AppShell: View {
                         .navigationTitle(store.currentProjectName)
                         .navigationBarTitleDisplayMode(.inline)
                 }
-                .tabItem { Label(tab.title, systemImage: tab.icon) }
-                .badge(store.navBadge(for: tab))
+                .environment(\.ceTabVisible, router.destination == tab)
+                .tabItem { Label(tab == .home ? SecretaryHomeText.statusTitle : tab.title, systemImage: tab == .home ? "gauge.with.dots.needle.50percent" : tab.icon) }
+                // 현황에는 결재함에 없는 것만 센다(같은 일을 두 탭에서 세지 않는다).
+                .badge(tab == .home ? store.statusBadge : store.navBadge(for: tab))
                 .tag(tab)
             }
         }
@@ -567,17 +569,16 @@ struct AppShell: View {
         .sheet(isPresented: $router.pendingDecisions) { PendingDecisionsSheet().projectManagementSheets().opens("pending-decisions", from: sheetSpace) }
         // 대표 12-23 "상단부분은 고정된거 같으면서 그 밑으론 슬라이드로 전환": 머리는 탭 밖에 하나만 있고, 탭을 바꾸면 그 아래만 옆으로 미끄러진다.
         .overlay(alignment: .top) { secretaryTop }
-        .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }))
+        .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { showArchive = true }))
     }
 
-    /// 머리 자리를 비우고 그 아래에 그리는 화면(네 탭의 첫 화면과 한눈에 보기).
+    /// 머리 자리를 비우고 그 아래에 그리는 화면(다섯 탭의 첫 화면).
     private var underSecretaryTop: UnderSecretaryTop { UnderSecretaryTop(height: secretaryTopHeight, driver: tabDriver) }
 
     /// 지금 화면의 머리 왼쪽. 팀장·자료 하나를 연 화면은 시스템 막대를 쓰므로 nil(머리를 감춘다).
     private var secretaryLeading: SecretaryHeaderLeading? {
         if router.secretaryDetailOpen { return nil }
         switch router.destination {
-        case .home: return .back(SecretaryHomeText.homeTitle) { router.openChat(nil) }
         case .chat:
             return store.isSecretaryThread(router.chatTarget) ? .menu : .back(chatTitle) { router.chatTarget = nil }
         default: return .menu
@@ -612,19 +613,13 @@ struct AppShell: View {
 
     @ViewBuilder private func phoneRoute(_ route: PhoneRoute) -> some View {
         switch route {
-        case .screen(let tab):
-            let title = tab == .home ? SecretaryHomeText.homeTitle : tab.title
-            destinationView(tab)
-                .modifier(underSecretaryTop)
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
         case .member(let id): MemberDetailView(memberID: id).id(id).ceStatusStrips()
         case .file(let id): FilesView.phoneDetail(fileID: id)
         }
     }
 
     private var secretaryChat: some View {
-        NavigationStack(path: router.secretaryPath) {
+        NavigationStack(path: router.path(for: .chat)) {
             ChatView()
                 .modifier(underSecretaryTop)
                 .navigationDestination(for: PhoneRoute.self) { phoneRoute($0) }
@@ -638,21 +633,21 @@ struct AppShell: View {
         store.isTeamTarget(router.chatTarget) ? SecretaryText.teamNews : store.members.first { $0.id == router.chatTarget }?.name ?? store.currentProjectName
     }
 
-    /// 머리의 왼쪽: 메뉴이거나, 메뉴에서 들어간 화면이면 그 이름표와 돌아가기.
+    /// 머리의 왼쪽: 메뉴이거나, 팀 소식·팀장 칸이면 그 이름표와 비서 대화로 돌아가기.
     private enum SecretaryHeaderLeading {
         case menu
         case back(String, () -> Void)
         var back: (() -> Void)? { if case .back(_, let action) = self { action } else { nil } }
     }
 
-    /// 0.3.4(대표 12-23 "피클만 못한 곳 전부"): 가운데에 큰 아잉이와 그 아래 이름 알약(누르면 프로젝트 바꾸기), 왼쪽 메뉴, 오른쪽 결재.
-    /// 네 탭과 메뉴에서 들어간 화면이 모두 이 머리 하나를 쓴다.
+    /// 0.3.4(대표 12-23 "피클만 못한 곳 전부"): 가운데에 큰 아잉이와 그 아래 지금 하는 일(대표 12-23 "어느 탭에서든 지금 일 시킨거 어케하고있는지"),
+    /// 왼쪽에 프로젝트 목록, 오른쪽 결재.
+    /// 다섯 탭이 모두 이 머리 하나를 쓴다.
     private func secretaryHeader(_ leading: SecretaryHeaderLeading) -> some View {
-        let look = store.secretaryLook, others = otherProjectsNeeds, headline = store.secretaryHeadline
-        let title = if case .back(let title, _) = leading { title } else { store.currentProjectName }
+        let thread: String? = if case .back(let title, _) = leading { title } else { nil }
         return ZStack(alignment: .top) {
             HStack(alignment: .top) {
-                SecretaryLeadingButton(back: leading.back)
+                SecretaryLeadingButton(back: leading.back, others: otherProjectsNeeds.count)
                 .font(.system(size: 17, weight: .medium)).foregroundStyle(CE.ink)
                 .buttonStyle(SecretaryRoundButtonStyle())
                 Spacer(minLength: 0)
@@ -672,23 +667,7 @@ struct AppShell: View {
                         .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
                 }
             }
-            Menu { projectMenuItems(headline: headline) } label: {
-                VStack(spacing: -5) {
-                    SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 46, lively: look.lively)
-                    HStack(spacing: 5) {
-                        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(CE.ink3)
-                        if others.count > 0 { Circle().fill(CE.danger).frame(width: 6, height: 6) }
-                    }
-                    .padding(.horizontal, 11).padding(.vertical, 4)
-                    .frame(maxWidth: 210).fixedSize(horizontal: true, vertical: false)
-                    .liquidGlass(Capsule())
-                }
-                .contentShape(Rectangle())
-            }
-            .accessibilityLabel("프로젝트 \(store.currentProjectName). 바꾸기")
-            .accessibilityValue([headline, others.count > 0 ? String(localized: "다른 프로젝트에 확인할 일 \(others.count)건") : nil]
-                .compactMap { $0 }.joined(separator: ". "))
+            SecretaryStatusHeader(thread: thread)
         }
         .padding(.horizontal, 16).padding(.bottom, 6)
         .animation(.snappy(duration: 0.3), value: store.openDecisions.count)
@@ -706,7 +685,6 @@ struct AppShell: View {
                             switch route {
                             case .member(let id): MemberDetailView(memberID: id).id(id).ceStatusStrips()
                             case .file(let id): FilesView.phoneDetail(fileID: id)
-                            case .screen(let screen): destinationView(screen)
                             }
                         }
                         .ceStatusStrips()
@@ -1860,6 +1838,9 @@ extension AppStore {
         default: 0
         }
     }
+
+    /// 0.3.4: iPhone '현황' 탭의 배지. 결재함이 세는 것은 뺀다.
+    var statusBadge: Int { isArchive ? 0 : InboxHomePolicy.besidesInboxCount(todos: todos, members: members, notices: deliveryNotices) }
 
     func projectNeedsCount(_ project: ProjectSummary) -> Int {
         if project.id == selectedProjectID, stateProjectID == project.id { return navBadge(for: .home) }

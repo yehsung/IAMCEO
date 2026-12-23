@@ -133,7 +133,7 @@ describe("C. 예약 핸들", () => {
     await t.orch.setSecretaryMode(t.project.id, { enabled: true });
     const secretary = t.store.getSecretary(t.project.id)!;
     expect(secretary.handle).toBe("secretary-2");
-    expect(secretary.name).toBe("비서");
+    expect(secretary.name).toBe("시범 웹 비서");
     // 핸들로 고르면 그 팀장이다(비서가 가로채지 않는다).
     expect(t.store.findMember(t.project.id, "secretary")!.id).toBe(named.id);
   });

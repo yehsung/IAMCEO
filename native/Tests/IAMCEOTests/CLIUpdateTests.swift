@@ -12,7 +12,7 @@ import XCTest
     struct Notice: Equatable { let identifier: String; let title: String; let body: String }
     var notices: [Notice] = []
     func requestPermission() async throws -> Bool { true }
-    func deliver(identifier: String, title: String, metadata: Data) async throws {}
+    func deliver(identifier: String, title: String, body: String, thread: String?, metadata: Data) async throws {}
     func deliverNotice(identifier: String, title: String, body: String) async throws {
         notices.append(Notice(identifier: identifier, title: title, body: body))
     }

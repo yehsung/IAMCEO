@@ -1194,48 +1194,60 @@ private struct KindTag: View {
 
 private struct FetchedText { let text: String; let truncated: Bool }
 
+/// 코드·표 보기가 정리해 둔 것이 어느 내용의 것인가. 길이만 보면 길이가 같은 새 내용이 와도 옛 내용이 남는다.
+struct ViewerSource: Equatable {
+    let fileID: String
+    let attachmentID: String?
+    var text = ""
+    var truncated = false
+    var tabSeparated = false
+}
+
 /// Raw source for code/table: `body` when the server included it (≤1 MB, UTF-8),
 /// otherwise the first 512 KB of the original, decoded like the web (UTF-16 BOM → UTF-8 → CP949).
-private struct RawTextSource<Content: View>: View {
+struct RawTextSource<Content: View>: View {
     @Environment(AppStore.self) private var store
     let file: FileDoc
     let attachment: Attachment?
     let loadingText: String
     @ViewBuilder let content: (String, Bool) -> Content
-    @State private var fetched: FetchedText?
-    @State private var failure: String?
+    @State private var fetched: (source: ViewerSource, text: FetchedText)?
+    @State private var failure: (source: ViewerSource, text: String)?
 
+    private var source: ViewerSource { ViewerSource(fileID: file.id, attachmentID: attachment?.id) }
     /// U+FFFD in body means the server misread a CP949 file; re-read the original when there is one.
     private var direct: Bool { !file.body.isEmpty && (attachment == nil || !file.body.contains("\u{FFFD}")) }
 
     var body: some View {
         if direct {
             content(file.body, false)
-        } else if let fetched {
-            content(fetched.text, fetched.truncated)
-        } else if let failure {
-            ViewerNote(text: failure, bad: true, retry: attachment != nil && store.api != nil ? {
+        } else if let fetched, fetched.source == source {
+            content(fetched.text.text, fetched.text.truncated)
+        } else if let failure, failure.source == source {
+            ViewerNote(text: failure.text, bad: true, retry: attachment != nil && store.api != nil ? {
                 self.failure = nil
             } : nil)
         } else {
             ViewerNote(text: loadingText, loading: true)
-                .task { await fetch() }
+                .task(id: source) { await fetch() }
         }
     }
 
     private func fetch() async {
-        guard let attachment else { failure = String(localized: "원본을 찾을 수 없습니다"); return }
+        // 받는 동안 다른 자료로 바뀌어도, 받은 것은 받기 시작한 자료의 것으로만 남는다.
+        let source = self.source
+        guard let attachment else { failure = (source, String(localized: "원본을 찾을 수 없습니다")); return }
         guard let api = store.api else {
-            failure = String(localized: "서버에 연결되면 원본을 불러올 수 있습니다.")
+            failure = (source, String(localized: "서버에 연결되면 원본을 불러올 수 있습니다."))
             return
         }
         do {
             let data = try await FileResources.data(attachment, api: api)
             let limit = 512 * 1024
             let truncated = data.count > limit
-            fetched = FetchedText(text: decodeText(truncated ? data.prefix(limit) : data, truncated: truncated), truncated: truncated)
+            fetched = (source, FetchedText(text: decodeText(truncated ? data.prefix(limit) : data, truncated: truncated), truncated: truncated))
         } catch {
-            failure = friendlyLoadError(error)
+            failure = (source, friendlyLoadError(error))
         }
     }
 }
@@ -1276,7 +1288,7 @@ private var codeLeading: CGFloat { CELeading.spacing(12.5, 1.6) }
 private var codeGutterFill: Color { CE.isStandard ? Color(hex: 0x0A0817) : CE.chipBg }
 
 /// Web CodeViewer: a bar (line count · 줄바꿈 · 복사 · 받기), then the source with a fixed line-number column.
-private struct CodeBlock: View {
+struct CodeBlock: View {
     @Environment(\.ceWide) private var wide
     let file: FileDoc
     let attachment: Attachment?
@@ -1284,7 +1296,7 @@ private struct CodeBlock: View {
     let truncated: Bool
     @State private var wrapChoice: Bool?
     @State private var copied = false
-    @State private var prepared: CodeLines?
+    @State private var prepared: (source: ViewerSource, lines: CodeLines)?
     /// Height of each drawn code chunk, so the fixed number column stays level with it.
     @State private var chunkHeights: [Int: CGFloat] = [:]
     /// Width of the number column in the wrapped layout (for its dark strip).
@@ -1292,9 +1304,11 @@ private struct CodeBlock: View {
 
     /// Phone wraps by default; desk scrolls sideways.
     private var wrap: Bool { wrapChoice ?? !wide }
+    private var source: ViewerSource { ViewerSource(fileID: file.id, attachmentID: attachment?.id, text: text, truncated: truncated) }
 
     var body: some View {
-        let model = prepared ?? (text.utf8.count <= 200_000 ? CodeLines(text) : nil)
+        let source = self.source
+        let model = prepared.flatMap { $0.source == source ? $0.lines : nil } ?? (text.utf8.count <= 200_000 ? CodeLines(text) : nil)
         VStack(alignment: .leading, spacing: 8) {
             ViewerBar(text: model.map(countLine) ?? "") {
                 // Web .vw-btn: quiet rounded buttons; 줄바꿈 is a toggle drawn as a violet drop when on.
@@ -1321,7 +1335,7 @@ private struct CodeBlock: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .recessed(opacity: 0.55)
         }
-        .task(id: text.utf8.count) { if prepared == nil { prepared = CodeLines(text) } }
+        .task(id: source) { if prepared?.source != source { prepared = (source, CodeLines(text)) } }
     }
 
     private func countLine(_ model: CodeLines) -> String {
@@ -1426,14 +1440,14 @@ private let tableRowLimit = 500
 
 /// Web TableViewer: a bar (rows · columns · 받기), then a bounded scroll box whose header row stays in view. Columns
 /// are as wide as their text up to 420 (longer text wraps); numbers line up on the right in tabular digits.
-private struct TableBlock: View {
+struct TableBlock: View {
     @Environment(\.readerViewport) private var viewport
     let file: FileDoc
     let attachment: Attachment?
     let text: String
     let truncated: Bool
     let tabSeparated: Bool
-    @State private var parsed: ParsedTable?
+    @State private var parsed: (source: ViewerSource, table: ParsedTable)?
     @State private var sort: (column: Int, ascending: Bool)?
     @State private var sortedRows: [[String]]?
     /// Column widths measured from the header and the first rows.
@@ -1444,9 +1458,17 @@ private struct TableBlock: View {
     /// Taller than its cap: the box scrolls vertically too and the header row stays pinned.
     @State private var tall = false
 
+    private var source: ViewerSource {
+        ViewerSource(fileID: file.id, attachmentID: attachment?.id, text: text, truncated: truncated, tabSeparated: tabSeparated)
+    }
+    /// 너비는 테마가 바뀔 때도 다시 잰다.
+    private struct Job: Equatable { let source: ViewerSource, theme: String }
+
     var body: some View {
+        let source = self.source
         VStack(alignment: .leading, spacing: 8) {
-            if let table = parsed {
+            if let parsed, parsed.source == source {
+                let table = parsed.table
                 ViewerBar(text: summary(table)) {
                     if let attachment {
                         SaveButton(attachment: attachment, name: attachment.name,
@@ -1464,24 +1486,26 @@ private struct TableBlock: View {
                 ViewerNote(text: String(localized: "표를 정리하는 중입니다"), loading: true)
             }
         }
-        .task(id: "\(text.utf8.count)|\(CE.style.key)") { await prepare() }
+        .task(id: Job(source: source, theme: CE.style.key)) { await prepare(source) }
     }
 
     /// 이보다 큰 표는 메인 스레드 밖에서 읽는다(1MB 표는 수백 ms가 걸린다).
     private static let backgroundParseBytes = 64 * 1024
 
-    private func prepare() async {
+    private func prepare(_ source: ViewerSource) async {
         let table: ParsedTable
-        if let parsed {
-            table = parsed
+        if let parsed, parsed.source == source {
+            table = parsed.table
         } else if text.utf8.count <= Self.backgroundParseBytes {
             table = parseTable(text, tab: tabSeparated, truncated: truncated)
         } else {
-            let source = text, tab = tabSeparated, cut = truncated
-            table = await Task.detached(priority: .userInitiated) { parseTable(source, tab: tab, truncated: cut) }.value
+            let text = self.text, tab = tabSeparated, cut = truncated
+            table = await Task.detached(priority: .userInitiated) { parseTable(text, tab: tab, truncated: cut) }.value
             guard !Task.isCancelled else { return }
         }
-        parsed = table
+        // 다른 내용이면 옛 표의 정렬과 열 너비를 물려받지 않는다.
+        if parsed?.source != source { sort = nil; sortedRows = nil; widths = nil; widthsTheme = nil }
+        parsed = (source, table)
         tall = table.rows.count > 40
         let theme = CE.style
         guard widths == nil || widthsTheme != theme.key, !table.header.isEmpty else { return }

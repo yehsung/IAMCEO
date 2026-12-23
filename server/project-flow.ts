@@ -100,6 +100,12 @@ export function flowOn(store: FlowStore, projectId: string, feature: FlowFeature
   return ready[FEATURE_CAPABILITY[feature]] && savedFlow(store, projectId)[feature];
 }
 
+/** 지침에 넘길 켜진 기능(roles.ts RoleVars.FLOW). 하나도 없으면 빈 객체라 지침이 그대로다. */
+export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints">, boolean>> } {
+  const on = (["interject", "provisional", "programs", "github"] as const).filter(key => flowOn(store, projectId, key, ready));
+  return on.length ? { FLOW: Object.fromEntries(on.map(key => [key, true])) } : {};
+}
+
 /** Project.flow: 듣는 기능이 하나라도 켜진 프로젝트에만. 아직 안 되는 기능은 false 로 싣는다. */
 export function projectFlowField(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): { flow?: ProjectFlow } {
   if (!FEATURES.some(key => ready[FEATURE_CAPABILITY[key]])) return {};

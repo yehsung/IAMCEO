@@ -3,12 +3,15 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
+import { listAgentTools, withFlowArgs, withoutFlowArgs } from "../server/agent-tools.ts";
 import { Bus } from "../server/bus.ts";
 import { loadConfig, updateConfigFile } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
 import { startServer } from "../server/http.ts";
 import type { OrchestratorApi } from "../server/orchestrator-api.ts";
-import { buildQueueSetting, flowOn, FlowRefused, projectFlowField, projectFlows, savedFlow, V040_READY, v040Capabilities } from "../server/project-flow.ts";
+import { buildQueueSetting, flowOn, flowRoles, FlowRefused, projectFlowField, projectFlows, savedFlow, V040_READY, v040Capabilities } from "../server/project-flow.ts";
+import { flowPartsText, renderRole } from "../server/roles.ts";
 import { Store } from "../server/store.ts";
 import { removeTree } from "./preload-tmp.ts";
 
@@ -136,6 +139,55 @@ describe("기능이 되기 전과 뒤", () => {
     expect(v040Capabilities(f.db, ALL)).toEqual(ALL);
     f.db.exec("DROP TABLE server_cards; DROP TABLE member_runs; ALTER TABLE decisions DROP COLUMN provisional_json");
     expect(v040Capabilities(f.db, ALL)).toEqual({ ...ALL, mergeCards: false, programs: false, provisionalDecisions: false });
+  });
+});
+
+describe("도구와 지침의 자리", () => {
+  const flags = (on: Partial<Record<"interject" | "provisional" | "github" | "programs", boolean>> = {}) => ({ interject: false, provisional: false, github: false, programs: false, ...on });
+  const table = { interject: { assign: { shape: { amends: z.boolean().optional().describe("고침") }, describe: "고치는 말이면 amends." } }, provisional: { assign: { shape: { undo: z.string().max(5).optional() } } }, github: {}, programs: {} } as never;
+  const base = { description: "맡긴다.", schema: z.strictObject({ to: z.string() }).superRefine((value, ctx) => { if (value.to === "me") ctx.addIssue({ code: "custom", message: "자기에게는 못 맡긴다" }); }), run: () => 1 };
+
+  test("켜진 기능의 칸만 더하고 원래 검사(엄격함·superRefine)는 남는다. 꺼지면 받은 도구 그대로다", () => {
+    expect(withFlowArgs(base, "assign", flags(), table)).toBe(base);
+    expect(withFlowArgs(base, "other", flags({ interject: true }), table)).toBe(base);
+    const both = withFlowArgs(base, "assign", flags({ interject: true, provisional: true }), table);
+    expect(both.description).toBe("맡긴다. 고치는 말이면 amends.");
+    expect(both.run).toBe(base.run);
+    expect(both.schema.safeParse({ to: "a", amends: true, undo: "지움" }).data as unknown).toEqual({ to: "a", amends: true, undo: "지움" });
+    for (const bad of [{ to: "me" }, { to: "a", undo: "너무 긴 글" }, { to: "a", other: 1 }]) expect(both.schema.safeParse(bad).success).toBe(false);
+    expect(withFlowArgs(base, "assign", flags({ provisional: true }), table).schema.safeParse({ to: "a", amends: true }).success).toBe(false);
+  });
+
+  test("깃발을 끈 뒤 옛 모양으로 오면 그 칸만 뗀다", () => {
+    const args = { to: "a", amends: true, undo: "x", other: 1 };
+    expect(withoutFlowArgs("assign", flags({ provisional: true }), args, table)).toEqual({ to: "a", undo: "x", other: 1 });
+    expect(withoutFlowArgs("assign", flags({ interject: true, provisional: true }), args, table)).toBe(args);
+    expect(withoutFlowArgs("other", flags(), args, table)).toBe(args);
+  });
+
+  test("이번 묶음에서는 설정을 켜도 도구와 지침이 글자까지 그대로다", async () => {
+    const f = fixture(), id = f.project.id;
+    f.store.setSecretaryMode(id, { enabled: true });
+    f.worktrees(true);
+    const members = (["conductor", "worker", "secretary"] as const).map(kind => f.store.createMember({ projectId: id, handle: kind, name: kind, kind }));
+    const tools = () => JSON.stringify(members.map(member => listAgentTools(member, { store: f.store })));
+    const before = tools();
+    await projectFlows(f.store).set(id, { provisional: true, programs: false, interject: false });
+    expect(tools()).toBe(before);
+    await projectFlows(f.store).set(id, { programs: true, interject: true });
+    expect(tools()).toBe(before);
+    expect(flowRoles(f.store, id)).toEqual({});
+    expect(flowRoles(f.store, id, ALL)).toEqual({ FLOW: { interject: true, provisional: true, programs: true } });
+    const vars = { PROJECT: "예시", NAME: "이름", ROLE: "", CONDUCTOR: "총괄" };
+    for (const kind of ["conductor", "pm", "worker", "secretary", "root"] as const) expect(renderRole(kind, { ...vars, FLOW: { interject: true, provisional: true, programs: true, github: true } })).toBe(renderRole(kind, vars));
+  });
+
+  test("조각은 켜진 기능 것만, 받는 역할에게만, 비어 있지 않을 때만 붙는다", () => {
+    const parts = { interject: { text: "끼움\n", kinds: ["pm"] }, provisional: { text: "\n", kinds: ["pm", "worker"] }, programs: { text: "실행", kinds: ["worker"] }, github: { text: "올림", kinds: ["pm"] } } as const;
+    expect(flowPartsText("pm", { interject: true, provisional: true, programs: true, github: true }, parts)).toBe("끼움\n\n올림");
+    expect(flowPartsText("pm", { github: false }, parts)).toBe("");
+    expect(flowPartsText("secretary", { interject: true, programs: true }, parts)).toBe("");
+    expect(flowPartsText("worker", undefined, parts)).toBe("");
   });
 });
 

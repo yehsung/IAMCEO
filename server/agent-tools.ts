@@ -3,12 +3,13 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest } from "../shared/types.ts";
+import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, type GITHUB_TOOLS, type PROGRAM_TOOLS, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest } from "../shared/types.ts";
 import { FilePublication, importPath, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, type PreparedImport, type SavedFile } from "./files.ts";
 import { createStorageReferences } from "./storage-maintenance.ts";
 import { toStorageError } from "./storage-errors.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
+import { flowOn, type FlowFeature } from "./project-flow.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
 import type { AssignResult, Orchestrator, UrgentWaitReason } from "./orchestrator.ts";
@@ -36,6 +37,8 @@ import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./
 export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요";
 
 type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS)[number];
+/** 0.4.0 에 새로 생기는 도구. FLOW_TOOLS 에 구현이 있고 깃발이 켜졌을 때만 준다. */
+type FlowToolName = (typeof GITHUB_TOOLS | typeof PROGRAM_TOOLS)[number];
 type ToolHost = Orchestrator & Partial<AgentWorkflowService> & Pick<OrchestratorApi, "manualInbox" | "acknowledgeManualInbox">;
 
 const WAIT_DEFAULT_SEC = 50;
@@ -183,14 +186,21 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - wtAdd: 작업본을 켠 프로젝트의 총괄·PM(켜짐 기준) — team_add 에 workspace 인자와 작업본 설명.
  * - wtMerge: 작업본을 쓰는 중인 프로젝트(켜짐 또는 살아 있는 작업본 기록)의 총괄·PM(쓰는 중 기준) — team_merge 를 더 받는다.
  * - checks(0.3.5): 비서 모드이고 자동 검사(items)가 off 가 아닌 프로젝트의 팀장·PM — 항목에 답하는 칸과 request_items.
+ * - interject·provisional·github·programs(0.4.0): 프로젝트가 고른 새 기능(project-flow.ts flowOn). 기능이 아직 안 되면 늘 거짓이다. 더하는 칸과 도구는 FLOW_ARGS·FLOW_TOOLS.
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
+interface ToolFlags extends Record<FlowFlag, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
+type FlowFlag = Exclude<FlowFeature, "checkpoints">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
-  const lead = member.kind === "conductor", pm = pmOf(host, member);
+  const lead = member.kind === "conductor", worker = member.kind === "worker", pm = pmOf(host, member);
+  const flow = (feature: FlowFlag, who: boolean) => who && typeof store?.secretaryModeOn === "function" && typeof store.worktreeModeOn === "function" && flowOn(store as Store, member.projectId, feature);
   return {
     pm,
+    interject: flow("interject", lead),
+    provisional: flow("provisional", lead || worker || member.kind === "secretary"),
+    github: flow("github", lead),
+    programs: flow("programs", worker),
     checks: (pm || member.kind === "worker") && typeof store?.secretaryModeOn === "function" && store.secretaryModeOn(member.projectId) && checkModes(store as Store, member.projectId).items !== "off",
     wtAdd: lead && typeof store?.worktreeModeOn === "function" && store.worktreeModeOn(member.projectId),
     wtMerge: lead && typeof store?.worktreeInUse === "function" && store.worktreeInUse(member.projectId),
@@ -1264,17 +1274,43 @@ function lenientCheckArgs(store: Store, member: Member, name: ToolName, schema: 
   return schema.safeParse(kept).success ? kept : withoutCheckArgs(member, name, args);
 }
 
+// ---- 0.4.0 새 기능이 더하는 칸과 도구 ----
+// 기능 갈래는 아래 두 표의 자기 칸만 채운다. 깃발이 꺼진 프로젝트의 도구 목록·스키마·설명은 0.3.5 와 글자까지 같아야 한다.
+// - 있는 도구에 칸을 더하기: FLOW_ARGS.<깃발>.<도구> = { shape: { 칸: 스키마 }, describe: "설명 끝에 붙일 글" }. 칸은 모두 optional 이다. 그 칸을 쓰는 일은 그 도구의 run 이 한다.
+//   깃발을 끈 뒤 옛 모양을 든 세션이 그 칸을 보내면 여기 적힌 칸만 떼고 받는다. 떼면 뜻이 달라지는 칸이면(예: decision_answer 의 hold) 떼고 남은 것이 스스로 거절되는지 본다.
+// - 새 도구: FLOW_TOOLS.github(깃발 github, 총괄·PM)·FLOW_TOOLS.run(깃발 programs, 팀장). 구현을 넣기 전에는 깃발이 켜져도 목록에 없다.
+export interface FlowArgs { shape: z.ZodRawShape; describe?: string }
+type FlowArgsTable = Readonly<Record<FlowFlag, Partial<Record<ToolName, FlowArgs>>>>;
+const FLOW_ARGS: FlowArgsTable = { interject: {}, provisional: {}, github: {}, programs: {} };
+const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {};
+
+/** 켜진 깃발이 더하는 칸을 붙인 판. 더할 것이 없으면 받은 도구 그대로다. */
+export function withFlowArgs<T extends { description: string; schema: z.ZodType }>(base: T, name: string, flags: Readonly<Record<FlowFlag, boolean>>, table: FlowArgsTable = FLOW_ARGS): T {
+  const extra = (Object.keys(table) as FlowFlag[]).flatMap((flag) => (flags[flag] && table[flag][name as ToolName]) || []);
+  if (!extra.length) return base;
+  return { ...base, description: [base.description, ...extra.flatMap((e) => e.describe ?? [])].join(" "),
+    schema: extra.reduce((schema, e) => schema.safeExtend(e.shape), base.schema as z.ZodObject) };
+}
+/** 꺼진 깃발의 칸을 뗀다. */
+export function withoutFlowArgs(name: string, flags: Readonly<Record<FlowFlag, boolean>>, args: Record<string, unknown>, table: FlowArgsTable = FLOW_ARGS): Record<string, unknown> {
+  const off = (Object.keys(table) as FlowFlag[]).flatMap((flag) => flags[flag] ? [] : Object.keys(table[flag][name as ToolName]?.shape ?? {}));
+  return off.some((key) => key in args) ? Object.fromEntries(Object.entries(args).filter(([key]) => !off.includes(key))) : args;
+}
+
 /**
  * 이 직원이 쓸 수 있는 도구. 0.3.0(S8): 비서는 SECRETARY_TOOLS 만(WORKER_TOOLS 를 받지 않는다), 비서 모드의 PM(pm)은 CONDUCTOR_TOOLS 에서 rule 을 빼고
  * owner_notify 를(자동 검사가 off 가 아니면 request_items 도) 더한다. 그 밖(모드를 끈 프로젝트의 총괄 등)은 지금 그대로다. 권한 경계는 handleAgentTool 이 이 목록으로 지킨다.
  */
-function namesFor(member: Member, flags: ToolFlags): readonly ToolName[] {
+function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowToolName)[] {
   if (member.kind === "secretary") return SECRETARY_TOOLS;
   return [
     ...WORKER_TOOLS,
     ...(member.kind === "conductor" ? (flags.pm ? [...CONDUCTOR_TOOLS.filter((name) => name !== "rule"), ...PM_TOOLS.filter((name) => name !== "request_items" || flags.checks)] : CONDUCTOR_TOOLS) : []),
     // 0.3.0(W16): 작업본을 쓰는 중인 프로젝트의 총괄·PM 만(끈 뒤에도 살아 있는 기록이 남은 동안).
     ...(member.kind === "conductor" && flags.wtMerge ? WORKTREE_LEAD_TOOLS : []),
+    // 0.4.0: 켠 프로젝트의 총괄·PM 은 github, 팀장은 run.
+    ...(flags.github && FLOW_TOOLS.github ? ["github" as const] : []),
+    ...(flags.programs && FLOW_TOOLS.run ? ["run" as const] : []),
     ...(member.kind === "root" ? ROOT_TOOLS : []),
     ...(member.origin === "manual" ? MANUAL_TOOLS : []),
   ];
@@ -1283,8 +1319,12 @@ function namesFor(member: Member, flags: ToolFlags): readonly ToolName[] {
 /**
  * 이름이 같은 도구의 판. 비서는 SECRETARY_VARIANTS. 그 밖은 이름마다 깃발로 고른다: 작업본을 켠 프로젝트의 team_add 는 workspace 판(PM 이어도 같은 판이고
  * PM 응답은 처리 안에서 가른다), PM 은 PM_VARIANTS 에 있으면 그것, 아니면 TOOLS. 0.3.5: 자동 검사 깃발이면 WORKER_CHECK_VARIANTS·PM_CHECK_VARIANTS 가 먼저다.
+ * 0.4.0: 그렇게 고른 판에 켜진 기능의 칸(FLOW_ARGS)을 더한다. 조합마다 판을 따로 두지 않는다.
  */
-function toolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
+function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName): Tool {
+  return name === "github" || name === "run" ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);
+}
+function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   if (member.kind === "secretary") return SECRETARY_VARIANTS[name] ?? TOOLS[name];
   if (name === "team_add" && flags.wtAdd) return flags.pm ? (flags.checks ? TEAM_ADD_WORKSPACE_PM_CHECKS : TEAM_ADD_WORKSPACE_PM) : TEAM_ADD_WORKSPACE;
   const checked = flags.checks ? (flags.pm ? PM_CHECK_VARIANTS : WORKER_CHECK_VARIANTS)[name] : undefined;
@@ -1306,6 +1346,7 @@ export async function handleAgentTool(orch: Orchestrator, member: Member, name: 
   const flags = flagsOf(orch, member);
   if (!(namesFor(member, flags) as readonly string[]).includes(name)) return { text: `쓸 수 없는 도구입니다: ${name}`, isError: true };
   const tool = toolFor(member, flags, name as ToolName);
+  args = withoutFlowArgs(name, flags, args);
   const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? lenientCheckArgs(orch.store, member, name as ToolName, tool.schema as z.ZodType, args) : withoutCheckArgs(member, name as ToolName, args));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "인자"}: ${i.message}`).join("; ");

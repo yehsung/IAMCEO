@@ -152,6 +152,35 @@ describe("알림과 적용 잇기", () => {
   });
 });
 
+describe("iPhone 알림 깨우기(새로 적은 사건에만)", () => {
+  test("처음 본 판이면 한 번 깨우고, 같은 판을 다시 알리면 깨우지 않는다. 다른 판과 다른 CLI 는 저마다 한 번", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-cli-update-wake-")));
+    const store = new Store(openDb(join(home, "db.sqlite")), new Bus());
+    cleanups.push(() => store.db.close());
+    const push = new PushStore(store.db, { providers: () => [] });
+    push.recordEvent({ sourceKey: "other:1", kind: "test", projectId: null, memberId: null, target: { screen: "home" }, occurredAt: push.timestamp() });
+    let wakes = 0;
+    const ctx = { store, push: { store: push, wake: () => { wakes++; } }, orch: {} } as unknown as ServerContext;
+    const seen: number[] = [];
+    for (const info of [CODEX, CODEX, { ...CODEX, latest: "0.173.0" }, CODEX, { ...CLAUDE, available: true, latest: "2.1.332" }, { ...CODEX, latest: "0.173.0" }]) {
+      announceCliUpdate(ctx, info);
+      seen.push(wakes);
+    }
+    expect(seen).toEqual([1, 1, 2, 2, 3, 3]);
+    expect(push.listEvents().map(event => event.sourceKey)).toEqual(["other:1", "cli-update:codex:0.172.0", "cli-update:codex:0.173.0", "cli-update:claude:2.1.332"]);
+  });
+  test("사건을 적지 못하면 깨우지 않고, 부른 쪽에 오류를 던지지 않는다", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-cli-update-wake-fail-")));
+    const store = new Store(openDb(join(home, "db.sqlite")), new Bus());
+    cleanups.push(() => store.db.close());
+    const push = new PushStore(store.db, { providers: () => [] });
+    push.recordEvent = () => { throw new Error("disk full"); };
+    let wakes = 0;
+    announceCliUpdate({ store, push: { store: push, wake: () => { wakes++; } }, orch: {} } as unknown as ServerContext, CODEX);
+    expect(wakes).toBe(0);
+  });
+});
+
 describe("AI 도구 새 판 알림 칸(설정 › 알림, 서버 설정, 기본 켬)", () => {
   test("설정에 늘 실리고(앱이 이 서버가 안다고 안다) 기본은 켬. PUT 으로 끄고 켠다. 형이 틀리면 400", async () => {
     const { call } = await boot();

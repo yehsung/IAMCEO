@@ -138,10 +138,11 @@ export function announceCliUpdate(ctx: Pick<ServerContext, "store" | "push" | "o
   } catch (error) { console.warn("[cli-update] Mac 알림을 띄우지 못했습니다:", (error as Error).message); }
   if (!ctx.push) return;
   try {
-    const before = ctx.push.store.listEvents().length;
-    ctx.push.store.recordEvent({ sourceKey: `cli-update:${info.cli}:${info.latest}`, kind: "cli_update", projectId: null, memberId: null,
+    // 같은 판의 사건이 이미 있으면 recordEvent 는 새로 적지 않는다. 그때는 깨우지 않는다.
+    const sourceKey = `cli-update:${info.cli}:${info.latest}`, known = ctx.push.store.eventBySource(sourceKey) !== null;
+    ctx.push.store.recordEvent({ sourceKey, kind: "cli_update", projectId: null, memberId: null,
       target: { screen: "home", cli: info.cli, version: info.latest }, occurredAt: ctx.push.store.timestamp() });
-    if (ctx.push.store.listEvents().length !== before) void Promise.resolve(ctx.push.wake?.()).catch(() => undefined);
+    if (!known) void Promise.resolve(ctx.push.wake?.()).catch(() => undefined);
   } catch (error) { console.warn("[cli-update] iPhone 알림을 남기지 못했습니다:", (error as Error).message); }
 }
 

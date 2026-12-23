@@ -1428,17 +1428,12 @@ struct ComposerChipThumb: View {
         if let cached = composerThumbCache[file.id] { image = cached; return }
         guard file.size <= 20 * 1024 * 1024, let api = store.api,
               let data = try? await api.attachmentData(file),
-              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 60,
-        ]
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return }
+              let cgImage = await PreviewImages.decodeOffMain(data, maxPixel: 60) else { return }
         let thumb = Image(decorative: cgImage, scale: 1)
         if composerThumbCache.count > 100 { composerThumbCache.removeAll() }
         composerThumbCache[file.id] = thumb
-        image = thumb
+        // 줄이는 동안 다른 첨부로 바뀌었으면 그 첨부의 그림을 덮지 않는다.
+        if !Task.isCancelled { image = thumb }
     }
 }
 

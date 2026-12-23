@@ -12,6 +12,7 @@ extension AppStore {
     /// Scene owners register their local Router; the AppStore and mailbox remain app-scoped.
     func registerRouter(_ router: Router) {
         routers.removeAll { $0.value == nil }
+        NotificationInbox.shared.showsBanner = { [weak self] in self?.showsForegroundBanner($0) ?? false }
         if !routers.contains(where: { $0.value === router }) {
             routers.append(WeakRouter(router))
             router.destinationChanged = { [weak self] destination in self?.saveNavigation(destination: destination) }
@@ -20,6 +21,14 @@ extension AppStore {
                 if let saved = saved.flatMap(Destination.init(rawValue:)) { router.restoreDestination(saved) }
             }
         }
+    }
+
+    /// 0.3.4: 앱을 켜 둔 동안 온 비서의 글 알림을 배너로 보일지. 그 비서 대화를 보고 있으면 화면에 글이 바로 뜨므로 보이지 않는다.
+    /// 비서 모드 프로젝트에서 대화로 가는 알림은 비서의 글뿐이다(팀 소식은 서버가 알리지 않는다). 그 밖의 알림은 예전처럼 조용히 새로 고치기만 한다.
+    func showsForegroundBanner(_ link: NotificationLink) -> Bool {
+        guard link.serverID == serverID, case .chat(let project, _, _, _) = link.target else { return false }
+        guard link.kind == "secretary_reply" || projects.first(where: { $0.id == project })?.secretaryMode == true else { return false }
+        return !(foreground && project == selectedProjectID && !isArchive && historyVisible && isSecretaryThread(historyTarget))
     }
 
     func clearHostNavigation() {
@@ -75,6 +84,7 @@ extension AppStore {
             }
             pushRetryAttempt = 0
             pushRetryTask?.cancel(); pushRetryTask = nil
+            syncGlance()
             await pushNotifications?.foreground()
         } catch {
             guard epoch == generation, phase == foregroundGeneration else { return }
@@ -104,6 +114,12 @@ extension AppStore {
         }
     }
 
+    /// 0.3.4: 알림을 확인하는 동안 먼저 보일 화면을 고른다(비서 모드 프로젝트의 결재면 결재함을 잠깐 비추지 않는다).
+    private func opensDecisionInChat(_ target: PushTarget) -> Bool {
+        guard case .inbox(let project, _) = target else { return false }
+        return project == selectedProjectID ? chatFirst : projects.first { $0.id == project }?.secretaryMode == true
+    }
+
     /// Called by an active scene when the app mailbox changes or its connection becomes ready.
     /// Taking the link before the first await is the multi-window consumption token.
     func processNotifications(router: Router, inbox: NotificationInbox? = nil) async {
@@ -128,7 +144,7 @@ extension AppStore {
             return
         }
         guard link.serverID == serverID else { pendingNotification = nil; return }
-        let opening = router.beginOpeningNotification(link.target)
+        let opening = router.beginOpeningNotification(link.target, decisionInChat: opensDecisionInChat(link.target))
         defer { router.finishOpeningNotification(opening) }
         let epoch = generation, projectEpoch = projectGeneration, phase = foregroundGeneration
         let navigation = router.navigationRevision, reset = router.projectResetRevision
@@ -173,6 +189,13 @@ extension AppStore {
             case .inbox(let project, let id):
                 guard let decision = context.decision, decision.id == id, decision.projectId == project else { throw SubmissionError.mismatchedResult }
                 if decision.status != "open" { route.notice = String(localized: "이미 처리된 결재입니다.") }
+                // 0.3.4 비서 모드: 결재함으로 옮기지 않고 비서 대화에서 연다. 답하는 길이 다른 결재(사용 한도·도구 승인)는 결재함 그대로다.
+                if let snapshot, snapshot.project.secretaryMode != nil, decision.kind == nil {
+                    route.chatMessageID = Self.decisionMessage(id, in: snapshot.messages, members: snapshot.members)?.id
+                    route.decision = decision.status == "open" ? decision : nil
+                    // 이미 답했고 전한 글도 없으면 대화에서 보일 것이 없다: 결재함의 기록으로.
+                    route.decisionInChat = route.chatMessageID != nil || route.decision != nil
+                }
             case .team(let project, let id):
                 guard snapshot?.members.contains(where: { $0.id == id && $0.projectId == project }) == true else {
                     throw APIError(status: 404, message: String(localized: "팀원을 찾을 수 없습니다."))

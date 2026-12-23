@@ -361,6 +361,10 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
         try await send("/api/projects/\(Self.segment(projectID))/secretary", method: "PUT",
                        body: SecretaryModeRequest(enabled: enabled, cli: cli), timeout: 160)
     }
+    /// 0.3.4: 비서의 모습만 바꾼다(비서 세션은 건드리지 않는다).
+    func setSecretaryCharacter(projectID: String, character: String) async throws -> SecretaryModeResult {
+        try await send("/api/projects/\(Self.segment(projectID))/secretary/character", method: "PUT", body: ["character": character])
+    }
     // B 묶음(설치 수명): 보관한 프로젝트 지우기와 프로젝트 내보내기. 옛 서버는 지우기에 405, 내보내기에 404 를 준다.
     func deleteProject(id: String) async throws -> ProjectDeleteResult {
         try await request("/api/projects/\(Self.segment(id))", method: "DELETE")

@@ -230,8 +230,11 @@ struct PushSettingsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(isMac ? "iPhone 알림" : "서버 컴퓨터").font(SetupFont.row).foregroundStyle(CE.ink)
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        // 깔끔: 점은 살펴볼 일이 있을 때만.
+                        if !CE.borderless || ![.success, .neutral].contains(line.tone) {
                         StatusDot(tone: line.tone, size: 7)
                             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                        }
                         Text(line.text).font(SetupFont.hint)
                             .foregroundStyle(line.tone == .attention ? CE.attention : CE.ink2)
                             .lineSpacing(SetupFont.hintLeading)
@@ -322,10 +325,11 @@ struct PushSettingsView: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        // 깔끔: 카드 안에 또 상자를 만들지 않는다.
+        .padding(.horizontal, CE.borderless ? 0 : 14).padding(.vertical, CE.borderless ? 4 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CE.wash.opacity(0.035), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.line) }
+        .background(CE.setupRim(CE.wash.opacity(0.035)), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
     }
 
     /// Every provider in one line, for the status tooltip (the rows themselves show only when something is wrong).
@@ -360,7 +364,8 @@ struct PushSettingsView: View {
         let on = pendingChoice ?? PhonePushSwitch.isOn(state, device: mine)
         let line = phoneLine(phone, mine: mine, on: on)
         let blocked = !connected || pendingChoice != nil || [.requestingPermission, .registering].contains(state)
-        return SettingsGroup(String(localized: "이 iPhone"), footnote: Self.coverage) {
+        // 깔끔: 첫 줄이 '이 iPhone에서 알림 받기'라 절 제목으로 되풀이하지 않는다.
+        return SettingsGroup(CE.borderless ? nil : String(localized: "이 iPhone"), footnote: Self.coverage) {
             SettingsRow(String(localized: "이 iPhone에서 알림 받기"), hint: line.text, hintTone: line.attention ? CE.attention : CE.ink2) {
                 Toggle("이 iPhone에서 알림 받기", isOn: Binding(get: { on }, set: { turn($0, phone) }))
                     .labelsHidden()
@@ -596,7 +601,7 @@ private struct PushDeviceRow: View {
                 .accessibilityHidden(true)
             HStack(spacing: 18) { preferenceToggles }
                 .toggleStyle(.checkbox)
-                .tint(CE.violet)
+                .tint(CE.switchOn)
                 .font(CEFont.secondary)
                 .foregroundStyle(CE.ink2)
         }

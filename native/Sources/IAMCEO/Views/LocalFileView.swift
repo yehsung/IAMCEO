@@ -152,8 +152,8 @@ private struct LocalCodeBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CE.bgDeep.opacity(0.5), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.line) }
+        .background(CE.setupWell(), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
         .task(id: text.utf8.count) {
             guard prepared == nil else { return }
             let source = text, focus = line
@@ -312,7 +312,10 @@ struct LocalFileView: View {
                             ForEach(Array(row.prefix(50).enumerated()), id: \.offset) { _, cell in
                                 Text(cell).font(CEFont.meta).textSelection(.enabled)
                                     .frame(width: 180, alignment: .leading).padding(8)
-                                    .overlay { Rectangle().stroke(CE.line) }
+                                    .overlay(alignment: .bottom) {
+                                        // 깔끔: 칸마다 네모 대신 줄 아래 가는 선 하나.
+                                        if CE.borderless { Rectangle().fill(CE.line).frame(height: 1) } else { Rectangle().stroke(CE.line) }
+                                    }
                             }
                         }
                     }
@@ -335,8 +338,8 @@ struct LocalFileView: View {
             image.resizable().scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: 520)
                 .padding(10)
-                .background(CE.bgDeep.opacity(0.5), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.line) }
+                .background(CE.setupWell(), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
         } else {
             CompactEmpty(icon: preview.imageData == nil ? "doc" : "photo",
                          title: preview.imageData == nil ? String(localized: "여기서는 미리 볼 수 없는 형식입니다") : String(localized: "이미지를 표시할 수 없습니다"),

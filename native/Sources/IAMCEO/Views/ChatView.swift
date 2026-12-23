@@ -52,16 +52,24 @@ struct ChatView: View {
                 }
             }
         } else {
-            VStack(spacing: 0) {
-                ChatRecipientChips()
-                ChatCompactNotes()
-                ChatThread()
+            let scope = ChatScope(store: store, router: router)
+            // 0.3.4: iPhone 비서 칸은 칩 줄 없이(피클처럼 위쪽 제목 한 줄만).
+            let bare = !isMac && scope.mode != nil && scope.isProjectThread && !store.isArchive
+            // 두 갈래는 서로 다른 화면이다. 한 화면 안에서 칩 줄만 넣었다 빼면 대화 목록의 배치가 끝없이 돌아 앱이 굳는다
+            // (iPhone 시험 testSecretaryModeDrawsTheOwnerThreadAndTeamNewsApart, 12-23).
+            Group {
+                if bare {
+                    VStack(spacing: 0) { ChatCompactNotes(); ChatThread() }
+                } else {
+                    VStack(spacing: 0) { ChatRecipientChips(); ChatCompactNotes(); ChatThread() }
+                }
             }
             #if os(iOS)
             .ceBar(.bottom) { ChatInlineComposer() }
             // The recipient's detail link lives in the nav bar (AppShell leaves the trailing slot empty on Chat).
             .toolbar {
-                if !store.isArchive, let member = ChatScope(store: store, router: router).currentMember {
+                // 0.3.4: 비서 칸(bare)의 머리(메뉴·아잉이·결재)는 AppShell.secretaryHeader 가 그린다.
+                if !bare, !store.isArchive, let member = scope.currentMember {
                     ToolbarItem(placement: .topBarTrailing) {
                         let title = member.kind == "worker" ? String(localized: "\(member.name) 팀원 보기") : String(localized: "\(chatLeadLabel(member)) 보기")
                         Button { router.openMember(member.id) } label: { Image(systemName: "person.crop.circle") }
@@ -98,16 +106,20 @@ struct ChatMessageRow: View {
     var showsDecisionCard = true
     /// 0.3.1: 글로 가기 강조. 비서 말풍선은 말풍선 모양에 그리고(ChatSecretaryRow), 다른 행은 행 테두리(rowView)다.
     var highlighted = false
+    /// 0.3.4: 앞 말풍선과 한 묶음(iPhone 의 맞닿는 모서리).
+    var joinsAbove = false
+    /// 0.3.4: 내 글 가운데 가장 최근 글. iPhone 비서 칸은 이 글(과 문제가 있는 글)에만 전달 상태를 단다.
+    var latestMine = true
     var body: some View {
         if message.mine {
             if requestCards.isEmpty {
                 ChatMineRow(message: message, isLatestProblem: isLatestProblem, showsTarget: showsTarget, hidesWaits: hidesWaits,
-                            secretaryThread: secretaryThread)
+                            secretaryThread: secretaryThread, latestMine: latestMine, highlighted: highlighted)
             } else {
                 // 비서가 따로 답하지 않은 요청: 요청을 만든 대표 글 아래에 붙인다.
                 VStack(alignment: .leading, spacing: 6) {
                     ChatMineRow(message: message, isLatestProblem: isLatestProblem, showsTarget: showsTarget, hidesWaits: hidesWaits,
-                                secretaryThread: secretaryThread)
+                                secretaryThread: secretaryThread, latestMine: latestMine, highlighted: highlighted)
                     ForEach(requestCards) { RequestProgressCard(request: $0) }
                 }
             }
@@ -123,7 +135,7 @@ struct ChatMessageRow: View {
                 }
             }
         } else if bubble {
-            ChatSecretaryRow(message: message, groupEnd: groupEnd, requestCards: requestCards, showsDecisionCard: showsDecisionCard,
+            ChatSecretaryRow(message: message, groupEnd: groupEnd, joinsAbove: joinsAbove, requestCards: requestCards, showsDecisionCard: showsDecisionCard,
                              highlighted: highlighted)
         } else {
             ChatReportRow(message: message)
@@ -141,6 +153,10 @@ struct ChatMineRow: View {
     var hidesWaits = false
     /// 0.3.1(A2): 비서 칸. 받음(delivered) 뒤의 단어가 전달됨 → 읽는 중 → 답함이 된다(다른 칸은 '받음' 그대로).
     var secretaryThread = false
+    /// 0.3.4: 내 글 가운데 가장 최근 글(iPhone 비서 칸의 발바닥은 이 글에만).
+    var latestMine = true
+    /// 글로 가기 강조. 메신저 모양이면 말풍선에 그린다(그 밖은 행 테두리).
+    var highlighted = false
     @State private var explaining = false
     @State private var resending = false
     @State private var resendError: String?
@@ -182,14 +198,27 @@ struct ChatMineRow: View {
         return nil
     }
 
+    /// 0.3.4: iPhone 비서 칸의 메신저 모양(테두리·그림자 없는 말풍선, 발바닥은 필요한 글에만).
+    private var messenger: Bool { secretaryThread && ChatBubbleMetrics.messenger }
+    /// 메신저 모양에서 발바닥을 달 글: 아직 답이 없는 가장 최근 글, 그리고 못 보냈거나 기다리는 까닭·멈춘 까닭이 있는 글.
+    static func showsFooter(delivery: String?, step: SecretaryReceipt.Step?, latest: Bool, waits: Bool, noted: Bool) -> Bool {
+        if waits || noted || !["sent", "delivered"].contains(delivery ?? "") { return true }
+        return latest && step != .replied
+    }
+    private var footed: Bool {
+        // 답 줄이 이 글을 맡고 있으면('아잉이에게 보내는 중'·'읽는 중') 같은 말을 말풍선 아래에 또 달지 않는다.
+        if messenger, hidesWaits, replyNote == nil, !["failed", "held"].contains(message.delivery ?? "") { return false }
+        return !messenger || Self.showsFooter(delivery: message.delivery, step: receipt?.step, latest: latestMine, waits: !waits.isEmpty, noted: replyNote != nil)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             // 작업대 (flat): my message is a full-width block at the leading edge like the report lines, not a bubble on
             // the right.
-            if CE.style.bubble != .flat { Spacer(minLength: isMac ? 96 : 40) }
+            if CE.style.bubble != .flat { Spacer(minLength: isMac ? 96 : messenger ? ChatBubbleMetrics.phoneMineInset : 40) }
             VStack(alignment: .trailing, spacing: 4) {
                 bubble
-                footer
+                if footed { footer }
                 if let resendError {
                     Text(resendError)
                         .font(CEFont.secondary).foregroundStyle(CE.danger)
@@ -208,13 +237,13 @@ struct ChatMineRow: View {
 
     /// Web .th-mine: gap 8, padding 10 15 11.
     private var bubble: some View {
-        let shape = ChatBubbleShape.shape
+        let shape = messenger ? ChatBubbleShape.messenger : ChatBubbleShape.shape
         return VStack(alignment: .leading, spacing: 8) {
             if let targetName {
                 Text("\(targetName)에게").font(ChatFont.bubbleTo).foregroundStyle(ChatPalette.bubbleTo).lineLimit(1)
             }
             if !message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ChatBodyText(text: message.body)
+                ChatBodyText(text: message.body, messenger: messenger)
             }
             if !message.attachments.isEmpty {
                 ChatAttachments(items: message.attachments, onBubble: true)
@@ -222,12 +251,14 @@ struct ChatMineRow: View {
         }
         .foregroundStyle(CE.palette.onOwnerBubble)
         .tint(ChatPalette.bubbleLink)
-        .padding(.horizontal, CESpace.scaled(15)).padding(.top, CESpace.scaled(10)).padding(.bottom, CESpace.scaled(11))
+        .padding(.horizontal, CESpace.scaled(messenger ? ChatBubbleMetrics.paddingHorizontal : 15))
+        .padding(.top, CESpace.scaled(messenger ? ChatBubbleMetrics.paddingTop : 10)).padding(.bottom, CESpace.scaled(messenger ? ChatBubbleMetrics.paddingBottom : 11))
         .frame(maxWidth: CE.style.bubble == .flat ? .infinity : nil, alignment: .leading)
-        .background(ChatPalette.bubble, in: shape)
-        .overlay { ChatOwnerBubbleEdge(shape: shape) }
-        .background { if CE.style.elevation == .shadow { shape.fill(ChatPalette.bubble).shadow(color: CE.shadow.opacity(CE.style.dark ? 0.4 : 0.14), radius: 8, y: 3) } }
+        .background(messenger ? store.secretaryCharacter?.bubble ?? ChatPalette.bubble : ChatPalette.bubble, in: shape)
+        .overlay { if !messenger || (CE.style.bubble == .outline && !highlighted) { ChatOwnerBubbleEdge(shape: shape) } else if highlighted { shape.strokeBorder(CE.accent, lineWidth: 2).allowsHitTesting(false) } }
+        .background { if !messenger, CE.style.elevation == .shadow { shape.fill(ChatPalette.bubble).shadow(color: CE.shadow.opacity(CE.style.dark ? 0.4 : 0.14), radius: 8, y: 3) } }
         .chatMessageMenu(message)
+        .messengerMenu(message, text: message.body, shape: shape, active: messenger)
     }
 
     /// Web .th-foot: 12.5 / 1.4 in ink-2, column gap 8, 4 in from the bubble's edge; the time's tooltip is the full date.
@@ -551,7 +582,17 @@ struct ChatReportRow: View {
 /// the next row sits 12 below. 12 semibold: bold 11.5 Hangul looks blotchy.
 struct ChatDaySeparator: View {
     let label: String
+    /// 0.3.4: iPhone 비서 칸은 줄 없이 가운데 글자만(피클·메시지 앱처럼).
+    var plain = false
     var body: some View {
+        if plain {
+            Text(label).font(CEFont.tech(.caption2)).foregroundStyle(CE.ink3)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 2)
+                .accessibilityAddTraits(.isHeader)
+        } else { ruled }
+    }
+    private var ruled: some View {
         HStack(spacing: 10) {
             Rectangle().fill(CE.line).frame(height: 1)
             Text(label).font(CEFont.caption.weight(.semibold)).foregroundStyle(CE.ink3).fixedSize()
@@ -583,7 +624,8 @@ private struct ChatReplyIndicators: View {
         TimelineView(.periodic(from: Self.epoch, by: secretaryThread ? 1 : 30)) { timeline in
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(ChatReplyBoard.statuses(messages, names: names, now: timeline.date, secretary: secretaryThread)) { status in
-                    ChatReplyLine(status: status)
+                    ChatReplyLine(status: status, secretaryThread: secretaryThread)
+                        .modifier(ChatArrivalEffect(arriving: true, mine: false, done: {}))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -594,6 +636,7 @@ private struct ChatReplyIndicators: View {
 private struct ChatReplyLine: View {
     @Environment(AppStore.self) private var store
     let status: ChatReplyStatus
+    var secretaryThread = false
     /// 0.3.1(A2): 지금 보이는 문구의 갈래. 일반 문구(읽는 중·생각하는 중)로 바뀔 때는 1초 동안 앞 문구(`previous`)를 그대로 둔다.
     @State private var shownPhase: String?
     @State private var previous: ChatReplyStatus?
@@ -603,9 +646,46 @@ private struct ChatReplyLine: View {
         guard status.holdsPrevious, let previous, let shownPhase, shownPhase != status.phase else { return status }
         return previous
     }
+    /// 메신저 모양에서 점 옆에 글까지 보일 줄: 구체적으로 하는 일, 오래 걸림, 막힘. '읽는 중'·'생각하는 중'·'보내는 중'은 점만 움직인다.
+    static func showsLabel(_ line: ChatReplyStatus) -> Bool {
+        if line.canStop || ![.neutral, .live].contains(line.tone) { return true }
+        return line.phase.hasPrefix("working:") && !line.holdsPrevious
+    }
+
     var body: some View {
+        if secretaryThread, ChatBubbleMetrics.messenger { messengerBody } else { deskBody }
+    }
+
+    /// 0.3.4 iPhone: 답이 올 자리에 답과 같은 모양의 말풍선으로 기다린다.
+    private var messengerBody: some View {
         let line = display
-        HStack(alignment: .center, spacing: 10) {
+        let calm = [.neutral, .live].contains(line.tone)
+        return HStack(spacing: 8) {
+            HStack(spacing: 9) {
+                if calm { ChatTypingDots() } else { StatusDot(tone: line.tone, size: 8) }
+                if Self.showsLabel(line) {
+                    Text(line.label).font(CEFont.tech(.footnote)).foregroundStyle(CE.ink2).lineLimit(2)
+                        .contentTransition(.numericText()).transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 37)
+            .modifier(ChatReceivedSurface())
+            if line.canStop { stopButton(line) }
+            Spacer(minLength: 0)
+        }
+        .animation(.snappy(duration: 0.28), value: Self.showsLabel(line) ? line.phase : "")
+        .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
+    }
+
+    private var deskBody: some View {
+        let line = display
+        return HStack(alignment: .center, spacing: 10) {
+            // 0.3.4: 비서 칸은 이 프로젝트의 아잉이가 답을 쓰고 있다.
+            if secretaryThread, let character = store.secretaryCharacter {
+                SecretaryAvatar(character: character, mood: line.typing || line.tone == .neutral || line.tone == .live ? .calm : .worried,
+                                size: 36, lively: line.typing).padding(.trailing, -4)
+            }
             ChatReplyBubble(typing: line.typing, tone: line.tone)
             Text(line.label)
                 .font(CEFont.meta)
@@ -618,6 +698,17 @@ private struct ChatReplyLine: View {
             Spacer(minLength: 0)
         }
         .padding(.leading, 2)
+        .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
+    }
+
+    /// 두 모양이 같이 쓰는 읽어 주기와 '일반 문구는 1초 늦게' 규칙.
+    private struct ReplyLineBehavior: ViewModifier {
+        let line: ChatReplyStatus
+        let status: ChatReplyStatus
+        @Binding var shownPhase: String?
+        @Binding var previous: ChatReplyStatus?
+        func body(content: Content) -> some View {
+        content
         .accessibilityElement(children: line.canStop ? .contain : .ignore)
         .accessibilityLabel(line.accessibilityLabel)
         .accessibilityAddTraits(.updatesFrequently)
@@ -632,6 +723,7 @@ private struct ChatReplyLine: View {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
             shownPhase = status.phase; previous = status
+        }
         }
     }
 
@@ -792,6 +884,15 @@ private struct ChatConversation: View {
     @State private var presentedPreview = false
     /// 0.3.1: 빈 화면 감시·읽던 자리 감시의 상태 상자(참조라 바꿔도 몸체를 다시 계산하지 않는다).
     @State private var blankWatch = ChatBlankWatch()
+    /// 0.3.4: 방금 도착해 떠오를 글.
+    @State private var arrivals = ChatArrivals()
+    @State private var glideRoom = false
+    @State private var settledPillSpace: CGFloat = 0
+    @ScaledMetric(relativeTo: .subheadline) private var pillRow: CGFloat = 48
+    @Environment(DraftStore.self) private var drafts
+    @State private var glideRoomTask: Task<Void, Never>?
+    /// 대화를 연 뒤 자리를 잡았는가. 여는 동안에는 움직임 없이 바로 맨 아래에 붙인다.
+    @State private var settled = false
     /// 0.3.2: 목록을 새로 만들 때 올린다(rebuildList).
     @State private var listGeneration = 0
     /// Mac 은 방문한 탭을 투명하게 겹쳐 둔다(onDisappear·onAppear 가 오지 않는다). 다시 보일 때 따라잡는다.
@@ -861,8 +962,17 @@ private struct ChatConversation: View {
                           historyInitialized: history?.initialized == true, storeChanged: history?.storeChanged == true,
                           bridging: history?.isBridging == true)
     }
+    /// 0.3.4: 보내기를 누른 바로 그때 그리는 내 글(iPhone 비서 칸). 서버 글과 id 가 같아, 확인이 오면 제자리에서 바뀐다.
+    private var echo: Message? {
+        guard ChatBubbleMetrics.messenger, !showingContext, store.isSecretaryThread(targetMemberID) else { return nil }
+        return store.sendingEcho(to: targetMemberID)
+    }
     private var items: [Message] {
-        guard let context = focus.context else { return baseItems }
+        guard let context = focus.context else {
+            let base = baseItems
+            guard let echo, !base.contains(where: { $0.id.utf8.elementsEqual(echo.id.utf8) }) else { return base }
+            return base + [echo]
+        }
         let updates = Dictionary(baseItems.map { (Data($0.id.utf8), $0) }, uniquingKeysWith: { _, new in new })
         return context.map { updates[Data($0.id.utf8)] ?? $0 }
     }
@@ -892,14 +1002,15 @@ private struct ChatConversation: View {
         let decisionCards = Set(ChatSecretaryRow.decisionCardOwners(displayed, bubbles: bubbles).values)
         return ChatRowContext(replies: replyMessageIDs, unresolved: scope.unresolvedIDs,
                               showsTarget: ChatHistoryKey.showsTargets(in: scope.historyScope),
-                              secretaryThread: secretaryThread, bubbles: bubbles, requestCards: cards, decisionCards: decisionCards)
+                              secretaryThread: secretaryThread, bubbles: bubbles, requestCards: cards, decisionCards: decisionCards,
+                              messenger: secretaryThread && ChatBubbleMetrics.messenger, latestMine: displayed.last(where: \.mine)?.id)
     }
 
     /// 행 하나(날짜 구분 줄 또는 글). 강조 테두리, 위치 보고, scroll id,
     /// 행 위 간격(위치 보고 밖이라 되돌리기는 행 자체에 닿는다). 간격·줄 높이·글자는 0.3.0 과 같다.
     @ViewBuilder private func rowView(_ row: ChatThreadRow, context: ChatRowContext) -> some View {
         switch row {
-        case .day(_, let label, let gap): ChatDaySeparator(label: label).padding(.top, CESpace.scaled(gap))
+        case .day(_, let label, let gap): ChatDaySeparator(label: label, plain: context.messenger).padding(.top, CESpace.scaled(gap))
         case .message(let message, let gap, let bubble, let groupEnd):
             let highlighted = anchor.highlightedMessageID?.utf8.elementsEqual(message.id.utf8) == true
             ChatMessageRow(message: message, isLatestProblem: context.unresolved.contains(message.id),
@@ -908,14 +1019,17 @@ private struct ChatConversation: View {
                            secretaryThread: context.secretaryThread, bubble: bubble, groupEnd: groupEnd,
                            requestCards: context.requestCards[message.id] ?? [],
                            showsDecisionCard: message.decisionId.map { _ in context.decisionCards.contains(message.id) } ?? true,
-                           highlighted: highlighted)
+                           highlighted: highlighted, joinsAbove: bubble && gap == ChatBubbleMetrics.groupGap,
+                           latestMine: context.latestMine.map { $0.utf8.elementsEqual(message.id.utf8) } ?? true)
                 .overlay {
                     // 비서 말풍선은 말풍선 모양에 강조를 그린다(행은 칸 전체 폭이고 묶음 끝 시각이 테두리 아래에 깔렸다, 검토 app-ui-10).
-                    if highlighted && !(bubble && !message.mine && message.kind != "시스템") {
+                    if highlighted && !(bubble && !message.mine && message.kind != "시스템") && !(context.messenger && message.mine) {
                         RoundedRectangle(cornerRadius: CERadius.card).strokeBorder(CE.accent, lineWidth: 2)
                             .allowsHitTesting(false)
                     }
                 }
+                // 0.3.4: 방금 도착한 글은 말하는 쪽에서 떠오른다. 위치 보고(chatScrollRow) 안쪽이라 배치는 처음부터 끝난 값이다.
+                .modifier(ChatArrivalEffect(arriving: arrivals.contains(message.id), mine: message.mine) { arrivals.finish(message.id) })
                 .chatScrollRow(id: row.id, coordinateSpace: scopeID)
                 .id(row.id)
                 // Roomier themes (말랑, 또렷) widen the gaps; never under the web's 10.
@@ -930,7 +1044,7 @@ private struct ChatConversation: View {
                 // 6 between my bubbles sent within two minutes. The padding sits outside each row's measured frame
                 // and scroll id, so anchoring and restoring still land on the row itself.
                 let context = rowContext
-                let rows = chatThreadRows(displayed, bubbles: context.bubbles)
+                let rows = chatThreadRows(displayed, bubbles: context.bubbles, clock: context.messenger)
                 LazyVStack(alignment: .leading, spacing: 0) {
                     historyControls
                         .chatScrollRow(id: "history-top", coordinateSpace: scopeID)
@@ -959,12 +1073,13 @@ private struct ChatConversation: View {
                     Color.clear.frame(height: 1).id(Self.bottomID)
                         .chatScrollRow(id: "history-bottom", coordinateSpace: scopeID)
                         .accessibilityHidden(true)
-                        .padding(.top, CEContentColumn.bottomSpace)
+                        .padding(.top, context.messenger ? 10 + pillSpace : CEContentColumn.bottomSpace)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { ChatScrollHostProbe(anchor: anchor, scope: scopeID).frame(width: 0, height: 0) }
                 // The one content column (880 with 24 gutters, so cards and bubbles line up with the docked composer).
-                .ceContentColumn(top: 14, bottom: 0)
+                // 새 글이 붙는 동안의 빈 자리는 LazyVStack 밖의 여백이다. 안에 조건부 행으로 두면 목록의 배치가 끝없이 돌아 앱이 굳는다(12-23 시험).
+                .ceContentColumn(top: 14, bottom: context.messenger && needsGlideRoom ? 72 : 0)
             }
             .modifier(ChatThreadBottomAnchor())
             .chatScrollAnchoring(anchor, scope: scopeID)
@@ -985,7 +1100,12 @@ private struct ChatConversation: View {
             .scrollDismissesKeyboard(.interactively)
             #endif
             .overlay(alignment: .bottom) {
-                if !displayed.isEmpty && (!pinned || showingContext) { jumpButton(proxy) }
+                ZStack {
+                    if !displayed.isEmpty && (!pinned || showingContext) {
+                        jumpButton(proxy).padding(.bottom, pillSpace).transition(reduceMotion || isMac ? .opacity : .scale(scale: 0.7, anchor: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(isMac ? nil : .snappy(duration: 0.26), value: pinned)
             }
             .overlay(alignment: .top) { focusNotice }
             .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in
@@ -997,10 +1117,14 @@ private struct ChatConversation: View {
                 if started { catchUp(proxy) }
             }
             .onChange(of: tabVisible) { _, visible in if visible { catchUp(proxy) } }
+            .onChange(of: router.latestChatRequest) { _, _ in if isVisible, started { jump(proxy) } }
             .onChange(of: scenePhase) { _, phase in if phase == .active { catchUp(proxy) } }
             .task(id: store.connectionStatus) {
                 await store.activateHistory(ownerID: historyOwnerID, targetMemberID: targetMemberID)
             }
+            #if os(iOS)
+            .task(id: secretaryNoticeKey) { await clearSecretaryNotices() }
+            #endif
             .task(id: router.chatMessageID.map { Data($0.utf8) }) { await openMessage() }
             .onChange(of: focus.revision) { _, _ in showFocusedMessage(proxy) }
             .onDisappear {
@@ -1015,6 +1139,27 @@ private struct ChatConversation: View {
             .onChange(of: ChatThreadContent(items: items), initial: true) { _, content in
                 present(content.items, proxy: proxy)
             }
+            .task(id: started) {
+                settled = false
+                guard started, (try? await Task.sleep(for: .milliseconds(700))) != nil else { return }
+                settled = true
+            }
+            .onChange(of: pillSpace, initial: true) { _, space in
+                // 글을 쓰기 시작하거나 지워 빠른 답이 물러나고 돌아올 때도 목록이 부드럽게 따라간다.
+                settledPillSpace = space
+                guard started, loaded, pinned, isVisible, !anchor.isInteracting, !blankWatch.gliding else { return }
+                if settled, !reduceMotion { blankWatch.beginGlide(); holdGlideRoom() }
+                followBottomSoon(proxy, animation: reduceMotion || !settled ? nil : ChatThreadLayout.glide)
+            }
+            .onChange(of: echo?.id) { _, id in
+                // 어디를 읽고 있었든 보낸 글이 보이는 맨 아래로 간다(보낸 글이 접수됐을 때와 같은 길).
+                guard id != nil, started, loaded else { return }
+                followID = id
+                store.leaveNotificationAnchor()
+                glide(to: items, when: isVisible)
+                displayed = items; queued = nil
+                jump(proxy)
+            }
             .onChange(of: loaded) { _, value in
                 if value { present(items, proxy: proxy) }
             }
@@ -1025,7 +1170,8 @@ private struct ChatConversation: View {
             .onChange(of: anchor.isPreservingPosition) { _, preserving in
                 if !preserving, let queued { self.queued = nil; present(queued, proxy: proxy) }
             }
-            .onChange(of: anchor.visibleAnchor) { _, visible in
+            // 이 값은 스크롤하는 동안 매 프레임 바뀐다. 필요한 때(자리를 못 찾아 기다리는 중)에만 읽어, 스크롤이 몸체를 다시 계산시키지 않게 한다.
+            .onChange(of: positionError ? anchor.visibleAnchor : nil) { _, visible in
                 if positionError, visible != nil, anchor.hostFound, let queued {
                     positionError = false; self.queued = nil; present(queued, proxy: proxy)
                 }
@@ -1045,7 +1191,8 @@ private struct ChatConversation: View {
                       scope.showsSent(to: sent.targetMemberID) else { return }
                 followID = sent.messageID
                 store.leaveNotificationAnchor(); router.chatMessageID = nil
-                focus.clear(); displayed = baseItems
+                focus.clear(); glide(to: baseItems, when: isVisible && started)
+                displayed = baseItems
                 jump(proxy)
             }
         }
@@ -1266,11 +1413,41 @@ private struct ChatConversation: View {
             positionError = true
             return
         }
+        let following = pinned || followID.map({ id in incoming.contains { $0.id == id } }) == true
+        glide(to: incoming, when: following && !handoff)
         displayed = incoming; queued = nil
         if pinned || followID.map({ id in incoming.contains { $0.id == id } }) == true {
             followID = nil
-            followBottomSoon(proxy)
+            followBottomSoon(proxy, animation: blankWatch.gliding ? ChatThreadLayout.glide : nil)
         }
+    }
+
+    /// 0.3.4: 맨 아래에 있을 때 새 글이 붙으면 앞 글들이 부드럽게 밀려 올라간다. 그동안(`gliding`)은 위치 보고마다 바로 맞추는 길을 쉬게 하고,
+    /// 끝나면 한 번 움직임 없이 정확히 맞춘다. 화면이 안 보이거나 동작 줄이기면 예전처럼 바로 맞춘다.
+    /// 새 글이 붙는 순간의 여유. 빠른 답 줄이 물러나며 아래 여백이 먼저 줄면, 맨 아래에 붙어 있던 목록이 그만큼 밀려 내려갔다가 다시 올라왔다.
+    /// 맨 아래 표시 뒤에 빈 자리를 잠깐 두면 밀리지 않는다. 따라가기는 표시까지만 굴리므로 이 자리는 보이지 않는다.
+    private var needsGlideRoom: Bool {
+        glideRoom || (started && (echo != nil || settled && (pillSpace != settledPillSpace || items.last?.id != displayed.last?.id)))
+    }
+    /// 입력칸 위에 떠 있는 빠른 답 줄의 자리(없으면 0).
+    private var pillSpace: CGFloat {
+        ChatBubbleMetrics.messenger && ChatQuickReplies.offer(store: store, router: router, drafts: drafts) != nil ? pillRow : 0
+    }
+    private func holdGlideRoom() {
+        glideRoom = true; glideRoomTask?.cancel()
+        glideRoomTask = Task { @MainActor in
+            try? await Task.sleep(for: ChatThreadLayout.glideTime + .milliseconds(150))
+            if !Task.isCancelled { glideRoom = false }
+        }
+    }
+
+    private func glide(to incoming: [Message], when following: Bool) {
+        let added = following && isVisible && tabVisible && scenePhase == .active ? ChatArrivals.appended(old: displayed, new: incoming) : []
+        guard !added.isEmpty else { return }
+        arrivals.mark(added)
+        guard !reduceMotion, !anchor.isInteracting else { return }
+        blankWatch.beginGlide()
+        if !isMac { holdGlideRoom() }
     }
 
     private func observe(_ frames: [String: CGRect], proxy: ScrollViewProxy) {
@@ -1315,18 +1492,18 @@ private struct ChatConversation: View {
                 let nearBottom = bottom.maxY <= viewportHeight + 80
                 // During content growth retain the prior pin; real user scrolling may unpin it.
                 if anchor.isInteracting || nearBottom { pinned = nearBottom }
-                if pinned && !nearBottom && !anchor.isInteracting { followBottom(proxy) }
+                if pinned && !nearBottom && !anchor.isInteracting && !blankWatch.gliding { followBottom(proxy) }
             } else if anchor.isInteracting { pinned = false }
             // 0.3.2: 맨 아래 표시도 LazyVStack 안이라 화면에서 멀면 위치가 없다. 붙어 있었으면(내용이 크게 늘었다) 따라간다.
-            else if pinned { followBottom(proxy) }
+            else if pinned && !blankWatch.gliding { followBottom(proxy) }
             reading = ChatScrollAnchor.firstVisible(frames: frames, viewportHeight: viewportHeight)
             if let reading { blankWatch.lastReading = reading }
-            savePosition()
+            savePositionCalmly()
         }
         // 0.3.1(F7): 답 줄이 한 줄 → 두 줄('… · 12분째')로 바뀌면 붙어 있을 때 다시 맞춘다(80pt 여유 안이라 위 길은 타지 않는다).
         let line = frames[ChatThreadLayout.replyLineRow]?.height
         if let line, let old = blankWatch.replyLineHeight, abs(old - line) > 0.5,
-           pinned, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
+           pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
         blankWatch.replyLineHeight = line
         // 0.3.1(검토 app-state-3): 같은 마지막 글 행의 높이가 바뀌어도(말풍선 아래 요청 카드가 목록을 읽은 뒤 붙음·결재 카드가 커짐·확인
         // 막대) 붙어 있으면 다시 맞춘다. 카드 한 장(약 75pt)은 80pt '붙어 있음' 여유 안이라 위 길이 따라가지 않아 카드 아래쪽이 입력칸
@@ -1335,7 +1512,7 @@ private struct ChatConversation: View {
             let id = chatMessageRowID(last.id)
             let height = frames[id]?.height
             if let height, let old = blankWatch.lastRow, old.id == id, abs(old.height - height) > 0.5,
-               pinned, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
+               pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
             blankWatch.lastRow = height.map { (id, $0) }
         } else {
             blankWatch.lastRow = nil
@@ -1365,6 +1542,17 @@ private struct ChatConversation: View {
         }
     }
 
+    #if os(iOS)
+    /// 0.3.4: 비서 대화를 보는 동안(앱이 앞에 있고 글이 늘 때마다) 그 대화의 알림을 알림 센터에서 지운다.
+    private var secretaryNoticeKey: String {
+        guard scenePhase == .active, store.isSecretaryThread(targetMemberID), let id = store.secretaryMember?.id else { return "" }
+        return id + ":" + (store.messages.last?.id ?? "")
+    }
+    private func clearSecretaryNotices() async {
+        guard !secretaryNoticeKey.isEmpty, let server = store.serverID, let project = store.selectedProjectID, let member = store.secretaryMember?.id else { return }
+        await DeliveredChatNotifications.clear(serverID: server, projectID: project, memberID: member)
+    }
+    #endif
     /// 방금 목록(displayed)을 바꾼 자리에서 부른다: 새 행이 배치된 다음 차례에 따라간다. 화면이 안 보이거나(isVisible) 그 사이
     /// 자리가 바뀌었으면(scrollRevision) 하지 않는다(다시 보일 때 catchUp 이 맡는다). 그 뒤 높이가 더 바뀌면 observe 가 다시 붙인다.
     private func followBottomSoon(_ proxy: ScrollViewProxy, animation: Animation? = nil) {
@@ -1384,9 +1572,13 @@ private struct ChatConversation: View {
         let revision = scrollRevision, watch = blankWatch
         watch.settle?.cancel()
         watch.settle = Task { @MainActor in
-            try? await Task.sleep(for: ChatThreadLayout.blankRecheck)
-            guard !Task.isCancelled, scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
-            anchor.adjustOffset(by: -1)
+            // 새 글을 따라 올라가는 중이면 다 올라간 뒤에 본다.
+            try? await Task.sleep(for: watch.gliding ? ChatThreadLayout.glideTime : ChatThreadLayout.blankRecheck)
+            // 새 확인이 이 확인을 밀어냈으면 움직임은 아직 진행 중이다: 끝내지 않는다(놓쳐도 glideUntil 이 저절로 끝낸다).
+            guard !Task.isCancelled else { return }
+            watch.endGlide()
+            guard scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
+            anchor.adjustOffset(by: isMac ? -1 : -0.5)
             try? await Task.sleep(for: .milliseconds(40))
             guard !Task.isCancelled, scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
             followBottom(proxy)
@@ -1407,6 +1599,8 @@ private struct ChatConversation: View {
 
     /// F4: 대화 칸 크기가 바뀌면(높이·너비) 붙어 있을 때 다시 맨 아래로.
     private func refit(_ proxy: ScrollViewProxy) {
+        // 새 글을 따라 올라가는 중이면 그 움직임을 끊지 않는다(다 올라간 뒤 recheckBlankSoon 이 정확히 맞춘다).
+        guard !blankWatch.gliding else { return }
         guard started, pinned, isVisible, !anchor.isInteracting, !anchor.isPreservingPosition, restoring == nil else { return }
         followBottom(proxy)
         // 줄바꿈이 다시 된 다음 배치에서 한 번 더(너비가 바뀌면 행 높이가 한 차례 늦게 바뀐다).
@@ -1416,7 +1610,7 @@ private struct ChatConversation: View {
     /// 빈 화면 감시를 해도 되는 때: 목록이 자리를 잡았고, 되돌리기·앞에 붙이기·초점 찾기·사용자 스크롤 중이 아니고, 보인다.
     private var blankWatchActive: Bool {
         loaded && started && restoring == nil && !focus.loading && !anchor.isPreservingPosition && !anchor.isInteracting
-            && isVisible && tabVisible && viewportHeight > 0
+            && isVisible && tabVisible && viewportHeight > 0 && !blankWatch.gliding
     }
 
     private func isBlankNow(_ frames: [String: CGRect]) -> Bool {
@@ -1543,6 +1737,19 @@ private struct ChatConversation: View {
     }
     #endif
 
+    /// 손으로 넘기는 동안에는 읽던 자리를 남기지 않고 멈춘 뒤 한 번 남긴다. 이 쓰기는 대화 기록을 읽는 화면을 모두 다시 계산시켜, 매 프레임
+    /// 하면 스크롤이 끊긴다. '맨 아래에 붙어 있음'이 바뀐 것은 안 읽은 글 셈에 쓰이므로 바로 남긴다.
+    private func savePositionCalmly() {
+        guard anchor.isInteracting, history?.pinnedToBottom == pinned else { savePosition(); return }
+        guard blankWatch.save == nil else { return }
+        let watch = blankWatch
+        watch.save = Task { @MainActor in
+            repeat { try? await Task.sleep(for: .milliseconds(120)) } while anchor.isInteracting && !Task.isCancelled
+            watch.save = nil
+            guard !Task.isCancelled, isVisible else { return }
+            savePosition()
+        }
+    }
     private func savePosition() {
         // 미리 보기 동안의 자리는 남기지 않는다(아직 이 대화의 기록이 아니다).
         guard !showingContext, !focus.loading, history != nil, restoring == nil, !previewing else { return }
@@ -1550,6 +1757,9 @@ private struct ChatConversation: View {
         // 맨 아래에 붙어 있을 때도 남긴다: 이 쓰기가 화면을 다시 계산시켜 막 바꾼 목록이 자리를 잡는다. 빼면 iPhone 에서 큰 글자의 긴 대화를
         // 처음 열 때 빈 화면으로 굳었다(12-22, 뺀 판 12번 중 6번, 0.3.2 는 12번 중 0번).
         if history?.anchor != value || history?.pinnedToBottom != pinned {
+            // 화면보다 짧은 대화는 다시 계산할 때 위치가 한 번 튀었다 돌아온다. 붙어 있는 동안 그 두 값을 번갈아 쓰면 쓰기 → 계산 → 튐 → 쓰기로
+            // 끝없이 돌아 앱이 굳었다(12-23 시험). 같은 두 값이 되풀이되면 그만 쓴다.
+            if pinned, history?.pinnedToBottom == true, blankWatch.flips(to: value) { return }
             store.setHistoryReadingPosition(value, pinned: pinned)
         }
     }
@@ -1564,7 +1774,9 @@ private struct ChatConversation: View {
         store.setHistoryReadingPosition(nil, pinned: true)
         let animation: Animation? = reduceMotion ? nil : .easeOut(duration: 0.2)
         // 남은 갱신을 넣었으면 새 행이 배치된 다음 차례에, 아니면 바로 굴린다.
-        if changed { followBottomSoon(proxy, animation: animation) } else { followBottom(proxy, animation: animation) }
+        // 0.3.4: 방금 보낸 글이 붙었으면(gliding) 배치된 다음 차례에 부드럽게 따라 올라간다.
+        if blankWatch.gliding { followBottomSoon(proxy, animation: ChatThreadLayout.glide) }
+        else if changed { followBottomSoon(proxy, animation: animation) } else { followBottom(proxy, animation: animation) }
     }
 
     private func returnToLatest() {
@@ -1588,7 +1800,10 @@ private struct ChatConversation: View {
             Text(count > 0 ? "새 글 \(count)개" : "맨 아래로").monospacedDigit()
         }
         Group {
-            if count > 0 {
+            if !isMac, scope.mode != nil, scope.isProjectThread {
+                Button(action: action) { label.font(.subheadline.weight(.semibold)) }
+                    .systemGlassButton(prominent: count > 0).buttonBorderShape(.capsule).tint(count > 0 ? CE.borderless ? CE.accentFill : CE.violet : nil)
+            } else if count > 0 {
                 Button(action: action) { label }.ceProminentButton()
             } else {
                 Button(action: action) { label }.ceSecondaryButton()
@@ -1702,6 +1917,10 @@ private struct ChatRowContext {
     var requestCards: [String: [OwnerRequest]] = [:]
     /// 0.3.1(A4): 결재 카드를 다 열린 카드로 그릴 비서 글(같은 결재를 가리키는 글 가운데 가장 최근 것).
     var decisionCards: Set<String> = []
+    /// 0.3.4: iPhone 비서 칸의 메신저 모양.
+    var messenger = false
+    /// 내 글 가운데 가장 최근 글.
+    var latestMine: String?
 }
 
 /// Which side of the thread a message sits on (my bubbles, report cards, centred system pills).
@@ -1728,7 +1947,8 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
 /// 6 between two of my bubbles sent less than two minutes apart; 20 above a day separator (10 for the first).
 /// 0.3.1(A1) 비서 칸: `bubbles`(비서 글)는 받은 말풍선이다. 같은 사람의 잇단 말풍선(2분 안, 같은 날)은 한 묶음으로 4 간격,
 /// 묶음 사이·말하는 쪽이 바뀌는 곳은 12(메신저 묶기). 시각은 묶음의 마지막 말풍선에만 단다(groupEnd).
-@MainActor func chatThreadRows(_ messages: [Message], bubbles: Set<String> = []) -> [ChatThreadRow] {
+/// 0.3.4 `clock`(iPhone 비서 칸): 글마다 시각을 다는 대신, 날이 바뀌거나 30분 넘게 떨어진 곳에 가운데 시각 한 줄('오늘 14:20'·'15:05').
+@MainActor func chatThreadRows(_ messages: [Message], bubbles: Set<String> = [], clock: Bool = false) -> [ChatThreadRow] {
     var rows: [ChatThreadRow] = []
     rows.reserveCapacity(messages.count + 4)
     var lastDay: String?
@@ -1749,10 +1969,14 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
             if day != lastDay {
                 let id = used.contains(day) ? "\(day)#\(rows.count)" : day
                 used.insert(day)
-                rows.append(.day(id: id, label: ChatDates.dayLabel(date), gap: rows.isEmpty ? 10 : 20))
+                rows.append(.day(id: id, label: clock ? "\(ChatDates.dayLabel(date)) \(clockTime(message.at))" : ChatDates.dayLabel(date), gap: rows.isEmpty ? 10 : 20))
                 lastDay = day
                 afterDay = true
             }
+        }
+        if clock, !afterDay, let before = previous?.date, let date, date.timeIntervalSince(before) >= ChatBubbleMetrics.clockGap {
+            rows.append(.day(id: "time:\(chatMessageRowID(message.id))", label: clockTime(message.at), gap: 18))
+            afterDay = true
         }
         let bubble = !bubbles.isEmpty && bubbles.contains(message.id)
         let side = bubble ? .bubble : chatSide(message)
@@ -1924,6 +2148,18 @@ private struct ChatRecipientList: View {
     }
 }
 
+#if os(iOS)
+extension AppStore {
+    /// 0.3.4: 비서 대화 밖(팀 소식·팀장 칸)에 대표가 볼 것이 있는가: 전달하지 못한 글이나 쓰던 글. 왼쪽 위 메뉴에 점을 단다.
+    func teamThreadsNeedLook(router: Router, drafts: DraftStore) -> Bool {
+        let scope = ChatScope(store: self, router: router)
+        let others = scope.workers.map(\.id) + [scope.pm?.id].compactMap { $0 }
+        return !Set(scope.deliveryProblems.keys).isDisjoint(with: others)
+            || others.contains { chatHasDraft(drafts, project: selectedProjectID, target: $0) }
+    }
+}
+#endif
+
 /// iPhone: horizontal recipient chips under the navigation bar (selected = violet drop, like the web sidebar row).
 private struct ChatRecipientChips: View {
     @Environment(AppStore.self) private var store
@@ -1953,7 +2189,8 @@ private struct ChatRecipientChips: View {
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
             }
         }
-        .overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) }
+        .overlay(alignment: .bottom) { if !CE.borderless { Rectangle().fill(CE.line).frame(height: 1) } }
+        .sensoryFeedback(.selection, trigger: selectedID)
     }
 
     private func chip(_ member: Member?, scope: ChatScope, problems: [String: String]) -> some View {
@@ -2063,6 +2300,10 @@ private struct ChatThreadHeader: View {
             // 0.3.1(A6): 이름 아래 상태 줄(12.5 ink2 한 줄, '요청 2건 진행 중 · 막힘 1 · 결재 1'). 누르면 요청판. 옛 서버면 없다.
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 10) {
+                    if let character = store.secretaryCharacter {
+                        let look = store.secretaryLook
+                        SecretaryAvatar(character: character, mood: look.mood, size: 30, lively: look.lively)
+                    }
                     title(scope.threadTitle)
                         .help("비서와 나누는 대화")
                     if let front = scope.front { statusBadge(front) }
@@ -2145,13 +2386,17 @@ private struct ChatInlineComposer: View {
                 // 팀 소식 칸에서 PM 에게 보낸 글은 그 칸에 바로 보인다(서버: 모드에서 PM·팀장을 고른 대표 글은 channel 'team').
                 // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
                 // 0.3.1(A5): 비서 칸의 빠른 답 단추를 입력칸 바로 위에(가로로 넘기는 한 줄, 높이 36). 없으면 높이 0.
-                VStack(spacing: 0) {
-                    ChatQuickReplies()
-                    ComposerBar(target: $router.chatTarget, showsTargetPicker: false, respondsToFocusRequests: router.destination == .chat,
-                                autoFocus: team)
-                }
-                    .padding(.horizontal, CESpace.m).padding(.top, 6).padding(.bottom, CESpace.s)
-                    .background { ComposerFloor() }
+                // 0.3.4: 빠른 답은 입력칸 위에 떠 있고 높이를 차지하지 않는다(그 자리는 목록이 남긴다, ChatConversation.pillSpace).
+                // 입력칸 띠의 높이에 넣으면, 보내며 줄이 물러나는 순간 시스템이 목록을 그만큼 끌어내렸다가 다시 올렸다.
+                ComposerBar(target: $router.chatTarget, showsTargetPicker: false, respondsToFocusRequests: router.destination == .chat,
+                            autoFocus: team)
+                    .overlay(alignment: .top) {
+                        ChatQuickReplies().fixedSize(horizontal: false, vertical: true).alignmentGuide(.top) { $0[.bottom] }
+                    }
+                    .padding(.horizontal, store.isSecretaryThread(router.chatTarget) ? 16 : CESpace.m).padding(.top, 6).padding(.bottom, CESpace.s)
+                    .animation(.snappy(duration: 0.3), value: store.sendingEcho(to: router.chatTarget)?.id ?? store.messages.last?.id)
+                    // 비서 대화는 유리 입력줄이 대화 위에 떠 있다(어두운 바닥을 깔지 않는다).
+                    .background { if !store.isSecretaryThread(router.chatTarget) { ComposerFloor() } }
             }
         }
         .animation(.easeOut(duration: 0.18), value: router.teamComposerOpen)
@@ -2309,7 +2554,7 @@ func chatReportCorrections(_ message: Message) -> [(title: String, messageID: St
     var leadTitle: String { lead.map { rankName($0.kind) } ?? String(localized: "총괄") }
     /// The all-messages thread: "본사 대화" on HQ, "프로젝트 대화" elsewhere. 0.3.0 비서 모드: the 비서's thread, "비서".
     var threadTitle: String {
-        if mode != nil { return rankName("secretary") }
+        if mode != nil { return SecretaryCharacter.name }
         return store.state?.project.isHq == true ? String(localized: "본사 대화") : String(localized: "프로젝트 대화")
     }
     var threadKey: String { DraftStore.key(project: store.selectedProjectID, target: isProjectThread ? nil : router.chatTarget) }
@@ -2459,7 +2704,7 @@ private struct ChatNoteCapsule: View {
         .padding(.horizontal, 10)
         .frame(height: 26)
         .background(note.tone.color.opacity(0.1), in: CECapsule())
-        .overlay { CECapsule().strokeBorder(note.tone.color.opacity(0.22)) }
+        .overlay { if !CE.borderless { CECapsule().strokeBorder(note.tone.color.opacity(0.22)) } }
         .help(note.text)
     }
 }
@@ -2490,7 +2735,7 @@ private struct ChatNoteStrip: View {
         .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(note.tone.color.opacity(0.1), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(note.tone.color.opacity(0.22)) }
+        .overlay { if !CE.borderless { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(note.tone.color.opacity(0.22)) } }
     }
 }
 
@@ -2504,10 +2749,9 @@ struct ChatJumpChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(title).lineLimit(2).ceLineHeight(13.5, 1.35)
-                Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).foregroundStyle(CE.ink2)
+                Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)).opacity(0.6)
             }
             .font(ChatFont.chip)
-            .foregroundStyle(CE.ink)
             .padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 6)
             .frame(minHeight: isMac ? 36 : 44)
         }
@@ -2533,8 +2777,9 @@ struct ChatJumpBody<Label: View>: View {
         let fill = prominent ? (pressed ? 0.54 : hovering ? 0.48 : 0.34) : (pressed ? 0.17 : hovering ? 0.13 : 0.07)
         label
             .contentShape(shape)
-            .background(prominent ? CE.violet.opacity(fill) : CE.wash.opacity(fill), in: shape)
-            .overlay { shape.strokeBorder(prominent ? CE.violet.opacity(0.8) : CE.wash.opacity(0.1)) }
+            .foregroundStyle(prominent && CE.borderless ? CE.onAccent : CE.ink)
+            .background(prominent ? CE.borderless ? CE.accentFill.opacity(pressed ? 0.8 : 1) : CE.violet.opacity(fill) : CE.wash.opacity(fill), in: shape)
+            .overlay { if !CE.borderless { shape.strokeBorder(prominent ? CE.violet.opacity(0.8) : CE.wash.opacity(0.1)) } }
             .animation(.linear(duration: 0.12), value: hovering)
             .onHover { hovering = $0 }
     }
@@ -2625,16 +2870,21 @@ private struct ChatProblemMark: View {
 /// Both read as the web .md in my bubble: 15 at 1.65 (Dynamic Type on iPhone, like MarkdownText).
 struct ChatBodyText: View {
     let text: String
-    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 15
+    /// 0.3.4: iPhone 비서 칸은 비서 말풍선과 같은 글(16 / 1.4).
+    var messenger = false
+    @ScaledMetric(relativeTo: .subheadline) private var webSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .subheadline) private var messengerSize: CGFloat = ChatBubbleMetrics.textSize
+    private var size: CGFloat { messenger ? messengerSize : webSize }
+    private var lineHeight: CGFloat { messenger ? ChatBubbleMetrics.lineHeight : 1.65 }
     var body: some View {
         if Self.isStructured(text) {
-            MarkdownText(text: text).environment(\.markdownOnAccent, true)
+            MarkdownText(text: text, size: messenger ? ChatBubbleMetrics.textSize : 15, lineHeight: lineHeight).environment(\.markdownOnAccent, true).environment(\.markdownSelectable, !messenger)
         } else {
             Text(Self.inline(text))
                 .font(.ceSystem(size: size))
-                .lineSpacing(CELeading.spacing(size, 1.65))
+                .lineSpacing(CELeading.spacing(size, lineHeight))
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+                .chatSelectable(!messenger)
                 .modifier(LocalFilePresentation())
         }
     }
@@ -2669,7 +2919,7 @@ enum ChatPalette {
     static var bubbleTo: Color { CE.palette.ownerMuted }
     static var bubbleLink: Color { CE.isStandard ? Color(hex: 0xE6DFFF) : CE.palette.onOwnerBubble }
     /// .th-mine .md code background rgb(9 7 19 / .35).
-    static var bubbleCode: Color { CE.palette.ownerCode }
+    static var bubbleCode: Color { CE.style.id == .clean ? CE.style.dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08) : CE.palette.ownerCode }
     /// .th-card background rgb(15 11 32 / .72): a dark plate, not glass (hundreds of rows scroll).
     static var cardFill: Color { CE.palette.leadBubble }
     /// Bright top edge + faint ring (inset 0 1px .5px -.5px white .4, inset 0 0 0 1px white .07).
@@ -2688,6 +2938,11 @@ enum ChatPalette {
 }
 
 private enum ChatBubbleShape {
+    /// 0.3.4 iPhone 비서 칸: 네 모서리가 둥글다.
+    static var messenger: UnevenRoundedRectangle {
+        let r = CE.style.isStandard ? ChatBubbleMetrics.radius : CE.style.bubbleRadius
+        return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: r, bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
+    }
     /// Web radius 18 18 5 18: the tail corner points at the sender (bottom right). Themes: their bubble radius; the flat
     /// style (작업대) is a block with the theme's small corner.
     static var shape: UnevenRoundedRectangle {
@@ -2770,6 +3025,32 @@ extension View {
         #else
         self
         #endif
+    }
+
+    /// 0.3.4: iPhone 비서 대화의 말풍선을 길게 누르면 시스템 메뉴(복사·공유·보낸 때). 말풍선 모양 그대로 떠오른다.
+    @ViewBuilder func messengerMenu<S: Shape>(_ message: Message, text: String, shape: S, active: Bool) -> some View {
+        #if os(iOS)
+        if active {
+            contentShape(.contextMenuPreview, shape).contextMenu {
+                if let date = parseISODate(message.at) { Section(koDateTime(date)) { messengerActions(text) } } else { messengerActions(text) }
+            }
+        } else { self }
+        #else
+        self
+        #endif
+    }
+    #if os(iOS)
+    @ViewBuilder private func messengerActions(_ text: String) -> some View {
+        if !text.isEmpty {
+            Button { chatCopy(text) } label: { Label("복사", systemImage: "doc.on.doc") }
+            ShareLink(item: text) { Label("공유", systemImage: "square.and.arrow.up") }
+        }
+    }
+    #endif
+
+    /// 글을 끌어 고를 수 있게 할까. 메신저 말풍선은 길게 누르기를 메뉴가 쓴다.
+    @ViewBuilder func chatSelectable(_ on: Bool) -> some View {
+        if on { textSelection(.enabled) } else { textSelection(.disabled) }
     }
 }
 

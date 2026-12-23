@@ -1,5 +1,5 @@
 import Foundation
-import CoreGraphics
+import SwiftUI
 import os
 
 /// 0.3.1: 대화 목록의 빈 화면 감시 규칙(화면 없이 시험한다).
@@ -11,6 +11,9 @@ import os
 enum ChatThreadLayout {
     /// 빈 화면이 보인 뒤 다시 판정하기까지 기다리는 시간(한 프레임 사이의 순간 빈 화면은 고치지 않는다).
     static let blankRecheck: Duration = .milliseconds(150)
+    /// 0.3.4: 새 글을 따라 올라가는 움직임과, 그것이 다 끝났다고 보는 때.
+    static let glide: Animation = .spring(duration: 0.36, bounce: 0)
+    static let glideTime: Duration = .milliseconds(480)
     /// 읽던 자리로 되돌리는 행의 위치가 이만큼 지나도 보고되지 않으면 그쪽으로 움직인다. restoreTries 번 뒤에는 되돌리기를 푼다.
     static let restoreWatch: Duration = .milliseconds(125)
     static let restoreTries = 16
@@ -87,8 +90,23 @@ struct ChatBlankHeal: Equatable {
 
 /// 빈 화면 감시의 상태 상자. 몸체를 다시 그리지 않는 참조라(@State 에 한 번 담는다) 스크롤 프레임마다 바꿔도 다시 계산되지 않는다.
 @MainActor final class ChatBlankWatch {
+    /// 0.3.4: 새 글을 따라 부드럽게 올라가는 중인가. 끝내기를 놓쳐도 시간이 지나면 스스로 꺼진다(맨 아래 따라가기가 멈춘 채 남지 않게).
+    /// 붙어 있는 동안 남긴 마지막 두 자리와, 그 둘을 번갈아 쓴 횟수(ChatConversation.savePosition).
+    private var saved: [ChatHistoryAnchor?] = []
+    private var flipCount = 0
+    /// 최근에 쓴 두 값을 네 번 넘게 오가면 true. 다른 값이 오면 처음부터 센다.
+    func flips(to value: ChatHistoryAnchor?) -> Bool {
+        if saved.contains(value) { flipCount += 1 } else { flipCount = 0; saved = saved.suffix(1) + [value] }
+        return flipCount > 4
+    }
+    private var glideUntil: ContinuousClock.Instant?
+    var gliding: Bool { glideUntil.map { ContinuousClock.now < $0 } ?? false }
+    func beginGlide() { glideUntil = ContinuousClock.now.advanced(by: ChatThreadLayout.glideTime + .milliseconds(120)) }
+    func endGlide() { glideUntil = nil }
     /// 맨 아래로 굴린 뒤의 확인(하나만 돈다).
     var settle: Task<Void, Never>?
+    /// 손으로 넘기는 동안 미룬 '읽던 자리 남기기'(하나만 돈다).
+    var save: Task<Void, Never>?
     /// 이번 되돌리기에서 맞춘 횟수.
     var restoreMoves = 0
     /// 마지막 위치 보고(다시 판정할 때 쓴다).
@@ -112,7 +130,7 @@ struct ChatBlankHeal: Equatable {
     #endif
 
     func cancel() { pending?.cancel(); pending = nil }
-    func cancelAll() { cancel(); restoreTask?.cancel(); restoreTask = nil; settle?.cancel(); settle = nil }
+    func cancelAll() { cancel(); restoreTask?.cancel(); restoreTask = nil; settle?.cancel(); settle = nil; save?.cancel(); save = nil }
 
     /// 개발 기록. 글 내용은 남기지 않고 행 수·붙어 있음·시도 번호·플랫폼만.
     static let log = Logger(subsystem: "com.iamceo.native", category: "chat-scroll")

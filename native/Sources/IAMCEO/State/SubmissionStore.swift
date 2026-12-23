@@ -89,7 +89,9 @@ final class SubmissionStore {
         var claims: [String: String] = [:]
         var sequences: [String: Int] = [:]
     }
-    private var state: State
+    private var state: State { didSet { ordered = [:] } }
+    /// 연결마다 정렬해 둔 글. 입력칸은 다시 그릴 때마다 여러 번 읽는다: 그때마다 보낸 글 전부를 정렬하면 글을 칠 때 끊긴다.
+    @ObservationIgnored private var ordered: [String: [MessageSubmission]] = [:]
     @ObservationIgnored private let storage: LocalStateStorage
     @ObservationIgnored private var queries: Set<String> = []
 
@@ -99,7 +101,12 @@ final class SubmissionStore {
     }
 
     func messages(namespace: String) -> [MessageSubmission] {
-        state.messages.values.filter { $0.namespace == namespace }.sorted { $0.id < $1.id }
+        // state 를 먼저 읽는다: 바뀌면 이 값을 읽은 화면이 다시 그려져야 한다.
+        let all = state.messages
+        if let known = ordered[namespace] { return known }
+        let sorted = all.values.filter { $0.namespace == namespace }.sorted { $0.id < $1.id }
+        ordered[namespace] = sorted
+        return sorted
     }
     func messageAttempt(id: String) -> MessageSubmission? { state.messages[id] }
     func terminalAttempt(id: String) -> TerminalSubmission? { state.terminals[id] }

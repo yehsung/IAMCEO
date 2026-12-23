@@ -110,8 +110,8 @@ struct TerminalMirrorView: View {
                     .font(.ceSystem(size: 14, weight: .semibold))
                     .foregroundStyle(CE.accent)
                     .frame(width: 32, height: 32)
-                    .background(CE.violet.opacity(0.16), in: tile)
-                    .overlay { tile.strokeBorder(CE.violet.opacity(0.3)) }
+                    .background(CE.borderless ? CE.chipBg : CE.violet.opacity(0.16), in: tile)
+                    .overlay { tile.strokeBorder(CE.setupRim(CE.violet.opacity(0.3))) }
                     .accessibilityHidden(true)
                 Text("\(current.name) 터미널").font(CEFont.title).foregroundStyle(CE.ink).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
@@ -157,12 +157,15 @@ struct TerminalMirrorView: View {
 
     private var statusRow: some View {
         HStack(spacing: 8) {
+            #if os(macOS)
             controlTag
-            #if os(iOS)
-            TeamMemberStatusBadge(member: current)
+            #else
+            // 좁은 화면에는 이름표 하나만: 조작 중이면 그 사실, 보는 중이면 팀장 상태('입력 시작' 단추가 보는 중임을 알린다).
+            if controlling { controlTag } else { TeamMemberStatusBadge(member: current) }
             #endif
             Spacer(minLength: 8)
-            readMeta
+            // iPhone: 조작 중에는 이름표가 길어 갱신 시각을 접는다(화면은 그대로 2초마다 갱신된다).
+            if isMac || !controlling { readMeta }
             headerButtons
         }
     }
@@ -240,7 +243,7 @@ struct TerminalMirrorView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(displayText)
                             .font(.ceSystem(size: 12 * TerminalReadingScale.zoom(readingZoom * pinch), design: .monospaced))
-                            .foregroundStyle(screen.isEmpty ? CE.ink3 : CE.ink)
+                            .foregroundStyle(CE.borderless ? (screen.isEmpty ? TerminalColors.ink2 : TerminalColors.ink) : screen.isEmpty ? CE.ink3 : CE.ink)
                             .lineSpacing(CELeading.spacing(12.5, 1.45))
                             .textSelection(.enabled)
                             .fixedSize()
@@ -264,10 +267,11 @@ struct TerminalMirrorView: View {
             if store.isDemo { sampleReadingZoom = zoom } else { savedReadingZoom = zoom }
         })
         .frame(minHeight: keyboardUp ? 120 : 220, maxHeight: .infinity)
-        .background(CE.bgDeep.opacity(0.78), in: shape)
+        // 깔끔: 실제 터미널 창처럼 밝은 화면에서도 늘 어둡고, 테두리·번짐이 없다(조작 중은 위의 이름표가 알린다).
+        .background(CE.borderless ? TerminalColors.background : CE.bgDeep.opacity(0.78), in: shape)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(controlling ? CE.approval.opacity(0.55) : CE.line, lineWidth: controlling ? 1.2 : 1) }
-        .shadow(color: controlling ? CE.approval.opacity(0.18) : .clear, radius: 14)
+        .overlay { shape.strokeBorder(CE.setupRim(controlling ? CE.approval.opacity(0.55) : CE.line), lineWidth: controlling ? 1.2 : 1) }
+        .shadow(color: controlling && !CE.borderless ? CE.approval.opacity(0.18) : .clear, radius: 14)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(current.name)의 CLI 화면")
     }
@@ -496,13 +500,13 @@ private struct TermNotice: View {
         .padding(.vertical, 12).padding(.horizontal, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(tone.color.opacity(0.09), in: shape)
-        .overlay { shape.strokeBorder(tone.color.opacity(0.22)) }
+        .overlay { shape.strokeBorder(CE.setupRim(tone.color.opacity(0.22))) }
         .layoutPriority(1)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Glass key cap: light fill, hairline rim, pressed state brighter. 32pt on Mac (web gbtn--s), 40 on iPhone.
+/// Glass key cap: light fill, hairline rim, pressed state brighter. 32pt on Mac (web gbtn--s), 44 on iPhone. 깔끔: the fill alone.
 private struct TermKeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { KeyBody(configuration: configuration) }
     private struct KeyBody: View {
@@ -514,10 +518,13 @@ private struct TermKeyStyle: ButtonStyle {
             configuration.label
                 .foregroundStyle(isEnabled ? CE.ink : CE.ink3)
                 .padding(.horizontal, 12)
-                .frame(minWidth: isMac ? 40 : 44, minHeight: isMac ? 32 : 40)
+                .frame(minWidth: isMac ? 40 : 44, minHeight: isMac ? 32 : 44)
                 .background(CE.wash.opacity(configuration.isPressed ? 0.16 : hovering && isEnabled ? 0.11 : 0.07), in: shape)
-                .background(.ultraThinMaterial.opacity(isEnabled ? 1 : 0.5), in: shape)
-                .overlay { if isEnabled { GlassRim(shape: shape) } else { shape.strokeBorder(CE.line) } }
+                .background { if !CE.borderless { shape.fill(Material.ultraThinMaterial.opacity(isEnabled ? 1 : 0.5)) } }
+                .overlay {
+                    if CE.borderless { EmptyView() }
+                    else if isEnabled { GlassRim(shape: shape) } else { shape.strokeBorder(CE.line) }
+                }
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
                 .contentShape(shape)
@@ -537,7 +544,7 @@ private struct MirrorCloseStyle: ButtonStyle {
                 .foregroundStyle(hovering ? CE.ink : CE.ink2)
                 .frame(width: 26, height: 26)
                 .background(CE.wash.opacity(configuration.isPressed ? 0.14 : hovering ? 0.1 : 0.06), in: Circle())
-                .overlay { Circle().strokeBorder(CE.wash.opacity(0.07)) }
+                .overlay { Circle().strokeBorder(CE.setupRim(CE.wash.opacity(0.07))) }
                 .contentShape(Circle())
                 .onHover { hovering = $0 }
         }

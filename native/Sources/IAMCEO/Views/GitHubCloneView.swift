@@ -103,8 +103,8 @@ struct GitHubCloneView: View {
                         }.padding(5)
                     }
                     .frame(height: isMac ? 300 : 280)
-                    .background(CE.wash.opacity(0.025), in: shape)
-                    .overlay { shape.strokeBorder(CE.line) }
+                    .background(CE.wash.opacity(CE.borderless ? 0.04 : 0.025), in: shape)
+                    .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
                 }
             } else {
                 InlineNotice(tone: .accent, icon: "info.circle", title: String(localized: "내 저장소 목록을 볼 수 없습니다"),
@@ -134,8 +134,7 @@ struct GitHubCloneView: View {
         return SetupField(String(localized: "받을 위치")) {
             HStack(spacing: 12) {
                 Image(systemName: "folder.fill").font(.ceSystem(size: 14, weight: .semibold)).foregroundStyle(CE.accent)
-                    .frame(width: 30, height: 30)
-                    .background(CE.violet.opacity(0.16), in: RoundedRectangle(cornerRadius: CERadius.r(8), style: .continuous))
+                    .setupIconTile(size: 30, radius: 8, rim: false)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(preview.isEmpty ? (parent.isEmpty ? String(localized: "받을 위치를 골라 주세요") : parent) : preview)
@@ -156,7 +155,7 @@ struct GitHubCloneView: View {
             }
             .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 10)
             .background(CE.wash.opacity(0.04), in: shape)
-            .overlay { shape.strokeBorder(CE.wash.opacity(0.1)) }
+            .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(preview.isEmpty ? String(localized: "받을 위치: \(parent)") : String(localized: "최종 폴더: ") + preview)
         }
@@ -261,7 +260,9 @@ private struct RepoRowStyle: ButtonStyle {
             configuration.label
                 .contentShape(shape)
                 .background {
-                    if selected {
+                    if selected && CE.borderless {
+                        shape.fill(CE.selectionFill)
+                    } else if selected {
                         shape.fill(CE.violet.opacity(configuration.isPressed ? 0.3 : 0.24))
                             .overlay { shape.strokeBorder(CE.violet.opacity(0.9), lineWidth: 1.5) }
                     } else {

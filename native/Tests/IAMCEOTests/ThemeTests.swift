@@ -24,8 +24,40 @@ final class ThemeTests: XCTestCase {
 
     // MARK: Choice, saving and loading
 
+    #if os(iOS)
+    /// 0.3.4: iPhone 의 기본은 깔끔(어둡게)이다. 그 전에 적힌 '기본'은 한 번만 새 기본으로 옮기고, 다른 테마와 뒤에 고른 보라 밤은 지킨다.
+    func testPhoneStartsInTheCleanThemeOnce() {
+        let fresh = ThemeStore(defaults: suite, systemDark: true)
+        XCTAssertEqual(fresh.choice, .clean); XCTAssertTrue(fresh.style.dark, "깔끔은 어둡게 연다(대표 12-23)"); XCTAssertTrue(fresh.brightnessEnabled)
+        XCTAssertNil(suite.string(forKey: ThemeStore.themeKey), "고르기 전에는 아무것도 쓰지 않는다")
+        suite.set(ThemeID.standard.rawValue, forKey: ThemeStore.themeKey)
+        XCTAssertEqual(ThemeStore(defaults: suite, systemDark: true).choice, .clean)
+        ThemeStore(defaults: suite, systemDark: true).select(.standard)
+        XCTAssertEqual(ThemeStore(defaults: suite, systemDark: true).choice, .standard, "뒤에 고른 보라 밤은 그대로")
+        suite.removeObject(forKey: ThemeStore.cleanDefaultKey)
+        suite.set(ThemeID.workbench.rawValue, forKey: ThemeStore.themeKey)
+        XCTAssertEqual(ThemeStore(defaults: suite, systemDark: true).choice, .workbench, "다른 테마를 골라 둔 사람은 그대로")
+    }
+    #endif
+
+    func testEveryCharacterBubbleKeepsBlackTextReadable() {
+        for character in SecretaryCharacter.allCases {
+            let hex = character.bubbleHex
+            let fill = RGB(r: Double((hex >> 16) & 255) / 255, g: Double((hex >> 8) & 255) / 255, b: Double(hex & 255) / 255)
+            XCTAssertGreaterThanOrEqual(contrast(RGB(r: 0x11 / 255.0, g: 0x11 / 255.0, b: 0x14 / 255.0), fill), 7, character.rawValue)
+        }
+        for character in SecretaryCharacter.allCases {
+            let hex = character.deepBubbleHex
+            let fill = RGB(r: Double((hex >> 16) & 255) / 255, g: Double((hex >> 8) & 255) / 255, b: Double(hex & 255) / 255)
+            XCTAssertGreaterThanOrEqual(contrast(RGB(r: 0xF3 / 255.0, g: 0xF2 / 255.0, b: 0xF8 / 255.0), fill), 4.5, "어두운 화면 " + character.rawValue)
+        }
+        XCTAssertEqual(Set(SecretaryCharacter.allCases.map(\.deepBubbleHex)).count, SecretaryCharacter.allCases.count)
+        XCTAssertEqual(Set(SecretaryCharacter.allCases.map(\.bubbleHex)).count, SecretaryCharacter.allCases.count, "아잉이마다 색이 다르다")
+    }
+
     func testDefaultIsTheStandardThemeInDark() {
         let store = ThemeStore(defaults: suite, systemDark: false)
+        if !isMac { store.select(.standard); suite.removeObject(forKey: ThemeStore.themeKey) }
         XCTAssertEqual(store.choice, .standard)
         XCTAssertEqual(store.brightness, .theme)
         XCTAssertTrue(store.style.isStandard)
@@ -55,7 +87,7 @@ final class ThemeTests: XCTestCase {
         suite.set("neon", forKey: ThemeStore.themeKey)
         suite.set("dim", forKey: ThemeStore.brightnessKey)
         let store = ThemeStore(defaults: suite, systemDark: false)
-        XCTAssertEqual(store.choice, .standard)
+        XCTAssertEqual(store.choice, ThemeID.initial)
         XCTAssertEqual(store.brightness, .theme)
     }
 
@@ -96,8 +128,8 @@ final class ThemeTests: XCTestCase {
     }
 
     func testEveryThemeAndBrightnessExists() {
-        XCTAssertEqual(ThemeID.allCases.count, 5)
-        XCTAssertEqual(ThemeStyle.all.count, 9, "기본은 어둡게 하나, 나머지 넷은 밝게·어둡게")
+        XCTAssertEqual(ThemeID.allCases.count, 6)
+        XCTAssertEqual(ThemeStyle.all.count, 11, "기본은 어둡게 하나, 나머지 다섯은 밝게·어둡게")
         for id in ThemeID.allCases {
             for dark in [false, true] {
                 let style = ThemeStyle.lookup(id, dark: dark)
@@ -370,7 +402,7 @@ final class ThemeTests: XCTestCase {
                 result.append(("\(id.rawValue) \(dark ? "dark" : "light")", palette, style))
             }
         }
-        XCTAssertEqual(result.count, 8)
+        XCTAssertEqual(result.count, 10)
         return result
     }
 }

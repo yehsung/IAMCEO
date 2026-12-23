@@ -9,6 +9,16 @@ enum CE {
     static var palette: ThemePalette { ThemeStore.shared.style.palette }
     /// The default (0.2.10) look: the aurora, its glass cards and violet light.
     static var isStandard: Bool { style.isStandard }
+    /// 0.3.4 깔끔: 내용에는 테두리·그림자·물들임을 쓰지 않고 면 하나로만 나눈다. 떠 있는 조작부만 시스템 유리다.
+    static var borderless: Bool { style.id == .clean }
+    /// 고른 줄·칸의 바탕(글은 ink 그대로). 깔끔은 옅은 회색, 다른 테마는 지금까지의 강조색 면.
+    static var selectionFill: Color { borderless ? wash.opacity(style.dark ? 0.14 : 0.08) : violet.opacity(isStandard || style.dark ? 0.42 : 0.16) }
+    /// 고른 줄·칸의 테두리(깔끔은 없음).
+    static var selectionLine: Color { borderless ? .clear : violet.opacity(0.9) }
+    /// 회색 판 위에 놓는 흰 단추·입력칸의 바탕.
+    static var controlFill: Color { borderless ? style.dark ? wash.opacity(0.08) : bg : wash.opacity(0.12) }
+    /// 켬/끔 스위치의 켜짐 색.
+    static var switchOn: Color { borderless ? .green : violet }
 
     static var bg: Color { palette.bg }
     static var bgDeep: Color { palette.bgDeep }
@@ -91,6 +101,13 @@ enum Tone: Sendable, Equatable {
 
 extension Color {
     init(hex: UInt32) { self.init(.sRGB, red: Double((hex >> 16) & 255) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255, opacity: 1) }
+}
+
+extension CEFont {
+    /// 0.3.4 깔끔: 시각·걸린 시간·상태·진행 줄은 코드 글꼴(숫자와 영문이 고정폭). 다른 테마는 그 크기의 보통 글꼴.
+    static func tech(_ style: Font.TextStyle) -> Font {
+        CE.borderless ? .system(style, design: .monospaced) : .system(style).monospacedDigit()
+    }
 }
 
 /// macOS uses fixed compact sizes for a dense desk; iOS uses Dynamic Type styles.
@@ -372,26 +389,50 @@ private struct GlassChrome<S: InsettableShape>: ViewModifier {
     let interactive: Bool
     func body(content: Content) -> some View {
         if #available(macOS 26.0, iOS 26.0, *) {
-            content.glassEffect(ceGlass(tint: tint ?? CE.glassTint.opacity(Self.tintStrength), interactive: interactive), in: shape)
-                .overlay { GlassRim(shape: shape) }
+            content.glassEffect(ceGlass(tint: tint ?? (CE.borderless ? nil : CE.glassTint.opacity(Self.tintStrength)), interactive: interactive), in: shape)
+                .overlay { if !CE.borderless { GlassRim(shape: shape) } }
         } else if reduceTransparency {
             content.background(CE.plateRaisedSolid, in: shape).overlay { shape.strokeBorder(CE.lineStrong) }
         } else {
             content
                 .background((tint ?? CE.glassTint).opacity(Self.tintStrength), in: shape)
                 .background(.ultraThinMaterial, in: shape)
-                .overlay { GlassRim(shape: shape) }
+                .overlay { if CE.borderless { shape.strokeBorder(CE.line, lineWidth: 0.5) } else { GlassRim(shape: shape) } }
         }
     }
     /// How much of the chrome tint lies on the glass: 0.45 in the default theme; the see-through theme (서리 유리) less,
     /// the solid and tinted themes nearly all of it (their chrome reads as a colour, not as glass).
     private static var tintStrength: Double {
         switch CE.style.sidebar {
-        case .aurora: 0.45
+        case .aurora: isMac ? 0.45 : 0.2
         case .glass: 0.5
         case .tinted: 0.85
         case .solid: 0.94
         }
+    }
+}
+
+private struct LiquidGlass<S: InsettableShape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let shape: S
+    let tint: Color?
+    let interactive: Bool
+    func body(content: Content) -> some View {
+        if !(CE.isStandard || CE.borderless) || reduceTransparency {
+            content.background(CE.plateRaisedSolid, in: shape).overlay { shape.strokeBorder(CE.lineStrong) }
+        } else if #available(macOS 26.0, iOS 26.0, *) {
+            content.glassEffect(ceGlass(tint: tint, interactive: interactive), in: shape)
+        } else {
+            content.background(tint ?? .clear, in: shape).background(.ultraThinMaterial, in: shape)
+                .overlay { shape.strokeBorder(CE.wash.opacity(0.14)) }
+        }
+    }
+}
+
+/// 0.3.4: 떠 있는 머리·입력줄 밑으로 글이 지나갈 때 선 없이 부드럽게 흐려진다(iOS 26).
+struct SoftScrollEdges: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, iOS 26.0, *) { content.scrollEdgeEffectStyle(.soft, for: .all) } else { content }
     }
 }
 
@@ -418,6 +459,33 @@ extension View {
     /// Use only for controls and chrome that float above content.
     func glassChrome<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         modifier(GlassChrome(shape: shape, tint: tint, interactive: interactive))
+    }
+
+    /// 0.3.4(대표 "리퀴드 글래스 쓸 수 있는 건 써보자"): iPhone 의 떠 있는 조작부(입력칸·빠른 답·맨 아래로)에 iOS 26 의 리퀴드 글래스를 물들이지 않고
+    /// 그대로 쓴다. 글이 담기는 면(말풍선·카드)에는 쓰지 않는다. 다른 테마와 투명도 줄이기는 불투명한 면, iOS 26 전에는 얇은 재질이다.
+    func liquidGlass<S: InsettableShape>(_ shape: S, tint: Color? = nil, interactive: Bool = true) -> some View {
+        modifier(LiquidGlass(shape: shape, tint: tint, interactive: interactive))
+    }
+
+    /// 0.3.4: 시스템 글래스 단추(iOS 26 `.glass`·`.glassProminent`, 그 전에는 시스템 테두리 단추).
+    @ViewBuilder func systemGlassButton(prominent: Bool = false) -> some View {
+        if #available(macOS 26.0, iOS 26.0, *) {
+            if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
+        } else if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+    }
+
+    /// 0.3.4: 시트가 누른 단추에서 펼쳐진다(iOS 18+ 확대 이동).
+    @ViewBuilder func opens(_ id: String, from space: Namespace.ID) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *) { self.navigationTransition(.zoom(sourceID: id, in: space)) } else { self }
+        #else
+        self
+        #endif
+    }
+
+    /// 리퀴드 글래스 여럿을 한 묶음으로(가까운 유리끼리 이어지고, 유리가 유리를 비추지 않는다).
+    @ViewBuilder func glassGroup(spacing: CGFloat) -> some View {
+        if #available(macOS 26.0, iOS 26.0, *) { GlassEffectContainer(spacing: spacing) { self } } else { self }
     }
 
     /// Prominent action (e.g. submit). Explicit colours on every OS version: content buttons are not chrome, and the
@@ -462,11 +530,13 @@ extension View {
             #endif
             .padding(.horizontal, 13).padding(.vertical, 10)
             .frame(minHeight: 44)
-            .background(CE.isStandard ? CE.bgDeep.opacity(0.5) : CE.surface, in: shape)
+            .background(CE.isStandard ? CE.bgDeep.opacity(0.5) : CE.borderless ? CE.wash.opacity(focused ? 0.09 : 0.05) : CE.surface, in: shape)
             .overlay {
+                if !CE.borderless {
                 // Other themes: the field is the surface colour with the theme's strong line (it must stand out on a card).
                 shape.strokeBorder(focused ? CE.accent.opacity(0.85) : CE.isStandard ? CE.wash.opacity(0.12) : CE.lineStrong,
                                    lineWidth: focused ? max(1.5, CE.borderWidth) : CE.borderWidth)
+                }
             }
     }
 
@@ -605,9 +675,10 @@ struct CEQuietButtonStyle: ButtonStyle {
                 .padding(.horizontal, metrics.horizontal)
                 .frame(minHeight: metrics.height)
                 .foregroundStyle(isEnabled ? CE.ink : CE.ink3)
-                .background(isEnabled ? CE.surface : Color.clear, in: shape)
+                .background(!isEnabled ? Color.clear : CE.borderless ? CE.wash.opacity(0.07) : CE.surface, in: shape)
                 .background(CE.wash.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.12 : hovering ? 0.07 : 0), in: shape)
-                .overlay { shape.strokeBorder(isEnabled ? CE.lineStrong : CE.line, lineWidth: CE.borderWidth) }
+                // 깔끔: 회색 면만, 테두리 없음.
+                .overlay { if !CE.borderless { shape.strokeBorder(isEnabled ? CE.lineStrong : CE.line, lineWidth: CE.borderWidth) } }
                 .shadow(color: CE.shadow.opacity(isEnabled && CE.style.elevation == .shadow ? 0.12 : 0), radius: 4, y: 2)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
@@ -709,8 +780,10 @@ struct ThemedSelection<S: InsettableShape>: View {
     var body: some View {
         let style = CE.style
         ZStack(alignment: .leading) {
-            shape.fill(CE.violet.opacity(style.dark ? 0.32 : 0.14))
-            if style.statusShape == .bar {
+            shape.fill(CE.borderless ? CE.selectionFill : CE.violet.opacity(style.dark ? 0.32 : 0.14))
+            if CE.borderless {
+                EmptyView()
+            } else if style.statusShape == .bar {
                 Rectangle().fill(CE.accent).frame(width: 3)
             } else {
                 shape.strokeBorder(CE.violet.opacity(style.dark ? 0.55 : 0.4), lineWidth: style.borderWidth)

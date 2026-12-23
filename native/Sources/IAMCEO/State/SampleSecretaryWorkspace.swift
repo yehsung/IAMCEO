@@ -4,6 +4,7 @@ import Foundation
 /// 시험과 화면 견본(`--secretary-preview`)이 비서 칸의 모든 갈래를 한 프로젝트에서 본다:
 /// - 받은 말풍선(답변·완료·막힘·알림, 잇단 말풍선 묶음), 내 글의 '답함'(readAt·replyId), 요청 카드(replyMessageId·resultMessageId·amendedAt),
 ///   결재 카드(비서 글의 decisionId, 비서가 대표 말로 답한 결재), 빠른 답(choices), 기억 칩(memory), 하는 일(doing)·오래 걸림(slow).
+/// - `--permission-cards` 를 함께 주면 0.3.4 승인 카드 네 갈래(permissionCards)도 결재함과 비서 칸에 넣는다.
 /// - 팀 소식 칸(channel 'team')의 PM 글: 저장된 이름은 '문의 자동화 총괄'이고 화면은 'PM'(A13).
 /// 자료는 SampleWorkspaceData 처럼 실제 서버가 만든 것이 아니다(0.3.1 서버 기능이 아직 함께 만들어지는 중이라 지어낸 값). 모양은
 /// shared/types.ts 와 같게 맞췄다. 통합 때 tests/sample-workspace.test.ts 로 실제 서버 응답을 만들게 되면 이 파일을 그것으로 바꾼다.
@@ -81,8 +82,8 @@ enum SampleSecretaryWorkspace {
             ]
         }
         let live = decision(openDecisionID, title: t("자동 답장을 언제 켤까요?", "When should auto-replies go live?"),
-                            detail: t("자동 답장은 고객에게 바로 나가 되돌리기 어렵습니다. 문의가 가장 적은 때 켜기를 권합니다.",
-                                      "Auto-replies go straight to customers and are hard to take back. Turning them on when tickets are quietest is safest."),
+                            detail: t("자동 답장은 고객에게 바로 나가 되돌리기 어렵습니다.",
+                                      "Auto-replies go straight to customers and are hard to take back."),
                             options: [("a", t("오늘 저녁 6시", "Today at 6 pm"), t("문의가 가장 적은 때입니다.", "Ticket volume is lowest then.")),
                                       ("b", t("내일 아침 9시", "Tomorrow at 9 am"), t("팀이 지켜볼 수 있습니다.", "The team can watch it go live.")),
                                       ("c", t("시험 1주 더", "One more week of testing"), t("실제 문의로 한 주 더 봅니다.", "Another week on real tickets first."))],
@@ -148,7 +149,7 @@ enum SampleSecretaryWorkspace {
         }
         if let index = messages.firstIndex(where: { $0["id"] as? String == "sa-e1" }) { messages[index]["decisionId"] = openDecisionID }
         if let index = messages.firstIndex(where: { $0["id"] as? String == choicesMessageID }) {
-            messages[index]["choices"] = [t("결제 화면", "Payment screen"), t("결제 완료 메일", "Receipt email"), t("알아서 살펴보게 할게요", "Let the team look")]
+            messages[index]["choices"] = [t("결제 화면", "Payment screen"), t("결제 완료 메일", "Receipt email"), t("알아서 해 줘", "You decide")]
         }
         // 팀 소식 칸(PM·팀장의 글).
         messages += [
@@ -171,6 +172,19 @@ enum SampleSecretaryWorkspace {
             if slow { reply["slow"] = true }
             last["reply"] = reply
             messages.append(last)
+        }
+        // 0.3.4 승인 카드 견본: `--permission-cards` 를 함께 준 때만 넣는다.
+        var decisions = [live, tone]
+        if LaunchOptions.arguments.contains("--permission-cards") {
+            let cards = permissionCards(base: live, now: now, language: language)
+            decisions += cards
+            for (index, card) in cards.enumerated() {
+                let who = card["who"] as? String ?? ""
+                var note = secretary("sa-p\(index + 1)", 1.8 - Double(index) * 0.3, kind: "알림",
+                                     body: t("\(who) 터미널이 답을 기다려요.", "The \(who) terminal is waiting for an answer."))
+                note["decisionId"] = card["id"]
+                messages.append(note)
+            }
         }
         messages.sort { ($0["at"] as? String ?? "") < ($1["at"] as? String ?? "") }
 
@@ -222,7 +236,7 @@ enum SampleSecretaryWorkspace {
             notices = template
         }
         let state: Object = [
-            "project": project, "members": members, "decisions": [live, tone], "doneDecisionCount": 1, "todos": [Any](), "work": [Any](),
+            "project": project, "members": members, "decisions": decisions, "doneDecisionCount": 1, "todos": [Any](), "work": [Any](),
             "messages": messages, "files": [Any](), "deliveryNotices": notices,
         ]
         let revisions: Object = ["settings": 1, "todos": Object(),
@@ -242,5 +256,81 @@ enum SampleSecretaryWorkspace {
         ]]
         return Seed(summary: summary, state: state, messages: messages, revisions: revisions, requests: requests, rules: rules, pastRules: past,
                     deliveryNotices: notices)
+    }
+
+    /// 0.3.4 승인 카드 네 갈래: 지우는 명령(훅), 다 보이지 않는 명령(훅), 번호 창(화면), 못 읽은 창(화면·글로 답하기).
+    /// 모양은 shared/types.ts ToolPermissionInfo 와 같다. 명령은 모두 지어낸 예시다.
+    static func permissionCards(base: Object, now: Date, language: AppLanguage) -> [Object] {
+        func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
+        let at = SampleWorkspace.format(now.addingTimeInterval(-108))
+        func card(_ id: String, member: String, who: String, title: String, options: [Object], why: String, info: Object) -> Object {
+            var value = base
+            value["id"] = id; value["kind"] = "tool_permission"; value["memberId"] = member; value["who"] = who; value["title"] = title
+            value["detail"] = ""; value["options"] = options; value["rec"] = NSNull(); value["createdAt"] = at; value["updatedAt"] = at
+            var tool: Object = ["tool": "Bash", "action": t("명령 실행", "Run a command"), "target": "", "cwd": "/Users/sample/Projects/support-bot",
+                                "expiresAt": NSNull(), "reasonText": ["code": why, "params": Object()] as Object]
+            tool.merge(info) { $1 }
+            value["toolPermission"] = tool
+            return value
+        }
+        func option(_ key: String, _ label: String, _ desc: String) -> Object { ["k": key, "label": label, "desc": desc] }
+        let ask = [option("allow", t("허용", "Allow"), t("이번 한 번만 실행합니다", "Runs it this one time only")),
+                   option("deny", t("거절", "Deny"), t("실행하지 않고 팀장에게 알립니다", "Doesn't run it and tells the staff member"))]
+        let until = SampleWorkspace.format(now.addingTimeInterval(9 * 60))
+        let cleanup = """
+        cd build/reports
+        for month in 2026-08 2026-09 2026-10; do
+          echo "checking $month"
+          ls -l "$month"
+          rm -r "$month/drafts"
+        done
+        ls -l
+        du -sh .
+        """
+        let long = "node scripts/import-tickets.js \\\n" + (1...14).map { "  --file exports/tickets-\($0).csv \\" }.joined(separator: "\n")
+        let window = """
+         Bash command
+
+           bun run report --month 2026-11
+
+         Do you want to proceed?
+         ❯ 1. Yes
+           2. Yes, and don't ask again for bun run report
+           3. No
+        """
+        let question = """
+        ────────────────────────────────
+         Export format
+
+         Type a format name, or press Enter to use the default (csv)
+
+         >
+        ────────────────────────────────
+        """
+        let triage = t("문의 분류", "Ticket triage"), mail = t("메일 연결", "Mail hookup"), reply = t("답장 문구", "Reply copy")
+        return [
+            card("d-perm-delete", member: "m-triage", who: triage, title: t("명령 실행: cd build/reports", "Run a command: cd build/reports"),
+                 options: ask, why: "card.tool_permission.why_delete_guard",
+                 info: ["source": "hook", "target": cleanup, "command": cleanup, "truncated": false, "deletes": true, "expiresAt": until,
+                        "description": t("지난 석 달 보고서의 초안 폴더를 지웁니다", "Deletes the draft folders of the last three monthly reports")]),
+            card("d-perm-cut", member: "m-mail", who: mail, title: t("명령 실행: node scripts/import-tickets.js", "Run a command: node scripts/import-tickets.js"),
+                 options: ask, why: "card.tool_permission.why_safety",
+                 info: ["source": "hook", "target": long, "command": long, "truncated": true, "deletes": false, "expiresAt": until,
+                        "description": t("내보낸 문의 파일을 한꺼번에 가져옵니다", "Imports all the exported ticket files at once")]),
+            card("d-perm-screen", member: "m-reply", who: reply, title: t("명령 실행: bun run report", "Run a command: bun run report"),
+                 options: [option("opt1", "Yes", t("터미널에서 1번을 고릅니다", "Picks option 1 in the terminal")),
+                           option("opt2", "Yes, and don't ask again for bun run report",
+                                  t("이번뿐 아니라 앞으로도 같은 일은 묻지 않게 됩니다", "From now on it won't ask about this kind of thing again")),
+                           option("opt3", "No", t("터미널에서 3번을 고릅니다", "Picks option 3 in the terminal"))],
+                 why: "card.tool_permission.why_screen",
+                 info: ["source": "screen", "target": "bun run report --month 2026-11", "command": "bun run report --month 2026-11", "truncated": false,
+                        "deletes": false, "screenText": window, "acceptsText": false]),
+            card("d-perm-unread", member: "m-reply", who: reply, title: t("터미널이 답을 기다립니다", "The terminal is waiting for an answer"),
+                 options: [option("enter", t("Enter 누르기", "Press Enter"), t("지금 터미널에 골라져 있는 것으로 진행합니다", "Goes ahead with what is currently selected in the terminal")),
+                           option("esc", t("Esc 누르기", "Press Esc"), t("대개 창을 취소하고 하던 일을 멈춥니다", "Usually cancels the prompt and stops what it was doing"))],
+                 why: "card.tool_permission.why_screen",
+                 info: ["source": "screen", "tool": "terminal", "action": t("확인 창", "Prompt"), "target": "", "truncated": false,
+                        "screenText": question, "acceptsText": true]),
+        ]
     }
 }

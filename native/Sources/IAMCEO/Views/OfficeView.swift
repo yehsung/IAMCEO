@@ -35,8 +35,13 @@ func officeStateLabel(_ member: Member) -> String {
 }
 
 /// The office's state colour: the body colour of a resident in that state (its base tone), so the header legend and
-/// the nameplate dots match what the scene shows. nil for states nobody is drawn in (offline, unknown).
+/// the nameplate dots match what the scene shows (깔끔: the tone colour instead). nil for states nobody is drawn in (offline, unknown).
 private func officeStateColor(_ status: String) -> Color? {
+    // 깔끔: the body colours are too pale for a small mark on white, so dots take the state's text colour (asleep: a ring).
+    if CE.borderless {
+        let tone = MemberStatusInfo(status).tone
+        return OfficeArt.states[status] == nil || tone == .dim ? nil : tone.color
+    }
     guard let ramp = OfficeArt.states[status], let i = OfficeArt.stateRoles.firstIndex(of: "b"), ramp.indices.contains(i)
     else { return nil }
     return Color(hex: ramp[i])
@@ -189,7 +194,7 @@ struct OfficeView: View {
     }
 
     /// Lead first, then everyone in `state.members` order. Never sorted by status.
-    /// 0.3.0 비서 모드: the 비서 sits right after the lead (the first seat by the lead's desk), never at the lead's desk.
+    /// 0.3.0 비서 모드: the 비서 comes right after the lead. 0.3.4: its desk stands beside the lead's, apart from the team's (`OfficeMap`).
     private var shown: [Member] {
         var ordered = members.filter { $0.kind != "worker" && $0.kind != "secretary" } + members.filter { $0.kind == "secretary" }
             + members.filter { $0.kind == "worker" }
@@ -206,32 +211,56 @@ struct OfficeView: View {
         return ordered
     }
 
+    private var canAdd: Bool { !store.isDemo && store.canWrite && project.runnerEnabled }
+
     var body: some View {
         let list = shown
-        // Web team panels (.tm-card, .tm-work__list): radius 18, text 16pt in from the edge.
-        Plate(padding: 0, radius: CERadius.card) {
-            VStack(alignment: .leading, spacing: 12) {
-                OfficeHeader(counts: Self.counts(list), showsAdd: !project.isHq,
-                             canAdd: !store.isDemo && store.canWrite && project.runnerEnabled, help: teamAddMemberHelp(store, project)) {
-                    router.showNewMember = true
+        Group {
+            #if os(iOS)
+            phone(list)
+            #else
+            // Web team panels (.tm-card, .tm-work__list): radius 18, text 16pt in from the edge.
+            Plate(padding: 0, radius: CERadius.card) {
+                VStack(alignment: .leading, spacing: 12) {
+                    OfficeHeader(counts: Self.counts(list), showsAdd: !project.isHq, canAdd: canAdd, help: teamAddMemberHelp(store, project)) {
+                        router.showNewMember = true
+                    }
+                    .padding(.horizontal, 2)
+                    stage(list)
                 }
-                .padding(.horizontal, isMac ? 2 : 4)
-                #if os(iOS)
-                CESegmentPill(selection: listSelection, items: [(false, String(localized: "사무실")), (true, String(localized: "목록"))])
-                    .accessibilityLabel("팀 보기")
-                if showsList {
-                    OfficeNowList(members: nowList(list) + list.filter { $0.status == "asleep" }, decisions: openDecisions, selected: router.memberID,
-                                  hover: { _, _ in }) { router.openMember($0) }
-                } else { stage(list) }
-                #else
-                stage(list)
-                #endif
+                .padding(14)
             }
-            .padding(.horizontal, isMac ? 14 : 10)
-            .padding(.vertical, 14)
+            #endif
         }
         .task { await cycle() }
     }
+
+    #if os(iOS)
+    /// iPhone: the screen's title already says 팀, so the page starts with the 사무실/목록 switch and one line of counts,
+    /// then the scene on its own plate and the people under it. 팀장 추가 is the "+" in the bar, there only when it works.
+    private func phone(_ list: [Member]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CESegmentPill(selection: listSelection, items: [(false, String(localized: "사무실")), (true, String(localized: "목록"))])
+                .accessibilityLabel("팀 보기")
+            OfficePhoneCounts(counts: Self.counts(list)).padding(.horizontal, 4)
+            if showsList {
+                OfficeNowList(members: nowList(list) + list.filter { $0.status == "asleep" }, decisions: openDecisions, selected: router.memberID,
+                              compactAt: compactAt, hover: { _, _ in }) { router.openMember($0) }
+            } else {
+                stage(list)
+            }
+        }
+        .toolbar {
+            if !project.isHq, canAdd {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { router.showNewMember = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("팀장 추가")
+                        .accessibilityHint(teamAddMemberHelp(store, project))
+                }
+            }
+        }
+    }
+    #endif
 
     // MARK: Stage
 
@@ -268,14 +297,19 @@ struct OfficeView: View {
     @ViewBuilder private func stage(_ everyone: [Member]) -> some View {
         let open = openDecisions
         let placeholder = !project.isHq && !everyone.contains { $0.kind == "worker" }
-        // At most `OfficeSeating.workerDesks` team desks; the rest wait in a row under the scene.
+        // At most `OfficeSeating.workerDesks` team desks; the rest wait in a row under the scene (iPhone: in the list).
+        #if os(iOS)
+        let list = OfficeSeating.split(everyone).seated
+        #else
         let (list, benched) = OfficeSeating.split(everyone)
+        #endif
         let decor = decor(list)
         let wideLayout = isMac || wide
+        let skin = OfficeSkin.current
         let input = OfficeLayoutInput(members: list, placeholder: placeholder, width: width, displayScale: layoutScale,
-                                      wide: wideLayout, decor: decor, forcedPixel: forcedPixel)
-        let key = ["\(width)", "\(layoutScale)", wideLayout ? "W" : "N", placeholder ? "P" : "",
-                   list.map { "\($0.id):\($0.kind == "worker" ? "w" : "l")" }.joined(separator: ","),
+                                      wide: wideLayout, decor: decor, forcedPixel: forcedPixel, skin: skin)
+        let key = ["\(width)", "\(layoutScale)", wideLayout ? "W" : "N", placeholder ? "P" : "", skin.rawValue,
+                   list.map { "\($0.id):\($0.kind == "worker" ? "w" : $0.kind == "secretary" ? "s" : "l")" }.joined(separator: ","),
                    list.map { (decor.desks[$0.id]?.away ?? true) ? "1" : "0" }.joined()].joined(separator: "|")
         let (map, revision) = cache.map(key: key) { OfficeMap.build(input) }
         let fresh = OfficeCast.build(map: map, members: list)
@@ -287,11 +321,11 @@ struct OfficeView: View {
         let originX = ((max(0, width - mapSize.width) / 2) * scale).rounded(.down) / scale
         let lead = list.first { $0.kind != "worker" && $0.kind != "secretary" }?.id
         let scene = OfficeScene(map: map, cast: current, plans: plans, residents: cache.residents(list.map(\.id), lead: lead),
-                                screens: screens(map, list), batteries: batteries(map, list), still: reduceMotion)
+                                screens: screens(map, list), batteries: batteries(map, list), still: reduceMotion, skin: skin)
         let _ = fadeTick
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .topLeading) {
-                OfficeFloorDots(step: 8 * p, origin: CGPoint(x: originX + nudge.width, y: nudge.height))
+                if !CE.borderless { OfficeFloorDots(step: 8 * p, origin: CGPoint(x: originX + nudge.width, y: nudge.height)) }
                 if width > 0 {
                     sceneStack(scene, list: list, revision: revision, pixel: p, size: mapSize, cadence: cadence(map: map), open: open)
                         .padding(.leading, originX + nudge.width)
@@ -320,7 +354,15 @@ struct OfficeView: View {
             .onAppear { visible = true }
             .onDisappear { visible = false }
             .modifier(OfficeScrollVisibility(visible: $visible))
+            #if os(iOS)
+            .modifier(OfficePhoneStage())
+            #endif
 
+            #if os(iOS)
+            // One list instead of a bench, a bubble and a list: whoever is awake at work first, the resting ones folded.
+            OfficeNowList(members: phoneList(everyone), decisions: open, selected: router.memberID, compactAt: compactAt, foldsResting: true,
+                          hover: { _, _ in }) { id in router.memberID = id }
+            #else
             if !benched.isEmpty {
                 OfficeBench(members: benched, decisions: open) { id in router.memberID = id }
             }
@@ -334,6 +376,7 @@ struct OfficeView: View {
                 }) { id in router.memberID = id }
                 .padding(.top, 4)
             }
+            #endif
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("사무실")
@@ -345,12 +388,25 @@ struct OfficeView: View {
         let rank = ["blocked": 0, "waiting": 1, "error": 2, "working": 3, "idle": 4, "offline": 5]
         let awake = list.enumerated().filter { $0.element.status != "asleep" }
         return awake.sorted { a, b in
-            let la = a.element.kind != "worker", lb = b.element.kind != "worker"
-            if la != lb { return la }
+            let la = Self.tier(a.element), lb = Self.tier(b.element)
+            if la != lb { return la < lb }
             let ra = rank[a.element.presentedStatus] ?? 6, rb = rank[b.element.presentedStatus] ?? 6
             return ra != rb ? ra < rb : a.offset < b.offset
         }.map(\.element)
     }
+
+    #if os(iOS)
+    /// Under the scene: the awake list, then whoever sleeps. The 비서 has its own chat and its desk in the scene, so it is
+    /// listed here only when something is wrong with it.
+    private func phoneList(_ list: [Member]) -> [Member] {
+        (nowList(list) + list.filter { $0.status == "asleep" }).filter {
+            $0.kind != "secretary" || MemberStatusInfo.isUncertain($0) || !["working", "idle", "asleep"].contains($0.presentedStatus)
+        }
+    }
+    #endif
+
+    /// 0.3.4: 비서(대표 바로 곁) → 총괄 → 팀장. 비서 모드가 꺼진 프로젝트는 비서가 없어 예전과 같다.
+    static func tier(_ member: Member) -> Int { member.kind == "secretary" ? 0 : member.kind == "worker" ? 2 : 1 }
 
     /// Only the office's own key, unoccluded Mac window animates. A terminal window becoming key pauses it.
     private var sceneActive: Bool {
@@ -413,14 +469,14 @@ struct OfficeView: View {
         return ZStack(alignment: .topLeading) {
             ForEach(marks(map: map)) { mark in
                 let shape = RoundedRectangle(cornerRadius: CERadius.r(isMac ? 10 : 8), style: .continuous)
-                shape.fill(CE.accent.opacity(mark.strong ? 0.15 : 0.10))
-                    .overlay { shape.strokeBorder(CE.accent.opacity(mark.strong ? 0.5 : 0.35), lineWidth: 1) }
+                shape.fill(CE.borderless ? CE.wash.opacity(mark.strong ? 0.08 : 0.05) : CE.accent.opacity(mark.strong ? 0.15 : 0.10))
+                    .overlay { if !CE.borderless { shape.strokeBorder(CE.accent.opacity(mark.strong ? 0.5 : 0.35), lineWidth: 1) } }
                     .frame(width: mark.rect.width * p, height: mark.rect.height * p)
                     .offset(x: mark.rect.minX * p, y: mark.rect.minY * p)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            OfficeStaticLayer(map: map, revision: revision, pixel: p)
+            OfficeStaticLayer(map: map, revision: revision, pixel: p, theme: scene.skin.rawValue)
                 .equatable()
                 .frame(width: size.width, height: size.height)
             TimelineView(cadence) { context in
@@ -795,14 +851,15 @@ private struct OfficeFloorDots: View {
     }
 }
 
-/// The desks and chairs. Redrawn only when the map changes.
+/// The desks and chairs. Redrawn only when the map or the theme's furniture colours change.
 private struct OfficeStaticLayer: View, Equatable {
     let map: OfficeMap
     let revision: Int
     let pixel: CGFloat
+    let theme: String
 
     nonisolated static func == (a: OfficeStaticLayer, b: OfficeStaticLayer) -> Bool {
-        a.revision == b.revision && a.pixel == b.pixel
+        a.revision == b.revision && a.pixel == b.pixel && a.theme == b.theme
     }
 
     var body: some View {
@@ -827,24 +884,26 @@ private struct OfficeNameplate: View {
 
     var body: some View {
         // Never below the web's smallest word size (11.5-12px): name 12, marks 10, about 20pt tall.
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(6), style: .continuous)
+        // 깔끔: a white pill without a line, name 13, a dot only while the state says something.
+        let clean = CE.borderless
+        let shape = RoundedRectangle(cornerRadius: clean ? 11 : CERadius.r(6), style: .continuous)
         let away = member.map { officeDim($0.status) } ?? true
         let counted = member != nil && decisions > 0
         HStack(spacing: 5) {
             if let member {
                 HStack(spacing: 5) {
-                    dot(officeStateKey(member))
+                    if !clean || !["idle", "asleep"].contains(officeStateKey(member)) { dot(officeStateKey(member)) }
                     // iPhone: four desks share a row, so a name may take two short lines rather than end in "…".
                     // 0.3.1(A13): 비서 모드의 PM 은 'PM'(이름이 직급과 같으면 직급 꼬리표를 겹쳐 달지 않는다).
                     let name = store.displayName(member)
-                    Text(name).font(.ceSystem(size: isMac ? 12 : 11.5, weight: .semibold)).foregroundStyle(away ? CE.ink2 : CE.ink)
+                    Text(name).font(.ceSystem(size: clean ? 13 : isMac ? 12 : 11.5, weight: clean ? .medium : .semibold)).foregroundStyle(away ? CE.ink2 : CE.ink)
                         .lineLimit(isMac ? 1 : 2).truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     if member.kind != "worker", !name.contains(store.rankTitle(member)) {
-                        Text(store.rankTitle(member)).font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(CE.accent)
+                        Text(store.rankTitle(member)).font(.ceSystem(size: 10, weight: .bold)).foregroundStyle(clean ? CE.ink2 : CE.accent)
                             .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(CE.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: CERadius.r(3.5), style: .continuous))
+                            .background(clean ? CE.wash.opacity(0.08) : CE.accent.opacity(0.18), in: RoundedRectangle(cornerRadius: CERadius.r(3.5), style: .continuous))
                             .fixedSize()
                     }
                 }
@@ -867,11 +926,15 @@ private struct OfficeNameplate: View {
             }
         }
         // The count capsule sits as far in from the trailing edge as from the top and bottom.
-        .padding(.leading, 6).padding(.trailing, counted && isMac ? 3 : 6).padding(.vertical, 3)
+        .padding(.leading, clean ? 8 : 6).padding(.trailing, counted && isMac ? 3 : clean ? 8 : 6).padding(.vertical, 3)
         // Other themes: the theme's surface (a dark plate on a light card would leave its dark name text unreadable).
-        .background(CE.isStandard ? Color(hex: 0x0E0A1F).opacity(away ? 0.25 : 0.5) : CE.surface.opacity(away ? 0.7 : 0.94), in: shape)
+        .background(Self.fill(away: away), in: shape)
+        // On a dark plate the white wash is see-through: the plate's own colour under it keeps a walker behind the name.
+        .background(clean ? CE.palette.leadBubble : Color.clear, in: shape)
         .overlay {
-            if member == nil {
+            if clean {
+                EmptyView()
+            } else if member == nil {
                 shape.strokeBorder(CE.wash.opacity(0.125), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
             } else {
                 shape.strokeBorder(CE.wash.opacity(away ? 0.04 : 0.09), lineWidth: 1)
@@ -882,14 +945,19 @@ private struct OfficeNameplate: View {
         }
     }
 
-    /// Decisions waiting for the CEO (결재): an app-style count capsule in the attention colour.
+    private static func fill(away: Bool) -> Color {
+        if CE.isStandard { return Color(hex: 0x0E0A1F).opacity(away ? 0.25 : 0.5) }
+        return CE.borderless ? CE.controlFill : CE.surface.opacity(away ? 0.7 : 0.94)
+    }
+
+    /// Decisions waiting for the CEO (결재): an app-style count capsule in the attention colour (깔끔: ink).
     private var count: some View {
         Text(decisions > 9 ? "9+" : "\(decisions)")
             .font(.ceSystem(size: 10, weight: .bold)).monospacedDigit()
-            .foregroundStyle(CE.isStandard ? Color(hex: 0x2B1708) : CE.onStatus)
+            .foregroundStyle(CE.isStandard ? Color(hex: 0x2B1708) : CE.borderless ? CE.onAccent : CE.onStatus)
             .padding(.horizontal, 4)
-            .frame(minWidth: 14, minHeight: 14)
-            .background(CE.attention, in: CECapsule())
+            .frame(minWidth: CE.borderless ? 16 : 14, minHeight: CE.borderless ? 16 : 14)
+            .background(CE.borderless ? CE.accentFill : CE.attention, in: CECapsule())
             .fixedSize()
     }
 
@@ -955,6 +1023,7 @@ private struct OfficeBench: View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(8), style: .continuous)
         let count = decisions[member.id] ?? 0
         let when = member.lastActiveAt.map { relativeTime($0) }
+        let fill = CE.isStandard ? Color(hex: 0x0E0A1F).opacity(0.3) : CE.borderless ? CE.controlFill : CE.surface.opacity(0.9)
         return Button { open(member.id) } label: {
             HStack(spacing: 6) {
                 OfficeStateDot(status: officeStateKey(member), size: 6)
@@ -965,16 +1034,16 @@ private struct OfficeBench: View {
                 if count > 0 {
                     Text(count > 9 ? "9+" : "\(count)")
                         .font(.ceSystem(size: 10, weight: .bold)).monospacedDigit()
-                        .foregroundStyle(CE.isStandard ? Color(hex: 0x2B1708) : CE.onStatus)
+                        .foregroundStyle(CE.isStandard ? Color(hex: 0x2B1708) : CE.borderless ? CE.onAccent : CE.onStatus)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 14, minHeight: 14)
-                        .background(CE.attention, in: CECapsule())
+                        .background(CE.borderless ? CE.accentFill : CE.attention, in: CECapsule())
                 }
             }
             .fixedSize()
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(CE.isStandard ? Color(hex: 0x0E0A1F).opacity(0.3) : CE.surface.opacity(0.9), in: shape)
-            .overlay { shape.strokeBorder(CE.wash.opacity(0.07), lineWidth: 1) }
+            .background(fill, in: shape)
+            .overlay { if !CE.borderless { shape.strokeBorder(CE.wash.opacity(0.07), lineWidth: 1) } }
             .frame(minHeight: isMac ? nil : 44)
             .contentShape(Rectangle())
         }
@@ -1022,7 +1091,7 @@ struct OfficeMessageBox: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(minHeight: isMac ? 44 : 52)
             .background(CE.wash.opacity(0.04), in: shape)
-            .overlay { shape.strokeBorder(CE.wash.opacity(0.07), lineWidth: 1) }
+            .overlay { if !CE.borderless { shape.strokeBorder(CE.wash.opacity(0.07), lineWidth: 1) } }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1132,17 +1201,86 @@ struct OfficeMessageBox: View {
 
 /// Everyone awake, one row each, under the message box: what the web's member cards showed at once (who, what it is
 /// doing, open decisions, when it last reported). Mac: one line (dot · name · what · 결재 · time); iPhone: the name line,
-/// then up to two lines of what. Hovering a row lights that member's desk; a row opens the member's detail.
+/// then up to two lines of what, with those who rest folded into one line under the scene (`foldsResting`). Hovering a
+/// row lights that member's desk; a row opens the member's detail.
 private struct OfficeNowList: View {
     @Environment(AppStore.self) private var store
     let members: [Member]
     let decisions: [String: Int]
     let selected: String?
+    /// iPhone: a row says so once the context passes this (Mac says it in the message box).
+    var compactAt = 101
+    var foldsResting = false
     let hover: (String, Bool) -> Void
     let open: (String) -> Void
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 120
+    @State private var restingOpen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var awake: Int { members.count { $0.status != "asleep" } }
 
+    #if os(iOS)
+    private static func rests(_ member: Member) -> Bool {
+        !MemberStatusInfo.isUncertain(member) && ["idle", "asleep"].contains(member.presentedStatus)
+    }
+
+    /// Nothing is listed (a lead alone with its 비서, both fine): no empty plate.
+    @ViewBuilder var body: some View {
+        if !members.isEmpty { TeamListSurface { phone } }
+    }
+
+    private var phone: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if foldsResting {
+                let resting = members.filter { Self.rests($0) }, busy = members.filter { !Self.rests($0) }
+                if !busy.isEmpty {
+                    title("지금 하는 일").accessibilityLabel("지금 하는 일, \(busy.count)명")
+                    rows(busy)
+                }
+                if !resting.isEmpty {
+                    restingLine(resting.count)
+                    if restingOpen { rows(resting) }
+                }
+            } else if members.contains(where: { $0.kind == "secretary" }) {
+                // 0.3.4: 비서가 있으면 비서·PM 과 팀장을 두 묶음으로 가른다(비서는 팀장이 아니다).
+                rows(members.filter { $0.kind == "secretary" } + members.filter { OfficeView.tier($0) == 1 })
+                let team = members.filter { $0.kind == "worker" }
+                if !team.isEmpty {
+                    title("팀장").padding(.top, 8)
+                    rows(team)
+                }
+            } else {
+                rows(members)
+            }
+        }
+    }
+
+    private func title(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(CEFont.title).foregroundStyle(CE.ink)
+            .padding(.horizontal, 4).padding(.top, 10).padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func restingLine(_ count: Int) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { restingOpen.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Text("쉬는 중").foregroundStyle(CE.ink2)
+                Text("\(count)").foregroundStyle(CE.ink3).monospacedDigit()
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3)
+                    .rotationEffect(.degrees(restingOpen ? 90 : 0))
+                    .accessibilityHidden(true)
+            }
+            .font(CEFont.body)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(restingOpen ? "펼침" : "접힘")
+    }
+    #else
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -1153,15 +1291,32 @@ private struct OfficeNowList: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("지금 하는 일, \(awake)명")
             .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
-                    if index > 0 { Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 10) }
-                    row(member)
+            // 0.3.4: 비서가 있으면 비서·PM 과 팀장을 두 묶음으로 가른다(비서는 팀장이 아니다).
+            if members.contains(where: { $0.kind == "secretary" }) {
+                rows(members.filter { $0.kind == "secretary" } + members.filter { OfficeView.tier($0) == 1 })
+                let team = members.filter { $0.kind == "worker" }
+                if !team.isEmpty {
+                    Text("팀장").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
+                        .padding(.horizontal, isMac ? 2 : 4).padding(.top, 10)
+                        .accessibilityAddTraits(.isHeader)
+                    rows(team)
                 }
+            } else {
+                rows(members)
             }
-            // Row text lines up with the header text; the hover fill reaches a little past it.
-            .padding(.horizontal, isMac ? -8 : -6)
         }
+    }
+    #endif
+
+    private func rows(_ list: [Member]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { index, member in
+                if index > 0, isMac || !CE.borderless { Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 10) }
+                row(member)
+            }
+        }
+        // Row text lines up with the header text; the hover fill reaches a little past it.
+        .padding(.horizontal, isMac ? -8 : -6)
     }
 
     private func row(_ member: Member) -> some View {
@@ -1169,6 +1324,8 @@ private struct OfficeNowList: View {
         let count = decisions[member.id] ?? 0
         let time = relativeTime(member.nowAt)
         let detail = officeDetail(member)
+        let due = member.contextPct.map { Int(min(max($0, 0), 100).rounded()) }.flatMap { $0 >= compactAt ? $0 : nil }
+        let dueText = due.map { String(localized: "문맥 \($0)%") } ?? ""
         let asleep = member.status == "asleep"
         let quiet = asleep || ["idle", "offline"].contains(member.presentedStatus)
         let urgent = ["waiting", "blocked", "error"].contains(member.status)
@@ -1197,8 +1354,9 @@ private struct OfficeNowList: View {
                             .alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 }
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(member.name).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
+                                Text(store.displayName(member)).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
                                 if count > 0 { decisionMark(count) }
+                                if due != nil { Text(dueText).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.attention).lineLimit(1).fixedSize() }
                                 Spacer(minLength: 8)
                                 if !time.isEmpty { stamp(time) }
                             }
@@ -1217,7 +1375,8 @@ private struct OfficeNowList: View {
         .onHover { hover(member.id, $0) }
         .help(info.explanation)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([member.name, officeStateLabel(member), detail, count > 0 ? String(localized: "결재 \(count)건") : "", time]
+        .accessibilityLabel([member.name, officeStateLabel(member), detail, count > 0 ? String(localized: "결재 \(count)건") : "",
+                             dueText, time]
             .filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityHint("대화방 정보 보기")
         .accessibilityAddTraits(selected == member.id ? [.isSelected] : [])
@@ -1229,9 +1388,41 @@ private struct OfficeNowList: View {
     }
 
     private func stamp(_ time: String) -> some View {
-        Text(time).font(CEFont.caption).foregroundStyle(CE.ink3).monospacedDigit().lineLimit(1).fixedSize()
+        Text(time).font(isMac ? CEFont.caption : CEFont.secondary).foregroundStyle(CE.ink3).monospacedDigit().lineLimit(1).fixedSize()
     }
 }
+
+#if os(iOS)
+/// The scene's own plate on iPhone: one quiet surface around the drawing, nothing else on it.
+private struct OfficePhoneStage: ViewModifier {
+    func body(content: Content) -> some View {
+        Plate(padding: 0, radius: CERadius.plate) {
+            content.padding(.horizontal, 10).padding(.vertical, 12)
+        }
+    }
+}
+
+/// One line over the scene: who is doing something or needs something. Resting members are left out (they are counted
+/// under the scene); when that leaves nobody, it says so.
+private struct OfficePhoneCounts: View {
+    let counts: [OfficeCount]
+
+    var body: some View {
+        let shown = counts.filter { !["idle", "asleep"].contains($0.status) }
+        Group {
+            if shown.isEmpty {
+                Text("모두 쉬는 중").font(CEFont.secondary).foregroundStyle(CE.ink2)
+            } else {
+                TeamWrapLayout(spacing: 14, lineSpacing: 6) {
+                    ForEach(shown, id: \.self) { OfficeCountItem(item: $0) }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(counts.map { "\($0.label) \($0.count)" }.joined(separator: ", "))
+    }
+}
+#endif
 
 // MARK: - Header
 
@@ -1241,6 +1432,22 @@ struct OfficeCount: Hashable {
     let count: Int
 }
 
+private struct OfficeCountItem: View {
+    let item: OfficeCount
+
+    var body: some View {
+        HStack(spacing: 5) {
+            OfficeStateDot(status: item.status, size: 7)
+            Text(item.label).foregroundStyle(isMac ? CE.ink3 : CE.ink2)
+            Text("\(item.count)").monospacedDigit().fontWeight(.semibold).foregroundStyle(isMac ? CE.ink2 : CE.ink)
+        }
+        .font(CEFont.secondary)
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
+/// Mac: the office card's title row. (iPhone: the bar's "+" and `OfficePhoneCounts`.)
 private struct OfficeHeader: View {
     let counts: [OfficeCount]
     let showsAdd: Bool
@@ -1275,16 +1482,7 @@ private struct OfficeHeader: View {
     /// between items, never inside one.
     private var summary: some View {
         TeamWrapLayout(spacing: 14, lineSpacing: 6) {
-            ForEach(counts, id: \.self) { item in
-                HStack(spacing: 5) {
-                    OfficeStateDot(status: item.status, size: 7)
-                    Text(item.label).foregroundStyle(CE.ink3)
-                    Text("\(item.count)").monospacedDigit().fontWeight(.semibold).foregroundStyle(CE.ink2)
-                }
-                .font(CEFont.secondary)
-                .lineLimit(1)
-                .fixedSize()
-            }
+            ForEach(counts, id: \.self) { OfficeCountItem(item: $0) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(counts.map { "\($0.label) \($0.count)" }.joined(separator: ", "))

@@ -131,8 +131,8 @@ struct CLIApprovalCard: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(max(bodyHeight, 20), 280))
-            .background(CE.bgDeep.opacity(0.72), in: shape)
-            .overlay { shape.strokeBorder(CE.line) }
+            .background(CE.setupWell(0.72), in: shape)
+            .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
         }
         if !prompt.question.isEmpty {
             Text(prompt.question)
@@ -257,6 +257,7 @@ private struct CLIOptionTile: View {
     let picked: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.ceInsideGlass) private var insideCard
     @State private var hovering = false
 
     var body: some View {
@@ -309,12 +310,312 @@ private struct CLIOptionTile: View {
     }
 
     private var fill: Color {
-        if picked { return option.reject ? CE.danger.opacity(0.2) : CE.violet.opacity(0.5) }
+        if picked { return option.reject ? CE.danger.opacity(0.2) : CE.borderless ? CE.selectionFill : CE.violet.opacity(0.5) }
+        // 깔끔: 회색 카드 안에서는 흰 칸, 흰 바탕에서는 옅은 회색 칸.
+        if CE.borderless, insideCard, !hovering { return CE.controlFill }
         return CE.wash.opacity(hovering && isEnabled ? 0.11 : 0.06)
     }
 
     private var stroke: (color: Color, width: CGFloat) {
+        if CE.borderless { return (.clear, 0) }
         if picked { return (option.reject ? CE.danger : CE.accent, 2) }
         return (CE.wash.opacity(0.14), 1)
     }
+}
+
+// MARK: - 0.3.4 승인 카드(도구 승인·터미널 확인 창)
+
+/// 대화 안 결재 카드와 결재함이 함께 쓰는 승인 카드의 속. 쉬운 설명 한 줄, 왜 묻는지 한 문장, 로그 칸, 단추.
+/// 다른 결재처럼 고른 뒤 같은 자리에서 한 번 더 눌러야 보낸다. 글로 답할 때는 적고 보내기를 누르면 바로 보낸다.
+struct ToolPermissionPanel: View {
+    @Environment(Router.self) private var router
+    let decision: Decision
+    let card: PermissionCardInfo
+    /// 직원 이름. 결재함은 카드 머리에 이미 있어 비운다.
+    var who: String? = nil
+    @Binding var choice: String?
+    @Binding var note: String
+    let busy: Bool
+    /// 지금은 답할 수 없다(연결 끊김·보관함·낡은 카드).
+    let locked: Bool
+    var lockReason: String? = nil
+    /// 방금 보낸 답의 결과(보내지 못함·이미 닫힘·화면이 바뀜).
+    var message: String? = nil
+    var confirmID: String? = nil
+    /// true 면 선택지 없이 적은 글만 보낸다.
+    let onSubmit: (_ textOnly: Bool) -> Void
+    @FocusState private var typing: Bool
+
+    private var picked: DecisionOption? { card.options.first { $0.k == choice && !card.locks($0) } }
+    private var typed: Bool { card.note(for: nil, typed: note) != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let who {
+                    Text(card.described ? String(localized: "\(who)의 설명") : "\(who) · \(card.action)").font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(1)
+                }
+                Text(card.headline).font(isMac ? CEFont.rowTitle : .callout.weight(.semibold)).foregroundStyle(CE.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if card.described, who == nil {
+                    Text("직원이 적은 설명").font(CEFont.meta).foregroundStyle(CE.ink3)
+                }
+                if !card.reason.isEmpty {
+                    Text(card.reason).font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if card.deletes {
+                    Label(card.irreversible ? "되돌리기 어려운 명령이 들어 있습니다" : "지우는 명령이 들어 있습니다", systemImage: "exclamationmark.triangle.fill")
+                        .font(CEFont.note.weight(.medium)).foregroundStyle(CE.attention)
+                        .layoutProbe("permission.deletes")
+                }
+            }
+            PermissionLogWell(text: card.log, folder: card.folder, limit: card.showsScreen ? card.primary == nil ? nil : 12 : 6,
+                              unfolded: picked.map { !card.denies($0) } ?? false)
+            if card.masked > 0 {
+                Text("비밀로 보이는 값 \(card.masked)곳을 가렸습니다").font(CEFont.meta).foregroundStyle(CE.ink2)
+            }
+            if let screen = card.screen { PermissionScreenPeek(text: screen) }
+            if card.truncated { cutNotice }
+            Group {
+                if busy { sending } else if let picked { confirm(picked) } else { answers }
+            }
+            .disabled(locked)
+            if let message { PermissionNote(text: message) }
+            if let lockReason { Text(lockReason).font(CEFont.meta).foregroundStyle(CE.ink2) }
+            if let left = minutesLeft, picked == nil, !busy {
+                Text("답이 없으면 \(left)분 뒤 닫힙니다").font(CEFont.meta).foregroundStyle(CE.ink3)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sensoryFeedback(.selection, trigger: choice)
+        .onChange(of: typing) { _, focused in router.inlineFieldFocused = focused }
+        .onDisappear { if typing { router.inlineFieldFocused = false } }
+        .layoutProbe("permission.panel.\(decision.id)")
+    }
+
+    private var minutesLeft: Int? {
+        let _ = MinuteClock.shared.minute
+        guard let until = card.expiresAt, until > Date() else { return nil }
+        return max(1, Int((until.timeIntervalSinceNow / 60).rounded(.up)))
+    }
+
+    /// 다 보이지 않는 카드: 왜 허용이 잠겼는지와 직접 볼 곳.
+    private var cutNotice: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("내용이 길어 다 보이지 않습니다. 여기서는 거절만 할 수 있고, 허용은 터미널에서 직접 보고 해 주세요.")
+                .font(CEFont.note).foregroundStyle(CE.ink).lineSpacing(CELeading.note)
+                .fixedSize(horizontal: false, vertical: true)
+            if let member = decision.memberId {
+                Button("터미널 열기") { router.openTerminal(member) }
+                    .buttonStyle(.plain).font(CEFont.note.weight(.semibold)).foregroundStyle(CE.accent)
+                    .frame(minHeight: isMac ? 26 : 40).contentShape(Rectangle())
+            }
+        }
+        .layoutProbe("permission.cut")
+    }
+
+    private var sending: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(card.source == .screen ? String(localized: "터미널에 보내는 중") : String(localized: "보내는 중")).font(CEFont.note).foregroundStyle(CE.ink2)
+        }
+        .frame(maxWidth: .infinity, minHeight: 40)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: 고르기
+
+    @ViewBuilder private var answers: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if card.options.count == 2 {
+                // 글이 짧으면 나란히, 길면 쌓는다(쌓을 때는 허용이 위).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { ForEach(card.sideBySide, id: \.k) { button($0) }; if isMac { Spacer(minLength: 0) } }
+                        .environment(\.decisionPillFits, true)
+                    VStack(alignment: .leading, spacing: 8) { ForEach(card.stacked, id: \.k) { button($0) } }
+                }
+            } else if isMac {
+                VStack(spacing: 8) {
+                    ForEach(card.options, id: \.k) { option in
+                        OptionTile(option: option, recommended: false, picked: false, somethingPicked: false, wasLastChoice: false) { choice = option.k }
+                            .disabled(card.locks(option))
+                    }
+                }
+            } else {
+                VStack(spacing: 8) { ForEach(card.options, id: \.k) { button($0) } }
+            }
+            if card.acceptsText { textReply }
+        }
+    }
+
+    @ViewBuilder private func button(_ option: DecisionOption) -> some View {
+        let filled = option.k == card.primary
+        let press = Button {
+            typing = false; choice = option.k
+            if card.allowsAtOnce(option) { onSubmit(false) }
+        } label: { Text(option.label) }
+        Group {
+            if !isMac { press.buttonStyle(DecisionPillStyle(filled: filled)) }
+            else if filled { press.ceProminentButton() } else { press.ceSecondaryButton() }
+        }
+        .disabled(card.locks(option))
+        .help(option.desc ?? option.label)
+        .accessibilityHint(card.locks(option) ? "내용이 다 보이지 않아 잠겼습니다" : "고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
+        .layoutProbe("permission.option.\(option.k)")
+    }
+
+    /// 터미널에 넣을 글. 보내면 그 글을 치고 Enter 를 누른다.
+    private var textReply: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("터미널에 보낼 글", text: $note, axis: .vertical)
+                .lineLimit(1...4).focused($typing)
+                .modifier(PermissionFieldWell(focused: typing))
+            Button { typing = false; onSubmit(true) } label: {
+                Image(systemName: "arrow.up").font(.ceSystem(size: 15, weight: .semibold))
+                    .foregroundStyle(typed ? CE.onAccent : CE.ink3)
+                    .frame(width: 44, height: 44)
+                    .background(typed ? CE.accentFill : CE.wash.opacity(0.07), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain).disabled(!typed)
+            .help("이 글을 터미널에 넣고 Enter를 누릅니다")
+            .accessibilityLabel("터미널에 글 보내기")
+            .layoutProbe("permission.text.send")
+        }
+    }
+
+    // MARK: 확인
+
+    private func confirm(_ option: DecisionOption) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let desc = option.desc, !desc.isEmpty {
+                Text(desc).font(CEFont.note).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+            if card.takesReason(option.k) {
+                TextField("거절하는 까닭 (선택)", text: $note, axis: .vertical)
+                    .lineLimit(1...4).focused($typing)
+                    .modifier(PermissionFieldWell(focused: typing))
+            }
+            let send = Button { typing = false; onSubmit(false) } label: { Text(InlineDecisionText.confirm(option.label)) }
+            let cancel = Button("취소") { typing = false; choice = nil }
+            if isMac {
+                HStack(spacing: 8) { send.ceProminentButton(); cancel.ceGhostButton() }
+            } else {
+                send.buttonStyle(DecisionPillStyle(filled: true)).layoutProbe("permission.confirm")
+                cancel.buttonStyle(DecisionPillStyle(filled: false))
+            }
+        }
+        .modifier(PermissionConfirmID(id: confirmID))
+        .transition(.opacity)
+    }
+}
+
+/// 결과 한 줄. 경고 색은 지우는 명령에만 쓰므로 조용한 색이다.
+struct PermissionNote: View {
+    let text: String
+    var body: some View {
+        Label(text, systemImage: "info.circle")
+            .font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutProbe("permission.note")
+    }
+}
+
+/// 명령이나 화면 글을 보이는 로그 칸. `limit` 줄까지 접고 '전체 보기'로 펼친다(nil 이면 다 보인다).
+private struct PermissionLogWell: View {
+    let text: String
+    let folder: String?
+    let limit: Int?
+    /// 허용을 고르면 접힌 줄을 모두 펼친다(안 본 줄을 두고 허용하지 않게).
+    var unfolded = false
+    @State private var expanded = false
+    @State private var shown: CGFloat = 0
+    @State private var full: CGFloat = 0
+
+    private var font: Font { isMac ? CEFont.mono : .system(.footnote, design: .monospaced) }
+    private var folds: Bool { limit != nil && (expanded || full > shown + 1) }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(12), style: .continuous)
+        VStack(alignment: .leading, spacing: 6) {
+            if let folder {
+                Text(verbatim: folder).font(.system(.caption2, design: .monospaced)).foregroundStyle(CE.ink3)
+                    .lineLimit(1).truncationMode(.head)
+                    .accessibilityLabel("폴더 \(folder)")
+            }
+            Text(verbatim: text).font(font).lineSpacing(3).foregroundStyle(CE.codeText)
+                .lineLimit(expanded ? nil : limit)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+                .background(alignment: .topLeading) {
+                    // 접힌 줄이 있는지 재는 글. 그리지 않는다.
+                    if limit != nil, !expanded {
+                        Text(verbatim: text).font(font).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = $0 }
+                            .hidden().accessibilityHidden(true)
+                    }
+                }
+            if folds {
+                Button { withAnimation(.easeOut(duration: 0.18)) { expanded.toggle() } } label: {
+                    Text(expanded ? String(localized: "접기") : String(localized: "전체 보기"))
+                        .font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
+                        .frame(maxWidth: .infinity, minHeight: isMac ? 22 : 32, alignment: .leading)
+                        .contentShape(Rectangle().inset(by: -6))
+                }
+                .buttonStyle(.plain)
+                .layoutProbe("permission.log.toggle")
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, folds ? 4 : 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CE.palette.codeBg, in: shape)
+        .overlay { if !CE.borderless { shape.strokeBorder(CE.line) } }
+        .layoutProbe("permission.log")
+        .onChange(of: unfolded) { _, open in if open, folds { withAnimation(.easeOut(duration: 0.18)) { expanded = true } } }
+    }
+}
+
+/// 명령을 따로 읽은 화면 카드: 창에 적힌 나머지 글은 눌러서 본다.
+private struct PermissionScreenPeek: View {
+    let text: String
+    @State private var open = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.easeOut(duration: 0.18)) { open.toggle() } } label: {
+                HStack(spacing: 5) {
+                    Text("터미널 화면 보기")
+                    Image(systemName: "chevron.down").font(.ceSystem(size: 10, weight: .semibold)).rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .font(CEFont.note).foregroundStyle(CE.ink2)
+                .frame(minHeight: isMac ? 22 : 28).contentShape(Rectangle().inset(by: -8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "펼침" : "접힘")
+            if open { PermissionLogWell(text: text, folder: nil, limit: nil) }
+        }
+    }
+}
+
+/// 카드 안 입력칸: 깔끔은 단추와 같은 흰 칸, 다른 테마는 보통 입력칸.
+private struct PermissionFieldWell: ViewModifier {
+    let focused: Bool
+    func body(content: Content) -> some View {
+        if CE.borderless {
+            content.textFieldStyle(.plain).font(CEFont.body)
+                .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 44)
+                .background(CE.controlFill, in: RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
+        } else {
+            content.ceField(focused: focused)
+        }
+    }
+}
+
+/// 결재함이 확인 단추로 스크롤할 자리.
+private struct PermissionConfirmID: ViewModifier {
+    let id: String?
+    func body(content: Content) -> some View { if let id { content.id(id) } else { content } }
 }

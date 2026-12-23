@@ -360,6 +360,151 @@ extension Member {
     }
 }
 
+/// 0.3.4 승인 카드(도구 승인·터미널 확인 창)에 보일 것. 새 서버가 출처(source)를 실은 카드만 이 모양으로 그리고, 옛 카드는 보통 결재 모양 그대로다.
+struct PermissionCardInfo: Sendable, Equatable {
+    enum Source: String, Sendable { case hook, screen }
+    let source: Source
+    let options: [DecisionOption]
+    /// 무엇을 하려는지 짧은 말(명령 실행 등).
+    let action: String
+    /// 쉬운 설명 한 줄: 직원이 적은 설명, 없으면 하려는 일.
+    let headline: String
+    /// 왜 묻는지 한 문장. 명령이면 지우는 명령이 보이는지도 사실대로 붙인다.
+    let reason: String
+    /// 지우는 명령이 들어 있다. 이때만 경고 색을 쓴다.
+    let deletes: Bool
+    /// 지우는 낱말이 아니라 되돌리기 어려운 명령이라 경고한다.
+    let irreversible: Bool
+    let truncated: Bool
+    /// 로그 칸의 글: 명령 전문, 없으면 화면 글, 그것도 없으면 대상.
+    let log: String
+    /// 로그 칸이 명령이 아니라 화면 글이다.
+    let showsScreen: Bool
+    /// 비밀로 보여 가린 곳의 수, 머리글이 직원(AI)이 쓴 설명인가.
+    let masked: Int
+    let described: Bool
+    /// 명령을 따로 읽은 화면 카드의 화면 글('터미널 화면 보기').
+    let screen: String?
+    let folder: String?
+    let acceptsText: Bool
+    let expiresAt: Date?
+    private let persistentKeys: Set<String>
+    private let denyKeys: Set<String>
+
+    init?(_ decision: Decision) {
+        guard decision.isToolPermission, let info = decision.toolPermission, let source = info.source.flatMap(Source.init(rawValue:)) else { return nil }
+        func filled(_ text: String?) -> String? {
+            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return text
+        }
+        self.source = source
+        // 터미널의 영어 선택지 가운데 뜻이 분명한 것만 화면 언어로 옮긴다. 거절인지는 원래 글로 가른다.
+        options = decision.options.map { option in
+            var option = option
+            if source == .screen { option.label = Self.plainLabel(option.label) }
+            return option
+        }
+        denyKeys = Set(decision.options.filter { Self.isDenial($0, source: source) }.map(\.k))
+        // 서버는 보고 언어로 그려 보낸다. 글 코드가 있으면 화면 언어로 다시 그린다.
+        if case .ref(let ref)? = decision.textParams?["action"], let shown = ServerText.render(ref) { action = shown } else { action = info.action }
+        let command = filled(info.command)
+        headline = filled(info.description).map(plainOneLine) ?? (command == nil ? decision.title : String(localized: "명령을 실행하려고 합니다"))
+        truncated = info.truncated == true
+        deletes = info.deletes == true
+        irreversible = info.deletes == true && info.irreversible == true
+        let why = info.reasonText.flatMap { ServerText.render($0) } ?? info.reason ?? ""
+        let seen = info.deletes != false ? "" : info.truncated == true ? String(localized: "보이는 부분에는 지우는 명령이 없습니다.") : String(localized: "지우는 명령은 보이지 않습니다.")
+        reason = [why, seen].filter { !$0.isEmpty }.joined(separator: " ")
+        let screenText = filled(info.screenText).map(Self.tidyScreen)
+        let body = filled(info.body)
+        log = command ?? body ?? screenText ?? info.target
+        masked = max(0, info.masked ?? 0)
+        described = filled(info.description) != nil
+        showsScreen = command == nil && body == nil && screenText != nil
+        screen = command == nil && body == nil ? nil : screenText
+        folder = filled(info.cwd)?.replacingOccurrences(of: "^/Users/[^/]+", with: "~", options: .regularExpression)
+        acceptsText = source == .screen && info.acceptsText == true
+        expiresAt = parseISODate(info.expiresAt)
+        persistentKeys = Set((decision.optionTexts ?? [:]).filter { $0.value.desc?.code == "card.tool_permission.screen_option_always" }.keys)
+    }
+
+    /// 거절·취소하는 선택지(서버 screen-dialog.ts 의 DENY 와 같은 낱말).
+    func denies(_ option: DecisionOption) -> Bool { denyKeys.contains(option.k) }
+    static func plainLabel(_ label: String) -> String {
+        let text = label.trimmingCharacters(in: .whitespaces)
+        if text.range(of: #"^Yes\.?$"#, options: .regularExpression) != nil { return String(localized: "허용") }
+        if text.range(of: #"^No\.?$"#, options: .regularExpression) != nil { return String(localized: "거절") }
+        if text.range(of: #"^Yes, and don['’]t ask again\b"#, options: .regularExpression) != nil { return String(localized: "허용하고 앞으로 묻지 않기") }
+        return label
+    }
+    private static func isDenial(_ option: DecisionOption, source: Source) -> Bool {
+        option.k == "deny" || option.k == "esc" ||
+            source == .screen && option.label.range(of: #"^(?:No|Cancel|Deny|Reject|Decline|Exit|Quit)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+    /// 한 번 눌러 바로 허용해도 되는 카드: 짧은 명령이 다 보이고, 지우는 명령도 가린 값도 없다. 나머지는 고른 뒤 한 번 더 누른다.
+    func allowsAtOnce(_ option: DecisionOption) -> Bool {
+        source == .hook && option.k == "allow" && !truncated && !deletes && masked == 0
+            && log.count <= 200 && log.split(separator: "\n", omittingEmptySubsequences: false).count <= 5
+    }
+    /// 다 보이지 않는 카드는 거절만 된다.
+    func locks(_ option: DecisionOption) -> Bool { truncated && !denies(option) }
+
+    /// 채워 보일 단추. 허용과 거절이 갈리는 창에서만 정한다(질문 창·못 읽은 창은 어느 하나를 앞세우지 않는다).
+    var primary: String? {
+        guard !options.contains(where: { $0.k == "enter" }), options.contains(where: denies) else { return nil }
+        return options.first { !denies($0) && !persistentKeys.contains($0.k) }?.k
+    }
+    /// 나란히 놓을 때의 차례: 거절이 왼쪽, 허용이 오른쪽. Enter·Esc 는 온 차례 그대로.
+    var sideBySide: [DecisionOption] {
+        guard let primary else { return options }
+        return options.filter { $0.k != primary } + options.filter { $0.k == primary }
+    }
+    /// 쌓을 때의 차례: 허용이 위.
+    var stacked: [DecisionOption] { primary == nil ? options : sideBySide.reversed() }
+    /// 숫자 단축키가 고를 선택지. 화면 카드는 터미널에 적힌 번호를 따른다. 잠긴 것은 없는 것으로 본다.
+    func option(number: Int) -> DecisionOption? {
+        let found = source == .screen ? options.first { $0.k == "opt\(number)" } : options.indices.contains(number - 1) ? options[number - 1] : nil
+        return found.flatMap { locks($0) ? nil : $0 }
+    }
+
+    /// 거절하는 까닭은 훅 카드만 받는다(직원에게 그대로 전해진다). 화면 카드의 답은 누를 선택지뿐이다.
+    func takesReason(_ choice: String?) -> Bool { source == .hook && choice == "deny" }
+    /// 답에 실을 글. 고른 것과 상관없는 글(지우지 않은 까닭·터미널에 보내려던 글)은 싣지 않는다.
+    func note(for choice: String?, typed: String) -> String? {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, choice == nil ? acceptsText : takesReason(choice) else { return nil }
+        return text
+    }
+
+    /// 화면 글에서 가로줄뿐인 줄과 이어진 빈 줄만 뺀다(좁은 화면에서 가로줄 하나가 여러 줄을 먹는다). 글자는 고치지 않는다.
+    static func tidyScreen(_ text: String) -> String {
+        var out: [String] = []
+        for line in text.components(separatedBy: "\n") {
+            let bare = line.trimmingCharacters(in: .whitespaces)
+            if !bare.isEmpty, bare.unicodeScalars.allSatisfy({ (0x2500...0x257F).contains($0.value) }) { continue }
+            if bare.isEmpty, out.last?.isEmpty != false { continue }
+            out.append(bare.isEmpty ? "" : line)
+        }
+        while out.last?.isEmpty == true { out.removeLast() }
+        return out.joined(separator: "\n")
+    }
+
+    /// 닫힌 카드의 짧은 상태 한마디(대화의 접힌 줄).
+    static func closedLabel(_ decision: Decision) -> String {
+        switch decision.closeReasonText?.code {
+        case "card.tool_permission.closed_screen_changed": String(localized: "화면이 바뀌어 닫힘")
+        case "card.tool_permission.closed_timeout": String(localized: "시간이 지나 닫힘")
+        case "card.tool_permission.closed_screen_gone", "card.tool_permission.closed_answered_in_terminal": String(localized: "터미널에서 먼저 닫힘")
+        default: String(localized: "이미 닫힘")
+        }
+    }
+}
+
+extension Decision {
+    /// 비서 대화 안에서 바로 답하는 카드인가: 보통 결재와 0.3.4 승인 카드. 사용 한도와 옛 도구 승인 카드는 결재함에서 답한다.
+    var answersInChat: Bool { kind == nil || PermissionCardInfo(self) != nil }
+}
+
 /// Dedicated timestamps never fall back to a general DB modification timestamp.
 struct MemberObservationInfo: Sendable {
     let lastObservedAt: String?

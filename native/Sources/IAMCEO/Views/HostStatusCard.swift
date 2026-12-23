@@ -53,6 +53,11 @@ struct HostStatusPolling: ViewModifier {
             .onChange(of: panel.refused, initial: true) { _, refused in
                 if refused, store.rememberedHostStatus() != nil { store.forgetHostStatus() }
             }
+            // 0.3.4: 한도 위젯을 눌러 들어왔다. 첫 값이 오면 연다.
+            .onChange(of: router.hostDetailRequested && panel.status != nil, initial: true) { _, opens in
+                guard opens else { return }
+                router.hostDetailRequested = false; panel.openDetail()
+            }
             .sheet(isPresented: $panel.detailOpen) { HostStatusDetailSheet(panel: panel) }
     }
 

@@ -58,7 +58,7 @@ struct NotificationLink: Sendable, Equatable {
         guard validTarget else { return nil }
         switch (value.kind, value.target) {
         case ("test", .home), ("decision", .inbox), ("approval_wait", .team), ("error", .team), ("report_complete", .chat),
-             ("todo_created", .projectHome), ("report_blocked", .chat), ("cli_update", .home): break
+             ("todo_created", .projectHome), ("report_blocked", .chat), ("secretary_reply", .chat), ("cli_update", .home): break
         default: return nil
         }
         var link = NotificationLink(serverID: value.serverId, eventID: value.eventId, kind: value.kind, target: value.target)
@@ -96,6 +96,14 @@ struct NotificationLink: Sendable, Equatable {
     }
 }
 
+extension NotificationLink {
+    /// 이 서버·프로젝트에서 그 직원과의 대화에 온 글의 알림인가.
+    func isChat(serverID: String, projectID: String, memberID: String) -> Bool {
+        guard self.serverID == serverID.lowercased(), case .chat(let project, let member, _, _) = target else { return false }
+        return project == projectID && member == memberID
+    }
+}
+
 /// App-scoped mailbox survives cold start and lets only one scene consume each tap.
 /// Project selection/reset and authoritative target validation belong to the W8 navigation coordinator.
 @MainActor @Observable
@@ -104,6 +112,8 @@ final class NotificationInbox {
     private(set) var pending: [NotificationLink] = []
     private(set) var refreshRevision = 0
     @ObservationIgnored private var recent: [String] = []
+    /// 0.3.4: 앱을 켜 둔 동안 온 알림을 배너로 보일지(AppStore 가 정한다). 비서의 글은 그 대화를 보고 있지 않으면 보인다.
+    @ObservationIgnored var showsBanner: (@MainActor (NotificationLink) -> Bool)?
 
     func receive(_ link: NotificationLink, tapped: Bool) {
         guard tapped else { refreshRevision &+= 1; return }

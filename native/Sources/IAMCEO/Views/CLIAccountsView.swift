@@ -386,7 +386,7 @@ struct CLILoginSheet: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(number)").font(CEFont.micro).foregroundStyle(CE.ink)
                 .frame(width: 20, height: 20)
-                .background(CE.violet.opacity(0.22), in: Circle())
+                .background(CE.borderless ? CE.chipBg : CE.violet.opacity(0.22), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
                 if let detail { lead(detail) }
@@ -465,8 +465,8 @@ struct CLILoginSheet: View {
                 .onSubmit { Task { await submit() } }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
-                .background(CE.bgDeep.opacity(0.5), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(codeFocused ? CE.accent.opacity(0.85) : CE.wash.opacity(0.12)) }
+                .background(CE.setupWell(), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(CE.setupRim(codeFocused ? CE.accent.opacity(0.85) : CE.wash.opacity(0.12))) }
                 .disabled(working)
                 .accessibilityLabel(String(localized: "로그인 코드"))
             #if os(iOS)
@@ -477,7 +477,8 @@ struct CLILoginSheet: View {
             }
             .labelStyle(.titleAndIcon)
             .buttonBorderShape(.capsule)
-            .tint(CE.violet)
+            // 붙여넣기 단추의 글은 시스템이 흰색으로 그린다: 깔끔의 어두운 화면(주 단추가 흰색)에서는 회색 면을 쓴다.
+            .tint(CE.borderless && !CE.style.dark ? CE.accentFill : CE.violet)
             .frame(minHeight: 44)
             .disabled(working)
             #endif
@@ -502,7 +503,7 @@ struct CLILoginSheet: View {
                     .ceSecondaryButton().controlSize(.small)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(CE.bgDeep.opacity(0.5), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+            .background(CE.setupWell(), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
         }
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)

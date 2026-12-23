@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: '6.0'
-    MARKETING_VERSION: '0.3.3'
+    MARKETING_VERSION: '0.3.4'
     DEVELOPMENT_TEAM: ''
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -58,7 +58,7 @@ targets:
         embed: false
     type: application
     platform: macOS
-    sources: [Sources/IAMCEO, Resources/macOS, Resources/Shared]
+    sources: [Sources/IAMCEO, Sources/IAMCEOGlance, Resources/macOS, Resources/Shared, Resources/Characters]
     info:
       path: Configuration/macOS-Info.plist
       properties:
@@ -90,13 +90,15 @@ targets:
       - package: SwiftTerm
       - target: AttachmentException-iOS
         embed: false
+      # 0.3.4: 위젯과 잠금화면 실시간 표시. 앱 안(PlugIns)에 넣어 함께 서명하고 올린다.
+      - target: IAMCEO-Widgets
     type: application
     platform: iOS
     attributes:
       SystemCapabilities:
         com.apple.Push:
           enabled: 1
-    sources: [Sources/IAMCEO, Resources/iOS, Resources/Shared]
+    sources: [Sources/IAMCEO, Sources/IAMCEOGlance, Resources/iOS, Resources/Shared, Resources/Characters]
     info:
       path: Configuration/iOS-Info.plist
       properties:
@@ -113,7 +115,11 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: com.iamceo.pair
             CFBundleURLSchemes: [iamceo]
-        UILaunchScreen: {}
+        CADisableMinimumFrameDurationOnPhone: true
+        # 0.3.4: 잠금화면 실시간 표시. 갱신은 1분에 한 번(우선순위 5)이라 '자주 갱신' 권한은 청하지 않는다.
+        NSSupportsLiveActivities: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
         NSLocalNetworkUsageDescription: 내 Mac의 IAMCEO 서버에 연결합니다.
@@ -133,7 +139,52 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Configuration/iOS.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: '0.3.3'
+        MARKETING_VERSION: '0.3.4'
+        CURRENT_PROJECT_VERSION: '1'
+      configs:
+        Debug:
+          APNS_ENVIRONMENT: development
+        Release:
+          APNS_ENVIRONMENT: production
+  # 0.3.4: 위젯 확장(WidgetKit·ActivityKit). 그림·글·읽기는 앱과 함께 쓰는 Sources/IAMCEOGlance, 시스템 등록만 Sources/IAMCEOWidgets.
+  # App Group 은 쓰지 않는다: 접속 정보는 앱의 기본 키체인 그룹(keychain-access-groups)으로 나눈다. 위젯 푸시를 받으려면 확장에도 aps-environment 가 있어야 한다.
+  IAMCEO-Widgets:
+    type: app-extension
+    platform: iOS
+    attributes:
+      SystemCapabilities:
+        com.apple.Push:
+          enabled: 1
+    # 그림은 작게 줄인 두 장만 넣는다(실시간 표시는 그림이 크면 시작하지 못한다).
+    sources: [Sources/IAMCEOWidgets, Sources/IAMCEOGlance, Resources/Widgets, Resources/Shared]
+    info:
+      path: Configuration/Widgets-Info.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [ko, en]
+        CFBundleDisplayName: IAMCEO
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        # 앱과 같은 예외: 확장의 요청은 확장 자신의 plist 를 따른다.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yehsung.iamceo.widgets
+        DEVELOPMENT_TEAM: MQ2KQK37WD
+        PRODUCT_NAME: IAMCEO-Widgets
+        PRODUCT_MODULE_NAME: IAMCEOWidgets
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Configuration/Widgets.entitlements
         CURRENT_PROJECT_VERSION: '1'
       configs:
         Debug:
@@ -152,7 +203,7 @@ targets:
     type: application
     platform: iOS
     # 문구 표(Resources/Shared)는 넣지 않는다: 시험은 한국어 원문(열쇠)을 그대로 본다. 시뮬레이터가 영어여도 같다.
-    sources: [Sources/IAMCEO, Resources/iOS]
+    sources: [Sources/IAMCEO, Sources/IAMCEOGlance, Resources/iOS, Resources/Characters]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.iamceo.native.ios.testhost

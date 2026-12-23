@@ -459,7 +459,7 @@ struct HomeView: View {
     /// end ("완료한 할 일 n"); opened, they list under it, where unchecking still works. Also carries a todo error and
     /// the resend note, which have no card to sit in here.
     private func clearBlock(_ rows: [HomeTurnRow]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(16), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: !isMac && CE.borderless ? CERadius.plate : CERadius.r(16), style: .continuous)
         let fold = rows.lazy.compactMap { row -> Int? in if case .doneFold(let count) = row { count } else { nil } }.first
         let rest = rows.filter { if case .doneFold = $0 { false } else { true } }
         // The fold's 44pt hit area overlaps the line's padding instead of making the line taller.
@@ -499,8 +499,8 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 12)
-        .background(CE.isStandard ? Color(red: 12 / 255, green: 9 / 255, blue: 28 / 255).opacity(0.5) : CE.surfaceAlt, in: shape)
-        .overlay { shape.strokeBorder(CE.line, lineWidth: CE.borderWidth) }
+        .background(CE.isStandard ? Color(red: 12 / 255, green: 9 / 255, blue: 28 / 255).opacity(0.5) : CE.borderless ? CE.palette.leadBubble : CE.surfaceAlt, in: shape)
+        .overlay { if !CE.borderless { shape.strokeBorder(CE.line, lineWidth: CE.borderWidth) } }
     }
 
     private var clearText: Text {
@@ -759,10 +759,16 @@ struct HomeView: View {
             turnLine("checkmark.seal", tint: CE.accent) {
                 Text(decision.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                     .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
-                    // 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
-                    HomeSub(text: [store.askerName(decision), relativeTime(decision.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
-                    if let waited = Self.waitedLabel(decision, waitingSince: InboxHomePolicy.waitingStart(decision, members: store.members, notices: store.deliveryNotices)) { Tag(waited, tone: .attention) }
+                // 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
+                let waited = Self.waitedLabel(decision, waitingSince: InboxHomePolicy.waitingStart(decision, members: store.members, notices: store.deliveryNotices))
+                if isMac {
+                    HStack(spacing: 6) {
+                        HomeSub(text: [store.askerName(decision), relativeTime(decision.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
+                        if let waited { Tag(waited, tone: .attention) }
+                    }
+                } else {
+                    // iPhone: '2일 전'과 '2일째 기다림'을 나란히 쓰지 않는다.
+                    HomeSub(text: [store.askerName(decision), waited ?? relativeTime(decision.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
             }
         }
@@ -983,7 +989,8 @@ struct HomeView: View {
 
     /// Web .hm-chips: "● 일하는 중 2" capsules (28pt, white .07), wrapping on narrow widths.
     private func teamSummaryLine(_ parts: [(status: String, label: String, count: Int)]) -> some View {
-        HomeFlow(spacing: 6, lineSpacing: 6) {
+        // iPhone: 카드 안에 알약을 또 두지 않고 점과 글로만 잇는다.
+        HomeFlow(spacing: isMac ? 6 : 14, lineSpacing: isMac ? 6 : 2) {
             ForEach(parts, id: \.status) { part in
                 let info = MemberStatusInfo(part.status)
                 HStack(spacing: 6) {
@@ -993,9 +1000,9 @@ struct HomeView: View {
                 }
                 .font(CEFont.secondary).foregroundStyle(CE.ink)
                 .lineLimit(1)
-                .padding(.leading, 9).padding(.trailing, 10)
-                .frame(minHeight: 28)
-                .background(CE.wash.opacity(0.07), in: CECapsule())
+                .padding(.leading, isMac ? 9 : 0).padding(.trailing, isMac ? 10 : 0)
+                .frame(minHeight: isMac ? 28 : 22)
+                .background(isMac ? CE.wash.opacity(0.07) : .clear, in: CECapsule())
                 .fixedSize()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(part.label) \(part.count)명")
@@ -1122,7 +1129,16 @@ struct HomeView: View {
     }
 
     private static func workColor(_ section: WorkSection) -> Color {
-        switch section {
+        // 깔끔: 색은 일하는 중 하나만 쓰고 나머지는 진한 정도로 나눈다.
+        if CE.borderless {
+            return switch section {
+            case .done: CE.ink
+            case .doing: CE.live
+            case .next: CE.wash.opacity(0.18)
+            case .hold: CE.wash.opacity(0.45)
+            }
+        }
+        return switch section {
         case .done: CE.success
         case .doing: CE.live
         case .next: CE.wash.opacity(0.22)
@@ -1132,7 +1148,8 @@ struct HomeView: View {
 
     /// Legend and row dot colour: the bar colour at full strength, with 예정 a touch brighter so a 6pt dot still reads.
     private static func legendColor(_ section: WorkSection) -> Color {
-        switch section {
+        if CE.borderless { return workColor(section) }
+        return switch section {
         case .next: CE.wash.opacity(0.38)
         case .hold: CE.warn
         default: workColor(section)
@@ -1152,7 +1169,7 @@ struct HomeView: View {
             }
         }
         .font(CEFont.meta).foregroundStyle(CE.ink2)
-        let todayText = Text("오늘 끝냄 \(today)").font(CEFont.meta.weight(.semibold)).monospacedDigit().foregroundStyle(CE.success)
+        let todayText = Text("오늘 끝냄 \(today)").font(CEFont.meta.weight(.semibold)).monospacedDigit().foregroundStyle(CE.borderless ? CE.ink2 : CE.success)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 head.fixedSize()
@@ -1273,7 +1290,9 @@ struct HomeView: View {
                     Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                         .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
                     HStack(spacing: 8) {
-                        if let badge { Tag(badge.text, tone: badge.tone) }
+                        if let badge {
+                            if isMac { Tag(badge.text, tone: badge.tone) } else { Text(badge.text).lineLimit(1).fixedSize() }
+                        }
                         if !who.isEmpty { Text(who).lineLimit(1) }
                         if !time.isEmpty { Text(time).monospacedDigit().lineLimit(1).fixedSize() }
                     }
@@ -1290,9 +1309,9 @@ struct HomeView: View {
 
     private func reportMark(_ kind: String) -> (icon: String, tint: Color) {
         switch kind {
-        case "완료": ("checkmark.circle", CE.success)
+        case "완료": ("checkmark.circle", CE.borderless ? CE.ink2 : CE.success)
         case "진행": ("arrow.forward.circle", CE.live)
-        case "질문": ("questionmark.circle", CE.attention)
+        case "질문": ("questionmark.circle", CE.borderless ? CE.ink2 : CE.attention)
         case "막힘": ("exclamationmark.octagon", CE.danger)
         case "답변": ("arrowshape.turn.up.left", CE.ink3)
         default: ("bell", CE.ink3)
@@ -1445,7 +1464,7 @@ struct HomeCard<Accessory: View, Content: View>: View {
                 // Rows and dividers sit flush: the 4pt gap is only under the header.
                 VStack(alignment: .leading, spacing: 0) { content }
             }
-            .padding(.horizontal, isMac ? 16 : 14)
+            .padding(.horizontal, isMac || CE.borderless ? 16 : 14)
             .padding(.top, isMac ? 10 : 8)
             .padding(.bottom, isMac ? 12 : 10)
         }
@@ -1454,15 +1473,15 @@ struct HomeCard<Accessory: View, Content: View>: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text(title).font(CEFont.section).tracking(-0.14).foregroundStyle(CE.ink)
+            Text(title).font(!isMac && CE.borderless ? CEFont.title : CEFont.section).tracking(-0.14).foregroundStyle(CE.ink)
                 .lineLimit(1).fixedSize()
                 .accessibilityAddTraits(.isHeader)
             if let count, count > 0 {
                 Text("\(count)")
-                    .font(CEFont.caption.weight(.semibold)).monospacedDigit().foregroundStyle(CE.ink)
-                    .padding(.horizontal, 6)
-                    .frame(minWidth: 20, minHeight: 20)
-                    .background(CE.wash.opacity(0.12), in: CECapsule())
+                    .font(isMac ? CEFont.caption.weight(.semibold) : CEFont.secondary).monospacedDigit().foregroundStyle(isMac ? CE.ink : CE.ink2)
+                    .padding(.horizontal, isMac ? 6 : 0)
+                    .frame(minWidth: isMac ? 20 : nil, minHeight: 20)
+                    .background(isMac ? CE.wash.opacity(0.12) : .clear, in: CECapsule())
                     .fixedSize()
                     .accessibilityLabel("\(count)건")
             }
@@ -1500,7 +1519,7 @@ private struct HomeHeaderLink: View {
         Button(action: action) {
             Text(title)
                 .font(CEFont.secondary.weight(.medium))
-                .foregroundStyle(CE.accent)
+                .foregroundStyle(CE.borderless ? CE.ink2 : CE.accent)
                 .underline(isMac && hovering, color: CE.accent.opacity(0.7))
                 .lineLimit(1).fixedSize()
                 .frame(minWidth: isMac ? nil : 44, minHeight: isMac ? 32 : 44, alignment: .trailing)
@@ -1543,7 +1562,7 @@ private struct HomeIconButton: View {
                     .padding(.horizontal, 11)
                     .frame(height: size)
                     .background(CECapsule().fill(fill))
-                    .overlay { CECapsule().strokeBorder(isEnabled ? CE.lineStrong : CE.line) }
+                    .overlay { if !CE.borderless { CECapsule().strokeBorder(isEnabled ? CE.lineStrong : CE.line) } }
                     .frame(minWidth: hit, minHeight: hit)
                     .contentShape(Rectangle())
                 }
@@ -1560,7 +1579,7 @@ private struct HomeIconButton: View {
                         .foregroundStyle(ink)
                         .frame(width: size, height: size)
                         .background(Circle().fill(fill))
-                        .overlay { Circle().strokeBorder(isEnabled ? CE.lineStrong : CE.line) }
+                        .overlay { if !CE.borderless { Circle().strokeBorder(isEnabled ? CE.lineStrong : CE.line) } }
                         .frame(width: hit, height: hit)
                         .contentShape(Rectangle())
                 }
@@ -1574,7 +1593,7 @@ private struct HomeIconButton: View {
     }
 
     private var ink: Color { isEnabled ? (hovering ? CE.ink : CE.ink2) : CE.ink3.opacity(0.75) }
-    private var fill: Color { CE.wash.opacity(isEnabled ? (hovering ? 0.12 : 0.07) : 0.035) }
+    private var fill: Color { CE.borderless && isEnabled && !hovering ? CE.controlFill : CE.wash.opacity(isEnabled ? (hovering ? 0.12 : 0.07) : 0.035) }
 }
 
 /// Segmented capsule: each part's width is proportional to its count, 1pt gaps between parts.
@@ -1764,9 +1783,10 @@ private struct HomeNoteLine: View {
     }
 }
 
+/// 카드 안 줄 사이의 선. 깔끔은 자리만 남기고 그리지 않는다(줄은 간격으로 나눈다).
 struct HomeDivider: View {
     var body: some View {
-        Rectangle().fill(CE.line).frame(height: 1).accessibilityHidden(true)
+        Rectangle().fill(CE.borderless ? .clear : CE.line).frame(height: 1).accessibilityHidden(true)
     }
 }
 
@@ -1833,13 +1853,18 @@ enum InboxHomePolicy {
     }
 
     static func inboxCount(decisions: [Decision], members: [Member]) -> Int {
-        decisions.filter { $0.status == "open" }.count + approvals(members).count
+        // 승인 카드가 열린 직원은 그 카드로만 센다(같은 창을 두 번 세지 않는다).
+        let carded = Set(decisions.filter { $0.status == "open" && $0.isToolPermission }.compactMap(\.memberId))
+        return decisions.filter { $0.status == "open" }.count + approvals(members).filter { !carded.contains($0.id) }.count
     }
 
     /// Matches the server's additive needsCount, including separate delivery interventions for one employee.
     static func needsCount(decisions: [Decision], todos: [Todo], members: [Member], notices: DeliveryNotices?) -> Int {
         decisions.filter { $0.status == "open" }.count + todos.filter { !$0.done }.count
-            + members.filter { $0.status == "blocked" && ["permission", "selection"].contains($0.blockedReason ?? "") }.count
+            + members.filter { member in
+                member.status == "blocked" && ["permission", "selection"].contains(member.blockedReason ?? "")
+                    && !decisions.contains { $0.status == "open" && $0.isToolPermission && $0.memberId == member.id }
+            }.count
             + members.filter { $0.status == "error" }.count
             + (notices?.members.reduce(0) { $0 + max(0, $1.needsOwnerCount) } ?? 0)
             + max(0, notices?.unassigned.needsOwnerCount ?? 0)
@@ -1990,7 +2015,7 @@ struct TodoCompletionEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CESpace.m) {
-            Text(review.todo.title).font(CEFont.section).layoutProbe("todo.title")
+            Text(review.todo.title).font(isMac ? CEFont.section : CEFont.title).layoutProbe("todo.title")
             // 0.2.7: 했음 · 필요 없음 · 팀장에게 맡김. 결과에 맞는 글로 팀장에게 간다.
             // 옛 서버는 결과를 몰라 '했음'으로 보낸다: 그때는 고르지 않게 한다(capabilities.revisions).
             if store.serverTakesRevisions {

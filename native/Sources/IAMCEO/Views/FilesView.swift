@@ -193,8 +193,14 @@ struct FilesView: View {
 
     private var emptyLibrary: some View {
         ScrollView {
+            #if os(iOS)
+            // iPhone: 끌어다 놓는 상자처럼 보이는 판 없이, 시스템의 빈 화면을 가운데에.
+            PhoneEmpty(icon: "folder", title: String(localized: "아직 자료가 없어요"), detail: String(localized: "팀이 만든 자료가 여기에 모여요"))
+                .containerRelativeFrame(.vertical) { height, _ in height * 0.9 }
+            #else
             EmptyTile(icon: "folder", title: String(localized: "아직 올린 자료가 없습니다"), detail: String(localized: "팀원이 자료를 올리면 여기에 모입니다."))
                 .ceContentColumn()
+            #endif
         }
         #if os(iOS)
         .refreshable { await store.refresh() }
@@ -328,7 +334,12 @@ struct FilesView: View {
                 if showsChips { kindChips }
                 searchStatus
                 if shown.isEmpty {
+                    #if os(iOS)
+                    PhoneEmpty(icon: "magnifyingglass", title: String(localized: "맞는 자료가 없습니다"), detail: String(localized: "검색어나 종류를 바꿔 보세요."))
+                        .padding(.top, 48)
+                    #else
                     noMatch
+                    #endif
                 } else {
                     Plate(padding: 0) {
                         LazyVStack(spacing: 0) {
@@ -479,6 +490,22 @@ struct FilesView: View {
     }
 }
 
+#if os(iOS)
+/// 자료가 없을 때의 가운데 안내(시스템 빈 화면). 글 크기는 앱의 세 단계(제목 17, 본문 15)에 맞춘다.
+private struct PhoneEmpty: View {
+    let icon: String
+    let title: String
+    let detail: String
+    var body: some View {
+        ContentUnavailableView {
+            Label { Text(title).font(.headline).foregroundStyle(CE.ink) } icon: { Image(systemName: icon).foregroundStyle(CE.ink3) }
+        } description: {
+            Text(detail).font(.subheadline).foregroundStyle(CE.ink2)
+        }
+    }
+}
+#endif
+
 // MARK: - List row
 
 /// Web .fl-row: title (14.5/600 at 1.35), up to two lines of summary (13 at 1.45, ink-2), then the kind tag · who ·
@@ -493,7 +520,8 @@ private struct FileRow: View {
 
     private var title: String { file.title.isEmpty ? String(localized: "제목 없는 자료") : file.title }
     private var imageAttachment: Attachment? { file.attachments.first(where: \.isImage) }
-    private var byline: String { [file.who, fileTime(file.createdAt)].filter { !$0.isEmpty }.joined(separator: " · ") }
+    /// 깔끔: 종류도 꼬리표 대신 이 줄의 첫 낱말로 적는다.
+    private var byline: String { [CE.borderless ? fileKindName(file.kind) : "", file.who, fileTime(file.createdAt)].filter { !$0.isEmpty }.joined(separator: " · ") }
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -514,7 +542,7 @@ private struct FileRow: View {
                     }
                     // web .fl-row__meta: wraps under the tag when the name and time do not fit beside it.
                     ChipFlow(spacing: 7, lineSpacing: 3) {
-                        KindTag(kind: file.kind)
+                        if !CE.borderless { KindTag(kind: file.kind) }
                         // 0.2.10: 원본(pptx·pdf 등)이 함께 든 페이지.
                         if let original = FileOriginals.label(file) { Tag(String(localized: "원본 \(original)")) }
                         Text(byline).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1)
@@ -559,7 +587,7 @@ private struct RowThumb: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(10), style: .continuous)
-        shape.fill(CE.bgDeep.opacity(0.5))
+        shape.fill(CE.setupWell())
             .frame(width: 52, height: 52)
             .overlay {
                 if let thumb, thumbAPI === store.api {
@@ -758,7 +786,7 @@ private struct FileReaderContent: View {
 
     var body: some View {
         ScrollView {
-            if framed {
+            if framed && !CE.borderless {
                 Plate(padding: 0) { column }
                     .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 28)
             } else {
@@ -1147,6 +1175,10 @@ private struct FileReaderContent: View {
 private struct KindTag: View {
     let kind: String
     var body: some View {
+        // 깔끔: 상자 없이 작성자·시각과 같은 글줄로.
+        if CE.borderless {
+            Text(fileKindName(kind)).font(isMac ? .ceSystem(size: 13) : CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
+        } else {
         Text(fileKindName(kind))
             .font(isMac ? .ceSystem(size: 11.5, weight: .semibold) : .caption2.weight(.semibold))
             .foregroundStyle(kind == "artifact" ? CE.onSelection : CE.ink)
@@ -1154,6 +1186,7 @@ private struct KindTag: View {
             .frame(minHeight: 19)
             .background(kind == "artifact" ? CE.violet.opacity(0.45) : CE.wash.opacity(0.1), in: RoundedRectangle(cornerRadius: CERadius.r(6), style: .continuous))
             .fixedSize()
+        }
     }
 }
 
@@ -1512,9 +1545,9 @@ private struct TableBlock: View {
         }
         .frame(height: tall ? cap : nil)
         .scrollBounceBehavior(.basedOnSize)
-        .background(CE.bgDeep.opacity(0.5))
+        .background(CE.setupWell())
         .clipShape(shape)
-        .overlay { shape.strokeBorder(CE.line) }
+        .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if abs(boxWidth - width) > 0.5 { boxWidth = width }
         }
@@ -1694,7 +1727,7 @@ private struct ArtifactViewer: View {
         .frame(maxWidth: .infinity)
         .frame(height: reservedHeight)
         .background(CE.bg.opacity(0.6), in: RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous).strokeBorder(CE.line) }
+        .overlay { RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
         .accessibilityElement(children: .combine)
     }
 
@@ -1773,7 +1806,7 @@ private struct ArtifactViewer: View {
             }
             .background(CE.bg)
             .clipShape(RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous).strokeBorder(CE.line) }
+            .overlay { RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
             .accessibilityLabel("\(file.title) 미리보기")
     }
 
@@ -1824,7 +1857,7 @@ private struct ArtifactFullView: View {
         CESheet(title.isEmpty ? String(localized: "제목 없는 자료") : title, icon: "macwindow", width: width, scrolls: false) {
             SandboxedHTML(html: artifact.html, rule: artifact.rule, title: title)
                 .clipShape(RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous).strokeBorder(CE.line) }
+                .overlay { RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 #if os(iOS)
                 .padding(.bottom, CESpace.l)
@@ -2210,7 +2243,7 @@ private struct AttachmentThumb: View {
                     }
                 }
                 .clipShape(shape)
-                .overlay { shape.strokeBorder(CE.wash.opacity(hovering ? 0.28 : 0.1)) }
+                .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(hovering ? 0.28 : 0.1))) }
                 .contentShape(shape)
                 .animation(.linear(duration: 0.12), value: hovering)
         }
@@ -2226,9 +2259,9 @@ private struct AttachmentThumb: View {
 
     @ViewBuilder private func well(_ shape: RoundedRectangle) -> some View {
         if let height {
-            shape.fill(CE.bgDeep.opacity(0.5)).frame(maxWidth: .infinity).frame(height: height)
+            shape.fill(CE.setupWell()).frame(maxWidth: .infinity).frame(height: height)
         } else {
-            shape.fill(CE.bgDeep.opacity(0.5)).aspectRatio(4 / 3, contentMode: .fit).frame(maxWidth: .infinity)
+            shape.fill(CE.setupWell()).aspectRatio(4 / 3, contentMode: .fit).frame(maxWidth: .infinity)
         }
     }
 
@@ -2277,7 +2310,7 @@ private struct AttachmentChip: View {
             .padding(.horizontal, 14).padding(.vertical, 6)
             .frame(minHeight: isMac ? 36 : 44)
             .background(CE.wash.opacity(hovering ? 0.13 : 0.07), in: shape)
-            .overlay { shape.strokeBorder(CE.wash.opacity(0.1)) }
+            .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
             .contentShape(shape)
             .animation(.linear(duration: 0.12), value: hovering)
         }
@@ -2354,9 +2387,9 @@ private struct SingleImage: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 120)
-                .background(CE.bgDeep.opacity(0.5))
+                .background(CE.setupWell())
                 .clipShape(shape)
-                .overlay { shape.strokeBorder(CE.wash.opacity(hovering ? 0.28 : 0.1)) }
+                .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(hovering ? 0.28 : 0.1))) }
                 .contentShape(shape)
                 .animation(.linear(duration: 0.12), value: hovering)
             }
@@ -2463,7 +2496,7 @@ private struct FileCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(CE.wash.opacity(0.05), in: shape)
-        .overlay { shape.strokeBorder(CE.line) }
+        .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
         .quickLookPreview($preview)
         .modifier(AttachmentActions(attachment: attachment))
     }
@@ -2513,7 +2546,7 @@ private struct PDFBlock: View {
                     .frame(height: viewportLimit(viewport, 0.95, cap: 900, floor: 360))
                     .background(CE.isStandard ? Color(hex: 0x2A2838) : CE.surfaceAlt)
                     .clipShape(shape)
-                    .overlay { shape.strokeBorder(CE.line) }
+                    .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
                     .accessibilityLabel("\(attachment.displayName) 미리보기")
             } else if let error = source.error {
                 HStack(spacing: 10) {
@@ -2738,7 +2771,7 @@ private struct AudioStrip: View {
         .padding(.leading, 2).padding(.trailing, 14)
         .frame(minHeight: 48)
         .background(CE.wash.opacity(0.05), in: shape)
-        .overlay { shape.strokeBorder(CE.line) }
+        .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
     }
 
     private func clock(_ seconds: Double) -> String {
@@ -2978,13 +3011,13 @@ private extension View {
     /// Quiet surface for attachment tiles and cards (shared with Chat and Inbox). Not glass.
     func fileInset(radius: CGFloat = CERadius.control) -> some View {
         background(CE.isStandard ? Color.black.opacity(0.2) : CE.chipBg, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(CE.line) }
+            .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
     }
 
     /// Deep well for source-like blocks in the reader (web .fl-path, .vw-code__scroll: rgb(5 4 11 / .5)). Not glass.
     func recessed(radius: CGFloat = CERadius.control, opacity: Double = 0.5) -> some View {
-        background(CE.bgDeep.opacity(opacity), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(CE.line) }
+        background(CE.setupWell(opacity), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(CE.setupRim(CE.line)) }
     }
 }
 
@@ -3000,14 +3033,18 @@ struct ViewerButtonStyle: ButtonStyle {
         @State private var hovering = false
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: CERadius.r(11), style: .continuous)
-            configuration.label
+            HStack(spacing: 5) {
+                // 테두리·강조색이 없는 깔끔은 켜짐을 체크로 알린다.
+                if on, CE.borderless { Image(systemName: "checkmark").font(.ceSystem(size: 10, weight: .bold)).accessibilityHidden(true) }
+                configuration.label
+            }
                 .font(isMac ? .ceSystem(size: 13.5, weight: .semibold) : CEFont.secondary.weight(.semibold))
                 .lineLimit(1)
                 .foregroundStyle(!isEnabled ? CE.ink3 : on ? CE.onSelection : CE.ink)
                 .padding(.horizontal, 13)
                 .frame(height: 34)
-                .background(on ? CE.violet.opacity(0.42) : CE.wash.opacity(fill), in: shape)
-                .overlay { shape.strokeBorder(CE.wash.opacity(0.1)) }
+                .background(on ? CE.borderless ? CE.selectionFill : CE.violet.opacity(0.42) : CE.wash.opacity(fill), in: shape)
+                .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
                 // iPhone: 44pt touch target around the 34pt button.
                 .padding(.vertical, isMac ? 0 : 5)
                 .contentShape(Rectangle())
@@ -3036,8 +3073,9 @@ private struct FilterChipStyle: ButtonStyle {
                 .foregroundStyle(on ? CE.onSelection : hovering ? CE.ink : CE.ink2)
                 .padding(.horizontal, 13)
                 .frame(height: isMac ? 36 : 34)
-                .background(on ? CE.violet.opacity(0.42) : CE.wash.opacity(configuration.isPressed ? 0.13 : hovering ? 0.10 : 0.05), in: CECapsule())
-                .overlay { CECapsule().strokeBorder(on ? CE.wash.opacity(0.16) : CE.line) }
+                .background(on ? CE.borderless ? CE.selectionFill : CE.violet.opacity(0.42)
+                                : CE.wash.opacity(configuration.isPressed ? 0.13 : hovering ? 0.10 : CE.borderless ? 0 : 0.05), in: CECapsule())
+                .overlay { CECapsule().strokeBorder(CE.setupRim(on ? CE.wash.opacity(0.16) : CE.line)) }
                 // iPhone: 44pt touch target around the 34pt capsule.
                 .padding(.vertical, isMac ? 0 : 5)
                 .contentShape(Rectangle())

@@ -1,0 +1,268 @@
+import SwiftUI
+
+// MARK: - 0.3.4 비서의 모습: 아잉이
+//
+// 대표(12-23): "내 비서가 아잉이인것처럼", "아잉이 종류로 각각 프로젝트의 비서를 구분". 프로젝트마다 아잉이 하나를 고르고(서버가 간직해
+// Mac·iPhone 이 같다), 프로젝트 목록·대화 머리·답 쓰는 줄·첫 만남에 그 아잉이를 그린다. 그림은 Resources/Characters 의 두 표정이다.
+
+/// 아잉이 종류. 차례와 값은 서버 shared/types.ts 의 SECRETARY_CHARACTERS 와 같다.
+enum SecretaryCharacter: String, CaseIterable, Identifiable, Sendable {
+    case aing, gold = "aing_gold", rainbow = "aing_rainbow", ruby = "aing_ruby", busan = "aing_busan", seoul = "aing_seoul", dev = "aing_dev"
+    case strawberryCake = "aing_cake_strawberry", chocoCake = "aing_cake_choco", hwoo = "aing_hwoo", pepero = "aing_pepero", santa = "aing_santa", reindeer = "aing_reindeer"
+
+    enum Mood: String, Sendable { case calm, worried }
+
+    var id: String { rawValue }
+    /// 모르는 값(더 새로운 서버)과 옛 서버(값 없음)는 보라 아잉이.
+    init(server value: String?) { self = value.flatMap(Self.init(rawValue:)) ?? .aing }
+    func image(_ mood: Mood = .calm) -> String { "\(rawValue)-\(mood.rawValue)" }
+
+    /// 대표가 부르는 이름(종류와 상관없이 하나).
+    static var name: String { String(localized: "아잉이") }
+    /// 고르기 화면의 짧은 이름('보라'). 모두 '아잉이'로 끝나 되풀이되지 않게 뗀다.
+    var shortTitle: String {
+        let short = title.replacingOccurrences(of: Self.name, with: "").trimmingCharacters(in: .whitespaces)
+        return short.isEmpty ? title : short
+    }
+    var title: String {
+        switch self {
+        case .aing: String(localized: "보라 아잉이")
+        case .gold: String(localized: "황금 아잉이")
+        case .rainbow: String(localized: "무지개 아잉이")
+        case .ruby: String(localized: "루비 아잉이")
+        case .busan: String(localized: "부산 갈매기 아잉이")
+        case .seoul: String(localized: "서울의 밤 아잉이")
+        case .dev: String(localized: "개발에 찌든 아잉이")
+        case .strawberryCake: String(localized: "딸기 케이크 아잉이")
+        case .chocoCake: String(localized: "초코 케이크 아잉이")
+        case .hwoo: String(localized: "흑우 아잉이")
+        case .pepero: String(localized: "빼빼로 아잉이")
+        case .santa: String(localized: "산타 아잉이")
+        case .reindeer: String(localized: "순록 아잉이")
+        }
+    }
+}
+
+extension SecretaryCharacter {
+    /// 0.3.4: 깔끔 테마에서 내 말풍선의 바탕(그 아잉이의 색을 옅게). 글은 늘 검정이라 밝음·어둠이 같다.
+    var bubbleHex: UInt32 {
+        switch self {
+        case .aing: 0xDCD3FF
+        case .gold: 0xFFE68A
+        case .rainbow: 0xFFD3C2
+        case .ruby: 0xF7C8F7
+        case .busan: 0xCBE3F7
+        case .seoul: 0xC5CEFF
+        case .dev: 0xCBD5E8
+        case .strawberryCake: 0xFFCDDD
+        case .chocoCake: 0xEBCFBB
+        case .hwoo: 0xD4CBE2
+        case .pepero: 0xFFC6CB
+        case .santa: 0xFFD0C7
+        case .reindeer: 0xEAD3B6
+        }
+    }
+    /// 내 말풍선 바탕. 다른 테마는 그 테마의 색을 쓴다(nil).
+    @MainActor var bubble: Color? { CE.style.id == .clean ? CE.style.dark ? Color(hex: deepBubbleHex) : Color(hex: bubbleHex) : nil }
+    /// 어두운 화면의 내 말풍선: 같은 색상을 가라앉힌 짙은 색(흰 글).
+    var deepBubbleHex: UInt32 {
+        let r = Double((bubbleHex >> 16) & 255) / 255, g = Double((bubbleHex >> 8) & 255) / 255, b = Double(bubbleHex & 255) / 255
+        let high = max(r, g, b), spread = high - min(r, g, b)
+        guard high > 0, spread > 0 else { return 0x444F66 }
+        let saturation = min(0.5, spread / high * 1.9 + 0.1), value = 0.40
+        // 색상은 그대로 두고 채도와 밝기만 바꾼다: 채널마다 (가장 밝은 값에서 떨어진 비율)을 새 채도로 늘인다.
+        func channel(_ c: Double) -> UInt32 { UInt32((value * (1 - saturation * (high - c) / spread) * 255).rounded()) }
+        return channel(r) << 16 | channel(g) << 8 | channel(b)
+    }
+}
+
+#if os(iOS)
+extension SecretaryCharacter {
+    @MainActor private static var icons: [SecretaryCharacter: UIImage] = [:]
+    /// 메뉴 줄의 그림(메뉴는 그림을 원래 크기로 그리고 글자색으로 물들인다).
+    @MainActor var menuIcon: UIImage? {
+        if let made = Self.icons[self] { return made }
+        guard let source = UIImage(named: image()) else { return nil }
+        let size = CGSize(width: 30, height: 30)
+        let made = UIGraphicsImageRenderer(size: size).image { _ in source.draw(in: CGRect(origin: .zero, size: size)) }.withRenderingMode(.alwaysOriginal)
+        Self.icons[self] = made
+        return made
+    }
+}
+#endif
+
+/// 아잉이 그림 한 장. `lively` 면 천천히 숨 쉬듯 움직인다(답을 쓰는 중·첫 만남에만. 동작 줄이기면 멈춘다).
+struct SecretaryAvatar: View {
+    let character: SecretaryCharacter
+    var mood: SecretaryCharacter.Mood = .calm
+    var size: CGFloat = 32
+    var lively = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ceTabVisible) private var tabVisible
+
+    /// 그 시각의 들림(0~1). 위치 이동은 배치와 따로 시각에서 바로 셈한다(ChatTypingDots 와 같은 까닭).
+    static func breath(at time: TimeInterval) -> Double { time.isFinite ? (1 - cos(time * 2 * .pi / 1.6)) / 2 : 0 }
+
+    var body: some View {
+        let moving = lively && !reduceMotion && tabVisible
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
+            let lift = moving ? Self.breath(at: context.date.timeIntervalSinceReferenceDate) : 0
+            Image(character.image(mood))
+                .resizable().interpolation(.high).scaledToFit()
+                .frame(width: size, height: size)
+                .scaleEffect(x: 1 + 0.03 * (1 - lift), y: 1 - 0.04 * (1 - lift), anchor: .bottom)
+                .offset(y: -size * 0.05 * lift)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+extension AppStore {
+    /// 지금 프로젝트 비서의 모습. 비서 모드가 아니면 nil.
+    var secretaryCharacter: SecretaryCharacter? {
+        guard let mode = projectSecretary else { return nil }
+        return SecretaryCharacter(server: mode.character)
+    }
+    /// 목록의 한 프로젝트가 비서 모드면 그 비서의 모습.
+    func secretaryCharacter(of project: ProjectSummary) -> SecretaryCharacter? {
+        guard project.secretaryMode == true, !project.isHq else { return nil }
+        // 고른 프로젝트는 상태가 먼저 바뀐다(목록은 뒤따라온다).
+        if stateProjectID == project.id, let now = secretaryCharacter { return now }
+        return SecretaryCharacter(server: project.secretaryCharacter)
+    }
+    /// 아잉이를 바꾼다. 성공이면 nil, 실패면 보일 까닭.
+    func pickSecretaryCharacter(_ character: SecretaryCharacter, projectID: String) async -> String? {
+        guard let api else { return String(localized: "서버에 연결되지 않았습니다") }
+        do {
+            let result = try await api.setSecretaryCharacter(projectID: projectID, character: character.rawValue)
+            guard stillCurrent(api) else { return nil }
+            if state?.project.id == projectID { state?.project.secretary?.character = result.project.secretary?.character }
+            if let index = bootstrap?.projects.firstIndex(where: { $0.id == projectID }) {
+                bootstrap?.projects[index].secretaryCharacter = result.project.secretary?.character
+            }
+            return nil
+        } catch let failure as APIError { return friendlyError(failure.message, code: failure.code) }
+        catch { return String(localized: "바꾸지 못했습니다. 잠시 뒤 다시 해 주세요.") }
+    }
+}
+
+struct SecretaryCharacterSelection: Identifiable, Equatable {
+    let projectID: String
+    var id: String { projectID }
+}
+
+/// 아잉이 고르기. 누르면 바로 바뀐다. 다른 프로젝트가 쓰는 아잉이에는 그 프로젝트 이름을 적어 겹치지 않게 돕는다.
+struct SecretaryCharacterSheet: View {
+    @Environment(AppStore.self) private var store
+    let projectID: String
+    @State private var saving: SecretaryCharacter?
+    @State private var failure: String?
+
+    private var project: ProjectSummary? { store.projects.first { $0.id == projectID } }
+    private var current: SecretaryCharacter? { project.flatMap { store.secretaryCharacter(of: $0) } }
+
+    /// 아잉이 → 그 아잉이를 쓰는 다른 프로젝트 이름.
+    static func users(_ projects: [ProjectSummary], except id: String) -> [SecretaryCharacter: String] {
+        projects.filter { $0.id != id && $0.secretaryMode == true && !$0.isHq }
+            .reduce(into: [:]) { $0[SecretaryCharacter(server: $1.secretaryCharacter), default: $1.name] = $1.name }
+    }
+
+    var body: some View {
+        let users = Self.users(store.projects, except: projectID)
+        CESheet(String(localized: "아잉이 고르기"), subtitle: nil) {
+            VStack(spacing: 14) {
+                if let failure { InlineNotice(tone: .attention, title: failure) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 150), spacing: 8)], spacing: 14) {
+                    ForEach(SecretaryCharacter.allCases) { cell($0, user: users[$0]) }
+                }
+            }
+        }
+        #if os(iOS)
+        .environment(\.systemSheet, true)
+        .sensoryFeedback(.selection, trigger: current)
+        .presentationDetents([.fraction(0.7), .large])
+        .presentationDragIndicator(.visible)
+        #endif
+    }
+
+    private func cell(_ character: SecretaryCharacter, user: String?) -> some View {
+        let chosen = (saving ?? current) == character
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(18), style: .continuous)
+        return Button {
+            guard saving == nil, !chosen else { return }
+            saving = character; failure = nil
+            Task {
+                failure = await store.pickSecretaryCharacter(character, projectID: projectID)
+                saving = nil
+            }
+        } label: {
+            VStack(spacing: 7) {
+                // 원의 색이 곧 내 말풍선 색이다.
+                Circle().fill((character.bubble ?? Color(hex: character.bubbleHex)).opacity(chosen ? 1 : 0.5))
+                    .frame(width: 88, height: 88)
+                    .overlay { SecretaryAvatar(character: character, size: 66).scaleEffect(chosen ? 1.08 : 1) }
+                    .overlay { if chosen { Circle().strokeBorder(CE.ink, lineWidth: 2.5) } }
+                VStack(spacing: 1) {
+                    Text(character.shortTitle).font(.footnote.weight(chosen ? .semibold : .medium)).foregroundStyle(CE.ink)
+                    if let user { Text(user).font(.caption2).foregroundStyle(CE.ink2) }
+                }
+                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 124, alignment: .top)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .animation(.spring(duration: 0.32, bounce: 0.3), value: chosen)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(user.map { String(localized: "\(character.title), \($0)에서 쓰는 중") } ?? character.title)
+        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+// MARK: - 0.3.4 새 말풍선의 움직임
+
+/// 방금 도착한 글의 id. 행이 처음 그려질 때 한 번만 쓰고 지운다. 관찰하지 않는 상자라 바뀌어도 화면이 다시 계산되지 않는다.
+@MainActor final class ChatArrivals {
+    private(set) var ids: Set<String> = []
+    /// 새 글로 볼 최대 수. 한꺼번에 많이 오면(다시 연결 등) 움직이지 않고 바로 보인다.
+    static let limit = 4
+
+    /// 맨 끝에 붙은 새 글만 고른다. 앞쪽이 늘었거나(이전 글) 첫 글이 바뀌었으면 없다.
+    static func appended(old: [Message], new: [Message]) -> [String] {
+        guard let last = old.last, let at = new.lastIndex(where: { $0.id.utf8.elementsEqual(last.id.utf8) }) else { return [] }
+        let known = Set(old.map(\.id))
+        let added = new[(at + 1)...].map(\.id).filter { !known.contains($0) }
+        return added.count > limit ? [] : added
+    }
+    func mark(_ new: [String]) { ids = Set(new) }
+    func contains(_ id: String) -> Bool { ids.contains(id) }
+    func finish(_ id: String) { ids.remove(id) }
+}
+
+/// 말하는 쪽 아래 모서리에서 살짝 커지며 떠오른다. 그리는 모양만 바꾸고 자리·높이는 처음부터 다 잡는다(목록 배치와 맨 아래 따라가기를 건드리지 않는다).
+struct ChatArrivalEffect: ViewModifier {
+    let mine: Bool
+    let done: () -> Void
+    @State private var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(arriving: Bool, mine: Bool, done: @escaping () -> Void) {
+        self.mine = mine; self.done = done
+        _shown = State(initialValue: !arriving)
+    }
+
+    func body(content: Content) -> some View {
+        let still = shown || reduceMotion
+        content
+            // 투명도는 커지는 움직임보다 먼저 끝난다: 답을 기다리던 말풍선이 사라진 자리가 비어 보이지 않게.
+            .animation(.easeOut(duration: 0.12)) { $0.opacity(shown ? 1 : mine || reduceMotion ? 0 : 0.6) }
+            .scaleEffect(still ? 1 : mine ? 0.94 : 0.9, anchor: mine ? .bottomTrailing : .topLeading)
+            .offset(y: still ? 0 : mine ? 26 : 0)
+            .onAppear {
+                guard !shown else { return }
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.42, bounce: 0.22)) { shown = true }
+                done()
+            }
+    }
+}

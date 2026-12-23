@@ -30,4 +30,103 @@ final class ToolPermissionCardTests: XCTestCase {
         XCTAssertFalse(try decode(#"{"id":"d3","kind":"usage_limit"}"#).isToolPermission)
         XCTAssertFalse(try decode(#"{"id":"d4"}"#).isToolPermission)
     }
+
+    // MARK: 0.3.4 승인 카드
+
+    private func info(_ permission: String, options: String = #"[{"k":"allow","label":"허용"},{"k":"deny","label":"거절"}]"#) throws -> PermissionCardInfo {
+        let card = try decode(#"{"id":"d5","kind":"tool_permission","title":"명령 실행: ls","status":"open","options":\#(options),"toolPermission":\#(permission)}"#)
+        return try XCTUnwrap(PermissionCardInfo(card))
+    }
+
+    func testDecodesNewFieldsAndSurvivesBadOnes() throws {
+        let card = try decode(#"""
+        {"id":"d6","kind":"tool_permission","title":"t","toolPermission":{"tool":"Bash","action":"명령 실행","target":"ls","source":"hook","command":"ls -l",
+         "truncated":true,"description":"목록을 봅니다","reasonText":{"code":"card.tool_permission.why_safety","params":{}},"deletes":false,"expiresAt":null}}
+        """#)
+        let permission = try XCTUnwrap(card.toolPermission)
+        XCTAssertEqual(permission.source, "hook")
+        XCTAssertEqual(permission.command, "ls -l")
+        XCTAssertEqual(permission.truncated, true)
+        XCTAssertEqual(permission.description, "목록을 봅니다")
+        XCTAssertEqual(permission.reasonText?.code, "card.tool_permission.why_safety")
+        XCTAssertEqual(permission.deletes, false)
+        // 새 칸의 형이 어긋나면 그 칸만 비운다.
+        let odd = try decode(#"{"id":"d7","kind":"tool_permission","toolPermission":{"tool":"Bash","action":"a","target":"ls","source":"hook","command":3,"deletes":"yes","reasonText":"x"}}"#)
+        XCTAssertEqual(odd.toolPermission?.target, "ls")
+        XCTAssertEqual(odd.toolPermission?.source, "hook")
+        XCTAssertNil(odd.toolPermission?.command)
+        XCTAssertNil(odd.toolPermission?.deletes)
+    }
+
+    func testOnlyCardsWithASourceUseTheNewLook() throws {
+        let old = try decode(#"{"id":"d8","kind":"tool_permission","toolPermission":{"tool":"Bash","action":"a","target":"ls"}}"#)
+        XCTAssertNil(PermissionCardInfo(old), "옛 서버의 카드는 보통 결재 모양 그대로")
+        XCTAssertFalse(old.answersInChat)
+        XCTAssertTrue(try decode(#"{"id":"d9","kind":"tool_permission","toolPermission":{"tool":"Bash","action":"a","target":"ls","source":"screen"}}"#).answersInChat)
+        XCTAssertTrue(try decode(#"{"id":"d10"}"#).answersInChat)
+        XCTAssertFalse(try decode(#"{"id":"d11","kind":"usage_limit"}"#).answersInChat)
+    }
+
+    func testCutCardLocksEverythingButDeclining() throws {
+        let hook = try info(#"{"tool":"Bash","action":"a","target":"x","source":"hook","command":"x","truncated":true}"#)
+        XCTAssertEqual(hook.options.filter(hook.locks).map(\.k), ["allow"])
+        XCTAssertNil(hook.option(number: 1), "숫자 단축키로도 허용할 수 없다")
+        XCTAssertEqual(hook.option(number: 2)?.k, "deny")
+        let screen = #"[{"k":"opt1","label":"Yes"},{"k":"opt2","label":"Yes, and don't ask again"},{"k":"opt3","label":"No, and tell it why"},{"k":"esc","label":"Esc 누르기"}]"#
+        let cut = try info(#"{"tool":"","action":"a","target":"x","source":"screen","truncated":true}"#, options: screen)
+        XCTAssertEqual(cut.options.filter(cut.locks).map(\.k), ["opt1", "opt2"])
+        XCTAssertNil(cut.option(number: 4), "화면 카드의 숫자는 터미널에 적힌 번호만")
+        let whole = try info(#"{"tool":"","action":"a","target":"x","source":"screen"}"#, options: screen)
+        XCTAssertTrue(whole.options.filter(whole.locks).isEmpty)
+        XCTAssertEqual(whole.primary, "opt1")
+    }
+
+    func testButtonOrder() throws {
+        let hook = try info(#"{"tool":"Bash","action":"a","target":"x","source":"hook"}"#)
+        XCTAssertEqual(hook.sideBySide.map(\.k), ["deny", "allow"])
+        XCTAssertEqual(hook.stacked.map(\.k), ["allow", "deny"])
+        let unread = try info(#"{"tool":"","action":"a","target":"","source":"screen","screenText":"> ","acceptsText":true}"#,
+                              options: #"[{"k":"enter","label":"Enter 누르기"},{"k":"esc","label":"Esc 누르기"}]"#)
+        XCTAssertNil(unread.primary, "못 읽은 창은 어느 하나를 앞세우지 않는다")
+        XCTAssertEqual(unread.sideBySide.map(\.k), ["enter", "esc"])
+        XCTAssertEqual(unread.stacked.map(\.k), ["enter", "esc"])
+    }
+
+    func testOnlyTheRightTextGoesWithTheAnswer() throws {
+        let hook = try info(#"{"tool":"Bash","action":"a","target":"x","source":"hook"}"#)
+        XCTAssertEqual(hook.note(for: "deny", typed: " 나중에 "), "나중에")
+        XCTAssertNil(hook.note(for: "allow", typed: "나중에"), "남은 까닭을 허용에 싣지 않는다")
+        XCTAssertNil(hook.note(for: nil, typed: "나중에"))
+        let screen = try info(#"{"tool":"","action":"a","target":"","source":"screen","acceptsText":true}"#, options: #"[{"k":"enter","label":"Enter 누르기"},{"k":"esc","label":"Esc 누르기"}]"#)
+        XCTAssertEqual(screen.note(for: nil, typed: "json"), "json")
+        XCTAssertNil(screen.note(for: "esc", typed: "json"), "단추를 누르면 쓰던 글을 터미널에 넣지 않는다")
+        XCTAssertNil(screen.note(for: nil, typed: "  "))
+    }
+
+    func testDeleteFactIsHonest() throws {
+        func card(_ deletes: String, cut: Bool = false) throws -> PermissionCardInfo {
+            try info(#"{"tool":"Bash","action":"a","target":"x","source":"hook","command":"x","reason":"까닭.","deletes":\#(deletes),"truncated":\#(cut)}"#)
+        }
+        XCTAssertTrue(try card("true").deletes)
+        XCTAssertEqual(try card("true").reason, "까닭.")
+        XCTAssertFalse(try card("false").deletes)
+        XCTAssertNotEqual(try card("false").reason, try card("false", cut: true).reason, "잘린 명령은 보이는 부분만 말한다")
+        XCTAssertEqual(try card("null").reason, "까닭.", "모르면 말하지 않는다")
+    }
+
+    func testScreenTextDropsOnlyRules() {
+        XCTAssertEqual(PermissionCardInfo.tidyScreen("\n────────\n Bash command\n\n\n │ rm a\n╌╌╌╌\n ❯ 1. Yes\n\n"), " Bash command\n\n │ rm a\n ❯ 1. Yes")
+    }
+
+    func testSampleCardsCoverEveryShape() throws {
+        let raw = SampleSecretaryWorkspace.permissionCards(base: ["projectId": "p", "status": "open"], now: Date(), language: .ko)
+        let cards = try JSONDecoder().decode([Decision].self, from: JSONSerialization.data(withJSONObject: raw))
+        let infos = try cards.map { try XCTUnwrap(PermissionCardInfo($0)) }
+        XCTAssertEqual(infos.map(\.source), [.hook, .hook, .screen, .screen])
+        XCTAssertEqual(infos.map(\.deletes), [true, false, false, false])
+        XCTAssertEqual(infos.map(\.truncated), [false, true, false, false])
+        XCTAssertEqual(infos.map(\.showsScreen), [false, false, false, true])
+        XCTAssertEqual(infos.map(\.acceptsText), [false, false, false, true])
+        XCTAssertTrue(infos.allSatisfy { !$0.headline.isEmpty && !$0.reason.isEmpty && !$0.log.isEmpty })
+    }
 }

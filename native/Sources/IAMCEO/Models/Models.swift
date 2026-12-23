@@ -59,11 +59,13 @@ struct ProjectSecretary: Codable, Sendable, Equatable {
     var requests: OwnerRequestSummary? = nil
     /// 0.3.1(R3): 결정 기록의 판. 값의 뜻은 보지 말고 바뀌었는지만 본다(열린 결정 기록 화면을 다시 읽는 계기). 옛 서버는 nil.
     var recordRevision: String? = nil
+    /// 0.3.4: 비서의 모습(SecretaryCharacter). 옛 서버는 nil(보라 아잉이로 그린다).
+    var character: String? = nil
 }
 extension ProjectSecretary {
     /// 0.3.1: 모드 판정에 쓰는 칸(enabled·cli·memberId·pmId)만 남긴 값. 요청판 요약·결정 기록 판은 자주 바뀌므로 대화 화면이 보는 값에서는 뺀다
     /// (바뀔 때마다 비서 칸 전체가 다시 계산되지 않게). 요약이 필요한 화면은 state.project.secretary 에서 따로 읽는다.
-    var modeOnly: ProjectSecretary { ProjectSecretary(enabled: enabled, cli: cli, memberId: memberId, pmId: pmId) }
+    var modeOnly: ProjectSecretary { ProjectSecretary(enabled: enabled, cli: cli, memberId: memberId, pmId: pmId, character: character) }
 }
 /// 0.3.0: 저장된 비서 모드 설정(서버 SecretaryModeSetting). 고른 적이 없으면 꺼짐·gemini.
 struct SecretaryModeSetting: Codable, Sendable, Equatable {
@@ -112,6 +114,7 @@ extension ProjectSecretary {
         pmId = c.lenient(String.self, forKey: ModelKey("pmId"))
         requests = c.lenient(OwnerRequestSummary.self, forKey: ModelKey("requests"))
         recordRevision = c.lenient(String.self, forKey: ModelKey("recordRevision"))
+        character = c.lenient(String.self, forKey: ModelKey("character"))
     }
 }
 /// 0.2.13: AI 팀에 싣는 개인 도구(claude.ai 커넥터·MCP 서버를 띄우는 Claude 플러그인). 기본은 둘 다 끔.
@@ -168,6 +171,8 @@ struct ProjectSummary: Codable, Sendable, Identifiable, Equatable {
     var subagentWorkingCount: Int = 0
     /// 0.3.1(R3): 비서 모드가 켜진 프로젝트면 true. 꺼졌거나 옛 서버면 nil(메뉴 이름 '결정 기록…'을 고를 때만 쓴다).
     var secretaryMode: Bool? = nil
+    /// 0.3.4: 비서 모드가 켜진 프로젝트의 비서 모습. 옛 서버는 nil.
+    var secretaryCharacter: String? = nil
 }
 extension ProjectSummary {
     init(from decoder: Decoder) throws {
@@ -190,6 +195,7 @@ extension ProjectSummary {
         memberCount = try c.decodeIfPresent(Int.self, forKey: ModelKey("memberCount")) ?? 0
         subagentWorkingCount = try c.decodeIfPresent(Int.self, forKey: ModelKey("subagentWorkingCount")) ?? 0
         secretaryMode = c.lenient(Bool.self, forKey: ModelKey("secretaryMode"))
+        secretaryCharacter = c.lenient(String.self, forKey: ModelKey("secretaryCharacter"))
     }
 }
 
@@ -334,13 +340,33 @@ extension UsageLimit {
     }
 }
 
-/// 팀장의 CLI 가 도구 승인 창 앞에서 올린 요청(kind "tool_permission"). 서버가 가리고 자른 요약만 온다.
+/// 팀장의 CLI 가 도구 승인 창 앞에서 올린 요청(kind "tool_permission"). 비밀로 보이는 값은 서버가 가려 보낸다.
 struct ToolPermission: Codable, Sendable, Equatable {
     var tool: String = ""
     var action: String = ""
     var target: String = ""
     var cwd: String? = nil
     var expiresAt: String? = nil
+    // 0.3.4. 모두 선택 칸이다(옛 서버·옛 카드는 nil). 뜻은 shared/types.ts ToolPermissionInfo.
+    /// "hook": CLI 의 훅이 올린 요청, "screen": 서버가 터미널 화면에서 읽은 확인 창.
+    var source: String? = nil
+    /// 명령 전문(명령을 돌리는 도구일 때만).
+    var command: String? = nil
+    /// 명령이 아닌 도구의 전문(고치는 내용·연결 도구의 입력).
+    var body: String? = nil
+    /// 비밀로 보여 가린 곳의 수.
+    var masked: Int? = nil
+    /// 다 보이지 않는다. 허용은 잠근다(서버도 거절한다).
+    var truncated: Bool? = nil
+    /// 직원(AI)이 쓴 한 줄 설명. 서버가 확인한 사실이 아니다.
+    var description: String? = nil
+    var reason: String? = nil
+    var reasonText: ServerTextRef? = nil
+    var deletes: Bool? = nil
+    /// deletes 의 까닭이 지우는 낱말이 아니라 되돌리기 어려운 명령(git reset --hard 등)이다.
+    var irreversible: Bool? = nil
+    var screenText: String? = nil
+    var acceptsText: Bool? = nil
 }
 extension ToolPermission {
     init(from decoder: Decoder) throws {
@@ -350,6 +376,18 @@ extension ToolPermission {
         target = try c.decodeIfPresent(String.self, forKey: ModelKey("target")) ?? ""
         cwd = try c.decodeIfPresent(String.self, forKey: ModelKey("cwd"))
         expiresAt = try c.decodeIfPresent(String.self, forKey: ModelKey("expiresAt"))
+        source = c.lenient(String.self, forKey: ModelKey("source"))
+        command = c.lenient(String.self, forKey: ModelKey("command"))
+        body = c.lenient(String.self, forKey: ModelKey("body"))
+        masked = c.lenient(Int.self, forKey: ModelKey("masked"))
+        truncated = c.lenient(Bool.self, forKey: ModelKey("truncated"))
+        description = c.lenient(String.self, forKey: ModelKey("description"))
+        reason = c.lenient(String.self, forKey: ModelKey("reason"))
+        reasonText = c.lenient(ServerTextRef.self, forKey: ModelKey("reasonText"))
+        deletes = c.lenient(Bool.self, forKey: ModelKey("deletes"))
+        irreversible = c.lenient(Bool.self, forKey: ModelKey("irreversible"))
+        screenText = c.lenient(String.self, forKey: ModelKey("screenText"))
+        acceptsText = c.lenient(Bool.self, forKey: ModelKey("acceptsText"))
     }
 }
 
@@ -461,7 +499,7 @@ extension Decision {
 }
 
 extension Decision {
-    /// 도구 승인 카드. 선택지는 허용(이번 한 번만)·거절 둘이고, 답은 기다리는 CLI 에 바로 간다.
+    /// 도구 승인 카드. 답은 기다리는 CLI 에 바로 간다. 0.3.4 부터의 카드는 PermissionCardInfo 로 그린다.
     var isToolPermission: Bool { kind == "tool_permission" }
     /// 0.3.0 비서 모드: 비서가 대표의 대화 글을 근거로 대신 답한 카드.
     var answeredBySecretary: Bool { answeredBy == "secretary" }

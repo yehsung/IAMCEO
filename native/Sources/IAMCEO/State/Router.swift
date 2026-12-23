@@ -10,6 +10,8 @@ enum Destination: String, CaseIterable, Identifiable {
 
 enum PhoneRoute: Hashable {
     case member(String), file(String)
+    /// 0.3.4: iPhone 비서 모드. 홈은 탭이 아니라 비서 대화 위에 쌓인다.
+    case screen(Destination)
 }
 
 enum ProjectManagementMode: String { case rename, archive, restore, settings }
@@ -40,6 +42,12 @@ struct NotificationRoute {
     var notice: String? = nil
     /// 0.2.11: CLI 새 판 알림(cli_update). 첫 화면으로 간 뒤 설정 › 실행 환경을 연다.
     var openRuntime = false
+    /// 0.3.4 비서 모드: 결재 알림은 결재함이 아니라 비서 대화에서 연다. 그 결재를 전한 비서 글이 있으면 그 글(chatMessageID)로,
+    /// 아직 없으면(결재가 먼저 알려지고 비서 글은 조금 뒤에 온다) 대화 위에 답 시트(decision)를 띄운다.
+    var decisionInChat = false
+    var decision: Decision? = nil
+    /// 0.3.4: 위젯을 눌렀을 때. 항목이 아니라 화면만 연다(target 은 쓰지 않는다).
+    var screen: Destination? = nil
     /// 그 알림의 CLI. 있으면 그 CLI 의 확인 창까지 띄운다(올릴 수 있을 때).
     var updateCLI: String? = nil
 }
@@ -52,11 +60,16 @@ final class Router {
         didSet {
             visitedDestinations.insert(destination)
             if destination != oldValue { cancelPendingNavigation() }
+            if destination != .home { hostDetailRequested = false }
             if !restoringDestination { destinationChanged?(destination) }
         }
     }
     private(set) var visitedDestinations: Set<Destination>
     var phonePaths: [Destination: [PhoneRoute]] = [:]
+    /// 0.3.4: 대화 탭을 다시 눌렀다(맨 아래로 가 달라는 표시). 늘기만 한다.
+    var latestChatRequest = 0
+    /// 0.3.4: 홈의 '메인 컴퓨터' 자세히 보기를 열어 달라는 표시(한도 위젯을 눌렀다). 홈이 값을 받으면 열고 지운다. 다른 화면으로 가면 없던 일이다.
+    var hostDetailRequested = false
     var usesPhoneNavigation = !isMac
     @ObservationIgnored var destinationChanged: ((Destination) -> Void)?
     @ObservationIgnored private var restoringDestination = false
@@ -81,6 +94,8 @@ final class Router {
     var navigationNotice: String?
     var projectManagement: ProjectManagementSelection?
     var projectRules: ProjectRulesSelection?
+    /// 0.3.4: 아잉이 고르기 시트.
+    var secretaryCharacter: SecretaryCharacterSelection?
     /// 0.3.1(A8): Mac 대화 오른쪽의 요청판 칸이 펼쳐져 있다. 처음에는 접혀 있다(대화 폭이 웹 기준 밑으로 줄지 않게, critic A13).
     /// 칸이 들어갈 폭이 아니면 펼쳐 있어도 그리지 않는다(넓히면 다시 보인다). iPhone 은 쓰지 않는다.
     var requestBoardOpen = false
@@ -92,6 +107,10 @@ final class Router {
     @ObservationIgnored var requestColumnFits = false
     /// 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기·다르게 답하기, 결재함의 다르게 답하기).
     var decisionSheet: DecisionSheetSelection?
+    /// 0.3.4: 기다리는 결재를 모아 답하는 시트(iPhone 비서 대화 오른쪽 위 '결재 N').
+    var pendingDecisions = false
+    /// 0.3.4: 비서 대화 왼쪽 위 메뉴(결재함·요청판·팀 소식·팀·자료·홈·결정 기록·설정).
+    var secretaryMenu = false
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
     @ObservationIgnored private var pendingRoute: NotificationRoute?
@@ -124,8 +143,38 @@ final class Router {
         Binding(get: { self.phonePaths[tab] ?? [] }, set: { self.phonePaths[tab] = $0 })
     }
 
+    /// 0.3.4: iPhone 비서 모드의 탭. 비서 대화가 첫 탭(메인)이고 홈('한눈에 보기')은 탭이 아니라 대화 위에 쌓인다.
+    static let secretaryTabs: [Destination] = [.chat, .inbox, .team, .files]
+    var secretaryTab: Binding<Destination> {
+        Binding(get: { self.destination == .home ? .chat : self.destination }, set: { tab in
+            // 이미 보고 있는 대화 탭을 다시 누르면 비서 대화의 맨 아래(최신)로 간다.
+            if tab == .chat, self.destination == .chat || self.destination == .home {
+                self.phonePaths[.home] = []; self.phonePaths[.chat] = []; self.chatTarget = nil
+                self.latestChatRequest &+= 1
+            }
+            self.destination = tab
+        })
+    }
+    /// 대화 탭의 길. 화면 이동(destination)과 화면마다의 길(phonePaths)은 비서 모드가 아닐 때와 같은 값이라, 이 라우터를 부르는 곳은
+    /// 어느 뼈대인지 몰라도 된다.
+    var secretaryPath: Binding<[PhoneRoute]> {
+        Binding(get: {
+            self.destination == .home ? [.screen(.home)] + (self.phonePaths[.home] ?? []) : self.phonePaths[.chat] ?? []
+        }, set: { self.setSecretaryPath($0) })
+    }
+    func setSecretaryPath(_ path: [PhoneRoute]) {
+        if case .screen(let screen)? = path.first {
+            phonePaths[screen] = Array(path.dropFirst())
+            if destination != screen { destination = screen }
+        } else {
+            // 홈을 밀어 닫았다: 대화로 돌아온다.
+            if destination == .home { phonePaths[.home] = []; destination = .chat }
+            phonePaths[.chat] = path
+        }
+    }
+
     func go(_ destination: Destination) { cancelPendingNavigation(); self.destination = destination }
-    func openDecision(_ id: String) { cancelPendingNavigation(); phonePaths[.inbox] = []; decisionID = id; destination = .inbox }
+    func openDecision(_ id: String) { cancelPendingNavigation(); pendingDecisions = false; phonePaths[.inbox] = []; decisionID = id; destination = .inbox }
     /// Mac: the shell's member sheet opens over the current screen. iPhone: 팀 pushes the detail.
     func openMember(_ id: String) {
         cancelPendingNavigation()
@@ -173,11 +222,11 @@ final class Router {
         navigationRevision &+= 1; pendingRoute = nil
         notificationOpeningID = nil; isOpeningNotification = false
     }
-    @discardableResult func beginOpeningNotification(_ target: PushTarget) -> UUID {
+    @discardableResult func beginOpeningNotification(_ target: PushTarget, decisionInChat: Bool = false) -> UUID {
         cancelPendingNavigation()
         switch target {
         case .home, .projectHome: destination = .home
-        case .inbox: destination = .inbox
+        case .inbox: destination = decisionInChat ? .chat : .inbox
         case .team: destination = .team
         case .chat: destination = .chat
         case .unknown: break
@@ -201,11 +250,21 @@ final class Router {
     private func apply(_ route: NotificationRoute) {
         pendingRoute = nil
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
-        showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil
-        requestBoardSheet = false; decisionSheet = nil
+        showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil; secretaryCharacter = nil
+        requestBoardSheet = false; decisionSheet = nil; pendingDecisions = false; secretaryMenu = false
+        if let screen = route.screen {
+            if screen == .chat { openChat(nil) } else { phonePaths[screen] = []; go(screen) }
+            navigationNotice = route.notice
+            return
+        }
         switch route.target {
         case .home, .projectHome: destination = .home
-        case .inbox(_, let id): openDecision(id)
+        case .inbox(_, let id):
+            if route.decisionInChat {
+                openChat(nil)
+                if let message = route.chatMessageID { chatMessageID = message }
+                else if let decision = route.decision { decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
+            } else { openDecision(id) }
         case .team(_, let id):
             destination = .team
             if usesPhoneNavigation { phonePaths[.team] = [.member(id)] }
@@ -226,23 +285,27 @@ final class Router {
     /// choice was one of them (it was not answered, so it may be offered again).
     @discardableResult func closeSheets() -> Bool {
         let wasChoosingPermission = showPermissionChoice
-        terminalMemberID = nil; projectManagement = nil; projectRules = nil; requestBoardSheet = false; decisionSheet = nil
+        terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; requestBoardSheet = false; decisionSheet = nil
+        pendingDecisions = false; secretaryMenu = false
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
         return wasChoosingPermission
     }
 
     func resetForConnectionChange() {
         cancelPendingNavigation(); resetForProjectChange()
-        projectManagement = nil; projectRules = nil; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
+        projectManagement = nil; projectRules = nil; secretaryCharacter = nil; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
     }
     /// Selections belong to one project; never carry them into another.
-    func resetForProjectChange() {
+    /// 0.3.4 `chatFirst`: 비서 모드 프로젝트는 늘 비서 대화에서 시작한다(열려던 알림이 있으면 그 알림이 정한다).
+    func resetForProjectChange(chatFirst: Bool = false) {
         inboxReview = InboxReviewState()
         inlineFieldFocused = false
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil
         phonePaths = [:]
         chatMessageID = nil; showNewMember = false; navigationNotice = nil
         requestBoardFocusID = nil; requestBoardSheet = false; decisionSheet = nil
+        pendingDecisions = false; secretaryMenu = false
+        if chatFirst, pendingRoute == nil, !isOpeningNotification { restoreDestination(.chat) }
         projectResetRevision &+= 1
         if let route = pendingRoute { apply(route) }
     }

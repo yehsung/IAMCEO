@@ -132,13 +132,13 @@ enum SetupFont {
     static var title: Font { .title2.weight(.bold) }
     static var lead: Font { .subheadline }
     static var label: Font { .footnote.weight(.semibold) }
-    static var row: Font { .subheadline.weight(.semibold) }
-    static var caption: Font { .callout.weight(.semibold) }
+    static var row: Font { .subheadline.weight(.medium) }
+    static var caption: Font { .headline }
     static var choice: Font { .subheadline.weight(.semibold) }
     static var input: Font { .subheadline }
     static var select: Font { .subheadline }
     static var value: Font { .subheadline }
-    static var hint: Font { .caption }
+    static var hint: Font { .footnote }
     static var code: Font { .system(.footnote, design: .monospaced) }
     static var codeInput: Font { .system(.subheadline, design: .monospaced) }
     #endif
@@ -162,7 +162,26 @@ private enum SetupMetrics {
     #endif
 }
 
+extension CE {
+    /// 값·코드·그림을 담는 우물의 바탕. 깔끔은 흰 바탕과 회색 카드 어디에 놓아도 보이는 옅은 회색이다.
+    static func setupWell(_ opacity: Double = 0.5) -> Color { borderless ? wash.opacity(0.05) : bgDeep.opacity(opacity) }
+    /// 상자의 가는 테두리(깔끔은 없음).
+    static func setupRim(_ color: Color) -> Color { borderless ? .clear : color }
+    /// 설정 카드 안의 칸(고르는 메뉴·숫자): 깔끔은 회색 카드 위의 흰 칸.
+    fileprivate static func rowControl(focused: Bool = false) -> Color {
+        borderless ? focused ? selectionFill : controlFill : bgDeep.opacity(0.5)
+    }
+}
+
 extension View {
+    /// 폴더 줄·타일 앞의 아이콘 자리. 깔끔은 타일 없이 아이콘만 왼쪽에 맞춰 둔다.
+    func setupIconTile(size: CGFloat, radius: CGFloat, rim: Bool = true) -> some View {
+        let tile = RoundedRectangle(cornerRadius: CERadius.r(radius), style: .continuous)
+        return frame(width: CE.borderless ? size * 0.75 : size, height: size, alignment: CE.borderless ? .leading : .center)
+            .background(CE.borderless ? .clear : CE.violet.opacity(0.16), in: tile)
+            .overlay { if rim, !CE.borderless { tile.strokeBorder(CE.violet.opacity(0.3)) } }
+    }
+
     /// A small dark well for a value typed inside a settings row (a number): web .input at row height, accent ring
     /// while focused.
     func settingsWell(focused: Bool = false) -> some View {
@@ -170,18 +189,18 @@ extension View {
         return self.textFieldStyle(.plain)
             .padding(.horizontal, 11)
             .frame(height: SetupMetrics.rowControlHeight)
-            .background(CE.bgDeep.opacity(0.5), in: shape)
+            .background(CE.rowControl(focused: focused), in: shape)
             .overlay {
-                shape.strokeBorder(focused ? CE.accent.opacity(0.85) : CE.wash.opacity(0.12), lineWidth: focused ? 1.5 : 1)
+                shape.strokeBorder(CE.setupRim(focused ? CE.accent.opacity(0.85) : CE.wash.opacity(0.12)), lineWidth: focused ? 1.5 : 1)
             }
     }
 
-    /// The on/off switch of a settings row: violet, small on Mac like System Settings.
+    /// The on/off switch of a settings row (`CE.switchOn`), small on Mac like System Settings.
     @ViewBuilder func settingsSwitch() -> some View {
         #if os(macOS)
-        self.toggleStyle(.switch).controlSize(.small).tint(CE.violet)
+        self.toggleStyle(.switch).controlSize(.small).tint(CE.switchOn)
         #else
-        self.toggleStyle(.switch).tint(CE.violet)
+        self.toggleStyle(.switch).tint(CE.switchOn)
         #endif
     }
 }
@@ -341,7 +360,7 @@ struct SettingsRefreshButton: View {
             .foregroundStyle(isEnabled ? CE.ink2 : CE.ink3)
             .frame(width: 26, height: 26)
             .background(CE.wash.opacity(isEnabled ? 0.07 : 0.03), in: Circle())
-            .overlay { Circle().strokeBorder(CE.wash.opacity(0.07)) }
+            .overlay { Circle().strokeBorder(CE.setupRim(CE.wash.opacity(0.07))) }
             .frame(minWidth: isMac ? nil : 44, minHeight: isMac ? nil : 44)
             .contentShape(Rectangle())
         }
@@ -368,8 +387,17 @@ struct SettingsSegments: View {
     @Namespace private var dropSpace
 
     var body: some View {
+        #if os(iOS)
+        Picker(label, selection: Binding(get: { selection }, set: { onSelect($0) })) { ForEach(options) { Text($0.title).tag($0.id) } }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.large)
+        #else
+        pill
+        #endif
+    }
+
+    private var pill: some View {
         let stretch = fill || !isMac
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             ForEach(options) { option in
                 let selected = option.id == selection
                 Button { onSelect(option.id) } label: {
@@ -435,6 +463,13 @@ private struct SettingsChoiceTiles: View {
                 HStack(spacing: 7) {
                     Text(option.title).font(SetupFont.choice).foregroundStyle(isEnabled ? CE.ink : CE.ink3).lineLimit(1)
                     if let badge = option.badge { Tag(badge) }
+                    if CE.borderless {
+                        Spacer(minLength: 0)
+                        // 테두리가 없는 테마는 고른 것을 체크로 알린다(색만으로 가르지 않게).
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle").font(.ceSystem(size: 18))
+                            .foregroundStyle(selected ? CE.ink : CE.ink3.opacity(0.5))
+                            .accessibilityHidden(true)
+                    }
                 }
                 .frame(minHeight: 20)
                 Text(option.detail).font(SetupFont.hint).foregroundStyle(isEnabled ? CE.ink2 : CE.ink3)
@@ -466,15 +501,21 @@ private struct ChoiceTileStyle: ButtonStyle {
         let selected: Bool
         let radius: CGFloat
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.ceInsideGlass) private var insideCard
         @State private var hovering = false
+        /// 고른 칸의 바탕. 깔끔: 회색 카드 안에서는 흰 칸, 흰 시트 위에서는 회색 칸.
+        private var chosenFill: Color {
+            guard CE.borderless else { return CE.violet.opacity(configuration.isPressed ? 0.3 : 0.24) }
+            return insideCard ? CE.controlFill : CE.selectionFill
+        }
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            let idle = configuration.isPressed ? 0.09 : hovering && isEnabled ? 0.065 : 0.04
+            let idle = CE.borderless ? (configuration.isPressed ? 0.09 : hovering && isEnabled ? 0.05 : 0) : configuration.isPressed ? 0.09 : hovering && isEnabled ? 0.065 : 0.04
             configuration.label
                 .contentShape(shape)
-                .background(selected ? CE.violet.opacity(configuration.isPressed ? 0.3 : 0.24) : CE.wash.opacity(idle), in: shape)
+                .background(selected ? chosenFill : CE.wash.opacity(idle), in: shape)
                 .overlay {
-                    shape.strokeBorder(selected ? CE.violet.opacity(0.9) : CE.wash.opacity(hovering && isEnabled ? 0.16 : 0.1),
+                    shape.strokeBorder(CE.setupRim(selected ? CE.violet.opacity(0.9) : CE.wash.opacity(hovering && isEnabled ? 0.16 : 0.1)),
                                        lineWidth: selected ? 1.5 : 1)
                 }
                 .opacity(isEnabled ? 1 : 0.6)
@@ -528,8 +569,8 @@ private struct SetupSelectLabel: View {
         }
         .padding(.leading, compact ? 11 : 13).padding(.trailing, compact ? 11 : 13)
         .frame(maxWidth: .infinity, minHeight: compact ? SetupMetrics.rowControlHeight : SetupMetrics.inputHeight)
-        .background(CE.bgDeep.opacity(0.5), in: shape)
-        .overlay { shape.strokeBorder(CE.wash.opacity(0.12)) }
+        .background(compact ? CE.rowControl() : CE.setupWell(), in: shape)
+        .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.12))) }
         .contentShape(shape)
     }
 }
@@ -568,11 +609,13 @@ private struct SetupMenu<Items: View>: View {
 private struct DotValue: View {
     let tone: Tone
     let text: String
+    /// 깔끔은 색을 상태가 있을 때만 쓴다: 문제없는 줄에는 점을 찍지 않고 글만 둔다.
+    private var showsDot: Bool { !CE.borderless || ![.success, .neutral].contains(tone) }
     var body: some View {
         // web .st-facts dd: 14 at 1.45, ink-1.
         HStack(spacing: 7) {
-            StatusDot(tone: tone, size: 7)
-            Text(text).font(SetupFont.value).foregroundStyle(tone == .danger || tone == .attention ? tone.color : CE.ink)
+            if showsDot { StatusDot(tone: tone, size: 7) }
+            Text(text).font(SetupFont.value).foregroundStyle(tone == .danger || tone == .attention ? tone.color : CE.borderless ? CE.ink2 : CE.ink)
                 .ceLineHeight(14, 1.45)
                 .multilineTextAlignment(isMac ? .trailing : .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -627,7 +670,10 @@ private struct ThickCardSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(30), style: .continuous)
-        if !CE.isStandard {
+        if CE.borderless {
+            // 깔끔: 상자 없이 흰 바탕에 바로 놓는다.
+            content
+        } else if !CE.isStandard {
             content.background { ThemedCardSurface(shape: shape, floating: true) }
         } else if reduceTransparency {
             content.background(CE.plateRaisedSolid, in: shape).overlay { shape.strokeBorder(CE.lineStrong) }
@@ -736,7 +782,7 @@ struct ConnectionView: View {
             .scrollDismissesKeyboard(.interactively)
             #endif
         }
-        .background { localLight }
+        .background { if !CE.borderless { localLight } }
         #if os(macOS)
         .onAppear {
             if !store.isDemo { serviceProgram = Self.readServiceProgram() }
@@ -1018,7 +1064,7 @@ struct ConnectionView: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 30)
                 .background(CE.wash.opacity(0.08), in: CECapsule())
-                .overlay { CECapsule().strokeBorder(CE.line) }
+                .overlay { CECapsule().strokeBorder(CE.setupRim(CE.line)) }
                 .frame(minHeight: isMac ? nil : 44)
                 .contentShape(Rectangle())
             }
@@ -1069,21 +1115,40 @@ struct ConnectionView: View {
 
 /// The four parts of settings. Mac: a sidebar inside the settings window; iPhone: a list that pushes each part.
 private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
-    case general, ai, notifications, connection
+    case general, ai, notifications
+    #if os(iOS)
+    /// 0.3.4: 위젯과 실시간 표시(iPhone 에만 있다).
+    case widgets
+    #endif
+    case connection
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: String(localized: "일반")
         case .ai: String(localized: "AI 모델")
         case .notifications: String(localized: "settings.tab.notifications", defaultValue: "알림")
+        #if os(iOS)
+        case .widgets: String(localized: "위젯과 잠금화면")
+        #endif
         case .connection: String(localized: "settings.tab.connection", defaultValue: "연결")
         }
+    }
+    /// 서버 설정을 보이는 묶음인가(연결 전에는 빈 안내).
+    var needsServer: Bool {
+        #if os(iOS)
+        self != .connection && self != .widgets
+        #else
+        self != .connection
+        #endif
     }
     var icon: String {
         switch self {
         case .general: "gearshape"
         case .ai: "cpu"
         case .notifications: "bell"
+        #if os(iOS)
+        case .widgets: "rectangle.on.rectangle"
+        #endif
         case .connection: "network"
         }
     }
@@ -1207,6 +1272,9 @@ struct SettingsView: View {
         case .general: return Self.generalEdited(draft, base)
         case .ai: return RankSettingsEditing.signature(draft) != RankSettingsEditing.signature(base) || pendingEmptyCustom
         case .notifications: return draft.notifyMac != base.notifyMac || draft.notifyCliUpdates != base.notifyCliUpdates || macAlerts != baseMacAlerts
+        #if os(iOS)
+        case .widgets: return false
+        #endif
         case .connection: return false
         }
     }
@@ -1374,7 +1442,7 @@ struct SettingsView: View {
 
     /// One line under each part on the iPhone list: its current value at a glance (nothing made up before the first load).
     private func summary(_ item: SettingsSection) -> String {
-        if item != .connection && !loaded { return String(localized: "연결 후 표시") }
+        if item.needsServer && !loaded { return String(localized: "연결 후 표시") }
         switch item {
         case .general:
             return String(localized: "\(permissionChoice.title) · 동시 실행 \(draft.maxConcurrentTurns)개")
@@ -1392,6 +1460,8 @@ struct SettingsView: View {
                 parts.insert("iPhone \(on ? String(localized: "켬") : String(localized: "끔"))", at: 0)
             }
             return parts.joined(separator: " · ")
+        case .widgets:
+            return store.glance?.isLive == true ? String(localized: "실시간 표시 켬") : String(localized: "CPU·메모리·저장공간·작업 상태·AI 한도")
         case .connection:
             return connectionSummary().text
         }
@@ -1400,12 +1470,13 @@ struct SettingsView: View {
 
     private func sectionIcon(_ item: SettingsSection, size: CGFloat) -> some View {
         let tile = RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+        // 깔끔: 타일 없이 선 아이콘만.
         return Image(systemName: item.icon)
-            .font(.ceSystem(size: size * 0.46, weight: .semibold))
+            .font(.ceSystem(size: size * (CE.borderless ? 0.64 : 0.46), weight: CE.borderless ? .regular : .semibold))
             .foregroundStyle(CE.accent)
             .frame(width: size, height: size)
-            .background(CE.violet.opacity(0.16), in: tile)
-            .overlay { tile.strokeBorder(CE.violet.opacity(0.3)) }
+            .background(CE.borderless ? .clear : CE.violet.opacity(0.16), in: tile)
+            .overlay { if !CE.borderless { tile.strokeBorder(CE.violet.opacity(0.3)) } }
             .accessibilityHidden(true)
     }
 
@@ -1413,7 +1484,7 @@ struct SettingsView: View {
     private func unsavedDot(_ item: SettingsSection) -> some View {
         let invalid = hasInvalidEdit(item)
         return Circle().fill(invalid ? CE.danger : CE.accent).frame(width: 7, height: 7)
-            .shadow(color: (invalid ? CE.danger : CE.violet).opacity(0.7), radius: 4)
+            .shadow(color: CE.setupRim((invalid ? CE.danger : CE.violet).opacity(0.7)), radius: 4)
             .help(invalid ? "고쳐야 저장할 수 있는 변경이 있습니다" : "저장하지 않은 변경이 있습니다")
             .accessibilityHidden(true)
     }
@@ -1475,7 +1546,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func sectionContent(_ item: SettingsSection) -> some View {
-        if store.bootstrap == nil && item != .connection {
+        if store.bootstrap == nil && item.needsServer {
             // W(0.2.5, 리뷰 lang-1): 앱 화면 언어는 이 기기의 설정이라 연결 전에도 바꾼다(서버 설정은 연결한 뒤에).
             if item == .general { appLanguageGroup }
             // web .empty: 16/600 title, 14 ink-2 line, generous room; no tile, the page itself is the surface.
@@ -1487,6 +1558,9 @@ struct SettingsView: View {
             case .general: generalSection
             case .ai: aiSection
             case .notifications: notificationsSection
+            #if os(iOS)
+            case .widgets: WidgetSettingsView()
+            #endif
             case .connection: connectionSection
             }
         }
@@ -1614,7 +1688,14 @@ struct SettingsView: View {
             CLIAccountsGroup()
             runtimeGroup
                 .id("runtime")
-                .overlay { if highlightRuntime { RoundedRectangle(cornerRadius: CERadius.control).stroke(CE.accent, lineWidth: 2) } }
+                .overlay { 
+                    if highlightRuntime {
+                        let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
+                        // 깔끔: 테두리 대신 잠깐 옅은 파랑을 덮는다.
+                        if CE.borderless { shape.fill(CE.live.opacity(0.08)).allowsHitTesting(false) }
+                        else { RoundedRectangle(cornerRadius: CERadius.control).stroke(CE.accent, lineWidth: 2) }
+                    }
+                 }
             ForEach(rankCLIs, id: \.self) { cli in
                 rankGroup(cli).disabled(!editable || saving)
             }
@@ -1963,7 +2044,7 @@ struct SettingsView: View {
     /// 0.2.11: 'AI 도구 새 판 알림'(서버 설정이라 이 서버에 붙은 모든 기기에 같다). 이 칸을 모르는 옛 서버(nil)에서는 그리지 않는다.
     @ViewBuilder private var cliUpdateNotifyGroup: some View {
         if draft.notifyCliUpdates != nil {
-            SettingsGroup(String(localized: "AI 도구")) {
+            SettingsGroup(isMac ? String(localized: "AI 도구") : nil) {
                 SettingsRow(String(localized: "AI 도구 새 판 알림"),
                             hint: String(localized: "Claude Code·Codex·Antigravity CLI에 새 판이 나오면 iPhone 알림, Mac 알림, 앱 위쪽 띠로 알립니다. 꺼도 실행 환경의 새 판 표시와 업데이트 단추는 그대로 있습니다.")) {
                     Toggle("AI 도구 새 판 알림", isOn: Binding(get: { draft.notifyCliUpdates ?? true },
@@ -1975,18 +2056,23 @@ struct SettingsView: View {
         }
     }
 
-    private var macNotifyGroup: some View {
+    @ViewBuilder private var macNotifyGroup: some View {
+        #if os(macOS)
         SettingsGroup("Mac") {
-            #if os(macOS)
             SettingsRow(String(localized: "Mac 알림"), hint: String(localized: "새 결재, 승인·선택 대기, 완료·막힘 보고, 대표 할 일을 알립니다")) {
                 Toggle("Mac 알림", isOn: $macAlerts).labelsHidden().settingsSwitch()
             }
             if let message = MacNotificationService.shared.permissionNotice { MetaText([message]) }
-            #else
-            Text("Mac 알림은 Mac의 IAMCEO 설정에서 켜거나 끌 수 있습니다.").font(CEFont.note).foregroundStyle(CE.ink2)
-            #endif
         }
         .disabled(!editable || saving)
+        #else
+        // iPhone: 누를 것이 없는 안내 한 줄이라 카드를 만들지 않는다.
+        Text("Mac 알림은 Mac의 IAMCEO 설정에서 켜거나 끌 수 있습니다.")
+            .font(SetupFont.hint).foregroundStyle(CE.ink2)
+            .lineSpacing(SetupFont.hintLeading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, SetupMetrics.groupInset)
+        #endif
     }
 
     // MARK: 연결
@@ -2196,7 +2282,7 @@ struct SettingsView: View {
             }
             .padding(.leading, isMac ? 18 : 14).padding(.trailing, 8).padding(.vertical, 8)
             .frame(minHeight: isMac ? 60 : 56)
-            .glassChrome(RoundedRectangle(cornerRadius: CERadius.plate, style: .continuous), tint: CE.isStandard ? Color(red: 16 / 255, green: 11 / 255, blue: 38 / 255).opacity(0.86) : CE.surface.opacity(0.94))
+            .glassChrome(RoundedRectangle(cornerRadius: CERadius.plate, style: .continuous), tint: CE.borderless ? nil : CE.isStandard ? Color(red: 16 / 255, green: 11 / 255, blue: 38 / 255).opacity(0.86) : CE.surface.opacity(0.94))
             .frame(maxWidth: 880)
             .padding(.horizontal, isMac ? 24 : 16).padding(.top, CESpace.s).padding(.bottom, CESpace.m)
             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -2393,7 +2479,9 @@ private struct SettingsNavStyle: ButtonStyle {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(shape)
                 .background {
-                    if selected {
+                    if selected && CE.borderless {
+                        ThemedSelection(shape: shape)
+                    } else if selected {
                         shape.fill(LinearGradient(colors: [CE.violet.opacity(0.32), CE.violet.opacity(0.2)], startPoint: .top, endPoint: .bottom))
                             .overlay {
                                 shape.strokeBorder(LinearGradient(colors: [CE.wash.opacity(0.32), CE.wash.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
@@ -2762,9 +2850,7 @@ struct NewProjectView: View {
         return HStack(spacing: 12) {
             Image(systemName: clonedRepository == nil ? "folder.fill" : "arrow.down.circle.fill")
                 .font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.accent)
-                .frame(width: 32, height: 32)
-                .background(CE.violet.opacity(0.16), in: RoundedRectangle(cornerRadius: CERadius.r(9), style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: CERadius.r(9), style: .continuous).strokeBorder(CE.violet.opacity(0.3)) }
+                .setupIconTile(size: 32, radius: 9)
             VStack(alignment: .leading, spacing: 3) {
                 Text(cwd).font(SetupFont.codeInput).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.middle)
                     .help(cwd)
@@ -2783,8 +2869,8 @@ struct NewProjectView: View {
             .accessibilityLabel("폴더 바꾸기")
         }
         .padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 10)
-        .background(CE.wash.opacity(0.04), in: shape)
-        .overlay { shape.strokeBorder(CE.wash.opacity(0.1)) }
+        .background(CE.wash.opacity(CE.borderless ? 0.05 : 0.04), in: shape)
+        .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "선택한 폴더: ") + cwd)
     }
@@ -2852,9 +2938,19 @@ private struct QuietMenuLabel: View {
             .foregroundStyle(isEnabled ? CE.ink : CE.ink3)
             .padding(.horizontal, 14)
             .frame(minHeight: isMac ? 32 : 38)
-            .background(LinearGradient(colors: [CE.wash.opacity(hovering && isEnabled ? 0.16 : 0.10), CE.wash.opacity(hovering && isEnabled ? 0.06 : 0.03)],
-                                       startPoint: .top, endPoint: .bottom), in: CECapsule())
-            .overlay { if isEnabled { GlassRim(shape: CECapsule()) } else { CECapsule().strokeBorder(CE.line) } }
+            .background {
+                // 깔끔: 조용한 단추와 같은 회색 면 하나(번짐·테두리 없음).
+                if CE.borderless {
+                    CECapsule().fill(CE.wash.opacity(!isEnabled ? 0 : hovering ? 0.12 : 0.07))
+                } else {
+                    CECapsule().fill(LinearGradient(colors: [CE.wash.opacity(hovering && isEnabled ? 0.16 : 0.10), CE.wash.opacity(hovering && isEnabled ? 0.06 : 0.03)],
+                                                    startPoint: .top, endPoint: .bottom))
+                }
+            }
+            .overlay {
+                if CE.borderless { EmptyView() }
+                else if isEnabled { GlassRim(shape: CECapsule()) } else { CECapsule().strokeBorder(CE.line) }
+            }
             .frame(minHeight: isMac ? nil : 44)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
@@ -2874,9 +2970,7 @@ private struct FolderSourceTile: View {
             VStack(alignment: .leading, spacing: 0) {
                 Image(systemName: icon)
                     .font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.accent)
-                    .frame(width: 32, height: 32)
-                    .background(CE.violet.opacity(0.16), in: RoundedRectangle(cornerRadius: CERadius.r(9), style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: CERadius.r(9), style: .continuous).strokeBorder(CE.violet.opacity(0.3)) }
+                    .setupIconTile(size: 32, radius: 9)
                     .padding(.bottom, 10)
                 Text(title).font(SetupFont.row).foregroundStyle(CE.ink)
                     .padding(.bottom, 3)
@@ -2905,7 +2999,7 @@ private struct FolderSourceTileStyle: ButtonStyle {
             let shape = RoundedRectangle(cornerRadius: CERadius.r(13), style: .continuous)
             configuration.label
                 .background(CE.wash.opacity(configuration.isPressed ? 0.09 : hovering && isEnabled ? 0.065 : 0.04), in: shape)
-                .overlay { shape.strokeBorder(hovering && isEnabled ? CE.violet.opacity(0.55) : CE.wash.opacity(0.1), lineWidth: hovering && isEnabled ? 1.25 : 1) }
+                .overlay { shape.strokeBorder(CE.setupRim(hovering && isEnabled ? CE.violet.opacity(0.55) : CE.wash.opacity(0.1)), lineWidth: hovering && isEnabled ? 1.25 : 1) }
                 .scaleEffect(configuration.isPressed ? 0.985 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)
                 .opacity(isEnabled ? 1 : 0.5)
@@ -2952,7 +3046,7 @@ extension SettingsView {
         #else
         let hint: String? = nil
         #endif
-        return SettingsGroup(String(localized: "앱")) {
+        return SettingsGroup(isMac ? String(localized: "앱") : nil) {
             SettingsRow(String(localized: "앱 버전"), hint: hint) { Text(version).font(SetupFont.code).foregroundStyle(CE.ink).textSelection(.enabled) }
             #if os(macOS)
             if case .available(let latest, let page) = checker.state {
@@ -3102,7 +3196,8 @@ private struct ThemeSettingRows: View {
     let store: ThemeStore
 
     var body: some View {
-        SettingsRow(String(localized: "테마"), hint: String(localized: "이 기기에만 저장되고 바로 바뀝니다."), stacked: true) {
+        // iPhone: 바로 바뀌는 것은 눈에 보이고, '이 기기에만'은 이 묶음의 아래 글이 말한다.
+        SettingsRow(String(localized: "테마"), hint: isMac ? String(localized: "이 기기에만 저장되고 바로 바뀝니다.") : nil, stacked: true) {
             ThemePickerGrid(store: store)
         }
         RowDivider(inset: 0)
@@ -3121,7 +3216,7 @@ private struct ThemeSettingRows: View {
 
     /// The default theme is drawn for a dark backdrop only, so its brightness cannot change: say why in one line.
     private var brightnessHint: String? {
-        guard store.brightnessEnabled else { return String(localized: "기본 테마는 어두운 화면만 있어 밝기를 바꿀 수 없습니다.") }
+        guard store.brightnessEnabled else { return String(localized: "이 테마는 어두운 화면만 있어 밝기를 바꿀 수 없습니다.") }
         return store.brightness == .theme ? String(localized: "테마마다 정해진 밝기로 엽니다.") : nil
     }
 }
@@ -3159,13 +3254,13 @@ private struct EditorSettingRow: View {
 }
 #endif
 
-/// Five themes as small previews with their names; the chosen one has an accent ring and a tick.
+/// The themes as small previews with their names; the chosen one has a tick and an accent ring (깔끔: a grey tile instead of the ring).
 private struct ThemePickerGrid: View {
     let store: ThemeStore
 
     var body: some View {
-        // Mac: the five in one row. iPhone: three and two.
-        LazyVGrid(columns: isMac ? Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: ThemeID.allCases.count)
+        // Three a row: six in one Mac row would squeeze the names.
+        LazyVGrid(columns: isMac ? Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3)
                                  : [GridItem(.adaptive(minimum: 96), spacing: 10, alignment: .top)], alignment: .leading, spacing: 10) {
             ForEach(ThemeID.allCases) { id in tile(id) }
         }
@@ -3197,8 +3292,8 @@ private struct ThemePickerGrid: View {
                 .frame(minHeight: 18)
             }
             .padding(7)
-            .background(selected ? CE.violet.opacity(CE.isStandard || CE.style.dark ? 0.18 : 0.08) : Color.clear, in: shape)
-            .overlay { shape.strokeBorder(selected ? CE.accent : CE.line, lineWidth: selected ? 2 : CE.borderWidth) }
+            .background(!selected ? Color.clear : CE.borderless ? CE.selectionFill : CE.violet.opacity(CE.isStandard || CE.style.dark ? 0.18 : 0.08), in: shape)
+            .overlay { shape.strokeBorder(CE.setupRim(selected ? CE.accent : CE.line), lineWidth: selected ? 2 : CE.borderWidth) }
             .frame(minHeight: 44)
             .contentShape(shape)
         }
@@ -3209,7 +3304,8 @@ private struct ThemePickerGrid: View {
 }
 
 /// A miniature of a theme in its own colours (not the theme on screen): background, sidebar strip, a card with its line,
-/// a report line, my message in the owner bubble colour and an accent dot.
+/// a report line, my message in the owner bubble colour and an accent dot. 깔끔 has no strip, card line or dot to show, so
+/// it is drawn as what it is: received grey bubbles and my coloured one on the plain background.
 struct ThemeSwatch: View {
     let style: ThemeStyle
 
@@ -3223,6 +3319,14 @@ struct ThemeSwatch: View {
                 // The default theme's violet aurora, in miniature.
                 RadialGradient(colors: [Color(hex: 0x7A5BFF).opacity(0.6), .clear], center: UnitPoint(x: 0.8, y: 0.1), startRadius: 0, endRadius: 56)
             }
+            if style.id == .clean {
+                VStack(alignment: .leading, spacing: 3) {
+                    bubble(p.leadBubble, ink: p.onLeadBubble, width: 46)
+                    bubble(p.leadBubble, ink: p.onLeadBubble, width: 32)
+                    bubble(p.ownerBubble, ink: p.onOwnerBubble, width: 36).frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.horizontal, 7)
+            } else {
             HStack(spacing: 0) {
                 (style.isStandard ? Color.white.opacity(0.05) : p.sidebar).frame(width: 13)
                 VStack(alignment: .leading, spacing: 4) {
@@ -3242,9 +3346,16 @@ struct ThemeSwatch: View {
                 }
                 .padding(5)
             }
+            }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(CE.line, lineWidth: 1) }
+        .overlay { shape.strokeBorder(CE.setupRim(CE.line), lineWidth: 1) }
         .accessibilityHidden(true)
+    }
+
+    /// 말풍선 하나: 말풍선 색 위에 짧은 글줄.
+    private func bubble(_ fill: Color, ink: Color, width: CGFloat) -> some View {
+        Capsule().fill(fill).frame(width: width, height: 11)
+            .overlay(alignment: .leading) { Capsule().fill(ink.opacity(0.55)).frame(width: width - 16, height: 2.5).padding(.leading, 8) }
     }
 }

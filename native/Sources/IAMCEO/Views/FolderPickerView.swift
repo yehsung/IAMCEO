@@ -76,8 +76,8 @@ struct FolderPickerView: View {
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(5)
                     }
-                    .background(CE.wash.opacity(0.025), in: shape)
-                    .overlay { shape.strokeBorder(CE.line) }
+                    .background(CE.wash.opacity(CE.borderless ? 0.04 : 0.025), in: shape)
+                    .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
                 }
                 if let error {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -131,10 +131,11 @@ struct FolderPickerView: View {
             }
         }
         // As tall as the 새 폴더 button beside it.
-        .padding(.horizontal, 12)
+        // 깔끔: 길은 상자 없이 글로만.
+        .padding(.horizontal, CE.borderless ? 4 : 12)
         .frame(minHeight: 32)
-        .background(CE.bgDeep.opacity(0.45), in: CECapsule())
-        .overlay { CECapsule().strokeBorder(CE.wash.opacity(0.1)) }
+        .background(CE.setupRim(CE.bgDeep.opacity(0.45)), in: CECapsule())
+        .overlay { CECapsule().strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
         .accessibilityLabel(String(localized: "현재 폴더: ") + listing.path)
     }
 
@@ -251,7 +252,7 @@ private struct RoundQuietStyle: ButtonStyle {
                 .foregroundStyle(!isEnabled ? CE.ink3 : hovering ? CE.ink : CE.ink2)
                 .frame(width: 26, height: 26)
                 .background(CE.wash.opacity(configuration.isPressed ? 0.14 : hovering && isEnabled ? 0.1 : 0.06), in: Circle())
-                .overlay { Circle().strokeBorder(CE.wash.opacity(0.07)) }
+                .overlay { Circle().strokeBorder(CE.setupRim(CE.wash.opacity(0.07))) }
                 .frame(minWidth: isMac ? nil : 44, minHeight: isMac ? nil : 44)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }

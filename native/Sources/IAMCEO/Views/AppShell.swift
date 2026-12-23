@@ -58,12 +58,14 @@ struct AppShell: View {
                 desk
                 #else
                 phone.environment(\.ceWide, sizeClass == .regular)
+                    // 다른 기기에서 비서 모드를 끄면 비서 뼈대가 사라진다. 그 위에 떠 있던 시트의 표시도 지운다(남으면 다른 시트가 열리지 않는다).
+                    .onChange(of: store.chatFirst) { _, on in if !on { router.pendingDecisions = false; router.secretaryMenu = false } }
                     .onChange(of: sizeClass, initial: true) { _, size in router.usesPhoneNavigation = size != .regular }
                 #endif
             }
         }
         .foregroundStyle(CE.ink)
-        .projectManagementSheets(enabled: !router.showSettings && !showArchive)
+        .projectManagementSheets(enabled: !router.showSettings && !showArchive && !router.pendingDecisions)
         .sheet(isPresented: $showArchive) {
             #if os(iOS)
             ArchiveLibraryView().ceStatusStrips()
@@ -141,6 +143,7 @@ struct AppShell: View {
         // app to another server by itself).
         .onOpenURL { url in
             guard !store.isDemo else { return }
+            if let glance = GlanceDestination(url: url) { store.pendingGlance = glance; return }
             if let notification = NotificationLink(url: url) {
                 NotificationInbox.shared.receive(notification, tapped: true)
                 return
@@ -183,8 +186,19 @@ struct AppShell: View {
             // Consuming a tap changes the mailbox. It must not cancel its own validation request.
             Task { await store.processNotifications(router: router) }
         }
+        // 0.3.4: 위젯을 눌러 들어온 화면. 연결되고 프로젝트가 열릴 때까지 들고 있는다.
+        .onChange(of: "\(store.pendingGlance?.rawValue ?? ""):\(store.connectionStatus.rawValue):\(store.stateProjectID ?? "")", initial: true) { _, _ in
+            guard store.pendingGlance != nil else { return }
+            Task { await store.openPendingGlance(router: router) }
+        }
+        #if os(iOS)
+        .onChange(of: store.glanceSignature) { _, signature in store.glance?.workChanged(signature) }
+        #endif
         // Foreground/background polling is driven by the App's aggregate scene phase (IAMCEOApp).
-        .onChange(of: "\(store.selectedProjectID ?? ""):\(store.isArchive)") { _, _ in router.resetForProjectChange() }
+        // 0.3.4: iPhone 의 비서 모드 프로젝트는 비서 대화에서 시작한다(Mac 은 보던 탭 그대로. 화면 견본이 실행 인자로 고른 화면은 지킨다).
+        .onChange(of: "\(store.selectedProjectID ?? ""):\(store.isArchive)") { _, _ in
+            router.resetForProjectChange(chatFirst: !isMac && store.chatFirst && !(store.isDemo && LaunchOptions.value(after: "--screen") != nil))
+        }
         // The store is shared by every window: a window that appears later (a second Mac window, or one reopened
         // after ⌘W) must not tear down a live or in-progress connection.
         // 저장한 접속 코드를 읽으면(restoredCredentials) 그때 시작한다.
@@ -505,7 +519,140 @@ struct AppShell: View {
     // MARK: iPhone (iPad is not supported: the iOS app is iPhone-only)
 
     #if os(iOS)
-    private var phone: some View {
+    /// 0.3.4: 비서 모드 프로젝트는 비서 대화가 메인이다(대표 12-23). 아래 막대는 아잉이(대화)·결재함·팀·자료 넷이고, 가끔 보는 것(맡긴 일·
+    /// 팀 소식·결정 기록·한눈에 보기·설정)은 대화 왼쪽 위 메뉴에 있다.
+    @ViewBuilder private var phone: some View {
+        if store.chatFirst { secretaryPhone } else { tabbedPhone }
+    }
+
+    /// 시트가 펼쳐지는 단추를 잇는다.
+    @Namespace private var sheetSpace
+
+    private var secretaryPhone: some View {
+        @Bindable var router = router
+        return TabView(selection: router.secretaryTab) {
+            secretaryChat
+                .tabItem {
+                    if let icon = store.secretaryCharacter?.menuIcon { Image(uiImage: icon) } else { Image(systemName: Destination.chat.icon) }
+                    Text(SecretaryCharacter.name)
+                }
+                .tag(Destination.chat)
+            ForEach(Router.secretaryTabs.filter { $0 != .chat }) { tab in
+                NavigationStack(path: router.path(for: tab)) {
+                    destinationView(tab)
+                        .navigationDestination(for: PhoneRoute.self) { phoneRoute($0) }
+                        .ceStatusStrips()
+                        .background { AmbientBackground() }
+                        .navigationTitle(store.currentProjectName)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { projectSwitcher(tab) }
+                }
+                .tabItem { Label(tab.title, systemImage: tab.icon) }
+                .badge(store.navBadge(for: tab))
+                .tag(tab)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: router.secretaryTab.wrappedValue)
+        // 글은 모두 대화에서 쓴다: 다른 화면의 '지시'는 대화를 열고 입력칸에 커서를 둔다.
+        .onChange(of: router.focusComposer) { _, _ in
+            guard router.destination != .chat || router.phonePaths[.chat]?.isEmpty == false else { return }
+            router.openChat(router.chatTarget)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                if router.destination == .chat { router.focusComposer &+= 1 }
+            }
+        }
+        .sheet(isPresented: $router.secretaryMenu) { SecretaryMenuSheet().opens("secretary-menu", from: sheetSpace) }
+        .sheet(isPresented: $router.pendingDecisions) { PendingDecisionsSheet().projectManagementSheets().opens("pending-decisions", from: sheetSpace) }
+    }
+
+    @ViewBuilder private func phoneRoute(_ route: PhoneRoute) -> some View {
+        switch route {
+        case .screen(let tab):
+            destinationView(tab)
+                .ceStatusStrips()
+                .background { AmbientBackground() }
+                .navigationTitle(tab == .home ? SecretaryHomeText.homeTitle : tab.title)
+                .navigationBarTitleDisplayMode(.inline)
+        case .member(let id): MemberDetailView(memberID: id).id(id).ceStatusStrips()
+        case .file(let id): FilesView.phoneDetail(fileID: id)
+        }
+    }
+
+    private var secretaryChat: some View {
+        NavigationStack(path: router.secretaryPath) {
+            ChatView()
+                .ceBar(.top) { if secretaryHeaderShown { secretaryHeader } }
+                .modifier(SoftScrollEdges())
+                .toolbar(secretaryHeaderShown ? .hidden : .visible, for: .navigationBar)
+                .navigationDestination(for: PhoneRoute.self) { phoneRoute($0) }
+                .ceStatusStrips()
+                .background { AmbientBackground() }
+                .navigationTitle(store.currentProjectName)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { SecretaryLeadingButton() }
+                    // 팀 소식·팀장 칸은 지금 어느 칸인지가 제목이다.
+                    ToolbarItem(placement: .principal) {
+                        Text(store.isTeamTarget(router.chatTarget) ? SecretaryText.teamNews : store.members.first { $0.id == router.chatTarget }?.name ?? store.currentProjectName)
+                            .font(.headline).foregroundStyle(CE.ink).lineLimit(1)
+                    }
+                }
+        }
+    }
+
+    /// 비서 대화에서는 내비 막대 대신 아잉이 머리를 쓴다. 팀 소식·팀장 칸과 보관한 대화는 시스템 막대 그대로다.
+    private var secretaryHeaderShown: Bool { store.isSecretaryThread(router.chatTarget) && !store.isArchive }
+
+    /// 0.3.4(대표 12-23 "피클만 못한 곳 전부"): 가운데에 큰 아잉이와 그 아래 이름 알약(누르면 프로젝트 바꾸기), 왼쪽 메뉴, 오른쪽 결재.
+    private var secretaryHeader: some View {
+        let look = store.secretaryLook, others = otherProjectsNeeds, headline = store.secretaryHeadline
+        return ZStack(alignment: .top) {
+            HStack(alignment: .top) {
+                SecretaryLeadingButton()
+                    .font(.system(size: 17, weight: .medium)).foregroundStyle(CE.ink)
+                    .buttonStyle(SecretaryRoundButtonStyle())
+                    .modifier(SheetSource(id: "secretary-menu", space: sheetSpace))
+                Spacer(minLength: 0)
+                // 하나뿐이면 대화 속 카드와 아래 막대의 배지로 충분하다. 둘 이상이면 여기서 모아 답한다.
+                if store.openDecisions.count > 1 {
+                    PendingDecisionsButton().buttonStyle(SecretaryRoundButtonStyle())
+                        .modifier(SheetSource(id: "pending-decisions", space: sheetSpace))
+                        .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
+                }
+            }
+            Menu { projectMenuItems(headline: headline) } label: {
+                VStack(spacing: -5) {
+                    SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 46, lively: look.lively)
+                    HStack(spacing: 5) {
+                        Text(store.currentProjectName).font(.footnote.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(CE.ink3)
+                        if others.count > 0 { Circle().fill(CE.danger).frame(width: 6, height: 6) }
+                    }
+                    .padding(.horizontal, 11).padding(.vertical, 4)
+                    .frame(maxWidth: 210).fixedSize(horizontal: true, vertical: false)
+                    .liquidGlass(Capsule())
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("프로젝트 \(store.currentProjectName). 바꾸기")
+            .accessibilityValue([headline, others.count > 0 ? String(localized: "다른 프로젝트에 확인할 일 \(others.count)건") : nil]
+                .compactMap { $0 }.joined(separator: ". "))
+        }
+        .padding(.horizontal, 16).padding(.bottom, 6)
+        // 글이 머리 밑으로 지나갈 때 아잉이·이름표와 겹쳐 보이지 않게, 바탕색이 위에서부터 스며 나온다.
+        .background(alignment: .top) {
+            LinearGradient(stops: [.init(color: CE.bg, location: 0), .init(color: CE.bg, location: 0.76), .init(color: CE.bg.opacity(0.7), location: 0.88),
+                                   .init(color: CE.bg.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                .padding(.bottom, -26).padding(.horizontal, -16)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .animation(.snappy(duration: 0.3), value: store.openDecisions.count)
+        .layoutProbe("secretary.header")
+    }
+
+    private var tabbedPhone: some View {
         @Bindable var router = router
         return TabView(selection: $router.destination) {
             ForEach(Destination.allCases) { tab in
@@ -515,6 +662,7 @@ struct AppShell: View {
                             switch route {
                             case .member(let id): MemberDetailView(memberID: id).id(id).ceStatusStrips()
                             case .file(let id): FilesView.phoneDetail(fileID: id)
+                            case .screen(let screen): destinationView(screen)
                             }
                         }
                         .ceStatusStrips()
@@ -572,8 +720,15 @@ struct AppShell: View {
         // 제목(프로젝트 바꾸기)과 부제(요청판)를 따로 누르게 하면 내비 막대 44pt 안에서 둘 다 24·18pt 로 작아져, 부제를 누르려다 프로젝트
         // 메뉴가 열리기 쉬웠다(검토 app-ui-12). 그래서 둘을 한 메뉴(누를 자리 44)로 묶고, 부제가 있으면 메뉴 맨 위에 '요청판'을 둔다.
         let headline = tab == .chat && store.isSecretaryThread(router.chatTarget) ? store.secretaryHeadline : nil
+        let character = headline != nil || (tab == .chat && store.isSecretaryThread(router.chatTarget)) ? store.secretaryCharacter : nil
         return Menu { projectMenuItems(headline: headline) } label: {
-            VStack(spacing: 0) {
+          HStack(spacing: 7) {
+            // 0.3.4: 이 프로젝트의 아잉이. 비서가 답을 만드는 동안 움직인다.
+            if let character {
+                let look = store.secretaryLook
+                SecretaryAvatar(character: character, mood: look.mood, size: 38, lively: look.lively)
+            }
+            VStack(alignment: character == nil ? .center : .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Text(name).font(.headline).foregroundStyle(CE.ink).lineLimit(1)
                     Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(CE.ink2)
@@ -590,6 +745,7 @@ struct AppShell: View {
                     Text(headline).font(.caption).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1).truncationMode(.tail)
                 }
             }
+          }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -610,14 +766,14 @@ struct AppShell: View {
             Divider()
         }
         ForEach(store.projects.filter(\.isHq) + store.projects.filter { !$0.isHq }) { project in
-            Button { Task { await store.selectProject(id: project.id) } } label: {
-                Label {
-                    Text(project.name)
-                    Text(projectMenuLine(project))
-                } icon: {
-                    if project.id == store.selectedProjectID { Image(systemName: "checkmark") }
-                }
+            #if os(iOS)
+            // 0.3.4: 고른 표시(체크)와 아잉이를 함께 보인다. 메뉴 그림은 원래 크기로 그려져 작은 판을 쓴다.
+            Toggle(isOn: Binding(get: { project.id == store.selectedProjectID }, set: { _ in Task { await store.selectProject(id: project.id) } })) {
+                Text(project.name)
+                Text(projectMenuLine(project))
+                if let icon = store.secretaryCharacter(of: project)?.menuIcon { Image(uiImage: icon) }
             }
+            #endif
         }
         Divider()
         if let id = store.selectedProjectID {
@@ -749,6 +905,8 @@ struct ProjectSidebar: View {
             Task { await store.selectProject(id: project.id) }
         } label: {
             HStack(spacing: 10) {
+                // 0.3.4: 비서 모드 프로젝트는 그 비서(아잉이)로 구분한다.
+                if let character = store.secretaryCharacter(of: project) { SecretaryAvatar(character: character, size: 32).padding(.leading, -4) }
                 // web .pj__main: name 14.5/600 and sub 12, both at line-height 1.3, 1px apart (≈ 3pt here).
                 VStack(alignment: .leading, spacing: 3) {
                     Text(project.name).font(.ceSystem(size: 14.5, weight: .semibold)).tracking(-0.15)
@@ -769,6 +927,10 @@ struct ProjectSidebar: View {
             Button(store.decisionRecordMode(project.id) ? ProjectRulesText.recordMenu : ProjectRulesText.rulesMenu) { router.showProjectRules(id: project.id) }
                 .disabled(!store.isDemo && store.connectionStatus != .connected)
             // 0.3.1(A8): 고른 프로젝트가 비서 모드면 요청판(대화 탭의 칸, 좁으면 시트).
+            if store.serverSecretaryCharacters, store.secretaryCharacter(of: project) != nil {
+                Button("아잉이 고르기…") { router.secretaryCharacter = SecretaryCharacterSelection(projectID: project.id) }
+                    .disabled(!store.isDemo && store.connectionStatus != .connected)
+            }
             if selected, store.projectSecretary != nil, !store.isArchive {
                 Button(RequestBoardText.menu) { router.go(.chat); router.openRequestBoard() }
             }
@@ -1308,7 +1470,7 @@ struct StatusStrips: View {
     private var strips: [Strip] {
         var items: [Strip] = []
         // Mac shows sample mode in the rail's connection mark and on the composer, so no strip there.
-        if store.isDemo && !isMac {
+        if store.isDemo && !isMac && !LaunchOptions.plainSample {
             items.append(Strip(id: "demo", tone: .neutral, icon: "eye", text: String(localized: "샘플 둘러보기 · 바꾼 내용은 이 기기에만 남습니다"),
                                actionTitle: String(localized: "Mac과 연결"), action: { appSession?.connectToMac() }))
         }
@@ -1459,13 +1621,13 @@ struct StatusStrips: View {
                 } else {
                     // Opaque in the other themes: the surface, lightly tinted by the strip's tone.
                     shape.fill(CE.surface)
-                    shape.fill(item.tone.color.opacity(0.08))
+                    if !CE.borderless || item.tone == .danger { shape.fill(item.tone.color.opacity(0.08)) }
                 }
             }
             // web 0 8px 24px −12px rgb(4 2 14 / .8): lifts the plate off the content passing under it.
-            .shadow(color: CE.shadow.opacity(CE.isStandard ? 0.55 : CE.style.dark ? 0.45 : 0.12), radius: 10, y: 8)
+            .shadow(color: CE.shadow.opacity(CE.borderless ? 0 : CE.isStandard ? 0.55 : CE.style.dark ? 0.45 : 0.12), radius: 10, y: 8)
         }
-        .overlay { shape.strokeBorder(palette.ring, lineWidth: CE.borderWidth) }
+        .overlay { if !CE.borderless { shape.strokeBorder(palette.ring, lineWidth: CE.borderWidth) } }
         .help(full)
         .accessibilityElement(children: .contain)
     }
@@ -1594,6 +1756,10 @@ private struct PhoneDockedComposer: View {
 /// to the bottom edge, so the composer and the tab bar sit on one surface (no band that stops at the panel's edge).
 struct ComposerFloor: View {
     var body: some View {
+        // 깔끔: iOS 26 의 시스템 가장자리 흐림이 같은 일을 한다.
+        if #available(iOS 26.0, *), CE.borderless { Color.clear } else { floor }
+    }
+    private var floor: some View {
         LinearGradient(stops: [
             .init(color: CE.bg.opacity(0), location: 0),
             .init(color: CE.bg.opacity(CE.isStandard ? 0.82 : 0.9), location: 0.42),

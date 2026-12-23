@@ -5,13 +5,16 @@ struct MacNotificationEvent: Sendable, Equatable {
     let kind: String
     let sourceID: String
     let target: PushTarget
+    /// 0.3.4: 비서가 전하는 결재. 먼저 뜬 그 결재 알림 자리에 이 알림이 들어간다(같은 일이 알림 센터에 두 장 쌓이지 않게).
+    var decisionID: String? = nil
+    var identifier: String { decisionID.map { "decision:\($0)" } ?? "\(kind):\(sourceID)" }
     var title: String {
         switch kind {
         case "decision": String(localized: "새 결재가 있습니다")
         case "approval_wait": String(localized: "팀원이 승인·선택을 기다립니다")
         case "report_complete": String(localized: "완료 보고가 도착했습니다")
         case "report_blocked": String(localized: "막힘 보고가 도착했습니다")
-        case "secretary_reply": String(localized: "비서가 답했습니다")
+        case "secretary_reply": String(localized: "비서 아잉이가 메시지를 보냈어요")
         default: String(localized: "대표님이 할 일이 있습니다")
         }
     }
@@ -107,7 +110,7 @@ struct MacNotificationTracker {
         }
         // 0.3.1(A12): 비서가 대표 대화에 쓴 답(완료·막힘이 아닌 대화 답도). 그 비서 칸을 보고 있으면 띄우지 않는다(isVisible).
         guard message.kind != "시스템", isSecretary(message, project: project) else { return nil }
-        return MacNotificationEvent(kind: "secretary_reply", sourceID: message.id, target: target)
+        return MacNotificationEvent(kind: "secretary_reply", sourceID: message.id, target: target, decisionID: message.decisionId)
     }
     private mutating func noteKind(_ member: Member, project: String) {
         let id = key(project, member.id)
@@ -454,7 +457,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         guard enabled, !visible,
               let metadata = try? JSONEncoder().encode(MacNotificationEnvelope(serverID: serverID, target: event.target)) else { return }
         do {
-            try await delivery.deliver(identifier: "\(serverID):\(event.kind):\(event.sourceID)", title: event.title, metadata: metadata)
+            try await delivery.deliver(identifier: "\(serverID):\(event.identifier)", title: event.title, metadata: metadata)
         } catch { permissionNotice = friendlyLoadError(error, what: "Mac 알림", verb: "띄우지") }
     }
 

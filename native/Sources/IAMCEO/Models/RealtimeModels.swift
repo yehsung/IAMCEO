@@ -105,6 +105,12 @@ struct CapabilityFlags: Codable, Sendable {
     /// 0.3.1(R1·R2·R5): 비서 대화 칸의 새 칸(Message.choices·replyTo·memory, 요청 카드, reply.doing)을 싣는 서버. 없거나 false 면
     /// 빠른 답 단추·요청 카드·머리 상태 줄·기억 칩을 숨긴다(말풍선과 읽는 중 세 단계는 보인다).
     var secretaryChat: Bool? = nil
+    /// 0.3.4: 프로젝트마다 비서의 모습 고르기를 받는 서버. 옛 서버는 없다(고르기를 숨긴다).
+    var secretaryCharacters: Bool? = nil
+    /// 0.3.4: 위젯이 한 번에 읽는 값(GET /api/glance)을 주는 서버. 옛 서버는 없다(위젯이 'Mac의 IAMCEO를 업데이트해 주세요'를 보인다).
+    var glance: Bool? = nil
+    /// 0.3.4: 잠금화면 실시간 표시를 직접 고쳐 줄 수 있는 서버(자기 APNs 키가 있다). 없거나 false 면 켜기를 숨긴다.
+    var glancePush: Bool? = nil
 }
 
 /// Both legacy invalidations and v2 changes retain the original domain payload.

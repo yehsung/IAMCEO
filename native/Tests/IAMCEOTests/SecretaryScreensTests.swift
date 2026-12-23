@@ -113,7 +113,10 @@ final class SecretaryScreensTests: XCTestCase {
         server.moveOwnerRequest("rq_sample2", to: "done", closeNote: "환불 답장 초안 3개를 다듬었어요", resultMessageID: "sa-a2")
         let moved = await pollUntil("같은 카드가 끝으로 고쳐짐", timeout: .seconds(15)) {
             window.layout()
-            return store.requestBoard.request("rq_sample2")?.stage == .done && probes.value["request.card.result.rq_sample2"] != nil
+            guard store.requestBoard.request("rq_sample2")?.stage == .done else { return false }
+            // 0.3.4: iPhone 은 끝난 카드를 한 줄(누를 자리 44)로 접는다. Mac 은 '결과 보기'가 붙는다.
+            if isMac { return probes.value["request.card.result.rq_sample2"] != nil }
+            return probes.value["request.card.rq_sample2"].map { $0.height >= 43.5 && $0.height < 60 } == true
         }
         XCTAssertTrue(moved)
         XCTAssertNotNil(probes.value["request.card.rq_sample2"], "카드는 그 자리에 하나")
@@ -510,12 +513,13 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertTrue(grown)
         let pinned = await pollUntil("카드까지 보이게 다시 맞춤", timeout: .seconds(3)) { (bottomGap() ?? 99) <= pinnedGap + 2 }
         XCTAssertTrue(pinned, "맨 아래 표시가 붙어 있던 자리로 돌아온다(차이 \(bottomGap() ?? -1), 기준 \(pinnedGap))")
-        // 같은 카드가 끝으로 고쳐지면 끝 한 줄과 '결과 보기'만큼(80pt 여유보다 작게) 커진다. 그래도 다시 붙는다.
+        // 같은 카드가 끝으로 고쳐지면 Mac 은 끝 한 줄과 '결과 보기'만큼(80pt 여유보다 작게) 커지고, iPhone 은 한 줄로 접혀 작아진다(0.3.4). 그래도 다시 붙는다.
         let card = try XCTUnwrap(frames.value[last]?.height)
         server.moveOwnerRequest("rq_sample2", to: "done", closeNote: "환불 답장 초안 3개를 다듬었어요", resultMessageID: "sa-a2")
-        let again = await pollUntil("카드가 끝으로 고쳐짐", timeout: .seconds(10)) { window.layout(); return (frames.value[last]?.height ?? 0) > card + 10 }
+        let again = await pollUntil("카드가 끝으로 고쳐짐", timeout: .seconds(10)) { window.layout(); return abs((frames.value[last]?.height ?? card) - card) > 10 }
         XCTAssertTrue(again)
-        XCTAssertLessThan((frames.value[last]?.height ?? card) - card, 80, "이 시험의 전제: '붙어 있음' 여유 안의 커짐")
+        XCTAssertLessThan(abs((frames.value[last]?.height ?? card) - card), 80, "이 시험의 전제: '붙어 있음' 여유 안의 바뀜")
+        XCTAssertEqual((frames.value[last]?.height ?? card) > card, isMac, "Mac 은 커지고 iPhone 은 접힌다")
         let repinned = await pollUntil("다시 맞춤", timeout: .seconds(3)) { (bottomGap() ?? 99) <= pinnedGap + 2 }
         XCTAssertTrue(repinned, "여유 안에서 커져도 카드 아래까지 보인다(차이 \(bottomGap() ?? -1), 기준 \(pinnedGap))")
     }
@@ -718,7 +722,12 @@ final class SecretaryScreensTests: XCTestCase {
         // 비서의 대화 답(완료·막힘이 아니어도)은 알린다.
         let reply = try tracker.event(event(Message(id: "a", projectId: "p", at: iso(1), memberId: "s", who: "비서", kind: "답변", body: "네, 맡겼어요.")))
         XCTAssertEqual(reply?.kind, "secretary_reply")
-        XCTAssertEqual(reply?.title, "비서가 답했습니다")
+        XCTAssertEqual(reply?.title, "비서 아잉이가 메시지를 보냈어요")
+        XCTAssertEqual(reply?.identifier, "secretary_reply:a")
+        // 0.3.4: 결재를 전하는 글은 먼저 뜬 그 결재 알림 자리에 들어간다(알림 센터에 두 장이 쌓이지 않는다).
+        var told = Message(id: "a2", projectId: "p", at: iso(1), memberId: "s", who: "비서", kind: "알림"); told.decisionId = "d1"
+        XCTAssertEqual(try tracker.event(event(told))?.identifier, "decision:d1")
+        XCTAssertEqual(MacNotificationEvent(kind: "decision", sourceID: "d1", target: .inbox(projectId: "p", decisionId: "d1")).identifier, "decision:d1")
         XCTAssertEqual(reply?.target, .chat(projectId: "p", memberId: "s", messageId: "a"))
         // 비서의 완료는 예전 완료 알림 그대로.
         XCTAssertEqual(try tracker.event(event(Message(id: "b", projectId: "p", at: iso(2), memberId: "s", kind: "완료")))?.kind, "report_complete")

@@ -83,10 +83,29 @@ final class SystemPushAuthorizationProvider: PushAuthorizationProvider {
     }
 }
 
+/// 시스템이 준 답 함수는 어느 스레드에서 불러도 된다(문서). 화면 상태를 본 뒤 한 번만 부르려고 싸서 넘긴다.
+private struct PresentationReply: @unchecked Sendable {
+    let handler: (UNNotificationPresentationOptions) -> Void
+    init(_ handler: @escaping (UNNotificationPresentationOptions) -> Void) { self.handler = handler }
+}
+
+/// 0.3.4: 비서 대화를 열면 그 대화의 알림을 알림 센터에서 지운다(메신저처럼).
+@MainActor enum DeliveredChatNotifications {
+    static func clear(serverID: String, projectID: String, memberID: String) async {
+        let center = UNUserNotificationCenter.current()
+        let ids = await center.deliveredNotifications().filter {
+            NotificationLink.parse(payload: $0.request.content.userInfo)?.isChat(serverID: serverID, projectID: projectID, memberID: memberID) == true
+        }.map(\.request.identifier)
+        if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+    }
+}
+
 @MainActor
 final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // 0.3.4: 서버가 push 로 실시간 표시를 열면 시스템이 앱을 뒤에서 깨운다. 그때도 새 토큰을 올린다.
+        GlanceService.shared?.launched()
         return true
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
@@ -100,8 +119,12 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, UNUserNoti
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let link = NotificationLink.parse(payload: notification.request.content.userInfo)
-        completionHandler([])
-        if let link { Task { @MainActor in NotificationInbox.shared.receive(link, tapped: false) } }
+        guard let link else { completionHandler([]); return }
+        let complete = PresentationReply(completionHandler)
+        Task { @MainActor in
+            complete.handler(NotificationInbox.shared.showsBanner?(link) == true ? [.banner, .list, .sound] : [])
+            NotificationInbox.shared.receive(link, tapped: false)
+        }
     }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {

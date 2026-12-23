@@ -12,7 +12,9 @@ import UIKit
 // Cards answered during this visit stay in place as compact answered cards ("보냄 → 받음") until the person
 // switches segment. Review drafts survive navigation. CLI approval windows (blocked members) are listed separately: they are
 // terminal actions, not decisions, and answering a decision never means a todo was done.
-// Look: the web inbox (glass segment pill, tinted glass cards, violet group frame, violet option tiles), kept compact.
+// Look (Mac): the web inbox (glass segment pill, tinted glass cards, violet group frame, violet option tiles), kept compact.
+// Look (iPhone, 0.3.4): the chat's decision card opened up — who and when, the question, the background, option rows, a memo
+// row and one full-width button. 깔끔 draws it as one grey card with white rows and no lines.
 
 enum InboxSegment: Hashable { case open, done }
 
@@ -23,6 +25,14 @@ private enum AnswerLock { case disconnected, runner }
 private struct RevealRequest: Equatable {
     let target: String
     let nonce = UUID()
+}
+
+/// 작은 글: Mac 은 웹 12.5, iPhone 은 보조 글 한 단계(13)로 모은다.
+private var smallFont: Font { isMac ? CEFont.meta : CEFont.note }
+
+/// 보통 결재가 아닌 카드의 종류 이름.
+private func decisionKindLabel(_ decision: Decision) -> String? {
+    decision.kind == "usage_limit" ? String(localized: "사용 한도") : decision.isToolPermission ? String(localized: "도구 승인") : nil
 }
 
 private func confirmBarID(_ decisionID: String) -> String { "confirm-\(decisionID)" }
@@ -94,7 +104,7 @@ struct InboxView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 // Web .ibx: 22 between the pill and each section; cards inside a section are 10 apart.
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: isMac ? 22 : 16) {
                     // The segment pill scrolls with the list: nested top bars would overlap the shell's status strips.
                     InboxSegmentBar(segment: Binding(get: { session.segment }, set: { session.segment = $0 }), openCount: openDecisions.count, doneCount: doneCount, stretch: !wide)
                     content
@@ -168,7 +178,11 @@ struct InboxView: View {
     // MARK: - Derived state
 
     private var openDecisions: [Decision] { store.decisions.filter { $0.status == "open" } }
-    private var blocked: [Member] { InboxHomePolicy.approvals(store.members) }
+    /// 0.3.4: 승인 카드가 열린 직원은 그 카드로 답한다. '터미널에서 답하세요' 줄을 겹쳐 보이지 않는다.
+    private var blocked: [Member] {
+        let answerable = Set(openDecisions.filter { PermissionCardInfo($0) != nil }.compactMap(\.memberId))
+        return InboxHomePolicy.approvals(store.members).filter { !answerable.contains($0.id) }
+    }
     private var uncertainMembers: [Member] { store.members.filter { MemberStatusInfo.isUncertain($0) && !MemberStatusInfo.isNetworkPause($0.statusObservation?.error?.code) } }
     private var gateOpen: Bool { store.canWrite && store.state?.project.connection.ok == true }
     /// Why answers are impossible right now (nil = open). Every reason is global, so it is explained once:
@@ -238,7 +252,7 @@ struct InboxView: View {
     @ViewBuilder private var content: some View {
         if store.state == nil {
             if store.isLoading {
-                EmptyTile(loading: true, title: String(localized: "결재를 불러오는 중입니다"))
+                EmptyTile(loading: true, title: isMac ? String(localized: "결재를 불러오는 중입니다") : String(localized: "불러오는 중"))
             } else {
                 emptyCard(icon: "tray", title: String(localized: "열린 프로젝트가 없습니다"), detail: isMac ? String(localized: "사이드바에서 프로젝트를 고르거나 새로 만드세요.") : String(localized: "위 제목을 눌러 프로젝트를 고르거나 새로 만드세요."))
             }
@@ -275,7 +289,7 @@ struct InboxView: View {
             }
             if !blocked.isEmpty { approvalSection }
             if blocks.isEmpty && blocked.isEmpty {
-                emptyCard(title: String(localized: "결재할 항목이 없습니다"), detail: emptyDetail)
+                emptyCard(title: isMac ? String(localized: "결재할 항목이 없습니다") : String(localized: "기다리는 결재가 없어요"), detail: emptyDetail)
             }
             if blocks.contains(where: { $0.decisions.first?.kind != "usage_limit" }) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -292,14 +306,15 @@ struct InboxView: View {
     }
 
     /// Web .ibx-empty: the empty message on the same glass card as the list (title 16, body 14, 44 above and below).
-    private func emptyCard(icon: String? = nil, title: String, detail: String) -> some View {
-        Plate(padding: 0) {
-            EmptyTile(icon: icon, title: title, detail: detail, framed: false)
-                .padding(.vertical, isMac ? 4 : 12)
-        }
+    /// 깔끔: 비었다는 말만 바탕에 둔다(빈 카드를 그리지 않는다).
+    @ViewBuilder private func emptyCard(icon: String? = nil, title: String, detail: String) -> some View {
+        let tile = EmptyTile(icon: icon, title: title, detail: detail, framed: false)
+            .padding(.vertical, isMac ? 4 : 12)
+        if CE.borderless { tile } else { Plate(padding: 0) { tile } }
     }
 
     private var emptyDetail: String {
+        if !isMac { return String(localized: "새 결재가 오면 여기에 보여요.") }
         guard store.members.contains(where: { $0.presentedStatus == "working" }) else { return String(localized: "새 결재가 오면 여기에 나타납니다.") }
         return store.state?.project.isHq == true ? String(localized: "본사 AI가 일하는 중입니다. 대화에서 상황을 볼 수 있습니다.") : String(localized: "팀원들이 일하는 중입니다. 대화나 팀에서 상황을 볼 수 있습니다.")
     }
@@ -349,9 +364,9 @@ struct InboxView: View {
                 approvalHeader(member)
                 CLIApprovalCard(member: member, fallback: String(localized: "여기서 답할 수 없는 창입니다. 화면을 보고 터미널에서 승인하거나 거절하세요."))
             }
-            .padding(.vertical, 16).padding(.horizontal, wide ? 18 : 14)
+            .padding(.vertical, 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
         }
-        .overlay { RoundedRectangle(cornerRadius: CERadius.plate, style: .continuous).strokeBorder(CE.approval.opacity(0.28)) }
+        .overlay { if !CE.borderless { RoundedRectangle(cornerRadius: CERadius.plate, style: .continuous).strokeBorder(CE.approval.opacity(0.28)) } }
     }
 
     private func approvalHeader(_ member: Member) -> some View {
@@ -362,13 +377,14 @@ struct InboxView: View {
         return HStack(spacing: 6) {
             Button { router.openMember(member.id) } label: {
                 HStack(spacing: 10) {
-                    StatusDot(tone: .approval)
+                    // iPhone: '승인 대기' 제목 아래의 카드라 점과 '승인 창 앞'을 되풀이하지 않는다(읽어 주는 이름에는 남는다).
+                    if isMac { StatusDot(tone: .approval) }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 7) {
                             Text(member.name).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
-                            Text("승인 창 앞").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.approval).lineLimit(1).fixedSize()
+                            if isMac { Text("승인 창 앞").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.approval).lineLimit(1).fixedSize() }
                         }
-                        if !now.isEmpty { Text(now).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1) }
+                        if !now.isEmpty { Text(now).font(smallFont).foregroundStyle(CE.ink2).lineLimit(1) }
                     }
                     Spacer(minLength: 0)
                 }
@@ -383,7 +399,7 @@ struct InboxView: View {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                     .font(.ceSystem(size: 13, weight: .medium))
                     .foregroundStyle(copied ? CE.success : CE.ink2)
-                    .frame(width: isMac ? 32 : 40, height: isMac ? 32 : 44)
+                    .frame(width: isMac ? 32 : 44, height: isMac ? 32 : 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -429,11 +445,11 @@ struct InboxView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Text(group).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
-                                Text("· \(cards.count)건").font(CEFont.meta).foregroundStyle(CE.ink2).monospacedDigit().fixedSize()
+                                Text("· \(cards.count)건").font(smallFont).foregroundStyle(CE.ink2).monospacedDigit().fixedSize()
                             }
                             if skipped > 0 && !targets.isEmpty {
                                 Text("권장이 없거나 직접 고른 \(skipped)건은 따로 결정해 주세요")
-                                    .font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
+                                    .font(smallFont).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -475,7 +491,9 @@ struct InboxView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     // 0.2.7: 고쳐 다시 올린 카드로 갈 때 이 카드에 쓰던 메모·첨부를 새 카드로 옮긴다.
                     AnsweredBody(decision: current, asker: asker(current), onOpenReplacement: { next in carryDraft(from: id, to: next); router.openDecision(next) })
-                    if let error = session.cardErrors[id] { ErrorLine(text: error) }
+                    if let error = session.cardErrors[id] {
+                        if PermissionCardInfo(current) == nil { ErrorLine(text: error) } else { PermissionNote(text: error) }
+                    }
                     savedMemo(id)
                     if current.status == "closed", current.closeKind != nil {
                         reopenControl(busy: reopening.contains(id)) { Task { await reopen(current, inPlace: true) } }
@@ -485,7 +503,7 @@ struct InboxView: View {
                     if store.canReanswer(current) { DecisionReanswerControl(decision: current).padding(.top, 2) }
                     if let error = reopenErrors[id] { ErrorLine(text: error) }
                 }
-                .padding(.vertical, 13).padding(.horizontal, wide ? 18 : 14)
+                .padding(.vertical, isMac ? 13 : 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
             }
             .overlay { FlashRing(on: flashID == id) }
             .id(id)
@@ -532,10 +550,11 @@ struct InboxView: View {
             if let notice = reopenedNotice {
                 InlineNotice(tone: .accent, icon: "arrow.uturn.backward.circle", title: String(localized: "다시 열었습니다"),
                              detail: "'\(notice.title)'",
-                             actionTitle: String(localized: "결재할 항목 보기"), action: { reopenedNotice = nil; router.decisionID = notice.id })
+                             actionTitle: isMac ? String(localized: "결재할 항목 보기") : String(localized: "기다림 보기"), action: { reopenedNotice = nil; router.decisionID = notice.id })
             }
             if list.isEmpty {
-                emptyCard(title: String(localized: "결재된 항목이 없습니다"), detail: String(localized: "결정한 결재가 여기에 쌓입니다."))
+                emptyCard(title: isMac ? String(localized: "결재된 항목이 없습니다") : String(localized: "끝난 결재가 없어요"),
+                          detail: isMac ? String(localized: "결정한 결재가 여기에 쌓입니다.") : String(localized: "답한 결재가 여기에 모여요."))
             } else {
                 // Web .glass.ibx-done: padding 4 16; rows 12 above and below, a hairline between them.
                 Plate(padding: 0) {
@@ -564,9 +583,11 @@ struct InboxView: View {
             Button(busy ? "여는 중" : "다시 열기", action: action)
                 .ceSecondaryButton().controlSize(.regular).fixedSize()
                 .disabled(!store.canWrite || busy)
-            Text("결재할 항목으로 돌아갑니다")
-                .font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
+                .accessibilityHint(isMac ? "" : String(localized: "기다림으로 돌아가요"))
+            Text(isMac ? String(localized: "결재할 항목으로 돌아갑니다") : String(localized: "기다림으로 돌아가요"))
+                .font(smallFont).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(!isMac)
         }
     }
 
@@ -597,7 +618,7 @@ struct InboxView: View {
                 // Web .ibx-done__bg: padding 12 14, radius 14, white .05; the detail at the card's 14.5 / 1.6.
                 VStack(alignment: .leading, spacing: 10) {
                     if !decision.detail.isEmpty {
-                        MarkdownText(text: decision.detail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
+                        MarkdownText(text: decision.detail, size: isMac ? 14.5 : 15, lineHeight: isMac ? 1.6 : 1.45).foregroundStyle(isMac ? CE.ink : CE.ink2)
                             .environment(\.localFileAuthor, decision.memberId)
                     }
                     if !decision.images.isEmpty { ImageStrip(images: decision.images) }
@@ -605,15 +626,16 @@ struct InboxView: View {
                         FileChip(title: store.file(id: fileID)?.title) { router.openFile(fileID) }
                     }
                 }
-                .padding(.vertical, 12).padding(.horizontal, 14)
+                // 깔끔: 카드 안에 상자를 하나 더 만들지 않고 글만 이어 둔다.
+                .padding(.vertical, CE.borderless ? 2 : 12).padding(.horizontal, CE.borderless ? 0 : 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(CE.wash.opacity(0.05), in: RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
+                .background(CE.wash.opacity(CE.borderless ? 0 : 0.05), in: RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
                 .padding(.top, 2)
             }
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 16)
-        .background(CE.accent.opacity(flashID == id ? 0.1 : 0))
+        .background(CE.accent.opacity(flashID == id && !CE.borderless ? 0.1 : 0))
         .overlay { FlashRing(on: flashID == id, radius: 6) }
         .animation(.easeOut(duration: 0.35), value: flashID == id)
         .id(id)
@@ -752,7 +774,13 @@ struct InboxView: View {
         session.engaged.insert(id)
         session.cardErrors[id] = nil
         let ok: Bool
-        if review.decision.kind == "usage_limit" {
+        var refusal: String?
+        if let card = PermissionCardInfo(review.decision) {
+            // 0.3.4 승인 카드: 고른 것과 상관없는 글은 싣지 않는다(화면 카드는 글이 터미널에 들어간다).
+            let choice = noteOnly ? nil : review.choice
+            refusal = await store.answerToolPermission(review.decision, choice: choice, note: card.note(for: choice, typed: note))
+            ok = refusal == nil
+        } else if review.decision.kind == "usage_limit" {
             ok = await store.answerUsageLimit(review.decision, choice: review.choice ?? UsageLimitInfo.resumeChoice)
         } else {
             ok = await store.answerDecision(review.decision, choice: noteOnly ? nil : review.choice, note: note.isEmpty ? nil : note, fileIDs: fileIDs)
@@ -774,9 +802,10 @@ struct InboxView: View {
             session.memoOnly.remove(id)
             if session.memoRevisions[id, default: 0] == revision { session.reviews[id]?.note = "" }
         } else {
-            session.cardErrors[id] = latest(id).map({ $0.status != "open" }) == true
+            session.cardErrors[id] = refusal ?? (latest(id).map({ $0.status != "open" }) == true
                 ? String(localized: "이미 처리된 결재입니다. 내 요청의 수락은 확인하지 못해 메모를 남겼습니다.")
-                : store.errorMessage.map(friendlyError) ?? String(localized: "답변 결과를 확인하지 못했습니다. 내 메모는 남겼습니다.")
+                : store.errorMessage.map(friendlyError) ?? String(localized: "답변 결과를 확인하지 못했습니다. 내 메모는 남겼습니다."))
+            if refusal != nil { session.reviews[id]?.choice = nil; session.memoOnly.remove(id) }
             sync()
         }
     }
@@ -1041,6 +1070,8 @@ private struct DecisionCard: View {
     private var stale: Bool { !busy && review.isStale(comparedTo: latest) }
     /// 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
     private var whoName: String { let who = store.askerName(decision); return who.isEmpty ? String(localized: "담당자") : who }
+    /// 0.3.4 승인 카드(도구 승인·터미널 확인 창): 대화 안 카드와 같은 속으로 그린다.
+    private var permission: PermissionCardInfo? { PermissionCardInfo(decision) }
     private var free: Bool { decision.options.isEmpty }
     private var typed: Bool { !review.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var picked: DecisionOption? { decision.options.first { $0.k == review.choice } }
@@ -1077,7 +1108,8 @@ private struct DecisionCard: View {
         Plate(padding: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 if decision.status == "open" {
-                    header
+                    // iPhone: 누가·언제와 묻는 말을 한 묶음으로(대화 속 결재 카드와 같은 순서), 알림 줄은 그 아래.
+                    if isMac { header } else { VStack(alignment: .leading, spacing: 4) { phoneHeader; if permission == nil { titleText } } }
                     if stale { staleNotice }
                     reopenLine
                     if decision.replaces != nil {
@@ -1085,21 +1117,16 @@ private struct DecisionCard: View {
                             .font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    // Web .ibx-title: 16.5 / 650, line height 1.4, -.015em.
-                    Text(decision.title)
-                        .font(CEFont.title).tracking(-0.25)
-                        .lineSpacing(CELeading.spacing(16.5, 1.4))
-                        .foregroundStyle(CE.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .accessibilityAddTraits(.isHeader)
-                    if !decision.detail.isEmpty {
+                    if isMac, permission == nil { titleText }
+                    if !decision.detail.isEmpty, permission == nil {
                         ClampedDetail(text: decision.detail, expanded: detailExpanded, onToggle: onToggleDetail)
                             .environment(\.localFileAuthor, decision.memberId)
                     }
                     if !decision.images.isEmpty { ImageStrip(images: decision.images) }
                     if let fileID = (latest ?? decision).fileId { FileChip(title: fileTitle) { onOpenFile(fileID) } }
-                    if decision.kind == "usage_limit" {
+                    if let permission {
+                        permissionArea(permission)
+                    } else if decision.kind == "usage_limit" {
                         usageLimitArea
                             // 0.2.8: 서버가 AI 계정 로그인을 아는지(단추를 보일지) 읽는다. 서버는 계정을 1분 동안 기억한다.
                             .task(id: store.api.map { ObjectIdentifier($0) }) { if !store.isDemo { await store.cliAccounts.attach(store.api) } }
@@ -1111,13 +1138,18 @@ private struct DecisionCard: View {
                     resolvedFooter
                 }
             }
-            .padding(.vertical, 16).padding(.horizontal, wide ? 18 : 14)
+            .padding(.vertical, 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
             .animation(.easeOut(duration: 0.18), value: showsConfirm)
         }
         .overlay { FlashRing(on: flash) }
         .modifier(ApprovalKeyboardShortcuts(
             enabled: decision.kind != "usage_limit" && !busy && !stale && !store.isArchive && decision.status == "open",
             onNumber: { number in
+                if let permission {
+                    guard !locked, let option = permission.option(number: number) else { return false }
+                    review.choice = option.k; memoOnly = false
+                    return true
+                }
                 guard decision.options.indices.contains(number - 1) else { return false }
                 review.choice = decision.options[number - 1].k; memoOnly = false
                 return true
@@ -1131,7 +1163,42 @@ private struct DecisionCard: View {
         .onChange(of: review.note) { _, _ in review.freeConfirmationCancelled = false }
     }
 
-    /// Quiet "who · time" line. The dot is the asker's CLI state (waiting, working, asleep…).
+    private var titleText: some View {
+        // Web .ibx-title: 16.5 / 650, line height 1.4, -.015em.
+        Text(decision.title)
+            .font(CEFont.title).tracking(-0.25)
+            .lineSpacing(CELeading.spacing(16.5, isMac ? 1.4 : 1.3))
+            .foregroundStyle(CE.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var waitedLabel: String? {
+        guard decision.status == "open" else { return nil }
+        return HomeView.waitedLabel(decision, waitingSince: InboxHomePolicy.waitingStart(decision, members: store.members, notices: store.deliveryNotices))
+    }
+
+    private var headerAccessibilityLabel: String {
+        [decisionKindLabel(decision), whoName, asker.map { MemberStatusInfo($0).label }, relativeTime(decision.createdAt)].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// iPhone: 'PM · 24분 전' 한 줄. 오래 기다린 카드만 시각 대신 '3시간째 기다림'을 색으로 보인다.
+    private var phoneHeader: some View {
+        let waited = waitedLabel
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text([decisionKindLabel(decision), whoName, waited == nil ? relativeTime(decision.createdAt) : nil].compactMap { $0 }.joined(separator: " · "))
+                .foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1)
+            if let waited { Text(waited).foregroundStyle(CE.attention).lineLimit(1).fixedSize() }
+            Spacer(minLength: 0)
+        }
+        .font(CEFont.note)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(headerAccessibilityLabel)
+        .accessibilityValue(waited ?? "")
+    }
+
+    /// Quiet "who · time" line (Mac). The dot is the asker's CLI state (waiting, working, asleep…).
     private var header: some View {
         let state = asker.map { MemberStatusInfo($0) }
         // Web .ibx-top: who 13 / 600 ink-1, time 12.5 ink-2 at the far end.
@@ -1141,12 +1208,12 @@ private struct DecisionCard: View {
             StatusDot(tone: state?.tone ?? .attention)
             Text(whoName).font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
             Spacer(minLength: 6)
-            if decision.status == "open", let waited = HomeView.waitedLabel(decision, waitingSince: InboxHomePolicy.waitingStart(decision, members: store.members, notices: store.deliveryNotices)) { Tag(waited, tone: .attention) }
+            if let waited = waitedLabel { Tag(waited, tone: .attention) }
             Text(relativeTime(decision.createdAt)).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2).fixedSize()
         }
         .help(state.map { "\(whoName) · \($0.label)" } ?? whoName)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([decision.kind == "usage_limit" ? String(localized: "사용 한도") : decision.isToolPermission ? String(localized: "도구 승인") : nil, whoName, state?.label, relativeTime(decision.createdAt)].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(headerAccessibilityLabel)
     }
 
     @ViewBuilder private var reopenLine: some View {
@@ -1177,7 +1244,8 @@ private struct DecisionCard: View {
 
     private var staleRefreshNotice: some View {
         let detail = latest.map { String(localized: "지금은 '\(DecisionStateInfo($0).label)' 상태입니다. 선택은 지우고 메모는 남겼습니다.") }
-            ?? String(localized: "더 불러올 수 없습니다. 결재된 항목이나 대화에서 확인하세요. 메모는 남겼습니다.")
+            ?? (isMac ? String(localized: "더 불러올 수 없습니다. 결재된 항목이나 대화에서 확인하세요. 메모는 남겼습니다.")
+                : String(localized: "더 불러올 수 없어요. 끝남이나 대화에서 확인해 주세요. 메모는 남겨 뒀어요."))
         let reopenable = latest.map { $0.status == "closed" && $0.closeKind != nil } ?? false
         return VStack(alignment: .leading, spacing: 6) {
             InlineNotice(tone: .attention, icon: "arrow.triangle.2.circlepath", title: String(localized: "결재 내용이 바뀌었습니다"), detail: detail,
@@ -1194,7 +1262,7 @@ private struct DecisionCard: View {
 
     @ViewBuilder private var resolvedFooter: some View {
         HStack(spacing: 10) {
-            Text("결재된 항목으로 옮겨집니다").font(CEFont.meta).foregroundStyle(CE.ink2)
+            Text(isMac ? String(localized: "결재된 항목으로 옮겨집니다") : String(localized: "끝남으로 옮겨져요")).font(smallFont).foregroundStyle(CE.ink2)
             Spacer(minLength: 0)
             if decision.status == "closed", decision.closeKind != nil {
                 Button(reopenBusy ? "여는 중" : "다시 열기", action: onReopen)
@@ -1212,9 +1280,12 @@ private struct DecisionCard: View {
         let info = UsageLimitInfo(decision, members: store.members)
         return VStack(alignment: .leading, spacing: 10) {
             if let resumes = info.resumesText {
-                Text(resumes).font(CEFont.meta).foregroundStyle(CE.ink2)
+                Text(resumes).font(smallFont).foregroundStyle(CE.ink2)
             }
-            if !info.memberNames.isEmpty {
+            if !info.memberNames.isEmpty, !isMac {
+                Text(info.memberNames.joined(separator: ", ")).font(CEFont.note).foregroundStyle(CE.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !info.memberNames.isEmpty {
                 ChipFlow(spacing: 6) {
                     ForEach(Array(info.memberNames.enumerated()), id: \.offset) { _, name in
                         Tag(name, tone: .attention)
@@ -1227,7 +1298,9 @@ private struct DecisionCard: View {
             }
             // The server's options in order: other models first, then 'resume'. An older server sends only 'resume'.
             let buttons = UsageLimitInfo.buttons(decision)
-            if buttons.count == 1, let only = buttons.first {
+            if !isMac {
+                VStack(spacing: 8) { ForEach(buttons, id: \.choice) { button in usageLimitButton(button) } }
+            } else if buttons.count == 1, let only = buttons.first {
                 usageLimitButton(only)
             } else {
                 // Same 8pt gap as the approval card's option list.
@@ -1240,19 +1313,19 @@ private struct DecisionCard: View {
             // 앱에서 로그인할 수 있는 CLI 에만 낸다(Claude Code·Codex). Gemini 는 서버가 로그인을 다루지 않아 단추가 없다.
             if let cli = decision.usageLimit?.cli, RankSettingsCLI(cli: cli)?.signsInFromApp == true, store.cliAccounts.supported, !store.isDemo, !store.isArchive {
                 VStack(alignment: .leading, spacing: 6) {
-                    Button { store.cliAccounts.requestedLogin = CLILoginTarget(cli: cli) } label: {
+                    let login = Button { store.cliAccounts.requestedLogin = CLILoginTarget(cli: cli) } label: {
                         Label(String(localized: "다른 계정으로 로그인"), systemImage: "person.crop.circle.badge.checkmark")
                     }
-                    .ceSecondaryButton()
+                    Group { if isMac { login.ceSecondaryButton() } else { login.buttonStyle(DecisionPillStyle(filled: false)) } }
                     // 로그인은 결재 답과 따로다: 실행 엔진 연결 문제로 카드가 잠겨도 서버에 닿으면 로그인한다(다시 여는 것은 서버가 연결된 뒤에 한다).
                     .disabled(store.connectionStatus != .connected)
                     Text(String(localized: "로그인하면 한도로 멈춘 팀장을 새 계정으로 같은 대화에서 이어 갑니다."))
-                        .font(CEFont.meta).foregroundStyle(CE.ink2)
+                        .font(smallFont).foregroundStyle(CE.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if busy { ProgressView().controlSize(.small) }
-            if let lockHint { Text(lockHint).font(CEFont.meta).foregroundStyle(CE.ink2) }
+            if let lockHint { Text(lockHint).font(smallFont).foregroundStyle(CE.ink2) }
             if let error { ErrorLine(text: error) }
         }
     }
@@ -1263,10 +1336,25 @@ private struct DecisionCard: View {
             memoOnly = false
             onSubmit()
         }
-        if button.primary {
+        if !isMac {
+            Button(button.label, action: press).buttonStyle(DecisionPillStyle(filled: button.primary)).disabled(locked || busy || stale)
+        } else if button.primary {
             Button(button.label, action: press).ceProminentButton().disabled(locked || busy || stale)
         } else {
             Button(button.label, action: press).ceSecondaryButton().disabled(locked || busy || stale)
+        }
+    }
+
+    // MARK: 0.3.4 승인 카드
+
+    private func permissionArea(_ card: PermissionCardInfo) -> some View {
+        ToolPermissionPanel(decision: decision, card: card,
+                            choice: Binding(get: { review.choice }, set: { review.choice = $0; memoOnly = false }), note: $review.note,
+                            busy: busy, locked: locked || stale || store.isArchive, lockReason: locked ? routerWriteBlockedReason : nil,
+                            message: error, confirmID: confirmBarID(decision.id)) { textOnly in
+            if textOnly { review.choice = nil }
+            memoOnly = textOnly
+            onSubmit()
         }
     }
 
@@ -1284,33 +1372,32 @@ private struct DecisionCard: View {
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
         if attachNotice, let notice = store.composerUploads.notice {
-            Text(notice).font(CEFont.meta).foregroundStyle(CE.attention).fixedSize(horizontal: false, vertical: true)
+            Text(notice).font(smallFont).foregroundStyle(CE.attention).fixedSize(horizontal: false, vertical: true)
         }
-        // Web .ibx-memo: a 44pt .input (15px at 1.5, up to 160 tall) with a 44pt glass button beside it.
-        HStack(alignment: .bottom, spacing: 8) {
-            if takesAttachments {
-                AttachmentPickerButton(context: uploadContext)
-                    .disabled(busy || stale || store.isArchive || !store.uiCanWrite)
+        if isMac {
+            // Web .ibx-memo: a 44pt .input (15px at 1.5, up to 160 tall) with a 44pt glass button beside it.
+            HStack(alignment: .bottom, spacing: 8) {
+                attachButton
+                memoField.ceField(focused: memoFocused)
+                if free && typed && review.freeConfirmationCancelled && !stale {
+                    Button("답 확인") { review.freeConfirmationCancelled = false }.ceSecondaryButton().disabled(busy)
+                } else if !free && typed && picked == nil && !memoOnly && !stale && !decision.isToolPermission {
+                    // 도구 승인 카드는 허용·거절 가운데 하나를 고른다(메모만 보내면 서버가 거절로 본다).
+                    Button("메모만 보내기") { memoOnly = true }
+                        .ceSecondaryButton().controlSize(.regular).fixedSize()
+                        .disabled(busy || store.isArchive)
+                }
             }
-            // 0.2.7: '메모 필요' 선택지도 첨부를 붙였으면 이미 보낼 수 있다(서버도 같다): 그때는 보통 메모칸 글로.
-            TextField(free ? "답을 적어 주세요" : review.noteRequired(hasAttachments: !answerFiles.isEmpty) ? "메모 (꼭 적어 주세요)" : "메모 (선택) — 다른 생각이나 조건", text: $review.note, axis: .vertical)
-                .lineLimit(1...6)
-                .lineSpacing(CELeading.spacing(15, 1.5))
-                .focused($memoFocused)
-                .onChange(of: memoFocused) { _, focused in router.inlineFieldFocused = focused }
-                .onDisappear { if memoFocused { router.inlineFieldFocused = false } }
-                .ceField(focused: memoFocused)
-                .disabled(busy || store.isArchive)
-                .onSubmit { if free && typed && !locked && !busy && !stale { memoOnly = true; review.freeConfirmationCancelled = false } }
-                .accessibilityLabel(free ? "답" : "메모")
-            if free && typed && review.freeConfirmationCancelled && !stale {
-                Button("답 확인") { review.freeConfirmationCancelled = false }.ceSecondaryButton().disabled(busy)
-            } else if !free && typed && picked == nil && !memoOnly && !stale && !decision.isToolPermission {
-                // 도구 승인 카드는 허용·거절 가운데 하나를 고른다(메모만 보내면 서버가 거절로 본다).
-                Button("메모만 보내기") { memoOnly = true }
-                    .ceSecondaryButton().controlSize(.regular).fixedSize()
-                    .disabled(busy || store.isArchive)
+        } else {
+            // iPhone: 선택지와 같은 폭의 한 칸. 클립은 칸 안 오른쪽에 둔다.
+            HStack(alignment: .bottom, spacing: 0) {
+                memoField.textFieldStyle(.plain).font(CEFont.body).padding(.vertical, 15)
+                attachButton.padding(.vertical, 2)
             }
+            .padding(.leading, 14).padding(.trailing, takesAttachments ? 4 : 14)
+            .frame(minHeight: 48)
+            .modifier(PhoneMemoWell(focused: memoFocused))
+            if !showsConfirm && !stale { phoneNextStep }
         }
         if showsConfirm {
             let quoted = picked?.label ?? (free ? plainOneLine(review.note) : nil)
@@ -1332,10 +1419,58 @@ private struct DecisionCard: View {
             .id(confirmBarID(decision.id))
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -4)))
         }
-        if locked, let reason = routerWriteBlockedReason { Text(reason).font(CEFont.meta).foregroundStyle(CE.ink2) }
+        if locked, let reason = routerWriteBlockedReason { Text(reason).font(smallFont).foregroundStyle(CE.ink2) }
         if let error {
             ErrorLine(text: friendlyError(error))
             if showsConfirm { Button("다시 시도", action: onSubmit).ceSecondaryButton().disabled(locked || busy) }
+        }
+    }
+
+    @ViewBuilder private var attachButton: some View {
+        if takesAttachments {
+            AttachmentPickerButton(context: uploadContext)
+                .disabled(busy || stale || store.isArchive || !store.uiCanWrite)
+        }
+    }
+
+    private var memoPrompt: String {
+        if free { return String(localized: "답을 적어 주세요") }
+        // 0.2.7: '메모 필요' 선택지도 첨부를 붙였으면 이미 보낼 수 있다(서버도 같다): 그때는 보통 메모칸 글로.
+        if review.noteRequired(hasAttachments: !answerFiles.isEmpty) { return String(localized: "메모 (꼭 적어 주세요)") }
+        return isMac ? String(localized: "메모 (선택) — 다른 생각이나 조건") : String(localized: "메모 남기기")
+    }
+
+    private var memoField: some View {
+        TextField(memoPrompt, text: $review.note, prompt: isMac ? nil : Text(memoPrompt).foregroundStyle(CE.ink3), axis: .vertical)
+            .lineLimit(1...6)
+            .lineSpacing(CELeading.spacing(15, isMac ? 1.5 : 1.35))
+            .focused($memoFocused)
+            .onChange(of: memoFocused) { _, focused in router.inlineFieldFocused = focused }
+            .onDisappear { if memoFocused { router.inlineFieldFocused = false } }
+            .disabled(busy || store.isArchive)
+            .onSubmit { if free && typed && !locked && !busy && !stale { memoOnly = true; review.freeConfirmationCancelled = false } }
+            .accessibilityLabel(free ? "답" : "메모")
+    }
+
+    /// iPhone: 확인 단추가 설 자리에 다음에 할 일을 미리 보인다. 고르기 전에는 누를 수 없는 회색 줄,
+    /// 메모만 적었으면 '메모만 보내기'(누르면 확인 단추가 나온다).
+    @ViewBuilder private var phoneNextStep: some View {
+        if free {
+            if typed && review.freeConfirmationCancelled {
+                Button("답 확인") { review.freeConfirmationCancelled = false }
+                    .buttonStyle(DecisionPillStyle(filled: false)).disabled(busy)
+            }
+        } else if typed && !decision.isToolPermission {
+            // 도구 승인 카드는 허용·거절 가운데 하나를 고른다(메모만 보내면 서버가 거절로 본다).
+            Button("메모만 보내기") { memoOnly = true }
+                .buttonStyle(DecisionPillStyle(filled: false)).disabled(busy || store.isArchive)
+        } else {
+            Text(String(localized: "답을 골라 주세요"))
+                .font(.callout.weight(.semibold)).foregroundStyle(CE.ink3)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(CE.wash.opacity(0.06), in: RoundedRectangle(cornerRadius: 25, style: .continuous))
         }
     }
 
@@ -1344,7 +1479,12 @@ private struct DecisionCard: View {
     /// One column; three or fewer options sit side by side when each still gets about 200pt (web auto-fit grid).
     @ViewBuilder private func options(disabled: Bool) -> some View {
         let items = Array(decision.options.enumerated())
-        if items.count > 1 && items.count <= 3 {
+        if !isMac {
+            VStack(spacing: 8) {
+                ForEach(items, id: \.offset) { _, option in optionTile(option, disabled: disabled) }
+            }
+            .sensoryFeedback(.selection, trigger: review.choice)
+        } else if items.count > 1 && items.count <= 3 {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 8) {
                     ForEach(items, id: \.offset) { _, option in
@@ -1377,7 +1517,26 @@ private struct DecisionCard: View {
     }
 }
 
-/// Web option tile: quiet glass fill; the recommended one violet with a ring; the picked one deep violet with a
+/// iPhone 메모칸의 바탕: 깔끔은 회색 카드 위의 흰 칸, 다른 테마는 `ceField` 와 같은 바탕과 선.
+private struct PhoneMemoWell: ViewModifier {
+    let focused: Bool
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
+        content
+            .background(CE.borderless ? CE.controlFill : CE.isStandard ? CE.bgDeep.opacity(0.5) : CE.surface, in: shape)
+            .overlay {
+                if !CE.borderless {
+                    shape.strokeBorder(focused ? CE.accent.opacity(0.85) : CE.isStandard ? CE.wash.opacity(0.12) : CE.lineStrong,
+                                       lineWidth: focused ? max(1.5, CE.borderWidth) : CE.borderWidth)
+                }
+            }
+    }
+}
+
+/// iPhone: a 56pt row — the label, a quiet '권장' beside it, the description under it, a check at the end once picked.
+/// 깔끔: a white row on a grey card (a grey row where there is no card, as in the answer sheet), no line; the rows that
+/// were not picked step back to ink-2.
+/// Mac, web option tile: quiet glass fill; the recommended one violet with a ring; the picked one deep violet with a
 /// focus ring and a check. When another option is picked the recommended one steps back.
 struct OptionTile: View {
     let option: DecisionOption
@@ -1387,38 +1546,17 @@ struct OptionTile: View {
     let wasLastChoice: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.ceInsideGlass) private var insideCard
     @State private var hovering = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
-        // Web .ibx-opt: min 48, padding 11 14, gap 3; label 15 / 600 at 1.4, description 13 at 1.5 ink-2.
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .center, spacing: 8) {
-                    Text(option.label).font(labelFont).foregroundStyle(isEnabled || picked ? CE.ink : CE.ink2)
-                        .lineSpacing(CELeading.spacing(15, 1.4))
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    if recommended { RecommendedBadge() }
-                    if wasLastChoice { Tag(String(localized: "직전 답")) }
-                    if option.needsNote { Tag(String(localized: "메모 필요")) }
-                    Spacer(minLength: 0)
-                    if picked {
-                        Image(systemName: "checkmark").font(.ceSystem(size: 13, weight: .bold)).foregroundStyle(CE.onSelection)
-                            .accessibilityHidden(true)
-                    }
-                }
-                if let desc = option.desc, !desc.isEmpty {
-                    Text(desc).font(CEFont.secondary).foregroundStyle(CE.ink2)
-                        .lineSpacing(CELeading.spacing(13, 1.5))
-                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 11)
-            .frame(maxWidth: .infinity, minHeight: 48, maxHeight: .infinity, alignment: .topLeading)
-            .background(fill, in: shape)
-            .overlay { shape.strokeBorder(stroke.color, lineWidth: stroke.width) }
-            .contentShape(shape)
-            .animation(.easeOut(duration: 0.12), value: picked)
+            Group { if isMac { deskLabel } else { phoneLabel } }
+                .background(fill, in: shape)
+                .overlay { if !CE.borderless { shape.strokeBorder(stroke.color, lineWidth: stroke.width) } }
+                .contentShape(shape)
+                .animation(.easeOut(duration: 0.12), value: picked)
         }
         .buttonStyle(OptionPressStyle())
         .onHover { hovering = $0 }
@@ -1426,16 +1564,72 @@ struct OptionTile: View {
         .accessibilityHint("고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
     }
 
-    private var labelFont: Font {
-        #if os(macOS)
-        .ceSystem(size: 15, weight: .semibold)
-        #else
-        CEFont.rowTitle
-        #endif
+    private var phoneLabel: some View {
+        let label = Text(option.label).font(.callout.weight(.semibold))
+            .foregroundStyle(picked || (isEnabled && !somethingPicked) ? CE.ink : CE.ink2)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        let notes = [recommended ? String(localized: "권장") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
+                     option.needsNote ? String(localized: "메모 필요") : nil].compactMap { $0 }.joined(separator: " · ")
+        return HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                if notes.isEmpty {
+                    label
+                } else {
+                    let note = Text(notes).font(CEFont.note).foregroundStyle(CE.ink2)
+                    // 이름이 길면 꼬리말을 아랫줄로 내린다.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) { label; note.fixedSize() }
+                        VStack(alignment: .leading, spacing: 2) { label; note }
+                    }
+                }
+                if let desc = option.desc, !desc.isEmpty {
+                    Text(desc).font(CEFont.note).foregroundStyle(CE.ink2)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            // 자리를 늘 비워 두어 고를 때 글이 다시 꺾이지 않는다.
+            Image(systemName: "checkmark.circle.fill").font(.title3)
+                .foregroundStyle(CE.borderless ? CE.accent : CE.onSelection)
+                .opacity(picked ? 1 : 0)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
     }
+
+    private var deskLabel: some View {
+        // Web .ibx-opt: min 48, padding 11 14, gap 3; label 15 / 600 at 1.4, description 13 at 1.5 ink-2.
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(option.label).font(labelFont).foregroundStyle(isEnabled || picked ? CE.ink : CE.ink2)
+                    .lineSpacing(CELeading.spacing(15, 1.4))
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                if recommended { RecommendedBadge() }
+                if wasLastChoice { Tag(String(localized: "직전 답")) }
+                if option.needsNote { Tag(String(localized: "메모 필요")) }
+                Spacer(minLength: 0)
+                if picked {
+                    Image(systemName: "checkmark").font(.ceSystem(size: 13, weight: .bold)).foregroundStyle(CE.onSelection)
+                        .accessibilityHidden(true)
+                }
+            }
+            if let desc = option.desc, !desc.isEmpty {
+                Text(desc).font(CEFont.secondary).foregroundStyle(CE.ink2)
+                    .lineSpacing(CELeading.spacing(13, 1.5))
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, minHeight: 48, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var labelFont: Font { .ceSystem(size: 15, weight: .semibold) }
 
     private var lit: Bool { hovering && isEnabled }
     private var fill: Color {
+        // 깔끔: 카드 위에서는 흰 칸, 카드가 없는 흰 바탕(답 시트)에서는 옅은 회색 칸.
+        if CE.borderless { return insideCard ? CE.controlFill : CE.wash.opacity(CE.style.dark ? 0.1 : 0.05) }
         if picked { return CE.violet.opacity(0.5) }
         if recommended && !somethingPicked { return CE.violet.opacity(lit ? 0.32 : 0.2) }
         return CE.wash.opacity(lit ? 0.11 : 0.06)
@@ -1447,11 +1641,11 @@ struct OptionTile: View {
     }
 }
 
-/// Web accent badge (.badge[data-tone=accent]: 20 tall, 12 / 650): white text on the violet fill.
+/// Mac: web accent badge (.badge[data-tone=accent]: 20 tall, 12 / 650): white text on the violet fill.
 private struct RecommendedBadge: View {
     var body: some View {
         Text("권장")
-            .font(isMac ? .ceSystem(size: 12, weight: .semibold) : CEFont.caption.weight(.semibold))
+            .font(.ceSystem(size: 12, weight: .semibold))
             .foregroundStyle(CE.onAccent)
             .padding(.horizontal, 7).frame(minWidth: 20, minHeight: 20)
             .background(CE.accentFill, in: CECapsule())
@@ -1461,11 +1655,13 @@ private struct RecommendedBadge: View {
 
 /// Quiet press feedback for option tiles: a touch brighter and a hair smaller. Disabled options keep their fill and
 /// ring; only the label steps down to ink-2 (web .ibx-opt:disabled), so locked cards stay readable.
+/// 깔끔: a white row cannot get brighter, so a press fades it.
 struct OptionPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .brightness(configuration.isPressed ? 0.06 : 0)
+            .brightness(configuration.isPressed && !CE.borderless ? 0.06 : 0)
+            .opacity(configuration.isPressed && CE.borderless ? 0.7 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
             .animation(.easeOut(duration: 0.09), value: configuration.isPressed)
     }
@@ -1479,7 +1675,7 @@ struct ConfirmBar: View {
     let hint: String?
     let busy: Bool
     let disabled: Bool
-    /// iPhone: the confirm button takes the row's width (web phone layout).
+    /// Narrow Mac window: the confirm button takes the row's width. iPhone always does, as the chat card's 50pt pill.
     let stretch: Bool
     let shiftedAt: Date
     var onConfirm: () -> Void
@@ -1487,20 +1683,21 @@ struct ConfirmBar: View {
 
     var body: some View {
         // Web .ibx-confirm: hint 13 at 1.45 ink-2; a 44pt primary (gbtn--m) and a 44pt ghost 취소.
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: isMac ? 6 : 8) {
             if let hint {
                 Text(hint).font(CEFont.secondary).foregroundStyle(CE.ink2).lineSpacing(CELeading.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 2)
             }
-            HStack(spacing: 8) {
-                Button {
+            HStack(spacing: isMac ? 8 : 4) {
+                let confirm = Button {
                     guard !busy, !disabled else { return }
                     onConfirm()
                 } label: {
                     HStack(spacing: 0) {
                         if busy {
-                            ProgressView().controlSize(.small).padding(.trailing, 6)
+                            Group { if isMac { ProgressView() } else { ProgressView().tint(CE.onAccent) } }
+                                .controlSize(.small).padding(.trailing, 6)
                             Text("보내는 중")
                         } else {
                             // A long quote truncates; the verb always stays visible.
@@ -1514,12 +1711,12 @@ struct ConfirmBar: View {
                             }
                         }
                     }
-                    .frame(maxWidth: stretch ? .infinity : nil)
+                    .frame(maxWidth: isMac && stretch ? .infinity : nil)
                 }
-                .ceProminentButton()
-                .disabled(busy || disabled)
+                Group { if isMac { confirm.ceProminentButton() } else { confirm.buttonStyle(DecisionPillStyle(filled: true)) } }
+                    .disabled(busy || disabled)
                 Button("취소", action: onCancel).ceGhostButton().disabled(busy).fixedSize()
-                if !stretch { Spacer(minLength: 0) }
+                if isMac && !stretch { Spacer(minLength: 0) }
             }
             .controlSize(.regular)
         }
@@ -1544,41 +1741,44 @@ private struct AnsweredBody: View {
         // Web .ibx-answered (gap 4): title 14.5 / 600 at 1.4; answer, memo and close reason 13.5 at 1.5; meta 12.5 at 1.45.
         // Nothing is clamped: the done list is the only place to read the full answer and memo again.
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(who).font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
-                if decision.kind == "usage_limit" { Tag(String(localized: "사용 한도"), tone: .attention) }
-                if decision.isToolPermission { Tag(String(localized: "도구 승인")) }
-                if closed { Tag(String(localized: "닫힘")) } else { AnswerFlow(decision: decision) }
-                Spacer(minLength: 6)
-                Text(relativeTime(decision.answeredAt ?? decision.closedAt ?? decision.createdAt))
-                    .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2).fixedSize()
-            }
+            if isMac { deskTop } else { phoneTop }
             Text(decision.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                 .lineSpacing(CELeading.spacing(14.5, 1.4))
                 .fixedSize(horizontal: false, vertical: true)
             if closed {
-                Text(String(localized: "닫힘") + (decision.closeReason.map { " · \($0)" } ?? ""))
-                    .font(CEFont.note).foregroundStyle(CE.ink).lineSpacing(textLeading)
-                    .fixedSize(horizontal: false, vertical: true)
+                // iPhone: '닫힘'은 윗줄에 이미 있어 까닭만 적는다.
+                let reason: String = isMac ? String(localized: "닫힘") + (decision.closeReason.map { " · \($0)" } ?? "") : decision.closeReason ?? ""
+                if !reason.isEmpty {
+                    Text(reason).font(isMac ? CEFont.note : CEFont.body).foregroundStyle(isMac ? CE.ink : CE.ink2).lineSpacing(textLeading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 let meta = [closeKindName(decision.closeKind), decision.closedBy.map { String(localized: "닫은 이: \($0)") }].compactMap { $0 }
                 if !meta.isEmpty {
-                    Text(meta.joined(separator: " · ")).font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
+                    Text(meta.joined(separator: " · ")).font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let quote = decision.closeQuote, !quote.isEmpty {
-                    Text("근거로 든 대표 말: '\(quote)'").font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
+                    Text("근거로 든 대표 말: '\(quote)'").font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 // 0.2.7: 팀장이 고쳐 다시 올린 새 카드.
                 if let next = decision.replacedBy {
                     Button { if let onOpenReplacement { onOpenReplacement(next) } else { router.openDecision(next) } } label: {
-                        Text("새 카드 보기").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
+                        Text("새 카드 보기").font(smallFont.weight(.semibold)).foregroundStyle(CE.accent)
                             .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).fixedSize()
                 }
             } else {
-                if let label = answerLabel {
+                if !isMac, decision.choice != nil, let label = answerLabel {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "checkmark").font(CEFont.note.weight(.semibold))
+                        Text(label).font(CEFont.body).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(CE.ink2)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("답: \(label)")
+                } else if let label = answerLabel {
                     Text("답: \(label)").font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(textLeading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1588,20 +1788,20 @@ private struct AnsweredBody: View {
                 }
                 // 0.3.0 비서 모드: 비서가 대표님의 대화 글을 근거로 대신 답한 카드. 옆의 다른 꼬리표(사용 한도·도구 승인)와 같은 부품이다.
                 if decision.answeredBySecretary {
-                    Tag(String(localized: "비서가 대표님 말로 답함"), icon: "text.bubble")
+                    origin(String(localized: "비서가 대표님 말로 답함"), icon: "text.bubble")
                         .padding(.top, 2)
                         .help("비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다")
                     // 0.3.1(R4): 비서가 근거로 든 대표님 말(0.3.0 서버도 싣는다). 닫힌 카드의 '근거로 든 대표 말'과 같은 모양.
                     if let quote = decision.answerQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty {
-                        Text(InlineDecisionText.ownerQuote(quote)).font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
+                        Text(InlineDecisionText.ownerQuote(quote)).font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else if let previous = decision.previousAnswer {
                     // 0.3.1(R4): 대표가 '다르게 답하기'로 바꾼 카드. 앞 답(비서가 전한 답)을 옅게 남긴다.
-                    Tag(InlineDecisionText.changedByOwner, icon: "arrow.triangle.2.circlepath")
+                    origin(InlineDecisionText.changedByOwner, icon: "arrow.triangle.2.circlepath")
                         .padding(.top, 2)
                     let label = previous.choice.map { key in decision.options.first { $0.k == key }?.label ?? key } ?? previous.note.map(plainOneLine) ?? InlineDecisionText.memoOnly
-                    Text(InlineDecisionText.previous(label, at: previous.answeredAt)).font(CEFont.meta).foregroundStyle(CE.ink3).lineSpacing(metaLeading)
+                    Text(InlineDecisionText.previous(label, at: previous.answeredAt)).font(smallFont).foregroundStyle(CE.ink3).lineSpacing(metaLeading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 // 0.2.7: 답에 붙인 첨부. 대화의 첨부와 같은 부품(그림은 미리보기, 파일은 칩)이라 눌러 연다.
@@ -1619,6 +1819,37 @@ private struct AnsweredBody: View {
             }
         }
         .textSelection(.enabled)
+    }
+
+    private var deskTop: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(who).font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
+            if decision.kind == "usage_limit" { Tag(String(localized: "사용 한도"), tone: .attention) }
+            if decision.isToolPermission { Tag(String(localized: "도구 승인")) }
+            if closed { Tag(String(localized: "닫힘")) } else { AnswerFlow(decision: decision) }
+            Spacer(minLength: 6)
+            Text(relativeTime(decision.answeredAt ?? decision.closedAt ?? decision.createdAt))
+                .font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink2).fixedSize()
+        }
+    }
+
+    /// iPhone 윗줄: 'PM · 1시간 전'과 오른쪽 끝의 상태 한 낱말(보냄·받음·닫힘).
+    private var phoneTop: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text([decisionKindLabel(decision), who, relativeTime(decision.answeredAt ?? decision.closedAt ?? decision.createdAt)].compactMap { $0 }.joined(separator: " · "))
+                .monospacedDigit().lineLimit(1)
+            Spacer(minLength: 6)
+            if closed { Text("닫힘").fixedSize() } else { AnswerFlow(decision: decision) }
+        }
+        .font(CEFont.note).foregroundStyle(CE.ink2)
+    }
+
+    /// 누구 말로 답했는지: Mac 은 꼬리표, iPhone 은 보조 글 한 줄.
+    @ViewBuilder private func origin(_ text: String, icon: String) -> some View {
+        if isMac { Tag(text, icon: icon) } else {
+            Label(text, systemImage: icon).font(CEFont.note).foregroundStyle(CE.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var textLeading: CGFloat { CELeading.spacing(13.5, 1.5) }
@@ -1640,12 +1871,19 @@ private struct AnswerFlow: View {
         let asker = store.askerName(decision)
         let who = asker.isEmpty ? String(localized: "담당자") : asker
         // Web .ibx-flow: 12.5 / 600, gap 5, a 12×8 arrow.
-        HStack(spacing: 5) {
-            Text("보냄").foregroundStyle(CE.success)
-            Image(systemName: "arrow.right").font(.ceSystem(size: 9.5, weight: .semibold)).foregroundStyle(CE.ink3)
-            Text("받음").foregroundStyle(received ? CE.success : CE.ink3)
+        // iPhone: 지금 상태 한 낱말만.
+        Group {
+            if isMac {
+                HStack(spacing: 5) {
+                    Text("보냄").foregroundStyle(CE.success)
+                    Image(systemName: "arrow.right").font(.ceSystem(size: 9.5, weight: .semibold)).foregroundStyle(CE.ink3)
+                    Text("받음").foregroundStyle(received ? CE.success : CE.ink3)
+                }
+                .font(CEFont.meta.weight(.semibold))
+            } else {
+                Text(received ? "받음" : "보냄").font(CEFont.note).foregroundStyle(CE.ink2)
+            }
         }
-        .font(CEFont.meta.weight(.semibold))
         .fixedSize()
         .help(received ? "\(who)의 CLI가 받았습니다. 처리했다는 뜻은 아닙니다." : "서버에 저장했습니다. \(who)의 CLI에 들어가면 받음으로 바뀝니다.")
         .accessibilityElement(children: .ignore)
@@ -1665,6 +1903,15 @@ private struct InboxSegmentBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        #if os(iOS)
+        // 기다리는 수만 붙인다. 끝난 수는 할 일이 아니다.
+        CESegmentPill(selection: $segment, items: [(.open, openCount > 0 ? String(localized: "기다림 \(openCount)") : String(localized: "기다림")), (.done, String(localized: "끝남"))], stretch: stretch)
+        #else
+        pill
+        #endif
+    }
+
+    private var pill: some View {
         HStack(spacing: 2) {
             InboxSegmentItem(title: String(localized: "결재할 항목"), count: openCount, highlightCount: true, selected: segment == .open,
                              stretch: stretch, drop: drop) { segment = .open }
@@ -1709,8 +1956,8 @@ private struct InboxSegmentItem: View {
             .frame(maxWidth: stretch ? .infinity : nil, minHeight: isMac ? 40 : 44)
             .background {
                 if selected {
-                    CECapsule().fill(CE.violet.opacity(CE.isStandard || CE.style.dark ? 0.42 : 0.16))
-                        .overlay { CECapsule().strokeBorder(CE.violet.opacity(0.9), lineWidth: CE.borderWidth) }
+                    CECapsule().fill(CE.borderless ? CE.style.dark ? CE.wash.opacity(0.16) : CE.bg : CE.selectionFill)
+                        .overlay { CECapsule().strokeBorder(CE.selectionLine, lineWidth: CE.borderWidth) }
                         .shadow(color: CE.isStandard ? CE.violet.opacity(0.45) : .clear, radius: 10, y: 2)
                         .matchedGeometryEffect(id: "drop", in: drop)
                 }
@@ -1734,23 +1981,26 @@ private struct InboxSegmentItem: View {
 }
 
 /// Web .ibx-count: a 20pt bubble, 12 / 650. Neutral is white .12 with ink digits; accent is the accent fill with white.
+/// 깔끔: the neutral count is a plain grey number.
 private struct InboxCount: View {
     let count: Int
     var accent = false
+    private var plain: Bool { CE.borderless && !accent }
     var body: some View {
         Text("\(count)")
             .font(isMac ? .ceSystem(size: 12, weight: .semibold) : CEFont.caption.weight(.semibold))
             .monospacedDigit()
-            .foregroundStyle(accent ? CE.onAccent : CE.ink)
-            .padding(.horizontal, 6)
-            .frame(minWidth: 20, minHeight: 20)
-            .background(accent ? CE.accentFill : CE.wash.opacity(0.12), in: CECapsule())
+            .foregroundStyle(accent ? CE.onAccent : plain ? CE.ink2 : CE.ink)
+            .padding(.horizontal, plain ? 0 : 6)
+            .frame(minWidth: plain ? nil : 20, minHeight: 20)
+            .background(accent ? CE.accentFill : CE.wash.opacity(plain ? 0 : 0.12), in: CECapsule())
             .fixedSize()
     }
 }
 
 /// Group container (web .ibx-group): violet tint with a violet ring. Its tree is the same for one card and several so
 /// a card never remounts (and loses its memo focus) when a second card joins; only the header and tint appear.
+/// 깔끔: no box around the cards, only the header above them.
 private struct GroupFrame<Header: View, Content: View>: View {
     let single: Bool
     let wide: Bool
@@ -1762,9 +2012,9 @@ private struct GroupFrame<Header: View, Content: View>: View {
             header
             content
         }
-        .padding(single ? 0 : (wide ? 10 : 8))
-        .background(CE.violet.opacity(single ? 0 : 0.1), in: shape)
-        .overlay { shape.strokeBorder(CE.violet.opacity(single ? 0 : 0.3)) }
+        .padding(single || CE.borderless ? 0 : (wide ? 10 : 8))
+        .background(CE.violet.opacity(single || CE.borderless ? 0 : 0.1), in: shape)
+        .overlay { shape.strokeBorder(CE.violet.opacity(single || CE.borderless ? 0 : 0.3)) }
     }
 }
 
@@ -1785,7 +2035,7 @@ private struct ClampedDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            MarkdownText(text: text, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
+            MarkdownText(text: text, size: isMac ? 14.5 : 15, lineHeight: isMac ? 1.6 : 1.45).foregroundStyle(isMac ? CE.ink : CE.ink2)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                 .frame(maxHeight: cut ? limit : nil, alignment: .top)
@@ -1898,7 +2148,7 @@ private struct DecisionThumb: View {
                 }
             }
             .clipShape(shape)
-            .overlay { shape.strokeBorder(CE.wash.opacity(hovering ? 0.22 : 0.12)) }
+            .overlay { if !CE.borderless { shape.strokeBorder(CE.wash.opacity(hovering ? 0.22 : 0.12)) } }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1949,8 +2199,8 @@ private struct FileChip: View {
             .font(isMac ? .ceSystem(size: 14, weight: .medium) : CEFont.body.weight(.medium)).foregroundStyle(CE.accent)
             .padding(.leading, 11).padding(.trailing, 14)
             .frame(minHeight: isMac ? 36 : 44)
-            .background(CE.wash.opacity(hovering ? 0.09 : 0.05), in: shape)
-            .overlay { shape.strokeBorder(CE.wash.opacity(0.1)) }
+            .background(CE.borderless ? CE.controlFill : CE.wash.opacity(hovering ? 0.09 : 0.05), in: shape)
+            .overlay { if !CE.borderless { shape.strokeBorder(CE.wash.opacity(0.1)) } }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -1963,8 +2213,9 @@ private struct FlashRing: View {
     let on: Bool
     var radius: CGFloat = CERadius.plate
     var body: some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .strokeBorder(CE.accent, lineWidth: 2)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        // 깔끔: 테두리 대신 카드가 잠깐 짙어진다.
+        Group { if CE.borderless { shape.fill(CE.wash.opacity(0.08)) } else { shape.strokeBorder(CE.accent, lineWidth: 2) } }
             .opacity(on ? 1 : 0)
             .animation(.easeOut(duration: 0.35), value: on)
             .allowsHitTesting(false)

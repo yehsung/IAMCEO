@@ -81,7 +81,8 @@ final class SecretaryChatTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(messages.map(\.id), ["m1", "s1", "s2", "s3", "s4", "m2", "s5"])
-        XCTAssertEqual(messages.map(\.gap), [10, 12, 4, 4, 12, 12, 12], "같은 묶음 4, 묶음 사이·말하는 쪽이 바뀌는 곳 12")
+        let near = ChatBubbleMetrics.groupGap, far = ChatBubbleMetrics.betweenGroups
+        XCTAssertEqual(messages.map(\.gap), [10, far, near, near, far, far, far], "Mac 은 같은 묶음 4·묶음 사이 12, iPhone 은 2·10(0.3.4)")
         XCTAssertEqual(messages.map(\.bubble), [false, true, true, true, true, false, true])
         XCTAssertEqual(messages.filter(\.bubble).map(\.end), [false, false, true, true, true], "시각은 묶음 끝에만")
         // 모드가 꺼진 칸(말풍선 없음)은 지금 간격 그대로(말하는 쪽이 바뀌면 16).
@@ -91,18 +92,48 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(gaps, [10, 16, 10])
     }
 
+    /// 0.3.4: iPhone 비서 칸은 글마다 시각을 달지 않고, 날이 바뀌거나 30분 넘게 떨어진 곳에 시각 한 줄을 둔다. 끄면(다른 칸·Mac) 예전 그대로다.
+    func testClockLinesReplaceTheTimeUnderEveryBubble() {
+        let messages = [secretary("s1", at: 0), secretary("s2", at: 60), secretary("s3", at: 60 + 30 * 60), message("m1", at: 60 + 45 * 60, mine: true, body: "응")]
+        func labels(_ clock: Bool) -> [String] {
+            chatThreadRows(messages, bubbles: ["s1", "s2", "s3"], clock: clock).compactMap { if case .day(_, let label, _) = $0 { label } else { nil } }
+        }
+        let first = clockTime(messages[0].at), third = clockTime(messages[2].at)
+        XCTAssertEqual(labels(true).count, labels(false).count + 1)
+        XCTAssertTrue(labels(true)[0].hasSuffix(" " + first), labels(true)[0])
+        XCTAssertTrue(labels(true).contains { $0 == third || $0.hasSuffix(" " + third) })
+        XCTAssertFalse(labels(false).contains { $0.contains(first) })
+        let ids = chatThreadRows(messages, bubbles: ["s1", "s2", "s3"], clock: true).map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count, "행 id 는 겹치지 않는다")
+    }
+
+    /// 0.3.4: iPhone 비서 칸의 내 글 발바닥은 답을 기다리는 가장 최근 글과 문제가 있는 글에만 단다. 못 보낸 글은 언제나 보인다.
+    func testFooterStaysForTheLatestUnansweredAndEveryProblem() {
+        func shows(_ delivery: String?, _ step: SecretaryReceipt.Step?, latest: Bool, waits: Bool = false, noted: Bool = false) -> Bool {
+            ChatMineRow.showsFooter(delivery: delivery, step: step, latest: latest, waits: waits, noted: noted)
+        }
+        XCTAssertTrue(shows("delivered", .delivered, latest: true))
+        XCTAssertTrue(shows("delivered", .reading, latest: true))
+        XCTAssertFalse(shows("delivered", .replied, latest: true), "답이 바로 아래에 있다")
+        XCTAssertFalse(shows("delivered", .read, latest: false))
+        for state in ["failed", "held", "queued", "delivering", nil] { XCTAssertTrue(shows(state, nil, latest: false), state ?? "없음") }
+        XCTAssertTrue(shows("delivered", .read, latest: false, noted: true), "답하기 전에 멈춘 글")
+        XCTAssertTrue(shows("sent", nil, latest: false, waits: true))
+    }
+
     func testBubbleWidthIsCappedOnMacAndEightyFivePercentOnIPhone() {
         XCTAssertEqual(ChatBubbleWidth.limit(width: 832, fraction: ChatBubbleMetrics.phoneFraction, cap: ChatBubbleMetrics.macMaxWidth), 620)
-        XCTAssertEqual(ChatBubbleWidth.limit(width: 370, fraction: ChatBubbleMetrics.phoneFraction, cap: .infinity), 314.5, accuracy: 0.01)
-        XCTAssertEqual(ChatBubbleWidth.limit(width: 300, fraction: ChatBubbleMetrics.phoneFraction, cap: ChatBubbleMetrics.macMaxWidth), 255, accuracy: 0.01)
+        XCTAssertEqual(ChatBubbleWidth.limit(width: 370, fraction: ChatBubbleMetrics.phoneFraction, cap: .infinity), 318.2, accuracy: 0.01)
+        XCTAssertEqual(ChatBubbleWidth.limit(width: 300, fraction: ChatBubbleMetrics.phoneFraction, cap: ChatBubbleMetrics.macMaxWidth), 258, accuracy: 0.01)
         // 웹 기준 수치: 같은 비서 글을 웹은 .th-card .md(15px / 1.65)로, 내 말풍선 .th-mine 은 안 여백 10 15 11 로 그린다(검토 app-ui-2:
         // 1.45·10/14 는 웹보다 촘촘했다). 내 말풍선(ChatBodyText)도 1.65 다.
+        // 0.3.4: iPhone 은 메신저 모양을 촘촘하게: 16 / 1.3, 모서리 18, 안 여백 8 13 8(대표 12-23 "어둡고 깔끔하고 컴팩트하게").
         XCTAssertEqual(ChatBubbleMetrics.radius, 18); XCTAssertEqual(ChatBubbleMetrics.tail, 5)
-        XCTAssertEqual(ChatBubbleMetrics.paddingTop, 10); XCTAssertEqual(ChatBubbleMetrics.paddingBottom, 11)
-        XCTAssertEqual(ChatBubbleMetrics.paddingHorizontal, 15)
-        XCTAssertEqual(ChatBubbleMetrics.textSize, 15); XCTAssertEqual(ChatBubbleMetrics.lineHeight, 1.65)
-        XCTAssertEqual(ChatBubbleMetrics.groupGap, 4); XCTAssertEqual(ChatBubbleMetrics.betweenGroups, 12)
-        XCTAssertEqual(ChatBubbleMetrics.pillHeight, isMac ? 28 : 36)
+        XCTAssertEqual(ChatBubbleMetrics.paddingTop, isMac ? 10 : 8); XCTAssertEqual(ChatBubbleMetrics.paddingBottom, isMac ? 11 : 8)
+        XCTAssertEqual(ChatBubbleMetrics.paddingHorizontal, isMac ? 15 : 13)
+        XCTAssertEqual(ChatBubbleMetrics.textSize, isMac ? 15 : 16); XCTAssertEqual(ChatBubbleMetrics.lineHeight, isMac ? 1.65 : 1.3)
+        XCTAssertEqual(ChatBubbleMetrics.groupGap, isMac ? 4 : 2); XCTAssertEqual(ChatBubbleMetrics.betweenGroups, isMac ? 12 : 10)
+        XCTAssertEqual(ChatBubbleMetrics.pillHeight, isMac ? 28 : 32)
     }
 
     #if os(macOS)
@@ -304,7 +335,7 @@ final class SecretaryChatTests: XCTestCase {
                         String(format: try english("결재 %lld"), 1)].joined(separator: " · ")
         XCTAssertEqual(headline, "In progress 1 · Blocked 1 · Decisions 1")
         XCTAssertEqual(String(format: try english("요청 막힘 %lld"), 2), "Blocked 2")
-        XCTAssertEqual(try english("비서에게 말하기"), "Message the assistant")
+        XCTAssertEqual(try english("%@에게 말하기"), "Message %@")
         for key in ["전달됨", "읽는 중", "답함", "읽음", "PM에게 넘기는 중", "결재에 답하는 중", "결정을 적는 중", "멈추기", "비서 준비 중", "대기 중",
                     "요청 %lld건 진행 중", "막힘 %lld", "요청 막힘 %lld", "결재 %lld", "기록함: %@", "지금 상황 알려 줘", "진행 중인 일", "결재할 것 있어?",
                     "멈췄어요. 다시 보내 주시면 이어서 읽을게요", "답 보기"] {
@@ -317,10 +348,10 @@ final class SecretaryChatTests: XCTestCase {
     func testQuickRepliesShowOnlyForTheLatestSecretaryWordsWithNothingFromMeAfter() {
         let isSecretary: (Message) -> Bool = { AppStore.isSecretaryMessage($0, secretaryIDs: ["s"], members: self.roster) }
         var asked = secretary("s1", at: 10, body: "어느 쪽을 고칠까요?")
-        asked.choices = ["결제 화면", " 결제 완료 메일 ", "결제 화면", "", "알아서 살펴보게 할게요", "넷째"]
+        asked.choices = ["결제 화면", " 결제 완료 메일 ", "결제 화면", "", "알아서 해 줘", "넷째"]
         let picked = SecretaryQuickReplies.choices([message("m1", at: 0, mine: true, body: "고쳐 줘"), asked], isSecretary: isSecretary)
         XCTAssertEqual(picked?.messageID, "s1")
-        XCTAssertEqual(picked?.choices, ["결제 화면", "결제 완료 메일", "알아서 살펴보게 할게요"], "빈 것·겹친 것은 빼고 세 개까지")
+        XCTAssertEqual(picked?.choices, ["결제 화면", "결제 완료 메일", "알아서 해 줘"], "빈 것·겹친 것은 빼고 세 개까지")
         // 그 뒤 서버 알림이 와도 그대로, 내가 답하면 사라진다.
         XCTAssertNotNil(SecretaryQuickReplies.choices([asked, message("x", at: 20, kind: "시스템", body: "알림")], isSecretary: isSecretary))
         XCTAssertNil(SecretaryQuickReplies.choices([asked, message("m2", at: 20, mine: true, body: "결제 화면")], isSecretary: isSecretary))
@@ -365,7 +396,7 @@ final class SecretaryChatTests: XCTestCase {
         project.secretary = mode
         project.secretary?.requests = OwnerRequestSummary(open: 2, blocked: 1, updatedAt: iso(0))
         store.state?.project = project
-        XCTAssertEqual(store.secretaryHeadline, "요청 1건 진행 중 · 막힘 1 · 결재 1")
+        XCTAssertEqual(store.secretaryHeadline, isMac ? "요청 1건 진행 중 · 막힘 1 · 결재 1" : "요청 1건 진행 중 · 막힘 1", "iPhone 은 옆의 '결재 1' 단추가 말한다(0.3.4)")
         store.serverSecretaryChat = false
         XCTAssertNil(store.secretaryHeadline, "옛 서버(0.3.0): 줄 없음")
         store.serverSecretaryChat = true
@@ -390,10 +421,10 @@ final class SecretaryChatTests: XCTestCase {
             ComposerBar.placeholder(missingTarget: missing, hq: hq, secretaryThread: secretary, recipientName: recipient, namesLead: namesLead,
                                     leadName: secretary ? "비서" : "총괄", projectName: "고객 문의 자동화").text
         }
-        XCTAssertEqual(text(secretary: true), "비서에게 말하기")
-        XCTAssertEqual(text(secretary: true, namesLead: true), "비서에게 말하기")
+        XCTAssertEqual(text(secretary: true), "아잉이에게 말하기")
+        XCTAssertEqual(text(secretary: true, namesLead: true), "아잉이에게 말하기")
         XCTAssertEqual(ComposerBar.placeholder(missingTarget: false, hq: false, secretaryThread: true, recipientName: nil, namesLead: false,
-                                               leadName: "비서", projectName: "고객 문의 자동화").project, "고객 문의 자동화", "프로젝트 머리는 그대로")
+                                               leadName: "비서", projectName: "고객 문의 자동화").project, isMac ? "고객 문의 자동화" : nil, "iPhone 은 바로 위 제목 줄이 프로젝트 이름이다(0.3.4)")
         XCTAssertEqual(text(secretary: false), "지시나 질문", "모드 꺼짐: 0.3.0 그대로")
         XCTAssertEqual(text(secretary: false, namesLead: true), "총괄에게 지시나 질문")
         XCTAssertEqual(text(secretary: false, recipient: "화면"), "화면에게 직접 지시", "팀장을 고른 칸은 그대로")
@@ -502,7 +533,7 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(store.projectSecretary?.memberId, SampleSecretaryWorkspace.secretaryID)
         // 이 서버는 기능 조회 뒤에 견본을 넣었으므로 표지를 직접 켠다(실제 서버는 처음부터 싣는다).
         store.serverSecretaryChat = true
-        XCTAssertEqual(store.secretaryHeadline, "요청 1건 진행 중 · 막힘 1 · 결재 1")
+        XCTAssertEqual(store.secretaryHeadline, isMac ? "요청 1건 진행 중 · 막힘 1 · 결재 1" : "요청 1건 진행 중 · 막힘 1", "iPhone 은 옆의 '결재 1' 단추가 말한다(0.3.4)")
         // A13: 팀 소식의 PM 글·결재는 'PM'.
         let pm = try XCTUnwrap(store.members.first { $0.id == SampleSecretaryWorkspace.pmID })
         XCTAssertEqual(pm.name, "문의 자동화 총괄")
@@ -639,7 +670,7 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertTrue(pills)
         for index in 0..<3 {
             let pill = try XCTUnwrap(probes.value["secretary.pill.\(index)"])
-            XCTAssertEqual(pill.height, isMac ? 28 : 44, accuracy: 0.5, "알약 높이(iPhone 은 보이는 36 + 누를 자리 44)")
+            XCTAssertEqual(pill.height, isMac ? 28 : 44, accuracy: 0.5, "알약 높이(iPhone 은 시스템 단추 44)")
         }
         XCTAssertNotNil(probes.value["secretary.bubble.surface"], "받은 말풍선")
         #if os(macOS)

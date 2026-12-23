@@ -17,6 +17,8 @@ import UIKit
 
 /// The five themes. Raw values are the stored keys (the design file's ids).
 enum ThemeID: String, CaseIterable, Identifiable, Sendable {
+    /// 0.3.4: 흰 바탕에 회색 면만 있는 모양(대표 12-23 "깔끔해보여야해"). iPhone 의 기본이다.
+    case clean = "clean"
     case standard = "default"
     case frost = "frosted-glass"
     case workbench = "workbench"
@@ -27,7 +29,8 @@ enum ThemeID: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .standard: String(localized: "기본")
+        case .clean: String(localized: "깔끔")
+        case .standard: isMac ? String(localized: "기본") : String(localized: "보라 밤")
         case .frost: String(localized: "서리 유리")
         case .workbench: String(localized: "작업대")
         case .marshmallow: String(localized: "말랑")
@@ -40,10 +43,13 @@ enum ThemeID: String, CaseIterable, Identifiable, Sendable {
     /// The brightness a theme opens in under '테마 기본'.
     var primaryDark: Bool {
         switch self {
-        case .standard, .workbench, .contrast: true
+        case .clean, .standard, .workbench, .contrast: true
         case .frost, .marshmallow: false
         }
     }
+
+    /// 고르기 전의 테마: iPhone 은 깔끔, Mac 은 지금까지의 기본.
+    static var initial: ThemeID { isMac ? .standard : .clean }
 }
 
 enum ThemeBrightness: String, CaseIterable, Identifiable, Sendable {
@@ -244,6 +250,10 @@ final class ThemeStyle: Sendable {
     /// 15.5 → 1.033, 17 → 1.133. Line heights over the web body's 1.55 are added to every line height.
     static func make(_ id: ThemeID, dark: Bool) -> ThemeStyle {
         switch id {
+        case .clean:
+            return ThemeStyle(id: .clean, dark: dark, palette: dark ? .cleanDark : .cleanLight,
+                              cardRadius: 18, bubbleRadius: 18, controlRadius: 12,
+                              bubble: .bubble, sidebar: .solid, elevation: .flat, statusShape: .pill)
         case .standard:
             return ThemeStyle(id: .standard, dark: true, palette: .standard)
         case .frost:
@@ -293,6 +303,8 @@ final class ThemeStore: @unchecked Sendable {
     static let shared = ThemeStore()
     static let themeKey = "iamceo.theme.id"
     static let brightnessKey = "iamceo.theme.brightness"
+    /// 0.3.4: iPhone 기본이 바뀐 것을 한 번 반영했다(그 전에 적힌 '기본'은 새 기본으로 옮긴다. 뒤에 고른 '보라 밤'은 그대로 둔다).
+    static let cleanDefaultKey = "iamceo.theme.cleanDefault"
 
     private(set) var choice: ThemeID
     private(set) var brightness: ThemeBrightness
@@ -306,7 +318,13 @@ final class ThemeStore: @unchecked Sendable {
     init(defaults: UserDefaults = .standard, systemDark: Bool? = nil, persists: Bool = true) {
         self.defaults = defaults
         self.persists = persists
-        let choice = defaults.string(forKey: Self.themeKey).flatMap(ThemeID.init(rawValue:)) ?? .standard
+        var stored = defaults.string(forKey: Self.themeKey).flatMap(ThemeID.init(rawValue:))
+        if !isMac, persists, stored == .standard, !defaults.bool(forKey: Self.cleanDefaultKey) {
+            stored = nil
+            defaults.removeObject(forKey: Self.themeKey)
+            defaults.set(true, forKey: Self.cleanDefaultKey)
+        }
+        let choice = stored ?? .initial
         let brightness = defaults.string(forKey: Self.brightnessKey).flatMap(ThemeBrightness.init(rawValue:)) ?? .theme
         let system = systemDark ?? Self.systemIsDark()
         self.choice = choice
@@ -329,7 +347,7 @@ final class ThemeStore: @unchecked Sendable {
     func select(_ id: ThemeID) {
         guard id != choice else { return }
         choice = id
-        if persists { defaults.set(id.rawValue, forKey: Self.themeKey) }
+        if persists { defaults.set(id.rawValue, forKey: Self.themeKey); if !isMac { defaults.set(true, forKey: Self.cleanDefaultKey) } }
         apply()
     }
 

@@ -1,0 +1,224 @@
+import Foundation
+import SwiftUI
+import XCTest
+@testable import IAMCEO
+
+/// 0.3.4: 비서 대화가 메인(길·알림·프로젝트 바꾸기), 프로젝트마다의 아잉이, 새 글이 떠오르는 움직임의 규칙.
+@MainActor
+final class SecretaryHomeTests: XCTestCase {
+    private func message(_ id: String, mine: Bool = false, member: String? = nil, decision: String? = nil, channel: String? = nil) -> Message {
+        var value = Message(id: id); value.mine = mine; value.memberId = member; value.decisionId = decision; value.channel = channel
+        return value
+    }
+
+    // MARK: 길
+
+    /// 결재함·팀·자료는 탭이고(대표 12-23 "하단바는 냅두자"), 홈만 대화 위에 쌓인다.
+    func testTabsKeepTheChatFirstAndHomeStacksOverIt() {
+        XCTAssertEqual(Router.secretaryTabs, [.chat, .inbox, .team, .files])
+        let router = Router(destination: .chat, usesPhoneNavigation: true)
+        XCTAssertEqual(router.secretaryTab.wrappedValue, .chat); XCTAssertEqual(router.secretaryPath.wrappedValue, [])
+        router.go(.files); router.openFile("f1")
+        XCTAssertEqual(router.secretaryTab.wrappedValue, .files)
+        XCTAssertEqual(router.path(for: .files).wrappedValue, [.file("f1")]); XCTAssertEqual(router.secretaryPath.wrappedValue, [], "대화의 길은 그대로")
+        router.go(.home)
+        XCTAssertEqual(router.secretaryTab.wrappedValue, .chat, "홈은 대화 탭 안에 있다")
+        XCTAssertEqual(router.secretaryPath.wrappedValue, [.screen(.home)])
+        router.setSecretaryPath([])
+        XCTAssertEqual(router.destination, .chat)
+        router.openDecision("d1")
+        XCTAssertEqual(router.secretaryTab.wrappedValue, .inbox); XCTAssertEqual(router.decisionID, "d1")
+    }
+
+    /// 보고 있는 대화 탭을 다시 누르면 비서 대화의 맨 아래로 간다. 다른 탭에서 돌아올 때는 읽던 자리를 지킨다.
+    func testTappingTheChatTabAgainAsksForTheLatestMessage() {
+        let router = Router(destination: .files, usesPhoneNavigation: true)
+        router.chatTarget = "pm"
+        router.secretaryTab.wrappedValue = .chat
+        XCTAssertEqual(router.latestChatRequest, 0); XCTAssertEqual(router.chatTarget, "pm")
+        router.secretaryTab.wrappedValue = .chat
+        XCTAssertEqual(router.latestChatRequest, 1); XCTAssertNil(router.chatTarget); XCTAssertEqual(router.destination, .chat)
+    }
+
+    // MARK: 일하는 중 카드의 줄
+
+    func testLiveStepsUseOnlyWhatTheServerKnows() {
+        var lead = Member(); lead.id = "m1"; lead.name = "답장 문구"; lead.status = "working"
+        lead.now = "환불 답장 초안 다듬는 중"; lead.nowAt = "2026-12-23T03:10:00.000Z"
+        var working = OwnerRequest(id: "r1", projectId: "p", summary: "환불 답장", stage: .inProgress)
+        working.links = [OwnerRequestLink(deliveryId: "d1", memberId: "m1", memberName: "답장 문구", createdAt: "2026-12-23T03:00:00.000Z")]
+        let steps = RequestLiveSteps.steps(working, members: [lead])
+        XCTAssertEqual(steps.last?.text, "환불 답장 초안 다듬는 중"); XCTAssertEqual(steps.filter(\.now).count, 1)
+        XCTAssertLessThanOrEqual(steps.count, 3)
+        // 이 일을 맡기기 전에 적어 둔 '지금 하는 일'은 다른 일이다.
+        lead.nowAt = "2026-12-23T02:00:00.000Z"
+        XCTAssertFalse(RequestLiveSteps.steps(working, members: [lead]).contains { $0.text.contains("초안") })
+        let received = OwnerRequest(id: "r2", projectId: "p", summary: "환불 답장", stage: .received)
+        XCTAssertEqual(RequestLiveSteps.steps(received, members: []).map(\.now), [false, true])
+    }
+
+    func testSecretaryProjectsStartInChatUnlessANotificationIsOpening() {
+        let router = Router(destination: .files)
+        router.resetForProjectChange(chatFirst: false)
+        XCTAssertEqual(router.destination, .files, "비서 모드가 아니면 보던 탭 그대로다")
+        router.secretaryMenu = true; router.pendingDecisions = true
+        router.resetForProjectChange(chatFirst: true)
+        XCTAssertEqual(router.destination, .chat)
+        XCTAssertFalse(router.secretaryMenu); XCTAssertFalse(router.pendingDecisions)
+    }
+
+    func testDecisionNotificationOpensInTheChat() {
+        var route = NotificationRoute(target: .inbox(projectId: "p", decisionId: "d"))
+        route.decisionInChat = true; route.chatMessageID = "m9"
+        let atMessage = Router(destination: .home)
+        atMessage.applyNotification(route, afterProjectChange: false, resetRevision: atMessage.projectResetRevision)
+        XCTAssertEqual(atMessage.destination, .chat); XCTAssertEqual(atMessage.chatMessageID, "m9"); XCTAssertNil(atMessage.decisionID)
+        // 비서 글이 아직 없으면 대화 위에 답 시트.
+        route.chatMessageID = nil; route.decision = Decision(id: "d")
+        let sheet = Router(destination: .home)
+        sheet.applyNotification(route, afterProjectChange: false, resetRevision: sheet.projectResetRevision)
+        XCTAssertEqual(sheet.destination, .chat); XCTAssertEqual(sheet.decisionSheet?.decision.id, "d")
+        // 비서 모드가 아니면 지금처럼 결재함.
+        let inbox = Router(destination: .home)
+        inbox.applyNotification(NotificationRoute(target: .inbox(projectId: "p", decisionId: "d")), afterProjectChange: false, resetRevision: inbox.projectResetRevision)
+        XCTAssertEqual(inbox.destination, .inbox); XCTAssertEqual(inbox.decisionID, "d")
+    }
+
+    func testTheLatestSecretaryMessageCarriesTheDecision() {
+        var secretary = Member(id: "s"); secretary.kind = "secretary"
+        var pm = Member(id: "pm"); pm.kind = "conductor"
+        let messages = [message("m1", member: "s", decision: "d"), message("m2", member: "s", decision: "d"),
+                        message("m3", member: "pm", decision: "d", channel: "team"), message("m4", member: "s", decision: "other")]
+        XCTAssertEqual(AppStore.decisionMessage("d", in: messages, members: [secretary, pm])?.id, "m2")
+        XCTAssertNil(AppStore.decisionMessage("none", in: messages, members: [secretary, pm]))
+    }
+
+    // MARK: 아잉이
+
+    func testUnknownOrMissingCharacterFallsBackToThePurpleOne() throws {
+        XCTAssertEqual(SecretaryCharacter(server: nil), .aing)
+        XCTAssertEqual(SecretaryCharacter(server: "aing_from_the_future"), .aing)
+        XCTAssertEqual(SecretaryCharacter(server: "aing_rainbow"), .rainbow)
+        let old = try JSONDecoder().decode(ProjectSummary.self, from: Data(#"{"id":"p","secretaryMode":true}"#.utf8))
+        XCTAssertNil(old.secretaryCharacter, "옛 서버")
+        let project = try JSONDecoder().decode(Project.self, from: Data(#"{"id":"p","secretary":{"enabled":true,"character":"aing_gold"}}"#.utf8))
+        XCTAssertEqual(project.secretaryMode?.modeOnly.character, "aing_gold")
+    }
+
+    func testPickerNamesTheOtherProjectsUsingEachCharacter() {
+        func project(_ id: String, _ name: String, on: Bool, _ character: String?) -> ProjectSummary {
+            var value = ProjectSummary(id: id, name: name); value.secretaryMode = on ? true : nil; value.secretaryCharacter = character
+            return value
+        }
+        let users = SecretaryCharacterSheet.users([project("a", "가게", on: true, "aing_gold"), project("b", "블로그", on: true, "aing_ruby"),
+                                                   project("c", "꺼진 곳", on: false, "aing_santa")], except: "a")
+        XCTAssertEqual(users, [.ruby: "블로그"])
+    }
+
+    #if os(iOS)
+    func testEveryCharacterHasBothFacesInTheApp() {
+        for character in SecretaryCharacter.allCases {
+            XCTAssertNotNil(UIImage(named: character.image(.calm)), character.rawValue)
+            XCTAssertNotNil(UIImage(named: character.image(.worried)), character.rawValue)
+        }
+    }
+    #endif
+
+    func testPickingACharacterIsKeptByTheServer() async throws {
+        let store = AppStore(demo: true, persistCredentials: false)
+        defer { store.prepareForReplacement() }
+        try await waitWhile({ !(store.connectionStatus == .connected && store.canWrite) }, timeout: .seconds(15))
+        guard let project = store.projects.first(where: { $0.secretaryMode == true }) else { throw XCTSkip("샘플에 비서 프로젝트가 없다(--secretary-preview 로만 연다)") }
+        let failure = await store.pickSecretaryCharacter(.busan, projectID: project.id)
+        XCTAssertNil(failure)
+        XCTAssertEqual(store.projects.first { $0.id == project.id }?.secretaryCharacter, "aing_busan")
+    }
+
+    // MARK: 움직임
+
+    func testOnlyNewMessagesAtTheEndRise() {
+        let old = [message("1"), message("2")]
+        XCTAssertEqual(ChatArrivals.appended(old: old, new: old + [message("3")]), ["3"])
+        XCTAssertEqual(ChatArrivals.appended(old: old, new: old), [])
+        XCTAssertEqual(ChatArrivals.appended(old: old, new: [message("0")] + old), [], "이전 글을 불러온 것")
+        XCTAssertEqual(ChatArrivals.appended(old: [], new: old), [], "처음 여는 대화")
+        XCTAssertEqual(ChatArrivals.appended(old: old, new: old + (3...9).map { message("\($0)") }), [], "한꺼번에 많이 온 것(다시 연결)")
+        let box = ChatArrivals(); box.mark(["3"])
+        XCTAssertTrue(box.contains("3")); box.finish("3"); XCTAssertFalse(box.contains("3"), "한 번만 떠오른다")
+    }
+
+    func testFollowingStopsByItselfWhenTheEndIsMissed() async throws {
+        let watch = ChatBlankWatch()
+        XCTAssertFalse(watch.gliding)
+        watch.beginGlide(); XCTAssertTrue(watch.gliding)
+        watch.endGlide(); XCTAssertFalse(watch.gliding)
+        watch.beginGlide()
+        try await Task.sleep(for: ChatThreadLayout.glideTime + .milliseconds(200))
+        XCTAssertFalse(watch.gliding, "끝내기를 놓쳐도 맨 아래 따라가기가 멈춘 채 남지 않는다")
+    }
+}
+
+/// 0.3.4: 사무실에서 비서는 팀장 자리에 앉지 않는다. 맨 윗줄 총괄(PM) 옆의 제 책상에 앉는다.
+@MainActor
+final class SecretaryOfficeTests: XCTestCase {
+    private func member(_ id: String, _ kind: String) -> Member { var value = Member(id: id); value.kind = kind; value.name = id; return value }
+    private func map(_ members: [Member], width: CGFloat, wide: Bool = false) -> OfficeMap {
+        OfficeMap.build(OfficeLayoutInput(members: members, placeholder: false, width: width, displayScale: wide ? 2 : 3, wide: wide,
+                                          decor: OfficeDecor(desks: Dictionary(uniqueKeysWithValues: members.map { ($0.id, OfficeDeskDecor()) }))))
+    }
+
+    func testSecretarySitsBesideTheLeadAndNeverInTheTeamRows() throws {
+        for (width, wide) in [(300, false), (350, false), (400, false), (620, true), (1100, true)] as [(CGFloat, Bool)] {
+            for count in 0...10 {
+                let team = (0..<count).map { member("w\($0)", "worker") }
+                let with = map([member("pm", "conductor"), member("s", "secretary")] + team, width: width, wide: wide)
+                let without = map([member("pm", "conductor")] + team, width: width, wide: wide)
+                let label = "폭 \(width) 팀장 \(count)"
+                let lead = try XCTUnwrap(with.desks.first { $0.id == "pm" }), seat = try XCTUnwrap(with.desks.first { $0.id == "s" })
+                XCTAssertLessThan(seat.cell.maxX, lead.cell.minX, label)
+                XCTAssertGreaterThanOrEqual(seat.cell.minX, 0, label)
+                XCTAssertLessThanOrEqual(lead.cell.maxX, with.size.width, label)
+                XCTAssertEqual(seat.origin.y + 13, lead.origin.y + 14, "두 책상 앞선이 나란하다")
+                for desk in with.desks where desk.id.hasPrefix("w") { XCTAssertGreaterThan(desk.cell.minY, seat.origin.y + 13, label) }
+                // 팀장 자리는 비서가 없을 때와 똑같다.
+                XCTAssertEqual(with.pixel, without.pixel, label); XCTAssertEqual(with.size, without.size, label)
+                XCTAssertEqual(with.desks.filter { $0.id.hasPrefix("w") }.map(\.cell), without.desks.filter { $0.id.hasPrefix("w") }.map(\.cell), label)
+                // 비서 자리에서 PM·팀장 자리로 걸어갈 길이 있다.
+                let from = try XCTUnwrap(with.walk.nearestOpen(to: seat.approach))
+                for desk in with.desks where desk.id != "s" {
+                    let to = try XCTUnwrap(with.walk.nearestOpen(to: desk.approach))
+                    XCTAssertNotNil(with.walk.route(from: from, to: to), "\(label) → \(desk.id)")
+                }
+            }
+        }
+    }
+
+    func testListPutsTheSecretaryAndTheLeadAboveTheTeam() {
+        XCTAssertEqual([member("w", "worker"), member("pm", "conductor"), member("s", "secretary")].sorted { OfficeView.tier($0) < OfficeView.tier($1) }.map(\.id),
+                       ["s", "pm", "w"])
+    }
+
+    // MARK: 비서 글마다의 알림
+
+    private func link(_ kind: String, project: String = "p", member: String = "s", server: String = "11111111-1111-4111-8111-111111111111") -> NotificationLink? {
+        let target = "{\"screen\":\"chat\",\"projectId\":\"\(project)\",\"memberId\":\"\(member)\",\"messageId\":\"m1\"}"
+        return NotificationLink.parse(metadata: Data("{\"v\":1,\"serverId\":\"\(server)\",\"eventId\":\"22222222-2222-4222-8222-222222222222\",\"kind\":\"\(kind)\",\"target\":\(target)}".utf8))
+    }
+
+    func testSecretaryMessageNotificationOpensItsChat() throws {
+        let value = try XCTUnwrap(link("secretary_reply"))
+        XCTAssertEqual(value.target, .chat(projectId: "p", memberId: "s", messageId: "m1"))
+        XCTAssertTrue(value.isChat(serverID: "11111111-1111-4111-8111-111111111111", projectID: "p", memberID: "s"))
+        XCTAssertFalse(value.isChat(serverID: "11111111-1111-4111-8111-111111111111", projectID: "p", memberID: "w"))
+        XCTAssertFalse(value.isChat(serverID: "11111111-1111-4111-8111-111111111111", projectID: "q", memberID: "s"))
+        XCTAssertFalse(value.isChat(serverID: "33333333-3333-4333-8333-333333333333", projectID: "p", memberID: "s"))
+    }
+
+    func testForegroundBannerIsOnlyForSecretaryMessagesOfThisServer() throws {
+        let store = AppStore()
+        store.serverID = "11111111-1111-4111-8111-111111111111"
+        XCTAssertTrue(store.showsForegroundBanner(try XCTUnwrap(link("secretary_reply"))), "대화를 보고 있지 않으면 배너가 뜬다")
+        XCTAssertFalse(store.showsForegroundBanner(try XCTUnwrap(link("report_complete"))), "비서 모드가 아닌 프로젝트의 보고는 예전처럼 조용하다")
+        XCTAssertFalse(store.showsForegroundBanner(try XCTUnwrap(link("secretary_reply", server: "33333333-3333-4333-8333-333333333333"))))
+    }
+}

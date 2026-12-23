@@ -274,7 +274,7 @@ struct ProjectRulesView: View {
     private var wantsHistory: Bool { store.serverDecisionRecord && isRecord }
 
     var body: some View {
-        CESheet(isRecord ? DecisionRecordText.title : ProjectRulesText.title, subtitle: project?.name,
+        CESheet(isRecord ? DecisionRecordText.title : ProjectRulesText.title, subtitle: isMac || projectID != store.selectedProjectID ? project?.name : nil,
                 icon: isRecord ? "checklist" : "list.bullet.clipboard", width: 560,
                 onClose: isRecord ? { if editor != nil { editor = nil } else { dismiss() } } : nil) {
             if let list = panel.list, list.isDecisionRecord {

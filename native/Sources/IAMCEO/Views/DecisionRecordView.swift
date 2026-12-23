@@ -71,11 +71,19 @@ enum DecisionRecordText {
         if rule.ownerWritten { return ownerWritten }
         return ProjectRulesText.quoteLine(rule)
     }
-    /// 남긴 이·때: '비서 남김 · 2시간 전'. 대표가 앱에서 쓴 기록은 '대표님 남김'(서버 이름은 한국어로만 저장되므로 앱 글로).
-    static func meta(_ rule: OwnerRule, now: Date = Date()) -> String {
-        let who = rule.ownerWritten || rule.addedBy.hasPrefix("대표") ? String(localized: "대표님 남김")
+    /// 남긴 이. 대표가 앱에서 쓴 기록은 '대표님 남김'(서버 이름은 한국어로만 저장되므로 앱 글로).
+    static func who(_ rule: OwnerRule) -> String {
+        rule.ownerWritten || rule.addedBy.hasPrefix("대표") ? String(localized: "대표님 남김")
             : rule.addedBy.isEmpty ? "" : String(localized: "\(rule.addedBy) 남김")
-        return [who, relativeTime(rule.createdAt, now: now)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    /// 남긴 이·때: '비서 남김 · 2시간 전'.
+    static func meta(_ rule: OwnerRule, now: Date = Date()) -> String {
+        [who(rule), relativeTime(rule.createdAt, now: now)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+    /// iPhone 줄의 첫 줄 하나: '결정 · 12월 3일 · 고친 기록 · 비서 남김'. 대표가 앱에서 쓴 기록은 근거 줄이 이미 말하므로 남긴 이를 뺀다.
+    static func headline(_ rule: OwnerRule, live: Bool) -> String {
+        [live ? kind(rule) : superseded, day(rule), live && rule.supersedes != nil ? revised : "", rule.ownerWritten ? "" : who(rule)]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
     /// 지난 기록 줄의 끝난 까닭.
     static func ended(_ rule: OwnerRule) -> String {
@@ -219,18 +227,25 @@ struct DecisionRecordContent: View {
 
     // MARK: 머리
 
+    /// iPhone 은 당겨서 새로 고치므로 다시 확인 단추를 두지 않고(VoiceOver 동작으로 남긴다), 설명은 기록이 있을 때만 보인다
+    /// (없으면 빈 화면 글이 같은 말을 한다).
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(DecisionRecordText.intro).font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
-                .fixedSize(horizontal: false, vertical: true)
+            if isMac || !list.rules.isEmpty {
+                Text(DecisionRecordText.intro).font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 10) {
                 Text(DecisionRecordText.liveCount(list.rules.count, limit: list.limit))
-                    .font(CEFont.meta).monospacedDigit().foregroundStyle(list.isFull ? CE.attention : CE.ink2)
+                    .font(isMac ? CEFont.meta : CEFont.secondary).monospacedDigit().foregroundStyle(list.isFull ? CE.attention : CE.ink2)
+                    #if os(iOS)
+                    .accessibilityAction(named: Text(DecisionRecordText.refresh)) { reload() }
+                    #endif
                 Spacer(minLength: 8)
-                SettingsRefreshButton(label: DecisionRecordText.refresh, busy: panel.loading) {
-                    Task { await panel.load(store.api, projectID: projectID, history: history) }
-                }
-                .disabled(store.api == nil)
+                #if os(macOS)
+                SettingsRefreshButton(label: DecisionRecordText.refresh, busy: panel.loading) { reload() }
+                    .disabled(store.api == nil)
+                #endif
                 if store.serverDecisionRecord {
                     Button { editor = DecisionRecordDraft(); saveError = nil; panel.setNotice(nil) } label: {
                         Label(DecisionRecordText.add, systemImage: "plus")
@@ -245,6 +260,8 @@ struct DecisionRecordContent: View {
         }
         .padding(.bottom, 4)
     }
+
+    private func reload() { Task { await panel.load(store.api, projectID: projectID, history: history) } }
 
     private var addHelp: String {
         if store.isDemo { return DecisionRecordText.demo }
@@ -264,7 +281,6 @@ struct DecisionRecordContent: View {
     // MARK: 기록 한 줄
 
     private func row(_ rule: OwnerRule) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
         let chain = DecisionRecordChain.earlier(rule, past: list.past)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
@@ -281,24 +297,48 @@ struct DecisionRecordContent: View {
                 if chains.contains(rule.id) {
                     ForEach(chain.rules) { earlier in
                         recordBody(earlier, live: false)
-                            .padding(.leading, 12)
-                            .overlay(alignment: .leading) { Rectangle().fill(CE.line).frame(width: 2) }
+                            .padding(.leading, isMac ? 12 : 0).padding(.vertical, isMac ? 0 : 4)
+                            .overlay(alignment: .leading) { if isMac { Rectangle().fill(CE.line).frame(width: 2) } }
                     }
-                    if chain.cut { Text(DecisionRecordText.chainCut).font(CEFont.caption).foregroundStyle(CE.ink3) }
+                    if chain.cut { Text(DecisionRecordText.chainCut).font(isMac ? CEFont.caption : CEFont.secondary).foregroundStyle(quiet) }
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(CE.wash.opacity(0.04), in: shape)
-        .overlay { shape.strokeBorder(CE.wash.opacity(0.09)) }
+        .padding(.horizontal, isMac ? 14 : 16).padding(.vertical, isMac ? 12 : 14)
+        .modifier(ListRowPlate())
         .contextMenu { menuItems(rule) }
         .accessibilityElement(children: .contain)
         .accessibilityActions { menuItems(rule) }
         .layoutProbe("record.row.\(rule.id)")
     }
 
-    /// 꼬리표 줄·본문·까닭·근거·남긴 이. 지난 판(live false)은 ink3 로 옅게, 꼬리표는 '대신됨'.
-    private func recordBody(_ rule: OwnerRule, live: Bool) -> some View {
+    /// 지난 기록·보조 글의 색. iPhone 은 회색 면 위에서도 또렷하게 한 단계 진하다.
+    private var quiet: Color { isMac ? CE.ink3 : CE.ink2 }
+
+    @ViewBuilder private func recordBody(_ rule: OwnerRule, live: Bool) -> some View {
+        if isMac { macRecordBody(rule, live: live) } else { phoneRecordBody(rule, live: live) }
+    }
+
+    /// iPhone: 회색 한 줄(종류·날·남긴 이), 본문, 까닭, 근거. 꼬리표와 '까닭:' 머리말은 쓰지 않는다(머리말은 VoiceOver 만 읽는다).
+    private func phoneRecordBody(_ rule: OwnerRule, live: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(DecisionRecordText.headline(rule, live: live)).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(rule.text).font(live ? CEFont.rowTitle : CEFont.body).foregroundStyle(live ? CE.ink : CE.ink2)
+                .lineSpacing(CELeading.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if let why = rule.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !why.isEmpty {
+                Text(why).font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(DecisionRecordText.reason(why))
+            }
+            sourceLine(rule, live: live)
+        }
+    }
+
+    /// Mac: 꼬리표 줄·본문·까닭·근거·남긴 이. 지난 판(live false)은 ink3 로 옅게, 꼬리표는 '대신됨'.
+    private func macRecordBody(_ rule: OwnerRule, live: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) { tags(rule, live: live) }
@@ -332,7 +372,7 @@ struct DecisionRecordContent: View {
         if !text.isEmpty || kindNote != nil {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text([kindNote, text.isEmpty ? nil : text].compactMap { $0 }.joined(separator: " · "))
-                    .font(CEFont.meta).foregroundStyle(live ? CE.ink2 : CE.ink3).lineSpacing(CELeading.meta)
+                    .font(isMac ? CEFont.meta : CEFont.secondary).foregroundStyle(live ? CE.ink2 : quiet).lineSpacing(CELeading.meta)
                     .lineLimit(isMac ? 3 : nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -342,7 +382,7 @@ struct DecisionRecordContent: View {
                     Button { openSource(rule) } label: {
                         // iPhone 누를 자리는 44 로 넓히되 줄 높이는 글 높이 그대로(44 틀을 주면 줄이 44pt 가 되어 왼쪽 근거 글이 단추 기준선까지
                         // 내려가고 제목 아래에 빈 띠가 생겼다, 검토 app-ui-16).
-                        Text("\(DecisionRecordText.showSource) ›").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
+                        Text("\(DecisionRecordText.showSource) ›").font((isMac ? CEFont.meta : CEFont.secondary).weight(.semibold)).foregroundStyle(CE.accent)
                             .quietHitArea()
                     }
                     .buttonStyle(.plain).fixedSize()
@@ -399,6 +439,8 @@ struct DecisionRecordContent: View {
             Image(systemName: "ellipsis").font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.ink2)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
+        // 44pt 누를 자리가 판의 안 여백으로 나가, 점 셋이 첫 줄과 오른쪽 글 끝에 맞는다.
+        .padding(.top, -13).padding(.trailing, -14).padding(.bottom, -13)
         .accessibilityLabel(DecisionRecordText.more)
         #endif
     }
@@ -426,19 +468,25 @@ struct DecisionRecordContent: View {
             if showPast {
                 ForEach(past) { rule in
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Tag(DecisionRecordText.ended(rule), tone: .dim)
-                            Text(DecisionRecordText.endedMeta(rule)).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
+                        if isMac {
+                            HStack(spacing: 6) {
+                                Tag(DecisionRecordText.ended(rule), tone: .dim)
+                                Text(DecisionRecordText.endedMeta(rule)).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
+                            }
+                        } else {
+                            Text([DecisionRecordText.ended(rule), DecisionRecordText.endedMeta(rule)].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
                         }
-                        Text(rule.text).font(CEFont.body).foregroundStyle(CE.ink3).lineSpacing(CELeading.body)
+                        Text(rule.text).font(CEFont.body).foregroundStyle(quiet).lineSpacing(CELeading.body)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         if rule.endedAs == "superseded", let next = rule.supersededBy, let current = list.rules.first(where: { $0.id == next }) {
-                            Text(DecisionRecordText.now(current.text)).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(2)
+                            Text(DecisionRecordText.now(current.text)).font(isMac ? CEFont.caption : CEFont.secondary).foregroundStyle(quiet).lineLimit(2)
                         }
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    // 깔끔: 지난 기록은 판 없이 간격으로만 나눈다(살아 있는 기록만 회색 판이다).
+                    .padding(.horizontal, isMac ? 14 : 16).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(CE.wash.opacity(0.025), in: RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
+                    .background(CE.borderless ? .clear : CE.wash.opacity(0.025), in: RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
                 }
             }
         }
@@ -527,7 +575,7 @@ private struct DisclosureButton: View {
                 Image(systemName: "chevron.down").font(.ceSystem(size: 9.5, weight: .semibold))
                     .rotationEffect(.degrees(expanded ? 180 : 0))
             }
-            .font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
+            .font((isMac ? CEFont.meta : CEFont.secondary).weight(.semibold)).foregroundStyle(CE.ink2)
             .frame(minHeight: isMac ? 24 : 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -549,16 +597,22 @@ struct DecisionRecordEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             if let replacing = draft.replacing {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(String(localized: "대신할 기록")).font(CEFont.caption.weight(.semibold)).foregroundStyle(CE.ink3)
-                    HStack(spacing: 6) {
-                        Tag(DecisionRecordText.kind(replacing), tone: replacing.kind == "decision" ? .accent : .neutral)
-                        Text(DecisionRecordText.day(replacing)).font(CEFont.caption).foregroundStyle(CE.ink3)
+                    if isMac {
+                        Text(String(localized: "대신할 기록")).font(CEFont.caption.weight(.semibold)).foregroundStyle(CE.ink3)
+                        HStack(spacing: 6) {
+                            Tag(DecisionRecordText.kind(replacing), tone: replacing.kind == "decision" ? .accent : .neutral)
+                            Text(DecisionRecordText.day(replacing)).font(CEFont.caption).foregroundStyle(CE.ink3)
+                        }
+                    } else {
+                        Text([String(localized: "대신할 기록"), DecisionRecordText.kind(replacing), DecisionRecordText.day(replacing)].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(CEFont.secondary).foregroundStyle(CE.ink2)
                     }
-                    Text(replacing.text).font(CEFont.note).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+                    Text(replacing.text).font(isMac ? CEFont.note : CEFont.body).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 12).padding(.vertical, 10)
+                .padding(.horizontal, isMac ? 12 : 16).padding(.vertical, isMac ? 10 : 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(CE.wash.opacity(0.04), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+                .background(CE.borderless ? CE.palette.leadBubble : CE.wash.opacity(0.04),
+                            in: RoundedRectangle(cornerRadius: !isMac && CE.borderless ? CERadius.card : CERadius.control, style: .continuous))
             } else if !live.isEmpty {
                 Menu {
                     Button(String(localized: "새 기록으로 남기기")) { draft.replacing = nil }
@@ -566,7 +620,8 @@ struct DecisionRecordEditor: View {
                         Button(plainOneLine(rule.text)) { draft.replacing = rule; draft.kind = rule.kind ?? "rule" }
                     }
                 } label: {
-                    Text(String(localized: "대신할 기록 고르기(선택)")).font(CEFont.meta.weight(.semibold))
+                    Text(String(localized: "대신할 기록 고르기(선택)")).font((isMac ? CEFont.meta : CEFont.secondary).weight(.semibold))
+                        .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
                 }
                 .fixedSize()
             }
@@ -580,7 +635,7 @@ struct DecisionRecordEditor: View {
                 .focused($focused)
             field(String(localized: "까닭(선택)"), text: $draft.reason, lines: 1...4)
             Text(String(localized: "저장하면 비서·PM·팀장에게 다음 일부터 알립니다."))
-                .font(CEFont.meta).foregroundStyle(CE.ink2)
+                .font(isMac ? CEFont.meta : CEFont.secondary).foregroundStyle(CE.ink2)
             if let error { ErrorLine(text: error) }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
@@ -602,16 +657,20 @@ struct DecisionRecordEditor: View {
     }
 
     private func field(_ title: String, text: Binding<String>, lines: ClosedRange<Int>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: isMac ? 4 : 6) {
             HStack {
-                Text(title).font(CEFont.caption.weight(.semibold)).foregroundStyle(CE.ink3)
+                Text(title).font((isMac ? CEFont.caption : CEFont.secondary).weight(.semibold)).foregroundStyle(isMac ? CE.ink3 : CE.ink2)
                 Spacer(minLength: 4)
                 let count = DecisionRecordDraft.oneLine(text.wrappedValue).count
-                Text("\(count)/\(DecisionRecordDraft.limit)").font(CEFont.caption).monospacedDigit()
-                    .foregroundStyle(count > DecisionRecordDraft.limit ? CE.danger : CE.ink3)
+                // iPhone 은 한도가 가까울 때만 글자 수를 보인다.
+                if isMac || count > DecisionRecordDraft.limit - 50 {
+                    Text("\(count)/\(DecisionRecordDraft.limit)").font(isMac ? CEFont.caption : CEFont.secondary).monospacedDigit()
+                        .foregroundStyle(count > DecisionRecordDraft.limit ? CE.danger : isMac ? CE.ink3 : CE.ink2)
+                }
             }
+            // iPhone: 칸 이름이 바로 위에 있어 빈 칸에 같은 글을 또 쓰지 않는다(접근성 이름은 그대로).
             TextField(title, text: Binding(get: { text.wrappedValue }, set: { text.wrappedValue = $0.replacingOccurrences(of: "\n", with: " ") }),
-                      axis: .vertical)
+                      prompt: isMac ? nil : Text(verbatim: " "), axis: .vertical)
                 .lineLimit(lines)
                 .lineSpacing(CELeading.spacing(15, 1.5))
                 .ceField()

@@ -12,9 +12,97 @@ struct RequestProgressCard: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     let request: OwnerRequest
+    /// 기록 세 줄의 높이(글자 크기를 따라 커진다).
+    @ScaledMetric(relativeTo: .caption) private var logHeight: CGFloat = 58
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
+        // 0.3.4: iPhone 은 끝난 일을 한 줄로 접는다(결과는 비서 글로 따로 온다). 누르면 요청판에서 그 요청을 본다.
+        if ChatBubbleMetrics.messenger, request.stage == .done || request.stage == .dropped { folded }
+        else if ChatBubbleMetrics.messenger { live } else { card }
+    }
+
+    private var folded: some View {
+        Button { router.openRequestBoard(focus: request.id) } label: {
+            ChatFoldedCardLabel(icon: request.stage == .done ? "checkmark.circle.fill" : "xmark.circle", tint: request.stage == .done ? CE.success : CE.ink3,
+                                state: RequestBoardText.stage(request.stage), title: request.summary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
+        .accessibilityHint(RequestCardText.openHelp)
+        .accessibilityAddTraits(.isButton)
+        .layoutProbe("request.card.\(request.id)")
+    }
+
+    /// 0.3.4 iPhone: 지금 누가 무엇을 하는지 줄로 흐르는 카드. 줄은 서버가 아는 사실(단계·맡긴 팀장·그 팀장이 적은 '지금 하는 일')만 쓴다.
+    private var live: some View {
+        let shape = RoundedRectangle(cornerRadius: ChatBubbleMetrics.radius, style: .continuous)
+        let blocked = request.stage == .blocked
+        let steps = RequestLiveSteps.steps(request, members: store.members)
+        return Button {
+            if blocked, let result = request.resultMessageID { store.openRequestJump(.result(result), router: router) }
+            else { router.openRequestBoard(focus: request.id) }
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    liveHead(blocked: blocked)
+                    Text(request.summary).font(.callout.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(2)
+                }
+                if blocked {
+                    if let line = RequestBoardText.closeLine(request) { Text(line).font(.footnote).foregroundStyle(CE.ink2).lineLimit(3) }
+                } else {
+                    log(steps)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 14).padding(.vertical, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ChatBubbleMetrics.messengerFill, in: shape)
+            .contentShape(shape)
+            .clipShape(shape)
+        }
+        .buttonStyle(.plain)
+        .animation(.spring(duration: 0.45, bounce: 0.12), value: steps)
+        .modifier(RequestCardWidth())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([RequestBoardText.accessibility(request, now: Date())] + steps.suffix(1).map(\.text)).joined(separator: ". "))
+        .accessibilityHint(RequestCardText.openHelp)
+        .accessibilityAddTraits(.isButton)
+        .layoutProbe("request.card.\(request.id)")
+    }
+
+    /// 상태와 걸린 시간 한 줄.
+    private func liveHead(blocked: Bool) -> some View {
+        let tint: Color = blocked ? CE.danger : CE.live
+        return HStack(spacing: 6) {
+            Circle().fill(tint).frame(width: 6, height: 6)
+            Text(RequestBoardText.stage(request.stage)).font(.caption.weight(.medium)).foregroundStyle(tint)
+            Spacer(minLength: 8)
+            TimelineView(.periodic(from: ChatReplyIndicatorsClock.epoch, by: 30)) { timeline in
+                Text(RequestBoardText.elapsed(request, now: timeline.date) ?? "").font(CEFont.tech(.caption)).foregroundStyle(CE.ink3)
+            }
+        }
+    }
+
+    /// 터미널 기록처럼 아래로 쌓인다. 줄이 늘어도 카드 높이가 바뀌지 않게 세 줄 자리를 잡아 둔다(대화가 들썩이지 않는다).
+    private func log(_ steps: [RequestLiveSteps.Step]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return VStack(alignment: .leading, spacing: 5) {
+            ForEach(steps) { RequestLiveStepRow(step: $0).transition(.push(from: .bottom).combined(with: .opacity)) }
+        }
+        .frame(maxWidth: .infinity, minHeight: logHeight, alignment: .topLeading)
+        .padding(.horizontal, 10).padding(.vertical, 9)
+        .background(CE.palette.codeBg, in: shape)
+        .clipShape(shape)
+    }
+
+    private var card: some View {
+        let messenger = ChatBubbleMetrics.messenger
+        let shape = RoundedRectangle(cornerRadius: messenger ? ChatBubbleMetrics.radius : CERadius.r(14), style: .continuous)
+        return cardBody(shape: shape, messenger: messenger)
+    }
+
+    private func cardBody(shape: RoundedRectangle, messenger: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { router.openRequestBoard(focus: request.id) } label: { summary.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
@@ -37,8 +125,8 @@ struct RequestProgressCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CE.wash.opacity(0.04), in: shape)
-        .overlay { shape.strokeBorder(request.stage == .blocked ? CE.danger.opacity(0.35) : CE.wash.opacity(0.09)) }
+        .background(messenger ? ChatBubbleMetrics.messengerFill : CE.wash.opacity(0.04), in: shape)
+        .overlay { if !messenger || request.stage == .blocked { shape.strokeBorder(request.stage == .blocked ? CE.danger.opacity(0.35) : CE.wash.opacity(0.09)) } }
         .modifier(RequestCardWidth())
         .layoutProbe("request.card.\(request.id)")
     }
@@ -68,6 +156,82 @@ struct RequestProgressCard: View {
                 }
             }
         }
+    }
+}
+
+/// 진행 카드의 줄. 마지막 줄이 지금이고 그 앞은 지난 일이다(많아야 셋).
+enum RequestLiveSteps {
+    struct Step: Identifiable, Equatable { let id: String; let text: String; let now: Bool }
+
+    static func steps(_ request: OwnerRequest, members: [Member]) -> [Step] {
+        var out = [Step(id: "pm", text: String(localized: "PM에게 넘겼어요"), now: false)]
+        let links = request.links
+        for link in links {
+            let name = link.memberName ?? members.first { $0.id == link.memberId }?.name ?? String(localized: "팀장")
+            if link.reportedKind == "완료" { out.append(Step(id: "done-\(link.deliveryId)", text: String(localized: "\(name) 팀장이 마쳤어요"), now: false)); continue }
+            out.append(Step(id: "link-\(link.deliveryId)", text: String(localized: "\(name) 팀장에게 맡겼어요"), now: false))
+            // 팀장이 지금 적어 둔 일. 이 요청을 맡긴 뒤에 적은 것만(그 전 글은 다른 일이다).
+            if let member = members.first(where: { $0.id == link.memberId }), member.status == "working" {
+                let doing = plainOneLine(member.now)
+                if !doing.isEmpty, let at = member.nowAt.flatMap(parseISODate), let given = parseISODate(link.createdAt), at >= given {
+                    out.append(Step(id: "now-\(link.memberId)-\(member.nowAt ?? "")", text: doing, now: true))
+                }
+            }
+        }
+        if !out.contains(where: \.now) {
+            let open = links.contains { $0.reportedKind == nil }
+            let text = request.stage == .received ? String(localized: "PM이 곧 살펴봐요")
+                : request.stage == .reported || (!links.isEmpty && !open) ? String(localized: "PM이 마무리하고 있어요")
+                : links.isEmpty ? String(localized: "PM이 살펴보고 있어요") : String(localized: "일하고 있어요")
+            out.append(Step(id: "stage-\(request.stage)", text: text, now: true))
+        }
+        // 지금 줄은 맨 아래로. 지난 줄은 가장 최근 것부터 남긴다.
+        let current = out.filter(\.now).suffix(2), past = out.filter { !$0.now }.suffix(3 - current.count)
+        return Array(past) + Array(current)
+    }
+}
+
+private struct RequestLiveStepRow: View {
+    let step: RequestLiveSteps.Step
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(verbatim: step.now ? "›" : "✓").font(.system(.caption, design: .monospaced).weight(.semibold))
+                .foregroundStyle(step.now ? CE.live : CE.ink3).frame(width: 10)
+            Text(step.text).font(.caption).foregroundStyle(step.now ? CE.codeText : CE.ink3).lineLimit(1).truncationMode(.tail)
+            if step.now { RequestCursor() }
+        }
+    }
+}
+
+/// 지금 줄 끝에서 깜박이는 커서. 동작 줄이기면 켜진 채 멈춘다.
+private struct RequestCursor: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.55, paused: reduceMotion)) { context in
+            let on = reduceMotion || Int(context.date.timeIntervalSinceReferenceDate / 0.55) % 2 == 0
+            RoundedRectangle(cornerRadius: 1).fill(CE.live).frame(width: 6, height: 12).opacity(on ? 0.9 : 0).offset(y: 2)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// 0.3.4: 끝난 카드(요청·결재)를 접은 한 줄. iPhone 비서 칸에서만 쓴다. 누를 자리는 44.
+struct ChatFoldedCardLabel: View {
+    let icon: String
+    let tint: Color
+    let state: String
+    let title: String
+    var chevron = "chevron.right"
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(tint)
+            Text(state).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1).layoutPriority(1)
+            Text(title).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1).truncationMode(.tail)
+            Image(systemName: chevron).font(.ceSystem(size: 10, weight: .semibold)).foregroundStyle(CE.ink3)
+        }
+        .padding(.leading, 6)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
 

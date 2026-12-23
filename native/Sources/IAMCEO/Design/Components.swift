@@ -54,8 +54,8 @@ struct Plate<Content: View>: View {
             .environment(\.ceInsideGlass, true)
         if insideGlass {
             inner
-                .background(raised ? CE.violet.opacity(0.14) : CE.wash.opacity(0.035), in: shape)
-                .overlay { shape.strokeBorder(raised ? CE.violet.opacity(0.35) : CE.line) }
+                .background(raised && !CE.borderless ? CE.violet.opacity(0.14) : CE.wash.opacity(CE.borderless ? 0.045 : 0.035), in: shape)
+                .overlay { if !CE.borderless { shape.strokeBorder(raised ? CE.violet.opacity(0.35) : CE.line) } }
         } else {
             // Same surface on every OS version: no Liquid Glass and no material under a card (see `cardGlass`);
             // Reduce Transparency gets the solid plate there.
@@ -113,7 +113,9 @@ private struct CardPill: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let tint: Double
     func body(content: Content) -> some View {
-        if !CE.isStandard {
+        if CE.borderless {
+            content.background(CE.chipBg, in: CECapsule())
+        } else if !CE.isStandard {
             // Other themes: the theme's surface with its line (and its soft shadow where the theme casts one).
             content.background { ThemedCardSurface(shape: CECapsule(), floating: true) }
         } else if reduceTransparency {
@@ -183,7 +185,8 @@ private struct GlassPanel<S: InsettableShape>: ViewModifier {
     let shape: S
     /// The card tint is drawn over the glass, so it has to cancel the glass's lift (≈ +35 per channel on the dark
     /// aurora): at 0.72 the panel lands on the web composer's colour (rgb ≈ 27 25 49) instead of a lighter grey.
-    private static var tint: Double { 0.72 }
+    /// 0.3.4: iPhone 은 유리가 유리로 보이게 옅게.
+    private static var tint: Double { isMac ? 0.72 : 0.34 }
     func body(content: Content) -> some View {
         if !CE.isStandard {
             // A box floating over scrolling content: opaque in these themes (nothing shows through its text).
@@ -221,9 +224,9 @@ struct ThemedCardSurface<S: InsettableShape>: View {
         let dark = style.dark
         let flat = style.elevation == .flat && !floating
         ZStack {
-            shape.fill(flat ? CE.surfaceAlt : CE.surface)
-            if raised { shape.fill(CE.violet.opacity(dark ? 0.14 : 0.07)) }
-            if raised {
+            shape.fill(CE.borderless ? floating ? CE.bg : CE.palette.leadBubble : flat ? CE.surfaceAlt : CE.surface)
+            if raised, !CE.borderless { shape.fill(CE.violet.opacity(dark ? 0.14 : 0.07)) }
+            if raised, !CE.borderless {
                 shape.strokeBorder(CE.accent.opacity(dark ? 0.55 : 0.5), lineWidth: style.borderWidth)
             } else if !flat {
                 shape.strokeBorder(CE.line, lineWidth: style.borderWidth)
@@ -447,7 +450,7 @@ struct StatusDot: View {
                 Circle().strokeBorder(tone.color, lineWidth: 1.4).frame(width: size, height: size)
             } else {
                 Circle().fill(tone.color).frame(width: size, height: size)
-                    .shadow(color: [.attention, .approval, .live].contains(tone) && CE.style.dark ? tone.color.opacity(0.8) : .clear, radius: 4)
+                    .shadow(color: [.attention, .approval, .live].contains(tone) && CE.style.dark && !CE.borderless ? tone.color.opacity(0.8) : .clear, radius: 4)
             }
         }
         .background {
@@ -565,7 +568,7 @@ struct InlineNotice: View {
         row
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(tone.color.opacity(0.09), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(tone.color.opacity(0.22)) }
+            .overlay { if !CE.borderless { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).strokeBorder(tone.color.opacity(0.22)) } }
     }
 
     @ViewBuilder private var row: some View {
@@ -653,7 +656,7 @@ struct BrandMark: View {
             .frame(width: size, height: size)
             .clipShape(tile)
             .overlay { tile.strokeBorder(CE.wash.opacity(0.14), lineWidth: 0.5) }
-            .shadow(color: CE.isStandard ? CE.violet.opacity(0.45) : CE.shadow.opacity(CE.style.dark ? 0.4 : 0.12), radius: 5, y: 1)
+            .shadow(color: CE.isStandard ? CE.violet.opacity(0.45) : CE.shadow.opacity(CE.borderless ? 0 : CE.style.dark ? 0.4 : 0.12), radius: 5, y: 1)
             .accessibilityHidden(true)
     }
 }
@@ -692,7 +695,7 @@ private struct CECloseButtonStyle: ButtonStyle {
                 .foregroundStyle(hovering ? CE.ink : CE.ink2)
                 .frame(width: 26, height: 26)
                 .background(CE.wash.opacity(configuration.isPressed ? 0.14 : hovering ? 0.1 : 0.06), in: Circle())
-                .overlay { Circle().strokeBorder(CE.wash.opacity(0.07)) }
+                .overlay { if !CE.borderless { Circle().strokeBorder(CE.wash.opacity(0.07)) } }
                 .frame(minWidth: isMac ? nil : 44, minHeight: isMac ? nil : 44)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
@@ -726,8 +729,13 @@ struct CESheetBackground: View {
 /// - Footer (optional): right-aligned buttons on a slightly darker band. `ceSecondaryButton` for 닫기/취소/다시 확인,
 ///   one `ceProminentButton` (with `.keyboardShortcut(.defaultAction)`) for the main action. Never system-tinted buttons.
 /// iPhone: the same body and footer in a NavigationStack with an inline title and a trailing close button.
+extension EnvironmentValues {
+    /// 0.3.4: iPhone 시트를 시스템 시트 바탕(iOS 26 유리) 그대로 둔다.
+    @Entry var systemSheet = false
+}
 struct CESheet<Content: View, Footer: View>: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.systemSheet) private var systemSheet
     let title: String
     var subtitle: String?
     var icon: String?
@@ -800,12 +808,13 @@ struct CESheet<Content: View, Footer: View>: View {
                 }
             }
             .foregroundStyle(CE.ink)
-            .background { CESheetBackground() }
+            // 깔끔: 뒤 대화가 비치지 않는 단색 바탕.
+            .background { if !systemSheet || CE.borderless { CESheetBackground() } }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { close() } label: { Image(systemName: "xmark") }.accessibilityLabel("닫기")
+                    SystemCloseButton { close() }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { if hasFooter { footerBar } }
@@ -821,8 +830,8 @@ struct CESheet<Content: View, Footer: View>: View {
                     .font(.ceSystem(size: 14, weight: .semibold))
                     .foregroundStyle(CE.accent)
                     .frame(width: 32, height: 32)
-                    .background(CE.violet.opacity(0.16), in: tile)
-                    .overlay { tile.strokeBorder(CE.violet.opacity(0.3)) }
+                    .background(CE.borderless ? CE.chipBg : CE.violet.opacity(0.16), in: tile)
+                    .overlay { if !CE.borderless { tile.strokeBorder(CE.violet.opacity(0.3)) } }
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -845,8 +854,8 @@ struct CESheet<Content: View, Footer: View>: View {
         }
         .padding(.horizontal, isMac ? 22 : 16)
         .padding(.vertical, isMac ? 14 : 10)
-        .background(CE.isStandard ? Color.black.opacity(0.22) : CE.surfaceAlt)
-        .overlay(alignment: .top) { Rectangle().fill(CE.line).frame(height: 1) }
+        .background(CE.isStandard ? Color.black.opacity(0.22) : CE.borderless ? CE.bg : CE.surfaceAlt)
+        .overlay(alignment: .top) { if !CE.borderless { Rectangle().fill(CE.line).frame(height: 1) } }
     }
 }
 
@@ -887,10 +896,13 @@ extension EnvironmentValues {
     /// Markdown drawn on the violet "mine" bubble (web .th-mine .md): dark code chips and boxes, a white quote bar,
     /// lilac quote text and list markers, since the default faint white details vanish on violet.
     @Entry var markdownOnAccent = false
+    /// 0.3.4: 메신저 말풍선은 길게 누르기를 메뉴가 쓰므로 글을 끌어 고르지 않는다.
+    @Entry var markdownSelectable = true
 }
 
 struct MarkdownText: View {
     @Environment(\.markdownOnAccent) private var onAccent
+    @Environment(\.markdownSelectable) private var selectable
     let text: String
     /// When the body opens with `# <this title>` (documents repeat their own title), that heading is not drawn again.
     var omitTitle: String?
@@ -959,7 +971,7 @@ struct MarkdownText: View {
                 }
             }
         }
-        .textSelection(.enabled)
+        .chatSelectable(selectable)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(LocalFilePresentation())
     }
@@ -1542,6 +1554,18 @@ struct CESegmentPill<Value: Hashable>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        #if os(iOS)
+        // 0.3.4: iPhone 은 시스템 구분 단추(iOS 26 에서는 유리 손잡이가 미끄러진다).
+        Picker("", selection: $selection) { ForEach(items, id: \.value) { Text($0.title).tag($0.value) } }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.large)
+            .fixedSize(horizontal: !stretch, vertical: false)
+            .sensoryFeedback(.selection, trigger: selection)
+        #else
+        pill
+        #endif
+    }
+
+    private var pill: some View {
         HStack(spacing: 2) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 CESegmentPillItem(title: item.title, selected: selection == item.value, stretch: stretch, drop: drop) {
@@ -1576,8 +1600,8 @@ private struct CESegmentPillItem: View {
                 .frame(maxWidth: stretch ? .infinity : nil, minHeight: isMac ? 34 : 40)
                 .background {
                     if selected {
-                        CECapsule().fill(CE.violet.opacity(CE.isStandard || CE.style.dark ? 0.42 : 0.16))
-                            .overlay { CECapsule().strokeBorder(CE.violet.opacity(0.9), lineWidth: CE.borderWidth) }
+                        CECapsule().fill(CE.borderless ? CE.style.dark ? CE.wash.opacity(0.16) : CE.bg : CE.selectionFill).padding(CE.borderless ? 2 : 0)
+                            .overlay { CECapsule().strokeBorder(CE.selectionLine, lineWidth: CE.borderWidth) }
                             .shadow(color: CE.isStandard ? CE.violet.opacity(0.45) : .clear, radius: 10, y: 2)
                             .matchedGeometryEffect(id: "drop", in: drop)
                     }

@@ -99,6 +99,28 @@ private struct TeamDetailPresentation: ViewModifier {
     }
 }
 
+/// The surface under a list of the team screen: a card. iPhone 깔끔: the rows sit straight on the white page.
+struct TeamListSurface<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if teamBareLists {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            // Web .tm-work__list: radius 18, padding 4 14.
+            Plate(padding: 0, radius: CERadius.card) { content.padding(.horizontal, 14).padding(.vertical, 4) }
+        }
+    }
+}
+
+/// iPhone 깔끔: lists have no card and no hairlines, only space.
+private var teamBareLists: Bool { !isMac && CE.borderless }
+
+/// A hairline between rows; none in the iPhone 깔끔 theme.
+private struct TeamDivider: View {
+    var body: some View { if !teamBareLists { RowDivider(inset: 0) } }
+}
+
 // MARK: - Start panel
 
 private struct TeamStartPanel: View {
@@ -186,7 +208,8 @@ private struct TeamWorkList: View {
         let shown = showAll ? items : Array(items.prefix(Self.limit))
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Text("업무").font(CEFont.section).foregroundStyle(CE.ink2).accessibilityAddTraits(.isHeader)
+                Text("업무").font(isMac ? CEFont.section : CEFont.title).foregroundStyle(isMac ? CE.ink2 : CE.ink).accessibilityAddTraits(.isHeader)
+                    .padding(.leading, teamBareLists ? 4 : 0)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         TeamFilterChip(title: String(localized: "전체"), count: nil, selected: active == nil) { select(nil) }
@@ -200,18 +223,17 @@ private struct TeamWorkList: View {
                     .padding(.vertical, 2)
                 }
             }
-            // Web .tm-work__list: radius 18, padding 4 14.
-            Plate(padding: 0, radius: CERadius.card) {
+            TeamListSurface {
                 VStack(spacing: 0) {
                     if shown.isEmpty {
                         teamEmptyNote(String(localized: "없음"))
                     }
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { RowDivider(inset: 0) }
+                        if index > 0 { TeamDivider() }
                         row(item, filtered: active != nil)
                     }
                     if items.count > shown.count {
-                        RowDivider(inset: 0)
+                        TeamDivider()
                         Button { withAnimation(.easeOut(duration: 0.2)) { showAll = true } } label: {
                             Text("\(items.count - shown.count)건 더 보기").font(CEFont.note.weight(.medium)).foregroundStyle(CE.accent)
                                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -220,7 +242,7 @@ private struct TeamWorkList: View {
                         .buttonStyle(.plain)
                     } else if active == .done, store.canLoadOlderWork || store.olderDone.loadingWork {
                         // 0.2.10 창 묶음: 오래전에 끝낸 업무는 눌러서 더 받는다.
-                        RowDivider(inset: 0)
+                        TeamDivider()
                         let loading = store.olderDone.loadingWork
                         Button { Task { await store.loadOlderDoneWork() } } label: {
                             Text(loading ? String(localized: "이전 완료를 불러오는 중") : String(localized: "이전 완료 더 보기"))
@@ -235,7 +257,6 @@ private struct TeamWorkList: View {
                         }
                     }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 4)
             }
         }
     }
@@ -294,19 +315,31 @@ private struct TeamWorkList: View {
                 Text(trailing).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
             }
         }
-        .padding(.vertical, 11).padding(.horizontal, 2)
+        .padding(.vertical, 11).padding(.horizontal, teamBareLists ? 4 : 2)
         .accessibilityElement(children: .combine)
     }
 }
 
 /// Web .tm-chip: 13.5/600 ink-2, 36 tall (44 on a phone), padding 0 13, dark capsule rgb(11 8 26 / .55) with a white
 /// .1 hairline; selected = violet .42 fill and violet .9 rim; hover brightens the label.
+/// 깔끔: a grey pill without a rim, the selected one in ink.
 private struct TeamFilterChip: View {
     let title: String
     let count: Int?
     let selected: Bool
     let action: () -> Void
     @State private var hovering = false
+
+    private var fill: Color {
+        if CE.borderless { return selected ? CE.accentFill : CE.chipBg }
+        if selected { return CE.violet.opacity(CE.isStandard || CE.style.dark ? 0.42 : 0.16) }
+        return CE.isStandard ? Color(red: 11 / 255, green: 8 / 255, blue: 26 / 255).opacity(0.55) : CE.surface
+    }
+
+    private var ink: Color {
+        if selected && CE.borderless { return CE.onAccent }
+        return selected || hovering ? CE.ink : CE.ink2
+    }
 
     var body: some View {
         Button(action: action) {
@@ -319,11 +352,12 @@ private struct TeamFilterChip: View {
             #else
             .font(.footnote.weight(.semibold))
             #endif
-            .foregroundStyle(selected || hovering ? CE.ink : CE.ink2)
+            .foregroundStyle(ink)
             .padding(.horizontal, isMac ? 13 : 14)
-            .frame(minHeight: isMac ? 36 : 44)
-            .background(selected ? CE.violet.opacity(CE.isStandard || CE.style.dark ? 0.42 : 0.16) : CE.isStandard ? Color(red: 11 / 255, green: 8 / 255, blue: 26 / 255).opacity(0.55) : CE.surface, in: CECapsule())
-            .overlay { CECapsule().strokeBorder(selected ? CE.violet.opacity(0.9) : CE.isStandard ? CE.wash.opacity(0.1) : CE.line, lineWidth: CE.borderWidth) }
+            .frame(minHeight: isMac ? 36 : CE.borderless ? 34 : 44)
+            .background(fill, in: CECapsule())
+            .overlay { if !CE.borderless { CECapsule().strokeBorder(selected ? CE.violet.opacity(0.9) : CE.isStandard ? CE.wash.opacity(0.1) : CE.line, lineWidth: CE.borderWidth) } }
+            .frame(minHeight: isMac ? nil : 44)
             .contentShape(CECapsule())
         }
         .buttonStyle(.plain)
@@ -874,8 +908,9 @@ struct MemberDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tone.color.opacity(0.07), in: shape)
-        .overlay { shape.strokeBorder(tone.color.opacity(0.2)) }
+        // 깔끔: the same grey card as the rest; the mark alone carries the colour.
+        .background(CE.borderless ? CE.palette.leadBubble : tone.color.opacity(0.07), in: shape)
+        .overlay { if !CE.borderless { shape.strokeBorder(tone.color.opacity(0.2)) } }
     }
 
     /// The last few lines of this member's conversation room, oldest first like the chat. A worker's room is its
@@ -902,7 +937,7 @@ struct MemberDetailView: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(talk.enumerated()), id: \.element.id) { index, message in
-                            if index > 0 { RowDivider(inset: 0) }
+                            if index > 0 { TeamDivider() }
                             Button {
                                 openChat(m)
                                 router.chatMessageID = message.id
@@ -988,7 +1023,7 @@ struct MemberDetailView: View {
                     }
                 }
                 if showsContextRow(m) {
-                    RowDivider(inset: 0)
+                    TeamDivider()
                     contextRow(m)
                 }
             }
@@ -1161,8 +1196,8 @@ struct MemberDetailView: View {
                 .font(.ceSystem(size: 13, weight: .bold))
                 .foregroundStyle(CE.ink2)
                 .frame(width: isMac ? 32 : 38, height: isMac ? 32 : 38)
-                .background(CE.wash.opacity(0.06), in: CECapsule())
-                .overlay { CECapsule().strokeBorder(CE.wash.opacity(0.1)) }
+                .background(CE.wash.opacity(CE.borderless ? 0.07 : 0.06), in: CECapsule())
+                .overlay { if !CE.borderless { CECapsule().strokeBorder(CE.wash.opacity(0.1)) } }
                 .frame(minWidth: isMac ? nil : 44, minHeight: isMac ? nil : 44)
                 .contentShape(Rectangle())
         }
@@ -1725,7 +1760,7 @@ private struct TeamContextBar: View {
         HStack(spacing: 8) {
             CECapsule().fill(CE.wash.opacity(0.12)).frame(width: 72, height: 5)
                 .overlay(alignment: .leading) {
-                    CECapsule().fill(due ? CE.attention : CE.live).frame(width: 72 * CGFloat(value) / 100, height: 5)
+                    CECapsule().fill(due ? CE.attention : CE.borderless ? CE.ink3 : CE.live).frame(width: 72 * CGFloat(value) / 100, height: 5)
                 }
             Text("\(value)%").font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink)
             if due { Tag(String(localized: "압축 기준 도달"), tone: .attention) }
@@ -1806,7 +1841,7 @@ struct ActivityList: View {
             if let error { teamFailure(error) }
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 { RowDivider(inset: 0) }
+                    if index > 0 { TeamDivider() }
                     row(item)
                 }
             }
@@ -1872,7 +1907,7 @@ struct ActivityList: View {
 
     private func kindColor(_ kind: String) -> Color {
         switch kind {
-        case "tool": CE.live
+        case "tool": CE.borderless ? CE.ink2 : CE.live
         case "error": CE.danger
         default: CE.ink2
         }
@@ -2115,6 +2150,11 @@ struct NewMemberView: View {
                     Text(defaultModel.map { "직급 기본값 (\($0))" } ?? "직급 기본값").tag("")
                     ForEach(models) { option in Text(option.label).tag(option.id) }
                 }.labelsHidden()
+                #if os(iOS)
+                // The same field as the ones above (the menu's own label starts 12 in).
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background { if CE.borderless { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).fill(CE.wash.opacity(0.05)) } }
+                #endif
             }
             if store.cliMissing(selection.provider) {
                 InlineNotice(tone: .attention, icon: "exclamationmark.triangle", title: String(localized: "\(providerFullName(selection.provider))가 설치돼 있지 않습니다"),
@@ -2194,7 +2234,7 @@ private struct DetailPlate<Content: View>: View {
         if insideGlass {
             inner
                 .background(CE.wash.opacity(isMac ? 0.035 : 0.045), in: shape)
-                .overlay { shape.strokeBorder(CE.wash.opacity(0.065)) }
+                .overlay { if !CE.borderless { shape.strokeBorder(CE.wash.opacity(0.065)) } }
         } else {
             inner.cardGlass(shape)
         }
@@ -2238,8 +2278,8 @@ private struct TeamSelect<Content: View>: View {
             }
             .padding(.horizontal, 12)
             .frame(minWidth: 170, minHeight: isMac ? 36 : 44, alignment: .leading)
-            .background(CE.bgDeep.opacity(0.5), in: shape)
-            .overlay { shape.strokeBorder(CE.wash.opacity(isEnabled && hovering ? 0.2 : 0.12)) }
+            .background(CE.borderless ? CE.controlFill : CE.bgDeep.opacity(0.5), in: shape)
+            .overlay { if !CE.borderless { shape.strokeBorder(CE.wash.opacity(isEnabled && hovering ? 0.2 : 0.12)) } }
             .contentShape(shape)
         }
         .menuStyle(.button)
@@ -2448,7 +2488,8 @@ struct TeamMemberStatusBadge: View {
     }
 
     private static func fill(_ tone: Tone) -> Color {
-        switch tone {
+        if CE.borderless { return tone == .dim ? Color.clear : tone == .neutral ? CE.wash.opacity(0.06) : tone.color.opacity(0.14) }
+        return switch tone {
         case .live, .accent: CE.violet.opacity(0.2)
         case .attention: CE.attention.opacity(0.15)
         case .approval: CE.approval.opacity(0.17)

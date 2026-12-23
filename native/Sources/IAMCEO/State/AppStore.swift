@@ -37,6 +37,7 @@ final class AppStore: ProjectManagementStore {
     /// whileBlocked: 보낼 수 없던 사정(연결 확인 중, 앞선 글 전송 중, 빈 입력칸)을 알린 안내. 사정이 풀리면 지운다.
     private struct SendNotice { let text: String; let whileBlocked: Bool }
     private var messageSendNotices: [String: SendNotice] = [:]
+    private var sendingEchoes: [String: Message] = [:]
     private func sendNoticeKey(_ targetMemberID: String?) -> String {
         Self.scoped(writeNamespace, DraftStore.key(project: selectedProjectID, target: targetMemberID))
     }
@@ -129,6 +130,15 @@ final class AppStore: ProjectManagementStore {
     /// 0.3.1: 서버가 비서 대화 칸의 새 칸(빠른 답·기억 칩·요청 요약·하는 일)을 싣는가(capabilities.secretaryChat).
     /// 아니면(옛 서버) 비서 칸 머리의 상태 줄을 숨긴다. 말풍선과 읽는 중 세 단계는 그대로 보인다.
     var serverSecretaryChat = false
+    /// 0.3.4: 서버가 프로젝트마다 비서의 모습을 간직하는가(capabilities.secretaryCharacters).
+    var serverSecretaryCharacters = false
+    /// 0.3.4: 서버가 위젯의 값(GET /api/glance)을 주는가, 실시간 표시를 고쳐 줄 수 있는가(capabilities.glance·glancePush).
+    var serverGlance = false
+    var serverGlancePush = false
+    /// 0.3.4: 위젯을 눌러 들어온 화면. 연결되어 프로젝트가 열리면 옮기고 지운다(openPendingGlance).
+    var pendingGlance: GlanceDestination?
+    /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
+    @ObservationIgnored let glance: GlanceService?
     /// 0.3.1(R3): 서버가 결정 기록 쓰기·지난 기록을 아는가(capabilities.decisionRecord). 아니면 결정 기록 화면은 0.3.0 처럼 보기·빼기만.
     var serverDecisionRecord = false
     /// 0.3.1(R4): 서버가 비서가 답한 결재의 '다르게 답하기'를 받는가(capabilities.decisionReanswer). 아니면 단추를 숨긴다.
@@ -238,7 +248,7 @@ final class AppStore: ProjectManagementStore {
     func deliverySummary(memberID: String) -> MemberDeliverySummary? {
         deliveryNotices?.members.first { $0.memberId == memberID }
     }
-    @ObservationIgnored private var historyTarget: String?
+    @ObservationIgnored private(set) var historyTarget: String?
     @ObservationIgnored var historyVisible = false
     // Unique live registrations, ordered so a disappearing screen falls back to the latest survivor.
     @ObservationIgnored private var historyOwners: [(id: UUID, key: ChatHistoryKey?, targetMemberID: String?)] = []
@@ -435,6 +445,7 @@ final class AppStore: ProjectManagementStore {
         self.realtime = sample.map { RealtimeClient(factory: $0.realtimeFactory, clock: clock) } ?? (realtime ?? (session == nil ? RealtimeClient() : nil))
         syncClock = clock; self.retryJitter = retryJitter; self.lowPowerMode = lowPowerMode
         self.persistCredentials = persistCredentials && !demo
+        glance = persistCredentials && !demo && session == nil ? GlanceService.shared : nil
         isDemo = demo
         #if os(iOS)
         self.pushNotifications = demo ? nil : (pushNotifications ?? (persistCredentials ? PushNotificationService(
@@ -615,8 +626,9 @@ final class AppStore: ProjectManagementStore {
         strictWriteContract = false; syncSupported = false; realtimeSupported = false; capabilitiesLoaded = false; serverTakesRevisions = false
         // 0.2.10: 받아 둔 옛 판·'더 보기'는 다른 서버로 바꿀 때 비운다. 같은 주소로 다시 붙는 동안에는 열어 둔 자료 화면이 그대로 쓰고,
         // 새 bootstrap 이 같은 서버로 확인되지 않으면(서버 ID·데이터 폴더가 다름) 그것을 받은 때 비운다(아래 sameWindowServer).
-        serverArchiveLite = false; serverSecretaryMode = false; serverSecretaryChat = false
+        serverArchiveLite = false; serverSecretaryMode = false; serverSecretaryChat = false; serverSecretaryCharacters = false
         serverDecisionRecord = false; serverDecisionReanswer = false
+        serverGlance = false; serverGlancePush = false
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
         if !sameServer { serverHostStatus = nil }
@@ -671,6 +683,7 @@ final class AppStore: ProjectManagementStore {
             if persistCredentials { UserDefaults.standard.set(endpoint, forKey: "iamceo.endpoint") }
             storeCredentials(accessCode, for: endpoint)
             connectedCredentials = (endpoint, accessCode.trimmingCharacters(in: .whitespacesAndNewlines))
+            syncGlance()
             // F1: 새로 붙은 서버다. 앞서 남긴 다른 연결의 마지막 상태는 지운다(이 서버의 상태는 곧 다시 남긴다).
             if !sameServer { offline.clearLastSeen() }
             // V: 대기열은 서버 신원으로 가린다. 이 서버의 몫은 이 주소 몫으로 모아 보내고(같은 서버를 다른 주소로 붙은 경우 포함),
@@ -1085,6 +1098,25 @@ final class AppStore: ProjectManagementStore {
     }
 
     /// The caller may pass the shared composer DraftStore. The immutable snapshot is durable before POST.
+    /// 0.3.4: 지금 서버로 가고 있는 글을 대화에 먼저 그린 모습(그 글의 id → 글). 접수·거절·확인 못 함으로 끝나면 지운다.
+    /// 거절이면 글은 입력칸으로 돌아가고(restoreMessage), 결과를 모르면 입력칸의 접수 확인 안내가 이어 말한다.
+    func sendingEcho(to targetMemberID: String?) -> Message? {
+        guard let project = selectedProjectID else { return nil }
+        return sendingEchoes.values.first { $0.projectId == project && $0.targetMemberId == targetMemberID }
+    }
+    private static func echo(_ attempt: MessageSubmission, recipient: String?) -> Message {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let at = formatter.string(from: Date())
+        var message = Message()
+        message.id = attempt.id; message.projectId = attempt.projectID; message.at = at; message.mine = true
+        message.who = "나"; message.kind = "나"; message.body = attempt.draft.text
+        message.targetMemberId = attempt.targetMemberID; message.attachments = attempt.draft.attachments
+        message.delivery = "queued"
+        message.reply = recipient.map { MessageReply(state: "queued", memberId: $0, since: at) }
+        return message
+    }
+
     @discardableResult func sendMessage(text: String, targetMemberID: String? = nil, attachmentIDs: [String] = [], contextFileID: String? = nil, draftDidDetach: (@MainActor () -> Void)? = nil) async -> Bool {
         let noticeNamespace = writeNamespace
         let noticeDraftKey = DraftStore.key(project: selectedProjectID, target: targetMemberID)
@@ -1159,6 +1191,8 @@ final class AppStore: ProjectManagementStore {
                 throw APIError(status: 0, message: String(localized: "초안이 바뀌어 보내지 않았습니다. 입력칸을 확인하고 다시 보내 주세요."))
             }
             if detached { draftDidDetach?() }
+            sendingEchoes[attempt.id] = Self.echo(attempt, recipient: targetMemberID ?? frontMember?.id)
+            defer { sendingEchoes.removeValue(forKey: attempt.id) }
             let outcome: (value: Message?, error: Error?) = await perform(actionKey, refreshAfter: false, deferRefusalToReceipt: true, ownsPendingAction: true) { api in
                 let request = try submissions.beginMessage(id: attempt.id, allowUnconfirmedRetry: !strictWriteContract,
                                                            serverID: currentServerID, serverHome: currentServerHome)

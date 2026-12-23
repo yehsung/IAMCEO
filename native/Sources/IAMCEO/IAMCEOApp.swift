@@ -10,8 +10,11 @@ enum LaunchOptions {
     /// Review hook (DEBUG): the sample workspace lets the iPhone composer take the keyboard, so screenshots can show it.
     #if DEBUG
     static let reviewTyping = arguments.contains("--typing")
+    /// 화면 사진용: 샘플 안내 띠를 뺀다.
+    static let plainSample = arguments.contains("--plain")
     #else
     static let reviewTyping = false
+    static let plainSample = false
     #endif
 
     static func value(after flag: String) -> String? {
@@ -33,6 +36,31 @@ enum LaunchOptions {
             }
         }
         #if DEBUG
+        // 화면 견본: `--message <글 id>` 는 대화를 그 글에서 연다(시뮬레이터에서는 손으로 굴릴 수 없다).
+        if demo, initial == .chat, let id = value(after: "--message") {
+            Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.chatMessageID = id }
+        }
+        if demo, initial == .chat, let target = value(after: "--open-later") {
+            Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.chatTarget = target }
+        }
+        // `--show <menu·decisions·requests·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
+        if demo, initial == .chat, let shown = value(after: "--show") {
+            Task { @MainActor [weak router] in
+                try? await Task.sleep(for: .seconds(3))
+                guard let router else { return }
+                switch shown {
+                case "menu": router.secretaryMenu = true
+                case "decisions": router.pendingDecisions = true
+                case "requests": router.openRequestBoard()
+                case "characters": router.secretaryCharacter = SecretaryCharacterSelection(projectID: value(after: "--project") ?? SampleSecretaryWorkspace.projectID)
+                case "settings": router.showSettings = true
+                case "live": router.chatMessageID = "sa-a2"
+                case "card1": router.chatMessageID = "sa-p1"
+                case "card3": router.chatMessageID = "sa-p3"
+                default: if let tab = Destination(rawValue: shown) { router.go(tab) }
+                }
+            }
+        }
         // 0.3.1 빈 화면 재현: `--chat-probe-cycle <초>` 는 대화 → 홈 → 대화를 그 간격으로 되풀이한다(손가락 없이 '다른 탭에 있다가 돌아오기').
         if let seconds = value(after: "--chat-probe-cycle").flatMap(Double.init), seconds > 0 {
             Task { @MainActor [weak router] in
@@ -109,6 +137,9 @@ struct IAMCEOApp: App {
         .onChange(of: scenePhase, initial: true) { _, phase in
             lifecycle.active = ApplicationLifecycle.syncs(in: phase)
             lifecycle.apply(to: store)
+            #if os(iOS)
+            if phase != .inactive { store.glance?.phaseChanged(active: phase == .active) }
+            #endif
         }
         #if os(macOS)
         .defaultSize(width: 1440, height: 920)
@@ -225,6 +256,14 @@ private struct MainWindow: View {
     @State private var windowRouter = LaunchOptions.makeRouter()
     private var router: Router { sharedRouter ?? windowRouter }
     var body: some View {
+        #if DEBUG && os(iOS)
+        // 화면 견본(0.3.4): 위젯의 모든 크기.
+        if WidgetGallery.isShown { WidgetGallery() } else { shell }
+        #else
+        shell
+        #endif
+    }
+    private var shell: some View {
         AppShell()
             .environment(store)
             .environment(router)

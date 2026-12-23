@@ -122,7 +122,7 @@ struct LinkChipStyle: ButtonStyle {
             configuration.label
                 .frame(height: isMac ? 30 : 34)
                 .background(fill, in: CECapsule())
-                .overlay { CECapsule().strokeBorder(highlighted ? CE.violet.opacity(0.55) : CE.line) }
+                .overlay { if !CE.borderless { CECapsule().strokeBorder(highlighted ? CE.violet.opacity(0.55) : CE.line) } }
                 .padding(.vertical, isMac ? 0 : 5)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }

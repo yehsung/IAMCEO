@@ -17,6 +17,68 @@ struct OfficeInk: Hashable, Sendable {
     var isOpaque: Bool { alpha == 255 }
 }
 
+/// The furniture colours of the theme on screen. `night` is the art set as drawn (every theme but 깔끔). 깔끔 draws the
+/// same pieces in neutral greys, with no light, glow or shadow: colour is left to the residents and their states.
+enum OfficeSkin: String, Sendable, CaseIterable {
+    case night, paper, graphite
+
+    static var current: OfficeSkin { CE.borderless ? (CE.style.dark ? .graphite : .paper) : .night }
+
+    /// Glows and floor shadows belong to the night office only.
+    var lit: Bool { self == .night }
+
+    /// An art-set colour in this skin (status colours, and anything not listed, stay as drawn).
+    func hex(_ rgb: UInt32) -> UInt32 {
+        switch self {
+        case .night: rgb
+        case .paper: Self.neutral[rgb]?.paper ?? rgb
+        case .graphite: Self.neutral[rgb]?.graphite ?? rgb
+        }
+    }
+
+    func ink(_ ink: OfficeInk) -> OfficeInk { OfficeInk(hex(ink.rgb), alpha: Double(ink.alpha) / 255) }
+
+    private static let neutral: [UInt32: (paper: UInt32, graphite: UInt32)] = [
+        // Outline.
+        0x1A1433: (0x9A9AA4, 0x101013),
+        // Desks.
+        0x7466B4: (0xFFFFFF, 0x8E8E98), 0x5B4F98: (0xF9F9FB, 0x6C6C76), 0x4E4388: (0xECECF0, 0x5C5C65),
+        0x4A3F80: (0xE2E2E7, 0x55555E), 0x3B316D: (0xD8D8DE, 0x484850), 0x30285B: (0xCDCDD4, 0x3C3C43),
+        0x433A78: (0xE2E2E7, 0x4C4C54), 0x28214C: (0xBBBBC4, 0x34343A),
+        // Laptops.
+        0xB2A8E2: (0xFFFFFF, 0xD4D4DA), 0x8C82C6: (0xDCDCE2, 0xA6A6AF), 0x7067A8: (0xC4C4CC, 0x85858F),
+        0x2E2559: (0x8E8E98, 0x34343A), 0x4A3F82: (0xA6A6AF, 0x55555E),
+        // Monitors (an unlit screen is a blank grey) and keyboards.
+        0x2C2554: (0xC8C8D0, 0x4A4A52), 0x443B7A: (0xE6E6EB, 0x6C6C76), 0x1B1631: (0xB4B4BD, 0x1A1A1D),
+        0x2A2350: (0xB4B4BD, 0x34343A), 0x6A5FA6: (0xF4F4F6, 0x9A9AA4),
+        // Chairs.
+        0x504893: (0xD8D8DE, 0x5C5C65), 0x3C3573: (0xC8C8D0, 0x4A4A52), 0x2B2554: (0xB2B2BB, 0x3A3A41),
+        0x5E56A2: (0xE8E8ED, 0x6C6C76), 0x241D46: (0x8E8E98, 0x34343A), 0x6A5EB0: (0xDEDEE4, 0x6C6C76),
+        // Battery (its red stays).
+        0xE6DEFF: (0x6B6B75, 0xDCDCE4), 0x2A2148: (0xFFFFFF, 0x28282C),
+        // Lit screens: a dark neutral ground with blue code (work), the state colours unchanged.
+        0x2A1F66: (0x2A2A30, 0x17171A), 0xC9BCFF: (0x8DB8FF, 0x8DB8FF), 0xB4F0FF: (0xF5F5F7, 0xF5F5F7),
+        0x9DEBD2: (0xB9B9C2, 0xB9B9C2), 0x5A4AA8: (0x6C6C76, 0x6C6C76), 0xF1E9FF: (0xF5F5F7, 0xF5F5F7),
+        0x7A5BFF: (0x8DB8FF, 0x8DB8FF), 0x8F88B2: (0x8E8E98, 0x8E8E98),
+        // Bubbles, z's, the working twinkle.
+        0xF7F4FF: (0xFFFFFF, 0xF5F5F7), 0xD9D2F2: (0xE2E2E7, 0xC8C8D0), 0xD3C9FF: (0x74747E, 0xB9B9C2),
+        0xA8ECFF: (0x3E7FDB, 0x8DB8FF),
+    ]
+
+    /// The 2px state light on a laptop lid or a monitor back.
+    func led(_ screen: OfficeScreen) -> UInt32 {
+        guard self == .paper else { return screen == .working && self == .graphite ? 0x8DB8FF : hex(OfficePalette.led(screen)) }
+        // On a light lid the light needs a deeper colour to be seen.
+        return switch screen {
+        case .off: 0xA6A6AF
+        case .working: 0x0B57C2
+        case .waiting: 0xC46A12
+        case .blocked: 0xD2492A
+        case .error: 0xD23C4E
+        }
+    }
+}
+
 /// Colours the scene uses outside the art pieces: state lights, glows, screens, bubbles and shadows.
 enum OfficePalette {
     static let line = OfficeInk(0x1A1433)
@@ -73,12 +135,14 @@ struct PixelCanvas {
     let originY: Int
     let width: Int
     let height: Int
+    private let skin: OfficeSkin
     private var cells: [UInt16]
     private var inks: [OfficeInk] = []
     private var lookup: [OfficeInk: UInt16] = [:]
     private var overlays: [(OfficeInk, CGRect)] = []
 
-    init(x: Int, y: Int, width: Int, height: Int) {
+    init(x: Int, y: Int, width: Int, height: Int, skin: OfficeSkin = .night) {
+        self.skin = skin
         originX = x
         originY = y
         self.width = max(0, width)
@@ -118,7 +182,7 @@ struct PixelCanvas {
                 defer { dx += 1 }
                 guard char != "." else { continue }
                 let hex = char == "@" ? (light ?? piece.palette[char] ?? 0) : (piece.palette[char] ?? 0)
-                fill(x + dx, y + dy, 1, 1, OfficeInk(hex))
+                fill(x + dx, y + dy, 1, 1, OfficeInk(skin.hex(hex)))
             }
         }
     }
@@ -160,7 +224,7 @@ struct OfficePieceArt: Sendable {
     let height: Int
     let layers: [Layer]
 
-    init(_ piece: OfficeArt.Piece) {
+    init(_ piece: OfficeArt.Piece, skin: OfficeSkin = .night) {
         width = piece.width
         height = piece.height
         var paths: [Character: Path] = [:]
@@ -178,7 +242,7 @@ struct OfficePieceArt: Sendable {
                 x = end
             }
         }
-        layers = order.map { Layer(char: $0, color: Color(hex: piece.palette[$0] ?? 0), path: paths[$0] ?? Path()) }
+        layers = order.map { Layer(char: $0, color: Color(hex: skin.hex(piece.palette[$0] ?? 0)), path: paths[$0] ?? Path()) }
     }
 
     /// Draws with the top-left at (x, y); `light` colours the '@' state light; `clipBottom` cuts everything at and
@@ -196,22 +260,39 @@ struct OfficePieceArt: Sendable {
     }
 }
 
-/// The pieces the moving layer draws, prebuilt once.
-enum OfficePieces {
-    static let chairFront = OfficePieceArt(OfficeArt.chairFront)
-    static let chairLead = OfficePieceArt(OfficeArt.chairLead)
-    static let chairBack = OfficePieceArt(OfficeArt.chairBack)
-    static let chairFrontLip = OfficePieceArt(OfficeArt.chairFrontLip)
-    static let lid = OfficePieceArt(OfficeArt.lid)
-    static let lidClosed = OfficePieceArt(OfficeArt.lidClosed)
-    static let monitorBack = OfficePieceArt(OfficeArt.monitorBack)
-    static let battery = OfficePieceArt(OfficeArt.battery)
-    static let sweat = OfficePieceArt(OfficeArt.sweat)
-    static let sparkle0 = OfficePieceArt(OfficeArt.sparkle0)
-    static let sparkle1 = OfficePieceArt(OfficeArt.sparkle1)
-    static let screenWaiting = OfficePieceArt(OfficeArt.screenWaiting)
-    static let screenBlocked = OfficePieceArt(OfficeArt.screenBlocked)
-    static let screenError = OfficePieceArt(OfficeArt.screenError)
+/// The pieces the moving layer draws, prebuilt once per skin.
+struct OfficePieces: Sendable {
+    let chairFront, chairLead, chairBack, chairFrontLip, lid, lidClosed, monitorBack: OfficePieceArt
+    let battery, sweat, sparkle0, sparkle1, screenWaiting, screenBlocked, screenError: OfficePieceArt
+
+    private init(_ skin: OfficeSkin) {
+        chairFront = OfficePieceArt(OfficeArt.chairFront, skin: skin)
+        chairLead = OfficePieceArt(OfficeArt.chairLead, skin: skin)
+        chairBack = OfficePieceArt(OfficeArt.chairBack, skin: skin)
+        chairFrontLip = OfficePieceArt(OfficeArt.chairFrontLip, skin: skin)
+        lid = OfficePieceArt(OfficeArt.lid, skin: skin)
+        lidClosed = OfficePieceArt(OfficeArt.lidClosed, skin: skin)
+        monitorBack = OfficePieceArt(OfficeArt.monitorBack, skin: skin)
+        battery = OfficePieceArt(OfficeArt.battery, skin: skin)
+        sweat = OfficePieceArt(OfficeArt.sweat, skin: skin)
+        sparkle0 = OfficePieceArt(OfficeArt.sparkle0, skin: skin)
+        sparkle1 = OfficePieceArt(OfficeArt.sparkle1, skin: skin)
+        screenWaiting = OfficePieceArt(OfficeArt.screenWaiting, skin: skin)
+        screenBlocked = OfficePieceArt(OfficeArt.screenBlocked, skin: skin)
+        screenError = OfficePieceArt(OfficeArt.screenError, skin: skin)
+    }
+
+    private static let night = OfficePieces(.night)
+    private static let paper = OfficePieces(.paper)
+    private static let graphite = OfficePieces(.graphite)
+
+    static func of(_ skin: OfficeSkin) -> OfficePieces {
+        switch skin {
+        case .night: night
+        case .paper: paper
+        case .graphite: graphite
+        }
+    }
 }
 
 // MARK: - Pixel glyphs

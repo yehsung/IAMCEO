@@ -9,9 +9,40 @@ import UIKit
 /// - esc · tab · ctrl (a sticky modifier for the next key, lit violet while on) · ⌃C, then the arrows (they repeat
 ///   while held), then / - | ~ — on a horizontally scrolling row.
 /// - Pinned at the right end, behind a hairline: lower the keyboard.
-/// - Every chip is 34pt tall, at least 40pt wide, 9pt corners, a white .09 fill with a white .10 edge. It lights up
-///   while pressed, and gives a light haptic tick.
+/// - Every chip is 34pt tall (a full-height 50pt touch target), at least 40pt wide, 9pt corners, a white .09 fill with a
+///   white .10 edge. It lights up while pressed, and gives a light haptic tick.
+/// - 깔끔: the theme's own background, plain chips without an edge, and the lit ctrl in the main button's colours.
 final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
+    /// 키 줄의 색. 만들 때 한 번 읽어 줄 전체가 같은 색으로 남는다.
+    private struct Look {
+        var bar = UIColor(red: 18 / 255, green: 14 / 255, blue: 38 / 255, alpha: 0.97)
+        var hairline = UIColor.white.withAlphaComponent(0.08)
+        var divider = UIColor.white.withAlphaComponent(0.1)
+        var key = UIColor.white.withAlphaComponent(0.09)
+        var keyPressed = UIColor.white.withAlphaComponent(0.2)
+        var keyEdge = UIColor.white.withAlphaComponent(0.1)
+        var ink = UIColor(red: 245 / 255, green: 242 / 255, blue: 255 / 255, alpha: 1)
+        var lit = UIColor(red: 122 / 255, green: 91 / 255, blue: 255 / 255, alpha: 0.85)
+        var litPressed = UIColor(red: 122 / 255, green: 91 / 255, blue: 255 / 255, alpha: 0.7)
+        var litEdge = UIColor.white.withAlphaComponent(0.25)
+        var litInk = UIColor.white
+
+        static var current: Look {
+            guard CE.borderless else { return Look() }
+            return Look(bar: UIColor(CE.bg), hairline: .clear, divider: UIColor(CE.line), key: UIColor(CE.chipBg),
+                        keyPressed: UIColor(CE.wash.opacity(0.18)), keyEdge: .clear, ink: UIColor(CE.ink),
+                        lit: UIColor(CE.accentFill), litPressed: UIColor(CE.accentFill.opacity(0.8)), litEdge: .clear, litInk: UIColor(CE.onAccent))
+        }
+    }
+
+    /// 보이는 키(34)보다 위아래로 넓은 누를 자리: 줄 높이 전체.
+    private final class KeyButton: UIButton {
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            bounds.insetBy(dx: -3, dy: -(TerminalKeyBar.height - bounds.height) / 2).contains(point)
+        }
+    }
+
+    private let look = Look.current
     private weak var terminal: SwiftTerm.TerminalView?
     private let scroll = UIScrollView()
     private let row = UIStackView()
@@ -42,9 +73,9 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
     // MARK: Layout
 
     private func build() {
-        backgroundColor = UIColor(red: 18 / 255, green: 14 / 255, blue: 38 / 255, alpha: 0.97)
+        backgroundColor = look.bar
         let hairline = UIView()
-        hairline.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        hairline.backgroundColor = look.hairline
         hairline.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hairline)
 
@@ -77,7 +108,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
 
         // Pinned right: lower the keyboard, set off by a hairline.
         let divider = UIView()
-        divider.backgroundColor = UIColor.white.withAlphaComponent(0.1)
+        divider.backgroundColor = look.divider
         divider.translatesAutoresizingMaskIntoConstraints = false
         addSubview(divider)
         let lower = chip(symbol: "keyboard.chevron.compact.down", accessibility: String(localized: "키보드 내리기")) { [weak self] in
@@ -106,7 +137,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
             row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 8),
             row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -6),
             row.centerYAnchor.constraint(equalTo: scroll.frameLayoutGuide.centerYAnchor),
-            row.heightAnchor.constraint(equalToConstant: 34),
+            row.heightAnchor.constraint(equalToConstant: Self.height),
         ])
     }
 
@@ -134,15 +165,14 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
         config.background.strokeWidth = 1
         config.cornerStyle = .fixed
         button.configuration = config
+        let look = self.look
         button.configurationUpdateHandler = { button in
             var config = button.configuration ?? .plain()
             let on = button.isSelected
             let pressed = button.isHighlighted
-            config.background.backgroundColor = on
-                ? UIColor(red: 122 / 255, green: 91 / 255, blue: 255 / 255, alpha: pressed ? 0.7 : 0.85)
-                : UIColor.white.withAlphaComponent(pressed ? 0.2 : 0.09)
-            config.background.strokeColor = on ? UIColor.white.withAlphaComponent(0.25) : UIColor.white.withAlphaComponent(0.1)
-            config.baseForegroundColor = on ? .white : UIColor(red: 245 / 255, green: 242 / 255, blue: 255 / 255, alpha: 1)
+            config.background.backgroundColor = on ? (pressed ? look.litPressed : look.lit) : (pressed ? look.keyPressed : look.key)
+            config.background.strokeColor = on ? look.litEdge : look.keyEdge
+            config.baseForegroundColor = on ? look.litInk : look.ink
             button.configuration = config
         }
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -151,7 +181,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
     }
 
     private func chip(_ title: String, accessibility: String? = nil, action: @escaping () -> Void) -> UIButton {
-        let button = UIButton(type: .custom)
+        let button = KeyButton(type: .custom)
         style(button, title: title, symbol: nil, mono: title.count == 1)
         button.accessibilityLabel = accessibility ?? title
         button.addAction(UIAction { [weak self] _ in self?.tick(); action() }, for: .touchUpInside)
@@ -159,7 +189,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
     }
 
     private func chip(symbol: String, accessibility: String, action: @escaping () -> Void) -> UIButton {
-        let button = UIButton(type: .custom)
+        let button = KeyButton(type: .custom)
         style(button, title: nil, symbol: symbol, mono: false)
         button.accessibilityLabel = accessibility
         button.addAction(UIAction { [weak self] _ in self?.tick(); action() }, for: .touchUpInside)
@@ -168,7 +198,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
 
     /// Arrows fire on touch down and repeat while held (0.4s, then every 0.08s), like a hardware key.
     private func arrow(_ symbol: String, _ name: String, action: @escaping () -> Void) -> UIButton {
-        let button = UIButton(type: .custom)
+        let button = KeyButton(type: .custom)
         style(button, title: nil, symbol: symbol, mono: false)
         button.accessibilityLabel = String(localized: "\(name) 화살표")
         button.addAction(UIAction { [weak self] _ in
@@ -187,7 +217,7 @@ final class TerminalKeyBar: UIInputView, UIInputViewAudioFeedback {
 
     /// ctrl: on until the next key is typed (SwiftTerm resets the terminal's modifier then and posts a notification).
     private func controlToggle() -> UIButton {
-        let button = UIButton(type: .custom)
+        let button = KeyButton(type: .custom)
         style(button, title: "ctrl", symbol: nil, mono: false)
         button.accessibilityLabel = String(localized: "컨트롤 키")
         button.addAction(UIAction { [weak self, weak button] _ in

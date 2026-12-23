@@ -124,7 +124,11 @@ private struct Catalog: Decodable {
     }
 }
 
-private let appSources = nativeRoot.appendingPathComponent("Sources/IAMCEO")
+/// 0.3.4: 위젯(함께 쓰는 폴더와 확장)의 문구도 같은 표를 쓴다.
+private let appSources = ["IAMCEO", "IAMCEOGlance", "IAMCEOWidgets"].map { nativeRoot.appendingPathComponent("Sources/\($0)") }
+private extension SourceLiterals {
+    static func swiftFiles(under folders: [URL]) -> [URL] { folders.flatMap { swiftFiles(under: $0) } }
+}
 
 final class KoreanTextFreezeTests: XCTestCase {
     /// 바꾸기 전 소스의 한국어 글자가 모두 지금 소스에 있다. 문구 표로 옮기면서 한국어 글자는 열쇠로 그대로 남기 때문에,
@@ -160,9 +164,9 @@ final class KoreanTextFreezeTests: XCTestCase {
     /// 생기도록, 그 항목에 원문과 같은 한국어 값을 둔다(4차 확인: 한국어 기기에서 '5 decisions'·영어 권한 창이 나왔다).
     func testOtherLanguagesFallBackToEnglishWhileKoreanStaysAvailable() throws {
         let project = try String(contentsOf: nativeRoot.appendingPathComponent("project.yml"), encoding: .utf8)
-        XCTAssertEqual(project.components(separatedBy: "CFBundleDevelopmentRegion: en").count - 1, 2, "Mac·iPhone 앱 둘 다")
+        XCTAssertEqual(project.components(separatedBy: "CFBundleDevelopmentRegion: en").count - 1, 3, "Mac·iPhone 앱과 위젯 확장")
         XCTAssertFalse(project.contains("CFBundleDevelopmentRegion: ko"))
-        XCTAssertEqual(project.components(separatedBy: "CFBundleLocalizations: [ko, en]").count - 1, 2)
+        XCTAssertEqual(project.components(separatedBy: "CFBundleLocalizations: [ko, en]").count - 1, 3)
         XCTAssertTrue(project.contains("developmentLanguage: ko"), "문구 표의 원문 언어는 한국어 그대로")
         var korean: [String: String] = [:]
         for plist in ["Configuration/macOS-Info.plist", "Configuration/iOS-Info.plist"] {
@@ -374,7 +378,7 @@ final class LocalizationCatalogTests: XCTestCase {
         }
         let shapes = Set(catalog.strings.keys.map(shape))
         let skipFiles: Set<String> = ["DemoFixtures.swift", "SampleWorkspaceData.swift", "SampleServer.swift", "ServerErrorText.swift",
-                                      "SampleSecretaryWorkspace.swift"]
+                                      "SampleSecretaryWorkspace.swift", "GlanceSample.swift"]
         var missing: [String] = []
         for file in SourceLiterals.swiftFiles(under: appSources) where !skipFiles.contains(file.lastPathComponent) {
             let (scalars, literals) = SourceLiterals.scan(try String(contentsOf: file, encoding: .utf8))

@@ -95,6 +95,7 @@ struct ProjectManageView: View {
     /// 0.3.0 비서 모드. 불러온 값(base)과 고친 값. 옛 서버·본사·샘플이면 둘 다 nil 이다(줄이 없다).
     @State private var secretaryBase: SecretaryModeSetting?
     @State private var secretary: SecretaryModeSetting?
+    @State private var pickingCharacter = false
     /// 0.3.0 팀장별 작업본. 불러온 값(base)과 고친 값. 서버가 모르면(capabilities.worktrees 없음)·본사·샘플이면 둘 다 nil 이다(줄이 없다).
     @State private var worktreeBase: WorktreeChoice?
     @State private var worktree: WorktreeChoice?
@@ -315,6 +316,16 @@ struct ProjectManageView: View {
                     }
                 }
                 .settingsSwitch()
+                if store.serverSecretaryCharacters, let summary = store.projects.first(where: { $0.id == selection.projectID }),
+                   let character = store.secretaryCharacter(of: summary) {
+                    HStack(spacing: 12) {
+                        SecretaryAvatar(character: character, size: 44)
+                        Text(character.title).font(SetupFont.value).foregroundStyle(CE.ink)
+                        Spacer(minLength: 0)
+                        Button("아잉이 고르기…") { pickingCharacter = true }.ceSecondaryButton().controlSize(.small)
+                    }
+                    .sheet(isPresented: $pickingCharacter) { SecretaryCharacterSheet(projectID: selection.projectID) }
+                }
                 if secretary?.enabled == true {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("비서가 쓸 AI").font(SetupFont.label).foregroundStyle(CE.ink2)
@@ -606,6 +617,10 @@ private struct ProjectManagementSheets: ViewModifier {
         .sheet(item: Binding(get: { enabled ? router.projectRules : nil }, set: {
             if enabled { router.projectRules = $0 }
         })) { ProjectRulesView(projectID: $0.projectID).id($0.id) }
+        // 0.3.4: 아잉이 고르기.
+        .sheet(item: Binding(get: { enabled ? router.secretaryCharacter : nil }, set: {
+            if enabled { router.secretaryCharacter = $0 }
+        })) { SecretaryCharacterSheet(projectID: $0.projectID).id($0.id) }
         // 0.3.1(A8): 요청판 시트(iPhone·좁은 Mac 창).
         .sheet(isPresented: Binding(get: { enabled && router.requestBoardSheet }, set: {
             if enabled { router.requestBoardSheet = $0; if !$0 { router.requestBoardFocusID = nil } }

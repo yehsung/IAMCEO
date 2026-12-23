@@ -13,6 +13,9 @@ import SwiftUI
 // is centred instead of spread thin. There is no rest area: everyone stays at its own desk, resting or asleep there
 // too, so desks depend only on who has one (`OfficeSeating`) and the width, never on anyone's state.
 //
+// 0.3.4: the 비서 (secretary mode) is not one of the team. It sits at the top beside the lead, on the lead's left, at a small
+// desk whose front lines up with the lead's; it never takes a place in a band.
+//
 // Nothing else is drawn: no wall, no decoration. The walk lattice (every 4px) is logical only.
 
 enum OfficeSeatRow: Sendable { case lead, top, bottom }
@@ -214,6 +217,8 @@ struct OfficeLayoutInput {
     var decor: OfficeDecor
     /// A forced pixel size (DEBUG review hook).
     var forcedPixel: CGFloat?
+    /// The furniture colours of the theme on screen.
+    var skin: OfficeSkin = .current
 }
 
 extension OfficeMap {
@@ -234,6 +239,8 @@ extension OfficeMap {
     static let plateHeightPoints: CGFloat = 21
     /// Floor between two bands (the bottom row's nameplates and the next top row's).
     static let bandAisle: CGFloat = 12
+    /// Floor between the secretary's desk and the lead's: walkers pass through it to either seat.
+    static let secretaryGap: CGFloat = 16
     /// How far a desk that recedes is faded.
     static let awayOpacity = 0.55
 
@@ -334,18 +341,21 @@ extension OfficeMap {
     }
 
     static func build(_ input: OfficeLayoutInput) -> OfficeMap {
-        // 0.3.0: 비서는 총괄 책상에 앉지 않는다(총괄 옆 첫 자리, OfficeView.shown 이 총괄 바로 뒤에 둔다).
+        // 0.3.4: 비서는 팀장이 아니다. 총괄 책상에도 팀장 줄에도 앉지 않고, 맨 윗줄 총괄 옆의 제 책상에 앉는다.
         let leadMember = input.members.first { $0.kind != "worker" && $0.kind != "secretary" }
-        var seats = input.members.filter { $0.id != leadMember?.id }.map { Entry(id: $0.id, memberID: $0.id) }
+        let secretary = input.members.first { $0.kind == "secretary" }
+        var seats = input.members.filter { $0.id != leadMember?.id && $0.id != secretary?.id }.map { Entry(id: $0.id, memberID: $0.id) }
         if input.placeholder { seats.append(Entry(id: "office-placeholder", memberID: nil)) }
-        return build(input, lead: leadMember, seats: seats)
+        return build(input, lead: leadMember, secretary: secretary, seats: seats)
     }
 
-    private static func build(_ input: OfficeLayoutInput, lead leadMember: Member?, seats: [Entry]) -> OfficeMap {
+    private static func build(_ input: OfficeLayoutInput, lead leadMember: Member?, secretary: Member?, seats: [Entry]) -> OfficeMap {
         var map = OfficeMap()
         let n = seats.count
-        let c = (n + 1) / 2
-        let grid = grid(input, columnsNeeded: c, lead: leadMember != nil)
+        // iPhone 의 작은 팀(셋까지)은 마주 보지 않고 한 줄로 앉는다: 책상 둘이 등을 맞댄 자리 하나와 빈 자리 하나가 남으면 겹쳐 보였다.
+        let paired = input.wide || n > 3
+        let c = paired ? (n + 1) / 2 : n
+        let grid = grid(input, columnsNeeded: c, lead: leadMember != nil || secretary != nil)
         let p = grid.pixel
         let ph = CGFloat(Int((plateHeightPoints / p).rounded(.up)))
         map.pixel = p
@@ -365,9 +375,12 @@ extension OfficeMap {
 
         // The lead.
         var rowTop: CGFloat = 6
+        let headY: CGFloat = 32
+        /// The lead stays centred over the team; only a map too narrow for the secretary's desk beside it moves it right.
+        let leadX = secretary == nil ? centerX - 23 : max(centerX - 23, 4 + deskWidth + secretaryGap)
         if let lead = leadMember {
-            let ly: CGFloat = 32
-            let lx = centerX - 23
+            let ly = headY
+            let lx = leadX
             let cx = lx + 23
             let isAway = away(lead.id)
             map.desks.append(OfficeDesk(
@@ -376,7 +389,7 @@ extension OfficeMap {
                 cell: CGRect(x: lx - 2, y: ly - 29, width: 51, height: 45),
                 plate: OfficePlateSlot(center: cx, minX: 2, maxX: bandArea - 2, y: ly + 16, above: false),
                 screen: nil, away: isAway))
-            var canvas = PixelCanvas(x: Int(lx), y: Int(ly) - 28, width: 47, height: 42)
+            var canvas = PixelCanvas(x: Int(lx), y: Int(ly) - 28, width: 47, height: 42, skin: input.skin)
             if isAway { canvas.stamp(OfficeArt.chairLead, x: Int(cx) - 12, y: Int(ly) - 28) }
             canvas.stamp(OfficeArt.deskLead, x: Int(lx), y: Int(ly))
             if isAway {
@@ -390,9 +403,34 @@ extension OfficeMap {
             rowTop = ly + 16 + ph + 8
         }
 
+        // The secretary: a top-row style desk (13px, so 1px lower: both fronts end on one line) left of the lead. Its plate
+        // shares the lead's line and bounds, so the two names slide apart instead of overlapping. Alone, it takes the centre.
+        if let secretary {
+            let sy = headY + 1
+            let dx = leadMember == nil ? centerX - 14 : leadX - secretaryGap - deskWidth
+            let sx = dx + 14
+            let isAway = away(secretary.id)
+            map.desks.append(OfficeDesk(
+                id: secretary.id, memberID: secretary.id, row: .top, origin: CGPoint(x: dx, y: sy),
+                seat: CGPoint(x: sx, y: sy), arrive: CGPoint(x: sx, y: sy + 1),
+                approach: CGPoint(x: dx + deskWidth + 6, y: sy - 2),
+                cell: CGRect(x: dx - 2, y: sy - 21, width: 32, height: 36),
+                plate: OfficePlateSlot(center: sx, minX: 2, maxX: bandArea - 2, y: headY + 16, above: false),
+                screen: nil, away: isAway))
+            var canvas = PixelCanvas(x: Int(dx), y: Int(sy) - 13, width: 28, height: 26, skin: input.skin)
+            if isAway { canvas.stamp(OfficeArt.chairFront, x: Int(dx) + 6, y: Int(sy) - 13) }
+            canvas.stamp(OfficeArt.desk, x: Int(dx), y: Int(sy))
+            if isAway { canvas.stamp(OfficeArt.lid, x: Int(dx) + 9, y: Int(sy) - 2) }
+            items.append(OfficeFurniture(bounds: CGRect(x: dx, y: sy - 13, width: 28, height: 26), sortY: sy + 13,
+                                         art: canvas.art(opacity: isAway ? awayOpacity : 1)))
+            shadows.append(CGRect(x: dx + 1, y: sy + 12, width: 26, height: 2))
+            blockers.append(CGRect(x: dx, y: sy - 19, width: 28, height: 32))
+            rowTop = headY + 16 + ph + 8
+        }
+
         // The bands: a column at a time (the top seat, then the bottom seat facing it), `grid.columns` columns a band.
         // A band with fewer columns is centred on the same grid.
-        var bottom = leadMember == nil ? rowTop : rowTop - 8
+        var bottom = leadMember == nil && secretary == nil ? rowTop : rowTop - 8
         if c > 0 {
             let perBand = max(1, grid.columns)
             let bands = (c + perBand - 1) / perBand
@@ -402,7 +440,7 @@ extension OfficeMap {
                 let offset = (CGFloat(perBand - k) * cell / 2).rounded(.down)
                 let ty = rowTop + ph + 22
                 let by = ty + rowGap
-                let facing = (0..<k).contains { 2 * (column + $0) + 1 < n }
+                let facing = paired && (0..<k).contains { 2 * (column + $0) + 1 < n }
                 let rowBottom = facing ? by + 30 + ph : ty + 14
                 for j in 0..<k {
                     let cellX = bandX + offset + CGFloat(j) * cell
@@ -410,7 +448,7 @@ extension OfficeMap {
                     let sx = dx + 14
                     let minX = cellX + 1, maxX = cellX + cell - 1
                     for isTop in [true, false] {
-                        let s = 2 * (column + j) + (isTop ? 0 : 1)
+                        let s = paired ? 2 * (column + j) + (isTop ? 0 : 1) : (isTop ? column + j : n)
                         guard s < n else { continue }
                         let entry = seats[s]
                         let isAway = away(entry.id)
@@ -423,7 +461,7 @@ extension OfficeMap {
                                 cell: CGRect(x: dx - 2, y: ty - 21, width: 32, height: 32),
                                 plate: OfficePlateSlot(center: sx, minX: minX, maxX: maxX, y: ty - 23, above: true),
                                 screen: nil, away: isAway))
-                            var canvas = PixelCanvas(x: Int(dx), y: Int(ty) - 13, width: 28, height: 26)
+                            var canvas = PixelCanvas(x: Int(dx), y: Int(ty) - 13, width: 28, height: 26, skin: input.skin)
                             if isAway { canvas.stamp(OfficeArt.chairFront, x: Int(dx) + 6, y: Int(ty) - 13) }
                             canvas.stamp(OfficeArt.desk, x: Int(dx), y: Int(ty))
                             if isAway { canvas.stamp(OfficeArt.lid, x: Int(dx) + 9, y: Int(ty) - 2) }
@@ -438,7 +476,7 @@ extension OfficeMap {
                                 cell: CGRect(x: dx - 2, y: by - 6, width: 32, height: 36),
                                 plate: OfficePlateSlot(center: sx, minX: minX, maxX: maxX, y: by + 30, above: false),
                                 screen: CGRect(x: dx + 7, y: by - 6, width: 14, height: 5), away: isAway))
-                            var canvas = PixelCanvas(x: Int(dx), y: Int(by) - 8, width: 28, height: 21)
+                            var canvas = PixelCanvas(x: Int(dx), y: Int(by) - 8, width: 28, height: 21, skin: input.skin)
                             canvas.stamp(OfficeArt.desk, x: Int(dx), y: Int(by))
                             canvas.stamp(OfficeArt.monitor, x: Int(dx) + 5, y: Int(by) - 8)
                             canvas.stamp(OfficeArt.keyboard, x: Int(dx) + 8, y: Int(by) + 3)
@@ -446,7 +484,7 @@ extension OfficeMap {
                                                          art: canvas.art(opacity: isAway ? awayOpacity : 1), desk: index))
                             if isAway {
                                 // Pushed in under the desk front, as the top row tucks its empty chair behind its desk.
-                                var chair = PixelCanvas(x: Int(dx) + 7, y: Int(by) + 11, width: 14, height: 11)
+                                var chair = PixelCanvas(x: Int(dx) + 7, y: Int(by) + 11, width: 14, height: 11, skin: input.skin)
                                 chair.stamp(OfficeArt.chairBack, x: Int(dx) + 7, y: Int(by) + 11)
                                 items.append(OfficeFurniture(bounds: CGRect(x: dx + 7, y: by + 11, width: 14, height: 11),
                                                              sortY: by + 21, art: chair.art(opacity: awayOpacity)))
@@ -476,6 +514,7 @@ extension OfficeMap {
         }
         map.shadows = shade.art()
         map.shadows.opacity = 0.28
+        if !input.skin.lit { map.shadows = PixelArt() }
 
         // Walk lattice.
         var lattice = OfficeWalkGrid()

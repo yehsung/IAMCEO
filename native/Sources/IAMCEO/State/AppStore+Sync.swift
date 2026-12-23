@@ -178,6 +178,9 @@ extension AppStore {
             // 0.3.1: 비서 대화 칸의 새 칸을 싣는 서버. 옛 서버면 비서 칸 머리의 상태 줄이 없다.
             let secretaryChat = capabilities.capabilities?.secretaryChat == true
             if serverSecretaryChat != secretaryChat { serverSecretaryChat = secretaryChat }
+            // 0.3.4: 프로젝트마다 비서의 모습 고르기. 옛 서버면 고르는 줄이 없다.
+            let characters = capabilities.capabilities?.secretaryCharacters == true
+            if serverSecretaryCharacters != characters { serverSecretaryCharacters = characters }
             // 0.3.1: 결정 기록 쓰기·지난 기록(R3), 비서가 답한 결재 다시 답하기(R4)를 받는 서버. 옛 서버면 그 단추가 없다.
             let decisionRecord = capabilities.capabilities?.decisionRecord == true
             if serverDecisionRecord != decisionRecord { serverDecisionRecord = decisionRecord }
@@ -187,6 +190,10 @@ extension AppStore {
             let hostStatus = capabilities.capabilities?.hostStatus == true
             if serverHostStatus != hostStatus { serverHostStatus = hostStatus }
             if !hostStatus, rememberedHostStatus() != nil { forgetHostStatus() }
+            // 0.3.4: 위젯의 값과 실시간 표시.
+            serverGlance = capabilities.capabilities?.glance == true
+            serverGlancePush = capabilities.capabilities?.glancePush == true
+            syncGlance()
             await api.setWindowedState(capabilities.capabilities?.windowedState == true)
         } catch {
             guard epoch == generation, phase == foregroundGeneration else { return }

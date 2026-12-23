@@ -180,6 +180,8 @@ final class SampleServer: @unchecked Sendable {
         case ("GET", "projects", 4) where s[3] == "state":
             guard let project = projects[s[2]] else { return missing("project_not_found") }
             return Self.json(state(of: project, lite: lite))
+        case ("PUT", "projects", 5) where s[3] == "secretary" && s[4] == "character":
+            return pickCharacter(projectID: s[2], input: input)
         case ("GET", "projects", 5) where s[3] == "messages" && s[4] == "page":
             return messagePage(projectID: s[2], query: query)
         case ("GET", "projects", 4) where s[3] == "messages":
@@ -519,7 +521,9 @@ final class SampleServer: @unchecked Sendable {
         ownerRequests[pid] = seed.requests
         secretaryRules[pid] = seed.rules
         secretaryPastRules[pid] = seed.pastRules
-        bootstrap["projects"] = summaries.filter { $0["id"] as? String != pid } + [seed.summary]
+        let others = summaries.filter { $0["id"] as? String != pid }
+        // 화면 견본: `--secretary-first` 는 비서 프로젝트를 맨 앞에 두어 앱이 그 프로젝트로 열리게 한다.
+        bootstrap["projects"] = LaunchOptions.arguments.contains("--secretary-first") ? [seed.summary] + others : others + [seed.summary]
         if var value = capabilities as? Object {
             var flags = value["capabilities"] as? Object ?? [:]
             flags["secretaryChat"] = true
@@ -558,6 +562,21 @@ final class SampleServer: @unchecked Sendable {
             }
             changed()
         }
+    }
+
+    /// 0.3.4: 샘플에서도 아잉이를 바꿔 볼 수 있다(이 기기에만 남는다).
+    private func pickCharacter(projectID: String, input: Object) -> Reply {
+        guard var project = projects[projectID], var record = project.state["project"] as? Object, var secretary = record["secretary"] as? Object,
+              let character = input["character"] as? String else { return missing("project_not_found") }
+        secretary["character"] = character; record["secretary"] = secretary; project.state["project"] = record
+        projects[projectID] = project
+        bootstrap["projects"] = (bootstrap["projects"] as? [Object] ?? []).map { summary in
+            guard summary["id"] as? String == projectID else { return summary }
+            var next = summary; next["secretaryCharacter"] = character
+            return next
+        }
+        changed()
+        return Self.json(["mode": ["enabled": true, "cli": "gemini"], "project": record] as Object)
     }
 
     private static func secretaryMode(_ project: Project) -> Bool {

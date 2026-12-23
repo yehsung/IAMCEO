@@ -61,7 +61,10 @@ struct ComposerBar: View {
     #endif
     /// Recipient of the last accepted send, shown for a few seconds.
     @State private var acceptedMessage: ComposerAcceptedMessage?
+    @State private var slowSend = false
     @State private var sentTo: String?
+    /// 0.3.4: 접수 확인이 1.5초를 넘었다. 보낼 때마다 안내 줄이 번쩍이고 입력칸이 출렁이지 않게, 비서 대화에서는 그때부터 보인다.
+    @State private var slowCheck = false
     @State private var sentToken = UUID()
     @State private var dropTargeted = false
     /// Mac: the recipient list (web .cmp-menu) is open.
@@ -185,7 +188,8 @@ struct ComposerBar: View {
                             projectName: String?) -> (project: String?, text: String) {
         if missingTarget { return (nil, String(localized: "명부에 없는 대상에게는 보낼 수 없습니다")) }
         if hq { return (nil, String(localized: "본사 AI에게 — 새 프로젝트 만들기 등")) }
-        if secretaryThread { return (projectName, String(localized: "비서에게 말하기")) }
+        // 0.3.4: iPhone 은 바로 위 제목 줄에 프로젝트 이름이 늘 보인다(긴 이름이 안내 글을 밀어내지 않게 뺀다).
+        if secretaryThread { return (isMac ? projectName : nil, String(localized: "\(SecretaryCharacter.name)에게 말하기")) }
         let base = recipientName.map { String(localized: "\($0)에게 직접 지시") }
             ?? (namesLead ? String(localized: "\(leadName)에게 지시나 질문") : String(localized: "지시나 질문"))
         return (projectName, base)
@@ -270,7 +274,39 @@ struct ComposerBar: View {
         }
     }
 
-    private var panel: some View {
+    /// 0.3.4: iPhone 비서 대화의 입력줄(단순한 메신저 모양). 알약 하나 안에 왼쪽 +, 가운데 글, 오른쪽 둥근 보내기가 있다. 안내·첨부 줄은 입력칸 안 위쪽에 붙는다. 다른 칸과 Mac 은 지금 그대로다.
+    private var slim: Bool { !isMac && store.isSecretaryThread(target) }
+
+    @ViewBuilder private var surface: some View {
+        #if os(iOS)
+        if slim { slimSurface } else { panelSurface }
+        #else
+        panelSurface
+        #endif
+    }
+
+    #if os(iOS)
+    private var slimSurface: some View {
+        let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            if hasMetaRow { metaRow.padding(.horizontal, 8).padding(.top, 8) }
+            noticeLine.padding(.horizontal, 8)
+            HStack(alignment: .bottom, spacing: 0) {
+                attachmentButton
+                pasteButton
+                editor
+                sendButton
+            }
+            .padding(1)
+        }
+        .contentShape(shape)
+        .onTapGesture { if !focused { focused = true } }
+        .liquidGlass(shape)
+        .overlay { if dropTargeted { shape.strokeBorder(CE.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) } }
+    }
+    #endif
+
+    private var panelSurface: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(20), style: .continuous)
         // web .cmp__panel: meta row, error line and input row stack with no gap of their own.
         return VStack(alignment: .leading, spacing: 0) {
@@ -289,6 +325,16 @@ struct ComposerBar: View {
             }
         }
         .animation(.easeOut(duration: 0.12), value: focused)
+    }
+
+    private var panel: some View {
+        surface
+        .task(id: checkingAttempt || editedAttempt) {
+            slowCheck = false
+            guard checkingAttempt || editedAttempt else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
+            if !Task.isCancelled { slowCheck = true }
+        }
         #if os(iOS)
         // A downward swipe anywhere on the panel (also over the text field) puts the composer away: the keyboard goes
         // down. Simultaneous, so typing, selecting and tapping keep working.
@@ -526,7 +572,7 @@ struct ComposerBar: View {
            !(canSend && store.messageSendNoticeEndsWithBlock(targetMemberID: target)) {
             notice(reason, icon: "exclamationmark.circle", color: CE.attention)
         }
-        if checkingAttempt {
+        if checkingAttempt && (!slim || slowCheck) {
             notice(String(localized: "접수 확인 중 · 글과 첨부는 보관했습니다"), icon: "clock", color: CE.attention,
                    actionTitle: String(localized: "접수 확인"), action: { Task { await store.recoverWrites() } })
         } else if let error = drafts.persistenceError {
@@ -537,7 +583,7 @@ struct ComposerBar: View {
                        for failure in missingUploads { store.composerUploads.cancel(failure.id, drafts: drafts) }
                        drafts.dismissUploadFailures(for: key)
                    })
-        } else if let attempt, editedAttempt {
+        } else if let attempt, editedAttempt, !slim || (slowCheck && !sending) {
             notice(String(localized: "이전 글은 접수되지 않았습니다. 편집한 글과 첨부는 남아 있습니다."), icon: "clock", color: CE.attention,
                    actionTitle: String(localized: "편집한 글 사용"), action: {
                        guard attempt.status == .notAccepted || attempt.status == .prepared else { return }
@@ -640,89 +686,110 @@ struct ComposerBar: View {
     // MARK: Input row
 
     private var inputRow: some View {
-        let draftKey = key
-        return HStack(alignment: .bottom, spacing: 2) {
+        HStack(alignment: .bottom, spacing: 2) {
             attachmentButton
             #if os(iOS)
-            // Only while the clipboard holds an image or a file: a standing grey paste button beside the paperclip
-            // was clutter on every tab. A small round one appears when pasting would attach something.
-            if clipboardHasAttachment {
-                PasteButton(supportedContentTypes: ComposerPasteIntake.contentTypes) { providers in
-                    guard let context = uploadContext() else { return }
-                    ComposerPasteIntake.receive(providers, context: context, store: store)
-                }
-                .labelStyle(.iconOnly)
-                .buttonBorderShape(.circle)
-                .tint(CE.violet)
-                .controlSize(.small)
-                .frame(width: 44, height: 44)
-                .disabled(!canAttach)
-                .transition(.scale.combined(with: .opacity))
-                .accessibilityLabel("복사한 이미지나 파일 붙여넣기")
-            }
+            pasteButton
             #endif
-
-            #if os(macOS)
-            MacComposerTextView(text: text, focused: Binding(get: { focused }, set: { focused = $0 }),
-                                placeholder: String(localized: "\(recipientName)에게 보낼 글"), intake: attachmentIntake,
-                                canReceive: { macAttachmentPolicy.canAccept && attachmentIntake.receive != nil && store.selectedProjectID != nil },
-                                receive: { attachmentIntake.accept($0, policy: macAttachmentPolicy) },
-                                submit: { Task { await send() } },
-                                rejectionReason: { macAttachmentPolicy.reason ?? String(localized: "입력칸을 준비 중이라 첨부하지 못했습니다") },
-                                textRevision: { drafts.revision(for: draftKey) }, drafts: drafts, draftKey: draftKey,
-                                dictationRequest: dictationRequest)
-                .id([drafts.namespace, draftKey])
-                .overlay(alignment: .topLeading) {
-                    if draftText.isEmpty {
-                        ComposerPlaceholderText(project: placeholder.project, text: placeholder.text).font(.ceSystem(size: 15)).foregroundStyle(CE.ink2)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .padding(.horizontal, 6).padding(.vertical, 11)
-                .frame(maxWidth: .infinity, minHeight: 44)
-            // 0.3.1(A11): 받아쓰기(시스템). 누르면 이 입력칸에 말로 적는다. 저절로 보내지 않는다. 모든 대화 칸의 입력칸에 있다.
-            if MacDictation.available {
-                Button { dictationRequest &+= 1 } label: {
-                    Image(systemName: "mic").font(.ceSystem(size: 16)).frame(width: 44, height: 44)
-                }
-                .buttonStyle(ComposerGhostStyle())
-                .help(String(localized: "받아쓰기 · 말한 글은 입력칸에만 들어가고 저절로 보내지 않습니다"))
-                .accessibilityLabel(String(localized: "받아쓰기"))
-                .layoutProbe("composer.dictation")
-            }
-            #else
-            IOSComposerTextView(text: text, focused: Binding(get: { focused }, set: { focused = $0 }),
-                                placeholder: String(localized: "\(recipientName)에게 보낼 글"),
-                                textRevision: { drafts.revision(for: draftKey) }, drafts: drafts, draftKey: draftKey)
-                .id([drafts.namespace, draftKey])
-                .overlay(alignment: .topLeading) {
-                    if draftText.isEmpty {
-                        ComposerPlaceholderText(project: placeholder.project, text: placeholder.text).font(CEFont.body).foregroundStyle(CE.ink2).allowsHitTesting(false)
-                    }
-                }
-                .padding(.horizontal, 6).padding(.vertical, 11)
-                .frame(minHeight: 44)
-            #endif
-
-            Button { Task { await send() } } label: {
-                Group {
-                    if sending { ProgressView().controlSize(.small).tint(CE.onAccent) }
-                    // F1: 연결을 기다리는 동안은 '연결되면 보내기'(시계).
-                    else { Image(systemName: queueMode ? "clock" : "arrow.up").font(.ceSystem(size: 16, weight: .bold)) }
-                }
-            }
-            .buttonStyle(ComposerSendStyle(active: canSend || sending || canQueue))
-            .disabled(!canSend && !canQueue)
-            .help(queueMode ? (isMac ? String(localized: "연결되면 보내기 (↩)") : String(localized: "연결되면 보내기"))
-                            : (isMac ? String(localized: "보내기 (↩) · 줄바꿈 ⇧↩") : String(localized: "보내기")))
-            .accessibilityLabel(queueMode ? String(localized: "연결되면 \(recipientName)에게 보내기") : String(localized: "\(recipientName)에게 보내기"))
+            editor
+            sendButton
         }
+    }
+
+    #if os(iOS)
+    @ViewBuilder private var pasteButton: some View {
+        // Only while the clipboard holds an image or a file: a standing grey paste button beside the paperclip
+        // was clutter on every tab. A small round one appears when pasting would attach something.
+        if clipboardHasAttachment {
+            PasteButton(supportedContentTypes: ComposerPasteIntake.contentTypes) { providers in
+                guard let context = uploadContext() else { return }
+                ComposerPasteIntake.receive(providers, context: context, store: store)
+            }
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.circle)
+            .tint(CE.violet)
+            .controlSize(.small)
+            .frame(width: 44, height: 44)
+            .disabled(!canAttach)
+            .transition(.scale.combined(with: .opacity))
+            .accessibilityLabel("복사한 이미지나 파일 붙여넣기")
+        }
+    }
+    #endif
+
+    @ViewBuilder private var editor: some View {
+        let draftKey = key
+        #if os(macOS)
+        MacComposerTextView(text: text, focused: Binding(get: { focused }, set: { focused = $0 }),
+                            placeholder: String(localized: "\(recipientName)에게 보낼 글"), intake: attachmentIntake,
+                            canReceive: { macAttachmentPolicy.canAccept && attachmentIntake.receive != nil && store.selectedProjectID != nil },
+                            receive: { attachmentIntake.accept($0, policy: macAttachmentPolicy) },
+                            submit: { Task { await send() } },
+                            rejectionReason: { macAttachmentPolicy.reason ?? String(localized: "입력칸을 준비 중이라 첨부하지 못했습니다") },
+                            textRevision: { drafts.revision(for: draftKey) }, drafts: drafts, draftKey: draftKey,
+                            dictationRequest: dictationRequest)
+            .id([drafts.namespace, draftKey])
+            .overlay(alignment: .topLeading) {
+                if draftText.isEmpty {
+                    ComposerPlaceholderText(project: placeholder.project, text: placeholder.text).font(.ceSystem(size: 15)).foregroundStyle(CE.ink2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        // 0.3.1(A11): 받아쓰기(시스템). 누르면 이 입력칸에 말로 적는다. 저절로 보내지 않는다. 모든 대화 칸의 입력칸에 있다.
+        if MacDictation.available {
+            Button { dictationRequest &+= 1 } label: {
+                Image(systemName: "mic").font(.ceSystem(size: 16)).frame(width: 44, height: 44)
+            }
+            .buttonStyle(ComposerGhostStyle())
+            .help(String(localized: "받아쓰기 · 말한 글은 입력칸에만 들어가고 저절로 보내지 않습니다"))
+            .accessibilityLabel(String(localized: "받아쓰기"))
+            .layoutProbe("composer.dictation")
+        }
+        #else
+        IOSComposerTextView(text: text, focused: Binding(get: { focused }, set: { focused = $0 }),
+                            placeholder: String(localized: "\(recipientName)에게 보낼 글"),
+                            textRevision: { drafts.revision(for: draftKey) }, drafts: drafts, draftKey: draftKey)
+            .id([drafts.namespace, draftKey])
+            .overlay(alignment: .topLeading) {
+                if draftText.isEmpty {
+                    ComposerPlaceholderText(project: placeholder.project, text: placeholder.text).font(CEFont.body).foregroundStyle(CE.ink2).allowsHitTesting(false)
+                }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 11)
+            .frame(minHeight: 44)
+        #endif
+    }
+
+    private var sendButton: some View {
+        Button { Task { await send() } } label: {
+            Group {
+                // iPhone 비서 칸은 보낸 글이 바로 떠서, 오래 걸릴 때만 도는 표시를 보인다.
+                if sending && (!slim || slowSend) { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                // F1: 연결을 기다리는 동안은 '연결되면 보내기'(시계).
+                else { Image(systemName: queueMode ? "clock" : "arrow.up").font(.ceSystem(size: 16, weight: .bold)) }
+            }
+        }
+        .buttonStyle(ComposerSendStyle(active: canSend || (sending && (!slim || slowSend)) || canQueue, slim: slim))
+        .task(id: sending) {
+            slowSend = false
+            guard sending else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            if !Task.isCancelled { slowSend = true }
+        }
+        // 보낸 순간 가볍게 손에 닿는다(iPhone).
+        .sensoryFeedback(.impact(weight: .light), trigger: sentTo) { _, now in now != nil }
+        .disabled(!canSend && !canQueue)
+        .help(queueMode ? (isMac ? String(localized: "연결되면 보내기 (↩)") : String(localized: "연결되면 보내기"))
+                        : (isMac ? String(localized: "보내기 (↩) · 줄바꿈 ⇧↩") : String(localized: "보내기")))
+        .accessibilityLabel(queueMode ? String(localized: "연결되면 \(recipientName)에게 보내기") : String(localized: "\(recipientName)에게 보내기"))
     }
 
     // MARK: Actions
 
     private var attachmentIcon: some View {
-        Image(systemName: "paperclip").font(.ceSystem(size: 17)).frame(width: 44, height: 44)
+        Image(systemName: isMac ? "paperclip" : "plus").font(.ceSystem(size: isMac ? 17 : 19)).frame(width: 44, height: 44)
     }
 
     @ViewBuilder private var attachmentButton: some View {
@@ -1055,13 +1122,29 @@ struct ComposerGhostStyle: ButtonStyle {
 /// same violet circle at 40%, so it keeps its identity (web :disabled opacity .4).
 private struct ComposerSendStyle: ButtonStyle {
     let active: Bool
-    func makeBody(configuration: Configuration) -> some View { SendBody(configuration: configuration, active: active) }
+    var slim = false
+    func makeBody(configuration: Configuration) -> some View { SendBody(configuration: configuration, active: active, slim: slim) }
     private struct SendBody: View {
         let configuration: ButtonStyleConfiguration
         let active: Bool
+        let slim: Bool
         @State private var hovering = false
         var body: some View {
-            if CE.isStandard { aurora } else { themed }
+            if slim { small } else if CE.isStandard { aurora } else { themed }
+        }
+
+        /// 0.3.4: 입력칸 안의 작은 원(보이는 32, 누르는 자리 44). 보낼 글이 있으면 보라로 차오른다. 반짝임·그림자는 없다.
+        private var small: some View {
+            configuration.label
+                .foregroundStyle(active ? CE.onAccent : CE.ink3)
+                .scaleEffect(0.9)
+                .frame(width: 32, height: 32)
+                .background { Circle().fill(active ? AnyShapeStyle(CE.accentFill) : AnyShapeStyle(CE.wash.opacity(0.1))) }
+                .scaleEffect(configuration.isPressed ? 0.88 : active ? 1 : 0.92)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .animation(.spring(duration: 0.3, bounce: 0.35), value: active)
+                .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
         }
 
         /// Other themes: the accent fill and its text colour, square where the theme squares its controls.

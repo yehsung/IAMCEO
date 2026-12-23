@@ -85,7 +85,6 @@ struct ArchiveLibraryView: View {
     /// One archived project: name and folder open its read-only record (hover-lit like a list row); 꺼내기 sits in sight
     /// at the right (web .st-pj: name 14.5/620, folder in code 12.5 ink-2, a visible 꺼내기), 이름 바꾸기 in the ⋯ menu.
     private func row(_ project: Project) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
         let canManage = !(store.isDemo || store.connectionStatus != .connected || store.isRevalidating)
         return HStack(alignment: .center, spacing: 8) {
             Button {
@@ -144,9 +143,8 @@ struct ArchiveLibraryView: View {
             .help(isMac && ArchiveExport.canExport(serverIsThisMac: store.serverIsThisMac) ? "이름 바꾸기·내보내기·지우기" : "이름 바꾸기·지우기")
             .accessibilityLabel("\(project.name) 관리")
         }
-        .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 4)
-        .background(CE.wash.opacity(0.04), in: shape)
-        .overlay { shape.strokeBorder(CE.wash.opacity(0.09)) }
+        .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, isMac ? 4 : 6)
+        .modifier(ListRowPlate())
     }
 }
 
@@ -155,6 +153,8 @@ struct ArchiveLibraryView: View {
 /// in its column so nothing sits stuck to the left of a wide area. `framed: false` drops the tile, for a note that sits
 /// in the middle of a card that is already a surface (the empty 자료 reader). Loading never draws the tile: the dashed
 /// rim means "nothing here", which a list that is still on its way is not.
+/// 깔끔: no tile and no dashed rim anywhere; on iPhone the note stands lower with a larger glyph, like the system's own
+/// empty view.
 struct EmptyTile<Actions: View>: View {
     var icon: String?
     var loading: Bool
@@ -171,24 +171,26 @@ struct EmptyTile<Actions: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
-        let tile = framed && !loading
+        let tile = framed && !loading && !CE.borderless
+        let phoneClean = !isMac && CE.borderless
         VStack(spacing: 8) {
             if loading {
                 ProgressView().controlSize(.small).frame(height: 26)
             } else if let icon {
-                Image(systemName: icon).font(.ceSystem(size: 22, weight: .regular)).foregroundStyle(CE.ink3)
-                    .frame(height: 26)
+                Image(systemName: icon).font(.ceSystem(size: phoneClean ? 36 : 22, weight: .regular)).foregroundStyle(CE.ink3)
+                    .frame(height: phoneClean ? 44 : 26)
+                    .padding(.bottom, phoneClean ? 4 : 0)
                     .accessibilityHidden(true)
             }
             // web .empty: title 16/600 ink-1, body 14 ink-2 at 1.55, generous room.
             Text(title)
-                .font(loading ? .ceSystem(size: 14) : .ceSystem(size: 16, weight: .semibold))
+                .font(phoneClean ? (loading ? CEFont.body : CEFont.title) : loading ? .ceSystem(size: 14) : .ceSystem(size: 16, weight: .semibold))
                 .tracking(loading ? 0 : -0.16)
                 .foregroundStyle(loading ? CE.ink2 : CE.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if let detail, !detail.isEmpty {
-                Text(detail).font(.ceSystem(size: 14)).foregroundStyle(CE.ink2).lineSpacing(CELeading.spacing(14, 1.55))
+                Text(detail).font(phoneClean ? CEFont.body : .ceSystem(size: 14)).foregroundStyle(CE.ink2).lineSpacing(CELeading.spacing(14, 1.55))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 440)
                     .fixedSize(horizontal: false, vertical: true)
@@ -197,7 +199,7 @@ struct EmptyTile<Actions: View>: View {
                 HStack(spacing: 8) { actions }.padding(.top, 8)
             }
         }
-        .padding(.horizontal, 24).padding(.vertical, isMac ? 40 : 32)
+        .padding(.horizontal, 24).padding(.vertical, isMac ? 40 : phoneClean && framed ? 72 : 32)
         .frame(maxWidth: .infinity)
         .background(tile ? CE.wash.opacity(0.03) : .clear, in: shape)
         .overlay { if tile { shape.strokeBorder(CE.line, style: StrokeStyle(lineWidth: 1, dash: [4, 4])) } }
@@ -287,7 +289,7 @@ struct ArchiveView: View {
                         .lineSpacing(CELeading.spacing(14.5, 1.35))
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    Tag(status)
+                    if isMac { Tag(status) } else { Text(status).font(CEFont.secondary).foregroundStyle(CE.ink2).fixedSize() }
                 }
                 if !detail.isEmpty { MarkdownText(text: detail, size: 14.5) }
                 if let result, !result.isEmpty {

@@ -32,6 +32,22 @@ extension AppStore {
         if member.kind == "worker" { return member.id }
         return isTeamTarget(member.id) ? member.id : nil
     }
+    /// 0.3.4: 비서 대화를 메인으로 두는가(비서 모드 프로젝트, 보관함 아님). 프로젝트를 바꾸는 동안에는 목록의 표시를 따라 뼈대가 깜박이지 않게 한다.
+    var chatFirst: Bool {
+        guard !isArchive, let id = selectedProjectID else { return false }
+        if stateProjectID == id { return projectSecretary != nil }
+        return projects.first { $0.id == id }?.secretaryMode == true
+    }
+    /// 0.3.4: 기다리는 결재(오래된 것부터).
+    var openDecisions: [Decision] {
+        decisions.filter { $0.status == "open" }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+    /// 0.3.4: 그 결재를 대표에게 전한 가장 최근 비서 글(비서 대화의 글만).
+    nonisolated static func decisionMessage(_ id: String, in messages: [Message], members: [Member]) -> Message? {
+        let secretaries = Set(members.filter { $0.kind == "secretary" }.map(\.id))
+        return messages.last { $0.decisionId == id && !$0.isTeamChannel && isSecretaryMessage($0, secretaryIDs: secretaries, members: members) }
+    }
+
     /// 직급 이름. 모드의 총괄은 'PM', 비서는 '비서'다.
     func rankTitle(_ member: Member) -> String { rankName(member.kind, pm: projectSecretary != nil) }
 
@@ -79,7 +95,10 @@ extension AppStore {
         return rankName("conductor", pm: true)
     }
     /// 대화 맨 아래 답 줄의 받는 이 이름(chatReplyName). 비서 모드의 PM 은 'PM'('PM이 답을 쓰는 중…').
-    func replyName(_ member: Member) -> String { isSecretaryPM(member) ? rankTitle(member) : chatReplyName(member) }
+    func replyName(_ member: Member) -> String {
+        if projectSecretary != nil, member.kind == "secretary" { return SecretaryCharacter.name }
+        return isSecretaryPM(member) ? rankTitle(member) : chatReplyName(member)
+    }
 
     /// 비서(kind secretary)의 id. 모드를 켜고 끄며 바뀐 앞 비서도 명부에 있으면 들어간다.
     var secretaryMemberIDs: Set<String> { Set(members.filter { $0.kind == "secretary" }.map(\.id)) }
@@ -102,8 +121,14 @@ extension AppStore {
     /// 모드가 꺼졌거나, 옛 서버(capabilities.secretaryChat 없음)거나, 보관한 대화면 nil(줄이 없다).
     var secretaryHeadline: String? {
         guard serverSecretaryChat, projectSecretary != nil, !isArchive else { return nil }
-        let open = decisions.filter { $0.status == "open" }.count
+        // iPhone 은 바로 옆에 '결재 N' 단추가 있어 상태 줄에서는 뺀다(같은 말을 두 번 하지 않는다).
+        let open = isMac ? decisions.filter { $0.status == "open" }.count : 0
         return SecretaryHeadline.text(summary: requestSummary, openDecisions: open, preparing: secretaryPreparing)
+    }
+    /// 0.3.4: 비서 칸 머리의 아잉이 표정과 움직임. 비서가 답을 만드는 동안 숨 쉬고, 멈췄거나 막혔으면 걱정하는 얼굴이다.
+    var secretaryLook: (mood: SecretaryCharacter.Mood, lively: Bool) {
+        guard let secretary = secretaryMember else { return (.calm, false) }
+        return (["error", "blocked"].contains(secretary.status) ? .worried : .calm, secretary.status == "working")
     }
     /// 그 받는 이(대화 탭의 chatTarget)가 비서 칸(대표 대화)인가. 모드가 꺼졌으면 false.
     func isSecretaryThread(_ target: String?) -> Bool {

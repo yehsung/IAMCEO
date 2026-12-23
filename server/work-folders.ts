@@ -9,14 +9,16 @@
 // - 14일 안에 바뀐 폴더, 앱 보관본(xcarchive·ipa·dSYM)이 든 폴더, 커밋·푸시하지 않은 변경이 있거나 잠긴 git 작업본, 열려 있는 폴더,
 //   다 읽지 못한 폴더는 목록에 올리지 않는다. 확인하지 못하면 '있다'로 본다.
 // - 메모를 적은 답은 서버가 하지 않고 보통 결재처럼 총괄에게 넘긴다("이것만 빼고"를 서버가 짐작하지 않는다).
+// - 30일 넘게 보내지 않은 첨부는 카드가 열릴 때 한 줄로만 싣는다(이것만으로 카드를 열지 않는다). 가리키는 곳이 하나라도 있으면 남긴다.
 // - 라이브 홈의 서버만 한다(라이브 DB 사본으로 띄운 시험 서버가 같은 폴더를 건드리지 않게).
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AnswerReq, Decision, DecisionOption, Project } from "../shared/types.ts";
 import { langsParam, mustRender, textRef, type ServerTextCode, type ServerTextParam, type ServerTextRef } from "../shared/server-text.ts";
 import { scanInWorker, type FolderFacts, type RecordFile, type ScanRequest, type ScanResult } from "./folder-scan.ts";
 import type { Store } from "./store.ts";
+import { attachmentSent, UNSENT_QUIET_MS, unsentAttachments, type UnsentAttachment } from "./unsent-attachments.ts";
 import type { WorktreeGit } from "./worktrees.ts";
 
 const DAY = 86_400_000, GB = 1e9;
@@ -40,10 +42,10 @@ const MAX_REPOS = 40;
 
 export interface Big { label: ServerTextParam; bytes: number }
 interface ListedFolder { path: string; name: string; bytes: number; newest: number }
-interface Card { decisionId: string; folders: ListedFolder[]; records: { before: number; files: number; bytes: number } | null; /** 대표가 고른 것. 옮기는 도중 서버가 꺼지면 다시 켠 뒤 이어 한다. */ run?: "all" | "folders" | "records" }
+interface Card { decisionId: string; folders: ListedFolder[]; records: { before: number; files: number; bytes: number } | null; /** 보내지 않은 첨부. id 는 적지 않는다: 옮길 때 처음부터 다시 찾는다. */ unsent?: { before: number; files: number; bytes: number } | null; /** 대표가 고른 것. 옮기는 도중 서버가 꺼지면 다시 켠 뒤 이어 한다. */ run?: "all" | "folders" | "records" }
 /** 기록을 모아 두었지만 휴지통에 넣지 못한 것. 하루에 한 번 다시 넣어 보고, 들어가면 그 대화에 알린다. */
 interface Stuck { projectId: string | null; files: number; bytes: number; triedAt: number }
-interface State { measuredAt?: string; biggest?: Big[]; card?: Card | null; keep?: Record<string, number>; recordsAfter?: number; quietUntil?: number; stuck?: Stuck | null }
+interface State { measuredAt?: string; biggest?: Big[]; card?: Card | null; keep?: Record<string, number>; recordsAfter?: number; unsentAfter?: number; quietUntil?: number; stuck?: Stuck | null }
 
 export interface WorkFoldersOptions {
   store: Store;
@@ -76,6 +78,28 @@ function folders(path: string): string[] {
 
 /** 다음 팀장에게 넘기려고 적어 둔 파일(RESUME·HANDOFF)이 바로 안에 있는가. 카드에 표시해 대표가 보고 고르게 한다. */
 function hasHandoff(path: string): boolean { try { return readdirSync(path).some(name => /^(?:RESUME|HANDOFF)(?:[-_. ]|$)/i.test(name)); } catch { return false; } }
+
+/** 팀 기억(Claude Code 의 memory/*.md) 한 파일과 모두에서 읽는 한도. */
+const MEMORY_FILE_BYTES = 1_000_000, MEMORY_ALL_BYTES = 5_000_000;
+/** 링크는 따라가지 않는다. 읽지 못하면 빈 글. */
+function readHead(path: string, limit: number): string {
+  let fd: number | null = null;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile()) return "";
+    const buffer = Buffer.alloc(Math.min(limit, fstatSync(fd).size));
+    return buffer.toString("utf8", 0, readSync(fd, buffer, 0, buffer.length, 0));
+  } catch { return ""; } finally { if (fd !== null) closeSync(fd); }
+}
+/** 글에 이 경로·이름이 그대로 있는가. 더 긴 이름의 앞이나 뒤 토막이면 아니다(build-1 과 build-12). */
+function mentions(text: string, name: string): boolean {
+  const part = /[A-Za-z0-9_-]/;
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    const next = text.slice(at + name.length, at + name.length + 2);
+    if (!part.test(text[at - 1] ?? "") && !part.test(next[0] ?? "") && !/^\.[A-Za-z0-9]/.test(next)) return true;
+  }
+  return false;
+}
 
 export class WorkFolders {
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -133,6 +157,38 @@ export class WorkFolders {
     return [...out.values()];
   }
   private recordDir(project: Pick<Project, "cwd">): string { return join(this.projectsDir, project.cwd.replace(/[^a-zA-Z0-9]/g, "-")); }
+  /**
+   * 이 폴더들 가운데 팀 기억이 가리키는 것(A-11). 인계 파일 없이 기억에만 "이어서 할 것은 저 폴더에"라고 적힌 폴더를 대표가 알아보게 한다.
+   * 절대 경로·~ 경로는 어느 프로젝트의 기억에서든, `.iamceo/work/<이름>`과 이름만 적은 것은 그 프로젝트의 기억에서만 본다.
+   * 이름만 적은 것은 흔한 낱말과 헷갈리지 않게 8자 이상이고 숫자나 - 가 든 이름일 때만 센다. 기억의 글은 카드나 로그에 옮기지 않는다.
+   */
+  private remembered(paths: readonly string[]): ReadonlySet<string> {
+    const found = new Set<string>(), read = new Set<string>();
+    let left = MEMORY_ALL_BYTES;
+    for (const project of this.options.store.listProjects({ includeArchived: true })) {
+      const own = [join(resolve(project.cwd), WORK_HOME), this.recordDir(project)];
+      // 작업본에서 도는 팀장은 폴더가 달라 기억도 다른 자리에 쌓인다.
+      for (const cwd of new Set([project.cwd, ...this.options.store.listMembers(project.id).map(member => member.cwd)])) {
+        const records = this.recordDir({ cwd }), dir = join(records, "memory");
+        if (read.has(dir) || !folders(records).includes("memory")) continue;
+        read.add(dir);
+        let names: string[] = [];
+        try { names = readdirSync(dir).filter(name => name.endsWith(".md")).sort(); } catch { /* 표시 없이 넘어간다 */ }
+        for (const name of names) {
+          if (left <= 0 || found.size === paths.length) return found;
+          const text = readHead(join(dir, name), Math.min(left, MEMORY_FILE_BYTES)).normalize("NFC");
+          left -= Buffer.byteLength(text);
+          for (const path of paths) {
+            const folder = basename(path).normalize("NFC"), full = path.normalize("NFC");
+            const forms = [full, ...(inside(path, this.userHome) ? [`~/${relative(this.userHome, path)}`.normalize("NFC")] : []),
+              ...(own.includes(dirname(path)) ? [`${WORK_HOME}/${folder}`, ...(folder.length >= 8 && /[0-9-]/.test(folder) ? [folder] : [])] : [])];
+            if (!found.has(path) && forms.some(form => mentions(text, form))) found.add(path);
+          }
+        }
+      }
+    }
+    return found;
+  }
   /** IAMCEO 가 띄운 Claude 세션의 기록 폴더들. 대표가 따로 연 세션의 기록은 보지 않는다. */
   private sessions(): string[] {
     const ours = new Set(this.options.store.listClaudeSessionIds());
@@ -186,21 +242,30 @@ export class WorkFolders {
       listed.push({ path: item.path, name: names.get(item.path) ?? basename(item.path), bytes: item.bytes, newest: item.newest });
     }
     if (this.stopped || sum(listed) + (records?.bytes ?? 0) < CARD_MIN_BYTES) return;
-    this.open(project, listed, records);
+    const unsent = (state.unsentAfter ?? 0) > at ? [] : await this.unsent(at - UNSENT_QUIET_MS);
+    if (this.stopped) return;
+    this.open(project, listed, records, unsent.length ? { before: at - UNSENT_QUIET_MS, files: unsent.length, bytes: sum(unsent) } : null);
+  }
+  /** 찾지 못하면 없는 것으로 본다. 다른 정리는 그대로 한다. */
+  private async unsent(before: number): Promise<UnsentAttachment[]> {
+    try { return await unsentAttachments(this.options.store.db, { uploadsDir: join(this.options.home, "uploads"), inboxDir: join(this.options.home, "inbox"), before }); }
+    catch (error) { console.warn("[storage] 보내지 않은 첨부를 찾지 못했습니다:", (error as Error).message); return []; }
   }
 
   // ---- 카드 ----
 
-  private open(project: Project, listed: ListedFolder[], records: Card["records"]): void {
+  private open(project: Project, listed: ListedFolder[], records: Card["records"], unsent: NonNullable<Card["unsent"]> | null): void {
     const { store } = this.options;
     const handoff = new Set(listed.map(item => item.path).filter(hasHandoff));
-    const lines = (lang: "ko" | "en") => listed.map(item => mustRender(textRef(handoff.has(item.path) ? "card.work_folders.line_handoff" : "card.work_folders.line", { name: item.name.replace(/[`\n]/g, " "), size: sizeText(item.bytes), at: { at: new Date(item.newest).toISOString() } }), lang)).join("\n");
+    const remembered = this.remembered(listed.map(item => item.path));
+    const lines = (lang: "ko" | "en") => listed.map(item => mustRender(textRef(handoff.has(item.path) ? "card.work_folders.line_handoff" : remembered.has(item.path) ? "card.work_folders.line_memory" : "card.work_folders.line", { name: item.name.replace(/[`\n]/g, " "), size: sizeText(item.bytes), at: { at: new Date(item.newest).toISOString() } }), lang)).join("\n");
     const folderPart = listed.length ? textRef("card.work_folders.folders", { count: String(listed.length), size: sizeText(sum(listed)), list: langsParam(lines("ko"), lines("en")) }) : null;
     const recordPart = records ? textRef("card.work_folders.records", { count: String(records.files), size: sizeText(records.bytes) }) : null;
-    const parts: ServerTextParam = folderPart && recordPart ? textRef("card.work_folders.both", { folders: folderPart, records: recordPart }) : (folderPart ?? recordPart)!;
+    const main = folderPart && recordPart ? textRef("card.work_folders.both", { folders: folderPart, records: recordPart }) : (folderPart ?? recordPart)!;
+    const parts = unsent ? textRef("card.work_folders.with_unsent", { parts: main, count: String(unsent.files), size: sizeText(unsent.bytes) }) : main;
     const choice = (k: string, code: ServerTextCode, desc: ServerTextCode): [string, { label: ServerTextRef; desc: ServerTextRef }] => [k, { label: textRef(code), desc: textRef(desc) }];
     const options = Object.fromEntries([
-      ...(folderPart && recordPart ? [choice("all", "card.work_folders.option_all", "card.work_folders.option_all_desc")] : []),
+      ...(unsent ? [choice("all", "card.work_folders.option_everything", "card.work_folders.option_everything_desc")] : folderPart && recordPart ? [choice("all", "card.work_folders.option_all", "card.work_folders.option_all_desc")] : []),
       ...(folderPart ? [choice("folders", "card.work_folders.option_folders", "card.work_folders.option_folders_desc")] : []),
       ...(recordPart ? [choice("records", "card.work_folders.option_records", "card.work_folders.option_records_desc")] : []),
       choice("keep", "card.work_folders.option_keep", "card.work_folders.option_keep_desc"),
@@ -210,7 +275,7 @@ export class WorkFolders {
       const card = store.createDecision({ projectId: project.id, who: "시스템", title: "", rec: null,
         options: Object.entries(options).map(([k, texts]): DecisionOption => ({ k, label: store.renderText(texts.label), desc: store.renderText(texts.desc) })),
         texts: { text: textRef("card.work_folders", { size: sizeText(sum(listed) + (records?.bytes ?? 0)), parts }), options } });
-      this.save({ ...this.load(), card: { decisionId: card.id, folders: listed, records } });
+      this.save({ ...this.load(), card: { decisionId: card.id, folders: listed, records, ...(unsent ? { unsent } : {}) } });
     });
     console.info(`[storage] 오래된 작업 폴더 ${listed.length}개와 서브에이전트 기록 ${records?.files ?? 0}개를 휴지통으로 옮길지 결재로 물었습니다`);
   }
@@ -242,7 +307,7 @@ export class WorkFolders {
       const keep = Object.fromEntries(Object.entries(state.keep ?? {}).filter(([, end]) => end > at));
       // 고르지 않은 쪽은 한 달 동안 다시 묻지 않는다.
       if (run !== "all" && run !== "folders") for (const item of card.folders) keep[item.path] = until;
-      this.save({ ...state, keep, ...(card.records && run !== "all" && run !== "records" ? { recordsAfter: until } : {}), card: run ? { ...card, run } : null });
+      this.save({ ...state, keep, ...(card.records && run !== "all" && run !== "records" ? { recordsAfter: until } : {}), ...(card.unsent && run !== "all" ? { unsentAfter: until } : {}), card: run ? { ...card, run } : null });
       return store.setDecisionStatus(decisionId, "delivered");
     });
     if (this.load().card?.run) void this.tick();
@@ -254,7 +319,7 @@ export class WorkFolders {
   private async carryOut(): Promise<void> {
     const card = this.load().card;
     if (!card?.run) return;
-    const moved = { folders: 0, folderBytes: 0, files: 0, fileBytes: 0, left: 0 };
+    const moved = { folders: 0, folderBytes: 0, files: 0, fileBytes: 0, unsent: 0, unsentBytes: 0, left: 0 };
     let stuck: { files: number; bytes: number } | null = null;
     if (card.run !== "records" && card.folders.length) {
       for (const listed of card.folders) {
@@ -275,14 +340,23 @@ export class WorkFolders {
       // 예전에 휴지통에 넣지 못한 것도 이번에 함께 들어갔다.
       if (before && done.earlier) { moved.files += before.files; moved.fileBytes += before.bytes; this.save({ ...this.load(), stuck: null }); }
     }
+    if (card.run === "all" && card.unsent) for (const item of await this.unsent(card.unsent.before)) {
+      if (this.stopped) return;
+      if (await this.moveUnsent(item)) { moved.unsent++; moved.unsentBytes += item.bytes; } else moved.left++;
+    }
     const project = this.options.store.getDecision(card.decisionId)?.projectId;
     const state = this.load();
     this.save({ ...state, card: null, ...(stuck ? { stuck: { projectId: project ?? null, files: (state.stuck?.files ?? 0) + stuck.files, bytes: (state.stuck?.bytes ?? 0) + stuck.bytes, triedAt: this.now() } } : {}) });
-    console.info(`[storage] 휴지통으로 옮김: 작업 폴더 ${moved.folders}개 ${sizeText(moved.folderBytes)}, 서브에이전트 기록 ${moved.files}개 ${sizeText(moved.fileBytes)}, 남긴 것 ${moved.left}개, 휴지통에 넣지 못한 기록 ${stuck?.files ?? 0}개`);
+    console.info(`[storage] 휴지통으로 옮김: 작업 폴더 ${moved.folders}개 ${sizeText(moved.folderBytes)}, 서브에이전트 기록 ${moved.files}개 ${sizeText(moved.fileBytes)}, 보내지 않은 첨부 ${moved.unsent}개, 남긴 것 ${moved.left}개, 휴지통에 넣지 못한 기록 ${stuck?.files ?? 0}개`);
     if (!project) return;
-    const total = moved.folderBytes + moved.fileBytes;
+    const total = moved.folderBytes + moved.fileBytes + moved.unsentBytes;
     if (stuck) this.options.say(project, textRef("chat.work_folders_records_stuck", { files: String(stuck.files), size: sizeText(stuck.bytes), path: this.staging() }));
-    if (stuck && moved.folders + moved.files + moved.left === 0) return;
+    if (stuck && moved.folders + moved.files + moved.unsent + moved.left === 0) return;
+    if (moved.unsent) {
+      this.options.say(project, textRef(moved.left ? "chat.work_folders_moved_unsent_some" : "chat.work_folders_moved_unsent",
+        { folders: String(moved.folders), files: String(moved.files), unsent: String(moved.unsent), size: sizeText(total), ...(moved.left ? { left: String(moved.left) } : {}) }));
+      return;
+    }
     this.options.say(project, moved.folders + moved.files === 0 ? textRef("chat.work_folders_none")
       : textRef(moved.left ? "chat.work_folders_moved_some" : "chat.work_folders_moved", { folders: String(moved.folders), files: String(moved.files), size: sizeText(total), ...(moved.left ? { left: String(moved.left) } : {}) }));
   }
@@ -301,6 +375,15 @@ export class WorkFolders {
     if (!same(last)) return null;
     const open = await this.busy([listed.path]);
     return open !== null && !open.has(listed.path) && this.known(listed.path) ? last.bytes : null;
+  }
+
+  /** 첨부 하나를 휴지통으로 옮기고 그 줄을 지운다. 옮기지 못했거나 옮기는 사이 보냈으면 줄을 남긴다. */
+  private async moveUnsent(item: UnsentAttachment): Promise<boolean> {
+    const { db } = this.options.store;
+    if (attachmentSent(db, item.id) || !await this.trash(item.dir)) return false;
+    if (attachmentSent(db, item.id)) { console.warn("[storage] 옮기는 사이 보낸 첨부가 있어 기록을 남겼습니다. 파일은 휴지통에 있습니다"); return false; }
+    db.query("DELETE FROM attachments WHERE id = ?").run(item.id);
+    return true;
   }
 
   /** 저장해 둔 목록을 그대로 믿지 않는다: 지금도 우리가 만든 자리의 폴더인 것만. */

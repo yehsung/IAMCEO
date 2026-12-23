@@ -126,6 +126,78 @@ describe("작업 폴더 정리", () => {
     expect(line("plain")).not.toContain("인계");
   });
 
+  test("팀 기억이 가리키는 폴더는 카드 줄에 표시한다: 절대·~·.iamceo/work 경로와 알아볼 만한 이름만", async () => {
+    const f = fixture(), work = f.make();
+    const memory = join(f.records, "memory"), tree = join(f.cwd, ".worktrees", "w1");
+    f.store.patchMember(f.store.listMembers(f.project.id)[0]!.id, { cwd: tree });
+    const treeMemory = join(dirname(f.records), tree.replace(/[^a-zA-Z0-9]/g, "-"), "memory");
+    for (const dir of [memory, treeMemory]) mkdirSync(dir, { recursive: true });
+    const names = ["abs-path", "home-path", "rel", "20261201-build", "build", "far-12345", "20261201-build2", "linked-77777", "huge-777777", "from-worktree-1", "handed-1234"];
+    const at = Object.fromEntries(names.map(name => [name, f.folder(name, 200e6, name === "home-path" ? f.records : undefined)]));
+    writeFileSync(join(at["handed-1234"]!, "RESUME.md"), "");
+    writeFileSync(join(memory, "MEMORY.md"), `이어서 할 것은 ${at["abs-path"]}/out 에. 비밀스러운 까닭\n(~/.claude/projects/${basename(f.records)}/home-path)\n.iamceo/work/rel에 있음. build 는 흔한 낱말, x-20261201-build2 와 20261201-build2.zip 은 다른 이름. handed-1234`);
+    writeFileSync(join(memory, "topic.md"), "검증본: 20261201-build.");
+    writeFileSync(join(memory, "notes.txt"), "far-12345"); // .md 가 아니다
+    writeFileSync(join(memory, "huge.md"), `${"가".repeat(400_000)} huge-777777`); // 앞 1MB 만 읽는다
+    writeFileSync(join(f.root, "outside.md"), "linked-77777"); symlinkSync(join(f.root, "outside.md"), join(memory, "link.md"));
+    mkdirSync(join(memory, "dir.md"));
+    writeFileSync(join(treeMemory, "MEMORY.md"), "from-worktree-1");
+    await work.tick();
+    const detail = f.card()!.detail, marked = [...detail.matchAll(/^- 예시 \/ (\S+) .* · 팀 기억에서 가리킴$/gm)].map(match => match[1]!).sort();
+    expect(marked).toEqual(["20261201-build", "abs-path", "from-worktree-1", "home-path", "rel"]);
+    expect(detail.split("\n").find(line => line.includes("handed-1234"))).toEndWith(" · 인계 파일 있음");
+    expect(detail).not.toContain("비밀스러운");
+  });
+
+  test("보내지 않은 첨부는 카드가 열릴 때만 한 줄로 싣고, '모두 휴지통으로'를 고를 때만 옮긴다", async () => {
+    const f = fixture(); f.clock.now = Date.now() + 40 * DAY;
+    const attach = (id: string) => {
+      const dir = join(f.home, "uploads", id);
+      mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "그림.png"), "x".repeat(2_000_000));
+      return f.store.createAttachment({ id, name: "그림.png", mime: "image/png", size: 2_000_000, path: join(dir, "그림.png") });
+    };
+    const lonely = attach("a_lonely00001"), later = attach("a_later000001"), young = attach("a_young000001");
+    f.store.db.query("UPDATE attachments SET created_at = ? WHERE id = ?").run(new Date(f.clock.now - 29 * DAY).toISOString(), young.id);
+    const work = f.make();
+    // 첨부만으로는 카드를 만들지 않는다.
+    await work.tick();
+    expect(f.card()).toBeUndefined();
+    const folder = f.folder("build", 2e9);
+    f.clock.now += DAY / 2; f.store.saveApiRecovery("work_folders", {}); f.store.db.query("UPDATE attachments SET created_at = ? WHERE id = ?").run(new Date(f.clock.now - 29 * DAY).toISOString(), young.id);
+    await work.tick();
+    const card = f.card()!;
+    expect(card.options.map(option => option.k)).toEqual(["all", "folders", "keep"]);
+    expect(card.detail).toContain("보내지 않은 첨부 2개, 약 4MB");
+    expect(JSON.stringify(f.store.loadApiRecovery("work_folders"))).not.toContain(lonely.id);
+    // 카드가 뜬 뒤 보낸 것은 남는다.
+    f.store.createMessage({ projectId: f.project.id, mine: true, who: "대표", kind: "나", body: "이제 보냄", attachments: [later] });
+    work.answer(card.id, { choice: "all" });
+    await work.tick();
+    expect(f.trashed).toEqual([folder, dirname(lonely.path)]);
+    expect([lonely, later, young].map(item => [existsSync(item.path), !!f.store.getAttachment(item.id)])).toEqual([[false, false], [true, true], [true, true]]);
+    expect(f.said).toEqual(["휴지통으로 옮겼습니다: 작업 폴더 1개, 서브에이전트 기록 0개, 보내지 않은 첨부 1개(약 2.0GB). 휴지통을 비우면 저장 공간이 늘어납니다"]);
+  });
+
+  test("폴더만 고르면 첨부는 두고 한 달 동안 싣지 않는다. 휴지통에 넣지 못하면 첨부 줄도 남긴다", async () => {
+    const f = fixture({ trash: async path => { if (path.includes("uploads")) return false; renameSync(path, join(f.bin, basename(path))); return true; } });
+    f.clock.now = Date.now() + 40 * DAY;
+    const dir = join(f.home, "uploads", "a_lonely00001");
+    mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "a.txt"), "x");
+    f.store.createAttachment({ id: "a_lonely00001", name: "a.txt", mime: "text/plain", size: 1, path: join(dir, "a.txt") });
+    const work = f.make(), next = async (name: string, days: number) => { f.folder(name, 2e9); f.clock.now += days * DAY; await work.tick(); return f.card()!; };
+    let card = await next("one", 0);
+    work.answer(card.id, { choice: "folders" }); await work.tick();
+    expect(f.said[0]).toBe("휴지통으로 옮겼습니다: 작업 폴더 1개, 서브에이전트 기록 0개(약 2.0GB). 휴지통을 비우면 저장 공간이 늘어납니다");
+    card = await next("two", 2);
+    expect(card.detail).not.toContain("보내지 않은 첨부");
+    work.answer(card.id, { choice: "folders" }); await work.tick();
+    card = await next("three", 30);
+    expect(card.detail).toContain("보내지 않은 첨부 1개");
+    work.answer(card.id, { choice: "all" }); await work.tick();
+    expect([existsSync(dir), !!f.store.getAttachment("a_lonely00001")]).toEqual([true, true]);
+    expect(f.said[2]).toContain("1개는 남겨 두었습니다");
+  });
+
   test("14일 안에 바뀐 것, 앱 보관본, 커밋·푸시하지 않은 작업, 쓰는 중인 것, 확인하지 못한 것은 올리지 않는다", async () => {
     const busy = new Set<string>();
     const f = fixture({ inUse: async () => busy });

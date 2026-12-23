@@ -131,8 +131,11 @@ export function stepDownBlockers(db: Database): StepDownBlocker[] {
   ].filter(blocker => blocker.count > 0);
 }
 
-/** 판 번호만 33(자료 그림을 파일로 옮긴 DB 면 1033)으로 되돌린다. 표·칸·줄은 그대로 둔다. 서버가 멈춰 있고 홈 잠금을 쥔 쪽만 부른다. */
-export function stepDownTo33(db: Database): void {
+/**
+ * 판 번호만 33(자료 그림을 파일로 옮긴 DB 면 1033)으로 되돌린다. 표·칸·줄은 그대로 둔다. 서버가 멈춰 있고 홈 잠금을 쥔 쪽만 부른다.
+ * 판과 함께 바뀌어야 하는 것은 `together` 에 넣는다. 같은 거래라 도중에 꺼지거나 실패하면 둘 다 바뀌지 않는다.
+ */
+export function stepDownTo33(db: Database, together?: () => void): void {
   // db.transaction() 을 쓰지 않는다: 닫은 뒤에도 연결이 반쯤 남아, 이어서 DB 파일을 옮기는 되돌리기와 부딪힌다(tests/lifecycle-upgrade.test.ts withStore).
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -140,10 +143,11 @@ export function stepDownTo33(db: Database): void {
     if (plain !== V34_SCHEMA_VERSION) throw new Error(`판 ${plain} 의 DB 는 33 으로 내릴 수 없습니다`);
     const blockers = stepDownBlockers(db);
     if (blockers.length) throw new Error(`33 으로 내리지 못합니다: ${blockers.map(blocker => `${blocker.code} ${blocker.count}`).join(", ")}`);
+    together?.();
     db.exec(`PRAGMA user_version = ${stored - 1}`);
     db.exec("COMMIT");
   } catch (error) {
-    db.exec("ROLLBACK");
+    if (db.inTransaction) db.exec("ROLLBACK");
     throw error;
   }
 }

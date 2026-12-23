@@ -100,9 +100,9 @@ export async function stepDownDatabase(owner: HomeOwner, options: StepDownOption
     if (stuck && options.stopPrograms) throw new LifecycleError(say(`켜 둔 프로그램 ${stuck.count}개를 끄지 못해 DB 를 내리지 않았습니다. 활성 상태 보기에서 끈 뒤 다시 하세요.`,
       `${stuck.count} program(s) could not be stopped, so the database was not lowered. Quit them in Activity Monitor and try again.`));
     if (left.length) throw new StepDownBlocked(left);
-    // 판 번호를 먼저 내린다. 여기서 실패하면 카드는 그대로다.
-    stepDownTo33(db);
-    const closed = options.closeUploads ? closeUploads(db, plan.uploads.map(card => card.id)) : [];
+    // 카드 닫기와 판 번호를 한 거래에 넣는다. 판만 내려간 채 꺼지면 다시 불러도 '이미 33' 이라 카드를 닫을 길이 없다.
+    let closed: string[] = [];
+    stepDownTo33(db, () => { if (options.closeUploads) closed = closeUploads(db, plan.uploads.map(card => card.id)); });
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     return { from: plan.from, to: plan.to, closed: closed.length, stopped, undo: () => putBack(path, plan, closed) };
   } finally { db.close(); }
@@ -128,11 +128,15 @@ function putBack(path: string, plan: StepDownPlan, closed: string[]): void {
   const db = new Database(path, { readwrite: true, create: false });
   try {
     db.exec("PRAGMA busy_timeout = 5000");
-    if (userVersion(db) === plan.to) db.exec(`PRAGMA user_version = ${plan.from}`);
-    for (const id of closed) {
-      const reopened = db.query("UPDATE decisions SET status = 'open', close_reason = NULL, closed_by = NULL, closed_at = NULL, updated_at = ? WHERE id = ? AND status = 'closed'").run(new Date().toISOString(), id).changes;
-      if (reopened) db.query("UPDATE server_cards SET state = 'asked', updated_at = ? WHERE decision_id = ? AND state = 'closed'").run(Date.now(), id);
-    }
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (userVersion(db) === plan.to) db.exec(`PRAGMA user_version = ${plan.from}`);
+      for (const id of closed) {
+        const reopened = db.query("UPDATE decisions SET status = 'open', close_reason = NULL, closed_by = NULL, closed_at = NULL, updated_at = ? WHERE id = ? AND status = 'closed'").run(new Date().toISOString(), id).changes;
+        if (reopened) db.query("UPDATE server_cards SET state = 'asked', updated_at = ? WHERE decision_id = ? AND state = 'closed'").run(Date.now(), id);
+      }
+      db.exec("COMMIT");
+    } catch (error) { if (db.inTransaction) db.exec("ROLLBACK"); throw error; }
   } finally { db.close(); }
 }
 

@@ -11,7 +11,7 @@ import { Bus } from "../server/bus.ts";
 import { MIGRATIONS, openDb } from "../server/db.ts";
 import { ensureV34Columns, stepDownBlockers, stepDownTo33, V34_COLUMNS, V34_TABLES, type StepDownBlocker } from "../server/db-v34.ts";
 import { acquireHomeOwner } from "../server/home-owner.ts";
-import { processStartedAt } from "../server/lifecycle/step-down.ts";
+import { processStartedAt, stepDownDatabase } from "../server/lifecycle/step-down.ts";
 import { Store } from "../server/store.ts";
 
 setDefaultTimeout(120_000);
@@ -365,6 +365,49 @@ describe("iamceo db step-down 33", () => {
     f.set("PRAGMA user_version = 34");
     expect((await f.call(["step-down", "33", "--close-cards"])).text).toContain("닫은 결재 1건");
     expect(f.card()).toEqual({ status: "closed", reason: "이전 버전으로 되돌리면서 닫았습니다", state: "closed" });
+  });
+
+  test("카드 닫기와 판 번호는 함께 바뀐다: 사이에서 꺼지거나 실패하면 둘 다 그대로고, 다시 부르면 끝난다", async () => {
+    // 그 SQL 을 돌리기 직전에 프로세스를 죽인다(전원이 나간 것과 같다).
+    const killed = (f: ReturnType<typeof command>, at: string) => {
+      const child = Bun.spawnSync([process.execPath, "-e", `import { Database } from "bun:sqlite";
+        import { dbCommand } from ${JSON.stringify(join(root, "bin", "db-commands.ts"))};
+        for (const name of ["query", "exec"]) {
+          const real = Database.prototype[name];
+          Database.prototype[name] = function (sql, ...rest) { if (sql.includes(${JSON.stringify(at)})) process.kill(process.pid, "SIGKILL"); return real.call(this, sql, ...rest); };
+        }
+        await dbCommand(["step-down", "33", "--close-cards"], { home: ${JSON.stringify(f.home)}, self: ["unused"], log: () => {} });`],
+        { cwd: root, env: process.env, stdout: "ignore", stderr: "ignore" });
+      expect(child.signalCode).toBe("SIGKILL");
+    };
+    for (const at of ["UPDATE decisions SET status = 'closed'", "UPDATE server_cards SET state = 'closed'", "PRAGMA user_version = 33"]) {
+      const f = command();
+      killed(f, at);
+      expect(f.version()).toBe(34);
+      expect(f.card()).toEqual({ status: "open", reason: null, state: "asked" });
+      expect((await f.call(["step-down", "33", "--close-cards"])).text).toContain("닫은 결재 1건");
+      expect(f.version()).toBe(33);
+      expect(f.card()).toMatchObject({ status: "closed", state: "closed" });
+    }
+    const f = command();
+    f.set("CREATE TRIGGER stuck BEFORE UPDATE ON server_cards BEGIN SELECT RAISE(ABORT, 'stuck'); END");
+    expect(await f.call(["step-down", "33", "--close-cards"])).toMatchObject({ ok: false });
+    expect(f.version()).toBe(34);
+    expect(f.card()).toEqual({ status: "open", reason: null, state: "asked" });
+  });
+
+  test("되돌리기가 실패해 다시 올릴 때도 판 번호와 카드는 함께 돌아온다", async () => {
+    const f = command(), owner = acquireHomeOwner(f.home);
+    try {
+      const lowered = await stepDownDatabase(owner, { closeUploads: true });
+      expect([f.version(), f.card()]).toEqual([33, { status: "closed", reason: "이전 버전으로 되돌리면서 닫았습니다", state: "closed" }]);
+      f.set("CREATE TRIGGER stuck BEFORE UPDATE ON server_cards BEGIN SELECT RAISE(ABORT, 'stuck'); END");
+      expect(() => lowered.undo()).toThrow("stuck");
+      expect([f.version(), f.card()]).toEqual([33, { status: "closed", reason: "이전 버전으로 되돌리면서 닫았습니다", state: "closed" }]);
+      f.set("DROP TRIGGER stuck");
+      lowered.undo();
+      expect([f.version(), f.card()]).toEqual([34, { status: "open", reason: null, state: "asked" }]);
+    } finally { owner.release(); }
   });
 
   test("막는 것은 까닭과 할 일을 한 줄씩 알리고 아무것도 바꾸지 않는다", async () => {

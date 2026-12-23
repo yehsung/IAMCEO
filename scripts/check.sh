@@ -42,9 +42,16 @@ export IAMCEO_HERDR_SOCKET="$CHECK_ROOT/no-herdr.sock" IAMCEO_CORE_SOCKET="$CHEC
 export IAMCEO_CORE_BIN="$CHECK_ROOT/bin/core" IAMCEO_CLAUDE_BIN="$CHECK_ROOT/bin/claude" IAMCEO_CODEX_BIN="$CHECK_ROOT/bin/codex"
 export IAMCEO_GEMINI_BIN="$CHECK_ROOT/bin/agy" IAMCEO_GEMINI_HOME="$CHECK_ROOT/gemini"
 export HERDR_BIN_PATH="$CHECK_ROOT/bin/herdr" CLAUDE_CONFIG_DIR="$CHECK_ROOT/claude" CODEX_HOME="$CHECK_ROOT/codex"
+# The fakes come first on PATH too, so a Mac with the real CLIs and a CI runner without any find the same ones.
+export PATH="$CHECK_ROOT/bin:$PATH"
 export XDG_STATE_HOME="$CHECK_ROOT/core-state" XDG_CONFIG_HOME="$CHECK_ROOT/core-config" XDG_CACHE_HOME="$CHECK_ROOT/cache"
 export CLANG_MODULE_CACHE_PATH="$CHECK_ROOT/clang" SWIFTPM_MODULECACHE_OVERRIDE="$CHECK_ROOT/swift-module"
-ts() { ./node_modules/.bin/tsc --noEmit --incremental false -p .; }
+ts() {
+  ./node_modules/.bin/tsc --noEmit --incremental false -p .
+  # The app carries generated copies of the server texts. Fail in seconds when they are out of date.
+  bun scripts/gen-server-text-swift.ts --check
+  bun scripts/gen-error-text-swift.ts --check
+}
 report() {
   printf '%s\n' "$1"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY" || true; fi

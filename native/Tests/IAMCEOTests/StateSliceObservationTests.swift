@@ -218,6 +218,7 @@ private final class SliceServer: @unchecked Sendable {
         }
     }
 
+    #if os(macOS) // 소스 폴더를 읽는 검사라 Mac 에서만 돈다.
     /// 화면이 `store.state` 를 통째로 읽으면 직원 한 명의 상태만 바뀌어도 화면 전체가 다시 계산된다. 필요한 조각 값을 읽는다.
     /// 정말로 전부가 필요한 곳만 까닭과 함께 여기에 적는다.
     func testScreensDoNotReadTheWholeState() throws {
@@ -245,4 +246,5 @@ private final class SliceServer: @unchecked Sendable {
         }
         for (path, entry) in allowed { XCTAssertEqual(found[path] ?? 0, entry.count, "\(path): 허용 목록(\(entry.why))이 낡았다") }
     }
+    #endif
 }

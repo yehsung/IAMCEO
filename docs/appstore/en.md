@@ -73,17 +73,14 @@ AI agent,coding agent,AI team,developer,remote,approval,inbox,CLI,terminal,autom
 
 ## whatsNew
 
-What's New in 0.3.4 (up to 4,000 characters). The previous store version was 0.3.3, so this covers 0.3.4 only. Items that need a newer Mac server say so.
+What's New in 0.3.5 (up to 4,000 characters). The previous store version was 0.3.4, so this covers 0.3.5 only. Items that need a newer Mac server say so.
 
 ```text
-• Answer permission prompts from your Mac's terminal on your iPhone. See what your staff wants to do and the actual command, then allow or deny it. Requires Mac server 0.3.4 or later.
-• Lock Screen and Home Screen widgets show your Mac's CPU, memory and storage, what your AI team is doing, and your AI account limits. Requires Mac server 0.3.4 or later.
-• In projects with assistant mode on, your chat with the assistant is now the main screen. Inbox, team and files are one tap away in the bottom bar.
-• A dark gray, compact look is the new default. You can pick another theme in Settings.
-• Tapping a decision notification opens that decision right in the chat. Answer the ones still waiting together from the button at the top right. iPhone notifications require Mac server 0.2.5 or later.
-• Choose a character, an Aing, for each project's assistant. There are thirteen, so you can tell at a glance whose assistant you're talking to. Requires Mac server 0.3.4 or later.
-• The assistant chat is redrawn. Your message goes up the moment you send it, motion is smoother on 120 Hz displays, and you can touch and hold a bubble to copy or share it.
-• Every message from the assistant raises a notification, like a messenger, except while you're looking at that chat. Opening the chat clears them. Requires Mac server 0.3.4 or later.
-• The assistant gathers news that isn't urgent into one message. Requires Mac server 0.3.4 or later.
-• Fixed a case where the app could freeze in chats with only a few messages.
+• Decide several things on one card. Pick an answer and add a note for each item, then send them together. Items you leave out stay on the card. Requires Mac server 0.3.5 or later.
+• Scroll back through earlier output in the terminal. While you look back, new output doesn't move the screen, and a Bottom button takes you back.
+• Fixed the terminal sliding sideways and redrawing whenever the keyboard opened or closed.
+• Watching a project uses far less data, because only the parts that changed are downloaded. Requires Mac server 0.3.5 or later.
+• The AI accounts screen opens right away. It shows the last known state first and updates when the check is done. Requires Mac server 0.3.5 or later.
+• Choose in Settings how long staff can rest before they go to sleep on their own. Requires Mac server 0.3.5 or later.
+• Tapping the status bar to jump to the top of a chat now stays there.
 ```

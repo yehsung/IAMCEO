@@ -246,7 +246,7 @@ describe("30분 지연 알림을 사유별로(D1-3·D5-2·D1-1)", () => {
     expect(behind).toHaveLength(1);
     expect(behind[0]).toMatchObject({ kind: "알림", who: "시스템", memberId: w.id, title: "전달 대기" });
     // 0.2.7 배포 전 확인(문제 3): 오늘 일이라 시각만, 대표 글에는 내부 번호가 없다(총괄 사본에만).
-    expect(behind[0]!.body).toMatch(/^영상 편집이 (오전|오후) \d{1,2}시( \d{1,2}분)?부터 하던 일을 마치는 중입니다\. 그 일이 끝나면 대표 메시지가 들어갑니다\.$/);
+    expect(behind[0]!.body).toMatch(/^영상 편집이 (오전|오후) \d{1,2}시( \d{1,2}분)?부터 하던 일을 마치는 중입니다\. 그 일이 끝나면 대표 메시지가 전달됩니다\.$/);
     expect(behind[0]!.body).not.toContain("#");
     expect(t.store.listPending(t.lead.id).find(x => x.text.includes("막힌 것이 아니라"))!.text).toContain(`(전달 ${d.id})`);
     expect(t.push.listEvents().filter(e => e.kind === "report_blocked")).toHaveLength(0);
@@ -281,9 +281,9 @@ describe("30분 지연 알림을 사유별로(D1-3·D5-2·D1-1)", () => {
     t.orch.notifyDelayedDeliveries(now);
     const late = t.store.listMessages(t.project.id).filter(m => m.who === "시스템" && m.kind === "막힘").map(m => m.textCode).sort();
     expect(late).toEqual(["chat.owner_instruction_late", "chat.owner_todo_done_late"]);
-    expect(t.store.listMessages(t.project.id).find(m => m.textCode === "chat.owner_instruction_late")!.body).toBe("영상 편집에게 넘긴 대표 요청(총괄 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 영상 편집의 상태를 확인해 주세요.");
+    expect(t.store.listMessages(t.project.id).find(m => m.textCode === "chat.owner_instruction_late")!.body).toBe("영상 편집에게 넘긴 대표님 요청(총괄 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 영상 편집의 상태를 확인해 주세요.");
     // 총괄 사본(AI 글)에는 전달 번호가 남는다.
-    expect(t.store.listPending(t.lead.id).some(x => x.kind === "system" && x.text.includes("대표 요청(총괄 지시)이 30분 넘게") && x.text.includes(`(전달 ${quoted.delivery.id})`))).toBe(true);
+    expect(t.store.listPending(t.lead.id).some(x => x.kind === "system" && x.text.includes("대표님 요청(총괄 지시)이 30분 넘게") && x.text.includes(`(전달 ${quoted.delivery.id})`))).toBe(true);
   });
 
   test("받는 이가 총괄 자신이면 총괄 사본을 넣지 않는다", async () => {
@@ -365,7 +365,7 @@ describe("총괄 사본과 결재 상태를 사실대로(D1-6·D1-5·D3-10)", ()
     expect(t.store.requireDelivery(d.id).status).toBe("failed");
     const reopened = t.store.requireDecision(decision.id);
     expect(reopened).toMatchObject({ status: "open", choice: null, lastChoice: "a", lastNote: "가 판으로 가자" });
-    expect(reopened.reopenNote).toBe("전달을 그만둔 답입니다. 자료 정리가 받지 못했을 수 있으니 다시 결정해 주세요");
+    expect(reopened.reopenNote).toBe("전달이 중단된 응답입니다. 자료 정리가 받지 못했을 수 있으니 다시 결정해 주세요");
     const note = t.store.listPending(t.lead.id).find(x => x.kind === "system" && x.text.includes("답 전달"))!;
     expect(note.wake).toBe(false);
     expect(note.text).toContain(`결재 #${decision.id} 답 전달(${d.id})을 그만뒀습니다`);
@@ -440,7 +440,7 @@ describe("검토 대응: 급한 지시로 멈추는 근거와 결과", () => {
     // 총괄 턴이 끝나면 남는 배정 확인 줄은 '맡겼습니다'가 아니라 '앞 일 끝나면 시작'이다(멈춘 것을 확인하지 못했다).
     t.runner.end(t.lead.id);
     await until(() => t.store.listMessages(t.project.id).some(m => m.textCode === "chat.assigned_queued" || m.textCode === "chat.assigned"), "배정 확인 줄");
-    expect(t.store.listMessages(t.project.id).filter(m => m.textCode === "chat.assigned_queued" || m.textCode === "chat.assigned").map(m => m.body)).toEqual(["총괄이 영상 편집에게 맡겼습니다: 내보내기 먼저 (앞 일 끝나면 시작)"]);
+    expect(t.store.listMessages(t.project.id).filter(m => m.textCode === "chat.assigned_queued" || m.textCode === "chat.assigned").map(m => m.body)).toEqual(["총괄이 영상 편집에게 맡겼습니다: 내보내기 먼저 (앞선 일 끝나면 시작)"]);
     // 같은 글로 다시 멈추지 않는다.
     expect((await t.call(t.lead, "team_assign", { member: "video", text: "보충", user_quote: "영상 편집 지금 멈추고 내보내기 먼저 해", urgent: true })).text).toContain("이미 한 번 멈췄기");
   });

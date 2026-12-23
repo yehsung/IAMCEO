@@ -224,13 +224,13 @@ describe("P2 백그라운드 프로그램으로 막힌 대표 일의 30분 알�
     const blocked = t.store.listMessages(t.project.id).filter(x => x.textCode === "chat.owner_delivery_background");
     expect(blocked).toHaveLength(1);
     expect(blocked[0]).toMatchObject({ kind: "막힘", who: "시스템", memberId: m.id, title: "전달 막힘",
-      body: "서버 점검이 턴은 끝냈지만 Codex가 띄운 백그라운드 프로그램(1개)이 남아 있어 대표 메시지가 들어가지 못합니다. 서버 점검의 터미널에서 /ps 로 보고 /stop 으로 닫으면 들어갑니다." });
+      body: "서버 점검이 턴은 끝냈지만 Codex가 띄운 백그라운드 프로그램(1개)이 남아 있어 대표 메시지가 전달되지 않습니다. 서버 점검의 터미널에서 /ps로 확인하고 /stop으로 닫으면 전달됩니다." });
     expect(t.store.listMessages(t.project.id).some(x => x.textCode === "chat.owner_delivery_behind")).toBe(false);
     expect(t.push!.listEvents().filter(e => e.kind === "report_blocked")).toHaveLength(1);
     expect(mac).toHaveLength(1);
     // 총괄: 깨우지 않는 시스템 사본 하나(전달 번호 포함). 그 '막힘' 글이 '[보고 시스템]' 으로 다시 넘어가지 않는다.
     await (t.orch as unknown as { ownerFlows: { retryOrphans(): Promise<void> } }).ownerFlows.retryOrphans();
-    const toLead = t.store.listDeliveries(t.project.id).filter(x => x.memberId === lead.id && x.text.includes("들어가지 못합니다"));
+    const toLead = t.store.listDeliveries(t.project.id).filter(x => x.memberId === lead.id && x.text.includes("전달되지 않습니다"));
     expect(toLead.map(x => [x.kind, x.wake])).toEqual([["system", false]]);
     expect(toLead[0]!.text).toContain(`(전달 ${d.id})`);
     expect(t.store.listDeliveries(t.project.id).some(x => x.memberId === lead.id && x.text.includes("[보고 시스템]"))).toBe(false);
@@ -430,7 +430,7 @@ describe("문제 3: 대표 화면의 새 글 — 오늘은 시각만, 내부 번
     const today = sinceParam(at.toISOString(), now);
     expect(today).toEqual({ ko: "오후 3시 23분", en: "3:23 PM" });
     const ref = textRef("chat.owner_delivery_behind", { name: "결제 연동", since: today, what: textRef("word.owner_message") });
-    expect(renderServerText(ref, "ko")).toBe("결제 연동이 오후 3시 23분부터 하던 일을 마치는 중입니다. 그 일이 끝나면 대표 메시지가 들어갑니다.");
+    expect(renderServerText(ref, "ko")).toBe("결제 연동이 오후 3시 23분부터 하던 일을 마치는 중입니다. 그 일이 끝나면 대표 메시지가 전달됩니다.");
     expect(renderServerText(ref, "en")).toBe("결제 연동 has been finishing earlier work since 3:23 PM. When it ends, your message goes in.");
     // 다른 날: 날짜까지(예전 꼴).
     expect(sinceParam(at.toISOString(), now + 24 * 3_600_000)).toEqual({ at: at.toISOString() });

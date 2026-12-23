@@ -78,8 +78,8 @@ describe("R4 결재 다시 답하기", () => {
     expect(now[0]!.text).not.toContain("[대표 답 바꿈");
     expect(pendingSystem(t, t.pm.id).some(x => x.includes(`결재 #${t.card.id}`) && x.includes(`비서가 전한 답 "오늘 저녁" → 대표 답 "내일 아침"`))).toBe(true);
     expect(pendingSystem(t, t.secretary.id).some(x => x.includes(`#${t.said.id}`) && x.includes("supersedes"))).toBe(true);
-    const chat = t.store.listMessages(t.project.id, { limit: 80 }).find(m => m.kind === "시스템" && m.body.includes("결재 답을 바꿨습니다"))!;
-    expect(chat.body).toBe("대표님이 '배포 시각' 결재 답을 바꿨습니다: 오늘 저녁 → 내일 아침");
+    const chat = t.store.listMessages(t.project.id, { limit: 80 }).find(m => m.kind === "시스템" && m.body.includes("결재 응답을 바꿨습니다"))!;
+    expect(chat.body).toBe("대표님이 '배포 시각' 결재 응답을 바꿨습니다: 오늘 저녁 → 내일 아침");
     expect(chat.channel).toBeUndefined();
     // 새 답 전달이 들어가면 카드는 전달됨이다.
     t.runner.end(t.worker.id);

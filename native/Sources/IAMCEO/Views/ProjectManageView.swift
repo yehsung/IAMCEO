@@ -322,7 +322,7 @@ struct ProjectManageView: View {
                         SecretaryAvatar(character: character, size: 44)
                         Text(character.title).font(SetupFont.value).foregroundStyle(CE.ink)
                         Spacer(minLength: 0)
-                        Button("아잉이 고르기…") { pickingCharacter = true }.ceSecondaryButton().controlSize(.small)
+                        Button("캐릭터 고르기…") { pickingCharacter = true }.ceSecondaryButton().controlSize(.small)
                     }
                     .sheet(isPresented: $pickingCharacter) { SecretaryCharacterSheet(projectID: selection.projectID) }
                 }

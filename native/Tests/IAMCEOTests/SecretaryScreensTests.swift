@@ -203,17 +203,25 @@ final class SecretaryScreensTests: XCTestCase {
         defer { window.close() }
         let id = SampleSecretaryWorkspace.openDecisionID
         router.chatMessageID = "sa-e1"
-        let shown = await pollUntil("결재 카드와 단추 셋", timeout: .seconds(15)) {
+        // Mac 은 선택지 셋을 모두, iPhone(0.3.4)은 추천 답과 '다른 답' 둘을 보인다.
+        #if os(macOS)
+        let buttons = ["option.a", "option.b", "option.c"]
+        #else
+        let buttons = ["option.a", "other"]
+        #endif
+        let shown = await pollUntil("결재 카드와 단추", timeout: .seconds(15)) {
             window.layout()
-            return probes.value["decision.inline.\(id)"] != nil && ["a", "b", "c"].allSatisfy { probes.value["decision.inline.option.\($0)"] != nil }
+            return probes.value["decision.inline.\(id)"] != nil && buttons.allSatisfy { probes.value["decision.inline.\($0)"] != nil }
         }
         XCTAssertTrue(shown)
+        #if os(macOS)
         XCTAssertNotNil(probes.value["decision.inline.warning"], "되돌리기 어려운 결재는 경고 한 줄")
         XCTAssertNotNil(probes.value["decision.inline.warning.evidence"], "근거는 배경 문장: 카드에 보인다")
-        #if os(macOS)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(probes.value["decision.inline.option.a"]).height, 32)
         #else
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(probes.value["decision.inline.option.a"]).height, 44)
+        // 되돌리기 어려운 까닭은 묻는 말 아래 한 줄이다. 단추는 보이는 높이 40(누르는 자리는 44).
+        XCTAssertNotNil(probes.value["decision.inline.detail"])
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(probes.value["decision.inline.option.a"]).height, 40)
         #endif
         // 카드의 확인 단추와 같은 길(store.answerDecision)로 답한다.
         let decision = try XCTUnwrap(store.decision(id: id))
@@ -518,7 +526,7 @@ final class SecretaryScreensTests: XCTestCase {
         server.moveOwnerRequest("rq_sample2", to: "done", closeNote: "환불 답장 초안 3개를 다듬었어요", resultMessageID: "sa-a2")
         let again = await pollUntil("카드가 끝으로 고쳐짐", timeout: .seconds(10)) { window.layout(); return abs((frames.value[last]?.height ?? card) - card) > 10 }
         XCTAssertTrue(again)
-        XCTAssertLessThan(abs((frames.value[last]?.height ?? card) - card), 80, "이 시험의 전제: '붙어 있음' 여유 안의 바뀜")
+        if isMac { XCTAssertLessThan(abs((frames.value[last]?.height ?? card) - card), 80, "이 시험의 전제: '붙어 있음' 여유 안에서 커짐") }
         XCTAssertEqual((frames.value[last]?.height ?? card) > card, isMac, "Mac 은 커지고 iPhone 은 접힌다")
         let repinned = await pollUntil("다시 맞춤", timeout: .seconds(3)) { (bottomGap() ?? 99) <= pinnedGap + 2 }
         XCTAssertTrue(repinned, "여유 안에서 커져도 카드 아래까지 보인다(차이 \(bottomGap() ?? -1), 기준 \(pinnedGap))")

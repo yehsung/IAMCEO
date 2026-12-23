@@ -67,6 +67,21 @@ final class SecretaryHomeTests: XCTestCase {
         XCTAssertFalse(router.secretaryMenu); XCTAssertFalse(router.pendingDecisions)
     }
 
+    #if os(iOS)
+    /// 왼쪽 메뉴: 손가락을 따라가고, 가던 쪽으로 반을 넘겼을 때만 열리고 닫힌다.
+    func testDrawerFollowsTheFingerAndSettlesByWhereItWasGoing() {
+        let width = SecretaryDrawerMath.width(screen: 390)
+        XCTAssertEqual(width, 320); XCTAssertEqual(SecretaryDrawerMath.width(screen: 320), 262)
+        XCTAssertEqual(SecretaryDrawerMath.progress(from: 0, moved: 160, width: width), 0.5)
+        XCTAssertEqual(SecretaryDrawerMath.progress(from: 0, moved: 900, width: width), 1)
+        XCTAssertEqual(SecretaryDrawerMath.progress(from: 1, moved: 50, width: width), 1, "오른쪽으로 더 밀어도 떨어져 나오지 않는다")
+        XCTAssertEqual(SecretaryDrawerMath.progress(from: 1, moved: -900, width: width), 0)
+        XCTAssertTrue(SecretaryDrawerMath.opens(from: 0, projected: 200, width: width)); XCTAssertFalse(SecretaryDrawerMath.opens(from: 0, projected: 60, width: width))
+        XCTAssertFalse(SecretaryDrawerMath.opens(from: 1, projected: -200, width: width)); XCTAssertTrue(SecretaryDrawerMath.opens(from: 1, projected: -60, width: width))
+        XCTAssertFalse(SecretaryDrawerMath.opens(from: 0, projected: 60, width: 0), "화면 너비를 아직 모를 때")
+    }
+    #endif
+
     func testDecisionNotificationOpensInTheChat() {
         var route = NotificationRoute(target: .inbox(projectId: "p", decisionId: "d"))
         route.decisionInChat = true; route.chatMessageID = "m9"

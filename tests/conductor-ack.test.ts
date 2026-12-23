@@ -106,7 +106,7 @@ test("대기열 배정은 앞 일 뒤 시작을 표시하고 같은 직원은 �
   await f.tool("team_assign", { member: w.handle, text: "앞 일" });
   await f.tool("team_assign", { member: w.handle, text: "다음 일" });
   await f.end();
-  expect(f.notices().map(m => m.body)).toEqual([`총괄이 ${w.name}에게 맡겼습니다: 다음 일 (앞 일 끝나면 시작)`]);
+  expect(f.notices().map(m => m.body)).toEqual([`총괄이 ${w.name}에게 맡겼습니다: 다음 일 (앞선 일 끝나면 시작)`]);
 });
 
 for (const postFirst of [true, false]) {

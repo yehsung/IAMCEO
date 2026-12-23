@@ -96,7 +96,7 @@ final class ServerTextTests: XCTestCase {
         {"id":"m2b","projectId":"p","kind":"시스템","body":"x","textCode":"chat.missing_report","textParams":{"name":"dev"},"textLang":"en","title":"Missing result report"}
         """#, language: .ko)
         XCTAssertEqual(removed.title, "결과 보고 누락")
-        XCTAssertEqual(removed.body, "dev의 결과 보고가 보완 요청 뒤에도 남지 않았습니다. 기존 업무를 다시 실행하지 않고 결과를 확인해 주세요.")
+        XCTAssertEqual(removed.body, "dev의 결과 보고가 보완 요청 뒤에도 등록되지 않았습니다. 기존 업무를 다시 실행하지 말고 결과를 확인해 주세요.")
         XCTAssertEqual(ServerText.particleRo("Opus"), "로")
         XCTAssertEqual(ServerText.particleRo("Fable 5.3"), "으로")
         XCTAssertEqual(ServerText.particleRo("모델"), "로")

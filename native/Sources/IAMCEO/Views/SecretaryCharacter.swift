@@ -170,7 +170,7 @@ struct SecretaryCharacterSheet: View {
 
     var body: some View {
         let users = Self.users(store.projects, except: projectID)
-        CESheet(String(localized: "아잉이 고르기"), subtitle: nil) {
+        CESheet(String(localized: "캐릭터 고르기"), subtitle: nil) {
             VStack(spacing: 14) {
                 if let failure { InlineNotice(tone: .attention, title: failure) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 150), spacing: 8)], spacing: 14) {

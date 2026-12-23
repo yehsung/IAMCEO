@@ -258,7 +258,7 @@ describe("C2 request amend", () => {
     await until(() => textsTo(t, t.pm.id).some(x => x.includes(`[비서 요청 덧붙임 #${request.id}]`)) || t.store.listPending(t.pm.id).some(d => d.text.includes("[비서 요청 덧붙임")), "PM 덧붙임");
     // 팀 소식 칸의 기록 글(번호 없는 문장, 값 id 는 앱 잇기용).
     const record = messages(t).find(m => m.textCode === "chat.request_amend_record")!;
-    expect(record).toMatchObject({ channel: "team", body: "요청 덧붙임: 메뉴 페이지를 새로 만들어 주세요" });
+    expect(record).toMatchObject({ channel: "team", body: "요청 내용 추가: 메뉴 페이지를 새로 만들어 주세요" });
     // 같은 글로 다시 부르면 다시 보내지 않는다. 다른 요청의 근거 글은 받지 않는다.
     expect((await tool(t, t.secretary, "request", { action: "amend", request_id: request.id, source_message_ids: [extra.id] })).text).toContain("이미 실린 대표 글입니다");
     // PM 이 덧붙임 턴에 request_id 없이 맡겨도 그 요청에 잇는다.

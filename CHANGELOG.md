@@ -12,14 +12,16 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **터미널 확인 창을 앱에서 답합니다.** 팀장이 터미널에서 허용을 기다리며 멈추면 결재 카드가 뜹니다. 무엇을 하려는지, 왜 물었는지, 실제 명령, 지우는 명령인지를 보고 대화나 결재함에서 허용·거절합니다. 명령이 너무 길어 다 보이지 않으면 허용은 잠기고, 누르는 사이 창이 바뀌었으면 보내지 않습니다. Mac 암호나 웹사이트 로그인처럼 본인이 해야 하는 일은 대신하지 못합니다.
 - **iPhone 위젯이 생겼습니다.** 잠금화면과 홈 화면에서 Mac의 CPU·메모리·저장공간, 일하는 팀원과 하는 일, 기다리는 결재를 봅니다. AI 한도 위젯은 Claude·Codex·Gemini의 5시간·주간 한도를 보여 줍니다. Mac 서버 0.3.4 이상이 필요합니다.
 - **잠금화면에 실시간 표시.** 설정에서 켜면 잠금화면과 다이내믹 아일랜드에 떠 있으면서 일이 바뀔 때마다 갱신됩니다. 켠 동안에는 팀원·프로젝트 이름, 하는 일, 결재 제목이 Apple 알림 서비스를 거칩니다. Mac에 앱의 Apple 알림 키가 있는 설치에서만 쓸 수 있습니다.
-- **iPhone 비서 모드에서 비서와의 대화가 메인 화면이 됐습니다.** 결재함·팀·자료는 하단 막대에, 요청판·팀 소식·결정 기록·한눈에 보기·설정은 왼쪽 위 메뉴에 있습니다. 결재 알림을 누르면 대화 속 그 결재가 열리고, 기다리는 결재는 오른쪽 위 '결재'에서 모아 답합니다.
+- **iPhone 비서 모드에서 비서와의 대화가 메인 화면이 됐습니다.** 결재함·팀·자료는 하단 막대에, 요청판·팀 소식·결정 기록·한눈에 보기·설정은 왼쪽 위 버튼이나 화면 왼쪽 끝을 밀어 여는 메뉴에 있습니다. 위쪽 비서와 메뉴 버튼은 그대로 있고 그 아래 화면만 옆으로 미끄러지며 바뀝니다. 결재 알림을 누르면 대화 속 그 결재가 열리고, 기다리는 결재는 오른쪽 위 '결재'에서 모아 답합니다.
 - **iPhone의 기본 모양이 어두운 회색의 촘촘한 화면으로 바뀌었습니다.** 설정에서 다른 테마를 고를 수 있습니다.
-- **프로젝트마다 비서 아잉이를 고릅니다.** 열세 가지 가운데 하나를 고르면 프로젝트 목록, 대화 머리, 답을 쓰는 줄이 그 아잉이로 보입니다. Mac 서버 0.3.4 이상이 필요합니다.
+- **프로젝트마다 비서 캐릭터를 고릅니다.** 열세 가지 가운데 하나를 고르면 프로젝트 목록, 대화 위쪽, 답을 쓰는 줄에 그 캐릭터가 보입니다. Mac 서버 0.3.4 이상이 필요합니다.
 - **비서 모드의 소식이 겹쳐 오지 않습니다.** 급하지 않은 알림은 모아서 한 번에 전하고, 같은 결재를 고쳐 올릴 때마다 다시 알리지 않습니다.
 - **비서가 글을 쓸 때마다 알림이 옵니다.** 메신저처럼 답·진행·소식 글마다 iPhone과 Mac에 알림이 오고, 그 대화를 보고 있으면 울리지 않습니다. 대화를 열면 iPhone에 쌓인 그 대화의 알림이 지워집니다. 새 결재는 비서가 전하는 글의 알림 하나로 오고, 비서가 2분 안에 전하지 못하면 결재 알림이 따로 옵니다. 알림에는 대화 내용이 실리지 않습니다. 알림 중계를 거치는 설치는 중계를 이 판으로 다시 배포한 뒤부터 옵니다.
 - **iPhone 비서 대화를 새로 그렸습니다.** 말풍선은 메신저처럼 단순해졌습니다. 보내기를 누르는 순간 글이 올라가고, 입력 중 표시가 그 자리에서 답으로 바뀝니다. 120Hz 화면에서는 120Hz로 움직입니다. 메뉴·시트·단추·구분 단추는 iOS 시스템 컴포넌트이고 iOS 26 에서는 리퀴드 글래스로 보입니다. 말풍선을 길게 누르면 복사·공유할 수 있습니다.
 - **팀 화면에서 비서가 팀장 자리에 앉지 않습니다.** 사무실에서는 PM 옆의 제 책상에, 목록에서는 팀장과 다른 묶음에 있습니다.
-- **글이 몇 개뿐인 대화에서 앱이 멈출 수 있던 문제를 고쳤습니다.**
+- **앱의 한국어 문구 약 700개를 자연스럽게 다듬었습니다.** 어색한 말과 화면마다 다르던 용어를 하나로 맞췄습니다.
+- **앱이 멈출 수 있던 문제 두 가지를 고쳤습니다.** 메시지가 몇 개뿐인 대화를 볼 때, 그리고 iPhone 팀 화면에서 팀장을 열었다가 돌아올 때입니다.
+- **iPhone에서 연결 끊김 안내가 설정의 '취소'·'저장'을 가리지 않습니다.**
 
 ### 0.3.3 — 2026-12-22
 
@@ -301,14 +303,16 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **Answer terminal prompts in the app.** When a lead stops in the terminal waiting for permission, a decision card appears. See what it wants to do, why it asked, the actual command and whether it deletes anything, then allow or deny it from the chat or the inbox. If a command is too long to show in full, Allow is locked, and if the prompt changed before your tap, nothing is sent. Things only you can do, such as entering your Mac password or signing in to a website, still need you.
 - **iPhone widgets.** See your Mac's CPU, memory and storage, who is working on what, and waiting decisions from the Lock Screen and Home Screen. The AI limits widget shows the 5-hour and weekly limits of Claude, Codex and Gemini. Requires Mac server 0.3.4 or later.
 - **Live Activity on the Lock Screen.** Turn it on in Settings and it stays on the Lock Screen and in the Dynamic Island, updating as work changes. While it is on, member and project names, current work and decision titles pass through Apple's push service. It is available only on installs whose Mac holds the app's Apple push key.
-- **On iPhone, assistant mode now opens on your chat with the assistant.** Inbox, team and files are in the bottom bar. Requests, team news, the decision log, the overview and settings are in the menu at the top left. Tapping a decision notification opens that decision in the chat, and 'Decisions' at the top right collects the ones still waiting.
+- **On iPhone, assistant mode now opens on your chat with the assistant.** Inbox, team and files are in the bottom bar. Requests, team news, the decision log, the overview and settings are in a menu that slides in from the left, opened by the top-left button or a swipe from the left edge. The assistant and menu button stay in place at the top while the screens below slide. Tapping a decision notification opens that decision in the chat, and 'Decisions' at the top right collects the ones still waiting.
 - **iPhone has a new default look: dark gray and compact.** You can pick another theme in Settings.
-- **Choose an Aing for each project's assistant.** Pick one of thirteen and the project list, chat header and typing line show it. Requires Mac server 0.3.4 or later.
+- **Choose a character for each project's assistant.** Pick one of thirteen and it appears in the project list, chat header and typing line. Requires Mac server 0.3.4 or later.
 - **Assistant mode no longer sends overlapping news.** Notices that aren't urgent are gathered into one message, and revising the same decision doesn't notify you again each time.
 - **Every message from the assistant notifies you.** Like a messenger, replies, progress and news each raise a notification on iPhone and Mac, except while you're looking at that chat. Opening the chat clears its notifications on iPhone. A new decision arrives as one notification for the assistant's message; if the assistant can't pass it on within two minutes, the decision notifies you separately. Notifications never contain conversation content. Installs that use the notification relay get these after the relay is redeployed with this version.
 - **The iPhone assistant chat is redrawn.** Bubbles are simpler. Your message goes up the moment you tap send, and the typing indicator turns into the reply in place. On 120 Hz displays it moves at 120 Hz. Menus, sheets, buttons and segmented controls are iOS system components, shown in Liquid Glass on iOS 26. Touch and hold a bubble to copy or share it.
 - **The assistant no longer takes a staff lead's seat.** In the office it has its own desk beside the PM, and the list groups it apart from the leads.
-- **Fixed a case where the app could freeze in chats with only a few messages.**
+- **About 700 Korean texts in the app read more naturally.** Awkward wording is gone and terms match across screens.
+- **Fixed two cases where the app could freeze.** One was in chats with only a few messages, the other when returning from a lead's screen on the iPhone Team tab.
+- **On iPhone, the lost-connection notice no longer covers Cancel and Save in Settings.**
 
 ### 0.3.3 — 2026-12-22
 

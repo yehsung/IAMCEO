@@ -291,7 +291,7 @@ test("delegation acknowledgement checks each assignee's name, including post bod
   await f.orch.recordPost(lead, { kind: "진행", title: "확인했습니다", body: `${first.name}에게 맡겼습니다` });
   const restart = new Store(f.db, new Bus());
   restart.finishDelegationAck(lead.id, "ack-partial"); restart.finishDelegationAck(lead.id, "ack-partial");
-  expect(f.notices().map(m => m.body)).toEqual([`총괄이 ${second.name}에게 맡겼습니다: 작업을 확인하세요 (앞 일 끝나면 시작)`]);
+  expect(f.notices().map(m => m.body)).toEqual([`총괄이 ${second.name}에게 맡겼습니다: 작업을 확인하세요 (앞선 일 끝나면 시작)`]);
 });
 
 for (const posted of [true, false]) test(`bundle [A,B] -> [A] replay retains per-source acknowledgement (${posted ? "post" : "system"})`, () => {

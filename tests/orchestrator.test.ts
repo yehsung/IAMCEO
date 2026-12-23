@@ -1577,7 +1577,7 @@ describe("네트워크 자동 복구와 대표 전달 지연", () => {
     await waitFor("전달", () => t.store.requireMessage(message.id).delivery === "delivered");
     expect(t.runner.sent).toHaveLength(1);
   });
-  test.each([["answer", "결재 답이"], ["user_message", "메시지가"]] as const)("대표 %s 30분 미전달 알림의 조사와 총괄 알림은 전달별 한 번", async (kind, label) => {
+  test.each([["answer", "결재 응답이"], ["user_message", "메시지가"]] as const)("대표 %s 30분 미전달 알림의 조사와 총괄 알림은 전달별 한 번", async (kind, label) => {
     const t = scripted({ withPush: true });
     const worker = (await t.orch.addMember(t.project.id, { name: "직원", handle: "late-worker" })).member;
     const lead = t.store.createMember({ projectId: t.project.id, handle: "late-lead", name: "총괄", kind: "conductor" });
@@ -1585,8 +1585,8 @@ describe("네트워크 자동 복구와 대표 전달 지연", () => {
     // 0.2.7 묶음 1: 막힘 알림은 그 대기 사유(여기서는 일하지 않는데 나가지 않는 이유 없는 대기)가 2분 넘게 이어진 뒤다.
     const now = Date.now() + 3 * 60_000; t.store.db.query("UPDATE deliveries SET created_at = ? WHERE id = ?").run(new Date(now - 31 * 60000).toISOString(), d.id);
     t.orch.notifyDelayedDeliveries(now); t.orch.notifyDelayedDeliveries(now + 60000);
-    expect(t.store.listMessages(t.project.id).filter(m => m.title === "대표 전달 지연")).toHaveLength(1);
-    expect(t.store.listMessages(t.project.id).find(m => m.title === "대표 전달 지연")!.body).toContain(`대표 ${label} 30분 넘게`);
+    expect(t.store.listMessages(t.project.id).filter(m => m.title === "대표님 메시지 전달 지연")).toHaveLength(1);
+    expect(t.store.listMessages(t.project.id).find(m => m.title === "대표님 메시지 전달 지연")!.body).toContain(`대표님 ${label} 30분 넘게`);
     expect(t.push!.listEvents().filter(e => e.kind === "report_blocked")).toHaveLength(1);
     expect(t.store.listDeliveries(t.project.id).filter(d => d.memberId === lead.id && d.text.includes("30분 넘게"))).toHaveLength(1);
   });

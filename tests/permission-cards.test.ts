@@ -164,7 +164,7 @@ describe("가리기", () => {
     const pending = tp.request(member, ask("curl -H 'X-Token: abcdefgh1234' https://e.example"));
     const card = store.listOpenToolPermissions()[0]!;
     expect(card.toolPermission).toMatchObject({ masked: 1, truncated: false });
-    expect(card.detail).toContain("비밀로 보이는 값 1곳은 가렸습니다.");
+    expect(card.detail).toContain("민감 정보로 보이는 값 1곳은 가렸습니다.");
     await tp.answerCard(card.id, { choice: "allow" });
     expect(await pending).toMatchObject({ state: "allow" });
   });
@@ -245,7 +245,7 @@ describe("화면 카드", () => {
       advance(1_000);
       const again = tp.openScreenPrompt(member, input)!;
       expect(again.id).not.toBe(card.id);
-      expect(again.detail).toContain("앞 답의 결과를 모릅니다.");
+      expect(again.detail).toContain("이전 응답의 결과를 확인할 수 없습니다.");
       expect(again.toolPermission!.reasonText).toEqual({ code: "card.tool_permission.why_screen_again" });
       tp.closeScreenPrompt(member.id, "closed");
       // 막힘이 한 번 풀렸으면 다른 창이다.

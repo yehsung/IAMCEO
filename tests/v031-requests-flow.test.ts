@@ -473,15 +473,15 @@ describe("C5 내부 말 숨기기·PM 이름", () => {
     expect(josaKo("결제 PM", "이")).toBe("결제 PM가");
     expect(josaKo("API", "이")).toBe("API가");
     expect(renderServerText(textRef("chat.owner_delivery_behind", { name: "PM", since: "오후 3시", what: textRef("word.owner_pm_instruction") }), "ko"))
-      .toBe("PM이 오후 3시부터 하던 일을 마치는 중입니다. 그 일이 끝나면 대표 요청을 옮긴 PM 지시가 들어갑니다.");
+      .toBe("PM이 오후 3시부터 하던 일을 마치는 중입니다. 그 일이 끝나면 대표 요청을 옮긴 PM 지시가 전달됩니다.");
     const nested = pmLabelRef(textRef("chat.run_interrupted", { name: "시범 웹 총괄", run: "r1", why: textRef("chat.member_error", { name: "시범 웹 총괄", error: "x" }) }), "시범 웹 총괄");
     expect(renderServerText(nested, "ko")).toBe("PM: 실행 r1 중단 — PM 오류: x");
     expect(renderServerText(nested, "en")).toBe("PM: run r1 stopped — PM error: x");
   });
 
   test("비서 모드의 30분 지연 알림: 대표 글·지시는 전달 번호 없는 글, PM 지시는 'PM 지시'", () => {
-    expect(renderServerText(textRef("chat.owner_message_late_plain", { name: "비서" }), "ko")).toBe("비서에게 보낸 대표 메시지가 30분 넘게 전달되지 않았습니다. 팀 화면에서 비서의 상태를 확인해 주세요.");
-    expect(renderServerText(textRef("chat.owner_pm_instruction_late", { name: "결제 연동" }), "ko")).toBe("결제 연동에게 넘긴 대표 요청(PM 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 결제 연동의 상태를 확인해 주세요.");
+    expect(renderServerText(textRef("chat.owner_message_late_plain", { name: "비서" }), "ko")).toBe("비서에게 보낸 대표님 메시지가 30분 넘게 전달되지 않았습니다. 팀 화면에서 비서의 상태를 확인해 주세요.");
+    expect(renderServerText(textRef("chat.owner_pm_instruction_late", { name: "결제 연동" }), "ko")).toBe("결제 연동에게 넘긴 대표님 요청(PM 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 결제 연동의 상태를 확인해 주세요.");
     expect(renderServerText(textRef("chat.pm_assigned_queued", { name: "결제 연동", summary: "환불" }), "en")).toBe("The PM handed 결제 연동 a task: 환불 (starts after the current work)");
   });
 });
@@ -504,7 +504,7 @@ describe("모드 꺼진 프로젝트는 글자 그대로", () => {
     const pm = t.store.requireMember(t.pm.id);
     const error = t.store.createMessage({ projectId: t.project.id, memberId: pm.id, who: "시스템", kind: "막힘", text: textRef("chat.member_error", { name: pm.name, error: "exit 1" }) });
     expect(error.body).toBe(`${pm.name} 오류: exit 1`);
-    expect(renderServerText(textRef("chat.owner_message_late", { name: pm.name, id: "dl_1" }), "ko")).toBe(`${pm.name}에게 보낸 대표 메시지가 30분 넘게 전달되지 않았습니다. 전달 #dl_1를 확인해 주세요.`);
+    expect(renderServerText(textRef("chat.owner_message_late", { name: pm.name, id: "dl_1" }), "ko")).toBe(`${pm.name}에게 보낸 대표님 메시지가 30분 넘게 전달되지 않았습니다. 전달 #dl_1를 확인해 주세요.`);
     // 꺼진 프로젝트의 요청 표 쓰기(예전에 이은 줄)는 project 사건을 내지 않는다.
     t.store.transaction(() => { secretaryBook(t.store).insertRequest({ projectId: t.project.id, sourceMessageIds: [said.id], secretaryId: null, pmId: pm.id, summary: "예전 요청", quote: said.body, note: null, recordMessageId: null, deliveryId: null }); });
     off();

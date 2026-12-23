@@ -81,6 +81,7 @@ describe("코드 표", () => {
   });
 });
 
+// 0.3.4: 대화 글과 결재 카드의 한국어를 다듬었다. 아래 기대값의 그 문장들은 다듬은 뒤의 것이다.
 describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 전과 글자까지 같다", () => {
   const name = "결제 연동", latin = "dev", run = "run_7", id = "dl_9";
 
@@ -93,14 +94,14 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
         [textRef("chat.run_interrupted", { name: who, run, why: textRef("why.restart_session_off") }), `${who}: 실행 ${run} 중단 — ${"Mac이나 실행 엔진이 다시 시작되어 세션이 꺼졌습니다"}`],
         [textRef("chat.run_interrupted", { name: who, run, why: textRef("why.session_vanished") }), `${who}: 실행 ${run} 중단 — ${"종료 근거 없이 세션이 사라졌습니다"}`],
         [textRef("chat.run_restart_resumed", { name: who, run }), `${who}: 실행 ${run} — 재시작으로 끊겨 이어서 하게 했습니다`],
-        [textRef("chat.missing_report", { name: who }), `${who}의 결과 보고가 보완 요청 뒤에도 남지 않았습니다. 기존 업무를 다시 실행하지 않고 결과를 확인해 주세요.`],
+        [textRef("chat.missing_report", { name: who }), `${who}의 결과 보고가 보완 요청 뒤에도 등록되지 않았습니다. 기존 업무를 다시 실행하지 말고 결과를 확인해 주세요.`],
         [textRef("chat.missing_report.title", { name: who }), "결과 보고 누락"],
         [textRef("chat.delivery_failed", { name: who, detail: "x" }), `${who}에게 전달하지 못했습니다: ${"x"}`],
         [textRef("chat.delivery_stalled", { name: who }), `${who}에게 전달이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.`],
         [textRef("chat.delivery_stalled.title", { name: who }), "전달 확인 필요"],
         [textRef("chat.assigned", { name: who, summary: "결제 화면" }), `총괄이 ${who}에게 맡겼습니다: ${"결제 화면"}${""}`],
-        [textRef("chat.assigned_queued", { name: who, summary: "결제 화면" }), `총괄이 ${who}에게 맡겼습니다: ${"결제 화면"}${" (앞 일 끝나면 시작)"}`],
-        [textRef("chat.api_resume_failed", { name: who }), `${who}의 인터넷 연결 복구 후 이어가기가 3회 실패했습니다. 터미널을 확인해 주세요.`],
+        [textRef("chat.assigned_queued", { name: who, summary: "결제 화면" }), `총괄이 ${who}에게 맡겼습니다: ${"결제 화면"}${" (앞선 일 끝나면 시작)"}`],
+        [textRef("chat.api_resume_failed", { name: who }), `인터넷 연결 복구 후 ${who}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.`],
         [textRef("chat.delivery_failed", { name: who, detail: textRef("why.delivery_failed") }), `${who}에게 전달하지 못했습니다: ${"전달 실패"}`],
       );
       // 리뷰: endExecution 이 넘기던 사유 문장(59f26a9 orchestrator.ts 947·957·964·2050·2963·3161·4283).
@@ -111,12 +112,12 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
       }
       for (const lastError of [null, "exit 1", RESTART_EXIT_NOTE, "초기/실행 종료: exited (exit_code=1)", "초기/실행 종료: 원인 미확인 (exit_code=unknown)", "초기/실행 종료: a (b) (exit_code=1)"]) {
         const ref = lastError ? textRef("chat.quick_exit_error", { name: who, error: lastErrorParam(lastError) }) : textRef("chat.quick_exit", { name: who });
-        pairs.push([ref, `${who}의 세션이 시작하자마자 끝나기를 되풀이해 자동으로 다시 깨우지 않습니다. 터미널에서 원인을 확인한 뒤 팀원을 깨워 주세요.${lastError ? ` (${lastError})` : ""}`]);
+        pairs.push([ref, `${who}의 세션이 시작 직후 반복해서 종료되어 자동으로 다시 깨우지 않습니다. 터미널에서 원인을 확인한 뒤 팀원을 깨워 주세요.${lastError ? ` (${lastError})` : ""}`]);
       }
       for (const kind of ["answer", "user_message"]) {
         const ref = textRef(kind === "answer" ? "chat.owner_answer_late" : "chat.owner_message_late", { name: who, id });
-        pairs.push([ref, `${who}에게 보낸 대표 ${josa(kind === "answer" ? "결재 답" : "메시지", "이")} 30분 넘게 전달되지 않았습니다. 전달 #${id}를 확인해 주세요.`]);
-        pairs.push([{ ...ref, code: `${ref.code}.title` }, "대표 전달 지연"]);
+        pairs.push([ref, `${who}에게 보낸 대표님 ${josa(kind === "answer" ? "결재 응답" : "메시지", "이")} 30분 넘게 전달되지 않았습니다. 전달 #${id}를 확인해 주세요.`]);
+        pairs.push([{ ...ref, code: `${ref.code}.title` }, "대표님 메시지 전달 지연"]);
       }
       for (const outcome of ["failed", "other"]) {
         pairs.push([textRef(outcome === "failed" ? "why.restart_cut_reopen_failed" : "why.restart_cut"), `Mac이나 실행 엔진이 다시 시작되어 끊겼습니다${outcome === "failed" ? ". 세션을 다시 열지 못했습니다" : ""}`]);
@@ -131,7 +132,7 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
     }
     for (const count of [1, 12]) {
       pairs.push(
-        [textRef("chat.api_outage", { count: String(count) }), `인터넷 연결이 불안정해 팀원 ${count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어 갑니다.`],
+        [textRef("chat.api_outage", { count: String(count) }), `인터넷 연결이 불안정해 팀원 ${count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.`],
         [textRef("chat.api_recovered", { count: String(count) }), `인터넷 연결이 돌아와 팀원 ${count}명이 이어서 일합니다.`],
       );
     }
@@ -271,7 +272,7 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
       ["card.tool_permission.closed_cut", "승인 요청이 끊겼습니다. 터미널의 승인 창에서 답해 주세요"],
       ["card.tool_permission.closed_terminal_side_ended", "터미널 쪽 요청이 끝나 닫았습니다. 터미널에서 답했거나 일이 멈췄습니다"],
       ["card.tool_permission.closed_already_over", "승인 요청이 이미 끝났습니다. 터미널의 승인 창에서 답해 주세요"],
-      ["card.tool_permission.closed_terminal_ended", "팀장의 터미널이 끝나 닫았습니다"],
+      ["card.tool_permission.closed_terminal_ended", "팀장의 터미널이 종료되어 닫았습니다"],
       ["card.tool_permission.closed_answered_in_terminal", "터미널에서 먼저 답해 승인 창이 닫혔습니다"],
       ["card.tool_permission.closed_terminal_side_cut", "터미널 쪽 요청이 끊겨 닫았습니다. 터미널의 승인 창에서 답해 주세요"],
       ["card.tool_permission.closed_server_stopped", "서버가 멈춰 승인 요청이 끊겼습니다. 터미널의 승인 창에서 답해 주세요"],
@@ -285,18 +286,18 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
 
   test("사용 한도 카드: 제목·첫 문단(모든 갈래)·본문 묶음·선택지·풀리는 때", () => {
     // 59f26a9 server/api-outage.ts 의 cardLead·formatUsageReset·MODEL_ELSEWHERE 그대로.
-    const MODEL_ELSEWHERE = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어 가라고 하세요)";
+    const MODEL_ELSEWHERE = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요)";
     function formatUsageReset(at: string): string {
       const parts = new Intl.DateTimeFormat("ko-KR", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, month: "long", day: "numeric", hour: "numeric", minute: "numeric", hour12: true }).formatToParts(new Date(at));
       const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)!.value;
       return `${part("month")} ${part("day")}일 ${part("dayPeriod")} ${part("hour")}시${Number(part("minute")) ? ` ${Number(part("minute"))}분` : ""}`;
     }
     function oldLead(stillLimited: boolean, credit: { model: string | null } | null, resetsAt: string | null, hasModels: boolean): string {
-      if (stillLimited) return hasModels ? `아직 한도가 남아 있지 않습니다. 기다리거나 다른 모델을 고르세요${MODEL_ELSEWHERE}.` : "아직 한도가 남아 있지 않습니다. 한도가 풀리면 자동으로 이어 갑니다.";
+      if (stillLimited) return hasModels ? `아직 한도가 풀리지 않았습니다. 기다리거나 다른 모델을 고르세요${MODEL_ELSEWHERE}.` : "아직 한도가 풀리지 않았습니다. 한도가 풀리면 자동으로 이어갑니다.";
       const when = resetsAt ? `${formatUsageReset(resetsAt)}에 ` : "";
-      const lead = credit ? `${credit.model ? `${credit.model} ` : "이 모델의 "}사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어 갑니다. 기다리면 ${when}크레딧이 채워질 때 자동으로 이어 갑니다.`
-        : resetsAt ? `${when}한도가 풀리면 자동으로 이어 갑니다. 기다리셔도 됩니다.` : "한도가 풀렸는지 가끔 다시 확인해 자동으로 이어 갑니다. 기다리셔도 됩니다.";
-      return `${lead} ${hasModels ? `바로 이어 가려면 다른 모델을 고르세요${MODEL_ELSEWHERE}. ` : ""}다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`;
+      const lead = credit ? `${credit.model ? `${credit.model} ` : "이 모델의 "}사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 ${when}크레딧이 채워질 때 자동으로 이어갑니다.`
+        : resetsAt ? `${when}한도가 풀리면 자동으로 이어갑니다. 기다리셔도 됩니다.` : "한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다.";
+      return `${lead} ${hasModels ? `바로 이어가려면 다른 모델을 고르세요${MODEL_ELSEWHERE}. ` : ""}다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`;
     }
     // 새 코드의 갈래(api-outage.ts cardLead 와 같은 식).
     function newLead(stillLimited: boolean, credit: { model: string | null } | null, resetsAt: string | null, hasModels: boolean): ServerTextRef {
@@ -487,7 +488,7 @@ describe("저장과 응답: 코드는 문장과 맞을 때만 싣는다", () => 
       const names = member.name, raw = "You're out of usage credits. Run /usage-credits to keep using Fable 5.2 or /model to switch models.";
       if (lang === "ko") {
         expect(card.title).toBe(`Claude 사용 한도 도달 · 팀원 1명 멈춤`);
-        expect(card.detail).toBe([`Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어 갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어 갑니다. 바로 이어 가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어 가라고 하세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`, names, raw].join("\n\n"));
+        expect(card.detail).toBe([`Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다. 바로 이어가려면 다른 모델을 고르세요(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요). 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`, names, raw].join("\n\n"));
         expect(card.options).toEqual([{ k: "model:sonnet", label: "Sonnet으로 바꿔 이어가기" }, USAGE_RESUME_OPTION]);
       } else {
         expect(card.title).toBe("Claude usage limit reached · 1 staff stopped");

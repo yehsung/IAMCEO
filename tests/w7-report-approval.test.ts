@@ -170,7 +170,7 @@ describe("D3-1·D5-3 결과 보고: 진행·알림은 보완 턴과 총괄의 �
     expect(f.conductorNotices(lead)).toHaveLength(1);
   });
 
-  test("서버가 그 팀장 이름으로 남긴 글(대표 전달 지연 막힘)은 그 팀장의 보고가 아니다", async () => {
+  test("서버가 그 팀장 이름으로 남긴 글(대표님 메시지 전달 지연 막힘)은 그 팀장의 보고가 아니다", async () => {
     const f = fixture(); f.member("conductor", "시험 총괄"); const worker = f.member("worker", "조사");
     await f.orch.assign(f.project.id, worker.handle, { text: "조사해 주세요" });
     f.store.createMessage({ projectId: f.project.id, memberId: worker.id, who: "시스템", kind: "막힘", text: textRef("chat.owner_message_late", { name: worker.name, id: "dl_fake" }) });

@@ -43,7 +43,7 @@ describe("성공한 턴은 장애를 닫는다 (D2-6)", () => {
     expect(f.service.outage()).toBeNull();
     expect(f.store.apiOutage()).toBeNull();
     expect(f.service.holdReason(m.id)).toBeNull();
-    expect(f.notices).toEqual(["인터넷 연결이 불안정해 팀원 1명이 멈췄습니다. 연결이 돌아오면 자동으로 이어 갑니다.", "인터넷 연결이 돌아와 팀원 1명이 이어서 일합니다."]);
+    expect(f.notices).toEqual(["인터넷 연결이 불안정해 팀원 1명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.", "인터넷 연결이 돌아와 팀원 1명이 이어서 일합니다."]);
     expect(f.pumps).toContain(m.id);
     // 턴이 끊긴 팀원이 없으니 이어가기 글은 넣지 않는다.
     expect(f.store.listDeliveries(f.project.id).map(x => x.id)).toEqual([d.id]);
@@ -98,7 +98,7 @@ describe("응답 기다림 화면은 이어질 때만 장애다 (D2-6)", () => {
     expect(t.store.apiOutage()).toBeNull();
     await t.waitFor("장애 열림", () => t.store.apiOutage());
     expect(t.store.apiOutage()?.affectedMemberIds).toEqual([m.id]);
-    expect(outageNotices(t).map(x => x.body)).toEqual(["인터넷 연결이 불안정해 팀원 1명이 멈췄습니다. 연결이 돌아오면 자동으로 이어 갑니다."]);
+    expect(outageNotices(t).map(x => x.body)).toEqual(["인터넷 연결이 불안정해 팀원 1명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다."]);
     t.core.setScreen(m.id, null);
     t.core.release(m.id);
     await t.waitFor("장애 닫힘", () => t.store.apiOutage() === null);

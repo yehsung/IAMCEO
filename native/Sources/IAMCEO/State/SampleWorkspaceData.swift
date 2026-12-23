@@ -18,7 +18,9 @@ enum SampleWorkspaceData {
    "operations": true,
    "revisions": true,
    "secretaryMode": true,
-   "secretaryCharacters": true
+   "secretaryCharacters": true,
+   "glance": true,
+   "glancePush": false
   }
  },
  "models": {
@@ -4176,7 +4178,9 @@ enum SampleWorkspaceData {
    "operations": true,
    "revisions": true,
    "secretaryMode": true,
-   "secretaryCharacters": true
+   "secretaryCharacters": true,
+   "glance": true,
+   "glancePush": false
   }
  },
  "models": {

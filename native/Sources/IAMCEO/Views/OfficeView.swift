@@ -19,6 +19,9 @@ import SwiftUI
     return String(localized: "새 CLI 세션을 띄워 팀장으로 등록합니다")
 }
 
+/// 팀장을 추가할 수 있는 때(팀 화면의 단추와 비서 머리의 '+' 가 같이 쓴다).
+@MainActor func teamCanAddMember(_ store: AppStore, _ project: Project) -> Bool { !store.isDemo && store.canWrite && project.runnerEnabled }
+
 /// State label. In the office an idle CLI reads as a break, not as "대기".
 private func officeStateLabel(_ status: String) -> String {
     status == "unknown" ? String(localized: "상태 확인 불가") : status == "idle" ? String(localized: "쉬는 중") : MemberStatusInfo(status).label
@@ -211,7 +214,7 @@ struct OfficeView: View {
         return ordered
     }
 
-    private var canAdd: Bool { !store.isDemo && store.canWrite && project.runnerEnabled }
+    private var canAdd: Bool { teamCanAddMember(store, project) }
 
     var body: some View {
         let list = shown
@@ -324,16 +327,21 @@ struct OfficeView: View {
                                 screens: screens(map, list), batteries: batteries(map, list), still: reduceMotion, skin: skin)
         let _ = fadeTick
         VStack(alignment: .leading, spacing: 10) {
-            ZStack(alignment: .topLeading) {
-                if !CE.borderless { OfficeFloorDots(step: 8 * p, origin: CGPoint(x: originX + nudge.width, y: nudge.height)) }
-                if width > 0 {
-                    sceneStack(scene, list: list, revision: revision, pixel: p, size: mapSize, cadence: cadence(map: map), open: open)
-                        .padding(.leading, originX + nudge.width)
-                        .padding(.top, nudge.height)
+            // 폭은 그림과 상관없이 잰다. 화소에 맞추는 자리 밀기(nudge)가 그림을 넓히면, 넓어진 폭으로 다시 그리고 다시 미는 일이 끝없이
+            // 되풀이된다(12-23: 팀장 화면에서 밀어 돌아오는 도중 자리가 소수점일 때 앱이 굳었다).
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: width > 0 ? mapSize.height : 200)
+                .overlay(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) {
+                        if !CE.borderless { OfficeFloorDots(step: 8 * p, origin: CGPoint(x: originX + nudge.width, y: nudge.height)) }
+                        if width > 0 {
+                            sceneStack(scene, list: list, revision: revision, pixel: p, size: mapSize, cadence: cadence(map: map), open: open)
+                                .padding(.leading, originX + nudge.width)
+                                .padding(.top, nudge.height)
+                        }
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(height: width > 0 ? mapSize.height : 200)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .onGeometryChange(for: CGSize.self) { proxy in
                 let origin = proxy.frame(in: .global).origin

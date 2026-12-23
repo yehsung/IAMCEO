@@ -24,11 +24,11 @@ export type ServerTextParam = string | ServerTextRef | ServerTextDate | ServerTe
 export interface ServerTextRef { code: string; params?: Record<string, ServerTextParam> }
 export interface ServerTextTemplate { ko: string; en: string }
 
-const ELSEWHERE_KO = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어 가라고 하세요)";
+const ELSEWHERE_KO = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요)";
 const ELSEWHERE_EN = " (if there is no button to pick one, change the model in the staff member's settings, or ask the lead to switch the model and continue)";
 const ANOTHER_ACCOUNT_KO = "다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.";
 const ANOTHER_ACCOUNT_EN = "If you signed in with another account or raised your limit, press 'Continue'.";
-const PICK_MODEL_KO = `바로 이어 가려면 다른 모델을 고르세요${ELSEWHERE_KO}. `;
+const PICK_MODEL_KO = `바로 이어가려면 다른 모델을 고르세요${ELSEWHERE_KO}. `;
 const PICK_MODEL_EN = `To continue right away, pick another model${ELSEWHERE_EN}. `;
 const TOOL_WAIT_KO = "{name:이} 터미널의 승인 창 앞에서 기다립니다. 허용하면 이번 한 번만 실행합니다.\n\n**{action}**\n{bar}\n{target}\n{bar}";
 const TOOL_WAIT_EN = "{name} is waiting at an approval prompt in the terminal. Allowing runs it this one time only.\n\n**{action}**\n{bar}\n{target}\n{bar}";
@@ -44,52 +44,52 @@ export const SERVER_TEXTS = {
   // 0.2.8: 대표가 앱에서 다른 계정으로 로그인한 뒤(사용 한도) 또는 다시 로그인한 뒤(로그인 오류) 같은 대화를 이어 열었다.
   "chat.usage_account_resumed": { ko: "{name}: 실행 {run} — 사용 한도로 멈춰 다른 계정으로 로그인한 뒤 같은 대화를 이어서 하게 했습니다", en: "{name}: run {run} — stopped at the usage limit; signed in with another account and told to continue the same conversation" },
   "chat.login_resumed": { ko: "{name}: 실행 {run} — 로그인 오류로 멈춰 다시 로그인한 뒤 이어서 하게 했습니다", en: "{name}: run {run} — stopped by a sign-in error; signed in again and told to continue" },
-  "chat.missing_report": { ko: "{name}의 결과 보고가 보완 요청 뒤에도 남지 않았습니다. 기존 업무를 다시 실행하지 않고 결과를 확인해 주세요.", en: "{name} still left no result report after being asked for one. Check the result without running the work again." },
+  "chat.missing_report": { ko: "{name}의 결과 보고가 보완 요청 뒤에도 등록되지 않았습니다. 기존 업무를 다시 실행하지 말고 결과를 확인해 주세요.", en: "{name} still left no result report after being asked for one. Check the result without running the work again." },
   "chat.missing_report.title": { ko: "결과 보고 누락", en: "Missing result report" },
-  "chat.quick_exit": { ko: "{name}의 세션이 시작하자마자 끝나기를 되풀이해 자동으로 다시 깨우지 않습니다. 터미널에서 원인을 확인한 뒤 팀원을 깨워 주세요.", en: "{name}'s session keeps ending right after it starts, so it won't be woken automatically. Check the cause in the terminal, then wake the staff member." },
-  "chat.quick_exit_error": { ko: "{name}의 세션이 시작하자마자 끝나기를 되풀이해 자동으로 다시 깨우지 않습니다. 터미널에서 원인을 확인한 뒤 팀원을 깨워 주세요. ({error})", en: "{name}'s session keeps ending right after it starts, so it won't be woken automatically. Check the cause in the terminal, then wake the staff member. ({error})" },
-  "chat.owner_message_late": { ko: "{name}에게 보낸 대표 메시지가 30분 넘게 전달되지 않았습니다. 전달 #{id}를 확인해 주세요.", en: "Your message to {name} has not been delivered for over 30 minutes. Check delivery #{id}." },
-  "chat.owner_message_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
-  "chat.owner_answer_late": { ko: "{name}에게 보낸 대표 결재 답이 30분 넘게 전달되지 않았습니다. 전달 #{id}를 확인해 주세요.", en: "Your decision answer to {name} has not been delivered for over 30 minutes. Check delivery #{id}." },
-  "chat.owner_answer_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  "chat.quick_exit": { ko: "{name}의 세션이 시작 직후 반복해서 종료되어 자동으로 다시 깨우지 않습니다. 터미널에서 원인을 확인한 뒤 팀원을 깨워 주세요.", en: "{name}'s session keeps ending right after it starts, so it won't be woken automatically. Check the cause in the terminal, then wake the staff member." },
+  "chat.quick_exit_error": { ko: "{name}의 세션이 시작 직후 반복해서 종료되어 자동으로 다시 깨우지 않습니다. 터미널에서 원인을 확인한 뒤 팀원을 깨워 주세요. ({error})", en: "{name}'s session keeps ending right after it starts, so it won't be woken automatically. Check the cause in the terminal, then wake the staff member. ({error})" },
+  "chat.owner_message_late": { ko: "{name}에게 보낸 대표님 메시지가 30분 넘게 전달되지 않았습니다. 전달 #{id}를 확인해 주세요.", en: "Your message to {name} has not been delivered for over 30 minutes. Check delivery #{id}." },
+  "chat.owner_message_late.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
+  "chat.owner_answer_late": { ko: "{name}에게 보낸 대표님 결재 응답이 30분 넘게 전달되지 않았습니다. 전달 #{id}를 확인해 주세요.", en: "Your decision answer to {name} has not been delivered for over 30 minutes. Check delivery #{id}." },
+  "chat.owner_answer_late.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
   // 0.3.1(C5): 비서 모드 프로젝트의 같은 알림. 대표가 보는 글에 전달 번호(#dl_…)를 싣지 않는다(PM 사본에만 서버가 붙인다). 꺼진 프로젝트는 위 글 그대로다.
-  "chat.owner_message_late_plain": { ko: "{name}에게 보낸 대표 메시지가 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "Your message to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
-  "chat.owner_message_late_plain.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
-  "chat.owner_answer_late_plain": { ko: "{name}에게 보낸 대표 결재 답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "Your decision answer to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
-  "chat.owner_answer_late_plain.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  "chat.owner_message_late_plain": { ko: "{name}에게 보낸 대표님 메시지가 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "Your message to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_message_late_plain.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
+  "chat.owner_answer_late_plain": { ko: "{name}에게 보낸 대표님 결재 응답이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "Your decision answer to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_answer_late_plain.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
   "chat.delivery_failed": { ko: "{name}에게 전달하지 못했습니다: {detail}", en: "Couldn't deliver to {name}: {detail}" },
   "chat.delivery_stalled": { ko: "{name}에게 전달이 진행되지 않고 있습니다. 전달 정보에서 '다시 확인'을 눌러 주세요. 원래 입력을 중복해서 보내지 않습니다.", en: "Delivery to {name} is not moving. Press 'Check again' in the delivery details. The original input won't be sent twice." },
   "chat.delivery_stalled.title": { ko: "전달 확인 필요", en: "Delivery needs checking" },
   // 0.2.7 묶음 1(점검 D1-3·D5-2): 대표의 일이 30분 넘게 기다리는 까닭이 '받는 팀장이 하던 일을 마치는 중'이면 막힘이 아니라 이 알림(푸시 없음)이다.
   // 0.2.7 배포 전 확인(문제 3): 대표 화면에 내부 번호(#dl_…)를 싣지 않는다(총괄 사본에는 서버가 따로 붙인다). {since} 는 오늘이면 시각만(sinceParam).
-  "chat.owner_delivery_behind": { ko: "{name:이} {since}부터 하던 일을 마치는 중입니다. 그 일이 끝나면 {what:이} 들어갑니다.", en: "{name} has been finishing earlier work since {since}. When it ends, {what} goes in." },
+  "chat.owner_delivery_behind": { ko: "{name:이} {since}부터 하던 일을 마치는 중입니다. 그 일이 끝나면 {what:이} 전달됩니다.", en: "{name} has been finishing earlier work since {since}. When it ends, {what} goes in." },
   "chat.owner_delivery_behind.title": { ko: "전달 대기", en: "Delivery waiting" },
   // 대표 원문을 실은 총괄 지시·할 일 완료 소식이 진짜로 막혔을 때(막힘·푸시). 결재 답·대표 메시지는 위의 예전 글 그대로다.
-  "chat.owner_instruction_late": { ko: "{name}에게 넘긴 대표 요청(총괄 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The lead's instruction carrying your request to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
-  "chat.owner_instruction_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  "chat.owner_instruction_late": { ko: "{name}에게 넘긴 대표님 요청(총괄 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The lead's instruction carrying your request to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_instruction_late.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
   // 0.3.1(C5·PM 이름): 비서 모드의 PM 이 대표 요청을 옮겨 맡긴 지시가 늦다. 꺼진 프로젝트는 위 '총괄 지시' 글 그대로다.
-  "chat.owner_pm_instruction_late": { ko: "{name}에게 넘긴 대표 요청(PM 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The PM's instruction carrying your request to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
-  "chat.owner_pm_instruction_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  "chat.owner_pm_instruction_late": { ko: "{name}에게 넘긴 대표님 요청(PM 지시)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The PM's instruction carrying your request to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_pm_instruction_late.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
   // 0.3.0 비서 모드: 비서가 PM 에게 넘긴 대표 요청(kind request)이 30분 넘게 들어가지 않았다.
-  "chat.owner_request_late": { ko: "{name}에게 넘긴 대표 요청(비서 요청)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The request the assistant passed to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
-  "chat.owner_request_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  "chat.owner_request_late": { ko: "{name}에게 넘긴 대표님 요청(비서 요청)이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "The request the assistant passed to {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
+  "chat.owner_request_late.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
   "chat.owner_todo_done_late": { ko: "{name}에게 보낸 할 일 완료 소식이 30분 넘게 전달되지 않았습니다. 팀 화면에서 {name}의 상태를 확인해 주세요.", en: "Your to-do completion for {name} has not been delivered for over 30 minutes. Check {name}'s status in Team." },
-  "chat.owner_todo_done_late.title": { ko: "대표 전달 지연", en: "Delivery delayed" },
+  "chat.owner_todo_done_late.title": { ko: "대표님 메시지 전달 지연", en: "Delivery delayed" },
   // 0.2.7 배포 전 확인(real-cli P2): 대표의 일이 Codex 가 남긴 백그라운드 프로그램 뒤에서 30분 넘게 기다린다. 스스로 풀리지 않으므로 막힘·푸시다.
-  "chat.owner_delivery_background": { ko: "{name:이} 턴은 끝냈지만 Codex가 띄운 백그라운드 프로그램({count}개)이 남아 있어 {what:이} 들어가지 못합니다. {name}의 터미널에서 /ps 로 보고 /stop 으로 닫으면 들어갑니다.", en: "{name} finished its turn, but background programs that Codex started ({count}) are still running, so {what} can't go in. In {name}'s terminal, /ps lists them and /stop closes them; then it goes in." },
+  "chat.owner_delivery_background": { ko: "{name:이} 턴은 끝냈지만 Codex가 띄운 백그라운드 프로그램({count}개)이 남아 있어 {what:이} 전달되지 않습니다. {name}의 터미널에서 /ps로 확인하고 /stop으로 닫으면 전달됩니다.", en: "{name} finished its turn, but background programs that Codex started ({count}) are still running, so {what} can't go in. In {name}'s terminal, /ps lists them and /stop closes them; then it goes in." },
   "chat.owner_delivery_background.title": { ko: "전달 막힘", en: "Delivery blocked" },
   // 0.2.7 묶음 1(점검 D1-1): 넣은 압축의 끝을 10분 안에 확인하지 못했다. 그 팀장에게 가는 전달이 모두 멈춰 있다(막힘·푸시).
-  "chat.compact_unconfirmed": { ko: "{name}의 문맥 정리(압축)가 끝났는지 10분 넘게 확인되지 않아 {name}에게 가는 전달을 멈춰 두었습니다. 팀 화면에서 {name}의 터미널을 보고, 압축이 끝나 있으면 '중단'을 눌러 주세요. 기다리던 전달이 이어서 나갑니다.", en: "{name}'s context compaction hasn't been confirmed as finished for over 10 minutes, so deliveries to {name} are on hold. Check {name}'s terminal in Team, and if the compaction has finished, press 'Interrupt'. The waiting deliveries then go out." },
+  "chat.compact_unconfirmed": { ko: "{name}의 컨텍스트 정리(압축)가 끝났는지 10분 넘게 확인되지 않아 {name}에게 보낼 전달을 멈춰 두었습니다. 팀 화면에서 {name}의 터미널을 보고, 압축이 끝났으면 '중단'을 눌러 주세요. 대기하던 전달이 이어서 진행됩니다.", en: "{name}'s context compaction hasn't been confirmed as finished for over 10 minutes, so deliveries to {name} are on hold. Check {name}'s terminal in Team, and if the compaction has finished, press 'Interrupt'. The waiting deliveries then go out." },
   "chat.compact_unconfirmed.title": { ko: "압축 확인 필요", en: "Compaction needs a check" },
   "chat.assigned": { ko: "총괄이 {name}에게 맡겼습니다: {summary}", en: "The lead handed {name} a task: {summary}" },
-  "chat.assigned_queued": { ko: "총괄이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)", en: "The lead handed {name} a task: {summary} (starts after the current work)" },
+  "chat.assigned_queued": { ko: "총괄이 {name}에게 맡겼습니다: {summary} (앞선 일 끝나면 시작)", en: "The lead handed {name} a task: {summary} (starts after the current work)" },
   // 0.3.1(C5·PM 이름): 비서 모드의 PM 턴의 배정 확인(팀 소식). 저장된 이름('X 총괄') 대신 'PM' 이라 부른다. 꺼진 프로젝트는 위 글 그대로다.
   "chat.pm_assigned": { ko: "PM이 {name}에게 맡겼습니다: {summary}", en: "The PM handed {name} a task: {summary}" },
-  "chat.pm_assigned_queued": { ko: "PM이 {name}에게 맡겼습니다: {summary} (앞 일 끝나면 시작)", en: "The PM handed {name} a task: {summary} (starts after the current work)" },
+  "chat.pm_assigned_queued": { ko: "PM이 {name}에게 맡겼습니다: {summary} (앞선 일 끝나면 시작)", en: "The PM handed {name} a task: {summary} (starts after the current work)" },
   // 0.3.0 비서 모드: 비서가 대표 글을 request 도구로 PM 에게 넘긴 턴의 확인 글(대표 대화). 맡김 = 답함이다.
   // 0.3.1(검토 talk-9): 덧붙임·취소 확인 글과 같은 해요체로(옛 글도 이 틀로 다시 그린다. 그때의 글자는 '비서가 …에게 요청을 넘겼습니다').
   "chat.request_handed": { ko: "{name}에게 맡겼어요: {summary}", en: "Handed it to {name}: {summary}" },
-  "chat.request_handed_queued": { ko: "비서가 {name}에게 요청을 넘겼습니다: {summary} (앞 일 끝나면 시작)", en: "The assistant passed your request to {name}: {summary} (starts after the current work)" },
+  "chat.request_handed_queued": { ko: "비서가 {name}에게 요청을 넘겼습니다: {summary} (앞선 일 끝나면 시작)", en: "The assistant passed your request to {name}: {summary} (starts after the current work)" },
   // 0.3.1(문제 3): 비서가 진행 중인 요청에 덧붙임·취소를 PM 에게 넘긴 턴의 확인 글(대표 대화). summary 는 요청 요약이다(PM 에게 주는 지시문이 아니다).
   // 검토 뒤(talk-9): 요약은 덧붙인 조건이 아니라 그 요청이다. 대상 자리에 둔다('「메뉴 페이지 신규 제작」에 덧붙인 조건을 PM에게 전했어요').
   "chat.request_amend_handed": { ko: "「{summary}」에 덧붙인 조건을 {name}에게 전했어요", en: "Passed your added condition for “{summary}” to {name}" },
@@ -102,21 +102,21 @@ export const SERVER_TEXTS = {
   "chat.request_cancel_record": { ko: "요청 취소: {summary}", en: "Request canceled: {summary}" },
   "chat.request_cancel_record.title": { ko: "비서 요청 취소", en: "Assistant request canceled" },
   // 0.3.1(C2): 비서가 진행 중인 요청에 대표가 덧붙인 조건을 PM 에게 넘긴 기록(팀 소식 칸, 쓴 이는 비서). 값 id 는 요청판 잇기용.
-  "chat.request_amend_record": { ko: "요청 덧붙임: {summary}", en: "Request updated: {summary}" },
+  "chat.request_amend_record": { ko: "요청 내용 추가: {summary}", en: "Request updated: {summary}" },
   "chat.request_amend_record.title": { ko: "비서 요청 덧붙임", en: "Assistant request updated" },
   // 0.3.1(T11): 비서 턴이 대표에게 답하기 전에 오류로 끝났고 서버가 같은 글을 한 번 다시 넣어도 또 멈췄다. 오류 원문은 비서 활동에만 남는다.
   "chat.secretary_choices_fallback": { ko: "고를 것: {choices}", en: "Options: {choices}" },
   // 0.3.1(검토 r4-3): 작업본 팀장이 만들었고 아직 본판에 넣지 않은 요청을 대표가 취소했다. 멈출 것이 없어 비서의 '멈추라고 전했어요' 대신 서버가 남기는 답(비서 글).
-  "chat.secretary_cancel_unmerged": { ko: "네, 이미 만든 것은 본판에 넣지 않게 PM에게 전했어요.", en: "Got it. I told the PM not to merge what was already built." },
+  "chat.secretary_cancel_unmerged": { ko: "네, 이미 만든 것은 원본에 반영하지 않게 PM에게 전했어요.", en: "Got it. I told the PM not to merge what was already built." },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
   // 0.3.1(R4): 대표가 비서가 대표 말로 답한 결재를 앱에서 '다르게 답하기'로 바꿨다(대표 대화의 시스템 글). before·after 는 고른 선택지 이름(메모만이면 '메모').
-  "chat.decision_reanswered": { ko: "대표님이 '{title}' 결재 답을 바꿨습니다: {before} → {after}", en: "You changed the answer to '{title}': {before} → {after}" },
-  "chat.api_resume_failed": { ko: "{name}의 인터넷 연결 복구 후 이어가기가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
-  "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어 갑니다.", en: "The internet connection is unstable, so {count} staff stopped. They continue automatically when it is back." },
+  "chat.decision_reanswered": { ko: "대표님이 '{title}' 결재 응답을 바꿨습니다: {before} → {after}", en: "You changed the answer to '{title}': {before} → {after}" },
+  "chat.api_resume_failed": { ko: "인터넷 연결 복구 후 {name}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
+  "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.", en: "The internet connection is unstable, so {count} staff stopped. They continue automatically when it is back." },
   "chat.api_recovered": { ko: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.", en: "The internet connection is back, and {count} staff continue working." },
   // 0.2.7(D2-4·D4-2): 재시작(Mac·실행 엔진)으로 꺼진 팀원을 서버가 다시 연 한 묶음의 요약. 팀원마다 '오류' 알림을 보내던 것을 대신한다.
-  "chat.restart_reopened_summary": { ko: "Mac이나 실행 엔진이 다시 시작되어 꺼졌던 팀원 {count}명을 다시 열었습니다.", en: "The Mac or the engine restarted; {count} staff whose sessions closed were reopened." },
-  "chat.restart_reopen_failed_summary": { ko: "Mac이나 실행 엔진이 다시 시작되어 꺼졌던 팀원 {total}명 가운데 {opened}명을 다시 열었습니다. 다시 열지 못한 팀원: {names}. 팀 화면에서 깨워 주세요.", en: "The Mac or the engine restarted; reopened {opened} of {total} staff whose sessions closed. Couldn't reopen: {names}. Wake them from the Team screen." },
+  "chat.restart_reopened_summary": { ko: "Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 {count}명의 세션을 다시 열었습니다.", en: "The Mac or the engine restarted; {count} staff whose sessions closed were reopened." },
+  "chat.restart_reopen_failed_summary": { ko: "Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 {total}명 가운데 {opened}명의 세션을 다시 열었습니다. 다시 열지 못한 팀원: {names}. 팀 화면에서 깨워 주세요.", en: "The Mac or the engine restarted; reopened {opened} of {total} staff whose sessions closed. Couldn't reopen: {names}. Wake them from the Team screen." },
   // 실행이 끊긴 까닭(chat.run_interrupted 의 why)
   "why.restart_session_off": { ko: "Mac이나 실행 엔진이 다시 시작되어 세션이 꺼졌습니다", en: "the Mac or the engine restarted and the session closed" },
   "why.session_vanished": { ko: "종료 근거 없이 세션이 사라졌습니다", en: "the session disappeared without a recorded exit" },
@@ -289,33 +289,33 @@ export const SERVER_TEXTS = {
   "card.tool_permission.why_safety": { ko: "안전을 위해 확인이 필요하다고 보고 AI가 멈추고 물었습니다.", en: "The AI stopped to ask because it judged this needs a safety check." },
   "card.tool_permission.why_ask": { ko: "이 직원은 이런 일을 하기 전에 먼저 묻도록 설정되어 있습니다.", en: "This staff member is set to ask before doing things like this." },
   "card.tool_permission.why_unsandboxed": { ko: "{why} 보호 장치(샌드박스) 밖에서 실행하려고 합니다.", en: "{why} It wants to run outside the sandbox that limits it." },
-  "card.tool_permission.why_screen_again": { ko: "앞 답의 결과를 모릅니다. 같은 창이 터미널에 그대로 떠 있습니다.", en: "The result of your earlier answer is unknown. The same prompt is still showing in the terminal." },
+  "card.tool_permission.why_screen_again": { ko: "이전 응답의 결과를 확인할 수 없습니다. 같은 창이 터미널에 그대로 떠 있습니다.", en: "The result of your earlier answer is unknown. The same prompt is still showing in the terminal." },
   "card.tool_permission.why_screen": { ko: "터미널에 답을 기다리는 창이 떠 있어 일이 멈췄습니다.", en: "Work is paused because the terminal shows a prompt waiting for an answer." },
   "card.tool_permission.deletes": { ko: " 지우는 명령이 들어 있습니다({word}).", en: " It contains a delete command ({word})." },
   // git reset --hard·git clean·git stash drop 등: 파일을 지운다기보다 하던 일을 버리는 명령
   "card.tool_permission.irreversible": { ko: " 되돌리기 어려운 명령이 들어 있습니다({word}).", en: " It contains a command that is hard to undo ({word})." },
-  "card.tool_permission.masked": { ko: " 비밀로 보이는 값 {count}곳은 가렸습니다.", en: " Values that look secret are hidden (places: {count})." },
+  "card.tool_permission.masked": { ko: " 민감 정보로 보이는 값 {count}곳은 가렸습니다.", en: " Values that look secret are hidden (places: {count})." },
   "card.tool_permission.deletes_none": { ko: " 지우는 명령은 보이지 않습니다.", en: " No delete command is visible." },
   "card.tool_permission.deletes_unseen": { ko: " 보이는 부분에는 지우는 명령이 없지만, 뒷부분은 확인하지 못했습니다.", en: " The visible part has no delete command, but the rest couldn't be checked." },
   "card.tool_permission.cut": { ko: "\n\n**내용이 길어 다 보이지 않습니다. 그래서 여기서는 허용할 수 없습니다.** 거절하거나 터미널에서 직접 보고 답해 주세요.", en: "\n\n**It is too long to show in full, so you can't allow it here.** Deny it, or read it and answer in the terminal." },
   // 0.3.4: 화면 카드(서버가 터미널 화면에서 읽은 확인 창)
   "card.tool_permission.screen": {
-    ko: "{name:이} 터미널의 확인 창 앞에서 멈춰 있습니다. 여기서 고르면 그 답을 터미널에 대신 누릅니다.{againLine}{deletesLine}{maskedLine}{aboutLine}{cutLine}{commandBlock}\n\n**터미널에 보이는 내용**\n{bar}\n{screen}\n{bar}{folderLine}\n\n터미널에서 먼저 답하거나 창이 닫히면 이 카드도 닫힙니다.{textLine}",
+    ko: "{name:이} 터미널의 확인 창 앞에서 멈춰 있습니다. 여기서 고르면 그 답을 터미널에 대신 입력합니다.{againLine}{deletesLine}{maskedLine}{aboutLine}{cutLine}{commandBlock}\n\n**터미널에 보이는 내용**\n{bar}\n{screen}\n{bar}{folderLine}\n\n터미널에서 먼저 답하거나 창이 닫히면 이 카드도 닫힙니다.{textLine}",
     en: "{name} is stopped at a prompt in the terminal. Your choice here is pressed in the terminal for you.{againLine}{deletesLine}{maskedLine}{aboutLine}{cutLine}{commandBlock}\n\n**What the terminal shows**\n{bar}\n{screen}\n{bar}{folderLine}\n\nThis card closes if you answer in the terminal first or the prompt goes away.{textLine}",
   },
   "card.tool_permission.screen.title": { ko: "{action}: {titleTarget}", en: "{action}: {titleTarget}" },
   "card.tool_permission.screen_cut": { ko: "\n\n**내용이 길어 다 보이지 않습니다. 그래서 여기서는 거절만 할 수 있습니다.** 허용하려면 터미널에서 직접 보고 답해 주세요.", en: "\n\n**It is too long to show in full, so you can only decline here.** To allow it, read it and answer in the terminal." },
   "card.tool_permission.screen_text": { ko: "\n선택지 대신 글로 답하려면 메모에 적어 보내세요. 그 글을 터미널에 넣고 Enter를 누릅니다.", en: "\nTo answer with text instead, send it as a note. It is typed into the terminal, followed by Enter." },
   "card.tool_permission.screen_command": { ko: "\n\n**실행하려는 명령**\n{bar}\n{command}\n{bar}", en: "\n\n**The command to run**\n{bar}\n{command}\n{bar}" },
-  "card.tool_permission.screen_again": { ko: "\n\n**앞 답의 결과를 모릅니다.** 같은 창이 그대로 떠 있습니다. 답이 들어가지 않았거나 같은 것을 다시 묻는 것입니다.", en: "\n\n**The result of your earlier answer is unknown.** The same prompt is still showing: either the answer didn't go through, or it is asking the same thing again." },
+  "card.tool_permission.screen_again": { ko: "\n\n**이전 응답의 결과를 확인할 수 없습니다.** 같은 창이 그대로 떠 있습니다. 답이 전달되지 않았거나 같은 내용을 다시 묻는 것입니다.", en: "\n\n**The result of your earlier answer is unknown.** The same prompt is still showing: either the answer didn't go through, or it is asking the same thing again." },
   "card.tool_permission.text_sent": { ko: "터미널에 글을 보냈습니다(내용은 저장하지 않습니다)", en: "Sent text to the terminal (the text itself isn't stored)" },
   "card.tool_permission.screen_option": { ko: "{label}", en: "{label}" },
   "card.tool_permission.screen_option_desc": { ko: "터미널에서 {number}번을 고릅니다", en: "Picks option {number} in the terminal" },
   "card.tool_permission.screen_option_always": { ko: "이번뿐 아니라 앞으로도 같은 일은 묻지 않게 됩니다", en: "From now on it won't ask about this kind of thing again" },
   "card.tool_permission.screen_enter": { ko: "Enter 누르기", en: "Press Enter" },
-  "card.tool_permission.screen_enter_desc": { ko: "지금 터미널에 골라져 있는 것으로 진행합니다", en: "Goes ahead with what is currently selected in the terminal" },
+  "card.tool_permission.screen_enter_desc": { ko: "지금 터미널에 선택된 항목으로 진행합니다", en: "Goes ahead with what is currently selected in the terminal" },
   "card.tool_permission.screen_esc": { ko: "Esc 누르기", en: "Press Esc" },
-  "card.tool_permission.screen_esc_desc": { ko: "대개 창을 취소하고 하던 일을 멈춥니다", en: "Usually cancels the prompt and stops what it was doing" },
+  "card.tool_permission.screen_esc_desc": { ko: "대개 창을 닫고 하던 일을 멈춥니다", en: "Usually cancels the prompt and stops what it was doing" },
   "card.tool_permission.closed_screen_gone": { ko: "터미널의 확인 창이 닫혀 함께 닫았습니다. 터미널에서 먼저 답했을 수 있습니다", en: "Closed because the terminal prompt went away. It may have been answered in the terminal" },
   "card.tool_permission.closed_replaced": { ko: "같은 창의 요청이 도구 승인 카드로 다시 올라와 이 카드를 닫았습니다", en: "Closed because the same prompt came in again as a tool-approval card" },
   "card.tool_permission.closed_screen_changed": { ko: "터미널의 창이 다른 내용으로 바뀌어 닫았습니다. 창이 남아 있으면 새 카드로 올립니다", en: "Closed because the terminal prompt changed. If a prompt is still there, a new card appears" },
@@ -328,7 +328,7 @@ export const SERVER_TEXTS = {
   "card.tool_permission.closed_cut": { ko: "승인 요청이 끊겼습니다. 터미널의 승인 창에서 답해 주세요", en: "The approval request was cut off. Answer at the approval prompt in the terminal" },
   "card.tool_permission.closed_terminal_side_ended": { ko: "터미널 쪽 요청이 끝나 닫았습니다. 터미널에서 답했거나 일이 멈췄습니다", en: "Closed because the request ended on the terminal side. It was answered in the terminal or the work stopped" },
   "card.tool_permission.closed_already_over": { ko: "승인 요청이 이미 끝났습니다. 터미널의 승인 창에서 답해 주세요", en: "The approval request already ended. Answer at the approval prompt in the terminal" },
-  "card.tool_permission.closed_terminal_ended": { ko: "팀장의 터미널이 끝나 닫았습니다", en: "Closed because the staff member's terminal ended" },
+  "card.tool_permission.closed_terminal_ended": { ko: "팀장의 터미널이 종료되어 닫았습니다", en: "Closed because the staff member's terminal ended" },
   "card.tool_permission.closed_answered_in_terminal": { ko: "터미널에서 먼저 답해 승인 창이 닫혔습니다", en: "It was answered in the terminal first, so the approval prompt closed" },
   "card.tool_permission.closed_terminal_side_cut": { ko: "터미널 쪽 요청이 끊겨 닫았습니다. 터미널의 승인 창에서 답해 주세요", en: "Closed because the request was cut off on the terminal side. Answer at the approval prompt in the terminal" },
   "card.tool_permission.closed_timeout": { ko: "{minutes}분 동안 답이 없어 터미널의 승인 창으로 넘겼습니다", en: "No answer for {minutes} min, so it went back to the approval prompt in the terminal" },
@@ -361,16 +361,16 @@ export const SERVER_TEXTS = {
   "card.usage_limit": { ko: "{lead}\n\n{names}\n\n{raw}", en: "{lead}\n\n{names}\n\n{raw}" },
   "card.usage_limit.short": { ko: "{lead}\n\n{names}", en: "{lead}\n\n{names}" },
   "card.usage_limit.short.title": { ko: "{cli} 사용 한도 도달 · 팀원 {count}명 멈춤", en: "{cli} usage limit reached · {count} staff stopped" },
-  "card.usage_limit.still_models": { ko: `아직 한도가 남아 있지 않습니다. 기다리거나 다른 모델을 고르세요${ELSEWHERE_KO}.`, en: `There is still no limit left. Wait, or pick another model${ELSEWHERE_EN}.` },
-  "card.usage_limit.still_wait": { ko: "아직 한도가 남아 있지 않습니다. 한도가 풀리면 자동으로 이어 갑니다.", en: "There is still no limit left. It continues automatically when the limit resets." },
+  "card.usage_limit.still_models": { ko: `아직 한도가 풀리지 않았습니다. 기다리거나 다른 모델을 고르세요${ELSEWHERE_KO}.`, en: `There is still no limit left. Wait, or pick another model${ELSEWHERE_EN}.` },
+  "card.usage_limit.still_wait": { ko: "아직 한도가 풀리지 않았습니다. 한도가 풀리면 자동으로 이어갑니다.", en: "There is still no limit left. It continues automatically when the limit resets." },
   "card.usage_limit.lead": { ko: `{core} ${ANOTHER_ACCOUNT_KO}`, en: `{core} ${ANOTHER_ACCOUNT_EN}` },
   "card.usage_limit.lead_models": { ko: `{core} ${PICK_MODEL_KO}${ANOTHER_ACCOUNT_KO}`, en: `{core} ${PICK_MODEL_EN}${ANOTHER_ACCOUNT_EN}` },
-  "card.usage_limit.credit_named": { ko: "{model} 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어 갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어 갑니다.", en: "{model} is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill." },
-  "card.usage_limit.credit_named_at": { ko: "{model} 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어 갑니다. 기다리면 {at}에 크레딧이 채워질 때 자동으로 이어 갑니다.", en: "{model} is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill at {at}." },
-  "card.usage_limit.credit": { ko: "이 모델의 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어 갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어 갑니다.", en: "This model is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill." },
-  "card.usage_limit.credit_at": { ko: "이 모델의 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어 갑니다. 기다리면 {at}에 크레딧이 채워질 때 자동으로 이어 갑니다.", en: "This model is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill at {at}." },
-  "card.usage_limit.reset_at": { ko: "{at}에 한도가 풀리면 자동으로 이어 갑니다. 기다리셔도 됩니다.", en: "It continues automatically when the limit resets at {at}. You can just wait." },
-  "card.usage_limit.probe": { ko: "한도가 풀렸는지 가끔 다시 확인해 자동으로 이어 갑니다. 기다리셔도 됩니다.", en: "It checks now and then whether the limit has reset and continues automatically. You can just wait." },
+  "card.usage_limit.credit_named": { ko: "{model} 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다.", en: "{model} is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill." },
+  "card.usage_limit.credit_named_at": { ko: "{model} 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 {at}에 크레딧이 채워질 때 자동으로 이어갑니다.", en: "{model} is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill at {at}." },
+  "card.usage_limit.credit": { ko: "이 모델의 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다.", en: "This model is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill." },
+  "card.usage_limit.credit_at": { ko: "이 모델의 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 {at}에 크레딧이 채워질 때 자동으로 이어갑니다.", en: "This model is out of usage credits. Switching to another model continues right away. If you wait, it continues automatically when the credits refill at {at}." },
+  "card.usage_limit.reset_at": { ko: "{at}에 한도가 풀리면 자동으로 이어갑니다. 기다리셔도 됩니다.", en: "It continues automatically when the limit resets at {at}. You can just wait." },
+  "card.usage_limit.probe": { ko: "한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다.", en: "It checks now and then whether the limit has reset and continues automatically. You can just wait." },
   "card.usage_limit.option_model": { ko: "{model:으로} 바꿔 이어가기", en: "Switch to {model} and continue" },
   "card.usage_limit.option_resume": { ko: "계정을 바꿨거나 한도를 늘렸어요 · 이어가기", en: "I switched accounts or raised my limit · Continue" },
   // 결재 카드의 닫힘·다시 열림
@@ -380,12 +380,12 @@ export const SERVER_TEXTS = {
   "card.reopen_undelivered": { ko: "전달하지 못했습니다. 다시 결정해 주세요", en: "It couldn't be delivered. Please decide again" },
   "card.reopen_not_connected": { ko: "연결 전이라 전달되지 않았습니다. 다시 결정해 주세요", en: "It wasn't delivered because nothing was connected yet. Please decide again" },
   // 0.2.7 묶음 1(점검 D3-10): 대표가 결재 답의 전달을 그만뒀다.
-  "card.reopen_stopped": { ko: "전달을 그만둔 답입니다. {name:이} 받지 못했을 수 있으니 다시 결정해 주세요", en: "You stopped delivering this answer, so {name} may not have it. Please decide again" },
+  "card.reopen_stopped": { ko: "전달이 중단된 응답입니다. {name:이} 받지 못했을 수 있으니 다시 결정해 주세요", en: "You stopped delivering this answer, so {name} may not have it. Please decide again" },
   "card.reopen_by_owner": { ko: "{who:이} 닫았던 결재를 대표가 다시 열었습니다", en: "You reopened the decision {who} had closed" },
   "card.reopen_by_owner_reason": { ko: "{who:이} 닫았던 결재를 대표가 다시 열었습니다(닫은 이유: {reason})", en: "You reopened the decision {who} had closed (reason it was closed: {reason})" },
   // 0.2.7 묶음 4: ask 도구 replaces 로 새 카드가 앞 카드를 대신해 닫힌 이유.
   // 0.2.7 배포 전 확인(문제 3): 내부 번호(#d_…)를 싣지 않는다. 새 카드는 앱의 '새 카드 보기'(replacedBy)로 간다.
-  "card.replaced": { ko: "새 카드로 대신했습니다", en: "Replaced by a newer card" },
+  "card.replaced": { ko: "새 카드로 대체했습니다", en: "Replaced by a newer card" },
 
   // ---- 낱말 ----
   "word.unknown": { ko: "알 수 없음", en: "unknown" },

@@ -59,7 +59,7 @@ describe("재시작으로 꺼진 팀장의 알림은 묶음 하나로 (D2-4·D4-
     await next.waitFor("요약", () => summaries(next).length > 0);
     await Bun.sleep(150);
     expect(errorEvents(next)).toHaveLength(0);
-    expect(summaries(next).map((m) => m.body)).toEqual(["Mac이나 실행 엔진이 다시 시작되어 꺼졌던 팀원 3명을 다시 열었습니다."]);
+    expect(summaries(next).map((m) => m.body)).toEqual(["Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 3명의 세션을 다시 열었습니다."]);
   });
 
   test("다시 열지 못한 팀장이 있으면 그 묶음에 알림은 한 번이고, 요약에 그 이름이 있다", async () => {
@@ -73,7 +73,7 @@ describe("재시작으로 꺼진 팀장의 알림은 묶음 하나로 (D2-4·D4-
     await next.waitFor("묶음 끝", () => summaries(next).length > 0);
     expect(next.member(c.id).status).toBe("idle");
     for (const m of [a, b]) expect(next.store.getRestartWake(m.id)).toMatchObject({ state: "failed" });
-    expect(summaries(next).map((m) => m.body)).toEqual(["Mac이나 실행 엔진이 다시 시작되어 꺼졌던 팀원 3명 가운데 1명을 다시 열었습니다. 다시 열지 못한 팀원: 결제 연동, 검색 개선. 팀 화면에서 깨워 주세요."]);
+    expect(summaries(next).map((m) => m.body)).toEqual(["Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 3명 가운데 1명의 세션을 다시 열었습니다. 다시 열지 못한 팀원: 결제 연동, 검색 개선. 팀 화면에서 깨워 주세요."]);
     await rechecked(next);
     const events = errorEvents(next);
     expect(events).toHaveLength(1);
@@ -104,7 +104,7 @@ describe("재시작으로 꺼진 팀장의 알림은 묶음 하나로 (D2-4·D4-
     await third.waitFor("b 다시 열림", () => third.member(b.id).status === "idle" && !third.store.getRestartWake(b.id), 20_000);
     await third.waitFor("요약", () => summaries(third).length > 0);
     await rechecked(third);
-    expect(summaries(third).map((m) => m.body)).toEqual(["Mac이나 실행 엔진이 다시 시작되어 꺼졌던 팀원 2명 가운데 1명을 다시 열었습니다. 다시 열지 못한 팀원: 결제 연동. 팀 화면에서 깨워 주세요."]);
+    expect(summaries(third).map((m) => m.body)).toEqual(["Mac이나 실행 엔진이 다시 시작되어 종료됐던 팀원 2명 가운데 1명의 세션을 다시 열었습니다. 다시 열지 못한 팀원: 결제 연동. 팀 화면에서 깨워 주세요."]);
     expect(errorEvents(third).map((e) => e.memberId)).toEqual([a.id]);
     expect(third.store.getRestartWake(a.id)).toMatchObject({ state: "failed" });
     expect(third.store.getRestartWake(a.id)?.unreported).toBeUndefined();

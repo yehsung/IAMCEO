@@ -204,7 +204,7 @@ describe("CLI별 한도 알림과 안전한 이어가기", () => {
     expect(f.service.holdReason(f.member.id)).toBeNull();
     f.service.usageFailure(f.member, menu.raw, menu);
     expect(f.card()).toMatchObject({ status: "open", usageLimit: { stillLimited: true } });
-    expect(f.card().detail).toStartWith("아직 한도가 남아 있지 않습니다.");
+    expect(f.card().detail).toStartWith("아직 한도가 풀리지 않았습니다.");
     expect(f.store.requireDelivery(old.id).holdReason).toBe("usage_limit");
   });
   test("지문 변경·닫기 실패는 이어가기를 보내지 않음", async () => {
@@ -569,8 +569,8 @@ describe("사용 한도 카드: 계정 수를 가정하지 않는 글과 모델 
   const LIVE = "You're out of usage credits. Run /usage-credits to keep using Fable 5.2 or /model to switch models.";
   const OPUS = { k: "model:opus", label: "Opus로 바꿔 이어가기" }, SONNET = { k: "model:sonnet", label: "Sonnet으로 바꿔 이어가기" };
   // a176ecf 리뷰 F7: 출시된 iPhone(0.2.2·0.2.3)에는 모델 버튼이 없다. 앱 판과 상관없이 되는 길(팀장 설정, 총괄)도 함께 적는다.
-  const HINT = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어 가라고 하세요)";
-  const COMMON = `바로 이어 가려면 다른 모델을 고르세요${HINT}. 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`;
+  const HINT = "(고를 버튼이 없으면 팀장 설정에서 모델을 바꾸거나 총괄에게 모델을 바꿔 이어가라고 하세요)";
+  const COMMON = `바로 이어가려면 다른 모델을 고르세요${HINT}. 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.`;
   const lead = (f: ReturnType<typeof fixture>) => f.card().detail.split("\n\n")[0];
 
   test("로/으로, 모델 크레딧 소진 판별, 글에 이름이 나온 한도 모델", () => {
@@ -590,7 +590,7 @@ describe("사용 한도 카드: 계정 수를 가정하지 않는 글과 모델 
     const f = fixture();
     f.options.choices = () => [OPUS, SONNET];
     f.service.usageFailure(f.member, LIVE);
-    expect(lead(f)).toBe(`Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어 갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어 갑니다. ${COMMON}`);
+    expect(lead(f)).toBe(`Fable 5.2 사용 크레딧이 떨어졌습니다. 다른 모델로 바꾸면 바로 이어갑니다. 기다리면 크레딧이 채워질 때 자동으로 이어갑니다. ${COMMON}`);
     expect(f.card().options).toEqual([OPUS, SONNET, USAGE_RESUME_OPTION]);
     expect(USAGE_RESUME_OPTION).toEqual({ k: "resume", label: "계정을 바꿨거나 한도를 늘렸어요 · 이어가기" });
     expect(f.card().detail).not.toContain("같은 계정");
@@ -601,21 +601,21 @@ describe("사용 한도 카드: 계정 수를 가정하지 않는 글과 모델 
     const known = fixture(), menu = usageLimitMenu(menuText().replace("weekly limit", "Opus limit"), known.now)!;
     known.options.choices = () => [SONNET];
     known.service.usageFailure(known.member, menu.raw, menu);
-    expect(lead(known)).toMatch(new RegExp(`^\\d+월 \\d+일 오[전후] \\d+시에 한도가 풀리면 자동으로 이어 갑니다\\. 기다리셔도 됩니다\\. ${COMMON.replace(/[.'?()]/g, "\\$&")}$`));
+    expect(lead(known)).toMatch(new RegExp(`^\\d+월 \\d+일 오[전후] \\d+시에 한도가 풀리면 자동으로 이어갑니다\\. 기다리셔도 됩니다\\. ${COMMON.replace(/[.'?()]/g, "\\$&")}$`));
     const unknown = fixture();
     unknown.options.choices = () => [SONNET];
     unknown.service.usageFailure(unknown.member, "You've hit your Opus limit");
-    expect(lead(unknown)).toBe(`한도가 풀렸는지 가끔 다시 확인해 자동으로 이어 갑니다. 기다리셔도 됩니다. ${COMMON}`);
+    expect(lead(unknown)).toBe(`한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다. ${COMMON}`);
     const none = fixture();
     none.service.usageFailure(none.member, "You've hit your Opus limit");
-    expect(lead(none)).toBe("한도가 풀렸는지 가끔 다시 확인해 자동으로 이어 갑니다. 기다리셔도 됩니다. 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.");
+    expect(lead(none)).toBe("한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다. 다른 계정으로 로그인했거나 한도를 늘렸다면 '이어가기'를 누르세요.");
     expect(none.card().options).toEqual([USAGE_RESUME_OPTION]);
     // 이어가기를 눌렀는데 또 걸렸다.
     known.inspect = async () => ({ menu, state: "blocked" });
     await known.service.resumeUsage(known.card().id);
     known.service.usageFailure(known.member, menu.raw, menu);
     expect(known.card()).toMatchObject({ status: "open", usageLimit: { stillLimited: true } });
-    expect(lead(known)).toBe(`아직 한도가 남아 있지 않습니다. 기다리거나 다른 모델을 고르세요${HINT}.`);
+    expect(lead(known)).toBe(`아직 한도가 풀리지 않았습니다. 기다리거나 다른 모델을 고르세요${HINT}.`);
   });
 
   // a176ecf 리뷰 F1: 5시간·주간·이름 없는 한도와 Codex 한도는 계정 전체의 한도다. 다른 모델로 바꿔도 곧바로 다시 걸리고 모델 지정만 낮아진 채 남는다.
@@ -630,7 +630,7 @@ describe("사용 한도 카드: 계정 수를 가정하지 않는 글과 모델 
       f.inspect = async () => ({ menu: null, state: "error" });
       await f.service.resumeUsage(f.card(cli).id);
       f.service.usageFailure(m, raw);
-      expect(f.card(cli).detail.split("\n\n")[0]).toBe("아직 한도가 남아 있지 않습니다. 한도가 풀리면 자동으로 이어 갑니다.");
+      expect(f.card(cli).detail.split("\n\n")[0]).toBe("아직 한도가 풀리지 않았습니다. 한도가 풀리면 자동으로 이어갑니다.");
     }
   });
 

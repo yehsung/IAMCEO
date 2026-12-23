@@ -155,6 +155,12 @@ final class Router {
             self.destination = tab
         })
     }
+    /// 지금 탭에서 팀장·자료 하나를 열어 둔 때. 길(phonePaths)로 연 것과 팀·자료 목록에서 바로 연 것(memberID·fileID) 둘 다 본다.
+    var secretaryDetailOpen: Bool {
+        if phonePaths[destination]?.isEmpty == false { return true }
+        return destination == .team && memberID != nil || destination == .files && fileID != nil
+    }
+
     /// 대화 탭의 길. 화면 이동(destination)과 화면마다의 길(phonePaths)은 비서 모드가 아닐 때와 같은 값이라, 이 라우터를 부르는 곳은
     /// 어느 뼈대인지 몰라도 된다.
     var secretaryPath: Binding<[PhoneRoute]> {

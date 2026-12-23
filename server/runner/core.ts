@@ -3061,7 +3061,7 @@ export class CoreRunner implements FullRunner {
       if (target && prompt.dialog.selected !== target.n) return "failed";
       if (this.manualLease(member.id)) return "controlled";
       answered = true;
-      // 엔진(herdr-core 0.1.18)의 상태 조건은 terminal.send 의 idle·working 뿐이고 terminal.keys 에는 없다. '막혀 있을 때만'은 걸 수 없어 바로 앞에서 다시 읽는 것으로 지킨다.
+      // 엔진(herdr-core 고정 판)의 상태 조건은 terminal.send 의 idle·working 뿐이고 terminal.keys 에는 없다. '막혀 있을 때만'은 걸 수 없어 바로 앞에서 다시 읽는 것으로 지킨다.
       if (reply.kind === "text") await write("terminal.send", { text: cleanText(reply.text), force: true, wait: false });
       else await write("terminal.keys", { keys: [reply.kind === "key" ? reply.key : "enter"] });
       const deadline = Date.now() + (this.deps.screenAnswerSettleMs ?? 5_000);

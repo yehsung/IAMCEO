@@ -4,8 +4,8 @@ import SwiftUI
 //
 // 대표(12-23): "비서와의 채팅창도 그냥 그게 메인이 되게끔 나머지들은 좀 숨겨놓고 원할때 언제든 접근가능하게". 비서 모드 프로젝트에서는
 // 대화가 첫 탭이고(AppShell.secretaryPhone) 결재함·팀·자료가 아래 막대에 함께 있다. 이 파일은 대화 화면의 나머지 길이다:
-// - SecretaryLeadingButton: 왼쪽 위. 비서 대화면 메뉴, 팀 소식·팀장 칸이면 비서 대화로 돌아가기.
-// - SecretaryMenuSheet: 맡긴 일·팀 소식·결정 기록·한눈에 보기·설정과 아잉이 바꾸기.
+// - SecretaryLeadingButton: 왼쪽 위. 네 탭에서는 메뉴, 메뉴에서 들어간 화면이면 비서 대화로 돌아가기.
+// - SecretaryDrawer / SecretaryMenu: 왼쪽에서 밀려 나오는 메뉴. 맡긴 일·팀 소식·결정 기록·한눈에 보기·설정과 아잉이 바꾸기.
 // - PendingDecisionsButton / PendingDecisionsSheet: 기다리는 결재를 그 자리에서 모아 답한다.
 
 /// 화면 글자 한곳.
@@ -48,26 +48,24 @@ struct SheetSource: ViewModifier {
     }
 }
 
+/// 왼쪽 위 단추. 네 탭에서는 메뉴, 메뉴에서 들어간 화면(한눈에 보기·팀 소식·팀장 칸)에서는 비서 대화로 돌아가기.
 struct SecretaryLeadingButton: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
+    let back: (() -> Void)?
 
     var body: some View {
-        if store.isSecretaryThread(router.chatTarget) {
-            let look = store.navBadgeDanger(for: .home) || store.teamThreadsNeedLook(router: router, drafts: drafts)
-            Button { router.secretaryMenu = true } label: {
-                Image(systemName: "line.3.horizontal")
-                    .overlay(alignment: .topTrailing) {
-                        if look { Circle().fill(CE.danger).frame(width: 7, height: 7).offset(x: 6, y: -5) }
-                    }
-            }
-            .accessibilityLabel(SecretaryHomeText.menu)
-            .accessibilityValue(look ? String(localized: "확인할 것 있음") : "")
-        } else {
-            Button { router.chatTarget = nil } label: { Image(systemName: "chevron.left") }
-                .accessibilityLabel(SecretaryHomeText.backToSecretary)
+        let look = back == nil && (store.navBadgeDanger(for: .home) || store.teamThreadsNeedLook(router: router, drafts: drafts))
+        Button { if let back { back() } else { router.secretaryMenu = true } } label: {
+            Image(systemName: back == nil ? "line.3.horizontal" : "chevron.left")
+                .contentTransition(.symbolEffect(.replace))
+                .overlay(alignment: .topTrailing) {
+                    if look { Circle().fill(CE.danger).frame(width: 7, height: 7).offset(x: 6, y: -5) }
+                }
         }
+        .accessibilityLabel(back == nil ? SecretaryHomeText.menu : SecretaryHomeText.backToSecretary)
+        .accessibilityValue(look ? String(localized: "확인할 것 있음") : "")
     }
 }
 
@@ -86,45 +84,171 @@ struct PendingDecisionsButton: View {
     }
 }
 
-/// 메뉴: iOS 의 시트·목록·배지를 그대로 쓴다.
-struct SecretaryMenuSheet: View {
+/// 머리 자리(`height`)를 비우고 그 아래에 그린다. 시스템 내비 막대는 감춘다.
+struct UnderSecretaryTop: ViewModifier {
+    let height: CGFloat
+    let driver: SecretaryTabDriver
+    func body(content: Content) -> some View {
+        content
+            .ceBar(.top) { Color.clear.frame(height: height).allowsHitTesting(false).accessibilityHidden(true) }
+            .modifier(SoftScrollEdges())
+            .toolbar(.hidden, for: .navigationBar)
+            .background { AmbientBackground() }
+            .background { SecretaryTabLink(driver: driver).allowsHitTesting(false).accessibilityHidden(true) }
+    }
+}
+
+/// 왼쪽 메뉴를 얼마나 열지. 손가락을 따라가는 셈만 따로 둔다(시험).
+enum SecretaryDrawerMath {
+    static func width(screen: CGFloat) -> CGFloat { min(320, (screen * 0.82).rounded()) }
+    /// 손가락이 움직인 만큼. 열려 있던 정도(0 또는 1)에서 시작한다.
+    static func progress(from start: CGFloat, moved: CGFloat, width: CGFloat) -> CGFloat {
+        guard width > 0 else { return start }
+        return min(1, max(0, start + moved / width))
+    }
+    /// 손을 뗐을 때 열릴지. `projected` 는 가던 빠르기로 더 갔을 자리까지의 움직임이다.
+    static func opens(from start: CGFloat, projected: CGFloat, width: CGFloat) -> Bool {
+        width > 0 && start + projected / width > 0.5
+    }
+}
+
+/// 대표 12-23 "왼쪽 위 버튼 누르면 왼쪽에서 튀어나와야지": 메뉴는 누른 단추 쪽인 왼쪽에서 나온다. 화면 왼쪽 끝을 밀어도 열리고,
+/// 왼쪽으로 밀거나 바깥을 누르면 닫힌다. 아래 막대까지 덮는다.
+struct SecretaryDrawer: ViewModifier {
+    @Environment(Router.self) private var router
+    let driver: SecretaryTabDriver
+    /// 메뉴에서 들어간 화면이면 돌아가기. 그때 왼쪽 끝을 밀면 메뉴 대신 돌아간다. 밀 때마다 지금 화면을 묻는다.
+    let back: () -> (() -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 0 닫힘, 1 열림.
+    @State private var progress: CGFloat = 0
+    /// 안에 든 것은 여는 동안에만 그린다.
+    @State private var filled = false
+    @State private var dragging = false
+    @State private var screen: CGFloat = 0
+
+    private var width: CGFloat { SecretaryDrawerMath.width(screen: screen) }
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHidden(router.secretaryMenu)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
+            .overlay(alignment: .leading) { panel }
+            .onChange(of: router.secretaryMenu, initial: true) { _, open in settle(open) }
+            .onAppear {
+                driver.edgeMoved = { edge($0, ended: false) }
+                driver.edgeEnded = { edge($0, ended: true) }
+            }
+            .onChange(of: canSwipeOpen, initial: true) { _, on in driver.edgeEnabled = on }
+    }
+
+    private func edge(_ moved: CGFloat, ended: Bool) {
+        if let back = back() { if ended, moved > width / 3 { back() }; return }
+        if ended { finish(SecretaryDrawerMath.opens(from: 0, projected: moved, width: width)); return }
+        filled = true
+        progress = SecretaryDrawerMath.progress(from: 0, moved: moved, width: width)
+    }
+
+    /// 팀장·자료 하나를 연 화면에서는 시스템의 뒤로 밀기가 이 자리를 쓴다.
+    private var canSwipeOpen: Bool { !router.secretaryMenu && !router.secretaryDetailOpen }
+
+    private var panel: some View {
+        ZStack(alignment: .leading) {
+            if filled {
+                Color.black.ignoresSafeArea()
+                    .opacity(0.5 * progress)
+                    .contentShape(Rectangle())
+                    .onTapGesture { router.secretaryMenu = false }
+                    .accessibilityHidden(true)
+                    .transition(.identity)
+            }
+            ZStack {
+                if filled {
+                    SecretaryMenu(lively: router.secretaryMenu) { action in
+                        // 밀어서 닫는 손가락이 줄 위에서 떨어져도 누른 것이 아니다.
+                        guard !dragging else { return }
+                        router.secretaryMenu = false
+                        action()
+                    }
+                    .transition(.identity)
+                }
+            }
+            .frame(width: width)
+            .frame(maxHeight: .infinity)
+            .background {
+                let shape = UnevenRoundedRectangle(bottomTrailingRadius: 26, topTrailingRadius: 26, style: .continuous)
+                shape.fill(CE.bg).overlay { shape.fill(CE.palette.sidebar) }.ignoresSafeArea()
+            }
+            .offset(x: reduceMotion ? 0 : (progress - 1) * width)
+            .opacity(reduceMotion ? progress : 1)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityAction(.escape) { router.secretaryMenu = false }
+        }
+        .allowsHitTesting(filled)
+        .accessibilityHidden(!router.secretaryMenu)
+        .simultaneousGesture(closing)
+    }
+
+    private var closing: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .onChanged { value in
+                if !dragging {
+                    guard router.secretaryMenu, abs(value.translation.width) > abs(value.translation.height) else { return }
+                    dragging = true
+                }
+                progress = SecretaryDrawerMath.progress(from: 1, moved: value.translation.width, width: width)
+            }
+            .onEnded { value in
+                guard dragging else { return }
+                finish(SecretaryDrawerMath.opens(from: 1, projected: value.predictedEndTranslation.width, width: width))
+                Task { @MainActor in dragging = false }
+            }
+    }
+
+    private func finish(_ open: Bool) {
+        if router.secretaryMenu == open { settle(open) } else { router.secretaryMenu = open }
+    }
+
+    private func settle(_ open: Bool) {
+        if open {
+            filled = true
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0)) { progress = open ? 1 : 0 } completion: {
+            if !router.secretaryMenu, progress == 0 { filled = false }
+            if open { UIAccessibility.post(notification: .screenChanged, argument: nil) }
+        }
+    }
+}
+
+/// 왼쪽 메뉴에 든 것. 고르면 메뉴가 닫히면서 그 화면이 열린다.
+struct SecretaryMenu: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
-    /// 시트가 다 닫힌 뒤에 할 일(닫히는 시트 위에는 다른 시트를 띄울 수 없다).
-    @State private var next: (() -> Void)?
+    let lively: Bool
+    let leave: (@escaping () -> Void) -> Void
 
     var body: some View {
-        List {
-            if let character = store.secretaryCharacter {
-                Section { profile(character) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 6, leading: 4, bottom: 0, trailing: 4))
-            }
-            Section {
-                row("checklist", RequestBoardText.title, SecretaryHomeText.requestLine(store.requestSummary)) { router.openRequestBoard() }
-                row("bubble.left", SecretaryText.teamNews, nil, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
-                row("bookmark", DecisionRecordText.title, nil) {
-                    if let id = store.selectedProjectID { router.showProjectRules(id: id) }
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let character = store.secretaryCharacter { profile(character).padding(.bottom, 10) }
+                    row("checklist", RequestBoardText.title, SecretaryHomeText.requestLine(store.requestSummary)) { router.openRequestBoard() }
+                    row("bubble.left", SecretaryText.teamNews, nil, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
+                    row("bookmark", DecisionRecordText.title, nil) {
+                        if let id = store.selectedProjectID { router.showProjectRules(id: id) }
+                    }
+                    row("square.grid.2x2", SecretaryHomeText.homeTitle, nil, dot: store.navBadgeDanger(for: .home)) { router.go(.home) }
                 }
-                row("square.grid.2x2", SecretaryHomeText.homeTitle, nil, dot: store.navBadgeDanger(for: .home)) { router.go(.home) }
+                .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 12)
             }
-            Section { row("gearshape", String(localized: "설정"), nil) { router.showSettings = true } }
+            .scrollBounceBehavior(.basedOnSize)
+            row("gearshape", String(localized: "설정"), nil) { router.showSettings = true }
+                .padding(.horizontal, 10).padding(.vertical, 6)
         }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(14)
-        .environment(\.defaultMinListRowHeight, 46)
-        .contentMargins(.top, 14, for: .scrollContent)
-        .scrollContentBackground(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .tint(CE.accent)
-        .presentationDetents([.height(364), .large])
-        .presentationDragIndicator(.visible)
-        .modifier(CleanSheetBackground())
-        .onDisappear { next?(); next = nil }
-        // 모드가 꺼지면 뼈대가 탭으로 바뀐다: 메뉴도 닫는다.
-        .onChange(of: store.chatFirst) { _, on in if !on { router.secretaryMenu = false } }
+        .buttonStyle(SecretaryMenuRowStyle())
     }
-
-    private func leave(_ action: @escaping () -> Void) { next = action; router.secretaryMenu = false }
 
     /// 이 프로젝트의 아잉이. 새 서버면 눌러서 바꾼다.
     private func profile(_ character: SecretaryCharacter) -> some View {
@@ -134,12 +258,14 @@ struct SecretaryMenuSheet: View {
             leave { router.secretaryCharacter = SecretaryCharacterSelection(projectID: id) }
         } label: {
             HStack(spacing: 12) {
-                SecretaryAvatar(character: character, size: 44, lively: true)
-                Text(store.currentProjectName).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                SecretaryAvatar(character: character, size: 44, lively: lively)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.currentProjectName).font(.headline).foregroundStyle(CE.ink).lineLimit(1)
+                    if changes { Text("캐릭터 바꾸기").font(.footnote).foregroundStyle(CE.ink2) }
+                }
                 Spacer(minLength: 8)
-                if changes { Text("아잉이 바꾸기").font(.subheadline).foregroundStyle(.secondary) }
             }
-            .contentShape(Rectangle())
+            .frame(minHeight: 60)
         }
         .disabled(!changes)
         .accessibilityElement(children: .combine)
@@ -154,22 +280,19 @@ struct SecretaryMenuSheet: View {
                 if let detail { Text(detail).font(.footnote).monospacedDigit().foregroundStyle(CE.ink2).lineLimit(1) }
                 if dot { Circle().fill(CE.danger).frame(width: 8, height: 8).accessibilityLabel("확인할 것 있음") }
             }
-            .contentShape(Rectangle())
+            .frame(minHeight: 48)
         }
-        .modifier(CleanListRow())
         .accessibilityElement(children: .combine)
     }
 }
 
-/// 깔끔: 시트는 뒤가 비치지 않는 옅은 회색, 줄은 흰 판 한 겹(구분선 없음).
-struct CleanSheetBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if CE.borderless { content.presentationBackground(CE.palette.sidebar) } else { content }
-    }
-}
-struct CleanListRow: ViewModifier {
-    func body(content: Content) -> some View {
-        if CE.borderless { content.listRowBackground(CE.surface).listRowSeparator(.hidden) } else { content }
+/// 메뉴 줄: 평소에는 바탕이 없고 누르는 동안만 옅은 판이 깔린다.
+struct SecretaryMenuRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 12)
+            .background(CE.surface.opacity(configuration.isPressed ? 1 : 0), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
     }
 }
 

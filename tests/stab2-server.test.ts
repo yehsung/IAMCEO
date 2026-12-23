@@ -138,7 +138,7 @@ describe("orch-b-2: 띄우자마자 끝나는 세션을 끝없이 다시 띄우�
     const f = fixture({ quickExitMs: 60_000, quickExitRetryMs: 60_000 }), w = f.worker({ status: "asleep", paneId: null });
     f.fake.sendImpl = async () => ({ ok: false, reason: "gone", retryable: false, deliveryEffect: "not_written", detail: "terminal exited" });
     const d = f.say(w);
-    const notices = () => f.store.listMessages(f.project.id).filter(m => m.body.includes("시작하자마자 끝나기를 되풀이"));
+    const notices = () => f.store.listMessages(f.project.id).filter(m => m.body.includes("시작 직후 반복해서 종료되어"));
     for (let i = 1; i <= 3; i++) {
       await f.orch.pump(w.id);
       expect(f.fake.starts).toHaveLength(i);

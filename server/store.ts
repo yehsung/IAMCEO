@@ -572,6 +572,8 @@ const WORKTREE_MODE_KEY = "worktreeMode";
 export const DEFAULT_WORKTREE_MODE: WorktreeModeSetting = { enabled: false, base: "", pmMayMerge: false, maxActive: 2, maxWorktrees: 4 };
 /** 살아 있는 작업본 기록(§2): 이 상태의 기록이 있는 동안 그 프로젝트는 '쓰는 중'이다. */
 const LIVE_WORKTREE_SQL = "('active','removing','removed','closing','kept')";
+/** 팀장이 지금 쓰는 작업본(닫는 중이거나 닫힌 뒤 남은 것은 뺀다). */
+const CURRENT_WORKTREE_SQL = "('active','removing','removed')";
 /** 0.2.13: compactAtPct 의 뜻이 모델 전체 창 대비로 바뀐 뒤라는 표식. 없으면 처음 열 때 옛 기본 70 을 40 으로 옮긴다. */
 const COMPACT_BASIS_KEY = "compactBasis";
 /** 재시작으로 꺼졌고 아직 다시 열지 않은 팀장의 표식(팀장 id → RestartWake). 같은 까닭으로 settings 표의 별도 키다. */
@@ -626,7 +628,7 @@ const MAX_ACTIVITY_TEXT = 4000;
 // 현재 세대의 마지막 생성 순서를 따른다. 이전 journal의 늦은 갱신은 새 작업을 덮지 않는다.
 /** 0.3.0: 팀원 응답의 작업본 칸(Member.worktree). 작업본 표가 없는 DB(이주 도중에 바로 넘겨받은 DB)에서는 NULL 로 읽는다. */
 const MEMBER_WORKTREE_COLUMN = `(SELECT json_object('id', w.id, 'dir', w.dir, 'path', w.path, 'branch', w.branch, 'base', w.base_ref, 'state', w.state, 'ahead', w.last_ahead, 'dirty', w.last_dirty)
-    FROM member_worktrees w WHERE w.member_id = m.id AND w.state IN ('active','removing','removed') ORDER BY w.created_at DESC LIMIT 1) AS worktree_json`;
+    FROM member_worktrees w WHERE w.member_id = m.id AND w.state IN ${CURRENT_WORKTREE_SQL} ORDER BY w.created_at DESC LIMIT 1) AS worktree_json`;
 const MEMBER_SELECT_HEAD = `SELECT m.*, (SELECT COUNT(*) FROM deliveries d WHERE d.member_id = m.id AND d.status IN ('queued','held')) AS queued_count,`;
 const MEMBER_SELECT = `${MEMBER_SELECT_HEAD}
   ${MEMBER_WORKTREE_COLUMN},
@@ -2312,7 +2314,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 그 팀장이 지금 쓰는 작업본(active|removing|removed). 없으면 null(공용 팀장·총괄·비서·꺼진 프로젝트). */
   getWorktreeForMember(memberId: string): WorktreeRecord | null {
     if (!this.worktreesReady) return null;
-    const r = this.row("SELECT * FROM member_worktrees WHERE member_id = ? AND state IN ('active','removing','removed') ORDER BY created_at DESC LIMIT 1", memberId);
+    const r = this.row(`SELECT * FROM member_worktrees WHERE member_id = ? AND state IN ${CURRENT_WORKTREE_SQL} ORDER BY created_at DESC LIMIT 1`, memberId);
     return r ? toWorktree(r) : null;
   }
 

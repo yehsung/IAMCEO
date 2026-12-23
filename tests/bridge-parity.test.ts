@@ -109,7 +109,9 @@ async function trace(file: string, play: (b: Bridge) => Promise<void>, reply: Re
     const code = await bridge.exit();
     const swap = plain(bridge);
     const seen = bridge.seen.map(s => ({ ...s, body: swap(s.body) }));
-    return { seen, out: swap(bridge.out), err: swap(bridge.err), code };
+    // Bun 이 스스로 죽으며 찍는 호출 자리(파일·줄)와 fd 번호는 코드가 바뀌면 당연히 다르다. 오류의 글만 견준다.
+    const err = swap(bridge.err).replace(/^ +at .*\n/gm, "").replace(/^( +fd: )\d+/gm, "$1N");
+    return { seen, out: swap(bridge.out), err, code };
   } finally { bridge.proc.kill("SIGKILL"); }
 }
 /** 두 도우미에 같은 일을 시켜 모두 같은지 보고, 그 한 벌을 돌려준다. */
@@ -237,6 +239,9 @@ describe("프로토콜", () => {
         `${JSON.stringify(rpc(7, "ping"))}\r\n`, `  ${JSON.stringify(rpc(8, "ping"))}  \n`,
         // task 를 달라는 요청
         rpc(9, "ping", { task: {} }), rpc(9, "tools/list", { task: { ttl: 1 } }), rpc(9, "initialize", { ...HELLO, task: {} }), tool(9, "post", {}, { task: {} }), tool(9, "post", {}, { task: { ttl: "x" } }), rpc(9, "없음", { task: {} }),
+        // 너무 큰 수
+        '{"jsonrpc":"2.0","id":10,"method":"ping","params":{"task":{"ttl":1e400}}}\n', '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"post","task":{"ttl":1e400}}}\n',
+        '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":1e400,"arguments":{"a":1e400}}}\n', '{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{"cursor":-1e400}}\n',
       ]) { b.send(item); await b.replies(++n); }
     });
   }, 20_000);
@@ -390,7 +395,7 @@ describe("긴 기다림과 취소", () => {
     await both(async b => {
       b.send(tool("a", "post", { title: "오래" }, { _meta: { progressToken: 0 } }));
       await b.requests("/agent/tool", 1);
-      b.send(note("notifications/cancelled", { requestId: "없는 것", reason: "x" }), note("notifications/cancelled", { requestId: "a", reason: "사용자가 멈춤" }));
+      b.send(note("notifications/cancelled", { requestId: "없는 것", reason: "x" }), note("notifications/cancelled", { requestId: "a", reason: 5 }), note("notifications/cancelled", { requestId: "a", 더: 1 }));
       await b.sync();
       // 같은 id 를 다시 써도 된다.
       b.send(tool("a", "post", { title: "다시" }));

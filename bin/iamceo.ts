@@ -322,6 +322,8 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     if (!options.signal?.aborted) await orch.initializeRuntime();
     // CoreRunner restores persisted identity-bound leases as it reattaches; only recover may resume the queue.
     if (!options.signal?.aborted) await orch.recover();
+    // 0.4.0: 실행하던 카드(반영·올리기 등)를 결과로 확인한다. 기다리지 않는다.
+    if (!options.signal?.aborted) (await import("../server/server-cards.ts")).serverCards(store).recover();
     worker = new PushWorker(push, client, { onError: () => console.error("푸시 저장 오류") });
     if (!options.signal?.aborted) {
       unsubscribe = bus.subscribe(() => { void worker!.wake().catch(() => console.error("푸시 저장 오류")); });

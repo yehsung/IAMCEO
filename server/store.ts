@@ -66,6 +66,7 @@ import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, Do
 import type { RunnerTerminalIdentity } from "./runner/types.ts";
 import type { Bus } from "./bus.ts";
 import { forgetFlow, projectFlowField } from "./project-flow.ts";
+import { serverCards } from "./server-cards.ts";
 import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
 import { baseTitle, pickPrevious, planTidy, tidyFamilies, tidyReport, unchainedKey, VERSION_WINDOW_MS, type ChainBasis, type ChainFile, type TidyBlocks, type TidyPlan, type TidyReport } from "./file-versions.ts";
 import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY } from "./tailnet-https.ts";
@@ -3393,10 +3394,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const r = this.row("SELECT * FROM decisions WHERE id = ?", id);
     return r ? this.readDecision(r) : null;
   }
-  /** 0.3.5: 붙은 자료를 대표 글과 견준 결과를 더한다(글자 비교가 on 이고 견준 적이 있을 때만). */
+  /** 0.3.5: 붙은 자료를 대표 글과 견준 결과를 더한다(글자 비교가 on 이고 견준 적이 있을 때만). 0.4.0: 서버가 실행하는 카드면 그 변경(change)도. */
   private readDecision = (r: Row): Decision => {
-    const decision = toDecision(r), textCheck = decisionTextCheck(this, decision);
-    return textCheck ? { ...decision, textCheck } : decision;
+    const decision = toDecision(r), textCheck = decisionTextCheck(this, decision), change = serverCards(this).changeOf(decision.id);
+    return textCheck || change ? { ...decision, ...(textCheck ? { textCheck } : {}), ...(change ? { change } : {}) } : decision;
   };
   /** 0.3.5: 카드는 그대로인데 견준 결과(textCheck)가 새로 생겼다. 앱이 다시 그리게 알린다. */
   refreshDecision(id: string): void {
@@ -3792,6 +3793,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.bumpBoard(decision.projectId);
       this.emit({ type: "decision", decision });
       this.emitProjects();
+      return decision;
+    });
+  }
+
+  /** 0.4.0: 결재 줄은 그대로인데 함께 싣는 것(Decision.change)이 바뀌었다. 판을 올려 화면에 다시 알린다. */
+  touchDecision(id: string): Decision {
+    return this.transaction(() => {
+      this.run("UPDATE decisions SET updated_at = ? WHERE id = ?", this.nextDecisionStamp(id), id);
+      const decision = this.requireDecision(id);
+      this.emit({ type: "decision", decision });
       return decision;
     });
   }

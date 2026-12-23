@@ -114,6 +114,7 @@ import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "
 import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
+import { serverCards } from "./server-cards.ts";
 import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
@@ -983,6 +984,8 @@ export class Orchestrator implements OrchestratorApi {
       answerDecision: (decisionId, req, relayed) => {
         // 0.3.5(디스크-1): 폴더를 휴지통으로 옮기는 카드는 비서가 대신 답하지 않는다.
         if (this.workFolders.owns(decisionId)) throw new ApiError(403, ERROR_CODES.storage_cleanup_owner_only.ko, "storage_cleanup_owner_only");
+        // 0.4.0: 누르면 서버가 올리거나 켜거나 지우는 카드도 대표만 답한다(반영 카드는 지금 길로 PM 에게 간다).
+        if (serverCards(this.store).ownerOnly(decisionId)) throw new ApiError(403, ERROR_CODES.owner_only_card.ko, "owner_only_card");
         return this.ownerFlows.answerDecision(decisionId, req, relayed);
       },
       stopForCancel: (member, delivery, sourceId) => this.stopForCancel(member, delivery, sourceId),
@@ -3730,8 +3733,8 @@ export class Orchestrator implements OrchestratorApi {
     return this.toolPermissions.request(member, input, signal);
   }
   /** 0.3.4: 글로 답한 화면 카드에 온 답이 앞의 것과 같은가. null 이면 그런 카드가 아니다(글은 저장하지 않아 저장소가 견줄 수 없다). */
-  /** 이 답을 서버가 스스로 처리하는가(오래된 작업 폴더 카드). 그러면 실행기 연결을 묻지 않는다. */
-  handlesAnswer(decisionId: string, req: AnswerReq): boolean { return this.workFolders.owns(decisionId) && !req.note?.trim(); }
+  /** 이 답을 서버가 스스로 처리하는가(오래된 작업 폴더 카드, 0.4.0 의 서버 카드). 그러면 실행기 연결을 묻지 않는다. */
+  handlesAnswer(decisionId: string, req: AnswerReq): boolean { return this.workFolders.owns(decisionId) && !req.note?.trim() || serverCards(this.store).handles(decisionId, req); }
   sameTypedAnswer(decisionId: string, req: AnswerReq): boolean | null { return this.toolPermissions.sameTypedAnswer(decisionId, req); }
   /** K(E2): 같은 카드를 다시 기다린다(/agent/permission/wait). */
   async waitToolPermission(member: Member, id: string, signal?: AbortSignal): Promise<ToolPermissionPoll> {
@@ -3772,6 +3775,9 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.5(디스크-1): 오래된 작업 폴더 카드에서 선택지만 고른 답은 서버가 맡는다. 메모가 있으면 보통 결재처럼 총괄에게 간다.
     const cleaned = this.workFolders.answer(decisionId, req);
     if (cleaned) return cleaned;
+    // 0.4.0: 누르면 서버가 실행하는 카드(server/server-cards.ts). 첫 선택지만 골랐을 때 서버가 맡고, 메모가 있으면 보통 결재처럼 간다.
+    const carried = serverCards(this.store).answer(decisionId, req, () => this.ownerFlows.answerDecision(decisionId, req));
+    if (carried) return carried;
     return this.ownerFlows.answerDecision(decisionId, req);
   }
 

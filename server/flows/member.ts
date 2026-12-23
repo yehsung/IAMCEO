@@ -11,6 +11,7 @@ import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemAnswers, parseItems, partialAnswerOf, RISKY_DECISION, type NewDecisionItem } from "../decision-items.ts";
+import { serverCards } from "../server-cards.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, teamFacing, unresolvedReportLine } from "./secretary.ts";
 import { isPm, stripInternalIds } from "../secretary.ts";
@@ -559,7 +560,8 @@ export class MemberFlows {
       if (d.answeredBy === "secretary") continue;
       const option = d.options.find((o) => o.k === d.choice);
       // 버튼 글은 대표가 보고 누른 그대로만 친다. 설명·버튼 글의 일부는 직원이 쓴 글이라 대표의 말이 아니다.
-      if (option && option.k !== BY_ITEM && normalizeSpace(option.label) === quote) return { id: d.id, text: option.label, at: d.answeredAt, card: d.title };
+      // 0.4.0: 서버가 실행하는 카드(올리기 등)에서 한 번 누른 것은 그 대상 하나의 허락이다. 다른 일의 근거로 다시 쓰지 못하게 버튼 글만 뺀다(메모는 대표 말이다).
+      if (option && option.k !== BY_ITEM && normalizeSpace(option.label) === quote && !serverCards(this.store).choiceSpent(d.id)) return { id: d.id, text: option.label, at: d.answeredAt, card: d.title };
       if (d.note && matches(d.note)) return { id: d.id, text: d.note, at: d.answeredAt };
     }
     // 0.3.5 목록 결재: 대표가 항목에서 고른 버튼 글과 메모(같은 잣대). 비서가 옮긴 항목은 ownerItemAnswers 가 뺀다.

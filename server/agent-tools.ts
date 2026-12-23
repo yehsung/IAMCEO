@@ -8,6 +8,7 @@ import { FilePublication, importPath, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPL
 import { createStorageReferences } from "./storage-maintenance.ts";
 import { toStorageError } from "./storage-errors.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
+import { serverCards } from "./server-cards.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
 import type { AssignResult, Orchestrator, UrgentWaitReason } from "./orchestrator.ts";
@@ -1105,8 +1106,8 @@ function secretaryBoardView(orch: ToolHost, member: Member) {
       // 0.3.1(T10): 메모가 필요한 선택지(needsNote)·자료 id 도 싣는다(비서가 카드가 묻는 것을 함께 묻고 자료를 잇게).
       ...(d.items ? {} : { options: d.options.map((o) => ({ k: o.k, label: o.label, ...(o.desc ? { desc: o.desc } : {}), ...(o.needsNote ? { needsNote: true } : {}) })), ...(d.rec ? { rec: d.rec } : {}) }),
       ...(d.fileId ? { fileId: d.fileId } : {}),
-      // 사용 한도·도구 승인 카드는 대표만 답한다(decision_answer 가 거절한다).
-      ...(d.kind ? { ownerOnly: true } : {}),
+      // 사용 한도·도구 승인 카드와 0.4.0 의 올리기·켜기 카드는 대표만 답한다(decision_answer 가 거절한다).
+      ...(d.kind || serverCards(orch.store).ownerOnly(d.id) ? { ownerOnly: true } : {}),
     })),
     requests,
     ...(recentDone.length ? { recentDone } : {}),

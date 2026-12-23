@@ -39,7 +39,7 @@ MCP stdio ── iamceo mcp /agent/* ───┴─ Bun / SQLite / Orchestrator
 | `server/orchestrator.ts`, `agent-tools.ts` | 전달·세션 교체·재결합과 MCP 업무 도구 |
 | `server/runner/core-client.ts`, `core.ts`, `providers.ts` | core protocol, 멤버 소유권·입력·수동 제어, 공식 CLI 인자 |
 | `server/runner/types.ts` | Runner·TerminalControl 계약 |
-| `server/roles/`, `bin/mcp-bridge.ts` | 역할 프롬프트·stdio MCP 브리지 |
+| `server/roles/`, `bin/mcp-bridge.ts`, `bin/mcp-stdio.ts` | 역할 프롬프트·stdio MCP 브리지 |
 | `bin/iamceo.ts` | serve·service·status·attach·MCP·직접 CLI join |
 | `native/` | SwiftUI macOS/iOS, REST·Keychain·로컬 호스트 기능 |
 | `shared/types.ts`, `shared/artifact-kit.ts` | 도메인 타입·네이티브 아티팩트 문서 조립 |

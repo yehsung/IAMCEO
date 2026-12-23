@@ -1,10 +1,11 @@
 // D5 호환 게이트(scripts/compat-decoders/run.ts)의 손질 부분: 태그 파일에서 해석부만 원문 그대로 꺼내기, 버전 머리글을 보내는
 // 출시 앱(0.2.4 부터)의 덤프가 그 앱이 실제로 보내는 머리글로 받은 것인지 견주기. git 은 부르지 않는다(가짜 show).
 // 실제 태그로 빌드해 덤프를 읽는 것은 scripts/check.sh compat 이 한다.
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appHeadersDumpDir, checkAppHeaders, deleteAt, loadReleases, MUTATIONS, mutationsFor, releaseSource, sampleEntryApplies, sampleFolders, type ReleaseFile, type SampleTooth, type SliceFile } from "../scripts/compat-decoders/run.ts";
+import { appHeadersDumpDir, checkAppHeaders, deleteAt, loadReleases, main, MUTATIONS, mutationsFor, newestReleaseTag, releaseSource, sampleEntryApplies, sampleFolders, type ReleaseFile, type SampleTooth, type SliceFile } from "../scripts/compat-decoders/run.ts";
 import { SERVER_TEXTS } from "../shared/server-text.ts";
 import { APP_HEADERS, REPLY_STATES } from "../shared/types.ts";
 
@@ -222,6 +223,33 @@ describe("0.2.6: 답 상태와 서버 글 코드", () => {
   });
 });
 
+describe("새로 나간 판", () => {
+  const newest = newestReleaseTag();
+  test.skipIf(newest === null)("가장 새 출시 태그가 releases.json 에 있다", () => {
+    // 떨어지면: docs/releasing.md 5절대로 그 태그를 scripts/compat-decoders/releases.json 에 더하고 check.sh compat 을 돌린다.
+    expect(loadReleases().map(release => release.tag)).toContain(newest!);
+  });
+
+  test("태그가 있는 자리에서 도는 check.sh compat 도 빠진 판을 막는다(서버 시험을 도는 CI 작업에는 태그가 없다)", () => {
+    const work = mkdtempSync(join(tmpdir(), "compat-newest-")), said: string[] = [];
+    writeFileSync(join(work, "manifest.json"), "{}");
+    const log = spyOn(console, "log").mockImplementation((line: string) => { said.push(line); });
+    try { expect(main([work, join(work, "out")], args => args[0] === "tag" ? { ok: true, out: "v0.2.2\nv99.0.0\n" } : { ok: false, out: "" })).toBe(1); }
+    finally { log.mockRestore(); rmSync(work, { recursive: true }); }
+    expect(said).toEqual([expect.stringContaining("v99.0.0 이 releases.json 에 없습니다")]);
+  });
+
+  test("판 순서는 숫자로 재고, 지금 커밋에 붙었거나 뒤에 나온 태그·다른 모양의 태그는 뺀다. 태그가 없으면 null", () => {
+    const git = (tags: string[], ahead: string[]) => (args: string[]) => args[0] === "tag" ? { ok: true, out: `${tags.join("\n")}\n` }
+      : { ok: ahead.some(tag => args.includes(`refs/tags/${tag}^{commit}`)), out: "" };
+    expect(newestReleaseTag(git(["v0.2.9", "v0.2.13", "v0.2.2", "v0.9.0-beta", "vnext"], []))).toBe("v0.2.13");
+    expect(newestReleaseTag(git(["v0.2.13", "v0.3.3"], ["v0.3.3"]))).toBe("v0.2.13");
+    expect(newestReleaseTag(git(["v0.3.3"], ["v0.3.3"]))).toBeNull();
+    expect(newestReleaseTag(() => ({ ok: true, out: "" }))).toBeNull();
+    expect(newestReleaseTag(() => ({ ok: false, out: "" }))).toBeNull();
+  });
+});
+
 describe("0.2.13 과 0.3.1 비서 모드 견본(critic C1)", () => {
   const releases = new Map(loadReleases().map(release => [release.tag, release]));
   const folder = join(import.meta.dir, "../scripts/compat-decoders/samples/secretary-v031");
@@ -239,7 +267,18 @@ describe("0.2.13 과 0.3.1 비서 모드 견본(critic C1)", () => {
     // 0.2.12 묶음은 그대로 다 든다(0.2.13 이 해석 파일을 빼지 않았다).
     const paths = (tag: string) => releases.get(tag)!.files.map(file => typeof file === "string" ? file : file.path);
     expect(paths("v0.2.13")).toEqual([...paths("v0.2.12"), "native/Sources/IAMCEO/Views/ProjectRulesView.swift"]);
-    for (const tag of [...releases.keys()].filter(tag => tag !== "v0.2.13")) expect(releases.get(tag)?.defines ?? []).not.toContain("COMPAT_SINCE_0_2_13");
+    // 0.2.13 조건은 0.2.13 부터의 판에만(뒤 판은 앞 판의 조건을 함께 켠다).
+    for (const tag of [...releases.keys()].slice(0, [...releases.keys()].indexOf("v0.2.13"))) expect(releases.get(tag)?.defines ?? []).not.toContain("COMPAT_SINCE_0_2_13");
+  });
+
+  test("v0.3.3 은 0.2.13 묶음을 모두 두고, 새 칸의 모델 파일(요청판·비서 대화·작업본)을 더한다", () => {
+    const release = releases.get("v0.3.3")!;
+    expect(release.appHeaders).toEqual({ version: "0.3.3", platform: "ios", apiLevel: 1 });
+    expect(release.defines).toEqual(releases.get("v0.2.13")!.defines!);
+    const paths = (tag: string) => releases.get(tag)!.files.map(file => typeof file === "string" ? file : file.path);
+    expect(paths("v0.3.3")).toEqual([...paths("v0.2.13"), ...["SecretaryChatModels", "RequestBoardModels", "WorktreeModels"].map(name => `native/Sources/IAMCEO/Models/${name}.swift`)]);
+    // 결정 기록 견본(0.2.13 부터 부르는 경로)도 이 판의 해석기에 먹인다.
+    expect(sampleEntryApplies(manifest.entries.find(entry => entry.file === "rules-decisions.json"), release)).toBe(true);
   });
 
   test("견본 항목의 since: 그 조건을 켠 태그만 읽고 그 teeth 를 건다", () => {

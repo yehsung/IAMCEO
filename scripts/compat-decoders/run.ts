@@ -68,6 +68,19 @@ export function loadReleases(): Release[] {
 export function appHeadersDumpDir(tag: string): string {
   return `app-${tag.replace(/[^0-9A-Za-z._-]/g, "_")}`;
 }
+/**
+ * releases.json 에 있어야 할 가장 새 출시 태그(vX.Y.Z). 태그가 없는 체크아웃이면 null.
+ * 지금 커밋에 붙었거나 그 뒤에 나온 태그는 뺀다: 태그를 미는 그 커밋의 목록에는 그 태그가 아직 있을 수 없고(다음 커밋에서 더한다),
+ * 옛 커밋을 다시 검사할 때 뒤 판을 요구하지 않는다.
+ */
+export function newestReleaseTag(run: (args: string[]) => { ok: boolean; out: string } = git): string | null {
+  const listed = run(["tag", "--list", "v*"]);
+  const tags = listed.ok ? listed.out.split("\n").map(line => line.trim()).filter(tag => /^v\d+\.\d+\.\d+$/.test(tag)) : [];
+  const parts = (tag: string) => tag.slice(1).split(".").map(Number) as [number, number, number];
+  tags.sort((a, b) => { const x = parts(a), y = parts(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; });
+  return tags.find(tag => !run(["merge-base", "--is-ancestor", "HEAD", `refs/tags/${tag}^{commit}`]).ok) ?? null;
+}
+
 const ENUM_FALLBACK = "?? Self.unknown";
 const ENUM_PROBE = "?? CompatProbe.fallback(Self.self, decoder)";
 const SKIPPED_SIGNATURE = /static func skipped\(_ type: Any\.Type, _ error: any Error, fallback: \[any CodingKey\]\) \{/;
@@ -411,7 +424,7 @@ function checkTeeth(binary: string, dump: string, folder: string, release: Relea
   return ok;
 }
 
-function main(argv: string[]): number {
+export function main(argv: string[], run: (args: string[]) => { ok: boolean; out: string } = git): number {
   if (argv.length !== 2) { console.log("쓰는 법: bun scripts/compat-decoders/run.ts <덤프 폴더> <작업 폴더>"); return 2; }
   const [dump, work] = argv.map(path => resolve(path!)) as [string, string];
   if (!existsSync(join(dump, "manifest.json"))) {
@@ -420,6 +433,12 @@ function main(argv: string[]): number {
   }
   const releases = loadReleases();
   if (!releases.length) { console.log("releases.json 에 출시 태그가 없습니다"); return 2; }
+  // 서버 시험을 도는 CI 작업은 얕은 체크아웃이라 태그가 없어 같은 확인(tests/compat-decoders.test.ts)을 건너뛴다. 태그가 있는 이 작업이 막는다.
+  const newest = newestReleaseTag(run);
+  if (newest && !releases.some(release => release.tag === newest)) {
+    console.log(`호환 게이트 실패: 이미 나간 ${newest} 이 releases.json 에 없습니다. docs/releasing.md 5절대로 더하세요.`);
+    return 1;
+  }
   mkdirSync(work, { recursive: true });
   const failed = releases.filter(release => !checkRelease(release, dump, work)).map(release => release.tag);
   console.log(failed.length

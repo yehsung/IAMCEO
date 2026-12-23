@@ -35,7 +35,7 @@ const observe = process.argv.includes('--observe');
 if (!observe && !process.stdin.isTTY) { console.error(JSON.stringify({error:{kind:'usage',message:'attach needs a terminal'}})); process.exit(2); }
 const initialTermios = process.env.IAMCEO_TEST_INITIAL_TERMIOS ?? '';
 const [rows,cols] = observe ? [] : Bun.spawnSync(['/bin/stty','size'],{stdin:0}).stdout.toString().trim().split(/\\s+/).map(Number);
-writeFileSync(${JSON.stringify(dir)} + '/attach-' + process.pid + '.json', JSON.stringify({pid:process.pid,observe,initialTermios,cols,rows,socket:process.env.HC_SOCKET,session:process.env.HC_SESSION,state:process.env.XDG_STATE_HOME,config:process.env.XDG_CONFIG_HOME}));
+writeFileSync(${JSON.stringify(dir)} + '/attach-' + process.pid + '.json', JSON.stringify({pid:process.pid,observe,args:process.argv.slice(2),initialTermios,cols,rows,socket:process.env.HC_SOCKET,session:process.env.HC_SESSION,state:process.env.XDG_STATE_HOME,config:process.env.XDG_CONFIG_HOME}));
 if (observe) process.stdout.write(${JSON.stringify(VT)});
 else {
  process.stdin.resume();
@@ -256,6 +256,17 @@ describe("terminal stream", () => {
     stream.ws.send(JSON.stringify({type:"ping"})); await until(() => stream.events.some(e => e.type === "pong"));
     const proc = f.pids()[0]; expect(proc).toMatchObject({ observe:true, socket:f.config.coreSocket, session:"iamceo", state:join(f.config.home,"core-state"), config:join(f.config.home,"core-config") });
     stream.ws.close(); await until(() => !alive(proc.pid));
+  });
+  test("observe and control both ask the core for past lines, and only control sizes the terminal", async () => {
+    const f = await fixture(), observer = f.connect();
+    await until(() => observer.text.includes("hello"));
+    expect(f.pids()[0].args).toEqual(["attach", "--observe", "--history", "300", f.member.paneId]);
+    observer.ws.send(JSON.stringify({ type: "resize", cols: 52, rows: 36 }));
+    const lease = await f.orch.terminalControl(f.member.id, { action: "claim" });
+    const control = f.connect(`mode=control&cols=52&rows=36&lease=${lease.leaseId}`);
+    await until(() => control.text.includes("PTY_READY"));
+    expect(f.pids().find(p => !p.observe)).toMatchObject({ args: ["attach", "--history", "300", f.member.paneId], cols: 52, rows: 36 });
+    expect(observer.events.filter(e => e.type === "resize")).toHaveLength(0);
   });
   test("UX-T7 observing never claims control or pauses queued automatic delivery", async () => {
     const f = await fixture(), observer = f.connect();

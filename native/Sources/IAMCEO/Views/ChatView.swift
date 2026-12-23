@@ -1350,7 +1350,7 @@ private struct ChatConversation: View {
         Task { @MainActor in
             await Task.yield()
             guard isVisible, focus.revision == revision, focus.messageID?.utf8.elementsEqual(id.utf8) == true else { return }
-            proxy.scrollTo(rowID, anchor: .top)
+            roll(proxy, to: rowID, .top)
         }
     }
 
@@ -1382,7 +1382,7 @@ private struct ChatConversation: View {
             Task { @MainActor in
                 await Task.yield()
                 guard isVisible, scrollRevision == revision else { return }
-                if let restoring { proxy.scrollTo(restoring.messageID, anchor: .top) }
+                if let restoring { roll(proxy, to: restoring.messageID, .top) }
                 else { followBottom(proxy); recheckBlankSoon(proxy) }
             }
             return
@@ -1464,7 +1464,7 @@ private struct ChatConversation: View {
             guard let frame = frames[restoring.messageID] else {
                 if blankWatch.restoreMoves > 0, blankWatch.restoreMoves < ChatThreadLayout.restoreMoveLimit, !anchor.isInteracting {
                     blankWatch.restoreMoves += 1
-                    proxy.scrollTo(restoring.messageID, anchor: .top)
+                    roll(proxy, to: restoring.messageID, .top)
                 }
                 return
             }
@@ -1536,9 +1536,15 @@ private struct ChatConversation: View {
     /// 바로 굴린다(위치 보고·크기 변화 안에서 부른다). 애니메이션은 '맨 아래로' 단추만.
     private func followBottom(_ proxy: ScrollViewProxy, animation: Animation? = nil) {
         withAnimation(animation) {
-            if let target = lastRowTarget { proxy.scrollTo(target, anchor: .bottom) }
-            proxy.scrollTo(Self.bottomID, anchor: .bottom)
+            if let target = lastRowTarget { roll(proxy, to: target, .bottom, animated: animation != nil) }
+            roll(proxy, to: Self.bottomID, .bottom, animated: animation != nil)
         }
+    }
+
+    /// 이 화면이 하는 스크롤은 모두 여기를 지난다. 우리가 움직인 것이라고 먼저 알려, 상태 막대 두드리기·VoiceOver 스크롤과 가른다(ChatOutsideScroll).
+    private func roll(_ proxy: ScrollViewProxy, to id: String, _ point: UnitPoint, animated: Bool = false) {
+        anchor.appWillScroll(for: animated ? ChatThreadLayout.glideTime + .milliseconds(120) : .milliseconds(150))
+        proxy.scrollTo(id, anchor: point)
     }
 
     #if os(iOS)
@@ -1657,7 +1663,7 @@ private struct ChatConversation: View {
         case .restoreReading:
             guard let reading = blankWatch.lastReading, contains(row: reading.messageID) else { followBottom(proxy); return }
             beginRestoring(ChatHistoryAnchor(messageID: reading.messageID, offset: Double(reading.top)), proxy: proxy)
-            proxy.scrollTo(reading.messageID, anchor: .top)
+            roll(proxy, to: reading.messageID, .top)
         case .jumpToLatest:
             jump(proxy)
         }
@@ -1668,10 +1674,10 @@ private struct ChatConversation: View {
     private func resettle(_ proxy: ScrollViewProxy) {
         let revision = scrollRevision
         Task { @MainActor in
-            if let target = lastRowTarget { proxy.scrollTo(target, anchor: .bottom) }
+            if let target = lastRowTarget { roll(proxy, to: target, .bottom) }
             try? await Task.sleep(for: .milliseconds(40))
             guard isVisible, scrollRevision == revision, !anchor.isInteracting, pinned else { return }
-            proxy.scrollTo(Self.bottomID, anchor: .bottom)
+            roll(proxy, to: Self.bottomID, .bottom)
         }
     }
 
@@ -1686,7 +1692,7 @@ private struct ChatConversation: View {
             Task { @MainActor in
                 await Task.yield()
                 guard isVisible, scrollRevision == revision else { return }
-                proxy.scrollTo(reading.messageID, anchor: .top)
+                roll(proxy, to: reading.messageID, .top)
             }
         } else {
             pinned = true
@@ -1714,7 +1720,7 @@ private struct ChatConversation: View {
                 guard !Task.isCancelled, restoring?.messageID.utf8.elementsEqual(target.messageID.utf8) == true else { return }
                 guard watch.frames[target.messageID] == nil, !anchor.isInteracting else { continue }
                 let step = ChatThreadLayout.stepToward(target.messageID, rows: displayed.map { chatMessageRowID($0.id) }, frames: watch.frames, viewportHeight: viewportHeight)
-                if step == 0 || abs(anchor.adjustOffset(by: step)) < 1 { proxy.scrollTo(target.messageID, anchor: .center) }
+                if step == 0 || abs(anchor.adjustOffset(by: step)) < 1 { roll(proxy, to: target.messageID, .center) }
             }
             // 맞춘 뒤 위치가 더 바뀌지 않아 보고가 그친 것은 제자리다.
             if watch.frames[target.messageID] != nil { finishRestoring(target); observe(watch.frames, proxy: proxy); return }
@@ -3291,7 +3297,7 @@ func chatDecisionLink(_ decision: Decision?) -> (title: String, open: Bool) {
     case "open": return (String(localized: "결재함에서 답하기"), true)
     case "closed": return (String(localized: "닫힌 결재 보기"), false)
     default:
-        let chosen = decision.options.first { $0.k == decision.choice }?.label
+        let chosen = decision.hasItems ? decision.answerLabel : decision.options.first { $0.k == decision.choice }?.label
         let label = (chosen ?? decision.note)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return (label.isEmpty ? String(localized: "답한 결재 보기") : String(localized: "답함: \(plainOneLine(label))"), false)
     }

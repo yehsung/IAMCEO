@@ -7,10 +7,12 @@
 // SQL 은 server/secretary-book.ts, 전달 글은 server/delivery-text.ts(formatRequest·formatDigest·formatAnswer)다.
 import type { AnswerReq, Attachment, Decision, Delivery, Member, Message, MessageKind, OwnerRequest, OwnerRequestList, Project } from "../../shared/types.ts";
 import { textRef } from "../../shared/server-text.ts";
-import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAmend, formatSystem, instructionTask, isCleanupTask, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "../delivery-text.ts";
+import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAmend, formatSystem, instructionTask, isCleanupTask, normalizeQuote, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "../delivery-text.ts";
 import { newId } from "../db.ts";
+import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
+import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
-import { askedAbout, confirmQuote } from "../secretary-asked.ts";
+import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
@@ -128,6 +130,8 @@ export interface SecretaryAnswerInput {
   decisionId: string;
   choice?: string | null;
   note?: string | null;
+  /** 0.3.5 목록 결재: 항목별 답. quote 는 근거 글에서 그 항목을 두고 대표가 한 말 그대로다. 있으면 choice·note 는 쓰지 않는다. */
+  items?: { id: string; choice?: string | null; note?: string | null; quote: string }[];
   /** 근거인 대표 글(이 프로젝트의 대표 대화 글, 12시간 안, 다른 결재의 근거로 쓰지 않은 것). */
   sourceMessageId: string;
 }
@@ -137,6 +141,8 @@ export interface RelayedAnswer {
   sourceMessageId: string;
   /** 서버가 복사한 대표 원문(≤ 2000자). */
   quote: string;
+  /** 0.3.5 목록 결재: 항목마다 대표가 한 말(근거 글에서 찾은 것). */
+  quotes?: ReadonlyMap<string, string>;
 }
 
 /** 비서 흐름이 Orchestrator 에서 받는 것. */
@@ -173,6 +179,39 @@ export interface SecretaryFlowPort {
 /** '#msg_…' 처럼 붙여 온 # 를 뗀다. */
 function bareId(value: unknown): string {
   return typeof value === "string" ? value.trim().replace(/^#/, "") : "";
+}
+
+/**
+ * 0.3.5 목록 결재: 비서가 옮긴 항목마다 대표가 정말 그 말을 했는지 본다(대표가 말하지 않은 항목을 짐작해 채우지 못하게).
+ * - quote 는 근거 글에 글자 그대로(공백만 정규화) 있어야 한다. 한 말이 여러 항목을 함께 가리킬 수 있다('다 추천대로', '1번 3번은 …').
+ * - 번호를 댄 말은 그 번호의 항목에만 쓴다. 제목 낱말이 겹쳐도 다른 항목에 쓰지 못한다.
+ * - 되돌릴 수 없는 항목은 그 말이 항목을 짚어야 한다: 항목 번호나, 다른 항목에는 없는 제목의 낱말. 비서가 바로 앞에서 그 항목 하나만 물었으면(asked) 짧은 답도 된다.
+ */
+export function itemQuotes(decision: Pick<Decision, "items">, answers: NonNullable<SecretaryAnswerInput["items"]>, body: string, asked: string | null): Map<string, string> {
+  const items = decision.items ?? [], said = normalizeSpace(body), quotes = new Map<string, string>();
+  const question = asked ? namedItems(items, normalizeSpace(asked)) : null;
+  for (const answer of answers) {
+    const item = items.find(i => i.id === answer.id), quote = normalizeQuote(answer.quote);
+    if (!item || item.answer) continue;
+    const named = namedItems(items, quote);
+    // 그 항목이 아닌 것을 두고 한 말: 다른 번호, '3번 빼고', 다른 항목을 물은 데 대한 짧은 답.
+    const other = named.excluded.has(item.id) || (named.numbered && !named.ids.has(item.id))
+      || (!named.ids.has(item.id) && !!question?.ids.size && !question.ids.has(item.id) && !/모두|전부|나머지|다\s|\ball\b|\brest\b/i.test(asked!));
+    if (!quote || !said.includes(quote) || other) {
+      throw new ApiError(400, `${ERROR_CODES.decision_item_quote_missing.ko}(항목 ${answer.id}). 그 항목을 두고 한 말만 짧게 인용하고, 대표가 말하지 않았으면 비워 두세요`, "decision_item_quote_missing");
+    }
+    if (item.irreversible) {
+      // 인용에서 번호를 잘라 냈어도('1번 배포만 해'의 '배포만 해') 그 말이 있던 마디의 번호를 따른다.
+      const at = said.indexOf(quote), clause = namedItems(items, said.slice(Math.max(...[...",.!?;"].map(c => said.lastIndexOf(c, at - 1))) + 1, at + quote.length));
+      const elsewhere = !named.numbered && (clause.excluded.has(item.id) || (clause.numbered && !clause.ids.has(item.id)));
+      const confirmed = question?.ids.size === 1 && question.ids.has(item.id);
+      if (elsewhere || (!named.ids.has(item.id) && !confirmed)) {
+        throw new ApiError(400, `${ERROR_CODES.decision_item_confirm.ko}(항목 ${item.id} ${item.title}). 이 항목은 빼고 답한 뒤, 대표에게 이 항목 하나만 번호를 대고 따로 물으세요`, "decision_item_confirm");
+      }
+    }
+    quotes.set(answer.id, quote);
+  }
+  return quotes;
 }
 
 /** 글자 수로 자른다(잘렸으면 '…'). 줄은 그대로 둔다. */
@@ -699,21 +738,25 @@ export class SecretaryFlows {
     }
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
     const note = input.note == null ? null : input.note;
-    if (note !== null && Array.from(note).length > DECISION_ANSWER_NOTE_MAX) throw new ApiError(400, `메모는 ${DECISION_ANSWER_NOTE_MAX}자까지입니다`, "decision_answer_note_too_long");
-    const req: AnswerReq = { choice: input.choice ?? null, note };
-    const key = `${decision.id}:${req.choice ?? ""}:${req.note ?? ""}:${source.id}`;
+    if (decision.items && !input.items) throw new ApiError(400, `${ERROR_CODES.decision_items_required.ko}. 대표가 말한 항목만 items 로 답하고, 말하지 않은 항목은 비워 두세요`, "decision_items_required");
+    if ([note, ...(input.items ?? []).map(i => i.note ?? null)].some(n => n !== null && Array.from(n).length > DECISION_ANSWER_NOTE_MAX)) throw new ApiError(400, `메모는 ${DECISION_ANSWER_NOTE_MAX}자까지입니다`, "decision_answer_note_too_long");
+    const held = input.items?.find(i => !i.choice && i.note && isHold(i.note));
+    if (held) throw new ApiError(400, `${ERROR_CODES.decision_item_hold.ko}(항목 ${held.id})`, "decision_item_hold");
+    const req: AnswerReq = { choice: input.choice ?? null, note, ...(input.items ? { items: input.items.map(({ id, choice, note }) => ({ id, choice, note })) } : {}) };
+    const key = `${decision.id}:${req.choice ?? ""}:${req.note ?? ""}:${source.id}:${JSON.stringify(req.items ?? [])}`;
     const running = this.answering.get(key);
     if (running) return running;
     const task = (async () => {
       // HTTP 답 길(POST /api/decisions/:id/answer)과 같은 검사: 같은 답이면 그대로, 다른 답이면 409. 선택지·메모 검사도 여기서 한다.
-      const duplicate = this.store.checkAnswer(decision.id, req);
+      const duplicate = this.store.checkAnswer(decision.id, req, true);
       if (duplicate) return duplicate;
+      const quotes = input.items ? itemQuotes(decision, input.items, source.body, confirmedQuestion(this.store, source)?.text ?? null) : undefined;
       this.store.requireReachable(decision.projectId, decision.memberId ? this.store.getMember(decision.memberId) : null);
       // 0.3.1(재실측 문제 6): 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다.
       const quote = confirmQuote(this.store, source) ?? source.body.trim();
-      const answered = this.port.answerDecision(decision.id, req, { secretary, sourceMessageId: source.id, quote: clipText(quote, ANSWER_QUOTE_MAX) });
+      const answered = this.port.answerDecision(decision.id, req, { secretary, sourceMessageId: source.id, quote: clipText(quote, ANSWER_QUOTE_MAX), ...(quotes ? { quotes } : {}) });
       // 동시에 온 다른 답(대표가 앱에서 누른 것)이 이 답의 결과를 받아 가지 않게 다시 본다.
-      this.store.checkAnswer(decision.id, req);
+      if (!this.store.checkAnswer(decision.id, req, true)) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
       return answered;
     })();
     this.answering.set(key, task);
@@ -727,6 +770,10 @@ export class SecretaryFlows {
    * 같은 답 판정) 그 결재를 돌려준다. 근거 글·답이 다르거나 대표가 답한 카드면 null(부르는 쪽이 거절한다).
    */
   private repeatedAnswer(decision: Decision, sourceId: string, input: SecretaryAnswerInput): Decision | null {
+    if (input.items) {
+      if (!input.items.every(i => decision.items?.find(d => d.id === i.id)?.answer?.sourceMessageId === sourceId)) return null;
+      try { return this.store.checkAnswer(decision.id, { items: input.items.map(({ id, choice, note }) => ({ id, choice, note })) }, true); } catch { return null; }
+    }
     if (decision.answeredBy !== "secretary" || !sourceId || decision.answerSourceMessageId !== sourceId) return null;
     try { return this.store.checkAnswer(decision.id, { choice: input.choice ?? null, note: input.note == null ? null : input.note }); }
     catch { return null; }
@@ -934,8 +981,8 @@ export function chainDeliveryIds(store: Store, memberId: string, runs: readonly 
       if (delivery?.kind === "system") {
         const source = SUPPLEMENT_SOURCE.exec(delivery.text)?.[1];
         run = source ? store.getExecutionJournal(source) : null;
-      } else if (delivery?.kind === "answer" && delivery.refType === "decision" && delivery.refId) {
-        const decision = store.getDecision(delivery.refId);
+      } else if (delivery?.kind === "answer" && (delivery.refType === "decision" || partialAnswerOf(delivery))) {
+        const decision = store.getDecision(partialAnswerOf(delivery)?.decisionId ?? delivery.refId ?? "");
         run = decision?.memberId === member.id ? executionAt(store, member.id, decision.createdAt) : null;
       }
       if (!run || run.memberId !== member.id || seen.has(run.runId)) continue;

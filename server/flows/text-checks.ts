@@ -10,6 +10,7 @@ import { checksBook, countDiffs, textHash, type CheckItem, type CheckPlace, type
 import { candidate, checkOwnerWords, chooseFile, compareFull, extractText, findSwaps, fingerprint, fullTextProbe, judgeFull, judgeSwap, mentionedPages, parseSwap, prepare, replacesFull, seenShare, settleSwaps, TextMemory, textKindOf, units,
   type Added, type Candidate, type Compared, type Diff, type Doc, type Extracted, type FullVerdict, type OwnerWords, type Said, type Swap, type SwapResult, type Unit } from "../checks/owner-text.ts";
 import { fold, hasAsk, type Range } from "../checks/pieces.ts";
+import { ownerItemAnswers, ownerNote } from "../decision-items.ts";
 import { quotedInline } from "../delivery-text.ts";
 import { clipLine, secretaryBook } from "../secretary-book.ts";
 import type { Store } from "../store.ts";
@@ -65,8 +66,11 @@ async function extractedOf(store: Store, file: FileDoc): Promise<Extracted | nul
 
 interface Source { projectId: string; kind: ItemSourceKind; id: string; body: string; at: string; /** 대표가 보던 자료: 글에 붙은 자료, 메모면 그 결재 카드의 자료. */ contextFileId: string | null }
 function sourceOf(store: Store, kind: ItemSourceKind, id: string): Source | null {
-  const row = store.db.query(kind === "message" ? "SELECT project_id, body, at, context_file_id AS file FROM messages WHERE id = ?"
-    : "SELECT project_id, note AS body, answered_at AS at, file_id AS file FROM decisions WHERE id = ?").get(id) as { project_id: string; body: string | null; at: string | null; file: string | null } | null;
+  if (kind === "decision_note") {
+    const note = ownerNote(store.db, id);
+    return note?.body ? { projectId: note.projectId, kind, id, body: note.body, at: note.at ?? "", contextFileId: note.fileId } : null;
+  }
+  const row = store.db.query("SELECT project_id, body, at, context_file_id AS file FROM messages WHERE id = ?").get(id) as { project_id: string; body: string | null; at: string | null; file: string | null } | null;
   return row?.body ? { projectId: row.project_id, kind, id, body: row.body, at: row.at ?? "", contextFileId: row.file } : null;
 }
 /** 지킬 글의 원문. 그 뒤 원문이 바뀌었으면(결재를 다시 답함) null. */
@@ -86,6 +90,10 @@ function ownerSaid(store: Store, projectId: string): Said[] {
     let label: unknown;
     try { label = (JSON.parse(d.options) as { k: string; label: string }[]).find(o => o.k === d.choice)?.label; } catch { /* 읽지 못하는 선택지는 근거가 아니다 */ }
     if (typeof label === "string") said.push({ id: d.id, kind: "decision_note", body: label, at: d.at, button: true });
+  }
+  for (const a of ownerItemAnswers(store.db, projectId)) {
+    if (a.note) said.push({ id: a.id, kind: "decision_note", body: a.note, at: a.at });
+    if (a.label) said.push({ id: a.id, kind: "decision_note", body: a.label, at: a.at, button: true });
   }
   return said.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 }

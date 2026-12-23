@@ -15,6 +15,7 @@ import type {
   Backend,
   CliProvider,
   Decision,
+  DecisionItem,
   DonePage,
   DoneTodosPage,
   DecisionCloseKind,
@@ -75,6 +76,7 @@ import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
+import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
 import type { MemberTools, MemberToolsReq, MessageReply, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
@@ -240,6 +242,8 @@ export interface NewDecision {
   images?: Attachment[];
   /** 0.2.6 Y: 서버가 만든 카드의 글 코드. 주면 제목·본문·선택지 이름을 보고 언어로 그려 넣고(위 칸을 덮는다) 코드를 함께 저장한다. */
   texts?: DecisionTextRefs;
+  /** 0.3.5 목록 결재: 카드에 담을 항목. 주면 detail(배경 글)에 번호 목록을 붙이고 options·rec 는 옛 앱용으로 서버가 만든다. */
+  items?: NewDecisionItem[];
   /** 0.2.7 묶음 4: 이 카드가 대신하는 앞 카드. 앞 카드를 닫고 잇는 것은 replaceDecision 이 한다. */
   replaces?: string | null;
 }
@@ -888,6 +892,8 @@ function toDecisionBase(r: Row): Decision {
     // 0.3.1(R4): 대표가 다시 답해 바뀐 카드만 앞 답을 싣는다(열은 db.ts SECRETARY_COLUMNS). 다시 답할 수 있는 카드에만 그 기한.
     ...previousAnswerField(r.previous_answer_json),
     ...reanswerField(r),
+    // 0.3.5 목록 결재: 항목이 있는 카드만.
+    ...itemsField(r),
   };
 }
 
@@ -899,9 +905,19 @@ export const DECISION_REANSWER_WINDOW_MS = 24 * 60 * 60_000;
  * 대표가 이미 바꾼 카드는 answered_by 가 'owner' 라 싣지 않는다(한 번만). 앱은 기간을 따로 셈하지 않는다.
  */
 function reanswerField(r: Row): { reanswerableUntil?: string } {
-  if (r.answered_by !== "secretary" || r.usage_limit_json || r.tool_permission_json || (r.status !== "answered" && r.status !== "delivered") || typeof r.answered_at !== "string") return {};
+  // 목록 결재(0.3.5)는 항목마다 근거가 달라 카드가 아니라 항목에 기한을 싣는다(itemsField).
+  if (r.answered_by !== "secretary" || r.items_json || r.usage_limit_json || r.tool_permission_json || (r.status !== "answered" && r.status !== "delivered") || typeof r.answered_at !== "string") return {};
   const until = Date.parse(r.answered_at) + DECISION_REANSWER_WINDOW_MS;
   return Number.isFinite(until) && until > Date.now() ? { reanswerableUntil: new Date(until).toISOString() } : {};
+}
+
+function itemsField(r: Row): { items?: DecisionItem[]; itemsLead?: string } {
+  const stored = parseItems(r.items_json);
+  if (!stored) return {};
+  return { itemsLead: stored.lead, items: r.status === "closed" ? stored.items : stored.items.map((item) => {
+    const until = itemReanswerableUntil(item.answer, DECISION_REANSWER_WINDOW_MS);
+    return until ? { ...item, answer: { ...item.answer!, reanswerableUntil: until } } : item;
+  }) };
 }
 
 function previousAnswerField(raw: unknown): { previousAnswer?: DecisionPreviousAnswer } {
@@ -2803,8 +2819,18 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           this.run("DELETE FROM deliveries WHERE id = ?", d.id);
           if (this.getDecision(decisionId)?.status === "answered") {
             this.reopenDecision(decisionId, reopenNote);
+            this.withdrawUndeliveredItems(decisionId, reopenNote);
             out.decisions++;
           }
+        });
+        released.push(decisionId);
+        this.emitMember(d.memberId);
+      } else if (partialAnswerOf(d)) {
+        // 0.3.5 목록 결재: 일부만 답한 글은 그 항목들만 카드로 되돌린다. 카드가 그사이 다 답한 것이면 마지막 답 글이 함께 싣고 간다.
+        const { decisionId, at } = partialAnswerOf(d)!;
+        this.transaction(() => {
+          this.run("DELETE FROM deliveries WHERE id = ?", d.id);
+          if (this.withdrawUndeliveredItems(decisionId, reopenNote, at)) out.decisions++;
         });
         released.push(decisionId);
         this.emitMember(d.memberId);
@@ -3469,6 +3495,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const id = newId("d_");
       const texts = input.texts ? this.decisionTexts(input) : null;
       if (texts) input = texts.input;
+      const stored = input.items?.length ? { lead: input.detail ?? "", items: numberItems(input.items) } : null;
+      if (stored) input = { ...input, ...legacyShape(stored, this.reportLang()) };
       this.run(
         `INSERT INTO decisions (id, project_id, member_id, who, title, detail, options, rec, grp, file_id, images, status, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
@@ -3488,6 +3516,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       );
       if (texts) this.run("UPDATE decisions SET text_ref = ? WHERE id = ?", texts.stored, id);
       if (input.replaces) this.run("UPDATE decisions SET replaces = ? WHERE id = ?", input.replaces, id);
+      if (stored) this.run("UPDATE decisions SET items_json = ? WHERE id = ?", itemsJson(stored), id);
       const decision = this.requireDecision(id);
       this.recordDecision(null, decision);
       this.bumpBoard(decision.projectId);
@@ -3517,8 +3546,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    * 기록 없이 답을 검사한다. 이미 답한 카드에 같은 답이면 그 카드를 돌려주고,
    * 아직 열려 있으면 null, 다른 답이면 409.
    */
-  checkAnswer(id: string, req: AnswerReq): Decision | null {
+  checkAnswer(id: string, req: AnswerReq, relayed = false): Decision | null {
     const d = this.requireDecision(id);
+    if (req.items) return this.checkItemsAnswer(d, req, relayed);
     const a = this.normalizeAnswer(d, req);
     if (d.status === "open") {
       if (req.expectedVersion && req.expectedVersion !== d.updatedAt) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
@@ -3527,6 +3557,107 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const files = (d.answerAttachments ?? []).map((f) => f.id);
     if (d.choice === a.choice && d.note === a.note && d.batch === a.batch && files.length === a.fileIds.length && files.every((id) => a.fileIds.includes(id))) return d;
     throw new ApiError(409, "이미 처리한 결재입니다", "decision_already_answered");
+  }
+
+  private itemReplies(d: Decision, req: AnswerReq): ItemReply[] {
+    const read = readReplies(d.kind ? undefined : d.items, req);
+    if (Array.isArray(read)) return read;
+    throw new ApiError(400, `${ERROR_CODES[read.problem].ko}${read.item ? ` (항목 ${read.item})` : ""}`, read.problem);
+  }
+
+  /**
+   * 0.3.5 목록 결재: checkAnswer 의 항목별 답. 보낸 답이 모두 이미 적힌 그대로면 그 카드, 새로 적을 것이 있으면 null, 이미 답한 항목에 다른 답이면 409.
+   * 다만 비서가 대표 말로 답한 항목은 대표가 앱에서(relayed 아님) 24시간 안에 다른 답으로 바꿀 수 있다. 보통 결재의 '다르게 답하기'와 같은 몫이고, 카드를 다 답한 뒤에도 된다.
+   */
+  private checkItemsAnswer(d: Decision, req: AnswerReq, relayed: boolean): Decision | null {
+    const replies = this.itemReplies(d, req), answered = (r: ItemReply) => d.items!.find((i) => i.id === r.id)!.answer;
+    const fresh = replies.filter((r) => !sameReply(answered(r), r));
+    if (!fresh.length) return d;
+    if (fresh.some((r) => answered(r) ? relayed || !answered(r)!.reanswerableUntil : d.status !== "open")) throw new ApiError(409, "이미 처리한 결재입니다", "decision_already_answered");
+    if (req.expectedVersion && req.expectedVersion !== d.updatedAt) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
+    return null;
+  }
+
+  /**
+   * 0.3.5 목록 결재: 항목별 답을 적는다. 남은 항목이 있으면 카드는 열린 채이고(status open, 답한 항목에만 answer), 모두 답하면 answered 다.
+   * at 은 이번에 보낸 답의 때(항목들의 answer.at 과 같다: 답 글이 이번 답과 앞서 보낸 답을 가른다).
+   * relayed 는 비서가 대표의 대화 글을 근거로 옮긴 것이다. 항목마다 대표가 한 말(quotes)을 함께 적는다.
+   * 대표가 비서의 답을 바꾸면 그 항목에 앞 답(was)을 남기고, 다 답한 카드였으면 다시 answered 로 두어 새 답이 전달되게 한다(changed 는 바뀐 항목의 앞 모습).
+   */
+  answerDecisionItems(id: string, req: AnswerReq, relayed?: { secretaryId: string; sourceMessageId: string; quote: string; quotes: ReadonlyMap<string, string> }): { decision: Decision; changed: boolean; at: string | null; before: Decision; replaced: DecisionItem[] } {
+    return this.transaction(() => {
+      const existing = this.checkAnswer(id, req, !!relayed);
+      if (existing) return { decision: existing, changed: false, at: null, before: existing, replaced: [] };
+      // at 은 앞 답의 때와 겹치지 않아야 한다(같은 때면 이번 답과 앞 답을 가르지 못한다): 늘 느는 판 시각을 쓴다.
+      const before = this.requireDecision(id), at = this.nextDecisionStamp(id), had = (itemId: string) => before.items!.find((i) => i.id === itemId)!;
+      const fresh = this.itemReplies(before, req).filter((r) => !sameReply(had(r.id).answer, r));
+      const replaced = fresh.map((r) => had(r.id)).filter((i) => i.answer);
+      const items = withAnswers(before.items!, new Map(fresh.map((r) => {
+        const old = had(r.id).answer;
+        return [r.id, { choice: r.choice, note: r.note, at, ...(old ? { was: { choice: old.choice, note: old.note } } : {}),
+          ...(relayed ? { answeredBy: "secretary" as const, sourceMessageId: relayed.sourceMessageId, quote: relayed.quotes.get(r.id) ?? "" } : {}) }];
+      })));
+      this.withdrawItemMemos(before, replaced, items);
+      this.writeItems(id, { lead: before.itemsLead ?? "", items });
+      this.run("UPDATE decisions SET reopen_note = NULL, updated_at = ? WHERE id = ?", at, id);
+      const done = !openItems(items).length;
+      if (done || before.status !== "open") this.run(`UPDATE decisions SET status = 'answered', choice = '${BY_ITEM}', answered_at = ?, delivered_at = NULL, batch = 0, last_choice = NULL, last_note = NULL, last_answer_attachments = NULL WHERE id = ?`, at, id);
+      if (done && relayed && items.every((i) => i.answer!.answeredBy === "secretary")) {
+        this.run("UPDATE decisions SET answered_by = 'secretary', answered_by_member = ?, answer_source_message_id = ?, answer_quote = ? WHERE id = ?", relayed.secretaryId, relayed.sourceMessageId, relayed.quote, id);
+      } else if (this.hasDecisionAnswerColumns()) {
+        this.run("UPDATE decisions SET answered_by = NULL, answered_by_member = NULL, answer_source_message_id = NULL, answer_quote = NULL WHERE id = ? AND answered_by IS NOT NULL", id);
+      }
+      const decision = this.requireDecision(id);
+      this.recordDecision(before, decision);
+      this.bumpBoard(decision.projectId);
+      this.emit({ type: "decision", decision });
+      this.emitProjects();
+      return { decision, changed: true, at, before, replaced };
+    });
+  }
+
+  /** 거두거나 바꾼 항목 답의 메모로 만든 자동 검사 항목을 내린다. 근거로 든 대표 글은 다른 항목의 답이 아직 기대고 있으면 그대로 둔다. */
+  private withdrawItemMemos(d: Decision, gone: readonly DecisionItem[], left: readonly DecisionItem[]): void {
+    for (const item of gone) {
+      const { at, sourceMessageId } = item.answer!, used = left.some((i) => i.answer?.answeredBy === "secretary" && i.answer.sourceMessageId === sourceMessageId);
+      try { checksBook(this).answerWithdrawn({ id: itemNoteId(d.id, item.id), projectId: d.projectId, answeredAt: at, ...(used ? {} : { answerSourceMessageId: sourceMessageId }) }); }
+      catch (e) { console.warn("[checks] 거둔 결재 답의 항목을 내리지 못했습니다:", (e as Error)?.message ?? e); }
+    }
+  }
+
+  /**
+   * 0.3.5 목록 결재: 끝내 전하지 못한 일부 답을 카드로 되돌린다(그 항목이 '답함'으로 굳지 않게). 대표가 전달을 그만둔 것(stopped)과 지금 지운 전달의 때(gone)를 본다.
+   * 그 뒤에 보낸 답 글은 앞서 보낸 답도 싣고 가므로, 뒤의 것이 살아 있으면 되돌리지 않는다. 카드가 열려 있지 않거나 되돌릴 것이 없으면 null.
+   */
+  withdrawUndeliveredItems(id: string, reason: string | ServerTextRef, gone?: string): Decision | null {
+    return this.transaction(() => {
+      const before = this.getDecision(id);
+      if (!before?.items || before.status !== "open") return null;
+      // ref_id 는 partialRef(id, at). 색인(ref_type, ref_id)을 타게 범위로 찾는다('0' 은 '/' 다음 글자다).
+      const parts = this.rows(`SELECT d.*, r.phase FROM deliveries d LEFT JOIN delivery_recovery r ON r.delivery_id = d.id
+        WHERE d.ref_type IS NULL AND d.ref_id >= ? AND d.ref_id < ? AND d.kind = 'answer' AND +d.project_id = ?`, partialRef(id, ""), `${id}0`, before.projectId)
+        .map((r) => ({ at: partialAnswerOf(toDelivery(r))!.at, lost: r.status === "failed", stopped: r.phase === "stopped" }));
+      const kept = parts.filter((p) => !p.lost).map((p) => p.at);
+      const ats = new Set([...parts.filter((p) => p.lost && p.stopped).map((p) => p.at), ...(gone ? [gone] : [])].filter((at) => !kept.some((k) => k > at)));
+      const { items, withdrawn } = withoutAnswers(before.items, ats);
+      if (!withdrawn.length) return null;
+      this.withdrawItemMemos(before, withdrawn, items);
+      this.writeItems(id, { lead: before.itemsLead ?? "", items });
+      const why = typeof reason === "string" ? reason : this.withDecisionText(id, "reopenNote", reason);
+      this.run("UPDATE decisions SET reopen_note = ?, updated_at = ? WHERE id = ?", why, this.nextDecisionStamp(id), id);
+      const decision = this.requireDecision(id);
+      this.recordDecision(before, decision);
+      this.bumpBoard(decision.projectId);
+      this.emit({ type: "decision", decision });
+      this.emitProjects();
+      return decision;
+    });
+  }
+
+  /** 항목과, 옛 앱이 보는 본문·선택지를 함께 적는다. */
+  private writeItems(id: string, stored: StoredItems): void {
+    const shape = legacyShape(stored, this.reportLang());
+    this.run("UPDATE decisions SET items_json = ?, detail = ?, options = ?, rec = ? WHERE id = ?", itemsJson(stored), shape.detail, JSON.stringify(shape.options), shape.rec, id);
   }
 
   /**
@@ -3555,6 +3686,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         attachments.length ? JSON.stringify(attachments) : null,
         id,
       );
+      // 0.3.5 목록 결재: 옛 앱의 '추천대로 모두'는 남은 항목을 추천으로 채운다. 글로만 답했으면 항목은 비워 둔다(무엇을 골랐는지 서버가 짐작하지 않는다).
+      if (before.items && a.choice === ALL_REC) {
+        const at = this.requireDecision(id).answeredAt!;
+        const items = withAnswers(before.items, new Map(openItems(before.items).map((i) => [i.id, { choice: i.rec, note: null, at }])));
+        this.run("UPDATE decisions SET items_json = ? WHERE id = ?", itemsJson({ lead: before.itemsLead ?? "", items }), id);
+      }
       if (relayed) {
         if (!this.hasDecisionAnswerColumns()) throw new ApiError(503, "비서가 답한 기록을 남길 수 없습니다", "decision_answer_unsupported");
         this.run("UPDATE decisions SET answered_by = 'secretary', answered_by_member = ?, answer_source_message_id = ?, answer_quote = ? WHERE id = ?", relayed.secretaryId, relayed.sourceMessageId, relayed.quote, id);
@@ -3585,7 +3722,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   reanswerDecision(id: string, req: DecisionReanswerReq, now = Date.now()): { decision: Decision; before: Decision; changed: boolean } {
     return this.transaction(() => {
       const before = this.requireDecision(id);
-      if (before.kind) throw new ApiError(409, ERROR_CODES.decision_reanswer_not_secretary.ko, "decision_reanswer_not_secretary");
+      if (before.kind || before.items) throw new ApiError(409, ERROR_CODES.decision_reanswer_not_secretary.ko, "decision_reanswer_not_secretary");
       if (before.status === "open") throw new ApiError(409, ERROR_CODES.decision_reanswer_open.ko, "decision_reanswer_open");
       if (before.status === "closed") throw new ApiError(409, "이미 닫힌 결재입니다", "decision_closed");
       const sameAs = (d: Decision): boolean => {
@@ -3704,10 +3841,18 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const before = this.requireDecision(id);
       // 0.3.5: 거둔 답의 메모로 만든 항목도 내린다. 다음 답이 새로 만든다(같은 메모로 다시 답해도 그 답 전달에 이어지게).
       try { checksBook(this).answerWithdrawn(before); } catch (e) { console.warn("[checks] 다시 연 결재의 항목을 내리지 못했습니다:", (e as Error)?.message ?? e); }
+      // 0.3.5 목록 결재: 마지막에 보낸 답만 거두고 그 항목들을 다시 연다. 앞서 보낸 항목의 답은 그대로다.
+      if (before.items) {
+        const { items, withdrawn } = withoutAnswers(before.items, new Set([before.answeredAt]));
+        if (withdrawn.length) this.writeItems(id, { lead: before.itemsLead ?? "", items });
+        this.withdrawItemMemos(before, withdrawn, items);
+      }
+      const lastChoice = before.items && before.choice === BY_ITEM ? null : before.choice;
       // Y: 서버가 정한 다시 연 까닭은 코드로 그린다. 닫힌 이유의 코드는 닫힌 이유와 함께 지워진다(응답에서 문장과 맞춰 보므로 남아도 나가지 않는다).
       const why = typeof reason === "string" ? reason : this.withDecisionText(id, "reopenNote", reason);
       this.run(
-        "UPDATE decisions SET status = 'open', last_choice = COALESCE(choice, last_choice), last_note = COALESCE(note, last_note), last_answer_attachments = COALESCE(answer_attachments, last_answer_attachments), reopen_note = ?, choice = NULL, note = NULL, batch = 0, answered_at = NULL, delivered_at = NULL, close_kind = NULL, close_reason = NULL, close_quote = NULL, closed_by = NULL, closed_at = NULL, answer_attachments = NULL, updated_at = ? WHERE id = ?",
+        "UPDATE decisions SET status = 'open', last_choice = COALESCE(?, last_choice), last_note = COALESCE(note, last_note), last_answer_attachments = COALESCE(answer_attachments, last_answer_attachments), reopen_note = ?, choice = NULL, note = NULL, batch = 0, answered_at = NULL, delivered_at = NULL, close_kind = NULL, close_reason = NULL, close_quote = NULL, closed_by = NULL, closed_at = NULL, answer_attachments = NULL, updated_at = ? WHERE id = ?",
+        lastChoice,
         why,
         this.nextDecisionStamp(id),
         id,

@@ -18,6 +18,7 @@ import type { Bus } from "./bus.ts";
 import { defaultGeminiHome, VERSION, type Config } from "./config.ts";
 import { FilePublication, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, resolveInside, saveUpload, type SavedFile } from "./files.ts";
 import type { OrchestratorApi } from "./orchestrator-api.ts";
+import { ITEMS_MAX } from "./decision-items.ts";
 import { ApiError, DONE_PAGE_MAX, STATE_WINDOW_DONE, STATE_WINDOW_RECENT_MS, type Store } from "./store.ts";
 import type { ErrorCode } from "../shared/error-codes.ts";
 import { classifyStorageError } from "./storage-errors.ts";
@@ -55,6 +56,7 @@ import { exportProjectZip, removeDeletedProjectFiles } from "./lifecycle/project
 import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult } from "../shared/types.ts";
 import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { noteAgentTools } from "./flows/checks.ts";
+import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
 import { requestItems, withItemCounts } from "./flows/text-checks.ts";
 import { checksBook } from "./checks/book.ts";
 import { secretaryBook } from "./secretary-book.ts";
@@ -438,6 +440,8 @@ const AnswerSchema = z.object({
   memberIds: z.array(z.string().min(1).max(200)).max(500).optional(),
   // 0.2.7 묶음 4(D3-4): 결재 답 첨부. 할 일 완료(TodoDoneSchema.fileIds)와 같은 한도.
   fileIds: z.array(z.string().min(1)).max(50).optional(),
+  // 0.3.5: 목록 결재의 항목별 답(AnswerReq.items). 항목·선택지 검사는 Store.checkAnswer 가 한다.
+  items: z.array(z.object({ id: z.string().min(1).max(10), choice: z.string().nullable().optional(), note: z.string().nullable().optional() })).min(1).max(ITEMS_MAX).optional(),
 });
 // 0.3.1(R4): 결재 다시 답하기. 계약 머리와 상관없이 늘 엄격하다(모르는 칸 400).
 const ReanswerSchema = z.strictObject({
@@ -842,6 +846,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
   const legacyProjectPatches = new Set<string>();
   let syncGeneration = "";
   const syncCache = new Map<string, string>();
+  const syncPartsCache = new Map<string, SyncPartsBuild>();
   const notices = (id: string) => monitor.run("delivery:notices", () => ctx.delivery!.notices(id));
   // 스냅샷의 전달 알림은 선택 장식이다. 전달 행 하나가 어긋났다고 대화·결재까지 못 읽게 두지 않는다.
   // 전용 조회(/delivery-notices)는 오류를 그대로 돌려줘 문제를 숨기지 않는다.
@@ -1077,6 +1082,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         glancePush: glance.pusher?.available() ?? false,
         // 0.3.5: 요청의 항목 목록(GET /api/projects/:id/requests/:requestId/items)과 요청·결재의 새 칸. 항목 표를 만들지 못한 서버는 false.
         requestItems: checksBook(store).available(),
+        // 0.3.5: 상태 동기화에서 바뀐 칸만 받기(머리글 X-IAMCEO-Sync-Parts, sync-parts.ts).
+        syncParts: true,
       } };
       return Response.json(body);
     }),
@@ -1185,13 +1192,18 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       if (requestedProjectId !== null && (!requestedProjectId.trim() || Buffer.byteLength(requestedProjectId) > 256)) throw new ApiError(400, "프로젝트 ID가 잘못되었습니다", "invalid_project_id");
       // D5: 버전 머리글을 보낸 앱에만 server·compat 을 싣는다. 앱마다 답이 다르니 캐시 열쇠에도 넣는다.
       const versionFields = compatFields(readAppClient(req.headers), VERSION, { serverId: serverIdentity(ctx) });
+      // 0.3.5: 가진 칸의 지문을 보낸 앱에는 바뀐 칸만 준다(sync-parts.ts). 머리글이 없는 앱에는 예전 답 그대로다.
+      const have = readSyncMarks(req.headers.get(SYNC_PARTS_HEADER));
       return monitor.run("GET /api/sync build", () => {
         // No await from the generation check through serialization. Concurrent readers share these bytes.
         const generation = JSON.stringify([bus.epoch, bus.seq, urls(), tailnetField()]);
-        if (syncGeneration !== generation) { syncCache.clear(); syncGeneration = generation; }
+        if (syncGeneration !== generation) { syncCache.clear(); syncPartsCache.clear(); syncGeneration = generation; }
         const key = JSON.stringify([requestedProjectId, lite, window, versionFields]);
-        const cached = syncCache.get(key);
-        if (cached !== undefined) return new Response(cached, { headers: { "Content-Type": "application/json" } });
+        const reply = (json: string) => new Response(json, { headers: { "Content-Type": "application/json" } });
+        const cached = have ? undefined : syncCache.get(key);
+        if (cached !== undefined) return reply(cached);
+        const built = have ? syncPartsCache.get(key) : undefined;
+        if (have && built) return reply(writeSyncParts(built, have));
         // 이 뒤 직렬화까지 await가 없다. 도메인 쓰기는 이 데몬의 Store가 소유한다.
         const project = requestedProjectId === null ? null : store.getProject(requestedProjectId);
         const projectStatus = requestedProjectId === null ? "none" : !project ? "not_found" : project.archived ? "archived" : "ok";
@@ -1208,11 +1220,15 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
           revisions: projectStatus === "ok" ? store.syncRevisions(requestedProjectId!) : { settings: store.settingsRevision(), members: {}, todos: {} },
           cursor: bus.cursor,
         };
-        const serialized = JSON.stringify(lite && body.state ? { ...body, state: { ...body.state, files: body.state.files.map(liteFile) } } : body);
+        const sent = lite && body.state ? { ...body, state: { ...body.state, files: body.state.files.map(liteFile) } } : body;
         // Bound arbitrary not-found project IDs and old project selections within this generation.
-        if (syncCache.size >= 32) syncCache.delete(syncCache.keys().next().value!);
-        syncCache.set(key, serialized);
-        return new Response(serialized, { headers: { "Content-Type": "application/json" } });
+        const remember = <T>(cache: Map<string, T>, value: T): T => {
+          if (cache.size >= 32) cache.delete(cache.keys().next().value!);
+          cache.set(key, value);
+          return value;
+        };
+        if (have) return reply(writeSyncParts(remember(syncPartsCache, buildSyncParts(sent)), have));
+        return reply(remember(syncCache, JSON.stringify(sent)));
       });
     }),
     route("GET", "/api/bootstrap", async (req) => {
@@ -1550,9 +1566,10 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       if (duplicate) return Response.json(duplicate);
       const decision = store.requireDecision(id!);
       if (!orch.handlesAnswer?.(id!, body)) store.requireReachable(decision.projectId, decision.memberId ? store.getMember(decision.memberId) : null);
-      const answered = await once(`decision:${id}`, () => orch.answerDecision(id!, body));
+      // 목록 결재(0.3.5)는 일부만 답해도 카드가 열려 있다: 서로 다른 항목의 답이 한 답으로 묶이지 않게 항목별 답을 열쇠에 넣는다.
+      const answered = await once(`decision:${id}${body.items ? `:${JSON.stringify(body.items)}` : ""}`, () => orch.answerDecision(id!, body));
       // 동시에 온 다른 답이 앞 요청의 결과를 받아 가면 안 된다.
-      store.checkAnswer(id!, body);
+      if (!store.checkAnswer(id!, body)) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
       return Response.json(answered);
     }),
     // 0.3.1(R4): 비서가 대표 말로 답한 결재를 다르게 다시 답하기. 옛 서버는 404(앱은 capabilities.decisionReanswer 를 보고 단추를 숨긴다).

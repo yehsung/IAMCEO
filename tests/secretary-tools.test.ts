@@ -40,7 +40,7 @@ describe("S8 도구 목록", () => {
     // 0.3.1(C2·C3): request 는 reply(대표에게 할 한 줄)를 받고 action 에 amend 가 있다.
     expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "request_id", "reply"]);
     expect(props(await tools(t.secretary), "requests")).toEqual(["request_id"]);
-    expect(props(await tools(t.secretary), "decision_answer")).toEqual(["decision_id", "choice", "note", "source_message_id"]);
+    expect(props(await tools(t.secretary), "decision_answer")).toEqual(["decision_id", "choice", "note", "items", "source_message_id"]);
 
     const off = await started();
     const lead = off.store.requireMember(off.pm.id);

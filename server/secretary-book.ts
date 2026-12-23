@@ -5,9 +5,10 @@
 //   (Store 가 이 파일을 가져오므로 순환하지 않게 타입만 쓴다).
 // - 요청을 만들고 취소하고, PM 의 owner_notify·팀장 보고를 요청에 잇고, 소식 창을 닫아 비서에게 보내는 흐름은 server/flows/secretary.ts 다.
 import type { Database } from "bun:sqlite";
-import type { Decision, Delivery, OwnerRequest, OwnerRequestLink, OwnerRequestList, OwnerRequestStage, OwnerRequestSummary, Todo } from "../shared/types.ts";
+import type { Decision, DecisionItem, Delivery, OwnerRequest, OwnerRequestLink, OwnerRequestList, OwnerRequestStage, OwnerRequestSummary, Todo } from "../shared/types.ts";
 import { newId, nowIso, OWNER_REQUEST_COLUMNS } from "./db.ts";
 import { PM_LABEL } from "../shared/server-text.ts";
+import { itemAnswerText } from "./decision-items.ts";
 import { bracketed, normalizeSpace } from "./delivery-text.ts";
 import type { Store } from "./store.ts";
 
@@ -640,13 +641,13 @@ export function noteDecisionDigest(store: Store, before: Decision | null, after:
     if (secretary && store.moveDecisionLink(secretary, after.replaces, after.id)) return;
   }
   const what = after.kind === "tool_permission" ? " (도구 승인 요청: 대표가 앱에서 직접 누른다)" : after.kind === "usage_limit" ? " (사용 한도: 대표가 앱에서 고른다)" : "";
-  const options = after.kind ? "" : after.options.length
+  const options = after.kind ? "" : after.items ? ` ${itemsLine(after.items, 60)}` : after.options.length
     ? ` 선택지: ${after.options.map(o => `${o.k} ${bracketed(clipLine(o.label, 40))}${o.k === after.rec ? `(추천${o.desc ? `: ${bracketed(clipLine(o.desc, 80))}` : ""})` : ""}`).join(", ")}` : "";
   const memo = after.kind ? [] : after.options.filter(o => o.needsNote).map(o => o.k);
   const extra = after.kind ? "" : [
     memo.length ? ` 메모가 필요한 선택지: ${memo.join(",")}` : "",
     after.fileId ? ` 자료 ${after.fileId}` : "",
-    after.detail.trim() ? ` 내용: ${bracketed(clipLine(after.detail, 300))}` : "",
+    (after.itemsLead ?? after.detail).trim() ? ` 내용: ${bracketed(clipLine(after.itemsLead ?? after.detail, 300))}` : "",
   ].join("");
   // 0.3.1(C5): 물은 이가 PM 이면 저장된 이름('X 총괄') 대신 'PM'(비서가 대표에게 그 이름을 옮기지 않게). 소식은 모드가 켜진 프로젝트에만 남는다.
   const who = after.memberId && store.getConductor(after.projectId)?.id === after.memberId ? PM_LABEL : after.who;
@@ -656,8 +657,15 @@ export function noteDecisionDigest(store: Store, before: Decision | null, after:
   });
 }
 
+/** 0.3.5 목록 결재: 비서가 읽는 항목 줄(번호·제목·선택지 키와 추천). 이미 답한 항목은 답만 적는다. */
+export function itemsLine(items: readonly DecisionItem[], max: number): string {
+  return `항목 ${items.length}개(decision_answer 의 items 로 항목마다 답한다): ${items.map(i => `${i.id}. ${bracketed(clipLine(i.title, max))} ${i.answer ? `답함 ${bracketed(clipLine(itemAnswerText(i), max))}`
+    : i.options.map(o => `${o.k} ${bracketed(clipLine(o.label, 30))}${o.k === i.rec ? "(추천)" : ""}${o.needsNote ? "(메모 필요)" : ""}`).join("/")}${i.irreversible && !i.answer ? " [되돌릴 수 없음: 대표가 이 항목을 짚어 말할 때만]" : ""}`).join("; ")}`;
+}
+
 /** 고쳐 올린 결재가 비서가 이미 한 말(무엇을 정하는지·추천)을 그대로 두는가. 내용(detail)·자료만 바뀐 것은 카드가 보인다. */
 function sameQuestion(a: Decision, b: Decision): boolean {
+  if (a.items || b.items) return a.title.trim() === b.title.trim() && JSON.stringify(a.items) === JSON.stringify(b.items);
   const options = (d: Decision) => JSON.stringify(d.options.map(o => [o.k, o.label, o.desc ?? "", !!o.needsNote]));
   return a.title.trim() === b.title.trim() && (a.rec ?? null) === (b.rec ?? null) && options(a) === options(b);
 }

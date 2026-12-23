@@ -198,6 +198,8 @@ extension AppStore {
             serverGlancePush = capabilities.capabilities?.glancePush == true
             syncGlance()
             await api.setWindowedState(capabilities.capabilities?.windowedState == true)
+            // 0.3.5: 바뀐 칸만 받기(SyncParts.swift). 합치기는 APIClient 가 끝내므로 아래 readSnapshot 은 늘 다 찬 묶음을 받는다.
+            await api.setSyncParts(capabilities.capabilities?.syncParts == true)
         } catch {
             guard epoch == generation, phase == foregroundGeneration else { return }
             if (error as? APIError)?.status == 401 { handle(error); return }

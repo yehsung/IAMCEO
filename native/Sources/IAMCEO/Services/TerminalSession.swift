@@ -21,6 +21,8 @@ final class TerminalSession {
     static let inactiveGrace: TimeInterval = 180
     static let untypedClickGrace: TimeInterval = 10
     private(set) var missingTerminal = false
+    /// iPhone: 지난 내용을 끌어 보려고 시작한 입력이면 키보드를 올리지 않는다(화면을 누르면 올라온다).
+    private(set) var raisesKeyboard = true
     private(set) var naturalCols = 100
     private(set) var naturalRows = 30
     @ObservationIgnored private var startBuffer = TerminalStartBuffer()
@@ -127,9 +129,10 @@ final class TerminalSession {
         pendingInput(bytes)
     }
 
-    func beginInput(store: AppStore, member: Member) { startInput(store: store, member: member, byClick: false) }
+    func beginInput(store: AppStore, member: Member, reading: Bool = false) { startInput(store: store, member: member, byClick: false, reading: reading) }
 
-    private func startInput(store: AppStore, member: Member, byClick: Bool) {
+    private func startInput(store: AppStore, member: Member, byClick: Bool, reading: Bool = false) {
+        raisesKeyboard = !reading
         clickStarted = byClick
         client.renewsBeforeInput = !byClick
         beginClaim(store: store, member: member)
@@ -215,7 +218,7 @@ final class TerminalSession {
 
     /// 버튼을 눌렀다는 것은 창이 보이고 쓰이고 있다는 뜻이다. 잠자기 뒤처럼 active가 꺼진 채 남아 있어도 반응한다.
     func userReconnect(store: AppStore, member: Member) { markActive(); observe(store: store, member: member) }
-    func userBeginInput(store: AppStore, member: Member) { markActive(); beginInput(store: store, member: member) }
+    func userBeginInput(store: AppStore, member: Member, reading: Bool = false) { markActive(); beginInput(store: store, member: member, reading: reading) }
     private func markActive() {
         inactiveSince = nil; inactivityTask?.cancel(); inactivityTask = nil
         if visible { active = true }
@@ -303,6 +306,7 @@ final class TerminalSession {
         guard !ending else { return }
         ending = true; requestID = UUID(); pendingControl = nil; revalidationTask?.cancel()
         let owner = takeOwner()
+        await client.returnCLIToBottom()
         client.close(); starting = false; startBuffer.clear()
         readOnly = true
         if !(await release(store: store, member: member, owner: owner)) { notice = store.errorMessage ?? String(localized: "조작권을 놓지 못했습니다. 다시 닫아 주세요.") }
@@ -353,8 +357,17 @@ final class TerminalSession {
         store.terminalWindowClosed(owner: windowOwner)
         inactiveSince = nil; inactivityTask?.cancel(); inactivityTask = nil
         visible = false; active = false; requestID = UUID(); pendingControl = nil
-        starting = false; startBuffer.clear(); revalidationTask?.cancel(); client.dispose()
+        starting = false; startBuffer.clear(); revalidationTask?.cancel()
         let owner = takeOwner()
+        if client.cliScrolledUp {
+            client.onReady = nil; client.onLease = nil; client.onControlEnded = nil
+            Task {
+                await client.returnCLIToBottom(); client.dispose()
+                _ = await self.release(store: store, member: member, owner: owner)
+            }
+            return
+        }
+        client.dispose()
         Task { _ = await self.release(store: store, member: member, owner: owner) }
     }
 }

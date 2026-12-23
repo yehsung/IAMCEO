@@ -22,6 +22,12 @@ struct TerminalView: View {
     let session: TerminalSession
     @State private var following = true
     @State private var wakeNotice: String?
+    #if os(iOS)
+    @Environment(Router.self) private var router
+    /// 지난 줄이 없는 화면을 더 끌어내렸을 때의 안내.
+    @State private var pastGuide = false
+    @AccessibilityFocusState private var guideFocused: Bool
+    #endif
 
     private var client: TerminalStreamClient { session.client }
     private var current: Member { store.members.first { $0.id == member.id } ?? member }
@@ -69,6 +75,13 @@ struct TerminalView: View {
             else if phase == .active { session.setActive(true, store: store, member: member) }
         }
         .onDisappear { session.disappear(store: store, member: member) }
+        #if os(iOS)
+        // 지난 내용을 보려고 끌어내리다 시트가 따라 내려오거나 닫히지 않게 한다. 닫기 단추로 닫는다.
+        .interactiveDismissDisabled()
+        .onChange(of: session.surfaceMode) { _, _ in pastGuide = false }
+        // VoiceOver 로 넘기다 뜬 안내는 저절로 읽히지 않는다.
+        .onChange(of: pastGuide) { _, shown in if shown { guideFocused = true } }
+        #endif
         #if os(macOS)
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
             session.setActive(false, store: store, member: member, immediately: true)
@@ -101,6 +114,10 @@ struct TerminalView: View {
                     .allowsHitTesting(!missingTerminal)
                     .accessibilityHidden(missingTerminal)
                     .overlay { if missingTerminal { sleepingTerminal } }
+                    #if os(iOS)
+                    .overlay(alignment: .top) { if pastGuide, !missingTerminal { pastGuideCard } }
+                    .overlay(alignment: .bottomTrailing) { if !following, !missingTerminal { bottomButton } }
+                    #endif
                     .background(TerminalColors.background)
                     .clipShape(RoundedRectangle(cornerRadius: CERadius.r(12)))
                     .overlay { RoundedRectangle(cornerRadius: CERadius.r(12)).strokeBorder(CE.line) }
@@ -141,10 +158,12 @@ struct TerminalView: View {
             StatusDot(tone: (controlling || TerminalPresentation.holdsLease(store.terminalLeases[member.id], now: now)) ? .attention : .neutral)
             Text(statusText(now: now)).font(CEFont.meta).foregroundStyle((controlling || TerminalPresentation.holdsLease(store.terminalLeases[member.id], now: now)) ? CE.attention : CE.ink2)
             Spacer(minLength: 8)
+            #if os(macOS)
             if !following && !missingTerminal {
                 Button("새 출력이 있습니다 · 맨 아래로", systemImage: "arrow.down.to.line") { following = true }
                     .ceSecondaryButton().controlSize(.small).accessibilityLabel("터미널 맨 아래로")
             }
+            #endif
             if !missingTerminal, !session.starting, case .closed = client.state {
                 Button("다시 연결") { session.userReconnect(store: store, member: member) }
                     .ceSecondaryButton().controlSize(.small).disabled(session.ending)
@@ -165,6 +184,51 @@ struct TerminalView: View {
         default: return TerminalPlatform.current.observeHint
         }
     }
+
+    #if os(iOS)
+    /// 위를 보는 동안에만 터미널 오른쪽 아래에 뜬다. 상태 줄에 두면 단추가 나타날 때마다 줄이 바뀌어 화면이 흔들린다.
+    private var bottomButton: some View {
+        Button { following = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down").font(.ceSystem(size: 11, weight: .semibold))
+                Text("맨 아래로")
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .systemGlassButton().buttonBorderShape(.capsule).controlSize(.small)
+        .padding(12)
+        .environment(\.colorScheme, .dark)
+        .accessibilityLabel("터미널 맨 아래로")
+    }
+    /// 전체 화면으로 그리는 CLI 는 지난 내용을 터미널에 남기지 않고 스스로 넘긴다. 넘기려면 입력이 필요하다.
+    private var pastGuideCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                Text("보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 끌어서 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다.")
+                    .font(CEFont.note).foregroundStyle(TerminalColors.ink)
+                    .lineSpacing(CELeading.spacing(13.5, 1.45))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityFocused($guideFocused)
+                Spacer(minLength: 0)
+                Button("닫기", systemImage: "xmark") { pastGuide = false }
+                    .labelStyle(.iconOnly).font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(TerminalColors.ink2)
+                    .frame(width: 32, height: 32).contentShape(Rectangle())
+            }
+            HStack(spacing: 8) {
+                Button("입력 시작하고 지난 내용 보기") { pastGuide = false; session.userBeginInput(store: store, member: member, reading: true) }
+                    .ceProminentButton()
+                    .disabled(store.isDemo || !store.canWrite || session.starting || session.ending || !TerminalSession.canControl(member, in: store))
+                Button("대화 보기") { dismiss(); router.openChat(store.chatTarget(forMember: current)) }.ceSecondaryButton()
+            }
+            .controlSize(.small)
+        }
+        .padding(12)
+        .background(TerminalColors.background.opacity(0.96), in: RoundedRectangle(cornerRadius: CERadius.r(12)))
+        .overlay { RoundedRectangle(cornerRadius: CERadius.r(12)).strokeBorder(CE.line) }
+        .padding(10)
+        .environment(\.colorScheme, .dark)
+    }
+    #endif
 
     private var sleepingTerminal: some View {
         VStack(spacing: 16) {
@@ -203,10 +267,18 @@ struct TerminalView: View {
     }
 
     private var terminal: some View {
+        #if os(iOS)
+        surface(raisesKeyboard: session.raisesKeyboard, onPullPastTop: { pastGuide = true })
+        #else
+        surface()
+        #endif
+    }
+    private func surface(raisesKeyboard: Bool = true, onPullPastTop: @escaping () -> Void = {}) -> some View {
         LiveTerminalSurface(client: client, mode: session.surfaceMode, cols: client.grid.cols, rows: client.grid.rows,
                             onPendingInput: { session.pendingInput($0) },
                             onSize: { session.sizeChanged(cols: $0, rows: $1) }, following: $following,
-                            onRequestInput: { session.requestInput($0, store: store, member: member) })
+                            onRequestInput: { session.requestInput($0, store: store, member: member) },
+                            raisesKeyboard: raisesKeyboard, onPullPastTop: onPullPastTop)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

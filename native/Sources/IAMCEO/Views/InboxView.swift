@@ -533,7 +533,8 @@ struct InboxView: View {
                 onReopen: { if let current { Task { await reopen(current, inPlace: true) } } },
                 onOpenFile: { fileID in router.openFile(fileID) },
                 onOpenReplacement: { next in carryDraft(from: id, to: next); router.openDecision(next) },
-                onArm: { revealRequest = RevealRequest(target: confirmBarID(id)) }
+                onArm: { revealRequest = RevealRequest(target: confirmBarID(id)) },
+                onItemsClosing: { if $0 { session.answeredHere.insert(id) } else { session.answeredHere.remove(id) } }
             )
             .id(id)
             .background(InboxCardGeometry(id: id))
@@ -594,7 +595,7 @@ struct InboxView: View {
     private func doneRow(_ decision: Decision) -> some View {
         let id = decision.id
         let expanded = session.expandedDone.contains(id)
-        let hasMore = !decision.detail.isEmpty || !decision.images.isEmpty || decision.fileId != nil
+        let hasMore = !decision.shownDetail.isEmpty || !decision.images.isEmpty || decision.fileId != nil
         let reopenable = decision.status == "closed" && decision.closeKind != nil
         return VStack(alignment: .leading, spacing: 4) {
             AnsweredBody(decision: decision, asker: asker(decision))
@@ -617,8 +618,8 @@ struct InboxView: View {
             if expanded && hasMore {
                 // Web .ibx-done__bg: padding 12 14, radius 14, white .05; the detail at the card's 14.5 / 1.6.
                 VStack(alignment: .leading, spacing: 10) {
-                    if !decision.detail.isEmpty {
-                        MarkdownText(text: decision.detail, size: isMac ? 14.5 : 15, lineHeight: isMac ? 1.6 : 1.45).foregroundStyle(isMac ? CE.ink : CE.ink2)
+                    if !decision.shownDetail.isEmpty {
+                        MarkdownText(text: decision.shownDetail, size: isMac ? 14.5 : 15, lineHeight: isMac ? 1.6 : 1.45).foregroundStyle(isMac ? CE.ink : CE.ink2)
                             .environment(\.localFileAuthor, decision.memberId)
                     }
                     if !decision.images.isEmpty { ImageStrip(images: decision.images) }
@@ -681,7 +682,8 @@ struct InboxView: View {
     /// and the local pick is unset or equals the recommendation.
     private func batchTargets(_ cards: [Decision]) -> [Decision] {
         cards.compactMap { card -> Decision? in
-            guard let current = latest(card.id), current.status == "open", !session.inFlight.contains(card.id), !session.memoOnly.contains(card.id) else { return nil }
+            // 목록 결재(0.3.5)는 항목마다 고르므로 묶어 보내지 않는다.
+            guard let current = latest(card.id), current.status == "open", !current.hasItems, !session.inFlight.contains(card.id), !session.memoOnly.contains(card.id) else { return nil }
             let review = session.reviews[card.id] ?? makeReview(current)
             guard !review.isStale(comparedTo: current) else { return nil }
             guard let rec = current.rec, let option = current.options.first(where: { $0.k == rec }) else { return nil }
@@ -1059,6 +1061,8 @@ private struct DecisionCard: View {
     var onOpenReplacement: (String) -> Void = { _ in }
     /// Called when the confirm bar appears because of the person's pick, "답 보내기" or memo-only choice.
     var onArm: () -> Void = {}
+    /// 0.3.5 목록 결재의 남은 항목을 모두 보낸다(보통 답처럼 이 방문 동안 그 자리에 답한 모습으로 남긴다). 못 보냈으면 false.
+    var onItemsClosing: (Bool) -> Void = { _ in }
     @FocusState private var memoFocused: Bool
     @State private var attachNotice = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1118,8 +1122,8 @@ private struct DecisionCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if isMac, permission == nil { titleText }
-                    if !decision.detail.isEmpty, permission == nil {
-                        ClampedDetail(text: decision.detail, expanded: detailExpanded, onToggle: onToggleDetail)
+                    if !decision.shownDetail.isEmpty, permission == nil {
+                        ClampedDetail(text: decision.shownDetail, expanded: detailExpanded, onToggle: onToggleDetail)
                             .environment(\.localFileAuthor, decision.memberId)
                     }
                     if !decision.images.isEmpty { ImageStrip(images: decision.images) }
@@ -1131,6 +1135,9 @@ private struct DecisionCard: View {
                         usageLimitArea
                             // 0.2.8: 서버가 AI 계정 로그인을 아는지(단추를 보일지) 읽는다. 서버는 계정을 1분 동안 기억한다.
                             .task(id: store.api.map { ObjectIdentifier($0) }) { if !store.isDemo { await store.cliAccounts.attach(store.api) } }
+                    } else if decision.hasItems {
+                        // 0.3.5 목록 결재: 항목마다 고르고 한 번에 보낸다. 일부만 보내면 카드의 판이 바뀌므로 지금 값으로 그린다.
+                        DecisionItemsPanel(decision: latest ?? decision, lockReason: locked ? routerWriteBlockedReason : nil, onClosing: onItemsClosing)
                     } else { answerArea }
                 } else {
                     // The person reviewed the latest version and it is no longer open.
@@ -1144,7 +1151,7 @@ private struct DecisionCard: View {
         }
         .overlay { FlashRing(on: flash) }
         .modifier(ApprovalKeyboardShortcuts(
-            enabled: decision.kind != "usage_limit" && !busy && !stale && !store.isArchive && decision.status == "open",
+            enabled: decision.kind != "usage_limit" && !decision.hasItems && !busy && !stale && !store.isArchive && decision.status == "open",
             onNumber: { number in
                 if let permission {
                     guard !locked, let option = permission.option(number: number) else { return false }
@@ -1519,7 +1526,7 @@ private struct DecisionCard: View {
 }
 
 /// iPhone 메모칸의 바탕: 깔끔은 회색 카드 위의 흰 칸, 다른 테마는 `ceField` 와 같은 바탕과 선.
-private struct PhoneMemoWell: ViewModifier {
+struct PhoneMemoWell: ViewModifier {
     let focused: Bool
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
@@ -1545,6 +1552,7 @@ struct OptionTile: View {
     let picked: Bool
     let somethingPicked: Bool
     let wasLastChoice: Bool
+    var hint = String(localized: "고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.ceInsideGlass) private var insideCard
@@ -1562,7 +1570,7 @@ struct OptionTile: View {
         .buttonStyle(OptionPressStyle())
         .onHover { hovering = $0 }
         .accessibilityAddTraits(picked ? .isSelected : [])
-        .accessibilityHint("고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
+        .accessibilityHint(hint)
     }
 
     private var phoneLabel: some View {
@@ -1762,6 +1770,8 @@ private struct AnsweredBody: View {
                     Text("근거로 든 대표 말: '\(quote)'").font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                // 0.3.5 목록 결재: 닫히기 전에 답한 항목.
+                if decision.answeredItemCount > 0 { DecisionItemsAnswered(items: decision.items) }
                 // 0.2.7: 팀장이 고쳐 다시 올린 새 카드.
                 if let next = decision.replacedBy {
                     Button { if let onOpenReplacement { onOpenReplacement(next) } else { router.openDecision(next) } } label: {
@@ -1771,7 +1781,10 @@ private struct AnsweredBody: View {
                     .buttonStyle(.plain).fixedSize()
                 }
             } else {
-                if !isMac, decision.choice != nil, let label = answerLabel {
+                if decision.hasItems {
+                    DecisionItemsAnswered(items: decision.items)
+                    if decision.hasReanswerableItem { DecisionItemsChangeButton(decision: decision) }
+                } else if !isMac, decision.choice != nil, let label = answerLabel {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "checkmark").font(CEFont.note.weight(.semibold))
                         Text(label).font(CEFont.body).fixedSize(horizontal: false, vertical: true)

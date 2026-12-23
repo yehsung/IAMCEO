@@ -84,6 +84,8 @@ enum DecisionRisk {
     static func irreversible(_ decision: Decision) -> Bool { assess(decision) != nil }
 
     static func assess(_ decision: Decision) -> Finding? {
+        // 목록 결재는 되돌리기 어려운 항목마다 따로 표시한다.
+        if decision.hasItems { return nil }
         let labels = decision.options.map(\.label)
         // 1) 분명한 표현: 제목·선택지면 근거 없이, 배경이면 그 문장을 근거로.
         if ([decision.title] + labels).contains(where: statesIrreversible) { return Finding(evidence: nil) }
@@ -138,8 +140,9 @@ extension Decision {
               let until = parseISODate(reanswerableUntil) else { return false }
         return until > now
     }
-    /// 고른 선택지의 이름(없으면 메모, 둘 다 없으면 nil).
+    /// 고른 선택지의 이름(없으면 메모, 둘 다 없으면 nil). 목록 결재는 답을 이으면 어느 항목의 답인지 알 수 없어 개수만 말한다(항목별 답은 DecisionItemsAnswered).
     var answerLabel: String? {
+        if answeredItemCount > 0 { return String(localized: "항목 \(answeredItemCount)개") }
         if let choice {
             let label = options.first(where: { $0.k == choice })?.label ?? choice
             if !label.isEmpty { return plainOneLine(label) }
@@ -270,7 +273,7 @@ struct InlineDecisionCard: View {
         if option.needsNote && memo.isEmpty { openSheet() } else { choice = option.k }
     }
     /// 배경의 첫 문장 하나.
-    private var gist: String? { DecisionRisk.sentences(decision.detail).first }
+    private var gist: String? { DecisionRisk.sentences(decision.shownDetail).first }
 
     /// 0.3.4: 묻는 말, 까닭 한 줄, 큰 단추 둘. 나머지 선택지·메모는 '다른 답', 배경 전체는 글을 누르면 열린다.
     @ViewBuilder private var phoneBody: some View {
@@ -315,7 +318,13 @@ struct InlineDecisionCard: View {
         let items = decision.options
         let best = items.first { $0.k == decision.rec }
         let rest = items.filter { $0.k != best?.k }
-        if items.isEmpty {
+        if decision.hasItems {
+            // 0.3.5 목록 결재: 말풍선 안에서는 무엇을 묻는지 한 줄씩 보이고, 고르기는 답 시트에서 한다.
+            if decision.answeredItemCount > 0 { Text(DecisionItemsText.progress(decision)).font(.footnote).foregroundStyle(CE.ink2).frame(maxWidth: .infinity, alignment: .leading) }
+            Button(action: openSheet) { DecisionItemsOutline(decision: decision).contentShape(Rectangle()) }.buttonStyle(.plain)
+            Button(DecisionItemsText.choose(decision), action: openSheet).buttonStyle(DecisionPillStyle(filled: true))
+                .layoutProbe("decision.inline.items")
+        } else if items.isEmpty {
             Button(InlineDecisionText.answerWithMemo, action: openSheet).buttonStyle(DecisionPillStyle(filled: true))
         } else if let best {
             // 글이 짧으면 나란히(추천이 오른쪽), 길면 추천을 위에 두고 쌓는다.
@@ -407,10 +416,16 @@ struct InlineDecisionCard: View {
                 .layoutProbe("decision.inline.warning")
             }
             DecisionTextCheckLine(decision: decision)
-            if !decision.options.isEmpty { options }
-            if let picked { confirm(picked) }
-            actions
-            if let lockReason { Text(lockReason).font(CEFont.meta).foregroundStyle(CE.ink2) }
+            if decision.hasItems {
+                if let gist { Text(gist).font(CEFont.secondary).foregroundStyle(CE.ink2).lineSpacing(CELeading.secondary).lineLimit(3) }
+                DecisionItemsPanel(decision: decision, lockReason: lockReason).padding(.top, 6)
+                Button(InlineDecisionText.openInInbox) { router.openDecision(decision.id) }.ceGhostButton().controlSize(.small)
+            } else {
+                if !decision.options.isEmpty { options }
+                if let picked { confirm(picked) }
+                actions
+                if let lockReason { Text(lockReason).font(CEFont.meta).foregroundStyle(CE.ink2) }
+            }
             if let error { ErrorLine(text: error) }
         }
     }
@@ -430,29 +445,10 @@ struct InlineDecisionCard: View {
     }
 
     private func optionButton(_ option: DecisionOption) -> some View {
-        let recommended = option.k == decision.rec
-        let selected = option.k == choice
-        let shape = RoundedRectangle(cornerRadius: CERadius.r(12), style: .continuous)
-        return Button { choice = selected ? nil : option.k; error = nil } label: {
-            HStack(spacing: 6) {
-                if selected { Image(systemName: "checkmark").font(.ceSystem(size: 11, weight: .bold)) }
-                Text(option.label).lineLimit(2).multilineTextAlignment(.leading)
-                if recommended { Text("권장").font(CEFont.caption.weight(.semibold)).foregroundStyle(selected ? CE.onSelection : CE.accent) }
-            }
-            .font(ChatFont.chip)
-            .foregroundStyle(selected ? CE.onSelection : CE.ink)
-            .padding(.horizontal, 14).padding(.vertical, 6)
-            .frame(minHeight: isMac ? 32 : 44)
-            .frame(maxWidth: isMac ? nil : .infinity)
-            .background(selected ? CE.violet.opacity(0.5) : recommended && choice == nil ? CE.violet.opacity(0.22) : CE.wash.opacity(0.07), in: shape)
-            .overlay { shape.strokeBorder(selected ? CE.accent : recommended ? CE.violet.opacity(0.8) : CE.wash.opacity(0.12), lineWidth: selected ? 2 : 1) }
-            .contentShape(shape)
+        DecisionOptionChip(option: option, recommended: option.k == decision.rec, selected: option.k == choice, somethingPicked: choice != nil) {
+            choice = option.k == choice ? nil : option.k; error = nil
         }
-        .buttonStyle(OptionPressStyle())
         .disabled(busy || lockReason != nil || store.isArchive)
-        .help(option.desc ?? option.label)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint("고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
         .layoutProbe("decision.inline.option.\(option.k)")
     }
 
@@ -524,6 +520,8 @@ struct InlineDecisionCard: View {
             }
             Text(decision.title).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+            if decision.answeredItemCount > 0 { DecisionItemsAnswered(items: decision.items) }
+            if decision.hasReanswerableItem { DecisionItemsChangeButton(decision: decision) }
             // 승인 카드는 왜 닫혔는지(화면이 바뀜·시간이 지남 등)를 보인다. 방금 보낸 답이 막혔으면 그 까닭이 먼저다.
             if permission != nil, let why = error ?? (decision.status == "closed" ? decision.closeReason : nil) { PermissionNote(text: why) }
             if decision.answeredBySecretary {
@@ -632,6 +630,8 @@ struct DecisionAnswerSheet: View {
     @State private var loaded = false
     /// 0.3.5: 이 시트를 닫은 뒤 열 요청의 항목 목록.
     @State private var itemsAfterClose: String?
+    /// 0.3.5 목록 결재: 고르는 자리(본문)와 보내기 줄(아래 붙박이)이 같이 보는 상태.
+    @State private var itemSession = DecisionItemsSession()
     @Environment(Router.self) private var router
 
     private var decision: Decision { store.decision(id: selection.decision.id) ?? selection.decision }
@@ -640,7 +640,8 @@ struct DecisionAnswerSheet: View {
     private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
     private var typed: Bool { !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// 답할 수 없게 바뀌었다(답 시트인데 이미 답함, 다시 답하기인데 기간이 지남 등).
-    private var stale: Bool { reanswer ? !decision.canReanswer() : decision.status != "open" }
+    private var stale: Bool { reanswer ? !decision.canReanswer() : decision.status != "open" && !decision.hasReanswerableItem }
+    private var answersItems: Bool { decision.hasItems && !stale && !reanswer }
     private var sameAsNow: Bool {
         reanswer && choice == decision.choice && note.trimmingCharacters(in: .whitespacesAndNewlines) == (decision.note ?? "")
     }
@@ -648,9 +649,11 @@ struct DecisionAnswerSheet: View {
     var body: some View {
         // 제목은 본문에 크게 나오므로 머리 부제에는 누가 물었는지만 둔다(제목이 두 번 나오지 않게).
         CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: InlineDecisionText.askedBy(who),
-                icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600) {
+                icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600, showsFooter: answersItems && !itemSession.picks(decision, drafts).nothingToSend) {
             // 승인 카드(알림에서 열었을 때): 대화 안 카드 그대로 답한다.
             if !reanswer, PermissionCardInfo(decision) != nil { InlineDecisionCard(decision: decision, wide: true) } else { form }
+        } footer: {
+            DecisionItemsSendBar(decision: decision, session: itemSession, pinned: true, onDone: { dismiss() })
         }
         #if os(iOS)
         .presentationDetents([.large])
@@ -673,17 +676,27 @@ struct DecisionAnswerSheet: View {
             if reanswer { reanswerNotice }
             if stale {
                 InlineNotice(tone: .attention, icon: "arrow.triangle.2.circlepath", title: String(localized: "결재 내용이 바뀌었습니다"),
-                             detail: String(localized: "지금은 '\(DecisionStateInfo(decision).label)' 상태입니다. 선택은 지우고 메모는 남겼습니다."))
+                             detail: decision.hasItems ? String(localized: "지금은 '\(DecisionStateInfo(decision).label)' 상태입니다.")
+                                : String(localized: "지금은 '\(DecisionStateInfo(decision).label)' 상태입니다. 선택은 지우고 메모는 남겼습니다."))
             }
             Text(decision.title).font(CEFont.title).foregroundStyle(CE.ink)
                 .lineSpacing(CELeading.spacing(16.5, 1.4))
                 .fixedSize(horizontal: false, vertical: true)
-            if !decision.detail.isEmpty {
-                MarkdownText(text: decision.detail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
+            if !decision.shownDetail.isEmpty {
+                MarkdownText(text: decision.shownDetail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
                     .environment(\.localFileAuthor, decision.memberId)
             }
             // 닫히는 시트 위에는 다른 시트를 띄울 수 없어, 이 시트가 다 닫힌 뒤에 연다.
             if !reanswer { DecisionTextCheckLine(decision: decision) { itemsAfterClose = $0; dismiss() } }
+            if decision.hasItems {
+                if stale { DecisionItemsAnswered(items: decision.items) } else { DecisionItemsPanel(decision: decision, session: itemSession, showsSend: false) }
+            } else { answerForm }
+        }
+    }
+
+    /// 보통 결재의 선택지·메모·확인 막대.
+    private var answerForm: some View {
+        VStack(alignment: .leading, spacing: 12) {
             if !decision.options.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(decision.options, id: \.k) { option in

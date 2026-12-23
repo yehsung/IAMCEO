@@ -447,6 +447,9 @@ struct Decision: Codable, Sendable, Identifiable, Equatable {
     var previousAnswer: DecisionPreviousAnswer? = nil
     /// 0.3.5: 이 카드에 붙은 자료를 대표가 준 글과 견준 결과. 옛 서버·견주지 않은 카드는 nil.
     var textCheck: DecisionTextCheck? = nil
+    /// 0.3.5 목록 결재: 카드에 담긴 항목들과, 번호 목록을 붙이기 전의 배경 글. 옛 서버와 보통 결재는 비어 있다.
+    var items: [DecisionItem] = []
+    var itemsLead: String? = nil
 }
 extension Decision {
     init(from decoder: Decoder) throws {
@@ -497,6 +500,9 @@ extension Decision {
         reanswerableUntil = c.lenient(String.self, forKey: ModelKey("reanswerableUntil"))
         previousAnswer = c.lenient(DecisionPreviousAnswer.self, forKey: ModelKey("previousAnswer"))
         textCheck = c.lenient(DecisionTextCheck.self, forKey: ModelKey("textCheck"))
+        // 하나라도 읽지 못하면 항목을 빠뜨린 카드를 보이지 않고, 번호 목록이 든 보통 결재로 보인다.
+        items = c.lenient([DecisionItem].self, forKey: ModelKey("items")) ?? []
+        itemsLead = c.lenient(String.self, forKey: ModelKey("itemsLead"))
         localizeServerText()
     }
 }
@@ -964,19 +970,35 @@ extension DonePage {
     }
 }
 extension ProjectState {
-    init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws { try self.init(from: decoder, kept: [], base: nil) }
+
+    /// 0.3.5: `kept` 에 적힌 칸은 답에 없다. 앞서 받은 같은 칸(`base`)을 그대로 쓴다(SyncParts 가 지문을 확인한 뒤에만 부른다).
+    /// 칸을 새로 더하면 여기서 `part` 로 읽고 `partNames` 에도 넣는다. 넣지 않은 칸은 서버가 늘 싣는다(지문을 보내지 않으니까).
+    init(from decoder: Decoder, kept: Set<String>, base: ProjectState?) throws {
         let c = try decoder.container(keyedBy: ModelKey.self)
-        project = try c.decode(Project.self, forKey: ModelKey("project"))
-        members = try c.lossyArray(Member.self, forKey: ModelKey("members")) ?? []
-        decisions = try c.lossyArray(Decision.self, forKey: ModelKey("decisions")) ?? []
-        doneDecisionCount = try c.decodeIfPresent(Int.self, forKey: ModelKey("doneDecisionCount")) ?? 0
-        todos = try c.lossyArray(Todo.self, forKey: ModelKey("todos")) ?? []
-        work = try c.lossyArray(WorkItem.self, forKey: ModelKey("work")) ?? []
-        messages = try c.lossyArray(Message.self, forKey: ModelKey("messages")) ?? []
-        files = try c.lossyArray(FileDoc.self, forKey: ModelKey("files")) ?? []
-        deliveryNotices = c.lenient(DeliveryNotices.self, forKey: ModelKey("deliveryNotices"))
-        window = c.lenient(ProjectStateWindow.self, forKey: ModelKey("window"))
+        func part<Value>(_ name: String, _ path: KeyPath<ProjectState, Value>, _ read: (ModelKey) throws -> Value) throws -> Value {
+            let key = ModelKey(name)
+            guard kept.contains(name) else { return try read(key) }
+            guard let base, !c.contains(key) else {
+                throw DecodingError.dataCorruptedError(forKey: key, in: c, debugDescription: "Unusable kept part")
+            }
+            return base[keyPath: path]
+        }
+        project = try part("project", \.project) { try c.decode(Project.self, forKey: $0) }
+        members = try part("members", \.members) { try c.lossyArray(Member.self, forKey: $0) ?? [] }
+        decisions = try part("decisions", \.decisions) { try c.lossyArray(Decision.self, forKey: $0) ?? [] }
+        doneDecisionCount = try part("doneDecisionCount", \.doneDecisionCount) { try c.decodeIfPresent(Int.self, forKey: $0) ?? 0 }
+        todos = try part("todos", \.todos) { try c.lossyArray(Todo.self, forKey: $0) ?? [] }
+        work = try part("work", \.work) { try c.lossyArray(WorkItem.self, forKey: $0) ?? [] }
+        messages = try part("messages", \.messages) { try c.lossyArray(Message.self, forKey: $0) ?? [] }
+        files = try part("files", \.files) { try c.lossyArray(FileDoc.self, forKey: $0) ?? [] }
+        deliveryNotices = try part("deliveryNotices", \.deliveryNotices) { c.lenient(DeliveryNotices.self, forKey: $0) }
+        window = try part("window", \.window) { c.lenient(ProjectStateWindow.self, forKey: $0) }
     }
+
+    /// 앞서 받은 것을 그대로 쓸 수 있는 칸(위 `part`).
+    static let partNames: Set<String> = ["project", "members", "decisions", "doneDecisionCount", "todos", "work", "messages", "files",
+                                         "deliveryNotices", "window"]
 }
 
 struct CoreRuntime: Codable, Sendable, Equatable {

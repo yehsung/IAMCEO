@@ -407,6 +407,14 @@ export const SERVER_TEXTS = {
   // 0.2.7 묶음 4: ask 도구 replaces 로 새 카드가 앞 카드를 대신해 닫힌 이유.
   // 0.2.7 배포 전 확인(문제 3): 내부 번호(#d_…)를 싣지 않는다. 새 카드는 앱의 '새 카드 보기'(replacedBy)로 간다.
   "card.replaced": { ko: "새 카드로 대체했습니다", en: "Replaced by a newer card" },
+  // 0.3.5 목록 결재: 항목을 모르는 옛 앱에 보이는 본문과 선택지.
+  "card.items_irreversible": { ko: "되돌리기 어려움", en: "hard to undo" },
+  "card.items_answered": { ko: "답함: {answer}", en: "Answered: {answer}" },
+  "card.items_rec": { ko: "추천: {label} ({reason})", en: "Recommended: {label} ({reason})" },
+  "card.items_how": { ko: "답할 때는 메모에 번호와 함께 적어 주세요. 예: 1번은 추천대로, 2번은 두 번째 것으로", en: "To answer, write the numbers in the note. For example: 1 as recommended, 2 the second option" },
+  "card.items_all_rec": { ko: "추천대로 모두", en: "All as recommended" },
+  "card.items_by_item": { ko: "항목별로 답함", en: "Answered item by item" },
+  "card.items_all_rec_desc": { ko: "남은 {count}개를 모두 추천대로 정합니다", en: "Settles the remaining {count} as recommended" },
 
   // ---- 낱말 ----
   "word.unknown": { ko: "알 수 없음", en: "unknown" },

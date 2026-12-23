@@ -126,6 +126,7 @@ import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 
 // 전달 글(§4)은 delivery-text.ts 가 만든다. 예전처럼 이 파일에서 가져가는 곳(시험)을 위해 같은 이름으로 내보낸다.
 import { isTidyNote, tidyNote, tidyNotices } from "./stale-notices.ts";
+import { partialAnswerOf } from "./decision-items.ts";
 import { quotedInline, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
 export { formatAnswer, formatInstruction, formatReport, formatSystem, formatTidy, formatTodoDone, formatTodoUndone, formatUserMessage, guardLines, normalizeSpace, quoteNeedsContext, TIDY_HEAD } from "./delivery-text.ts";
 export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
@@ -5968,7 +5969,7 @@ export class Orchestrator implements OrchestratorApi {
       }
       // 0.3.2 점검: 대표가 이미 정한 결재 답도 같다. 예전에는 말없이 사라지고 결재는 '답함'으로 남아, 총괄은 그 결정이 전해진 줄 알았다.
       for (const d of undelivered) {
-        const decision = d.refId ? this.store.getDecision(d.refId) : null;
+        const decision = this.store.getDecision(partialAnswerOf(d)?.decisionId ?? d.refId ?? "");
         const title = decision ? ` (결재 #${decision.id} '${quotedInline(decision.title)}')` : "";
         dropped.push(`대표의 결재 답${title}`);
         if (conductor && conductor.id !== memberId) await this.deliver({ projectId: member.projectId, memberId: conductor.id, kind: "system", wake: false,

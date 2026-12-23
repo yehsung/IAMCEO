@@ -115,6 +115,8 @@ final class TerminalStreamClient {
     @ObservationIgnored private(set) var sentInput = false
     /// false면 입력을 보내기 전에는 마우스·스크롤만으로 조작권을 연장하지 않는다(클릭 한 번으로 잡힌 조작권).
     @ObservationIgnored var renewsBeforeInput = true
+    /// iPhone 에서 끌어 CLI 화면을 올려 본 상태인가(TerminalWheelDrag). 그대로 끝내면 Mac 과 다른 폰에도 올라간 화면이 남는다.
+    @ObservationIgnored var cliScrolledUp = false
 
     func attachOutput(owner: UUID, handler: @escaping (Data) -> Void) { outputOwner = owner; onOutput = handler }
     func detachOutput(owner: UUID) { if outputOwner == owner { onOutput = nil; outputOwner = nil } }
@@ -176,7 +178,7 @@ final class TerminalStreamClient {
         close()
         self.sizePolicy = sizePolicy
         // 새 연결에서만 지운다. 같은 조작권으로 다시 붙을 때(ready가 또 온다)는 이미 타자한 조작으로 남는다.
-        sentInput = false
+        sentInput = false; cliScrolledUp = false
         let token = UUID(); connection = token
         state = .connecting
         receiveTask = Task { [weak self] in
@@ -306,6 +308,26 @@ final class TerminalStreamClient {
             self.inputBytes.removeAll(); self.inputFlushTask = nil
             self.enqueue(.data(bytes))
         }
+    }
+    /// 입력을 끝내기 전에 올려 본 CLI 화면을 맨 아래로 돌려놓는다. 연결이 느려도 끝내기를 오래 붙잡지 않는다.
+    func returnCLIToBottom(limit: Duration = .milliseconds(300)) async {
+        guard cliScrolledUp else { return }
+        cliScrolledUp = false
+        guard case .live(mode: .control, cols: _, rows: _) = state, socket != nil || messageSender != nil else { return }
+        send(TerminalWheelDrag.jumpToBottom)
+        let flushing = inputFlushTask
+        // 먼저 끝나는 쪽이 깨운다. 작업 묶음(TaskGroup)은 멈춘 보내기까지 다 끝나야 돌아와 제한 시간이 듣지 않았다.
+        let (woken, wake) = AsyncStream.makeStream(of: Void.self)
+        let sending = Task { [weak self] in
+            await flushing?.value
+            await self?.sendTask?.value
+            // 서버가 받은 키를 터미널에 쓰기 전에 연결이 닫히면 그 키는 버려진다.
+            try? await Task.sleep(for: .milliseconds(80))
+            wake.finish()
+        }
+        let timer = Task { try? await Task.sleep(for: limit); wake.finish() }
+        for await _ in woken {}
+        sending.cancel(); timer.cancel()
     }
     func activity(windowIsKey: Bool, now: Date = Date()) {
         guard windowIsKey, renewsBeforeInput || sentInput, case .live(mode: .control, cols: _, rows: _) = state,

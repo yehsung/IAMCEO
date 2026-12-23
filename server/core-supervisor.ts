@@ -1,11 +1,24 @@
-import { mkdirSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { childEnv } from "./runner/env.ts";
 import { CoreError, coreRpc, type CoreHello } from "./runner/core-client.ts";
 import type { CoreRunnerOptions } from "./runner/core.ts";
 import type { RunnerMember, RunnerReattachResult } from "./runner/types.ts";
 
 const startups = new Map<string, Promise<void>>();
+/**
+ * 새 세션의 크기이자, 보고 있는 화면이 없을 때 엔진이 터미널을 되돌리는 크기. 둘이 다르면(엔진 기본값 200x120) 폰이나 Mac 이 보기만 해도
+ * 첫 보기에서 프로그램 크기가 160x50 → 200x120 으로 바뀌어 CLI 가 화면 전체를 다시 그린다(실측).
+ */
+export const CORE_SIZE = { cols: 160, rows: 50 } as const;
+/** 엔진 설정(`headless`)을 새 세션 크기에 맞춘다. 엔진은 켜질 때만 읽는다. 이미 있는 설정 파일은 고치지 않는다. */
+export function writeCoreDefaults(configDir: string): void {
+  const dir = join(configDir, "herdr-core");
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, "config.toml"), `headless = "${CORE_SIZE.cols}x${CORE_SIZE.rows}"\n`, { flag: "wx", mode: 0o600 });
+  } catch { /* 이미 있거나 쓸 수 없다: 엔진 기본값으로도 동작한다 */ }
+}
 /** Only explicit isolated, IAMCEO-owned configuration is eligible. No CLI is launched here. */
 export function ensureCoreServer(options: CoreRunnerOptions): Promise<void> {
   if (!options.socketPath || !options.stateDir || !options.configDir || !options.session ||
@@ -18,6 +31,8 @@ export function ensureCoreServer(options: CoreRunnerOptions): Promise<void> {
   return pending;
 }
 async function startOwned(options: CoreRunnerOptions): Promise<void> {
+  // 이미 켜진 엔진에는 다음에 켜질 때 쓰인다.
+  writeCoreDefaults(options.configDir!);
   try {
     const hello = await coreRpc<CoreHello>(options.socketPath!, "hello", { generation: 1 }, 1000);
     if (hello.generation !== 1) throw new CoreError("unsupported_generation", "Owned core has an unsupported generation");

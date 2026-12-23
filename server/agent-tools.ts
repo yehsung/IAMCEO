@@ -7,6 +7,7 @@ import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROO
 import { FilePublication, importPath, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, type PreparedImport, type SavedFile } from "./files.ts";
 import { createStorageReferences } from "./storage-maintenance.ts";
 import { toStorageError } from "./storage-errors.ts";
+import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
 import type { AssignResult, Orchestrator, UrgentWaitReason } from "./orchestrator.ts";
@@ -272,6 +273,31 @@ export function needsNoteOf(option: { label: string; needs_note?: boolean }): bo
   return option.needs_note ?? (MEMO_ON.test(option.label) && !MEMO_OFF.test(option.label));
 }
 
+/** ask 의 선택지 하나(카드 전체의 options 와 items 의 options 가 같이 쓴다). */
+const ASK_OPTION = z.strictObject({ k: oneLine(64).describe("선택지 키"), label: oneLine(120).describe("버튼 글(한 줄). 그대로 대표 원문이 된다"), desc: oneLineOpt(300).optional().describe("고르면 어떻게 되는지(한 줄)"),
+  needs_note: z.boolean().optional().describe("이 선택지를 고르면 대표가 메모(또는 첨부)를 꼭 붙여야 할 때 true('메모에 적음' 등). 생략하면 버튼 글이 '메모에 적음'처럼 메모에 적는다는 뜻일 때 켠다") });
+type AskOption = z.infer<typeof ASK_OPTION>;
+/** 0.3.5 목록 결재: 항목 하나. 선택지 설명은 options 와 같아 되풀이하지 않는다. */
+const ASK_ITEM = z.strictObject({
+  title: oneLine(120).describe("무엇을 정하는지 짧게"),
+  desc: oneLineOpt(300).optional().describe("필요하면 설명 한 줄"),
+  options: z.array(z.strictObject({ k: oneLine(64), label: oneLine(120), desc: oneLineOpt(300).optional(), needs_note: z.boolean().optional() })).min(2).max(ITEM_OPTIONS_MAX).describe("options 와 같은 모양, 2~4개"),
+  rec: oneLine(64).describe("추천 선택지의 k"),
+  rec_reason: oneLine(300).describe("추천하는 까닭 한 줄"),
+  irreversible: z.boolean().optional().describe("되돌릴 수 없는 일(배포·삭제·돈·밖으로 보내기)이면 true, 아니면 false. '추천대로 모두 고르기'에서 빠진다. 비우면 서버가 낱말로 넓게 짐작한다"),
+});
+const askOptions = (options: readonly AskOption[], rec: string | undefined, where = "") => {
+  const keys = options.map(o => o.k);
+  if (new Set(keys).size !== keys.length) throw new ApiError(400, `선택지 k 가 겹칩니다${where}`, "decision_option_duplicate");
+  if (rec && !keys.includes(rec)) throw new ApiError(400, `권장 선택지가 선택지에 없습니다: ${rec}${where}`, "decision_rec_missing");
+  return options.map(({ needs_note, ...option }) => needsNoteOf({ label: option.label, needs_note }) ? { ...option, needsNote: true } : option);
+};
+/** 항목의 '되돌릴 수 없음': 올린 이가 정하지 않았으면 제목·설명·선택지의 낱말로 본다(빠뜨린 배포·삭제가 한 번에 골라지지 않게 넓게 잡는다). */
+const askItems = (items: readonly z.infer<typeof ASK_ITEM>[]): NewDecisionItem[] => items.map((item, i) => ({
+  title: item.title, ...(item.desc ? { desc: item.desc } : {}), options: askOptions(item.options, item.rec, ` (항목 ${i + 1})`), rec: item.rec, recReason: item.rec_reason,
+  irreversible: item.irreversible ?? riskyItem(item),
+}));
+
 /** 완료 칸은 길어진다. 판을 맞출 때는 최근 것만 보면 된다. */
 const BOARD_DONE_MAX = 10;
 
@@ -497,10 +523,10 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       title: oneLine(200).describe("무엇을 정하는지 한 줄"),
       detail: text.describe("카드만 읽고 고를 수 있는 배경·사실·위험과 왜 지금 정해야 하는지(마크다운). 내부 번호·개발 용어는 풀어 쓴다"),
       options: z
-        .array(z.strictObject({ k: oneLine(64).describe("선택지 키"), label: oneLine(120).describe("버튼 글(한 줄). 그대로 대표 원문이 된다"), desc: oneLineOpt(300).optional().describe("고르면 어떻게 되는지(한 줄)"),
-          needs_note: z.boolean().optional().describe("이 선택지를 고르면 대표가 메모(또는 첨부)를 꼭 붙여야 할 때 true('메모에 적음' 등). 생략하면 버튼 글이 '메모에 적음'처럼 메모에 적는다는 뜻일 때 켠다") }))
+        .array(ASK_OPTION)
         .optional()
         .describe("비우면 자유 답"),
+      items: z.array(ASK_ITEM).min(ITEMS_MIN).max(ITEMS_MAX).optional().describe("한 번에 물을 결정이 둘 이상이고 서로 기다리지 않을 때 카드 한 장에 담는 목록(2~12개). 주면 options·rec 는 쓰지 않는다. 대표가 일부만 답하면 그 답이 먼저 온다"),
       rec: z.string().optional().describe("권장 선택지의 k"),
       group: oneLineOpt(80).optional().describe("묶음 이름"),
       file_id: z.string().optional().describe("근거 자료 id(file 도구의 결과)"),
@@ -508,9 +534,8 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       replaces: text.optional().describe("이 카드가 대신할 내 열린 결재 id(d_...). 고쳐 다시 물을 때 쓴다. 앞 카드는 서버가 함께 닫고(대체됨) 새 카드에 잇는다. ask_close 를 따로 부르지 않는다"),
     }),
     async (orch, member, a) => {
-      const keys = (a.options ?? []).map((o: { k: string }) => o.k);
-      if (new Set(keys).size !== keys.length) throw new ApiError(400, "선택지 k 가 겹칩니다", "decision_option_duplicate");
-      if (a.rec && !keys.includes(a.rec)) throw new ApiError(400, `권장 선택지가 선택지에 없습니다: ${a.rec}`, "decision_rec_missing");
+      if (a.items && (a.options?.length || a.rec)) throw new ApiError(400, "items 를 주면 options 와 rec 는 비웁니다. 선택지와 추천은 항목마다 적으세요", "decision_items_alone");
+      const options = a.options || a.rec ? askOptions(a.options ?? [], a.rec) : undefined, items = a.items ? askItems(a.items) : undefined;
       if (a.file_id && orch.store.getFile(a.file_id)?.projectId !== member.projectId) throw new ApiError(404, `자료를 찾을 수 없습니다: ${a.file_id}`, "file_not_found");
       const images: Attachment[] = [];
       for (const image of a.images ?? []) {
@@ -518,8 +543,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         if (!attachment.isImage) throw new ApiError(400, `이미지가 아닙니다: ${image}`, "not_an_image");
         images.push(attachment);
       }
-      const options = (a.options as { k: string; label: string; desc?: string; needs_note?: boolean }[] | undefined)?.map(({ needs_note, ...option }) => needsNoteOf({ label: option.label, needs_note }) ? { ...option, needsNote: true } : option);
-      const { decision, blocking, text } = await orch.registerAsk(member, { title: a.title, detail: a.detail, options, rec: a.rec, group: a.group, fileId: a.file_id, images, replaces: a.replaces });
+      const { decision, blocking, text } = await orch.registerAsk(member, { title: a.title, detail: a.detail, options, ...(items ? { items } : {}), rec: a.rec, group: a.group, fileId: a.file_id, images, replaces: a.replaces });
       return blocking ? { text, wait: { decisionId: decision.id } } : { text };
     },
   ),
@@ -958,15 +982,22 @@ const TOOLS: Record<ToolName, Tool<any>> = {
   ),
 
   decision_answer: tool(
-    "대표가 대화로 한 말을 근거로 열린 결재에 답한다. source_message_id 는 그렇게 답한 대표 글 번호(#msg_…, 12시간 안)다. 대표 글 하나가 여러 결재를 분명히 가리키면('둘 다 추천대로') 결재마다 같은 글로 한 번씩 부른다. choice 는 그 카드의 선택지 k(board 로 본다), note 는 메모(2000자까지)이고 둘 중 하나는 있어야 한다. 대표가 말하지 않은 답을 짐작해 고르지 않는다. 사용 한도·도구 승인 카드는 대표만 답한다. 물은 직원에게는 대표 원문과 함께 '비서 전달'로 간다.",
+    "대표가 대화로 한 말을 근거로 열린 결재에 답한다. source_message_id 는 그렇게 답한 대표 글 번호(#msg_…, 12시간 안)다. 대표 글 하나가 여러 결재를 분명히 가리키면('둘 다 추천대로') 결재마다 같은 글로 한 번씩 부른다. choice 는 그 카드의 선택지 k(board 로 본다), note 는 메모(2000자까지)이고 둘 중 하나는 있어야 한다. items 가 있는 카드는 choice·note 대신 items 로, 대표가 말한 항목만 답한다(말하지 않은 항목과 보류한 항목은 비워 둔다. 카드에 남는다). 대표가 말하지 않은 답을 짐작해 고르지 않는다. 사용 한도·도구 승인 카드는 대표만 답한다. 물은 직원에게는 대표 원문과 함께 '비서 전달'로 간다.",
     z.strictObject({
       decision_id: text.describe("결재 id(d_...). board 로 본다"),
       choice: z.string().optional().describe("고른 선택지의 k"),
       note: z.string().optional().describe("메모. 대표가 덧붙인 조건 등"),
+      items: z.array(z.strictObject({ item: z.string().describe("항목 번호"), choice: z.string().optional().describe("그 항목의 선택지 k"), note: z.string().optional().describe("메모(조건 등)"),
+        quote: text.describe("대표 글에서 이 항목을 두고 한 말 그대로") })).min(1).max(ITEMS_MAX).optional().describe("항목별 답"),
       source_message_id: text.describe("그렇게 답한 대표 글 번호(#msg_…)"),
     }),
     async (orch, member, a) => {
-      const decision = await orch.answerDecisionAsSecretary(member, { decisionId: a.decision_id, choice: a.choice ?? null, note: a.note ?? null, sourceMessageId: a.source_message_id });
+      const decision = await orch.answerDecisionAsSecretary(member, { decisionId: a.decision_id, choice: a.choice ?? null, note: a.note ?? null, sourceMessageId: a.source_message_id,
+        ...(a.items ? { items: a.items.map(({ item, ...rest }: { item: string; choice?: string; note?: string; quote: string }) => ({ id: item, ...rest })) } : {}) });
+      if (decision.items && a.items) {
+        const left = openItems(decision.items);
+        return reply(`결재 #${decision.id} 의 항목 ${a.items.length}개에 대표 말로 답했습니다. ${left.length ? `남은 항목: ${left.map((i) => `${i.id}. ${i.title}`).join(", ")}. 카드에 남아 있으니 대표에게 짧게 알리고, 짐작해 채우지 마세요` : "모두 답했습니다. 대표에게 짧게 답하세요"}`);
+      }
       const option = decision.options.find((o) => o.k === decision.choice);
       // 0.3.1(C5): 물은 이가 PM 이면 'PM'.
       const asker = decision.memberId && orch.store.getConductor(decision.projectId)?.id === decision.memberId ? "PM" : decision.who;
@@ -1067,9 +1098,11 @@ function secretaryBoardView(orch: ToolHost, member: Member) {
     ...(repo ? { repo } : {}),
     decisions: orch.store.listOpenDecisions(projectId).map((d) => ({
       id: d.id, title: d.title, asked: pmId && d.memberId === pmId ? "PM" : d.who, createdAt: d.createdAt, ...(d.group ? { group: d.group } : {}),
-      ...(d.detail ? { detail: clip(d.detail, 300) } : {}),
+      ...(d.items ? { ...(d.itemsLead ? { detail: clip(d.itemsLead, 300) } : {}), items: d.items.map((i) => ({ item: i.id, title: i.title, ...(i.answer ? { answered: itemAnswerText(i) }
+        : { options: i.options.map((o) => ({ k: o.k, label: o.label, ...(o.needsNote ? { needsNote: true } : {}) })), rec: i.rec, ...(i.irreversible ? { irreversible: true } : {}) }) })) }
+        : d.detail ? { detail: clip(d.detail, 300) } : {}),
       // 0.3.1(T10): 메모가 필요한 선택지(needsNote)·자료 id 도 싣는다(비서가 카드가 묻는 것을 함께 묻고 자료를 잇게).
-      options: d.options.map((o) => ({ k: o.k, label: o.label, ...(o.desc ? { desc: o.desc } : {}), ...(o.needsNote ? { needsNote: true } : {}) })), ...(d.rec ? { rec: d.rec } : {}),
+      ...(d.items ? {} : { options: d.options.map((o) => ({ k: o.k, label: o.label, ...(o.desc ? { desc: o.desc } : {}), ...(o.needsNote ? { needsNote: true } : {}) })), ...(d.rec ? { rec: d.rec } : {}) }),
       ...(d.fileId ? { fileId: d.fileId } : {}),
       // 사용 한도·도구 승인 카드는 대표만 답한다(decision_answer 가 거절한다).
       ...(d.kind ? { ownerOnly: true } : {}),

@@ -89,15 +89,21 @@ export function questionBefore(store: Store, answer: Pick<Message, "id" | "proje
   return { id: question.id, at: question.at, text: questionOf(question), choices, original: original && textOf(original) ? { id: original.id, text: textOf(original) } : null };
 }
 
+/** 이 대표 글이 비서가 choices 로 물은 바로 뒤의 짧은 답이면 그 질문. 아니면 null. */
+export function confirmedQuestion(store: Store, answer: Pick<Message, "id" | "projectId" | "at" | "body" | "mine">): AskedQuestion | null {
+  if (!answer.mine) return null;
+  const question = questionBefore(store, answer);
+  if (!question || !isShortAnswer(answer.body, question.choices)) return null;
+  return Date.parse(answer.at) - Date.parse(question.at) <= CONFIRM_FRESH_MS ? question : null;
+}
+
 /**
  * 문제 6: 근거 글이 비서가 choices 로 물은 바로 뒤의 짧은 답이면 그 질문과 원래 지시 글을 함께 담은 근거 원문
  * ('아 오전 말고 오후로 바꿔 → 확인 「오후로 바꿀까요?」: ㅇㅇ ㄱㄱ'). 그런 답이 아니면 null(부르는 쪽이 대표 글 그대로 쓴다).
  */
 export function confirmQuote(store: Store, answer: Pick<Message, "id" | "projectId" | "at" | "body" | "mine">): string | null {
-  if (!answer.mine) return null;
-  const question = questionBefore(store, answer);
-  if (!question || !isShortAnswer(answer.body, question.choices)) return null;
-  if (!(Date.parse(answer.at) - Date.parse(question.at) <= CONFIRM_FRESH_MS)) return null;
+  const question = confirmedQuestion(store, answer);
+  if (!question) return null;
   const said = normalizeSpace(answer.body);
   const asked = clipLine(question.text || question.choices.join(" · "), CONTEXT_MAX);
   return `${question.original ? `${clipLine(question.original.text, CONTEXT_MAX)} → ` : ""}확인 「${asked}」: ${said}`;

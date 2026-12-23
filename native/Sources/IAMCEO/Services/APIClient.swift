@@ -60,6 +60,11 @@ actor APIClient {
     private(set) var windowedState = false
     /// 0.2.10: 보관 상태 lite=1 을 400 으로 거절한 서버(되돌린 옛 서버). 이 연결에서는 본문째 한 번만 읽는다.
     private(set) var archiveLiteRefused = false
+    /// 0.3.5: 서버가 바뀐 칸만 주기(capabilities.syncParts)를 알면 /api/sync 에 가진 칸의 지문을 싣는다(SyncParts.swift).
+    private(set) var syncParts = false
+    private var syncBases = SyncPartsBases()
+    /// 칸이 맞지 않아 버린 답의 수. 두 번이면 이 연결에서는 끄고 예전처럼 전체만 받는다.
+    private var syncPartsFailures = 0
     private var fileBodyCache: [String: FileDoc] = [:]
     private var fileBodyOrder: [String] = []
     /// C8: 이 기기의 Tailscale 이 켜져 있는가. Tailscale 주소로 평문 요청을 보내기 전에 본다(authorizedURL). 시험이 바꿔 넣는다.
@@ -113,6 +118,10 @@ actor APIClient {
         return file
     }
     func setWindowedState(_ enabled: Bool) { windowedState = enabled && liteStateEnabled }
+    func setSyncParts(_ enabled: Bool) {
+        syncParts = enabled && liteStateEnabled && syncPartsFailures < 2
+        if !syncParts { syncBases.removeAll() }
+    }
     /// 0.2.7: 한 자료의 모든 판(최신 판이 먼저, 본문 없이). 옛 서버는 404 다.
     func fileVersions(id: String) async throws -> [FileDoc] {
         try await request("/api/files/\(Self.segment(id))/versions?lite=1")
@@ -193,7 +202,10 @@ actor APIClient {
 
     func request<T: Decodable & Sendable>(_ path: String, method: String = "GET", body: Data? = nil, timeout: TimeInterval? = nil, ifMatch: Int? = nil, contractVersion: Int? = nil) async throws -> T {
         let (data, _) = try await raw(path, method: method, body: body, contentType: body == nil ? nil : "application/json", timeout: timeout, ifMatch: ifMatch, contractVersion: contractVersion)
-        do { return try JSONDecoder().decode(T.self, from: data) }
+        return try decoded(data, path: path, method: method)
+    }
+    private func decoded<T: Decodable & Sendable>(_ data: Data, path: String, method: String = "GET", decoder: JSONDecoder = JSONDecoder()) throws -> T {
+        do { return try decoder.decode(T.self, from: data) }
         catch {
             // 어느 응답의 어느 필드가 어긋났는지 남긴다(값·본문·쿼리는 남기지 않는다).
             ContractLog.unreadable("\(method) \(URLComponents(string: path)?.path ?? "?")", error)
@@ -205,7 +217,7 @@ actor APIClient {
     func send<T: Decodable & Sendable, B: Encodable & Sendable>(_ path: String, method: String = "POST", body: B, timeout: TimeInterval? = nil, ifMatch: Int? = nil, contractVersion: Int? = nil) async throws -> T {
         try await request(path, method: method, body: JSONEncoder().encode(body), timeout: timeout, ifMatch: ifMatch, contractVersion: contractVersion)
     }
-    func raw(_ path: String, method: String = "GET", body: Data? = nil, contentType: String? = nil, timeout: TimeInterval? = nil, ifMatch: Int? = nil, contractVersion: Int? = nil) async throws -> (Data, HTTPURLResponse) {
+    func raw(_ path: String, method: String = "GET", body: Data? = nil, contentType: String? = nil, timeout: TimeInterval? = nil, ifMatch: Int? = nil, contractVersion: Int? = nil, syncParts: String? = nil) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         if let ifMatch, !(0...9_007_199_254_740_991).contains(ifMatch) {
             throw APIError(status: 0, message: String(localized: "올바른 revision이 필요합니다."))
@@ -231,6 +243,7 @@ actor APIClient {
         if let ifMatch { req.setValue("\"\(ifMatch)\"", forHTTPHeaderField: "If-Match") }
         if let contractVersion { req.setValue(String(contractVersion), forHTTPHeaderField: "X-IAMCEO-Contract") }
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        if let syncParts { req.setValue(syncParts, forHTTPHeaderField: SyncParts.header) }
         req.httpBody = body
         let (data, response) = try await session.data(for: req)
         try Task.checkCancellation()
@@ -427,11 +440,31 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
     }
     func sync(projectID: String?) async throws -> SyncSnapshot {
         let path = "/api/sync" + (projectID.map { "?projectId=\(Self.segment($0))" } ?? "")
-        guard windowedState, projectID != nil else { return try await request(path) }
-        do { return try await request(path + "&window=1") }
+        guard windowedState, let projectID else { return try await readSync(path, projectID: projectID) }
+        do { return try await readSync(path + "&window=1", projectID: projectID) }
         catch let error as APIError where error.status == 400 && error.code == "invalid_query" {
             // 창 묶음을 모르는 서버(되돌린 옛 서버). 이 연결에서는 끄고(소켓도 다음 연결부터 빼고) 예전 묶음으로 읽는다.
             windowedState = false
+            return try await readSync(path, projectID: projectID)
+        }
+    }
+    /// 0.3.5: 돌려주는 답은 언제나 다 찬 묶음이다. 바뀐 칸만 받았으면 앞서 받은 것과 합쳐 두고, 합치지 못하는 답(뺐다는 칸이 우리 것과
+    /// 다르거나 칸이 말없이 빠짐)은 버리고 그 자리에서 예전 요청으로 전체를 읽는다. 맞지 않는 칸을 화면에 남기지 않는다.
+    private func readSync(_ path: String, projectID: String?) async throws -> SyncSnapshot {
+        guard syncParts, let projectID else { return try await request(path) }
+        // 바탕은 보낼 때 것을 쥐고 간다. 기다리는 사이 다른 읽기가 바꿔도 이 답은 이 바탕과 합친다.
+        let base = syncBases.usable(projectID, at: .now)
+        let (data, _) = try await raw(path, syncParts: SyncParts.headerValue(base?.snapshot))
+        let decoder = JSONDecoder()
+        if let base { decoder.userInfo[.syncBase] = base.snapshot }
+        do {
+            let snapshot: SyncSnapshot = try decoded(data, path: path, decoder: decoder)
+            syncBases.remember(snapshot, projectID: projectID, on: base, at: .now)
+            return snapshot
+        } catch {
+            syncPartsFailures += 1
+            syncBases.forget(projectID)
+            if syncPartsFailures >= 2 { setSyncParts(false) }
             return try await request(path)
         }
     }
@@ -503,6 +536,8 @@ struct AnswerRequest: Encodable, Sendable {
     var memberIds: [String]? = nil
     /// 0.2.7: 결재 답에 붙인 첨부. 없으면 싣지 않는다.
     var fileIds: [String]? = nil
+    /// 0.3.5: 목록 결재의 항목별 답. 항목을 보낸 서버에만 싣는다.
+    var items: [DecisionItemReply]? = nil
 }
 struct CreateProjectRequest: Encodable, Sendable {
     let name: String; let cwd: String; let goal: String; let startConductor: Bool; let chiefCli: String

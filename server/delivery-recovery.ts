@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { memberConfig, staffConfig, type Delivery, type DeliveryEvidence, type DeliveryNoticeItem, type DeliveryNoticePage, type DeliveryNoticePageOptions, type DeliveryNotices, type DeliveryRecoveryRequest, type DeliveryRecoveryResult, type Member, type MemberDeliverySummary, type Message, type UnassignedRecoveryRequest, type UnassignedRecoveryResult } from "../shared/types.ts";
+import { memberConfig, staffConfig, type Decision, type Delivery, type DeliveryEvidence, type DeliveryNoticeItem, type DeliveryNoticePage, type DeliveryNoticePageOptions, type DeliveryNotices, type DeliveryRecoveryRequest, type DeliveryRecoveryResult, type Member, type MemberDeliverySummary, type Message, type UnassignedRecoveryRequest, type UnassignedRecoveryResult } from "../shared/types.ts";
 import { ApiError, type Store } from "./store.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { textRef } from "../shared/server-text.ts";
+import { partialAnswerOf } from "./decision-items.ts";
 import type { DeliveryDispatch, DeliveryRecoveryRecord, DeliveryRecoveryService } from "./service-contracts.ts";
 import type { DeliveryBaseline, DeliveryInspection, DeliveryRepair, Runner, RunnerMember, RunnerTerminalIdentity, SendResult } from "./runner/types.ts";
 
@@ -15,7 +16,7 @@ export type DeliveryRecoveryStore = Pick<Store,
   "getDeliveryRetry" | "patchDeliveryRetry" | "saveDispatch" | "getDispatch" | "listDispatches" | "latestDispatchFor" | "updateDispatch" | "inputState" |
   "listLiveDeliveries" | "listDeliveriesByRef" | "hasLaterSameSource" | "listFenceCandidates" | "listPhysicalDispatches" | "listDispatchesFor" | "listDispatchesTouching" | "lastDispatch" |
   "deliveryRecoveryOperation" | "markDelivered" | "markHeld" | "markFailed" | "setDeliveryStatus" | "setMessageDelivery" |
-  "listMissingReportNotices" | "deliveryWait" | "detectDeliveryStalls" | "deliveryStalled" | "recheckPendingDelivery" | "getMessage" | "requireMessage" | "listMessagePage" | "getDecision" | "setDecisionStatus" | "reopenDecision" | "getTodo" | "todoRevision" | "appendActivity">;
+  "listMissingReportNotices" | "deliveryWait" | "detectDeliveryStalls" | "deliveryStalled" | "recheckPendingDelivery" | "getMessage" | "requireMessage" | "listMessagePage" | "getDecision" | "setDecisionStatus" | "reopenDecision" | "withdrawUndeliveredItems" | "getTodo" | "todoRevision" | "appendActivity">;
 
 export type RecoveryRunner = Pick<Runner, "inspectDelivery" | "repairDelivery" | "terminalGone" | "inspectGoneDelivery">;
 /** What settling the envelopes of a gone terminal decided, by delivery id. */
@@ -397,16 +398,29 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
    * 기다린다. 대표는 같은 답을 한 번에 다시 고르거나 다르게 답할 수 있다. 총괄에게는 깨우지 않는 소식으로 사실을 알린다. 이 전달이 그 결재의 마지막 답 전달일 때만.
    */
   private stoppedAnswer(d: Delivery): void {
+    const part = partialAnswerOf(d);
+    if (part) {
+      // 0.3.5 목록 결재: 일부만 답한 전달. 카드는 열려 있으므로 그 항목들만 직전 답으로 되돌린다.
+      const asker = this.store.getMember(d.memberId), decision = this.store.withdrawUndeliveredItems(part.decisionId, textRef("card.reopen_stopped", { name: asker?.name ?? this.store.getDecision(part.decisionId)?.who ?? "" }));
+      if (decision) this.noteStopped(d, decision, "그 항목들은");
+      return;
+    }
     if (d.kind !== "answer" || d.refType !== "decision" || !d.refId) return;
     const decision = this.store.getDecision(d.refId);
     if (!decision || decision.status !== "answered" || decision.projectId !== d.projectId) return;
-    const later = this.store.listDeliveriesByRef("decision", decision.id, d.projectId).filter(other => other.kind === "answer" && other.id !== d.id && ["queued", "held", "delivering", "delivered"].includes(other.status));
+    const sent = this.store.listDeliveriesByRef("decision", decision.id, d.projectId);
+    // 목록 결재(0.3.5)는 대표가 항목 답을 바꾸면 답 글이 한 번 더 간다: 먼저 들어간 글이 아니라 이 뒤의 글만 본다.
+    const later = (decision.items ? sent.slice(sent.findIndex(other => other.id === d.id) + 1) : sent).filter(other => other.kind === "answer" && other.id !== d.id && ["queued", "held", "delivering", "delivered"].includes(other.status));
     if (later.length) return;
     const asker = this.store.getMember(d.memberId);
     this.store.reopenDecision(decision.id, textRef("card.reopen_stopped", { name: asker?.name ?? decision.who }));
+    this.store.withdrawUndeliveredItems(decision.id, textRef("card.reopen_stopped", { name: asker?.name ?? decision.who }));
+    this.noteStopped(d, decision, "결재는");
+  }
+  private noteStopped(d: Delivery, decision: Decision, what: string): void {
     const conductor = this.store.getConductor(d.projectId);
     if (conductor && conductor.id !== d.memberId) this.store.enqueue({ projectId: d.projectId, memberId: conductor.id, kind: "system", wake: false,
-      text: `[시스템] 대표가 ${decision.who}의 결재 #${decision.id} 답 전달(${d.id})을 그만뒀습니다. ${decision.who}에게 그 답이 들어가지 않았거나 들어갔는지 모릅니다. 결재는 다시 열려 대표의 답을 기다립니다. 앞서 받은 '결재에 답했습니다' 소식은 전달된 것이 아닙니다.` });
+      text: `[시스템] 대표가 ${decision.who}의 결재 #${decision.id} 답 전달(${d.id})을 그만뒀습니다. ${decision.who}에게 그 답이 들어가지 않았거나 들어갔는지 모릅니다. ${what} 다시 열려 대표의 답을 기다립니다. 앞서 받은 '결재에 답했습니다' 소식은 전달된 것이 아닙니다.` });
   }
 
   tick(): Promise<void> {

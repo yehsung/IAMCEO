@@ -10,6 +10,7 @@ import { josa } from "../roles.ts";
 import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
+import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemAnswers, parseItems, partialAnswerOf, RISKY_DECISION, type NewDecisionItem } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, teamFacing, unresolvedReportLine } from "./secretary.ts";
 import { isPm, stripInternalIds } from "../secretary.ts";
@@ -17,12 +18,6 @@ import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAn
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { checkAskLater, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
-
-/**
- * 검토 뒤(talk-11): 되돌리기 어려운 결재(제목·고른 안의 낱말로 본다. 서버에 따로 표지가 없다). 비서가 대표 말로 답한 이런 결재의 안은 팀장 지시 원문 칸에서
- * '서버 확인'으로 올리지 않는다. 넓게 잡는다(잘못 잡으면 예전처럼 '문맥 확인 필요'일 뿐이다).
- */
-const RISKY_DECISION = /배포|푸시|삭제|지우|지워|발송|출시|결제|공개|되돌리|되돌린|되살리|\b(?:deploy|push|delete|publish|release|revert|reset)\b/i;
 
 export interface AssignInput {
   text: string;
@@ -87,6 +82,8 @@ export interface AskInput {
   group?: string | null;
   fileId?: string | null;
   images?: Attachment[];
+  /** 0.3.5 목록 결재: 카드 한 장에 담을 항목(2~12개). */
+  items?: NewDecisionItem[];
   /** 0.2.7 묶음 4(D3-5): 이 카드가 대신할 자기 열린 카드. 같은 트랜잭션에서 그 카드를 '대체됨'(obsolete)으로 닫고 서로 잇는다. */
   replaces?: string | null;
 }
@@ -428,7 +425,16 @@ export class MemberFlows {
       const current = this.store.requireMember(member.id);
       const decision = this.store.requireDecision(decisionId);
       if (decision.projectId !== current.projectId || decision.memberId !== member.id) throw new ApiError(403, "자신이 올린 결재만 기다릴 수 있습니다", "decision_not_own");
-      if (signal?.aborted || this.store.requireProject(member.projectId).archived || this.port.archiving(member.projectId) || decision.status === "open") return null;
+      if (signal?.aborted || this.store.requireProject(member.projectId).archived || this.port.archiving(member.projectId)) return null;
+      if (decision.status === "open") {
+        // 0.3.5 목록 결재: 대표가 일부만 답했다. 그 답을 먼저 주고, 남은 항목의 답은 wait 로 온다(카드는 열려 있다).
+        const delivery = decision.items ? this.store.listPending(member.id).find(d => partialAnswerOf(d)?.decisionId === decisionId) : undefined;
+        const batch = delivery ? this.store.manualInbox(member.id, [delivery.id]) : null;
+        if (!delivery || !batch?.items.some(item => item.deliveryId === delivery.id)) return null;
+        this.store.acknowledgeManualInbox(member.id, batch.id);
+        this.port.settle(current);
+        return { done: true, text: `${delivery.text}\n${formatSystem("답하지 않은 항목은 카드에 남아 있습니다. 그 답은 wait 로 받습니다")}`, decision };
+      }
       const answered = decision.status === "answered" || decision.status === "delivered";
       if (decision.status === "answered") {
         this.materializeManualAnswers(current);
@@ -441,7 +447,7 @@ export class MemberFlows {
           this.store.acknowledgeManualInbox(member.id, batch.id);
         } else this.store.setDecisionStatus(decisionId, "delivered");
       }
-      const text = answered ? formatAnswerFor(decision, this.port.attachmentsFor(current, decision.answerAttachments ?? []), this.store.secretaryModeOn(current.projectId)) + assignedText(this.store, current.projectId, openMemoItems(this.store, decision)) : formatSystem(`결재가 닫혔습니다${decision.closeReason ? `: ${normalizeSpace(decision.closeReason)}` : ""}. 이 질문의 답은 오지 않습니다 #${decision.id}`);
+      const text = answered ? this.receivedAnswer(decision, current) + assignedText(this.store, current.projectId, openMemoItems(this.store, decision)) : formatSystem(`결재가 닫혔습니다${decision.closeReason ? `: ${normalizeSpace(decision.closeReason)}` : ""}. 이 질문의 답은 오지 않습니다 #${decision.id}`);
       this.port.settle(current);
       return { done: true, text, decision: this.store.requireDecision(decisionId) };
     };
@@ -553,8 +559,13 @@ export class MemberFlows {
       if (d.answeredBy === "secretary") continue;
       const option = d.options.find((o) => o.k === d.choice);
       // 버튼 글은 대표가 보고 누른 그대로만 친다. 설명·버튼 글의 일부는 직원이 쓴 글이라 대표의 말이 아니다.
-      if (option && normalizeSpace(option.label) === quote) return { id: d.id, text: option.label, at: d.answeredAt, card: d.title };
+      if (option && option.k !== BY_ITEM && normalizeSpace(option.label) === quote) return { id: d.id, text: option.label, at: d.answeredAt, card: d.title };
       if (d.note && matches(d.note)) return { id: d.id, text: d.note, at: d.answeredAt };
+    }
+    // 0.3.5 목록 결재: 대표가 항목에서 고른 버튼 글과 메모(같은 잣대). 비서가 옮긴 항목은 ownerItemAnswers 가 뺀다.
+    for (const a of ownerItemAnswers(this.store.db, projectId)) {
+      if (a.label && normalizeSpace(a.label) === quote) return { id: a.decisionId, text: a.label, at: a.at, card: a.title };
+      if (a.note && matches(a.note)) return { id: a.decisionId, text: a.note, at: a.at };
     }
     for (const todo of this.store.listTodos(projectId)) if (todo.done && todo.completionNote && matches(todo.completionNote)) return { id: todo.id, text: todo.completionNote, at: todo.doneAt, card: todo.title };
     const project = this.store.requireProject(projectId);
@@ -584,12 +595,18 @@ export class MemberFlows {
       rows = this.store.db.query("SELECT title, options, choice, note FROM decisions WHERE project_id = ? AND answer_source_message_id = ? AND answered_by = 'secretary' AND status != 'open' ORDER BY answered_at, rowid LIMIT 3")
         .all(projectId, messageId) as typeof rows;
     } catch { return {}; }
-    const picks = rows.map(row => {
+    // 0.3.5 목록 결재: 같은 대표 글로 비서가 옮긴 항목들. 카드가 아직 열려 있어도 그 항목의 답은 정해졌다.
+    const listed = (this.store.db.query("SELECT title, items_json FROM decisions WHERE project_id = ? AND items_json IS NOT NULL AND instr(items_json, ?) > 0 ORDER BY updated_at DESC, rowid LIMIT 3").all(projectId, messageId) as { title: string; items_json: string }[])
+      .flatMap(row => (parseItems(row.items_json)?.items ?? []).filter(item => item.answer?.answeredBy === "secretary" && item.answer.sourceMessageId === messageId).map(item => ({
+        line: `결재 「${quotedInline(row.title)}」의 ${item.id}번 「${quotedInline(item.title)}」에 비서가 대표 말로 답한 안: 「${quotedInline(itemAnswerText(item).slice(0, 200))}」`,
+        risky: !!item.irreversible || RISKY_DECISION.test(`${item.title} ${itemAnswerText(item)}`) })));
+    rows = rows.filter(row => row.choice || row.note?.trim());
+    const picks: { line: string; risky: boolean }[] = [...listed, ...rows.map(row => {
       let label: string | null = null;
       try { label = (JSON.parse(row.options) as { k: string; label: string }[]).find(o => o.k === row.choice)?.label ?? null; } catch { /* 선택지 없음 */ }
       const chosen = label ? `「${quotedInline(label)}」` : row.note?.trim() ? `메모 「${quotedInline(normalizeSpace(row.note).slice(0, 200))}」` : null;
       return chosen ? { line: `결재 「${quotedInline(row.title)}」에 비서가 대표 말로 답한 안: ${chosen}`, risky: RISKY_DECISION.test(`${row.title} ${label ?? ""}`) } : null;
-    }).filter((pick): pick is { line: string; risky: boolean } => !!pick);
+    }).filter((pick): pick is { line: string; risky: boolean } => !!pick)];
     return picks.length ? { picked: picks.map(pick => pick.line).join(" / "), ...(picks.some(pick => pick.risky) ? { pickedRisky: true } : {}) } : {};
   }
 
@@ -780,6 +797,7 @@ export class MemberFlows {
         group: input.group,
         fileId,
         images: input.images,
+        ...(input.items ? { items: input.items } : {}),
         replaces: replaced?.id ?? null,
       });
       if (replaced) {
@@ -793,7 +811,7 @@ export class MemberFlows {
         who: member.name,
         kind: "질문",
         title: input.title,
-        body: input.detail ?? "",
+        body: input.items ? decision.detail : input.detail ?? "",
         decisionId: decision.id,
         fileId: fileId ?? null,
         attachments: input.images,
@@ -869,7 +887,9 @@ export class MemberFlows {
       // '사용자 요청(원문, 서버 확인)'으로 후속 지시에 실린다. 그 답의 근거인 대표 글을 user_quote 로 인용하게 한다(findQuoteSource 가 대표 글에서 맞춘다).
       if (answered.answeredBy === "secretary") throw new ApiError(409, `결재 #${answered.id} 는 비서가 대표 말로 답한 결재라 근거로 쓸 수 없습니다. 대표가 정한 글${answered.answerSourceMessageId ? `(#${answered.answerSourceMessageId})` : ""}을 user_quote 로 인용하세요`, "decision_close_evidence_invalid");
       if (!(decision.group?.trim() && decision.group === answered.group) && (member.kind === "worker" || !input.sameIssue?.trim())) throw new ApiError(409, "같은 그룹이거나 총괄이 same_issue에 같은 안건인 이유를 명시해야 합니다", "decision_close_group_mismatch");
-      quote = formatAnswer(answered, this.store.secretaryModeOn(member.projectId));
+      // 0.3.5 목록 결재: 비서가 옮긴 항목이 하나라도 있으면 같은 까닭으로 근거가 아니다.
+      if (answered.items?.some(i => i.answer?.answeredBy === "secretary")) throw new ApiError(409, `결재 #${answered.id} 에는 비서가 대표 말로 답한 항목이 있어 근거로 쓸 수 없습니다. 대표가 정한 글을 user_quote 로 인용하세요`, "decision_close_evidence_invalid");
+      quote = answered.items ? formatItemsAnswer(answered, answered.answeredAt, this.store.secretaryModeOn(member.projectId)) : formatAnswer(answered, this.store.secretaryModeOn(member.projectId));
     } else if (input.kind === "decided") {
       const raw = input.userQuote?.trim();
       if (!raw) throw new ApiError(400, "decided 로 닫으려면 user_quote 에 대표가 정한 말을 글자 그대로 실어야 합니다. 대표가 아직 정하지 않았으면 닫지 마세요", "decision_close_quote_required");
@@ -978,6 +998,12 @@ export class MemberFlows {
     return this.takeInbox(member);
   }
 
+  /** 직접 띄운 직원이 받아 가는 결재 답 글. */
+  private receivedAnswer(decision: Decision, member: Member): string {
+    const linked = this.port.attachmentsFor(member, decision.answerAttachments ?? []), secretary = this.store.secretaryModeOn(member.projectId);
+    return decision.items ? [formatItemsAnswer(decision, decision.answeredAt, secretary), ...attachmentLines(linked), ...itemsChangeTail(decision, decision.answeredAt)].join("\n") : formatAnswerFor(decision, linked, secretary);
+  }
+
   private materializeManualAnswers(member: Member): void {
     if (this.store.requireProject(member.projectId).archived || this.port.archiving(member.projectId)) return;
     this.store.transaction(() => {
@@ -985,7 +1011,7 @@ export class MemberFlows {
         if (this.store.listDeliveriesByRef("decision", decision.id, member.projectId).some(d => d.memberId === member.id)) continue;
         // 0.3.5: 대표 메모의 항목은 답을 받아 가는 이 전달에 잇는다.
         const memo = openMemoItems(this.store, decision);
-        assignItems(this.store, memo, this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: formatAnswerFor(decision, this.port.attachmentsFor(member, decision.answerAttachments ?? []), this.store.secretaryModeOn(member.projectId)) + assignedText(this.store, member.projectId, memo), refType: "decision", refId: decision.id }));
+        assignItems(this.store, memo, this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "answer", text: this.receivedAnswer(decision, member) + assignedText(this.store, member.projectId, memo), refType: "decision", refId: decision.id }));
       }
     });
   }

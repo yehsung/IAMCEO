@@ -17,6 +17,8 @@ export interface TerminalSocketData { kind: "terminal"; authGeneration: number; 
 export interface RealtimeSocketData { kind: "realtime"; authGeneration: number; deviceId?: string; protocol: 1 | 2 }
 export type SocketData = TerminalSocketData | RealtimeSocketData;
 const MAX_BUFFER = 4 * 1024 * 1024;
+/** 붙을 때 먼저 받는 지난 줄. 주 화면에 그리는 CLI(Codex 등)에만 있다. 대체 화면을 쓰는 CLI(전체 화면 Claude Code)는 0줄이다(엔진 실측). */
+const HISTORY = ["--history", "300"];
 export interface TerminalStreamsOptions {
   /** How long a dropped control socket may reattach with its lease before the server releases it. */
   orphanLeaseMs?: number;
@@ -231,9 +233,9 @@ export class TerminalStream {
         // exists yet, so neither transition exposes a cooked input window.
         this.terminal.setRawMode(false);
         this.terminal.setRawMode(true);
-        this.proc = Bun.spawn([binary, "attach", this.paneId], { env, terminal: this.terminal });
+        this.proc = Bun.spawn([binary, "attach", ...HISTORY, this.paneId], { env, terminal: this.terminal });
       } else {
-        this.proc = Bun.spawn([binary, "attach", "--observe", "--history", "300", this.paneId], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env });
+        this.proc = Bun.spawn([binary, "attach", "--observe", ...HISTORY, this.paneId], { stdin: "ignore", stdout: "pipe", stderr: "pipe", env });
       }
       this.started = true;
       if (this.mode === "control") this.activity(textRef("activity.control_started"));

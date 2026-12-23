@@ -37,6 +37,7 @@ import { hookEventsDir } from "./hooks.ts";
 import type { ScreenPromptOutcome, ScreenPromptReply } from "../tool-permission.ts";
 import type { FullRunner, RunnerEvent, RunnerMember, RunnerScreenPrompt, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, DeliveryProbe, DeliveryInspection, DeliveryRepair, DeliveryLogBaseline, RunnerTerminalIdentity, RunnerReattachResult, RunnerObservation } from "./types.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
+import { CORE_SIZE } from "../core-supervisor.ts";
 
 /**
  * claudeHome: Claude session transcripts (default CLAUDE_CONFIG_DIR or ~/.claude), read for context usage only.
@@ -734,7 +735,7 @@ export class CoreRunner implements FullRunner {
     const slot = providerFor(member) === "claude" ? await this.launchSlot() : null;
     let terminal: CoreTerminal;
     try { terminal = await this.call<CoreTerminal>("terminal.run", {
-      argv: launch.argv, cwd: member.cwd, env, name: this.name(member), size: { cols: 160, rows: 50 },
+      argv: launch.argv, cwd: member.cwd, env, name: this.name(member), size: { ...CORE_SIZE },
       // launch.labels(띄우기마다의 라벨)를 먼저 펴서, 소유권·세대 라벨을 덮지 못하게 한다.
       labels: { ...(launch.labels ?? {}), ...this.labels(member), "iamceo.startedAt": new Date().toISOString(), ...(member.sessionGeneration !== undefined ? { "iamceo.generation": String(member.sessionGeneration) } : {}), ...(opts.operationId ? { "iamceo.operation": opts.operationId } : {}), ...(nonce ? { "iamceo.binding": nonce } : {}), ...(launch.sessionId && this.pinsSession(providerFor(member)) ? { "iamceo.session": launch.sessionId } : {}) },
       no_parent: true, outlive_parent: true, no_notify: true, keep: false, rm: false, wait: false,

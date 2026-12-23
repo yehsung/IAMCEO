@@ -4,9 +4,10 @@
 import { constants, copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { RevisionPrecondition, TodoDoneRequest, TodoWriteResult } from "../../shared/operations.ts";
-import type { AnswerReq, Attachment, Decision, DecisionReanswerReq, Delivery, Member, Message, Project, SendMessageReq, Todo } from "../../shared/types.ts";
+import type { AnswerReq, Attachment, Decision, DecisionItem, DecisionReanswerReq, Delivery, Member, Message, Project, SendMessageReq, Todo } from "../../shared/types.ts";
 import type { DeliveryRecovery } from "../delivery-recovery.ts";
 import { ANSWER_CHANGE_TAIL, answerLabel, attachmentLines, bracketed, formatAnswer, formatAnswerChangeHead, formatAnswerFor, formatSystem, formatTodoDone, formatTodoUndone, formatUserMessage, normalizeSpace, quotedInline } from "../delivery-text.ts";
+import { formatItemsAnswer, itemAnswerText, itemsChangeTail, partialAnswerOf, partialRef } from "../decision-items.ts";
 import { sanitizeName } from "../files.ts";
 import { HOLD_NOTES } from "../hold-codes.ts";
 import { josa } from "../roles.ts";
@@ -15,7 +16,7 @@ import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
 import type { RelayedAnswer } from "./secretary.ts";
 import type { CheckItem } from "../checks/book.ts";
-import { assignedText, assignItems, noteDecisionChanged, noteDecisionMemo, openMemoItems } from "./checks.ts";
+import { assignedText, assignItems, noteDecisionChanged, noteDecisionMemo, noteItemMemos, openMemoItems } from "./checks.ts";
 import { clipLine, noteDigest, secretaryBook } from "../secretary-book.ts";
 import { langsParam, textRef, type ServerTextParam } from "../../shared/server-text.ts";
 
@@ -165,6 +166,8 @@ export class OwnerFlows {
           const decision = this.store.getDecision(d.refId);
           return decision ? { projectId, memberId: lead.id, kind: "answer", text: this.answerText(decision, lead), refType: "decision", refId: decision.id } : null;
         }
+        // 0.3.5 목록 결재: 일부만 답한 글은 카드에 묶이지 않은 전달이다. 답을 잃지 않게 글 그대로 옮긴다.
+        if (partialAnswerOf(d)) return { projectId, memberId: lead.id, kind: "answer", text: d.text, refId: d.refId };
         if (d.kind === "todo_done" && d.refType === "todo" && d.refId) {
           const todo = this.store.getTodo(d.refId);
           return todo ? { projectId, memberId: lead.id, kind: "todo_done", text: this.todoDoneText(todo, lead), refType: "todo", refId: todo.id, wake: d.wake } : null;
@@ -356,7 +359,8 @@ export class OwnerFlows {
   }
 
   /** 0.2.7 묶음 4(D3-4): 결재 답 전달 글. 대표가 붙인 첨부를 받는 팀장의 폴더로 이어 경로 줄을 붙인다(할 일 완료와 같은 모양). */
-  answerText(decision: Decision, member: Member): string {
+  answerText(decision: Decision, member: Member, at: string | null = decision.answeredAt): string {
+    if (decision.items) return [formatItemsAnswer(decision, at, this.store.secretaryModeOn(member.projectId)), ...attachmentLines(this.attachmentsFor(member, decision.answerAttachments ?? [])), ...itemsChangeTail(decision, at)].join("\n");
     return formatAnswerFor(decision, this.attachmentsFor(member, decision.answerAttachments ?? []), this.store.secretaryModeOn(member.projectId));
   }
 
@@ -498,13 +502,17 @@ export class OwnerFlows {
    */
   answerDecision(decisionId: string, req: AnswerReq, relayed?: RelayedAnswer): Decision {
     let booting: Promise<void> | null = null;
-    const by = relayed ? { secretaryId: relayed.secretary.id, sourceMessageId: relayed.sourceMessageId, quote: relayed.quote } : undefined;
+    const by = relayed ? { secretaryId: relayed.secretary.id, sourceMessageId: relayed.sourceMessageId, quote: relayed.quote, quotes: relayed.quotes ?? new Map<string, string>() } : undefined;
     let memo: CheckItem[] = [];
+    type Written = { decision: Decision; changed: boolean; at?: string | null; before?: Decision; replaced?: DecisionItem[] };
     const { value: { decision, changed }, deliveries } = this.store.transaction(() => {
-      const answered = this.store.withDeliveryIntents(() => this.store.answerDecision(decisionId, req, by), ({ decision, changed }) => {
+      const write = (): Written => req.items ? this.store.answerDecisionItems(decisionId, req, by) : this.store.answerDecision(decisionId, req, by);
+      const answered = this.store.withDeliveryIntents(write, ({ decision, changed, at = decision.answeredAt, before, replaced = [] }) => {
         if (!changed) return [];
+        // 0.3.5 목록 결재: 남은 항목이 있어 카드가 열려 있다. 이번 답만 먼저 보내고, 카드 상태(전달됨·다시 열기)와 엮이지 않게 결재에 묶지 않는다.
+        const partial = decision.status === "open";
         // 0.3.5: 대표가 덧붙인 메모는 항목이다(자동 검사가 꺼졌으면 빈 목록). 물은 팀장에게 가는 답 글에 싣고, 그 전달에 잇는다.
-        memo = noteDecisionMemo(this.store, decision);
+        memo = decision.items ? noteItemMemos(this.store, decision, at) : noteDecisionMemo(this.store, decision);
         const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
         let conductor = this.store.getConductor(decision.projectId);
         const project = this.store.requireProject(decision.projectId);
@@ -515,11 +523,20 @@ export class OwnerFlows {
         }
         const recipient = asker ?? conductor;
         const intents: NewDelivery[] = [];
-        if (recipient && asker?.origin !== "manual") intents.push({ projectId: project.id, memberId: recipient.id, kind: "answer", text: this.answerText(decision, recipient) + (recipient.kind === "worker" ? assignedText(this.store, project.id, memo) : ""), refType: "decision", refId: decision.id });
+        // 0.3.5: 다 답한 카드에서 대표가 비서의 답을 바꿨다. 새 글이 카드의 답을 모두 다시 싣고 가므로 아직 들어가지 않은 앞 글은 그만둔다(OwnerFlows.reanswerDecision 과 같다).
+        if (before && before.status !== "open") {
+          this.store.cancelPendingFor("decision", decision.id);
+          for (const d of this.store.listDeliveriesByRef("decision", decision.id, project.id)) if (d.kind === "answer") this.store.supersedeDelivery(d.id, "대표가 결재 답을 바꿔 앞 답 전달을 그만뒀습니다");
+          memo = [...new Map([...memo, ...openMemoItems(this.store, decision)].map(i => [i.id, i])).values()];
+        }
+        // 직접 띄운 직원의 답은 받아 갈 때 카드에서 만든다. 일부만 답한 것은 카드가 열려 있어 그 길로 가지 않으므로 지금 넣는다.
+        if (recipient && (partial || asker?.origin !== "manual")) intents.push({ projectId: project.id, memberId: recipient.id, kind: "answer", text: this.answerText(decision, recipient, at) + (recipient.kind === "worker" ? assignedText(this.store, project.id, memo) : ""), ...(partial ? { refId: partialRef(decision.id, at!) } : { refType: "decision", refId: decision.id }) });
         // 0.2.7 묶음 1(점검 D1-6): 이 글은 답을 접수한 순간에 만든다. 그때는 아직 넣기 전이라 '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
         const who = relayed ? `비서가 대표 말 "${quotedInline(normalizeSpace(relayed.quote).slice(0, 200))}"(#${relayed.sourceMessageId})로` : "대표가";
+        const changes = replaced.map(i => `${i.id}번 '${quotedInline(i.title)}' ${itemAnswerText(i)} → ${itemAnswerText(decision.items!.find(now => now.id === i.id)!)}`).join(", ");
         if (conductor && recipient && conductor.id !== recipient.id) intents.push({ projectId: project.id, memberId: conductor.id, kind: "system",
-          text: formatSystem(`${who} ${decision.who}의 결재에 답했습니다. 서버가 ${decision.who}에게 전달합니다(${this.port.deliveryOutlook(recipient.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요. 아직 들어갔는지는 roster 의 대기열로 봅니다.\n${formatAnswer(decision, this.store.secretaryModeOn(project.id))}`), wake: false });
+          text: formatSystem(`${changes ? `대표가 앱에서 비서가 전한 답을 바꿨습니다(${changes}). ` : ""}${who} ${decision.who}의 결재에 ${partial ? "일부만 답했습니다. 남은 항목은 카드에 있습니다" : "답했습니다"}. 서버가 ${decision.who}에게 전달합니다(${this.port.deliveryOutlook(recipient.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요. 아직 들어갔는지는 roster 의 대기열로 봅니다.\n${decision.items ? formatItemsAnswer(decision, at, this.store.secretaryModeOn(project.id)) : formatAnswer(decision, this.store.secretaryModeOn(project.id))}`), wake: false });
+        if (changes) this.noteItemsChanged(decision, replaced, changes, recipient?.id ?? null);
         return intents;
       });
       const answer = answered.deliveries.find(d => d.kind === "answer");
@@ -534,6 +551,19 @@ export class OwnerFlows {
     const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
     if (asker && asker.origin !== "manual") this.port.refreshWaiting(asker.id);
     return this.store.requireDecision(decisionId);
+  }
+
+  /** 0.3.5 목록 결재: 대표가 비서의 항목 답을 바꿨다고 비서에게 알리고 대표 대화에 남긴다(reanswerDecision 의 보통 결재와 같은 몫). */
+  private noteItemsChanged(decision: Decision, replaced: readonly DecisionItem[], changes: string, recipientId: string | null): void {
+    const secretary = this.store.secretaryModeOn(decision.projectId) ? this.store.getSecretary(decision.projectId) : null;
+    if (secretary && secretary.id !== recipientId && secretary.origin !== "manual") {
+      this.store.enqueue({ projectId: decision.projectId, memberId: secretary.id, kind: "system", wake: false,
+        text: formatSystem(`대표가 결재 #${decision.id} '${quotedInline(decision.title)}'에서 네가 전한 항목 답을 앱에서 바꿨습니다: ${changes}. 대표에게 다시 묻지 말고, 같은 일로 결정 기록을 남겼다면 supersedes 로 고치세요.`) });
+    }
+    for (const item of replaced) {
+      this.store.createMessage({ projectId: decision.projectId, who: "시스템", kind: "시스템", ...(secretary ? { about: secretary.id } : {}), text: textRef("chat.decision_reanswered",
+        { title: `${normalizeSpace(decision.title)} · ${normalizeSpace(item.title)}`, before: itemAnswerText(item), after: itemAnswerText(decision.items!.find(i => i.id === item.id)!) }) });
+    }
   }
 
   /**

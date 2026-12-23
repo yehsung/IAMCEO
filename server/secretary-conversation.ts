@@ -8,7 +8,7 @@ import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, 
 import { bracketed, clockTime, dayText } from "./delivery-text.ts";
 import { projectRules } from "./project-rules.ts";
 import { repoFactsLine } from "./repo-facts.ts";
-import { clipLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
+import { clipLine, itemsLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
 import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
 import type { Store } from "./store.ts";
 
@@ -199,10 +199,10 @@ function decisionLine(store: Pick<Store, "getConductor">, d: Decision, detailMax
   const memo = d.options.filter(o => o.needsNote).map(o => o.k);
   const parts = [
     `- ${d.id} ${bracketed(clipLine(d.title, 80))}`, `물은 이 ${asked}`,
-    ...(d.kind ? ["대표가 앱에서 직접 누르는 카드"] : options ? [`선택지 ${options}`] : ["자유 답"]),
+    ...(d.kind ? ["대표가 앱에서 직접 누르는 카드"] : d.items ? [itemsLine(d.items, 40)] : options ? [`선택지 ${options}`] : ["자유 답"]),
     ...(memo.length ? [`메모가 필요한 선택지 ${memo.join(",")}`] : []),
     ...(d.fileId ? [`자료 ${d.fileId}`] : []),
-    ...(d.detail.trim() && detailMax > 0 ? [`내용 ${bracketed(clipLine(d.detail, detailMax))}`] : []),
+    ...((d.itemsLead ?? d.detail).trim() && detailMax > 0 ? [`내용 ${bracketed(clipLine(d.itemsLead ?? d.detail, detailMax))}`] : []),
   ];
   const text = parts.join(" · ");
   return { text, key: text };

@@ -751,19 +751,21 @@ struct CESheet<Content: View, Footer: View>: View {
     var flexibleWidth: Bool
     var escapeCloses: Bool
     var onClose: (() -> Void)?
+    /// 상태에 따라 아래 줄이 없을 수 있는 시트(목록 결재의 답 시트)는 여기서 끈다.
+    var showsFooter: Bool
     private let content: Content
     private let footer: Footer
     @State private var bodyHeight: CGFloat = 0
 
     init(_ title: String, subtitle: String? = nil, icon: String? = nil, width: CGFloat = 520, maxBodyHeight: CGFloat = 620,
-         scrolls: Bool = true, flexibleWidth: Bool = false, escapeCloses: Bool = true, onClose: (() -> Void)? = nil,
+         scrolls: Bool = true, flexibleWidth: Bool = false, escapeCloses: Bool = true, showsFooter: Bool = true, onClose: (() -> Void)? = nil,
          @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.title = title; self.subtitle = subtitle; self.icon = icon; self.width = width
-        self.maxBodyHeight = maxBodyHeight; self.scrolls = scrolls; self.flexibleWidth = flexibleWidth; self.escapeCloses = escapeCloses; self.onClose = onClose
+        self.maxBodyHeight = maxBodyHeight; self.scrolls = scrolls; self.flexibleWidth = flexibleWidth; self.escapeCloses = escapeCloses; self.showsFooter = showsFooter; self.onClose = onClose
         self.content = content(); self.footer = footer()
     }
 
-    private var hasFooter: Bool { Footer.self != EmptyView.self }
+    private var hasFooter: Bool { showsFooter && Footer.self != EmptyView.self }
     private func close() { if let onClose { onClose() } else { dismiss() } }
 
     var body: some View {

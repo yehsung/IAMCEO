@@ -8,6 +8,7 @@ import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { CHECK_MODES, DEFAULT_CHECKS, type CheckMode, type CheckSettings, type Decision, type RequestItem, type RequestItemsResult } from "../../shared/types.ts";
 import { newId, nowIso } from "../db.ts";
+import { decisionIdOf, ownerNote } from "../decision-items.ts";
 import { clipLine, secretaryBook } from "../secretary-book.ts";
 import type { Store } from "../store.ts";
 import { hasAsk, type Range } from "./pieces.ts";
@@ -287,7 +288,7 @@ export class ChecksBook {
   // ---- 원문 ----
   /** 대표 글이나 결재 메모의 원문. 없으면 null. */
   sourceText(kind: ItemSourceKind, id: string): string | null {
-    const row = kind === "message" ? this.row("SELECT body AS text FROM messages WHERE id = ?", id) : this.row("SELECT note AS text FROM decisions WHERE id = ?", id);
+    const row = kind === "message" ? this.row("SELECT body AS text FROM messages WHERE id = ?", id) : { text: ownerNote(this.db, id)?.body };
     return row?.text ?? null;
   }
 
@@ -404,7 +405,7 @@ export class ChecksBook {
     const items = this.visible(requestId).map((i): RequestItem => {
       const refFileId = i.ref && this.fileOf(i.projectId, i.ref);
       return {
-        id: i.id, n: i.n, text: this.nameOf(i), quote: this.quoteOf(i), ...(i.attachmentId ? { attachmentId: i.attachmentId } : {}), sourceKind: i.sourceKind, sourceId: i.sourceId,
+        id: i.id, n: i.n, text: this.nameOf(i), quote: this.quoteOf(i), ...(i.attachmentId ? { attachmentId: i.attachmentId } : {}), sourceKind: i.sourceKind, sourceId: decisionIdOf(i.sourceId),
         state: i.state as RequestItem["state"], ...(i.state !== "open" && i.note ? { note: i.note } : {}), ...(i.state !== "open" && i.ref ? { ref: i.ref } : {}), ...(i.state !== "open" && refFileId ? { refFileId } : {}),
         ...(i.state !== "open" && i.via ? { via: i.via } : {}), members: [...new Set(this.links(i.id).map(l => l.memberName).filter((name): name is string => !!name))],
       };

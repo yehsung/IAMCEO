@@ -41,9 +41,11 @@ struct SyncSnapshot: Codable, Sendable {
     let state: ProjectState?
     let revisions: SyncRevisions?
     var apiOutage: APIOutage? = nil
+    /// 0.3.5: 바뀐 칸만 받은 답이면 칸마다의 지문(SyncParts.swift). 옛 서버의 답에는 없다. 나머지 칸은 앞서 받은 것과 합쳐 늘 다 차 있다.
+    var parts: SyncParts? = nil
 
     enum CodingKeys: String, CodingKey {
-        case protocolVersion = "protocol", cursor, requestedProjectId, projectStatus, bootstrap, state, revisions, apiOutage
+        case protocolVersion = "protocol", cursor, requestedProjectId, projectStatus, bootstrap, state, revisions, apiOutage, parts
     }
 }
 extension SyncSnapshot {
@@ -53,9 +55,17 @@ extension SyncSnapshot {
         cursor = try c.decode(SyncCursor.self, forKey: .cursor)
         requestedProjectId = try c.decodeIfPresent(String.self, forKey: .requestedProjectId)
         projectStatus = try c.decodeIfPresent(SyncProjectStatus.self, forKey: .projectStatus) ?? .unknown
-        bootstrap = try c.decode(Bootstrap.self, forKey: .bootstrap)
-        state = try c.decodeIfPresent(ProjectState.self, forKey: .state)
-        revisions = try c.decodeIfPresent(SyncRevisions.self, forKey: .revisions)
+        parts = try c.decodeIfPresent(SyncParts.self, forKey: .parts)
+        // 0.3.5: 뺀 칸은 앞서 받은 답에서 가져온다. 지문이 맞지 않거나 있어야 할 칸이 없으면 여기서 실패하고, 부르는 쪽이 전체를 다시 읽는다.
+        let base = decoder.userInfo[.syncBase] as? SyncSnapshot
+        let kept = try parts?.kept(in: c, requested: requestedProjectId, base: base) ?? []
+        if kept.contains("bootstrap"), let base { bootstrap = base.bootstrap }
+        else { bootstrap = try c.decode(Bootstrap.self, forKey: .bootstrap) }
+        if kept.contains("revisions"), let base { revisions = base.revisions }
+        else { revisions = try c.decodeIfPresent(SyncRevisions.self, forKey: .revisions) }
+        if c.contains(.state), try !c.decodeNil(forKey: .state) {
+            state = try ProjectState(from: c.superDecoder(forKey: .state), kept: SyncParts.stateNames(kept), base: base?.state)
+        } else { state = nil }
         apiOutage = c.lenient(APIOutage.self, forKey: .apiOutage)
         guard protocolVersion == 2 else {
             throw DecodingError.dataCorruptedError(forKey: .protocolVersion, in: c, debugDescription: "Unsupported sync protocol")
@@ -113,6 +123,8 @@ struct CapabilityFlags: Codable, Sendable {
     var glancePush: Bool? = nil
     /// 0.3.5: 요청 항목(GET /api/projects/:id/requests/:requestId/items, OwnerRequest.itemCounts, Decision.textCheck)을 주는 서버. 옛 서버는 없다(그 줄과 목록을 그리지 않는다).
     var requestItems: Bool? = nil
+    /// 0.3.5: 상태 동기화에서 바뀐 칸만 주는 서버(SyncParts). 옛 서버는 없다(예전처럼 전체를 받는다).
+    var syncParts: Bool? = nil
 }
 
 /// Both legacy invalidations and v2 changes retain the original domain payload.

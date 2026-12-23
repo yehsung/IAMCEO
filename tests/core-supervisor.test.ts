@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CoreSupervisor, ensureCoreServer, type CoreSupervisorDeps } from "../server/core-supervisor.ts";
+import { CORE_SIZE, CoreSupervisor, ensureCoreServer, writeCoreDefaults, type CoreSupervisorDeps } from "../server/core-supervisor.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -73,6 +73,11 @@ test("concurrent owned startup invokes only its fake executable once with isolat
     const one = ensureCoreServer(options), two = ensureCoreServer(options); expect(one).toBe(two);
     expect((await Promise.allSettled([one, two])).every(result => result.status === "rejected")).toBe(true);
     expect(readFileSync(marker, "utf8").trim().split("\n")).toEqual([options.socketPath, options.session, options.stateDir, options.configDir]);
+    // 보는 화면이 없을 때의 크기가 새 세션 크기와 같아야, 보기만 해도 CLI 가 화면 전체를 다시 그리는 일이 없다.
+    const settings = join(options.configDir, "herdr-core", "config.toml");
+    expect(readFileSync(settings, "utf8")).toBe(`headless = "${CORE_SIZE.cols}x${CORE_SIZE.rows}"\n`);
+    writeFileSync(settings, 'headless = "120x40"\n'); writeCoreDefaults(options.configDir);
+    expect(readFileSync(settings, "utf8")).toBe('headless = "120x40"\n');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

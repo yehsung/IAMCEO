@@ -561,6 +561,39 @@ export type DecisionCloseFollowUp = { kind: "none" }
  */
 export interface DecisionOption { k: string; label: string; desc?: string; needsNote?: boolean }
 export type DecisionStatus = "open" | "answered" | "delivered" | "closed";
+/**
+ * 0.3.5 목록 결재: 카드 한 장에 담긴 결정 하나. 항목마다 선택지가 다르다. 옛 앱은 모르는 칸이라 detail(번호 붙은 목록이 든 글)과 options 로 답한다.
+ */
+export interface DecisionItem {
+  /** 카드에 보이는 번호("1"부터). */
+  id: string;
+  title: string;
+  desc?: string;
+  options: DecisionOption[];
+  /** 추천 선택지의 k 와 그 까닭. */
+  rec: string;
+  recReason: string;
+  /** 되돌릴 수 없는 일(배포·삭제·돈). '추천대로 모두 고르기'가 건너뛴다. */
+  irreversible?: boolean;
+  /** 이미 보낸 답. 없으면 아직 답하지 않은 항목이다. */
+  answer?: DecisionItemAnswer;
+  /** 전달하지 못해 다시 열린 항목의 직전 답(카드의 lastChoice·lastNote 와 같은 몫). */
+  last?: { choice: string | null; note: string | null };
+}
+export interface DecisionItemAnswer {
+  choice: string | null;
+  note: string | null;
+  at: string;
+  /** 비서가 대표 말로 답한 항목에만 있다: 근거인 대표 글의 id 와, 그 글에서 이 항목을 두고 한 말. */
+  answeredBy?: "secretary";
+  sourceMessageId?: string;
+  quote?: string;
+  /** 비서가 옮긴 답을 대표가 앱에서 다르게 답할 수 있는 마지막 때(서버가 읽을 때 셈한다). 없으면 바꿀 수 없다. 같은 답 경로에 다른 답을 보내면 바뀐다. */
+  reanswerableUntil?: string;
+  /** 대표가 바꾼 항목: 비서가 전했던 앞 답. */
+  was?: { choice: string | null; note: string | null };
+}
+export interface DecisionItemReply { id: string; choice?: string | null; note?: string | null }
 export interface UsageLimit { cli: CliProvider; resetsAt: string | null; memberIds: string[]; stillLimited: boolean }
 export interface ApiOutageState { since: string; affectedMemberIds: string[]; lastProbeAt: string | null }
 /**
@@ -658,6 +691,12 @@ export interface Decision {
    * requestId 가 있으면 앱의 '보기'가 그 요청의 항목 목록을 연다. 글자 비교(설정 checks.text)가 on 일 때만 싣는다.
    */
   textCheck?: { diffs: number; compared: boolean; requestId?: string };
+  /**
+   * 0.3.5 목록 결재: 있을 때만 싣는다. 일부만 답하면 status 는 open 그대로이고 답한 항목에 answer 가 붙는다. itemsLead 는 물은 이가 쓴 배경 글(번호 목록을
+   * 붙이기 전)이라, 항목을 줄로 그리는 앱은 detail 대신 이것을 보인다.
+   */
+  items?: DecisionItem[];
+  itemsLead?: string;
   /**
    * 0.2.6 Y: 서버가 만든 카드(도구 승인·사용 한도 등)의 글 코드(shared/server-text.ts). detail 의 코드이고, 제목은 `<코드>.title` 이 있으면 그것이다.
    * textLang 은 문장(title·detail·선택지·closeReason·reopenNote)을 그린 언어. 서버는 다시 그린 문장이 저장된 문장과 같을 때만 싣는다.
@@ -1289,6 +1328,11 @@ export interface SyncSnapshot {
   state: ProjectState | null;
   /** state/cursor와 같은 동기 읽기 경계. 선택 프로젝트가 없으면 members/todos는 빈 map. */
   revisions: import("./operations.ts").SyncRevisions;
+  /**
+   * 0.3.5: 머리글 `X-IAMCEO-Sync-Parts` 를 보낸 앱에만 싣는다. marks 는 칸마다 보내는 JSON 글자의 지문, same 은 앱이 가진 것과 같아
+   * 뺀 칸이다(그 칸은 이 답에 없다). 칸 이름은 `bootstrap`·`revisions`·`state.<칸>`.
+   */
+  parts?: { marks: Record<string, string>; same: string[] };
 }
 
 /** WebSocket 서버→화면. 화면은 받으면 해당 조각만 고치거나 state 를 다시 받는다. */
@@ -1343,7 +1387,9 @@ export interface SendMessageReq { id?: string; text: string; targetMemberId?: st
  */
 export interface AnswerReq { expectedVersion?: string; choice?: string | null; note?: string | null; batch?: boolean; memberIds?: string[];
   /** 0.2.7 묶음 4: 결재 답에 붙인 첨부(POST /api/uploads 의 id, 할 일 완료의 fileIds 와 같은 한도). 없으면 지금처럼. */
-  fileIds?: string[] }
+  fileIds?: string[];
+  /** 0.3.5: 목록 결재의 항목별 답(items 가 있는 카드만). 일부만 실어도 된다. 카드 전체의 choice·note·fileIds 와 함께 쓰지 않는다. */
+  items?: DecisionItemReply[] }
 /** POST /api/projects/:id/tidy. already: 이미 판 정리 지시가 기다리거나 도는 중이라 새로 넣지 않았다. */
 export interface TidyResult { already: boolean }
 

@@ -21,7 +21,8 @@ enum SampleWorkspaceData {
    "secretaryCharacters": true,
    "glance": true,
    "glancePush": false,
-   "requestItems": true
+   "requestItems": true,
+   "syncParts": true
   }
  },
  "models": {
@@ -4187,7 +4188,8 @@ enum SampleWorkspaceData {
    "secretaryCharacters": true,
    "glance": true,
    "glancePush": false,
-   "requestItems": true
+   "requestItems": true,
+   "syncParts": true
   }
  },
  "models": {

@@ -30,6 +30,81 @@ import UIKit
         XCTAssertNil(anchor.visibleAnchor)
     }
 
+    // MARK: 손가락이 아닌 스크롤 (iPhone 의 상태 막대 두드리기·VoiceOver)
+
+    private func place(_ offset: CGFloat, content: CGFloat = 4000, inset: CGFloat = 0) -> ChatOutsideScroll.Sample {
+        .init(offset: offset, contentHeight: content, viewport: 600, insetBottom: inset)
+    }
+
+    /// 상태 막대를 두드리면 시스템이 맨 위까지 굴린다. 멈출 때까지 사람의 스크롤이고, 멈추면 끝난다.
+    func testSystemScrollToTopCountsAsInteractionUntilItStops() async {
+        let anchor = ChatScrollAnchor(scope: "a")
+        anchor.looseScrollQuiet = .milliseconds(20)
+        anchor.offsetMoved(place(3400), touching: false, animating: false, assistive: false)
+        XCTAssertFalse(anchor.isInteracting)
+        for offset in stride(from: CGFloat(3390), through: 0, by: -339) {
+            anchor.offsetMoved(place(offset), touching: false, animating: true, assistive: false)
+            XCTAssertTrue(anchor.isInteracting, "굴러가는 동안에는 맨 아래 따라가기와 자리 보정이 쉰다")
+        }
+        await pollUntil("멈추면 끝난다") { !anchor.isInteracting }
+    }
+
+    /// 새 글을 따라 내려간 바로 뒤에 두드려도, 따라가기가 다시 끌어내리기 전(80pt)에 안다.
+    func testScrollToTopRightAfterTheAppScrolledIsStillThePerson() {
+        let anchor = ChatScrollAnchor(scope: "a")
+        anchor.offsetMoved(place(3300), touching: false, animating: false, assistive: false)
+        anchor.appWillScroll(for: .seconds(5))
+        for offset in [CGFloat(3330), 3370, 3400] {
+            anchor.offsetMoved(place(offset), touching: false, animating: true, assistive: true)
+            XCTAssertFalse(anchor.isInteracting, "새 글 따라가기는 사람의 스크롤이 아니다")
+        }
+        anchor.offsetMoved(place(3356), touching: false, animating: true, assistive: false)
+        XCTAssertFalse(anchor.isInteracting, "빠른 답 줄이 접히며 조금 밀린 것도 아니다")
+        anchor.offsetMoved(place(3330), touching: false, animating: true, assistive: false)
+        XCTAssertTrue(anchor.isInteracting)
+    }
+
+    func testAppScrollsKeyboardAndContentGrowthAreNotThePerson() {
+        let now = ContinuousClock.now
+        func moved(_ watch: inout ChatOutsideScroll, _ sample: ChatOutsideScroll.Sample, at time: Duration = .zero, touching: Bool = false,
+                   animating: Bool = false, assistive: Bool = false, ongoing: Bool = false) -> Bool {
+            watch.movedByPerson(sample, now: now.advanced(by: time), touching: touching, animating: animating, assistive: assistive, ongoing: ongoing)
+        }
+        var watch = ChatOutsideScroll()
+        XCTAssertFalse(moved(&watch, place(1000), animating: true), "첫 보고는 견줄 앞이 없다")
+        // 시스템이 굴리는 것도 VoiceOver 도 아니면(배치가 자리를 고침) 예전 그대로다.
+        XCTAssertFalse(moved(&watch, place(900)))
+        // 손가락은 예전 길(isTracking·isDragging·isDecelerating)이 맡는다.
+        XCTAssertFalse(moved(&watch, place(800), touching: true, animating: true))
+        // 키보드가 올라와 밀렸다. 오르내리는 동안의 움직임은 사람이 아니고, 그 뒤는 다시 본다.
+        XCTAssertFalse(moved(&watch, place(1100, inset: 300), animating: true))
+        XCTAssertFalse(moved(&watch, place(1000, inset: 300), at: .milliseconds(200), animating: true))
+        XCTAssertTrue(moved(&watch, place(900, inset: 300), at: .milliseconds(600), animating: true))
+        // 이미 사람이 굴리는 중이면 도중에 막대가 접혀도 끊지 않는다.
+        XCTAssertTrue(moved(&watch, place(800, inset: 250), at: .milliseconds(620), animating: true, ongoing: true))
+        // 배치가 먼저 크기를 적어 두었으면(settle) 키보드가 내려간 뒤 첫 움직임도 놓치지 않는다.
+        watch.settle(place(800), now: now.advanced(by: .seconds(1)))
+        XCTAssertTrue(moved(&watch, place(700), at: .seconds(2), animating: true))
+        // VoiceOver: 움직임 없이 옮긴다. 글이 늘며 밀린 것과 앱이 부탁한 스크롤은 빼고, 아래로 가는 것도 사람이다.
+        XCTAssertTrue(moved(&watch, place(1300), at: .seconds(3), assistive: true))
+        XCTAssertFalse(moved(&watch, place(1400, content: 4100), at: .seconds(4), assistive: true))
+        watch.appWillScroll(until: now.advanced(by: .seconds(6)))
+        XCTAssertFalse(moved(&watch, place(1500, content: 4100), at: .seconds(5), assistive: true))
+        XCTAssertFalse(moved(&watch, place(1000, content: 4100), at: .seconds(5), assistive: true), "앱이 옛 자리로 되돌리는 스크롤")
+        XCTAssertTrue(moved(&watch, place(900, content: 4100), at: .seconds(7), assistive: true))
+    }
+
+    func testScopeChangeForgetsAnOutsideScroll() {
+        let anchor = ChatScrollAnchor(scope: "a")
+        anchor.offsetMoved(place(1000), touching: false, animating: true, assistive: false)
+        anchor.offsetMoved(place(900), touching: false, animating: true, assistive: false)
+        XCTAssertTrue(anchor.isInteracting)
+        anchor.reset(scope: "b")
+        XCTAssertFalse(anchor.isInteracting)
+        anchor.offsetMoved(place(100), touching: false, animating: true, assistive: false)
+        XCTAssertFalse(anchor.isInteracting, "앞 대화의 자리와 견주지 않는다")
+    }
+
     #if os(macOS)
     private final class Document: NSView {
         let usesFlippedCoordinates: Bool
@@ -263,6 +338,26 @@ import UIKit
         XCTAssertLessThanOrEqual(anchor.lastRestorationError ?? .infinity, 2)
         anchor.adjustOffset(by: -100_000)
         XCTAssertEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top, accuracy: 0.5)
+        probe.disconnect()
+    }
+
+    /// 실제 UIScrollView: 시스템이 맨 위로 굴리는 동안 상호작용이고, 자리 보정이 스스로 옮긴 것은 아니다.
+    func testUIKitAnimatedScrollIsThePersonAndOurOwnCorrectionIsNot() async throws {
+        guard #available(iOS 17.4, *) else { throw XCTSkip("isScrollAnimating 은 iOS 17.4 부터다") }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 400))
+        let scroll = UIScrollView(frame: window.bounds)
+        scroll.contentSize = CGSize(width: 320, height: 6000)
+        window.addSubview(scroll); window.isHidden = false
+        defer { window.isHidden = true }
+        scroll.contentOffset.y = 5600
+        let anchor = ChatScrollAnchor(scope: "a")
+        let probe = ChatScrollProbeView(anchor: anchor, scope: "a")
+        scroll.addSubview(probe)
+        XCTAssertEqual(anchor.adjustOffset(by: -50), -50, accuracy: 0.5)
+        XCTAssertFalse(anchor.isInteracting)
+        scroll.setContentOffset(.zero, animated: true) // 상태 막대 두드리기와 같은 시스템의 굴리기
+        await pollUntil("굴러가기 시작", every: .milliseconds(5)) { anchor.isInteracting }
+        await pollUntil("맨 위에서 끝남") { scroll.contentOffset.y == 0 && !anchor.isInteracting }
         probe.disconnect()
     }
     #endif

@@ -8,6 +8,7 @@ import type { CheckSettings, Decision, Delivery, Member, Message, OwnerRequest }
 import type { ErrorCode } from "../../shared/error-codes.ts";
 import { attemptHash, checksBook, projectChecks, RETURNS_PER_RUN, RETURNS_TOTAL, type CheckItem, type CheckPlace, type ChecksBook, type ItemAnswerInput, type ItemSourceKind, type KeepText } from "../checks/book.ts";
 import { askPieces, findQuote, letters, quotePlaces, type Range, uncovered } from "../checks/pieces.ts";
+import { itemNoteId, ownerItemAnswers, ownerNote } from "../decision-items.ts";
 import { formatSystem, normalizeSpace, quotedInline, REQUEST_HEAD } from "../delivery-text.ts";
 import { clipLine, CLOSED_STAGES, secretaryBook } from "../secretary-book.ts";
 import { ApiError, type Store } from "../store.ts";
@@ -139,6 +140,13 @@ export function noteDecisionMemo(store: Store, decision: Decision): CheckItem[] 
   }, []);
 }
 
+/** 0.3.5 목록 결재: 이번에 보낸 항목별 답(at)의 메모를 항목마다 적는다. 근거 id 는 `<결재>/<번호>` 이고, 비서가 옮긴 메모는 근거로 든 대표 글로 만든다(noteDecisionMemo 와 같다). */
+export function noteItemMemos(store: Store, decision: Decision, at: string | null): CheckItem[] {
+  // 옛 앱이 카드 전체에 쓴 글(note)도 항목이다.
+  return [...noteDecisionMemo(store, decision), ...(decision.items ?? []).filter(i => i.answer?.at === at).flatMap(i => noteDecisionMemo(store, {
+    ...decision, id: itemNoteId(decision.id, i.id), options: i.options, note: i.answer!.note, answeredBy: i.answer!.answeredBy, answerSourceMessageId: i.answer!.sourceMessageId }))];
+}
+
 /** 대표가 결재를 다시 답했다: 메모가 바뀌었으면 앞 답으로 만든 항목을 내리고 새 메모로 만든다. */
 export function noteDecisionChanged(store: Store, before: Decision, after: Decision): CheckItem[] {
   if (checkModes(store, after.projectId).items === "off" || (before.note ?? "") === (after.note ?? "")) return [];
@@ -149,7 +157,8 @@ export function noteDecisionChanged(store: Store, before: Decision, after: Decis
 /** 이 결재에 쓴 대표 메모의 열린 항목. 답 글에 [맡은 항목] 을 붙이고 그 전달에 잇는다(직접 띄운 직원은 답을 받아 갈 때 전달이 생긴다). */
 export function openMemoItems(store: Store, decision: Decision): CheckItem[] {
   if (checkModes(store, decision.projectId).items === "off") return [];
-  return quietly("결재 메모의 항목을 읽지 못했습니다", () => checksBook(store).itemsOfSource("decision_note", decision.id).filter(i => i.state === "open"), []);
+  return quietly("결재 메모의 항목을 읽지 못했습니다", () => [decision.id, ...(decision.items ?? []).map(i => itemNoteId(decision.id, i.id))]
+    .flatMap(id => checksBook(store).itemsOfSource("decision_note", id)).filter(i => i.state === "open"), []);
 }
 
 /** 항목을 직원에게 간 지시나 결재 답에 잇는다(그 전달을 만든 거래 안에서 부른다). */
@@ -834,10 +843,13 @@ function itemLine(book: ChecksBook, item: CheckItem): string {
  */
 function dropWords(store: Store, keep: KeepText, quote: string): ({ sourceId: string } & Range) | string {
   if (letters(quote) < 12) return "12자보다 짧습니다";
-  const at = keep.sourceKind === "message" ? store.getMessage(keep.sourceId)?.at : store.getDecision(keep.sourceId)?.answeredAt;
+  const at = keep.sourceKind === "message" ? store.getMessage(keep.sourceId)?.at : ownerNote(store.db, keep.sourceId)?.at;
   const rows = store.db.query(`SELECT id, body, at FROM messages WHERE project_id = ?1 AND mine = 1
     UNION ALL SELECT id, note AS body, answered_at AS at FROM decisions WHERE project_id = ?1 AND note IS NOT NULL AND answered_at IS NOT NULL AND COALESCE(answered_by, 'owner') <> 'secretary'
     ORDER BY at DESC`).all(keep.projectId) as { id: string; body: string; at: string }[];
+  const picked = ownerItemAnswers(store.db, keep.projectId);
+  rows.push(...picked.flatMap(a => a.note ? [{ id: a.id, body: a.note, at: a.at }] : []));
+  if (picked.length) rows.sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
   const orders = (body: string) => keepUnits(store, keep, body).filter(u => u.why === "paren" || u.why === "order");
   let early = false;
   for (const row of rows) {
@@ -848,5 +860,5 @@ function dropWords(store: Store, keep: KeepText, quote: string): ({ sourceId: st
     early = true;
   }
   if (early) return "전문보다 앞서 한 말이거나 다른 쪽의 지시입니다";
-  return store.listAllDoneDecisions(keep.projectId).some(d => d.options.some(o => normalizeSpace(o.label) === normalizeSpace(quote))) ? "단추 글이라 뜻을 알 수 없습니다" : "대표 글에 없습니다";
+  return store.listAllDoneDecisions(keep.projectId).some(d => d.options.some(o => normalizeSpace(o.label) === normalizeSpace(quote))) || picked.some(a => a.label && normalizeSpace(a.label) === normalizeSpace(quote)) ? "단추 글이라 뜻을 알 수 없습니다" : "대표 글에 없습니다";
 }

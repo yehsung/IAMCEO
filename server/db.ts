@@ -1066,6 +1066,8 @@ export const REVISION_COLUMNS: readonly (readonly [table: string, column: string
   ["decisions", "replaced_by"],
   ["decisions", "answer_attachments"],
   ["decisions", "last_answer_attachments"],
+  // 0.3.5 목록 결재: 카드의 항목과 항목별 답(server/decision-items.ts StoredItems). 이전 판 서버는 detail·options 로 보통 결재처럼 다룬다.
+  ["decisions", "items_json"],
   ["files", "replaces"],
   ["files", "replaced_by"],
 ];

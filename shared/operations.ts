@@ -73,6 +73,11 @@ export interface ServerCapabilities {
      * 없거나 false 면(옛 서버, 항목 표를 만들지 못한 서버) 새 앱은 그 줄과 목록을 그리지 않는다.
      */
     requestItems?: boolean;
+    /**
+     * 0.3.5: `GET /api/sync` 에 머리글 `X-IAMCEO-Sync-Parts`(가진 칸의 지문)를 보내면 같은 칸을 빼고 답한다(SyncSnapshot.parts).
+     * 없으면(옛 서버) 새 앱은 머리글을 보내지 않고 예전처럼 전체를 받는다.
+     */
+    syncParts?: boolean;
   };
 }
 

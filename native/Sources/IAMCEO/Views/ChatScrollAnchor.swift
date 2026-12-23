@@ -53,6 +53,57 @@ extension View {
     }
 }
 
+/// 손가락이 아닌 사람의 스크롤을 가린다. iPhone 의 상태 막대 두드리기(맨 위로)와 VoiceOver 의 스크롤은 isTracking·isDragging·isDecelerating
+/// 이 모두 거짓이라, 이것 없이는 자리 보정이 사람이 고른 자리를 되돌린다. 우리가 움직인 것(맨 아래 따라가기·자리 보정)과 화면 크기가 바뀌어
+/// 밀린 것(키보드)은 사람의 스크롤이 아니다.
+struct ChatOutsideScroll {
+    struct Sample: Equatable {
+        var offset: CGFloat
+        var contentHeight: CGFloat
+        /// 보이는 높이와 위아래 여백. 바뀌면 키보드·회전·막대가 움직인 것이다.
+        var viewport: CGFloat, insetTop: CGFloat = 0, insetBottom: CGFloat = 0
+    }
+    /// 우리가 부탁한 스크롤 도중에도 이만큼 넘게 '위로' 굴러가면 사람이다: 우리 움직임은 맨 아래로만 간다. '맨 아래에 붙어 있음'의 여유
+    /// (ChatView 의 80pt)보다 작아야 따라가기가 끼어들기 전에 안다. 빠른 답 줄이 접히며 밀리는 높이(한 줄)보다는 커야 한다.
+    static let clearRise: CGFloat = 60
+    /// 키보드가 오르내리는 시간.
+    static let layoutHold: Duration = .milliseconds(500)
+    private var last: Sample?
+    private var appUntil: ContinuousClock.Instant?
+    private var layoutUntil: ContinuousClock.Instant?
+    private var rise: CGFloat = 0
+
+    /// 앱이 곧 굴린다. 그동안의 움직임은 우리 것으로 본다.
+    mutating func appWillScroll(until end: ContinuousClock.Instant) {
+        if appUntil.map({ $0 < end }) ?? true { appUntil = end }
+        rise = 0
+    }
+
+    /// 움직임과 상관없이 지금 크기를 적어 둔다(배치가 끝날 때마다).
+    mutating func settle(_ sample: Sample, now: ContinuousClock.Instant) {
+        if let last, (last.viewport, last.insetTop, last.insetBottom) != (sample.viewport, sample.insetTop, sample.insetBottom) {
+            layoutUntil = now.advanced(by: Self.layoutHold)
+        }
+        last = sample
+    }
+
+    /// 자리가 바뀌었다. 사람이 굴린 것인가. `animating`: 시스템이 굴리는 중(UIScrollView.isScrollAnimating). `assistive`: VoiceOver 가 켜져 있음.
+    /// `ongoing`: 이미 사람의 스크롤로 보고 있음(도중에 막대가 접히거나 펴져도 끊지 않는다).
+    mutating func movedByPerson(_ sample: Sample, now: ContinuousClock.Instant, touching: Bool, animating: Bool, assistive: Bool, ongoing: Bool) -> Bool {
+        let before = last
+        settle(sample, now: now)
+        guard let before, !touching else { rise = 0; return false }
+        let moved = sample.offset - before.offset
+        rise = moved < 0 ? rise - moved : 0
+        guard abs(moved) >= 0.5, animating || assistive else { return false }
+        if ongoing { return true }
+        if let layoutUntil, now < layoutUntil { return false }
+        if let appUntil, now < appUntil { return animating && rise > Self.clearRise }
+        // VoiceOver 는 움직임 없이 옮기기도 한다. 그때는 글이 늘거나 줄어 밀린 것과 가른다.
+        return animating || sample.contentHeight == before.contentHeight
+    }
+}
+
 /// One controller per conversation viewport. There is no delegate replacement, window search or private API.
 /// A prepend takes precedence over append-follow. The caller must not pin the bottom while isPreservingPosition.
 @MainActor @Observable final class ChatScrollAnchor {
@@ -74,10 +125,17 @@ extension View {
     /// 감시 간격. 시험에서 줄인다.
     @ObservationIgnored var restorationTimeout: Duration = .milliseconds(300)
     private var probeID: UUID?
+    /// 손가락 없이 사람이 굴리는 중(ChatOutsideScroll). 조용해지면 끝난다.
+    private var outsideScrolling = false
+    @ObservationIgnored private var outsideScroll = ChatOutsideScroll()
+    @ObservationIgnored private var outsideEnd: Task<Void, Never>?
+    /// 자리 보정(adjustOffset)이 옮기는 중인가. 그 움직임은 사람의 것이 아니다.
+    @ObservationIgnored private var adjusting = false
     #if os(macOS)
     private weak var host: NSScrollView?
     #else
     private weak var host: UIScrollView?
+    @ObservationIgnored private var offsetObservation: NSKeyValueObservation?
     #endif
 
     init(scope: String) { self.scope = scope }
@@ -87,7 +145,10 @@ extension View {
         clearHighlight()
         #if os(macOS)
         removeObservers(); macLiveScrolling = false
+        #else
+        offsetObservation = nil
         #endif
+        forgetOutsideScroll()
         self.scope = scope; frames = [:]; visibleAnchor = nil; viewportHeight = 0
         host = nil; hostFound = false; probeID = nil
     }
@@ -111,6 +172,9 @@ extension View {
     func observe(frames: [String: CGRect], scope: String) {
         guard scope == self.scope else { return }
         self.frames = frames
+        #if !os(macOS)
+        if let host { outsideScroll.settle(Self.sample(host), now: .now) }
+        #endif
         visibleAnchor = Self.firstVisible(frames: frames, viewportHeight: viewportHeight)
         guard transaction != nil, deferredMutation == nil, let target,
               let frame = frames[target.messageID], frame.minY.isFinite else { return }
@@ -223,15 +287,60 @@ extension View {
     var isInteracting: Bool {
         #if os(macOS)
         // Public live-scroll notifications also cover momentum scrolling.
-        macLiveScrolling
+        macLiveScrolling || outsideScrolling
         #else
-        host.map { $0.isTracking || $0.isDragging || $0.isDecelerating } ?? false
+        outsideScrolling || (host.map(Self.touched) ?? false)
         #endif
     }
+
+    /// 앱이 스크롤을 부탁하기 바로 앞에 부른다(ChatView 의 scrollTo). 그 움직임을 사람의 스크롤로 보지 않는다.
+    func appWillScroll(for time: Duration) { outsideScroll.appWillScroll(until: .now.advanced(by: time)) }
+
+    /// 스크롤 자리가 바뀔 때마다 불린다(iPhone). 사람이 굴린 것이면 멈출 때까지 isInteracting 이다. 그동안은 손가락으로 굴릴 때처럼
+    /// 맨 아래 따라가기와 자리 보정이 쉰다.
+    func offsetMoved(_ sample: ChatOutsideScroll.Sample, touching: Bool, animating: Bool, assistive: Bool, now: ContinuousClock.Instant = .now) {
+        let byPerson = outsideScroll.movedByPerson(sample, now: now, touching: touching || adjusting, animating: animating, assistive: assistive,
+                                                   ongoing: outsideScrolling)
+        guard byPerson else { return }
+        if !outsideScrolling {
+            outsideScrolling = true
+            if isPreservingPosition && deferredMutation == nil { cancelPreservation() }
+        }
+        outsideEnd?.cancel()
+        let quiet = looseScrollQuiet
+        outsideEnd = Task { [weak self] in
+            do { try await Task.sleep(for: quiet) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.outsideEnd = nil; self.outsideScrolling = false
+        }
+    }
+
+    private func forgetOutsideScroll() {
+        outsideEnd?.cancel(); outsideEnd = nil
+        outsideScroll = ChatOutsideScroll()
+        if outsideScrolling { outsideScrolling = false }
+    }
+
+    #if !os(macOS)
+    private static func touched(_ host: UIScrollView) -> Bool { host.isTracking || host.isDragging || host.isDecelerating }
+    private static func sample(_ host: UIScrollView) -> ChatOutsideScroll.Sample {
+        let inset = host.adjustedContentInset
+        return .init(offset: host.contentOffset.y, contentHeight: host.contentSize.height, viewport: host.bounds.height, insetTop: inset.top, insetBottom: inset.bottom)
+    }
+    private func hostMoved() {
+        guard let host else { return }
+        // 17.4 앞에는 시스템이 굴리는 중인지 알 길이 없다: VoiceOver 만 가린다(상태 막대 두드리기는 예전과 같다).
+        var animating = false
+        if #available(iOS 17.4, *) { animating = host.isScrollAnimating }
+        offsetMoved(Self.sample(host), touching: Self.touched(host), animating: animating, assistive: UIAccessibility.isVoiceOverRunning)
+    }
+    #endif
 
     /// Returns actual movement in top-down points; used by the native-host prototype tests too.
     @discardableResult func adjustOffset(by delta: CGFloat) -> CGFloat {
         guard delta.isFinite, let host else { return 0 }
+        adjusting = true
+        defer { adjusting = false }
         #if os(macOS)
         guard let document = host.documentView else { return 0 }
         let clip = host.contentView
@@ -253,12 +362,13 @@ extension View {
         #endif
     }
 
+    /// 끝났다는 알림이 없는 스크롤(Mac 의 휠 마우스·키보드, iPhone 의 상태 막대·VoiceOver). 마지막 움직임 뒤 이만큼 조용하면 끝난 것으로 본다.
+    @ObservationIgnored var looseScrollQuiet: Duration = .milliseconds(200)
+
     #if os(macOS)
     private var macLiveScrolling = false
     /// willStart/didEnd 로 감싸진 스크롤(트랙패드 제스처, 스크롤바) 안인지.
     @ObservationIgnored private var macBracketedScroll = false
-    /// 휠 마우스·키보드 스크롤은 didLiveScroll 만 온다. 마지막 알림 뒤 이만큼 조용하면 끝난 것으로 본다.
-    @ObservationIgnored var looseScrollQuiet: Duration = .milliseconds(200)
     @ObservationIgnored private var looseScrollEnd: Task<Void, Never>?
     private let notifications = ChatScrollNotifications()
 
@@ -317,7 +427,14 @@ extension View {
     #else
     func attach(_ host: UIScrollView?, probeID: UUID, scope: String) {
         guard scope == self.scope else { return }
+        let moved = self.host !== host
         self.host = host; self.probeID = probeID; hostFound = host != nil
+        guard moved || offsetObservation == nil else { return }
+        forgetOutsideScroll()
+        // 스크롤 뷰의 delegate 는 SwiftUI 의 것이라 바꾸지 않는다. 자리만 지켜본다.
+        offsetObservation = host?.observe(\.contentOffset) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.hostMoved() }
+        }
     }
     #endif
 
@@ -326,7 +443,10 @@ extension View {
         cancelPreservation(); host = nil; hostFound = false; self.probeID = nil
         #if os(macOS)
         removeObservers(); macLiveScrolling = false
+        #else
+        offsetObservation = nil
         #endif
+        forgetOutsideScroll()
     }
 }
 

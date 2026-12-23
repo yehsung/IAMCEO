@@ -585,5 +585,13 @@ enum ServerErrorText {
         "items_left": (ko: "아직 답이 없는 항목이 있어요", en: "Some items still have no answer"),
         "owner_text_changed": (ko: "대표 글과 다른 곳이 있어요", en: "The result differs from the owner's text"),
         "owner_words_invalid": (ko: "근거로 쓸 수 없는 대표 말이에요", en: "That quote can't be used as a reason"),
+        "decision_items_missing": (ko: "항목이 있는 결재가 아닙니다", en: "This decision has no list of items"),
+        "decision_items_alone": (ko: "항목별 답은 카드 전체의 답이나 첨부와 함께 보낼 수 없습니다", en: "Item answers can't be sent together with an answer or attachments for the whole card"),
+        "decision_items_required": (ko: "항목이 여러 개인 결재입니다. 항목별로 답하세요", en: "This decision has several items. Answer them one by one"),
+        "decision_item_unknown": (ko: "이 결재에 없는 항목입니다", en: "This decision has no such item"),
+        "decision_item_repeated": (ko: "같은 항목에 답이 두 번 들어 있습니다", en: "The same item is answered twice"),
+        "decision_item_quote_missing": (ko: "대표 글에서 이 항목을 두고 한 말을 찾지 못했습니다", en: "The owner's message has no such words about this item"),
+        "decision_item_hold": (ko: "보류는 답이 아닙니다. 그 항목은 비워 두세요. 카드에 그대로 남습니다", en: "Putting an item on hold isn't an answer. Leave it out and it stays on the card"),
+        "decision_item_confirm": (ko: "되돌릴 수 없는 항목입니다. 대표가 그 항목을 짚어 말해야 합니다", en: "This item can't be undone. The owner has to name it"),
     ]
 }

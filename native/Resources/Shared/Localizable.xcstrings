@@ -22181,6 +22181,28 @@
         }
       }
     },
+    "보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 끌어서 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다." : {
+      "comment" : "0.3.5 iPhone 터미널",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While you only watch, you can see just this screen. Start input to drag back through earlier output. Instructions you send wait until you finish."
+          }
+        }
+      }
+    },
+    "입력 시작하고 지난 내용 보기" : {
+      "comment" : "0.3.5 iPhone 터미널",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start input and scroll back"
+          }
+        }
+      }
+    },
     "터미널 맨 아래로" : {
       "localizations" : {
         "en" : {
@@ -33408,6 +33430,230 @@
         }
       }
     },
+    "%lld개 중 %lld개 답함" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld of %1$lld answered"
+          }
+        }
+      }
+    },
+    "항목 %lld개 고르기" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Choose %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Choose %lld items"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "항목 %lld개 고르기"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "항목 %lld개" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "항목 %lld개"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "추천: %@" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recommended: %@"
+          }
+        }
+      }
+    },
+    "고른 뒤 아래 보내기를 눌러야 전달됩니다" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press Send below to deliver your choice"
+          }
+        }
+      }
+    },
+    "지금은 '%@' 상태입니다." : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's now '%@'."
+          }
+        }
+      }
+    },
+    "%@ 다르게 답하기" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer %@ differently"
+          }
+        }
+      }
+    },
+    "보내기 %lld/%lld" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send %lld/%lld"
+          }
+        }
+      }
+    },
+    "되돌리기 어려움" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hard to undo"
+          }
+        }
+      }
+    },
+    "추천 이유: %@" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Why recommended: %@"
+          }
+        }
+      }
+    },
+    "%@ 메모" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note for %@"
+          }
+        }
+      }
+    },
+    "추천대로 모두 고르기" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick all recommended"
+          }
+        }
+      }
+    },
+    "되돌리기 어려운 항목은 따로 골라 주세요." : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the hard-to-undo items yourself."
+          }
+        }
+      }
+    },
+    "메모가 비어 있는 항목은 보내지 않습니다." : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Items with an empty required note are not sent."
+          }
+        }
+      }
+    },
+    "답하지 않음" : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not answered"
+          }
+        }
+      }
+    },
+    "답변 결과를 확인하지 못했습니다. 고른 것은 남겼습니다." : {
+      "comment" : "0.3.5 목록 결재",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the result of your answer. Your choices are kept."
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -38589,6 +38835,125 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "새 카드로 대체했습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.items_irreversible" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hard to undo"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "되돌리기 어려움"
+          }
+        }
+      }
+    },
+    "server.text.card.items_answered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered: {answer}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답함: {answer}"
+          }
+        }
+      }
+    },
+    "server.text.card.items_rec" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recommended: {label} ({reason})"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추천: {label} ({reason})"
+          }
+        }
+      }
+    },
+    "server.text.card.items_how" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To answer, write the numbers in the note. For example: 1 as recommended, 2 the second option"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답할 때는 메모에 번호와 함께 적어 주세요. 예: 1번은 추천대로, 2번은 두 번째 것으로"
+          }
+        }
+      }
+    },
+    "server.text.card.items_all_rec" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All as recommended"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추천대로 모두"
+          }
+        }
+      }
+    },
+    "server.text.card.items_by_item" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered item by item"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "항목별로 답함"
+          }
+        }
+      }
+    },
+    "server.text.card.items_all_rec_desc" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settles the remaining {count} as recommended"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "남은 {count}개를 모두 추천대로 정합니다"
           }
         }
       }

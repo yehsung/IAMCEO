@@ -1365,6 +1365,16 @@ final class AppStore: ProjectManagementStore {
         return result != nil
     }
 
+    /// 0.3.5 목록 결재: 고른 항목들의 답을 한 번에 보낸다. 서버가 적은 카드를 돌려주고, 못 보냈으면 nil.
+    func answerDecisionItems(_ decision: Decision, replies: [DecisionItemReply]) async -> Decision? {
+        let cleaned = replies.map { DecisionItemReply(id: $0.id, choice: $0.choice, note: $0.note.map(OwnerText.clean)) }
+        let req = AnswerRequest(choice: nil, note: nil, batch: false, expectedVersion: decision.updatedAt, items: cleaned)
+        let result: Decision? = await mutate("decision:\(decision.id)") { api in
+            try await api.send("/api/decisions/\(APIClient.segment(decision.id))/answer", body: req, contractVersion: strictWriteContract ? 2 : nil)
+        }
+        return result.flatMap { $0.recorded(cleaned) ? $0 : nil }
+    }
+
     /// files: 카드별 결재 답 첨부(0.2.7). 메모처럼 그 카드의 답에 싣고, 서버가 같은 첨부로 답했는지까지 맞춰 본다.
     func answerBatchResults(_ decisions: [Decision], notes: [String: String] = [:], files: [String: [String]] = [:]) async -> [String: CardWriteStatus] {
         let epoch = generation, namespace = writeNamespace

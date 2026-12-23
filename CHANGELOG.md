@@ -28,6 +28,12 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **자료의 그림 파일 하나가 없어져도 백업이 멈추지 않습니다.** 앞선 백업에 그 그림이 있으면 되살리고, 없으면 나머지를 모두 담은 뒤 `iamceo doctor`가 어느 자료의 그림이 빠졌는지 알려 줍니다.
 - **오래된 작업 폴더를 모아 한 번에 묻습니다.** 팀장이 시험하고 빌드하며 만든 폴더 가운데 14일 넘게 그대로인 것을 결재 카드에 목록으로 보여 주고, 고르면 휴지통으로 옮깁니다. 앱 보관본이나 커밋·푸시하지 않은 작업이 있는 폴더는 빼고, 30일 넘은 서브에이전트 기록은 따로 고를 수 있습니다. 고른 뒤에 다시 쓰기 시작한 폴더는 옮기지 않습니다.
 - **저장 공간이 모자랄 때 무엇이 차지하는지 보입니다.** 알림에 가장 큰 폴더 다섯 개의 이름과 크기가 함께 나옵니다.
+- **iPhone에서 앱을 볼 때 데이터를 훨씬 덜 씁니다.** 팀원 상태가 바뀔 때마다 프로젝트 전체를 다시 받던 것을, 바뀐 부분만 받게 했습니다. 큰 프로젝트에서 한 번에 받는 양이 약 0.35MB에서 0.02MB로 줄었습니다. 앱과 Mac 서버가 모두 이 버전이어야 합니다.
+- **iPhone에서 상태 막대를 두드려 대화 맨 위로 가면 그 자리에 머뭅니다.** 맨 아래로 다시 끌려 내려오던 문제를 고쳤습니다. VoiceOver로 스크롤할 때도 같습니다. 상태 막대는 iOS 17.4 이상에서 됩니다.
+- **iPhone 터미널에서 손가락으로 끌어 지난 내용을 봅니다.** 위를 보는 동안에는 새 출력이 와도 보던 자리를 지키고, '맨 아래로' 단추가 나옵니다. 전체 화면으로 도는 Claude Code는 입력을 시작한 뒤에 지난 내용을 넘길 수 있고, 보기만 할 때 더 끌어 올리면 그 방법을 알려 줍니다.
+- **iPhone 터미널 화면이 흔들리지 않습니다.** 새 출력이 올 때마다 화면이 좌우로 옮겨 가던 것과, 키보드가 오르내릴 때마다 터미널 전체를 다시 그리던 것을 없앴습니다.
+- **터미널을 보기만 했는데 팀원의 화면 크기가 바뀌던 문제를 고쳤습니다.** Mac을 다시 켜는 등 실행 엔진이 새로 시작된 뒤부터 적용됩니다.
+- **여러 결정을 결재 카드 한 장에서 고릅니다.** 팀장이 서로 기다리지 않는 결정을 묶어 올리면 항목이 줄로 보입니다. 줄마다 고르고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목은 카드에 남고, 고르던 것은 앱을 닫았다 열어도 그대로입니다. 비서에게 `1번 3번은 추천대로, 2번은 두 번째 것으로`라고 말해도 됩니다. 보류한 항목은 답하지 않은 채 카드에 남고, 비서가 잘못 옮긴 항목은 24시간 안에 앱에서 그 항목만 `다르게 답하기`로 바꿀 수 있습니다.
 
 ### 0.3.4 — 2026-12-23
 
@@ -344,6 +350,12 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - **One missing artifact picture no longer stops backups.** If an earlier backup still has the picture, it is restored. If not, everything else is backed up and `iamceo doctor` tells you which artifacts are missing a picture.
 - **Old work folders are collected into one question.** Folders the staff made while testing and building that haven't changed for 14 days are listed on a decision card, and go to the Trash if you choose so. Folders with app archives or uncommitted or unpushed work are left out, and subagent records older than 30 days are a separate choice. A folder that is used again after you choose is not moved.
 - **When storage runs low, you see what is using it.** The notice names the five largest folders and their sizes.
+- **The iPhone app uses far less data while you watch a project.** Whenever a teammate's status changed, the app downloaded the whole project again; now it downloads only the parts that changed. On a large project one update went from about 0.35 MB to 0.02 MB. Both the app and the Mac server need this version.
+- **Tapping the iPhone status bar to jump to the top of a chat now stays there.** The chat no longer pulls you back to the bottom. The same goes for scrolling with VoiceOver. The status bar fix needs iOS 17.4 or later.
+- **Drag to see earlier output in the iPhone terminal.** While you look back, new output no longer moves the screen, and a Bottom button appears. Claude Code in full-screen mode can be scrolled back after you start input; if you pull past the top while only watching, the app tells you how.
+- **The iPhone terminal no longer jumps around.** It used to slide sideways with every new output and redraw the whole terminal whenever the keyboard opened or closed.
+- **Just watching a terminal no longer changes its size for the staff member.** This takes effect once the runtime engine starts again, for example after restarting the Mac.
+- **Decide several things on one card.** When staff bundle decisions that don't depend on each other, each one is a row. Pick an answer and add a note per row, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. If you send only some, the rest stay on the card, and your choices are kept if you close the app. You can also tell the assistant "1 and 3 as recommended, the second option for 2". Items you put on hold stay unanswered on the card, and if the assistant passes on a wrong answer you can change just that item in the app within 24 hours with `Answer differently`.
 
 ### 0.3.4 — 2026-12-23
 

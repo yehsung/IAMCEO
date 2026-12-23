@@ -75,6 +75,60 @@ test("deploy-live --dry-run: 백업·합치기·다시 시작을 차례대로 �
   expect(f.tree()).toEqual(before);
 });
 
+/** next 에 DB 코드를 바꾼 커밋을 더한다. v34 면 지금 판에는 없는 0.4.0 의 이주 파일이다. */
+function schemaCommit(f: ReturnType<typeof liveFixture>, file: string): string {
+  f.git("checkout", "-q", "next"); f.put(join(f.live, file), "// tables"); f.git("add", "."); f.git("commit", "-qm", "schema");
+  const to = f.git("rev-parse", "HEAD");
+  f.git("checkout", "-q", "main");
+  return to;
+}
+
+test("deploy-live --dry-run: DB 코드가 바뀐 커밋이면 예행을 끼우고, 33 → 34 면 대화를 지키는 되돌리기를 알린다", () => {
+  const plain = liveFixture();
+  expect(plain.run("deploy-live.sh", [plain.old, "next", "--dry-run"]).output).not.toContain("예행");
+  const f = liveFixture(), before = f.tree(), same = schemaCommit(f, "server/db.ts");
+  const kept = f.run("deploy-live.sh", [f.old, same, "--dry-run"]);
+  expect(kept.code, kept.output).toBe(0);
+  expect(kept.output.indexOf("[dry-run] 백업:")).toBeLessThan(kept.output.indexOf("[dry-run] 예행:"));
+  expect(kept.output.indexOf("[dry-run] 예행:")).toBeLessThan(kept.output.indexOf("[dry-run] git -C"));
+  expect(kept.output).toContain("남은 공간");
+  expect(kept.output).not.toContain("step-down");
+  const up = f.run("deploy-live.sh", [f.old, schemaCommit(f, "server/db-v34.ts"), "--dry-run"]);
+  expect(up.code, up.output).toBe(0);
+  const back = up.output.split("\n").find(line => line.includes("db step-down 33"))!;
+  expect(back.indexOf("launchctl bootout")).toBeLessThan(back.indexOf("db step-down 33"));
+  expect(back.indexOf("db step-down 33")).toBeLessThan(back.indexOf("reset --keep"));
+  expect(back.indexOf("reset --keep")).toBeLessThan(back.indexOf("launchctl bootstrap"));
+  expect(f.ran()).toBe("");
+  expect(f.tree()).toEqual(before);
+});
+
+/** 예행까지만 실제로 돌리는 틀. bun 자리의 가짜가 예행의 답을 준다. */
+function rehearsed(answer: string) {
+  const f = liveFixture(), to = schemaCommit(f, "server/db.ts");
+  for (const name of ["cp", "mkdir", "rm"]) f.script(name, `exec /bin/${name} "$@"`);
+  f.script("sqlite3", `case "$*" in *.backup*) : > "$(printf '%s' "$2" | cut -d"'" -f2)" ;; *quick_check*) echo ok ;; *) echo "idle|3" ;; esac`);
+  f.script("lsof", "exit 1");
+  f.script("fake-bun", `echo "$*" >> "${f.dir}/bun.log"; [ -f server/db.ts ] || exit 9; ${answer}`);
+  f.service([join(f.bin, "fake-bun"), join(f.live, "bin/iamceo.ts"), "serve"]);
+  return { ...f, to, result: f.run("deploy-live.sh", [f.old, to], { IAMCEO_DEPLOY_WAIT: "1", IAMCEO_DEPLOY_WATCH: "0" }) };
+}
+
+test("deploy-live: 예행이 실패하거나 60초를 넘으면 합치기 전에 멈춘다. 예행은 올릴 코드로 백업 사본을 쓴다", () => {
+  for (const [answer, why] of [["echo '미리 돌려 보기 실패: migrate' >&2; exit 1", "예행이 실패했습니다"], ["echo startup_ms=61000", "61초가 걸렸습니다"]] as const) {
+    const f = rehearsed(answer);
+    expect(f.result.code, f.result.output).toBe(1);
+    expect(f.result.output).toContain(why);
+    expect(f.git("rev-parse", "HEAD")).toBe(f.old);
+    expect(f.ran()).not.toContain("launchctl kickstart");
+    expect(f.tree().filter(path => path.startsWith("iamceo-deploy."))).toEqual([]);
+    expect(readFileSync(join(f.dir, "bun.log"), "utf8")).toMatch(/^\S*iamceo-deploy\.\w+\/bin\/iamceo\.ts db rehearse \S*\/backups\/pre-\S*\/iamceo\.db\n$/);
+  }
+  const good = rehearsed("echo startup_ms=59000");
+  expect(good.result.output).toContain("예행에서 뜨는 데 59초");
+  expect(good.git("rev-parse", "HEAD")).toBe(good.to);
+}, 60_000);
+
 /** 진짜로 실행해 보는 틀: 서비스는 가짜 launchctl 이 띄우는 작은 health 서버다. body 는 그 서버의 답(version)과 살아 있는 초. */
 function deployed(serves: { version: string; seconds: number }) {
   const f = liveFixture(), port = 20_000 + Math.floor(Math.random() * 20_000);

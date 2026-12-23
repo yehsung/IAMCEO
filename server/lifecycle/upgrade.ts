@@ -6,7 +6,7 @@
 import { closeSync, constants, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { needsOlderDatabase, picturesMovedSince } from "../artifact-pictures.ts";
+import { needsOlderDatabase, picturesMovedSince, plainSchemaVersion } from "../artifact-pictures.ts";
 import { say } from "../cli-text.ts";
 import { homeDir, loadConfig, type Config } from "../config.ts";
 import { normalizeHome } from "../home-owner.ts";
@@ -17,6 +17,7 @@ import {
 import { describeRehearsal, rehearseDatabase, type Rehearse } from "./rehearse.ts";
 import { compareVersions, releaseSource, stageRelease, type ReleaseTools } from "./release.ts";
 import { databaseSchema, moveBundle, restoreDatabase, snapshotDatabase, waitHomeOwner, waitReady, type ReadinessCheck } from "./runtime.ts";
+import { planStepDown, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type ProgramProcesses, type StepDownPlan } from "./step-down.ts";
 import { keptAsideCopies, latestRollbackTarget, newUpgradeId, pruneUpgradeRecords, saveUpgradeRecord, upgradeDir, type UpgradeRecord } from "./state.ts";
 import { savedTailnetHttps, TAILNET_SERVE_OFF_COMMAND, turnOffTailnetHttps } from "./tailnet-off.ts";
 import type { TailscaleRunner } from "../tailnet-https.ts";
@@ -43,6 +44,8 @@ export interface LifecycleDeps {
   stopTimeoutMs?: number;
   /** 서버가 답하지 않을 때 HTTPS 주소를 끄는 tailscale(시험은 가짜). */
   tailscale?: TailscaleRunner;
+  /** 0.4.0 에서 켜 둔 프로그램을 보고 끄는 길(시험은 가짜). */
+  processes?: ProgramProcesses;
 }
 
 export interface UpgradeOptions {
@@ -62,7 +65,9 @@ export interface UpgradeOptions {
 }
 
 export interface UpgradeOutcome { status: "upgraded" | "current" | "dry_run"; mode: "release" | "git"; from: string; to: string; id?: string }
-export interface RollbackOutcome { status: "rolled_back" | "dry_run"; mode: "release" | "git"; from: string; to: string; id: string; databaseRestored: boolean }
+export interface RollbackOutcome { status: "rolled_back" | "dry_run"; mode: "release" | "git"; from: string; to: string; id: string; databaseRestored: boolean;
+  /** 0.4.0: 사본으로 돌아가지 않고 판 번호만 33 으로 내렸다(미리 보기면 그렇게 할 것이다). 그 뒤의 대화가 그대로 남는다. */
+  steppedDown?: true }
 
 const defaultRun: CommandRunner = (command, options = {}) => {
   try {
@@ -78,7 +83,7 @@ interface Context {
   env: NodeJS.ProcessEnv; userHome: string; control: ServiceControl; log: (line: string) => void; now: () => Date;
   run: CommandRunner; rehearse: Rehearse; readiness: ReadinessCheck; releaseTools?: ReleaseTools; fetch?: typeof fetch;
   appRunning: () => boolean; brewCaskrooms: string[]; scratch?: string; stopTimeoutMs: number; sleep: (ms: number) => Promise<unknown>;
-  tailscale?: TailscaleRunner;
+  tailscale?: TailscaleRunner; processes?: ProgramProcesses;
 }
 
 function context(deps: LifecycleDeps, dryRun: boolean): Context {
@@ -93,7 +98,7 @@ function context(deps: LifecycleDeps, dryRun: boolean): Context {
     control: { launchctl: deps.launchctl ?? realLaunchctl, domain: serviceDomain(deps.uid), plistPath: servicePlistPath(userHome), sleep },
     run: deps.run ?? defaultRun, rehearse: deps.rehearse ?? (input => rehearseDatabase({ ...input, scratch: deps.scratch })),
     readiness: deps.readiness ?? ((config, expected, timeoutMs) => waitReady(config, expected, timeoutMs, { fetch: deps.fetch })),
-    releaseTools: deps.releaseTools, fetch: deps.fetch, scratch: deps.scratch, stopTimeoutMs: deps.stopTimeoutMs ?? 30_000, tailscale: deps.tailscale,
+    releaseTools: deps.releaseTools, fetch: deps.fetch, scratch: deps.scratch, stopTimeoutMs: deps.stopTimeoutMs ?? 30_000, tailscale: deps.tailscale, processes: deps.processes,
     appRunning: deps.appRunning ?? (() => Bun.spawnSync(["/usr/bin/pgrep", "-x", "IAMCEO"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode === 0),
     brewCaskrooms: deps.brewCaskrooms ?? ["/opt/homebrew/Caskroom/iamceo", "/usr/local/Caskroom/iamceo"],
   };
@@ -206,13 +211,28 @@ async function putDatabaseBack(home: string, aside: string, attempt: string, ctx
 }
 
 /**
- * 기록된 직전 판으로 돌린다(자동·수동 공용). 순서: 실패할 조건 확인 → 서비스 내림 → 앱 묶음 또는 커밋 되돌리기 →
- * (스키마가 올라갔으면) DB 를 사본으로 되돌리기(지금 DB 는 옆에 둔다) → 올려서 직전 판이 준비됐는지 확인.
+ * 0.4.0: 직전 판이 33 을 쓰고 지금 DB 가 34 면, 사본으로 돌아가지 않고 판 번호만 내려 쓸 수 있다(step-down.ts). 그 길이 아니면 null.
+ * 자료 그림을 업그레이드 뒤에 파일로 옮겼으면 0.3.4 이하는 내린 DB(1033)도 열지 못한다: 그때는 예전처럼 사본으로 돌아간다.
+ */
+function stepDownFor(record: UpgradeRecord, live: string): StepDownPlan | null {
+  const from = record.from.schemaVersion;
+  if (from === null || plainSchemaVersion(from) !== STEP_DOWN_TARGET) return null;
+  const plan = planStepDown(live);
+  return plan && (!picturesMovedSince(from, plan.to) || compareVersions(record.from.version, "0.3.5") >= 0) ? plan : null;
+}
+
+/** 스키마가 올라간 DB 를 직전 판에 맞추는 방법. auto 는 자동 되돌리기: 막히면 사본으로 간다(새 서버가 한 번도 준비되지 않아 잃을 대화가 없다). */
+interface RollBackDatabase { way: "step-down" | "auto" | "copy"; stopPrograms?: boolean }
+interface RolledBack { databaseRestored: boolean; steppedDown: boolean; closedUploads: number }
+
+/**
+ * 기록된 직전 판으로 돌린다(자동·수동 공용). 순서: 실패할 조건 확인 → 서비스 내림 → (34 → 33 이면 내릴 수 있는지 확인) → 앱 묶음 또는 커밋 되돌리기 →
+ * (스키마가 올라갔으면) DB 를 33 으로 내리거나 사본으로 되돌리기(지금 DB 는 옆에 둔다) → 올려서 직전 판이 준비됐는지 확인.
  * 코드를 먼저 되돌리므로, 코드 되돌리기가 실패해도 DB 는 손대지 않은 채다(새 코드가 옛 DB 사본 위에서 뜨는 일이 없다).
  * 도중에 실패하면 바꾼 것을 거꾸로 되돌리고, 서비스가 떠 있었으면 다시 올린 뒤 RollbackKept 를 던진다.
- * 그 원상 복구마저 실패하면 일반 LifecycleError 다. 돌려주는 값은 DB 를 되돌렸는가.
+ * 그 원상 복구마저 실패하면 일반 LifecycleError 다. 돌려주는 값은 DB 를 어떻게 했는가.
  */
-async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context, config: Config, timeoutMs: number): Promise<boolean> {
+async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context, config: Config, timeoutMs: number, database: RollBackDatabase): Promise<RolledBack> {
   const dir = upgradeDir(inst.home, record.id), when = stamp(ctx);
   rollbackPreflight(record, inst, ctx);
   const wasLoaded = serviceLoaded(ctx.control);
@@ -223,8 +243,21 @@ async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context,
       `Could not stop the service, so nothing was rolled back: ${error instanceof Error ? error.message : String(error)}`));
   }
   const undo: (() => void | Promise<void>)[] = [];
-  let databaseRestored = false;
+  const done: RolledBack = { databaseRestored: false, steppedDown: false, closedUploads: 0 };
+  let way = database.way;
   try {
+    // 0. 내릴 수 있는지. 막히면 코드를 바꾸기 전에 멈춘다(자동이면 사본으로 간다).
+    if (way !== "copy") {
+      const owner = await waitHomeOwner(inst.home, ctx.stopTimeoutMs, ctx.sleep);
+      try {
+        const plan = stepDownFor(record, join(owner.home, "iamceo.db"));
+        const blockers = plan?.blockers.filter(blocker => blocker.code !== "program_running" || !database.stopPrograms) ?? [];
+        if (!plan && way === "step-down") throw new LifecycleError(say("그사이 DB 의 판이 바뀌었습니다. 다시 실행하세요.", "The database version changed in the meantime. Run this again."));
+        if (!plan) way = "copy";
+        else if (blockers.length && way === "step-down") throw new StepDownBlocked(plan.blockers);
+        else if (blockers.length) way = "copy";
+      } finally { owner.release(); }
+    }
     // 1. 코드
     if (inst.kind === "release") {
       const installed = record.installedApp ?? inst.app;
@@ -248,17 +281,24 @@ async function rollBack(record: UpgradeRecord, inst: Installation, ctx: Context,
     try {
       const live = join(owner.home, "iamceo.db");
       const now = existsSync(live) ? databaseSchema(live) : null;
-      if (record.database && record.from.schemaVersion !== null && now !== null && needsOlderDatabase(record.from.schemaVersion, now)) {
+      if (way !== "copy") {
+        const lowered = await stepDownDatabase(owner, { closeUploads: true, stopPrograms: database.stopPrograms }, { processes: ctx.processes, sleep: ctx.sleep });
+        Object.assign(done, { steppedDown: true, closedUploads: lowered.closed });
+        undo.push(async () => {
+          const again = await waitHomeOwner(inst.home, ctx.stopTimeoutMs, ctx.sleep);
+          try { lowered.undo(); } finally { again.release(); }
+        });
+      } else if (record.database && record.from.schemaVersion !== null && now !== null && needsOlderDatabase(record.from.schemaVersion, now)) {
         const aside = join(dir, `after-upgrade-${when}`);
         restoreDatabase(owner, record.database, aside);
-        databaseRestored = true;
+        done.databaseRestored = true;
         undo.push(() => putDatabaseBack(inst.home, aside, join(dir, `rollback-attempt-${when}`), ctx));
       }
     } finally { owner.release(); }
     // 3. 올리고 확인
     await startService(ctx.control);
     await ctx.readiness(config, { buildId: record.from.buildId, version: record.from.version }, timeoutMs);
-    return databaseRestored;
+    return done;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     try {
@@ -298,11 +338,11 @@ function httpsPlanLine(inst: Installation): string | null {
 async function autoRollback(record: UpgradeRecord, inst: Installation, ctx: Context, config: Config, timeoutMs: number, reason: string): Promise<never> {
   ctx.log(say(`새 판이 준비되지 않았습니다(${reason}). 직전 판 ${record.from.version} 으로 되돌립니다.`, `The new build was not ready (${reason}). Rolling back to ${record.from.version}.`));
   try {
-    const restored = await rollBack(record, inst, ctx, config, timeoutMs);
+    const { databaseRestored: restored, steppedDown } = await rollBack(record, inst, ctx, config, timeoutMs, { way: "auto" });
     save(record, { phase: "rolled_back", rolledBackAt: ctx.now().toISOString(), error: reason });
     throw new LifecycleError(say(
-      `업그레이드하지 못해 직전 판 ${record.from.version} 으로 되돌렸습니다${restored ? "(DB 도 업그레이드 전 사본으로 되돌렸습니다)" : ""}. 이유: ${reason}. 기록: ${upgradeDir(inst.home, record.id)}`,
-      `The upgrade failed and was rolled back to ${record.from.version}${restored ? " (the database was restored from the pre-upgrade copy)" : ""}. Reason: ${reason}. Record: ${upgradeDir(inst.home, record.id)}`));
+      `업그레이드하지 못해 직전 판 ${record.from.version} 으로 되돌렸습니다${restored ? "(DB 도 업그레이드 전 사본으로 되돌렸습니다)" : steppedDown ? "(DB 는 대화를 그대로 둔 채 판 번호만 33 으로 내렸습니다)" : ""}. 이유: ${reason}. 기록: ${upgradeDir(inst.home, record.id)}`,
+      `The upgrade failed and was rolled back to ${record.from.version}${restored ? " (the database was restored from the pre-upgrade copy)" : steppedDown ? " (the database was lowered to version 33 with every conversation kept)" : ""}. Reason: ${reason}. Record: ${upgradeDir(inst.home, record.id)}`));
   } catch (error) {
     if (error instanceof LifecycleError && record.phase === "rolled_back") throw error;
     const detail = error instanceof Error ? error.message : String(error);
@@ -539,7 +579,17 @@ function verifyRunningBuild(record: UpgradeRecord, inst: Installation, ctx: Cont
   return label;
 }
 
-export async function rollback(options: { dryRun?: boolean; yes?: boolean; timeoutMs?: number }, deps: LifecycleDeps = {}): Promise<RollbackOutcome> {
+export interface RollbackOptions {
+  dryRun?: boolean;
+  yes?: boolean;
+  timeoutMs?: number;
+  /** 0.4.0: 34 → 33 에서도 업그레이드 앞의 DB 사본으로 돌아간다(yes 와 함께만). 그 뒤의 대화는 옆 사본으로 빠진다. */
+  databaseCopy?: boolean;
+  /** 0.4.0: 켜 둔 프로그램을 끄고 내린다. */
+  stopPrograms?: boolean;
+}
+
+export async function rollback(options: RollbackOptions, deps: LifecycleDeps = {}): Promise<RollbackOutcome> {
   const ctx = context(deps, options.dryRun === true);
   const inst = loadInstallation(ctx);
   const record = latestRollbackTarget(inst.home);
@@ -555,9 +605,24 @@ export async function rollback(options: { dryRun?: boolean; yes?: boolean; timeo
   const running = verifyRunningBuild(record, inst, ctx);
   const live = join(inst.home, "iamceo.db");
   const schema = existsSync(live) ? databaseSchema(live) : null;
-  const needsDatabase = !!record.database && record.from.schemaVersion !== null && schema !== null && needsOlderDatabase(record.from.schemaVersion, schema);
+  const stepDown = options.databaseCopy ? null : stepDownFor(record, live);
+  const needsDatabase = !stepDown && !!record.database && record.from.schemaVersion !== null && schema !== null && needsOlderDatabase(record.from.schemaVersion, schema);
   const label = record.mode === "git" ? `${record.from.rev?.slice(0, 12)} (${record.from.version})` : record.from.version;
   ctx.log(say(`직전 판으로 되돌립니다: 지금 ${running} → ${label} (업그레이드 기록 ${recordTime(record)})`, `Rolling back: now ${running} → ${label} (upgrade recorded ${recordTime(record)})`));
+  if (stepDown) {
+    ctx.log(say(`DB 는 사본으로 돌아가지 않고 판 번호만 ${schema} → ${stepDown.to} 로 내립니다. 업그레이드 뒤의 대화와 결재가 그대로 남습니다.`,
+      `The database is lowered from ${schema} to ${stepDown.to} instead of restoring the copy. Conversations and decisions made after the upgrade are kept.`));
+    if (stepDown.uploads.length) ctx.log(say(`답을 기다리는 'GitHub에 올리기' 결재 ${stepDown.uploads.length}건은 닫습니다(직전 판에서는 그 답이 다른 올리기의 허락으로 쓰일 수 있습니다).`,
+      `${stepDown.uploads.length} open GitHub upload decision(s) will be closed (the previous build could take the answer as permission for another upload).`));
+    const blockers = stepDown.blockers.filter(blocker => blocker.code !== "program_running" || !options.stopPrograms);
+    if (blockers.length) {
+      const blocked = new StepDownBlocked(stepDown.blockers);
+      const copy = say("업그레이드 앞의 DB 사본으로 돌아가려면 --yes --database-copy 를 붙이세요. 업그레이드 뒤의 대화는 옆 사본으로만 남습니다.",
+        "To go back to the pre-upgrade database copy instead, add --yes --database-copy. Conversations made after the upgrade are then only kept in the copy set aside.");
+      if (!options.dryRun) throw new LifecycleError(`${blocked.message}\n${copy}`);
+      ctx.log(`${blocked.message}\n${copy}`);
+    }
+  }
   if (needsDatabase) ctx.log(say(
     `DB 스키마가 올라가 있어(${record.from.schemaVersion} → ${schema}) 업그레이드 전 DB 사본으로 되돌립니다. 업그레이드 뒤 쌓인 대화·결재는 지우지 않고 ${upgradeDir(inst.home, record.id)} 안에 옆 사본으로 남깁니다(오래된 업그레이드 기록을 정리할 때도 지우지 않습니다).`,
     `The database schema moved up (${record.from.schemaVersion} → ${schema}), so the pre-upgrade copy is restored. Conversations and decisions made after the upgrade are kept aside in ${upgradeDir(inst.home, record.id)} (old upgrade records are cleaned up without touching it).`));
@@ -567,14 +632,14 @@ export async function rollback(options: { dryRun?: boolean; yes?: boolean; timeo
     "Artifact pictures were moved to files after the upgrade, and the previous build cannot open this database. Run iamceo files pictures put-back first and the pre-upgrade copy may not be needed."));
   const httpsLine = httpsPlanLine(inst);
   if (httpsLine) ctx.log(httpsLine);
-  if (options.dryRun) return { status: "dry_run", mode: inst.kind, from: record.to.version, to: record.from.version, id: record.id, databaseRestored: needsDatabase };
+  if (options.dryRun) return { status: "dry_run", mode: inst.kind, from: record.to.version, to: record.from.version, id: record.id, databaseRestored: needsDatabase, ...(stepDown ? { steppedDown: true as const } : {}) };
   if (needsDatabase && !options.yes) throw new LifecycleError(say("DB 까지 되돌리려면 --yes 를 붙여 다시 실행하세요", "Run again with --yes to roll back the database as well"));
   if (inst.kind === "release" && ctx.appRunning()) throw new LifecycleError(say("IAMCEO 앱을 종료한 뒤 다시 실행하세요. 실행 중인 앱은 바꾸지 않습니다.", "Quit the IAMCEO app and run this again. A running app is never replaced."));
   const config = serviceConfig(inst, ctx);
   // 직전 판은 HTTPS 이전 판일 수 있다. 켜 둔 HTTPS 주소를 먼저 끈다(지금 도는 서버가 끈다. 끄지 못하면 되돌리지 않는다).
   if (httpsLine) await turnOffHttpsBeforeGoingBack(ctx, inst, config, say("되돌리지", "roll back"));
-  let restored: boolean;
-  try { restored = await rollBack(record, inst, ctx, config, options.timeoutMs ?? 120_000); }
+  let outcome: RolledBack;
+  try { outcome = await rollBack(record, inst, ctx, config, options.timeoutMs ?? 120_000, { way: stepDown ? "step-down" : "copy", stopPrograms: options.stopPrograms }); }
   catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     // 바꾼 것이 모두 원래대로라면 기록을 그대로 두어 다시 되돌릴 수 있게 한다.
@@ -586,9 +651,10 @@ export async function rollback(options: { dryRun?: boolean; yes?: boolean; timeo
     throw new LifecycleError(say(`되돌리기를 끝내지 못했습니다(${detail}). 직접 확인할 것: 기록 ${upgradeDir(inst.home, record.id)}, 로그 ${join(inst.home, "logs")}`,
       `The rollback did not finish (${detail}). Check the record ${upgradeDir(inst.home, record.id)} and the logs in ${join(inst.home, "logs")}`));
   }
+  const restored = outcome.databaseRestored;
   save(record, { phase: "rolled_back", rolledBackAt: ctx.now().toISOString() });
   const kept = keptAsideCopies(inst.home, record.id).filter(path => path.includes("after-upgrade-"));
   ctx.log(say(`되돌렸습니다: 지금 ${label}${restored && kept.length ? `. 업그레이드 뒤의 DB 사본: ${kept.at(-1)}` : ""}`,
     `Rolled back: now ${label}${restored && kept.length ? `. Database from after the upgrade: ${kept.at(-1)}` : ""}`));
-  return { status: "rolled_back", mode: inst.kind, from: record.to.version, to: record.from.version, id: record.id, databaseRestored: restored };
+  return { status: "rolled_back", mode: inst.kind, from: record.to.version, to: record.from.version, id: record.id, databaseRestored: restored, ...(outcome.steppedDown ? { steppedDown: true as const } : {}) };
 }

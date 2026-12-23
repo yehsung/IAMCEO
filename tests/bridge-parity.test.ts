@@ -1,12 +1,13 @@
 // 지금 도우미(bin/mcp-bridge.ts)가 MCP SDK 로 돌던 0.3.5 의 도우미(fixtures/mcp-bridge-sdk.ts)와 밖에서 똑같이 보이는지 견준다.
 // 같은 입력을 두 프로세스에 흘려 stdout 의 글자, stderr, 종료 코드, IAMCEO 서버가 받은 요청을 그대로 비교한다.
 import { afterAll, describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 
 const runtime = createIsolatedRuntime();
-const OLD = resolve(import.meta.dir, "fixtures", "mcp-bridge-sdk.ts");
-const NOW = resolve(import.meta.dir, "..", "bin", "mcp-bridge.ts");
+const ROOT = resolve(import.meta.dir, "..");
+const OLD = [process.execPath, resolve(import.meta.dir, "fixtures", "mcp-bridge-sdk.ts")];
+const NOW = [process.execPath, join(ROOT, "bin", "mcp-bridge.ts")];
 afterAll(() => runtime.stop());
 
 type Json = Record<string, unknown>;
@@ -32,7 +33,7 @@ class Bridge {
   readonly proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
   private readonly drained: Promise<unknown>;
   private readonly stdout: ReadableStreamDefaultReader<Uint8Array>;
-  constructor(file: string, reply: Reply, env: Record<string, string | undefined> = {}) {
+  constructor(command: string[], reply: Reply, env: Record<string, string | undefined> = {}) {
     const counts = new Map<string, number>();
     const server = runtime.serve(async req => {
       const path = new URL(req.url).pathname, body = await req.text();
@@ -44,7 +45,7 @@ class Bridge {
     this.url = server.url;
     const vars: Record<string, string | undefined> = { ...runtime.childEnv(), IAMCEO_URL: this.url, IAMCEO_TOKEN: "tk_fixture", ...env };
     for (const key of Object.keys(vars)) if (vars[key] === undefined) delete vars[key];
-    const proc = Bun.spawn([process.execPath, file], { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: vars as Record<string, string> });
+    const proc = Bun.spawn(command, { stdin: "pipe", stdout: "pipe", stderr: "pipe", env: vars as Record<string, string> });
     const stdout = proc.stdout.getReader();
     const drain = async (reader: ReadableStreamDefaultReader<Uint8Array>, add: (text: string) => void) => {
       const text = new TextDecoder();
@@ -101,8 +102,8 @@ function plain(bridge: Bridge): (text: string) => string {
 }
 
 interface Trace { out: string; err: string; code: number | string; seen: Seen[] }
-async function trace(file: string, play: (b: Bridge) => Promise<void>, reply: Reply, env?: Record<string, string | undefined>): Promise<Trace> {
-  const bridge = new Bridge(file, reply, env);
+async function trace(command: string[], play: (b: Bridge) => Promise<void>, reply: Reply, env?: Record<string, string | undefined>): Promise<Trace> {
+  const bridge = new Bridge(command, reply, env);
   try {
     await play(bridge);
     if (bridge.proc.exitCode === null) { try { bridge.proc.stdin.end(); } catch { /* 이미 끝났다 */ } }
@@ -115,8 +116,8 @@ async function trace(file: string, play: (b: Bridge) => Promise<void>, reply: Re
   } finally { bridge.proc.kill("SIGKILL"); }
 }
 /** 두 도우미에 같은 일을 시켜 모두 같은지 보고, 그 한 벌을 돌려준다. */
-async function both(play: (b: Bridge) => Promise<void>, reply: Reply = echo, env?: Record<string, string | undefined>): Promise<Trace> {
-  const [old, now] = await Promise.all([trace(OLD, play, reply, env), trace(NOW, play, reply, env)]);
+async function both(play: (b: Bridge) => Promise<void>, reply: Reply = echo, env?: Record<string, string | undefined>, command = NOW): Promise<Trace> {
+  const [old, now] = await Promise.all([trace(OLD, play, reply, env), trace(command, play, reply, env)]);
   expect(now).toEqual(old);
   return now;
 }
@@ -463,4 +464,40 @@ describe("끝나는 때", () => {
     expect(ran.code).toBe(1);
     expect(ran.err).toContain("EPIPE");
   }, 20_000);
+});
+
+describe("띄우는 길과 무게", () => {
+  /** 떠보기, 연결, 목록, 호출, 기다림, 틀린 줄, stdin 닫기를 한 번에 거친다. */
+  const walk = async (b: Bridge) => {
+    b.send(rpc("p", "server/discover", {})); await b.replies(1);
+    b.send(rpc(0, "initialize", HELLO)); await b.replies(2);
+    b.send(note("notifications/initialized"), rpc(1, "tools/list")); await b.replies(3);
+    b.send(tool(2, "post", { title: "가" })); await b.replies(4);
+    b.send(tool(3, "ask", { ret: { text: "등록", wait: { decisionId: "d_1" } } })); await b.replies(5);
+    b.send(tool(4, "post", { ret: {} })); await b.replies(6);
+    b.send("{깨진 줄\n", rpc(5, "tools/call", {})); await b.replies(7);
+  };
+
+  test("서버가 실제로 적는 명령(bin/iamceo.ts mcp)으로 띄워도 같다", async () => {
+    await both(walk, echo, {}, [process.execPath, join(ROOT, "bin", "iamceo.ts"), "mcp"]);
+  }, 20_000);
+
+  test("package.json 의 build 명령으로 묶은 실행 파일도 같다", async () => {
+    const pkg = (await import("../package.json")).default;
+    const binary = join(runtime.paths.bin, "iamceo-built");
+    const args = pkg.scripts.build.split(" ");
+    expect(args.splice(-2)).toEqual(["--outfile", "dist/iamceo"]);
+    // 도우미만 따로 읽히게 나눠 담는다. 나누지 않으면 서버 코드까지 읽어 세션마다 12MB 를 더 쓴다.
+    for (const place of [pkg.scripts.build, ...await Promise.all(["build-native.ts", "build-release.ts", "check.sh"].map(name => Bun.file(join(ROOT, "scripts", name)).text()))]) {
+      for (const line of place.split("\n").filter(line => line.includes("--compile") && line.includes("bin/iamceo.ts"))) expect(line).toContain("--splitting");
+    }
+    const build = Bun.spawnSync([process.execPath, ...args.slice(1), "--outfile", binary], { cwd: ROOT, stdout: "ignore", stderr: "pipe" });
+    expect(build.exitCode, build.stderr.toString()).toBe(0);
+    await both(walk, echo, {}, [binary, "mcp"]);
+  }, 60_000);
+
+  test("도우미가 불러오는 파일은 셋뿐이다(서버 코드·MCP SDK·zod 를 다시 끌어오지 않게)", async () => {
+    const built = await Bun.build({ entrypoints: [join(ROOT, "bin", "mcp-bridge.ts")], target: "bun", metafile: true });
+    expect(Object.keys(built.metafile!.inputs).map(path => path.split("/").slice(-2).join("/")).sort()).toEqual(["bin/mcp-bridge.ts", "bin/mcp-stdio.ts", expect.stringMatching(/package\.json$/)]);
+  });
 });

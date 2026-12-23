@@ -1038,6 +1038,8 @@ private struct ChatConversation: View {
 
     var body: some View {
         ScrollViewReader { proxy in
+            // 빠른 답을 고르는 일은 가볍지 않다. 몸체 한 번에 한 번만 셈해 아래 네 곳이 같이 쓴다.
+            let pillSpace = self.pillSpace
             ScrollView {
                 // Gaps are per row (see `chatThreadRows`): 10 like the web .th-list, 16 where the speaker side changes,
                 // 6 between my bubbles sent within two minutes. The padding sits outside each row's measured frame
@@ -1078,7 +1080,7 @@ private struct ChatConversation: View {
                 .background { ChatScrollHostProbe(anchor: anchor, scope: scopeID).frame(width: 0, height: 0) }
                 // The one content column (880 with 24 gutters, so cards and bubbles line up with the docked composer).
                 // 새 글이 붙는 동안의 빈 자리는 LazyVStack 밖의 여백이다. 안에 조건부 행으로 두면 목록의 배치가 끝없이 돌아 앱이 굳는다(12-23 시험).
-                .ceContentColumn(top: 14, bottom: context.messenger && needsGlideRoom ? 72 : 0)
+                .ceContentColumn(top: 14, bottom: context.messenger && needsGlideRoom(pillSpace: pillSpace) ? 72 : 0)
             }
             .modifier(ChatThreadBottomAnchor())
             .chatScrollAnchoring(anchor, scope: scopeID)
@@ -1425,7 +1427,7 @@ private struct ChatConversation: View {
     /// 끝나면 한 번 움직임 없이 정확히 맞춘다. 화면이 안 보이거나 동작 줄이기면 예전처럼 바로 맞춘다.
     /// 새 글이 붙는 순간의 여유. 빠른 답 줄이 물러나며 아래 여백이 먼저 줄면, 맨 아래에 붙어 있던 목록이 그만큼 밀려 내려갔다가 다시 올라왔다.
     /// 맨 아래 표시 뒤에 빈 자리를 잠깐 두면 밀리지 않는다. 따라가기는 표시까지만 굴리므로 이 자리는 보이지 않는다.
-    private var needsGlideRoom: Bool {
+    private func needsGlideRoom(pillSpace: CGFloat) -> Bool {
         glideRoom || (started && (echo != nil || settled && (pillSpace != settledPillSpace || items.last?.id != displayed.last?.id)))
     }
     /// 입력칸 위에 떠 있는 빠른 답 줄의 자리(없으면 0).

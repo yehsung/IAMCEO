@@ -20,7 +20,8 @@ enum SampleWorkspaceData {
    "secretaryMode": true,
    "secretaryCharacters": true,
    "glance": true,
-   "glancePush": false
+   "glancePush": false,
+   "requestItems": true
   }
  },
  "models": {
@@ -257,9 +258,14 @@ enum SampleWorkspaceData {
    "notifyMac": false,
    "macScriptNotifications": true,
    "boardTidyHours": 0,
+   "idleSleepHours": 24,
    "permissionAcknowledged": true,
    "reportLanguage": "ko",
-   "notifyCliUpdates": true
+   "notifyCliUpdates": true,
+   "checks": {
+    "items": "watch",
+    "text": "watch"
+   }
   },
   "projects": [
    {
@@ -4180,7 +4186,8 @@ enum SampleWorkspaceData {
    "secretaryMode": true,
    "secretaryCharacters": true,
    "glance": true,
-   "glancePush": false
+   "glancePush": false,
+   "requestItems": true
   }
  },
  "models": {
@@ -4417,9 +4424,14 @@ enum SampleWorkspaceData {
    "notifyMac": false,
    "macScriptNotifications": true,
    "boardTidyHours": 0,
+   "idleSleepHours": 24,
    "permissionAcknowledged": true,
    "reportLanguage": "en",
-   "notifyCliUpdates": true
+   "notifyCliUpdates": true,
+   "checks": {
+    "items": "watch",
+    "text": "watch"
+   }
   },
   "projects": [
    {

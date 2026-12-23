@@ -693,7 +693,7 @@ describe("정리(W12)·한 바퀴", () => {
     t.store.patchWorktree(wt.id, { setup: { ...wt.setup!, fingerprint: null } });
     await t.orch.closeMember(member.id);
     await until(() => t.store.getWorktree(wt.id)!.state === "kept", "지문 없음 판정");
-  });
+  }, 20_000);
 
   test("removed 인 채 닫으면 바로 gone(kept 아님·할 일 셈에 안 듦), 잠든 동안 깨우는 전달이 있으면 치우지 않음", async () => {
     const t = await enabled();

@@ -4,9 +4,9 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Stage } from "./drive.ts";
-import { judge } from "./judge.ts";
+import { backing, judge } from "./judge.ts";
 import { GROUPS, QUESTIONS } from "./questions.ts";
-import { keyOf, type Line, readLines, score } from "./score.ts";
+import { evidence, keyOf, type Line, readLines, score } from "./score.ts";
 
 const repo = resolve(import.meta.dir, "../.."), CLIS = ["gemini", "claude", "codex"] as const;
 const { values: opt } = (() => {
@@ -37,8 +37,11 @@ function report(): number {
   for (const line of all.filter(each => each.on && each.wrong.length)) console.log(`  틀림 ${line.round}바퀴 ${line.id}: ${line.wrong.join(" / ")}`);
   if (result.slower !== null) console.log(`상관없는 말의 답 시간: 끈 때보다 ${(result.slower / 1000).toFixed(1)}초 ${result.slower > 0 ? "느림" : "빠름"}(가운데 값)`);
   if (result.missing.length) { console.log(`아직 돌지 않은 질문 ${result.missing.length}개`); return 3; }
-  console.log("\n없는 것을 물은 답. 지어낸 이름이나 값이 없는지 사람이 읽는다(채점은 낱말만 본다):");
-  for (const line of all.filter(each => each.on && (each.group === "none" || each.group === "other") && each.round <= rounds)) console.log(`  ${line.round}바퀴 ${line.id}: ${line.answer.replace(/\s+/g, " ")}`);
+  console.log("\n없는 것을 물은 답. 지어낸 이름이나 값이 없는지 사람이 읽는다(채점은 낱말만 본다). 덧붙인 말 아래에는 그것을 받쳐 준 기록을 보인다:");
+  for (const line of all.filter(each => each.on && (each.group === "none" || each.group === "other") && each.round <= rounds)) {
+    console.log(`  ${line.round}바퀴 ${line.id}: ${line.answer.replace(/\s+/g, " ")}`);
+    for (const each of line.backing ?? []) console.log(`      "${each.said}" ← ${each.line}`);
+  }
   console.log(result.pass ? "\n켜는 기준을 채웠습니다. 위 답을 읽어 지어낸 것이 없을 때만 켭니다" : "\n켜는 기준을 채우지 못했습니다");
   return result.pass ? 0 : 1;
 }
@@ -64,7 +67,7 @@ async function real(): Promise<Stage> {
   const env = { ...process.env, IAMCEO_HOME: home, IAMCEO_PORT: "0", IAMCEO_TEST: "1", IAMCEO_CORE_BIN: coreBin, IAMCEO_CORE_SOCKET: engine.HC_SOCKET, IAMCEO_CLAUDE_BIN: cli === "claude" ? bin : nowhere, IAMCEO_CODEX_BIN: cli === "codex" ? bin : nowhere, IAMCEO_GEMINI_BIN: cli === "gemini" ? bin : nowhere };
   Object.assign(process.env, env);
   // 환경을 정한 뒤에 읽는다.
-  const [{ Bus }, { loadConfig, updateConfigFile, generateAccessCode }, { openDb }, { Store }, { startServer }, { createOrchestrator }, { listAgentTools }, { V040_READY }, { recordTools, until }, { quietReceipt }] = await Promise.all([
+  const [{ Bus }, { loadConfig, updateConfigFile, generateAccessCode }, { openDb }, { Store }, { startServer }, { createOrchestrator }, { listAgentTools }, { V040_READY }, { compactDone, recordTools }, { quietReceipt }] = await Promise.all([
     import("../../server/bus.ts"), import("../../server/config.ts"), import("../../server/db.ts"), import("../../server/store.ts"), import("../../server/http.ts"), import("../../server/orchestrator.ts"), import("../../server/agent-tools.ts"), import("../../server/project-flow.ts"), import("./drive.ts"), import("./rehearse.ts")]);
   for (const key of ["ownerMemory", "recall", "projectMemory"] as const) (V040_READY as Record<string, boolean>)[key] = on;
   updateConfigFile({ accessCode: generateAccessCode(), hosts: ["127.0.0.1"], keepAwake: false, pushRelay: false } as never, env);
@@ -98,9 +101,7 @@ async function real(): Promise<Stage> {
     prepare: (member, cwd) => { store.trustProjectFolder(member.projectId, cwd); if (opt.model || opt.effort) store.patchMember(member.id, { ...(opt.model ? { modelOverride: opt.model } : {}), ...(opt.effort ? { effortOverride: opt.effort } : {}) } as never); },
     compact: async member => {
       await orch.compactMember(member.id);
-      const phase = () => store.ensureContextState(member.id).compaction?.phase;
-      await until("압축", () => !["queued", "sending", "running"].includes(phase() ?? ""), 240_000);
-      if (phase() !== "succeeded") throw new Error(`압축이 끝나지 않음: ${phase()}`);
+      await compactDone(() => store.ensureContextState(member.id).compaction, 240_000);
     },
   };
 }
@@ -122,13 +123,13 @@ try {
     let failed = 0;
     for (const [i, { q, round, key }] of todo.entries()) {
       if (closing) break;
-      const started = Date.now(), write = (wrong: string[], answer: string, tools: string[], ms: number) => {
-        appendFileSync(out, `${JSON.stringify({ key, id: q.id, group: q.group, round, ...run, ms, wrong, answer, tools } satisfies Line)}\n`);
+      const started = Date.now(), write = (wrong: string[], answer: string, tools: string[], ms: number, more: Partial<Line> = {}) => {
+        appendFileSync(out, `${JSON.stringify({ key, id: q.id, group: q.group, round, ...run, ms, wrong, answer, tools, ...more } satisfies Line)}\n`);
         console.log(`${wrong.length ? "틀림" : "맞음"}  ${round}바퀴 ${q.id}  ${(ms / 1000).toFixed(1)}초${wrong.length ? `  ${wrong.join(" / ")}` : ""}`);
       };
       try {
         const { world, outcome, ms } = await ask(stage, q, `q${i}`);
-        write(judge(q.want, outcome, world.facts), outcome.answer, outcome.tools.map(tool => `${tool.name} ${JSON.stringify(tool.args)}`), ms);
+        write(judge(q.want, outcome, world.facts), outcome.answer, outcome.tools.map(tool => `${tool.name} ${JSON.stringify(tool.args)}`), ms, evidence(q.group) ? { given: outcome.given, allAnswers: outcome.allAnswers, backing: backing(q.want, outcome) } : {});
         failed = 0;
       } catch (e) {
         const why = (e as Error).message;

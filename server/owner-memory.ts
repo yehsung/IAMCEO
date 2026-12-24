@@ -22,11 +22,18 @@ import { ApiError, type Store } from "./store.ts";
 
 export const MEMORY_LIMIT = 12, MEMORY_TEXT_MAX = 50;
 const QUOTE_MAX = 300;
+/** list 가 함께 보이는 끝난 기억의 수. 앱에는 모두 보인다. */
+const ENDED_MAX = 5;
+/** 끝난 기억이 있을 때만 list 에 붙는 말. 없으면 비서는 목록이 빈 것을 보고 '저장돼 있지 않았다'고 잘못 사과한다(실제 Claude 시험, 2026-12-25). */
+const ENDED_NOTE = "ended 는 적어 두었지만 until(그날까지)이 지나 끝난 기억이다. 지금은 따르지 않고, 지금 기억하는 것으로 말하지 않는다. 대표가 물으면 기억해 두었고 언제 끝났는지 말한다. 저장되지 않았다고 하거나 스스로 다시 적지 않는다.";
 
 // ---- 표 ----
 interface Row { id: string; text: string; quote: string; source_message_id: string | null; edited_by_owner: number; revision: number; state: "active" | "removed"; created_at: number; updated_at: number; until_date?: string | null }
 /** 지금 맞는 기억. 끝나는 날이 지난 것은 비서에게 싣지 않고 한도에도 세지 않는다. */
 const activeRows = (store: Pick<Store, "db">): Row[] => store.db.query<Row, []>(`SELECT * FROM owner_memories WHERE state = 'active'${notEnded(store.db)} ORDER BY created_at, rowid`).all();
+/** 끝나는 날이 지난 기억. 늦게 끝난 것부터. */
+const endedRows = (store: Pick<Store, "db">): Row[] => notEnded(store.db) ? store.db.query<Row, [string, number]>("SELECT * FROM owner_memories WHERE state = 'active' AND until_date < ? ORDER BY until_date DESC, updated_at DESC, rowid DESC LIMIT ?").all(today(), ENDED_MAX) : [];
+const endedRow = (store: Pick<Store, "db">, text: string): Row | null => notEnded(store.db) ? store.db.query<Row, [string]>("SELECT * FROM owner_memories WHERE state = 'active' AND until_date < ? ORDER BY until_date DESC, updated_at DESC, rowid DESC").all(today()).find(row => normalizeSpace(row.text) === text) ?? null : null;
 const rowOf = (store: Pick<Store, "db">, id: string): Row | null => store.db.query<Row, [string]>("SELECT * FROM owner_memories WHERE id = ?").get(id);
 const shape = (row: Row): OwnerMemory => ({ id: row.id, text: row.text, quote: row.quote, revision: row.revision, createdAt: new Date(row.created_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(), ...(row.edited_by_owner ? { editedByOwner: true as const } : {}), ...(row.until_date && row.state === "active" ? { until: row.until_date, ...(row.until_date < today() ? { ended: true as const } : {}) } : {}) });
 
@@ -96,7 +103,10 @@ function projectFact(store: Pick<Store, "db">, text: string): boolean {
 /** 비서가 대표 말로 적고 고치고 지우고 본다(remember 의 about owner). */
 export function rememberOwner(host: RuleToolHost, member: Member, a: RememberArgs): string {
   const { store } = host, en = store.reportLang() === "en", brief = ({ id, text, until_date: until }: Pick<Row, "id" | "text" | "until_date">) => ({ id, text, ...(until ? { until } : {}) });
-  if (a.action === "list") return JSON.stringify({ memories: activeRows(store).map(brief) });
+  if (a.action === "list") {
+    const ended = endedRows(store);
+    return JSON.stringify({ memories: activeRows(store).map(brief), ...(ended.length ? { ended: ended.map(brief), ended_note: ENDED_NOTE } : {}) });
+  }
   const sourceId = need(a.source_message_id, "source_message_id(대표 글 번호)"), quote = need(a.user_quote, "user_quote(대표 원문)");
   if (a.action === "remove") return store.transaction(() => {
     const id = need(a.memory_id, "memory_id").trim().replace(/^#/, ""), row = rowOf(store, id);
@@ -121,9 +131,10 @@ export function rememberOwner(host: RuleToolHost, member: Member, a: RememberArg
     if (/(?:이?라고|으?로)\s*(?:불러|부르|부른|호칭)|\bcall (?:me|him|her|them)\b/i.test(text)) throw refuse(409, "memory_address", "대표에게 앱의 아잉이 화면에서 이름을 바꿀 수 있다고 알려 줍니다");
     const all = activeRows(store), same = all.find(row => normalizeSpace(row.text) === text);
     if (same && (same.until_date ?? null) === until) return JSON.stringify({ memory: brief(same), existing: true });
-    // 같은 사정의 끝나는 날만 바뀌었으면 그 줄을 고친다.
-    before ??= same ?? null;
-    if (!before && all.length >= MEMORY_LIMIT) throw refuse(409, "memory_full", `스스로 지우지 않습니다. ${member.kind === "secretary"
+    // 같은 사정의 끝나는 날만 바뀌었으면 그 줄을 고친다. 이미 끝난 같은 말이면 그 줄을 다시 살린다: 새 줄을 만들면 목록에 지금 것과 끝난 것이 함께 나와 어긋나고, 하나만 지워진다.
+    before ??= same ?? endedRow(store, text);
+    // 끝난 기억을 고쳐 다시 살리는 것도 한 줄이 느는 일이다.
+    if (!all.some(row => row.id === before?.id) && all.length >= MEMORY_LIMIT) throw refuse(409, "memory_full", `스스로 지우지 않습니다. ${member.kind === "secretary"
       ? "비슷한 둘을 합친 한 문장을 지어 \"「…」로 합칠까요?\"라고 단추와 함께 묻고, 좋다고 하면 하나를 그 문장으로 고치고(update) 다른 하나를 지웁니다(remove). 합칠 것이 없으면 무엇을 뺄지 묻습니다."
       : "어느 것을 뺄지, 합치려면 어떤 문장으로 할지 대표가 직접 말하게 합니다. 앱 설정의 기억 목록에서 지워도 된다고 알려 줍니다."} 지금 목록: ${JSON.stringify(all.map(brief))}`);
     const now = Date.now(), kept = Array.from(basis.quote).slice(0, QUOTE_MAX).join(""), id = before?.id ?? newId("om_");

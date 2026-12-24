@@ -9,7 +9,7 @@ enum SampleSchedules {
     /// `--schedules none|many|missed`(화면 견본). 없으면 보통이다.
     enum Kind: String { case none, normal, many, missed }
 
-    static func rows(now: Date, language: AppLanguage, kind: Kind, assistant: Bool, zone: TimeZone = .current) -> [Object] {
+    static func rows(now: Date, language: AppLanguage, kind: Kind, assistant: Bool, promises: Bool = false, zone: TimeZone = .current) -> [Object] {
         func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
         let day: TimeInterval = 86_400
         func date(_ ago: TimeInterval) -> String {
@@ -39,6 +39,12 @@ enum SampleSchedules {
             row("sch-evening", project, ScheduleWhen(repeat: .daily, time: "19:00"), title: t("오늘 끝난 일", "Finished today"),
                 quote: t("매일 저녁 7시에 오늘 끝난 일 알려 줘", "Every day at 7 PM, tell me what was finished today"), state: "paused"),
         ]
+        if promises {
+            var reminder = row("sch-promise", project, ScheduleWhen(repeat: .once, date: date(-3 * day), time: "09:00"), title: t("환불 안내문 확인", "Check the refund notice"),
+                               quote: t("환불 안내문은 내가 사흘 뒤까지 확인할게", "I'll check the refund notice within three days"), ago: 1800)
+            reminder["reminder"] = true
+            rows.append(reminder)
+        }
         if kind == .missed {
             var missed = row("sch-missed", project, ScheduleWhen(repeat: .once, date: date(day), time: "08:00"), title: t("환불 문의 정리", "Refund tickets"),
                              quote: t("내일 아침 8시에 환불 문의 정리해 줘", "Tomorrow at 8 AM, sort the refund tickets"), state: "missed")

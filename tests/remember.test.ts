@@ -264,6 +264,15 @@ describe("끝나는 날", () => {
     t.store.db.query("UPDATE owner_memories SET until_date = ? WHERE text = '습관 0'").run(inDays(-1));
     expect(await t.learn(body, "출장이라 답이 늦다", again)).toMatchObject({ memory: { id: memory.id, until: inDays(7) } });
   });
+  test("끝난 기억과 같은 말을 다시 적으면 그 줄이 살아난다. 지금 것과 끝난 것이 함께 나오지 않고, 한 번 지우면 모두 사라진다", async () => {
+    const t = await world(), body = "다음 주는 출장이라 답이 늦어", { memory } = await t.learn(body, "출장이라 답이 늦다", { until: inDays(7) });
+    t.store.db.query("UPDATE owner_memories SET until_date = ?").run(inDays(-1));
+    expect(await t.learn(body, "출장이라 답이 늦다", { until: inDays(7) })).toMatchObject({ memory: { id: memory.id, until: inDays(7) } });
+    expect(await t.use({ action: "list" })).toEqual({ memories: [{ id: memory.id, text: "출장이라 답이 늦다", until: inDays(7) }] });
+    const ask = t.said("출장 기억은 지워 줘");
+    await t.use({ action: "remove", memory_id: memory.id, source_message_id: ask.id, user_quote: ask.body });
+    expect(await t.use({ action: "list" })).toEqual({ memories: [] });
+  });
   test("날이 바뀌어 끝나면 깨어 있는 비서에게 다음 봉투로 한 번 알린다", async () => {
     const t = await world();
     await t.learn("다음 주는 출장이라 답이 늦어", "출장이라 답이 늦다", { until: inDays(7) });

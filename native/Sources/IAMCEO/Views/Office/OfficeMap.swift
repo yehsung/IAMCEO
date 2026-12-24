@@ -248,7 +248,8 @@ extension OfficeMap {
     /// 오른쪽 칸: 이름이 두 줄이 되어도 위아래 띠의 이름표가 닿지 않는 사이.
     static let panelAisle: CGFloat = 18
     /// Floor between the secretary's small desk and the lead's: walkers pass through it to either seat. It also sets how far
-    /// left the lead may sit, counter or not, so the lead never moves when the counter takes the small desk's place.
+    /// left the lead may sit, counter or not, so the lead never moves when the counter takes the small desk's place, and the
+    /// farthest the counter stands from the lead.
     static let secretaryGap: CGFloat = 16
     /// How far a desk that recedes is faded.
     static let awayOpacity = 0.55
@@ -415,14 +416,15 @@ extension OfficeMap {
         }
 
         // The secretary with its picked character: the reception counter, its front on the lead's front line. It lines up with
-        // the first column of the team, at least `OfficeSecretaryDesk.gap` away from the lead.
+        // the first column of the team, but stays beside the lead: never nearer than `OfficeSecretaryDesk.gap`, never farther than
+        // the small desk stands (`secretaryGap`), however many columns the team spreads over.
         if let secretary, let character = input.character {
             let sy = headY - 2
             var x = centerX - OfficeSecretaryDesk.center
             if leadMember != nil {
                 x = leadX - OfficeSecretaryDesk.gap - OfficeSecretaryDesk.width
                 if c > 0 { x = min(x, bandX + firstColumn(of: grid, c) + 14 - OfficeSecretaryDesk.center) }
-                x = max(1, x)
+                x = max(1, x, leadX - secretaryGap - OfficeSecretaryDesk.width)
             }
             let origin = CGPoint(x: x, y: sy), sx = x + OfficeSecretaryDesk.center
             let isAway = away(secretary.id)

@@ -81,13 +81,14 @@ final class OfficeSecretaryDeskTests: XCTestCase {
                 let lead = try XCTUnwrap(map.desks.first { $0.id == "pm" }), seat = try XCTUnwrap(map.desks.first { $0.id == "s" })
                 XCTAssertEqual(seat.row, .secretary)
                 XCTAssertEqual(seat.origin.y + 16, lead.origin.y + 14, "두 책상의 바닥 줄이 나란하다")
-                XCTAssertGreaterThanOrEqual(lead.origin.x - (seat.origin.x + 40), 7, label)
+                // 팀장이 많아 줄이 넓어져도 PM 곁을 떠나지 않는다: 예전 작은 책상의 16도트보다 멀어지지 않는다.
+                XCTAssertTrue((7...16).contains(lead.origin.x - (seat.origin.x + 40)), "\(label): \(lead.origin.x - (seat.origin.x + 40))")
                 XCTAssertGreaterThanOrEqual(seat.origin.x, 1, label)
                 XCTAssertEqual(seat.plate, OfficePlateSlot(center: seat.origin.x + 20, minX: 2, maxX: map.size.width - 2, y: lead.plate.y, above: false))
-                // 첫 열 팀장의 가운데에 맞추고, PM 과 가까워질 때만 왼쪽으로 물러선다.
+                // 그 사이에서 첫 열 팀장의 가운데에 맞춘다.
                 let column = map.desks.filter { $0.id.hasPrefix("w") }.map(\.plate.center).min()
                 let free = lead.origin.x - 47
-                XCTAssertEqual(seat.origin.x, max(1, min(free, column.map { $0 - 20 } ?? free)), label)
+                XCTAssertEqual(seat.origin.x, max(1, lead.origin.x - 56, min(free, column.map { $0 - 20 } ?? free)), label)
                 // 누르는 자리: 44pt 이상이고 장면 안이며, 누구의 자리와도 겹치지 않는다.
                 XCTAssertGreaterThanOrEqual(seat.cell.width * map.pixel, 44, label); XCTAssertGreaterThanOrEqual(seat.cell.height * map.pixel, 44, label)
                 XCTAssertGreaterThanOrEqual(seat.cell.minX, 0, label)

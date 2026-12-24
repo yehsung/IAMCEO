@@ -49,7 +49,7 @@ private actor FakeGitHub: GitHubService {
         let result = try JSONDecoder().decode(GitHubSyncResult.self, from: Data(#"{"base":true,"worktree":false,"status":{"enabled":true,"repo":null,"public":null,"problem":null,"targets":[]}}"#.utf8))
         XCTAssertTrue(result.base); XCTAssertFalse(result.worktree)
         let body = try JSONEncoder().encode(GitHubThreadsAssignRequest(id: "i", threads: ["x"]))
-        XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? NSDictionary, ["id": "i", "threads": ["x"]])
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? NSDictionary, ["id": "i", "threads": ["x"]] as NSDictionary)
     }
 
     func testLinesReadPlainly() {

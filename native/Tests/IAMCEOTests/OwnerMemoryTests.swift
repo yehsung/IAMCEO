@@ -36,10 +36,10 @@ private actor FakeMemories: OwnerMemoryService {
         XCTAssertFalse(list.enabled); XCTAssertEqual(list.memories.map(\.id), ["a"]); XCTAssertEqual(list.memories[0].editedByOwner, true)
         XCTAssertNil(try decode(Settings.self, "{}").ownerMemory); XCTAssertEqual(try decode(Settings.self, #"{"ownerMemory":false}"#).ownerMemory, false)
         let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SettingsPatchRequest(ownerMemory: true))) as? NSDictionary
-        XCTAssertEqual(body, ["ownerMemory": true])
+        XCTAssertEqual(body, ["ownerMemory": true] as NSDictionary)
         var off = Settings(); off.ownerMemory = false
         let draft = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppStore.settingsPatch(base: Settings(), draft: off))) as? NSDictionary
-        XCTAssertEqual(draft, [:], "설정 화면의 저장에는 실리지 않는다")
+        XCTAssertEqual(draft, [:] as NSDictionary, "설정 화면의 저장에는 실리지 않는다")
     }
 
     func testMarks() throws {

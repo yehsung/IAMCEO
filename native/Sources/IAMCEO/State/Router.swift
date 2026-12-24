@@ -257,6 +257,11 @@ final class Router {
     /// 지금 탭의 목록에서 하나를 연다. iPhone 은 모두 같은 길(phonePaths)로 쌓아, 어디서 열었든 그 화면의 입력칸이 무엇을 보고 있는지 안다.
     func showMember(_ id: String) { if usesPhoneNavigation { push(.member(id)) } else { memberID = id } }
     func showFile(_ id: String) { if usesPhoneNavigation { push(.file(id)) } else { fileID = id } }
+    /// 명부에서 뺀 팀원의 상세를 닫는다. 목록에서 연 것(memberID)과 탭마다 쌓인 길(phonePaths) 어느 쪽으로 열었든 닫힌다.
+    func closeMember(_ id: String) {
+        if memberID == id { memberID = nil }
+        for (tab, path) in phonePaths where path.contains(.member(id)) { phonePaths[tab] = path.filter { $0 != .member(id) } }
+    }
     private func push(_ route: PhoneRoute) {
         guard phonePaths[destination]?.last != route else { return }
         phonePaths[destination, default: []].append(route)

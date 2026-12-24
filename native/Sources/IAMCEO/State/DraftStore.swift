@@ -498,6 +498,20 @@ final class DraftStore {
         hosts[namespace]?.records[old]?.uploadFailures = nil
         save()
     }
+    /// 0.4.0: 받는 이가 명부에서 빠진 초안을 다른 받는 이의 초안으로 옮긴다. 그쪽에 쓰던 글이 있으면 그 뒤에 잇는다.
+    /// 올리는 중인 첨부도 새 초안으로 들어가야 하므로 옛 초안의 세대는 바꾸지 않는다(forwardUploads 와 같다).
+    func moveDraft(from old: String, to new: String) {
+        guard old != new else { return }
+        let moved = text(for: old), kept = text(for: new)
+        if moved.contains(where: { !$0.isWhitespace }) {
+            setText(kept.contains(where: { !$0.isWhitespace }) ? kept + "\n\n" + moved : moved, for: new)
+        }
+        for file in files(for: old) { addFile(file, for: new) }
+        edit(old) { record in
+            record.text = ""; record.attachments = []; record.attachmentRevisions = [:]; record.textRevision = record.revision
+        }
+        forwardUploads(from: old, to: new)
+    }
     /// 올린 첨부가 들어갈 열쇠: 대체된 결재 카드의 열쇠면 새 카드 열쇠, 아니면 그 열쇠.
     func uploadDestination(_ token: DraftUploadToken) -> String {
         _ = forwardRevision

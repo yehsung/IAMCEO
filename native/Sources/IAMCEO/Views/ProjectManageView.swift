@@ -657,11 +657,20 @@ private struct QuietLinkLabel: View {
     }
 }
 
+/// 이 자리가 받는 시트. Mac 설정 창은 거기서 여는 프로젝트 관리와 상시 규칙만 받는다(나머지는 본 창에서 열고 본 창에 붙는다).
+enum ProjectSheetScope {
+    case all, settingsWindow
+    /// 원래 기록, 요청판, 결재 답처럼 본 창의 화면에서 여는 시트를 받는가.
+    var takesWorkSheets: Bool { self == .all }
+}
+
 private struct ProjectManagementSheets: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     let enabled: Bool
+    let scope: ProjectSheetScope
     func body(content: Content) -> some View {
+        let work = enabled && scope.takesWorkSheets
         content.sheet(item: Binding(get: { enabled ? router.projectManagement : nil }, set: {
             if enabled { router.projectManagement = $0 }
         })) { ProjectManageView(selection: Self.reviewed($0)).id($0.id) }
@@ -670,27 +679,27 @@ private struct ProjectManagementSheets: ViewModifier {
             if enabled { router.projectRules = $0 }
         })) { ProjectRulesView(projectID: $0.projectID).id($0.id) }
         // 0.3.4: 아잉이 고르기.
-        .sheet(item: Binding(get: { enabled ? router.secretaryCharacter : nil }, set: {
-            if enabled { router.secretaryCharacter = $0 }
+        .sheet(item: Binding(get: { work ? router.secretaryCharacter : nil }, set: {
+            if work { router.secretaryCharacter = $0 }
         })) { SecretaryCharacterSheet(projectID: $0.projectID).id($0.id) }
         // 0.4.0: 비서가 대표에 대해 기억하는 것.
-        .sheet(isPresented: Binding(get: { enabled && router.ownerMemory }, set: { if enabled { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
+        .sheet(isPresented: Binding(get: { work && router.ownerMemory }, set: { if work { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
         // 0.4.0: 비서 답의 원래 기록.
         // 요청판 시트가 떠 있으면 그 시트가 스스로 띄운다(RequestBoardSheet). 두 곳이 함께 띄우면 요청판이 내려간다.
-        .sheet(item: Binding(get: { enabled && !router.requestBoardSheet ? router.recordSource : nil }, set: {
-            if enabled, !router.requestBoardSheet { router.recordSource = $0 }
+        .sheet(item: Binding(get: { work && !router.requestBoardSheet ? router.recordSource : nil }, set: {
+            if work, !router.requestBoardSheet { router.recordSource = $0 }
         })) { RecordSourceSheet(selection: $0).id($0.id) }
         // 0.3.1(A8): 요청판 시트(iPhone·좁은 Mac 창).
-        .sheet(isPresented: Binding(get: { enabled && router.requestBoardSheet }, set: {
-            if enabled { router.requestBoardSheet = $0; if !$0 { router.requestBoardFocusID = nil } }
+        .sheet(isPresented: Binding(get: { work && router.requestBoardSheet }, set: {
+            if work { router.requestBoardSheet = $0; if !$0 { router.requestBoardFocusID = nil } }
         })) { RequestBoardSheet() }
         // 0.3.5: 요청 항목 시트(iPhone).
-        .sheet(item: Binding(get: { enabled ? router.requestItems : nil }, set: {
-            if enabled { router.requestItems = $0 }
+        .sheet(item: Binding(get: { work ? router.requestItems : nil }, set: {
+            if work { router.requestItems = $0 }
         })) { RequestItemsSheet(selection: $0).id($0.id) }
         // 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기, 비서가 답한 결재의 다르게 답하기).
-        .sheet(item: Binding(get: { enabled ? router.decisionSheet : nil }, set: {
-            if enabled { router.decisionSheet = $0 }
+        .sheet(item: Binding(get: { work ? router.decisionSheet : nil }, set: {
+            if work { router.decisionSheet = $0 }
         })) { DecisionAnswerSheet(selection: $0).id($0.id) }
         // Results of a project or member made after its window was closed (C-09): one stack at the top of the window,
         // as wide as a reading column, so the next step ("첫 일 맡기기") is one tap away wherever the CEO is.
@@ -729,5 +738,5 @@ private struct ProjectManagementSheets: ViewModifier {
     }
 }
 extension View {
-    func projectManagementSheets(enabled: Bool = true) -> some View { modifier(ProjectManagementSheets(enabled: enabled)) }
+    func projectManagementSheets(enabled: Bool = true, scope: ProjectSheetScope = .all) -> some View { modifier(ProjectManagementSheets(enabled: enabled, scope: scope)) }
 }

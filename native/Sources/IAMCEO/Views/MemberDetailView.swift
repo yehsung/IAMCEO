@@ -358,7 +358,7 @@ struct MemberDetailView: View {
                     let ok = await store.closeMember(m)
                     running = nil
                     if ok {
-                        router.memberID = nil
+                        router.closeMember(m.id)
                         if router.chatTarget == m.id { router.chatTarget = nil }
                         if router.directTarget == m.id { router.directTarget = nil }
                     } else { failure = store.errorMessage ?? String(localized: "명부에서 빼지 못했습니다.") }
@@ -702,6 +702,7 @@ struct MemberDetailView: View {
             await store.loadPrograms()
             await store.loadGitHub()
         }
+        .modifier(ProgramsFollowing())
     }
     private func changesTarget(_ m: Member) -> ChangesTarget { ChangesTarget(projectID: m.projectId, memberID: m.id) }
 

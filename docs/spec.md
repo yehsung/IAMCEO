@@ -109,7 +109,7 @@ core가 응답해도 각 CLI의 trust/auth/권한 창이나 상태 미보고로 
 
 ### 3.3 strict v2 쓰기와 v1 잔여 제약
 
-`GET /api/capabilities` → `{contractVersion:2,capabilities:{paging,archive,delivery,realtime,push,operations,revisions?,windowedState?,archiveLite?,hostStatus?,worktrees?,glance?,glancePush?,requestItems?,syncParts?}}`. 각 값은 boolean이며 실제 주입된 서비스에 따라 다르다(0.2.10 `windowedState`·`archiveLite` 는 아래 '추가 계약'의 창 묶음·보관 상태 lite, 0.3.0 `hostStatus` 는 '메인 컴퓨터' 상태 `GET /api/host`, 0.3.0 `worktrees` 는 아래 '추가 계약 (0.3.0: 팀장별 작업본)', 0.3.4 `glance`·`glancePush` 는 위젯과 실시간 표시 `GET /api/glance`, 0.3.5 `requestItems` 는 아래 '추가 계약 (0.3.5: 자동 검사)', 0.3.5 `syncParts` 는 아래 '바뀐 칸만 받기'). operations는 결과 조회와 모든 엄격 쓰기 포트가 있을 때만 true다. 조회 실패를 연결 실패나 쓰기 재생의 이유로 삼지 않는다. 네이티브는 지원을 확인한 새 쓰기에 `X-IAMCEO-Contract: 2`를 붙인다. 헤더 생략/`1`은 v1이다. 이 헤더를 검사하는 경로에서 다른 값은 400 `INVALID_CONTRACT`다.
+`GET /api/capabilities` → `{contractVersion:2,capabilities:{paging,archive,delivery,realtime,push,operations,revisions?,windowedState?,archiveLite?,hostStatus?,worktrees?,glance?,glancePush?,requestItems?,syncParts?}}`. 각 값은 boolean이며 실제 주입된 서비스에 따라 다르다(0.2.10 `windowedState`·`archiveLite` 는 아래 '추가 계약'의 창 묶음·보관 상태 lite, 0.3.0 `hostStatus` 는 '메인 컴퓨터' 상태 `GET /api/host`, 0.3.0 `worktrees` 는 아래 '추가 계약 (0.3.0: 팀장별 작업본)', 0.3.4 `glance`·`glancePush` 는 위젯과 실시간 표시 `GET /api/glance`, 0.3.5 `requestItems` 는 아래 '추가 계약 (0.3.5: 자동 검사)', 0.3.5 `syncParts` 는 아래 '바뀐 칸만 받기'). operations는 결과 조회와 모든 엄격 쓰기 포트가 있을 때만 true다. 조회 실패를 연결 실패나 쓰기 재생의 이유로 삼지 않는다. 네이티브는 연결할 때, 다시 연결할 때, 서버 세대(`epoch`)가 바뀐 것을 본 때 다시 묻고, 묻는 동안과 묻지 못했을 때는 앞 값을 쓴다. 묻는 사이 앱이 뒤로 가 답을 버렸으면 앞으로 나올 때 다시 묻는다. 네이티브는 지원을 확인한 새 쓰기에 `X-IAMCEO-Contract: 2`를 붙인다. 헤더 생략/`1`은 v1이다. 이 헤더를 검사하는 경로에서 다른 값은 400 `INVALID_CONTRACT`다.
 
 | 경로 | v2 요청 | 200 응답 |
 |---|---|---|

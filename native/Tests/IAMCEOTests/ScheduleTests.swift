@@ -277,10 +277,15 @@ final class ScheduleTests: XCTestCase {
     func testSchedulesOpenOnlyWhereTheScreenIs() {
         let router = Router(destination: .chat, usesPhoneNavigation: true)
         router.openSchedules(focus: "a")
-        XCTAssertNil(router.aingStage, "Mac 과 비서 틀이 아닌 iPhone 에는 이 화면이 없다")
+        XCTAssertNil(router.aingStage, "비서 틀이 아닌 iPhone 에는 이 화면이 없다")
         router.aingStageAttached = true
         router.openSchedules(focus: "a")
         XCTAssertEqual(router.aingStage?.tab, .schedules); XCTAssertEqual(router.aingStage?.scheduleID, "a")
+        // 0.4.1: Mac 의 세 칸에서는 '지금' 칸 안에서 연다.
+        let store = DeskFixture.store(); defer { store.prepareForReplacement() }
+        let desk = DeskFixture.router(store)
+        desk.closePanel(); desk.openSchedules(focus: "a")
+        XCTAssertNil(desk.aingStage); XCTAssertEqual(desk.nowRoute, .schedules(focus: "a")); XCTAssertTrue(desk.shows(.home))
     }
 
     func testNothingIsReadWithoutTheServer() throws {

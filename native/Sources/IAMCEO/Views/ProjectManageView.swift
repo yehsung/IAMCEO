@@ -321,7 +321,9 @@ struct ProjectManageView: View {
         let offered = store.offeredCLIs.map(\.rawValue)
         let choices = offered.contains(cli) ? offered : offered + [cli]
         return SetupField(String(localized: "비서 모드"),
-                          hint: store.calling(String(localized: "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 글은 대화의 '팀 소식' 칸에 모입니다."))) {
+                          hint: store.calling(store.serverFeatures.recall || store.recallMemory
+                                              ? String(localized: "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 보고는 팀 화면에서 봅니다.")
+                                              : String(localized: "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 글은 대화의 '팀 소식' 칸에 모입니다."))) {
             VStack(alignment: .leading, spacing: 10) {
                 // 개인 도구 스위치와 같은 줄: 이름 쪽을 늘려 스위치를 오른쪽 끝에 맞춘다.
                 Toggle(isOn: Binding(get: { secretary?.enabled ?? false }, set: { secretary?.enabled = $0 })) {
@@ -697,8 +699,9 @@ private struct ProjectManagementSheets: ViewModifier {
         // 0.4.0: 비서가 대표에 대해 기억하는 것.
         .sheet(isPresented: Binding(get: { work && router.ownerMemory }, set: { if work { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
         // 0.4.0: 비서 답의 원래 기록.
-        .sheet(item: Binding(get: { work ? router.recordSource : nil }, set: {
-            if work { router.recordSource = $0 }
+        // 요청판 시트가 떠 있으면 그 시트가 스스로 띄운다(RequestBoardSheet). 두 곳이 함께 띄우면 요청판이 내려간다.
+        .sheet(item: Binding(get: { work && !router.requestBoardSheet ? router.recordSource : nil }, set: {
+            if work, !router.requestBoardSheet { router.recordSource = $0 }
         })) { RecordSourceSheet(selection: $0).id($0.id) }
         // 0.3.1(A8): 요청판 시트(iPhone·좁은 Mac 창).
         .sheet(isPresented: Binding(get: { work && router.requestBoardSheet }, set: {

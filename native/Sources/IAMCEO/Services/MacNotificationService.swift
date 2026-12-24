@@ -171,13 +171,26 @@ enum MacNotificationPolicy {
     }
     static func isVisible(_ target: PushTarget, frontmost: Bool, projectID: String?, destination: Destination,
                           decisionID: String?, memberID: String?, chatTarget: String?) -> Bool {
+        isVisible(target, frontmost: frontmost, projectID: projectID,
+                  shown: ShownPlaces(places: [destination], decisionID: decisionID, memberID: memberID, chatTarget: chatTarget, covered: memberID != nil))
+    }
+    /// 화면에 보이는 것. Router 의 shown… 에서만 만든다.
+    struct ShownPlaces: Equatable {
+        var places: Set<Destination>
+        var decisionID: String?
+        var memberID: String?
+        var chatTarget: String?
+        /// 상세가 화면을 덮는가(옛 화면의 서랍). 세 칸에서는 false.
+        var covered: Bool
+    }
+    static func isVisible(_ target: PushTarget, frontmost: Bool, projectID: String?, shown: ShownPlaces) -> Bool {
         guard frontmost else { return false }
         switch target {
-        case .home: return destination == .home
-        case .projectHome(let project): return project == projectID && destination == .home && memberID == nil
-        case .inbox(let project, let decision): return project == projectID && destination == .inbox && decisionID == decision && memberID == nil
-        case .team(let project, let member): return project == projectID && memberID == member
-        case .chat(let project, let member, _, _): return project == projectID && destination == .chat && chatTarget == member && memberID == nil
+        case .home: return shown.places.contains(.home)
+        case .projectHome(let project): return project == projectID && shown.places.contains(.home) && !shown.covered
+        case .inbox(let project, let decision): return project == projectID && shown.places.contains(.inbox) && shown.decisionID == decision && !shown.covered
+        case .team(let project, let member): return project == projectID && shown.memberID == member
+        case .chat(let project, let member, _, _): return project == projectID && shown.places.contains(.chat) && shown.chatTarget == member && !shown.covered
         case .unknown: return false
         }
     }
@@ -468,9 +481,10 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
             && NSApp.keyWindow?.attachedSheet == nil && !router.showSettings
         // 받는 이 없음 = 기본 칸의 직원(총괄, 0.3.0 비서 모드면 비서). 그 직원의 글 알림은 기본 칸을 보는 동안 띄우지 않는다.
         let chatTarget: String? = router.chatTarget ?? store.frontMember?.id
-        return MacNotificationPolicy.isVisible(target, frontmost: frontmost, projectID: store.selectedProjectID,
-                                                destination: router.destination, decisionID: router.decisionID,
-                                                memberID: router.memberID ?? router.terminalMemberID, chatTarget: chatTarget)
+        let member = router.shownMemberID ?? router.terminalMemberID
+        let shown = MacNotificationPolicy.ShownPlaces(places: Set(Destination.allCases.filter { router.shows($0) }), decisionID: router.shownDecisionID,
+                                                      memberID: member, chatTarget: chatTarget, covered: !router.panels && member != nil)
+        return MacNotificationPolicy.isVisible(target, frontmost: frontmost, projectID: store.selectedProjectID, shown: shown)
     }
 
     func notify(_ event: MacNotificationEvent, serverID: String, project: String? = nil, owner: String? = nil, visible: Bool) async {
@@ -485,7 +499,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     private func receiveTap(_ envelope: MacNotificationEnvelope) {
         NSApp.activate(ignoringOtherApps: true)
-        if let router { router.showInMainWindow(router.destination) }
+        router?.showMainWindow()
         if let link = MacNotificationPolicy.link(serverID: envelope.serverID, target: envelope.target) {
             // The existing app mailbox retains cold-start taps until connection validation finishes.
             NotificationInbox.shared.receive(link, tapped: true)

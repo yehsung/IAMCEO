@@ -500,6 +500,7 @@ private struct FolderSourceTileStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { TileBody(configuration: configuration) }
     private struct TileBody: View {
         let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.isEnabled) private var isEnabled
         @State private var hovering = false
         var body: some View {
@@ -507,7 +508,7 @@ private struct FolderSourceTileStyle: ButtonStyle {
             configuration.label
                 .background(CE.wash.opacity(configuration.isPressed ? 0.09 : hovering && isEnabled ? 0.065 : 0.04), in: shape)
                 .overlay { shape.strokeBorder(CE.setupRim(hovering && isEnabled ? CE.violet.opacity(0.55) : CE.wash.opacity(0.1)), lineWidth: hovering && isEnabled ? 1.25 : 1) }
-                .scaleEffect(configuration.isPressed ? 0.985 : 1)
+                .scaleEffect(configuration.isPressed && !(isMac && reduceMotion) ? 0.985 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)
                 .opacity(isEnabled ? 1 : 0.5)
                 .onHover { hovering = $0 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 0.4.0 예약(G2 3-3): 비서에게 말해 둔 '언제 무엇을 할지'. iPhone 은 아잉이 화면의 '예약' 칸, Mac 은 설정의 '예약' 절이 같은 줄과 같은 고치기를 쓴다.
+// 0.4.0 예약(G2 3-3): 비서에게 말해 둔 '언제 무엇을 할지'. iPhone 은 아잉이 화면의 '예약' 칸, Mac 은 '지금' 칸의 '예약'과 설정의 '예약' 절이 같은 줄과 같은 고치기를 쓴다.
 // 새 예약은 대화에서만 생긴다. 여기서는 켜고 끄고, 시각을 고치고, 지운다.
 
 // MARK: - 글
@@ -466,7 +466,7 @@ struct ScheduledMark: View {
         }
         .font(CEFont.caption).foregroundStyle(CE.ink3)
         .padding(.trailing, 4)
-        if store.serverSchedules, store.secretaryFront != nil, !store.isArchive, !isMac {
+        if store.serverSchedules, store.secretaryFront != nil, !store.isArchive, !isMac || router.canOpenSchedules {
             Button { router.openSchedules(focus: scheduled.scheduleId) } label: { mark.padding(.vertical, 6).contentShape(Rectangle()) }
                 .buttonStyle(.plain).padding(.vertical, -4)
                 .accessibilityHint("이 예약을 봅니다")
@@ -625,6 +625,144 @@ private struct ScheduleEditSheet: View {
         .environment(\.systemSheet, true)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+}
+#endif
+
+// MARK: - Mac '지금' 칸의 목록
+
+#if os(macOS)
+/// 이 프로젝트의 예약. 하는 일은 iPhone 의 예약 화면과 같고, 밀어서 지우기 대신 줄 끝 메뉴와 우클릭이 있다.
+struct SchedulePanelList: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var editing: ScheduleEditing?
+    @State private var removing: Schedule?
+    @State private var flashID: String?
+    @State private var firstTalk = FirstTalkModel()
+
+    private var panel: SchedulePanel { store.schedules }
+    private var current: Bool { panel.showsList(for: store.api, projectID: store.selectedProjectID) }
+    private var online: Bool { store.connectionStatus == .connected }
+
+    var body: some View {
+        let live = current ? panel.live : [], paused = current ? panel.paused : []
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if store.usesFirstTalk { FirstTalkCard(model: firstTalk).padding(.top, 12).padding(.bottom, 8) }
+                    notices
+                    ForEach(live) { row($0) }
+                    if !paused.isEmpty { SidePanelSection(ScheduleText.pausedSection, count: paused.count) { ForEach(paused) { row($0) } } }
+                    footer(empty: live.isEmpty && paused.isEmpty)
+                }
+                .padding(.horizontal, 18).padding(.bottom, 24)
+            }
+            .refreshable { await store.syncSchedules(fresh: true) }
+            .onChange(of: router.nowRoute, initial: true) { _, _ in focus(proxy) }
+            .onChange(of: panel.list) { _, _ in focus(proxy) }
+        }
+        .modifier(FirstTalkLoading(model: firstTalk))
+        .modifier(ScheduleRemoval(target: $removing) { remove($0) })
+        .task { await store.syncSchedules(fresh: true) }
+        .task(id: "\(store.scheduleReloadKey ?? "-")|\(online)") { await store.syncSchedules() }
+    }
+
+    @ViewBuilder private var notices: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !online {
+                InlineNotice(tone: .neutral, icon: "wifi.slash", title: String(localized: "서버에 연결되면 고칠 수 있어요"))
+            } else if let error = panel.error {
+                InlineNotice(tone: .attention, title: ScheduleText.loadFailed, detail: error == ScheduleText.loadFailed ? nil : error,
+                             actionTitle: String(localized: "다시 시도"), action: { Task { await store.syncSchedules(fresh: true) } }, wrapsAction: true)
+            }
+            if let note = panel.note { InlineNotice(tone: .attention, title: note) }
+        }
+        .padding(.top, 8)
+    }
+
+    private func row(_ schedule: Schedule) -> some View {
+        HStack(spacing: 8) {
+            ScheduleRow(schedule: schedule, isOn: panel.isOn(schedule), issue: panel.issues[schedule.id], enabled: online,
+                        padding: EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 0),
+                        open: { editing = ScheduleEditing(schedule: schedule) },
+                        setOn: { on in
+                            Task { if await panel.setOn(on, id: schedule.id, api: store.api) == .past { editing = ScheduleEditing(schedule: panel.row(schedule.id) ?? schedule, resumes: true) } }
+                        })
+            Menu { commands(schedule) } label: {
+                Image(systemName: "ellipsis").font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2)
+                    .frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .disabled(!online)
+            .help("관리")
+            .accessibilityLabel("예약 관리")
+        }
+        .frame(minHeight: 54)
+        .background { if flashID == schedule.id { RoundedRectangle(cornerRadius: CERadius.row, style: .continuous).fill(CE.selectionFill) } }
+        .padding(.horizontal, -8)
+        .overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) }
+        .contextMenu { commands(schedule).disabled(!online) }
+        .popover(isPresented: Binding(get: { editing?.id == schedule.id }, set: { if !$0 { editing = nil } }), arrowEdge: .leading) {
+            if let editing {
+                ScheduleEditor(editing, panel: panel, rewrite: { rewrite($0) }, close: { self.editing = nil })
+                    .padding(16).frame(width: 320)
+                    .foregroundStyle(CE.ink).background { CESheetBackground() }
+            }
+        }
+        .id(schedule.id)
+    }
+
+    @ViewBuilder private func commands(_ schedule: Schedule) -> some View {
+        Button("고치기") { editing = ScheduleEditing(schedule: schedule) }
+        Button("지우기", role: .destructive) { removing = schedule }
+    }
+
+    @ViewBuilder private func footer(empty: Bool) -> some View {
+        if !empty {
+            Text(ScheduleText.more).font(CEFont.caption).foregroundStyle(CE.ink3).frame(maxWidth: .infinity).padding(.top, 14)
+        } else if current {
+            VStack(spacing: 8) {
+                EmptyTile(icon: "calendar.badge.clock", title: AingStageText.noSchedules, detail: AingStageText.scheduleHint, framed: false)
+                ForEach(ScheduleText.examples(hq: store.isHqFront), id: \.self) { text in
+                    Button { store.writeInChat(text, router: router) } label: {
+                        Text(text).font(CEFont.body).foregroundStyle(CE.ink).multilineTextAlignment(.leading)
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(RowButtonStyle(radius: CERadius.control))
+                    .background(CE.controlFill, in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+                    .accessibilityHint("대화 입력칸에 넣습니다")
+                }
+            }
+            .padding(.top, 12)
+        } else if panel.error == nil, online {
+            ForEach(0..<2, id: \.self) { _ in NowRowPlaceholder(height: 66) }
+        }
+    }
+
+    private func remove(_ schedule: Schedule) {
+        guard online else { return }
+        withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { _ = panel.remove(schedule.id, api: store.api) }
+    }
+    private func rewrite(_ schedule: Schedule) {
+        editing = nil
+        store.writeInChat(ScheduleText.rewrite(schedule.quote), router: router)
+    }
+
+    /// 찾아온 예약으로 한 번만 옮긴다. 목록이 늦게 오면 그때 옮긴다.
+    private func focus(_ proxy: ScrollViewProxy) {
+        guard current, case .schedules(let target) = router.nowRoute, let id = target else { return }
+        router.nowRoute = .schedules(focus: nil)
+        guard (panel.live + panel.paused).contains(where: { $0.id == id }) else { return }
+        flashID = id
+        Task {
+            try? await Task.sleep(for: .milliseconds(60))
+            withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { proxy.scrollTo(id, anchor: .center) }
+            try? await Task.sleep(for: .seconds(1.6))
+            if flashID == id { withAnimation(CEMotion.fade) { flashID = nil } }
+        }
     }
 }
 #endif

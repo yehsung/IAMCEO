@@ -228,7 +228,8 @@ private extension Attachment {
 
     init(_ attachment: Attachment) { self.attachment = attachment }
 
-    func load(_ store: AppStore, maxPixel: Int = 1400) async {
+    /// `ready`: 칸이 자리 잡은 뒤에 보인다(읽는 칸에서 연 큰 원본).
+    func load(_ store: AppStore, maxPixel: Int = 1400, ready: ContinuousClock.Instant? = nil) async {
         guard !loading else { return }
         guard let api = store.api else {
             error = String(localized: "서버 연결 후 원본을 불러올 수 있습니다.")
@@ -248,7 +249,7 @@ private extension Attachment {
                 guard store.stillCurrent(api, project: project), !Task.isCancelled else { return }
                 image = Image(decorative: decoded, scale: 1); pixelSize = CGSize(width: decoded.width, height: decoded.height)
             }
-            resource = result; url = result.url; error = nil
+            await ReaderEntrance.put(ready) { resource = result; url = result.url; error = nil }
         } catch {
             if store.stillCurrent(api, project: project), !Task.isCancelled { self.error = friendlyLoadError(error, what: "파일", verb: "받지") }
         }
@@ -341,11 +342,10 @@ private struct AttachmentThumb: View {
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(hovering ? 0.28 : 0.1))) }
                 .contentShape(shape)
-                .animation(.linear(duration: 0.12), value: hovering)
         }
         .buttonStyle(.plain)
         .disabled(source.loading)
-        .onHover { hovering = $0 }
+        .ceHover($hovering)
         .help(attachment.displayName)
         .accessibilityLabel(source.url == nil ? "\(attachment.displayName) 불러오기" : "\(attachment.displayName) 크게 보기")
         .quickLookPreview($preview)
@@ -408,10 +408,9 @@ struct AttachmentChip: View {
             .background(CE.wash.opacity(hovering ? 0.13 : 0.07), in: shape)
             .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(0.1))) }
             .contentShape(shape)
-            .animation(.linear(duration: 0.12), value: hovering)
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .ceHover($hovering)
         .help(source.error ?? String(localized: "\(attachment.displayName) 미리 보기"))
         .accessibilityLabel("\(attachment.displayName) \(fileSizeText(attachment.size)) 열기")
         .quickLookPreview($preview)
@@ -487,11 +486,10 @@ struct SingleImage: View {
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(CE.setupRim(CE.wash.opacity(hovering ? 0.28 : 0.1))) }
                 .contentShape(shape)
-                .animation(.linear(duration: 0.12), value: hovering)
             }
             .buttonStyle(.plain)
             .disabled(source.loading)
-            .onHover { hovering = $0 }
+            .ceHover($hovering)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { value in
                 if abs(width - value) > 0.5 { width = value }
             }
@@ -616,6 +614,7 @@ struct FileCard: View {
 struct PDFBlock: View {
     @Environment(AppStore.self) private var store
     @Environment(\.readerViewport) private var viewport
+    @Environment(\.readerReady) private var ready
     let attachment: Attachment
     @State private var source: AttachmentFile
     @State private var preview: URL?
@@ -657,7 +656,7 @@ struct PDFBlock: View {
         }
         .quickLookPreview($preview)
         .modifier(AttachmentActions(attachment: attachment))
-        .task(id: attachment.id) { await source.load(store) }
+        .task(id: attachment.id) { await source.load(store, ready: ready) }
     }
 }
 
@@ -717,6 +716,7 @@ struct MediaPlayerView: UIViewControllerRepresentable {
 struct MediaBlock: View {
     @Environment(AppStore.self) private var store
     @Environment(\.readerViewport) private var viewport
+    @Environment(\.readerReady) private var ready
     let attachment: Attachment
     let video: Bool
     @State private var source: AttachmentFile
@@ -775,7 +775,7 @@ struct MediaBlock: View {
     }
 
     private func prepare() async {
-        await source.load(store)
+        await source.load(store, ready: ready)
         guard let url = source.url else { return }
         let asset = AVURLAsset(url: url)
         if let playable = try? await asset.load(.isPlayable), !playable { unplayable = true; return }
@@ -937,7 +937,7 @@ struct SaveButton: View {
 
 #if os(macOS)
 /// Mac 받기: the save panel, like a browser download.
-@MainActor private func saveWithPanel(_ data: Data, name: String) async throws {
+@MainActor func saveWithPanel(_ data: Data, name: String) async throws {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = name.isEmpty ? "attachment" : URL(fileURLWithPath: name).lastPathComponent
     panel.canCreateDirectories = true
@@ -983,6 +983,9 @@ struct ViewerNote: View {
     var loading = false
     /// A failure the viewer can try again from the same place (A-78).
     var retry: (() -> Void)? = nil
+    @Environment(\.readerReady) private var ready
+    /// 칸에서 금방 읽히는 본문에는 '읽는 중'을 비치지 않는다.
+    @State private var late = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -998,7 +1001,13 @@ struct ViewerNote: View {
             }
         }
         .padding(.vertical, 14).padding(.horizontal, 2)
+        .opacity(loading && ready != nil && !late ? 0 : 1)
         .accessibilityElement(children: .combine)
+        .task(id: loading) {
+            guard loading, ready != nil else { return }
+            do { try await Task.sleep(for: ReaderEntrance.length) } catch { return }
+            withAnimation(CEMotion.fade) { late = true }
+        }
     }
 }
 

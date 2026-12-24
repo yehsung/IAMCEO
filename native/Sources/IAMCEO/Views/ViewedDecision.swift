@@ -17,6 +17,13 @@ enum ViewedDecision {
         }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
+    /// 0.4.1: 결재함에서 펼쳐 둔 결재에 글로 답할 수 있으면 그 결재. 열어서 확인할 결재는 결재함에서 답해야 하므로 뺀다.
+    static func open(expanded id: String?, decisions: [Decision]) -> Decision? {
+        guard let id, let decision = decisions.first(where: { $0.id.utf8.elementsEqual(id.utf8) }) else { return nil }
+        guard decision.status == "open", decision.kind == nil, !decision.hasItems, !decision.needsOpening else { return nil }
+        return decision
+    }
+
     /// 이 자료와 이어진 버전의 id. 받아 두지 않은 버전도 그 id 까지는 안다.
     private static func chain(of file: FileDoc, lookup: (String) -> FileDoc?) -> Set<String> {
         var ids: Set<String> = [file.id]
@@ -33,8 +40,9 @@ enum ViewedDecision {
 @MainActor @Observable final class DecisionReplies {
     /// 켠 결재와 그때의 판. 그 사이 카드가 바뀌거나 닫히면 답으로 보내지 않는다(대표가 읽지 않은 내용에 답하지 않게).
     struct Pick: Equatable {
-        let id: String, version: String, fileID: String
-        init(_ decision: Decision, fileID: String) { id = decision.id; version = decision.updatedAt; self.fileID = fileID }
+        /// fileID 가 nil 이면 결재함에서 펼쳐 둔 결재다.
+        let id: String, version: String, fileID: String?
+        init(_ decision: Decision, fileID: String?) { id = decision.id; version = decision.updatedAt; self.fileID = fileID }
         func matches(_ decision: Decision) -> Bool { decision.id == id && decision.updatedAt == version }
     }
     var picks: [String: Pick] = [:]

@@ -93,11 +93,14 @@ struct NotificationRoute {
 final class Router {
     var destination: Destination {
         didSet {
+            // 세 칸을 들고 날 때의 대입은 아래 일을 하나도 하지 않는다(열던 알림이 취소되거나 옛 탭 기억이 덮인다).
+            if destination != oldValue { memberArrival = nil }
+            guard !crossingDesk else { return }
             visitedDestinations.insert(destination)
             if destination != oldValue { cancelPendingNavigation() }
             if oldValue == .chat, destination != .chat { dropThreadAfterSlide() }
             if destination != .home { hostDetailRequested = false }
-            if !restoringDestination { destinationChanged?(destination) }
+            if !restoringDestination { heldDestination = nil; destinationChanged?(destination) }
         }
     }
     private(set) var visitedDestinations: Set<Destination>
@@ -109,6 +112,35 @@ final class Router {
     var usesPhoneNavigation = !isMac
     @ObservationIgnored var destinationChanged: ((Destination) -> Void)?
     @ObservationIgnored private var restoringDestination = false
+
+    // 세 칸 화면(Mac 비서 틀). destination 은 늘 .chat 이고 오른쪽 칸은 아래 값이다.
+    private(set) var panel: SidePanel = .now
+    private(set) var panelOpen = true
+    /// 밀림 없이 놓은 횟수(켤 때, 프로젝트를 바꿀 때). 화면은 이 수가 바뀌면 칸을 제자리에 바로 그린다.
+    private(set) var panelJumps = 0
+    /// 그 칸에 연 한 겹(상세)이 어느 칸에서 왔는가. 뒤로가 그리로 간다. 없으면 그 칸의 목록.
+    private(set) var panelOrigins: [SidePanel: SidePanel] = [:]
+    var nowRoute: NowRoute?
+    /// 덮은 칸을 닫아 달라는 표시(대화로 가기). 늘기만 한다.
+    private(set) var deskChatRequest = 0
+    @ObservationIgnored var panelChanged: ((SidePanel, Bool) -> Void)?
+    /// 칸을 그리는 뷰가 붙어 있다. 없으면 나가는 움직임을 기다리지 않는다.
+    @ObservationIgnored var panelsAttached = false
+    /// 뒤로 나가는 중인 칸. 다 나간 뒤에 그 상세를 비운다.
+    @ObservationIgnored private var leavingPanel: SidePanel?
+    @ObservationIgnored private var onDesk = false
+    @ObservationIgnored private var crossingDesk = false
+    /// 세 칸에 들어오기 전 옛 화면에서 보던 탭.
+    @ObservationIgnored private var heldDestination: Destination?
+    /// 알림이 옛 화면으로 옮기며 팀원 상세까지 연 탭. 그 옮김은 사람이 탭을 고른 것이 아니라 상세를 닫지 않는다.
+    @ObservationIgnored private var memberArrival: Destination?
+    /// 보관함 시트(메뉴 막대·왼쪽 목록·iPhone 메뉴가 함께 쓴다).
+    var showArchive = false
+    #if DEBUG
+    /// 견본 인자가 고른 것. 첫 프로젝트가 열리며 비워진 뒤 한 번 다시 놓는다.
+    @ObservationIgnored var sampleOpening: (() -> Void)?
+    #endif
+
     /// A settings-window link requests activation even when its destination was already selected.
     private(set) var mainWindowRequest = 0
     private(set) var isOpeningNotification = false
@@ -130,6 +162,13 @@ final class Router {
     @ObservationIgnored private var threadDrop: Task<Void, Never>?
     /// 0.3.0 비서 모드: 팀 소식 칸의 접힌 입력칸('PM에게 직접 말하기', 비상구)을 폈다. 받는 이가 바뀌면(다른 칸으로 가면) 다시 접는다.
     var teamComposerOpen = false
+    /// 팀장 대화방을 없앤 화면(AppStore.roomsHidden)에서 Mac 입력칸이 비서 대신 직접 보낼 사람(팀장·PM). nil 이면 비서.
+    /// 대화 탭이 보여 주는 칸(chatTarget)과 따로다: 누구에게 쓰든 대화에는 늘 비서 대화가 보인다. 보내면 비서로 돌아온다.
+    var directTarget: String?
+    /// 이 창의 저장소(AppStore.registerRouter). 없앤 칸으로 가던 길을 새 자리로 잇는 데만 쓴다.
+    @ObservationIgnored weak var store: AppStore? { didSet { if store !== oldValue { storeLinks &+= 1 } } }
+    /// 저장소가 이어지면 panels 를 읽은 화면이 다시 그려진다.
+    private var storeLinks = 0
     var chatMessageID: String?
     var navigationNotice: String?
     var projectManagement: ProjectManagementSelection?
@@ -140,17 +179,12 @@ final class Router {
     var ownerMemory = false
     /// 0.4.0: 비서 답의 '원래 기록' 한 장. 뒤 화면은 그대로 둔다.
     var recordSource: RecordSourceSelection?
-    /// 0.3.1(A8): Mac 대화 오른쪽의 요청판 칸이 펼쳐져 있다. 처음에는 접혀 있다(대화 폭이 웹 기준 밑으로 줄지 않게, critic A13).
-    /// 칸이 들어갈 폭이 아니면 펼쳐 있어도 그리지 않는다(넓히면 다시 보인다). iPhone 은 쓰지 않는다.
-    var requestBoardOpen = false
-    /// 0.3.1(A8): 요청판 시트(iPhone, 좁은 Mac 창). 머리 상태 줄·요청 카드·프로젝트 메뉴가 연다.
+    /// 0.3.1(A8): 요청판 시트(iPhone, 옛 화면의 Mac). 머리 상태 줄·요청 카드·프로젝트 메뉴가 연다.
     var requestBoardSheet = false
     /// 0.3.1(A3·A8): 요청판에서 펼칠 요청 id(대화 안 요청 카드를 누르면). 요청판이 그 줄을 펼친 뒤 지운다.
     var requestBoardFocusID: String?
     /// 0.3.5: 요청 항목 시트(iPhone). 요청 카드의 '4가지 중 3 끝'과 결재 카드의 '보기'가 연다.
     var requestItems: RequestItemsSelection?
-    /// 0.3.1(A8): Mac 에서 지금 대화 옆에 요청판 칸이 들어갈 폭인가(AppShell 이 폭이 바뀔 때 적는다).
-    @ObservationIgnored var requestColumnFits = false
     /// 0.3.1(A4): 결재 답 시트(대화 안 결재 카드의 메모로 답하기·다르게 답하기, 결재함의 다르게 답하기).
     var decisionSheet: DecisionSheetSelection?
     /// 0.3.4: 기다리는 결재를 모아 답하는 시트(iPhone 비서 대화 오른쪽 위 '결재 N').
@@ -174,6 +208,16 @@ final class Router {
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
     @ObservationIgnored private var pendingRoute: NotificationRoute?
+    /// 화면이 스스로 띄운 시트가 닫히기를 기다리는 원래 기록 한 장(presentRecord). 다른 곳으로 옮기거나 프로젝트가 바뀌면 없던 일이다.
+    @ObservationIgnored private var recordWait: Task<Void, Never>?
+    /// 지금 앱 위에 시트나 알림창이 떠 있는가. iPhone 에서만 묻는다(시험은 바꿔 넣는다).
+    @ObservationIgnored var coveredBySheet: @MainActor () -> Bool = {
+        #if os(iOS)
+        !PresentedSheets.isEmpty
+        #else
+        false
+        #endif
+    }
     /// Member whose terminal sheet is open.
     var terminalMemberID: String?
     var showSettings = false
@@ -196,11 +240,147 @@ final class Router {
         self.usesPhoneNavigation = usesPhoneNavigation
     }
     func restoreDestination(_ destination: Destination) {
+        if panels { enterDesk(); heldDestination = destination; return }
         restoringDestination = true; self.destination = destination; restoringDestination = false
     }
     func showInMainWindow(_ destination: Destination) {
         go(destination); showSettings = false; mainWindowRequest &+= 1
     }
+    /// 목적지 없이 창만 앞으로. 세 칸에서 덮은 칸을 닫지 않는다.
+    func showMainWindow() {
+        guard panels else { showInMainWindow(destination); return }
+        cancelPendingNavigation(); showSettings = false; mainWindowRequest &+= 1
+    }
+
+    // MARK: 세 칸(0.4.1)
+
+    /// 지금 세 칸 화면인가.
+    var panels: Bool {
+        _ = storeLinks
+        return !usesPhoneNavigation && store?.panelDesk == true
+    }
+
+    /// 화면을 옮기는 길은 모두 이것을 지난다. 세 칸이 아니면 탭을, 세 칸이면 칸을 바꾼다.
+    func land(_ place: Destination) {
+        guard panels else { destination = place; return }
+        enterDesk()
+        guard let next = SidePanel(place) else { deskChatRequest &+= 1; return }
+        reveal(next)
+    }
+
+    /// 사람이 칸을 골랐다. 열고 고른다.
+    func showPanel(_ next: SidePanel) {
+        cancelOpening()
+        markPress()
+        if leavingPanel == next { finishLeavingDetail() }
+        reveal(next)
+    }
+    /// 구분 단추. 이미 그 칸이면 한 겹을 닫아 목록으로.
+    func tapPanel(_ next: SidePanel) {
+        let again = panelOpen && panel == next
+        panelOrigins[next] = nil
+        showPanel(next)
+        if again { clearDetail(next) }
+    }
+    func closePanel() { cancelOpening(); markPress(); setPanel(panel, open: false) }
+    func togglePanel() { panelOpen ? closePanel() : showPanel(panel) }
+    /// 누른 때를 재는 장치에 알린다(견본에서만).
+    private func markPress() {
+        #if DEBUG && os(macOS)
+        MotionMeter.shared.pressed()
+        #endif
+    }
+    /// 대화로 가며 덮은 칸을 접는다. 열던 알림은 그대로 둔다.
+    func foldPanelForChat() { setPanel(panel, open: false) }
+
+    /// 한 겹에서 뒤로. 다른 칸에서 왔으면 그 칸으로 돌아가고, 떠나는 칸의 상세는 다 나간 뒤에 비운다.
+    func leavePanelDetail() {
+        cancelOpening()
+        let from = panel
+        guard let origin = panelOrigins.removeValue(forKey: from), origin != from else { clearDetail(from); return }
+        finishLeavingDetail()
+        leavingPanel = from
+        reveal(origin)
+        if !panelsAttached { finishLeavingDetail() }
+    }
+    /// 나가는 움직임이 끝났다(SidePanelFrame 이 부른다).
+    func finishLeavingDetail() {
+        guard let left = leavingPanel else { return }
+        leavingPanel = nil
+        clearDetail(left)
+    }
+
+    /// 저장하지 않고 놓는다. `anew`: 다른 프로젝트라 같은 칸이어도 안의 것까지 새로 놓는다.
+    func restorePanel(_ panel: SidePanel, open: Bool, anew: Bool = false) {
+        enterDesk()
+        if anew || self.panel != panel || panelOpen != open { panelJumps &+= 1 }
+        self.panel = panel; panelOpen = open
+    }
+
+    /// panelDesk 가 바뀌었다(AppShell 이 부른다). 두 번 불려도 같다.
+    func settleDesk() {
+        if panels { enterDesk(); return }
+        guard onDesk else { return }
+        onDesk = false
+        if let held = heldDestination { cross(to: held) }
+        visitedDestinations.insert(destination)
+        heldDestination = nil
+    }
+    /// 세 칸으로 들어가기. 옮기는 길이 먼저 부르므로 프로젝트가 바뀐 알림이 어느 차례로 와도 옛 탭을 잃지 않는다.
+    private func enterDesk() {
+        guard !onDesk, panels else { return }
+        onDesk = true
+        heldDestination = destination
+        cross(to: .chat)
+    }
+    private func cross(to place: Destination) { crossingDesk = true; destination = place; crossingDesk = false }
+
+    private func reveal(_ next: SidePanel) {
+        if next != .status { hostDetailRequested = false }
+        setPanel(next, open: true)
+    }
+    private func setPanel(_ next: SidePanel, open: Bool) {
+        guard panel != next || panelOpen != open else { return }
+        if panel != next { panel = next }
+        if panelOpen != open { panelOpen = open }
+        panelChanged?(next, open)
+    }
+    /// 사람이 칸을 고르면 열던 알림은 없던 일이다. 여는 중이 아니면 부르지 않는다(글로 가던 길까지 버려진다).
+    private func cancelOpening() { if isOpeningNotification || pendingRoute != nil { cancelPendingNavigation() } }
+    private func clearDetail(_ panel: SidePanel) {
+        switch panel {
+        case .now: if nowRoute != nil { nowRoute = nil }
+        case .inbox: break
+        case .files: if fileID != nil { fileID = nil }
+        case .status: if memberID != nil { memberID = nil }
+        }
+    }
+    /// 그 칸에 새 상세를 놓기 직전. 나가던 칸이면 나중에 비우지 않게 한다.
+    private func arrive(_ panel: SidePanel, from: SidePanel?) {
+        if leavingPanel == panel { leavingPanel = nil }
+        panelOrigins[panel] = from == panel ? nil : from
+    }
+
+    /// 옛 화면의 탭이 바뀌었다(AppShell 이 부른다). 사람이 옮긴 것이면 팀원 상세를 닫는다.
+    func tabMoved() { if memberArrival != destination { memberID = nil } }
+
+    // 무엇이 보이는가: 묻는 곳은 이 여섯뿐이다.
+    func shows(_ place: Destination) -> Bool {
+        guard panels else { return destination == place }
+        return place == .chat || panelOpen && panel.destination == place
+    }
+    var shownMemberID: String? { !panels || shows(.team) ? memberID : nil }
+    var shownFileID: String? { !panels || shows(.files) ? fileID : nil }
+    var shownDecisionID: String? {
+        guard shows(.inbox) else { return nil }
+        return panels ? inboxReview.expandedID : decisionID
+    }
+    /// 결재함 칸이 보이면 대화 속 결재 카드를 한 줄로 줄인다.
+    var foldsInlineDecisions: Bool { panels && shows(.inbox) }
+    /// 결재함 '방문'이 보는 자리(InboxReviewState.visitEnds).
+    var reviewPlace: Destination { panels ? panelOpen ? panel.destination : .chat : destination }
+    var canOpenSchedules: Bool { aingStageAttached || panels }
+
     func path(for tab: Destination) -> Binding<[PhoneRoute]> {
         Binding(get: { self.phonePaths[tab] ?? [] }, set: { self.phonePaths[tab] = $0 })
     }
@@ -234,14 +414,20 @@ final class Router {
         cancelPendingNavigation()
         closeAingStage(then: step)
     }
-    func go(_ destination: Destination) { move { self.destination = destination } }
+    func go(_ destination: Destination) { move { self.land(destination) } }
     func openDecision(_ id: String) {
-        move { self.pendingDecisions = false; self.phonePaths[.inbox] = []; self.decisionID = id; self.destination = .inbox }
+        move { self.pendingDecisions = false; self.phonePaths[.inbox] = []; self.decisionID = id; self.land(.inbox) }
     }
     /// Mac: the shell's member sheet opens over the current screen. iPhone: 팀 pushes the detail.
     /// 지금 탭의 목록에서 하나를 연다. iPhone 은 모두 같은 길(phonePaths)로 쌓아, 어디서 열었든 그 화면의 입력칸이 무엇을 보고 있는지 안다.
-    func showMember(_ id: String) { if usesPhoneNavigation { push(.member(id)) } else { memberID = id } }
-    func showFile(_ id: String) { if usesPhoneNavigation { push(.file(id)) } else { fileID = id } }
+    func showMember(_ id: String) {
+        if usesPhoneNavigation { push(.member(id)); return }
+        if panels { arrive(.status, from: nil); memberID = id; land(.team) } else { memberID = id }
+    }
+    func showFile(_ id: String) {
+        if usesPhoneNavigation { push(.file(id)); return }
+        if panels { arrive(.files, from: nil); fileID = id; land(.files) } else { fileID = id }
+    }
     /// 명부에서 뺀 팀원의 상세를 닫는다. 목록에서 연 것(memberID)과 탭마다 쌓인 길(phonePaths) 어느 쪽으로 열었든 닫힌다.
     func closeMember(_ id: String) {
         if memberID == id { memberID = nil }
@@ -251,24 +437,32 @@ final class Router {
         guard phonePaths[destination]?.last != route else { return }
         phonePaths[destination, default: []].append(route)
     }
-    func openMember(_ id: String) {
+    /// `from`: 누른 칸. 뒤로가 그 칸으로 간다. 세 칸이 아니면 쓰지 않는다.
+    func openMember(_ id: String, from: SidePanel? = nil) {
         move {
             if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.member(id)) }
+            else if self.panels { self.arrive(.status, from: from); self.memberID = id; self.land(.team) }
             else { self.memberID = id; if !isMac { self.destination = .team } }
         }
     }
-    func openFile(_ id: String) {
+    func openFile(_ id: String, from: SidePanel? = nil) {
         move {
             if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.file(id)) }
+            else if self.panels { self.arrive(.files, from: from); self.fileID = id; self.land(.files) }
             else { self.fileID = id; self.destination = .files }
         }
     }
     /// `messageID`: 그 글로 간다.
     func openChat(_ target: String?, messageID: String? = nil) {
+        if let store, store.roomsHidden { openHiddenRoom(target, messageID: messageID, store: store); return }
+        openThread(target, messageID: messageID)
+    }
+    func showSecretaryChat(messageID: String?) { openThread(nil, messageID: messageID) }
+    private func openThread(_ target: String?, messageID: String?) {
         threadDrop?.cancel()
         let origin = target == nil ? nil : originOfThread
         move {
-            self.phonePaths[.chat] = []; self.chatTarget = target; self.chatMessageID = messageID; self.destination = .chat
+            self.phonePaths[.chat] = []; self.chatTarget = target; self.chatMessageID = messageID; self.land(.chat)
             self.chatOrigin = origin
         }
     }
@@ -321,13 +515,36 @@ final class Router {
         guard let sources = message.sources, !sources.isEmpty else { return }
         recordSource = RecordSourceSelection(messageID: message.id, projectID: projectID, sources: sources)
     }
-    /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 은 칸이 들어갈 폭이면 대화 오른쪽 칸을 펼치고, 아니면(좁은 창) 시트.
+    /// 원래 기록 한 장을 띄운다. 요청판과 '결재 모아 보기' 위에는 그대로 겹쳐 뜨고(그 시트가 스스로 띄운다), 다른 시트가 떠 있으면
+    /// 먼저 내린 뒤에 띄운다: iPhone 은 시트가 내려가는 중에 다른 시트를 띄우면 뜨지 않는다. 화면이 스스로 띄운 시트(보낼 글 목록, 계정·사용량)는
+    /// 여기서 내릴 수 없으므로 대표가 닫을 때까지 기다렸다가 띄운다. 연결 확인 창이 기다리고 있으면 그 창이 먼저다.
+    func presentRecord(_ selection: RecordSourceSelection) {
+        recordWait?.cancel(); recordWait = nil
+        if !requestBoardSheet, !pendingDecisions, coveredBySheet() {
+            projectRules = nil; projectManagement = nil; secretaryCharacter = nil; ownerMemory = false; requestItems = nil; decisionSheet = nil
+            terminalMemberID = nil; showSettings = false; secretaryMenu = false; recordSource = nil
+            recordWait = Task { [weak self] in
+                while let self, self.coveredBySheet() || self.store?.pairingRequest != nil {
+                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.recordWait = nil
+                self.recordSource = selection
+            }
+            return
+        }
+        recordSource = selection
+    }
+    /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 의 세 칸에서는 '지금' 칸이 같은 목록이고, 옛 화면은 시트.
     /// 0.4.0: iPhone 비서 틀에서는 아잉이 화면의 '지금 일'이 같은 목록이다.
     func openRequestBoard(focus requestID: String? = nil) {
         if aingStageAttached { openAingStage(.now, requestID: requestID); return }
         requestBoardFocusID = requestID
-        if !usesPhoneNavigation && requestColumnFits && destination == .chat { requestBoardOpen = true }
-        else { requestBoardSheet = true }
+        guard panels else { requestBoardSheet = true; return }
+        cancelOpening()
+        arrive(.now, from: nil)
+        nowRoute = requestID.flatMap { store?.requestBoard.request($0) }.map { $0.stage == .done || $0.stage == .dropped } == true ? .finished : nil
+        land(.home)
     }
     /// 0.3.5: 요청 하나의 항목 목록 열기. iPhone 은 시트, Mac 은 요청판에서 그 요청 줄을 펼친 자리.
     func openRequestItems(projectID: String, requestID: String) {
@@ -336,16 +553,18 @@ final class Router {
     }
     /// 0.3.5: 항목 목록에서 글·자료·결재로 갈 때 그 목록이 든 시트를 닫는다(시트가 가리면 옮겨 간 화면이 보이지 않는다).
     func leaveRequestItems() { requestItems = nil; requestBoardSheet = false; pendingDecisions = false }
-    /// 0.3.1: Mac 대화 머리의 '요청판' 단추. 칸이 들어갈 폭이면 칸을 여닫고, 아니면 시트.
-    func toggleRequestBoard() {
-        if !usesPhoneNavigation && requestColumnFits { requestBoardOpen.toggle(); if !requestBoardOpen { requestBoardFocusID = nil } }
-        else { requestBoardSheet = true }
-    }
 
     // MARK: 아잉이 화면(0.4.0)
 
-    /// 예약 열기(그 예약의 줄을 보일 수 있다). iPhone 비서 틀에만 있는 화면이다. Mac 의 예약은 설정에 있다.
+    /// 예약 열기(그 예약의 줄을 보일 수 있다). iPhone 비서 틀은 아잉이 화면, Mac 의 세 칸은 '지금' 칸 안. 옛 화면의 예약은 설정에 있다.
     func openSchedules(focus scheduleID: String? = nil) {
+        if panels {
+            cancelOpening()
+            arrive(.now, from: nil)
+            nowRoute = .schedules(focus: scheduleID)
+            land(.home)
+            return
+        }
         guard aingStageAttached else { return }
         openAingStage(.schedules, scheduleID: scheduleID)
     }
@@ -412,19 +631,39 @@ final class Router {
     }
 
     /// 앱이 앞에서 물러났다(알림 센터·전화·앱 바꾸기). 열던 알림은 버리지만, 아잉이 화면이 닫히는 사이에 물러났으면 누른 이동은 바로 끝낸다:
-    /// 버리면 화면만 닫히고 누른 곳으로 가지 않는다.
+    /// 버리면 화면만 닫히고 누른 곳으로 가지 않는다. 시트가 닫히기를 기다리는 기록 한 장도 그대로 둔다(알림은 이미 열었다).
     func leaveForeground() {
         if afterAingStage?.revision == navigationRevision { finishAingStage() }
+        let waiting = recordWait
+        recordWait = nil
         cancelPendingNavigation()
+        recordWait = waiting
     }
 
     func cancelPendingNavigation() {
         navigationRevision &+= 1; pendingRoute = nil
+        recordWait?.cancel(); recordWait = nil
         notificationOpeningID = nil; isOpeningNotification = false
     }
     @discardableResult func beginOpeningNotification(_ target: PushTarget, decisionInChat: Bool = false, memberInChat: Bool = false) -> UUID {
         cancelPendingNavigation()
         closeAingStage(.now)
+        if panels { previewPanel(for: target) } else { previewTab(for: target, decisionInChat: decisionInChat, memberInChat: memberInChat) }
+        let id = UUID(); notificationOpeningID = id; isOpeningNotification = true
+        return id
+    }
+    /// 확인하는 동안 갈 칸을 먼저 비춘다. 다른 프로젝트의 알림이면 칸을 미리 바꾸지 않는다.
+    private func previewPanel(for target: PushTarget) {
+        let project: String?
+        switch target {
+        case .home: project = nil
+        case .projectHome(let id), .inbox(let id, _), .team(let id, _), .chat(let id, _, _, _): project = id
+        case .unknown: return
+        }
+        guard project == nil || project == store?.selectedProjectID else { return }
+        land(target.place)
+    }
+    private func previewTab(for target: PushTarget, decisionInChat: Bool, memberInChat: Bool) {
         switch target {
         case .home, .projectHome: destination = .home
         case .inbox: destination = decisionInChat ? .chat : .inbox
@@ -434,8 +673,6 @@ final class Router {
         }
         phonePaths[destination] = []
         if case .team = target { memberID = nil }
-        let id = UUID(); notificationOpeningID = id; isOpeningNotification = true
-        return id
     }
     func finishOpeningNotification(_ id: UUID) {
         guard notificationOpeningID == id else { return }
@@ -451,7 +688,20 @@ final class Router {
     private func apply(_ route: NotificationRoute) {
         pendingRoute = nil
         closeAingStage(.now)
-        decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
+        let desk = panels
+        if desk {
+            // 알림이 가는 칸의 것만 비운다. 다른 칸에서 읽던 자료와 상세는 그대로 둔다.
+            enterDesk()
+            finishLeavingDetail()
+            switch route.screen ?? route.target.place {
+            case .home: nowRoute = nil
+            case .inbox: decisionID = nil
+            case .team: memberID = nil
+            case .files: fileID = nil
+            case .chat: break
+            }
+        } else { decisionID = nil; memberID = nil; fileID = nil }
+        chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
         showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil
         requestBoardSheet = false; requestItems = nil; decisionSheet = nil; pendingDecisions = false; secretaryMenu = false
         if let screen = route.screen {
@@ -460,22 +710,26 @@ final class Router {
             return
         }
         switch route.target {
-        case .home, .projectHome: destination = .home
+        case .home, .projectHome: land(.home)
         case .inbox(_, let id):
-            if route.decisionInChat {
+            if route.decisionInChat, !desk {
                 openChat(nil, messageID: route.chatMessageID)
                 if route.chatMessageID == nil, let decision = route.decision { decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
             } else { openDecision(id) }
         case .team(_, let id):
-            if route.memberInChat {
+            if route.memberInChat, !desk {
                 destination = .chat; phonePaths[.chat] = [.member(id)]
                 break
             }
-            destination = .team
+            land(.team)
             if usesPhoneNavigation { phonePaths[.team] = [.member(id)] }
-            else { openMember(id) }
+            else { openMember(id); if !desk { memberArrival = destination } }
         case .chat:
-            openChat(route.chatTarget, messageID: route.chatMessageID)
+            if let store, store.roomsHidden, route.chatTarget != nil {
+                // 옛 알림의 팀 글: 비서 대화를 열고 그 위에 그 글 한 장. 지워진 글이면 비서 대화만(까닭은 안내 줄).
+                showSecretaryChat(messageID: nil)
+                if let id = route.chatMessageID { showRecord(messageID: id) }
+            } else { openChat(route.chatTarget, messageID: route.chatMessageID) }
         case .unknown: return
         }
         navigationNotice = route.notice
@@ -504,17 +758,39 @@ final class Router {
     /// Selections belong to one project; never carry them into another.
     /// 0.3.4 `chatFirst`: 비서 모드 프로젝트는 늘 비서 대화에서 시작한다(열려던 알림이 있으면 그 알림이 정한다).
     func resetForProjectChange(chatFirst: Bool = false) {
+        recordWait?.cancel(); recordWait = nil
         inboxReview = InboxReviewState()
         inlineFieldFocused = false
         closeAingStage(.now)
-        decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil
+        decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; directTarget = nil; terminalMemberID = nil
         phonePaths = [:]
         chatMessageID = nil; showNewMember = false; navigationNotice = nil
         requestBoardFocusID = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil; recordSource = nil
         pendingDecisions = false; secretaryMenu = false
+        nowRoute = nil; panelOrigins = [:]; leavingPanel = nil
+        // 칸은 그 프로젝트에서 마지막으로 둔 대로. 열던 알림이 있으면 아래 apply 가 그 칸으로 옮긴다.
+        if panels, let store, !store.isDemo, let id = store.selectedProjectID {
+            let last = store.rememberedPanel(for: id)
+            restorePanel(last.panel, open: last.open, anew: true)
+        } else if panels { restorePanel(panel, open: panelOpen, anew: true) }
         if chatFirst, pendingRoute == nil, !isOpeningNotification { restoreDestination(.chat) }
         projectResetRevision &+= 1
         if let route = pendingRoute { apply(route) }
+        #if DEBUG
+        if let sampleOpening, store?.selectedProjectID != nil { self.sampleOpening = nil; sampleOpening() }
+        #endif
+    }
+}
+
+extension PushTarget {
+    /// 그 알림이 여는 화면.
+    var place: Destination {
+        switch self {
+        case .home, .projectHome, .unknown: .home
+        case .inbox: .inbox
+        case .team: .team
+        case .chat: .chat
+        }
     }
 }
 
@@ -550,6 +826,32 @@ final class InboxReviewState {
     var expandedDone: Set<String> = []
     var scrollID: String?
     var scrollLocations: [String: InboxScrollLocation] = [:]
+    /// 결재함 칸에서 펼쳐 둔 결재 하나.
+    var expandedID: String?
+    /// 숫자·Return 키의 빗장. 대화에 쓰려던 글이면 멈춘다.
+    var keyGate = ApprovalKeyGate()
+    /// 목록 결재를 답하는 동안의 상태. 대화 카드와 결재함 카드가 같은 것을 본다(접었다 펴도 고치던 항목과 보내기 결과가 남는다).
+    @ObservationIgnored private var itemSessions: [String: DecisionItemsSession] = [:]
+    /// 승인 창 줄을 접었다 펴도 고른 답과 보낸 결과가 남게 한다. 프로젝트의 팀원마다 하나.
+    @ObservationIgnored private var approvals: [String: CLIApprovalSession] = [:]
+
+    func items(_ id: String) -> DecisionItemsSession {
+        if let known = itemSessions[id] { return known }
+        let made = DecisionItemsSession()
+        itemSessions[id] = made
+        return made
+    }
+    func approval(_ key: String) -> CLIApprovalSession {
+        if let known = approvals[key] { return known }
+        let made = CLIApprovalSession()
+        approvals[key] = made
+        return made
+    }
+    /// 방문이 끝났다: 끝난 결재와 이미 보낸 승인 창의 것은 잊는다. 보내는 중인 것은 둔다.
+    func forgetSettled(open: Set<String>?) {
+        if let open { itemSessions = itemSessions.filter { open.contains($0.key) || $0.value.busy || !$0.value.changing.isEmpty } }
+        approvals = approvals.filter { $0.value.busy || !$0.value.sent }
+    }
 
     @discardableResult func beginSubmission(_ id: String) -> Bool {
         guard !inFlight.contains(id) else { return false }

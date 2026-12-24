@@ -25,30 +25,6 @@ enum SecretaryHomeText {
     }
 }
 
-#if os(iOS)
-/// 머리의 둥근 단추(44). 글자가 있으면 알약으로 늘어난다.
-struct SecretaryRoundButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 11)
-            .frame(minWidth: 38, minHeight: 38)
-            .liquidGlass(Capsule())
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-    }
-}
-
-/// 시트가 펼쳐져 나오는 자리(iOS 18+).
-struct SheetSource: ViewModifier {
-    let id: String
-    let space: Namespace.ID
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) { content.matchedTransitionSource(id: id, in: space) } else { content }
-    }
-}
-
 /// 지금 상태를 그린다. 머리와 아잉이 화면이 같은 글을 같은 때에 바꾸도록 붙들어 둔 글 하나를 함께 읽는다.
 struct SecretaryStatusReader<Content: View>: View {
     @Environment(AppStore.self) private var store
@@ -87,6 +63,30 @@ struct SecretaryStatusKeeper: View {
 extension SecretaryStatus {
     var tone: Tone {
         switch kind { case .working: .live; case .waitsForMe: .attention; case .stuck: .danger; case .idle: .neutral }
+    }
+}
+
+#if os(iOS)
+/// 머리의 둥근 단추(44). 글자가 있으면 알약으로 늘어난다.
+struct SecretaryRoundButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 11)
+            .frame(minWidth: 38, minHeight: 38)
+            .liquidGlass(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+}
+
+/// 시트가 펼쳐져 나오는 자리(iOS 18+).
+struct SheetSource: ViewModifier {
+    let id: String
+    let space: Namespace.ID
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) { content.matchedTransitionSource(id: id, in: space) } else { content }
     }
 }
 

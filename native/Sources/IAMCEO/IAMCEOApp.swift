@@ -19,7 +19,17 @@ enum LaunchOptions {
     static let stageCycle = value(after: "--stage-cycle").flatMap(Int.init)
     /// `--project hq`: 샘플을 그 프로젝트로 연다.
     static let sampleProject = value(after: "--project")
+    /// Mac 세 칸: 사람이 왼쪽 목록을 접어 둔 채로 연다.
+    static let sidebarHidden = demo && value(after: "--sidebar") == "hidden"
+    /// Mac 세 칸: `--window 1280x800`.
+    static let windowSize: CGSize? = {
+        guard demo, let parts = value(after: "--window")?.split(separator: "x").compactMap({ Double($0) }), parts.count == 2 else { return nil }
+        return CGSize(width: parts[0], height: parts[1])
+    }()
+    /// Mac 세 칸: `--chat-scroll-cycle 6` 은 대화를 그 수만큼 위아래로 넘기며 잰다.
+    static let chatScrollCycle = value(after: "--chat-scroll-cycle").flatMap(Int.init)
     #else
+    static let sidebarHidden = false
     static let reviewTyping = false
     static let plainSample = false
     static let sampleProject: String? = nil
@@ -29,6 +39,65 @@ enum LaunchOptions {
         guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
         return arguments[index + 1]
     }
+
+    #if DEBUG && os(macOS)
+    /// 세 칸 견본: `--panel now|inbox|files|status|closed`, `--open <id>`, `--now-route schedules|finished`.
+    /// `--panel` 이 없고 `--screen` 을 실제로 준 때는 그 화면의 칸을 연다.
+    @MainActor private static func aimPanel(_ router: Router) {
+        let named = value(after: "--panel")
+        let fromScreen = value(after: "--screen").flatMap(Destination.init(rawValue:)).flatMap { SidePanel($0) }
+        guard let panel = named.flatMap(SidePanel.init(rawValue:)) ?? fromScreen ?? (named == "closed" ? .now : nil) else { return }
+        if named != nil, let id = value(after: "--open") {
+            switch panel {
+            case .now: router.requestBoardFocusID = id
+            case .inbox: router.decisionID = id
+            case .files: router.fileID = id
+            case .status: router.memberID = id
+            }
+        }
+        switch value(after: "--now-route") {
+        case "schedules": router.nowRoute = .schedules(focus: nil)
+        case "finished": router.nowRoute = .finished
+        default: break
+        }
+        router.restorePanel(panel, open: named != "closed")
+    }
+
+    /// 칸의 움직임 재기: `--panel-cycle 20` 은 8초 뒤 0.6초마다, `--panel-cycle-fast 20` 은 0.09초마다 칸을 바꾼다.
+    @MainActor private static func cyclePanels(_ router: Router) {
+        let fast = value(after: "--panel-cycle-fast").flatMap(Int.init)
+        if let count = fast ?? value(after: "--panel-cycle").flatMap(Int.init) {
+            Task { @MainActor [weak router] in
+                try? await Task.sleep(for: .seconds(8))
+                guard let router else { return }
+                guard router.panels else {
+                    NSLog("[MOTION] no side panel here, cycling tabs instead")
+                    await MotionMeter.cycleTabs(router, count: count, every: .milliseconds(fast == nil ? 600 : 90))
+                    return
+                }
+                for turn in 0..<count {
+                    switch turn % (fast == nil ? 6 : 4) {
+                    case 0: router.showPanel(.now)
+                    case 1: router.showPanel(.inbox)
+                    case 2: router.showPanel(.files)
+                    case 3: router.showPanel(.status)
+                    case 4: router.closePanel()
+                    default: router.togglePanel()
+                    }
+                    try? await Task.sleep(for: .milliseconds(fast == nil ? 600 : 90))
+                }
+                try? await Task.sleep(for: .seconds(1))
+                NSLog("[MOTION] done panel=%@ open=%d", router.panel.rawValue, router.panelOpen ? 1 : 0)
+            }
+        }
+        if let count = chatScrollCycle {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(8))
+                await MotionMeter.cycleChat(count)
+            }
+        }
+    }
+    #endif
 
     @MainActor static func makeRouter() -> Router {
         let initial = value(after: "--screen").flatMap(Destination.init(rawValue:)) ?? .home
@@ -43,13 +112,20 @@ enum LaunchOptions {
             case .home: break
             }
         }
+        #if DEBUG && os(macOS)
+        if demo {
+            aimPanel(router)
+            router.sampleOpening = { [weak router] in if let router { aimPanel(router) } }
+            cyclePanels(router)
+        }
+        #endif
         #if DEBUG
         // 화면 견본: `--message <글 id>` 는 대화를 그 글에서 연다(시뮬레이터에서는 손으로 굴릴 수 없다).
         if demo, initial == .chat, let id = value(after: "--message") {
             Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.chatMessageID = id }
         }
         if demo, initial == .chat, let target = value(after: "--open-later") {
-            Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.chatTarget = target }
+            Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); if router?.store?.roomsHidden == true { router?.openChat(target) } else { router?.chatTarget = target } }
         }
         // 아잉이 화면의 움직임 재기: 8초 뒤(그 사이 긴 대화를 넘겨 둘 수 있다) 그 수만큼 열고 닫는다.
         if demo, let count = stageCycle {
@@ -107,6 +183,8 @@ enum LaunchOptions {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(seconds))
                     guard let router else { return }
+                    // 세 칸에서는 대화가 늘 보인다: 칸을 닫고 연다.
+                    if router.panels { router.togglePanel(); continue }
                     router.destination = router.destination == .chat ? .home : .chat
                     NSLog("[CHATPROBE] cycle destination=%@", router.destination.rawValue)
                 }
@@ -213,6 +291,8 @@ final class AppSession {
          makeConnectionStore: @escaping () -> AppStore = { AppStore(restoreCredentials: false) }) {
         self.store = store
         self.router = router
+        // 첫 화면이 옛 모양으로 한 번 비치지 않게, 창이 뜨기 전에 잇는다.
+        router.store = store
         self.makeConnectionStore = makeConnectionStore
     }
 
@@ -231,6 +311,7 @@ final class AppSession {
         store.prepareForReplacement()
         router.cancelPendingNavigation()
         router = Router()
+        router.store = next
         store = next
     }
 }
@@ -316,12 +397,48 @@ private struct MainWindow: View {
             #if os(macOS)
             // Sidebar ≤320 + detail ≥560 fit inside this minimum (see AppShell.desk).
             .frame(minWidth: 1040, minHeight: 680)
-            .background { AppWindowReader { $0?.identifier = NSUserInterfaceItemIdentifier("IAMCEO.MainWindow") } }
+            .background { AppWindowReader { window in
+                window?.identifier = NSUserInterfaceItemIdentifier("IAMCEO.MainWindow")
+                #if DEBUG
+                if let window, let size = LaunchOptions.windowSize {
+                    window.setFrame(NSRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height), display: true)
+                }
+                #endif
+            } }
             #endif
     }
 }
 
 #if os(macOS)
+/// 메뉴 '이동'의 ⌘1…⌘5. 세 칸이면 구분 단추 차례와 대화 입력칸, 옛 화면이면 다섯 화면.
+enum MacMove: Equatable, Identifiable {
+    case panel(SidePanel), composer, tab(Destination)
+    static func items(panels: Bool) -> [MacMove] {
+        panels ? SidePanel.allCases.map(MacMove.panel) + [.composer] : Destination.allCases.map(MacMove.tab)
+    }
+    var id: String {
+        switch self {
+        case .panel(let panel): "panel-\(panel.rawValue)"
+        case .composer: "composer"
+        case .tab(let tab): "tab-\(tab.rawValue)"
+        }
+    }
+    var title: String {
+        switch self {
+        case .panel(let panel): panel.title
+        case .composer: Destination.chat.title
+        case .tab(let tab): tab.title
+        }
+    }
+    @MainActor func run(_ router: Router) {
+        switch self {
+        case .panel(let panel): router.showMainWindow(); router.showPanel(panel)
+        case .composer: router.showMainWindow(); router.focusComposer &+= 1
+        case .tab(let tab): router.showInMainWindow(tab)
+        }
+    }
+}
+
 /// The menu bar (Mac): 파일 holds 새 프로젝트 and 팀장 추가, 이동 holds the five screens, the project before and after
 /// this one in the rail's order, the composer and 지금 동기화. These are the app's only keyboard shortcuts for them,
 /// so a key and its menu item can never drift apart. Each acts on the main window, bringing it to the front when
@@ -343,24 +460,34 @@ private struct MacCommands: Commands {
 
     private func switchTo(_ project: ProjectSummary?) {
         guard let project else { return }
-        router.showInMainWindow(router.destination)
+        router.showMainWindow()
         Task { await store.selectProject(id: project.id) }
     }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("새 프로젝트…") { router.showInMainWindow(router.destination); router.showNewProject = true }
+            Button("새 프로젝트…") { router.showMainWindow(); router.showNewProject = true }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(store.isDemo || !store.canWrite)
-            Button("팀장 추가…") { router.showInMainWindow(router.destination); router.showNewMember = true }
+            Button("팀장 추가…") { router.showMainWindow(); router.showNewMember = true }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(store.isDemo || !store.uiCanWrite || store.isArchive || store.selectedProjectID == nil)
+            Divider()
+            // 왼쪽 아래에는 아이콘만 있다.
+            Button("보관함…") { router.showMainWindow(); router.showArchive = true }
+                .disabled(store.bootstrap == nil)
+            Button("iPhone 연결…") { router.showMainWindow(); router.showPairing = true }
+                .disabled(store.bootstrap == nil)
         }
         CommandMenu("이동") {
-            ForEach(Array(Destination.allCases.enumerated()), id: \.element) { index, tab in
-                Button(tab.title) { router.showInMainWindow(tab) }
+            ForEach(Array(MacMove.items(panels: router.panels).enumerated()), id: \.element.id) { index, item in
+                Button(item.title) { item.run(router) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                     .disabled(store.bootstrap == nil)
+            }
+            if router.panels {
+                Button(DeskText.toggle(open: router.panelOpen)) { router.showMainWindow(); router.togglePanel() }
+                    .keyboardShortcut("0", modifiers: [.command, .option])
             }
             Divider()
             Button("이전 프로젝트") { switchTo(neighbour(-1)) }
@@ -370,7 +497,7 @@ private struct MacCommands: Commands {
                 .keyboardShortcut(.downArrow, modifiers: [.command, .control])
                 .disabled(neighbour(1) == nil)
             Divider()
-            Button("입력칸으로") { router.showInMainWindow(router.destination); router.focusComposer &+= 1 }
+            Button("입력칸으로") { router.showMainWindow(); router.focusComposer &+= 1 }
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(store.isArchive || store.bootstrap == nil)
             Button("지금 동기화") { Task { await store.refresh() } }

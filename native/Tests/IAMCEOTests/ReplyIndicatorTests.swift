@@ -205,6 +205,15 @@ final class ReplyIndicatorTests: XCTestCase {
 
     // MARK: 동작 줄이기
 
+    func testReplyClockSlowsWhenNoWordsShow() {
+        func pace(_ secretary: Bool = true, wordy: Bool = true, shown: Bool = true, mac: Bool = true) -> TimeInterval {
+            ChatReplyIndicators.pace(secretary: secretary, wordy: wordy, shown: shown, mac: mac)
+        }
+        XCTAssertEqual(pace(), 1, "'12초'가 보일 때만 1초마다")
+        XCTAssertEqual(pace(wordy: false), 5); XCTAssertEqual(pace(shown: false), 30); XCTAssertEqual(pace(false), 30)
+        XCTAssertEqual(pace(wordy: false, shown: false, mac: false), 1, "iPhone 은 그대로다")
+    }
+
     func testDotsStayStillWithReduceMotionOrOffScreen() {
         XCTAssertTrue(ChatReplyBoard.dotsMove(reduceMotion: false, tabVisible: true))
         XCTAssertFalse(ChatReplyBoard.dotsMove(reduceMotion: true, tabVisible: true))

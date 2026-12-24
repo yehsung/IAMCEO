@@ -12,6 +12,7 @@ import UIKit
 // Delivery stays honest and compact: "시간  전달 대기 / 보냄 / 보류 / 받음 / 실패". "받음" is never "done"; what a label
 // means is a tooltip (Mac) or a tap popover, never a standing line of text.
 // Mac: AppShell docks the shared ComposerBar under this screen, bound to `router.chatTarget`, so no composer here.
+// 0.4.1: Mac 의 비서 틀은 이 화면이 아니라 DeskChat(SecretaryDesk.swift)이 같은 ChatThread 를 그린다.
 // iOS: the composer is inline at the bottom; the recipient is picked by chips. (The recipients column is the wide
 // layout, which only Mac reaches: the iOS app is iPhone-only and iPad is not supported.)
 
@@ -19,17 +20,19 @@ struct ChatView: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.ceWide) private var wide
-    @Environment(\.requestColumnShown) private var columnShown
 
     var body: some View {
         if !store.hasState {
             ChatPlaceholder()
         } else if wide {
-            // Column width + divider = 231pt: AppShell offsets the docked Mac composer by exactly this much.
+            // Column width + divider = 231pt: AppShell offsets the docked Mac composer by exactly this much
+            // (RequestBoardLayout.leading). 팀 칸을 없앤 화면에는 비서 대화 하나뿐이라 목록이 없다.
             HStack(spacing: 0) {
-                ChatRecipientList()
-                    .frame(width: 230)
-                Rectangle().fill(CE.line).frame(width: 1)
+                if !store.roomsHidden {
+                    ChatRecipientList()
+                        .frame(width: RequestBoardLayout.recipientListWidth)
+                    Rectangle().fill(CE.line).frame(width: 1)
+                }
                 VStack(spacing: 0) {
                     ChatThreadHeader()
                     ChatThread()
@@ -42,12 +45,6 @@ struct ChatView: View {
                 #if os(iOS)
                 .ceBar(.bottom) { ChatInlineComposer() }
                 #endif
-                // 0.3.1(A8): Mac 요청판 칸(300pt). 펼쳤고 들어갈 폭일 때만(AppShell 이 정해 내려 준다). 칸을 여닫아 대화 폭이 바뀌면
-                // 대화가 맨 아래에 붙어 있을 때 다시 맞춘다(ChatConversation 의 크기 바뀜 갈래, critic A12).
-                if columnShown {
-                    Rectangle().fill(CE.line).frame(width: 1)
-                    RequestBoardColumn()
-                }
             }
         } else {
             let scope = ChatScope(store: store, router: router)
@@ -157,15 +154,26 @@ struct ChatTeamComposerFold: View {
 
 // MARK: - Placeholder (no project state yet)
 
-private struct ChatPlaceholder: View {
+struct ChatPlaceholder: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    /// Mac: 금방 오는 대화에는 '불러오는 중'을 비치지 않는다.
+    @State private var late = !isMac
 
     var body: some View {
         VStack(spacing: CESpace.m) {
             if store.isLoading {
-                ProgressView().controlSize(.small)
-                Text("대화를 불러오는 중입니다").font(ChatFont.emptyBody).foregroundStyle(CE.ink2)
+                VStack(spacing: CESpace.m) {
+                    ProgressView().controlSize(.small)
+                    Text("대화를 불러오는 중입니다").font(ChatFont.emptyBody).foregroundStyle(CE.ink2)
+                }
+                .opacity(late ? 1 : 0)
+                .task(id: store.selectedProjectID) {
+                    guard isMac else { return }
+                    late = false
+                    do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                    withAnimation(CEMotion.fade) { late = true }
+                }
             } else if store.bootstrap != nil && store.projects.isEmpty {
                 ChatEmpty(title: String(localized: "아직 프로젝트가 없습니다"), detail: String(localized: "새 프로젝트를 만들면 총괄과 대화할 수 있습니다."))
                 Button("새 프로젝트") { router.showNewProject = true }

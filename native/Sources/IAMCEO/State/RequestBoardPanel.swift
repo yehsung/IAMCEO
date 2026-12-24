@@ -115,6 +115,13 @@ extension AppStore {
         case .teamRecord, .result: router.openChat(secretaryPMID, messageID: jump.messageID)
         }
     }
+    /// 그 글이 화면을 옮기지 않고 한 장으로 열리는가(팀 칸을 없앤 화면의 팀 글). 요청판 시트는 이때 닫지 않는다.
+    func opensAsRecord(_ jump: RequestJump) -> Bool {
+        guard roomsHidden else { return false }
+        if let message = receivedMessage(jump.messageID) { return isTeamRecord(message) }
+        if case .ownerMessage = jump { return false }
+        return true
+    }
     /// 다시 읽기(당겨서 새로 고침, 단추).
     func refreshRequestBoard() async {
         guard let key = requestBoardReloadKey, let project = selectedProjectID else { return }

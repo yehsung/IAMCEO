@@ -181,10 +181,18 @@ final class ComposerAttachmentUploads {
                 guard store.api === api else { throw CancellationError() }
                 beganUpload = true
                 update(id) { $0.waiting = false; $0.progress = 0 }
-                let file = try await ComposerUploadTransport.upload(request: request, body: body, configuration: sessionConfiguration) { [weak self] value in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.taskVersions[id] == version else { return }
-                        self.update(id) { $0.progress = value }
+                let file: Attachment
+                do {
+                    #if os(iOS)
+                    // 올리는 중에 앱을 나가도 iOS 가 주는 시간만큼은 이어 보낸다.
+                    let background = ShortBackgroundTask("Upload attachment")
+                    defer { background.end() }
+                    #endif
+                    file = try await ComposerUploadTransport.upload(request: request, body: body, configuration: sessionConfiguration) { [weak self] value in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.taskVersions[id] == version else { return }
+                            self.update(id) { $0.progress = value }
+                        }
                     }
                 }
                 try check(item.context, store: store)

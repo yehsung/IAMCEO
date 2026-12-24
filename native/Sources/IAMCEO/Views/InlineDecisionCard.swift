@@ -286,9 +286,11 @@ struct InlineDecisionCard: View {
         if refusal == nil { drafts.clearMemo(decision.id) }
     }
 
+    /// 답 시트를 연다(iPhone·Mac 카드 공통).
+    private func openSheet() { router.decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
+
     // MARK: 열린 카드(iPhone 비서 칸)
 
-    private func openSheet() { router.decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
     /// 메모가 있어야 하는 선택지는 답 시트에서 적는다. 나머지는 이 자리에서 한 번 더 누르면 보낸다.
     private func pick(_ option: DecisionOption) {
         error = nil
@@ -331,6 +333,7 @@ struct InlineDecisionCard: View {
             .buttonStyle(.plain)
             .accessibilityHint(InlineDecisionText.seeDetail)
             .layoutProbe("decision.inline.detail")
+            DecisionEvidenceLine(decision: decision, action: openSheet)
             provisionalLine
             DecisionChangeLink(decision: decision)
             DecisionTextCheckLine(decision: decision)
@@ -446,6 +449,7 @@ struct InlineDecisionCard: View {
                 .accessibilityElement(children: .combine)
                 .layoutProbe("decision.inline.warning")
             }
+            DecisionEvidenceLine(decision: decision, action: openSheet)
             provisionalLine
             DecisionChangeLink(decision: decision)
             DecisionTextCheckLine(decision: decision)
@@ -603,6 +607,34 @@ struct InlineDecisionCard: View {
     }
 }
 
+/// 결재에 붙은 근거(그림·자료)가 있다는 한 줄. 누르면 답 시트에서 본다. 대화 카드에는 그림을 직접 그리지 않는다(받는 동안 목록 높이가 흔들린다).
+struct DecisionEvidenceLine: View {
+    let decision: Decision
+    let action: () -> Void
+
+    /// '그림 3 · 첨부 1개 · 자료 1'. 붙은 것이 없으면 nil.
+    static func text(_ decision: Decision) -> String? {
+        let pictures = decision.images.filter(\.isImage).count, others = decision.images.count - pictures
+        let parts = [pictures > 0 ? String(localized: "그림 \(pictures)") : nil,
+                     others > 0 ? String(localized: "첨부 \(others)개") : nil,
+                     decision.fileId != nil ? String(localized: "자료 \(1)") : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        if let text = Self.text(decision) {
+            Button(action: action) {
+                Label(text, systemImage: "paperclip").foregroundStyle(CE.accent)
+                    .fixedSize(horizontal: false, vertical: true).quietHitArea()
+            }
+            .buttonStyle(.plain)
+            .font(isMac ? CEFont.secondary : .footnote)
+            .accessibilityHint(InlineDecisionText.seeDetail)
+            .layoutProbe("decision.inline.evidence")
+        }
+    }
+}
+
 extension EnvironmentValues {
     @Entry var decisionPillFits = false
 }
@@ -681,6 +713,8 @@ struct DecisionAnswerSheet: View {
     @State private var loaded = false
     /// 0.3.5: 이 시트를 닫은 뒤 열 요청의 항목 목록.
     @State private var itemsAfterClose: String?
+    /// 이 시트를 닫은 뒤 열 근거 자료.
+    @State private var fileAfterClose: String?
     /// 0.3.5 목록 결재: 고르는 자리(본문)와 보내기 줄(아래 붙박이)이 같이 보는 상태.
     @State private var itemSession = DecisionItemsSession()
     @Environment(Router.self) private var router
@@ -718,6 +752,12 @@ struct DecisionAnswerSheet: View {
             if !reanswer { note = drafts.memo(for: decision.id) ?? "" }
         }
         .onDisappear {
+            if let file = fileAfterClose {
+                fileAfterClose = nil
+                // '결재 N' 시트에서 열었으면 그 시트도 닫아야 자료가 보인다.
+                router.leaveRequestItems(); router.openFile(file)
+                return
+            }
             guard let request = itemsAfterClose else { return }
             itemsAfterClose = nil
             router.openRequestItems(projectID: decision.projectId, requestID: request)
@@ -739,6 +779,14 @@ struct DecisionAnswerSheet: View {
             if !decision.shownDetail.isEmpty {
                 MarkdownText(text: decision.shownDetail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
                     .environment(\.localFileAuthor, decision.memberId)
+            }
+            // 결재함 카드와 같은 근거 그림과 자료.
+            if !decision.images.isEmpty { ImageStrip(images: decision.images).layoutProbe("decision.sheet.images") }
+            if let file = decision.fileId {
+                FileChip(title: store.file(id: file)?.title) { fileAfterClose = file; dismiss() }
+                    // 다시 답하기의 메모는 초안으로 남지 않는다. 쓰던 글이 있으면 시트를 닫지 않는다.
+                    .disabled(busy || (reanswer && typed))
+                    .layoutProbe("decision.sheet.file")
             }
             if !reanswer {
                 ProvisionalLine(decision: decision, locked: busy || stale) {

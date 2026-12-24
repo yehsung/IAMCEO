@@ -219,6 +219,12 @@ struct ArchiveView: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
 
+    /// 결재 기록의 결과: 고른 선택지의 이름(선택지를 모르면 키), 메모, 닫은 까닭.
+    static func result(of decision: Decision) -> String {
+        let chosen = decision.choice.map { key in decision.options.first { $0.k == key }?.label ?? key }
+        return [chosen, decision.note, decision.closeReason].compactMap { $0 }.joined(separator: "\n")
+    }
+
     var body: some View {
         Group {
             if destination == .chat { ChatView() }
@@ -233,7 +239,7 @@ struct ArchiveView: View {
                                 ForEach(state.decisions) { decision in
                                     record(decision.title, detail: decision.detail,
                                            status: decision.status == "open" ? String(localized: "미처리") : String(localized: "처리됨"),
-                                           result: [decision.choice, decision.note, decision.closeReason].compactMap { $0 }.joined(separator: "\n"))
+                                           result: Self.result(of: decision))
                                         .id(decision.id)
                                 }
                                 if state.doneDecisionCount > state.decisions.filter({ $0.status != "open" }).count {

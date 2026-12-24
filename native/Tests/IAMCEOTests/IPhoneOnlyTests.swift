@@ -202,6 +202,22 @@ import XCTest
         XCTAssertEqual(recorder.tokens.count, 1)
     }
 
+    // MARK: 뒤로 가도 끝내는 쓰기
+
+    /// 쓰기 요청이 오가는 동안에만 뒤에서 끝낼 시간을 쥔다. 실패해도 놓고, 새로 고침까지 쥐지 않는다.
+    func testWritesHoldBackgroundTimeOnlyWhileTheRequestRuns() async throws {
+        let store = AppStore(demo: true, persistCredentials: false)
+        defer { store.prepareForReplacement() }
+        await eventually { store.canWrite }
+        let before = ShortBackgroundTask.active
+        let held: (value: Int?, error: Error?) = await store.perform("fixture", refreshAfter: false) { _ in ShortBackgroundTask.active }
+        XCTAssertEqual(held.value, before + 1)
+        XCTAssertEqual(ShortBackgroundTask.active, before)
+        let failed: (value: Int?, error: Error?) = await store.perform("fixture", refreshAfter: false) { _ in throw URLError(.networkConnectionLost) }
+        XCTAssertNotNil(failed.error)
+        XCTAssertEqual(ShortBackgroundTask.active, before)
+    }
+
     // MARK: 연결
 
     func testIPhoneStartsWithoutTheMacOnlyLocalAddress() throws {

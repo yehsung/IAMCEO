@@ -1140,7 +1140,15 @@ final class AppStore: ProjectManagementStore {
         if key.hasPrefix("terminal:") { terminalWindowNotices.removeValue(forKey: String(key.dropFirst("terminal:".count))) }
         defer { if epoch == generation, let owner { releaseAction(key, owner: owner) } }
         do {
-            let result = try await operation(api)
+            let result: T
+            do {
+                #if os(iOS)
+                // 결재에 답하고 바로 앱을 나가도 그 요청은 끝낼 시간을 받는다. 새로 고침까지 쥐지는 않는다.
+                let background = ShortBackgroundTask("Write")
+                defer { background.end() }
+                #endif
+                result = try await operation(api)
+            }
             if cancellationAware && Task.isCancelled { return (nil, nil) }
             guard epoch == generation else { return (nil, nil) }
             if refreshAfter {

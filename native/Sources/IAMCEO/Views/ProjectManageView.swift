@@ -351,7 +351,7 @@ struct ProjectManageView: View {
                         SettingsSegments(options: choices.map { SettingsSegments.Option(id: $0, title: providerName($0)) },
                                          selection: cli, label: String(localized: "비서가 쓸 AI"), fill: true) { secretary?.cli = $0 }
                         if store.cliMissing(cli) {
-                            Text("\(providerFullName(cli))가 설치돼 있지 않습니다").font(SetupFont.hint).foregroundStyle(CE.attention)
+                            Text(SecretarySaveText.missingCLI(cli)).font(SetupFont.hint).foregroundStyle(CE.attention)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -604,8 +604,8 @@ struct ProjectManageView: View {
             }
             if selection.mode == .settings, let failure = await saveSecretary() {
                 guard namespace == store.writeNamespace else { return }
-                error = [String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), failure]
-                    .filter { !$0.isEmpty }.joined(separator: " "); return
+                let wanted = secretary.flatMap { $0.enabled ? $0.cli : nil }
+                error = SecretarySaveText.failure(failure, missingCLI: wanted.flatMap { store.cliMissing($0) ? $0 : nil }); return
             }
             if selection.mode == .settings, let failure = await saveWorktrees() {
                 guard namespace == store.writeNamespace else { return }
@@ -629,6 +629,20 @@ struct ProjectManageView: View {
             error = store.errorMessage.map(friendlyError) ?? String(localized: "변경하지 못했습니다. 다시 확인해 주세요.")
             if selection.mode == .archive { loaded = false }
         }
+    }
+}
+
+/// 비서 모드를 켤 때의 안내.
+enum SecretarySaveText {
+    static func missingCLI(_ cli: String) -> String {
+        String(localized: "\(providerFullName(cli))가 설치돼 있지 않습니다. 서버가 도는 Mac에 설치하거나 다른 AI를 골라 주세요.")
+    }
+    /// 이름·폴더는 저장됐고 비서 모드만 실패했다. 고른 AI 가 깔려 있지 않으면 기다려도 늘 같으므로 할 일을 말한다.
+    /// 이미 켜진 채 AI 만 바꾸다 실패하면 서버가 앞의 비서로 되돌린다: 꺼진 것으로 읽히지 않게 '켜지'가 아니라 '바꾸지 못했습니다'라고 한다.
+    static func failure(_ reason: String, missingCLI cli: String?) -> String {
+        if let cli { return String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다.") + " " + missingCLI(cli) }
+        return [String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), reason]
+            .filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
 

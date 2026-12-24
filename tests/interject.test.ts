@@ -11,6 +11,7 @@ import { INTERJECT_BODY_MAX } from "../server/interject.ts";
 import { projectFlows } from "../server/project-flow.ts";
 import { transcriptPath } from "../server/runner/transcript.ts";
 import type { Member } from "../shared/types.ts";
+import { DAILY, enter, reserve } from "./fixtures/schedule-rows.ts";
 import { coreSetup, type CoreEnv, type CoreSetupOptions } from "./fixtures/core-harness.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -239,6 +240,19 @@ describe("바로 말 전하기", () => {
     const text = (await take(t, dev.id))!;
     expect(text).toContain("버튼을 위로");
     expect(text).not.toContain("원문 없는 고치기");
+  });
+
+  test("되풀이 예약으로 들어온 글을 인용한 고치기와 급한 지시는 하던 턴에 끼우지 않는다. 대표가 지금 쓴 같은 말이면 끼운다", async () => {
+    const t = await setup(), dev = await busy(t), lead = await t.orch.startConductor(t.project.id), text = "첫 화면의 버튼 색을 다시 살펴 주세요";
+    const assign = async (args: Record<string, unknown>) => (await handleAgentTool(t.orch, t.member(lead.id), "team_assign", { member: "dev", text: "버튼 색을 본다", user_quote: text, ...args })).text;
+    const said = await t.orch.sendUserMessage(t.project.id, { text });
+    enter(t, reserve(t, [said], text, { when: DAILY }));
+    expect(await assign({ amends: true })).toContain("하던 턴이 끝나면 들어갑니다");
+    await assign({ urgent: true });
+    expect(flag(t, dev.id)).toBe(false);
+    await t.orch.sendUserMessage(t.project.id, { text: "아니 지금 버튼 색을 파란색으로 바꿔 주세요" });
+    expect(await assign({ amends: true, user_quote: "지금 버튼 색을 파란색으로 바꿔 주세요" })).toContain("하던 일을 멈추지 않고");
+    expect(flag(t, dev.id)).toBe(true);
   });
 
   test("8,000자까지 끼우고, 넘는 글과 그 뒤의 글은 말한 차례대로 턴 끝을 기다린다", async () => {

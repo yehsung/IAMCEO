@@ -1521,8 +1521,12 @@ private struct ChatConversation: View {
             blankWatch.lastRow = nil
         }
         if follow {
-            // 되풀이가 길어지면 바로 굴리지 않고, 보고가 그친 다음 한 번 맞춘다(그래야 맞추기가 새 보고를 부르는 고리가 끊긴다).
-            if blankWatch.follows.allows() { followBottom(proxy) } else { recheckBlankSoon(proxy) }
+            // 되풀이가 길어지면 바로 굴리지 않고, 보고가 그친 다음 한 번만 맞춘다(ChatFollow).
+            switch blankWatch.follows.next() {
+            case .now: followBottom(proxy)
+            case .settle: recheckBlankSoon(proxy, settling: true)
+            case .rest: break
+            }
         }
         watchBlank(frames, proxy: proxy)
     }
@@ -1580,17 +1584,18 @@ private struct ChatConversation: View {
 
     /// 0.3.2: 맨 아래로 굴린 뒤 정말 마지막 글이 보이는지 한 번 확인한다. SwiftUI 는 한 프레임에 위치가 여러 번 바뀌면 마지막 보고를 빠뜨려,
     /// 화면은 비었는데 가진 위치에는 글이 보인다고 남는다(12-22 시험 창 사진: 답 줄만 보임). 1pt 움직였다 돌아와 새 위치를 받은 다음 본다.
-    /// 잇달아 불리면 마지막 한 번만 돈다.
-    private func recheckBlankSoon(_ proxy: ScrollViewProxy) {
+    /// 잇달아 불리면 마지막 한 번만 돈다. `settling` 은 맨 아래 맞추기가 제한에 걸린 뒤의 마무리다: 보고가 그칠 때까지 기다렸다 한 번 한다.
+    private func recheckBlankSoon(_ proxy: ScrollViewProxy, settling: Bool = false) {
         let revision = scrollRevision, watch = blankWatch
         watch.settle?.cancel()
         watch.settle = Task { @MainActor in
             // 새 글을 따라 올라가는 중이면 다 올라간 뒤에 본다.
-            try? await Task.sleep(for: watch.gliding ? ChatThreadLayout.glideTime : ChatThreadLayout.blankRecheck)
+            try? await Task.sleep(for: watch.gliding ? ChatThreadLayout.glideTime : settling ? ChatBurst.quiet : ChatThreadLayout.blankRecheck)
             // 새 확인이 이 확인을 밀어냈으면 움직임은 아직 진행 중이다: 끝내지 않는다(놓쳐도 glideUntil 이 저절로 끝낸다).
             guard !Task.isCancelled else { return }
             watch.endGlide()
             guard scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
+            if settling { watch.follows.settle() }
             anchor.adjustOffset(by: isMac ? -1 : -0.5)
             try? await Task.sleep(for: .milliseconds(40))
             guard !Task.isCancelled, scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
@@ -1637,8 +1642,8 @@ private struct ChatConversation: View {
     private func watchBlank(_ frames: [String: CGRect], proxy: ScrollViewProxy) {
         let watch = blankWatch
         let content = "\(displayed.count)|\(displayed.last?.id ?? "")"
-        if watch.content != content { watch.content = content; watch.heal.reset(); watch.pinnedWrites.reset() }
-        if anchor.isInteracting { watch.heal.reset(); watch.cancel(); return }
+        if watch.content != content { watch.content = content; watch.heal.reset(); watch.pinnedWrites.reset(); watch.follows.reset() }
+        if anchor.isInteracting { watch.heal.reset(); watch.follows.reset(); watch.cancel(); return }
         guard blankWatchActive else { watch.cancel(); return }
         guard isBlankNow(frames) else { watch.heal.reset(); watch.cancel(); return }
         guard watch.pending == nil, !watch.heal.exhausted else { return }

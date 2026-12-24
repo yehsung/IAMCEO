@@ -105,7 +105,33 @@ struct ChatBurst: Equatable {
         count += 1
         return true
     }
+    /// 부르지 않았어도 지금까지 이어진 것으로 친다(우리가 한 움직임 뒤의 위치 보고를 새 일로 세지 않게).
+    mutating func touch(now: ContinuousClock.Instant = .now) { last = now }
     mutating func reset() { count = 0 }
+}
+
+/// 위치 보고 안에서 맨 아래로 맞추기. 잇달아 48번까지는 바로 맞춘다: 0.3초 남짓한 카드의 움직임(120Hz 로 40프레임)은 끝까지 따라간다.
+/// 넘으면 부르는 것이 `ChatBurst.quiet` 만큼 그친 뒤 마무리를 한 번만 한다. 마무리도 새 위치 보고를 부르므로, 그 보고로 또 예약하면
+/// 느린 되풀이가 된다. 마무리 표시는 다시 조용해지거나, 글 목록이 바뀌거나, 사람이 넘기면(reset) 지운다.
+struct ChatFollow: Equatable {
+    enum Step: Equatable {
+        /// 바로 맞춘다.
+        case now
+        /// 그친 뒤의 마무리를 (다시) 예약한다.
+        case settle
+        /// 마무리까지 했다. 아무것도 하지 않는다.
+        case rest
+    }
+    private var burst = ChatBurst(limit: 48)
+    private var settled = false
+
+    mutating func next(now: ContinuousClock.Instant = .now) -> Step {
+        if burst.allows(now: now) { settled = false; return .now }
+        return settled ? .rest : .settle
+    }
+    /// 예약한 마무리가 화면을 옮기기 바로 전에 부른다.
+    mutating func settle(now: ContinuousClock.Instant = .now) { settled = true; burst.touch(now: now) }
+    mutating func reset() { burst.reset(); settled = false }
 }
 
 /// 빈 화면 감시의 상태 상자. 몸체를 다시 그리지 않는 참조라(@State 에 한 번 담는다) 스크롤 프레임마다 바꿔도 다시 계산되지 않는다.
@@ -132,9 +158,8 @@ struct ChatBurst: Equatable {
     var save: Task<Void, Never>?
     /// 이번 되돌리기에서 맞춘 횟수.
     var restoreMoves = 0
-    /// 위치 보고 안에서 맨 아래로 다시 맞춘 횟수와, 읽던 자리를 지키려고 옮긴 횟수. 0.3초 남짓한 카드의 움직임(120Hz 로 40프레임)은
-    /// 끝까지 따라가고, 그보다 오래 되풀이되면 멈춘다.
-    var follows = ChatBurst(limit: 48)
+    /// 위치 보고 안에서 맨 아래로 다시 맞추기와, 읽던 자리를 지키려고 옮긴 횟수.
+    var follows = ChatFollow()
     var holds = ChatBurst(limit: 48)
     /// 마지막 위치 보고(다시 판정할 때 쓴다).
     var frames: [String: CGRect] = [:]

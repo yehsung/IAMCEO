@@ -153,6 +153,8 @@ struct CapabilityFlags: Codable, Sendable {
     var projectMemory: Bool? = nil
     var siteLogin: Bool? = nil
     var siteLoginView: Bool? = nil
+    /// 0.4.0: 모든 프로젝트에 비서가 있는 서버. 비서를 켜고 끄는 일이 없다.
+    var secretaryAlways: Bool? = nil
 }
 /// 0.4.0: 이 서버에서 되는 새 기능. 서버가 true 로 실은 것만 켜진다. 처음 값(모두 꺼짐)은 옛 서버와 같다.
 struct ServerFeatures: Sendable, Equatable {

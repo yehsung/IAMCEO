@@ -315,7 +315,7 @@ struct HomeView: View {
                 EmptyTile(loading: true, title: String(localized: "프로젝트를 불러오는 중입니다"))
             } else if store.projects.isEmpty {
                 EmptyTile(icon: "folder.badge.plus", title: String(localized: "아직 프로젝트가 없습니다"),
-                          detail: String(localized: "새 프로젝트를 만들면 총괄이 팀을 꾸리고 지금 상황을 여기에 정리합니다.")) {
+                          detail: store.serverSecretaryAlways ? String(localized: "새 프로젝트를 만들면 비서에게 바로 일을 맡길 수 있습니다.") : String(localized: "새 프로젝트를 만들면 총괄이 팀을 꾸리고 지금 상황을 여기에 정리합니다.")) {
                     Button("새 프로젝트") { router.showNewProject = true }
                         .ceProminentButton()
                         .disabled(!store.canWrite)

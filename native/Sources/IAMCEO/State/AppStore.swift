@@ -172,8 +172,15 @@ final class AppStore: ProjectManagementStore {
     let github = GitHubModel()
     /// 0.4.0: 사이트 로그인 카드마다의 지금. 넣은 값은 메모리에만 있다.
     let siteLogins = SiteLoginDesk()
-    /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
+    /// 0.3.0: 서버가 비서를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서' 칸을 이것으로 보인다.
     var serverSecretaryMode = false
+    /// 0.4.0: 모든 프로젝트에 비서가 있는 서버인가(capabilities.secretaryAlways). 비서의 상태, 안내 카드, 비서 설정의 새 모양을 이것으로 가른다.
+    /// 같은 서버로 다시 붙는 동안에는 앞 값을 그대로 둔다(카드와 안내가 깜박이지 않게).
+    var serverSecretaryAlways = false
+    /// 서버가 기능 조회에 답했는가(그 조회를 모르는 옛 서버의 404 도 답이다). 답을 받기 전에는 옛 서버라고 말하지 않는다.
+    var serverCapabilitiesAnswered = false
+    /// 이번 연결에서 닫은 안내 카드. 다른 기기의 답이 늦게 와도 다시 띄우지 않는다.
+    var secretaryIntroClosed = false
     /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 프로젝트 설정 창의 '팀장별 작업본' 줄을 이것으로 보인다.
     var serverWorktrees = false
     /// 0.3.1: 서버가 비서 대화 칸의 새 칸(빠른 답·기억 칩·요청 요약·하는 일)을 싣는가(capabilities.secretaryChat).
@@ -736,7 +743,7 @@ final class AppStore: ProjectManagementStore {
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
-        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset(); siteLogins.reset(); recallMemory = false }
+        if !sameServer { serverSecretaryAlways = false; secretaryIntroClosed = false; serverCapabilitiesAnswered = false; serverHostStatus = nil; programs.reset(); github.reset(); siteLogins.reset(); recallMemory = false }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; capabilityRecheck = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0

@@ -27,7 +27,7 @@ final class ProjectCreationNotice {
 
     static func scope(_ store: AppStore) -> String { store.writeNamespace + ":" + (store.serverID ?? "") }
 
-    func create(store: AppStore, name: String, cwd: String, provider: String, trustFolder: Bool = false) async -> Outcome {
+    func create(store: AppStore, name: String, cwd: String, provider: String, trustFolder: Bool = false, secretaryCLI: String? = nil) async -> Outcome {
         guard !running, !store.pendingActions.contains("create-project") else { return .failed(String(localized: "이미 프로젝트를 만드는 중입니다.")) }
         let namespace = Self.scope(store), id = UUID(), before = Set(store.projects.map(\.id))
         begin(id: id, namespace: namespace)
@@ -37,7 +37,14 @@ final class ProjectCreationNotice {
             return .hostChanged
         }
         if accepted, let project = store.selectedProjectID {
-            finish(id: id, projectID: project, message: String(localized: "프로젝트를 만들었습니다. 총괄에게 첫 일을 맡겨 보세요."))
+            // 만들기 요청에는 비서의 AI 칸이 없다: 서버가 고른 것과 다를 때만 이어서 바꾼다. 실패하면 비서 대화의 카드가 할 일을 알린다.
+            if let secretaryCLI, store.serverSecretaryAlways, store.projectSecretary?.cli != secretaryCLI { await store.changeSecretaryAI(to: secretaryCLI) }
+            guard namespace == Self.scope(store) else {
+                finish(id: id, projectID: nil, message: String(localized: "연결이 바뀌었습니다. 원래 Mac에 연결해 만들기 결과를 확인해 주세요."), failed: true)
+                return .hostChanged
+            }
+            finish(id: id, projectID: project, message: store.serverSecretaryAlways ? String(localized: "프로젝트를 만들었습니다. 비서에게 첫 일을 맡겨 보세요.")
+                                                                                     : String(localized: "프로젝트를 만들었습니다. 총괄에게 첫 일을 맡겨 보세요."))
             return .created(project)
         }
         let message = store.errorMessage.map(friendlyError) ?? String(localized: "프로젝트를 만들지 못했습니다.")
@@ -91,7 +98,7 @@ struct ProjectManageView: View {
     /// 0.2.13: AI 팀에 싣는 개인 도구. 불러온 값(base)과 고친 값. 옛 서버면 둘 다 nil 이다.
     @State private var toolsBase: MemberTools?
     @State private var tools: MemberTools?
-    /// 0.3.0 비서 모드. 불러온 값(base)과 고친 값. 옛 서버·본사·샘플이면 둘 다 nil 이다(줄이 없다).
+    /// 비서 설정. 불러온 값(base)과 고친 값. 본사이거나 비서가 없는 옛 서버면 둘 다 nil 이다.
     @State private var secretaryBase: SecretaryModeSetting?
     @State private var secretaryAI: SecretaryAIPick?
     @State private var secretary: SecretaryModeSetting?
@@ -194,7 +201,8 @@ struct ProjectManageView: View {
                 case .settings: form; changesField; ProgramsField(projectID: selection.projectID); GitHubField(projectID: selection.projectID)
                 case .archive: archiveBody
                 case .restore:
-                    explanation(String(localized: "프로젝트 목록에 다시 표시합니다. 보관 때문에 멈춘 전달이 있으면 기존 지시가 이어질 수 있습니다."))
+                    explanation(String(localized: "프로젝트 목록에 다시 표시합니다. 보관 때문에 멈춘 전달이 있으면 기존 지시가 이어질 수 있습니다.")
+                                + (store.serverSecretaryAlways ? " " + String(localized: "꺼내면 비서가 함께 준비돼요.") : ""))
                 }
                 if let error {
                     // Archive: a failed check (or a refused archive) is retried right here; the footer stays 취소 + 보관.
@@ -279,8 +287,8 @@ struct ProjectManageView: View {
                         .ceField(focused: cwdFocused)
                     }
                 }
-                // 0.3.0: 비서 모드(켜기와 비서가 쓸 AI). 옛 서버·본사·샘플이면 줄이 없다.
-                if secretary != nil { secretaryField } else if loadingSecretary { secretaryLoadingField }
+                // 비서가 쓸 AI 와 모습(본사면 줄이 없다). 비서가 없는 옛 서버면 그 자리에 할 일 한 줄.
+                if secretary != nil { secretaryField } else if loadingSecretary { secretaryLoadingField } else if needsServerUpdate { secretaryUpdateField }
                 // 0.3.0: 팀장별 작업본(켜기와 'PM 이 알아서 반영')과 작업본 목록. 옛 서버·본사·샘플이면 줄이 없다.
                 if worktree != nil {
                     // 목록은 쓰는 중인 프로젝트(Project.worktrees 가 있음)에서만 읽는다. 늘 보이는 이 줄에서 읽어, 목록이 비어도 저장 뒤 다시 읽는다.
@@ -313,7 +321,9 @@ struct ProjectManageView: View {
     /// 0.2.13: Claude 총괄·팀장이 매 호출 읽는 도구 목록을 줄인다(12-11 실측: 개인 도구가 호출마다 2~3만 토큰). 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 연다.
     private var memberToolsField: some View {
         SetupField(String(localized: "AI 팀에 싣는 개인 도구"),
-                   hint: String(localized: "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")) {
+                   hint: store.serverSecretaryAlways
+                       ? String(localized: "끄면 비서·PM·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")
+                       : String(localized: "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")) {
             VStack(alignment: .leading, spacing: 10) {
                 toolToggle(String(localized: "claude.ai 커넥터"), detail: String(localized: "Gmail·캘린더·Drive·Higgsfield 등"), on: \.connectors)
                 toolToggle(String(localized: "MCP 플러그인"), detail: String(localized: "Vercel 등 MCP 서버를 띄우는 Claude 플러그인"), on: \.plugins)
@@ -321,8 +331,28 @@ struct ProjectManageView: View {
         }
     }
 
+    /// 비서 설정을 보일 프로젝트인가. 새 서버면 모든 프로젝트이고, 옛 서버면 비서를 이미 쓰던 프로젝트뿐이다.
+    private var hasSecretary: Bool {
+        guard let project, !project.isHq, store.serverSecretaryMode else { return false }
+        return store.serverSecretaryAlways || project.secretaryMode != nil
+    }
+    /// 비서가 없는 옛 서버의 프로젝트: 켜는 스위치 대신 할 일을 한 줄로 알린다.
+    private var needsServerUpdate: Bool {
+        guard let project, !project.isHq else { return false }
+        return SecretaryServerNotice.old(store) && project.secretaryMode == nil
+    }
+    private var secretaryUpdateField: some View {
+        SetupField(String(localized: "비서")) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(SecretaryServerNotice.text).font(SetupFont.hint).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+                Link("업데이트 방법", destination: SecretaryServerNotice.guide).font(CEFont.note.weight(.semibold)).tint(CE.accent)
+                    .frame(minHeight: isMac ? nil : 44)
+            }
+        }
+    }
+
     private var secretaryLoadingField: some View {
-        SetupField(String(localized: "비서 모드")) {
+        SetupField(String(localized: "비서")) {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("확인하는 중입니다").font(SetupFont.hint).foregroundStyle(CE.ink2)
@@ -330,27 +360,14 @@ struct ProjectManageView: View {
         }
     }
 
-    /// 0.3.0 비서 모드: 켜면 대표님 말은 비서가 받고 총괄은 PM 이 된다. 저장하면 서버가 비서를 띄운다(몇십 초 걸릴 수 있다).
+    /// 비서의 모습, 쓰는 AI, 먼저 말 걸기, 커밋 묻기. 비서는 늘 있으므로 켜고 끄는 스위치는 없다(0.4.0).
     private var secretaryField: some View {
         let cli = secretary?.cli ?? RankSettingsCLI.gemini.rawValue
         let offered = store.offeredCLIs.map(\.rawValue)
         let choices = offered.contains(cli) ? offered : offered + [cli]
-        return SetupField(String(localized: "비서 모드"),
-                          hint: store.calling(store.serverFeatures.recall || store.recallMemory
-                                              ? String(localized: "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 보고는 팀 화면에서 봅니다.")
-                                              : String(localized: "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 글은 대화의 '팀 소식' 칸에 모입니다."))) {
-            VStack(alignment: .leading, spacing: 10) {
-                // 개인 도구 스위치와 같은 줄: 이름 쪽을 늘려 스위치를 오른쪽 끝에 맞춘다.
-                Toggle(isOn: Binding(get: { secretary?.enabled ?? false }, set: { secretary?.enabled = $0 })) {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("비서 모드 켜기").font(SetupFont.value).foregroundStyle(CE.ink)
-                            Text("저장하면 비서를 띄우고, 총괄은 쉬는 때 PM으로 다시 엽니다").font(SetupFont.hint).foregroundStyle(CE.ink2)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
-                .settingsSwitch()
+        let flowBinding = Binding(get: { flow ?? ProjectFlow() }, set: { flow = $0 })
+        return SetupField(String(localized: "비서")) {
+            VStack(alignment: .leading, spacing: 12) {
                 if store.serverSecretaryCharacters, let summary = store.projects.first(where: { $0.id == selection.projectID }),
                    let character = store.secretaryCharacter(of: summary) {
                     HStack(spacing: 12) {
@@ -361,32 +378,46 @@ struct ProjectManageView: View {
                     }
                     .sheet(isPresented: $pickingCharacter) { SecretaryCharacterSheet(projectID: selection.projectID) }
                 }
-                if secretary?.enabled == true {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("비서가 쓸 AI").font(SetupFont.label).foregroundStyle(CE.ink2)
-                        // 새 프로젝트 창의 '총괄이 쓸 AI'와 같은 칸. 칸에는 짧은 이름만 둔다.
-                        SettingsSegments(options: choices.map { SettingsSegments.Option(id: $0, title: providerName($0)) },
-                                         selection: cli, label: String(localized: "비서가 쓸 AI"), fill: true) { secretary?.cli = $0; secretaryAIChosen = true }
-                        if store.cliMissing(cli) {
-                            Text(SecretarySaveText.missingCLI(cli)).font(SetupFont.hint).foregroundStyle(CE.attention)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        // 0.4.0: 아직 고르지 않은 프로젝트면 왜 이 AI 가 골라져 있는지, 쓸 수 있는 AI 가 없으면 무엇을 할지.
-                        if let note = secretaryAI?.note(selected: cli) {
-                            Text(note).font(SetupFont.hint).foregroundStyle(secretaryAI?.cli == nil ? CE.attention : CE.ink2)
-                                .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("비서가 쓸 AI").font(SetupFont.label).foregroundStyle(CE.ink2)
+                    // 새 프로젝트 창의 'PM이 쓸 AI'와 같은 칸. 칸에는 짧은 이름만 둔다.
+                    SettingsSegments(options: choices.map { SettingsSegments.Option(id: $0, title: providerName($0)) },
+                                     selection: cli, label: String(localized: "비서가 쓸 AI"), fill: true) { secretary?.cli = $0; secretaryAIChosen = true }
+                    if store.cliMissing(cli) {
+                        secretaryHint(SecretarySaveText.missingCLI(cli), CE.attention)
+                    } else if let setup = snapshot?.project.secretary?.setup, store.serverSecretaryAlways, setup.blocks, setup.cli == cli {
+                        // 비서가 답할 수 없는 까닭. 할 일은 비서 대화의 카드에 있다.
+                        secretaryHint(SecretarySetupText.title(setup), CE.attention)
+                    } else if let note = secretaryAI?.note(selected: cli) {
+                        // 아직 고르지 않은 프로젝트면 왜 이 AI 가 골라져 있는지, 쓸 수 있는 AI 가 없으면 무엇을 할지.
+                        secretaryHint(note, secretaryAI?.cli == nil ? CE.attention : CE.ink2)
+                    }
+                    // 바꾸려는 AI: 저장하기 전에 대화가 어디로 가는지 알린다.
+                    if cli != secretaryBase?.cli { secretaryHint(SecretarySetupText.sends(cli), CE.ink2) }
+                }
+                if flow != nil, FirstTalkRows.offered(store.serverFeatures) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(FirstTalkRows.title).font(SetupFont.label).foregroundStyle(CE.ink2)
+                        FirstTalkRows(flow: flowBinding, settings: true)
+                    }
+                }
+                if flow != nil, store.serverSecretaryAlways {
+                    Toggle(isOn: flowBinding.commitWithoutAsking) {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("묻지 않고 커밋하기").font(SetupFont.value).foregroundStyle(CE.ink)
+                                secretaryHint(String(localized: "끄면 커밋하기 전에 먼저 물어봐요. 자기 작업 폴더에서 일하는 팀장은 묻지 않아요."), CE.ink2)
+                            }
+                            Spacer(minLength: 0)
                         }
                     }
-                    // 0.4.0: 먼저 말 걸기. 방금 켜는 비서 모드의 처음 값은 서버가 정하므로 저장된 뒤에 보인다.
-                    if secretaryBase?.enabled == true, flow != nil, FirstTalkRows.offered(store.serverFeatures) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(FirstTalkRows.title).font(SetupFont.label).foregroundStyle(CE.ink2)
-                            FirstTalkRows(flow: Binding(get: { flow ?? ProjectFlow() }, set: { flow = $0 }), settings: true)
-                        }
-                    }
+                    .settingsSwitch()
                 }
             }
         }
+    }
+    private func secretaryHint(_ text: String, _ color: Color) -> some View {
+        Text(text).font(SetupFont.hint).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
     }
 
     /// 0.3.0 팀장별 작업본: 새로 띄우는 팀장부터 프로젝트 안 .worktrees/ 의 자기 작업본에서 일한다. 저장하면 서버가 저장소를 검사하고 켠다.
@@ -440,19 +471,18 @@ struct ProjectManageView: View {
         guard let secretary, let secretaryBase, secretary != secretaryBase else { return nil }
         guard let api = store.api else { return "" }
         do {
-            // 끄면서 고른 AI 만 바꾼 것도 보낸다: 서버가 그 값을 다음 켜기에 쓴다.
-            let result = try await api.setSecretaryMode(projectID: selection.projectID, enabled: secretary.enabled,
-                                                          cli: SecretaryAIPick.requested(secretary.cli, enabled: secretary.enabled, pick: secretaryAI, chosen: secretaryAIChosen))
+            let result = try await api.setSecretaryAI(projectID: selection.projectID, cli: SecretaryAIPick.requested(secretary.cli, pick: secretaryAI, chosen: secretaryAIChosen))
             self.secretaryBase = result.mode; self.secretary = result.mode; self.secretaryAI = result.ai; secretaryAIChosen = false
             return nil
         } catch let failure as APIError where failure.status != 0 {
-            // 0.4.0: 쓸 수 있는 AI 가 없다고 거절됐다. 서버가 방금 새로 읽은 상태를 받아 안내를 맞춘다.
-            if failure.code == "secretary_no_ai", let current = try? await api.secretaryMode(projectID: selection.projectID),
+            // 쓸 수 있는 AI 가 없다고 거절됐거나, 그사이 서버가 새 버전으로 바뀌었다. 지금 상태를 다시 읽어 안내를 맞춘다.
+            let upgraded = await store.settleSecretaryRefusal(failure)
+            if failure.code == "secretary_no_ai" || upgraded != nil, let current = try? await api.secretaryMode(projectID: selection.projectID),
                namespace == store.writeNamespace, current.project.id == selection.projectID {
                 self.secretaryBase = current.mode; self.secretaryAI = current.ai
                 self.secretary = SecretaryAIPick.refreshed(secretary, with: current.mode, chosen: secretaryAIChosen)
             }
-            return friendlyError(failure.message, code: failure.code)
+            return upgraded ?? friendlyError(failure.message, code: failure.code)
         } catch { return "" }
     }
 
@@ -562,7 +592,8 @@ struct ProjectManageView: View {
         Task {
             await store.selectProject(id: selection.projectID)
             guard store.selectedProjectID == selection.projectID, !store.isArchive else { return }
-            router.showInMainWindow(.home); dismiss(); onOpen?()
+            // 새 서버면 비서 대화에서 이어 간다.
+            router.showInMainWindow(store.serverSecretaryAlways ? .chat : .home); dismiss(); onOpen?()
         }
     }
 
@@ -579,6 +610,11 @@ struct ProjectManageView: View {
         }
         if store.isDemo {
             if store.state?.project.id == selection.projectID { snapshot = store.state; name = project?.name ?? ""; cwd = project?.cwd ?? "" }
+            // 샘플에서도 비서 칸의 모양은 보인다(고칠 수는 없다).
+            if selection.mode == .settings, let mode = snapshot?.project.secretaryMode {
+                let setting = SecretaryModeSetting(enabled: true, cli: mode.cli)
+                secretaryBase = setting; secretary = setting; flowBase = ProjectFlow(); flow = ProjectFlow()
+            }
             return
         }
         guard let api = store.api else { error = String(localized: "서버에 연결해 주세요"); return }
@@ -595,7 +631,7 @@ struct ProjectManageView: View {
             } else { worktreeBase = nil; worktree = nil; worktreeInfo = nil }
             // 0.4.0: 꺼진 프로젝트의 응답에는 flow 가 없어 저장된 값을 따로 읽는다. 읽지 못하면 묶음을 두지 않는다.
             flowBase = nil; flow = nil
-            if selection.mode == .settings, ProjectFlowField.offered(store.serverFeatures) || FirstTalkRows.offered(store.serverFeatures), !result.project.isHq,
+            if selection.mode == .settings, ProjectFlowField.offered(store.serverFeatures) || FirstTalkRows.offered(store.serverFeatures) || store.serverSecretaryAlways, !result.project.isHq,
                let current = try? await api.projectFlow(projectID: selection.projectID) {
                 guard !Task.isCancelled, namespace == store.writeNamespace, current.project.id == selection.projectID else { return }
                 flowBase = current.flow; flow = current.flow
@@ -607,10 +643,10 @@ struct ProjectManageView: View {
         }
     }
 
-    /// 0.3.0: 비서 모드는 꺼졌어도 고른 AI 가 있어 따로 읽는다(서버가 알 때만, 본사는 켤 수 없다). 읽지 못하면 줄을 두지 않는다.
+    /// 비서가 쓸 AI 와 고를 수 있는 AI 를 따로 읽는다. 읽지 못하면 줄을 두지 않는다.
     /// 0.4.0: 설정 창에서만, 나머지를 먼저 쓸 수 있게 한 뒤에 읽는다(loadingSecretary).
     private func loadSecretary() async {
-        guard selection.mode == .settings, let project = snapshot?.project, !project.isHq, store.serverSecretaryMode, let api = store.api else { return }
+        guard selection.mode == .settings, snapshot != nil, hasSecretary, let api = store.api else { return }
         secretaryBase = nil; secretary = nil; secretaryAI = nil; secretaryAIChosen = false
         loadingSecretary = true
         defer { loadingSecretary = false }
@@ -637,21 +673,23 @@ struct ProjectManageView: View {
                 guard namespace == store.writeNamespace else { return }
                 error = String(localized: "이름·폴더는 저장했지만 개인 도구 설정은 저장하지 못했습니다. 다시 저장해 주세요."); return
             }
+            // 비서 AI 를 바꾸지 못해도 나머지 설정은 저장한다(비서를 띄우는 일은 로그인·설치에 걸릴 수 있다).
+            var missed: [String] = []
             if selection.mode == .settings, let failure = await saveSecretary() {
                 guard namespace == store.writeNamespace else { return }
-                let wanted = secretary.flatMap { $0.enabled ? $0.cli : nil }
-                error = SecretarySaveText.failure(failure, missingCLI: wanted.flatMap { store.cliMissing($0) ? $0 : nil }); return
+                missed.append(SecretarySaveText.failure(failure, missingCLI: secretary.flatMap { store.cliMissing($0.cli) ? $0.cli : nil }))
             }
             if selection.mode == .settings, let failure = await saveWorktrees() {
                 guard namespace == store.writeNamespace else { return }
-                error = [String(localized: "이름·폴더는 저장했지만 팀장별 작업본 설정은 바꾸지 못했습니다."), failure]
-                    .filter { !$0.isEmpty }.joined(separator: " "); return
+                missed.append([String(localized: "이름·폴더는 저장했지만 팀장별 작업본 설정은 바꾸지 못했습니다."), failure]
+                    .filter { !$0.isEmpty }.joined(separator: " "))
             }
             if selection.mode == .settings, let failure = await saveFlow() {
                 guard namespace == store.writeNamespace else { return }
-                error = [String(localized: "이름·폴더는 저장했지만 일하는 방식은 바꾸지 못했습니다."), failure]
-                    .filter { !$0.isEmpty }.joined(separator: " "); return
+                missed.append([String(localized: "이름·폴더는 저장했지만 일하는 방식은 바꾸지 못했습니다."), failure]
+                    .filter { !$0.isEmpty }.joined(separator: " "))
             }
+            if !missed.isEmpty { error = missed.joined(separator: "\n"); return }
             // 0.3.0: 켤 때 서버가 준 경고는 스위치 아래에서 읽게 창을 둔다(단추가 '닫기'로 바뀐다).
             if selection.mode == .settings, !worktreeWarnings.isEmpty { succeeded = true; return }
             if selection.mode == .archive {
@@ -667,16 +705,16 @@ struct ProjectManageView: View {
     }
 }
 
-/// 비서 모드를 켤 때의 안내.
+/// 비서 설정을 저장할 때의 안내.
 enum SecretarySaveText {
     static func missingCLI(_ cli: String) -> String {
         String(localized: "\(providerFullName(cli))가 설치돼 있지 않습니다. 서버가 도는 Mac에 설치하거나 다른 AI를 골라 주세요.")
     }
-    /// 이름·폴더는 저장됐고 비서 모드만 실패했다. 고른 AI 가 깔려 있지 않으면 기다려도 늘 같으므로 할 일을 말한다.
-    /// 이미 켜진 채 AI 만 바꾸다 실패하면 서버가 앞의 비서로 되돌린다: 꺼진 것으로 읽히지 않게 '켜지'가 아니라 '바꾸지 못했습니다'라고 한다.
+    static func signedOut(_ cli: String) -> String { String(localized: "\(providerName(cli)) 로그인이 필요합니다. 설정의 'AI 계정'에서 로그인하세요") }
+    /// 이름·폴더는 저장됐고 비서 설정만 실패했다. 고른 AI 가 깔려 있지 않으면 기다려도 늘 같으므로 할 일을 말한다.
     static func failure(_ reason: String, missingCLI cli: String?) -> String {
-        if let cli { return String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다.") + " " + missingCLI(cli) }
-        return [String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), reason]
+        if let cli { return String(localized: "이름·폴더는 저장했지만 비서 설정은 바꾸지 못했습니다.") + " " + missingCLI(cli) }
+        return [String(localized: "이름·폴더는 저장했지만 비서 설정은 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), reason]
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
@@ -758,7 +796,7 @@ private struct ProjectManagementSheets: ViewModifier {
                         InlineNotice(tone: notice.failed ? .attention : notice.running ? .neutral : .success,
                                      title: notice.running ? String(localized: "프로젝트 준비 중") : notice.failed ? String(localized: "프로젝트 만들기 결과") : String(localized: "프로젝트를 만들었습니다"),
                                      detail: message,
-                                     actionTitle: notice.projectID == nil ? String(localized: "닫기") : notice.failed ? String(localized: "프로젝트 확인") : String(localized: "총괄에게 첫 일 맡기기")) {
+                                     actionTitle: notice.projectID == nil ? String(localized: "닫기") : notice.failed ? String(localized: "프로젝트 확인") : store.serverSecretaryAlways ? String(localized: "비서에게 첫 일 맡기기") : String(localized: "총괄에게 첫 일 맡기기")) {
                             if let id = notice.projectID {
                                 Task { await ProjectCreationNotice.openProject(id, store: store, router: router) }
                             } else { notice.clear() }

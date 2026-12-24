@@ -175,6 +175,10 @@ extension AppStore {
             // 0.3.0: 비서 모드를 아는 서버. 옛 서버면 프로젝트 설정 창에 그 줄이 없다.
             let secretaryMode = capabilities.capabilities?.secretaryMode == true
             if serverSecretaryMode != secretaryMode { serverSecretaryMode = secretaryMode }
+            // 0.4.0: 모든 프로젝트에 비서가 있는 서버.
+            let always = capabilities.capabilities?.secretaryAlways == true
+            if serverSecretaryAlways != always { serverSecretaryAlways = always }
+            if !serverCapabilitiesAnswered { serverCapabilitiesAnswered = true }
             // 0.3.0: 팀장별 작업본을 아는 서버. 옛 서버면 프로젝트 설정 창에 그 줄이 없다.
             let worktrees = capabilities.capabilities?.worktrees == true
             if serverWorktrees != worktrees { serverWorktrees = worktrees }
@@ -222,7 +226,10 @@ extension AppStore {
             // unadvertised v1 path; it never clears a previously confirmed v2 contract.
             capabilitiesLoaded = true; capabilityProbeFailed = true
             // 기능 조회를 모르는 옛 서버로 되돌아갔다: 마지막 답을 믿지 않는다. 잠깐의 실패면 그대로 둔다.
-            if (error as? APIError)?.status == 404, self.api != nil { settleRecall(answer: false) }
+            if (error as? APIError)?.status == 404 {
+                serverSecretaryAlways = false; serverCapabilitiesAnswered = true
+                if self.api != nil { settleRecall(answer: false) }
+            }
         }
     }
 

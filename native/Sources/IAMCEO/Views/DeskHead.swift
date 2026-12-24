@@ -142,7 +142,7 @@ private struct DeskStatusLine: View {
     }
 }
 
-/// 대화 바로 위: 연결·안내 띠 하나, 방이면 돌아가기 줄, 막힌 까닭 한 줄. 아무 일도 없으면 높이가 0 이다.
+/// 대화 바로 위: 연결·안내 띠 하나, 방이면 돌아가기 줄, 막힌 까닭 한 줄, 비서 안내 카드. 아무 일도 없으면 높이가 0 이다.
 struct DeskTop: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
@@ -153,6 +153,10 @@ struct DeskTop: View {
             StatusStrips(folded: true, gutter: roomy ? 40 : 20)
             if DeskRooms.inside(store: store, router: router) { DeskRoomBar() }
             DeskGateLine()
+            SecretaryIntroCard()
+                .frame(maxWidth: 880 - (roomy ? 80 : 40))
+                .padding(.horizontal, roomy ? 40 : 20)
+                .frame(maxWidth: .infinity)
         }
     }
 }

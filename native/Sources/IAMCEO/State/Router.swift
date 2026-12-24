@@ -255,6 +255,11 @@ final class Router {
         if panels { enterDesk(); heldDestination = destination; return }
         restoringDestination = true; self.destination = destination; restoringDestination = false
     }
+    /// 옛 첫 화면(홈)을 그냥 보고 있었으면 비서 대화로 옮긴다. 다른 화면을 골랐거나 무엇을 열어 두었거나 알림을 여는 중이면 그대로 둔다.
+    func meetSecretary() {
+        guard usesPhoneNavigation, destination == .home, phonePaths[.home]?.isEmpty != false, pendingRoute == nil, !isOpeningNotification else { return }
+        restoreDestination(.chat)
+    }
     func showInMainWindow(_ destination: Destination) {
         go(destination); showSettings = false; mainWindowRequest &+= 1
     }

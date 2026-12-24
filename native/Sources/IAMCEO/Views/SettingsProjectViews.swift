@@ -168,6 +168,8 @@ struct NewProjectView: View {
     @State private var providerDefaulted = false
     /// 사용자가 CLI 칸을 직접 골랐다. 고르기 전에는 고르는 칸이 바뀔 때(모델 목록이 늦게 와 Gemini 칸이 생길 때) 처음 값을 다시 맞춘다.
     @State private var providerPicked = false
+    /// 비서가 쓸 AI. 직접 고르기 전에는 처음 값(startingSecretaryCLI)을 따른다. 모든 프로젝트에 비서가 있는 서버에서만 보인다.
+    @State private var pickedSecretaryCLI: String?
     /// "이 폴더를 신뢰하고…": on to begin with. The server then answers the CLI's own folder-trust window itself.
     @State private var trustFolder = true
     @State private var working = false
@@ -188,6 +190,9 @@ struct NewProjectView: View {
         if !store.canWrite { return (String(localized: "서버에 연결되지 않았습니다"), String(localized: "연결된 뒤에 만들 수 있습니다. 적은 내용은 이 창을 닫기 전까지 남아 있습니다.")) }
         return nil
     }
+    /// 새 프로젝트에도 비서가 함께 생기는 서버인가. 아니면 화면은 예전 그대로다.
+    private var withSecretary: Bool { store.serverSecretaryAlways }
+    private var secretaryCLI: String { pickedSecretaryCLI ?? store.startingSecretaryCLI(pm: provider) }
     private var coreUnavailable: CoreRuntime? {
         guard let core = store.runtime?.core, !core.available else { return nil }
         return core
@@ -208,14 +213,14 @@ struct NewProjectView: View {
     }
 
     private var projectSheet: some View {
-        CESheet(String(localized: "새 프로젝트"), subtitle: String(localized: "작업 폴더를 고르면 총괄이 바로 일을 시작합니다."), icon: "folder.badge.plus", width: 520,
+        CESheet(String(localized: "새 프로젝트"), subtitle: withSecretary ? String(localized: "작업 폴더를 고르면 비서와 PM이 바로 준비됩니다.") : String(localized: "작업 폴더를 고르면 총괄이 바로 일을 시작합니다."), icon: "folder.badge.plus", width: 520,
                 onClose: { dismiss() }) {
             form
         } footer: {
             Button(working ? "뒤에서 계속 만들기" : partial == nil && createdID == nil ? "취소" : "닫기") { dismiss() }
                 .ceSecondaryButton()
             if let createdID {
-                Button("총괄에게 첫 일 맡기기") { Task { await openCreated(createdID) } }.ceProminentButton()
+                Button(withSecretary ? "비서에게 첫 일 맡기기" : "총괄에게 첫 일 맡기기") { Task { await openCreated(createdID) } }.ceProminentButton()
             } else if partial != nil {
                 Button { Task { await retryConductor() } } label: { busyLabel(working ? String(localized: "띄우는 중") : String(localized: "다시 시도")) }
                     .ceProminentButton()
@@ -302,10 +307,11 @@ struct NewProjectView: View {
                     // One line for every way a folder gets here (picked, newly made, cloned from GitHub).
                     if showsFolderTrust { folderTrustRow }
                 }
-                SetupField(String(localized: "총괄이 쓸 AI"), hint: store.missingCLINote(store.offeredCLIs.map(\.rawValue))) {
+                if withSecretary { secretaryAIField }
+                SetupField(leadAITitle, hint: store.missingCLINote(store.offeredCLIs.map(\.rawValue))) {
                     // 칸에는 짧은 이름만 둔다(세 칸이 iPhone 폭에 들어가게). 깔려 있지 않은 CLI 는 칸 아래 줄에 적는다.
                     SettingsSegments(options: store.offeredCLIs.map { SettingsSegments.Option(id: $0.rawValue, title: $0.title) },
-                                     selection: provider, label: String(localized: "총괄이 쓸 AI"), fill: true) { provider = $0; providerPicked = true }
+                                     selection: provider, label: leadAITitle, fill: true) { provider = $0; providerPicked = true }
                 }
                 // 새 팀장 시트와 같은 안내: 고른 CLI 가 깔려 있지 않으면 알리고, Gemini 면 첫 설정을 알린다.
                 if store.cliMissing(provider) {
@@ -316,7 +322,9 @@ struct NewProjectView: View {
                     })
                 } else if CLIInstall.signedOut(provider, runtime: store.runtime) {
                     InlineNotice(tone: .attention, icon: "person.crop.circle.badge.exclamationmark", title: String(localized: "\(providerFullName(provider)) 로그인이 필요할 수 있습니다"),
-                                 detail: String(localized: "서버 Mac에서 로그인 기록을 찾지 못했습니다. 로그인하지 않았다면 총괄이 일을 시작하지 못합니다. API 키 등 다른 방법으로 쓰고 있다면 그대로 만들어도 됩니다."),
+                                 detail: withSecretary
+                                    ? String(localized: "서버 Mac에서 로그인 기록을 찾지 못했습니다. 로그인하지 않았다면 PM이 일을 시작하지 못합니다. API 키 등 다른 방법으로 쓰고 있다면 그대로 만들어도 됩니다.")
+                                    : String(localized: "서버 Mac에서 로그인 기록을 찾지 못했습니다. 로그인하지 않았다면 총괄이 일을 시작하지 못합니다. API 키 등 다른 방법으로 쓰고 있다면 그대로 만들어도 됩니다."),
                                  actionTitle: String(localized: "로그인"), action: { loginTarget = CLILoginTarget(cli: provider) },
                                  actionDisabled: store.connectionStatus != .connected)
                 } else if provider == RankSettingsCLI.gemini.rawValue {
@@ -328,22 +336,38 @@ struct NewProjectView: View {
                 InlineNotice(title: String(localized: "프로젝트를 만드는 중입니다"), detail: String(localized: "이 창을 닫아도 만들기는 계속됩니다. 결과는 안내 띠로 알려 드립니다."))
             }
             if createdID != nil {
-                InlineNotice(tone: .success, title: String(localized: "프로젝트를 만들었습니다"), detail: String(localized: "총괄에게 첫 일을 맡겨 보세요."))
+                InlineNotice(tone: .success, title: String(localized: "프로젝트를 만들었습니다"), detail: withSecretary ? String(localized: "비서에게 첫 일을 맡겨 보세요.") : String(localized: "총괄에게 첫 일을 맡겨 보세요."))
             }
             if let core = coreUnavailable, partial == nil {
                 InlineNotice(tone: .attention, icon: "exclamationmark.triangle",
                              title: core.installed ? String(localized: "실행 엔진을 쓸 수 없습니다") : String(localized: "실행 엔진(herdr-core)이 설치되지 않았습니다"),
-                             detail: [core.detail, String(localized: "지금 만들면 프로젝트만 생기고 총괄은 뜨지 않을 수 있습니다. 설정 › AI 모델의 실행 환경을 확인하세요.")].compactMap { $0 }.joined(separator: " "),
+                             detail: [core.detail, withSecretary ? String(localized: "지금 만들면 프로젝트만 생기고 비서와 PM은 뜨지 않을 수 있습니다. 설정 › AI 모델의 실행 환경을 확인하세요.")
+                                                                 : String(localized: "지금 만들면 프로젝트만 생기고 총괄은 뜨지 않을 수 있습니다. 설정 › AI 모델의 실행 환경을 확인하세요.")].compactMap { $0 }.joined(separator: " "),
                              actionTitle: String(localized: "실행 환경 보기"), action: {
                     SettingsView.showRuntime(); dismiss(); router.showSettings = true
                 })
             }
             if let partial {
-                InlineNotice(tone: .danger, icon: "exclamationmark.triangle", title: String(localized: "프로젝트는 만들었지만 총괄을 띄우지 못했습니다"),
-                             detail: partial.detail + String(localized: " 다시 시도하면 같은 프로젝트에 총괄만 다시 띄웁니다."),
+                InlineNotice(tone: .danger, icon: "exclamationmark.triangle", title: withSecretary ? String(localized: "프로젝트는 만들었지만 PM을 띄우지 못했습니다") : String(localized: "프로젝트는 만들었지만 총괄을 띄우지 못했습니다"),
+                             detail: partial.detail + (withSecretary ? String(localized: " 다시 시도하면 같은 프로젝트에 PM만 다시 띄웁니다.") : String(localized: " 다시 시도하면 같은 프로젝트에 총괄만 다시 띄웁니다.")),
                              actionTitle: String(localized: "프로젝트로 가기"), action: { Task { await openPartial() } }, actionDisabled: working)
             }
             if let error { SetupError(error) }
+        }
+    }
+
+    private var leadAITitle: String { withSecretary ? String(localized: "PM이 쓸 AI") : String(localized: "총괄이 쓸 AI") }
+    /// 비서가 쓸 AI. 칸 아래에는 대화가 어디로 가는지, 바로 쓸 수 없으면 무엇을 해야 하는지 적는다.
+    private var secretaryAIField: some View {
+        let cli = secretaryCLI
+        return SetupField(String(localized: "비서가 쓸 AI")) {
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsSegments(options: store.offeredCLIs.map { SettingsSegments.Option(id: $0.rawValue, title: $0.title) },
+                                 selection: cli, label: String(localized: "비서가 쓸 AI"), fill: true) { pickedSecretaryCLI = $0 }
+                let blocked = store.cliMissing(cli) ? SecretarySaveText.missingCLI(cli) : CLIInstall.signedOut(cli, runtime: store.runtime) ? SecretarySaveText.signedOut(cli) : nil
+                Text(blocked ?? SecretarySetupText.sends(cli)).font(SetupFont.hint).foregroundStyle(blocked == nil ? CE.ink2 : CE.attention)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -406,7 +430,7 @@ struct NewProjectView: View {
         working = true
         defer { working = false }
         let result = await ProjectCreationNotice.shared.create(store: store, name: settingsTrim(name), cwd: settingsTrim(cwd), provider: provider,
-                                                                trustFolder: showsFolderTrust && trustFolder)
+                                                                trustFolder: showsFolderTrust && trustFolder, secretaryCLI: withSecretary ? secretaryCLI : nil)
         switch result {
         case .created(let id): createdID = id
         case .partial(let id, let detail): partial = Partial(id: id, detail: detail)
@@ -425,9 +449,9 @@ struct NewProjectView: View {
         if await store.startConductor() {
             guard namespace == store.writeNamespace else { return }
             createdID = target.id; partial = nil
-            ProjectCreationNotice.shared.finish(projectID: target.id, message: String(localized: "총괄이 준비되었습니다. 첫 일을 맡겨 보세요."))
+            ProjectCreationNotice.shared.finish(projectID: target.id, message: withSecretary ? String(localized: "비서와 PM이 준비되었습니다. 첫 일을 맡겨 보세요.") : String(localized: "총괄이 준비되었습니다. 첫 일을 맡겨 보세요."))
         } else {
-            partial?.detail = store.errorMessage.map(friendlyError) ?? String(localized: "총괄을 띄우지 못했습니다.")
+            partial?.detail = store.errorMessage.map(friendlyError) ?? (withSecretary ? String(localized: "PM을 띄우지 못했습니다.") : String(localized: "총괄을 띄우지 못했습니다."))
         }
     }
 

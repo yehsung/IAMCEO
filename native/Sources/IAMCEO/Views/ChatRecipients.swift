@@ -431,6 +431,8 @@ struct ChatCompactNotes: View {
     /// full reason is the tooltip, the member detail and the status explanation. 잠듦 / 안 보임 need no note (sending
     /// wakes or reopens the session; the status badge's tooltip says so).
     func note(for member: Member, wide: Bool) -> ChatNote? {
+        // 0.4.0: 비서가 막혔으면 입력칸 위의 카드가 까닭과 할 일을 말한다(같은 말을 두 번 하지 않는다).
+        if member.id == store.secretaryMember?.id, store.secretarySetup?.blocks == true { return nil }
         let router = router
         let id = member.id
         let detailTitle = member.kind == "worker" ? String(localized: "팀원 보기") : String(localized: "\(store.rankTitle(member)) 보기")

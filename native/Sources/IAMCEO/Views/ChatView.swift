@@ -54,7 +54,11 @@ struct ChatView: View {
             // (iPhone 시험 testSecretaryModeDrawsTheOwnerThreadAndTeamNewsApart, 12-23).
             Group {
                 if bare {
-                    VStack(spacing: 0) { ChatCompactNotes(); ChatThread() }
+                    VStack(spacing: 0) {
+                        SecretaryIntroCard().padding(.horizontal, CESpace.l)
+                        ChatCompactNotes()
+                        ChatThread()
+                    }
                 } else {
                     VStack(spacing: 0) { ChatRecipientChips(); ChatCompactNotes(); ChatThread() }
                 }
@@ -99,9 +103,12 @@ private struct ChatInlineComposer: View {
                 // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
                 // 빠른 답 단추는 이 띠가 아니라 대화 목록이 그린다(ChatConversation). 띠의 높이에 넣으면 보내며 줄이 물러나는 순간 시스템이
                 // 목록을 끌어내렸다가 다시 올리고, 띠 밖으로 띄우면(0.3.4) 보이기만 하고 손가락이 닿지 않는다.
-                ComposerBar(target: $router.chatTarget, showsTargetPicker: false,
-                            respondsToFocusRequests: router.destination == .chat && router.phonePaths[.chat]?.isEmpty != false,
-                            autoFocus: team, viewing: .nothing)
+                VStack(spacing: 8) {
+                    SecretarySetupCard()
+                    ComposerBar(target: $router.chatTarget, showsTargetPicker: false,
+                                respondsToFocusRequests: router.destination == .chat && router.phonePaths[.chat]?.isEmpty != false,
+                                autoFocus: team, viewing: .nothing)
+                }
                     .padding(.horizontal, store.isSecretaryThread(router.chatTarget) ? 16 : CESpace.m).padding(.top, 6).padding(.bottom, CESpace.s)
                     .animation(.snappy(duration: 0.3), value: store.sendingEcho(to: router.chatTarget)?.id ?? store.messages.last?.id)
                     // 비서 대화는 유리 입력줄이 대화 위에 떠 있다(어두운 바닥을 깔지 않는다).
@@ -175,7 +182,7 @@ struct ChatPlaceholder: View {
                     withAnimation(CEMotion.fade) { late = true }
                 }
             } else if store.bootstrap != nil && store.projects.isEmpty {
-                ChatEmpty(title: String(localized: "아직 프로젝트가 없습니다"), detail: String(localized: "새 프로젝트를 만들면 총괄과 대화할 수 있습니다."))
+                ChatEmpty(title: String(localized: "아직 프로젝트가 없습니다"), detail: store.serverSecretaryAlways ? String(localized: "새 프로젝트를 만들면 비서와 대화할 수 있습니다.") : String(localized: "새 프로젝트를 만들면 총괄과 대화할 수 있습니다."))
                 Button("새 프로젝트") { router.showNewProject = true }
                     .ceProminentButton()
                     .disabled(!store.canWrite)

@@ -17,7 +17,10 @@ struct DeskComposer: View {
                 ChatTeamComposerFold()
             } else {
                 // 팀 칸을 없앤 화면: 받는 이는 보는 칸과 따로다(router.directTarget). 직접 보낸 뒤에는 비서로 돌아온다.
-                ComposerBar(target: hidden ? $router.directTarget : $router.chatTarget, autoFocus: team, onSent: hidden ? { router.directTarget = nil } : nil)
+                VStack(spacing: 10) {
+                    SecretarySetupCard()
+                    ComposerBar(target: hidden ? $router.directTarget : $router.chatTarget, autoFocus: team, onSent: hidden ? { router.directTarget = nil } : nil)
+                }
             }
         }
         .onChange(of: router.focusComposer) { _, _ in

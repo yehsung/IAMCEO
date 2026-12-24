@@ -13,11 +13,19 @@ struct SecretaryStatus: Equatable {
     /// '읽는 중'·'쉬는 중'처럼 뜻이 넓은 글. 잠깐 스쳐 가지 않게 화면이 1초 늦게 바꾼다.
     var generic = false
 
-    /// 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
+    /// 비서가 쓸 AI 가 없거나 시작하지 못했으면 그것이 먼저다(0.4.0 `setup`). 그다음은 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
     /// 0.4.0 `hq`: 비서 틀의 본사 AI. 스스로 일도 하므로 팀원으로 세지 않고, 일하는 중이면 적어 둔 '지금 하는 일'을 그 아잉이의 일로 보인다.
-    static func resolve(offline: Bool = false, preparing: Bool = false, reply: ChatReplyStatus? = nil, hq: Member? = nil, members: [Member] = [],
+    static func resolve(offline: Bool = false, setup: SecretarySetup? = nil, preparing: Bool = false, reply: ChatReplyStatus? = nil, hq: Member? = nil, members: [Member] = [],
                         decisions: Int = 0, requests: OwnerRequestSummary? = nil) -> SecretaryStatus {
         if offline { return SecretaryStatus(kind: .stuck, text: String(localized: "연결 끊김")) }
+        if let setup {
+            switch setup.state {
+            case .needsAI: return SecretaryStatus(kind: .waitsForMe, text: SecretarySetupText.title(setup))
+            case .failed: return SecretaryStatus(kind: .stuck, text: SecretarySetupText.title(setup))
+            case .starting: return SecretaryStatus(kind: .working, text: SecretarySetupText.title(setup), generic: true)
+            case .unknown: break
+            }
+        }
         if preparing { return SecretaryStatus(kind: .working, text: String(localized: "준비하는 중"), generic: true) }
         if let reply {
             if reply.canStop { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "오래 걸리고 있어요")) }
@@ -84,7 +92,7 @@ extension AppStore {
                                               recall: serverFeatures.recall)
                 .last { $0.memberID == secretary.id }
         }
-        return .resolve(offline: showsOffline, preparing: secretaryPreparing, reply: reply, hq: isHqFront ? secretaryMember : nil, members: members,
+        return .resolve(offline: showsOffline, setup: secretarySetup, preparing: secretaryPreparing, reply: reply, hq: isHqFront ? secretaryMember : nil, members: members,
                         decisions: openDecisions.count, requests: requestSummary)
     }
 }

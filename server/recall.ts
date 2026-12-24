@@ -8,7 +8,7 @@ import type { Member, MessageSource } from "../shared/types.ts";
 import { clockTime, dayText } from "./delivery-text.ts";
 import { v040On } from "./project-flow.ts";
 import { NOTE_WORDS_MAX, noteRow } from "./project-notes.ts";
-import { quoteStays } from "./recall-cuts.ts";
+import { ownerWordsStay } from "./recall-cuts.ts";
 import { around, wantedWords } from "./recall-match.ts";
 import { mayRecall } from "./recall-may.ts";
 import { type DecisionRow, decisionFacts, type Hit, KIND_NAMES, messageHit, pickedText, requestLabel, type RequestRow, requestStays, type Row, ruleLabel, ruleRow, rulesNow, said, searchRecords, secretFree, spokenText } from "./recall-search.ts";
@@ -162,7 +162,7 @@ function openRecord(store: Store, member: Member, key: string): string {
     const row = ruleRow(store, projectId, source.id);
     if (!row) return gone();
     const now = row.removed_at ? rulesNow(store, projectId, row) : null, old = db.query<{ id: string; text: string; created_at: string }, [string, string]>("SELECT id, text, created_at FROM project_rules WHERE project_id = ? AND superseded_by = ? ORDER BY created_at DESC LIMIT 3").all(projectId, row.id);
-    lines.push(`[${ruleLabel(row)}] ${when(row.created_at)}`, `정리한 말: ${secretFree(row.text)}`, ...quoteStays(store, row.source_id, row.quote) && row.quote ? [`대표 원문: ${said(secretFree(row.quote), [], 500)}`] : [], ...row.reason ? [`까닭(비서가 적음): ${secretFree(row.reason)}`] : [],
+    lines.push(`[${ruleLabel(row)}] ${when(row.created_at)}`, `정리한 말: ${secretFree(row.text)}`, ...ownerWordsStay(store, projectId, row.source_id, row.quote) && row.quote ? [`대표 원문: ${said(secretFree(row.quote), [], 500)}`] : [], ...row.reason ? [`까닭(비서가 적음): ${secretFree(row.reason)}`] : [],
       ...now ? [`지금은: ${secretFree(now.text)} · ${dayText(now.created_at)}부터 · ${also({ kind: "rule", id: now.id, at: now.created_at })}`] : [],
       ...old.map(o => `이 결정 전에는: ${secretFree(o.text)} · ${dayText(o.created_at)}부터 · ${also({ kind: "rule", id: o.id, at: o.created_at })}`), ...from(row.source_id));
   } else if (source.kind === "decision") {
@@ -183,7 +183,7 @@ function openRecord(store: Store, member: Member, key: string): string {
   } else {
     const row = noteRow(store, projectId, source.id);
     if (!row || row.state !== "active") return gone();
-    lines.push(`[알아 둘 것] ${when(new Date(row.created_at).toISOString())}`, secretFree(row.text), ...quoteStays(store, row.source_message_id, row.quote) && row.quote ? [`대표 원문: ${said(secretFree(row.quote), [], NOTE_WORDS_MAX * 5)}`] : [], ...from(row.source_message_id));
+    lines.push(`[알아 둘 것] ${when(new Date(row.created_at).toISOString())}`, secretFree(row.text), ...ownerWordsStay(store, projectId, row.source_message_id, row.quote) && row.quote ? [`대표 원문: ${said(secretFree(row.quote), [], NOTE_WORDS_MAX * 5)}`] : [], ...from(row.source_message_id));
   }
   giveKeys(store, member, given);
   const text = [HEAD, ...lines].join("\n");

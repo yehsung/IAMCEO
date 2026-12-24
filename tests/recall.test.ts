@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { newId } from "../server/db.ts";
 import { V040_READY } from "../server/project-flow.ts";
 import { changeProjectRule } from "../server/project-rules.ts";
-import { cutSaid, cutWhole } from "../server/recall-cuts.ts";
+import { cutSaid, cutWhole, ownerWordsStay } from "../server/recall-cuts.ts";
 import { around, matchWords, wantedWords } from "../server/recall-match.ts";
 import { RECALL_READ } from "../server/recall-search.ts";
+import { confirmQuote } from "../server/secretary-asked.ts";
 import { listAgentTools } from "../server/agent-tools.ts";
 import type { MessageSource } from "../shared/types.ts";
 import { ownerSays, secretaryOn, until, withWorker } from "./secretary-fixture.ts";
@@ -164,6 +165,38 @@ describe("찾기", () => {
     expect(blue).toContain("정리한 말: 색은 파랑");
     expect(blue).not.toContain("병원");
     expect(blue).toContain("비밀번호는 ••••야");
+  });
+
+  test("짧은 답으로 정한 결정과 결재: 물음이나 앞 말을 잊으라고 했으면 함께 옮겨 적은 원문도 나오지 않는다", async () => {
+    const t = await world(), ago = (minutes: number) => minutes / 1440;
+    const pick = (body: string, question: string, minutes: number) => { const a = t.owner(body, ago(minutes)), q = t.answer(question, ago(minutes - 1), { choices: ["네", "아니요"], replyTo: a.id }); return { a, q, yes: t.owner("응", ago(minutes - 2)) }; };
+    const by = (source: { id: string }) => t.store.getMessage(source.id)!, secretary = t.store.requireMember(t.secretary.id);
+    const talks = [pick("회의를 오후로 바꿔 줘. 오전엔 치과에 가", "회의를 오후로 바꿀까요?", 60), pick("간판은 파랑이 나아. 이사 준비로 바빠", "간판을 파랑으로 정할까요?", 50), pick("상자는 두꺼운 것으로. 허리가 아파서", "상자를 두꺼운 것으로 할까요?", 40)] as const;
+    changeProjectRule(t.orch, secretary, { action: "add", text: "회의는 오후에 한다", kind: "decision", reason: null, supersedes: null, sourceMessageId: talks[0].yes.id });
+    const at = new Date(Date.now() - 30 * 60_000).toISOString(), answered = { answered_at: at, answered_by: "secretary" };
+    t.decision({ title: "간판 색", choice: "a", ...answered, answer_source_message_id: talks[1].yes.id, answer_quote: confirmQuote(t.store, by(talks[1].yes)) });
+    const item = (id: string, yes: { id: string }) => ({ id, title: "상자 두께", options: [], rec: "", recReason: "", answer: { choice: null, note: null, at, answeredBy: "secretary", sourceMessageId: yes.id, quote: confirmQuote(t.store, by(yes)) } });
+    t.decision({ title: "상자 고르기", options: "[]", ...answered, items_json: JSON.stringify([item("1", talks[2].yes)]) });
+    const closed = t.owner("포장은 종이로 하자. 비염이 심해졌어", 2);
+    t.decision({ title: "포장 재료", status: "closed", close_kind: "decided", closed_at: at, close_quote: closed.body });
+    const secrets = ["치과", "이사 준비", "허리", "비염"], open = async (text: string, part: string) => t.recall({ open: keyIn(text, part) });
+    const before = await t.words("회의는", "간판 색", "상자 고르기", "포장 재료");
+    for (const word of secrets) expect(before).toContain(word);
+    cutWhole(t.store, [talks[0].a.id, closed.id]); cutSaid(t.store, talks[1].a.id, "이사 준비로 바빠"); cutWhole(t.store, [talks[2].q.id, talks[2].a.id]);
+    const after = await t.words("회의는", "간판 색", "상자 고르기", "포장 재료");
+    expect(lines(after).filter(line => /\[(결정|결재)/.test(line))).toHaveLength(4);
+    for (const text of [after, await open(after, "회의는 오후에"), await open(after, "간판 색"), await open(after, "상자 고르기"), await open(after, "포장 재료")]) for (const word of secrets) expect(text).not.toContain(word);
+    for (const word of secrets) expect(await t.recall({ words: [word] })).toContain("찾은 것이 없다");
+  });
+  test("근거 글을 모르는 원문은 가린 말이 들었을 때만 뺀다. 비서가 바뀌어 물음을 못 찾아도 앞 말을 본다", async () => {
+    const t = await world(), a = t.owner("포장은 종이로 하자. 비염이 심해졌어", 2), stays = (quote: string, id: string | null = null) => ownerWordsStay(t.store, t.project.id, id, quote);
+    t.owner("색은 파랑으로 하자", 2);
+    expect(stays(a.body)).toBe(true);
+    cutSaid(t.store, a.id, "비염이 심해졌어");
+    expect([stays(a.body), stays("비염이 심해졌어"), stays("포장은 종이로 하자"), stays("색은 파랑으로 하자")]).toEqual([false, false, true, true]);
+    const yes = t.owner("응", 1);
+    expect(stays(`${a.body} → 확인 「종이로 할까요?」: 응`, yes.id)).toBe(false);
+    expect(stays("종이로 → 확인 「종이로 할까요?」: 응", yes.id)).toBe(true);
   });
 
   test("시간이 모자라면 멈추고 못 본 것을 적는다. 조각으로 나눠 읽어도 빠지는 글이 없다", async () => {

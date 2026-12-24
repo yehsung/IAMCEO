@@ -1,8 +1,9 @@
 // 0.4.0: 대표가 잊으라고 한 말을 비서에게 다시 싣지 않는다. 대화의 글은 지우지 않고(화면에는 남는다) 가릴 자리만 messages.recall_cuts_json 에 적는다.
 // - 지난 글을 AI 에게 다시 싣는 자리는 모두 recallable 을 지난다: 찾기(recall)와 그 앞뒤 글, 이어받기. 새 자리를 만들면 이것을 부른다.
 // - 가리는 때: 기억을 지울 때(owner-memory.ts, project-notes.ts)와 "그 얘기는 잊어 줘"(remember 의 forget).
-// - 다른 글이나 팀 보고, 결재, 요청 요약에 옮겨진 같은 말은 찾아내지 못한다.
-import { quotePlaces, sentencesOf } from "./checks/pieces.ts";
+// - 결정과 결재에 옮겨 적은 대표 원문은 ownerWordsStay 로 가린다. 다른 글이나 팀 보고, 결재의 물은 내용, 정리한 말과 요청 요약에 옮겨진 같은 말은 찾아내지 못한다.
+// - 지금 지키는 결정은 지침과 rule list 에 대표 원문째 남는다. 결정은 대표가 뺄 때까지 살아 있기 때문이다.
+import { letters, quotePlaces, sentencesOf } from "./checks/pieces.ts";
 import { hasOwnerMemoryMarks, hasRecallCuts } from "./db-v34.ts";
 import { hideSecrets } from "./said-secrets.ts";
 import { confirmedQuestion } from "./secretary-asked.ts";
@@ -42,6 +43,33 @@ export function quoteStays(store: Db, messageId: string | null | undefined, quot
   if (!cuts || cuts === "all") return !cuts;
   const body = store.db.query<{ body: string }, [string]>("SELECT body FROM messages WHERE id = ?").get(messageId!)!.body, places = quotePlaces(body, quote);
   return places.length > 0 && !places.some(place => cuts.some(([start, end]) => start < place.end && place.start < end));
+}
+
+/** 옮겨 적은 원문을 만든 대로 나눈다: '앞 말 → 확인 「물음」: 응'(secretary-asked.ts confirmQuote). 줄인 끝의 '…'도 뗀다. */
+const quotedParts = (quote: string): string[] => quote.split(/ → 확인 「|^확인 「|」: /).map(part => part.replace(/…$/, "").trim()).filter(part => letters(part) >= 4);
+/** 이 프로젝트에서 잊으라고 한 말이 이 원문에 들어 있는가. 근거 글을 모를 때만 쓴다. */
+function holdsForgotten(store: Db, projectId: string, quote: string): boolean {
+  const parts = quotedParts(quote), rows = parts.length ? store.db.query<{ title: string; body: string; cuts: string }, [string]>("SELECT title, body, recall_cuts_json AS cuts FROM messages WHERE project_id = ? AND recall_cuts_json IS NOT NULL").all(projectId) : [];
+  return rows.some(row => {
+    const cuts = parseCuts(row.cuts), text = cuts === "all" ? `${row.title}\n${row.body}` : row.body, gone = cuts === "all" ? [[0, text.length] as const] : cuts ?? [];
+    return parts.some(part => quotePlaces(text, part).some(place => gone.some(([start, end]) => start < place.end && place.start < end))
+      || gone.some(([start, end]) => { const said = text.slice(start, end).trim().replace(/[.!?。]+$/, ""); return letters(said) >= 4 && quotePlaces(part, said).length > 0; }));
+  });
+}
+/**
+ * 결정·결재에 옮겨 적은 대표 원문을 다시 보여도 되는가. 짧은 답('응')이 근거면 원문에 그 물음과 원래 말이 함께 들어 있어 셋을 다 본다.
+ * 근거 글을 모르거나(대표 말로 닫은 결재) 원문의 자리를 못 찾으면 이 프로젝트에서 가린 말이 들어 있는지 본다.
+ */
+export function ownerWordsStay(store: Store, projectId: string, sourceId: string | null | undefined, quote: string | null): boolean {
+  if (!quote || !hasRecallCuts(store.db)) return true;
+  const source = sourceId ? store.getMessage(sourceId) : null;
+  if (source) {
+    if (!quoteStays(store, source.id, quote)) return false;
+    const asked = confirmedQuestion(store, source);
+    if (asked && [asked.id, asked.original?.id].some(id => id && cutsOf(store, id))) return false;
+    if (asked || quotePlaces(source.body, quote).length) return true;
+  }
+  return !holdsForgotten(store, projectId, quote);
 }
 
 function saveCuts(store: Db, messageId: string, cuts: Cuts): void {

@@ -116,7 +116,7 @@ export async function runRecall(store: Store, member: Member, a: RecallArgs): Pr
   const span = `${first ? `${dayText(first)}부터 ` : ""}${a.to ? `${dayText(dayStart(a.to)!.getTime())}까지` : "오늘까지"} ${missed.length ? "가운데 일부만 봄" : "봄"}`, tail = [...missed.length ? [`시간이 모자라 다 못 봄: ${missed.join(", ")}. 기간을 좁히거나 only 를 주면 볼 수 있다`] : [], ...notes];
   if (!hits.length && missed.length) {
     // 덜 본 것을 없는 것으로 알리지 않는다.
-    const next = count.n < RECALL_LIMITS.perTurn ? "없는 것이 아니라 덜 본 것이다. 같은 낱말에 `to`를 위에 적은 날로 주어 한 번 더 찾는다" : "대표에게 \"최근 기록에서는 못 찾았어요. 언제쯤이었는지 알려 주시면 그때를 볼게요.\"라고 한다. 없다고 잘라 말하지 않는다";
+    const next = count.n < RECALL_LIMITS.perTurn ? "없는 것이 아니라 덜 본 것이다. 같은 낱말에 `to`(위에 적은 날)나 `only`를 주어 한 번 더 찾는다" : "대표에게 \"최근 기록에서는 못 찾았어요. 언제쯤이었는지 알려 주시면 그때를 볼게요.\"라고 한다. 없다고 잘라 말하지 않는다";
     return [`아직 찾지 못했다 · ${span}`, ...tail, `${next}. 지어내지 않는다.`].join("\n");
   }
   if (!hits.length) {

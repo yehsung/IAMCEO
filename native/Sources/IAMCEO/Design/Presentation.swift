@@ -296,7 +296,7 @@ struct PermissionModeChoice: Identifiable, Sendable, Equatable {
     static let firstRunConfirm = String(localized: "이대로 시작")
 }
 
-/// 팀장 상세 '문맥' 줄의 압축 상태 글(TeamView). 서버의 문맥 상태(contextState.compaction)의 단계·까닭으로 고른다.
+/// 팀장 상세 '문맥' 줄의 압축 상태 글(MemberDetailView). 서버의 문맥 상태(contextState.compaction)의 단계·까닭으로 고른다.
 enum CompactionText {
     /// 압축 단계 한 줄.
     static func label(_ compact: ContextCompaction?) -> String {
@@ -921,19 +921,6 @@ private func keepsEnglishReason(_ raw: String) -> Bool {
     return !text.isEmpty && !text.hasPrefix("Request failed (") && !text.contains("IAMCEO.")
         // Foundation 이 지어낸 "The operation couldn’t be completed. (X error 1.)" 는 읽을 수 없는 문장이다.
         && text.range(of: #"\([^()]* error -?\d+\.?\)"#, options: .regularExpression) == nil
-}
-
-/// 을/를 after a Korean word (by its last syllable's final consonant).
-/// 영어 화면에는 조사가 없다(빈 글자).
-func objectParticle(_ word: String) -> String { !appUsesParticles ? "" : hasFinalConsonant(word) ? "을" : "를" }
-/// 이/가 — the subject form, same rule.
-func subjectParticle(_ word: String) -> String { !appUsesParticles ? "" : hasFinalConsonant(word) ? "이" : "가" }
-private func hasFinalConsonant(_ word: String) -> Bool {
-    // 0.3.1(A13): 비서 모드의 PM 은 화면에서 'PM'(피엠)이라 받침이 있다('PM이', 'PM을'). 정확히 'PM' 일 때만이다:
-    // 'PM'으로 끝나는 다른 이름(모드 꺼진 프로젝트의 '결제 PM' 등)의 조사는 예전 그대로 둔다(critic D2).
-    if word == "PM" { return true }
-    guard let scalar = word.unicodeScalars.last, (0xAC00...0xD7A3).contains(scalar.value) else { return false }
-    return (scalar.value - 0xAC00) % 28 != 0
 }
 
 /// Why a delivery is still waiting, in the CEO's words (server `waitReason`, wave UX-T1), with how long it has waited.

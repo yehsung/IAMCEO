@@ -11,7 +11,7 @@ import UIKit
 // 아티팩트(직원이 만든 HTML 페이지) 격리 규칙. 보안 설정은 바꾸지 않는다.
 // 바깥으로 나가는 요청(HTTP(S)·WS(S)·file·FTP(S))은 내용 차단 규칙으로 막고, 차단 규칙을 만들지 못하면 페이지를 보이지 않는다.
 // 앱이 넣은 첫 문서와 그 안의 srcdoc 틀만 열리고, 새 창·바깥 이동은 열지 않는다. 페이지 스크립트는 불투명한 sandbox 안에서
-// 돌고, 높이 재기·링크 알림은 앱만의 격리된 스크립트 세계에서 한다. 링크를 열지 묻는 화면(SandboxedHTML)은 Views/FilesView.swift 에 있다.
+// 돌고, 높이 재기·링크 알림은 앱만의 격리된 스크립트 세계에서 한다. 링크를 열지 묻는 화면(SandboxedHTML)은 Views/FileWebView.swift 에 있다.
 
 /// WebKit's URL-filter regex subset does not support disjunction. Keep each scheme family separate.
 /// CSP still limits resources to inline styles and data images/fonts; these rules also block FTP(S).

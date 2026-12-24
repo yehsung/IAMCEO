@@ -263,11 +263,13 @@ final class AppLanguageWiringTests: XCTestCase {
         let locked = try XCTUnwrap(source.range(of: "if store.bootstrap == nil && item.needsServer {", range: content.upperBound..<empty.lowerBound))
         XCTAssertTrue(source[locked.upperBound..<empty.lowerBound].contains("if item == .general { appLanguageGroup }"),
                       "연결 전 빈 화면 위에 언어 줄")
-        let connection = try XCTUnwrap(source.range(of: "struct ConnectionView: View {"))
-        let card = try XCTUnwrap(source.range(of: "private var card: some View {", range: connection.upperBound..<source.endIndex))
-        let cardEnd = try XCTUnwrap(source.range(of: ".modifier(ThickCardSurface())", range: card.upperBound..<source.endIndex))
-        XCTAssertTrue(source[card.upperBound..<cardEnd.lowerBound].contains("AppLanguageQuickMenu(settings: AppLanguageSettings.shared)"),
+        let setup = try String(contentsOf: sources.appendingPathComponent("Views/ConnectionView.swift"), encoding: .utf8)
+        let connection = try XCTUnwrap(setup.range(of: "struct ConnectionView: View {"))
+        let card = try XCTUnwrap(setup.range(of: "private var card: some View {", range: connection.upperBound..<setup.endIndex))
+        let cardEnd = try XCTUnwrap(setup.range(of: ".modifier(ThickCardSurface())", range: card.upperBound..<setup.endIndex))
+        XCTAssertTrue(setup[card.upperBound..<cardEnd.lowerBound].contains("AppLanguageQuickMenu(settings: AppLanguageSettings.shared)"),
                       "iPhone 연결 화면의 언어 메뉴")
-        XCTAssertTrue(source.contains("if settings.choice != choice { settings.select(choice) }"), "고른 항목을 다시 눌러도 바뀌지 않는다")
+        let device = try String(contentsOf: sources.appendingPathComponent("Views/SettingsDeviceGroup.swift"), encoding: .utf8)
+        XCTAssertTrue(device.contains("if settings.choice != choice { settings.select(choice) }"), "고른 항목을 다시 눌러도 바뀌지 않는다")
     }
 }

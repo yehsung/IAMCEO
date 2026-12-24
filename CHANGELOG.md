@@ -28,6 +28,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 독립된 작업 공간(작업본)에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 반영·push·배포를 하지 않도록 막습니다(실수를 막기 위한 안전장치이며 완벽한 차단은 아닙니다).
 - **카드를 눌러 팀장의 작업을 기준 브랜치에 반영합니다(팀장별 작업본).** 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
 - **내용이 긴 승인 카드에서 앱이 멈추던 문제와, iPhone에서 빠른 답변 버튼이 눌리지 않던 문제를 고쳤습니다.**
+- **AI 사용 한도가 갑자기 낮게 보이던 문제를 고쳤습니다.** 쉬고 있던 팀장이 예전에 받은 한도를 다시 보내면, 실제로는 90%인데 37%처럼 보일 때가 있었습니다. 이제 방금 AI를 사용한 팀장이 알려 준 값만 씁니다.
 
 작업 확인하기
 
@@ -376,6 +377,7 @@ Decisions
 - **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own worktree start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).
 - **Merge a staff member's work by pressing a card (per-staff worktrees).** You are told early when two staff members are changing the same file.
 - **Fixed the app freezing on long approval cards, and quick replies on iPhone that didn't respond to taps.**
+- **Fixed AI usage limits that suddenly looked too low.** An idle lead could report an old limit again, so 90% could show up as 37%. IAMCEO now only trusts numbers from a lead that has just used its AI.
 
 Checking the work
 

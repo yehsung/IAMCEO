@@ -221,6 +221,11 @@ const LIMIT_UPSERT = `INSERT INTO usage_limits (provider, window_id, window_minu
           ON CONFLICT(provider, window_id) DO UPDATE SET window_minutes = excluded.window_minutes, used_pct = excluded.used_pct,
             resets_at = excluded.resets_at, observed_at = excluded.observed_at
           WHERE excluded.observed_at > usage_limits.observed_at`;
+/**
+ * 방금 AI 를 썼다는 근거가 없는 표본의 한도. 쉬는 세션도 상태줄을 다시 그리면서 며칠 전에 받은 한도를 지금 시각으로 다시 적는다(12-24: 90% 이던 주간 한도가
+ * 하루 쉰 세션의 37% 로 덮였다). 그래서 아는 값이 없거나, 아는 창이 이미 초기화되었을 때만 빈자리를 채운다.
+ */
+const LIMIT_FILL = LIMIT_UPSERT + " AND usage_limits.resets_at IS NOT NULL AND usage_limits.resets_at <= excluded.observed_at";
 
 export class UsageLedger {
   private ready: boolean | null = null;
@@ -234,6 +239,7 @@ export class UsageLedger {
   /**
    * 표본 하나를 넣는다. 늘어난 몫이 있으면 그날 칸에 더하고, 세션의 기준값과 계정 한도를 고친다.
    * 같은 세션의 더 오래된(또는 같은 시각의) 표본, 보존 기한보다 오래된 표본은 넣지 않는다. 넣었으면 참.
+   * 한도는 그 세션이 앞 표본 뒤로 실제로 AI 를 썼을 때(누적 비용, 비용이 없으면 토큰이 늘었을 때)만 지금 값으로 믿는다. Codex 는 사건마다 제 시각이 있어 늘 믿는다.
    */
   ingest(sample: UsageSample, member: UsageMemberRef, now = Date.now(), retentionMs = RECORD_RETENTION_MS): boolean {
     if (!this.available() || !Number.isFinite(sample.at) || sample.at < now - retentionMs) return false;
@@ -270,8 +276,11 @@ export class UsageLedger {
           output_tokens = COALESCE(excluded.output_tokens, usage_sessions.output_tokens),
           sample_at = excluded.sample_at, updated_at = excluded.updated_at`)
         .run(sample.provider, sample.sessionId, member.id, member.projectId, sample.costUsd, sample.inputTokens, sample.outputTokens, sample.at, nowIso);
+      const used = !!prev && (sample.costUsd !== null ? (cost ?? 0) > 0 : (input ?? 0) > 0 || (output ?? 0) > 0);
+      const proven = used || sample.provider === "codex";
       for (const limit of sample.limits) {
-        this.db.query(LIMIT_UPSERT).run(sample.provider, limit.window, limit.windowMinutes, limit.usedPct, limit.resetsAt, atIso);
+        if (!proven && limit.resetsAt !== null && limit.resetsAt <= atIso) continue;
+        this.db.query(proven ? LIMIT_UPSERT : LIMIT_FILL).run(sample.provider, limit.window, limit.windowMinutes, limit.usedPct, limit.resetsAt, atIso);
       }
       return true;
     })();

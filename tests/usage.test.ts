@@ -360,6 +360,48 @@ describe("GET /api/usage", () => {
   });
 });
 
+describe("쉬는 세션이 다시 적은 옛 한도는 지금 값을 덮지 않는다", () => {
+  const RESET = "2026-11-20T01:00:00.000Z";
+  const week = (usedPct: number, resetsAt: string | null = RESET) => [{ window: "seven_day", windowMinutes: 10_080, usedPct, resetsAt }];
+  const setup = () => {
+    const f = fixture(), ledger = new UsageLedger(f.db);
+    const member = { id: f.lead.id, projectId: f.project.id, name: f.lead.name, kind: f.lead.kind };
+    const put = (id: string, at: number, cost: number | null, limits: UsageSample["limits"], tokens = 1000) => ledger.ingest({ ...claude(id, at, cost, tokens, 10), limits }, member, NOW);
+    const now = () => (f.db.query("SELECT used_pct FROM usage_limits WHERE provider = 'claude' AND window_id = 'seven_day'").get() as { used_pct: number } | null)?.used_pct ?? null;
+    for (const id of ["busy", "resting"]) ledger.registerFreshSession("claude", id, member, NOW);
+    return { put, now };
+  };
+
+  test("더 늦게 적혔어도 비용이 늘지 않은 세션의 값은 버리고, 다시 일하면 그 값을 받는다", () => {
+    const t = setup();
+    t.put("resting", NOW - 90_000_000, 5, week(37));
+    t.put("busy", NOW - 100_000, 8, week(90));
+    expect(t.now()).toBe(90);
+    // 하루 쉰 세션이 상태줄만 다시 그렸다. 다시 연 세션은 토큰 칸이 0 으로 바뀌기도 한다.
+    t.put("resting", NOW - 50_000, 5, week(37)); t.put("resting", NOW - 40_000, 5, week(37), 0);
+    expect(t.now()).toBe(90);
+    t.put("resting", NOW - 30_000, 5.2, week(91));
+    expect(t.now()).toBe(91);
+  });
+
+  test("한도가 창 중간에 정말 내려갔으면 일한 세션의 더 작은 값도 받는다", () => {
+    const t = setup();
+    t.put("busy", NOW - 100_000, 8, week(65)); t.put("busy", NOW - 50_000, 9, week(3));
+    expect(t.now()).toBe(3);
+  });
+
+  test("창이 초기화된 뒤에는 쉬는 세션의 새 창 값으로 빈자리를 채우고, 지난 창의 값은 받지 않는다", () => {
+    const t = setup(), old = new Date(NOW - 60_000).toISOString();
+    t.put("busy", NOW - 100_000, 8, week(90, old));
+    t.put("unknown0", NOW - 30_000, 40, week(88, old));
+    expect(t.now()).toBe(90);
+    t.put("unknown", NOW - 20_000, 40, week(1));
+    expect(t.now()).toBe(1);
+    t.put("unknown2", NOW - 10_000, 40, week(0));
+    expect(t.now()).toBe(1);
+  });
+});
+
 describe("처음 보는 세션의 지난 사용분은 그날로 몰지 않는다 (D4-9)", () => {
   test("서버가 띄우지 않은(또는 이 기능 전부터 있던) 세션의 첫 누적값은 기준값일 뿐이고, 그 뒤 늘어난 몫만 그날에 든다. 한도는 첫 표본부터 받는다", () => {
     const f = fixture();

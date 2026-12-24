@@ -236,9 +236,42 @@ describe("끝나는 날", () => {
     expect(memoriesFor(t.store, t.secretary)![0]).toMatch(/^출장이라 답이 늦다 \(.+까지\)$/);
     t.store.db.query("UPDATE owner_memories SET until_date = ?").run(inDays(-1));
     expect(memoriesFor(t.store, t.secretary)).toEqual([]);
-    expect(await t.use({ action: "list" })).toEqual({ memories: [] });
+    // 물으면 끝난 것과 그 날을 안다. 지금 것과는 따로 준다.
+    const listed = await t.use({ action: "list" });
+    expect(listed).toMatchObject({ memories: [], ended: [{ text, until: inDays(-1) }] });
+    expect(listed.ended_note).toContain("지금은 따르지 않고");
     // 앱에는 지난 것으로 보이고, 대표가 지울 수 있다.
     expect(listOwnerMemories(t.store)).toMatchObject([{ text, until: inDays(-1), ended: true }]);
+  });
+  test("끝난 기억은 늦게 끝난 것부터 다섯까지만 알려 주고, 지운 것은 전혀 나오지 않는다", async () => {
+    const t = await world(), ids: string[] = [];
+    expect(await t.use({ action: "list" })).toEqual({ memories: [] });
+    for (let i = 0; i < 7; i++) ids.push((await t.learn("다음 주는 출장이라 답이 늦어", `출장 ${i}이라 답이 늦다`, { until: inDays(7) })).memory.id);
+    ids.forEach((id, i) => t.store.db.query("UPDATE owner_memories SET until_date = ? WHERE id = ?").run(inDays(-1 - i), id));
+    await t.learn("앞으로 보고는 짧게 해 줘", "보고는 짧게");
+    const list = async () => { const got = await t.use({ action: "list" }); return [got.memories.map((m: any) => m.text), got.ended?.map((m: any) => m.text)]; };
+    expect(await list()).toEqual([["보고는 짧게"], [0, 1, 2, 3, 4].map(i => `출장 ${i}이라 답이 늦다`)]);
+    const ask = t.said("출장 얘기는 다 지워 줘");
+    for (const id of ids) expect(await t.use({ action: "remove", memory_id: id, source_message_id: ask.id, user_quote: ask.body })).toMatchObject({ removed: id });
+    expect(await t.use({ action: "list" })).toEqual({ memories: [{ id: expect.any(String), text: "보고는 짧게" }] });
+  });
+  test("끝난 기억을 고쳐 다시 살리는 것도 한 줄로 센다", async () => {
+    const t = await world(), body = "다음 주는 출장이라 답이 늦어", { memory } = await t.learn(body, "출장이라 답이 늦다", { until: inDays(7) });
+    t.store.db.query("UPDATE owner_memories SET until_date = ?").run(inDays(-1));
+    for (let i = 0; i < MEMORY_LIMIT; i++) await t.learn(`앞으로 습관 ${i}번대로 해 줘`, `습관 ${i}`);
+    const again = { action: "update", memory_id: memory.id, until: inDays(7) };
+    expect((await t.learn(body, "출장이라 답이 늦다", again)).error).toContain("지금 목록");
+    t.store.db.query("UPDATE owner_memories SET until_date = ? WHERE text = '습관 0'").run(inDays(-1));
+    expect(await t.learn(body, "출장이라 답이 늦다", again)).toMatchObject({ memory: { id: memory.id, until: inDays(7) } });
+  });
+  test("끝난 기억과 같은 말을 다시 적으면 그 줄이 살아난다. 지금 것과 끝난 것이 함께 나오지 않고, 한 번 지우면 모두 사라진다", async () => {
+    const t = await world(), body = "다음 주는 출장이라 답이 늦어", { memory } = await t.learn(body, "출장이라 답이 늦다", { until: inDays(7) });
+    t.store.db.query("UPDATE owner_memories SET until_date = ?").run(inDays(-1));
+    expect(await t.learn(body, "출장이라 답이 늦다", { until: inDays(7) })).toMatchObject({ memory: { id: memory.id, until: inDays(7) } });
+    expect(await t.use({ action: "list" })).toEqual({ memories: [{ id: memory.id, text: "출장이라 답이 늦다", until: inDays(7) }] });
+    const ask = t.said("출장 기억은 지워 줘");
+    await t.use({ action: "remove", memory_id: memory.id, source_message_id: ask.id, user_quote: ask.body });
+    expect(await t.use({ action: "list" })).toEqual({ memories: [] });
   });
   test("날이 바뀌어 끝나면 깨어 있는 비서에게 다음 봉투로 한 번 알린다", async () => {
     const t = await world();

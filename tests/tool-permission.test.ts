@@ -474,7 +474,7 @@ class FakeRunner implements Runner {
   async terminalControl(): Promise<never> { throw new Error("쓰지 않는다"); }
 }
 
-async function serverFixture() {
+async function serverFixture(timings: { blockedNoticeMs?: number } = {}) {
   const isolated = createIsolatedRuntime();
   const env = { IAMCEO_HOME: isolated.paths.iamceoHome, IAMCEO_PORT: "0", IAMCEO_CORE_SOCKET: isolated.socketPath, IAMCEO_HERDR_SOCKET: isolated.herdrSocketPath,
     IAMCEO_CORE_BIN: isolated.bins.coreBin, IAMCEO_CLAUDE_BIN: isolated.bins.claudeBin, IAMCEO_CODEX_BIN: isolated.bins.codexBin, IAMCEO_GEMINI_BIN: isolated.bins.geminiBin };
@@ -487,7 +487,7 @@ async function serverFixture() {
   const runner = new FakeRunner();
   const notices: string[] = [];
   const orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), providerHomes: isolated.providerHomes, notifier: (title, body) => notices.push(`${title}|${body}`),
-    timings: { tickMs: 60_000, healthMs: 60_000 } });
+    timings: { tickMs: 60_000, healthMs: 60_000, ...timings } });
   const context: ServerContext = { config, store, bus, orch, delivery: orch.deliveryRecovery, push: { store: new PushStore(store.db), providers: () => [] },
     daemon: () => ({ ready: true, buildId: "tool-permission", version: VERSION }) };
   let server: RunningServer | undefined;
@@ -561,13 +561,13 @@ describe("서버: 팀장 통로로 올리고 결재 답 경로로 답한다", ()
   });
 
   test("CLI 가 승인 창 앞이 아니게 되면(터미널에서 답함) 카드를 닫고, 열린 카드가 있으면 '승인 대기' 알림을 따로 내지 않는다", async () => {
-    const f = await serverFixture();
+    const f = await serverFixture({ blockedNoticeMs: 500 }); // 운영은 5초
     const pending = f.agent("/agent/permission", { toolName: "Bash", toolInput: { command: "make" } });
     await until(() => f.store.listOpenToolPermissions().length === 1);
     const card = f.store.listOpenToolPermissions()[0]!;
     f.runner.callback(statusEvent(f.store, f.member, "blocked"));
     await until(() => f.store.requireMember(f.member.id).status === "blocked");
-    await Bun.sleep(5_300); // 승인 대기 알림 지연(blockedNoticeMs 5초)을 넘긴다.
+    await Bun.sleep(900); // 승인 대기 알림 지연(blockedNoticeMs)을 넘긴다.
     expect(f.notices.filter(n => n.includes("승인 대기"))).toEqual([]);
     f.runner.callback(statusEvent(f.store, f.member, "working"));
     expect(await (await pending).json()).toMatchObject({ id: card.id, state: "closed" });

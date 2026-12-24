@@ -238,12 +238,21 @@ describe("v1/v2 WebSocket", () => {
   });
 
   test("heartbeat는 high-water를 보내고 seq를 증가시키지 않는다", async () => {
-    const f = await fixture();
+    // 서버는 15초마다 보낸다(위의 hello 가 알리는 heartbeatMs). 그 타이머를 그대로 쓰되 간격만 줄여 기다리지 않는다.
+    const every = globalThis.setInterval, asked: number[] = [];
+    const timer = spyOn(globalThis, "setInterval").mockImplementation(((run: () => void, ms: number, ...rest: unknown[]) => {
+      if (ms !== 15_000) return every(run, ms, ...rest);
+      asked.push(ms);
+      return every(run, 300, ...rest);
+    }) as typeof setInterval);
+    let f: Awaited<ReturnType<typeof fixture>>;
+    try { f = await fixture(); } finally { timer.mockRestore(); }
+    expect(asked).toEqual([15_000]);
     const a = connect(f.wsURL, auth);
     const b = connect(`${f.wsURL}?v=2`, auth);
     await Promise.all([a.opened, b.opened]);
     const cursor = f.bus.cursor;
-    expect(await a.next((e) => e.type === "ping", 17000)).toEqual({ type: "ping" });
+    expect(await a.next((e) => e.type === "ping", 5000)).toEqual({ type: "ping" });
     expect(await b.next((e) => e.type === "ping", 1000)).toEqual({ type: "ping", ...cursor });
     expect(f.bus.cursor).toEqual(cursor);
   }, 20000);

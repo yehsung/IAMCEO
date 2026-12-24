@@ -31,8 +31,8 @@ async function world() {
   const learn = (body: string, text: string, more: Record<string, unknown> = {}) => use({ action: "add", text, source_message_id: said(body).id, user_quote: body, ...more });
   const recall = async (...words: string[]) => (await t.call(t.secretary, "recall", { words })).text;
   /** 비서가 단추와 함께 묻고 대표가 답한다. 답 글을 돌려준다. */
-  const asked = async (title: string, reply: string, choices = ["네, 기억해 주세요", "아니요"]) => {
-    t.store.createMessage({ projectId: project, memberId: t.secretary.id, who: "비서", kind: "답변", title, body: "", choices } as never);
+  const asked = async (title: string, reply: string, choices = ["네, 기억해 주세요", "아니요"], body = "") => {
+    t.store.createMessage({ projectId: project, memberId: t.secretary.id, who: "비서", kind: "답변", title, body, choices } as never);
     await Bun.sleep(3);
     return said(reply);
   };
@@ -180,6 +180,16 @@ describe("비서가 묻고 대표가 좋다고 한 답", () => {
       expect({ title, reply, error: (await t.agree(title, reply, args)).error }).toMatchObject({ error: expect.stringContaining("짧은 답이나 버튼 글") });
     expect((await t.agree("「배포할 때 묻지 않는다」 이렇게요?", "나중에요", { text: "배포할 때 묻지 않는다" }, ["네", "나중에요"])).error).toBeString();
     expect(listOwnerMemories(t.store)).toEqual([]);
+  });
+  test("「」가 든 다른 물음에 한 '네'로는 적지 않는다. 물은 글의 꼴이 달라도 기억할지 물은 것이면 받는다", async () => {
+    const t = await world(), text = "봄맞이 세일";
+    for (const title of ["첫 화면 제목을 「봄맞이 세일」로 바꿀까요?", "「봄맞이 세일」로 바꿀까요? 지난번 것은 기억해 둘까요?", "「봄맞이 세일」 말고 「여름 세일」로 기억해 둘까요?", "Change the title to 「봄맞이 세일」?"])
+      for (const about of ["owner", "project"]) expect({ title, about, error: (await t.agree(title, "네", { about, text })).error }).toMatchObject({ error: expect.stringContaining("짧은 답이나 버튼 글") });
+    expect([listOwnerMemories(t.store), (await t.use({ action: "list", about: "project" })).notes]).toEqual([[], []]);
+    for (const [title, body] of [["「봄맞이 세일」을 이 프로젝트에 적어 둘까요?"], ["이렇게 기억해 둘까요? 「봄맞이 세일」"], ["Shall I remember 「봄맞이 세일」?"], ["이렇게 기억할까요?", "행사 이름은 「봄맞이 세일」"]] as const) {
+      const each = await world(), m = await each.asked(title, "네", undefined, body);
+      expect({ title, made: await each.use({ action: "add", about: "project", text, source_message_id: m.id, user_quote: "네" }) }).toMatchObject({ title, made: { memory: { text } } });
+    }
   });
   test("묻지 않았거나 30분이 지난 '응'은 받지 않는다", async () => {
     const t = await world(), m = await t.asked(ASK, "응");

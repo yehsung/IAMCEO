@@ -81,6 +81,19 @@ export interface OwnWords {
 }
 /** 좋다는 단추인가: '네, 기억해 주세요', '기억하기', '그렇게 합치기'. */
 const yesChoice = (choice: string): boolean => nodOf(choice) === "yes" || /^(?:네|넵|응|예|좋아요?|그래요?|맞아요?)(?![가-힣])|기억(?:해|하)|합치|그렇게|\b(?:yes|remember|merge)\b/i.test(choice) && !/아니|(?<![가-힣])안(?![가-힣])|말(?:아|고)|않|마세요|나중|됐|\b(?:no|not|don'?t)\b/i.test(choice);
+const MEMORY_ASK = "(?:기억(?:해\\s*(?:둘|놓을|드릴|도\\s*될)|할|하면\\s*될)|적어\\s*(?:둘|놓을|드릴|도\\s*될)|(?:고쳐|바꿔)\\s*(?:적을|기억할|(?:적어|기억해)\\s*둘)|합칠|합쳐\\s*(?:둘|적을|기억할|도\\s*될))까", MEMORY_ASK_EN = "\\b(?:remember|memorize|merge|combine|keep (?:it |that |this )?in mind|note (?:it |that |this )?down)\\b";
+/** 「」 바로 뒤에서 같은 문장으로 기억할지 묻는다("「…」로 기억해 둘까요?"). */
+const ASKED_AFTER = new RegExp(`^[^「」\\n.!?。]*(?:${MEMORY_ASK}|${MEMORY_ASK_EN})`, "i");
+/** 기억할지 묻고 바로 「」를 잇는다("이렇게 기억해 둘까요? 「…」", "Shall I remember 「…」"). */
+const ASKED_BEFORE = new RegExp(`(?:${MEMORY_ASK}[가-힣]*\\s*[?？:]*|${MEMORY_ASK_EN}[^「」\\n.!?。]*)\\s*$`, "i");
+/** 이 물음이 「적을 말」을 기억할지 물었는가. '첫 화면 제목을 「…」로 바꿀까요?'에 한 '네'는 기억하라는 말이 아니다. 적을 말을 본문에 썼으면 제목이 기억할지 묻는 말이어야 한다. */
+function asksToKeep(title: string, body: string, text: string): boolean {
+  const mark = `「${text}」`, near = (whole: string): boolean => {
+    for (let at = whole.indexOf(mark); at >= 0; at = whole.indexOf(mark, at + 1)) if (ASKED_AFTER.test(whole.slice(at + mark.length)) || ASKED_BEFORE.test(whole.slice(0, at))) return true;
+    return false;
+  };
+  return near(title) || near(body) || body.includes(mark) && new RegExp(`${MEMORY_ASK}|${MEMORY_ASK_EN}`, "i").test(title);
+}
 /** 비서가 「적을 말」로 기억할지 물은 바로 뒤에 대표가 좋다고 한 답인가. 브리핑과 제안에 한 답은 아니다. */
 function agreedTo(store: Store, message: Message, text: string): OwnWords | null {
   const asked = confirmedQuestion(store, message);
@@ -88,7 +101,7 @@ function agreedTo(store: Store, message: Message, text: string): OwnWords | null
   const flat = (each: string) => normalizeSpace(each).normalize("NFC"), pressed = asked.choices.find(choice => flat(choice) === flat(message.body));
   if (pressed ? !yesChoice(pressed) : nodOf(message.body) !== "yes") return null;
   // 물음은 title 에 있지만 적을 말을 body 에 쓴 것도 대표가 보고 답한 것이다.
-  if (!flat(`${asked.text}\n${store.getMessage(asked.id)?.body ?? ""}`).includes(`「${flat(text)}」`)) return null;
+  if (!asksToKeep(flat(asked.text), flat(store.getMessage(asked.id)?.body ?? ""), flat(text))) return null;
   return { message, said: text, whole: text, quote: confirmQuote(store, message)!, agreed: true, asked: true, privateAsked: false };
 }
 /**

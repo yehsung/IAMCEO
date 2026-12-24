@@ -22,6 +22,7 @@ struct CLIApprovalCard: View {
     @State private var readSeq = 0
     @State private var refreshes = CLIApprovalRefresh()
     @State private var bodyHeight: CGFloat = 0
+    @Environment(\.sidePanel) private var panel
 
     var body: some View {
         Group {
@@ -43,7 +44,7 @@ struct CLIApprovalCard: View {
                         }
                         if let option = prompt.options.first(where: { $0.n == picked }) {
                             ConfirmBar(quoted: nil, verb: option.reject ? String(localized: "거절 확인") : String(localized: "확인"), hint: confirmHint(option), busy: busy,
-                                       disabled: !store.canWrite, stretch: !isMac, shiftedAt: .distantPast,
+                                       disabled: !store.canWrite, stretch: !isMac,
                                        onConfirm: { Task { await answer(prompt, option: option.n) } }, onCancel: { picked = nil })
                         }
                     } else if sent {
@@ -62,7 +63,7 @@ struct CLIApprovalCard: View {
                     if let error { statusLine(error, color: CE.danger) }
                     if let readError { statusLine(readError, color: CE.danger) }
                 }
-                .animation(.easeOut(duration: 0.18), value: picked)
+                .animation(isMac ? CEMotion.fold : .easeOut(duration: 0.18), value: picked)
                 // 관측 시각(observedAt)은 서버가 1초마다 고쳐 써서 스냅샷마다 다르다. 이것을 task id에 넣으면 읽기가
                 // 스냅샷마다 취소·재시작되어, 서버 응답이 느릴 때 '읽는 중'에서 영영 못 벗어난다.
                 .task(id: CLIApprovalCard.readIdentity(namespace: store.writeNamespace, member: member)) { await read() }
@@ -71,7 +72,9 @@ struct CLIApprovalCard: View {
                 statusLine(fallback, color: CE.ink2)
             }
         }
+        // 세 칸 화면에서는 명령 승인에 빠른 키를 붙이지 않는다.
         .modifier(ApprovalKeyboardShortcuts(
+            active: panel == nil,
             enabled: store.uiCanWrite && !busy && !reading && !sent,
             onNumber: { number in
                 guard let option = prompt?.options.first(where: { $0.n == number }) else { return false }
@@ -293,7 +296,7 @@ private struct CLIOptionTile: View {
             .background(fill, in: shape)
             .overlay { shape.strokeBorder(stroke.color, lineWidth: stroke.width) }
             .contentShape(shape)
-            .animation(.easeOut(duration: 0.12), value: picked)
+            .animation(CEMotion.fade, value: picked)
         }
         .buttonStyle(OptionPressStyle())
         .onHover { hovering = $0 }
@@ -514,7 +517,7 @@ struct ToolPermissionPanel: View {
             }
             // 안 본 줄을 두고 허용하지 않는다: 끝까지 넘겨 보기 전에는 같은 자리의 단추가 전체 글을 연다.
             let hidden = unread && !card.denies(option)
-            let send = Button { typing = false; if hidden { openFull() } else { onSubmit(false) } } label: {
+            let send = HeldConfirmButton { typing = false; if hidden { openFull() } else { onSubmit(false) } } label: {
                 Text(hidden ? String(localized: "전체 내용 보고 결정") : InlineDecisionText.confirm(option.label))
             }
             let cancel = Button("취소") { typing = false; choice = nil }

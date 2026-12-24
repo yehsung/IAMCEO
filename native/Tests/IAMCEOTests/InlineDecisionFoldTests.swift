@@ -1,0 +1,60 @@
+import SwiftUI
+import XCTest
+@testable import IAMCEO
+
+/// 0.4.1 대화 속 결재 카드: 결재함 칸이 보이면 한 줄, 닫으면 고른 것까지 그대로 돌아온다.
+@MainActor final class InlineDecisionFoldTests: XCTestCase {
+    private let decision = Decision(id: "d", projectId: "p", title: "어느 쪽으로 할까요?", detail: "첫 문장입니다. 이 일은 되돌릴 수 없습니다. 끝 문장입니다.",
+                                    options: [DecisionOption(k: "a", label: "파란 쪽"), DecisionOption(k: "b", label: "빨간 쪽")], rec: "b", createdAt: "2026-01-01T00:00:00Z", updatedAt: "1")
+
+    func testFoldsWhileTheInboxPanelShows() {
+        let store = DeskFixture.store(); defer { store.prepareForReplacement() }
+        let router = DeskFixture.router(store)
+        func folded(_ value: Decision, wide: Bool = false, busy: Bool = false) -> Bool {
+            InlineDecisionFold.applies(value, panelShows: router.foldsInlineDecisions, wide: wide, busy: busy)
+        }
+        XCTAssertFalse(folded(decision))
+        router.showPanel(.inbox)
+        XCTAssertTrue(folded(decision))
+        XCTAssertFalse(folded(decision, wide: true), "시트 안의 카드는 줄이지 않는다"); XCTAssertFalse(folded(decision, busy: true), "보내는 중인 카드는 줄이지 않는다")
+        var done = decision; done.status = "answered"
+        XCTAssertFalse(folded(done), "답한 카드는 제 접힘을 따른다")
+        router.showPanel(.files); XCTAssertFalse(folded(decision))
+        router.showPanel(.inbox); router.closePanel(); XCTAssertFalse(folded(decision))
+    }
+
+    #if os(macOS)
+    func testKeepsThePickedOptionAfterUnfolding() async {
+        let store = DeskFixture.store(); defer { store.prepareForReplacement() }
+        store.state?.decisions = [decision]
+        let router = DeskFixture.router(store)
+        let probes = ChatFrames()
+        let window = HostWindow(InlineDecisionCard(decision: decision, choice: "a").environment(store).environment(router).environment(store.drafts)
+            .environment(\.layoutProbes, true)
+            .onPreferenceChange(LayoutProbeFrames.self) { value in MainActor.assumeIsolated { probes.value = value } }, size: CGSize(width: 520, height: 600))
+        defer { window.close() }
+        let picked = await pollUntil("고른 카드의 확인 줄") { window.layout(); return probes.value["decision.inline.confirm"] != nil }
+        XCTAssertTrue(picked)
+        router.showPanel(.inbox)
+        let folded = await pollUntil("한 줄") { window.layout(); return probes.value["decision.inline.folded"] != nil }
+        XCTAssertTrue(folded); XCTAssertNil(probes.value["decision.inline.confirm"])
+        router.closePanel()
+        let back = await pollUntil("고른 것이 남은 카드") { window.layout(); return probes.value["decision.inline.confirm"] != nil }
+        XCTAssertTrue(back, "펼치면 고른 선택지와 확인이 그대로 있다")
+    }
+    #endif
+
+    func testNothingClosesByWritingAlone() {
+        var review = DecisionReview(decision: decision)
+        review.note = "파란 쪽이 좋겠어요"
+        XCTAssertFalse(review.canSubmit(comparedTo: decision), "글만으로는 결정이 나가지 않는다")
+        XCTAssertFalse(review.showsConfirmation(comparedTo: decision, memoOnly: false))
+        XCTAssertFalse(InboxPanelRules.takesKeys(decision), "되돌리기 어려운 결재는 Return 으로 결정하지 않는다")
+    }
+
+    func testLeadLeavesOutTheWarnedSentence() {
+        let evidence = DecisionRisk.assess(decision)?.evidence
+        XCTAssertEqual(evidence, "이 일은 되돌릴 수 없습니다.")
+        XCTAssertEqual(InlineDecisionFold.lead(decision, without: evidence), "첫 문장입니다. 끝 문장입니다.")
+    }
+}

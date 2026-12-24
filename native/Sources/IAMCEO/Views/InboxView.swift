@@ -25,13 +25,6 @@ private struct RevealRequest: Equatable {
     let nonce = UUID()
 }
 
-/// One row of the open list: a single card, or a group placed at the position of its newest card.
-private struct InboxBlock: Identifiable {
-    let id: String
-    let group: String?
-    let decisions: [Decision]
-}
-
 extension InboxReviewState {
     /// 탭 이동으로 결재함 방문이 끝났는가. 자료는 결재 카드의 파일을 보고 돌아오는 길이라 끝으로 치지 않고,
     /// 결재함이나 자료에서 그 밖의 탭으로 나가면 끝난 것이다.
@@ -52,6 +45,8 @@ extension InboxReviewState {
         memoOnly.subtract(settled)
         for id in settled { cardErrors[id] = nil }
         answeredHere = []; batchArmed = [:]
+        // 결재함 칸: 끝난 카드는 펼쳐 두지 않는다.
+        if let id = expandedID, let decisions, !inFlight.contains(id), !decisions.contains(where: { $0.id == id && $0.status == "open" }) { expandedID = nil }
     }
 }
 
@@ -61,13 +56,30 @@ struct InboxView: View {
     @Environment(DraftStore.self) private var drafts
     @Environment(\.ceWide) private var wide
     @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.sidePanel) private var panel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 세 칸 화면의 결재함 칸. 아니면 옛 Mac 화면이나 iPhone 이다.
+    private var desk: Bool { panel != nil }
 
     private var session: InboxReviewState { router.inboxReview }
     @State private var scrollViewport: CGFloat = 0
     @State private var restoringScroll = false
     @State private var scrollRestoreID = UUID()
-    @State private var shiftedAt = Date.distantPast
     @State private var flashID: String?
+    /// 목록 셈은 입력이 바뀔 때만 한다.
+    @State private var listCache = InboxListCache()
+    // 결재함 칸.
+    @State private var places = InboxPanelPlaces()
+    @State private var keysLive = false
+    @State private var showsDone = false
+    /// 남은 항목을 모두 보낸 목록 결재.
+    @State private var closingItems: Set<String> = []
+    /// 이번 방문에 아직 아무것도 펼치지 않았다.
+    @State private var fresh = true
+    /// 칸이 밀려 나가는 중이다. 정리는 다 나간 뒤에 한다(나가는 동안 줄이 바뀌지 않게).
+    @State private var leaving = false
+    /// 제목이 안 보일 때만 그 줄로 굴린다.
+    @State private var bringRequest: RevealRequest?
     // Done view.
     @State private var olderDone: [Decision] = []
     /// Paging cursor for "더 불러오기": set only from loaded pages, never from deep-linked single fetches,
@@ -89,61 +101,78 @@ struct InboxView: View {
 
     var body: some View {
         // 'n시간째 기다림' 표시와 오래된 결재 우선 정렬, 'n분 전'이 늘 맞도록 1분마다, 그리고 상태를 받을 때마다 다시 그린다.
-        let _ = followRelativeTimes(store, visible: tabVisible)
+        // 칸에서는 시각 글자가 저마다 1분 시계를 보므로, 상관없는 상태가 왔을 때 다시 셈하지 않는다.
+        let _ = desk ? () : followRelativeTimes(store, visible: tabVisible)
         ScrollViewReader { proxy in
             // 열린 결재와 카드 차례는 한 번 그릴 때 한 번만 셈해 아래로 넘긴다.
-            let open = openDecisions
-            let blocks = self.blocks
-            let shownIDs = displayedIDs(blocks)
-            ScrollView {
-                // Web .ibx: 22 between the pill and each section; cards inside a section are 10 apart.
-                VStack(alignment: .leading, spacing: isMac ? 22 : 16) {
-                    // The segment pill scrolls with the list: nested top bars would overlap the shell's status strips.
-                    InboxSegmentBar(segment: Binding(get: { session.segment }, set: { session.segment = $0 }), openCount: open.count, doneCount: doneCount, stretch: !wide)
-                    content(open: open, blocks: blocks)
-                }
-                .ceContentColumn()
-            }
-            .coordinateSpace(name: "inbox-scroll")
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scrollViewport = $0 }
-            .onPreferenceChange(InboxCardFrames.self) { frames in rememberScroll(frames) }
-            .scrollDismissesKeyboard(.interactively)
-            .refreshable { await store.refresh() }
-            .onAppear { sync(); restoreScroll(proxy); handleLink(proxy) }
+            let list = self.list
+            Group { if let model = list.panel { panelScroll(model) } else { pageScroll(list) } }
+            .onAppear { sync(); restoreScroll(proxy); handleLink(proxy); openFirst() }
             .onDisappear {
                 router.inlineFieldFocused = false; scrollRestoreID = UUID()
                 // iPhone: 다른 탭으로 갔을 때만(같은 탭 안에서 자료·팀원을 연 것은 제외).
-                if router.destination != .inbox { settleVisit() }
+                if !router.shows(.inbox) { settleVisit() }
             }
             .onChange(of: router.decisionID) { _, _ in handleLink(proxy) }
-            .onChange(of: versionSignature) { _, _ in
+            .onChange(of: watched) { _, _ in
                 sync()
+                finishItems()
                 if router.decisionID != nil { handleLink(proxy) }
+                openFirst()
             }
             .onChange(of: olderDone.count) { _, _ in if router.decisionID != nil { handleLink(proxy) } }
             .onChange(of: session.segment) { _, _ in settleVisit() }
             // Mac은 탭을 계속 올려 두어 onDisappear가 오지 않는다. 결재함을 떠나면 방문이 끝난 것으로 본다.
             // 자료 열람(결재 카드의 파일을 보고 돌아오는 길)은 방문을 끝내지 않는다. 자료에서 다른 탭으로 가면 끝난다.
-            .onChange(of: router.destination) { old, new in
-                if InboxReviewState.visitEnds(from: old, to: new) { settleVisit() }
+            // 세 칸 화면에서는 다른 칸으로 가거나 칸을 닫는 것이 떠나는 것이다.
+            .onChange(of: router.reviewPlace) { old, new in
+                if InboxReviewState.visitEnds(from: old, to: new) { if desk, tabVisible { leaving = true } else { settleVisit() } }
+                if new == .inbox { if leaving { settleVisit() }; openFirst() }
             }
+            .onChange(of: tabVisible) { _, visible in if !visible, leaving { settleVisit() } }
             .onChange(of: store.selectedProjectID) { _, _ in resetProject() }
             .onChange(of: drafts.namespace) { _, _ in resetProject() }
-            .onChange(of: shownIDs) { _, _ in shiftedAt = Date() }
             .onChange(of: revealRequest) { _, request in
                 guard let request else { return }
                 scrollRestoreID = UUID(); restoringScroll = false
                 Task { @MainActor in
                     // Wait for the bar's layout, then scroll only as far as needed (nil anchor): no jump when it is already visible.
                     try? await Task.sleep(for: .milliseconds(80))
-                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(request.target) }
+                    withAnimation(desk ? CEMotion.use(CEMotion.panel, reduce: reduceMotion) : .easeOut(duration: 0.25)) { proxy.scrollTo(request.target) }
+                }
+            }
+            .onChange(of: bringRequest) { _, request in
+                guard let request else { return }
+                Task { @MainActor in
+                    // 접히고 펼쳐지는 움직임이 끝난 자리에서 본다.
+                    try? await Task.sleep(for: .milliseconds(260))
+                    guard bringRequest == request, !places.scrolling, places.isOut(request.target) else { return }
+                    // 아직 그려지지 않은 지난 결재는 줄 이름으로 찾아간다.
+                    glide { proxy.scrollTo(places.seen.contains(request.target) ? InboxPanelSeat.mark(request.target) : request.target, anchor: .top) }
                 }
             }
         }
     }
 
+    private func pageScroll(_ list: InboxListModel) -> some View {
+        ScrollView {
+            // Web .ibx: 22 between the pill and each section; cards inside a section are 10 apart.
+            VStack(alignment: .leading, spacing: isMac ? 22 : 16) {
+                // The segment pill scrolls with the list: nested top bars would overlap the shell's status strips.
+                InboxSegmentBar(segment: Binding(get: { session.segment }, set: { session.segment = $0 }), openCount: list.open.count, doneCount: doneCount, stretch: !wide)
+                content(open: list.open, blocks: list.blocks)
+            }
+            .ceContentColumn()
+        }
+        .coordinateSpace(name: "inbox-scroll")
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { scrollViewport = $0 }
+        .onPreferenceChange(InboxCardFrames.self) { frames in rememberScroll(frames) }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await store.refresh() }
+    }
+
     private func rememberScroll(_ frames: [String: CGRect]) {
-        guard !restoringScroll, router.destination == .inbox,
+        guard !restoringScroll, router.shows(.inbox),
               (router.phonePaths[.inbox] ?? []).isEmpty, scrollViewport > 0 else { return }
         guard let first = frames.filter({ $0.value.maxY > 0 && $0.value.minY < scrollViewport })
             .min(by: { $0.value.minY < $1.value.minY }) else { return }
@@ -170,12 +199,17 @@ struct InboxView: View {
 
     // MARK: - Derived state
 
-    private var openDecisions: [Decision] { store.decisions.filter { $0.status == "open" } }
-    /// 0.3.4: 승인 카드가 열린 직원은 그 카드로 답한다. '터미널에서 답하세요' 줄을 겹쳐 보이지 않는다.
-    private func blockedMembers(_ open: [Decision]) -> [Member] {
-        let answerable = Set(open.filter { PermissionCardInfo($0) != nil }.compactMap(\.memberId))
-        return InboxHomePolicy.approvals(store.members).filter { !answerable.contains($0.id) }
+    private var list: InboxListModel {
+        let kept = session.inFlight.union(session.answeredHere).union(session.engaged)
+        return listCache.model(InboxListInput(
+            decisions: store.decisions, older: olderDone, members: store.members, notices: store.deliveryNotices,
+            // 칸에서 읽고 있던 결재가 다른 곳에서 끝나도 그 자리에서 사라지지 않고 답한 모습으로 남는다.
+            kept: desk ? kept.union(session.expandedID.map { [$0] } ?? []) : kept,
+            snapshots: session.engaged.sorted().compactMap { session.reviews[$0]?.decision },
+            ahead: store.serverFeatures.provisionalDecisions, panel: desk, minute: MinuteClock.shared.minute), holdsOrder: desk && tabVisible)
     }
+    /// 0.3.4: 승인 카드가 열린 직원은 그 카드로 답한다. '터미널에서 답하세요' 줄을 겹쳐 보이지 않는다.
+    private func blockedMembers(_ open: [Decision]) -> [Member] { InboxPanelModel.approvals(open: open, members: store.members) }
     private var uncertainMembers: [Member] { store.members.filter { MemberStatusInfo.isUncertain($0) && !MemberStatusInfo.isNetworkPause($0.statusObservation?.error?.code) } }
     private var gateOpen: Bool { store.canWrite && store.projectConnectionOK == true }
     /// Why answers are impossible right now (nil = open). Every reason is global, so it is explained once:
@@ -192,63 +226,18 @@ struct InboxView: View {
         guard answerLock != nil else { return nil }
         return String(localized: "연결 문제로 지금은 답할 수 없습니다")
     }
-    private var versionSignature: String {
-        // A usage card's choices and staff change without updatedAt (its push is keyed to it): include them so the open card redraws.
-        store.decisions.map(UsageLimitInfo.syncSignature).joined(separator: "|") + "#\(store.selectedProjectID ?? "")"
-    }
+    /// 이것이 바뀌면 카드의 판을 맞춘다. 같은 상태의 배열은 저장소를 함께 써서 견주는 값이 거의 없다.
+    private struct Watched: Equatable { var decisions: [Decision]; var project: String? }
+    private var watched: Watched { Watched(decisions: store.decisions, project: store.selectedProjectID) }
     private func latest(_ id: String) -> Decision? { store.decisions.first { $0.id == id } }
     private func asker(_ decision: Decision) -> Member? { decision.memberId.flatMap { id in store.members.first { $0.id == id } } }
 
-    /// Open cards plus the cards this visit must keep in place (answered here, being sent, or being worked on).
-    private var liveDecisions: [Decision] {
-        var result: [Decision] = []
-        var seen = Set<String>()
-        for decision in store.decisions where decision.status == "open" || session.inFlight.contains(decision.id) || session.answeredHere.contains(decision.id) || session.engaged.contains(decision.id) {
-            result.append(decision); seen.insert(decision.id)
-        }
-        // A card someone was working on that vanished from the payload keeps its reviewed snapshot.
-        for id in session.engaged.sorted() where !seen.contains(id) {
-            if let snapshot = session.reviews[id]?.decision { result.append(snapshot) }
-        }
-        return UsageLimitInfo.prioritized(InboxHomePolicy.prioritized(result, members: store.members, notices: store.deliveryNotices))
-    }
-
-    /// 0.4.0: '먼저 하고 있는 것' 묶음의 열쇠. 서버의 묶음 이름과 겹치지 않는다.
-    private static let aheadGroup = "\u{0}ahead"
-    /// 카드가 드는 묶음. 추천안으로 먼저 하고 있는 카드는 팀장이 지은 묶음보다 그쪽이 먼저다.
+    /// 카드가 드는 묶음.
     private func batchGroup(_ decision: Decision) -> String? {
-        if decision.kind == "usage_limit" { return nil }
-        if store.serverFeatures.provisionalDecisions, decision.startedAhead { return Self.aheadGroup }
-        return decision.group.flatMap { $0.isEmpty ? nil : $0 }
+        InboxListModel.group(decision, ahead: store.serverFeatures.provisionalDecisions, panel: desk)
     }
 
-    private var blocks: [InboxBlock] {
-        let live = liveDecisions
-        var placed = Set<String>()
-        var out: [InboxBlock] = []
-        for decision in live {
-            if let group = batchGroup(decision) {
-                guard !placed.contains(group) else { continue }
-                placed.insert(group)
-                // Keep the same waiting/blocking priority inside a group as between groups.
-                out.append(InboxBlock(id: "group:\(group)", group: group, decisions: live.filter { batchGroup($0) == group }))
-            } else {
-                out.append(InboxBlock(id: decision.id, group: nil, decisions: [decision]))
-            }
-        }
-        // 먼저 하고 있는 일은 답을 기다리며 멈춘 것이 아니다. 급한 카드 아래에 모은다.
-        return out.filter { $0.group != Self.aheadGroup } + out.filter { $0.group == Self.aheadGroup }
-    }
-    private func displayedIDs(_ blocks: [InboxBlock]) -> [String] { blocks.flatMap { $0.decisions.map(\.id) } }
-
-    private var doneList: [Decision] {
-        let loaded = store.decisions.filter { $0.status != "open" }
-        let known = Set(store.decisions.map(\.id))
-        let older = olderDone.filter { !known.contains($0.id) }
-        return (loaded + older).sorted { doneKey($0) > doneKey($1) }
-    }
-    private func doneKey(_ decision: Decision) -> String { decision.answeredAt ?? decision.closedAt ?? decision.createdAt }
-    private var doneCount: Int { max(store.doneDecisionCount, doneList.count) }
+    private var doneCount: Int { max(store.doneDecisionCount, list.done.count) }
 
     // MARK: - Layout
 
@@ -272,17 +261,7 @@ struct InboxView: View {
         let blocked = blockedMembers(open), uncertain = uncertainMembers
         return VStack(alignment: .leading, spacing: 22) {
             if hasOpenNotices(open, uncertain: uncertain) {
-                VStack(alignment: .leading, spacing: 10) {
-                    connectionNotice
-                    disconnectedNotice(open)
-                    if linkMissing { missingLinkNotice }
-                    if !uncertain.isEmpty {
-                        InlineNotice(tone: .neutral, icon: "questionmark.circle", title: String(localized: "상태 확인 불가 \(uncertain.count)명"),
-                                     detail: store.isHqFront ? String(localized: "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다.")
-                                         : String(localized: "승인 창이 확인되지 않았습니다. 팀 화면에서 상태 근거를 볼 수 있습니다."),
-                                     actionTitle: store.teamLink.title, action: { router.go(store.teamLink.destination) })
-                    }
-                }
+                openNotices(open, uncertain: uncertain)
             }
             if blocks.contains(where: { $0.decisions.first?.kind == "usage_limit" }) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -299,6 +278,20 @@ struct InboxView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(blocks.filter { $0.decisions.first?.kind != "usage_limit" }) { block in blockView(block).id(block.id) }
                 }
+            }
+        }
+    }
+
+    private func openNotices(_ open: [Decision], uncertain: [Member]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            connectionNotice
+            disconnectedNotice(open)
+            if linkMissing { missingLinkNotice }
+            if !uncertain.isEmpty {
+                InlineNotice(tone: .neutral, icon: "questionmark.circle", title: String(localized: "상태 확인 불가 \(uncertain.count)명"),
+                             detail: store.isHqFront || desk ? String(localized: "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다.")
+                                 : String(localized: "승인 창이 확인되지 않았습니다. 팀 화면에서 상태 근거를 볼 수 있습니다."),
+                             actionTitle: store.teamLink.title, action: { router.go(store.teamLink.destination) })
             }
         }
     }
@@ -379,7 +372,7 @@ struct InboxView: View {
         let now = plainOneLine(member.now)
         let readable = member.canReadCLIApproval
         return HStack(spacing: 6) {
-            Button { router.openMember(member.id) } label: {
+            Button { router.openMember(member.id, from: panel) } label: {
                 HStack(spacing: 10) {
                     // iPhone: '승인 대기' 제목 아래의 카드라 점과 '승인 창 앞'을 되풀이하지 않는다(읽어 주는 이름에는 남는다).
                     if isMac { StatusDot(tone: .approval) }
@@ -435,7 +428,7 @@ struct InboxView: View {
     }
 
     private func groupView(_ group: String, cards: [Decision]) -> some View {
-        let single = cards.count < 2, ahead = group == Self.aheadGroup
+        let single = cards.count < 2, ahead = group == InboxListModel.aheadGroup
         let targets = batchTargets(cards)
         let openInGroup = cards.filter { latest($0.id)?.status == "open" }.count
         let skipped = openInGroup - targets.count
@@ -471,7 +464,7 @@ struct InboxView: View {
                         // While sending, the armed cards are in flight and no longer targets; keep showing what was confirmed.
                         let armedIDs = session.batchArmed[group] ?? []
                         ConfirmBar(quoted: nil, verb: String(localized: "묶음 \(armedIDs.count)건 결정"), hint: String(localized: "각 카드의 권장안으로 결정합니다"), busy: busy,
-                                   disabled: !gateOpen, stretch: !wide, shiftedAt: shiftedAt,
+                                   disabled: !gateOpen, stretch: !wide,
                                    onConfirm: { Task { await runBatch(group, ids: armedIDs) } },
                                    onCancel: { session.batchArmed[group] = nil })
                             .padding(.leading, 8).padding(.trailing, 4).padding(.bottom, 2)
@@ -479,7 +472,7 @@ struct InboxView: View {
                     }
                     if let error = session.batchErrors[group] { ErrorLine(text: error).padding(.leading, 8).padding(.trailing, 4) }
                 }
-                .animation(.easeOut(duration: 0.18), value: armed)
+                .animation(isMac ? CEMotion.fold : .easeOut(duration: 0.18), value: armed)
             }
         } content: {
             ForEach(cards) { decision in cardView(decision) }
@@ -492,22 +485,8 @@ struct InboxView: View {
         if let current, current.status != "open", !session.inFlight.contains(id) {
             // Web .ibx-card--answered: 13 above and below, 18 at the sides (14 on iPhone).
             Plate(padding: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    // 0.2.7: 고쳐 다시 올린 카드로 갈 때 이 카드에 쓰던 메모·첨부를 새 카드로 옮긴다.
-                    AnsweredBody(decision: current, asker: asker(current), onOpenReplacement: { next in carryDraft(from: id, to: next); router.openDecision(next) })
-                    if let error = session.cardErrors[id] {
-                        if PermissionCardInfo(current) == nil { ErrorLine(text: error) } else { PermissionNote(text: error) }
-                    }
-                    savedMemo(id)
-                    if current.status == "closed", current.closeKind != nil {
-                        reopenControl(busy: reopening.contains(id)) { Task { await reopen(current, inPlace: true) } }
-                            .padding(.top, 2)
-                    }
-                    // 0.3.1(R4): 비서가 대표 말로 답한 카드는 기간 안에 한 번 '다르게 답하기'(새 서버만).
-                    if store.canReanswer(current) { DecisionReanswerControl(decision: current).padding(.top, 2) }
-                    if let error = reopenErrors[id] { ErrorLine(text: error) }
-                }
-                .padding(.vertical, isMac ? 13 : 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
+                answeredStack(current)
+                    .padding(.vertical, isMac ? 13 : 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
             }
             .overlay { FlashRing(on: flashID == id) }
             .id(id)
@@ -530,25 +509,49 @@ struct InboxView: View {
                 canReopen: store.canWrite,
                 reopenBusy: reopening.contains(id),
                 reopenError: reopenErrors[id],
-                shiftedAt: shiftedAt,
                 onToggleDetail: { if session.expandedDetail.contains(id) { session.expandedDetail.remove(id) } else { session.expandedDetail.insert(id) } },
                 onSubmit: { Task { await submit(id) } },
                 onReviewLatest: { reviewLatest(id) },
                 onReopen: { if let current { Task { await reopen(current, inPlace: true) } } },
-                onOpenFile: { fileID in router.openFile(fileID) },
+                onOpenFile: { fileID in router.openFile(fileID, from: panel) },
                 onOpenReplacement: { next in carryDraft(from: id, to: next); router.openDecision(next) },
                 onArm: { revealRequest = RevealRequest(target: confirmBarID(id)) },
-                onItemsClosing: { if $0 { session.answeredHere.insert(id) } else { session.answeredHere.remove(id) } }
+                onItemsClosing: { closing in
+                    // 보내기 직전에 불린다. 서버가 받아 카드가 끝난 뒤에 다음 결재로 넘어간다(finishItems).
+                    if closing { session.answeredHere.insert(id); closingItems.insert(id) } else { session.answeredHere.remove(id); closingItems.remove(id) }
+                },
+                onConfirmShown: { places.confirmShownAt = ConfirmHold.now },
+                onCollapse: desk ? { expand(nil) } : nil
             )
             .id(id)
-            .background(InboxCardGeometry(id: id))
+            .background { if !desk { InboxCardGeometry(id: id) } }
+        }
+    }
+
+    /// 이번 방문에 답했거나 다른 곳에서 끝난 카드.
+    private func answeredStack(_ current: Decision) -> some View {
+        let id = current.id
+        return VStack(alignment: .leading, spacing: 8) {
+            // 0.2.7: 고쳐 다시 올린 카드로 갈 때 이 카드에 쓰던 메모·첨부를 새 카드로 옮긴다.
+            AnsweredBody(decision: current, asker: asker(current), onOpenReplacement: { next in carryDraft(from: id, to: next); router.openDecision(next) })
+            if let error = session.cardErrors[id] {
+                if PermissionCardInfo(current) == nil { ErrorLine(text: error) } else { PermissionNote(text: error) }
+            }
+            savedMemo(id)
+            if current.status == "closed", current.closeKind != nil {
+                reopenControl(busy: reopening.contains(id)) { Task { await reopen(current, inPlace: true) } }
+                    .padding(.top, 2)
+            }
+            // 0.3.1(R4): 비서가 대표 말로 답한 카드는 기간 안에 한 번 '다르게 답하기'(새 서버만).
+            if store.canReanswer(current) { DecisionReanswerControl(decision: current).padding(.top, 2) }
+            if let error = reopenErrors[id] { ErrorLine(text: error) }
         }
     }
 
     // MARK: Done view
 
     private var doneView: some View {
-        let list = doneList
+        let list = self.list.done
         let moreAvailable = store.doneDecisionCount > list.count && store.api != nil && !olderExhausted
         return VStack(alignment: .leading, spacing: 10) {
             if linkMissing { missingLinkNotice }
@@ -614,28 +617,13 @@ struct InboxView: View {
             if hasMore {
                 DisclosureLink(title: expanded ? String(localized: "배경 접기") : String(localized: "배경 보기"), expanded: expanded,
                                accessibilityLabel: expanded ? String(localized: "\(decision.title) 배경 접기") : String(localized: "\(decision.title) 배경 보기")) {
-                    withAnimation(.easeOut(duration: 0.18)) {
+                    withAnimation(isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .easeOut(duration: 0.18)) {
                         if expanded { session.expandedDone.remove(id) } else { session.expandedDone.insert(id) }
                     }
                 }
             }
             if expanded && hasMore {
-                // Web .ibx-done__bg: padding 12 14, radius 14, white .05; the detail at the card's 14.5 / 1.6.
-                VStack(alignment: .leading, spacing: 10) {
-                    if !decision.shownDetail.isEmpty {
-                        MarkdownText(text: decision.shownDetail, size: isMac ? 14.5 : 15, lineHeight: isMac ? 1.6 : 1.45).foregroundStyle(isMac ? CE.ink : CE.ink2)
-                            .environment(\.localFileAuthor, decision.memberId)
-                    }
-                    if !decision.images.isEmpty { ImageStrip(images: decision.images) }
-                    if let fileID = decision.fileId {
-                        FileChip(title: store.file(id: fileID)?.title) { router.openFile(fileID) }
-                    }
-                }
-                // 깔끔: 카드 안에 상자를 하나 더 만들지 않고 글만 이어 둔다.
-                .padding(.vertical, CE.borderless ? 2 : 12).padding(.horizontal, CE.borderless ? 0 : 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(CE.wash.opacity(CE.borderless ? 0 : 0.05), in: RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
-                .padding(.top, 2)
+                doneBackground(decision)
             }
         }
         .padding(.vertical, 12)
@@ -647,11 +635,32 @@ struct InboxView: View {
         .background(InboxCardGeometry(id: id))
     }
 
+    private func doneBackground(_ decision: Decision) -> some View {
+        // Web .ibx-done__bg: padding 12 14, radius 14, white .05; the detail at the card's 14.5 / 1.6.
+        VStack(alignment: .leading, spacing: 10) {
+            if !decision.shownDetail.isEmpty {
+                MarkdownText(text: decision.shownDetail, size: isMac ? 14.5 : 15, lineHeight: isMac ? 1.6 : 1.45).foregroundStyle(isMac ? CE.ink : CE.ink2)
+                    .environment(\.localFileAuthor, decision.memberId)
+            }
+            if !decision.images.isEmpty { ImageStrip(images: decision.images) }
+            if let fileID = decision.fileId {
+                FileChip(title: store.file(id: fileID)?.title) { router.openFile(fileID, from: panel) }
+            }
+        }
+        // 깔끔: 카드 안에 상자를 하나 더 만들지 않고 글만 이어 둔다.
+        .padding(.vertical, CE.borderless ? 2 : 12).padding(.horizontal, CE.borderless ? 0 : 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CE.wash.opacity(CE.borderless ? 0 : 0.05), in: RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous))
+        .padding(.top, 2)
+    }
+
     // MARK: - Review bindings
 
     private func makeReview(_ decision: Decision) -> DecisionReview {
         var review = DecisionReview(decision: decision)
         if let memo = drafts.memo(for: decision.id) { review.note = memo }
+        // 칸에서는 아무것도 미리 골라 두지 않는다. 다시 열린 결재의 앞 답은 '직전 답' 표시로 보인다.
+        if desk { review.choice = nil }
         return review
     }
 
@@ -691,6 +700,8 @@ struct InboxView: View {
             let review = session.reviews[card.id] ?? makeReview(current)
             guard !review.isStale(comparedTo: current) else { return nil }
             guard let rec = current.rec, let option = current.options.first(where: { $0.k == rec }) else { return nil }
+            // 직전 답이 추천과 다른 카드는 한 장씩 답한다.
+            if desk, current.reopenNote != nil, let last = current.lastChoice, last != rec, review.choice == nil { return nil }
             // 0.2.7: 첨부를 올리는 중인 카드는 묶어 보내지 않는다(끝난 첨부는 그 카드의 답과 함께 간다).
             if answerTakesAttachments(current), !store.composerUploads.pending(for: DecisionAnswerDraft.key(card.id), drafts: drafts).isEmpty { return nil }
             // 0.2.7: 메모(또는 첨부)가 있어야 하는 권장 선택지는 그것을 붙인 카드만 묶어 보낸다.
@@ -731,13 +742,14 @@ struct InboxView: View {
             }
         }
         for (group, ids) in session.batchArmed where !session.batchBusy.contains(group) {
-            let cards = liveDecisions.filter { batchGroup($0) == group }
+            let cards = list.live.filter { batchGroup($0) == group }
             if batchTargets(cards).map(\.id) != ids { session.batchArmed[group] = nil }
         }
     }
 
     /// 방문이 끝났다: 이미 처리된 카드를 '결재할 항목'에서 치운다(구획 전환, 결재함을 떠남).
     private func settleVisit() {
+        leaving = false; fresh = true
         session.settleVisit(decisions: store.hasState ? store.decisions : nil)
         sync()
     }
@@ -749,7 +761,9 @@ struct InboxView: View {
         reopening = []; reopenErrors = [:]; reopenedNotice = nil
         linkMissing = false; resolvingLink = nil; copiedMember = nil; revealRequest = nil; flashID = nil
         scrollRestoreID = UUID(); restoringScroll = false
+        showsDone = false; fresh = true; leaving = false; bringRequest = nil; closingItems = []
         session.inFlight = []; session.batchBusy = []; session.memoRevisions = [:]; session.segment = .open
+        openFirst()
     }
 
     // MARK: - Actions
@@ -796,28 +810,33 @@ struct InboxView: View {
             drafts.clearMemo(id)
         }
         if ok, !fileIDs.isEmpty, drafts.files(for: attachmentKey).map(\.id) == fileIDs { drafts.clear(attachmentKey) }
-        session.inFlight.remove(id)
-        guard session.visitID == visit else { return }
-        if ok {
-            if review.decision.kind == "usage_limit", let current = latest(id), current.status == "open" {
-                // A resume attempt may leave the same card open with stillLimited=true.
-                session.reviews[id] = makeReview(current)
-                session.engaged.remove(id)
-                session.answeredHere.remove(id)
-            } else { session.answeredHere.insert(id) }
-            session.memoOnly.remove(id)
-            if session.memoRevisions[id, default: 0] == revision { session.reviews[id]?.note = "" }
-        } else {
-            session.cardErrors[id] = refusal ?? (latest(id).map({ $0.status != "open" }) == true
-                ? String(localized: "이미 처리된 결재입니다. 내 요청의 수락은 확인하지 못해 메모를 남겼습니다.")
-                : store.errorMessage.map(friendlyError) ?? String(localized: "답변 결과를 확인하지 못했습니다. 내 메모는 남겼습니다."))
-            if refusal != nil { session.reviews[id]?.choice = nil; session.memoOnly.remove(id) }
-            sync()
+        fold {
+            session.inFlight.remove(id)
+            guard session.visitID == visit else { return }
+            if ok {
+                if review.decision.kind == "usage_limit", let current = latest(id), current.status == "open" {
+                    // A resume attempt may leave the same card open with stillLimited=true.
+                    session.reviews[id] = makeReview(current)
+                    session.engaged.remove(id)
+                    session.answeredHere.remove(id)
+                } else {
+                    session.answeredHere.insert(id)
+                    moveOn(from: [id])
+                }
+                session.memoOnly.remove(id)
+                if session.memoRevisions[id, default: 0] == revision { session.reviews[id]?.note = "" }
+            } else {
+                session.cardErrors[id] = refusal ?? (latest(id).map({ $0.status != "open" }) == true
+                    ? String(localized: "이미 처리된 결재입니다. 내 요청의 수락은 확인하지 못해 메모를 남겼습니다.")
+                    : store.errorMessage.map(friendlyError) ?? String(localized: "답변 결과를 확인하지 못했습니다. 내 메모는 남겼습니다."))
+                if refusal != nil { session.reviews[id]?.choice = nil; session.memoOnly.remove(id) }
+                sync()
+            }
         }
     }
 
     private func runBatch(_ group: String, ids: [String]) async {
-        let cards = liveDecisions.filter { batchGroup($0) == group }
+        let cards = list.live.filter { batchGroup($0) == group }
         let targets = batchTargets(cards)
         guard gateOpen, !session.batchBusy.contains(group), targets.map(\.id) == ids, !targets.isEmpty else { session.batchArmed[group] = nil; return }
         let namespace = drafts.namespace
@@ -851,30 +870,33 @@ struct InboxView: View {
             }
             let attachmentKey = DecisionAnswerDraft.key(id)
             if results[id] == .accepted, let sent = files[id], drafts.files(for: attachmentKey).map(\.id) == sent { drafts.clear(attachmentKey) }
-            session.inFlight.remove(id)
         }
-        session.batchBusy.remove(group)
-        guard session.visitID == visit else { return }
-        for id in ids {
-            switch results[id] ?? .notSent {
-            case .accepted:
-                session.answeredHere.insert(id)
-                session.memoOnly.remove(id)
-                if session.memoRevisions[id, default: 0] == revisions[id, default: 0] { session.reviews[id]?.note = "" }
-            case .conflict:
-                session.cardErrors[id] = String(localized: "다른 곳에서 바뀌었습니다. 내 메모는 남겼습니다. 최신 내용을 확인하세요.")
-            case .unknown:
-                session.cardErrors[id] = String(localized: "답변 결과 확인 중입니다. 내 메모는 남겼습니다.")
-            case .refused:
-                session.cardErrors[id] = String(localized: "답변을 반영하지 않았습니다. 내 메모는 남겼습니다.")
-            case .notSent:
-                session.cardErrors[id] = String(localized: "보내지 않았습니다. 내 메모는 남겼습니다.")
+        fold {
+            for id in ids { session.inFlight.remove(id) }
+            session.batchBusy.remove(group)
+            guard session.visitID == visit else { return }
+            for id in ids {
+                switch results[id] ?? .notSent {
+                case .accepted:
+                    session.answeredHere.insert(id)
+                    session.memoOnly.remove(id)
+                    if session.memoRevisions[id, default: 0] == revisions[id, default: 0] { session.reviews[id]?.note = "" }
+                case .conflict:
+                    session.cardErrors[id] = String(localized: "다른 곳에서 바뀌었습니다. 내 메모는 남겼습니다. 최신 내용을 확인하세요.")
+                case .unknown:
+                    session.cardErrors[id] = String(localized: "답변 결과 확인 중입니다. 내 메모는 남겼습니다.")
+                case .refused:
+                    session.cardErrors[id] = String(localized: "답변을 반영하지 않았습니다. 내 메모는 남겼습니다.")
+                case .notSent:
+                    session.cardErrors[id] = String(localized: "보내지 않았습니다. 내 메모는 남겼습니다.")
+                }
             }
+            session.batchArmed[group] = nil
+            let remaining = ids.filter { results[$0] != .accepted }.count
+            if remaining > 0 { session.batchErrors[group] = String(localized: "\(remaining)건은 카드별 결과를 확인하세요. 메모는 남겼습니다.") }
+            moveOn(from: Set(ids.filter { results[$0] == .accepted }))
+            sync()
         }
-        session.batchArmed[group] = nil
-        let remaining = ids.filter { results[$0] != .accepted }.count
-        if remaining > 0 { session.batchErrors[group] = String(localized: "\(remaining)건은 카드별 결과를 확인하세요. 메모는 남겼습니다.") }
-        sync()
     }
 
     @ViewBuilder private func savedMemo(_ id: String) -> some View {
@@ -991,12 +1013,31 @@ struct InboxView: View {
         guard let decision = latest(id) ?? olderDone.first(where: { $0.id == id }) else { resolveMissingLink(id); return }
         router.decisionID = nil
         linkMissing = false
+        if desk { showInPanel(decision); return }
         let target: InboxSegment = decision.status == "open" || session.answeredHere.contains(id) || session.engaged.contains(id) ? .open : .done
         if target == .done { session.expandedDone.insert(id) }
         if session.segment != target { session.segment = target }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(160))
             withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .center) }
+            flashID = id
+            try? await Task.sleep(for: .seconds(1.8))
+            if flashID == id { flashID = nil }
+        }
+    }
+
+    /// 칸에는 구분 단추가 없다. 기다리는 결재는 그 자리에서 펼치고, 끝난 결재는 '결재한 항목'을 펼쳐 보인다.
+    private func showInPanel(_ decision: Decision) {
+        let id = decision.id
+        fresh = false
+        if session.opensInPlace(decision) {
+            // 이미 펼친 결재면 자리를 옮기지 않는다.
+            if session.expandedID != id { expand(id) }
+        } else {
+            fold { showsDone = true; session.expandedDone = [id] }
+            bringRequest = RevealRequest(target: id)
+        }
+        Task { @MainActor in
             flashID = id
             try? await Task.sleep(for: .seconds(1.8))
             if flashID == id { flashID = nil }
@@ -1027,6 +1068,308 @@ struct InboxView: View {
                 linkMissing = true; router.decisionID = nil
             }
         }
+    }
+}
+
+// MARK: - 결재함 칸
+
+private extension InboxView {
+    func panelScroll(_ model: InboxPanelModel) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) { panelContent(model) }
+                .padding(.horizontal, 18).padding(.bottom, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .modifier(InboxPanelScrollWatch(places: places))
+        .modifier(InboxPanelKeys(live: $keysLive, inMemo: { router.inlineFieldFocused }) { press($0) })
+    }
+
+    @ViewBuilder func panelContent(_ model: InboxPanelModel) -> some View {
+        if !store.hasState {
+            EmptyTile(icon: store.isLoading ? nil : "tray", loading: store.isLoading,
+                      title: store.isLoading ? String(localized: "결재를 불러오는 중입니다") : String(localized: "열린 프로젝트가 없습니다"), framed: false)
+                .padding(.top, 48)
+        } else {
+            let uncertain = uncertainMembers, open = list.open
+            if hasOpenNotices(open, uncertain: uncertain) { openNotices(open, uncertain: uncertain).padding(.top, 12) }
+            if model.rows.isEmpty {
+                EmptyTile(icon: "checkmark.circle", title: String(localized: "기다리는 결재가 없어요"), detail: String(localized: "새 결재가 오면 여기에 나타납니다."), framed: false)
+                    .frame(maxWidth: .infinity).padding(.top, 56).padding(.bottom, 40)
+                    .transition(.opacity.animation(CEMotion.fade))
+            } else {
+                panelHead(model)
+                ForEach(model.singles) { panelRow($0, apart: false) }
+                ForEach(model.groups) { panelGroup($0) }
+                if !model.apart.isEmpty || !model.approvals.isEmpty {
+                    SidePanelSection(String(localized: "열어서 확인할 것"), count: model.apart.count + model.approvals.count) {
+                        ForEach(model.apart) { panelRow($0, apart: true) }
+                        ForEach(model.approvals) { panelApproval($0) }
+                    }
+                }
+            }
+            panelDone(model)
+        }
+    }
+
+    func panelHead(_ model: InboxPanelModel) -> some View {
+        let live = keysLive && !router.inlineFieldFocused
+        return HStack(spacing: 7) {
+            HStack(spacing: 7) {
+                Text("기다리는 결재").font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.ink)
+                Text(verbatim: "\(model.count)").font(.ceSystem(size: 15)).monospacedDigit().foregroundStyle(CE.ink3)
+                    .contentTransition(.numericText())
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            InboxKeyHint(options: keyCard?.options.count)
+                .opacity(live ? 1 : 0).animation(CEMotion.fade, value: live)
+        }
+        .frame(height: 46)
+    }
+
+    /// 결재 하나: 펼쳤으면 카드, 아니면 한 줄.
+    func panelRow(_ decision: Decision, apart: Bool) -> some View {
+        let id = decision.id, current = latest(id) ?? decision
+        let expanded = session.expandedID == id
+        return VStack(spacing: 0) {
+            if !expanded {
+                InboxPanelDecisionRow(decision: current, who: store.askerName(current), waited: panelWaited(current), apart: apart) { expand(id) }
+                    .id(id)
+                    .overlay { FlashRing(on: flashID == id, radius: CERadius.row) }
+                    .transition(.opacity.animation(CEMotion.fade))
+            } else if current.status != "open", latest(id) != nil, !session.inFlight.contains(id) {
+                panelOpened(id: id, name: current.title) { answeredStack(current) }
+            } else {
+                cardView(decision).padding(.vertical, 4)
+                    .transition(.opacity.animation(CEMotion.fade))
+            }
+        }
+        .modifier(InboxPanelSeat(id: id, places: places))
+    }
+
+    /// 펼친 줄(답한 결재, 결재한 항목, 승인 창). 맨 아래 '접기'로 다시 한 줄이 된다.
+    func panelOpened<Inside: View>(id: String, name: String?, @ViewBuilder _ inside: () -> Inside) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.card, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
+            inside()
+            DisclosureLink(title: String(localized: "접기"), expanded: true, accessibilityLabel: name.map { "\($0), \(String(localized: "접기"))" }) { closePanelRow(id) }
+        }
+            .padding(EdgeInsets(top: 13, leading: 18, bottom: 14, trailing: 18))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.ceInsideGlass, true)
+            .background(CE.wash.opacity(0.045), in: shape)
+            .overlay { if !CE.borderless { shape.strokeBorder(CE.line, lineWidth: CE.borderWidth) } }
+            .overlay { FlashRing(on: flashID == id, radius: CERadius.card) }
+            .id(id)
+            .padding(.vertical, 4)
+            .transition(.opacity.animation(CEMotion.fade))
+    }
+
+    func closePanelRow(_ id: String) {
+        fold { if session.expandedID == id { session.expandedID = nil }; session.expandedDone.remove(id) }
+    }
+
+    func panelWaited(_ decision: Decision) -> String? {
+        guard decision.status == "open" else { return nil }
+        return HomeView.waitedLabel(decision, waitingSince: InboxHomePolicy.waitingStart(decision, members: store.members, notices: store.deliveryNotices))
+    }
+
+    /// 묶음은 이름과 수만. 틀이 없고, 오른쪽 단추 하나로 추천대로 모두 답한다(한 번 더 확인).
+    @ViewBuilder func panelGroup(_ block: InboxBlock) -> some View {
+        let group = block.group ?? "", ahead = block.group == InboxListModel.aheadGroup
+        let targets = batchTargets(block.decisions)
+        let busy = session.batchBusy.contains(group)
+        let armedIDs = session.batchArmed[group] ?? []
+        let armed = !armedIDs.isEmpty && (busy || armedIDs == targets.map(\.id))
+        let offers = !targets.isEmpty && !armed && gateOpen && !store.isArchive
+        let skipped = block.decisions.filter { latest($0.id)?.status == "open" }.count - targets.count
+        SidePanelSection(ahead ? String(localized: "먼저 하고 있는 것") : group, count: block.decisions.count,
+                         actionTitle: !offers ? nil : ahead ? String(localized: "\(targets.count)개 모두 이대로") : String(localized: "추천대로 모두 결정"),
+                         action: { fold { session.batchArmed[group] = targets.map(\.id); session.batchErrors[group] = nil } }) {
+            if armed {
+                VStack(alignment: .trailing, spacing: 4) {
+                    if skipped > 0, !busy {
+                        Text("추천이 없거나 직접 고른 \(skipped)건은 따로 결정해 주세요").font(CEFont.meta).foregroundStyle(CE.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ConfirmBar(quoted: nil, verb: String(localized: "묶음 \(armedIDs.count)건 결정"), hint: String(localized: "각 결재의 추천대로 결정합니다"), busy: busy,
+                               disabled: !gateOpen, stretch: false, desk: true,
+                               onConfirm: { Task { await runBatch(group, ids: armedIDs) } },
+                               onCancel: { fold { session.batchArmed[group] = nil } })
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.vertical, 6)
+                .transition(.opacity.animation(CEMotion.fade))
+            }
+            if let error = session.batchErrors[group] { ErrorLine(text: error).padding(.vertical, 4) }
+            ForEach(block.decisions) { panelRow($0, apart: false) }
+        }
+    }
+
+    /// 승인 창 앞에 멈춘 직원. 펼치면 창의 글과 터미널로 가는 길이 나온다.
+    func panelApproval(_ member: Member) -> some View {
+        let id = InboxPanelModel.rowID(member), now = plainOneLine(member.now)
+        return VStack(spacing: 0) {
+            if session.expandedID == id {
+                panelOpened(id: id, name: member.name) {
+                    approvalHeader(member)
+                    CLIApprovalCard(member: member, fallback: String(localized: "여기서 답할 수 없는 창입니다. 화면을 보고 터미널에서 승인하거나 거절하세요."))
+                }
+            } else {
+                SidePanelRow(help: MemberStatusInfo(member).explanation, action: { expand(id) }) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "terminal").font(.ceSystem(size: 13, weight: .medium)).foregroundStyle(CE.approval).frame(width: 18).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(member.name).font(.ceSystem(size: 14.5, weight: .semibold)).foregroundStyle(CE.ink).lineLimit(1)
+                            (Text("승인 창 앞").foregroundStyle(CE.approval) + Text(verbatim: now.isEmpty ? "" : " · \(now)").foregroundStyle(CE.ink2))
+                                .font(CEFont.secondary).lineLimit(1)
+                        }
+                    }
+                }
+                .id(id)
+                .transition(.opacity.animation(CEMotion.fade))
+            }
+        }
+        .modifier(InboxPanelSeat(id: id, places: places))
+    }
+
+    /// 맨 아래 '결재한 항목 n'. 펼친 만큼만 그린다.
+    @ViewBuilder func panelDone(_ model: InboxPanelModel) -> some View {
+        let count = max(0, doneCount - (list.done.count - model.done.count))
+        if count > 0 {
+            InboxPanelDoneHead(count: count, expanded: showsDone) { fold { showsDone.toggle() } }
+                .padding(.top, 6)
+            if showsDone {
+                if let notice = reopenedNotice {
+                    InlineNotice(tone: .accent, icon: "arrow.uturn.backward.circle", title: String(localized: "다시 열었습니다"), detail: "'\(notice.title)'",
+                                 actionTitle: String(localized: "결재할 항목 보기"), action: { reopenedNotice = nil; router.decisionID = notice.id })
+                        .padding(.bottom, 8)
+                }
+                LazyVStack(alignment: .leading, spacing: 0) { ForEach(model.done) { panelDoneRow($0) } }
+                    .transition(.opacity.animation(CEMotion.fade))
+                if store.doneDecisionCount > list.done.count, store.api != nil, !olderExhausted {
+                    Button(loadingOlder ? "불러오는 중" : "더 불러오기") { Task { await loadOlder() } }
+                        .ceGhostButton().controlSize(.small)
+                        .disabled(loadingOlder || store.connectionStatus != .connected)
+                        .frame(maxWidth: .infinity).padding(.top, 8)
+                }
+                if let olderError { ErrorLine(text: olderError) }
+            }
+        }
+    }
+
+    func panelDoneRow(_ decision: Decision) -> some View {
+        let id = decision.id
+        return VStack(spacing: 0) {
+            if session.expandedDone.contains(id) {
+                panelOpened(id: id, name: decision.title) {
+                    AnsweredBody(decision: decision, asker: asker(decision))
+                    savedMemo(id)
+                    if decision.status == "closed", decision.closeKind != nil {
+                        reopenControl(busy: reopening.contains(id)) { Task { await reopen(decision, inPlace: false) } }
+                    }
+                    if store.canReanswer(decision) { DecisionReanswerControl(decision: decision) }
+                    if let error = reopenErrors[id] { ErrorLine(text: error) }
+                    if !decision.shownDetail.isEmpty || !decision.images.isEmpty || decision.fileId != nil { doneBackground(decision) }
+                }
+            } else {
+                InboxPanelDecisionRow(decision: decision, who: store.askerName(decision), waited: nil, apart: false) {
+                    fold { session.expandedDone = [id] }
+                    bringRequest = RevealRequest(target: id)
+                }
+                .id(id)
+                .transition(.opacity.animation(CEMotion.fade))
+            }
+        }
+        .modifier(InboxPanelSeat(id: id, places: places))
+    }
+
+    // MARK: 펼치기와 키
+
+    /// 칸 안에서 접히고 펼쳐지는 것은 한 번의 움직임으로 한다. 옛 화면과 '동작 줄이기'는 바로 바뀐다.
+    func fold(_ change: () -> Void) {
+        if desk, tabVisible, !reduceMotion { withAnimation(CEMotion.fold, change) } else { change() }
+    }
+    func glide(_ change: () -> Void) {
+        if reduceMotion { change() } else { withAnimation(CEMotion.panel, change) }
+    }
+
+    func expand(_ id: String?) {
+        guard session.expandedID != id else { return }
+        fresh = false
+        places.confirmShownAt = nil
+        fold { session.expandedID = id }
+        // 위의 카드가 접히면서 펼친 제목이 밀려 올라갈 수 있다.
+        if let id { bringRequest = RevealRequest(target: id) }
+    }
+
+    /// 칸을 처음 볼 때 맨 앞 결재를 펼쳐 둔다. 사람이 접었거나 다른 것을 펼쳤으면 건드리지 않는다.
+    func openFirst() {
+        guard desk, fresh, store.hasState, router.shows(.inbox), router.decisionID == nil else { return }
+        fresh = false
+        if session.expandedID == nil { session.expandedID = InboxPanelRules.first(list.panel?.rows ?? []) }
+    }
+
+    /// 답한 카드를 접고 다음 결재를 펼친다. 고른 것은 비어 있다.
+    func moveOn(from ids: Set<String>) {
+        guard desk, let expanded = session.expandedID, ids.contains(expanded) else { return }
+        let next = InboxPanelRules.expansion(answering: ids, expanded: expanded, rows: list.panel?.rows ?? [],
+                                             writing: InboxPanelKeys.writing && !router.inlineFieldFocused, scrolling: places.scrolling)
+        places.confirmShownAt = nil
+        session.expandedID = next
+        if let next { bringRequest = RevealRequest(target: next) }
+    }
+
+    /// 목록 결재의 남은 항목을 모두 보냈고 카드가 끝났다.
+    func finishItems() {
+        for id in closingItems where latest(id)?.status != "open" {
+            closingItems.remove(id)
+            fold { moveOn(from: [id]) }
+        }
+    }
+
+    /// 숫자와 Return 을 받는 결재: 펼쳐 둔 열린 결재 하나. 되돌리기 어려운 결재와 명령 승인에는 키가 없다.
+    var keyCard: Decision? {
+        guard !store.isArchive, let id = session.expandedID, let card = latest(id), InboxPanelRules.takesKeys(card), !session.inFlight.contains(id),
+              session.reviews[id].map({ !$0.isStale(comparedTo: card) }) ?? true else { return nil }
+        return card
+    }
+
+    func press(_ key: InboxPanelKey) -> Bool {
+        switch key {
+        case .next, .previous:
+            guard let id = InboxPanelRules.step(from: session.expandedID, by: key == .next ? 1 : -1, rows: list.panel?.rows ?? []) else { return false }
+            expand(id)
+            return true
+        case .number(let number):
+            guard let card = keyCard, let option = InboxPanelRules.option(number, in: card) else { return false }
+            reviewBinding(card).wrappedValue.choice = option.k
+            session.memoOnly.remove(card.id)
+            if places.confirmShownAt == .infinity { places.confirmShownAt = ConfirmHold.now }
+            return true
+        case .letter:
+            // 대화에 쓰려던 글일 수 있다. 다시 고를 때까지 Return 으로 결정하지 않는다.
+            places.confirmShownAt = .infinity
+            return false
+        case .confirm:
+            guard let card = keyCard, let review = session.reviews[card.id],
+                  review.showsConfirmation(comparedTo: card, memoOnly: session.memoOnly.contains(card.id)) else { return false }
+            if gateOpen, ConfirmHold.accepts(shownAt: places.confirmShownAt) { Task { await submit(card.id) } }
+            return true
+        case .cancel:
+            guard let card = keyCard, session.reviews[card.id]?.choice != nil || session.memoOnly.contains(card.id) else { return false }
+            reviewBinding(card).wrappedValue.choice = nil
+            session.memoOnly.remove(card.id)
+            return true
+        }
+    }
+}
+
+extension InboxReviewState {
+    /// 링크로 온 결재를 기다리는 목록에서 펼칠 것인가. 끝난 결재는 '결재한 항목'에서 보인다.
+    func opensInPlace(_ decision: Decision) -> Bool {
+        decision.status == "open" || answeredHere.contains(decision.id) || engaged.contains(decision.id) || expandedID == decision.id
     }
 }
 

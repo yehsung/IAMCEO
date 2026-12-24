@@ -16,6 +16,7 @@ struct AnsweredBody: View {
     @Environment(AppStore.self) private var store
     @Environment(RecordTrail.self) private var trail: RecordTrail?
     @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.sidePanel) private var panel
 
     private var closed: Bool { decision.status == "closed" }
     /// 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
@@ -25,7 +26,8 @@ struct AnsweredBody: View {
         // Web .ibx-answered (gap 4): title 14.5 / 600 at 1.4; answer, memo and close reason 13.5 at 1.5; meta 12.5 at 1.45.
         // Nothing is clamped: the done list is the only place to read the full answer and memo again.
         // 답한 카드는 더 바뀌지 않아, 목록이 다시 계산되어도 이 줄은 그대로다. 시각은 줄이 스스로 따른다.
-        let _ = followRelativeTimes(store, visible: tabVisible)
+        // 칸에서는 1분 시계만 본다(상관없는 상태가 와도 다시 셈하지 않는다).
+        let _ = followRelativeTimes(store, visible: tabVisible && panel == nil)
         VStack(alignment: .leading, spacing: 4) {
             if isMac { deskTop } else { phoneTop }
             Text(decision.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)

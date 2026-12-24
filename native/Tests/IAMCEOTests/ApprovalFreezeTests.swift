@@ -176,6 +176,8 @@ final class ApprovalBench {
             found = button(label); return found != nil
         }
         guard seen, let found else { throw TestDeadlineError.expired }
+        // 막 나타난 확인 단추는 0.35초 동안 누름을 받지 않는다(ConfirmHold). 사람이 읽고 누르는 만큼 기다린다.
+        try await Task.sleep(for: .milliseconds(400))
         return found
     }
 

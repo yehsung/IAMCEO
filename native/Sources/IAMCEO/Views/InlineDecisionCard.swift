@@ -213,6 +213,11 @@ struct InlineDecisionCard: View {
     @State private var error: String?
     /// 0.3.4: iPhone 에서 접은 답한 카드를 펼쳤다.
     @State private var unfolded = false
+    /// 확인 단추가 나타난 때(Return 은 막 나타난 잠깐 동안 받지 않는다).
+    @State private var confirmShownAt: TimeInterval?
+    /// 접힐 때 줄이 160 넘게 바뀌는 카드.
+    @State private var tall = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(decision: Decision, wide: Bool = false, showsAll: Bool = false, choice: String? = nil, onFinished: (() -> Void)? = nil) {
         self.decision = decision; self.wide = wide; self.showsAll = showsAll; self.onFinished = onFinished
@@ -220,7 +225,12 @@ struct InlineDecisionCard: View {
     }
 
     /// 답했거나 닫힌 카드는 iPhone 에서 한 줄로 접는다. 방금 보낸 승인 답이 막혔으면 그 까닭을 보여야 하므로 접지 않는다.
-    private var foldable: Bool { ChatBubbleMetrics.messenger && decision.status != "open" && (permission == nil || error == nil) }
+    private var messenger: Bool { ChatBubbleMetrics.messenger(desk: store.panelDesk) }
+    /// Mac 의 세 칸 화면. 보관함과 비서 모드가 아닌 프로젝트의 카드는 예전 그대로다.
+    private var desk: Bool { isMac && store.panelDesk }
+    /// 결재함 칸이 보이는 동안 열린 결재는 한 줄로 줄인다. 고른 것과 메모는 남는다. 보내는 중이거나 시트 안의 카드는 줄이지 않는다.
+    private var folded: Bool { InlineDecisionFold.applies(decision, panelShows: router.foldsInlineDecisions, wide: wide, busy: busy) }
+    private var foldable: Bool { messenger && decision.status != "open" && (permission == nil || error == nil) }
     private var who: String { let name = store.askerName(decision); return name.isEmpty ? String(localized: "담당자") : name }
     private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
     private var permission: PermissionCardInfo? { PermissionCardInfo(decision) }
@@ -234,12 +244,16 @@ struct InlineDecisionCard: View {
     }
 
     var body: some View {
-        let messenger = ChatBubbleMetrics.messenger
+        let messenger = self.messenger, folded = self.folded
         let open = decision.status == "open"
         let permission = self.permission
         let shape = RoundedRectangle(cornerRadius: messenger ? ChatBubbleMetrics.radius : CERadius.r(14), style: .continuous)
+        // 높이를 크게 바꾸는 접힘은 한 번에 한다(목록이 프레임마다 다시 배치하지 않게).
+        let motion: Animation? = steady || isMac && (tall || reduceMotion) ? nil : isMac ? CEMotion.fold : .snappy(duration: 0.32)
         Group {
-            if foldable, !unfolded {
+            if folded {
+                InlineDecisionFoldedLine(title: decision.title, opened: router.shownDecisionID == decision.id) { router.openDecision(decision.id) }
+            } else if foldable, !unfolded {
                 // 0.3.4: 답했거나 닫힌 카드는 한 줄로 접는다. 누르면 펼쳐 '다르게 답하기'와 결재함 길을 보인다.
                 Button { unfolded = true } label: {
                     ChatFoldedCardLabel(icon: decision.status == "closed" ? "xmark.circle" : "checkmark.circle.fill",
@@ -248,20 +262,29 @@ struct InlineDecisionCard: View {
                 .buttonStyle(.plain)
             } else {
                 Group {
-                    if !open { answeredBody } else if let permission { permissionBody(permission) } else if messenger { phoneBody } else { openBody }
+                    if !open { answeredBody } else if let permission { permissionBody(permission) } else if desk { deskBody } else if messenger { phoneBody } else { openBody }
                 }
                     .padding(.horizontal, 14).padding(.vertical, messenger ? 13 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(messenger ? ChatBubbleMetrics.messengerFill : open ? CE.violet.opacity(0.08) : CE.wash.opacity(0.04), in: shape)
                     .overlay { if !messenger { shape.strokeBorder(open ? CE.violet.opacity(0.45) : CE.wash.opacity(0.09)) } }
+                    .modifier(ApprovalKeyboardShortcuts(active: takesKeys, enabled: !busy && lockReason == nil, onNumber: { number in
+                        guard let option = InboxPanelRules.option(number, in: decision) else { return false }
+                        choice = option.k; error = nil
+                        return true
+                    }, onReturn: confirmByKey, onCancel: { choice = nil }))
+                    .onGeometryChange(for: Bool.self) { $0.size.height > 204 } action: { tall = $0 }
             }
         }
+        // 칸이 열리고 닫힐 때는 폭과 같은 순간에 움직임 없이 바뀐다.
+        .transaction(value: folded) { $0.animation = nil }
         .modifier(InlineDecisionWidth(full: wide))
-        .animation(steady ? nil : isMac ? .easeOut(duration: 0.18) : .snappy(duration: 0.32), value: decision.status)
-        .animation(steady ? nil : isMac ? .easeOut(duration: 0.18) : .snappy(duration: 0.28), value: choice)
+        .animation(motion, value: decision.status)
+        .animation(steady || isMac && reduceMotion ? nil : isMac ? CEMotion.fold : .snappy(duration: 0.28), value: choice)
         .sensoryFeedback(.success, trigger: decision.status) { old, new in old == "open" && new != "open" }
         // 카드가 바뀌었으면(다시 열림·고쳐 올림) 고른 것을 지운다.
         .onChange(of: decision.updatedAt) { _, _ in choice = nil; unfolded = false }
+        .onChange(of: choice) { old, now in if old == nil, now != nil { confirmShownAt = ConfirmHold.now } }
         .onChange(of: finished) { _, done in if done { onFinished?() } }
         .layoutProbe("decision.inline.\(decision.id)")
     }
@@ -284,6 +307,13 @@ struct InlineDecisionCard: View {
         let refusal = await store.answerToolPermission(decision, choice: sent, note: card.note(for: sent, typed: drafts.memo(for: decision.id) ?? ""))
         busy = false; choice = nil; error = refusal
         if refusal == nil { drafts.clearMemo(decision.id) }
+    }
+
+    /// 숫자로 고르고 Return 으로 확인한다. 카드를 눌러 골랐을 때만 받고, 되돌리기 어려운 결재와 명령 승인에는 없다.
+    private var takesKeys: Bool { desk && !wide && !store.isArchive && InboxPanelRules.takesKeys(decision) }
+    private func confirmByKey() {
+        guard let picked, !(picked.needsNote && memo.isEmpty), ConfirmHold.accepts(shownAt: confirmShownAt) else { return }
+        Task { await submit(picked) }
     }
 
     /// 답 시트를 연다(iPhone·Mac 카드 공통).
@@ -408,7 +438,7 @@ struct InlineDecisionCard: View {
 
     /// 두 번째 단계: 같은 자리의 단추가 '…로 결정'과 '취소'로 바뀐다. 처음 누름에는 아무것도 보내지 않는다.
     @ViewBuilder private func phoneConfirm(_ option: DecisionOption) -> some View {
-        Button { Task { await submit(option) } } label: {
+        HeldConfirmButton { Task { await submit(option) } } label: {
             if busy { ProgressView().tint(CE.onAccent) }
             else { Text(InlineDecisionText.confirm(option.label)) }
         }
@@ -417,6 +447,89 @@ struct InlineDecisionCard: View {
         Button("취소") { choice = nil }.buttonStyle(DecisionPillStyle(filled: false))
         if !memo.isEmpty { Text("메모도 함께 보냅니다").font(.footnote).foregroundStyle(CE.ink2) }
     }
+
+    // MARK: 열린 카드(Mac 세 칸 화면)
+
+    /// 묻는 말, 배경 두세 줄, 원래 순서의 선택지. 아래 줄은 메모로 답하기와 결재함 칸에서 다 보기.
+    @ViewBuilder private var deskBody: some View {
+        let risk = DecisionRisk.assess(decision)
+        VStack(alignment: .leading, spacing: 11) {
+            VStack(alignment: .leading, spacing: 4) {
+                if wide { Text(who).font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(1) }
+                Text(decision.title).font(.ceSystem(size: 15, weight: .semibold)).foregroundStyle(CE.ink)
+                    .lineSpacing(CELeading.spacing(15, 1.4)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                let lead = InlineDecisionFold.lead(decision, without: risk?.evidence)
+                if !lead.isEmpty {
+                    Text(lead).font(.ceSystem(size: 13.5)).foregroundStyle(CE.ink2).lineSpacing(CELeading.spacing(13.5, 1.5)).lineLimit(3)
+                        .layoutProbe("decision.inline.lead")
+                }
+            }
+            if let risk {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(InlineDecisionText.irreversible, systemImage: "exclamationmark.triangle").font(CEFont.secondary).foregroundStyle(CE.attention)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let evidence = risk.evidence {
+                        Text(verbatim: "“\(evidence)”").font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta)
+                            .fixedSize(horizontal: false, vertical: true).layoutProbe("decision.inline.warning.evidence")
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .layoutProbe("decision.inline.warning")
+            }
+            DecisionEvidenceLine(decision: decision, action: openSheet)
+            provisionalLine
+            DecisionChangeLink(decision: decision)
+            DecisionTextCheckLine(decision: decision)
+            if decision.hasItems {
+                DecisionItemsPanel(decision: decision, lockReason: lockReason).padding(.top, 4)
+            } else {
+                if !decision.options.isEmpty { deskOptions }
+                if let picked {
+                    confirm(picked).frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                if let lockReason { Text(lockReason).font(CEFont.meta).foregroundStyle(CE.ink2) }
+            }
+            if let error { ErrorLine(text: error) }
+            HStack(spacing: 8) {
+                if !decision.hasItems {
+                    Button(InlineDecisionText.answerWithMemo, action: openSheet).disabled(busy || lockReason != nil || store.isArchive)
+                }
+                Spacer(minLength: 0)
+                Button { router.openDecision(decision.id) } label: {
+                    HStack(spacing: 5) { Text("자세히 보기"); Image(systemName: "chevron.right").font(.ceSystem(size: 10, weight: .semibold)) }.contentShape(Rectangle())
+                }
+                .layoutProbe("decision.inline.detail")
+            }
+            .buttonStyle(.plain).font(.ceSystem(size: 13, weight: .medium)).foregroundStyle(CE.ink2)
+        }
+    }
+
+    /// 설명이 있거나 많으면 한 줄씩, 짧으면 같은 폭으로 나란히.
+    @ViewBuilder private var deskOptions: some View {
+        let items = decision.options
+        let rows = VStack(spacing: 6) {
+            ForEach(items, id: \.k) { option in
+                InboxPanelOption(option: option, number: nil, recommended: option.k == decision.rec, picked: option.k == choice, wasLastChoice: false) { toggle(option) }
+                    .layoutProbe("decision.inline.option.\(option.k)")
+            }
+        }
+        Group {
+            if items.count > 3 || items.contains(where: { $0.needsNote || !($0.desc ?? "").isEmpty }) { rows } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(items, id: \.k) { option in
+                            InlineDecisionPill(label: option.label, recommended: option.k == decision.rec, picked: option.k == choice, somethingPicked: choice != nil) { toggle(option) }
+                                .layoutProbe("decision.inline.option.\(option.k)")
+                        }
+                    }
+                    rows
+                }
+            }
+        }
+        .disabled(busy || lockReason != nil || store.isArchive)
+    }
+
+    private func toggle(_ option: DecisionOption) { choice = option.k == choice ? nil : option.k; error = nil }
 
     // MARK: 열린 카드(Mac)
 
@@ -499,7 +612,7 @@ struct InlineDecisionCard: View {
             busy: busy,
             disabled: needsNote || lockReason != nil,
             stretch: !isMac,
-            shiftedAt: Date.distantPast,
+            desk: desk,
             onConfirm: { Task { await submit(option) } },
             onCancel: { choice = nil })
         .transition(.opacity)
@@ -507,7 +620,7 @@ struct InlineDecisionCard: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if ChatBubbleMetrics.messenger {
+        if messenger {
             // 0.3.4: iPhone 은 결재함으로 나가지 않는다. 배경·선택지 설명·메모가 다 있는 답 시트 하나로 연다.
             Button(InlineDecisionText.seeDetail) { router.decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
                 .ceGhostButton().controlSize(.small)
@@ -604,6 +717,73 @@ struct InlineDecisionCard: View {
     private func previousLabel(_ previous: DecisionPreviousAnswer) -> String {
         if let choice = previous.choice { return decision.options.first { $0.k == choice }?.label ?? choice }
         return previous.note.map(plainOneLine) ?? InlineDecisionText.memoOnly
+    }
+}
+
+/// 대화 속 결재 카드를 한 줄로 줄이는 규칙과 카드에 보일 배경 글.
+enum InlineDecisionFold {
+    static func applies(_ decision: Decision, panelShows: Bool, wide: Bool = false, busy: Bool = false) -> Bool {
+        panelShows && !wide && !busy && decision.status == "open"
+    }
+    /// 배경의 앞부분. 경고에 따로 적는 문장은 뺀다. 줄 수는 화면이 자른다.
+    static func lead(_ decision: Decision, without evidence: String? = nil) -> String {
+        DecisionRisk.sentences(decision.shownDetail).filter { $0 != evidence }.prefix(4).joined(separator: " ")
+    }
+}
+
+/// '제목 · 오른쪽에 열림'. 누르면 결재함 칸에서 그 결재를 펼친다.
+private struct InlineDecisionFoldedLine: View {
+    let title: String
+    /// 칸에서 이 결재를 펼쳐 두었다.
+    let opened: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "sidebar.right").font(.ceSystem(size: 12, weight: .medium)).foregroundStyle(CE.accent).accessibilityHidden(true)
+                Text(title).foregroundStyle(CE.ink2).lineLimit(1).truncationMode(.tail)
+                Text(opened ? String(localized: "오른쪽에 열림") : InlineDecisionText.openInInbox).fontWeight(.medium).foregroundStyle(CE.accent).lineLimit(1).fixedSize()
+            }
+            .font(.ceSystem(size: 13))
+            .padding(.leading, 6).frame(minHeight: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .layoutProbe("decision.inline.folded")
+    }
+}
+
+/// 나란히 놓는 짧은 선택지(높이 36). 추천은 이름 옆에 적고 채운다. 다른 것을 고르면 고른 것만 채운다.
+private struct InlineDecisionPill: View {
+    let label: String
+    let recommended: Bool
+    let picked: Bool
+    let somethingPicked: Bool
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
+        let filled = picked || recommended && !somethingPicked
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if picked { Image(systemName: "checkmark").font(.ceSystem(size: 11, weight: .bold)).accessibilityHidden(true) }
+                Text(label).font(.ceSystem(size: 14, weight: .semibold))
+                if recommended { Text("추천").font(.ceSystem(size: 12)).opacity(0.85) }
+            }
+            .lineLimit(1).fixedSize()
+            .foregroundStyle(filled ? CE.onAccent : CE.ink)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .background(filled ? CE.accentFill : CE.wash.opacity(hovering ? 0.14 : 0.08), in: shape)
+            .overlay { if !CE.isStandard, !CE.borderless, !filled { shape.strokeBorder(CE.line, lineWidth: CE.borderWidth) } }
+            .opacity(enabled ? 1 : 0.5)
+            .contentShape(shape)
+            .animation(CEMotion.fade, value: picked)
+        }
+        .buttonStyle(OptionPressStyle())
+        .ceHover($hovering)
+        .accessibilityAddTraits(picked ? .isSelected : [])
+        .accessibilityHint("고른 뒤 아래 확인 버튼을 눌러야 결정이 전달됩니다")
     }
 }
 
@@ -726,6 +906,8 @@ struct DecisionAnswerSheet: View {
     private var typed: Bool { !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// 답할 수 없게 바뀌었다(답 시트인데 이미 답함, 다시 답하기인데 기간이 지남 등).
     private var stale: Bool { reanswer ? !decision.canReanswer() : decision.status != "open" && !decision.hasReanswerableItem }
+    /// 선택지나 글로 답하는 보통 결재.
+    private var answersPlain: Bool { !decision.hasItems && (reanswer || PermissionCardInfo(decision) == nil) }
     private var answersItems: Bool { decision.hasItems && !stale && !reanswer }
     private var sameAsNow: Bool {
         reanswer && choice == decision.choice && note.trimmingCharacters(in: .whitespacesAndNewlines) == (decision.note ?? "")
@@ -734,14 +916,26 @@ struct DecisionAnswerSheet: View {
     var body: some View {
         // 제목은 본문에 크게 나오므로 머리 부제에는 누가 물었는지만 둔다(제목이 두 번 나오지 않게).
         CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: InlineDecisionText.askedBy(who),
-                icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600, showsFooter: answersItems && !itemSession.picks(decision, drafts).nothingToSend) {
+                icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600, showsFooter: answersItems ? !itemSession.picks(decision, drafts).nothingToSend : answersPlain && showsConfirm) {
             // 승인 카드: 대화 안 카드 그대로 답한다. 대화에서 전체 글을 보러 온 시트는 답하면 닫혀 대화로 돌아가고, 알림에서 연 시트는 답한 카드를 그대로 보인다.
             if !reanswer, PermissionCardInfo(decision) != nil {
                 InlineDecisionCard(decision: decision, wide: true, showsAll: selection.showsAll, choice: selection.choice,
                                    onFinished: selection.showsAll ? { dismiss() } : nil)
             } else { form }
         } footer: {
-            DecisionItemsSendBar(decision: decision, session: itemSession, pinned: true, onDone: { dismiss() })
+            if answersItems {
+                DecisionItemsSendBar(decision: decision, session: itemSession, pinned: true, onDone: { dismiss() })
+            } else {
+                // 글이 길거나 키보드가 올라와도 보내기 단추가 늘 보이게 아래에 붙박는다.
+                VStack(alignment: isMac ? .trailing : .leading, spacing: 8) {
+                    if let error { ErrorLine(text: error) }
+                    confirmBar
+                }
+                .frame(maxWidth: .infinity, alignment: isMac ? .trailing : .leading)
+                // 시트의 아래 줄 앞에는 빈칸과 간격 8이 있다(DecisionItemsSendBar 와 같다).
+                .padding(.leading, isMac ? 0 : -8)
+                .layoutPriority(1)
+            }
         }
         #if os(iOS)
         .presentationDetents([.large])
@@ -829,9 +1023,8 @@ struct DecisionAnswerSheet: View {
                     .ceSecondaryButton().controlSize(.regular).fixedSize()
                     .disabled(busy || stale)
             }
-            if showsConfirm { confirmBar }
             if sameAsNow && choice != nil { Text(InlineDecisionText.sameAnswer).font(CEFont.meta).foregroundStyle(CE.ink2) }
-            if let error { ErrorLine(text: error) }
+            if let error, !showsConfirm { ErrorLine(text: error) }
         }
     }
 
@@ -858,7 +1051,7 @@ struct DecisionAnswerSheet: View {
         else { verb = quoted.map { String(localized: "\(particleRo($0)) 결정") } ?? String(localized: "메모만 보내기") }
         return ConfirmBar(quoted: quoted, verb: verb,
                           hint: needsNote ? String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다") : picked != nil && typed ? String(localized: "메모도 함께 보냅니다") : nil,
-                          busy: busy, disabled: needsNote || !store.uiCanWrite, stretch: !isMac, shiftedAt: Date.distantPast,
+                          busy: busy, disabled: needsNote || !store.uiCanWrite, stretch: !isMac, desk: isMac,
                           onConfirm: { Task { await submit() } },
                           onCancel: { choice = nil; memoOnly = false })
     }

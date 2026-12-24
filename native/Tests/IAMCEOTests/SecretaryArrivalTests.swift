@@ -226,13 +226,13 @@ import XCTest
         notice.close(version: "0.4.0")
         XCTAssertFalse(notice.shows(store, version: "0.4.0"))
         XCTAssertFalse(SecretaryServerNotice(defaults: defaults).shows(store, version: "0.4.0"), "앱을 다시 켜도 그대로다")
-        XCTAssertTrue(notice.shows(store, version: "0.4.1"))
+        XCTAssertTrue(notice.shows(store, version: "0.5.0"))
         store.serverSecretaryAlways = true
-        XCTAssertFalse(notice.shows(store, version: "0.4.1"))
+        XCTAssertFalse(notice.shows(store, version: "0.5.0"))
 
         let using = try makeStore(secretary: secretary(), always: false); using.connectionStatus = .connected
         XCTAssertFalse(SecretaryServerNotice(defaults: nil).shows(using, version: "0.4.0"), "옛 서버에서 비서를 이미 쓰면 말하지 않는다")
-        XCTAssertFalse(notice.shows(AppStore(demo: true), version: "0.4.1"))
+        XCTAssertFalse(notice.shows(AppStore(demo: true), version: "0.5.0"))
     }
 
     // MARK: 견본

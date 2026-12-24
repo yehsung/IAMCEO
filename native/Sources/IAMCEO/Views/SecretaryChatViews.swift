@@ -8,7 +8,7 @@ import SwiftUI
 //   시각은 묶음 끝에만. 새 색 없이 지금 테마 토큰만.
 // - A2 발바닥 설명(SecretaryReceiptExplanation). 문구 규칙은 Design/ReplyPresentation.swift 의 SecretaryReply.
 // - A5 빠른 답 단추(ChatQuickReplies), A7 첫 만남(ChatSecretaryWelcome): 누르면 그 글이 대표 글로 보내진다(SecretaryQuickSend).
-// - A6 머리 상태 줄: 0.4.1 부터 세 칸 화면의 머리(DeskHead)가 그린다.
+// - A6 머리 상태 줄: 0.4.0 부터 세 칸 화면의 머리(DeskHead)가 그린다.
 // - A10 기억 칩: 비서 글의 memory('기록함: …') → 결정 기록 화면.
 
 /// A1 수치 한곳(명세 §5 A1·A5). 웹에는 비서 말풍선이 없어, 내 말풍선(웹 .th-mine)의 짝으로 정한 값이다.
@@ -35,7 +35,7 @@ enum ChatBubbleMetrics {
     static let tail: CGFloat = 5
     /// 0.3.4: iPhone 비서 칸의 메신저 모양을 쓰는가(작업대처럼 평평한 줄 테마는 아니다).
     static var messenger: Bool { Self.messenger(desk: false) }
-    /// `desk`: Mac 의 세 칸 화면인가(AppStore.panelDesk). 0.4.1: 그 화면도 메신저 모양이다. 보관함과 비서 모드가 아닌 프로젝트는 예전 그대로.
+    /// `desk`: Mac 의 세 칸 화면인가(AppStore.panelDesk). 0.4.0: 그 화면도 메신저 모양이다. 보관함과 비서 모드가 아닌 프로젝트는 예전 그대로.
     static func messenger(desk: Bool) -> Bool { (!isMac || desk) && CE.style.bubble != .flat }
     /// 메신저 모양에서 이 간격(초)보다 떨어진 글 사이에 시각 한 줄을 둔다(글마다 달던 시각 대신).
     static let clockGap: TimeInterval = 30 * 60
@@ -50,7 +50,7 @@ enum ChatBubbleMetrics {
     }
 }
 
-/// 0.4.1: 대화 화면 하나의 모양. ChatThread 가 한 번 정해 환경값으로 내려 준다(행마다 앱 상태를 읽지 않는다).
+/// 0.4.0: 대화 화면 하나의 모양. ChatThread 가 한 번 정해 환경값으로 내려 준다(행마다 앱 상태를 읽지 않는다).
 struct ChatLook: Equatable, Sendable {
     /// Mac 의 세 칸 화면(AppStore.panelDesk).
     var desk = false

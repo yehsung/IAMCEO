@@ -3,7 +3,7 @@ import SwiftUI
 // 0.3.4(대표 12-23): iPhone 비서 모드의 맨 오른쪽 탭 '현황'. 컴퓨터와 AI 한도처럼 가끔 들여다보는 것을 모은다.
 // 화면의 뼈대·읽기(10초마다)·자세히 보기 시트는 홈(HomeView.statusCards)의 것이고, 여기는 현황에만 있는 카드다.
 // 결재함·팀·자료 탭에 있는 것은 되풀이하지 않는다.
-// 0.4.1: Mac 의 오른쪽 '현황' 칸도 같은 값과 셈을 쓴다. 모양만 다르다(StatusMachine).
+// 0.4.0: Mac 의 오른쪽 '현황' 칸도 같은 값과 셈을 쓴다. 모양만 다르다(StatusMachine).
 
 /// 카드에 그릴 값. 샘플 작업 공간에는 서버가 없어 견본 값을 보인다.
 @MainActor private func statusValue(_ panel: HostStatusPanel, _ store: AppStore) -> HostStatus? { store.isDemo ? .sample : panel.status }

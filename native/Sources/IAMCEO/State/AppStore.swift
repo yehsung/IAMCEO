@@ -147,7 +147,7 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectSecretary: ProjectSecretary?
     /// 0.4.0: 지금 프로젝트가 비서처럼 쓰는 본사면 그 값(Project.hqSecretary). 화면은 이 값이 아니라 secretaryFront 를 본다.
     private(set) var projectHqSecretary: HqSecretary?
-    /// 본사도 비서 틀로 보이는가. 0.4.1 부터 Mac 도 그렇다(비서 틀을 모르는 서버의 본사는 hqSecretary 가 없어 옛 화면이다). 시험이 바꾼다.
+    /// 본사도 비서 틀로 보이는가. 0.4.0 부터 Mac 도 그렇다(비서 틀을 모르는 서버의 본사는 hqSecretary 가 없어 옛 화면이다). 시험이 바꾼다.
     @ObservationIgnored var showsHqFront = true
     /// 세 칸 화면을 쓰는 기기인가(Mac). 시험이 바꾼다. 화면은 이 값이 아니라 panelDesk 를 본다.
     @ObservationIgnored var allowsPanels = isMac

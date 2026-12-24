@@ -39126,7 +39126,7 @@
       }
     },
     "오른쪽 칸 닫기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "comment" : "0.4.0 Mac 세 칸 화면: 뼈대",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39137,7 +39137,7 @@
       }
     },
     "오른쪽 칸 열기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "comment" : "0.4.0 Mac 세 칸 화면: 뼈대",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39148,7 +39148,7 @@
       }
     },
     "아잉이로 돌아가기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "comment" : "0.4.0 Mac 세 칸 화면: 뼈대",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39159,7 +39159,7 @@
       }
     },
     "지금 하는 일 보기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "comment" : "0.4.0 Mac 세 칸 화면: 뼈대",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39170,7 +39170,7 @@
       }
     },
     "%@, 팀 대화에 볼 것이 있음" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "comment" : "0.4.0 Mac 세 칸 화면: 뼈대",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39181,7 +39181,7 @@
       }
     },
     "오른쪽 칸을 닫은 뒤 첨부해 주세요" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "comment" : "0.4.0 Mac 세 칸 화면: 뼈대",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39192,7 +39192,7 @@
       }
     },
     "보관함…" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "comment" : "0.4.0 Mac 세 칸 화면: 뼈대",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39203,7 +39203,7 @@
       }
     },
     "iPhone 연결…" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "comment" : "0.4.0 Mac 세 칸 화면: 뼈대",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39214,7 +39214,7 @@
       }
     },
     "내 할 일" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39225,7 +39225,7 @@
       }
     },
     "업무 모두 보기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39236,7 +39236,7 @@
       }
     },
     "모두 보기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39247,7 +39247,7 @@
       }
     },
     "새 자료" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39258,7 +39258,7 @@
       }
     },
     "지금 하실 일이 없습니다" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39269,7 +39269,7 @@
       }
     },
     "쉬는 중 %lld명" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39280,7 +39280,7 @@
       }
     },
     "아직 끝난 요청이 없습니다" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39291,7 +39291,7 @@
       }
     },
     "%@ 한도를 %@ 썼습니다" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 지금·현황 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39302,7 +39302,7 @@
       }
     },
     "추천" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39313,7 +39313,7 @@
       }
     },
     "오른쪽에 열림" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39324,7 +39324,7 @@
       }
     },
     "결재한 항목 %lld" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39335,7 +39335,7 @@
       }
     },
     "추천대로 모두 결정" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39346,7 +39346,7 @@
       }
     },
     "각 결재의 추천대로 결정합니다" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39357,7 +39357,7 @@
       }
     },
     "추천이 없거나 직접 고른 %lld건은 따로 결정해 주세요" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39368,7 +39368,7 @@
       }
     },
     "열어서 확인할 것" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39379,7 +39379,7 @@
       }
     },
     "고르기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39390,7 +39390,7 @@
       }
     },
     "결정하기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39401,7 +39401,7 @@
       }
     },
     "다음 결재" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39412,7 +39412,7 @@
       }
     },
     "펼쳐짐" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39423,7 +39423,7 @@
       }
     },
     "키로 다시 고르기" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸. 앞에 esc 자판 그림이 온다",
+      "comment" : "0.4.0 Mac 세 칸 화면: 결재함 칸. 앞에 esc 자판 그림이 온다",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39434,7 +39434,7 @@
       }
     },
     "확인할 일 %lld건" : {
-      "comment" : "0.4.1 Mac 세 칸 화면: 왼쪽 목록 배지의 설명",
+      "comment" : "0.4.0 Mac 세 칸 화면: 왼쪽 목록 배지의 설명",
       "localizations" : {
         "en" : {
           "stringUnit" : {

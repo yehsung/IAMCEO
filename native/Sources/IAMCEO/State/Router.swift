@@ -269,7 +269,7 @@ final class Router {
         cancelPendingNavigation(); showSettings = false; mainWindowRequest &+= 1
     }
 
-    // MARK: 세 칸(0.4.1)
+    // MARK: 세 칸(0.4.0)
 
     /// 지금 세 칸 화면인가.
     var panels: Bool {

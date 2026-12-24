@@ -2,7 +2,7 @@
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 자료 칸: 대화 옆에서 목록 → 자료 → 뒤로. 커서와 여는 일이 따로이고, 보이는 자료만 대화에 붙는다.
+/// 0.4.0 자료 칸: 대화 옆에서 목록 → 자료 → 뒤로. 커서와 여는 일이 따로이고, 보이는 자료만 대화에 붙는다.
 @MainActor final class FilesPanelTests: XCTestCase {
     private var stores: [AppStore] = []
     override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = [] }

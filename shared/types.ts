@@ -1848,7 +1848,7 @@ export interface UsageReport {
   /** 오래된 날부터. */
   daily: UsageDayRow[];
   limits: UsageLimitWindow[];
-  /** 0.4.1: 화면에 보일 한도(HostStatus.limitWindows 와 같다). */
+  /** 0.4.0: 화면에 보일 한도(HostStatus.limitWindows 와 같다). */
   limitWindows: UsageLimitWindow[];
 }
 
@@ -2076,7 +2076,7 @@ export interface HostStatus {
   /** `/api/usage` 의 limits 와 같은 값(provider·window 별 마지막 값, 7일 넘게 못 봤거나 초기화 시각이 지난 것은 뺀다). */
   limits: UsageLimitWindow[];
   /**
-   * 0.4.1: 화면에 보일 한도(위젯과 같은 기준, server/usage.ts shownLimits). 초기화된 창도 지난 resetsAt 으로 싣는다:
+   * 0.4.0: 화면에 보일 한도(위젯과 같은 기준, server/usage.ts shownLimits). 초기화된 창도 지난 resetsAt 으로 싣는다:
    * 그 usedPct 는 지금 값이 아니므로 앱은 '초기화됨'으로 보인다. 이 칸이 없는 서버면 앱은 limits 를 쓴다.
    */
   limitWindows: UsageLimitWindow[];

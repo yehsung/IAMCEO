@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// Cards with nothing to show are not drawn. Rows are compact (mark · title · quiet context · at most one action);
 /// explanations live in tooltips and details. CLI state is never presented as task completion.
 struct HomeView: View {
-    /// 0.4.1 세 칸: 오른쪽 칸이 홈의 한 부분만 그린다. 셈과 누름은 홈과 같고 모양만 카드 대신 줄이다.
+    /// 0.4.0 세 칸: 오른쪽 칸이 홈의 한 부분만 그린다. 셈과 누름은 홈과 같고 모양만 카드 대신 줄이다.
     enum Part { case page, turn, todos, board }
     private let part: Part
     @Environment(AppStore.self) private var store

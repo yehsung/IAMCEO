@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 결재함 칸: 하나만 펼치고, 급하게 누르면 안 되는 결재는 따로 둔다.
+/// 0.4.0 결재함 칸: 하나만 펼치고, 급하게 누르면 안 되는 결재는 따로 둔다.
 @MainActor final class InboxPanelTests: XCTestCase {
     private let pair = [DecisionOption(k: "a", label: "파란 쪽"), DecisionOption(k: "b", label: "빨간 쪽"), DecisionOption(k: "c", label: "초록 쪽")]
     private func card(_ id: String, kind: String? = nil, title: String = "어느 쪽으로 할까요?", rec: String? = "b", group: String? = nil, status: String = "open", note: String? = nil) -> Decision {

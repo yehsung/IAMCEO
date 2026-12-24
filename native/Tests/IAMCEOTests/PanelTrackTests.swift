@@ -1,7 +1,7 @@
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 오른쪽 칸의 자리. 아무리 빠르게 눌러도 끝에는 마지막에 누른 칸 하나만 제자리에 있다.
+/// 0.4.0 오른쪽 칸의 자리. 아무리 빠르게 눌러도 끝에는 마지막에 누른 칸 하나만 제자리에 있다.
 @MainActor final class PanelTrackTests: XCTestCase {
     private func settled(_ track: PanelTrack, file: StaticString = #filePath, line: UInt = #line) async {
         await pollUntil("칸이 멈춘다", timeout: .seconds(5), file: file, line: line) { !track.busy }

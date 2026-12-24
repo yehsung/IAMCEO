@@ -156,7 +156,7 @@ struct OfficeView: View {
     @Environment(\.ceWide) private var wide
     /// Mac은 숨은 탭도 계속 올려 둔다. 보이지 않는 동안에는 장면을 한 프레임만 그리고 멈춘다.
     @Environment(\.ceTabVisible) private var tabVisible
-    /// 0.4.1: 오른쪽 '현황' 칸(528) 안. 카드 대신 줄이고, 말풍선 대신 그 사람의 줄이 켜진다.
+    /// 0.4.0: 오른쪽 '현황' 칸(528) 안. 카드 대신 줄이고, 말풍선 대신 그 사람의 줄이 켜진다.
     @Environment(\.sidePanel) private var panel
     @Environment(\.panelMoving) private var panelMoving
     #if os(macOS)
@@ -257,7 +257,7 @@ struct OfficeView: View {
 
     #if os(iOS)
     /// iPhone: the screen's title already says 팀, so the page starts with the 사무실/목록 switch and one line of counts.
-    /// 0.4.1: 지금 하는 일이 먼저, 장면은 그 아래(쉬는 사람은 한 줄로 접는다). 장면은 제 판 위에 있다. 팀장 추가 is the "+" in the bar, there only when it works.
+    /// 0.4.0: 지금 하는 일이 먼저, 장면은 그 아래(쉬는 사람은 한 줄로 접는다). 장면은 제 판 위에 있다. 팀장 추가 is the "+" in the bar, there only when it works.
     private func phone(_ list: [Member]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             CESegmentPill(selection: listSelection, items: [(false, String(localized: "사무실")), (true, String(localized: "목록"))])

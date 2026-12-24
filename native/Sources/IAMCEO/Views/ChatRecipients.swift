@@ -281,7 +281,7 @@ struct ChatThreadHeader: View {
             }
         } else if scope.mode != nil {
             // 0.3.0 비서 모드: 비서와의 대화(대표 대화). 제목이 이미 '비서'다.
-            // 0.4.1: Mac 의 비서 틀은 세 칸 화면(DeskHead)이 머리를 그린다. 이 머리는 옛 틀로 그리는 때에만 남는다.
+            // 0.4.0: Mac 의 비서 틀은 세 칸 화면(DeskHead)이 머리를 그린다. 이 머리는 옛 틀로 그리는 때에만 남는다.
             if let character = store.secretaryCharacter {
                 let look = store.secretaryLook
                 SecretaryAvatar(character: character, mood: look.mood, size: 30, lively: look.lively)

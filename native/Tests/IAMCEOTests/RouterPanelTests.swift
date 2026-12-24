@@ -29,7 +29,7 @@ import XCTest
     }
 }
 
-/// 0.4.1 세 칸 화면에서 옮겨 가기. 화면을 바꾸던 모든 길이 제 칸에 놓이고, 대화와 다른 칸의 것은 남는다.
+/// 0.4.0 세 칸 화면에서 옮겨 가기. 화면을 바꾸던 모든 길이 제 칸에 놓이고, 대화와 다른 칸의 것은 남는다.
 @MainActor final class RouterPanelTests: XCTestCase {
     private var stores: [AppStore] = []
     override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = [] }

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 세 칸의 머리: 이름 옆 메뉴, 돌아가기, 대화 위 한 줄, ⌘1~5.
+/// 0.4.0 세 칸의 머리: 이름 옆 메뉴, 돌아가기, 대화 위 한 줄, ⌘1~5.
 @MainActor final class DeskHeadTests: XCTestCase {
     private var stores: [AppStore] = []
     override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = [] }

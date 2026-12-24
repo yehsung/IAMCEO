@@ -64,9 +64,9 @@ function someLines(lines: readonly string[], max = LIST_MAX): string[] {
 }
 /** 큰따옴표로 감싼 대표 말 한 줄. */
 const said = (text: string, max = QUOTE_LINE_MAX) => `"${quotedInline(clipLine(text, max))}"`;
-/** 직원·PM 에게 보이는 항목 이름. 아직 나누지 않은 통째 항목은 대표 말의 앞부분을 붙인다. */
-function label(book: ChecksBook, item: CheckItem): string {
-  return item.text ?? `통째 ${said(book.quoteOf(item) ?? "", 40)}`;
+/** 직원·PM 에게 보이는 항목 이름. 아직 나누지 않은 통째 항목은 대표 말의 앞부분을 붙인다. name 은 그 직원에게 맡길 때 준 이름이다: 그 직원의 답을 다루는 글에만 준다. */
+function label(book: ChecksBook, item: CheckItem, name?: string | null): string {
+  return name ?? item.text ?? `통째 ${said(book.quoteOf(item) ?? "", 40)}`;
 }
 
 /** 이 전달들이 실은 비서 요청 id: 받은 요청(머리), 팀장 지시(요청 링크), 팀장 보고(그 보고로 적힌 링크). 표가 없으면 빈 목록. */
@@ -162,9 +162,13 @@ export function openMemoItems(store: Store, decision: Decision): CheckItem[] {
     .flatMap(id => checksBook(store).itemsOfSource("decision_note", id)).filter(i => i.state === "open"), []);
 }
 
+/** 지시로 맡기는 항목. name 은 이번에 이 직원에게 준 이름이다. */
+export type AssignItem = CheckItem & { name?: string };
 /** 항목을 직원에게 간 지시나 결재 답에 잇는다(그 전달을 만든 거래 안에서 부른다). */
-export function assignItems(store: Store, items: readonly CheckItem[], delivery: Delivery): void {
-  if (items.length) quietly("항목을 지시에 잇지 못했습니다", () => { checksBook(store).assign(items.map(i => i.id), { deliveryId: delivery.id, memberId: delivery.memberId }); }, undefined);
+export function assignItems(store: Store, items: readonly AssignItem[], delivery: Delivery): void {
+  if (items.length) quietly("항목을 지시에 잇지 못했습니다", () => {
+    checksBook(store).assign(items.map(i => i.id), { deliveryId: delivery.id, memberId: delivery.memberId }, undefined, new Map(items.flatMap(i => i.name ? [[i.id, i.name] as const] : [])));
+  }, undefined);
 }
 
 /** 비서가 요청을 취소했다(취소 거래 안). 스위치와 상관없이 닫는다: 껐다 켠 뒤 취소한 일이 다시 묻히지 않게. */
@@ -278,17 +282,17 @@ function ensureSources(store: Store, request: OwnerRequest): void {
 }
 
 /** 지시를 넣는 거래 안에서 부른다: 항목을 나누고, 지시 글 끝에 붙일 줄을 만든다. 지시를 넣은 뒤 items 를 assignItems 로 잇는다. */
-export function itemsForInstruction(store: Store, pm: Member | undefined, plan: ItemPlan | null | undefined): { items: CheckItem[]; text: string } {
-  const none = { items: [] as CheckItem[], text: "" };
+export function itemsForInstruction(store: Store, pm: Member | undefined, plan: ItemPlan | null | undefined): { items: AssignItem[]; text: string } {
+  const none = { items: [] as AssignItem[], text: "" };
   if (!pm || !plan?.steps.length) return none;
   return quietly("지시의 항목을 적지 못했습니다", () => store.transaction(() => {
     const items = applyPlan(store, pm, plan);
-    // 같은 말을 다른 이름으로 나눠 맡겼으면 장부의 이름은 처음 것이지만, 이 직원에게는 이번에 준 이름을 보인다.
+    // 같은 말을 다른 이름으로 나눠 맡겼으면 장부의 이름은 처음 것이지만, 이 직원에게는 이번에 준 이름을 보이고 그 이름을 지시와 함께 적어 둔다.
     const names = new Map(plan.steps.flatMap(s => {
       const item = "split" in s && items.find(i => i.sourceId === s.split.source.id && i.range?.start === s.split.range.start && i.range.end === s.split.range.end);
       return item ? [[item.id, s.split.text] as const] : [];
     }));
-    return { items, text: assignedText(store, pm.projectId, items, names) };
+    return { items: items.map(i => ({ ...i, ...(names.has(i.id) ? { name: names.get(i.id)! } : {}) })), text: assignedText(store, pm.projectId, items, names) };
   }), none);
 }
 
@@ -458,10 +462,10 @@ export function reportDeliveries(store: Store, member: Member): string[] {
  * 앞서 받은 지시에서 맡고 아직 답하지 않은 항목(지금 턴의 것은 뺀다). '아직'으로 남긴 항목을 나중 턴에 끝냈을 때 그 답도 받는다.
  * 직접 띄운 직원은 답하지 않은 지시가 모두 지금 일이라 여기에는 없다.
  */
-export function lateItems(store: Store, member: Member, deliveryIds: readonly string[]): { deliveryId: string; item: CheckItem }[] {
+export function lateItems(store: Store, member: Member, deliveryIds: readonly string[]): { deliveryId: string; item: CheckItem; name: string | null }[] {
   const book = checksBook(store), now = new Set([...deliveryIds, ...book.assigned(deliveryIds, member.id).map(a => a.item.id)]);
   return book.waitingDeliveries(member.id).filter(id => !now.has(id) && store.getDelivery(id)?.status === "delivered")
-    .flatMap(id => book.assigned([id], member.id).filter(a => !a.answer && !now.has(a.item.id)).map(a => ({ deliveryId: id, item: a.item })));
+    .flatMap(id => book.assigned([id], member.id).filter(a => !a.answer && !now.has(a.item.id)).map(a => ({ deliveryId: id, item: a.item, name: a.name })));
 }
 
 /**
@@ -488,15 +492,15 @@ export function checkPost(store: Store, member: Member, post: CheckedPost, text:
       else answers.push(toAnswer(r));
     }
     const answering = new Set(answers.map(a => a.itemId));
-    const pending = assigned.filter(a => !a.answer && a.item.state === "open" && !answering.has(a.item.id)).map(a => a.item);
+    const pending = assigned.filter(a => !a.answer && a.item.state === "open" && !answering.has(a.item.id)).map(a => ({ id: a.item.id, name: label(book, a.item, a.name) }));
     // 돌려보낸 횟수를 셀 턴이 없으면(직접 띄운 직원) 맡지 않은 번호 때문에는 막지 않는다. 끝없이 되돌릴 수 있다.
     if (done && strange.length && runId) findings.push({ mode, code: "item_not_yours", itemIds: [], keepIds: [], brief: "맡지 않은 항목 번호",
       what: ["이 지시에서 맡은 항목이 아닙니다.", ...someLines(strange.map(id => `- ${id}`))], fix: assigned.length ? `맡은 항목은 ${assigned.map(a => a.item.id).join(", ")} 입니다. results 에서 다른 번호를 빼고 다시 부르세요.` : "맡은 항목이 없는 지시입니다. results 를 빼고 다시 부르세요." });
     if (done && partial.length) findings.push({ mode, code: "item_result_incomplete", itemIds: partial.map(p => p.id), keepIds: [], brief: `답에 빠진 칸이 있는 항목 ${some(partial.map(p => p.id), 3)}`,
       what: ["항목 답에 빠진 칸이 있습니다.", ...someLines(partial.map(p => `- ${p.id}: ${p.why}`))], fix: "빠진 칸을 채워 post 를 다시 부르세요." });
     // 하나라도 답했으면 받는다. 한 턴에 두 일을 받아 하나만 끝낸 보고가 막히지 않게, 나머지는 '아직'으로 남긴다.
-    if (done && pending.length && !answers.length && !partial.length && !assigned.some(a => a.answer)) findings.push({ mode, code: "items_unanswered", itemIds: pending.map(i => i.id), keepIds: [], brief: `답하지 않은 항목 ${some(pending.map(i => label(book, i)), 5)}`,
-      what: ["맡은 항목에 답이 없습니다.", ...someLines(pending.map(i => `- ${i.id} ${label(book, i)}`))],
+    if (done && pending.length && !answers.length && !partial.length && !assigned.some(a => a.answer)) findings.push({ mode, code: "items_unanswered", itemIds: pending.map(i => i.id), keepIds: [], brief: `답하지 않은 항목 ${some(pending.map(i => i.name), 5)}`,
+      what: ["맡은 항목에 답이 없습니다.", ...someLines(pending.map(i => `- ${i.id} ${i.name}`))],
       fix: "post 를 다시 부르며 results 에 답하세요. 했으면 done 과 ref(어디를 보면 되는지), 못 했으면 not_done 과 까닭입니다. 아직 하는 중인 항목은 적지 않아도 됩니다. 하나도 끝나지 않았으면 kind 를 진행으로 남기세요." });
     const kept = { deliveryIds, lateIds: [...new Set(late.filter(l => answering.has(l.item.id)).map(l => l.deliveryId))] };
     const dropped = [...strange.map(id => `${id}: 이 지시에서 맡은 항목이 아닙니다`), ...again.map(id => `${id}: 앞선 보고에서 이미 답한 항목입니다`), ...partial.map(p => `${p.id}: ${p.why}`)];
@@ -528,8 +532,8 @@ function lateLine(store: Store, member: Member, message: Message): string | null
   return quietly("앞서 맡은 항목을 읽지 못했습니다", () => {
     const book = checksBook(store);
     if (!book.hasCheckTools(member.id)) return null;
-    const items = new Map(lateItems(store, member, reportDeliveries(store, member)).filter(l => l.item.state === "open").map(l => [l.item.id, l.item]));
-    return items.size ? `앞서 맡은 항목에 아직 답이 없습니다: ${some([...items.values()].map(i => `${i.id} ${label(book, i)}`), 5)}. 이 가운데 끝난 것이 있으면 kind 진행으로 post 를 불러 results 에 답하세요` : null;
+    const items = new Map(lateItems(store, member, reportDeliveries(store, member)).filter(l => l.item.state === "open").map(l => [l.item.id, `${l.item.id} ${label(book, l.item, l.name)}`]));
+    return items.size ? `앞서 맡은 항목에 아직 답이 없습니다: ${some([...items.values()], 5)}. 이 가운데 끝난 것이 있으면 kind 진행으로 post 를 불러 results 에 답하세요` : null;
   }, null);
 }
 
@@ -548,11 +552,11 @@ export function savePostAnswers(store: Store, member: Member, check: PostCheck |
       const book = checksBook(store);
       if (check.answers.length) book.recordAnswers({ memberId: member.id, deliveryIds: [...check.deliveryIds, ...check.lateIds], reportMessageId: message.id, answers: check.answers });
       const mine = book.assigned(check.deliveryIds, member.id).filter(a => a.answer || a.item.state !== "replaced");
-      const left = mine.filter(a => !a.answer && a.item.state === "open").map(a => label(book, a.item));
+      const left = mine.filter(a => !a.answer && a.item.state === "open").map(a => label(book, a.item, a.name));
       const early = book.assigned(check.lateIds, member.id).filter(a => a.answer && !mine.some(m => m.item.id === a.item.id) && check.answers.some(x => x.itemId === a.item.id));
       const reply: string[] = [], report: string[] = [];
       if (mine.length && (message.kind === "완료" || check.answers.length)) reply.push(`항목 ${mine.length}개 ${left.length ? `중 ${mine.length - left.length}개 답함. 아직: ${some(left, 5)}` : "모두 답함"}`);
-      if (early.length) reply.push(`앞서 받은 지시의 항목에도 답을 적었습니다: ${some(early.map(a => label(book, a.item)), 5)}`);
+      if (early.length) reply.push(`앞서 받은 지시의 항목에도 답을 적었습니다: ${some(early.map(a => label(book, a.item, a.name)), 5)}`);
       if (check.dropped.length) reply.push(`적지 않은 답: ${some(check.dropped, 5, " / ")}`);
       const later = lateLine(store, member, message);
       if (later) reply.push(later);
@@ -560,7 +564,7 @@ export function savePostAnswers(store: Store, member: Member, check: PostCheck |
       else if (message.kind === "완료" && left.length) report.push(`[항목] ${mine.length}개 중 ${mine.length - left.length}개 답함. 아직: ${some(left, 5)}`);
       if (message.kind === "완료" && check.dropped.length) report.push(`[항목] 적지 않은 답: ${some(check.dropped, 5, " / ")}`);
       // 직원은 시킨 말이 아니라는데 대표 말에 시키는 말투가 있어 열어 둔 것(4-4 의 5)은 PM 이 다시 본다.
-      const again = [...mine, ...early].filter(a => a.answer === "not_ask" && a.item.state === "open").map(a => `${a.item.id} ${label(book, a.item)}(${clipLine(a.item.note ?? "", 60)})`);
+      const again = [...mine, ...early].filter(a => a.answer === "not_ask" && a.item.state === "open").map(a => `${a.item.id} ${label(book, a.item, a.name)}(${clipLine(a.item.note ?? "", 60)})`);
       if (again.length) report.push(`[항목] 직원은 시킨 말이 아니라고 했지만 대표 말은 시키는 말투입니다. 다시 보세요: ${some(again, 5)}`);
       return { reply, report };
     });
@@ -575,8 +579,8 @@ export function savePostAnswers(store: Store, member: Member, check: PostCheck |
 export function unansweredLine(store: Store, member: Member, deliveryIds: Iterable<string>): string | null {
   if (checkModes(store, member.projectId).items === "off") return null;
   return quietly("답하지 않은 항목을 읽지 못했습니다", () => {
-    const book = checksBook(store), left = book.unanswered([...deliveryIds], member.id);
-    return left.length ? `답하지 않은 항목: ${some(left.map(i => `${i.id} ${label(book, i)}`), 5)}` : null;
+    const book = checksBook(store), left = book.assigned([...deliveryIds], member.id).filter(a => !a.answer && a.item.state === "open");
+    return left.length ? `답하지 않은 항목: ${some(left.map(a => `${a.item.id} ${label(book, a.item, a.name)}`), 5)}` : null;
   }, null);
 }
 

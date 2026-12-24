@@ -47,6 +47,31 @@ describe("맡은 항목", () => {
     expect(t.book.links(item!.id).map(l => l.state)).toEqual(["done", null]);
   }, SLOW);
 
+  test("맡길 때 준 이름은 그 직원의 답을 다루는 글에만 쓴다. PM 의 목록은 처음 이름 그대로고, 항목 번호로 맡기면 장부의 이름이다", async () => {
+    const t = await checksOn(), other = t.shaped(await withWorker(t, "문서 정리", "docs"));
+    const { request } = await requested(t, ONE), quote = ONE;
+    await assigned(t, { text: "웹에 넣기", request_id: request.id, items: [{ quote, text: "웹 환불 버튼" }] });
+    await assigned(t, { text: "앱에 넣기", request_id: request.id, items: [{ quote, text: "앱 환불 버튼" }] }, other);
+    const item = t.book.items(request.id)[0]!;
+    expect(await refused(t.call(t.worker, "post", DONE))).toContain(`- ${item.id} 웹 환불 버튼`);
+    const back = await refused(t.call(other, "post", DONE));
+    expect(back).toContain(`- ${item.id} 앱 환불 버튼`);
+    expect(back).not.toContain("웹 환불 버튼");
+    t.runner.busy.delete(other.id);
+    t.runner.cb({ type: "turn_end", memberId: other.id, finalText: "일을 마쳤습니다", isError: false });
+    await until(() => reports(t).some(x => x.includes("(자동)")), "자동 알림");
+    expect(reports(t).at(-1)).toContain(`답하지 않은 항목: ${item.id} 앱 환불 버튼`);
+    // 목록(PM 도구·앱)은 처음 이름 하나다.
+    const list = await ok(t.call(t.pm, "request_items", { request_id: request.id }));
+    expect(list).toContain("웹 환불 버튼");
+    expect(list).not.toContain("앱 환불 버튼");
+    expect(t.book.listing(request.id).items.map(i => i.text)).toEqual(["웹 환불 버튼"]);
+    // 다음 지시에서는 번호로만 맡겼다: 그 지시에 보인 장부의 이름을 쓴다.
+    await rest(t, other);
+    await assigned(t, { text: "이어서 하기", items: [{ item: item.id }] }, other);
+    expect(await refused(t.call(other, "post", { ...DONE, title: "이어서 했습니다" }))).toContain(`- ${item.id} 웹 환불 버튼`);
+  }, SLOW);
+
   test("덮지 않은 말을 PM 에게 알린다. 대표 글에 없는 인용은 거절하고 아무것도 남기지 않는다", async () => {
     const t = await checksOn();
     const { request } = await requested(t, TWO);

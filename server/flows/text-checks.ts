@@ -410,7 +410,9 @@ const FIX_WORDS = "owner_words 의 quote 에는 대표가 그 자리를 바꾸�
 const FIX_FILE = "결과를 글자로 읽을 수 있는 자료(html·md·txt)로 file 에 올리고 file_ids 로 이어 다시 보고하세요.";
 
 /** 견줄 지킬 글과 까닭. must 는 그 항목을 했다고 답했다(자료가 있어야 한다). block 은 그 항목이 아직 열려 있다(닫힌 뒤에는 적기만 한다). */
-interface Scope { keep: KeepText; items: CheckItem[]; must: boolean; block: boolean }
+interface Scope { keep: KeepText; items: Named[]; must: boolean; block: boolean }
+/** 맡은 항목과, 이 직원에게 맡길 때 준 이름. */
+type Named = CheckItem & { name: string | null };
 
 /**
  * 직원의 완료 보고를 저장하기 전에 지킬 글과 견준다(저장 거래 밖). 볼 것이 없거나 꺼졌으면 바로 null 이고, 고장 나면 broken 만 적고 null 이다.
@@ -423,11 +425,11 @@ export async function reviewPostText(store: Store, member: Member, post: Checked
   try {
     const book = checksBook(store), deliveryIds = reportDeliveries(store, member);
     const said = new Map((post.results ?? []).map(r => [r.item.trim().replace(/^#/, ""), r]));
-    const late = said.size ? lateItems(store, member, deliveryIds).map(l => ({ item: l.item, answer: null })) : [];
+    const late = said.size ? lateItems(store, member, deliveryIds).map(l => ({ item: l.item, answer: null, name: l.name })) : [];
     const assigned = [...new Map([...late, ...book.assigned(deliveryIds, member.id)].map(a => [a.item.id, a])).values()].filter(a => a.item.range && a.item.state !== "replaced");
     const claims = (id: string) => said.get(id)?.state === "done" || said.get(id)?.state === "answered";
     // 했다고(또는 답했다고) 답한 항목만 본다. 둘 다 항목을 끝낸다. 답이 하나도 없는 보고(항목 검사가 돌려보낸다)는 자료가 맞으면 함께 견줘 한 번에 알려 준다.
-    const mine = assigned.filter(a => said.size ? claims(a.item.id) : !a.answer && a.item.state === "open").map(a => a.item);
+    const mine = assigned.filter(a => said.size ? claims(a.item.id) : !a.answer && a.item.state === "open").map((a): Named => ({ ...a.item, name: a.name }));
     if (!mine.length) return null;
     for (const item of mine) await ensureKeeps(store, member.projectId, item.sourceKind, item.sourceId);
     const scopes = new Map<string, Scope>();
@@ -531,7 +533,7 @@ async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member
     out.findings.push({ mode, code: "item_needs_file", itemIds: [], keepIds, holds: [...items.values()].filter(i => i.state === "open").map(i => i.id), brief: `지킬 글과 견줄 자료 없음(${keepIds.join(", ")})`, fix: FIX_FILE,
       ...(reason === "other_text" ? { detail: { other: keepIds } } : {}),
       what: [reason === "other_text" ? "보고에 이은 자료에 대표가 그대로 쓰라고 준 글이 절반도 없습니다." : "대표가 그대로 쓰라고 준 글이 붙은 항목인데 견줄 자료가 없습니다.",
-        ...[...items.values()].map(i => `- ${i.id}${i.text ? ` ${i.text}` : ""} · 지킬 글 ${list.filter(s => s.items.includes(i)).map(s => s.keep.id).join(", ")}`)] });
+        ...[...items.values()].map(i => `- ${i.id}${i.name ?? i.text ? ` ${i.name ?? i.text}` : ""} · 지킬 글 ${list.filter(s => s.items.includes(i)).map(s => s.keep.id).join(", ")}`)] });
   }
   if (spacing) out.reply.push(`띄어쓰기가 다른 곳 ${spacing}(막지 않음)`);
   if (unused.size) out.reply.push(`쓰지 않은 owner_words: ${[...unused].slice(0, 5).map(w => clipLine(w.piece, 60)).join(", ")}(이 보고에서 견준 전문의 조각 번호가 아닙니다)`);

@@ -245,8 +245,12 @@ export const countDiffs = (runs: readonly CheckRun[]): number => runs.reduce((su
 
 const TABLES = ["request_items", "request_item_links", "keep_texts", "keep_waivers", "check_runs", "agent_tool_shapes", "owner_requests", "owner_request_links"];
 
+/** 0.4.0 이 더한 표와 칸(server/db-v34.ts). 만들지 못했으면 그 기능만 없는 것으로 본다: 검사는 0.3.5 처럼 그대로 돈다. */
+const EXTRAS = { names: ["request_item_links", "text"], cuts: ["keep_cuts", null], links: ["keep_links", null], pieces: ["decision_pieces", null] } as const;
+
 export class ChecksBook {
   private ready = false;
+  private readonly extras = new Set<keyof typeof EXTRAS>();
   constructor(private readonly db: Database) {}
 
   /** 표가 모두 있는가. 하나라도 만들지 못했으면 검사는 off 로 돈다. */
@@ -254,6 +258,14 @@ export class ChecksBook {
     if (this.ready) return true;
     this.ready = Number(this.row(`SELECT COUNT(*) AS n FROM sqlite_schema WHERE type = 'table' AND name IN (${TABLES.map(() => "?").join(",")})`, ...TABLES)?.n) === TABLES.length;
     return this.ready;
+  }
+
+  private has(extra: keyof typeof EXTRAS): boolean {
+    if (this.extras.has(extra)) return true;
+    const [table, column] = EXTRAS[extra];
+    const found = this.available() && !!(column ? this.row("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", table, column) : this.row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", table));
+    if (found) this.extras.add(extra);
+    return found;
   }
 
   /** 지금 도는 스위치. 표가 없으면 둘 다 off, items 가 off 면 text 도 off 다. 비서 모드인지는 보지 않는다(projectChecks). */
@@ -372,12 +384,17 @@ export class ChecksBook {
     return this.rows("SELECT DISTINCT delivery_id FROM request_item_links WHERE member_id = ? AND state IS NULL", memberId).map(r => r.delivery_id as string);
   }
 
-  /** 이 지시들에서 이 직원이 맡은 항목과 이 지시들에 이미 한 답. 다시 나눠 내린(replaced) 항목도 든다(그 id 로 답이 올 수 있다). */
-  assigned(deliveryIds: readonly string[], memberId: string): { item: CheckItem; answer: ItemAnswer | null }[] {
+  /**
+   * 이 지시들에서 이 직원이 맡은 항목과 이 지시들에 이미 한 답. 다시 나눠 내린(replaced) 항목도 든다(그 id 로 답이 올 수 있다).
+   * name 은 이 직원에게 맡길 때 준 이름이다(여러 번 맡았으면 가장 나중 것, 없으면 null). 장부의 이름(item.text)은 그대로다: PM 과 앱의 목록은 그것을 쓴다.
+   */
+  assigned(deliveryIds: readonly string[], memberId: string): { item: CheckItem; answer: ItemAnswer | null; name: string | null }[] {
     if (!deliveryIds.length || !this.available()) return [];
+    const ids = JSON.stringify(deliveryIds), names = new Map(!this.has("names") ? [] : this.rows(`SELECT item_id, text FROM request_item_links
+      WHERE member_id = ? AND text IS NOT NULL AND delivery_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid`, memberId, ids).map(r => [r.item_id as string, r.text as string]));
     return this.rows(`SELECT i.*, MAX(l.state) AS link_state FROM request_items i JOIN request_item_links l ON l.item_id = i.id
-      WHERE l.member_id = ? AND l.delivery_id IN (SELECT value FROM json_each(?)) GROUP BY i.id ORDER BY i.created_at, i.n, i.rowid`, memberId, JSON.stringify(deliveryIds))
-      .map(r => ({ item: toItem(r), answer: r.link_state ?? null }));
+      WHERE l.member_id = ? AND l.delivery_id IN (SELECT value FROM json_each(?)) GROUP BY i.id ORDER BY i.created_at, i.n, i.rowid`, memberId, ids)
+      .map(r => ({ item: toItem(r), answer: r.link_state ?? null, name: names.get(r.id) ?? null }));
   }
 
   /** 이 지시들에서 이 직원이 아직 답하지 않은 항목(완료를 막거나 '답하지 않은 항목'으로 적을 것). PM 이 이미 채운 것은 뺀다. */
@@ -583,14 +600,17 @@ export class ChecksBook {
   }
 
   // ---- 맡기기와 답 ----
-  /** 항목을 그 직원에게 간 지시(또는 결재 답 전달)에 잇는다. 새로 이으면 그 항목은 다시 열린다(다시 맡긴 일이다). 이은 항목 id 를 돌려준다. */
-  assign(itemIds: readonly string[], to: { deliveryId: string; memberId: string }, at = nowIso()): string[] {
+  /** 항목을 그 직원에게 간 지시(또는 결재 답 전달)에 잇는다. 새로 이으면 그 항목은 다시 열린다(다시 맡긴 일이다). 이은 항목 id 를 돌려준다.
+   * names 는 이 직원에게 준 이름이다(항목 id 로). */
+  assign(itemIds: readonly string[], to: { deliveryId: string; memberId: string }, at = nowIso(), names?: ReadonlyMap<string, string>): string[] {
     return this.tx(() => {
       const linked: CheckItem[] = [];
       for (const id of new Set(itemIds)) {
         const item = this.item(id);
         if (!item || item.state === "replaced") continue;
         if (this.run("INSERT OR IGNORE INTO request_item_links (item_id, delivery_id, member_id, created_at) VALUES (?, ?, ?, ?)", item.id, to.deliveryId, to.memberId, at) === 0) continue;
+        const name = names?.get(item.id);
+        if (name && this.has("names")) this.run("UPDATE request_item_links SET text = ? WHERE item_id = ? AND delivery_id = ? AND member_id = ?", name, item.id, to.deliveryId, to.memberId);
         this.run("UPDATE request_items SET wait_for = NULL, wait_until = NULL WHERE id = ?", item.id);
         this.settleLinks(item.id, "link", at);
         linked.push(item);

@@ -67,3 +67,13 @@ test("훅이 도는 동안 서버가 꺼졌다 켜져도 같다: 도는 중이�
   expect(mergeHead(t.work)).toBe(false);
   expect(t.store.listTodos(t.project.id)).toEqual([]);
 });
+
+test("충돌 파일의 한글 이름과 빈칸을 그대로 알린다", async () => {
+  const t = await mergeWorld(closers, { pmMayMerge: true });
+  const { wt } = await t.add("결제 연동", "pay");
+  commit(t.work, { "문서/환불 안내.md": "본판\n" }, "본판");
+  commit(wt.path, { "문서/환불 안내.md": "작업본\n" }, "작업본");
+  const text = await t.orch.teamMerge(t.lead, { member: "pay" });
+  expect(text).toContain("문서/환불 안내.md");
+  expect(text).not.toMatch(/\\\d{3}/);
+});

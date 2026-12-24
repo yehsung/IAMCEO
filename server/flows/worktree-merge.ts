@@ -190,13 +190,14 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (!staged) throw wtError(409, "merge_unknown");
   if (staged.length) throw withFiles("merge_local_changes", staged, staged.length);
   // 8. 충돌 미리 보기(본판은 건드리지 않는다). exit 1 = 충돌: 오류가 아니라 응답 글로 파일 목록을 돌려준다.
-  const preview = await git.run(project.cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", B, T], { timeoutMs: WT_TIMEOUTS.mergeTree });
+  const preview = await git.run(project.cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", B, T], { timeoutMs: WT_TIMEOUTS.mergeTree });
   if (preview.code === 1) {
-    const conflicted = preview.stdout.split("\n").slice(1).map(line => line.trim()).filter(Boolean);
+    // -z 가 없으면 git 이 한글 이름을 숫자 부호로 바꿔 적는다.
+    const conflicted = preview.stdout.split("\0").slice(1).filter(Boolean);
     const list = fileList(conflicted.length ? conflicted : ["?"]);
     return { ok: false, conflict: true, files: conflicted, text: render(kept ? textRef("worktree.merge_conflict_kept", { files: list }) : textRef("worktree.merge_conflict", { files: list, base: wt.baseRef })) };
   }
-  const tree = preview.stdout.split("\n")[0]?.trim() ?? "";
+  const tree = preview.stdout.split("\0")[0]?.trim() ?? "";
   if (preview.code !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) { git.note("merge-tree", preview); throw wtError(409, "merge_unknown"); }
   // 8b. 무시 파일 덮어쓰기: 합친 결과로 바뀔 경로 가운데 본판에 무시된 채(추적 안 됨) 있는 파일.
   const changed = await changedPaths(git, project.cwd, B, tree);
@@ -595,8 +596,8 @@ export async function recoverMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<v
 
 /** merge-tree 로 다시 구한 합친 결과(트리와 B 에서 바뀌는 경로). 충돌·못 읽으면 null. */
 async function mergePreview(git: WorktreeGit, cwd: string, base: string, target: string): Promise<{ tree: string; changed: string[] } | null> {
-  const preview = await git.run(cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", base, target], { timeoutMs: WT_TIMEOUTS.mergeTree });
-  const tree = preview.stdout.split("\n")[0]?.trim() ?? "";
+  const preview = await git.run(cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, target], { timeoutMs: WT_TIMEOUTS.mergeTree });
+  const tree = preview.stdout.split("\0")[0]?.trim() ?? "";
   if (preview.code !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) return null;
   const changed = await changedPaths(git, cwd, base, tree);
   return changed ? { tree, changed } : null;
@@ -684,7 +685,7 @@ function withFiles(code: ErrorCode, files: readonly string[], count: number): Ap
 }
 
 function fileList(files: readonly string[]): string {
-  return files.slice(0, FILES_MAX).join(", ") + (files.length > FILES_MAX ? ", …" : "");
+  return files.slice(0, FILES_MAX).map(file => file.replace(/[\u0000-\u001f\u007f]+/g, " ")).join(", ") + (files.length > FILES_MAX ? ", …" : "");
 }
 
 function clip(value: string, max: number): string {

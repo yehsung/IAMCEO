@@ -1,17 +1,16 @@
 // 0.4.0 본사 비서(server/hq-secretary.ts): 비서 모드를 쓰는 서버에서만 켜지고 켜진 채로 있는다. 달라지는 것은 말투·읽음 표시·예약 도구뿐이고 알림은 그대로다.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { hqSecretaryOn, talksAsSecretary, turnOnHqSecretary } from "../server/hq-secretary.ts";
-import { V040_READY } from "../server/project-flow.ts";
+import { memoryPart } from "../server/owner-memory-text.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { renderRole } from "../server/roles.ts";
 import { ApiError, Store } from "../server/store.ts";
 import { ROOT_TOOLS, SECRETARY_CHARACTERS, WORKER_TOOLS, type Member } from "../shared/types.ts";
 import { secretaryOn, setup, started, until } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-const ready = V040_READY as Record<string, boolean>;
-beforeEach(() => { ready.hqSecretary = ready.schedules = true; });
-afterEach(() => { ready.hqSecretary = ready.schedules = false; });
+const ready = capabilities();
 
 type T = ReturnType<typeof setup>;
 const hqOf = (t: T) => t.store.requireProject("hq");
@@ -79,22 +78,23 @@ describe("지침과 도구", () => {
     expect(names(plain, before)).toEqual([...WORKER_TOOLS, ...ROOT_TOOLS]);
     expect(plain.store.getAppliedConfig(before.id)).not.toHaveProperty("talkRole");
     const t = await secretaryOn(), root = await openRoot(t);
-    expect(names(t, root)).toEqual([...WORKER_TOOLS, ...ROOT_TOOLS, "schedule"]);
-    expect(t.store.getAppliedConfig(root.id)?.talkRole).toBe("hq");
+    expect(names(t, root)).toEqual([...WORKER_TOOLS, ...ROOT_TOOLS, "schedule", "remember"]);
+    expect(t.store.getAppliedConfig(root.id)?.talkRole).toBe("hq+memory");
     const base = rulesOf(plain, before.id), added = rulesOf(t, root.id);
     expect(added.startsWith(base.trimEnd())).toBe(true);
     expect(added).toContain("## 대표와 말하는 법");
-    expect(Buffer.byteLength(added) - Buffer.byteLength(base)).toBeLessThanOrEqual(900);
+    expect(added.endsWith(`\n\n${memoryPart([])}\n`)).toBe(true);
+    expect(Buffer.byteLength(added) - Buffer.byteLength(`\n${memoryPart([])}`) - Buffer.byteLength(base)).toBeLessThanOrEqual(900);
     expect(rulesOf(t, t.pm.id)).not.toContain("## 대표와 말하는 법");
   });
 
   test("예약이 준비되지 않은 서버면 예약 도구도, 그 줄도 없다", async () => {
     ready.schedules = false;
     const t = await secretaryOn(), root = await openRoot(t);
-    expect(listAgentTools(root, t.orch).map(tool => tool.name)).toEqual([...WORKER_TOOLS, ...ROOT_TOOLS]);
+    expect(listAgentTools(root, t.orch).map(tool => tool.name)).toEqual([...WORKER_TOOLS, ...ROOT_TOOLS, "remember"]);
     expect(rulesOf(t, root.id)).toContain("해요체");
     expect(rulesOf(t, root.id)).not.toContain("`schedule`");
-    expect(t.store.getAppliedConfig(root.id)?.talkRole).toBe("hq_only");
+    expect(t.store.getAppliedConfig(root.id)?.talkRole).toBe("hq_only+memory");
     const vars = { PROJECT: "본사", NAME: "본사 AI", ROLE: "", CONDUCTOR: "총괄" };
     expect(renderRole("conductor", { ...vars, HQ_SECRETARY: true })).toBe(renderRole("conductor", vars));
   });
@@ -108,7 +108,7 @@ describe("지침과 도구", () => {
       return real(...args);
     };
     await t.orch.setSecretaryMode(t.project.id, { enabled: true });
-    await until(() => t.store.getAppliedConfig(root.id)?.talkRole === "hq", "본사 다시 열기");
+    await until(() => t.store.getAppliedConfig(root.id)?.talkRole === "hq+memory", "본사 다시 열기");
     expect(refused).toBeGreaterThanOrEqual(3);
     expect(t.runner.starts.filter(s => s.memberId === root.id).map(s => s.resume)).toEqual([false, true]);
     expect(t.store.requireMember(root.id).sessionId).toBe(session);

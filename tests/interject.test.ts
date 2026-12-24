@@ -1,21 +1,18 @@
 // 0.4.0(S1): 일하는 중인 Claude 팀장에게 하던 일을 멈추지 않고 글을 전한다(server/interject.ts, runner/interject-hook.ts).
 // 운영과 같은 틀(가짜 엔진 소켓 + 실제 CoreRunner + 실제 HTTP 서버)에서, 서버가 --settings 에 실은 훅 명령을 그대로 셸로 돌린다.
 // 실제 CLI 가 기록에 남기는 줄은 12-24 실측(Claude Code 2.1.357)의 모양이다. 시험 글은 지어낸 것이다.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { handleAgentTool, listAgentTools } from "../server/agent-tools.ts";
 import { formatRequestAmend } from "../server/delivery-text.ts";
 import { stepDownBlockers } from "../server/db-v34.ts";
 import { INTERJECT_BODY_MAX } from "../server/interject.ts";
-import { projectFlows, V040_READY } from "../server/project-flow.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { transcriptPath } from "../server/runner/transcript.ts";
 import type { Member } from "../shared/types.ts";
 import { coreSetup, type CoreEnv, type CoreSetupOptions } from "./fixtures/core-harness.ts";
 
-const ready = V040_READY as { interject: boolean };
-beforeAll(() => { ready.interject = true; });
-afterAll(() => { ready.interject = false; });
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => { delete process.env.IAMCEO_INTERJECT; for (const close of cleanups.splice(0).reverse()) await close(); });
 

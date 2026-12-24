@@ -1,9 +1,10 @@
 // 0.4.0 대표에 대한 기억(server/owner-memory.ts): 무엇을 근거로 적는가, 누가 받는가, 지우면 어디까지 지워지는가. 시험 글은 지어낸 것이다.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { listOwnerMemories, MEMORY_LIMIT, removeOwnerMemory } from "../server/owner-memory.ts";
 import { memoryNotice, memoryPart } from "../server/owner-memory-text.ts";
-import { V040_READY, v040Capabilities } from "../server/project-flow.ts";
+import { v040Capabilities } from "../server/project-flow.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { noteOwnerMemoryChange, takeMemoryNotice } from "../server/project-rules.ts";
 import { renderRole } from "../server/roles.ts";
 import { textRef } from "../shared/server-text.ts";
@@ -12,9 +13,7 @@ import { DAILY, enter, reserve } from "./fixtures/schedule-rows.ts";
 import { ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-const ready = V040_READY as Record<string, boolean>;
-beforeEach(() => { ready.ownerMemory = true; });
-afterEach(() => { for (const key of ["ownerMemory", "schedules", "hqSecretary"]) ready[key] = false; });
+const ready = capabilities();
 const HEAD = "## 대표에 대해 기억하는 것";
 
 async function world() {
@@ -29,20 +28,20 @@ async function world() {
 describe("누가 받나", () => {
   test("도구와 지침은 켜진 서버의 비서에게만. 기억이 없어도 적는 법은 싣고, 끈 서버는 예전 그대로다", async () => {
     const t = await world(), pay = await withWorker(t), names = (m: Member) => listAgentTools(t.store.requireMember(m.id), t.orch).map(tool => tool.name), rules = (id: string) => t.runner.starts.filter(s => s.memberId === id).at(-1)!.rules;
-    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "remember"]);
+    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk"]);
     expect(rules(t.secretary.id)).toContain(memoryPart([]));
-    expect(t.store.getAppliedConfig(t.secretary.id)?.talkRole).toBe("memory");
+    expect(t.store.getAppliedConfig(t.secretary.id)?.talkRole).toBe("secretary+memory+first_talk");
     for (const m of [t.pm, pay]) {
       expect(names(m)).not.toContain("remember");
       expect(rules(m.id)).not.toContain(HEAD);
       expect(t.store.getAppliedConfig(m.id)).not.toHaveProperty("talkRole");
     }
     ready.ownerMemory = false;
-    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS]);
+    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "first_talk"]);
     expect((await t.call(t.secretary, "remember", { action: "list" })).isError).toBe(true);
     const off = await secretaryOn(), plain = off.runner.starts.filter(s => s.memberId === off.secretary.id).at(-1)!.rules;
     expect(plain).not.toContain(HEAD);
-    expect(off.store.getAppliedConfig(off.secretary.id)).not.toHaveProperty("talkRole");
+    expect(off.store.getAppliedConfig(off.secretary.id)?.talkRole).toBe("secretary+first_talk");
     expect(off.store.getAppliedConfig(off.secretary.id)).not.toHaveProperty("ownerMemory");
     ready.ownerMemory = true;
     const other = await started();
@@ -75,6 +74,7 @@ describe("누가 받나", () => {
   });
 
   test("켜진 본사의 본사 AI 도 받고, 본사에서 한 말만 근거로 쓴다", async () => {
+    ready.hqSecretary = false;
     const plain = await world(), before = await plain.orch.startConductor("hq");
     expect(listAgentTools(plain.store.requireMember(before.id), plain.orch).some(tool => tool.name === "remember")).toBe(false);
     ready.hqSecretary = true;
@@ -83,7 +83,7 @@ describe("누가 받나", () => {
     const root = t.store.requireMember(opened.id);
     expect(listAgentTools(root, t.orch).some(tool => tool.name === "remember")).toBe(true);
     expect(t.runner.starts.filter(s => s.memberId === root.id).at(-1)!.rules).toContain(HEAD);
-    expect(t.store.getAppliedConfig(root.id)?.talkRole).toBe("hq_only+memory");
+    expect(t.store.getAppliedConfig(root.id)?.talkRole).toBe("hq+memory");
     const body = "앞으로 보고는 짧게 해 줘", add = (id: string) => t.use({ action: "add", text: "보고는 짧게", source_message_id: id, user_quote: body }, root);
     expect(await add(t.said(body).id)).toHaveProperty("error");
     expect(await add(t.said(body, { projectId: "hq" }).id)).toHaveProperty("memory");
@@ -125,7 +125,6 @@ describe("근거", () => {
   });
 
   test("예약으로 들어온 글은 근거가 아니다", async () => {
-    ready.schedules = true;
     const t = await world(), body = "앞으로 매일 보고는 짧게 해 줘", from = t.said(body), run = enter(t, reserve(t, [from], body, { when: DAILY }));
     for (const id of [run.id, from.id]) expect((await t.use({ action: "add", text: "보고는 짧게", source_message_id: id, user_quote: body })).error).toContain("예약");
     expect(t.all()).toEqual([]);

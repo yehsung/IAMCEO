@@ -4,11 +4,10 @@ import { listAgentTools } from "../server/agent-tools.ts";
 import { API_RESUME_TEXT, isResumeText, LOGIN_RESUME_TEXT, USAGE_ACCOUNT_RESUME_TEXT, USAGE_RESUME_TEXT, usageModelResumeText } from "../server/api-outage.ts";
 import { RESTART_RESUME_TEXT } from "../server/restart-wake.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
-import { DAY, HOUR, helpers, MIN, turnOn, world } from "./fixtures/openers.ts";
+import { DAY, HOUR, helpers, MIN, world } from "./fixtures/openers.ts";
 import { ownerSays, secretaryOn, until } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-turnOn("briefing");
 const TALK_ONLY = ERROR_CODES.opener_talk_only.ko;
 
 describe("보내기", () => {

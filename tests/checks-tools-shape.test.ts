@@ -84,7 +84,9 @@ describe("T12 도구 모양", () => {
     const t = await checksOn({ shaped: false }), api = await agentApi(t);
     const { request } = await requested(t, TWO);
     const tools = await api.tools(t.pm);
-    for (const name of ["team_assign", "team_resume", "team_add"]) expect(props(tools, name).at(-1)).toBe("items");
+    // 바로 말 전하기의 amends 는 항목 뒤에 붙는다(server/interject.ts).
+    expect(props(tools, "team_assign").slice(-2)).toEqual(["items", "amends"]);
+    for (const name of ["team_resume", "team_add"]) expect(props(tools, name).at(-1)).toBe("items");
     expect(props(tools, "owner_notify").at(-1)).toBe("results");
     expect(props(tools, "request_items")).toEqual(["request_id", "split", "settle", "not_ask", "wait", "keep", "unkeep"]);
     // PM 의 보고(post)에는 항목 칸이 없다.

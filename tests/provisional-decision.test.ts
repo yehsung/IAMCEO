@@ -1,5 +1,5 @@
 // 0.4.0(S2): 답이 없는 결재를 추천안으로 먼저 하기. 실행기는 가짜(띄울 때 providerLaunch 로 막기 훅 설정을 실제로 만든다), 저장소·펌프·도구는 진짜, git 은 임시 저장소다.
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ import type { AskInput } from "../server/flows/member.ts";
 import { ProvisionalFlows, RESTART_GRACE_MS } from "../server/flows/provisional.ts";
 import { startServer } from "../server/http.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
-import { projectFlows, V040_READY } from "../server/project-flow.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { provisionalBook } from "../server/provisional-book.ts";
 import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
@@ -24,9 +24,6 @@ import { ApiError, Store } from "../server/store.ts";
 import { WorktreeGit } from "../server/worktrees.ts";
 
 setDefaultTimeout(60_000);
-const ready = V040_READY as { provisionalDecisions: boolean };
-beforeAll(() => { ready.provisionalDecisions = true; });
-afterAll(() => { ready.provisionalDecisions = false; });
 
 class FakeRunner implements Runner {
   store!: Store;
@@ -651,9 +648,6 @@ describe("닫힘", () => {
 });
 
 describe("반영 카드", () => {
-  const cardsReady = V040_READY as { mergeCards: boolean };
-  beforeAll(() => { cardsReady.mergeCards = true; });
-  afterAll(() => { cardsReady.mergeCards = false; });
   test("먼저 한 일이 정해지기 전에는 올리지 못하고, 올려 둔 카드를 눌러도 들어가지 않는다", async () => {
     const t = await setup(), { serverCards } = await import("../server/server-cards.ts");
     const askMerge = () => t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "정렬이 바뀝니다" });

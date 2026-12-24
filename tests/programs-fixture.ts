@@ -6,13 +6,12 @@ import { join } from "node:path";
 import { Bus } from "../server/bus.ts";
 import { openDb } from "../server/db.ts";
 import type { Proc, ProcessTable } from "../server/process-tree.ts";
-import { projectFlows, V040_READY } from "../server/project-flow.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { installProgramRuns, ProgramRuns, type ProgramRunsDeps } from "../server/runs.ts";
 import { runStartCardHandler } from "../server/cards/run-start.ts";
 import { serverCards } from "../server/server-cards.ts";
 import { Store } from "../server/store.ts";
 
-const ready = V040_READY as Record<string, boolean>, saved = { ...V040_READY };
 const cleanups: (() => unknown)[] = [];
 export const cleanup = (work: () => unknown) => { cleanups.push(work); };
 /** 시험 파일마다 맨 위에서 부른다. 이 모듈에서 바로 걸면, 여러 파일을 한 프로세스로 돌릴 때 처음 읽은 파일에만 걸려 진짜 프로세스가 남는다. */
@@ -21,12 +20,9 @@ export function useProgramCleanup() {
     const failed: unknown[] = [];
     // 하나가 실패해도 나머지(진짜 프로세스 끄기)는 마저 한다.
     for (const work of cleanups.splice(0).reverse()) try { await work(); } catch (error) { failed.push(error); }
-    Object.assign(ready, saved);
     if (failed.length) throw failed[0];
   });
 }
-/** 이 시험 동안만 준비 표시를 켠다. */
-export function readyFor(...keys: string[]) { for (const key of keys) ready[key] = true; }
 
 export const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 export async function until(cond: () => boolean | Promise<boolean>, label: string, ms = 20_000) {
@@ -42,7 +38,6 @@ console.log("pid=" + process.pid + " port=" + server.port + " env=" + Object.key
 `;
 
 export async function fixture(options: Partial<ProgramRunsDeps> & { permissionMode?: "bypassPermissions" | "default" } = {}) {
-  readyFor("programs");
   const root = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-runs-"))), work = join(root, "시범 앱"), home = join(root, "home");
   cleanup(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(work); mkdirSync(home);

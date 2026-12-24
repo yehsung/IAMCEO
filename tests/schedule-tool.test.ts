@@ -1,8 +1,8 @@
 // 0.4.0 예약 도구(server/schedule-tool.ts): 근거는 대표가 방금 쓴 말이어야 하고, 시각은 서버가 셈하고, 같은 부름은 하나다. 도구와 지침은 켜진 서버의 비서에게만 있다.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { checksBook } from "../server/checks/book.ts";
-import { V040_READY } from "../server/project-flow.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { renderRole } from "../server/roles.ts";
 import { createSchedule } from "../server/schedule-tool.ts";
 import { localAt } from "../server/schedule-time.ts";
@@ -12,9 +12,7 @@ import { DAILY, enter, textsOf } from "./fixtures/schedule-rows.ts";
 import { ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-const ready = V040_READY as Record<string, boolean>;
-beforeEach(() => { ready.schedules = true; });
-afterEach(() => { ready.schedules = false; });
+const ready = capabilities();
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone, HOUR = 3_600_000;
 
 async function world() {
@@ -30,10 +28,10 @@ const DAY = "내일 아침 9시에 매출 정리해 줘";
 describe("누가 받나", () => {
   test("켜진 서버의 비서만. 끈 서버의 비서, PM, 팀장, 비서 모드를 끈 프로젝트의 총괄은 예전 그대로다", async () => {
     const t = await world(), pay = await withWorker(t), names = (m: typeof t.pm) => listAgentTools(t.store.requireMember(m.id), t.orch).map(tool => tool.name);
-    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule"]);
+    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk"]);
     for (const m of [t.pm, pay]) expect(names(m)).not.toContain("schedule");
     ready.schedules = false;
-    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS]);
+    expect(names(t.secretary)).toEqual([...SECRETARY_TOOLS, "remember", "first_talk"]);
     expect((await t.call(t.secretary, "schedule", { action: "list" })).isError).toBe(true);
     ready.schedules = true;
     const off = await started();
@@ -51,13 +49,13 @@ describe("누가 받나", () => {
     expect(renderRole("worker", { ...vars, SCHEDULE: true })).toBe(renderRole("worker", vars));
   });
 
-  test("켜기 전에 뜬 비서는 쉬는 때 같은 대화로 한 번 다시 열린다. 꺼진 서버의 적용 기록에는 칸이 없다", async () => {
+  test("켜기 전에 뜬 비서는 쉬는 때 같은 대화로 한 번 다시 열린다. 꺼진 서버의 적용 기록에는 예약이 없다", async () => {
     ready.schedules = false;
     const t = await world(), before = t.store.requireMember(t.secretary.id).sessionId, opened = () => t.runner.starts.filter(s => s.memberId === t.secretary.id);
-    expect(t.store.getAppliedConfig(t.secretary.id)).not.toHaveProperty("talkRole");
+    expect(t.store.getAppliedConfig(t.secretary.id)?.talkRole).toBe("memory+first_talk");
     ready.schedules = true;
     await t.orch.pump(t.secretary.id);
-    await until(() => t.store.getAppliedConfig(t.secretary.id)?.talkRole === "secretary", "비서 다시 열기");
+    await until(() => t.store.getAppliedConfig(t.secretary.id)?.talkRole === "secretary+memory+first_talk", "비서 다시 열기");
     expect(opened()).toHaveLength(2);
     expect(opened()[1]).toMatchObject({ resume: true });
     expect(t.store.requireMember(t.secretary.id).sessionId).toBe(before);

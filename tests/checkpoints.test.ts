@@ -1,5 +1,5 @@
 // 0.4.0(S6) 되돌리기: 턴 앞뒤의 저장, 누가 바꿨는지 가리기, 되돌리기와 취소. 진짜 git 과 임시 저장소로 본다.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -7,16 +7,14 @@ import type { CheckpointItem, Member, RestorePlan, RestoreResult } from "../shar
 import { createBackup } from "../server/backup.ts";
 import { turnLabel } from "../server/checkpoints.ts";
 import { openDb } from "../server/db.ts";
-import { projectFlows, V040_READY } from "../server/project-flow.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { restoreBackup } from "../server/restore.ts";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 import { api, commit, git, head, mergeWorld, ok, until, write, type MergeWorld } from "./merge-fixture.ts";
 
 setDefaultTimeout(120_000);
-const ready = V040_READY as Record<string, boolean>;
 let closers: (() => unknown)[] = [];
-beforeEach(() => { ready.checkpoints = true; });
-afterEach(async () => { ready.checkpoints = false; for (const close of closers.reverse()) await close(); closers = []; });
+afterEach(async () => { for (const close of closers.reverse()) await close(); closers = []; });
 
 /** 저장소의 index·HEAD·브랜치·stash 와 우리 것이 아닌 ref. 되돌리기 앞뒤가 같아야 한다. */
 const gitState = (dir: string) => {
@@ -631,7 +629,6 @@ test("백업을 복원하면 저장한 폴더의 경로도 프로젝트와 같�
 });
 
 test("지난 지시의 바뀐 파일을 변경 보기로 연다(turn:<id>)", async () => {
-  ready.changes = true; closers.push(() => { ready.changes = false; });
   const t = await world({ files: { "a.txt": "앞\n" } });
   const { member, wt } = await t.add("보기", "view");
   await t.turn(member, "고친다", () => write(wt.path, { "a.txt": "뒤\n", "b.txt": "새것\n" }));

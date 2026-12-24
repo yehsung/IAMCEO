@@ -4,9 +4,11 @@
 // 검사와 상관없는 변경으로 글이 바뀌었으면 IAMCEO_WRITE_CHECKS_OFF=1 로 이 파일을 한 번 돌려 다시 쓰고, 바뀐 칸이 그 변경의 것인지 git diff 로 본다.
 import { describe, expect, test } from "bun:test";
 import { assigned, checksOn, itemOf, MOVE, ok, reports, requested, rest, SPEED, TWO } from "./checks-fixture.ts";
+import { listAgentTools } from "../server/agent-tools.ts";
+import { without, withoutNewFeatures } from "./fixtures/capabilities.ts";
 import { withoutLaterLines } from "./fixtures/later-secretary-lines.ts";
-import { until } from "./secretary-fixture.ts";
-import { capturePlain, captureSecretary, readChecksOff, writeChecksOff, type ChecksOffCase, type ChecksRow } from "./fixtures/checks-off-snapshot.ts";
+import { started, until } from "./secretary-fixture.ts";
+import { capturePlain, captureSecretary, readChecksOff, withWorktrees, writeChecksOff, type ChecksOffCase, type ChecksRow } from "./fixtures/checks-off-snapshot.ts";
 
 if (process.env.IAMCEO_WRITE_CHECKS_OFF === "1") {
   test("고정본을 다시 쓴다", async () => {
@@ -59,15 +61,23 @@ describe("T2 켰다 끈 뒤", () => {
 const label = (checks: ChecksRow) => checks ? `items ${checks.items}, text ${checks.text}` : "줄 없음";
 
 describe("T1 꺼짐 = 0.3.4 그대로", () => {
+  // 0.4.0 기능을 모두 켠 서버 그대로 견준다. 비서 모드를 끈 프로젝트에는 아무것도 번지지 않는다.
   for (const checks of [undefined, { items: "off", text: "off" }, { items: "on", text: "on" }] as const satisfies readonly ChecksRow[]) {
     test(`비서 모드 끔 · checks ${label(checks)}`, async () => { same(await capturePlain(checks), readChecksOff("plain")); }, 30_000);
   }
-  // items 가 off 면 text 도 off 로 본다.
+  // items 가 off 면 text 도 off 로 본다. 비서 모드에는 0.4.0 의 새 도구가 실리므로(tests/v040-together.test.ts) 그 기능이 없는 서버로 견준다.
   for (const checks of [{ items: "off", text: "off" }, { items: "off", text: "on" }] as const satisfies readonly ChecksRow[]) {
     test(`비서 모드 켬 · checks ${label(checks)}`, async () => {
-      const now = await captureSecretary(checks);
+      const now = await withoutNewFeatures(() => captureSecretary(checks));
       const rules = { ...now.rules, pm: withoutLaterLines("pm", now.rules.pm!), worker: withoutLaterLines("worker", now.rules.worker!) };
       same({ ...now, rules }, readChecksOff("secretary"));
     }, 30_000);
   }
+});
+
+test("T3 작업본을 켠 총괄에게 0.4.0 이 바꾸는 것은 team_merge 하나뿐이다(반영 카드)", async () => {
+  const t = await started(), store = withWorktrees(t.store), tools = () => listAgentTools(t.store.requireMember(t.pm.id), { store }).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  const cards = tools(), before = without(["mergeCards"], tools);
+  expect(cards.map(tool => tool.name)).toEqual(before.map(tool => tool.name));
+  expect(cards.filter((tool, i) => JSON.stringify(tool) !== JSON.stringify(before[i])).map(tool => tool.name)).toEqual(["team_merge"]);
 });

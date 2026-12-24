@@ -1,4 +1,4 @@
-// 0.4.0 1-3~1-5: 프로젝트마다 고르는 새 기능과 빌드 줄 설정. 기능이 아직 안 되는 동안에는 켜도 응답·도구가 그대로다.
+// 0.4.0 1-3~1-5: 프로젝트마다 고르는 새 기능과 빌드 줄 설정. 기능이 없는 서버(V040_READY 가 꺼진 것)에서는 켜도 응답·도구가 그대로다.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,11 +13,13 @@ import type { OrchestratorApi } from "../server/orchestrator-api.ts";
 import { buildQueueSetting, flowOn, flowRoles, FlowRefused, projectFlowField, projectFlows, savedFlow, V040_READY, v040Capabilities } from "../server/project-flow.ts";
 import { flowPartsText, renderRole } from "../server/roles.ts";
 import { Store } from "../server/store.ts";
+import { withoutNewFeatures } from "./fixtures/capabilities.ts";
 import { removeTree } from "./preload-tmp.ts";
 
 const closers: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 const ALL = Object.fromEntries(Object.keys(V040_READY).map(key => [key, true])) as Record<keyof typeof V040_READY, boolean>;
+const NONE = Object.fromEntries(Object.keys(V040_READY).map(key => [key, false])) as typeof ALL;
 const OFF = { interject: false, provisional: false, provisionalWaitMinutes: 30, checkpoints: false, github: false, programs: false,
   briefing: false, briefingTime: "10:00", suggestions: false };
 
@@ -131,22 +133,24 @@ describe("처음 값과 저장", () => {
 });
 
 describe("기능이 되기 전과 뒤", () => {
-  test("아직 안 되는 기능은 켜 두어도 듣지 않고 Project 응답도 그대로다", async () => {
+  test("안 되는 기능은 켜 두어도 듣지 않고 Project 응답도 그대로다", () => withoutNewFeatures(async () => {
     const f = fixture(), id = f.project.id;
     f.store.setSecretaryMode(id, { enabled: true });
     await projectFlows(f.store).set(id, { programs: true, provisional: true });
     expect(f.store.requireProject(id)).not.toHaveProperty("flow");
     for (const feature of ["interject", "provisional", "checkpoints", "github", "programs"] as const) expect(flowOn(f.store, id, feature)).toBe(false);
-    expect(v040Capabilities(f.store.db)).toEqual(V040_READY);
-  });
+    expect(v040Capabilities(f.store.db)).toEqual({ ...NONE, ownerAddress: true });
+  }));
+
+  test("이 판은 모든 기능이 된다", () => { expect(V040_READY).toEqual(ALL); });
 
   test("되는 기능만 듣고, 하나라도 켜진 프로젝트에만 싣는다", () => {
     const f = fixture(), id = f.project.id;
     expect(projectFlowField(f.store, id, ALL)).toEqual({});
     f.store.setSecretaryMode(id, { enabled: true });
     expect(projectFlowField(f.store, id, ALL).flow).toEqual({ ...OFF, interject: true, checkpoints: true, programs: true, briefing: true, suggestions: true });
-    expect(projectFlowField(f.store, id, { ...V040_READY, programs: true }).flow).toEqual({ ...OFF, programs: true });
-    expect(projectFlowField(f.store, id, { ...V040_READY, github: true })).toEqual({});
+    expect(projectFlowField(f.store, id, { ...NONE, programs: true }).flow).toEqual({ ...OFF, programs: true });
+    expect(projectFlowField(f.store, id, { ...NONE, github: true })).toEqual({});
     expect(flowOn(f.store, id, "programs", ALL)).toBe(true);
     expect(flowOn(f.store, id, "provisional", ALL)).toBe(false);
   });
@@ -182,7 +186,7 @@ describe("도구와 지침의 자리", () => {
     expect(withoutFlowArgs("other", flags(), args, table)).toBe(args);
   });
 
-  test("이번 묶음에서는 설정을 켜도 도구와 지침이 글자까지 그대로다", async () => {
+  test("안 되는 기능은 설정을 켜도 도구와 지침이 글자까지 그대로다", () => withoutNewFeatures(async () => {
     const f = fixture(), id = f.project.id;
     f.store.setSecretaryMode(id, { enabled: true });
     f.worktrees(true);
@@ -205,7 +209,7 @@ describe("도구와 지침의 자리", () => {
     for (const kind of ["conductor", "pm"] as const) expect(renderRole(kind, { ...vars, FLOW: { github: false } })).toBe(renderRole(kind, vars));
     for (const kind of ["conductor", "pm", "secretary", "root"] as const) expect(renderRole(kind, { ...vars, FLOW: { programs: true } })).toBe(renderRole(kind, vars));
     expect(renderRole("worker", { ...vars, FLOW: { programs: false } })).toBe(renderRole("worker", vars));
-  });
+  }));
 
   test("조각은 켜진 기능 것만, 받는 역할에게만, 비어 있지 않을 때만 붙는다", () => {
     const parts = { interject: { text: "끼움\n", kinds: ["pm"] }, provisional: { text: "\n", kinds: ["pm", "worker"] }, programs: { text: "실행", kinds: ["worker"] }, github: { text: "올림", kinds: ["pm"] } } as const;
@@ -235,10 +239,13 @@ describe("경로", () => {
   test("flow: 읽고 보낸 칸만 바꾼다. 모르는 칸·범위 밖·저장소 이름은 거절한다", async () => {
     const f = await serve(), path = `/api/projects/${f.project.id}/flow`;
     expect((await f.call(path, "GET", undefined, false)).status).toBe(401);
-    expect(await f.call(path)).toMatchObject({ status: 200, body: { flow: OFF, project: { id: f.project.id } } });
+    const before = await f.call(path);
+    expect(before).toMatchObject({ status: 200, body: { flow: OFF, project: { id: f.project.id } } });
+    // 아무것도 켜지 않은 프로젝트의 응답에는 새 칸이 없다.
+    expect(before.body.project).not.toHaveProperty("flow");
     expect(await f.call(path, "PUT", { provisional: true, provisionalWaitMinutes: 240 })).toMatchObject({ status: 200, body: { flow: { ...OFF, provisional: true, provisionalWaitMinutes: 240 } } });
     expect((await f.call(path)).body.flow.provisionalWaitMinutes).toBe(240);
-    expect((await f.call(path)).body.project).not.toHaveProperty("flow");
+    expect((await f.call(path)).body.project.flow).toEqual({ ...OFF, provisional: true, provisionalWaitMinutes: 240 });
     for (const bad of [{ provisionalWaitMinutes: 9 }, { provisionalWaitMinutes: 241 }, { provisionalWaitMinutes: 10.5 }, { githubRepo: "a/b" }, { other: true }, { programs: "yes" }]) {
       expect(await f.call(path, "PUT", bad)).toMatchObject({ status: 400, body: { code: "invalid_body" } });
     }

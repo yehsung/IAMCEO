@@ -4,13 +4,15 @@ import { mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFile
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { handleAgentTool, listAgentTools } from "../server/agent-tools.ts";
-import { projectFlows, V040_READY } from "../server/project-flow.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { portBusy, RUN_LIMITS } from "../server/runs.ts";
 import { renderRole } from "../server/roles.ts";
 import type { Orchestrator } from "../server/orchestrator.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { alive, cleanup, fixture, until, useProgramCleanup } from "./programs-fixture.ts";
 
 useProgramCleanup();
+const ready = capabilities();
 
 const codeOf = async (work: Promise<unknown>) => { try { await work; return null; } catch (error) { return (error as { code?: string }).code ?? (error as Error).message; } };
 const freePort = async () => { const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() }); const { port } = s; await s.stop(true); return port!; };
@@ -236,7 +238,7 @@ describe("run 도구와 지침", () => {
     expect(names(lead.id)).not.toContain("run");
     await projectFlows(f.store).set(f.project.id, { programs: false });
     const off = JSON.stringify(listAgentTools(f.worker, host));
-    (V040_READY as Record<string, boolean>).programs = false;
+    ready.programs = false;
     await projectFlows(f.store).set(f.project.id, { programs: true });
     expect(JSON.stringify(listAgentTools(f.worker, host))).toBe(off);
     const vars = { PROJECT: "예시", NAME: "이름", ROLE: "", CONDUCTOR: "총괄" };

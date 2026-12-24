@@ -1,8 +1,8 @@
 // 0.4.0 예약의 실행(server/schedule-runs.ts): 때가 되면 대표의 그 말을 새 대표 글로 한 번 넣는다. 놓침·건너뜀·늦은 전달·시계·실패를 본다. 시험 글은 지어낸 것이다.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { V040_READY } from "../server/project-flow.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { SCHEDULE_LATE_MS, scheduledContext, type ScheduleRunner } from "../server/schedule-runs.ts";
 import { nextAfter } from "../server/schedule-time.ts";
 import { schedules } from "../server/schedules.ts";
@@ -11,9 +11,7 @@ import { ONCE, reserve, setState, textsOf } from "./fixtures/schedule-rows.ts";
 import { secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-const ready = V040_READY as Record<string, boolean>;
-beforeEach(() => { ready.schedules = true; });
-afterEach(() => { ready.schedules = false; });
+const ready = capabilities();
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 /** 지금과 겹치지 않는 시각의 매일(정각 언저리에 돌려도 다음 차례가 끼어들지 않게). */

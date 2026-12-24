@@ -4,13 +4,12 @@ import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BuildLane, installBuildLane } from "../server/build-lane.ts";
 import { saveBuildQueueSetting } from "../server/project-flow.ts";
-import { cleanup, fixture, readyFor, until, useProgramCleanup } from "./programs-fixture.ts";
+import { cleanup, fixture, until, useProgramCleanup } from "./programs-fixture.ts";
 
 useProgramCleanup();
 
 test("차례가 될 때까지 켜는 중으로 있다가 앞의 빌드가 끝나면 시작하고, 끄면 자리를 놓는다", async () => {
   const f = await fixture();
-  readyFor("buildQueue");
   saveBuildQueueSetting(f.store, { enabled: true });
   const lane = installBuildLane(f.store, new BuildLane({ store: f.store, runDir: join(f.home, "run"), freeBytes: () => null, ownerTurn: () => false, readyNow: () => [], resumed: () => {}, limits: { sweepMs: 100 } }));
   cleanup(() => lane.close());

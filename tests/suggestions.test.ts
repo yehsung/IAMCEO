@@ -5,17 +5,18 @@ import { projectFlows } from "../server/project-flow.ts";
 import { schedules } from "../server/schedules.ts";
 import type { SuggestionFacts } from "../server/suggestions.ts";
 import type { Member } from "../shared/types.ts";
-import { CHOICES, DAY, HOUR, helpers, iso, MIN, offer, turnOn } from "./fixtures/openers.ts";
+import { CHOICES, DAY, HOUR, helpers, iso, MIN, offer } from "./fixtures/openers.ts";
 import { reserve, textsOf } from "./fixtures/schedule-rows.ts";
 import { httpApi, secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-turnOn("suggestions", "schedules");
 
 /** 대표가 5분 전에 말했고 비서가 4분 전에 답한 프로젝트. */
 async function talked(reply = "네, 확인했어요") {
   const t = helpers(await secretaryOn()), zone = "UTC";
   schedules(t.store); // 표를 연다
+  t.flow(t.project.id, { briefing: false }); // 같은 틱이면 브리핑이 먼저다. 여기서는 제안만 본다.
+  t.own.tick(); t.own.awakeSince = Date.now() - 10 * MIN; // 이야기를 나누기 전부터 떠 있던 서버다.
   t.own.zone = () => zone;
   const now = Date.now();
   t.ownerWrote("오늘 어디까지 됐어?", now - 5 * MIN);
@@ -83,7 +84,7 @@ describe("신호", () => {
   test("③ 다 만들고 두 시간 반영하지 않았으면 묻는다. 작업본에 요청이 둘이거나 반영 카드가 떠 있으면 묻지 않는다", async () => {
     const run = async (more: "none" | "two" | "card" | "early") => {
       const t = await talked(), pay = await withWorker(t);
-      await until(() => t.store.requireMember(pay.id).status === "idle" && !t.runner.isBusy(pay.id), "팀장이 쉼");
+      await until(() => t.store.requireMember(pay.id).status === "idle" && !t.runner.isBusy(pay.id) && !t.store.listPending(pay.id).some(d => d.wake), "팀장이 쉼");
       t.built("메뉴 만들기", pay, Date.now() - (more === "early" ? 1.9 : 3) * HOUR);
       if (more === "two") t.built("배너 만들기", pay, Date.now() - 3 * HOUR);
       if (more === "card") {
@@ -104,8 +105,10 @@ describe("④ 되풀이된 부탁", () => {
   /** 오늘 정오를 지금으로 두고 며칠 전들에 같은 부탁을 했다. */
   async function repeated(daysAgo: readonly number[], text = ASK) {
     const t = helpers(await secretaryOn()), today = new Date().toISOString().slice(0, 10), noon = Date.parse(`${today}T12:00:00Z`);
+    t.flow(t.project.id, { briefing: false });
     t.own.zone = () => "UTC"; t.own.now = () => noon;
     schedules(t.store).now = () => noon;
+    t.own.tick(); t.own.awakeSince = noon - 10 * MIN;
     const ids = daysAgo.map((day, i) => t.ownerWrote(i % 2 ? `${text}!` : text, noon - day * DAY - (day ? 170 + i : 5) * MIN).id);
     t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: t.secretary.name, kind: "답변", body: "정리했어요", at: iso(noon - 3 * MIN) });
     const facts = () => { t.own.tick(); const row = t.store.db.query<{ facts_json: string }, []>("SELECT facts_json FROM secretary_openers WHERE kind = 'suggestion'").get(); return row ? JSON.parse(row.facts_json) as SuggestionFacts : null; };

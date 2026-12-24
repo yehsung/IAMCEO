@@ -1,20 +1,19 @@
 /** 0.4.0(S3): 빌드 줄 훅(server/runner/build-hook.ts). 운영과 같은 틀(가짜 엔진 + 실제 HTTP 서버)에서 서버가 --settings 에 실은 명령을 그대로 셸로 돌린다. 진짜 빌드는 하지 않는다. */
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildLane } from "../server/build-lane.ts";
-import { projectFlows, saveBuildQueueSetting, V040_READY } from "../server/project-flow.ts";
+import { projectFlows, saveBuildQueueSetting } from "../server/project-flow.ts";
 import { BUILD_HOOK_MARKER, BUILD_HOOK_TIMEOUT_S, buildHooks } from "../server/runner/build-hook.ts";
 import { geminiToolHookConfigFile, geminiToolHookSet } from "../server/runner/gemini-tool-hook.ts";
 import { transcriptPath } from "../server/runner/transcript.ts";
 import { mergeHooks } from "../server/runner/hooks.ts";
 import { claudeGitGuardHooks, guardTexts } from "../server/git-guard.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { coreSetup, type CoreEnv, type CoreSetupOptions } from "./fixtures/core-harness.ts";
 
-const ready = V040_READY as { buildQueue: boolean; interject: boolean };
-beforeAll(() => { ready.buildQueue = ready.interject = true; });
-afterAll(() => { ready.buildQueue = ready.interject = false; });
+const ready = capabilities();
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
 

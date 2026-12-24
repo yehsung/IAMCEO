@@ -1,17 +1,16 @@
 // 0.4.0(S5) 반영 카드: 총괄(PM)이 team_merge(ask: true) 로 올리고 대표가 누르면 서버가 반영한다(server/cards/merge.ts). 임시 저장소와 진짜 git 으로 본다.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChangeSet, Decision, FileDiff } from "../shared/types.ts";
 import { listAgentTools } from "../server/agent-tools.ts";
-import { V040_READY } from "../server/project-flow.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { serverCards } from "../server/server-cards.ts";
 import { api, commit, git, head, mergeWorld, ok, until, write, type MergeWorld } from "./merge-fixture.ts";
 
 setDefaultTimeout(60_000);
-const ready = V040_READY as Record<string, boolean>, closers: (() => unknown)[] = [];
-beforeEach(() => { ready.mergeCards = true; });
-afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); ready.mergeCards = false; });
+const ready = capabilities(), closers: (() => unknown)[] = [];
+afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
 async function world(opts: Parameters<typeof mergeWorld>[1] = {}) {
   const t = await mergeWorld(closers, opts), pay = await t.add("결제 연동", "pay"), http = await api(closers, t), cards = serverCards(t.store);
@@ -21,8 +20,8 @@ async function world(opts: Parameters<typeof mergeWorld>[1] = {}) {
   const card = () => { expect(open()).toHaveLength(1); return open()[0]!; };
   const answer = (decision: Decision, body: Record<string, unknown> = { choice: "merge" }) => http("POST", `/api/decisions/${decision.id}/answer`, { expectedVersion: decision.updatedAt, ...body });
   const press = async (decision: Decision) => { const response = await answer(decision); expect(response.status).toBe(200); await cards.idle(); return t.store.requireDecision(decision.id); };
-  /** 이어서 넣은 안내까지 다 읽고 쉴 때까지. */
-  const rest = async () => { do { if (t.runner.isBusy(pay.member.id)) await t.endTurn(pay.member); await Bun.sleep(60); } while (t.runner.isBusy(pay.member.id) || t.store.requireMember(pay.member.id).status === "working"); };
+  /** 이어서 넣은 안내까지 다 읽고 쉴 때까지. 깨우는 글은 되돌리기 지점을 저장한 뒤에 들어가므로 줄에 남은 것도 기다린다. */
+  const rest = async () => { do { if (t.runner.isBusy(pay.member.id)) await t.endTurn(pay.member); await Bun.sleep(60); } while (t.runner.isBusy(pay.member.id) || t.store.requireMember(pay.member.id).status === "working" || t.store.listPending(pay.member.id).some(d => d.wake)); };
   const told = (id: string) => t.notes(pm()).filter(n => n.kind === "system" && n.text.includes(`#${id}`));
   return { ...t, ...pay, cards, pm, ask, open, card, answer, press, rest, told };
 }

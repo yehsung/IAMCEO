@@ -44063,6 +44063,1094 @@
         }
       }
     },
+    "server.text.checkpoint.low_space" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Less than 15 GB of storage was free, so the files weren't saved at this point"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간이 15GB보다 적게 남아 이때의 상태를 저장하지 않았습니다"
+          }
+        }
+      }
+    },
+    "server.text.checkpoint.no_label" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an earlier instruction"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지난 지시"
+          }
+        }
+      }
+    },
+    "server.text.checkpoint.restored" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner restored {count} files to how they were before '{label}'. They no longer match what you remember, so read them again before you start. Don't redo what was undone; follow the next instruction"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 파일 {count}개를 '{label}' 앞의 상태로 되돌렸다. 기억하는 내용과 다르니 파일을 다시 읽고 시작한다. 되돌린 것을 다시 만들지 말고 다음 지시를 따른다"
+          }
+        }
+      }
+    },
+    "server.text.checkpoint.restored_commit" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner restored {count} files to how they were before '{label}'. The commits are unchanged, so the restored content is left as uncommitted changes. Read the files again, commit what was restored, then report. Don't redo what was undone"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 파일 {count}개를 '{label}' 앞의 상태로 되돌렸다. 커밋 기록은 그대로라 되돌린 내용이 커밋하지 않은 변경으로 남아 있다. 파일을 다시 읽어 확인하고, 되돌린 것을 커밋한 뒤 보고한다. 되돌린 것을 다시 만들지 않는다"
+          }
+        }
+      }
+    },
+    "server.text.checkpoint.undone" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner canceled the restore, so {count} files are back to how they were before it. Read the files again before you start"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 방금 한 되돌리기를 취소해 파일 {count}개가 되돌리기 전으로 돌아왔다. 파일을 다시 읽고 시작한다"
+          }
+        }
+      }
+    },
+    "server.text.card.push.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push to GitHub?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 올릴까요?"
+          }
+        }
+      }
+    },
+    "server.text.card.push" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{top}{summary}\n\nCommits: {commits}, changed files: {files} · {branch} in {repo}{extra}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{top}{summary}\n\n커밋 {commits}개, 바뀐 파일 {files}개 · {repo}의 {branch}{extra}"
+          }
+        }
+      }
+    },
+    "server.text.card.push.option_push" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "올리기"
+          }
+        }
+      }
+    },
+    "server.text.card.push.public" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This repository is public. Anyone will be able to see this"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "공개 저장소입니다. 올리면 누구나 볼 수 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.push.private" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This repository is private"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비공개 저장소입니다"
+          }
+        }
+      }
+    },
+    "server.text.card.push.secret" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This includes text that looks like a secret. Check it before you push"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비밀 값으로 보이는 글이 들어 있습니다. 올리기 전에 꼭 확인해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.card.push.secret_history" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier commits or commit messages include text that looks like a secret, even though the current files don't. It will be visible on GitHub"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 파일에는 없지만 이전 커밋이나 커밋 메시지에 비밀 값으로 보이는 글이 남아 있습니다. 올리면 GitHub에서도 볼 수 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.pr.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a pull request with {name}'s work?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 작업을 PR로 올릴까요?"
+          }
+        }
+      }
+    },
+    "server.text.card.pr" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{top}**{title}**\n{summary}\n\nThis title and description will appear on GitHub as written\nCommits: {commits}, changed files: {files} · {repo}{extra}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{top}**{title}**\n{summary}\n\n이 제목과 설명이 GitHub에 그대로 실립니다\n커밋 {commits}개, 바뀐 파일 {files}개 · {repo}{extra}"
+          }
+        }
+      }
+    },
+    "server.text.card.pr.option_pr" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open pull request"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR로 올리기"
+          }
+        }
+      }
+    },
+    "server.text.card.pr.others" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also includes {count} commits from other work that isn't on GitHub yet"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 GitHub에 올리지 않은 다른 작업의 커밋 {count}개도 함께 올라갑니다"
+          }
+        }
+      }
+    },
+    "server.text.card.pr_again.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push {name}'s fixes to pull request #{number}?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name:이} 고친 내용을 PR #{number}에 올릴까요?"
+          }
+        }
+      }
+    },
+    "server.text.card.pr_again" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{top}{summary}\n\nPull request #{number}: {commits} commits, {files} changed files · {repo}{extra}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{top}{summary}\n\nPR #{number}의 커밋 {commits}개, 바뀐 파일 {files}개 · {repo}{extra}"
+          }
+        }
+      }
+    },
+    "server.text.card.pr_again.option_pr" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "올리기"
+          }
+        }
+      }
+    },
+    "server.text.card.github_off" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed because GitHub was turned off"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 연결을 꺼서 닫았습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.github_moved" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was pushed because GitHub or the branch changed after this card was made. A new card will follow"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드를 올린 뒤 GitHub나 브랜치의 내용이 달라져 올리지 않았습니다. 확인한 뒤 새 카드로 다시 여쭙겠습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.github_now_public" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was pushed because the repository became public after this card was made. A new card will follow"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드를 올린 뒤 저장소가 공개로 바뀌어 올리지 않았습니다. 새 카드로 다시 여쭙겠습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.github_offline" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't reach GitHub to check whether this was pushed. Try again in a moment. Anything already there won't be pushed twice"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 연결하지 못해 올라갔는지 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요. 이미 올라간 것은 다시 올리지 않습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.github_restarted" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server restarted while pushing, so it didn't finish. Please try again. Anything already there won't be pushed twice"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "올리는 중에 서버가 다시 켜져 끝내지 못했습니다. 다시 눌러 주세요. 이미 올라간 것은 다시 올리지 않습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.off" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub is turned off for this project"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트는 GitHub 연결이 꺼져 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.not_installed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub CLI (gh) or git isn't installed on this Mac. Install it, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에 GitHub CLI(gh)나 git이 없습니다. 설치한 뒤 다시 켜 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.signed_out" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're not signed in to GitHub. Run gh auth login in Terminal on this Mac"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 로그인하지 않았습니다. 이 Mac의 터미널에서 gh auth login을 실행해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.no_permission" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don't have permission to push to this GitHub repository. Check the signed-in account and its access"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 GitHub 저장소에 올릴 권한이 없습니다. 로그인한 계정과 저장소 권한을 확인해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.offline" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't connect to GitHub. Try again in a moment"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.repo_changed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "origin points to a different repository. Turn GitHub on again in settings"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "origin이 다른 저장소를 가리킵니다. 설정에서 GitHub를 다시 켜 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.no_origin" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This project's origin isn't a GitHub repository. Set the git remote origin to a github.com address, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트의 origin이 GitHub 저장소가 아닙니다. git 원격 origin을 github.com 주소로 정한 뒤 다시 켜 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.not_top" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The project folder must be the top folder of a git repository"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더가 git 저장소의 맨 위 폴더가 아니라 연결할 수 없습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.renamed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This repository was renamed to {repo} on GitHub. Update the origin address, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에서 저장소 이름이 {repo}(으)로 바뀌었습니다. origin 주소를 고친 뒤 다시 켜 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.git_config" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't read the git settings to check where this would be pushed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "git 설정을 읽지 못해 올릴 주소를 확인할 수 없습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.fetch_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't read the commits already on GitHub"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub에 올라와 있는 커밋을 읽지 못했습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.no_branch" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The project folder isn't on a branch. Check out a branch and try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더가 브랜치 위에 있지 않다. 브랜치를 checkout 한 뒤 다시 올린다"
+          }
+        }
+      }
+    },
+    "server.text.github.nothing" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything is already on {branch}. There is nothing to push"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{branch} 에는 이미 모두 올라가 있다. 올릴 것이 없다"
+          }
+        }
+      }
+    },
+    "server.text.github.remote_ahead" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge {branch} from GitHub into the project folder first, then post again. Never force-push"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 의 {branch} 를 먼저 프로젝트 폴더에 합친 뒤 다시 올린다. 강제로 올리지 않는다"
+          }
+        }
+      }
+    },
+    "server.text.github.pr_ahead" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The branch of PR #{number} has commits the worktree doesn't. Merge them into the worktree first, then post again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR #{number} 의 브랜치에 작업본에 없는 커밋이 있다. 그 커밋을 작업본에 합친 뒤 다시 올린다"
+          }
+        }
+      }
+    },
+    "server.text.github.base_missing" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub has no {branch} branch yet. Post a github push card first"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 에 {branch} 브랜치가 없다. github push 로 먼저 올린다"
+          }
+        }
+      }
+    },
+    "server.text.github.private_text" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The title or summary includes the owner's own words or an internal IAMCEO id. It goes on GitHub as written, so rewrite it without them"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "title·summary 에 대표가 한 말이나 IAMCEO 안의 번호가 들어 있다. GitHub 에 그대로 실리므로 빼고 새로 쓴다"
+          }
+        }
+      }
+    },
+    "server.text.github.unreadable" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The card wasn't posted because there's no way to show the owner what to check. Try again in a moment"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표에게 보일 '확인할 것'을 알 수 없어 카드를 올리지 않았다. 잠시 뒤 다시 올린다"
+          }
+        }
+      }
+    },
+    "server.text.github.card_asked" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posted GitHub card #{id} ({files} files, {commits} commits). When the owner taps it, the server pushes and tells you the result. Don't post it again until then. End your turn"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 카드 #{id} 를 올렸다(파일 {files}, 커밋 {commits}). 대표가 누르면 서버가 올리고 결과를 알려 준다. 그때까지 같은 것을 다시 올리지 않는다. 턴을 끝낸다"
+          }
+        }
+      }
+    },
+    "server.text.github.card_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner tapped card #{id} and it was pushed to GitHub ({what}). {url} The server watches the checks and tells you the result"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 카드 #{id} 를 눌러 GitHub 에 올렸다({what}). {url} 검사 결과는 서버가 지켜보고 알려 준다"
+          }
+        }
+      }
+    },
+    "server.text.github.card_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner tapped card #{id} ({what}), but it couldn't be pushed to GitHub. Fix the cause and post the card again."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 카드 #{id}({what})를 눌렀지만 GitHub 에 올리지 못했다. 까닭을 풀고 카드를 다시 올린다."
+          }
+        }
+      }
+    },
+    "server.text.github.card_moved" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner tapped card #{id} ({what}), but GitHub or the branch changed after it was posted, so nothing was pushed and the card was reopened. Check with github status and post a new card; the server closes the old one"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 카드 #{id}({what})를 눌렀지만, 카드를 올린 뒤 GitHub 나 브랜치가 달라져 올리지 않고 다시 열었다. github status 로 확인하고 새 카드를 올린다(앞 카드는 서버가 닫는다)"
+          }
+        }
+      }
+    },
+    "server.text.github.pr_files" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed files: {files}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "바뀐 파일 {files}개"
+          }
+        }
+      }
+    },
+    "server.text.github.no_targets" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing has been pushed yet"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 올린 것이 없다"
+          }
+        }
+      }
+    },
+    "server.text.github.assign_issue" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please take GitHub issue {issue}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 이슈 {issue} 맡아 줘."
+          }
+        }
+      }
+    },
+    "server.text.github.assign_threads" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please look at {count} review comments on PR #{number}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR #{number}의 리뷰 의견 {count}개를 확인해 줘."
+          }
+        }
+      }
+    },
+    "server.text.github.passed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All GitHub checks passed ({what})"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 검사를 모두 통과했다({what})"
+          }
+        }
+      }
+    },
+    "server.text.github.merged" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{what} was merged on GitHub. The project folder is brought up to date when the owner taps Sync in the app"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{what} 이 GitHub 에서 합쳐졌다. 프로젝트 폴더는 대표가 앱에서 '맞추기'를 누르면 맞춘다"
+          }
+        }
+      }
+    },
+    "server.text.github.merged_first" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PR #{number} from this worktree was already merged on GitHub. Posting now would include those commits again. Ask the owner to tap Sync on PR #{number} in the app. If the worktree has newer commits, have the lead merge the base branch into it after that, then post again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 작업본의 PR #{number} 은 GitHub 에서 이미 합쳐졌다. 지금 올리면 합쳐진 커밋까지 다시 들어간다. 대표에게 앱에서 PR #{number} 의 '맞추기'를 눌러 달라고 한다. 작업본에 그 뒤의 커밋이 있으면 맞춘 다음 팀장이 기준 브랜치를 작업본에 합친 뒤 다시 올린다"
+          }
+        }
+      }
+    },
+    "server.text.github.closed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{what} was closed on GitHub without merging"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{what} 이 GitHub 에서 합쳐지지 않고 닫혔다"
+          }
+        }
+      }
+    },
+    "server.text.github.failed_lead" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub checks failed on your work ({what}): {names}. {url} Fix the cause, commit, and report it done. The lead will push it to GitHub"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네가 맡은 일의 GitHub 검사가 실패했다({what}): {names}. {url} 까닭을 고쳐 커밋하고 완료로 보고한다. GitHub 에 올리는 일은 총괄이 한다"
+          }
+        }
+      }
+    },
+    "server.text.github.failed_pm" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub checks failed ({what}): {names}. {url} Assign someone to fix it, then post a new card"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 검사가 실패했다({what}): {names}. {url} 고칠 팀장을 정해 맡기고, 고친 뒤 카드를 다시 올린다"
+          }
+        }
+      }
+    },
+    "server.text.github.failed_again" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub checks failed again ({what}): {names}. {url} The lead was already told twice, so only you are told this time. Look at the cause and decide what to do"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 검사가 또 실패했다({what}): {names}. {url} 팀장에게 이미 두 번 알렸으므로 이번에는 너에게만 알린다. 까닭을 보고 어떻게 할지 정한다"
+          }
+        }
+      }
+    },
+    "server.text.github.failed_note" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub checks failed and {name} was sent the log ({what}): {names}. Post a new card once the fix is reported"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 검사가 실패해 {name}에게 기록을 보냈다({what}): {names}. 고쳤다는 보고를 받으면 카드를 다시 올린다"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_not_merged" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This pull request hasn't been merged yet"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 합쳐지지 않은 PR입니다"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_branch" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't update because the project folder isn't on {branch}, or a git operation is unfinished"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더가 {branch} 브랜치에 있지 않거나 끝나지 않은 git 작업이 있어 맞추지 못했습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_dirty" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't update because the project folder has uncommitted changes. Commit them, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더에 커밋하지 않은 변경이 있어 맞추지 못했습니다. 커밋한 뒤 다시 시도해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_ahead" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't update automatically because the project folder has commits that aren't on GitHub. Ask the lead to combine them"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더에 GitHub에 없는 커밋이 있어 자동으로 맞추지 못했습니다. 총괄에게 두 내용을 합쳐 달라고 말해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_ignored" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped because files in the project folder would be overwritten ({files}). Move them, then try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맞추면 덮어쓰게 되는 파일이 프로젝트 폴더에 있어 그만두었습니다({files}). 옮긴 뒤 다시 시도해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't bring the project folder up to date"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더를 맞추지 못했습니다"
+          }
+        }
+      }
+    },
     "server.text.card.closed_member_removed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

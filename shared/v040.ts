@@ -118,7 +118,7 @@ export interface DecisionChange {
 
 // ---- S6 되돌리기 ----
 export type RestoreWhy = "together" | "changed_later" | "large" | "missing" | "folder" | "link" | "converted" | "expired";
-export interface CheckpointItem { id: string; label: string; startedAt: string; endedAt: string; files: number; canRestore: boolean; why?: RestoreWhy }
+export interface CheckpointItem { id: string; label: string; startedAt: string; endedAt: string; files: number; canRestore: boolean; why?: RestoreWhy; /** 저장하지 못한 이유를 따로 알릴 때(저장 공간 부족). */ note?: string }
 export interface RestorePlan { key: string; restore: ChangeFile[]; keep: { path: string; why: RestoreWhy }[]; merged: boolean; committed: boolean; busy: string[] }
 export interface RestoreResult { id: string; restored: number; canUndo: boolean }
 
@@ -127,7 +127,8 @@ export interface GitHubStatus {
   enabled: boolean;
   repo: string | null;
   public: boolean | null;
-  problem: "not_installed" | "signed_out" | "no_permission" | "offline" | null;
+  /** repo_changed: origin 이 켤 때와 다른 저장소를 가리킨다(설정에서 다시 켜야 한다). */
+  problem: "not_installed" | "signed_out" | "no_permission" | "offline" | "repo_changed" | null;
   targets: GitHubTarget[];
 }
 export interface GitHubTarget {
@@ -143,7 +144,15 @@ export interface GitHubTarget {
   threads: number;
   updatedAt: string;
   canSyncBase?: true;
+  /** GitHub 에 도는 검사가 하나도 없다. state 를 '검사 중'으로 보이지 않는다. */
+  noChecks?: true;
 }
+/** GET /api/projects/:id/github/issues. 제목과 라벨은 GitHub 에서 온 글이다. */
+export interface GitHubIssue { number: number; title: string; url: string; author: string; labels: string[]; updatedAt: string }
+/** GET /api/projects/:id/github/targets/:t/threads. 아직 풀리지 않은 리뷰 의견. sent 는 이미 팀장에게 보낸 것이다. */
+export interface GitHubThread { id: string; path: string | null; line: number | null; comments: { author: string; text: string }[]; url: string | null; sent?: true }
+/** POST /api/projects/:id/github/targets/:t/sync-base. worktree 는 그 팀장의 작업본도 맞췄는가(일하는 중이거나 더 고친 것이 있으면 false). */
+export interface GitHubSyncResult { base: boolean; worktree: boolean; status: GitHubStatus }
 /** GitHub 를 켠 프로젝트의 총괄·PM 만 받는 도구(server/agent-tools.ts 의 깃발 github). */
 export const GITHUB_TOOLS = ["github"] as const;
 

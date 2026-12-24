@@ -1,7 +1,7 @@
 // 0.4.0(S4): 바뀐 파일 보기(GET /api/projects/:id/changes…)와 줄 의견 보내기(POST …/changes/review). 읽는 일은 server/changes.ts 가 한다. 명세는 0.4.0 의 2-4.
 import { z } from "zod";
 import type { ChangeScope, Message, ReviewReq } from "../../shared/types.ts";
-import { isMergeScope, type Changes } from "../changes.ts";
+import { isMergeScope, isTurnScope, type Changes } from "../changes.ts";
 import type { ReviewLine } from "../review-notes.ts";
 import { ApiError } from "../store.ts";
 import { stripControls } from "../text.ts";
@@ -18,7 +18,7 @@ export interface ChangeRouteDeps {
 }
 
 const SCOPES = ["open", "unpushed", "all", "last_merge"] as const;
-const isScope = (value: string): value is ChangeScope => (SCOPES as readonly string[]).includes(value) || isMergeScope(value);
+const isScope = (value: string): value is ChangeScope => (SCOPES as readonly string[]).includes(value) || isMergeScope(value) || isTurnScope(value);
 const ReviewSchema = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   source: z.string().min(1).max(100),

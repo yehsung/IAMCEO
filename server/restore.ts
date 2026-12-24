@@ -160,6 +160,14 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
       if (moved !== row.path) db.query("UPDATE member_worktrees SET path = ? WHERE id = ?").run(moved, row.id);
     }
   }
+  // 0.4.0(S6): 되돌리기는 저장한 폴더와 지금 폴더가 같을 때만 쓴다. 저장소를 함께 옮기지 않아 ref 가 없으면 목록을 읽을 때 '오래되어 되돌릴 수 없음'이 된다.
+  for (const table of ["turn_checkpoints", "restores"]) {
+    if (!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table)) continue;
+    for (const row of db.query<{ cwd: string }, []>(`SELECT DISTINCT cwd FROM ${table}`).all()) {
+      const moved = relocate(row.cwd);
+      if (moved !== row.cwd) db.query(`UPDATE ${table} SET cwd = ? WHERE cwd = ?`).run(moved, row.cwd);
+    }
+  }
   // The first manifest entry per source path, as Array.find picked it (a map instead of a scan per file).
   const bySource = new Map<string, BackupManifest["attachments"][number]>();
   for (const entry of manifest.attachments) if (!bySource.has(entry.sourcePath)) bySource.set(entry.sourcePath, entry);

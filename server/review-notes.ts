@@ -3,6 +3,7 @@
 import type { Database } from "bun:sqlite";
 import { textRef } from "../shared/server-text.ts";
 import type { ReviewItem, ReviewReq } from "../shared/types.ts";
+import { gitHubNote } from "./github-context.ts";
 import type { Store } from "./store.ts";
 import { stripControls } from "./text.ts";
 
@@ -60,6 +61,8 @@ export function reviewCount(db: Database, messageId: string): string {
  */
 export function ownerWrote(db: Database, message: { id: string; body: string }, matches: (text: string) => boolean): boolean {
   if (!matches(message.body)) return false;
-  const review = reviewOf(db, message.id);
+  const review = reviewOf(db, message.id), github = review ? null : gitHubNote(db, message.id);
+  // 이슈·PR 의 주소에 든 저장소 이름은 대표가 쓴 말이 아니다.
+  if (github) return [github.said, github.note].some(text => !!text && matches(text));
   return !review || [review.note ?? "", ...review.items.map(item => item.text)].some(text => !!text && matches(text));
 }

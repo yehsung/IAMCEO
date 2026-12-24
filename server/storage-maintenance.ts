@@ -33,6 +33,8 @@ export interface StorageMaintenanceOptions {
   records?: Pick<Store, "pruneInternalRecords">;
   /** B5: 프로젝트 내보내기의 임시 파일 폴더(<홈>/exports). 1시간 넘은 `.export-*.zip` 만 치운다. 업그레이드 기록(<홈>/upgrades)은 넘기지 않는다. */
   exportsDir?: string;
+  /** 0.4.0(S6): 되돌리기용으로 저장해 둔 것을 14일·폴더마다 100개로 줄인다(server/checkpoints.ts). git 을 부르므로 기다리지 않는다. */
+  checkpoints?: { sweep(): Promise<unknown> };
   /** 시험용. 기본은 위 기한. */
   retention?: { wireTextMs?: number; recordMs?: number; budgetMs?: number; batch?: number };
 }
@@ -164,6 +166,7 @@ export class StorageMaintenance {
         for (const error of leftovers.errors) result.errors.push(`exports:${error}`);
       } catch { result.errors.push("exports"); }
     }
+    void this.options.checkpoints?.sweep().catch(error => console.warn("[checkpoints] 오래된 저장을 정리하지 못했습니다:", (error as Error).message));
     if (!existsSync(this.uploadsDir)) return result;
     if (!lstatSync(this.uploadsDir).isDirectory() || lstatSync(this.uploadsDir).isSymbolicLink()) throw new Error("Uploads must be a real directory");
     // Process old quarantine first: a single sweep can never skip the 24-hour hold.

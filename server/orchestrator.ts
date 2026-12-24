@@ -822,8 +822,9 @@ export class Orchestrator implements OrchestratorApi {
       runDir: join(this.config.home, "run"),
       closed: () => this.closed,
       runtime: memberId => this.runtime(memberId),
-      blocker: member => this.turnStopBlocker(member),
-      stopping: memberId => this.store.listPendingExecutions().some(run => run.memberId === memberId && this.urgentStopped.has(run.runId)),
+      // 훅으로 준 글이 사라진 것이 확인돼 멈추기는 되는 때(turnStopBlocker)에도, 그 글보다 뒤의 글을 먼저 끼우지는 않는다.
+      blocker: member => this.deliveryRecovery.fenced(member.id) ? "receipt_check" : this.turnStopBlocker(member),
+      stopping: memberId => this.turnStopAt(memberId),
       // 재시작으로 끊긴 일의 이어가기 글이 있으면 그 글이 먼저다(sendablePending). 화면이 읽을 때도 부르므로 여기서는 아무것도 적지 않는다.
       sendable: memberId => this.store.getRestartWake(memberId)?.resumeId || this.retryDue(this.store.requireMember(memberId)) > Date.now() ? [] : this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId)),
       envelope: member => {
@@ -3289,6 +3290,10 @@ export class Orchestrator implements OrchestratorApi {
     let compacting: ContextCompaction | null = null;
     try { compacting = this.store.getContextState(memberId)?.compaction ?? null; } catch { compacting = null; }
     const compactInFlight = rt.turn?.kind === "compact";
+    // 0.4.0(S1): 멈추기가 끝날 때까지 하던 턴에 글을 끼우지 않는다. 키를 보낸 때는 실행기가 답한 때로 적는다(늦게 잡는 쪽).
+    const stop = this.turnStops.get(memberId) ?? { active: 0, at: 0 };
+    stop.active++;
+    this.turnStops.set(memberId, stop);
     try {
       await runner.interrupt(this.runnerMember(member, project), why);
     } catch (e) {
@@ -3301,7 +3306,7 @@ export class Orchestrator implements OrchestratorApi {
       }
       if (e instanceof CoreError && e.kind === "not_stopped") background = await this.backgroundAfterStop(member);
       if (!background) throw e;
-    }
+    } finally { stop.active--; stop.at = Date.now(); }
     this.interruptCoreCompaction(member);
     const state = this.store.getContextState(memberId);
     if (state?.compaction?.phase === "failed" && rt.turn?.kind === "compact") this.store.saveContextState({ ...state, compaction: { ...state.compaction, reason: "interrupted" } });
@@ -3382,6 +3387,16 @@ export class Orchestrator implements OrchestratorApi {
       if (this.store.listSendablePending(memberId).some(isCompactStopNotice)) return;
       this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text: COMPACT_STOP_NOTICE, wake: false });
     });
+  }
+
+  /** 0.4.0(S1): 팀장마다 도는 중인 멈추기의 수와 마지막으로 멈춤 키를 보낸 때(interruptTurn). */
+  private readonly turnStops = new Map<string, { active: number; at: number }>();
+  /** 지금 턴에 멈춤 키를 보낸 때. 멈추지 않았으면 null, 멈추는 중이거나 때를 모르면 Infinity(InterjectPort.stopping). */
+  private turnStopAt(memberId: string): number | null {
+    const stop = this.turnStops.get(memberId);
+    if (stop?.active) return Infinity;
+    const stopped = this.runtime(memberId).turn?.interrupted || this.store.listPendingExecutions().some(run => run.memberId === memberId && this.urgentStopped.has(run.runId));
+    return stopped ? stop?.at || Infinity : null;
   }
 
   /** 0.2.7 묶음 1: 급한 지시로 멈추게 한 실행. 그 실행에는 결과 보고 보완을 묻지 않는다(멈춘 일은 급한 지시 뒤에 이어서 하거나 그만둔다). */

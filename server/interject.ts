@@ -14,7 +14,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Delivery, Member } from "../shared/types.ts";
 import type { DeliveryRecovery } from "./delivery-recovery.ts";
-import { REQUEST_AMEND_HEAD } from "./delivery-text.ts";
+import { REQUEST_AMEND_HEAD, REQUEST_HEAD } from "./delivery-text.ts";
 import { flowOn } from "./project-flow.ts";
 import { interjectFlagPath } from "./runner/interject-hook.ts";
 import type { DeliveryBaseline, RunnerTerminalIdentity } from "./runner/types.ts";
@@ -26,10 +26,12 @@ export const INTERJECT_BODY_MAX = 8_000;
 /** 머리말·표지까지 더한 전체. Claude 의 additionalContext 는 1만 자를 넘으면 앞부분과 파일 경로로 바뀌어 끝의 표지가 사라진다(실측). */
 export const INTERJECT_WIRE_MAX = 10_000;
 const INTERJECT_ITEMS_MAX = 20;
-/** 급한 글은 하던 턴을 멈추는 길이 먼저다. 이만큼 지나도 줄에 있으면 멈추지 못한 것이다. */
+/** 급한 글은 하던 턴을 멈추는 길이 먼저다. 멈추기를 시작하지 않은 채 이만큼 지나도 줄에 있으면 멈추지 못한 것이다. */
 const URGENT_WAIT_MS = 5_000;
-/** 멈춤 키를 보낸 턴에서 이만큼 지난 뒤에도 도구가 돌면 멈추지 않은 것이다. */
+/** 멈춤 키를 보내고 이만큼 지난 뒤에도 도구가 돌면 멈추지 않은 것이다. 글을 쓴 때가 아니라 키를 보낸 때부터 잰다: 오래 기다린 글에 '멈추고 지금 보내기'를 누를 수 있다. */
 const URGENT_STOPPED_WAIT_MS = 15_000;
+/** 대표의 말에서 온 글. 이런 글이 앞에서 턴 끝을 기다리면 뒤의 글을 먼저 끼우지 않는다: 옛 말이 나중에 들어가 새 지시로 읽힌다. */
+const OWNER_WORDS: ReadonlySet<Delivery["kind"]> = new Set(["user_message", "answer", "request", "todo_done"]);
 const CODE_CHARS = "abcdefghijkmnpqrstuvwxyz23456789";
 
 /** 세션을 열 때마다 새로 만드는 코드. 지침(roles/parts/interject.md)과 넣는 글에 같은 값이 든다. */
@@ -40,7 +42,7 @@ export function interjectHead(code: string): string {
   return `[IAMCEO 중간 전달 ${code}] 하던 일은 이어서 하면서 아래 글을 반영하세요. 어긋나면 아래 글이 먼저입니다.`;
 }
 
-interface TurnContext { turn: { kind: string; interrupted: boolean; deliveries?: Delivery[] } | null; direct: boolean }
+interface TurnContext { turn: { kind: string; deliveries?: Delivery[] } | null; direct: boolean }
 export interface InterjectPort {
   store: Store;
   deliveryRecovery: DeliveryRecovery;
@@ -50,8 +52,11 @@ export interface InterjectPort {
   runtime(memberId: string): TurnContext;
   /** 하던 턴에 지금 넣어도 안전한가(Orchestrator.turnStopBlocker). 안전하면 null. */
   blocker(member: Member): string | null;
-  /** 그 팀장의 도는 턴에 멈춤 키를 보냈다(대표의 '중단'·급한 지시). */
-  stopping(memberId: string): boolean;
+  /**
+   * 그 팀장의 도는 턴에 멈춤 키를 보낸 때(ms, 대표의 '중단'·급한 지시). 멈추지 않았으면 null. 멈추기가 아직 끝나지 않았거나 언제 보냈는지 모르면 Infinity 다:
+   * 그때 글을 주면 멈춘 턴이 그 글을 받고 끝나 아무도 하지 않는다.
+   */
+  stopping(memberId: string): number | null;
   /** 지금 보낼 수 있는 줄(넣은 순서). 읽기만 한다. */
   sendable(memberId: string): Delivery[];
   /** 봉투의 신원과 기준선. 훅으로 줄 수 없는 실행기면 null. */
@@ -98,15 +103,26 @@ export class Interjector {
     return false;
   }
 
-  /** 끼울 글(넣은 순서). 화면의 대기 사유(soon)도 부르므로 읽기만 하고, 글을 다시 그리는 길(store.getMessage)을 타지 않는다. 길거나 줄 수 없는 글을 만나면 거기서 멈춘다: 뒤에 쓴 글이 먼저 들어가면 대표의 말 차례가 바뀐다. */
+  /**
+   * 끼울 글(넣은 순서). 화면의 대기 사유(soon)도 부르므로 읽기만 하고, 글을 다시 그리는 길(store.getMessage)을 타지 않는다.
+   * 뒤에 쓴 글이 먼저 들어가면 대표의 말 차례가 바뀐다. 그래서 길거나 줄 수 없는 글, 끼우지 않는 대표의 말(결재 답·새 요청·총괄에게 그냥 쓴 글)을 만나면 거기서 멈춘다.
+   * 건너뛰는 것은 총괄의 새 일·보고·알림뿐이다. 취소(급한 request)만 다른 요청과 답을 앞지른다: 그 요청의 원래 글이 아직 줄에 있으면 취소도 기다린다.
+   */
   private line(member: Member): Delivery[] {
-    const out: Delivery[] = [];
+    const out: Delivery[] = [], waiting: Delivery[] = [];
     for (const d of this.port.sendable(member.id)) {
-      if (!this.wanted(d, member)) continue;
-      if (d.text.length > INTERJECT_BODY_MAX || this.port.store.listDispatchesFor(member.id, d.id).some(x => x.channel === "hook")) break;
-      out.push(d);
+      const wanted = this.wanted(d, member);
+      if (!wanted && !(d.wake && OWNER_WORDS.has(d.kind))) continue;
+      const fits = wanted && d.text.length <= INTERJECT_BODY_MAX && !this.port.store.listDispatchesFor(member.id, d.id).some(x => x.channel === "hook");
+      (fits && (!waiting.length || this.cancels(d, waiting)) ? out : waiting).push(d);
     }
     return out;
+  }
+
+  /** 앞에 기다리는 글을 앞지를 수 있는 취소인가. */
+  private cancels(d: Delivery, waiting: readonly Delivery[]): boolean {
+    const request = d.kind === "request" && d.urgent ? REQUEST_HEAD.exec(d.text)?.[1] : undefined;
+    return !!request && !waiting.some(w => REQUEST_HEAD.exec(w.text)?.[1] === request);
   }
 
   /** 화면에 '지금 하는 작업 하나가 끝나면 읽어요'라고 보일 전달인가(store.ts rawDeliveryWait). */
@@ -150,12 +166,13 @@ export class Interjector {
   }
 
   private pick(member: Member): Delivery[] {
-    const now = Date.now(), stopping = this.port.runtime(member.id).turn?.interrupted || this.port.stopping(member.id);
+    const now = Date.now(), stopping = this.port.stopping(member.id), line = this.line(member);
+    // 멈추는 중인 턴에는 넣지 않는다. 멈춤 키를 보낸 지 한참인데 도구가 또 돌았고 급한 글이 기다릴 때만 차례대로 넣는다.
+    if (stopping !== null && (now - stopping < URGENT_STOPPED_WAIT_MS || !line.some(d => d.urgent))) return [];
     const out: Delivery[] = [];
     let size = 0;
-    for (const d of this.line(member)) {
-      // 멈추는 중인 턴에는 넣지 않는다. 급한 글만, 멈추지 못한 것이 분명할 때 넣는다.
-      if (d.urgent ? now - Date.parse(d.createdAt) < (stopping ? URGENT_STOPPED_WAIT_MS : URGENT_WAIT_MS) : stopping) break;
+    for (const d of line) {
+      if (d.urgent && stopping === null && now - Date.parse(d.createdAt) < URGENT_WAIT_MS) break;
       if (this.port.deliveryRecovery.sourceRevision(d) === null || size + d.text.length > INTERJECT_BODY_MAX || out.length >= INTERJECT_ITEMS_MAX) break;
       size += d.text.length;
       out.push(d);

@@ -726,6 +726,7 @@ export const ERROR_CODES = {
   message_interrupt_checking: { ko: "이 글을 이미 전하는 중이라 멈추지 않았습니다. 잠시 뒤 다시 확인해 주세요", en: "This message is already being delivered, so nothing was stopped. Check again in a moment" },
   message_interrupt_refused: { ko: "지금은 하던 일을 멈출 수 없습니다. 팀 화면에서 상태를 확인해 주세요", en: "The current work can't be stopped right now. Check the status in Team" },
   build_queue_off: { ko: "빌드 순서 정하기가 꺼져 있습니다", en: "Build queueing is off" },
+  build_ticket_gone: { ko: "빌드 차례 표를 찾을 수 없습니다. 다시 요청해 주세요", en: "That build ticket wasn't found. Ask again" },
   // ---- 끝 ----
   // ---- 0.4.0 부르는 이름(server/owner-address.ts)·예약(server/schedules.ts) ----
   owner_address_invalid: { ko: "12자까지, 글자와 숫자로 적어 주세요", en: "Use up to 12 letters or numbers" },

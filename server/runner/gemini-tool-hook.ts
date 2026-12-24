@@ -37,6 +37,7 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { bunScriptCommand, shellQuote as quote } from "./bun-script.ts";
+import { BUILD_HOOK_TIMEOUT_S, BUILD_SLOT_SOURCE, buildSlotLimits, type BuildHookOptions } from "./build-hook.ts";
 import type { GeminiHookSet } from "./gemini-hooks.ts";
 import { PERMISSION_CUT_MARK, PERMISSION_HOOK_TIMEOUT_SEC, TOOL_PERMISSION_POLL_MS, TOOL_PERMISSION_TTL_MS } from "./permission-hook.ts";
 import { GEMINI_SUBAGENT_TIERS, isGeminiSubagentTier, type GeminiSubagentTier } from "../../shared/types.ts";
@@ -153,6 +154,7 @@ GIT_GUARD_BLOCK
   }
   const changed = Object.keys(overwrite).length > 0;
   if (changed) fallback = JSON.stringify({ decision: 'allow', overwrite });
+BUILD_BLOCK
   // 2) 결재함 승인: 도구의 종류. 서버가 지금 모드에서 agy 가 물을 종류인지 정한다.
   const permission = isObject(config.permission) ? config.permission : null;
   if (!permission || typeof permission.mcpConfigFile !== 'string') finish();
@@ -260,6 +262,23 @@ const GUARD_BLOCK = String.raw`  if (isObject(config.gitGuard) && isObject(confi
     if (verdict && verdict.ok === false) finish(JSON.stringify({ decision: 'deny', reason: String(verdict.reason).slice(0, 2000) }));
   }`;
 
+/**
+ * 0.4.0(S3): 빌드 줄을 켠 서버의 '모두 허용' 세션(build 칸이 있는 설정)만 쓰는 판의 덧붙임. run_command 가 무거운 빌드면 서버에서 차례를 받은 뒤
+ * 붙일 두 줄을 cd 묶음 안에 넣어 바꿔 쓴다. agy 의 셸이 명령마다 새로 뜨는지 재지 않아, 끝나면 자리 파일을 스스로 지우고 원래 종료 코드를 돌려준다.
+ * 이미 있는 터미널을 다시 쓰는 호출(reuse)은 그대로 둔다. 명령 막기(위)가 먼저다.
+ */
+const BUILD_BLOCK = String.raw`  if (isObject(config.build) && name === 'run_command' && typeof command === 'string' && command.trim() && !reuse) {
+    clearTimeout(safety);
+    safety = setTimeout(() => finish(), BUILD_TOTAL_MS + 5000);
+    const slot = await buildSlot(config.build.mcpConfigFile, { command, cwd: shown.Cwd, toolUseId: String(input.toolCall.id || crypto.randomUUID()).slice(0, 128), background: false });
+    if (slot && slot.state === 'deny') finish(JSON.stringify({ decision: 'deny', reason: slot.reason.slice(0, 2000) }));
+    const file = slot && /^echo \$\$ > ('(?:[^']|'\\'')*');/.exec(slot.prefix)?.[1];
+    if (file) {
+      const line = 'cd ' + shq(shown.Cwd) + ' && {\n' + slot.prefix + command + '\n\n}; iamceo_rc=$?; rm -f ' + file + '; (exit $iamceo_rc)';
+      finish(JSON.stringify({ decision: 'allow', overwrite: { ...overwrite, CommandLine: line } }));
+    }
+  }`;
+
 export interface GeminiToolHookScriptOptions {
   execPath?: string;
   /** 시험에서만 바꾼다. */
@@ -276,12 +295,13 @@ export interface GeminiToolHookScriptOptions {
 
 /**
  * run/iamceo-gemini-tool-hook.mjs 를 쓴다(내용이 같으면 다시 쓰지 않는다). 스크립트 경로를 돌려준다.
+ * build 면 빌드 줄 판(-build, BUILD_BLOCK 을 더한 것)을 쓴다.
  * guard 면 작업본 막기 판(run/iamceo-gemini-tool-hook-guard.mjs: 판정 함수 글과 GUARD_BLOCK 을 더한 것)을 쓴다. 기본 판의 글자는 예전 그대로다.
  */
-export function writeGeminiToolHook(runDir: string, options: GeminiToolHookScriptOptions = {}, guard = false): string {
+export function writeGeminiToolHook(runDir: string, options: GeminiToolHookScriptOptions & BuildHookOptions = {}, guard = false, build = false): string {
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
   if (guard && !guardStandalone()) throw new Error("git guard: judge function is not self-contained in this build");
-  const path = join(runDir, `${GEMINI_TOOL_HOOK_MARKER}${guard ? "-guard" : ""}.mjs`);
+  const path = join(runDir, `${GEMINI_TOOL_HOOK_MARKER}${guard ? "-guard" : ""}${build ? "-build" : ""}.mjs`);
   const local = options.localMs ?? LOCAL_MS;
   const total = options.totalMs ?? TOOL_PERMISSION_TTL_MS + 30_000;
   const poll = options.pollMs ?? TOOL_PERMISSION_POLL_MS;
@@ -289,7 +309,8 @@ export function writeGeminiToolHook(runDir: string, options: GeminiToolHookScrip
   const content = [`const LOCAL_MS = ${local};`, `const TOTAL_MS = ${total};`, `const POLL_MS = ${poll};`, "const MAX_STRING = 24000;", `const CUT = ${JSON.stringify(PERMISSION_CUT_MARK)};`, `const MAX_INPUT = ${16 * 1024 * 1024};`,
     `const WRITE_TOOLS = ${JSON.stringify(GEMINI_WRITE_TOOLS)};`, `const READ_TOOLS = ${JSON.stringify(GEMINI_READ_TOOLS)};`, `const WEB_TOOLS = ${JSON.stringify(GEMINI_WEB_TOOLS)};`,
     `const PATH_KEYS = ${JSON.stringify(PATH_KEYS)};`, `const TIERS = ${JSON.stringify(GEMINI_SUBAGENT_TIERS)};`, `const OWN_SERVERS = ${JSON.stringify(options.ownServers ?? GEMINI_OWN_MCP_SERVERS)};`,
-    ...(guard ? [`const GUARD_FACTORY = ${gitGuardFactory.toString()};`] : []), SCRIPT.replace(guard ? "GIT_GUARD_BLOCK" : "\nGIT_GUARD_BLOCK", guard ? GUARD_BLOCK : "")].join("\n");
+    ...(guard ? [`const GUARD_FACTORY = ${gitGuardFactory.toString()};`] : []), ...(build ? [buildSlotLimits({ lostMs: options.lostMs }) + BUILD_SLOT_SOURCE] : []),
+    SCRIPT.replace(guard ? "GIT_GUARD_BLOCK" : "\nGIT_GUARD_BLOCK", () => guard ? GUARD_BLOCK : "").replace(build ? "BUILD_BLOCK" : "\nBUILD_BLOCK", () => build ? BUILD_BLOCK : "")].join("\n");
   writePrivate(path, content);
   return path;
 }
@@ -330,6 +351,8 @@ export interface GeminiToolHookInput extends GeminiToolHookScriptOptions {
   tier?: GeminiSubagentTier | null;
   /** 0.3.0(W8): 작업본을 켠 프로젝트의 세션이면 위험한 git·파일 쓰기 판정 설정. 없으면 설정 파일·스크립트가 예전 그대로다. */
   gitGuard?: GitGuardConfig | null;
+  /** 0.4.0(S3): 빌드 줄을 켠 서버의 '모두 허용' 세션이면 서버의 주소·열쇠가 든 파일. 없으면 설정 파일·스크립트가 예전 그대로다. */
+  build?: { mcpConfigFile: string } | null;
 }
 
 /**
@@ -340,17 +363,19 @@ export interface GeminiToolHookInput extends GeminiToolHookScriptOptions {
 export function geminiToolHookSet(input: GeminiToolHookInput): GeminiHookSet {
   if (!isAbsolute(input.runDir) || !isAbsolute(input.cwd) || !isAbsolute(input.injectDir) || (input.permission && !isAbsolute(input.permission.mcpConfigFile))) throw new Error("Gemini tool hook paths must be absolute");
   const gitGuard = input.gitGuard ?? null;
-  const script = writeGeminiToolHook(input.runDir, input, !!gitGuard);
+  const build = input.build ? { mcpConfigFile: input.build.mcpConfigFile } : null;
+  if (build && !isAbsolute(build.mcpConfigFile)) throw new Error("Gemini tool hook paths must be absolute");
+  const script = writeGeminiToolHook(input.runDir, input, !!gitGuard, !!build);
   const configFile = geminiToolHookConfigFile(input.injectDir);
   // 주입 폴더의 부모(…/agy)는 처음 띄울 때 아직 없다. 주입 폴더를 쓰는 쪽(gemini-inject.ts)과 같은 권한(0700)으로 만든다.
   mkdirSync(dirname(configFile), { recursive: true, mode: 0o700 });
   const permission = input.permission ? { mcpConfigFile: input.permission.mcpConfigFile } : null;
   const tier = isGeminiSubagentTier(input.tier) ? input.tier : null;
-  writePrivate(configFile, `${JSON.stringify({ v: 1, cwd: input.cwd, injectDir: input.injectDir, injectDeny: geminiInjectDenyReason(input.cwd, input.injectDir), permission, tier, ...(gitGuard ? { gitGuard } : {}) })}\n`);
+  writePrivate(configFile, `${JSON.stringify({ v: 1, cwd: input.cwd, injectDir: input.injectDir, injectDeny: geminiInjectDenyReason(input.cwd, input.injectDir), permission, tier, ...(gitGuard ? { gitGuard } : {}), ...(build ? { build } : {}) })}\n`);
   const command = `cd ${quote(input.runDir)} 2>/dev/null && ${bunScriptCommand(input.execPath ?? process.execPath, input.runDir, script)} ${quote(configFile)} 2>/dev/null; exit 0`;
   // 프로세스는 matcher 에 맞는 호출에만 뜬다: 폴더 바로잡기는 명령·쓰기, 승인은 읽기·연결 도구·웹, 단계는 invoke_subagent 를 더한다.
   const names = ["run_command", ...GEMINI_WRITE_TOOLS, ...(permission ? [...GEMINI_READ_TOOLS, "call_mcp_tool", ...GEMINI_WEB_TOOLS] : []), ...(tier ? ["invoke_subagent"] : [])];
   // 승인을 기다리면 대표의 답까지 붙잡는다: 서버가 카드를 닫는 시간보다 넉넉히 길다(Claude 승인 훅과 같다).
-  const timeout = permission ? PERMISSION_HOOK_TIMEOUT_SEC : GEMINI_TOOL_HOOK_LOCAL_TIMEOUT_SEC;
+  const timeout = build ? BUILD_HOOK_TIMEOUT_S : permission ? PERMISSION_HOOK_TIMEOUT_SEC : GEMINI_TOOL_HOOK_LOCAL_TIMEOUT_SEC;
   return { PreToolUse: [{ matcher: anchored(names), hooks: [{ type: "command", command, timeout }] }] };
 }

@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { langsParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { LIVE_WORKTREE_STATES, type Member, type ProgramRun, type ProgramRunLogs, type RunToolArgs } from "../shared/types.ts";
+import { buildLane } from "./build-lane.ts";
 import { stripAnsi } from "./cli-login.ts";
 import { formatSystem } from "./delivery-text.ts";
 import { judgeShell, type GitGuardCtx } from "./git-guard.ts";
@@ -62,6 +63,8 @@ interface Live {
   open: boolean;
   /** 화면 연결이 쓴 때(미리 보기). */
   usedAt: number;
+  /** 무거운 빌드라 줄(build-lane.ts)에 섰다. held 면 셸이 아직 차례를 기다린다. */
+  build?: { ticket: string; held: boolean; waiting: () => boolean };
 }
 
 export interface StartInput { name: string; command?: string; cwd?: string; screen?: boolean; port?: number }
@@ -379,16 +382,18 @@ export class ProgramRuns {
     this.write(id, { state: "starting", port, stop_reason: null, exit_code: null, pid: null, proc_started: null, boot_at: (this.deps.bootAt ?? bootTime)(), home: this.home, decision_id: null, started_at: launchedAt, last_used_at: launchedAt });
     let child: ChildProcess;
     let log = -1;
+    // 무거운 빌드면 셸이 스스로 차례를 기다린다. 여기서 기다리면 다른 프로그램을 켜고 끄는 일이 모두 멈춘다.
+    const build = buildLane(this.store)?.program(row.member_id, row.command, row.cwd) ?? null, command = port === null ? row.command : row.command.replaceAll("{port}", String(port));
     try {
       log = this.openLog(id);
-      child = spawn("/bin/zsh", ["-c", port === null ? row.command : row.command.replaceAll("{port}", String(port))], { cwd: row.cwd, env, detached: true, stdio: ["ignore", log, log] });
-    } catch (error) { this.write(id, { state: "failed", stop_reason: "crashed" }); throw error; } finally { if (log >= 0) closeSync(log); }
+      child = spawn("/bin/zsh", ["-c", (build?.prefix ?? "") + command], { cwd: row.cwd, env, detached: true, stdio: ["ignore", log, log] });
+    } catch (error) { if (build) buildLane(this.store)?.release(build.ticket); this.write(id, { state: "failed", stop_reason: "crashed" }); throw error; } finally { if (log >= 0) closeSync(log); }
     child.on("error", error => console.warn(`[runs] ${id}: 띄우지 못했습니다:`, error.message));
-    if (!child.pid) { this.write(id, { state: "failed", stop_reason: "crashed" }); throw new ApiError(500, "프로그램을 띄우지 못했습니다", "run_not_found"); }
+    if (!child.pid) { if (build) buildLane(this.store)?.release(build.ticket); this.write(id, { state: "failed", stop_reason: "crashed" }); throw new ApiError(500, "프로그램을 띄우지 못했습니다", "run_not_found"); }
     child.unref();
     this.write(id, { pid: child.pid });
     // 시작 시각을 읽기 전에 끝날 수도 있다. 그때는 묶음에 남은 것만 찾는다.
-    const live: Live = { ref: { pid: child.pid, started: "" }, known: [], group: "held", child, exit: null, launchedAt, spawnedAt: Date.now(), stopping: false, waiting: 0, open: false, usedAt: launchedAt };
+    const live: Live = { ref: { pid: child.pid, started: "" }, known: [], group: "held", child, exit: null, launchedAt, spawnedAt: Date.now(), stopping: false, waiting: 0, open: false, usedAt: launchedAt, ...(build ? { build: { ticket: build.ticket, held: true, waiting: build.waiting } } : {}) };
     this.live.set(id, live);
     child.once("exit", (code, signal) => {
       live.exit = { code, signal };
@@ -416,6 +421,7 @@ export class ProgramRuns {
       if (this.row(id)?.state !== "starting") return;
       await Bun.sleep(pause);
       await this.probe(id);
+      if (this.live.get(id)?.build?.held) return;
     }
   }
 
@@ -431,6 +437,8 @@ export class ProgramRuns {
   private async probe(id: string): Promise<void> {
     const live = this.live.get(id);
     if (!live || live.exit || live.stopping) return;
+    // 차례를 기다리는 셸은 아직 켜지지 않은 것이다. 켜진 시간은 차례가 된 때부터 센다.
+    if (live.build?.held) { if (live.build.waiting()) return; live.build.held = false; live.launchedAt = this.now(); }
     const found = await this.measure(id, live), row = this.row(id);
     if (!found || !row || this.closed || this.live.get(id) !== live || live.exit || live.stopping || !["starting", "running"].includes(row.state)) return;
     const age = this.now() - live.launchedAt, mine = found.listening.filter(l => found.pids.has(l.pid)), ports = [...new Set(mine.map(l => l.port))].sort((a, b) => a - b);
@@ -508,6 +516,8 @@ export class ProgramRuns {
     return true;
   }
   private gone(id: string, patch: Partial<Row>): void {
+    const build = this.live.get(id)?.build;
+    if (build) buildLane(this.store)?.release(build.ticket);
     this.live.delete(id);
     this.targets.delete(id);
     this.write(id, { ...patch, pid: null });

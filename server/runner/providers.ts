@@ -8,6 +8,7 @@ import { CoreError } from "./core-client.ts";
 import { writeStatuslineWrapper } from "./statusline.ts";
 import { HOOK_TIMEOUT_SEC, hookEventsDir, hookSettings, mergeHooks } from "./hooks.ts";
 import { claudeGitGuardHooks, gitGuardConfigFile, writeGitGuardConfig, writeGitShim } from "../git-guard.ts";
+import { buildHooks } from "./build-hook.ts";
 import { interjectHooks } from "./interject-hook.ts";
 import { permissionHook } from "./permission-hook.ts";
 import { subagentEnv } from "./env.ts";
@@ -86,6 +87,13 @@ function claudeInterjectHooks(member: RunnerMember, home: string, mcpConfigFile:
   catch (error) { console.warn(`[interject] ${member.id}: 바로 말 전하기 훅을 만들지 못해 빼고 띄웁니다 (${(error as Error).name})`); return null; }
 }
 
+/** 0.4.0(S3): 무거운 빌드가 차례를 기다리게 하는 PreToolUse 훅. 칸이 없는 세션에는 아무것도 하지 않는다. 만들지 못하면 null(훅 없이 띄운다). */
+function claudeBuildHooks(member: RunnerMember, home: string, mcpConfigFile: string): Record<string, unknown> | null {
+  if (!member.buildQueue || member.permissionMode !== "bypassPermissions") return null;
+  try { return buildHooks({ runDir: join(home, "run"), mcpConfigFile }); }
+  catch (error) { console.warn(`[build] ${member.id}: 빌드 줄 훅을 만들지 못해 빼고 띄웁니다 (${(error as Error).name})`); return null; }
+}
+
 export function providerFor(member: RunnerMember): CoreProvider { return member.cli ?? "claude"; }
 
 /** 이 CLI 로 띄울 실행 파일(설정값, 없으면 기본 이름). gemini 의 기본은 `agy` 다: 값 이름("gemini")을 명령으로 쓰면 옛 Gemini CLI 가 불린다. */
@@ -131,7 +139,8 @@ function geminiLaunch(member: RunnerMember, opts: StartOpts, bins: ProviderBins,
     // 서브에이전트 단계(shared/types.ts staffConfig 가 단계만 넘긴다): invoke_subagent 의 Model 을 바꿔 쓴다. 없으면 inherit(팀장 모델).
     const tier = isGeminiSubagentTier(member.subagentModel) ? member.subagentModel : null;
     // 0.3.1(C9): 도구 훅은 이 홈의 비서 서버 이름(라이브 홈이 아니면 홈 해시가 붙는다)도 IAMCEO 의 것으로 안다.
-    try { hookSets.push(geminiToolHookSet({ runDir: join(bins.contextHome, "run"), cwd: member.cwd, injectDir: plannedInjectDir, permission, tier, ownServers: geminiOwnMcpServers(bins.contextHome), ...(member.worktreeLaunch ? { gitGuard: member.worktreeLaunch.guard } : {}) })); }
+    try { hookSets.push(geminiToolHookSet({ runDir: join(bins.contextHome, "run"), cwd: member.cwd, injectDir: plannedInjectDir, permission, tier, ownServers: geminiOwnMcpServers(bins.contextHome), ...(member.worktreeLaunch ? { gitGuard: member.worktreeLaunch.guard } : {}),
+      ...(member.buildQueue && member.permissionMode === "bypassPermissions" ? { build: { mcpConfigFile: opts.mcpConfigFile } } : {}) })); }
     catch (error) { console.warn(`[gemini] ${member.id}: 도구 훅을 만들지 못해 빼고 띄웁니다. 작업 폴더 바로잡기가 없습니다 (${why(error)})`); }
   }
   // 0.3.0: 비서만 MCP 서버 이름이 'iamceo_secretary' 다(agy 의 전역 도구 정의 폴더 <agy 홈>/mcp/<서버>/ 가 팀장 것과 섞이지 않게, gemini-inject.ts).
@@ -192,7 +201,9 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
       const own = claudeHooks(member, bins.contextHome, bins, opts.mcpConfigFile);
       const interject = claudeInterjectHooks(member, bins.contextHome, opts.mcpConfigFile);
       const guarded = guard ? mergeHooks(own ?? {}, guard) : own;
-      const hooks = interject ? mergeHooks(guarded ?? {}, interject) : guarded;
+      const talking = interject ? mergeHooks(guarded ?? {}, interject) : guarded;
+      const build = claudeBuildHooks(member, bins.contextHome, opts.mcpConfigFile);
+      const hooks = build ? mergeHooks(talking ?? {}, build) : talking;
       // 0.3.4: 승인 훅을 실제로 넣은 세션은 삭제 확인 창의 2분 자동 거절을 끈다(2.1.356). 대표가 카드에 답하기 전에 거절로 끝나지 않게.
       if (own && "PermissionRequest" in own) env.CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT = "1";
       args.push("--settings", JSON.stringify(withPlugins({ ...settings, statusLine: writeStatuslineWrapper(bins.contextHome), ...(hooks ? { hooks: mergeHooks(settings.hooks, hooks) } : {}) })));

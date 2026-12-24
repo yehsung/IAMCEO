@@ -162,6 +162,13 @@ history는 snapshot과 별도 캐시다. ID 중복 제거·진행 중 이벤트/
 - 넣는 글의 첫 줄에는 세션을 열 때마다 새로 만드는 코드가 있고 같은 코드가 지침(`roles/parts/interject.md`)에 있다. 코드가 없거나 다른 글은 팀장이 자료로만 본다. 확인 중인 훅 봉투가 있으면 DB를 33으로 내리지 않는다(`stepDownBlockers`).
 - `DeliveryWaitInfo.interject:true`는 이 길로 들어갈 대기다. `POST /api/messages/:id/interrupt`(몸 없음)는 아직 들어가지 않은 대표 글을 하던 턴을 멈추고 지금 넣는다. 같은 글로는 한 번만 멈추고, 이미 들어간 글이면 그대로 200이다. 넣은 것을 확인하는 중이면(훅으로 준 글이 사라진 것이 확인된 때는 빼고) 409 `message_interrupt_checking`, 멈출 수 없는 때면 409 `message_interrupt_refused`다.
 
+**빌드 줄(0.4.0, `buildQueue` 설정, `server/build-lane.ts`).** 무거운 빌드(swift build·test·run, xcodebuild, gradle, `simctl create|boot` 등. 판정은 `server/build-detect.ts`)를 이 Mac 전체에서 정한 수(1~3)만큼만, 낮은 우선순위로 돌린다. 처음 값은 꺼짐이고, 꺼져 있으면 훅을 싣지 않으며 이미 실린 훅에는 늘 `pass`를 준다. '모두 허용' 세션의 Claude·Gemini 팀장에게만 있다.
+- 훅이 `POST /agent/build-slot {command,cwd,toolUseId,background}` → `BuildTicket`으로 묻고, `queued`면 `POST /agent/build-slot/wait {ticket}`(50초까지 붙잡음)를 되풀이한다. 모르는 표는 404 `build_ticket_gone`이고 훅이 처음부터 다시 선다. `granted`면 명령 앞에 두 줄(셸 번호 적기·`renice`)만 붙이고 입력의 다른 칸과 원래 명령은 글자 그대로 둔다. Claude에게 `permissionDecision:"allow"`는 주지 않는다.
+- 자리는 그 셸이 살아 있는 동안 쥔다. 40분(`swift run`과 켜 둔 프로그램은 10분)이 지나면 자리만 놓고, 도는 빌드에 신호를 보내지 않는다. 20분을 기다렸으면 차례가 아니어도 시작한다. 서버가 30초 답이 없으면 훅이 그냥 시작하게 한다.
+- 거절은 둘이다: 하던 턴에 지금 넣을 수 있는 새 글이 왔을 때, 저장 공간이 3GiB보다 적을 때.
+- 스크립트는 두 단계까지 읽어 판정하고, 읽지 못하거나 다른 일을 기다리는 되풀이문·잠금이 있으면 통과시킨다(자리를 쥔 채 서로 기다리지 않게).
+- `GET·PUT /api/build-queue` → `BuildQueueState`, `POST /api/build-queue/:ticket/skip`(바로 시작하게 함. 꺼져 있으면 409 `build_queue_off`). 기다리는 팀장은 `Member.buildWait`을 가지며 '진전 없음' 점검에서 빠진다. 도는 자리는 `run/build/`의 파일로 남아 서버가 다시 떠도 되찾는다.
+
 `ProjectState.deliveryNotices`는 version 2, members 집계와 unassigned 집계를 제공한다. undelivered/unknown/delivering은 배타적이고 checking/needsOwner/waitingBehind는 보조 집합이라 합산하지 않는다. 실제 대상이 불명이면 현재 총괄로 추측 배정하지 않는다.
 
 `GET /api/members/:id/delivery-notices?limit=50&before=<cursor>` → `{memberId,summary,items,nextBefore}`. limit 1…100, 전체 DB summary는 페이지 크기와 독립이다. item은 숫자 `version`, phase/reason·마지막/다음 확인 시각·evidence·recommendation·allowedActions·원본 ref를 가진다. 원시 화면·wire text·기록 경로를 내보내지 않는다.

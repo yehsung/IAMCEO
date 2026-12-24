@@ -1366,6 +1366,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private stallNudge: ((memberId: string) => void) | null = null;
   private judgeMember: ((memberId: string) => void) | null = null;
   private interjectSoon: ((delivery: Delivery) => boolean) | null = null;
+  /** 0.4.0(S3): 빌드 차례를 기다리는 팀장(BuildLane.waitOf). 저장하지 않고 읽을 때 붙인다. */
+  private buildWait: ((memberId: string) => Member["buildWait"] | null) | null = null;
+  setBuildWait(read: (memberId: string) => Member["buildWait"] | null): void { this.buildWait = read; }
+  private readMember(r: Row): Member {
+    const member = toMember(r), wait = this.buildWait?.(member.id);
+    return wait ? { ...member, buildWait: wait } : member;
+  }
   /** 판정 줄이 없어 펌프에 판정을 처음 부탁한 시각(팀장별). 판정이 남거나 기다리는 전달이 없어지면 지운다. */
   private readonly judgeAsked = new Map<string, number>();
   /** 정체로 알리기 전에 한 번 스스로 다시 밀어 본 전달. */
@@ -3204,7 +3211,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   getMember(id: string): Member | null {
     return this.deliveryReadMemo(`member:${id}`, () => {
       const r = this.row(`${this.memberSelect} WHERE m.id = ?`, id);
-      return r ? toMember(r) : null;
+      return r ? this.readMember(r) : null;
     });
   }
 
@@ -3218,7 +3225,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   getMemberByToken(token: string): Member | null {
     if (!token) return null;
     const r = this.row(`${this.memberSelect} WHERE m.token = ?`, token);
-    return r ? toMember(r) : null;
+    return r ? this.readMember(r) : null;
   }
 
   /** MCP 설정 파일을 쓸 때만 쓴다. 화면으로 보내지 않는다. */
@@ -3229,22 +3236,22 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   listMembers(projectId: string): Member[] {
-    return this.rows(`${this.memberSelect} WHERE m.project_id = ? ORDER BY m.created_at, m.rowid`, projectId).map(toMember);
+    return this.rows(`${this.memberSelect} WHERE m.project_id = ? ORDER BY m.created_at, m.rowid`, projectId).map(r => this.readMember(r));
   }
 
   listAllMembers(): Member[] {
-    return this.rows(`${this.memberSelect} ORDER BY m.created_at, m.rowid`).map(toMember);
+    return this.rows(`${this.memberSelect} ORDER BY m.created_at, m.rowid`).map(r => this.readMember(r));
   }
 
   getMemberByHandle(projectId: string, handle: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.handle = ?`, projectId, handle);
-    return r ? toMember(r) : null;
+    return r ? this.readMember(r) : null;
   }
 
   /** 핸들 또는 화면 이름으로 찾는다. 같은 프로젝트 안에서만. */
   findMember(projectId: string, handleOrName: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND (m.handle = ? OR m.name = ?) ORDER BY m.handle = ? DESC`, projectId, handleOrName, handleOrName, handleOrName);
-    if (r) return toMember(r);
+    if (r) return this.readMember(r);
     // 0.3.4: 비서의 옛 이름('비서')으로 부르면 그 비서다(이미 떠 있던 세션은 옛 이름을 안다). 같은 이름의 팀장이 있으면 위에서 그 팀장이다.
     return legacySecretaryLang(handleOrName) ? this.getSecretary(projectId) : null;
   }
@@ -3252,13 +3259,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 프로젝트의 총괄(본사는 root). 0.3.0 비서 모드에서는 PM 이다(비서는 kind secretary 라 여기서 빠진다). */
   getConductor(projectId: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.kind IN ('root','conductor') ORDER BY m.created_at LIMIT 1`, projectId);
-    return r ? toMember(r) : null;
+    return r ? this.readMember(r) : null;
   }
 
   /** 0.3.0: 프로젝트의 비서(kind secretary). 모드를 끄면 잠들 뿐 명부에 남는다(닫지 않는다). */
   getSecretary(projectId: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.kind = 'secretary' ORDER BY m.created_at LIMIT 1`, projectId);
-    return r ? toMember(r) : null;
+    return r ? this.readMember(r) : null;
   }
 
   /**
@@ -5127,6 +5134,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return d;
   }
 
+  /** 0.4.0(S3): 저장하지 않는 칸(buildWait)이 바뀌었다. 그 팀장을 앱에 다시 보낸다. */
+  refreshMember(memberId: string): void { this.transaction(() => { const member = this.getMember(memberId); if (member) this.emit({ type: "member", member }); }); }
   private emitMember(memberId: string): void {
     const member = this.getMember(memberId);
     if (member) this.emit({ type: "member", member });

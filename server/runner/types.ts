@@ -59,6 +59,8 @@ export interface RunnerMember {
   worktreeLaunch?: { role: "own" | "shared" | "lead" | "lead-merge"; guard: import("../git-guard.ts").GitGuardConfig; addDirs: string[] };
   /** 0.4.0(S1): 하던 턴에 글을 넣는 PostToolBatch 훅을 싣고 띄운다(interject-hook.ts). 바로 말 전하기를 켠 프로젝트의 Claude 팀장·총괄에만 있다. */
   interject?: true;
+  /** 0.4.0(S3): 무거운 빌드를 줄 세우는 훅을 싣고 띄운다(build-hook.ts·gemini-tool-hook.ts). 줄을 켠 서버의 '모두 허용' 세션(Claude·Gemini)에만 있다. */
+  buildQueue?: true;
   /**
    * 0.3.0: 폴더 신뢰 창의 경로로 cwd 말고도 받아들일 폴더. 작업본 기록(active|removed)이 있는 팀장에게만 그 프로젝트 폴더(project.cwd) 하나가 있다
    * (Orchestrator.runnerMember). Claude Code 2.1.353 은 작업본 안에서 띄우면 'Trust this repository?' 창에 작업본이 아니라 본 저장소 폴더를 보인다

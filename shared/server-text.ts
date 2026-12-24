@@ -735,6 +735,12 @@ export const SERVER_TEXTS = {
   "run.ended": { ko: "켜 둔 프로그램이 일을 마치고 끝났다: {name}", en: "The program '{name}' finished and exited" },
   "run.idle": { ko: "24시간 동안 쓰지 않은 프로그램을 껐다: {name}. 필요하면 run start 로 다시 켠다", en: "The program '{name}' went unused for 24 hours, so it was stopped. Use run start if you need it again" },
   "run.start_failed": { ko: "대표가 허락했지만 프로그램을 켜지 못했다: {name}. {reason}", en: "The owner allowed it, but '{name}' couldn't be started: {reason}" },
+  // ---- 0.4.0(S3) 빌드 줄(server/build-lane.ts). activity.* 는 활동, build.* 는 그 팀장의 CLI 에게 ----
+  "activity.build_waited": { ko: "다른 빌드가 끝나기를 {minutes}분 기다린 뒤 시작했습니다: {label}", en: "Started after waiting {minutes} min for another build: {label}" },
+  "activity.build_waited_out": { ko: "다른 빌드가 {minutes}분 넘게 끝나지 않아 기다리지 않고 시작했습니다: {label}", en: "Another build was still running after {minutes} min, so this one started without waiting: {label}" },
+  "build.new_message": { ko: "새 글이 왔습니다. 읽고 나서 필요하면 빌드를 다시 하세요.", en: "A new message has arrived. Read it, then run the build again if you still need it." },
+  "build.disk_critical": { ko: "이 Mac의 저장 공간이 {free}뿐이라 빌드를 시작하지 않았습니다. 직접 만든 빌드 결과부터 정리한 뒤 다시 하세요.", en: "This Mac has only {free} free, so the build wasn't started. Clean up build output you created, then try again." },
+  "build.program_waiting": { ko: "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다.", en: "Waiting for another build to finish. This starts when it's its turn." },
   // ---- 서버의 Mac 스크립트 알림(osascript) 전용. 앱 표에는 넣지 않는다 ----
   "notice.api_usage.title": { ko: "API 연결·사용 한도", en: "Internet connection · usage limit" },
   "notice.approval_wait.title": { ko: "{name} 승인 대기", en: "{name} is waiting for approval" },

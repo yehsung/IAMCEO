@@ -70,6 +70,7 @@ import { v040Capabilities } from "./project-flow.ts";
 import { Changes } from "./changes.ts";
 import { changeRoutes } from "./routes/changes.ts";
 import { flowRoutes } from "./routes/flow.ts";
+import { agentBuildRoutes, buildQueueRoutes } from "./routes/build-queue.ts";
 import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
@@ -1496,6 +1497,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----
     ...flowRoutes(kit),
+    ...buildQueueRoutes(kit),
     ...scheduleRoutes(kit),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome) }),
@@ -1883,6 +1885,8 @@ function agentRoutes({ store, orch }: ServerContext, member: Member): Route[] {
       const body = await parseBody(req, z.strictObject({ sessionId: z.string().min(1).max(128), hookEvent: z.string().min(1).max(64) }));
       return Response.json({ context: orch.claimInterject?.(member, body) ?? null });
     }),
+    // 0.4.0(S3): 팀장의 CLI 가 명령을 돌리기 바로 전에 묻는다. 무거운 빌드면 차례가 될 때까지 50초씩 기다린다.
+    ...agentBuildRoutes(store, member, { route, parseBody, strictQuery }),
     route("POST", "/agent/permission/wait", async (req, url) => {
       strictQuery(url, []);
       const { id } = await parseBody(req, ToolPermissionWaitSchema);

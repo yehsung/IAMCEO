@@ -680,7 +680,9 @@ describe("영어 문장의 쓸모", () => {
       "server/flows/worktree.ts", "server/git-guard.ts", "server/pump-verdict.ts", "server/flows/worktree-merge.ts", "server/server-cards.ts",
       "server/cards/merge.ts", "server/changes.ts", "server/review-notes.ts", "server/worktree-overlap.ts",
       // 0.4.0 켜 둔 프로그램(S9).
-      "server/runs.ts"].map(p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8")).join("\n");
+      "server/runs.ts",
+      // 0.4.0 빌드 줄(S3).
+      "server/build-lane.ts"].map(p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8")).join("\n");
     // 대화 글·카드의 제목(`<코드>.title`)은 코드에서 저절로 고른다. 나머지는 textRef("코드") 나 표(ACTION_CODES)로 쓴다.
     // card.tool_permission 은 0.3.4 전에 저장된 카드의 코드다(새 카드는 .ask). 옛 카드를 그 언어로 다시 그리는 데 쓴다.
     const stored = new Set(["card.tool_permission"]);

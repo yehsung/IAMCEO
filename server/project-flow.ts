@@ -191,6 +191,8 @@ export function buildQueueSetting(store: Pick<Store, "db">): BuildQueueSetting {
   const saved = readObject(store, BUILD_QUEUE_KEY);
   return { enabled: saved.enabled === true, slots: saved.slots === 2 || saved.slots === 3 ? saved.slots : DEFAULT_BUILD_QUEUE.slots };
 }
+/** 지금 줄을 세우는가. 기능이 아직 안 되는 서버(능력 값)에서는 설정이 켜져 있어도 세우지 않는다. */
+export function buildQueueOn(store: Pick<Store, "db">): boolean { return readyNow().buildQueue && buildQueueSetting(store).enabled; }
 export function saveBuildQueueSetting(store: Pick<Store, "db" | "transaction">, patch: Partial<BuildQueueSetting>): BuildQueueSetting {
   return store.transaction(() => {
     writeObject(store, BUILD_QUEUE_KEY, { ...buildQueueSetting(store), ...Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined)) });

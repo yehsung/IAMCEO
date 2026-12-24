@@ -121,8 +121,9 @@ import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from ".
 import { SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
 import { lateReason } from "./late-reason.ts";
+import { BuildLane, installBuildLane } from "./build-lane.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
-import { flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
+import { buildQueueOn, flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { callsOwner } from "./owner-address.ts";
 import { serverCards } from "./server-cards.ts";
 import { isStorageFull } from "./storage-errors.ts";
@@ -721,6 +722,8 @@ export class Orchestrator implements OrchestratorApi {
   readonly deliveryRecovery: DeliveryRecovery;
   /** 0.4.0(S1): 일하는 중인 Claude 팀장에게 하던 일을 멈추지 않고 글을 전한다. */
   readonly interject: Interjector;
+  /** 0.4.0(S3): 무거운 빌드 줄(server/build-lane.ts). 꺼져 있으면 아무것도 하지 않는다. */
+  readonly builds: BuildLane;
   private readonly deliveryEpoch = randomUUID();
   private readonly config: OrchestratorDeps["config"];
   private readonly runners: Map<Backend, Runner>;
@@ -842,6 +845,15 @@ export class Orchestrator implements OrchestratorApi {
         this.scheduleRecoveryCheck();
       },
     });
+    this.builds = installBuildLane(this.store, new BuildLane({
+      store: this.store,
+      runDir: join(this.config.home, "run"),
+      freeBytes: () => (deps.disk ?? probeDisk)(this.config.home)?.freeBytes ?? null,
+      ownerTurn: memberId => { const rt = this.runtime(memberId); return !!rt.direct || this.deliveryRequestIds(rt.turn?.deliveries ?? []).length > 0; },
+      readyNow: memberId => this.interject.readyNow(memberId),
+      resumed: memberId => { const member = this.store.getMember(memberId); if (member) this.noteToolProgress(member); },
+    }));
+    this.store.setBuildWait(memberId => this.builds.waitOf(memberId));
     projectFlows(this.store).onChange((_projectId, before, after) => { if (before.interject !== after.interject) this.interject.sweep(); });
     this.restartReopen = new RestartReopen({
       store: this.store,
@@ -1666,6 +1678,8 @@ export class Orchestrator implements OrchestratorApi {
    * The same 20s threshold and execution timestamps apply to every observation writer. */
   private executionObservation(member: Member, observation: NonNullable<Member["statusObservation"]>, status: string = member.status): NonNullable<Member["statusObservation"]> {
     if (this.apiRecovery?.holdReason(member.id) && ["network_outage", "usage_limit"].includes(member.statusObservation?.error?.code ?? "") && !observation.error) return { ...observation, error: member.statusObservation!.error };
+    // 0.4.0(S3): 빌드 차례를 기다리는 중이면 출력이 없는 것이 정상이다.
+    if (this.builds.waitOf(member.id)) return observation;
     if (observation.source !== "core" || observation.freshness !== "fresh" || observation.ownership !== "verified" || observation.error || ["blocked", "waiting"].includes(status)) return observation;
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
     let run = this.store.listPendingExecutions().find(run => run.memberId === member.id && run.identity.sessionGeneration === generation && run.identity.terminalId === member.paneId);
@@ -2573,6 +2587,7 @@ export class Orchestrator implements OrchestratorApi {
     if (this.tick) clearInterval(this.tick);
     if (this.healthTimer) clearInterval(this.healthTimer);
     this.systemWatch?.stop();
+    this.builds.close();
     this.workFolders.stop();
     for (const timer of this.turnEndRetries) clearTimeout(timer);
     this.turnEndRetries.clear();
@@ -5346,7 +5361,7 @@ export class Orchestrator implements OrchestratorApi {
   private silentRun(member: Member, now: number): boolean {
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
     const run = this.store.listPendingExecutions().filter(r => r.memberId === member.id && r.identity.sessionGeneration === generation).at(-1);
-    if (!run) return false;
+    if (!run || this.builds.waitOf(member.id)) return false;
     const last = Date.parse(run.lastProgressAt ?? run.startedAt ?? run.inputReceivedAt ?? run.createdAt);
     return Number.isFinite(last) && now - last >= DELAY_SILENT_RUN_MS;
   }
@@ -5908,7 +5923,8 @@ export class Orchestrator implements OrchestratorApi {
   private launchMember(member: Member, project: Project): RunnerMember {
     const base = this.runnerMember(member, project);
     const worktreeLaunch = this.worktreeLaunch(member, project);
-    return { ...base, ...(worktreeLaunch ? { worktreeLaunch } : {}), ...(this.interject.on(member) ? { interject: true as const } : {}) };
+    return { ...base, ...(worktreeLaunch ? { worktreeLaunch } : {}), ...(this.interject.on(member) ? { interject: true as const } : {}),
+      ...(buildQueueOn(this.store) && member.kind !== "secretary" && base.permissionMode === "bypassPermissions" && (base.cli === "claude" || base.cli === "gemini") ? { buildQueue: true as const } : {}) };
   }
 
   /**

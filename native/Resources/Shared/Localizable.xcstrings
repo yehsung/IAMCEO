@@ -634,7 +634,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A share of the model's full window (on a 1M window, 40 is 400k tokens); a lead or staff member above it compacts once its task is done and it is idle."
+            "value" : "A share of the model's full window (on a 1M window, 40 is 400k tokens); a staff member above it compacts once its task is done and it is idle."
           }
         }
       }
@@ -785,7 +785,7 @@
         }
       }
     },
-    "반영하는 중이에요" : {
+    "합치는 중이에요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -795,7 +795,7 @@
         }
       }
     },
-    "반영하지 못했어요" : {
+    "합치지 못했어요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -805,7 +805,7 @@
         }
       }
     },
-    "반영할 변경" : {
+    "합칠 변경" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -815,7 +815,7 @@
         }
       }
     },
-    "반영했어요" : {
+    "합쳤어요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -921,16 +921,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This file may contain secrets, so its contents are hidden."
-          }
-        }
-      }
-    },
-    "비서 모드를 켠 프로젝트에서만 돌아요. 지켜보기는 돌려보내지 않고 기록만 해요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Runs only in projects with assistant mode on. Watch only keeps a record and sends nothing back."
           }
         }
       }
@@ -1306,7 +1296,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Several team leads share this folder, so changes can't be split by person."
+            "value" : "Several staff members share this folder, so changes can't be split by person."
           }
         }
       }
@@ -1696,7 +1686,7 @@
         }
       }
     },
-    "지난번에 반영한 변경" : {
+    "지난번에 합친 변경" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2144,15 +2134,9 @@
         }
       }
     },
-    "앱의 메뉴와 안내 글에 쓰는 언어로, 이 기기에만 저장됩니다. 총괄·팀장이 쓰는 보고의 언어는 '보고 언어'에서 따로 정합니다." : {
+    "앱의 메뉴와 안내 문구에 쓰는 언어로, 이 기기에만 저장됩니다. AI가 답하고 보고할 때 쓰는 언어는 '보고 언어'에서 따로 정합니다." : {
       "comment" : "W(0.2.5) 앱 화면 언어(설정 → 일반 → 이 기기)",
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "앱의 메뉴와 안내 문구에 쓰는 언어로, 이 기기에만 저장됩니다. AI가 답하고 보고할 때 쓰는 언어는 '보고 언어'에서 따로 정합니다."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12507,14 +12491,8 @@
         }
       }
     },
-    "빈 자리, 아직 팀장이 없습니다. 총괄이 일을 나누면 생깁니다." : {
+    "빈자리, 아직 팀장이 없습니다. 일을 맡기면 생깁니다." : {
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "빈자리, 아직 팀장이 없습니다. 일을 맡기면 생깁니다."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15714,14 +15692,8 @@
         }
       }
     },
-    "실행이 꺼져 있어 깨울 수 없습니다. 팀 화면에서 총괄을 시작하세요." : {
+    "실행 중이 아니어서 깨울 수 없습니다. 팀 화면에서 시작하세요." : {
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실행 중이 아니어서 깨울 수 없습니다. 팀 화면에서 시작하세요."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -15963,14 +15935,8 @@
         }
       }
     },
-    "아직 팀장이 없습니다. 총괄이 일을 나누면 생깁니다." : {
+    "아직 팀장이 없습니다. 일을 맡기면 생깁니다." : {
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "아직 팀장이 없습니다. 일을 맡기면 생깁니다."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19383,14 +19349,8 @@
         }
       }
     },
-    "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 총괄을 먼저 시작하세요." : {
+    "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 먼저 시작하세요." : {
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 먼저 시작하세요."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23577,14 +23537,8 @@
         }
       }
     },
-    "총괄 시작 전" : {
+    "시작 전" : {
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "시작 전"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23669,14 +23623,8 @@
         }
       }
     },
-    "총괄을 시작한 뒤 추가할 수 있습니다" : {
+    "팀 화면에서 시작한 뒤 추가할 수 있습니다" : {
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "팀 화면에서 시작한 뒤 추가할 수 있습니다"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23695,12 +23643,32 @@
         }
       }
     },
+    "PM이" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the PM"
+          }
+        }
+      }
+    },
     "총괄이 %@." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The lead brings decisions, to-dos and the progress board up to date."
+          }
+        }
+      }
+    },
+    "PM이 %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM brings decisions, to-dos and the progress board up to date."
           }
         }
       }
@@ -23741,14 +23709,8 @@
         }
       }
     },
-    "총괄이 아직 없습니다" : {
+    "아직 이야기할 상대가 없습니다" : {
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "아직 이야기할 상대가 없습니다"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -24966,7 +24928,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "팀원이 팀원 목록에서 빠졌습니다"
+            "value" : "이 팀원은 팀원 목록에서 제외되었습니다"
           }
         },
         "en" : {
@@ -28644,15 +28606,9 @@
         }
       }
     },
-    "떠 있는 총괄·팀장 %lld명은 쉬는 때에 같은 대화로 다시 열려 새 판을 씁니다(일하는 중이면 그 턴이 끝난 뒤)." : {
+    "실행 중인 AI %lld명은 대기 중일 때 같은 대화로 다시 열려 새 버전을 씁니다(일하는 중이면 해당 턴이 끝난 뒤)." : {
       "comment" : "0.2.11 CLI 업데이트(설정 › 실행 환경·상태 띠·Mac 알림)",
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실행 중인 AI %lld명은 대기 중일 때 같은 대화로 다시 열려 새 버전을 씁니다(일하는 중이면 해당 턴이 끝난 뒤)."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -28817,15 +28773,9 @@
         }
       }
     },
-    "대화에서 \"앞으로는 늘 ~해\"라고 하면 총괄이 여기에 남깁니다." : {
+    "대화에서 \"앞으로는 늘 ~해\"라고 하면 여기에 남습니다." : {
       "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대화에서 \"앞으로는 늘 ~해\"라고 하면 여기에 남습니다."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -28896,15 +28846,9 @@
         }
       }
     },
-    "규칙을 뺐습니다. 총괄과 팀장은 다음 일부터 따르지 않습니다." : {
+    "규칙을 삭제했습니다. 팀은 다음 일부터 따르지 않습니다." : {
       "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "규칙을 삭제했습니다. 팀은 다음 일부터 따르지 않습니다."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29031,15 +28975,9 @@
         }
       }
     },
-    "“%@”\n총괄과 팀장은 다음 일부터 이 규칙을 따르지 않습니다. 다시 두려면 대화에서 말하면 됩니다." : {
+    "“%@”\n팀은 다음 일부터 이 규칙을 따르지 않습니다. 다시 추가하려면 대화에서 말하면 됩니다." : {
       "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@”\n팀은 다음 일부터 이 규칙을 따르지 않습니다. 다시 추가하려면 대화에서 말하면 됩니다."
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29737,36 +29675,24 @@
         }
       }
     },
-    "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(%lld/%lld)" : {
+    "작업 폴더를 따로 쓰는 팀장의 동시 실행 한도가 다 차서 차례를 기다리는 중(%lld/%lld)" : {
       "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "작업본 팀장 동시 실행 한도가 다 차서 차례를 기다리는 중(%lld/%lld)"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Waiting for a turn because the worktree staff limit is full (%lld/%lld)"
+            "value" : "Waiting for a turn: no more staff with their own work folder can run at once (%lld/%lld)"
           }
         }
       }
     },
-    "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중" : {
+    "작업 폴더를 따로 쓰는 팀장의 동시 실행 한도가 다 차서 차례를 기다리는 중" : {
       "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
       "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "작업본 팀장 동시 실행 한도가 다 차서 차례를 기다리는 중"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Waiting for a turn because the worktree staff limit is full"
+            "value" : "Waiting for a turn: no more staff with their own work folder can run at once"
           }
         }
       }
@@ -29866,7 +29792,7 @@
         }
       }
     },
-    "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다." : {
+    "합치지 않은 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다." : {
       "comment" : "0.3.0 팀장별 작업본(프로젝트 설정의 작업본 스위치·목록, 팀장 상세, 대기 글)",
       "localizations" : {
         "en" : {
@@ -30635,7 +30561,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The PM assigned it to a lead, who hasn't picked it up yet"
+            "value" : "The PM assigned it to a staff member, who hasn't picked it up yet"
           }
         }
       }
@@ -30906,7 +30832,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revised. The assistant, PM and leads get it from their next task."
+            "value" : "Revised. The assistant, PM and staff get it from their next task."
           }
         }
       }
@@ -31158,7 +31084,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saved. The assistant, PM and leads get it from their next task."
+            "value" : "Saved. The assistant, PM and staff get it from their next task."
           }
         }
       }
@@ -31265,7 +31191,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A closed lead"
+            "value" : "A closed staff member"
           }
         }
       }
@@ -31446,7 +31372,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Decisions you made in chat and rules to always follow. The assistant and PM see them at the top of their instructions; leads see them at the end."
+            "value" : "Decisions you made in chat and rules to always follow. The assistant and PM see them at the top of their instructions; staff see them at the end."
           }
         }
       }
@@ -32174,7 +32100,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Once saved, the assistant, PM and leads get it from their next task."
+            "value" : "Once saved, the assistant, PM and staff get it from their next task."
           }
         }
       }
@@ -32429,7 +32355,7 @@
         }
       }
     },
-    "명부에서 빠진 팀장의 보고와 팀 운영 기록까지 봅니다" : {
+    "팀원 목록에서 제외된 팀장의 보고와 팀 운영 기록까지 봅니다" : {
       "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
       "localizations" : {
         "en" : {
@@ -32589,7 +32515,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The lead reported it done; the PM is wrapping up"
+            "value" : "The staff member reported it done; the PM is wrapping up"
           }
         }
       }
@@ -32600,7 +32526,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A lead is working on it"
+            "value" : "A staff member is working on it"
           }
         }
       }
@@ -32718,7 +32644,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Values set per member come first. When you save, idle leads reopen one after another in the same conversation, working leads change after their turn, and sleeping leads change when woken."
+            "value" : "Values set per member come first. When you save, idle staff reopen one after another in the same conversation, working staff change after their turn, and sleeping staff change when woken."
           }
         }
       }
@@ -32734,7 +32660,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saved. Idle leads are reopening one after another in the same conversation."
+            "value" : "Saved. Idle staff are reopening one after another in the same conversation."
           }
         }
       }
@@ -33326,7 +33252,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ lead is done"
+            "value" : "%@ is done"
           }
         }
       }
@@ -33337,7 +33263,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Assigned to the %@ lead"
+            "value" : "Assigned to %@"
           }
         }
       }
@@ -39504,7 +39430,7 @@
         }
       }
     },
-    "서버 Mac에 설치한 뒤 다시 확인해 주세요. 이미 설치했다면 실행 환경에서 까닭을 볼 수 있습니다." : {
+    "서버 Mac에 설치한 뒤 다시 확인해 주세요. 이미 설치했다면 실행 환경에서 이유를 볼 수 있습니다." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39539,7 +39465,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The connection drops for a few seconds, but lead sessions continue. The added folder applies to sessions opened after the restart."
+            "value" : "The connection drops for a few seconds, but staff sessions continue. The added folder applies to sessions opened after the restart."
           }
         }
       }
@@ -40009,7 +39935,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The lead will look for a way that doesn't need signing in."
+            "value" : "The staff member will look for a way that doesn't need signing in."
           }
         }
       }
@@ -40079,7 +40005,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your password isn't sent to your assistant or leads. It's entered once in your Mac's browser, then erased."
+            "value" : "Your password isn't sent to your assistant or staff. It's entered once in your Mac's browser, then erased."
           }
         }
       }
@@ -41605,7 +41531,7 @@
         }
       }
     },
-    "따로 나누지 못한 까닭: %@" : {
+    "따로 나누지 못한 이유: %@" : {
       "comment" : "0.4.0 팀장별 작업 폴더(프로젝트 설정의 상태와 목록, 팀장 상세). '작업본'(git worktree)을 화면에서는 '작업 폴더'라고 한다",
       "localizations" : {
         "en" : {
@@ -41794,7 +41720,7 @@
         }
       }
     },
-    "프로젝트 폴더를 함께 써요. 따로 나누지 못한 까닭: %@" : {
+    "프로젝트 폴더를 함께 써요. 따로 나누지 못한 이유: %@" : {
       "comment" : "0.4.0 팀장별 작업 폴더(프로젝트 설정의 상태와 목록, 팀장 상세). '작업본'(git worktree)을 화면에서는 '작업 폴더'라고 한다",
       "localizations" : {
         "en" : {
@@ -43314,7 +43240,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "'{title}' 일은 다 만들었는데 아직 반영은 안 했어요. 지금 반영할까요?"
+            "value" : "'{title}' 일은 다 만들었는데 아직 프로젝트에 합치지 않았어요. 지금 합칠까요?"
           }
         }
       }
@@ -43552,7 +43478,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "네, 이미 만든 것은 원본에 반영하지 않게 PM에게 전했어요."
+            "value" : "네, 이미 만든 것은 프로젝트에 합치지 않게 PM에게 전했어요."
           }
         }
       }
@@ -46283,13 +46209,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{parts}\n\nNothing moves until you choose. Everything is checked again right before moving, and anything that changed is left alone. Space is freed only after you empty the Trash.\nTo move only some of these, write a note. The server then moves nothing and passes the note to the lead."
+            "value" : "{parts}\n\nNothing moves until you choose. Everything is checked again right before moving, and anything that changed is left alone. Space is freed only after you empty the Trash.\nTo move only some of these, write a note. The server then moves nothing and passes the note to the team."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{parts}\n\n고르기 전에는 아무것도 옮기지 않습니다. 옮기기 직전에 다시 확인해서 그사이 바뀐 것은 남깁니다. 저장 공간은 휴지통을 비워야 늘어납니다.\n일부만 옮기고 싶으면 메모로 적어 주세요. 그때는 서버가 옮기지 않고 총괄에게 전합니다."
+            "value" : "{parts}\n\n고르기 전에는 아무것도 옮기지 않습니다. 옮기기 직전에 다시 확인해서 그사이 바뀐 것은 남깁니다. 저장 공간은 휴지통을 비워야 늘어납니다.\n일부만 옮기고 싶으면 메모로 적어 주세요. 그때는 서버가 옮기지 않고 팀에 전합니다."
           }
         }
       }
@@ -48550,7 +48476,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Git 작업본 폴더를 지우는 요청입니다"
+            "value" : "Git 작업 폴더(worktree)를 지우는 요청입니다"
           }
         }
       }
@@ -50216,7 +50142,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name}의 작업을 반영할까요?"
+            "value" : "{name}의 작업을 합칠까요?"
           }
         }
       }
@@ -50250,7 +50176,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "반영하기"
+            "value" : "합치기"
           }
         }
       }
@@ -50556,7 +50482,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "카드를 올린 뒤 작업이 더 들어와 반영하지 않았습니다. 바뀐 내용을 정리해 새 카드로 다시 여쭙겠습니다"
+            "value" : "카드를 올린 뒤 작업이 더 들어와 합치지 않았습니다. 바뀐 내용을 정리해 새 카드로 다시 여쭙겠습니다"
           }
         }
       }
@@ -50573,7 +50499,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "카드를 올린 뒤 프로젝트 폴더가 {branch} 아닌 다른 브랜치로 옮겨 가 반영하지 않았습니다. 어디에 넣을지 새 카드로 다시 여쭙겠습니다"
+            "value" : "카드를 올린 뒤 프로젝트 폴더가 {branch} 아닌 다른 브랜치로 옮겨 가 합치지 않았습니다. 어디에 넣을지 새 카드로 다시 여쭙겠습니다"
           }
         }
       }
@@ -50590,7 +50516,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} 일하는 중이거나 프로젝트 폴더에서 다른 작업이 진행 중이라 반영하지 못했습니다. 잠시 뒤 다시 눌러 주세요"
+            "value" : "{name:이} 일하는 중이거나 프로젝트 폴더에서 다른 작업이 진행 중이라 합치지 못했습니다. 잠시 뒤 다시 눌러 주세요"
           }
         }
       }
@@ -50607,7 +50533,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "반영하는 중에 서버가 다시 켜져 끝내지 못했습니다. 다시 눌러 주세요"
+            "value" : "합치는 중에 서버가 다시 켜져 끝내지 못했습니다. 다시 눌러 주세요"
           }
         }
       }
@@ -50624,7 +50550,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "작업 폴더를 치워 더 반영할 것이 없습니다"
+            "value" : "작업 폴더를 치워 더 합칠 것이 없습니다"
           }
         }
       }
@@ -50641,7 +50567,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이미 반영했습니다"
+            "value" : "이미 합쳤습니다"
           }
         }
       }
@@ -51842,13 +51768,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't bring {name}'s worktree up to date"
+            "value" : "Couldn't bring {name}'s work folder up to date"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name}의 작업본은 맞추지 못했습니다"
+            "value" : "{name}의 작업 폴더는 맞추지 못했습니다"
           }
         }
       }
@@ -51859,13 +51785,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name} is working, so the worktree was left as is. Try again when the work is done"
+            "value" : "{name} is working, so the work folder was left as is. Try again when the work is done"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} 일하는 중이라 작업본은 그대로 두었습니다. 일이 끝난 뒤 다시 눌러 주세요"
+            "value" : "{name:이} 일하는 중이라 작업 폴더는 그대로 두었습니다. 일이 끝난 뒤 다시 눌러 주세요"
           }
         }
       }
@@ -51876,13 +51802,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name}'s worktree was left as is because it has uncommitted files or an unfinished git operation"
+            "value" : "{name}'s work folder was left as is because it has uncommitted files or an unfinished git operation"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name}의 작업본에 커밋하지 않은 파일이나 끝나지 않은 git 작업이 있어 그대로 두었습니다"
+            "value" : "{name}의 작업 폴더에 커밋하지 않은 파일이나 끝나지 않은 git 작업이 있어 그대로 두었습니다"
           }
         }
       }
@@ -51893,13 +51819,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name}'s worktree was left as is because it has commits that weren't in the pull request. Ask in Chat to have the base branch merged into it"
+            "value" : "{name}'s work folder was left as is because it has commits that weren't in the pull request. Ask in Chat to have the base branch merged into it"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name}의 작업본에 PR에 없는 커밋이 있어 그대로 두었습니다. 대화에서 기준 브랜치를 작업본에 합쳐 달라고 말해 주세요"
+            "value" : "{name}의 작업 폴더에 PR에 없는 커밋이 있어 그대로 두었습니다. 대화에서 기준 브랜치를 그 폴더에 합쳐 달라고 말해 주세요"
           }
         }
       }
@@ -51916,7 +51842,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{name:이} 명부에서 빠져 함께 닫혔습니다"
+            "value" : "{name:이} 팀원 목록에서 빠져 함께 닫혔습니다"
           }
         }
       }
@@ -52675,7 +52601,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Each lead now has its own work folder. You'll get a card when finished work is ready to go into your project."
+            "value" : "Each staff member now has their own work folder. You'll get a card when finished work is ready to go into your project."
           }
         },
         "ko" : {
@@ -54171,13 +54097,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Merged into the main copy {sha} · {commits} commits · {files} files · requests {requests} · undo with git revert -m 1 {sha}"
+            "value" : "Merged into the project {sha} · {commits} commits · {files} files · requests {requests} · undo with git revert -m 1 {sha}"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "본판 반영 {sha} · 커밋 {commits} · 파일 {files} · 요청 {requests} · 되돌리기 git revert -m 1 {sha}"
+            "value" : "프로젝트에 합침 {sha} · 커밋 {commits} · 파일 {files} · 요청 {requests} · 되돌리기 git revert -m 1 {sha}"
           }
         }
       }
@@ -54630,13 +54556,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Changes you were making in the main copy {path} are in git stash"
+            "value" : "Changes you were making in the project folder {path} are in git stash"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "본판 {path} 에서 고치던 변경이 git stash 에 남아 있습니다"
+            "value" : "프로젝트 폴더 {path} 에서 고치던 변경이 git stash 에 남아 있습니다"
           }
         }
       }
@@ -54647,13 +54573,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "While a lead's work was being merged, git set aside your uncommitted changes and they couldn't be put back. Nothing was lost. Check with git stash list in a terminal, then run git stash apply {sha} to put them back."
+            "value" : "While a staff member's work was being merged, git set aside your uncommitted changes and they couldn't be put back. Nothing was lost. Check with git stash list in a terminal, then run git stash apply {sha} to put them back."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "팀장의 작업을 반영하는 동안 git 이 저장 안 된 변경을 치워 두었는데, 다시 넣지 못했습니다. 변경은 지워지지 않았습니다. 터미널에서 git stash list 로 확인하고 git stash apply {sha} 로 다시 넣습니다."
+            "value" : "팀장의 작업을 합치는 동안 git 이 저장 안 된 변경을 치워 두었는데, 다시 넣지 못했습니다. 변경은 지워지지 않았습니다. 터미널에서 git stash list 로 확인하고 git stash apply {sha} 로 다시 넣습니다."
           }
         }
       }
@@ -54664,13 +54590,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The main copy {path} was left mid-merge"
+            "value" : "The project folder {path} was left mid-merge"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "본판 {path} 이 합치는 중 상태로 남았습니다"
+            "value" : "프로젝트 폴더 {path} 가 합치는 중 상태로 남았습니다"
           }
         }
       }
@@ -55089,7 +55015,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "There is unsent text in the terminal's input box: \"{text}\"\n\nIf you clear it, the waiting instructions will go in. The cleared text is kept in the team lead's activity."
+            "value" : "There is unsent text in the terminal's input box: \"{text}\"\n\nIf you clear it, the waiting instructions will go in. The cleared text is kept in the staff member's activity."
           }
         },
         "ko" : {

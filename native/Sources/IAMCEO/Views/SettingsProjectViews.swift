@@ -318,7 +318,7 @@ struct NewProjectView: View {
                 // 새 팀장 시트와 같은 안내: 고른 CLI 가 깔려 있지 않으면 알리고, Gemini 면 첫 설정을 알린다.
                 if store.cliMissing(provider) {
                     InlineNotice(tone: .attention, icon: "exclamationmark.triangle", title: String(localized: "\(providerFullName(provider))가 설치돼 있지 않습니다"),
-                                 detail: String(localized: "서버 Mac에 설치한 뒤 다시 확인해 주세요. 이미 설치했다면 실행 환경에서 까닭을 볼 수 있습니다."),
+                                 detail: String(localized: "서버 Mac에 설치한 뒤 다시 확인해 주세요. 이미 설치했다면 실행 환경에서 이유를 볼 수 있습니다."),
                                  actionTitle: String(localized: "실행 환경 보기"), action: {
                         SettingsView.showRuntime(); dismiss(); router.showSettings = true
                     })

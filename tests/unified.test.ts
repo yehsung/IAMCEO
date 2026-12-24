@@ -87,7 +87,7 @@ describe("연결 상태", () => {
 
     const off = t.store.createProject({ name: "꺼짐", cwd: t.work, runnerEnabled: false });
     expect(off.connection).toMatchObject({ ok: false, reason: "runner_off" });
-    expect(off.connection.detail).toContain("총괄을 시작");
+    expect(off.connection.detail).toContain("팀 화면에서 시작");
     expect(summary(off.id).connection.reason).toBe("runner_off");
 
     const manual = t.store.createMember({ projectId: off.id, handle: "m1", name: "직접", kind: "worker", origin: "manual", status: "idle" });
@@ -131,7 +131,7 @@ describe("연결 상태", () => {
     const pid = t.project.id;
     const message = await t.api("POST", `/api/projects/${pid}/messages`, { text: "안녕" });
     expect(message.status).toBe(409);
-    expect(message.body.error).toContain("총괄을 시작");
+    expect(message.body.error).toContain("팀 화면에서 시작");
     expect(t.store.listMessages(pid)).toHaveLength(0);
 
     const decision = t.store.createDecision({ projectId: pid, who: "x", title: "고르세요", options: [{ k: "a", label: "에이" }] });
@@ -447,7 +447,7 @@ describe("설정 통일", () => {
     const waiting = await t.orch.assign(t.project.id, "old", { text: "못 나간 일" }, lead);
     const released = await t.api("POST", `/api/members/${old.id}/release`);
     expect(released.status).toBe(410);
-    expect(released.body.error).toMatch(/^편입 해제는 없어졌습니다\. 이전 실행기의 세션이 남은 팀장은 팀 화면의 '새 세션으로 이어가기'로 .*명부에서 빼려면 총괄에게 그 팀장을 닫으라고 하세요$/);
+    expect(released.body.error).toMatch(/^편입 해제는 없어졌습니다\. 이전 실행기의 세션이 남은 팀장은 팀 화면의 '새 세션으로 이어가기'로 .*팀원 목록에서 빼려면 대화에서 그 팀장을 닫아 달라고 하세요$/);
     expect(t.store.requireMember(old.id)).toMatchObject({ backend: "herdr", paneId: "old:p1" });
 
     const closed = await t.call(lead, "team_close", { member: "old" });

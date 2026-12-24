@@ -198,7 +198,7 @@ describe("반영", () => {
     await t.orch.recordPost(t.store.requireMember(pay.member.id), { kind: "완료", title: "만들었습니다", body: "확인했습니다" });
     if (t.runner.isBusy(pay.member.id)) await t.endTurn(pay.member);
     const answer = async (signal: SuggestionFacts["signal"], requestId = ids[0]!, text = YES) => {
-      offer(t.store, t.project.id, { question: "'메뉴' 일은 다 만들었는데 아직 반영은 안 했어요. 지금 반영할까요?", signal, requestId });
+      offer(t.store, t.project.id, { question: "'메뉴' 일은 다 만들었는데 아직 프로젝트에 합치지 않았어요. 지금 합칠까요?", signal, requestId });
       await Bun.sleep(3);
       return t.orch.sendUserMessage(t.project.id, { text });
     };
@@ -206,7 +206,7 @@ describe("반영", () => {
     return { ...t, pay, ids, book, add, answer, merge };
   }
 
-  test("'지금 반영할까요?'에 좋다고 했고 작업본에 그 요청 하나뿐이면 반영한다", async () => {
+  test("'지금 합칠까요?'에 좋다고 했고 작업본에 그 요청 하나뿐이면 반영한다", async () => {
     const t = await built(["메뉴"]);
     await t.answer("unmerged");
     expect(await t.merge()).toBeNull();

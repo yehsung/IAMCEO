@@ -430,7 +430,7 @@ describe("가져오기", () => {
     expect(r.stdout).toContain("가져왔습니다: '운영판'");
     expect(r.stdout).toContain("실행 꺼짐");
     // 끝 안내는 지금 되는 길만 적는다: 없어진 herdr·편입을 가리키지 않고, 가져온 자리는 총괄을 시작한 뒤 일을 맡기면 새 세션으로 열린다.
-    expect(r.stdout).toContain("총괄을 시작하기 전에는 어떤 세션도 움직이지 않습니다.");
+    expect(r.stdout).toContain("팀 화면에서 시작하기 전에는 어떤 세션도 움직이지 않습니다.");
     expect(r.stdout).toContain("가져온 팀원 자리는 세션이 없습니다. 총괄을 시작한 뒤 일을 맡기거나 깨우면 새 세션으로 열립니다.");
     expect(r.stdout).not.toMatch(/herdr|편입/);
     expect((await cli(home, ["import"])).code).toBe(1);

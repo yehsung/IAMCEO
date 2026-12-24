@@ -320,7 +320,7 @@ export class SecretaryFlows {
         pm = spawn.member;
         booting = spawn.ready;
       }
-      if (!pm) throw new ApiError(409, "요청을 받을 PM(총괄)이 없습니다. 실행이 꺼진 프로젝트입니다", "request_no_pm");
+      if (!pm) throw new ApiError(409, "요청을 받을 PM이 없습니다. 실행이 꺼진 프로젝트입니다", "request_no_pm");
       const id = newId("rq_");
       schedules(this.store).finishAsked(worded);
       // 0.3.1(C5): 문장에는 요청 번호가 없다. 값 id 는 앱이 이 글을 요청판의 줄과 잇는 데 쓴다.
@@ -547,7 +547,7 @@ export class SecretaryFlows {
         pm = spawn.member;
         booting = spawn.ready;
       }
-      if (!pm) throw new ApiError(409, "요청을 받을 PM(총괄)이 없습니다. 실행이 꺼진 프로젝트입니다", "request_no_pm");
+      if (!pm) throw new ApiError(409, "요청을 받을 PM이 없습니다. 실행이 꺼진 프로젝트입니다", "request_no_pm");
       // 0.3.1(재실측 문제 5): 끝난 요청을 다시 연다('PM 접수', 끝난 때·결과 글을 비운다). 끝날 때 내려간 이 요청의 한 번짜리 결정도 되살린다.
       if (reopen) {
         if (!book.reopen(request.id)) throw new ApiError(409, "이미 끝난 요청이라 덧붙일 수 없습니다. 이어지는 일이면 새 요청(create)으로 넘기세요", "request_closed");

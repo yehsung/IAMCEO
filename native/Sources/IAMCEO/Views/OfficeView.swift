@@ -15,7 +15,7 @@ import SwiftUI
 @MainActor func teamAddMemberHelp(_ store: AppStore, _ project: Project) -> String {
     if store.isDemo { return String(localized: "샘플에서는 팀장을 추가할 수 없습니다") }
     if !store.canWrite { return String(localized: "서버에 연결되면 추가할 수 있습니다") }
-    if !project.runnerEnabled { return String(localized: "총괄을 시작한 뒤 추가할 수 있습니다") }
+    if !project.runnerEnabled { return String(localized: "팀 화면에서 시작한 뒤 추가할 수 있습니다") }
     return String(localized: "새 CLI 세션을 띄워 팀장으로 등록합니다")
 }
 
@@ -644,9 +644,9 @@ struct OfficeView: View {
         } else {
             Color.clear
                 .contentShape(Rectangle())
-                .help("아직 팀장이 없습니다. 총괄이 일을 나누면 생깁니다.")
+                .help("아직 팀장이 없습니다. 일을 맡기면 생깁니다.")
                 .accessibilityElement()
-                .accessibilityLabel("빈 자리, 아직 팀장이 없습니다. 총괄이 일을 나누면 생깁니다.")
+                .accessibilityLabel("빈자리, 아직 팀장이 없습니다. 일을 맡기면 생깁니다.")
         }
     }
 

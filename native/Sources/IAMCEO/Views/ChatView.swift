@@ -70,7 +70,7 @@ struct ChatView: View {
                 // 0.3.4: 비서 칸(bare)의 머리(메뉴·아잉이·결재)는 AppShell.secretaryHeader 가 그린다.
                 if !bare, !store.isArchive, let member = scope.currentMember {
                     ToolbarItem(placement: .topBarTrailing) {
-                        let title = member.kind == "worker" ? String(localized: "\(member.name) 팀원 보기") : String(localized: "\(chatLeadLabel(member)) 보기")
+                        let title = member.kind == "worker" ? String(localized: "\(member.name) 팀원 보기") : String(localized: "\(store.replyName(member)) 보기")
                         Button { router.openMember(member.id) } label: { Image(systemName: "person.crop.circle") }
                             .help(title)
                             .accessibilityLabel(title)

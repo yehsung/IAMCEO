@@ -139,7 +139,7 @@ struct NewMemberView: View {
         if !store.canWrite { return String(localized: "서버에 연결되지 않아 추가할 수 없습니다.") }
         guard let project = store.stateProject else { return String(localized: "프로젝트를 불러온 뒤 추가할 수 있습니다.") }
         if project.isHq { return String(localized: "본사에는 팀장을 추가하지 않습니다.") }
-        if !project.runnerEnabled { return String(localized: "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 총괄을 먼저 시작하세요.") }
+        if !project.runnerEnabled { return String(localized: "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 먼저 시작하세요.") }
         return nil
     }
 

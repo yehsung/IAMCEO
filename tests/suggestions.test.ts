@@ -95,7 +95,7 @@ describe("신호", () => {
       }
       return t.asked()[0]?.facts.question ?? null;
     };
-    expect(await run("none")).toBe("'메뉴 만들기' 일은 다 만들었는데 아직 반영은 안 했어요. 지금 반영할까요?");
+    expect(await run("none")).toBe("'메뉴 만들기' 일은 다 만들었는데 아직 프로젝트에 합치지 않았어요. 지금 합칠까요?");
     for (const more of ["two", "card", "early"] as const) expect(await run(more)).toBeNull();
   });
 });

@@ -76,7 +76,7 @@ struct MemberRecordPlates: View {
                     if isPM {
                         Button(everyone ? String(localized: "PM 보고만 보기") : String(localized: "팀 전체 기록 보기")) { everyone.toggle(); shownReports = everyone ? 15 : 5 }
                             .ceGhostButton().controlSize(.small)
-                            .help(String(localized: "명부에서 빠진 팀장의 보고와 팀 운영 기록까지 봅니다"))
+                            .help(String(localized: "팀원 목록에서 제외된 팀장의 보고와 팀 운영 기록까지 봅니다"))
                     }
                 }
                 if rows.isEmpty {

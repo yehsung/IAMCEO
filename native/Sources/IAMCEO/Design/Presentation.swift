@@ -941,8 +941,8 @@ func waitReasonLabel(_ reason: String?, since: String? = nil, used: Int? = nil, 
     let base: String
     switch reason {
     case "run_limit" where scope == "worktree":
-        if let used, let limit, limit > 0 { base = String(localized: "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(\(used)/\(limit))") }
-        else { base = String(localized: "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중") }
+        if let used, let limit, limit > 0 { base = String(localized: "작업 폴더를 따로 쓰는 팀장의 동시 실행 한도가 다 차서 차례를 기다리는 중(\(used)/\(limit))") }
+        else { base = String(localized: "작업 폴더를 따로 쓰는 팀장의 동시 실행 한도가 다 차서 차례를 기다리는 중") }
     case "run_limit":
         if let used, let limit, limit > 0 { base = String(localized: "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(\(used)/\(limit))") }
         else { base = String(localized: "동시에 일하는 팀원이 다 차서 차례를 기다리는 중") }

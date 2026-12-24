@@ -18,7 +18,7 @@ private struct AppLanguageGroup: View {
 
     var body: some View {
         SettingsGroup(String(localized: "이 기기"),
-                      footnote: String(localized: "앱의 메뉴와 안내 글에 쓰는 언어로, 이 기기에만 저장됩니다. 총괄·팀장이 쓰는 보고의 언어는 '보고 언어'에서 따로 정합니다.")) {
+                      footnote: String(localized: "앱의 메뉴와 안내 문구에 쓰는 언어로, 이 기기에만 저장됩니다. AI가 답하고 보고할 때 쓰는 언어는 '보고 언어'에서 따로 정합니다.")) {
             SettingsRow(String(localized: "언어"), hint: hint, hintBelowOnPhone: true) { menu }
             if settings.needsRelaunch {
                 RowDivider(inset: 0)

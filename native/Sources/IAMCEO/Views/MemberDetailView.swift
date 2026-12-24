@@ -826,7 +826,7 @@ struct MemberDetailView: View {
             } else if legacy {
                 teamNote(teamLegacyNote)
             } else if wakeable && !runnerOn {
-                teamNote(String(localized: "실행이 꺼져 있어 깨울 수 없습니다. 팀 화면에서 총괄을 시작하세요."))
+                teamNote(String(localized: "실행 중이 아니어서 깨울 수 없습니다. 팀 화면에서 시작하세요."))
             }
             if let note {
                 teamStatus(note, icon: "paperplane")

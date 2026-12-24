@@ -30,7 +30,7 @@ import XCTest
         XCTAssertEqual(ProjectRulesText.quoteLine(decoded.rules[0]), "대표 원문 “앞으로 브라우저는 헤드리스로만 써”")
         XCTAssertEqual(ProjectRulesText.count(0), "없음")
         XCTAssertEqual(ProjectRulesText.count(2), "규칙 2개")
-        XCTAssertEqual(ProjectRulesText.emptyDetail(isHq: false), "대화에서 \"앞으로는 늘 ~해\"라고 하면 총괄이 여기에 남깁니다.")
+        XCTAssertEqual(ProjectRulesText.emptyDetail(isHq: false), "대화에서 \"앞으로는 늘 ~해\"라고 하면 여기에 남습니다.")
         XCTAssertEqual(ProjectRulesText.emptyDetail(isHq: true), "대화에서 \"앞으로는 늘 ~해\"라고 하면 본사 AI가 여기에 남깁니다.")
         XCTAssertTrue(ProjectRulesText.confirmMessage(decoded.rules[1]).hasPrefix("“소리를 내지 않는다”\n총괄과 팀장은 다음 일부터"))
 

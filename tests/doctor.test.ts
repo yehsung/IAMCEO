@@ -266,7 +266,7 @@ describe("점검 판정: Gemini(Antigravity CLI)", () => {
 
   test("쓰는 팀장이 있으면: 없을 때는 문제, 있을 때는 첫 설정 안내, 최근에 대화가 돌았으면 정상", () => {
     const missing = byId(healthy({ geminiInUse: true })).gemini!;
-    expect(missing).toMatchObject({ state: "fail", title: "Gemini", detail: "Gemini를 쓰는 총괄·팀장이 있는데 Antigravity CLI(agy)를 찾지 못했습니다" });
+    expect(missing).toMatchObject({ state: "fail", title: "Gemini", detail: "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다" });
     expect(missing.fix).toBe("Antigravity CLI를 설치한 뒤(curl -fsSL https://antigravity.google/cli/install.sh | bash) 이 Mac의 터미널에서 agy를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝내세요.");
     expect(ids(healthy({ geminiInUse: true }))).toEqual(WITH_GEMINI);
     const en = byId(healthy({ geminiInUse: true }), "en").gemini!;
@@ -313,7 +313,7 @@ describe("점검 판정: Gemini(Antigravity CLI)", () => {
       for (const key of Object.keys(check)) expect(["id", "state", "title", "detail", "fix"]).toContain(key);
     }
     const text = formatDoctorReport(doctorReport(healthy({ geminiInUse: true }), "ko", "0.2.10"), "ko");
-    expect(text).toContain("✗ Gemini — Gemini를 쓰는 총괄·팀장이 있는데 Antigravity CLI(agy)를 찾지 못했습니다");
+    expect(text).toContain("✗ Gemini — Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다");
     expect(text.trim().split("\n").at(-1)).toBe("문제 1 · 확인 필요 0");
   });
 });
@@ -600,7 +600,7 @@ describe("GET /api/doctor", () => {
     const project = t.store.createProject({ name: "제미나이", cwd: t.config.home });
     t.store.createMember({ projectId: project.id, handle: "gm", name: "자료 조사", kind: "worker", cli: "gemini" });
     const report = await (await t.request("/api/doctor")).json() as DoctorReport;
-    expect(report.checks.find(check => check.id === "gemini")).toMatchObject({ state: "fail", detail: "Gemini를 쓰는 총괄·팀장이 있는데 Antigravity CLI(agy)를 찾지 못했습니다" });
+    expect(report.checks.find(check => check.id === "gemini")).toMatchObject({ state: "fail", detail: "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다" });
     // Codex 줄은 Gemini 팀장 때문에 문제가 되지 않는다.
     expect(report.checks.find(check => check.id === "codex")).toMatchObject({ state: "unknown" });
   });

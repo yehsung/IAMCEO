@@ -281,7 +281,7 @@ final class PresentationTests: XCTestCase {
         project.workingCount = 0
         XCTAssertEqual(projectUrgentLine(project), "쉬는 중")
         project.runnerEnabled = false
-        XCTAssertEqual(projectUrgentLine(project), "총괄 시작 전")
+        XCTAssertEqual(projectUrgentLine(project), "시작 전")
         XCTAssertEqual(projectUrgentLine(ProjectSummary(id: "n", runnerEnabled: true)), "아직 팀원 없음")
     }
 

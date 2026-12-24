@@ -18,8 +18,8 @@ enum ChangeText {
         case .open: String(localized: "진행 중인 변경")
         case .unpushed: String(localized: "아직 올리지 않은 변경")
         case .all: String(localized: "작업 전체")
-        case .lastMerge: String(localized: "지난번에 반영한 변경")
-        default: scope.isTurn ? String(localized: "이 지시가 바꾼 것") : scope.isMerge ? String(localized: "반영할 변경") : String(localized: "바뀐 파일")
+        case .lastMerge: String(localized: "지난번에 합친 변경")
+        default: scope.isTurn ? String(localized: "이 지시가 바꾼 것") : scope.isMerge ? String(localized: "합칠 변경") : String(localized: "바뀐 파일")
         }
     }
     static func risk(_ risk: ChangeRisk) -> String? {
@@ -91,9 +91,9 @@ enum ChangeText {
     /// 서버가 실행하는 카드의 결과. 아직 답하지 않은 카드는 nil.
     static func card(_ change: DecisionChange) -> String? {
         switch (change.kind, change.state) {
-        case (.merge, .running): String(localized: "반영하는 중이에요")
-        case (.merge, .done): String(localized: "반영했어요")
-        case (.merge, .failed): String(localized: "반영하지 못했어요")
+        case (.merge, .running): String(localized: "합치는 중이에요")
+        case (.merge, .done): String(localized: "합쳤어요")
+        case (.merge, .failed): String(localized: "합치지 못했어요")
         case (.push, .running), (.pr, .running): String(localized: "GitHub에 올리는 중이에요")
         case (.push, .done), (.pr, .done): String(localized: "GitHub에 올렸어요")
         case (.push, .failed), (.pr, .failed): String(localized: "GitHub에 올리지 못했어요")

@@ -102,7 +102,7 @@ enum ChatReplyBoard {
         for memberID in order {
             // 같은 순위면 나중 글.
             guard let pick = pending[memberID]?.max(by: { rank($0.reply.state) == rank($1.reply.state) ? $0.index < $1.index : rank($0.reply.state) < rank($1.reply.state) }) else { continue }
-            let who = names[memberID] ?? pick.message.targetName ?? String(localized: "총괄")
+            let who = names[memberID] ?? pick.message.targetName ?? (secretary ? rankName("secretary") : String(localized: "총괄"))
             let interject = pick.reply.state == "behind" && InterjectWait.applies(pick.message, memberID: memberID)
             var line = status(pick.message.id, reply: pick.reply, name: who, now: now, secretary: secretary, recall: recall, interject: interject)
             if interject {

@@ -112,7 +112,7 @@ export class BoardHygiene {
   async tidyBoard(projectId: string): Promise<TidyResult> {
     const project = this.store.requireProject(projectId);
     this.port.requireActive(project);
-    if (!project.runnerEnabled) throw new ApiError(409, "이 프로젝트는 실행이 꺼져 있습니다. 총괄을 먼저 시작하세요", "runner_disabled");
+    if (!project.runnerEnabled) throw new ApiError(409, "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 먼저 시작하세요", "runner_disabled");
     const lead = this.store.getConductor(projectId) ?? (await this.port.ensureConductor(projectId));
     if (lead.origin === "adopted") throw new ApiError(409, `${josa(lead.name, "은")} 이전 실행기에서 넘겨받은 세션이라 도구가 없어 판을 정리할 수 없습니다`, "board_tidy_legacy_lead");
     if (this.tidyPending(lead.id)) return { already: true };

@@ -36,12 +36,12 @@ struct UsageLine: Identifiable, Sendable, Equatable {
 }
 
 extension UsageText {
-    /// 고른 기준의 줄들. 팀원·프로젝트는 서버 순서(큰 것부터), 날짜는 새 날부터.
-    static func lines(_ report: UsageReport, by breakdown: UsageBreakdown, now: Date = Date()) -> [UsageLine] {
+    /// 고른 기준의 줄들. 팀원·프로젝트는 서버 순서(큰 것부터), 날짜는 새 날부터. `pmProjects`: 비서가 있어 총괄이 PM 인 프로젝트.
+    static func lines(_ report: UsageReport, by breakdown: UsageBreakdown, pmProjects: Set<String> = [], now: Date = Date()) -> [UsageLine] {
         switch breakdown {
         case .members:
             let names = Dictionary(report.projects.map { ($0.projectId, $0.name) }, uniquingKeysWith: { first, _ in first })
-            return report.members.map { UsageLine(id: $0.memberId, title: $0.name, hint: memberHint($0, projectName: names[$0.projectId]), amounts: $0.amounts) }
+            return report.members.map { UsageLine(id: $0.memberId, title: $0.name, hint: memberHint($0, projectName: names[$0.projectId], pm: pmProjects.contains($0.projectId)), amounts: $0.amounts) }
         case .projects:
             return report.projects.map { UsageLine(id: $0.projectId, title: $0.name, hint: projectHint($0), amounts: $0.amounts) }
         case .days:
@@ -170,7 +170,7 @@ struct UsageGroup: View {
                 CESegmentPill(selection: $breakdown, items: UsageBreakdown.items, stretch: !isMac)
                     .accessibilityLabel(String(localized: "나눠 보기"))
             }
-            let lines = UsageText.lines(report, by: breakdown)
+            let lines = UsageText.lines(report, by: breakdown, pmProjects: Set(store.projects.filter { $0.secretaryMode == true }.map(\.id)))
             ForEach(Array(lines.prefix(expanded ? lines.count : Self.collapsedRows))) { line in
                 RowDivider(inset: 0)
                 SettingsRow(line.title, hint: line.hint) { UsageValue(amounts: line.amounts) }

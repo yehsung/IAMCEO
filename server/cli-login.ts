@@ -23,7 +23,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { LEGACY_CLI_ACCOUNT_CLIS, type CliAccount, type CliAccountCli, type CliLogin, type CliLoginApplied, type CliLoginPhase } from "../shared/types.ts";
+import { LEGACY_CLI_ACCOUNT_CLIS, type CliAccount, type CliAccountCli, type CliLogin, type CliLoginApplied, type CliLoginPhase, type SecretaryAiState } from "../shared/types.ts";
 import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 import { AGY_FILE_TOKEN_ENV, parseAgyModels } from "./models.ts";
 import { childEnv } from "./runner/env.ts";
@@ -57,6 +57,8 @@ const CODEX_LOGIN_MS = 16 * 60_000;
 const GEMINI_LOGIN_MS = 15 * 60_000;
 const KEEP_FINISHED_MS = 10 * 60_000;
 const ACCOUNT_CACHE_MS = 60_000;
+/** readiness 의 fresh 도 이보다 갓 시작한 읽기는 그대로 쓴다(비서를 켜는 한 요청이 같은 확인 명령을 잇달아 두 번 띄우지 않는다). */
+const READINESS_FRESH_MS = 3_000;
 const STATUS_TIMEOUT_MS = 15_000;
 const KILL_GRACE_MS = 2_000;
 /**
@@ -660,6 +662,22 @@ export class CliLogins {
         plan: () => this.deps.geminiPlan?.(this.savedAt.get("gemini") ?? 0) ?? null });
       default: return unknownCli(cli);
     }
+  }
+
+  /**
+   * 0.4.0: 이 CLI 를 지금 비서로 쓸 수 있는가. 깔려 있지 않으면 바로 답하고, 로그인은 계정 읽기(1분 캐시)를 waitMs 까지만 기다린다.
+   * 늦으면 마지막으로 읽은 값, 그것도 없으면 unknown 이다. Gemini 는 로그인했어도 agy 첫 설정이 남았으면 세션이 그 화면에서 멈추므로 login_needed 다.
+   * fresh 면 1분 캐시를 쓰지 않고 새로 읽는다. 아직 도는 읽기와 방금 시작한 읽기(READINESS_FRESH_MS)는 그대로 쓴다(겹쳐 띄우지 않는다).
+   */
+  async readiness(cli: CliAccountCli, waitMs: number, fresh = false): Promise<SecretaryAiState> {
+    if (!binInstalled(this.binOf(cli))) return "not_installed";
+    const cached = this.accountCache.get(cli);
+    const again = fresh && !!cached?.done && this.now() - cached.at >= READINESS_FRESH_MS;
+    const account = (await within(this.account(cli, again), waitMs) ?? this.lastRead.get(cli)?.read)?.account;
+    if (!account) return "unknown";
+    if (!account.installed) return "not_installed";
+    if (account.loggedIn === false || account.setupPending) return "login_needed";
+    return account.loggedIn ? "ready" : "unknown";
   }
 
   /** 지금 진행 중이거나 10분 안에 끝난 로그인. */

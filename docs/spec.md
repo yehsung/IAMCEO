@@ -657,6 +657,17 @@ core 업무 턴의 최종 결과가 없으면 기존 업무를 다시 실행하�
 - 0.3.4 푸시의 때(`server/push/glance.ts`): 등록이 없으면 타이머도 재기도 없다. 일 상태는 10초로 묶고, 숫자만 바뀌면 60초에 한 번, 그대로여도 5분마다 한 번(stale-date 10분). 일 상태를 먼저 견주고, 보낼 까닭이 있거나 60초 차례가 됐을 때만 잰다. 우선순위 10 은 새 결재와 시작뿐이고, 같은 것(승인은 직원마다 하나: 승인 창이 카드로 바뀌어도 같다)에는 5분 안에 한 번만 쓴다. 끝내기는 닿았는지 모르면 1분부터 간격을 두 배씩(1시간까지) 벌려 활동의 수명(8시간)이 다할 때까지 다시 보낸다(서버를 다시 띄우면 잊는다). 60분 조용하면 끝내고, 일이 1분 넘게 이어지면 push 로 다시 연다(앞 시작과 1시간 이상, 하루 6번까지). 위젯 푸시는 답할 것이 새로 생기면 2분, 그 밖은 10분 간격이다.
 - 앱: 설정 → AI 모델 끝의 '사용량' 묶음(`Views/UsageView.swift`, 모델·상태 `Models/UsageModels.swift`). 기간(오늘·7일·30일), 합계, CLI 별 한도 한 줄(5시간·주간, 모델 이름이 붙은 Claude 창은 그 이름), 나눠 보기(팀원별·프로젝트별·날짜별, 8줄 넘으면 '모두 보기'). 비용이 있으면 비용(`$12.34`)과 아래 토큰, 없으면(Codex) 토큰과 아래 입력·출력. 404·405·501 이면 묶음을 그리지 않는다(옛 서버에서 AI 모델 화면은 예전 그대로).
 
+### 추가 계약 (0.4.0: 비서가 쓰는 AI)
+
+비서는 Gemini·Claude·Codex 어느 것으로도 같은 일을 한다(시험 `tests/secretary-three-ai.test.ts` 가 주요 흐름을 셋 다로 돈다). 기본은 Gemini 다. 판정은 `server/secretary-ai.ts`.
+
+- **저절로 고르기**: 저장된 비서 모드 설정이 없는 프로젝트에서만. Gemini 가 `not_installed`·`login_needed`(로그인이나 agy 첫 설정이 남음)면 Claude, Codex 차례로 `ready` 인 것, 없으면 `unknown` 인 것을 고른다. Gemini 가 `unknown` 이면 Gemini 다. 상태는 `CliLogins.readiness`(계정 읽기 1분 캐시, 하나에 3초까지)이고, Gemini 를 쓸 수 있으면 다른 CLI 는 묻지 않는다. 켤 때(PUT)는 못 쓴다고 나온 AI 만 캐시를 건너뛰고 한 번 더 읽는다(방금 터미널에서 로그인한 것을 놓치지 않게). 저장된 AI 는 나중에 로그인이 풀려도 바꾸지 않는다. 팀원 화면(`PATCH /api/members/:id`)에서 비서의 AI 를 바꾸면 이 설정의 `cli` 도 그 값이 된다.
+- `GET /api/projects/:id/secretary`: 고른 적이 없으면 `mode.cli` 가 고른 AI 이고 `ai {cli|null, states}` 를 싣는다(저장하지 않는다. 옛 앱은 `mode.cli` 를 보이고 켤 때 그대로 보낸다). 고른 뒤에는 `ai` 가 없다.
+- `PUT …/secretary`: `cli` 를 적으면 그대로다. 빼면 고른 적이 없는 프로젝트에서는 서버가 고르고 응답에 `ai` 를 싣는다. 셋 다 쓸 수 없다고 알면 409 `secretary_no_ai` 이고 아무것도 저장하지 않는다. 처음 켜기가 실패하면 고른 적이 없던 때로 되돌린다. 앱은 서버가 상태를 모른 채(`unknown`) 골랐거나 쓸 수 있는 AI 가 없던(`ai.cli` 가 null) 때의 칸을 대표가 건드리지 않고 켜면 `cli` 를 빼고 보낸다(그때의 상태로 다시 고른다). 409 `secretary_no_ai` 를 받으면 설정을 다시 읽는다.
+- **기본 모델**: 설정에 모델이 없거나 다른 AI 의 모델이면 `secretaryDefaultModel` 이 지금 목록에서 고른다. Gemini 는 `gemini-4-neon`·low(실측), Claude 는 별칭 `sonnet`·low, Codex 는 받은 목록에서 설명이 균형형 → 빠른 것 → 첫째(Legacy 제외)·low, 목록을 받지 못했으면 모델은 CLI 기본·low. Claude·Codex 의 값은 실제 CLI 로 재지 않았다. 떠 있는 비서의 모델은 AI 를 바꾸거나 모델을 기본으로 되돌릴 때만 바뀐다.
+- **첫 답 준비**: 켤 때와 서버를 다시 띄울 때 세션을 미리 여는 것은 셋이 같다. 준비 턴은 agy 의 첫 입력 비용(약 6초) 때문이라 Gemini 에만 넣는다.
+- **턴 끝 글**: Codex 비서의 답도 자기 기록(`task_complete` 의 `last_agent_message`)에서 읽는다(`server/runner/codex-turn.ts` `readCodexTurnFinal`). 멈춘 턴은 빈 글이다. 총괄·팀장의 끝 글은 지금처럼 싣지 않는다.
+
 ### 추가 계약 (0.4.0: 아침 브리핑·먼저 제안하기·대표에 대한 기억)
 
 비서 모드 프로젝트에서만 돈다(본사 제외, 기억만 본사 AI 도 읽는다). 능력 값은 `recall`·`projectMemory` 를 빼고 모두 켜져 있다. 여기 것은 `capabilities.briefing`·`suggestions`·`ownerMemory`·`recall`·`projectMemory`(`V040_READY`). 꺼진 서버는 앞 판과 글자까지 같다. 표는 v34 의 `secretary_openers`, `owner_memories`, `project_notes`, `recall_hits`.

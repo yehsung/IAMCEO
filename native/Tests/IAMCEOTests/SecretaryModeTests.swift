@@ -239,6 +239,50 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertEqual(body?["cli"] as? String, "gemini")
     }
 
+    /// 0.4.0: 고르지 않은 프로젝트에 서버가 고른 AI. 옛 서버의 응답에는 칸이 없다.
+    func testPickedAssistantAIExplainsItself() throws {
+        func result(_ ai: String) throws -> SecretaryModeResult {
+            try JSONDecoder().decode(SecretaryModeResult.self, from: Data(#"{"mode":{"enabled":false,"cli":"claude"},"project":{"id":"p"}\#(ai)}"#.utf8))
+        }
+        XCTAssertNil(try result("").ai)
+        let missing = try XCTUnwrap(try result(#","ai":{"cli":"claude","states":{"gemini":"not_installed","claude":"ready","codex":"login_needed"}}"#).ai)
+        XCTAssertNotNil(missing.note(selected: "claude"))
+        XCTAssertNotNil(missing.note(selected: "codex"), "로그인이 필요한 AI 를 고르면 알린다")
+        let signedOut = SecretaryAIPick(cli: "claude", states: ["gemini": "login_needed", "claude": "ready"])
+        XCTAssertNotEqual(signedOut.note(selected: "claude"), missing.note(selected: "claude"), "설치와 로그인을 가른다")
+        XCTAssertNil(SecretaryAIPick(cli: "gemini", states: ["gemini": "ready"]).note(selected: "gemini"))
+        XCTAssertNil(SecretaryAIPick(cli: "gemini", states: ["gemini": "ready"]).note(selected: "claude"))
+        let none = try XCTUnwrap(try result(#","ai":{"cli":null,"states":{"gemini":"not_installed","claude":"not_installed","codex":"login_needed"}}"#).ai)
+        XCTAssertNotNil(none.note(selected: "gemini"))
+    }
+
+    /// 0.4.0: 자리만 채운 값(상태를 모른 채 고른 것, 쓸 수 있는 AI 가 없던 때의 것)은 비워 보내 서버가 다시 고르게 하고, 대표가 고른 값과 아는 상태의 값은 그대로 보낸다.
+    func testGuessedAssistantAIIsLeftToTheServer() {
+        func sent(_ cli: String, _ pick: SecretaryAIPick?, enabled: Bool = true, chosen: Bool = false) -> String? {
+            SecretaryAIPick.requested(cli, enabled: enabled, pick: pick, chosen: chosen)
+        }
+        let guessed = SecretaryAIPick(cli: "gemini", states: ["gemini": "unknown"])
+        XCTAssertNil(sent("gemini", guessed))
+        XCTAssertEqual(sent("gemini", guessed, chosen: true), "gemini", "직접 고른 값은 모르는 상태여도 그대로다")
+        XCTAssertEqual(sent("codex", guessed, chosen: true), "codex")
+        XCTAssertEqual(sent("gemini", guessed, enabled: false), "gemini")
+        XCTAssertEqual(sent("claude", SecretaryAIPick(cli: "claude", states: ["gemini": "login_needed", "claude": "ready"])), "claude")
+        XCTAssertEqual(sent("gemini", nil), "gemini")
+        // 셋 다 못 쓰던 화면에서 Claude 에 로그인한 뒤 그대로 켜기: 자리만 채운 gemini 를 고른 값으로 보내지 않는다.
+        let none = SecretaryAIPick(cli: nil, states: ["gemini": "not_installed", "claude": "login_needed", "codex": "not_installed"])
+        XCTAssertNil(sent("gemini", none))
+        XCTAssertEqual(sent("claude", none, chosen: true), "claude")
+    }
+
+    /// 0.4.0: 거절된 뒤 다시 읽은 설정. 켜려던 것은 남고, 고르지 않은 AI 만 서버가 지금 고른 것으로 바뀐다.
+    func testRefusedTurnOnRefreshesTheAssistantAI() {
+        let edited = SecretaryModeSetting(enabled: true, cli: "gemini"), loaded = SecretaryModeSetting(enabled: false, cli: "claude")
+        let untouched = SecretaryAIPick.refreshed(edited, with: loaded, chosen: false)
+        XCTAssertTrue(untouched.enabled)
+        XCTAssertEqual(untouched.cli, "claude")
+        XCTAssertEqual(SecretaryAIPick.refreshed(edited, with: loaded, chosen: true).cli, "gemini")
+    }
+
     // MARK: AppStore
 
     @MainActor func testStoreFollowsTheProjectModeAndKeepsOldBehaviourWithoutIt() throws {

@@ -55,7 +55,7 @@ Mac 없이 둘러보기
 
 필요한 것
 • Apple Silicon Mac(macOS 14 이상)에서 실행되는 IAMCEO 서버(github.com/yehsung/IAMCEO에서 받습니다)
-• 그 Mac에 설치하고 내 계정으로 로그인한 Claude Code. Codex CLI, 그리고 Gemini를 쓰는 Antigravity CLI는 선택 사항입니다. 비서는 기본으로 Gemini를 쓰며, 프로젝트 설정에서 Claude나 Codex로 바꿀 수 있습니다. 각 AI 도구는 내 계정과 해당 계정의 사용 한도로 작동합니다.
+• 그 Mac에 설치하고 내 계정으로 로그인한 Claude Code. Codex CLI, 그리고 Gemini를 쓰는 Antigravity CLI는 선택 사항입니다. 비서는 기본으로 Gemini를 쓰고, 처음 켤 때 Gemini를 쓸 수 없으면 Claude나 Codex를 씁니다. 프로젝트 설정에서 바꿀 수 있습니다. 각 AI 도구는 내 계정과 해당 계정의 사용 한도로 작동합니다.
 • Mac과 iPhone을 안전하게 잇는 Tailscale
 그다음 Mac 앱에 표시되는 연결 QR 코드를 스캔하면 됩니다.
 
@@ -64,7 +64,7 @@ Mac 없이 둘러보기
 
 개인정보
 IAMCEO는 어떤 데이터도 수집하지 않습니다. 광고, 분석, 추적 도구가 없습니다. 알림은 Mac에서 Apple로 바로 전송되거나, Mac에 푸시 알림 키가 없으면 개발자가 운영하는 소규모 중계 서버를 거칩니다. 중계 서버에는 대화 내용이 전달되지 않으며, 전달받은 데이터도 저장하지 않습니다.
-입력한 내용과 작업에 필요한 파일 내용은 Mac에서 실행되는 AI 도구를 거쳐 선택한 AI 회사로 전송됩니다. 비서와의 대화는 기본으로 Google(Antigravity CLI)로 전송되며, 프로젝트 설정에서 바꿀 수 있습니다.
+입력한 내용과 작업에 필요한 파일 내용은 Mac에서 실행되는 AI 도구를 거쳐 선택한 AI 회사로 전송됩니다. 비서와의 대화는 비서가 쓰는 AI의 회사로 전송됩니다. 기본은 Google(Antigravity CLI)이고, 처음 켤 때 쓸 수 없으면 Claude(Anthropic)나 Codex(OpenAI)이며, 프로젝트 설정에서 바꿀 수 있습니다.
 
 Claude Code는 Anthropic의, Codex는 OpenAI의, Gemini와 Antigravity는 Google의 제품입니다. IAMCEO는 독립 프로젝트이며 이 회사들과 관계가 없습니다.
 ```

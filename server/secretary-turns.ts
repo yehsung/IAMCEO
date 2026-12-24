@@ -697,7 +697,11 @@ export class SecretaryTurns {
     return true;
   }
 
-  /** 재실측 문제 14: 준비 턴을 쓰는 비서인가(설정 상수 prepTurn, Gemini, 모드 켜짐). */
+  /**
+   * 재실측 문제 14: 준비 턴을 쓰는 비서인가(설정 상수 prepTurn, Gemini, 모드 켜짐).
+   * 0.4.0: Claude·Codex 에는 일부러 넣지 않는다. 준비 턴은 agy 가 새 프로세스의 첫 입력을 받는 데 쓰는 약 6초를 미리 치르는 것인데, 그 둘에서 그런 시간은
+   * 잰 적이 없고(12-21 Claude 비서의 첫 답은 준비 턴 없이 평균 8.6초) 띄울 때마다 입력 약 15k 토큰만 쓴다. 비서를 켤 때·서버를 다시 띄울 때 세션을 미리 여는 것은 세 AI 가 같다.
+   */
   private secretaryPrepWanted(member: Pick<Member, "kind" | "cli" | "projectId">): boolean {
     return this.chat.prepTurn && member.kind === "secretary" && member.cli === "gemini" && this.secretaryChatOn(member);
   }

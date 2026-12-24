@@ -2,7 +2,7 @@ import { classifyTurnError, usageLimitMenu, networkRetryScreen } from "../api-ou
 import { AsyncLocalStorage } from "node:async_hooks";
 import { capturedContext } from "./statusline.ts";
 import { readCodexContextFile } from "./codex-context.ts";
-import { readCodexTurnEnd, type CodexTurnCursor } from "./codex-turn.ts";
+import { readCodexTurnEnd, readCodexTurnFinal, type CodexTurnCursor } from "./codex-turn.ts";
 import { textRef } from "../../shared/server-text.ts";
 import { createHash } from "node:crypto";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
@@ -1040,26 +1040,28 @@ export class CoreRunner implements FullRunner {
    * 0.3.1(C3, 재실측 문제 1): 비서의 이 턴 끝 글(대표에게 하는 답). 턴 끝 사건(finalText)에 실어야 서버가 '턴 끝 글 = 답'으로 남기고 보고 보완 턴을 넣지 않는다
    * (예전에는 늘 빈 글이라 글로 답한 턴마다 '보고 보완' 둘째 턴이 5~8초 붙었다). 비서가 아니면 늘 빈 글이다: 0.3.0 처럼 총괄·팀장의 턴 끝 글은 싣지 않는다
    * (서버의 fallbackReport 가 그 글을 대표·총괄에게 옮기는 길은 이 실행기에서 닿은 적이 없다).
-   * Gemini 는 agy 대화 기록(geminiTurnFinalText), Claude 는 자기 세션 기록(readClaudeTurnFinal)에서 이 턴 봉투의 표지가 든 입력 뒤 마지막 모델 글을 읽는다.
+   * Gemini 는 agy 대화 기록(geminiTurnFinalText), Claude 는 자기 세션 기록(readClaudeTurnFinal), Codex 는 자기 기록(readCodexTurnFinal, task_complete 의
+   * last_agent_message)에서 이 턴 봉투의 표지가 든 입력 뒤 마지막 모델 글을 읽는다. 0.4.0 전에는 Codex 를 읽지 않아, 지침대로 글로만 답한 Codex 비서의 답이
+   * 대표에게 닿지 않고 '보고 보완' 둘째 턴이 턴마다 붙었다.
    * 턴 끝 보고가 기록보다 먼저 올 수 있어 덜 쓰였으면 wait 동안 다시 읽는다(Gemini 는 Stop NO_TOOL_CALL 을 본 턴만: Esc 로 멈춘 턴은 Stop 이 없고 글도 버려진다).
-   * 끝내 못 읽으면 빈 글(예전처럼 서버가 보고 보완을 묻는다). Codex 는 읽지 않는다(빈 글).
+   * 끝내 못 읽으면 빈 글(예전처럼 서버가 보고 보완을 묻는다).
    */
   private async secretaryTurnFinal(track: Track, stop: GeminiHookRecord | null): Promise<string> {
     const stopped = !!track.secretaryStopSent;
     track.secretaryStopSent = false;
     if (track.member.kind !== "secretary" || !track.sessionId) return "";
     const provider = providerFor(track.member);
-    if (provider !== "gemini" && provider !== "claude") return "";
     const markers = this.turnMarkers(track);
     if (!markers.length) return "";
     const sessionId = track.sessionId;
     const read = (): { state: "done" | "pending" | "none"; text: string } => {
       if (provider === "gemini") return geminiTurnFinalText(this.providerHome(track.member), sessionId, markers);
       const path = this.logPath(track);
-      return path ? readClaudeTurnFinal(path, markers) : { state: "pending", text: "" };
+      if (!path) return { state: "pending", text: "" };
+      return provider === "claude" ? readClaudeTurnFinal(path, markers) : readCodexTurnFinal(path, markers);
     };
     // Gemini: Stop NO_TOOL_CALL(정상 끝)을 봤거나 훅 기록이 없는 환경이면 기다린다. 서버가 멈춘 턴(꼬리 끊기)은 기다리지 않는다(그 끝 글은 버려진다, 대표 글이 기다린다).
-    const wait = !stopped && (provider === "claude" || stop?.reason === "NO_TOOL_CALL" || !track.geminiTurn);
+    const wait = !stopped && (provider !== "gemini" || stop?.reason === "NO_TOOL_CALL" || !track.geminiTurn);
     const limit = this.deps.secretaryFinalWaitMs ?? SECRETARY_FINAL_WAIT_MS;
     let result = read();
     for (let waited = 0; wait && result.state === "pending" && waited < limit && !this.closed && this.tracks.get(track.member.id) === track; waited += 50) {
@@ -1788,11 +1790,13 @@ export class CoreRunner implements FullRunner {
       const measuredTurn = leased ? null : track.terminal.turn ?? null;
       track.completing = true;
       try { if (!leased) await this.reportContext(track); } finally { track.completing = false; }
+      // 비서면 그 턴의 끝 글(답)을 싣는다. 멈춘 턴은 빈 글이다(readCodexTurnFinal).
+      const finalText = await this.secretaryTurnFinal(track, null);
       this.validateTrack(track);
       track.lastError = null;
       // turn 번호는 비운다. 끝을 나타낼 번호(위의 +1)는 core 가 아직 내지 않았다. 미리 쓰면 같은 working 의 다음 관측들이 지난 turn 으로 버려진다.
       // 대신 측정의 번호를 contextTurn 으로 실어, 총괄이 '방금 끝난 턴의 측정'으로 알아보게 한다(자동 압축, orchestrator pump 의 exact).
-      this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: false, reason: "codex_background_terminal", turn: null, ...(measuredTurn !== null ? { contextTurn: measuredTurn } : {}) });
+      this.event(track, { type: "turn_end", memberId: track.member.id, finalText, isError: false, reason: "codex_background_terminal", turn: null, ...(measuredTurn !== null ? { contextTurn: measuredTurn } : {}) });
     }
     // 멈춘 턴(중단·급한 지시)이면 '턴은 멈췄지만 실행하던 명령이 계속 돈다'고 쓴다. 그 명령이 끝나거나 /stop 으로 닫아야 다음 전달이 들어간다.
     this.event(track, { type: "activity", memberId: track.member.id, kind: "system", notice: true,

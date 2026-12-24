@@ -513,6 +513,7 @@ enum ServerErrorText {
         "secretary_hq_unsupported": (ko: "본사에서는 비서 모드를 켤 수 없습니다", en: "Assistant mode can't be turned on for HQ"),
         "secretary_mode_unsupported": (ko: "비서 모드를 지원하지 않습니다", en: "Assistant mode isn't supported"),
         "secretary_close_refused": (ko: "비서는 닫을 수 없습니다. 비서 모드를 끄면 비서가 잠듭니다", en: "The assistant can't be closed. Turn off assistant mode to put it to sleep"),
+        "secretary_no_ai": (ko: "비서로 쓸 수 있는 AI가 없습니다. 메인 컴퓨터에 Gemini, Claude, Codex 가운데 하나를 설치하고 설정의 'AI 계정'에서 로그인한 뒤 다시 켜세요", en: "No AI is available for the assistant. Install Gemini, Claude, or Codex on the main computer, sign in under AI accounts in Settings, then turn it on again"),
         "secretary_mode_busy": (ko: "비서 모드를 바꾸는 중입니다. 잠시 뒤 다시 하세요", en: "Assistant mode is being changed. Try again in a moment"),
         "secretary_only": (ko: "비서만 쓸 수 있습니다", en: "Only the assistant can do this"),
         "secretary_mode_off": (ko: "비서 모드가 꺼진 프로젝트입니다", en: "Assistant mode is off for this project"),

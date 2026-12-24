@@ -2167,6 +2167,21 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       ...(typeof saved?.effort === "string" && saved.effort ? { effort: saved.effort } : {}) };
   }
 
+  /** 0.4.0: 이 프로젝트에 저장된 비서 모드 설정이 있는가. 있으면 그 AI 는 대표가 고른 것으로 보고 서버가 바꾸지 않는다. */
+  secretaryModeSaved(projectId: string): boolean {
+    return !!this.secretaryModeMap()[projectId];
+  }
+  /** 0.4.0: 처음 켜기가 실패했다. 고른 적이 없던 때로 되돌린다(기본값을 대표가 고른 값으로 남기지 않는다). */
+  clearSecretaryMode(projectId: string): void {
+    this.transaction(() => {
+      const map = this.secretaryModeMap();
+      if (!map[projectId]) return;
+      delete map[projectId];
+      this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", SECRETARY_MODE_KEY, JSON.stringify(map));
+      this.emitProject(projectId);
+    });
+  }
+
   /** 비서 모드가 켜진 프로젝트인가. */
   secretaryModeOn(projectId: string): boolean {
     return this.getSecretaryMode(projectId).enabled;

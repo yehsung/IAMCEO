@@ -38,7 +38,7 @@ brew install --cask yehsung/tap/iamceo
 
 또는 `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | sh` · [릴리스에서 DMG 받기](https://github.com/yehsung/IAMCEO/releases/latest)
 
-**필요한 것:** Apple Silicon Mac(macOS 14 이상), 설치하고 로그인한 [Claude Code](https://claude.com/claude-code). [Codex CLI](https://github.com/openai/codex)와 Gemini를 쓰는 [Antigravity CLI](https://antigravity.google/docs/getting-started)는 선택입니다. AI는 각자의 계정과 사용 한도로 돌고, 내가 쓴 글과 일에 필요한 파일 내용은 고른 AI의 회사로 갑니다. 비서는 기본으로 Gemini를 쓰도록 설정되어 있어 Antigravity CLI가 필요하고, Claude나 Codex로 바꿀 수 있습니다.
+**필요한 것:** Apple Silicon Mac(macOS 14 이상), 설치하고 로그인한 [Claude Code](https://claude.com/claude-code). [Codex CLI](https://github.com/openai/codex)와 Gemini를 쓰는 [Antigravity CLI](https://antigravity.google/docs/getting-started)는 선택입니다. AI는 각자의 계정과 사용 한도로 돌고, 내가 쓴 글과 일에 필요한 파일 내용은 고른 AI의 회사로 갑니다. 비서는 기본으로 Gemini(Antigravity CLI)를 쓰고, 처음 켤 때 Gemini를 쓸 수 없으면 로그인된 Claude나 Codex를 골라 둡니다. 언제든 바꿀 수 있습니다.
 
 **시작하기 전에 알아 둘 것:** 총괄과 팀장은 기본으로 승인 창에서 멈추지 않고 명령을 실행합니다(Claude Code는 `bypassPermissions` 방식, Codex는 승인과 샌드박스를 건너뛰는 방식, Antigravity CLI는 `--dangerously-skip-permissions`). 이 Mac에서 처음 시작할 때 세 가지 중 하나를 고릅니다. 묻지 않기(기본 선택), 위험할 때만 묻기, 매번 묻기입니다. 나중에 설정에서 바꿀 수 있습니다. 서버가 강제하는 것과 약속일 뿐인 것은 [누가 결정하나](#누가-결정하나)에, 무엇을 믿고 무엇을 막는지는 [보안 설명서](docs/security.md)에 있습니다.
 

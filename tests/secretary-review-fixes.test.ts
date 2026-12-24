@@ -14,7 +14,7 @@ import type { RunnerMember, StartOpts } from "../server/runner/types.ts";
 import { CoreError } from "../server/runner/core-client.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
 import { ApiError } from "../server/store.ts";
-import { ownerSays, secretaryOn, setup, started, until, withWorker } from "./secretary-fixture.ts";
+import { ownerSays, secretaryOn, setup, started, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
 
 const codeOf = async (run: () => Promise<unknown> | unknown): Promise<string | null> => {
   try { await run(); return null; } catch (e) { return e instanceof ApiError ? e.code ?? null : String(e); }
@@ -244,7 +244,7 @@ describe("비서가 답한 결재와 ask_close", () => {
     const w2 = await withWorker(t, "디자인 정리", "design");
     const { decision: first } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "환불 정책", group: "환불", options: [{ k: "a", label: "전액 환불" }, { k: "b", label: "부분 환불" }] });
     const { decision: second } = await t.orch.registerAsk(t.store.requireMember(w2.id), { title: "환불 화면", group: "환불", options: [{ k: "x", label: "만든다" }] });
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${first.id}`)), "결재 소식");
+    await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${first.id}`)), "결재 소식");
     t.runner.end(t.secretary.id);
     const said = t.store.createMessage({ projectId: t.project.id, mine: true, who: "나", kind: "나", body: "환불 건은 좀 더 생각해 볼게요" });
     await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: first.id, choice: "a", note: "배포까지 진행하라고 하셨습니다", sourceMessageId: said.id });

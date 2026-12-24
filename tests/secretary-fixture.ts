@@ -14,6 +14,7 @@ import { startServer } from "../server/http.ts";
 import { Orchestrator, type OrchestratorTimings } from "../server/orchestrator.ts";
 import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
+import { DIGEST_URGENT_MS } from "../server/secretary-book.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
 import { Store } from "../server/store.ts";
 
@@ -67,6 +68,16 @@ export const until = async (cond: () => boolean, label: string, ms = 10_000) => 
     if (Date.now() > end) throw new Error(`${label} 시간 초과`);
     await Bun.sleep(5);
   }
+};
+
+/**
+ * 급한 소식(3초 모으기)을 기다린다. 3초 안에 닫힐 창을 그때의 시각으로 바로 닫으므로 시험이 3초를 기다리지 않는다. 더 늦게 닫힐 창(10초·120초)은
+ * 그대로라, 급하지 않게 들어온 소식이면 여기서 시간이 다 된다: 당겨 보는 시각이 기다리기 시작한 때부터 5초를 넘지 않으므로 오래 기다려도 10초 창에
+ * 닿지 않는다. 진짜 타이머가 3초 뒤에 보내는 것은 secretary-digest·v031-secretary-conversation 이 본다.
+ */
+export const untilUrgent = (t: { orch: Orchestrator }, cond: () => boolean, label: string, ms = 9_000) => {
+  const last = Date.now() + 2_000 + DIGEST_URGENT_MS;
+  return until(() => { t.orch.flushOwnerDigests(undefined, Math.min(Date.now() + DIGEST_URGENT_MS, last)); return cond(); }, label, ms);
 };
 
 /** settingRows(0.3.5): 서버를 띄우기 전에 설정 표에 적어 둘 줄(예: { checks: { items: "off", text: "off" } }). 값은 JSON 으로 적는다. */

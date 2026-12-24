@@ -2,7 +2,7 @@
 // (.pumasi/checks-035/SPEC-0.3.5.md 4-5 (나)·4-6·4-7·4-8). 틀은 tests/checks-fixture.ts. 대표 글은 지어낸 문장이다.
 import { describe, expect, test } from "bun:test";
 import { assigned, checksOn, itemOf, MOVE, news, ok, ONE, refused, requested, rest, SPEED, TWO, type Checks } from "./checks-fixture.ts";
-import { httpApi, ownerSays, until, withWorker } from "./secretary-fixture.ts";
+import { httpApi, ownerSays, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
 
 const SLOW = 30_000;
 const finish = (t: Checks, requestId: string | undefined, more: Record<string, unknown> = {}) => t.call(t.pm, "owner_notify", { kind: "완료", title: "첫 화면을 고쳤습니다", ...(requestId ? { request_id: requestId } : {}), ...more });
@@ -52,7 +52,7 @@ describe("T10 요청을 끝내는 완료", () => {
     expect(stage(t, request.id)).not.toBe("done");
     expect(t.store.listMessages(t.project.id).findLast(m => m.title === "고쳤습니다 3")!.kind).toBe("알림");
     expect(news(t).at(-1)).toContain("일부 끝 — 2가지 중 1 끝, 남은 것: 단추 왼쪽으로 — PM");
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("일부 끝 — ")), "일부 끝 소식이 바로 감");
+    await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).some(x => x.includes("일부 끝 — ")), "일부 끝 소식이 바로 감");
     // 남은 것을 채우면 닫힌다.
     await ok(finish(t, request.id, { results: [done(itemOf(t, request.id, MOVE.text).id)] }));
     expect(stage(t, request.id)).toBe("done");

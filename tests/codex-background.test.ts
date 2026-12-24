@@ -131,11 +131,12 @@ async function codexAtWork(t: CoreEnv): Promise<{ m: Member; prompt: string }> {
   const m = await t.orch.createMember(t.project.id, { name: "미리보기", cli: "codex" });
   t.core.setScreen(m.id, CODEX_IDLE);
   t.core.setDirectives("@fake:hold");
+  const working = t.watchWorking(m.id);
   await t.orch.assign(t.project.id, m.handle, { text: "미리보기를 띄우고 보고하세요" });
   const turn = await t.waitFor("첫 턴", () => t.core.turns(m.id)[0]);
   t.core.setDirectives("");
-  // 실행기의 working 관측까지 반영된 뒤(마지막 진전 시각이 적힌 뒤)부터 본다.
-  await t.waitFor("일하는 중", () => lastRun(t, m.id)?.phase === "running" && !!lastRun(t, m.id)?.lastProgressAt && t.member(m.id).status === "working");
+  // 업무가 시작된 것으로 적히고 실행기의 working 관측까지 반영된 뒤부터 본다.
+  await t.waitFor("일하는 중", () => lastRun(t, m.id)?.phase === "running" && working() && !!lastRun(t, m.id)?.startedAt && t.member(m.id).status === "working");
   return { m: t.member(m.id), prompt: turn.prompt };
 }
 /** Codex 가 그 세션 기록에 남겼을 rollout. complete=false 면 턴이 아직 열려 있다(completeRollout 으로 끝낸다). */
@@ -204,8 +205,9 @@ describe("백그라운드 터미널만 남은 Codex 팀장", () => {
     const t = await setup();
     const { m, prompt } = await codexAtWork(t);
     writeRollout(t, m, prompt, { complete: false });
-    t.core.setScreen(m.id, BACKGROUND);
+    // 화면보다 세션이 먼저다. 이 화면이 먼저 보이면(부하가 걸렸을 때) 서버는 아직 찾지 못한 기록 대신 '턴 끝을 확인하지 못함'을 (옳게) 남긴다.
     await t.waitFor("세션 연결", () => !!t.member(m.id).sessionId);
+    t.core.setScreen(m.id, BACKGROUND);
     await Bun.sleep(300);
     expect(lastRun(t, m.id)?.phase).toBe("running");
     expect(t.member(m.id).status).toBe("working");

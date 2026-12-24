@@ -736,6 +736,9 @@ async function assemble(opts: CoreSetupOptions) {
     orchestrator: { providerHomes: { claudeHome, codexHome }, agentTools: opts.agentTools, timings: { ...FAST_RESTART_WAKE, ...opts.timings }, notifier: opts.notifier },
   });
   const runner = (orch as unknown as { runners: Map<Backend, Runner> }).runners.get("core") as CoreRunner;
+  // 총괄보다 나중에 듣는다: 여기 적힌 관측은 이미 총괄의 줄(eventQueues)에 들어 있다.
+  const workingSeen = new Map<string, number>();
+  runner.on(event => { if (event.type === "status" && event.status === "working") workingSeen.set(event.memberId, (workingSeen.get(event.memberId) ?? 0) + 1); });
   const server: RunningServer = await startServer({ config, store, bus, orch });
   const base = server.urls[0]!;
   orch.setServerUrl(base);
@@ -771,6 +774,15 @@ async function assemble(opts: CoreSetupOptions) {
     /** CLI 를 띄운 기록. 옛 starts() 에서 --session-id·--resume·모델 인자를 보던 자리. */
     runs: (memberId?: string) => core.runs().filter(r => !memberId || r.memberId === memberId),
     waitFor,
+    /**
+     * 일을 넣기 전에 부르고, 돌려받은 것으로 '일하는 중' 관측이 그 뒤에 왔고 서버가 다 적었는지 묻는다.
+     * 실행 기록의 lastProgressAt 으로 보지 않는다: 관측이 넣기 결과보다 먼저 오면(부하가 걸렸을 때) 서버는 그것을 이 업무의 진전으로 적지 않고
+     * (settleDispatch 가 시작만 적는다), 멈춘 턴은 더 알리지 않아 끝까지 비어 있다.
+     */
+    watchWorking: (id: string) => {
+      const before = workingSeen.get(id) ?? 0, queues = (orch as unknown as { eventQueues: Map<string, unknown> }).eventQueues;
+      return () => (workingSeen.get(id) ?? 0) > before && !queues.has(id);
+    },
     /** 그 직원이 쉬는 상태가 될 때까지 기다린다(실행기도 서버 기록도). */
     idle: (id: string) => waitFor(`${id} 쉼`, () => !runner.isBusy(id) && member(id).status !== "working" && member(id)),
     stopServer,

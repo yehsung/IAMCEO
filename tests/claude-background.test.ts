@@ -284,11 +284,11 @@ async function worker(t: CoreEnv, first = "첫 일 @fake:post=첫일끝"): Promi
 }
 /** 일을 하나 넣고 core 가 working 으로 남게 한다(뒤 작업을 띄운 Claude 처럼, @fake:hold). 가짜 CLI 는 받은 글과 답을 기록에 적는다. */
 async function atWork(t: CoreEnv, w: Member, text = "가짜 조사를 뒤에서 돌리고 보고하세요"): Promise<{ path: string; runId: string }> {
-  const before = lastRun(t, w.id)?.runId;
+  const before = lastRun(t, w.id)?.runId, working = t.watchWorking(w.id);
   await t.orch.assign(t.project.id, w.handle, { text: `${text} @fake:hold` });
   // 가짜 Claude 가 그 턴의 줄(도구 호출·답)을 다 쓰고 멈출 때까지 기다린다(held). 아니면 부하가 걸렸을 때 @fake:post 의 답 줄이
   // 시험이 덧붙이는 턴 끝 뒤에 붙어, 서버는 (옳게) 팀장이 다시 일한다고 본다(0.2.12 출시 CI 에서 두 번 연속 떨어졌다).
-  const run = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && r.phase === "running" && r.lastProgressAt && t.member(w.id).status === "working" && t.core.held(w.id) ? r : null; });
+  const run = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && working() && r.phase === "running" && r.startedAt && t.member(w.id).status === "working" && t.core.held(w.id) ? r : null; });
   return { path: transcript(t, w), runId: run.runId };
 }
 
@@ -577,9 +577,9 @@ describe("뒤 작업을 남기고 턴을 끝낸 Claude 팀장", () => {
   test("대표 글을 받은 턴이 뒤 작업을 남기고 끝나면 답 상태는 '답 쓰는 중'이고, 그사이 넣은 무관한 일은 답 창을 닫지 않으며 그 일의 글은 답이 아니다", async () => {
     const t = await setup();
     const w = await worker(t);
-    const before = lastRun(t, w.id)?.runId;
+    const before = lastRun(t, w.id)?.runId, working = t.watchWorking(w.id);
     const sent = await t.orch.sendUserMessage(t.project.id, { text: "가짜 자료를 정리해 알려 주세요 @fake:hold", targetMemberId: w.id });
-    const first = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && r.phase === "running" && r.lastProgressAt && t.member(w.id).status === "working" ? r : null; });
+    const first = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && working() && r.phase === "running" && r.startedAt && t.member(w.id).status === "working" ? r : null; });
     const path = transcript(t, w);
     const reply = () => t.store.requireMessage(sent.id).reply;
     appendFileSync(path, rows(stopSummary(w.sessionId!), turnDuration(w.sessionId!)));
@@ -613,9 +613,9 @@ describe("뒤 작업을 남기고 턴을 끝낸 Claude 팀장", () => {
   test("뒤 작업을 기다리는 동안 대표의 다음 글이 들어가도 앞 글의 답 창은 닫히지 않는다. 그 작업 뒤 스스로 연 턴의 답은 두 글 모두의 답이다", async () => {
     const t = await setup();
     const w = await worker(t);
-    const before = lastRun(t, w.id)?.runId;
+    const before = lastRun(t, w.id)?.runId, working = t.watchWorking(w.id);
     const sent = await t.orch.sendUserMessage(t.project.id, { text: "가짜 목록을 모아 주세요 @fake:hold", targetMemberId: w.id });
-    const first = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && r.phase === "running" && r.lastProgressAt && t.member(w.id).status === "working" ? r : null; });
+    const first = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && working() && r.phase === "running" && r.startedAt && t.member(w.id).status === "working" ? r : null; });
     const path = transcript(t, w);
     appendFileSync(path, rows(stopSummary(w.sessionId!), turnDuration(w.sessionId!)));
     t.core.setScreen(w.id, WAIT_SCREEN);
@@ -637,9 +637,9 @@ describe("뒤 작업을 남기고 턴을 끝낸 Claude 팀장", () => {
   test("대표 글을 받은 턴이 뒤 작업을 남기고 끝난 뒤 그래도 잠재우면(터미널이 없어져 그 작업도 끝난다) 더는 기다리지 않아 '답 없이 끝남'이다", async () => {
     const t = await setup();
     const w = await worker(t);
-    const before = lastRun(t, w.id)?.runId;
+    const before = lastRun(t, w.id)?.runId, working = t.watchWorking(w.id);
     const sent = await t.orch.sendUserMessage(t.project.id, { text: "가짜 표를 만들어 주세요 @fake:hold", targetMemberId: w.id });
-    const first = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && r.phase === "running" && r.lastProgressAt && t.member(w.id).status === "working" ? r : null; });
+    const first = await t.waitFor("일하는 중", () => { const r = lastRun(t, w.id); return r && r.runId !== before && working() && r.phase === "running" && r.startedAt && t.member(w.id).status === "working" ? r : null; });
     const reply = () => t.store.requireMessage(sent.id).reply;
     appendFileSync(transcript(t, w), rows(stopSummary(w.sessionId!), turnDuration(w.sessionId!)));
     t.core.setScreen(w.id, WAIT_SCREEN);

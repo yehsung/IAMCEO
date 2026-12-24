@@ -973,12 +973,7 @@ struct InboxView: View {
     private func pagingKey(_ decision: Decision) -> String { decision.answeredAt ?? decision.createdAt }
 
     private func copyCommand(_ command: String, member: String) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(command, forType: .string)
-        #else
-        UIPasteboard.general.string = command
-        #endif
+        copyToPasteboard(command)
         copiedMember = member
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))

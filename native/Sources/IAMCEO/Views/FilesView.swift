@@ -2955,12 +2955,6 @@ private func attachmentMatches(_ attachment: Attachment, kind: String) -> Bool {
     kind == "image" ? attachment.isImage : attachmentKind(attachment) == kind
 }
 
-private func fileSizeText(_ size: Int) -> String {
-    if size < 1024 { return "\(size) B" }
-    if size < 1024 * 1024 { return "\(Int((Double(size) / 1024).rounded())) KB" }
-    return String(format: "%.1f MB", Double(size) / (1024 * 1024))
-}
-
 /// When a file was posted (web Time / formatTime): 방금 · N분 전 · N시간 전 within six hours, then 14:20 · 어제 14:20 ·
 /// 11월 4일 14:20 · 2025년 3월 2일 14:20 — the clock never drops off an older date.
 /// 자료의 올린 때. 6시간 안은 '5분 전'처럼, 그 뒤는 시각. `relative: false` 는 늘 시각이다(판 목록: 몇 분 사이에 고친 판도 가르게).
@@ -2974,15 +2968,6 @@ private func fileTime(_ iso: String, now: Date = Date(), relative: Bool = true) 
     let day = calendar.component(.year, from: date) == calendar.component(.year, from: now)
         ? appFormatted(date, ko: "M월 d일", en: "MMMd") : appFormatted(date, ko: "yyyy년 M월 d일", en: "yMMMd")
     return "\(day) \(clock)"
-}
-
-@MainActor private func copyToPasteboard(_ text: String) {
-    #if os(macOS)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-    #else
-    UIPasteboard.general.string = text
-    #endif
 }
 
 /// Wrapping row (web flex-wrap with align-items center): items keep their size, move to the next line when they do

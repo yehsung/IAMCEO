@@ -530,10 +530,10 @@ struct ChatReportRow: View {
             }
         }
         if !message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Button { chatCopy(message.body) } label: { Label("본문 복사", systemImage: "doc.on.doc") }
+            Button { copyToPasteboard(message.body) } label: { Label("본문 복사", systemImage: "doc.on.doc") }
         }
         if !message.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Button { chatCopy(message.title) } label: { Label("제목 복사", systemImage: "textformat") }
+            Button { copyToPasteboard(message.title) } label: { Label("제목 복사", systemImage: "textformat") }
         }
     }
 
@@ -3034,10 +3034,10 @@ extension View {
         #if os(macOS)
         self.contextMenu {
             if !message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button("본문 복사") { chatCopy(message.body) }
+                Button("본문 복사") { copyToPasteboard(message.body) }
             }
             if !message.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button("제목 복사") { chatCopy(message.title) }
+                Button("제목 복사") { copyToPasteboard(message.title) }
             }
             if let date = parseISODate(message.at) {
                 Divider()
@@ -3064,7 +3064,7 @@ extension View {
     #if os(iOS)
     @ViewBuilder private func messengerActions(_ text: String) -> some View {
         if !text.isEmpty {
-            Button { chatCopy(text) } label: { Label("복사", systemImage: "doc.on.doc") }
+            Button { copyToPasteboard(text) } label: { Label("복사", systemImage: "doc.on.doc") }
             ShareLink(item: text) { Label("공유", systemImage: "square.and.arrow.up") }
         }
     }
@@ -3074,15 +3074,6 @@ extension View {
     @ViewBuilder func chatSelectable(_ on: Bool) -> some View {
         if on { textSelection(.enabled) } else { textSelection(.disabled) }
     }
-}
-
-@MainActor func chatCopy(_ text: String) {
-    #if os(macOS)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-    #else
-    UIPasteboard.general.string = text
-    #endif
 }
 
 // MARK: - Attachments (web .atv)
@@ -3120,7 +3111,7 @@ private struct ChatAttachmentItem: View {
     private static let thumbSize = CGSize(width: 208, height: 148)
     private var displayName: String { attachment.name.isEmpty ? String(localized: "이름 없는 첨부") : attachment.name }
     private var isTextual: Bool { attachment.mime.hasPrefix("text/") || attachment.mime.contains("json") }
-    private var sizeText: String { chatFileSize(attachment.size) }
+    private var sizeText: String { fileSizeText(attachment.size) }
 
     var body: some View {
         Group {
@@ -3288,13 +3279,6 @@ private func chatAttachmentKind(_ attachment: Attachment) -> String {
     if ["mp3", "wav", "m4a", "aac", "ogg", "flac", "opus"].contains(ext) || mime.hasPrefix("audio/") { return "audio" }
     if mime.hasPrefix("text/") || mime.contains("json") { return "code" }
     return "file"
-}
-
-/// Web formatBytes: "512 B", "48 KB", "2.3 MB".
-private func chatFileSize(_ size: Int) -> String {
-    if size < 1024 { return "\(size) B" }
-    if size < 1024 * 1024 { return "\(Int((Double(size) / 1024).rounded())) KB" }
-    return String(format: "%.1f MB", Double(size) / (1024 * 1024))
 }
 
 /// Web delivery tones: 받음 ok, 보류 warn, 실패 danger, 전달 대기 / 보냄 muted.

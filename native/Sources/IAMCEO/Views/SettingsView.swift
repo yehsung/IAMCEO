@@ -695,15 +695,6 @@ private struct ThickCardSurface: ViewModifier {
     }
 }
 
-@MainActor private func setupCopy(_ text: String) {
-    #if os(macOS)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-    #else
-    UIPasteboard.general.string = text
-    #endif
-}
-
 private func settingsTrim(_ value: String) -> String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
 
 // MARK: - Connection (full window until a daemon is connected)
@@ -1084,7 +1075,7 @@ struct ConnectionView: View {
     }
 
     private func copyAccessCommand() {
-        setupCopy(accessCommand)
+        copyToPasteboard(accessCommand)
         copiedCommand = true
         copyTick += 1
         let tick = copyTick

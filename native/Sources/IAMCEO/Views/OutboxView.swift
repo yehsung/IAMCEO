@@ -220,12 +220,7 @@ struct OutboxSheet: View {
     }
 
     private func copy(_ item: QueuedMessage) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(item.text, forType: .string)
-        #else
-        UIPasteboard.general.string = item.text
-        #endif
+        copyToPasteboard(item.text)
         copiedID = item.id
         let id = item.id
         Task { @MainActor in

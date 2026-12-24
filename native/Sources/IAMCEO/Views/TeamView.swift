@@ -1213,7 +1213,7 @@ struct MemberDetailView: View {
     }
 
     private func copyTerminalCommand(_ m: Member, command: (text: String, attached: Bool)) {
-        teamCopy(command.text)
+        copyToPasteboard(command.text)
         if !command.attached && !["asleep", "offline"].contains(m.status) {
             // The warning stays until the next action: running the copy now would drive one session from two places.
             copyNote = String(localized: "터미널 명령을 복사했습니다. 지금 도는 세션입니다. 두 곳에서 함께 쓰면 꼬이니 먼저 잠재우고 여세요.")
@@ -2461,15 +2461,6 @@ private func teamIsLegacy(_ member: Member) -> Bool {
 }
 
 private func teamInlineMarkdown(_ value: String) -> AttributedString { markdownInline(value) }
-
-private func teamCopy(_ text: String) {
-    #if os(macOS)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-    #else
-    UIPasteboard.general.string = text
-    #endif
-}
 
 /// Observation-aware status using the shared tokens, also used by the terminal sheet. Web .status.tm-status: 24 tall,
 /// padding 0 9 0 8, dot 8, 12.5/600, a fill per state (none for asleep/offline, which keep only the hollow ring).

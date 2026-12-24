@@ -241,7 +241,7 @@ struct LocalFileView: View {
                 if let editorNote { MetaText([editorNote]) }
                 #endif
                 if let preview {
-                    MetaText([kindLabel(preview.info), fileSize(preview.info.size), modified(preview.info.modifiedAt)])
+                    MetaText([kindLabel(preview.info), fileSizeText(Int(preview.info.size)), modified(preview.info.modifiedAt)])
                     content(preview)
                 } else if failure == nil {
                     HStack(spacing: 8) {
@@ -360,23 +360,13 @@ struct LocalFileView: View {
         return ext.isEmpty ? nil : ext.uppercased()
     }
 
-    private func fileSize(_ size: Int64) -> String {
-        if size < 1024 { return "\(size) B" }
-        if size < 1024 * 1024 { return "\(Int((Double(size) / 1024).rounded())) KB" }
-        return String(format: "%.1f MB", Double(size) / (1024 * 1024))
-    }
-
     private func modified(_ value: String) -> String? {
         let text = relativeTime(value)
         return text.isEmpty ? nil : String(localized: "수정 \(text)")
     }
 
     private func copy(_ text: String) {
-        #if os(macOS)
-        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
-        #else
-        UIPasteboard.general.string = text
-        #endif
+        copyToPasteboard(text)
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
     }

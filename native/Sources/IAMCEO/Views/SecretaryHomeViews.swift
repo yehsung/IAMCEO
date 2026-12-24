@@ -55,6 +55,9 @@ struct SecretaryStatusHeader: View {
     @Environment(Router.self) private var router
     /// 팀 소식·팀장 칸이면 그 이름(상태 대신 어느 칸인지 보인다).
     let thread: String?
+    /// 0.4.0: 아잉이 화면이 퍼지기 시작하는 자리를 적어 둔다.
+    let anchor: AingStageAnchor
+    @Environment(\.aingStageLifted) private var lifted
     @State private var shown: SecretaryStatus?
 
     var body: some View {
@@ -63,6 +66,8 @@ struct SecretaryStatusHeader: View {
         Button { if status.opensDecisions { router.pendingDecisions = true } else { router.openRequestBoard() } } label: {
             VStack(spacing: -5) {
                 SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 46, lively: look.lively)
+                    .opacity(lifted ? 0 : 1).animation(nil, value: lifted)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.center = CGPoint(x: $0.midX, y: $0.midY) }
                 Group {
                     if let thread { Text(thread).font(.footnote.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1) }
                     else { line(status) }
@@ -81,6 +86,7 @@ struct SecretaryStatusHeader: View {
             shown = live
         }
         .onChange(of: store.selectedProjectID) { _, _ in shown = nil }
+        .onDisappear { anchor.center = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([store.currentProjectName, thread ?? ([status.who, status.text].compactMap { $0 }.joined(separator: ", "))].joined(separator: ". "))
         .accessibilityHint(status.opensDecisions ? "기다리는 결재를 엽니다" : "요청판을 엽니다")
@@ -206,7 +212,7 @@ struct SecretaryDrawer: ViewModifier {
     }
 
     /// 팀장·자료 하나를 연 화면에서는 시스템의 뒤로 밀기가 이 자리를 쓴다.
-    private var canSwipeOpen: Bool { !router.secretaryMenu && !router.secretaryDetailOpen }
+    private var canSwipeOpen: Bool { !router.secretaryMenu && !router.secretaryDetailOpen && router.aingStage == nil }
 
     private var panel: some View {
         ZStack(alignment: .leading) {

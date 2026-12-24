@@ -6,10 +6,10 @@
  * Output is step names, timings and sizes only, never database content.
  * Exit 1 when a step fails or exceeds its budget.
  */
-import { Database } from "bun:sqlite";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { copyDatabase } from "./db-copy.ts";
 
 export interface SmokeOptions { source: string; budgetMs: number; startupBudgetMs: number; keep: boolean }
 export interface SmokeRow { step: string; ok: boolean; ms: number; bytes: number | null; detail: string }
@@ -51,15 +51,7 @@ async function serveCopy(source: string, reportPath: string, budgetMs: number, s
   if (config.port !== 0 || dirname(config.dbPath) !== home) throw new Error("smoke child resolved a foreign configuration");
   let started = performance.now();
   try {
-    try {
-      const original = new Database(source, { readonly: true });
-      try { original.query("VACUUM INTO ?").run(config.dbPath); } finally { original.close(); }
-    } catch (error) {
-      // A WAL-mode file copied without its -shm cannot be opened read-only. With no pending WAL the file
-      // alone is the whole database: copy the bytes instead of opening the source for writing.
-      if ((error as { code?: string }).code !== "SQLITE_CANTOPEN" || (statSync(`${source}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) throw error;
-      copyFileSync(source, config.dbPath);
-    }
+    copyDatabase(source, config.dbPath);
     rows.push({ step: "copy (source opened read-only)", ok: true, ms: performance.now() - started, bytes: statSync(config.dbPath).size, detail: "" });
   } catch (error) {
     rows.push({ step: "copy (source opened read-only)", ok: false, ms: performance.now() - started, bytes: null, detail: (error as Error).message });

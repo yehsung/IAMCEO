@@ -10,7 +10,7 @@ import { SECRETARY_TOOLS, type Member, type MemberKind } from "../shared/types.t
 import { listAgentTools } from "../server/agent-tools.ts";
 import { CLEANUP_PREFIX, DIGEST_TAIL, formatDigest } from "../server/delivery-text.ts";
 import {
-  APPROVAL_ID_LINE, builtInRole, josa, OWNER_RULES_HEADING, ownerDecisionsLines, ownerRulesLines, renderRole, ROLE_PARTS, secretaryModeWorkerText, withoutApprovalIdLine,
+  APPROVAL_ID_LINE, builtInRole, josa, OWNER_DECISIONS_HEADING, OWNER_RULES_HEADING, ownerDecisionsLines, ownerRulesLines, renderRole, ROLE_PARTS, secretaryModeWorkerText, withoutApprovalIdLine,
   type OwnerRuleLine,
 } from "../server/roles.ts";
 
@@ -285,10 +285,47 @@ describe("D5·C5·T20 모드가 켜진 프로젝트의 팀장", () => {
       "캡처·스크린샷·결재용 시안·인계 메모·브라우저 프로필 같은 작업 자료는 커밋하지 않는다. 작업 폴더 안 `.iamceo/` 아래",
       // 재실측 문제 7(팀장 몫): 취소한 일의 커밋 되돌리기는 결재 없이 git revert.
       "대표가 취소한 일의 커밋을 되돌리라는 PM 지시는 결재 없이 `git revert`로 한다(기록에 남아 되살릴 수 있다).",
+      // 0.4.0: 확인 순서는 저장소의 verify 스킬에, 정리는 대표 규칙이 정한 것만 묻지 않고.
+      "이 저장소의 `.claude/skills/verify/SKILL.md`에 확인 순서가 있으면 그대로 따르고, 이번에 새로 만든 확인 방법은 거기에 적어 남긴다",
+      "대표 상시 규칙에 다 쓴 것을 먼저 지우라고 정해져 있으면, 그 규칙이 말한 것은 `ask`로 묻지 않고 지운다.",
+      "이 프로젝트가 만든 것 가운데 네가 만들었거나 PM이 지우라고 맡긴 것만 지운다. 켜져 있거나 다른 팀장이 쓰는 중이면 지우지 않는다.",
+      "`.worktrees/` 안의 작업본, `.git`, 저장소가 추적하는 파일은 규칙이 있어도 이 줄로 지우지 않는다(작업본 정리는 서버가 한다).",
+      "커밋하지 않은 작업이나 대표가 준 파일, `.env`·DB처럼 git이 무시하는 자료가 안에 있으면 묻는다.",
+      "그런 규칙이 없으면 지금처럼 지우지 않고 목록만 적는다.",
     ]) {
       expect({ line, on: on.includes(line) }).toEqual({ line, on: true });
       expect({ line, off: off.includes(line) }).toEqual({ line, off: false });
       expect({ line, notice: secretaryModeWorkerText(VARS.CONDUCTOR).includes(line) }).toEqual({ line, notice: true });
+    }
+  });
+
+  test("0.4.0 정리 규칙의 예외는 PM 에게도 있고, 다른 지침에는 없다", () => {
+    const line = "대표 결정 기록에 다 쓴 것을 먼저 지우라고 정해져 있으면, 그 규칙이 말한 것은 대표에게 묻지 않고 그것을 만든 직원에게 지우게 한다.";
+    expect(renderRole("pm", VARS)).toContain(line);
+    for (const key of ["conductor", "secretary", "worker"] as const) expect(renderRole(key, VARS)).not.toContain("정리 규칙의 예외");
+  });
+
+  test("0.4.0 정리 규칙의 예외는 같은 지침에 실리는 '그때마다 묻는다' 줄들을 실제 글자로 짚어 앞선다고 적는다", () => {
+    const rules: OwnerRuleLine[] = [{ id: "r_clean", text: "다 쓴 빌드 폴더와 시뮬레이터는 먼저 지운다", quote: "다 쓴 건 먼저 지워", kind: "rule" }];
+    // [역할, 절 제목, 그 절 머리말의 글(한국어), 지침의 다른 줄에서 [원래 글, 예외 줄이 짚은 글]]
+    const cases = [
+      ["worker", OWNER_RULES_HEADING, "승인이 필요한 일은 규칙이 있어도 그때마다 묻는다", []],
+      ["pm", OWNER_DECISIONS_HEADING, "승인이 필요한 일은 그때마다 묻는다", [["배포·푸시·삭제·결제·외부 공개는 지금처럼 대표 결재를 받는다", "삭제는 지금처럼 대표 결재를 받는다"], ["- 기록은 승인을 대신하지 않는다", "기록은 승인을 대신하지 않는다"]]],
+    ] as const;
+    for (const [kind, heading, ko, others] of cases) {
+      for (const [language, asked] of [[undefined, ko], ["en", "still asked each time"]] as const) {
+        const text = renderRole(kind, { ...VARS, SECRETARY_MODE: true, OWNER_RULES: rules, ...(language ? { REPORT_LANGUAGE: language } : {}) });
+        const lines = text.split("\n");
+        const lead = lines[lines.indexOf(heading) + 1]!;
+        const exception = lines.find((line) => line.startsWith("- 정리 규칙의 예외: "))!;
+        expect({ kind, language, lead: lead.includes(asked), rule: text.includes(rules[0]!.text) }).toEqual({ kind, language, lead: true, rule: true });
+        expect(exception).toContain(`'${heading.slice(3)}' 절 머리말의 '`);
+        expect(exception).toContain(`'${asked}'`);
+        for (const [original, quoted] of others) {
+          expect(lines.some((line) => line !== exception && line.includes(original))).toBe(true);
+          expect(exception).toContain(`'${quoted}'`);
+        }
+      }
     }
   });
 

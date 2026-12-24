@@ -365,7 +365,9 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     // 자기 작업본의 .git 은 파일이라 -r 없이도 지워지고 옮겨진다. 연결이 끊기면 그 안의 git 명령이 본판을 본다.
     const own = P.own === null ? undefined : [...s.positional, ...(s.after ?? [])].find((t) => real(moved(dir, t)) === P.own + "/.git");
     if (own !== undefined) return no("rm_repo", { target: own });
-    if (nameOf(words[0]!) === "mv" || !hasFlag(s.flags, ["--recursive"], "rR")) return ok;
+    // trash(macOS 의 /usr/bin/trash)는 옵션 없이도 폴더를 통째로 휴지통에 옮기므로 rm -r 과 같게 본다.
+    const name = nameOf(words[0]!);
+    if (name === "mv" || (name !== "trash" && !hasFlag(s.flags, ["--recursive"], "rR"))) return ok;
     for (const target of [...s.positional, ...(s.after ?? [])]) {
       const p = real(moved(dir, target));
       const parent = parentOf(p);
@@ -601,7 +603,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
         continue;
       }
       if (name === "git") { const verdict = judgeArgv(words, dir, ctx, { ...env, ...local }); if (!verdict.ok) return verdict; continue; }
-      if (name === "rm" || name === "mv") { const verdict = judgeRm(words, dir, ctx); if (!verdict.ok) return verdict; continue; }
+      if (name === "rm" || name === "mv" || name === "trash") { const verdict = judgeRm(words, dir, ctx); if (!verdict.ok) return verdict; continue; }
     }
     return ok;
   };
@@ -769,8 +771,8 @@ try {
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   const name = input && typeof input.tool_name === 'string' ? input.tool_name : '';
   const toolInput = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-  // git·rm 이 없는 셸 명령은 바로 끝낸다(설정 파일도 읽지 않는다).
-  if (name === 'Bash' && !/(^|[^A-Za-z0-9_.-])(git|rm)([^A-Za-z0-9_-]|$)/.test(String(toolInput.command || ''))) finish();
+  // git·rm·trash 가 없는 셸 명령은 바로 끝낸다(설정 파일도 읽지 않는다).
+  if (name === 'Bash' && !/(^|[^A-Za-z0-9_.-])(git|rm|trash)([^A-Za-z0-9_-]|$)/.test(String(toolInput.command || ''))) finish();
   const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   if (!config || config.v !== 1 || !config.ctx) finish();
   const guard = FACTORY({ realpath: (p) => realpathSync(p), home: process.env.HOME || '/', readFile: (p) => readFileSync(p, 'utf8') }, config.texts || {});

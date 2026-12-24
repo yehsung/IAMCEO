@@ -57,7 +57,7 @@ bash scripts/check.sh server tests/w1-tooling-version.test.ts
 
 ### 순서
 
-1. **(사람)** 버전을 올린 커밋을 `main`에 올리고 **CI가 통과할 때까지 기다린 뒤에** 태그를 만듭니다. 태그를 먼저 올리면 같은 시험이 `ci`와 `release`에서 두 번 돌고, 실패했을 때 태그를 옮겨야 합니다. 통과했는지는 `bash scripts/ci-passed.sh`로 봅니다(지금 커밋에서 통과했으면 `true`). CI는 서버 시험(`server`), 앱 시험(`native`), 앱 빌드(`apps`) 세 작업이고, 모두 통과해야 초록입니다(§6). 앱 시험과 앱 빌드는 릴리스를 빌드하는 것과 같은 Xcode 27.2로 돕니다(GitHub의 `xcode-27` 이미지). `native` 작업은 끝에 출시 앱 호환 검사(§5)도 돌립니다.
+1. **(사람)** 버전을 올린 커밋을 출시 브랜치에서 먼저 검사하고, **통과한 그 커밋을 그대로 `main`으로 옮긴 뒤에** 태그를 만듭니다(순서와 명령은 §6 '합치기 전에 검사하기'). 태그를 먼저 올리면 같은 시험이 `ci`와 `release`에서 두 번 돌고, 실패했을 때 태그를 옮겨야 합니다. 통과했는지는 `bash scripts/ci-passed.sh`로 봅니다(지금 커밋에서 통과했으면 `true`). CI는 서버 시험(`server`), 알림 중계 시험(`relay`), 앱 시험(`native`), 앱 빌드(`apps`) 네 작업이고, 모두 통과해야 초록입니다(§6). 앱 시험과 앱 빌드는 릴리스를 빌드하는 것과 같은 Xcode 27.2로 돕니다(GitHub의 `xcode-27` 이미지). `native` 작업은 끝에 출시 앱 호환 검사(§5)도 돌립니다.
 2. **(사람)** 태그를 만들어 올립니다.
    ```sh
    git tag v0.0.0 && git push origin v0.0.0
@@ -196,7 +196,36 @@ bun scripts/release-ios.ts api GET '/v1/apps?fields[apps]=bundleId'
 
 ## 6. 시험과 CI
 
-- CI(`.github/workflows/ci.yml`)는 `main`·`native-redesign`에 올릴 때와 그 두 가지로 가는 PR마다 돕니다. 작업은 서버 시험(`server`), 알림 중계 시험(`relay`, `check.sh relay`: `relay/functions`의 타입 검사와 시험, Node 22), 앱 시험(`native`, `check.sh swift`), 앱 빌드(`apps`, `check.sh build`: Mac·iPhone 앱을 서명 없이 컴파일) 넷이고, 모두 통과해야 초록입니다.
+### 합치기 전에 검사하기
+
+`main`에 올린 뒤에 실패를 알면 이미 모두가 받는 브랜치가 깨져 있습니다(`install.sh`도 `main`에서 받습니다). 그래서 출시 브랜치에서 먼저 검사하고, 통과한 커밋을 그대로 `main`으로 옮깁니다.
+
+1. 브랜치를 올리고 검사를 돌립니다. 브랜치에 올리는 것만으로는 CI가 돌지 않습니다.
+   ```sh
+   BRANCH=release-0.0.0
+   git push origin "$BRANCH"
+   gh workflow run ci --ref "$BRANCH"
+   gh run list --workflow ci --branch "$BRANCH" --commit "$(git rev-parse "$BRANCH")" --limit 1
+   gh run watch <실행 번호> --exit-status
+   ```
+   목록이 비어 있으면 방금 부른 실행이 아직 오르지 않은 것입니다. 몇 초 뒤 다시 봅니다.
+2. 실패하면 브랜치에서 고쳐 커밋하고 1번부터 다시 합니다.
+3. 통과했으면 같은 커밋인지, `main`이 그 커밋의 조상인지 확인하고 옮깁니다.
+   ```sh
+   SHA=$(git rev-parse "$BRANCH")
+   bash scripts/ci-passed.sh "$SHA" && git fetch origin && git merge-base --is-ancestor origin/main "$SHA" && git push origin "$SHA:refs/heads/main"
+   ```
+   - 병합 커밋을 만들지 않습니다. 병합 커밋이나 GitHub의 병합 버튼(squash·rebase 포함)은 커밋 번호를 바꾸므로 검사한 적 없는 커밋이 됩니다.
+   - `main`이 그 사이 앞서 나갔으면 아무것도 올라가지 않습니다. 브랜치에 `origin/main`을 합치고 1번부터 다시 합니다. 강제로 올리지 않습니다.
+4. `main`에 올리면 같은 커밋으로 CI가 한 번 더 돕니다. 이미 통과했으니 그 실행은 취소합니다. `ci-passed.sh`와 `release-mac.ts`는 그 커밋에서 통과한 실행이 하나라도 있으면 통과로 봅니다.
+   ```sh
+   gh run list --workflow ci --branch main --commit "$SHA"
+   gh run cancel <실행 번호>
+   ```
+
+### 시험이 도는 방식
+
+- CI(`.github/workflows/ci.yml`)는 `main`·`native-redesign`에 올릴 때와 그 두 가지로 가는 PR마다, 그리고 `gh workflow run ci --ref <브랜치>`로 부를 때 돕니다. 작업은 서버 시험(`server`), 알림 중계 시험(`relay`, `check.sh relay`: `relay/functions`의 타입 검사와 시험, Node 22, 이 작업만 Linux), 앱 시험(`native`, `check.sh swift`), 앱 빌드(`apps`, `check.sh build`: Mac·iPhone 앱을 서명 없이 컴파일) 넷이고, 모두 통과해야 초록입니다.
 - `bash scripts/check.sh server`는 시험 파일마다 새 프로세스를 띄우고 한 번에 네 개씩 나란히 돌립니다(`scripts/run-test-files.ts`). 동시에 돌릴 수는 `IAMCEO_TEST_JOBS`로 바꿉니다(`1`이면 하나씩). 출력은 파일이 끝날 때 한 덩어리로 나오고, 응답 시간을 재는 파일 둘은 나머지가 끝난 뒤 혼자 돕니다. 실패한 파일은 마지막에 하나씩 새 프로세스에서 한 번 더 돌려 통과하면 FLAKY, 또 실패하면 FAILED로 알립니다(`IAMCEO_TEST_RETRY=0`이면 다시 돌리지 않습니다). 파일을 적으면 그 파일만 한 프로세스에서 돌립니다.
 - `check.sh swift`와 `check.sh ios`는 빌드 폴더를 이 체크아웃의 `.tmp/check/`에 남겨 다음 실행에서 바뀐 것만 다시 컴파일합니다. git에는 들어가지 않고, 언제든 지워도 됩니다(체크아웃마다 따로 자리를 차지하므로 다 쓴 작업 폴더에서는 지웁니다). `IAMCEO_CHECK_CLEAN=1`을 주면 임시 폴더에서 처음부터 빌드하고 남기지 않습니다. CI와 `release-mac.ts`는 늘 새로 받은 소스에서 돌아 처음부터 빌드합니다.
 - **iPhone 시험은 로컬에서만 돕니다.** `bash scripts/check.sh ios`가 같은 앱 시험(`native/Tests`)을 iPhone 시뮬레이터에서 돌립니다(`native/project.yml`의 `IAMCEO-iOS-Tests`). Mac에서만 되는 시험은 `#if os(macOS)` 안에 두고, iPhone 전용 경로(입력칸, 배경 복귀, 알림 탭)는 `IPhoneOnlyTests.swift`가 봅니다. `bash scripts/check.sh`(전체)에도 들어 있고, iPhone 시뮬레이터가 없는 Mac에서는 건너뛰었다고 알립니다.
@@ -220,3 +249,13 @@ bun scripts/release-ios.ts api GET '/v1/apps?fields[apps]=bundleId'
 - **Mac 앱**: `bun run build:native`로 빌드한 뒤 `bash scripts/install-mac.sh <빌드한 IAMCEO.app> --dry-run`
   - 서명을 먼저 하고 설치합니다. 서명하지 않은 앱을 그대로 넣으면 macOS가 다른 앱으로 보고 키체인 창을 띄운 채 앱이 멈춥니다. 팀과 서버 실행 파일의 권한은 설치된 앱에서 읽고, 인증서는 `SIGN_IDENTITY`나 키체인에서 찾습니다. 서명 조건이 설치된 앱과 같을 때만 바꿉니다.
   - 앞 앱은 데이터 폴더의 `backups/app-pre-<판>-<시각>/`에 두고, 새 앱을 넣지 못하면 제자리로 돌려놓습니다. 새 앱은 옆에 먼저 복사해 서명을 확인한 뒤 이름만 바꿉니다. 설치된 앱보다 낮은 판은 `--version`을 적어야 넣습니다.
+
+### 배포한 뒤에 셀 것
+
+묻는 횟수를 줄이려고 고친 판이면, 배포하고 한 주 뒤에 그 앞 한 주와 견줍니다. 결재 카드만 세면 줄어든 결재가 승인 창으로 옮겨 갔을 때 알 수 없으므로 둘을 함께 셉니다. DB는 읽기 전용으로 엽니다.
+
+```sh
+sqlite3 -readonly -header -column ~/.iamceo/iamceo.db "SELECT date(created_at, 'localtime') AS 날짜, sum(tool_permission_json IS NULL) AS 결재, sum(tool_permission_json IS NOT NULL) AS 승인창 FROM decisions WHERE created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-14 days') GROUP BY 1 ORDER BY 1"
+```
+
+`승인창`은 앱의 결재함에 카드로 올라온 도구 승인 요청입니다. CLI 화면에만 뜬 승인 창은 여기에 들어가지 않습니다.

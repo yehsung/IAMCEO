@@ -2,7 +2,7 @@
 # 감독자: 같은 태그를 release-mac.ts --ref vX.Y.Z --upload 로 빌드/서명/공증/첨부,
 # DMG와 설치를 확인한 다음 gh release edit vX.Y.Z --draft=false --latest 로 공개한다.
 # release-mac.ts --upload --publish 는 확인을 마친 감독자용 선택 경로다.
-# 순서: main 에 올리기 → ci 통과 → 태그(docs/releasing.md 2절). 같은 커밋에서 ci 가 통과했으면 여기서 호환 검사와 서버 시험을 다시 돌리지 않는다.
+# 순서: 출시 가지에서 ci 통과 → 같은 커밋을 main 으로 → 태그(docs/releasing.md 2절·6절). 같은 커밋에서 ci 가 통과했으면 여기서 호환 검사와 서버 시험을 다시 돌리지 않는다.
 name: release
 on:
   push:

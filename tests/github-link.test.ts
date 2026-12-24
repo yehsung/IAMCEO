@@ -563,3 +563,12 @@ test("DB 사본으로 뜬 시험 서버는 올리지도 지켜보지도 않고, 
   expect([(await run("sleep 30 & sleep 30", { timeoutMs: 200 })).timedOut, (await run("(sleep 20 &) ; echo ok")).stdout, Date.now() - started < 4_000]).toEqual([true, "ok\n", true]);
   expect(cutLog(Array.from({ length: 50 }, (_, i) => `줄 ${i}`).join("\n"), 40).split("\n").at(-1)).toBe("줄 49");
 });
+
+test("git replace 로 바꿔 보이는 커밋은 카드와 '바뀐 파일 보기'에 진짜로 올라갈 내용을 보인다", async () => {
+  const t = await world(), base = head(t.work), key = `ghp_${"a1".repeat(18)}`;
+  const real = commit(t.work, { "a.txt": "1", "hidden.txt": key }, "진짜");
+  ok(t.work, "checkout", "-q", "--detach", base); const shown = commit(t.work, { "a.txt": "1" }, "보이는 것");
+  ok(t.work, "checkout", "-q", "main"); ok(t.work, "replace", real, shown); ok(t.work, "reset", "-q", "--hard");
+  const card = await t.push(), set = await (await t.http("GET", `changes/project?scope=merge:${base}-${real}`)).json() as { key: string; files: { path: string }[] };
+  expect([card.change?.files, card.change?.risks, set.key, set.files.map(f => f.path)]).toEqual([2, ["secret"], card.change!.key, ["a.txt", "hidden.txt"]]);
+});

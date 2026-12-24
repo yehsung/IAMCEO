@@ -187,11 +187,15 @@ export const spawnGit: GitSpawn = async (argv, { timeoutMs, env, input, keep }) 
   return { code, stdout, stderr, timedOut, ...(truncated && !timedOut ? { truncated: true as const } : {}) };
 };
 
-/** git 에 넘길 환경: GIT_*·SSH_ASKPASS 등 제거, GIT_TERMINAL_PROMPT=0. 읽기 명령에는 GIT_OPTIONAL_LOCKS=0(팀장의 index.lock 과 다투지 않게). */
+/**
+ * git 에 넘길 환경: GIT_*·SSH_ASKPASS 등 제거, GIT_TERMINAL_PROMPT=0. 읽기 명령에는 GIT_OPTIONAL_LOCKS=0(팀장의 index.lock 과 다투지 않게).
+ * refs/replace 는 따르지 않는다: git 은 읽을 때만 바꿔 보이고 올릴 때는 원래 커밋을 보내므로, 카드에 보인 것과 GitHub 에 올라가는 것이 달라진다.
+ */
 export function gitEnv(base: NodeJS.ProcessEnv, read: boolean): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(githubEnvironment(base))) if (value !== undefined && !key.startsWith("GH_")) out[key] = value;
   out.GIT_TERMINAL_PROMPT = "0";
+  out.GIT_NO_REPLACE_OBJECTS = "1";
   if (read) out.GIT_OPTIONAL_LOCKS = "0";
   return out;
 }

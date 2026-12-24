@@ -83,7 +83,7 @@ final class ScheduleTests: XCTestCase {
         XCTAssertNil(ScheduleText.problem(schedule { $0.lastRun = ScheduleRun(outcome: .sent) }))
         XCTAssertEqual(ScheduleText.problem(schedule { $0.state = .missed; $0.waiting = .runnerOff; $0.lastRun = late }), "제때 하지 못했어요. 눌러서 시각을 다시 정할 수 있어요")
         XCTAssertEqual(ScheduleText.problem(schedule { $0.waiting = .runnerOff; $0.lastRun = late }), "프로젝트 실행이 꺼져 있어 쉬고 있어요")
-        XCTAssertEqual(ScheduleText.problem(schedule { $0.waiting = .secretaryOff }), "비서 모드가 꺼져 있어 쉬고 있어요")
+        XCTAssertEqual(ScheduleText.problem(schedule { $0.waiting = .secretaryOff }), "비서가 없어 쉬고 있어요")
         XCTAssertEqual(ScheduleText.problem(schedule { $0.waiting = .archived }), "보관한 프로젝트라 쉬고 있어요")
         XCTAssertEqual(ScheduleText.problem(schedule { $0.lastRun = late }), "지난번은 제때 하지 못해 건너뛰었어요")
         XCTAssertEqual(ScheduleText.problem(schedule { $0.lastRun = ScheduleRun(outcome: .skipped) }), "앞의 일이 안 끝나 지난번은 건너뛰었어요")

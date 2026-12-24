@@ -1860,10 +1860,16 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.0: 모드가 꺼진 프로젝트의 비서. 끌 때 잠재우기가 늦어져(턴이 도는 중) 이어진 턴이다. 대표 글은 이미 총괄에게 넘겼고 비서의 post 는
     // secretary_mode_off 로 거절되므로, 보고 보완을 보내면 비서가 다시 깨어 거절당하기를 되풀이한다. 보내지 않고 잠재우기(펌프 끝·30초 틱)에 맡긴다.
     if (member.kind === "secretary" && !this.store.secretaryModeOn(member.projectId)) return;
-    if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core" || run.reason === "awaiting_delegation" || this.runtime(member.id).delegated) return;
+    if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core") return;
+    const delegated = run.reason === "awaiting_delegation" || this.runtime(member.id).delegated;
     const deliveries = run.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
-    if (!deliveries.some(d => d.wake) || deliveries.every(isTidy)) return;
     const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")));
+    // 0.4.0(S1): 하던 턴에 훅으로 받은 글과 그 글을 준 때. 그 앞에 남긴 보고·알림·맡김은 그 글을 처리한 흔적이 아니다. 보완 턴이면 앞 실행이 받은 글까지 본다.
+    const heard = this.hookHeard(member.id, supplementOnly ? [...deliveries, ...this.supplementSource(member, deliveries)] : deliveries);
+    // 비서 모드의 PM 이 훅으로 받은 요청(덧붙임·취소)은 그 턴이 다른 일을 맡긴 턴이어도 따로 본다.
+    const pmHeard = heard.length && isPm(this.store, member) ? this.pmHeardGap(member, heard) : null;
+    if (delegated) { if (pmHeard?.length) this.requestPmNotify(member, run, "request", pmHeard, supplementOnly); return; }
+    if (!deliveries.some(d => d.wake) || deliveries.every(isTidy)) return;
     // 총괄의 직원 보고 확인 턴에는 대표에게 다시 최종 보고를 요구하지 않는다.
     // 0.3.0(S4): 비서 요청(request)으로 깬 PM 의 턴은 대표의 일이다. 모드가 켜져 있으면 아래 pmNotifyGap 이 owner_notify 로 판정한다(post 는 세지 않는다).
     // 이 아래의 request 갈래는 요청을 받은 뒤 모드가 꺼져 총괄로 돌아온 턴에만 닿는다(예전처럼 어떤 보고든 센다). 비서의 소식(news)으로 깬 턴에는 요구하지 않는다.
@@ -1873,10 +1879,10 @@ export class Orchestrator implements OrchestratorApi {
     // 비서 요청을 받은 턴과, 팀장 완료로 '보고됨'이 된 요청의 보고를 받은 턴이 대상이다. 그 밖의 PM 턴은 아래 예전 판정 그대로다.
     if (isPm(this.store, member)) {
       const gap = this.pmNotifyGap(member, run, deliveries, supplementOnly);
-      if (gap) {
-        if (gap.missing.length) this.requestPmNotify(member, run, gap.kind, gap.missing, supplementOnly);
-        return;
-      }
+      const missing = [...new Set([...gap?.missing ?? [], ...pmHeard ?? []])];
+      if (missing.length) { this.requestPmNotify(member, run, pmHeard?.length ? "request" : gap!.kind, missing, supplementOnly); return; }
+      // 훅으로 받은 요청은 위에서 다 봤다. 대표가 PM 에게 직접 쓴 글까지 하던 턴에 받았으면 그 글의 보고는 아래에서 본다.
+      if (gap && !heard.some(h => h.delivery.kind === "user_message" || h.delivery.kind === "answer") || !gap && pmHeard && !ownerWork && !supplementOnly) return;
     }
     if (!supplementOnly && member.kind !== "worker" && !ownerWork && !requests.length) return;
     // 0.3.5: 서버가 완료를 돌려보내 진행 글로 끝낸 턴. 그 글은 PM 을 깨우지 않고, 진행으로 남기라고 한 것은 서버이니 다시 묻지 않는다. 글을 PM 에게 깨우는 보고로 넘긴다.
@@ -1892,7 +1898,7 @@ export class Orchestrator implements OrchestratorApi {
       return;
     }
     // 0.4.0(S1): 하던 턴에 받은 글이 있으면 그 글을 준 뒤에 쓴 보고만 센다. 그 앞의 완료 보고는 그 글의 답이 아니다.
-    const givenAt = deliveries.filter(d => d.wake).map(d => this.store.latestDispatchFor(member.id, d.id)).filter(x => x?.channel === "hook").map(x => x!.createdAt).sort().at(-1);
+    const givenAt = heard.filter(h => !pmHeard || h.delivery.kind !== "request").map(h => h.at).sort().at(-1);
     if (this.store.hasExecutionReport(givenAt ? { ...run, createdAt: givenAt, deliveryIds: [] } : run, opts)) return;
     this.store.claimExecutionNotice(run.runId, "report", () => {
       if (supplementOnly) {
@@ -1940,6 +1946,9 @@ export class Orchestrator implements OrchestratorApi {
       base = source.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
       if (source.createdAt < since) since = source.createdAt;
     }
+    // 0.4.0(S1): 하던 턴에 훅으로 받은 글은 준 때부터 세어야 한다(pmHeardGap).
+    const heard = new Set(this.hookHeard(member.id, base).map(h => h.delivery.id));
+    if (heard.size) base = base.filter(d => !heard.has(d.id));
     if (base.some(d => d.wake && (d.kind === "user_message" || d.kind === "answer"))) return null;
     const book = secretaryBook(this.store);
     const requestIds = [...new Set(base.filter(d => d.wake && d.kind === "request").map(d => REQUEST_HEAD.exec(d.text)?.[1]).filter((id): id is string => !!id))];
@@ -1951,6 +1960,36 @@ export class Orchestrator implements OrchestratorApi {
     const reported = book.reportedRequestsByReports(member.projectId, reports);
     if (!reported.length && !supplementOnly) return null;
     return { kind: "reported", missing: reported.filter(id => !book.notifiedSince(member.projectId, member.id, since, id)) };
+  }
+
+  /** 0.4.0(S1): 이 전달들 가운데 하던 턴에 훅으로 준 것과 그때. */
+  private hookHeard(memberId: string, deliveries: readonly Delivery[]): { delivery: Delivery; at: string }[] {
+    return deliveries.flatMap(delivery => {
+      const dispatch = delivery.wake ? this.store.latestDispatchFor(memberId, delivery.id) : null;
+      return dispatch?.channel === "hook" ? [{ delivery, at: dispatch.createdAt }] : [];
+    });
+  }
+  /** 보고 보완 턴이 잇는 앞 실행의 전달. */
+  private supplementSource(member: Member, deliveries: readonly Delivery[]): Delivery[] {
+    const id = deliveries.map(d => /^\[시스템\] 보고 보완: 실행 (\S+)의 결과/.exec(d.text)?.[1]).find(Boolean), source = id ? this.store.getExecutionJournal(id) : null;
+    return source?.memberId === member.id ? source.deliveryIds.map(x => this.store.getDelivery(x)).filter((d): d is Delivery => !!d) : [];
+  }
+  /**
+   * 0.4.0(S1): 비서 모드의 PM 이 하던 턴에 훅으로 받은 요청 글(덧붙임·취소) 가운데 받은 뒤 처리한 흔적이 없는 요청. 그 글을 준 때 뒤에 그 요청을 든(또는
+   * 요청을 적지 않은) owner_notify 를 남겼거나, 그 요청으로 팀장에게 일을 맡겼거나, 결재를 열어 두었으면 처리한 것이다. 다른 요청의 알림은 세지 않는다.
+   */
+  private pmHeardGap(member: Member, heard: readonly { delivery: Delivery; at: string }[]): string[] | null {
+    const last = new Map<string, string>();
+    for (const { delivery, at } of heard) {
+      const id = delivery.kind === "request" ? REQUEST_HEAD.exec(delivery.text)?.[1] : undefined;
+      if (id && at > (last.get(id) ?? "")) last.set(id, at);
+    }
+    if (!last.size) return null;
+    if (this.store.listOpenDecisionsByMember(member.id).length) return [];
+    return [...last].filter(([id, at]) => !this.store.db.query(`SELECT 1 FROM owner_request_links WHERE request_id = ?1 AND created_at >= ?2
+      UNION ALL SELECT 1 FROM messages m JOIN owner_digest_items i ON i.ref_type = 'message' AND i.ref_id = m.id
+        WHERE m.project_id = ?3 AND m.member_id = ?4 AND m.at >= ?2 AND i.kind IN ('owner_notify','owner_quiet','request_done','request_blocked') AND (i.request_id = ?1 OR i.request_id IS NULL) LIMIT 1`)
+      .get(id, at, member.projectId, member.id)).map(([id]) => id);
   }
 
   /**

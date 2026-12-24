@@ -206,11 +206,6 @@ struct SecretaryTopFade: View {
 
     private var stops: [(CGFloat, Double)] {
         if reduceTransparency || contrast == .increased { return Self.solid }
-        #if DEBUG
-        // 화면 견본: 진하기를 견준다.
-        if LaunchOptions.arguments.contains("--top-fade-light") { return [(0, 0.72), (0.3, 0.64), (0.6, 0.46), (0.8, 0.24), (1, 0)] }
-        if LaunchOptions.arguments.contains("--top-fade-strong") { return [(0, 0.92), (0.3, 0.88), (0.6, 0.74), (0.8, 0.46), (1, 0)] }
-        #endif
         return Self.soft
     }
 
@@ -266,17 +261,7 @@ enum SecretaryDrawerMath {
 private struct SecretaryDrawerBack: ViewModifier {
     let progress: CGFloat
     func body(content: Content) -> some View {
-        #if DEBUG
-        // 화면 견본: `--menu-way-visual`·`--menu-way-still` 로 다른 길과 견준다.
-        if LaunchOptions.arguments.contains("--menu-way-visual") {
-            let progress = progress
-            content.visualEffect { view, _ in view.scaleEffect(SecretaryDrawerMath.backScale(progress)).offset(x: SecretaryDrawerMath.backShift(progress)) }
-        } else if LaunchOptions.arguments.contains("--menu-way-still") {
-            content
-        } else { content.modifier(Shrink(progress: progress).ignoredByLayout()) }
-        #else
         content.modifier(Shrink(progress: progress).ignoredByLayout())
-        #endif
     }
 
     private struct Shrink: GeometryEffect {

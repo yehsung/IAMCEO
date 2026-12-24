@@ -923,19 +923,6 @@ private func keepsEnglishReason(_ raw: String) -> Bool {
         && text.range(of: #"\([^()]* error -?\d+\.?\)"#, options: .regularExpression) == nil
 }
 
-/// 을/를 after a Korean word (by its last syllable's final consonant).
-/// 영어 화면에는 조사가 없다(빈 글자).
-func objectParticle(_ word: String) -> String { !appUsesParticles ? "" : hasFinalConsonant(word) ? "을" : "를" }
-/// 이/가 — the subject form, same rule.
-func subjectParticle(_ word: String) -> String { !appUsesParticles ? "" : hasFinalConsonant(word) ? "이" : "가" }
-private func hasFinalConsonant(_ word: String) -> Bool {
-    // 0.3.1(A13): 비서 모드의 PM 은 화면에서 'PM'(피엠)이라 받침이 있다('PM이', 'PM을'). 정확히 'PM' 일 때만이다:
-    // 'PM'으로 끝나는 다른 이름(모드 꺼진 프로젝트의 '결제 PM' 등)의 조사는 예전 그대로 둔다(critic D2).
-    if word == "PM" { return true }
-    guard let scalar = word.unicodeScalars.last, (0xAC00...0xD7A3).contains(scalar.value) else { return false }
-    return (scalar.value - 0xAC00) % 28 != 0
-}
-
 /// Why a delivery is still waiting, in the CEO's words (server `waitReason`, wave UX-T1), with how long it has waited.
 /// Shared by the chat bubble's status line, 홈 and the member page: one wording everywhere.
 /// `reason`: next_turn · run_limit · member_busy · waking · receipt_check · approval · manual_control · runner_off · archived

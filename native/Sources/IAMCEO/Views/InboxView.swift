@@ -2246,29 +2246,6 @@ struct ErrorLine: View {
 
 // MARK: - Text helpers
 
-/// Final consonant index of the last Hangul syllable (0 = none), or nil when the word does not end in Hangul.
-private func finalConsonant(_ word: String) -> UInt32? {
-    // 0.3.1(A13): 비서 모드의 PM('PM' = 피엠, 받침 ㅁ). 정확히 'PM' 일 때만(Presentation.swift hasFinalConsonant 와 같은 규칙).
-    if word.trimmingCharacters(in: .whitespacesAndNewlines) == "PM" { return 16 }
-    guard let scalar = word.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.last,
-          (0xAC00...0xD7A3).contains(scalar.value) else { return nil }
-    return (scalar.value - 0xAC00) % 28
-}
-
-/// "로" / "으로" for the word, "(으)로" when it cannot be decided.
-func particleRo(_ word: String) -> String {
-    guard appUsesParticles else { return "" }
-    guard let jong = finalConsonant(word) else { return "(으)로" }
-    return jong == 0 || jong == 8 ? "로" : "으로"
-}
-
-/// "이" / "가" for the word, "이(가)" when it cannot be decided.
-func particleIGa(_ word: String) -> String {
-    guard appUsesParticles else { return "" }
-    guard let jong = finalConsonant(word) else { return "이(가)" }
-    return jong == 0 ? "가" : "이"
-}
-
 /// An answer must refer to the exact content the person reviewed, even while polling updates the store.
 struct DecisionReview {
     private(set) var decision: Decision

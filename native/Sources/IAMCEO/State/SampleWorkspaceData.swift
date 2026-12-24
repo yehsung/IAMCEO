@@ -32,7 +32,10 @@ enum SampleWorkspaceData {
    "github": false,
    "programs": false,
    "preview": false,
-   "leftovers": false
+   "leftovers": false,
+   "ownerAddress": true,
+   "schedules": false,
+   "hqSecretary": false
   }
  },
  "models": {
@@ -4209,7 +4212,10 @@ enum SampleWorkspaceData {
    "github": false,
    "programs": false,
    "preview": false,
-   "leftovers": false
+   "leftovers": false,
+   "ownerAddress": true,
+   "schedules": false,
+   "hqSecretary": false
   }
  },
  "models": {

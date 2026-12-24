@@ -13,6 +13,7 @@ import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
 import { requestSources, scheduledMark } from "../schedule-consent.ts";
+import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
@@ -288,6 +289,7 @@ export class SecretaryFlows {
       }
       if (!pm) throw new ApiError(409, "요청을 받을 PM(총괄)이 없습니다. 실행이 꺼진 프로젝트입니다", "request_no_pm");
       const id = newId("rq_");
+      schedules(this.store).finishAsked(sources);
       // 0.3.1(C5): 문장에는 요청 번호가 없다. 값 id 는 앱이 이 글을 요청판의 줄과 잇는 데 쓴다.
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_record", { id, summary: clipLine(summary, 200) }) });
@@ -465,6 +467,7 @@ export class SecretaryFlows {
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_amend_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, added.flatMap(m => m.attachments));
+      schedules(this.store).finishAsked(sources);
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
         text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, (rest ? sources : added).map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null) });
       book.addSources(request.id, added.map(m => m.id), clipText(added.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));

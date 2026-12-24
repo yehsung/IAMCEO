@@ -735,6 +735,11 @@ export const SERVER_TEXTS = {
   "run.ended": { ko: "켜 둔 프로그램이 일을 마치고 끝났다: {name}", en: "The program '{name}' finished and exited" },
   "run.idle": { ko: "24시간 동안 쓰지 않은 프로그램을 껐다: {name}. 필요하면 run start 로 다시 켠다", en: "The program '{name}' went unused for 24 hours, so it was stopped. Use run start if you need it again" },
   "run.start_failed": { ko: "대표가 허락했지만 프로그램을 켜지 못했다: {name}. {reason}", en: "The owner allowed it, but '{name}' couldn't be started: {reason}" },
+  // ---- 0.4.0 예약(server/schedule-runs.ts). 비서(본사는 본사 AI)의 이름으로 남긴다. 제때 하지 못한 까닭은 서버가 늘 알지 못해 말하지 않는다 ----
+  "chat.schedule_missed_one": { ko: "{when}에 잡아 둔 '{title}' 예약을 제때 하지 못했어요. 지금 할까요?", en: "I couldn't run '{title}' as scheduled ({when}). Should I do it now?" },
+  "chat.schedule_missed_repeat": { ko: "{when} '{title}' 예약을 제때 하지 못해 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "I missed '{title}' ({when}), so I'm skipping this one. Next is {next}." },
+  "chat.schedule_missed_many": { ko: "예약 {count}건을 제때 하지 못했어요. 지금 할 것이 있으면 말해 주세요.", en: "{count} scheduled tasks didn't run on time. Tell me if any should run now." },
+  "chat.schedule_skipped": { ko: "지난번 '{title}' 일이 아직 안 끝나서 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "The last '{title}' isn't finished, so I skipped this one. Next is {next}." },
   // ---- 서버의 Mac 스크립트 알림(osascript) 전용. 앱 표에는 넣지 않는다 ----
   "notice.api_usage.title": { ko: "API 연결·사용 한도", en: "Internet connection · usage limit" },
   "notice.approval_wait.title": { ko: "{name} 승인 대기", en: "{name} is waiting for approval" },

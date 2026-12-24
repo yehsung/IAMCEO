@@ -14,7 +14,7 @@ const pad = (n: number, size = 2): string => String(n).padStart(size, "0");
 // ---- 날짜(YYYY-MM-DD). 셈은 그 날짜의 UTC 0시로 한다 ----
 const dayMs = (date: string): number => Date.parse(`${date}T00:00:00Z`);
 const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-const addDays = (date: string, days: number): string => dateOf(dayMs(date) + days * DAY_MS);
+export const addDays = (date: string, days: number): string => dateOf(dayMs(date) + days * DAY_MS);
 /** 월요일이 1, 일요일이 7. */
 const weekdayOf = (date: string): number => new Date(dayMs(date)).getUTCDay() || 7;
 const lastDayOf = (date: string): number => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).getUTCDate();

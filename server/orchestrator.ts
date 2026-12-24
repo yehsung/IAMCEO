@@ -126,6 +126,7 @@ import { flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { callsOwner } from "./owner-address.ts";
 import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
+import { ScheduleRunner } from "./schedule-runs.ts";
 import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
@@ -776,6 +777,7 @@ export class Orchestrator implements OrchestratorApi {
   private readonly idleSleeper: IdleSleeper;
   /** 대표 쪽 업무 흐름: 메시지·결재 답·할 일, 받을 사람 없이 멈춘 대표의 글(flows/owner.ts). */
   private readonly ownerFlows: OwnerFlows;
+  private readonly scheduleRunner: ScheduleRunner;
   /** 직원 쪽 업무 흐름: MCP 도구·지시·보고·ask·결재 닫기·수신함(flows/member.ts). */
   private readonly memberFlows: MemberFlows;
   /** 0.3.0 비서 모드 흐름: 요청 추적판·PM 의 대표 알림·소식 묶음·비서의 결재 답(flows/secretary.ts). */
@@ -970,6 +972,8 @@ export class Orchestrator implements OrchestratorApi {
       wakeInbox: memberId => this.memberFlows.wakeInbox(memberId),
       reportText: message => this.memberFlows.reportText(message),
     });
+    this.scheduleRunner = new ScheduleRunner({ store: this.store, paused: () => this.closed || this.recovering, pump: memberId => this.pump(memberId),
+      send: (projectId, req, record) => this.ownerFlows.sendUserMessage(projectId, req, { scheduled: { record } }) });
     this.memberFlows = new MemberFlows({
       store: this.store,
       host: this,
@@ -2496,6 +2500,8 @@ export class Orchestrator implements OrchestratorApi {
     this.tickStep("orphans", () => void this.ownerFlows.retryOrphans().catch((e) => console.warn("보류된 말 전달 재시도 실패:", (e as Error).message)));
     // 0.3.0(S5): 닫는 때가 지난 소식 창을 비서에게 보낸다(급한 항목은 커밋 뒤 바로 보낸다: Store.onDigestDue).
     this.tickStep("owner_digest", () => { this.secretaryFlows.flushDigests(); });
+    // 0.4.0: 때가 된 예약. 아침 브리핑과 먼저 제안하기도 이 틱을 함께 쓴다.
+    this.tickStep("schedules", () => { void this.scheduleRunner.tick().catch(e => console.warn("예약 실행 실패:", (e as Error).message)); });
     // 0.3.0: 모드가 꺼졌는데 잠들지 않은 비서(끌 때 잠재우지 못함)를 다시 잠재운다.
     for (const m of members) if (m.kind === "secretary") this.tickStep(`secretary_retire:${m.id}`, () => this.retryRetiredSecretary(m));
     this.tickStep("pump", () => {
@@ -5763,7 +5769,7 @@ export class Orchestrator implements OrchestratorApi {
       this.releaseSlots();
       return this.judged(memberId, fresh.some(d => d.wake) ? "retry_wait" : later.size ? "ask_hold" : "no_wake");
     }
-    fresh = this.tidyWaitingNotices(member, fresh);
+    fresh = this.ownerFlows.refreshScheduled(member, this.tidyWaitingNotices(member, fresh));
     // 0.2.7 묶음 5 검토: 깨어 있는 동안 바뀐 대표 상시 규칙(압축 뒤 다시 알릴 목록 포함)은 대기열에 미리 두지 않고, 실제로 봉투를 보낼 이때 한 건으로 만들어 싣는다.
     // 재시작으로 끊긴 일의 이어가기 글은 혼자 나가므로(sendablePending) 그 봉투에는 싣지 않는다.
     const resumeId = this.store.getRestartWake(memberId)?.resumeId;

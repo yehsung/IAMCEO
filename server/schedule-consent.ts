@@ -20,9 +20,9 @@ function has(db: Database): boolean {
 export const spokenNow = (db: Database): string => has(db) ? " AND NOT EXISTS (SELECT 1 FROM schedule_runs r WHERE r.message_id = messages.id)" : "";
 
 /** 예약으로 들어온 글이면 그 예약. */
-export function scheduledRun(db: Database, messageId: string): { scheduleId: string; repeat: boolean } | null {
-  const row = has(db) ? db.query<{ schedule_id: string; repeat: string }, [string]>("SELECT schedule_id, repeat FROM schedule_runs WHERE message_id = ?").get(messageId) : null;
-  return row ? { scheduleId: row.schedule_id, repeat: row.repeat !== "once" } : null;
+export function scheduledRun(db: Database, messageId: string): { scheduleId: string; repeat: boolean; dueAt: number } | null {
+  const row = has(db) ? db.query<{ schedule_id: string; repeat: string; due_at: number }, [string]>("SELECT schedule_id, repeat, due_at FROM schedule_runs WHERE message_id = ?").get(messageId) : null;
+  return row ? { scheduleId: row.schedule_id, repeat: row.repeat !== "once", dueAt: row.due_at } : null;
 }
 
 interface Row { id: string; quote: string; state: string; ever_repeat: number; sent: number }

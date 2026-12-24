@@ -318,6 +318,66 @@ private final class UXStateServer: @unchecked Sendable {
         XCTAssertEqual(store.selectedProjectID, "p"); XCTAssertTrue(store.canWrite)
     }
 
+    /// 능력 값을 바꿀 수 있는 서버(서버를 새 버전으로 바꾸거나 되돌린 것).
+    private func swappable(_ server: CoordinatorServer, _ flags: LockedFlags) throws -> IsolatedTestNetwork {
+        try IsolatedTestNetwork { request in
+            guard request.url?.path == "/api/capabilities" else { return try server.handle(request) }
+            guard let now = flags.value else { return IsolatedTestHTTPReply(status: 503) }
+            return IsolatedTestHTTPReply(data: try JSONEncoder().encode(ServerCapabilities(contractVersion: 2, capabilities: now)))
+        }
+    }
+    private final class LockedFlags: @unchecked Sendable {
+        private let lock = NSLock()
+        private var flags: CapabilityFlags?
+        init(_ flags: CapabilityFlags?) { self.flags = flags }
+        var value: CapabilityFlags? {
+            get { lock.withLock { flags } }
+            set { lock.withLock { flags = newValue } }
+        }
+    }
+
+    /// 떠 있는 앱이 옛 서버에 붙어 있다가 '서버를 새 버전으로 다시 시작'했다: 앱을 껐다 켜지 않아도 새 화면이 열린다. 되돌리면 다시 숨는다.
+    func testRestartRealtimeAsksAgainWhatTheServerCanDo() async throws {
+        let old = CapabilityFlags(realtime: true), new = CapabilityFlags(realtime: true, schedules: true, programs: true, briefing: true)
+        let server = CoordinatorServer(), clock = CoordinatorClock(), factory = CoordinatorSockets(), flags = LockedFlags(old)
+        let network = try swappable(server, flags)
+        let store = AppStore(session: network.session, persistCredentials: false,
+            realtime: RealtimeClient(factory: factory, clock: clock), clock: clock)
+        store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "fixture"
+        defer { store.disconnect() }
+        await store.connect()
+        XCTAssertFalse(store.serverSchedules); XCTAssertFalse(store.serverFeatures.briefing)
+        flags.value = new
+        await store.restartRealtime()
+        XCTAssertTrue(store.serverSchedules); XCTAssertTrue(store.serverFeatures.briefing); XCTAssertTrue(store.canWrite)
+        // 잠깐 읽지 못하면 앞 값을 그대로 둔다. 쓰기도 막히지 않는다.
+        flags.value = nil
+        await store.restartRealtime()
+        XCTAssertTrue(store.serverSchedules); XCTAssertTrue(store.serverFeatures.programs); XCTAssertTrue(store.canWrite)
+        flags.value = old
+        await store.restartRealtime()
+        XCTAssertFalse(store.serverSchedules); XCTAssertEqual(store.serverFeatures, ServerFeatures())
+    }
+
+    /// 앱은 그대로 두고 서버만 새로 배포했다(서버가 다시 켜져 세대가 바뀐다).
+    func testNewServerEpochAsksAgainWhatTheServerCanDo() async throws {
+        let helper = RealtimeNetworkTests()
+        let server = CoordinatorServer(), clock = CoordinatorClock(), factory = CoordinatorSockets()
+        let flags = LockedFlags(CapabilityFlags(realtime: true)), network = try swappable(server, flags)
+        guard let store = try await helper.connected(server, network, clock, factory) else { return }
+        defer { store.disconnect() }
+        XCTAssertFalse(store.serverSchedules)
+        flags.value = CapabilityFlags(realtime: true, schedules: true)
+        server.change { $0.epoch = "F"; $0.seq = 0 }
+        guard let socket = await factory.sockets.first else { return XCTFail("소켓 없음") }
+        try await socket.enqueue(.failure(URLError(.networkConnectionLost)))
+        for _ in 0..<20 where await factory.sockets.count < 2 { await settleAndAdvance(clock, .milliseconds(500)) }
+        guard let current = await factory.sockets.last else { return XCTFail("소켓 없음") }
+        try await helper.hello(current, epoch: "F")
+        for _ in 0..<20 where store.appliedSnapshotCursor?.epoch != "F" { await settleAndAdvance(clock, .milliseconds(500)) }
+        await eventually { store.serverSchedules }
+    }
+
     func testScopedSendActionsAllowOtherRecipientAndProjectWithoutDuplicatingSameTarget() async throws {
         let server = UXStateServer(), network = try IsolatedTestNetwork(handler: server.handle), store = makeStore(network)
         defer { store.disconnect() }

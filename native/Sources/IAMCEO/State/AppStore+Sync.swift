@@ -153,9 +153,10 @@ extension AppStore {
         }
     }
 
-    func discoverCapabilities(using client: APIClient? = nil) async {
+    /// `force`: 이미 읽었어도 다시 묻는다(서버가 다시 켜졌거나 새 버전으로 바뀌었을 수 있을 때). 읽는 동안과 읽지 못했을 때는 앞 값을 그대로 둔다.
+    func discoverCapabilities(using client: APIClient? = nil, force: Bool = false) async {
         // 일시적으로 실패한 조회는 다음 기회(복귀, 다시 연결, 실시간 hello)에 다시 한다.
-        guard !capabilitiesLoaded || capabilityProbeFailed, let api = client ?? api else { return }
+        guard force || !capabilitiesLoaded || capabilityProbeFailed, let api = client ?? api else { return }
         let epoch = generation, phase = foregroundGeneration
         do {
             let capabilities = try await api.capabilities()
@@ -318,7 +319,11 @@ extension AppStore {
                 }
                 if socketHello, highestRelevantSeq > snapshot.cursor.seq { dirty.formUnion(.snapshot) }
                 try applyWriteContext(snapshot)
-                if changedEpoch { dirty.formUnion([.diagnostics, .history, .activity, .delivery]) }
+                if changedEpoch {
+                    dirty.formUnion([.diagnostics, .history, .activity, .delivery])
+                    // 서버가 다시 켜졌다. 다른 버전일 수 있으니 할 수 있는 기능을 다시 묻는다.
+                    Task { [weak self] in await self?.discoverCapabilities(force: true) }
+                }
             } else if supportsSync, !optionalWriteContext { syncSupported = false }
             // Probe timestamps can change even when the domain cursor stays the same.
             apiOutage = result.sync.map { $0.apiOutage } ?? result.bootstrap.apiOutage

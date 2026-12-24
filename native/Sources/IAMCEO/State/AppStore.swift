@@ -849,9 +849,14 @@ final class AppStore: ProjectManagementStore {
         fallbackTask?.cancel(); fallbackTask = nil
         stopSocket()
         startSocket(); startFallback()
-        async let discovery: Void = discoverCapabilities()
-        await discovery
+        // 서버를 새 버전으로 다시 시작한 뒤에도 이 길로 온다. 할 수 있는 기능을 다시 묻고, 앞 값이 있으면 기다리지 않고 화면부터 읽는다.
+        let known = capabilitiesLoaded && !capabilityProbeFailed, synced = syncSupported
+        async let discovery: Void = discoverCapabilities(force: true)
+        if !known { await discovery }
         await refresh()
+        await discovery
+        // 기능을 알기 전에 읽은 상태에는 쓰기에 필요한 판 번호가 없다.
+        if known, !synced, syncSupported, validatedWriteGeneration != projectGeneration { await refresh() }
         // 알림 연결 조회가 앞서 실패해 비어 있으면 '다시 연결'에서도 다시 묻는다.
         if serverID == nil, api != nil { await refreshPushConnection() }
     }

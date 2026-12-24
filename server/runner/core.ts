@@ -35,7 +35,7 @@ import { HookShadow } from "./hook-compare.ts";
 import { HookEventReader, HookFileReader, hookEventsMark, hookEventsTrusted, isCompactEndHook, isHookEventsMark, type HookEventsMark } from "./hook-events.ts";
 import { hookEventsDir } from "./hooks.ts";
 import type { ScreenPromptOutcome, ScreenPromptReply } from "../tool-permission.ts";
-import type { FullRunner, RunnerEvent, RunnerMember, RunnerScreenPrompt, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, DeliveryProbe, DeliveryInspection, DeliveryRepair, DeliveryLogBaseline, RunnerTerminalIdentity, RunnerReattachResult, RunnerObservation } from "./types.ts";
+import type { ClearDraftResult, UnsentDraft, FullRunner, RunnerEvent, RunnerMember, RunnerScreenPrompt, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, DeliveryProbe, DeliveryInspection, DeliveryRepair, DeliveryLogBaseline, RunnerTerminalIdentity, RunnerReattachResult, RunnerObservation } from "./types.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { CORE_SIZE } from "../core-supervisor.ts";
 
@@ -2602,6 +2602,52 @@ export class CoreRunner implements FullRunner {
     if (["idle", "done", "error"].includes(state ?? "")) return true;
     return state === "working" && !!this.codexWatch.get(track)?.state;
   }
+  /** 입력칸을 비우는 ctrl+c 를 눌러도 되는가: 대표가 터미널을 쥐지 않았고, 쉬는 중이고, 뒤 작업이 없다(일하는 턴에 누르면 그 턴이 끊긴다). */
+  private canClearInput(track: Track, terminal: CoreTerminal): boolean {
+    return !this.manualLease(track.member.id) && this.methods.has("terminal.keys") && !this.claudeLingers(track, terminal) && ["idle", "done"].includes(this.stateOf(track, terminal) ?? "");
+  }
+  /** 0.4.0(S12, A-8): Claude 입력칸에 남은 글을 읽는다. 키를 누르지 않는다. 비었거나 알아볼 수 없으면 null. */
+  async unsentDraft(member: RunnerMember): Promise<UnsentDraft | null> {
+    const track = this.tracks.get(member.id);
+    if (!track || providerFor(track.member) !== "claude" || this.manualLease(member.id)) return null;
+    this.assertMember(track, member);
+    const terminal = await this.refresh(track);
+    return terminal.state === "live" ? this.readUnsent(terminal) : null;
+  }
+  private async readUnsent(terminal: CoreTerminal): Promise<UnsentDraft | null> {
+    const text = inputText((await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 })).text);
+    // 칸 너비로 접힌 줄은 창 크기에 따라 달라지므로 공백을 빼고 견준다.
+    return text ? { terminalId: terminal.address, text, hash: createHash("sha256").update(text.replace(/\s+/g, "")).digest("hex") } : null;
+  }
+  /**
+   * 0.4.0(S12, A-8): 대표가 카드에서 지우라고 한 글을 지운다. 화면을 다시 읽어 그 글 그대로일 때만 ctrl+c 를 한 번 누른다. 결과를 모르면 다시 누르지 않는다
+   * (빈 칸의 두 번째 ctrl+c 는 Claude 를 끝낼 수 있다). busy: 지금은 누를 수 없다(일하는 중·직접 조작·뒤 작업). 키는 가지 않았다.
+   */
+  async clearDraft(member: RunnerMember, expected: { terminalId: string; hash: string }): Promise<ClearDraftResult> {
+    let release: () => void;
+    try { release = this.reserve(member.id); } catch { return "busy"; }
+    try {
+      const track = this.tracks.get(member.id);
+      if (!track || providerFor(track.member) !== "claude") return "changed";
+      this.assertMember(track, member);
+      if (this.configuring.has(member.id) || track.pending || track.uncertain || track.completing || track.compact && !["failed", "succeeded"].includes(track.compact.phase)) return "busy";
+      const terminal = await this.refresh(track);
+      if (terminal.state !== "live" || terminal.address !== expected.terminalId) return "changed";
+      if (!this.canClearInput(track, terminal)) return "busy";
+      const { epoch } = track, draft = await this.readUnsent(terminal);
+      if (draft?.hash !== expected.hash) return "changed";
+      this.validateTrack(track);
+      if (track.terminal !== terminal || track.epoch !== epoch || !this.canClearInput(track, terminal)) return "busy";
+      this.bump(track);
+      try { await this.call("terminal.keys", { terminal: terminal.address, keys: ["ctrl+c"] }, this.sendTimeoutMs); }
+      catch (error) { return error instanceof CoreError && !error.uncertain ? "busy" : "unknown"; }
+      for (let read = 0; read < 10; read++) {
+        if (read) await Bun.sleep(100);
+        try { if (inputText((await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 })).text) === "") return "cleared"; } catch { return "unknown"; }
+      }
+      return "unknown";
+    } finally { release(); }
+  }
   /**
    * 0.2.7 배포 전 확인(real-cli P3): Claude 2.1.323 은 도는 압축을 Esc 로 끊으면 끊긴 명령('/compact 이어갈 일: …')을 입력칸에 되돌린다. 그 글 때문에
    * 다음 전달이 input_busy 로 거듭 거절됐다(실측 6번, 사람이 터미널에서 지울 때까지). 대표가 쓴 글은 절대 지우지 않으므로, 입력칸 글이 이 터미널·세션·세대의
@@ -2620,8 +2666,7 @@ export class CoreRunner implements FullRunner {
     if (mark?.id !== compact.id) this.compactDrafts.set(track, mark = { id: compact.id, cleared: false, noted: false });
     const squash = (text: string) => text.replace(/\s+/g, "");
     const exact = squash(draft) === squash(compact.command);
-    const safe = exact && !mark.cleared && !this.manualLease(track.member.id) && this.methods.has("terminal.keys") && !this.claudeLingers(track, terminal) &&
-      ["idle", "done"].includes(this.stateOf(track, terminal) ?? "");
+    const safe = exact && !mark.cleared && this.canClearInput(track, terminal);
     if (!safe) {
       if (!mark.noted && (exact || /^\/compact(?:\s|$)|^\[Pasted text #\d+/.test(draft))) {
         mark.noted = true;
@@ -2706,7 +2751,7 @@ export class CoreRunner implements FullRunner {
     if (providerFor(track.member) !== "claude" || !stopped || stopped.keyed) return false;
     if (stopped.terminalId !== terminal.address || stopped.sessionId !== track.sessionId || stopped.generation !== track.member.sessionGeneration) return false;
     if (!stoppedDraftMatches(draft, stopped.text)) return false;
-    if (this.manualLease(track.member.id) || !this.methods.has("terminal.keys") || this.claudeLingers(track, terminal) || !["idle", "done"].includes(this.stateOf(track, terminal) ?? "")) return false;
+    if (!this.canClearInput(track, terminal)) return false;
     // 지우면 그 글은 어디에도 없다. 키를 누르기 전에 다시 실을 글로 적는다. 전달 표지는 뺀다(앞 전달을 다시 받은 것으로 세지 않게).
     const text = stopped.text.replace(/#iamceo_[\w-]+/g, "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
     const parts = lost && lost.sessionId === track.sessionId ? lost.parts : [];

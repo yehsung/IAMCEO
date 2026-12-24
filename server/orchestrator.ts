@@ -122,6 +122,7 @@ import { SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
 import { lateReason } from "./late-reason.ts";
 import { BuildLane, installBuildLane } from "./build-lane.ts";
+import { DraftClear } from "./cards/draft-clear.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
 import { buildQueueOn, flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { callsOwner } from "./owner-address.ts";
@@ -724,6 +725,8 @@ export class Orchestrator implements OrchestratorApi {
   readonly interject: Interjector;
   /** 0.4.0(S3): 무거운 빌드 줄(server/build-lane.ts). 꺼져 있으면 아무것도 하지 않는다. */
   readonly builds: BuildLane;
+  /** 0.4.0(S12): 입력칸에 쓰던 글이 남아 지시가 막히면 묻는 카드(server/cards/draft-clear.ts). */
+  private readonly draftClear: DraftClear;
   private readonly deliveryEpoch = randomUUID();
   private readonly config: OrchestratorDeps["config"];
   private readonly runners: Map<Backend, Runner>;
@@ -853,6 +856,13 @@ export class Orchestrator implements OrchestratorApi {
       readyNow: memberId => this.interject.readyNow(memberId),
       resumed: memberId => { const member = this.store.getMember(memberId); if (member) this.noteToolProgress(member); },
     }));
+    this.draftClear = new DraftClear({
+      store: this.store,
+      draft: async member => { const runner = this.runners.get(this.backendOf(member)); return runner instanceof CoreRunner ? runner.unsentDraft(this.runnerMember(member, this.store.requireProject(member.projectId))) : null; },
+      clear: async (member, expected) => { const runner = this.runners.get(this.backendOf(member)); return runner instanceof CoreRunner ? runner.clearDraft(this.runnerMember(member, this.store.requireProject(member.projectId)), expected) : "changed"; },
+      asked: decision => this.notifyInbox(textRef("notice.decision.title", { name: decision.who }), decision.title),
+      cleared: memberId => void this.recheckMemberDelivery(memberId),
+    });
     this.store.setBuildWait(memberId => this.builds.waitOf(memberId));
     projectFlows(this.store).onChange((_projectId, before, after) => { if (before.interject !== after.interject) this.interject.sweep(); });
     this.restartReopen = new RestartReopen({
@@ -2488,7 +2498,7 @@ export class Orchestrator implements OrchestratorApi {
 
   private onTick(): void {
     this.tickStep("api_recovery", () => void this.apiRecovery.tick().catch(e => console.warn("API 복구 확인 실패:", e)));
-    this.tickStep("delayed_notice", () => { if (Date.now() - this.lastDeliveryNoticeCheck >= 30_000) { this.lastDeliveryNoticeCheck = Date.now(); this.notifyDelayedDeliveries(); } });
+    this.tickStep("delayed_notice", () => { if (Date.now() - this.lastDeliveryNoticeCheck >= 30_000) { this.lastDeliveryNoticeCheck = Date.now(); void this.draftClear.check(); this.notifyDelayedDeliveries(); } });
     // Gemini 모델 캐시가 없으면(agy 를 나중에 깔았거나 앞 갱신이 실패) 뒤에서 다시 건다. 파일은 10분에 한 번만 본다.
     // 쓰는 근거가 없어 건너뛴 갱신도 여기서 한다(Gemini 팀장을 처음 만든 뒤의 첫 틱).
     this.tickStep("gemini_models", () => this.geminiModels?.ensure());
@@ -5284,6 +5294,8 @@ export class Orchestrator implements OrchestratorApi {
     const verdict = this.store.pumpVerdict(member.id);
     // 방금 올린 결재의 답을 3분 기다리는 중이다. 곧 풀린다.
     if (verdict?.code === "ask_hold") return;
+    // 0.4.0(S12): 입력칸에 남은 글은 카드로 물었다. 같은 까닭으로 또 알리지 않는다.
+    if (this.draftClear.covers(member, d)) return;
     const wait = this.store.deliveryWait(d).waitReason;
     // 검토 뒤: 대표가 이미 그 까닭의 알림을 받았거나(한도 카드·장애 글·승인 창) 할 일이 없는 대기(동시 상한·보관)는 막힘으로 알리지 않는다.
     // 그 대기가 풀린 뒤에도 30분 넘게 막혀 있으면 그때의 사유로 다시 본다(막힘 표시는 알릴 때만 적는다).

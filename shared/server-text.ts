@@ -735,6 +735,15 @@ export const SERVER_TEXTS = {
   "run.ended": { ko: "켜 둔 프로그램이 일을 마치고 끝났다: {name}", en: "The program '{name}' finished and exited" },
   "run.idle": { ko: "24시간 동안 쓰지 않은 프로그램을 껐다: {name}. 필요하면 run start 로 다시 켠다", en: "The program '{name}' went unused for 24 hours, so it was stopped. Use run start if you need it again" },
   "run.start_failed": { ko: "대표가 허락했지만 프로그램을 켜지 못했다: {name}. {reason}", en: "The owner allowed it, but '{name}' couldn't be started: {reason}" },
+  // ---- 0.4.0(S12, A-8) 입력칸에 남은 글(server/cards/draft-clear.ts). 비서 모드를 켠 프로젝트에만 있다 ----
+  "card.draft_clear.title": { ko: "{name}에게 지시가 못 들어가고 있어요", en: "Instructions can't reach {name}" },
+  "card.draft_clear": { ko: "터미널 입력창에 쓰던 글이 남아 있어요: \"{text}\"\n\n지우면 기다리던 지시가 이어서 들어가요. 지운 글은 팀장 활동에 남겨 둘게요.", en: "There is unsent text in the terminal's input box: \"{text}\"\n\nIf you clear it, the waiting instructions will go in. The cleared text is kept in the team lead's activity." },
+  "card.draft_clear.option_clear": { ko: "지우고 이어서", en: "Clear it and continue" },
+  "card.draft_clear.option_keep": { ko: "그대로 두기", en: "Leave it" },
+  "card.draft_clear_gone": { ko: "입력창의 글이 없어지거나 바뀌어 닫았습니다", en: "Closed because the text in the input box is gone or has changed" },
+  "activity.draft_cleared": { ko: "입력창에 남아 있던 글을 지우고 기다리던 전달을 이어 넣습니다. 지운 글: {text}", en: "Cleared the text left in the input box; waiting deliveries continue. Cleared text: {text}" },
+  "activity.draft_clear_busy": { ko: "지금은 입력창의 글을 지울 수 없어 그대로 두었습니다(일하는 중이거나 터미널을 직접 조작하는 중)", en: "The text in the input box was left as is because it can't be cleared right now (working, or the terminal is under manual control)" },
+  "activity.draft_clear_unknown": { ko: "입력창의 글을 지웠는지 확인하지 못했습니다. 터미널에서 확인해 주세요", en: "Couldn't confirm that the text in the input box was cleared. Check the terminal" },
   // ---- 0.4.0(S3) 빌드 줄(server/build-lane.ts). activity.* 는 활동, build.* 는 그 팀장의 CLI 에게 ----
   "activity.build_waited": { ko: "다른 빌드가 끝나기를 {minutes}분 기다린 뒤 시작했습니다: {label}", en: "Started after waiting {minutes} min for another build: {label}" },
   "activity.build_waited_out": { ko: "다른 빌드가 {minutes}분 넘게 끝나지 않아 기다리지 않고 시작했습니다: {label}", en: "Another build was still running after {minutes} min, so this one started without waiting: {label}" },

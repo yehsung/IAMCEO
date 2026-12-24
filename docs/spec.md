@@ -162,6 +162,8 @@ history는 snapshot과 별도 캐시다. ID 중복 제거·진행 중 이벤트/
 - 넣는 글의 첫 줄에는 세션을 열 때마다 새로 만드는 코드가 있고 같은 코드가 지침(`roles/parts/interject.md`)에 있다. 코드가 없거나 다른 글은 팀장이 자료로만 본다. 확인 중인 훅 봉투가 있으면 DB를 33으로 내리지 않는다(`stepDownBlockers`).
 - `DeliveryWaitInfo.interject:true`는 이 길로 들어갈 대기다. `POST /api/messages/:id/interrupt`(몸 없음)는 아직 들어가지 않은 대표 글을 하던 턴을 멈추고 지금 넣는다. 같은 글로는 한 번만 멈추고, 이미 들어간 글이면 그대로 200이다. 넣은 것을 확인하는 중이면(훅으로 준 글이 사라진 것이 확인된 때는 빼고) 409 `message_interrupt_checking`, 멈출 수 없는 때면 409 `message_interrupt_refused`다.
 
+**입력창에 남은 글(0.4.0, 비서 모드, `server/cards/draft-clear.ts`).** Claude 팀장의 입력창에 쓰던 글이 남아 전달이 막히면(`input_busy`) IAMCEO는 그 글을 지우지 않는다. 기다리는 전달이 있고 같은 글로 10분 넘게 막혀 있으면 서버 카드 `draft_clear`(지우고 이어서·그대로 두기) 한 장으로 묻는다. '지우고 이어서'는 화면을 다시 읽어 글 지문·터미널이 같고, 쉬는 중이고, 뒤 작업과 직접 조작이 없을 때만 ctrl+c를 한 번 누른다(`CoreRunner.clearDraft`). 결과를 모르면 다시 누르지 않는다. 지운 글은 팀장 활동에 남는다. '그대로 두기'를 고른 글로는 다시 묻지 않고, 카드로 물은 막힘은 30분 지연 알림을 또 보내지 않는다. 글이 바뀌거나 없어지면 카드를 거둔다.
+
 **빌드 줄(0.4.0, `buildQueue` 설정, `server/build-lane.ts`).** 무거운 빌드(swift build·test·run, xcodebuild, gradle, `simctl create|boot` 등. 판정은 `server/build-detect.ts`)를 이 Mac 전체에서 정한 수(1~3)만큼만, 낮은 우선순위로 돌린다. 처음 값은 꺼짐이고, 꺼져 있으면 훅을 싣지 않으며 이미 실린 훅에는 늘 `pass`를 준다. '모두 허용' 세션의 Claude·Gemini 팀장에게만 있다.
 - 훅이 `POST /agent/build-slot {command,cwd,toolUseId,background}` → `BuildTicket`으로 묻고, `queued`면 `POST /agent/build-slot/wait {ticket}`(50초까지 붙잡음)를 되풀이한다. 모르는 표는 404 `build_ticket_gone`이고 훅이 처음부터 다시 선다. `granted`면 명령 앞에 두 줄(셸 번호 적기·`renice`)만 붙이고 입력의 다른 칸과 원래 명령은 글자 그대로 둔다. Claude에게 `permissionDecision:"allow"`는 주지 않는다.
 - 자리는 그 셸이 살아 있는 동안 쥔다. 40분(`swift run`과 켜 둔 프로그램은 10분)이 지나면 자리만 놓고, 도는 빌드에 신호를 보내지 않는다. 20분을 기다렸으면 차례가 아니어도 시작한다. 서버가 30초 답이 없으면 훅이 그냥 시작하게 한다.

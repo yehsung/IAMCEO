@@ -17,7 +17,7 @@ import {
 import { describeRehearsal, rehearseDatabase, type Rehearse } from "./rehearse.ts";
 import { compareVersions, releaseSource, stageRelease, type ReleaseTools } from "./release.ts";
 import { databaseSchema, moveBundle, restoreDatabase, snapshotDatabase, waitHomeOwner, waitReady, type ReadinessCheck } from "./runtime.ts";
-import { planStepDown, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type ProgramProcesses, type StepDownPlan } from "./step-down.ts";
+import { planStepDown, schedulesLine, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type ProgramProcesses, type StepDownPlan } from "./step-down.ts";
 import { keptAsideCopies, latestRollbackTarget, newUpgradeId, pruneUpgradeRecords, saveUpgradeRecord, upgradeDir, type UpgradeRecord } from "./state.ts";
 import { savedTailnetHttps, TAILNET_SERVE_OFF_COMMAND, turnOffTailnetHttps } from "./tailnet-off.ts";
 import type { TailscaleRunner } from "../tailnet-https.ts";
@@ -614,6 +614,8 @@ export async function rollback(options: RollbackOptions, deps: LifecycleDeps = {
       `The database is lowered from ${schema} to ${stepDown.to} instead of restoring the copy. Conversations and decisions made after the upgrade are kept.`));
     if (stepDown.uploads.length) ctx.log(say(`답을 기다리는 'GitHub에 올리기' 결재 ${stepDown.uploads.length}건은 닫습니다(직전 판에서는 그 답이 다른 올리기의 허락으로 쓰일 수 있습니다).`,
       `${stepDown.uploads.length} open GitHub upload decision(s) will be closed (the previous build could take the answer as permission for another upload).`));
+    const schedules = schedulesLine(stepDown.schedules);
+    if (schedules) ctx.log(schedules);
     const blockers = stepDown.blockers.filter(blocker => blocker.code !== "program_running" || !options.stopPrograms);
     if (blockers.length) {
       const blocked = new StepDownBlocked(stepDown.blockers);

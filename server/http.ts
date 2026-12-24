@@ -74,6 +74,7 @@ import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
+import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
@@ -507,6 +508,8 @@ const SettingsSchema = z
     notifyCliUpdates: z.boolean(),
     // 0.3.5: 자동 검사 스위치. 받은 설정을 통째로 돌려보내는 화면이 있어 PUT 도 받는다.
     checks: checksPatch,
+    // 0.4.0: 비서가 대표를 부르는 이름. 빈 글자면 처음 값으로 되돌린다. 규칙은 저장할 때 본다(owner_address_invalid).
+    ownerAddress: z.string().max(200),
   })
   .partial()
   .strict();
@@ -1493,6 +1496,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----
     ...flowRoutes(kit),
+    ...scheduleRoutes(kit),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome) }),
       once, sendReview: orch.sendReview && ((id, req, lines) => orch.sendReview!(id, req, lines)),

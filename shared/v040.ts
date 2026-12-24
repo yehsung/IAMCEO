@@ -4,7 +4,7 @@
 // - 자기 구역에만 더한다. 있던 타입(Decision·Member·Project·DeliveryWaitInfo·ServerCapabilities)에 붙는 칸은 types.ts·operations.ts 에 이미 있다.
 // - 응답의 칸은 값이 있을 때만 싣는다(출시된 앱이 받던 모양을 지킨다).
 // - 기능이 실제로 될 때 server/http.ts 의 능력 값을 true 로 바꾼다. 그 전에는 새 앱도 단추를 보이지 않는다.
-import type { Project } from "./types.ts";
+import type { Project, SecretaryCharacter } from "./types.ts";
 
 // ---- 공통: 프로젝트마다 고르는 0.4.0 기능(server/project-flow.ts) ----
 /** 본사(HQ)는 모두 false. 고른 칸만 저장하고 나머지는 처음 값으로 읽는다. */
@@ -197,3 +197,53 @@ export interface ProgramRunLogs { text: string; cut: boolean }
  * address 는 같은 화면의 다른 이름(10.x.x.x)이다. *.localhost 를 프록시로 보내지 않는 기기에서만 host 대신 쓴다. 둘 다 이 표의 암호로만 열린다.
  */
 export interface PreviewTicket { host: string; address?: string; port: number; proxyPort: number; username: string; password: string; expiresAt: string }
+
+// ---- 예약 ----
+export type ScheduleRepeat = "once" | "daily" | "weekdays" | "weekly" | "monthly";
+export type ScheduleState = "active" | "paused" | "missed" | "done" | "removed";
+/** 켜져 있지만 지금은 돌지 않는 까닭: 보관함 · 실행 끔 · 비서 모드 끔(본사는 보지 않는다). */
+export type ScheduleWaiting = "archived" | "runner_off" | "secretary_off";
+export interface Schedule {
+  id: string;
+  projectId: string;
+  /** AI 가 붙인 짧은 이름. 대표의 말이 아니다. */
+  title: string;
+  /** 대표가 한 말 그대로. 앱은 이것을 보인다. */
+  quote: string;
+  sourceMessageId: string;
+  repeat: ScheduleRepeat;
+  /** once: YYYY-MM-DD */
+  date?: string;
+  /** weekly: 1~7, 월요일이 1 */
+  weekdays?: number[];
+  /** monthly: 1~31. 그 날이 없는 달은 마지막 날이다. */
+  monthDay?: number;
+  /** HH:MM(그 시간대의 벽시계) */
+  time: string;
+  /** IANA 시간대 */
+  timeZone: string;
+  /** 다음 실행(ISO). paused 는 멈출 때의 값이고, 놓쳤거나 끝났거나 지웠으면 null. */
+  nextAt: string | null;
+  state: ScheduleState;
+  revision: number;
+  waiting?: ScheduleWaiting;
+  lastRun?: { dueAt: string; at: string; outcome: "sent" | "missed" | "skipped"; messageId?: string };
+  createdAt: string;
+  updatedAt: string;
+}
+/** GET /api/projects/:id/schedules · GET /api/schedules. missed, active(다음 시각 차례), paused 차례다. 끝난 것과 지운 것은 없다. */
+export interface ScheduleList { schedules: Schedule[] }
+/** PATCH·DELETE /api/schedules/:id 의 답. 409 schedule_changed 에도 지금 schedule 이 함께 온다. */
+export interface ScheduleResult { schedule: Schedule }
+/** 통째로 바꾼다. 시간대는 바뀌지 않는다. */
+export interface ScheduleWhen { repeat: ScheduleRepeat; date?: string; weekdays?: number[]; monthDay?: number; time: string }
+/** PATCH /api/schedules/:id 몸. state 와 when 가운데 하나는 있어야 한다. */
+export interface SchedulePatchReq { expectedRevision: number; state?: "active" | "paused"; when?: ScheduleWhen }
+/** Project.schedules: 예약을 한 번이라도 만든 프로젝트에만. revision 이 바뀌면 목록을 다시 읽는다. */
+export interface ProjectSchedules { active: number; missed: number; nextAt: string | null; revision: number }
+/** Message.scheduled: 예약한 시각에 들어간 대표 글에만. */
+export interface MessageScheduled { scheduleId: string; title: string; dueAt: string }
+
+// ---- 본사 비서 ----
+/** Project.hqSecretary · ProjectSummary.hqSecretary: 켜진 본사에만. 본사 AI 가 아직 없으면 memberId 가 없다. */
+export interface HqSecretary { memberId?: string; character: SecretaryCharacter }

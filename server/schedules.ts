@@ -1,0 +1,215 @@
+// 0.4.0 예약의 표를 읽고 쓴다(schedules · schedule_runs, server/db-v34.ts). 시각 셈은 schedule-time.ts, 앱 경로는 routes/schedules.ts.
+// 때가 되면 실행하는 일과 비서의 도구는 아직 없다(능력 값 schedules 가 false). 만드는 쪽은 근거와 수를 확인한 뒤 insert 를 부른다.
+//
+// store.ts 가 이 파일을 부르므로 Store 는 타입으로만 쓴다.
+import type { Database } from "bun:sqlite";
+import { ERROR_CODES } from "../shared/error-codes.ts";
+import type { Member, MessageScheduled, ProjectSchedules, Schedule, SchedulePatchReq, ScheduleRepeat, ScheduleState, ScheduleWaiting, ScheduleWhen } from "../shared/types.ts";
+import { newId } from "./db.ts";
+import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
+import { isDate, isTime, isTimeZone, momentText, nextAfter, tooFar, type ScheduleRule } from "./schedule-time.ts";
+import type { Store } from "./store.ts";
+import { oneLineProblem } from "./text.ts";
+
+type RefusedCode = "schedule_not_found" | "schedule_changed" | "schedule_past" | "schedule_too_far" | "schedule_time_invalid";
+/** 고치지 못했다. ApiError 로 바꾸는 것은 부르는 쪽이 한다. schedule_changed 면 지금 예약이 함께 있다. */
+export class ScheduleRefused extends Error {
+  constructor(readonly code: RefusedCode, readonly status: 400 | 404 | 409, readonly schedule?: Schedule) { super(ERROR_CODES[code].ko); }
+}
+
+export interface NewSchedule { projectId: string; title: string; quote: string; sourceIds: string[]; when: ScheduleWhen; timeZone: string; createKey: string; createdBy: string }
+
+/** 예약 제목의 길이. 제목은 AI 가 붙인다. */
+export const SCHEDULE_TITLE_MAX = 60;
+
+interface Row {
+  id: string; project_id: string; title: string; quote: string; source_ids_json: string; repeat: ScheduleRepeat; local_date: string | null; weekdays_json: string | null; month_day: number | null;
+  local_time: string; time_zone: string; next_at: number | null; state: ScheduleState; revision: number; ever_repeat: number; created_at: number; updated_at: number;
+  archived: number; runner_enabled: number; is_hq: number;
+  run_due: number | null; run_at: number | null; run_outcome: "sent" | "missed" | "skipped" | null; run_message: string | null;
+}
+// 마지막 실행은 예약마다 한 줄이다(UNIQUE(schedule_id, due_at) 의 색인을 탄다).
+const SELECT = `SELECT s.*, p.archived, p.runner_enabled, p.is_hq, r.due_at AS run_due, r.created_at AS run_at, r.outcome AS run_outcome, r.message_id AS run_message
+  FROM schedules s JOIN projects p ON p.id = s.project_id
+  LEFT JOIN schedule_runs r ON r.schedule_id = s.id AND r.due_at = (SELECT MAX(due_at) FROM schedule_runs WHERE schedule_id = s.id)`;
+const ORDER = "ORDER BY CASE s.state WHEN 'missed' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, s.next_at, s.created_at, s.id";
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+/** 받은 시각을 저장할 모양으로. 쓰지 않는 칸은 버리고 요일은 차례로 놓는다. */
+function cleanWhen(when: ScheduleWhen): ScheduleWhen {
+  const refuse = () => new ScheduleRefused("schedule_time_invalid", 400);
+  if (!isTime(when.time)) throw refuse();
+  switch (when.repeat) {
+    case "once":
+      if (!when.date || !isDate(when.date)) throw refuse();
+      return { repeat: "once", date: when.date, time: when.time };
+    case "weekly": {
+      const days = [...new Set(when.weekdays ?? [])].sort((a, b) => a - b);
+      if (!days.length || days.some(day => !Number.isInteger(day) || day < 1 || day > 7)) throw refuse();
+      return { repeat: "weekly", weekdays: days, time: when.time };
+    }
+    case "monthly":
+      if (!Number.isInteger(when.monthDay) || when.monthDay! < 1 || when.monthDay! > 31) throw refuse();
+      return { repeat: "monthly", monthDay: when.monthDay!, time: when.time };
+    case "daily": case "weekdays": return { repeat: when.repeat, time: when.time };
+    default: throw refuse();
+  }
+}
+
+export class Schedules {
+  /** 지금 시각(ms). 시험이 바꾼다. */
+  now: () => number = Date.now;
+  private readonly ready: boolean;
+  /** 예약이 한 줄이라도 있는가. 없는 서버에서는 프로젝트와 글을 읽을 때 이 표들을 묻지 않는다. 줄은 지우지 않으므로 한 번 참이면 참이다. */
+  private any: boolean;
+
+  constructor(private readonly store: Store) {
+    this.ready = !!store.db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'schedule_runs'").get();
+    this.any = this.ready && !!store.db.query("SELECT 1 FROM schedules LIMIT 1").get();
+  }
+
+  private rows(where: string, ...params: (string | number)[]): Schedule[] {
+    return this.any ? this.store.db.query<Row, (string | number)[]>(`${SELECT} WHERE ${where} ${ORDER}`).all(...params).map(row => this.toSchedule(row)) : [];
+  }
+  /** 켜져 있지만 지금은 돌지 않는 까닭. 본사에는 비서 모드가 없다. */
+  private waiting(row: Row): ScheduleWaiting | null {
+    if (row.state !== "active") return null;
+    return row.archived ? "archived" : !row.runner_enabled ? "runner_off" : !row.is_hq && !this.store.secretaryModeOn(row.project_id) ? "secretary_off" : null;
+  }
+  private toSchedule(row: Row): Schedule {
+    const waiting = this.waiting(row);
+    return {
+      id: row.id, projectId: row.project_id, title: row.title, quote: row.quote, sourceMessageId: (JSON.parse(row.source_ids_json) as string[])[0]!,
+      ...whenOf(row), timeZone: row.time_zone, nextAt: row.next_at === null ? null : iso(row.next_at), state: row.state, revision: row.revision,
+      ...(waiting ? { waiting } : {}),
+      ...(row.run_outcome ? { lastRun: { dueAt: iso(row.run_due!), at: iso(row.run_at!), outcome: row.run_outcome, ...(row.run_message ? { messageId: row.run_message } : {}) } } : {}),
+      createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
+    };
+  }
+
+  /** missed, active(다음 시각 차례), paused 차례. 끝난 것과 지운 것은 없다. */
+  list(projectId: string): Schedule[] { return this.rows("s.project_id = ? AND s.state IN ('missed','active','paused')", projectId); }
+  /** 보관하지 않은 모든 프로젝트와 본사. */
+  listAll(): Schedule[] { return this.rows("p.archived = 0 AND s.state IN ('missed','active','paused')"); }
+  /** 끝난 것과 지운 것도 준다. */
+  get(id: string): Schedule {
+    const [found] = this.rows("s.id = ?", id);
+    if (!found) throw new ScheduleRefused("schedule_not_found", 404);
+    return found;
+  }
+
+  /** Project.schedules. 예약을 한 번도 만들지 않은 프로젝트면 null. */
+  ofProject(projectId: string): ProjectSchedules | null {
+    if (!this.any) return null;
+    const sum = this.store.db.query<{ n: number; active: number; missed: number; next_at: number | null; revision: number }, [string, string]>(`SELECT COUNT(*) n, COALESCE(SUM(state = 'active'), 0) active,
+      COALESCE(SUM(state = 'missed'), 0) missed, MIN(CASE WHEN state = 'active' THEN next_at END) next_at,
+      COALESCE(SUM(revision), 0) + (SELECT COUNT(*) FROM schedules s JOIN schedule_runs r ON r.schedule_id = s.id WHERE s.project_id = ?) revision FROM schedules WHERE project_id = ?`).get(projectId, projectId)!;
+    return sum.n ? { active: sum.active, missed: sum.missed, nextAt: sum.next_at === null ? null : iso(sum.next_at), revision: sum.revision } : null;
+  }
+
+  /** 예약으로 들어간 글들의 Message.scheduled. 글 묶음으로 한 번에 읽는다. */
+  ofMessages(messageIds: string[]): Map<string, MessageScheduled> {
+    if (!this.any || !messageIds.length) return new Map();
+    return new Map(this.store.db.query<{ message_id: string; schedule_id: string; title: string; due_at: number }, [string]>(`SELECT r.message_id, r.schedule_id, s.title, r.due_at
+      FROM json_each(?) j CROSS JOIN schedule_runs r ON r.message_id = j.value JOIN schedules s ON s.id = r.schedule_id`).all(JSON.stringify(messageIds))
+      .map(row => [row.message_id, { scheduleId: row.schedule_id, title: row.title, dueAt: iso(row.due_at) }]));
+  }
+
+  /** 시각을 확인하고 다음 실행을 셈한다. */
+  private timing(when: ScheduleWhen, timeZone: string): { when: ScheduleWhen; nextAt: number } {
+    const clean = cleanWhen(when), now = this.now();
+    if (!isTimeZone(timeZone)) throw new ScheduleRefused("schedule_time_invalid", 400);
+    if (clean.date && tooFar(clean.date, now, timeZone)) throw new ScheduleRefused("schedule_too_far", 400);
+    const nextAt = nextAfter({ ...clean, timeZone }, now);
+    if (nextAt === null) throw new ScheduleRefused("schedule_past", 400);
+    return { when: clean, nextAt };
+  }
+
+  /** 새 예약을 적는다. 대표의 말이 맞는지, 몇 개까지인지는 부르는 쪽이 먼저 확인한다. 제목은 한 줄로 펴서 적고, 비었거나 길면 던진다. */
+  insert(input: NewSchedule): Schedule {
+    const { when, nextAt } = this.timing(input.when, input.timeZone), id = newId("sch_"), now = this.now(), title = normalizeSpace(input.title);
+    const problem = title ? oneLineProblem(title, SCHEDULE_TITLE_MAX) : "비어 있습니다";
+    if (problem) throw new Error(`예약 제목이 잘못되었습니다: ${problem}`);
+    return this.store.transaction(() => {
+      this.store.db.query(`INSERT INTO schedules (id, project_id, title, quote, source_ids_json, repeat, local_date, weekdays_json, month_day, local_time, time_zone, next_at, state, ever_repeat, create_key, created_by, created_at, updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?)`).run(id, input.projectId, title, input.quote, JSON.stringify(input.sourceIds), ...whenColumns(when), input.timeZone, nextAt,
+        when.repeat === "once" ? 0 : 1, input.createKey, input.createdBy, now, now);
+      this.any = true;
+      this.store.touchProject(input.projectId);
+      return this.get(id);
+    });
+  }
+
+  /** 켜고 끄거나 시각을 통째로 바꾼다. 시간대는 그대로다. 바뀐 것이 없으면 revision 도 다음 시각도 그대로다. retimed 는 시각이나 되풀이가 달라졌는가. */
+  change(id: string, patch: SchedulePatchReq): { schedule: Schedule; changed: boolean; retimed: boolean } {
+    return this.store.transaction(() => {
+      const before = this.get(id);
+      if (before.revision !== patch.expectedRevision || before.state === "done" || before.state === "removed") throw new ScheduleRefused("schedule_changed", 409, before);
+      const state = patch.state ?? (before.state === "paused" ? "paused" : "active");
+      let when: ScheduleWhen = before, nextAt = before.nextAt === null ? null : Date.parse(before.nextAt);
+      if (patch.when) ({ when, nextAt } = this.timing(patch.when, before.timeZone));
+      const retimed = JSON.stringify(whenColumns(when)) !== JSON.stringify(whenColumns(before));
+      // 같은 시각을 다시 저장한 것이면 다음 시각도 건드리지 않는다: 때가 됐고 아직 돌기 전이면 그 차례를 건너뛰게 된다.
+      if (state === before.state && !retimed) return { schedule: before, changed: false, retimed };
+      if (!patch.when) {
+        // 놓친 예약은 새 시각을 받아야 움직인다. 멈춘 동안 지난 차례는 놓친 것으로 치지 않는다.
+        if (before.state === "missed") throw new ScheduleRefused("schedule_past", 409);
+        // 이 Mac 이 모르는 시간대면 다음 시각을 셈할 수 없다. 멈추고 지우는 것은 된다.
+        if (state === "active" && !isTimeZone(before.timeZone)) throw new ScheduleRefused("schedule_time_invalid", 400);
+        if (state === "active") nextAt = nextAfter(before, this.now());
+        if (nextAt === null) throw new ScheduleRefused("schedule_past", 409);
+      }
+      this.store.db.query(`UPDATE schedules SET repeat = ?, local_date = ?, weekdays_json = ?, month_day = ?, local_time = ?, next_at = ?, state = ?, ever_repeat = MAX(ever_repeat, ?),
+        revision = revision + 1, updated_at = ? WHERE id = ?`).run(...whenColumns(when), nextAt, state, when.repeat === "once" ? 0 : 1, this.now(), id);
+      this.store.touchProject(before.projectId);
+      return { schedule: this.get(id), changed: true, retimed };
+    });
+  }
+
+  /** 지운다. 줄은 남긴다(이미 들어간 글의 표시와 허락 판정에 쓴다). 이미 지웠거나 끝난 것이면 그대로 돌려준다. */
+  remove(id: string): { schedule: Schedule; changed: boolean } {
+    return this.store.transaction(() => {
+      const before = this.get(id);
+      if (before.state === "removed" || before.state === "done") return { schedule: before, changed: false };
+      this.store.db.query("UPDATE schedules SET state = 'removed', next_at = NULL, revision = revision + 1, updated_at = ? WHERE id = ?").run(this.now(), id);
+      this.store.touchProject(before.projectId);
+      return { schedule: this.get(id), changed: true };
+    });
+  }
+
+  /**
+   * 대표가 앱에서 예약을 고치거나 지웠다고 비서(본사는 본사 AI)에게 알린다. 그 예약을 부른 대표 글이 근거인, 끝나지 않은 요청이 있으면 그 PM 에게도 알린다.
+   * 깨우지 않으므로 한참 뒤에 읽을 수 있다. 그래서 시각은 오늘·내일이 아니라 날짜로 적는다.
+   * 아직 나가지 않은 같은 예약의 알림은 고쳐 쓴다(여러 번 껐다 켜도 하나). 한 번 내보내려던 것은 고칠 수 없어 그 뒤에 하나를 더 두고, 다음부터는 그것을 고친다.
+   */
+  tellAppChange(schedule: Schedule, retimed: boolean): void {
+    const project = this.store.requireProject(schedule.projectId);
+    const head = schedule.state === "removed" ? "대표가 앱에서 예약을 지웠습니다" : retimed ? "대표가 앱에서 예약의 시각을 바꿨습니다" : schedule.state === "paused" ? "대표가 앱에서 예약을 멈췄습니다" : "대표가 앱에서 예약을 다시 켰습니다";
+    const tail = schedule.state === "removed" ? "이 일은 하지 않습니다." : schedule.state === "paused" ? "멈춰 둔 예약이라 다시 켤 때까지 이 일은 하지 않습니다." : `다음은 ${momentText(Date.parse(schedule.nextAt!), this.now(), schedule.timeZone, "ko", false)}(${schedule.timeZone})이고, 그때까지 이 일은 하지 않습니다.`;
+    const text = formatSystem(`${head}: ${bracketed(schedule.title)}. ${tail}`);
+    const tell = (member: Member | null) => {
+      if (!member) return;
+      const waiting = this.store.listPending(member.id).findLast(d => d.kind === "system" && d.refType === null && d.refId === schedule.id);
+      if (!waiting || !this.store.rewriteQueuedText(waiting.id, text)) this.store.enqueue({ projectId: project.id, memberId: member.id, kind: "system", text, wake: false, refId: schedule.id });
+    };
+    if (project.isHq) { tell(this.store.listMembers(project.id).find(member => member.kind === "root") ?? null); return; }
+    if (!this.store.secretaryModeOn(project.id)) return;
+    tell(this.store.getSecretary(project.id));
+    const pms = this.store.db.query<{ pm_id: string }, [string, string]>(`SELECT DISTINCT q.pm_id FROM owner_requests q WHERE q.project_id = ? AND q.closed_at IS NULL AND q.pm_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM json_each(q.source_message_ids_json) a JOIN schedules s ON s.id = ? JOIN json_each(s.source_ids_json) b ON b.value = a.value)`).all(project.id, schedule.id);
+    for (const { pm_id } of pms) tell(this.store.getMember(pm_id));
+  }
+}
+
+const whenOf = (row: Row): ScheduleWhen => ({ repeat: row.repeat, ...(row.local_date ? { date: row.local_date } : {}), ...(row.weekdays_json ? { weekdays: JSON.parse(row.weekdays_json) as number[] } : {}),
+  ...(row.month_day ? { monthDay: row.month_day } : {}), time: row.local_time });
+const whenColumns = (when: ScheduleWhen): [string, string | null, string | null, number | null, string] =>
+  [when.repeat, when.date ?? null, when.weekdays ? JSON.stringify(when.weekdays) : null, when.monthDay ?? null, when.time];
+
+const books = new WeakMap<Database, Schedules>();
+/** 이 저장소의 예약(같은 DB 면 같은 것). */
+export function schedules(store: Store): Schedules {
+  let found = books.get(store.db);
+  if (!found) { found = new Schedules(store); books.set(store.db, found); }
+  return found;
+}

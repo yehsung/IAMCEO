@@ -55,6 +55,7 @@ import flowGithub from "./roles/parts/github.md" with { type: "text" };
 import flowInterject from "./roles/parts/interject.md" with { type: "text" };
 import flowPrograms from "./roles/parts/programs.md" with { type: "text" };
 import flowProvisional from "./roles/parts/provisional.md" with { type: "text" };
+import { ownerAddressRule } from "./owner-address.ts";
 
 export interface RoleVars {
   PROJECT: string;
@@ -86,6 +87,8 @@ export interface RoleVars {
   FLOW?: Partial<Record<FlowPart, boolean>>;
   /** 0.4.0(S1): 이 세션의 중간 전달 코드(interject.ts). 훅을 들고 뜬 Claude 세션에만 있다. 없으면 FLOW.interject 가 켜져 있어도 그 조각을 붙이지 않는다. */
   INTERJECT_CODE?: string;
+  /** 0.4.0: 대표를 부르는 이름(owner-address.ts). 이름을 바꾼 서버의, 대표에게 직접 말하는 세션에만 있다. 없으면 지침은 글자 하나 바뀌지 않는다. */
+  OWNER_ADDRESS?: string;
   /**
    * 0.3.0 팀장별 작업본(R0, ② 가 채운다). own = 작업본 기록이 있는 팀장(R1 parts/worktree-worker.md), shared = 켜진 프로젝트의 공용 worker(R2).
    * desiredConfig 의 worktreeRole 과 같은 조건으로 정한다. 비서·본사 AI·끈 프로젝트의 공용 세션·총괄은 없다(지침은 지금 글자 그대로).
@@ -575,6 +578,8 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   // 0.4.0: 켜진 새 기능의 조각. 자동 검사 조각 뒤, 보고 언어 줄 앞.
   const flow = flowPartsText(kind, vars.FLOW?.interject && !vars.INTERJECT_CODE ? { ...vars.FLOW, interject: false } : vars.FLOW).replaceAll("{{INTERJECT_CODE}}", vars.INTERJECT_CODE ?? "");
   if (flow) rendered = `${rendered.trimEnd()}\n\n${flow}\n`;
+  // 0.4.0: 바꾼 이름. 템플릿의 '대표님' 줄은 그대로 두고 이 조각이 앞선다.
+  if (vars.OWNER_ADDRESS) rendered = `${rendered.trimEnd()}\n\n${ownerAddressRule(vars.OWNER_ADDRESS)}\n`;
   if (vars.REPORT_LANGUAGE === "en") rendered = `${rendered.trimEnd()}\n\n${ENGLISH_REPORT_RULE}\n`;
   if (FRONT_DECISIONS.has(kind)) {
     // 0.3.0(S9): 비서·PM 은 대표 결정 기록을 지침 맨 앞 절로 받는다(상시 규칙 절은 따로 붙이지 않는다). 자리표시를 다시 치환하지 않는다.

@@ -81,7 +81,9 @@ export interface ServerCapabilities {
     /**
      * 0.4.0 의 새 기능. 없거나 false 면 새 앱은 그 줄·단추를 그리지 않는다. 서버는 그 기능이 실제로 될 때만 true 로 싣는다(server/http.ts).
      * interject 바로 말 전하기 · provisionalDecisions 추천안으로 먼저 진행 · buildQueue 빌드 줄 · changes 바뀐 파일 보기 · mergeCards 반영 카드 ·
-     * checkpoints 되돌리기 · github GitHub 에 올리기 · programs 프로그램 켜 두기 · preview 미리 보기(문이 실제로 열렸을 때만) · leftovers 남은 프로그램.
+     * checkpoints 되돌리기 · github GitHub 에 올리기 · programs 프로그램 켜 두기 · preview 미리 보기(문이 실제로 열렸을 때만) · leftovers 남은 프로그램 ·
+     * ownerAddress 부르는 이름(Settings.ownerAddress, PUT /api/settings) · schedules 예약(/api/projects/:id/schedules·/api/schedules, Project.schedules, Message.scheduled) ·
+     * hqSecretary 본사 비서(Project.hqSecretary).
      */
     interject?: boolean;
     provisionalDecisions?: boolean;
@@ -93,6 +95,9 @@ export interface ServerCapabilities {
     programs?: boolean;
     preview?: boolean;
     leftovers?: boolean;
+    ownerAddress?: boolean;
+    schedules?: boolean;
+    hqSecretary?: boolean;
   };
 }
 

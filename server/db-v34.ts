@@ -75,6 +75,40 @@ export const V34_TABLES = `
     stop_reason TEXT, exit_code INTEGER, pid INTEGER, proc_started TEXT, boot_at INTEGER, home TEXT NOT NULL,
     approved_hash TEXT, decision_id TEXT, started_at INTEGER, last_used_at INTEGER, updated_at INTEGER NOT NULL);
   CREATE UNIQUE INDEX IF NOT EXISTS member_runs_name ON member_runs(project_id, member_id, name);
+  -- 예약(시각은 ms). 할 말은 대표 원문이고 제목만 AI 가 붙인다. 지우기는 state='removed' 다: 줄을 지우면 이미 들어간 글의 표시와 허락 판정이 사라진다.
+  CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY,                 -- sch_…
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,                 -- 60자까지. AI 가 붙인 짧은 이름(대표 말 아님)
+    quote TEXT NOT NULL,                 -- 대표 원문에서 이 예약에 해당하는 부분
+    source_ids_json TEXT NOT NULL,       -- 근거 대표 글 1~3개. 첫째가 quote 가 든 글
+    repeat TEXT NOT NULL,                -- once | daily | weekdays | weekly | monthly
+    local_date TEXT,                     -- once: YYYY-MM-DD
+    weekdays_json TEXT,                  -- weekly: [1..7], 월=1
+    month_day INTEGER,                   -- monthly: 1..31
+    local_time TEXT NOT NULL,            -- HH:MM
+    time_zone TEXT NOT NULL,             -- IANA
+    next_at INTEGER,                     -- 다음 실행. done·missed·removed 는 NULL, paused 는 그대로 둔다
+    state TEXT NOT NULL,                 -- active | paused | missed | done | removed
+    revision INTEGER NOT NULL DEFAULT 1, -- 고칠 때와 한 번 예약이 끝나거나 놓쳤을 때 오른다. 되풀이가 한 번 돈 것으로는 오르지 않는다
+    ever_repeat INTEGER NOT NULL DEFAULT 0, -- 한 번이라도 되풀이였으면 1. 다시 0 이 되지 않는다
+    create_key TEXT NOT NULL,            -- 같은 부름을 두 번 만들지 않는 열쇠
+    created_by TEXT NOT NULL,            -- 만든 직원 id
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS schedules_due ON schedules(next_at) WHERE state = 'active';
+  CREATE INDEX IF NOT EXISTS schedules_project ON schedules(project_id, state);
+  -- 예약의 실행 기록. 한 시각에 한 줄이라 두 번 돌지 않는다.
+  CREATE TABLE IF NOT EXISTS schedule_runs (
+    id TEXT PRIMARY KEY,                 -- sr_…
+    schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    due_at INTEGER NOT NULL,             -- 원래 시각
+    repeat TEXT NOT NULL,                -- 실행할 때의 되풀이 값. 나중에 예약을 고쳐도 바뀌지 않는다
+    outcome TEXT NOT NULL,               -- sent | missed | skipped
+    message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (schedule_id, due_at));
+  CREATE UNIQUE INDEX IF NOT EXISTS schedule_runs_message ON schedule_runs(message_id) WHERE message_id IS NOT NULL;
 `;
 
 /** 있던 표에 더하는 칸. 모두 NULL 이 '해당 없음'이다. 이전 판 서버는 이 칸을 읽지 않는다. */
@@ -100,6 +134,11 @@ export function ensureV34Columns(db: Database): string[] {
   }
   if (failed.length) console.warn(`[db] 0.4.0 의 칸을 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
   return failed;
+}
+
+/** 켜져 있는 예약의 수. 33 의 서버는 예약을 모르므로 돌지 않는다. 막지는 않고 내리기 전에 알린다(줄은 남아 다시 올리면 이어진다). */
+export function activeSchedules(db: Database): number {
+  return hasTable(db, "schedules") ? db.query<{ n: number }, []>("SELECT COUNT(*) n FROM schedules WHERE state = 'active'").get()!.n : 0;
 }
 
 export type StepDownBlocker = {

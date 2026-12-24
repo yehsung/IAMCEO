@@ -150,7 +150,9 @@ test("native reads, paging, file bodies/render, uploads, folders and GitHub reta
     `${p}/messages/page?scope=member&memberId=${f.member.id}&limit=100`, `/api/messages/${message.id}`,
     `${p}/decisions?status=done&limit=50`, `/api/decisions/${decision.id}`, `${m}/activity?limit=100`, `${m}/screen`, `${m}/approval`,
     `${m}/delivery-notices?limit=20`, `${p}/delivery-notices`, `/api/files/${file.id}`, `/api/files/${file.id}/artifact`,
-    `/api/folders?path=${encodeURIComponent(f.isolated.paths.work)}`, "/api/github/repos?query=native"]) {
+    `/api/folders?path=${encodeURIComponent(f.isolated.paths.work)}`, "/api/github/repos?query=native",
+    // 0.4.0 예약
+    `${p}/schedules`, "/api/schedules"]) {
     await json(await f.request(path));
   }
   const page = await json(await f.request(`${p}/messages/page?scope=project&limit=1`));

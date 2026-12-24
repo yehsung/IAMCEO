@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { plainSchemaVersion } from "../artifact-pictures.ts";
 import { say } from "../cli-text.ts";
-import { stepDownBlockers, stepDownTo33, V34_SCHEMA_VERSION, type StepDownBlocker } from "../db-v34.ts";
+import { activeSchedules, stepDownBlockers, stepDownTo33, V34_SCHEMA_VERSION, type StepDownBlocker } from "../db-v34.ts";
 import { normalizeHome, type HomeOwner } from "../home-owner.ts";
 import { LifecycleError } from "./launchd.ts";
 
@@ -40,7 +40,13 @@ export interface StepDownPlan {
   blockers: StepDownBlocker[];
   /** 대표의 답을 기다리는 올리기·PR 카드. 0.3.5 에서는 보통 결재가 되고 그 버튼 글이 허락으로 쓰인다. */
   uploads: { id: string; title: string }[];
+  /** 켜져 있는 예약의 수. 내린 판에서는 돌지 않는다. 막지 않는다. */
+  schedules: number;
 }
+
+/** 내리면 돌지 않는 예약이 있을 때만 보이는 한 줄. 없으면 null. */
+export const schedulesLine = (count: number): string | null => count
+  ? say(`예약 ${count}개는 내린 판에서 실행되지 않습니다. 다시 올리면 이어집니다.`, `${count} scheduled task(s) won't run on the earlier version. They pick up again after you upgrade.`) : null;
 
 const userVersion = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
@@ -59,7 +65,7 @@ export function planStepDown(path: string): StepDownPlan | null {
     db.exec("PRAGMA busy_timeout = 5000");
     const from = userVersion(db);
     if (plainSchemaVersion(from) !== V34_SCHEMA_VERSION) return null;
-    return { from, to: from - 1, blockers: stepDownBlockers(db), uploads: openUploads(db) };
+    return { from, to: from - 1, blockers: stepDownBlockers(db), uploads: openUploads(db), schedules: activeSchedules(db) };
   } finally { db.close(); }
 }
 

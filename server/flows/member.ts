@@ -658,7 +658,7 @@ export class MemberFlows {
       if (idsRemoved) input = { ...input, title: title.text || input.title, body: body.text };
       // 검토 뒤(talk-4): 대표에게 하는 말 없이 보고꼴·혼잣말('완료: 인사에 답하고 … 여쭤보았어요')뿐인 post 는 대표 칸에 남기지 않고 다시 쓰게 한다
       // (턴 끝 글은 secretaryAnswerText 로 거르는데 post 는 그대로 대표 칸에 kind 완료로 남았다). 찌꺼기('네')도 같다.
-      if (this.store.secretaryModeOn(member.projectId) && !secretaryAnswerText(`${input.title}\n${input.body ?? ""}`)) {
+      if (this.store.secretaryModeOn(member.projectId) && !secretaryAnswerText(`${input.title}\n${input.body ?? ""}`, this.store.getSettings().ownerAddress)) {
         throw new ApiError(400, ERROR_CODES.secretary_post_monologue.ko, "secretary_post_monologue");
       }
       if (this.store.secretaryModeOn(member.projectId)) {

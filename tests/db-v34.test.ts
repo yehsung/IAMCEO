@@ -9,7 +9,7 @@ import { dbCommand, type DbCommandDeps } from "../bin/db-commands.ts";
 import { PICTURE_SCHEMA_FENCE } from "../server/artifact-pictures.ts";
 import { Bus } from "../server/bus.ts";
 import { MIGRATIONS, openDb } from "../server/db.ts";
-import { ensureV34Columns, stepDownBlockers, stepDownTo33, V34_COLUMNS, V34_TABLES, type StepDownBlocker } from "../server/db-v34.ts";
+import { activeSchedules, ensureV34Columns, stepDownBlockers, stepDownTo33, V34_COLUMNS, V34_TABLES, type StepDownBlocker } from "../server/db-v34.ts";
 import { acquireHomeOwner } from "../server/home-owner.ts";
 import { processStartedAt, stepDownDatabase } from "../server/lifecycle/step-down.ts";
 import { Store } from "../server/store.ts";
@@ -126,7 +126,7 @@ describe("33 → 34", () => {
     expect(MIGRATIONS[33]).toBe(V34_TABLES);
     const statements = V34_TABLES.replace(/--.*$/gm, "").split(";").map(part => part.trim()).filter(Boolean);
     expect(statements.filter(sql => !/^CREATE (TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS /.test(sql))).toEqual([]);
-    expect(TABLES).toEqual(["decision_pieces", "keep_cuts", "keep_links", "server_cards", "message_context", "turn_checkpoints", "restores", "github_targets", "member_runs"]);
+    expect(TABLES).toEqual(["decision_pieces", "keep_cuts", "keep_links", "server_cards", "message_context", "turn_checkpoints", "restores", "github_targets", "member_runs", "schedules", "schedule_runs"]);
     const db = openDb(join(temp(), "new.db"));
     try { expectV34(db); } finally { db.close(); }
   });
@@ -216,6 +216,9 @@ function fill(db: Database, made: Seed): void {
   db.query("INSERT INTO restores VALUES ('rs', ?, 'ck', '/x', 't', '[]', 'done', 1, 2)").run(p);
   db.query("INSERT INTO github_targets (id, project_id, kind, repo, sha, branch, state, created_at, updated_at) VALUES ('gt', ?, 'push', 'a/b', 's', 'main', 'watching', 1, 1)").run(p);
   db.query("INSERT INTO member_runs (id, project_id, member_id, member_name, name, command, cwd, state, home, updated_at) VALUES ('run', ?, ?, 'x', 'web', 'x', '/x', 'stopped', '/x', 1)").run(p, made.workerId);
+  db.query(`INSERT INTO schedules (id, project_id, title, quote, source_ids_json, repeat, local_time, time_zone, next_at, state, create_key, created_by, created_at, updated_at)
+    VALUES ('sch_1', ?, '아침 정리', '매일 9시에 정리해 줘', ?, 'daily', '09:00', 'Asia/Seoul', 100, 'active', 'k', ?, 1, 1)`).run(p, JSON.stringify([made.messageId]), made.leadId);
+  db.query("INSERT INTO schedule_runs VALUES ('sr_1', 'sch_1', ?, 50, 'daily', 'sent', ?, 51)").run(p, made.messageId);
   db.query("UPDATE decisions SET provisional_json = ? WHERE id = ?").run(JSON.stringify({ state: "confirmed", choice: "a" }), made.answeredId);
 }
 
@@ -251,6 +254,33 @@ describe("34 → 33", () => {
     try {
       expectV34(db);
       for (const table of TABLES) expect(db.query(`SELECT COUNT(*) n FROM ${table}`).get()).toEqual({ n: 1 });
+    } finally { db.close(); }
+  });
+
+  test("33 → 34 → 33 → 34: 예약과 실행 기록이 글자까지 남고, 다시 올려도 같은 시각을 두 번 적을 수 없다", () => {
+    const path = join(temp(), "iamceo.db"), made = shape035(path);
+    raw(path, db => { expect(version(db)).toBe(33); expect(activeSchedules(db)).toBe(0); });
+    let db = openDb(path);
+    fill(db, made);
+    const rows = (from: Database) => [from.query("SELECT * FROM schedules").all(), from.query("SELECT * FROM schedule_runs").all()];
+    const before = rows(db);
+    db.close();
+    raw(path, open => {
+      expect(activeSchedules(open)).toBe(1);
+      expect(stepDownBlockers(open)).toEqual([]);
+      stepDownTo33(open);
+      expect(version(open)).toBe(33);
+      expect(rows(open)).toEqual(before);
+    });
+    expectReadable(runCode(root, AS_33 + READ_OLD, path));
+    db = openDb(path);
+    try {
+      expectV34(db);
+      expect(rows(db)).toEqual(before);
+      expect(() => db.query("INSERT INTO schedule_runs VALUES ('sr_2', 'sch_1', ?, 50, 'daily', 'sent', NULL, 52)").run(made.projectId)).toThrow("UNIQUE");
+      // 글을 지워도 실행 기록은 남는다(같은 시각에 다시 돌지 않게).
+      db.query("DELETE FROM messages WHERE id = ?").run(made.messageId);
+      expect(db.query("SELECT due_at, message_id FROM schedule_runs").get()).toEqual({ due_at: 50, message_id: null });
     } finally { db.close(); }
   });
 
@@ -365,6 +395,17 @@ describe("iamceo db step-down 33", () => {
     f.set("PRAGMA user_version = 34");
     expect((await f.call(["step-down", "33", "--close-cards"])).text).toContain("닫은 결재 1건");
     expect(f.card()).toEqual({ status: "closed", reason: "이전 버전으로 되돌리면서 닫았습니다", state: "closed" });
+  });
+
+  test("켜져 있는 예약은 막지 않고 한 줄로 알린다. 없으면 아무 말도 하지 않는다", async () => {
+    const f = command(), line = "예약 1개는 내린 판에서 실행되지 않습니다. 다시 올리면 이어집니다.";
+    expect((await f.call(["step-down", "33", "--dry-run"])).text.split("\n").at(-1)).toBe(line);
+    const lowered = await f.call(["step-down", "33", "--close-cards"]);
+    expect(lowered).toMatchObject({ ok: true });
+    expect(lowered.text).toContain(line);
+    f.set("PRAGMA user_version = 34; UPDATE schedules SET state = 'paused'");
+    expect((await f.call(["step-down", "33", "--dry-run"])).text).not.toContain("예약");
+    expect((await f.call(["step-down", "33", "--close-cards"])).text).not.toContain("예약");
   });
 
   test("카드 닫기와 판 번호는 함께 바뀐다: 사이에서 꺼지거나 실패하면 둘 다 그대로고, 다시 부르면 끝난다", async () => {

@@ -81,8 +81,11 @@ final class AppStore: ProjectManagementStore {
         didSet {
             if bootstrap?.urls != oldValue?.urls { rememberServerAddresses() }
             if bootstrap?.cli != oldValue?.cli { rememberServerCLI() }
+            if ownerName != bootstrap?.settings.ownerAddress { ownerName = bootstrap?.settings.ownerAddress }
         }
     }
+    /// 0.4.0: 비서가 대표를 부르는 이름. nil 이면 처음 값(대표님)이다. 바뀔 때만 다시 넣는다.
+    private(set) var ownerName: String?
     var runtime: RuntimeDiagnostics?
     var selectedProjectID: String?
     var state: ProjectState? {
@@ -1857,6 +1860,14 @@ final class AppStore: ProjectManagementStore {
         }
         guard epoch == generation else { return false }
         guard let saved = result.value else { await refreshWriteContext(); return false }
+        acceptSettings(saved)
+        permissionChosenNamespace = namespace
+        await refresh()
+        return true
+    }
+
+    /// Settings saved outside the settings screen.
+    private func acceptSettings(_ saved: SettingsWriteResult) {
         refreshTask?.cancel(); refreshGeneration = UUID()
         writeContextGeneration = UUID()
         if saved.revision >= (writeRevisions?.settings ?? 0) {
@@ -1866,10 +1877,30 @@ final class AppStore: ProjectManagementStore {
         // An untouched settings editor restarts from the new values. One with edits keeps its old revision, so its
         // save is refused and the owner reviews it against the new values (the existing conflict path).
         if let current = settingsEdit, Self.same(current.draft, current.base) { settingsEdit = nil }
-        permissionChosenNamespace = namespace
         dirty.insert(.diagnostics)
-        await refresh()
-        return true
+    }
+
+    /// 0.4.0: 부르는 이름만 저장한다(빈 글자는 처음 값). 성공이면 nil, 실패면 보일 까닭.
+    /// 그 사이 다른 설정이 바뀌어 거절되면 새 판을 읽고 한 번만 다시 보낸다: 한 칸뿐이라 덮어도 잃는 것이 없다.
+    func saveOwnerName(_ name: String) async -> String? {
+        let epoch = generation, unread = String(localized: "설정을 아직 읽지 못했습니다. 잠시 뒤 다시 눌러 주세요.")
+        for retry in [false, true] {
+            guard let api, canWrite else { return String(localized: "서버에 연결된 뒤에 바꿀 수 있습니다.") }
+            guard strictWriteContract, let revision = writeRevisions?.settings else { return unread }
+            do {
+                let saved = try await api.patchSettings(request: SettingsPatchRequest(ownerAddress: name), revision: revision)
+                guard epoch == generation else { return nil }
+                acceptSettings(saved)
+                Task { await refresh() }
+                return nil
+            } catch {
+                guard epoch == generation else { return nil }
+                let refusal = error as? APIError
+                if !retry, refusal?.status == 409 { await refreshWriteContext(); continue }
+                return refusal.map { friendlyError($0.message, code: $0.code) } ?? String(localized: "저장하지 못했습니다.")
+            }
+        }
+        return unread
     }
 
     /// Call when opening an editor; its baseline remains pinned while background sync advances.

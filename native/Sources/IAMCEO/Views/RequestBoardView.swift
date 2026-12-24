@@ -470,7 +470,7 @@ struct RequestBoardRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
                 .accessibilityHint(expanded ? RequestBoardText.collapse : RequestBoardText.expand)
-                .help(RequestBoardText.stageHelp(request.stage))
+                .help(store.calling(RequestBoardText.stageHelp(request.stage)))
             if !isMac && request.stage == .blocked {
                 Button(String(localized: "\(SecretaryCharacter.name)에게 말하기"), action: onTalk)
                     .buttonStyle(RequestPillStyle(stretch: true))

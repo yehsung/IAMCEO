@@ -75,17 +75,17 @@ struct AnsweredBody: View {
                 }
                 // 0.3.0 비서 모드: 비서가 대표님의 대화 글을 근거로 대신 답한 카드. 옆의 다른 꼬리표(사용 한도·도구 승인)와 같은 부품이다.
                 if decision.answeredBySecretary {
-                    origin(String(localized: "비서가 대표님 말로 답함"), icon: "text.bubble")
+                    origin(store.calling(String(localized: "비서가 대표님 말로 답함")), icon: "text.bubble")
                         .padding(.top, 2)
-                        .help("비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다")
+                        .help(store.calling(InlineDecisionText.byOwnerWordsHelp))
                     // 0.3.1(R4): 비서가 근거로 든 대표님 말(0.3.0 서버도 싣는다). 닫힌 카드의 '근거로 든 대표 말'과 같은 모양.
                     if let quote = decision.answerQuote?.trimmingCharacters(in: .whitespacesAndNewlines), !quote.isEmpty {
-                        Text(InlineDecisionText.ownerQuote(quote)).font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
+                        Text(InlineDecisionText.ownerQuote(quote, owner: store.ownerName)).font(smallFont).foregroundStyle(CE.ink2).lineSpacing(metaLeading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else if let previous = decision.previousAnswer {
                     // 0.3.1(R4): 대표가 '다르게 답하기'로 바꾼 카드. 앞 답(비서가 전한 답)을 옅게 남긴다.
-                    origin(InlineDecisionText.changedByOwner, icon: "arrow.triangle.2.circlepath")
+                    origin(store.calling(InlineDecisionText.changedByOwner), icon: "arrow.triangle.2.circlepath")
                         .padding(.top, 2)
                     let label = previous.choice.map { key in decision.options.first { $0.k == key }?.label ?? key } ?? previous.note.map(plainOneLine) ?? InlineDecisionText.memoOnly
                     Text(InlineDecisionText.previous(label, at: previous.answeredAt)).font(smallFont).foregroundStyle(CE.ink3).lineSpacing(metaLeading)

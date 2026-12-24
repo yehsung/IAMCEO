@@ -19,6 +19,7 @@ enum InlineDecisionText {
     static var answerWithMemo: String { String(localized: "메모로 답하기") }
     /// 경고 한 줄. 모든 카드가 고른 뒤 확인 막대를 한 번 더 누르므로, 위험한 결재만 다르게 다룬다고 읽히는 말('고른 뒤 한 번 더 확인해요')은 쓰지 않는다.
     static var irreversible: String { String(localized: "되돌리기 어려운 결정일 수 있어요.") }
+    static var byOwnerWordsHelp: String { String(localized: "비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다") }
     static var byOwnerWords: String { String(localized: "대표님 말로 답함") }
     static var changedByOwner: String { String(localized: "대표님이 답을 바꿈") }
     static var answerDifferently: String { String(localized: "다르게 답하기") }
@@ -47,7 +48,11 @@ enum InlineDecisionText {
     static func askedBy(_ who: String) -> String { String(localized: "\(who)\(particleIGa(who)) 물은 결재") }
     static var answerTitle: String { String(localized: "결재 답하기") }
     static func secretaryAnswer(_ label: String) -> String { String(localized: "비서가 전한 답: '\(label)'") }
-    static func ownerQuote(_ quote: String) -> String { String(localized: "근거로 든 대표님 말: '\(quote)'") }
+    static func ownerQuote(_ quote: String, owner: String? = nil) -> String {
+        // 이름은 틀에서만 바꾼다. 대표가 한 말 속의 '대표님'은 그대로 둔다.
+        let mark = "%@"
+        return OwnerName.calling(String(localized: "근거로 든 대표님 말: '\(mark)'"), owner).replacingOccurrences(of: mark, with: quote)
+    }
     static func alreadyReceived(_ who: String) -> String { String(localized: "\(who)\(particleIGa(who)) 이미 받았습니다") }
     static var sameAnswer: String { String(localized: "지금 답과 같습니다. 다른 선택지나 메모를 골라 주세요.") }
     static var changedElsewhere: String { String(localized: "다른 곳에서 답이 먼저 바뀌었습니다. 결재함에서 지금 답을 확인해 주세요.") }
@@ -546,12 +551,12 @@ struct InlineDecisionCard: View {
             // 승인 카드는 왜 닫혔는지(화면이 바뀜·시간이 지남 등)를 보인다. 방금 보낸 답이 막혔으면 그 까닭이 먼저다.
             if permission != nil, let why = error ?? (decision.status == "closed" ? decision.closeReason : nil) { PermissionNote(text: why) }
             if decision.answeredBySecretary {
-                Tag(InlineDecisionText.byOwnerWords, icon: "text.bubble")
-                    .help("비서가 대표님이 대화에서 한 말을 근거로 이 결재에 답했습니다")
+                Tag(store.calling(InlineDecisionText.byOwnerWords), icon: "text.bubble")
+                    .help(store.calling(InlineDecisionText.byOwnerWordsHelp))
                     .layoutProbe("decision.inline.secretaryTag")
             } else if let previous = decision.previousAnswer {
                 HStack(spacing: 8) {
-                    Tag(InlineDecisionText.changedByOwner, icon: "arrow.triangle.2.circlepath")
+                    Tag(store.calling(InlineDecisionText.changedByOwner), icon: "arrow.triangle.2.circlepath")
                     Text(InlineDecisionText.previous(previousLabel(previous), at: previous.answeredAt)).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
                 }
             }
@@ -767,7 +772,7 @@ struct DecisionAnswerSheet: View {
         let label = decision.answerLabel ?? InlineDecisionText.memoOnly
         let quote = decision.answerQuote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let received = decision.status == "delivered" ? InlineDecisionText.alreadyReceived(who) : nil
-        let detail = [quote.isEmpty ? nil : InlineDecisionText.ownerQuote(plainOneLine(quote)), received].compactMap { $0 }.joined(separator: "\n")
+        let detail = [quote.isEmpty ? nil : InlineDecisionText.ownerQuote(plainOneLine(quote), owner: store.ownerName), received].compactMap { $0 }.joined(separator: "\n")
         InlineNotice(tone: .accent, icon: "text.bubble", title: InlineDecisionText.secretaryAnswer(label), detail: detail.isEmpty ? nil : detail)
     }
 

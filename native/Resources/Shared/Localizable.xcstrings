@@ -33859,6 +33859,72 @@
         }
       }
     },
+    "나를 부르는 이름" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What to call me"
+          }
+        }
+      }
+    },
+    "모든 프로젝트의 비서가 이렇게 불러요" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistants in every project use this name"
+          }
+        }
+      }
+    },
+    "12자까지, 글자와 숫자로 적어 주세요" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use up to 12 letters or numbers"
+          }
+        }
+      }
+    },
+    "대표님" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CEO"
+          }
+        }
+      }
+    },
+    "안녕하세요, 대표님. 무엇을 도와드릴까요?" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi! How can I help?"
+          }
+        }
+      }
+    },
+    "안녕하세요, %@. 무엇을 도와드릴까요?" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi, %@. How can I help?"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

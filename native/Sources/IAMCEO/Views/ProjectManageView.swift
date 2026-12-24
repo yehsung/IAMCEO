@@ -302,7 +302,7 @@ struct ProjectManageView: View {
         let offered = store.offeredCLIs.map(\.rawValue)
         let choices = offered.contains(cli) ? offered : offered + [cli]
         return SetupField(String(localized: "비서 모드"),
-                          hint: String(localized: "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 글은 대화의 '팀 소식' 칸에 모입니다.")) {
+                          hint: store.calling(String(localized: "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 글은 대화의 '팀 소식' 칸에 모입니다."))) {
             VStack(alignment: .leading, spacing: 10) {
                 // 개인 도구 스위치와 같은 줄: 이름 쪽을 늘려 스위치를 오른쪽 끝에 맞춘다.
                 Toggle(isOn: Binding(get: { secretary?.enabled ?? false }, set: { secretary?.enabled = $0 })) {

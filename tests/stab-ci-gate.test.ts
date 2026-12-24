@@ -83,11 +83,15 @@ test("check.sh server: 두 번 다 실패하면 막고, 나머지 파일은 끝�
   expect(once.output).toContain("FAILED: tests/flaky.test.ts");
 });
 
-test("check.sh server: 인자를 주면 그대로 넘기고 실패도 그대로 돌려준다", () => {
+test("check.sh server: 인자를 주면 전체와 같은 30초 제한으로 그대로 넘기고 실패도 그대로 돌려준다. IAMCEO_TEST_EACH=1 이면 전체처럼 파일마다 따로 돌린다", () => {
   const f = fixture(["a.test.ts"]);
   expect(f.check(["server", "tests/a.test.ts", "-t", "이름"]).code).toBe(0);
   expect(f.check(["server", "tests/broken.test.ts"]).code).toBe(1);
-  expect(f.calls()).toEqual(["test tests/a.test.ts -t 이름", "test tests/broken.test.ts"]);
+  expect(f.calls()).toEqual(["test --timeout=30000 tests/a.test.ts -t 이름", "test --timeout=30000 tests/broken.test.ts"]);
+  const each = fixture(["a.test.ts", "b.test.ts", "flaky.test.ts"]), result = each.check(["server", "tests/b.test.ts", "tests/flaky.test.ts"], { IAMCEO_TEST_EACH: "1" });
+  expect(result.code, result.output).toBe(0);
+  expect(each.calls()).toEqual(["test --timeout=30000 ./tests/b.test.ts", "test --timeout=30000 ./tests/flaky.test.ts", "test --timeout=30000 ./tests/flaky.test.ts"]);
+  expect(result.output).toContain("server tests: 2 files, 0 failed, 1 flaky");
 });
 
 test("check.sh: 시험이 남긴 읽기 전용 폴더도 치우고, 정리 때문에 통과가 실패로 바뀌지 않는다", () => {

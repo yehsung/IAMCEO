@@ -105,6 +105,26 @@ test("IAMCEO_TEST_JOBS 만큼 나란히 돌고(기본 4), 파일마다 홈이 �
   expect(serial.code, serial.output).toBe(0);
 }, 90_000);
 
+test("거의 기다리기만 하는 파일은 따로 둔 줄에서 나란히 돈다. 하나씩(IAMCEO_TEST_JOBS=1)이면 청하지 않는 한 겹치지 않는다. 오래 걸린 파일을 벽시계·CPU 시간과 함께 알린다", () => {
+  // member-health 는 run-test-files.ts 의 WAITING 에 있는 이름이다. 셋 다 서로를 만나야 통과한다: 보통 줄 하나와 기다리는 줄 둘이 함께 돌 때만 된다.
+  const meet = (name: string) => `test("${name}", async () => {
+    writeFileSync(dir + "/here-${name}", "");
+    for (let i = 0; i < 400 && readdirSync(dir).filter(item => item.startsWith("here-")).length < 3; i++) await Bun.sleep(50);
+    expect(readdirSync(dir).filter(item => item.startsWith("here-")).length).toBe(3);
+  }, 25_000);`;
+  const f = fixture({ a: meet("a"), "member-health": meet("m"), "terminal-stream": meet("t") });
+  const beside = f.check({ IAMCEO_TEST_JOBS: "1", IAMCEO_TEST_WAIT_JOBS: "2", IAMCEO_TEST_RETRY: "0" });
+  expect(beside.code, beside.output).toBe(0);
+  expect(beside.output).toContain("server tests: 3 files, 0 failed, 0 flaky");
+  const slowest = beside.output.slice(beside.output.indexOf("slowest files (wall, CPU):"));
+  for (const name of ["a", "member-health", "terminal-stream"]) expect(slowest).toMatch(new RegExp(`\\d+\\.\\ds +\\d+\\.\\ds {2}tests/${name}\\.test\\.ts`));
+
+  const solo = `test("solo", async () => { expect(existsSync(dir + "/busy")).toBe(false); writeFileSync(dir + "/busy", ""); await Bun.sleep(150); (await import("node:fs")).unlinkSync(dir + "/busy"); });`;
+  const g = fixture({ a: solo, "member-health": solo, "terminal-stream": solo });
+  const serial = g.check({ IAMCEO_TEST_JOBS: "1", IAMCEO_TEST_RETRY: "0" });
+  expect(serial.code, serial.output).toBe(0);
+}, 90_000);
+
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
   test(`${signal} 를 받으면 돌던 파일과 그 파일이 띄운 프로세스를 모두 멈추고 ${code} 로 끝난다`, async () => {
     const hang = (name: string) => `test("hang", async () => {

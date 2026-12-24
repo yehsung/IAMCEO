@@ -323,14 +323,7 @@ private struct FileReaderContent: View {
     private var kindTag: some View { KindTag(kind: file.kind).layoutProbe("file.meta.kind") }
 
     /// web Time: "14:20", "11월 4일 14:20", tabular, the full date on hover.
-    @ViewBuilder private var timeLabel: some View {
-        let text = fileTime(file.createdAt)
-        if !text.isEmpty {
-            Text(text).font(metaFont).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1)
-                .help(parseISODate(file.createdAt).map(koDateTime) ?? "")
-                .layoutProbe("file.meta.time")
-        }
-    }
+    private var timeLabel: some View { FileTimeLabel(createdAt: file.createdAt, font: metaFont) }
 
     private var titleFont: Font {
         #if os(macOS)
@@ -554,6 +547,25 @@ private struct OriginalFiles: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// 읽는 칸 머리의 올린 때.
+private struct FileTimeLabel: View {
+    let createdAt: String
+    let font: Font
+    @Environment(AppStore.self) private var store
+    @Environment(\.ceTabVisible) private var tabVisible
+
+    var body: some View {
+        // 문서 전체를 다시 그리지 않고 이 글자만 시각을 따른다.
+        let _ = followRelativeTimes(store, visible: tabVisible)
+        let text = fileTime(createdAt)
+        if !text.isEmpty {
+            Text(text).font(font).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1)
+                .help(parseISODate(createdAt).map(koDateTime) ?? "")
+                .layoutProbe("file.meta.time")
+        }
     }
 }
 

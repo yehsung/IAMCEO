@@ -218,7 +218,7 @@ final class ConnectionLossTests: XCTestCase {
         await helper.eventually { store.restFailures == 1 }
         await helper.settle()
         XCTAssertFalse(store.showsOffline)
-        await clock.advance(.seconds(1))
+        await settleAndAdvance(clock, .seconds(1))
         await helper.eventually { store.restFailures >= 2 }
         XCTAssertFalse(store.showsOffline)
         XCTAssertEqual(store.writeBlockedReason, "잠시 연결을 확인하는 중")

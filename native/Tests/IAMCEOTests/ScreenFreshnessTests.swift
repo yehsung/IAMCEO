@@ -31,13 +31,14 @@ import XCTest
     private struct Picture {
         let image: NSBitmapImageRep
         /// 눈에 보일 만큼 다른 점이 없는가. 글자 가장자리의 반올림(256 가운데 2쯤)은 같은 그림으로 보고, `except` 안은 보지 않는다.
-        func matches(_ other: Picture, except: CGRect) -> Bool {
+        func matches(_ other: Picture, except: CGRect...) -> Bool {
             guard image.bytesPerRow == other.image.bytesPerRow, image.pixelsHigh == other.image.pixelsHigh, image.pixelsWide == other.image.pixelsWide,
                   let a = image.bitmapData, let b = other.image.bitmapData else { return false }
             let row = image.bytesPerRow, pixel = image.bitsPerPixel / 8, scale = CGFloat(image.pixelsWide) / image.size.width
             for y in 0..<image.pixelsHigh where memcmp(a + y * row, b + y * row, row) != 0 {
                 for x in 0..<image.pixelsWide where memcmp(a + y * row + x * pixel, b + y * row + x * pixel, pixel) != 0 {
-                    if except.contains(CGPoint(x: CGFloat(x) / scale, y: CGFloat(y) / scale)) { continue }
+                    let point = CGPoint(x: CGFloat(x) / scale, y: CGFloat(y) / scale)
+                    if except.contains(where: { $0.contains(point) }) { continue }
                     for byte in (y * row + x * pixel)..<(y * row + (x + 1) * pixel) where abs(Int(a[byte]) - Int(b[byte])) > 8 { return false }
                 }
             }
@@ -174,14 +175,18 @@ import XCTest
     /// 'n분 전'은 띄워 둔 화면에서도 맞아야 한다. 화면이 조각 값만 읽게 되면 상관없는 변화(대화 글)가 시각까지 새로 그려 주지 않는다.
     /// 앞의 것은 예전부터 되던 것이라, 화면이 상태를 통째로 읽던 옛 코드에서도 통과한다.
     func testRelativeTimesFollowUnrelatedChanges() async throws {
-        try await checkRelativeTimes { store in store.state?.messages[(store.state?.messages.count ?? 1) - 1].body = "바꾼 대화 글" }
+        try await checkRelativeTimes { store in
+            // 같은 값을 고치는 중에 읽으면 프로세스가 멈춘다. 꺼내서 고친 뒤 넣는다.
+            guard var state = store.state, let last = state.messages.indices.last else { return XCTFail("대화가 없다") }
+            state.messages[last].body = "바꾼 대화 글"
+            store.state = state
+        }
     }
-    /// 아무것도 바뀌지 않아도 1분마다 시각을 맞추는 것은 예전부터 홈과 결재함뿐이다. 나머지는 상태를 받을 때 맞춘다(위 시험).
     func testRelativeTimesFollowTheMinuteClock() async throws {
-        try await checkRelativeTimes(only: ["홈", "결재함"]) { _ in MinuteClock.shared.tick() }
+        try await checkRelativeTimes { _ in MinuteClock.shared.tick() }
     }
 
-    private func checkRelativeTimes(only names: Set<String>? = nil, _ change: (AppStore) -> Void) async throws {
+    private func checkRelativeTimes(_ change: (AppStore) -> Void) async throws {
         let store = try await connected(); defer { store.prepareForReplacement() }
         var ready = try XCTUnwrap(store.state)
         // 자리를 비운 팀장(사무실 아래 '자리 비움' 줄)도 보이게 한다.
@@ -206,7 +211,11 @@ import XCTest
             ("좁은 팀", { open(team, phone) { TeamView() } }),
             ("팀원 상세", { open(team, desk) { MemberDetailView(memberID: member, onClose: {}) } }),
             ("자료", { open(files, desk) { FilesView() } }),
-        ].filter { names?.contains($0.name) ?? true }
+        ]
+        // 사무실 그림은 캐릭터가 저마다 움직여(졸 때의 z) 견주지 않는다. 그 아래 직원 줄의 시각은 견준다.
+        let moving = ["팀": CGRect(x: 150, y: 70, width: 600, height: 460), "좁은 팀": CGRect(x: 0, y: 70, width: 390, height: 370)]
+        // 좁은 줄에서 잘린 글의 말줄임표는 시각의 폭이 바뀐 뒤 점의 높이가 달라진다. 시각은 그 오른쪽(312부터)이다.
+        let dots = ["좁은 팀": CGRect(x: 280, y: 440, width: 30, height: 700)]
         let kept = screens.map { $0.open() }
         defer { kept.forEach { $0.close() } }
         _ = kept.map { $0.picture() }
@@ -222,14 +231,14 @@ import XCTest
             for _ in 0..<25 where !same {
                 try await Task.sleep(for: .milliseconds(60))
                 guard let a = kept[index].picture(), let b = fresh.picture() else { continue }
-                same = a.matches(b, except: .null); last = b
+                same = a.matches(b, except: moving[screen.name] ?? .null, dots[screen.name] ?? .null); last = b
             }
             if let folder = ProcessInfo.processInfo.environment["IAMCEO_SCREEN_DUMP"] {
                 before[index]?.save("\(folder)/분-\(screen.name)-1처음.png"); kept[index].picture()?.save("\(folder)/분-\(screen.name)-2띄워 둔.png"); last?.save("\(folder)/분-\(screen.name)-3새로 연.png")
             }
             XCTAssertTrue(same, "\(screen.name): 1분이 지난 뒤 띄워 둔 화면의 시각이 새로 연 화면과 다르다")
             // 시각이 실제로 그려져 있고 바뀌었는가.
-            if let first = before[index], let last { XCTAssertFalse(first.matches(last, except: .null), "\(screen.name): 바뀐 시각이 화면에 없다") }
+            if let first = before[index], let last { XCTAssertFalse(first.matches(last, except: moving[screen.name] ?? .null, dots[screen.name] ?? .null), "\(screen.name): 바뀐 시각이 화면에 없다") }
         }
     }
 

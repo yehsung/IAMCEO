@@ -512,6 +512,8 @@ private struct FileRow: View {
     var selected = false
     var chevron = false
     var searchResult: FileSearchResult?
+    @Environment(AppStore.self) private var store
+    @Environment(\.ceTabVisible) private var tabVisible
 
     private var title: String { file.title.isEmpty ? String(localized: "제목 없는 자료") : file.title }
     private var imageAttachment: Attachment? { file.attachments.first(where: \.isImage) }
@@ -519,6 +521,8 @@ private struct FileRow: View {
     private var byline: String { [CE.borderless ? fileKindName(file.kind) : "", file.who, fileTime(file.createdAt)].filter { !$0.isEmpty }.joined(separator: " · ") }
 
     var body: some View {
+        // 자료는 잘 바뀌지 않아, 목록이 다시 계산되어도 이 줄은 그대로다. 시각은 줄이 스스로 따른다.
+        let _ = followRelativeTimes(store, visible: tabVisible)
         HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {

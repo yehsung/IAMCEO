@@ -12,7 +12,7 @@ import { UNDO_MAX } from "./provisional-book.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
 import { runTool } from "./runs.ts";
-import { maySchedule, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
+import { maySchedule, promisesOn, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
 import { mayRemember } from "./owner-memory-read.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { FirstTalkSchema, mayFirstTalk, runFirstTalk, type FirstTalkArgs } from "./first-talk.ts";
@@ -38,7 +38,6 @@ import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems,
 import { checkFile, type OwnerTextArg } from "./flows/text-checks.ts";
 import { RECALL_DESCRIPTION, RECALL_LIMITS, RecallSchema, runRecall, type RecallArgs } from "./recall.ts";
 import { mayRecall } from "./recall-may.ts";
-import { promisesOn } from "./promises.ts";
 import { rememberDef, rememberMode, runRemember } from "./remember-tool.ts";
 import { repoFactsLine } from "./repo-facts.ts";
 import { stripControls } from "./text.ts";

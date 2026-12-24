@@ -13,8 +13,8 @@ import { hqSecretaryOn } from "./hq-secretary.ts";
 import { mayRemember } from "./owner-memory-read.ts";
 import { notesOn } from "./project-notes.ts";
 import { mayRecall } from "./recall-may.ts";
-import { V040_READY } from "./project-flow.ts";
-import { closePromise } from "./promise-book.ts";
+import { flowOn, V040_READY } from "./project-flow.ts";
+import { adoptPromise, closePromise } from "./promise-book.ts";
 import { ownerWrote } from "./review-notes.ts";
 import { scheduledMark, scheduledRun } from "./schedule-consent.ts";
 import { describeWhen, isTime, localAt, momentText, resolveDay } from "./schedule-time.ts";
@@ -32,10 +32,14 @@ export function maySchedule(store: Store, member: Pick<Member, "kind" | "project
   return V040_READY.schedules && (member.kind === "secretary" ? store.secretaryModeOn(member.projectId) : member.kind === "root" && hqSecretaryOn(store));
 }
 
+/** 이 비서가 대표의 약속을 챙기는가(promises.ts). 찾기(recall)와 함께 켜지고, 대표가 제안을 그만 받겠다고 했으면 묻지 않는다. 이미 좋다고 한 알림은 그래도 간다. */
+export const promisesOn = (store: Store, member: Pick<Member, "kind" | "projectId">): boolean =>
+  member.kind === "secretary" && mayRecall(store, member) && maySchedule(store, member) && flowOn(store, member.projectId, "suggestions");
+
 /** 이 세션이 띄울 때 알아야 하는 말하는 법과 도구(AppliedConfig.talkRole). */
 export function talkRoleOf(store: Store, member: Pick<Member, "kind" | "projectId">): AppliedConfig["talkRole"] {
   const talks = member.kind === "root" ? hqSecretaryOn(store) ? V040_READY.schedules ? "hq" : "hq_only" : null : maySchedule(store, member) ? "secretary" : null;
-  return [talks, mayRemember(store, member) ? "memory" : null, mayFirstTalk(store, member) ? "first_talk" : null, mayRecall(store, member) ? "recall" : null, notesOn(store, member) ? "notes" : null].filter(Boolean).join("+") || undefined;
+  return [talks, mayRemember(store, member) ? "memory" : null, mayFirstTalk(store, member) ? "first_talk" : null, mayRecall(store, member) ? "recall" : null, notesOn(store, member) ? "notes" : null, promisesOn(store, member) ? "promises" : null].filter(Boolean).join("+") || undefined;
 }
 
 export const SCHEDULE_DESCRIPTION = [
@@ -69,14 +73,14 @@ export type ScheduleToolArgs = z.output<typeof ScheduleSchema>;
 /** 약속도 챙기는 비서(promises.ts promisesOn)의 판. 그 밖에는 위의 것을 글자 그대로 준다. */
 export const SCHEDULE_OFFER_DESCRIPTION = `${SCHEDULE_DESCRIPTION}\n${[
   "`offer`: 대표가 스스로 하겠다고 한 일에 날짜가 있을 때(\"견적서는 내가 금요일까지 보낼게\") 다시 말씀드릴지 묻는다. 예약은 대표가 좋다고 한 뒤에 서버가 만든다. 다른 도구를 다 부른 뒤 그 턴의 마지막에 부르고, 대표에게 할 답은 `reply`에 넣는다. 서버가 그 끝에 물음을 붙여 보내므로 턴 끝에 글을 더 쓰지 않는다.",
-  "시킨 일, 날짜 없는 말, 이미 끝낸 일에는 `offer`를 쓰지 않는다. 거절되면 묻지 않고 넘어간다.",
+  "시킨 일, 날짜 없는 말, 이미 끝낸 일에는 `offer`를 쓰지 않는다. 다른 것을 물어야 하는 턴에도 쓰지 않는다. 거절되면 묻지 않고 넘어간다.",
   "목록에 `reminder`가 있는 예약은 대표가 할 일을 알리기만 한다. 대표가 했다고 하거나 그만둔다고 하면 `finish`로 끝낸다.",
 ].join("\n")}`;
 export const ScheduleOfferSchema = ScheduleSchema.extend({
   action: z.enum(["create", "list", "update", "pause", "resume", "remove", "finish", "offer"]),
   day: ScheduleSchema.shape.day.describe("once·offer: today · tomorrow · mon…sun · next-mon…next-sun · YYYY-MM-DD"),
   time: ScheduleSchema.shape.time.describe("HH:MM, 24시간. offer 는 생략하면 09:00"),
-  reply: z.string().max(4_000).optional().describe("offer: 대표 글에 대한 네 답. 물음은 넣지 않는다"),
+  reply: z.string().max(4_000).optional().describe("offer: 대표 글에 대한 네 답. 물음이 있으면 거절된다"),
 });
 export type ScheduleOfferArgs = z.output<typeof ScheduleOfferSchema>;
 
@@ -221,6 +225,7 @@ export function runSchedule(store: Store, member: Member, a: ScheduleToolArgs): 
   if (a.action === "create") {
     const title = titleFrom(a.title ?? ""), { schedule, existing, widened, left } = createSchedule(store, { projectId: member.projectId, createdBy: member.id, title, sourceIds: ids, quote, inMinutes: a.in_minutes !== undefined,
       when: whenFrom(a, now, Intl.DateTimeFormat().resolvedOptions().timeZone), asked: [a.repeat ?? "once", a.day ?? null, a.in_minutes ?? null, a.weekdays ?? null, a.month_day ?? null, a.time ?? null] });
+    if (!existing) adoptPromise(store.db, schedule, now);
     const risky = schedule.repeat !== "once" && RISKY_DECISION.test(`${schedule.quote} ${schedule.title}`);
     return JSON.stringify({ schedule: brief(schedule), ...(schedule.state === "active" ? { say: say(schedule) } : { state: schedule.state }), ...(left ? { left: left.length > LEFT_MAX ? `${left.slice(0, LEFT_MAX)}…` : left } : {}),
       ...(risky || widened ? { note: [...(widened ? ["같은 때로 잡아 둔 이 예약의 말을 넓혔다. 예약은 하나이니 지우지 않는다."] : []), ...(risky ? ["배포·삭제처럼 되돌리기 어려운 일은 때마다 결재로 확인받는다고 함께 말한다."] : [])].join(" ") } : {}), ...(existing ? { existing: true } : {}) });

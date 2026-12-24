@@ -6,6 +6,7 @@ import { daysSaid, saysDone, saysWillDo } from "../server/promise-book.ts";
 import { renderRole } from "../server/roles.ts";
 import { ScheduleRunner } from "../server/schedule-runs.ts";
 import { scheduledMark } from "../server/schedule-consent.ts";
+import { talkRoleOf } from "../server/schedule-tool.ts";
 import { schedules } from "../server/schedules.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
 import { DAY, helpers, HOUR, MIN } from "./fixtures/openers.ts";
@@ -45,8 +46,8 @@ async function world() {
 
 describe("글자 보기", () => {
   test("스스로 하겠다는 말만. 맡기거나 시키는 말은 아니다", () => {
-    for (const yes of ["금요일까지 보내 줄게", "제가 내일 전화해 볼게요", "월요일에 정하겠습니다", "수요일에 내가 올릴 거야", "I'll send it by Friday"]) expect([yes, saysWillDo(yes)]).toEqual([yes, true]);
-    for (const no of ["금요일까지 보내 줘", "너한테 맡길게", "금요일까지 기다릴게", "금요일이 마감이야", "그쪽에 부탁할게"]) expect([no, saysWillDo(no)]).toEqual([no, false]);
+    for (const yes of ["금요일까지 보내 줄게", "제가 내일 전화해 볼게요", "월요일에 정하겠습니다", "수요일에 내가 올릴 거야", "I'll send it by Friday", "내일 보내려고 해요", "금요일에 보낼 예정이야", "오늘 안 되면 내일 보낼게", "금요일까지 할게, 괜찮지?", "알겠어. 내일까지 할게"]) expect([yes, saysWillDo(yes)]).toEqual([yes, true]);
+    for (const no of ["금요일까지 보내 줘", "너한테 맡길게", "금요일까지 기다릴게", "금요일이 마감이야", "그쪽에 부탁할게", "내일까지 보내면 좋겠어", "내일까지 끝내 줬으면 좋겠어", "내일까지 해 주겠어?", "내일까지 해줄 거야?", "금요일까지 안 할게", "내일은 못 보낼 거야", "내일까지는 보내지 않을게", "비가 내일 오겠다", "내일 회의에서 쓰려고 하니까 만들어 줘", "알겠어, 내일까지", "I'll need it by Friday"]) expect([no, saysWillDo(no)]).toEqual([no, false]);
     for (const yes of ["보냈어", "다 했어요!", "완료"]) expect(saysDone(yes)).toBe(true);
     for (const no of ["아직 안 보냈어", "보냈어?", "어제 네가 보내 준 파일을 다시 열어서 이름을 바꿨어"]) expect(saysDone(no)).toBe(false);
   });
@@ -59,6 +60,8 @@ describe("글자 보기", () => {
     expect(days("사흘은 아니고 3일 안에 할게")[0]).toEqual(["2026-03-07"]);
     expect(days("다음 주에 할게")).toEqual([[], true]);
     expect(days("언젠가 할게")).toEqual([[], false]);
+    for (const [text, day] of [["이틀 뒤에 할게", "2026-03-06"], ["사흘 안에 할게", "2026-03-07"], ["열흘 뒤에 할게", "2026-03-14"], ["2026-03-30까지 할게", "2026-03-30"], ["3.30까지 할게", "2026-03-30"], ["낼까지 보낼게", "2026-03-05"], ["3/4분기 자료는 금요일까지 할게", "2026-03-06"]] as const) expect([text, ...days(text)[0]]).toEqual([text, day]);
+    for (const none of ["세금은 낼게", "0.4.0까지 할게"]) expect(days(none)[0]).toEqual([]);
   });
 });
 
@@ -72,6 +75,21 @@ describe("묻기", () => {
     expect((await t.use(m)).error).toContain("같은 약속은 다시 묻지 않습니다");
     const again = await t.say("견적서 보내는 건 내일 내가 할게");
     expect((await t.use(again)).error).toContain("같은 약속은 다시 묻지 않습니다");
+    // 비서가 제목을 달리 지어도 같은 일이다. 같은 날의 다른 일은 묻는다.
+    for (const title of ["견적 발송", "거래처에 메일 보내기"]) expect((await t.use(again, { title })).error).toContain("같은 약속은 다시 묻지 않습니다: 「견적서 보내기」");
+    expect((await t.use(await t.say("전단은 내가 내일 고를게"), { title: "전단 고르기" })).asked).toBeTruthy();
+  });
+  test("대표가 이미 그날 알려 달라고 한 일이면 묻지 않는다", async () => {
+    const t = await world(), m = await t.say("내일 아침 9시에 견적서 보내라고 알려 줘");
+    expect((await t.call(t.secretary, "schedule", { action: "create", title: "견적서 알림", source_message_ids: [m.id], user_quote: m.body, day: "tomorrow", time: "09:00" })).isError).toBeFalsy();
+    expect((await t.use(await t.say(SAID))).error).toContain("그날 알려 드릴 예약이 이미 있습니다");
+  });
+  test("다른 물음과 함께 묻지 않는다: 답에 물음이 있거나, 비서가 방금 다른 것을 물었다", async () => {
+    const t = await world(), m = await t.say(SAID), before = t.says().length;
+    for (const reply of ["금액은 100만 원으로 둘까요?", "금액을 알려 주시면 넣을게요. 100만 원으로 둘까요"]) expect((await t.use(m, { reply })).error).toContain("다른 것을 함께 물을 때는");
+    t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: "비서", kind: "답변", body: "금액은 100만 원으로 둘까요?" });
+    expect((await t.use(m)).error).toContain("다른 것을 함께 물을 때는");
+    expect(t.says().length).toBe(before + 1);
   });
   test("시킨 일, 말하지 않은 날, 날짜 없는 말에는 묻지 않는다. 글도 남기지 않는다", async () => {
     const t = await world(), before = t.says().length;
@@ -121,6 +139,41 @@ describe("답", () => {
     await u.say("응");
     expect(u.all()).toMatchObject([{ state: "active" }]);
   });
+  test("늦게 온 '응'은 서버가 답으로 치지 않는다. 비서가 읽고 그날로 만들면 그것도 알리기만 한다. 단추는 늦어도 답이다", async () => {
+    const t = await world(), m = await t.say(SAID);
+    await t.use(m);
+    const age = (x: typeof t) => x.store.db.query("UPDATE messages SET at = ? WHERE id = ?").run(new Date(Date.now() - 2 * HOUR).toISOString(), x.last().id);
+    t.store.db.query("UPDATE messages SET at = ? WHERE id = ?").run(new Date(Date.now() - 3 * HOUR).toISOString(), m.id);
+    age(t);
+    const yes = await t.say("응");
+    expect(t.all()).toEqual([]);
+    expect(t.line(yes.id)).toContain(`이 글과 #${m.id} 를 근거로`);
+    const made = await t.call(t.secretary, "schedule", { action: "create", title: "견적서 보내기", source_message_ids: [yes.id, m.id], user_quote: SAID, day: "tomorrow", time: "09:00" });
+    expect(made.isError).toBeFalsy();
+    expect(t.book.get(t.all()[0]!.id)).toMatchObject({ reminder: true });
+    const u = await world(), n = await u.say(SAID);
+    await u.use(n);
+    u.store.db.query("UPDATE messages SET at = ? WHERE id = ?").run(new Date(Date.now() - 3 * HOUR).toISOString(), n.id);
+    age(u);
+    await u.say(YES);
+    expect(u.all()).toMatchObject([{ state: "active" }]);
+  });
+  test("비서가 그 뒤에 다른 것을 물었으면 같은 말이어도 약속의 답이 아니다", async () => {
+    const t = await world();
+    await t.use(await t.say(SAID));
+    const tell = async (body: string) => { t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: "비서", kind: "답변", body }); await Bun.sleep(3); };
+    await tell("배너가 나오면 알려 드릴까요?");
+    expect(t.line((await t.say(YES)).id)).toBe("");
+    expect(t.all()).toEqual([]);
+    // 물음이 아닌 글이 뒤에 왔을 뿐이면 그 단추는 여전히 약속의 답이다. 단추가 아닌 '응'은 아니다.
+    const u = await world();
+    await u.use(await u.say(SAID));
+    u.store.createMessage({ projectId: u.project.id, memberId: u.secretary.id, who: "비서", kind: "답변", body: "배너가 나왔어요." }); await Bun.sleep(3);
+    await u.say("응");
+    expect(u.all()).toEqual([]);
+    await u.say(YES);
+    expect(u.all()).toMatchObject([{ state: "active" }]);
+  });
 });
 
 describe("때가 되면", () => {
@@ -144,6 +197,18 @@ describe("때가 되면", () => {
     t.moveTo(schedule.nextAt!, 2 * DAY);
     t.own.tick();
     expect(t.says().filter(m => m.body.includes("하셨어요?"))).toHaveLength(1);
+  });
+  test("그 뒤에 비서가 다른 것을 말했으면 흔한 말 '했어요'를 이 물음의 답으로 가로채지 않는다", async () => {
+    const t = await world(), { schedule } = await t.agreed();
+    t.moveTo(schedule.nextAt!, 5 * MIN);
+    await t.runs.tick(); await t.rest();
+    t.moveTo(schedule.nextAt!, DAY + 5 * MIN);
+    t.own.tick();
+    expect(t.last().body).toStartWith("'견적서 보내기', 하셨어요?");
+    await Bun.sleep(3);
+    t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: "비서", kind: "답변", body: "스토어 로그인은 하셨어요?" });
+    await Bun.sleep(3);
+    expect(t.line((await t.say("했어요")).id)).toBe("");
   });
   test("늦었어도 그날이면 알리고, 날이 지났으면 놓쳤다고 하지 않고 한 번 묻기만 한다", async () => {
     const t = await world(), { schedule } = await t.agreed(), before = t.says().length;
@@ -175,8 +240,11 @@ test("찾기를 끄면 도구와 지침이 예전 그대로다. 제안을 그만
   const rules = () => t.runner.starts.findLast(s => s.memberId === t.secretary.id)!.rules;
   expect(JSON.stringify(tool())).toContain("offer");
   expect(rules()).toContain("`schedule`의 `offer`로");
+  expect(talkRoleOf(t.store, t.store.requireMember(t.secretary.id))).toContain("promises");
   t.flow(t.project.id, { suggestions: false });
   expect(JSON.stringify(tool())).not.toContain("offer");
+  // 떠 있는 비서의 지침도 따라 바뀌게, 쉴 때 다시 연다.
+  expect(talkRoleOf(t.store, t.store.requireMember(t.secretary.id))).not.toContain("promises");
   t.flow(t.project.id, { suggestions: true });
   ready.recall = false;
   expect(JSON.stringify(tool())).not.toContain("offer");

@@ -11,6 +11,7 @@ import { fullRange } from "../checks/owner-text.ts";
 import { askPieces, findQuote, letters, quotePlaces, type Range, uncovered, wantsAnswer } from "../checks/pieces.ts";
 import { itemNoteId, ownerItemAnswers, ownerNote } from "../decision-items.ts";
 import { formatSystem, normalizeSpace, quotedInline, REQUEST_HEAD } from "../delivery-text.ts";
+import { scheduledParts } from "../schedule-consent.ts";
 import { clipLine, CLOSED_STAGES, secretaryBook } from "../secretary-book.ts";
 import { ApiError, type Store } from "../store.ts";
 import { decisionRequestId, turnDeliveryIds } from "./secretary.ts";
@@ -111,8 +112,18 @@ export function noteRequestSources(store: Store, projectId: string, requestId: s
       const before = book.itemsOfSource("message", m.id).find(i => i.requestId && i.requestId !== requestId)?.requestId;
       if (before && CLOSED_STAGES.has(secretaryBook(store).request(before)?.stage ?? "dropped")) book.retireSource("message", m.id);
       book.addSource({ projectId, requestId, sourceKind: "message", sourceId: m.id, body: m.body, attachments: m.attachments });
+      skipScheduled(store, m.id);
       keepLater(store, projectId, "message", m.id);
     }
+  }, undefined);
+}
+
+/** 0.4.0: 대표 글의 일부를 예약으로 따로 잡았으면 그 말은 이 요청에서 답할 것이 아니다. 요청과 예약 가운데 뒤에 만드는 쪽이 부른다. */
+export function skipScheduled(store: Store, messageId: string): void {
+  const parts = scheduledParts(store.db, messageId);
+  if (parts.length) quietly("예약한 말을 항목에서 빼지 못했습니다", () => {
+    const book = checksBook(store), item = book.itemsOfSource("message", messageId).find(i => i.requestId);
+    if (item) for (const range of parts) book.skip({ sourceKind: "message", sourceId: messageId, range, note: "예약으로 따로 잡은 말", by: "server", projectId: item.projectId, requestId: item.requestId });
   }, undefined);
 }
 

@@ -142,8 +142,8 @@ function requireMemberCwd(orch: Orchestrator, member: Member, raw: string, quote
   const secret = isInside(path, data) || (path !== root && isInside(data, path)) || SECRET_DIRS.some((d) => isInside(path, join(home, d)));
   if (secret) throw new ApiError(403, `작업 폴더로 쓸 수 없습니다(비밀이 있는 곳): ${path}`, "agent_path_secret");
   if (isInside(path, root)) return path;
-  const said = quote?.trim() && (quote.includes(raw.trim()) || quote.includes(path)) && orch.findQuoteSource(member.projectId, quote) !== null;
-  if (said) return path;
+  const said = quote?.trim() && (quote.includes(raw.trim()) || quote.includes(path)) ? orch.findQuoteSource(member.projectId, quote) : null;
+  if (said && !said.limit) return path;
   throw new ApiError(403, `프로젝트 폴더 밖입니다: ${path}. 필요하면 ask 로 대표에게 묻고, 대표가 그 경로를 글로 답하면 그 글을 user_quote 에 실어 다시 부르세요`, "agent_path_outside_project");
 }
 

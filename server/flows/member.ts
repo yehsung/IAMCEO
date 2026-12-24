@@ -591,7 +591,7 @@ export class MemberFlows {
     for (let page = 0; page < QUOTE_SCAN_PAGES; page++) {
       const messages = this.store.listMessageBodies(projectId, { before, limit: 500 });
       const found = [...messages].reverse().find((m) => m.mine && ownerWrote(this.store.db, m, matches));
-      if (found) return { ...ownerMessageSource(this.store.db, found), ...this.pickedBy(projectId, found.id) };
+      if (found) return { ...ownerMessageSource(this.store.db, found, quote), ...this.pickedBy(projectId, found.id) };
       if (messages.length < 500) return null;
       before = messages[0]!.at;
     }
@@ -915,6 +915,7 @@ export class MemberFlows {
       if (!raw) throw new ApiError(400, "decided 로 닫으려면 user_quote 에 대표가 정한 말을 글자 그대로 실어야 합니다. 대표가 아직 정하지 않았으면 닫지 마세요", "decision_close_quote_required");
       const source = this.findQuoteSource(member.projectId, raw);
       if (!source) throw new ApiError(409, "인용을 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 정하지 않았으면 그대로 두세요", "decision_close_quote_not_found");
+      if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 대표가 이 일을 정한 다른 문장을 인용하거나 결재를 그대로 두세요`, "scheduled_quote_not_answer");
       if (quoteNeedsContext({ text: raw, verified: true, source })) throw new ApiError(409, "버튼 글이나 아주 짧은 글은 이 결재를 정했다는 근거가 못 되어 닫지 않았습니다. 대표가 이 일을 정한 문장을 인용하세요", "decision_close_quote_weak");
       quote = normalizeSpace(raw);
       sourceId = source.id;
@@ -936,7 +937,7 @@ export class MemberFlows {
         // 인용은 그 대표 글에 글자 그대로 있어야 한다. 지시에 '사용자 요청(원문, 서버 확인)'으로 실린다(obsolete 로 닫을 때는 위 대조를 거치지 않는다).
         const cited = input.userQuote?.trim() ? normalizeQuote(input.userQuote) : null;
         if (cited !== null && !(cited && ownerWrote(this.store.db, source, text => quoteMatches(text, cited)))) throw new ApiError(409, "user_quote 를 source_message_id 의 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 쓴 문장을 그대로 싣거나 user_quote 를 빼세요", "follow_up_mismatch");
-        evidence = { text: cited ?? source.body, verified: true, source: ownerMessageSource(this.store.db, source) };
+        evidence = { text: cited ?? source.body, verified: true, source: ownerMessageSource(this.store.db, source, cited ?? undefined) };
         this.refuseOwnerDirectRepeat(target, evidence);
       }
     }

@@ -168,6 +168,14 @@ export function formatTodoUndone(t: Todo): string {
   return `[대표] '${quotedInline(t.title)}' 아직 안 했음(체크를 풀었습니다) #${t.id}`;
 }
 
+/** 0.4.0: 대표 글과 예약의 사이(schedule-consent.ts). run 은 예약한 시각에 서버가 넣은 글, origin 은 예약할 때 쓴 원래 글이다. */
+export interface ScheduledMark {
+  as: "run" | "origin"; repeat: boolean; state: "waiting" | "removed" | "done"; quote: string;
+  /** 그 예약으로 글이 들어간 적이 있는가 · 한 번 예약을 제때 하지 못했는가 · 예약한 말이 이 글의 일부인가. */
+  sent: boolean; missed: boolean; part: boolean;
+}
+export interface OriginText { id: string; text: string; at: string }
+
 export interface QuoteSource {
   id: string;
   text: string;
@@ -182,6 +190,12 @@ export interface QuoteSource {
   picked?: string | null;
   /** 검토 뒤(talk-11): picked 가운데 되돌리기 어려운 결재(배포·푸시·삭제·되돌리기 등)가 있다. 그러면 '문맥 확인 필요' 이름표를 그대로 둔다. */
   pickedRisky?: boolean;
+  /** 0.4.0: 이 글과 예약의 사이. 예약과 상관없으면 없다. scheduled·limit·origin 은 schedule-consent.ts ownerMessageSource 만 채운다. */
+  scheduled?: ScheduledMark;
+  /** 0.4.0: 이 글이 지금 일의 허락이 아닌 까닭 한 줄. 있으면 '문맥 확인 필요'이고, 반영이나 폴더 허락의 근거로도 치지 않는다. */
+  limit?: string;
+  /** 0.4.0: 예약으로 들어온 글이면 예약할 때 쓴 대표 글 전문. 인용에서 빠진 조건과 금지를 팀장도 읽게 한다. */
+  origin?: OriginText[];
 }
 
 export interface VerifiedQuote {
@@ -194,10 +208,14 @@ export interface VerifiedQuote {
 /** '진행' 같은 버튼 글·짧은 글은 다른 안건의 답일 수 있다. 맞더라도 승인으로 바로 치지 말라고 표시한다. */
 export function quoteNeedsContext(quote: VerifiedQuote): boolean {
   if (!quote.verified || !quote.source) return false;
-  return quote.source.card != null || normalizeSpace(quote.text).length < SHORT_QUOTE;
+  return quote.source.card != null || normalizeSpace(quote.text).length < SHORT_QUOTE || limited(quote.source);
 }
 
 const QUOTE_SOURCE_MAX = 1000;
+/** 예약의 글인데 허락이 아니거나, 원래 글이 길어 잘려 나간다(조건이 뒤에 있을 수 있다). */
+const limited = (source: QuoteSource): boolean => !!source.limit || !!source.origin?.some(o => normalizeSpace(o.text).length > QUOTE_SOURCE_MAX);
+const originLines = (origin: readonly OriginText[] | undefined, text: (raw: string) => string): string[] =>
+  (origin ?? []).map(o => `대표 글 전문(예약할 때 쓴 글) #${o.id} ${o.at}: "${text(o.text)}"`);
 
 /**
  * 총괄 지시에 대표 원문(서버가 대표 글과 맞춰 본 인용)이 실렸다는 줄의 머리. 0.2.7 묶음 1: 30분 지연 알림은 이 줄이 든 지시도 대표의 일로 본다
@@ -205,6 +223,7 @@ const QUOTE_SOURCE_MAX = 1000;
  */
 export const OWNER_QUOTE_LABELS = ["사용자 요청(원문, 서버 확인)", "사용자 요청(문맥 확인 필요)"] as const;
 
+const cut = (text: string): string => text.length > QUOTE_SOURCE_MAX ? `${text.slice(0, QUOTE_SOURCE_MAX)}…` : text;
 export function formatInstruction(name: string, text: string, quote: VerifiedQuote | null): string {
   const lines = [`[총괄] ${name}에게`];
   if (quote) {
@@ -213,14 +232,18 @@ export function formatInstruction(name: string, text: string, quote: VerifiedQuo
     // 검토 뒤(talk-11): 비서가 대표 말로 답한 되돌리기 어려운 결재(배포·푸시·삭제·되돌리기 등)의 안이면 대표 말 길이와 상관없이 '문맥 확인 필요'다
     // (안은 비서가 고른 것이다. 고른 안은 함께 싣고, 팀장은 결재 제목을 보고 지금 일과 같은 안건일 때만 근거로 친다: worker.md).
     const picked = quote.verified && quote.source?.picked ? quote.source.picked : null;
-    const label = !quote.verified ? "총괄 인용(미확인)" : (picked ? !!quote.source?.pickedRisky : quoteNeedsContext(quote)) ? OWNER_QUOTE_LABELS[1] : OWNER_QUOTE_LABELS[0];
+    const label = !quote.verified ? "총괄 인용(미확인)" : (picked ? !!quote.source?.pickedRisky || limited(quote.source!) : quoteNeedsContext(quote)) ? OWNER_QUOTE_LABELS[1] : OWNER_QUOTE_LABELS[0];
     const source = quote.source ? normalizeSpace(quote.source.text) : "";
     const whole = !!quote.source && source === cited;
     const stamp = quote.source?.at ? ` ${quote.source.at}` : "";
     const origin = !whole || !quote.source ? "" : quote.source.card != null ? ` 결재 #${quote.source.id} '${quotedInline(quote.source.card)}'에서 고른 답${stamp}` : ` #${quote.source.id}${stamp}`;
     lines.push(picked ? `${label}: ${picked} — 대표 말 "${cited}"${origin}` : `${label}: "${cited}"${origin}`);
     if (quote.source && !whole) {
-      lines.push(`대표 글 전문 #${quote.source.id}: "${source.length > QUOTE_SOURCE_MAX ? `${source.slice(0, QUOTE_SOURCE_MAX)}…` : source}"`);
+      lines.push(`대표 글 전문 #${quote.source.id}: "${cut(source)}"`);
+    }
+    if (quote.verified) {
+      lines.push(...originLines(quote.source?.origin, raw => cut(normalizeSpace(raw))));
+      if (quote.source?.limit) lines.push(quote.source.limit);
     }
   }
   // 첫 줄 뒤는 총괄이 쓴 글이다. 어떤 모양이어도 줄 머리가 접두어처럼 보이지 않게 인용 표시를 붙인다.
@@ -240,7 +263,12 @@ export interface RequestSource {
   id: string; body: string; at?: string | null;
   /** 0.3.1(재실측 문제 13): 비서가 이 글에 빠른 답 단추로 되물었고, 함께 실린 뒤 대표 글이 그 답·구체화다(formatRequest 가 표시를 단다). */
   asked?: boolean;
+  /** 0.4.0: 예약의 표시(schedule-consent.ts requestSources). limit 은 이 글이 지금 일의 허락이 아닌 까닭, notes 는 글의 일부만 예약한 때 그 부분의 줄이다. */
+  limit?: string; notes?: string[]; origin?: OriginText[];
 }
+/** 원문 줄의 이름표와, 그 아래에 붙는 예약의 전문·줄. */
+const requestLabel = (source: RequestSource): string => OWNER_QUOTE_LABELS[source.limit ? 1 : 0];
+const requestLimits = (source: RequestSource): string[] => [...originLines(source.origin, raw => guardLines(raw, true)), ...(source.limit ? [source.limit] : []), ...(source.notes ?? [])];
 
 /**
  * 0.3.0(S4): 비서가 request 도구로 PM 에게 넘기는 전달 글(kind request). 모양:
@@ -256,9 +284,9 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
-    lines.push(`${OWNER_QUOTE_LABELS[0]}: "${guardLines(source.body, true)}"`);
+    lines.push(`${requestLabel(source)}: "${guardLines(source.body, true)}"`);
     // 0.3.1(재실측 문제 13): 비서가 되물은 앞 글이면 뒤 대표 글이 그 답이라고 같은 줄에 적는다(원문은 그대로 싣는다).
-    lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}${source.asked ? " (비서가 이 글에 되물었고, 아래 대표 글이 그 답이다)" : ""}`);
+    lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}${source.asked ? " (비서가 이 글에 되물었고, 아래 대표 글이 그 답이다)" : ""}`, ...requestLimits(source));
   }
   // 취소의 근거에 비상구 글(대표가 PM·팀장에게 직접 보낸 글)이 있으면: 같은 말을 비서에게서 한 번 더 받은 것임을 알린다.
   if (cancel && ownerToldDirectly) lines.push("대표가 이미 직접 말함: 위 대표 글은 대표가 PM·팀장에게 직접 보낸 글이다. 이미 그대로 멈췄으면 다시 멈추게 하지 말고 정리만 하세요");
@@ -292,8 +320,8 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 덧붙임 #${id}] ${head}`];
   for (const source of sources) {
-    lines.push(`${OWNER_QUOTE_LABELS[0]}: "${guardLines(source.body, true)}"`);
-    lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}`);
+    lines.push(`${requestLabel(source)}: "${guardLines(source.body, true)}"`);
+    lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}`, ...requestLimits(source));
   }
   if (note?.trim()) lines.push(quoteBlock(note));
   lines.push(...attachmentLines(attachments));

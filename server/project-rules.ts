@@ -19,6 +19,7 @@
 //   모드를 켜지 않은 프로젝트의 행·지침·알림·내보내기는 예전과 같다.
 // 표는 db.ts PROJECT_RULES_TABLES(판 번호를 올리지 않는 보조 표)다.
 import type { Database } from "bun:sqlite";
+import { ERROR_CODES } from "../shared/error-codes.ts";
 import { langsParam, textRef } from "../shared/server-text.ts";
 import type { Delivery, Member, OwnerRule, OwnerRuleWriteReq, OwnerRuleWriteResult, ProjectRuleRemoveResult, ProjectRulesList } from "../shared/types.ts";
 import { ensureProjectRules, newId, nowIso, PROJECT_RULE_DECISION_COLUMNS, PROJECT_RULE_RECORD_COLUMNS } from "./db.ts";
@@ -324,6 +325,11 @@ export type RuleChange =
   | { action: "add"; text: string; userQuote?: string; sourceMessageId?: string; kind?: RuleEntryKind; reason?: string | null; supersedes?: string | null; requestId?: string | null }
   | { action: "remove"; id: string; userQuote?: string; sourceMessageId?: string };
 
+/** 0.4.0: 예약한 말은 그 시각의 할 일이지 늘 지킬 결정이 아니다. */
+function refuseScheduled(source: QuoteSource): void {
+  if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 예약과 상관없는 문장이 있으면 그 문장만 user_quote 로 실으세요`, "scheduled_quote_not_answer");
+}
+
 /**
  * 0.3.0: 대표 글 번호로 받은 근거. 이 프로젝트에서 대표가 쓴 비지 않은 글이어야 한다. user_quote 도 주었으면 그 글 안에 있어야 하고 그것이 인용이 된다
  * (없으면 그 글 전체). 버튼 글·아주 짧은 글 거절은 인용 대조와 같다.
@@ -339,7 +345,8 @@ function ownerQuoteFromMessage(host: RuleToolHost, projectId: string, rawId: str
   // ('삭제는 하지 마'에서 '삭제'만 잘라 온 인용은 맞지 않는다).
   const normalized = normalizeQuote(quote);
   if (!normalized || !ownerWrote(host.store.db, message, text => quoteMatches(text, normalized))) throw new ApiError(403, "인용을 그 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
-  const source = ownerMessageSource(host.store.db, message);
+  const source = ownerMessageSource(host.store.db, message, rawQuote?.trim() ? normalized : undefined);
+  refuseScheduled(source);
   // 0.3.1(문제 6): 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다(뜻이 남게). 모드 켜진 프로젝트만.
   const confirmed = confirmQuote(host.store, message);
   if (confirmed) return { quote: confirmed, source };
@@ -354,6 +361,7 @@ function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | 
   if (!quote) throw new ApiError(400, "상시 규칙을 더하거나 빼려면 user_quote 에 대표가 그렇게 정한 말을 글자 그대로 실어야 합니다", "rule_quote_required");
   const source = host.findQuoteSource(projectId, quote);
   if (!source) throw new ApiError(403, "인용을 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
+  refuseScheduled(source);
   // 0.3.1(문제 6): 원문으로 준 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답이면 질문과 원래 지시 글을 함께 싣는다(source_message_id 길과 같다). 모드 켜진 프로젝트만.
   const message = source.card == null ? host.store.getMessage(source.id) : null;
   const confirmed = message && normalizeSpace(message.body) === normalizeQuote(quote) ? confirmQuote(host.store, message) : null;

@@ -6,6 +6,7 @@
 import { SERVER_TEXTS } from "../shared/server-text.ts";
 import type { Message } from "../shared/types.ts";
 import { normalizeSpace } from "./delivery-text.ts";
+import { scheduledRun, spokenNow } from "./schedule-consent.ts";
 import { clipLine } from "./secretary-book.ts";
 import type { Store } from "./store.ts";
 
@@ -79,7 +80,7 @@ export interface AskedQuestion {
 export function questionBefore(store: Store, answer: Pick<Message, "id" | "projectId" | "at">): AskedQuestion | null {
   const secretary = secretaryOf(store, answer.projectId);
   if (!secretary) return null;
-  const previous = rows(store, "SELECT at FROM messages WHERE project_id = ? AND channel IS NULL AND mine = 1 AND at < ? ORDER BY at DESC, rowid DESC LIMIT 1", answer.projectId, answer.at)[0]?.at ?? "";
+  const previous = rows(store, `SELECT at FROM messages WHERE project_id = ? AND channel IS NULL AND mine = 1 AND at < ?${spokenNow(store.db)} ORDER BY at DESC, rowid DESC LIMIT 1`, answer.projectId, answer.at)[0]?.at ?? "";
   const question = rows(store, `SELECT ${COLUMNS} FROM messages WHERE project_id = ? AND member_id = ? AND channel IS NULL AND at > ? AND at < ?
     AND choices_json IS NOT NULL AND choices_json NOT IN ('', '[]') ORDER BY at DESC, rowid DESC LIMIT 1`, answer.projectId, secretary, previous, answer.at)[0];
   if (!question) return null;
@@ -91,7 +92,7 @@ export function questionBefore(store: Store, answer: Pick<Message, "id" | "proje
 
 /** 이 대표 글이 비서가 choices 로 물은 바로 뒤의 짧은 답이면 그 질문. 아니면 null. */
 export function confirmedQuestion(store: Store, answer: Pick<Message, "id" | "projectId" | "at" | "body" | "mine">): AskedQuestion | null {
-  if (!answer.mine) return null;
+  if (!answer.mine || scheduledRun(store.db, answer.id)) return null;
   const question = questionBefore(store, answer);
   if (!question || !isShortAnswer(answer.body, question.choices)) return null;
   return Date.parse(answer.at) - Date.parse(question.at) <= CONFIRM_FRESH_MS ? question : null;
@@ -115,10 +116,10 @@ export function confirmQuote(store: Store, answer: Pick<Message, "id" | "project
  * ('깃허브 페이지에 올려주고 끝나면 알려줘', '아메리카노 4500원, 라떼 5000원') 실제 일을 말한 이 글이 PM·팀장 원문에서 빠졌다. 이제는 빼지 않고 표시만 한다.
  */
 export function askedAbout(store: Store, message: Pick<Message, "id" | "projectId" | "at" | "mine">): boolean {
-  if (!message.mine) return false;
+  if (!message.mine || scheduledRun(store.db, message.id)) return false;
   const secretary = secretaryOf(store, message.projectId);
   if (!secretary) return false;
-  const next = rows(store, `SELECT ${COLUMNS} FROM messages WHERE project_id = ? AND channel IS NULL AND mine = 1 AND at > ? ORDER BY at, rowid LIMIT 1`, message.projectId, message.at)[0];
+  const next = rows(store, `SELECT ${COLUMNS} FROM messages WHERE project_id = ? AND channel IS NULL AND mine = 1 AND at > ?${spokenNow(store.db)} ORDER BY at, rowid LIMIT 1`, message.projectId, message.at)[0];
   if (!next) return false;
   const question = rows(store, `SELECT ${COLUMNS} FROM messages WHERE project_id = ? AND member_id = ? AND channel IS NULL AND at > ? AND at < ?
     AND choices_json IS NOT NULL AND choices_json NOT IN ('', '[]') ORDER BY at DESC, rowid DESC LIMIT 1`, message.projectId, secretary, message.at, next.at)[0];

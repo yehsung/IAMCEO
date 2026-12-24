@@ -12,6 +12,7 @@ import { newId } from "../db.ts";
 import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
+import { requestSources, scheduledMark } from "../schedule-consent.ts";
 import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
@@ -292,7 +293,7 @@ export class SecretaryFlows {
         text: textRef("chat.request_record", { id, summary: clipLine(summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, sources.flatMap(m => m.attachments));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequest(id, summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) })), note, attachments, false, false, null, shared) });
+        text: formatRequest(id, summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at, ...(asked.has(m.id) ? { asked: true } : {}) }))), note, attachments, false, false, null, shared) });
       book.insertRequest({ id, projectId: project.id, sourceMessageIds: [key.id, ...sources.filter(m => m.id !== key.id).map(m => m.id)], secretaryId: secretary.id, pmId: pm.id, summary, quote, note,
         recordMessageId: record.id, deliveryId: delivery.id });
       // 0.3.5: 근거 대표 글마다 항목을 적는다(자동 검사가 꺼졌으면 아무것도 하지 않는다).
@@ -370,7 +371,7 @@ export class SecretaryFlows {
         text: textRef("chat.request_cancel_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       // 0.3.1(재실측 문제 7): 취소 전달은 급함(줄에서 맨 앞). 하던 PM 턴은 아래에서 급한 지시와 같은 길로 멈춘다.
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, urgent: true, refType: "message", refId: record.id,
-        text: formatRequest(request.id, request.summary, sources.map(m => ({ id: m.id, body: m.body, at: m.at })), note, [], true,
+        text: formatRequest(request.id, request.summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at }))), note, [], true,
           sources.some(m => m.channel === "team"), haltLine(halt)) });
       this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
       return delivery;
@@ -465,7 +466,7 @@ export class SecretaryFlows {
         text: textRef("chat.request_amend_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, added.flatMap(m => m.attachments));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequestAmend(request.id, request.summary, (rest ? sources : added).map(m => ({ id: m.id, body: m.body, at: m.at })), note, attachments, reopen ? request.closedAt : null) });
+        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, (rest ? sources : added).map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null) });
       book.addSources(request.id, added.map(m => m.id), clipText(added.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
       noteRequestSources(this.store, project.id, request.id, added);
@@ -739,6 +740,7 @@ export class SecretaryFlows {
     if (!source || source.projectId !== decision.projectId || !source.mine || source.channel === "team" || !source.body.trim()) {
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
     }
+    if (scheduledMark(this.store.db, source.id)) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 대표에게 이 결재를 따로 물으세요`, "scheduled_quote_not_answer");
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
     const note = input.note == null ? null : input.note;
     if (decision.items && !input.items) throw new ApiError(400, `${ERROR_CODES.decision_items_required.ko}. 대표가 말한 항목만 items 로 답하고, 말하지 않은 항목은 비워 두세요`, "decision_items_required");

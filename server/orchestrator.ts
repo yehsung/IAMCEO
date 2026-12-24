@@ -3532,6 +3532,8 @@ export class Orchestrator implements OrchestratorApi {
     const decision = message ? null : this.store.getDecision(quote.source.id);
     if (message ? !message.mine || !addressed(message.targetMemberId) : decision ? !addressed(decision.memberId) : true) return message || decision ? "other_target" : "weak_quote";
     if (!(Date.now() - Date.parse(quote.source.at ?? "") <= URGENT_QUOTE_FRESH_MS)) return "stale_quote";
+    // 0.4.0: 예약한 말은 하던 턴을 멈추는 근거가 아니다. 취소 멈춤은 글 전체를 싣고 오므로, 예약한 말이 그 글의 일부면 막지 않는다.
+    if (quote.source.scheduled && !(options.anyLength && quote.source.scheduled.part)) return "stale_quote";
     const stopKey = urgentStopKey(member.id, quote.source.id);
     if (this.urgentStopSources.has(stopKey)) return "quote_used";
     // 재시작 뒤에는 DB 의 활동 표식으로 알아보고 메모리에도 다시 적는다(그 뒤 활동 줄이 상한으로 지워져도 남게).

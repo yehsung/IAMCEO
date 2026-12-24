@@ -77,6 +77,7 @@ import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLan
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
 import { parseOwnerAddress, withOwnerAddress } from "./owner-address.ts";
+import { spokenNow } from "./schedule-consent.ts";
 import { schedules } from "./schedules.ts";
 import { attachmentColumns, attachmentRefs } from "./attachment-refs.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
@@ -2606,7 +2607,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 0.3.1(C4): 대표가 since(ISO) 뒤에 대표 대화(비서 칸, channel 없음)에 쓴 마지막 글의 시각. 없으면 null. */
   lastOwnerChatAt(projectId: string, since: string): string | null {
     const channel = this.hasMessageChannel() ? " AND channel IS NULL" : "";
-    return (this.row(`SELECT at FROM messages WHERE project_id = ? AND mine = 1 AND target_member_id IS NULL AND at >= ?${channel} ORDER BY at DESC LIMIT 1`, projectId, since)?.at as string | undefined) ?? null;
+    return (this.row(`SELECT at FROM messages WHERE project_id = ? AND mine = 1 AND target_member_id IS NULL AND at >= ?${channel}${spokenNow(this.db)} ORDER BY at DESC LIMIT 1`, projectId, since)?.at as string | undefined) ?? null;
   }
   /** 0.3.1(C6): 이 직원이 그 CLI 로 마지막에 쓰던(세션을 돌리며 보관한) 세션 id. 없으면 null. 같은 CLI 로 돌아올 때 이어 연다. */
   previousSessionFor(memberId: string, cli: CliProvider): string | null {

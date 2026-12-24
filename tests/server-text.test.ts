@@ -695,6 +695,8 @@ describe("영어 문장의 쓸모", () => {
       "server/checkpoints.ts",
       // 0.4.0 GitHub(S7).
       "server/github-link.ts", "server/github-watch.ts", "server/cards/push.ts", "server/cards/pr.ts",
+      // 0.4.0 대화창에서 사이트 로그인.
+      "server/site-login/sessions.ts", "server/cards/site-login.ts",
       // 0.4.0 비서의 제안(S13).
       "server/suggestions.ts"].map(p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8")).join("\n");
     // 대화 글·카드의 제목(`<코드>.title`)은 코드에서 저절로 고른다. 나머지는 textRef("코드") 나 표(ACTION_CODES)로 쓴다.

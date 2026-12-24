@@ -155,7 +155,7 @@ export function mergeCardsOn(store: Pick<Store, "secretaryModeOn" | "worktreeMod
 }
 
 /** 지침에 넘길 켜진 기능(roles.ts RoleVars.FLOW). 하나도 없으면 빈 객체라 지침이 그대로다. */
-export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">, boolean>> } {
+export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">, boolean>> & { siteLogin?: boolean; siteLoginTalk?: boolean } } {
   const on = (["interject", "provisional", "programs", "github"] as const).filter(key => flowOn(store, projectId, key, ready));
   return on.length ? { FLOW: Object.fromEntries(on.map(key => [key, true])) } : {};
 }

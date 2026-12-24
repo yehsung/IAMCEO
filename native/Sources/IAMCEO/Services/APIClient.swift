@@ -217,7 +217,7 @@ actor APIClient {
     func send<T: Decodable & Sendable, B: Encodable & Sendable>(_ path: String, method: String = "POST", body: B, timeout: TimeInterval? = nil, ifMatch: Int? = nil, contractVersion: Int? = nil) async throws -> T {
         try await request(path, method: method, body: JSONEncoder().encode(body), timeout: timeout, ifMatch: ifMatch, contractVersion: contractVersion)
     }
-    func raw(_ path: String, method: String = "GET", body: Data? = nil, contentType: String? = nil, timeout: TimeInterval? = nil, ifMatch: Int? = nil, contractVersion: Int? = nil, syncParts: String? = nil) async throws -> (Data, HTTPURLResponse) {
+    func raw(_ path: String, method: String = "GET", body: Data? = nil, contentType: String? = nil, timeout: TimeInterval? = nil, ifMatch: Int? = nil, contractVersion: Int? = nil, syncParts: String? = nil, headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         if let ifMatch, !(0...9_007_199_254_740_991).contains(ifMatch) {
             throw APIError(status: 0, message: String(localized: "올바른 revision이 필요합니다."))
@@ -244,6 +244,7 @@ actor APIClient {
         if let contractVersion { req.setValue(String(contractVersion), forHTTPHeaderField: "X-IAMCEO-Contract") }
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         if let syncParts { req.setValue(syncParts, forHTTPHeaderField: SyncParts.header) }
+        for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
         req.httpBody = body
         let (data, response) = try await session.data(for: req)
         try Task.checkCancellation()

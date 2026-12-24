@@ -91,6 +91,21 @@ struct DecisionCard: View {
     }
 
     var body: some View {
+        // 0.4.0 사이트 로그인: 대화 속 카드와 같은 속. 숫자·엔터로 답하는 단축키와 메모 칸이 없어야 해서 갈라 그린다.
+        let current = latest ?? decision
+        if current.status == "open", let site = current.siteLogin {
+            Plate(padding: 0) {
+                VStack(alignment: .leading, spacing: 12) {
+                    if isMac { header } else { phoneHeader }
+                    SiteLoginCard(decision: current, card: site, who: whoName, lockReason: locked ? lockHint ?? String(localized: "프로젝트의 실행 연결을 확인해 주세요.") : nil)
+                }
+                .padding(.vertical, 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
+            }
+            .overlay { FlashRing(on: flash) }
+        } else { decisionBody }
+    }
+
+    private var decisionBody: some View {
         Group { if desk { deskCard } else { plateCard } }
             // Only transitions caused on screen arm a reveal; a card that appears already armed does not scroll.
             .onChange(of: showsConfirm) { _, shown in if shown { noteConfirm(); onArm() } }

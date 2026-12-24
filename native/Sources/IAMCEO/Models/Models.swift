@@ -510,6 +510,8 @@ struct Decision: Codable, Sendable, Identifiable, Equatable {
     var provisional: DecisionProvisional? = nil
     /// 0.4.0: 대표가 이 답을 더는 따르지 않기로 한 때. 답과 기록, 끝난 일은 그대로다.
     var retiredAt: String? = nil
+    /// 0.4.0: 대화창에서 하는 사이트 로그인. 옛 서버와 보통 결재는 nil.
+    var siteLogin: DecisionSiteLogin? = nil
 }
 extension Decision {
     init(from decoder: Decoder) throws {
@@ -566,6 +568,7 @@ extension Decision {
         change = c.lenient(DecisionChange.self, forKey: ModelKey("change"))
         provisional = c.lenient(DecisionProvisional.self, forKey: ModelKey("provisional"))
         retiredAt = c.lenient(String.self, forKey: ModelKey("retiredAt"))
+        siteLogin = c.lenient(DecisionSiteLogin.self, forKey: ModelKey("siteLogin"))
         localizeServerText()
     }
 }

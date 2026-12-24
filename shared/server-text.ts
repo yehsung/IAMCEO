@@ -847,6 +847,16 @@ export const SERVER_TEXTS = {
   "chat.schedule_missed_repeat": { ko: "{when} '{title}' 예약을 제때 하지 못해 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "I missed '{title}' ({when}), so I'm skipping this one. Next is {next}." },
   "chat.schedule_missed_many": { ko: "예약 {count}건을 제때 하지 못했어요. 지금 할 것이 있으면 말해 주세요.", en: "{count} scheduled tasks didn't run on time. Tell me if any should run now." },
   "chat.schedule_skipped": { ko: "지난번 '{title}' 일이 아직 안 끝나서 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "The last '{title}' isn't finished, so I skipped this one. Next is {next}." },
+  // ---- 0.4.0 대화창에서 사이트 로그인(server/site-login/sessions.ts). 카드의 글은 로그인 칸을 그리지 못하는 옛 앱이 읽는다 ----
+  "card.site_login.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
+  "card.site_login": { ko: "{name:이} 적은 이유: {reason}\n\n서버 Mac의 Aside 브라우저에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in the Aside browser on the server Mac, then tap the button. Don't write your password in a note or in the chat." },
+  "card.site_login.option_done": { ko: "로그인했어요", en: "I've signed in" },
+  "card.site_login.option_skip": { ko: "이번엔 안 할래요", en: "Not this time" },
+  "card.site_login_not_yet": { ko: "아직 로그인되지 않았어요", en: "Not signed in yet" },
+  "card.site_login_unsure": { ko: "로그인됐는지 확인하지 못했어요. 로그인된 것이 맞으면 한 번 더 눌러 주세요", en: "Couldn't confirm the sign-in. If you're signed in, tap once more" },
+  "card.site_login_restarted": { ko: "확인하던 중에 서버가 다시 켜졌어요. 한 번 더 눌러 주세요", en: "The server restarted while checking. Tap once more" },
+  "chat.site_login": { ko: "{host}에 로그인하면 하던 일을 이어서 할게요.", en: "Sign in to {host} and I'll pick up where we left off." },
+  "chat.site_login_new": { ko: "{name:이} {host} 로그인을 부탁했어요. 시키신 일이 맞는지 주소를 먼저 확인해 주세요.", en: "{name} is asking you to sign in to {host}. Check the address first to make sure it matches what you asked for." },
   // ---- 0.4.0(S12, A-8) 입력칸에 남은 글(server/cards/draft-clear.ts). 비서 모드를 켠 프로젝트에만 있다 ----
   "card.draft_clear.title": { ko: "{name}에게 지시가 못 들어가고 있어요", en: "Instructions can't reach {name}" },
   "card.draft_clear": { ko: "터미널 입력창에 쓰던 글이 남아 있어요: \"{text}\"\n\n지우면 기다리던 지시가 이어서 들어가요. 지운 글은 팀장 활동에 남겨 둘게요.", en: "There is unsent text in the terminal's input box: \"{text}\"\n\nIf you clear it, the waiting instructions will go in. The cleared text is kept in the team lead's activity." },

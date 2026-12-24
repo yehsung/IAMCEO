@@ -81,6 +81,7 @@ curl -s -H "$H" -F 'file=@README.md' "$B/api/uploads?project=$P" # 첨부. 받�
 5. 끝나면 `xcrun simctl shutdown $U; xcrun simctl delete $U`
 
 연결 없이 화면만 볼 때는 `--pair` 대신 `--demo --screen <home|chat|inbox|team|files> --open <id>`로 샘플을 연다. 시험용 앱은 문구 표가 없어 다듬기 전 한국어가 보인다.
+사이트 로그인 카드는 `--demo --secretary-preview --secretary-first --screen chat --site-login <ready|new|code|unsure|…|all>`, 화면 보며 로그인은 `--site-login view --site-login-browser [--site-login-frame password|form|dialog|popup|insecure|elsewhere|ended]`이다. 갈래 목록은 `State/SampleSiteLogin.swift`에 있다.
 
 ## 5. Mac 앱 화면
 

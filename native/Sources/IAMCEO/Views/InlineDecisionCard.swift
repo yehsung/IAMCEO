@@ -9,6 +9,7 @@ import SwiftUI
 // (capabilities.decisionReanswer)이고 서버가 기간 안이라고 준 카드(reanswerableUntil)면 '다르게 답하기'(시트, POST /reanswer).
 // 사용 한도 카드처럼 답하는 길이 다른 카드와, 화면에 없는(더 오래된) 결재는 예전 칩('결재함에서 답하기') 그대로다.
 // 0.3.4: 도구 승인·터미널 확인 창 카드는 결재함과 같은 속(ToolPermissionPanel)으로 여기서 바로 답한다.
+// 0.4.0: 사이트 로그인 카드(Decision.siteLogin)는 결재함과 같은 속(SiteLoginCard)을 그린다. 메모·선택지 단추는 두지 않는다.
 
 /// 화면 글자 한곳.
 enum InlineDecisionText {
@@ -254,6 +255,8 @@ struct InlineDecisionCard: View {
         Group {
             if folded {
                 InlineDecisionFoldedLine(title: decision.title, opened: router.shownDecisionID == decision.id) { router.openDecision(decision.id) }
+            } else if let site = decision.siteLogin, !open {
+                SiteLoginFinishedRow(decision: decision, card: site)
             } else if foldable, !unfolded {
                 // 0.3.4: 답했거나 닫힌 카드는 한 줄로 접는다. 누르면 펼쳐 '다르게 답하기'와 결재함 길을 보인다.
                 Button { unfolded = true } label: {
@@ -263,7 +266,7 @@ struct InlineDecisionCard: View {
                 .buttonStyle(.plain)
             } else {
                 Group {
-                    if !open { answeredBody } else if let permission { permissionBody(permission) } else if desk { deskBody } else if messenger { phoneBody } else { openBody }
+                    if !open { answeredBody } else if let site = decision.siteLogin { SiteLoginCard(decision: decision, card: site, who: who, lockReason: lockReason) } else if let permission { permissionBody(permission) } else if desk { deskBody } else if messenger { phoneBody } else { openBody }
                 }
                     .padding(.horizontal, 14).padding(.vertical, messenger ? 13 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -945,7 +948,7 @@ struct DecisionAnswerSheet: View {
         CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: InlineDecisionText.askedBy(who),
                 icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600, showsFooter: answersItems ? !itemSession.picks(decision, drafts).nothingToSend : answersPlain && showsConfirm) {
             // 승인 카드: 대화 안 카드 그대로 답한다. 대화에서 전체 글을 보러 온 시트는 답하면 닫혀 대화로 돌아가고, 알림에서 연 시트는 답한 카드를 그대로 보인다.
-            if !reanswer, PermissionCardInfo(decision) != nil {
+            if !reanswer, PermissionCardInfo(decision) != nil || decision.siteLogin != nil {
                 InlineDecisionCard(decision: decision, wide: true, showsAll: selection.showsAll, choice: selection.choice,
                                    onFinished: selection.showsAll ? { dismiss() } : nil)
             } else { form }

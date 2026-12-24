@@ -75,6 +75,13 @@ final class SampleServer: @unchecked Sendable {
     var promo: PromoSample.Run?
     #endif
 
+    #if DEBUG
+    /// 0.4.0: 사이트 로그인 카드의 가짜 상태(결재 id → 줄). 견본에 넣은 때만 있다.
+    private var siteLogins: [String: SampleSiteLogin.Row] = [:]
+    /// 견본에 넣을 갈래. 시험은 seedSecretaryProject 전에 바꾼다.
+    var siteLoginKinds = SampleSiteLogin.kinds(LaunchOptions.value(after: "--site-login"))
+    #endif
+
     private struct Project {
         var state: Object
         var revisions: Object
@@ -219,6 +226,11 @@ final class SampleServer: @unchecked Sendable {
         }
         guard s.count >= 3, s[0] == "api" else { return missing() }
         let versioned = request.value(forHTTPHeaderField: "X-IAMCEO-Contract") == "2"
+        #if DEBUG
+        if s[1] == "site-logins" {
+            return siteLogin(id: s[2], method: method, action: s.count > 3 ? s[3] : nil, query: query, input: input, request: request, body: body)
+        }
+        #endif
         switch (method, s[1], s.count) {
         case ("GET", "projects", 4) where s[3] == "state":
             guard let project = projects[s[2]] else { return missing("project_not_found") }
@@ -628,6 +640,10 @@ final class SampleServer: @unchecked Sendable {
         }
         else if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         if records { SampleSecretaryWorkspace.addRecordSources(to: &seed, now: now, language: language) }
+        #if DEBUG
+        SampleSiteLogin.add(siteLoginKinds, to: &seed, now: now, language: language)
+        for kind in siteLoginKinds { siteLogins[SampleSiteLogin.decisionID(kind)] = SampleSiteLogin.row(kind, language: language) }
+        #endif
         let pid = SampleSecretaryWorkspace.projectID
         if opening == .assistant, projects[pid] == nil { SampleStory.addUsage(to: &usage, summary: seed.summary, members: seed.state["members"] as? [Object] ?? [], now: now) }
         var state = seed.state
@@ -659,6 +675,9 @@ final class SampleServer: @unchecked Sendable {
             flags["decisionReanswer"] = true
             if items { flags["requestItems"] = true }
             if records { for name in ["ownerMemory", "recall", "projectMemory"] { flags[name] = true } }
+            #if DEBUG
+            if !siteLoginKinds.isEmpty, !siteLoginKinds.contains(.manual) { flags["siteLogin"] = true; flags["siteLoginView"] = true }
+            #endif
             value["capabilities"] = flags
             capabilities = value
         }
@@ -675,6 +694,33 @@ final class SampleServer: @unchecked Sendable {
         }
         return pages
     }
+
+    #if DEBUG
+    // MARK: 0.4.0 사이트 로그인 견본
+
+    private func siteLogin(id: String, method: String, action: String?, query: [String: String], input: Object, request: URLRequest, body: Data?) -> Reply {
+        guard var row = siteLogins[id] else { return missing("decision_not_found") }
+        let (answer, completed) = SampleSiteLogin.answer(&row, method: method, action: action, input: input, body: body,
+                                                         key: request.value(forHTTPHeaderField: "X-Site-Login-Key"), after: Int(query["after"] ?? "") ?? 0)
+        siteLogins[id] = row
+        if completed, let (pid, index) = decisionIndex(id), var project = projects[pid], var list = project.state["decisions"] as? [Object], list[index]["status"] as? String == "open" {
+            let now = Self.timestamp()
+            var card = list[index]["siteLogin"] as? Object ?? [:]
+            card["state"] = "done"; card["doneBy"] = "form"
+            list[index]["siteLogin"] = card; list[index]["status"] = "delivered"; list[index]["choice"] = "done"
+            list[index]["answeredAt"] = now; list[index]["deliveredAt"] = now; list[index]["updatedAt"] = now
+            project.state["decisions"] = list
+            projects[pid] = project
+            changed()
+        }
+        switch answer {
+        case .json(let value, let status): return Self.json(value, status: status)
+        case .empty: return Reply(status: 204)
+        case .refuse(let code, let status): return fail(code, status: status)
+        case .lost: return Reply(status: 0)
+        }
+    }
+    #endif
 
     // MARK: 0.4.0 비서처럼 쓰는 본사와 예약
 
@@ -1504,6 +1550,8 @@ final class SampleURLProtocol: URLProtocol, @unchecked Sendable {
     private let stopped = OSAllocatedUnfairLock(initialState: false)
     private func finish(server: SampleServer, url: URL) {
         let reply = server.reply(to: request, body: Self.body(of: request))
+        // 견본이 끊긴 연결을 흉내 낸다(SampleSiteLogin 의 lost).
+        guard reply.status != 0 else { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)); return }
         guard let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: reply.headers) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return

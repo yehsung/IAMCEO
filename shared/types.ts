@@ -1,7 +1,7 @@
 // IAMCEO 공유 계약: 서버·웹·MCP가 함께 쓰는 타입. 바꾸려면 docs/spec.md 와 같이 바꾼다.
 import type { ErrorCode } from "./error-codes.ts";
 import type { ServerTextParam, ServerTextRef, TextLang } from "./server-text.ts";
-import type { DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules } from "./v040.ts";
+import type { DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules, SiteLoginCard } from "./v040.ts";
 
 /** 0.4.0 의 기능별 타입(shared/v040.ts). 쓰는 쪽은 이 파일에서 읽는다. */
 export * from "./v040.ts";
@@ -752,6 +752,8 @@ export interface Decision {
   previousAnswer?: DecisionPreviousAnswer;
   /** 0.4.0: 답하면 서버가 실행하는 카드(반영·올리기·PR)가 가리키는 변경. server_cards 줄이 있는 그 카드에만 싣는다. */
   change?: DecisionChange;
+  /** 0.4.0: 사이트 로그인 카드. 능력 값 siteLogin 을 모르는 앱은 이 칸을 버리고 선택지 둘의 보통 결재로 보인다. */
+  siteLogin?: SiteLoginCard;
   /** 0.4.0: 답을 기다리는 동안 추천안으로 먼저 진행하는 상태(S2). 있을 때만 싣는다. */
   provisional?: DecisionProvisional;
   /** 0.4.0: 대표가 앱에서 이 답을 더는 따르지 않기로 한 때(POST /api/decisions/:id/retire). 답과 기록, 이미 끝난 일은 그대로다. 있을 때만 싣는다. */

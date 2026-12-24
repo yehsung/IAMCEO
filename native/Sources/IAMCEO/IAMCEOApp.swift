@@ -264,6 +264,8 @@ struct IAMCEOApp: App {
             lifecycle.active = ApplicationLifecycle.syncs(in: phase)
             lifecycle.apply(to: store)
             #if os(iOS)
+            // 적던 사이트 비밀번호·인증번호는 앱이 뒤로 가면 메모리에 두지 않는다.
+            if phase == .background { store.siteLogins.leftApp() }
             if phase != .inactive { store.glance?.phaseChanged(active: phase == .active) }
             #endif
         }

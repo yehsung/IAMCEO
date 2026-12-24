@@ -22,8 +22,11 @@ import type { NewDecision, Store } from "./store.ts";
 /** 카드가 가리키는 대상(server_cards.target_json). */
 export interface ServerCardTargets {
   merge: { worktreeId: string; base: string; target: string; requestIds: string[] };
-  push: { repo: string; branch: string; sha: string; remoteSha: string | null };
-  pr: { repo: string; branch: string; sha: string; worktreeId: string | null; title: string; issue: number | null };
+  /** remoteSha 는 카드를 만들 때 GitHub 의 끝, public 은 그때 공개 저장소였는가, memberId 는 검사가 실패하면 고칠 팀장(없으면 총괄)이다. */
+  push: { repo: string; branch: string; sha: string; remoteSha: string | null; public?: boolean; memberId?: string | null };
+  pr: { repo: string; branch: string; sha: string; worktreeId: string | null; title: string; issue: number | null;
+    /** PR 의 설명·기준 브랜치·카드를 만들 때 GitHub 의 끝·다시 올리는 PR 의 번호(새 PR 이면 null)·바뀐 파일 수. */
+    body?: string; base?: string; remoteSha?: string | null; number?: number | null; files?: number; public?: boolean };
   run_start: { runId: string; hash: string };
   draft_clear: { memberId: string; terminalId: string; draftHash: string };
 }

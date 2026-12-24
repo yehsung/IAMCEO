@@ -69,6 +69,7 @@ import { readUsageLimits, UsageCollector, usageReport, type UsageSource } from "
 import { v040Capabilities } from "./project-flow.ts";
 import { Changes } from "./changes.ts";
 import { checkpointRoutes } from "./routes/checkpoints.ts";
+import { githubRoutes } from "./routes/github.ts";
 import { changeRoutes } from "./routes/changes.ts";
 import { flowRoutes } from "./routes/flow.ts";
 import { WorktreeGit } from "./worktrees.ts";
@@ -1507,6 +1508,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       resend: async (id, existing) => { if (!orch.resendMessage) return existing; await requireReachable(id, existing.targetMemberId); return orch.resendMessage(existing); },
     }),
     ...checkpointRoutes(kit, orch.checkpoints),
+    ...githubRoutes(kit, { github: orch.github, once,
+      resend: async (id, existing) => { if (!orch.resendMessage) return existing; await requireReachable(id, existing.targetMemberId); return orch.resendMessage(existing); } }),
     ...programRoutes(kit, { runs: programs.runs, leftovers: programs.leftovers, preview: programs.preview, stillAuthorized,
       deviceOf: req => { const principal = principalOf(req); return principal?.kind === "device" ? principal.id : undefined; } }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {

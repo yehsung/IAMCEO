@@ -869,7 +869,7 @@ export class WorktreeFlows {
   // ---- W11 반영(③, server/flows/worktree-merge.ts) ----
 
   /** ③ 반영 모듈에 넘기는 값(이 클래스의 비공개 값을 함께 쓴다). */
-  private mergeCtx(): MergeCtx { return { flows: this, store: this.store, git: this.git, host: this.host, now: this.now, log: this.log }; }
+  mergeCtx(): MergeCtx { return { flows: this, store: this.store, git: this.git, host: this.host, now: this.now, log: this.log }; }
 
   /** team_merge(총괄·PM 의 도구): 잠금을 스스로 잡는 바깥 진입점. 도구 응답 글을 돌려준다(충돌도 응답 글, 그 밖의 거절은 ApiError). */
   async merge(lead: Member, input: TeamMergeInput): Promise<string> {

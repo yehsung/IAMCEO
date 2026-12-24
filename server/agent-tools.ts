@@ -3,6 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
+import type { GitHubToolArgs } from "./github-link.ts";
 import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, type GITHUB_TOOLS, type PROGRAM_TOOLS, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest, type RunToolArgs } from "../shared/types.ts";
 import { FilePublication, importPath, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, type PreparedImport, type SavedFile } from "./files.ts";
 import { createStorageReferences } from "./storage-maintenance.ts";
@@ -1303,6 +1304,21 @@ const FLOW_ARGS: FlowArgsTable = { interject: { team_assign: { shape: {
   amends: z.boolean().optional().describe("그 직원이 지금 하는 일을 고치거나 보태는 지시면 true. 대표가 그렇게 쓴 문장을 user_quote 로 함께 싣는다. 새 일이면 넣지 않는다"),
 }, describe: "일하는 중인 직원의 지금 일을 고치는 지시면 amends 를 true 로 준다. 대표 원문이 서버에서 확인되면 하던 일을 멈추지 않고, 지금 하는 작업 하나가 끝날 때 읽는다." } }, provisional: {}, github: {}, programs: {} };
 const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
+  github: tool(
+    "GitHub 에 올리고 검사 결과를 본다. push 는 프로젝트 폴더의 지금 브랜치를, pr 은 작업본 팀장 하나의 작업을 PR 로 올린다. 둘 다 바로 올리지 않고 대표에게 카드를 올린다: 대표가 누르면 서버가 올리고 결과를 알려 준다. 같은 팀장의 PR 이 열려 있으면 pr 은 그 PR 에 고친 것을 더한다. status 는 올린 것과 검사 결과를 준다.",
+    z.strictObject({
+      action: z.enum(["push", "pr", "status"]),
+      member: memberRef.optional().describe("pr 이면 필수(작업본 팀장). push 면 검사가 실패했을 때 고칠 팀장"),
+      title: z.string().max(200).optional().describe("pr 의 제목. GitHub 에 그대로 실린다"),
+      summary: z.string().max(1_000).optional().describe("push·pr 에 필수. 무엇이 달라지는지 쉬운 말. pr 이면 GitHub 에 그대로 실린다"),
+      issue: z.number().int().positive().optional().describe("이 PR 이 합쳐지면 닫을 이슈 번호"),
+    }).superRefine((a, ctx) => {
+      const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+      if (a.action !== "status" && !stripControls(a.summary ?? "").trim()) issue("push·pr 에는 summary 를 적는다");
+      if (a.action === "pr" && (a.member === undefined || !stripControls(a.title ?? "").trim())) issue("pr 에는 member 와 title 을 적는다");
+    }),
+    async (orch, member, a: GitHubToolArgs) => reply(await orch.github.run(member, a)),
+  ),
   run: tool(
     "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령(빌드·시험)에는 쓰지 않는다.",
     z.strictObject({

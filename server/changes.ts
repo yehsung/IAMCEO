@@ -1,7 +1,7 @@
 // 0.4.0(S4): 바뀐 파일 보기. 저장소를 읽기만 한다. 명세는 0.4.0 의 2-4.
 //
 // - git 은 WorktreeGit 의 읽기 모드로만 부른다. 요청 하나에 10초(CHANGES_TIMEOUT_MS)이고, 넘으면 일부만 보이지 않고 changes_timeout 이다.
-// - 반영 카드의 변경(mergeBrief, 범위 merge:<갈라진 곳>-<반영할 커밋>)은 커밋끼리 견준다. 작업 폴더에 다른 것이 checkout 돼 있어도 반영할 것을 보인다.
+// - 반영·올리기·PR 카드의 변경(mergeBrief, 범위 merge:<갈라진 곳>-<반영할 커밋>)은 커밋끼리 견준다. 작업 폴더에 다른 것이 checkout 돼 있어도 반영할 것을 보인다.
 // - 저장소 설정에 적힌 외부 명령(fsmonitor·외부 diff·textconv·필터)이 서버 권한으로 돌지 않게 readDiffArgs 와 DIFF_FLAGS 를 늘 함께 쓴다.
 //   필터가 걸린 파일(LFS 등)은 내용을 싣지 않고 binary 로 보인다.
 // - 추적하지 않는 파일은 서버가 직접 읽는다. `git add` 를 쓰지 않는다. 링크·하드 링크·특수 파일·인증 정보 자리는 열지 않는다(local-files.ts 와 같은 규칙).
@@ -17,12 +17,15 @@ import type { ChangeFile, ChangeRisk, ChangeScope, ChangeSet, ChangeSource, Diff
 import { reviewRows, type ReviewLine } from "./review-notes.ts";
 import { maskSecrets, MASK } from "./secret-mask.ts";
 import { isInside, isSecretPath } from "./secret-paths.ts";
+import { serverCards } from "./server-cards.ts";
 import { ApiError, type Store } from "./store.ts";
 import { worktreeOverlaps } from "./worktree-overlap.ts";
 import { headBranch, revParse, WORKTREES_DIR, type GitResult, type WorktreeGit } from "./worktrees.ts";
 
 export const CHANGES_TIMEOUT_MS = 10_000;
 export const CHANGES_FILES_MAX = 500;
+/** 올릴 커밋을 하나씩 훑는 일(secretInHistory)은 카드를 만들 때 한 번이라 더 기다린다. */
+const HISTORY_TIMEOUT_MS = 60_000;
 const PAGE_LINES = 3_000, PAGE_BYTES = 256 * 1024, LINE_MAX = 2_000;
 const IMAGE_MAX = 20 * 1024 * 1024, TEXT_MAX = 4 * 1024 * 1024, COUNT_MAX = 1024 * 1024, COUNT_TOTAL_MAX = 32 * 1024 * 1024;
 /** 글인지 볼 때 읽는 앞쪽(git 과 같다). */
@@ -112,8 +115,8 @@ export function isTurnScope(scope: string): scope is ChangeScope { return TURN_S
 const MERGE_SCOPE = /^merge:([0-9a-f]{40,64})-([0-9a-f]{40,64})$/;
 /** 반영 카드의 범위인가. 커밋 둘을 견주므로 작업 폴더에 무엇이 checkout 돼 있든 같은 내용이다. */
 export function isMergeScope(scope: string): scope is ChangeScope { return MERGE_SCOPE.test(scope); }
-/** 이 폴더에서 볼 수 있는 범위인가. 반영 카드의 범위는 목록(scopes)에 싣지 않는다: 카드가 준 key 로만 연다. */
-function allows(source: ChangeSource, scope: ChangeScope): boolean { return source.scopes.includes(scope) || isTurnScope(scope) || (source.kind === "worktree" && isMergeScope(scope)); }
+/** 빈 트리(처음 올리는 저장소의 앞). SHA-1 과 SHA-256. */
+const EMPTY_TREES = ["4b825dc642cb6eb9a060e54bf8d69288fbee4904", "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"] as const;
 
 /** 요청 하나의 시간. 남은 시간만큼만 git 을 기다린다. */
 class Budget {
@@ -171,7 +174,7 @@ export class Changes {
     const project = this.store.requireProject(projectId), budget = this.budget();
     const source = await this.source(project, sourceId, budget);
     const chosen = scope ?? source.scopes[0]!;
-    if (!allows(source, chosen)) throw refused(404, "not_found");
+    if (!this.allows(projectId, source, chosen)) throw refused(404, "not_found");
     const id = `${sourceId}\0${chosen}`;
     let work = this.running.get(id);
     if (!work) {
@@ -182,12 +185,23 @@ export class Changes {
     return { source, ...snap.set, reviews: await this.reviews(project, snap, budget) };
   }
 
+  /**
+   * 이 폴더에서 볼 수 있는 범위인가. 카드의 범위(커밋 둘)는 목록(scopes)에 싣지 않는다: 카드가 준 key 로만 연다. 프로젝트 폴더에서는 올리기 카드에 적힌 범위만이다.
+   */
+  private allows(projectId: string, source: ChangeSource, scope: ChangeScope): boolean {
+    if (source.scopes.includes(scope) || isTurnScope(scope)) return true;
+    return isMergeScope(scope) && (source.kind === "worktree" || this.asking.has(scope) || serverCards(this.store).list("push", projectId).some(card => card.change?.key.startsWith(`${scope}.`)));
+  }
+  /** 올리기 카드를 만들려고 읽는 범위(카드가 아직 없다). */
+  private readonly asking = new Set<string>();
+
   /** 카드에 적을 변경: 목록의 key·파일 수·확인할 것. 읽지 못하면 null. */
   async brief(projectId: string, sourceId: string, scope: ChangeScope): Promise<{ key: string; files: number; risks: ChangeRisk[] } | null> {
+    if (sourceId === "project") this.asking.add(scope);
     try {
       const { key, total, files } = await this.set(projectId, sourceId, scope);
       return { key, files: total, risks: [...new Set(files.flatMap(file => file.risks))] };
-    } catch (error) { if (error instanceof ApiError) return null; throw error; }
+    } catch (error) { if (error instanceof ApiError) return null; throw error; } finally { this.asking.delete(scope); }
   }
 
   /** 반영 카드에 적을 변경: 본판(base)에 넣을 커밋(target)이 갈라진 뒤 바꾼 것. 작업 폴더는 보지 않는다. 읽지 못하면 null. */
@@ -195,6 +209,25 @@ export class Changes {
     const from = await this.git.run(this.store.requireProject(projectId).cwd, ["merge-base", base, target], { timeoutMs: this.deps.timeoutMs ?? CHANGES_TIMEOUT_MS, env: READ_ENV });
     const scope = `merge:${from.stdout.trim().split("\n")[0]}-${target}`;
     return from.code === 0 && isMergeScope(scope) ? this.brief(projectId, worktreeId, scope) : null;
+  }
+
+  /** GitHub 에 아무것도 올린 적이 없을 때의 변경: 커밋(target)에 든 파일 모두. */
+  firstBrief(projectId: string, sourceId: string, target: string): Promise<{ key: string; files: number; risks: ChangeRisk[] } | null> {
+    return this.brief(projectId, sourceId, `merge:${EMPTY_TREES[target.length === 40 ? 0 : 1]}-${target}` as ChangeScope);
+  }
+
+  /**
+   * 올릴 커밋들(base 뒤부터 target 까지) 가운데 어디서든 비밀 값으로 보이는 글이나 인증 정보 파일이 들어온 적이 있는가. 뒤의 커밋에서 지웠어도 올리면 기록에 남는다.
+   * 읽지 못하면 null.
+   */
+  async secretInHistory(projectId: string, base: string | null, target: string): Promise<boolean | null> {
+    const dir = this.store.requireProject(projectId).cwd, budget = new Budget(this.git, HISTORY_TIMEOUT_MS), range = [target, ...(base ? [`^${base}`] : [])];
+    try {
+      const log = [...await readDiffArgs(this.git, dir, budget.left()), "-c", "log.showSignature=false", "log", "--format=", "--diff-merges=off", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--diff-filter=AMT", "--name-only", "-z"];
+      const names = await budget.run(dir, [...log, ...range]);
+      if (records(names.stdout, !!names.truncated).some(name => this.isHidden(dir, name.trim()))) return true;
+      return (await budget.run(dir, [...log, "-G", SECRET_TEXT, ...range])).stdout.replace(/\0/g, "").trim() !== "";
+    } catch (error) { if (error instanceof ApiError) return null; throw error; }
   }
 
   async file(projectId: string, sourceId: string, key: string, path: string, from = 0): Promise<FileDiff> {
@@ -232,7 +265,7 @@ export class Changes {
    */
   async reviewLines(projectId: string, req: Pick<ReviewReq, "source" | "scope" | "key" | "items">): Promise<ReviewLine[]> {
     const project = this.store.requireProject(projectId), budget = this.budget(), source = await this.source(project, req.source, budget);
-    if (!allows(source, req.scope)) throw refused(404, "not_found");
+    if (!this.allows(projectId, source, req.scope)) throw refused(404, "not_found");
     const scan = await this.scan(project, source, req.scope, budget), seen = scan.key === req.key ? scan : this.cache.get(req.key);
     if (!seen || seen.source.id !== source.id || seen.scope !== req.scope) throw refused(409, "changes_stale");
     const texts = new Map<string, { text: string[]; hide: boolean[] } | null>(), out: ReviewLine[] = [];
@@ -418,7 +451,7 @@ export class Changes {
 
   private async commits(scan: Scan, budget: Budget): Promise<ChangeSet["commits"]> {
     if (scan.scope === "open" || isTurnScope(scan.scope)) return [];
-    const out = await budget.run(scan.dir, ["-c", "log.showSignature=false", "log", "--no-color", "--no-merges", `--max-count=${COMMITS_MAX}`, "--format=%H%x1f%cI%x1f%s", "-z", `${scan.base}..${scan.to ?? "HEAD"}`, "--", "."]);
+    const out = await budget.run(scan.dir, ["-c", "log.showSignature=false", "log", "--no-color", "--no-merges", `--max-count=${COMMITS_MAX}`, "--format=%H%x1f%cI%x1f%s", "-z", (EMPTY_TREES as readonly string[]).includes(scan.base) ? scan.to ?? "HEAD" : `${scan.base}..${scan.to ?? "HEAD"}`, "--", "."]);
     return records(out.stdout + "\0", false).map(record => record.split("\x1f")).filter(p => p.length >= 3).map(([sha, at, ...subject]) => ({ sha: sha!, subject: hideSecrets(subject.join(" ")).text.slice(0, 300), at: at! }));
   }
 
@@ -426,7 +459,7 @@ export class Changes {
   /** key 가 지금과 같은지 보고 그 목록을 준다. key 앞머리가 범위다. */
   private async current(projectId: string, sourceId: string, key: string, budget: Budget): Promise<Scan> {
     const project = this.store.requireProject(projectId), source = await this.source(project, sourceId, budget), scope = key.slice(0, key.lastIndexOf(".")) as ChangeScope;
-    if (!allows(source, scope)) throw refused(409, "changes_stale");
+    if (!this.allows(projectId, source, scope)) throw refused(409, "changes_stale");
     const scan = await this.scan(project, source, scope, budget);
     if (scan.key !== key) throw refused(409, "changes_stale");
     return scan;

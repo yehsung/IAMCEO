@@ -11,6 +11,7 @@ import { ANSWER_CHANGE_TAIL, answerLabel, attachmentLines, bracketed, formatAnsw
 import { formatItemsAnswer, itemAnswerText, itemsChangeTail, partialAnswerOf, partialRef } from "../decision-items.ts";
 import { sanitizeName } from "../files.ts";
 import { HOLD_NOTES } from "../hold-codes.ts";
+import { gitHubText, saveGitHubNote, type GitHubNote } from "../github-context.ts";
 import { reviewBody, reviewCode, reviewCount, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
 import { josa } from "../roles.ts";
 import { serverCards } from "../server-cards.ts";
@@ -277,7 +278,7 @@ export class OwnerFlows {
 
   /** 대표 말이 아닌 자료를 전달 글 끝에 붙인다. copy 는 총괄에게 보내는 알림 사본: 의견을 단 코드 대신 개수만 적는다. */
   private messageContext(message: Message, copy = false): string {
-    const review = copy ? reviewCount(this.store.db, message.id) : reviewCode(this.store.db, message.id);
+    const review = (copy ? reviewCount(this.store.db, message.id) : reviewCode(this.store.db, message.id)) + gitHubText(this.store.db, message.id, copy);
     if (!message.contextFileId) return review;
     const file = this.store.getFile(message.contextFileId);
     return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})${review}` : review;
@@ -299,7 +300,14 @@ export class OwnerFlows {
     return this.sendUserMessage(projectId, { id: req.id, text: reviewBody(this.store, review), targetMemberId: target?.id ?? null }, review);
   }
 
-  async sendUserMessage(projectId: string, req: SendMessageReq, review?: ReviewNote): Promise<Message> {
+  /** 0.4.0(S7): 대표가 맡긴 GitHub 이슈·리뷰 의견. 받는 이를 정하지 않았으면 총괄(비서 모드면 PM)이다. */
+  async sendGitHub(projectId: string, req: { id: string; text: string; targetMemberId: string | null }, note: GitHubNote): Promise<Message> {
+    const target = (req.targetMemberId ? this.store.getMember(req.targetMemberId) : null) ?? (this.store.secretaryModeOn(projectId) ? this.store.getConductor(projectId) : null);
+    this.store.requireReachable(projectId, target);
+    return this.sendUserMessage(projectId, { id: req.id, text: req.text, targetMemberId: target?.id ?? null }, undefined, note);
+  }
+
+  async sendUserMessage(projectId: string, req: SendMessageReq, review?: ReviewNote, github?: GitHubNote): Promise<Message> {
     // D5-10: 대표 글에 섞인 제어문자(백스페이스 등)는 저장 전에 지운다(http 도 먼저 지운다. 다른 길로 와도 같게).
     req = { ...req, text: stripControls(req.text) };
     const project = this.store.requireProject(projectId);
@@ -318,6 +326,7 @@ export class OwnerFlows {
       const message = this.store.createMessage({ id: req.id, projectId, mine: true, who: "나", kind: "나", body: req.text,
         targetMemberId: target?.id ?? null, targetName: target?.name ?? null, attachments, contextFileId: req.contextFileId, delivery: "queued" });
       if (review) saveReview(this.store.db, message.id, projectId, review);
+      if (github) saveGitHubNote(this.store.db, message.id, projectId, github);
       if (!recipient && project.runnerEnabled) {
         // 비서 모드인데 비서가 없으면 비서를 띄운다(총괄이 없을 때 총괄을 띄우는 것과 같은 모양).
         const spawn = secretaryMode ? this.port.beginSecretary!(project, true) : this.port.beginConductor(project, true);

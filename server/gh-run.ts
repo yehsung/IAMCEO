@@ -91,3 +91,44 @@ export async function runGh(args: string[], { env, cwd, timeoutMs, outputLimit, 
     throw error;
   } finally { clearTimeout(timer); clearInterval(monitor); await checking; }
 }
+
+// ---- 0.4.0(S7): 결과를 보고 정해야 하는 실행(server/github-link.ts·github-watch.ts) ----
+// runGh 와 다른 것: 던지지 않고 종료 값·출력·표준 오류를 돌려준다. 표준 오류에는 주소가 섞일 수 있어 그대로 보이거나 적지 않는다(gitFailureLine 을 거친다).
+//   gh api(조회·PR 만들기) 20초 · 검사 기록 60초(끝만 남긴다) · git fetch·push 120초
+
+/** githubEnvironment 에서 IAMCEO 의 값까지 뺀 환경. 사용자의 pre-push 훅도 이 환경을 받는다. */
+export function outsideEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(githubEnvironment(env)).filter(([key]) => !/^(?:IAMCEO|HC)_/i.test(key)));
+}
+
+export interface GhResult { code: number; stdout: string; stderr: string; timedOut: boolean }
+
+/** args 를 셸 없이 띄워 결과를 돌려준다. keep 이 "tail" 이면 끝 limit 바이트만, 아니면 처음 limit 바이트만 남긴다. 시간이 넘으면 묶음째 끝낸다. */
+export async function captureGh(args: string[], { env, cwd, timeoutMs, limit = 4 * 1024 * 1024, keep = "head" }: { env: NodeJS.ProcessEnv; cwd?: string; timeoutMs: number; limit?: number; keep?: "head" | "tail" }): Promise<GhResult> {
+  let child: ReturnType<typeof Bun.spawn>;
+  try { child = Bun.spawn(args, { env: outsideEnvironment(env), cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true }); }
+  catch { return { code: -1, stdout: "", stderr: "spawn failed", timedOut: false }; }
+  let timedOut = false, timer: ReturnType<typeof setTimeout> | undefined;
+  const kill = () => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* 이미 끝났다 */ } };
+  const read = (stream: ReadableStream<Uint8Array>) => {
+    let held = Buffer.alloc(0);
+    const done = (async () => {
+      try {
+        const reader = stream.getReader();
+        for (let next = await reader.read(); !next.done; next = await reader.read()) {
+          const part = next.value;
+          if (keep === "head" ? held.length < limit : true) held = Buffer.concat([held, part]);
+          if (held.length > limit) held = keep === "head" ? held.subarray(0, limit) : Buffer.from(held.subarray(-limit));
+        }
+      } catch { /* 읽기를 그만두었다 */ }
+    })();
+    return { done, text: () => held.toString("utf8") };
+  };
+  const out = read(child.stdout as ReadableStream<Uint8Array>), err = read(child.stderr as ReadableStream<Uint8Array>);
+  const deadline = new Promise<void>(done => { timer = setTimeout(() => { timedOut = true; kill(); done(); }, timeoutMs); });
+  await Promise.race([child.exited, deadline]);
+  clearTimeout(timer);
+  // 훅이 뒤에 남긴 프로세스가 관을 쥐고 있어도 끝난 명령을 기다리지 않는다.
+  await Promise.race([Promise.all([out.done, err.done]), Bun.sleep(1_000)]);
+  return { code: timedOut ? -1 : await child.exited, stdout: out.text(), stderr: err.text(), timedOut };
+}

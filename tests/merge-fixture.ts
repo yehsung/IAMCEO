@@ -86,7 +86,7 @@ export function repo(closers: (() => unknown)[], files: Record<string, string> =
 }
 
 /** 작업본을 켠 프로젝트와 총괄. spawn 으로 git 을 바꿔 끼운다. */
-export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?: boolean; spawn?: GitSpawn; worktrees?: boolean; turnWaitMs?: number; files?: Record<string, string> } = {}) {
+export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?: boolean; spawn?: GitSpawn; worktrees?: boolean; turnWaitMs?: number; files?: Record<string, string>; githubEnv?: (home: string) => NodeJS.ProcessEnv } = {}) {
   const work = repo(closers, opts.files);
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-merge-home-")));
   closers.push(() => rmSync(home, { recursive: true, force: true }));
@@ -101,7 +101,7 @@ export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?
   const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1", GIT_CONFIG_NOSYSTEM: "1", HOME: home };
   const worktreeGit = new WorktreeGit({ env: worktreeEnv, spawn: opts.spawn ?? spawnGit, log: () => {} });
   const orch: Orchestrator = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, mergeTurnWaitMs: opts.turnWaitMs ?? 0 },
-    worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit });
+    worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit, ...(opts.githubEnv ? { githubEnv: opts.githubEnv(home) } : {}) });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시험 웹", cwd: work, runnerEnabled: true });
   const lead = store.requireMember((await orch.startConductor(project.id)).id);

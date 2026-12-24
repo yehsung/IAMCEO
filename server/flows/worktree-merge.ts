@@ -51,7 +51,7 @@ const MERGE_TURN_POLL_MS = 100;
 /** 턴 끝을 기다린 뒤에도 잠금을 기다리는 가장 짧은 시간(ms). */
 const MERGE_LOCK_MIN_WAIT_MS = 1_000;
 /** 본판이 무엇을 하는 중이라는 표시(W11 검사 9). */
-const BUSY_MARKERS = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "index.lock"] as const;
+export const BUSY_MARKERS = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "index.lock"] as const;
 
 /** team_merge 의 인자(W16). member 와 worktree 가운데 꼭 하나(도구 스키마가 검사한다). */
 export interface TeamMergeInput { member?: string; worktree?: string; userQuote?: string; large?: boolean }
@@ -127,7 +127,7 @@ export async function teamMerge(ctx: MergeCtx, lead: Member, input: TeamMergeInp
 /** team_merge(ask: true)의 인자. summary 는 무엇이 달라지는지 대표가 읽을 글이다. */
 export interface MergeAskInput { member?: string; worktree?: string; summary: string }
 
-const RISK_NAMES: Record<ChangeRisk, ServerTextCode> = {
+export const RISK_NAMES: Record<ChangeRisk, ServerTextCode> = {
   deleted: "card.merge.risk_deleted", database: "card.merge.risk_database", env: "card.merge.risk_env", dependency: "card.merge.risk_dependency",
   ci: "card.merge.risk_ci", secret: "card.merge.risk_secret", large: "card.merge.risk_large",
 };
@@ -762,13 +762,13 @@ function fileList(files: readonly string[]): string {
   return files.slice(0, FILES_MAX).map(file => file.replace(/[\u0000-\u001f\u007f]+/g, " ")).join(", ") + (files.length > FILES_MAX ? ", …" : "");
 }
 
-function clip(value: string, max: number): string {
+export function clip(value: string, max: number): string {
   const chars = Array.from(value.replace(/\s+/g, " ").trim());
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
 }
 
 /** `rev-list --count …` 같은 수 하나. 못 읽으면 null. */
-async function countOf(git: WorktreeGit, cwd: string, args: string[]): Promise<number | null> {
+export async function countOf(git: WorktreeGit, cwd: string, args: string[]): Promise<number | null> {
   const result = await git.run(cwd, args, { timeoutMs: WT_TIMEOUTS.read });
   if (result.code !== 0) { git.note(args.slice(0, 2).join(" "), result); return null; }
   const n = Number(result.stdout.trim());
@@ -782,7 +782,7 @@ async function commitSubjects(git: WorktreeGit, cwd: string, base: string, targe
 }
 
 /** 커밋 B 와 합친 결과 트리 사이에 바뀌는 경로(이름 바꿈은 둘로 본다). 못 읽으면 null. */
-async function changedPaths(git: WorktreeGit, cwd: string, base: string, tree: string): Promise<string[] | null> {
+export async function changedPaths(git: WorktreeGit, cwd: string, base: string, tree: string): Promise<string[] | null> {
   const result = await git.run(cwd, ["diff", "--name-only", "-z", "--no-renames", base, tree], { timeoutMs: WT_TIMEOUTS.read });
   return result.code === 0 ? result.stdout.split("\0").filter(Boolean) : null;
 }
@@ -793,7 +793,7 @@ async function changedPaths(git: WorktreeGit, cwd: string, base: string, tree: s
  * - 그 경로 자체가 본판에 '폴더'로 있으면(합친 결과가 그 자리에 파일을 만든다) 그 폴더 안의 무시 파일을 `ls-files -o -i` 로 찾는다.
  * 추적하지 않으며 무시되는 것만 낸다(check-ignore·ls-files -o 는 추적 파일을 내지 않는다). 못 읽으면 null.
  */
-async function ignoredOnDisk(git: WorktreeGit, cwd: string, paths: string[]): Promise<string[] | null> {
+export async function ignoredOnDisk(git: WorktreeGit, cwd: string, paths: string[]): Promise<string[] | null> {
   const files = new Set<string>(), dirs = new Set<string>();
   for (const path of paths) {
     const parts = path.split("/");

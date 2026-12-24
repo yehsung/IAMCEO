@@ -124,6 +124,7 @@ import { lateReason } from "./late-reason.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
 import { flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { Checkpoints, turnLabel } from "./checkpoints.ts";
+import { GitHubLink } from "./github-link.ts";
 import { callsOwner } from "./owner-address.ts";
 import { serverCards } from "./server-cards.ts";
 import { isStorageFull } from "./storage-errors.ts";
@@ -297,6 +298,8 @@ export interface OrchestratorDeps {
   disk?: (path: string) => DiskFacts | null;
   /** 0.3.0: 작업본 쓰기 허용 판정에 쓰는 환경(IAMCEO_WORKTREE_WRITES). 없으면 process.env. */
   worktreeEnv?: NodeJS.ProcessEnv;
+  /** 0.4.0(S7): gh 와, GitHub 와 이야기하는 git 의 환경(기본 worktreeEnv). 시험이 가짜 gh 를 PATH 에 둔다. */
+  githubEnv?: NodeJS.ProcessEnv;
 }
 
 export interface NewMemberInput {
@@ -783,6 +786,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.3.0 팀장별 작업본(server/flows/worktree.ts). git 은 server/worktrees.ts 한 곳에서 부른다. */
   readonly worktrees: WorktreeFlows;
   readonly checkpoints: Checkpoints;
+  readonly github: GitHubLink;
   /** 0.3.5(디스크-1·4): 오래된 작업 폴더·서브에이전트 기록 정리(server/work-folders.ts). */
   readonly workFolders: WorkFolders;
   /** 0.3.0: 같은 이름 team_add 를 묶는 표(부른 이에게 턴이 없을 때, 진행 중인 호출만). 열쇠 = 프로젝트·부른 이·이름. */
@@ -1053,14 +1057,7 @@ export class Orchestrator implements OrchestratorApi {
         this.store.enqueue({ projectId, memberId: lead.id, kind: "system", text, wake: true });
         void this.pump(lead.id);
       },
-      asked: (lead, decision) => {
-        const rt = this.runtime(lead.id);
-        this.store.createMessage({ projectId: lead.projectId, memberId: lead.id, who: lead.name, kind: "질문", title: decision.title, body: decision.detail, decisionId: decision.id });
-        this.store.patchMember(lead.id, { status: "waiting" });
-        rt.posted = true;
-        if (rt.turn) (rt.turn.askedDecisionIds ??= new Set()).add(decision.id);
-        this.notifyInbox(textRef("notice.decision.title", { name: lead.name }), decision.title);
-      },
+      asked: (lead, decision) => this.askedCard(lead, decision),
       activity: (memberId, ref) => { if (this.store.getMember(memberId)) this.store.appendActivity(memberId, "system", ref); },
       // ③ 반영(W11)의 근거: 대표 원문 대조는 다른 도구와 같은 길이다.
       findQuoteSource: (projectId, quote) => this.findQuoteSource(projectId, quote),
@@ -1082,6 +1079,26 @@ export class Orchestrator implements OrchestratorApi {
         if (wake) void this.pump(memberId);
       },
       closed: () => this.closed,
+    });
+    // 0.4.0(S7): GitHub 에 올리기·검사 결과·이슈. 켠 프로젝트만. 올리는 일은 대표가 누른 카드로만 한다.
+    this.github = new GitHubLink({
+      store: this.store, env: deps.githubEnv ?? worktreeEnv, merge: () => this.worktrees.mergeCtx(),
+      writable: () => worktreeWritesAllowed(this.config.home, worktreeEnv), closed: () => this.closed,
+      wakeLead: (projectId, text) => {
+        const lead = this.store.getConductor(projectId);
+        if (!lead || this.closed) return;
+        this.store.enqueue({ projectId, memberId: lead.id, kind: "system", text, wake: true });
+        void this.pump(lead.id);
+      },
+      tell: (memberId, text, wake) => {
+        const member = this.store.getMember(memberId);
+        if (!member || this.closed) return;
+        this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake });
+        if (wake) void this.pump(memberId);
+      },
+      asked: (lead, decision) => this.askedCard(lead, decision),
+      requireInProject: (projectId, ref) => this.requireInProject(projectId, ref),
+      sendOwner: (projectId, req, note) => this.ownerFlows.sendGitHub(projectId, req, note),
     });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
@@ -2124,6 +2141,7 @@ export class Orchestrator implements OrchestratorApi {
       if (this.worktrees.hasStartupWork()) await this.worktrees.recoverOnStartup().catch(e => console.warn("작업본 기동 점검 실패:", (e as Error).message));
       // 0.4.0(S6): 되돌리다 죽은 것을 앞 상태로 돌려놓는다.
       await this.checkpoints.recover().catch(e => console.warn("되돌리기 기동 점검 실패:", (e as Error).message));
+      this.github.watch.schedule();
       // 봉투는 쓰기 직전에야 write_started 가 된다. 이전 프로세스가 prepared 로 남긴 것은 쓴 적이 없으니 거절로 닫아 다시 보내게 한다.
       for (const dispatch of this.store.listPreparedDispatches()) this.recoverStep(`봉투 ${dispatch.dispatchId}`, () => {
         if (dispatch.baseline.serverEpoch !== this.deliveryEpoch) this.store.updateDispatch(dispatch.dispatchId, "prepared", "rejected");
@@ -2586,7 +2604,8 @@ export class Orchestrator implements OrchestratorApi {
     this.closed = true;
     // 0.3.0: 작업본 잠금 안에서 도는 일(본판 반영·지우기)은 끊지 않고 상한까지 기다린다. 반영 git 은 분리된 프로세스라 서버가 먼저 끝나면
     // 훅을 마저 돈 뒤 아무도 모르는 합치는 중 상태를 남길 수 있다(그래도 남으면 반영 일지를 기동 복구·틱이 다시 본다).
-    await Promise.all([this.drainPumps(), this.drainWorktreeWork(), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
+    this.github.watch.stop();
+    await Promise.all([this.drainPumps(), this.drainWorktreeWork(), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
     await Promise.all([...this.eventQueues.values()]);
@@ -3881,6 +3900,15 @@ export class Orchestrator implements OrchestratorApi {
   teamMerge(lead: Member, input: TeamMergeInput): Promise<string> {
     this.requireActive(this.store.requireProject(lead.projectId));
     return this.worktrees.merge(lead, input);
+  }
+  /** 총괄이 도구로 서버 카드를 올렸다. ask 도구로 물은 것과 같이 대화와 그 턴에 적고 대표에게 알린다. */
+  private askedCard(lead: Member, decision: Decision): void {
+    const rt = this.runtime(lead.id);
+    this.store.createMessage({ projectId: lead.projectId, memberId: lead.id, who: lead.name, kind: "질문", title: decision.title, body: decision.detail, decisionId: decision.id });
+    this.store.patchMember(lead.id, { status: "waiting" });
+    rt.posted = true;
+    if (rt.turn) (rt.turn.askedDecisionIds ??= new Set()).add(decision.id);
+    this.notifyInbox(textRef("notice.decision.title", { name: lead.name }), decision.title);
   }
   /** 0.4.0(S5) team_merge(ask: true): 반영하지 않고 대표에게 반영 카드를 올린다. */
   askMerge(lead: Member, input: MergeAskInput): Promise<string> {

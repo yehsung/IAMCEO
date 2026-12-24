@@ -12,11 +12,14 @@ import { DeliveryRecovery, type RecoveryRunner } from "./delivery-recovery.ts";
 import { verdictRejudged, type PumpVerdictCode } from "./pump-verdict.ts";
 import { writeStatuslineWrapper } from "./runner/statusline.ts";
 import { emptyBunfig } from "./runner/bun-script.ts";
-import { endedByRestart, RESTART_RESUME_TEXT, RESTART_WAKE_MAX_ATTEMPTS, RESTART_WAKE_PACING, restartNoteIn, type RestartWake, type RestartWakePacing } from "./restart-wake.ts";
+import { endedByRestart, RESTART_WAKE_PACING, type RestartWake, type RestartWakePacing } from "./restart-wake.ts";
+import { RestartReopen } from "./restart-reopen.ts";
+export { restartWakeOrder } from "./restart-reopen.ts";
 import { UsageLedger } from "./usage.ts";
 // Orchestrator: 전달 펌프, 턴 종료 처리, 압축 판단, 띄우기·잠재우기·다시 열기, 승인 근거 확인(spec §4·§6·§7).
 // 다음은 떼어 낸 모듈이 맡고, 이 클래스는 같은 이름의 공개 메서드로 넘겨준다:
 //   전달 글 delivery-text.ts · 판 정리 board-hygiene.ts · 대표 쪽 흐름 flows/owner.ts · 직원 쪽 흐름 flows/member.ts · 터미널 조작 terminal-control.ts
+//   재시작 뒤 다시 열기 restart-reopen.ts
 //
 // server/agent-tools.ts 가 쓰는 공개 메서드:
 //   팀       addMember · assign · compactMember · sleepMember · resumeMember · closeMember · changeMemberModel · roster
@@ -885,6 +888,8 @@ export class Orchestrator implements OrchestratorApi {
   private readonly addsInFlight = new Map<string, Promise<AddMemberResult>>();
   /** 터미널 직접 조작·실행 엔진 상태·런타임 정보·v2 작업 영수증(terminal-control.ts). */
   private readonly terminal: TerminalControl;
+  /** 재시작으로 꺼진 팀장을 스스로 다시 열기(restart-reopen.ts). */
+  private readonly restartReopen: RestartReopen;
 
   constructor(deps: OrchestratorDeps) {
     // config.home 으로 Gemini 모델 캐시의 자리(<home>/cache/gemini-models.json)가 정해진다.
@@ -909,6 +914,25 @@ export class Orchestrator implements OrchestratorApi {
     });
     this.deliveryRecovery = deps.deliveryRecovery ?? new OrchestratorDeliveryRecovery(this.store, member => this.recoveryRunner(member), dispatch => this.writerDone(dispatch), memberId => this.repairAdmitted(memberId), dispatch => this.writing(dispatch));
     this.timings = { ...DEFAULT_TIMINGS, ...deps.timings };
+    this.restartReopen = new RestartReopen({
+      store: this.store,
+      timings: () => this.timings,
+      closed: () => this.closed,
+      recovering: () => this.recovering,
+      archiving: projectId => this.archiving.has(projectId),
+      usageLimited: memberId => !!this.apiRecovery?.usageLimited(memberId),
+      runtime: memberId => this.runtime(memberId),
+      knownRuntime: memberId => this.runtimes.get(memberId),
+      pendingLifecycle: memberId => this.pendingLifecycle(memberId),
+      runnerFor: member => this.runners.get(this.backendOf(member)),
+      coreAbsenceConfirmed: member => this.coreAbsenceConfirmed(member),
+      teamLead: member => this.teamLead(member),
+      noticeInterrupted: (member, run, why) => this.noticeInterrupted(member, run, why),
+      systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
+      checkAwakeLimit: projectId => this.checkAwakeLimit(projectId),
+      reopen: member => this.reopen(member),
+      pump: memberId => this.pump(memberId),
+    });
     this.idleSleeper = new IdleSleeper({
       members: () => this.closed || this.recovering ? [] : this.store.listAllMembers(),
       hours: () => this.store.getSettings().idleSleepHours,
@@ -1122,7 +1146,7 @@ export class Orchestrator implements OrchestratorApi {
           if (current.status === "asleep") this.settle(current);
           // 재시작으로 꺼진 줄 알았던 팀장의 터미널이 떠 있다. 서버가 다시 열다 결과를 놓친 것이면 이어 연 것으로 닫는다.
           const lost = this.store.getRestartWake(member.id);
-          if (lost && lost.state !== "resumed") this.settleRestartWake(member.id, lost.state === "opening" ? "resumed" : "dropped");
+          if (lost && lost.state !== "resumed") this.restartReopen.settleRestartWake(member.id, lost.state === "opening" ? "resumed" : "dropped");
           await this.reconcileExecutions(member.id);
         }
         const resolvedStart = this.resolveAbsentStart(member, result.outcome);
@@ -1498,14 +1522,14 @@ export class Orchestrator implements OrchestratorApi {
     this.releaseGoneTerminal(member.id, member.paneId);
     const terminal = probe.terminal;
     if (!terminal) {
-      this.endExecution(member, "interrupted", textRef("why.terminal_absent"), null, undefined, this.noteRestartLoss(member, "terminal_absent"));
+      this.endExecution(member, "interrupted", textRef("why.terminal_absent"), null, undefined, this.restartReopen.noteRestartLoss(member, "terminal_absent"));
       return true;
     }
     const run = this.store.listPendingExecutions().find(r => r.memberId === member.id);
     const settled = ["idle", "done"].includes(terminal.status?.state ?? "") && run?.turn !== null && run?.turn !== undefined && (terminal.turn ?? -1) > run.turn;
     const result = terminal.status?.state === "error" ? "error" : settled ? "success" : "interrupted";
     const lost = restartLossOf(terminal.reason, terminal.exit_code);
-    this.endExecution(member, result, terminal.reason ?? terminal.status?.msg ?? textRef("why.terminal_ended"), terminal.exit_code ?? null, terminal.turn, lost !== null && this.noteRestartLoss(member, lost));
+    this.endExecution(member, result, terminal.reason ?? terminal.status?.msg ?? textRef("why.terminal_ended"), terminal.exit_code ?? null, terminal.turn, lost !== null && this.restartReopen.noteRestartLoss(member, lost));
     const detail = exitDetail(terminal.reason, terminal.exit_code);
     if (member.lastError !== detail) this.store.appendActivity(member.id, result === "success" || endedByRestart(terminal.reason) ? "system" : "error", exitActivity(terminal.reason, terminal.exit_code));
     // 한도로 보류 중인 팀장의 표시는 남긴다. 종료 사유는 위에서 활동에 남겼다.
@@ -1783,26 +1807,10 @@ export class Orchestrator implements OrchestratorApi {
     if (conductor) this.store.enqueue({ projectId: member.projectId, memberId: conductor.id, kind: "system", text: formatSystem(`${member.name}의 실행 ${run.runId}이 중단되었습니다. 전달 ${run.deliveryIds.join(", ")}. 기존 변경과 보고를 확인한 뒤 후속 지시를 결정하세요.`), wake: true });
   }
 
-  // ---- 재시작(Mac 또는 실행 엔진)으로 꺼진 팀장을 서버가 스스로 다시 열기 ----
-  // 대상·속도·글은 restart-wake.ts. '깨우기'와 같은 길(reopen)로 같은 세션을 이어 연다. 입력은 넣지 않는다.
-  // 턴 도중에 끊긴 실행이 있었을 때만, 다시 연 뒤 이어가기 글을 실행마다 한 번 넣는다.
-
-  private quickExitLocked(rt: Runtime): boolean {
-    return rt.quickExits >= 3 && Date.now() < rt.quickExitAt + this.timings.quickExitRetryMs;
-  }
-
-  /**
-   * 서버가 스스로 다시 열어도 되는 팀장인가. 서버가 띄운 core 세션이고 세션 ID 가 있으며, 프로젝트가 보관되지 않았고 실행이 켜져 있어야 한다.
-   * 잠든 팀장(대표나 총괄이 재운 것)·직접 붙인 세션·넘겨받은 명부·옛 실행기의 세션은 아니다.
-   * 사용 한도로 보류 중인 팀장도 아니다: 다시 열어도 전달은 한도로 붙잡히고, 연 CLI 의 상태가 한도 표시를 지워 화면(쉬는 중)과 실제(한도 보류)가
-   * 어긋났다(2026-11-13 라이브 DB 사본). 한도가 풀리거나(자동 이어가기·카드의 '이어가기') 모델을 바꾸면 그 길이 다시 연다.
-   */
+  // ---- 재시작(Mac 또는 실행 엔진)으로 꺼진 팀장을 서버가 스스로 다시 열기: restart-reopen.ts 가 맡는다 ----
+  /** 시험이 이 이름으로 들여다본다. 서버 코드는 restartReopen 을 바로 부른다. */
   private restartWakeTarget(member: Member): boolean {
-    // 0.3.0: 모드가 꺼진 프로젝트의 비서는 다시 열지 않는다(모드를 끄면 잠든다. 잠재우지 못한 채 재시작으로 꺼졌으면 꺼진 채 둔다: retryRetiredSecretary).
-    if (member.kind === "secretary" && !this.store.secretaryModeOn(member.projectId)) return false;
-    const project = this.store.getProject(member.projectId);
-    return member.origin === "runner" && member.backend === "core" && !!member.sessionId && member.status !== "asleep" &&
-      !!project && !project.archived && !this.archiving.has(project.id) && project.runnerEnabled && !this.apiRecovery?.usageLimited(member.id);
+    return this.restartReopen.restartWakeTarget(member);
   }
 
   /**
@@ -1826,239 +1834,6 @@ export class Orchestrator implements OrchestratorApi {
     const runner = this.runnerOf(member);
     if (runner instanceof CoreRunner && runner.observationState(member.id)?.composerEmpty === true) return false;
     return this.store.listPending(member.id).some((d) => d.wake) || this.store.listDelivering().some((d) => d.memberId === member.id && d.wake);
-  }
-
-  /**
-   * 재시작으로 터미널을 잃은 것을 표식으로 적는다. 서버가 스스로 다시 열 대상이면 true.
-   * 띄우기·끝내기 결과를 모르는 팀장, 닫는 중인 팀장, 시작하자마자 끝나기를 되풀이한 팀장은 적지 않는다(예전처럼 꺼진 채 남는다).
-   */
-  private noteRestartLoss(snapshot: Member, reason: RestartWake["reason"]): boolean {
-    const member = this.store.getMember(snapshot.id);
-    if (!member) return false;
-    const rt = this.runtime(member.id);
-    if (!this.restartWakeTarget(member) || this.pendingLifecycle(member.id) || rt.closing || this.quickExitLocked(rt)) return false;
-    const generation = this.store.memberRevisions(member.id).sessionGeneration;
-    const before = this.store.getRestartWake(member.id);
-    const lostAt = new Date().toISOString();
-    if (before && before.generation === generation) {
-      // 같은 꺼짐을 두 번 본다(종료 이벤트, 그 뒤의 재결합 조회): 기다리거나 여는 중인 표식은 그대로 둔다.
-      // 실패로 닫았거나 다시 연 뒤의 표식이면 새로 꺼진 것이다. 처음부터 다시 센다(나가지 않은 이어가기 글은 그대로 쓴다).
-      if (before.state === "failed" || before.state === "resumed") this.store.setRestartWake(member.id, { ...before, reason, lostAt, state: "pending", attempts: 0 });
-      return true;
-    }
-    this.store.setRestartWake(member.id, { generation, reason, lostAt, state: "pending", attempts: 0, runIds: [], resumeId: null });
-    return true;
-  }
-
-  /**
-   * 이 기능 전에 재시작으로 꺼진 팀장은 표식 없이 lastError 의 글만 남아 있다(라이브 DB 의 옛 글 포함). 서버가 뜰 때 한 번 표식으로 옮긴다.
-   * 끊긴 실행은 그때 이미 총괄에게 알렸으므로 세션만 다시 연다.
-   */
-  private adoptRestartNotes(): void {
-    const wakes = this.store.restartWakes();
-    for (const member of this.store.listAllMembers()) {
-      if (wakes[member.id] || member.status !== "offline" || member.paneId || !restartNoteIn(member.lastError)) continue;
-      if (!this.restartWakeTarget(member) || this.pendingLifecycle(member.id)) continue;
-      this.store.setRestartWake(member.id, { generation: this.store.memberRevisions(member.id).sessionGeneration, reason: "legacy_note", lostAt: member.updatedAt, state: "pending", attempts: 0, runIds: [], resumeId: null });
-    }
-  }
-
-  /**
-   * 표식을 닫는다.
-   * - resumed: 같은 세션을 이어 열었다. 활동에 한 줄 남기고, 끊긴 실행마다 이어가기 글을 한 번 넣는다(총괄에게는 깨우지 않는 소식).
-   * - dropped: 대상에서 빠졌다(대표가 재우거나 닫음, 새 세션, 보관 등). 끊긴 실행은 예전처럼 총괄을 깨워 알린다.
-   * - failed: 여는 데 실패했다. dropped 와 같되 표식을 남겨, 같은 꺼짐에 다시 스스로 열지 않는다.
-   * 알림과 이어가기 글은 실행 기록의 통지 칸(claimExecutionNotice)으로 한 번만 만든다. 서버가 또 재시작해도 두 번 만들지 않는다.
-   */
-  private settleRestartWake(memberId: string, outcome: "resumed" | "dropped" | "failed"): void {
-    const wake = this.store.getRestartWake(memberId);
-    if (!wake) return;
-    // 지금 도는 다시 열기 묶음의 실패로 센다(묶음이 끝나면 한 번에 알린다). 이미 실패로 닫힌 표식을 다시 닫는 것은 세지 않는다.
-    if (outcome === "failed" && wake.state !== "failed") this.restartBatch?.failed.add(memberId);
-    const member = this.store.getMember(memberId);
-    if (!member) { this.store.setRestartWake(memberId, null); return; }
-    let wakeConductor: string | null = null;
-    this.store.transaction(() => {
-      // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
-      const lead = this.teamLead(member);
-      let resumeId = wake.resumeId && ["queued", "held"].includes(this.store.getDelivery(wake.resumeId)?.status ?? "") ? wake.resumeId : null;
-      for (const runId of wake.runIds) {
-        const run = this.store.getExecutionJournal(runId);
-        if (!run || run.memberId !== member.id) continue;
-        this.store.claimExecutionNotice(runId, "interruption", () => {
-          if (outcome !== "resumed") {
-            this.noticeInterrupted(member, run, textRef(outcome === "failed" ? "why.restart_cut_reopen_failed" : "why.restart_cut"));
-            wakeConductor = lead?.id ?? null;
-            return;
-          }
-          resumeId ??= this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: RESTART_RESUME_TEXT, wake: true }).id;
-          // Gemini: 이어 연 대화가 실제로는 새 대화였던 것이 나중에 드러나면, 이 실행을 그때 중단으로 다시 알린다(onGeminiConversationReplaced).
-          this.runtimes.get(member.id)?.resumedConversation?.runIds.push(run.runId);
-          this.systemMessage(member.projectId, textRef("chat.run_restart_resumed", { name: member.name, run: run.runId }), member);
-          // 총괄이 같은 일을 또 맡겨 두 번 하게 되지 않도록, 깨우지 않는 소식으로만 알린다.
-          if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
-            text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 Mac이나 실행 엔진의 재시작으로 끊겼습니다. 세션을 다시 열어 끊긴 곳부터 이어서 하게 했으니 같은 일을 다시 지시하지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
-        });
-      }
-      if (outcome === "resumed" && wake.state !== "resumed") this.store.appendActivity(member.id, "system", textRef("activity.restart_reopened"));
-      // D2-4: 열지 못한 것은 묶음이 알릴 때까지 '알리지 않음'으로 둔다(묶음 도중 서버가 내려가면 다음 서버의 묶음이 알린다).
-      this.store.setRestartWake(memberId, outcome === "failed" ? { ...wake, state: "failed", runIds: [], ...(wake.state !== "failed" || wake.unreported ? { unreported: true } : {}) }
-        : outcome === "resumed" && resumeId ? { ...wake, state: "resumed", runIds: [], resumeId } : null);
-      // 총괄의 전달은 트랜잭션이 끝난 뒤에 민다(재시작 복구 중이면 복구 끝의 펌프가 민다).
-      this.store.afterCommit(() => { if (wakeConductor && !this.closed && !this.recovering) void this.pump(wakeConductor); });
-    });
-  }
-
-  /** 지금 스스로 열 차례인 팀장들(총괄 먼저, 그다음 만든 순서). 대상에서 빠진 표식은 여기서 닫는다. */
-  private restartWakeQueue(): Member[] {
-    const ready: Member[] = [];
-    for (const [memberId, saved] of Object.entries(this.store.restartWakes())) {
-      const member = this.store.getMember(memberId);
-      if (!member) { this.store.setRestartWake(memberId, null); continue; }
-      let wake = saved;
-      if (wake.state === "resumed") {
-        // 이어가기 글이 나갔거나 없어졌으면 표식의 일은 끝났다.
-        const resume = wake.resumeId ? this.store.getDelivery(wake.resumeId) : null;
-        if (!resume || !["queued", "held", "delivering"].includes(resume.status)) this.store.setRestartWake(memberId, null);
-        continue;
-      }
-      if (wake.generation !== this.store.memberRevisions(memberId).sessionGeneration || !this.restartWakeTarget(member)) { this.settleRestartWake(memberId, "dropped"); continue; }
-      const rt = this.runtime(memberId);
-      // 띄우기·끝내기가 진행 중이거나 결과를 모른다. 정해진 뒤에 다시 본다.
-      if (this.pendingLifecycle(memberId) || rt.closing || rt.reopening || rt.starting) continue;
-      // 다른 길(대표의 말, 깨우기, 재결합)로 이미 깨어 있다.
-      if (member.status !== "offline") { this.settleRestartWake(memberId, "dropped"); continue; }
-      if (wake.state === "failed") {
-        // D2-4: 앞 서버의 묶음이 알리기 전에 내려갔다. 이 묶음의 실패로 이어서 알린다.
-        if (wake.unreported) this.restartBatch?.failed.add(memberId);
-        continue;
-      }
-      if (wake.state === "opening") {
-        // 여는 중이던 시도가 결과를 남기지 못했다(그사이 서버가 내려갔거나, 뜨지 않은 것으로 정리됐다). 한 번만 더 해 본다.
-        if (wake.attempts >= RESTART_WAKE_MAX_ATTEMPTS) { this.settleRestartWake(memberId, "failed"); continue; }
-        wake = { ...wake, state: "pending" };
-        this.store.setRestartWake(memberId, wake);
-      }
-      if (this.quickExitLocked(rt)) { this.settleRestartWake(memberId, "dropped"); continue; }
-      // 엔진이 답했고 이 팀장의 터미널이 없다는 것이 확인돼야 연다. 엔진이 아직 답하지 않으면(부팅 직후) 기다린다.
-      if (member.paneId || !this.coreAbsenceConfirmed(member)) continue;
-      ready.push(member);
-    }
-    return restartWakeOrder(ready);
-  }
-
-  private restartWaking: Promise<void> | null = null;
-  /** 지금 도는 다시 열기 한 묶음(kickRestartWakes 한 번). 끝나면 프로젝트마다 한 줄 요약, 실패가 있으면 알림 한 번(D2-4·D4-2). */
-  private restartBatch: { projects: Set<string>; opened: Set<string>; failed: Set<string> } | null = null;
-  /**
-   * 재시작으로 꺼진 팀장을 차례로 다시 연다. recover 가 끝난 뒤와 실행기 상태를 볼 때마다 부른다(엔진이 늦게 뜨면 그때 이어진다).
-   * 한 번에 restartWakeParallel 명씩만 연다. 대표의 말이나 지시로 깨우는 기존 길(전달 펌프, 깨우기)은 이 줄을 기다리지 않고,
-   * 같은 팀장을 함께 열어도 세션은 하나다(reopen).
-   */
-  private kickRestartWakes(): void {
-    if (this.closed || this.recovering || this.restartWaking) return;
-    // 묶음을 먼저 연다: 줄을 고르는 동안 닫히는 실패(앞 서버가 여는 도중 내려가 횟수를 다 쓴 팀장)도 이 묶음의 실패로 센다.
-    const batch = { projects: new Set<string>(), opened: new Set<string>(), failed: new Set<string>() };
-    this.restartBatch = batch;
-    let ready = false;
-    try { ready = this.restartWakeQueue().length > 0; }
-    catch (e) { console.error("재시작으로 꺼진 팀장 확인 실패:", e); }
-    if (!ready) {
-      this.restartBatch = null;
-      // D2-4: 앞 서버가 알리지 못한 실패만 있고, 엔진의 답을 기다리는 표식이 남아 있으면 그 표식을 여는 묶음에 함께 싣는다(요약 한 줄·알림 한 번).
-      const waiting = Object.values(this.store.restartWakes()).some(w => w.state === "pending" || w.state === "opening");
-      if (!waiting) { try { this.reportRestartBatch(batch); } catch (e) { console.error("재시작 다시 열기 요약 실패:", e); } }
-      return;
-    }
-    const lanes = Math.max(1, Math.floor(this.timings.restartWakeParallel) || 1);
-    const run: Promise<void> = Promise.all(Array.from({ length: lanes }, () => this.restartWakeLane(batch.projects, batch.opened)))
-      // 원래 깨어 있던 팀장들이다. 상한을 넘으면 프로젝트마다 한 번만 총괄에게 알린다.
-      .then(() => { if (!this.closed) for (const projectId of batch.projects) this.checkAwakeLimit(projectId); })
-      .catch(e => console.error("재시작으로 꺼진 팀장을 다시 여는 중 오류:", e))
-      .finally(() => {
-        if (this.restartBatch === batch) this.restartBatch = null;
-        if (!this.closed) { try { this.reportRestartBatch(batch); } catch (e) { console.error("재시작 다시 열기 요약 실패:", e); } }
-        if (this.restartWaking === run) this.restartWaking = null;
-      });
-    this.restartWaking = run;
-  }
-
-  /**
-   * 다시 열기 한 묶음의 결과를 프로젝트마다 대화에 한 줄로 남기고, 다시 열지 못한 팀장이 있으면 iPhone 알림을 한 번만 낸다(D2-4·D4-2).
-   * 다 열렸으면 알림은 없다: 할 일이 없다. 팀장마다의 꺼짐·다시 엶은 지금처럼 그 팀장의 활동에 남는다.
-   */
-  private reportRestartBatch(batch: { opened: Set<string>; failed: Set<string> }): void {
-    const byProject = new Map<string, { opened: Member[]; failed: Member[] }>();
-    const add = (id: string, key: "opened" | "failed") => {
-      const member = this.store.getMember(id);
-      if (!member || this.store.getProject(member.projectId)?.archived) return;
-      const entry = byProject.get(member.projectId) ?? { opened: [], failed: [] };
-      entry[key].push(member);
-      byProject.set(member.projectId, entry);
-    };
-    for (const id of batch.opened) if (!batch.failed.has(id)) add(id, "opened");
-    for (const id of batch.failed) add(id, "failed");
-    // 요약 글·알림과 '알렸다' 표시를 한 번에 남긴다(그 사이 서버가 내려가 두 번 알리거나 빠뜨리지 않게).
-    this.store.transaction(() => {
-      for (const [projectId, { opened, failed }] of byProject) {
-        // 0.3.0: 비서 모드면 팀원만의 요약은 팀 소식, 비서가 들었으면 대표 대화에 남긴다.
-        const all = [...opened, ...failed];
-        this.systemMessage(projectId, failed.length
-          ? textRef("chat.restart_reopen_failed_summary", { total: String(opened.length + failed.length), opened: String(opened.length), names: failed.map(m => m.name).join(", ") })
-          : textRef("chat.restart_reopened_summary", { count: String(opened.length) }), all.find(m => m.kind === "secretary") ?? all[0]);
-      }
-      const failed = [...byProject.values()].flatMap(entry => entry.failed.map(m => m.id));
-      if (failed.length) this.store.recordRestartFailures(failed);
-      // 알렸다(지운 팀장·보관한 프로젝트처럼 알리지 않는 것도). 다음 서버가 다시 알리지 않는다.
-      for (const id of batch.failed) {
-        const wake = this.store.getRestartWake(id);
-        if (wake?.unreported) { const { unreported: _done, ...rest } = wake; this.store.setRestartWake(id, rest); }
-      }
-    });
-  }
-
-  private async restartWakeLane(opened: Set<string>, reopenedMembers: Set<string>): Promise<void> {
-    while (!this.closed && !this.recovering) {
-      const member = this.restartWakeQueue()[0];
-      if (!member) return;
-      const wake = this.store.getRestartWake(member.id)!;
-      // 열기 전에 적는다. 서버가 도중에 내려가도 '한 번 해 봤다'가 남는다.
-      this.store.setRestartWake(member.id, { ...wake, state: "opening", attempts: wake.attempts + 1 });
-      let reopened: Member | null = null;
-      try { reopened = await this.reopen(member); }
-      catch (e) { console.warn(`${member.name} 스스로 다시 열기 실패:`, (e as Error).message); }
-      if (this.closed) return;
-      if (reopened) {
-        opened.add(member.projectId);
-        reopenedMembers.add(member.id);
-        void this.pump(member.id);
-      } else if (this.store.getMember(member.id) && this.pendingLifecycle(member.id)?.intent !== "start") {
-        // 꺼진 채 두고 다음 팀장으로 넘어간다. 오류 안내는 reopen 이 lastError 에 남겼다.
-        this.settleRestartWake(member.id, "failed");
-      }
-      // 띄운 결과를 모르면(미확정 기동) 표식을 '여는 중'으로 둔다. 재결합이 떴다고 확인하거나, 뜨지 않은 것으로 정리된 뒤에 다시 본다.
-      await this.restartWakeSettle(member.id);
-    }
-  }
-
-  /** 방금 연 팀장이 자리를 잡을 때까지 다음 차례를 미룬다: CLI 가 상태를 알렸거나(쉬는 중·일하는 중·막힘), restartWakeSettleMs 가 지났다. */
-  private async restartWakeSettle(memberId: string): Promise<void> {
-    const since = Date.now();
-    for (;;) {
-      if (this.closed) return;
-      const elapsed = Date.now() - since;
-      if (elapsed >= this.timings.restartWakeGapMs && (elapsed >= this.timings.restartWakeSettleMs || this.restartWakeSettled(memberId))) return;
-      await new Promise<void>(resolve => { const timer = setTimeout(resolve, Math.max(1, this.timings.restartWakePollMs)); timer.unref?.(); });
-    }
-  }
-
-  private restartWakeSettled(memberId: string): boolean {
-    const member = this.store.getMember(memberId);
-    if (!member || !member.paneId || member.status === "offline" || member.status === "asleep") return true;
-    const runner = this.runners.get(this.backendOf(member));
-    const observed = runner instanceof CoreRunner ? runner.observationState(memberId) : null;
-    // CLI 가 스스로 알린 상태가 있거나, 알아본 창(폴더 신뢰·사용 한도 등) 앞이다. 아직 아무것도 알리지 않았으면 뜨는 중이다.
-    return !observed || !!observed.setupError || ["idle", "done", "error", "working", "blocked"].includes(observed.state ?? "");
   }
 
   private completeExecutionReview(member: Member, run: ExecutionJournal): void {
@@ -2308,7 +2083,7 @@ export class Orchestrator implements OrchestratorApi {
     this.coreSupervisor?.start();
     this.startTick();
     // 재시작으로 꺼진 팀장을 천천히 다시 연다. 기다리지 않는다: 아래의 전달·깨우기는 이 줄과 따로 간다.
-    this.recoverStep("재시작으로 꺼진 팀장 다시 열기", () => { this.adoptRestartNotes(); this.kickRestartWakes(); });
+    this.recoverStep("재시작으로 꺼진 팀장 다시 열기", () => { this.restartReopen.adoptRestartNotes(); this.restartReopen.kickRestartWakes(); });
     const checking = this.settleInFlight();
     const ids = new Set(this.store.listUndelivered().map((d) => d.memberId));
     await Promise.all([checking, ...[...ids].map(id => this.pump(id))]);
@@ -2597,7 +2372,7 @@ export class Orchestrator implements OrchestratorApi {
     await this.coreSupervisor?.tick();
     await this.reconcileExecutions();
     // 엔진이 이제 답해 '터미널 없음'이 확인된 팀장, 서버가 떠 있는 동안 엔진이 다시 시작돼 꺼진 팀장을 이어서 연다.
-    this.kickRestartWakes();
+    this.restartReopen.kickRestartWakes();
     this.reportStuckPumps();
     this.detectStallsSoon();
     if (!changed) return;
@@ -5681,7 +5456,7 @@ export class Orchestrator implements OrchestratorApi {
         this.interruptCoreCompaction(member);
         this.store.patchMember(memberId, { status: "asleep", ...this.subagentsDown(memberId), paneId: null });
         // 재시작으로 꺼진 팀장을 재웠다: 스스로 다시 열지 않는다. 잠든 팀장은 그대로 잔다.
-        this.settleRestartWake(memberId, "dropped");
+        this.restartReopen.settleRestartWake(memberId, "dropped");
         for (const d of this.store.listPending(memberId)) {
           const history = this.store.listDispatchesFor(memberId, d.id);
           const unwritten = history.length ? history.every(dispatch => dispatch.transportState === "rejected") : d.attempts === 0 && d.holdReason !== "delivery_unknown";
@@ -5840,7 +5615,7 @@ export class Orchestrator implements OrchestratorApi {
       }
     }
     // 재시작으로 꺼졌던 팀장이면(누가 깨웠든) 표식을 닫는다. 턴 도중에 끊긴 실행이 있었으면 이어가기 글이 여기서 줄에 선다.
-    this.settleRestartWake(member.id, continued ? "resumed" : "dropped");
+    this.restartReopen.settleRestartWake(member.id, continued ? "resumed" : "dropped");
     this.settle(this.store.requireMember(member.id));
     return this.store.requireMember(member.id);
   }
@@ -5958,7 +5733,7 @@ export class Orchestrator implements OrchestratorApi {
         this.store.closeDecision(d.id, { kind: null, reason: textRef("card.closed_member_removed", { name: member.name }), by: "시스템" });
         this.memberFlows.wakeAsk(d.id);
       }
-      this.settleRestartWake(memberId, "dropped");
+      this.restartReopen.settleRestartWake(memberId, "dropped");
       this.clearRuntime(memberId, rt);
       // 0.3.0(W12-1): 작업본 기록은 닫기와 같은 거래로 closing(또는 removed → gone)으로 적고, 판정은 커밋 뒤 잠금 안에서 한다.
       const closedWorktree = this.store.transaction(() => {
@@ -8200,7 +7975,7 @@ export class Orchestrator implements OrchestratorApi {
           // 실행기가 종료를 알렸다(엔진이 끝났다고 답했거나 그 터미널을 모른다고 답했다). 실행을 끝내기 전에 그 터미널에 묶인 상태부터 정리한다.
           this.releaseGoneTerminal(member.id, e.terminalId ?? member.paneId);
           const lost = restartLossOf(e.exit?.reason, e.exit?.exitCode);
-          this.endExecution(member, "interrupted", e.exit?.reason ?? textRef("why.terminal_ended_or_gone"), e.exit?.exitCode ?? null, e.turn, lost !== null && this.noteRestartLoss(member, lost));
+          this.endExecution(member, "interrupted", e.exit?.reason ?? textRef("why.terminal_ended_or_gone"), e.exit?.exitCode ?? null, e.turn, lost !== null && this.restartReopen.noteRestartLoss(member, lost));
           if (e.exit) {
             const detail = exitDetail(e.exit.reason, e.exit.exitCode);
             if (member.lastError !== detail) this.store.appendActivity(member.id, endedByRestart(e.exit.reason) ? "system" : "error", exitActivity(e.exit.reason, e.exit.exitCode));
@@ -9251,15 +9026,6 @@ function handoffLines(role: string, member: Pick<Member, "now" | "next">, projec
     ...(parts.length ? [`${parts.join(". ")}.`] : []),
     `${projectNow ? `프로젝트 상황: ${projectNow}. ` : ""}board 도구로 대화·결재·작업을 확인하고 계속하세요.`,
   ];
-}
-
-/**
- * 재시작으로 꺼진 팀장을 다시 여는 차례: 만든 순서로 줄 세운 뒤 0.3.0 비서 → 총괄(비서 모드의 PM)·본사 AI → 팀장. 대표가 말을 거는 쪽부터 연다.
- * 비서가 없으면 예전 차례(총괄 먼저, 그다음 만든 순서) 그대로다.
- */
-export function restartWakeOrder<T extends Pick<Member, "kind" | "createdAt">>(members: readonly T[]): T[] {
-  const ready = [...members].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return [...ready.filter(m => m.kind === "secretary"), ...ready.filter(m => m.kind !== "worker" && m.kind !== "secretary"), ...ready.filter(m => m.kind === "worker")];
 }
 
 /** CLI 없이 모델 이름만 받았을 때 Gemini(Antigravity CLI)로 띄워도 되는 이름: Gemini 계열뿐이다(addMember). */

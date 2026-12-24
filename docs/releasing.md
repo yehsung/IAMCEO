@@ -205,9 +205,10 @@ bun scripts/release-ios.ts api GET '/v1/apps?fields[apps]=bundleId'
    BRANCH=release-0.0.0
    git push origin "$BRANCH"
    gh workflow run ci --ref "$BRANCH"
-   gh run list --workflow ci --branch "$BRANCH" --limit 1
+   gh run list --workflow ci --branch "$BRANCH" --commit "$(git rev-parse "$BRANCH")" --limit 1
    gh run watch <실행 번호> --exit-status
    ```
+   목록이 비어 있으면 방금 부른 실행이 아직 오르지 않은 것입니다. 몇 초 뒤 다시 봅니다.
 2. 실패하면 브랜치에서 고쳐 커밋하고 1번부터 다시 합니다.
 3. 통과했으면 같은 커밋인지, `main`이 그 커밋의 조상인지 확인하고 옮깁니다.
    ```sh

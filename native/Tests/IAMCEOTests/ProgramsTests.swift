@@ -276,6 +276,43 @@ private actor FakePrograms: ProgramsService, PreviewService, LeftoversService {
         XCTAssertEqual(model.runs.first?.state, .stopped); XCTAssertNil(model.issues["r1"]); XCTAssertTrue(model.screens(in: "p").isEmpty)
     }
 
+    /// 켜는 중 → 켜짐, 스스로 꺼짐은 그 프로젝트의 사건으로만 온다. 목록을 보이는 화면이 따라 읽게 알린다.
+    func testProjectEventsAskTheListToBeReadAgainOnce() async throws {
+        let helper = RealtimeNetworkTests()
+        let server = CoordinatorServer(), clock = CoordinatorClock(), factory = CoordinatorSockets()
+        let network = try IsolatedTestNetwork { request in
+            guard request.url?.path == "/api/capabilities" else { return try server.handle(request) }
+            return IsolatedTestHTTPReply(data: try JSONEncoder().encode(ServerCapabilities(contractVersion: 2, capabilities: CapabilityFlags(realtime: true, programs: true))))
+        }
+        guard let store = try await helper.connected(server, network, clock, factory) else { return }
+        defer { store.disconnect() }
+        guard let socket = await factory.sockets.first else { return XCTFail("소켓 없음") }
+        func event(_ seq: Int, _ project: String) async throws {
+            server.change { $0.seq = seq }
+            try await helper.frame(socket, #"{"type":"project","epoch":"E","seq":\#(seq),"project":{"id":"\#(project)"}}"#)
+            await helper.eventually { store.receivedCursor?.seq == seq }
+        }
+        if store.programsPulse != nil { await settleAndAdvance(clock, .milliseconds(500)); await helper.eventually { store.programsPulse == nil } }
+        let before = store.programsRevision
+        try await event(1, "q")
+        XCTAssertNil(store.programsPulse, "다른 프로젝트의 일")
+        try await event(2, "p"); try await event(3, "p")
+        XCTAssertEqual(store.programsRevision, before, "잠깐 모은다")
+        await settleAndAdvance(clock, .milliseconds(500))
+        await helper.eventually { store.programsRevision == before + 1 && store.programsPulse == nil }
+        // 순번이 건너뛰면 그 사이에 프로그램의 일이 있었을 수 있다.
+        try await event(9, "q")
+        XCTAssertNotNil(store.programsPulse)
+        await settleAndAdvance(clock, .milliseconds(500))
+        await helper.eventually { store.programsRevision == before + 2 }
+    }
+
+    func testServersWithoutProgramsAreNotAskedAgain() {
+        let store = AppStore(persistCredentials: false)
+        store.noteProgramsChanged()
+        XCTAssertNil(store.programsPulse)
+    }
+
     func testProgramStatesReadPlainly() {
         XCTAssertEqual(ProgramText.state(run()), "켜짐")
         var stopped = run(state: .stopped); stopped.stopReason = .idle

@@ -305,6 +305,9 @@ extension AppStore {
                 applyDomain = archived || optionalWriteContext || appliedSyncIdentity != AppliedSyncIdentity(
                     selection: projectEpoch, cursor: snapshot.cursor, revisions: snapshot.revisions, projectStatus: snapshot.projectStatus)
                 let changedEpoch = appliedSnapshotCursor != nil && appliedSnapshotCursor?.epoch != snapshot.cursor.epoch
+                // 소켓으로 받지 못한 변경이 이 읽기에 담겼다. 그 가운데 프로그램이 켜지거나 꺼진 것이 있을 수 있다.
+                let seenSeq = receivedCursor?.epoch == snapshot.cursor.epoch ? receivedCursor?.seq ?? 0 : 0
+                if let before = appliedSnapshotCursor, changedEpoch || snapshot.cursor.seq > max(before.seq, seenSeq) { noteProgramsChanged() }
                 if appliedSnapshotCursor != snapshot.cursor { appliedSnapshotCursor = snapshot.cursor }
                 if receivedCursor?.epoch == snapshot.cursor.epoch {
                     // 이 읽기가 소켓에서 아직 처리하지 못한 사건까지 담았다. 그 사건들은 아래에서 순번을 앞당기면 '이미 본 것'으로 버려진다.
@@ -523,6 +526,8 @@ extension AppStore {
                 if showsOffline || restFailures > 0 || isRestarting { nextSnapshotAt = .zero }
                 Task { [weak self] in await self?.enqueueRefresh(.all, immediate: true) }
             }
+            // 다시 붙은 소켓이다. 끊긴 동안 프로그램이 켜지거나 꺼졌을 수 있다.
+            if fullPassCursor != nil { noteProgramsChanged() }
             return
         }
         if let cursor = event.cursor, let previous = receivedCursor {
@@ -535,6 +540,7 @@ extension AppStore {
                 if cursor.seq > previous.seq {
                     receivedCursor = cursor; highestRelevantSeq = max(highestRelevantSeq, cursor.seq)
                     realtimeStatus = .syncing
+                    noteProgramsChanged()
                     Task { [weak self] in await self?.enqueueRefresh(.all) }
                 }
                 return
@@ -543,6 +549,7 @@ extension AppStore {
             receivedCursor = cursor
             if cursor.seq > previous.seq + 1 {
                 highestRelevantSeq = max(highestRelevantSeq, cursor.seq); realtimeStatus = .syncing
+                noteProgramsChanged()
                 Task { [weak self] in await self?.enqueueRefresh(.all) }
                 return
             }
@@ -550,6 +557,7 @@ extension AppStore {
         if event.payloadUnreadable {
             // 본문을 읽지 못한 변경이다. 무엇이 바뀌었는지 모르니 열려 있는 것을 모두 다시 읽는다.
             if let cursor = event.cursor { highestRelevantSeq = max(highestRelevantSeq, cursor.seq) }
+            noteProgramsChanged()
             Task { [weak self] in await self?.enqueueRefresh(.all) }
             return
         }
@@ -577,6 +585,8 @@ extension AppStore {
                 state?.project.archived = true
             }
             if archiveObserved { Task { [weak self] in await self?.enqueueRefresh(.archive) } }
+            // 프로그램이 켜지거나 꺼진 것은 따로 사건이 없고 그 프로젝트의 사건으로 온다.
+            if event.type == "project", project == selectedProjectID { noteProgramsChanged() }
         }
         let global = ["projects", "settings", "herdr"].contains(event.type)
         let known = ["project", "member", "member_removed", "decision", "todo", "work", "message", "file"].contains(event.type)

@@ -157,6 +157,9 @@ final class AppStore: ProjectManagementStore {
     let schedules = SchedulePanel()
     /// 0.4.0: 지금 프로젝트에서 팀이 켜 둔 프로그램(미리 보기 포함).
     let programs = ProgramsModel()
+    /// 고른 프로젝트의 프로그램 목록을 다시 읽을 때마다 하나씩 는다(noteProgramsChanged). 목록을 보이는 화면이 이 값을 따라 읽는다.
+    var programsRevision = 0
+    @ObservationIgnored var programsPulse: Task<Void, Never>?
     /// 0.4.0: 지금 프로젝트가 GitHub 에 올린 것과 검사 결과.
     let github = GitHubModel()
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.

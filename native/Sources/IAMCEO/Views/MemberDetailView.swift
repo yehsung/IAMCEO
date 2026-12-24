@@ -699,6 +699,7 @@ struct MemberDetailView: View {
             await store.loadPrograms()
             await store.loadGitHub()
         }
+        .modifier(ProgramsFollowing())
     }
     private func changesTarget(_ m: Member) -> ChangesTarget { ChangesTarget(projectID: m.projectId, memberID: m.id) }
 

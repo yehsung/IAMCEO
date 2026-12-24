@@ -1485,18 +1485,20 @@ private struct ChatConversation: View {
             top = nextTop
         }
         if !anchor.isInteracting, !anchor.isPreservingPosition, !pinned,
-           let reading, let frame = frames[reading.messageID], abs(frame.minY - reading.top) > 0.5 {
+           let reading, let frame = frames[reading.messageID], abs(frame.minY - reading.top) > 0.5, blankWatch.holds.allows() {
             if abs(anchor.adjustOffset(by: frame.minY - reading.top)) > 0.01 { return }
         }
+        // 한 번의 보고에서 맨 아래로 맞출 까닭이 여럿이어도 끝에서 한 번만 굴린다.
+        var follow = false
         if !anchor.isPreservingPosition {
             if let bottom = frames["history-bottom"] {
                 let nearBottom = bottom.maxY <= viewportHeight + 80
                 // During content growth retain the prior pin; real user scrolling may unpin it.
                 if anchor.isInteracting || nearBottom { pinned = nearBottom }
-                if pinned && !nearBottom && !anchor.isInteracting && !blankWatch.gliding { followBottom(proxy) }
+                if pinned && !nearBottom && !anchor.isInteracting && !blankWatch.gliding { follow = true }
             } else if anchor.isInteracting { pinned = false }
             // 0.3.2: 맨 아래 표시도 LazyVStack 안이라 화면에서 멀면 위치가 없다. 붙어 있었으면(내용이 크게 늘었다) 따라간다.
-            else if pinned && !blankWatch.gliding { followBottom(proxy) }
+            else if pinned && !blankWatch.gliding { follow = true }
             reading = ChatScrollAnchor.firstVisible(frames: frames, viewportHeight: viewportHeight)
             if let reading { blankWatch.lastReading = reading }
             savePositionCalmly()
@@ -1504,7 +1506,7 @@ private struct ChatConversation: View {
         // 0.3.1(F7): 답 줄이 한 줄 → 두 줄('… · 12분째')로 바뀌면 붙어 있을 때 다시 맞춘다(80pt 여유 안이라 위 길은 타지 않는다).
         let line = frames[ChatThreadLayout.replyLineRow]?.height
         if let line, let old = blankWatch.replyLineHeight, abs(old - line) > 0.5,
-           pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
+           pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { follow = true }
         blankWatch.replyLineHeight = line
         // 0.3.1(검토 app-state-3): 같은 마지막 글 행의 높이가 바뀌어도(말풍선 아래 요청 카드가 목록을 읽은 뒤 붙음·결재 카드가 커짐·확인
         // 막대) 붙어 있으면 다시 맞춘다. 카드 한 장(약 75pt)은 80pt '붙어 있음' 여유 안이라 위 길이 따라가지 않아 카드 아래쪽이 입력칸
@@ -1513,10 +1515,18 @@ private struct ChatConversation: View {
             let id = chatMessageRowID(last.id)
             let height = frames[id]?.height
             if let height, let old = blankWatch.lastRow, old.id == id, abs(old.height - height) > 0.5,
-               pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
+               pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { follow = true }
             blankWatch.lastRow = height.map { (id, $0) }
         } else {
             blankWatch.lastRow = nil
+        }
+        if follow {
+            // 되풀이가 길어지면 바로 굴리지 않고, 보고가 그친 다음 한 번만 맞춘다(ChatFollow).
+            switch blankWatch.follows.next() {
+            case .now: followBottom(proxy)
+            case .settle: recheckBlankSoon(proxy, settling: true)
+            case .rest: break
+            }
         }
         watchBlank(frames, proxy: proxy)
     }
@@ -1574,17 +1584,18 @@ private struct ChatConversation: View {
 
     /// 0.3.2: 맨 아래로 굴린 뒤 정말 마지막 글이 보이는지 한 번 확인한다. SwiftUI 는 한 프레임에 위치가 여러 번 바뀌면 마지막 보고를 빠뜨려,
     /// 화면은 비었는데 가진 위치에는 글이 보인다고 남는다(12-22 시험 창 사진: 답 줄만 보임). 1pt 움직였다 돌아와 새 위치를 받은 다음 본다.
-    /// 잇달아 불리면 마지막 한 번만 돈다.
-    private func recheckBlankSoon(_ proxy: ScrollViewProxy) {
+    /// 잇달아 불리면 마지막 한 번만 돈다. `settling` 은 맨 아래 맞추기가 제한에 걸린 뒤의 마무리다: 보고가 그칠 때까지 기다렸다 한 번 한다.
+    private func recheckBlankSoon(_ proxy: ScrollViewProxy, settling: Bool = false) {
         let revision = scrollRevision, watch = blankWatch
         watch.settle?.cancel()
         watch.settle = Task { @MainActor in
             // 새 글을 따라 올라가는 중이면 다 올라간 뒤에 본다.
-            try? await Task.sleep(for: watch.gliding ? ChatThreadLayout.glideTime : ChatThreadLayout.blankRecheck)
+            try? await Task.sleep(for: watch.gliding ? ChatThreadLayout.glideTime : settling ? ChatBurst.quiet : ChatThreadLayout.blankRecheck)
             // 새 확인이 이 확인을 밀어냈으면 움직임은 아직 진행 중이다: 끝내지 않는다(놓쳐도 glideUntil 이 저절로 끝낸다).
             guard !Task.isCancelled else { return }
             watch.endGlide()
             guard scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
+            if settling { watch.follows.settle() }
             anchor.adjustOffset(by: isMac ? -1 : -0.5)
             try? await Task.sleep(for: .milliseconds(40))
             guard !Task.isCancelled, scrollRevision == revision, blankWatchActive, pinned, !showingContext else { return }
@@ -1631,8 +1642,8 @@ private struct ChatConversation: View {
     private func watchBlank(_ frames: [String: CGRect], proxy: ScrollViewProxy) {
         let watch = blankWatch
         let content = "\(displayed.count)|\(displayed.last?.id ?? "")"
-        if watch.content != content { watch.content = content; watch.heal.reset() }
-        if anchor.isInteracting { watch.heal.reset(); watch.cancel(); return }
+        if watch.content != content { watch.content = content; watch.heal.reset(); watch.pinnedWrites.reset(); watch.follows.reset() }
+        if anchor.isInteracting { watch.heal.reset(); watch.follows.reset(); watch.cancel(); return }
         guard blankWatchActive else { watch.cancel(); return }
         guard isBlankNow(frames) else { watch.heal.reset(); watch.cancel(); return }
         guard watch.pending == nil, !watch.heal.exhausted else { return }
@@ -1688,6 +1699,7 @@ private struct ChatConversation: View {
     private func rebuildList(_ proxy: ScrollViewProxy) {
         listGeneration += 1
         blankWatch.frames = [:]
+        blankWatch.pinnedWrites.reset()
         if !pinned, let reading = blankWatch.lastReading, contains(row: reading.messageID) {
             let revision = scrollRevision
             beginRestoring(ChatHistoryAnchor(messageID: reading.messageID, offset: Double(reading.top)), proxy: proxy)
@@ -1766,7 +1778,7 @@ private struct ChatConversation: View {
         if history?.anchor != value || history?.pinnedToBottom != pinned {
             // 화면보다 짧은 대화는 다시 계산할 때 위치가 한 번 튀었다 돌아온다. 붙어 있는 동안 그 두 값을 번갈아 쓰면 쓰기 → 계산 → 튐 → 쓰기로
             // 끝없이 돌아 앱이 굳었다(12-23 시험). 같은 두 값이 되풀이되면 그만 쓴다.
-            if pinned, history?.pinnedToBottom == true, blankWatch.flips(to: value) { return }
+            if pinned, history?.pinnedToBottom == true, blankWatch.flips(to: value) || !blankWatch.pinnedWrites.allows() { return }
             store.setHistoryReadingPosition(value, pinned: pinned)
         }
     }

@@ -342,9 +342,15 @@ struct ToolPermissionPanel: View {
     /// 방금 보낸 답의 결과(보내지 못함·이미 닫힘·화면이 바뀜).
     var message: String? = nil
     var confirmID: String? = nil
+    /// 대화 목록 안의 카드. 고를 때 행 높이가 크게 바뀌면 목록이 배치를 되풀이하는 것이 화면 멈춤의 원인으로 보여(추정), 글은 정한 높이 안에서 넘겨 본다.
+    var inChat = false
+    /// 전체 글을 보러 연 시트: 처음부터 다 펼쳐 둔다.
+    var startsUnfolded = false
     /// true 면 선택지 없이 적은 글만 보낸다.
     let onSubmit: (_ textOnly: Bool) -> Void
     @FocusState private var typing: Bool
+    /// 대화 안 카드의 글을 아직 끝까지 보지 않았다.
+    @State private var unread = false
 
     private var picked: DecisionOption? { card.options.first { $0.k == choice && !card.locks($0) } }
     private var typed: Bool { card.note(for: nil, typed: note) != nil }
@@ -371,12 +377,17 @@ struct ToolPermissionPanel: View {
                         .layoutProbe("permission.deletes")
                 }
             }
-            PermissionLogWell(text: card.log, folder: card.folder, limit: card.showsScreen ? card.primary == nil ? nil : 12 : 6,
-                              unfolded: picked.map { !card.denies($0) } ?? false)
+            let limit: Int? = card.showsScreen ? card.primary == nil ? nil : 12 : 6
+            if inChat, let limit {
+                PermissionLogWindow(text: card.log, folder: card.folder, lines: limit, unread: $unread, openFull: openFull)
+            } else {
+                PermissionLogWell(text: card.log, folder: card.folder, limit: limit, startsUnfolded: startsUnfolded,
+                                  unfolded: picked.map { !card.denies($0) } ?? false)
+            }
             if card.masked > 0 {
                 Text("비밀로 보이는 값 \(card.masked)곳을 가렸습니다").font(CEFont.meta).foregroundStyle(CE.ink2)
             }
-            if let screen = card.screen { PermissionScreenPeek(text: screen) }
+            if let screen = card.screen { PermissionScreenPeek(text: screen, inChat: inChat) }
             if card.truncated { cutNotice }
             Group {
                 if busy { sending } else if let picked { confirm(picked) } else { answers }
@@ -395,6 +406,8 @@ struct ToolPermissionPanel: View {
         .onDisappear { if typing { router.inlineFieldFocused = false } }
         .layoutProbe("permission.panel.\(decision.id)")
     }
+
+    private func openFull() { router.decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer, showsAll: true, choice: choice) }
 
     private var minutesLeft: Int? {
         let _ = MinuteClock.shared.minute
@@ -455,7 +468,7 @@ struct ToolPermissionPanel: View {
         let filled = option.k == card.primary
         let press = Button {
             typing = false; choice = option.k
-            if card.allowsAtOnce(option) { onSubmit(false) }
+            if card.allowsAtOnce(option), !unread { onSubmit(false) }
         } label: { Text(option.label) }
         Group {
             if !isMac { press.buttonStyle(DecisionPillStyle(filled: filled)) }
@@ -499,7 +512,11 @@ struct ToolPermissionPanel: View {
                     .lineLimit(1...4).focused($typing)
                     .modifier(PermissionFieldWell(focused: typing))
             }
-            let send = Button { typing = false; onSubmit(false) } label: { Text(InlineDecisionText.confirm(option.label)) }
+            // 안 본 줄을 두고 허용하지 않는다: 끝까지 넘겨 보기 전에는 같은 자리의 단추가 전체 글을 연다.
+            let hidden = unread && !card.denies(option)
+            let send = Button { typing = false; if hidden { openFull() } else { onSubmit(false) } } label: {
+                Text(hidden ? String(localized: "전체 내용 보고 결정") : InlineDecisionText.confirm(option.label))
+            }
             let cancel = Button("취소") { typing = false; choice = nil }
             if isMac {
                 HStack(spacing: 8) { send.ceProminentButton(); cancel.ceGhostButton() }
@@ -529,6 +546,7 @@ private struct PermissionLogWell: View {
     let text: String
     let folder: String?
     let limit: Int?
+    var startsUnfolded = false
     /// 허용을 고르면 접힌 줄을 모두 펼친다(안 본 줄을 두고 허용하지 않게).
     var unfolded = false
     @State private var expanded = false
@@ -575,17 +593,98 @@ private struct PermissionLogWell: View {
         .background(CE.palette.codeBg, in: shape)
         .overlay { if !CE.borderless { shape.strokeBorder(CE.line) } }
         .layoutProbe("permission.log")
+        .onAppear { if startsUnfolded { expanded = true } }
         .onChange(of: unfolded) { _, open in if open, folds { withAnimation(.easeOut(duration: 0.18)) { expanded = true } } }
+    }
+}
+
+/// 대화 목록 안의 로그 칸. 높이는 처음 `lines` 줄이 정하고 그 뒤로 바뀌지 않는다. 더 긴 글은 그 안에서 넘겨 보거나 '전체 보기'로 시트에서 본다.
+/// 잰 값(`shown`·`full`)은 넘겨 보는 칸을 쓸지만 가르고 높이에는 쓰지 않는다.
+private struct PermissionLogWindow: View {
+    let text: String
+    let folder: String?
+    let lines: Int
+    /// 안 본 줄이 남았다.
+    @Binding var unread: Bool
+    var openFull: (() -> Void)? = nil
+    @State private var shown: CGFloat = 0
+    @State private var full: CGFloat = 0
+    @State private var seen = false
+
+    private var overflows: Bool { full > shown + 1 }
+    private var log: some View {
+        Text(verbatim: text).font(isMac ? CEFont.mono : .system(.footnote, design: .monospaced)).lineSpacing(3).foregroundStyle(CE.codeText)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(12), style: .continuous)
+        VStack(alignment: .leading, spacing: 6) {
+            if let folder {
+                Text(verbatim: folder).font(.system(.caption2, design: .monospaced)).foregroundStyle(CE.ink3)
+                    .lineLimit(1).truncationMode(.head)
+                    .accessibilityLabel("폴더 \(folder)")
+            }
+            log.lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+                .background(alignment: .topLeading) {
+                    // 넘치는지 재는 글. 그리지 않고, 뒤에 깔려 높이에도 끼지 않는다.
+                    log.fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = $0 }
+                        .hidden().accessibilityHidden(true)
+                }
+                .opacity(overflows ? 0 : 1).accessibilityHidden(overflows)
+                .overlay { if overflows { window.id(text) } }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CE.palette.codeBg, in: shape)
+        .overlay { if !CE.borderless { shape.strokeBorder(CE.line) } }
+        .layoutProbe("permission.log")
+        .onChange(of: text) { _, _ in seen = false }
+        .onChange(of: overflows && !seen, initial: true) { _, left in unread = left }
+    }
+
+    private var window: some View {
+        ScrollView(.vertical) {
+            log.fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: Bool.self) { geometry in
+                    guard let room = geometry.bounds(of: .scrollView)?.height, room > 0 else { return false }
+                    return geometry.frame(in: .scrollView).maxY <= room + 4
+                } action: { atEnd in if atEnd { seen = true } }
+                // 마지막 줄이 '전체 보기'에 가리지 않게.
+                .padding(.bottom, openFull == nil ? 0 : 34)
+        }
+        // 바깥 대화 목록은 맨 아래에서 시작한다. 이 칸은 첫 줄부터 보인다.
+        .defaultScrollAnchor(.top)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(onAppear: true)
+        .overlay(alignment: .bottomTrailing) {
+            if let openFull {
+                Button(action: openFull) {
+                    Text("전체 보기").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
+                        .padding(.horizontal, 10).frame(minHeight: isMac ? 22 : 28)
+                        .background(CE.palette.codeBg, in: Capsule())
+                        .overlay { if !CE.borderless { Capsule().strokeBorder(CE.line) } }
+                        .contentShape(Rectangle().inset(by: -8))
+                }
+                .buttonStyle(.plain)
+                .layoutProbe("permission.log.full")
+            }
+        }
     }
 }
 
 /// 명령을 따로 읽은 화면 카드: 창에 적힌 나머지 글은 눌러서 본다.
 private struct PermissionScreenPeek: View {
     let text: String
+    var inChat = false
     @State private var open = false
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation(.easeOut(duration: 0.18)) { open.toggle() } } label: {
+            Button { withAnimation(inChat ? nil : .easeOut(duration: 0.18)) { open.toggle() } } label: {
                 HStack(spacing: 5) {
                     Text("터미널 화면 보기")
                     Image(systemName: "chevron.down").font(.ceSystem(size: 10, weight: .semibold)).rotationEffect(.degrees(open ? 180 : 0))
@@ -595,7 +694,10 @@ private struct PermissionScreenPeek: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(open ? "펼침" : "접힘")
-            if open { PermissionLogWell(text: text, folder: nil, limit: nil) }
+            if open {
+                if inChat { PermissionLogWindow(text: text, folder: nil, lines: 12, unread: .constant(false)) }
+                else { PermissionLogWell(text: text, folder: nil, limit: nil) }
+            }
         }
     }
 }

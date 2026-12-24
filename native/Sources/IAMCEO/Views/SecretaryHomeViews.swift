@@ -75,8 +75,9 @@ struct SecretaryStatusKeeper: View {
             #if DEBUG
             // 화면 견본: `--pick <종류>` 는 6초 뒤 그 아잉이로 바꾼다(머리와 아래 막대가 따라 바뀌는지 본다).
             .task {
-                guard store.isDemo, let character = LaunchOptions.value(after: "--pick").flatMap(SecretaryCharacter.init(rawValue:)), let id = store.selectedProjectID else { return }
+                guard let character = LaunchOptions.value(after: "--pick").flatMap(SecretaryCharacter.init(rawValue:)) else { return }
                 try? await Task.sleep(for: .seconds(6))
+                guard store.isDemo, let id = store.selectedProjectID else { return }
                 _ = await store.pickSecretaryCharacter(character, projectID: id)
             }
             #endif

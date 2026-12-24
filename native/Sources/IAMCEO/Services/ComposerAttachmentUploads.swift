@@ -21,9 +21,18 @@ struct ComposerUploadContext {
         if token.namespace != store.drafts.namespace || token.connectionGeneration != store.drafts.connectionGeneration {
             return String(localized: "서버 연결이 바뀌어 첨부 올리기를 취소했습니다")
         }
-        if projectID != store.selectedProjectID { return String(localized: "프로젝트가 바뀌어 첨부 올리기를 취소했습니다") }
         if !store.drafts.isCurrentUpload(token) { return String(localized: "초안이 지워지거나 바뀌어 첨부 올리기를 취소했습니다") }
+        // 다른 프로젝트를 보러 가도 올리던 것은 원래 초안에 끝까지 넣는다(초안도 요청도 원래 프로젝트를 가리킨다).
+        // 받는 이와 보관 여부는 지금 보는 프로젝트의 것만 안다. 다른 프로젝트의 것은 서버가 가린다.
+        guard projectID == store.selectedProjectID else { return nil }
         return ComposerAttachmentUploads.blockedReason(in: store, target: targetMemberID)
+    }
+
+    /// 지금 올려도 되는가. 다른 프로젝트를 보고 있으면 그 프로젝트의 사정(보관·실행 연결)은 이 첨부와 상관없으므로 서버 연결만 본다.
+    @MainActor func ready(in store: AppStore) -> Bool {
+        guard store.api != nil else { return false }
+        guard projectID != store.selectedProjectID else { return store.uiCanWrite }
+        return store.connectionStatus == .connected && !store.showsOffline && !store.isRestarting && store.connectionNotice == nil
     }
 }
 
@@ -42,6 +51,10 @@ final class ComposerAttachmentUploads {
         let sourceID: String?
     }
     @ObservationIgnored private var retained: [UUID: Retained] = [:]
+    /// 올리는 동안 앱이 뒤로 간 적이 있는 것, 그 가운데 네트워크가 끊겨 실패한 것, 이미 한 번 저절로 다시 올린 것.
+    @ObservationIgnored private var left: Set<UUID> = []
+    @ObservationIgnored private var interrupted: Set<UUID> = []
+    @ObservationIgnored private var resumed: Set<UUID> = []
 
     /// Local intake does not require network freshness or an active runner.
     static func blockedReason(in store: AppStore, target: String?) -> String? {
@@ -75,15 +88,40 @@ final class ComposerAttachmentUploads {
         tasks[id]?.cancel()
         tasks.removeValue(forKey: id)
         taskVersions.removeValue(forKey: id)
-        retained.removeValue(forKey: id)
+        forget(id)
         pending.removeAll { $0.id == id }
         drafts.dismissUploadFailure(id)
+    }
+
+    private func forget(_ id: UUID) {
+        retained.removeValue(forKey: id)
+        left.remove(id); interrupted.remove(id); resumed.remove(id)
+    }
+
+    /// 앱이 뒤로 간다. iOS 가 앱을 재우면 올리던 것이 끊길 수 있어 표시해 둔다.
+    func appLeft() { left.formUnion(pending.filter { $0.progress != nil }.map(\.id)) }
+
+    /// 앱을 나간 사이 네트워크가 끊겨 실패한 첨부를 한 번만 저절로 다시 올린다. 또 실패하면 '다시 올리기'를 기다린다.
+    /// 올리기는 글을 보내지 않으므로, 첫 요청이 서버에 닿았더라도 쓰이지 않는 파일이 하나 남을 뿐이다(서버가 정리한다).
+    func resumeInterrupted(_ store: AppStore) {
+        for id in interrupted where tasks[id] == nil {
+            interrupted.remove(id)
+            guard !resumed.contains(id), let item = retained[id], item.context.invalidationReason(in: store) == nil else { continue }
+            resumed.insert(id)
+            store.drafts.dismissUploadFailure(id)
+            _ = start(id: id, item: item, store: store)
+        }
+    }
+    private static func lostConnection(_ error: Error) -> Bool {
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.networkConnectionLost, .timedOut, .notConnectedToInternet].contains(code)
     }
 
     @discardableResult
     func retry(_ id: UUID, store: AppStore) -> Task<Void, Never>? {
         guard let item = retained[id], tasks[id] == nil,
               item.context.invalidationReason(in: store) == nil else { return nil }
+        left.remove(id); interrupted.remove(id); resumed.remove(id)
         store.drafts.dismissUploadFailure(id)
         return start(id: id, item: item, store: store)
     }
@@ -160,7 +198,7 @@ final class ComposerAttachmentUploads {
             do {
                 try check(item.context, store: store)
                 try PhotoAttachment.validateSize(item.file.url)
-                while !store.uiCanWrite || store.api == nil {
+                while !item.context.ready(in: store) {
                     update(id) { $0.waiting = true }
                     try await Task.sleep(for: .milliseconds(250))
                     try check(item.context, store: store)
@@ -173,7 +211,7 @@ final class ComposerAttachmentUploads {
                                                            mime: mime, projectID: item.context.projectID, target: item.context.targetMemberID)
                 try check(item.context, store: store)
                 // Readiness can change while the API actor constructs the authenticated request.
-                while !store.uiCanWrite {
+                while !item.context.ready(in: store) {
                     update(id) { $0.waiting = true }
                     try await Task.sleep(for: .milliseconds(250))
                     try check(item.context, store: store)
@@ -204,18 +242,24 @@ final class ComposerAttachmentUploads {
                         $0.value.sourceID == sourceID && $0.value.context.token.namespace == item.context.token.namespace
                             && $0.value.context.token.key == item.context.token.key && tasks[$0.key] == nil
                     }.map(\.key)
-                    for previous in resolved { retained.removeValue(forKey: previous) }
+                    for previous in resolved { forget(previous) }
                 }
-                retained.removeValue(forKey: id)
+                forget(id)
             } catch {
                 if Task.isCancelled {
-                    retained.removeValue(forKey: id)
-                } else if beganUpload {
+                    forget(id)
+                } else if beganUpload || (store.drafts.isCurrentUpload(item.context.token) && !(error is PhotoAttachmentError)) {
+                    // 시작하기 전에 멈춘 것도 지우지 않는다. 첨부가 빠진 줄 모르고 글만 보내지 않게, 다시 올릴 수 있는 실패로 남긴다.
+                    if beganUpload, Self.lostConnection(error), left.contains(id), !resumed.contains(id) {
+                        interrupted.insert(id)
+                        // 이미 돌아와 있으면 이 일이 끝난 바로 뒤에 다시 올린다. 아직 뒤에 있으면 돌아올 때 한다.
+                        if store.foreground { Task { [weak self, weak store] in if let store { self?.resumeInterrupted(store) } } }
+                    }
                     store.drafts.failUpload(name: item.file.url.lastPathComponent, token: item.context.token, id: id,
                         sourceID: item.sourceID, detail: item.context.invalidationReason(in: store)
                             ?? friendlyLoadError(error, what: "첨부", verb: "올리지"))
                 } else {
-                    retained.removeValue(forKey: id)
+                    forget(id)
                     reportRejection(item.context.invalidationReason(in: store) ?? friendlyLoadError(error, what: "첨부", verb: "읽지"))
                 }
             }

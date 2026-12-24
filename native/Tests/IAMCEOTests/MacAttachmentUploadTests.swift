@@ -26,6 +26,23 @@ private final class P2UploadResponses: @unchecked Sendable {
     }
 }
 
+/// 첫 올리기는 연결을 잃는다. `recovers` 면 두 번째부터 받는다.
+private final class ResumeResponses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _count = 0
+    private var hook: (@Sendable () -> Void)?
+    let recovers: Bool
+    init(recovers: Bool) { self.recovers = recovers }
+    var count: Int { lock.withLock { _count } }
+    func onUpload(_ body: @escaping @Sendable () -> Void) { lock.withLock { hook = body } }
+    func upload() throws -> IsolatedTestHTTPReply {
+        let (number, body) = lock.withLock { _count += 1; return (_count, hook) }
+        if number == 1 { body?() }
+        if number == 1 || !recovers { throw URLError(.networkConnectionLost) }
+        return IsolatedTestHTTPReply(data: Data(#"{"id":"upload","name":"a.txt","url":"/uploads/a"}"#.utf8))
+    }
+}
+
 private actor P2UploadGate {
     private var continuation: TestDeadlineContinuation<Void, Never>?
     private var released = false
@@ -208,7 +225,7 @@ final class MacAttachmentUploadTests: XCTestCase {
         await net.close()
     }
 
-    func testP2InvalidatedPromiseBatchShowsNoticeWithoutPersistentFailures() async throws {
+    func testP2PromiseBatchFollowsItsProjectAndStopsWithItsConnection() async throws {
         for switchProject in [true, false] {
             let net = try network(), store = try await connected(net)
             let captured = context(store)
@@ -226,10 +243,19 @@ final class MacAttachmentUploadTests: XCTestCase {
             }.value
             let failures = store.drafts.uploadFailures(for: captured.token.key)
             XCTAssertTrue(failures.isEmpty)
-            XCTAssertTrue(store.composerUploads.notice?.contains(switchProject ? "프로젝트" : "서버 연결") == true)
             XCTAssertTrue(store.drafts.uploadFailures(for: DraftStore.key(project: "q", target: nil)).isEmpty)
-            XCTAssertTrue(store.drafts.files(for: captured.token.key).isEmpty)
-            XCTAssertFalse(net.requests.contains { $0.url?.path == "/api/uploads" })
+            XCTAssertTrue(store.drafts.files(for: DraftStore.key(project: "q", target: nil)).isEmpty)
+            let uploads = net.requests.filter { $0.url?.path == "/api/uploads" }
+            if switchProject {
+                // 다른 프로젝트를 보러 가도 고른 파일은 원래 프로젝트의 초안에 끝까지 들어간다.
+                XCTAssertNil(store.composerUploads.notice)
+                XCTAssertEqual(store.drafts.files(for: captured.token.key).count, 3)
+                XCTAssertEqual(uploads.map { $0.url?.query }, ["project=p", "project=p", "project=p"])
+            } else {
+                XCTAssertTrue(store.composerUploads.notice?.contains("서버 연결") == true)
+                XCTAssertTrue(store.drafts.files(for: captured.token.key).isEmpty)
+                XCTAssertTrue(uploads.isEmpty)
+            }
             XCTAssertTrue(files.allSatisfy { !FileManager.default.fileExists(atPath: $0.url.path) })
             XCTAssertTrue(store.composerUploads.pending.isEmpty)
             store.disconnect()
@@ -406,7 +432,7 @@ final class MacAttachmentUploadTests: XCTestCase {
         await net.close()
     }
 
-    func testProjectSwitchDuringPreparationShowsNoticeAndCleansCopy() async throws {
+    func testProjectSwitchDuringPreparationStillFillsTheOriginalDraft() async throws {
         let net = try network(), store = try await connected(net)
         defer { store.disconnect() }
         let captured = context(store)
@@ -424,12 +450,86 @@ final class MacAttachmentUploadTests: XCTestCase {
         await store.selectProject(id: "q")
         resume.resume()
         await upload.value
-        XCTAssertFalse(net.requests.contains { $0.url?.path == "/api/uploads" })
+        XCTAssertEqual(net.requests.filter { $0.url?.path == "/api/uploads" }.map { $0.url?.query }, ["project=p"])
         XCTAssertFalse(FileManager.default.fileExists(atPath: prepared.url.path))
+        XCTAssertEqual(store.drafts.files(for: captured.token.key).count, 1)
+        XCTAssertTrue(store.drafts.files(for: DraftStore.key(project: "q", target: nil)).isEmpty)
         XCTAssertTrue(store.drafts.uploadFailures(for: DraftStore.key(project: "q", target: nil)).isEmpty)
         XCTAssertTrue(store.drafts.uploadFailures(for: captured.token.key).isEmpty)
-        XCTAssertTrue(store.composerUploads.notice?.contains("프로젝트") == true)
+        XCTAssertNil(store.composerUploads.notice)
         await net.close()
+    }
+
+    /// 올리기를 시작하기 전에 받는 이가 명부에서 빠지는 등으로 멈춰도, 고른 파일은 '다시 올리기'로 남는다(안내 한 줄만 두고 버리지 않는다).
+    func testAttachmentStoppedBeforeUploadingStaysAsARetryableFailure() async throws {
+        let responses = P2UploadResponses()
+        let net = try IsolatedTestNetwork { request in
+            switch request.url?.path {
+            case "/api/bootstrap": return IsolatedTestHTTPReply(data: Data(#"{"projects":[{"id":"p","name":"Fixture"}],"settings":{}}"#.utf8))
+            case "/api/projects/p/state":
+                let members = responses.writable ? #"[{"id":"m","projectId":"p","kind":"worker"}]"# : "[]"
+                return IsolatedTestHTTPReply(data: Data("{\"project\":{\"id\":\"p\",\"connection\":{\"ok\":true}},\"members\":\(members),\"messages\":[]}".utf8))
+            case "/api/runtime": return IsolatedTestHTTPReply(data: Data("{}".utf8))
+            case "/api/uploads": return responses.upload()
+            default: throw URLError(.resourceUnavailable)
+            }
+        }
+        let store = try await connected(net)
+        defer { store.disconnect() }
+        let captured = context(store, target: "m")
+        await store.composerUploads.loadMedia(names: ["a.txt"], context: captured, store: store) { _ in
+            let file = try PhotoAttachmentFile.write(Data("a".utf8), filename: "a.txt")
+            // 파일을 준비하는 사이 받는 이가 명부에서 빠졌다.
+            responses.stopRunner()
+            await store.refresh()
+            return [file]
+        }.value
+        XCTAssertTrue(store.members.isEmpty)
+        XCTAssertFalse(net.requests.contains { $0.url?.path == "/api/uploads" })
+        XCTAssertEqual(store.drafts.uploadFailures(for: captured.token.key).map(\.name), ["a.txt"])
+        await net.close()
+    }
+
+    /// 올리는 동안 앱을 떠나 네트워크가 끊긴 첨부는 돌아왔을 때 한 번만 저절로 다시 올린다.
+    func testUploadLostWhileAwayResumesOnceOnReturn() async throws {
+        for recovers in [true, false] {
+            let gate = P2UploadGate()
+            let lost = ResumeResponses(recovers: recovers)
+            let net = try IsolatedTestNetwork { request in
+                switch request.url?.path {
+                case "/api/bootstrap": return IsolatedTestHTTPReply(data: Data(#"{"projects":[{"id":"p","name":"Fixture"}],"settings":{}}"#.utf8))
+                case "/api/projects/p/state":
+                    return IsolatedTestHTTPReply(data: Data(#"{"project":{"id":"p","connection":{"ok":true}},"members":[],"messages":[]}"#.utf8))
+                case "/api/runtime": return IsolatedTestHTTPReply(data: Data("{}".utf8))
+                case "/api/uploads": return try lost.upload()
+                default: throw URLError(.resourceUnavailable)
+                }
+            }
+            let store = try await connected(net)
+            store.setForeground(true)
+            await pollUntil("다시 쓸 수 있음") { store.uiCanWrite }
+            let captured = context(store)
+            let upload = store.composerUploads.loadMedia(names: ["a.txt"], context: captured, store: store) { _ in
+                await gate.hold()
+                return [try PhotoAttachmentFile.write(Data("a".utf8), filename: "a.txt")]
+            }
+            await pollUntil("파일을 준비하는 중") { await gate.held }
+            // 뒤로 간 사이 전송이 끊긴다. 준비만 하던 것은 표시하지 않으므로 올리기가 시작된 뒤 떠난다.
+            lost.onUpload { DispatchQueue.main.sync { MainActor.assumeIsolated { store.composerUploads.appLeft() } } }
+            await gate.release()
+            await upload.value
+            if recovers {
+                await pollUntil("돌아와서 다시 올림") { !store.drafts.files(for: captured.token.key).isEmpty }
+                XCTAssertTrue(store.drafts.uploadFailures(for: captured.token.key).isEmpty)
+            } else {
+                await pollUntil("두 번째도 실패") { lost.count == 2 && store.composerUploads.pending.isEmpty }
+                try await settle()
+                XCTAssertEqual(store.drafts.uploadFailures(for: captured.token.key).count, 1, "'다시 올리기'를 기다린다")
+            }
+            XCTAssertEqual(lost.count, 2, "저절로는 한 번만")
+            store.disconnect()
+            await net.close()
+        }
     }
 
     func testCancelledPreparationAndConnectionABARejectionsDoNotSurviveDraftPersistence() async throws {

@@ -1039,6 +1039,7 @@ final class AppStore: ProjectManagementStore {
                 Task { [weak self] in await self?.connect() }
                 return
             }
+        if active { composerUploads.resumeInterrupted(self) } else { composerUploads.appLeft() }
             if api == nil, connectionStatus == .failed, retryableConnect != nil {
                 scheduleConnectRetry(immediately: true)
                 return

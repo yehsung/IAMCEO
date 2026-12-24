@@ -204,7 +204,9 @@ describe("서버 없이 끄기(uninstall)", () => {
     f.store.db.query("INSERT INTO member_runs (id, project_id, member_id, member_name, name, command, cwd, state, home, pid, proc_started, updated_at) VALUES ('run_x', ?, 'm_x', 'x', 'x', 'sleep', ?, 'running', ?, ?, 'Thu Dec  4 09:05:03 2025', 1)").run(f.project.id, f.work, f.home, stranger.pid!);
     expect(await stopRecordedPrograms(path, join(f.root, "다른 홈"), { stop: STOP })).toEqual({ stopped: 0, failed: 0 });
     expect(alive(f.pid)).toBe(true);
-    expect(await stopRecordedPrograms(path, f.home, { stop: STOP })).toEqual({ stopped: 1, failed: 0 });
+    // 목록을 읽지 못하면 아무것도 끄지 않고, 둘 다 확인하지 못한 것으로 알린다.
+    expect(await stopRecordedPrograms(path, f.home, { stop: STOP, table: blindTable().table })).toEqual({ stopped: 0, failed: 0, unsure: [`watch(pid ${f.pid})`, `x(pid ${stranger.pid})`] });
+    expect(await stopRecordedPrograms(path, f.home, { stop: STOP })).toEqual({ stopped: 1, failed: 0, unsure: [`x(pid ${stranger.pid})`] });
     expect([alive(f.pid), alive(stranger.pid!)]).toEqual([false, true]);
     expect(f.store.db.query("SELECT id, state FROM member_runs ORDER BY id").all()).toEqual([{ id: f.id, state: "stopped" }, { id: "run_x", state: "running" }].sort((a, b) => a.id < b.id ? -1 : 1));
     f.store.db.query("DELETE FROM member_runs WHERE id = 'run_x'").run();

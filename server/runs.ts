@@ -711,20 +711,21 @@ export async function stopProgramsIn(store: Store, folder: string): Promise<bool
 
 /**
  * 서버가 꺼진 뒤 그 홈에서 켜 둔 프로그램을 끈다(iamceo uninstall). 홈 잠금을 쥔 쪽만 부른다. pid 와 시작 시각이 모두 맞는 것만 끄고,
- * 확인할 수 없는 것은 건드리지 않는다.
+ * 확인할 수 없는 것은 건드리지 않고 unsure 에 이름을 적는다(없으면 칸도 없다).
  */
-export async function stopRecordedPrograms(dbPath: string, home: string, deps: { table?: ProcessTable; stop?: StopOptions } = {}): Promise<{ stopped: number; failed: number }> {
+export async function stopRecordedPrograms(dbPath: string, home: string, deps: { table?: ProcessTable; bootAt?: () => number | null; stop?: StopOptions } = {}): Promise<{ stopped: number; failed: number; unsure?: string[] }> {
   const db = new Database(dbPath, { readwrite: true, create: false });
   try {
     db.exec("PRAGMA busy_timeout = 5000");
     if (!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'member_runs'").get()) return { stopped: 0, failed: 0 };
-    const table = deps.table ?? systemProcesses, rows = db.query<Row, []>("SELECT * FROM member_runs WHERE state IN ('starting','running') AND pid IS NOT NULL AND proc_started IS NOT NULL").all().filter(row => normalizeHome(row.home) === normalizeHome(home));
-    const list = rows.length ? await table.list(rows.map(row => row.pid!)) : [];
-    if (!list) return { stopped: 0, failed: rows.length };
-    const ours = rows.filter(row => list.some(p => p.pid === row.pid && p.started === row.proc_started && p.pgid === row.pid));
+    const table = deps.table ?? systemProcesses, rows = db.query<Row, []>("SELECT * FROM member_runs WHERE state IN ('starting','running')").all().filter(row => normalizeHome(row.home) === normalizeHome(home));
+    if (!rows.length) return { stopped: 0, failed: 0 };
+    const list = await table.list(), boot = (deps.bootAt ?? bootTime)(), ours = list ? rows.filter(row => recorded(list, row)) : [];
+    // 번호를 적기 전에 서버가 죽은 줄은 무엇을 찾아야 할지도 모른다.
+    const unsure = rows.filter(row => !ours.includes(row) && (!list || (row.pid ? doubtful(list, row, boot).length > 0 : !rebooted(row, boot)))).map(row => row.pid ? `${row.name}(pid ${row.pid})` : row.name);
     const done = await stopTrees(table, ours.map(row => ({ root: { pid: row.pid!, started: row.proc_started! }, group: "leader" as const })), deps.stop);
     ours.forEach((row, i) => { if (done[i]) db.query("UPDATE member_runs SET state = 'stopped', stop_reason = 'owner', pid = NULL, updated_at = ? WHERE id = ?").run(Date.now(), row.id); });
     const stopped = done.filter(Boolean).length;
-    return { stopped, failed: ours.length - stopped };
+    return { stopped, failed: ours.length - stopped, ...(unsure.length ? { unsure } : {}) };
   } finally { db.close(); }
 }

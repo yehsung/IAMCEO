@@ -4,6 +4,7 @@
 // - 대화의 글은 모두 recallable 을 지난다. 결정·결재에 옮겨 적은 대표 원문은 ownerWordsStay 로 확인한 것만 보이고 맞춘다.
 // - 누가 한 말인지 섞지 않는다: 줄마다 대표·비서·팀 가운데 누구의 말인지, 결재는 누가 답했는지 적는다.
 import type { DecisionItem, DecisionOption, MessageSource, OwnerRequestStage } from "../shared/types.ts";
+import { parseItems } from "./decision-items.ts";
 import { dayText } from "./delivery-text.ts";
 import { gitHubNote } from "./github-context.ts";
 import { letters, quotePlaces, sentencesOf } from "./checks/pieces.ts";
@@ -157,7 +158,7 @@ export function decisionFacts(store: Store, row: DecisionRow): { label: string; 
   const say = (options: readonly DecisionOption[], choice: string | null, note: string | null, viaSecretary: boolean) =>
     [secretFree(chosen(options, choice)), ...note && !viaSecretary ? [`메모 "${secretFree(note).replace(/"/g, "'")}"`] : []].filter(Boolean).join(", ");
   const itemQuote = (item: DecisionItem) => { const quote = stays(item.answer!.sourceMessageId, item.answer!.quote); return quote && said(quote, [], 60); };
-  const items = parsed<DecisionItem[]>(row.items_json, []).filter(item => item.answer);
+  const items = (parseItems(row.items_json)?.items ?? []).filter(item => item.answer);
   const answers = items.length ? items.map(item => ({ title: secretFree(item.title), answer: say(item.options, item.answer!.choice, item.answer!.note, item.answer!.answeredBy === "secretary") || itemQuote(item) || "답함" }))
     : row.status === "closed" ? [] : [{ title: "", answer: say(parsed<DecisionOption[]>(row.options, []), row.choice, row.note, bySecretary) }];
   return { label: `결재, ${row.status === "closed" ? row.close_kind === "decided" ? "대표가 한 말로 정해져 닫음" : "정하지 않고 닫음" : bySecretary ? "비서가 대표 말로 답함" : "대표가 답함"}${row.retired_at ? `, ${dayText(row.retired_at)}부터 따르지 않음` : ""}`, at, answers, quote };

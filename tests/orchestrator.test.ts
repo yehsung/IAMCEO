@@ -746,7 +746,7 @@ describe("잠재우기·다시 열기", () => {
   test("team_close: 끝내고 명부에서 빼되 기록은 남긴다. 총괄은 닫지 못한다", async () => {
     const t = await setup();
     const lead = await conductor(t);
-    expect(await thrower(t.orch.closeMember(lead.id))).toThrow("총괄");
+    expect(await thrower(t.orch.closeMember(lead.id))).toThrow("팀장만");
     const w = await worker(t);
     await t.orch.assign(t.project.id, w.handle, { text: "@fake:hang" });
     await waitFor("일하는 중", () => t.member(w.id).status === "working" && t.turns().length === 1);

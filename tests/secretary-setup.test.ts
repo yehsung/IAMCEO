@@ -278,6 +278,9 @@ describe("비서가 말하지 못하는 동안의 알림(T25)", () => {
     await until(() => !t.runner.isBusy(t.secretary().id), "턴 끝");
     await t.orch.sendUserMessage(t.project.id, { text: "지금 어떤가요" });
     await until(() => wakesTo(t, "지금 어떤가요") === 1, "대표 글");
+    // 어느 글에 답하는 턴인지는 실행 기록으로 안다. 앞 턴(팀 소식)의 기록을 보고 판단하지 않게 새 기록을 기다린다.
+    const asked = t.store.listMessages(t.project.id).find(m => m.body === "지금 어떤가요")!.id;
+    await until(() => !!t.store.lastWrittenExecution(t.secretary().id, t.store.memberRevisions(t.secretary().id).sessionGeneration)?.deliveryIds.some(d => t.store.getDelivery(d)?.refId === asked), "대표 글의 실행 기록");
     say(t.secretary().id, "답변"); say(worker.id, "막힘");
     expect(kinds().length).toBe(told + 1);
     expect(kinds().at(-1)).toBe("secretary_reply");
@@ -299,7 +302,8 @@ describe("비서가 말하지 못하는 동안의 알림(T25)", () => {
 });
 
 test("다시 띄워 보는 동안에도 앞의 까닭이 풀리기 전에는 그대로 보인다. AI 를 바꿔 고르면 띄우는 중이다", async () => {
-  const t = await asleep(states("not_installed", "login_needed", "ready")), id = t.secretary().id, seen: (string | undefined)[] = [];
+  const t = await asleep(states("not_installed", "ready", "ready")), id = t.secretary().id, seen: (string | undefined)[] = [];
+  t.ai.claude = "login_needed";
   await t.orch.sendUserMessage(t.project.id, { text: "첫째 부탁" });
   await until(() => t.setupOf()?.state === "needs_ai", "AI 가 필요함");
   const ask = t.orch.secretaryAiState!;

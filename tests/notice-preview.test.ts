@@ -147,7 +147,7 @@ async function served() {
   let now = Date.now();
   const providers = () => [{ environment: "production" as const, bundleId: DEFAULT_PUSH_BUNDLE_ID, state: "ready" as const, lastError: null }];
   const push = new PushStore(db, { now: () => now, providers }), store = new Store(db, bus, new PushEventRecorder(push));
-  const orch = new Proxy({}, { get: (_target, key) => () => { throw new Error(`Unexpected orchestrator call: ${String(key)}`); } }) as OrchestratorApi;
+  const orch = new Proxy({}, { get: (_target, key) => key === "siteLogins" ? undefined : () => { throw new Error(`Unexpected orchestrator call: ${String(key)}`); } }) as OrchestratorApi;
   const ctx = { config, store, bus, orch, push: { store: push, providers } };
   let server = await startServer(ctx);
   while (server.port === 7878) { await server.stop(); server = await startServer(ctx); }

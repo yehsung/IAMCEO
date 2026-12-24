@@ -264,7 +264,8 @@ describe("30분 지연 알림을 사유별로(D1-3·D5-2·D1-1)", () => {
     // 같은 전달이 뒤에 진짜로 막혔다(압축이 끝을 못 알아본 채 12분 넘게).
     t.store.recordPumpVerdict(w.id, { code: "compacting" });
     ageVerdict(t, w.id, now - 13 * 60_000);
-    t.store.detectDeliveryStalls(now);
+    // 정체 점검이 적는 표시만 넣는다: 점검을 부르면 펌프가 곧바로 다시 판정해, 실제로 일하는 이 팀장의 판정이 '일하는 중'으로 돌아간다.
+    t.store.db.query("UPDATE member_delivery_verdicts SET overdue_at = ? WHERE member_id = ?").run(new Date(now).toISOString(), w.id);
     t.orch.notifyDelayedDeliveries(now + 60_000); t.orch.notifyDelayedDeliveries(now + 90_000);
     expect(t.store.listMessages(t.project.id).filter(m => m.textCode === "chat.owner_message_late").map(m => m.kind)).toEqual(["막힘"]);
     expect(t.push.listEvents().filter(e => e.kind === "report_blocked")).toHaveLength(1);

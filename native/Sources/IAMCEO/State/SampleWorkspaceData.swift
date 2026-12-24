@@ -21,9 +21,9 @@ enum SampleWorkspaceData {
    "secretaryCharacters": true,
    "glance": true,
    "glancePush": false,
-   "noticePreview": true,
    "requestItems": true,
    "syncParts": true,
+   "noticePreview": true,
    "interject": true,
    "provisionalDecisions": true,
    "buildQueue": true,
@@ -41,7 +41,9 @@ enum SampleWorkspaceData {
    "suggestions": true,
    "ownerMemory": true,
    "recall": false,
-   "projectMemory": false
+   "projectMemory": false,
+   "siteLogin": false,
+   "siteLoginView": false
   }
  },
  "models": {
@@ -3661,6 +3663,40 @@ enum SampleWorkspaceData {
      "resetsAt": "2026-01-09T09:00:00.000Z",
      "observedAt": "2026-01-05T08:30:00.000Z"
     }
+   ],
+   "limitWindows": [
+    {
+     "provider": "claude",
+     "window": "five_hour",
+     "windowMinutes": 300,
+     "usedPct": 34,
+     "resetsAt": "2026-01-05T11:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "claude",
+     "window": "seven_day",
+     "windowMinutes": 10080,
+     "usedPct": 18,
+     "resetsAt": "2026-01-08T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "primary",
+     "windowMinutes": 300,
+     "usedPct": 22,
+     "resetsAt": "2026-01-05T12:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "secondary",
+     "windowMinutes": 10080,
+     "usedPct": 9,
+     "resetsAt": "2026-01-09T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    }
    ]
   },
   "7": {
@@ -3869,6 +3905,40 @@ enum SampleWorkspaceData {
     }
    ],
    "limits": [
+    {
+     "provider": "claude",
+     "window": "five_hour",
+     "windowMinutes": 300,
+     "usedPct": 34,
+     "resetsAt": "2026-01-05T11:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "claude",
+     "window": "seven_day",
+     "windowMinutes": 10080,
+     "usedPct": 18,
+     "resetsAt": "2026-01-08T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "primary",
+     "windowMinutes": 300,
+     "usedPct": 22,
+     "resetsAt": "2026-01-05T12:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "secondary",
+     "windowMinutes": 10080,
+     "usedPct": 9,
+     "resetsAt": "2026-01-09T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    }
+   ],
+   "limitWindows": [
     {
      "provider": "claude",
      "window": "five_hour",
@@ -4183,6 +4253,40 @@ enum SampleWorkspaceData {
      "resetsAt": "2026-01-09T09:00:00.000Z",
      "observedAt": "2026-01-05T08:30:00.000Z"
     }
+   ],
+   "limitWindows": [
+    {
+     "provider": "claude",
+     "window": "five_hour",
+     "windowMinutes": 300,
+     "usedPct": 34,
+     "resetsAt": "2026-01-05T11:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "claude",
+     "window": "seven_day",
+     "windowMinutes": 10080,
+     "usedPct": 18,
+     "resetsAt": "2026-01-08T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "primary",
+     "windowMinutes": 300,
+     "usedPct": 22,
+     "resetsAt": "2026-01-05T12:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "secondary",
+     "windowMinutes": 10080,
+     "usedPct": 9,
+     "resetsAt": "2026-01-09T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    }
    ]
   }
  }
@@ -4207,9 +4311,9 @@ enum SampleWorkspaceData {
    "secretaryCharacters": true,
    "glance": true,
    "glancePush": false,
-   "noticePreview": true,
    "requestItems": true,
    "syncParts": true,
+   "noticePreview": true,
    "interject": true,
    "provisionalDecisions": true,
    "buildQueue": true,
@@ -4227,7 +4331,9 @@ enum SampleWorkspaceData {
    "suggestions": true,
    "ownerMemory": true,
    "recall": false,
-   "projectMemory": false
+   "projectMemory": false,
+   "siteLogin": false,
+   "siteLoginView": false
   }
  },
  "models": {
@@ -7847,6 +7953,40 @@ enum SampleWorkspaceData {
      "resetsAt": "2026-01-09T09:00:00.000Z",
      "observedAt": "2026-01-05T08:30:00.000Z"
     }
+   ],
+   "limitWindows": [
+    {
+     "provider": "claude",
+     "window": "five_hour",
+     "windowMinutes": 300,
+     "usedPct": 34,
+     "resetsAt": "2026-01-05T11:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "claude",
+     "window": "seven_day",
+     "windowMinutes": 10080,
+     "usedPct": 18,
+     "resetsAt": "2026-01-08T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "primary",
+     "windowMinutes": 300,
+     "usedPct": 22,
+     "resetsAt": "2026-01-05T12:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "secondary",
+     "windowMinutes": 10080,
+     "usedPct": 9,
+     "resetsAt": "2026-01-09T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    }
    ]
   },
   "7": {
@@ -8055,6 +8195,40 @@ enum SampleWorkspaceData {
     }
    ],
    "limits": [
+    {
+     "provider": "claude",
+     "window": "five_hour",
+     "windowMinutes": 300,
+     "usedPct": 34,
+     "resetsAt": "2026-01-05T11:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "claude",
+     "window": "seven_day",
+     "windowMinutes": 10080,
+     "usedPct": 18,
+     "resetsAt": "2026-01-08T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "primary",
+     "windowMinutes": 300,
+     "usedPct": 22,
+     "resetsAt": "2026-01-05T12:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "secondary",
+     "windowMinutes": 10080,
+     "usedPct": 9,
+     "resetsAt": "2026-01-09T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    }
+   ],
+   "limitWindows": [
     {
      "provider": "claude",
      "window": "five_hour",
@@ -8337,6 +8511,40 @@ enum SampleWorkspaceData {
     }
    ],
    "limits": [
+    {
+     "provider": "claude",
+     "window": "five_hour",
+     "windowMinutes": 300,
+     "usedPct": 34,
+     "resetsAt": "2026-01-05T11:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "claude",
+     "window": "seven_day",
+     "windowMinutes": 10080,
+     "usedPct": 18,
+     "resetsAt": "2026-01-08T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "primary",
+     "windowMinutes": 300,
+     "usedPct": 22,
+     "resetsAt": "2026-01-05T12:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    },
+    {
+     "provider": "codex",
+     "window": "secondary",
+     "windowMinutes": 10080,
+     "usedPct": 9,
+     "resetsAt": "2026-01-09T09:00:00.000Z",
+     "observedAt": "2026-01-05T08:30:00.000Z"
+    }
+   ],
+   "limitWindows": [
     {
      "provider": "claude",
      "window": "five_hour",

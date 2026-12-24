@@ -196,8 +196,8 @@ test("deploy-live: 새 판이 준비돼 계속 답할 때만 성공이다. 늦�
   expect(good.code, good.output).toBe(0);
   expect(good.output).toContain("응답 0.9.1");
   expect(good.output).toContain("하루 넘게 쉰 팀장은 저절로 잠듭니다");
-  expect(good.output).toContain("비서 모드 PM과 비서, 본사 AI는 새 도구를 받으러 쉬는 때 한 번 다시 열리고");
-  expect(good.output).toContain("비서 모드 PM과 비서, 본사 AI는 새 판의 도구를 쥐고 있어");
+  expect(good.output).toContain("PM과 비서, 본사 AI는 새 도구를 받으러 쉬는 때 한 번 다시 열리고");
+  expect(good.output).toContain("PM과 비서, 본사 AI는 새 판의 도구를 쥐고 있어");
   expect(late.code, late.output).toBe(1);
   expect(late.output).toContain("뜬 뒤에 서버가 멈췄습니다");
   expect(other.code, other.output).toBe(1);

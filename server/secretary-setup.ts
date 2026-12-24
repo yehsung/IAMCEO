@@ -80,7 +80,7 @@ export type SecretaryStart = { start: CliProvider } | { needs: Pick<SecretarySet
 export function decideSecretaryStart(trace: SecretaryAiTrace, states: AiReadinessMap): SecretaryStart {
   const allowed = allowedSecretaryAis(trace), usable = allowed.find(cli => !blockedBy(states[cli]));
   if (usable) return { start: usable };
-  const mine = new Set([...allowed, ...trace.used]), ready = ORDER.filter(cli => states[cli] === "ready");
+  const mine = new Set([...allowed, ...trace.used, ...(trace.opened ? [trace.opened] : []), ...(trace.talked ? [trace.talked] : []), ...(trace.saved && (trace.saved.enabled || trace.saved.cli !== "gemini") ? [trace.saved.cli] : [])]), ready = ORDER.filter(cli => states[cli] === "ready");
   const used = ready.filter(cli => mine.has(cli)), offer = ready.filter(cli => !mine.has(cli)), cli = allowed[0]!;
   return { needs: { cli, reason: blockedBy(states[cli])!, ...(used.length ? { used } : {}), ...(offer.length ? { offer } : {}) } };
 }

@@ -32,6 +32,7 @@ SwiftUI macOS / iOS ── REST sync + WS v2 ─┐
 | `server/restart-reopen.ts` | Mac·실행 엔진 재시작으로 꺼진 팀장을 같은 세션으로 다시 열기(대상·속도는 `restart-wake.ts`) |
 | `server/account-reopen.ts` | AI 계정이 바뀌었거나 CLI를 올린 뒤, 떠 있는 총괄·팀장을 같은 대화로 다시 열기 |
 | `server/usage-switch.ts` | 팀장의 모델·CLI 바꾸기, 사용 한도로 멈춘 일 이어 가기, 한도 카드의 모델 선택지 |
+| `server/secretary-ai.ts` | 비서가 쓸 AI를 저절로 고르는 차례와 비서의 기본 모델(판정만) |
 | `server/secretary-turns.ts` | 비서 턴의 상태: 지금 하는 일, 꼬리 끊기, 다시 묶기, 준비 턴, 이어받기, 소식 창 타이머 |
 | `server/runner/core-client.ts` | core와 JSON-RPC 통신, 제한 시간과 오류 처리 |
 | `server/runner/core.ts` | 터미널 소유권·재연결, 상태 관측, 입력과 직접 조작 |

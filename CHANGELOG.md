@@ -7,6 +7,12 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ## 한국어
 
+### 0.4.1 — 준비 중
+
+- **Gemini가 없어도 비서를 바로 쓸 수 있습니다.** 비서 모드를 처음 켤 때 Gemini가 설치되지 않았거나 로그인되어 있지 않으면 Claude, 그다음 Codex를 골라 두고 까닭을 알려 줍니다. 이미 고른 AI는 바꾸지 않습니다. 쓸 수 있는 AI가 하나도 없으면 무엇을 해야 하는지 알려 줍니다.
+- **Claude와 Codex 비서는 빨리 답하도록 가벼운 설정으로 시작합니다.** 모델을 직접 고르면 그 모델을 씁니다.
+- **Codex 비서의 답이 대화에 바로 보이지 않던 문제를 고쳤습니다.** 답을 다시 묻느라 사용량을 한 번 더 쓰던 것도 없어졌습니다.
+
 ### 0.4.0 — 준비 중
 
 - **앱 아이콘을 새로 만들었습니다(iPhone, Mac).** 아잉이가 명령 창 기호가 뜬 검은 판을 얼굴 앞에 대고 있습니다.
@@ -359,6 +365,12 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 - 첫 공개. 내 Mac에서 서버를 켜고 브라우저로 Claude Code 세션 여럿을 총괄과 팀으로 부립니다. 홈·결재함·팀·대화·자료 다섯 화면. Claude Code 전용, AGPL-3.0-only.
 
 ## English
+
+### 0.4.1 — In progress
+
+- **The assistant works without Gemini.** If Gemini isn't installed or signed in when you first turn on assistant mode, Claude is selected, then Codex, and the app tells you why. An AI you already chose is never changed. If none is available, the app tells you what to do.
+- **Claude and Codex assistants start with lighter settings so they answer quickly.** If you pick a model yourself, that model is used.
+- **Fixed answers from a Codex assistant not appearing in the chat right away.** It also no longer spends an extra turn asking for the answer again.
 
 ### 0.4.0 — In progress
 

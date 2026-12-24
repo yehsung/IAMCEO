@@ -48,8 +48,13 @@ export interface ProviderBins {
 }
 const toml = (value: unknown) => JSON.stringify(value);
 
+/** 만들지 못한 훅은 빼고 띄우되 서버 기록에 한 줄 남긴다. 까닭은 오류 종류만 적는다(경로·열쇠는 적지 않는다). */
+function withoutHook(member: RunnerMember, what: string, error: unknown): void {
+  console.warn(`[cli] ${member.id}: ${what}을 만들지 못해 빼고 띄웁니다 (${(error as NodeJS.ErrnoException)?.code ?? (error as Error)?.name ?? "error"})`);
+}
+
 /**
- * 이 팀장의 Claude 훅(--settings 의 hooks 값). 만들지 못하면 null: 훅 때문에 CLI 를 못 띄우는 일은 없게 한다.
+ * 이 팀장의 Claude 훅(--settings 의 hooks 값). 만들지 못하면 null: 훅 때문에 CLI 를 못 띄우는 일은 없게 한다(서버 기록에 한 줄).
  * K(도구 승인)는 아래 hookSettings 호출에 permissionHook 만 더한다.
  */
 function claudeHooks(member: RunnerMember, home: string, bins: ProviderBins, mcpConfigFile: string): Record<string, unknown> | null {
@@ -57,9 +62,9 @@ function claudeHooks(member: RunnerMember, home: string, bins: ProviderBins, mcp
   const eventsDir = hookEventsDir(home);
   // 합치기: 사건 기록과 도구 승인을 따로 만든다. 한쪽을 만들지 못해도(잘못된 팀장 ID, 잘못된 승인 명령) 다른 쪽은 그대로 넣는다.
   const hooks: Record<string, unknown> = {};
-  if (events) { try { Object.assign(hooks, hookSettings({ memberId: member.id, eventsDir })); } catch { /* 기록 훅 없이 */ } }
-  const permission = toolPermissionHook(home, bins, mcpConfigFile);
-  if (permission) { try { Object.assign(hooks, hookSettings({ memberId: member.id, eventsDir, events: false, permissionHook: permission })); } catch { /* 승인 훅 없이 */ } }
+  if (events) { try { Object.assign(hooks, hookSettings({ memberId: member.id, eventsDir })); } catch (error) { withoutHook(member, "사건 기록 훅", error); } }
+  const permission = toolPermissionHook(member, home, bins, mcpConfigFile);
+  if (permission) { try { Object.assign(hooks, hookSettings({ memberId: member.id, eventsDir, events: false, permissionHook: permission })); } catch (error) { withoutHook(member, "결재함 승인 훅", error); } }
   return Object.keys(hooks).length ? hooks : null;
 }
 
@@ -68,9 +73,10 @@ function claudeHooks(member: RunnerMember, home: string, bins: ProviderBins, mcp
  * 모드에서도 삭제일 수 있는 명령 앞에서 창을 띄우고(실측), 훅은 그 창이 뜰 때만 돈다. 평소 명령에는 돌지 않는다.
  * 만들지 못하면 넣지 않는다: 그때는 지금처럼 터미널의 원래 승인 창만 뜬다.
  */
-function toolPermissionHook(home: string, bins: ProviderBins, mcpConfigFile: string): { command: string; timeoutSec: number } | undefined {
+function toolPermissionHook(member: RunnerMember, home: string, bins: ProviderBins, mcpConfigFile: string): { command: string; timeoutSec: number } | undefined {
   if (bins.toolPermission !== true || process.env.IAMCEO_TOOL_PERMISSION === "0") return undefined;
-  try { return permissionHook({ runDir: join(home, "run"), mcpConfigFile }); } catch { return undefined; }
+  try { return permissionHook({ runDir: join(home, "run"), mcpConfigFile }); }
+  catch (error) { withoutHook(member, "결재함 승인 훅", error); return undefined; }
 }
 
 /**

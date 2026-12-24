@@ -1,6 +1,6 @@
 // E1 나란히 모으기: 훅 설정 조립, 기록 스크립트(실제로 실행), 사건 기록 읽기, 지금 판정과의 비교, 진단 파일, CoreRunner 연결.
 // 진짜 Claude Code 는 띄우지 않는다. 기록 스크립트는 CLI 가 하듯 /bin/sh -c 로 명령을 돌리고 표준 입력에 훅 JSON 을 넣어 확인한다.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, appendFileSync, renameSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -115,6 +115,24 @@ describe("providerLaunch: statusLine 과 같은 --settings 하나", () => {
     expect(launch.argv).toContain("--session-id");
     expect(settingsOf(launch.argv).hooks).toBeUndefined();
     expect(settingsOf(launch.argv).statusLine.command).toContain("iamceo-context-statusline");
+  });
+  test("훅을 만들지 못하면 서버 기록에 한 줄씩 남기고 CLI 는 그대로 띄운다. 잘 만들어지면 아무 말도 하지 않는다", () => {
+    const lines = (run: () => void) => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try { run(); return warn.mock.calls.map(call => String(call[0])); } finally { warn.mockRestore(); }
+    };
+    const dir = temp(), bins = { claudeBin: "/fake/claude", contextHome: dir, hookEvents: true, toolPermission: true };
+    let launch!: ReturnType<typeof providerLaunch>;
+    expect(lines(() => { launch = providerLaunch(member(), opts(dir), bins); })).toEqual([]);
+    expect(Object.keys(settingsOf(launch.argv).hooks)).toContain("PermissionRequest");
+    // 사건 기록 훅: 경로로 쓸 수 없는 팀장 ID.
+    const bad = lines(() => { launch = providerLaunch(member({ id: "bad id/.." }), opts(dir), bins); });
+    expect(bad.filter(line => line.startsWith("[cli] bad id/..: 사건 기록 훅을 만들지 못해 빼고 띄웁니다 ("))).toHaveLength(1);
+    expect(launch.argv).toContain("--session-id");
+    // 승인 훅: 연결 설정의 자리가 상대 경로면 만들지 않는다. 사건 기록 훅은 그대로 실린다.
+    const warned = lines(() => { launch = providerLaunch(member(), { ...opts(dir), mcpConfigFile: "private/mcp.json" }, bins); });
+    expect(warned).toEqual(["[cli] m_one: 결재함 승인 훅을 만들지 못해 빼고 띄웁니다 (Error)"]);
+    expect(Object.keys(settingsOf(launch.argv).hooks).sort()).toEqual([...HOOK_EVENTS].sort());
   });
   test("Codex 와 contextHome 없는 Claude 에는 넣지 않는다(지금과 같다)", () => {
     const dir = temp();

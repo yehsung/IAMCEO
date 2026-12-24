@@ -1,6 +1,6 @@
 // 0.4.0 의 이주(판 34)와 33 으로 내리는 길(server/db-v34.ts, server/lifecycle/step-down.ts, iamceo db step-down).
 // 옛 판은 두 가지로 본다: 이 저장소에 그 커밋이 있으면 진짜 옛 코드(git archive), 언제나 도는 것은 지금 코드의 이주를 33 까지만 남긴 흉내.
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { dbCommand, type DbCommandDeps } from "../bin/db-commands.ts";
 import { PICTURE_SCHEMA_FENCE } from "../server/artifact-pictures.ts";
 import { Bus } from "../server/bus.ts";
-import { MIGRATIONS, openDb } from "../server/db.ts";
+import { ensureLiveIndexes, ensureUsageTables, MIGRATIONS, openDb } from "../server/db.ts";
 import { activeSchedules, ensureV34Columns, stepDownBlockers, stepDownTo33, V34_COLUMNS, V34_TABLES, type StepDownBlocker } from "../server/db-v34.ts";
 import { acquireHomeOwner } from "../server/home-owner.ts";
 import { processStartedAt, stepDownDatabase } from "../server/lifecycle/step-down.ts";
@@ -564,4 +564,19 @@ describe("iamceo db step-down 33", () => {
     expect((await f.call(["rehearse", f.path], { rehearse: async () => ({ ok: true, rows, startupMs: 1234.6, exitCode: 0 }) })).text).toBe("startup_ms=1235");
     expect(await f.call(["rehearse", f.path], { rehearse: async () => ({ ok: false, rows: [], startupMs: null, exitCode: 1 }) })).toMatchObject({ ok: false });
   });
+});
+
+test("보조 표를 못 만들면 경고에 오류 코드가 붙고, 돌려주는 값은 그대로다", () => {
+  const path = join(temp(), "read-only.db");
+  raw(path, db => db.exec("CREATE TABLE deliveries (project_id TEXT)"));
+  const db = new Database(path, { readonly: true });
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(ensureUsageTables(db)).toBe(false);
+    expect(ensureLiveIndexes(db)).toContain("deliveries_project");
+    const lines = warn.mock.calls.map(call => String(call[0]));
+    expect(lines[0]).toBe("[db] 사용량 표를 만들지 못했습니다(다음 시작 때 다시 합니다, SQLITE_READONLY)");
+    expect(lines[1]).toStartWith("[db] 보조 색인을 만들지 못했습니다(다음 시작 때 다시 합니다, ");
+    expect(lines[1]).toContain("SQLITE_READONLY");
+  } finally { warn.mockRestore(); db.close(); }
 });

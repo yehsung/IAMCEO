@@ -7,7 +7,7 @@ import { readCodexContext } from "../server/runner/codex-context.ts";
 // 서버 쪽 시험은 운영과 같은 실행기 종류(core)로 돈다. 옛 실행기(herdr·headless)의 내부만 보던 시험은 지웠다.
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Backend, ContextWindowSource, Member } from "../shared/types.ts";
@@ -712,6 +712,130 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     } finally { if (proc.exitCode === null) proc.kill(); }
   });
 }
+
+describe("상태줄: 사용자 명령의 출력을 10초 동안 다시 쓴다", () => {
+  /** 불릴 때마다 한 줄을 남기고, 받은 비용을 찍는 가짜 상태줄 프로그램. */
+  function counted(body = `printf '\\033[32m비용 %s\\033[0m' "$(/usr/bin/sed 's/.*"total_cost_usd":\\([0-9.]*\\).*/\\1/')"`) {
+    const f = wrapperFixture(), log = join(f.home, "runs");
+    const use = (command: string) => f.settings(join(f.user, "settings.json"), `echo x >> ${quoteCommandPath(log)}; ${command}`);
+    use(body);
+    const input = (over: Record<string, unknown> = {}, context: Record<string, unknown> = {}) => ({ ...f.input, cost: { total_cost_usd: 1 }, rate_limits: { five_hour: { used_percentage: 3, resets_at: 5 } }, ...over,
+      context_window: { context_window_size: 1_000_000, used_percentage: 19, current_usage: { input_tokens: 190_000 }, ...context } });
+    const show = (over?: Record<string, unknown>, context?: Record<string, unknown>) => f.run(JSON.stringify(input(over, context)));
+    const kept = join(f.home, "run", "statusline", "session-123.json");
+    return { ...f, use, input, show, kept, runs: () => existsSync(log) ? readFileSync(log, "utf8").split("\n").length - 1 : 0,
+      age: (ms: number) => { const saved = JSON.parse(readFileSync(kept, "utf8")); writeFileSync(kept, JSON.stringify({ ...saved, at: saved.at + ms })); } };
+  }
+
+  test("비용·한도만 바뀌면 명령은 한 번만 뜨고 같은 바이트를 찍는다. 문맥·비용 기록은 매번 새로 적는다", async () => {
+    const t = counted();
+    const first = await t.show();
+    expect(first).toBe("\u001b[32m비용 1\u001b[0m");
+    for (let i = 2; i <= 4; i++) {
+      const before = Date.now();
+      expect(await t.show({ cost: { total_cost_usd: i }, rate_limits: { five_hour: { used_percentage: i * 10, resets_at: 5 } } })).toBe(first);
+      const record = readContextRecord(t.home, "session-123")!;
+      expect(record).toMatchObject({ cost_usd: i, tokens: 190_000, used_percentage: 19, rate_limits: { five_hour: { used_percentage: i * 10 } } });
+      expect(record.at).toBeGreaterThanOrEqual(before);
+    }
+    expect(t.runs()).toBe(1);
+    expect(readdirSync(join(t.home, "context"))).toEqual(["session-123.json"]);
+    expect(readdirSync(join(t.home, "run", "statusline"))).toEqual(["session-123.json"]);
+    expect([statSync(join(t.home, "run", "statusline")).mode & 0o777, statSync(t.kept).mode & 0o777]).toEqual([0o700, 0o600]);
+    // 10초가 지났거나 시계가 뒤로 갔거나 담아 둔 것이 깨졌으면 다시 띄운다.
+    t.age(-10_000); expect(await t.show({ cost: { total_cost_usd: 7 } })).toContain("비용 7"); expect(t.runs()).toBe(2);
+    t.age(60_000); await t.show(); expect(t.runs()).toBe(3);
+    writeFileSync(t.kept, "{깨짐"); expect(await t.show()).toBe(first); expect(t.runs()).toBe(4);
+  }, 30_000);
+
+  test("모델·폴더·화면 너비·모드·문맥 %·창 크기·세션·명령이 바뀌면 바로 다시 띄운다", async () => {
+    const t = counted();
+    const again = async (what: string, act: () => Promise<unknown>) => { await t.show(); const before = t.runs(); await act(); expect([what, t.runs() - before]).toEqual([what, 1]); };
+    await again("모델", () => t.show({ model: { id: "other" } }));
+    await again("폴더", () => t.show({ workspace: { project_dir: t.home, current_dir: "/unused" } }));
+    await again("모드", () => t.show({ output_style: { name: "explanatory" } }));
+    await again("문맥 %", () => t.show({}, { used_percentage: 20 }));
+    await again("토큰", () => t.show({}, { current_usage: { input_tokens: 200_000 } }));
+    await again("창 크기", () => t.show({}, { context_window_size: 200_000 }));
+    await again("세션", () => t.show({ session_id: "session-456" }));
+    const columns = process.env.COLUMNS;
+    try { await again("너비", () => { process.env.COLUMNS = "77"; return t.show(); }); }
+    finally { if (columns === undefined) delete process.env.COLUMNS; else process.env.COLUMNS = columns; }
+    await again("명령", () => { t.use("printf other"); return t.show(); });
+  }, 60_000);
+
+  test("실패·빈 글·끊긴 실행·너무 긴 글은 담지 않고, 문맥 기록이 없는 입력에는 쓰지 않는다", async () => {
+    for (const [command, output] of [["printf bad; exit 1", "bad"], ["true", ""], ["printf part; kill -9 $$", "part"], ["/usr/bin/head -c 70000 /dev/zero | /usr/bin/tr '\\0' z", "z".repeat(70_000)]] as const) {
+      const t = counted(command);
+      expect([await t.show(), await t.show()]).toEqual([output, output]);
+      expect([command, t.runs(), existsSync(t.kept)]).toEqual([command, 2, false]);
+    }
+    const t = counted("printf part; sleep 2; printf rest");
+    const proc = Bun.spawn([process.execPath, join(t.home, "run", `${STATUSLINE_MARKER}.mjs`), t.home], { env: { ...process.env, CLAUDE_CONFIG_DIR: t.user }, stdin: new Blob([JSON.stringify(t.input())]), stdout: "pipe", stderr: "pipe" });
+    await waitFor("명령 시작", () => t.runs() === 1);
+    await Bun.sleep(100);
+    proc.kill("SIGTERM");
+    expect([await new Response(proc.stdout).text(), await proc.exited]).toEqual(["part", 0]);
+    expect(readdirSync(join(t.home, "run", "statusline"))).toEqual([]);
+    expect(await t.show()).toBe("partrest");
+    // 문맥 창이 없는 입력은 예전처럼 늘 띄운다.
+    const plain = counted("printf now"), bytes = JSON.stringify({ session_id: "session-123" });
+    expect([await plain.run(bytes), await plain.run(bytes), plain.runs()]).toEqual(["now", "now", 2]);
+  }, 60_000);
+
+  test("늦게 끝난 앞 실행이 뒤에 시작한 실행의 새 글을 덮지 않는다. 시계가 뒤로 가 앞날의 시각이 남았으면 덮는다", async () => {
+    const t = counted(), value = join(t.home, "value"), go = join(t.home, "go");
+    // 앞 실행은 옛 값을 읽은 채 신호를 기다린다.
+    writeFileSync(value, "old");
+    t.use(`v=$(cat ${quoteCommandPath(value)}); [ "$v" = old ] && while [ ! -e ${quoteCommandPath(go)} ]; do sleep 0.05; done; printf %s "$v"`);
+    const slow = t.show();
+    await waitFor("앞 실행 시작", () => t.runs() === 1);
+    await Bun.sleep(100);
+    writeFileSync(value, "new");
+    expect(await t.show()).toBe("new");
+    writeFileSync(go, "");
+    expect(await slow).toBe("old");
+    expect([await t.show(), t.runs()]).toEqual(["new", 2]);
+    t.age(60_000); writeFileSync(value, "after");
+    expect([await t.show(), await t.show(), t.runs()]).toEqual(["after", "after", 3]);
+  }, 30_000);
+
+  test("명령이 남긴 배경 자식이 출력을 쥐고 있어도 기다리지 않고, 그 자식을 끊지 않는다. 하루 넘은 다른 세션의 것은 치운다", async () => {
+    const t = counted("printf now"), done = join(t.home, "bg");
+    const dir = join(t.home, "run", "statusline");
+    mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "old.json"), "{}"); writeFileSync(join(dir, "recent.json"), "{}"); utimesSync(join(dir, "old.json"), 1, 1);
+    t.use(`(sleep 1; echo late; echo done > ${quoteCommandPath(done)}) & printf now`);
+    expect(await t.show()).toBe("now");
+    expect(existsSync(done)).toBe(false);
+    expect(readdirSync(dir).sort()).toEqual(["recent.json", "session-123.json"]);
+    await waitFor("배경 자식 끝", () => existsSync(done));
+  }, 30_000);
+
+  test("앞 출력을 다시 쓰는 동안에도 자동 압축 판단은 새 토큰 수로 한다", async () => {
+    const t = await server(undefined, { idleCompactDelayMs: 10 });
+    const f = counted(), w = await worker(t);
+    const identity = { terminalId: t.store.requireMember(w.id).paneId, sessionGeneration: t.store.memberRevisions(w.id).sessionGeneration, turn: 1 };
+    await t.orch.assign(w.projectId, w.handle, { text: "일" });
+    await waitFor("전달", () => t.runner.sent.length === 1);
+    await t.orch.recordPost(t.store.requireMember(w.id), { kind: "완료", title: "끝" });
+    // 1M 창의 기준은 40만이다. 39.6만에서 39.9만으로는 화면의 글을 다시 쓰고(명령 한 번), 42만이면 % 가 바뀌어 다시 띄운다.
+    await f.show({}, { used_percentage: 100, current_usage: { input_tokens: 396_000 } });
+    const read = async (tokens: number) => {
+      await f.show({}, { used_percentage: 100, current_usage: { input_tokens: tokens } });
+      return capturedContext(f.home, "session-123", { tokens, shownPct: null, model: "fake-model" }, Date.now());
+    };
+    const near = await read(399_000);
+    expect(f.runs()).toBe(1);
+    expect(near).toMatchObject({ tokens: 399_000, exact: { window: 1_000_000, source: "statusline", pct: 100 } });
+    expect(measureContext(near, { learned: null, fallback: 200_000 })!.pct).toBe(40);
+    const over = await read(420_000);
+    expect(f.runs()).toBe(2);
+    t.runner.emit({ type: "context_usage", memberId: w.id, ...over, ...identity });
+    t.runner.emit({ type: "turn_end", memberId: w.id, finalText: "", isError: false, ...identity });
+    await waitFor("쉬는 때 압축", () => t.runner.compacts.length === 1);
+    expect(t.store.requireMember(w.id).contextPct).toBe(42);
+  }, 30_000);
+});
 
 describe("0.2.13: 문맥 기준은 모델 창 대비, 쉬는 때에 압축, 턴 도중에도 % 를 고친다", () => {
   test("기준(40%)을 넘은 팀장은 다음 일이 오기 전에, 하던 일이 끝나 쉬는 때 압축한다", async () => {

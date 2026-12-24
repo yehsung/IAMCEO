@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import * as fs from "node:fs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Bus } from "../server/bus.ts";
@@ -364,6 +365,88 @@ describe("append-only migrations", () => {
     expect(readFileSync(`${path}-wal`).equals(wal)).toBe(true);
     expect(statSync(path).mode & 0o777).toBe(0o640);
     expect(readdirSync(runtime.paths.iamceoHome)).toEqual(names);
+  });
+
+  describe("이주 전 사본은 복제로 담는다", () => {
+    const last = MIGRATIONS.length - 1;
+    /** 앞 판(번호 하나 아래)의 DB. crash_probe 한 줄은 WAL 에만 있다(쓰던 프로세스가 죽었다). */
+    const crashed = () => {
+      const f = fixture();
+      historicalDb(f.path, last).close();
+      leaveCommittedWal(f.runtime, f.path, last);
+      return { ...f, copies: () => backups(f.runtime).map(name => join(f.runtime.paths.iamceoHome, name)) };
+    };
+    /** openDb 를 부르며 VACUUM INTO 를 몇 번 했는지 센다. clone: 복제가 안 되는 자리(시험 삼아 하는 한 글자 파일부터 / DB 파일만). vacuum: 예전 방식도 실패. */
+    const open = (path: string, fail: { clone?: "all" | "db"; vacuum?: boolean } = {}) => {
+      const query = Database.prototype.query, copyFile = fs.copyFileSync;
+      let vacuums = 0;
+      const queries = spyOn(Database.prototype, "query").mockImplementation(function (this: Database, sql: string) {
+        if (sql.startsWith("VACUUM INTO")) { vacuums++; if (fail.vacuum) throw new Error("fixture: disk full"); }
+        return query.call(this, sql);
+      } as typeof Database.prototype.query);
+      const files = spyOn(fs, "copyFileSync").mockImplementation(((source: string, target: string, mode?: number) => {
+        if (fail.clone === "all" || (fail.clone === "db" && source === path)) throw Object.assign(new Error("fixture: no clones here"), { code: "ENOTSUP" });
+        return copyFile(source, target, mode);
+      }) as typeof fs.copyFileSync);
+      try { return { db: track(openDb(path)), vacuums, error: null }; }
+      catch (error) { return { db: null, vacuums, error: error as Error }; }
+      finally { queries.mockRestore(); files.mockRestore(); }
+    };
+    const probe = (db: Database) => ({ version: version(db), wal: db.query("SELECT value FROM crash_probe").all(), body: db.query("SELECT body FROM messages WHERE id='msg_한글'").get(), ok: db.query("PRAGMA integrity_check").get() });
+    const whole = (v: number) => ({ version: v, wal: [{ value: "wal-only" }], body: { body: "원본 보고" }, ok: { integrity_check: "ok" } });
+
+    test("WAL 에만 있던 글까지 담고, 그 사본을 앞 판이 연다", () => {
+      const f = crashed();
+      const opened = open(f.path);
+      expect(opened.vacuums).toBe(0);
+      expect(probe(opened.db!)).toEqual(whole(MIGRATIONS.length));
+      const [copy, ...rest] = f.copies();
+      expect(rest).toEqual([]);
+      expect(statSync(copy!).mode & 0o777).toBe(0o600);
+      const kept = new Database(copy!, { readonly: true });
+      try { expect(probe(kept)).toEqual(whole(last)); expect(kept.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "delete" }); } finally { kept.close(); }
+      // 되돌리기: 이 번호까지만 아는 서버가 사본을 연다(더 높은 번호였으면 거절한다).
+      const newest = MIGRATIONS.pop()!;
+      try { const back = openDb(copy!); try { expect(probe(back)).toEqual(whole(last)); } finally { back.close(); } } finally { MIGRATIONS.push(newest); }
+    });
+
+    test("복제가 안 되면 예전 방식(VACUUM INTO)으로 담는다", () => {
+      for (const clone of ["all", "db"] as const) {
+        const f = crashed();
+        const opened = open(f.path, { clone });
+        expect(opened.vacuums).toBe(1);
+        expect(version(opened.db!)).toBe(MIGRATIONS.length);
+        expect(f.copies()).toHaveLength(1);
+        const kept = new Database(f.copies()[0]!, { readonly: true });
+        try { expect(probe(kept)).toEqual(whole(last)); } finally { kept.close(); }
+      }
+    });
+
+    test("둘 다 실패하면 이주하지 않고 원본의 내용이 그대로이며, 만들다 만 파일이 없다", () => {
+      for (const clone of ["all", "db"] as const) {
+        const f = crashed();
+        const names = readdirSync(f.runtime.paths.iamceoHome).sort(), bytes = readFileSync(f.path), wal = readFileSync(`${f.path}-wal`);
+        const failed = open(f.path, { clone, vacuum: true });
+        expect(failed.error?.message).toContain("마이그레이션 전 백업을 만들지 못했습니다");
+        expect(readdirSync(f.runtime.paths.iamceoHome).sort()).toEqual(names);
+        // 이 폴더에서 복제가 안 되면 원본은 열지도 않는다.
+        if (clone === "all") expect([readFileSync(f.path).equals(bytes), readFileSync(`${f.path}-wal`).equals(wal)]).toEqual([true, true]);
+        const raw = new Database(f.path, { readonly: true });
+        try { expect(probe(raw)).toEqual(whole(last)); } finally { raw.close(); }
+        // 까닭이 사라지면 다음 시작에서 이주한다.
+        expect(probe(open(f.path).db!)).toEqual(whole(MIGRATIONS.length));
+      }
+    });
+
+    test("링크로 놓인 DB 는 복제하지 않는다(사본이 링크가 되지 않게)", () => {
+      const { runtime, path } = fixture();
+      const real = join(runtime.dir, "real.db");
+      historicalDb(real, last).close();
+      symlinkSync(real, path);
+      expect(open(path).vacuums).toBe(1);
+      const copy = join(runtime.paths.iamceoHome, backups(runtime)[0]!);
+      expect(fs.lstatSync(copy).isFile()).toBe(true);
+    });
   });
 
   test("negative schema version is rejected before migration or permission changes", () => {

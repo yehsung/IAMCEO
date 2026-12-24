@@ -83,6 +83,8 @@ export function redact(text: string, secrets: readonly string[], keep: readonly 
   let out = text;
   for (const secret of secrets) out = out.split(secret).join(MASK);
   return out
+    // 주소 속 로그인 값(https://이름:값@호스트). 이름만 있는 것도 토큰일 수 있어 함께 가린다.
+    .replace(/(:\/\/)[^\s\/@"'<>]+@/g, `$1${MASK}@`)
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi, `$1${MASK}`)
     .replace(/((?:IAMCEO_TOKEN|accessCode|access_code|token|password|secret|api[_-]?key)["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/-]{8,}/gi, `$1${MASK}`)
     // DB 에서 이미 지워진 옛 값은 목록에 없다. 팀장 열쇠와 기기 알림 토큰(16진수)은 모양으로도 가린다.
@@ -188,17 +190,57 @@ function readTail(path: string, maxBytes: number): string | null {
   finally { if (fd !== undefined) try { closeSync(fd); } catch { /* 읽기만 했다 */ } }
 }
 
-const EVENT_LINE = /\[(startup|shutdown|loop-monitor|vitals|crash-guard|core|backup|hosts|cli|restart|tailnet|hooks)\]/;
+const EVENT_LINE = /\[(startup|shutdown|loop-monitor|vitals|crash-guard|core|backup|hosts|cli|restart|tailnet|https|storage|db|worktree|build|hooks)\]/;
+/** 오류 글을 그대로 옮겨 적는 머리표. 그 글에는 프로젝트의 파일 이름과 폴더 경로가 있다. */
+const RAW_ERROR_TAGS = new Set(["worktree", "build", "storage", "db"]);
+/** 경로의 끝: 닫는 따옴표·줄 끝의 괄호, 또는 기록 문장에서 경로 뒤에 오는 말. 폴더 이름에는 빈칸·쉼표·괄호가 있을 수 있어, 모르는 문장이면 줄 끝까지 가린다. */
+const LINE_PATH = /(^|[\s'"(])\/.*?(?=['"](?:[\s),:]|$)|\)$|: autostash | to \.\S+$| mid-merge$| may still be running | still unresolved |$)/g;
+/** events.txt 에는 무엇이 실패했는지와 코드만 남긴다: git 이 찍은 원문은 잘라 내고 경로는 가린다. 원문은 서버 기록에 있다. */
+function withoutRawError(tag: string, line: string): string {
+  if (!RAW_ERROR_TAGS.has(tag)) return line;
+  return line.replace(/( failed \(code -?\d+(?:, timed out)?\)): .*$/, "$1").replace(LINE_PATH, "$1[경로]");
+}
 
+/** 훅 비교 줄([hooks])은 셀 수 없이 쌓여 다른 사건을 밀어낸다. 숫자는 hook-compare.json 에 있으므로 최근 것만 담는다. */
+const HOOK_LINES = 40;
+
+/** total 을 고르게 나눈다: 적은 쪽은 다 받고, 남은 몫을 많은 쪽이 나눠 갖는다. */
+function shares(counts: number[], total: number): number[] {
+  const out = counts.map(() => 0);
+  let left = total;
+  const order = counts.map((_, i) => i).sort((a, b) => counts[a]! - counts[b]!);
+  order.forEach((index, i) => { left -= out[index] = Math.min(counts[index]!, Math.floor(left / (order.length - i))); });
+  return out;
+}
+
+/**
+ * 사건 줄 EVENT_LINES 개. 파일마다, 그 안에서 머리표마다 몫을 나누고 각각 최근 것부터 담는다: 늘 쌓이는 줄(훅 비교·메모리·지연)이
+ * 드문 줄(시작·종료·백업)을 밀어내지 않는다. 담은 줄의 차례는 기록의 차례 그대로다.
+ */
 function eventLines(logDir: string): string[] {
-  const lines: string[] = [];
+  const files: { name: string; tags: Map<string, number[]>; lines: string[]; count: number }[] = [];
   // 오래된 판부터 읽어 시간 순서를 지킨다.
   for (const name of ["server.log.1", "server.err.log.1", "server.log", "server.err.log"]) {
     const text = readTail(join(logDir, name), EVENT_SCAN_BYTES);
     if (!text) continue;
-    for (const line of text.split("\n")) if (EVENT_LINE.test(line)) lines.push(`${name}: ${line.slice(0, 2000)}`);
+    const lines = text.split("\n"), tags = new Map<string, number[]>();
+    lines.forEach((line, at) => {
+      const tag = EVENT_LINE.exec(line)?.[1];
+      if (!tag) return;
+      const seen = tags.get(tag);
+      if (seen) seen.push(at); else tags.set(tag, [at]);
+    });
+    const hooks = tags.get("hooks");
+    if (hooks) tags.set("hooks", hooks.slice(-HOOK_LINES));
+    files.push({ name, tags, lines, count: [...tags.values()].reduce((sum, at) => sum + at.length, 0) });
   }
-  return lines.slice(-EVENT_LINES);
+  const perFile = shares(files.map(file => file.count), EVENT_LINES);
+  return files.flatMap(({ name, tags, lines }, i) => {
+    const groups = [...tags.entries()], perTag = shares(groups.map(([, at]) => at.length), perFile[i]!);
+    return groups.flatMap(([tag, at], g) => at.slice(at.length - perTag[g]!).map(n => ({ tag, n }))).sort((a, b) => a.n - b.n)
+      // HTTPS 주소에는 이 기기와 tailnet 의 이름이 있다. 켜짐·꺼짐만 알면 되므로 가린다.
+      .map(({ tag, n }) => `${name}: ${withoutRawError(tag, lines[n]!).slice(0, 2000).replace(/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net/gi, MASK)}`);
+  });
 }
 
 function crashReports(dir: string): string {
@@ -347,7 +389,7 @@ const README = `IAMCEO 진단 파일 · IAMCEO diagnostics
 - database.json     DB 요약: ID·상태·시각·개수만 · DB summary: ids, states, times, counts only
 - backups.json      백업 목록 · backup list
 - logs/             서버 로그의 끝부분(아는 비밀은 가림) · log tails (known secrets masked)
-- events.txt        시작·종료·멈춤·지연 기록 줄 · startup, shutdown, stall and delay lines
+- events.txt        시작·종료·멈춤·지연·백업·저장 공간 등 사건 줄(종류마다 최근 것) · startup, shutdown, stall, delay, backup and storage lines (latest of each kind)
 - crash-reports.txt 충돌 보고 파일 이름·시각 · crash report names and times
 - hook-compare.json CLI 훅 기록과 지금 판정의 일치 수(숫자만) · CLI hook records vs current judgement, counts only
 

@@ -78,28 +78,67 @@ function findTailscale(): string | null {
   return null;
 }
 
-/** 기본 실행기. 표준 입력을 닫아 대화형 질문(예: 'serve 를 켜려면 이 주소에서 허락하세요')에서 멈추지 않게 하고, 제한 시간에 끊는다. */
+/** 기본 실행기. 시험(IAMCEO_TEST=1)에서는 진짜 tailscale 을 부르지 않는다. */
 export const runTailscale: TailscaleRunner = async (args, timeoutMs) => {
   if (process.env.IAMCEO_TEST === "1") return { code: null, stdout: "", stderr: "", missing: true };
   const bin = findTailscale();
   if (!bin) return { code: null, stdout: "", stderr: "", missing: true };
+  return runTailscaleBin(bin, args, timeoutMs);
+};
+
+/** 지금 도는 tailscale 명령의 묶음 번호. 서버와 다른 묶음이라 launchd 가 서비스를 내릴 때 함께 끝나지 않는다: 서버가 끝나며 직접 끝낸다. */
+const running = new Set<number>();
+const killGroup = (pid: number) => { try { process.kill(-pid, "SIGKILL"); } catch { /* 이미 끝났다 */ } };
+const killRunning = () => { for (const pid of running) killGroup(pid); };
+
+/**
+ * 표준 입력을 닫아 대화형 질문(예: 'serve 를 켜려면 이 주소에서 허락하세요')에서 멈추지 않게 하고, 제한 시간에 끊는다.
+ * macOS 의 tailscale 명령은 앱 안의 실행 파일을 부르는 셸 껍데기일 수 있다. 껍데기만 끝내면 진짜 명령이 출력 관을 쥔 채 계속 돌아, 답이 제한 시간보다
+ * 늦어지고 실패라고 답한 뒤에 설정이 켜질 수 있다. 그래서 새 프로세스 묶음으로 띄워 묶음째 끝낸다(worktrees.ts spawnGit 과 같은 방식).
+ * 끊었을 때도 그때까지 받은 출력은 돌려준다: 상태 조회는 답을 다 찍고 늦게 끝난 명령의 글도 읽는다. (시험은 bin 에 가짜 명령을 넣는다.)
+ * 명령이 도는 중에 서버가 끝나도(process 'exit') 묶음째 끝낸다. 서버가 SIGKILL 로 죽으면 끝내지 못하고 명령이 제 일을 마친다.
+ */
+export async function runTailscaleBin(bin: string, args: string[], timeoutMs: number): Promise<TailscaleResult> {
   let child: ReturnType<typeof Bun.spawn>;
   try {
-    child = Bun.spawn([bin, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    child = Bun.spawn([bin, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe", detached: true });
   } catch {
     return { code: null, stdout: "", stderr: "", missing: true };
   }
-  let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* 이미 끝났다 */ } }, timeoutMs);
-  try {
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(child.stdout as ReadableStream).text(),
-      new Response(child.stderr as ReadableStream).text(),
-      child.exited,
-    ]);
-    return { code: timedOut ? null : code, stdout, stderr, ...(timedOut ? { timedOut } : {}) };
-  } finally { clearTimeout(timer); }
-};
+  if (!running.size) process.on("exit", killRunning);
+  running.add(child.pid);
+  const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
+  const collect = (stream: ReadableStream<Uint8Array>) => {
+    const chunks: Uint8Array[] = [];
+    const reader = stream.getReader();
+    readers.push(reader);
+    const done = (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) return;
+          chunks.push(value);
+        }
+      } catch { /* 읽기를 그만두었다 */ }
+    })();
+    return { done, text: () => new TextDecoder().decode(Buffer.concat(chunks)) };
+  };
+  const stdout = collect(child.stdout as ReadableStream<Uint8Array>), stderr = collect(child.stderr as ReadableStream<Uint8Array>);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<"timeout">(resolve => {
+    timer = setTimeout(() => {
+      killGroup(child.pid);
+      resolve("timeout");
+    }, timeoutMs);
+  });
+  const code = await Promise.race([Promise.all([child.exited, stdout.done, stderr.done]).then(([exit]) => exit), deadline]);
+  clearTimeout(timer);
+  running.delete(child.pid);
+  if (!running.size) process.off("exit", killRunning);
+  if (code !== "timeout") return { code, stdout: stdout.text(), stderr: stderr.text() };
+  for (const reader of readers) reader.cancel().catch(() => {});
+  return { code: null, stdout: stdout.text(), stderr: stderr.text(), timedOut: true };
+}
 
 // ---- 상태 읽기 ----
 

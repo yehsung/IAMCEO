@@ -41,7 +41,7 @@ SwiftUI macOS / iOS ── REST sync + WS v2 ─┐
 | `server/db.ts`, `server/store.ts` | 데이터·마이그레이션, 변경 버전·실행 기록·조작권·처리 결과, 대화 페이지·보관 읽기 |
 | `server/delivery-recovery.ts`, `server/runner/delivery-evidence.ts` | 전달 증거 수집, 상태 정정, 안전한 재전송과 전체 데이터 집계 |
 | `server/push/` | APNs 알림 대기열·기기 설정·완료 보고 묶음·발신 |
-| `server/home-owner.ts`, `server/backup.ts`, `server/restore.ts` | 데이터 홈 잠금, 검증된 백업과 별도 홈 복원 |
+| `server/home-owner.ts`, `server/db-copy.ts`, `server/backup.ts`, `server/restore.ts` | 데이터 홈 잠금, 검증된 백업과 별도 홈 복원 |
 | `server/storage-maintenance.ts`, `server/log-writer.ts` | 참조를 보존하는 저장소 정리, 안쪽 기록의 보존 기한(보낸 글 사본 30일, 끝난 실행 기록·영수증 90일), 크기 제한 로그 회전 |
 | `server/work-folders.ts`, `server/folder-scan.ts` | 팀장 작업 폴더·큰 폴더 재기(하루 한 번, 작업 스레드)와 대표 승인 뒤 휴지통으로 옮기기 |
 | `server/doctor.ts`, `server/diagnose.ts` | 실행 환경 점검표(`GET /api/doctor`, `iamceo doctor`), 진단 파일(`POST /api/diagnose`·`iamceo diagnose`, 이 Mac에서만) |
@@ -157,7 +157,7 @@ APNs 발신 대기열은 CLI 입력 대기열과 별개다. 새 기기는 알림
 | `upgrades/<id>/` | `iamceo upgrade`가 남긴 직전 판 기록(plist·DB 사본·이전 앱 또는 커밋), 최근 2개. 그보다 오래된 기록도 `rollback` 이 옆에 뺀 DB(`after-upgrade-*`·`rollback-attempt-*`)는 남김. 저장소 정리는 건드리지 않음 |
 | `exports/` | 프로젝트 내보내기의 임시 zip(`.export-<uuid>.zip`, 0600). 열어 둔 채 바로 지우고, 서버가 도중에 꺼져 남은 것은 저장소 정리가 1시간 뒤 치움 |
 
-데몬은 DB를 열거나 복구하기 전에 홈 단위 OS 잠금을 잡는다. 설정은 권한 0600의 임시 파일에 쓰고 디스크 동기화·이름 교체·디렉터리 동기화를 거쳐 저장한다. 지원하지 않는 미래 DB 버전은 쓰기 전에 거부한다. 기존 DB 마이그레이션 전에는 `VACUUM INTO` 백업을 만들며 실패하면 중단한다.
+데몬은 DB를 열거나 복구하기 전에 홈 단위 OS 잠금을 잡는다. 설정은 권한 0600의 임시 파일에 쓰고 디스크 동기화·이름 교체·디렉터리 동기화를 거쳐 저장한다. 지원하지 않는 미래 DB 버전은 쓰기 전에 거부한다. 기존 DB 마이그레이션 전에는 DB 사본을 만들며(APFS 복제, 안 되면 `VACUUM INTO`) 둘 다 실패하면 중단한다.
 
 정기 백업은 기본 24시간 주기로 일별 7개·주별 4개를 보존한다. DB·참조 첨부·설정과 해시·DB 무결성·외래 키를 검사한다. 설정(`config.json`)에는 접속 코드가 그대로 들어 있으므로 백업 사본도 비밀로 다룬다. p8 키·제공자 로그인과 세션 원본·프로젝트 작업 파일은 별도로 보관해야 한다.
 

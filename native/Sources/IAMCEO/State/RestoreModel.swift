@@ -15,8 +15,18 @@ struct RestoreUndo: Codable, Equatable, Sendable {
     var restoreID: String
     var label: String
     var files: Int
-    /// 취소 요청의 id. 답을 잃고 다시 눌러도 한 번만 한다.
+    /// 취소 요청의 id. 답을 잃고 다시 눌러도 한 번만 한다. 서버가 거절하면 새로 만든다: 서버는 끝내지 못한 요청의 id 를 다시 받지 않는다.
     var request = UUID().uuidString
+    var at = Date.now
+}
+
+/// 보냈지만 아직 답을 받지 못한 되돌리기. 보내기 전에 적어 두어, 답을 잃고 화면을 닫아도 결과를 확인하고 취소할 수 있다.
+struct RestorePending: Codable, Equatable, Sendable {
+    /// 요청의 id. 되돌린 뒤에는 서버에서 그 되돌리기의 id 이기도 하다.
+    var id = UUID().uuidString
+    var checkpointID: String
+    var label: String
+    var at = Date.now
 }
 
 /// 0.4.0 되돌리기: 팀장 한 명의 지난 지시와, 그 지시 전으로 돌리는 일.
@@ -32,18 +42,35 @@ struct RestoreUndo: Codable, Equatable, Sendable {
     /// 방금 한 일의 결과.
     private(set) var note: String?
     private(set) var undo: RestoreUndo?
-    @ObservationIgnored private var request = UUID().uuidString
+    /// 결과를 모르는 되돌리기. 있는 동안에는 다른 지시를 고르지 않는다.
+    private(set) var pending: RestorePending?
+    /// 서버가 취소할 기록이 없다고 했다. 취소 기록을 대표가 직접 지울 수 있게 한다.
+    private(set) var canForget = false
     @ObservationIgnored private var ticket = 0
     @ObservationIgnored private let defaults: UserDefaults?
 
     init(memberID: String, defaults: UserDefaults?) {
         self.memberID = memberID; self.defaults = defaults
-        undo = defaults?.data(forKey: Self.key(memberID)).flatMap { try? JSONDecoder().decode(RestoreUndo.self, from: $0) }
+        // 서버가 지운 뒤의 기록은 할 수 있는 일이 없다.
+        let oldest = Date.now.addingTimeInterval(-Self.keepFor)
+        undo = read(Self.undoKey, as: RestoreUndo.self).flatMap { $0.at > oldest ? $0 : nil }
+        pending = read(Self.pendingKey, as: RestorePending.self).flatMap { $0.at > oldest ? $0 : nil }
     }
-    private static func key(_ memberID: String) -> String { "iamceo.restoreUndo.v1." + memberID }
-    private func keep(_ next: RestoreUndo?) {
-        undo = next
-        if let data = next.flatMap({ try? JSONEncoder().encode($0) }) { defaults?.set(data, forKey: Self.key(memberID)) } else { defaults?.removeObject(forKey: Self.key(memberID)) }
+    /// 서버가 되돌린 기록을 두는 동안(server/checkpoints.ts 의 14일).
+    private static let keepFor: TimeInterval = 14 * 86_400
+    private static let undoKey = "iamceo.restoreUndo.v1.", pendingKey = "iamceo.restorePending.v1."
+    private func read<Value: Decodable>(_ key: String, as type: Value.Type) -> Value? {
+        defaults?.data(forKey: key + memberID).flatMap { try? JSONDecoder().decode(type, from: $0) }
+    }
+    private func write(_ value: (some Encodable)?, _ key: String) {
+        if let data = value.flatMap({ try? JSONEncoder().encode($0) }) { defaults?.set(data, forKey: key + memberID) } else { defaults?.removeObject(forKey: key + memberID) }
+    }
+    private func keep(_ next: RestoreUndo?) { undo = next; canForget = false; write(next, Self.undoKey) }
+    private func hold(_ next: RestorePending?) { pending = next; write(next, Self.pendingKey) }
+    /// 되돌리기가 끝났다. 취소할 수 있게 적는다.
+    private func finish(_ sent: RestorePending, _ result: RestoreResult) {
+        hold(nil)
+        keep(result.canUndo ? RestoreUndo(restoreID: result.id, label: sent.label, files: result.restored) : nil)
     }
 
     /// 되돌리기를 눌러도 되는가: 되돌릴 파일이 있고, 같은 폴더에서 일하는 팀장이 없다.
@@ -57,7 +84,8 @@ struct RestoreUndo: Codable, Equatable, Sendable {
     }
 
     func pick(_ item: CheckpointItem, service: (any RestoreService)?) async {
-        picked = item; note = nil; failure = nil
+        guard pending == nil, !working else { return }
+        picked = item; note = nil
         await loadPlan(service)
     }
     func back() {
@@ -66,44 +94,76 @@ struct RestoreUndo: Codable, Equatable, Sendable {
         picked = nil; plan = nil; failure = nil
     }
 
-    /// 계획을 새로 읽으면 다른 되돌리기다. 요청 id 도 새로 만든다.
-    func loadPlan(_ service: (any RestoreService)?) async {
+    /// why 는 계획을 다시 읽는 이유(앞의 거절). 새 계획 위에 그대로 보인다.
+    func loadPlan(_ service: (any RestoreService)?, because why: String? = nil) async {
         guard let service, let picked else { return }
         ticket &+= 1
         let mine = ticket
-        plan = nil
+        plan = nil; failure = why
         do {
             let next = try await service.restorePlan(checkpointID: picked.id)
             guard mine == ticket else { return }
-            plan = next; request = UUID().uuidString
+            plan = next
         } catch {
             guard mine == ticket, !Task.isCancelled else { return }
-            failure = Self.reason(error) ?? friendlyLoadError(error, what: "되돌릴 내용", verb: "불러오지")
+            failure = why ?? Self.reason(error) ?? friendlyLoadError(error, what: "되돌릴 내용", verb: "불러오지")
         }
     }
 
     func restore(_ service: (any RestoreService)?) async {
         guard let service, let picked, let plan, canRestore else { return }
+        // 답을 잃은 요청만 같은 id 로 다시 보낸다. 서버는 그 id 의 일을 한 번만 한다.
+        let again = pending != nil, sent = pending ?? RestorePending(checkpointID: picked.id, label: picked.label)
+        hold(sent)
         working = true; failure = nil
         do {
-            let result = try await service.restore(checkpointID: picked.id, request: RestoreRequest(id: request, key: plan.key))
+            let result = try await service.restore(checkpointID: picked.id, request: RestoreRequest(id: sent.id, key: plan.key))
             working = false
-            keep(result.canUndo ? RestoreUndo(restoreID: result.id, label: picked.label, files: result.restored) : nil)
+            finish(sent, result)
             back()
             note = String(localized: "파일 \(result.restored)개를 되돌렸어요")
             await load(service)
         } catch {
             working = false
+            guard Self.refused(error, again: again) else {
+                failure = Self.reason(error) ?? String(localized: "되돌린 결과를 확인하지 못했어요. 다시 누르면 같은 되돌리기를 이어서 확인해요.")
+                return
+            }
+            hold(nil)
             let code = (error as? APIError)?.code
-            failure = Self.reason(error) ?? String(localized: "되돌린 결과를 확인하지 못했어요. 다시 누르면 같은 되돌리기를 이어서 확인해요.")
-            // 그사이 달라졌거나 누가 일을 시작했다. 지금의 계획을 다시 보인다(되돌리기는 다시 눌러야 한다).
-            if code == "restore_changed" || code == "restore_busy" { await loadPlan(service) }
+            let why = again && code == "restore_unavailable" ? String(localized: "앞서 누른 되돌리기는 끝나지 않았어요. 되돌리는 파일을 확인하고 다시 눌러 주세요.")
+                : Self.reason(error) ?? String(localized: "되돌리지 못했어요. 되돌리는 파일을 확인하고 다시 눌러 주세요.")
+            // 일부만 바뀐 채 멈췄으면 지금의 파일로는 계획을 바르게 셀 수 없다. 서버는 다음 되돌리기 앞에서 원래대로 돌려놓으므로, 보던 계획 그대로 다시 누르게 한다.
+            if code == "restore_stopped" { failure = why } else { await loadPlan(service, because: why) }
         }
     }
 
-    func cancelRestore(_ service: (any RestoreService)?) async {
-        guard let service, let undo, !working else { return }
+    /// 답을 잃은 되돌리기가 끝났는지 같은 id 로 묻는다. 끝났으면 서버가 그 결과를 주고, 아니면 key 가 맞지 않아 아무 파일도 바꾸지 않는다.
+    func confirm(_ service: (any RestoreService)?) async {
+        guard let service, let pending, !working else { return }
         working = true; failure = nil; note = nil
+        do {
+            let result = try await service.restore(checkpointID: pending.checkpointID, request: RestoreRequest(id: pending.id, key: Self.askOnly))
+            working = false
+            finish(pending, result)
+            note = String(localized: "파일 \(result.restored)개를 되돌렸어요")
+            await load(service)
+        } catch {
+            working = false
+            guard Self.refused(error, again: true) else {
+                failure = Self.reason(error) ?? String(localized: "아직 결과를 확인하지 못했어요. 연결을 확인한 뒤 다시 눌러 주세요.")
+                return
+            }
+            hold(nil)
+            failure = String(localized: "앞서 누른 되돌리기는 끝나지 않았어요. 필요하면 지시를 다시 골라 주세요.")
+        }
+    }
+    /// 계획의 key(40자)와 같을 수 없는 값.
+    static let askOnly = "check"
+
+    func cancelRestore(_ service: (any RestoreService)?) async {
+        guard let service, var undo, !working else { return }
+        working = true; failure = nil; note = nil; canForget = false
         do {
             let result = try await service.undoRestore(restoreID: undo.restoreID, id: undo.request)
             working = false
@@ -112,14 +172,29 @@ struct RestoreUndo: Codable, Equatable, Sendable {
             await load(service)
         } catch {
             working = false
+            if Self.refused(error, again: true) { undo.request = UUID().uuidString; keep(undo) }
             switch (error as? APIError)?.code {
             case "restore_changed": failure = String(localized: "되돌린 뒤에 파일이 또 바뀌어 취소할 수 없어요. 바뀐 파일은 없어요.")
-            case "restore_unavailable", "not_found": keep(nil); failure = String(localized: "보관 기간이 지났거나 이미 취소한 되돌리기예요.")
+            case "restore_stopped": failure = String(localized: "일부 파일만 바꾼 채 멈췄어요. '되돌리기 취소'를 다시 눌러 주세요.")
+            case "restore_unavailable", "not_found":
+                // 서버가 잠시 쓰지 못하거나 폴더를 읽지 못할 때도 같은 답이 온다. 기록은 대표가 지운다.
+                canForget = true
+                failure = String(localized: "지금은 취소할 수 없어요. 다시 눌러도 안 되면 이미 취소했거나 보관 기간이 지난 되돌리기예요.")
             default: failure = Self.reason(error) ?? String(localized: "취소한 결과를 확인하지 못했어요. 다시 눌러 확인해 주세요.")
             }
         }
     }
+    func forgetUndo() {
+        guard !working else { return }
+        keep(nil); failure = nil
+    }
 
+    /// 이 요청이 되지 않은 것이 확실한가. 처음 보낸 것이면 4xx 답은 모두 그렇다. 답을 잃은 뒤 다시 보낸 것(again)이면 되돌리기가 준 이유만 믿는다:
+    /// 접속 코드나 프로젝트 때문에 막힌 답은 앞의 요청이 끝났는지 말해 주지 않는다.
+    private static func refused(_ error: any Error, again: Bool) -> Bool {
+        guard let api = error as? APIError, (400..<500).contains(api.status) else { return false }
+        return !again || api.code == "not_found" || api.code?.hasPrefix("restore_") == true
+    }
     /// 서버가 말한 이유. 답을 받지 못했거나 서버가 이유를 주지 않았으면 nil.
     private static func reason(_ error: any Error) -> String? {
         guard let api = error as? APIError, api.status >= 400, api.status < 500, !api.message.isEmpty else { return nil }

@@ -36983,16 +36983,6 @@
         }
       }
     },
-    "보관 기간이 지났거나 이미 취소한 되돌리기예요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This restore has expired or was already undone."
-          }
-        }
-      }
-    },
     "취소한 결과를 확인하지 못했어요. 다시 눌러 확인해 주세요." : {
       "localizations" : {
         "en" : {
@@ -38207,6 +38197,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This was already deleted"
+          }
+        }
+      }
+    },
+    "앞서 누른 되돌리기는 끝나지 않았어요. 되돌리는 파일을 확인하고 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your earlier restore didn't finish. Check the files to restore, then try again."
+          }
+        }
+      }
+    },
+    "되돌리지 못했어요. 되돌리는 파일을 확인하고 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't restore. Check the files to restore, then try again."
+          }
+        }
+      }
+    },
+    "아직 결과를 확인하지 못했어요. 연결을 확인한 뒤 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still couldn't confirm the result. Check your connection, then try again."
+          }
+        }
+      }
+    },
+    "앞서 누른 되돌리기는 끝나지 않았어요. 필요하면 지시를 다시 골라 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your earlier restore didn't finish. If you still need it, choose the instruction again."
+          }
+        }
+      }
+    },
+    "일부 파일만 바꾼 채 멈췄어요. '되돌리기 취소'를 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This stopped after changing only some of the files. Press Undo restore again."
+          }
+        }
+      }
+    },
+    "지금은 취소할 수 없어요. 다시 눌러도 안 되면 이미 취소했거나 보관 기간이 지난 되돌리기예요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This can't be undone right now. If it still doesn't work, the restore was already undone or has expired."
+          }
+        }
+      }
+    },
+    "되돌린 결과를 확인하지 못했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the restore"
+          }
+        }
+      }
+    },
+    "'%@' 전으로 되돌린 결과를 확인하지 못했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the restore to before '%@'"
+          }
+        }
+      }
+    },
+    "결과를 확인해야 다른 지시를 되돌릴 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the result before restoring another instruction."
+          }
+        }
+      }
+    },
+    "이 알림 지우기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove this notice"
           }
         }
       }

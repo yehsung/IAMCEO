@@ -87,16 +87,109 @@ private actor FakeRestores: RestoreService {
         }
     }
 
-    func testExpiredUndoIsForgotten() async throws {
-        let server = FakeRestores(plans: [plan()], failures: [nil, APIError(status: 409, message: "", code: "restore_changed"), APIError(status: 409, message: "", code: "restore_unavailable")])
-        let model = RestoreModel(memberID: "m", defaults: try defaults())
+    /// 서버는 끝내지 못한 요청의 id 를 다시 받지 않는다. 일부만 바뀐 채 멈춘 뒤에는 보던 계획 그대로 새 id 로 보내야 원래대로 돌려놓고 다시 한다.
+    func testStoppedRestoreIsSentAgainAsANewRequest() async {
+        let server = FakeRestores(plans: [plan("k1"), plan("k2", files: 0)], failures: [APIError(status: 409, message: "일부 파일만 바꾼 채 멈췄습니다", code: "restore_stopped")])
+        let model = RestoreModel(memberID: "m", defaults: nil)
+        await model.pick(item, service: server)
+        await model.restore(server)
+        XCTAssertEqual(model.failure, "일부 파일만 바꾼 채 멈췄습니다"); XCTAssertNil(model.pending); XCTAssertTrue(model.canRestore)
+        await model.restore(server)
+        let sent = await server.requests
+        XCTAssertEqual(sent.map(\.key), ["k1", "k1"]); XCTAssertNotEqual(sent[0].id, sent[1].id)
+        XCTAssertEqual(model.undo?.restoreID, sent[1].id); XCTAssertNil(model.failure)
+    }
+
+    func testAnyRefusalReadsThePlanAgain() async {
+        let server = FakeRestores(plans: [plan("k1"), plan("k2")], failures: [APIError(status: 409, message: "저장하지 못했습니다", code: "restore_save_failed")])
+        let model = RestoreModel(memberID: "m", defaults: nil)
+        await model.pick(item, service: server)
+        await model.restore(server)
+        XCTAssertEqual(model.plan?.key, "k2"); XCTAssertEqual(model.failure, "저장하지 못했습니다")
+        await model.restore(server)
+        let sent = await server.requests
+        XCTAssertNotEqual(sent[0].id, sent[1].id)
+    }
+
+    /// 답을 잃은 뒤 접속이나 프로젝트 때문에 막힌 답은 앞의 되돌리기가 끝났는지 말해 주지 않는다. 같은 id 를 지킨다.
+    func testBlockedRetryKeepsTheLostRequest() async {
+        let server = FakeRestores(plans: [plan()], failures: [APIError(status: 0, message: ""), APIError(status: 401, message: "접속 코드가 바뀌었습니다", code: "auth_changed"), APIError(status: 409, message: "", code: "restore_unavailable")])
+        let model = RestoreModel(memberID: "m", defaults: nil)
+        await model.pick(item, service: server)
+        for _ in 0..<2 { await model.restore(server); XCTAssertNotNil(model.pending) }
+        // 앞의 것이 끝나지 않았다는 답을 받으면 새 요청이 된다.
+        await model.restore(server)
+        XCTAssertNil(model.pending); XCTAssertNotNil(model.failure); XCTAssertNotNil(model.plan)
+        await model.restore(server)
+        let ids = await server.requests.map(\.id)
+        XCTAssertEqual(Set(ids[0...2]).count, 1); XCTAssertNotEqual(ids[3], ids[0])
+    }
+
+    func testLostRestoreCanBeConfirmedAndUndoneAfterReopening() async throws {
+        let server = FakeRestores(plans: [plan()], failures: [APIError(status: 0, message: ""), APIError(status: 0, message: "")]), defaults = try defaults()
+        let first = RestoreModel(memberID: "m", defaults: defaults)
+        await first.pick(item, service: server); await first.restore(server); first.back()
+        XCTAssertNil(first.undo)
+        let again = RestoreModel(memberID: "m", defaults: defaults)
+        XCTAssertEqual(again.pending?.label, "결제 화면 고치기")
+        // 결과를 알기 전에는 다른 지시를 고르지 않는다.
+        await again.pick(item, service: server)
+        XCTAssertNil(again.picked)
+        await again.confirm(server)
+        XCTAssertNotNil(again.pending); XCTAssertNotNil(again.failure)
+        await again.confirm(server)
+        let sent = await server.requests
+        XCTAssertEqual(Set(sent.map(\.id)).count, 1)
+        // 묻기만 하는 요청은 계획의 key 를 싣지 않는다. 서버가 처음 받는 것이라도 파일을 바꾸지 않는다.
+        XCTAssertEqual(sent.map(\.key), ["k1", RestoreModel.askOnly, RestoreModel.askOnly])
+        XCTAssertNil(again.pending); XCTAssertEqual(again.undo?.restoreID, sent[0].id); XCTAssertEqual(again.note, "파일 2개를 되돌렸어요")
+        let last = RestoreModel(memberID: "m", defaults: defaults)
+        XCTAssertNil(last.pending); XCTAssertEqual(last.undo?.restoreID, sent[0].id)
+    }
+
+    func testLostRestoreThatNeverHappenedIsDropped() async throws {
+        let server = FakeRestores(plans: [plan()], failures: [APIError(status: 0, message: ""), APIError(status: 409, message: "", code: "restore_changed")]), defaults = try defaults()
+        let model = RestoreModel(memberID: "m", defaults: defaults)
+        await model.pick(item, service: server); await model.restore(server); model.back()
+        await model.confirm(server)
+        XCTAssertNil(model.pending); XCTAssertNil(model.undo); XCTAssertNotNil(model.failure)
+        XCTAssertNil(RestoreModel(memberID: "m", defaults: defaults).pending)
+    }
+
+    /// 거절당한 취소는 새 id 로 다시 보내고, 답을 잃은 취소는 같은 id 로 다시 보낸다. 기록은 저절로 지우지 않는다.
+    func testRefusedUndoIsKeptAndSentAgainAsANewRequest() async throws {
+        let refusals = ["restore_stopped", "restore_changed", "restore_unavailable"].map { APIError(status: 409, message: "", code: $0) }
+        let server = FakeRestores(plans: [plan()], failures: [nil, refusals[0], refusals[1], refusals[2], APIError(status: 0, message: "")]), defaults = try defaults()
+        let model = RestoreModel(memberID: "m", defaults: defaults)
         await model.pick(item, service: server); await model.restore(server)
+        for refusal in refusals {
+            await model.cancelRestore(server)
+            XCTAssertNotNil(model.undo); XCTAssertNotNil(model.failure); XCTAssertEqual(model.canForget, refusal.code == "restore_unavailable")
+        }
         await model.cancelRestore(server)
-        XCTAssertNotNil(model.undo); XCTAssertNotNil(model.failure)
+        XCTAssertFalse(model.canForget)
         await model.cancelRestore(server)
-        XCTAssertNil(model.undo)
+        XCTAssertNil(model.undo); XCTAssertNil(model.failure)
         let ids = await server.undos
-        XCTAssertEqual(ids[0], ids[1])
+        XCTAssertEqual(ids.count, 5); XCTAssertEqual(Set(ids).count, 4); XCTAssertEqual(ids[3], ids[4])
+    }
+
+    func testOwnerCanForgetAnUndoThatNoLongerWorks() async throws {
+        let server = FakeRestores(plans: [plan()], failures: [nil, APIError(status: 409, message: "", code: "restore_unavailable")]), defaults = try defaults()
+        let model = RestoreModel(memberID: "m", defaults: defaults)
+        await model.pick(item, service: server); await model.restore(server); await model.cancelRestore(server)
+        XCTAssertNotNil(RestoreModel(memberID: "m", defaults: defaults).undo)
+        model.forgetUndo()
+        XCTAssertNil(model.undo); XCTAssertNil(model.failure); XCTAssertFalse(model.canForget); XCTAssertNil(RestoreModel(memberID: "m", defaults: defaults).undo)
+    }
+
+    func testUndoOlderThanTheServerKeepsIsNotOffered() throws {
+        let defaults = try defaults()
+        for (days, shown) in [(13.0, true), (15.0, false)] {
+            let undo = RestoreUndo(restoreID: "r", label: "가", files: 1, at: Date.now.addingTimeInterval(-days * 86_400))
+            defaults.set(try JSONEncoder().encode(undo), forKey: "iamceo.restoreUndo.v1.m")
+            XCTAssertEqual(RestoreModel(memberID: "m", defaults: defaults).undo != nil, shown)
+        }
     }
 
     func testWordsSayWhatHappensToEachFile() {

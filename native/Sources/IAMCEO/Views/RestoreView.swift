@@ -64,10 +64,17 @@ struct RestoreView: View {
 
     @ViewBuilder private var list: some View {
         if let note = model.note { InlineNotice(tone: .success, icon: "checkmark.circle", title: note) }
+        if let pending = model.pending {
+            InlineNotice(title: pending.label.isEmpty ? String(localized: "되돌린 결과를 확인하지 못했어요") : String(localized: "'\(pending.label)' 전으로 되돌린 결과를 확인하지 못했어요"),
+                         detail: String(localized: "결과를 확인해야 다른 지시를 되돌릴 수 있어요."),
+                         actionTitle: model.working ? String(localized: "확인 중…") : String(localized: "결과 확인"),
+                         action: { Task { await model.confirm(store.api) } }, actionDisabled: model.working || !store.uiCanWrite, wrapsAction: true)
+        }
         if let undo = model.undo {
             InlineNotice(tone: .accent, icon: "arrow.uturn.backward", title: undo.label.isEmpty ? String(localized: "파일 \(undo.files)개를 되돌려 두었어요") : String(localized: "'\(undo.label)' 전으로 되돌려 두었어요"),
                          actionTitle: model.working ? String(localized: "취소하는 중…") : String(localized: "되돌리기 취소"),
                          action: { Task { await model.cancelRestore(store.api) } }, actionDisabled: model.working || !store.uiCanWrite, wrapsAction: true)
+            if model.canForget { Button("이 알림 지우기") { model.forgetUndo() }.ceSecondaryButton().controlSize(.small).disabled(model.working) }
         }
         if !model.loaded {
             if model.failure == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
@@ -78,7 +85,7 @@ struct RestoreView: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(model.items) { item in
                 if item.id != model.items.first?.id { RowDivider(inset: 0) }
-                CheckpointRow(item: item) { Task { await model.pick(item, service: store.api) } }
+                CheckpointRow(item: item, locked: model.pending != nil || model.working) { Task { await model.pick(item, service: store.api) } }
             }
         }
         if model.items.contains(where: { $0.why == .together }) { Self.togetherHint(store) }
@@ -127,6 +134,7 @@ struct RestoreView: View {
 
 private struct CheckpointRow: View {
     let item: CheckpointItem
+    let locked: Bool
     let onPick: () -> Void
     var body: some View {
         let _ = followRelativeTimes(nil)
@@ -138,7 +146,7 @@ private struct CheckpointRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            Button("이 지시 전으로", action: onPick).ceSecondaryButton().controlSize(.small).fixedSize().disabled(!item.canRestore)
+            Button("이 지시 전으로", action: onPick).ceSecondaryButton().controlSize(.small).fixedSize().disabled(!item.canRestore || locked)
         }
         .padding(.vertical, 8)
     }

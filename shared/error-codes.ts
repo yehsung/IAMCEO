@@ -606,6 +606,8 @@ export const ERROR_CODES = {
   secretary_close_refused: { ko: "비서는 닫을 수 없습니다. 비서 모드를 끄면 비서가 잠듭니다", en: "The assistant can't be closed. Turn off assistant mode to put it to sleep" },
   secretary_no_ai: { ko: "비서로 쓸 수 있는 AI가 없습니다. 메인 컴퓨터에 Gemini, Claude, Codex 가운데 하나를 설치하고 설정의 'AI 계정'에서 로그인한 뒤 다시 켜세요", en: "No AI is available for the assistant. Install Gemini, Claude, or Codex on the main computer, sign in under AI accounts in Settings, then turn it on again" },
   secretary_mode_busy: { ko: "비서 모드를 바꾸는 중입니다. 잠시 뒤 다시 하세요", en: "Assistant mode is being changed. Try again in a moment" },
+  secretary_exists: { ko: "이 프로젝트에는 이미 비서가 있습니다", en: "This project already has an assistant" },
+  secretary_always_on: { ko: "이제 모든 프로젝트에서 비서와 일해요. 앱을 업데이트하면 이 스위치가 사라져요.", en: "Every project now works with an assistant. This switch goes away when you update the app." },
   // ---- 끝 ----
   // ---- 0.3.0 비서 모드 2단계: 요청 추적판·PM 의 대표 알림·비서의 결재 답(server/flows/secretary.ts) ----
   secretary_only: { ko: "비서만 쓸 수 있습니다", en: "Only the assistant can do this" },

@@ -698,7 +698,9 @@ describe("영어 문장의 쓸모", () => {
       // 0.4.0 대화창에서 사이트 로그인.
       "server/site-login/sessions.ts", "server/cards/site-login.ts",
       // 0.4.0 비서의 제안(S13).
-      "server/suggestions.ts"].map(p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8")).join("\n");
+      "server/suggestions.ts",
+      // 0.4.0 비서 없던 때에서 옮겨 온 프로젝트의 첫 인사.
+      "server/secretary-adopt.ts"].map(p => readFileSync(new URL(`../${p}`, import.meta.url), "utf8")).join("\n");
     // 대화 글·카드의 제목(`<코드>.title`)은 코드에서 저절로 고른다. 나머지는 textRef("코드") 나 표(ACTION_CODES)로 쓴다.
     // card.tool_permission 은 0.3.4 전에 저장된 카드의 코드다(새 카드는 .ask). 옛 카드를 그 언어로 다시 그리는 데 쓴다.
     const stored = new Set(["card.tool_permission"]);

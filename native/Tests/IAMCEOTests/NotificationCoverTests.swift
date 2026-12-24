@@ -65,7 +65,7 @@ import XCTest
         await store.processNotifications(router: router, inbox: inbox)
         XCTAssertEqual(asked, 1)
         XCTAssertTrue(router.showNewProject, "계속 적기를 고르면 그 창이 그대로 남는다")
-        XCTAssertEqual(router.coverDismissal, 0); XCTAssertEqual(store.selectedProjectID, "p")
+        XCTAssertEqual(router.coverDismissal, 0); XCTAssertEqual(store.selectedProjectID, "p"); XCTAssertEqual(router.destination, .chat)
         XCTAssertTrue(inbox.pending.isEmpty, "나중에 불쑥 열리지 않는다")
         // 닫고 이동을 고르면 옮긴다.
         router.askToLeaveSheet = { true }
@@ -73,6 +73,64 @@ import XCTest
         XCTAssertTrue(left); XCTAssertFalse(router.showNewProject); XCTAssertEqual(router.coverDismissal, 1)
         router.holdSheet(sheet, false); XCTAssertFalse(router.holdsSheet)
         await network.close()
+    }
+
+    func testWritingStaysWhenTheNotificationLeadsNowhere() async throws {
+        let backend = ManagementNavigationServer()
+        backend.change { $0.targetStatus = 404 }
+        let network = try IsolatedTestNetwork(handler: backend.handle), store = await connect(network)
+        defer { store.disconnect() }
+        let router = Router(destination: .chat, usesPhoneNavigation: true), inbox = NotificationInbox()
+        router.showNewProject = true; covered(router); router.holdSheet(UUID(), true)
+        router.askToLeaveSheet = { XCTFail("갈 곳이 없으면 묻지 않는다"); return true }
+        inbox.receive(try link("decision", .inbox(projectId: "q", decisionId: "d")), tapped: true)
+        await store.processNotifications(router: router, inbox: inbox)
+        XCTAssertTrue(router.showNewProject); XCTAssertEqual(router.coverDismissal, 0)
+        XCTAssertEqual(router.destination, .chat); XCTAssertEqual(store.selectedProjectID, "p")
+        XCTAssertNotNil(store.notificationNotice); XCTAssertNil(store.pendingNotification)
+        await network.close()
+    }
+
+    func testCheckingAgainDoesNotCloseWhatWasOpenedMeanwhile() async throws {
+        let backend = ManagementNavigationServer()
+        backend.change { $0.targetStatus = 500 }
+        let network = try IsolatedTestNetwork(handler: backend.handle), store = await connect(network)
+        defer { store.disconnect() }
+        let router = Router(destination: .chat, usesPhoneNavigation: true), inbox = NotificationInbox()
+        inbox.receive(try link("decision", .inbox(projectId: "q", decisionId: "d")), tapped: true)
+        await store.processNotifications(router: router, inbox: inbox)
+        XCTAssertNotNil(store.pendingNotification, "망 오류면 다시 확인하려고 남겨 둔다")
+        // 그 사이 파일 미리보기를 열었다.
+        covered(router)
+        await store.processNotifications(router: router, inbox: inbox)
+        XCTAssertEqual(router.coverDismissal, 0)
+        backend.change { $0.targetStatus = 200 }
+        await store.processNotifications(router: router, inbox: inbox)
+        XCTAssertEqual(router.coverDismissal, 1, "정말 옮길 때 내린다")
+        XCTAssertEqual(store.selectedProjectID, "q"); XCTAssertNil(store.pendingNotification)
+        await network.close()
+    }
+
+    func testLeavingTheWritingOpensTheCheckedNotification() async throws {
+        let network = try IsolatedTestNetwork(handler: ManagementNavigationServer().handle), store = await connect(network)
+        defer { store.disconnect() }
+        let router = Router(destination: .chat, usesPhoneNavigation: true), inbox = NotificationInbox()
+        router.showNewProject = true; covered(router); router.holdSheet(UUID(), true)
+        var asked = 0
+        router.askToLeaveSheet = { asked += 1; return true }
+        inbox.receive(try link("decision", .inbox(projectId: "q", decisionId: "d")), tapped: true)
+        await store.processNotifications(router: router, inbox: inbox)
+        XCTAssertEqual(asked, 1); XCTAssertFalse(router.showNewProject)
+        XCTAssertEqual(store.selectedProjectID, "q"); XCTAssertEqual(router.destination, .inbox)
+        XCTAssertFalse(router.isOpeningNotification)
+        await network.close()
+    }
+
+    func testAnotherServerClosesTheArchiveToo() {
+        let router = Router(destination: .chat, usesPhoneNavigation: true)
+        router.showArchive = true
+        router.resetForConnectionChange()
+        XCTAssertFalse(router.showArchive)
     }
 
     func testAnAlertThatStaysDoesNotBlockTheMoveForever() async {

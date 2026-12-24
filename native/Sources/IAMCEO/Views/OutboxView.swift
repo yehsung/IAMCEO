@@ -69,6 +69,8 @@ struct OutboxSheet: View {
         } message: { _ in
             Text("아직 보내지 않은 글이라 서버에는 아무것도 가지 않습니다.")
         }
+        // 고치던 글은 저장을 눌러야 남는다.
+        .holdsForNotification(editingID.map { id in items.first { $0.id == id }?.text != editText } ?? false)
         // 다른 서버로 바뀌면 이 목록은 그 서버 것이 아니다.
         .onChange(of: store.writeNamespace) { _, _ in dismiss() }
         // 고치던 글이 그 사이 보내졌거나 지워졌다.

@@ -63,6 +63,7 @@ struct GitHubCloneView: View {
                 .ceProminentButton().keyboardShortcut(.defaultAction).disabled(!canClone)
         }
         .interactiveDismissDisabled(cloning)
+        .holdsForNotification(cloning || jobID != nil || selectedRepo != nil || !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .sheet(isPresented: $showLocationPicker) { FolderPickerView(initialPath: parent.isEmpty ? nil : parent) { parent = $0 } }
         .task { await load() }
         .onDisappear { cloneTask?.cancel() }

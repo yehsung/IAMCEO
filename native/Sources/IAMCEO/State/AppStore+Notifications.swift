@@ -157,6 +157,7 @@ extension AppStore {
         if let owner = pendingNotificationOwner, owner.router.value == nil || owner.router.value?.navigationRevision != owner.revision {
             pendingNotification = nil; pendingNotificationOwner = nil
         }
+        let retried = pendingNotification != nil
         if pendingNotification == nil { pendingNotification = inbox.consume(serverID: serverID) }
         guard let link = pendingNotification else {
             if notificationRefreshRevision != inbox.refreshRevision {
@@ -167,20 +168,30 @@ extension AppStore {
             return
         }
         guard link.serverID == serverID else { pendingNotification = nil; return }
-        guard await router.clearCover() else {
-            // 적던 창에 남겠다고 했다. 그 사이 더 누른 알림도 나중에 불쑥 열지 않는다.
-            pendingNotification = nil
-            while inbox.consume(serverID: serverID) != nil {}
-            return
+        /// 떠 있는 시트를 내린다. false 면 옮기지 않는다.
+        func clearCover() async -> Bool {
+            guard await router.clearCover() else {
+                // 적던 창에 남겠다고 했다. 그 사이 더 누른 알림도 나중에 불쑥 열지 않는다.
+                pendingNotification = nil
+                while inbox.consume(serverID: serverID) != nil {}
+                return false
+            }
+            return foreground && self.api === api && self.serverID == serverID
         }
-        guard foreground, self.api === api, self.serverID == serverID else { return }
+        // 적던 시트가 떠 있거나 망 오류 뒤에 다시 확인하는 알림이면, 갈 곳이 있는지 안 다음에 내린다: 옮기지 못하면 보던 것과 적던 글이 그대로 남는다.
+        // 그 밖에는 먼저 내려, 누른 것이 바로 먹은 것으로 보이게 한다.
+        let clearsLater = router.isCovered && (router.holdsSheet || retried)
+        if !clearsLater { guard await clearCover() else { return } }
         // 지금 보는 본사에는 팀 탭이 없다. 다른 프로젝트의 직원 알림이라도 확인하는 동안에는 대화를 비춘다: 없는 탭을 고르면 화면이 대화로 되돌리며
         // 열던 알림까지 취소한다. 프로젝트를 바꾼 뒤 그 팀 탭으로 간다.
-        let opening = router.beginOpeningNotification(link.target, decisionInChat: opensDecisionInChat(link.target),
-                                                      memberInChat: opensMemberInChat(link.target) || isHqFront(project: selectedProjectID))
-        defer { router.finishOpeningNotification(opening) }
-        let epoch = generation, projectEpoch = projectGeneration, phase = foregroundGeneration
-        let navigation = router.navigationRevision, reset = router.projectResetRevision
+        func beginOpening() -> UUID {
+            router.beginOpeningNotification(link.target, decisionInChat: opensDecisionInChat(link.target),
+                                            memberInChat: opensMemberInChat(link.target) || isHqFront(project: selectedProjectID))
+        }
+        var opening = clearsLater ? nil : beginOpening()
+        defer { if let opening { router.finishOpeningNotification(opening) } }
+        let epoch = generation, projectEpoch = projectGeneration, reset = router.projectResetRevision
+        var phase = foregroundGeneration, navigation = router.navigationRevision
         pendingNotificationOwner = (WeakRouter(router), navigation)
         func valid() -> Bool {
             !Task.isCancelled && epoch == generation && phase == foregroundGeneration && foreground
@@ -257,6 +268,14 @@ extension AppStore {
             case .home, .projectHome, .unknown: break
             }
             guard valid(), projectEpoch == projectGeneration else { pendingNotification = nil; return }
+            if clearsLater {
+                guard await clearCover() else { return }
+                // 묻는 동안 연결이나 프로젝트가 바뀌었으면 방금 확인한 것이 맞지 않는다.
+                guard epoch == generation, projectEpoch == projectGeneration else { pendingNotification = nil; return }
+                opening = beginOpening()
+                phase = foregroundGeneration; navigation = router.navigationRevision
+                pendingNotificationOwner = (WeakRouter(router), navigation)
+            }
             let changed = projectID != nil && (selectedProjectID != projectID || isArchive || state?.project.id != projectID)
             let selectedEpoch = changed ? UUID() : projectEpoch
             if changed, let projectID { await selectProject(id: projectID, archived: false, navigationToken: selectedEpoch) }

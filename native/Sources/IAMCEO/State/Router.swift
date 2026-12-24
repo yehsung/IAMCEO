@@ -572,10 +572,13 @@ final class Router {
     }
     var holdsSheet: Bool { !heldSheets.isEmpty }
 
+    /// 알림이나 위젯이 내려야 할 시트가 위에 떠 있다(clearCover).
+    var isCovered: Bool { usesPhoneNavigation && coveredBySheet() }
+
     /// 알림이나 위젯이 화면을 옮기기 전에 위에 떠 있는 것을 모두 내린다. 남겨 두면 뒤에서만 바뀌어 눌러도 안 먹은 것처럼 보인다.
     /// 적던 것이 있으면 먼저 묻고, 그대로 두겠다고 하면 false. 시스템 알림창처럼 사람이 답해야 닫히는 것은 조금 기다리다 그대로 옮긴다.
     func clearCover() async -> Bool {
-        guard usesPhoneNavigation, coveredBySheet() else { return true }
+        guard isCovered else { return true }
         if holdsSheet {
             guard let leave = await askToLeaveSheet() else { return true }
             if !leave { return false }
@@ -594,7 +597,7 @@ final class Router {
 
     func resetForConnectionChange() {
         cancelPendingNavigation(); resetForProjectChange()
-        projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
+        projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false; showArchive = false
     }
     /// Selections belong to one project; never carry them into another.
     /// 0.3.4 `chatFirst`: 비서 모드 프로젝트는 늘 비서 대화에서 시작한다(열려던 알림이 있으면 그 알림이 정한다).

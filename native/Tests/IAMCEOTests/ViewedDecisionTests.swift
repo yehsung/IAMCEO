@@ -74,6 +74,31 @@ final class ViewedDecisionTests: XCTestCase {
         XCTAssertEqual(SecretaryComposerDock.target(route: .member(worker.id), store: store), worker.id)
     }
 
+    /// 쓰는 사이 그 팀장이 명부에서 빠졌다: 받는 이가 말없이 비서로 바뀌지 않고, 쓰던 글을 비서에게 넘길 수 있다.
+    func testDraftOfARemovedLeaderStaysAndCanGoToTheSecretary() throws {
+        let store = AppStore(demo: true, sampleOpening: .assistant, persistCredentials: false)
+        let worker = try XCTUnwrap(store.members.first { $0.kind == "worker" }), front = try XCTUnwrap(store.members.first { $0.kind != "worker" })
+        let router = Router(destination: .team, usesPhoneNavigation: true), route = PhoneRoute.member(worker.id)
+        router.phonePaths[.team] = [route]
+        let mine = DraftStore.key(project: store.selectedProjectID, target: worker.id), secretary = DraftStore.key(project: store.selectedProjectID, target: nil)
+        store.drafts.setText("글자를 키워 주세요", for: mine); store.drafts.setText("먼저 쓰던 글", for: secretary)
+        store.state?.members.removeAll { $0.id == worker.id }
+        XCTAssertEqual(SecretaryComposerDock.target(route: route, store: store), worker.id)
+        XCTAssertNil(SecretaryComposerDock.target(route: .member(front.id), store: store))
+        XCTAssertNotNil(ComposerBar.sendBlockReason(in: store, targetMemberID: worker.id))
+        SecretaryComposerDock.handToSecretary(from: worker.id, router: router, store: store)
+        XCTAssertEqual(store.drafts.text(for: secretary), "먼저 쓰던 글\n\n글자를 키워 주세요"); XCTAssertEqual(store.drafts.text(for: mine), "")
+        XCTAssertEqual(router.destination, .chat); XCTAssertNil(router.chatTarget)
+    }
+
+    /// 카드의 메모를 쓰기 시작하면 펼친 비서 입력칸을 접는다. 메모를 마친 뒤 자판을 가져가지 않는다.
+    func testOpenDockFoldsWhenACardFieldTakesTheKeyboard() {
+        XCTAssertTrue(SecretaryComposerDock.foldsAway(shown: true, folds: true, inlineFieldFocused: true))
+        XCTAssertFalse(SecretaryComposerDock.foldsAway(shown: true, folds: true, inlineFieldFocused: false))
+        XCTAssertFalse(SecretaryComposerDock.foldsAway(shown: true, folds: false, inlineFieldFocused: true))
+        XCTAssertTrue(SecretaryComposerDock.foldsAway(shown: false, folds: false, inlineFieldFocused: false))
+    }
+
     func testDockWritesOnlyToItsOwnRecipient() throws {
         let store = AppStore(demo: true, sampleOpening: .assistant, persistCredentials: false)
         let worker = try XCTUnwrap(store.members.first { $0.kind == "worker" })

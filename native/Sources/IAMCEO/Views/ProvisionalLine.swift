@@ -88,6 +88,7 @@ extension AppStore {
 struct ProvisionalLine: View {
     @Environment(AppStore.self) private var store
     @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.sidePanel) private var panel
     let decision: Decision
     /// 카드가 답을 보내는 중이거나 지금은 답할 수 없다.
     var locked = false
@@ -99,7 +100,7 @@ struct ProvisionalLine: View {
 
     var body: some View {
         // '2시간째'는 카드 값이 그대로여도 1분마다 맞춘다.
-        let _ = followRelativeTimes(store, visible: tabVisible)
+        let _ = followRelativeTimes(store, visible: tabVisible && panel == nil)
         if store.serverFeatures.provisionalDecisions, decision.status == "open", let notice = ProvisionalNotice(decision.provisional) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(notice.text)

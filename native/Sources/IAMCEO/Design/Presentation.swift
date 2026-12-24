@@ -215,7 +215,7 @@ struct EngineNotice: Sendable, Equatable {
     let text: String
     init?(_ engine: EngineState?) {
         switch engine?.state {
-        case "unresponsive": text = String(localized: "실행 엔진이 응답하지 않습니다. Mac에서 IAMCEO를 다시 시작해 주세요.")
+        case "unresponsive": text = String(localized: "실행 엔진이 응답하지 않습니다. 잠시 기다려도 그대로면 Mac을 다시 시작해 주세요.")
         case "version_mismatch": text = String(localized: "실행 엔진 버전이 맞지 않습니다. IAMCEO를 최신 버전으로 다시 설치해 주세요.")
         default: return nil
         }

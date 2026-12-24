@@ -311,6 +311,7 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
     orch.measureWork((name, work) => loopMonitor.run(name, work), name => loopMonitor.segment(name));
     const runtimeInfo = orch.runtimeInfo.bind(orch);
     orch.runtimeInfo = async () => ({ ...await runtimeInfo(), daemon: { ready, buildId: identity, version: VERSION }, ...(backups ? { backup: backups.status() } : {}) });
+    orch.backupHealth = () => backups?.status() ?? null;
     const context = { config, store, bus, orch, delivery: orch.deliveryRecovery, loopMonitor,
       daemon: () => ({ ready, buildId: identity, version: VERSION }),
       push: { store: push, providers: () => client!.status(), wake: () => worker?.wake() },

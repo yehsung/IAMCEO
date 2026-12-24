@@ -86,7 +86,9 @@ final class MemberCreationNotice {
             router.navigationNotice = String(localized: "팀장을 열지 못했습니다. 팀에서 준비 상태를 확인해 주세요.")
             return false
         }
-        router.move { router.openChat(memberID); router.focusComposer &+= 1 }
+        // 대화방을 없앤 화면에서는 새 팀장에게 바로 쓰는 입력칸을 연다.
+        if store.roomsHidden { router.move { router.writeDirectly(to: memberID) } }
+        else { router.move { router.openChat(memberID); router.focusComposer &+= 1 } }
         clear()
         return true
     }

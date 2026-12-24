@@ -83,6 +83,9 @@ private struct ChatConversation: View {
     @State private var presentedPreview = false
     /// 0.3.1: 빈 화면 감시·읽던 자리 감시의 상태 상자(참조라 바꿔도 몸체를 다시 계산하지 않는다).
     @State private var blankWatch = ChatBlankWatch()
+    /// 0.4.1: 글 목록에서 셈한 행. 재료가 같으면 다시 셈하지 않는다.
+    @State private var rowMemo = ChatRowMemo()
+    @Environment(\.chatRoomy) private var roomy
     /// 0.3.4: 방금 도착해 떠오를 글.
     @State private var arrivals = ChatArrivals()
     @State private var glideRoom = false
@@ -110,10 +113,7 @@ private struct ChatConversation: View {
     }
 
     private var scope: ChatScope { ChatScope(store: store, router: router) }
-    /// Z(0.2.6): my messages the bottom reply lines speak for (one per recipient; none in the archive).
-    private var replyMessageIDs: Set<String> {
-        store.isArchive ? [] : Set(ChatReplyBoard.statuses(displayed, names: replyNames).map(\.messageID))
-    }
+    private var look: ChatLook { ChatLook(desk: store.panelDesk, roomy: roomy) }
     /// The recipient as the reply line names it: the lead by its rank-bearing label ("결제 총괄"), a staff member by name
     /// (its rank when the name is empty).
     private var replyNames: [String: String] {
@@ -161,9 +161,9 @@ private struct ChatConversation: View {
                           historyInitialized: history?.initialized == true, storeChanged: history?.storeChanged == true,
                           bridging: history?.isBridging == true)
     }
-    /// 0.3.4: 보내기를 누른 바로 그때 그리는 내 글(iPhone 비서 칸). 서버 글과 id 가 같아, 확인이 오면 제자리에서 바뀐다.
+    /// 0.3.4: 보내기를 누른 바로 그때 그리는 내 글(메신저 모양의 비서 칸). 서버 글과 id 가 같아, 확인이 오면 제자리에서 바뀐다.
     private var echo: Message? {
-        guard ChatBubbleMetrics.messenger, !showingContext, store.isSecretaryThread(targetMemberID) else { return nil }
+        guard ChatBubbleMetrics.messenger(desk: store.panelDesk), !showingContext, store.isSecretaryThread(targetMemberID) else { return nil }
         return store.sendingEcho(to: targetMemberID)
     }
     private var items: [Message] {
@@ -183,26 +183,25 @@ private struct ChatConversation: View {
             && history?.hasOlder == true && history?.loading == nil && history?.isBridging == false
             && history?.storeChanged == false && !anchor.isPreservingPosition
     }
-    /// 0.3.1: 행을 그릴 때 함께 넘기는 값. 한 번 셈해 모든 행이 같이 쓴다.
-    private var rowContext: ChatRowContext {
-        let secretaryThread = scope.isSecretaryThread
-        // 0.3.1(A1): 비서 칸에서 받은 말풍선으로 그릴 글(비서가 쓴 글). 다른 칸은 비어 있어 지금 그대로다.
-        var bubbles = Set<String>()
-        if secretaryThread {
-            let ids = store.secretaryMemberIDs, members = store.members
-            bubbles = Set(displayed.filter { AppStore.isSecretaryMessage($0, secretaryIDs: ids, members: members) }.map(\.id))
-        }
+    /// 행을 셈할 재료. 몸체를 다시 계산할 때마다 만들지만 견주기만 하고, 셈은 달라졌을 때만 한다.
+    private var rowInput: ChatRowInput {
+        let secretaryThread = scope.isSecretaryThread, look = self.look
         // 0.3.1(A3): 대화 안 요청 카드. 새 서버(capabilities.secretaryChat)의 비서 칸만, 보관함은 빼고.
-        var cards: [String: [OwnerRequest]] = [:]
-        if scope.mode != nil && secretaryThread && store.serverSecretaryChat && !store.isArchive {
-            cards = RequestCardPlacement.anchors(store.requestBoard.all.map(store.shownRequest), shown: Set(displayed.map(\.id)))
-        }
-        // 0.3.1(A4): 결재 하나에 카드 하나. 같은 결재를 가리키는 비서 글 가운데 가장 최근 글만 다 열린 카드를 그린다.
-        let decisionCards = Set(ChatSecretaryRow.decisionCardOwners(displayed, bubbles: bubbles).values)
-        return ChatRowContext(replies: replyMessageIDs, unresolved: scope.unresolvedIDs,
-                              showsTarget: ChatHistoryKey.showsTargets(in: scope.historyScope),
-                              secretaryThread: secretaryThread, bubbles: bubbles, requestCards: cards, decisionCards: decisionCards,
-                              messenger: secretaryThread && ChatBubbleMetrics.messenger, latestMine: displayed.last(where: \.mine)?.id)
+        let cards = scope.mode != nil && secretaryThread && store.serverSecretaryChat && !store.isArchive
+        let messenger = secretaryThread && look.messenger
+        return ChatRowInput(messages: ChatThreadContent(items: displayed), members: secretaryThread ? store.members : [],
+                            secretaryIDs: secretaryThread ? store.secretaryMemberIDs : [], requests: cards ? store.requestBoard.all.map(store.shownRequest) : [],
+                            decisions: messenger && store.serverSecretaryChat && !store.isArchive ? store.decisions.filter(\.answersInChat) : [],
+                            secretaryThread: secretaryThread, archive: store.isArchive, messenger: messenger, look: look,
+                            day: Calendar.current.startOfDay(for: Date()))
+    }
+    private var rowPlan: ChatRowPlan { rowMemo.plan(for: rowInput) }
+    /// 0.3.1: 행을 그릴 때 함께 넘기는 값. 한 번 셈해 모든 행이 같이 쓴다.
+    private func rowContext(_ plan: ChatRowPlan) -> ChatRowContext {
+        ChatRowContext(replies: plan.replies, unresolved: scope.unresolvedIDs,
+                       showsTarget: ChatHistoryKey.showsTargets(in: scope.historyScope),
+                       secretaryThread: plan.secretaryThread, requestCards: plan.requestCards, decisionCards: plan.decisionCards,
+                       messenger: plan.messenger, look: plan.look, latestMine: plan.latestMine)
     }
 
     /// 행 하나(날짜 구분 줄 또는 글). 강조 테두리, 위치 보고, scroll id,
@@ -218,7 +217,7 @@ private struct ChatConversation: View {
                            secretaryThread: context.secretaryThread, bubble: bubble, groupEnd: groupEnd,
                            requestCards: context.requestCards[message.id] ?? [],
                            showsDecisionCard: message.decisionId.map { _ in context.decisionCards.contains(message.id) } ?? true,
-                           highlighted: highlighted, joinsAbove: bubble && gap == ChatBubbleMetrics.groupGap,
+                           highlighted: highlighted, joinsAbove: bubble && gap == context.look.groupGap,
                            latestMine: context.latestMine.map { $0.utf8.elementsEqual(message.id.utf8) } ?? true)
                 .overlay {
                     // 비서 말풍선은 말풍선 모양에 강조를 그린다(행은 칸 전체 폭이고 묶음 끝 시각이 테두리 아래에 깔렸다, 검토 app-ui-10).
@@ -244,8 +243,8 @@ private struct ChatConversation: View {
                 // Gaps are per row (see `chatThreadRows`): 10 like the web .th-list, 16 where the speaker side changes,
                 // 6 between my bubbles sent within two minutes. The padding sits outside each row's measured frame
                 // and scroll id, so anchoring and restoring still land on the row itself.
-                let context = rowContext
-                let rows = chatThreadRows(displayed, bubbles: context.bubbles, clock: context.messenger)
+                let plan = rowPlan
+                let context = rowContext(plan)
                 LazyVStack(alignment: .leading, spacing: 0) {
                     historyControls
                         .chatScrollRow(id: "history-top", coordinateSpace: scopeID)
@@ -259,12 +258,12 @@ private struct ChatConversation: View {
                                 .padding(.top, 10)
                         }
                     }
-                    ForEach(rows) { row in rowView(row, context: context) }
+                    ForEach(plan.rows) { row in rowView(row, context: context) }
                     // 0.3.2: 답 줄·아래 여백·맨 아래 표시도 글과 같은 LazyVStack 에 둔다. 밖에 두면 그 자리는 목록이 어림한 높이로 정해져, 어림이 어긋난
                     // 문서에서는 맨 아래로 굴려도 글이 없는 빈 자리였다(iPhone 첫 열기·탭 돌아오기, 12-22). 0.3.1 처럼 맨 아래 글들을 밖의 VStack 으로
                     // 나누면 앞쪽 글이 그 뒤에 겹친다(라이브 DB 사본 72~397pt). 안에 두면 늘 마지막 글 바로 아래다.
                     if !context.replies.isEmpty {
-                        ChatReplyIndicators(messages: displayed, names: replyNames, secretaryThread: context.secretaryThread)
+                        ChatReplyIndicators(messages: plan.replyMessages, names: replyNames, secretaryThread: context.secretaryThread)
                             .chatScrollRow(id: ChatThreadLayout.replyLineRow, coordinateSpace: scopeID)
                             .id(ChatThreadLayout.replyLineID)
                             .padding(.top, 12)
@@ -274,21 +273,26 @@ private struct ChatConversation: View {
                     Color.clear.frame(height: 1).id(Self.bottomID)
                         .chatScrollRow(id: "history-bottom", coordinateSpace: scopeID)
                         .accessibilityHidden(true)
-                        .padding(.top, context.messenger ? 10 + pillSpace : CEContentColumn.bottomSpace)
+                        .padding(.top, context.messenger ? (isMac ? 30 : 10) + pillSpace : CEContentColumn.bottomSpace)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { ChatScrollHostProbe(anchor: anchor, scope: scopeID).frame(width: 0, height: 0) }
                 // The one content column (880 with 24 gutters, so cards and bubbles line up with the docked composer).
                 // 새 글이 붙는 동안의 빈 자리는 LazyVStack 밖의 여백이다. 안에 조건부 행으로 두면 목록의 배치가 끝없이 돌아 앱이 굳는다(12-23 시험).
-                .ceContentColumn(top: 14, bottom: context.messenger && needsGlideRoom(pillSpace: pillSpace) ? 72 : 0)
+                // 0.4.1: 세 칸 화면은 여백 40(좁으면 20). 글 폭은 입력칸과 같이 많아야 800 이다. 다른 화면은 ceContentColumn 과 같은 값이다.
+                .padding(.horizontal, look.gutter)
+                .padding(.top, 14).padding(.bottom, !isMac && context.messenger && needsGlideRoom(pillSpace: pillSpace) ? 72 : 0)
+                .frame(maxWidth: 880)
+                .frame(maxWidth: .infinity)
             }
+            .environment(\.chatLook, look)
             .modifier(ChatThreadBottomAnchor())
             .chatScrollAnchoring(anchor, scope: scopeID)
             .id(listGeneration)
             .background(GeometryReader { geometry in
-                Color.clear.onAppear { viewportHeight = geometry.size.height }
+                Color.clear.onAppear { if viewportHeight != geometry.size.height { viewportHeight = geometry.size.height } }
                     .onChange(of: geometry.size) { old, size in
-                        viewportHeight = size.height
+                        if viewportHeight != size.height { viewportHeight = size.height }
                         // 0.3.1(F4): 대화 칸 크기가 바뀌었다(높이: 위쪽 메모 띠·입력칸·키보드, 너비: Mac 요청판 칸 여닫기·창 크기).
                         // 너비가 바뀌면 모든 행이 줄바꿈을 다시 해 LazyVStack 어림이 흔들린다(critic A12). 붙어 있으면 다시 맨 아래로.
                         if ChatThreadLayout.resized(from: old, to: size) { refit(proxy) }
@@ -306,7 +310,7 @@ private struct ChatConversation: View {
                         jumpButton(proxy).padding(.bottom, pillSpace).transition(reduceMotion || isMac ? .opacity : .scale(scale: 0.7, anchor: .bottom).combined(with: .opacity))
                     }
                 }
-                .animation(isMac ? nil : .snappy(duration: 0.26), value: pinned)
+                .animation(isMac ? CEMotion.use(CEMotion.fade, reduce: reduceMotion) : .snappy(duration: 0.26), value: pinned)
             }
             #if os(iOS)
             // 빠른 답: 입력칸 바로 위, 목록이 남겨 둔 자리(pillSpace)에 뜬다. 목록 안이라 손가락이 닿는다.
@@ -534,6 +538,13 @@ private struct ChatConversation: View {
               router.navigationRevision == navigationRevision, router.projectResetRevision == projectRevision,
               router.chatMessageID?.utf8.elementsEqual(id.utf8) == true,
               router.chatTarget.map({ Data($0.utf8) }) == targetMemberID.map({ Data($0.utf8) }) else { return }
+        if store.roomsHidden {
+            // 팀 칸이 없는 화면: 다른 칸의 글은 한 장으로 열고 대화는 읽던 자리로 둔다.
+            switch destination {
+            case .member, .team: router.chatMessageID = nil; router.showRecord(messageID: id); return
+            case .project, .owner, .unknown: break
+            }
+        }
         switch destination {
         case .member(let memberID): router.openChat(memberID, messageID: id)
         case .project, .owner: router.openChat(nil, messageID: id)
@@ -639,7 +650,8 @@ private struct ChatConversation: View {
     }
     /// 입력칸 위에 떠 있는 빠른 답 줄의 자리(없으면 0).
     private var pillSpace: CGFloat {
-        ChatBubbleMetrics.messenger && ChatQuickReplies.offer(store: store, router: router, drafts: drafts) != nil ? pillRow : 0
+        // Mac 의 빠른 답은 목록 밖의 줄이다. 여기서 쓰던 글을 읽지 않아야 글자를 칠 때마다 대화가 다시 셈해지지 않는다.
+        !isMac && ChatBubbleMetrics.messenger && ChatQuickReplies.offer(store: store, router: router, drafts: drafts) != nil ? pillRow : 0
     }
     private func holdGlideRoom() {
         glideRoom = true; glideRoomTask?.cancel()
@@ -665,7 +677,23 @@ private struct ChatConversation: View {
         if Self.probing { probe(frames) }
         #endif
         if anchor.isInteracting && !wasInteracting { intentUsed = false }
-        wasInteracting = anchor.isInteracting
+        if wasInteracting != anchor.isInteracting { wasInteracting = anchor.isInteracting }
+        // 0.4.1: 오른쪽 칸을 여닫아 줄바꿈이 다시 됐다. 위의 어림이 크게 바뀌어 읽던 행이 화면 밖으로 나갔으면 그 행으로 되돌린다
+        // (행이 아직 보이면 아래의 '읽던 자리 지키기'가 맞춘다).
+        let width = frames.values.map(\.width).max() ?? 0
+        let rewrapped = blankWatch.rowWidth > 0 && width > 0 && abs(blankWatch.rowWidth - width) > 0.5
+        if width > 0 { blankWatch.rowWidth = width }
+        if isMac, rewrapped, !pinned, restoring == nil, !anchor.isInteracting, !anchor.isPreservingPosition,
+           let reading, frames[reading.messageID] == nil, contains(row: reading.messageID) {
+            beginRestoring(ChatHistoryAnchor(messageID: reading.messageID, offset: Double(reading.top)), proxy: proxy)
+            let revision = scrollRevision
+            Task { @MainActor in
+                await Task.yield()
+                guard isVisible, scrollRevision == revision, restoring != nil else { return }
+                roll(proxy, to: reading.messageID, .top)
+            }
+            return
+        }
         // 되돌리는 사이 사람이 넘기기 시작했으면 그 사람이 고른 자리가 맞다. 손을 뗀 뒤 튕겨 돌아가지 않게 되돌리기를 그친다.
         if let target = restoring, anchor.isInteracting { finishRestoring(target) }
         if let restoring {
@@ -701,12 +729,13 @@ private struct ChatConversation: View {
             if let bottom = frames["history-bottom"] {
                 let nearBottom = bottom.maxY <= viewportHeight + 80
                 // During content growth retain the prior pin; real user scrolling may unpin it.
-                if anchor.isInteracting || nearBottom { pinned = nearBottom }
+                if anchor.isInteracting || nearBottom, pinned != nearBottom { pinned = nearBottom }
                 if pinned && !nearBottom && !anchor.isInteracting && !blankWatch.gliding { follow = true }
-            } else if anchor.isInteracting { pinned = false }
+            } else if anchor.isInteracting { if pinned { pinned = false } }
             // 0.3.2: 맨 아래 표시도 LazyVStack 안이라 화면에서 멀면 위치가 없다. 붙어 있었으면(내용이 크게 늘었다) 따라간다.
             else if pinned && !blankWatch.gliding { follow = true }
-            reading = ChatScrollAnchor.firstVisible(frames: frames, viewportHeight: viewportHeight)
+            let seen = ChatScrollAnchor.firstVisible(frames: frames, viewportHeight: viewportHeight)
+            if reading != seen { reading = seen }
             if let reading { blankWatch.lastReading = reading }
             savePositionCalmly()
         }
@@ -747,7 +776,7 @@ private struct ChatConversation: View {
     /// 맨 아래 따라가기의 첫 목표: 답 줄이 있으면 답 줄, 없으면 마지막 글 행.
     private var lastRowTarget: String? {
         guard let last = displayed.last else { return nil }
-        return replyMessageIDs.isEmpty ? chatMessageRowID(last.id) : ChatThreadLayout.replyLineID
+        return rowPlan.replies.isEmpty ? chatMessageRowID(last.id) : ChatThreadLayout.replyLineID
     }
 
     /// F2: 맨 아래 따라가기는 모두 이 길이다. 마지막 실제 행(답 줄이 있으면 답 줄)으로 굴린 뒤 맨 아래 표시로 굴려 아래 여백까지
@@ -1077,7 +1106,7 @@ struct ChatThreadContent: Equatable {
                 && a.decisionId == b.decisionId && a.fileId == b.fileId && a.delivery == b.delivery && a.deliveryNote == b.deliveryNote
                 && a.reply == b.reply else { return false }
             // 0.3.1: 비서 글의 빠른 답·기억 칩은 나중에 붙을 수 있다(그 턴에 결정을 남기면 서버가 고친다).
-            guard a.choices == b.choices && a.memory == b.memory && a.ownerMemory == b.ownerMemory && a.replyTo == b.replyTo else { return false }
+            guard a.choices == b.choices && a.memory == b.memory && a.ownerMemory == b.ownerMemory && a.sources == b.sources && a.replyTo == b.replyTo else { return false }
             guard a.fileIds.map({ Data($0.utf8) }) == b.fileIds.map({ Data($0.utf8) })
                 && a.supersedes.map({ Data($0.utf8) }) == b.supersedes.map({ Data($0.utf8) })
                 && a.supersededBy.map({ Data($0.utf8) }) == b.supersededBy.map({ Data($0.utf8) })
@@ -1127,6 +1156,85 @@ enum ChatThreadRow: Identifiable {
     }
 }
 
+/// 0.4.1: 행을 정하는 재료. 이것이 같으면 행도 같다.
+struct ChatRowInput: Equatable {
+    var messages = ChatThreadContent(items: [])
+    /// 비서 칸에서만 채운다(비서가 쓴 글을 가른다).
+    var members: [Member] = []
+    var secretaryIDs: Set<String> = []
+    /// 대화 안 요청 카드로 그릴 요청.
+    var requests: [OwnerRequest] = []
+    /// 대화 안에서 답하는 결재(메신저 모양에서만). 카드의 제목과 같은 말풍선을 뺄 때 본다.
+    var decisions: [Decision] = []
+    var secretaryThread = false
+    var archive = false
+    var messenger = false
+    var look = ChatLook()
+    /// 날짜 줄의 '오늘'·'어제'가 바뀌는 날.
+    var day = Date.distantPast
+}
+
+/// 행과, 행을 그릴 때 함께 쓰는 값.
+@MainActor struct ChatRowPlan {
+    let rows: [ChatThreadRow]
+    /// 답 줄이 대신 말하는 내 글, 답 줄을 셈할 글.
+    let replies: Set<String>
+    let replyMessages: [Message]
+    /// 0.3.1(A1): 비서 칸에서 받은 말풍선으로 그릴 글(비서가 쓴 글). 다른 칸은 비어 있다.
+    let bubbles: Set<String>
+    let requestCards: [String: [OwnerRequest]]
+    let decisionCards: Set<String>
+    let latestMine: String?
+    let secretaryThread: Bool
+    let messenger: Bool
+    let look: ChatLook
+
+    init(_ input: ChatRowInput) {
+        let messages = input.messages.items
+        secretaryThread = input.secretaryThread; messenger = input.messenger; look = input.look
+        replyMessages = input.archive ? [] : ChatReplyFeed.relevant(messages)
+        replies = Set(ChatReplyBoard.statuses(replyMessages, names: [:]).map(\.messageID))
+        let bubbles = input.secretaryThread
+            ? Set(messages.filter { AppStore.isSecretaryMessage($0, secretaryIDs: input.secretaryIDs, members: input.members) }.map(\.id)) : []
+        self.bubbles = bubbles
+        let cards = input.requests.isEmpty ? [:] : RequestCardPlacement.anchors(input.requests, shown: Set(messages.map(\.id)))
+        requestCards = cards
+        // 0.3.1(A4): 결재 하나에 카드 하나. 같은 결재를 가리키는 비서 글 가운데 가장 최근 글만 다 열린 카드를 그린다.
+        let owners = Set(ChatSecretaryRow.decisionCardOwners(messages, bubbles: bubbles).values)
+        decisionCards = owners
+        latestMine = messages.last(where: \.mine)?.id
+        var spacing = ChatCardSpacing()
+        if input.messenger {
+            let decisions = Dictionary(input.decisions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for message in messages {
+                let decision = owners.contains(message.id) ? message.decisionId.flatMap { decisions[$0] } : nil
+                if decision != nil || cards[message.id] != nil { spacing.ends.insert(message.id) }
+                if let decision, ChatSecretaryRow.parts(message, card: decision).isEmpty { spacing.starts.insert(message.id) }
+            }
+        }
+        rows = chatThreadRows(messages, bubbles: bubbles, clock: input.messenger, look: input.look, cards: spacing)
+    }
+}
+
+/// 카드로 끝나는 글과 카드로 시작하는 글(말풍선 없이 카드만 남은 글). 메신저 모양에서 카드 앞뒤에 틈을 더 둔다.
+struct ChatCardSpacing: Equatable {
+    var starts: Set<String> = []
+    var ends: Set<String> = []
+}
+
+/// 마지막 재료와 그 셈. 참조라 바꿔도 몸체를 다시 계산하지 않는다.
+@MainActor final class ChatRowMemo {
+    private var key: ChatRowInput?
+    private var cached: ChatRowPlan?
+    private(set) var builds = 0
+    func plan(for input: ChatRowInput) -> ChatRowPlan {
+        if let cached, key == input { return cached }
+        let plan = ChatRowPlan(input)
+        key = input; cached = plan; builds += 1
+        return plan
+    }
+}
+
 /// 0.3.1: 행 하나를 그릴 때 함께 넘기는 값.
 /// 비서 칸 표지(secretaryThread)는 0.3.1 비서 말풍선·읽는 중(A2)이 쓰는 자리다.
 private struct ChatRowContext {
@@ -1137,14 +1245,13 @@ private struct ChatRowContext {
     var showsTarget: Bool
     /// 비서 모드의 비서 칸(대표 대화)인가.
     var secretaryThread: Bool
-    /// 0.3.1(A1): 받은 말풍선으로 그릴 비서 글. 비서 칸이 아니면 비어 있다.
-    var bubbles: Set<String> = []
     /// 0.3.1(A3): 글 id → 그 글 아래에 붙일 요청 카드. 비서 칸·새 서버가 아니면 비어 있다.
     var requestCards: [String: [OwnerRequest]] = [:]
     /// 0.3.1(A4): 결재 카드를 다 열린 카드로 그릴 비서 글(같은 결재를 가리키는 글 가운데 가장 최근 것).
     var decisionCards: Set<String> = []
-    /// 0.3.4: iPhone 비서 칸의 메신저 모양.
+    /// 0.3.4: 비서 칸의 메신저 모양(iPhone, 0.4.1 Mac 의 세 칸 화면).
     var messenger = false
+    var look = ChatLook()
     /// 내 글 가운데 가장 최근 글.
     var latestMine: String?
 }
@@ -1174,12 +1281,17 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
 /// 0.3.1(A1) 비서 칸: `bubbles`(비서 글)는 받은 말풍선이다. 같은 사람의 잇단 말풍선(2분 안, 같은 날)은 한 묶음으로 4 간격,
 /// 묶음 사이·말하는 쪽이 바뀌는 곳은 12(메신저 묶기). 시각은 묶음의 마지막 말풍선에만 단다(groupEnd).
 /// 0.3.4 `clock`(iPhone 비서 칸): 글마다 시각을 다는 대신, 날이 바뀌거나 30분 넘게 떨어진 곳에 가운데 시각 한 줄('오늘 14:20'·'15:05').
-@MainActor func chatThreadRows(_ messages: [Message], bubbles: Set<String> = [], clock: Bool = false) -> [ChatThreadRow] {
+/// 0.4.1 `look`: Mac 의 세 칸 화면은 같은 사람 2·바뀌는 곳 12. `cards`: 카드 앞뒤는 2분 안이라도 틈을 더 둔다.
+@MainActor func chatThreadRows(_ messages: [Message], bubbles: Set<String> = [], clock: Bool = false, look: ChatLook = ChatLook(),
+                               cards: ChatCardSpacing = ChatCardSpacing()) -> [ChatThreadRow] {
+    // Mac 의 메신저 모양.
+    let tight = isMac && clock
     var rows: [ChatThreadRow] = []
     rows.reserveCapacity(messages.count + 4)
     var lastDay: String?
     var used = Set<String>()
     var previous: (side: ChatSide, date: Date?)?
+    var previousCard = false
     var afterDay = false
     let calendar = Calendar.current
     // 이어지는 글은 대개 같은 날이다. 날짜 구성요소 계산은 날이 바뀔 때만 한다.
@@ -1210,22 +1322,23 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
         if afterDay || previous == nil {
             gap = 10
         } else if side == .bubble, previous?.side == .bubble, let before = previous?.date, let date, abs(date.timeIntervalSince(before)) < 120 {
-            gap = ChatBubbleMetrics.groupGap
+            gap = previousCard || cards.starts.contains(message.id) ? min(8, look.betweenGroups) : look.groupGap
         } else if side == .bubble || previous?.side == .bubble {
-            gap = ChatBubbleMetrics.betweenGroups
+            gap = look.betweenGroups
         } else if let previous, previous.side != side {
-            gap = 16
+            gap = tight ? look.betweenGroups : 16
         } else if side == .mine, let before = previous?.date, let date, abs(date.timeIntervalSince(before)) < 120 {
-            gap = 6
+            gap = tight ? previousCard ? 8 : look.groupGap : 6
         } else {
-            gap = 10
+            gap = tight ? look.betweenGroups : 10
         }
         // 이 말풍선이 앞 말풍선 묶음에 이어지면 앞 말풍선은 묶음 끝이 아니다(시각을 떼어 낸다).
-        if side == .bubble, gap == ChatBubbleMetrics.groupGap, case .message(let last, let lastGap, true, true)? = rows.last {
+        if side == .bubble, gap == look.groupGap, case .message(let last, let lastGap, true, true)? = rows.last {
             rows[rows.count - 1] = .message(last, gap: lastGap, bubble: true, groupEnd: false)
         }
         rows.append(.message(message, gap: gap, bubble: bubble, groupEnd: true))
         previous = (side, date)
+        previousCard = cards.ends.contains(message.id)
         afterDay = false
     }
     return rows

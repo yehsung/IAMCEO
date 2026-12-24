@@ -121,10 +121,14 @@ struct CapabilityFlags: Codable, Sendable {
     var glance: Bool? = nil
     /// 0.3.4: 잠금화면 실시간 표시를 직접 고쳐 줄 수 있는 서버(자기 APNs 키가 있다). 없거나 false 면 켜기를 숨긴다.
     var glancePush: Bool? = nil
+    /// 0.4.0: 알림에 보일 비서 글의 앞부분을 주는 서버. 옛 서버는 없다(그 설정을 켤 수 없다).
+    var noticePreview: Bool? = nil
     /// 0.3.5: 요청 항목(GET /api/projects/:id/requests/:requestId/items, OwnerRequest.itemCounts, Decision.textCheck)을 주는 서버. 옛 서버는 없다(그 줄과 목록을 그리지 않는다).
     var requestItems: Bool? = nil
     /// 0.3.5: 상태 동기화에서 바뀐 칸만 주는 서버(SyncParts). 옛 서버는 없다(예전처럼 전체를 받는다).
     var syncParts: Bool? = nil
+    /// 0.4.0: 터미널의 지난 내용 보기 연결(TerminalReader)을 아는 서버. 옛 서버는 없다(그 연결임을 알리지 않고 보통 조작 연결로 연다).
+    var terminalReading: Bool? = nil
     /// 0.4.0: 예약(GET /api/projects/:id/schedules, PATCH·DELETE /api/schedules/:id)을 아는 서버. 옛 서버는 없다(예약 칸을 그리지 않는다).
     var schedules: Bool? = nil
     /// 0.4.0: 비서가 대표를 부르는 이름(Settings.ownerAddress)을 받는 서버. 옛 서버는 없다(이름 칸을 그리지 않는다).
@@ -145,6 +149,8 @@ struct CapabilityFlags: Codable, Sendable {
     var briefing: Bool? = nil
     var suggestions: Bool? = nil
     var ownerMemory: Bool? = nil
+    var recall: Bool? = nil
+    var projectMemory: Bool? = nil
 }
 /// 0.4.0: 이 서버에서 되는 새 기능. 서버가 true 로 실은 것만 켜진다. 처음 값(모두 꺼짐)은 옛 서버와 같다.
 struct ServerFeatures: Sendable, Equatable {
@@ -171,13 +177,21 @@ struct ServerFeatures: Sendable, Equatable {
     var suggestions = false
     /// 비서가 기억하는 대표의 취향.
     var ownerMemory = false
+    /// 터미널의 지난 내용 보기 연결.
+    var terminalReading = false
+    /// 비서가 지난 기록을 찾고 답에 근거를 붙인다(Message.sources).
+    var recall = false
+    /// 이 프로젝트에서 알아 둘 것.
+    var projectMemory = false
 }
 extension ServerFeatures {
     init(_ flags: CapabilityFlags?) {
         self.init(interject: flags?.interject == true, provisionalDecisions: flags?.provisionalDecisions == true, buildQueue: flags?.buildQueue == true,
                   changes: flags?.changes == true, mergeCards: flags?.mergeCards == true, checkpoints: flags?.checkpoints == true,
                   github: flags?.github == true, programs: flags?.programs == true, preview: flags?.preview == true, leftovers: flags?.leftovers == true,
-                  briefing: flags?.briefing == true, suggestions: flags?.suggestions == true, ownerMemory: flags?.ownerMemory == true)
+                  briefing: flags?.briefing == true, suggestions: flags?.suggestions == true, ownerMemory: flags?.ownerMemory == true,
+                  terminalReading: flags?.terminalReading == true,
+                  recall: flags?.recall == true, projectMemory: flags?.projectMemory == true)
     }
 }
 

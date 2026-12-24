@@ -22,7 +22,18 @@ extension AppStore {
     /// 이 주소의 연결을 지웠다. 알림 확장이 읽던 그 서버의 프로젝트 이름도 지운다.
     func forgetProjectNames(for endpoint: String, keeper: ProjectNameKeeper? = ProjectNameKeeper.shared) {
         guard let keeper, !isDemo, let address = (try? ServerEndpoint(endpoint))?.url.absoluteString else { return }
-        for (serverID, known) in knownServerEndpoints where known == address { keeper.forget(serverID: serverID) }
+        for (serverID, known) in knownServerEndpoints where known == address { keeper.forget(serverID: serverID); noticePreview?.forget(serverID: serverID) }
+    }
+
+    /// 0.4.0: 알림에 비서 글의 앞부분을 보이는 설정이 쓸 연결. 아직 붙지 않았으면 nil.
+    var noticePreviewLink: NoticePreviewService.Link? {
+        guard let api, let serverID, let credentials = connectedCredentials, let device = pushNotifications?.installationID else { return nil }
+        return NoticePreviewService.Link(serverID: serverID, endpoint: credentials.endpoint, device: device, keys: api)
+    }
+    /// 켠 iPhone 이면 이 서버에 열쇠를 맞춰 둔다. 서버가 무엇을 할 수 있는지 모르는 동안에는 건드리지 않는다.
+    func syncNoticePreview() async {
+        guard let noticePreview, noticePreview.isOn, !isDemo, capabilitiesLoaded, !capabilityProbeFailed else { return }
+        await noticePreview.settle(noticePreviewLink, supported: serverNoticePreview)
     }
     private var glanceEnvironment: PushEnvironment {
         PushNotificationService.environment(infoValue: Bundle.main.object(forInfoDictionaryKey: "IAMCEOPushEnvironment") as? String)
@@ -44,7 +55,7 @@ extension AppStore {
     func openPendingGlance(router: Router) async {
         guard let destination = pendingGlance, !isDemo else { return }
         guard api != nil, connectionStatus == .connected, let selected = selectedProjectID, state?.project.id == selected else {
-            if bootstrap != nil { router.closeSheets(); router.go(destination.screen) }
+            if bootstrap != nil { router.closeSheets(); router.go(destination.screen(panels: router.panels)) }
             return
         }
         pendingGlance = nil
@@ -54,13 +65,13 @@ extension AppStore {
         router.closeSheets()
         if changes, let project { await selectProject(id: project) }
         var route = NotificationRoute(target: .home)
-        route.screen = destination.screen
+        route.screen = destination.screen(panels: panelDesk && !router.usesPhoneNavigation)
         router.applyNotification(route, afterProjectChange: changes, resetRevision: reset)
         if destination == .host { router.hostDetailRequested = hostStatusSupported == true }
     }
 }
 
 private extension GlanceDestination {
-    /// 한도와 Mac 의 값은 홈의 '메인 컴퓨터'에 있다.
-    var screen: Destination { switch self { case .inbox: .inbox; case .chat: .chat; case .host: .home } }
+    /// 한도와 Mac 의 값은 홈의 '메인 컴퓨터'에, Mac 의 세 칸에서는 현황 칸에 있다.
+    func screen(panels: Bool) -> Destination { switch self { case .inbox: .inbox; case .chat: .chat; case .host: panels ? .team : .home } }
 }

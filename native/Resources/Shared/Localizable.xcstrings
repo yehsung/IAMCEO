@@ -3469,6 +3469,16 @@
         }
       }
     },
+    "%@가 설치돼 있지 않습니다. 서버가 도는 Mac에 설치하거나 다른 AI를 골라 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn't installed. Install it on the Mac that runs the server, or choose another AI."
+          }
+        }
+      }
+    },
     "%@가 실행 호스트에 설치돼 있지 않습니다. 설정의 실행 환경을 확인하세요." : {
       "localizations" : {
         "en" : {
@@ -5720,12 +5730,22 @@
         }
       }
     },
-    "같은 Wi-Fi에 연결되어 있거나 두 기기의 Tailscale이 켜져 있는지, Mac의 IAMCEO가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요." : {
+    "두 기기의 Tailscale이 켜져 있고 같은 계정으로 로그인되어 있는지, Mac이 깨어 있고 IAMCEO가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check that both devices are on the same Wi-Fi or have Tailscale on, that IAMCEO is on on the Mac, and that the server address is right."
+            "value" : "Check that Tailscale is on and signed in to the same account on both devices, that the Mac is awake with IAMCEO on, and that the server address is right."
+          }
+        }
+      }
+    },
+    "IAMCEO 서버가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요. 다른 Mac에 연결한다면 두 Mac의 Tailscale이 켜져 있고 같은 계정으로 로그인되어 있는지, 그 Mac이 깨어 있는지도 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check that the IAMCEO server is on and that the server address is right. If you are connecting to another Mac, also check that Tailscale is on and signed in to the same account on both Macs, and that the other Mac is awake."
           }
         }
       }
@@ -8927,6 +8947,16 @@
         }
       }
     },
+    "이 위치에서 연 IAMCEO로는 서버를 시작할 수 없습니다. IAMCEO를 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO can't start the server from its current location. Move IAMCEO to the Applications folder, then open it again."
+          }
+        }
+      }
+    },
     "로컬 실행 서비스를 시작할 수 없습니다. 앱의 실행 파일과 macOS 권한을 확인하세요." : {
       "localizations" : {
         "en" : {
@@ -11394,6 +11424,138 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connecting view…"
+          }
+        }
+      }
+    },
+    "서버에 연결하는 중…" : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting to the server…"
+          }
+        }
+      }
+    },
+    "지난 내용을 불러오는 중…" : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading earlier output…"
+          }
+        }
+      }
+    },
+    "지난 내용 보는 중 · 지시는 잠시 대기합니다" : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viewing earlier output · Instructions will wait"
+          }
+        }
+      }
+    },
+    "지난 내용을 보는 동안 보낸 지시는 잠시 대기합니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instructions you send wait while you view earlier output."
+          }
+        }
+      }
+    },
+    "다른 기기에서 터미널을 조작하고 있어 지난 내용을 볼 수 없습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another device is controlling the terminal, so earlier output isn't available."
+          }
+        }
+      }
+    },
+    "팀원이 지시를 받는 중이라 지난 내용을 볼 수 없습니다. 잠시 뒤 다시 스크롤해 주세요." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This member is receiving an instruction, so earlier output isn't available. Try scrolling again in a moment."
+          }
+        }
+      }
+    },
+    "지난 내용을 불러오지 못했습니다. 잠시 뒤 다시 스크롤해 주세요." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load earlier output. Try scrolling again in a moment."
+          }
+        }
+      }
+    },
+    "서버에 연결된 뒤 지난 내용을 볼 수 있습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can see earlier output once connected to the server."
+          }
+        }
+      }
+    },
+    "메인 창에 이 팀원의 프로젝트를 열면 지난 내용을 볼 수 있습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open this member's project in the main window to see earlier output."
+          }
+        }
+      }
+    },
+    "한동안 움직이지 않아 맨 아래로 돌아왔습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Returned to the bottom after a while without scrolling."
+          }
+        }
+      }
+    },
+    "지난 내용 보기가 끝나 맨 아래로 돌아왔습니다." : {
+      "comment" : "0.4.0 터미널: 다른 기기가 입력을 시작했거나 승인에 답해 지난 내용 보기를 끝냄",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viewing earlier output ended, so the view returned to the bottom."
+          }
+        }
+      }
+    },
+    "연결이 끊겨 맨 아래로 돌아왔습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection dropped, so the view returned to the bottom."
           }
         }
       }
@@ -15235,12 +15397,12 @@
         }
       }
     },
-    "실행 엔진이 응답하지 않습니다. Mac에서 IAMCEO를 다시 시작해 주세요." : {
+    "실행 엔진이 응답하지 않습니다. 잠시 기다려도 그대로면 Mac을 다시 시작해 주세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The engine isn't responding. Restart IAMCEO on the Mac."
+            "value" : "The engine isn't responding. If it stays this way, restart the Mac."
           }
         }
       }
@@ -22746,6 +22908,74 @@
         }
       }
     },
+    "그림 %lld" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld picture"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pictures"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "그림 %lld"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "자료 %lld" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "자료 %lld"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "첨부 %lld개를 확인하지 못했습니다: %@: %@" : {
       "localizations" : {
         "en" : {
@@ -23687,34 +23917,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Close terminal"
-          }
-        }
-      }
-    },
-    "보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 끌어서 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다." : {
-      "comment" : "0.3.5 iPhone 터미널",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 스크롤해 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "While you only watch, you can see just this screen. Start input to drag back through earlier output. Instructions you send wait until you finish."
-          }
-        }
-      }
-    },
-    "입력 시작하고 지난 내용 보기" : {
-      "comment" : "0.3.5 iPhone 터미널",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start input and scroll back"
           }
         }
       }
@@ -28671,6 +28873,16 @@
         }
       }
     },
+    "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name and folder were saved, but assistant mode was not changed."
+          }
+        }
+      }
+    },
     "메인 컴퓨터" : {
       "comment" : "0.3.0 '메인 컴퓨터' 상태 카드(홈 맨 위 카드, 자세히 보기 시트)",
       "localizations" : {
@@ -32282,6 +32494,237 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "See in team news"
+          }
+        }
+      }
+    },
+    "PM 보고만 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM reports only"
+          }
+        }
+      }
+    },
+    "%@ · 결재 %lld건 · 상세 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · decisions: %2$lld · view details"
+          }
+        }
+      }
+    },
+    "%@ · 상세 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · view details"
+          }
+        }
+      }
+    },
+    "기록 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See record"
+          }
+        }
+      }
+    },
+    "답하기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply"
+          }
+        }
+      }
+    },
+    "대화에서 이 말 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See this message in the chat"
+          }
+        }
+      }
+    },
+    "명부에서 빠진 팀장의 보고와 팀 운영 기록까지 봅니다" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes reports from staff no longer on the roster and team operation records"
+          }
+        }
+      }
+    },
+    "보낸 글 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See sent message"
+          }
+        }
+      }
+    },
+    "보류된 말이 있습니다" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A message is on hold"
+          }
+        }
+      }
+    },
+    "상세 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View details"
+          }
+        }
+      }
+    },
+    "서버가 받았습니다. CLI에 들어갔는지는 보낸 글의 전달 상태로 확인하세요." : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server received it. Check the sent message's delivery status to see whether it reached the CLI."
+          }
+        }
+      }
+    },
+    "쓰던 글 이어 쓰기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue draft"
+          }
+        }
+      }
+    },
+    "이전 것 더 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show earlier"
+          }
+        }
+      }
+    },
+    "전달되지 않은 말이 있는 사람 %lld명" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People with undelivered messages: %lld"
+          }
+        }
+      }
+    },
+    "전달하지 못한 말이 있습니다" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A message couldn't be delivered"
+          }
+        }
+      }
+    },
+    "직접 보낸 말" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent directly by you"
+          }
+        }
+      }
+    },
+    "최근 보고" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent reports"
+          }
+        }
+      }
+    },
+    "최근 보고 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See latest report"
+          }
+        }
+      }
+    },
+    "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 보고는 팀 화면에서 봅니다." : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, the assistant takes what you say and answers right away, and hands the work to the PM (the current lead). Reports from the PM and staff are on the Team screen."
+          }
+        }
+      }
+    },
+    "팀 전체 기록" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All team records"
+          }
+        }
+      }
+    },
+    "팀 전체 기록 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View all team records"
           }
         }
       }
@@ -38365,6 +38808,872 @@
         }
       }
     },
+    "어느 결재의 답인지 고릅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose which decision this answers"
+          }
+        }
+      }
+    },
+    "켜고 보내면 이 글이 결재의 답이 됩니다. 끄면 대화로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on to send this as your answer to the decision. Leave off to send it as a chat message"
+          }
+        }
+      }
+    },
+    "누르면 대화로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click to send it as a chat message instead"
+          }
+        }
+      }
+    },
+    "‘%@’의 답으로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answers “%@”"
+          }
+        }
+      }
+    },
+    "결재 답으로 보내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send as decision answer"
+          }
+        }
+      }
+    },
+    "결재에 답했습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision answered"
+          }
+        }
+      }
+    },
+    "결재에 답할 내용" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your answer to the decision"
+          }
+        }
+      }
+    },
+    "이 자료에 대해 %@에게 말하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message %@ about this file"
+          }
+        }
+      }
+    },
+    "이 서버에서는 결재 답에 첨부를 보낼 수 없습니다. 첨부를 빼고 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server can't take attachments with a decision answer. Remove them and send again."
+          }
+        }
+      }
+    },
+    "답변 결과를 확인하지 못했습니다. 쓴 글은 남겼습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm your answer was received. Your text is still here."
+          }
+        }
+      }
+    },
+    "그 사이 결재가 바뀌어 보내지 않았습니다. 다시 보내면 대화로 갑니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The decision changed, so nothing was sent. Sending again posts this as a chat message."
+          }
+        }
+      }
+    },
+    "결재 답은 연결된 뒤에 보낼 수 있습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can answer the decision once you're connected"
+          }
+        }
+      }
+    },
+    "결재 답을 보내는 중입니다. 끝난 뒤 다시 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending your answer to the decision. Try again when it's done."
+          }
+        }
+      }
+    },
+    "이미 처리된 결재라 답으로 보내지 못했습니다. 쓴 글은 남겼습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This decision was already handled, so your answer wasn't sent. Your text is still here."
+          }
+        }
+      }
+    },
+    "이 프로젝트에서 알아 둘 것" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes for this project"
+          }
+        }
+      }
+    },
+    "이 프로젝트의 비서만 봐요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this project's assistant sees these"
+          }
+        }
+      }
+    },
+    "%@ 비서만 봐요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the assistant for %@ sees these"
+          }
+        }
+      }
+    },
+    "아직 적어 둔 것이 없어요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notes yet"
+          }
+        }
+      }
+    },
+    "\"인쇄소 담당자는 김 과장이야, 기억해 줘\"처럼 말하면 여기에 모여요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say something like \"Ms. Kim is our contact at the print shop, remember that\" and it shows up here"
+          }
+        }
+      }
+    },
+    "이 내용을 지울까요?" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this note?"
+          }
+        }
+      }
+    },
+    "비서가 더 떠올리지 않아요. 지난 대화의 글은 그대로 남아요." : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your assistant won't bring it up again. Past messages stay in the chat."
+          }
+        }
+      }
+    },
+    "%@까지였어요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ended %@"
+          }
+        }
+      }
+    },
+    "%@까지" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Until %@"
+          }
+        }
+      }
+    },
+    "알아 둘 것에서 지움" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note deleted"
+          }
+        }
+      }
+    },
+    "알아 둠" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noted"
+          }
+        }
+      }
+    },
+    "알아 둠: %@" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noted: %@"
+          }
+        }
+      }
+    },
+    "원래 기록" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sources"
+          }
+        }
+      }
+    },
+    "비서가 이 답을 하며 찾아본 기록" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What your assistant looked up for this answer"
+          }
+        }
+      }
+    },
+    "더는 볼 수 없는 기록이에요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This record is no longer available"
+          }
+        }
+      }
+    },
+    "지웠거나 이 프로젝트에 없는 기록이에요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was deleted or isn't part of this project"
+          }
+        }
+      }
+    },
+    "서버에 연결되면 볼 수 있어요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can see this once you're connected to the server"
+          }
+        }
+      }
+    },
+    "대표님 말" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you said"
+          }
+        }
+      }
+    },
+    "비서 답" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant's reply"
+          }
+        }
+      }
+    },
+    "팀 보고" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team report"
+          }
+        }
+      }
+    },
+    "요청" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request"
+          }
+        }
+      }
+    },
+    "알아 둘 것" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note"
+          }
+        }
+      }
+    },
+    "%@ 외 %lld개" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ and %lld more"
+          }
+        }
+      }
+    },
+    "아직 답을 기다리는 결재예요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This decision is still waiting for an answer"
+          }
+        }
+      }
+    },
+    "물은 내용" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What was asked"
+          }
+        }
+      }
+    },
+    "새로 정한 것 보기" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See what replaced it"
+          }
+        }
+      }
+    },
+    "결재 보기" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the decision"
+          }
+        }
+      }
+    },
+    "보고" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report"
+          }
+        }
+      }
+    },
+    "대표님 글 보기" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See your message"
+          }
+        }
+      }
+    },
+    "기록을 확인하는 중" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the records"
+          }
+        }
+      }
+    },
+    "record.source.rule" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것. 결재(Decision)와 가르려고 영어 낱말을 따로 둔다.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settled"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결정"
+          }
+        }
+      }
+    },
+    "오른쪽 칸 닫기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close side panel"
+          }
+        }
+      }
+    },
+    "오른쪽 칸 열기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open side panel"
+          }
+        }
+      }
+    },
+    "아잉이로 돌아가기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to Aing"
+          }
+        }
+      }
+    },
+    "지금 하는 일 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show current work"
+          }
+        }
+      }
+    },
+    "%@, 팀 대화에 볼 것이 있음" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, something to check in team chats"
+          }
+        }
+      }
+    },
+    "오른쪽 칸을 닫은 뒤 첨부해 주세요" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close the side panel to attach files"
+          }
+        }
+      }
+    },
+    "보관함…" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive…"
+          }
+        }
+      }
+    },
+    "iPhone 연결…" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect iPhone…"
+          }
+        }
+      }
+    },
+    "내 할 일" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My to-dos"
+          }
+        }
+      }
+    },
+    "업무 모두 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all work"
+          }
+        }
+      }
+    },
+    "모두 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all"
+          }
+        }
+      }
+    },
+    "새 자료" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New files"
+          }
+        }
+      }
+    },
+    "지금 하실 일이 없습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing needs you right now"
+          }
+        }
+      }
+    },
+    "쉬는 중 %lld명" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld idle"
+          }
+        }
+      }
+    },
+    "아직 끝난 요청이 없습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No finished requests yet"
+          }
+        }
+      }
+    },
+    "%@ 한도를 %@ 썼습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ limit %@ used"
+          }
+        }
+      }
+    },
+    "추천" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recommended"
+          }
+        }
+      }
+    },
+    "오른쪽에 열림" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open on the right"
+          }
+        }
+      }
+    },
+    "결재한 항목 %lld" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld answered"
+          }
+        }
+      }
+    },
+    "추천대로 모두 결정" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use all recommendations"
+          }
+        }
+      }
+    },
+    "각 결재의 추천대로 결정합니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each decision uses its recommended option"
+          }
+        }
+      }
+    },
+    "추천이 없거나 직접 고른 %lld건은 따로 결정해 주세요" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decide the %lld without a recommendation, or with your own pick, separately"
+          }
+        }
+      }
+    },
+    "열어서 확인할 것" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs a closer look"
+          }
+        }
+      }
+    },
+    "고르기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick"
+          }
+        }
+      }
+    },
+    "결정하기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decide"
+          }
+        }
+      }
+    },
+    "다음 결재" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next decision"
+          }
+        }
+      }
+    },
+    "펼쳐짐" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expanded"
+          }
+        }
+      }
+    },
+    "키로 다시 고르기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸. 앞에 esc 자판 그림이 온다",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "to choose again"
+          }
+        }
+      }
+    },
+    "확인할 일 %lld건" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 왼쪽 목록 배지의 설명",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld to check"
+          }
+        }
+      }
+    },
+    "비서 글 미리 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview assistant messages"
+          }
+        }
+      }
+    },
+    "비서가 보낸 글의 앞부분을 알림에 보입니다. 잠금화면에 내용이 보일 수 있습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the start of your assistant's messages in notifications. Message content may be visible on your Lock Screen."
+          }
+        }
+      }
+    },
+    "잠금화면에 내용이 보일 수 있습니다. 답하지 않은 결재가 있거나 Mac에 연결되지 않으면 정해진 문구만 보입니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message content may be visible on your Lock Screen. When a decision is waiting for you, or your Mac can't be reached, only a standard line is shown."
+          }
+        }
+      }
+    },
+    "서버를 업데이트하면 쓸 수 있습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update the server to use this."
+          }
+        }
+      }
+    },
+    "Mac에 설정을 알리지 못했습니다. 다시 연결되면 저절로 맞춥니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't tell your Mac about this setting. It will sync the next time you connect."
+          }
+        }
+      }
+    },
+    "iPhone 설정의 ‘미리 보기 표시’가 ‘안 함’이라 보이지 않습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not shown because Show Previews is set to Never in iPhone Settings."
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -39466,6 +40775,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "비서 요청 취소"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_files_only" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attached files"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첨부로 보낸 내용"
           }
         }
       }
@@ -41969,6 +43295,57 @@
         }
       }
     },
+    "server.text.todo.backup_failing.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups on the server Mac have been failing for over two days"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 Mac의 백업이 이틀 넘게 실패하고 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.backup_failing.detail_space" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There isn't enough free space to make a backup. Free up space in System Settings > General > Storage. This closes by itself once a backup succeeds."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간이 모자라 백업하지 못하고 있습니다. 시스템 설정 > 일반 > 저장 공간에서 공간을 비워 주세요. 다시 성공하면 이 할 일은 저절로 닫힙니다."
+          }
+        }
+      }
+    },
+    "server.text.todo.backup_failing.detail_other" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cause: {cause}. Check the lines marked [backup] in ~/.iamceo/logs/server.err.log on the server Mac. This closes by itself once a backup succeeds."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원인: {cause}. 서버 Mac의 ~/.iamceo/logs/server.err.log에서 [backup]이 적힌 줄을 확인해 주세요. 다시 성공하면 이 할 일은 저절로 닫힙니다."
+          }
+        }
+      }
+    },
     "server.text.todo.closed.disk_recovered" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -41999,6 +43376,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "남은 공간이 더 줄어 더 급한 할 일로 바꿨습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.closed.backup_recovered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups are working again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "백업이 다시 성공했습니다"
           }
         }
       }
@@ -46389,6 +47783,23 @@
         }
       }
     },
+    "server.text.checkpoint.many_files" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There were too many files not in Git, so the files weren't saved at this point. Add folders you don't need to .gitignore"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git에 넣지 않은 파일이 너무 많아 이때의 상태를 저장하지 않았습니다. 필요 없는 폴더는 .gitignore에 넣어 주세요"
+          }
+        }
+      }
+    },
     "server.text.checkpoint.no_label" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -50397,146 +51808,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다."
-          }
-        }
-      }
-    },
-    "어느 결재의 답인지 고릅니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose which decision this answers"
-          }
-        }
-      }
-    },
-    "켜고 보내면 이 글이 결재의 답이 됩니다. 끄면 대화로 보냅니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn on to send this as your answer to the decision. Leave off to send it as a chat message"
-          }
-        }
-      }
-    },
-    "누르면 대화로 보냅니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click to send it as a chat message instead"
-          }
-        }
-      }
-    },
-    "‘%@’의 답으로 보냅니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Answers “%@”"
-          }
-        }
-      }
-    },
-    "결재 답으로 보내기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send as decision answer"
-          }
-        }
-      }
-    },
-    "결재에 답했습니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Decision answered"
-          }
-        }
-      }
-    },
-    "결재에 답할 내용" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your answer to the decision"
-          }
-        }
-      }
-    },
-    "이 자료에 대해 %@에게 말하기" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Message %@ about this file"
-          }
-        }
-      }
-    },
-    "이 서버에서는 결재 답에 첨부를 보낼 수 없습니다. 첨부를 빼고 보내 주세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This server can't take attachments with a decision answer. Remove them and send again."
-          }
-        }
-      }
-    },
-    "답변 결과를 확인하지 못했습니다. 쓴 글은 남겼습니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't confirm your answer was received. Your text is still here."
-          }
-        }
-      }
-    },
-    "그 사이 결재가 바뀌어 보내지 않았습니다. 다시 보내면 대화로 갑니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The decision changed, so nothing was sent. Sending again posts this as a chat message."
-          }
-        }
-      }
-    },
-    "결재 답은 연결된 뒤에 보낼 수 있습니다" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can answer the decision once you're connected"
-          }
-        }
-      }
-    },
-    "결재 답을 보내는 중입니다. 끝난 뒤 다시 보내 주세요." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sending your answer to the decision. Try again when it's done."
-          }
-        }
-      }
-    },
-    "이미 처리된 결재라 답으로 보내지 못했습니다. 쓴 글은 남겼습니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This decision was already handled, so your answer wasn't sent. Your text is still here."
           }
         }
       }

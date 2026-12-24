@@ -650,3 +650,36 @@ test("지시의 이름: 지시의 할 일, 없으면 대표 글, 그다음은 �
   expect(of(["system", "[시스템] 다시 시작"])).toBe("다시 시작");
   expect(of()).toBe("");
 });
+
+test("추적하지 않는 파일이 너무 많은 폴더는 저장하지 않고 까닭을 보인다. 그동안은 턴마다 세지 않고, 정리한 뒤 목록을 열면 다시 저장한다", async () => {
+  const t = await world({ files: { "a.txt": "0\n" } });
+  const { member, wt } = await t.add("자료", "data"), dir = wt.path;
+  const deep = t.orch.checkpoints as unknown as { host: { untrackedMax?: number }; snapshot: (...args: unknown[]) => Promise<unknown> };
+  deep.host.untrackedMax = 5;
+  const real = deep.snapshot; let shots = 0;
+  deep.snapshot = function (this: unknown, ...args: unknown[]) { shots++; return real.apply(t.orch.checkpoints, args); };
+  write(dir, Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`dump/${i}.txt`, `${i}`])));
+  await t.turn(member, "첫 지시", () => write(dir, { "a.txt": "1\n" }));
+  await t.turn(member, "둘째 지시", () => write(dir, { "a.txt": "2\n" }));
+  // 처음 한 번만 세고 나머지 앞뒤는 건너뛴다.
+  expect(shots).toBe(1);
+  const items = await t.list(member);
+  expect(items.map(i => i.label)).toEqual(["둘째 지시", "첫 지시"]);
+  for (const item of items) { expect(item).toMatchObject({ canRestore: false, why: "missing" }); expect(item.note).toContain("너무 많아"); }
+  expect(readFileSync(join(dir, "a.txt"), "utf8")).toBe("2\n");
+  // 무시 목록에 넣고 목록을 열면(다시 센다) 다음 지시부터 저장한다.
+  write(dir, { ".gitignore": "dump/\n" });
+  await t.list(member);
+  await t.turn(member, "셋째 지시", () => write(dir, { "a.txt": "3\n" }));
+  expect((await t.list(member))[0]).toMatchObject({ label: "셋째 지시", files: 1, canRestore: true });
+});
+
+test("턴 앞의 상한을 넘겨 늦게 알아도 너무 많다는 까닭은 턴이 끝날 때 남는다", async () => {
+  const t = await world({ files: { "a.txt": "0\n" } });
+  const { member, wt } = await t.add("자료", "data");
+  const host = (t.orch.checkpoints as unknown as { host: { untrackedMax?: number; preWaitMs?: number } }).host;
+  host.untrackedMax = 2; host.preWaitMs = 0;
+  write(wt.path, { "1.txt": "1", "2.txt": "2", "3.txt": "3" });
+  await t.turn(member, "늦은 지시", () => write(wt.path, { "a.txt": "1\n" }));
+  expect((await t.list(member))[0]).toMatchObject({ label: "늦은 지시", canRestore: false, why: "missing", note: expect.stringContaining("너무 많아") });
+});

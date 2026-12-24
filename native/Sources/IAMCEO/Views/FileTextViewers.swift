@@ -26,6 +26,7 @@ struct RawTextSource<Content: View>: View {
     let attachment: Attachment?
     let loadingText: String
     @ViewBuilder let content: (String, Bool) -> Content
+    @Environment(\.readerReady) private var ready
     @State private var fetched: (source: ViewerSource, text: FetchedText)?
     @State private var failure: (source: ViewerSource, text: String)?
 
@@ -60,7 +61,8 @@ struct RawTextSource<Content: View>: View {
             let data = try await FileResources.data(attachment, api: api)
             let limit = 512 * 1024
             let truncated = data.count > limit
-            fetched = (source, FetchedText(text: decodeText(truncated ? data.prefix(limit) : data, truncated: truncated), truncated: truncated))
+            let text = FetchedText(text: decodeText(truncated ? data.prefix(limit) : data, truncated: truncated), truncated: truncated)
+            await ReaderEntrance.put(ready) { fetched = (source, text) }
         } catch {
             failure = (source, friendlyLoadError(error))
         }
@@ -257,6 +259,7 @@ private let tableRowLimit = 500
 /// are as wide as their text up to 420 (longer text wraps); numbers line up on the right in tabular digits.
 struct TableBlock: View {
     @Environment(\.readerViewport) private var viewport
+    @Environment(\.readerReady) private var ready
     let file: FileDoc
     let attachment: Attachment?
     let text: String
@@ -318,6 +321,10 @@ struct TableBlock: View {
             table = await Task.detached(priority: .userInitiated) { parseTable(text, tab: tab, truncated: cut) }.value
             guard !Task.isCancelled else { return }
         }
+        // 칸이 밀리는 동안에는 큰 표를 놓지 않는다.
+        var waited = false
+        await ReaderEntrance.put(ready) { waited = true }
+        guard waited, !Task.isCancelled else { return }
         // 다른 내용이면 옛 표의 정렬과 열 너비를 물려받지 않는다.
         if parsed?.source != source { sort = nil; sortedRows = nil; widths = nil; widthsTheme = nil }
         parsed = (source, table)
@@ -458,7 +465,7 @@ private struct TableRowView: View {
         }
         .background(CE.wash.opacity(hovering ? 0.03 : 0))
         .overlay(alignment: .bottom) { if !last { Rectangle().fill(CE.line).frame(height: 1) } }
-        .onHover { hovering = $0 }
+        .ceHover($hovering)
     }
 
     private func cell(_ value: String, number: Bool) -> some View {

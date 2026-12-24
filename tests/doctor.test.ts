@@ -161,6 +161,12 @@ describe("점검 판정", () => {
   test("백업·저장 공간", () => {
     const backup = (patch: Partial<NonNullable<DoctorFacts["backup"]>>) => byId(healthy({ backup: { ...healthy().backup!, ...patch } })).backup!;
     expect(backup({ failing: true, failures: 3, cause: "ENOSPC" })).toMatchObject({ state: "fail", detail: "정기 백업이 3번 이어서 실패했습니다 (ENOSPC)" });
+    // 저장 공간 이야기는 공간이 모자랄 때만 한다.
+    for (const cause of ["ENOSPC", "storage_full"]) expect(backup({ failing: true, failures: 3, cause }).fix).toContain("저장 공간");
+    for (const cause of ["storage_permission", "Backup attachment is missing", null]) {
+      expect(backup({ failing: true, failures: 3, cause }).fix).not.toContain("저장 공간");
+      expect(backup({ failing: true, failures: 3, cause }).fix).toContain("[backup]");
+    }
     expect(backup({ lastSuccessAt: new Date(NOW.getTime() - 72 * HOUR).toISOString() })).toMatchObject({ state: "warn", detail: "마지막 백업이 3일 전입니다" });
     expect(backup({ lastSuccessAt: null, homeAgeMs: HOUR }).state).toBe("unknown");
     expect(backup({ missingPictures: { count: 2, files: ["f_a", "f_b"] } })).toMatchObject({ state: "warn", detail: expect.stringContaining("열리지 않는 자료: f_a, f_b"), fix: expect.stringContaining("--allow-missing") });

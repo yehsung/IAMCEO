@@ -118,7 +118,7 @@ import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, news
 export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/member.ts";
 import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "./text.ts";
 import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
-import { SystemWatch } from "./system-watch.ts";
+import { type BackupHealth, SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
 import { lateReason } from "./late-reason.ts";
 import { BuildLane, installBuildLane } from "./build-lane.ts";
@@ -135,6 +135,9 @@ import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
 import { openers, type Openers } from "./openers.ts";
+import { countEmptyPromise } from "./empty-promises.ts";
+import { notesOn } from "./project-notes.ts";
+import { mayRecall } from "./recall-may.ts";
 import { maySchedule, talkRoleOf } from "./schedule-tool.ts";
 import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
 import { isMemoryNotice } from "./owner-memory-text.ts";
@@ -766,6 +769,8 @@ export class Orchestrator implements OrchestratorApi {
   private healthTimer: ReturnType<typeof setInterval> | null = null;
   /** 0.2.14: 저장 공간·실행 엔진 고장 감시(server/system-watch.ts). startTick 이 띄운다. */
   private systemWatch: SystemWatch | null = null;
+  /** 0.4.0: 정기 백업의 상태. 백업을 돌리는 쪽(bin/iamceo.ts)이 넣는다. */
+  backupHealth: (() => BackupHealth | null) | null = null;
   private healthProbe: Promise<void> | null = null;
   private healthKnown: Promise<void> | null = null;
   private recovering = false;
@@ -856,6 +861,7 @@ export class Orchestrator implements OrchestratorApi {
       runtime: memberId => this.runtime(memberId),
       // 훅으로 준 글이 사라진 것이 확인돼 멈추기는 되는 때(turnStopBlocker)에도, 그 글보다 뒤의 글을 먼저 끼우지는 않는다.
       blocker: member => this.deliveryRecovery.fenced(member.id) ? "receipt_check" : this.turnStopBlocker(member),
+      turnless: member => !this.serverTurnOpen(member),
       stopping: memberId => this.turnStopAt(memberId),
       // 재시작으로 끊긴 일의 이어가기 글이 있으면 그 글이 먼저다(sendablePending). 화면이 읽을 때도 부르므로 여기서는 아무것도 적지 않는다.
       sendable: memberId => this.store.getRestartWake(memberId)?.resumeId || this.retryDue(this.store.requireMember(memberId)) > Date.now() ? [] : this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId)),
@@ -1189,7 +1195,7 @@ export class Orchestrator implements OrchestratorApi {
         if (!member || !runner?.answerScreenPrompt) return "gone";
         const project = this.store.requireProject(member.projectId);
         if (project.archived) return "gone";
-        return runner.answerScreenPrompt(this.runnerMember(member, project), fingerprint, reply);
+        return this.withoutReader(memberId, () => runner.answerScreenPrompt!(this.runnerMember(member, project), fingerprint, reply));
       } });
     this.store.repairRejectedLimit();
     this.apiRecovery = new ApiRecovery({ ...deps.apiRecovery, store: this.store,
@@ -1364,6 +1370,15 @@ export class Orchestrator implements OrchestratorApi {
 
   renewTerminalStreamLease(memberId: string, leaseId: string): number {
     return this.terminal.renewTerminalStreamLease(memberId, leaseId);
+  }
+
+  noteTerminalInputStarted(memberId: string): void { this.terminal.noteTerminalInputStarted(memberId); }
+
+  /** 다른 기기가 지난 내용을 보고 있으면 그 화면을 맨 아래로 돌려놓고 답한다. 직접 입력 중이면 그대로 두어 실행기가 거절한다. */
+  private async withoutReader<T>(memberId: string, answer: () => Promise<T>): Promise<T> {
+    if (!(await this.terminal.yieldReading(memberId))) return answer();
+    await Bun.sleep(150); // CLI 가 맨 아래 화면을 다시 그릴 틈. 올라간 화면을 읽으면 창이 바뀐 것으로 본다.
+    try { return await answer(); } finally { this.terminal.resumeAfterReading(memberId); }
   }
 
   terminalStreamInput(memberId: string, write: () => void): Promise<void> {
@@ -2447,7 +2462,7 @@ export class Orchestrator implements OrchestratorApi {
     if (watchMs > 0) {
       this.systemWatch = new SystemWatch({ store: this.store, home: this.config.home, disk: probeDisk,
         engineFault: () => { const core = this.runners.get("core"); return core instanceof CoreRunner ? core.engineFault() : null; },
-        notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs,
+        notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs, backup: () => this.backupHealth?.() ?? null,
         // 0.3.0(W12-3): 디스크 부족 단계에 들어서면 잠든 팀장의 안전한 작업본을 치우고, 기록이 있을 때만 할 일 상세에 작업본 줄을 덧붙인다.
         onDiskLow: () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.onDiskLow().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); },
         diskDetailExtra: () => [this.workFolders.biggest(), this.worktrees.diskTodoExtra()].filter(line => line !== null) });
@@ -3675,11 +3690,16 @@ export class Orchestrator implements OrchestratorApi {
     if (this.deliveryRecovery.fenced(member.id) && !this.deliveryRecovery.onlyLostHooks(member.id)) return "receipt_check";
     // 서버가 넣은 일하는 턴(재시작 뒤에는 그 턴의 열린 실행 기록)만 멈춘다. 압축·조작 턴, 실행 기록 없이 바쁜 CLI(Codex 백그라운드 터미널 등)는 멈출 턴이 없고,
     // 일한다는데 CLI 는 쉬는 중으로 관측되는 팀장은 일하는지부터 확인되지 않았다(검토 뒤: 예전에는 둘 다 '세션 처리 중'이라는 틀린 까닭을 줬다).
-    const generation = this.store.memberRevisions(member.id).sessionGeneration;
-    const running = rt.turn ? rt.turn.kind === "work" : this.store.listPendingExecutions().some(run => run.memberId === member.id && run.identity.sessionGeneration === generation);
-    if (!running) return "no_turn";
+    if (!this.serverTurnOpen(member)) return "no_turn";
     if (this.busyVerdict(member, "busy") === "busy_unconfirmed") return "busy_unconfirmed";
     return null;
+  }
+  /** 서버가 넣은 일하는 턴이 열려 있는가(turnStopBlocker 의 no_turn 판정). 화면의 대기 사유도 부르므로 읽기만 한다. */
+  private serverTurnOpen(member: Member): boolean {
+    const turn = this.runtime(member.id).turn;
+    if (turn) return turn.kind === "work";
+    const generation = this.store.memberRevisions(member.id).sessionGeneration;
+    return this.store.listPendingExecutions().some(run => run.memberId === member.id && run.identity.sessionGeneration === generation);
   }
 
   /**
@@ -3885,7 +3905,7 @@ export class Orchestrator implements OrchestratorApi {
     if (!runner?.answerApproval) throw new ApiError(501, "이 실행 방식에는 승인 창이 없습니다", "approval_unsupported");
     const project = this.store.requireProject(member.projectId);
     this.requireActive(project);
-    const r = await runner.answerApproval(this.runnerMember(member, project), req.fingerprint, req.option);
+    const r = await this.withoutReader(memberId, () => runner.answerApproval!(this.runnerMember(member, project), req.fingerprint, req.option));
     if (!r.ok) {
       const why = {
         not_blocked: "승인 창 앞이 아닙니다. 이미 풀렸을 수 있습니다",
@@ -7062,10 +7082,10 @@ export class Orchestrator implements OrchestratorApi {
   /**
    * 0.3.1(C3, 검토 engine-4): 압축이 끝났다(서버가 넣은 압축·Claude 가 쉬는 동안 스스로 한 압축). 같은 세션·같은 세대라도 앞 봉투의 판 요약은 요약문 속에 흐려졌으니
    * 비서의 판 요약 열쇠를 지워 다음 봉투에 판 요약을 다 싣는다('앞과 같음' 한 줄만 가면 비서가 열린 결재·요청을 모른다). 0.2.7 의 압축 뒤 상시 규칙 다시 싣기와 같은 까닭이다.
-   * 이어받기(지난 대화)는 지우지 않는다: 같은 세션의 압축 요약에 그 대화가 들어 있고, 열린 요청·결재는 판 요약이 다시 싣는다.
+   * 이어받기(지난 대화)는 찾기(recall)를 켠 판에서만 다시 싣는다. 끈 판에서는 같은 세션의 압축 요약에 그 대화가 들어 있고, 열린 요청·결재는 판 요약이 다시 싣는다.
    */
   private noteCompactedForSecretary(member: Member): void {
-    if (member.kind === "secretary") this.secretaryTurns.forgetDigestKey(member.id);
+    if (member.kind === "secretary") this.secretaryTurns.noteCompacted(member.id);
   }
 
   private afterCompacted(member: Member): void {
@@ -7185,7 +7205,7 @@ export class Orchestrator implements OrchestratorApi {
         if (!e.isError) this.runtime(member.id).resumedConversation = null;
         // Gemini 는 agy 오류 글 규칙(classifyGeminiTurnError)의 갈래로 같은 울타리를 친다(Claude·Codex 는 예전 낱말 그대로).
         const geminiKind = member.cli === "gemini" && e.isError ? classifyGeminiTurnError(e.errorText ?? "") : null;
-        if (this.backendOf(member) === "core" && e.isError && (member.cli === "gemini" ? geminiKind === "usage_limit" || geminiKind === "auth" : /quota|rate.?limit|usage.?limit|authentication|unauthorized|한도|인증/i.test(e.errorText ?? ""))) {
+        if (this.backendOf(member) === "core" && e.isError && (member.cli === "gemini" ? geminiKind === "usage_limit" || geminiKind === "auth" : /quota|rate.?limit|usage.?limit|authentication|unauthorized|한도|인증/i.test(e.errorText ?? "") && classifyTurnError(e.errorText ?? "") !== "network")) {
           const reason = member.cli === "gemini" ? geminiKind === "auth" ? "processing_auth" : "processing_quota" : /auth|unauthorized|인증/i.test(e.errorText ?? "") ? "processing_auth" : "processing_quota";
           const due = new Date(Date.now() + this.timings.turnErrorRetryMs).toISOString();
           this.savingTurnEnd(e, () => { for (const run of pending) for (const id of run.deliveryIds) this.store.patchDeliveryRetry(id, { nextAttemptAt: due, retryScope: `member:${member.id}`, retryReason: reason }); });
@@ -7628,6 +7648,7 @@ export class Orchestrator implements OrchestratorApi {
         // 0.3.1(C3): 실행기가 비서의 턴 끝 글을 싣는다. 모드가 꺼진 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남기지 않는다(그때 실행기는 늘 빈 글이었다).
         else if (member.kind !== "secretary") await this.fallbackReport(member, e.finalText, direct, turn);
       } else if (posted && secretaryChat && e.finalText.trim()) this.secretaryPostedFinal(member, turn, e.finalText);
+      if (secretaryChat) countEmptyPromise(this.store, member, turn?.startedAt ?? null);
       // 상태 보고가 사라져 끝난 것으로 읽은 턴은 정말 끝났는지 모른다. 틱이 다시 본다.
       if (!e.inferred) this.openers.turnEnded(member, turn?.deliveries);
     }
@@ -8106,7 +8127,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(mayRecall(this.store, member) ? { RECALL: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
   }
 
   /**
@@ -8134,7 +8155,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.4.0: 지침에 넣을 대표에 대한 기억. 기억이 하나도 없어도 적는 법은 싣는다. */
   private ownerMemoryRole(member: Pick<Member, "kind" | "projectId">): Pick<RoleVars, "OWNER_MEMORY"> {
     const items = memoriesFor(this.store, member);
-    return items ? { OWNER_MEMORY: { items } } : {};
+    return items ? { OWNER_MEMORY: { items, ...(notesOn(this.store, member) ? { notes: true as const } : {}) } } : {};
   }
 
   /** 0.4.0(S1): 이 세션의 중간 전달 코드. 띄우는 중이면 새 코드, 떠 있으면 띄울 때의 코드. 코드 없이 뜬 세션에는 그 조각이 없다. */

@@ -75,6 +75,8 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored var terminalSessionWanted: [String: UUID] = [:]
     @ObservationIgnored var terminalSessionHeld: [String: (owner: UUID, leaseID: String, namespace: String)] = [:]
     @ObservationIgnored var cancelledTerminalClaims: Set<String> = []
+    /// 지난 내용을 보려고 조작권을 받는 중인 팀원. 거절은 터미널 화면이 한 줄로 알린다(앱 전체의 오류로 띄우지 않는다).
+    @ObservationIgnored var readingTerminalClaims: Set<String> = []
     @ObservationIgnored var terminalReleases: [String: Task<Bool, Never>] = [:]
     var apiOutage: APIOutage?
     var bootstrap: Bootstrap? {
@@ -105,6 +107,8 @@ final class AppStore: ProjectManagementStore {
     /// 보내지 못했고 다시 보내지도 않은 내 글(unresolvedDeliveries), 홈 '최근'에 오를 보고(recentReports).
     private(set) var failedDeliveries: [Message] = []
     private(set) var latestReports: [Message] = []
+    /// 보류된 내 글(받는 이마다 마지막 글, 전달 여부를 모르는 글). 팀 화면의 줄과 배지가 쓴다.
+    private(set) var heldDeliveries: [Message] = []
     /// 홈 '최근'의 줄 수.
     static let latestReportLimit = 5
     private(set) var members: [Member] = []
@@ -143,8 +147,12 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectSecretary: ProjectSecretary?
     /// 0.4.0: 지금 프로젝트가 비서처럼 쓰는 본사면 그 값(Project.hqSecretary). 화면은 이 값이 아니라 secretaryFront 를 본다.
     private(set) var projectHqSecretary: HqSecretary?
-    /// 본사도 비서 틀로 보이는 기기인가(iPhone). Mac 의 본사는 지금 화면 그대로다. 시험이 바꾼다.
-    @ObservationIgnored var showsHqFront = !isMac
+    /// 본사도 비서 틀로 보이는가. 0.4.1 부터 Mac 도 그렇다(비서 틀을 모르는 서버의 본사는 hqSecretary 가 없어 옛 화면이다). 시험이 바꾼다.
+    @ObservationIgnored var showsHqFront = true
+    /// 세 칸 화면을 쓰는 기기인가(Mac). 시험이 바꾼다. 화면은 이 값이 아니라 panelDesk 를 본다.
+    @ObservationIgnored var allowsPanels = isMac
+    /// 지난번에 세 칸으로 끝났는가. 켤 때 프로젝트를 알기 전까지만 쓴다.
+    var rememberedPanelDesk = false
     /// 0.3.1(R2): 지금 프로젝트의 요청판 요약(Project.secretary.requests). 0.3.0 서버·모드 꺼짐은 nil. 바뀔 때만 다시 넣는다.
     private(set) var requestSummary: OwnerRequestSummary?
     /// 0.3.1(R3): 지금 프로젝트의 결정 기록 판(Project.secretary.recordRevision). 바뀌면 열린 결정 기록 화면이 다시 읽는다.
@@ -157,6 +165,9 @@ final class AppStore: ProjectManagementStore {
     let schedules = SchedulePanel()
     /// 0.4.0: 지금 프로젝트에서 팀이 켜 둔 프로그램(미리 보기 포함).
     let programs = ProgramsModel()
+    /// 고른 프로젝트의 프로그램 목록을 다시 읽을 때마다 하나씩 는다(noteProgramsChanged). 목록을 보이는 화면이 이 값을 따라 읽는다.
+    var programsRevision = 0
+    @ObservationIgnored var programsPulse: Task<Void, Never>?
     /// 0.4.0: 지금 프로젝트가 GitHub 에 올린 것과 검사 결과.
     let github = GitHubModel()
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
@@ -171,6 +182,8 @@ final class AppStore: ProjectManagementStore {
     /// 0.3.4: 서버가 위젯의 값(GET /api/glance)을 주는가, 실시간 표시를 고쳐 줄 수 있는가(capabilities.glance·glancePush).
     var serverGlance = false
     var serverGlancePush = false
+    /// 0.4.0: 서버가 알림에 보일 비서 글의 앞부분을 주는가(capabilities.noticePreview). 아니면 그 설정을 켤 수 없다.
+    var serverNoticePreview = false
     /// 0.3.5: 서버가 요청 항목을 주는가(capabilities.requestItems). 아니면 요청 카드·요청판·결재 카드가 0.3.4 그대로다.
     var serverRequestItems = false
     /// 0.4.0: 서버가 예약을 아는가(capabilities.schedules). 아니면 아잉이 화면에 '예약' 칸이 없다.
@@ -179,10 +192,14 @@ final class AppStore: ProjectManagementStore {
     var serverOwnerAddress = false
     /// 0.4.0: 서버가 아는 나머지 새 기능. 모두 꺼져 있으면(옛 서버) 화면은 지금 그대로다.
     var serverFeatures = ServerFeatures()
+    /// 이 서버가 지난 기록 찾기(capabilities.recall)를 켰다고 마지막에 답했는가. 다시 붙는 동안에도 남는다(State/TeamRecords.swift).
+    var recallMemory = false
     /// 0.3.4: 위젯을 눌러 들어온 화면. 연결되어 프로젝트가 열리면 옮기고 지운다(openPendingGlance).
     var pendingGlance: GlanceDestination?
     /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
     @ObservationIgnored let glance: GlanceService?
+    /// 0.4.0: 알림에 비서 글의 앞부분을 보이는 설정(출시 iPhone 앱의 실제 연결만).
+    @ObservationIgnored let noticePreview: NoticePreviewService?
     /// 0.3.1(R3): 서버가 결정 기록 쓰기·지난 기록을 아는가(capabilities.decisionRecord). 아니면 결정 기록 화면은 0.3.0 처럼 보기·빼기만.
     var serverDecisionRecord = false
     /// 0.3.1(R4): 서버가 비서가 답한 결재의 '다르게 답하기'를 받는가(capabilities.decisionReanswer). 아니면 단추를 숨긴다.
@@ -448,7 +465,6 @@ final class AppStore: ProjectManagementStore {
     var validatedProjectGeneration: UUID?
     var validatedWriteGeneration: UUID?
     @ObservationIgnored var projectCache = ProjectStateCache()
-    @ObservationIgnored private var selectionRequestID = UUID()
     @ObservationIgnored var appliedSyncIdentity: AppliedSyncIdentity?
     @ObservationIgnored let navigationDefaults: UserDefaults?
     @ObservationIgnored private var pendingDraftRecovery = false
@@ -464,6 +480,8 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored var fullPassCursor: SyncCursor?
     @ObservationIgnored var lastSnapshotCursor: SyncCursor?
     @ObservationIgnored var capabilityProbeFailed = false
+    /// 서버가 바뀌었을 수 있어 능력 값을 다시 물어야 한다. 새 답을 받아 쓴 때만 꺼진다.
+    @ObservationIgnored var capabilityRecheck = false
     @ObservationIgnored var pushRetryTask: Task<Void, Never>?
     @ObservationIgnored var pushRetryAttempt = 0
     @ObservationIgnored private var actionOwners: [String: UUID] = [:]
@@ -492,6 +510,7 @@ final class AppStore: ProjectManagementStore {
         syncClock = clock; self.retryJitter = retryJitter; self.lowPowerMode = lowPowerMode
         self.persistCredentials = persistCredentials && !demo
         glance = persistCredentials && !demo && session == nil ? GlanceService.shared : nil
+        noticePreview = persistCredentials && !demo && session == nil ? NoticePreviewService.shared : nil
         isDemo = demo
         #if os(iOS)
         self.pushNotifications = demo ? nil : (pushNotifications ?? (persistCredentials ? PushNotificationService(
@@ -535,6 +554,7 @@ final class AppStore: ProjectManagementStore {
             composerUploads.sessionConfiguration = sample.configuration
             Task { [weak self] in await self?.connect() }
         }
+        rememberedPanelDesk = demo ? sampleOpening == .assistant : self.navigationDefaults?.bool(forKey: Self.panelDeskKey) ?? false
         updateStateCollections()
         // 접속 코드는 뒤에서 읽는다. 읽으면 adoptRestoredCredentials 가 마지막 상태를 띄우고 화면이 연결을 시작한다.
         if restoreCredentials { restoreSavedCredentials() }
@@ -575,6 +595,8 @@ final class AppStore: ProjectManagementStore {
             let failed = unresolvedDeliveries(next, status: "failed"), reports = recentReports(next, limit: Self.latestReportLimit)
             if failedDeliveries != failed { failedDeliveries = failed }
             if latestReports != reports { latestReports = reports }
+            let held = unresolvedDeliveries(next, status: "held")
+            if heldDeliveries != held { heldDeliveries = held }
         }
         if members != (state?.members ?? []) { members = state?.members ?? [] }
         if decisions != (state?.decisions ?? []) { decisions = state?.decisions ?? [] }
@@ -603,6 +625,7 @@ final class AppStore: ProjectManagementStore {
         if recordRevision != revision { recordRevision = revision }
         if projectSchedules != project?.schedules { projectSchedules = project?.schedules }
         if let teamPM, teamProject != nil, teamProject == stateProjectID { retargetTeamThread(from: teamPM) } else { parkedTeamPM = nil }
+        settleRooms()
         let notices = state?.deliveryNotices?.version == 2 ? state?.deliveryNotices : nil
         if deliveryNotices != notices { deliveryNotices = notices }
     }
@@ -690,13 +713,13 @@ final class AppStore: ProjectManagementStore {
         // 새 bootstrap 이 같은 서버로 확인되지 않으면(서버 ID·데이터 폴더가 다름) 그것을 받은 때 비운다(아래 sameWindowServer).
         serverArchiveLite = false; serverSecretaryMode = false; serverSecretaryChat = false; serverSecretaryCharacters = false
         serverDecisionRecord = false; serverDecisionReanswer = false
-        serverGlance = false; serverGlancePush = false; serverRequestItems = false
+        serverGlance = false; serverGlancePush = false; serverNoticePreview = false; serverRequestItems = false
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
-        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset() }
+        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset(); recallMemory = false }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
-        capabilityProbeFailed = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
+        capabilityProbeFailed = false; capabilityRecheck = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0
         socketFailures = 0; restFailures = 0; nextSnapshotAt = .zero
         resetReadCollections()
@@ -739,6 +762,7 @@ final class AppStore: ProjectManagementStore {
             api = client
             writeNamespace = DraftStore.endpointNamespace(validated)
             drafts.selectNamespace(writeNamespace)
+            settleRecall(answer: capabilitiesLoaded && !capabilityProbeFailed ? serverFeatures.recall : nil)
             bootstrap = initial
             apiOutage = initial.apiOutage
             runtime = initial.runtime
@@ -843,15 +867,22 @@ final class AppStore: ProjectManagementStore {
         guard api != nil, bootstrap != nil else { await establishConnection(); return }
         socketFailures = 0; restFailures = 0; health.transportFailures = 0; nextSnapshotAt = .zero
         isRevalidating = true
+        // 앱이 뒤에 있으면 여기서 멈추고, 앞으로 나올 때 다시 묻는다.
+        capabilityRecheck = true
         guard foreground else { return }
         invalidateCoordinator()
         reconnectTask?.cancel(); reconnectTask = nil
         fallbackTask?.cancel(); fallbackTask = nil
         stopSocket()
         startSocket(); startFallback()
-        async let discovery: Void = discoverCapabilities()
-        await discovery
+        // 서버를 새 버전으로 다시 시작한 뒤에도 이 길로 온다. 할 수 있는 기능을 다시 묻고, 앞 값이 있으면 기다리지 않고 화면부터 읽는다.
+        let known = capabilitiesLoaded && !capabilityProbeFailed, synced = syncSupported
+        async let discovery: Void = discoverCapabilities(force: true)
+        if !known { await discovery }
         await refresh()
+        await discovery
+        // 기능을 알기 전에 읽은 상태에는 쓰기에 필요한 판 번호가 없다.
+        if known, !synced, syncSupported, validatedWriteGeneration != projectGeneration { await refresh() }
         // 알림 연결 조회가 앞서 실패해 비어 있으면 '다시 연결'에서도 다시 묻는다.
         if serverID == nil, api != nil { await refreshPushConnection() }
     }
@@ -860,9 +891,11 @@ final class AppStore: ProjectManagementStore {
     private func savedProjectID() -> String? {
         navigationDefaults?.dictionary(forKey: navigationKey)?["projectID"] as? String
     }
-    func saveNavigation(destination: Destination? = nil) {
+    /// `destination` 은 옛 화면의 탭, `panel` 은 세 칸 화면에서 이 프로젝트에 둔 칸이다.
+    func saveNavigation(destination: Destination? = nil, panel: SidePanel? = nil, panelOpen: Bool? = nil) {
         guard writeNamespace != "unassigned" else { return }
         var saved = navigationDefaults?.dictionary(forKey: navigationKey) ?? [:]
+        rememberPanel(in: &saved, panel: panel, open: panelOpen)
         if let selectedProjectID { saved["projectID"] = selectedProjectID }
         if let destination { saved["destination"] = destination.rawValue }
         navigationDefaults?.set(saved, forKey: navigationKey)
@@ -870,7 +903,11 @@ final class AppStore: ProjectManagementStore {
     private func restoreNavigation() {
         let saved = navigationDefaults?.dictionary(forKey: navigationKey)?["destination"] as? String
         let destination = saved.flatMap(Destination.init(rawValue:)) ?? .home
-        for item in routers { item.value?.restoreDestination(destination) }
+        let project = savedProjectID()
+        for router in routers.compactMap({ $0.value }) {
+            router.restoreDestination(destination)
+            restorePanel(of: router, project: project)
+        }
     }
 
     /// Stop a discarded workspace without logging out, deleting credentials or saving navigation.
@@ -897,6 +934,7 @@ final class AppStore: ProjectManagementStore {
         forgetServerAddresses(for: endpoint)
         forgetServerCLI()
         forgetHostStatus(); serverHostStatus = nil
+        forgetRecall()
         resetConnectionEvidence()
         beginPushLogout()
         clearHostNavigation()
@@ -939,18 +977,16 @@ final class AppStore: ProjectManagementStore {
             if id != selectedProjectID || archived != isArchive { explainLastSeenSelection() }
             return
         }
-        let selectionRequestID = UUID()
-        self.selectionRequestID = selectionRequestID
         if selectedProjectID == id, isArchive == archived, navigationToken == nil {
             await refresh()
             return
         }
-        // Cache only when leaving a project. JSON encoding never inherits MainActor.
-        if let state {
-            let epoch = generation
-            let encoded = await ProjectStateCache.encode(state)
-            guard epoch == generation, selectionRequestID == self.selectionRequestID else { return }
-            projectCache.insert(state, encoded: encoded)
+        // Cache only when leaving a project. JSON encoding never inherits MainActor, and the selection does not wait for it.
+        if let state, let token = projectCache.hold(state) {
+            Task { [weak self] in
+                let encoded = await ProjectStateCache.encode(state)
+                self?.projectCache.settle(state, token: token, encoded: encoded)
+            }
         }
         refreshTask?.cancel()
         projectGeneration = navigationToken ?? UUID()
@@ -1128,7 +1164,15 @@ final class AppStore: ProjectManagementStore {
         if key.hasPrefix("terminal:") { terminalWindowNotices.removeValue(forKey: String(key.dropFirst("terminal:".count))) }
         defer { if epoch == generation, let owner { releaseAction(key, owner: owner) } }
         do {
-            let result = try await operation(api)
+            let result: T
+            do {
+                #if os(iOS)
+                // 결재에 답하고 바로 앱을 나가도 그 요청은 끝낼 시간을 받는다. 새로 고침까지 쥐지는 않는다.
+                let background = ShortBackgroundTask("Write")
+                defer { background.end() }
+                #endif
+                result = try await operation(api)
+            }
             if cancellationAware && Task.isCancelled { return (nil, nil) }
             guard epoch == generation else { return (nil, nil) }
             if refreshAfter {
@@ -1916,6 +1960,10 @@ final class AppStore: ProjectManagementStore {
                 let saved = try await api.patchSettings(request: request, revision: revision)
                 guard epoch == generation else { return nil }
                 acceptSettings(saved)
+                // 설정 창에서 다른 칸을 고치던 중이면, 방금 내가 바꾼 이 한 칸 때문에 그 저장이 거절되지 않게 판 번호만 올린다.
+                // 보낸 번호와 초안의 번호가 같을 때만이다: 그 사이 다른 변경이 없었다. 기준(base)은 그대로 둔다. 새 값으로 바꾸면
+                // 화면 초안에 남은 옛 이름이 '고친 것'으로 보여 방금 저장한 이름을 되돌린다.
+                if settingsEdit?.revision == revision { settingsEdit?.revision = saved.revision }
                 Task { await refresh() }
                 return nil
             } catch {
@@ -2712,6 +2760,7 @@ final class AppStore: ProjectManagementStore {
         if base.boardTidyHours != draft.boardTidyHours { patch.boardTidyHours = draft.boardTidyHours }
         // An older server has no such setting (nil); never send it there, the strict schema would refuse the whole save.
         if base.reportLanguage != nil, base.reportLanguage != draft.reportLanguage { patch.reportLanguage = draft.reportLanguage }
+        if base.notifyCliUpdates != nil, base.notifyCliUpdates != draft.notifyCliUpdates { patch.notifyCliUpdates = draft.notifyCliUpdates }
         if base.idleSleepHours != nil, base.idleSleepHours != draft.idleSleepHours { patch.idleSleepHours = draft.idleSleepHours }
         // 부르는 이름을 받지 않는 서버에서는 고칠 자리가 없어 실리지 않는다. 비우면 빈 글자를 보내 처음 값으로 되돌린다.
         if (base.ownerAddress ?? "") != (draft.ownerAddress ?? "") { patch.ownerAddress = draft.ownerAddress ?? "" }

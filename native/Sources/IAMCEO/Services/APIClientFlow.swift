@@ -30,6 +30,33 @@ extension APIClient {
         try await request("/api/owner/memories/\(Self.segment(id))", method: "DELETE")
     }
 
+    // MARK: 이 프로젝트에서 알아 둘 것
+    func projectNotes(projectID: String) async throws -> ProjectNoteList { try await request(project(projectID) + "/notes") }
+    /// 이미 지웠어도 성공이다. 대표가 한 말까지 지워져 되돌릴 수 없다.
+    func deleteProjectNote(projectID: String, id: String) async throws -> ProjectNoteResult {
+        try await request(project(projectID) + "/notes/\(Self.segment(id))", method: "DELETE")
+    }
+
+    // MARK: 비서 답의 원래 기록(Message.sources, 서버의 MESSAGE_SOURCE_PATHS)
+    func record(_ source: MessageSource, projectID: String) async throws -> RecordContent {
+        let id = Self.segment(source.id)
+        switch source.kind {
+        case .message: return .message(try await message(id: source.id))
+        case .decision: return .decision(try await request("/api/decisions/\(id)"))
+        // 받아 둔 본문을 쓰면 그 사이 지운 자료가 그대로 열린다.
+        case .file: return .file(try await fileBody(id: source.id, forceRefresh: true))
+        case .rule:
+            let result: OwnerRuleResult = try await request(project(projectID) + "/rules/\(id)")
+            return .rule(result.rule)
+        case .request:
+            let result: OwnerRequestResult = try await request(project(projectID) + "/requests/\(id)")
+            return .request(result.request)
+        case .note:
+            let result: ProjectNoteResult = try await request(project(projectID) + "/notes/\(id)")
+            return .note(result.note)
+        }
+    }
+
     // MARK: 빌드 줄(이 Mac 전체)
     func buildQueue() async throws -> BuildQueueState { try await request("/api/build-queue") }
     func setBuildQueue(_ patch: BuildQueuePatch) async throws -> BuildQueueState {

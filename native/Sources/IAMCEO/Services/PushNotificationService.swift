@@ -5,6 +5,8 @@ struct PushSystemSettings: Sendable, Equatable {
     let authorization: PushAuthorization
     let alertsEnabled: Bool
     let soundsEnabled: Bool
+    /// iPhone 설정의 '미리 보기 표시'가 '안 함'이다.
+    var hidesPreviews = false
 }
 
 @MainActor protocol PushAuthorizationProvider: AnyObject {
@@ -78,6 +80,8 @@ final class PushNotificationService {
     @ObservationIgnored private var deferredToken = false
     @ObservationIgnored private var offeringSetup = false
     @ObservationIgnored private var uploaded: (token: Data, at: Date)?
+    /// 이 iPhone 의 등록이 서버에 새로 저장됐다.
+    @ObservationIgnored var onRegistered: (@MainActor () -> Void)?
     private static let persistenceKey = "iamceo.push.registration.v1"
 
     init(provider: any PushAuthorizationProvider, environment: PushEnvironment, defaults: UserDefaults? = .standard,
@@ -281,6 +285,7 @@ final class PushNotificationService {
             guard valid(id) else { return }
             state = enabled.enabled == true ? .enabled : .disabled
         } else { state = registered.enabled == true ? .enabled : .disabled }
+        if state == .enabled { onRegistered?() }
     }
 
     private var hostKey: String? {

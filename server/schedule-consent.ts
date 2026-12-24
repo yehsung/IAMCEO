@@ -26,6 +26,11 @@ export function scheduledRun(db: Database, messageId: string): { scheduleId: str
   const row = has(db) ? db.query<{ schedule_id: string; repeat: string; due_at: number }, [string]>("SELECT schedule_id, repeat, due_at FROM schedule_runs WHERE message_id = ?").get(messageId) : null;
   return row ? { scheduleId: row.schedule_id, repeat: row.repeat !== "once", dueAt: row.due_at } : null;
 }
+/** 예약이 넣은 글이면 대표가 예약할 때 쓴 글들(처음 것이 앞). 보통 글이면 그 글 자신이다. */
+export function originsOf(db: Database, messageId: string): string[] {
+  const run = scheduledRun(db, messageId), row = run && db.query<{ ids: string }, [string]>("SELECT source_ids_json AS ids FROM schedules WHERE id = ?").get(run.scheduleId);
+  return row ? JSON.parse(row.ids) as string[] : [messageId];
+}
 
 interface Row { id: string; title: string; quote: string; state: string; repeat: string; ever_repeat: number; created_at: number; updated_at: number; sent: number; last: string | null; last_at: number | null }
 type Said = { id: string; body: string };
@@ -89,9 +94,9 @@ function citedWith(db: Database, messageId: string): Cited[] {
   return db.query<Cited, [string]>(`SELECT DISTINCT m.id, m.body, m.at FROM owner_requests q JOIN json_each(q.source_message_ids_json) a ON a.value = ?1 JOIN json_each(q.source_message_ids_json) b JOIN messages m ON m.id = b.value
     WHERE q.closed_at IS NULL AND m.id <> ?1 ORDER BY m.at`).all(messageId);
 }
-/** 놓치거나 지운 뒤에 대표가 쓴 글. 예약으로 들어온 글은 대표가 그때 쓴 글이 아니다. 아직 놓친 채인 한 번 예약은 대표의 답을 기다리는 중이라 없다. */
+/** 놓치거나 지운 뒤에 대표가 쓴 글. 예약으로 들어온 글은 대표가 그때 쓴 글이 아니고, 첨부만 보낸 글에는 하라는 말이 없다. 아직 놓친 채인 한 번 예약은 대표의 답을 기다리는 중이라 없다. */
 const after = (db: Database, mark: Mark, cited: readonly Cited[]): Cited[] =>
-  mark.since === null ? [] : cited.filter(m => m.at && Date.parse(m.at) > mark.since! && !scheduledRun(db, m.id));
+  mark.since === null ? [] : cited.filter(m => m.at && m.body.trim() && Date.parse(m.at) > mark.since! && !scheduledRun(db, m.id));
 
 const NOT_ALLOWED = "배포·푸시·삭제·결제·발송·공개의 허락이 아니다";
 /** 대표가 뒤에 쓴 글을 한 줄로(많으면 마지막 둘). 팀장은 그 글을 따로 받지 않으므로 말을 함께 싣는다. */

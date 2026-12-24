@@ -310,8 +310,9 @@ describe("규칙 4: 실행하던 중에 서버가 꺼졌다", () => {
 
 describe("비서와 근거", () => {
   test("규칙 6: 비서는 push·pr·run_start·draft_clear 에 답할 수 없다. merge 는 지금 길로 PM 에게 가고 서버가 실행하지 않는다", async () => {
-    const f = withCards(await secretaryOn()), said = await ownerSays(f, "네 그렇게 해 주세요");
+    const f = withCards(await secretaryOn());
     const cards = Object.fromEntries(KINDS.map(kind => [kind, f.ask(kind)])) as Record<ServerCardKind, Decision>;
+    const said = f.store.createMessage({ projectId: f.project.id, mine: true, who: "나", kind: "나", body: "네 그렇게 해 주세요" });
     const board = JSON.parse((await f.call(f.secretary, "board", {})).text) as { decisions: { id: string; ownerOnly?: true }[] };
     for (const kind of KINDS) {
       const owner = kind !== "merge";

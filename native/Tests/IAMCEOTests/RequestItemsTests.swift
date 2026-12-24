@@ -247,11 +247,16 @@ final class RequestItemsTests: XCTestCase {
         phone.resetForProjectChange()
         XCTAssertNil(phone.requestItems)
         let mac = Router(destination: .chat, usesPhoneNavigation: false)
-        mac.requestColumnFits = true
         mac.openRequestItems(projectID: "p", requestID: "rq")
         XCTAssertNil(mac.requestItems)
-        XCTAssertTrue(mac.requestBoardOpen)
+        XCTAssertTrue(mac.requestBoardSheet, "옛 화면의 Mac 은 요청판 시트")
         XCTAssertEqual(mac.requestBoardFocusID, "rq")
+        // 0.4.1: 요청판 칸은 세 칸 화면의 '지금' 칸이 되었다.
+        let store = DeskFixture.store(); defer { store.prepareForReplacement() }
+        let desk = DeskFixture.router(store)
+        desk.showPanel(.files); desk.openRequestItems(projectID: "p", requestID: "rq")
+        XCTAssertNil(desk.requestItems); XCTAssertFalse(desk.requestBoardSheet)
+        XCTAssertEqual(desk.panel, .now); XCTAssertEqual(desk.requestBoardFocusID, "rq")
     }
 
     // MARK: 그리기

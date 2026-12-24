@@ -16,7 +16,7 @@ import type { DeliveryRecoveryService } from "./service-contracts.ts";
 import { ARTIFACT_CSP, buildArtifactSrcdoc } from "../shared/artifact-kit.ts";
 import type { Bus } from "./bus.ts";
 import { defaultGeminiHome, VERSION, type Config } from "./config.ts";
-import { FilePublication, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, resolveInside, saveUpload, type SavedFile } from "./files.ts";
+import { FilePublication, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, resolveInside, sanitizeName, saveUpload, type SavedFile } from "./files.ts";
 import type { OrchestratorApi } from "./orchestrator-api.ts";
 import { ITEMS_MAX } from "./decision-items.ts";
 import { ApiError, DONE_PAGE_MAX, STATE_WINDOW_DONE, STATE_WINDOW_RECENT_MS, type Store } from "./store.ts";
@@ -45,7 +45,9 @@ import { defaultHostStatusDeps, HostStatusReader, type HostStatusDeps } from "./
 import { GlanceReader } from "./glance.ts";
 import { GlancePusher, type GlancePusherDeps } from "./push/glance.ts";
 import { GlanceSubscriptions } from "./push/glance-store.ts";
+import { NoticePreview, secretaryPreview } from "./push/preview.ts";
 import { GLANCE_PUSH_KINDS, type GlancePushRemoveResult } from "../shared/glance.ts";
+import type { MessagePreview } from "../shared/push.ts";
 import type { CliAccountsResponse, CliLogin, CliProvider, CliUpdateInfo, CliUpdatesResponse, DiagnoseResult } from "../shared/types.ts";
 import { CLI_INFO } from "../shared/types.ts";
 import { appVersionAtLeast, compatFields, readAppClient, SeenApps } from "./app-version.ts";
@@ -78,6 +80,7 @@ import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
+import { projectNoteRoutes } from "./routes/project-notes.ts";
 import { ownerMemoryRoutes } from "./routes/owner-memories.ts";
 import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
@@ -544,7 +547,7 @@ const FreshSessionSchema = z.strictObject({ operationId: operationIdSchema, expe
 const terminalIdentity = { operationId: operationIdSchema, expectedSessionGeneration: revision, claimId: z.string().min(1).max(256) };
 const terminalKey = z.enum(["enter", "up", "down", "esc", "tab", "ctrl+c", "backspace"]);
 const TerminalControlV2Schema = z.discriminatedUnion("action", [
-  z.strictObject({ ...terminalIdentity, action: z.literal("claim") }),
+  z.strictObject({ ...terminalIdentity, action: z.literal("claim"), purpose: z.literal("read").optional() }),
   z.strictObject({ ...terminalIdentity, action: z.literal("release") }),
   z.strictObject({ ...terminalIdentity, action: z.literal("input"), inputSequence: revision, text: z.string().min(1).max(131072) }),
   z.strictObject({ ...terminalIdentity, action: z.literal("key"), inputSequence: revision, key: terminalKey }),
@@ -1111,6 +1114,10 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         requestItems: checksBook(store).available(),
         // 0.3.5: 상태 동기화에서 바뀐 칸만 받기(머리글 X-IAMCEO-Sync-Parts, sync-parts.ts).
         syncParts: true,
+        // 0.4.0: 터미널의 지난 내용 보기 연결(…/terminal/stream?mode=control&size=core&purpose=read). 옛 서버는 모르는 조회 이름을 400 으로 거절한다.
+        terminalReading: true,
+        // 0.4.0: 알림에 보일 비서 글의 앞부분(GET /api/messages/:id/preview, 푸시를 쓰면 PUT·DELETE /api/push/devices/:id/preview).
+        noticePreview: true,
         // 0.4.0: 새 기능 열 가지. 그 기능이 실제로 될 때 project-flow.ts 의 V040_READY 에서 연다.
         ...v040Capabilities(store.db),
         ...programs.capability(),
@@ -1214,6 +1221,12 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const query = validateBody(Object.fromEntries(url.searchParams), GlancePushRemoveSchema);
       const result: GlancePushRemoveResult = { ok: true, removed: glance.pusher?.remove(query.deviceId, query.kind ?? null, query.activityId ?? null) ?? 0 };
       return Response.json(result);
+    }),
+    // 0.4.0: Mac 앱의 알림에 보일 비서 글의 앞부분. 보이지 않을 글이면 text 가 null 이다(iPhone 과 같은 규칙).
+    route("GET", "/api/messages/:id/preview", (_req, url, [id]) => {
+      strictQuery(url, []);
+      const body: MessagePreview = { text: secretaryPreview(store, id!, config.accessCode) };
+      return Response.json(body, { headers: { "Cache-Control": "no-store" } });
     }),
     route("GET", "/api/sync", async (req, url) => {
       strictQuery(url, ["projectId", "lite", "window"]);
@@ -1511,6 +1524,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     ...buildQueueRoutes(kit),
     ...scheduleRoutes(kit),
     ...ownerMemoryRoutes(kit),
+    ...projectNoteRoutes(kit),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome),
         turnTrees: (id, cwd) => orch.checkpoints?.trees(id, cwd) ?? null }),
@@ -1589,6 +1603,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const file = form.get("file");
       if (!(file instanceof File)) throw new ApiError(400, "file 필드가 필요합니다", "upload_file_missing");
       if (file.size > MAX_UPLOAD_BYTES) throw new ApiError(413, "파일은 50MB 까지 올릴 수 있습니다", "file_too_large");
+      // 키 파일은 백업에 담지 않는다(server/backup.ts). 첨부로 들어오면 그 뒤 정기 백업이 통째로 실패하므로, 저장할 이름으로 보고 받지 않는다.
+      if (/\.p8$/i.test(sanitizeName(file.name))) throw new ApiError(400, ERROR_CODES.upload_key_file.ko, "upload_key_file");
       return Response.json(store.createAttachment(await saveUpload(config.uploadsDir, file)));
     }),
     route("POST", "/api/decisions/:id/answer", async (req, _url, [id]) => {
@@ -2191,7 +2207,9 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   const programs = new ProgramServices(store, config, { port: () => boundPort, hosts: () => hosts, detect: () => detect() }, ctx.programs);
   const routes = apiRoutes(ctx, () => reachableUrls(hosts, boundPort), pairing, monitor, tailnetField, stillAuthorized, principalOf,
     { host: hostStatus, reader: glanceReader, pusher: glancePusher }, programs, () => tailnetHttps.pairingUrl());
-  const pushHandler = ctx.push ? createPushHandler(ctx.push) : null;
+  // 0.4.0: 알림에 보일 비서 글의 앞부분. iPhone 의 알림 확장이 이 일만의 열쇠로 읽는다.
+  const noticePreview = ctx.push ? new NoticePreview(ctx.push.store, store, () => config.accessCode) : null;
+  const pushHandler = ctx.push && noticePreview ? createPushHandler({ ...ctx.push, preview: noticePreview }) : null;
   const sockets = new Set<ServerWebSocket<SocketData>>();
   const v2Sockets = new Set<ServerWebSocket<SocketData>>();
   const requests = new Set<Promise<Response | undefined>>();
@@ -2240,6 +2258,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       const deviceId = auth.principal.kind === "device" ? auth.principal.id : undefined;
       return server.upgrade(req, { data: { kind: "realtime", protocol: version === "2" ? 2 : 1, authGeneration, deviceId, lite: wantsLite(url), window, explains: knowsExplain(req.headers) } }) ? undefined : fail(400, "WebSocket 요청이 아닙니다", "websocket_required");
     }
+    // 접속 코드가 아니라 그 기기의 좁은 열쇠로만 여는 길이라 접속 코드 검사 앞에 둔다.
+    if (noticePreview && path.startsWith("/api/push/preview/")) return noticePreview.read(req, url);
     if (path.startsWith("/api/")) {
       const auth = authorize(req, server);
       if (!auth.ok) return refuseAuth(auth);
@@ -2248,7 +2268,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       const terminal = /^\/api\/members\/([^/]+)\/terminal\/stream$/.exec(path);
       if (terminal) {
         if (req.method !== "GET") return fail(405, "허용되지 않는 메서드입니다", "method_not_allowed");
-        strictQuery(url, ["mode", "cols", "rows", "lease", "size"]);
+        strictQuery(url, ["mode", "cols", "rows", "lease", "size", "purpose"]);
         const grant = grants.get(req);
         const deviceId = auth.principal.kind === "device" ? auth.principal.id : undefined;
         return terminalStreams.prepare(decodeURIComponent(terminal[1]!), url).then(async stream => {
@@ -2276,7 +2296,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       if ((path === "/api/file-tidy" || path.startsWith("/api/file-tidy/")) && !isLocalRequest(server.requestIP(req)?.address, req.headers)) return fail(403, "판 정리는 이 Mac 에서만 할 수 있습니다", "LOCAL_ONLY");
       if (path === "/api/artifact-pictures" && !isLocalRequest(server.requestIP(req)?.address, req.headers)) return fail(403, "이 Mac 안에서만 쓸 수 있는 경로입니다", "LOCAL_ONLY");
       if (path === "/api/push" || path.startsWith("/api/push/")) {
-        return pushHandler ? pushHandler(req, url) : fail(501, "푸시를 지원하지 않습니다", "push_unsupported");
+        return pushHandler ? pushHandler(req, url, { deviceId: auth.principal.kind === "device" ? auth.principal.id : null, current: () => stillAuthorized(req) }) : fail(501, "푸시를 지원하지 않습니다", "push_unsupported");
       }
       const answer = dispatch(routes, req, url);
       return path === "/api/sync" || path.endsWith("/export") ? answer : Promise.resolve(answer).then(response => explainFor(req, response));

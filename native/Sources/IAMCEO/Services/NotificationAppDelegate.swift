@@ -22,7 +22,7 @@ final class SystemPushAuthorizationProvider: PushAuthorizationProvider {
         @unknown default: authorization = .unknown
         }
         return PushSystemSettings(authorization: authorization, alertsEnabled: settings.alertSetting == .enabled,
-                                  soundsEnabled: settings.soundSetting == .enabled)
+                                  soundsEnabled: settings.soundSetting == .enabled, hidesPreviews: settings.showPreviewsSetting == .never)
     }
     func requestAuthorization() async throws {
         _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])

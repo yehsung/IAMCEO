@@ -8,10 +8,14 @@ import UniformTypeIdentifiers
 /// Cards with nothing to show are not drawn. Rows are compact (mark · title · quiet context · at most one action);
 /// explanations live in tooltips and details. CLI state is never presented as task completion.
 struct HomeView: View {
+    /// 0.4.1 세 칸: 오른쪽 칸이 홈의 한 부분만 그린다. 셈과 누름은 홈과 같고 모양만 카드 대신 줄이다.
+    enum Part { case page, turn, todos, board }
+    private let part: Part
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.ceWide) private var wide
     @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
     #endif
@@ -36,12 +40,15 @@ struct HomeView: View {
     @State private var showDoneTodos = false
     @State private var contextID = UUID()
     @State private var todoError: String?
-    @State private var lastTodoShift = Date.distantPast
+    @State private var shift = TapShift()
+    /// 현황의 '업무 모두 보기'.
+    @State private var showsWork = false
     /// 0.3.0 '메인 컴퓨터' 카드(HostStatusCard). 프로젝트와 상관없는 서버 Mac 의 값이라 프로젝트를 바꿔도 그대로 둔다.
     @State private var host: HostStatusPanel
 
     /// `host` 는 시험이 기다림을 손으로 넘기는 패널을 넣을 때만 준다.
-    init(host: HostStatusPanel? = nil) {
+    init(host: HostStatusPanel? = nil, part: Part = .page) {
+        self.part = part
         _host = State(initialValue: host ?? HostStatusPanel())
     }
 
@@ -77,9 +84,51 @@ struct HomeView: View {
 
     var body: some View {
         if let project = store.stateProject {
-            content(project)
-        } else {
+            if part == .page { content(project) } else { flat(project) }
+        } else if part == .page {
             placeholder
+        }
+    }
+
+    /// 오른쪽 칸에 놓는 한 부분. 스크롤과 폭은 칸이 쥔다.
+    private func flat(_ project: Project) -> some View {
+        let _ = MinuteClock.shared.minute
+        let turn = part == .board ? HomeTurn(rows: [], waiting: false, count: 0) : turnRows(attention)
+        return served(VStack(alignment: .leading, spacing: 0) {
+            switch part {
+            case .turn:
+                missingReports
+                if !turn.rows.isEmpty { washedTurn(turn) }
+            case .todos:
+                if !turn.rows.isEmpty {
+                    // 위의 묶음이 늘거나 줄어도 체크할 줄이 손가락 밑에서 바뀐다. 자리가 바뀐 때를 적어 둔다.
+                    turnCard(turn).onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(PanelPlace.space)).minY } action: { _ in shift.mark() }
+                }
+            case .board:
+                nowCard(project)
+                progressCard
+                recentCard
+            case .page: EmptyView()
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading), turn)
+    }
+
+    /// 내 차례의 줄은 은은한 면 하나씩이다. 결재는 셋까지 보이고 나머지는 결재함에 있다.
+    private func washedTurn(_ turn: HomeTurn) -> some View {
+        SidePanelSection(String(localized: "내 차례"), count: turn.count) {
+            SteadyRows(rows: turn.rows) { rows in
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(rows) { row in
+                        if row.dividerAbove {
+                            turnRow(row)
+                                .padding(.horizontal, 8)
+                                .background(CE.borderless ? CE.palette.leadBubble : CE.attention.opacity(0.09),
+                                            in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
+                                .padding(.horizontal, -8)
+                        } else { turnRow(row) }
+                    }
+                }
+            }
         }
     }
 
@@ -104,7 +153,7 @@ struct HomeView: View {
     private var rowMinHeight: CGFloat { 44 }
     /// 내 차례: every row has the same 22pt leading column (glyph or checkbox), so titles start here
     /// (web: 44 check − 11 margin + 2 padding = 35).
-    private var titleInset: CGFloat { (rowMinHeight + 22) / 2 + 2 }
+    private var titleInset: CGFloat { part == .turn ? 18 : (rowMinHeight + 22) / 2 + 2 }
     private var glyphGap: CGFloat { titleInset - 22 }
 
     private var openDecisions: [Decision] { InboxHomePolicy.prioritized(store.decisions.filter { $0.status == "open" }, members: store.members, notices: store.deliveryNotices) }
@@ -133,6 +182,9 @@ struct HomeView: View {
         store.work.filter { $0.sec == section.rawValue }.sorted { $0.order < $1.order }
     }
 
+    /// 팀원 상세의 뒤로가 돌아올 칸.
+    private var origin: SidePanel? { part == .page ? nil : part == .board ? .status : .now }
+
     private func memberName(_ id: String?) -> String? { id.flatMap { id in store.members.first { $0.id == id }?.name } }
     /// Chat target for a member's report: workers get their own thread, the lead lives in the project conversation.
     /// 0.3.0 비서 모드: the PM lives on 팀 소식, the 비서 in the default (비서) thread.
@@ -147,7 +199,7 @@ struct HomeView: View {
         // 경과 시간 표시('3분 전', 'n시간째 기다림')와 오래된 결재 우선 정렬이 늘 맞도록 1분마다, 그리고 상태를 받을 때마다 다시 그린다.
         followRelativeTimes(store, visible: tabVisible)
         let turn = turnRows(attention)
-        return ScrollView {
+        let page = ScrollView {
             VStack(alignment: .leading, spacing: CESpace.m) {
                 #if os(iOS)
                 if asStatus { statusCards(project, turn) } else { homeCards(project, turn) }
@@ -159,10 +211,16 @@ struct HomeView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .refreshable { await store.refresh() }
-        .sheet(item: $completion) { review in TodoCompletionEditor(review: review) }
         .modifier(HostStatusPolling(panel: host))
         .modifier(ProgramsLoading())
         .modifier(GitHubLoading())
+        return served(page, turn)
+    }
+
+    /// 할 일의 시트와 확인, 프로젝트가 바뀔 때 비우기.
+    private func served<Content: View>(_ content: Content, _ turn: HomeTurn) -> some View {
+        content
+        .sheet(item: $completion) { review in TodoCompletionEditor(review: review) }
         .confirmationDialog(droppingTodo.map { "'\($0.title)'\(objectParticle($0.title)) 필요 없음으로 정리할까요?" } ?? "",
                             isPresented: Binding(get: { droppingTodo != nil }, set: { if !$0 { droppingTodo = nil } }),
                             titleVisibility: .visible, presenting: droppingTodo) { todo in
@@ -175,8 +233,8 @@ struct HomeView: View {
         .onChange(of: store.selectedProjectID) { _, _ in resetLocalState() }
         .onChange(of: store.drafts.namespace) { _, _ in resetLocalState() }
         // Any row that moves inside 내 차례 can put another todo under the pointer.
-        .onChange(of: turn.rows.map(\.id)) { _, _ in lastTodoShift = Date() }
-        .onChange(of: turn.waiting) { _, _ in lastTodoShift = Date() }
+        .onChange(of: turn.rows.map(\.id)) { _, _ in shift.mark() }
+        .onChange(of: turn.waiting) { _, _ in shift.mark() }
     }
 
     @ViewBuilder private func homeCards(_ project: Project, _ turn: HomeTurn) -> some View {
@@ -194,19 +252,20 @@ struct HomeView: View {
     private var asStatus: Bool { !isMac && store.chatFirst }
 
     #if os(iOS)
-    /// 막힌 것(있을 때만) → 컴퓨터 → AI 한도 → 이 프로젝트.
+    /// 막힌 것(있을 때만) → 확인할 것 → 많이 찬 한도 한 줄(있을 때만) → 이 프로젝트 → 컴퓨터 → AI 한도.
     @ViewBuilder private func statusCards(_ project: Project, _ turn: HomeTurn) -> some View {
         gateCard(project)
         StatusHqCard()
         missingReports
         if turn.waiting { turnCard(turn) }
-        StatusComputerCard(panel: host)
-        StatusLimitsCard(panel: host)
+        StatusLimitNotice(panel: host)
         StatusProjectCard()
         PreviewCard()
         GitHubCard()
         nowCard(project)
         progressCard
+        StatusComputerCard(panel: host)
+        StatusLimitsCard(panel: host)
         // 끝난 할 일만 남았으면 맨 아래에 접어 둔다.
         if !turn.waiting, !turn.rows.isEmpty { turnCard(turn) }
         StatusServerLine(panel: host)
@@ -246,7 +305,7 @@ struct HomeView: View {
         completion = nil; droppingTodo = nil; unassignedBusy = []
         nowExpanded = false; confirmTidy = false
         tidyNote = nil; startError = nil; todoError = nil
-        expandedTodos = []; showDoneTodos = false
+        expandedTodos = []; showDoneTodos = false; showsWork = false
     }
 
     /// No project state yet: one centred note at the top of the same column the home cards use.
@@ -437,11 +496,11 @@ struct HomeView: View {
         } else {
             note = HomeNote(text: String(localized: "판 정리를 맡기지 못했습니다.") + (store.errorMessage.map { " \($0)" } ?? ""), tone: .danger)
         }
-        withAnimation(.easeOut(duration: 0.2)) { tidyNote = note }
+        withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { tidyNote = note }
         // Like the web, a failure stays until the next try; the confirmation fades after 6 s.
         guard note.tone != .danger else { return }
         try? await Task.sleep(for: .seconds(6))
-        if tidyNote?.id == note.id { withAnimation(.easeOut(duration: 0.2)) { tidyNote = nil } }
+        if tidyNote?.id == note.id { withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { tidyNote = nil } }
     }
 
     private func nowBody(_ now: String) -> some View {
@@ -467,14 +526,14 @@ struct HomeView: View {
                 .gesture(TapGesture().onEnded {
                     guard collapsed else { return }
                     setNowCursor(false)
-                    withAnimation(.easeOut(duration: 0.2)) { nowExpanded = true }
+                    withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { nowExpanded = true }
                 }, including: collapsed ? .all : .subviews)
                 .onHover { setNowCursor($0 && collapsed) }
                 .onChange(of: collapsed) { _, isCollapsed in if !isCollapsed { setNowCursor(false) } }
                 .onDisappear { setNowCursor(false) }
             if overflows {
                 HomeFoldButton(title: nowExpanded ? String(localized: "접기") : String(localized: "더 보기"), open: nowExpanded) {
-                    withAnimation(.easeOut(duration: 0.2)) { nowExpanded.toggle() }
+                    withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { nowExpanded.toggle() }
                 }
                 .accessibilityLabel(nowExpanded ? "지금 상황 접기" : "지금 상황 더 보기")
             }
@@ -556,7 +615,7 @@ struct HomeView: View {
                         }) {
                             Text(notice.displayTitle()).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                         }
-                        Button(memberName(notice.memberId) ?? String(localized: "팀원 보기")) { router.openMember(notice.memberId) }
+                        Button(memberName(notice.memberId) ?? String(localized: "팀원 보기")) { router.openMember(notice.memberId, from: origin) }
                             .ceSecondaryButton().ceCompactControl()
                     }
                 }
@@ -570,6 +629,7 @@ struct HomeView: View {
     /// need me, the newest open decisions, open todos. A todo error and the 완료 fold (with its rows) come last.
     /// `waiting` is false when only finished todos (or a todo error) remain: then 내 차례 is the full-width clear line.
     private func turnRows(_ attention: HomeAttention) -> HomeTurn {
+        if part == .todos { return todoRows([], waiting: false, count: 0) }
         // 현황에서는 결재함에 있는 것(결재·도구 승인)을 뺀다.
         let people = asStatus ? attention.members.filter { $0.member.status == "error" || $0.delivery != nil } : attention.members
         var rows: [HomeTurnRow] = people.map { .member($0.member, $0.delivery) }
@@ -578,16 +638,27 @@ struct HomeView: View {
         rows += attention.failedMessages.map(HomeTurnRow.failedMessage)
         let open = asStatus ? [] : openDecisions
         // Old or blocking decisions stay ahead of fresh, unrelated decisions.
-        let shown = open.prefix(Self.topDecisions) + open.dropFirst(Self.topDecisions).filter { Self.waitedLong($0, waitingSince: InboxHomePolicy.waitingStart($0, members: store.members, notices: store.deliveryNotices)) }
+        let shown = open.prefix(Self.topDecisions) + open.dropFirst(part == .turn ? open.count : Self.topDecisions).filter { Self.waitedLong($0, waitingSince: InboxHomePolicy.waitingStart($0, members: store.members, notices: store.deliveryNotices)) }
         rows += shown.map(HomeTurnRow.decision)
         if open.count > shown.count { rows.append(.moreDecisions(open.count - shown.count)) }
-        let live = liveTodos
-        rows += live.map(HomeTurnRow.todo)
-        let waiting = !rows.isEmpty
+        if part == .turn {
+            let waiting = !rows.isEmpty
+            if let todoError { rows.append(.todoError(todoError)) }
+            return HomeTurn(rows: rows, waiting: waiting, count: InboxHomePolicy.needsCount(decisions: store.decisions, todos: [], members: store.members, notices: store.deliveryNotices))
+        }
         // Web .hm-count: everything that waits on me — every open decision (also those behind "n건 더"), not the
         // follow-up, error or fold lines.
         let count = asStatus ? store.statusBadge : InboxHomePolicy.needsCount(decisions: store.decisions, todos: store.todos,
                                                members: store.members, notices: store.deliveryNotices)
+        return todoRows(rows, waiting: !rows.isEmpty, count: count)
+    }
+
+    /// 내 할 일, 그 끝에 오류 한 줄과 완료한 할 일 접기.
+    private func todoRows(_ before: [HomeTurnRow], waiting: Bool, count: Int) -> HomeTurn {
+        let live = liveTodos
+        var rows = before + live.map(HomeTurnRow.todo)
+        let waiting = waiting || !live.isEmpty
+        let count = part == .todos ? live.count : count
         if let todoError { rows.append(.todoError(todoError)) }
         let done = doneTodos
         // 창 묶음이면 창 안의 끝난 것이 모두 '필요 없음'이어도 서버가 센 완료가 있으면 접기를 둔다(펼쳐 더 받는다).
@@ -604,8 +675,8 @@ struct HomeView: View {
     }
 
     private func turnCard(_ turn: HomeTurn) -> some View {
-        HomeCard(title: !asStatus ? String(localized: "내 차례") : turn.waiting ? String(localized: "확인할 것") : String(localized: "할 일"),
-                 count: turn.count, more: asStatus || openDecisions.isEmpty ? nil : String(localized: "결재함"), onMore: { router.go(.inbox) }) {
+        HomeCard(title: part == .todos ? String(localized: "내 할 일") : !asStatus ? String(localized: "내 차례") : turn.waiting ? String(localized: "확인할 것") : String(localized: "할 일"),
+                 count: turn.count, more: part != .page || asStatus || openDecisions.isEmpty ? nil : String(localized: "결재함"), onMore: { router.go(.inbox) }) {
             ForEach(Array(turn.rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 && row.dividerAbove { HomeDivider() }
                 turnRow(row)
@@ -622,7 +693,7 @@ struct HomeView: View {
         case .unassigned(let count): unassignedRows(count)
         case .failedMessage(let message):
             HStack(spacing: 8) {
-                HomeRowButton(bleedTrailing: false, action: { router.openChat(chatTarget(for: message.targetMemberId), messageID: message.id) }) {
+                HomeRowButton(bleedTrailing: false, action: { openFailed(message) }) {
                     turnLine("exclamationmark.bubble", tint: CE.danger) {
                         Text(homePlainLine(message.body)).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                             .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
@@ -668,15 +739,17 @@ struct HomeView: View {
     private func doneFoldButton(_ count: Int) -> some View {
         // A 내 차례 row: the full 44pt (web .hm-more-btn).
         HomeFoldButton(title: String(localized: "완료한 할 일 \(count)"), open: showDoneTodos, minHeight: 44) {
-            withAnimation(.easeOut(duration: 0.2)) { showDoneTodos.toggle() }
+            withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { showDoneTodos.toggle() }
         }
         .accessibilityLabel(showDoneTodos ? "완료한 할 일 \(count)개 접기" : "완료한 할 일 \(count)개 보기")
     }
 
     /// Leading 22pt glyph, then the title block. The title starts where todo titles start.
     private func turnLine<Lines: View>(_ icon: String, tint: Color, @ViewBuilder lines: () -> Lines) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: glyphGap) {
-            HomeGlyph(icon: icon, tint: tint)
+        HStack(alignment: .firstTextBaseline, spacing: part == .turn ? 10 : glyphGap) {
+            if part == .turn {
+                Circle().fill(tint).frame(width: 8, height: 8).alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 }.accessibilityHidden(true)
+            } else { HomeGlyph(icon: icon, tint: tint) }
             // Web: title 14.5/1.4 and sub 13/1.45 with a 2px gap; SwiftUI has no half-leading, so the gap carries it.
             VStack(alignment: .leading, spacing: 4) { lines() }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -690,7 +763,7 @@ struct HomeView: View {
         let error = member.status == "error" ? member.lastError.map { friendlyError($0, code: member.errorTextCode) } : nil
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                HomeRowButton(bleedTrailing: !approval, action: { router.openMember(member.id) }) {
+                HomeRowButton(bleedTrailing: !approval, action: { router.openMember(member.id, from: origin) }) {
                     turnLine(info.icon, tint: info.tone.color) {
                         Text(member.name).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
                         Text([info.label, error.flatMap { $0.isEmpty ? nil : $0 }].compactMap { $0 }.joined(separator: " · "))
@@ -795,12 +868,13 @@ struct HomeView: View {
 
     private func decisionRow(_ decision: Decision) -> some View {
         HomeRowButton(action: { router.openDecision(decision.id) }) {
-            turnLine("checkmark.seal", tint: CE.accent) {
+            HStack(spacing: 10) {
+            turnLine("checkmark.seal", tint: part == .turn ? CE.attention : CE.accent) {
                 Text(decision.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                     .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
                 // 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
                 let waited = Self.waitedLabel(decision, waitingSince: InboxHomePolicy.waitingStart(decision, members: store.members, notices: store.deliveryNotices))
-                if isMac {
+                if isMac, part == .page {
                     HStack(spacing: 6) {
                         HomeSub(text: [store.askerName(decision), relativeTime(decision.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
                         if let waited { Tag(waited, tone: .attention) }
@@ -809,6 +883,8 @@ struct HomeView: View {
                     // iPhone: '2일 전'과 '2일째 기다림'을 나란히 쓰지 않는다.
                     HomeSub(text: [store.askerName(decision), waited ?? relativeTime(decision.createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
+            }
+            if part == .turn { Image(systemName: "chevron.right").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -837,7 +913,7 @@ struct HomeView: View {
                 .accessibilityValue([checked ? String(localized: "표시함") : String(localized: "표시 안 함"), todoWriteNotice(todo.id)?.text].compactMap { $0 }.joined(separator: ", "))
 
                 Button {
-                    withAnimation(.easeOut(duration: 0.2)) {
+                    withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) {
                         if expanded { expandedTodos.remove(todo.id) } else { expandedTodos.insert(todo.id) }
                     }
                 } label: {
@@ -961,7 +1037,7 @@ struct HomeView: View {
     }
 
     private func toggleTodo(_ todo: Todo, to done: Bool) {
-        guard store.canWrite, Date().timeIntervalSince(lastTodoShift) > 0.4, !todoBusy(todo.id) else { return }
+        guard store.canWrite, shift.allowsTap(), !todoBusy(todo.id) else { return }
         let projectID = store.selectedProjectID
         let namespace = store.drafts.namespace
         let context = contextID
@@ -1064,7 +1140,7 @@ struct HomeView: View {
         let now = plainOneLine(member.now)
         let doing = Self.activeRowDoing(member, info: info)
         let time = relativeTime(member.nowAt)
-        return HomeRowButton(action: { router.openMember(member.id) }) {
+        return HomeRowButton(action: { router.openMember(member.id, from: origin) }) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 StatusDot(tone: info.tone, pulsing: info.live, size: 8)
                     .frame(width: 8)
@@ -1093,7 +1169,7 @@ struct HomeView: View {
         let info = MemberStatusInfo(member)
         let error = member.lastError.flatMap { $0.isEmpty ? nil : friendlyError($0, code: member.errorTextCode) }
         let sub = member.status == "error" ? (error ?? info.label) : member.now.isEmpty ? "" : String(localized: "마지막 보고 · \(member.now)")
-        return HomeRowButton(action: { router.openMember(member.id) }) {
+        return HomeRowButton(action: { router.openMember(member.id, from: origin) }) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 StatusDot(tone: info.tone, pulsing: info.live, size: 8)
                     .alignmentGuide(.firstTextBaseline) { $0.height / 2 + 5 }
@@ -1130,7 +1206,7 @@ struct HomeView: View {
                 let items = rows.filter { $0.sec == section.rawValue }
                 return items.isEmpty ? nil : (section: section, items: items, rest: total - items.count)
             }
-            HomeCard(title: String(localized: "진척"), more: isHq ? nil : String(localized: "일 목록"), onMore: isHq ? nil : { router.go(.team) }) {
+            HomeCard(title: String(localized: "진척"), more: isHq || part == .board ? nil : String(localized: "일 목록"), onMore: isHq || part == .board ? nil : { router.go(.team) }) {
                 VStack(alignment: .leading, spacing: 9) {
                     HomeProgressBar(segments: [
                         (doneCount, Self.workColor(.done)), (doing.count, Self.workColor(.doing)),
@@ -1155,13 +1231,21 @@ struct HomeView: View {
                                     Text("외 \(group.rest)건").font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
                                         .padding(.top, 4).padding(.bottom, 2)
                                 } else {
-                                    HomeQuietLink(text: String(localized: "외 \(group.rest)건")) { router.go(.team) }
+                                    HomeQuietLink(text: String(localized: "외 \(group.rest)건")) {
+                                        if part == .board { withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { showsWork = true } } else { router.go(.team) }
+                                    }
                                         .accessibilityLabel("\(group.section.title) \(group.rest)건 더 보기")
                                 }
                             }
                         }
                     }
                     .padding(.top, 2)
+                }
+                if part == .board {
+                    HomeFoldButton(title: showsWork ? String(localized: "접기") : String(localized: "업무 모두 보기"), open: showsWork) {
+                        withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { showsWork.toggle() }
+                    }
+                    if showsWork { TeamWorkList(work: store.work).padding(.top, 6).transition(.opacity) }
                 }
             }
         }
@@ -1269,11 +1353,19 @@ struct HomeView: View {
         .accessibilityLabel([section.title, item.title, trailing].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
+    /// 보내지 못한 글로 가기. 대화방을 없앤 화면에서는 그 사람 상세의 '직접 보낸 말'에 까닭과 다시 보내기가 있다.
+    private func openFailed(_ message: Message) {
+        if store.roomsHidden, let id = message.targetMemberId, store.takesDirectWords(id) { router.openMember(id, from: origin) }
+        else { router.openChat(chatTarget(for: message.targetMemberId), messageID: message.id) }
+    }
+
     // MARK: - 최근 (보고 · 자료)
 
     /// Reports and files in one list, newest first. A file a shown report already points to is not listed twice.
     private var recentItems: [HomeRecent] {
         let reports = store.latestReports
+        // 자료는 '지금' 칸의 '새 자료'에 있다.
+        if part == .board { return reports.map(HomeRecent.report) }
         let linked = Set(reports.compactMap(\.fileId))
         // 0.2.7: 자료는 최신 판만(옛 판은 자료 탭의 '이전 판'에서 연다).
         let files = FileVersions.listed(store.files).filter { !linked.contains($0.id) }.sorted { $0.createdAt > $1.createdAt }.prefix(Self.topRecent)
@@ -1284,7 +1376,7 @@ struct HomeView: View {
     @ViewBuilder private var recentCard: some View {
         let items = recentItems
         if !items.isEmpty {
-            HomeCard(title: String(localized: "최근"), links: [
+            HomeCard(title: part == .board ? String(localized: "최근 보고") : String(localized: "최근"), links: part == .board ? [] : [
                 HomeLink(title: String(localized: "대화")) { router.openChat(nil) },
                 HomeLink(title: String(localized: "tab.files", defaultValue: "자료")) { router.go(.files) },
             ]) {
@@ -1366,6 +1458,14 @@ struct HomeView: View {
         default: .neutral
         }
     }
+}
+
+/// 줄이 밀린 뒤 0.4초 동안은 할 일의 체크를 받지 않는다. 누르려던 줄이 아닐 수 있다.
+@MainActor final class TapShift {
+    static let guardTime: TimeInterval = 0.4
+    private var last = Date.distantPast
+    func mark(_ now: Date = Date()) { last = now }
+    func allowsTap(_ now: Date = Date()) -> Bool { now.timeIntervalSince(last) > Self.guardTime }
 }
 
 // MARK: - Private model helpers
@@ -1486,6 +1586,7 @@ struct HomeCard<Accessory: View, Content: View>: View {
     var links: [HomeLink]
     let accessory: Accessory
     let content: Content
+    @Environment(\.sidePanel) private var panel
 
     init(title: String, meta: String? = nil, count: Int? = nil, more: String? = nil, onMore: (() -> Void)? = nil,
          links: [HomeLink] = [], @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
@@ -1496,7 +1597,31 @@ struct HomeCard<Accessory: View, Content: View>: View {
         self.accessory = accessory(); self.content = content()
     }
 
-    var body: some View {
+    var body: some View { if panel == nil { plate } else { section } }
+
+    /// 오른쪽 칸 안: 카드 없이 묶음 제목과 줄(SidePanelSection 과 같은 모양에 머리의 단추만 더한다).
+    private var section: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                Text(title).font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2).lineLimit(1).fixedSize()
+                    .accessibilityAddTraits(.isHeader)
+                if let count, count > 0 {
+                    Text(verbatim: "\(count)").font(.ceSystem(size: 13)).monospacedDigit().foregroundStyle(CE.ink3).contentTransition(.numericText())
+                        .accessibilityLabel("\(count)건")
+                }
+                if let meta, !meta.isEmpty { Text(meta).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1) }
+                Spacer(minLength: 8)
+                accessory
+                ForEach(links, id: \.title) { link in HomeHeaderLink(title: link.title, action: link.action) }
+            }
+            .frame(minHeight: 32).padding(.top, 10)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var plate: some View {
         Plate(padding: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 header
@@ -1824,8 +1949,9 @@ private struct HomeNoteLine: View {
 
 /// 카드 안 줄 사이의 선. 깔끔은 자리만 남기고 그리지 않는다(줄은 간격으로 나눈다).
 struct HomeDivider: View {
+    @Environment(\.sidePanel) private var panel
     var body: some View {
-        Rectangle().fill(CE.borderless ? .clear : CE.line).frame(height: 1).accessibilityHidden(true)
+        Rectangle().fill(CE.borderless && panel == nil ? .clear : CE.line).frame(height: 1).accessibilityHidden(true)
     }
 }
 
@@ -2012,6 +2138,10 @@ final class TodoCompletionReview: Identifiable {
                 guard url.isFileURL else { throw PhotoAttachmentError.unavailable }
                 try PhotoAttachment.validateSize(url)
                 let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                #if os(iOS)
+                let background = ShortBackgroundTask("Upload attachment")
+                defer { background.end() }
+                #endif
                 let file = try await api.upload(data: data, filename: url.lastPathComponent,
                                                mime: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream",
                                                projectID: projectID, targetMemberID: todo.memberId)

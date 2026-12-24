@@ -3,12 +3,14 @@
 // 까닭(11-26 라이브): 디스크가 가득 차자 실행 엔진(herdr-core 0.1.18)이 터미널 기록기를 멈추고 되살리지 못했다. 모든 읽기·멈춤이 실패해
 // 팀장 27명이 '상태 확인 불가'로 묶였고, 대표는 원인을 알 길이 없었다. 점검표는 남은 공간을 보였지만 대표가 열어 봐야 알았다.
 //
+// 0.4.0: 정기 백업이 이틀 넘게 이어서 실패하는 것도 본다(점검표만 알고 있었다).
+//
 // 알리는 길: 본사(없으면 첫 프로젝트)에 '대표 할 일'을 하나 연다. 할 일은 이미 iPhone 알림(todo_created)과 앱의 할 일 목록으로 가므로
 // 앱·알림 중계를 바꾸지 않는다. 같은 일로는 할 일을 하나만 열고(서버를 다시 켜도), 나아지면 스스로 닫는다. Mac 알림도 한 번 띄운다.
 // 판정·전달은 바꾸지 않는다. 읽기만 하고 알리기만 한다.
 import type { Todo } from "../shared/types.ts";
 import type { Store } from "./store.ts";
-import type { DiskFacts } from "./doctor.ts";
+import { type DiskFacts, isSpaceCause } from "./doctor.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 
 const GiB = 1024 ** 3;
@@ -25,9 +27,15 @@ export const DISK_RECOVERED_BYTES = 25 * GiB;
 const CLEANUP_BYTES = 10 * GiB, CLEANUP_AGAIN_BYTES = 15 * GiB;
 /** 엔진 고장 오류가 이만큼 멎으면 나았다고 보고 닫는다. */
 const ENGINE_RECOVERED_MS = 5 * 60_000;
+/** 정기 백업이 이어서 실패하고 마지막 성공이 이만큼 지났으면 할 일을 연다. */
+export const BACKUP_FAILING_MS = 48 * 3_600_000;
+/** 한 번의 실패로는 알리지 않는다(Mac 을 며칠 껐다 켠 직후의 첫 시도가 실패해도 곧 다시 한다). */
+const BACKUP_FAILURES_MIN = 2;
 const STATE_KEY = "system_watch";
 
 export interface EngineFault { at: number; message: string }
+/** 정기 백업의 상태(BackupManager.status). 서버를 다시 켜면 실패 수는 0 부터 다시 센다. */
+export interface BackupHealth { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null }
 export interface SystemWatchOptions {
   store: Store;
   /** 지켜볼 저장 공간(IAMCEO 자료 폴더가 든 볼륨). */
@@ -35,6 +43,8 @@ export interface SystemWatchOptions {
   disk: (path: string) => DiskFacts | null;
   engineFault: () => EngineFault | null;
   notify: (title: string, body: string) => void;
+  /** 0.4.0: 정기 백업의 상태. 아직 모르면 null, 없으면 백업을 지켜보지 않는다. */
+  backup?: () => BackupHealth | null;
   now?: () => number;
   /** 0 이면 타이머 없이 tick() 을 직접 부른다(시험). 기본 1분. */
   intervalMs?: number;
@@ -44,7 +54,8 @@ export interface SystemWatchOptions {
   diskDetailExtra?: () => ServerTextRef | ServerTextRef[] | null;
 }
 interface Opened { todoId: string; since: string }
-interface WatchState { disk?: (Opened & { level: "low" | "critical" }) | null; /** 마지막으로 작업본을 치운 단계. */ cleaned?: "low" | "critical" | null; engine?: Opened | null; engineClearSince?: number | null }
+interface WatchState { disk?: (Opened & { level: "low" | "critical" }) | null; /** 마지막으로 작업본을 치운 단계. */ cleaned?: "low" | "critical" | null; engine?: Opened | null; engineClearSince?: number | null;
+  backup?: Opened | null; /** 성공한 백업이 하나도 없을 때, 실패하기 시작한 시각. */ backupFailingSince?: number | null }
 
 export function formatFree(bytes: number): string {
   return `${(bytes / GiB).toFixed(bytes < 10 * GiB ? 1 : 0)}GB`;
@@ -71,6 +82,7 @@ export class SystemWatch {
       const disk = this.options.disk(this.options.home);
       if (disk) { this.watchDisk(state, disk.freeBytes); this.cleanUp(state, disk.freeBytes); }
       this.watchEngine(state, disk?.freeBytes ?? null);
+      this.watchBackup(state);
       this.save(state);
     } catch (error) { console.warn("[system] 저장 공간·엔진 감시를 하지 못했습니다:", (error as Error).message); }
   }
@@ -121,6 +133,28 @@ export class SystemWatch {
     if (this.now() - state.engineClearSince < ENGINE_RECOVERED_MS) return;
     this.close(opened.todoId, textRef("todo.closed.engine_recovered"));
     state.engine = null; state.engineClearSince = null;
+  }
+
+  /** 0.4.0: 백업이 며칠째 실패하면 알린다. 점검 화면을 열어 보기 전에는 알 길이 없었다. */
+  private watchBackup(state: WatchState): void {
+    const backup = this.options.backup?.();
+    if (!backup) return;
+    const succeeded = backup.lastSuccessAt ? Date.parse(backup.lastSuccessAt) : null;
+    if (succeeded !== null && this.now() - succeeded <= BACKUP_FAILING_MS) {
+      state.backupFailingSince = null;
+      if (!state.backup || backup.failing) return;
+      this.close(state.backup.todoId, textRef("todo.closed.backup_recovered"));
+      state.backup = null;
+      return;
+    }
+    // 다시 켠 직후에는 실패 수가 0 이다. 나은 것이 아니므로 열어 둔 할 일은 그대로 둔다.
+    if (!backup.failing) return;
+    state.backupFailingSince ??= this.now();
+    if (state.backup || backup.failures < BACKUP_FAILURES_MIN || succeeded === null && this.now() - state.backupFailingSince <= BACKUP_FAILING_MS) return;
+    const todo = this.open(textRef("todo.backup_failing.title"), isSpaceCause(backup.cause) ? textRef("todo.backup_failing.detail_space") : textRef("todo.backup_failing.detail_other", { cause: backup.cause ?? "unknown" }));
+    if (!todo) return;
+    state.backup = { todoId: todo, since: new Date(this.now()).toISOString() };
+    console.warn(`[system] 정기 백업이 이어서 실패해 대표 할 일을 열었습니다(${backup.cause ?? "unknown"})`);
   }
 
   /** 할 일을 적지 못한 채 Mac 알림만 낸 글의 코드. */

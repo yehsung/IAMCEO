@@ -163,6 +163,106 @@ describe("S4 요청 만들기", () => {
     expect(["assigned", "in_progress"]).toContain(t.orch.ownerRequest(t.project.id, request.id).stage);
   });
 
+  // 0.4.0: 뒤 작업(하위 에이전트·빌드)을 남긴 Claude 턴은 닫히고, 그 결과 보고는 작업 뒤에 Claude 가 스스로 연 턴에서 온다(열린 실행 없음).
+  describe("뒤 작업을 남기고 닫힌 지시의 보고", () => {
+    type T = Awaited<ReturnType<typeof secretaryOn>>;
+    const leave = (t: T, memberId: string) => { t.runner.busy.delete(memberId); t.runner.cb({ type: "turn_end", memberId, finalText: "", isError: false, reason: "claude_background_task" }); };
+    const idle = (t: T, memberId: string) => until(() => !t.store.listPendingExecutions().some(run => run.memberId === memberId), "실행 닫힘");
+    /** 요청 하나를 만들어 팀장에게 맡긴다. 팀장은 그 지시로 일하는 중이다. */
+    async function assigned(t: T, worker: { id: string; handle: string }, text: string) {
+      const message = await t.orch.sendUserMessage(t.project.id, { text });
+      await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(text)), "비서가 글을 받음");
+      const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id], summary: text });
+      t.runner.end(t.secretary.id);
+      await t.orch.assign(t.project.id, worker.handle, { text: `할 일: ${text}`, requestId: request.id }, t.store.requireMember(t.pm.id));
+      await until(() => t.runner.textsTo(worker.id).some(x => x.includes(`할 일: ${text}`)) && t.orch.ownerRequest(t.project.id, request.id).stage === "in_progress", "팀장이 일을 받음");
+      return request;
+    }
+    const post = (t: T, id: string, kind: "완료" | "막힘", title: string) => t.orch.recordPost(t.store.requireMember(id), { kind, title });
+    const stage = (t: T, id: string) => t.orch.ownerRequest(t.project.id, id).stage;
+
+    test("완료는 그 요청에 적혀 보고됨이 되고, 이미 완료를 적은 요청은 다음 보고의 후보가 아니다", async () => {
+      const t = await secretaryOn(), worker = await withWorker(t);
+      const first = await assigned(t, worker, "환불 버튼");
+      leave(t, worker.id); await idle(t, worker.id);
+      const done = await post(t, worker.id, "완료", "환불 버튼 추가함");
+      expect(t.orch.ownerRequest(t.project.id, first.id)).toMatchObject({ stage: "reported", links: [{ reportedKind: "완료", reportMessageId: done.id }] });
+      const second = await assigned(t, worker, "정산 화면");
+      leave(t, worker.id); await idle(t, worker.id);
+      await post(t, worker.id, "완료", "정산 화면 고침");
+      expect(stage(t, second.id)).toBe("reported");
+    });
+    test("막힘이면 요청이 막힘이 되고 급한 소식이 비서에게 간다", async () => {
+      const t = await secretaryOn(), worker = await withWorker(t);
+      const request = await assigned(t, worker, "정산 화면");
+      leave(t, worker.id); await idle(t, worker.id);
+      await post(t, worker.id, "막힘", "정산 키가 없습니다");
+      expect(stage(t, request.id)).toBe("blocked");
+      await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식]") && x.includes(`요청 #${request.id}`) && x.includes("막힘")), "급한 소식");
+    });
+    test("기다리는 실행 둘이 서로 다른 요청이면 정하지 않고 PM 에게 넘긴다", async () => {
+      const t = await secretaryOn(), worker = await withWorker(t);
+      const a = await assigned(t, worker, "환불 버튼");
+      leave(t, worker.id); await idle(t, worker.id);
+      const b = await assigned(t, worker, "정산 화면");
+      leave(t, worker.id); await idle(t, worker.id);
+      const report = await post(t, worker.id, "완료", "하나 끝냄");
+      expect([stage(t, a.id), stage(t, b.id)]).toEqual(["in_progress", "in_progress"]);
+      const text = t.store.listDeliveriesByRef("message", report.id, t.project.id).find(d => d.memberId === t.pm.id)!.text;
+      expect(text).toContain(`#${a.id}`); expect(text).toContain(`#${b.id}`);
+    });
+    /** 이 보고를 전한 PM 의 글(서버가 정하지 못한 요청의 안내가 붙는 곳). */
+    const toPm = (t: T, reportId: string) => t.store.listDeliveriesByRef("message", reportId, t.project.id).find(d => d.memberId === t.pm.id)!.text;
+    const UNRESOLVED = "서버가 어느 요청의 결과인지 정하지 않았습니다";
+    for (const kind of ["막힘", "완료"] as const) for (const closed of [false, true]) {
+      test(`뒤에 받은 요청의 후속 보고(${kind})는 아직 도는 앞 요청에 적지 않고 PM 에게 넘긴다(뒤 요청은 ${closed ? "PM 이 끝냄" : "보고됨"})`, async () => {
+        const t = await secretaryOn(), worker = await withWorker(t);
+        const a = await assigned(t, worker, "환불 버튼");
+        leave(t, worker.id); await idle(t, worker.id);
+        const b = await assigned(t, worker, "정산 화면");
+        await post(t, worker.id, "완료", "정산 화면 고침");
+        leave(t, worker.id); await idle(t, worker.id);
+        if (closed) await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "정산 화면을 고쳤습니다", requestId: b.id });
+        const report = await post(t, worker.id, kind, kind === "막힘" ? "정산 화면 배포 실패" : "정산 화면 배포까지 끝");
+        expect([stage(t, a.id), stage(t, b.id)]).toEqual(["in_progress", closed ? "done" : "reported"]);
+        expect(t.orch.ownerRequest(t.project.id, a.id).closeNote ?? null).toBeNull();
+        const line = toPm(t, report.id).split("\n").find(x => x.includes(UNRESOLVED)) ?? "";
+        expect(line).toContain(`#${a.id}`);
+        // 이미 끝난 요청은 정하라고 하지 않는다.
+        expect(line.includes(`#${b.id}`)).toBe(!closed);
+      });
+    }
+    for (const kind of ["막힘", "완료"] as const) for (const how of ["PM 이 끝낸", "취소된"] as const) {
+      test(`${how} 앞 요청의 실행이 남아 있어도 다음 요청의 보고(${kind})는 그 요청에 적는다`, async () => {
+        const t = await secretaryOn(), worker = await withWorker(t);
+        const a = await assigned(t, worker, "환불 버튼");
+        leave(t, worker.id); await idle(t, worker.id);
+        if (how === "취소된") {
+          const stop = await ownerSays(t, "환불 버튼은 취소할게요");
+          await t.orch.cancelOwnerRequest(t.secretary, { requestId: a.id, sourceMessageIds: [stop.id] });
+          t.runner.end(t.secretary.id);
+        } else await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "환불 버튼을 넣었습니다", requestId: a.id });
+        const b = await assigned(t, worker, "정산 화면");
+        leave(t, worker.id); await idle(t, worker.id);
+        const report = await post(t, worker.id, kind, "정산 화면 결과");
+        expect([stage(t, a.id), stage(t, b.id)]).toEqual([how === "취소된" ? "dropped" : "done", kind === "막힘" ? "blocked" : "reported"]);
+        expect(toPm(t, report.id)).not.toContain(UNRESOLVED);
+      });
+    }
+    test("다른 실행이 열려 있으면 지금처럼 그 실행의 지시에만 적는다. 다른 터미널의 실행은 기다리는 일이 아니다", async () => {
+      const t = await secretaryOn(), worker = await withWorker(t);
+      const a = await assigned(t, worker, "환불 버튼");
+      leave(t, worker.id); await idle(t, worker.id);
+      const b = await assigned(t, worker, "정산 화면");
+      await post(t, worker.id, "완료", "정산 화면 고침");
+      expect([stage(t, a.id), stage(t, b.id)]).toEqual(["in_progress", "reported"]);
+      leave(t, worker.id); await idle(t, worker.id);
+      t.store.patchMember(worker.id, { paneId: "다른-터미널" });
+      await post(t, worker.id, "완료", "늦은 보고");
+      expect(stage(t, a.id)).toBe("in_progress");
+    });
+  });
+
   test("0.3.2 점검: 막힌 팀장이 결재 답을 받아 다시 일하면 진행으로 돌아가고, 다른 까닭으로 또 막히면 새로 알린다. 모드를 꺼도 끝난 단계는 맞춘다", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);

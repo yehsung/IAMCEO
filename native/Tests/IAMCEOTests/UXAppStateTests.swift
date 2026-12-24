@@ -171,6 +171,25 @@ private final class UXStateServer: @unchecked Sendable {
         XCTAssertLessThanOrEqual(bytes.byteCount, 1300); XCTAssertLessThan(bytes.count, 10)
     }
 
+    /// 떠난 프로젝트는 인코딩이 끝나기 전에도 되돌아올 수 있고, 끝난 뒤에는 바이트로 남는다.
+    func testLeavingStateIsReadableBeforeItIsEncoded() async throws {
+        var cache = ProjectStateCache(countLimit: 2, byteLimit: 4096)
+        let first = ProjectState(project: Project(id: "p", now: "앞")), second = ProjectState(project: Project(id: "p", now: "뒤"))
+        let firstBytes = await ProjectStateCache.encode(first), secondBytes = await ProjectStateCache.encode(second)
+        let old = try XCTUnwrap(cache.hold(first))
+        XCTAssertEqual(cache.value(projectID: "p", archived: false)?.project.now, "앞"); XCTAssertEqual(cache.count, 0)
+        let new = try XCTUnwrap(cache.hold(second))
+        cache.settle(first, token: old, encoded: firstBytes)
+        XCTAssertEqual(cache.value(projectID: "p", archived: false)?.project.now, "뒤", "늦게 끝난 앞의 것이 새것을 덮지 않는다")
+        cache.settle(second, token: new, encoded: secondBytes)
+        XCTAssertEqual(cache.count, 1); XCTAssertEqual(cache.value(projectID: "p", archived: false)?.project.now, "뒤")
+        let dropped = try XCTUnwrap(cache.hold(first))
+        cache.remove(projectID: "p"); cache.settle(first, token: dropped, encoded: firstBytes)
+        XCTAssertNil(cache.value(projectID: "p", archived: false), "그 사이 지운 것은 되살아나지 않는다")
+        var disabled = ProjectStateCache(countLimit: 0)
+        XCTAssertNil(disabled.hold(first))
+    }
+
     func testWorkspaceReadsBeforeCatalogAndCapabilitiesAndWritesStayClosed() async throws {
         let server = UXStateServer(), models = UXReadGate(), capabilities = UXReadGate()
         server.hold("/api/models", gate: models); server.hold("/api/capabilities", gate: capabilities)
@@ -316,6 +335,109 @@ private final class UXStateServer: @unchecked Sendable {
         XCTAssertEqual(closes, 1); XCTAssertEqual(router.projectResetRevision, reset)
         XCTAssertEqual(router.destination, .files); XCTAssertEqual(router.terminalMemberID, "m")
         XCTAssertEqual(store.selectedProjectID, "p"); XCTAssertTrue(store.canWrite)
+    }
+
+    /// 능력 값을 바꿀 수 있는 서버(서버를 새 버전으로 바꾸거나 되돌린 것).
+    private func swappable(_ server: CoordinatorServer, _ flags: LockedFlags) throws -> IsolatedTestNetwork {
+        try IsolatedTestNetwork { request in
+            guard request.url?.path == "/api/capabilities" else { return try server.handle(request) }
+            guard let now = flags.value else { return IsolatedTestHTTPReply(status: 503) }
+            let gate = flags.gate
+            return IsolatedTestHTTPReply(data: try JSONEncoder().encode(ServerCapabilities(contractVersion: 2, capabilities: now)),
+                                         beforeDelivery: { if let gate { await gate.wait() } })
+        }
+    }
+    private final class LockedFlags: @unchecked Sendable {
+        private let lock = NSLock()
+        private var flags: CapabilityFlags?
+        private var held: UXReadGate?
+        /// 있으면 능력 값의 답을 이 문이 열릴 때까지 붙잡는다.
+        var gate: UXReadGate? {
+            get { lock.withLock { held } }
+            set { lock.withLock { held = newValue } }
+        }
+        init(_ flags: CapabilityFlags?) { self.flags = flags }
+        var value: CapabilityFlags? {
+            get { lock.withLock { flags } }
+            set { lock.withLock { flags = newValue } }
+        }
+    }
+
+    /// 떠 있는 앱이 옛 서버에 붙어 있다가 '서버를 새 버전으로 다시 시작'했다: 앱을 껐다 켜지 않아도 새 화면이 열린다. 되돌리면 다시 숨는다.
+    func testRestartRealtimeAsksAgainWhatTheServerCanDo() async throws {
+        let old = CapabilityFlags(realtime: true), new = CapabilityFlags(realtime: true, schedules: true, programs: true, briefing: true)
+        let server = CoordinatorServer(), clock = CoordinatorClock(), factory = CoordinatorSockets(), flags = LockedFlags(old)
+        let network = try swappable(server, flags)
+        let store = AppStore(session: network.session, persistCredentials: false,
+            realtime: RealtimeClient(factory: factory, clock: clock), clock: clock)
+        store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "fixture"
+        defer { store.disconnect() }
+        await store.connect()
+        XCTAssertFalse(store.serverSchedules); XCTAssertFalse(store.serverFeatures.briefing)
+        flags.value = new
+        await store.restartRealtime()
+        XCTAssertTrue(store.serverSchedules); XCTAssertTrue(store.serverFeatures.briefing); XCTAssertTrue(store.canWrite)
+        // 잠깐 읽지 못하면 앞 값을 그대로 둔다. 쓰기도 막히지 않는다.
+        flags.value = nil
+        await store.restartRealtime()
+        XCTAssertTrue(store.serverSchedules); XCTAssertTrue(store.serverFeatures.programs); XCTAssertTrue(store.canWrite)
+        flags.value = old
+        await store.restartRealtime()
+        XCTAssertFalse(store.serverSchedules); XCTAssertEqual(store.serverFeatures, ServerFeatures())
+        // 앱이 뒤에 있을 때 다시 연결했으면, 앞으로 나올 때 다시 묻는다.
+        store.setForeground(false); flags.value = new
+        await store.restartRealtime()
+        XCTAssertFalse(store.serverSchedules)
+        store.setForeground(true)
+        await eventually { store.serverSchedules }
+    }
+
+    /// 앱은 그대로 두고 서버만 새로 배포했다(서버가 다시 켜져 세대가 바뀐다).
+    func testNewServerEpochAsksAgainWhatTheServerCanDo() async throws {
+        let helper = RealtimeNetworkTests()
+        let server = CoordinatorServer(), clock = CoordinatorClock(), factory = CoordinatorSockets()
+        let flags = LockedFlags(CapabilityFlags(realtime: true)), network = try swappable(server, flags)
+        guard let store = try await helper.connected(server, network, clock, factory) else { return }
+        defer { store.disconnect() }
+        XCTAssertFalse(store.serverSchedules)
+        flags.value = CapabilityFlags(realtime: true, schedules: true)
+        try await replaceServer(server, store, clock, factory)
+        await eventually { store.serverSchedules }
+    }
+
+    /// 새 서버에 능력 값을 묻는 사이 앱이 뒤로 갔다: 그 답은 버려지지만, 돌아오면 다시 물어 새 화면이 열린다.
+    func testCapabilityRecheckDroppedByBackgroundingIsAskedAgainOnForeground() async throws {
+        let helper = RealtimeNetworkTests()
+        let server = CoordinatorServer(), clock = CoordinatorClock(), factory = CoordinatorSockets()
+        let flags = LockedFlags(CapabilityFlags(realtime: true)), network = try swappable(server, flags), gate = UXReadGate()
+        guard let store = try await helper.connected(server, network, clock, factory) else { return }
+        defer { store.disconnect() }
+        func asked() -> Int { network.requests.filter { $0.url?.path == "/api/capabilities" }.count }
+        flags.value = CapabilityFlags(realtime: true, schedules: true); flags.gate = gate
+        try await replaceServer(server, store, clock, factory)
+        await eventually { await gate.entered }
+        store.setForeground(false)
+        await gate.open(); await helper.settle()
+        XCTAssertFalse(store.serverSchedules, "뒤로 간 뒤 온 답은 쓰지 않는다"); XCTAssertTrue(store.capabilityRecheck)
+        let before = asked()
+        store.setForeground(true)
+        await eventually { store.serverSchedules }
+        XCTAssertFalse(store.capabilityRecheck); XCTAssertEqual(asked(), before + 1)
+        // 답을 받아 쓴 뒤에는 앱을 오가도 다시 묻지 않는다.
+        store.setForeground(false); await helper.settle()
+        store.setForeground(true); await eventually { !store.isRevalidating }
+        XCTAssertEqual(asked(), before + 1)
+    }
+
+    /// 서버가 다시 켜져 세대가 바뀌고, 앱이 새 세대의 상태를 읽을 때까지.
+    private func replaceServer(_ server: CoordinatorServer, _ store: AppStore, _ clock: CoordinatorClock, _ factory: CoordinatorSockets) async throws {
+        server.change { $0.epoch = "F"; $0.seq = 0 }
+        guard let socket = await factory.sockets.first else { return XCTFail("소켓 없음") }
+        try await socket.enqueue(.failure(URLError(.networkConnectionLost)))
+        for _ in 0..<20 where await factory.sockets.count < 2 { await settleAndAdvance(clock, .milliseconds(500)) }
+        guard let current = await factory.sockets.last else { return XCTFail("소켓 없음") }
+        try await RealtimeNetworkTests().hello(current, epoch: "F")
+        for _ in 0..<20 where store.appliedSnapshotCursor?.epoch != "F" { await settleAndAdvance(clock, .milliseconds(500)) }
     }
 
     func testScopedSendActionsAllowOtherRecipientAndProjectWithoutDuplicatingSameTarget() async throws {

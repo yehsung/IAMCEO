@@ -1,11 +1,5 @@
 import Foundation
 
-/// 접속 코드가 다른 곳으로 따라가지 않게 넘겨보내기를 받지 않는다.
-private final class GlanceNoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
-}
-
 /// 위젯 확장의 서버 읽기. 앱의 APIClient 는 확장에 없다. 지키는 것은 같다: 접속 코드는 머리글로만, 넘겨보내기 없음,
 /// Tailscale 주소로 가는 평문 요청은 이 기기의 Tailscale 이 켜져 있을 때만.
 struct GlanceClient: Sendable {
@@ -20,7 +14,7 @@ struct GlanceClient: Sendable {
         config.timeoutIntervalForResource = 15
         config.httpShouldSetCookies = false
         config.urlCache = nil
-        return URLSession(configuration: config, delegate: GlanceNoRedirects(), delegateQueue: nil)
+        return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
     func request(_ path: String, method: String = "GET", body: Data? = nil) throws -> URLRequest {

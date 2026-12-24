@@ -71,17 +71,21 @@ function laterReply(db: Database, messageId: string): SuggestionReply | null {
   return nod || isShort(said.body) && Date.parse(said.at) - Date.parse(before!.at) <= SAID_FRESH_MS ? replyOf(row.facts_json, "said") : null;
 }
 
+/** 그 밖의 짧은 글(said)은 제안의 답인지 새 지시인지 서버가 모른다. 답이라고 하지 않고 바로 앞의 물음만 알린다. */
+const askedJustBefore = (question: string): string => `바로 앞에 비서가 ${bracketed(question)}라고 물었다. 이 글이 그 답인지는 글을 읽고 정한다`;
 /** 총괄 지시와 반영이 보는 한계 한 줄: 짧은 답은 물은 일 하나의 허락일 뿐이다. */
 export function suggestionLimit({ question, answer }: SuggestionReply): string {
   const asked = `비서의 제안 ${bracketed(question)}`;
   if (answer === "no" || answer === "stop") return `${asked}에 하지 않겠다고 답한 글이다. 허락이 아니다`;
   if (answer === "late") return `${asked}에 뒤늦게 답한 글이다. 지금도 그렇게 할지 대표가 다시 말했을 때만 한다`;
   if (answer === "again") return `${asked}에 다른 말을 한 뒤에 온 글이다. 지금도 그렇게 할지 대표가 다시 말했을 때만 한다`;
+  if (answer === "said") return `${askedJustBefore(question)}. 배포·삭제 같은 일의 허락으로 보지 않는다`;
   return `${asked}에 대한 답이다. 그 일에만 근거다`;
 }
 /** PM 에게 가는 요청의 원문 아래 줄. '그렇게 해 줘'만으로는 무엇을 하라는지 알 수 없다. */
 export const suggestionAnswers = (reply: SuggestionReply): string =>
-  reply.answer === "yes" || reply.answer === "said" ? `(비서가 ${bracketed(reply.question)}라고 물었고 대표가 이 글로 답했다)` : suggestionLimit(reply);
+  reply.answer === "yes" ? `(비서가 ${bracketed(reply.question)}라고 물었고 대표가 이 글로 답했다)`
+    : reply.answer === "said" ? `(${askedJustBefore(reply.question)})` : suggestionLimit(reply);
 
 // ---- 아침 브리핑 ----
 export type BriefingState = "waiting" | "queued" | "sent" | "silent" | "empty" | "late" | "off";

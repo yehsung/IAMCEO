@@ -18,6 +18,23 @@ import XCTest
          ("openChat", { $0.openChat("t", messageID: "x") }, { $0.chatTarget == "t" && $0.chatMessageID == "x" })]
     }
 
+    /// 명부에서 뺀 팀장의 상세는 어디서 열었든 닫힌다. 다른 상세는 그대로다.
+    func testRemovedMemberIsClosedWhereverItWasOpen() {
+        let router = phone()
+        router.phonePaths = [.team: [.member("m")], .chat: [.file("f"), .member("m")], .files: [.member("n")]]
+        router.memberID = "m"
+        router.closeMember("m")
+        XCTAssertNil(router.memberID)
+        XCTAssertEqual(router.phonePaths[.team], []); XCTAssertEqual(router.phonePaths[.chat], [.file("f")]); XCTAssertEqual(router.phonePaths[.files], [.member("n")])
+        router.memberID = "n"; router.closeMember("m")
+        XCTAssertEqual(router.memberID, "n")
+    }
+
+    /// Mac 설정 창은 본 창과 같은 Router 를 본다. 본 창의 화면에서 여는 시트는 설정 창에 붙지 않는다.
+    func testSettingsWindowLeavesWorkSheetsToTheMainWindow() {
+        XCTAssertTrue(ProjectSheetScope.all.takesWorkSheets); XCTAssertFalse(ProjectSheetScope.settingsWindow.takesWorkSheets)
+    }
+
     func testMovesAtOnceWhileTheStageIsClosed() {
         for move in moves {
             let router = phone()

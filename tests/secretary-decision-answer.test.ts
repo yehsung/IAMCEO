@@ -60,11 +60,13 @@ describe("S7 비서가 대표 말로 결재에 답하기", () => {
     expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: "d_none", choice: "a", sourceMessageId: said.id }))).toBe("decision_not_found");
     expect(t.store.requireDecision(t.decision.id).status).toBe("open");
     // 0.3.1(T12): 한 대표 글('둘 다 추천대로')을 여러 결재의 근거로 쓸 수 있다. 막는 것은 같은 결재에 다른 답뿐이다.
-    await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, choice: "b", sourceMessageId: said.id });
     const { decision: second } = await t.orch.registerAsk(t.store.requireMember(t.worker.id), { title: "환불 기한", options: [{ k: "a", label: "7일" }] });
-    expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: second.id, choice: "a", sourceMessageId: said.id }))).toBeNull();
-    expect(t.store.requireDecision(second.id)).toMatchObject({ answeredBy: "secretary", answerSourceMessageId: said.id, choice: "a" });
-    expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, choice: "a", sourceMessageId: said.id }))).toBe("decision_closed");
+    // 0.4.0: 결재보다 먼저 쓴 글로는 답하지 못하므로, 두 결재가 모두 올라온 뒤에 쓴 글이어야 한다.
+    const both = t.store.createMessage({ projectId: t.project.id, mine: true, who: "나", kind: "나", body: "환불은 부분으로, 기한은 7일로" });
+    await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, choice: "b", sourceMessageId: both.id });
+    expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: second.id, choice: "a", sourceMessageId: both.id }))).toBeNull();
+    expect(t.store.requireDecision(second.id)).toMatchObject({ answeredBy: "secretary", answerSourceMessageId: both.id, choice: "a" });
+    expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, choice: "a", sourceMessageId: both.id }))).toBe("decision_closed");
   });
 
   test("도구 승인·사용 한도 카드는 대표만 답한다", async () => {

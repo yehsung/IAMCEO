@@ -514,6 +514,7 @@ struct StatusBadge: View {
 struct CountBadge: View {
     let count: Int
     var tone: Tone = .accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Digits on the danger fill or the accent fill.
     private var countTextColor: Color {
         if CE.isStandard { return .white }
@@ -522,6 +523,8 @@ struct CountBadge: View {
     var body: some View {
         if count > 0 {
             Text("\(count)").font(CEFont.caption.weight(.semibold)).monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(reduceMotion || !isMac ? nil : CEMotion.change, value: count)
                 .foregroundStyle(tone == .neutral ? CE.ink : countTextColor)
                 .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
                 .background(tone == .neutral ? CE.wash.opacity(0.12) : (tone == .danger || tone == .approval ? CE.error : CE.accentFill), in: CECapsule())
@@ -1013,7 +1016,7 @@ struct MarkdownText: View {
     }
 
     private var visibleBlocks: [MarkdownBlock] {
-        let all = MarkdownBlock.parse(text)
+        let all = MarkdownBlockCache.blocks(text)
         guard let title = omitTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty,
               case .heading(1, let first)? = all.first,
               first.trimmingCharacters(in: .whitespacesAndNewlines) == title else { return all }
@@ -1036,6 +1039,25 @@ struct MarkdownTable: Equatable {
     var header: [String]
     var align: [Align]
     var rows: [[String]]
+}
+
+/// 같은 글의 해석을 기억한다. 폭이 바뀔 때마다 대화와 자료의 본문이 다시 셈되므로 그때마다 새로 해석하지 않게 한다.
+/// 기억이 모자라면 시스템이 오래된 것부터 버린다.
+enum MarkdownBlockCache {
+    private final class Box { let blocks: [MarkdownBlock]; init(_ blocks: [MarkdownBlock]) { self.blocks = blocks } }
+    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = {
+        let cache = NSCache<NSString, Box>()
+        cache.countLimit = 400
+        cache.totalCostLimit = 8_000_000
+        return cache
+    }()
+    static func blocks(_ text: String) -> [MarkdownBlock] {
+        let key = text as NSString
+        if let hit = cache.object(forKey: key) { return hit.blocks }
+        let made = MarkdownBlock.parse(text)
+        cache.setObject(Box(made), forKey: key, cost: key.length)
+        return made
+    }
 }
 
 enum MarkdownBlock: Equatable {
@@ -1207,17 +1229,19 @@ func markdownInline(_ value: String) -> AttributedString {
 
 private final class MarkdownInlineCache: @unchecked Sendable {
     static let shared = MarkdownInlineCache()
-    private let lock = NSLock()
-    private var values: [String: AttributedString] = [:]
+    private final class Box { let text: AttributedString; init(_ text: AttributedString) { self.text = text } }
+    /// 가득 차도 한꺼번에 비우지 않는다. 긴 대화를 넘기다가 보이는 글을 모두 다시 해석하는 일이 없게 한다.
+    private let values: NSCache<NSString, Box> = {
+        let cache = NSCache<NSString, Box>()
+        cache.countLimit = 2_000
+        cache.totalCostLimit = 4_000_000
+        return cache
+    }()
     func value(_ key: String, make: () -> AttributedString) -> AttributedString {
-        lock.lock()
-        if let hit = values[key] { lock.unlock(); return hit }
-        lock.unlock()
+        let key = key as NSString
+        if let hit = values.object(forKey: key) { return hit.text }
         let made = make()
-        lock.lock()
-        if values.count >= 600 { values.removeAll(keepingCapacity: true) }
-        values[key] = made
-        lock.unlock()
+        values.setObject(Box(made), forKey: key, cost: key.length)
         return made
     }
 }
@@ -1367,7 +1391,12 @@ private struct MarkdownTableLayout: Layout {
     var floor: CGFloat = 56
     private let cap: CGFloat = 460
 
-    struct Cache { var ideal: [CGFloat] = [] }
+    struct Cache {
+        var ideal: [CGFloat] = []
+        /// 마지막으로 잰 칸 폭과 그 줄 높이. 재기와 놓기가 한 번 잰 것을 함께 쓴다.
+        var widths: [CGFloat] = []
+        var heights: [CGFloat] = []
+    }
 
     func makeCache(subviews: Subviews) -> Cache {
         var ideal = Array(repeating: CGFloat(0), count: max(columns, 1))
@@ -1382,25 +1411,27 @@ private struct MarkdownTableLayout: Layout {
         MarkdownTableColumns.widths(ideal: cache.ideal, floor: floor, available: available)
     }
 
-    private func rowHeights(_ widths: [CGFloat], subviews: Subviews) -> [CGFloat] {
+    private func rowHeights(_ widths: [CGFloat], subviews: Subviews, cache: inout Cache) -> [CGFloat] {
         guard columns > 0 else { return [] }
+        if cache.widths == widths, !cache.heights.isEmpty { return cache.heights }
         let rows = (subviews.count + columns - 1) / columns
         var heights = Array(repeating: CGFloat(0), count: rows)
         for (i, subview) in subviews.enumerated() {
             let h = subview.sizeThatFits(ProposedViewSize(width: widths[i % columns], height: nil)).height
             heights[i / columns] = max(heights[i / columns], h)
         }
+        cache.widths = widths; cache.heights = heights
         return heights
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let w = widths(proposal.width, cache: cache)
-        return CGSize(width: w.reduce(0, +), height: rowHeights(w, subviews: subviews).reduce(0, +))
+        return CGSize(width: w.reduce(0, +), height: rowHeights(w, subviews: subviews, cache: &cache).reduce(0, +))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         let w = widths(bounds.width, cache: cache)
-        let h = rowHeights(w, subviews: subviews)
+        let h = rowHeights(w, subviews: subviews, cache: &cache)
         var y = bounds.minY
         for row in h.indices {
             var x = bounds.minX
@@ -1546,6 +1577,33 @@ func relativeTime(_ value: String?, now: Date = Date()) -> String {
         return appFormatted(date, ko: "M월 d일", en: "MMMd")
     }
     return appFormatted(date, ko: "yyyy년 M월 d일", en: "yMMMd")
+}
+
+/// '3분 전'·'3시간째'. 시각만 1분마다 혼자 바뀐다: 그 줄이 든 화면은 다시 셈하지 않는다.
+enum RelativeTimeStyle: Sendable {
+    /// 3분 전
+    case ago
+    /// 3시간째
+    case waiting
+
+    func text(_ iso: String?, now: Date = Date()) -> String {
+        guard self == .waiting else { return relativeTime(iso, now: now) }
+        guard let date = parseISODate(iso) else { return "" }
+        let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+        if minutes < 1 { return String(localized: "방금") }
+        if minutes < 60 { return String(localized: "\(minutes)분째") }
+        return minutes < 48 * 60 ? String(localized: "\(minutes / 60)시간째") : String(localized: "\(minutes / 1440)일째")
+    }
+}
+
+struct RelativeTimeText: View {
+    let iso: String?
+    let style: RelativeTimeStyle
+    init(_ iso: String?, style: RelativeTimeStyle = .ago) { self.iso = iso; self.style = style }
+    var body: some View {
+        let _ = MinuteClock.shared.minute
+        Text(style.text(iso)).monospacedDigit()
+    }
 }
 
 // MARK: - Lean list helpers (iteration 2)

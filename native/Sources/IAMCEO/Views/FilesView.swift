@@ -10,6 +10,7 @@ import UIKit
 // their own; iPhone = list → pushed reader on a glass panel. Rows follow the web .fl-row: title, two lines of summary,
 // kind tag · who · time, and the first picture as a thumbnail on the right. Links and the original path live in the
 // reader; each kind has its own viewer (code, table, pictures, PDF, video/audio, file cards).
+// 세 칸 화면(Mac)에서는 오른쪽 칸 안에서 목록 → 자료 → 뒤로. 목록은 지우지 않아 찾던 글과 자리가 남는다.
 // Binaries always come through APIClient (Bearer header, same origin only); artifacts render in a locked-down WKWebView.
 
 // MARK: - Kind names (shared with Home, Inbox, Chat)
@@ -52,6 +53,8 @@ struct FilesView: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.ceWide) private var wide
+    /// 오른쪽 칸 안이면 그 칸. 아니면 옛 모양(목록과 읽는 칸이 나란히)이다.
+    @Environment(\.sidePanel) private var panel
     @State private var search = ""
     @State private var kind: String?
     @State private var arrivals = FileListArrivalState()
@@ -71,6 +74,9 @@ struct FilesView: View {
     #if os(macOS)
     /// The list takes ↑/↓ once a row was clicked (Mail-style paging through the reader).
     @FocusState private var listFocused: Bool
+    @State private var cursor = FileListCursor()
+    /// 글쇠로 연 자료. 읽는 화면이 초점을 받고, 뒤로 오면 목록이 돌려받는다.
+    @State private var openedByKey: String?
     #endif
 
     /// 0.2.10: 목록 계산(정렬·옛 판 빼기·종류·보일 목록)은 입력이 바뀔 때만 한 번 한다(FileListModel). 예전에는 그릴 때마다 여러 번,
@@ -115,7 +121,11 @@ struct FilesView: View {
     var body: some View {
         @Bindable var router = router
         Group {
-            if !store.hasState {
+            if panel != nil {
+                #if os(macOS)
+                panelStack
+                #endif
+            } else if !store.hasState {
                 placeholder
             } else if store.files.isEmpty {
                 emptyLibrary
@@ -132,7 +142,7 @@ struct FilesView: View {
         }
         .onChange(of: model.listedIDs, initial: true) { _, ids in
             arrivals.update(ids)
-            if wide { router.fileID = FileLinks.pinnedSelection(current: router.fileID, visibleIDs: shown.map(\.id)) }
+            if wide, panel == nil { router.fileID = FileLinks.pinnedSelection(current: router.fileID, visibleIDs: shown.map(\.id)) }
         }
         .task(id: "\(store.selectedProjectID ?? ""):\(store.isArchive):\(store.api.map { String(describing: ObjectIdentifier($0)) } ?? ""):\(query):\(model.allIDsKey)") { await searchBodies() }
         // 0.2.10: 링크로 연 자료가 목록에 없으면(창 묶음에서 빠진 옛 판) 그 판 묶음을 받는다. 받는 동안·받지 못했을 때는 읽기 칸이 알린다.
@@ -155,8 +165,8 @@ struct FilesView: View {
         } message: { Text(listActionError ?? "") }
         #if os(macOS)
         .background {
-            Button("자료 검색") { searchFocused = true }
-                .keyboardShortcut("f", modifiers: .command).disabled(router.destination != .files).hidden()
+            Button("자료 검색") { startSearch() }
+                .keyboardShortcut("f", modifiers: .command).disabled(!router.shows(.files)).hidden()
         }
         #endif
         #if os(iOS)
@@ -201,6 +211,80 @@ struct FilesView: View {
         .refreshable { await store.refresh() }
         #endif
     }
+
+    // MARK: 오른쪽 칸: 목록 → 자료 → 뒤로
+
+    #if os(macOS)
+    private var panelStack: some View {
+        SidePanelStack(open: store.hasState ? router.fileID : nil) {
+            panelList
+        } detail: { id in
+            FilePanelReader(fileID: id, file: model.byID[id] ?? store.extraFiles[id],
+                            loading: store.stateWindow != nil && chainSettled != chainKey, failure: chainFailure,
+                            byKey: openedByKey == id, host: host, retry: { chainRetry &+= 1 }) { hadFocus in
+                openedByKey = nil
+                guard hadFocus else { return }
+                CEMotion.afterDrawing { listFocused = true }
+            }
+        }
+    }
+
+    @ViewBuilder private var panelList: some View {
+        if !store.hasState {
+            panelNote {
+                if store.isLoading { EmptyTile(loading: true, title: String(localized: "자료를 불러오는 중입니다"), framed: false) }
+                else { EmptyTile(icon: "folder", title: String(localized: "열린 프로젝트가 없습니다"), detail: String(localized: "연결과 프로젝트를 확인한 뒤 다시 동기화하세요."), framed: false) }
+            }
+        } else if store.files.isEmpty {
+            panelNote { EmptyTile(icon: "folder", title: String(localized: "아직 올린 자료가 없습니다"), detail: String(localized: "팀원이 자료를 올리면 여기에 모입니다."), framed: false) }
+        } else {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    searchField
+                        .onSubmit { openFound() }
+                        .onKeyPress(.downArrow) { leaveSearch() }
+                    if showsChips { kindChips }
+                    if let searchError { Text(searchError).font(CEFont.secondary).foregroundStyle(CE.danger).fixedSize(horizontal: false, vertical: true) }
+                }
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+                FilePanelList(files: shown, listed: listedFiles, results: model.resultsByID, openDecisions: openDecisionsByFile, filtered: !query.isEmpty || activeKind != nil,
+                              searching: searchingBodies, cursor: cursor, focused: $listFocused,
+                              open: { id, byKey in if byKey { openFromKeys(id) } else { openedByKey = nil; router.showFile(id) } },
+                              preview: { file in Task { await quickLook(file) } },
+                              clear: { search = ""; kind = nil }) { file in fileMenu(file) }
+            }
+        }
+    }
+
+    /// 상자 없이 칸 가운데에 두는 안내.
+    private func panelNote<Note: View>(@ViewBuilder _ note: () -> Note) -> some View {
+        note().frame(maxWidth: 360).padding(.horizontal, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func openFromKeys(_ id: String) { openedByKey = id; cursor.go(to: id); router.showFile(id) }
+
+    /// 검색칸에서 ↵: 커서가 있는 자료, 없으면 맨 위 자료.
+    private func openFound() {
+        let rows = shown
+        if let file = rows.first(where: { $0.id == cursor.id }) ?? rows.first { openFromKeys(file.id) }
+    }
+
+    /// 검색칸에서 ↓: 목록으로 내려간다. 한글을 짓는 중이면 입력기가 먼저 쓴다.
+    private func leaveSearch() -> KeyPress.Result {
+        if let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.hasMarkedText() { return .ignored }
+        guard !shown.isEmpty else { return .ignored }
+        cursor.go(to: shown.first?.id); listFocused = true
+        return .handled
+    }
+
+    /// ⌘F. 칸에서 읽는 중이면 목록으로 돌아가 찾는다.
+    private func startSearch() {
+        guard panel != nil, router.fileID != nil else { searchFocused = true; return }
+        openedByKey = nil
+        router.tapPanel(.files)
+        CEMotion.afterDrawing { searchFocused = true }
+    }
+    #endif
 
     // MARK: Wide: 300pt list + reader
 
@@ -262,7 +346,7 @@ struct FilesView: View {
                     }
                     .onAppear { if let id = router.fileID { proxy.scrollTo(id, anchor: .center) } }
                     .onChange(of: router.fileID) { _, id in
-                        if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) } }
+                        if let id { proxy.scrollTo(id) }
                     }
                     #if os(macOS)
                     .focusable()
@@ -366,6 +450,10 @@ struct FilesView: View {
             TextField("제목·요약·작성자·본문 검색", text: $search)
                 .focused($searchFocused)
                 .autocorrectionDisabled()
+            // 칸에서는 줄을 밀지 않고 여기서만 돈다.
+            if panel != nil, searchingBodies {
+                ProgressView().controlSize(.small).scaleEffect(0.8).accessibilityLabel("본문에서도 찾는 중입니다")
+            }
             if !search.isEmpty {
                 Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(CE.ink3) }
                     .buttonStyle(.plain)
@@ -454,13 +542,8 @@ struct FilesView: View {
     private func share(_ file: FileDoc) async {
         guard let api = store.api else { return }
         do {
-            let full = store.isArchive && !file.body.isEmpty ? file : try await store.fileBody(id: file.id)
-            let result: FileResource
-            if full.kind == "artifact" {
-                result = try FileResource(api: api, data: Data(try await FileResources.artifact(full.id, api: api).utf8), name: full.title + ".html")
-            } else if full.body.isEmpty || full.kind != "document", let first = full.attachments.first { result = try await FileResources.attachment(first, api: api) }
-            else { result = try FileResource(api: api, data: Data(full.body.utf8), name: full.title + ".txt") }
-            guard store.stillCurrent(api, project: full.projectId) else { return }
+            let result = try await FileExport.resource(file, store: store, api: api)
+            guard store.stillCurrent(api, project: file.projectId) else { return }
             listSharing = result
         } catch { if store.stillCurrent(api, project: file.projectId) { listActionError = friendlyLoadError(error, what: "자료", verb: "읽지") } }
     }
@@ -468,13 +551,8 @@ struct FilesView: View {
     private func quickLook(_ file: FileDoc) async {
         guard let api = store.api else { return }
         do {
-            let full = store.isArchive && !file.body.isEmpty ? file : try await store.fileBody(id: file.id)
-            let resource: FileResource
-            if full.kind == "artifact" {
-                // Quick Look receives source text. Executable HTML stays inside SandboxedHTML.
-                resource = try FileResource(api: api, data: Data(try await FileResources.artifact(full.id, api: api).utf8), name: full.title + ".html.txt")
-            } else if full.body.isEmpty || full.kind != "document", let attachment = full.attachments.first { resource = try await FileResources.attachment(attachment, api: api) }
-            else { resource = try FileResource(api: api, data: Data(full.body.utf8), name: full.title + ".txt") }
+            // Quick Look receives source text. Executable HTML stays inside SandboxedHTML.
+            let resource = try await FileExport.resource(file, store: store, api: api, preview: true)
             guard store.stillCurrent(api, project: file.projectId) else { return }
             listPreviewResource = resource; listPreview = resource.url
         } catch { if store.stillCurrent(api, project: file.projectId) { listActionError = friendlyLoadError(error, what: "자료", verb: "읽지") } }
@@ -512,17 +590,17 @@ private struct FileRow: View {
     var selected = false
     var chevron = false
     var searchResult: FileSearchResult?
-    @Environment(AppStore.self) private var store
-    @Environment(\.ceTabVisible) private var tabVisible
+    /// 오른쪽 칸의 줄: 여백·구분선·화살표는 줄 틀(SidePanelRow)이 갖고, 요약은 한 줄.
+    var inPanel = false
 
     private var title: String { file.title.isEmpty ? String(localized: "제목 없는 자료") : file.title }
     private var imageAttachment: Attachment? { file.attachments.first(where: \.isImage) }
     /// 깔끔: 종류도 꼬리표 대신 이 줄의 첫 낱말로 적는다.
-    private var byline: String { [CE.borderless ? fileKindName(file.kind) : "", file.who, fileTime(file.createdAt)].filter { !$0.isEmpty }.joined(separator: " · ") }
+    private var bylineHead: String { [CE.borderless ? fileKindName(file.kind) : "", file.who].filter { !$0.isEmpty }.joined(separator: " · ") }
 
     var body: some View {
-        // 자료는 잘 바뀌지 않아, 목록이 다시 계산되어도 이 줄은 그대로다. 시각은 줄이 스스로 따른다.
-        let _ = followRelativeTimes(store, visible: tabVisible)
+        // 자료는 잘 바뀌지 않아, 목록이 다시 계산되어도 이 줄은 그대로다. 시각은 그 글자만 스스로 따르고, 읽어 주는 글은 1분마다 맞춘다.
+        let _ = MinuteClock.shared.minute
         HStack(alignment: .center, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -534,7 +612,7 @@ private struct FileRow: View {
                         Text(file.summary)
                             .font(CEFont.secondary).foregroundStyle(CE.ink2)
                             .lineSpacing(CELeading.secondary)
-                            .lineLimit(2).multilineTextAlignment(.leading)
+                            .lineLimit(inPanel ? 1 : 2).multilineTextAlignment(.leading)
                     }
                     if let excerpt = searchResult?.excerpt, !excerpt.isEmpty {
                         Text(excerpt).font(CEFont.secondary).foregroundStyle(CE.ink2).lineLimit(1)
@@ -544,7 +622,7 @@ private struct FileRow: View {
                         if !CE.borderless { KindTag(kind: file.kind) }
                         // 0.2.10: 원본(pptx·pdf 등)이 함께 든 페이지.
                         if let original = FileOriginals.label(file) { Tag(String(localized: "원본 \(original)")) }
-                        Text(byline).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1)
+                        FileByline(head: bylineHead, createdAt: file.createdAt)
                         if let label = searchResult?.bodyLabel { Text(label).font(CEFont.meta).foregroundStyle(CE.ink2) }
                         if openDecisions > 0 { Tag(String(localized: "결재 \(openDecisions)"), tone: .attention) }
                         // 0.2.7: 고친 판이 있는 자료(이 줄이 최신 판).
@@ -559,9 +637,9 @@ private struct FileRow: View {
                 Image(systemName: "chevron.right").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(CE.ink3)
             }
         }
-        .padding(.horizontal, chevron ? 14 : 12)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .padding(.horizontal, inPanel ? 0 : chevron ? 14 : 12)
+        .padding(.vertical, inPanel ? 2 : 11)
+        .frame(maxWidth: .infinity, minHeight: inPanel ? nil : 64, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
@@ -574,6 +652,19 @@ private struct FileRow: View {
         if openDecisions > 0 { parts.append(String(localized: "결재 \(openDecisions)건 대기")) }
         if let versions = file.versions, versions > 1 { parts.append(String(localized: "판 \(versions)")) }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// 줄의 작성자 · 시각. 시각이 바뀌면 이 글자만 다시 그린다.
+private struct FileByline: View {
+    let head: String
+    let createdAt: String
+    @Environment(AppStore.self) private var store
+    @Environment(\.ceTabVisible) private var tabVisible
+    var body: some View {
+        let _ = followRelativeTimes(store, visible: tabVisible)
+        Text([head, fileTime(createdAt)].filter { !$0.isEmpty }.joined(separator: " · "))
+            .font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1)
     }
 }
 
@@ -608,6 +699,289 @@ private struct RowThumb: View {
         thumbAPI = api; thumb = Image(decorative: decoded, scale: 1)
     }
 }
+
+#if os(macOS)
+// MARK: - 오른쪽 칸
+
+private let filePanelSpace = "files.panel"
+
+/// 칸의 자료 목록. 커서와 새 자료 붙들기는 여기서만 바뀌어 찾기 칸과 종류 줄은 다시 그리지 않는다.
+private struct FilePanelList<RowMenu: View>: View {
+    let files: [FileDoc]
+    /// 고르거나 찾기 전의 목록(최신 버전만).
+    let listed: [FileDoc]
+    let results: [String: FileSearchResult]
+    let openDecisions: [String: Int]
+    /// 찾는 중이거나 종류를 골랐다.
+    let filtered: Bool
+    let searching: Bool
+    let cursor: FileListCursor
+    let focused: FocusState<Bool>.Binding
+    let open: (_ id: String, _ byKey: Bool) -> Void
+    let preview: (FileDoc) -> Void
+    let clear: () -> Void
+    @ViewBuilder let menu: (FileDoc) -> RowMenu
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    @State private var hold = FileListHold()
+    @State private var attention = FileListAttention()
+
+    /// 고르거나 찾는 중에는 맞는 자료를 모두 보인다.
+    private var rows: [FileDoc] { filtered ? files : hold.rows(files) }
+
+    var body: some View {
+        let rows = self.rows
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(rows) { file in
+                        row(file)
+                    }
+                }
+                .padding(.horizontal, 18).padding(.bottom, 24)
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .named(filePanelSpace)).minY < -8 } action: { scrolled in
+                    attention.scrolled = scrolled; releaseIfIdle()
+                }
+                if rows.isEmpty, !searching { noMatch }
+            }
+            .coordinateSpace(.named(filePanelSpace))
+            .focusable()
+            .focusEffectDisabled()
+            .focused(focused)
+            .onKeyPress(.upArrow) { step(-1) }
+            .onKeyPress(.downArrow) { step(1) }
+            .onKeyPress(.return) {
+                guard let file = current else { return .ignored }
+                open(file.id, true); return .handled
+            }
+            .onKeyPress(.space) {
+                guard let file = current else { return .ignored }
+                preview(file); return .handled
+            }
+            .onHover { attention.hovering = $0; releaseIfIdle() }
+            .onChange(of: focused.wrappedValue) { _, now in if now, cursor.id == nil { cursor.go(to: rows.first?.id) } }
+            .onChange(of: cursor.id) { _, id in
+                guard cursor.follows else { return }
+                cursor.follows = false
+                if let id { proxy.scrollTo(id) }
+            }
+            // 대화나 결재에서 연 자료도, 뒤로 오면 그 줄이 보인다.
+            .onChange(of: router.fileID, initial: true) { _, id in if let id, id != cursor.id, listed.contains(where: { $0.id == id }) { cursor.go(to: id) } }
+            .onChange(of: store.selectedProjectID) { _, _ in cursor.id = nil }
+            .onChange(of: store.filesRevision, initial: true) { _, _ in hold.update(listed, holding: attention.holding) }
+            .overlay(alignment: .top) { arrivals(proxy) }
+        }
+    }
+
+    private var current: FileDoc? { rows.first { $0.id == cursor.id } }
+
+    private func row(_ file: FileDoc) -> some View {
+        let selected = file.id == cursor.id
+        return SidePanelRow {
+            // 누른 줄은 이미 보이니 목록을 밀지 않는다.
+            cursor.follows = false; cursor.id = file.id
+            open(file.id, false)
+        } label: {
+            FileRow(file: file, openDecisions: openDecisions[file.id] ?? 0, selected: selected, searchResult: results[file.id], inPanel: true)
+        }
+        .background { if selected { FileCursorMark().padding(.horizontal, -8) } }
+        .contextMenu { menu(file) }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .id(file.id)
+    }
+
+    private func step(_ delta: Int) -> KeyPress.Result {
+        guard let next = FileListCursor.step(delta, from: cursor.id, in: rows.map(\.id)) else { return .ignored }
+        if next != cursor.id { cursor.go(to: next) }
+        return .handled
+    }
+
+    private func releaseIfIdle() {
+        guard !attention.holding, !hold.ids.isEmpty else { return }
+        withAnimation(CEMotion.fade) { hold.release() }
+    }
+
+    /// 붙들어 둔 새 자료. 목록 위에 얹어 줄을 밀지 않는다.
+    private func arrivals(_ proxy: ScrollViewProxy) -> some View {
+        ZStack {
+            if !filtered, !hold.ids.isEmpty {
+                Button {
+                    hold.release()
+                    CEMotion.afterDrawing { if let id = files.first?.id { proxy.scrollTo(id, anchor: .top) } }
+                } label: { Label("새 자료 \(hold.ids.count)", systemImage: "arrow.up") }
+                    .buttonStyle(ViewerButtonStyle())
+                    .background { RoundedRectangle(cornerRadius: CERadius.r(11), style: .continuous).fill(CE.bg) }
+                    .padding(.top, 6)
+                    .transition(.opacity)
+            }
+        }
+        .animation(CEMotion.fade, value: hold.ids.isEmpty)
+    }
+
+    private var noMatch: some View {
+        EmptyTile(icon: "magnifyingglass", title: String(localized: "맞는 자료가 없습니다"), detail: String(localized: "검색어나 종류를 바꿔 보세요."), framed: false) {
+            Button("검색 지우기", action: clear).ceSecondaryButton()
+        }
+        .padding(.horizontal, 18).padding(.top, 48).frame(maxWidth: .infinity)
+    }
+}
+
+/// 커서가 있는 줄. 단색 하나로 칠한다.
+private struct FileCursorMark: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.row, style: .continuous)
+        if CE.isStandard { shape.fill(CE.violet.opacity(0.26)) } else { ThemedSelection(shape: shape) }
+    }
+}
+
+/// 칸 안에서 자료 하나를 읽는 겹: 머리(뒤로 · 제목 · 크게 보기 · 공유 · 메뉴)와 본문.
+private struct FilePanelReader: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let fileID: String
+    let file: FileDoc?
+    let loading: Bool
+    let failure: String?
+    let byKey: Bool
+    let host: FileHostConnection?
+    let retry: () -> Void
+    /// 뒤로 가기 직전. 본문에 초점이 있었는지 알린다.
+    let leaving: (Bool) -> Void
+    @State private var stage = FileReaderStage()
+    @State private var ready = ContinuousClock.now + ReaderEntrance.length
+    /// 온 칸. 나가는 동안 머리의 이름이 바뀌지 않게 들고 있는다.
+    @State private var origin: SidePanel?
+    @State private var enlarged = false
+    @State private var sharing = false
+    @State private var shared: FileResource?
+    @State private var problem: String?
+
+    private var showing: Bool { router.shows(.files) && router.fileID == fileID }
+
+    var body: some View {
+        let from = showing ? router.panelOrigins[.files] : origin
+        VStack(spacing: 0) {
+            SidePanelBar(back: (from ?? .files).title, title: file.map(FileDocumentText.title) ?? String(localized: "자료"), onBack: back) {
+                if let file { actions(file) }
+            }
+            if let file {
+                FileReader(file: file).environment(stage).environment(\.readerReady, ready)
+            } else {
+                MissingFilePlaceholder(loading: loading, failure: failure, framed: false, retry: retry)
+                    .frame(maxWidth: 360).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear { if byKey { stage.takesFocus = true } }
+        .onChange(of: router.panelOrigins[.files], initial: true) { _, next in if showing { origin = next } }
+        .sheet(isPresented: $enlarged) { if let file { FileLargeView(file: file) } }
+        .alert("자료를 열 수 없습니다", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button(String(localized: "alert.ok", defaultValue: "확인"), role: .cancel) {}
+        } message: { Text(problem ?? "") }
+    }
+
+    private func back() { leaving(stage.hasFocus); router.leavePanelDetail() }
+
+    // MARK: 머리의 단추
+
+    private func actions(_ file: FileDoc) -> some View {
+        HStack(spacing: 2) {
+            if file.kind != "artifact" || stage.pageReady {
+                Button { enlarge(file) } label: { icon("arrow.up.left.and.arrow.down.right") }
+                    .help("크게 보기").accessibilityLabel("크게 보기")
+            }
+            Button { Task { await share(file) } } label: {
+                if sharing { ProgressView().controlSize(.small).frame(width: 28, height: 28) } else { icon("square.and.arrow.up") }
+            }
+            .disabled(sharing || store.api == nil)
+            .background { ShareAnchor(resource: $shared) }
+            .help("공유").accessibilityLabel("공유")
+            Menu { menu(file) } label: { icon("ellipsis") }
+                .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                .help("더 보기").accessibilityLabel("더 보기")
+        }
+        .buttonStyle(HoverFillStyle(radius: CERadius.r(8)))
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).font(.ceSystem(size: 13, weight: .medium)).foregroundStyle(CE.ink2)
+            .frame(width: 28, height: 28).contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func menu(_ file: FileDoc) -> some View {
+        if let path = file.path, !path.isEmpty {
+            if host?.localURL(path, current: store.api) != nil {
+                Button("Finder에서 보기") { Task { await reveal(path, projectID: file.projectId) } }
+            }
+            Button("경로 복사") { copyToPasteboard(path) }
+        }
+        if file.kind == "document", store.api != nil || !file.body.isEmpty {
+            Divider()
+            Button("문서 전체 복사") { Task { if let full = await whole(file) { copyToPasteboard(FileDocumentText.whole(full)) } } }
+            Button("받기") { Task { await save(file) } }
+        }
+        if store.api != nil {
+            Divider()
+            Button("공유") { Task { await share(file) } }
+        }
+    }
+
+    private func enlarge(_ file: FileDoc) { if file.kind == "artifact" { stage.pageEnlarged = true } else { enlarged = true } }
+
+    private func share(_ file: FileDoc) async {
+        guard !sharing, let api = store.api else { return }
+        sharing = true; defer { sharing = false }
+        do {
+            let result = try await FileExport.resource(file, store: store, api: api)
+            guard store.stillCurrent(api, project: file.projectId), showing else { return }
+            shared = result
+        } catch { report(error, api: api, file: file) }
+    }
+
+    /// 목록의 자료에는 본문이 없을 수 있다.
+    private func whole(_ file: FileDoc) async -> FileDoc? {
+        if !file.body.isEmpty { return file }
+        let api = store.api
+        do { return try await store.fileBody(id: file.id) } catch { report(error, api: api, file: file); return nil }
+    }
+
+    private func save(_ file: FileDoc) async {
+        guard let full = await whole(file) else { return }
+        do { try await saveWithPanel(Data(FileDocumentText.whole(full).utf8), name: FileDocumentText.fileName(full)) }
+        catch { problem = friendlyLoadError(error, what: "파일", verb: "받지") }
+    }
+
+    private func reveal(_ path: String, projectID: String) async {
+        guard let host, store.stillCurrent(host.api) else { return }
+        do {
+            guard let url = try await host.validatedURL(path: path, projectID: projectID), store.stillCurrent(host.api, project: projectID) else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch { problem = friendlyLoadError(error, what: "원본", verb: "읽지") }
+    }
+
+    private func report(_ error: any Error, api: APIClient?, file: FileDoc) {
+        if store.stillCurrent(api, project: file.projectId) { problem = friendlyLoadError(error, what: "자료", verb: "읽지") }
+    }
+}
+
+/// 크게 보기: 같은 자료를 큰 창에서 넓게 읽는다. 뒤의 대화와 칸은 그대로 남는다.
+private struct FileLargeView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(Router.self) private var router
+    let file: FileDoc
+    var body: some View {
+        GeometryReader { proxy in
+            CESheet(fileKindName(file.kind), icon: fileKindIcon(file.kind), width: proxy.size.width, scrolls: false) {
+                FileReader(file: file).environment(\.sidePanel, nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: FileSheetSize.width(file.kind), maxWidth: .infinity,
+               minHeight: 420, idealHeight: FileSheetSize.ideal.height, maxHeight: .infinity)
+        // 안의 링크로 다른 곳에 가면 닫는다.
+        .onChange(of: router.navigationRevision) { _, _ in dismiss() }
+    }
+}
+#endif
 
 #if os(iOS)
 /// iPhone push target. Looks the file up live so polling updates (and removals) show.
@@ -694,8 +1068,7 @@ private struct FilterChipStyle: ButtonStyle {
                 // iPhone: 44pt touch target around the 34pt capsule.
                 .padding(.vertical, isMac ? 0 : 5)
                 .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-                .animation(.linear(duration: 0.12), value: hovering)
+                .ceHover($hovering)
         }
     }
 }

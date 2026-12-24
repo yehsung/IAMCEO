@@ -111,6 +111,13 @@ enum OwnerMemoryText {
     static func day(_ memory: OwnerMemory) -> String {
         parseISODate(memory.createdAt).map { appFormatted($0, ko: "yyyy년 M월 d일", en: "yMMMd") } ?? ""
     }
+    /// 기한이 있는 기억: '12월 23일까지'. 지났으면 비서가 더 보지 않는다.
+    static func until(_ memory: OwnerMemory, calendar: Calendar = .current) -> String? {
+        let parts = (memory.until ?? "").split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) else { return nil }
+        let day = appFormatted(date, ko: "M월 d일", en: "MMMd")
+        return memory.ended == true ? String(localized: "\(day)까지였어요") : String(localized: "\(day)까지")
+    }
 
     struct Mark: Equatable {
         let state: String
@@ -119,6 +126,7 @@ enum OwnerMemoryText {
     }
     /// 비서 글의 표시. 모르는 바뀜이나 글이 빠진 것은 그리지 않는다.
     static func mark(_ memory: MessageOwnerMemory) -> Mark? {
+        if memory.isProjectNote { return noteMark(memory) }
         if memory.change == .removed {
             let text = String(localized: "지운 기억")
             return Mark(state: text, text: "", title: text)
@@ -129,5 +137,14 @@ enum OwnerMemoryText {
         case .updated: return Mark(state: String(localized: "고쳐 기억함"), text: text, title: String(localized: "고쳐 기억함: \(text)"))
         case .removed, .unknown: return nil
         }
+    }
+    /// 이 프로젝트에서 알아 둘 것을 적거나 지운 표시.
+    private static func noteMark(_ memory: MessageOwnerMemory) -> Mark? {
+        if memory.change == .removed {
+            let text = String(localized: "알아 둘 것에서 지움")
+            return Mark(state: text, text: "", title: text)
+        }
+        guard memory.change != .unknown, let text = memory.text.map({ plainOneLine($0) }), !text.isEmpty else { return nil }
+        return Mark(state: String(localized: "알아 둠"), text: text, title: String(localized: "알아 둠: \(text)"))
     }
 }

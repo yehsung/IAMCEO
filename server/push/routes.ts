@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { DEFAULT_PUSH_BUNDLE_ID } from "../../shared/push.ts";
 import type { PushProviderStatus, PushTestResult } from "../../shared/push.ts";
+import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { ApiError } from "../store.ts";
 import { providerUsable } from "./store.ts";
 import type { PushStore } from "./store.ts";
+import type { NoticePreview } from "./preview.ts";
 import type { TextLang } from "../../shared/server-text.ts";
 
 export interface PushRoutesContext {
@@ -11,7 +13,11 @@ export interface PushRoutesContext {
   providers: () => readonly PushProviderStatus[];
   /** Called after commit. The host owns the worker and its lifetime. */
   wake?: () => void | Promise<void>;
+  /** 0.4.0: 알림에 비서 글의 앞부분을 보이는 열쇠(PUT·DELETE …/:id/preview). 없으면 그 경로가 없다. */
+  preview?: NoticePreview;
 }
+/** 이 요청의 자격. deviceId: 기기 열쇠면 그 ID, 공용 접속 코드면 null. current: 본문을 기다리는 사이 자격을 잃지 않았는가. */
+export interface PushAccess { deviceId: string | null; current: () => boolean }
 
 const MAX_BODY_BYTES = 8 * 1024;
 
@@ -38,6 +44,7 @@ const register = z.strictObject({ expectedRevision: revision.nullable(), platfor
 const patch = z.strictObject({ expectedRevision: revision, enabled: z.boolean().optional(), preferences: preferences.optional(),
   label: label.optional(), authorization: authorization.optional() }).refine((value) => Object.keys(value).length > 1);
 const testRequest = z.strictObject({ requestId: uuid });
+const previewKey = z.strictObject({ key: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 
 function parse<T>(value: unknown, schema: z.ZodType<T>): T {
   const result = schema.safeParse(value);
@@ -88,17 +95,18 @@ function deleteRevision(req: Request): number {
 }
 
 /** Mount ONLY after user Bearer, Host/Origin/IP checks; never on the agent router. */
-export function createPushHandler(ctx: PushRoutesContext): (req: Request, url: URL) => Promise<Response> {
+export function createPushHandler(ctx: PushRoutesContext): (req: Request, url: URL, access?: PushAccess) => Promise<Response> {
   const response = (value: unknown, status = 200): Response => Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
-  return async (req, url) => {
+  return async (req, url, access) => {
     try {
       if (url.search) throw new ApiError(400, "푸시 요청에는 query를 사용할 수 없습니다", "push_query_not_allowed");
-      const devicePath = /^\/api\/push\/devices\/([^/]+)(\/test)?$/.exec(url.pathname);
+      const devicePath = /^\/api\/push\/devices\/([^/]+)(\/test|\/preview)?$/.exec(url.pathname);
       const targetPath = /^\/api\/push\/events\/([^/]+)\/target$/.exec(url.pathname);
       const statusPath = url.pathname === "/api/push/status";
       const listPath = url.pathname === "/api/push/devices";
-      if (!devicePath && !targetPath && !statusPath && !listPath) throw new ApiError(404, "없는 푸시 경로입니다", "push_route_not_found");
-      const methods = devicePath ? devicePath[2] ? ["POST"] : ["GET", "PUT", "PATCH", "DELETE"] : ["GET"];
+      const preview = devicePath?.[2] === "/preview" && ctx.preview && access ? { keys: ctx.preview, access } : null;
+      if (!devicePath && !targetPath && !statusPath && !listPath || devicePath?.[2] === "/preview" && !preview) throw new ApiError(404, "없는 푸시 경로입니다", "push_route_not_found");
+      const methods = preview ? ["PUT", "DELETE"] : devicePath ? devicePath[2] ? ["POST"] : ["GET", "PUT", "PATCH", "DELETE"] : ["GET"];
       if (!methods.includes(req.method)) throw new ApiError(405, "허용되지 않는 메서드입니다", "method_not_allowed");
       let id = "";
       if (devicePath || targetPath) {
@@ -120,6 +128,14 @@ export function createPushHandler(ctx: PushRoutesContext): (req: Request, url: U
             ...(provider?.via === "key" || provider?.via === "relay" ? { via: provider.via } : {}) };
         });
         return response({ serverId: push.serverId, supported: true, providers });
+      }
+      if (preview) {
+        if (req.method === "DELETE") { preview.keys.clear(id); return response({ ok: true }); }
+        const { key } = json(text, previewKey);
+        // 본문을 기다리는 사이 끊긴 기기의 열쇠를 남기지 않는다.
+        if (!preview.access.current()) throw new ApiError(401, ERROR_CODES.auth_changed.ko, "auth_changed");
+        preview.keys.set(id, key, preview.access.deviceId);
+        return response({ ok: true });
       }
       if (listPath) return response({ devices: push.listDevices() });
       if (targetPath) return response(push.eventTarget(id));

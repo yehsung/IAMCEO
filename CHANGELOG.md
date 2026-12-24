@@ -21,6 +21,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **비서가 필요한 일을 먼저 제안합니다.** 대화 중에 하루 한 번까지만 묻고, 답하기 전에는 시작하지 않습니다. 끌 수 있습니다.
 - **비서가 말투와 보고받는 방식을 기억합니다.** '대표님에 대한 기억'에 12개까지 적어 두면 모든 프로젝트의 비서가 함께 씁니다. Mac은 설정에서, iPhone은 아잉이를 크게 연 뒤 이름을 누르면 나오는 화면에서 보고, 고치고, 지우고, 끌 수 있습니다.
 - **본사에서도 아잉이와 대화합니다(iPhone).** 비서 모드를 켠 프로젝트가 하나라도 있으면 본사 화면도 비서 모드와 같은 형태로 바뀝니다.
+- **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다.
 - **비서가 약 1초 빨리 답하기 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다.
 - **한 메시지로 맡긴 일이 빠지거나 멈추던 문제를 고쳤습니다.** 두 번째 일이 PM에게 전달되지 않았는데 '둘 다 맡겼어요'라고 답하던 문제와, Antigravity CLI 화면의 되감기 안내 때문에 메시지가 입력되지 않던 문제입니다.
 
@@ -56,9 +57,10 @@ Only changes that matter to users, by version. The full history is in `git log`.
 iPhone
 
 - **데이터를 훨씬 덜 씁니다.** 프로젝트 전체 대신 바뀐 부분만 받습니다. 큰 프로젝트에서 한 번에 약 0.35MB이던 것이 0.02MB가 됐습니다. 앱과 Mac 서버가 모두 0.4.0이어야 합니다.
-- **터미널을 스크롤해 지난 내용을 봅니다.** 위쪽 내용을 보는 동안에는 새 출력이 들어와도 스크롤 위치가 그대로 유지됩니다. 화면이 좌우로 밀리거나 키보드가 오르내릴 때마다 다시 그려지던 문제도 고쳤습니다. 보기만 해도 팀장의 터미널 크기가 바뀌던 문제는 실행 엔진을 다시 시작한 뒤부터 해결됩니다.
+- **보기만 할 때도 한 손가락으로 터미널을 움직입니다.** 화면보다 넓고 긴 터미널을 상하좌우로 옮기고, 위로 계속 스크롤하면 버튼 없이 지난 내용으로 이어집니다. 전체 화면을 쓰는 CLI에서 지난 내용을 보는 동안에는 보낸 지시가 잠시 대기하고, 맨 아래로 돌아오거나 한동안 손대지 않으면 저절로 이어집니다. 그 사이 다른 기기에서 입력을 시작하거나 승인에 답하면 그쪽을 먼저 처리합니다. 위쪽 내용을 보는 동안에는 새 출력이 들어와도 스크롤 위치가 그대로 유지됩니다. 화면이 좌우로 밀리거나 키보드가 오르내릴 때마다 다시 그려지던 문제도 고쳤습니다. 보기만 해도 팀장의 터미널 크기가 바뀌던 문제는 실행 엔진을 다시 시작한 뒤부터 해결됩니다.
 - **자료의 영상과 음악이 무음 모드에서도 소리가 납니다.** AI 계정 화면은 마지막 상태로 바로 열립니다.
 - **상태 표시줄을 탭해 대화 맨 위로 가면 그 자리에 머뭅니다.** iOS 17.4 이상에서 됩니다.
+- **터미널을 열었을 때 가끔 화면이 비어 있던 문제를 고쳤습니다.** 서버에 연결되기 전에 열어도 연결되면 바로 나옵니다. 화면이 제때 오지 않으면 다시 요청하고, 기다리는 동안에는 빈 화면 대신 상태를 보여 줍니다. Mac 앱도 같습니다.
 
 저장 공간과 백업
 
@@ -374,6 +376,7 @@ Working with the assistant
 - **Suggestions.** The assistant may suggest something useful during a chat, at most once a day, and starts nothing until you answer. You can turn this off.
 - **The assistant remembers how you like things.** "What I remember about you" holds up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. See, edit, delete or turn it off in Settings on the Mac; on iPhone, tap Aing at the top and then its name.
 - **Aing in HQ too (iPhone).** Once any project uses assistant mode, HQ has the same layout.
+- **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line.
 - **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message.
 - **Work given in one message no longer gets lost or stuck.** The assistant could say it had passed both things on when the second never reached the PM, and messages could be held while a rewind hint was left on the Antigravity CLI screen.
 
@@ -409,9 +412,10 @@ Team
 iPhone
 
 - **Uses far less data.** Only the parts that changed are downloaded, not the whole project. On a large project one update went from about 0.35 MB to 0.02 MB. Both the app and the Mac server must be 0.4.0.
-- **Scroll back through earlier output in the terminal.** New output no longer moves the screen while you look back. The terminal also no longer slides sideways or redraws whenever the keyboard opens or closes. Watching a terminal no longer changes its size for the staff member once the engine has started again.
+- **Move around the terminal with one finger, even while only watching.** Pan a terminal that is wider and taller than the screen in any direction, and keep scrolling up to reach earlier output without pressing a button. With full-screen CLIs, instructions you send wait while you look back and continue once you return to the bottom or stop scrolling for a while. New output no longer moves the screen while you look back. The terminal also no longer slides sideways or redraws whenever the keyboard opens or closes. Watching a terminal no longer changes its size for the staff member once the engine has started again.
 - **Videos and music in Files play with sound, even in silent mode.** The AI accounts screen opens right away with the last known state.
 - **Tapping the status bar to jump to the top of a chat now stays there.** Needs iOS 17.4 or later.
+- **Fixed terminals that sometimes opened blank.** A terminal opened before the app reaches the server now appears as soon as it connects. If the screen doesn't arrive in time the app asks again, and it shows the status instead of a blank screen while you wait. The same goes for the Mac app.
 
 Storage and backups
 

@@ -10,7 +10,6 @@ struct AppShell: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showArchive = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The pairing request whose confirmation is on screen. It follows `store.pairingRequest`, but only once every
@@ -29,27 +28,26 @@ struct AppShell: View {
     @State private var attachmentIntake = MacAttachmentIntake()
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
-    /// Window width, for the member drawer's width (40% of the window, 440…560).
-    @State private var windowWidth: CGFloat = 1440
-    /// The whole window (under the toolbar too), so the detail column can redraw the window's aurora in place.
-    @State private var windowSize: CGSize = .zero
-    /// The detail column's width, for the headline's share of the toolbar.
-    @State private var detailWidth: CGFloat = 1176
+    /// 창 배경 그림 한 장(왼쪽 목록 뒤, 가운데, 오른쪽 칸이 함께 쓴다).
+    @State private var backdrop = WindowBackdrop()
+    /// 왼쪽 목록을 접고 펴는 일과 세 칸의 폭 셈.
+    @State private var keeper = DeskSidebarKeeper(hidden: LaunchOptions.sidebarHidden)
     #endif
     private var needsConnection: Bool { store.bootstrap == nil && !store.isDemo }
 
     var body: some View {
         @Bindable var router = router
         ZStack {
-            AmbientBackground()
             #if os(macOS)
             GeometryReader { geo in
-                Color.clear.onChange(of: geo.size, initial: true) { _, size in windowSize = size }
+                Color.clear.onChange(of: geo.size, initial: true) { _, size in backdrop.measure(size) }
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            if !needsConnection { StageLights() }
+            if needsConnection { AmbientBackground() } else { BackdropSlice().ignoresSafeArea() }
+            #else
+            AmbientBackground()
             #endif
             if needsConnection {
                 ConnectionView()
@@ -64,9 +62,13 @@ struct AppShell: View {
                 #endif
             }
         }
+        #if os(macOS)
+        .environment(backdrop)
+        .onChange(of: CE.style.key) { _, _ in backdrop.themeChanged() }
+        #endif
         .foregroundStyle(CE.ink)
-        .projectManagementSheets(enabled: !router.showSettings && !showArchive && !router.pendingDecisions)
-        .sheet(isPresented: $showArchive) {
+        .projectManagementSheets(enabled: !router.showSettings && !router.showArchive && !router.pendingDecisions)
+        .sheet(isPresented: $router.showArchive) {
             #if os(iOS)
             ArchiveLibraryView().ceSheetStatusStrips()
             #else
@@ -114,12 +116,15 @@ struct AppShell: View {
         }
         .sheet(isPresented: $router.showPairing) { MacPairingSheet() }
         // "지시" from the member drawer: close it so the docked composer can take focus.
-        .onChange(of: router.focusComposer) { _, _ in router.memberID = nil }
+        // 세 칸에서는 상세를 연 채로 쓴다(덮은 칸만 SecretaryDesk 가 닫는다).
+        .onChange(of: router.focusComposer) { _, _ in if !router.panels { router.memberID = nil } }
         // The tabs and ⌘1…⌘5 stay usable while the drawer is open: going to another screen closes it. (`--open` sets
         // both values at launch, so this never fires for it; on Mac `openMember` never changes the destination.)
+        // 세 칸을 들고 나며 바뀌는 것은 화면을 옮긴 것이 아니다.
         .onChange(of: router.destination) { _, _ in
+            guard !router.panels else { return }
             NSApp.keyWindow?.makeFirstResponder(nil)
-            router.memberID = nil
+            router.tabMoved()
         }
         #else
         .sheet(isPresented: $router.showSettings) { SettingsView().ceSheetStatusStrips() }
@@ -199,6 +204,8 @@ struct AppShell: View {
         .onChange(of: "\(store.selectedProjectID ?? ""):\(store.isArchive)") { _, _ in
             router.resetForProjectChange(chatFirst: !isMac && store.chatFirst && !(store.isDemo && LaunchOptions.value(after: "--screen") != nil))
         }
+        // 비서 틀과 옛 틀을 오간다(프로젝트 바꾸기, 비서 모드 켜고 끄기, 보관함).
+        .onChange(of: store.panelDesk, initial: true) { _, _ in router.settleDesk() }
         // The store is shared by every window: a window that appears later (a second Mac window, or one reopened
         // after ⌘W) must not tear down a live or in-progress connection.
         // 저장한 접속 코드를 읽으면(restoredCredentials) 그때 시작한다.
@@ -216,7 +223,7 @@ struct AppShell: View {
             guard store.isDemo, let sheet = LaunchOptions.value(after: "--sheet") else { return }
             try? await Task.sleep(for: .milliseconds(400))
             switch sheet {
-            case "archive": showArchive = true
+            case "archive": router.showArchive = true
             case "pairing": router.showPairing = true
             case "new-project", "folder-picker", "github-clone": router.showNewProject = true
             case "new-member": router.showNewMember = true
@@ -247,7 +254,7 @@ struct AppShell: View {
             guard store.isDemo, let text = LaunchOptions.value(after: "--send") else { return }
             let delay = Double(LaunchOptions.value(after: "--send-delay") ?? "") ?? 2
             try? await Task.sleep(for: .seconds(delay))
-            let target = router.chatTarget
+            let target = store.roomsHidden && isMac ? router.directTarget : router.chatTarget
             store.drafts.setText(text, for: DraftStore.key(project: store.selectedProjectID, target: target))
             await ComposerBar.submit(in: store, targetMemberID: target)
         }
@@ -302,7 +309,7 @@ struct AppShell: View {
     /// when a tapped notification closes settings).
     private func closeSheetsForPairing() {
         if router.closeSheets() { store.returnPermissionChoiceOffer() }
-        showArchive = false
+        router.showArchive = false
         #if DEBUG
         localFileSample = nil; keyBarPreview = false
         #endif
@@ -323,197 +330,32 @@ struct AppShell: View {
     // MARK: Mac desk
 
     #if os(macOS)
+    /// 왼쪽 목록은 하나로 두고 가운데만 가른다: 비서 틀은 세 칸, 그 밖(비서 모드가 아닌 프로젝트, 옛 서버의 본사, 보관함)은 옛 화면.
     private var desk: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: Binding(get: { keeper.columns }, set: { keeper.choose($0) })) {
             ProjectSidebar()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { keeper.measureSidebar($0) }
                 // Every split column gets fixed minimums: wrapped text must never make a column's minimum size
                 // depend on its own width (AppKit re-enters constraint updates and terminates the app).
                 .frame(minWidth: 220, maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 264, max: 320)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 232, max: 320)
         } detail: {
-            ZStack {
-                // Instantiate a tab on first visit, then preserve its local state and scroll views.
-                // Disabled inactive controls cannot receive focus or invoke keyboard shortcuts.
-                ForEach(Destination.allCases.filter { router.visitedDestinations.contains($0) }) { tab in
-                    destinationView(tab)
-                        .opacity(router.destination == tab ? 1 : 0)
-                        .allowsHitTesting(router.destination == tab)
-                        .disabled(router.destination != tab)
-                        .accessibilityHidden(router.destination != tab)
-                        .zIndex(router.destination == tab ? 1 : 0)
-                        .environment(\.ceTabVisible, router.destination == tab)
-                }
-            }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // 0.3.1(A8): 요청판 칸이 보이는지 한곳에서 정해 대화(칸 그리기)와 아래 입력칸(비킴)이 같은 값을 쓴다.
-                .environment(\.requestColumnShown, requestColumnShown)
-                // One look under the toolbar on every tab. macOS shows the window's aurora under the toolbar only
-                // where a scroll view reaches it (홈, 결재함, 팀); over a fixed layout (대화, 자료) it paints a dark band,
-                // which in full screen runs across the whole top of the screen.
-                .modifier(ScrollPocketUnderToolbar(enabled: router.destination == .chat || router.destination == .files))
-                .ceStatusStrips()
-                .ceBar(.bottom) { dockedComposer }
-                // The window's aurora and stage lights, redrawn at the window's size and position: a copy laid out in
-                // this column's own frame put its blobs elsewhere and left a seam at the rail's edge.
-                .background { WindowAnchoredBackdrop(windowSize: windowSize) }
-                // Sidebar max 320 + detail 560 stays inside the window minimum (1040).
-                .frame(minWidth: 560, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-                    detailWidth = $0
-                    router.requestColumnFits = RequestBoardLayout.fits(detailWidth: $0)
-                }
-                // Member detail: a glass drawer over this column on every destination; the rail stays undimmed.
-                .overlay { if !store.isArchive { MemberDrawerHost(windowWidth: windowWidth) } }
-                // Kept for the Window menu and Mission Control; the toolbar shows `headline` instead (macOS 15+).
-                .navigationTitle(store.currentProjectName)
-                .modifier(DeskTitle(subtitle: ""))
-                .toolbar {
-                    if #available(macOS 26.0, *) {
-                        ToolbarItem(placement: .navigation) { headline }
-                            .sharedBackgroundVisibility(.hidden)
-                        ToolbarItem(placement: .principal) { DestinationSwitcher(compact: compactTabs) }
-                            .sharedBackgroundVisibility(.hidden)
-                    } else if #available(macOS 15.0, *) {
-                        ToolbarItem(placement: .navigation) { headline }
-                        ToolbarItem(placement: .principal) { DestinationSwitcher(compact: compactTabs) }
-                    } else {
-                        ToolbarItem(placement: .principal) { DestinationSwitcher(compact: compactTabs) }
-                    }
-                }
-                .overlay { MacAttachmentDropSurface(intake: attachmentIntake, policy: attachmentPolicy) }
-                .overlay {
-                    if attachmentIntake.targeted {
-                        let shape = RoundedRectangle(cornerRadius: CERadius.r(22))
-                        VStack(spacing: 12) {
-                            Image(systemName: attachmentPolicy.canAccept ? "paperclip.circle" : "lock.circle")
-                                .font(.ceSystem(size: 32))
-                            Text(attachmentPolicy.reason ?? (attachmentIntake.receive == nil
-                                ? String(localized: "입력칸을 준비 중입니다. 잠시 뒤 다시 놓아 주세요")
-                                : String(localized: "여기에 놓으면 \(attachmentRecipient)에게 보낼 첨부로 올립니다")))
-                                .font(.ceSystem(size: 15, weight: .semibold))
-                                .multilineTextAlignment(.center)
-                        }
-                        .foregroundStyle(CE.accent)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(CE.violet.opacity(0.14), in: shape)
-                        .overlay { shape.strokeBorder(CE.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) }
-                        .padding(8)
-                        .allowsHitTesting(false)
-                    }
-                }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
-    }
-
-    private var attachmentRecipient: String {
-        // 0.3.0: 대화 탭 밖의 입력칸은 팀 소식 칸이 골라져 있어도 비서에게 보낸다(dockedComposer 와 같은 받는 이).
-        let target = router.destination == .chat ? router.chatTarget : store.dockTarget(router.chatTarget)
-        return target.flatMap { id in store.members.first { $0.id == id }?.name } ?? store.leadRankName
-    }
-
-    private var attachmentPolicy: MacAttachmentPolicy {
-        MacAttachmentPolicy(archived: store.isArchive || store.projectArchived == true,
-                            connected: store.connectionStatus == .connected,
-                            writable: store.uiCanWrite && store.selectedProjectID != nil,
-                            missingTarget: router.chatTarget != nil && !store.members.contains { $0.id == router.chatTarget },
-                            composerCovered: router.memberID != nil)
-    }
-
-    /// Web: 108pt tab cells from a 1280pt window up, 92 below (the headline keeps its room).
-    private var compactTabs: Bool { windowWidth < 1280 }
-
-    /// 0.3.1(A8): 대화 오른쪽에 요청판 칸을 그린다(대화 탭·비서 모드·보관함 아님·펼침·들어갈 폭).
-    private var requestColumnShown: Bool {
-        RequestBoardLayout.columnShown(onChat: router.destination == .chat && store.hasState, modeOn: store.projectSecretary != nil,
-                                       archive: store.isArchive, open: router.requestBoardOpen, detailWidth: detailWidth)
-    }
-
-    /// Room left of the centred tab pill: half of what the pill leaves, less the toolbar's edge and a gap.
-    private var headlineWidth: CGFloat {
-        let pill = CGFloat(Destination.allCases.count) * DestinationSwitcher.tabWidth(compact: compactTabs) + 8
-        return min(440, max(96, (detailWidth - pill) / 2 - 56))
-    }
-
-    /// The project name alone (17/650). The owner asked for no summary line under it on any tab: the current
-    /// situation lives on 홈.
-    private var headline: some View {
-        let name = store.currentProjectName
-        return Text(name).font(.ceSystem(size: 17, weight: .semibold)).tracking(-0.25)
-            .foregroundStyle(CE.ink).lineLimit(1).truncationMode(.tail)
-        .frame(width: headlineWidth, alignment: .leading)
-        .help(name)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Web composer: centred under the content column (832 = 880 column − 2×24 padding).
-    /// While the member drawer is open the composer gives up keyboard focus (disabled; the draft stays in DraftStore),
-    /// so keystrokes and Return never reach a field the drawer covers. 지시 closes the drawer first, then focuses it.
-    @ViewBuilder private var dockedComposer: some View {
-        @Bindable var router = router
-        // On 대화 the composer belongs to the thread it sends to, not under the recipients column
-        // (ChatView wide layout: 230pt column + 1pt divider).
-        let leading: CGFloat = router.destination == .chat && store.hasState ? 231 : 0
-        // 0.3.1(A8): 요청판 칸(300 + 선 1)이 보이면 입력칸이 그 칸 밑으로 깔리지 않게 오른쪽도 비킨다.
-        let trailing: CGFloat = requestColumnShown ? RequestBoardLayout.columnWidth + 1 : 0
-        // 0.3.0 비서 모드: 대화 탭의 팀 소식 칸은 입력칸을 접어 둔다('PM에게 직접 말하기', 비상구). 다른 탭의 입력칸은 팀 소식 칸이
-        // 골라져 있어도 비서에게 보낸다(store.dockTarget). 모드가 꺼졌으면 둘 다 지금 그대로다.
-        let onChat = router.destination == .chat
-        let team = onChat && store.isTeamTarget(router.chatTarget)
-        let target = onChat ? $router.chatTarget : Binding(get: { store.dockTarget(router.chatTarget) }, set: { router.chatTarget = $0 })
-        if !store.isArchive {
             Group {
-                if team && !router.teamComposerOpen {
-                    ChatTeamComposerFold()
-                } else {
-                    // 팀 소식 칸에서 PM 에게 보낸 글은 그 칸에 바로 보인다(서버: 모드에서 PM·팀장을 고른 대표 글은 channel 'team').
-                    // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
-                    ComposerBar(target: target, autoFocus: team, onOpenChat: onChat ? nil : { router.go(.chat) })
-                }
+                if store.panelDesk { SecretaryDesk(keeper: keeper) } else { PlainDesk() }
             }
-            .onChange(of: router.focusComposer) { _, _ in
-                // '답하기'·'지시'가 PM 을 고르면 접힌 입력칸을 편다.
-                if router.destination == .chat, store.isTeamTarget(router.chatTarget) { router.teamComposerOpen = true }
-            }
-            .environment(attachmentIntake)
-            .disabled(router.memberID != nil)
-            .frame(maxWidth: 832)
-            .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 14)
-            .frame(maxWidth: .infinity)
-            .padding(.leading, leading)
-            .padding(.trailing, trailing)
-            .background {
-                // Violet light behind the glass (web .shell__bottom::after): an ellipse min(760, 110%) wide from the
-                // bar's top to 30pt below the window, violet .3 → .12 at 55% → 0, brightest behind the panel's middle.
-                // The default theme's light; the other themes fade the content out under the bar instead.
-                if CE.isStandard { GeometryReader { geo in
-                    let width = geo.size.width - leading - trailing
-                    EllipticalGradient(stops: [
-                        .init(color: CE.violet.opacity(0.3), location: 0),
-                        .init(color: CE.violet.opacity(0.12), location: 0.55),
-                        .init(color: CE.violet.opacity(0), location: 1),
-                    ])
-                    .frame(width: min(760, width * 1.1), height: geo.size.height + 30)
-                    .position(x: leading + width / 2, y: (geo.size.height + 30) / 2)
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true) } else {
-                    LinearGradient(stops: [.init(color: CE.bg.opacity(0), location: 0), .init(color: CE.bg.opacity(0.9), location: 0.55)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .padding(.top, -16)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            // Under the light (web ::before under ::after): a dark fade before macOS 26, where there is no
-            // scroll-edge effect under the bar.
-            .background(alignment: .bottom) {
-                if #available(macOS 26.0, *) {} else {
-                    LinearGradient(colors: [CE.bg.opacity(0), CE.bg.opacity(0.85)], startPoint: .top, endPoint: .bottom)
-                        .allowsHitTesting(false)
-                }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The window's aurora and stage lights at the window's size and position: a copy laid out in this column's
+            // own frame put its blobs elsewhere and left a seam at the rail's edge.
+            .background { BackdropSlice().ignoresSafeArea() }
+            // Sidebar max 320 + detail 560 stays inside the window minimum (1040).
+            .frame(minWidth: 560, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
+            // Kept for the Window menu and Mission Control; the toolbar shows its own head instead (macOS 15+).
+            .navigationTitle(store.currentProjectName)
+            .modifier(DeskTitle(subtitle: ""))
+            .overlay { AttachmentDropLayer(intake: attachmentIntake, keeper: keeper) }
         }
+        .environment(attachmentIntake)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { keeper.measureWindow($0) }
     }
 
     // ⌘1…⌘5, ⌘R and the other shortcuts are menu bar commands (IAMCEOApp MacCommands).
@@ -550,7 +392,7 @@ struct AppShell: View {
                 .tag(Destination.chat)
             ForEach(tabs.filter { $0 != .chat }) { tab in
                 NavigationStack(path: router.path(for: tab)) {
-                    destinationView(tab)
+                    PlainDestinationView(tab: tab)
                         .modifier(SecretaryComposerDock(tab: tab, route: nil))
                         .modifier(underSecretaryTop)
                         .navigationDestination(for: PhoneRoute.self) { phoneRoute($0, on: tab) }
@@ -586,7 +428,7 @@ struct AppShell: View {
         .background { SecretaryStatusKeeper() }
         // 머리는 탭 밖에 하나만 있고, 탭을 바꾸면 그 아래만 옆으로 미끄러진다.
         .overlay(alignment: .top) { secretaryTop }
-        .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { showArchive = true }))
+        .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { router.showArchive = true }))
         .modifier(AingStageHost(anchor: stageAnchor, space: sheetSpace))
     }
 
@@ -703,7 +545,7 @@ struct AppShell: View {
         return TabView(selection: $router.destination) {
             ForEach(Destination.allCases) { tab in
                 NavigationStack(path: router.path(for: tab)) {
-                    destinationView(tab)
+                    PlainDestinationView(tab: tab)
                         .navigationDestination(for: PhoneRoute.self) { route in
                             switch route {
                             case .member(let id): MemberDetailView(memberID: id).id(id).ceStatusStrips()
@@ -840,7 +682,7 @@ struct AppShell: View {
                 }
             }
         }
-        Button { showArchive = true } label: { Label("보관함", systemImage: "archivebox") }
+        Button { router.showArchive = true } label: { Label("보관함", systemImage: "archivebox") }
         Button { router.showNewProject = true } label: { Label("새 프로젝트", systemImage: "plus") }
             .disabled(!store.canWrite)
         Button { router.showSettings = true } label: { Label("설정", systemImage: "gearshape") }
@@ -854,7 +696,13 @@ struct AppShell: View {
     }
     #endif
 
-    @ViewBuilder private func destinationView(_ tab: Destination) -> some View {
+}
+
+/// 한 탭의 화면. 보관함이면 읽기 전용 화면이다.
+struct PlainDestinationView: View {
+    @Environment(AppStore.self) private var store
+    let tab: Destination
+    var body: some View {
         if store.isArchive { ArchiveView(destination: tab) } else {
             switch tab {
             case .home: HomeView()
@@ -878,6 +726,221 @@ func projectRailLine(_ project: ProjectSummary) -> String {
     return String(localized: "아직 팀원 없음")
 }
 
+/// 왼쪽 목록의 상태 글(Mac): 급한 것 하나만. 결재 → 막힌 일·오류 → 일하는 중 → 쉬는 중.
+/// `blockedRequests` 는 고른 프로젝트만 안다(목록의 값에는 없다).
+func projectUrgentLine(_ project: ProjectSummary, blockedRequests: Int = 0) -> String {
+    if project.decisionCount > 0 { return String(localized: "결재 \(project.decisionCount)건") }
+    if project.blockedCount > 0 { return String(localized: "승인 창 앞 \(project.blockedCount)명") }
+    if project.errorCount > 0 { return String(localized: "오류 \(project.errorCount)명") }
+    if blockedRequests > 0 { return String(localized: "막힌 요청 \(blockedRequests)건") }
+    if project.presentedWorkingCount > 0 { return String(localized: "\(project.presentedWorkingCount)명 일하는 중") }
+    if !project.isHq && !project.runnerEnabled { return String(localized: "총괄 시작 전") }
+    return project.memberCount > 0 ? String(localized: "쉬는 중") : String(localized: "아직 팀원 없음")
+}
+/// 글이 이미 결재 수를 말하고 그것이 확인할 일의 전부면 배지를 두지 않는다(같은 수를 두 번 적지 않는다).
+func projectBadgeShows(_ project: ProjectSummary, count: Int, danger: Bool) -> Bool {
+    count > 0 && (danger || count != project.decisionCount)
+}
+/// 그 글이 막힘을 말하는가(색을 달리한다).
+func projectLineIsStuck(_ project: ProjectSummary, blockedRequests: Int = 0) -> Bool {
+    project.decisionCount == 0 && (project.blockedCount > 0 || project.errorCount > 0 || blockedRequests > 0)
+}
+
+#if os(macOS)
+// MARK: - 옛 틀(비서 모드가 아닌 프로젝트, 보관함)
+
+/// 탭 다섯 개와 아래의 입력칸 하나, 팀원 상세 서랍.
+private struct PlainDesk: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    /// The column's width, for the headline's share of the toolbar.
+    @State private var detailWidth: CGFloat = 1176
+    /// Window width (this column's trailing edge in the window), for the member drawer and the tab cells.
+    @State private var windowWidth: CGFloat = 1440
+
+    var body: some View {
+        ZStack {
+            // Instantiate a tab on first visit, then preserve its local state and scroll views.
+            // Disabled inactive controls cannot receive focus or invoke keyboard shortcuts.
+            ForEach(Destination.allCases.filter { router.visitedDestinations.contains($0) }) { tab in
+                PlainDestinationView(tab: tab)
+                    .opacity(router.destination == tab ? 1 : 0)
+                    .allowsHitTesting(router.destination == tab)
+                    .disabled(router.destination != tab)
+                    .accessibilityHidden(router.destination != tab)
+                    .zIndex(router.destination == tab ? 1 : 0)
+                    .environment(\.ceTabVisible, router.destination == tab)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // One look under the toolbar on every tab. macOS shows the window's aurora under the toolbar only
+        // where a scroll view reaches it (홈, 결재함, 팀); over a fixed layout (대화, 자료) it paints a dark band,
+        // which in full screen runs across the whole top of the screen.
+        .modifier(ScrollPocketUnderToolbar(enabled: router.destination == .chat || router.destination == .files))
+        .ceStatusStrips()
+        .ceBar(.bottom) { dockedComposer }
+        .environment(\.composerCovered, router.memberID != nil)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { detailWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX.rounded() } action: { windowWidth = $0 }
+        // Member detail: a glass drawer over this column on every destination; the rail stays undimmed.
+        .overlay { if !store.isArchive { MemberDrawerHost(windowWidth: windowWidth) } }
+        .toolbar {
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .navigation) { headline }
+                    .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .principal) { DestinationSwitcher(compact: compactTabs) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else if #available(macOS 15.0, *) {
+                ToolbarItem(placement: .navigation) { headline }
+                ToolbarItem(placement: .principal) { DestinationSwitcher(compact: compactTabs) }
+            } else {
+                ToolbarItem(placement: .principal) { DestinationSwitcher(compact: compactTabs) }
+            }
+        }
+    }
+
+    /// Web: 108pt tab cells from a 1280pt window up, 92 below (the headline keeps its room).
+    private var compactTabs: Bool { windowWidth < 1280 }
+
+    /// Room left of the centred tab pill: half of what the pill leaves, less the toolbar's edge and a gap.
+    private var headlineWidth: CGFloat {
+        let pill = CGFloat(Destination.allCases.count) * DestinationSwitcher.tabWidth(compact: compactTabs) + 8
+        return min(440, max(96, (detailWidth - pill) / 2 - 56))
+    }
+
+    /// The project name alone (17/650). The owner asked for no summary line under it on any tab: the current
+    /// situation lives on 홈.
+    private var headline: some View {
+        let name = store.currentProjectName
+        return Text(name).font(.ceSystem(size: 17, weight: .semibold)).tracking(-0.25)
+            .foregroundStyle(CE.ink).lineLimit(1).truncationMode(.tail)
+        .frame(width: headlineWidth, alignment: .leading)
+        .help(name)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Web composer: centred under the content column (832 = 880 column − 2×24 padding).
+    /// While the member drawer is open the composer gives up keyboard focus (disabled; the draft stays in DraftStore),
+    /// so keystrokes and Return never reach a field the drawer covers. 지시 closes the drawer first, then focuses it.
+    @ViewBuilder private var dockedComposer: some View {
+        @Bindable var router = router
+        // On 대화 the composer belongs to the thread it sends to, not under the recipients column
+        // (ChatView wide layout: 230pt column + 1pt divider).
+        let hidden = store.roomsHidden
+        let leading: CGFloat = router.destination == .chat && store.hasState ? RequestBoardLayout.leading(roomsHidden: hidden) : 0
+        // 0.3.0 비서 모드: 대화 탭의 팀 소식 칸은 입력칸을 접어 둔다('PM에게 직접 말하기', 비상구). 다른 탭의 입력칸은 팀 소식 칸이
+        // 골라져 있어도 비서에게 보낸다(store.dockTarget). 모드가 꺼졌으면 둘 다 지금 그대로다.
+        let onChat = router.destination == .chat
+        let team = onChat && store.isTeamTarget(router.chatTarget)
+        // 팀 칸을 없앤 화면: 받는 이는 보는 칸과 따로다(router.directTarget). 직접 보낸 뒤에는 비서로 돌아온다.
+        let target = hidden ? $router.directTarget : onChat ? $router.chatTarget : Binding(get: { store.dockTarget(router.chatTarget) }, set: { router.chatTarget = $0 })
+        if !store.isArchive {
+            Group {
+                if team && !router.teamComposerOpen {
+                    ChatTeamComposerFold()
+                } else {
+                    // 팀 소식 칸에서 PM 에게 보낸 글은 그 칸에 바로 보인다(서버: 모드에서 PM·팀장을 고른 대표 글은 channel 'team').
+                    // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
+                    ComposerBar(target: target, autoFocus: team, onSent: hidden ? { router.directTarget = nil } : nil, onOpenChat: onChat ? nil : { router.go(.chat) })
+                }
+            }
+            .onChange(of: router.focusComposer) { _, _ in
+                // '답하기'·'지시'가 PM 을 고르면 접힌 입력칸을 편다.
+                if router.destination == .chat, store.isTeamTarget(router.chatTarget) { router.teamComposerOpen = true }
+            }
+            .disabled(router.memberID != nil)
+            .frame(maxWidth: 832)
+            .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 14)
+            .frame(maxWidth: .infinity)
+            .padding(.leading, leading)
+            .background {
+                // Violet light behind the glass (web .shell__bottom::after): an ellipse min(760, 110%) wide from the
+                // bar's top to 30pt below the window, violet .3 → .12 at 55% → 0, brightest behind the panel's middle.
+                // The default theme's light; the other themes fade the content out under the bar instead.
+                if CE.isStandard { GeometryReader { geo in
+                    let width = geo.size.width - leading
+                    EllipticalGradient(stops: [
+                        .init(color: CE.violet.opacity(0.3), location: 0),
+                        .init(color: CE.violet.opacity(0.12), location: 0.55),
+                        .init(color: CE.violet.opacity(0), location: 1),
+                    ])
+                    .frame(width: min(760, width * 1.1), height: geo.size.height + 30)
+                    .position(x: leading + width / 2, y: (geo.size.height + 30) / 2)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true) } else {
+                    LinearGradient(stops: [.init(color: CE.bg.opacity(0), location: 0), .init(color: CE.bg.opacity(0.9), location: 0.55)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .padding(.top, -16)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            // Under the light (web ::before under ::after): a dark fade before macOS 26, where there is no
+            // scroll-edge effect under the bar.
+            .background(alignment: .bottom) {
+                if #available(macOS 26.0, *) {} else {
+                    LinearGradient(colors: [CE.bg.opacity(0), CE.bg.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+}
+
+/// 창 어디에 놓아도 지금 받는 이에게 첨부한다. 끌어 온 동안 그 말을 띄운다.
+private struct AttachmentDropLayer: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let intake: MacAttachmentIntake
+    let keeper: DeskSidebarKeeper
+
+    var body: some View {
+        let policy = self.policy
+        ZStack {
+            MacAttachmentDropSurface(intake: intake, policy: policy)
+            if intake.targeted {
+                let shape = RoundedRectangle(cornerRadius: CERadius.r(22))
+                VStack(spacing: 12) {
+                    Image(systemName: policy.canAccept ? "paperclip.circle" : "lock.circle")
+                        .font(.ceSystem(size: 32))
+                    Text(policy.reason ?? (intake.receive == nil
+                        ? String(localized: "입력칸을 준비 중입니다. 잠시 뒤 다시 놓아 주세요")
+                        : String(localized: "여기에 놓으면 \(recipient)에게 보낼 첨부로 올립니다")))
+                        .font(.ceSystem(size: 15, weight: .semibold))
+                        .multilineTextAlignment(.center)
+                }
+                .foregroundStyle(CE.accent)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CE.violet.opacity(0.14), in: shape)
+                .overlay { shape.strokeBorder(CE.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])) }
+                .padding(8)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var recipient: String {
+        // 0.3.0: 대화 탭 밖의 입력칸은 팀 소식 칸이 골라져 있어도 비서에게 보낸다(dockedComposer 와 같은 받는 이).
+        if store.roomsHidden { return router.directTarget.flatMap { id in store.members.first { $0.id == id } }.map { store.displayName($0) } ?? store.leadRankName }
+        let target = store.panelDesk || router.destination == .chat ? router.chatTarget : store.dockTarget(router.chatTarget)
+        return target.flatMap { id in store.members.first { $0.id == id }?.name } ?? store.leadRankName
+    }
+
+    private var policy: MacAttachmentPolicy {
+        let target = store.roomsHidden ? router.directTarget : router.chatTarget
+        let desk = store.panelDesk
+        return MacAttachmentPolicy(archived: store.isArchive || store.projectArchived == true,
+                                   connected: store.connectionStatus == .connected,
+                                   writable: store.uiCanWrite && store.selectedProjectID != nil,
+                                   missingTarget: target != nil && !store.members.contains { $0.id == target },
+                                   composerCovered: !desk && router.memberID != nil,
+                                   panelCovers: desk && keeper.layout.mode == .over)
+    }
+}
+#endif
+
 // MARK: - Mac rail
 
 #if os(macOS)
@@ -886,7 +949,6 @@ func projectRailLine(_ project: ProjectSummary) -> String {
 struct ProjectSidebar: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
-    @State private var showArchive = false
     private var hq: [ProjectSummary] { store.projects.filter(\.isHq) }
     private var others: [ProjectSummary] { store.projects.filter { !$0.isHq } }
 
@@ -928,7 +990,6 @@ struct ProjectSidebar: View {
         .scrollIndicators(.never)
         .ceBar(.bottom) { footer }
         .background { SidebarSurface() }
-        .sheet(isPresented: $showArchive) { ArchiveLibraryView() }
     }
 
     private var brand: some View {
@@ -944,7 +1005,9 @@ struct ProjectSidebar: View {
     private func row(_ project: ProjectSummary) -> some View {
         let selected = project.id == store.selectedProjectID
         let count = store.projectNeedsCount(project)
-        let line = projectRailLine(project)
+        let blocked = selected && store.stateProjectID == project.id ? store.requestSummary?.blocked ?? 0 : 0
+        let line = projectUrgentLine(project, blockedRequests: blocked)
+        let danger = store.projectNeedsDanger(project), badge = projectBadgeShows(project, count: count, danger: danger)
         return Button {
             guard !selected else { return }
             Task { await store.selectProject(id: project.id) }
@@ -956,10 +1019,11 @@ struct ProjectSidebar: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(project.name).font(.ceSystem(size: 14.5, weight: .semibold)).tracking(-0.15)
                         .foregroundStyle(CE.ink).lineLimit(1)
-                    Text(line).font(CEFont.caption).foregroundStyle(CE.ink2).lineLimit(1)
+                    Text(line).font(CEFont.caption).lineLimit(1)
+                        .foregroundStyle(projectLineIsStuck(project, blockedRequests: blocked) ? CE.danger : CE.ink2)
                 }
                 Spacer(minLength: 4)
-                RailBadge(count: count, danger: store.projectNeedsDanger(project))
+                RailBadge(count: badge ? count : 0, danger: danger)
             }
             .padding(.horizontal, 12).padding(.vertical, 7)
             .frame(minHeight: 48)
@@ -971,21 +1035,20 @@ struct ProjectSidebar: View {
             // 0.2.13: 대화로 남긴 상시 규칙 보기·빼기. 0.3.1: 비서 모드(새 서버)면 '결정 기록…'.
             Button(store.decisionRecordMode(project.id) ? ProjectRulesText.recordMenu : ProjectRulesText.rulesMenu) { router.showProjectRules(id: project.id) }
                 .disabled(!store.isDemo && store.connectionStatus != .connected)
-            // 0.3.1(A8): 고른 프로젝트가 비서 모드면 요청판(대화 탭의 칸, 좁으면 시트).
             if store.serverSecretaryCharacters, store.secretaryCharacter(of: project) != nil {
                 Button("캐릭터 고르기…") { router.secretaryCharacter = SecretaryCharacterSelection(projectID: project.id) }
                     .disabled(!store.isDemo && store.connectionStatus != .connected)
             }
             if selected, store.projectSecretary != nil, !store.isArchive {
-                Button(RequestBoardText.menu) { router.go(.chat); router.openRequestBoard() }
+                Button(DeskText.showNow) { router.openRequestBoard() }
             }
             if !project.isHq && project.id != "hq" {
                 Button("보관…") { router.manageProject(id: project.id, mode: .archive) }.disabled(!store.canWrite)
             }
         }
-        .help(projectStatusLine(project))
+        .help(badge ? "\(projectStatusLine(project)) · \(String(localized: "확인할 일 \(count)건"))" : projectStatusLine(project))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(project.name), \(line)\(count > 0 ? String(localized: ", 확인할 일 \(count)건") : "")")
+        .accessibilityLabel("\(project.name), \(line)\(badge ? String(localized: ", 확인할 일 \(count)건") : "")")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -1000,20 +1063,30 @@ struct ProjectSidebar: View {
         .contentShape(Rectangle())
     }
 
+    /// 한 줄: 왼쪽 연결 상태(누르면 동기화), 오른쪽 아이콘 셋. 같은 일은 메뉴 막대에도 있다.
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 4).padding(.bottom, 4)
-            Button { showArchive = true } label: { quietRow(String(localized: "보관함"), icon: "archivebox") }
-                .buttonStyle(RailRowStyle(quiet: true))
-            SettingsLink { quietRow(String(localized: "설정"), icon: "gearshape") }
-                .buttonStyle(RailRowStyle(quiet: true))
-                .help("설정 (⌘,)")
-            Button { router.showPairing = true } label: { quietRow(String(localized: "iPhone 연결"), icon: "iphone") }
-                .buttonStyle(RailRowStyle(quiet: true))
-                .help("QR로 iPhone을 이 Mac에 연결합니다")
-            connectionMark
+        VStack(spacing: 0) {
+            Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 4)
+            HStack(spacing: 2) {
+                connectionMark.frame(maxWidth: .infinity, alignment: .leading)
+                Button { router.showArchive = true } label: { footerIcon("archivebox") }
+                    .buttonStyle(RowButtonStyle(radius: CERadius.r(8)))
+                    .help("보관함").accessibilityLabel("보관함")
+                Button { router.showPairing = true } label: { footerIcon("iphone") }
+                    .buttonStyle(RowButtonStyle(radius: CERadius.r(8)))
+                    .help("QR로 iPhone을 이 Mac에 연결합니다").accessibilityLabel("iPhone 연결")
+                SettingsLink { footerIcon("gearshape") }
+                    .buttonStyle(RowButtonStyle(radius: CERadius.r(8)))
+                    .help("설정 (⌘,)").accessibilityLabel("설정")
+            }
+            .frame(minHeight: 48)
         }
-        .padding(.horizontal, 8).padding(.bottom, 8)
+        .padding(.horizontal, 8)
+    }
+
+    private func footerIcon(_ name: String) -> some View {
+        Image(systemName: name).font(.ceSystem(size: 14, weight: .medium)).foregroundStyle(CE.ink2)
+            .frame(width: 32, height: 30)
     }
 
     /// Web ConnectionMark. Clicking it syncs now (or reconnects); the last sync time is in the tooltip.
@@ -1029,8 +1102,7 @@ struct ProjectSidebar: View {
                 Spacer(minLength: 4)
                 if store.isLoading { ProgressView().controlSize(.mini) }
             }
-            // web .rail__foot .conn: padding 6 12 8.
-            .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
+            .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1065,9 +1137,12 @@ struct ProjectSidebar: View {
 private struct RailBadge: View {
     let count: Int
     let danger: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         if count > 0 {
             Text("\(count)").font(.ceSystem(size: 12, weight: .semibold)).monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : CEMotion.change, value: count)
                 .foregroundStyle(danger ? CE.danger : CE.onAccent)
                 .padding(.horizontal, 7).frame(minWidth: 20, minHeight: 20)
                 .background {
@@ -1095,7 +1170,7 @@ private struct RailRowStyle: ButtonStyle {
         @Environment(\.isEnabled) private var isEnabled
         @State private var hovering = false
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: CERadius.r(13), style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: CERadius.row, style: .continuous)
             let lit = isEnabled && (hovering || configuration.isPressed)
             let themedSelection = selected && !CE.isStandard
             configuration.label
@@ -1106,25 +1181,15 @@ private struct RailRowStyle: ButtonStyle {
                     if themedSelection {
                         ThemedSelection(shape: shape)
                     } else if selected {
-                        // web [aria-current]: violet .32 → .2, a 1px white .05 ring and a half-point white .45 line
-                        // along the top edge only (inset 0 1px .5px −.5px), not a bright ring down the sides.
-                        shape.fill(LinearGradient(colors: [CE.violet.opacity(0.32), CE.violet.opacity(0.2)], startPoint: .top, endPoint: .bottom))
-                            .overlay { shape.strokeBorder(CE.wash.opacity(0.05)) }
-                            .overlay {
-                                shape.strokeBorder(CE.wash.opacity(0.45), lineWidth: 0.5)
-                                    .mask(alignment: .top) {
-                                        LinearGradient(colors: [.white, CE.wash.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 10)
-                                    }
-                            }
+                        shape.fill(CE.violet.opacity(0.26))
                     } else if configuration.isPressed {
                         shape.fill(CE.wash.opacity(0.09))
                     } else if hovering && isEnabled {
                         shape.fill(CE.wash.opacity(0.06))
                     }
                 }
-                .animation(.linear(duration: 0.12), value: lit)
                 .opacity(isEnabled ? 1 : 0.5)
-                .onHover { hovering = $0 }
+                .ceHover($hovering)
         }
     }
 }
@@ -1390,66 +1455,6 @@ private struct DeskTitle: ViewModifier {
     }
 }
 
-/// Web shell stage lights (LocalLight): violet at (60%, 0) min(980, 80%) wide, aspect .42, strength .34; orchid at
-/// (66%, 100%) min(860, 70%) wide, aspect .38, strength .28; each a, a × .42 at 45%, 0. Laid out in window
-/// coordinates like the web stage, which spans under the rail.
-private struct StageLights: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            if !reduceTransparency && CE.isStandard {
-                ZStack {
-                    light(CE.violet, strength: 0.34, width: min(980, w * 0.8), aspect: 0.42)
-                        .position(x: w * 0.6, y: 0)
-                    light(CE.orchid, strength: 0.28, width: min(860, w * 0.7), aspect: 0.38)
-                        .position(x: w * 0.66, y: h)
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func light(_ color: Color, strength a: Double, width: CGFloat, aspect: CGFloat) -> some View {
-        EllipticalGradient(stops: [
-            .init(color: color.opacity(a), location: 0),
-            .init(color: color.opacity(a * 0.42), location: 0.45),
-            .init(color: color.opacity(0), location: 1),
-        ])
-        .frame(width: width, height: width * aspect)
-    }
-}
-
-/// The window's backdrop (aurora + stage lights) drawn at the window's size, shifted so it lines up with the copy
-/// behind the rail: the detail column is the window's trailing, bottom-aligned part, so the shift is the size
-/// difference. Clipped to the column. Until the window has been measured it falls back to the column's own frame.
-private struct WindowAnchoredBackdrop: View {
-    let windowSize: CGSize
-    var body: some View {
-        GeometryReader { geo in
-            if windowSize.width > 0, windowSize.height > 0 {
-                backdrop
-                    .frame(width: windowSize.width, height: windowSize.height)
-                    .offset(x: geo.size.width - windowSize.width, y: geo.size.height - windowSize.height)
-            } else {
-                backdrop
-            }
-        }
-        .ignoresSafeArea()
-        .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private var backdrop: some View {
-        ZStack {
-            AmbientBackground()
-            StageLights()
-        }
-    }
-}
 #endif
 
 // MARK: - Status strips shared by both platforms
@@ -1478,6 +1483,23 @@ struct StatusStrips: View {
     /// The realtime socket drops and comes back within a second on every return to the app or Wi-Fi change, and
     /// REST keeps the screen current meanwhile (nothing for the CEO to do): only a fallback that lasts 10 s shows.
     @State private var fallbackShown = false
+    /// Mac 의 세 칸: 급한 것 하나만 보이고 나머지는 '외 n건'으로 접는다.
+    var folded = false
+    /// 띠의 좌우 여백.
+    var gutter: CGFloat = isMac ? 24 : 14
+    @State private var showsAll = false
+
+    init(folded: Bool = false, gutter: CGFloat = isMac ? 24 : 14) { self.folded = folded; self.gutter = gutter }
+
+    /// 급한 차례: 오류 → 볼 것 → 새 소식 → 그 밖. 같으면 있던 차례.
+    static func urgency(_ tone: Tone) -> Int {
+        switch tone {
+        case .danger: 0
+        case .approval, .attention: 1
+        case .accent: 2
+        default: 3
+        }
+    }
 
     private var offline: Bool { store.showsOffline }
     private var fallback: Bool { store.connectionStatus == .connected && store.realtimeStatus == .fallback }
@@ -1604,19 +1626,26 @@ struct StatusStrips: View {
     }
 
     var body: some View {
-        let items = strips
+        let all = strips
+        let first = folded ? all.enumerated().min { (Self.urgency($0.element.tone), $0.offset) < (Self.urgency($1.element.tone), $1.offset) }?.element : nil
+        let items = first.map { top in showsAll ? [top] + all.filter { $0.id != top.id } : [top] } ?? all
         // Always present (zero height when empty), so strips slide in and out instead of making the content jump.
         // Padding before the cap: the strips are as wide as the 832pt content column and the docked composer.
         VStack(spacing: 6) {
             ForEach(items) { item in
                 strip(item).transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
+            if folded, all.count > 1 {
+                Button(showsAll ? String(localized: "접기") : String(localized: "외 \(all.count - 1)건")) { showsAll.toggle() }
+                    .ceGhostButton().controlSize(.mini)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
-        .padding(.horizontal, isMac ? 24 : 14)
+        .padding(.horizontal, gutter)
         .padding(.top, items.isEmpty ? 0 : 4).padding(.bottom, items.isEmpty ? 0 : 6)
         .frame(maxWidth: 880)
         .frame(maxWidth: .infinity)
-        .animation(.easeOut(duration: 0.2), value: items.map(\.id))
+        .animation(isMac ? CEMotion.use(CEMotion.fold, reduce: reduceMotion) : .easeOut(duration: 0.2), value: items.map(\.id))
         .task(id: fallback) {
             guard fallback else { fallbackShown = false; return }
             try? await Task.sleep(for: .seconds(10))
@@ -1798,10 +1827,25 @@ struct SecretaryComposerDock: ViewModifier {
     }
 
     /// 이 화면의 입력칸이 보내는 사람. 대화에서 고른 사람이 따라오지 않는다: 팀장 화면이면 그 팀장, 나머지는 모두 비서(nil).
+    /// 팀 칸을 없앤 화면에서는 PM 화면의 입력칸도 PM 에게 간다('PM에게 직접 말하기').
+    /// 쓰는 사이 그 팀장이 명부에서 빠져도 그대로 둔다: 입력칸이 '명부에서 빠진 대상'이라고 알리고 쓰던 글을 지킨다.
     @MainActor static func target(route: PhoneRoute?, store: AppStore) -> String? {
-        guard case .member(let id) = route, store.members.first(where: { $0.id == id })?.kind == "worker" else { return nil }
+        guard case .member(let id) = route else { return nil }
+        guard let member = store.members.first(where: { $0.id == id }) else { return id }
+        if store.roomsHidden { return store.takesDirectWords(id) ? id : nil }
+        if member.kind != "worker" { return nil }
         return id
     }
+
+    /// 명부에서 빠진 팀장에게 쓰던 글을 비서에게 보내기로 바꾼다: 글과 첨부를 비서 초안으로 옮기고 비서 대화를 연다(보내지는 않는다).
+    @MainActor static func handToSecretary(from id: String, router: Router, store: AppStore) {
+        store.drafts.moveDraft(from: DraftStore.key(project: store.selectedProjectID, target: id), to: DraftStore.key(project: store.selectedProjectID, target: nil))
+        router.openChat(nil)
+    }
+
+    /// 펼친 입력칸을 접을 때: 다른 화면으로 갔거나, 접히는 화면(결재함)에서 카드 안의 칸에 쓰기 시작했다.
+    /// 펼친 채 두면 카드의 메모를 마친 뒤 입력칸이 새로 그려지며 자판과 커서를 가져간다.
+    static func foldsAway(shown: Bool, folds: Bool, inlineFieldFocused: Bool) -> Bool { !shown || folds && inlineFieldFocused }
 
     /// 지금 보이는 화면에 입력칸이 있고 그 칸이 이 사람에게 보내는가.
     @MainActor static func writes(to wanted: String?, router: Router, store: AppStore) -> Bool {
@@ -1824,6 +1868,10 @@ private struct SecretaryDockedComposer: View {
 
     var body: some View {
         let target = SecretaryComposerDock.target(route: route, store: store)
+        // 받는 이는 화면이 정한다. 바꿀 수 있는 것은 명부에서 빠진 팀장 대신 비서에게 보내기로 하는 단추뿐이다.
+        let recipient = Binding<String?>(get: { target }, set: { next in
+            if next == nil, let target { SecretaryComposerDock.handToSecretary(from: target, router: router, store: store) }
+        })
         Group {
             if router.inlineFieldFocused && shown {
                 // 카드 안의 답 칸에 쓰는 동안에는 자판 위에 칸이 둘 겹치지 않게 비운다.
@@ -1832,7 +1880,7 @@ private struct SecretaryDockedComposer: View {
                 ComposerPill(name: SecretaryCharacter.name, draftKey: DraftStore.key(project: store.selectedProjectID, target: target)) { expanded = true }
                     .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, CESpace.s)
             } else {
-                ComposerBar(target: .constant(target), showsTargetPicker: false, namesLead: true,
+                ComposerBar(target: recipient, showsTargetPicker: false, namesLead: true,
                             respondsToFocusRequests: shown, autoFocus: folds,
                             onSent: folds ? { expanded = false } : nil,
                             onOpenChat: { router.go(.chat) },
@@ -1845,7 +1893,7 @@ private struct SecretaryDockedComposer: View {
         }
         .animation(.easeOut(duration: 0.18), value: expanded)
         .animation(.easeOut(duration: 0.18), value: router.inlineFieldFocused)
-        .onChange(of: shown) { _, now in if !now { expanded = false } }
+        .onChange(of: SecretaryComposerDock.foldsAway(shown: shown, folds: folds, inlineFieldFocused: router.inlineFieldFocused)) { _, away in if away { expanded = false } }
         .onChange(of: router.dockFocus) { _, _ in if folds, shown { expanded = true } }
         .layoutProbe("secretary.dock")
     }
@@ -1932,6 +1980,8 @@ extension AppStore {
         return switch tab {
         case .inbox: InboxHomePolicy.inboxCount(decisions: decisions, members: members)
         case .home: InboxHomePolicy.needsCount(decisions: decisions, todos: todos, members: members, notices: deliveryNotices)
+        // 팀 소식 칸과 대화방에 있던 표시(전달하지 못한 말)를 팀 탭이 잇는다.
+        case .team: roomsHidden ? directWordProblems.count : 0
         default: 0
         }
     }
@@ -1945,7 +1995,8 @@ extension AppStore {
     }
 
     func navBadgeDanger(for tab: Destination) -> Bool {
-        tab == .home && members.contains { $0.status == "error" }
+        if tab == .team { return roomsHidden && directWordProblems.values.contains("failed") }
+        return tab == .home && members.contains { $0.status == "error" }
     }
 
     func projectNeedsDanger(_ project: ProjectSummary) -> Bool {
@@ -1959,6 +2010,7 @@ extension AppStore {
         switch tab {
         case .inbox: return String(localized: "결재할 항목 \(count)건")
         case .home: return String(localized: "내 차례 \(count)건")
+        case .team: return String(localized: "전달되지 않은 말이 있는 사람 \(count)명")
         default: return nil
         }
     }

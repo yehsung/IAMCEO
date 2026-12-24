@@ -1,5 +1,6 @@
 // 감독자용 배포 도구(scripts/deploy-live.sh, scripts/install-mac.sh)의 --dry-run 과 앞선 상태 확인.
 // 임시 홈·임시 git 저장소·가짜 실행 파일만 쓴다. 진짜 서비스·앱·키체인은 부르지 않는다(실제 실행은 가짜 서비스와 가짜 앱으로만 본다).
+import { Database } from "bun:sqlite";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,7 +54,9 @@ function liveFixture() {
   const next = git("rev-parse", "HEAD");
   git("checkout", "-q", "main");
   const data = join(box.home, "data");
-  box.put(join(data, "iamceo.db"), "not opened");
+  mkdirSync(data, { recursive: true });
+  const db = new Database(join(data, "iamceo.db"), { create: true });
+  db.exec("CREATE TABLE marks (text TEXT); INSERT INTO marks VALUES ('라이브')"); db.close();
   box.put(join(data, "config.json"), JSON.stringify({ port: 7990, accessCode: "do-not-print" }));
   const plist = join(box.home, "Library/LaunchAgents/com.iamceo.server.plist");
   const service = (program: string[]) => box.put(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>com.iamceo.server</string>
@@ -103,25 +106,30 @@ test("deploy-live --dry-run: DB 코드가 바뀐 커밋이면 예행을 끼우�
   expect(up.code, up.output).toBe(0);
   const back = up.output.split("\n").find(line => line.includes("db step-down 33"))!;
   expect(back.indexOf("launchctl bootout")).toBeLessThan(back.indexOf("db step-down 33"));
+  expect(back).toContain("db step-down 33 --close-cards --stop-programs &&");
+  expect(back).toContain("켜 둔 프로그램도 꺼집니다");
   expect(back.indexOf("db step-down 33")).toBeLessThan(back.indexOf("reset --keep"));
   expect(back.indexOf("reset --keep")).toBeLessThan(back.indexOf("launchctl bootstrap"));
   expect(f.ran()).toBe("");
   expect(f.tree()).toEqual(before);
 });
 
+/** 백업은 python3 가 진짜로 뜬다. 나머지 읽기는 정해진 답이다. */
+const SQLITE = `case "$*" in *quick_check*) echo ok ;; *) echo "idle|3" ;; esac`;
+
 /** 예행까지만 실제로 돌리는 틀. bun 자리의 가짜가 예행의 답을 준다. */
 function rehearsed(answer: string) {
   const f = liveFixture(), to = schemaCommit(f, "server/db.ts");
   for (const name of ["cp", "mkdir", "rm"]) f.script(name, `exec /bin/${name} "$@"`);
-  f.script("sqlite3", `case "$*" in *.backup*) : > "$(printf '%s' "$2" | cut -d"'" -f2)" ;; *quick_check*) echo ok ;; *) echo "idle|3" ;; esac`);
+  f.script("sqlite3", SQLITE);
   f.script("lsof", "exit 1");
   f.script("fake-bun", `echo "$*" >> "${f.dir}/bun.log"; [ -f server/db.ts ] || exit 9; ${answer}`);
   f.service([join(f.bin, "fake-bun"), join(f.live, "bin/iamceo.ts"), "serve"]);
   return { ...f, to, result: f.run("deploy-live.sh", [f.old, to], { IAMCEO_DEPLOY_WAIT: "1", IAMCEO_DEPLOY_WATCH: "0" }) };
 }
 
-test("deploy-live: 예행이 실패하거나 60초를 넘으면 합치기 전에 멈춘다. 예행은 올릴 코드로 백업 사본을 쓴다", () => {
-  for (const [answer, why] of [["echo '미리 돌려 보기 실패: migrate' >&2; exit 1", "예행이 실패했습니다"], ["echo startup_ms=61000", "61초가 걸렸습니다"]] as const) {
+test("deploy-live: 예행이 실패하거나 35초를 넘으면 합치기 전에 멈춘다. 예행은 올릴 코드로 백업 사본을 쓴다", () => {
+  for (const [answer, why] of [["echo '미리 돌려 보기 실패: migrate' >&2; exit 1", "예행이 실패했습니다"], ["echo startup_ms=36000", "36초가 걸렸습니다"]] as const) {
     const f = rehearsed(answer);
     expect(f.result.code, f.result.output).toBe(1);
     expect(f.result.output).toContain(why);
@@ -130,10 +138,29 @@ test("deploy-live: 예행이 실패하거나 60초를 넘으면 합치기 전에
     expect(f.tree().filter(path => path.startsWith("iamceo-deploy."))).toEqual([]);
     expect(readFileSync(join(f.dir, "bun.log"), "utf8")).toMatch(/^\S*iamceo-deploy\.\w+\/bin\/iamceo\.ts db rehearse \S*\/backups\/pre-\S*\/iamceo\.db\n$/);
   }
-  const good = rehearsed("echo startup_ms=59000");
-  expect(good.result.output).toContain("예행에서 뜨는 데 59초");
+  const good = rehearsed("echo startup_ms=34000");
+  expect(good.result.output).toContain("예행에서 뜨는 데 34초");
   expect(good.git("rev-parse", "HEAD")).toBe(good.to);
+  const [kept] = readdirSync(join(good.data, "backups")), copy = new Database(join(good.data, "backups", kept!, "iamceo.db"), { readonly: true });
+  expect(copy.query("SELECT text FROM marks").all()).toEqual([{ text: "라이브" }]);
+  copy.close();
 }, 60_000);
+
+test("deploy-live: 백업이 정한 시간 안에 끝나지 않으면 만들다 만 폴더를 지우고 합치기 전에 멈춘다", () => {
+  const f = liveFixture();
+  for (const name of ["cp", "mkdir", "rm"]) f.script(name, `exec /bin/${name} "$@"`);
+  f.script("sqlite3", SQLITE); f.script("lsof", "exit 1");
+  // 다른 프로세스가 DB 를 붙들고 놓지 않는다.
+  const holder = new Database(join(f.data, "iamceo.db"));
+  holder.exec("BEGIN EXCLUSIVE");
+  const result = f.run("deploy-live.sh", [f.old, "next"], { IAMCEO_DEPLOY_BACKUP_MAX: "1" });
+  holder.exec("ROLLBACK"); holder.close();
+  expect(result.code, result.output).toBe(1);
+  expect(result.output).toContain("백업을 만들지 못했습니다");
+  expect(readdirSync(join(f.data, "backups"))).toEqual([]);
+  expect(f.git("rev-parse", "HEAD")).toBe(f.old);
+  expect(f.ran()).not.toContain("launchctl kickstart");
+});
 
 /** 진짜로 실행해 보는 틀: 서비스는 가짜 launchctl 이 띄우는 작은 health 서버다. body 는 그 서버의 답(version)과 처음 답한 뒤 살아 있는 초.
  * 뜨는 데 걸리는 시간은 세지 않는다(부하가 걸리면 몇 초가 된다). up 이면 launchctl 이 그 서버가 뜬 뒤에 돌아온다: 끝까지 기다려야 하는 판에서 wait 를 짧게 둔다. */
@@ -154,7 +181,7 @@ open("${f.dir}/up", "w").close()
 server.serve_forever()
 `);
   for (const name of ["cp", "mkdir", "rm"]) f.script(name, `exec /bin/${name} "$@"`);
-  f.script("sqlite3", `case "$*" in *.backup*) : > "$(printf '%s' "$2" | cut -d"'" -f2)" ;; *quick_check*) echo ok ;; *) echo "idle|3" ;; esac`);
+  f.script("sqlite3", SQLITE);
   f.script("launchctl", `case "$1" in kickstart) nohup /usr/bin/python3 "${f.dir}/serve.py" >/dev/null 2>&1 & ${serves.up ? `for i in $(seq 600); do [ -e "${f.dir}/up" ] && break; sleep 0.1; done ` : ""};; print) echo "	job state = running" ;; esac`);
   f.script("curl", `printf '200 0.001s  '`);
   // 이 데이터 폴더의 엔진은 그대로고, 그 사이 다른 폴더의 시험 엔진 하나가 꺼진다.
@@ -169,7 +196,8 @@ test("deploy-live: 새 판이 준비돼 계속 답할 때만 성공이다. 늦�
   expect(good.code, good.output).toBe(0);
   expect(good.output).toContain("응답 0.9.1");
   expect(good.output).toContain("하루 넘게 쉰 팀장은 저절로 잠듭니다");
-  expect(good.output).toContain("비서 모드 PM 은 새 판의 도구를 쥐고 있어");
+  expect(good.output).toContain("비서 모드 PM과 비서, 본사 AI는 새 도구를 받으러 쉬는 때 한 번 다시 열리고");
+  expect(good.output).toContain("비서 모드 PM과 비서, 본사 AI는 새 판의 도구를 쥐고 있어");
   expect(late.code, late.output).toBe(1);
   expect(late.output).toContain("뜬 뒤에 서버가 멈췄습니다");
   expect(other.code, other.output).toBe(1);

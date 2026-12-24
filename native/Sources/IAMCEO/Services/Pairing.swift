@@ -5,7 +5,10 @@ import Darwin
 
 /// Connection failures describe recovery without guessing whether the Mac is asleep.
 enum ConnectionRecovery {
-    static let checklist = String(localized: "같은 Wi-Fi에 연결되어 있거나 두 기기의 Tailscale이 켜져 있는지, Mac의 IAMCEO가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요.")
+    /// 서버는 이 Mac과 Tailscale 주소로만 열린다. 같은 Wi-Fi에 있는 것만으로는 붙지 못한다.
+    static let checklist = isMac
+        ? String(localized: "IAMCEO 서버가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요. 다른 Mac에 연결한다면 두 Mac의 Tailscale이 켜져 있고 같은 계정으로 로그인되어 있는지, 그 Mac이 깨어 있는지도 확인해 주세요.")
+        : String(localized: "두 기기의 Tailscale이 켜져 있고 같은 계정으로 로그인되어 있는지, Mac이 깨어 있고 IAMCEO가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요.")
 
     /// 401 을 뜻하는 서버 코드. 영어 화면에서는 그 문장이 영어로 오므로(ServerErrorDisplay) 코드의 두 문장으로 알아본다.
     static let unauthorizedCodes = ["unauthorized", "device_revoked", "auth_changed", "agent_token_invalid"]

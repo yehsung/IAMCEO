@@ -17,15 +17,15 @@ import XCTest
             throw CancellationError()
         }, retryPause: { delay in
             pauses.append(delay)
-            if delay == TerminalStreamClient.refusedRetryDelay, let state = observed?.state { statesAtSlowRetry.append(state) }
+            if delay >= 5, let state = observed?.state { statesAtSlowRetry.append(state) }
         })
         observed = client
         let live = expectation(description: "observe attaches once the refusals stop")
         client.onReady = { _ in live.fulfill() }
         client.connect(api: network.makeAPIClient(), memberID: "m", mode: .observe)
         await fulfillment(of: [live], timeout: 5)
-        // 1·2초 뒤에도 거절이면 안내를 보인 채 30초 간격으로 계속 붙어 본다(예전에는 여기서 영구 중단).
-        XCTAssertEqual(pauses, [1, 2, 30, 30, 30])
+        // 1·2초 뒤에도 거절이면 안내를 보인 채 5초에서 30초까지 늘려 가며 계속 붙어 본다(예전에는 바로 30초라 그동안 화면이 비었다).
+        XCTAssertEqual(pauses, [1, 2, 5, 10, 20])
         XCTAssertGreaterThanOrEqual(receives, 6)
         XCTAssertEqual(statesAtSlowRetry, Array(repeating: TerminalStreamState.closed(reason: "refused", message: "세션을 처리하는 중이거나 터미널을 열 수 없습니다"), count: 3))
         XCTAssertEqual(client.state, .live(mode: .observe, cols: 100, rows: 30))

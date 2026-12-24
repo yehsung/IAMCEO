@@ -6,6 +6,8 @@ import Observation
 final class TerminalSession {
     typealias Connect = (APIClient, String, TerminalStreamMode, Int, Int, String?, TerminalSizePolicy) -> Void
     let client: TerminalStreamClient
+    /// 보기만 하는 동안 전체 화면 CLI 의 지난 내용을 넘긴다.
+    let reader: TerminalReader
     let platform: TerminalPlatform
     private(set) var starting = false
     private(set) var ending = false
@@ -21,8 +23,8 @@ final class TerminalSession {
     static let inactiveGrace: TimeInterval = 180
     static let untypedClickGrace: TimeInterval = 10
     private(set) var missingTerminal = false
-    /// iPhone: 지난 내용을 끌어 보려고 시작한 입력이면 키보드를 올리지 않는다(화면을 누르면 올라온다).
-    private(set) var raisesKeyboard = true
+    /// 서버에 붙기 전에 열려 보기를 아직 시작하지 못했다. 붙으면 스스로 연다(serverChanged).
+    private(set) var waitingForServer = false
     private(set) var naturalCols = 100
     private(set) var naturalRows = 30
     @ObservationIgnored private var startBuffer = TerminalStartBuffer()
@@ -38,8 +40,9 @@ final class TerminalSession {
     @ObservationIgnored private let connect: Connect
     @ObservationIgnored private let send: (Data) -> Void
 
-    init(platform: TerminalPlatform = .current, client: TerminalStreamClient = TerminalStreamClient(), connect: Connect? = nil, send: ((Data) -> Void)? = nil) {
-        self.platform = platform; self.client = client
+    init(platform: TerminalPlatform = .current, client: TerminalStreamClient = TerminalStreamClient(), connect: Connect? = nil, send: ((Data) -> Void)? = nil,
+         reader: TerminalReader? = nil) {
+        self.platform = platform; self.client = client; self.reader = reader ?? TerminalReader()
         readOnly = platform.openingMode == .observe
         self.send = send ?? { client.send($0) }
         self.connect = connect ?? { api, memberID, mode, cols, rows, leaseID, policy in
@@ -58,6 +61,7 @@ final class TerminalSession {
     func appear(store: AppStore, member: Member, active: Bool) {
         store.terminalWindowOpened(memberID: member.id, owner: windowOwner)
         visible = true; self.active = active
+        reader.attach(store: store, member: member)
         client.onReady = { [weak self] mode in
             guard let self, mode == .control else { return }
             if let expiry = self.client.expiresAt, store.terminalLeases[member.id]?.leaseId == self.ownedLeaseID { store.updateTerminalStreamLease(memberID: member.id, expiresAt: expiry) }
@@ -129,10 +133,9 @@ final class TerminalSession {
         pendingInput(bytes)
     }
 
-    func beginInput(store: AppStore, member: Member, reading: Bool = false) { startInput(store: store, member: member, byClick: false, reading: reading) }
+    func beginInput(store: AppStore, member: Member) { startInput(store: store, member: member, byClick: false) }
 
-    private func startInput(store: AppStore, member: Member, byClick: Bool, reading: Bool = false) {
-        raisesKeyboard = !reading
+    private func startInput(store: AppStore, member: Member, byClick: Bool) {
         clickStarted = byClick
         client.renewsBeforeInput = !byClick
         beginClaim(store: store, member: member)
@@ -173,8 +176,18 @@ final class TerminalSession {
         if platform.buffersStartingInput, startBuffer.startedAt == nil { startBuffer.begin() }
         // Retrying from the read-only fallback must stop that socket before claiming.
         client.close()
-        let previousOwner = takeOwner()
-        let token = UUID(); requestID = token; claimOwner = token
+        let held = takeOwner(), reading = reader.takeOver()
+        let token = UUID(); requestID = token
+        // 지난 내용을 보던 중이면 그 조작권으로 바로 붙는다. 놓았다가 다시 받으면 그 사이 기다리던 지시가 먼저 들어간다.
+        if let reading, let lease = reading.leaseID, let api = store.api, store.terminalLeases[member.id]?.leaseId == lease,
+           TerminalPresentation.holdsLease(store.terminalLeases[member.id]) {
+            claimOwner = reading.owner; ownedLeaseID = lease
+            pendingControl = (api, member.id, lease)
+            attachControlIfSized()
+            return
+        }
+        let previousOwner = held ?? reading?.owner
+        claimOwner = token
         Task {
             if let previousOwner { _ = await store.releaseTerminalSession(member, owner: previousOwner) }
             guard requestID == token, visible, active else { return }
@@ -218,7 +231,7 @@ final class TerminalSession {
 
     /// 버튼을 눌렀다는 것은 창이 보이고 쓰이고 있다는 뜻이다. 잠자기 뒤처럼 active가 꺼진 채 남아 있어도 반응한다.
     func userReconnect(store: AppStore, member: Member) { markActive(); observe(store: store, member: member) }
-    func userBeginInput(store: AppStore, member: Member, reading: Bool = false) { markActive(); beginInput(store: store, member: member, reading: reading) }
+    func userBeginInput(store: AppStore, member: Member) { markActive(); beginInput(store: store, member: member) }
     private func markActive() {
         inactiveSince = nil; inactivityTask?.cancel(); inactivityTask = nil
         if visible { active = true }
@@ -231,8 +244,15 @@ final class TerminalSession {
         guard visible, active, !starting, !ending else { return }
         readOnly = true
         if store.isDemo { client.showDemo(); return }
+        waitingForServer = store.api == nil
         guard let api = store.api else { return }
         connect(api, member.id, .observe, 100, 30, nil, platform.controlSizePolicy)
+    }
+
+    /// 서버에 붙었다. 붙기 전에 연 화면(앱을 켜자마자 마지막 상태에서 연 터미널)은 이때 보기를 시작한다.
+    func serverChanged(store: AppStore, member: Member) {
+        guard waitingForServer, store.api != nil else { return }
+        open(store: store, member: member)
     }
 
     private func takeOwner() -> UUID? {
@@ -296,6 +316,7 @@ final class TerminalSession {
         let owner = takeOwner()
         ending = true
         Task {
+            await reader.finish()
             _ = await release(store: store, member: member, owner: owner)
             ending = false
             memberChanged(store: store, member: store.members.first { $0.id == member.id } ?? member)
@@ -306,6 +327,7 @@ final class TerminalSession {
         guard !ending else { return }
         ending = true; requestID = UUID(); pendingControl = nil; revalidationTask?.cancel()
         let owner = takeOwner()
+        await reader.finish()
         await client.returnCLIToBottom()
         client.close(); starting = false; startBuffer.clear()
         readOnly = true
@@ -359,6 +381,7 @@ final class TerminalSession {
         visible = false; active = false; requestID = UUID(); pendingControl = nil
         starting = false; startBuffer.clear(); revalidationTask?.cancel()
         let owner = takeOwner()
+        reader.dispose()
         if client.cliScrolledUp {
             client.onReady = nil; client.onLease = nil; client.onControlEnded = nil
             Task {

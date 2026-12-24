@@ -270,7 +270,8 @@ struct SettingsView: View {
         @Bindable var router = router
         #endif
         return container
-            .projectManagementSheets()
+            // Mac 의 설정은 본 창과 같은 Router 를 보는 따로 뜬 창이다. 본 창에서 연 시트가 여기에도 붙지 않게, 여기서 여는 것만 받는다.
+            .projectManagementSheets(scope: isMac ? .settingsWindow : .all)
             .task { await store.refreshModels() }
             .onAppear {
                 editedNamespace = store.writeNamespace; syncFromStore()
@@ -293,6 +294,8 @@ struct SettingsView: View {
             }
             .onChange(of: SettingsNavigation.shared.revision) { _, _ in revealRuntime() }
             .onChange(of: serverSignature) { _, _ in syncFromStore() }
+            // 이 화면이 견주지 않는 칸(대표님에 대한 기억 등)이 다른 기기에서 바뀌어도 판 번호는 오른다. 고친 것이 없으면 새 번호에서 시작한다.
+            .onChange(of: store.writeRevisions?.settings) { _, _ in syncFromStore() }
             .onChange(of: Self.signature(draft)) { _, _ in
                 saveError = nil
                 if loaded { store.setSettingsDraft(draft) }
@@ -1109,6 +1112,21 @@ struct SettingsView: View {
         }
     }
 
+    #if os(macOS)
+    /// 0.4.0: 이 Mac 만의 설정이라 '저장'을 기다리지 않는다.
+    private var macPreviewRow: some View {
+        let service = MacNotificationService.shared, outdated = store.capabilitiesLoaded && !store.capabilityProbeFailed && !store.serverNoticePreview
+        return Group {
+            RowDivider(inset: 0)
+            SettingsRow(NoticePreviewText.title, hint: outdated ? NoticePreviewText.outdated : service.showsPreview ? NoticePreviewText.on : NoticePreviewText.off) {
+                Toggle(NoticePreviewText.title, isOn: Binding(get: { service.showsPreview }, set: { service.setShowsPreview($0) }))
+                    .labelsHidden().settingsSwitch()
+                    .disabled(!service.showsPreview && !store.serverNoticePreview)
+            }
+        }
+    }
+    #endif
+
     @ViewBuilder private var macNotifyGroup: some View {
         #if os(macOS)
         SettingsGroup("Mac") {
@@ -1116,6 +1134,7 @@ struct SettingsView: View {
                 Toggle("Mac 알림", isOn: $macAlerts).labelsHidden().settingsSwitch()
             }
             if let message = MacNotificationService.shared.permissionNotice { MetaText([message]) }
+            if macAlerts { macPreviewRow }
         }
         .disabled(!editable || saving)
         #else

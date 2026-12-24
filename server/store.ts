@@ -43,6 +43,7 @@ import type {
   MessageKind,
   MessageMemory,
   MessageOwnerMemory,
+  MessageSource,
   Project,
   ProjectConnection,
   ProjectSecretary,
@@ -61,7 +62,7 @@ import type {
   WorkSec,
   WsEvent,
 } from "../shared/types.ts";
-import { BLOCKED_CODES, DEFAULT_CHECKS, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, SECRETARY_CHARACTERS, type BlockedCode } from "../shared/types.ts";
+import { BLOCKED_CODES, DEFAULT_CHECKS, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, MESSAGE_SOURCE_PATHS, SECRETARY_CHARACTERS, type BlockedCode } from "../shared/types.ts";
 import type { MemberRevisions, OperationKind, OperationReceipt, OperationStatus, SyncRevisions, ManualInboxBatch } from "../shared/operations.ts";
 import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, DomainRecorder, LifecycleJournal, MessageReadStore, ProjectPatchStore, RunnerRecoveryStore, StoppedInputState, TerminalLease, RunnerRecoveryState, ReportReferences, BoardReview } from "./service-contracts.ts";
 import type { RunnerTerminalIdentity } from "./runner/types.ts";
@@ -715,8 +716,17 @@ function memoryOf(raw: unknown): MessageMemory | undefined {
 function ownerMemoryOf(raw: unknown): MessageOwnerMemory | undefined {
   const value = looseJson(raw) as Partial<MessageOwnerMemory> | undefined;
   if (!value || typeof value !== "object" || typeof value.id !== "string" || !value.id) return undefined;
-  if (value.change === "removed") return { id: value.id, change: "removed" };
-  return (value.change === "added" || value.change === "updated") && typeof value.text === "string" ? { id: value.id, change: value.change, text: value.text } : undefined;
+  const about = value.about === "project" ? { about: "project" as const } : {};
+  if (value.change === "removed") return { id: value.id, change: "removed", ...about };
+  return (value.change === "added" || value.change === "updated") && typeof value.text === "string" ? { id: value.id, change: value.change, text: value.text, ...about } : undefined;
+}
+/** 0.4.0: messages.recall_sources_json → Message.sources. 모르는 종류는 뺀다. */
+function sourcesOf(raw: unknown): MessageSource[] | undefined {
+  const value = looseJson(raw);
+  if (!Array.isArray(value)) return undefined;
+  const sources = value.flatMap((s: Partial<MessageSource> | null) => s && typeof s === "object" && typeof s.kind === "string" && s.kind in MESSAGE_SOURCE_PATHS && typeof s.id === "string" && typeof s.at === "string"
+    ? [{ kind: s.kind, id: s.id, at: s.at, ...(s.by === "owner" || s.by === "secretary" || s.by === "team" ? { by: s.by } : {}), ...(typeof s.title === "string" && s.title ? { title: s.title } : {}) }] : []);
+  return sources.length ? sources : undefined;
 }
 
 /**
@@ -1033,12 +1043,12 @@ function toMessage(r: Row): Message {
   };
 }
 
-function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory"> {
+function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory" | "sources"> {
   const choices = choicesOf(r.choices_json);
   const memory = memoryOf(r.memory_json);
-  const ownerMemory = ownerMemoryOf(r.owner_memory_json);
+  const ownerMemory = ownerMemoryOf(r.owner_memory_json), sources = sourcesOf(r.recall_sources_json);
   return { ...(typeof r.reply_to === "string" && r.reply_to ? { replyTo: r.reply_to } : {}), ...(choices ? { choices } : {}), ...(memory ? { memory } : {}),
-    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}) };
+    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}), ...(sources ? { sources } : {}) };
 }
 
 /** 0.2.10: 끝난 할 일·업무의 쪽 위치. (정렬 열쇠, id)를 base64url JSON 으로 싼다. 앱은 받은 그대로 돌려줄 뿐 풀지 않는다. */
@@ -1900,6 +1910,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private backgroundAwaiting(run: ExecutionJournal, at: string, terminalId: string | null): boolean {
     return run.reason === CLAUDE_BACKGROUND_REASON && run.result === "success" && run.endedAt !== null && run.endedAt <= at &&
       (run.reportRequestedAt === null || at < run.reportRequestedAt) && !!terminalId && terminalId === run.identity.terminalId;
+  }
+
+  /** 0.4.0: 이 팀장이 지금 뒤 작업을 기다리는 실행(backgroundAwaiting, 지금 세대·지금 터미널). 오래된 것부터. */
+  backgroundAwaitingRuns(memberId: string): ExecutionJournal[] {
+    const paneId = this.getMember(memberId)?.paneId ?? null, at = nowIso();
+    return this.listUnreportedRuns(memberId, this.memberRevisions(memberId).sessionGeneration, CLAUDE_BACKGROUND_REASON).filter(run => this.backgroundAwaiting(run, at, paneId));
   }
 
   /** 그 실행에서 총괄이 다른 팀장에게 일을 맡겼다(배정 확인 기록). */
@@ -4695,6 +4711,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /** 0.4.0: 비서 글에 근거로 쓴 지난 기록(Message.sources)을 붙인다. 커밋 뒤 message 사건을 낸다. */
+  setMessageSources(messageId: string, sources: readonly MessageSource[]): void {
+    this.transaction(() => {
+      this.run("UPDATE messages SET recall_sources_json = ? WHERE id = ?", JSON.stringify(sources), messageId);
+      this.afterCommit(() => { const current = this.getMessage(messageId); if (current) this.bus.emit({ type: "message", message: current }); });
+    });
+  }
+
   /** 0.3.0: 새 글의 채널(NewMessage.channel 참고). */
   private channelOf(input: NewMessage): "team" | null {
     if (!this.secretaryModeOn(input.projectId)) return null;
@@ -4708,6 +4732,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 0.3.0(S7): decisions.answered_by 열들이 있는가(openDb 가 늘 더한다. 이주만 돌린 시험 DB 에는 없다). */
   hasDecisionAnswerColumns(): boolean {
     return this.decisionAnswerColumns ??= this.rows("PRAGMA table_info(decisions)").some((c) => c.name === "answer_source_message_id");
+  }
+
+  /** 0.4.0: 비서가 이 대표 글을 근거로 답한 결재들(목록 결재는 항목 하나라도). 답한 차례. */
+  decisionsAnsweredFrom(projectId: string, messageId: string): Decision[] {
+    if (!this.hasDecisionAnswerColumns()) return [];
+    return this.rows("SELECT id FROM decisions WHERE project_id = ?1 AND (answer_source_message_id = ?2 OR instr(COALESCE(items_json, ''), ?2) > 0) ORDER BY answered_at, rowid", projectId, messageId)
+      .map((r) => this.requireDecision(r.id as string)).filter((d) => d.answerSourceMessageId === messageId || d.items?.some((i) => i.answer?.sourceMessageId === messageId));
   }
 
   /** 0.3.0(S7): 이 대표 글을 이미 다른 결재의 답 근거로 쓴 결재(없으면 null). */

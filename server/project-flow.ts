@@ -18,7 +18,7 @@ import { isTime } from "./schedule-time.ts";
 import type { Store } from "./store.ts";
 
 type V040Capability = "interject" | "provisionalDecisions" | "buildQueue" | "changes" | "mergeCards" | "checkpoints" | "github" | "programs" | "preview" | "leftovers"
-  | "ownerAddress" | "schedules" | "hqSecretary" | "briefing" | "suggestions" | "ownerMemory";
+  | "ownerAddress" | "schedules" | "hqSecretary" | "briefing" | "suggestions" | "ownerMemory" | "recall" | "projectMemory";
 
 /** 기능이 실제로 되는가. 이 한 표가 능력 값과 설정이 듣는지를 함께 정한다. */
 export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
@@ -38,6 +38,9 @@ export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
   briefing: true,
   suggestions: true,
   ownerMemory: true,
+  // 실제 AI 로 재기(scripts/recall-eval)를 통과할 때까지 끈다.
+  recall: false,
+  projectMemory: false,
 };
 
 /** IAMCEO_INTERJECT=0 이면 바로 말 전하기를 모든 프로젝트에서 끈다(능력 값·설정·도구·지침이 함께). 서버를 다시 띄울 때 읽는다. */
@@ -56,16 +59,35 @@ const NEEDS: Partial<Record<V040Capability, Need>> = {
   briefing: ["secretary_openers"],
   suggestions: ["secretary_openers"],
   ownerMemory: ["owner_memories"],
+  // 가릴 자리를 적는 칸이 없으면 대표가 잊으라고 한 말이 그대로 나온다.
+  recall: ["messages", "recall_cuts_json"],
+  projectMemory: ["project_notes"],
 };
 /** 위에 더해 함께 있어야 하는 것. */
-const ALSO: Partial<Record<V040Capability, Need>> = { ownerMemory: ["messages", "owner_memory_json"] };
+const ALSO: Partial<Record<V040Capability, readonly Need[]>> = {
+  ownerMemory: [["messages", "owner_memory_json"], ["owner_memories", "until_date"]],
+  recall: [["recall_hits"], ["messages", "recall_sources_json"]],
+};
+/** 다른 기능이 켜져 있어야 되는 것. 알아 둘 것은 remember 로 적고 recall 로 찾는다: 찾지 못하면 적어도 소용이 없다. */
+const WITH: Partial<Record<V040Capability, readonly V040Capability[]>> = { projectMemory: ["ownerMemory", "recall"] };
 
 /** GET /api/capabilities 에 싣는 0.4.0 의 칸. 미리 보기(preview)는 문이 실제로 열렸는지를 그 갈래가 여기에 더한다. */
 export function v040Capabilities(db: Database, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): Pick<ServerCapabilities["capabilities"], V040Capability> {
   const has = ([table, column]: Need) => column
     ? !!db.query("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column)
     : !!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table);
-  return Object.fromEntries((Object.keys(ready) as V040Capability[]).map(key => [key, ready[key] && [NEEDS[key], ALSO[key]].every(need => !need || has(need))])) as Record<V040Capability, boolean>;
+  const able = (key: V040Capability): boolean => ready[key] && [NEEDS[key], ...ALSO[key] ?? []].every(need => !need || has(need)) && (WITH[key] ?? []).every(able);
+  return Object.fromEntries((Object.keys(ready) as V040Capability[]).map(key => [key, able(key)])) as Record<V040Capability, boolean>;
+}
+
+const schemas = new WeakMap<Database, Set<V040Capability>>();
+/** 이 서버에서 그 기능이 지금 도는가. 표와 칸, 함께 켜져야 하는 것까지 본다(능력 값과 같은 답). 있던 표와 칸은 없어지지 않으므로 있음만 기억한다. */
+export function v040On(db: Database, key: V040Capability): boolean {
+  if (![key, ...WITH[key] ?? []].every(each => V040_READY[each])) return false;
+  const known = schemas.get(db) ?? new Set<V040Capability>();
+  schemas.set(db, known);
+  if (!known.has(key) && v040Capabilities(db)[key]) known.add(key);
+  return known.has(key);
 }
 
 // ---- 프로젝트마다 고르는 기능 ----

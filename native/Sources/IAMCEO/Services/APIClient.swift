@@ -278,9 +278,11 @@ actor APIClient {
         if windowedState, version == 2 { query.append(URLQueryItem(name: "window", value: "1")) }
         return try authorizedWebSocketRequest("/ws", query: query)
     }
-    func terminalStreamRequest(memberID: String, mode: TerminalStreamMode, cols: Int, rows: Int, leaseID: String?, sizePolicy: TerminalSizePolicy = .fit) throws -> URLRequest {
+    func terminalStreamRequest(memberID: String, mode: TerminalStreamMode, cols: Int, rows: Int, leaseID: String?, sizePolicy: TerminalSizePolicy = .fit,
+                               purpose: TerminalStreamPurpose = .screen) throws -> URLRequest {
         var query = [URLQueryItem(name: "mode", value: mode.rawValue), URLQueryItem(name: "cols", value: String(cols)), URLQueryItem(name: "rows", value: String(rows)), URLQueryItem(name: "size", value: sizePolicy.rawValue)]
         if let leaseID { query.append(URLQueryItem(name: "lease", value: leaseID)) }
+        if purpose == .reading(announced: true) { query.append(URLQueryItem(name: "purpose", value: "read")) }
         return try authorizedWebSocketRequest("/api/members/\(Self.segment(memberID))/terminal/stream", query: query)
     }
     func terminalStreamRefusal(memberID: String) async -> APIError? {
@@ -530,6 +532,23 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
     }
     func pushTarget(eventID: String) async throws -> PushEventTarget {
         try await request("/api/push/events/\(Self.segment(eventID))/target")
+    }
+}
+
+/// 0.4.0: 알림에 보일 비서 글의 앞부분(capabilities.noticePreview 인 서버만).
+extension APIClient: NoticePreviewKeys {
+    private struct Done: Decodable, Sendable { let ok: Bool }
+    func setPreviewKey(deviceID: String, key: String) async throws {
+        let _: Done = try await send("/api/push/devices/\(Self.segment(deviceID))/preview", method: "PUT", body: ["key": key])
+    }
+    func clearPreviewKey(deviceID: String) async throws {
+        let _: Done = try await request("/api/push/devices/\(Self.segment(deviceID))/preview", method: "DELETE")
+    }
+    /// Mac 앱의 알림에 보일 앞부분. 보이지 않을 글이거나 제때 읽지 못하면 nil(알림은 정해진 문구로 뜬다).
+    func messagePreview(id: String) async -> String? {
+        struct Answer: Decodable, Sendable { let text: String? }
+        guard let answer = try? await request("/api/messages/\(Self.segment(id))/preview", timeout: 3) as Answer, let text = answer.text, !text.isEmpty else { return nil }
+        return text
     }
 }
 

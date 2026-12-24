@@ -583,9 +583,9 @@ describe("새 읽기 계약", () => {
     // decisionRecord·decisionReanswer·secretaryChat(0.3.1): 결정 기록 쓰기·결재 다시 답하기·비서 대화 칸(R1·R3·R4·R5)이 들어와 true 다.
     // glance(0.3.4): 위젯이 읽는 한 묶음을 준다. glancePush 는 이 Mac 에 APNs 키가 있을 때만 true 다.
     expect(capabilities).toEqual({ contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: false, push: false, operations: false, revisions: true, windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true,
-      decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, glance: true, glancePush: false, requestItems: true, syncParts: true,
-      // 0.4.0: 새 기능은 모두 된다(server/project-flow.ts V040_READY).
-      interject: true, provisionalDecisions: true, buildQueue: true, changes: true, mergeCards: true, checkpoints: true, github: true, programs: true, preview: true, leftovers: true, ownerAddress: true, schedules: true, hqSecretary: true, briefing: true, suggestions: true, ownerMemory: true } });
+      decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, glance: true, glancePush: false, requestItems: true, syncParts: true, terminalReading: true,
+      // 0.4.0: 기록 찾기 말고는 모두 된다(server/project-flow.ts V040_READY).
+      interject: true, provisionalDecisions: true, buildQueue: true, changes: true, mergeCards: true, checkpoints: true, github: true, programs: true, preview: true, leftovers: true, ownerAddress: true, schedules: true, hqSecretary: true, noticePreview: true, briefing: true, suggestions: true, ownerMemory: true, recall: false, projectMemory: false } });
   });
 
   test("예외 로그에 비밀 query·헤더·오류 본문이 남지 않는다", async () => {
@@ -698,6 +698,14 @@ describe("업로드·다운로드", () => {
     expect(noFile.status).toBe(400);
     const notForm = await fetch(`${base}/api/uploads`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: "{}" });
     expect(notForm.status).toBe(400);
+    // 키 파일은 백업에 담지 않으므로 받지 않는다(담기면 그 뒤 백업이 통째로 실패한다). 저장할 이름으로 본다.
+    const kept = store.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM attachments").get()!.n;
+    for (const name of ["AuthKey_ABC123.p8", "AuthKey.P8", "../키.p8 ", "key.p8."]) {
+      const key = await upload(new File(["지어낸 내용"], name));
+      expect([name, key.status, (await key.json() as { code: string }).code]).toEqual([name, 400, "upload_key_file"]);
+    }
+    expect(store.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM attachments").get()!.n).toBe(kept);
+    expect((await upload(new File(["글"], "p8 쓰는 법.txt"))).status).toBe(200);
     const big = await upload(new File([new Uint8Array(50 * 1024 * 1024 + 1)], "big.bin"));
     expect(big.status).toBe(413);
     expect((await fetch(`${base}/api/uploads`, { method: "POST" })).status).toBe(401);

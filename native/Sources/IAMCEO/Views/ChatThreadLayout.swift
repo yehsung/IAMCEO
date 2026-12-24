@@ -172,6 +172,8 @@ struct ChatFollow: Equatable {
     var content: String = ""
     /// 마지막 글 행과 그 높이(같은 행의 높이가 바뀌면 붙어 있을 때 다시 맞춘다).
     var lastRow: (id: String, height: CGFloat)?
+    /// 행의 마지막 폭(오른쪽 칸을 여닫으면 바뀐다).
+    var rowWidth: CGFloat = 0
     /// 답 줄의 마지막 높이(한 줄 → 두 줄로 바뀌면 붙어 있을 때 다시 맞춘다).
     var replyLineHeight: CGFloat?
     /// 읽던 자리 되돌리기 감시(F6).

@@ -9,7 +9,7 @@ import type { AgentToolsImpl, Orchestrator, UrgentOutcome, UrgentStop, UrgentWai
 import { josa } from "../roles.ts";
 import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
-import { saidOverFile } from "../viewed-file.ts";
+import { itemAnswerFiles, saidOverFile } from "../viewed-file.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemAnswers, parseItems, partialAnswerOf, RISKY_DECISION, type NewDecisionItem } from "../decision-items.ts";
 import { talksAsSecretary } from "../hq-secretary.ts";
@@ -21,8 +21,9 @@ import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAn
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { ownerWrote } from "../review-notes.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
+import { attachSources, takeKeys } from "../recall.ts";
 import { openers } from "../openers.ts";
-import { ownerMessageSource } from "../schedule-consent.ts";
+import { ownerMessageSource, withoutScheduled } from "../schedule-consent.ts";
 import { checkAskLater, ownerTextAsk, type OwnerTextArg, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { provisionalBook, type ProvisionalAsk } from "../provisional-book.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
@@ -85,6 +86,8 @@ export interface PostInput {
   results?: readonly ItemResultInput[];
   /** 0.3.5: 대표가 바꾸라고 한 말(지킬 글의 조각마다). */
   ownerWords?: readonly { piece: string; quote: string }[];
+  /** 0.4.0: 비서 답의 근거인 지난 기록의 열쇠(recall 이 이번 턴에 준 것만 붙는다). */
+  sources?: readonly string[];
 }
 
 export interface AskInput {
@@ -666,7 +669,12 @@ export class MemberFlows {
     if (briefing?.messageId) throw new ApiError(409, ERROR_CODES.opener_talk_only.ko, "opener_talk_only");
     if (briefing) input = { ...input, kind: "알림", choices: [], decisionId: undefined };
     let secretaryLinks: { replyTo: string | null; decisionId?: string; requestId?: string; choices?: string[]; memory?: MessageMemory } | null = null;
+    // 0.4.0: 비서가 글에 적은 기록의 열쇠도 지우고, 그 기록을 근거로 붙인다.
+    let cited: string[] = [];
     if (member.kind === "secretary") {
+      const head = takeKeys(this.store, member, input.title), text = takeKeys(this.store, member, input.body ?? "");
+      cited = [...head.keys, ...text.keys];
+      if (cited.length) input = { ...input, title: head.text.trim() || input.title, body: text.text };
       const title = stripInternalIds(input.title), body = stripInternalIds(input.body ?? "");
       idsRemoved = title.removed + body.removed;
       if (idsRemoved) input = { ...input, title: title.text || input.title, body: body.text };
@@ -725,6 +733,7 @@ export class MemberFlows {
       this.store.noteDelegationPost(member.id, `${message.title}\n${message.body}`);
       if (briefing) openers(this.store).told(briefing, message.id);
       markOwnerMemory(this.store, member, message.id);
+      attachSources(this.store, member, message.id, [...input.sources ?? [], ...cited]);
       // 0.3.1(R2·C5): 비서의 말이면 이 턴에 넘긴 요청의 답 글로 잇고(요청 카드가 이 글 아래 붙는다), 지운 내부 번호 수를 활동에 남긴다.
       if (member.kind === "secretary") {
         // 검토 뒤(flows-6): 결재 카드·소식 post 는 요청의 답 글로 잇지 않는다(요청 카드가 엉뚱한 말풍선 아래 붙었다). 뒤의 답 글이 잇는다.
@@ -1057,7 +1066,10 @@ export class MemberFlows {
 
   /** 직접 띄운 직원이 받아 가는 결재 답 글. */
   private receivedAnswer(decision: Decision, member: Member): string {
-    const linked = this.port.attachmentsFor(member, decision.answerAttachments ?? []), secretary = this.store.secretaryModeOn(member.projectId);
+    const linked = this.port.attachmentsFor(member, [...decision.answerAttachments ?? [], ...itemAnswerFiles(this.store, decision)]), secretary = this.store.secretaryModeOn(member.projectId);
+    // 0.4.0: 답한 뒤 받아 가기 전에 그 글의 일부를 예약했으면 예약한 말은 빼고 준다.
+    const source = decision.answerSourceMessageId ? this.store.getMessage(decision.answerSourceMessageId) : null;
+    if (source && decision.answerQuote?.trim() === source.body.trim()) decision = { ...decision, answerQuote: withoutScheduled(this.store.db, source) };
     return decision.items ? [formatItemsAnswer(decision, decision.answeredAt, secretary), ...attachmentLines(linked), ...itemsChangeTail(decision, decision.answeredAt)].join("\n") : formatAnswerFor(decision, linked, secretary);
   }
 

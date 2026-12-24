@@ -25,6 +25,7 @@ private struct FileBodyReader: View {
     @Environment(AppStore.self) private var store
     let file: FileDoc
     let framed: Bool
+    @Environment(\.readerReady) private var ready
     @State private var full: FileDoc?
     @State private var failure: String?
     @State private var retry = 0
@@ -43,7 +44,10 @@ private struct FileBodyReader: View {
             do {
                 let result = try await store.fileBody(id: file.id)
                 guard !Task.isCancelled, store.stillCurrent(api, project: result.projectId) else { return }
-                FileBodyMemory.shared.insert(result, api: api); full = result
+                let shown = FileBodyMemory.shared.get(file.id, api: api) != nil
+                FileBodyMemory.shared.insert(result, api: api)
+                // 이미 보이던 본문이면 나타나는 움직임이 없다.
+                if shown { full = result } else { await ReaderEntrance.put(ready) { full = result } }
             } catch { if !Task.isCancelled, store.stillCurrent(api) { failure = friendlyLoadError(error, what: "자료", verb: "읽지") } }
         }
     }
@@ -81,7 +85,13 @@ private struct FileMetaWrappedKey: PreferenceKey {
 private struct FileReaderContent: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    /// 비서 답의 '원래 기록' 한 장 안이면 있다. 그때는 뒤 화면을 옮기지 않고 그 장 안에서 연다.
+    @Environment(RecordTrail.self) private var trail: RecordTrail?
     @Environment(\.ceWide) private var wide
+    /// 오른쪽 칸 안이면 그 칸.
+    @Environment(\.sidePanel) private var panel
+    /// 칸의 머리가 단추를 대신 가지면 있다.
+    @Environment(FileReaderStage.self) private var stage: FileReaderStage?
     let file: FileDoc
     var framed = false
     var bodyLoading = false
@@ -101,6 +111,10 @@ private struct FileReaderContent: View {
     @State private var headerActionsWidth: CGFloat = 0
     /// 머리 줄(종류 · 작성자 · 시각)이 두 줄 갈래로 그려졌는가. 그러면 제목은 단추보다 아래에서 시작해 단추 자리를 비우지 않는다.
     @State private var metaWrapped = false
+    #if os(macOS)
+    @State private var scroll = ReaderScroll()
+    @FocusState private var focused: Bool
+    #endif
 
     /// Attachments that are the file itself (web `split`); `file` kind owns all of them.
     private var mainAttachments: [Attachment] {
@@ -114,8 +128,6 @@ private struct FileReaderContent: View {
         }
     }
     private var originals: [Attachment] { FileOriginals.of(file) }
-    private var relatedDecisions: [Decision] { newestFirst(store.decisions.filter { $0.fileId == file.id }) }
-    private var relatedMessages: [Message] { Array(store.messages.filter { $0.fileIds.contains(file.id) }.suffix(3).reversed()) }
     private var author: Member? { file.memberId.flatMap { id in store.members.first { $0.id == id } } }
     private var isArtifact: Bool { file.kind == "artifact" }
     private var path: String? { file.path.flatMap { $0.isEmpty ? nil : $0 } }
@@ -123,15 +135,7 @@ private struct FileReaderContent: View {
         let text = ["code", "table"].contains(file.kind) ? file.body : markdownBody
         return isArtifact || !text.isEmpty || !file.attachments.isEmpty
     }
-    /// Markdown `body` without a leading `# heading` that only repeats the reader title above it.
-    private var markdownBody: String {
-        let body = file.body
-        let title = file.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, let start = body.firstIndex(where: { !$0.isWhitespace }), body[start...].hasPrefix("# ") else { return body }
-        let lineEnd = body[start...].firstIndex(where: \.isNewline) ?? body.endIndex
-        guard body[start..<lineEnd].dropFirst(2).trimmingCharacters(in: .whitespaces) == title else { return body }
-        return String(body[lineEnd...].drop(while: \.isWhitespace))
-    }
+    private var markdownBody: String { FileDocumentText.body(file) }
     /// Prose stays at a reading width; pages, tables and pictures use the whole pane.
     private var readingWidth: CGFloat { ["artifact", "table", "image", "pdf", "video"].contains(file.kind) ? .infinity : 860 }
 
@@ -142,9 +146,15 @@ private struct FileReaderContent: View {
                     .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 28)
             } else {
                 column
+                    #if os(macOS)
+                    .background { if panel != nil { ReadingPlaceKeeper(id: file.id, scroll: scroll) } }
+                    #endif
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0 }
+        .onGeometryChange(for: CGFloat.self) { isMac ? readerViewportStep($0.size.height) : $0.size.height } action: { viewport = $0 }
+        #if os(macOS)
+        .modifier(ReaderKeys(active: panel != nil, scroll: scroll, focused: $focused))
+        #endif
         .environment(\.readerViewport, viewport)
         .task(id: store.api.map(ObjectIdentifier.init)) { host = await FileHostConnection.current(store.api) }
         .alert("원본을 읽지 못했습니다", isPresented: Binding(get: { pathFailure != nil }, set: { if !$0 { pathFailure = nil } })) {
@@ -156,13 +166,13 @@ private struct FileReaderContent: View {
         VStack(alignment: .leading, spacing: isArtifact ? 8 : 12) {
             header
             versionBlock.padding(.horizontal, isArtifact ? 6 : 0)
-            if !relatedDecisions.isEmpty || !relatedMessages.isEmpty { related.padding(.horizontal, isArtifact ? 6 : 0) }
-            if let path, !isArtifact { pathBox(path) }
+            FileRelated(file: file, inset: isArtifact ? 6 : 0)
+            if let path, !pathLast { pathBox(path) }
             if bodyLoading && !isArtifact { ViewerNote(text: String(localized: "본문을 읽는 중입니다"), loading: true) }
             else if let bodyFailure, !isArtifact { ViewerNote(text: bodyFailure, bad: true, retry: retryBody) }
             else { content }
             // An artifact leads with its page (web hides the path); where it lives on the host comes last.
-            if let path, isArtifact { pathBox(path) }
+            if let path, pathLast { pathBox(path) }
         }
         .frame(maxWidth: readingWidth, alignment: .leading)
         .padding(.horizontal, horizontalPadding)
@@ -171,8 +181,15 @@ private struct FileReaderContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// 칸에서는 머리의 메뉴에 경로가 있어 글부터 읽힌다.
+    private var pathLast: Bool { isArtifact || panel != nil }
+
     // web .fl-doc 22 26 28 (artifact 16 14 16); phone 18 16 22 (artifact 14 8 10).
-    private var horizontalPadding: CGFloat { isArtifact ? (wide ? 14 : 8) : (wide ? 26 : 16) }
+    private var horizontalPadding: CGFloat {
+        // 칸: 글은 넉넉하게, 표와 그림은 폭을 쓰게.
+        if panel != nil, !isArtifact { return readingWidth == .infinity || file.kind == "code" ? 20 : 34 }
+        return isArtifact ? (wide ? 14 : 8) : (wide ? 26 : 16)
+    }
     private var topPadding: CGFloat { isArtifact ? (wide ? 16 : 14) : (wide ? 22 : 18) }
     private var bottomPadding: CGFloat { isArtifact ? (wide ? 16 : 10) : (wide ? 28 : 22) }
 
@@ -191,7 +208,7 @@ private struct FileReaderContent: View {
             InlineNotice(tone: .attention, icon: "clock.arrow.circlepath",
                          title: number.map { String(localized: "옛 판입니다 · 판 \($0)") } ?? String(localized: "옛 판입니다"),
                          detail: String(localized: "고친 판이 있습니다: \(newest.title.isEmpty ? String(localized: "제목 없는 자료") : newest.title)"),
-                         actionTitle: String(localized: "새 판 보기"), action: { router.openFile(newest.id) }, wrapsAction: true)
+                         actionTitle: String(localized: "새 판 보기"), action: { router.openFile(newest.id, in: trail, panel: panel) }, wrapsAction: true)
         } else {
             let older = FileVersions.previous(of: file, in: files)
             if !older.isEmpty {
@@ -199,7 +216,7 @@ private struct FileReaderContent: View {
                     Text("이전 판 \(older.count)개").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
                     // 판마다 번호와 올린 때(시각)를 먼저: 제목은 판마다 같은 일이 많아 그것만으로는 가를 수 없었다(배포 전 확인 문제 4).
                     ForEach(Array(older.enumerated()), id: \.element.id) { index, version in
-                        Button { router.openFile(version.id) } label: {
+                        Button { router.openFile(version.id, in: trail, panel: panel) } label: {
                             HStack(spacing: 8) {
                                 Tag(String(localized: "판 \(older.count - index)"))
                                 Text([fileTime(version.createdAt, relative: false), version.who,
@@ -257,7 +274,9 @@ private struct FileReaderContent: View {
         .padding(.horizontal, isArtifact ? 6 : 0)
         .overlay(alignment: .topTrailing) {
             // web .afr-bar: the open page's 크게 보기 sits at the top right, beside the meta line and title.
-            if isArtifact, artifact != nil {
+            if stage != nil {
+                EmptyView()
+            } else if isArtifact, artifact != nil {
                 Button { enlarged = true } label: {
                     Label("크게 보기", systemImage: "arrow.up.left.and.arrow.down.right")
                 }
@@ -285,7 +304,7 @@ private struct FileReaderContent: View {
                         .buttonStyle(ViewerButtonStyle())
                         .accessibilityLabel("문서 공유")
                     #else
-                    SaveButton(attachment: nil, text: documentText, name: "\(documentFileName).md")
+                    SaveButton(attachment: nil, text: documentText, name: FileDocumentText.fileName(file))
                     #endif
                 }
                 // 처음 너비만: '복사됨'·'받는 중' 동안 머리 줄이 움직이지 않게.
@@ -299,20 +318,15 @@ private struct FileReaderContent: View {
     }
 
     /// A document with text gets 복사 and 받기/공유 in the header.
-    private var documentActions: Bool { file.kind == "document" && !file.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var documentTitle: String { file.title.isEmpty ? String(localized: "제목 없는 자료") : file.title }
-    /// The whole document as written: its title as the heading, then the text (the body already repeats the title
-    /// when it starts with it).
-    private var documentText: String { markdownBody == file.body && !file.body.hasPrefix("# ") ? "# \(documentTitle)\n\n\(file.body)" : file.body }
-    private var documentFileName: String {
-        let cleaned = documentTitle.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(separator: " ")
-        return String(cleaned.prefix(80)).trimmingCharacters(in: .whitespaces)
-    }
+    private var documentActions: Bool { FileDocumentText.available(file) }
+    private var documentTitle: String { FileDocumentText.title(file) }
+    private var documentText: String { FileDocumentText.whole(file) }
 
     /// Room beside the meta line and title for the 크게 보기 button (web padding-right 112), or 복사 · 받기.
     /// 단추 글이 그 자리보다 길면(영어 'Copy' · 'Share', 'View larger') 머리 줄이 단추 앞 8 에서 끝나게 단추 너비만큼 비운다
     /// (0.2.7 화면 재확인 N1·7). 페이지 머리는 좌우 6 이 단추 쪽에도 있어 그만큼 덜 비운다. 한국어 단추는 기본 자리 안이라 전과 같다.
     private var enlargeReserve: CGFloat {
+        if stage != nil { return 0 }
         let base: CGFloat
         if isArtifact && artifact != nil { base = 106 } else if documentActions { base = isMac ? 118 : 112 } else { return 0 }
         return fileHeaderReserve(base: base, actionsWidth: headerActionsWidth, sidePadding: isArtifact ? 6 : 0)
@@ -344,8 +358,8 @@ private struct FileReaderContent: View {
     /// Who uploaded it. When that session is on the team, the name opens it (one fact, one place).
     @ViewBuilder private var whoLabel: some View {
         let name = file.who.isEmpty ? author?.name ?? "" : file.who
-        if let author {
-            Button { router.openMember(author.id) } label: {
+        if let author, trail == nil {
+            Button { router.openMember(author.id, from: panel) } label: {
                 Text(name).font(metaFont.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
                     .layoutProbe("file.meta.who")
                     // iPhone: a 44pt touch target without making the meta line taller.
@@ -358,33 +372,6 @@ private struct FileReaderContent: View {
             Text(name).font(metaFont.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
                 .layoutProbe("file.meta.who")
         }
-    }
-
-    // MARK: Links — the decisions that cite this file and the posts that carried it
-
-    private var related: some View {
-        ChipFlow(spacing: 6) {
-            ForEach(relatedDecisions) { decision in
-                let state = DecisionStateInfo(decision)
-                let open = decision.status == "open"
-                let action = open ? String(localized: "결재함에서 답하기") : decision.status == "closed" ? String(localized: "닫힌 결재 보기") : String(localized: "답한 결재 보기")
-                LinkChip(dot: state.tone, label: String(localized: "결재"), title: decision.title, highlighted: open, help: "\(state.label) · \(action)") {
-                    router.openDecision(decision.id)
-                }
-            }
-            ForEach(relatedMessages) { message in
-                LinkChip(icon: "bubble.left", label: message.kind.isEmpty ? String(localized: "대화") : messageKindLabel(message.kind), title: messageHeadline(message), help: String(localized: "대화 보기")) {
-                    FileLinks.openRelated(message, router: router)
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("관련")
-    }
-
-    private func messageHeadline(_ message: Message) -> String {
-        if !message.title.isEmpty { return message.title }
-        return message.body.split(separator: "\n").first.map(String.init) ?? message.kind
     }
 
     // MARK: Path (web .fl-path)
@@ -441,7 +428,8 @@ private struct FileReaderContent: View {
             AttachmentGroup(items: file.attachments)
             prose
         case "artifact":
-            ArtifactViewer(file: file, loaded: $artifact, enlarged: $enlarged)
+            ArtifactViewer(file: file, loaded: $artifact, enlarged: stage.map { stage in Binding(get: { stage.pageEnlarged }, set: { stage.pageEnlarged = $0 }) } ?? $enlarged)
+                .onChange(of: artifact != nil, initial: true) { _, loaded in stage?.pageReady = loaded }
                 // web: the frame sits 4 below the block above (10 under a summary).
                 .padding(.top, artifact == nil ? 0 : file.summary.isEmpty ? 4 : 10)
             // 0.2.10: 같은 판의 원본(pptx·pdf 등)은 '원본' 이름표 아래 칩으로(눌러 열고, 메뉴로 저장·공유). 나머지 첨부는 예전처럼.
@@ -514,6 +502,90 @@ private struct FileReaderContent: View {
         }
     }
 }
+
+/// Links — the decisions that cite this file and the posts that carried it.
+/// 결재와 글 목록은 여기서만 지켜본다. 새 글이 와도 본문은 다시 그리지 않는다.
+private struct FileRelated: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(RecordTrail.self) private var trail: RecordTrail?
+    @Environment(\.sidePanel) private var panel
+    let file: FileDoc
+    let inset: CGFloat
+    @State private var memory = FileRelatedMessages()
+
+    /// 칸에서는 이 자료의 다른 버전에 걸린 열린 결재도 보인다. 눈앞의 자료로 답할 것이 있으면 놓치지 않는다.
+    private var decisions: [Decision] {
+        let all = store.decisions, own = all.filter { $0.fileId == file.id }
+        guard panel != nil else { return newestFirst(own) }
+        let ids = Set(own.map(\.id))
+        return newestFirst(own + ViewedDecision.open(on: file, decisions: all, lookup: { store.file(id: $0) }).filter { !ids.contains($0.id) })
+    }
+
+    var body: some View {
+        let decisions = self.decisions, messages = memory.of(file.id, in: store.messages)
+        if !decisions.isEmpty || !messages.isEmpty {
+            ChipFlow(spacing: 6) {
+                ForEach(decisions) { decision in
+                    let state = DecisionStateInfo(decision)
+                    let open = decision.status == "open"
+                    let action = open ? String(localized: "결재함에서 답하기") : decision.status == "closed" ? String(localized: "닫힌 결재 보기") : String(localized: "답한 결재 보기")
+                    LinkChip(dot: state.tone, label: open && panel != nil ? String(localized: "결재 답하기") : String(localized: "결재"), title: decision.title, highlighted: open, help: "\(state.label) · \(action)") {
+                        if let trail { trail.open(.decision, decision.id) } else { router.openDecision(decision.id) }
+                    }
+                }
+                ForEach(messages) { message in
+                    LinkChip(icon: "bubble.left", label: message.kind.isEmpty ? String(localized: "대화") : messageKindLabel(message.kind), title: headline(message), help: String(localized: "대화 보기")) {
+                        if let trail { trail.open(.message, message.id) } else { FileLinks.openRelated(message, router: router) }
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("관련")
+            .padding(.horizontal, inset)
+        }
+    }
+
+    private func headline(_ message: Message) -> String {
+        if !message.title.isEmpty { return message.title }
+        return message.body.split(separator: "\n").first.map(String.init) ?? message.kind
+    }
+}
+
+#if os(macOS)
+/// 읽는 화면에 초점이 있으면 글쇠로 넘긴다. 칸 안에서만 쓴다.
+private struct ReaderKeys: ViewModifier {
+    let active: Bool
+    let scroll: ReaderScroll
+    let focused: FocusState<Bool>.Binding
+    @Environment(FileReaderStage.self) private var stage: FileReaderStage?
+
+    func body(content: Content) -> some View {
+        if active {
+            content
+                .focusable()
+                .focusEffectDisabled()
+                .focused(focused)
+                .onKeyPress(.upArrow) { move(.line(-1)) }
+                .onKeyPress(.downArrow) { move(.line(1)) }
+                .onKeyPress(.pageUp) { move(.page(-1)) }
+                .onKeyPress(.pageDown) { move(.page(1)) }
+                .onKeyPress(.home) { move(.top) }
+                .onKeyPress(.end) { move(.bottom) }
+                .onKeyPress(keys: [.space]) { press in move(.page(press.modifiers.contains(.shift) ? -1 : 1)) }
+                .onChange(of: stage?.takesFocus, initial: true) { _, take in
+                    guard take == true else { return }
+                    stage?.takesFocus = false
+                    CEMotion.afterDrawing { focused.wrappedValue = true }
+                }
+                .onChange(of: focused.wrappedValue) { _, now in stage?.hasFocus = now }
+        } else {
+            content
+        }
+    }
+    private func move(_ step: ReaderScroll.Step) -> KeyPress.Result { scroll.move(step); return .handled }
+}
+#endif
 
 /// Web .fl-kind: 11.5/600 label on a 6pt rounded fill, about 19 tall; artifacts are violet.
 struct KindTag: View {

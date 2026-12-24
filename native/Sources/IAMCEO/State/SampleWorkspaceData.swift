@@ -21,6 +21,7 @@ enum SampleWorkspaceData {
    "secretaryCharacters": true,
    "glance": true,
    "glancePush": false,
+   "noticePreview": true,
    "requestItems": true,
    "syncParts": true,
    "interject": true,
@@ -38,7 +39,9 @@ enum SampleWorkspaceData {
    "hqSecretary": true,
    "briefing": true,
    "suggestions": true,
-   "ownerMemory": true
+   "ownerMemory": true,
+   "recall": false,
+   "projectMemory": false
   }
  },
  "models": {
@@ -4204,6 +4207,7 @@ enum SampleWorkspaceData {
    "secretaryCharacters": true,
    "glance": true,
    "glancePush": false,
+   "noticePreview": true,
    "requestItems": true,
    "syncParts": true,
    "interject": true,
@@ -4221,7 +4225,9 @@ enum SampleWorkspaceData {
    "hqSecretary": true,
    "briefing": true,
    "suggestions": true,
-   "ownerMemory": true
+   "ownerMemory": true,
+   "recall": false,
+   "projectMemory": false
   }
  },
  "models": {

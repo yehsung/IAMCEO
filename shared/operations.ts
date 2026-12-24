@@ -79,12 +79,18 @@ export interface ServerCapabilities {
      */
     syncParts?: boolean;
     /**
+     * 0.4.0: 터미널의 지난 내용 보기 연결(`…/terminal/stream?mode=control&size=core&purpose=read`)을 받는다.
+     * 없으면(옛 서버, 모르는 조회 이름은 400) 새 앱은 `purpose` 를 붙이지 않는다.
+     */
+    terminalReading?: boolean;
+    /**
      * 0.4.0 의 새 기능. 없거나 false 면 새 앱은 그 줄·단추를 그리지 않는다. 서버는 그 기능이 실제로 될 때만 true 로 싣는다(server/http.ts).
      * interject 바로 말 전하기 · provisionalDecisions 추천안으로 먼저 진행 · buildQueue 빌드 줄 · changes 바뀐 파일 보기 · mergeCards 반영 카드 ·
      * checkpoints 되돌리기 · github GitHub 에 올리기 · programs 프로그램 켜 두기 · preview 미리 보기(문이 실제로 열렸을 때만) · leftovers 남은 프로그램 ·
      * ownerAddress 부르는 이름(Settings.ownerAddress, PUT /api/settings) · schedules 예약(/api/projects/:id/schedules·/api/schedules, Project.schedules, Message.scheduled) ·
      * hqSecretary 본사 비서(Project.hqSecretary) · briefing 아침 브리핑(ProjectFlow.briefing·briefingTime) · suggestions 먼저 제안하기(ProjectFlow.suggestions) ·
-     * ownerMemory 대표에 대한 기억(/api/owner/memories, Settings.ownerMemory, Message.ownerMemory).
+     * ownerMemory 대표에 대한 기억(/api/owner/memories, Settings.ownerMemory, Message.ownerMemory) ·
+     * recall 비서가 지난 기록 찾기(Message.sources, GET …/rules/:rule·…/requests/:rid) · projectMemory 이 프로젝트에서 알아 둘 것(/api/projects/:id/notes).
      */
     interject?: boolean;
     provisionalDecisions?: boolean;
@@ -102,6 +108,10 @@ export interface ServerCapabilities {
     briefing?: boolean;
     suggestions?: boolean;
     ownerMemory?: boolean;
+    recall?: boolean;
+    projectMemory?: boolean;
+    /** 0.4.0: 알림에 보일 비서 글의 앞부분을 준다(`GET /api/messages/:id/preview`, shared/push.ts). 없으면(옛 서버) 새 앱은 그 설정에 까닭을 적고 켤 수 없게 한다. */
+    noticePreview?: boolean;
   };
 }
 
@@ -133,7 +143,9 @@ export type TerminalControlRequestV2 = {
   expectedSessionGeneration: SessionGeneration;
   claimId: string;
 } & (
-  | { action: "claim" | "release"; inputSequence?: never; text?: never; key?: never }
+  /** purpose "read"(0.4.0, capabilities.terminalReading): 지난 내용을 보려는 조작권. 다른 기기가 입력을 시작하거나 승인 창에 답하면 서버가 거둔다. */
+  | { action: "claim"; purpose?: "read"; inputSequence?: never; text?: never; key?: never }
+  | { action: "release"; purpose?: never; inputSequence?: never; text?: never; key?: never }
   | { action: "input"; inputSequence: number; text: string; key?: never }
   | { action: "key"; inputSequence: number; key: TerminalKey; text?: never }
 );

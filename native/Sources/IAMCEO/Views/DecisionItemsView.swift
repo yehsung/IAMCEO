@@ -332,7 +332,7 @@ struct DecisionOptionChip: View {
             HStack(spacing: 6) {
                 if selected { Image(systemName: "checkmark").font(.ceSystem(size: 11, weight: .bold)) }
                 Text(option.label).lineLimit(2).multilineTextAlignment(.leading)
-                if recommended { Text("권장").font(CEFont.caption.weight(.semibold)).foregroundStyle(selected ? CE.onSelection : CE.accent) }
+                if recommended { Text("추천").font(CEFont.caption.weight(.semibold)).foregroundStyle(selected ? CE.onSelection : CE.accent) }
             }
             .font(ChatFont.chip)
             .foregroundStyle(selected ? CE.onSelection : CE.ink)

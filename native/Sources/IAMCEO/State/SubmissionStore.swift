@@ -68,10 +68,13 @@ struct TerminalSubmission: Codable, Sendable, Identifiable {
     let key: TerminalKey?
     var status: OperationStatus = .pending
     var dispatched = false
+    /// 지난 내용을 보려고 받는 조작권(서버가 아는 때만).
+    var reading: Bool? = nil
 
     var request: TerminalControlV2Request {
         TerminalControlV2Request(action: action, operationId: id, expectedSessionGeneration: sessionGeneration,
-                                 claimId: claimID, inputSequence: inputSequence, text: input?.text, key: key)
+                                 claimId: claimID, inputSequence: inputSequence, text: input?.text, key: key,
+                                 purpose: reading == true ? "read" : nil)
     }
 }
 
@@ -330,7 +333,7 @@ final class SubmissionStore {
     }
 
     func prepareTerminal(namespace: String, memberID: String, sessionGeneration: Int,
-                         action: TerminalAction, key: TerminalKey? = nil, claimID: String? = nil) throws -> TerminalSubmission {
+                         action: TerminalAction, key: TerminalKey? = nil, claimID: String? = nil, reading: Bool = false) throws -> TerminalSubmission {
         guard sessionGeneration >= 0, (action == .key) == (key != nil) else { throw SubmissionError.invalidTransition }
         if let pending = state.terminals.values.first(where: {
             $0.namespace == namespace && $0.memberID == memberID && ($0.status == .pending || $0.status == .unknown)
@@ -341,7 +344,8 @@ final class SubmissionStore {
         let sequence = hasInput ? (state.sequences[counter] ?? 0) + 1 : nil
         let attempt = TerminalSubmission(id: UUID().uuidString, namespace: namespace, memberID: memberID,
                                          sessionGeneration: sessionGeneration, claimID: claim, action: action,
-                                         inputSequence: sequence, input: action == .input ? terminalInput(namespace: namespace, memberID: memberID) : nil, key: key)
+                                         inputSequence: sequence, input: action == .input ? terminalInput(namespace: namespace, memberID: memberID) : nil, key: key,
+                                         reading: reading && action == .claim ? true : nil)
         try update {
             if action == .claim, let claimID {
                 if $0.claims[counter] != claimID { $0.sequences[counter] = 0 }

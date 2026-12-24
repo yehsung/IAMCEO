@@ -98,6 +98,8 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var contextWindows: [String: Int]? = nil
     var maxAwakeWorkers: Int? = nil
     var notifyMac: Bool? = nil
+    /// 0.2.11: AI 도구 새 판 알림. 이 칸을 주는 서버에만, 바뀌었을 때만 싣는다.
+    var notifyCliUpdates: Bool? = nil
     var boardTidyHours: Double? = nil
     /// Sent as true once, with the mode the owner picked on the first-run choice. Never sent as false.
     var permissionAcknowledged: Bool? = nil
@@ -136,9 +138,11 @@ struct TerminalControlV2Request: Encodable, Sendable {
     var inputSequence: Int? = nil
     var text: String? = nil
     var key: TerminalKey? = nil
+    /// "read": 지난 내용을 보려는 claim. capabilities.terminalReading 이 있는 서버에만 싣는다.
+    var purpose: String? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case action, operationId, expectedSessionGeneration, claimId, inputSequence, text, key
+        case action, operationId, expectedSessionGeneration, claimId, inputSequence, text, key, purpose
     }
     func encode(to encoder: Encoder) throws {
         switch action {
@@ -163,6 +167,7 @@ struct TerminalControlV2Request: Encodable, Sendable {
         try c.encodeIfPresent(inputSequence, forKey: .inputSequence)
         try c.encodeIfPresent(text, forKey: .text)
         try c.encodeIfPresent(key, forKey: .key)
+        if action == .claim { try c.encodeIfPresent(purpose, forKey: .purpose) }
     }
 }
 

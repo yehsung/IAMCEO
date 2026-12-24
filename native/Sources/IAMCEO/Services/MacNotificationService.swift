@@ -18,9 +18,15 @@ struct MacNotificationEvent: Sendable, Equatable {
         default: String(localized: "대표님이 할 일이 있습니다")
         }
     }
-    /// 알림에 보일 제목과 본문. 프로젝트 이름을 알면 제목이 이름이다(iPhone 의 ProjectNotice 와 같은 규칙).
-    func text(project: String?, owner: String? = nil) -> (title: String, body: String) {
+    /// 비서의 글일 수 있는 알림이면 그 글. 결재·승인 대기·할 일은 nil(앞부분을 묻지 않는다).
+    var previewMessageID: String? {
+        guard ["secretary_reply", "report_complete", "report_blocked"].contains(kind), case .chat(_, _, let id, _) = target else { return nil }
+        return id
+    }
+    /// 알림에 보일 제목과 본문. 프로젝트 이름을 알면 제목이 이름이다(iPhone 의 ProjectNotice 와 같은 규칙). preview: 켠 사람에게 보일 비서 글의 앞부분.
+    func text(project: String?, owner: String? = nil, preview: String? = nil) -> (title: String, body: String) {
         let title = OwnerName.calling(self.title, owner)
+        if let preview { return (project.flatMap { $0.isEmpty ? nil : ProjectNotice.secretaryTitle($0) } ?? title, preview) }
         guard let project, !project.isEmpty else { return (title, String(localized: "IAMCEO에서 확인해 주세요.")) }
         guard kind == "secretary_reply" else { return (project, title) }
         return (ProjectNotice.secretaryTitle(project), String(localized: "메시지를 보냈어요"))
@@ -171,13 +177,26 @@ enum MacNotificationPolicy {
     }
     static func isVisible(_ target: PushTarget, frontmost: Bool, projectID: String?, destination: Destination,
                           decisionID: String?, memberID: String?, chatTarget: String?) -> Bool {
+        isVisible(target, frontmost: frontmost, projectID: projectID,
+                  shown: ShownPlaces(places: [destination], decisionID: decisionID, memberID: memberID, chatTarget: chatTarget, covered: memberID != nil))
+    }
+    /// 화면에 보이는 것. Router 의 shown… 에서만 만든다.
+    struct ShownPlaces: Equatable {
+        var places: Set<Destination>
+        var decisionID: String?
+        var memberID: String?
+        var chatTarget: String?
+        /// 상세가 화면을 덮는가(옛 화면의 서랍). 세 칸에서는 false.
+        var covered: Bool
+    }
+    static func isVisible(_ target: PushTarget, frontmost: Bool, projectID: String?, shown: ShownPlaces) -> Bool {
         guard frontmost else { return false }
         switch target {
-        case .home: return destination == .home
-        case .projectHome(let project): return project == projectID && destination == .home && memberID == nil
-        case .inbox(let project, let decision): return project == projectID && destination == .inbox && decisionID == decision && memberID == nil
-        case .team(let project, let member): return project == projectID && memberID == member
-        case .chat(let project, let member, _, _): return project == projectID && destination == .chat && chatTarget == member && memberID == nil
+        case .home: return shown.places.contains(.home)
+        case .projectHome(let project): return project == projectID && shown.places.contains(.home) && !shown.covered
+        case .inbox(let project, let decision): return project == projectID && shown.places.contains(.inbox) && shown.decisionID == decision && !shown.covered
+        case .team(let project, let member): return project == projectID && shown.memberID == member
+        case .chat(let project, let member, _, _): return project == projectID && shown.places.contains(.chat) && shown.chatTarget == member && !shown.covered
         case .unknown: return false
         }
     }
@@ -219,7 +238,7 @@ import UserNotifications
         content.body = body
         if let thread { content.threadIdentifier = thread }
         content.sound = .default
-        // Fixed copy and the project name only: no report text, paths, credentials or terminal contents.
+        // Fixed copy and the project name only, plus the start of the assistant's message when the owner asked for it: no paths, credentials or terminal contents.
         content.userInfo = ["iamceoMac": metadata]
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
@@ -248,6 +267,8 @@ private struct MacNotificationEnvelope: Codable, Sendable {
 final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
     static let shared = MacNotificationService()
     private(set) var enabled: Bool
+    /// 0.4.0: 비서 글의 앞부분을 알림에 보인다(이 Mac 만, 처음은 꺼짐). 잠금 화면에서 가리는 것은 macOS 의 '미리 보기 표시'를 따른다.
+    private(set) var showsPreview: Bool
     private(set) var permissionNotice: String?
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let delivery: any MacNotificationDelivering
@@ -268,6 +289,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
     @ObservationIgnored private var tailnetOff = TailnetOffTracker()
     @ObservationIgnored private var cliUpdateNotices = CLIUpdateNoticeTracker(defaults: nil)
     private static let enabledKey = "iamceo.macNotifications.enabled.v1"
+    private static let previewKey = "iamceo.macNotifications.preview.v1"
     /// userInfo key of an operating notice (not tied to a decision, report or member).
     nonisolated static let noticeKey = "iamceoNotice"
 
@@ -277,6 +299,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         self.defaults = defaults; self.delivery = delivery ?? SystemMacNotifications()
         self.monitor = monitor ?? ObservedCheck(); self.makeRealtime = makeRealtime
         enabled = defaults?.bool(forKey: Self.enabledKey) ?? false
+        showsPreview = defaults?.bool(forKey: Self.previewKey) ?? false
         cliUpdateNotices = CLIUpdateNoticeTracker(defaults: defaults)
         super.init()
     }
@@ -302,6 +325,11 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
             if preferenceGeneration == id { permissionNotice = friendlyLoadError(error, what: "Mac 알림 설정", verb: "저장하지") }
             return false
         }
+    }
+
+    func setShowsPreview(_ value: Bool) {
+        showsPreview = value
+        defaults?.set(value, forKey: Self.previewKey)
     }
 
     func start(store: AppStore, router: Router) {
@@ -456,11 +484,22 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         return unread
     }
 
+    /// 이 연결에서 이미 본 일을 알린다. 앞부분을 기다리는 사이 연결이 새로 맺어지면 새 연결은 이 일을 기준으로만 잡아 다시 알리지 않는다.
+    /// 그래서 버리지 않고, 앞부분 없이 정해진 문구로 띄운다. 앱이 멈췄거나 알림을 끈 때만 버린다.
     private func post(_ event: MacNotificationEvent, serverID: String, generation: UUID) async {
-        guard hostGeneration == generation, store?.serverID == serverID else { return }
-        let project = store?.projects.first { $0.id == event.projectID }?.name
-        await notify(event, serverID: serverID, project: project, owner: store?.ownerName, visible: isTargetVisible(event.target))
+        guard monitor.isRunning else { return }
+        let project = store?.projects.first { $0.id == event.projectID }, owner = store?.ownerName
+        var preview: String?
+        // 무엇을 보여도 되는지는 서버가 정한다(iPhone 과 같은 규칙). 제때 답하지 않으면 정해진 문구로 띄운다.
+        if enabled, showsPreview, isCurrent(serverID, generation), let store, store.serverNoticePreview, project?.secretaryMode == true,
+           let id = event.previewMessageID, let api = store.api, !isTargetVisible(event.target) {
+            preview = await api.messagePreview(id: id)
+            guard monitor.isRunning else { return }
+            if !showsPreview || !isCurrent(serverID, generation) { preview = nil }
+        }
+        await notify(event, serverID: serverID, project: project?.name, owner: owner, preview: preview, visible: isTargetVisible(event.target))
     }
+    private func isCurrent(_ serverID: String, _ generation: UUID) -> Bool { hostGeneration == generation && store?.serverID == serverID }
 
     private func isTargetVisible(_ target: PushTarget) -> Bool {
         guard let store, let router else { return false }
@@ -468,15 +507,16 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
             && NSApp.keyWindow?.attachedSheet == nil && !router.showSettings
         // 받는 이 없음 = 기본 칸의 직원(총괄, 0.3.0 비서 모드면 비서). 그 직원의 글 알림은 기본 칸을 보는 동안 띄우지 않는다.
         let chatTarget: String? = router.chatTarget ?? store.frontMember?.id
-        return MacNotificationPolicy.isVisible(target, frontmost: frontmost, projectID: store.selectedProjectID,
-                                                destination: router.destination, decisionID: router.decisionID,
-                                                memberID: router.memberID ?? router.terminalMemberID, chatTarget: chatTarget)
+        let member = router.shownMemberID ?? router.terminalMemberID
+        let shown = MacNotificationPolicy.ShownPlaces(places: Set(Destination.allCases.filter { router.shows($0) }), decisionID: router.shownDecisionID,
+                                                      memberID: member, chatTarget: chatTarget, covered: !router.panels && member != nil)
+        return MacNotificationPolicy.isVisible(target, frontmost: frontmost, projectID: store.selectedProjectID, shown: shown)
     }
 
-    func notify(_ event: MacNotificationEvent, serverID: String, project: String? = nil, owner: String? = nil, visible: Bool) async {
+    func notify(_ event: MacNotificationEvent, serverID: String, project: String? = nil, owner: String? = nil, preview: String? = nil, visible: Bool) async {
         guard enabled, !visible,
               let metadata = try? JSONEncoder().encode(MacNotificationEnvelope(serverID: serverID, target: event.target)) else { return }
-        let text = event.text(project: project, owner: owner)
+        let text = event.text(project: project, owner: owner, preview: preview)
         let thread = project?.isEmpty != false ? nil : event.projectID.map { ProjectNotice.thread(serverID: serverID, projectID: $0) }
         do {
             try await delivery.deliver(identifier: "\(serverID):\(event.identifier)", title: text.title, body: text.body, thread: thread, metadata: metadata)
@@ -485,7 +525,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     private func receiveTap(_ envelope: MacNotificationEnvelope) {
         NSApp.activate(ignoringOtherApps: true)
-        if let router { router.showInMainWindow(router.destination) }
+        router?.showMainWindow()
         if let link = MacNotificationPolicy.link(serverID: envelope.serverID, target: envelope.target) {
             // The existing app mailbox retains cold-start taps until connection validation finishes.
             NotificationInbox.shared.receive(link, tapped: true)

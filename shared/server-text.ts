@@ -122,6 +122,7 @@ export const SERVER_TEXTS = {
   "chat.request_cancel_record": { ko: "요청 취소: {summary}", en: "Request canceled: {summary}" },
   "chat.request_cancel_record.title": { ko: "비서 요청 취소", en: "Assistant request canceled" },
   // 0.3.1(C2): 비서가 진행 중인 요청에 대표가 덧붙인 조건을 PM 에게 넘긴 기록(팀 소식 칸, 쓴 이는 비서). 값 id 는 요청판 잇기용.
+  "chat.request_files_only": { ko: "첨부로 보낸 내용", en: "Attached files" },
   "chat.request_amend_record": { ko: "요청 내용 추가: {summary}", en: "Request updated: {summary}" },
   "chat.request_amend_record.title": { ko: "비서 요청 덧붙임", en: "Assistant request updated" },
   // 0.3.1(T11): 비서 턴이 대표에게 답하기 전에 오류로 끝났고 서버가 같은 글을 한 번 다시 넣어도 또 멈췄다. 오류 원문은 비서 활동에만 남는다.
@@ -298,8 +299,12 @@ export const SERVER_TEXTS = {
   "todo.disk_low.detail": { ko: "저장 공간이 가득 차면 실행 엔진이 터미널 상태를 저장하지 못해 모든 팀장이 멈추고, 대화와 자료도 저장하지 못합니다. 시스템 설정 > 일반 > 저장 공간에서 큰 파일·캐시·안 쓰는 빌드 산출물을 지워 주세요. 남은 공간이 {recovered}를 넘으면 이 할 일은 저절로 닫힙니다.", en: "When the disk fills up, the engine can't save terminal state, so every staff member stops, and messages and files can't be saved. Free up large files, caches and unused build output in System Settings > General > Storage. This to-do closes by itself once more than {recovered} is free." },
   "todo.engine_fault.title": { ko: "실행 엔진이 터미널 상태를 저장하지 못하고 있습니다", en: "The engine can't save terminal state" },
   "todo.engine_fault.detail": { ko: "팀장 상태를 읽거나 일을 넣지 못해 팀장들이 '상태 확인 불가'로 보입니다. 대개 저장 공간이 가득 찬 탓입니다(지금 남은 공간 {free}). 공간을 비운 뒤 Mac을 다시 시작하면 서버가 팀장 세션을 같은 대화로 다시 엽니다. 엔진 오류: {error}", en: "Staff status can't be read and work can't be sent, so staff show as 'status unknown'. This is usually a full disk ({free} free now). Free up space and restart the Mac; the server reopens the staff sessions with the same conversations. Engine error: {error}" },
+  "todo.backup_failing.title": { ko: "서버 Mac의 백업이 이틀 넘게 실패하고 있습니다", en: "Backups on the server Mac have been failing for over two days" },
+  "todo.backup_failing.detail_space": { ko: "저장 공간이 모자라 백업하지 못하고 있습니다. 시스템 설정 > 일반 > 저장 공간에서 공간을 비워 주세요. 다시 성공하면 이 할 일은 저절로 닫힙니다.", en: "There isn't enough free space to make a backup. Free up space in System Settings > General > Storage. This closes by itself once a backup succeeds." },
+  "todo.backup_failing.detail_other": { ko: "원인: {cause}. 서버 Mac의 ~/.iamceo/logs/server.err.log에서 [backup]이 적힌 줄을 확인해 주세요. 다시 성공하면 이 할 일은 저절로 닫힙니다.", en: "Cause: {cause}. Check the lines marked [backup] in ~/.iamceo/logs/server.err.log on the server Mac. This closes by itself once a backup succeeds." },
   "todo.closed.disk_recovered": { ko: "저장 공간이 {free}로 돌아왔습니다", en: "Free space is back to {free}" },
   "todo.closed.disk_escalated": { ko: "남은 공간이 더 줄어 더 급한 할 일로 바꿨습니다", en: "Replaced with a more urgent to-do as free space dropped further" },
+  "todo.closed.backup_recovered": { ko: "백업이 다시 성공했습니다", en: "Backups are working again" },
   "todo.closed.engine_recovered": { ko: "실행 엔진이 다시 정상으로 답합니다", en: "The engine is answering normally again" },
   "activity.claude_login_required": { ko: "Claude 로그인(계정) 오류로 이 턴이 끝났습니다. 터미널에서 /login 으로 다시 로그인하세요. 다음 턴이 정상으로 돌 때까지 이 팀장에게 가는 전달은 보류합니다", en: "This turn ended with a Claude sign-in (account) error. Run /login in the terminal to sign in again. Deliveries to this staff member are held until the next turn runs normally" },
   "activity.claude_subscription_unavailable": { ko: "Claude 구독을 쓸 수 없어(대개 결제 연체) 이 턴이 끝났습니다. 결제를 확인하거나 터미널에서 /login 으로 다른 계정에 로그인하세요. 계정이 바뀌면 같은 대화로 다시 열어 이어 갑니다. 그때까지 이 팀장에게 가는 전달은 보류합니다", en: "This turn ended because the Claude subscription can't be used (usually a past-due payment). Check billing, or run /login in the terminal to sign in with another account. When the account changes, the same conversation reopens and continues. Deliveries to this staff member are held until then" },
@@ -577,6 +582,7 @@ export const SERVER_TEXTS = {
   "changes.review_line_old": { ko: "{line}번 줄(고치기 전)", en: "line {line} (before the change)" },
   // ---- 0.4.0(S6) 되돌리기(server/checkpoints.ts). note 는 대표에게, 나머지는 그 팀장에게 ----
   "checkpoint.low_space": { ko: "저장 공간이 15GB보다 적게 남아 이때의 상태를 저장하지 않았습니다", en: "Less than 15 GB of storage was free, so the files weren't saved at this point" },
+  "checkpoint.many_files": { ko: "Git에 넣지 않은 파일이 너무 많아 이때의 상태를 저장하지 않았습니다. 필요 없는 폴더는 .gitignore에 넣어 주세요", en: "There were too many files not in Git, so the files weren't saved at this point. Add folders you don't need to .gitignore" },
   "checkpoint.no_label": { ko: "지난 지시", en: "an earlier instruction" },
   "checkpoint.restored": { ko: "대표가 파일 {count}개를 '{label}' 앞의 상태로 되돌렸다. 기억하는 내용과 다르니 파일을 다시 읽고 시작한다. 되돌린 것을 다시 만들지 말고 다음 지시를 따른다", en: "The owner restored {count} files to how they were before '{label}'. They no longer match what you remember, so read them again before you start. Don't redo what was undone; follow the next instruction" },
   "checkpoint.restored_commit": { ko: "대표가 파일 {count}개를 '{label}' 앞의 상태로 되돌렸다. 커밋 기록은 그대로라 되돌린 내용이 커밋하지 않은 변경으로 남아 있다. 파일을 다시 읽어 확인하고, 되돌린 것을 커밋한 뒤 보고한다. 되돌린 것을 다시 만들지 않는다", en: "The owner restored {count} files to how they were before '{label}'. The commits are unchanged, so the restored content is left as uncommitted changes. Read the files again, commit what was restored, then report. Don't redo what was undone" },

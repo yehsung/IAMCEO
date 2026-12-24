@@ -1,5 +1,6 @@
 import { rejectHardLink } from "./secret-paths.ts";
-import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, existsSync } from "node:fs";
+import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { z } from "zod";
 import { newId } from "./db.ts";
@@ -83,6 +84,44 @@ async function heicToJpeg(src: string, dest: string): Promise<boolean> {
     return (await proc.exited) === 0 && statSync(dest).size > 0;
   } catch {
     return false;
+  }
+}
+
+/** 줄인 그림의 긴 변(픽셀). 목록의 작은 그림과 대화의 그림. 다른 값은 원본을 준다. */
+export const THUMBNAIL_WIDTHS: readonly number[] = [320, 960];
+/** 이보다 작은 원본은 줄이지 않는다. */
+const THUMBNAIL_MIN_BYTES = 100 * 1024;
+const THUMBNAIL_PARALLEL = 2;
+const THUMBNAIL_TIMEOUT_MS = 10_000;
+let thumbnailsRunning = 0;
+const thumbnailQueue: (() => void)[] = [];
+
+/**
+ * 첨부 그림을 줄인 바이트. 형식은 원본 그대로이고(투명한 곳이 남는다) 보관하지 않는다: 한 장에 수십 ms 이고 앱이 받은 것을 남겨 둔다.
+ * 맥에서만 된다. 줄일 수 없거나 줄여도 작아지지 않으면 null(원본을 그대로 쓴다).
+ */
+export async function imageThumbnail(path: string, mime: string, width: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (process.platform !== "darwin" || !THUMBNAIL_WIDTHS.includes(width) || !/^image\/(png|jpeg)$/i.test(mime)) return null;
+  let size: number;
+  try { size = statSync(path).size; } catch { return null; }
+  if (size < THUMBNAIL_MIN_BYTES) return null;
+  if (thumbnailsRunning >= THUMBNAIL_PARALLEL) await new Promise<void>(resolve => thumbnailQueue.push(resolve));
+  else thumbnailsRunning++;
+  let folder: string | null = null;
+  try {
+    folder = mkdtempSync(join(tmpdir(), "iamceo-thumb-"));
+    const out = join(folder, "image");
+    const proc = Bun.spawn(["sips", "-Z", String(width), path, "--out", out], { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: THUMBNAIL_TIMEOUT_MS });
+    if ((await proc.exited) !== 0) return null;
+    const bytes = await Bun.file(out).bytes();
+    return bytes.length > 0 && bytes.length < size ? bytes : null;
+  } catch {
+    return null;
+  } finally {
+    if (folder) rmSync(folder, { recursive: true, force: true });
+    // 자리를 다음 차례에 그대로 넘긴다(수는 그대로다).
+    const next = thumbnailQueue.shift();
+    if (next) next(); else thumbnailsRunning--;
   }
 }
 

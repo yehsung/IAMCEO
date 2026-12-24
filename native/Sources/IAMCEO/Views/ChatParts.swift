@@ -279,6 +279,7 @@ private struct ChatAttachmentItem: View {
     @State private var error: String?
     @State private var showText = false
     @State private var quickLook: URL?
+    @State private var sharing: FileResource?
     @State private var hovering = false
 
     private static let thumbSize = CGSize(width: 208, height: 148)
@@ -291,8 +292,8 @@ private struct ChatAttachmentItem: View {
             if attachment.isImage { thumbnail } else { fileChip }
         }
         .quickLookPreview($quickLook)
-        .task(id: attachment.id) { if attachment.isImage { await load() } }
         .closesForNotification { quickLook = nil }
+        .task(id: attachment.id) { if attachment.isImage { await load() } }
     }
 
     // MARK: Image (web .atv-thumb)
@@ -300,7 +301,7 @@ private struct ChatAttachmentItem: View {
     private var thumbnail: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(12), style: .continuous)
         return Button {
-            if let fileURL { quickLook = fileURL } else { Task { await load() } }
+            if fileURL != nil || image != nil { openFile() } else { Task { await load() } }
         } label: {
             ZStack {
                 CE.bgDeep.opacity(0.5)
@@ -308,6 +309,8 @@ private struct ChatAttachmentItem: View {
                     image.resizable().scaledToFill()
                         .frame(width: Self.thumbSize.width, height: Self.thumbSize.height)
                         .clipped()
+                        // 크게 보려고 원본을 받는 동안.
+                        .overlay { if loading { ProgressView().controlSize(.small).padding(8).background(.regularMaterial, in: Circle()) } }
                 } else if loading {
                     ProgressView().controlSize(.small)
                 } else if let error {
@@ -338,14 +341,18 @@ private struct ChatAttachmentItem: View {
         .buttonStyle(.plain)
         .disabled(loading)
         .onHover { hovering = $0 }
-        .help(fileURL == nil ? displayName : String(localized: "\(displayName) · 크게 보기"))
-        .accessibilityLabel(fileURL == nil ? "\(displayName) 불러오기" : "\(displayName) 크게 보기")
+        .help(fileURL == nil && image == nil ? displayName : String(localized: "\(displayName) · 크게 보기"))
+        .accessibilityLabel(fileURL == nil && image == nil ? "\(displayName) 불러오기" : "\(displayName) 크게 보기")
         .contextMenu {
             if let fileURL {
                 Button("크게 보기") { quickLook = fileURL }
                 ShareLink("공유·저장", item: fileURL)
+            } else if image != nil {
+                Button("크게 보기") { openFile() }
+                Button("공유·저장") { Task { await load(original: true); sharing = resource } }
             }
         }
+        .modifier(ResourceSharing(resource: $sharing))
     }
 
     // MARK: Other files (web .atv-file)
@@ -415,21 +422,27 @@ private struct ChatAttachmentItem: View {
     private func openFile() {
         if let fileURL { quickLook = fileURL; return }
         Task {
-            await load()
+            await load(original: true)
             if let fileURL { quickLook = fileURL }
         }
     }
 
     // MARK: Loading (authenticated, same origin only)
 
-    private func load() async {
-        guard resource == nil, !loading else { return }
+    /// iPhone 은 줄인 그림만 먼저 받고, 크게 보거나 내보낼 때 원본을 받는다.
+    private func load(original: Bool = false) async {
+        guard resource == nil, !loading, original || image == nil else { return }
         guard let api = store.api else {
             error = String(localized: "서버 연결 후 원본을 불러올 수 있습니다.")
             return
         }
         loading = true; defer { loading = false }
         do {
+            if !isMac, !original, attachment.isImage,
+               let small = try await Thumbnails.shared.image(attachment, api: api, width: .chat, maxPixel: 720) {
+                image = Image(decorative: small, scale: 1); error = nil
+                return
+            }
             // 행이 다시 만들어질 때마다 원본을 새로 받아 새 임시 폴더에 쌓지 않도록, 한도가 있는 공용 캐시를 쓴다.
             let loaded = try await FileResources.attachment(attachment, api: api)
             // A thumbnail only needs ~2× its 208×148 box: decode small (off the main thread) so a thread of screenshots stays light.

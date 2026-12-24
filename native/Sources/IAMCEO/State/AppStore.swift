@@ -769,7 +769,7 @@ final class AppStore: ProjectManagementStore {
             connectedCredentials = (endpoint, accessCode.trimmingCharacters(in: .whitespacesAndNewlines))
             syncGlance()
             // F1: 새로 붙은 서버다. 앞서 남긴 다른 연결의 마지막 상태는 지운다(이 서버의 상태는 곧 다시 남긴다).
-            if !sameServer { offline.clearLastSeen() }
+            if !sameServer { offline.clearLastSeen(); Thumbnails.shared.forgetAll() }
             // V: 대기열은 서버 신원으로 가린다. 이 서버의 몫은 이 주소 몫으로 모아 보내고(같은 서버를 다른 주소로 붙은 경우 포함),
             // 다른 서버의 몫은 지우지 않고 대기열 화면에 따로 둔다. 같은 주소에 다시 붙어도 서버가 바뀌었을 수 있어 늘 본다.
             reconcileOutbox(server: initial)

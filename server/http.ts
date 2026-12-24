@@ -16,7 +16,7 @@ import type { DeliveryRecoveryService } from "./service-contracts.ts";
 import { ARTIFACT_CSP, buildArtifactSrcdoc } from "../shared/artifact-kit.ts";
 import type { Bus } from "./bus.ts";
 import { defaultGeminiHome, VERSION, type Config } from "./config.ts";
-import { FilePublication, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, resolveInside, saveUpload, type SavedFile } from "./files.ts";
+import { FilePublication, imageThumbnail, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, resolveInside, saveUpload, type SavedFile } from "./files.ts";
 import type { OrchestratorApi } from "./orchestrator-api.ts";
 import { ITEMS_MAX } from "./decision-items.ts";
 import { ApiError, DONE_PAGE_MAX, STATE_WINDOW_DONE, STATE_WINDOW_RECENT_MS, type Store } from "./store.ts";
@@ -2009,7 +2009,7 @@ function deriveHandle(store: Store, projectId: string, name: string): string {
 
 const INLINE_MIME = /^(image\/(png|jpeg|gif|webp|avif|bmp)|video\/[\w.+-]+|audio\/[\w.+-]+)$/i;
 
-function filesResponse(url: URL, { config, store }: ServerContext): Response {
+async function filesResponse(url: URL, { config, store }: ServerContext): Promise<Response> {
   const m = /^\/files\/([^/]+)\/([^/]+)$/.exec(url.pathname);
   if (!m) return fail(404, "없는 파일입니다", "attachment_file_not_found");
   const [id, name] = decodeParams(m);
@@ -2018,7 +2018,10 @@ function filesResponse(url: URL, { config, store }: ServerContext): Response {
   if (!attachment || attachment.name !== name) return fail(404, "없는 파일입니다", "attachment_file_not_found");
   const path = resolveInside(config.uploadsDir, attachment.path);
   if (!path) return fail(404, "없는 파일입니다", "attachment_file_not_found");
-  return new Response(Bun.file(path), {
+  // 0.4.0: `?w=320` 은 줄인 그림. 목록의 작은 그림 하나 때문에 원본을 통째로 받지 않게 한다. 줄일 수 없으면 원본을 준다.
+  const width = url.searchParams.get("w");
+  const small = width ? await imageThumbnail(path, attachment.mime, Number(width)) : null;
+  return new Response(small ?? Bun.file(path), {
     headers: {
       "Content-Type": attachment.mime,
       "Content-Disposition": `${INLINE_MIME.test(attachment.mime) ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(attachment.name)}`,

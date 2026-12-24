@@ -110,6 +110,7 @@ extension AppStore {
     func forgetLastSeen() {
         lastSeenSaveTask?.cancel(); lastSeenSaveTask = nil
         offline.clearLastSeen()
+        Thumbnails.shared.forgetAll()
         endLastSeenNotice()
     }
 

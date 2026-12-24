@@ -305,6 +305,8 @@ actor APIClient {
         return request
     }
     func attachmentData(_ attachment: Attachment) async throws -> Data { try await raw(attachment.url).0 }
+    /// 줄인 그림. 옛 서버는 `w` 를 모르고 원본을 준다.
+    func attachmentThumbnail(_ attachment: Attachment, width: Int) async throws -> Data { try await raw("\(attachment.url)?w=\(width)").0 }
     func artifact(fileID: String) async throws -> String {
         struct Result: Decodable, Sendable { let html: String }
         let result: Result = try await request("/api/files/\(Self.segment(fileID))/artifact")

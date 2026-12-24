@@ -187,17 +187,28 @@ function hasTable(db: Database, table: string): boolean {
   return db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== null;
 }
 
+/** [db] 경고에 붙이는 까닭: SQLite·OS 의 오류 코드(SQLITE_FULL, SQLITE_BUSY …), 없으면 오류 종류와 번호. 오류 글은 적지 않는다. */
+export function dbErrorCode(error: unknown): string {
+  const { code, name, errno } = (error ?? {}) as { code?: unknown; name?: unknown; errno?: unknown };
+  if (typeof code === "string" && code) return code;
+  return [typeof name === "string" && name ? name : "error", ...(typeof errno === "number" ? [errno] : [])].join(" ");
+}
+/** '(다음 시작 때 다시 합니다, SQLITE_FULL)' */
+export function retryNote(codes: Iterable<string>): string {
+  return `(${["다음 시작 때 다시 합니다", ...codes].join(", ")})`;
+}
+
 /** 못 만들어도 서버는 뜬다. 돌려준 칸(`표.칸`)을 쓰는 기능은 능력 값을 false 로 두고, 다음 시작 때 다시 한다. */
 export function ensureV34Columns(db: Database): string[] {
-  const failed: string[] = [];
+  const failed: string[] = [], why = new Set<string>();
   // 0.4.0 을 만드는 동안 먼저 34 가 된 시험 DB 에는 뒤에 더한 표가 없다.
   try { if (!hasTable(db, "recall_hits")) db.exec(V34_TABLES); }
-  catch { failed.push("recall_hits"); }
+  catch (error) { failed.push("recall_hits"); why.add(dbErrorCode(error)); }
   for (const [table, column, type] of V34_COLUMNS) {
     try { if (!hasColumn(db, table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`); }
-    catch { failed.push(`${table}.${column}`); }
+    catch (error) { failed.push(`${table}.${column}`); why.add(dbErrorCode(error)); }
   }
-  if (failed.length) console.warn(`[db] 0.4.0 의 칸을 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  if (failed.length) console.warn(`[db] 0.4.0 의 칸을 만들지 못했습니다${retryNote(why)}: ${failed.join(", ")}`);
   return failed;
 }
 

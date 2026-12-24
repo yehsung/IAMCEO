@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileSearchMigration, scheduleFileSearchBackfill } from "./store.ts";
 import { reconcileHoldCodes } from "./hold-codes.ts";
 import { ensureArtifactPictureSchema, plainSchemaVersion } from "./artifact-pictures.ts";
-import { ensureV34Columns, V34_TABLES } from "./db-v34.ts";
+import { dbErrorCode, ensureV34Columns, retryNote, V34_TABLES } from "./db-v34.ts";
 import { cloneDatabase } from "./db-copy.ts";
 
 export const MIGRATIONS: string[] = [
@@ -741,12 +741,12 @@ export const LIVE_INDEXES: readonly string[] = [
 
 /** 색인이 하나 실패해도(디스크 부족 등) 서버는 뜬다. 색인은 빠르게 할 뿐 결과를 바꾸지 않는다. */
 export function ensureLiveIndexes(db: Database): string[] {
-  const failed: string[] = [];
+  const failed: string[] = [], why = new Set<string>();
   for (const sql of LIVE_INDEXES) {
     try { db.exec(sql); }
-    catch { failed.push(/INDEX IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
+    catch (error) { failed.push(/INDEX IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); why.add(dbErrorCode(error)); }
   }
-  if (failed.length) console.warn(`[db] 보조 색인을 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  if (failed.length) console.warn(`[db] 보조 색인을 만들지 못했습니다${retryNote(why)}: ${failed.join(", ")}`);
   return failed;
 }
 
@@ -793,8 +793,8 @@ export function ensureAuthTables(db: Database): boolean {
   try {
     db.transaction(() => { for (const sql of AUTH_TABLES) db.exec(sql); })();
     return true;
-  } catch {
-    console.warn("[db] 기기 열쇠·접속 기록 표를 만들지 못했습니다(다음 시작 때 다시 합니다)");
+  } catch (error) {
+    console.warn(`[db] 기기 열쇠·접속 기록 표를 만들지 못했습니다${retryNote([dbErrorCode(error)])}`);
     return false;
   }
 }
@@ -823,8 +823,8 @@ export const GLANCE_TABLE = `CREATE TABLE IF NOT EXISTS glance_subscriptions (
 
 /** 만들지 못해도 서버는 뜬다. 그때는 토큰을 받지 않는다(capabilities.glancePush 가 false). */
 export function ensureGlanceTable(db: Database): boolean {
-  try { db.exec(GLANCE_TABLE); return true; } catch {
-    console.warn("[db] 위젯·실시간 표시 등록 표를 만들지 못했습니다(다음 시작 때 다시 합니다)");
+  try { db.exec(GLANCE_TABLE); return true; } catch (error) {
+    console.warn(`[db] 위젯·실시간 표시 등록 표를 만들지 못했습니다${retryNote([dbErrorCode(error)])}`);
     return false;
   }
 }
@@ -871,8 +871,8 @@ export function ensureDeliveryVerdicts(db: Database): boolean {
   try {
     if (!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'member_delivery_verdicts'").get()) db.exec(DELIVERY_VERDICT_TABLE);
     return true;
-  } catch {
-    console.warn("[db] 전달 판정 표를 만들지 못했습니다(다음 시작 때 다시 합니다)");
+  } catch (error) {
+    console.warn(`[db] 전달 판정 표를 만들지 못했습니다${retryNote([dbErrorCode(error)])}`);
     return false;
   }
 }
@@ -941,8 +941,8 @@ export function ensureUsageTables(db: Database): boolean {
   try {
     db.transaction(() => { for (const sql of USAGE_TABLES) db.exec(sql); })();
     return true;
-  } catch {
-    console.warn("[db] 사용량 표를 만들지 못했습니다(다음 시작 때 다시 합니다)");
+  } catch (error) {
+    console.warn(`[db] 사용량 표를 만들지 못했습니다${retryNote([dbErrorCode(error)])}`);
     return false;
   }
 }
@@ -1032,8 +1032,8 @@ export const PROJECT_RULE_RECORD_COLUMNS: readonly (readonly [column: string, ty
 export function ensureProjectRules(db: Database): boolean {
   try {
     db.transaction(() => { for (const sql of PROJECT_RULES_TABLES) db.exec(sql); })();
-  } catch {
-    console.warn("[db] 대표 상시 규칙 표를 만들지 못했습니다(다음 시작 때 다시 합니다)");
+  } catch (error) {
+    console.warn(`[db] 대표 상시 규칙 표를 만들지 못했습니다${retryNote([dbErrorCode(error)])}`);
     return false;
   }
   // 0.3.0(S9): 결정 기록 열. 따로 더한다: 열을 더하지 못해도 상시 규칙은 지금처럼 돌고 결정 기록만 못 쓴다(ProjectRuleBook.hasDecisionColumns).
@@ -1042,8 +1042,8 @@ export function ensureProjectRules(db: Database): boolean {
       const columns = db.query<{ name: string }, []>("PRAGMA table_info(project_rules)").all();
       for (const [column, type] of PROJECT_RULE_DECISION_COLUMNS) if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE project_rules ADD COLUMN ${column} ${type}`);
     })();
-  } catch {
-    console.warn("[db] 대표 결정 기록 열을 더하지 못했습니다(다음 시작 때 다시 합니다)");
+  } catch (error) {
+    console.warn(`[db] 대표 결정 기록 열을 더하지 못했습니다${retryNote([dbErrorCode(error)])}`);
   }
   // 0.3.1(T13·R3): 묶인 요청·대표가 앱에서 씀 열. 위와 따로 더한다(못 더해도 상시 규칙·0.3.0 결정 기록은 돈다).
   try {
@@ -1051,8 +1051,8 @@ export function ensureProjectRules(db: Database): boolean {
       const columns = db.query<{ name: string }, []>("PRAGMA table_info(project_rules)").all();
       for (const [column, type] of PROJECT_RULE_RECORD_COLUMNS) if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE project_rules ADD COLUMN ${column} ${type}`);
     })();
-  } catch {
-    console.warn("[db] 대표 결정 기록의 0.3.1 열을 더하지 못했습니다(다음 시작 때 다시 합니다)");
+  } catch (error) {
+    console.warn(`[db] 대표 결정 기록의 0.3.1 열을 더하지 못했습니다${retryNote([dbErrorCode(error)])}`);
   }
   return true;
 }
@@ -1116,7 +1116,7 @@ export const FILE_VERSION_SCHEMA: readonly string[] = [
 ];
 
 export function ensureFileVersionSchema(db: Database): string[] {
-  const failed: string[] = [];
+  const failed: string[] = [], why = new Set<string>();
   // 0.2.10 개발 중 한 갈래가 같은 이름의 '부분 색인'(WHERE replaces IS NOT NULL OR replaced_by IS NOT NULL)을 만들었다.
   // 그 색인으로는 store.ts 의 INDEXED BY 한 건 조회가 풀리지 않으므로('no query solution'), 남아 있으면 지우고 덮는 색인으로 다시 만든다.
   const partialRevisionIndex = () => db.query<{ name: string; partial: number }, []>("PRAGMA index_list(files)").all().some(i => i.name === "files_revisions" && i.partial === 1);
@@ -1125,11 +1125,11 @@ export function ensureFileVersionSchema(db: Database): string[] {
   } catch { /* 잠금 등으로 지우지 못하면 아래에서 부분 색인이 남은 것을 보고 실패로 적는다. Store 는 덮는 색인일 때만 INDEXED BY 를 쓴다. */ }
   for (const sql of FILE_VERSION_SCHEMA) {
     try { db.exec(sql); }
-    catch { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
+    catch (error) { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); why.add(dbErrorCode(error)); }
   }
   // 부분 색인이 그대로면 CREATE INDEX IF NOT EXISTS 가 아무것도 하지 않고 성공한다. 느린 길(표에서 읽기)이 조용히 남지 않게 실패로 적는다.
   try { if (partialRevisionIndex() && !failed.includes("files_revisions")) failed.push("files_revisions"); } catch { /* 읽지 못하면 넘어간다 */ }
-  if (failed.length) console.warn(`[db] 자료 판 색인·기록 표를 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  if (failed.length) console.warn(`[db] 자료 판 색인·기록 표를 만들지 못했습니다${retryNote(why)}: ${failed.join(", ")}`);
   return failed;
 }
 
@@ -1260,10 +1260,10 @@ export function ensureSecretarySchema(db: Database): string[] {
       if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     }
   })();
-  const failed: string[] = [];
+  const failed: string[] = [], why = new Set<string>();
   for (const sql of [...SECRETARY_SCHEMA, STOPPED_INPUT_SCHEMA]) {
     try { db.exec(sql); }
-    catch { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
+    catch (error) { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); why.add(dbErrorCode(error)); }
   }
   // 0.3.1: 요청 표의 덧열(표가 있을 때만).
   try {
@@ -1272,8 +1272,8 @@ export function ensureSecretarySchema(db: Database): string[] {
       if (!columns.length) return;
       for (const [column, type] of OWNER_REQUEST_COLUMNS) if (!columns.some(c => c.name === column)) db.exec(`ALTER TABLE owner_requests ADD COLUMN ${column} ${type}`);
     })();
-  } catch { failed.push("owner_requests 0.3.1 열"); }
-  if (failed.length) console.warn(`[db] 비서 모드 색인·표를 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  } catch (error) { failed.push("owner_requests 0.3.1 열"); why.add(dbErrorCode(error)); }
+  if (failed.length) console.warn(`[db] 비서 모드 색인·표를 만들지 못했습니다${retryNote(why)}: ${failed.join(", ")}`);
   return failed;
 }
 
@@ -1365,12 +1365,12 @@ export const CHECKS_SCHEMA: readonly string[] = [
 
 /** 만들지 못해도 서버는 뜬다(표가 하나라도 없으면 검사는 off 로 돈다: ChecksBook.available). 다음 시작 때 다시 한다. */
 export function ensureChecksSchema(db: Database): string[] {
-  const failed: string[] = [];
+  const failed: string[] = [], why = new Set<string>();
   for (const sql of CHECKS_SCHEMA) {
     try { db.exec(sql); }
-    catch { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
+    catch (error) { failed.push(/(?:INDEX|TABLE) IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); why.add(dbErrorCode(error)); }
   }
-  if (failed.length) console.warn(`[db] 자동 검사 표를 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  if (failed.length) console.warn(`[db] 자동 검사 표를 만들지 못했습니다${retryNote(why)}: ${failed.join(", ")}`);
   return failed;
 }
 
@@ -1411,12 +1411,12 @@ const WORKTREE_INDEXES = [
 
 export function ensureWorktreeSchema(db: Database): string[] {
   db.exec(WORKTREE_TABLE_SQL);
-  const failed: string[] = [];
+  const failed: string[] = [], why = new Set<string>();
   for (const sql of WORKTREE_INDEXES) {
     try { db.exec(sql); }
-    catch { failed.push(/INDEX IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); }
+    catch (error) { failed.push(/INDEX IF NOT EXISTS (\S+)/.exec(sql)?.[1] ?? sql); why.add(dbErrorCode(error)); }
   }
-  if (failed.length) console.warn(`[db] 작업본 색인을 만들지 못했습니다(다음 시작 때 다시 합니다): ${failed.join(", ")}`);
+  if (failed.length) console.warn(`[db] 작업본 색인을 만들지 못했습니다${retryNote(why)}: ${failed.join(", ")}`);
   return failed;
 }
 

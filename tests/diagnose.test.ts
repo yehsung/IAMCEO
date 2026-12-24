@@ -182,6 +182,37 @@ describe("진단 파일 만들기", () => {
     expect(database.projects[0].name).toBeUndefined();
   });
 
+  test("늘 쌓이는 줄이 드문 사건을 밀어내지 않는다. 파일마다 몫을 나누고 차례와 가리기는 그대로다", async () => {
+    const t = seededHome();
+    cleanups.push(() => t.store.db.close());
+    const logs = join(t.home, "logs"), at = (n: number) => new Date(Date.parse("2026-12-01T00:00:00.000Z") + n * 1000).toISOString();
+    const out: string[] = [`${at(0)} [startup] ready pid=1`, `${at(1)} [backup] 백업을 만들었습니다`, `${at(2)} [https] https://sample-mac.tail0000.ts.net → http://127.0.0.1:7878 를 켰습니다`,
+      `${at(3)} [storage] 오래된 안쪽 기록 정리`, `${at(4)} [worktree] w1: git 막기 훅을 만들지 못했습니다 ${t.token}`, `${at(5)} [db] 사용량 표를 만들지 못했습니다(다음 시작 때 다시 합니다, SQLITE_FULL)`, `${at(6)} [build] 자리를 살피지 못했습니다: ${ACCESS}`];
+    for (let i = 0; i < 3000; i++) out.push(`${at(10 + i)} [vitals] rss=${i}`);
+    out.push(`${at(4000)} [shutdown] signal=SIGTERM`, `${at(4001)} 머리표가 없는 줄`, "");
+    const err: string[] = [`${at(0)} [crash-guard] uncaughtException`];
+    for (let i = 0; i < 2000; i++) err.push(`${at(10 + i)} [hooks] 비교 ${i}`, `${at(10 + i)} [loop-monitor] count=${i}`);
+    writeFileSync(join(logs, "server.log"), out.join("\n"));
+    writeFileSync(join(logs, "server.err.log"), err.join("\n") + "\n");
+    rmSync(join(logs, "server.err.log.1"), { force: true });
+    const made = await createDiagnostics({ home: t.home, dbPath: t.config.dbPath, config: t.config, db: t.store.db, source: "server", versions: { server: "0.4.0" }, doctor: null, service: async () => null, crashReportsDir: null });
+    const lines = readFileSync(join(made.path.replace(/\.zip$/, ""), "events.txt"), "utf8").trimEnd().split("\n");
+    const count = (tag: string) => lines.filter(line => line.includes(`[${tag}]`)).length;
+    expect(lines).toHaveLength(400);
+    for (const tag of ["startup", "shutdown", "backup", "https", "storage", "worktree", "db", "build", "crash-guard"]) expect([tag, count(tag)]).toEqual([tag, 1]);
+    expect([count("hooks"), count("loop-monitor"), count("vitals")]).toEqual([40, 159, 192]);
+    // 몫을 넘으면 최근 것을 남긴다.
+    expect(lines.filter(line => line.includes("[vitals]")).at(-1)).toEndWith("rss=2999");
+    expect(lines.filter(line => line.includes("[hooks]"))[0]).toEndWith("비교 1960");
+    // 파일 안의 차례는 기록의 차례다.
+    const own = lines.filter(line => line.startsWith("server.log: "));
+    expect(own).toEqual([...own].sort((a, b) => a.slice(12, 36).localeCompare(b.slice(12, 36))));
+    expect(own).toHaveLength(200);
+    const text = lines.join("\n");
+    for (const hidden of [ACCESS, t.token, "sample-mac", "tail0000"]) expect(text).not.toContain(hidden);
+    expect(text).toContain("[https] https://[가림] → http://127.0.0.1:7878 를 켰습니다");
+  });
+
   test("점검표를 함께 넣고, 새 것부터 다섯 묶음만 남긴다", async () => {
     const t = seededHome();
     cleanups.push(() => t.store.db.close());

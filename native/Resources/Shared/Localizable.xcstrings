@@ -22242,6 +22242,56 @@
         }
       }
     },
+    "비서 기본값" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant default"
+          }
+        }
+      }
+    },
+    "비서로 쓸 수 있는 AI가 없습니다. 메인 컴퓨터에 Gemini, Claude, Codex 가운데 하나를 설치하고 설정의 'AI 계정'에서 로그인한 뒤 켜세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No AI is available for the assistant. Install Gemini, Claude, or Codex on the main computer, sign in under AI accounts in Settings, then turn it on"
+          }
+        }
+      }
+    },
+    "%@ 로그인이 필요합니다. 설정의 'AI 계정'에서 로그인하세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ needs a sign-in. Sign in under AI accounts in Settings"
+          }
+        }
+      }
+    },
+    "Gemini가 설치돼 있지 않아 %@로 골라 두었습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is selected because Gemini isn't installed"
+          }
+        }
+      }
+    },
+    "Gemini에 로그인돼 있지 않아 %@로 골라 두었습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is selected because Gemini isn't signed in"
+          }
+        }
+      }
+    },
     "비서 기본값 (%@)" : {
       "localizations" : {
         "en" : {

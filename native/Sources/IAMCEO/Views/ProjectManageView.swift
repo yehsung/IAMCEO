@@ -93,6 +93,7 @@ struct ProjectManageView: View {
     @State private var tools: MemberTools?
     /// 0.3.0 비서 모드. 불러온 값(base)과 고친 값. 옛 서버·본사·샘플이면 둘 다 nil 이다(줄이 없다).
     @State private var secretaryBase: SecretaryModeSetting?
+    @State private var secretaryAI: SecretaryAIPick?
     @State private var secretary: SecretaryModeSetting?
     @State private var pickingCharacter = false
     /// 0.3.0 팀장별 작업본. 불러온 값(base)과 고친 값. 서버가 모르면(capabilities.worktrees 없음)·본사·샘플이면 둘 다 nil 이다(줄이 없다).
@@ -354,6 +355,11 @@ struct ProjectManageView: View {
                             Text("\(providerFullName(cli))가 설치돼 있지 않습니다").font(SetupFont.hint).foregroundStyle(CE.attention)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        // 0.4.1: 아직 고르지 않은 프로젝트면 왜 이 AI 가 골라져 있는지, 쓸 수 있는 AI 가 없으면 무엇을 할지.
+                        if let note = secretaryAI?.note(selected: cli) {
+                            Text(note).font(SetupFont.hint).foregroundStyle(secretaryAI?.cli == nil ? CE.attention : CE.ink2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     // 0.4.0: 먼저 말 걸기. 방금 켜는 비서 모드의 처음 값은 서버가 정하므로 저장된 뒤에 보인다.
                     if secretaryBase?.enabled == true, flow != nil, FirstTalkRows.offered(store.serverFeatures) {
@@ -420,7 +426,7 @@ struct ProjectManageView: View {
         do {
             // 끄면서 고른 AI 만 바꾼 것도 보낸다: 서버가 그 값을 다음 켜기에 쓴다.
             let result = try await api.setSecretaryMode(projectID: selection.projectID, enabled: secretary.enabled, cli: secretary.cli)
-            self.secretaryBase = result.mode; self.secretary = result.mode
+            self.secretaryBase = result.mode; self.secretary = result.mode; self.secretaryAI = result.ai
             return nil
         } catch let failure as APIError where failure.status != 0 {
             return friendlyError(failure.message, code: failure.code)
@@ -565,10 +571,10 @@ struct ProjectManageView: View {
                 worktreeBase = choice; worktree = choice; worktreeInfo = result.project.worktrees
             } else { worktreeBase = nil; worktree = nil; worktreeInfo = nil }
             // 0.3.0: 비서 모드는 꺼졌어도 고른 AI 가 있어 따로 읽는다(서버가 알 때만, 본사는 켤 수 없다). 읽지 못하면 줄을 두지 않는다.
-            secretaryBase = nil; secretary = nil
+            secretaryBase = nil; secretary = nil; secretaryAI = nil
             if store.serverSecretaryMode, !result.project.isHq, let mode = try? await api.secretaryMode(projectID: selection.projectID) {
                 guard !Task.isCancelled, namespace == store.writeNamespace, mode.project.id == selection.projectID else { return }
-                secretaryBase = mode.mode; secretary = mode.mode
+                secretaryBase = mode.mode; secretary = mode.mode; secretaryAI = mode.ai
             }
             // 0.4.0: 꺼진 프로젝트의 응답에는 flow 가 없어 저장된 값을 따로 읽는다. 읽지 못하면 묶음을 두지 않는다.
             flowBase = nil; flow = nil

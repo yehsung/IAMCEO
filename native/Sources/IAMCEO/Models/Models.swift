@@ -94,6 +94,25 @@ extension SecretaryModeSetting {
 struct SecretaryModeResult: Decodable, Sendable {
     var mode: SecretaryModeSetting
     var project: Project
+    /// 0.4.1: 아직 비서 AI 를 고르지 않은 프로젝트에 서버가 고른 AI 와 그 근거. 고른 뒤이거나 옛 서버면 nil.
+    var ai: SecretaryAIPick? = nil
+}
+/// 서버 SecretaryAiPick. cli 가 nil 이면 쓸 수 있는 AI 가 없다. states 의 값은 ready·not_installed·login_needed·unknown(확인한 AI 만).
+struct SecretaryAIPick: Decodable, Sendable, Equatable {
+    var cli: String?
+    var states: [String: String] = [:]
+
+    /// 고르는 칸 아래의 안내. selected 는 지금 고른 AI 다. 알릴 것이 없으면 nil.
+    func note(selected: String) -> String? {
+        guard cli != nil else {
+            return String(localized: "비서로 쓸 수 있는 AI가 없습니다. 메인 컴퓨터에 Gemini, Claude, Codex 가운데 하나를 설치하고 설정의 'AI 계정'에서 로그인한 뒤 켜세요")
+        }
+        if states[selected] == "login_needed" { return String(localized: "\(providerName(selected)) 로그인이 필요합니다. 설정의 'AI 계정'에서 로그인하세요") }
+        guard selected == cli, selected != "gemini" else { return nil }
+        return states["gemini"] == "not_installed"
+            ? String(localized: "Gemini가 설치돼 있지 않아 \(providerName(selected))로 골라 두었습니다")
+            : String(localized: "Gemini에 로그인돼 있지 않아 \(providerName(selected))로 골라 두었습니다")
+    }
 }
 /// PUT /api/projects/:id/secretary 몸. cli 를 빼면 저장된 값 그대로다.
 struct SecretaryModeRequest: Encodable, Sendable {

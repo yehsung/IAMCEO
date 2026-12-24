@@ -226,6 +226,23 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertEqual(body?["cli"] as? String, "gemini")
     }
 
+    /// 0.4.1: 고르지 않은 프로젝트에 서버가 고른 AI. 옛 서버의 응답에는 칸이 없다.
+    func testPickedAssistantAIExplainsItself() throws {
+        func result(_ ai: String) throws -> SecretaryModeResult {
+            try JSONDecoder().decode(SecretaryModeResult.self, from: Data(#"{"mode":{"enabled":false,"cli":"claude"},"project":{"id":"p"}\#(ai)}"#.utf8))
+        }
+        XCTAssertNil(try result("").ai)
+        let missing = try XCTUnwrap(try result(#","ai":{"cli":"claude","states":{"gemini":"not_installed","claude":"ready","codex":"login_needed"}}"#).ai)
+        XCTAssertNotNil(missing.note(selected: "claude"))
+        XCTAssertNotNil(missing.note(selected: "codex"), "로그인이 필요한 AI 를 고르면 알린다")
+        let signedOut = SecretaryAIPick(cli: "claude", states: ["gemini": "login_needed", "claude": "ready"])
+        XCTAssertNotEqual(signedOut.note(selected: "claude"), missing.note(selected: "claude"), "설치와 로그인을 가른다")
+        XCTAssertNil(SecretaryAIPick(cli: "gemini", states: ["gemini": "ready"]).note(selected: "gemini"))
+        XCTAssertNil(SecretaryAIPick(cli: "gemini", states: ["gemini": "ready"]).note(selected: "claude"))
+        let none = try XCTUnwrap(try result(#","ai":{"cli":null,"states":{"gemini":"not_installed","claude":"not_installed","codex":"login_needed"}}"#).ai)
+        XCTAssertNotNil(none.note(selected: "gemini"))
+    }
+
     // MARK: AppStore
 
     @MainActor func testStoreFollowsTheProjectModeAndKeepsOldBehaviourWithoutIt() throws {

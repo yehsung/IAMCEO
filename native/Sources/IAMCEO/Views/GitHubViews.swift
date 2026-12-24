@@ -24,7 +24,7 @@ struct GitHubLoading: ViewModifier {
     }
 }
 
-/// 홈과 현황의 'GitHub' 카드. 도는 검사, 실패, 맞출 것이 있을 때만 있다.
+/// 홈과 현황의 'GitHub' 카드. 도는 검사, 실패, 열린 PR, 받을 내용이 있을 때만 있다.
 struct GitHubCard: View {
     @Environment(AppStore.self) private var store
     @State private var open = false

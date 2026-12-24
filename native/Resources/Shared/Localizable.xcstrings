@@ -38351,6 +38351,16 @@
         }
       }
     },
+    "그사이 해결된 의견이 있어 목록을 새로 불러왔어요. 확인한 뒤 다시 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some comments were resolved in the meantime, so the list was reloaded. Check it and send again."
+          }
+        }
+      }
+    },
     "그사이 끝났거나 끌 수 없는 프로그램이에요." : {
       "localizations" : {
         "en" : {

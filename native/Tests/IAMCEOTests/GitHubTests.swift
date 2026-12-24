@@ -62,6 +62,11 @@ private actor FakeGitHub: GitHubService {
         XCTAssertFalse(target(.closed).isOpen); XCTAssertFalse(target(.merged).isOpen)
         var merged = target(.merged); merged.canSyncBase = true
         XCTAssertTrue(merged.isOpen)
+        // 브랜치에 바로 올린 것은 검사를 통과하면 할 일이 없다. PR 은 합칠 때까지 남는다.
+        var pushed = target(.passed); pushed.kind = .push
+        XCTAssertFalse(pushed.isOpen); XCTAssertTrue(target(.passed).isOpen)
+        pushed.state = .failed
+        XCTAssertTrue(pushed.isOpen)
     }
 
     func testOnlyHttpsLinksOpen() {
@@ -107,7 +112,7 @@ private actor FakeGitHub: GitHubService {
         await server.become(threads: [GitHubThread(id: "x")])
         await model.send(note: "", service: server)
         sent = await server.threadRequests
-        XCTAssertEqual(sent.count, 2); XCTAssertEqual(model.chosen, ["x"]); XCTAssertEqual(model.failure, "그사이 바뀌었습니다")
+        XCTAssertEqual(sent.count, 2); XCTAssertEqual(model.chosen, ["x"]); XCTAssertEqual(model.failure, "그사이 해결된 의견이 있어 목록을 새로 불러왔어요. 확인한 뒤 다시 보내 주세요.")
     }
 
     func testSyncReplacesTheStatus() async {

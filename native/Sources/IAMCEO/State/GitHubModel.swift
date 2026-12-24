@@ -155,8 +155,11 @@ struct RepeatableRequest {
             await load(service)
             return true
         } catch {
-            failure = GitHubText.reason(error) ?? String(localized: "보낸 결과를 확인하지 못했어요. 다시 눌러도 두 번 가지 않아요.")
-            if (error as? APIError)?.code == "changes_stale" { await load(service) }
+            if (error as? APIError)?.code == "changes_stale" {
+                // 같은 코드를 파일 변경에도 쓴다. 여기서 바뀐 것은 파일이 아니라 의견이다.
+                await load(service)
+                if failure == nil { failure = String(localized: "그사이 해결된 의견이 있어 목록을 새로 불러왔어요. 확인한 뒤 다시 보내 주세요.") }
+            } else { failure = GitHubText.reason(error) ?? String(localized: "보낸 결과를 확인하지 못했어요. 다시 눌러도 두 번 가지 않아요.") }
             return false
         }
     }
@@ -164,12 +167,12 @@ struct RepeatableRequest {
 
 extension GitHubTarget {
     var isChecking: Bool { state == .watching && noChecks != true }
-    /// 홈과 팀원 상세에 보일 만한 것: 끝난 것은 맞출 것이 남은 때만.
+    /// 홈과 팀원 상세에 보일 만한 것: 지켜보거나 할 일이 남은 것. PR 은 합치거나 닫을 때까지 남고, 브랜치에 바로 올린 것은 검사를 통과하면 끝이다.
     var isOpen: Bool {
         switch state {
-        case .watching, .passed, .failed: true
+        case .watching, .failed: true
+        case .passed, .stopped: kind == .pr
         case .merged: canSyncBase == true
-        case .stopped: kind == .pr
         case .closed, .unknown: false
         }
     }

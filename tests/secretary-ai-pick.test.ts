@@ -60,6 +60,34 @@ describe("고르는 차례", () => {
       expect(await logins.readiness("gemini", 1000)).toBe("login_needed");
     } finally { await logins.close?.(); }
   });
+
+  test("새로 읽으라고 하면 1분 안이라도 방금 끝낸 로그인을 안다. 갓 시작했거나 아직 도는 읽기는 겹쳐 띄우지 않는다", async () => {
+    let clock = 1_000_000, reads = 0, loggedIn = false, hold: Promise<void> | null = null;
+    const logins = new CliLogins({ claudeBin: "/bin/sh", codexBin: "/no/such/codex", geminiBin: "/no/such/agy", runDir: "/unused", now: () => clock, readAccount: async (cli: string) => {
+      reads++;
+      const seen = loggedIn;
+      await hold;
+      return { account: { cli, installed: true, loggedIn: seen, email: null, organization: null, plan: null, method: null, checkedAt: "" } as CliAccount, identity: null };
+    } } as unknown as ConstructorParameters<typeof CliLogins>[0]);
+    try {
+      expect(await logins.readiness("claude", 1000)).toBe("login_needed");
+      expect(await logins.readiness("claude", 1000, true)).toBe("login_needed");
+      expect(reads).toBe(1);
+      loggedIn = true; clock += 30_000;
+      expect(await logins.readiness("claude", 1000)).toBe("login_needed");
+      expect(reads).toBe(1);
+      expect(await logins.readiness("claude", 1000, true)).toBe("ready");
+      expect(reads).toBe(2);
+      const gate = Promise.withResolvers<void>();
+      hold = gate.promise; clock += 30_000;
+      const slow = logins.readiness("claude", 1000, true);
+      clock += 5_000;
+      const joined = logins.readiness("claude", 1000, true);
+      gate.resolve();
+      expect(await Promise.all([slow, joined])).toEqual(["ready", "ready"]);
+      expect(reads).toBe(3);
+    } finally { await logins.close?.(); }
+  });
 });
 
 describe("비서를 처음 켤 때", () => {
@@ -134,6 +162,52 @@ describe("비서를 처음 켤 때", () => {
     expect(await (await api("GET", path)).json()).toMatchObject({ mode: { cli: "gemini" }, ai: { cli: "gemini", states: { gemini: "unknown" } } });
     t.now(states("login_needed", "ready", "ready"));
     expect(await (await api("PUT", path, { enabled: true })).json()).toMatchObject({ mode: { enabled: true, cli: "claude" }, ai: { cli: "claude" } });
+  });
+
+  test("API: 셋 다 못 쓰던 화면에서 로그인한 뒤 그대로 켜면(앱은 자리만 채운 AI 를 보내지 않는다) 로그인한 AI 로 켜고, 껐다 켜도 그 AI 다", async () => {
+    const t = await world(states("not_installed", "login_needed", "not_installed")), api = await httpApi(t), path = `/api/projects/${t.project.id}/secretary`;
+    expect(await (await api("GET", path)).json()).toMatchObject({ mode: { cli: "gemini" }, ai: { cli: null } });
+    expect((await api("PUT", path, { enabled: true })).status).toBe(409);
+    t.now(states("not_installed", "ready", "not_installed"));
+    expect(await (await api("PUT", path, { enabled: true })).json()).toMatchObject({ mode: { enabled: true, cli: "claude" }, ai: { cli: "claude" } });
+    expect(t.store.getSecretary(t.project.id)).toMatchObject({ cli: "claude" });
+    await api("PUT", path, { enabled: false });
+    expect(await (await api("PUT", path, { enabled: true })).json()).toMatchObject({ mode: { enabled: true, cli: "claude" } });
+  });
+
+  test("켤 때는 못 쓴다고 나온 AI 만 새로 한 번 더 읽는다. 화면을 여는 GET 은 담아 둔 값을 쓴다", async () => {
+    const t = await started(), api = await httpApi(t), path = `/api/projects/${t.project.id}/secretary`, asked: string[] = [];
+    // 담아 둔 값은 로그인 전이고, 새로 읽으면 Gemini 는 방금 로그인돼 있다.
+    const old = states("login_needed", "ready", "login_needed");
+    t.orch.secretaryAiState = async (cli, fresh) => { asked.push(`${cli}${fresh ? "!" : ""}`); return fresh && cli === "gemini" ? "ready" : old[cli]; };
+    expect(await (await api("GET", path)).json()).toMatchObject({ mode: { cli: "claude" } });
+    expect(asked.sort()).toEqual(["claude", "codex", "gemini"]);
+    asked.length = 0;
+    expect(await (await api("PUT", path, { enabled: true })).json()).toMatchObject({ mode: { enabled: true, cli: "gemini" } });
+    expect(asked).toEqual(["gemini", "gemini!"]);
+  });
+
+  test("새로 읽어도 셋 다 못 쓰면 거절하고, AI 마다 두 번까지만 묻는다", async () => {
+    const t = await started(), asked: string[] = [];
+    t.orch.secretaryAiState = async (cli, fresh) => { asked.push(`${cli}${fresh ? "!" : ""}`); return "login_needed"; };
+    expect(await codeOf(() => t.orch.setSecretaryMode(t.project.id, { enabled: true, cli: "gemini" }))).toBe("secretary_no_ai");
+    expect(asked.sort()).toEqual(["claude", "claude!", "codex", "codex!", "gemini", "gemini!"]);
+  });
+
+  test("팀원 화면에서 바꾼 비서의 AI 는 설정에도 남아, 껐다 켜도 옛 AI 로 돌아가지 않는다", async () => {
+    const t = await secretaryOn({ cli: "gemini" }), api = await httpApi(t), path = `/api/projects/${t.project.id}/secretary`;
+    await until(() => !t.runner.isBusy(t.secretary.id), "비서 쉼");
+    expect((await api("PATCH", `/api/members/${t.secretary.id}`, { cli: "claude", modelOverride: "opus" })).status).toBe(200);
+    // 모델은 설정에 굳히지 않는다(AI 를 바꾸며 고른 값).
+    expect((await (await api("GET", path)).json()).mode).toEqual({ enabled: true, cli: "claude" });
+    await t.orch.setSecretaryMode(t.project.id, { enabled: false });
+    expect((await t.orch.setSecretaryMode(t.project.id, { enabled: true })).mode.cli).toBe("claude");
+    expect(t.store.requireMember(t.secretary.id)).toMatchObject({ cli: "claude", modelOverride: "opus" });
+    // 비서가 아닌 팀원의 AI 는 이 설정과 상관없다.
+    const lead = t.store.getConductor(t.project.id)!;
+    await until(() => !t.runner.isBusy(lead.id), "총괄 쉼");
+    await t.orch.patchMemberConfig(lead.id, { cli: lead.cli === "codex" ? "claude" : "codex" });
+    expect(t.store.getSecretaryMode(t.project.id).cli).toBe("claude");
   });
 
   test("상태를 물을 길이 없는 서버는 예전 그대로 Gemini 다", async () => {

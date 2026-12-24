@@ -2128,7 +2128,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     ctx.cliLogins = ownLogins;
     const logins = ownLogins;
     if ("accountRefresh" in ctx.orch) ctx.orch.accountRefresh = (cli, waitMs) => logins.refreshAccount(cli, waitMs);
-    if ("secretaryAiState" in ctx.orch) ctx.orch.secretaryAiState = cli => logins.readiness(cli, SECRETARY_AI_WAIT_MS);
+    if ("secretaryAiState" in ctx.orch) ctx.orch.secretaryAiState = (cli, fresh) => logins.readiness(cli, SECRETARY_AI_WAIT_MS, fresh);
   }
   if (!ctx.usage && process.env.IAMCEO_TEST !== "1") {
     ownUsage = new UsageCollector({ db: store.db, home: config.home, wrap: (name, work) => monitor.run(name, work) });

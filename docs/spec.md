@@ -649,9 +649,9 @@ core 업무 턴의 최종 결과가 없으면 기존 업무를 다시 실행하�
 
 비서는 Gemini·Claude·Codex 어느 것으로도 같은 일을 한다(시험 `tests/secretary-three-ai.test.ts` 가 주요 흐름을 셋 다로 돈다). 기본은 Gemini 다. 판정은 `server/secretary-ai.ts`.
 
-- **저절로 고르기**: 저장된 비서 모드 설정이 없는 프로젝트에서만. Gemini 가 `not_installed`·`login_needed`(로그인이나 agy 첫 설정이 남음)면 Claude, Codex 차례로 `ready` 인 것, 없으면 `unknown` 인 것을 고른다. Gemini 가 `unknown` 이면 Gemini 다. 상태는 `CliLogins.readiness`(계정 읽기 1분 캐시, 하나에 3초까지)이고, Gemini 를 쓸 수 있으면 다른 CLI 는 묻지 않는다. 저장된 AI 는 나중에 로그인이 풀려도 바꾸지 않는다.
+- **저절로 고르기**: 저장된 비서 모드 설정이 없는 프로젝트에서만. Gemini 가 `not_installed`·`login_needed`(로그인이나 agy 첫 설정이 남음)면 Claude, Codex 차례로 `ready` 인 것, 없으면 `unknown` 인 것을 고른다. Gemini 가 `unknown` 이면 Gemini 다. 상태는 `CliLogins.readiness`(계정 읽기 1분 캐시, 하나에 3초까지)이고, Gemini 를 쓸 수 있으면 다른 CLI 는 묻지 않는다. 켤 때(PUT)는 못 쓴다고 나온 AI 만 캐시를 건너뛰고 한 번 더 읽는다(방금 터미널에서 로그인한 것을 놓치지 않게). 저장된 AI 는 나중에 로그인이 풀려도 바꾸지 않는다. 팀원 화면(`PATCH /api/members/:id`)에서 비서의 AI 를 바꾸면 이 설정의 `cli` 도 그 값이 된다.
 - `GET /api/projects/:id/secretary`: 고른 적이 없으면 `mode.cli` 가 고른 AI 이고 `ai {cli|null, states}` 를 싣는다(저장하지 않는다. 옛 앱은 `mode.cli` 를 보이고 켤 때 그대로 보낸다). 고른 뒤에는 `ai` 가 없다.
-- `PUT …/secretary`: `cli` 를 적으면 그대로다. 빼면 고른 적이 없는 프로젝트에서는 서버가 고르고 응답에 `ai` 를 싣는다. 셋 다 쓸 수 없다고 알면 409 `secretary_no_ai` 이고 아무것도 저장하지 않는다. 처음 켜기가 실패하면 고른 적이 없던 때로 되돌린다. 앱은 서버가 상태를 모른 채(`unknown`) 고른 AI 를 대표가 건드리지 않고 켜면 `cli` 를 빼고 보낸다(그때의 상태로 다시 고른다).
+- `PUT …/secretary`: `cli` 를 적으면 그대로다. 빼면 고른 적이 없는 프로젝트에서는 서버가 고르고 응답에 `ai` 를 싣는다. 셋 다 쓸 수 없다고 알면 409 `secretary_no_ai` 이고 아무것도 저장하지 않는다. 처음 켜기가 실패하면 고른 적이 없던 때로 되돌린다. 앱은 서버가 상태를 모른 채(`unknown`) 골랐거나 쓸 수 있는 AI 가 없던(`ai.cli` 가 null) 때의 칸을 대표가 건드리지 않고 켜면 `cli` 를 빼고 보낸다(그때의 상태로 다시 고른다). 409 `secretary_no_ai` 를 받으면 설정을 다시 읽는다.
 - **기본 모델**: 설정에 모델이 없거나 다른 AI 의 모델이면 `secretaryDefaultModel` 이 지금 목록에서 고른다. Gemini 는 `gemini-4-neon`·low(실측), Claude 는 별칭 `sonnet`·low, Codex 는 받은 목록에서 설명이 균형형 → 빠른 것 → 첫째(Legacy 제외)·low, 목록을 받지 못했으면 모델은 CLI 기본·low. Claude·Codex 의 값은 실제 CLI 로 재지 않았다. 떠 있는 비서의 모델은 AI 를 바꾸거나 모델을 기본으로 되돌릴 때만 바뀐다.
 - **첫 답 준비**: 켤 때와 서버를 다시 띄울 때 세션을 미리 여는 것은 셋이 같다. 준비 턴은 agy 의 첫 입력 비용(약 6초) 때문이라 Gemini 에만 넣는다.
 - **턴 끝 글**: Codex 비서의 답도 자기 기록(`task_complete` 의 `last_agent_message`)에서 읽는다(`server/runner/codex-turn.ts` `readCodexTurnFinal`). 멈춘 턴은 빈 글이다. 총괄·팀장의 끝 글은 지금처럼 싣지 않는다.

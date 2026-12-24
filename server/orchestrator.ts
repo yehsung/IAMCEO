@@ -3138,8 +3138,20 @@ export class Orchestrator implements OrchestratorApi {
     // 0.4.0: Claude·Codex 비서도 같다.
     const applied = before.kind === "secretary" ? this.secretaryDefaultPatch(before, patch) : patch;
     const updated = await this.usageSwitch.applyMemberConfig(memberId, applied, outcome);
+    if (patch.cli) this.rememberSecretaryCli(memberId, patch.cli);
     if (!patch.cli || patch.cli === beforeCli) this.rememberSecretaryModel(updated, patch);
     return updated;
+  }
+
+  /**
+   * 0.4.0: 팀원 화면에서 바꾼 비서의 AI 도 비서 모드 설정에 남긴다. 남기지 않으면 설정 화면에 옛 AI 가 보이고, 껐다 켤 때 말없이 그 AI 로 돌아갔다.
+   * 모델·effort 는 덮지 않는다(rememberSecretaryModel). 비서 모드 설정이 바꾼 것이면 이미 같은 값이라 아무 일도 없다.
+   */
+  private rememberSecretaryCli(memberId: string, asked: CliProvider): void {
+    try {
+      const member = this.store.getMember(memberId);
+      if (member?.kind === "secretary" && member.cli === asked) this.store.setSecretaryMode(member.projectId, { cli: asked });
+    } catch (e) { console.warn(`${memberId}: 비서 AI 설정을 남기지 못했습니다:`, (e as Error).message); }
   }
 
   /**
@@ -4087,8 +4099,11 @@ export class Orchestrator implements OrchestratorApi {
     }
   }
 
-  /** 0.4.0: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts, CliLogins.readiness). 없으면 저절로 고르지 않는다(Gemini). */
-  secretaryAiState: ((cli: CliProvider) => Promise<SecretaryAiState>) | null = null;
+  /**
+   * 0.4.0: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts, CliLogins.readiness). 없으면 저절로 고르지 않는다(Gemini).
+   * fresh 면 담아 둔 계정을 믿지 않고 새로 읽는다.
+   */
+  secretaryAiState: ((cli: CliProvider, fresh?: boolean) => Promise<SecretaryAiState>) | null = null;
 
   /**
    * 0.4.0: 대표가 아직 비서 AI 를 고르지 않은 프로젝트에 서버가 고른 AI(설정 화면이 미리 보인다). 저장된 설정이 있으면 null 이다: 고른 AI 는
@@ -4100,11 +4115,22 @@ export class Orchestrator implements OrchestratorApi {
     return pickSecretaryAi(cli => read(cli).catch(() => "unknown" as const));
   }
 
-  /** 0.4.0: 처음 켤 때의 AI. asked(요청이 적은 AI)가 있으면 그대로 두되, 그것도 다른 것도 못 쓰면 켜지 않고 무엇을 할지 알린다. */
+  /**
+   * 0.4.0: 처음 켤 때의 AI. asked(요청이 적은 AI)가 있으면 그대로 두되, 그것도 다른 것도 못 쓰면 켜지 않고 무엇을 할지 알린다.
+   * 못 쓴다고 나온 AI 는 새로 한 번 더 읽는다: 방금 터미널에서 로그인한 것을 1분 담아 둔 값으로 거절하거나 다른 AI 로 굳히지 않는다.
+   */
   private async firstSecretaryAi(projectId: string, asked?: CliProvider): Promise<SecretaryAiPick | null> {
-    if (asked && this.secretaryAiState && !this.store.secretaryModeSaved(projectId) && !secretaryAiBlocked(await this.secretaryAiState(asked).catch(() => "unknown" as const))) return null;
-    const pick = await this.secretaryAi(projectId);
-    if (pick && !pick.cli) throw new ApiError(409, ERROR_CODES.secretary_no_ai.ko, "secretary_no_ai");
+    const ask = this.secretaryAiState;
+    if (!ask || this.store.secretaryModeSaved(projectId) || this.store.requireProject(projectId).isHq) return null;
+    const seen = new Map<CliProvider, Promise<SecretaryAiState>>();
+    const read = (cli: CliProvider): Promise<SecretaryAiState> => {
+      let state = seen.get(cli);
+      if (!state) seen.set(cli, state = ask(cli).catch(() => "unknown" as const).then(known => secretaryAiBlocked(known) ? ask(cli, true).catch(() => known) : known));
+      return state;
+    };
+    if (asked && !secretaryAiBlocked(await read(asked))) return null;
+    const pick = await pickSecretaryAi(read);
+    if (!pick.cli) throw new ApiError(409, ERROR_CODES.secretary_no_ai.ko, "secretary_no_ai");
     return pick;
   }
 

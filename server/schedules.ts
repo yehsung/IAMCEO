@@ -31,11 +31,11 @@ const RUNS_KEPT = 200;
 interface Row {
   id: string; project_id: string; title: string; quote: string; source_ids_json: string; repeat: ScheduleRepeat; local_date: string | null; weekdays_json: string | null; month_day: number | null;
   local_time: string; time_zone: string; next_at: number | null; state: ScheduleState; revision: number; ever_repeat: number; created_at: number; updated_at: number;
-  archived: number; runner_enabled: number; is_hq: number;
+  archived: number; runner_enabled: number; is_hq: number; reminder: number;
   run_due: number | null; run_at: number | null; run_outcome: "sent" | "missed" | "skipped" | null; run_message: string | null;
 }
 // 마지막 실행은 예약마다 한 줄이다(UNIQUE(schedule_id, due_at) 의 색인을 탄다).
-const SELECT = `SELECT s.*, p.archived, p.runner_enabled, p.is_hq, r.due_at AS run_due, r.created_at AS run_at, r.outcome AS run_outcome, r.message_id AS run_message
+const SELECT = `SELECT s.*, EXISTS (SELECT 1 FROM secretary_openers o WHERE o.project_id = s.project_id AND o.kind = 'promise' AND json_extract(o.facts_json, '$.scheduleId') = s.id) AS reminder, p.archived, p.runner_enabled, p.is_hq, r.due_at AS run_due, r.created_at AS run_at, r.outcome AS run_outcome, r.message_id AS run_message
   FROM schedules s JOIN projects p ON p.id = s.project_id
   LEFT JOIN schedule_runs r ON r.schedule_id = s.id AND r.due_at = (SELECT MAX(due_at) FROM schedule_runs WHERE schedule_id = s.id)`;
 const ORDER = "ORDER BY CASE s.state WHEN 'missed' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, s.next_at, s.created_at, s.id";
@@ -89,7 +89,7 @@ export class Schedules {
     return {
       id: row.id, projectId: row.project_id, title: row.title, quote: row.quote, sourceMessageId: (JSON.parse(row.source_ids_json) as string[])[0]!,
       ...whenOf(row), timeZone: row.time_zone, nextAt: row.next_at === null ? null : iso(row.next_at), state: row.state, revision: row.revision,
-      ...(waiting ? { waiting } : {}),
+      ...(waiting ? { waiting } : {}), ...(row.reminder ? { reminder: true as const } : {}),
       ...(row.run_outcome ? { lastRun: { dueAt: iso(row.run_due!), at: iso(row.run_at!), outcome: row.run_outcome, ...(row.run_message ? { messageId: row.run_message } : {}) } } : {}),
       createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
     };

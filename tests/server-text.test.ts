@@ -683,6 +683,8 @@ describe("영어 문장의 쓸모", () => {
       "server/runs.ts",
       // 0.4.0 예약의 실행(S2).
       "server/schedule-runs.ts",
+      // 0.4.0 약속 챙기기, 지난 결재의 답을 더는 따르지 않기.
+      "server/promises.ts", "server/decision-retire.ts",
       // 0.4.0 빌드 줄(S3).
       "server/build-lane.ts",
       // 0.4.0 입력칸에 남은 글(S12, A-8).

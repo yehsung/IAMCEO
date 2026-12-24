@@ -12,7 +12,7 @@ import { UNDO_MAX } from "./provisional-book.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
 import { runTool } from "./runs.ts";
-import { maySchedule, runSchedule, SCHEDULE_DESCRIPTION, ScheduleSchema, type ScheduleToolArgs } from "./schedule-tool.ts";
+import { maySchedule, runSchedule, SCHEDULE_DESCRIPTION, SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, ScheduleSchema, type ScheduleOfferArgs, type ScheduleToolArgs } from "./schedule-tool.ts";
 import { mayRemember } from "./owner-memory-read.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { FirstTalkSchema, mayFirstTalk, runFirstTalk, type FirstTalkArgs } from "./first-talk.ts";
@@ -38,6 +38,7 @@ import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems,
 import { checkFile, type OwnerTextArg } from "./flows/text-checks.ts";
 import { RECALL_DESCRIPTION, RECALL_LIMITS, RecallSchema, runRecall, type RecallArgs } from "./recall.ts";
 import { mayRecall } from "./recall-may.ts";
+import { promisesOn } from "./promises.ts";
 import { rememberDef, rememberMode, runRemember } from "./remember-tool.ts";
 import { repoFactsLine } from "./repo-facts.ts";
 import { stripControls } from "./text.ts";
@@ -211,7 +212,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - recall(0.4.0): 지난 기록을 찾는 비서(recall-may.ts mayRecall). 비서의 post 에 sources 칸도 함께 생긴다.
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; mergeCards: boolean; checks: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean }
+interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; mergeCards: boolean; checks: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean; /** 대표의 약속을 챙기는 비서(0.4.0). */ promises: boolean }
 type FlowFlag = Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
@@ -224,6 +225,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
     first_talk: typeof store?.secretaryModeOn === "function" && mayFirstTalk(store as Store, member),
     recall: typeof store?.secretaryModeOn === "function" && mayRecall(store as Store, member),
     notes: typeof store?.secretaryModeOn === "function" && rememberMode(store as Store, member).notes,
+    promises: typeof store?.secretaryModeOn === "function" && promisesOn(store as Store, member),
     interject: flow("interject", lead),
     provisional: flow("provisional", lead || worker || member.kind === "secretary"),
     github: flow("github", lead),
@@ -1443,6 +1445,10 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
   ];
 }
 
+/** 약속도 챙기는 비서의 schedule(0.4.0). offer 만 비서의 말로 나가고 나머지는 같다. */
+const SCHEDULE_OFFER: Tool<any> = tool(SCHEDULE_OFFER_DESCRIPTION, ScheduleOfferSchema, (orch, member, { reply: lead, ...a }: ScheduleOfferArgs) =>
+  reply(a.action === "offer" ? JSON.stringify({ ...orch.offerPromise(member, { ...a, reply: lead }), next: SECRETARY_SPOKE }) : runSchedule(orch.store, member, a as ScheduleToolArgs)));
+
 /**
  * 이름이 같은 도구의 판. 비서는 SECRETARY_VARIANTS. 그 밖은 이름마다 깃발로 고른다: 작업본을 켠 프로젝트의 team_add 는 workspace 판(PM 이어도 같은 판이고
  * PM 응답은 처리 안에서 가른다), PM 은 PM_VARIANTS 에 있으면 그것, 아니면 TOOLS. 0.3.5: 자동 검사 깃발이면 WORKER_CHECK_VARIANTS·PM_CHECK_VARIANTS 가 먼저다.
@@ -1450,6 +1456,7 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
  */
 const isFlowTool = (name: ToolName | FlowToolName): name is FlowToolName => name === "github" || name === "run" || (TALK_TOOLS as readonly string[]).includes(name);
 function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName): Tool {
+  if (name === "schedule" && flags.promises) return SCHEDULE_OFFER;
   if (name === "remember") return { ...FLOW_TOOLS.remember!, ...rememberDef({ notes: flags.notes, forget: flags.recall, asks: member.kind === "secretary" }) };
   return isFlowTool(name) ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);
 }

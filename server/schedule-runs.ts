@@ -6,6 +6,7 @@ import type { Attachment, Delivery, Member, Message, Schedule, SendMessageReq } 
 import { langsParam, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { bracketed, formatSystem, guardLines } from "./delivery-text.ts";
 import { V040_READY } from "./project-flow.ts";
+import { reminderDue } from "./promises.ts";
 import { originTexts, scheduledRun } from "./schedule-consent.ts";
 import { isTimeZone, localAt, momentText, nextAfter, stampText } from "./schedule-time.ts";
 import { schedules, type Schedules } from "./schedules.ts";
@@ -79,6 +80,15 @@ export class ScheduleRunner {
     const now = this.book.now(), due = lastDue(schedule, now), before = this.book.hasRun(schedule.id, due);
     // 이미 적힌 시각이다(시계가 뒤로 갔다). 글을 또 넣지 않고 다음으로 넘긴다.
     if (before) { this.store.transaction(() => this.book.advance(schedule, due, before === "missed" ? "missed" : "done")); return null; }
+    // 대표가 스스로 할 일이면 그 말을 다시 넣지 않고 알리기만 한다. 늦었어도 그날이면 알리고, 지났으면 놓쳤다고 하지 않는다(했는지 한 번 묻는 것이 남아 있다).
+    const reminder = reminderDue(this.store, schedule, due, now);
+    if (reminder) {
+      this.store.transaction(() => {
+        this.book.record(schedule, due, reminder.text ? "sent" : "skipped");
+        if (reminder.text) this.say(schedule.projectId, reminder.text, "알림", reminder.note);
+      });
+      return null;
+    }
     if (now - due > SCHEDULE_LATE_MS) {
       const next = this.store.transaction(() => this.book.record(schedule, due, "missed"));
       missed.push({ schedule, dueAt: due, next });

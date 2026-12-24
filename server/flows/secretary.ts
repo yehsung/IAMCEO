@@ -20,6 +20,8 @@ import { openers } from "../openers.ts";
 import { namesIt, nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
+import type { ScheduleOfferArgs } from "../schedule-tool.ts";
+import { prepareOffer, saveAsked, withChoices } from "../promises.ts";
 import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
@@ -896,6 +898,19 @@ export class SecretaryFlows {
     return replied;
   }
 
+  /** 0.4.0: 비서의 답 끝에 대표의 약속을 다시 알려 드릴지 묻는 말과 단추를 단다(promises.ts). 예약은 대표가 좋다고 한 뒤에 서버가 만든다. */
+  offerPromise(member: Member, args: ScheduleOfferArgs): { asked: string } {
+    const secretary = this.requireSecretary(member), { key, facts } = prepareOffer(this.store, secretary, args), lead = args.reply?.trim();
+    const message = this.store.transaction(() => {
+      const message = recordSecretaryAnswer(this.store, secretary, [...lead ? [lead] : [], withChoices(this.store, facts)].join("\n\n"), { news: false, choices: facts.choices });
+      if (message) saveAsked(this.store, secretary.projectId, "promise", key, facts, message.id, schedules(this.store).now());
+      return message;
+    });
+    if (!message) throw new ApiError(409, ERROR_CODES.promise_off.ko, "promise_off");
+    this.markAnswered(secretary);
+    return { asked: facts.question };
+  }
+
   /** 0.3.1(C3): 비서가 이 턴에 request.reply 로 대표에게 답했다. 턴 끝 글은 버린다(post 와 같다). */
   private markAnswered(member: Member): void {
     const ctx = this.port.turnContext(member.id);
@@ -1267,6 +1282,8 @@ export interface SecretaryAnswerOptions {
    * (겹침 막기 handledNewsItems), 덧붙임·취소의 '네, 전할게요'가 같은 요청의 막힘 소식을 '이미 전함'으로 지웠다. 요청 카드는 owner_requests.reply_message_id 로 잇는다.
    */
   news?: boolean;
+  /** 0.4.0: 글 아래 단추(약속을 다시 알려 드릴지 묻는 글). */
+  choices?: string[];
 }
 
 /**
@@ -1291,7 +1308,7 @@ export function recordSecretaryAnswer(store: Store, secretary: Member, text: str
     if (briefing?.messageId) return null;
     const kind = options.news === false ? "답변" : briefing ? "알림" : newsAnswerKind(store, deliveries);
     const message = store.createMessage({ projectId: secretary.projectId, memberId: secretary.id, who: secretary.name, kind, body,
-      replyTo: replyTarget(store, deliveries), decisionId: links.decisionId ?? null, requestId, ...(memory ? { memory } : {}) });
+      replyTo: replyTarget(store, deliveries), decisionId: links.decisionId ?? null, requestId, ...(memory ? { memory } : {}), ...(options.choices ? { choices: options.choices } : {}) });
     store.noteDelegationPost(secretary.id, body);
     if (briefing) openers(store).told(briefing, message.id);
     markOwnerMemory(store, secretary, message.id, since);

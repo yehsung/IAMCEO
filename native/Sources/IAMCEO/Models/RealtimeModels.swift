@@ -125,6 +125,12 @@ struct CapabilityFlags: Codable, Sendable {
     var requestItems: Bool? = nil
     /// 0.3.5: 상태 동기화에서 바뀐 칸만 주는 서버(SyncParts). 옛 서버는 없다(예전처럼 전체를 받는다).
     var syncParts: Bool? = nil
+    /// 0.4.0: 예약(GET /api/projects/:id/schedules, PATCH·DELETE /api/schedules/:id)을 아는 서버. 옛 서버는 없다(예약 칸을 그리지 않는다).
+    var schedules: Bool? = nil
+    /// 0.4.0: 비서가 대표를 부르는 이름(Settings.ownerAddress)을 받는 서버. 옛 서버는 없다(이름 칸을 그리지 않는다).
+    var ownerAddress: Bool? = nil
+    /// 0.4.0: 본사를 비서처럼 쓸 수 있는 서버(Project.hqSecretary). 화면은 이 값이 아니라 그 칸으로 가른다.
+    var hqSecretary: Bool? = nil
 }
 
 /// Both legacy invalidations and v2 changes retain the original domain payload.

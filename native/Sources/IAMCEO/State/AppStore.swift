@@ -142,6 +142,8 @@ final class AppStore: ProjectManagementStore {
     private(set) var requestSummary: OwnerRequestSummary?
     /// 0.3.1(R3): 지금 프로젝트의 결정 기록 판(Project.secretary.recordRevision). 바뀌면 열린 결정 기록 화면이 다시 읽는다.
     private(set) var recordRevision: String?
+    /// 0.4.0: 지금 프로젝트의 예약 요약(Project.schedules). 예약을 만든 적이 없거나 옛 서버면 nil.
+    private(set) var projectSchedules: ProjectSchedules?
     /// 0.3.1(A3·A8): 요청판 목록(대화 안 요청 카드·Mac 오른쪽 칸·시트가 함께 쓴다).
     let requestBoard = RequestBoardPanel()
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
@@ -158,6 +160,10 @@ final class AppStore: ProjectManagementStore {
     var serverGlancePush = false
     /// 0.3.5: 서버가 요청 항목을 주는가(capabilities.requestItems). 아니면 요청 카드·요청판·결재 카드가 0.3.4 그대로다.
     var serverRequestItems = false
+    /// 0.4.0: 서버가 예약을 아는가(capabilities.schedules). 아니면 아잉이 화면에 '예약' 칸이 없다.
+    var serverSchedules = false
+    /// 0.4.0: 서버가 부르는 이름을 받는가(capabilities.ownerAddress). 아니면 이름 칸이 없다.
+    var serverOwnerAddress = false
     /// 0.3.4: 위젯을 눌러 들어온 화면. 연결되어 프로젝트가 열리면 옮기고 지운다(openPendingGlance).
     var pendingGlance: GlanceDestination?
     /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
@@ -577,6 +583,7 @@ final class AppStore: ProjectManagementStore {
         if requestSummary != summary { requestSummary = summary }
         let revision = project?.secretaryMode?.recordRevision
         if recordRevision != revision { recordRevision = revision }
+        if projectSchedules != project?.schedules { projectSchedules = project?.schedules }
         if let teamPM, teamProject != nil, teamProject == stateProjectID { retargetTeamThread(from: teamPM) } else { parkedTeamPM = nil }
         let notices = state?.deliveryNotices?.version == 2 ? state?.deliveryNotices : nil
         if deliveryNotices != notices { deliveryNotices = notices }
@@ -666,6 +673,7 @@ final class AppStore: ProjectManagementStore {
         serverArchiveLite = false; serverSecretaryMode = false; serverSecretaryChat = false; serverSecretaryCharacters = false
         serverDecisionRecord = false; serverDecisionReanswer = false
         serverGlance = false; serverGlancePush = false; serverRequestItems = false
+        serverSchedules = false; serverOwnerAddress = false
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
         if !sameServer { serverHostStatus = nil }
@@ -2649,6 +2657,8 @@ final class AppStore: ProjectManagementStore {
         // An older server has no such setting (nil); never send it there, the strict schema would refuse the whole save.
         if base.reportLanguage != nil, base.reportLanguage != draft.reportLanguage { patch.reportLanguage = draft.reportLanguage }
         if base.idleSleepHours != nil, base.idleSleepHours != draft.idleSleepHours { patch.idleSleepHours = draft.idleSleepHours }
+        // 부르는 이름을 받지 않는 서버에서는 고칠 자리가 없어 실리지 않는다. 비우면 빈 글자를 보내 처음 값으로 되돌린다.
+        if (base.ownerAddress ?? "") != (draft.ownerAddress ?? "") { patch.ownerAddress = draft.ownerAddress ?? "" }
         // CLI 마다의 직급표에서 고친 칸만(모델·effort 따로). 고친 것이 없으면 그 표는 싣지 않는다.
         for cli in RankSettingsCLI.allCases {
             let before = base[keyPath: cli.ranksKeyPath], after = draft[keyPath: cli.ranksKeyPath]

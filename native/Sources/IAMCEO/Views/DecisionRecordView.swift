@@ -93,12 +93,13 @@ enum DecisionRecordText {
         default: removed
         }
     }
-    /// 지난 기록 줄의 정한 이·때: '대표님이 정함 · 3일 전' / '비서가 정함 · …'.
+    /// 지난 기록 줄의 그만둔 이·때: '대표님이 그만 따르기로 함 · 3일 전' / '비서가 그만 따르게 함 · …'. '정함'이라고 하면 그 결정을 내린 이로 읽힌다.
     static func endedMeta(_ rule: OwnerRule, now: Date = Date()) -> String {
         var who = ""
         if rule.endedAs != "superseded" && rule.endedAs != "request_closed" {
-            if rule.removedByOwner { who = String(localized: "대표님이 정함") }
-            else if let by = rule.removedBy, !by.isEmpty { who = by.hasPrefix("대표") ? String(localized: "대표님이 정함") : String(localized: "\(by)\(subjectParticle(by)) 정함") }
+            let owner = String(localized: "대표님이 그만 따르기로 함")
+            if rule.removedByOwner { who = owner }
+            else if let by = rule.removedBy, !by.isEmpty { who = by.hasPrefix("대표") ? owner : String(localized: "\(by)\(subjectParticle(by)) 그만 따르게 함") }
         }
         return [who, relativeTime(rule.removedAt ?? rule.createdAt, now: now)].filter { !$0.isEmpty }.joined(separator: " · ")
     }

@@ -620,7 +620,9 @@ final class SecretaryScreensTests: XCTestCase {
     func testStoppingADecisionIsNotDeletingIt() {
         let ended = OwnerRule(id: "r", text: "글꼴은 하나만", removedAt: "2026-12-20T00:00:00.000Z", endedAs: "removed", removedByOwner: true)
         XCTAssertEqual(DecisionRecordText.remove, "더는 따르지 않기"); XCTAssertEqual(DecisionRecordText.ended(ended), "따르지 않음")
-        XCTAssertTrue(DecisionRecordText.endedMeta(ended).hasPrefix("대표님이 정함"))
+        XCTAssertTrue(DecisionRecordText.endedMeta(ended).hasPrefix("대표님이 그만 따르기로 함"))
+        // '비서가 정함'이면 비서가 그 결정을 내린 것으로 읽힌다.
+        XCTAssertTrue(DecisionRecordText.endedMeta(OwnerRule(id: "r", text: "가", removedAt: "2026-12-20T00:00:00.000Z", removedBy: "비서", endedAs: "removed")).hasPrefix("비서가 그만 따르게 함"))
         for text in [DecisionRecordText.confirmMessage(ended), DecisionRetireText.confirmDetail] {
             XCTAssertTrue(text.contains("기록은 남고, 이미 끝난 일과 코드는 그대로예요")); XCTAssertFalse(text.contains("되돌"))
         }

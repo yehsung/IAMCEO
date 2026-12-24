@@ -122,6 +122,37 @@ enum RecallFixture {
         XCTAssertNil(APIError(status: 400, message: "", code: "note_too_long").changedNote)
     }
 
+    /// 고치기를 연 채 다른 프로젝트로 갔다(Mac 의 설정 창). 그 줄의 프로젝트에 저장하고 지우며, 지금 목록은 건드리지 않는다.
+    func testTheNoteStaysInItsOwnProject() async {
+        let other = ProjectNote(id: "z", text: "다른 곳의 줄")
+        let server = FakeNotes(["p": [printer, poster], "q": [other]]), model = ProjectNotesModel()
+        await model.load(projectID: "p", server)
+        let opened = model.projectID
+        await model.load(projectID: "q", server)
+        let saved = await model.save("담당자는 박 대리", of: printer, in: opened, server)
+        XCTAssertEqual(saved, .done)
+        await server.fail(APIError(status: 500, message: "지우지 못했습니다"))
+        let refused = await model.delete(poster, in: opened, server)
+        XCTAssertEqual(refused, .failed("지우지 못했습니다"), "지우지 못했는데 지운 것처럼 닫지 않는다")
+        let deleted = await model.delete(poster, in: opened, server)
+        XCTAssertEqual(deleted, .done)
+        let sent = await server.deleted, left = try? await server.projectNotes(projectID: "p").notes.map(\.text)
+        XCTAssertEqual(sent, ["p/b", "p/b"]); XCTAssertEqual(left, ["담당자는 박 대리"])
+        XCTAssertEqual(model.notes, [other]); XCTAssertNil(model.failure)
+    }
+
+    /// 지우려는 줄을 그 사이 비서가 새 줄로 바꿨다. 옛 줄만 지우고 끝난 척하지 않는다.
+    func testDeletingAReplacedNoteShowsTheNewOne() async {
+        let server = FakeNotes(["p": [printer, poster]]), model = ProjectNotesModel()
+        await model.load(projectID: "p", server)
+        await server.fail(changed("c", "포스터는 500장", revision: 1))
+        let outcome = await model.delete(poster, server)
+        XCTAssertEqual(outcome, .changed(ProjectNote(id: "c", text: "포스터는 500장", revision: 1))); XCTAssertEqual(model.notes?.map(\.id), ["a", "c"])
+        await server.fail(changed("d", "담당자는 이 부장", revision: 1))
+        await model.remove(printer, server)
+        XCTAssertEqual(model.failure, ProjectNotesText.changed); XCTAssertEqual(model.notes?.map(\.id), ["d", "c"])
+    }
+
     func testWhatCanBeSaved() {
         XCTAssertFalse(ProjectNotesModel.canSave(" ", of: printer)); XCTAssertFalse(ProjectNotesModel.canSave(" 인쇄소  담당자는 김 과장", of: printer))
         XCTAssertTrue(ProjectNotesModel.canSave(String(repeating: "가", count: 120), of: printer)); XCTAssertFalse(ProjectNotesModel.canSave(String(repeating: "가", count: 121), of: printer))

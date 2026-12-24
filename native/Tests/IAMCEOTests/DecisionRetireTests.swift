@@ -31,6 +31,9 @@ import XCTest
         let retired = try read(#"{"id":"d","retiredAt":"2026-12-25T03:00:00.000Z"}"#)
         XCTAssertEqual(DecisionRetireText.state(retired), "지금은 따르지 않아요 · 12월 25일")
         XCTAssertEqual(try JSONDecoder().decode(Decision.self, from: JSONEncoder().encode(retired)).retiredAt, retired.retiredAt)
+        let kept = try JSONDecoder().decode(DecisionRetireResult.self, from: Data(#"{"id":"d","retiredAt":"2026-12-25T03:00:00.000Z","keptRules":[{"id":"r","text":"가"},{"id":"s","text":"나"}]}"#.utf8))
+        XCTAssertEqual(kept.decision.retiredAt, retired.retiredAt); XCTAssertEqual(kept.keptRules, 2)
+        XCTAssertEqual(try JSONDecoder().decode(DecisionRetireResult.self, from: Data(#"{"id":"d"}"#.utf8)).keptRules, 0)
         XCTAssertTrue(try JSONDecoder().decode(Schedule.self, from: Data(#"{"id":"s","reminder":true}"#.utf8)).reminder)
         XCTAssertFalse(try JSONDecoder().decode(Schedule.self, from: Data(#"{"id":"s"}"#.utf8)).reminder)
     }

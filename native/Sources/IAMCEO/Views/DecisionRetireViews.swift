@@ -9,10 +9,22 @@ enum DecisionRetireText {
     static var confirm: String { String(localized: "이 답을 더는 따르지 않을까요?") }
     static var confirmDetail: String { String(localized: "비서와 팀이 앞으로 이 답을 근거로 일하지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요.") }
     static var failed: String { String(localized: "바꾸지 못했어요. 다시 눌러 주세요.") }
+    static func kept(_ count: Int) -> String { String(localized: "이 답과 이어진 결정 기록 \(count)개는 계속 따라요. 바꾸려면 결정 기록을 열어 주세요.") }
     static func state(_ decision: Decision) -> String? {
         guard let at = decision.retiredAt else { return nil }
         let day = parseISODate(at).map { appFormatted($0, ko: "M월 d일", en: "MMMd") }
         return [String(localized: "지금은 따르지 않아요"), day].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// 서버의 답: 바뀐 카드와, 그 답과 이어졌지만 아직 따르는 결정 기록. 기록은 함께 끝나지 않는다.
+struct DecisionRetireResult: Decodable, Sendable {
+    let decision: Decision
+    let keptRules: Int
+    private struct Kept: Decodable { var keptRules: [Rule]?; struct Rule: Decodable { var id: String } }
+    init(from decoder: any Decoder) throws {
+        decision = try Decision(from: decoder)
+        keptRules = (try? Kept(from: decoder))?.keptRules?.count ?? 0
     }
 }
 
@@ -29,7 +41,7 @@ extension AppStore {
     func canRetire(_ decision: Decision) -> Bool { usesRetire && decision.projectId == selectedProjectID && decision.holdsAnswer }
 
     /// 바뀐 카드. 실패하면 nil 이고 까닭은 errorMessage 에 있다.
-    func retireDecision(_ decision: Decision, retired: Bool) async -> Decision? {
+    func retireDecision(_ decision: Decision, retired: Bool) async -> DecisionRetireResult? {
         await mutate("decision:\(decision.id)") { try await $0.retireDecision(id: decision.id, retired: retired) }
     }
 }
@@ -55,6 +67,8 @@ struct DecisionRetireControl: View {
     @State private var asking = false
     @State private var busy = false
     @State private var problem: String?
+    /// 방금 따르지 않기로 한 답과 이어진 결정 기록 수.
+    @State private var kept = 0
 
     var body: some View {
         let retired = decision.retiredAt != nil, name = retired ? DecisionRetireText.resume : DecisionRetireText.stop
@@ -72,6 +86,7 @@ struct DecisionRetireControl: View {
                 Button(DecisionRetireText.stop) { change(to: true) }
                 Button("취소", role: .cancel) {}
             } message: { Text(DecisionRetireText.confirmDetail) }
+            if retired, kept > 0 { Text(DecisionRetireText.kept(kept)).font(CEFont.note).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true) }
             if let problem { ErrorLine(text: problem) }
         }
     }
@@ -80,7 +95,7 @@ struct DecisionRetireControl: View {
         guard !busy else { return }
         busy = true; problem = nil
         Task {
-            if let changed = await store.retireDecision(decision, retired: retired) { onChange(changed) }
+            if let changed = await store.retireDecision(decision, retired: retired) { kept = changed.keptRules; onChange(changed.decision) }
             else { problem = store.errorMessage ?? DecisionRetireText.failed }
             busy = false
         }

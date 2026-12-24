@@ -20,7 +20,7 @@ extension APIClient {
     }
 
     /// 끝난 결재의 답을 더는 따르지 않거나(true) 다시 따른다(false). 답과 기록, 끝난 일과 코드는 그대로다.
-    func retireDecision(id: String, retired: Bool) async throws -> Decision {
+    func retireDecision(id: String, retired: Bool) async throws -> DecisionRetireResult {
         try await send("/api/decisions/\(Self.segment(id))/retire", body: ["retired": retired])
     }
 

@@ -20,7 +20,8 @@ extension APIClient: ProjectNoteService {}
     private(set) var failure: String?
     /// 지우는 중인 줄.
     private(set) var removing: Set<String> = []
-    @ObservationIgnored private var projectID: String?
+    /// 지금 목록의 프로젝트.
+    @ObservationIgnored private(set) var projectID: String?
     @ObservationIgnored private var ticket = 0
 
     /// projectID 가 nil 이면 이 프로젝트에는 그런 목록이 없다. 프로젝트가 바뀌면 앞 프로젝트의 줄을 바로 비운다.
@@ -49,8 +50,9 @@ extension APIClient: ProjectNoteService {}
         return !next.isEmpty && left(text) >= 0 && next != note.text
     }
 
-    func save(_ text: String, of note: ProjectNote, _ service: (any ProjectNoteService)?) async -> Outcome {
-        guard let projectID, let service else { return .failed(OwnerMemoryText.offline) }
+    /// project 는 그 줄을 연 프로젝트다. 고치는 사이 다른 프로젝트로 갔어도 그 줄의 프로젝트에 저장한다. 없으면 지금 목록의 것이다.
+    func save(_ text: String, of note: ProjectNote, in project: String? = nil, _ service: (any ProjectNoteService)?) async -> Outcome {
+        guard let projectID = project ?? self.projectID, let service else { return .failed(OwnerMemoryText.offline) }
         let next = OwnerMemoryModel.cleaned(text)
         do {
             let saved = try await service.patchProjectNote(projectID: projectID, id: note.id, request: ProjectNotePatchRequest(expectedRevision: note.revision, text: next)).note
@@ -82,27 +84,34 @@ extension APIClient: ProjectNoteService {}
 
     /// 목록에서 바로 지울 때: 이유를 목록 위에 보인다.
     func remove(_ note: ProjectNote, _ service: (any ProjectNoteService)?) async {
-        if let problem = await delete(note, service) { failure = problem }
+        let project = projectID, outcome = await delete(note, service)
+        guard project == projectID else { return }
+        switch outcome {
+        case .done, .gone: break
+        case .changed: failure = ProjectNotesText.changed
+        case .failed(let reason): failure = reason
+        }
     }
-    /// 성공이면 nil, 실패면 보일 이유.
-    func delete(_ note: ProjectNote, _ service: (any ProjectNoteService)?) async -> String? {
-        guard let projectID, !removing.contains(note.id) else { return nil }
-        guard let service else { return OwnerMemoryText.offline }
+    /// project 는 그 줄을 연 프로젝트다(save 와 같다). 그 사이 비서가 새 줄로 바꿨으면 지우지 않고 새 줄을 준다.
+    func delete(_ note: ProjectNote, in project: String? = nil, _ service: (any ProjectNoteService)?) async -> Outcome {
+        guard let projectID = project ?? self.projectID, !removing.contains(note.id) else { return .done }
+        guard let service else { return .failed(OwnerMemoryText.offline) }
         removing.insert(note.id)
         defer { removing.remove(note.id) }
         do {
             _ = try await service.deleteProjectNote(projectID: projectID, id: note.id)
         } catch {
-            guard projectID == self.projectID else { return nil }
+            let api = error as? APIError
+            if let now = api?.changedNote { replace(note.id, with: now, in: projectID); return .changed(now) }
             // 이미 없는 줄이면 목록만 다시 읽는다.
-            if (error as? APIError)?.code != "memory_not_found" { return Self.reason(error) ?? String(localized: "지운 결과를 확인하지 못했어요. 다시 눌러 주세요.") }
+            if api?.code != "memory_not_found" { return .failed(Self.reason(error) ?? String(localized: "지운 결과를 확인하지 못했어요. 다시 눌러 주세요.")) }
         }
-        guard projectID == self.projectID else { return nil }
+        guard projectID == self.projectID else { return .done }
         // 앞서 떠난 읽기의 옛 목록이 지운 줄을 되살리지 않게 한다.
         ticket &+= 1
         notes?.removeAll { $0.id == note.id }
         await load(projectID: projectID, service)
-        return nil
+        return .done
     }
 
     private static func reason(_ error: any Error) -> String? {
@@ -117,6 +126,7 @@ enum ProjectNotesText {
     static var emptyDetail: String { String(localized: "\"인쇄소 담당자는 김 과장이야, 기억해 줘\"처럼 말하면 여기에 모여요") }
     static var confirm: String { String(localized: "이 내용을 지울까요?") }
     static var confirmDetail: String { String(localized: "비서가 더 떠올리지 않아요. 지난 대화의 글은 그대로 남아요.") }
+    static var changed: String { String(localized: "방금 다른 곳에서 바뀌었어요") }
     static var edited: String { String(localized: "직접 고치셨어요") }
     static var firstWords: String { String(localized: "처음에 하신 말씀") }
     static func day(_ note: ProjectNote) -> String {

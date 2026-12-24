@@ -21,8 +21,10 @@ import { loadConfig, updateConfigFile, VERSION } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
 import { startServer, type RunningServer, type ServerContext } from "../server/http.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
+import { provisionalBook } from "../server/provisional-book.ts";
 import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerMember, SendResult } from "../server/runner/types.ts";
+import { serverCards } from "../server/server-cards.ts";
 import { Store } from "../server/store.ts";
 import { LAST_ERROR_CODES } from "../server/text-refs.ts";
 import { TOOL_PERMISSION_OPTIONS, toolActionRef, toolPermissionCardTexts } from "../server/tool-permission.ts";
@@ -205,6 +207,26 @@ test("출시 앱이 읽는 실제 응답과 실시간 사건을 빠짐없이 받
     const reopened = store.createDecision({ projectId: project.id, memberId: member.id, who: "결제 연동", title: "색을 바꿀까요?", options: [{ k: "a", label: "가" }] });
     store.answerDecision(reopened.id, { choice: "a", note: "그림 참고", fileIds: [shot.id] });
     store.reopenDecision(reopened.id);
+    // 0.4.0: 목록 결재 둘(되돌릴 수 없는 항목이 있어 옛 앱에는 선택지가 없는 것, 모두 추천대로가 있는 것), 추천안으로 먼저 하고 있는 카드, 서버가 실행하는 반영 카드(열림과 반영한 뒤).
+    // 출시 앱은 items·provisional·change 를 모른 채 보통 결재로 읽는다. 답을 대신 고르게 하는 옛 모양(선택지·본문)이 함께 실린다.
+    const listed = store.createDecision({ projectId: project.id, memberId: member.id, who: "결제 연동", title: "출시 전에 정할 것", detail: "세 가지를 정해 주세요", items: [
+      { title: "버튼 색", options: [{ k: "a", label: "파랑" }, { k: "b", label: "회색", desc: "차분함" }], rec: "a", recReason: "눈에 띕니다" },
+      { title: "안내 문구", desc: "첫 화면", options: [{ k: "a", label: "짧게" }, { k: "b", label: "길게" }], rec: "a", recReason: "읽기 쉽습니다" },
+      { title: "옛 자료 삭제", options: [{ k: "a", label: "삭제" }, { k: "b", label: "두기" }], rec: "b", recReason: "되돌릴 수 없습니다", irreversible: true }] });
+    store.answerDecisionItems(listed.id, { items: [{ id: "1", choice: "a" }] });
+    const plainList = store.createDecision({ projectId: project.id, memberId: member.id, who: "결제 연동", title: "화면에서 정할 것", detail: "두 가지를 정해 주세요", items: [
+      { title: "줄 간격", options: [{ k: "a", label: "좁게" }, { k: "b", label: "넓게" }], rec: "b", recReason: "읽기 쉽습니다" }, { title: "글자 크기", options: [{ k: "a", label: "크게" }, { k: "b", label: "작게" }], rec: "a", recReason: "잘 보입니다" }] });
+    const ahead = store.createDecision({ projectId: project.id, memberId: member.id, who: "결제 연동", title: "정렬 순서", detail: "목록의 순서", options: [{ k: "a", label: "최신순" }, { k: "b", label: "이름순" }], rec: "a" });
+    provisionalBook(store).write(ahead.id, { state: "running", choice: "a", undo: "커밋 하나를 되돌립니다", startsAt: at, startedAt: at, worktreeId: "wt_compat", block: true });
+    const mergeCard = () => serverCards(store).ask({ kind: "merge", target: { worktreeId: "wt_compat", base: "0".repeat(40), target: "1".repeat(40), requestIds: [] },
+      change: { source: "wt_compat", key: "k_compat", files: 3, risks: ["database"] }, recommend: true, decision: { projectId: project.id, memberId: member.id, who: "결제 연동", title: "",
+        options: [{ k: "merge", label: "" }, { k: "fix", label: "", needsNote: true }],
+        texts: { text: textRef("card.merge", { name: "결제 연동", summary: "결제 화면", files: "3", commits: "2", extra: "" }), options: { merge: { label: textRef("card.merge.option_merge") }, fix: { label: textRef("card.merge.option_fix") } } } } });
+    const merging = mergeCard(), merged = mergeCard();
+    // 실제 반영은 하지 않고, 대표가 '반영'을 눌러 끝난 뒤의 모양만 적는다.
+    store.answerDecision(merged.id, { choice: "merge" });
+    store.setDecisionStatus(merged.id, "delivered");
+    store.db.query("UPDATE server_cards SET state = 'done' WHERE decision_id = ?").run(merged.id);
     const handed = store.createTodo({ projectId: project.id, memberId: member.id, title: "맡긴 할 일" });
     store.closeTodo(handed.id, { outcome: "delegated", reason: null, by: "대표" });
     store.appendActivity(member.id, "text", "설계를 쓰는 중");
@@ -298,6 +320,11 @@ test("출시 앱이 읽는 실제 응답과 실시간 사건을 빠짐없이 받
       await capture("decision-revised.json", "Decision", `/api/decisions/${revised.id}`, "앞 카드를 대신한 결재(0.2.7 replaces·needsNote)");
       await capture("decision-answer-files.json", "Decision", `/api/decisions/${withFiles.id}`, "첨부를 붙인 결재 답(0.2.7 answerAttachments)");
       await capture("decision-reopened-files.json", "Decision", `/api/decisions/${reopened.id}`, "다시 열린 카드의 직전 답 첨부(0.2.7 lastAnswerAttachments, 다시 연 까닭 코드)", v026("server-text"));
+      await capture("decision-items.json", "Decision", `/api/decisions/${listed.id}`, "목록 결재(0.3.5 items: 답한 항목, 되돌릴 수 없는 항목)");
+      await capture("decision-items-plain.json", "Decision", `/api/decisions/${plainList.id}`, "목록 결재(0.3.5 items: 모두 추천대로)");
+      await capture("decision-provisional.json", "Decision", `/api/decisions/${ahead.id}`, "추천안으로 먼저 하고 있는 결재(0.4.0 provisional)");
+      await capture("decision-merge.json", "Decision", `/api/decisions/${merging.id}`, "서버가 실행하는 반영 카드(0.4.0 change)");
+      await capture("decision-merged.json", "Decision", `/api/decisions/${merged.id}`, "반영을 마친 카드(0.4.0 change)");
       await capture("activity.json", "[Activity]", `/api/members/${member.id}/activity?limit=100`, "팀장 활동(0.2.6 글 코드)", v026("server-text"));
       await capture("member-delivery-notices.json", "DeliveryNoticePage", `/api/members/${member.id}/delivery-notices?limit=50`, "팀장 전달 안내");
       await capture("project-delivery-notices.json", "DeliveryNotices", `/api/projects/${project.id}/delivery-notices`, "받는 사람 없는 전달", ["notices-v2"]);
@@ -364,7 +391,17 @@ test("출시 앱이 읽는 실제 응답과 실시간 사건을 빠짐없이 받
     expect(state.members.length).toBeGreaterThan(0);
     // 0.2.7 배포 전 재확인 검토: 새 까닭 값 nothing_to_compact 가 실린 문맥 상태(출시 앱 해석기가 이 덤프를 읽는다).
     expect(state.members.find((m: Record<string, any>) => m.id === notes.id)?.contextState?.compaction).toMatchObject({ phase: "failed", reason: "nothing_to_compact" });
-    expect(state.decisions.length).toBe(6);
+    expect(state.decisions.length).toBe(11);
+    // 0.4.0 의 새 카드가 실제로 그 모양으로 실렸고, 옛 앱이 읽는 선택지와 본문도 비어 있지 않다.
+    const card = (id: string) => state.decisions.find((d: Record<string, any>) => d.id === id) as Record<string, any>;
+    expect(card(listed.id)).toMatchObject({ status: "open", items: [{ id: "1", answer: { choice: "a" } }, { id: "2" }, { id: "3", irreversible: true }] });
+    expect(card(ahead.id)).toMatchObject({ status: "open", provisional: { state: "running", choice: "a" } });
+    expect(card(merging.id)).toMatchObject({ status: "open", change: { kind: "merge", state: "asked", files: 3 } });
+    expect(card(merged.id)).toMatchObject({ status: "delivered", choice: "merge", change: { kind: "merge", state: "done" } });
+    // 되돌릴 수 없는 항목이 있는 목록은 옛 앱에서 본문을 읽고 메모로만 답한다.
+    expect([card(listed.id).options, card(listed.id).detail]).toEqual([[], expect.stringContaining("옛 자료 삭제")]);
+    expect(card(plainList.id)).toMatchObject({ status: "open", options: [{ k: "all_rec" }], detail: expect.stringContaining("글자 크기") });
+    for (const id of [ahead.id, merging.id, merged.id]) { expect(card(id).title).not.toBe(""); expect(card(id).options).toHaveLength(2); }
     expect(state.decisions.some((d: Record<string, unknown>) => d.kind === "tool_permission" && d.toolPermission)).toBe(true);
     // 0.2.7 묶음 4 의 새 칸·값이 실제로 실렸다.
     expect(state.decisions.some((d: Record<string, any>) => d.replacedBy && d.status === "closed")).toBe(true);
@@ -393,11 +430,11 @@ test("출시 앱이 읽는 실제 응답과 실시간 사건을 빠짐없이 받
     expect(state.members.find((m: Record<string, any>) => m.id === stalled.id)?.lastErrorCode).toBe("last_error_api_outage");
     const activity = JSON.parse(readFileSync(join(out, "activity.json"), "utf8")) as Record<string, any>[];
     expect(activity.map(line => line.textCode).filter(Boolean).sort()).toEqual(["activity.compact_done", "activity.urgent_interrupt"]);
-    expect(targets[0]!.entries.length).toBe(32 + EVENT_TYPES.length);
+    expect(targets[0]!.entries.length).toBe(37 + EVENT_TYPES.length);
     // 머리글 없는 응답에는 새 칸이 없고, 머리글을 보낸 앱의 응답에는 server(0.2.5 의 server.id 포함)가 실린다.
     expect("server" in sync.bootstrap).toBe(false);
     for (const target of targets.slice(1)) {
-      expect(target.entries.length).toBe(31 + 4 + EVENT_TYPES.length);
+      expect(target.entries.length).toBe(36 + 4 + EVENT_TYPES.length);
       for (const file of ["bootstrap.json", "sync-project.json"]) {
         const body = JSON.parse(readFileSync(join(target.dir, file), "utf8")) as Record<string, any>;
         const server = (file === "bootstrap.json" ? body : body.bootstrap).server as Record<string, unknown> | undefined;

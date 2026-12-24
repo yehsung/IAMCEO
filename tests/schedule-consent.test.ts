@@ -226,6 +226,44 @@ describe("막는 자리", () => {
     expect(sent).not.toContain("배포해 줘");
   });
 
+  test("6. 결재에 먼저 답하고 나중에 예약하면, 답을 받은 직원과 PM 에게 예약한 말은 지금 하지 않는다고 깨우지 않고 알린다", async () => {
+    const t = await world(), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`), card = t.card("버튼 색을 정할까요?");
+    await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: card.id, choice: "a", sourceMessageId: said.id });
+    expect(textsOf(t, t.pay.id, "answer").at(-1)).toContain("배포해 줘");
+    const made = await t.call(t.secretary, "schedule", { action: "create", title: "결제 배포", source_message_ids: [said.id], user_quote: DEPLOY, day: "tomorrow", time: "09:00" });
+    const { schedule } = JSON.parse(made.text) as { schedule: { id: string } };
+    const told = (id: string) => t.store.db.query<{ text: string; wake: number }, [string, string]>("SELECT text, wake FROM deliveries WHERE member_id = ? AND ref_id = ?").all(id, schedule.id);
+    for (const id of [t.pay.id, t.pm.id]) {
+      expect(told(id)).toHaveLength(1);
+      expect(told(id)[0]!.wake).toBe(0);
+      expect(told(id)[0]!.text).toContain(`결재 #${card.id} '버튼 색을 정할까요?'의 답으로 전한 대표 말 가운데 「${DEPLOY}」는 예약으로 따로 잡았습니다`);
+      expect(told(id)[0]!.text).toContain("그때까지 이 일은 하지 않습니다");
+    }
+  });
+
+  test("6. 목록 결재에 먼저 답했으면, 물은 직원에게는 그 직원이 받은 인용에 예약한 말이 들었을 때만 알린다", async () => {
+    for (const [quote, heard] of [["버튼은 파랑으로 해", 0], [`버튼은 파랑으로 해. 그리고 ${DEPLOY}`, 1]] as const) {
+      const t = await world(), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`), options = [{ k: "a", label: "파랑" }, { k: "b", label: "회색" }];
+      const card = t.store.createDecision({ projectId: t.project.id, memberId: t.pay.id, who: t.pay.name, title: "정할 것", items: [{ title: "버튼 색", options, rec: "a", recReason: "눈에 띕니다" }, { title: "글자 색", options, rec: "b", recReason: "차분합니다" }] });
+      await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: card.id, sourceMessageId: said.id, items: [{ id: "1", choice: "a", quote }] });
+      await t.call(t.secretary, "schedule", { action: "create", title: "결제 배포", source_message_ids: [said.id], user_quote: DEPLOY, day: "tomorrow", time: "09:00" });
+      const told = (id: string) => textsOf(t, id, "system").filter(text => text.includes("예약으로 따로 잡았습니다")).length;
+      expect([quote, told(t.pay.id), told(t.pm.id)]).toEqual([quote, heard, 1]);
+    }
+  });
+
+  test("6. 답한 뒤 직접 띄운 직원이 받아 가기 전에 예약했으면, 받아 가는 답에 예약한 말이 없다", async () => {
+    const t = await world(), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`);
+    t.store.db.query("UPDATE members SET origin = 'manual' WHERE id = ?").run(t.pay.id);
+    const card = t.card("버튼 색을 정할까요?");
+    await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: card.id, choice: "a", sourceMessageId: said.id });
+    reserve(t, [said], DEPLOY);
+    const got = await t.orch.askWait(t.store.requireMember(t.pay.id), card.id, 0);
+    if (!got.done) throw new Error("답을 받지 못했습니다");
+    expect(got.text).toContain("버튼은 파랑으로 해");
+    expect(got.text).not.toContain("배포해 줘");
+  });
+
   test("7. PM 이 예약으로 들어온 글을 근거로 결재를 닫지 못한다", async () => {
     const t = await world(), said = await t.say(`로그인 화면을 지금 고쳐 줘. ${DEPLOY}`), one = reserve(t, [said], DEPLOY), card = t.card();
     const close = (userQuote: string) => codeOf(() => t.orch.closeAsk(t.pm, { id: card.id, kind: "decided", reason: "이미 정함", userQuote, followUp: { kind: "none" } }));

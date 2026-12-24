@@ -51,7 +51,10 @@ describe("누가 받나", () => {
   test("지침 조각은 끝에만 붙고 앞은 글자까지 같다. 팀장과 PM 에게는 값을 주어도 붙지 않는다", () => {
     const vars = { PROJECT: "시범 웹", NAME: "비서", ROLE: "", CONDUCTOR: "총괄" }, items = ["보고는 짧게", "새벽에 주로 일한다"];
     const plain = renderRole("secretary", vars);
-    expect(renderRole("secretary", { ...vars, OWNER_MEMORY: { items } })).toBe(`${plain.trimEnd()}\n\n${memoryPart(items)}\n`);
+    // 바꾼 말투를 남길 곳만 이 프로젝트의 결정(`rule`)에서 기억(`remember`)으로 바뀐다.
+    const RULE = "(바꾸라고 하면 `rule`로 남기고 따른다)", REMEMBER = "(바꾸라고 하면 `remember`로 남기고 따른다)";
+    expect(plain.split(RULE)).toHaveLength(2);
+    expect(renderRole("secretary", { ...vars, OWNER_MEMORY: { items } })).toBe(`${plain.trimEnd().replace(RULE, REMEMBER)}\n\n${memoryPart(items)}\n`);
     for (const kind of ["pm", "worker", "conductor"] as const) expect(renderRole(kind, { ...vars, OWNER_MEMORY: { items } })).toBe(renderRole(kind, vars));
   });
 
@@ -87,6 +90,16 @@ describe("누가 받나", () => {
     const body = "앞으로 보고는 짧게 해 줘", add = (id: string) => t.use({ action: "add", text: "보고는 짧게", source_message_id: id, user_quote: body }, root);
     expect(await add(t.said(body).id)).toHaveProperty("error");
     expect(await add(t.said(body, { projectId: "hq" }).id)).toHaveProperty("memory");
+    // 본사 AI 는 단추로 물을 수 없다. 묻고 적는 법은 비서에게만 있고, 가득 차도 단추로 물으라고 하지 않는다.
+    const about = (who: Member) => listAgentTools(t.store.requireMember(who.id), t.orch).find(tool => tool.name === "remember")!.description;
+    expect(about(root)).not.toContain("choices");
+    expect(about(root)).toContain("기억할지 먼저 묻지 않는다");
+    expect(about(t.secretary)).toContain("`choices`를 단다");
+    for (let i = t.all().length; i < MEMORY_LIMIT; i++) t.store.db.query("INSERT INTO owner_memories (id, text, quote, source_message_id, state, created_at, updated_at) VALUES (?, ?, 'x', 'm', 'active', 1, 1)").run(`om_${i}`, `사정 ${i}`);
+    const more = "앞으로 표는 쓰지 말아 줘", full = async (who: Member, projectId: string) => (await t.use({ action: "add", text: "표는 쓰지 않는다", source_message_id: t.said(more, { projectId }).id, user_quote: more }, who)).error as string;
+    expect(await full(root, "hq")).toContain("대표가 직접 말하게 합니다");
+    expect(await full(root, "hq")).not.toContain("단추");
+    expect(await full(t.secretary, t.project.id)).toContain("단추와 함께 묻고");
   });
 });
 

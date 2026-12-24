@@ -96,9 +96,10 @@ const WHICH = /추천|번째|첫|둘|모두|전부|마지막|\d|\b(?:first|secon
 const PLAIN_HEADS: ReadonlySet<string> = new Set(["진행", "그대", "이대", "그렇", "이렇", "하자", "승인", "좋아", "해줘", "해주", "go", "ok"]);
 const wordsOf = (text: string): string[] => text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** 이 말이 names(결재 제목·선택지)의 낱말이나 차례를 말해 어느 것인지 드러내는가. 토씨가 붙은 낱말은 앞 두 글자로 견준다. */
-export function pointsTo(text: string, names: readonly string[]): boolean {
-  if (WHICH.test(text)) return true;
-  const targets = names.flatMap(wordsOf);
+export const pointsTo = (text: string, names: readonly string[]): boolean => WHICH.test(text) || namesIt(text, names);
+/** 차례나 '추천' 없이, names 의 낱말로만 가리켰는가. except 의 글에도 있는 낱말은 세지 않는다. */
+export function namesIt(text: string, names: readonly string[], except = ""): boolean {
+  const others = wordsOf(except), targets = names.flatMap(wordsOf).filter(target => !others.some(other => other.slice(0, 2) === target.slice(0, 2)));
   return wordsOf(text).some(word => targets.some(target => {
     if (Array.from(target).length === 1) return word.startsWith(target) && /^(?:|안|번|은|는|이|가|을|를|도|만|로|으로|안으로)$/.test(word.slice(target.length));
     const head = word.slice(0, 2);

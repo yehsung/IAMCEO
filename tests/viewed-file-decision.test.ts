@@ -2,6 +2,7 @@
 // 비서가 그 결재를 달아 물었고 대표가 그렇다고 했을 때만 답이 된다. 시험 글은 지어낸 것이다.
 import { describe, expect, test } from "bun:test";
 import { saysYes } from "../server/owner-nods.ts";
+import { provisionalBook } from "../server/provisional-book.ts";
 import { ApiError } from "../server/store.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
@@ -43,6 +44,20 @@ describe("자료를 보며 쓴 글과 결재", () => {
     t.runner.end(t.secretary.id);
     const other = t.store.createFile({ projectId: t.project.id, title: "다른 자료" });
     expect((await t.says("이건 뭐야", other.id)).received).not.toContain("답을 기다리는 결재");
+  });
+
+  test("추천안으로 곧 시작하는 결재면 되묻기 전에 세우라고 하고, 그 글로 세울 수 있다. 아니면 그 줄이 없다", async () => {
+    const t = await asked(), HOLD = "되묻기 전에 `decision_answer`에 hold 만 주어 세워 둔다";
+    expect((await t.says("이건 어떤 느낌이야", t.file.id)).received).not.toContain(HOLD);
+    t.runner.end(t.secretary.id);
+    provisionalBook(t.store).write(t.decision.id, { state: "waiting", choice: "a", undo: "커밋을 되돌립니다", startsAt: new Date(Date.now() + 1_800_000).toISOString(), worktreeId: "wt_시험" });
+    const said = await t.says("표지는 아직 정하지 말고 기다려", t.file.id);
+    expect(said.received).toContain(`답이 없으면 추천안으로 곧 시작하는 결재: 「표지 고르기」 #${t.decision.id}`);
+    expect(said.received).toContain(HOLD);
+    expect(await codeOf(() => t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: t.decision.id, hold: true, sourceMessageId: said.id }))).toBeNull();
+    expect(t.store.requireDecision(t.decision.id)).toMatchObject({ status: "open", provisional: { state: "held" } });
+    t.runner.end(t.secretary.id);
+    expect((await t.says("색이 차분하네", t.file.id)).received).not.toContain(HOLD);
   });
 
   test("답처럼 보여도 그 글만으로는 닫히지 않는다. 자료의 새 버전을 보며 쓴 글도 같다", async () => {

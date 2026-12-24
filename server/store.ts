@@ -4734,6 +4734,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.decisionAnswerColumns ??= this.rows("PRAGMA table_info(decisions)").some((c) => c.name === "answer_source_message_id");
   }
 
+  /** 0.4.0: 비서가 이 대표 글을 근거로 답한 결재들(목록 결재는 항목 하나라도). 답한 차례. */
+  decisionsAnsweredFrom(projectId: string, messageId: string): Decision[] {
+    if (!this.hasDecisionAnswerColumns()) return [];
+    return this.rows("SELECT id FROM decisions WHERE project_id = ?1 AND (answer_source_message_id = ?2 OR instr(COALESCE(items_json, ''), ?2) > 0) ORDER BY answered_at, rowid", projectId, messageId)
+      .map((r) => this.requireDecision(r.id as string)).filter((d) => d.answerSourceMessageId === messageId || d.items?.some((i) => i.answer?.sourceMessageId === messageId));
+  }
+
   /** 0.3.0(S7): 이 대표 글을 이미 다른 결재의 답 근거로 쓴 결재(없으면 null). */
   decisionAnsweredFrom(messageId: string, except?: string): string | null {
     if (!this.hasDecisionAnswerColumns()) return null;

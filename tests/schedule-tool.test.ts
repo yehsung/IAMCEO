@@ -49,6 +49,11 @@ describe("누가 받나", () => {
     expect(renderRole("worker", { ...vars, SCHEDULE: true })).toBe(renderRole("worker", vars));
   });
 
+  test("도구 설명은 한 글에 답과 예약이 섞였으면 예약부터 하라고 한다", async () => {
+    const t = await world();
+    expect(listAgentTools(t.store.requireMember(t.secretary.id), t.orch).find(tool => tool.name === "schedule")!.description).toContain("이 도구를 먼저 부르고 나머지를 처리한다");
+  });
+
   test("켜기 전에 뜬 비서는 쉬는 때 같은 대화로 한 번 다시 열린다. 꺼진 서버의 적용 기록에는 예약이 없다", async () => {
     ready.schedules = false;
     const t = await world(), before = t.store.requireMember(t.secretary.id).sessionId, opened = () => t.runner.starts.filter(s => s.memberId === t.secretary.id);

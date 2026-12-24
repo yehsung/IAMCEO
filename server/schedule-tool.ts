@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Member, Message, Schedule, ScheduleWhen } from "../shared/types.ts";
 import { findQuote, type Range } from "./checks/pieces.ts";
 import { RISKY_DECISION } from "./decision-items.ts";
-import { bracketed, formatSystem, normalizeQuote, normalizeSpace, quoteMatches } from "./delivery-text.ts";
+import { bracketed, formatSystem, normalizeQuote, normalizeSpace, quotedInline, quoteMatches } from "./delivery-text.ts";
 import { mayFirstTalk } from "./first-talk.ts";
 import { skipScheduled } from "./flows/checks.ts";
 import { hqSecretaryOn } from "./hq-secretary.ts";
@@ -15,7 +15,7 @@ import { notesOn } from "./project-notes.ts";
 import { mayRecall } from "./recall-may.ts";
 import { V040_READY } from "./project-flow.ts";
 import { ownerWrote } from "./review-notes.ts";
-import { scheduledRun } from "./schedule-consent.ts";
+import { scheduledMark, scheduledRun } from "./schedule-consent.ts";
 import { describeWhen, isTime, localAt, momentText, resolveDay } from "./schedule-time.ts";
 import { ScheduleRefused, SCHEDULE_TITLE_MAX, schedules } from "./schedules.ts";
 import { CLOSED_STAGES, secretaryBook } from "./secretary-book.ts";
@@ -39,6 +39,7 @@ export function talkRoleOf(store: Store, member: Pick<Member, "kind" | "projectI
 
 export const SCHEDULE_DESCRIPTION = [
   "대표가 나중에 하거나 되풀이하라고 한 일을 예약한다. 때가 되면 서버가 대표의 그 말을 새 대표 글로 다시 넣는다. 그때 처리하면 되니 지금 `request`로 넘기지 않는다.",
+  "한 글에 결재 답이나 지금 할 일이 함께 있으면 이 도구를 먼저 부르고 나머지를 처리한다. 그래야 예약한 말이 다른 직원에게 지금 할 일로 가지 않는다.",
   "`user_quote`에는 예약할 부분의 대표 원문을 그대로 넣는다. \"단, …일 때만\", \"…는 하지 마\" 같은 조건과 금지는 빼지 않는다. 할 일이 앞 글에 있으면(\"그거 내일 해 줘\") 그 글의 번호도 넣는다. 되물어 시각을 받았으면 두 글의 번호를 모두 `source_message_ids`에 넣고 할 일이 적힌 글을 앞에 둔다.",
   "날짜는 셈하지 말고 `day`에 `tomorrow`·`mon`·`next-mon`처럼 대표가 말한 그대로 준다. 시각이 없거나 오전·오후가 헷갈리면 만들지 말고 한 번 묻는다.",
   "결과의 `say`는 서버가 확인한 시각이다. 대표에게 그대로 말한다.",
@@ -109,7 +110,7 @@ export interface CreateSchedule {
   /** 되풀이의 첫 실행을 내일부터로 한다. */
   fromTomorrow?: boolean;
 }
-/** 대표의 말을 확인하고 예약을 만든다. 같은 부름이면 있는 것을 돌려준다. 같은 글의 겹치는 말로 같은 때에 잡은 예약이 있으면 그것이고, 이번 말이 더 넓으면 그 예약의 말을 넓힌다(widened). 그 글로 이미 맡긴 일이 있으면 PM 에게 예약한 말은 지금 하지 않는다고 알린다. */
+/** 대표의 말을 확인하고 예약을 만든다. 같은 부름이면 있는 것을 돌려준다. 같은 글의 겹치는 말로 같은 때에 잡은 예약이 있으면 그것이고, 이번 말이 더 넓으면 그 예약의 말을 넓힌다(widened). 그 글로 이미 맡긴 일이나 답한 결재가 있으면 그 글을 받은 직원에게 예약한 말은 지금 하지 않는다고 알린다. */
 export function createSchedule(store: Store, input: CreateSchedule): { schedule: Schedule; existing: boolean; widened: boolean; left: string } {
   const book = schedules(store);
   return guarded(() => store.transaction(() => {
@@ -133,18 +134,26 @@ export function createSchedule(store: Store, input: CreateSchedule): { schedule:
     return { schedule, existing: false, widened: false, left };
   }));
 }
-/** 섞인 글을 request 로 먼저 넘겼다. */
+/** 섞인 글을 request 로 먼저 넘겼거나, 그 글로 결재에 먼저 답했다. 예약한 말까지 받은 직원에게 지금 할 일이 아니라고 알린다(깨우지 않는다). */
 function tellHandedOver(store: Store, schedule: Schedule, sources: readonly Message[]): void {
   const book = secretaryBook(store), told = new Set<string>();
+  const tell = (memberId: string | null | undefined, where: string) => {
+    if (!memberId || told.has(memberId) || !store.getMember(memberId)) return;
+    told.add(memberId);
+    store.enqueue({ projectId: schedule.projectId, memberId, kind: "system", wake: false, refId: schedule.id, text: formatSystem(`${where} 말 가운데 ${bracketed(schedule.quote)}는 예약으로 따로 잡았습니다. `
+      + `다음은 ${momentText(Date.parse(schedule.nextAt!), schedules(store).now(), schedule.timeZone, "ko", false)}(${schedule.timeZone})이고, 그때까지 이 일은 하지 않습니다.`) });
+  };
   for (const source of sources) {
     skipScheduled(store, source.id);
     const id = book.requestIdContaining(schedule.projectId, source.id), request = id ? book.request(id) : null;
-    if (!request || CLOSED_STAGES.has(request.stage)) continue;
-    const pm = store.db.query<{ pm_id: string | null }, [string]>("SELECT pm_id FROM owner_requests WHERE id = ?").get(request.id)?.pm_id;
-    if (!pm || told.has(pm) || !store.getMember(pm)) continue;
-    told.add(pm);
-    store.enqueue({ projectId: schedule.projectId, memberId: pm, kind: "system", wake: false, refId: schedule.id, text: formatSystem(`대표가 맡긴 요청 #${request.id} 의 말 가운데 ${bracketed(schedule.quote)}는 예약으로 따로 잡았습니다. `
-      + `다음은 ${momentText(Date.parse(schedule.nextAt!), schedules(store).now(), schedule.timeZone, "ko", false)}(${schedule.timeZone})이고, 그때까지 이 일은 하지 않습니다.`) });
+    if (request && !CLOSED_STAGES.has(request.stage)) tell(store.db.query<{ pm_id: string | null }, [string]>("SELECT pm_id FROM owner_requests WHERE id = ?").get(request.id)?.pm_id, `대표가 맡긴 요청 #${request.id} 의`);
+    for (const decision of store.decisionsAnsweredFrom(schedule.projectId, source.id)) {
+      const conductor = store.getConductor(schedule.projectId)?.id, where = `결재 #${decision.id} '${quotedInline(decision.title)}'의 답으로 전한 대표`;
+      // 목록 결재의 물은 직원은 항목마다 인용한 말만 받는다. 예약한 말이 거기 들었을 때만 알린다. PM 이 받은 글에는 대표 글이 실려 있다.
+      const heard = !decision.items || decision.items.some(({ answer }) => answer?.sourceMessageId === source.id && scheduledMark(store.db, source.id, answer.quote ?? ""));
+      if (heard) tell((decision.memberId && store.getMember(decision.memberId) ? decision.memberId : null) ?? conductor, where);
+      tell(conductor, where);
+    }
   }
 }
 

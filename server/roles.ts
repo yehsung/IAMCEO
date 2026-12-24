@@ -597,6 +597,8 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   if (vars.SCHEDULE && kind === "secretary") rendered = `${rendered.trimEnd()}\n\n${secretarySchedule.trimEnd()}\n`;
   // 0.4.0: 바꾼 이름. 템플릿의 '대표님' 줄은 그대로 두고 이 조각이 앞선다.
   if (vars.OWNER_ADDRESS) rendered = `${rendered.trimEnd()}\n\n${ownerAddressRule(vars.OWNER_ADDRESS)}\n`;
+  // 기억이 켜졌으면 바꾼 말투는 이 프로젝트의 결정이 아니라 대표에 대한 기억에 남긴다(아래 조각과 같은 말).
+  if (vars.OWNER_MEMORY && kind === "secretary") rendered = rendered.replace("(바꾸라고 하면 `rule`로 남기고 따른다)", "(바꾸라고 하면 `remember`로 남기고 따른다)");
   if (vars.OWNER_MEMORY && (kind === "secretary" || kind === "root")) rendered = `${rendered.trimEnd()}\n\n${memoryPart(vars.OWNER_MEMORY.items, vars.OWNER_MEMORY.notes)}\n`;
   if (vars.REPORT_LANGUAGE === "en") rendered = `${rendered.trimEnd()}\n\n${ENGLISH_REPORT_RULE}\n`;
   if (FRONT_DECISIONS.has(kind)) {

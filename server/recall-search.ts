@@ -1,0 +1,222 @@
+// 0.4.0: 비서의 지난 기록 찾기(recall)가 읽는 자리. 한 프로젝트의 대표 말·결정·결재·요청·보고·자료·알아 둘 것을 종류마다 나누어 읽는다.
+// - SQLite 질의가 도는 동안 서버가 멈추므로 글은 조각으로 읽고 사이마다 이벤트 루프로 돌려준다. 시간을 넘기면 멈추고 못 본 것을 알린다.
+// - 대화의 글은 모두 recallable 을 지난다. 옮겨 적은 대표 원문은 quoteStays 로 확인한 것만 보이고 맞춘다.
+// - 누가 한 말인지 섞지 않는다: 줄마다 대표·비서·팀 가운데 누구의 말인지, 결재는 누가 답했는지 적는다.
+import type { DecisionItem, DecisionOption, MessageSource, OwnerRequestStage } from "../shared/types.ts";
+import { dayText } from "./delivery-text.ts";
+import { gitHubNote } from "./github-context.ts";
+import { activeNotes } from "./project-notes.ts";
+import { REQUEST_CLOSED_BY } from "./project-rules.ts";
+import { quoteStays, recallable } from "./recall-cuts.ts";
+import { around, looseForm, matchWords, type Match, type Wanted } from "./recall-match.ts";
+import { reviewOf } from "./review-notes.ts";
+import { hideSecrets } from "./said-secrets.ts";
+import { spokenNow } from "./schedule-consent.ts";
+import { confirmedQuestion } from "./secretary-asked.ts";
+import { PM_LABEL } from "./secretary.ts";
+import type { Store } from "./store.ts";
+
+export type RecallOnly = "owner" | "decisions" | "reports" | "files";
+/** 결과에 나오는 차례이기도 하다(알아 둘 것이 맨 앞). */
+const KINDS = ["note", "rule", "owner", "decision", "past_rule", "request", "report", "secretary", "file"] as const;
+export type RecallKind = (typeof KINDS)[number];
+/** 대화의 글을 훑는 종류. 글이 쌓일수록 오래 걸린다. */
+const LONG: ReadonlySet<RecallKind> = new Set(["owner", "report", "secretary"]);
+const ONLY: Record<RecallOnly, readonly RecallKind[]> = { owner: ["owner"], decisions: ["rule", "decision", "past_rule"], reports: ["request", "report"], files: ["file"] };
+/** 기간만 주었을 때: 끝난 요청, 결정, 결재. */
+const TIMELINE: readonly RecallKind[] = ["rule", "past_rule", "decision", "request"];
+export const KIND_NAMES: Record<RecallKind, string> = { note: "알아 둘 것", rule: "지금 결정", owner: "대표 말", decision: "결재", past_rule: "지난 결정", request: "요청", report: "보고", secretary: "비서 말", file: "자료" };
+
+export interface Hit { kind: RecallKind; source: MessageSource; match: Match; label: string; text: string }
+export interface Asked {
+  wanted: readonly Wanted[];
+  /** ISO. to 는 그때보다 앞. */
+  from: string | null;
+  to: string | null;
+  only: RecallOnly | null;
+  /** 이번 턴에 받은 대표 글과, 이번 턴이 시작한 때(그 뒤의 비서 글은 찾지 않는다). */
+  skip: ReadonlySet<string>;
+  before: string | null;
+}
+export interface Found { hits: Hit[]; /** 시간이 모자라 다 못 본 종류. */ missed: string[]; notes: string[] }
+
+/** 종류마다 이만큼까지만 읽어 견준다. 글은 조각마다 chunk 줄을 훑는다. */
+export const RECALL_READ = { candidates: 300, chunk: 3_000, budgetMs: 150 };
+
+const squashSql = (column: string): string => `replace(replace(replace(lower(${column}), ' ', ''), char(10), ''), char(9), '')`;
+const iso = (ms: number): string => new Date(ms).toISOString();
+export const secretFree = (text: string | null | undefined): string => text ? hideSecrets(text) : "";
+export const said = (text: string, wanted: readonly Wanted[] = [], max = 160): string => `"${around(text, wanted, max).replace(/"/g, "'")}"`;
+
+export interface Row { id: string; project_id: string; at: string; mine: number; member_id: string | null; who: string; kind: string; title: string; body: string; channel: string | null; reply_to: string | null; target_member_id: string | null; target_name: string | null; choices_json: string | null; recall_cuts_json: string | null }
+const ROW = "id, project_id, at, mine, member_id, who, kind, title, body, channel, reply_to, target_member_id, target_name, choices_json, recall_cuts_json";
+
+/** 이 글에서 대표가 쓴 말. 코드 의견과 GitHub 글은 대표가 쓴 부분만 남긴다(파일 이름과 저장소 이름은 대표의 말이 아니다). */
+export function spokenText(store: Pick<Store, "db">, row: Row): string | null {
+  const left = recallable(row);
+  if (!left || !row.mine) return left && [left.title, left.body].filter(Boolean).join("\n");
+  const review = reviewOf(store.db, row.id), github = review ? null : gitHubNote(store.db, row.id);
+  const own = review ? [review.note ?? "", ...review.items.map(item => item.text)] : github ? [github.said, github.note] : null;
+  if (!own) return [left.title, left.body].filter(Boolean).join("\n");
+  const stays = own.filter(text => text && (!row.recall_cuts_json || quoteStays(store, row.id, text)));
+  return stays.length ? stays.map(hideSecrets).join("\n") : null;
+}
+
+/** 이 대표 글이 비서의 물음에 짧게 답한 것이면 그 물음과 함께 보인다('네'만으로는 무엇을 골랐는지 모른다). */
+export function pickedText(store: Store, row: Row): { label: string; question: string } | null {
+  const asked = confirmedQuestion(store, { id: row.id, projectId: row.project_id, at: row.at, body: row.body, mine: true });
+  if (!asked || quoteStays(store, asked.id, asked.text) === false) return null;
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  return { label: asked.choices.some(choice => flat(choice) === flat(row.body)) ? "대표가 고름" : "대표가 답함", question: hideSecrets(asked.text) };
+}
+
+const who = (store: Store, row: Pick<Row, "member_id" | "who">): string => {
+  const member = row.member_id ? store.getMember(row.member_id) : null;
+  return member?.kind === "conductor" ? PM_LABEL : member?.name ?? row.who ?? "팀";
+};
+/** 대화 글 하나를 결과 한 줄로. 맞는 말이 없거나 보일 말이 없으면 null. */
+export function messageHit(store: Store, row: Row, secretaryId: string, wanted: readonly Wanted[]): Hit | null {
+  const text = spokenText(store, row);
+  if (!text?.trim()) return null;
+  const by = row.mine ? "owner" as const : row.member_id === secretaryId ? "secretary" as const : "team" as const;
+  const source: MessageSource = { kind: "message", id: row.id, at: row.at, by }, picked = by === "owner" ? pickedText(store, row) : null;
+  const match = matchWords(picked ? `${picked.question}\n${text}` : text, wanted);
+  if (wanted.length && !match.words) return null;
+  if (picked) return { kind: "owner", source, match, label: picked.label, text: `물음: ${said(picked.question, wanted, 110)} → ${said(text, wanted, 60)}` };
+  const label = by === "owner" ? row.target_member_id ? `대표가 ${clip(row.target_name || "팀", 20)}에게 한 말` : "대표 말" : by === "secretary" ? "비서 말" : `보고 · ${clip(who(store, row), 20)}`;
+  return { kind: by === "owner" ? "owner" : by === "secretary" ? "secretary" : "report", source, match, label, text: said(text, wanted) };
+}
+const clip = (text: string, max: number): string => around(text, [], max);
+
+export interface RuleRow { id: string; text: string; quote: string; source_id: string | null; created_at: string; removed_at: string | null; removed_by: string | null; remove_quote: string | null; reason: string | null; superseded_by: string | null }
+export const ruleRow = (store: Pick<Store, "db">, projectId: string, id: string): RuleRow | null => store.db.query<RuleRow, [string, string]>("SELECT * FROM project_rules WHERE id = ? AND project_id = ?").get(id, projectId);
+/** 이 결정을 대신해 지금 살아 있는 결정. 없으면 null. */
+export function rulesNow(store: Pick<Store, "db">, projectId: string, row: RuleRow): RuleRow | null {
+  const seen = new Set([row.id]);
+  let at: RuleRow | null = row;
+  while (at?.superseded_by && !seen.has(at.superseded_by)) { seen.add(at.superseded_by); at = ruleRow(store, projectId, at.superseded_by); }
+  return at && at !== row && !at.removed_at ? at : null;
+}
+export const ruleLabel = (row: RuleRow): string => !row.removed_at ? "결정, 지금" : `결정, ${dayText(row.removed_at)}에 ${row.superseded_by ? "바뀜" : row.removed_by === REQUEST_CLOSED_BY && !row.remove_quote ? "그 일이 끝나 내려감" : "뺌"}`;
+function ruleHit(store: Store, projectId: string, row: RuleRow, wanted: readonly Wanted[]): Hit | null {
+  const quote = quoteStays(store, row.source_id, row.quote) ? secretFree(row.quote) : "", text = secretFree(row.text), reason = secretFree(row.reason);
+  const match = matchWords([text, quote, reason].join("\n"), wanted);
+  if (wanted.length && !match.words) return null;
+  const now = row.removed_at ? rulesNow(store, projectId, row) : null;
+  return { kind: row.removed_at ? "past_rule" : "rule", source: { kind: "rule", id: row.id, at: row.created_at }, match, label: ruleLabel(row),
+    text: [`정리한 말: ${around(text, wanted, 90)}`, ...quote ? [`대표 원문: ${said(quote, wanted, 70)}`] : [], ...reason ? [`까닭(비서가 적음): ${clip(reason, 50)}`] : [], ...now ? [`지금은: ${clip(secretFree(now.text), 60)}`] : []].join(" / ") };
+}
+
+export interface DecisionRow { id: string; title: string; detail: string; options: string; status: string; choice: string | null; note: string | null; created_at: string; answered_at: string | null; closed_at: string | null; close_kind: string | null; close_reason: string | null; close_quote: string | null; answered_by: string | null; answer_source_message_id: string | null; answer_quote: string | null; items_json: string | null; member_id: string | null }
+const parsed = <T>(json: string | null, or: T): T => { try { return json ? JSON.parse(json) as T : or; } catch { return or; } };
+const chosen = (options: readonly DecisionOption[], choice: string | null): string => choice === null ? "" : options.find(o => o.k === choice)?.label ?? choice;
+/** 결재에서 정해진 것을 말한 이와 함께 푼 것. */
+export function decisionFacts(store: Pick<Store, "db">, row: DecisionRow): { label: string; at: string; answers: { title: string; answer: string }[]; quote: string } {
+  const at = row.answered_at ?? row.closed_at ?? row.created_at, bySecretary = row.answered_by === "secretary";
+  const quote = bySecretary && row.answer_quote && quoteStays(store, row.answer_source_message_id, row.answer_quote) ? secretFree(row.answer_quote) : !bySecretary && row.close_kind === "decided" ? secretFree(row.close_quote) : "";
+  // 비서가 옮겨 적은 메모는 대표의 말이 아니다: 근거인 대표 글을 보인다.
+  const say = (options: readonly DecisionOption[], choice: string | null, note: string | null, viaSecretary: boolean) =>
+    [secretFree(chosen(options, choice)), ...note && !viaSecretary ? [`메모 "${secretFree(note).replace(/"/g, "'")}"`] : []].filter(Boolean).join(", ");
+  const items = parsed<DecisionItem[]>(row.items_json, []).filter(item => item.answer);
+  const answers = items.length ? items.map(item => ({ title: secretFree(item.title), answer: say(item.options, item.answer!.choice, item.answer!.note, item.answer!.answeredBy === "secretary") || (item.answer!.quote ? said(secretFree(item.answer!.quote), [], 60) : "답함") }))
+    : row.status === "closed" ? [] : [{ title: "", answer: say(parsed<DecisionOption[]>(row.options, []), row.choice, row.note, bySecretary) }];
+  return { label: `결재, ${row.status === "closed" ? row.close_kind === "decided" ? "대표가 한 말로 정해져 닫음" : "정하지 않고 닫음" : bySecretary ? "비서가 대표 말로 답함" : "대표가 답함"}`, at, answers, quote };
+}
+function decisionHit(store: Store, row: DecisionRow, wanted: readonly Wanted[]): Hit | null {
+  const facts = decisionFacts(store, row), title = secretFree(row.title);
+  const match = matchWords([title, secretFree(row.detail), ...facts.answers.flatMap(a => [a.title, a.answer]), facts.quote].join("\n"), wanted);
+  if (wanted.length && !match.words) return null;
+  const near = facts.answers.filter(a => matchWords(`${a.title} ${a.answer}`, wanted).words), answers = (near.length ? near : facts.answers).slice(0, 3);
+  return { kind: "decision", source: { kind: "decision", id: row.id, at: facts.at, title: clip(title, 100) }, match, label: facts.label,
+    text: [`${said(title, wanted, 70)}${answers.length ? ` → ${answers.map(a => clip([a.title, a.answer].filter(Boolean).join(": "), 60)).join("; ")}` : ""}`, ...facts.quote ? [`대표 원문: ${said(facts.quote, wanted, 60)}`] : []].join(" / ") };
+}
+
+export interface RequestRow { id: string; summary: string; quote: string; note: string | null; stage: OwnerRequestStage; created_at: string; closed_at: string | null; close_note: string | null; source_message_ids_json: string; result_message_id: string | null }
+export const requestLabel = (row: RequestRow): string => row.stage === "done" ? "요청, 끝남" : row.stage === "dropped" ? "요청, 그만둠" : row.stage === "blocked" ? "요청, 막힘" : "요청, 하는 중";
+/** 근거인 대표 글을 모두 잊으라고 했으면 그 요청도 꺼내지 않는다. */
+export const requestStays = (store: Pick<Store, "db">, row: RequestRow): boolean => {
+  const ids = parsed<string[]>(row.source_message_ids_json, []);
+  return !ids.length || ids.some(id => { const cuts = store.db.query<{ cuts: string | null }, [string]>("SELECT recall_cuts_json AS cuts FROM messages WHERE id = ?").get(id)?.cuts; return cuts !== '"all"'; });
+};
+function requestHit(store: Store, row: RequestRow, wanted: readonly Wanted[]): Hit | null {
+  if (!requestStays(store, row)) return null;
+  const summary = secretFree(row.summary), end = secretFree(row.close_note), match = matchWords(`${summary}\n${secretFree(row.note)}\n${end}`, wanted);
+  if (wanted.length && !match.words) return null;
+  return { kind: "request", source: { kind: "request", id: row.id, at: row.closed_at ?? row.created_at }, match, label: requestLabel(row), text: [`비서가 정리한 말: ${around(summary, wanted, 90)}`, ...end ? [`끝낸 말: ${around(end, wanted, 70)}`] : []].join(" / ") };
+}
+
+/** 종류마다 나누어 찾는다. words 가 없으면 기간 안의 것을 모두 낸다. */
+export async function searchRecords(store: Store, member: { id: string; projectId: string }, asked: Asked, now = () => performance.now()): Promise<Found> {
+  const { wanted } = asked, projectId = member.projectId, kinds = asked.only ? ONLY[asked.only] : wanted.length ? KINDS : TIMELINE;
+  const started = now(), late = () => now() - started > RECALL_READ.budgetMs, hits: Hit[] = [], missed: string[] = [], notes: string[] = [];
+  const breathe = () => new Promise<void>(resolve => setImmediate(resolve));
+  const within = (at: string) => (!asked.from || at >= asked.from) && (!asked.to || at < asked.to);
+  const keep = (hit: Hit | null) => { if (hit && within(hit.source.at)) hits.push(hit); };
+  const loose = wanted.map(looseForm), any = (text: string) => loose.length ? `(${loose.map(() => `instr(${text}, ?) > 0`).join(" OR ")})` : "1";
+
+  /** 글을 새것부터 조각으로 훑는다. */
+  const messages = async (where: string, name: string, make: (row: Row) => Hit | null, limit: number = RECALL_READ.candidates) => {
+    let to = asked.to ?? "9999", seen = 0, looked: string | null = null;
+    for (;;) {
+      if (late()) { missed.push(looked ? `${name}(${dayText(looked)} 전)` : name); return; }
+      const edge = store.db.query<{ at: string }, [string, string, string, number]>("SELECT at FROM messages WHERE project_id = ? AND at < ? AND at >= ? ORDER BY at DESC LIMIT 1 OFFSET ?").get(projectId, to, asked.from ?? "", RECALL_READ.chunk)?.at ?? null;
+      const rows = store.db.query<Row, string[]>(`WITH part AS MATERIALIZED (SELECT ${ROW}, ${squashSql("title || char(10) || body")} AS s FROM messages WHERE project_id = ? AND at < ? AND at >= ? AND (${where})) SELECT ${ROW} FROM part WHERE ${any("s")} ORDER BY at DESC`).all(projectId, to, edge ?? asked.from ?? "", ...loose);
+      for (const row of rows) {
+        if (asked.skip.has(row.id) || !row.mine && asked.before && row.at >= asked.before) continue;
+        const hit = make(row);
+        if (hit) { keep(hit); if (++seen >= limit) return; }
+      }
+      if (!edge) return;
+      to = looked = edge;
+      await breathe();
+    }
+  };
+  const answered = new Set<string>();
+  /** 비서가 물은 글이 맞으면 대표의 답을 낸다. 답은 '네'뿐이라 그 말로는 찾을 수 없다. */
+  const pickedAfter = (row: Row): Hit | null => {
+    if (row.mine) return answered.has(row.id) ? null : (answered.add(row.id), messageHit(store, row, member.id, wanted));
+    const next = store.db.query<Row, [string, string]>(`SELECT ${ROW} FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND at > ?${spokenNow(store.db)} ORDER BY at LIMIT 1`).get(projectId, row.at);
+    if (!next || answered.has(next.id) || asked.skip.has(next.id)) return null;
+    const hit = messageHit(store, next, member.id, wanted);
+    if (hit) answered.add(next.id);
+    return hit;
+  };
+  const secretary = member.id.replace(/'/g, "''"), reads: Record<RecallKind, () => void | Promise<void>> = {
+    note: () => { for (const row of activeNotes(store, projectId)) {
+      const text = secretFree(row.text), match = matchWords(`${text}\n${row.words}`, wanted);
+      if (match.words) keep({ kind: "note", source: { kind: "note", id: row.id, at: iso(row.created_at) }, match, label: "알아 둘 것", text: said(text) });
+    } },
+    rule: () => { for (const row of store.db.query<RuleRow, [string]>("SELECT * FROM project_rules WHERE project_id = ? AND removed_at IS NULL").all(projectId)) keep(ruleHit(store, projectId, row, wanted)); },
+    past_rule: () => { for (const row of store.db.query<RuleRow, string[]>(`SELECT * FROM project_rules WHERE project_id = ? AND removed_at IS NOT NULL AND ${any(squashSql("text || char(10) || quote || char(10) || coalesce(reason, '')"))} ORDER BY removed_at DESC LIMIT ${RECALL_READ.candidates}`).all(projectId, ...loose)) keep(ruleHit(store, projectId, row, wanted)); },
+    // 단추로 물은 비서 글도 함께 본다: 대표의 답이 '네'뿐이면 물음에 그 낱말이 있다.
+    owner: () => messages(`(mine = 1 OR member_id = '${secretary}' AND choices_json IS NOT NULL AND choices_json NOT IN ('', '[]'))${spokenNow(store.db)}`, KIND_NAMES.owner, pickedAfter),
+    decision: () => { for (const row of store.db.query<DecisionRow, string[]>(`SELECT * FROM decisions WHERE project_id = ? AND status <> 'open' AND usage_limit_json IS NULL AND tool_permission_json IS NULL AND ${any(squashSql("title || char(10) || detail || char(10) || options || char(10) || coalesce(choice, '') || char(10) || coalesce(note, '') || char(10) || coalesce(answer_quote, '') || char(10) || coalesce(close_quote, '') || char(10) || coalesce(items_json, '')"))} ORDER BY coalesce(answered_at, closed_at, created_at) DESC LIMIT ${RECALL_READ.candidates}`).all(projectId, ...loose)) keep(decisionHit(store, row, wanted)); },
+    request: () => { for (const row of store.db.query<RequestRow, string[]>(`SELECT * FROM owner_requests WHERE project_id = ? ${wanted.length ? "" : "AND stage IN ('done', 'dropped')"} AND ${any(squashSql("summary || char(10) || coalesce(note, '') || char(10) || coalesce(close_note, '')"))} ORDER BY coalesce(closed_at, created_at) DESC LIMIT ${RECALL_READ.candidates}`).all(projectId, ...loose)) keep(requestHit(store, row, wanted)); },
+    // 결재를 올린 글은 결재 줄에 있다.
+    report: () => messages(`mine = 0 AND member_id IS NOT NULL AND member_id <> '${secretary}' AND NOT (kind = '질문' AND decision_id IS NOT NULL)`, KIND_NAMES.report, row => messageHit(store, row, member.id, wanted)),
+    secretary: () => messages(`mine = 0 AND member_id = '${secretary}'`, KIND_NAMES.secretary, row => messageHit(store, row, member.id, wanted)),
+    file: () => {
+      const seen = new Set<string>(), make = (id: string, excerpt?: string) => {
+        const file = store.db.query<{ id: string; title: string; summary: string; created_at: string }, [string, string]>("SELECT id, title, summary, created_at FROM files WHERE id = ? AND project_id = ? AND replaced_by IS NULL").get(id, projectId);
+        if (!file || seen.has(id)) return;
+        seen.add(id);
+        const title = secretFree(file.title), body = secretFree(excerpt ?? file.summary), match = matchWords(`${title}\n${body}`, wanted);
+        if (wanted.length && !match.words && !excerpt) return;
+        keep({ kind: "file", source: { kind: "file", id, at: file.created_at, title: clip(title, 100) }, match: match.words ? match : { words: 1, exact: 0 }, label: "자료", text: `${said(title, wanted, 70)}${body ? ` · ${excerpt ? "본문" : "요약"}: ${around(body, wanted, 90)}` : ""}` });
+      };
+      for (const { id } of store.db.query<{ id: string }, string[]>(`SELECT id FROM files WHERE project_id = ? AND replaced_by IS NULL AND ${any(squashSql("title || char(10) || summary"))} ORDER BY created_at DESC LIMIT ${RECALL_READ.candidates}`).all(projectId, ...loose)) make(id);
+      if (asked.only !== "files") return;
+      // 자료 본문은 있는 색인으로만 찾는다(세 글자부터).
+      const long = wanted.filter(w => Array.from(w.exact).length >= 3);
+      if (long.length < wanted.length) notes.push(`${wanted.filter(w => !long.includes(w)).map(w => `'${w.word}'`).join("·")}은 짧아서 자료 본문에서는 찾지 못했다`);
+      for (const w of long) if (!late()) for (const found of store.searchFiles(projectId, w.exact, 20)) make(found.id, found.match === "body" ? found.excerpt : undefined);
+    },
+  };
+  // 작은 표부터 읽고 글은 뒤에 읽는다: 시간이 모자라도 정한 것과 자료는 빠지지 않게.
+  for (const kind of [...kinds].sort((a, b) => Number(LONG.has(a)) - Number(LONG.has(b)))) {
+    if (late()) { missed.push(KIND_NAMES[kind]); continue; }
+    await reads[kind]();
+    await breathe();
+  }
+  return { hits: hits.sort((a, b) => b.match.words - a.match.words || Number(b.match.exact > 0) - Number(a.match.exact > 0) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || b.source.at.localeCompare(a.source.at)), missed, notes };
+}

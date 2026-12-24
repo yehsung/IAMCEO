@@ -37,6 +37,8 @@ import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree
 import { checkAssignRequest } from "./flows/secretary.ts";
 import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems, type RequestItemsArgs } from "./flows/checks.ts";
 import { checkFile, type OwnerTextArg } from "./flows/text-checks.ts";
+import { RECALL_DESCRIPTION, RECALL_LIMITS, RecallSchema, runRecall, type RecallArgs } from "./recall.ts";
+import { mayRecall } from "./recall-may.ts";
 import { repoFactsLine } from "./repo-facts.ts";
 import { stripControls } from "./text.ts";
 import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./secretary-conversation.ts";
@@ -49,7 +51,7 @@ export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 
 
 type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS)[number];
 /** 비서와 본사 AI 가 기능이 켜졌을 때만 더 받는 도구(깃발 이름과 같다). SECRETARY_TOOLS·ROOT_TOOLS 에 넣지 않는다: 기능이 꺼진 서버의 도구 목록이 그대로여야 한다. */
-const TALK_TOOLS = ["schedule", "remember", "first_talk"] as const;
+const TALK_TOOLS = ["schedule", "remember", "first_talk", "recall"] as const;
 type TalkTool = (typeof TALK_TOOLS)[number];
 const talkTools = (flags: Pick<ToolFlags, TalkTool>): TalkTool[] => TALK_TOOLS.filter((name) => flags[name]);
 /** 0.4.0 에 새로 생기는 도구. FLOW_TOOLS 에 구현이 있고 깃발이 켜졌을 때만 준다. */
@@ -205,6 +207,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - schedule(0.4.0): 예약 도구를 받는 비서와 본사 AI(schedule-tool.ts maySchedule).
  * - remember(0.4.0): 대표에 대한 기억을 남기는 비서와 본사 AI(owner-memory-read.ts mayRemember).
  * - first_talk(0.4.0): 먼저 거는 말을 켜고 끄는 비서(first-talk.ts mayFirstTalk).
+ * - recall(0.4.0): 지난 기록을 찾는 비서(recall-may.ts mayRecall). 비서의 post 에 sources 칸도 함께 생긴다.
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
 interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
@@ -218,6 +221,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
     schedule: typeof store?.secretaryModeOn === "function" && maySchedule(store as Store, member),
     remember: typeof store?.secretaryModeOn === "function" && mayRemember(store as Store, member),
     first_talk: typeof store?.secretaryModeOn === "function" && mayFirstTalk(store as Store, member),
+    recall: typeof store?.secretaryModeOn === "function" && mayRecall(store as Store, member),
     interject: flow("interject", lead),
     provisional: flow("provisional", lead || worker || member.kind === "secretary"),
     github: flow("github", lead),
@@ -362,7 +366,7 @@ function boardView(orch: Orchestrator, projectId: string) {
 /** post 도구의 처리(보고 게시 또는 report_id 조회). 비서의 post 판도 같은 처리를 쓴다(그 판에 없는 인자는 undefined). */
 async function runPost(orch: ToolHost, member: Member, a: {
   report_id?: string; kind?: "완료" | "진행" | "막힘" | "알림"; title?: string; body?: string; file_ids?: string[]; decision_id?: string; group?: string; supersedes?: string; corrects_message_id?: string; choices?: string[];
-  results?: ItemResultInput[]; owner_words?: { piece: string; quote: string }[];
+  results?: ItemResultInput[]; owner_words?: { piece: string; quote: string }[]; sources?: string[];
 }): Promise<AgentToolResult> {
   if (a.report_id !== undefined) {
     if (!orch.reportReferences) throw new ApiError(501, "보고 참조 조회를 지원하지 않습니다", "report_lookup_unsupported");
@@ -378,7 +382,7 @@ async function runPost(orch: ToolHost, member: Member, a: {
   }
   if (a.kind === undefined || a.title === undefined) throw new ApiError(400, "보고 게시에는 kind와 title이 필요합니다", "report_fields_required");
   const message = await orch.recordPost(member, { kind: a.kind, title: a.title, body: a.body, fileIds: a.file_ids, decisionId: a.decision_id, group: a.group, correctsMessageId: a.corrects_message_id, supersedes: a.supersedes, ...(a.choices ? { choices: a.choices } : {}),
-    ...(a.results ? { results: a.results } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}) });
+    ...(a.results ? { results: a.results } : {}), ...(a.owner_words ? { ownerWords: a.owner_words } : {}), ...(a.sources ? { sources: a.sources } : {}) });
   // 0.3.0: 비서의 post 는 대표에게 한 말이다(보고가 아니다).
   // 0.3.1(C3): 답은 이미 대표에게 갔다. 더 쓰지 말고 끝내게 한다(post 뒤 꼬리를 줄인다. 그래도 남은 꼬리는 서버가 끊는다).
   // 재실측 문제 11: agy 는 글 없는 끝을 오류('model output must contain either output text or tool calls')로 보고 모델을 다시 불러 꼬리가 4~10초 늘었다.
@@ -1365,6 +1369,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
   schedule: tool(SCHEDULE_DESCRIPTION, ScheduleSchema, (orch, member, a: ScheduleToolArgs) => reply(runSchedule(orch.store, member, a))),
   remember: tool(REMEMBER_DESCRIPTION, RememberSchema, (orch, member, a: RememberArgs) => reply(runRemember(orch, member, a))),
   first_talk: tool(FIRST_TALK_DESCRIPTION, FirstTalkSchema, async (orch, member, a: FirstTalkArgs) => reply(await runFirstTalk(orch.store, member, a))),
+  recall: tool(RECALL_DESCRIPTION, RecallSchema, async (orch, member, a: RecallArgs) => reply(await runRecall(orch.store, member, a))),
 };
 
 /**
@@ -1391,6 +1396,12 @@ const TEAM_MERGE_CARDS: Tool<any> = tool(
 const DECISION_ANSWER_SCHEDULE: Tool<any> = { ...TOOLS.decision_answer, schema: (TOOLS.decision_answer.schema as unknown as z.ZodObject).extend({
   user_quote: z.string().max(2_000).optional().describe("그 글의 일부를 예약했을 때만: 이 결재에 답한 말 그대로"),
 }) };
+
+/** 0.4.0: 지난 기록을 찾는 비서의 post. 답의 근거로 쓴 기록을 함께 단다. */
+const SECRETARY_POST_RECALL: Tool<any> = { ...SECRETARY_VARIANTS.post!, description: SECRETARY_VARIANTS.post!.description.replace("되묻기·확인의 빠른 답 단추(choices).", "되묻기·확인의 빠른 답 단추(choices), 찾은 지난 기록으로 한 답(sources)."),
+  schema: (SECRETARY_VARIANTS.post!.schema as unknown as z.ZodObject).safeExtend({
+    sources: z.array(z.string().trim().max(40)).max(RECALL_LIMITS.sources).optional().describe("이 답의 근거로 실제로 쓴 지난 기록의 열쇠(이번 턴에 recall 이 준 k…, 5개까지). 대표가 눌러 원래 기록을 본다. 보기만 한 것은 넣지 않는다"),
+  }) };
 
 /** 켜진 깃발이 더하는 칸을 붙인 판. 더할 것이 없으면 받은 도구 그대로다. */
 export function withFlowArgs<T extends { description: string; schema: z.ZodType }>(base: T, name: string, flags: Readonly<Record<FlowFlag, boolean>>, table: FlowArgsTable = FLOW_ARGS): T {
@@ -1436,6 +1447,7 @@ function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName
 }
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   if (member.kind === "secretary" && flags.schedule && name === "decision_answer") return DECISION_ANSWER_SCHEDULE;
+  if (member.kind === "secretary" && flags.recall && name === "post") return SECRETARY_POST_RECALL;
   if (member.kind === "secretary") return SECRETARY_VARIANTS[name] ?? TOOLS[name];
   if (name === "team_merge" && V040_READY.mergeCards) return TEAM_MERGE_CARDS;
   if (name === "team_add" && flags.wtAdd) return flags.pm ? (flags.checks ? TEAM_ADD_WORKSPACE_PM_CHECKS : TEAM_ADD_WORKSPACE_PM) : TEAM_ADD_WORKSPACE;

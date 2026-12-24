@@ -13,6 +13,7 @@ import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
 import { requireFreshWords } from "../owner-fresh.ts";
+import { attachSources, takeKeys } from "../recall.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
@@ -1239,7 +1240,7 @@ export interface SecretaryAnswerOptions {
  * 이 턴에 만든 요청의 답 글로 잇는다. 지운 뒤 비면 null(아무것도 남기지 않는다).
  */
 export function recordSecretaryAnswer(store: Store, secretary: Member, text: string, options: SecretaryAnswerOptions = {}): Message | null {
-  const stripped = stripInternalIds(text.trim());
+  const cited = takeKeys(store, secretary, text.trim()), stripped = stripInternalIds(cited.text.trim());
   const body = stripped.text.trim();
   if (!body) return null;
   return store.transaction(() => {
@@ -1259,6 +1260,7 @@ export function recordSecretaryAnswer(store: Store, secretary: Member, text: str
     store.noteDelegationPost(secretary.id, body);
     if (briefing) openers(store).told(briefing, message.id);
     markOwnerMemory(store, secretary, message.id, since);
+    attachSources(store, secretary, message.id, cited.keys, since);
     linkSecretaryReply(store, secretary, message.id, since);
     if (stripped.removed) store.appendActivity(secretary.id, "system", textRef("activity.internal_ids_removed", { count: String(stripped.removed) }));
     return message;

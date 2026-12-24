@@ -157,8 +157,7 @@ export const V34_TABLES = `
     key TEXT NOT NULL,                   -- k…
     project_id TEXT NOT NULL,
     source_json TEXT NOT NULL,           -- MessageSource(shared/v040.ts)
-    turn_at TEXT NOT NULL,               -- 마지막으로 이 열쇠를 준 턴이 시작한 때
-    created_at INTEGER NOT NULL,
+    given_at INTEGER NOT NULL,           -- 마지막으로 이 열쇠를 준 때
     PRIMARY KEY (member_id, key));
 `;
 

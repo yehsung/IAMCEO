@@ -72,7 +72,7 @@ const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "de
 /** action list 가 보기만 하는 도구. */
 const LISTS: ReadonlySet<string> = new Set(["rule", "schedule", "remember"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
-const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording", first_talk: "recording" };
+const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", recall: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording", first_talk: "recording" };
 /**
  * 0.3.1(R1, plan-reading-reanswer (1), ux-design S2·S3·S5): 비서 턴 하나의 '하는 일'. 메모리에만 있다(다시 뜨면 그 턴 동안 '읽는 중'으로 돌아간다).
  * 턴 끝 사건(onTurnEnd)에서 지운다. 답 상태(Store.messageReply)는 이 턴의 실행일 때만 싣는다(SecretaryActivity.turn 이 지금 턴이고 실행이 턴 뒤에 생겼다).

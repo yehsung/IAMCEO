@@ -59,6 +59,7 @@ import secretarySchedule from "./roles/parts/secretary-schedule.md" with { type:
 import flowProvisional from "./roles/parts/provisional.md" with { type: "text" };
 import { ownerAddressRule } from "./owner-address.ts";
 import { memoryPart } from "./owner-memory-text.ts";
+import { withRecallWording } from "./recall-role.ts";
 
 export interface RoleVars {
   PROJECT: string;
@@ -96,6 +97,8 @@ export interface RoleVars {
   OWNER_MEMORY?: { items: readonly string[] };
   /** 0.4.0: 예약 도구를 받는 비서와 본사 AI(schedule-tool.ts maySchedule)면 true. 비서에게는 예약하는 법(parts/secretary-schedule.md)을 붙인다. 없으면 지침은 글자 하나 바뀌지 않는다. */
   SCHEDULE?: true;
+  /** 0.4.0: 지난 기록 찾기(recall)를 받는 비서면 true. 비서 지침의 몇 문장이 바뀐다(recall-role.ts). 없으면 지침은 글자 하나 바뀌지 않는다. */
+  RECALL?: true;
   /** 0.4.0: 켜진 본사의 본사 AI 면 true. 대표에게 비서처럼 말하는 법(parts/hq-secretary.md)을 붙인다. 없으면 지침은 글자 하나 바뀌지 않는다. */
   HQ_SECRETARY?: true;
   /**
@@ -569,6 +572,8 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   let template = custom !== null ? stripRoleBase(custom) : BUILT_IN[kind];
   template = placeLine(template, "SUBAGENT_EFFORT", rule, true);
   template = placeLine(template, "MANUAL_SESSION", manual, false);
+
+  if (vars.RECALL && kind === "secretary") template = withRecallWording(template, custom === null);
 
   const values: Record<string, string> = { PROJECT: vars.PROJECT, NAME: vars.NAME, ROLE: vars.ROLE, CONDUCTOR: vars.CONDUCTOR, SUBAGENT_EFFORT: rule, MANUAL_SESSION: manual };
   const fill = (text: string) => text.replace(/\{\{(PROJECT|NAME|ROLE|CONDUCTOR|SUBAGENT_EFFORT|MANUAL_SESSION)\}\}/g, (_, key: string) => values[key] ?? "");

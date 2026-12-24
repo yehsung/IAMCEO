@@ -223,7 +223,7 @@ function fill(db: Database, made: Seed): void {
   db.query("INSERT INTO owner_memories (id, text, quote, source_message_id, state, created_at, updated_at) VALUES ('om_1', '보고는 짧게', '앞으로 보고는 짧게', ?, 'active', 1, 1)").run(made.messageId);
   db.query("UPDATE owner_memories SET until_date = '2026-12-31'").run();
   db.query("INSERT INTO project_notes (id, project_id, text, words, quote, source_message_id, state, created_at, updated_at) VALUES ('pn_1', ?, '인쇄소 담당자는 김 과장', '인쇄 업체', '인쇄소 담당자는 김 과장이야. 기억해 줘', ?, 'active', 1, 1)").run(p, made.messageId);
-  db.query("INSERT INTO recall_hits VALUES (?, 'k1', ?, '{}', '2026-12-24T00:00:00.000Z', 1)").run(made.workerId, p);
+  db.query("INSERT INTO recall_hits VALUES (?, 'k1', ?, '{}', 1)").run(made.workerId, p);
   db.query("UPDATE messages SET recall_cuts_json = '[[0,3]]', recall_sources_json = '[]' WHERE id = ?").run(made.messageId);
   db.query("UPDATE messages SET owner_memory_json = ? WHERE id = ?").run(JSON.stringify({ id: "om_1", change: "added", text: "보고는 짧게" }), made.messageId);
   db.query("UPDATE decisions SET provisional_json = ? WHERE id = ?").run(JSON.stringify({ state: "confirmed", choice: "a" }), made.answeredId);

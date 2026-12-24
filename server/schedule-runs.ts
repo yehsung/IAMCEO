@@ -7,7 +7,7 @@ import { langsParam, textRef, type ServerTextRef } from "../shared/server-text.t
 import { bracketed, formatSystem, guardLines } from "./delivery-text.ts";
 import { V040_READY } from "./project-flow.ts";
 import { originTexts, scheduledRun } from "./schedule-consent.ts";
-import { isTimeZone, localAt, momentText, nextAfter } from "./schedule-time.ts";
+import { isTimeZone, localAt, momentText, nextAfter, stampText } from "./schedule-time.ts";
 import { schedules, type Schedules } from "./schedules.ts";
 import { secretaryBook } from "./secretary-book.ts";
 import type { Store } from "./store.ts";
@@ -167,26 +167,21 @@ function sourcesOf(store: Store, scheduleId: string): Message[] {
 const attachmentsOf = (sources: readonly Message[]): Attachment[] => [...new Map(sources.flatMap(m => m.attachments).map(a => [a.id, a])).values()];
 
 const pad = (n: number) => String(n).padStart(2, "0");
-/** 12-25(금) 09:00 */
-function stamp(ms: number, zone: string): string {
-  const { date, time } = localAt(ms, zone);
-  return `${date.slice(5)}(${"일월화수목금토"[new Date(`${date}T00:00:00Z`).getUTCDay()]}) ${time}`;
-}
 const lateText = (ms: number): string => ms < 3_600_000 ? `${Math.floor(ms / 60_000)}분` : `${Math.floor(ms / 3_600_000)}시간${pad(Math.floor(ms / 60_000) % 60) === "00" ? "" : ` ${Math.floor(ms / 60_000) % 60}분`}`;
 
 /** 예약으로 들어온 대표 글에 붙는 서버 줄. 보통 글이면 빈 글이다. */
 export function scheduledContext(store: Store, message: Message): string {
   const run = scheduledRun(store.db, message.id);
   if (!run) return "";
-  const book = schedules(store), schedule = book.get(run.scheduleId), zone = isTimeZone(schedule.timeZone) ? schedule.timeZone : "UTC", late = book.now() - run.dueAt;
+  const book = schedules(store), schedule = book.get(run.scheduleId), zone = schedule.timeZone, late = book.now() - run.dueAt;
   const stopped = schedule.state === "removed" || late > SCHEDULE_LATE_MS;
   const act = schedule.state === "removed" ? "대표가 그 뒤 이 예약을 지웠다. 하지 않는다."
     : late > SCHEDULE_LATE_MS ? `원래 시각보다 ${lateText(late)} 늦었다. 하지 말고 지금 할지 대표에게 한 번 묻는다.`
     : `${late >= LATE_NOTE_MS ? `원래 시각보다 ${lateText(late)} 늦었다. ` : ""}다시 예약하지 말고 할 일만 한다.`;
   const origin = originTexts(store.db, schedule.id), sources = sourcesOf(store, schedule.id), lost = attachmentsOf(sources).length - message.attachments.length;
-  return ["", `[예약한 시각이 됐다 · 서버가 붙임, 대표 말 아님] 예약한 시각 ${stamp(run.dueAt, zone)}. 할 일: ${bracketed(schedule.title)}. ${act}`,
-    ...(origin.length ? origin.map(o => `예약할 때 쓴 대표 글 전문 #${o.id} (${stamp(Date.parse(o.at), zone)}): "${guardLines(o.text.length > ORIGIN_MAX ? `${o.text.slice(0, ORIGIN_MAX)}…` : o.text, true)}"${o.text.length > ORIGIN_MAX ? " (길어서 뒤가 잘렸다)" : ""}`)
-      : sources.slice(0, 1).map(m => `예약할 때 쓴 대표 글 #${m.id} (${stamp(Date.parse(m.at), zone)})와 같은 말이다.`)),
+  return ["", `[예약한 시각이 됐다 · 서버가 붙임, 대표 말 아님] 예약한 시각 ${stampText(run.dueAt, zone)}. 할 일: ${bracketed(schedule.title)}. ${act}`,
+    ...(origin.length ? origin.map(o => `예약할 때 쓴 대표 글 전문 #${o.id} (${stampText(Date.parse(o.at), zone)}): "${guardLines(o.text.length > ORIGIN_MAX ? `${o.text.slice(0, ORIGIN_MAX)}…` : o.text, true)}"${o.text.length > ORIGIN_MAX ? " (길어서 뒤가 잘렸다)" : ""}`)
+      : sources.slice(0, 1).map(m => `예약할 때 쓴 대표 글 #${m.id} (${stampText(Date.parse(m.at), zone)})와 같은 말이다.`)),
     `${origin.length ? "전문" : "위 글"}에 조건이나 금지가 있으면 따른다. 조건을 확인하지 못하면 하지 말고 대표에게 묻는다.`,
     ...(run.repeat ? ["되풀이 예약이라 배포·푸시·삭제·결제·발송·공개의 허락은 아니다. 필요하면 결재를 먼저 받는다."]
       : stopped ? [] : ["한 번 예약한 일이다. 배포·삭제 같은 일도 무엇을 어디에 할지가 글에 다 있고 조건이 맞으면 다시 묻지 않는다."]),

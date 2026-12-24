@@ -4204,7 +4204,7 @@ export class Orchestrator implements OrchestratorApi {
         cwd: spawnCwd,
       }), ({ member }) => {
         if (!input.firstInstruction) return [];
-        work = itemsForInstruction(this.store, assignedBy, itemPlan);
+        work = itemsForInstruction(this.store, assignedBy, itemPlan, quote?.source);
         return [{ projectId, memberId: member.id, kind: "instruction", text: formatInstruction(member.name, input.firstInstruction, quote) + work.text }];
       });
       if (created) this.store.createWorktree({ id: created.id, projectId, memberId: spawned.value.member.id, memberName: spawned.value.member.name, handle: spawned.value.member.handle,

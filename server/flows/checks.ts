@@ -10,8 +10,8 @@ import { attemptHash, checksBook, projectChecks, RETURNS_PER_RUN, RETURNS_TOTAL,
 import { fullRange } from "../checks/owner-text.ts";
 import { askPieces, findQuote, letters, quotePlaces, type Range, uncovered, wantsAnswer } from "../checks/pieces.ts";
 import { itemNoteId, ownerItemAnswers, ownerNote } from "../decision-items.ts";
-import { formatSystem, normalizeSpace, quotedInline, REQUEST_HEAD } from "../delivery-text.ts";
-import { scheduledParts } from "../schedule-consent.ts";
+import { formatSystem, normalizeSpace, originCut, quotedInline, type QuoteSource, REQUEST_HEAD, scheduledLines } from "../delivery-text.ts";
+import { ownerMessageSource, scheduledParts } from "../schedule-consent.ts";
 import { clipLine, CLOSED_STAGES, secretaryBook } from "../secretary-book.ts";
 import { ApiError, type Store } from "../store.ts";
 import { decisionRequestId, turnDeliveryIds } from "./secretary.ts";
@@ -118,12 +118,23 @@ export function noteRequestSources(store: Store, projectId: string, requestId: s
   }, undefined);
 }
 
-/** 0.4.0: 대표 글의 일부를 예약으로 따로 잡았으면 그 말은 이 요청에서 답할 것이 아니다. 요청과 예약 가운데 뒤에 만드는 쪽이 부른다. */
+const SCHEDULED_NOTE = "예약으로 따로 잡은 말";
+/**
+ * 0.4.0: 대표 글의 일부를 예약으로 따로 잡았으면 그 말은 이 요청에서 답할 것이 아니다. 요청과 예약 가운데 뒤에 만드는 쪽이 부른다.
+ * 놓치거나 지운 뒤에 대표가 다시 말해 이 요청에서 지금 할 것이 된 말은 빼지 않고, 앞서 뺐으면 다시 연다.
+ */
 export function skipScheduled(store: Store, messageId: string): void {
   const parts = scheduledParts(store.db, messageId);
   if (parts.length) quietly("예약한 말을 항목에서 빼지 못했습니다", () => {
-    const book = checksBook(store), item = book.itemsOfSource("message", messageId).find(i => i.requestId);
-    if (item) for (const range of parts) book.skip({ sourceKind: "message", sourceId: messageId, range, note: "예약으로 따로 잡은 말", by: "server", projectId: item.projectId, requestId: item.requestId });
+    const book = checksBook(store), live = book.itemsOfSource("message", messageId), item = live.find(i => i.requestId) ?? live[0];
+    if (!item) return;
+    const at = { sourceKind: "message" as const, sourceId: messageId, projectId: item.projectId, requestId: item.requestId }, meets = (a: Range, b: Range) => a.start < b.end && b.start < a.end;
+    const kept = parts.filter(part => !part.now);
+    for (const { range } of kept) book.skip({ ...at, range, note: SCHEDULED_NOTE, by: "server" });
+    for (const { range, title } of parts.filter(part => part.now && !kept.some(other => meets(other.range, part.range)))) {
+      const skipped = live.find(i => i.state === "not_ask" && i.note === SCHEDULED_NOTE && i.range && meets(i.range, range));
+      if (skipped) book.split({ ...at, range: skipped.range!, text: title });
+    }
   }, undefined);
 }
 
@@ -148,8 +159,9 @@ export function noteDecisionMemo(store: Store, decision: Decision): CheckItem[] 
     if (relayed && (!message || !isMemo(decision, message.body) || secretaryBook(store).requestIdContaining(decision.projectId, message.id))) return [];
     const source = message ? { sourceKind: "message" as const, sourceId: message.id, body: message.body } : { sourceKind: "decision_note" as const, sourceId: decision.id, body: decision.note! };
     const { created } = book.addSource({ projectId: decision.projectId, requestId: decisionRequestId(store, decision), ...source });
+    if (message) skipScheduled(store, message.id);
     keepLater(store, decision.projectId, source.sourceKind, source.sourceId);
-    return created.map(id => book.item(id)).filter((i): i is CheckItem => !!i);
+    return created.map(id => book.item(id)).filter((i): i is CheckItem => !!i && i.state !== "replaced");
   }, []);
 }
 
@@ -299,8 +311,8 @@ function ensureSources(store: Store, request: OwnerRequest): void {
   noteRequestSources(store, request.projectId, request.id, request.sourceMessageIds.filter(id => !book.itemsOfSource("message", id).length).map(id => store.getMessage(id)).filter((m): m is Message => !!m));
 }
 
-/** 지시를 넣는 거래 안에서 부른다: 항목을 나누고, 지시 글 끝에 붙일 줄을 만든다. 지시를 넣은 뒤 items 를 assignItems 로 잇는다. */
-export function itemsForInstruction(store: Store, pm: Member | undefined, plan: ItemPlan | null | undefined): { items: AssignItem[]; text: string } {
+/** 지시를 넣는 거래 안에서 부른다: 항목을 나누고, 지시 글 끝에 붙일 줄을 만든다. 지시를 넣은 뒤 items 를 assignItems 로 잇는다. quoted 는 그 지시가 인용한 대표 글이다. */
+export function itemsForInstruction(store: Store, pm: Member | undefined, plan: ItemPlan | null | undefined, quoted?: QuoteSource | null): { items: AssignItem[]; text: string } {
   const none = { items: [] as AssignItem[], text: "" };
   if (!pm || !plan?.steps.length) return none;
   return quietly("지시의 항목을 적지 못했습니다", () => store.transaction(() => {
@@ -310,12 +322,23 @@ export function itemsForInstruction(store: Store, pm: Member | undefined, plan: 
       const item = "split" in s && items.find(i => i.sourceId === s.split.source.id && i.range?.start === s.split.range.start && i.range.end === s.split.range.end);
       return item ? [[item.id, s.split.text] as const] : [];
     }));
-    return { items: items.map(i => ({ ...i, ...(names.has(i.id) ? { name: names.get(i.id)! } : {}) })), text: assignedText(store, pm.projectId, items, names) };
+    return { items: items.map(i => ({ ...i, ...(names.has(i.id) ? { name: names.get(i.id)! } : {}) })), text: assignedText(store, pm.projectId, items, names, quoted) };
   }), none);
 }
 
+/** 0.4.0: 맡은 말이 예약의 글에서 왔으면 예약할 때 쓴 전문과 까닭을 글마다 한 번 싣는다: 항목에는 예약한 말만 있어 '단, …일 때만' 같은 조건이 빠진다. 지시가 인용하며 이미 실은 글은 뺀다. */
+function scheduledNotes(store: Store, items: readonly CheckItem[], quoted?: QuoteSource | null): string[] {
+  const out = new Set<string>();
+  for (const item of items) {
+    const message = item.sourceKind === "message" && !(quoted?.scheduled && quoted.id === item.sourceId) ? store.getMessage(item.sourceId) : null;
+    const source = message && ownerMessageSource(store.db, message, item.range ? message.body.slice(item.range.start, item.range.end) : undefined), lines = source ? scheduledLines(source) : [];
+    if (lines.length) out.add([`[예약한 말] 대표 글 #${item.sourceId}: ${lines[0]}`, ...lines.slice(1), ...(originCut(source!) ? ["전문이 길어 뒤가 잘렸다. 조건이 더 있는지 확인하고 한다"] : [])].join("\n"));
+  }
+  return [...out];
+}
+
 /** 4-3: 지시와 결재 답 끝에 붙는 `[맡은 항목]`·`[지킬 글]`. 항목이 없으면 빈 글. 앞에 줄바꿈이 든다. */
-export function assignedText(store: Store, projectId: string, items: readonly CheckItem[], names?: ReadonlyMap<string, string>): string {
+export function assignedText(store: Store, projectId: string, items: readonly CheckItem[], names?: ReadonlyMap<string, string>, quoted?: QuoteSource | null): string {
   if (!items.length) return "";
   return quietly("맡은 항목 줄을 만들지 못했습니다", () => {
     const book = checksBook(store), keeps = new Map<string, KeepText>();
@@ -324,7 +347,7 @@ export function assignedText(store: Store, projectId: string, items: readonly Ch
       return `- ${item.id} ${names?.get(item.id) ?? item.text ?? "통째"}${quote ? ` — 대표 말: ${said(quote)}` : ""}`;
     });
     if (checkModes(store, projectId).text !== "off") for (const item of items) for (const keep of keepsForItem(store, item)) keeps.set(keep.id, keep);
-    return ["", "[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다.", ...lines, ...[...keeps.values()].map(k => `[지킬 글] ${keepLine(store, k)}`)].join("\n");
+    return ["", "[맡은 항목] 완료 보고 때 post 의 results 에 하나씩 답한다.", ...lines, ...scheduledNotes(store, items, quoted), ...[...keeps.values()].map(k => `[지킬 글] ${keepLine(store, k)}`)].join("\n");
   }, "");
 }
 

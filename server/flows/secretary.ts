@@ -12,14 +12,14 @@ import { newId } from "../db.ts";
 import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
-import { requestSources, scheduledMark } from "../schedule-consent.ts";
+import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
-import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice } from "./checks.ts";
+import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
 export const DECISION_ANSWER_SOURCE_MS = 12 * 3_600_000;
@@ -271,6 +271,10 @@ export class SecretaryFlows {
       }
       // 검토 뒤(flows-8): 이미 넘긴 요청이어도 reply 는 대표에게 남긴다(도구 설명대로 '턴 끝 글 없이 끝낸다'를 따른 비서의 대표 글이 답 없이 남지 않게).
       const replied = this.replyWithoutChange(secretary, input.reply);
+      // 0.4.0: 섞인 글의 예약을 놓치거나 지운 뒤 대표가 지금 하라고 했다. 첫 글이 열린 요청이라고 '이미 넘겼다'로 답하면 그 말이 아무에게도 가지 않는다.
+      if (revived(this.store.db, sources, sources.filter(m => !request.sourceMessageIds.includes(m.id))).length || schedules(this.store).askedNow(sources).length) {
+        throw new ApiError(409, `그 대표 글은 이미 요청 #${request.id}(${request.summary})로 넘겼습니다. 예약했던 말을 지금 하라는 글은 넘기지 않았고 대표에게 남긴 말도 없습니다. amend 로 덧붙이세요(request_id ${request.id}, 같은 source_message_ids, reply)`, "request_source_used");
+      }
       return { request, created: false, deliveryId: this.createDeliveryOf(request), ...(replied ? { replyMessageId: replied.id } : {}) };
     }
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
@@ -441,7 +445,8 @@ export class SecretaryFlows {
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     // 0.3.5: 이미 실린 글이라도 아직 넘기지 않은 메모면 그 글의 남은 일이다(한 글에 두 일). 원문을 다시 싣고 메모를 PM 에게 넘긴다.
     const rest = !added.length && note !== null && !this.noteHanded(request, note);
-    if (!added.length && !rest) {
+    // 0.4.0: 뒤의 글만 먼저 덧붙였더라도, 놓친 예약을 지금 하라는 말이 갖춰졌으면 그 원래 글을 싣는다.
+    if (!added.length && !rest && !schedules(this.store).askedNow(sources).length) {
       // 검토 뒤(flows-8): 이미 실린 글이라 덧붙이지 않았어도 reply 는 대표에게 남긴다.
       const replied = this.replyWithoutChange(secretary, input.reply);
       return { request, created: false, deliveryId: null, ...(replied ? { replyMessageId: replied.id } : {}) };
@@ -467,14 +472,16 @@ export class SecretaryFlows {
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_amend_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, added.flatMap(m => m.attachments));
-      schedules(this.store).finishAsked(sources);
+      // 0.4.0: 놓치거나 지운 예약을 지금 하라고 했으면 그 원래 글도 다시 싣는다. 뒤의 글('응 지금 해 줘')만으로는 무엇을 하라는지 알 수 없다.
+      const again = revived(this.store.db, sources, added, schedules(this.store).finishAsked(sources));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
-        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, (rest ? sources : added).map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null) });
+        text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, (rest ? sources : sources.filter(m => added.includes(m) || again.includes(m))).map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null) });
       book.addSources(request.id, added.map(m => m.id), clipText(added.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
       noteRequestSources(this.store, project.id, request.id, added);
       const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, input.reply, { news: false }) : null;
       this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm));
+      for (const m of again) skipScheduled(this.store, m.id);
       return { delivery, replied };
     });
     if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} 요청을 받을 총괄을 띄우지 못했습니다:`, (e as Error).message));

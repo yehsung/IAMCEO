@@ -499,7 +499,7 @@ export class MemberFlows {
     ctx.wantParallel = input.parallel === true || ctx.wantParallel === true;
     return this.store.transaction(() => {
       // 0.3.5: 맡기는 항목을 적고 지시 끝에 [맡은 항목] 을 붙인다(항목이 없으면 지시 글은 그대로다).
-      const { items, text: assigned } = itemsForInstruction(this.store, input.by, input.plan);
+      const { items, text: assigned } = itemsForInstruction(this.store, input.by, input.plan, input.quote?.source);
       const delivery = this.store.enqueue({
         projectId: target.projectId,
         memberId: target.id,

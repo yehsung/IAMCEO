@@ -190,8 +190,10 @@ export interface QuoteSource {
   picked?: string | null;
   /** 검토 뒤(talk-11): picked 가운데 되돌리기 어려운 결재(배포·푸시·삭제·되돌리기 등)가 있다. 그러면 '문맥 확인 필요' 이름표를 그대로 둔다. */
   pickedRisky?: boolean;
-  /** 0.4.0: 이 글과 예약의 사이. 예약과 상관없으면 없다. scheduled·limit·origin 은 schedule-consent.ts ownerMessageSource 만 채운다. */
+  /** 0.4.0: 이 글과 예약의 사이. 예약과 상관없으면 없다. scheduled·due·limit·origin 은 schedule-consent.ts ownerMessageSource 만 채운다. */
   scheduled?: ScheduledMark;
+  /** 0.4.0: 예약한 시각에 서버가 넣은 글이면 그 시각과 지금 할 일이라는 한 줄. */
+  due?: string;
   /** 0.4.0: 이 글이 지금 일의 허락이 아닌 까닭 한 줄. 있으면 '문맥 확인 필요'이고, 반영이나 폴더 허락의 근거로도 치지 않는다. */
   limit?: string;
   /** 0.4.0: 예약으로 들어온 글이면 예약할 때 쓴 대표 글 전문. 인용에서 빠진 조건과 금지를 팀장도 읽게 한다. */
@@ -213,9 +215,13 @@ export function quoteNeedsContext(quote: VerifiedQuote): boolean {
 
 const QUOTE_SOURCE_MAX = 1000;
 /** 예약의 글인데 허락이 아니거나, 원래 글이 길어 잘려 나간다(조건이 뒤에 있을 수 있다). */
-const limited = (source: QuoteSource): boolean => !!source.limit || !!source.origin?.some(o => normalizeSpace(o.text).length > QUOTE_SOURCE_MAX);
+const limited = (source: QuoteSource): boolean => !!source.limit || originCut(source);
 const originLines = (origin: readonly OriginText[] | undefined, text: (raw: string) => string): string[] =>
   (origin ?? []).map(o => `대표 글 전문(예약할 때 쓴 글) #${o.id} ${o.at}: "${text(o.text)}"`);
+/** 총괄 지시와 [맡은 항목] 에 붙는 예약의 줄: 예약한 시각, 예약할 때 쓴 전문, 허락이 아닌 까닭. 예약과 상관없는 글이면 없다. */
+export const scheduledLines = (source: QuoteSource): string[] => [...(source.due ? [source.due] : []), ...originLines(source.origin, raw => cut(normalizeSpace(raw))), ...(source.limit ? [source.limit] : [])];
+/** 전문이 길어 그 줄에서 뒤가 잘리는가. */
+export const originCut = (source: QuoteSource): boolean => !!source.origin?.some(o => normalizeSpace(o.text).length > QUOTE_SOURCE_MAX);
 
 /**
  * 총괄 지시에 대표 원문(서버가 대표 글과 맞춰 본 인용)이 실렸다는 줄의 머리. 0.2.7 묶음 1: 30분 지연 알림은 이 줄이 든 지시도 대표의 일로 본다
@@ -241,10 +247,7 @@ export function formatInstruction(name: string, text: string, quote: VerifiedQuo
     if (quote.source && !whole) {
       lines.push(`대표 글 전문 #${quote.source.id}: "${cut(source)}"`);
     }
-    if (quote.verified) {
-      lines.push(...originLines(quote.source?.origin, raw => cut(normalizeSpace(raw))));
-      if (quote.source?.limit) lines.push(quote.source.limit);
-    }
+    if (quote.verified && quote.source) lines.push(...scheduledLines(quote.source));
   }
   // 첫 줄 뒤는 총괄이 쓴 글이다. 어떤 모양이어도 줄 머리가 접두어처럼 보이지 않게 인용 표시를 붙인다.
   const [first, ...rest] = cleanText(text).split("\n");
@@ -263,12 +266,12 @@ export interface RequestSource {
   id: string; body: string; at?: string | null;
   /** 0.3.1(재실측 문제 13): 비서가 이 글에 빠른 답 단추로 되물었고, 함께 실린 뒤 대표 글이 그 답·구체화다(formatRequest 가 표시를 단다). */
   asked?: boolean;
-  /** 0.4.0: 예약의 표시(schedule-consent.ts requestSources). limit 은 이 글이 지금 일의 허락이 아닌 까닭, notes 는 글의 일부만 예약한 때 그 부분의 줄이다. */
-  limit?: string; notes?: string[]; origin?: OriginText[];
+  /** 0.4.0: 예약의 표시(schedule-consent.ts requestSources). due 는 예약한 시각에 들어온 글이라는 줄, limit 은 이 글이 지금 일의 허락이 아닌 까닭, notes 는 글의 일부만 예약한 때 그 부분의 줄이다. */
+  due?: string; limit?: string; notes?: string[]; origin?: OriginText[];
 }
 /** 원문 줄의 이름표와, 그 아래에 붙는 예약의 전문·줄. */
 const requestLabel = (source: RequestSource): string => OWNER_QUOTE_LABELS[source.limit ? 1 : 0];
-const requestLimits = (source: RequestSource): string[] => [...originLines(source.origin, raw => guardLines(raw, true)), ...(source.limit ? [source.limit] : []), ...(source.notes ?? [])];
+const requestLimits = (source: RequestSource): string[] => [...(source.due ? [source.due] : []), ...originLines(source.origin, raw => guardLines(raw, true)), ...(source.limit ? [source.limit] : []), ...(source.notes ?? [])];
 
 /**
  * 0.3.0(S4): 비서가 request 도구로 PM 에게 넘기는 전달 글(kind request). 모양:

@@ -42,6 +42,11 @@ export function localAt(ms: number, zone: string): { date: string; time: string 
   const at = Object.fromEntries(clockOf(zone).formatToParts(ms).map(part => [part.type, part.value]));
   return { date: `${pad(Number(at.year), 4)}-${at.month}-${at.day}`, time: `${at.hour}:${at.minute}` };
 }
+/** AI 에게 주는 글의 때: 12-25(금) 09:00. 모르는 시간대면 UTC 로 적는다. */
+export function stampText(ms: number, zone: string): string {
+  const { date, time } = localAt(ms, isTimeZone(zone) ? zone : "UTC");
+  return `${date.slice(5)}(${"일월화수목금토"[weekdayOf(date) % 7]}) ${time}`;
+}
 const wallMs = (date: string, time: string): number => Date.parse(`${date}T${time}:00Z`);
 /** 그 순간 그 시간대가 UTC 보다 얼마나 앞서는가(분까지). */
 const offsetAt = (ms: number, zone: string): number => {

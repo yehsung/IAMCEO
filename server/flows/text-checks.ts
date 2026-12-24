@@ -455,6 +455,12 @@ function textItemsOf(store: Store, keep: KeepText, memberId: string, linkedTo: s
 /** 그 글이 든 대표 말의 항목인가(아니면 다른 요청에서 이은 것이다). */
 const isOwn = (keep: KeepText, item: CheckItem) => keep.sourceKind === item.sourceKind && keep.sourceId === item.sourceId;
 
+/** 이 항목이 지킬 문장을 맡았는가(글을 두고 한 말이나 섞인 지시만 맡은 항목이 아니다). 바꾸기는 그 줄을 맡은 항목뿐이다. */
+function holdsText(store: Store, keep: KeepText, item: CheckItem): boolean {
+  const source = keep.kind === "full" ? keepSource(store, keep) : null;
+  return !source || keepUnits(store, keep, source.body).some(u => isKept(u) && !!item.range && overlaps(item.range, u));
+}
+
 /** 전문의 문장을 다른 직원과 나눠 맡았는가: 내 항목이 덮지 않은 지킬 문장을 다른 직원의 항목이 맡았다. 그러면 한 직원의 자료에 다른 이의 문장이 없는 것이 맞다. */
 function dividedText(store: Store, keep: KeepText, mine: readonly CheckItem[], memberId: string): boolean {
   const source = keep.kind === "full" ? keepSource(store, keep) : null;
@@ -506,7 +512,8 @@ export async function reviewPostText(store: Store, member: Member, post: Checked
         return others.some(t => !t.state || t.links.some(l => l.state && deliveryIds.includes(l.deliveryId))) ? [] : [{ ...base, why: "whole", must: false, block }];
       }
       const divided = linkedTo === undefined && dividedText(store, keep, all.map(t => t.item), member.id);
-      if (divided || base.closed < live.length) return [{ ...base, why: "part", must: false, block: false, divided }];
+      // '못 함'은 그 글의 문장을 맡은 항목일 때만 글이 비었다는 뜻이다. 섞인 지시('글자 키우기')를 못 했다고 다 쓴 글을 견주지 않으면 볼 때가 다시 오지 않는다.
+      if (divided || live.some(t => !stateNow(t) || (stateNow(t) === "not_done" && (linkedTo !== undefined || holdsText(store, keep, t.item))))) return [{ ...base, why: "part", must: false, block: false, divided }];
       if (items.some(i => said.get(i.id)?.state === "done")) {
         // 앞선 보고에서 먼저 끝낸 항목의 자료도 이 글의 결과다.
         const extra = others.flatMap(t => t.links.flatMap(l => l.state ? [...fileIdsIn(l.ref), ...l.reportMessageId ? store.getReportReferences(member.projectId, l.reportMessageId)?.fileIds ?? [] : []] : []));

@@ -667,6 +667,16 @@ describe("일부만 끝났거나 답만 한 보고", () => {
     expect(await refused(t.post({ 2: "done" }))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
   }, SLOW);
 
+  test("글과 상관없는 지시를 '못 함'이라 해도 다 쓴 글은 견준다", async () => {
+    const t = await scripted({}, { items: [{ quote: "이대로 장표 만들어봐", text: "장표" }] }), said = t.item;
+    expect(said.text).toBe("장표");
+    // 같은 글에서 나눈 다른 지시(쪽 머리)도 이 직원이 맡았다.
+    await rest(t, t.worker); await rest(t, t.pm);
+    await assigned(t, { text: "쪽 번호도", request_id: t.request.id, items: [{ item: said.id }, { quote: "10쪽", text: "쪽 번호" }] });
+    const other = t.book.items(t.request.id).find(i => i.text === "쪽 번호")!, file = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }) });
+    expect(await refused(t.done([file.id], { results: [{ item: said.id, state: "done", ref: "장표" }, { item: other.id, state: "not_done", note: "자리가 없습니다" }] }))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
+  }, SLOW);
+
   test("답 없이 온 완료: 이미 답한 것이 있으면 나머지는 '아직'이라 견주지 않는다", async () => {
     const t = await paged(3), half = await upload(t, "앱 소개", { html: deck({ [PAGES[2]![0]!]: "" }) });
     await ok(t.post({ 0: "done" }, [half.id]));

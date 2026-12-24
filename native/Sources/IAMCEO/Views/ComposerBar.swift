@@ -853,7 +853,7 @@ struct ComposerBar: View {
         Button { Task { await send() } } label: {
             Group {
                 // iPhone 비서 칸은 보낸 글이 바로 떠서, 오래 걸릴 때만 도는 표시를 보인다.
-                if answerBusy || sending && (!slim || slowSend) { ProgressView().controlSize(.small).tint(CE.onAccent) }
+                if answerBusy || sending && !canQueue && (!slim || slowSend) { ProgressView().controlSize(.small).tint(CE.onAccent) }
                 // F1: 연결을 기다리는 동안은 '연결되면 보내기'(시계).
                 else { Image(systemName: queueMode ? "clock" : "arrow.up").font(.ceSystem(size: 16, weight: .bold)) }
             }

@@ -551,6 +551,7 @@ final class AppStore: ProjectManagementStore {
             Task { [weak self] in await self?.connect() }
         }
         updateStateCollections()
+        outbox.reminderCount = { [weak self] in self?.outboxReminderCount(now: $0) }
         // 접속 코드는 뒤에서 읽는다. 읽으면 adoptRestoredCredentials 가 마지막 상태를 띄우고 화면이 연결을 시작한다.
         if restoreCredentials { restoreSavedCredentials() }
         // Injected test sessions never subscribe to the machine's network or application lifecycle.
@@ -1206,16 +1207,15 @@ final class AppStore: ProjectManagementStore {
     func sendingEcho(to targetMemberID: String?) -> Message? {
         guard let project = selectedProjectID else { return nil }
         if let sending = sendingEchoes.values.first(where: { $0.projectId == project && $0.targetMemberId == targetMemberID }) { return sending }
-        // '접수 안 됨'을 들은 바로 그 순간(되돌리거나 다시 보내기 전)도 함께 본다: 말풍선이 한 번 깜빡이지 않게.
+        // '접수 안 됨'을 들은 바로 그 순간(되돌리거나 다시 보내기 전)도, 저절로 다시 보내는 동안도 '확인 중'으로 본다: 말풍선이 깜빡이지 않게.
         guard let attempt = submissions?.messages(namespace: writeNamespace).last(where: {
             $0.projectID == project && $0.targetMemberID == targetMemberID && $0.sentAt != nil
                 && $0.failureDisposition == nil && ($0.status == .checking || $0.status == .notAccepted)
         }), let sentAt = attempt.sentAt, sentToCurrentServer(attempt) else { return nil }
-        let sending = isSending(projectID: project, targetMemberID: targetMemberID)
         // 대기열에서 처음 나가는 중인 글은 입력칸의 대기열 줄이 말한다.
-        if sending, attempt.handoffID == nil, attempt.resentAt == nil { return nil }
-        var message = Self.echo(attempt, recipient: sending ? targetMemberID ?? frontMember?.id : nil, at: sentAt)
-        if !sending { message.delivery = "checking" }
+        if attempt.handoffID == nil, attempt.resentAt == nil, isSending(projectID: project, targetMemberID: targetMemberID) { return nil }
+        var message = Self.echo(attempt, recipient: nil, at: sentAt)
+        message.delivery = "checking"
         return message
     }
     private static func echo(_ attempt: MessageSubmission, recipient: String?, at date: Date = Date()) -> Message {
@@ -1335,7 +1335,7 @@ final class AppStore: ProjectManagementStore {
                 return true
             }
             if outcome.error != nil {
-                failureReason = String(localized: "접수 확인 중입니다. 같은 전송 ID로 조회합니다.")
+                failureReason = Self.checkingReceiptText
                 errorMessage = failureReason
                 watchReceipts()
             } else { failureReason = errorMessage ?? failureReason }
@@ -1383,6 +1383,7 @@ final class AppStore: ProjectManagementStore {
             }
             if Self.definiteRefusal(outcome.error) {
                 try submissions.refuseMessage(id: id, reason: outcome.error?.localizedDescription)
+                pauseQueue(behind: id)
                 // The retained failure notice explains this definitive rejection.
                 completed = true; messageSendNotices.removeValue(forKey: noticeKey)
                 return false
@@ -1397,14 +1398,18 @@ final class AppStore: ProjectManagementStore {
                 await refresh()
                 return true
             }
-            failureReason = outcome.error == nil ? (errorMessage ?? failureReason) : String(localized: "접수 확인 중입니다. 같은 전송 ID로 조회합니다.")
-            if outcome.error != nil { watchReceipts() }
+            failureReason = outcome.error == nil ? (errorMessage ?? failureReason) : Self.checkingReceiptText
+            if outcome.error != nil { errorMessage = failureReason; watchReceipts() }
         } catch {
             failureReason = error.localizedDescription
             if epoch == generation { handle(error) }
         }
         return false
     }
+
+    /// 보냈는데 답을 못 받은 글의 안내. 위쪽 오류 줄의 원래 오류(시간 초과 등)를 이 말로 바꿔 두어야, 접수가 확인됐을 때 함께 지워진다
+    /// (reconcileMessage 가 '접수 확인 중입니다'로 시작하는 줄만 지운다).
+    static var checkingReceiptText: String { String(localized: "접수 확인 중입니다. 같은 전송 ID로 조회합니다.") }
 
     func reconcileMessage(_ id: String) async -> Bool {
         guard canWrite, let api, let submissions else { return false }
@@ -1481,6 +1486,11 @@ final class AppStore: ProjectManagementStore {
                 try submissions.acceptMessage(id: id, message: message)
                 receiveHistoryMessage(message)
                 try submissions.consumeAccepted(id: id, drafts: drafts)
+                // 다시 보내는 동안 뒤에 맡긴 글을 잇는다.
+                flushOutboxSoon()
+            } else if epoch == generation, outcome.error != nil {
+                errorMessage = Self.checkingReceiptText
+                watchReceipts()
             }
         } catch { if epoch == generation { handle(error) } }
         return true

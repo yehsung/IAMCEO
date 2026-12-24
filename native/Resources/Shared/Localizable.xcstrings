@@ -9341,6 +9341,40 @@
         }
       }
     },
+    "맡겨 둔 글 %lld개가 이 기기에 남아 있습니다. 앱을 열어 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld message is still on this device. Open the app to check it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages are still on this device. Open the app to check them."
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "보내지 못한 메시지 %lld개가 이 기기에 남아 있습니다. 앱을 열어 확인해 주세요."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "맡겨 둔 글 %lld개가 이 기기에 남아 있습니다. 앱을 열면 이어서 보냅니다." : {
       "localizations" : {
         "en" : {
@@ -23143,6 +23177,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Check the attachment drafts. Nothing is sent with missing attachments left out."
+          }
+        }
+      }
+    },
+    "첨부가 있는 글은 앞 글을 확인한 뒤에 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send messages with attachments after the previous one is confirmed."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첨부가 있는 메시지는 앞 메시지를 확인한 뒤에 보내 주세요."
           }
         }
       }

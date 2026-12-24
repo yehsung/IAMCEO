@@ -283,6 +283,22 @@ extension AppStore {
     }
     var outboxAwaitingResult: Bool { !currentSent.isEmpty }
 
+    /// 앱을 떠날 때의 기기 안 알림(OutboxReminder)이 셀 글. 이 서버의, 지금 있는 프로젝트에 둔, 하루가 안 된 글만 센다.
+    /// 고른 프로젝트의 글은 앱을 열면 이어서 나간다(ready). 멈췄거나, 하루가 넘은 글 뒤에 서 있거나, 다른 프로젝트에 둔 글은 대표가 손대야 나간다(held).
+    /// 어느 서버인지 아직 모르면 nil(잡아 둔 알림을 건드리지 않는다).
+    func outboxReminderCount(now: Date = Date()) -> OutboxReminder.Count? {
+        guard writeNamespace != "unassigned", let bootstrap else { return nil }
+        let active = Set(bootstrap.projects.map(\.id)), paused = outboxPausedReason != nil
+        var count = OutboxReminder.Count(), behindReview = false
+        for item in outboxSplit.here where active.contains(item.projectID) {
+            let selected = item.projectID == selectedProjectID
+            if item.needsReview(now: now) { behindReview = behindReview || selected }
+            else if selected, !paused, !behindReview { count.ready += 1 }
+            else { count.held += 1 }
+        }
+        return count
+    }
+
     /// 지금 바로 보낼 수 없고, 그 까닭이 '서버에 연결되지 않음'뿐인가. 이때 입력칸의 보내기는 '연결되면 보내기'가 된다.
     var waitsForConnection: Bool {
         !isDemo && !isArchive && projectArchived != true && writeNamespace != "unassigned"
@@ -295,14 +311,23 @@ extension AppStore {
     /// 앞서 이 입력칸에서 보낸 글의 결과를 확인하는 중이다. 다음 글은 막지 않고 대기열에 두었다가 앞 글의 결과가 나온 뒤 차례로 보낸다.
     /// 다른 서버로 보낸 글은 지금 서버에서 결과가 나오지 않으므로 기다리지 않는다.
     func waitsForReceipt(targetMemberID: String?) -> Bool {
-        guard canWrite, strictWriteContract, !isDemo, let projectID = selectedProjectID,
-              !isSending(projectID: projectID, targetMemberID: targetMemberID),
-              let attempt = ComposerBar.pendingAttempt(in: self, key: DraftStore.key(project: projectID, target: targetMemberID)) else { return false }
-        return (attempt.status == .checking || attempt.status == .accepted) && sentToCurrentServer(attempt)
+        guard canWrite, strictWriteContract, !isDemo, let projectID = selectedProjectID else { return false }
+        let unresolved = unresolvedMessages(key: DraftStore.key(project: projectID, target: targetMemberID)).filter { sentToCurrentServer($0) }
+        guard !unresolved.isEmpty else { return false }
+        // 저절로 다시 보내는 동안(답이 없으면 20초)은 대표가 누른 보내기가 아니다. 맡길 수 있던 입력칸이 까닭 없이 막히지 않게 한다.
+        return !isSending(projectID: projectID, targetMemberID: targetMemberID)
+            || unresolved.contains { $0.status == .checking && $0.resentAt != nil }
+    }
+
+    /// 이 입력칸에서 보냈는데 결과가 아직 정해지지 않은 글. '다시 보내기'를 누른 '보내지 못한 글'(.retained)도 나간 순간부터 여기에 든다.
+    private func unresolvedMessages(key: String) -> [MessageSubmission] {
+        submissions?.messages(namespace: drafts.namespace).filter {
+            $0.draft.key == key && ($0.status == .checking || ($0.status == .accepted && !$0.draftConsumed))
+        } ?? []
     }
 
     /// 앞 글(`attempt`)의 결과를 모르는 동안 지금 입력칸의 글을 뒤에 세울 수 있는가. 같은 글이면 앞 글이 접수된 것으로 밝혀진 뒤 한 번 더 나갈
-    /// 수 있어 세우지 않는다. 입력칸의 글이 그 기록 자체(이어 쓴 글)일 때도 같다. 순서는 prepareMessage 와 outboxAwaitingResult 가 지킨다.
+    /// 수 있어 세우지 않는다. 입력칸의 글이 그 기록 자체(이어 쓴 글)일 때도 같다. 순서는 sendQueuedMessage 가 지킨다.
     private func canQueueBehind(_ attempt: MessageSubmission, key: String) -> Bool {
         func plain(_ text: String) -> String { OwnerText.clean(text).trimmingCharacters(in: .whitespacesAndNewlines) }
         if attempt.handoffID == nil, drafts.isCurrentGeneration(attempt.draft) { return false }
@@ -322,16 +347,16 @@ extension AppStore {
         // 그 글이 접수된 것으로 밝혀진 뒤 같은 글이 대기열에서 한 번 더 나가지 않게 한다. 다른 글은 뒤에 세운다.
         if decisionReplies.busy.contains(key) { return DecisionReplies.busyReason }
         let pending = ComposerBar.pendingAttempt(in: self, key: key)
-        let failures = submissions?.failureNotices(namespace: drafts.namespace, key: key, drafts: drafts) ?? []
-        let unresolved = pending.flatMap { $0.status == .checking || $0.status == .accepted ? $0 : nil } ?? failures.first { $0.status == .checking }
-        if let unresolved {
-            guard canQueueBehind(unresolved, key: key) else { return String(localized: "앞서 보낸 글의 접수를 확인한 뒤 넣어 주세요.") }
+        let unresolved = unresolvedMessages(key: key)
+        if !unresolved.isEmpty {
+            guard unresolved.allSatisfy({ canQueueBehind($0, key: key) }) else { return String(localized: "앞서 보낸 글의 접수를 확인한 뒤 넣어 주세요.") }
         } else if let pending, (pending.restoredDraft ?? pending.draft).revision != drafts.revision(for: key) {
             return String(localized: "이전 글의 접수 결과를 확인하고 편집한 글 사용을 눌러 주세요.")
         }
         if !drafts.files(for: key).isEmpty || !composerUploads.pending(for: key, drafts: drafts).isEmpty
             || !drafts.uploadFailures(for: key).isEmpty {
-            return String(localized: "첨부가 있는 글은 연결된 뒤에 보내 주세요.")
+            return waitsForConnection ? String(localized: "첨부가 있는 글은 연결된 뒤에 보내 주세요.")
+                : String(localized: "첨부가 있는 글은 앞 글을 확인한 뒤에 보내 주세요.")
         }
         if let error = offline.persistenceError { return OutboxError.unavailable(error).localizedDescription }
         if offline.count(namespace: writeNamespace, serverID: currentServerID) >= OfflineStateStore.itemLimit { return OutboxError.full.localizedDescription }
@@ -526,6 +551,8 @@ extension AppStore {
             try? offline.markSent(id: item.id, attemptID: earlier.id)
             return .unknown
         }
+        // 같은 입력칸의 앞 글이 어떻게 됐는지 모르면 기다린다. 다시 보낸 '보내지 못한 글'(.retained)은 prepareMessage 가 막지 않아 여기서 본다.
+        guard !unresolvedMessages(key: item.draftKey).contains(where: { sentToCurrentServer($0) }) else { return .blocked }
         let draft = DraftSnapshot(namespace: item.namespace, key: item.draftKey, generation: item.draftGeneration, revision: 0,
                                   textRevision: 0, text: item.text, attachments: [], attachmentRevisions: [:])
         let attempt: MessageSubmission
@@ -573,6 +600,7 @@ extension AppStore {
             return .accepted
         }
         // 결과를 모른다. 접수 확인(recoverWrites)이 같은 ID 로 조회하고, 서버에 없다고 확인된 때만 같은 ID 로 한 번 다시 보낸다.
+        if outcome.error != nil { errorMessage = Self.checkingReceiptText }
         watchReceipts()
         return .unknown
     }

@@ -8,14 +8,25 @@ import XCTest
 
     private final class Switches: @unchecked Sendable {
         private let lock = NSLock()
-        private var _refuse = false
+        private var _refuse = false, _hold: (@Sendable () async -> Void)?
         var refuse: Bool { get { lock.withLock { _refuse } } set { lock.withLock { _refuse = newValue } } }
+        /// 있으면 보내기의 답을 이 일이 끝날 때까지 붙잡는다.
+        var hold: (@Sendable () async -> Void)? { get { lock.withLock { _hold } } set { lock.withLock { _hold = newValue } } }
+    }
+    private actor Gate {
+        private var open = false, waiters: [CheckedContinuation<Void, Never>] = []
+        func wait() async { if !open { await withCheckedContinuation { waiters.append($0) } } }
+        func release() { open = true; waiters.forEach { $0.resume() }; waiters = [] }
     }
 
     private func connected(_ server: WriteTestServer, _ switches: Switches = Switches()) async throws -> (AppStore, IsolatedTestNetwork) {
         let network = try IsolatedTestNetwork { request in
             if switches.refuse, request.url?.path == "/api/projects/p/messages" {
                 return IsolatedTestHTTPReply(status: 409, data: Data(#"{"error":"받는 사람이 없습니다"}"#.utf8))
+            }
+            if let hold = switches.hold, request.url?.path == "/api/projects/p/messages" {
+                let reply = try server.handle(request)
+                return IsolatedTestHTTPReply(status: reply.status, data: reply.data, beforeDelivery: hold)
             }
             return try server.handle(request)
         }
@@ -87,7 +98,150 @@ import XCTest
         store.disconnect(); await network.close()
     }
 
+    /// '보내지 못한 글'을 다시 보냈는데 답을 못 받았다. 그 결과가 정해지기 전에는 뒤에 맡긴 글이 나가지 않는다.
+    private func retriedWithoutAnswer(_ server: WriteTestServer, _ switches: Switches) async throws -> (AppStore, IsolatedTestNetwork, String) {
+        server.change { $0.dropMessage = true; $0.storeMessage = false }
+        let (store, network) = try await connected(server, switches)
+        store.drafts.setText("앞 글", for: key)
+        _ = await store.sendMessage(text: "앞 글")
+        store.drafts.setText("새로 쓰는 글", for: key)
+        await store.recoverWrites()
+        let failed = try XCTUnwrap(store.submissions?.failureNotices(namespace: store.writeNamespace, key: key, drafts: store.drafts).first)
+        XCTAssertEqual(failed.failureDisposition, .retained)
+        XCTAssertFalse(store.waitsForReceipt(targetMemberID: nil), "접수되지 않은 것으로 정해진 글은 기다리지 않는다")
+        server.change { $0.messageLookupStatus = 503 }
+        let retried = await store.retryFailedMessage(id: failed.id)
+        XCTAssertFalse(retried)
+        let attempt = try XCTUnwrap(store.submissions?.messageAttempt(id: failed.id))
+        XCTAssertEqual(attempt.status, .checking)
+        XCTAssertEqual(attempt.failureDisposition, .retained)
+        return (store, network, failed.id)
+    }
+
+    func testNothingOvertakesAFailedMessageThatWasSentAgainWithoutAnAnswer() async throws {
+        let server = WriteTestServer()
+        let (store, network, id) = try await retriedWithoutAnswer(server, Switches())
+        XCTAssertEqual(store.errorMessage, AppStore.checkingReceiptText, "원래 오류 대신 확인 중이라고 말한다")
+        XCTAssertTrue(store.waitsForReceipt(targetMemberID: nil))
+        XCTAssertNil(store.queueBlockReason(targetMemberID: nil))
+        XCTAssertTrue(store.queueMessage(targetMemberID: nil))
+        await store.confirmReceipts()
+        await store.flushOutbox()
+        XCTAssertEqual(store.queuedMessages.map(\.text), ["새로 쓰는 글"])
+        XCTAssertFalse(bodies(server).contains("새로 쓰는 글"), "앞 글의 결과를 모르는 채 나가지 않는다")
+
+        store.drafts.setText("앞 글", for: key)
+        XCTAssertNotNil(store.queueBlockReason(targetMemberID: nil), "같은 글은 세우지 않는다")
+        store.drafts.setText("", for: key)
+        server.change {
+            $0.dropMessage = false; $0.storeMessage = true; $0.messageLookupStatus = nil
+            $0.messages[id] = Message(id: id, projectId: "p", mine: true, body: "앞 글")
+        }
+        await store.refresh()
+        await store.confirmReceipts()
+        try await waitWhile { !store.queuedMessages.isEmpty || store.outboxFlushing }
+        XCTAssertEqual(bodies(server).last, "새로 쓰는 글")
+        XCTAssertEqual(server.read { $0.sentIDs.filter { $0 == id }.count }, 2, "앞 글은 더 나가지 않는다")
+        XCTAssertNil(store.errorMessage)
+        store.disconnect(); await network.close()
+    }
+
+    /// 다시 보낸 글이 끝내 없다고 밝혀지면 뒤의 글은 멈춘다.
+    func testMessagesBehindAFailedRetryArePaused() async throws {
+        let server = WriteTestServer()
+        let (store, network, id) = try await retriedWithoutAnswer(server, Switches())
+        XCTAssertTrue(store.queueMessage(targetMemberID: nil))
+        server.change { $0.dropMessage = false; $0.storeMessage = true; $0.messageLookupStatus = nil }
+        await store.refresh()
+        await store.confirmReceipts()
+        try await waitWhile { store.outboxPausedReason == nil }
+        await store.flushOutbox()
+        XCTAssertEqual(store.submissions?.messageAttempt(id: id)?.status, .notAccepted)
+        XCTAssertEqual(store.queuedMessages.map(\.text), ["새로 쓰는 글"])
+        XCTAssertFalse(bodies(server).contains("새로 쓰는 글"))
+        store.disconnect(); await network.close()
+    }
+
+    /// 연결돼 있는데 앞 글의 확인만 기다리는 때에는 '연결된 뒤에'라고 하지 않는다.
+    func testAttachmentWaitsForThePreviousMessageNotForTheConnection() async throws {
+        let server = WriteTestServer()
+        server.change { $0.dropMessage = true; $0.messageLookupStatus = 503 }
+        let (store, network) = try await connected(server)
+        store.drafts.setText("첫 글", for: key)
+        _ = await store.sendMessage(text: "첫 글")
+        store.drafts.setText("그림과 함께", for: key)
+        store.drafts.addFile(Attachment(id: "a", name: "그림.png", mime: "image/png", size: 1), for: key)
+        XCTAssertFalse(store.waitsForConnection)
+        XCTAssertEqual(store.queueBlockReason(targetMemberID: nil), String(localized: "첨부가 있는 글은 앞 글을 확인한 뒤에 보내 주세요."))
+        store.isRevalidating = true; store.isCheckingConnection = true
+        XCTAssertTrue(store.waitsForConnection)
+        XCTAssertEqual(store.queueBlockReason(targetMemberID: nil), String(localized: "첨부가 있는 글은 연결된 뒤에 보내 주세요."))
+        store.disconnect(); await network.close()
+    }
+
     // MARK: 서버에 없다고 밝혀진 글
+
+    /// 저절로 다시 보내는 동안에도 다음 글을 맡길 수 있고, 글은 '확인 중'인 채로 있다. 또 답을 못 받으면 원래 오류를 남기지 않는다.
+    func testNextMessageCanBeQueuedWhileTheResendIsOnItsWay() async throws {
+        let server = WriteTestServer(), switches = Switches(), gate = Gate()
+        server.change { $0.dropMessage = true; $0.storeMessage = false }
+        let (store, network) = try await connected(server, switches)
+        store.drafts.setText("닿지 않은 글", for: key)
+        _ = await store.sendMessage(text: "닿지 않은 글")
+        let id = try XCTUnwrap(server.read { $0.sentIDs.first })
+        server.change { $0.dropMessage = false; $0.storeMessage = true }
+        switches.hold = { await gate.wait() }
+        let recovery = Task { await store.confirmReceipts() }
+        try await waitWhile { server.read { $0.sentIDs.count } < 2 }
+        XCTAssertTrue(store.isSending(projectID: "p", targetMemberID: nil))
+        XCTAssertEqual(store.sendingEcho(to: nil)?.id, id)
+        XCTAssertEqual(store.sendingEcho(to: nil)?.delivery, "checking", "말풍선이 '보내는 중'으로 바뀌었다 돌아오지 않는다")
+        store.drafts.setText("다음 글", for: key)
+        XCTAssertTrue(store.waitsForReceipt(targetMemberID: nil))
+        XCTAssertTrue(store.queueMessage(targetMemberID: nil))
+        await store.flushOutbox()
+        XCTAssertEqual(server.read { $0.sentIDs }, [id, id], "앞 글이 가는 동안에는 나가지 않는다")
+        switches.hold = nil
+        await gate.release(); await recovery.value
+        try await waitWhile { !store.queuedMessages.isEmpty || store.outboxFlushing }
+        XCTAssertEqual(bodies(server), ["닿지 않은 글", "닿지 않은 글", "다음 글"])
+        store.disconnect(); await network.close()
+    }
+
+    /// 처음 보내는 동안은 예전처럼 끝나기를 기다린다.
+    func testFirstSendStillHoldsTheComposer() async throws {
+        let server = WriteTestServer(), switches = Switches(), gate = Gate()
+        let (store, network) = try await connected(server, switches)
+        switches.hold = { await gate.wait() }
+        store.drafts.setText("첫 글", for: key)
+        let sending = Task { await store.sendMessage(text: "첫 글") }
+        try await waitWhile { server.read { $0.sentIDs.isEmpty } }
+        XCTAssertFalse(store.waitsForReceipt(targetMemberID: nil))
+        switches.hold = nil
+        await gate.release()
+        let sent = await sending.value
+        XCTAssertTrue(sent)
+        store.disconnect(); await network.close()
+    }
+
+    func testUnansweredResendLeavesNoRawErrorBehind() async throws {
+        let server = WriteTestServer()
+        server.change { $0.dropMessage = true; $0.storeMessage = false }
+        let (store, network) = try await connected(server)
+        store.drafts.setText("닿지 않은 글", for: key)
+        _ = await store.sendMessage(text: "닿지 않은 글")
+        let id = try XCTUnwrap(server.read { $0.sentIDs.first })
+        await store.recoverWrites()
+        XCTAssertEqual(server.read { $0.sentIDs.count }, 2)
+        XCTAssertEqual(store.submissions?.messageAttempt(id: id)?.status, .checking)
+        XCTAssertEqual(store.errorMessage, AppStore.checkingReceiptText)
+        // 두 번째 요청은 사실 닿아 있었다.
+        server.change { $0.dropMessage = false; $0.messages[id] = Message(id: id, projectId: "p", mine: true, body: "닿지 않은 글") }
+        await store.recoverWrites()
+        XCTAssertEqual(store.submissions?.messageAttempt(id: id)?.status, .accepted)
+        XCTAssertNil(store.errorMessage, "글이 들어갔으면 오류 줄도 사라진다")
+        store.disconnect(); await network.close()
+    }
 
     func testAbsentMessageGoesOutOnceMoreWithTheSameID() async throws {
         let server = WriteTestServer()
@@ -186,5 +340,46 @@ import XCTest
         try offline.remove(id: item.id)
         XCTAssertEqual(plans.count, 4)
         XCTAssertNil(plans[3], "보냈거나 지웠으면 알림도 지운다")
+    }
+
+    /// 앱을 열어도 저절로 나가지 않을 글이 있으면 '이어서 보냅니다'라고 하지 않고, 여기서 보낼 수 없는 글은 세지 않는다.
+    func testReminderOnlyPromisesWhatOpeningTheAppWillSend() async throws {
+        let server = WriteTestServer()
+        server.change { $0.bootstrap.projects.append(ProjectSummary(id: "q")) }
+        let (store, network) = try await connected(server)
+        var plans: [OutboxReminder.Plan?] = []
+        store.offline.remind = { plans.append($0) }
+        let here = store.writeNamespace, now = Date()
+        func add(_ project: String, _ namespace: String, _ text: String, age: TimeInterval = 0) throws -> QueuedMessage {
+            try store.offline.enqueue(namespace: namespace, projectID: project, targetMemberID: nil, targetName: nil, text: text, now: now.addingTimeInterval(-age))
+        }
+        _ = try add("gone", here, "지운 프로젝트의 글")
+        _ = try add("p", "http://192.0.2.9:7878", "다른 서버의 글")
+        XCTAssertNil(try XCTUnwrap(plans.last), "보낼 곳이 없는 글과 다른 서버의 글만 있으면 알리지 않는다")
+        _ = try add("p", here, "보낼 글")
+        XCTAssertEqual(store.outboxReminderCount(now: now), OutboxReminder.Count(ready: 1))
+        XCTAssertEqual(plans.last??.needsCheck, false)
+
+        try store.offline.pause(namespace: here, serverID: store.currentServerID, reason: "멈춤")
+        XCTAssertEqual(plans.last??.needsCheck, true, "멈추면 그 자리에서 문구가 바뀐다")
+        XCTAssertEqual(plans.last??.count, 1)
+        try store.offline.resume(namespace: here, serverID: store.currentServerID)
+        XCTAssertEqual(plans.last??.needsCheck, false)
+
+        let other = try add("q", here, "다른 프로젝트의 글")
+        XCTAssertEqual(store.outboxReminderCount(now: now), OutboxReminder.Count(ready: 1, held: 1))
+        try store.offline.remove(id: other.id)
+        _ = try add("p", here, "하루가 넘은 글", age: 2 * 86_400)
+        _ = try add("p", here, "그 뒤의 글")
+        XCTAssertEqual(store.outboxReminderCount(now: now), OutboxReminder.Count(ready: 1, held: 1), "하루가 넘은 글 뒤에 선 글은 저절로 나가지 않는다")
+
+        // 어느 서버인지 모르는 동안에는 잡아 둔 알림을 건드리지 않는다.
+        store.disconnect()
+        let settled = plans.count
+        XCTAssertNil(store.outboxReminderCount())
+        XCTAssertEqual(store.offline.outbox.items.map(\.text), ["다른 서버의 글"])
+        store.offline.refreshReminder()
+        XCTAssertEqual(plans.count, settled)
+        await network.close()
     }
 }

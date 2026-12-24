@@ -165,6 +165,7 @@ private struct ChatConversation: View {
                           bridging: history?.isBridging == true)
     }
     /// 0.3.4: 보내기를 누른 바로 그때 그리는 내 글(iPhone 비서 칸). 서버 글과 id 가 같아, 확인이 오면 제자리에서 바뀐다.
+    /// 0.4.1: 답을 못 받아 '확인 중'인 글은 Mac 을 포함한 어느 대화에서나 그린다(입력칸에서도 대화에서도 사라져 잃은 것처럼 보이지 않게).
     private var echo: Message? {
         guard ChatBubbleMetrics.messenger, !showingContext, store.isSecretaryThread(targetMemberID) else { return nil }
         return store.sendingEcho(to: targetMemberID)

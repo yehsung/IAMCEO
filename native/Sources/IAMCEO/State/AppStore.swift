@@ -153,6 +153,8 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectSchedules: ProjectSchedules?
     /// 0.3.1(A3·A8): 요청판 목록(대화 안 요청 카드·Mac 오른쪽 칸·시트가 함께 쓴다).
     let requestBoard = RequestBoardPanel()
+    /// 0.4.0: 지금 프로젝트의 예약 목록(아잉이 화면). Mac 설정의 모든 프로젝트 목록은 설정이 따로 든다.
+    let schedules = SchedulePanel()
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
     var serverSecretaryMode = false
     /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 프로젝트 설정 창의 '팀장별 작업본' 줄을 이것으로 보인다.

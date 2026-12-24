@@ -139,6 +139,7 @@ struct ChatMineRow: View {
             // the right.
             if CE.style.bubble != .flat { Spacer(minLength: isMac ? 96 : messenger ? ChatBubbleMetrics.phoneMineInset : 40) }
             VStack(alignment: .trailing, spacing: 4) {
+                if let scheduled = message.scheduled { ScheduledMark(message: message, scheduled: scheduled) }
                 bubble
                 if footed { footer }
                 if let resendError {

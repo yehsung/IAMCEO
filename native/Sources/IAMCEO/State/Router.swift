@@ -55,6 +55,8 @@ struct AingStage: Equatable {
     var tab: Tab = .now
     /// '지금 일'에서 펼칠 요청.
     var requestID: String? = nil
+    /// '예약'에서 보일 예약.
+    var scheduleID: String? = nil
     var entry: Entry = .grow
 }
 
@@ -273,10 +275,16 @@ final class Router {
 
     // MARK: 아잉이 화면(0.4.0)
 
+    /// 예약 열기(그 예약의 줄을 보일 수 있다). iPhone 비서 틀에만 있는 화면이다. Mac 의 예약은 설정에 있다.
+    func openSchedules(focus scheduleID: String? = nil) {
+        guard aingStageAttached else { return }
+        openAingStage(.schedules, scheduleID: scheduleID)
+    }
+
     /// 다른 시트가 떠 있으면 먼저 다 내린다: 시트가 덮은 채로 뒤에서 퍼지면 보이지 않는다.
-    func openAingStage(_ tab: AingStage.Tab = .now, requestID: String? = nil) {
+    func openAingStage(_ tab: AingStage.Tab = .now, requestID: String? = nil, scheduleID: String? = nil) {
         // 팀장·자료 상세를 연 동안에는 머리의 아잉이가 없다.
-        let stage = AingStage(tab: tab, requestID: requestID, entry: secretaryDetailOpen ? .fade : .grow)
+        let stage = AingStage(tab: tab, requestID: requestID, scheduleID: scheduleID, entry: secretaryDetailOpen ? .fade : .grow)
         secretaryMenu = false
         #if os(iOS)
         guard PresentedSheets.isEmpty else {

@@ -312,7 +312,7 @@ struct ChatSecretaryRow: View {
                         .help(decision.map { DecisionStateInfo($0).label } ?? String(localized: "결재함에서 찾아 엽니다"))
                 }
                 ForEach(corrections, id: \.title) { correction in
-                    ChatJumpChip(title: correction.title) { router.chatMessageID = correction.messageID }
+                    ChatJumpChip(title: correction.title) { router.openCorrection(correction.messageID) }
                 }
                 if let memory = message.memory { memoryChip(memory) }
                 if let remembered { ownerMemoryChip(remembered, note: message.ownerMemory?.isProjectNote == true) }

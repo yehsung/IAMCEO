@@ -394,7 +394,7 @@ struct OfficeView: View {
     /// 기다림, 오류), then who works, rests or is missing. Same order as the web's member cards.
     private func nowList(_ list: [Member]) -> [Member] {
         let rank = ["blocked": 0, "waiting": 1, "error": 2, "working": 3, "idle": 4, "offline": 5]
-        let awake = list.enumerated().filter { $0.element.status != "asleep" }
+        let awake = list.enumerated().filter { $0.element.status != "asleep" || OfficeRoomText.staysListed($0.element, store: store) }
         return awake.sorted { a, b in
             let la = Self.tier(a.element), lb = Self.tier(b.element)
             if la != lb { return la < lb }
@@ -407,7 +407,7 @@ struct OfficeView: View {
     /// Under the scene: the awake list, then whoever sleeps. The 비서 has its own chat and its desk in the scene, so it is
     /// listed here only when something is wrong with it.
     private func phoneList(_ list: [Member]) -> [Member] {
-        (nowList(list) + list.filter { $0.status == "asleep" }).filter {
+        (nowList(list) + list.filter { $0.status == "asleep" && !OfficeRoomText.staysListed($0, store: store) }).filter {
             $0.kind != "secretary" || MemberStatusInfo.isUncertain($0) || !["working", "idle", "asleep"].contains($0.presentedStatus)
         }
     }
@@ -575,8 +575,8 @@ struct OfficeView: View {
             .focusEffectDisabled()
             .help(deskHelp(member, decisions: decisions, due: due))
             .contextMenu {
-                Button { openChat(member) } label: { Label("대화방 열기", systemImage: "bubble.left.and.bubble.right") }
-                Button { instruct(member) } label: { Label("지시", systemImage: "text.bubble") }
+                Button { openChat(member) } label: { Label(OfficeRoomText.open(store, member), systemImage: "bubble.left.and.bubble.right") }
+                Button { instruct(member) } label: { Label(OfficeRoomText.instruct(store, member), systemImage: "text.bubble") }
                 if officeAllowsTerminal(member) {
                     TeamSessionMenu(member: member)
                 }
@@ -584,10 +584,10 @@ struct OfficeView: View {
                 OfficeContextPreview(member: member)
             }
             .accessibilityLabel(accessibilityText(member, decisions: decisions))
-            .accessibilityHint("대화방 정보 보기")
+            .accessibilityHint(OfficeRoomText.detail(store))
             .accessibilityAction(.default) { router.showMember(member.id) }
-            .accessibilityAction(named: "대화방 열기") { openChat(member) }
-            .accessibilityAction(named: "지시") { instruct(member) }
+            .accessibilityAction(named: Text(OfficeRoomText.open(store, member))) { openChat(member) }
+            .accessibilityAction(named: Text(OfficeRoomText.instruct(store, member))) { instruct(member) }
             .accessibilityActions {
                 if officeAllowsTerminal(member) {
                     Button(TerminalAvailability.title(member, waking: store.terminalWake.members.contains(member.id))) {
@@ -607,7 +607,9 @@ struct OfficeView: View {
 
     private func deskHelp(_ member: Member, decisions: Int, due: Int?) -> String {
         let name = store.displayName(member)
-        var title = decisions > 0 ? String(localized: "\(name) · 결재 \(decisions)건 · 대화방 정보 보기") : String(localized: "\(name) · 대화방 정보 보기")
+        var title = store.roomsHidden
+            ? (decisions > 0 ? String(localized: "\(name) · 결재 \(decisions)건 · 상세 보기") : String(localized: "\(name) · 상세 보기"))
+            : decisions > 0 ? String(localized: "\(name) · 결재 \(decisions)건 · 대화방 정보 보기") : String(localized: "\(name) · 대화방 정보 보기")
         if let summary = store.deliverySummary(memberID: member.id), summary.needsOwnerCount > 0 {
             title += String(localized: " · 전달 확인 \(summary.needsOwnerCount)건 · 상세에서 근거 확인")
         }
@@ -625,10 +627,17 @@ struct OfficeView: View {
         return parts.joined(separator: ", ")
     }
 
-    private func openChat(_ member: Member) { router.openChat(store.chatTarget(forMember: member)) }
+    private func openChat(_ member: Member) {
+        if store.roomsHidden, store.takesDirectWords(member.id) { router.openLastReport(of: member.id) }
+        else { router.openChat(store.chatTarget(forMember: member)) }
+    }
 
     /// Same as the detail's 지시: point the composer at this member (the docked composer on Mac and iPhone).
     private func instruct(_ member: Member) {
+        if store.roomsHidden {
+            if store.takesDirectWords(member.id) { router.writeDirectly(to: member.id); return }
+            router.directTarget = nil
+        }
         let target = store.chatTarget(forMember: member)
         // 비서 모드의 PM 은 대화 탭의 팀 소식 칸에서만 직접 말할 수 있다(다른 탭의 입력칸은 비서에게 보낸다).
         if store.isTeamTarget(target) { router.move { router.openChat(target); router.teamComposerOpen = true } } else { router.chatTarget = target }
@@ -1061,7 +1070,7 @@ private struct OfficeBench: View {
         .help("\(store.displayName(member)) · \(officeStateLabel(member))" + (when.map { String(localized: " · 마지막 작업 \($0)") } ?? "") + "\n" + Self.explanation)
         .accessibilityLabel([store.displayName(member), officeStateLabel(member), when.map { String(localized: "마지막 작업 \($0)") }, count > 0 ? String(localized: "결재 \(count)건") : nil]
             .compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint("대화방 정보 보기")
+        .accessibilityHint(OfficeRoomText.detail(store))
     }
 }
 
@@ -1112,7 +1121,7 @@ struct OfficeMessageBox: View {
         .animation(still ? nil : .easeInOut(duration: 0.18), value: key)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(officeBubbleAccessibilityLabel(member, line: line))
-        .accessibilityHint(member == nil ? "" : "대화방 정보 보기")
+        .accessibilityHint(member == nil ? "" : store?.roomsHidden == true ? String(localized: "상세 보기") : String(localized: "대화방 정보 보기"))
     }
 
     @ViewBuilder private func content(_ member: Member?, line: String) -> some View {
@@ -1233,8 +1242,9 @@ private struct OfficeNowList: View {
     private var awake: Int { members.count { $0.status != "asleep" } }
 
     #if os(iOS)
-    private static func rests(_ member: Member) -> Bool {
-        !MemberStatusInfo.isUncertain(member) && ["idle", "asleep"].contains(member.presentedStatus)
+    private func rests(_ member: Member) -> Bool {
+        // PM 에게 직접 말하기와 전달되지 않은 말은 접힌 줄 안에 숨기지 않는다.
+        !OfficeRoomText.staysListed(member, store: store) && !MemberStatusInfo.isUncertain(member) && ["idle", "asleep"].contains(member.presentedStatus)
     }
 
     /// Nothing is listed (a lead alone with its 비서, both fine): no empty plate.
@@ -1246,7 +1256,7 @@ private struct OfficeNowList: View {
     private var phone: some View {
         VStack(alignment: .leading, spacing: 0) {
             if foldsResting {
-                let resting = members.filter { Self.rests($0) }, busy = members.filter { !Self.rests($0) }
+                let resting = members.filter { rests($0) }, busy = members.filter { !rests($0) }
                 if !busy.isEmpty {
                     title("지금 하는 일").accessibilityLabel("지금 하는 일, \(busy.count)명")
                     rows(busy)
@@ -1335,7 +1345,17 @@ private struct OfficeNowList: View {
         .padding(.horizontal, isMac ? -8 : -6)
     }
 
-    private func row(_ member: Member) -> some View {
+    /// 팀 칸을 없앤 화면에서는 줄 아래에 최근 보고와 PM 에게 직접 말하기가 붙는다. 그 밖에는 앞 판의 줄 그대로다.
+    @ViewBuilder private func row(_ member: Member) -> some View {
+        if store.roomsHidden, store.takesDirectWords(member.id) {
+            VStack(alignment: .leading, spacing: 0) {
+                mainRow(member)
+                OfficeRecordLines(member: member, inset: isMac ? 28 + nameWidth + 10 : 28)
+            }
+        } else { mainRow(member) }
+    }
+
+    private func mainRow(_ member: Member) -> some View {
         let info = MemberStatusInfo(member)
         let count = decisions[member.id] ?? 0
         let time = relativeTime(member.nowAt)
@@ -1394,7 +1414,7 @@ private struct OfficeNowList: View {
         .accessibilityLabel([member.name, officeStateLabel(member), detail, count > 0 ? String(localized: "결재 \(count)건") : "",
                              dueText, time]
             .filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityHint("대화방 정보 보기")
+        .accessibilityHint(OfficeRoomText.detail(store))
         .accessibilityAddTraits(selected == member.id ? [.isSelected] : [])
     }
 
@@ -1405,6 +1425,83 @@ private struct OfficeNowList: View {
 
     private func stamp(_ time: String) -> some View {
         Text(time).font(isMac ? CEFont.caption : CEFont.secondary).foregroundStyle(CE.ink3).monospacedDigit().lineLimit(1).fixedSize()
+    }
+}
+
+/// 팀 화면이 팀장 대화방을 부르던 말. 없앤 화면에서는 최근 보고와 상세를 말한다.
+@MainActor enum OfficeRoomText {
+    static func open(_ store: AppStore, _ member: Member) -> String {
+        guard store.roomsHidden else { return String(localized: "대화방 열기") }
+        return store.takesDirectWords(member.id) ? String(localized: "최근 보고 보기") : String(localized: "대화 보기")
+    }
+    static func instruct(_ store: AppStore, _ member: Member) -> String {
+        store.roomsHidden && store.isSecretaryPM(member) ? SecretaryText.pmDirect : String(localized: "지시")
+    }
+    static func detail(_ store: AppStore) -> String { store.roomsHidden ? String(localized: "상세 보기") : String(localized: "대화방 정보 보기") }
+    /// 자거나 쉬어도 목록에 그대로 두는 사람: PM(직접 말하기가 이 줄에 있다), 전달되지 않은 말이나 쓰던 글이 있는 팀장.
+    static func staysListed(_ member: Member, store: AppStore) -> Bool {
+        guard store.roomsHidden, store.takesDirectWords(member.id) else { return false }
+        return store.isSecretaryPM(member) || store.directWordProblems[member.id] != nil
+            || chatHasDraft(store.drafts, project: store.selectedProjectID, target: member.id)
+    }
+}
+
+/// 팀 화면의 한 사람 아래 줄들: 전달되지 않은 말과 쓰던 글, 최근 보고 한 줄(누르면 한 장), PM 이면 'PM에게 직접 말하기'.
+private struct OfficeRecordLines: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let member: Member
+    let inset: CGFloat
+
+    var body: some View {
+        let report = store.lastReports[member.id]
+        let problem = store.directWordProblems[member.id]
+        let draft = chatHasDraft(store.drafts, project: store.selectedProjectID, target: member.id)
+        let pm = store.isSecretaryPM(member)
+        VStack(alignment: .leading, spacing: 0) {
+            if let problem {
+                line { router.showMember(member.id) } label: {
+                    ChatProblemMark(kind: problem)
+                    Text(problem == "failed" ? "전달하지 못한 말이 있습니다" : "보류된 말이 있습니다").font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(1)
+                }
+            }
+            if let report {
+                line { router.showRecord(messageID: report.id) } label: {
+                    if !report.kind.isEmpty { Tag(messageKindLabel(report.kind), tone: messageKindTone(report.kind)) }
+                    Text(headline(report)).font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(1)
+                    Text(relativeTime(report.at)).font(CEFont.caption).foregroundStyle(CE.ink3).monospacedDigit().lineLimit(1).fixedSize()
+                    Image(systemName: "chevron.right").font(.ceSystem(size: 9.5, weight: .semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                }
+                .accessibilityHint(String(localized: "최근 보고 보기"))
+            }
+            if pm || draft {
+                Button { router.writeDirectly(to: member.id) } label: {
+                    Label(pm ? (draft ? String(localized: "PM에게 쓰던 글") : SecretaryText.pmDirect) : String(localized: "쓰던 글 이어 쓰기"), systemImage: "square.and.pencil")
+                }
+                .ceSecondaryButton().controlSize(.small)
+                .help(pm ? String(localized: "비서를 거치지 않고 PM에게 바로 보냅니다") : String(localized: "쓰던 글이 있습니다"))
+                .padding(.top, 2).padding(.bottom, 10)
+            }
+        }
+        .padding(.leading, inset).padding(.trailing, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line<Content: View>(_ action: @escaping () -> Void, @ViewBuilder label: () -> Content) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) { label() }
+                .frame(maxWidth: .infinity, minHeight: isMac ? 28 : 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 보고의 제목이나 첫 줄. 바로 위 줄이 같은 말을 하고 있으면 되풀이하지 않는다.
+    private func headline(_ report: Message) -> String {
+        let title = plainOneLine(report.title)
+        let text = title.isEmpty ? report.body.components(separatedBy: .newlines).map(plainOneLine).first { !$0.isEmpty } ?? "" : title
+        return text.isEmpty || text == plainOneLine(member.now) ? String(localized: "최근 보고 보기") : text
     }
 }
 

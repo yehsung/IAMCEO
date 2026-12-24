@@ -73,6 +73,8 @@ struct ComposerBar: View {
     @State private var acceptedMessage: ComposerAcceptedMessage?
     @State private var slowSend = false
     @State private var sentTo: String?
+    /// 직접 보낸 뒤 받는 이가 비서로 돌아오는 칸(Mac, 팀장 대화방을 없앤 화면): 받는 이가 바뀌어도 방금 보낸 안내는 남긴다.
+    @State private var keepsSentHint = false
     /// 0.3.4: 접수 확인이 1.5초를 넘었다. 보낼 때마다 안내 줄이 번쩍이고 입력칸이 출렁이지 않게, 비서 대화에서는 그때부터 보인다.
     @State private var slowCheck = false
     @State private var sentToken = UUID()
@@ -99,7 +101,9 @@ struct ComposerBar: View {
     private var missingTarget: Bool { target != nil && store.hasState && recipient == nil }
     /// The project lead (총괄, or 본사 AI on HQ) receives messages with no explicit target.
     private var leadName: String { store.leadRankName }
-    private var recipientName: String { missingTarget ? String(localized: "명부에 없는 대상") : recipient?.name ?? leadName }
+    private var recipientName: String { missingTarget ? String(localized: "명부에 없는 대상") : recipientLabel ?? leadName }
+    /// 0.3.0 비서 모드의 PM 은 저장된 이름이 '… 총괄'이다. 팀 칸을 없앤 화면에서는 다른 곳과 같이 'PM'이라고 부른다.
+    private var recipientLabel: String? { recipient.map { store.roomsHidden ? store.displayName($0) : $0.name } }
     private var viewedFileID: String? {
         switch viewing {
         case .current: FileLinks.viewedFileID(router: router)
@@ -206,7 +210,7 @@ struct ComposerBar: View {
             return (nil, String(localized: "이 자료에 대해 \(SecretaryCharacter.name)에게 말하기"))
         }
         return Self.placeholder(missingTarget: missingTarget, hq: store.projectIsHq == true, secretaryThread: store.isSecretaryThread(target),
-                         recipientName: recipient?.name, namesLead: namesLead, leadName: leadName, projectName: projectName)
+                         recipientName: recipientLabel, namesLead: namesLead, leadName: leadName, projectName: projectName)
     }
 
     /// 안내 글 규칙(화면 없이 시험한다).
@@ -445,7 +449,7 @@ struct ComposerBar: View {
         .onChange(of: drafts.connectionGeneration) { _, _ in installAttachmentReceiver() }
         #endif
         .onChange(of: docked ? router.dockFocus : router.focusComposer) { _, _ in if respondsToFocusRequests { focusSoon() } }
-        .onChange(of: key) { _, _ in sentTo = nil }
+        .onChange(of: key) { _, _ in if keepsSentHint { keepsSentHint = false } else { sentTo = nil } }
         .onChange(of: store.selectedProjectID) { _, _ in showTargets = false; omittedContextFileID = nil }
         .onChange(of: viewedFileID) { _, _ in omittedContextFileID = nil }
         .onChange(of: drafts.connectionGeneration) { _, _ in sentTo = nil }
@@ -530,7 +534,10 @@ struct ComposerBar: View {
         // 0.3.0 비서 모드: 기본은 비서(이름 '비서', 그 상태). PM 은 팀 소식 칸에서만 고른다(비상구).
         let lead = store.frontMember
         let workers = store.members.filter { $0.kind == "worker" }
+        // 팀 칸을 없앤 화면에는 PM 의 칸이 없어 여기서도 고른다('PM에게 직접 말하기').
+        let pm = store.roomsHidden ? store.members.first { store.isSecretaryPM($0) } : nil
         return [ComposerTargetEntry(memberID: nil, name: leadName, sub: String(localized: "기본"), status: lead.map(MemberStatusInfo.presented))]
+            + [pm].compactMap { $0 }.map { ComposerTargetEntry(memberID: $0.id, name: store.displayName($0), sub: SecretaryText.pmDirect, status: MemberStatusInfo.presented($0)) }
             + workers.map { member in
                 let sub = [member.handle.isEmpty ? nil : "@\(member.handle)", member.role.isEmpty ? nil : member.role]
                     .compactMap { $0 }.joined(separator: " · ")
@@ -542,7 +549,7 @@ struct ComposerBar: View {
     /// list (name, @handle · role, status); iPhone keeps the system menu with the same lines.
     @ViewBuilder private var targetChip: some View {
         let direct = recipient != nil && !missingTarget
-        let label = missingTarget ? String(localized: "명부에 없는 대상") : recipient.map { "@\($0.name)" } ?? leadName
+        let label = missingTarget ? String(localized: "명부에 없는 대상") : recipientLabel.map { "@\($0)" } ?? leadName
         #if os(macOS)
         Button { showTargets.toggle() } label: {
             HStack(spacing: 5) {
@@ -603,12 +610,14 @@ struct ComposerBar: View {
     private func sentHint(_ name: String) -> some View {
         HStack(spacing: 4) {
             Text("\(name)에게 보냈습니다").lineLimit(1).truncationMode(.middle)
-            if onOpenChat != nil, let acceptedMessage {
+            // 직접 보낸 말은 비서 대화에 보이지 않는다: 그 글을 한 장으로 연다.
+            let direct = store.roomsHidden && acceptedMessage?.targetMemberID != nil
+            if onOpenChat != nil || direct, let acceptedMessage {
                 Text("·").foregroundStyle(CE.ink3)
                 Button {
                     acceptedMessage.open(in: router)
                 } label: {
-                    Text("대화에서 보기").underline().foregroundStyle(CE.accent)
+                    Text(direct ? String(localized: "보낸 글 보기") : String(localized: "대화에서 보기")).underline().foregroundStyle(CE.accent)
                         .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -616,7 +625,8 @@ struct ComposerBar: View {
             }
         }
         .font(hintFont).foregroundStyle(CE.ink2)
-        .help("서버가 받았습니다. CLI에 들어갔는지는 대화의 전달 상태로 확인하세요.")
+        .help(store.roomsHidden && acceptedMessage?.targetMemberID != nil ? String(localized: "서버가 받았습니다. CLI에 들어갔는지는 보낸 글의 전달 상태로 확인하세요.")
+              : String(localized: "서버가 받았습니다. CLI에 들어갔는지는 대화의 전달 상태로 확인하세요."))
         .accessibilityElement(children: .combine)
     }
 
@@ -993,6 +1003,7 @@ struct ComposerBar: View {
         sentToken = token
         sentTo = name
         onSent?()
+        keepsSentHint = target != sendingTarget
         try? await Task.sleep(for: .seconds(5))
         if sentToken == token { sentTo = nil }
     }

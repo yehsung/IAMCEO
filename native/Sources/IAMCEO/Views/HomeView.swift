@@ -622,7 +622,7 @@ struct HomeView: View {
         case .unassigned(let count): unassignedRows(count)
         case .failedMessage(let message):
             HStack(spacing: 8) {
-                HomeRowButton(bleedTrailing: false, action: { router.openChat(chatTarget(for: message.targetMemberId), messageID: message.id) }) {
+                HomeRowButton(bleedTrailing: false, action: { openFailed(message) }) {
                     turnLine("exclamationmark.bubble", tint: CE.danger) {
                         Text(homePlainLine(message.body)).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                             .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
@@ -1267,6 +1267,12 @@ struct HomeView: View {
         .help([item.detail, item.who].filter { !$0.isEmpty }.joined(separator: " · "))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([section.title, item.title, trailing].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
+    /// 보내지 못한 글로 가기. 대화방을 없앤 화면에서는 그 사람 상세의 '직접 보낸 말'에 까닭과 다시 보내기가 있다.
+    private func openFailed(_ message: Message) {
+        if store.roomsHidden, let id = message.targetMemberId, store.takesDirectWords(id) { router.openMember(id) }
+        else { router.openChat(chatTarget(for: message.targetMemberId), messageID: message.id) }
     }
 
     // MARK: - 최근 (보고 · 자료)

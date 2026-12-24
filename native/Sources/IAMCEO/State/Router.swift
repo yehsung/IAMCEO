@@ -130,6 +130,11 @@ final class Router {
     @ObservationIgnored private var threadDrop: Task<Void, Never>?
     /// 0.3.0 비서 모드: 팀 소식 칸의 접힌 입력칸('PM에게 직접 말하기', 비상구)을 폈다. 받는 이가 바뀌면(다른 칸으로 가면) 다시 접는다.
     var teamComposerOpen = false
+    /// 팀장 대화방을 없앤 화면(AppStore.roomsHidden)에서 Mac 입력칸이 비서 대신 직접 보낼 사람(팀장·PM). nil 이면 비서.
+    /// 대화 탭이 보여 주는 칸(chatTarget)과 따로다: 누구에게 쓰든 대화에는 늘 비서 대화가 보인다. 보내면 비서로 돌아온다.
+    var directTarget: String?
+    /// 이 창의 저장소(AppStore.registerRouter). 없앤 칸으로 가던 길을 새 자리로 잇는 데만 쓴다.
+    @ObservationIgnored weak var store: AppStore?
     var chatMessageID: String?
     var navigationNotice: String?
     var projectManagement: ProjectManagementSelection?
@@ -260,6 +265,11 @@ final class Router {
     }
     /// `messageID`: 그 글로 간다.
     func openChat(_ target: String?, messageID: String? = nil) {
+        if let store, store.roomsHidden { openHiddenRoom(target, messageID: messageID, store: store); return }
+        openThread(target, messageID: messageID)
+    }
+    func showSecretaryChat(messageID: String?) { openThread(nil, messageID: messageID) }
+    private func openThread(_ target: String?, messageID: String?) {
         threadDrop?.cancel()
         let origin = target == nil ? nil : originOfThread
         move {
@@ -315,6 +325,23 @@ final class Router {
     func showRecordSources(of message: Message, projectID: String) {
         guard let sources = message.sources, !sources.isEmpty else { return }
         recordSource = RecordSourceSelection(messageID: message.id, projectID: projectID, sources: sources)
+    }
+    /// 원래 기록 한 장을 띄운다. 요청판과 '결재 모아 보기' 위에는 그대로 겹쳐 뜨고(그 시트가 스스로 띄운다), 다른 시트가 떠 있으면
+    /// 먼저 내린 뒤에 띄운다: iPhone 은 시트가 내려가는 중에 다른 시트를 띄우면 뜨지 않는다.
+    func presentRecord(_ selection: RecordSourceSelection) {
+        #if os(iOS)
+        if !requestBoardSheet, !pendingDecisions, !PresentedSheets.isEmpty {
+            projectRules = nil; projectManagement = nil; secretaryCharacter = nil; ownerMemory = false; requestItems = nil; decisionSheet = nil
+            terminalMemberID = nil; showSettings = false; secretaryMenu = false; recordSource = nil
+            let revision = navigationRevision, started = ContinuousClock.now
+            Task {
+                guard await PresentedSheets.waitUntilNone(), navigationRevision == revision, ContinuousClock.now - started < .seconds(2) else { return }
+                recordSource = selection
+            }
+            return
+        }
+        #endif
+        recordSource = selection
     }
     /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 은 칸이 들어갈 폭이면 대화 오른쪽 칸을 펼치고, 아니면(좁은 창) 시트.
     /// 0.4.0: iPhone 비서 틀에서는 아잉이 화면의 '지금 일'이 같은 목록이다.
@@ -470,7 +497,11 @@ final class Router {
             if usesPhoneNavigation { phonePaths[.team] = [.member(id)] }
             else { openMember(id) }
         case .chat:
-            openChat(route.chatTarget, messageID: route.chatMessageID)
+            if let store, store.roomsHidden, route.chatTarget != nil {
+                // 옛 알림의 팀 글: 비서 대화를 열고 그 위에 그 글 한 장. 지워진 글이면 비서 대화만(까닭은 안내 줄).
+                showSecretaryChat(messageID: nil)
+                if let id = route.chatMessageID { showRecord(messageID: id) }
+            } else { openChat(route.chatTarget, messageID: route.chatMessageID) }
         case .unknown: return
         }
         navigationNotice = route.notice
@@ -502,7 +533,7 @@ final class Router {
         inboxReview = InboxReviewState()
         inlineFieldFocused = false
         closeAingStage(.now)
-        decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil
+        decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; directTarget = nil; terminalMemberID = nil
         phonePaths = [:]
         chatMessageID = nil; showNewMember = false; navigationNotice = nil
         requestBoardFocusID = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil; recordSource = nil

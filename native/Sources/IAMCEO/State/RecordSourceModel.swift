@@ -9,6 +9,8 @@ struct RecordSourceSelection: Identifiable, Equatable {
     let messageID: String
     let projectID: String
     let sources: [MessageSource]
+    /// 비서 답의 근거가 아니라 팀의 글 하나를 바로 연 것이다(팀장 상세의 최근 보고, 요청판의 결과, 옛 알림).
+    var single = false
     var id: String { messageID }
 }
 
@@ -62,11 +64,13 @@ extension APIClient: RecordSourceService {}
     @ObservationIgnored private var ticket = 0
 
     /// 같은 기록을 이미 읽었으면 다시 읽지 않는다: 연결이 끊겼다 이어져도 읽던 글이 사라지지 않는다.
-    func load(_ source: MessageSource, projectID: String, service: (any RecordSourceService)?) async {
+    /// `held` 는 이미 받아 둔 글이다. 있으면 묻지 않고 바로 보인다(연결이 끊겼어도 보인다).
+    func load(_ source: MessageSource, projectID: String, held: Message? = nil, service: (any RecordSourceService)?) async {
         if shown == source, case .ready = phase { return }
         shown = source; phase = .loading
         ticket &+= 1
         let mine = ticket
+        if let held, held.projectId == projectID { phase = .ready(.message(held)); return }
         guard let service else { phase = .failed(RecordSourceText.offline); return }
         do {
             let content = try await service.record(source, projectID: projectID)
@@ -85,6 +89,11 @@ extension APIClient: RecordSourceService {}
 enum RecordSourceText {
     static var title: String { String(localized: "원래 기록") }
     static var help: String { String(localized: "비서가 이 답을 하며 찾아본 기록") }
+    /// 바로 연 글 하나의 제목. 팀의 보고면 '보고', 대표의 글이나 시스템 글이면 '원래 기록'.
+    static func heading(single: Bool, record: Message?) -> String {
+        guard single, let record, !record.mine, record.kind != "시스템" else { return title }
+        return String(localized: "보고")
+    }
     static var goneTitle: String { String(localized: "더는 볼 수 없는 기록이에요") }
     static var goneDetail: String { String(localized: "지웠거나 이 프로젝트에 없는 기록이에요") }
     static var offline: String { String(localized: "서버에 연결되면 볼 수 있어요") }

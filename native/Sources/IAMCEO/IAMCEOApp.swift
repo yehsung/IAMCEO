@@ -49,7 +49,7 @@ enum LaunchOptions {
             Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.chatMessageID = id }
         }
         if demo, initial == .chat, let target = value(after: "--open-later") {
-            Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.chatTarget = target }
+            Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); if router?.store?.roomsHidden == true { router?.openChat(target) } else { router?.chatTarget = target } }
         }
         // 아잉이 화면의 움직임 재기: 8초 뒤(그 사이 긴 대화를 넘겨 둘 수 있다) 그 수만큼 열고 닫는다.
         if demo, let count = stageCycle {

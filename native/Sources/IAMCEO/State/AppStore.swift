@@ -105,6 +105,8 @@ final class AppStore: ProjectManagementStore {
     /// 보내지 못했고 다시 보내지도 않은 내 글(unresolvedDeliveries), 홈 '최근'에 오를 보고(recentReports).
     private(set) var failedDeliveries: [Message] = []
     private(set) var latestReports: [Message] = []
+    /// 보류된 내 글(받는 이마다 마지막 글, 전달 여부를 모르는 글). 팀 화면의 줄과 배지가 쓴다.
+    private(set) var heldDeliveries: [Message] = []
     /// 홈 '최근'의 줄 수.
     static let latestReportLimit = 5
     private(set) var members: [Member] = []
@@ -179,6 +181,8 @@ final class AppStore: ProjectManagementStore {
     var serverOwnerAddress = false
     /// 0.4.0: 서버가 아는 나머지 새 기능. 모두 꺼져 있으면(옛 서버) 화면은 지금 그대로다.
     var serverFeatures = ServerFeatures()
+    /// 이 서버가 지난 기록 찾기(capabilities.recall)를 켰다고 마지막에 답했는가. 다시 붙는 동안에도 남는다(State/TeamRecords.swift).
+    var recallMemory = false
     /// 0.3.4: 위젯을 눌러 들어온 화면. 연결되어 프로젝트가 열리면 옮기고 지운다(openPendingGlance).
     var pendingGlance: GlanceDestination?
     /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
@@ -575,6 +579,8 @@ final class AppStore: ProjectManagementStore {
             let failed = unresolvedDeliveries(next, status: "failed"), reports = recentReports(next, limit: Self.latestReportLimit)
             if failedDeliveries != failed { failedDeliveries = failed }
             if latestReports != reports { latestReports = reports }
+            let held = unresolvedDeliveries(next, status: "held")
+            if heldDeliveries != held { heldDeliveries = held }
         }
         if members != (state?.members ?? []) { members = state?.members ?? [] }
         if decisions != (state?.decisions ?? []) { decisions = state?.decisions ?? [] }
@@ -603,6 +609,7 @@ final class AppStore: ProjectManagementStore {
         if recordRevision != revision { recordRevision = revision }
         if projectSchedules != project?.schedules { projectSchedules = project?.schedules }
         if let teamPM, teamProject != nil, teamProject == stateProjectID { retargetTeamThread(from: teamPM) } else { parkedTeamPM = nil }
+        settleRooms()
         let notices = state?.deliveryNotices?.version == 2 ? state?.deliveryNotices : nil
         if deliveryNotices != notices { deliveryNotices = notices }
     }
@@ -694,7 +701,7 @@ final class AppStore: ProjectManagementStore {
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
-        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset() }
+        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset(); recallMemory = false }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0
@@ -739,6 +746,7 @@ final class AppStore: ProjectManagementStore {
             api = client
             writeNamespace = DraftStore.endpointNamespace(validated)
             drafts.selectNamespace(writeNamespace)
+            settleRecall(answer: capabilitiesLoaded && !capabilityProbeFailed ? serverFeatures.recall : nil)
             bootstrap = initial
             apiOutage = initial.apiOutage
             runtime = initial.runtime
@@ -897,6 +905,7 @@ final class AppStore: ProjectManagementStore {
         forgetServerAddresses(for: endpoint)
         forgetServerCLI()
         forgetHostStatus(); serverHostStatus = nil
+        forgetRecall()
         resetConnectionEvidence()
         beginPushLogout()
         clearHostNavigation()

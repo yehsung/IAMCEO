@@ -34,18 +34,20 @@ struct RecordSourceLine: View {
 struct RecordSourceSheet: View {
     @Environment(AppStore.self) private var store
     let projectID: String
+    let selection: RecordSourceSelection
     @State private var trail: RecordTrail
     @State private var model = RecordSourceModel()
     @State private var retry = 0
 
     init(selection: RecordSourceSelection) {
         projectID = selection.projectID
+        self.selection = selection
         _trail = State(initialValue: RecordTrail(sources: selection.sources))
     }
 
     var body: some View {
         let connected = store.connectionStatus == .connected
-        CESheet(RecordSourceText.title, width: 640, scrolls: false) {
+        CESheet(RecordSourceText.heading(single: selection.single, record: shownMessage), width: 640, scrolls: false) {
             VStack(alignment: .leading, spacing: 10) {
                 if trail.canGoBack { backButton } else if trail.sources.count > 1 { picker }
                 content
@@ -58,13 +60,20 @@ struct RecordSourceSheet: View {
         .environment(trail)
         .task(id: "\(trail.current?.kind.rawValue ?? "")|\(trail.current?.id ?? "")|\(connected)|\(retry)") {
             guard let source = trail.current else { return }
-            await model.load(source, projectID: projectID, service: store.api)
+            await model.load(source, projectID: projectID, held: selection.single && source.kind == .message ? store.receivedMessage(source.id) : nil, service: store.api)
         }
         #if os(iOS)
         .environment(\.systemSheet, true)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         #endif
+    }
+
+    /// 제목을 정할 글. 읽는 동안에도 받아 둔 글이 있으면 그것으로 정한다.
+    private var shownMessage: Message? {
+        if case .ready(.message(let message)) = model.phase { return message }
+        guard case .loading = model.phase, let source = trail.current, source.kind == .message else { return nil }
+        return store.receivedMessage(source.id)
     }
 
     private var backButton: some View {
@@ -118,13 +127,15 @@ struct RecordSourceSheet: View {
 /// 자료가 아닌 기록의 본문.
 private struct RecordBody: View {
     @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
     @Environment(RecordTrail.self) private var trail
     let record: RecordContent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             switch record {
-            case .message(let message): messageBody(message)
+            // 열어 둔 사이 전달 상태나 정정이 바뀌면 지금 값으로 바뀐다.
+            case .message(let message): messageBody(store.receivedMessage(message.id) ?? message)
             // 열어 둔 사이 답하면 지금 값으로 바뀐다.
             case .decision(let decision): decisionBody(store.decision(id: decision.id) ?? decision)
             case .rule(let rule): ruleBody(rule)
@@ -155,6 +166,47 @@ private struct RecordBody: View {
         if let id = message.decisionId, !id.isEmpty {
             LinkChip(icon: "checkmark.seal", label: String(localized: "결재"), title: store.decision(id: id)?.title ?? String(localized: "결재 보기"),
                      help: String(localized: "결재 보기")) { trail.open(.decision, id) }
+        }
+        // 비서에게 한 말의 전달 상태는 비서 대화에 있다. 여기서는 팀장과 PM 에게 직접 보낸 말만.
+        if message.mine, store.isTeamRecord(message) { DirectMessageStatus(message: message) }
+        messageLinks(message)
+        messageActions(message)
+    }
+
+    /// 정정된 보고와 이 글이 만든 요청.
+    @ViewBuilder private func messageLinks(_ message: Message) -> some View {
+        let corrections = chatReportCorrections(message)
+        let request = store.projectSecretary != nil && !store.isArchive ? ChatReportRow.requestRecordID(message) : nil
+        if !corrections.isEmpty || request != nil {
+            TeamWrapLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(corrections, id: \.title) { correction in
+                    ChatJumpChip(title: correction.title) { trail.open(.message, correction.messageID) }
+                }
+                if let request {
+                    ChatJumpChip(title: String(localized: "요청판에서 보기")) { router.recordSource = nil; router.openRequestBoard(focus: request) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func messageActions(_ message: Message) -> some View {
+        let author = message.mine ? nil : message.memberId.flatMap { id in store.members.first { $0.id == id } }
+        let replies = author.map { store.roomsHidden && store.takesDirectWords($0.id) } ?? false
+        let text = message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? message.title : message.body
+        if replies || !text.isEmpty {
+            HStack(spacing: 8) {
+                if replies, let author {
+                    Button { router.writeDirectly(to: author.id) } label: { Label("답하기", systemImage: "arrowshape.turn.up.left") }
+                        .ceSecondaryButton().controlSize(.small)
+                        .help("\(store.displayName(author))에게 답하기")
+                        .accessibilityLabel("\(store.displayName(author))에게 답하기")
+                }
+                if !text.isEmpty {
+                    Button { copyToPasteboard(text) } label: { Label("본문 복사", systemImage: "doc.on.doc") }
+                        .ceSecondaryButton().controlSize(.small)
+                }
+            }
+            .padding(.top, 4)
         }
     }
 

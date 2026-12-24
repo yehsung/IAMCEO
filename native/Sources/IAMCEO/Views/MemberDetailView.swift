@@ -105,10 +105,10 @@ struct MemberDetailView: View {
                         onOpenMessage: { id in
                             openChat(m, messageID: id)
                         }, onOpenReference: { ref in
+                            if ref.type == "message" { openChat(m, messageID: ref.id); return }
                             leaveDetail()
                             switch ref.type {
                             case "decision": router.openDecision(ref.id)
-                            case "message": router.openChat(store.chatTarget(forMember: m), messageID: ref.id)
                             case "file", "attachment": router.openFile(ref.id)
                             default: router.go(.home)
                             }
@@ -303,7 +303,9 @@ struct MemberDetailView: View {
                     deliveryPlate(m)
                     nowPlate(m)
                     actions(m).padding(.horizontal, 2)
-                    recentTalkPlate(m)
+                    if store.roomsHidden, store.takesDirectWords(m.id) {
+                        MemberRecordPlates(member: m, notices: store.deliveryPages[m.id]?.items ?? []).id("\(store.writeNamespace)|\(m.id)")
+                    } else { recentTalkPlate(m) }
                     // A manual session has no settings here: only its folder, so no empty fold without one.
                     if m.origin != "manual" || !m.cwd.isEmpty { configPlate(m) }
                     activityPlate(m)
@@ -358,6 +360,7 @@ struct MemberDetailView: View {
                     if ok {
                         router.memberID = nil
                         if router.chatTarget == m.id { router.chatTarget = nil }
+                        if router.directTarget == m.id { router.directTarget = nil }
                     } else { failure = store.errorMessage ?? String(localized: "명부에서 빼지 못했습니다.") }
                 }
             }
@@ -588,7 +591,7 @@ struct MemberDetailView: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(RowButtonStyle(radius: CERadius.r(8)))
-                            .help("대화방에서 이 말 보기")
+                            .help(store.roomsHidden ? String(localized: "대화에서 이 말 보기") : String(localized: "대화방에서 이 말 보기"))
                         }
                     }
                     // The row text stays under the title; the hover fill reaches a little past it.
@@ -724,16 +727,19 @@ struct MemberDetailView: View {
             TeamWrapLayout(spacing: 8, lineSpacing: 8) {
                 Group {
                     if approvalHoldsMain {
-                        Button { instruct(m) } label: { Label("지시", systemImage: "text.bubble") }.ceSecondaryButton()
+                        Button { instruct(m) } label: { Label(instructTitle(m), systemImage: "text.bubble") }.ceSecondaryButton()
                     } else {
-                        Button { instruct(m) } label: { Label("지시", systemImage: "text.bubble") }.ceProminentButton()
+                        Button { instruct(m) } label: { Label(instructTitle(m), systemImage: "text.bubble") }.ceProminentButton()
                     }
                 }
                 .controlSize(.small)
                 .help("\(m.name)에게 지시를 보냅니다")
-                Button { openChat(m) } label: { Label("대화방", systemImage: "bubble.left.and.bubble.right") }
-                    .ceSecondaryButton().controlSize(.small)
-                    .help("\(m.name)와 주고받은 대화")
+                // 대화방을 없앤 화면: 팀장과 PM 의 글은 아래 '최근 보고'에 있다. 비서 상세에서는 비서 대화로 간다.
+                if !store.roomsHidden || !store.takesDirectWords(m.id) {
+                    Button { openChat(m) } label: { Label(store.roomsHidden ? String(localized: "대화") : String(localized: "대화방"), systemImage: "bubble.left.and.bubble.right") }
+                        .ceSecondaryButton().controlSize(.small)
+                        .help("\(m.name)와 주고받은 대화")
+                }
                 if showsTerminal {
                     Button { openTerminal(m) } label: {
                         Label(TerminalAvailability.title(m, waking: store.terminalWake.members.contains(m.id), normal: isMac ? String(localized: "터미널 보기") : String(localized: "터미널")), systemImage: "terminal")
@@ -1106,6 +1112,10 @@ struct MemberDetailView: View {
     /// Drafts are keyed per target, so nothing already typed moves to someone else.
     private func instruct(_ m: Member) {
         leaveDetail()
+        if store.roomsHidden {
+            if store.takesDirectWords(m.id) { router.writeDirectly(to: m.id); return }
+            router.directTarget = nil
+        }
         let target = store.chatTarget(forMember: m)
         #if os(iOS)
         // 이 화면의 입력칸이 같은 사람에게 보낸다.
@@ -1116,8 +1126,14 @@ struct MemberDetailView: View {
         router.focusComposer &+= 1
     }
 
+    /// PM 에게는 비서를 거치지 않는 길임을 밝힌다.
+    private func instructTitle(_ m: Member) -> String {
+        store.roomsHidden && store.isSecretaryPM(m) ? SecretaryText.pmDirect : String(localized: "지시")
+    }
+
     private func openChat(_ m: Member, messageID: String? = nil) {
-        leaveDetail()
+        // 팀의 글은 이 상세 위에 한 장으로 뜬다. 닫으면 보던 상세로 돌아온다.
+        if !(store.roomsHidden && store.takesDirectWords(m.id) && messageID != nil) { leaveDetail() }
         // 0.3.0 비서 모드: PM 의 대화방은 팀 소식 칸이다(모드가 꺼졌으면 팀장만 제 칸, 나머지는 프로젝트 대화).
         router.openChat(store.chatTarget(forMember: m), messageID: messageID)
     }
@@ -1353,10 +1369,12 @@ struct MemberDetailView: View {
 }
 
 /// One line of the room: mine = "나" · text · delivery · time; a report = kind tag · title (or first line) · time.
-private struct TeamTalkRow: View {
+struct TeamTalkRow: View {
     let message: Message
     var notice: DeliveryNoticeItem?
     var hasDeliveryNotices = false
+    /// 여러 사람의 글이 섞인 목록(PM 상세의 팀 전체 기록)에서 쓴 사람과 받는 사람.
+    var who: String? = nil
     @Environment(AppStore.self) private var store
     @Environment(\.ceTabVisible) private var tabVisible
     @ScaledMetric(relativeTo: .caption) private var markWidth: CGFloat = 40
@@ -1367,7 +1385,7 @@ private struct TeamTalkRow: View {
         // Same rhythm as the activity rows (web .tm-act 13.5): about 36pt a row.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             mark.frame(minWidth: markWidth, alignment: .leading)
-            Text(text).font(CEFont.note).foregroundStyle(CE.ink).lineLimit(1)
+            Text(who.map { "\($0) · \(text)" } ?? text).font(CEFont.note).foregroundStyle(CE.ink).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if message.mine, let delivery = notice.map(DeliveryInfo.init) ?? DeliveryInfo(hasDeliveryNotices && ["held", "failed"].contains(message.delivery ?? "") ? nil : message.delivery) {
                 Text(delivery.label).font(CEFont.meta.weight(.semibold)).foregroundStyle(delivery.tone.color).lineLimit(1).fixedSize()
@@ -1453,7 +1471,7 @@ private struct TeamContextBar: View {
 
 /// Section plate of the member detail. In the Mac drawer (already a panel) a flat faint white fill and rim, no dark
 /// wells; on the iPhone page, which sits on the aurora, the shared card surface, so it is as clear as every other card.
-private struct DetailPlate<Content: View>: View {
+struct DetailPlate<Content: View>: View {
     @Environment(\.ceInsideGlass) private var insideGlass
     var padding: CGFloat = 14
     @ViewBuilder var content: Content
@@ -1476,7 +1494,7 @@ private struct DetailPlate<Content: View>: View {
 }
 
 /// Section title inside a plate, as on Home cards (14 semibold); a fold's title is the web .tm-fold__sum, 14.5.
-private struct DetailSectionTitle: View {
+struct DetailSectionTitle: View {
     let title: String
     var fold = false
     init(_ title: String, fold: Bool = false) { self.title = title; self.fold = fold }

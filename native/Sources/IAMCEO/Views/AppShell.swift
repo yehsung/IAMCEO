@@ -247,7 +247,7 @@ struct AppShell: View {
             guard store.isDemo, let text = LaunchOptions.value(after: "--send") else { return }
             let delay = Double(LaunchOptions.value(after: "--send-delay") ?? "") ?? 2
             try? await Task.sleep(for: .seconds(delay))
-            let target = router.chatTarget
+            let target = store.roomsHidden && isMac ? router.directTarget : router.chatTarget
             store.drafts.setText(text, for: DraftStore.key(project: store.selectedProjectID, target: target))
             await ComposerBar.submit(in: store, targetMemberID: target)
         }
@@ -360,7 +360,10 @@ struct AppShell: View {
                 .frame(minWidth: 560, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                     detailWidth = $0
-                    router.requestColumnFits = RequestBoardLayout.fits(detailWidth: $0)
+                    router.requestColumnFits = RequestBoardLayout.fits(detailWidth: $0, roomsHidden: store.roomsHidden)
+                }
+                .onChange(of: store.roomsHidden) { _, hidden in
+                    router.requestColumnFits = RequestBoardLayout.fits(detailWidth: detailWidth, roomsHidden: hidden)
                 }
                 // Member detail: a glass drawer over this column on every destination; the rail stays undimmed.
                 .overlay { if !store.isArchive { MemberDrawerHost(windowWidth: windowWidth) } }
@@ -407,15 +410,17 @@ struct AppShell: View {
 
     private var attachmentRecipient: String {
         // 0.3.0: 대화 탭 밖의 입력칸은 팀 소식 칸이 골라져 있어도 비서에게 보낸다(dockedComposer 와 같은 받는 이).
+        if store.roomsHidden { return router.directTarget.flatMap { id in store.members.first { $0.id == id } }.map { store.displayName($0) } ?? store.leadRankName }
         let target = router.destination == .chat ? router.chatTarget : store.dockTarget(router.chatTarget)
         return target.flatMap { id in store.members.first { $0.id == id }?.name } ?? store.leadRankName
     }
 
     private var attachmentPolicy: MacAttachmentPolicy {
-        MacAttachmentPolicy(archived: store.isArchive || store.projectArchived == true,
+        let target = store.roomsHidden ? router.directTarget : router.chatTarget
+        return MacAttachmentPolicy(archived: store.isArchive || store.projectArchived == true,
                             connected: store.connectionStatus == .connected,
                             writable: store.uiCanWrite && store.selectedProjectID != nil,
-                            missingTarget: router.chatTarget != nil && !store.members.contains { $0.id == router.chatTarget },
+                            missingTarget: target != nil && !store.members.contains { $0.id == target },
                             composerCovered: router.memberID != nil)
     }
 
@@ -425,7 +430,7 @@ struct AppShell: View {
     /// 0.3.1(A8): 대화 오른쪽에 요청판 칸을 그린다(대화 탭·비서 모드·보관함 아님·펼침·들어갈 폭).
     private var requestColumnShown: Bool {
         RequestBoardLayout.columnShown(onChat: router.destination == .chat && store.hasState, modeOn: store.projectSecretary != nil,
-                                       archive: store.isArchive, open: router.requestBoardOpen, detailWidth: detailWidth)
+                                       archive: store.isArchive, open: router.requestBoardOpen, detailWidth: detailWidth, roomsHidden: store.roomsHidden)
     }
 
     /// Room left of the centred tab pill: half of what the pill leaves, less the toolbar's edge and a gap.
@@ -453,14 +458,16 @@ struct AppShell: View {
         @Bindable var router = router
         // On 대화 the composer belongs to the thread it sends to, not under the recipients column
         // (ChatView wide layout: 230pt column + 1pt divider).
-        let leading: CGFloat = router.destination == .chat && store.hasState ? 231 : 0
+        let hidden = store.roomsHidden
+        let leading: CGFloat = router.destination == .chat && store.hasState ? RequestBoardLayout.leading(roomsHidden: hidden) : 0
         // 0.3.1(A8): 요청판 칸(300 + 선 1)이 보이면 입력칸이 그 칸 밑으로 깔리지 않게 오른쪽도 비킨다.
         let trailing: CGFloat = requestColumnShown ? RequestBoardLayout.columnWidth + 1 : 0
         // 0.3.0 비서 모드: 대화 탭의 팀 소식 칸은 입력칸을 접어 둔다('PM에게 직접 말하기', 비상구). 다른 탭의 입력칸은 팀 소식 칸이
         // 골라져 있어도 비서에게 보낸다(store.dockTarget). 모드가 꺼졌으면 둘 다 지금 그대로다.
         let onChat = router.destination == .chat
         let team = onChat && store.isTeamTarget(router.chatTarget)
-        let target = onChat ? $router.chatTarget : Binding(get: { store.dockTarget(router.chatTarget) }, set: { router.chatTarget = $0 })
+        // 팀 칸을 없앤 화면: 받는 이는 보는 칸과 따로다(router.directTarget). 직접 보낸 뒤에는 비서로 돌아온다.
+        let target = hidden ? $router.directTarget : onChat ? $router.chatTarget : Binding(get: { store.dockTarget(router.chatTarget) }, set: { router.chatTarget = $0 })
         if !store.isArchive {
             Group {
                 if team && !router.teamComposerOpen {
@@ -468,7 +475,7 @@ struct AppShell: View {
                 } else {
                     // 팀 소식 칸에서 PM 에게 보낸 글은 그 칸에 바로 보인다(서버: 모드에서 PM·팀장을 고른 대표 글은 channel 'team').
                     // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
-                    ComposerBar(target: target, autoFocus: team, onOpenChat: onChat ? nil : { router.go(.chat) })
+                    ComposerBar(target: target, autoFocus: team, onSent: hidden ? { router.directTarget = nil } : nil, onOpenChat: onChat ? nil : { router.go(.chat) })
                 }
             }
             .onChange(of: router.focusComposer) { _, _ in
@@ -1798,7 +1805,9 @@ struct SecretaryComposerDock: ViewModifier {
     }
 
     /// 이 화면의 입력칸이 보내는 사람. 대화에서 고른 사람이 따라오지 않는다: 팀장 화면이면 그 팀장, 나머지는 모두 비서(nil).
+    /// 팀 칸을 없앤 화면에서는 PM 화면의 입력칸도 PM 에게 간다('PM에게 직접 말하기').
     @MainActor static func target(route: PhoneRoute?, store: AppStore) -> String? {
+        if case .member(let id) = route, store.roomsHidden { return store.takesDirectWords(id) ? id : nil }
         guard case .member(let id) = route, store.members.first(where: { $0.id == id })?.kind == "worker" else { return nil }
         return id
     }
@@ -1932,6 +1941,8 @@ extension AppStore {
         return switch tab {
         case .inbox: InboxHomePolicy.inboxCount(decisions: decisions, members: members)
         case .home: InboxHomePolicy.needsCount(decisions: decisions, todos: todos, members: members, notices: deliveryNotices)
+        // 팀 소식 칸과 대화방에 있던 표시(전달하지 못한 말)를 팀 탭이 잇는다.
+        case .team: roomsHidden ? directWordProblems.count : 0
         default: 0
         }
     }
@@ -1945,7 +1956,8 @@ extension AppStore {
     }
 
     func navBadgeDanger(for tab: Destination) -> Bool {
-        tab == .home && members.contains { $0.status == "error" }
+        if tab == .team { return roomsHidden && directWordProblems.values.contains("failed") }
+        return tab == .home && members.contains { $0.status == "error" }
     }
 
     func projectNeedsDanger(_ project: ProjectSummary) -> Bool {
@@ -1959,6 +1971,7 @@ extension AppStore {
         switch tab {
         case .inbox: return String(localized: "결재할 항목 \(count)건")
         case .home: return String(localized: "내 차례 \(count)건")
+        case .team: return String(localized: "전달되지 않은 말이 있는 사람 \(count)명")
         default: return nil
         }
     }

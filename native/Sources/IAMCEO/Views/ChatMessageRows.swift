@@ -429,10 +429,7 @@ struct ChatReportRow: View {
         let canReply = !store.isArchive && replyTarget != nil && router.chatTarget != replyTarget!
         if canReply, let author, let replyTarget {
             // Tap answers the author; a long press (or right click) offers copy.
-            Menu { cardMenu(reply: (author, replyTarget)) } label: { cardActionIcon("arrowshape.turn.up.left") } primaryAction: {
-                router.chatTarget = replyTarget
-                router.focusComposer &+= 1
-            }
+            Menu { cardMenu(reply: (author, replyTarget)) } label: { cardActionIcon("arrowshape.turn.up.left") } primaryAction: { answer(replyTarget) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("\(store.displayName(author))에게 답하기 · 길게 누르면 복사")
             .accessibilityLabel("\(store.displayName(author))에게 답하기")
@@ -443,6 +440,13 @@ struct ChatReportRow: View {
         }
     }
 
+    /// 팀 칸을 없앤 화면에서는 보는 칸을 바꾸지 않고 그 사람에게 바로 쓴다.
+    private func answer(_ target: String?) {
+        if store.roomsHidden, let target { router.writeDirectly(to: target); return }
+        router.chatTarget = target
+        router.focusComposer &+= 1
+    }
+
     private func cardActionIcon(_ symbol: String) -> some View {
         Image(systemName: symbol).font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(CE.ink2)
             .frame(width: isMac ? 22 : 32, height: isMac ? 22 : 32)
@@ -451,7 +455,7 @@ struct ChatReportRow: View {
 
     @ViewBuilder private func cardMenu(reply: (Member, String?)?) -> some View {
         if let reply {
-            Button { router.chatTarget = reply.1; router.focusComposer &+= 1 } label: {
+            Button { answer(reply.1) } label: {
                 Label("\(store.displayName(reply.0))에게 답하기", systemImage: "arrowshape.turn.up.left")
             }
         }
@@ -471,7 +475,7 @@ struct ChatReportRow: View {
             TeamWrapLayout(spacing: 8, lineSpacing: 8) {
                 decisionJump
                 ForEach(chatReportCorrections(message), id: \.title) { correction in
-                    ChatJumpChip(title: correction.title) { router.chatMessageID = correction.messageID }
+                    ChatJumpChip(title: correction.title) { router.openCorrection(correction.messageID) }
                 }
                 if let request {
                     ChatJumpChip(title: String(localized: "요청판에서 보기")) { router.openRequestBoard(focus: request) }
@@ -615,7 +619,7 @@ private struct ChatCardSurface: ViewModifier {
 }
 
 /// Web delivery tones: 받음 ok, 보류 warn, 실패 danger, 전달 대기 / 보냄 muted.
-private func chatDeliveryColor(_ delivery: String?) -> Color {
+func chatDeliveryColor(_ delivery: String?) -> Color {
     switch delivery {
     case "delivered": CE.success
     case "held": CE.warn

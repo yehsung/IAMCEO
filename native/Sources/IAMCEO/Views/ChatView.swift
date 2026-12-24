@@ -25,11 +25,14 @@ struct ChatView: View {
         if !store.hasState {
             ChatPlaceholder()
         } else if wide {
-            // Column width + divider = 231pt: AppShell offsets the docked Mac composer by exactly this much.
+            // Column width + divider = 231pt: AppShell offsets the docked Mac composer by exactly this much
+            // (RequestBoardLayout.leading). 팀 칸을 없앤 화면에는 비서 대화 하나뿐이라 목록이 없다.
             HStack(spacing: 0) {
-                ChatRecipientList()
-                    .frame(width: 230)
-                Rectangle().fill(CE.line).frame(width: 1)
+                if !store.roomsHidden {
+                    ChatRecipientList()
+                        .frame(width: RequestBoardLayout.recipientListWidth)
+                    Rectangle().fill(CE.line).frame(width: 1)
+                }
                 VStack(spacing: 0) {
                     ChatThreadHeader()
                     ChatThread()

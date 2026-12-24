@@ -31,6 +31,8 @@ enum RequestBoardText {
     static var showAll: String { String(localized: "원문 전체 보기") }
     static var showOwner: String { String(localized: "대표 글 보기") }
     static var showTeam: String { String(localized: "팀 소식에서 보기") }
+    /// 팀 소식 칸을 없앤 화면에서 같은 단추.
+    static var showRecord: String { String(localized: "기록 보기") }
     static var showResult: String { String(localized: "결과 보기") }
     static var showReport: String { String(localized: "보고 보기") }
     static var closedLead: String { String(localized: "닫힌 팀장") }
@@ -183,9 +185,14 @@ enum RequestBoardLayout {
     /// 대화 받는 이 목록 231 + 대화 최소 600 + 칸 301. 1440pt 창(옆 목록 264)이면 1176 이라 들어간다. 그보다 좁으면 시트로 연다.
     /// 대화 폭을 웹 기준(880 기둥) 밑으로 너무 줄이지 않으려는 값이다(critic A13).
     static let minimumDetailWidth: CGFloat = 1132
-    static func fits(detailWidth: CGFloat) -> Bool { detailWidth >= minimumDetailWidth }
-    static func columnShown(onChat: Bool, modeOn: Bool, archive: Bool, open: Bool, detailWidth: CGFloat) -> Bool {
-        onChat && modeOn && !archive && open && fits(detailWidth: detailWidth)
+    /// 대화 왼쪽의 받는 이 목록 230 + 선 1. 팀 칸을 없앤 화면에는 없다: 목록 그리기, 입력칸 비킴, 요청판이 들어갈 폭이 모두 이 값을 본다.
+    static let recipientListWidth: CGFloat = 230
+    static func leading(roomsHidden: Bool) -> CGFloat { roomsHidden ? 0 : recipientListWidth + 1 }
+    static func fits(detailWidth: CGFloat, roomsHidden: Bool = false) -> Bool {
+        detailWidth >= minimumDetailWidth - (roomsHidden ? leading(roomsHidden: false) : 0)
+    }
+    static func columnShown(onChat: Bool, modeOn: Bool, archive: Bool, open: Bool, detailWidth: CGFloat, roomsHidden: Bool = false) -> Bool {
+        onChat && modeOn && !archive && open && fits(detailWidth: detailWidth, roomsHidden: roomsHidden)
     }
 }
 
@@ -420,7 +427,7 @@ struct RequestBoardList: View {
                             }
                         },
                         onJump: { jump in
-                            if inSheet { router.requestBoardSheet = false }
+                            if inSheet, !store.opensAsRecord(jump) { router.requestBoardSheet = false }
                             // 보고를 보고 돌아오면 이 요청이 다시 펼쳐져 있다.
                             router.aingStage?.requestID = request.id
                             store.openRequestJump(jump, router: router)
@@ -644,7 +651,7 @@ struct RequestBoardRow: View {
             let title: String = {
                 switch jump {
                 case .ownerMessage: RequestBoardText.showOwner
-                case .teamRecord: RequestBoardText.showTeam
+                case .teamRecord: store.roomsHidden ? RequestBoardText.showRecord : RequestBoardText.showTeam
                 case .result: RequestBoardText.showResult
                 }
             }()
@@ -722,8 +729,10 @@ struct RequestBoardSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         #endif
+        // 결과와 보고는 요청판을 닫지 않고 그 위에 한 장으로 뜬다. 닫으면 보던 줄로 돌아온다.
+        .sheet(item: Binding(get: { router.requestBoardSheet ? router.recordSource : nil }, set: { router.recordSource = $0 })) { RecordSourceSheet(selection: $0).id($0.id) }
         // 모드가 꺼지면(다른 기기에서 끔) 시트를 닫는다.
-        .onChange(of: store.projectSecretary == nil) { _, off in if off { router.requestBoardSheet = false } }
+        .onChange(of: store.projectSecretary == nil) { _, off in if off { router.recordSource = nil; router.requestBoardSheet = false } }
     }
 
     private func refresh() { Task { await store.refreshRequestBoard() } }

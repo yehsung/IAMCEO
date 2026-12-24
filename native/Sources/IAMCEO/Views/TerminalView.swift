@@ -218,7 +218,9 @@ struct TerminalView: View {
                 Button("입력 시작하고 지난 내용 보기") { pastGuide = false; session.userBeginInput(store: store, member: member, reading: true) }
                     .ceProminentButton()
                     .disabled(store.isDemo || !store.canWrite || session.starting || session.ending || !TerminalSession.canControl(member, in: store))
-                Button("대화 보기") { dismiss(); router.openChat(store.chatTarget(forMember: current)) }.ceSecondaryButton()
+                Button(store.roomsHidden && store.takesDirectWords(current.id) ? String(localized: "최근 보고 보기") : String(localized: "대화 보기")) {
+                    dismiss(); router.openChat(store.chatTarget(forMember: current))
+                }.ceSecondaryButton()
             }
             .controlSize(.small)
         }

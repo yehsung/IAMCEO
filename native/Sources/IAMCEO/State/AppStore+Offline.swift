@@ -32,6 +32,7 @@ extension AppStore {
         // 같은 서버의 초안·전송 기록·화면 위치를 그대로 쓴다. 쓰기는 연결 전이라 어차피 막힌다.
         writeNamespace = namespace
         drafts.selectNamespace(namespace)
+        settleRecall(answer: nil)
         bootstrap = snapshot.bootstrap
         if let saved = snapshot.state, !saved.project.archived,
            snapshot.bootstrap.projects.contains(where: { $0.id == saved.project.id }) {
@@ -184,6 +185,10 @@ extension AppStore {
             }
         case .team(_, let member):
             if members.contains(where: { $0.id == member }) { router.openMember(member) } else { router.go(.team) }
+        case .chat(_, _, let id, _) where roomsHidden:
+            // 받아 둔 팀 글이면 그 글을 한 장으로, 모르는 글이면 비서 대화까지만 연다.
+            router.showSecretaryChat(messageID: nil)
+            if let message = receivedMessage(id), isTeamRecord(message) { router.showRecord(messageID: id) }
         case .chat(_, let member, _, _):
             router.openChat(member.flatMap { id in members.contains(where: { $0.id == id }) ? id : nil })
         case .projectHome, .home: router.go(.home)

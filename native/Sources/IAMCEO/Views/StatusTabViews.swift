@@ -148,7 +148,8 @@ struct StatusProjectCard: View {
                 row(AingStageText.schedules, ScheduleText.summary(store.projectSchedules)) { router.openSchedules() }
                 HomeDivider()
             }
-            if !store.isHqFront {
+            // 팀 칸을 없앤 화면에서는 팀 탭의 줄과 배지가 대신한다.
+            if !store.isHqFront, !store.roomsHidden {
                 row(SecretaryText.teamNews, nil, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
                 HomeDivider()
             }

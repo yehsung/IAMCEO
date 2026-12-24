@@ -12,6 +12,7 @@ extension AppStore {
     /// Scene owners register their local Router; the AppStore and mailbox remain app-scoped.
     func registerRouter(_ router: Router) {
         routers.removeAll { $0.value == nil }
+        router.store = self
         NotificationInbox.shared.showsBanner = { [weak self] in self?.showsForegroundBanner($0) ?? false }
         if !routers.contains(where: { $0.value === router }) {
             routers.append(WeakRouter(router))
@@ -240,7 +241,8 @@ extension AppStore {
                 if !valid() { pendingNotification = nil }
                 return
             }
-            if case .chat = target, let id = route.chatMessageID {
+            // 팀 칸이 없는 화면에서는 팀의 글을 한 장으로 연다. 그 앞뒤 글은 대화에 넣지 않는다.
+            if case .chat = target, let id = route.chatMessageID, !(roomsHidden && route.chatTarget != nil) {
                 notificationScope = ChatHistoryKey.normalizedScope(targetMemberID: route.chatTarget, members: snapshot?.members ?? [],
                                                                    secretary: snapshot?.project.secretaryMode)
                 let scope = notificationScope ?? .project

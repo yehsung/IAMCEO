@@ -599,7 +599,7 @@ private struct ChatDraftMark: View {
     }
 }
 
-private struct ChatProblemMark: View {
+struct ChatProblemMark: View {
     let kind: String
     var body: some View {
         let failed = kind == "failed"
@@ -611,6 +611,6 @@ private struct ChatProblemMark: View {
     }
 }
 
-@MainActor private func chatHasDraft(_ drafts: DraftStore, project: String?, target: String?) -> Bool {
+@MainActor func chatHasDraft(_ drafts: DraftStore, project: String?, target: String?) -> Bool {
     drafts.hasContent(for: DraftStore.key(project: project, target: target))
 }

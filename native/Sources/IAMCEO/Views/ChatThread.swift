@@ -534,6 +534,13 @@ private struct ChatConversation: View {
               router.navigationRevision == navigationRevision, router.projectResetRevision == projectRevision,
               router.chatMessageID?.utf8.elementsEqual(id.utf8) == true,
               router.chatTarget.map({ Data($0.utf8) }) == targetMemberID.map({ Data($0.utf8) }) else { return }
+        if store.roomsHidden {
+            // 팀 칸이 없는 화면: 다른 칸의 글은 한 장으로 열고 대화는 읽던 자리로 둔다.
+            switch destination {
+            case .member, .team: router.chatMessageID = nil; router.showRecord(messageID: id); return
+            case .project, .owner, .unknown: break
+            }
+        }
         switch destination {
         case .member(let memberID): router.openChat(memberID, messageID: id)
         case .project, .owner: router.openChat(nil, messageID: id)

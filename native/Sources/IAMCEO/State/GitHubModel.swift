@@ -216,7 +216,7 @@ enum GitHubText {
 
 extension AppStore {
     /// 이 프로젝트가 'GitHub 연결'을 켰는가. 아니면 묻지도 그리지도 않는다.
-    var usesGitHub: Bool { serverFeatures.github && !isDemo && !isArchive && stateProjectID == selectedProjectID && stateProject?.flow?.github == true }
+    var usesGitHub: Bool { serverFeatures.github && (!isDemo || LaunchOptions.promo) && !isArchive && stateProjectID == selectedProjectID && stateProject?.flow?.github == true }
     func gitHubTargets(memberID: String? = nil) -> [GitHubTarget] {
         guard usesGitHub, let status = github.current(in: selectedProjectID) else { return [] }
         return status.targets.filter { $0.isOpen && (memberID == nil || $0.memberId == memberID) }

@@ -28,8 +28,11 @@ enum LaunchOptions {
     }()
     /// Mac 세 칸: `--chat-scroll-cycle 6` 은 대화를 그 수만큼 위아래로 넘기며 잰다.
     static let chatScrollCycle = value(after: "--chat-scroll-cycle").flatMap(Int.init)
+    /// 촬영용 견본(`--demo --tour --promo <때>`)을 열었는가. 샘플이 숨기는 '변경'·'지난 지시'·'GitHub'를 그때만 보인다.
+    static var promo: Bool { PromoSample.launch != nil }
     #else
     static let sidebarHidden = false
+    static let promo = false
     static let reviewTyping = false
     static let plainSample = false
     static let sampleProject: String? = nil
@@ -229,6 +232,9 @@ struct IAMCEOApp: App {
             : AppStore(demo: LaunchOptions.demo, sampleOpening: LaunchOptions.sampleOpening, persistCredentials: !LaunchOptions.demo)
         #else
         let store = AppStore(demo: LaunchOptions.demo, sampleOpening: LaunchOptions.sampleOpening, persistCredentials: !LaunchOptions.demo)
+        #endif
+        #if DEBUG
+        PromoDirector.start(store)
         #endif
         _session = State(initialValue: AppSession(store: store, router: LaunchOptions.makeRouter()))
         // 지난 실행이 임시 폴더에 남긴 첨부 캐시를 치운다. 화면 준비를 기다리게 하지 않는다.

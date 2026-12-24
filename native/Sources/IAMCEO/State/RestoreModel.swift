@@ -251,5 +251,5 @@ enum RestoreText {
 
 extension AppStore {
     /// 이 프로젝트가 되돌리기 지점을 남기는가. 아니면 묻지도 그리지도 않는다.
-    var usesCheckpoints: Bool { serverFeatures.checkpoints && !isDemo && !isArchive && stateProjectID == selectedProjectID && stateProject?.flow?.checkpoints == true }
+    var usesCheckpoints: Bool { serverFeatures.checkpoints && (!isDemo || LaunchOptions.promo) && !isArchive && stateProjectID == selectedProjectID && stateProject?.flow?.checkpoints == true }
 }

@@ -7720,8 +7720,10 @@ export class Orchestrator implements OrchestratorApi {
     if (!turn || turn.kind !== "work" || !turn.secretary || turn.secretary.prep || turn.interrupted || !turn.startedAt) return false;
     const target = replyTarget(this.store, turn.deliveries ?? []);
     if (!target) return false;
+    // 0.4.0: 결재를 달아 단추로 되물은 글은 대표 글에 대한 답이다. 끝 글이 한 줄 더 남으면 그 단추가 사라진다.
     try {
-      return !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND reply_to = ? AND channel IS NULL AND ${SECRETARY_ANSWER_SQL} LIMIT 1`)
+      return !this.store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? AND reply_to = ? AND channel IS NULL
+        AND (${SECRETARY_ANSWER_SQL} OR decision_id IS NOT NULL AND COALESCE(choices_json, '[]') NOT IN ('', '[]')) LIMIT 1`)
         .get(member.projectId, member.id, turn.startedAt, target);
     } catch { return false; }
   }

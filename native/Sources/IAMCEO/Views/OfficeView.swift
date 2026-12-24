@@ -369,19 +369,19 @@ struct OfficeView: View {
             #if os(iOS)
             // One list instead of a bench, a bubble and a list: whoever is awake at work first, the resting ones folded.
             OfficeNowList(members: phoneList(everyone), decisions: open, selected: router.memberID, compactAt: compactAt, foldsResting: true,
-                          hover: { _, _ in }) { id in router.memberID = id }
+                          hover: { _, _ in }) { id in router.showMember(id) }
             #else
             if !benched.isEmpty {
-                OfficeBench(members: benched, decisions: open) { id in router.memberID = id }
+                OfficeBench(members: benched, decisions: open) { id in router.showMember(id) }
             }
             OfficeMessageBox(subject: boxSubject(everyone), queue: boxQueue(everyone), decisions: open, compactAt: compactAt,
-                             still: reduceMotion, displayName: { [store] in store.displayName($0) }) { id in router.memberID = id }
+                             still: reduceMotion, displayName: { [store] in store.displayName($0) }) { id in router.showMember(id) }
             // Everyone awake at a glance (the web's member cards): what each one is doing, one row per member.
             let awake = nowList(everyone)
             if !awake.isEmpty {
                 OfficeNowList(members: awake, decisions: open, selected: router.memberID, hover: { id, inside in
                     if inside { hovered = id } else if hovered == id { hovered = nil }
-                }) { id in router.memberID = id }
+                }) { id in router.showMember(id) }
                 .padding(.top, 4)
             }
             #endif
@@ -519,7 +519,7 @@ struct OfficeView: View {
         .contentShape(Rectangle())
         .onTapGesture(coordinateSpace: .local) { location in
             let point = CGPoint(x: location.x / p, y: location.y / p)
-            if let id = scene.hit(point, t: Date().timeIntervalSinceReferenceDate), byID[id] != nil { router.memberID = id }
+            if let id = scene.hit(point, t: Date().timeIntervalSinceReferenceDate), byID[id] != nil { router.showMember(id) }
         }
         #if os(macOS)
         .onContinuousHover(coordinateSpace: .local) { phase in
@@ -559,7 +559,7 @@ struct OfficeView: View {
             let due = contextDue(member)
             // Keyboard (Space/Return) and VoiceOver activate the Button: always this desk's member.
             Button {
-                router.memberID = member.id
+                router.showMember(member.id)
             } label: {
                 Color.clear.contentShape(Rectangle())
             }
@@ -569,7 +569,7 @@ struct OfficeView: View {
             .highPriorityGesture(SpatialTapGesture().onEnded { value in
                 let point = CGPoint(x: desk.cell.minX + value.location.x / p, y: desk.cell.minY + value.location.y / p)
                 let hit = scene.hit(point, t: Date().timeIntervalSinceReferenceDate)
-                router.memberID = hit.flatMap { residents.contains($0) ? $0 : nil } ?? member.id
+                router.showMember(hit.flatMap { residents.contains($0) ? $0 : nil } ?? member.id)
             })
             .focused($focused, equals: desk.id)
             .focusEffectDisabled()
@@ -585,7 +585,7 @@ struct OfficeView: View {
             }
             .accessibilityLabel(accessibilityText(member, decisions: decisions))
             .accessibilityHint("대화방 정보 보기")
-            .accessibilityAction(.default) { router.memberID = member.id }
+            .accessibilityAction(.default) { router.showMember(member.id) }
             .accessibilityAction(named: "대화방 열기") { openChat(member) }
             .accessibilityAction(named: "지시") { instruct(member) }
             .accessibilityActions {

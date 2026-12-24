@@ -295,6 +295,7 @@ extension AppStore {
         }
         // 같은 입력칸에서 앞서 보낸 글의 결과를 아직 모르면 막는다(보내기의 판정과 같다. 4차 리뷰 data-1).
         // 그 글이 접수된 것으로 밝혀진 뒤 같은 글이 대기열에서 한 번 더 나가지 않게 한다.
+        if decisionReplies.busy.contains(key) { return DecisionReplies.busyReason }
         let pending = ComposerBar.pendingAttempt(in: self, key: key)
         let failures = submissions?.failureNotices(namespace: drafts.namespace, key: key, drafts: drafts) ?? []
         if pending?.status == .checking || pending?.status == .accepted || failures.contains(where: { $0.status == .checking }) {
@@ -316,7 +317,7 @@ extension AppStore {
     }
 
     /// 입력칸의 글을 연결되면 보낼 글로 둔다. 기기에 남긴 뒤에야 입력칸을 비운다(그 사이 더 쓴 글은 남긴다).
-    @discardableResult func queueMessage(targetMemberID: String?) -> Bool {
+    @discardableResult func queueMessage(targetMemberID: String?, contextFileID: String? = nil) -> Bool {
         let key = DraftStore.key(project: selectedProjectID, target: targetMemberID)
         drafts.commitEditors(for: key)
         if let reason = queueBlockReason(targetMemberID: targetMemberID) {
@@ -328,7 +329,7 @@ extension AppStore {
         let name = targetMemberID.flatMap { id in members.first { $0.id == id }?.name }
         do {
             try offline.enqueue(namespace: writeNamespace, projectID: projectID, targetMemberID: targetMemberID,
-                                targetName: name, text: snapshot.text, owner: bootstrap.map { QueueOwner($0) }, serverID: currentServerID)
+                                targetName: name, text: snapshot.text, owner: bootstrap.map { QueueOwner($0) }, serverID: currentServerID, contextFileID: contextFileID)
         } catch {
             explainMessageSendBlock(error.localizedDescription, targetMemberID: targetMemberID, whileBlocked: false)
             return false
@@ -464,7 +465,7 @@ extension AppStore {
                                   textRevision: 0, text: item.text, attachments: [], attachmentRevisions: [:])
         let attempt: MessageSubmission
         // 같은 사람에게 보낸 앞선 글의 결과를 확인하는 중이면 기다린다.
-        do { attempt = try submissions.prepareMessage(projectID: item.projectID, targetMemberID: item.targetMemberID, draft: draft) }
+        do { attempt = try submissions.prepareMessage(projectID: item.projectID, targetMemberID: item.targetMemberID, draft: draft, contextFileID: item.contextFileID) }
         catch { return .blocked }
         guard attempt.status == .prepared else {
             // 앱이 꺼지기 직전에 이미 보내기 시작한 글이다. 다시 보내지 않고 그 기록의 결과를 기다린다.

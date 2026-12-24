@@ -183,6 +183,8 @@ final class Router {
     var showPairing = false
     /// Bumped to move keyboard focus into the docked composer (Mac).
     var focusComposer = 0
+    /// 0.4.0: iPhone 비서 모드의 다른 화면에 있는 입력칸(SecretaryComposerDock)에 커서를 두라는 요청. 대화의 받는 이(chatTarget)를 건드리지 않는다.
+    var dockFocus = 0
     /// iPhone: a field inside the content (a decision card's answer or memo) has the keyboard. The docked composer
     /// steps aside meanwhile, so one field rides the keyboard and an answer cannot land in the wrong box.
     var inlineFieldFocused = false
@@ -235,6 +237,13 @@ final class Router {
         move { self.pendingDecisions = false; self.phonePaths[.inbox] = []; self.decisionID = id; self.destination = .inbox }
     }
     /// Mac: the shell's member sheet opens over the current screen. iPhone: 팀 pushes the detail.
+    /// 지금 탭의 목록에서 하나를 연다. iPhone 은 모두 같은 길(phonePaths)로 쌓아, 어디서 열었든 그 화면의 입력칸이 무엇을 보고 있는지 안다.
+    func showMember(_ id: String) { if usesPhoneNavigation { push(.member(id)) } else { memberID = id } }
+    func showFile(_ id: String) { if usesPhoneNavigation { push(.file(id)) } else { fileID = id } }
+    private func push(_ route: PhoneRoute) {
+        guard phonePaths[destination]?.last != route else { return }
+        phonePaths[destination, default: []].append(route)
+    }
     func openMember(_ id: String) {
         move {
             if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.member(id)) }

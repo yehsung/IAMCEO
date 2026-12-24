@@ -15,15 +15,15 @@ import { restoreRequestDecisions, retireRequestDecisions } from "../project-rule
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
-import { nodOf, pointsTo, saysWait, saysYes, takesIt } from "../owner-nods.ts";
+import { nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
-import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
+import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
-import { decisionOnFile } from "../viewed-file.ts";
+import { confirmedDecision, saidOverFile } from "../viewed-file.ts";
 import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
@@ -783,11 +783,14 @@ export class SecretaryFlows {
       // HTTP 답 길(POST /api/decisions/:id/answer)과 같은 검사: 같은 답이면 그대로, 다른 답이면 409. 선택지·메모 검사도 여기서 한다.
       const duplicate = this.store.checkAnswer(decision.id, req, true);
       if (duplicate) return duplicate;
-      const quotes = input.items ? itemQuotes(decision, input.items, source.body, confirmedQuestion(this.store, source)?.text ?? null) : undefined;
+      // 0.4.0: 이 결재를 달아 물은 말에 그렇다고 했으면, 항목마다 한 말은 물어본 앞 글에 있다.
+      const confirmed = confirmedDecision(this.store, source, decision);
+      const quotes = input.items ? itemQuotes(decision, input.items, confirmed?.original ? `${confirmed.original.text}. ${source.body}` : source.body,
+        confirmed?.original ? null : confirmedQuestion(this.store, source)?.text ?? null) : undefined;
       this.store.requireReachable(decision.projectId, decision.memberId ? this.store.getMember(decision.memberId) : null);
       // 0.3.1(재실측 문제 6): 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다.
       // 0.4.0: 예약으로 따로 잡은 말은 물은 직원에게 전하지 않는다(지금 하지 않는 일이다).
-      const quote = confirmQuote(this.store, source) ?? withoutScheduled(this.store.db, source);
+      const quote = (confirmed ? questionQuote(confirmed, source.body) : confirmQuote(this.store, source)) ?? withoutScheduled(this.store.db, source);
       const answered = this.port.answerDecision(decision.id, req, { secretary, sourceMessageId: source.id, quote: clipText(quote, ANSWER_QUOTE_MAX), ...(quotes ? { quotes } : {}) });
       // 동시에 온 다른 답(대표가 앱에서 누른 것)이 이 답의 결과를 받아 가지 않게 다시 본다.
       if (!this.store.checkAnswer(decision.id, req, true)) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
@@ -834,9 +837,7 @@ export class SecretaryFlows {
    * 비서가 그 결재를 달아 물었고(post 의 decision_id·choices) 대표가 그렇다고 했을 때만 된다. 근거 원문에는 앞 글과 질문이 함께 실린다(confirmQuote).
    */
   private refuseViewed(source: Message, decision: Decision): void {
-    if (!decisionOnFile(this.store, decision, source.contextFileId)) return;
-    const question = confirmedQuestion(this.store, source);
-    if (question && this.store.getMessage(question.id)?.decisionId === decision.id && saysYes(source.body, question.choices)) return;
+    if (!saidOverFile(this.store, source, decision) || confirmedDecision(this.store, source, decision)) return;
     throw new ApiError(409, `${ERROR_CODES.viewed_file_not_answer.ko}. 결재를 정한 말로 보이면 post 에 decision_id(${decision.id})를 달아 어떻게 답할지 한 줄로 묻고 choices 는 "네, 답으로 처리"·"아니요"로 주세요. 그렇다고 하면 그 글 번호로 다시 부르세요`, "viewed_file_not_answer");
   }
 

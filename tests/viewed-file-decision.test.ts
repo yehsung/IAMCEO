@@ -96,8 +96,60 @@ describe("자료를 보며 쓴 글과 결재", () => {
     expect(texts.some(x => x.includes("답을 기다리는 결재"))).toBe(false);
   });
 
+  test("제 말로 한 답과 늦은 답도 받는다. 비서에게는 확인된 답이라고 알린다", async () => {
+    for (const said of ["응 파란 걸로 해 줘", "네 답으로 처리해 줘", "파란 표지로 진행해 줘"]) {
+      const t = await asked();
+      await t.says("파란 표지로 하자", t.file.id);
+      await t.asks(t.decision.id);
+// 물은 지 40분이 지났다.
+      for (const row of t.store.db.query<{ id: string; at: string }, []>("SELECT id, at FROM messages").all()) t.store.db.query("UPDATE messages SET at = ? WHERE id = ?").run(new Date(Date.parse(row.at) - 40 * 60_000).toISOString(), row.id);
+      const yes = await t.says(said, t.file.id);
+      expect(yes.received).toContain("답하겠다고 확인했다");
+      expect(yes.received).not.toContain("이 글만으로");
+      const answered = await t.answer(yes.id);
+      expect(answered.status).not.toBe("open");
+      expect(answered.answerQuote).toContain("파란 표지로 하자 → 확인");
+    }
+  }, 60_000);
+
+  test("자료를 보며 쓴 글에 이어 보낸 짧은 글로도 닫히지 않는다. 결재를 짚은 말이면 된다", async () => {
+    const t = await asked();
+    await t.says("파란 쪽이 낫네", t.file.id);
+    const next = await t.orch.sendUserMessage(t.project.id, { text: "그렇게 해 줘" });
+    expect(await codeOf(() => t.answer(next.id))).toBe("viewed_file_not_answer");
+    const named = await t.orch.sendUserMessage(t.project.id, { text: "표지는 파란 걸로 해" });
+    expect((await t.answer(named.id)).status).not.toBe("open");
+  });
+
+  test("PM 이 '필요 없어짐'으로 닫으며 그 글로 지시하지도 못한다", async () => {
+    const t = await asked();
+    const said = await t.says("표지는 파란 쪽으로 하고 로고도 키워 줘", t.file.id);
+    expect(await codeOf(() => t.orch.closeDecision(t.store.requireMember(t.pm.id), { id: t.decision.id, kind: "obsolete", reason: "대표가 정함", followUp: { kind: "instruction", memberId: t.worker.id, text: "파란 표지로 진행", sourceMessageId: said.id } }))).toBe("viewed_file_not_answer");
+    expect(t.store.requireDecision(t.decision.id).status).toBe("open");
+  });
+
+  test("항목이 여럿인 결재는 앞 글에서 한 말을 인용해 답한다", async () => {
+    const t = await secretaryOn();
+    const worker = await withWorker(t);
+    const file = t.store.createFile({ projectId: t.project.id, memberId: worker.id, title: "표지와 로고", body: "시안" });
+    const options = [{ k: "a", label: "파랑" }, { k: "b", label: "하양" }];
+    const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "두 가지 고르기", options: [], fileId: file.id, items: [{ id: "1", title: "표지", options, rec: "a", recReason: "무난함" }, { id: "2", title: "로고", options, rec: "b", recReason: "무난함" }] } as never);
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(decision.id)), "비서가 결재 소식을 받음");
+    t.runner.end(t.secretary.id);
+    const ids = decision.items!.map(i => i.id);
+    await t.orch.sendUserMessage(t.project.id, { text: "1번은 파랑, 2번은 하양으로 해 줘", contextFileId: file.id });
+    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("1번은 파랑")), "비서가 받음");
+    await t.orch.handleAgentTool(t.store.requireMember(t.secretary.id), "post", { kind: "진행", title: "1번 파랑, 2번 하양으로 답할까요?", choices: [YES, NO], decision_id: decision.id });
+    t.runner.end(t.secretary.id);
+    const yes = await t.orch.sendUserMessage(t.project.id, { text: YES, contextFileId: file.id });
+    const answered = await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: decision.id, sourceMessageId: yes.id, items: [{ id: ids[0]!, choice: "a", quote: "1번은 파랑" }, { id: ids[1]!, choice: "b", quote: "2번은 하양으로" }] });
+    expect(answered.items!.map(i => i.answer?.choice)).toEqual(["a", "b"]);
+  });
+
   test("그렇다는 답만 고른다", () => {
-    for (const said of [YES, "응", "네", "그렇게 해 줘"]) expect(saysYes(said, [YES, NO])).toBe(true);
-    for (const said of [NO, "아니", "네 근데 색은 바꿔 줘", "파란 표지", "네모난 표지"]) expect(saysYes(said, [YES, NO, "네모난 표지"])).toBe(false);
+    const options = ["파란 표지", "하얀 표지"];
+    for (const said of [YES, "응", "네", "그렇게 해 줘", "응 그걸로", "네 그걸로 진행해 줘", "파란 표지로 해 줘", "ok go with blue"]) expect([said, saysYes(said, [YES, NO], options)]).toEqual([said, true]);
+    for (const said of [NO, "아니", "아니 하얀 걸로 해 줘", "네 근데 색은 바꿔 줘", "파란 표지", "파란 표지가 왜 좋아?", "네모난 표지", "어디가 다른 거야", "로고 키워 줘", "응 잠깐 기다려", "네 하얀 거 말고", "파란 표지 하나 더 만들어 줘?"])
+      expect([said, saysYes(said, [YES, NO, "네모난 표지"], options)]).toEqual([said, false]);
   });
 });

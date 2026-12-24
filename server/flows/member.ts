@@ -9,7 +9,7 @@ import type { AgentToolsImpl, Orchestrator, UrgentOutcome, UrgentStop, UrgentWai
 import { josa } from "../roles.ts";
 import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
-import { decisionOnFile } from "../viewed-file.ts";
+import { saidOverFile } from "../viewed-file.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemAnswers, parseItems, partialAnswerOf, RISKY_DECISION, type NewDecisionItem } from "../decision-items.ts";
 import { talksAsSecretary } from "../hq-secretary.ts";
@@ -912,6 +912,12 @@ export class MemberFlows {
     return this.closeAsk(member, request);
   }
 
+  /** 비서 모드: 결재에 걸린 자료를 보며 쓴 글로는 총괄·팀장도 그 결재를 닫지 못한다(viewed-file.ts). */
+  private refuseViewedSource(decision: Decision, sourceId: string): void {
+    const said = this.store.secretaryModeOn(decision.projectId) ? this.store.getMessage(sourceId) : null;
+    if (said && saidOverFile(this.store, said, decision)) throw new ApiError(409, `${ERROR_CODES.viewed_file_not_answer.ko}. 결재를 그대로 두세요`, "viewed_file_not_answer");
+  }
+
   async closeAsk(member: Member, input: { id: string; kind: DecisionCloseKind; reason: string; userQuote?: string; answeredDecisionId?: string; sameIssue?: string; followUp?: DecisionCloseFollowUp }): Promise<Decision> {
     const decision = this.store.getDecision(input.id);
     if (!decision || decision.projectId !== member.projectId) throw new ApiError(404, `결재를 찾을 수 없습니다: ${input.id}`, "decision_not_found");
@@ -943,7 +949,7 @@ export class MemberFlows {
       if (source.suggestion || source.briefingNod) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 결재를 그대로 두세요`, "opener_reply_not_decision");
       if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 대표가 이 일을 정한 다른 문장을 인용하거나 결재를 그대로 두세요`, "scheduled_quote_not_answer");
       // 0.4.0: 결재에 걸린 자료를 보며 비서에게 쓴 글은 그 결재의 답이 아닐 수 있다(viewed-file.ts). 비서가 물어 확인하면 비서가 답한다.
-      if (this.store.secretaryModeOn(member.projectId) && decisionOnFile(this.store, decision, this.store.getMessage(source.id)?.contextFileId)) throw new ApiError(409, `${ERROR_CODES.viewed_file_not_answer.ko}. 결재를 그대로 두세요`, "viewed_file_not_answer");
+      this.refuseViewedSource(decision, source.id);
       if (quoteNeedsContext({ text: raw, verified: true, source })) throw new ApiError(409, "버튼 글이나 아주 짧은 글은 이 결재를 정했다는 근거가 못 되어 닫지 않았습니다. 대표가 이 일을 정한 문장을 인용하세요", "decision_close_quote_weak");
       quote = normalizeSpace(raw);
       sourceId = source.id;
@@ -961,6 +967,8 @@ export class MemberFlows {
       } else {
         const source = this.store.requireMessage(followUp.sourceMessageId);
         if (answered || source.projectId !== member.projectId || !source.mine) throw new ApiError(400, "후속 지시의 대표 원문을 확인하세요", "follow_up_invalid");
+        // 필요 없어진 것(obsolete)으로 닫으며 그 글로 지시해도 대표가 정한 것처럼 나간다.
+        this.refuseViewedSource(decision, source.id);
         if (input.kind === "decided" && source.id !== sourceId) throw new ApiError(409, "후속 지시의 대표 원문이 닫기 근거와 다릅니다", "follow_up_mismatch");
         // 인용은 그 대표 글에 글자 그대로 있어야 한다. 지시에 '사용자 요청(원문, 서버 확인)'으로 실린다(obsolete 로 닫을 때는 위 대조를 거치지 않는다).
         const cited = input.userQuote?.trim() ? normalizeQuote(input.userQuote) : null;

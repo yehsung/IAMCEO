@@ -68,8 +68,23 @@ export function nodToOffer(text: string): Nod | null {
 const TAKES_IT = /^(?:응|네|예|그래요?|좋아요?)?(?:(?:그렇게|[그이]대로)(?:해요?|해줘요?|해주세요|하세요|하자|진행해요?|진행해줘요?|진행해주세요|진행하자)|진행(?:해요?|해줘요?|해주세요|하세요|하자|합시다)?|승인(?:해요?|해줘요?|해주세요|합니다|할게요?)?|하자|goahead|approved?|proceed)$/;
 export const takesIt = (text: string): boolean => nodOf(text) === "yes" && TAKES_IT.test(bare(text));
 
-/** 비서가 단추를 달아 물은 말에 그렇다고 한 답인가: 맞장구 '응', 또는 '네'로 시작하는 단추. '아니요'와 다른 말은 아니다. */
-export const saysYes = (text: string, choices: readonly string[]): boolean => nodOf(text) === "yes" || choices.some(c => bare(c) === bare(text)) && /^(?:네|예|응|yes)(?![\p{L}\p{N}])/iu.test(text.normalize("NFC").trim());
+/** 되묻거나, 미루거나, 다르게 하라는 말. 그렇다는 말과 섞이면 그대로 정한 것이 아니다. */
+const HEDGE = /[?？]|근데|그런데|하지만|다만|대신|말고|빼고|아니|아냐|안\s?[돼되해할]|않|못\s?[하해]|싫|바꿔|바꾸|고쳐|수정|나중|보류|잠깐|잠시|기다|멈춰|먼저|까요?\s*[.!]*$|\b(?:but|not|don'?t|instead|except|later|wait|hold|first)\b/i;
+/** 그렇다는 말로 시작한다. 뒤가 다른 낱말로 이어지면('네모난', '어디') 아니다. */
+const YES_HEAD = /^(?:네|넵|넹|예|응|어|엉|그래|맞아|좋아|ㅇㅇ|ㅇㅋ|오케이|ok(?:ay)?|yes|yep|yeah|sure)요?(?![\p{L}\p{N}])/iu;
+/** 정해서 시키는 말로 끝난다('파란 표지로 해 줘'). */
+const SETTLES = /(?:해|해\s?줘|줘|하자|가자|할게|결정|확정|진행|처리|주세요|하세요|합시다|갑시다)요?[\s.!~]*$/u;
+/**
+ * 비서가 어느 결재인지 달아 물은 말에 그렇다고 한 답인가: 맞장구 '응', '네'로 시작하는 단추, '응 파란 걸로 해 줘', 또는 선택지를 짚어 정한 말.
+ * 되묻는 말과 단서가 붙은 말은 아니다. options 는 그 결재의 선택지 글이다.
+ */
+export function saysYes(text: string, choices: readonly string[], options: readonly string[] = []): boolean {
+  const said = text.normalize("NFC").trim(), nod = nodOf(said);
+  if (nod) return nod === "yes";
+  if (Array.from(said).length > LONGEST * 2 || HEDGE.test(said)) return false;
+  if (choices.some(c => bare(c) === bare(said))) return YES_HEAD.test(said);
+  return YES_HEAD.test(said) || SETTLES.test(said) && pointsTo(said, options);
+}
 
 /** 하지 말고 두라는 말('기다려', '시작하지 마'). '나중에'와 '괜찮아'는 무엇을 미루는지 알 수 없어 아니고, '기다리지 말고'는 거꾸로다. */
 const WAIT = /기다려(?!\s*(?:도|줄))|기다리(?:세요|고\s*있)|멈춰|보류(?!\s*(?:하지|말))|시작하지\s*(?:마|말)|\b(?:wait|hold|pause)\b/i, NO_WAIT = /\b(?:don'?t|do not|no need to|stop)\s+(?:wait|hold|pause)/i;

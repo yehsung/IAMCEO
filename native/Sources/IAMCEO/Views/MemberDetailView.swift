@@ -1107,6 +1107,10 @@ struct MemberDetailView: View {
     private func instruct(_ m: Member) {
         leaveDetail()
         let target = store.chatTarget(forMember: m)
+        #if os(iOS)
+        // 이 화면의 입력칸이 같은 사람에게 보낸다.
+        if store.chatFirst, SecretaryComposerDock.writes(to: target, router: router, store: store) { router.dockFocus &+= 1; return }
+        #endif
         // 비서 모드의 PM 은 대화 탭의 팀 소식 칸에서만 직접 말할 수 있다(다른 탭의 입력칸은 비서에게 보낸다).
         if store.isTeamTarget(target) { router.move { router.openChat(target); router.teamComposerOpen = true } } else { router.chatTarget = target }
         router.focusComposer &+= 1

@@ -37,8 +37,8 @@ enum LaunchOptions {
         if demo, let value = value(after: "--open") {
             switch initial {
             case .inbox: router.decisionID = value
-            case .team: router.memberID = value
-            case .files: router.fileID = value
+            case .team: router.showMember(value)
+            case .files: router.showFile(value)
             case .chat: router.chatTarget = value
             case .home: break
             }

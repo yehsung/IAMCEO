@@ -570,7 +570,7 @@ struct AppShell: View {
         // 다른 화면의 '지시': 그 화면의 입력칸이 같은 사람에게 보내면 거기서 쓰고, 아니면 대화를 열어 입력칸에 커서를 둔다.
         .onChange(of: router.focusComposer) { _, _ in
             guard router.destination != .chat || router.phonePaths[.chat]?.isEmpty == false else { return }
-            if SecretaryComposerDock.takesFocus(router: router, store: store) { return }
+            if SecretaryComposerDock.writes(to: router.chatTarget, router: router, store: store) { router.dockFocus &+= 1; return }
             router.openChat(router.chatTarget)
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(450))
@@ -1735,7 +1735,8 @@ private struct PhoneDockedComposer: View {
 
     /// A worker's page on 팀 addresses that worker (the lead's page, the lead); elsewhere the shared chat target.
     private var pinned: String?? {
-        guard tab == .team, let id = router.memberID, let member = store.members.first(where: { $0.id == id }) else { return nil }
+        let pushed: String? = if case .member(let id) = router.phonePaths[tab]?.last { id } else { router.memberID }
+        guard tab == .team, let id = pushed, let member = store.members.first(where: { $0.id == id }) else { return nil }
         return .some(member.kind == "worker" ? member.id : nil)
     }
 
@@ -1802,12 +1803,11 @@ struct SecretaryComposerDock: ViewModifier {
         return id
     }
 
-    /// 지금 보이는 화면의 입력칸이 '지시'를 받는가.
-    @MainActor static func takesFocus(router: Router, store: AppStore) -> Bool {
+    /// 지금 보이는 화면에 입력칸이 있고 그 칸이 이 사람에게 보내는가.
+    @MainActor static func writes(to wanted: String?, router: Router, store: AppStore) -> Bool {
         let route = router.phonePaths[router.destination]?.last
         if router.destination == .chat && route == nil { return false }
-        let wanted = store.isSecretaryThread(router.chatTarget) ? nil : router.chatTarget
-        return wanted == target(route: route, store: store)
+        return (store.isSecretaryThread(wanted) ? nil : wanted) == target(route: route, store: store)
     }
 }
 
@@ -1820,7 +1820,7 @@ private struct SecretaryDockedComposer: View {
 
     private var shown: Bool { router.destination == tab && router.phonePaths[tab]?.last == route }
     private var folds: Bool { tab == .inbox && route == nil }
-    private var readsFile: Bool { if case .file = route { true } else { false } }
+    private var fileID: String? { if case .file(let id) = route { id } else { nil } }
 
     var body: some View {
         let target = SecretaryComposerDock.target(route: route, store: store)
@@ -1833,11 +1833,11 @@ private struct SecretaryDockedComposer: View {
                     .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, CESpace.s)
             } else {
                 ComposerBar(target: .constant(target), showsTargetPicker: false, namesLead: true,
-                            respondsToFocusRequests: shown && SecretaryComposerDock.takesFocus(router: router, store: store), autoFocus: folds,
+                            respondsToFocusRequests: shown, autoFocus: folds,
                             onSent: folds ? { expanded = false } : nil,
                             onOpenChat: { router.go(.chat) },
                             onSwipeDown: folds ? { expanded = false } : nil,
-                            foldsContextAtRest: readsFile)
+                            docked: true, viewing: fileID.map(ComposerViewing.file) ?? .nothing)
                     .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, CESpace.s)
                     // 비서에게 쓰는 칸은 유리라 바닥을 깔지 않는다(대화와 같다).
                     .background { if target != nil { ComposerFloor() } }
@@ -1846,7 +1846,7 @@ private struct SecretaryDockedComposer: View {
         .animation(.easeOut(duration: 0.18), value: expanded)
         .animation(.easeOut(duration: 0.18), value: router.inlineFieldFocused)
         .onChange(of: shown) { _, now in if !now { expanded = false } }
-        .onChange(of: router.focusComposer) { _, _ in if folds, shown, SecretaryComposerDock.takesFocus(router: router, store: store) { expanded = true } }
+        .onChange(of: router.dockFocus) { _, _ in if folds, shown { expanded = true } }
         .layoutProbe("secretary.dock")
     }
 }

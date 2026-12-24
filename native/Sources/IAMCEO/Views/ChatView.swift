@@ -102,8 +102,9 @@ private struct ChatInlineComposer: View {
                 // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
                 // 빠른 답 단추는 이 띠가 아니라 대화 목록이 그린다(ChatConversation). 띠의 높이에 넣으면 보내며 줄이 물러나는 순간 시스템이
                 // 목록을 끌어내렸다가 다시 올리고, 띠 밖으로 띄우면(0.3.4) 보이기만 하고 손가락이 닿지 않는다.
-                ComposerBar(target: $router.chatTarget, showsTargetPicker: false, respondsToFocusRequests: router.destination == .chat,
-                            autoFocus: team)
+                ComposerBar(target: $router.chatTarget, showsTargetPicker: false,
+                            respondsToFocusRequests: router.destination == .chat && router.phonePaths[.chat]?.isEmpty != false,
+                            autoFocus: team, viewing: .nothing)
                     .padding(.horizontal, store.isSecretaryThread(router.chatTarget) ? 16 : CESpace.m).padding(.top, 6).padding(.bottom, CESpace.s)
                     .animation(.snappy(duration: 0.3), value: store.sendingEcho(to: router.chatTarget)?.id ?? store.messages.last?.id)
                     // 비서 대화는 유리 입력줄이 대화 위에 떠 있다(어두운 바닥을 깔지 않는다).

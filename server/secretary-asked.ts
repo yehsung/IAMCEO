@@ -104,8 +104,11 @@ export function confirmedQuestion(store: Store, answer: Pick<Message, "id" | "pr
  */
 export function confirmQuote(store: Store, answer: Pick<Message, "id" | "projectId" | "at" | "body" | "mine">): string | null {
   const question = confirmedQuestion(store, answer);
-  if (!question) return null;
-  const said = normalizeSpace(answer.body);
+  return question && questionQuote(question, answer.body);
+}
+/** 원래 지시 글과 질문과 그 답을 한 줄로. */
+export function questionQuote(question: AskedQuestion, body: string): string {
+  const said = normalizeSpace(body);
   const asked = clipLine(question.text || question.choices.join(" · "), CONTEXT_MAX);
   return `${question.original ? `${clipLine(question.original.text, CONTEXT_MAX)} → ` : ""}확인 「${asked}」: ${said}`;
 }

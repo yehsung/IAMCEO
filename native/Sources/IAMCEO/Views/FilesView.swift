@@ -340,7 +340,7 @@ struct FilesView: View {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(shown.enumerated()), id: \.element.id) { index, file in
                                 if index > 0 { RowDivider(inset: 14) }
-                                Button { router.fileID = file.id } label: {
+                                Button { router.showFile(file.id) } label: {
                                     FileRow(file: file, openDecisions: counts[file.id] ?? 0, chevron: true, searchResult: model.resultsByID[file.id])
                                 }
                                 .buttonStyle(RowButtonStyle(radius: CERadius.r(0)))
@@ -430,7 +430,7 @@ struct FilesView: View {
     }
 
     @ViewBuilder private func fileMenu(_ file: FileDoc) -> some View {
-        Button("열기") { router.fileID = file.id }
+        Button("열기") { router.showFile(file.id) }
         #if os(macOS)
         if let path = file.path, host?.localURL(path, current: store.api) != nil {
             Button("Finder에서 보기") { Task { await reveal(path: path, projectID: file.projectId) } }

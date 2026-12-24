@@ -397,6 +397,8 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored var foreground = true
     let drafts: DraftStore
     let composerUploads = ComposerAttachmentUploads()
+    /// 0.4.0: 자료를 보며 쓰는 글을 결재 답으로 보내기로 켠 것과 그 결과.
+    let decisionReplies = DecisionReplies()
     /// 0.2.8: AI 계정(설정의 'AI 계정' 묶음과 사용 한도 카드의 로그인 단추가 함께 쓴다).
     let cliAccounts = CLIAccountsPanel()
     let submissions: SubmissionStore?

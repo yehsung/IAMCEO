@@ -142,7 +142,10 @@ try {
       output = null;
       if (out.length) await new Promise(resolve => { process.stdout.on('error', resolve); process.stdout.write(out, resolve); });
       // 정상으로 끝난 출력만 담는다. 빈 글은 잠깐의 실패일 수 있어 담지 않는다.
-      if (ok && out.length && out.length <= KEEP_BYTES) {
+      // 나보다 늦게 시작한 실행이 먼저 끝나 담았으면 그대로 둔다: 옛 글로 덮지 않는다. 시작 시각이 지금보다 뒤인 것은 시계가 뒤로 간 것이라 덮는다.
+      let newer = false;
+      try { const at = JSON.parse(readFileSync(keep, 'utf8')).at; newer = at > startedAt && at <= Date.now(); } catch {}
+      if (ok && !newer && out.length && out.length <= KEEP_BYTES) {
         const tmp = keep + '.' + process.pid + '.' + crypto.randomUUID() + '.tmp';
         try { writeFileSync(tmp, JSON.stringify({ key, at: startedAt, out: out.toString('base64') }), { mode: 0o600 }); renameSync(tmp, keep); }
         finally { try { unlinkSync(tmp); } catch {} }

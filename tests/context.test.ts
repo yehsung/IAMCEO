@@ -783,6 +783,23 @@ describe("상태줄: 사용자 명령의 출력을 10초 동안 다시 쓴다", 
     expect([await plain.run(bytes), await plain.run(bytes), plain.runs()]).toEqual(["now", "now", 2]);
   }, 60_000);
 
+  test("늦게 끝난 앞 실행이 뒤에 시작한 실행의 새 글을 덮지 않는다. 시계가 뒤로 가 앞날의 시각이 남았으면 덮는다", async () => {
+    const t = counted(), value = join(t.home, "value"), go = join(t.home, "go");
+    // 앞 실행은 옛 값을 읽은 채 신호를 기다린다.
+    writeFileSync(value, "old");
+    t.use(`v=$(cat ${quoteCommandPath(value)}); [ "$v" = old ] && while [ ! -e ${quoteCommandPath(go)} ]; do sleep 0.05; done; printf %s "$v"`);
+    const slow = t.show();
+    await waitFor("앞 실행 시작", () => t.runs() === 1);
+    await Bun.sleep(100);
+    writeFileSync(value, "new");
+    expect(await t.show()).toBe("new");
+    writeFileSync(go, "");
+    expect(await slow).toBe("old");
+    expect([await t.show(), t.runs()]).toEqual(["new", 2]);
+    t.age(60_000); writeFileSync(value, "after");
+    expect([await t.show(), await t.show(), t.runs()]).toEqual(["after", "after", 3]);
+  }, 30_000);
+
   test("명령이 남긴 배경 자식이 출력을 쥐고 있어도 기다리지 않고, 그 자식을 끊지 않는다. 하루 넘은 다른 세션의 것은 치운다", async () => {
     const t = counted("printf now"), done = join(t.home, "bg");
     const dir = join(t.home, "run", "statusline");

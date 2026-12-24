@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
-import { USAGE_MAX_DAYS, type UsageReport } from "../shared/types.ts";
+import { USAGE_MAX_DAYS, type UsageLimitWindow, type UsageReport } from "../shared/types.ts";
 import { Bus } from "../server/bus.ts";
 import { loadConfig, updateConfigFile, VERSION, type Config } from "../server/config.ts";
 import { MIGRATIONS, openDb, USAGE_TABLES } from "../server/db.ts";
@@ -14,7 +14,7 @@ import { Orchestrator } from "../server/orchestrator.ts";
 import { readContextRecord, writeStatuslineWrapper } from "../server/runner/statusline.ts";
 import { RECORD_RETENTION_MS } from "../server/storage-maintenance.ts";
 import { Store } from "../server/store.ts";
-import { localDay, parseClaudeUsageRecord, parseCodexUsageEvent, readCodexUsageFile, UsageCollector, UsageLedger, usageReport, type UsageSample } from "../server/usage.ts";
+import { localDay, parseClaudeUsageRecord, parseCodexUsageEvent, readCodexUsageFile, shownLimits, UsageCollector, UsageLedger, usageReport, type UsageSample } from "../server/usage.ts";
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -267,6 +267,8 @@ describe("보고", () => {
     expect(week.members.map(m => [m.name, m.costUsd])).toEqual([["화면 정리", 0.3], ["결제 연동", 0.1]]);
     expect(week.totals.costUsd).toBe(0.4);
     expect(week.limits.map(l => l.window)).toEqual(["seven_day_opus"]);
+    // 초기화된 창은 새 칸에만 남는다. 오래 못 본 창은 거기에도 없다.
+    expect(week.limitWindows.map(l => [l.window, l.usedPct])).toEqual([["five_hour", 80], ["seven_day_opus", 12]]);
     const month = usageReport(f.db, { days: 30, now: NOW });
     expect(month.members.map(m => [m.name, m.costUsd])).toEqual([["결제 연동", 10.1], ["화면 정리", 0.3]]);
     expect(month.daily.map(d => d.day)).toEqual([localDay(noon(11, 1)), localDay(noon(11, 12)), localDay(noon(11, 13))]);
@@ -274,6 +276,24 @@ describe("보고", () => {
     expect(one.members.map(m => m.name)).toEqual(["화면 정리"]);
     expect(one.projects.map(p => p.name)).toEqual(["홈페이지"]);
     expect(usageReport(f.db, { days: 999, now: NOW }).days).toBe(USAGE_MAX_DAYS);
+  });
+});
+
+describe("화면에 보일 한도(shownLimits)", () => {
+  const HOUR = 3_600_000;
+  const limit = (provider: UsageLimitWindow["provider"], window: string, windowMinutes: number | null, seenAgo: number, resetsIn: number | null): UsageLimitWindow =>
+    ({ provider, window, windowMinutes, usedPct: 50, observedAt: new Date(NOW - seenAgo).toISOString(), resetsAt: resetsIn === null ? null : new Date(NOW + resetsIn).toISOString() });
+  const shown = (...limits: UsageLimitWindow[]) => shownLimits(limits, NOW).map(one => one.window);
+
+  test("초기화된 창은 남고, 3일 넘게 오지 않는 창은 초기화됐든 아니든 빠진다", () => {
+    expect(shown(limit("gemini", "gemini-weekly", null, HOUR, -1000), limit("gemini", "gemini-5h", null, HOUR, HOUR))).toEqual(["gemini-weekly", "gemini-5h"]);
+    expect(shown(limit("claude", "five_hour", 300, 3 * DAY, -2 * DAY))).toEqual(["five_hour"]);
+    expect(shown(limit("claude", "five_hour", 300, 3 * DAY + 1, -2 * DAY), limit("claude", "seven_day", 10_080, 3 * DAY + 1, DAY))).toEqual([]);
+  });
+  test("초기화 시각을 모르면 창의 길이만큼만 남는다. Gemini 는 묶음 ID 로 길이를 안다", () => {
+    expect(shown(limit("codex", "primary", 300, 4.9 * HOUR, null), limit("codex", "secondary", 10_080, 60 * HOUR, null), limit("gemini", "gemini-5h", null, 4.9 * HOUR, null), limit("gemini", "3p-weekly", null, 60 * HOUR, null)))
+      .toEqual(["primary", "secondary", "gemini-5h", "3p-weekly"]);
+    expect(shown(limit("codex", "primary", 300, 5.1 * HOUR, null), limit("gemini", "gemini-5h", null, 5.1 * HOUR, null), limit("gemini", "3p-5h", null, 5.1 * HOUR, null))).toEqual([]);
   });
 });
 
@@ -297,7 +317,7 @@ describe("DB: 이전 판이 그대로 연다", () => {
     const db = openDb(join(home, "iamceo.db"));
     cleanups.push(() => db.close());
     for (const name of ["usage_daily", "usage_sessions", "usage_limits"]) db.exec(`DROP TABLE ${name}`);
-    expect(usageReport(db, { days: 7, now: NOW })).toMatchObject({ totals: { costUsd: null, inputTokens: null, outputTokens: null }, members: [], limits: [] });
+    expect(usageReport(db, { days: 7, now: NOW })).toMatchObject({ totals: { costUsd: null, inputTokens: null, outputTokens: null }, members: [], limits: [], limitWindows: [] });
     expect(new UsageLedger(db).ingest(claude("x", NOW, 1), { id: "m", projectId: "p", name: "n", kind: "worker" }, NOW)).toBe(false);
   });
 });
@@ -337,7 +357,7 @@ describe("GET /api/usage", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     const report = await response.json() as UsageReport;
     expect(t.refreshes()).toBe(1);
-    expect(Object.keys(report).sort()).toEqual(["daily", "days", "from", "generatedAt", "limits", "members", "projectId", "projects", "retentionDays", "timeZone", "to", "totals"]);
+    expect(Object.keys(report).sort()).toEqual(["daily", "days", "from", "generatedAt", "limitWindows", "limits", "members", "projectId", "projects", "retentionDays", "timeZone", "to", "totals"]);
     expect(report.totals).toEqual({ costUsd: 1.23, inputTokens: 100, outputTokens: 10 });
     expect(report.members[0]).toEqual({ memberId: member.id, projectId: project.id, name: "결제 연동", kind: "worker", providers: ["claude"], removed: false,
       lastAt: expect.any(String), costUsd: 1.23, inputTokens: 100, outputTokens: 10 });

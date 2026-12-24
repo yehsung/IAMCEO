@@ -73,9 +73,8 @@ import XCTest
         let window = UsageLimitWindow(provider: "codex", window: "secondary", windowMinutes: 10_080, usedPct: 84, resetsAt: nil, observedAt: "")
         let short = UsageLimitWindow(provider: "codex", window: "primary", windowMinutes: 300, usedPct: 12, resetsAt: nil, observedAt: "")
         let row = HostLimitRow(cli: "codex", windows: [short, window])
-        XCTAssertEqual(row.fullest, window, "한 CLI 는 창이 몇이든 한 줄이다")
-        XCTAssertNil(HostLimitRow(cli: "codex", windows: []).fullest); XCTAssertNil(StatusLimits.detail(HostLimitRow(cli: "codex", windows: [])))
-        XCTAssertEqual(StatusLimits.detail(row)?.components(separatedBy: " · ").count, 2)
+        let status = HostStatus(observedAt: "", hostName: "", limits: [window, short])
+        XCTAssertEqual(StatusLimits.rows(status, remembered: nil), [row], "한 CLI 는 창이 몇이든 한 줄이고, 더 찬 창이 앞으로 오지 않는다")
     }
 
     func testOnlyANearlyFullLimitIsAnnounced() {

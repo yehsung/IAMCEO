@@ -8,6 +8,7 @@ import type { HostStatusReader } from "./host-status.ts";
 import { isPushApproval } from "./push/events.ts";
 import { MASK, redactSecrets } from "./secret-mask.ts";
 import type { Store } from "./store.ts";
+import { shownLimits } from "./usage.ts";
 
 const JWT = /\beyJ[\w-]{5,}(?:\.[\w-]+)*/g;
 /** 결재 카드의 가리기(secret-mask.ts)는 이름만 key 인 값을 두지만, 잠금화면에서는 가린다. 쌍점 뒤는 숫자가 섞인 값만(보통 글을 남긴다). */
@@ -126,27 +127,23 @@ export function glanceHost(status: HostStatus): GlanceHost {
   };
 }
 
-/** 이만큼 못 본 한도는 싣지 않는다: 쓰지 않게 된 도구가 위젯에 남지 않게. */
-const LIMIT_SEEN_MS = 3 * 86_400_000;
 /** 어느 칸의 창인가. Gemini 는 길이를 알려 주지 않아 묶음 ID 로 안다(gemini-quota.ts). 다른 회사 모델(3p-*)·Argon·모르는 묶음은 뺀다. */
 function limitSlot({ provider, window, windowMinutes }: UsageLimitWindow): "five" | "week" | null {
   if (provider === "gemini") return window === "gemini-5h" ? "five" : window === "gemini-weekly" ? "week" : null;
   return windowMinutes === 300 ? "five" : windowMinutes === 10_080 ? "week" : null;
 }
-/** 그 값이 아직 지금 것인가. 초기화 시각을 모르면 본 지 창의 길이만큼 지났을 때 끝난 것으로 본다. */
-const SLOT_MS = { five: 5 * 3_600_000, week: 7 * 86_400_000 };
 /**
- * 서버가 모아 둔 계정 한도에서 CLI·창마다 가장 많이 쓴 것 하나(앱의 HostStatusText.keyWindows 와 같은 규칙).
+ * 서버가 모아 둔 계정 한도에서 CLI·창마다 가장 많이 쓴 것 하나(앱의 HostStatusText.keyWindows 와 같은 규칙). 무엇을 보일지는 shownLimits 가 정한다.
  * 초기화된 창은 지난 resetsAt 그대로 싣는다(앱이 '초기화됨'으로 보인다. 빼면 '그 한도가 없는 계정'으로 보인다). 아직 지금 것인 창이 있으면 그것이 먼저다.
  */
 export function glanceLimits({ observedAt, limits, accounts }: Pick<HostStatus, "observedAt" | "limits" | "accounts">): GlanceLimits[] {
   const now = Date.parse(observedAt);
-  const fresh = limits.filter(one => now - Date.parse(one.observedAt) <= LIMIT_SEEN_MS);
+  const fresh = shownLimits(limits, now);
   return CLI_PROVIDERS.flatMap(cli => {
     if (accounts.some(account => account.cli === cli && account.loggedIn === false)) return [];
     const fullest = (slot: "five" | "week"): GlanceLimit | null => {
       const over = (one: UsageLimitWindow) => one.resetsAt !== null && Date.parse(one.resetsAt) <= now;
-      const top = fresh.filter(one => one.provider === cli && limitSlot(one) === slot && (one.resetsAt !== null || now - Date.parse(one.observedAt) <= SLOT_MS[slot]))
+      const top = fresh.filter(one => one.provider === cli && limitSlot(one) === slot)
         .sort((a, b) => Number(over(a)) - Number(over(b)) || b.usedPct - a.usedPct || a.window.length - b.window.length)[0];
       return top ? { usedPct: top.usedPct, resetsAt: top.resetsAt, observedAt: top.observedAt } : null;
     };

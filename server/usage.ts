@@ -585,7 +585,7 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
   const from = dayBefore(now, days - 1), to = localDay(now);
   const projectId = options.projectId ?? null;
   const report: UsageReport = { generatedAt: new Date(now).toISOString(), timeZone: usageTimeZone(), days, from, to, projectId,
-    retentionDays: Math.round((options.retentionMs ?? RECORD_RETENTION_MS) / 86_400_000), totals: emptyAmounts(), members: [], projects: [], daily: [], limits: [] };
+    retentionDays: Math.round((options.retentionMs ?? RECORD_RETENTION_MS) / 86_400_000), totals: emptyAmounts(), members: [], projects: [], daily: [], limits: [], limitWindows: [] };
   if (!tablesReady(db)) return report;
   const rows = db.query(`SELECT u.day, u.member_id, u.provider, u.project_id, u.member_name, u.member_kind, u.cost_usd, u.input_tokens, u.output_tokens, u.last_at,
       m.name AS current_name, m.kind AS current_kind, m.id IS NOT NULL AS present, p.name AS project_name, p.archived AS project_archived
@@ -624,13 +624,15 @@ export function usageReport(db: Database, options: { days: number; projectId?: s
   report.projects = [...projects.values()].map(({ memberIds, ...row }) => tidyCost({ ...row, members: memberIds.size })).sort(bigFirst);
   report.daily = [...daily.values()].map(row => tidyCost(row)).sort((a, b) => a.day.localeCompare(b.day));
   report.limits = readUsageLimits(db, now);
+  report.limitWindows = readLimitWindows(db, now);
   return report;
 }
 
 /**
  * 계정 한도의 provider·window 별 마지막 값(표가 한 줄씩만 둔다). 7일 넘게 못 봤거나 초기화 시각이 지난 값은 뺀다.
  * `/api/usage` 의 limits 와 0.3.0 '메인 컴퓨터' 상태(`/api/host`)가 함께 쓴다. 표가 없으면(만들지 못한 DB) 빈 목록.
- * `keepReset`: 초기화 시각이 지난 값도 준다(위젯이 '초기화됨'과 '그 한도가 없음'을 가르게).
+ * 출시된 앱은 이 목록의 값을 모두 지금 값으로 읽으므로, 초기화된 창은 새 칸(readLimitWindows)에만 싣는다.
+ * `keepReset`: 초기화 시각이 지난 값도 준다('초기화됨'과 '그 한도가 없음'을 가르게).
  */
 export function readUsageLimits(db: Database, now = Date.now(), { keepReset = false } = {}): UsageLimitWindow[] {
   if (!tablesReady(db)) return [];
@@ -642,4 +644,26 @@ export function readUsageLimits(db: Database, now = Date.now(), { keepReset = fa
     .map((row): UsageLimitWindow => ({ provider: row.provider as CliProvider, window: row.window_id as string, windowMinutes: (row.window_minutes as number | null) ?? null,
       usedPct: row.used_pct as number, resetsAt: (row.resets_at as string | null) ?? null, observedAt: row.observed_at as string }))
     .sort((a, b) => a.provider.localeCompare(b.provider) || (a.windowMinutes ?? 0) - (b.windowMinutes ?? 0) || a.window.localeCompare(b.window));
+}
+
+/** 이만큼 못 본 한도는 보이지 않는다: 쓰지 않게 된 도구나 요금제가 바뀌어 더는 오지 않는 창이 '초기화됨'으로 남지 않게. */
+const LIMIT_SEEN_MS = 3 * 86_400_000;
+/** 창의 길이(분). Gemini 는 길이를 알려 주지 않아 묶음 ID 의 끝으로 안다(gemini-quota.ts). 모르면 null. */
+function limitMinutes({ provider, window, windowMinutes }: UsageLimitWindow): number | null {
+  if (windowMinutes !== null || provider !== "gemini") return windowMinutes;
+  return /-5h$/i.test(window) ? 300 : /-weekly$/i.test(window) ? 10_080 : null;
+}
+/**
+ * 화면에 보일 한도: 위젯(glance.ts)과 앱의 모든 화면이 같은 기준을 쓴다. 3일 안에 본 창만이고, 초기화된 창은 지난 resetsAt 그대로 남긴다(앱이 '초기화됨'으로 보인다).
+ * 초기화 시각을 모르는 창은 본 지 창의 길이만큼 지나면 끝난 것으로 보고 뺀다.
+ */
+export function shownLimits(limits: readonly UsageLimitWindow[], now: number): UsageLimitWindow[] {
+  return limits.filter(one => {
+    const age = now - Date.parse(one.observedAt), minutes = limitMinutes(one);
+    return age <= LIMIT_SEEN_MS && (one.resetsAt !== null || minutes === null || age <= minutes * 60_000);
+  });
+}
+/** `/api/usage`·`/api/host` 의 limitWindows. */
+export function readLimitWindows(db: Database, now = Date.now()): UsageLimitWindow[] {
+  return shownLimits(readUsageLimits(db, now, { keepReset: true }), now);
 }

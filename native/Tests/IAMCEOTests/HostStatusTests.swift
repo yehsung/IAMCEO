@@ -191,24 +191,24 @@ import UIKit
     /// iPhone 한 줄 요약의 한도 하나: 80% 를 넘은 것이 있으면 그것(가장 많이 쓴 것), 없으면 가장 많이 쓴 것. 로그아웃된 CLI 는 뺀다.
     func testSummaryPicksOneLimit() throws {
         var status = try decode(Self.json)
-        XCTAssertEqual(HostStatusText.summaryLimit(status)?.id, "codex.secondary", "96% 가 가장 높다")
+        XCTAssertEqual(HostStatusText.summaryLimit(status, now: Self.now)?.id, "codex.secondary", "96% 가 가장 높다")
         status.limits = status.limits.map { var window = $0; window.usedPct = min(window.usedPct, 50); return window }
         status.limits[1].usedPct = 70
-        XCTAssertEqual(HostStatusText.summaryLimit(status)?.id, "claude.seven_day", "80% 를 넘은 것이 없으면 가장 많이 쓴 것")
+        XCTAssertEqual(HostStatusText.summaryLimit(status, now: Self.now)?.id, "claude.seven_day", "80% 를 넘은 것이 없으면 가장 많이 쓴 것")
         status.limits[0].usedPct = 70
-        XCTAssertEqual(HostStatusText.summaryLimit(status)?.id, "claude.five_hour", "같으면 카드 차례에서 앞의 것")
+        XCTAssertEqual(HostStatusText.summaryLimit(status, now: Self.now)?.id, "claude.five_hour", "같으면 카드 차례에서 앞의 것")
         status.limits[3].usedPct = 85
         status.accounts = [HostAccount(cli: "claude", loggedIn: true), HostAccount(cli: "codex", loggedIn: false)]
-        XCTAssertEqual(HostStatusText.summaryLimit(status)?.id, "claude.five_hour", "로그아웃된 CLI 의 한도는 싣지 않는다")
+        XCTAssertEqual(HostStatusText.summaryLimit(status, now: Self.now)?.id, "claude.five_hour", "로그아웃된 CLI 의 한도는 싣지 않는다")
         status.limits = []
-        XCTAssertNil(HostStatusText.summaryLimit(status))
+        XCTAssertNil(HostStatusText.summaryLimit(status, now: Self.now))
     }
 
     // MARK: 한도 줄
 
     func testEachSignedInCLIShowsItsKeyWindows() throws {
         var status = try decode(Self.json)
-        var rows = HostStatusText.limitRows(status)
+        var rows = HostStatusText.limitRows(status, now: Self.now)
         XCTAssertEqual(rows.map(\.cli), ["claude", "codex"])
         XCTAssertEqual(rows[0].windows.map(\.window), ["five_hour", "seven_day"], "Claude 는 5시간과 주간, 짧은 창부터")
         XCTAssertEqual(rows[1].windows.map(\.window), ["primary", "secondary"], "Codex 는 primary·secondary")
@@ -217,26 +217,79 @@ import UIKit
         status.limits += [
             UsageLimitWindow(provider: "claude", window: "seven_day_opus", windowMinutes: 10_080, usedPct: 88),
             UsageLimitWindow(provider: "claude", window: "odd", windowMinutes: nil, usedPct: 99),
-            UsageLimitWindow(provider: "gemini", window: "Gemini 4 Flash", windowMinutes: nil, usedPct: 12),
-            UsageLimitWindow(provider: "gemini", window: "Gemini 4 Pro", windowMinutes: nil, usedPct: 64),
+            UsageLimitWindow(provider: "gemini", window: "gemini-weekly", windowMinutes: nil, usedPct: 12),
+            UsageLimitWindow(provider: "gemini", window: "gemini-5h", windowMinutes: nil, usedPct: 64),
+            UsageLimitWindow(provider: "gemini", window: "3p-weekly", windowMinutes: nil, usedPct: 97),
+            UsageLimitWindow(provider: "gemini", window: "gemini-argon-wtu-weekly", windowMinutes: nil, usedPct: 98),
+            UsageLimitWindow(provider: "gemini", window: "Gemini 5 Pro", windowMinutes: nil, usedPct: 99),
         ]
-        rows = HostStatusText.limitRows(status)
+        rows = HostStatusText.limitRows(status, now: Self.now)
         XCTAssertEqual(rows.map(\.cli), ["claude", "codex", "gemini"])
         XCTAssertEqual(rows[0].windows.map(\.window), ["five_hour", "seven_day_opus"])
-        XCTAssertEqual(rows[2].windows.map(\.window), ["Gemini 4 Pro"], "Gemini 는 가장 많이 쓴 묶음 하나")
+        XCTAssertEqual(rows[2].windows.map(\.window), ["gemini-5h", "gemini-weekly"], "Gemini 도 5시간과 주간이다. 따로 세는 모델과 모르는 묶음은 요약에 없다")
+        XCTAssertEqual(rows[2].windows.map(UsageText.windowLabel), ["5시간", "주간"])
         XCTAssertEqual(HostStatusText.allWindows(status).map(\.id), [
             "claude.five_hour", "claude.seven_day", "claude.seven_day_opus", "codex.primary", "codex.secondary",
-            "gemini.Gemini 4 Flash", "gemini.Gemini 4 Pro",
+            "gemini.gemini-5h", "gemini.gemini-weekly", "gemini.Gemini 5 Pro", "gemini.3p-weekly", "gemini.gemini-argon-wtu-weekly",
         ], "자세히는 모든 창(이름을 모르는 창만 뺀다)")
         XCTAssertEqual(HostStatusText.windowTitle(status.limits[4]), "Claude 주간 Opus")
+        XCTAssertEqual(status.limits[6...8].map(HostStatusText.windowTitle), ["Gemini 주간", "Gemini 5시간", "Antigravity Claude·GPT 주간"])
+        XCTAssertEqual(HostStatusText.windowTitle(status.limits[9]), "Gemini 4 Argon 주간")
 
         // 로그인 안 됨으로 확인된 CLI 는 한도가 남아 있어도 뺀다. 계정을 아직 못 읽었으면(목록에 없음) 한도가 있는 CLI 를 보인다.
         status.accounts = [HostAccount(cli: "claude", loggedIn: false), HostAccount(cli: "codex", loggedIn: nil)]
-        XCTAssertEqual(HostStatusText.limitRows(status).map(\.cli), ["codex", "gemini"])
+        XCTAssertEqual(HostStatusText.limitRows(status, now: Self.now).map(\.cli), ["codex", "gemini"])
         status.accounts = []
-        XCTAssertEqual(HostStatusText.limitRows(status).map(\.cli), ["claude", "codex", "gemini"])
+        XCTAssertEqual(HostStatusText.limitRows(status, now: Self.now).map(\.cli), ["claude", "codex", "gemini"])
         status.limits = []
-        XCTAssertEqual(HostStatusText.limitRows(status), [], "한도가 없으면 줄이 없다")
+        XCTAssertEqual(HostStatusText.limitRows(status, now: Self.now), [], "한도가 없으면 줄이 없다")
+    }
+
+    /// 주간 한도가 초기화되는 순간에도 두 창이 같은 자리에 남는다. 지난 사용률은 지금 값처럼 보이지 않는다.
+    func testAWindowStaysInPlaceWhenItResets() throws {
+        let week = UsageLimitWindow(provider: "gemini", window: "gemini-weekly", windowMinutes: nil, usedPct: 96.1, resetsAt: "2026-12-20T10:00:00.000Z", observedAt: "2026-12-20T09:50:00.000Z")
+        let five = UsageLimitWindow(provider: "gemini", window: "gemini-5h", windowMinutes: nil, usedPct: 9.8, resetsAt: "2026-12-20T13:00:00.000Z", observedAt: "2026-12-20T09:50:00.000Z")
+        let status = HostStatus(observedAt: "x", hostName: "m", limits: [week, five])
+        let after = Self.now.addingTimeInterval(600)
+        for now in [Self.now, after] {
+            XCTAssertEqual(HostStatusText.limitRows(status, now: now).first?.windows, [five, week], "많이 쓴 창이 바뀌어도 차례가 같다")
+        }
+        XCTAssertEqual(HostStatusText.summaryLimit(status, now: Self.now), week)
+        XCTAssertEqual(HostStatusText.summaryLimit(status, now: after), five, "초기화된 96% 로 경고하지 않는다")
+        XCTAssertEqual(UsageText.used(week, now: Self.now), "96%")
+        XCTAssertEqual(UsageText.used(week, now: after), "초기화됨")
+        XCTAssertNil(week.used(at: after))
+        XCTAssertEqual(HostStatusText.limitHint(week, now: after), UsageText.resetNote)
+        XCTAssertTrue(HostStatusText.accessibilitySummary(status, now: after).contains("주간 초기화됨"))
+        XCTAssertFalse(HostStatusText.accessibilitySummary(status, now: after).contains("96%"))
+        XCTAssertNil(HostStatusText.summaryLimit(HostStatus(observedAt: "x", hostName: "m", limits: [week]), now: after))
+
+        // 같은 길이의 창 가운데 아직 지금 것인 창이 먼저다.
+        let opus = UsageLimitWindow(provider: "claude", window: "seven_day_opus", windowMinutes: 10_080, usedPct: 90, resetsAt: "2026-12-20T09:00:00.000Z")
+        let all = UsageLimitWindow(provider: "claude", window: "seven_day", windowMinutes: 10_080, usedPct: 3, resetsAt: "2026-12-24T09:00:00.000Z")
+        XCTAssertEqual(HostStatusText.keyWindows(.claude, [opus, all], now: Self.now), [all])
+        XCTAssertEqual(HostStatusText.keyWindows(.claude, [all], now: Self.now).count, 1, "없는 5시간 한도를 만들지 않는다")
+    }
+
+    /// 30분 넘게 새로 읽지 못한 값에는 언제 것인지 붙는다. 초기화된 창의 시각은 셈하지 않는다.
+    func testOldLimitsSayWhenTheyWereRead() {
+        func window(_ name: String, seen: String, resets: String = "2026-12-21T00:00:00.000Z") -> UsageLimitWindow {
+            UsageLimitWindow(provider: "gemini", window: name, windowMinutes: nil, usedPct: 10, resetsAt: resets, observedAt: seen)
+        }
+        let fresh = window("gemini-5h", seen: "2026-12-20T09:30:00.000Z"), old = window("gemini-weekly", seen: "2026-12-20T07:50:00.000Z")
+        XCTAssertNil(HostStatusText.limitAge([fresh], now: Self.now))
+        XCTAssertEqual(HostStatusText.limitAge([fresh, old], now: Self.now), "2시간 전 기준")
+        XCTAssertTrue(HostStatusText.limitHint(old, now: Self.now)?.hasSuffix(" · 2시간 전 기준") == true)
+        XCTAssertNil(HostStatusText.limitAge([fresh, window("gemini-weekly", seen: "2026-12-20T07:50:00.000Z", resets: "2026-12-20T09:00:00.000Z")], now: Self.now))
+    }
+
+    /// 새 서버는 초기화된 창까지 limitWindows 로 준다. 그 칸이 없는 옛 서버면 limits 를 쓴다.
+    func testLimitWindowsReplaceLimitsWhenTheServerSendsThem() throws {
+        let row = #"{"provider":"gemini","window":"gemini-5h","windowMinutes":null,"usedPct":9.8,"resetsAt":null,"observedAt":"x"}"#
+        let past = #"{"provider":"gemini","window":"gemini-weekly","windowMinutes":null,"usedPct":96.1,"resetsAt":"2026-12-20T09:00:00.000Z","observedAt":"x"}"#
+        XCTAssertEqual(try decode("{\"observedAt\":\"x\",\"limits\":[\(row)],\"limitWindows\":[\(row),\(past)]}").limits.map(\.window), ["gemini-5h", "gemini-weekly"])
+        XCTAssertEqual(try decode("{\"observedAt\":\"x\",\"limits\":[\(row)]}").limits.map(\.window), ["gemini-5h"])
+        XCTAssertEqual(try decode("{\"observedAt\":\"x\",\"limits\":[\(row)],\"limitWindows\":[]}").limits, [], "빈 목록도 새 서버의 답이다")
     }
 
     // MARK: 읽기: 옛 서버·샘플·멈춤과 다시 시작
@@ -722,7 +775,7 @@ import UIKit
         #endif
     }
 
-    /// iPhone 한 줄 요약은 큰 글자(xL·xxL·AX1)·영어·날짜가 붙은 '…기준'·긴 Gemini 창 이름에서도 꺾쇠를 덮거나 카드 밖으로 넘치지 않는다
+    /// iPhone 한 줄 요약은 큰 글자(xL·xxL·AX1)·영어·날짜가 붙은 '…기준'·모델 이름이 붙은 긴 창 이름에서도 꺾쇠를 덮거나 카드 밖으로 넘치지 않는다
     /// (375pt·390pt 폭, 홈의 좌우 여백 16).
     func testSummaryStaysInsideTheCard() async throws {
         // 영어 화면('RAM'·'Weekly')은 SwiftPM 시험 꾸러미에서 앱 문구 표가 쓰이지 않아 여기서 그리지 못한다. 실제 앱에서 확인한다.
@@ -732,10 +785,10 @@ import UIKit
     private func summaryStaysInsideTheCard(language: String) async throws {
         var mac = try decode(Self.json)
         mac.hostName = "Yesungs-MacBook-Pro-M4-Max"
-        var gemini = mac
-        gemini.hostName = "Yesung’s MacBook Pro (2)"
-        gemini.limits = [UsageLimitWindow(provider: "gemini", window: "Gemini 3.5 Pro Preview Experimental Thinking", windowMinutes: nil, usedPct: 97)]
-        gemini.accounts = [HostAccount(cli: "gemini", loggedIn: true)]
+        var longName = mac
+        longName.hostName = "Yesung’s MacBook Pro (2)"
+        longName.limits = [UsageLimitWindow(provider: "claude", window: "seven_day_experimentalthinking", windowMinutes: 10_080, usedPct: 97)]
+        longName.accounts = [HostAccount(cli: "claude", loggedIn: true)]
         let dated = HostStatusText.staleText(Self.now, now: Self.now.addingTimeInterval(86_400 * 2))
         XCTAssertGreaterThan(dated.count, HostStatusText.staleText(Self.now, now: Self.now.addingTimeInterval(45)).count,
                              "날짜가 붙은 '…기준': \(dated)")
@@ -744,7 +797,7 @@ import UIKit
         }
         let cases: [(label: String, status: HostStatus?, note: String?)] = [
             ("긴 Mac 이름 · 날짜가 붙은 기준", mac, dated),
-            ("긴 Gemini 창 이름 · 날짜가 붙은 기준", gemini, dated),
+            ("모델 이름이 붙은 긴 창 이름 · 날짜가 붙은 기준", longName, dated),
             ("빈 자리 · 연결 끊김", nil, reason(offline: true)),
             ("빈 자리 · 확인하지 못함", nil, reason(failed: true)),
         ]

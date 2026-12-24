@@ -21,22 +21,12 @@ import SwiftUI
 /// 많이 찬 한도 하나. 80% 부터다(색이 바뀌는 때와 같다).
 enum StatusLimits {
     static func alert(_ status: HostStatus?) -> UsageLimitWindow? {
-        status.flatMap(HostStatusText.summaryLimit).flatMap { HostLevel(pct: $0.usedPct).tone == nil ? nil : $0 }
+        status.flatMap { HostStatusText.summaryLimit($0) }.flatMap { HostLevel(pct: $0.usedPct).tone == nil ? nil : $0 }
     }
     /// 값이 오기 전에는 지난번에 그린 CLI 만큼 빈 줄을 둔다.
     static func rows(_ status: HostStatus?, remembered: [String]?) -> [HostLimitRow] {
-        status.map(HostStatusText.limitRows) ?? (remembered ?? []).map { HostLimitRow(cli: $0, windows: []) }
+        status.map { HostStatusText.limitRows($0) } ?? (remembered ?? []).map { HostLimitRow(cli: $0, windows: []) }
     }
-    /// 칸의 막대 아래 한 줄: 가장 많이 쓴 창과 초기화까지, 이어서 나머지 창.
-    static func detail(_ row: HostLimitRow, now: Date = Date()) -> String? {
-        guard let top = row.fullest else { return nil }
-        let head = [UsageText.windowLabel(top) ?? top.window, HostStatusText.resetText(top, long: false, now: now)].compactMap { $0 }.joined(separator: " ")
-        let rest = row.windows.filter { $0.id != top.id }.map { "\(UsageText.windowLabel($0) ?? $0.window) \(HostStatusText.percent($0.usedPct))" }
-        return ([head] + rest).joined(separator: " · ")
-    }
-}
-extension HostLimitRow {
-    var fullest: UsageLimitWindow? { windows.max { $0.usedPct < $1.usedPct } }
 }
 
 #if os(macOS)
@@ -89,10 +79,9 @@ struct StatusMachine: View {
             VStack(alignment: .leading, spacing: 14) {
                 line(status != nil && rows.isEmpty ? String(localized: "아직 한도 기록이 없습니다") : observed)
                 ForEach(rows) { row in
-                    let top = row.fullest, level = HostLevel(pct: top?.usedPct)
-                    HostGauge(id: "limit.\(row.cli)", title: providerName(row.cli), value: top?.usedPct, level: level, detail: StatusLimits.detail(row))
-                        .help(row.windows.compactMap { window in
-                            HostStatusText.resetHint(window).map { "\(HostStatusText.windowTitle(window)) \(HostStatusText.percent(window.usedPct)) · \($0)" }
+                    StatusLimitGauge(row: row, now: Date())
+                        .help(row.windows.map { window in
+                            ["\(HostStatusText.windowTitle(window)) \(UsageText.used(window))", HostStatusText.limitHint(window) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                         }.joined(separator: "\n"))
                         .accessibilityElement(children: .combine)
                 }
@@ -103,6 +92,59 @@ struct StatusMachine: View {
 
     private func line(_ text: String?) -> some View {
         Text(verbatim: text.flatMap { $0.isEmpty ? nil : $0 } ?? "—").font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1)
+    }
+}
+
+/// 한 AI 의 한도: 창마다 제 막대를 늘 같은 자리(5시간, 주간)에 나란히 둔다. 어느 창이 더 찼는지에 따라 막대의 주인이 바뀌지 않는다.
+/// 이름 · 막대 · 아래 글의 세 줄이라 왼쪽 단의 HostGauge 와 높이가 같다.
+private struct StatusLimitGauge: View {
+    let row: HostLimitRow
+    /// 부르는 쪽이 넘긴다: 값이 그대로여도 1분마다 남은 시간이 흐른다.
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(providerName(row.cli)).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2).lineLimit(1)
+                Spacer(minLength: 4)
+                if let age = HostStatusText.limitAge(row.windows, now: now) {
+                    Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1)
+                }
+                // HostGauge 의 값 글자가 정하는 줄 높이를 맞춘다.
+                Text(verbatim: " ").font(CEFont.rowTitle).lineLimit(1).frame(width: 0).accessibilityHidden(true)
+            }
+            HStack(alignment: .top, spacing: 14) {
+                if row.windows.isEmpty { bar(nil) { Text(verbatim: "—").foregroundStyle(CE.ink2) } }
+                ForEach(row.windows) { window in
+                    bar(window.used(at: now)) {
+                        ViewThatFits(in: .horizontal) {
+                            caption(window, reset: HostStatusText.resetText(window, long: false, now: now), now: now).fixedSize()
+                            caption(window, reset: nil, now: now)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutProbe("host.gauge.limit.\(row.cli)")
+    }
+
+    private func bar<Caption: View>(_ used: Double?, @ViewBuilder caption: () -> Caption) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HostMeter(value: used, level: HostLevel(pct: used))
+            caption().font(CEFont.meta).monospacedDigit().lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "주간 96% 3일 뒤", "주간 초기화됨".
+    private func caption(_ window: UsageLimitWindow, reset: String?, now: Date) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(UsageText.windowLabel(window) ?? window.window).foregroundStyle(CE.ink2)
+            Text(UsageText.used(window, now: now)).fontWeight(.semibold)
+                .foregroundStyle(HostLevel(pct: window.used(at: now)).tone?.color ?? CE.ink).fixedSize()
+            if let reset { Text(verbatim: reset).foregroundStyle(CE.ink3) }
+        }
     }
 }
 #endif
@@ -167,7 +209,7 @@ struct StatusLimitsCard: View {
         let _ = MinuteClock.shared.minute
         if showsStatus(panel, store) {
             let status = statusValue(panel, store)
-            let rows = status.map(HostStatusText.limitRows) ?? []
+            let rows = status.map { HostStatusText.limitRows($0) } ?? []
             let observed = status.flatMap(HostStatusText.limitsObservedAt).map { relativeTime($0) }
             HomeCard(title: String(localized: "AI 사용 한도"), meta: store.isDemo ? nil : observed,
                      links: store.isDemo ? [] : [HomeLink(title: String(localized: "계정·사용량")) { accounts = true }]) {
@@ -192,6 +234,10 @@ struct StatusLimitsCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(providerName(row.cli)).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                 if let plan { Text(plan).font(CEFont.meta).foregroundStyle(CE.ink2) }
+                if let age = HostStatusText.limitAge(row.windows) {
+                    Spacer(minLength: 8)
+                    Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1)
+                }
             }
             ForEach(row.windows) { window in limit(window) }
         }
@@ -200,17 +246,17 @@ struct StatusLimitsCard: View {
     }
 
     private func limit(_ window: UsageLimitWindow) -> some View {
-        let level = HostLevel(pct: window.usedPct)
+        let used = window.used(at: Date()), level = HostLevel(pct: used)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(UsageText.windowLabel(window) ?? window.window).foregroundStyle(CE.ink2).lineLimit(1)
                 Spacer(minLength: 8)
                 if let reset = HostStatusText.resetText(window, long: true) { Text(reset).foregroundStyle(CE.ink3).lineLimit(1) }
-                Text(HostStatusText.percent(window.usedPct)).fontWeight(.semibold).foregroundStyle(level.tone?.color ?? CE.ink).fixedSize()
+                Text(UsageText.used(window)).fontWeight(.semibold).foregroundStyle(level.tone?.color ?? CE.ink).fixedSize()
                     .frame(minWidth: 38, alignment: .trailing)
             }
             .font(CEFont.secondary).monospacedDigit()
-            HostMeter(value: window.usedPct, level: level)
+            HostMeter(value: used, level: level)
         }
         .accessibilityElement(children: .combine)
     }

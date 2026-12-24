@@ -38,9 +38,9 @@ export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
   briefing: true,
   suggestions: true,
   ownerMemory: true,
-  // 실제 AI 로 재기(scripts/recall-eval)를 통과할 때까지 끈다.
-  recall: false,
-  projectMemory: false,
+  // 실제 AI 로 재서(scripts/recall-eval) 켰다. 비서의 지침이나 찾기를 고치면 다시 잰다.
+  recall: true,
+  projectMemory: true,
 };
 
 /** IAMCEO_INTERJECT=0 이면 바로 말 전하기를 모든 프로젝트에서 끈다(능력 값·설정·도구·지침이 함께). 서버를 다시 띄울 때 읽는다. */

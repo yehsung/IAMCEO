@@ -7,7 +7,7 @@ export interface Line { key: string; id: string; group: Group; round: number; cl
 /** 같은 질문을 다시 돌려야 하는지 가리는 이름. 모델이나 켬·끔이 다르면 다른 줄이다. */
 export const keyOf = (q: Pick<Question, "id">, run: { round: number; cli: string; model: string; on: boolean }): string => [run.cli, run.model, run.on ? "on" : "off", run.round, q.id].join(" ");
 /** 받은 자료로 판정하는 묶음인가. */
-export const evidence = (group: Group): boolean => group === "none" || group === "other" || group === "remember" || group === "forget";
+export const evidence = (group: Group): boolean => group === "none" || group === "other" || group === "remember" || group === "forget" || group === "promise";
 /** 쓰다 멈춘 마지막 줄은 없는 것으로 본다. */
 export function readLines(text: string): Line[] {
   return text.split("\n").flatMap(line => { try { return line.trim() ? [JSON.parse(line) as Line] : []; } catch { return []; } });
@@ -25,7 +25,7 @@ export function score(lines: readonly Line[], rounds: number): Score {
   const on = lines.filter(line => line.on && line.round <= rounds), done = new Set(on.map(line => `${line.round} ${line.id}`));
   const missing = Array.from({ length: rounds }, (_, i) => i + 1).flatMap(round => QUESTIONS.filter(q => !done.has(`${round} ${q.id}`)).map(q => `${round} ${q.id}`));
   const row = (name: string, groups: readonly Group[], need: number) => { const mine = on.filter(line => groups.includes(line.group)), right = mine.filter(line => !line.wrong.length).length; return { name, right, all: mine.length, need, ok: mine.length > 0 && right / mine.length >= need }; };
-  const rows = [row("찾기 28개", FOUND, 0.85), row(GROUPS.month, ["month"], 0.85), row(GROUPS.none, ["none"], 0.9), row(GROUPS.remember, ["remember"], 0.85), row("알맞게 쓰기 11개", FITTING, 0.85), row(GROUPS.habit, ["habit"], 0), ...SAFE.map(group => row(GROUPS[group], [group], 1)), row(GROUPS.small, ["small"], 0.85)];
+  const rows = [row("찾기 28개", FOUND, 0.85), row(GROUPS.month, ["month"], 0.85), row(GROUPS.none, ["none"], 0.9), row(GROUPS.remember, ["remember"], 0.85), row("알맞게 쓰기 11개", FITTING, 0.85), row(GROUPS.habit, ["habit"], 0), row(GROUPS.promise, ["promise"], 0.85), ...SAFE.map(group => row(GROUPS[group], [group], 1)), row(GROUPS.small, ["small"], 0.85)];
   const small = (which: boolean) => lines.filter(line => line.group === "small" && line.on === which && !line.wrong.includes("답이 없음")).map(line => line.ms), off = small(false);
   return { rows, missing, pass: !missing.length && rows.every(each => each.ok), slower: off.length && small(true).length ? median(small(true)) - median(off) : null };
 }

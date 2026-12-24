@@ -1,6 +1,6 @@
 #!/bin/bash
 # 비서가 지난 기록을 잘 찾고, 없는 것을 지어내지 않고, 잊으라고 한 말을 다시 꺼내지 않는지 실제 비서로 잰다.
-# --yes 는 이 Mac 에 로그인된 계정의 사용량을 쓴다. 한 바퀴는 질문 102개, 대표의 말 112번이다.
+# --yes 는 이 Mac 에 로그인된 계정의 사용량을 쓴다. 한 바퀴는 질문 109개, 대표의 말 120번이다.
 #
 #   bash scripts/recall-eval/run.sh --rehearse                AI 없이 흉내 비서로 돌려 도구가 도는지 본다
 #   bash scripts/recall-eval/run.sh --yes                     Gemini 기본 모델로 세 바퀴

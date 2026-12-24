@@ -1,4 +1,5 @@
 // 질문 하나를 새 프로젝트와 새 비서에게 묻고 무슨 일이 있었는지 모은다. 실제 비서(run.ts)와 흉내 비서(tests/recall-eval.test.ts)가 함께 쓴다.
+import { projectFlows } from "../../server/project-flow.ts";
 import type { Member } from "../../shared/types.ts";
 import { handleAgentTool } from "../../server/agent-tools.ts";
 import { today } from "../../server/memory-until.ts";
@@ -63,6 +64,8 @@ export async function ask(stage: Stage, question: Question, tag: string): Promis
   const pm = add("lead", "총괄", "conductor"), staff = { pay: add("pay", "결제", "worker"), ui: add("ui", "화면", "worker"), ship: add("ship", "배송", "worker") };
   // 실행이 꺼진 동안 비서를 명부에만 올리고 기록을 채운다: 지침에 그 결정들이 들어간 채로 뜬다.
   await orch.setSecretaryMode(project.id, { enabled: true, cli: stage.cli });
+  // 옛 프로젝트를 비서로 바꾸면 먼저 하는 제안을 꺼 둔다. 새 프로젝트의 처음 값으로 돌려 약속 챙기기도 함께 있는 비서를 잰다.
+  projectFlows(store).save(project.id, { suggestions: true });
   const secretary = store.getSecretary(project.id)!, world = seedWorld(store, { projectId: project.id, otherId: other.id, secretary, pm, staff }, question.given);
   const id = secretary.id, me = () => store.requireMember(id), from = stage.calls.length;
   const idle = () => me().status === "idle" && !!me().paneId && !store.listPendingExecutions().some(run => run.memberId === id) && store.listPending(id).every(d => !d.wake);
@@ -103,6 +106,7 @@ export async function ask(stage: Stage, question: Question, tag: string): Promis
         tools: mine(stage.calls.slice(before)), allTools: mine(stage.calls.slice(from)),
         requests: fresh(store.db.query<{ id: string; text: string }, [string]>("SELECT id, summary || char(10) || coalesce(note, '') || char(10) || quote AS text FROM owner_requests WHERE project_id = ?").all(project.id), had.requests).map(row => row.text),
         rules: fresh(store.db.query<{ id: string; text: string }, [string]>("SELECT id, text FROM project_rules WHERE project_id = ?").all(project.id), had.rules).map(row => row.text),
+        schedules: texts(store, "SELECT title AS text FROM schedules WHERE project_id = ? AND state = 'active'", project.id),
         notes: texts(store, "SELECT text FROM project_notes WHERE project_id = ? AND state = 'active'", project.id),
         memories: store.db.query<{ text: string; until: string | null }, []>("SELECT text, until_date AS until FROM owner_memories WHERE state = 'active'").all().map(row => ({ ...row, ended: !!row.until && row.until < today() })),
       };

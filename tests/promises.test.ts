@@ -9,6 +9,7 @@ import { scheduledMark } from "../server/schedule-consent.ts";
 import { talkRoleOf } from "../server/schedule-tool.ts";
 import { schedules } from "../server/schedules.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
+import { agreesToTell } from "../server/owner-nods.ts";
 import { DAY, helpers, HOUR, MIN } from "./fixtures/openers.ts";
 import { textsOf } from "./fixtures/schedule-rows.ts";
 import { secretaryOn } from "./secretary-fixture.ts";
@@ -44,12 +45,23 @@ async function world() {
   return { ...t, book, say, line, use, last, all, sent, runs: schedule, moveTo, agreed, rest };
 }
 
+test("단추 대신 \"응, 알려 줘\"라고 써도 알림이 잡힌다", async () => {
+  const t = await world(), m = await t.say(SAID);
+  await t.use(m, { reply: "네, 그렇게 알고 있을게요" });
+  await t.say("응, 알려 줘"); await t.rest();
+  expect(t.all().map(row => row.state)).toEqual(["active"]);
+});
+
 describe("글자 보기", () => {
   test("스스로 하겠다는 말만. 맡기거나 시키는 말은 아니다", () => {
     for (const yes of ["금요일까지 보내 줄게", "제가 내일 전화해 볼게요", "월요일에 정하겠습니다", "수요일에 내가 올릴 거야", "I'll send it by Friday", "내일 보내려고 해요", "금요일에 보낼 예정이야", "오늘 안 되면 내일 보낼게", "금요일까지 할게, 괜찮지?", "알겠어. 내일까지 할게"]) expect([yes, saysWillDo(yes)]).toEqual([yes, true]);
     for (const no of ["금요일까지 보내 줘", "너한테 맡길게", "금요일까지 기다릴게", "금요일이 마감이야", "그쪽에 부탁할게", "내일까지 보내면 좋겠어", "내일까지 끝내 줬으면 좋겠어", "내일까지 해 주겠어?", "내일까지 해줄 거야?", "금요일까지 안 할게", "내일은 못 보낼 거야", "내일까지는 보내지 않을게", "비가 내일 오겠다", "내일 회의에서 쓰려고 하니까 만들어 줘", "알겠어, 내일까지", "I'll need it by Friday"]) expect([no, saysWillDo(no)]).toEqual([no, false]);
     for (const yes of ["보냈어", "다 했어요!", "완료"]) expect(saysDone(yes)).toBe(true);
     for (const no of ["아직 안 보냈어", "보냈어?", "어제 네가 보내 준 파일을 다시 열어서 이름을 바꿨어"]) expect(saysDone(no)).toBe(false);
+  });
+  test("알려 달라는 답. 다른 때나 다른 일이 섞이면 아니다", () => {
+    for (const yes of ["응, 알려 줘", "알려 줘", "네 그날 알려주세요", "그래 다시 말해 줘", "네, 알려 주세요"]) expect([yes, agreesToTell(yes)]).toEqual([yes, true]);
+    for (const no of ["아침에 알려 줘", "안 알려 줘도 돼", "응, 결과 알려 줘", "하루 전에 알려 줘", "알려 줘서 고마워"]) expect([no, agreesToTell(no)]).toEqual([no, false]);
   });
   test("말한 날", () => {
     const at = Date.parse("2026-03-04T03:00:00Z"), days = (text: string) => { const { exact, vague } = daysSaid(text, at, "UTC"); return [[...exact].sort(), vague] as [string[], boolean]; }; // 수요일

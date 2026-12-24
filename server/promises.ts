@@ -9,7 +9,7 @@ import { ERROR_CODES } from "../shared/error-codes.ts";
 import { newId } from "./db.ts";
 import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
 import { lastSaidBefore, SAID_FRESH_MS, type SuggestionAnswer } from "./opener-consent.ts";
-import { nodToOffer } from "./owner-nods.ts";
+import { agreesToTell, nodToOffer } from "./owner-nods.ts";
 import { closePromise, daysSaid, promiseOf, promiseRows, sameDeed, savePromise, saysDone, saysNotYet, saysWillDo, type PromiseFacts, type PromiseKind, type PromiseRow } from "./promise-book.ts";
 import { ownerWordsStay } from "./recall-cuts.ts";
 import { spokenNow } from "./schedule-consent.ts";
@@ -96,7 +96,7 @@ export function takePromiseAnswer(store: Store, message: Message, now: number): 
   const { facts } = row, pressed = noFile ? facts.choices.indexOf(words) : -1, asked = `약속 물음 ${bracketed(facts.question)}`;
   const between = !!said && !!store.db.query(`SELECT 1 FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND id <> ? AND at > ? AND at <= ?${spokenNow(store.db)} LIMIT 1`).get(message.projectId, message.id, said.at, message.at);
   const late = Date.parse(message.at) - Date.parse(said?.at ?? message.at), alone = noFile && !between;
-  const told = alone && late <= TOLD_MS && row.kind === "promise_done" ? saysDone(words) ? "yes" : saysNotYet(words) ? "no" : null : null, nod = told ?? (alone && late <= SAID_FRESH_MS ? nodToOffer(message.body) : null);
+  const told = alone && late <= TOLD_MS && row.kind === "promise_done" ? saysDone(words) ? "yes" : saysNotYet(words) ? "no" : null : null, nod = told ?? (alone && late <= SAID_FRESH_MS ? nodToOffer(message.body) ?? (row.kind === "promise" && agreesToTell(message.body) ? "yes" : null) : null);
   const answer: SuggestionAnswer = pressed === 0 || pressed < 0 && nod === "yes" ? "yes" : pressed === 1 || nod === "no" ? "no" : "said";
   // 답한 뒤에 덧붙인 글은 대표가 제 말로 쓴 것이다. 단추를 또 눌렀거나 마음을 바꾼 것만 본다.
   if (row.answer !== null && row.answer !== "said" && answer === "said") return null;

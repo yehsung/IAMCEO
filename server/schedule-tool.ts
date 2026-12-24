@@ -72,7 +72,7 @@ export type ScheduleToolArgs = z.output<typeof ScheduleSchema>;
 
 /** 약속도 챙기는 비서(promises.ts promisesOn)의 판. 그 밖에는 위의 것을 글자 그대로 준다. */
 export const SCHEDULE_OFFER_DESCRIPTION = `${SCHEDULE_DESCRIPTION}\n${[
-  "`offer`: 대표가 스스로 하겠다고 한 일에 날짜가 있을 때(\"견적서는 내가 금요일까지 보낼게\") 다시 말씀드릴지 묻는다. 예약은 대표가 좋다고 한 뒤에 서버가 만든다. 다른 도구를 다 부른 뒤 그 턴의 마지막에 부르고, 대표에게 할 답은 `reply`에 넣는다. 서버가 그 끝에 물음을 붙여 보내므로 턴 끝에 글을 더 쓰지 않는다.",
+  "`offer`: 대표가 스스로 하겠다고 한 일에 날짜가 있을 때(\"견적서는 내가 금요일까지 보낼게\") 다시 말씀드릴지 묻는다. 예약은 대표가 좋다고 한 뒤에 서버가 만든다. 다른 도구를 다 부른 뒤 그 턴의 마지막에 부르고, 대표에게 할 답은 `reply`에 넣는다. `title`, `source_message_ids`, `user_quote`, `day`, `reply`를 한 번에 모두 준다. 서버가 그 끝에 물음을 붙여 보내므로 턴 끝에 글을 더 쓰지 않는다.",
   "시킨 일, 날짜 없는 말, 이미 끝낸 일에는 `offer`를 쓰지 않는다. 다른 것을 물어야 하는 턴에도 쓰지 않는다. 거절되면 묻지 않고 넘어간다.",
   "목록에 `reminder`가 있는 예약은 대표가 할 일을 알리기만 한다. 대표가 했다고 하거나 그만둔다고 하면 `finish`로 끝낸다.",
 ].join("\n")}`;

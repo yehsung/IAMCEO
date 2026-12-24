@@ -28769,12 +28769,12 @@
         }
       }
     },
-    "이름·폴더는 저장했지만 비서 모드는 켜지 못했습니다." : {
+    "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The name and folder were saved, but assistant mode was not turned on."
+            "value" : "The name and folder were saved, but assistant mode was not changed."
           }
         }
       }

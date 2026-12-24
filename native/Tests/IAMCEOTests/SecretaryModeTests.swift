@@ -17,6 +17,8 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertTrue(missing.contains("Antigravity CLI가 설치돼 있지 않습니다"))
         XCTAssertTrue(missing.contains("다른 AI를 골라"))
         XCTAssertFalse(missing.contains("잠시 뒤")); XCTAssertFalse(missing.contains("executable"))
+        // 켜진 채 AI 만 바꾸다 실패해도 쓰는 글이다: 앞의 비서가 그대로 일하는데 꺼졌다고 읽히면 안 된다.
+        XCTAssertTrue(missing.contains("비서 모드는 바꾸지 못했습니다.")); XCTAssertFalse(missing.contains("켜지 못"))
         let other = SecretarySaveText.failure("비서가 일하는 중입니다", missingCLI: nil)
         XCTAssertTrue(other.contains("잠시 뒤 다시 저장")); XCTAssertTrue(other.hasSuffix("비서가 일하는 중입니다"))
         XCTAssertFalse(SecretarySaveText.failure("", missingCLI: nil).hasSuffix(" "))

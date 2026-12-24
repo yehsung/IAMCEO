@@ -638,8 +638,9 @@ enum SecretarySaveText {
         String(localized: "\(providerFullName(cli))가 설치돼 있지 않습니다. 서버가 도는 Mac에 설치하거나 다른 AI를 골라 주세요.")
     }
     /// 이름·폴더는 저장됐고 비서 모드만 실패했다. 고른 AI 가 깔려 있지 않으면 기다려도 늘 같으므로 할 일을 말한다.
+    /// 이미 켜진 채 AI 만 바꾸다 실패하면 서버가 앞의 비서로 되돌린다: 꺼진 것으로 읽히지 않게 '켜지'가 아니라 '바꾸지 못했습니다'라고 한다.
     static func failure(_ reason: String, missingCLI cli: String?) -> String {
-        if let cli { return String(localized: "이름·폴더는 저장했지만 비서 모드는 켜지 못했습니다.") + " " + missingCLI(cli) }
+        if let cli { return String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다.") + " " + missingCLI(cli) }
         return [String(localized: "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), reason]
             .filter { !$0.isEmpty }.joined(separator: " ")
     }

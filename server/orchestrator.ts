@@ -127,6 +127,7 @@ import { callsOwner } from "./owner-address.ts";
 import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
+import { maySchedule, talkRoleOf } from "./schedule-tool.ts";
 import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
@@ -5876,9 +5877,11 @@ export class Orchestrator implements OrchestratorApi {
     const roleMode = member.kind === "conductor" && this.store.secretaryModeOn(member.projectId) ? { roleMode: "pm" as const } : {};
     // 0.3.0 팀장별 작업본(W8): 막기·지침(R1~R3)·Codex 인자가 달라지는 세션만 칸을 둔다(꺼진 프로젝트·비서·본사 AI 는 예전 적용 기록과 글자까지 같다).
     const worktreeRole = this.worktreeRoleOf(member);
+    const talkRole = talkRoleOf(this.store, member);
     return { model, effort, staffModel: staff.model, staffEffort: staff.effort, ...(account ? { account } : {}), ...geminiMode, ...(cliUpdate ? { cliUpdate } : {}),
       ...(tools !== undefined ? { tools } : {}), ...(launch.compactWindow !== undefined ? { compactWindow: launch.compactWindow } : {}), ...roleMode,
-      ...(this.refusesPeers(member) ? { peerInbound: "refuse" as const } : {}), ...(worktreeRole ? { worktreeRole } : {}) };
+      ...(this.refusesPeers(member) ? { peerInbound: "refuse" as const } : {}), ...(worktreeRole ? { worktreeRole } : {}),
+      ...(talkRole ? { talkRole } : {}) };
   }
 
   /**
@@ -5971,7 +5974,8 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.0: 총괄 ↔ PM(비서 모드)이 바뀌면 지침이 달라 같은 대화로 다시 연다.
     // 0.3.0(W8·R4): 작업본 칸(worktreeRole)이 바뀌면(켜고 끄기, pmMayMerge) 훅·지침·Codex 인자가 달라 같은 대화로 다시 연다. 칸이 없는 옛 기록은 null 이다.
     // 0.3.5: PM 이 다른 세션의 직접 글을 거절하는가(peerInbound). 이 칸이 없는 옛 기록의 PM 은 새 판을 띄운 뒤 쉬는 때에 한 번 다시 열려 거절과 새 지침을 싣는다.
-    return (want.tools ?? null) === (have.tools ?? null) && (want.roleMode ?? null) === (have.roleMode ?? null) && (want.peerInbound ?? null) === (have.peerInbound ?? null) && (want.worktreeRole ?? null) === (have.worktreeRole ?? null);
+    return (want.tools ?? null) === (have.tools ?? null) && (want.roleMode ?? null) === (have.roleMode ?? null) && (want.peerInbound ?? null) === (have.peerInbound ?? null) && (want.worktreeRole ?? null) === (have.worktreeRole ?? null)
+      && (want.talkRole ?? null) === (have.talkRole ?? null);
   }
 
   /**
@@ -6084,7 +6088,8 @@ export class Orchestrator implements OrchestratorApi {
    * (모드를 켜지 않은 프로젝트의 총괄은 roleMode 가 늘 없다).
    */
   private roleSwitchPending(member: Member): boolean {
-    if (member.kind !== "conductor") return false;
+    // 0.4.0: 비서와 본사 AI 의 말하는 법(talkRole)도 같다. 한 번 거절된 뒤 그만두면 앱은 새 화면인데 AI 는 예약 도구도 모른다.
+    if (member.kind !== "conductor") return (talkRoleOf(this.store, member) ?? null) !== (this.store.getAppliedConfig(member.id)?.talkRole ?? null);
     return (this.desiredConfig(member).roleMode ?? null) !== (this.store.getAppliedConfig(member.id)?.roleMode ?? null);
   }
 
@@ -7933,7 +7938,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
   }
 
   /**

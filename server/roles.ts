@@ -54,6 +54,7 @@ import checksWorker from "./roles/parts/checks-worker.md" with { type: "text" };
 import flowGithub from "./roles/parts/github.md" with { type: "text" };
 import flowInterject from "./roles/parts/interject.md" with { type: "text" };
 import flowPrograms from "./roles/parts/programs.md" with { type: "text" };
+import secretarySchedule from "./roles/parts/secretary-schedule.md" with { type: "text" };
 import flowProvisional from "./roles/parts/provisional.md" with { type: "text" };
 import { ownerAddressRule } from "./owner-address.ts";
 
@@ -89,6 +90,8 @@ export interface RoleVars {
   INTERJECT_CODE?: string;
   /** 0.4.0: 대표를 부르는 이름(owner-address.ts). 이름을 바꾼 서버의, 대표에게 직접 말하는 세션에만 있다. 없으면 지침은 글자 하나 바뀌지 않는다. */
   OWNER_ADDRESS?: string;
+  /** 0.4.0: 예약 도구를 받는 비서(schedule-tool.ts maySchedule)면 true. 예약하는 법(parts/secretary-schedule.md)을 붙인다. 없으면 지침은 글자 하나 바뀌지 않는다. */
+  SCHEDULE?: true;
   /**
    * 0.3.0 팀장별 작업본(R0, ② 가 채운다). own = 작업본 기록이 있는 팀장(R1 parts/worktree-worker.md), shared = 켜진 프로젝트의 공용 worker(R2).
    * desiredConfig 의 worktreeRole 과 같은 조건으로 정한다. 비서·본사 AI·끈 프로젝트의 공용 세션·총괄은 없다(지침은 지금 글자 그대로).
@@ -578,6 +581,7 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   // 0.4.0: 켜진 새 기능의 조각. 자동 검사 조각 뒤, 보고 언어 줄 앞.
   const flow = flowPartsText(kind, vars.FLOW?.interject && !vars.INTERJECT_CODE ? { ...vars.FLOW, interject: false } : vars.FLOW).replaceAll("{{INTERJECT_CODE}}", vars.INTERJECT_CODE ?? "");
   if (flow) rendered = `${rendered.trimEnd()}\n\n${flow}\n`;
+  if (vars.SCHEDULE && kind === "secretary") rendered = `${rendered.trimEnd()}\n\n${secretarySchedule.trimEnd()}\n`;
   // 0.4.0: 바꾼 이름. 템플릿의 '대표님' 줄은 그대로 두고 이 조각이 앞선다.
   if (vars.OWNER_ADDRESS) rendered = `${rendered.trimEnd()}\n\n${ownerAddressRule(vars.OWNER_ADDRESS)}\n`;
   if (vars.REPORT_LANGUAGE === "en") rendered = `${rendered.trimEnd()}\n\n${ENGLISH_REPORT_RULE}\n`;

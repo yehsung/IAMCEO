@@ -11,7 +11,7 @@ import { addDays, isDate, isTime, isTimeZone, localAt, momentText, nextAfter, to
 import type { Store } from "./store.ts";
 import { oneLineProblem } from "./text.ts";
 
-type RefusedCode = "schedule_not_found" | "schedule_changed" | "schedule_past" | "schedule_too_far" | "schedule_time_invalid";
+type RefusedCode = "schedule_not_missed" | "schedule_limit" | "schedule_not_found" | "schedule_changed" | "schedule_past" | "schedule_too_far" | "schedule_time_invalid";
 /** 고치지 못했다. ApiError 로 바꾸는 것은 부르는 쪽이 한다. schedule_changed 면 지금 예약이 함께 있다. */
 export class ScheduleRefused extends Error {
   constructor(readonly code: RefusedCode, readonly status: 400 | 404 | 409, readonly schedule?: Schedule) { super(ERROR_CODES[code].ko); }
@@ -129,6 +129,16 @@ export class Schedules {
     const nextAt = nextAfter({ ...clean, timeZone }, fromTomorrow && clean.repeat !== "once" ? endOfDay(now, timeZone) : now);
     if (nextAt === null) throw new ScheduleRefused("schedule_past", 400);
     return { when: clean, nextAt };
+  }
+
+  /** 같은 부름으로 이미 만든 예약. 지운 것과, 만든 지 10분이 지난 끝난 것은 견주지 않는다. */
+  sameCall(projectId: string, createKey: string): Schedule | null {
+    return this.rows("s.project_id = ? AND s.create_key = ? AND s.state <> 'removed' AND (s.state <> 'done' OR s.created_at > ?)", projectId, createKey, this.now() - 10 * 60_000)[0] ?? null;
+  }
+  /** 살아 있는 예약이 프로젝트마다 20개, 모두 50개에 닿았는가. */
+  full(projectId: string): boolean {
+    const n = this.store.db.query<{ mine: number; every: number }, [string]>("SELECT COALESCE(SUM(project_id = ?), 0) AS mine, COUNT(*) AS every FROM schedules WHERE state IN ('active','paused','missed')").get(projectId)!;
+    return n.mine >= 20 || n.every >= 50;
   }
 
   /** 새 예약을 적는다. 대표의 말이 맞는지, 몇 개까지인지는 부르는 쪽이 먼저 확인한다. 제목은 한 줄로 펴서 적고, 비었거나 길면 던진다. */

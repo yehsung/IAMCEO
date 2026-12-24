@@ -66,7 +66,7 @@ export function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
   return d.kind === "system" && d.text === PREP_TURN_TEXT;
 }
 /** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
-const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule"]);
+const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
 const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording" };
 /**
@@ -190,7 +190,7 @@ export class SecretaryTurns {
     const current = this.secretaryTurn(member.id);
     // 재실측 문제 14: 준비 턴(대표 말 아님)에는 대답 도구를 부르지 않는다. 준비 턴 글이 대표 칸에 남지 않게 서버가 막는다.
     if (current?.state.prep && SECRETARY_ACT_TOOLS.has(name)) return { text: "준비 턴입니다. 도구를 부르지 말고 '네' 한 마디로 끝내세요.", isError: true };
-    const acts = SECRETARY_ACT_TOOLS.has(name) && !(name === "post" && args.report_id !== undefined) && !(name === "rule" && args.action === "list");
+    const acts = SECRETARY_ACT_TOOLS.has(name) && !(name === "post" && args.report_id !== undefined) && !((name === "rule" || name === "schedule") && args.action === "list");
     if (current) {
       current.state.toolsInFlight++; current.state.lastToolAt = Date.now(); if (acts) current.state.acting++;
       // 3차 실측 N7: 답한 뒤에 부른 도구다(모델이 아직 일한다). 꼬리 끊기가 모델 왕복 창을 둔다(tailCutDue).
@@ -286,8 +286,8 @@ export class SecretaryTurns {
     entry.lastAt = Date.now();
     entry.inFlight = Math.max(0, entry.inFlight + (start ? 1 : -1));
     if (start) {
-      // rule(list)·post(report_id) 는 보기만 한다(진행판 보기와 같은 '확인하는 중').
-      const doing = (name === "rule" && args.action === "list") || (name === "post" && args.report_id !== undefined) ? "checking" : SECRETARY_DOING[name];
+      // rule(list)·post(report_id)·schedule(list) 는 보기만 한다(진행판 보기와 같은 '확인하는 중').
+      const doing = ((name === "rule" || name === "schedule") && args.action === "list") || (name === "post" && args.report_id !== undefined) ? "checking" : SECRETARY_DOING[name];
       if (doing) entry.doing = doing;
     }
     this.scheduleSecretarySlow(memberId, entry);

@@ -1122,7 +1122,8 @@ describe("terminal stream", () => {
   test("answering an approval moves a reader aside, and leaves someone typing alone", async () => {
     const f = await fixture(), r = await reader(f); await r.open();
     let held: unknown;
-    const answer = spyOn(f.runner, "answerApproval").mockImplementation(async () => { held = f.store.inputState(f.member.id).lease; return { ok: true } as any; });
+    const answer = spyOn(f.runner, "answerApproval").mockImplementation(async () => { held = f.store.inputState(f.member.id).lease; return { ok: true,
+      chosen: { n: 1, label: "Yes" }, prompt: { title: "Bash command", body: "ls", question: "Do you want to proceed?", options: [], fingerprint: "f" } } as any; });
     try {
       await f.orch.answerApproval(f.member.id, { fingerprint: "f", option: 1 });
       expect(held).toBeNull();

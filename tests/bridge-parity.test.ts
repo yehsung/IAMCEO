@@ -264,6 +264,35 @@ describe("프로토콜", () => {
   }, 20_000);
 });
 
+describe("한 덩어리로 온 요청들의 답 차례", () => {
+  // 바로 던진 오류, 바로 나오는 답, 서버에 묻지 않고 만드는 도구 답은 끝나는 박자가 다르다. 그 차례까지 SDK 때와 같아야 한다.
+  const KINDS: Record<string, (id: number) => object> = {
+    ping: id => rpc(id, "ping"), 없음: id => rpc(id, "없음"), 연결: id => rpc(id, "initialize", HELLO), "틀린 연결": id => rpc(id, "initialize", {}),
+    "틀린 목록": id => rpc(id, "tools/list", { cursor: 1 }), "틀린 호출": id => rpc(id, "tools/call", { name: 1 }), "틀린 ID": id => tool(id, "post", { operation_id: "x" }), task: id => tool(id, "post", {}, { task: {} }),
+  };
+  const chunk = (...items: object[]) => items.map(item => `${JSON.stringify(item)}\n`).join("");
+
+  test("두 가지씩 앞뒤로 붙인 모든 짝", async () => {
+    const pairs = Object.values(KINDS).flatMap(a => Object.values(KINDS).map(b => [a, b] as const));
+    const ran = await both(async b => { for (const [i, [first, second]] of pairs.entries()) { b.send(chunk(first(i * 2), second(i * 2 + 1))); await b.replies(i * 2 + 2); } });
+    expect(ran.out.trim().split("\n")).toHaveLength(pairs.length * 2);
+    expect(ran.seen).toEqual([]);
+  }, 20_000);
+
+  test("모두 한 덩어리로, 같은 id 와 취소를 섞어서", async () => {
+    const all = Object.values(KINDS), cancel = (requestId: number) => note("notifications/cancelled", { requestId, reason: "그만" });
+    const ran = await both(async b => {
+      b.send(chunk(...all.map((make, i) => make(i)))); await b.replies(all.length);
+      b.send(chunk(...all.toReversed().map((make, i) => make(i)))); await b.replies(all.length * 2);
+      // 같은 덩어리의 취소는 앞선 것에만 듣고, 같은 id 를 다시 썼으면 나중 것에만 듣는다.
+      b.send(chunk(...all.flatMap((make, i) => [make(i + 100), cancel(i + 100)]))); await b.sync();
+      b.send(chunk(...all.flatMap((make, i) => [cancel(i + 200), make(i + 200)]))); await b.sync();
+      b.send(chunk(...all.flatMap(make => [make(300), make(300)]), cancel(300))); await b.sync();
+    });
+    expect(ran.seen).toEqual([]);
+  }, 20_000);
+});
+
 describe("잘못된 params 의 오류 글", () => {
   const WRONG = [null, 1, 1.5, "글", true, [], [1], {}, { a: 1 }];
   /** 값 안의 모든 자리를 하나씩 틀린 값으로 바꾸거나 뺀 것들. */
@@ -409,6 +438,41 @@ describe("긴 기다림과 취소", () => {
       await Bun.sleep(100);
     }, reply).then(ran => expect(ran.seen.map(s => JSON.parse(s.body).args.title)).toEqual(["오래", "다시", "영"]));
     expect(aborted).toBe(2);
+  }, 20_000);
+
+  test("같은 id 로 두 번 불러 하나를 취소하면 나중 것만 끊고 앞선 것의 답은 나간다", async () => {
+    const cut = new Map<string | null, () => void>();
+    const ran = await both(async b => {
+      b.send(tool(1, "post", { title: "앞" })); await b.requests("/agent/tool", 1);
+      b.send(tool(1, "post", { title: "뒤" })); await b.requests("/agent/tool", 2);
+      b.send(note("notifications/cancelled", { requestId: 1 })); await b.replies(1);
+      await Bun.sleep(100);
+    }, async (_path, body, _nth, req) => {
+      const title = (body.args as Json).title;
+      // 뒤의 것이 끊긴 다음에야 앞의 것에 답한다.
+      if (title === "뒤") { const res = await never(req); cut.get(req.headers.get("host"))?.(); return res; }
+      await new Promise<void>(done => cut.set(req.headers.get("host"), done));
+      return Response.json({ text: "앞의 답" });
+    });
+    expect(ran.out).toBe('{"result":{"content":[{"type":"text","text":"앞의 답"}]},"jsonrpc":"2.0","id":1}\n');
+  }, 20_000);
+
+  test("지원하지 않는 task 에 딸린 요청의 progress 는 보내지 않고 stderr 에만 남긴다", async () => {
+    const related = (taskId: string) => ({ _meta: { progressToken: 1, "io.modelcontextprotocol/related-task": { taskId } } });
+    const slow: Reply = async () => { await Bun.sleep(1000); return Response.json({ text: "끝" }); };
+    // stderr 의 코드 조각과 호출 자리는 파일이 달라 다르다. 글만 견준다.
+    const play = (taskId: string) => async (command: string[]) => {
+      const { err, ...rest } = await trace(command, async b => { b.send(tool(1, "post", {}, related(taskId))); await b.until("답", () => b.out.includes('"result"')); }, slow, { IAMCEO_PROGRESS_MS: "700" });
+      return { ...rest, failed: err.match(/^progress 전송 실패:|^error: .*/gm) };
+    };
+    const [old, now] = await Promise.all([OLD, NOW].map(play("t")));
+    expect(now).toEqual(old!);
+    expect(now!.out.trim().split("\n")).toHaveLength(1);
+    expect(now!.failed!.join("")).toContain("Cannot enqueue task message");
+    // 빈 이름은 딸린 task 가 없는 것과 같다.
+    const [oldEmpty, nowEmpty] = await Promise.all([OLD, NOW].map(play("")));
+    expect(nowEmpty).toEqual(oldEmpty!);
+    expect(nowEmpty!.out).toContain("notifications/progress");
   }, 20_000);
 
   test("여러 호출을 한꺼번에 받아 끝나는 차례로 답한다", async () => {

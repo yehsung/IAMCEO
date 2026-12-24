@@ -121,23 +121,27 @@ function validEnvelope(message: unknown): message is Obj & { method: string; par
 /** 표준 입력을 읽기 시작한다. 표준 출력에는 JSON-RPC 줄만 쓴다. */
 export function serveStdio(serverInfo: { name: string; version: string }, handlers: McpHandlers): void {
   const running = new Map<unknown, AbortController>();
+  let reading = true;
   const send = (message: object) => { process.stdout.write(`${JSON.stringify(message)}\n`); };
 
-  const methods = new Map<string, (params: Obj | undefined, ctx: RequestContext) => unknown>([
-    ["ping", () => ({})],
+  async function callTool(params: Obj, ctx: RequestContext) {
+    const { ["__proto__"]: _ignored, ...args } = (params.arguments ?? {}) as Obj;
+    const result = await handlers.callTool(params.name as string, args, ctx);
+    checkResult(result.content);
+    return result;
+  }
+
+  // 틀린 params 는 바로 던지고 답은 Promise 로 돌려준다. 한 덩어리로 온 요청들의 답이 SDK 때와 같은 차례로 나가게 하려는 것이다
+  // (Promise 를 거친 답은 몇 박자 늦어, 바로 던진 오류가 먼저 나간다).
+  const methods = new Map<string, (params: Obj | undefined, ctx: RequestContext) => Promise<unknown>>([
+    ["ping", () => Promise.resolve({})],
     ["initialize", params => {
       check(INITIALIZE, params);
       const asked = params!.protocolVersion as string;
-      return { protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0], capabilities: { tools: {} }, serverInfo };
+      return Promise.resolve({ protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0], capabilities: { tools: {} }, serverInfo });
     }],
     ["tools/list", (params, ctx) => { check(LIST_TOOLS, params); return handlers.listTools(ctx); }],
-    ["tools/call", async (params, ctx) => {
-      check(CALL_TOOL, params);
-      const { ["__proto__"]: _ignored, ...args } = (params!.arguments ?? {}) as Obj;
-      const result = await handlers.callTool(params!.name as string, args, ctx);
-      checkResult(result.content);
-      return result;
-    }],
+    ["tools/call", (params, ctx) => { check(CALL_TOOL, params); return callTool(params!, ctx); }],
   ]);
 
   function onRequest(id: unknown, method: string, params: Obj | undefined): void {
@@ -149,7 +153,12 @@ export function serveStdio(serverInfo: { name: string; version: string }, handle
       signal: abort.signal,
       progressToken: (params?._meta as { progressToken?: string | number } | undefined)?.progressToken,
       progress(progress, message) {
-        if (!abort.signal.aborted) send({ method: "notifications/progress", params: { progressToken: ctx.progressToken, progress, message }, jsonrpc: "2.0" });
+        if (abort.signal.aborted) return;
+        // SDK 때처럼, 읽기를 멈춘 뒤이거나 우리가 지원하지 않는 task 에 딸린 요청이면 보내지 않고 까닭만 stderr 에 남긴다.
+        const taskId = (params?._meta as Record<string, { taskId: string } | undefined> | undefined)?.[RELATED_TASK]?.taskId;
+        const refused = !reading ? "Not connected" : taskId ? "Cannot enqueue task message: taskStore and taskMessageQueue are not configured" : undefined;
+        if (refused) console.error("progress 전송 실패:", new Error(refused));
+        else send({ method: "notifications/progress", params: { progressToken: ctx.progressToken, progress, message }, jsonrpc: "2.0" });
       },
     };
     // 두 번 넘긴 뒤에 시작한다: 같은 덩어리에 취소가 함께 왔으면 서버로 요청을 보내지 않는다.
@@ -190,6 +199,7 @@ export function serveStdio(serverInfo: { name: string; version: string }, handle
     if ((buffer?.length ?? 0) + chunk.length > MAX_BUFFER) {
       // 줄이 끝없이 길면 그만 읽는다. 하던 요청을 모두 끊고, 남은 일이 없으니 프로세스가 끝난다.
       buffer = undefined;
+      reading = false;
       process.stdin.off("data", onData);
       process.stdin.pause();
       for (const abort of running.values()) abort.abort();

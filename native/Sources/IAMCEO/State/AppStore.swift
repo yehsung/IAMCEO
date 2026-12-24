@@ -98,6 +98,12 @@ final class AppStore: ProjectManagementStore {
     let isDemo: Bool
     var projects: [ProjectSummary] { bootstrap?.projects ?? [] }
     private(set) var messages: [Message] = []
+    /// 0.4.0(C9): 홈이 대화 글에서 쓰는 것만. 글이 바뀔 때마다 홈이 다시 계산되지 않게, 이것이 바뀔 때만 다시 넣는다.
+    /// 보내지 못했고 다시 보내지도 않은 내 글(unresolvedDeliveries), 홈 '최근'에 오를 보고(recentReports).
+    private(set) var failedDeliveries: [Message] = []
+    private(set) var latestReports: [Message] = []
+    /// 홈 '최근'의 줄 수.
+    static let latestReportLimit = 5
     private(set) var members: [Member] = []
     private(set) var decisions: [Decision] = []
     private(set) var todos: [Todo] = []
@@ -540,7 +546,13 @@ final class AppStore: ProjectManagementStore {
         // PM 이 없는 사이를 지나면(앞 PM 이 닫히고 새 PM 을 띄우는 중) 그 앞의 PM(parkedTeamPM)을 쓴다.
         let teamProject = stateProjectID
         let teamPM = secretaryPMID ?? parkedTeamPM.flatMap { parked in teamProject.map { parked.projectID.utf8.elementsEqual($0.utf8) } == true ? parked.pmID : nil }
-        if messages != (state?.messages ?? []) { messages = state?.messages ?? [] }
+        if messages != (state?.messages ?? []) {
+            let next = state?.messages ?? []
+            messages = next
+            let failed = unresolvedDeliveries(next, status: "failed"), reports = recentReports(next, limit: Self.latestReportLimit)
+            if failedDeliveries != failed { failedDeliveries = failed }
+            if latestReports != reports { latestReports = reports }
+        }
         if members != (state?.members ?? []) { members = state?.members ?? [] }
         if decisions != (state?.decisions ?? []) { decisions = state?.decisions ?? [] }
         if todos != (state?.todos ?? []) { todos = state?.todos ?? [] }

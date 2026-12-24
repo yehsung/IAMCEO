@@ -78,6 +78,23 @@ import XCTest
         ("대화 글", { if !$0.messages.isEmpty { $0.messages[$0.messages.count - 1].body = "바꾼 대화 글" } }),
     ]
 
+    /// 홈은 대화 글을 통째로 읽지 않고 '최근' 보고와 보내지 못한 글만 읽는다(C9).
+    private static let homeMessages: [Change] = [
+        ("보고가 옴", { state in
+            let at = state.messages.last?.at ?? ""
+            state.messages.append(Message(id: "home-report", projectId: state.project.id, at: at, who: "새 팀장", kind: "완료", body: "새로 온 완료 보고"))
+        }),
+        ("보내지 못한 글", { state in
+            let at = state.messages.last?.at ?? ""
+            state.messages.append(Message(id: "home-failed", projectId: state.project.id, at: at, mine: true, body: "못 보낸 글", delivery: "failed"))
+            state.deliveryNotices = DeliveryNotices(version: 2, members: [], unassigned: UnassignedDeliverySummary(undeliveredCount: 1, unknownCount: 0, needsOwnerCount: 1))
+        }),
+        ("다시 보낸 글", { state in
+            let at = state.messages.last?.at ?? ""
+            state.messages.append(Message(id: "home-again", projectId: state.project.id, at: at, mine: true, body: "못 보낸 글", delivery: "delivered"))
+        }),
+    ]
+
     private func connected() async throws -> AppStore {
         let store = AppLanguage.withOverride(.ko) { AppStore(demo: true) }
         try await waitUntil(store) { $0.connectionStatus == .connected && $0.state != nil && $0.canWrite }
@@ -99,7 +116,7 @@ import XCTest
         guard ok else { throw XCTSkip("보기 서버가 준비되지 않았다") }
     }
 
-    private func check(_ label: String, _ store: AppStore, _ router: Router, size: CGSize = CGSize(width: 900, height: 1400), except: CGRect = .null, moving: Int, _ content: () -> some View) async throws {
+    private func check(_ label: String, _ store: AppStore, _ router: Router, size: CGSize = CGSize(width: 900, height: 1400), except: CGRect = .null, extra: [Change] = [], moving: Int, _ content: () -> some View) async throws {
         let intake = MacAttachmentIntake()
         func open() -> Screen {
             Screen(content().environment(intake).environment(store).environment(store.drafts).environment(router).environment(\.ceWide, true)
@@ -112,7 +129,7 @@ import XCTest
         _ = kept.picture()
         try await Task.sleep(for: .milliseconds(300))
         var last = try XCTUnwrap(kept.picture()), moved: [String] = []
-        for change in Self.changes + [("상태 없음", { _ in })] {
+        for change in Self.changes + extra + [("상태 없음", { _ in })] {
             if change.name == "상태 없음" { store.state = nil }
             else {
                 var next = try XCTUnwrap(store.state)
@@ -217,7 +234,7 @@ import XCTest
 
     func testHomeFollowsEveryPartOfTheState() async throws {
         let store = try await connected(); defer { store.prepareForReplacement() }
-        try await check("홈", store, Router(destination: .home), moving: 5) { HomeView(host: nil) }
+        try await check("홈", store, Router(destination: .home), extra: Self.homeMessages, moving: 5) { HomeView(host: nil) }
     }
     func testInboxFollowsEveryPartOfTheState() async throws {
         let store = try await connected(); defer { store.prepareForReplacement() }

@@ -4553,7 +4553,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   listMessagesAround(projectId: string, messageId: string, limit = 41): Message[] {
-    this.requireProject(projectId);
+    // 있는지만 본다. 프로젝트를 통째로 조립하면 설정을 읽는 쿼리가 스물 넘게 든다.
+    if (!this.row("SELECT 1 FROM projects WHERE id = ?", projectId)) this.requireProject(projectId);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ApiError(400, "대화 조회 조건이 잘못되었습니다", "INVALID_MESSAGE_PAGE_QUERY");
     const anchor = this.requireMessage(messageId);
     if (anchor.projectId !== projectId) throw new ApiError(404, "메시지를 찾을 수 없습니다", "message_not_found");

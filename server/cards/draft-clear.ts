@@ -79,7 +79,9 @@ export class DraftClear {
   private async look(member: Member, now: number): Promise<void> {
     const { store } = this.port, open = this.open(member), pending = member.cli === "claude" && member.paneId ? store.listPending(member.id) : [];
     // 전달은 몇 분마다 다시 해 보므로 그때마다 보류가 잠깐 풀린다. 한 번 막힌 것을 보았으면 글이 없어질 때까지 막힌 것으로 본다.
-    const blocked = pending.length > 0 && (!!open || this.seen.has(member.id) || pending.some(heldByInput) || store.pumpVerdict(member.id)?.code === "input_hold");
+    // 다시 넣어 보는 짧은 동안에는 기다리는 전달이 없는 것처럼 보인다. 그때 카드를 거두거나 시각을 새로 세지 않는다.
+    const waiting = pending.length > 0 || member.cli === "claude" && !!member.paneId && store.hasUndelivered(member.id);
+    const blocked = waiting && (!!open || this.seen.has(member.id) || pending.some(heldByInput) || store.pumpVerdict(member.id)?.code === "input_hold");
     const draft = blocked ? await this.port.draft(member) : "empty";
     // 지금 읽을 수 없으면 글이 없어졌는지 모른다. 그 터미널이 그대로인 동안은 카드와 센 시각을 둔다.
     if (!draft && (!open || open.target.terminalId === member.paneId)) return;
@@ -88,7 +90,7 @@ export class DraftClear {
     const key = `${draft.terminalId} ${draft.hash}`, seen = this.seen.get(member.id);
     if (seen?.key !== key) { this.seen.set(member.id, { key, at: now, keepable: draftKeepable(draft.text) }); return; }
     // 읽는 동안 들어갔을 수 있다.
-    if (now - seen.at < DRAFT_ASK_MS || !store.listPending(member.id).length) return;
+    if (now - seen.at < DRAFT_ASK_MS || !store.hasUndelivered(member.id)) return;
     if (!seen.keepable) { const id = this.stuckId(member, key); if (!store.getMessage(id)) this.port.stuck(member, id); return; }
     if (!this.answered(member, draft)) this.ask(member, draft);
   }

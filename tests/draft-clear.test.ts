@@ -27,6 +27,12 @@ const block = async (t: Env, text = TEXT) => {
   await t.orch.assign(t.project.id, "web", { text: "기다리던 일 @fake:post=끝" });
   await t.waitFor("입력 보류", () => t.store.listPending(t.m.id).some(d => d.holdReason === "input_busy"));
 };
+/** 다시 넣어 보는 짧은 동안을 지나, 입력칸에 막혀 기다리는 전달. */
+const held = async (t: Env) => {
+  const find = () => t.store.listPending(t.m.id).find(d => d.holdReason === "input_busy");
+  await t.waitFor("입력 보류", () => !!find());
+  return find()!;
+};
 /** 막힌 것을 처음 본 뒤 ms 가 지나 다시 살핀다. */
 let clock = Date.now();
 const later = async (t: Env, ms = DRAFT_ASK_MS) => { await t.draftClear.check(clock); await t.draftClear.check(clock += ms); };
@@ -76,15 +82,32 @@ describe("카드", () => {
     expect(t.store.requireDecision(cards(t)[0]!.decisionId).status).toBe("closed");
   }, 30_000);
 
+  test("다시 넣어 보는 동안 살펴도 카드를 거두거나 시각을 새로 세지 않는다", async () => {
+    const t = await setup();
+    await block(t); await t.draftClear.check(clock);
+    const during = async (at: number) => {
+      const d = await held(t);
+      t.store.setDeliveryStatus(d.id, "delivering");
+      expect(t.store.listPending(t.m.id)).toEqual([]);
+      await t.draftClear.check(at);
+      t.store.setDeliveryStatus(d.id, "held", { holdReason: "input_busy" });
+    };
+    await during(clock + DRAFT_ASK_MS / 2);
+    await t.draftClear.check(clock += DRAFT_ASK_MS);
+    expect(cards(t)).toHaveLength(1);
+    await during(clock += 30_000);
+    expect(cards(t)).toMatchObject([{ state: "asked" }]);
+  }, 30_000);
+
   test("그대로 두면 같은 글로 다시 묻지 않고 지연 알림도 겹치지 않는다. 글이 바뀌면 다시 묻는다", async () => {
     const t = await setup();
     await block(t);
-    expect(t.draftClear.covers(t.member(t.m.id), t.store.listPending(t.m.id)[0]!)).toBe(false);
+    expect(t.draftClear.covers(t.member(t.m.id), await held(t))).toBe(false);
     await later(t); await answer(t, "keep");
     expect(pressed(t)).toEqual([]);
     await later(t);
     expect(cards(t)).toHaveLength(1);
-    expect(t.draftClear.covers(t.member(t.m.id), t.store.listPending(t.m.id)[0]!)).toBe(true);
+    expect(t.draftClear.covers(t.member(t.m.id), await held(t))).toBe(true);
     const notices = () => t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.kind === "막힘").length, before = notices();
     t.orch.notifyDelayedDeliveries(Date.now() + 40 * 60_000);
     expect(notices()).toBe(before);
@@ -119,13 +142,13 @@ describe("지금 읽을 수 없거나 되살릴 수 없는 글", () => {
     await block(t); await later(t); await answer(t, "keep");
     t.core.setDraft(t.m.id, "이대로 고쳐 주세요 [Pasted text #1 +42 lines]");
     await t.draftClear.check(clock += 1);
-    expect(t.draftClear.covers(t.member(t.m.id), t.store.listPending(t.m.id)[0]!)).toBe(false);
+    expect(t.draftClear.covers(t.member(t.m.id), await held(t))).toBe(false);
     await later(t); await later(t);
     expect(cards(t)).toHaveLength(1);
     const stuck = t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.kind === "막힘");
     expect(stuck).toHaveLength(1);
     expect(`${stuck[0]!.title} ${stuck[0]!.body}`).toContain("붙여넣은 글이나 긴 글이 남아 있는데");
-    expect(t.draftClear.covers(t.member(t.m.id), t.store.listPending(t.m.id)[0]!)).toBe(true);
+    expect(t.draftClear.covers(t.member(t.m.id), await held(t))).toBe(true);
     expect(pressed(t)).toEqual([]);
   }, 30_000);
 });

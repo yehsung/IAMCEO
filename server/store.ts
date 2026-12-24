@@ -5229,6 +5229,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   markDeliveryUrgent(id: string): void { this.run("UPDATE deliveries SET urgent = 1 WHERE id = ? AND status IN ('queued','held','delivering')", id); }
 
   /** 아직 전달되지 않은 것(queued·held), 넣은 순서대로. */
+  /** 아직 들어가지 못한 전달이 있는가. 다시 넣어 보는 짧은 동안('delivering')도 센다. */
+  hasUndelivered(memberId: string): boolean {
+    return !!this.row("SELECT 1 FROM deliveries WHERE member_id = ? AND status IN ('queued','held','delivering') LIMIT 1", memberId);
+  }
+
   listPending(memberId: string): Delivery[] {
     return this.rows("SELECT * FROM deliveries WHERE member_id = ? AND status IN ('queued','held') ORDER BY rowid", memberId).map(toDelivery);
   }

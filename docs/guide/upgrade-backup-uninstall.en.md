@@ -57,10 +57,11 @@ iamceo rollback --dry-run   # see what it would roll back first
 iamceo rollback
 ```
 
-This returns to the version before the last `iamceo upgrade`. Quit the app first. The options are `--yes` (below), `--dry-run` and `--timeout <seconds>` (how long to wait for the restored version to be ready). It shows the version running now and when the upgrade was recorded.
+This returns to the version before the last `iamceo upgrade`. Quit the app first. The options are `--yes`, `--stop-programs` and `--database-copy` (below), `--dry-run` and `--timeout <seconds>` (how long to wait for the restored version to be ready). It shows the version running now and when the upgrade was recorded.
 
 - **It rolls back only when the version running now is the one that upgrade installed.** If you changed the version after that through a DMG, the install script or Homebrew (or git directly, for a source checkout), it changes nothing and refuses, so you do not skip several versions back or get an old database copy.
-- If the new version moved the database structure up, the database copy taken before the upgrade is restored too. That needs `--yes` to proceed.
+- **Going back from 0.4.0 to 0.3.4 keeps your chats and decisions.** Instead of restoring a copy, the current database is changed into the form the older version opens. If something has to finish first, such as a program the team keeps running or a file restore in progress, nothing is changed and you are told why (`--stop-programs` stops the programs too). Scheduled tasks do not run on the older version and continue after you upgrade again. To go back to the pre-upgrade copy as before, add `--yes --database-copy`.
+- Otherwise, if the new version moved the database structure up, the database copy taken before the upgrade is restored too. That needs `--yes` to proceed.
 - In that case **conversations and decisions made after the upgrade are not in the restored database.** They are not deleted; they are kept aside in `~/.iamceo/upgrades/<id>/after-upgrade-<time>/`, and that folder is never removed when old upgrade records are cleaned up. The rollback tells you where it is.
 - A rollback puts the app (or the commit, for a source checkout) back first and then the database. If anything fails on the way, it puts everything back as it was and starts the server again. The record is left as it was, so you can run `iamceo rollback` again once the cause is fixed. A source checkout with uncommitted changes is refused before the server is stopped.
 - The two most recent upgrade records (`~/.iamceo/upgrades`) are kept whole; older ones lose their large copies (the previous app, the pre-upgrade database copy). An upgrade that was rolled back once is not rolled back again.
@@ -75,12 +76,12 @@ While it runs, the server makes a checked backup in `~/.iamceo/backups` **once a
 | In a backup | Not in a backup (keep these yourself) |
 |---|---|
 | The database (conversations, decisions, to-dos, work, the file list, settings) | Files in your project folders (keep your code in git or similar) |
-| The attachments conversations and files refer to | Claude Code and Codex sign-ins and session records |
+| The attachments conversations and files refer to | Claude Code, Codex and Antigravity CLI sign-ins and session records |
 | `config.json` (with the access code), and `apns.json` if there is one | The iPhone push key (`.p8`) |
 | | Role instructions you edited in `~/.iamceo/roles` (`<kind>.md`, `<kind>.extra.md`) |
 
 - A backup records a hash for every file and checks the database's integrity. The heavy checks run apart from the server, so the app does not stall while a backup runs.
-- On a Mac disk (APFS) attachments are cloned into the backup, so they take no extra space; only the database copy is new. Changing an original file later does not change the copy in the backup.
+- On a Mac disk (APFS) attachments and the database are cloned into the backup, so only what changed takes extra space. Once a week a full separate copy of the database is made. Changing an original file later does not change the copy in the backup.
 - **A backup contains the access code as it is.** Treat a copy like a password. Keys of devices connected with a QR code are stored only as hashes.
 - Backups sit on the same disk, so they do not protect against a disk failure. A cloned attachment shares the same spot on the disk with the original and with every backup: if that spot goes bad, the attachment breaks in the original and in every backup at once, and backups made before then are refused by the check when you restore. Copy the newest `snapshot-<id>` folder to another disk, such as an external disk or another Mac; a copy on another disk is a full, independent copy.
 - If the backup folder holds `pre-<commit>-<date>-<time>` folders (a database copy made before a deploy) or `app-pre-<version>-<date>-<time>` folders (the app moved aside before an install), the server keeps only the newest 3 of each kind at every backup, and never removes one less than a day old. Pre-migration database copies (`~/.iamceo/iamceo.db.pre-v*.bak`) are likewise trimmed to the newest 3 (plus any from the last day) each time the server starts.

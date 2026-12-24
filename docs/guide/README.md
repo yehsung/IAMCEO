@@ -5,7 +5,7 @@ For people who install and use IAMCEO. Implementation contracts and internals ar
 
 | 한국어 | English | 무엇을 · What |
 |---|---|---|
-| [시작하기](getting-started.md) | [Getting started](getting-started.en.md) | 준비물 점검표, 설치, 첫 프로젝트, 용어, 보고 언어 · Checklist, install, first project, terms, report language |
+| [시작하기](getting-started.md) | [Getting started](getting-started.en.md) | 준비물 점검표, 설치, 첫 프로젝트, 비서 모드, 용어, 보고 언어 · Checklist, install, first project, assistant mode, terms, report language |
 | [문제 해결](troubleshooting.md) | [Troubleshooting](troubleshooting.en.md) | 실행 환경 점검, 자주 막히는 곳, 진단 파일, 역할 지침 고치기 · Self-check, common problems, diagnostic file, role rules |
 | [iPhone 연결](iphone.md) | [Connecting an iPhone](iphone.en.md) | Tailscale, MagicDNS, 연결 QR, 알림의 조건 · Tailscale, MagicDNS, the pairing QR, when notifications work |
 | [업그레이드·백업·제거](upgrade-backup-uninstall.md) | [Upgrade, backup and uninstall](upgrade-backup-uninstall.en.md) | 새 버전, 되돌리기, 백업과 새 Mac, 보존 기한, 프로젝트 내보내기·삭제, 완전히 멈추기 · Updating, rolling back, backups and a new Mac, retention, project export and deletion, stopping everything |

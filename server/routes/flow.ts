@@ -9,7 +9,7 @@ const FlowSchema = z.strictObject({
   interject: z.boolean().optional(), provisional: z.boolean().optional(),
   provisionalWaitMinutes: z.number().int().min(PROVISIONAL_WAIT_MINUTES.min).max(PROVISIONAL_WAIT_MINUTES.max).optional(),
   checkpoints: z.boolean().optional(), github: z.boolean().optional(), programs: z.boolean().optional(),
-  briefing: z.boolean().optional(), briefingTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(), suggestions: z.boolean().optional(),
+  briefing: z.boolean().optional(), briefingTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(), suggestions: z.boolean().optional(), commitWithoutAsking: z.boolean().optional(),
 });
 
 export function flowRoutes({ store, route, parseBody, strictQuery, activeProject }: RouteKit): Route[] {

@@ -141,8 +141,12 @@ export function savedFlow(store: FlowStore, projectId: string): ProjectFlow {
     briefing: secretary && pick("briefing", true),
     briefingTime: typeof saved.briefingTime === "string" && isTime(saved.briefingTime) ? saved.briefingTime : DEFAULT_BRIEFING_TIME,
     suggestions: secretary && pick("suggestions", true),
+    ...(typeof saved.commitWithoutAsking === "boolean" ? { commitWithoutAsking: saved.commitWithoutAsking } : {}),
   };
 }
+
+/** 커밋도 대표 승인을 받는 프로젝트인가. 비서 모드의 '맡은 일 안의 커밋은 묻지 않는다'를 끈 곳이고, 고른 적이 없으면 아니다. */
+export const asksToCommit = (store: FlowStore, projectId: string): boolean => savedFlow(store, projectId).commitWithoutAsking === false;
 
 /** 이 프로젝트에서 그 기능이 지금 듣는가(기능이 되고, 켜져 있음). 아직 안 되는 기능이면 DB 를 읽지 않는다. */
 export function flowOn(store: FlowStore, projectId: string, feature: FlowFeature, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): boolean {

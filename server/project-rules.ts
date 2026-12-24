@@ -33,8 +33,10 @@ import { isMemoryNotice, LIST_NOTICE_HEAD, memoryNotice, PAST_NOTICE } from "./o
 import { ownerWrote } from "./review-notes.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ApiError, type Store } from "./store.ts";
-import { isPm, PM_TELL_OWNER, pmDirectNotice, secretaryModeWorkerNotice } from "./secretary.ts";
+import { commitRuleNotice, isPm, PM_TELL_OWNER, pmDirectNotice, secretaryModeWorkerNotice } from "./secretary.ts";
 import { secretaryBook } from "./secretary-book.ts";
+import { staysLead } from "./secretary-carry.ts";
+import { asksToCommit } from "./project-flow.ts";
 import { confirmQuote } from "./secretary-asked.ts";
 
 /** 프로젝트마다 살아 있는 규칙 수의 한도. 지침이 끝없이 길어지지 않게 한다. */
@@ -387,14 +389,15 @@ const RULE_GUARD = "지침의 승인 규칙을 넓히지 않는다(승인이 필
 /**
  * 알릴 것의 종류. add·remove·compacted 는 대표 상시 규칙, secretary_on·secretary_off 는 0.3.0 비서 모드를 켜고 끔(깨어 있는 팀장에게 지침의
  * '비서 모드' 절이 바뀐 것을 알린다, noteSecretaryModeChange). pm_direct 는 0.3.5 PM 이 직접 글을 거절하기 시작함(notePmRefusesPeers).
- * address 는 0.4.0 대표를 부르는 이름이 바뀜(noteOwnerAddressChange), memory 는 대표에 대한 기억이 바뀜(noteOwnerMemoryChange). 둘 다 실을 때의 값을 읽는다. 같은 표를 쓰고 takeRuleNotice 가 싣는다(memory 만 takeMemoryNotice).
+ * address 는 0.4.0 대표를 부르는 이름이 바뀜(noteOwnerAddressChange), memory 는 대표에 대한 기억이 바뀜(noteOwnerMemoryChange),
+ * commit 은 묻지 않고 커밋을 켜거나 끔(noteCommitRuleChange). 셋 다 실을 때의 값을 읽는다. 같은 표를 쓰고 takeRuleNotice 가 싣는다(memory 만 takeMemoryNotice).
  */
-type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off" | "pm_direct" | "address" | "memory";
+type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off" | "pm_direct" | "address" | "memory" | "commit";
 const MODE_NOTICES: ReadonlySet<string> = new Set(["secretary_on", "secretary_off"]);
 /** 규칙이 아닌 알림. 규칙 글(ruleNoticeText)에 넘기지 않는다. */
-const NOT_RULES: ReadonlySet<string> = new Set([...MODE_NOTICES, "pm_direct", "address", "memory"]);
+const NOT_RULES: ReadonlySet<string> = new Set([...MODE_NOTICES, "pm_direct", "address", "memory", "commit"]);
 /** 한 세션에 하나면 되는 알림. */
-const ONCE_NOTICES: ReadonlySet<string> = new Set(["compacted", "pm_direct", "address", "memory"]);
+const ONCE_NOTICES: ReadonlySet<string> = new Set(["compacted", "pm_direct", "address", "memory", "commit"]);
 
 /** 이 세션에 다음 봉투와 함께 알릴 것을 적는다. 같은 것이 하나면 되는 알림은 이미 적혀 있으면 또 적지 않는다. */
 function noteRuleNotice(db: Database, member: Member, kind: NoticeKind, ruleId: string | null): void {
@@ -467,7 +470,7 @@ export function changeProjectRule(host: RuleToolHost, actor: Member, change: Rul
       : `대표 결정 기록 #${rule.id} 를 뺐습니다.${reach}`;
   }
   // 0.3.0(S6): 비서 모드의 PM 은 대표에게 직접 말하지 않는다(owner_notify). 모드가 꺼진 프로젝트는 예전 글 그대로다.
-  const tell = isPm(host.store, actor) ? `. ${PM_TELL_OWNER}` : ". 대표에게 상시 규칙으로 남겼다고 한 줄 알리세요";
+  const tell = isPm(host.store, actor) && !staysLead(host.store, actor) ? `. ${PM_TELL_OWNER}` : ". 대표에게 상시 규칙으로 남겼다고 한 줄 알리세요";
   return `상시 규칙 #${rule.id} 를 ${verb}.${reach}${change.action === "add" ? tell : ""}`;
 }
 
@@ -675,7 +678,7 @@ export function noteSecretaryModeChange(store: Store, projectId: string, enabled
     for (const member of store.listMembers(projectId)) {
       if (member.kind !== "worker" || member.status === "asleep") continue;
       if (member.origin === "manual") {
-        store.enqueue({ projectId, memberId: member.id, kind: "system", text: secretaryModeWorkerNotice(enabled, lead?.name ?? "총괄"), wake: false });
+        store.enqueue({ projectId, memberId: member.id, kind: "system", text: secretaryModeWorkerNotice(enabled, lead?.name ?? "총괄", asksToCommit(store, projectId)), wake: false });
         noted++;
         continue;
       }
@@ -704,6 +707,21 @@ export function notePmRefusesPeers(store: Store, pm: Member): void {
       if (member.kind !== "worker" || member.cli !== "claude" || member.status === "asleep") continue;
       if (member.origin === "manual") store.enqueue({ projectId: pm.projectId, memberId: member.id, kind: "system", text: pmDirectNotice(pm.name), wake: false });
       else noteRuleNotice(store.db, member, "pm_direct", null);
+    }
+  });
+}
+
+/**
+ * 0.4.0: '묻지 않고 커밋'을 켜거나 껐다. 승인 범위가 달라지므로 깨어 있는 팀장과 PM 에게 다음 봉투에 한 번 알린다. 깨우거나 다시 열지 않고, 잠든 세션은 다음에 열 때
+ * 지침으로 받는다. 비서 모드가 꺼진 프로젝트에는 그 줄이 없어 알릴 것이 없다.
+ */
+export function noteCommitRuleChange(store: Store, projectId: string): void {
+  if (!projectRules(store).available() || !store.secretaryModeOn(projectId)) return;
+  store.transaction(() => {
+    for (const member of store.listMembers(projectId)) {
+      if (member.kind !== "worker" && member.kind !== "conductor" || member.status === "asleep") continue;
+      if (member.origin === "manual") store.enqueue({ projectId, memberId: member.id, kind: "system", text: commitRuleNotice(asksToCommit(store, projectId)), wake: false });
+      else noteRuleNotice(store.db, member, "commit", null);
     }
   });
 }
@@ -880,11 +898,12 @@ export function takeRuleNotice(store: Store, member: Member): Delivery | null {
     // 0.3.0(S9): 비서·PM 은 결정 기록 모양으로 받는다(지침 맨 앞 절과 같다).
     const style = member.kind === "secretary" || isPm(store, member) ? "decisions" : "rules";
     const ruleText = rules.length ? ruleNoticeText(store, member.projectId, rules.map((n) => ({ kind: n.kind, ruleId: n.rule_id })), style) : null;
-    const modeText = mode ? secretaryModeWorkerNotice(mode.kind === "secretary_on", store.getConductor(member.projectId)?.name ?? "총괄") : null;
+    const modeText = mode ? secretaryModeWorkerNotice(mode.kind === "secretary_on", store.getConductor(member.projectId)?.name ?? "총괄", asksToCommit(store, member.projectId)) : null;
     // 켜짐 안내에는 같은 줄이 들어 있고, 모드가 꺼졌으면 총괄은 직접 글을 받는다.
     const directText = !mode && notes.some((n) => n.kind === "pm_direct") && store.secretaryModeOn(member.projectId) ? pmDirectNotice(store.getConductor(member.projectId)?.name ?? "총괄") : null;
     const addressText = notes.some((n) => n.kind === "address") && talksAsSecretary(store, member) ? formatSystem(ownerAddressNotice(store.getSettings().ownerAddress ?? null)) : null;
-    const text = [modeText, directText, addressText, ruleText].filter((part): part is string => !!part).join("\n\n");
+    const commitText = !mode && notes.some((n) => n.kind === "commit") && store.secretaryModeOn(member.projectId) ? commitRuleNotice(asksToCommit(store, member.projectId)) : null;
+    const text = [modeText, directText, commitText, addressText, ruleText].filter((part): part is string => !!part).join("\n\n");
     return text ? store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text, wake: false }) : null;
   });
 }

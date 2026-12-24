@@ -4,7 +4,7 @@
 import type { Member } from "../shared/types.ts";
 import { PM_LABEL, type ServerTextParam, type ServerTextRef } from "../shared/server-text.ts";
 import { formatSystem } from "./delivery-text.ts";
-import { pmDirectText, secretaryModeWorkerText } from "./roles.ts";
+import { commitFreelyText, pmDirectText, secretaryModeWorkerText } from "./roles.ts";
 import type { Store } from "./store.ts";
 
 export { PM_LABEL };
@@ -183,11 +183,19 @@ export const REPORT_SUPPLEMENT_SOURCE = /^\[시스템\] 보고 보완: 실행 (\
  * 비서 모드를 켜거나 껐을 때 이미 깨어 있는 팀장에게 다음 봉투와 함께 싣는 안내(깨우지 않는 시스템 글, project-rules.ts takeRuleNotice).
  * 떠 있는 세션은 지침 파일을 다시 읽지 않아, 켜진 뒤의 '[대표 답(비서 전달) …]' 읽는 법(지침의 '비서 모드' 절)을 다시 열릴 때까지 몰랐다.
  * 켜짐은 지침과 같은 문장(parts/secretary-mode-worker.md)을, 꺼짐은 그 절을 더 따르지 않는다는 것을 싣는다. conductor 는 총괄(PM) 이름.
+ * askCommit 은 커밋도 승인받는 프로젝트인가(그 줄을 뺀다).
  */
-export function secretaryModeWorkerNotice(enabled: boolean, conductor: string): string {
+export function secretaryModeWorkerNotice(enabled: boolean, conductor: string, askCommit = false): string {
   return enabled
-    ? formatSystem(`이 프로젝트가 비서 모드로 바뀌었습니다. 지침에는 아직 없으니 지금부터 아래를 함께 따른다(세션이 다시 열리면 지침의 '비서 모드' 절에 들어 있다).\n${secretaryModeWorkerText(conductor)}`)
+    ? formatSystem(`이 프로젝트가 비서 모드로 바뀌었습니다. 지침에는 아직 없으니 지금부터 아래를 함께 따른다(세션이 다시 열리면 지침의 '비서 모드' 절에 들어 있다).\n${secretaryModeWorkerText(conductor, askCommit)}`)
     : formatSystem(`이 프로젝트의 비서 모드가 꺼졌습니다. 대표는 다시 총괄(${conductor})에게 직접 말한다. 지침이나 앞 안내의 '비서 모드' 내용은 더 따르지 않는다(네 post 는 다시 대표 대화에 남는다). 입력 구분·승인·보고는 그대로다.`);
+}
+
+/** 0.4.0: '묻지 않고 커밋'을 켜거나 껐다. 떠 있는 팀장과 PM 의 지침은 띄울 때 그대로라 다음 봉투에 한 번 싣는다. 자기 작업본의 커밋은 작업본 지침이 따로 정한다. */
+export function commitRuleNotice(askCommit: boolean): string {
+  return formatSystem(askCommit
+    ? "대표가 이 프로젝트의 커밋 규칙을 바꿨습니다. '맡은 일 안의 커밋은 승인 없이 한다'는 지침은 더 따르지 않는다. 커밋도 대표가 커밋하라고 했거나 승인한 때만 한다. 자기 작업본(`.worktrees/`)의 브랜치에 하는 커밋은 작업본 지침 그대로다."
+    : `대표가 이 프로젝트의 커밋 규칙을 바꿨습니다. 지금부터 아래를 따른다.\n${commitFreelyText()}`);
 }
 
 /** 0.3.5: 비서 모드가 이미 켜진 채 새 판으로 올라 PM 이 직접 글을 거절하기 시작했다. 떠 있던 팀장의 지침에는 그 줄이 없어 다음 봉투에 한 번 싣는다. */

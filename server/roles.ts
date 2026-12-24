@@ -90,6 +90,8 @@ export interface RoleVars {
    * (비서가 대표 말로 옮긴 결재 답 `[대표 답(비서 전달) …]` 읽는 법). 없거나 false 면 지침은 글자 하나 바뀌지 않는다.
    */
   SECRETARY_MODE?: boolean;
+  /** 0.4.0: 커밋도 대표 승인을 받는 프로젝트(project-flow.ts asksToCommit)면 true. 비서 모드의 '묻지 않고 커밋' 줄을 뺀다. 없으면 지침은 글자 하나 바뀌지 않는다. */
+  ASK_COMMIT?: true;
   /** 0.3.5: 자동 검사(items)가 켜졌거나 지켜보기인 프로젝트의 팀장·PM 이면 true. 맡은 항목에 답하는 법(팀장)·항목으로 나누는 법(PM)을 붙인다. 없거나 false 면 그대로. */
   CHECKS?: boolean;
   /** 0.4.0: 이 프로젝트에서 듣는 새 기능(project-flow.ts flowRoles). 켜진 것의 조각(FLOW_PARTS)만 붙는다. 없으면 지침은 글자 하나 바뀌지 않는다. */
@@ -346,6 +348,19 @@ export function withoutApprovalIdLine(text: string): string {
   return APPROVAL_ID_LINE ? text.replace(`${APPROVAL_ID_LINE}\n`, "") : text;
 }
 
+/** 0.4.0: 맡은 일 안의 커밋을 승인 없이 하라는 줄(parts/secretary-mode-worker.md, pm.md). 빼면 기본 규칙대로 커밋도 대표가 시키거나 승인한 때만 한다. 작업본 지침의 줄은 다른 줄이다. */
+const COMMIT_LINE = /^- 커밋: 대표가 정한 대로, 이 프로젝트에서는 .*\n?/m;
+/** 지침 글을 커밋도 승인받는 프로젝트의 것으로. PM 이 대신 답하지 않는 질문에도 총괄 지침처럼 커밋을 넣는다. 그 줄이 없으면(고쳐 쓴 템플릿 등) 그대로. */
+export function withCommitAsked(text: string): string {
+  return text.replace(COMMIT_LINE, "").replace("선택·승인·착수·제출·발송·푸시·삭제·비용에 관한 질문은", "선택·승인·착수·제출·발송·커밋·푸시·삭제·비용에 관한 질문은");
+}
+/** 이미 깨어 있는 팀장에게 묻지 않고 커밋하게 됐다고 알릴 때 쓰는 그 줄(지침과 같은 문장). */
+export function commitFreelyText(): string {
+  const line = COMMIT_LINE.exec(ROLE_PARTS["secretary-mode-worker"]!)?.[0].trimEnd();
+  if (!line) throw new Error("secretary-mode-worker.md 에 커밋 줄이 없습니다");
+  return line;
+}
+
 /**
  * 0.3.5: 공통 조각(model-choice·urgent)이 총괄 기준으로 쓴 말을 PM 지침에서만 바꾸는 표. PM 에게는 `rule` 도구가 없고, 대표에게 직접 말하지 않고 `owner_notify`로 남긴다.
  * 조각을 고쳐 앞 문장이 사라지면 조립이 던진다(시험과 서버 시작에서 드러난다). 모드를 끈 프로젝트의 총괄 지침은 글자 그대로다.
@@ -543,8 +558,9 @@ function readExtra(path: string): string {
  * 0.3.0: 팀장 지침의 비서 모드 안내(parts/secretary-mode-worker.md, renderRole 의 SECRETARY_MODE)를 그 총괄 이름으로 채운 본문. 제목 줄('## 비서 모드')은 뺀다.
  * 이미 깨어 있는 팀장에게 모드가 켜졌다고 알리는 글(server/secretary.ts secretaryModeWorkerNotice)이 지침과 같은 문장을 싣게 한다.
  */
-export function secretaryModeWorkerText(conductor: string): string {
-  return ROLE_PARTS["secretary-mode-worker"]!.replace(/^## [^\n]*\n/, "").replace(/\{\{CONDUCTOR\}\}/g, conductor).trim();
+export function secretaryModeWorkerText(conductor: string, askCommit = false): string {
+  const part = ROLE_PARTS["secretary-mode-worker"]!;
+  return (askCommit ? withCommitAsked(part) : part).replace(/^## [^\n]*\n/, "").replace(/\{\{CONDUCTOR\}\}/g, conductor).trim();
 }
 
 /** 0.3.5: 위 안내 가운데 'PM 에게 직접 글을 보내지 않는다' 한 줄. PM 이 직접 글을 거절하기 시작한 것을 이미 깨어 있는 팀장에게 알릴 때 쓴다(지침과 같은 문장). */
@@ -593,6 +609,8 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   // 0.3.0: 비서 모드가 켜진 프로젝트의 팀장에게만 붙는 안내(비서가 대표 말로 옮긴 결재 답 읽는 법). 기본 규칙 끝, 보고 언어 줄 앞.
   // 0.3.1: 같은 조각에 D5(맡긴 일의 커밋은 승인 없이)·브랜치를 바꾸지 않기·되돌린 결과물·본문에 번호를 쓰지 않기를 더했다.
   if (secretaryWorker) rendered = `${rendered.trimEnd()}\n\n${fill(ROLE_PARTS["secretary-mode-worker"]!.trimEnd())}\n`;
+  // 0.4.0: 커밋도 승인받는 프로젝트. 작업본 조각을 붙이기 앞이라 제 작업본 안의 커밋은 그대로 허락된다.
+  if (vars.ASK_COMMIT && (kind === "pm" || secretaryWorker)) rendered = withCommitAsked(rendered);
   // 0.3.0(R0): 팀장별 작업본 조각. 비서 모드 조각 뒤, 보고 언어 줄 앞. 비서·본사 AI·끈 프로젝트의 공용 세션에는 값이 없어 붙지 않는다.
   const worktree = worktreeRulesText(kind, vars);
   if (worktree) rendered = `${rendered.trimEnd()}\n\n${worktree}\n`;

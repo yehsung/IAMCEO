@@ -51226,6 +51226,303 @@
           }
         }
       }
+    },
+    "오른쪽 칸 닫기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close side panel"
+          }
+        }
+      }
+    },
+    "오른쪽 칸 열기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open side panel"
+          }
+        }
+      }
+    },
+    "아잉이로 돌아가기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to Aing"
+          }
+        }
+      }
+    },
+    "지금 하는 일 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show current work"
+          }
+        }
+      }
+    },
+    "%@, 팀 대화에 볼 것이 있음" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, something to check in team chats"
+          }
+        }
+      }
+    },
+    "오른쪽 칸을 닫은 뒤 첨부해 주세요" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close the side panel to attach files"
+          }
+        }
+      }
+    },
+    "보관함…" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive…"
+          }
+        }
+      }
+    },
+    "iPhone 연결…" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect iPhone…"
+          }
+        }
+      }
+    },
+    "내 할 일" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My to-dos"
+          }
+        }
+      }
+    },
+    "업무 모두 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all work"
+          }
+        }
+      }
+    },
+    "모두 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all"
+          }
+        }
+      }
+    },
+    "새 자료" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New files"
+          }
+        }
+      }
+    },
+    "지금 하실 일이 없습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing needs you right now"
+          }
+        }
+      }
+    },
+    "쉬는 중 %lld명" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld idle"
+          }
+        }
+      }
+    },
+    "아직 끝난 요청이 없습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No finished requests yet"
+          }
+        }
+      }
+    },
+    "%@ 한도를 %@ 썼습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ limit %@ used"
+          }
+        }
+      }
+    },
+    "추천" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recommended"
+          }
+        }
+      }
+    },
+    "오른쪽에 열림" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open on the right"
+          }
+        }
+      }
+    },
+    "결재한 항목 %lld" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld answered"
+          }
+        }
+      }
+    },
+    "추천대로 모두 결정" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use all recommendations"
+          }
+        }
+      }
+    },
+    "각 결재의 추천대로 결정합니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each decision uses its recommended option"
+          }
+        }
+      }
+    },
+    "추천이 없거나 직접 고른 %lld건은 따로 결정해 주세요" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decide the %lld without a recommendation, or with your own pick, separately"
+          }
+        }
+      }
+    },
+    "열어서 확인할 것" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs a closer look"
+          }
+        }
+      }
+    },
+    "고르기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick"
+          }
+        }
+      }
+    },
+    "결정하기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decide"
+          }
+        }
+      }
+    },
+    "다음 결재" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next decision"
+          }
+        }
+      }
+    },
+    "펼쳐짐" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expanded"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

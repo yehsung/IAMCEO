@@ -208,7 +208,9 @@ extension AppStore {
             // 0.3.4: 위젯의 값과 실시간 표시.
             serverGlance = capabilities.capabilities?.glance == true
             serverGlancePush = capabilities.capabilities?.glancePush == true
+            serverNoticePreview = capabilities.capabilities?.noticePreview == true
             syncGlance()
+            Task { await syncNoticePreview() }
             await api.setWindowedState(capabilities.capabilities?.windowedState == true)
             // 0.3.5: 바뀐 칸만 받기(SyncParts.swift). 합치기는 APIClient 가 끝내므로 아래 readSnapshot 은 늘 다 찬 묶음을 받는다.
             await api.setSyncParts(capabilities.capabilities?.syncParts == true)

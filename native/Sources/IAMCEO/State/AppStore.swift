@@ -176,6 +176,8 @@ final class AppStore: ProjectManagementStore {
     /// 0.3.4: 서버가 위젯의 값(GET /api/glance)을 주는가, 실시간 표시를 고쳐 줄 수 있는가(capabilities.glance·glancePush).
     var serverGlance = false
     var serverGlancePush = false
+    /// 0.4.0: 서버가 알림에 보일 비서 글의 앞부분을 주는가(capabilities.noticePreview). 아니면 그 설정을 켤 수 없다.
+    var serverNoticePreview = false
     /// 0.3.5: 서버가 요청 항목을 주는가(capabilities.requestItems). 아니면 요청 카드·요청판·결재 카드가 0.3.4 그대로다.
     var serverRequestItems = false
     /// 0.4.0: 서버가 예약을 아는가(capabilities.schedules). 아니면 아잉이 화면에 '예약' 칸이 없다.
@@ -190,6 +192,8 @@ final class AppStore: ProjectManagementStore {
     var pendingGlance: GlanceDestination?
     /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
     @ObservationIgnored let glance: GlanceService?
+    /// 0.4.0: 알림에 비서 글의 앞부분을 보이는 설정(출시 iPhone 앱의 실제 연결만).
+    @ObservationIgnored let noticePreview: NoticePreviewService?
     /// 0.3.1(R3): 서버가 결정 기록 쓰기·지난 기록을 아는가(capabilities.decisionRecord). 아니면 결정 기록 화면은 0.3.0 처럼 보기·빼기만.
     var serverDecisionRecord = false
     /// 0.3.1(R4): 서버가 비서가 답한 결재의 '다르게 답하기'를 받는가(capabilities.decisionReanswer). 아니면 단추를 숨긴다.
@@ -501,6 +505,7 @@ final class AppStore: ProjectManagementStore {
         syncClock = clock; self.retryJitter = retryJitter; self.lowPowerMode = lowPowerMode
         self.persistCredentials = persistCredentials && !demo
         glance = persistCredentials && !demo && session == nil ? GlanceService.shared : nil
+        noticePreview = persistCredentials && !demo && session == nil ? NoticePreviewService.shared : nil
         isDemo = demo
         #if os(iOS)
         self.pushNotifications = demo ? nil : (pushNotifications ?? (persistCredentials ? PushNotificationService(
@@ -702,7 +707,7 @@ final class AppStore: ProjectManagementStore {
         // 새 bootstrap 이 같은 서버로 확인되지 않으면(서버 ID·데이터 폴더가 다름) 그것을 받은 때 비운다(아래 sameWindowServer).
         serverArchiveLite = false; serverSecretaryMode = false; serverSecretaryChat = false; serverSecretaryCharacters = false
         serverDecisionRecord = false; serverDecisionReanswer = false
-        serverGlance = false; serverGlancePush = false; serverRequestItems = false
+        serverGlance = false; serverGlancePush = false; serverNoticePreview = false; serverRequestItems = false
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).

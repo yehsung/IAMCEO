@@ -22,7 +22,18 @@ extension AppStore {
     /// 이 주소의 연결을 지웠다. 알림 확장이 읽던 그 서버의 프로젝트 이름도 지운다.
     func forgetProjectNames(for endpoint: String, keeper: ProjectNameKeeper? = ProjectNameKeeper.shared) {
         guard let keeper, !isDemo, let address = (try? ServerEndpoint(endpoint))?.url.absoluteString else { return }
-        for (serverID, known) in knownServerEndpoints where known == address { keeper.forget(serverID: serverID) }
+        for (serverID, known) in knownServerEndpoints where known == address { keeper.forget(serverID: serverID); noticePreview?.forget(serverID: serverID) }
+    }
+
+    /// 0.4.0: 알림에 비서 글의 앞부분을 보이는 설정이 쓸 연결. 아직 붙지 않았으면 nil.
+    var noticePreviewLink: NoticePreviewService.Link? {
+        guard let api, let serverID, let credentials = connectedCredentials, let device = pushNotifications?.installationID else { return nil }
+        return NoticePreviewService.Link(serverID: serverID, endpoint: credentials.endpoint, device: device, keys: api)
+    }
+    /// 켠 iPhone 이면 이 서버에 열쇠를 맞춰 둔다. 서버가 무엇을 할 수 있는지 모르는 동안에는 건드리지 않는다.
+    func syncNoticePreview() async {
+        guard let noticePreview, noticePreview.isOn, !isDemo, capabilitiesLoaded, !capabilityProbeFailed else { return }
+        await noticePreview.settle(noticePreviewLink, supported: serverNoticePreview)
     }
     private var glanceEnvironment: PushEnvironment {
         PushNotificationService.environment(infoValue: Bundle.main.object(forInfoDictionaryKey: "IAMCEOPushEnvironment") as? String)

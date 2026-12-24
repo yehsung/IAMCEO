@@ -962,7 +962,7 @@ struct MemberDetailView: View {
         let efforts = cli.map { list.efforts(for: trimmed.isEmpty ? (rankConfig?.model ?? "") : trimmed, cli: $0) } ?? []
         // 0.3.1(재실측 문제 2): Gemini 비서는 모델을 비우면 서버가 비서 기본(Gemini Neon · low, 모델 목록에 있을 때)으로 연다. 직급 기본값 대신 그 이름을 보인다.
         let secretaryDefault = m.kind == "secretary" && cli == .gemini ? list.option(for: "gemini-4-neon") : nil
-        // 0.4.1: Claude·Codex 비서도 모델을 비우면 서버가 비서 기본으로 연다(어느 모델인지는 서버가 그때의 목록에서 고른다). 전부터 비워 둔 채 쓰던 비서는 직급 기본값 그대로다.
+        // 0.4.0: Claude·Codex 비서도 모델을 비우면 서버가 비서 기본으로 연다(어느 모델인지는 서버가 그때의 목록에서 고른다). 전부터 비워 둔 채 쓰던 비서는 직급 기본값 그대로다.
         let secretaryOther = m.kind == "secretary" && (cli == .claude || cli == .codex) && (target != m.cli || m.modelOverride != nil)
         let modelDefault = secretaryOther ? String(localized: "비서 기본값") : secretaryDefault.map { String(localized: "비서 기본값 (\($0.label))") }
             ?? rankConfig?.model.map { String(localized: "직급 기본값 (\($0))") } ?? String(localized: "직급 기본값")

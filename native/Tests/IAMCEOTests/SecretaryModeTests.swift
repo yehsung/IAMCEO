@@ -226,7 +226,7 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertEqual(body?["cli"] as? String, "gemini")
     }
 
-    /// 0.4.1: 고르지 않은 프로젝트에 서버가 고른 AI. 옛 서버의 응답에는 칸이 없다.
+    /// 0.4.0: 고르지 않은 프로젝트에 서버가 고른 AI. 옛 서버의 응답에는 칸이 없다.
     func testPickedAssistantAIExplainsItself() throws {
         func result(_ ai: String) throws -> SecretaryModeResult {
             try JSONDecoder().decode(SecretaryModeResult.self, from: Data(#"{"mode":{"enabled":false,"cli":"claude"},"project":{"id":"p"}\#(ai)}"#.utf8))
@@ -241,6 +241,16 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertNil(SecretaryAIPick(cli: "gemini", states: ["gemini": "ready"]).note(selected: "claude"))
         let none = try XCTUnwrap(try result(#","ai":{"cli":null,"states":{"gemini":"not_installed","claude":"not_installed","codex":"login_needed"}}"#).ai)
         XCTAssertNotNil(none.note(selected: "gemini"))
+    }
+
+    /// 0.4.0: 서버가 상태를 모른 채 고른 값을 그대로 켜면 비워 보내 다시 고르게 하고, 대표가 바꾼 값과 아는 상태의 값은 그대로 보낸다.
+    func testGuessedAssistantAIIsLeftToTheServer() {
+        let guessed = SecretaryAIPick(cli: "gemini", states: ["gemini": "unknown"])
+        XCTAssertNil(SecretaryAIPick.requested("gemini", enabled: true, pick: guessed))
+        XCTAssertEqual(SecretaryAIPick.requested("codex", enabled: true, pick: guessed), "codex")
+        XCTAssertEqual(SecretaryAIPick.requested("gemini", enabled: false, pick: guessed), "gemini")
+        XCTAssertEqual(SecretaryAIPick.requested("claude", enabled: true, pick: SecretaryAIPick(cli: "claude", states: ["gemini": "login_needed", "claude": "ready"])), "claude")
+        XCTAssertEqual(SecretaryAIPick.requested("gemini", enabled: true, pick: nil), "gemini")
     }
 
     // MARK: AppStore

@@ -94,13 +94,19 @@ extension SecretaryModeSetting {
 struct SecretaryModeResult: Decodable, Sendable {
     var mode: SecretaryModeSetting
     var project: Project
-    /// 0.4.1: 아직 비서 AI 를 고르지 않은 프로젝트에 서버가 고른 AI 와 그 근거. 고른 뒤이거나 옛 서버면 nil.
+    /// 0.4.0: 아직 비서 AI 를 고르지 않은 프로젝트에 서버가 고른 AI 와 그 근거. 고른 뒤이거나 옛 서버면 nil.
     var ai: SecretaryAIPick? = nil
 }
 /// 서버 SecretaryAiPick. cli 가 nil 이면 쓸 수 있는 AI 가 없다. states 의 값은 ready·not_installed·login_needed·unknown(확인한 AI 만).
 struct SecretaryAIPick: Decodable, Sendable, Equatable {
     var cli: String?
     var states: [String: String] = [:]
+
+    /// 켤 때 보낼 AI. 서버가 로그인 상태를 제때 읽지 못한 채(unknown) 고른 값을 그대로 두고 켜면 nil 을 보낸다: 서버가 그때의 상태로 다시 고른다.
+    /// 그대로 보내면 짐작한 값이 '대표가 고른 AI' 로 저장돼, 로그인되지 않은 AI 로 떠서 멈춘다.
+    static func requested(_ selected: String, enabled: Bool, pick: SecretaryAIPick?) -> String? {
+        enabled && pick?.cli == selected && pick?.states[selected] == "unknown" ? nil : selected
+    }
 
     /// 고르는 칸 아래의 안내. selected 는 지금 고른 AI 다. 알릴 것이 없으면 nil.
     func note(selected: String) -> String? {

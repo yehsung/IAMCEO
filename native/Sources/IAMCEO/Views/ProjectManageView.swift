@@ -355,7 +355,7 @@ struct ProjectManageView: View {
                             Text("\(providerFullName(cli))가 설치돼 있지 않습니다").font(SetupFont.hint).foregroundStyle(CE.attention)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        // 0.4.1: 아직 고르지 않은 프로젝트면 왜 이 AI 가 골라져 있는지, 쓸 수 있는 AI 가 없으면 무엇을 할지.
+                        // 0.4.0: 아직 고르지 않은 프로젝트면 왜 이 AI 가 골라져 있는지, 쓸 수 있는 AI 가 없으면 무엇을 할지.
                         if let note = secretaryAI?.note(selected: cli) {
                             Text(note).font(SetupFont.hint).foregroundStyle(secretaryAI?.cli == nil ? CE.attention : CE.ink2)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -425,7 +425,8 @@ struct ProjectManageView: View {
         guard let api = store.api else { return "" }
         do {
             // 끄면서 고른 AI 만 바꾼 것도 보낸다: 서버가 그 값을 다음 켜기에 쓴다.
-            let result = try await api.setSecretaryMode(projectID: selection.projectID, enabled: secretary.enabled, cli: secretary.cli)
+            let result = try await api.setSecretaryMode(projectID: selection.projectID, enabled: secretary.enabled,
+                                                          cli: SecretaryAIPick.requested(secretary.cli, enabled: secretary.enabled, pick: secretaryAI))
             self.secretaryBase = result.mode; self.secretary = result.mode; self.secretaryAI = result.ai
             return nil
         } catch let failure as APIError where failure.status != 0 {

@@ -28,3 +28,48 @@ export function suggestionReply(db: Database, messageId: string): SuggestionRepl
   const facts = JSON.parse(row.facts_json) as { question: string; signal: SuggestionSignal; requestId?: string };
   return { question: facts.question, signal: facts.signal, answer: row.answer, ...(facts.requestId ? { requestId: facts.requestId } : {}) };
 }
+
+// ---- 아침 브리핑 ----
+export type BriefingState = "waiting" | "queued" | "sent" | "silent" | "empty" | "late" | "off";
+/** 브리핑 줄의 facts_json. 말한 대상의 번호만 둔다: 다음 브리핑이 새것인지 견준다. */
+export interface BriefingFacts {
+  /** 사실을 고른 때(ms). 다음 브리핑은 이때부터 끝난 일을 센다. */
+  at?: number;
+  done?: string[];
+  /** 요청:막힌 때. 풀렸다 다시 막힌 것은 새것이다. */
+  blocked?: string[];
+  /** 결재 번호와 '요청:unmerged'. */
+  decide?: string[];
+  /** 처음 알리는 말을 붙였다. */
+  introduced?: true;
+  /** 턴이 끊겨 다시 넣은 수. */
+  tries?: number;
+}
+export interface Briefing { id: string; projectId: string; key: string; state: BriefingState; facts: BriefingFacts; deliveryId: string | null; messageId: string | null; updatedAt: number }
+
+type BriefingRow = { id: string; project_id: string; key: string; state: BriefingState; facts_json: string; delivery_id: string | null; message_id: string | null; updated_at: number };
+/** 브리핑 줄을 고른다. where 뒤에 차례와 수를 붙일 수 있다. */
+export function briefings(db: Database, where: string, ...params: (string | number)[]): Briefing[] {
+  if (!hasOpeners(db)) return [];
+  return db.query<BriefingRow, (string | number)[]>(`SELECT id, project_id, key, state, facts_json, delivery_id, message_id, updated_at FROM secretary_openers WHERE kind = 'briefing' AND ${where}`).all(...params)
+    .map(r => ({ id: r.id, projectId: r.project_id, key: r.key, state: r.state, facts: JSON.parse(r.facts_json) as BriefingFacts, deliveryId: r.delivery_id, messageId: r.message_id, updatedAt: r.updated_at }));
+}
+/** 이 전달이 실은 브리핑. */
+export const briefingByDelivery = (db: Database, deliveryId: string): Briefing | null => briefings(db, "delivery_id = ?", deliveryId)[0] ?? null;
+/** 깨우는 전달이 브리핑 하나뿐인 봉투면 그 브리핑. */
+export function briefingOf(db: Database, deliveries: readonly { id: string; wake: boolean; kind: string }[]): Briefing | null {
+  const wake = deliveries.filter(d => d.wake);
+  return wake.length === 1 && wake[0]!.kind === "news" ? briefingByDelivery(db, wake[0]!.id) : null;
+}
+
+/** 이 대표 글 바로 앞의 비서 글(대표 대화만). */
+export function lastSaidBefore(db: Database, messageId: string): { id: string; at: string } | null {
+  return db.query<{ id: string; at: string }, [string]>(`SELECT s.id, s.at FROM messages o JOIN members m ON m.project_id = o.project_id AND m.kind = 'secretary' JOIN messages s ON s.member_id = m.id AND s.project_id = o.project_id
+    WHERE o.id = ? AND s.mine = 0 AND s.channel IS NULL AND (s.at < o.at OR s.at = o.at AND s.rowid < o.rowid) ORDER BY s.at DESC, s.rowid DESC LIMIT 1`).get(messageId);
+}
+/** 이 대표 글 바로 앞의 비서 글이 브리핑이면 그 브리핑. */
+export function briefingBefore(db: Database, messageId: string): Briefing | null {
+  if (!hasOpeners(db)) return null;
+  const said = lastSaidBefore(db, messageId);
+  return said ? briefings(db, "message_id = ?", said.id)[0] ?? null : null;
+}

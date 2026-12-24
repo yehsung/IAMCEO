@@ -127,6 +127,7 @@ import { talksAsSecretary, turnOnHqSecretary } from "./hq-secretary.ts";
 import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
+import { openers, type Openers } from "./openers.ts";
 import { maySchedule, talkRoleOf } from "./schedule-tool.ts";
 import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
 import { isStorageFull } from "./storage-errors.ts";
@@ -782,6 +783,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 대표 쪽 업무 흐름: 메시지·결재 답·할 일, 받을 사람 없이 멈춘 대표의 글(flows/owner.ts). */
   private readonly ownerFlows: OwnerFlows;
   private readonly scheduleRunner: ScheduleRunner;
+  private readonly openers: Openers;
   /** 직원 쪽 업무 흐름: MCP 도구·지시·보고·ask·결재 닫기·수신함(flows/member.ts). */
   private readonly memberFlows: MemberFlows;
   /** 0.3.0 비서 모드 흐름: 요청 추적판·PM 의 대표 알림·소식 묶음·비서의 결재 답(flows/secretary.ts). */
@@ -978,6 +980,10 @@ export class Orchestrator implements OrchestratorApi {
     });
     this.scheduleRunner = new ScheduleRunner({ store: this.store, paused: () => this.closed || this.recovering, pump: memberId => this.pump(memberId),
       send: (projectId, req, record) => this.ownerFlows.sendUserMessage(projectId, req, { scheduled: { record } }) });
+    // 0.4.0: 비서가 먼저 거는 말(아침 브리핑).
+    this.openers = openers(this.store);
+    this.openers.connect({ store: this.store, paused: () => this.closed || this.recovering, busy: member => this.isBusy(member), pump: memberId => this.pump(memberId),
+      held: member => !!this.apiRecovery.holdReason(member.id) || this.archiving.has(member.projectId) || !!this.pendingLifecycle(member.id) || !!this.store.inputState(member.id).lease });
     this.memberFlows = new MemberFlows({
       store: this.store,
       host: this,
@@ -2506,8 +2512,10 @@ export class Orchestrator implements OrchestratorApi {
     this.tickStep("orphans", () => void this.ownerFlows.retryOrphans().catch((e) => console.warn("보류된 말 전달 재시도 실패:", (e as Error).message)));
     // 0.3.0(S5): 닫는 때가 지난 소식 창을 비서에게 보낸다(급한 항목은 커밋 뒤 바로 보낸다: Store.onDigestDue).
     this.tickStep("owner_digest", () => { this.secretaryFlows.flushDigests(); });
-    // 0.4.0: 때가 된 예약. 아침 브리핑과 먼저 제안하기도 이 틱을 함께 쓴다.
+    // 0.4.0: 때가 된 예약.
     this.tickStep("schedules", () => { void this.scheduleRunner.tick().catch(e => console.warn("예약 실행 실패:", (e as Error).message)); });
+    // 아침 브리핑. 예약이 먼저 들어가고, 그러면 비서가 쉴 때까지 기다린다.
+    this.tickStep("openers", () => this.openers.tick());
     // 0.3.0: 모드가 꺼졌는데 잠들지 않은 비서(끌 때 잠재우지 못함)를 다시 잠재운다.
     for (const m of members) if (m.kind === "secretary") this.tickStep(`secretary_retire:${m.id}`, () => this.retryRetiredSecretary(m));
     this.tickStep("pump", () => {
@@ -2636,6 +2644,7 @@ export class Orchestrator implements OrchestratorApi {
       if (validated.cwd !== undefined && validated.cwd !== project.cwd && this.store.liveWorktreeCount(projectId) > 0) throw new ApiError(409, ERROR_CODES.worktree_project_move_unsupported.ko, "worktree_project_move_unsupported");
       await this.beforeProjectPatch(project, patch);
       const saved = this.store.patchProject(projectId, validated);
+      if (project.archived && !saved.archived || !project.runnerEnabled && saved.runnerEnabled) this.openers.skipPassed(projectId);
       await this.onProjectPatched(saved, patch);
       return this.store.requireProject(projectId);
     } catch (error) {
@@ -3183,7 +3192,7 @@ export class Orchestrator implements OrchestratorApi {
     const available = await runner.available();
     if (!available.ok) throw new ApiError(503, available.detail ?? "실행기를 쓸 수 없습니다", "backend_unavailable");
     this.requireActive(this.store.requireProject(projectId));
-    if (!project.runnerEnabled) this.store.patchProject(projectId, { runnerEnabled: true });
+    if (!project.runnerEnabled) { this.store.patchProject(projectId, { runnerEnabled: true }); this.openers.skipPassed(projectId); }
     const conductor = await this.ensureConductor(projectId);
     if (conductor.status === "asleep") await this.resumeMember(conductor.id);
     // 0.3.0: 비서 모드면 대표 글을 받을 비서도 띄운다(잠들었으면 깨운다). 멈춘 대표 글은 아래 enableProject 가 비서에게 넘긴다.
@@ -3932,7 +3941,7 @@ export class Orchestrator implements OrchestratorApi {
           // 0.3.1(C8): 저장된 비서 모델·effort 가 그 CLI 의 것이면 함께 넘기고, 아니면 CLI 기본으로 둔다(다른 CLI 의 모델 이름으로 띄우지 않게).
           if (secretary.cli !== mode.cli) await this.patchMemberConfig(secretary.id, { cli: mode.cli, ...this.secretaryOverrides(mode, mode.cli) });
           // 0.3.1(C6): 다시 켰다(같은 세션으로 깨웠어도): 꺼진 동안의 대표↔총괄 대화를 다음 봉투의 이어받기로 싣는다.
-          if (!before.enabled) this.secretaryTurns.resetSecretaryHandover(secretary.id);
+          if (!before.enabled) { this.secretaryTurns.resetSecretaryHandover(secretary.id); this.openers.skipPassed(projectId); }
         } catch (e) {
           // 비서를 띄우거나 깨우거나 CLI 를 바꾸지 못했다: 오류로 답하므로 설정도 요청 전으로 되돌린다. 켜진 채 두면 대표 글이 뜨지 못한 비서 앞에
           // 묶이고(앱에는 켜기 실패로 보인다) 총괄 시작까지 막혔다.
@@ -5742,7 +5751,9 @@ export class Orchestrator implements OrchestratorApi {
     // 따로 답해지고 요청이 갈라지던 T03). 모드가 꺼진 프로젝트·PM·팀장 직접 글은 모으지 않는다(지금 그대로 곧바로).
     const secretaryChat = this.secretaryTurns.secretaryChatOn(member);
     // 재실측 문제 14: 준비 턴이 장애·한도로 끊긴 뒤의 이어가기 글뿐이면 그 이어가기도 준비 턴으로 넣는다(resumesPrep).
-    const resumePrep = secretaryChat && this.secretaryTurns.resumesPrep(member, this.sendablePending(memberId));
+    // 0.4.0: 끊긴 아침 브리핑의 이어가기도 같다. 브리핑은 그 뒤 틱이 새 사실로 다시 넣는다.
+    const cutBriefing = secretaryChat ? this.openers.resumes(member, this.sendablePending(memberId)) : null;
+    const resumePrep = secretaryChat && (!!cutBriefing || this.secretaryTurns.resumesPrep(member, this.sendablePending(memberId)));
     const prepTurn = secretaryChat && (resumePrep || (!this.secretaryTurns.dropSupersededPrep(memberId) && this.sendablePending(memberId).some(isPrepTurn)));
     if (secretaryChat && !prepTurn) {
       const waiting = this.sendablePending(memberId);
@@ -5802,7 +5813,8 @@ export class Orchestrator implements OrchestratorApi {
       // 3차 실측 N11: 설정 바꾸기 인계 글('board 로 확인하고 계속하세요')은 준비 턴('아무 도구도 부르지 말고')에 싣지 않는다. 줄에 남아 다음 대표 글 봉투로 간다.
       if (prepTurn) fresh = fresh.filter(d => isPrepTurn(d) || (resumePrep && d.wake && d.kind === "system") || (!d.wake && !(d.kind === "system" && isConfigHandoff(d.text))));
       else {
-        fresh = fresh.filter(d => !isPrepTurn(d) && trimHandledNews(this.store, current, d)).map(d => d.kind === "news" ? this.store.getDelivery(d.id) ?? d : d);
+        const envelope = fresh;
+        fresh = fresh.filter(d => !isPrepTurn(d) && trimHandledNews(this.store, current, d) && this.openers.keep(d, envelope)).map(d => d.kind === "news" ? this.store.getDelivery(d.id) ?? d : d);
         // 재실측 문제 8: 다시 묶은 대표 글 사본은 새 글보다 늦게 줄 서므로 대표 글은 쓴 차례로 싣는다.
         fresh = ownerChatsInOrder(this.store, fresh);
         if (!fresh.some(d => d.wake)) {
@@ -5836,7 +5848,7 @@ export class Orchestrator implements OrchestratorApi {
       this.releaseSlots();
       throw error;
     }
-    if (result.ok) preface?.commit();
+    if (result.ok) { preface?.commit(); if (cutBriefing) this.openers.resumed(cutBriefing); }
     if (!result.ok) {
       if (rt.turn === turn) rt.turn = null;
       // 넣었는지 모르는 결과는 전달 확인이 맡는다(수신 확인 중).
@@ -7461,6 +7473,7 @@ export class Orchestrator implements OrchestratorApi {
     }
     const errorKey = e.turn == null ? undefined : JSON.stringify([this.store.memberRevisions(member.id).sessionGeneration, e.terminalId ?? member.paneId, e.turn]);
     if (turn?.interrupted) {
+      this.openers.turnEnded(member, turn.deliveries, turn.secretary?.restarting);
       this.settle(member);
     } else if (e.isError) {
       await this.onTurnError(member, e.errorText ?? "오류", errorKey, turn, posted);
@@ -7481,6 +7494,8 @@ export class Orchestrator implements OrchestratorApi {
         // 0.3.1(C3): 실행기가 비서의 턴 끝 글을 싣는다. 모드가 꺼진 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남기지 않는다(그때 실행기는 늘 빈 글이었다).
         else if (member.kind !== "secretary") await this.fallbackReport(member, e.finalText, direct, turn);
       } else if (posted && secretaryChat && e.finalText.trim()) this.secretaryPostedFinal(member, turn, e.finalText);
+      // 상태 보고가 사라져 끝난 것으로 읽은 턴은 정말 끝났는지 모른다. 틱이 다시 본다.
+      if (!e.inferred) this.openers.turnEnded(member, turn?.deliveries);
     }
     await this.pump(member.id);
     this.releaseSlots();
@@ -7508,6 +7523,12 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.1(T11): 비서(모드 켜짐) 턴 오류는 대표 칸에 CLI 원문을 남기지 않는다(답했으면 활동에만, 답 전이면 한 번 다시 넣고 그래도 안 되면 한 줄 안내).
     // 검토 뒤(engine-3): 로그인(인증) 오류는 다시 넣어도 또 실패하고 '다시 보내 주세요' 안내가 로그인해야 한다는 것을 가린다. 0.3.0 처럼 오류 글(로그인 단서)을
     // 대표 칸에 남기고 오류 상태로 둔다(Gemini 는 앱의 로그인 표시가 없어 이 글이 유일한 단서다).
+    // 0.4.0: 아침 브리핑은 대표가 묻지 않은 말이라 다시 넣지도, 멈췄다고 알리지도 않는다.
+    if (kind !== "auth" && this.openers.turnFailed(member, turn?.deliveries)) {
+      this.store.appendActivity(member.id, "error", textRef("activity.secretary_turn_error", { error: lastErrorParam(errorText) }));
+      this.settle(member, true);
+      return;
+    }
     if (kind !== "auth" && this.secretaryTurns.onSecretaryTurnError(member, errorText, turn, posted)) return;
     this.store.patchMember(member.id, { status: "error", lastError: errorText });
     const text = textRef("chat.member_error", { name: member.name, error: errorText });

@@ -14,6 +14,9 @@ import { HOLD_NOTES } from "../hold-codes.ts";
 import { reviewBody, reviewCode, reviewCount, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
 import { josa } from "../roles.ts";
 import { refreshScheduled, scheduledContext } from "../schedule-runs.ts";
+import { briefingBefore } from "../opener-consent.ts";
+import { BRIEFING_REPLY_LINE } from "../opener-text.ts";
+import { scheduledRun } from "../schedule-consent.ts";
 import { serverCards } from "../server-cards.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { stripControls } from "../text.ts";
@@ -283,10 +286,16 @@ export class OwnerFlows {
 
   /** 대표 말이 아닌 자료를 전달 글 끝에 붙인다. copy 는 총괄에게 보내는 알림 사본: 의견을 단 코드 대신 개수만 적는다. */
   private messageContext(message: Message, copy = false): string {
-    const review = copy ? reviewCount(this.store.db, message.id) : scheduledContext(this.store, message) + reviewCode(this.store.db, message.id);
+    const review = copy ? reviewCount(this.store.db, message.id) : scheduledContext(this.store, message) + this.openerContext(message) + reviewCode(this.store.db, message.id);
     if (!message.contextFileId) return review;
     const file = this.store.getFile(message.contextFileId);
     return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})${review}` : review;
+  }
+
+  /** 비서가 먼저 건 말에 대꾸한 글이면 무엇에 대한 대꾸인지. 예약으로 들어온 글은 대꾸가 아니다. */
+  private openerContext(message: Message): string {
+    if (message.targetMemberId || scheduledRun(this.store.db, message.id) || !briefingBefore(this.store.db, message.id)) return "";
+    return this.store.listOpenDecisions(message.projectId).some(d => d.kind !== "usage_limit" && d.kind !== "tool_permission") ? BRIEFING_REPLY_LINE : "";
   }
 
   /**

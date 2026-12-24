@@ -13,6 +13,10 @@ import { runTool } from "./runs.ts";
 import { maySchedule, runSchedule, SCHEDULE_DESCRIPTION, ScheduleSchema, type ScheduleToolArgs } from "./schedule-tool.ts";
 import { REMEMBER_DESCRIPTION, RememberSchema, runRemember, type RememberArgs } from "./owner-memory.ts";
 import { mayRemember } from "./owner-memory-read.ts";
+import { ERROR_CODES } from "../shared/error-codes.ts";
+import { FirstTalkSchema, mayFirstTalk, runFirstTalk, type FirstTalkArgs } from "./first-talk.ts";
+import { FIRST_TALK_DESCRIPTION } from "./opener-text.ts";
+import { openers } from "./openers.ts";
 import { flowOn, V040_READY, type FlowFeature } from "./project-flow.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
@@ -43,7 +47,7 @@ export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 
 
 type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS)[number];
 /** 비서와 본사 AI 가 기능이 켜졌을 때만 더 받는 도구(깃발 이름과 같다). SECRETARY_TOOLS·ROOT_TOOLS 에 넣지 않는다: 기능이 꺼진 서버의 도구 목록이 그대로여야 한다. */
-const TALK_TOOLS = ["schedule", "remember"] as const;
+const TALK_TOOLS = ["schedule", "remember", "first_talk"] as const;
 type TalkTool = (typeof TALK_TOOLS)[number];
 const talkTools = (flags: Pick<ToolFlags, TalkTool>): TalkTool[] => TALK_TOOLS.filter((name) => flags[name]);
 /** 0.4.0 에 새로 생기는 도구. FLOW_TOOLS 에 구현이 있고 깃발이 켜졌을 때만 준다. */
@@ -198,6 +202,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - interject·provisional·github·programs(0.4.0): 프로젝트가 고른 새 기능(project-flow.ts flowOn). 기능이 아직 안 되면 늘 거짓이다. 더하는 칸과 도구는 FLOW_ARGS·FLOW_TOOLS.
  * - schedule(0.4.0): 예약 도구를 받는 비서와 본사 AI(schedule-tool.ts maySchedule).
  * - remember(0.4.0): 대표에 대한 기억을 남기는 비서와 본사 AI(owner-memory-read.ts mayRemember).
+ * - first_talk(0.4.0): 먼저 거는 말을 켜고 끄는 비서(first-talk.ts mayFirstTalk).
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
 interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
@@ -210,6 +215,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
     pm,
     schedule: typeof store?.secretaryModeOn === "function" && maySchedule(store as Store, member),
     remember: typeof store?.secretaryModeOn === "function" && mayRemember(store as Store, member),
+    first_talk: typeof store?.secretaryModeOn === "function" && mayFirstTalk(store as Store, member),
     interject: flow("interject", lead),
     provisional: flow("provisional", lead || worker || member.kind === "secretary"),
     github: flow("github", lead),
@@ -1329,6 +1335,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
   ),
   schedule: tool(SCHEDULE_DESCRIPTION, ScheduleSchema, (orch, member, a: ScheduleToolArgs) => reply(runSchedule(orch.store, member, a))),
   remember: tool(REMEMBER_DESCRIPTION, RememberSchema, (orch, member, a: RememberArgs) => reply(runRemember(orch, member, a))),
+  first_talk: tool(FIRST_TALK_DESCRIPTION, FirstTalkSchema, async (orch, member, a: FirstTalkArgs) => reply(await runFirstTalk(orch.store, member, a))),
 };
 
 /**
@@ -1421,6 +1428,8 @@ export function listAgentTools(member: Member, host?: { store?: unknown }): Agen
 export async function handleAgentTool(orch: Orchestrator, member: Member, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<AgentToolResult> {
   const flags = flagsOf(orch, member);
   if (!(namesFor(member, flags) as readonly string[]).includes(name)) return { text: `쓸 수 없는 도구입니다: ${name}`, isError: true };
+  // 0.4.0: 아침 브리핑을 전하는 턴에는 말만 한다. 브리핑은 대표의 지시가 아니다.
+  if (member.kind === "secretary" && name !== "post" && openers(orch.store).talkOnly(member)) return { text: ERROR_CODES.opener_talk_only.ko, isError: true };
   const tool = toolFor(member, flags, name as ToolName);
   args = withoutFlowArgs(name, flags, args);
   const parsed = (tool.schema as z.ZodType).safeParse(flags.checks ? lenientCheckArgs(orch.store, member, name as ToolName, tool.schema as z.ZodType, args) : withoutCheckArgs(member, name as ToolName, args));

@@ -5,6 +5,7 @@
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import type { Delivery, Member, SecretaryDoing } from "../shared/types.ts";
 import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
+import { openers } from "./openers.ts";
 import type { AgentToolResult } from "./orchestrator-api.ts";
 import { geminiHookEventsDir, geminiTurnWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./runner/gemini-hooks.ts";
 import { hookEventsTrusted } from "./runner/hook-events.ts";
@@ -66,11 +67,11 @@ export function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
   return d.kind === "system" && d.text === PREP_TURN_TEXT;
 }
 /** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
-const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule", "remember"]);
+const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule", "remember", "first_talk"]);
 /** action list 가 보기만 하는 도구. */
 const LISTS: ReadonlySet<string> = new Set(["rule", "schedule", "remember"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
-const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording" };
+const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording", first_talk: "recording" };
 /**
  * 0.3.1(R1, plan-reading-reanswer (1), ux-design S2·S3·S5): 비서 턴 하나의 '하는 일'. 메모리에만 있다(다시 뜨면 그 턴 동안 '읽는 중'으로 돌아간다).
  * 턴 끝 사건(onTurnEnd)에서 지운다. 답 상태(Store.messageReply)는 이 턴의 실행일 때만 싣는다(SecretaryActivity.turn 이 지금 턴이고 실행이 턴 뒤에 생겼다).
@@ -527,7 +528,8 @@ export class SecretaryTurns {
     const state = turn.secretary;
     if (!state) return;
     const book = secretaryBook(this.store);
-    const news = (turn.deliveries ?? []).filter(d => d.kind === "news");
+    // 0.4.0: 아침 브리핑은 사본을 만들지 않는다. 비서가 쉬면 새 사실로 다시 넣는다(openers.ts turnEnded).
+    const news = (turn.deliveries ?? []).filter(d => d.kind === "news" && !openers(this.store).isBriefing(d.id));
     const owners = kind === "owner" ? (turn.deliveries ?? []).filter(d => d.wake && isOwnerChat(d)) : [];
     if (this.port.turnStopBlocker(member) !== null) { state.restarting = false; return; }
     state.newsCopies = this.store.transaction(() => [

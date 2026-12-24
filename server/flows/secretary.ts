@@ -13,6 +13,9 @@ import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
+import { briefingBefore } from "../opener-consent.ts";
+import { openers } from "../openers.ts";
+import { nodOf } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
@@ -754,6 +757,7 @@ export class SecretaryFlows {
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
     }
     this.requireAnswerWords(source, input);
+    this.refuseNod(source, decision);
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
     const note = input.note == null ? null : input.note;
     if (decision.items && !input.items) throw new ApiError(400, `${ERROR_CODES.decision_items_required.ko}. 대표가 말한 항목만 items 로 답하고, 말하지 않은 항목은 비워 두세요`, "decision_items_required");
@@ -790,6 +794,15 @@ export class SecretaryFlows {
     const said = input.items ? input.items.map(i => i.quote) : [input.quote ?? ""];
     if (mark.part && said.every(words => words.trim() && !scheduledMark(this.store.db, source.id, words))) return;
     throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. ${mark.part ? `글의 일부(${bracketed(mark.quote)})만 예약한 글입니다. 다른 부분에서 이 결재에 답했으면 그 말만 ${input.items ? "items 의 quote" : "user_quote"} 에 그대로 실어 다시 부르고, 아니면 ` : ""}대표에게 이 결재를 따로 물으세요`, "scheduled_quote_not_answer");
+  }
+
+  /** 0.4.0: 비서가 먼저 건 말(아침 브리핑)에 '응'·'고마워'라고 한 것은 결재 답이 아니다. 정할 것이 이 결재 하나뿐이고 '그렇게 해 줘'라고 했으면 추천을 듣고 한 답이라 다른 뜻이 없다. */
+  private refuseNod(source: Message, decision: Decision): void {
+    const nod = nodOf(source.body), briefing = nod ? briefingBefore(this.store.db, source.id) : null;
+    if (!briefing) return;
+    const open = this.store.listOpenDecisions(decision.projectId).filter(d => d.kind !== "usage_limit" && d.kind !== "tool_permission");
+    if (nod === "yes" && DO_SO.test(source.body.replace(/[^\p{L}\p{N}]+/gu, "")) && briefing.facts.decide?.length === 1 && briefing.facts.decide[0] === decision.id && open.length === 1) return;
+    throw new ApiError(409, ERROR_CODES.opener_reply_not_decision.ko, "opener_reply_not_decision");
   }
 
   // ---- 도움 ----
@@ -1183,6 +1196,9 @@ export function unresolvedReportLine(requestIds: readonly string[]): string {
   return `이 보고를 쓴 턴에는 비서 요청 ${requestIds.map(id => `#${id}`).join(", ")} 의 지시가 다른 일과 함께 들어 있어, 서버가 어느 요청의 결과인지 정하지 않았습니다(요청 단계는 그대로). 보고를 읽고 요청마다 owner_notify(완료·막힘, request_id)로 정하세요.`;
 }
 
+/** 추천을 듣고 그대로 하라는 말(빈칸·부호를 뺀 글 전체). */
+const DO_SO = /^(?:응|네|예|그래|좋아|좋아요)?(?:그렇게해(?:줘)?요?|그렇게해주세요|그렇게하세요|goahead)$/i;
+
 /** 0.3.1(C3·C4) recordSecretaryAnswer 의 선택. */
 export interface SecretaryAnswerOptions {
   /** 그 턴 봉투의 전달(턴 끝 글은 실행을 닫은 뒤라 부르는 쪽이 준다). 없으면 지금 턴(끝나지 않은 실행)의 전달. */
@@ -1214,10 +1230,14 @@ export function recordSecretaryAnswer(store: Store, secretary: Member, text: str
     // 0.3.1(R5): 이 턴에 결정 기록을 남겼으면 '기록함' 칩(한 기록에 칩 하나).
     const memory = memoryForAnswer(store, secretary, since);
     // 검토 뒤(compat-3): 요청 끝·막힘(PM 완료·막힘 알림 포함) 소식을 턴 끝 글로 전하면 그 글을 '완료'·'막힘'으로 남긴다(iPhone 완료·막힘 푸시가 이 글로 난다).
-    const kind = options.news === false ? "답변" : newsAnswerKind(store, deliveries);
+    // 0.4.0: 아침 브리핑을 전하는 턴의 글은 하나뿐이고 늘 '알림'이다.
+    const briefing = openers(store).turnBriefing(secretary, deliveries);
+    if (briefing?.messageId) return null;
+    const kind = options.news === false ? "답변" : briefing ? "알림" : newsAnswerKind(store, deliveries);
     const message = store.createMessage({ projectId: secretary.projectId, memberId: secretary.id, who: secretary.name, kind, body,
       replyTo: replyTarget(store, deliveries), decisionId: links.decisionId ?? null, requestId, ...(memory ? { memory } : {}) });
     store.noteDelegationPost(secretary.id, body);
+    if (briefing) openers(store).told(briefing, message.id);
     markOwnerMemory(store, secretary, message.id, since);
     linkSecretaryReply(store, secretary, message.id, since);
     if (stripped.removed) store.appendActivity(secretary.id, "system", textRef("activity.internal_ids_removed", { count: String(stripped.removed) }));

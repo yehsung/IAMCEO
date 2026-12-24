@@ -288,6 +288,24 @@ describe("34 → 33", () => {
     } finally { db.close(); }
   });
 
+  test("줄에 남은 아침 브리핑은 거두고, 이미 쓰기 시작한 것과 다른 글은 둔다", () => {
+    const path = join(temp(), "iamceo.db"), made = seed(root, path), db = openDb(path);
+    const store = new Store(db, new Bus()), add = (kind: "news" | "instruction") => store.enqueue({ projectId: made.projectId, memberId: made.workerId, kind, wake: true, text: "글" }).id;
+    const left = add("news"), started = add("news"), other = add("instruction");
+    for (const [key, id] of [["2026-12-01", left], ["2026-12-02", started]] as const)
+      db.query("INSERT INTO secretary_openers (id, project_id, kind, key, local_date, state, facts_json, delivery_id, created_at, updated_at) VALUES (?, ?, 'briefing', ?, ?, 'queued', '{}', ?, 1, 1)").run(`op_${key}`, made.projectId, key, key, id);
+    db.query(`INSERT INTO delivery_dispatches (id, project_id, member_id, bundle_marker, cli, backend, generation, terminal_identity_json, baseline_json, wire_text, wire_sha256, transport_state, created_at, updated_at)
+      VALUES ('d_started', ?, ?, 'd_started', 'claude', 'core', 0, '{}', '{}', '', '', 'write_started', '', '')`).run(made.projectId, made.workerId);
+    db.query("INSERT INTO delivery_dispatch_items (dispatch_id, delivery_id, ordinal) VALUES ('d_started', ?, 0)").run(started);
+    db.close();
+    raw(path, open => {
+      stepDownTo33(open);
+      expect([left, started, other].map(id => open.query<{ status: string }, [string]>("SELECT status FROM deliveries WHERE id = ?").get(id)!.status)).toEqual(["failed", "queued", "queued"]);
+      expect(open.query("SELECT key, state FROM secretary_openers ORDER BY key").all()).toEqual([{ key: "2026-12-01", state: "off" }, { key: "2026-12-02", state: "queued" }]);
+      expect(open.query("SELECT phase, reason FROM delivery_recovery WHERE delivery_id = ?").get(left)).toEqual({ phase: "stopped", reason: "withdrawn" });
+    });
+  });
+
   test.skipIf(!gitHas(V035))("진짜 0.3.5 코드로 연다", () => {
     const path = join(temp(), "iamceo.db"), made = seed(root, path), db = openDb(path);
     fill(db, made);

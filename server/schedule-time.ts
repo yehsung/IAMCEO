@@ -120,7 +120,7 @@ const EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"
 const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 const listEn = (words: string[]): string => words.length < 3 ? words.join(" and ") : `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`;
 
-function clockText(time: string, lang: "ko" | "en"): string {
+export function clockText(time: string, lang: "ko" | "en"): string {
   const hour = Number(time.slice(0, 2)), minute = Number(time.slice(3)), twelve = hour % 12 || 12;
   if (lang === "en") return `${twelve}:${pad(minute)} ${hour < 12 ? "AM" : "PM"}`;
   // 0시를 '밤 12시'라고 하면 어느 날 밤인지 헷갈린다.

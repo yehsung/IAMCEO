@@ -78,6 +78,7 @@ import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLan
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
 import { parseOwnerAddress, withOwnerAddress } from "./owner-address.ts";
+import { hasOpeners } from "./opener-consent.ts";
 import { spokenNow } from "./schedule-consent.ts";
 import { hqSecretaryField, hqSecretaryOn, talksAsSecretary } from "./hq-secretary.ts";
 import { schedules } from "./schedules.ts";
@@ -6224,7 +6225,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const batch = Math.max(1, Math.floor(options.batch ?? 500));
     const clock = options.clock ?? (() => performance.now());
     const started = clock(), budgetMs = options.budgetMs ?? 250;
-    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, worktrees: 0, checkRuns: 0, complete: true };
+    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, worktrees: 0, checkRuns: 0, openers: 0, complete: true };
     const steps: [keyof Omit<RecordPruneResult, "complete">, string, SQLQueryBindings[]][] = [
       // 복구 기록이 기한 안에 바뀐 전달(다시 확인·대표 판단)이 든 봉투도 아직 끝난 지 오래된 것이 아니다.
       ["wireTexts", `UPDATE delivery_dispatches SET wire_text = '' WHERE rowid IN (
@@ -6278,11 +6279,15 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.5: 자동 검사 기록. 항목·지킬 글은 요청처럼 지우지 않는다(프로젝트를 지우면 CASCADE). 표가 없는 DB 는 건너뛴다(아래).
       ["checkRuns", `DELETE FROM check_runs WHERE rowid IN (
         SELECT rowid FROM check_runs WHERE at < ? ORDER BY at LIMIT ?)`, [recordCutoff]],
+      // 0.4.0: 비서가 먼저 건 말. 대표가 답한 줄은 그 답이 무엇의 허락인지 가리는 데 쓰므로 남긴다(표의 시각은 ms).
+      ["openers", `DELETE FROM secretary_openers WHERE rowid IN (
+        SELECT rowid FROM secretary_openers WHERE answer_message_id IS NULL AND updated_at < ? ORDER BY updated_at LIMIT ?)`, [now - 2 * recordMs]],
     ];
     for (const [key, sql, params] of steps) {
       if (key === "digests" && !secretaryBook(this).available()) continue;
       if (key === "worktrees" && !this.worktreesReady) continue;
       if (key === "checkRuns" && !checksBook(this).available()) continue;
+      if (key === "openers" && !hasOpeners(this.db)) continue;
       const statement = this.db.query(sql);
       for (;;) {
         if (clock() - started > budgetMs) { result.complete = false; return result; }
@@ -6459,5 +6464,7 @@ export interface RecordPruneResult {
   worktrees: number;
   /** 0.3.5: 지운 자동 검사 기록(check_runs, recordMs 지난 것). */
   checkRuns: number;
+  /** 0.4.0: 지운 '먼저 건 말' 기록(대표가 답하지 않은 줄, recordMs 의 두 배가 지난 것). */
+  openers: number;
   complete: boolean;
 }

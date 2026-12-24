@@ -200,8 +200,21 @@ export function stepDownBlockers(db: Database): StepDownBlocker[] {
   ].filter(blocker => blocker.count > 0);
 }
 
+/** 줄에 남은 아침 브리핑을 거둔다. 33 의 서버는 보통 소식으로 보내는데, 그 턴에 도구를 막는 장치가 없다. 이미 넣기 시작한 것은 두고 전달 확인에 맡긴다. */
+function withdrawBriefings(db: Database): void {
+  if (!hasTable(db, "secretary_openers")) return;
+  const left = db.query<{ opener: string; delivery: string }, []>(`SELECT o.id AS opener, d.id AS delivery FROM secretary_openers o JOIN deliveries d ON d.id = o.delivery_id
+    WHERE o.kind = 'briefing' AND o.state = 'queued' AND d.status IN ('queued','held') AND NOT EXISTS (SELECT 1 FROM delivery_dispatch_items i JOIN delivery_dispatches x ON x.id = i.dispatch_id
+      WHERE i.delivery_id = d.id AND x.transport_state IN ('write_started','unknown','accepted'))`).all();
+  for (const { opener, delivery } of left) {
+    db.query("UPDATE deliveries SET status = 'failed', last_error = '이전 판으로 내려 아침 브리핑을 거뒀습니다' WHERE id = ?").run(delivery);
+    db.query("UPDATE delivery_recovery SET phase = 'stopped', reason = 'withdrawn', next_check_at = NULL, version = version + 1 WHERE delivery_id = ?").run(delivery);
+    db.query("UPDATE secretary_openers SET state = 'off', updated_at = ? WHERE id = ?").run(Date.now(), opener);
+  }
+}
+
 /**
- * 판 번호만 33(자료 그림을 파일로 옮긴 DB 면 1033)으로 되돌린다. 표·칸·줄은 그대로 둔다. 서버가 멈춰 있고 홈 잠금을 쥔 쪽만 부른다.
+ * 판 번호만 33(자료 그림을 파일로 옮긴 DB 면 1033)으로 되돌린다. 표·칸·줄은 그대로 두고, 줄에 남은 아침 브리핑만 거둔다. 서버가 멈춰 있고 홈 잠금을 쥔 쪽만 부른다.
  * 판과 함께 바뀌어야 하는 것은 `together` 에 넣는다. 같은 거래라 도중에 꺼지거나 실패하면 둘 다 바뀌지 않는다.
  */
 export function stepDownTo33(db: Database, together?: () => void): void {
@@ -213,6 +226,7 @@ export function stepDownTo33(db: Database, together?: () => void): void {
     const blockers = stepDownBlockers(db);
     if (blockers.length) throw new Error(`33 으로 내리지 못합니다: ${blockers.map(blocker => `${blocker.code} ${blocker.count}`).join(", ")}`);
     together?.();
+    withdrawBriefings(db);
     db.exec(`PRAGMA user_version = ${stored - 1}`);
     db.exec("COMMIT");
   } catch (error) {

@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentToolsImpl } from "../server/orchestrator.ts";
+import { copyDatabase } from "./db-copy.ts";
 import type { Decision, FileDoc, Member, Message, Project, ProjectState } from "../shared/types.ts";
 
 const CODE = "code";
@@ -58,8 +59,7 @@ async function withCopy(root: string, source: string): Promise<Running> {
   const { loadConfig, updateConfigFile } = await import("../server/config.ts");
   updateConfigFile({ accessCode: CODE, hosts: ["127.0.0.1"], keepAwake: false });
   const config = loadConfig();
-  const original = new Database(source, { readonly: true });
-  try { original.query("VACUUM INTO ?").run(config.dbPath); } finally { original.close(); }
+  copyDatabase(source, config.dbPath);
   const { openDb } = await import("../server/db.ts");
   openDb(config.dbPath).close(); // 이주를 먼저 마친 뒤 경로를 바꾼다
   detach(config.dbPath, root);

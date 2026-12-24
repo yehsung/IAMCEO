@@ -342,7 +342,7 @@ struct ToolPermissionPanel: View {
     /// 방금 보낸 답의 결과(보내지 못함·이미 닫힘·화면이 바뀜).
     var message: String? = nil
     var confirmID: String? = nil
-    /// 대화 목록 안의 카드. 고를 때 행 높이가 크게 바뀌면 목록이 배치를 되풀이해 화면이 멈추므로, 글은 정한 높이 안에서 넘겨 본다.
+    /// 대화 목록 안의 카드. 고를 때 행 높이가 크게 바뀌면 목록이 배치를 되풀이하는 것이 화면 멈춤의 원인으로 보여(추정), 글은 정한 높이 안에서 넘겨 본다.
     var inChat = false
     /// 전체 글을 보러 연 시트: 처음부터 다 펼쳐 둔다.
     var startsUnfolded = false

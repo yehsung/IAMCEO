@@ -152,13 +152,15 @@ history는 snapshot과 별도 캐시다. ID 중복 제거·진행 중 이벤트/
 - recovery phase는 `none|checking|waiting|retry_wait|needs_owner|resolved|stopped`. user 기록과 같은 표식의 composer가 함께 있으면 delivered를 유지하면서 `duplicate_draft`로 입력 fence를 남긴다. 초안은 삭제하지 않는다. 홈 개입 수·명패는 needsOwner만 세고 자동 확인은 개입 수 0이다.
 
 **하던 턴에 넣기(0.4.0, `flow.interject`, `server/interject.ts`).** 일하는 중인 Claude 팀장(총괄·PM 포함, 비서 제외)에게는 턴을 멈추지 않고 `PostToolBatch` 훅의 `additionalContext`로 글을 넣는다. 끈 프로젝트, Codex·Gemini, 훅 없이 뜬 세션은 위 계약 그대로 턴 끝을 기다린다. 켜면 다음에 열리는 세션부터, 끄면 바로 듣고, `IAMCEO_INTERJECT=0`이면 전체가 꺼진다.
-- 넣는 글: 대표가 그 팀장을 골라 쓴 글, 비서가 넘긴 고치기, 대표 원문이 확인된 `team_assign(amends:true)`. 비서가 넘긴 취소와 확인된 급한 지시는 하던 턴을 멈추는 것이 먼저이고 멈추지 못했을 때만 넣는다. 새 일·결재 답·보고·알림은 기다린다. 한 번에 본문 합 8,000자, 봉투 전체 1만 자까지다. 더 긴 글을 만나면 그 뒤의 글도 함께 턴 끝을 기다린다(말한 차례를 바꾸지 않는다).
+- 넣는 글: 대표가 그 팀장을 골라 쓴 글, 비서가 넘긴 고치기, 대표 원문이 확인된 `team_assign(amends:true)`. 비서가 넘긴 취소와 확인된 급한 지시는 하던 턴을 멈추는 것이 먼저이고 멈추지 못했을 때만 넣는다. 새 일·결재 답·보고·알림은 기다린다. 한 번에 본문 합 8,000자, 봉투 전체 1만 자까지다.
+- 말한 차례를 바꾸지 않는다. 더 긴 글이나 끼우지 않는 대표의 말(결재 답, 비서가 넘긴 새 요청, 총괄에게 받는 사람 없이 쓴 글, 할 일 완료)이 앞에서 기다리면 그 뒤의 글도 함께 턴 끝을 기다린다. 건너뛰는 것은 총괄의 새 일·보고·알림뿐이다. 취소만 다른 요청과 답을 앞지르고, 같은 요청의 원래 글이 줄에 있으면 취소도 기다린다.
+- 멈추는 중인 턴에는 주지 않는다. 멈춤 키를 보낸 때부터 15초가 지났는데 도구가 또 돌고 급한 글이 기다릴 때만 넣는다(글을 쓴 때로 재지 않는다).
 - 훅은 표시 파일(`run/interject/<팀장>`)이 있을 때만 `POST /agent/interject {sessionId,hookEvent}` → `{context}`로 묻는다. 서버는 한 거래에서 세션·세대·막는 조건(승인 창·한도·장애·압축·직접 조작·세션 처리·수신 확인)을 보고 봉투를 `channel:"hook"`, `write_started`로 적은 뒤 글을 준다. 하나라도 어긋나면 `context:null`이고 글은 줄에 남는다.
 - `channel:"hook"` 봉투의 받은 증거는 주 세션 기록의 `hook_additional_context`(PostToolBatch) 줄에 든 표식 하나뿐이다. `hook_success`·`api-request-blob`·`queued_command`에만 보이거나 글이 파일로 빠졌으면(`<persisted-output>`) unknown이다. 이 줄은 터미널 입력 봉투의 증거가 아니고, user 줄은 훅 봉투의 증거가 아니다.
-- 다시 보내기는 턴이 끝났고, 훅의 제한 시간이 지났고(12초), 기록을 빈틈없이 읽었고, 표식이 없음을 모두 확인했을 때만이다. 봉투를 `rejected`로 닫고 새 봉투로 터미널에 넣는다(훅으로는 다시 넣지 않는다). 하나라도 모르면 needs_owner다. 훅 봉투에는 Enter 재입력·재붙여넣기가 없다.
-- 받은 것이 확인되면 새 실행을 만들지 않고 도는 실행의 전달 목록에 붙인다. 답 상태와 보고 보완은 그 글을 준 때 뒤의 글만 답·보고로 센다.
+- 다시 보내기는 턴이 끝났고, 훅의 제한 시간이 지났고(12초), 기록을 빈틈없이 읽었고, 표식이 없음을 모두 확인했을 때만이다. 봉투를 `rejected`로 닫고 새 봉투로 터미널에 넣는다(훅으로는 다시 넣지 않는다). 하나라도 모르면 needs_owner다. 훅 봉투에는 Enter 재입력·재붙여넣기가 없다. 훅의 제한 시간이 지났고 기록을 빈틈없이 읽어 표식이 없으면 턴이 도는 동안에도 멈추기(급한 지시·취소·'멈추고 지금 보내기')는 받는다(`onlyLostHooks`): 멈춰도 두 번 들어갈 수 없다. 다시 보내기와 뒤의 글 끼우기는 그대로 턴 끝까지 미룬다.
+- 받은 것이 확인되면 새 실행을 만들지 않고 도는 실행의 전달 목록에 붙인다. 답 상태와 보고 보완은 그 글을 준 때 뒤의 글만 답·보고로 센다. 비서 모드의 PM이 이렇게 받은 요청은 준 때 뒤에 그 요청으로 남긴 `owner_notify`·맡긴 지시·열린 결재만 처리한 흔적으로 센다. 터미널이 끝난 뒤 받은 것이 확인돼도 끊긴 그 실행에 붙인다.
 - 넣는 글의 첫 줄에는 세션을 열 때마다 새로 만드는 코드가 있고 같은 코드가 지침(`roles/parts/interject.md`)에 있다. 코드가 없거나 다른 글은 팀장이 자료로만 본다. 확인 중인 훅 봉투가 있으면 DB를 33으로 내리지 않는다(`stepDownBlockers`).
-- `DeliveryWaitInfo.interject:true`는 이 길로 들어갈 대기다. `POST /api/messages/:id/interrupt`(몸 없음)는 아직 들어가지 않은 대표 글을 하던 턴을 멈추고 지금 넣는다. 같은 글로는 한 번만 멈추고, 이미 들어간 글이면 그대로 200이다. 넣은 것을 확인하는 중이면 409 `message_interrupt_checking`, 멈출 수 없는 때면 409 `message_interrupt_refused`다.
+- `DeliveryWaitInfo.interject:true`는 이 길로 들어갈 대기다. `POST /api/messages/:id/interrupt`(몸 없음)는 아직 들어가지 않은 대표 글을 하던 턴을 멈추고 지금 넣는다. 같은 글로는 한 번만 멈추고, 이미 들어간 글이면 그대로 200이다. 넣은 것을 확인하는 중이면(훅으로 준 글이 사라진 것이 확인된 때는 빼고) 409 `message_interrupt_checking`, 멈출 수 없는 때면 409 `message_interrupt_refused`다.
 
 `ProjectState.deliveryNotices`는 version 2, members 집계와 unassigned 집계를 제공한다. undelivered/unknown/delivering은 배타적이고 checking/needsOwner/waitingBehind는 보조 집합이라 합산하지 않는다. 실제 대상이 불명이면 현재 총괄로 추측 배정하지 않는다.
 

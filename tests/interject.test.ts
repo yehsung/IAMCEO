@@ -353,4 +353,289 @@ describe("바로 말 전하기", () => {
     expect(await answer.json()).toMatchObject({ code: "message_interrupt_checking" });
     expect(t.core.count("terminal.interrupt")).toBe(0);
   });
+
+  /** 실행기가 멈춤 키를 보내기 직전에 at 을 한 번 돌린다. */
+  const beforeStop = (t: CoreEnv, at: () => Promise<void>) => {
+    const runner = t.runner as unknown as { interrupt(...args: unknown[]): Promise<void> }, real = runner.interrupt.bind(runner);
+    let done = false;
+    runner.interrupt = async (...args) => { if (!done) { done = true; await at(); } return real(...args); };
+  };
+  const old = (t: CoreEnv, id: string, ms: number) => t.store.db.query("UPDATE deliveries SET created_at = ? WHERE id = ?").run(new Date(Date.now() - ms).toISOString(), id);
+
+  test("오래 기다린 글에 '멈추고 지금 보내기'를 누른 사이 훅이 물어도 주지 않는다. 멈춘 뒤 새 턴으로 들어간다", async () => {
+    const t = await setup(), dev = await busy(t);
+    const said = await say(t, dev, "두 시간 전부터 기다린 글");
+    await t.waitFor("표시 파일", () => flag(t, dev.id));
+    old(t, said.delivery.id, 150_000);
+    let asked = 0;
+    beforeStop(t, async () => { asked++; expect(await batch(t, dev.id)).toBeNull(); });
+    const started = Date.now();
+    expect((await t.api("POST", `/api/messages/${said.id}/interrupt`)).status).toBe(200);
+    await t.waitFor("들어감", () => now(t, said.delivery.id).status === "delivered");
+    expect(asked).toBe(1);
+    expect(Date.now() - started).toBeLessThan(8_000); // 훅이 닫히길 기다리지 않는다
+    expect(t.turns(dev.id).filter(turn => turn.prompt.includes("두 시간 전부터 기다린 글"))).toHaveLength(1);
+    expect(t.store.listDispatchesFor(dev.id, said.delivery.id).some(d => d.channel === "hook")).toBe(false);
+  });
+
+  test("대표가 '중단'을 누른 사이에도 훅은 글을 가져가지 않는다", async () => {
+    const t = await setup(), dev = await busy(t);
+    const said = await say(t, dev, "중단 앞의 글");
+    await t.waitFor("표시 파일", () => flag(t, dev.id));
+    beforeStop(t, async () => { expect(await batch(t, dev.id)).toBeNull(); });
+    await t.orch.memberInterrupt(dev.id);
+    await t.waitFor("새 턴으로 들어감", () => t.turns(dev.id).some(turn => turn.prompt.includes("중단 앞의 글")));
+    expect(t.store.listDispatchesFor(dev.id, said.delivery.id)).toHaveLength(1);
+  });
+
+  test("멈춤 키를 보냈는데 멈추지 않은 턴: 15초가 지나 도구가 또 돌면 앞의 글부터 차례대로 끼운다", async () => {
+    const t = await setup();
+    const dev = (await t.orch.addMember(t.project.id, { name: "dev", handle: "dev", role: "개발" })).member;
+    await t.orch.assign(t.project.id, "dev", { text: "큰 일 @fake:hold @fake:ignore-sigint" });
+    await t.waitFor("일하는 중", () => t.core.held(dev.id) && t.member(dev.id).status === "working");
+    await settled(t, dev.id);
+    await say(t, dev, "앞의 글");
+    const said = await say(t, dev, "지금 볼 글");
+    old(t, said.delivery.id, 600_000);
+    expect((await t.api("POST", `/api/messages/${said.id}/interrupt`)).status).toBe(200);
+    expect(t.core.held(dev.id)).toBe(true);
+    expect(await batch(t, dev.id)).toBeNull();
+    const stop = (t.orch as unknown as { turnStops: Map<string, { active: number; at: number }> }).turnStops.get(dev.id)!;
+    expect(stop.active).toBe(0);
+    stop.at -= 16_000;
+    const text = (await take(t, dev.id))!;
+    expect(text.indexOf("앞의 글")).toBeGreaterThan(0);
+    expect(text.indexOf("지금 볼 글")).toBeGreaterThan(text.indexOf("앞의 글"));
+  });
+
+  test("결재에 답한 뒤 쓴 글은 그 답을 앞지르지 않는다", async () => {
+    const t = await setup(), dev = await busy(t);
+    await handleAgentTool(t.orch, t.member(dev.id), "ask", { title: "버튼 색", detail: "어떤 색으로 할까요", options: [{ k: "a", label: "파란색", desc: "차분함" }, { k: "b", label: "빨간색", desc: "눈에 띔" }] });
+    const card = t.store.listOpenDecisionsByMember(dev.id)[0]!;
+    await t.orch.answerDecision(card.id, { choice: "a" });
+    const said = await say(t, dev, "방금 답은 취소하고 빨간색으로 해 주세요");
+    expect(flag(t, dev.id)).toBe(false);
+    expect(t.store.deliveryWait(now(t, said.delivery.id)).interject).toBeUndefined();
+    expect(await batch(t, dev.id)).toBeNull();
+    t.core.release(dev.id);
+    await t.waitFor("턴 끝에 함께 들어감", () => t.turns(dev.id).some(turn => turn.prompt.includes("빨간색으로 해 주세요")));
+    const prompt = t.turns(dev.id).find(turn => turn.prompt.includes("빨간색으로 해 주세요"))!.prompt;
+    expect(prompt.indexOf("파란색")).toBeGreaterThan(-1);
+    expect(prompt.indexOf("파란색")).toBeLessThan(prompt.indexOf("빨간색으로 해 주세요"));
+  });
+
+  test("총괄에게 받는 사람을 고르지 않고 쓴 글이 기다리면 뒤에 골라 쓴 글도 함께 기다린다", async () => {
+    const t = await setup(), lead = await t.orch.startConductor(t.project.id);
+    await t.orch.sendUserMessage(t.project.id, { text: "큰 일 @fake:hold" });
+    await t.waitFor("일하는 중", () => t.core.held(lead.id));
+    await settled(t, lead.id);
+    await t.orch.sendUserMessage(t.project.id, { text: "버튼은 파란색으로" });
+    await say(t, lead, "아니 빨간색으로");
+    expect(flag(t, lead.id)).toBe(false);
+    expect(await batch(t, lead.id)).toBeNull();
+    t.core.release(lead.id);
+    await t.waitFor("차례대로", () => t.turns(lead.id).some(turn => turn.prompt.includes("빨간색으로")));
+    const prompt = t.turns(lead.id).find(turn => turn.prompt.includes("빨간색으로"))!.prompt;
+    expect(prompt.indexOf("파란색으로")).toBeGreaterThan(-1);
+    expect(prompt.indexOf("파란색으로")).toBeLessThan(prompt.indexOf("빨간색으로"));
+  });
+
+  test("취소는 다른 요청을 앞지르지만, 같은 요청의 원래 글이 줄에 있으면 함께 기다린다", async () => {
+    const t = await setup(), dev = await busy(t);
+    const add = (text: string, urgent = false) => t.store.enqueue({ projectId: t.project.id, memberId: dev.id, kind: "request", text, wake: true, urgent } as Parameters<typeof t.store.enqueue>[0]);
+    add("[비서 요청 #rq_other001] 다른 일");
+    const own = add("[비서 요청 #rq_mine0001] 이 일");
+    old(t, add("[비서 요청 #rq_mine0001 취소] 이 일").id, 0);
+    old(t, t.store.listPending(dev.id).at(-1)!.id, 60_000);
+    t.store.db.query("UPDATE deliveries SET urgent = 1 WHERE id = ?").run(t.store.listPending(dev.id).at(-1)!.id);
+    expect(t.orch.interject.readyNow(dev.id)).toBe(false);
+    t.store.withdrawQueued(own.id, "시험");
+    t.orch.interject.markInterject(dev.id);
+    const text = (await take(t, dev.id))!;
+    expect(text).toContain("#rq_mine0001 취소");
+    expect(text).not.toContain("다른 일");
+  });
+
+  test("받은 것이 기록된 직후 CLI 가 죽어도 그 글은 끊긴 턴의 것이다(답 상태 멈춤)", async () => {
+    const t = await setup(), dev = await busy(t);
+    const run = t.store.listPendingExecutions().find(r => r.memberId === dev.id)!;
+    const said = await say(t, dev, "죽기 직전에 받은 글");
+    expect(await take(t, dev.id)).toContain("죽기 직전에 받은 글");
+    t.core.exit(dev.id, 1);
+    await t.waitFor("받음", () => now(t, said.delivery.id).status === "delivered");
+    await t.waitFor("꺼짐", () => t.member(dev.id).status === "offline");
+    expect(t.store.getExecutionJournal(run.runId)!.deliveryIds).toContain(said.delivery.id);
+    expect(t.store.getMessage(said.id)!.reply).toMatchObject({ state: "stopped" });
+  });
+
+  test("훅으로 준 글이 사라진 것이 확인되면 도는 턴을 멈출 수 있고, 그 글은 한 번만 다시 들어간다", async () => {
+    const t = await setup(), dev = await busy(t);
+    const lost = await say(t, dev, "사라진 글");
+    expect(await take(t, dev.id, { record: false })).toContain("사라진 글");
+    const behind = await say(t, dev, "그 뒤에 쓴 글");
+    const press = (id: string) => t.api("POST", `/api/messages/${id}/interrupt`);
+    // 훅이 아직 끝나지 않았을 수 있는 동안에는 그대로 막는다.
+    for (const id of [lost.id, behind.id]) expect(await (await press(id)).json()).toMatchObject({ code: "message_interrupt_checking" });
+    expect(t.core.count("terminal.interrupt")).toBe(0);
+    closeFast(t); await Bun.sleep(200);
+    // 멈추기는 되지만, 앞의 글보다 뒤의 글을 먼저 끼우지는 않는다. 도는 동안 다시 넣지도 않는다.
+    expect(await batch(t, dev.id)).toBeNull();
+    expect(t.orch.interject.readyNow(dev.id)).toBe(false);
+    expect(t.turns(dev.id)).toHaveLength(1);
+    // 대표에게 묻기로 한 글은 턴을 멈춰도 저절로 다시 들어가지 않는다. 하던 일만 끊지 않게 멈추지 않는다.
+    const phase = (to: "needs_owner" | "waiting") => t.store.updateDeliveryRecovery(lost.delivery.id, t.store.getDeliveryRecovery(lost.delivery.id)!.version, { phase: to });
+    phase("needs_owner");
+    for (const id of [lost.id, behind.id]) expect(await (await press(id)).json()).toMatchObject({ code: "message_interrupt_checking" });
+    expect(t.core.count("terminal.interrupt")).toBe(0);
+    phase("waiting");
+    expect((await press(lost.id)).status).toBe(200);
+    expect(t.core.count("terminal.interrupt")).toBe(1);
+    await t.waitFor("둘 다 들어감", () => [lost, behind].every(x => now(t, x.delivery.id).status === "delivered"), 15_000);
+    for (const text of ["사라진 글", "그 뒤에 쓴 글"]) expect(t.turns(dev.id).filter(turn => turn.prompt.includes(text))).toHaveLength(1);
+    expect(now(t, lost.delivery.id).urgent).toBe(true);
+  }, 30_000);
+
+  test("사라졌는지 모르면(훅은 끝났다는데 표지가 훅 출력에만 있음) 계속 막는다", async () => {
+    const t = await setup(), dev = await busy(t);
+    closeFast(t);
+    const said = await say(t, dev, "알 수 없는 글");
+    const text = (await take(t, dev.id, { record: false }))!;
+    line(t, t.member(dev.id), { type: "attachment", attachment: { type: "hook_success", hookName: "PostToolBatch", hookEvent: "PostToolBatch", toolUseID: "hook-1", content: "", stdout: text, stderr: "", exitCode: 0, command: "…", durationMs: 20 } });
+    await Bun.sleep(200);
+    expect((await t.api("POST", `/api/messages/${said.id}/interrupt`)).status).toBe(409);
+    expect(t.core.count("terminal.interrupt")).toBe(0);
+  });
+});
+
+describe("비서 모드의 PM", () => {
+  const amendTo = async (t: CoreEnv, requestId: string, text: string) => {
+    const said = await t.orch.sendUserMessage(t.project.id, { text });
+    const { deliveryId } = await t.orch.amendOwnerRequest(t.store.getSecretary(t.project.id)!, { requestId, sourceMessageIds: [said.id] });
+    return now(t, deliveryId!);
+  };
+  const ask = async (t: CoreEnv, text: string) => {
+    const said = await t.orch.sendUserMessage(t.project.id, { text });
+    return (await t.orch.createOwnerRequest(t.store.getSecretary(t.project.id)!, { sourceMessageIds: [said.id] })).request;
+  };
+  const tool = async (t: CoreEnv, id: string, name: string, args: Record<string, unknown>) => {
+    const result = await t.orch.handleAgentTool(t.member(id), name, args); // 운영과 같은 길(맡긴 턴 표시까지)
+    expect(result.isError, result.text).toBeFalsy();
+    return result;
+  };
+  /** 비서 모드를 켜고(이 기능은 따라 켜진다) PM 이 요청 하나로 오래 일하는 중이 될 때까지. */
+  async function pmBusy() {
+    const t = await setup({ timings: { secretaryChat: { gatherMs: 0, prepTurn: false } } } as CoreSetupOptions, false);
+    const pm = await t.orch.startConductor(t.project.id);
+    await t.orch.setSecretaryMode(t.project.id, { enabled: true, cli: "claude" });
+    await t.waitFor("PM 다시 열기", () => t.store.getAppliedConfig(pm.id)?.roleMode === "pm" && t.store.getAppliedConfig(pm.id)?.interject && !t.member(pm.id).statusObservation?.error);
+    const request = await ask(t, "로그인 화면을 고쳐 주세요 @fake:hold");
+    await t.waitFor("일하는 중", () => t.core.held(pm.id) && t.member(pm.id).status === "working", 20_000);
+    await settled(t, pm.id);
+    return { t, pm: t.member(pm.id), request };
+  }
+  const supplements = (t: CoreEnv, id: string) => t.store.listDeliveries(t.project.id).filter(d => d.memberId === id && d.text.startsWith("[시스템] 보고 보완:"));
+  const finish = async (t: CoreEnv, id: string) => {
+    const run = t.store.listPendingExecutions().find(r => r.memberId === id)!;
+    t.core.release(id);
+    await t.waitFor("턴 끝", () => ["ended", "interrupted"].includes(t.store.getExecutionJournal(run.runId)!.phase));
+  };
+  const heard = async (t: CoreEnv, pmId: string, delivery: { id: string }, text: string) => {
+    expect(await take(t, pmId)).toContain(text);
+    await t.waitFor("받음", () => now(t, delivery.id).status === "delivered");
+  };
+
+  test("원래 요청이 아직 줄에 있으면 그 요청의 덧붙임을 먼저 끼우지 않는다", async () => {
+    const { t, pm } = await pmBusy();
+    const other = await ask(t, "결제 버튼을 파란색으로");
+    await amendTo(t, other.id, "아니 결제 버튼은 빨간색으로 해 주세요");
+    expect(flag(t, pm.id)).toBe(false);
+    expect(await batch(t, pm.id)).toBeNull();
+    t.core.release(pm.id);
+    await t.waitFor("차례대로", () => t.turns(pm.id).some(turn => turn.prompt.includes("빨간색으로 해 주세요")));
+    const prompt = t.turns(pm.id).find(turn => turn.prompt.includes("빨간색으로 해 주세요"))!.prompt;
+    expect(prompt.indexOf("파란색으로")).toBeGreaterThan(-1);
+    expect(prompt.indexOf("파란색으로")).toBeLessThan(prompt.indexOf("빨간색으로 해 주세요"));
+  }, 40_000);
+
+  test("알림을 남긴 뒤 훅으로 받은 덧붙임을 말없이 끝내면 결과를 묻는다", async () => {
+    const { t, pm, request } = await pmBusy();
+    await tool(t, pm.id, "owner_notify", { kind: "알림", title: "로그인 화면을 고치는 중입니다", request_id: request.id });
+    await heard(t, pm.id, await amendTo(t, request.id, "버튼은 초록색으로 해 주세요"), "초록색으로");
+    await finish(t, pm.id);
+    await t.waitFor("보고 보완", () => supplements(t, pm.id).length === 1);
+    expect(supplements(t, pm.id)[0]!.text).toContain(`#${request.id}`);
+    expect(supplements(t, pm.id)[0]!.text).toContain("owner_notify로");
+    // 보완 턴도 말없이 끝나면(앞의 알림을 답으로 세지 않는다) 끝내 없다고 알린다.
+    await t.waitFor("최종 누락", () => t.db.query("SELECT 1 FROM messages WHERE id LIKE 'msg_missing_report_%'").get());
+  }, 40_000);
+
+  test("요청 일을 하던 PM 이 대표가 직접 쓴 글까지 훅으로 받으면, 요청을 알린 것만으로 그 글의 보고가 끝나지 않는다", async () => {
+    const { t, pm, request } = await pmBusy();
+    const said = await say(t, pm, "그리고 제목도 바꿔 주세요");
+    await heard(t, pm.id, said.delivery, "제목도 바꿔 주세요");
+    await tool(t, pm.id, "owner_notify", { kind: "완료", title: "로그인 화면을 고쳤습니다", request_id: request.id });
+    // 알림(완료)도 PM 이 쓴 보고 글이다: 받은 뒤에 썼으므로 묻지 않는다.
+    await finish(t, pm.id);
+    await Bun.sleep(150);
+    expect(supplements(t, pm.id)).toHaveLength(0);
+
+    const again = await pmBusy();
+    await tool(again.t, again.pm.id, "owner_notify", { kind: "완료", title: "로그인 화면을 고쳤습니다", request_id: again.request.id });
+    const late = await say(again.t, again.pm, "그리고 제목도 바꿔 주세요");
+    await heard(again.t, again.pm.id, late.delivery, "제목도 바꿔 주세요");
+    await finish(again.t, again.pm.id);
+    await again.t.waitFor("보고 보완", () => supplements(again.t, again.pm.id).length === 1);
+  }, 60_000);
+
+  /** 요청 일을 맡아 오래 일하는 중인 팀장. */
+  const working = async (t: CoreEnv, pmId: string, requestId: string, directives = "@fake:hold") => {
+    const worker = (await t.orch.addMember(t.project.id, { name: "화면", handle: "screen", role: "화면" })).member;
+    await tool(t, pmId, "team_assign", { member: "screen", text: `로그인 화면 고치기 ${directives}`, request_id: requestId });
+    await t.waitFor("팀장 일하는 중", () => t.core.held(worker.id) && t.member(worker.id).status === "working");
+    await settled(t, worker.id);
+    return worker;
+  };
+  const cancel = async (t: CoreEnv, requestId: string) => {
+    const said = await t.orch.sendUserMessage(t.project.id, { text: "그 일은 그만둬 주세요" });
+    await t.orch.cancelOwnerRequest(t.store.getSecretary(t.project.id)!, { requestId, sourceMessageIds: [said.id] });
+  };
+  const NOTICE = "대표가 이 일을 취소했습니다";
+
+  test("취소했는데 팀장의 턴이 멈추지 않으면 취소를 하던 턴에 끼운다", async () => {
+    const { t, pm, request } = await pmBusy();
+    const worker = await working(t, pm.id, request.id, "@fake:hold @fake:ignore-sigint");
+    await cancel(t, request.id);
+    expect(t.core.held(worker.id)).toBe(true);
+    expect(await batch(t, worker.id)).toBeNull(); // 멈춤 키를 막 보냈다
+    (t.orch as unknown as { turnStops: Map<string, { at: number }> }).turnStops.get(worker.id)!.at -= 16_000;
+    expect(await take(t, worker.id)).toContain(NOTICE);
+  }, 40_000);
+
+  test("훅으로 준 글을 확인하는 중에 온 취소는, 그 글이 사라진 것이 확인되는 대로 하던 턴을 멈춘다", async () => {
+    const { t, pm, request } = await pmBusy();
+    const worker = await working(t, pm.id, request.id);
+    await say(t, worker, "사라질 글");
+    expect(await take(t, worker.id, { record: false })).toContain("사라질 글");
+    await cancel(t, request.id);
+    await Bun.sleep(600); // 턴이 시작될 때의 늦은 '일하는 중' 알림까지 지나간다(그 뒤로는 턴이 끝날 때까지 알림이 없다)
+    expect(t.turns(worker.id).map(turn => turn.outcome)).toEqual(["running"]); // 아직 모른다
+    closeFast(t);
+    await t.waitFor("멈춤", () => t.turns(worker.id)[0]!.outcome === "interrupted", 15_000);
+    await t.waitFor("취소가 들어감", () => t.turns(worker.id).some(turn => turn.prompt.includes(NOTICE)), 15_000);
+    expect(t.turns(worker.id).filter(turn => turn.prompt.includes("사라질 글"))).toHaveLength(1);
+  }, 60_000);
+
+  test("팀장에게 맡긴 뒤 훅으로 받은 덧붙임도 말없이 끝내면 묻고, 받은 뒤 알리거나 맡겼으면 묻지 않는다", async () => {
+    for (const after of ["없음", "알림", "맡김"] as const) {
+      const { t, pm, request } = await pmBusy();
+      await t.orch.addMember(t.project.id, { name: "화면", handle: "screen", role: "화면" });
+      await tool(t, pm.id, "team_assign", { member: "screen", text: "로그인 화면 고치기", request_id: request.id });
+      await heard(t, pm.id, await amendTo(t, request.id, "버튼은 초록색으로 해 주세요"), "초록색으로");
+      if (after === "알림") await tool(t, pm.id, "owner_notify", { kind: "알림", title: "초록색으로 바꾸게 했습니다", request_id: request.id });
+      if (after === "맡김") await tool(t, pm.id, "team_assign", { member: "screen", text: "버튼은 초록색으로", request_id: request.id });
+      await finish(t, pm.id);
+      await Bun.sleep(150);
+      expect(supplements(t, pm.id), after).toHaveLength(after === "없음" ? 1 : 0);
+    }
+  }, 90_000);
 });

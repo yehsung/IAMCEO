@@ -163,7 +163,7 @@ enum InboxPanelRules {
 
     /// 숫자와 Return 으로 답할 수 있는 결재인가.
     static func takesKeys(_ decision: Decision) -> Bool {
-        decision.status == "open" && decision.kind == nil && !decision.hasItems && !decision.needsOpening && !decision.options.isEmpty
+        decision.status == "open" && decision.kind == nil && decision.siteLogin == nil && !decision.hasItems && !decision.needsOpening && !decision.options.isEmpty
     }
     static func option(_ number: Int, in decision: Decision) -> DecisionOption? {
         takesKeys(decision) && decision.options.indices.contains(number - 1) ? decision.options[number - 1] : nil

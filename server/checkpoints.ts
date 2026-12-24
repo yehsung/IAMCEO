@@ -54,8 +54,10 @@ interface Row {
   state: "open" | "closed" | "missed" | "expired"; started_at: number; ended_at: number | null;
 }
 interface RestoreRow { id: string; project_id: string; checkpoint_id: string; cwd: string; safety_tree: string; files_json: string; state: "running" | "done" | "failed" | "undone"; created_at: number; ended_at: number | null }
-/** 저장하지 않은 까닭(turn_checkpoints.skipped_json). space 는 저장 공간이 모자람, many 는 추적하지 않는 파일이 너무 많음. */
-interface Note { space?: true; many?: true }
+/** 저장하지 않은 까닭(turn_checkpoints.skipped_json). space 는 저장 공간이 모자람, many 는 추적하지 않는 파일이 너무 많음. more 는 뒤 작업을 남기고 끝난 턴의 세션이다(sessionOf). */
+interface Note { space?: true; many?: true; more?: string }
+/** 뒤 작업을 남기고 끝난 지시에 그 뒤의 일을 잇는 상한. 개발 서버처럼 오래 도는 것이면 그사이 대표가 고친 파일까지 그 지시의 것이 된다. */
+const JOIN_MS = 60 * 60_000;
 /** restores.files_json. after 는 바꾼 뒤의 트리, undoOf 는 이것이 취소한 되돌리기다. */
 interface Journal { member: string; files: FileSwap[]; after?: string; undoOf?: string }
 
@@ -79,6 +81,8 @@ export interface CheckpointHost {
   withLock<T>(projectId: string, waitMs: number, fn: () => Promise<T>): Promise<T>;
   /** 턴·뒤 작업·띄우기·다시 열기 가운데 하나라도 하는 중인가. */
   busy(member: Member): boolean;
+  /** 턴은 끝났고 Claude 가 띄운 뒤 작업만 아직 도는가. */
+  background(member: Member): boolean;
   setHold(memberId: string, on: boolean): void;
   tell(memberId: string, ref: ServerTextRef, wake: boolean): void;
   closed(): boolean;
@@ -107,6 +111,8 @@ export class Checkpoints {
   /** 폴더마다 저장을 한 줄로 세운다: 앞 턴의 뒤 저장이 끝난 다음에 다음 턴의 앞을 저장한다. */
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly closing = new Set<string>();
+  /** closing 가운데 뒤 작업을 남기고 끝난 것. */
+  private readonly lingering = new Set<string>();
   private readonly running = new Map<string, Promise<RestoreResult>>();
   /** 추적하지 않는 파일이 너무 많던 폴더 → 다시 세어 볼 때. */
   private readonly crowded = new Map<string, number>();
@@ -131,6 +137,7 @@ export class Checkpoints {
     if (!project || member.kind !== "worker" || !member.cwd || !this.host.writable() || !flowOn(this.store, member.projectId, "checkpoints")) return null;
     const id = `ck_${randomUUID().replaceAll("-", "")}`, wt = this.store.getWorktreeForMember(member.id), dir = member.cwd;
     this.settle(member.id);
+    const background = this.host.background(member);
     const insert = (at: number, snap: Snapshot | null, note?: Note) => {
       this.store.db.query(`INSERT INTO turn_checkpoints (id, project_id, member_id, member_name, cwd, worktree_id, label, pre_tree, pre_head, skipped_json, state, started_at)
         VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)`).run(id, member.projectId, member.id, member.name, dir, wt?.id ?? null, snap?.tree ?? null, snap?.head ?? null,
@@ -143,7 +150,7 @@ export class Checkpoints {
     let late = false, timer: ReturnType<typeof setTimeout> | undefined;
     const saved = this.queued(dir, async () => {
       if (late) return;
-      const at = this.stamp(), snap = await this.snapshot(dir, id);
+      const joinedAt = this.stamp(), at = this.stamp(), snap = await this.snapshot(dir, id);
       if (late || this.host.closed()) return;
       if (snap === "not_git") return "none";
       // 이미 늦어 까닭 없이 적혔으면 턴이 끝날 때(end) 까닭을 더한다.
@@ -151,7 +158,13 @@ export class Checkpoints {
       if (snap && !await this.keepRef(dir, preRef(id), snap.tree)) return;
       // 늦었으면 버린다: 턴이 시작돼 이미 파일을 바꾸고 있다.
       if (late) { if (snap) await this.dropRefs(dir, [preRef(id)]); return; }
-      if (snap) { insert(at, snap); return "saved"; }
+      if (snap) {
+        // 앞 지시의 뒤 작업이 아직 도는 채로 다음 지시가 왔다. 여기까지는 앞 지시가 한 일이다. 내용은 이미 저장했으므로 턴을 기다리게 하지 않는다.
+        const before = background ? this.joinable(member.id) : null;
+        insert(at, snap);
+        if (before) void this.queued(dir, () => this.join(before, snap, joinedAt)).catch(error => console.warn(`[checkpoints] ${member.id}:`, (error as Error).message));
+        return "saved";
+      }
     }).catch(error => { console.warn(`[checkpoints] ${member.id}: 턴 앞의 상태를 저장하지 못했습니다:`, (error as Error).message); return undefined; });
     const result = await Promise.race([saved, new Promise<undefined>(done => { timer = setTimeout(() => done(undefined), this.host.preWaitMs ?? PRE_WAIT_MS); })]);
     clearTimeout(timer);
@@ -171,12 +184,46 @@ export class Checkpoints {
     void this.queued(row.cwd, () => this.dropRefs(row.cwd, [preRef(id)]));
   }
 
-  /** 팀장의 턴이 끝났다. 기다리지 않는다. since 는 그 턴이 시작한 때(모르면 없음). */
-  end(memberId: string, since?: string): void {
+  /**
+   * 뒤 작업(서브에이전트·긴 명령)을 남기고 끝난 이 팀장의 마지막 지시. 그 작업과, 작업이 끝나 Claude 가 스스로 연 턴이 바꾼 파일도 그 지시의 일이다.
+   * 그 뒤로 다른 지시·되돌리기가 없고, 같은 세션이고(재웠다 깨우면 뒤 작업은 죽었다), JOIN_MS 안일 때만이다. 아니면 null.
+   */
+  private joinable(memberId: string): Row | null {
+    const row = this.store.db.query<Row, [string]>("SELECT * FROM turn_checkpoints WHERE member_id = ? ORDER BY started_at DESC LIMIT 1").get(memberId), member = this.store.getMember(memberId);
+    if (!row || row.state !== "closed" || row.ended_at === null || member?.cwd !== row.cwd || this.now() - row.ended_at > JOIN_MS) return null;
+    if (parse<Note>(row.skipped_json, {}).more !== this.sessionOf(memberId)) return null;
+    return this.store.db.query("SELECT 1 FROM restores WHERE cwd = ? AND created_at > ?").get(row.cwd, row.ended_at) ? null : row;
+  }
+
+  /** 지금 세션(세대와 터미널). 재웠다 깨우면 세대는 같아도 터미널이 바뀐다. */
+  private sessionOf(memberId: string): string { return `${this.store.memberRevisions(memberId).sessionGeneration}:${this.store.getMember(memberId)?.paneId ?? ""}`; }
+
+  /** 그 지시의 끝을 이 저장으로 옮긴다. */
+  private async join(row: Row, snap: Snapshot, at: number): Promise<void> {
+    if (this.host.closed() || !await this.keepRef(row.cwd, postRef(row.id), snap.tree)) return;
+    const { more: _, ...said } = parse<Note & { pre?: Side }>(row.skipped_json, {});
+    this.store.db.query("UPDATE turn_checkpoints SET post_tree = ?, post_head = ?, skipped_json = ?, ended_at = ? WHERE id = ? AND state = 'closed'").run(snap.tree, snap.head, JSON.stringify({ ...said, post: side(snap) }), at, row.id);
+  }
+
+  /** 뒤 작업까지 끝나 정말 쉬게 됐다. 이을 지시가 없거나 저장하지 못하면 예전처럼 일한 시간만 남긴다. */
+  private endLate(memberId: string, cwd: string, since?: string): void {
+    void this.queued(cwd, async () => {
+      const row = this.host.closed() || !this.host.writable() ? null : this.joinable(memberId);
+      if (!row || !flowOn(this.store, row.project_id, "checkpoints")) return row ? undefined : this.unseen(memberId, since);
+      const at = this.stamp(), snap = this.isCrowded(cwd) ? null : await this.snapshot(cwd, row.id);
+      if (snap && typeof snap !== "string") await this.join(row, snap, at); else this.unseen(memberId, since);
+    }).catch(error => console.warn(`[checkpoints] ${memberId}: 뒤 작업이 끝난 상태를 저장하지 못했습니다:`, (error as Error).message));
+  }
+
+  /** 팀장의 턴이 끝났다. 기다리지 않는다. since 는 그 턴이 시작한 때(모르면 없음), background 는 Claude 가 띄운 뒤 작업이 남았는가. */
+  end(memberId: string, since?: string, background = false): void {
     const row = this.store.db.query<Row, [string]>("SELECT * FROM turn_checkpoints WHERE member_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1").get(memberId);
     if (this.host.closed()) return;
+    const late = row ? this.lingering.has(row.id) ? row : null : this.joinable(memberId);
+    if (late) { this.endLate(memberId, late.cwd, since); return; }
     if (!row) { this.unseen(memberId, since); return; }
     this.closing.add(row.id);
+    if (background) this.lingering.add(row.id);
     void this.queued(row.cwd, async () => {
       if (this.host.closed()) return;
       const at = this.stamp(), snap = this.host.writable() && flowOn(this.store, row.project_id, "checkpoints") ? this.isCrowded(row.cwd) ? "crowded" : await this.snapshot(row.cwd, row.id) : null;
@@ -185,16 +232,17 @@ export class Checkpoints {
       if (!fresh) return;
       const post = snap && typeof snap !== "string" ? snap : null;
       // 턴 사이에 바뀐 파일이 없으면 남길 것이 없다.
-      if (post && fresh.pre_tree === post.tree) {
+      if (post && fresh.pre_tree === post.tree && !background) {
         this.store.db.query("DELETE FROM turn_checkpoints WHERE id = ?").run(row.id);
         await this.dropRefs(row.cwd, [preRef(row.id)]);
         return;
       }
+      const more = background && post && fresh.pre_tree && fresh.state === "open" ? this.sessionOf(memberId) : undefined;
       if (post && !await this.keepRef(row.cwd, postRef(row.id), post.tree)) { this.store.db.query("UPDATE turn_checkpoints SET state = 'missed', ended_at = ? WHERE id = ?").run(at, row.id); return; }
       if (this.host.closed()) return;
       this.store.db.query("UPDATE turn_checkpoints SET post_tree = ?, post_head = ?, skipped_json = ?, state = ?, ended_at = ? WHERE id = ?").run(post?.tree ?? null, post?.head ?? null,
-        JSON.stringify({ ...parse(fresh.skipped_json, {}), ...(snap === "crowded" ? { many: true } satisfies Note : {}), ...(post ? { post: side(post) } : {}) }), post && fresh.pre_tree && fresh.state === "open" ? "closed" : "missed", at, row.id);
-    }).catch(error => console.warn(`[checkpoints] ${memberId}: 턴 뒤의 상태를 저장하지 못했습니다:`, (error as Error).message)).finally(() => this.closing.delete(row.id));
+        JSON.stringify({ ...parse(fresh.skipped_json, {}), ...(snap === "crowded" ? { many: true } satisfies Note : {}), ...(more !== undefined ? { more } satisfies Note : {}), ...(post ? { post: side(post) } : {}) }), post && fresh.pre_tree && fresh.state === "open" ? "closed" : "missed", at, row.id);
+    }).catch(error => console.warn(`[checkpoints] ${memberId}: 턴 뒤의 상태를 저장하지 못했습니다:`, (error as Error).message)).finally(() => { this.closing.delete(row.id); this.lingering.delete(row.id); });
   }
 
   /**
@@ -222,7 +270,8 @@ export class Checkpoints {
 
   /** 그 팀장의 지난 지시. 새것부터. */
   async list(member: Member): Promise<CheckpointItem[]> {
-    const rows = () => this.store.db.query<Row, [string, string]>("SELECT * FROM turn_checkpoints WHERE member_id = ? AND cwd = ? AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 100").all(member.id, member.cwd);
+    // 바꾼 파일 없이 뒤 작업만 남긴 턴(pre = post)은 이어지기 전까지 보이지 않는다.
+    const rows = () => this.store.db.query<Row, [string, string]>("SELECT * FROM turn_checkpoints WHERE member_id = ? AND cwd = ? AND ended_at IS NOT NULL AND (state != 'closed' OR pre_tree != post_tree) ORDER BY started_at DESC LIMIT 100").all(member.id, member.cwd);
     if (!this.store.db.query("SELECT 1 FROM turn_checkpoints WHERE member_id = ? AND cwd = ?").get(member.id, member.cwd)) return [];
     await this.finishStopped(member.projectId, member.cwd);
     const line = this.host.writable() ? await this.queued(member.cwd, () => this.timeline(member.cwd)) : null, out: CheckpointItem[] = [], risky: Risky = new Map();

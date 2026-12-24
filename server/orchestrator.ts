@@ -1150,6 +1150,7 @@ export class Orchestrator implements OrchestratorApi {
       freeBytes: path => (deps.disk ?? probeDisk)(path)?.freeBytes ?? Infinity,
       withLock: (projectId, waitMs, fn) => this.worktrees.withLock(projectId, waitMs, fn),
       busy: member => this.folderBusy(member),
+      background: member => { const runner = this.runners.get(this.backendOf(member)); return runner instanceof CoreRunner && runner.claudeBackground(member.id); },
       setHold: (memberId, on) => { this.runtime(memberId).worktreeHold = on; if (!on) void this.pump(memberId); },
       tell: (memberId, ref, wake) => {
         const member = this.store.getMember(memberId);
@@ -6795,13 +6796,13 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /** 턴이 끝났다(onTurnEnd). 작업본 팀장이면 점검을 뒤에서 돌리고(턴 끝을 늦추지 않는다), 공용 팀장이면 시각만 적는다. 그 밖의 세션은 세지 않는다. */
-  private noteTurnEnd(member: Member, rt: Runtime, turn: Turn | null): void {
+  private noteTurnEnd(member: Member, rt: Runtime, turn: Turn | null, reason?: string | null): void {
     // 0.3.1(R1): 턴 끝 사건에서 비서의 '하는 일'을 지운다(그 턴의 것만).
     if (member.kind !== "worker") { const entry = this.secretaryActivity.get(member.id); if (entry && (!turn || entry.turn === turn)) this.secretaryTurns.endSecretaryActivity(member.id, entry); }
     const started = rt.worktreeTurn && rt.worktreeTurn.turn === turn ? rt.worktreeTurn : null;
     rt.worktreeTurn = null;
     if (member.kind !== "worker") return;
-    if (V040_READY.checkpoints) this.checkpoints.end(member.id, turn?.startedAt);
+    if (V040_READY.checkpoints) this.checkpoints.end(member.id, turn?.startedAt, reason === CLAUDE_BACKGROUND_REASON);
     if (!this.store.getWorktreeForMember(member.id)) { this.sharedTurnAt.set(member.projectId, Date.now()); return; }
     // 점검이 도는 동안은 표시해 둔다: 완료 보고 직후 부른 team_merge 가 잠금 밖에서 이 점검까지 끝나기를 기다린다(worktree-merge.ts awaitDoneTurnEnd).
     this.worktreeTurnEnding.set(member.id, (this.worktreeTurnEnding.get(member.id) ?? 0) + 1);
@@ -7622,7 +7623,7 @@ export class Orchestrator implements OrchestratorApi {
     if (turn?.secretary?.tailTimer) { clearTimeout(turn.secretary.tailTimer); turn.secretary.tailTimer = null; }
     // 검토 뒤(engine-2·engine-6): 소식 턴 다시 묶기의 사본을 펌프보다 먼저 정한다.
     this.secretaryTurns.settleNewsCopies(turn);
-    this.noteTurnEnd(member, rt, turn);
+    this.noteTurnEnd(member, rt, turn, e.reason);
     if (turn?.kind === "work") this.beginAskHold(member.id, rt, turn);
     const { posted, direct } = rt;
     rt.posted = false;

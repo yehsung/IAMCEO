@@ -60,6 +60,7 @@ import { noteAgentTools } from "./flows/checks.ts";
 import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
 import { requestItems, withItemCounts } from "./flows/text-checks.ts";
 import { checksBook } from "./checks/book.ts";
+import { SECRETARY_AI_WAIT_MS } from "./secretary-ai.ts";
 import { secretaryBook } from "./secretary-book.ts";
 import { ACCESS_LOG_LIMITS, authenticate, DeviceKeys, principalKey, safeEqual, type AuthOutcome, type Principal } from "./devices.ts";
 import type { AccessPlatform, AuthRotateResult, DeviceAccessList, DeviceRevokeAllResult, DeviceRevokeResult } from "../shared/types.ts";
@@ -1441,10 +1442,12 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     // ---- 0.3.0: 비서 모드. 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 capabilities.secretaryMode 를 보고 그 줄을 숨긴다) ----
     // 켜면 비서를 띄우고 총괄을 PM 으로 쉬는 때 다시 연다. 끄면 비서를 잠재우고 총괄을 되돌린다. cli 만 바꾸면 비서의 AI 도구를 바꾼다.
-    route("GET", "/api/projects/:id/secretary", (_req, url, [id]) => {
+    // 0.4.1: 고른 적이 없으면 mode.cli 는 지금 쓸 수 있는 AI 다(출시 앱은 이 값을 고른 칸에 보이고 켤 때 그대로 보낸다).
+    route("GET", "/api/projects/:id/secretary", async (_req, url, [id]) => {
       strictQuery(url, []);
       activeProject(id!);
-      return Response.json({ mode: store.getSecretaryMode(id!), project: store.requireProject(id!) } satisfies SecretaryModeResult);
+      const ai = await orch.secretaryAi?.(id!) ?? null, mode = store.getSecretaryMode(id!);
+      return Response.json({ mode: ai?.cli ? { ...mode, cli: ai.cli } : mode, project: store.requireProject(id!), ...(ai ? { ai } : {}) } satisfies SecretaryModeResult);
     }),
     // 0.3.0(S4): 요청 추적판 읽기(열린 요청 전부 + 끝난 요청 최근 50개, 단계·시각·이어진 팀장 이름). 앱 화면은 0.3.1 이다. 보관한 프로젝트도 읽는다.
     route("GET", "/api/projects/:id/requests", (_req, url, [id]) => {
@@ -2123,6 +2126,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     ctx.cliLogins = ownLogins;
     const logins = ownLogins;
     if ("accountRefresh" in ctx.orch) ctx.orch.accountRefresh = (cli, waitMs) => logins.refreshAccount(cli, waitMs);
+    if ("secretaryAiState" in ctx.orch) ctx.orch.secretaryAiState = cli => logins.readiness(cli, SECRETARY_AI_WAIT_MS);
   }
   if (!ctx.usage && process.env.IAMCEO_TEST !== "1") {
     ownUsage = new UsageCollector({ db: store.db, home: config.home, wrap: (name, work) => monitor.run(name, work) });

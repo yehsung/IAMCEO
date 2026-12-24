@@ -23,7 +23,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { LEGACY_CLI_ACCOUNT_CLIS, type CliAccount, type CliAccountCli, type CliLogin, type CliLoginApplied, type CliLoginPhase } from "../shared/types.ts";
+import { LEGACY_CLI_ACCOUNT_CLIS, type CliAccount, type CliAccountCli, type CliLogin, type CliLoginApplied, type CliLoginPhase, type SecretaryAiState } from "../shared/types.ts";
 import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 import { AGY_FILE_TOKEN_ENV, parseAgyModels } from "./models.ts";
 import { childEnv } from "./runner/env.ts";
@@ -660,6 +660,19 @@ export class CliLogins {
         plan: () => this.deps.geminiPlan?.(this.savedAt.get("gemini") ?? 0) ?? null });
       default: return unknownCli(cli);
     }
+  }
+
+  /**
+   * 0.4.1: 이 CLI 를 지금 비서로 쓸 수 있는가. 깔려 있지 않으면 바로 답하고, 로그인은 계정 읽기(1분 캐시)를 waitMs 까지만 기다린다.
+   * 늦으면 마지막으로 읽은 값, 그것도 없으면 unknown 이다. Gemini 는 로그인했어도 agy 첫 설정이 남았으면 세션이 그 화면에서 멈추므로 login_needed 다.
+   */
+  async readiness(cli: CliAccountCli, waitMs: number): Promise<SecretaryAiState> {
+    if (!binInstalled(this.binOf(cli))) return "not_installed";
+    const account = (await within(this.account(cli), waitMs) ?? this.lastRead.get(cli)?.read)?.account;
+    if (!account) return "unknown";
+    if (!account.installed) return "not_installed";
+    if (account.loggedIn === false || account.setupPending) return "login_needed";
+    return account.loggedIn ? "ready" : "unknown";
   }
 
   /** 지금 진행 중이거나 10분 안에 끝난 로그인. */

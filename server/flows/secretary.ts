@@ -1171,16 +1171,33 @@ export function teamFacing(store: Store, projectId: string, title: string, body:
 
 /**
  * 0.4.0: 이 팀장의 보고가 어느 전달의 것인가. 열린 실행이 있으면 지금 턴의 전달이다(turnDeliveryIds). 없으면 Claude 가 뒤 작업(하위 에이전트·빌드)을 남기고 끝낸
- * 턴을 그 작업 뒤에 스스로 이어 가며 쓴 보고다: 그 작업을 기다리는 실행의 전달을 쓴다. 이미 완료를 적은 지시뿐인 실행은 뺀다(결과가 나온 일이다. 뒤에 켜 둔
- * 프로그램이 계속 돌면 그 뒤에도 기다리는 실행으로 남는다). turnDeliveryIds 는 취소·보고 검사·PM 턴 판정도 쓰므로 바꾸지 않는다.
+ * 턴을 그 작업 뒤에 스스로 이어 가며 쓴 보고다(waiting): 그 작업을 기다리는 실행의 전달을 쓴다. 뒤에 켜 둔 프로그램이 계속 돌면 결과가 나온 일의 실행도
+ * 기다리는 실행으로 남으므로, 이미 완료를 적었거나 끝난(done·dropped) 요청의 지시뿐인 실행은 뺀다. 다만 아직 안 끝난 일보다 뒤에 만든 실행이면 그 일의
+ * 후속 보고(배포 실패 등)일 수 있어 남긴다(앞의 요청에 잘못 적지 않고 PM 에게 넘긴다). turnDeliveryIds 는 취소·보고 검사·PM 턴 판정도 쓰므로 바꾸지 않는다.
  */
-function reportedDeliveryIds(store: Store, member: Member): Set<string> {
-  if (store.listPendingExecutions().some(run => run.memberId === member.id)) return turnDeliveryIds(store, member);
+function reportedDeliveryIds(store: Store, member: Member): { ids: Set<string>; waiting: boolean } {
+  if (store.listPendingExecutions().some(run => run.memberId === member.id)) return { ids: turnDeliveryIds(store, member), waiting: false };
   const book = secretaryBook(store);
-  return chainDeliveryIds(store, member.id, store.backgroundAwaitingRuns(member.id).filter(run => {
-    const links = book.linksByDeliveries(run.deliveryIds).filter(link => link.memberId === member.id);
-    return !links.length || links.some(link => link.reportedKind !== "완료");
-  }));
+  const runs = store.backgroundAwaitingRuns(member.id).map(run => {
+    // 보고 보완·결재 답의 실행은 이어 가는 앞 실행의 지시까지 본다.
+    const ids = [...chainDeliveryIds(store, member.id, [run])];
+    const links = book.linksByDeliveries(ids).filter(link => link.memberId === member.id);
+    const work = links.length > 0 || hasOtherWork(store, member, ids, new Set());
+    const settled = links.length > 0 && !hasOtherWork(store, member, ids, new Set(links.map(link => link.deliveryId))) &&
+      links.every(link => link.reportedKind === "완료" || CLOSED_STAGES.has(book.request(link.requestId)?.stage ?? "dropped"));
+    return { run, settled, open: work && !settled };
+  });
+  const firstOpen = runs.findIndex(x => x.open);
+  return { ids: chainDeliveryIds(store, member.id, runs.filter((x, i) => !x.settled || (firstOpen >= 0 && i > firstOpen)).map(x => x.run)), waiting: true };
+}
+
+/** 이 전달들에 요청에 잇지 않은(linked 밖) 지시·대표 직접 글이 있는가. */
+function hasOtherWork(store: Store, member: Pick<Member, "id">, ids: Iterable<string>, linked: ReadonlySet<string>): boolean {
+  return [...ids].some(id => {
+    if (linked.has(id)) return false;
+    const delivery = store.getDelivery(id);
+    return !!delivery && delivery.memberId === member.id && (delivery.kind === "instruction" || delivery.kind === "user_message");
+  });
 }
 
 /** noteTeamReport 의 결과. */
@@ -1209,7 +1226,7 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
   const live = store.secretaryModeOn(member.projectId);
   const book = secretaryBook(store);
   if (!book.available()) return none;
-  const deliveryIds = reportedDeliveryIds(store, member);
+  const { ids: deliveryIds, waiting } = reportedDeliveryIds(store, member);
   let links = book.linksByDeliveries([...deliveryIds]).filter(link => link.memberId === member.id);
   if (!links.length && [...deliveryIds].some(id => store.getDelivery(id)?.kind === "answer")) {
     // 결재 답만 실린 턴이다: 막혀 있던 그 요청의 일을 이어서 한 것이다(요청이 하나일 때만).
@@ -1219,12 +1236,10 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
   const touched = [...new Set(links.map(link => link.requestId))];
   if (!touched.length) return none;
   const linked = new Set(links.map(link => link.deliveryId));
-  const otherWork = [...deliveryIds].some(id => {
-    if (linked.has(id)) return false;
-    const delivery = store.getDelivery(id);
-    return !!delivery && delivery.memberId === member.id && (delivery.kind === "instruction" || delivery.kind === "user_message");
-  });
-  if (touched.length > 1 || otherWork) return { requestIds: [], unresolved: live ? touched : [] };
+  if (touched.length > 1 || hasOtherWork(store, member, deliveryIds, linked)) {
+    // 기다리는 실행의 요청은 이미 끝났을 수 있다. PM 이 정할 것은 아직 열린 요청뿐이다.
+    return { requestIds: [], unresolved: !live ? [] : waiting ? touched.filter(id => !CLOSED_STAGES.has(book.request(id)?.stage ?? "dropped")) : touched };
+  }
   for (const link of links) book.markLink(link.requestId, link.deliveryId, message.kind, message.id);
   for (const id of touched) {
     const request = book.request(id);

@@ -231,6 +231,7 @@ struct NewProjectView: View {
         // Flows through the environment to CESheet's ScrollView: a swipe puts the keyboard away.
         .scrollDismissesKeyboard(.interactively)
         #endif
+        .holdsForNotification(!working && createdID == nil && partial == nil && !(settingsTrim(name).isEmpty && settingsTrim(cwd).isEmpty))
         .sheet(isPresented: $showFolderPicker) { FolderPickerView(initialPath: cwd.isEmpty ? nil : cwd) { cwd = $0; clonedRepository = nil } }
         .sheet(isPresented: $showGitHubClone) {
             GitHubCloneView { path, repositoryName in

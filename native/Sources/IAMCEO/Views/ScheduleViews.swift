@@ -271,6 +271,7 @@ struct ScheduleEditor: View {
             // 이미 시작했거나 지운 것이면 고르던 시각과 단추를 거둔다. 닫기만 하면 저장한 줄 안다.
             if ended == nil { controls(next: next) }
         }
+        .holdsForNotification(saving || draft.when != ScheduleWhen(current))
     }
 
     @ViewBuilder private func controls(next: Date?) -> some View {

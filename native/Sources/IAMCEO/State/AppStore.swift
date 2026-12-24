@@ -266,6 +266,14 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored var pendingNotification: NotificationLink?
     @ObservationIgnored var pendingNotificationOwner: (router: WeakRouter, revision: Int)?
     @ObservationIgnored var notificationRefreshRevision = 0
+    /// 끝난 일의 알림을 마지막으로 정리한 상태(같으면 다시 훑지 않는다).
+    @ObservationIgnored var settledNoticeKey: String?
+    /// 알림 센터를 훑어 끝난 일의 알림을 지운다(iPhone). 시험이 바꿔 넣는다.
+    @ObservationIgnored var clearSettledNotices: @MainActor (_ serverID: String, _ projectID: String, _ decisions: [Decision], _ members: [Member], _ before: Date) -> Void = { serverID, projectID, decisions, members, before in
+        #if os(iOS)
+        Task { await DeliveredChatNotifications.clearSettled(serverID: serverID, projectID: projectID, decisions: decisions, members: members, before: before) }
+        #endif
+    }
     @ObservationIgnored var pushLogoutTask: Task<Void, Never>?
     @ObservationIgnored var routers: [WeakRouter] = []
     private(set) var deliveryPages: [String: DeliveryNoticePage] = [:]

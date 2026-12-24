@@ -762,6 +762,8 @@ struct DecisionAnswerSheet: View {
             itemsAfterClose = nil
             router.openRequestItems(projectID: decision.projectId, requestID: request)
         }
+        // 다시 답하기의 메모는 초안으로 남지 않는다.
+        .holdsForNotification(reanswer && typed)
         .layoutProbe("decision.sheet.\(selection.mode.rawValue)")
     }
 

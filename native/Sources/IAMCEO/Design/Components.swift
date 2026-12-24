@@ -807,6 +807,7 @@ struct CESheet<Content: View, Footer: View>: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { if hasFooter { footerBar } }
         }
+        .closesForNotification { dismiss() }
         #endif
     }
 

@@ -57,6 +57,7 @@ private struct AttachmentView: View {
             if attachment.isImage { imageTile } else { fileCard }
         }
         .quickLookPreview($quickLook)
+        .closesForNotification { quickLook = nil }
         .modifier(AttachmentActions(attachment: attachment))
         .task(id: attachment.id) { if attachment.isImage { await load() } }
     }
@@ -287,6 +288,7 @@ struct AttachmentGroup: View {
                 }
             }
             .quickLookPreview($gallery.selected, in: images.compactMap { gallery.urls[$0.id] })
+            .closesForNotification { gallery.selected = nil }
         }
     }
 
@@ -349,6 +351,7 @@ private struct AttachmentThumb: View {
         .help(attachment.displayName)
         .accessibilityLabel(source.url == nil ? "\(attachment.displayName) 불러오기" : "\(attachment.displayName) 크게 보기")
         .quickLookPreview($preview)
+        .closesForNotification { preview = nil }
         .modifier(AttachmentActions(attachment: attachment))
         .task(id: attachment.id) { await fetch() }
     }
@@ -415,6 +418,7 @@ struct AttachmentChip: View {
         .help(source.error ?? String(localized: "\(attachment.displayName) 미리 보기"))
         .accessibilityLabel("\(attachment.displayName) \(fileSizeText(attachment.size)) 열기")
         .quickLookPreview($preview)
+        .closesForNotification { preview = nil }
         .modifier(AttachmentActions(attachment: attachment))
     }
 
@@ -437,6 +441,7 @@ struct ImageGallery: View {
             ForEach(attachments) { AttachmentThumb(attachment: $0, height: nil, gallery: gallery) }
         }
         .quickLookPreview($gallery.selected, in: attachments.compactMap { gallery.urls[$0.id] })
+        .closesForNotification { gallery.selected = nil }
     }
 }
 
@@ -507,6 +512,7 @@ struct SingleImage: View {
             }
         }
         .quickLookPreview($preview)
+        .closesForNotification { preview = nil }
         .modifier(AttachmentActions(attachment: attachment))
         .task(id: attachment.id) { await source.load(store, maxPixel: 2400) }
     }
@@ -594,6 +600,7 @@ struct FileCard: View {
         .background(CE.wash.opacity(0.05), in: shape)
         .overlay { shape.strokeBorder(CE.setupRim(CE.line)) }
         .quickLookPreview($preview)
+        .closesForNotification { preview = nil }
         .modifier(AttachmentActions(attachment: attachment))
     }
 
@@ -656,6 +663,7 @@ struct PDFBlock: View {
             }
         }
         .quickLookPreview($preview)
+        .closesForNotification { preview = nil }
         .modifier(AttachmentActions(attachment: attachment))
         .task(id: attachment.id) { await source.load(store) }
     }
@@ -1089,6 +1097,7 @@ private struct AttachmentActions: ViewModifier {
             if busy { FileDownloadStatus(title: String(localized: "파일을 받는 중입니다"), progress: progress).padding(8).background(CE.bg) }
         }
         .quickLookPreview($preview)
+        .closesForNotification { preview = nil }
         .modifier(ResourceSharing(resource: $sharing))
         .alert("파일을 받지 못했습니다", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button(String(localized: "alert.ok", defaultValue: "확인"), role: .cancel) {}
@@ -1149,6 +1158,7 @@ struct ResourceSharing: ViewModifier {
         content.sheet(isPresented: Binding(get: { resource != nil }, set: { if !$0 { resource = nil } })) {
             if let resource { FileActivitySheet(url: resource.url) }
         }
+        .closesForNotification { resource = nil }
         .onChange(of: store.api.map(ObjectIdentifier.init)) { _, _ in resource = nil }
         .onChange(of: store.selectedProjectID) { _, _ in resource = nil }
     }

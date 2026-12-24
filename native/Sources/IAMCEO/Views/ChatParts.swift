@@ -292,6 +292,7 @@ private struct ChatAttachmentItem: View {
         }
         .quickLookPreview($quickLook)
         .task(id: attachment.id) { if attachment.isImage { await load() } }
+        .closesForNotification { quickLook = nil }
     }
 
     // MARK: Image (web .atv-thumb)

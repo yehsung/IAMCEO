@@ -107,6 +107,8 @@ final class Router {
     /// 0.3.4: 홈의 '메인 컴퓨터' 자세히 보기를 열어 달라는 표시(한도 위젯을 눌렀다). 홈이 값을 받으면 열고 지운다. 다른 화면으로 가면 없던 일이다.
     var hostDetailRequested = false
     var usesPhoneNavigation = !isMac
+    /// 보관함 시트(메뉴 막대·왼쪽 목록·iPhone 메뉴가 함께 쓴다).
+    var showArchive = false
     @ObservationIgnored var destinationChanged: ((Destination) -> Void)?
     @ObservationIgnored private var restoringDestination = false
     /// A settings-window link requests activation even when its destination was already selected.
@@ -187,6 +189,18 @@ final class Router {
         !PresentedSheets.isEmpty
         #else
         false
+        #endif
+    }
+    /// 알림이나 위젯이 화면을 옮기려 한다. 화면이 스스로 띄운 시트(파일 미리보기, 바뀐 파일 등)는 이 값이 바뀌면 스스로 닫힌다. 늘기만 한다.
+    private(set) var coverDismissal = 0
+    /// 적던 것이 있는 시트들. 말없이 닫지 않고 먼저 묻는다.
+    @ObservationIgnored private var heldSheets: Set<UUID> = []
+    /// 적던 시트 위에서 알림을 열지 묻는다. 물을 수 없으면 nil(시험은 바꿔 넣는다).
+    @ObservationIgnored var askToLeaveSheet: @MainActor () async -> Bool? = {
+        #if os(iOS)
+        return await SystemPushAuthorizationProvider.shared.confirmLeavingSheet()
+        #else
+        return nil
         #endif
     }
     /// Member whose terminal sheet is open.
@@ -548,9 +562,36 @@ final class Router {
     func resetForConnectionChange() {
         cancelPendingNavigation(); resetForProjectChange()
         projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; showSettings = false; showPairing = false; showNewProject = false; showPermissionChoice = false
+        showArchive = false
     }
     /// Selections belong to one project; never carry them into another.
     /// 0.3.4 `chatFirst`: 비서 모드 프로젝트는 늘 비서 대화에서 시작한다(열려던 알림이 있으면 그 알림이 정한다).
+    /// 적던 것이 있는 시트가 스스로 알린다(HoldsForNotification). 닫히거나 비우면 푼다.
+    func holdSheet(_ id: UUID, _ holding: Bool) {
+        if holding { heldSheets.insert(id) } else { heldSheets.remove(id) }
+    }
+    var holdsSheet: Bool { !heldSheets.isEmpty }
+
+    /// 알림이나 위젯이 화면을 옮기기 전에 위에 떠 있는 것을 모두 내린다. 남겨 두면 뒤에서만 바뀌어 눌러도 안 먹은 것처럼 보인다.
+    /// 적던 것이 있으면 먼저 묻고, 그대로 두겠다고 하면 false. 시스템 알림창처럼 사람이 답해야 닫히는 것은 조금 기다리다 그대로 옮긴다.
+    func clearCover() async -> Bool {
+        guard usesPhoneNavigation, coveredBySheet() else { return true }
+        if holdsSheet {
+            guard let leave = await askToLeaveSheet() else { return true }
+            if !leave { return false }
+        }
+        if closeSheets() { store?.returnPermissionChoiceOffer() }
+        // 겹친 시트가 한 번에 다 내려가지 않는 일이 있어, 남은 것에 다시 알린다.
+        for _ in 0..<4 {
+            coverDismissal &+= 1
+            for _ in 0..<5 {
+                guard coveredBySheet() else { return true }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return true }
+            }
+        }
+        return true
+    }
+
     func resetForProjectChange(chatFirst: Bool = false) {
         recordWait?.cancel(); recordWait = nil
         inboxReview = InboxReviewState()

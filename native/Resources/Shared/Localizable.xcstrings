@@ -293,6 +293,17 @@
         }
       }
     },
+    "계속 적기" : {
+      "comment" : "0.4.0: 알림으로 화면을 옮길 때",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep writing"
+          }
+        }
+      }
+    },
     "고치기 전" : {
       "localizations" : {
         "en" : {
@@ -496,6 +507,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Next file"
+          }
+        }
+      }
+    },
+    "닫고 이동" : {
+      "comment" : "0.4.0: 알림으로 화면을 옮길 때",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close and go"
           }
         }
       }
@@ -1003,6 +1025,17 @@
         }
       }
     },
+    "서버 Mac의 Tailscale이 꺼져 있었습니다. 연결되지 않으면 Mac에서 Tailscale을 켜 주세요." : {
+      "comment" : "0.4.0: 알림으로 화면을 옮길 때",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale was off on the server Mac. If you can’t connect, turn on Tailscale on that Mac."
+          }
+        }
+      }
+    },
     "서버가 찾지 못하는 명령: %@" : {
       "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
       "localizations" : {
@@ -1247,6 +1280,17 @@
         }
       }
     },
+    "여기 적던 내용은 사라집니다." : {
+      "comment" : "0.4.0: 알림으로 화면을 옮길 때",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you were writing here will be lost."
+          }
+        }
+      }
+    },
     "여러 팀이 동시에 빌드해 Mac이 느려지고 휴대폰 연결이 끊기는 것을 막아요. 이 Mac의 모든 프로젝트에 적용돼요." : {
       "localizations" : {
         "en" : {
@@ -1403,6 +1447,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Changed by this instruction"
+          }
+        }
+      }
+    },
+    "이 창을 닫고 이동할까요?" : {
+      "comment" : "0.4.0: 알림으로 화면을 옮길 때",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close this and go there?"
           }
         }
       }

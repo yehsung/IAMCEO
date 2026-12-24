@@ -10,7 +10,6 @@ struct AppShell: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showArchive = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The pairing request whose confirmation is on screen. It follows `store.pairingRequest`, but only once every
@@ -65,8 +64,8 @@ struct AppShell: View {
             }
         }
         .foregroundStyle(CE.ink)
-        .projectManagementSheets(enabled: !router.showSettings && !showArchive && !router.pendingDecisions)
-        .sheet(isPresented: $showArchive) {
+        .projectManagementSheets(enabled: !router.showSettings && !router.showArchive && !router.pendingDecisions)
+        .sheet(isPresented: $router.showArchive) {
             #if os(iOS)
             ArchiveLibraryView().ceSheetStatusStrips()
             #else
@@ -216,7 +215,7 @@ struct AppShell: View {
             guard store.isDemo, let sheet = LaunchOptions.value(after: "--sheet") else { return }
             try? await Task.sleep(for: .milliseconds(400))
             switch sheet {
-            case "archive": showArchive = true
+            case "archive": router.showArchive = true
             case "pairing": router.showPairing = true
             case "new-project", "folder-picker", "github-clone": router.showNewProject = true
             case "new-member": router.showNewMember = true
@@ -302,7 +301,6 @@ struct AppShell: View {
     /// when a tapped notification closes settings).
     private func closeSheetsForPairing() {
         if router.closeSheets() { store.returnPermissionChoiceOffer() }
-        showArchive = false
         #if DEBUG
         localFileSample = nil; keyBarPreview = false
         #endif
@@ -593,7 +591,7 @@ struct AppShell: View {
         .background { SecretaryStatusKeeper() }
         // 머리는 탭 밖에 하나만 있고, 탭을 바꾸면 그 아래만 옆으로 미끄러진다.
         .overlay(alignment: .top) { secretaryTop }
-        .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { showArchive = true }))
+        .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { router.showArchive = true }))
         .modifier(AingStageHost(anchor: stageAnchor, space: sheetSpace))
     }
 
@@ -847,7 +845,7 @@ struct AppShell: View {
                 }
             }
         }
-        Button { showArchive = true } label: { Label("보관함", systemImage: "archivebox") }
+        Button { router.showArchive = true } label: { Label("보관함", systemImage: "archivebox") }
         Button { router.showNewProject = true } label: { Label("새 프로젝트", systemImage: "plus") }
             .disabled(!store.canWrite)
         Button { router.showSettings = true } label: { Label("설정", systemImage: "gearshape") }

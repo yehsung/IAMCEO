@@ -205,6 +205,7 @@ private struct OwnerMemoryEditSheet: View {
         .presentationDragIndicator(.visible)
         #endif
         .interactiveDismissDisabled(working)
+        .holdsForNotification(working || text != memory.text)
     }
 
     private func save() {

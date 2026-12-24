@@ -121,6 +121,7 @@ private struct DecisionThumb: View {
         .accessibilityLabel("\(name) 크게 보기")
         .quickLookPreview($quickLook)
         .task(id: attachment.id) { await load() }
+        .closesForNotification { quickLook = nil }
     }
 
     /// Same authenticated download as the attachment tiles; the original is kept in a temporary file for Quick Look.

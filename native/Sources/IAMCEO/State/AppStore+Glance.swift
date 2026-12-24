@@ -44,10 +44,12 @@ extension AppStore {
     func openPendingGlance(router: Router) async {
         guard let destination = pendingGlance, !isDemo else { return }
         guard api != nil, connectionStatus == .connected, let selected = selectedProjectID, state?.project.id == selected else {
-            if bootstrap != nil { router.closeSheets(); router.go(destination.screen) }
+            // 적던 시트가 있으면 연결된 뒤에 묻고 옮긴다.
+            if bootstrap != nil, !router.holdsSheet { router.closeSheets(); router.go(destination.screen) }
             return
         }
         pendingGlance = nil
+        guard await router.clearCover(), api != nil, let selected = selectedProjectID else { return }
         let reset = router.projectResetRevision
         let project = destination == .inbox ? Self.glanceInboxProject(projects, selected: selected) : nil
         let changes = project.map { $0 != selected || isArchive } ?? false

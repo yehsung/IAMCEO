@@ -235,7 +235,8 @@ extension AppStore {
         let seeded = seededBootstrap
         let archiveLite = serverArchiveLite
         seededBootstrap = nil
-        lastSyncAttemptAt = Date()
+        let readAt = Date()
+        lastSyncAttemptAt = readAt
         let task = Task { () throws -> RefreshSnapshot in
             func readArchive(_ id: String) async throws -> ProjectState? {
                 do { return try await api.archiveState(projectID: id, lite: archiveLite).state }
@@ -371,6 +372,7 @@ extension AppStore {
             }
             // F1: 서버가 확인해 준 상태가 들어왔다. '마지막으로 본 상태' 표지를 내리고 기기에 남길 차례를 잡는다.
             didApplyLiveSnapshot()
+            settleDeliveredNotices(readAt: readAt)
             // 스냅샷이 화면에 반영됐다. 쓰기 뒤 잠금은 여기서 풀어 아래 복구 조회가 붙잡지 않게 한다.
             if let activePassRevision { releaseSnapshotWaiters(through: activePassRevision) }
             let recovery = UUID()

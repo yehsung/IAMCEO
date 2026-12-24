@@ -248,6 +248,7 @@ struct ChatMineRow: View {
         }
         .buttonStyle(.plain)
         .help(info.explanation)
+        .closesForNotification { explaining = false }
         .popover(isPresented: $explaining, arrowEdge: .bottom) {
             ChatDeliveryExplanation(info: info, note: note, color: chatDeliveryColor(message.delivery))
         }
@@ -266,6 +267,7 @@ struct ChatMineRow: View {
         }
         .buttonStyle(.plain)
         .help(receipt.explanation)
+        .closesForNotification { explaining = false }
         .popover(isPresented: $explaining, arrowEdge: .bottom) {
             SecretaryReceiptExplanation(receipt: receipt) { id in
                 explaining = false

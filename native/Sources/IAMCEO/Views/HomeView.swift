@@ -2117,6 +2117,8 @@ struct TodoCompletionEditor: View {
         #endif
         .frame(minWidth: isMac ? 380 : nil, idealWidth: 440)
         .interactiveDismissDisabled(review.sending || review.uploading)
+        .closesForNotification { importing = false; dismiss() }
+        .holdsForNotification(review.sending || review.uploading || !review.files.isEmpty || !review.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): Task { await review.upload(urls, store: store) }

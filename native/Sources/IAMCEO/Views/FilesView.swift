@@ -149,6 +149,7 @@ struct FilesView: View {
             host = await FileHostConnection.current(store.api)
         }
         .quickLookPreview($listPreview)
+        .closesForNotification { listPreview = nil }
         .modifier(ResourceSharing(resource: $listSharing))
         .alert("자료를 열 수 없습니다", isPresented: Binding(get: { listActionError != nil }, set: { if !$0 { listActionError = nil } })) {
             Button(String(localized: "alert.ok", defaultValue: "확인"), role: .cancel) {}

@@ -133,6 +133,7 @@ struct AttachmentPickerButton: View {
                 }
                 .ignoresSafeArea()
             }
+            .closesForNotification { importing = false; choosingPhotos = false; takingPhoto = false }
             #endif
     }
 

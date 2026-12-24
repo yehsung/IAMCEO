@@ -294,7 +294,7 @@ struct InlineDecisionCard: View {
     /// 메모가 있어야 하는 선택지는 답 시트에서 적는다. 나머지는 이 자리에서 한 번 더 누르면 보낸다.
     private func pick(_ option: DecisionOption) {
         error = nil
-        if option.needsNote && memo.isEmpty { openSheet() } else { choice = option.k }
+        if option.needsNote && memo.isEmpty && answerFiles.ids.isEmpty { openSheet() } else { choice = option.k }
     }
     /// 0.4.0: 추천안으로 먼저 진행. '이대로 좋아요'는 그 답을 바로 보낸다(쓰던 메모도 함께).
     private var provisionalLine: some View {
@@ -415,7 +415,7 @@ struct InlineDecisionCard: View {
         .buttonStyle(DecisionPillStyle(filled: true))
         .layoutProbe("decision.inline.confirm")
         Button("취소") { choice = nil }.buttonStyle(DecisionPillStyle(filled: false))
-        if !memo.isEmpty { Text("메모도 함께 보냅니다").font(.footnote).foregroundStyle(CE.ink2) }
+        if let hint = answerFiles.hint(memo: !memo.isEmpty, needsNote: option.needsNote, picked: true) { Text(hint).font(.footnote).foregroundStyle(CE.ink2) }
     }
 
     // MARK: 열린 카드(Mac)
@@ -491,13 +491,14 @@ struct InlineDecisionCard: View {
 
     /// 결재함과 같은 두 번째 단계(처음 누름에는 아무것도 보내지 않는다). 메모가 있어야 하는 선택지는 메모로 답하기로 보낸다.
     private func confirm(_ option: DecisionOption) -> some View {
-        let needsNote = option.needsNote && memo.isEmpty
+        let files = answerFiles
+        let needsNote = option.needsNote && memo.isEmpty && files.ids.isEmpty
         return ConfirmBar(
             quoted: option.label,
             verb: String(localized: "\(particleRo(option.label)) 결정"),
-            hint: needsNote ? String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다") : memo.isEmpty ? nil : String(localized: "메모도 함께 보냅니다"),
+            hint: files.hint(memo: !memo.isEmpty, needsNote: option.needsNote, picked: true),
             busy: busy,
-            disabled: needsNote || lockReason != nil,
+            disabled: needsNote || files.uploading || lockReason != nil,
             stretch: !isMac,
             shiftedAt: Date.distantPast,
             onConfirm: { Task { await submit(option) } },
@@ -526,13 +527,19 @@ struct InlineDecisionCard: View {
         }
     }
 
+    /// 결재함에서 붙여 둔 첨부. 여기서 답해도 함께 간다.
+    private var answerFiles: DecisionAnswerFiles { DecisionAnswerFiles(decision, store: store, drafts: drafts) }
+
     private func submit(_ option: DecisionOption) async {
         guard !busy else { return }
+        let files = answerFiles
+        guard !files.uploading else { error = DecisionAnswerFiles.uploadingRefusal; return }
         busy = true; error = nil
         let note = memo
-        let ok = await store.answerDecision(decision, choice: option.k, note: note.isEmpty ? nil : note)
+        let ok = await store.answerDecision(decision, choice: option.k, note: note.isEmpty ? nil : note, fileIDs: files.ids)
         busy = false
         if ok {
+            files.clearSent(decision.id, drafts: drafts)
             if !note.isEmpty, drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) == note { drafts.clearMemo(decision.id) }
             choice = nil
         } else {
@@ -711,6 +718,7 @@ struct DecisionAnswerSheet: View {
     @State private var busy = false
     @State private var error: String?
     @State private var loaded = false
+    @State private var attachNotice = false
     /// 0.3.5: 이 시트를 닫은 뒤 열 요청의 항목 목록.
     @State private var itemsAfterClose: String?
     /// 이 시트를 닫은 뒤 열 근거 자료.
@@ -727,8 +735,15 @@ struct DecisionAnswerSheet: View {
     /// 답할 수 없게 바뀌었다(답 시트인데 이미 답함, 다시 답하기인데 기간이 지남 등).
     private var stale: Bool { reanswer ? !decision.canReanswer() : decision.status != "open" && !decision.hasReanswerableItem }
     private var answersItems: Bool { decision.hasItems && !stale && !reanswer }
+    private var files: DecisionAnswerFiles { DecisionAnswerFiles(decision, store: store, drafts: drafts) }
+    private var recipientID: String? { decision.memberId.flatMap { id in store.members.contains { $0.id == id } ? id : nil } }
+    /// 팀장이 이 카드를 고쳐 다시 올렸고, 새 카드를 이미 받았다.
+    private var replacement: Decision? {
+        guard !reanswer, decision.status == "closed" else { return nil }
+        return decision.replacedBy.flatMap { store.decision(id: $0) }
+    }
     private var sameAsNow: Bool {
-        reanswer && choice == decision.choice && note.trimmingCharacters(in: .whitespacesAndNewlines) == (decision.note ?? "")
+        reanswer && files.ids.isEmpty && choice == decision.choice && note.trimmingCharacters(in: .whitespacesAndNewlines) == (decision.note ?? "")
     }
 
     var body: some View {
@@ -770,7 +785,14 @@ struct DecisionAnswerSheet: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
             if reanswer { reanswerNotice }
-            if stale {
+            if stale, let next = replacement {
+                InlineNotice(tone: .attention, icon: "arrow.triangle.2.circlepath", title: String(localized: "새 카드로 바뀌었습니다"),
+                             detail: String(localized: "팀장이 이 카드를 고쳐 다시 올렸습니다. 새 카드에서 답해 주세요. 쓰던 메모와 첨부는 새 카드로 옮깁니다."),
+                             actionTitle: String(localized: "새 카드 보기"), action: {
+                                 drafts.carryAnswer(from: decision.id, to: next.id, uploads: store.composerUploads)
+                                 router.decisionSheet = DecisionSheetSelection(decision: next, mode: .answer)
+                             }, actionDisabled: busy)
+            } else if stale {
                 InlineNotice(tone: .attention, icon: "arrow.triangle.2.circlepath", title: String(localized: "결재 내용이 바뀌었습니다"),
                              detail: decision.hasItems ? String(localized: "지금은 '\(DecisionStateInfo(decision).label)' 상태입니다.")
                                 : String(localized: "지금은 '\(DecisionStateInfo(decision).label)' 상태입니다. 선택은 지우고 메모는 남겼습니다."))
@@ -826,6 +848,7 @@ struct DecisionAnswerSheet: View {
                 .disabled(busy)
                 .onChange(of: note) { _, value in if !reanswer { drafts.setMemo(value, for: decision.id) }; error = nil }
                 .accessibilityLabel(decision.options.isEmpty ? "답" : "메모")
+            if files.takes { attachments }
             if !decision.options.isEmpty && typed && picked == nil && !memoOnly {
                 Button(reanswer ? String(localized: "메모로 바꾸기") : String(localized: "메모만 보내기")) { memoOnly = true }
                     .ceSecondaryButton().controlSize(.regular).fixedSize()
@@ -835,6 +858,29 @@ struct DecisionAnswerSheet: View {
             if sameAsNow && choice != nil { Text(InlineDecisionText.sameAnswer).font(CEFont.meta).foregroundStyle(CE.ink2) }
             if let error { ErrorLine(text: error) }
         }
+    }
+
+    /// 결재함 카드와 같은 첨부 단추와 칩.
+    @ViewBuilder private var attachments: some View {
+        ChipFlow(spacing: 6) {
+            AttachmentPickerButton(context: uploadContext).disabled(stale || store.isArchive || !store.uiCanWrite)
+            DraftAttachmentChips(key: DecisionAnswerDraft.key(decision.id))
+        }
+        .disabled(busy)
+        if attachNotice, let notice = store.composerUploads.notice {
+            Text(notice).font(CEFont.meta).foregroundStyle(CE.attention).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func uploadContext() -> ComposerUploadContext? {
+        attachNotice = true
+        if let reason = ComposerAttachmentUploads.blockedReason(in: store, target: recipientID) {
+            store.composerUploads.reportRejection(reason); return nil
+        }
+        guard let project = store.selectedProjectID else {
+            store.composerUploads.reportRejection(String(localized: "프로젝트를 고른 뒤 첨부해 주세요")); return nil
+        }
+        return ComposerUploadContext(projectID: project, targetMemberID: recipientID, token: drafts.uploadToken(for: DecisionAnswerDraft.key(decision.id)))
     }
 
     @ViewBuilder private var reanswerNotice: some View {
@@ -853,31 +899,35 @@ struct DecisionAnswerSheet: View {
 
     private var confirmBar: some View {
         let quoted = picked?.label ?? (decision.options.isEmpty ? plainOneLine(note) : nil)
-        let needsNote = picked?.needsNote == true && !typed
+        let files = self.files
+        let needsNote = picked?.needsNote == true && !typed && files.ids.isEmpty
         let verb: String
         if reanswer { verb = quoted.map { String(localized: "\(particleRo($0)) 바꾸기") } ?? String(localized: "메모로 바꾸기") }
         else if decision.options.isEmpty { verb = String(localized: "답 보내기") }
         else { verb = quoted.map { String(localized: "\(particleRo($0)) 결정") } ?? String(localized: "메모만 보내기") }
         return ConfirmBar(quoted: quoted, verb: verb,
-                          hint: needsNote ? String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다") : picked != nil && typed ? String(localized: "메모도 함께 보냅니다") : nil,
-                          busy: busy, disabled: needsNote || !store.uiCanWrite, stretch: !isMac, shiftedAt: Date.distantPast,
+                          hint: files.hint(memo: typed, needsNote: picked?.needsNote == true, picked: picked != nil),
+                          busy: busy, disabled: needsNote || files.uploading || !store.uiCanWrite, stretch: !isMac, shiftedAt: Date.distantPast,
                           onConfirm: { Task { await submit() } },
                           onCancel: { choice = nil; memoOnly = false })
     }
 
     private func submit() async {
         guard !busy else { return }
+        let files = self.files
+        guard !files.uploading else { error = DecisionAnswerFiles.uploadingRefusal; return }
         busy = true; error = nil
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let sendChoice = decision.options.isEmpty ? nil : (memoOnly && picked == nil ? nil : choice)
         let ok: Bool
         if reanswer {
-            ok = await store.reanswerDecision(decision, choice: sendChoice, note: text.isEmpty ? nil : text)
+            ok = await store.reanswerDecision(decision, choice: sendChoice, note: text.isEmpty ? nil : text, fileIDs: files.ids)
         } else {
-            ok = await store.answerDecision(decision, choice: sendChoice, note: text.isEmpty ? nil : text)
+            ok = await store.answerDecision(decision, choice: sendChoice, note: text.isEmpty ? nil : text, fileIDs: files.ids)
         }
         busy = false
         if ok {
+            files.clearSent(decision.id, drafts: drafts)
             if !reanswer, drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) == text { drafts.clearMemo(decision.id) }
             dismiss()
         } else {

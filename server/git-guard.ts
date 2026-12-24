@@ -32,6 +32,10 @@ export interface GitGuardCtx {
   branch?: string;
   /** 기준 브랜치 이름(보통 main). */
   base: string;
+  /** own, 0.4.0: 기준 브랜치가 따라가는 원격 브랜치(`origin/main`). 작업 폴더는 그 끝에서 갈라지므로 이것 하나만 merge 로 받을 수 있다. */
+  upstream?: string;
+  /** own, 0.4.0: 세션은 프로젝트 폴더에서 열렸고 폴더를 나중에 붙여 받았다. 하던 일이 스스로 만든 폴더에 있을 수 있어 그 폴더들을 예전처럼 열어 둔다. */
+  attached?: boolean;
   /** `git remote` 이름들(띄울 때 .git/config 에서 읽는다). */
   remotes: string[];
   /** own, 0.4.0: 추천안으로 먼저 하고 있거나 바로잡는 중인 결재 번호. 있는 동안 모든 push 와 알려진 배포 명령을 막는다. 없으면 판정은 예전 그대로다. */
@@ -126,6 +130,26 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
       own: ctx.profile === "own" && ctx.worktree ? real(ctx.worktree) : null,
       out: ctx.profile === "own" && ctx.outDir ? real(ctx.outDir) : null,
     };
+  };
+  /**
+   * 0.4.0: 팀장이 스스로 만든 작업 폴더(IAMCEO 의 잠금 표시가 없는 git worktree)의 맨 위 경로. 아니면 null.
+   * 공용 팀장과 폴더를 붙여 받은 팀장은 전부터 그 안에서 일하던 중일 수 있어 막지 않는다. 읽지 못하면 IAMCEO 폴더로 보고 막는다.
+   */
+  const selfMade = (path: string, ctx: GitGuardCtx, P: { project: string; common: string; own: string | null }): string | null => {
+    if (!deps.readFile || (ctx.profile === "own" && !ctx.attached) || within(path, P.own) || within(path, P.common)) return null;
+    let found: string | null = null;
+    for (let dir = path; dir !== P.project && dir !== "/"; dir = parentOf(dir)) {
+      let link = "";
+      try { link = deps.readFile(dir + "/.git").trim(); } catch { continue; }
+      if (!link.startsWith("gitdir: ")) return null;
+      const admin = real(resolve(dir, link.slice(8)));
+      if (parentOf(admin) !== P.common + "/worktrees") return null;
+      let lock = "";
+      try { lock = deps.readFile(admin + "/locked"); } catch { /* 잠금 없음 */ }
+      if (lock.startsWith("IAMCEO ")) return null;
+      found ??= dir;
+    }
+    return found;
   };
   const branchName = (ref: string): string => (ref.startsWith("refs/heads/") ? ref.slice(11) : ref);
 
@@ -242,7 +266,8 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     if (!g) return ok;
     const P = places(ctx);
     const at = real(g.cwd);
-    const own = ctx.profile === "own";
+    const free = selfMade(at, ctx, P) !== null;
+    const own = ctx.profile === "own" && !free;
     const vars = { worktree: P.own ?? P.project, branch: ctx.branch ?? "", base: ctx.base, cmd: g.cmd };
     // 0) 추천안으로 먼저 하는 동안에는 어느 저장소로도 올리지 않는다(밖으로 나간 것은 되돌릴 수 없다).
     if (ctx.provisional && sendsOut(g.cmd, g.args)) return no("provisional", { ...vars, cmd: "git " + g.cmd, decision: ctx.provisional });
@@ -291,7 +316,12 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     }
     const first = args[0] ?? "";
     if (cmd === "stash" && !["list", "show"].includes(first)) return no("stash", vars);
-    if (cmd === "worktree" && first !== "list") return no("worktree", vars);
+    if (cmd === "worktree" && first !== "list") {
+      // 스스로 만든 폴더를 치우는 것은 둔다. --force 가 없으면 커밋 안 한 변경이 있을 때 git 이 거절한다.
+      const s = split(args.slice(1), []), target = operands(s)[0];
+      if (first === "remove" && !s.flags.length && target !== undefined) { const p = real(moved(at, target)); if (selfMade(p, ctx, P) === p) return ok; }
+      return no("worktree", vars);
+    }
     if (cmd === "clean") {
       const s = split(args, ["-e", "--exclude"]);
       let force = 0, wide = false;
@@ -349,11 +379,12 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
         const s = split(args, valued);
         // reset 의 `--` 뒤는 경로다(`git reset -- a.txt`). merge·rebase·cherry-pick 의 `--` 뒤는 대상이다(`git merge -- origin/main`).
         const targets = [...(cmd === "reset" ? s.positional : operands(s)), ...(s.values["--onto"] ?? [])];
-        if (targets.some((t) => remoteTarget(t, ctx))) return no("remote_ref", vars);
+        const fromBase = (t: string): boolean => cmd === "merge" && !!ctx.upstream && [ctx.upstream, "remotes/" + ctx.upstream, "refs/remotes/" + ctx.upstream].includes(t);
+        if (targets.some((t) => remoteTarget(t, ctx) && !fromBase(t))) return no("remote_ref", vars);
       }
       if (cmd === "add" && hasFlag(split(args, ["--chmod", "--pathspec-from-file"]).flags, ["--force"], "f")) return no("add_force", vars);
       if (!within(at, P.own) && !isRead(cmd, args)) return no("outside_own", vars);
-    } else if (within(at, P.trees) && !isRead(cmd, args)) return no("write_shared", vars);
+    } else if (!free && within(at, P.trees) && !isRead(cmd, args)) return no("write_shared", vars);
     return ok;
   };
 
@@ -381,7 +412,8 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
       const protectedPath = within(P.common, p) || within(p, P.common) || p === P.trees
         || (parent === P.trees && nameOf(p) !== ".out") || (!!P.own && p === P.own + "/.git");
       // 본판의 소스를 통째로 지우는 것도 막는다(own 은 Edit·Write 로도 본판을 고치지 못한다). `<본판>/*` 는 본판 자체로 본다.
-      const base = P.own !== null && ctx.profile === "own" && within(p.replace(/\/\*+$/, ""), P.project) && !within(p, P.own) && !within(p, P.out);
+      const made = selfMade(p, ctx, P);
+      const base = P.own !== null && ctx.profile === "own" && within(p.replace(/\/\*+$/, ""), P.project) && !within(p, P.own) && !within(p, P.out) && (made === null || made === p);
       if (protectedPath || base) return no("rm_repo", { target });
     }
     return ok;
@@ -741,20 +773,20 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     if (within(p, P.common)) return no("write_git", {});
     if (ctx.profile === "own") {
       if (P.own && p === P.own + "/.git") return no("write_git", {});
-      if (within(p, P.own) || within(p, P.out)) return ok;
+      if (within(p, P.own) || within(p, P.out) || selfMade(p, ctx, P)) return ok;
       if (within(p, P.trees)) return no("write_other", {});
       if (within(p, P.project)) return no("write_base", { suggest: (P.own ?? P.project) + p.slice(P.project.length) });
       return ok;
     }
-    return within(p, P.trees) ? no("write_shared", {}) : ok;
+    return within(p, P.trees) && !selfMade(p, ctx, P) ? no("write_shared", {}) : ok;
   };
   const judgeAgent = (input: { isolation?: unknown; cwd?: unknown }, ctx: GitGuardCtx, cwd?: string): GuardVerdict => {
     const P = places(ctx);
     if (input && (input.isolation === "worktree" || input.isolation === "remote")) return no("agent_isolation", {});
     if (input && typeof input.cwd === "string" && input.cwd) {
       const p = real(resolve(cwd || P.own || P.project, input.cwd));
-      if (ctx.profile === "own" && !within(p, P.own)) return no("agent_cwd_own", { worktree: P.own ?? P.project });
-      if (ctx.profile === "shared" && within(p, P.trees)) return no("agent_cwd_shared", {});
+      if (ctx.profile === "own" && !within(p, P.own) && !selfMade(p, ctx, P)) return no("agent_cwd_own", { worktree: P.own ?? P.project });
+      if (ctx.profile === "shared" && within(p, P.trees) && !selfMade(p, ctx, P)) return no("agent_cwd_shared", {});
     }
     return ok;
   };

@@ -810,8 +810,8 @@
     "additionalProperties": false
    }
   },
-  "team_add:1104bb26a2df": {
-   "description": "직원을 새로 띄운다. 코드를 고치는 일은 workspace own(기본): 자기 작업본에서 일한다. 코드 일에는 공용 폴더 직원을 깨우거나 다시 쓰지 말고 이것으로 새로 띄운다. 문서·조사·영상처럼 코드를 고치지 않는 일은 workspace shared(프로젝트 폴더를 같이 씀)이고, 그때는 역할이 맞는 직원이 없을 때만 띄우고 잠든 직원의 역할이 맞으면 team_resume 을 쓴다. 사용 한도로 멈춘 직원의 일을 넘기려고 새로 띄우지 않는다. 한도가 풀리면 서버가 그 직원을 이어 가게 하니 기다리고, 대표가 모델을 바꾸라고 하면 team_model 로 그 직원의 모델을 바꾼다.",
+  "team_add:bdb1b237f267": {
+   "description": "직원을 새로 띄운다. 역할이 맞는 직원이 없을 때만. 잠든 직원의 역할이 맞으면 team_resume 을 쓴다. 새 직원은 자기 작업본에서 일한다(workspace own, 기본). 저장소 파일을 고치지 않는 일(조사·검토·글·영상)만 workspace shared(프로젝트 폴더를 같이 씀)로 띄운다. 작업본을 줄 수 없으면 서버가 프로젝트 폴더에서 띄우고 까닭을 알려 준다. 사용 한도로 멈춘 직원의 일을 넘기려고 새로 띄우지 않는다. 한도가 풀리면 서버가 그 직원을 이어 가게 하니 기다리고, 대표가 모델을 바꾸라고 하면 team_model 로 그 직원의 모델을 바꾼다.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -862,7 +862,7 @@
       "type": "boolean"
      },
      "workspace": {
-      "description": "own(기본): 자기 작업본(.worktrees/<핸들>, 브랜치 iamceo/<핸들>)에서 코드를 고치는 팀장 · shared: 프로젝트 폴더를 같이 쓰는 팀장(문서·조사·영상처럼 코드를 고치지 않는 일)",
+      "description": "own(기본): 자기 작업본(.worktrees/<핸들>, 브랜치 iamceo/<핸들>)에서 일하는 팀장 · shared: 프로젝트 폴더를 같이 쓰는 팀장(조사·검토·글·영상처럼 저장소 파일을 고치지 않는 일)",
       "type": "string",
       "enum": [
        "own",
@@ -877,8 +877,8 @@
     "additionalProperties": false
    }
   },
-  "team_merge:ac937bd94930": {
-   "description": "작업본 팀장의 커밋을 본판(프로젝트 폴더의 기준 브랜치)에 넣는다. 그 팀장의 완료 보고 뒤, 쉬는 때 부른다. member(살아 있는 팀장) 또는 worktree(닫힌 팀장의 남은 작업본 id) 중 하나. 대표 원문(user_quote)이 필요하다. 프로젝트 설정 'PM 이 알아서 반영'이 켜져 있으면 크지 않은 반영은 원문 없이 된다. 비서 모드에서는 그 팀장에게 이어진 요청이 모두 함께 반영되고, 원문은 그 요청들이 생긴 뒤의 글이어야 한다. 충돌이면 반영하지 않고 파일 목록을 돌려준다. push 는 하지 않는다.",
+  "team_merge:0f37aa67aaf2": {
+   "description": "작업본 팀장의 커밋을 본판(프로젝트 폴더의 기준 브랜치)에 넣는다. 그 팀장의 완료 보고 뒤, 쉬는 때 부른다. member(살아 있는 팀장) 또는 worktree(닫힌 팀장의 남은 작업본 id) 중 하나. 대표 원문(user_quote)이나 대표가 누른 반영 카드가 필요하다(원문 없이 되는 프로젝트면 지침에 적혀 있다). 비서 모드에서는 그 팀장에게 이어진 요청이 모두 함께 반영되고, 원문은 그 요청들이 생긴 뒤의 글이어야 한다. 충돌이면 반영하지 않고 파일 목록을 돌려준다. push 는 하지 않는다.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1357,8 +1357,8 @@
     "additionalProperties": false
    }
   },
-  "team_add:40eff41a9172": {
-   "description": "직원을 새로 띄운다. 코드를 고치는 일은 workspace own(기본): 자기 작업본에서 일한다. 코드 일에는 공용 폴더 직원을 깨우거나 다시 쓰지 말고 이것으로 새로 띄운다. 문서·조사·영상처럼 코드를 고치지 않는 일은 workspace shared(프로젝트 폴더를 같이 씀)이고, 그때는 역할이 맞는 직원이 없을 때만 띄우고 잠든 직원의 역할이 맞으면 team_resume 을 쓴다. 사용 한도로 멈춘 직원의 일을 넘기려고 새로 띄우지 않는다. 한도가 풀리면 서버가 그 직원을 이어 가게 하니 기다리고, 대표가 모델을 바꾸라고 하면 team_model 로 그 직원의 모델을 바꾼다.",
+  "team_add:dd6760c82da8": {
+   "description": "직원을 새로 띄운다. 역할이 맞는 직원이 없을 때만. 잠든 직원의 역할이 맞으면 team_resume 을 쓴다. 새 직원은 자기 작업본에서 일한다(workspace own, 기본). 저장소 파일을 고치지 않는 일(조사·검토·글·영상)만 workspace shared(프로젝트 폴더를 같이 씀)로 띄운다. 작업본을 줄 수 없으면 서버가 프로젝트 폴더에서 띄우고 까닭을 알려 준다. 사용 한도로 멈춘 직원의 일을 넘기려고 새로 띄우지 않는다. 한도가 풀리면 서버가 그 직원을 이어 가게 하니 기다리고, 대표가 모델을 바꾸라고 하면 team_model 로 그 직원의 모델을 바꾼다.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1409,7 +1409,7 @@
       "type": "boolean"
      },
      "workspace": {
-      "description": "own(기본): 자기 작업본(.worktrees/<핸들>, 브랜치 iamceo/<핸들>)에서 코드를 고치는 팀장 · shared: 프로젝트 폴더를 같이 쓰는 팀장(문서·조사·영상처럼 코드를 고치지 않는 일)",
+      "description": "own(기본): 자기 작업본(.worktrees/<핸들>, 브랜치 iamceo/<핸들>)에서 일하는 팀장 · shared: 프로젝트 폴더를 같이 쓰는 팀장(조사·검토·글·영상처럼 저장소 파일을 고치지 않는 일)",
       "type": "string",
       "enum": [
        "own",
@@ -1585,7 +1585,7 @@
      "todo_close:47ef00932c25",
      "todo_update:ecfaa4c265e5",
      "withdraw:e3f788a55a4b",
-     "team_add:1104bb26a2df",
+     "team_add:bdb1b237f267",
      "team_assign:a9bf7879692a",
      "team_compact:0fd64e1e0af0",
      "team_sleep:936992d36e94",
@@ -1599,7 +1599,7 @@
      "work_remove:fa0f3dcae391",
      "board:767c159dd783",
      "rule:78fb71518145",
-     "team_merge:ac937bd94930"
+     "team_merge:0f37aa67aaf2"
     ],
     "worker": [
      "status:6dd88e946690",
@@ -1994,7 +1994,7 @@
      "todo_close:47ef00932c25",
      "todo_update:ecfaa4c265e5",
      "withdraw:e3f788a55a4b",
-     "team_add:40eff41a9172",
+     "team_add:dd6760c82da8",
      "team_assign:96faf6ad3215",
      "team_compact:0fd64e1e0af0",
      "team_sleep:936992d36e94",
@@ -2008,7 +2008,7 @@
      "work_remove:fa0f3dcae391",
      "board:767c159dd783",
      "owner_notify:fb42b37f08eb",
-     "team_merge:ac937bd94930"
+     "team_merge:0f37aa67aaf2"
     ],
     "worker": [
      "status:6dd88e946690",

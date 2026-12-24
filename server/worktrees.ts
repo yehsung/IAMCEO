@@ -13,7 +13,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { normalizeHome } from "./home-owner.ts";
-import { githubEnvironment } from "./github.ts";
+import { githubEnvironment } from "./gh-run.ts";
 import { ApiError, type Store } from "./store.ts";
 import { redactSecrets } from "./secret-mask.ts";
 import { cleanText } from "./text.ts";

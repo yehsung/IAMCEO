@@ -8,6 +8,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Folders } from "../server/folders.ts";
+import { runGh } from "../server/gh-run.ts";
 import { GitHub, githubEnvironment } from "../server/github.ts";
 
 setDefaultTimeout(30_000);
@@ -147,4 +148,15 @@ test("가져오기의 끝: 도중에 준비 폴더가 바뀌면 묶음째 끝내
   let measured = 0;
   expect((await run("exit 0", { sizeBytes: async () => { measured++; return 1; } })).job.status).toBe("done");
   expect(measured).toBeGreaterThan(0);
+});
+
+test("runGh: 띄우기 직전 확인이 던지면 띄우지 않는다. 시간이 넘으면 묶음째 끝내고 던진다", async () => {
+  const f = fixture();
+  f.tool("gh", "/bin/sleep 20");
+  const seen = watch(), args = [join(f.bin, "gh")];
+  await expect(runGh(args, { env: f.env, timeoutMs: 5_000, guard: { before: async () => { throw new Error("바뀜"); }, check: async () => {}, everyMs: 1_000 } })).rejects.toThrow("바뀜");
+  expect(seen.spawned).toEqual([]);
+  const started = performance.now();
+  await expect(runGh(args, { env: f.env, timeoutMs: 100, outputLimit: 10 })).rejects.toThrow("command failed");
+  expect(performance.now() - started).toBeLessThan(5_000);
 });

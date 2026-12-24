@@ -6,7 +6,7 @@ import { deflateSync } from "node:zlib";
 import { Bus } from "../server/bus.ts";
 import { loadConfig, updateConfigFile } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
-import { imageThumbnail } from "../server/files.ts";
+import { imageLongSide, imageThumbnail } from "../server/files.ts";
 import { startServer } from "../server/http.ts";
 import type { OrchestratorApi } from "../server/orchestrator-api.ts";
 import { Store } from "../server/store.ts";
@@ -78,6 +78,22 @@ describe("줄인 그림", () => {
       const response = await t.get(`${t.add(id, name, mime, bytes).url}?w=320`);
       expect(response.status).toBe(200);
       expect(Buffer.from(await body(response)).equals(bytes)).toBe(true);
+    }
+  });
+
+  test.skipIf(process.platform !== "darwin")("이미 그 폭보다 작은 그림은 용량이 커도 키우지 않고 원본을 준다", async () => {
+    const t = await serve(), folder = mkdtempSync(join(process.env.IAMCEO_HOME!, "thumb-")), source = join(folder, "a.png"), photo = join(folder, "a.jpg");
+    const original = png(500, 300);
+    writeFileSync(source, original);
+    expect(await Bun.spawn(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "100", source, "--out", photo], { stdout: "ignore", stderr: "ignore" }).exited).toBe(0);
+    const jpeg = readFileSync(photo);
+    expect(jpeg.length).toBeGreaterThan(100 * 1024);
+    expect([imageLongSide(source), imageLongSide(photo)]).toEqual([500, 500]);
+    for (const [id, name, mime, bytes] of [["a_1", "a.png", "image/png", original], ["a_2", "a.jpg", "image/jpeg", jpeg]] as const) {
+      const url = t.add(id, name, mime, bytes).url;
+      expect(Buffer.from(await body(await t.get(`${url}?w=960`))).equals(bytes)).toBe(true);
+      // 그보다 좁게 물으면 줄인다.
+      expect((await body(await t.get(`${url}?w=320`))).length).toBeLessThan(bytes.length);
     }
   });
 

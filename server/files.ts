@@ -96,15 +96,40 @@ const THUMBNAIL_TIMEOUT_MS = 10_000;
 let thumbnailsRunning = 0;
 const thumbnailQueue: (() => void)[] = [];
 
+/** 그림의 긴 변(PNG·JPEG 의 머리에서 읽는다). 모르면 0. */
+export function imageLongSide(path: string): number {
+  let head: Buffer;
+  const fd = openSync(path, "r");
+  try {
+    // JPEG 는 크기 앞에 사진 정보와 색 정보가 올 수 있다.
+    head = Buffer.alloc(512 * 1024);
+    head = head.subarray(0, readSync(fd, head, 0, head.length, 0));
+  } finally { closeSync(fd); }
+  if (head.length >= 24 && head.readUInt32BE(0) === 0x89504e47) return Math.max(head.readUInt32BE(16), head.readUInt32BE(20));
+  if (head.length < 4 || head.readUInt16BE(0) !== 0xffd8) return 0;
+  for (let at = 2; at + 9 <= head.length && head[at] === 0xff;) {
+    const marker = head[at + 1]!;
+    if (marker === 0xff) { at++; continue; }
+    // SOF0~SOF15. C4·C8·CC 는 크기가 아니다.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return Math.max(head.readUInt16BE(at + 5), head.readUInt16BE(at + 7));
+    at += 2 + head.readUInt16BE(at + 2);
+  }
+  return 0;
+}
+
 /**
  * 첨부 그림을 줄인 바이트. 형식은 원본 그대로이고(투명한 곳이 남는다) 보관하지 않는다: 한 장에 수십 ms 이고 앱이 받은 것을 남겨 둔다.
- * 맥에서만 된다. 줄일 수 없거나 줄여도 작아지지 않으면 null(원본을 그대로 쓴다).
+ * 맥에서만 된다. 이미 그보다 작거나(sips 는 작은 그림을 키운다), 줄일 수 없거나, 줄여도 작아지지 않으면 null(원본을 그대로 쓴다).
  */
 export async function imageThumbnail(path: string, mime: string, width: number): Promise<Uint8Array<ArrayBuffer> | null> {
   if (process.platform !== "darwin" || !THUMBNAIL_WIDTHS.includes(width) || !/^image\/(png|jpeg)$/i.test(mime)) return null;
   let size: number;
-  try { size = statSync(path).size; } catch { return null; }
-  if (size < THUMBNAIL_MIN_BYTES) return null;
+  try {
+    size = statSync(path).size;
+    if (size < THUMBNAIL_MIN_BYTES) return null;
+    const side = imageLongSide(path);
+    if (side > 0 && side <= width) return null;
+  } catch { return null; }
   if (thumbnailsRunning >= THUMBNAIL_PARALLEL) await new Promise<void>(resolve => thumbnailQueue.push(resolve));
   else thumbnailsRunning++;
   let folder: string | null = null;

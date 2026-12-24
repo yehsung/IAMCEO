@@ -606,7 +606,7 @@ export const SERVER_TEXTS = {
   "github.fetch_failed": { ko: "GitHub에 올라와 있는 커밋을 읽지 못했습니다", en: "Couldn't read the commits already on GitHub" },
   "github.no_branch": { ko: "프로젝트 폴더가 브랜치 위에 있지 않다. 브랜치를 checkout 한 뒤 다시 올린다", en: "The project folder isn't on a branch. Check out a branch and try again" },
   "github.nothing": { ko: "{branch} 에는 이미 모두 올라가 있다. 올릴 것이 없다", en: "Everything is already on {branch}. There is nothing to push" },
-  "github.remote_ahead": { ko: "GitHub 의 {branch} 를 먼저 프로젝트 폴더에 합친 뒤 다시 올린다. 강제로 올리지 않는다", en: "Merge {branch} from GitHub into the project folder first, then post again. Never force-push" },
+  "github.remote_ahead": { ko: "GitHub 의 {branch} 브랜치를 먼저 프로젝트 폴더에 합친 뒤 다시 올린다. 강제로 올리지 않는다", en: "Merge {branch} from GitHub into the project folder first, then post again. Never force-push" },
   "github.pr_ahead": { ko: "PR #{number} 의 브랜치에 작업본에 없는 커밋이 있다. 그 커밋을 작업본에 합친 뒤 다시 올린다", en: "The branch of PR #{number} has commits the worktree doesn't. Merge them into the worktree first, then post again" },
   "github.base_missing": { ko: "GitHub 에 {branch} 브랜치가 없다. github push 로 먼저 올린다", en: "GitHub has no {branch} branch yet. Post a github push card first" },
   "github.private_text": { ko: "title·summary 에 대표가 한 말이나 IAMCEO 안의 번호가 들어 있다. GitHub 에 그대로 실리므로 빼고 새로 쓴다", en: "The title or summary includes the owner's own words or an internal IAMCEO id. It goes on GitHub as written, so rewrite it without them" },
@@ -622,6 +622,8 @@ export const SERVER_TEXTS = {
   "github.passed": { ko: "GitHub 검사를 모두 통과했다({what})", en: "All GitHub checks passed ({what})" },
   "github.merged": { ko: "{what} 이 GitHub 에서 합쳐졌다. 프로젝트 폴더는 대표가 앱에서 '맞추기'를 누르면 맞춘다", en: "{what} was merged on GitHub. The project folder is brought up to date when the owner taps Sync in the app" },
   "github.merged_first": { ko: "이 작업본의 PR #{number} 은 GitHub 에서 이미 합쳐졌다. 지금 올리면 합쳐진 커밋까지 다시 들어간다. 대표에게 앱에서 PR #{number} 의 '맞추기'를 눌러 달라고 한다. 작업본에 그 뒤의 커밋이 있으면 맞춘 다음 팀장이 기준 브랜치를 작업본에 합친 뒤 다시 올린다", en: "PR #{number} from this worktree was already merged on GitHub. Posting now would include those commits again. Ask the owner to tap Sync on PR #{number} in the app. If the worktree has newer commits, have the lead merge the base branch into it after that, then post again" },
+  "github.pr_left_out": { ko: "커밋은 브랜치에 올라갔지만 PR #{number} 에는 들어가지 않았다. 올리는 사이 GitHub 에서 그 PR 이 끝났다.", en: "The commits reached the branch but didn't make it into PR #{number}, because it was merged or closed on GitHub during the push." },
+  "github.log_cut": { ko: "실패한 줄을 찾지 못해 기록의 끝부분만 싣는다. 전체 기록:", en: "Couldn't find the failing line, so only the end of the log is included. Full log:" },
   "github.closed": { ko: "{what} 이 GitHub 에서 합쳐지지 않고 닫혔다", en: "{what} was closed on GitHub without merging" },
   "github.failed_lead": { ko: "네가 맡은 일의 GitHub 검사가 실패했다({what}): {names}. {url} 까닭을 고쳐 커밋하고 완료로 보고한다. GitHub 에 올리는 일은 총괄이 한다", en: "GitHub checks failed on your work ({what}): {names}. {url} Fix the cause, commit, and report it done. The lead will push it to GitHub" },
   "github.failed_pm": { ko: "GitHub 검사가 실패했다({what}): {names}. {url} 고칠 팀장을 정해 맡기고, 고친 뒤 카드를 다시 올린다", en: "GitHub checks failed ({what}): {names}. {url} Assign someone to fix it, then post a new card" },
@@ -633,6 +635,10 @@ export const SERVER_TEXTS = {
   "github.sync_ahead": { ko: "프로젝트 폴더에 GitHub에 없는 커밋이 있어 자동으로 맞추지 못했습니다. 총괄에게 두 내용을 합쳐 달라고 말해 주세요", en: "Couldn't update automatically because the project folder has commits that aren't on GitHub. Ask the lead to combine them" },
   "github.sync_ignored": { ko: "맞추면 덮어쓰게 되는 파일이 프로젝트 폴더에 있어 그만두었습니다({files}). 옮긴 뒤 다시 시도해 주세요", en: "Stopped because files in the project folder would be overwritten ({files}). Move them, then try again" },
   "github.sync_failed": { ko: "프로젝트 폴더를 맞추지 못했습니다", en: "Couldn't bring the project folder up to date" },
+  "github.sync_wt_failed": { ko: "{name}의 작업본은 맞추지 못했습니다", en: "Couldn't bring {name}'s worktree up to date" },
+  "github.sync_wt_busy": { ko: "{name:이} 일하는 중이라 작업본은 그대로 두었습니다. 일이 끝난 뒤 다시 눌러 주세요", en: "{name} is working, so the worktree was left as is. Try again when the work is done" },
+  "github.sync_wt_dirty": { ko: "{name}의 작업본에 커밋하지 않은 파일이나 끝나지 않은 git 작업이 있어 그대로 두었습니다", en: "{name}'s worktree was left as is because it has uncommitted files or an unfinished git operation" },
+  "github.sync_wt_ahead": { ko: "{name}의 작업본에 PR에 없는 커밋이 있어 그대로 두었습니다. 총괄에게 기준 브랜치를 작업본에 합쳐 달라고 말해 주세요", en: "{name}'s worktree was left as is because it has commits that weren't in the pull request. Ask the lead to have the base branch merged into it" },
   // 결재 카드의 닫힘·다시 열림
   "card.closed_member_removed": { ko: "{name:이} 명부에서 빠져 함께 닫혔습니다", en: "Closed along with {name}, who left the team" },
   // 0.3.1(T07): 비서 모드에서 대표가 요청을 취소해, 그 일로 팀장이 올린 열린 결재를 서버가 함께 닫았다.

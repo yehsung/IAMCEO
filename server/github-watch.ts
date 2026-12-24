@@ -2,7 +2,7 @@
 //
 // - 서버가 올린 것만 본다. 도는 중이면 2분, 검사가 끝난 열린 PR 은 15분, 6시간 동안 달라진 것이 없으면 1시간마다. 7일이면 그만 본다.
 // - 저장소마다 질의 하나로 많아야 10개. 남은 한도가 1,000 아래면 풀릴 때까지 모두 쉰다.
-// - 실패하면 기록의 끝을 '지시가 아님' 울타리에 넣어 맡은 팀장을 깨운다. 대상 하나에 두 번까지이고 그다음은 총괄에게만 알린다. 같은 실패를 두 번 알리지 않는다.
+// - 실패하면 실패한 자리의 기록을 '지시가 아님' 울타리에 넣어 맡은 팀장을 깨운다. 대상 하나에 두 번까지이고 그다음은 총괄에게만 알린다. 같은 실패를 두 번 알리지 않는다.
 // - 폰 알림은 없다. 앱은 GET /api/projects/:id/github 로 읽는다.
 import { randomUUID } from "node:crypto";
 import { textRef } from "../shared/server-text.ts";
@@ -16,7 +16,8 @@ import { ApiError } from "./store.ts";
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 export const WATCH = { running: 2 * MINUTE, open: 15 * MINUTE, slow: HOUR, slowAfter: 6 * HOUR, stopAfter: 7 * 24 * HOUR, perQuery: 10, minRemaining: 1_000, returns: 2, noChecksAfter: 10 * MINUTE } as const;
-const LOG_LINES = 200, LOG_BYTES = 16 * 1024, LOG_JOBS = 3, LIST_MAX = 20, LIST_AGE = 30 * 24 * HOUR;
+/** LOG_AFTER 는 실패한 줄 뒤로, LOG_FIRST 는 첫 실패가 멀리 있을 때 그 앞으로 싣는 줄 수. */
+const LOG_LINES = 200, LOG_AFTER = 5, LOG_FIRST = 60, ERROR_LINE = /^\s*##\[error\]/m, LOG_BYTES = 16 * 1024, LOG_JOBS = 3, LIST_MAX = 20, LIST_AGE = 30 * 24 * HOUR;
 
 export interface TargetRow {
   id: string; project_id: string; kind: "push" | "pr"; repo: string; sha: string; branch: string; number: number | null; url: string | null; title: string | null;
@@ -78,6 +79,10 @@ export class GitHubWatch {
   /** 이 작업본에서 마지막으로 합쳐진 PR. */
   lastMerged(projectId: string, worktreeId: string, repo: string): TargetRow | null {
     return this.db.query<TargetRow, [string, string, string]>("SELECT * FROM github_targets WHERE project_id = ? AND worktree_id = ? AND repo = ? AND kind = 'pr' AND state = 'merged' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(projectId, worktreeId, repo);
+  }
+  /** 이 작업본에서 합쳐졌고 아직 맞추지 않은 PR 들. */
+  unsynced(projectId: string, worktreeId: string, repo: string): TargetRow[] {
+    return this.db.query<TargetRow, [string, string, string]>("SELECT * FROM github_targets WHERE project_id = ? AND worktree_id = ? AND repo = ? AND kind = 'pr' AND state = 'merged'").all(projectId, worktreeId, repo).filter(row => !parse(row).synced);
   }
   /** 그만 지켜보는 PR 의 번호. 목록에 보이는 것만. */
   stoppedPulls(projectId: string, repo: string): number[] {
@@ -213,7 +218,9 @@ export class GitHubWatch {
     for (const check of failed.slice(0, LOG_JOBS)) {
       const text = check.job !== null && left > 200 ? await this.link.logTail(row.repo, check.job) : null, tail = text ? cutLog(text, left) : "";
       left -= Buffer.byteLength(tail);
-      logs.push(`■ ${check.name}${tail ? `\n${tail}` : check.url ? ` ${check.url}` : ""}`);
+      // 실패한 자리를 찾지 못한 기록은 끝부분만 실은 것이다. 전체를 볼 주소를 함께 준다.
+      const url = check.url ? ` ${check.url}` : "", lost = tail && !ERROR_LINE.test(tail) ? ` (${this.link.say(textRef("github.log_cut"))}${url})` : "";
+      logs.push(`■ ${check.name}${tail ? `${lost}\n${tail}` : url}`);
     }
     return logs;
   }
@@ -229,9 +236,21 @@ export class GitHubWatch {
 }
 const pullsOf = (row: TargetRow) => row.number !== null ? pullUrl(row.repo, row.number) : `https://github.com/${row.repo}/commit/${row.sha}/checks`;
 
-/** 기록의 끝 200줄. 시각과 색 부호를 떼고 비밀 값을 가린다. */
+/**
+ * 기록에서 실패한 자리(200줄까지). 시각과 색 부호를 떼고 비밀 값을 가린다. 실패한 뒤에도 도는 단계(결과 올리기·정리)가 길면 끝에는 까닭이 없으므로,
+ * GitHub 이 실패한 단계에 적는 '##[error]' 줄을 찾아 그 앞을 준다. 첫 실패와 마지막 실패가 멀면 둘 다 싣는다(넘어가도 되는 단계의 실패나 정리 단계의 실패일 수 있다). 없으면 끝 200줄이다.
+ */
 export function cutLog(text: string, bytes: number): string {
-  const lines = redactSecrets(text.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?/gm, "")).replace(/\r/g, "").trimEnd().split("\n").slice(-LOG_LINES).map(line => line.slice(0, 1_000));
+  const lines = redactSecrets(text.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?/gm, "")).replace(/\r/g, "").trimEnd().split("\n");
+  const last = lines.findLastIndex(line => ERROR_LINE.test(line)), first = lines.findIndex(line => ERROR_LINE.test(line));
+  if (last < 0) return tailOf(lines.slice(-LOG_LINES), bytes);
+  const end = Math.min(lines.length, last + 1 + LOG_AFTER), from = Math.max(0, end - LOG_LINES);
+  if (first >= from) return tailOf(lines.slice(from, end), bytes);
+  const early = tailOf(lines.slice(Math.max(0, first + 1 - LOG_FIRST), first + 1), Math.floor(bytes / 3)), room = LOG_LINES - LOG_FIRST - 1;
+  return `${early}\n…\n${tailOf(lines.slice(Math.max(first + 1, end - room), end), bytes - Buffer.byteLength(early) - 10)}`;
+}
+function tailOf(all: string[], bytes: number): string {
+  const lines = all.map(line => line.slice(0, 1_000));
   let size = 0, from = lines.length;
   while (from > 0 && size + Buffer.byteLength(lines[from - 1]!) + 3 <= bytes) size += Buffer.byteLength(lines[--from]!) + 3;
   return lines.slice(from).join("\n");

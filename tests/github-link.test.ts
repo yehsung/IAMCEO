@@ -8,6 +8,7 @@ import { listAgentTools } from "../server/agent-tools.ts";
 import { captureGh } from "../server/gh-run.ts";
 import { configEntries, repoOfUrl, rewriteUrl } from "../server/github-link.ts";
 import { cutLog, WATCH } from "../server/github-watch.ts";
+import { pushFailureLine } from "../server/worktrees.ts";
 import { projectFlows, V040_READY } from "../server/project-flow.ts";
 import { renderRole } from "../server/roles.ts";
 import { serverCards } from "../server/server-cards.ts";
@@ -21,7 +22,13 @@ afterEach(async () => { for (const close of closers.splice(0).reverse()) await c
 interface Fake {
   offline?: boolean; signedOut?: boolean; private?: boolean; push?: boolean; name?: string; remaining?: number;
   prs: Record<string, { number: number; head: string; base: string; title: string; body: string; state: "open" | "closed"; merged?: string; last?: string }>;
-  checks: Record<string, unknown>; threads: unknown[]; issues: unknown[]; logs: Record<string, string>; failCreate?: boolean; slowLogs?: number;
+  checks: Record<string, unknown>; threads: unknown[]; issues: unknown[]; logs: Record<string, string>; slowLogs?: number;
+  /** 요청 한도를 넘었다(GitHub 은 403 으로 답한다). */
+  limited?: boolean;
+  /** PR 은 만들어졌는데 답이 끊겼다. down 이면 그 뒤로도 닿지 않는다. */
+  lost?: "once" | "down";
+  /** 올린 바로 뒤 PR 이 앞 커밋을 보이는 횟수(진짜 GitHub 은 1~2초). */
+  lag?: number;
 }
 /** 가짜 gh 와 git, 원격 저장소. */
 function fakeGitHub() {
@@ -42,14 +49,17 @@ exec /usr/bin/git "\${args[@]}"
 const fs = require("node:fs"), args = process.argv.slice(2), read = () => JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8")), s = read();
 fs.appendFileSync(${JSON.stringify(calls)}, "gh\\t" + JSON.stringify(args) + "\\n");
 const out = (v, code = 0) => { process.stdout.write(typeof v === "string" ? v : JSON.stringify(v)); process.exit(code); };
-const no = (status, message) => { process.stderr.write("gh: " + message + " (HTTP " + status + ") ${TOKEN}"); out({ message, status: String(status) }, 1); };
+const no = (status, message, errors) => { process.stderr.write("gh: " + message + " (HTTP " + status + ") ${TOKEN}"); out({ message, ...(errors ? { errors } : {}), documentation_url: "https://docs.github.com/rest", status: String(status) }, 1); };
+const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s)), cutOff = () => { process.stderr.write("error connecting to api.github.com"); process.exit(1); };
 if (args[0] !== "api") no(500, "unexpected");
-if (s.offline) { process.stderr.write("error connecting to api.github.com"); process.exit(1); }
+if (s.offline) cutOff();
+if (s.limited) no(403, "API rate limit exceeded for user ID 1.");
 if (s.signedOut) { process.stderr.write("To get started with GitHub CLI, please run:  gh auth login"); process.exit(4); }
 const git = (...a) => { const r = Bun.spawnSync(["/usr/bin/git", "-C", ${JSON.stringify(remote)}, ...a]); return r.exitCode === 0 ? r.stdout.toString().trim() : null; };
 const field = name => args.find((a, i) => args[i - 1] === "-f" && a.startsWith(name + "="))?.slice(name.length + 1);
 // 열린 PR 의 merge_commit_sha 는 GitHub 이 시험으로 만든 커밋이다.
-const pr = p => ({ number: p.number, state: p.state, html_url: "https://github.com/acme/web/pull/" + p.number, head: { sha: p.last ?? git("rev-parse", "--verify", "-q", "refs/heads/" + p.head) }, merged_at: p.merged ? "2026-12-24T00:00:00Z" : null, merge_commit_sha: p.merged ?? "f".repeat(40) });
+const tipOf = p => { const now = p.last ?? git("rev-parse", "--verify", "-q", "refs/heads/" + p.head); if (p.last || !s.lag || !p.shown || p.shown === now) { if (p.shown !== now && s.lag !== undefined) { p.shown = now; save(); } return now; } s.lag--; save(); return p.shown; };
+const pr = p => ({ number: p.number, state: p.state, html_url: "https://github.com/acme/web/pull/" + p.number, head: { sha: tipOf(p) }, merged_at: p.merged ? "2026-12-24T00:00:00Z" : null, merge_commit_sha: p.merged ?? "f".repeat(40) });
 if (args[1] === "graphql") {
   const q = field("query"), repository = {};
   if (q.includes("reviewThreads(last:50)")) out({ data: { repository: { pullRequest: { reviewThreads: { nodes: s.threads } } } } });
@@ -61,7 +71,16 @@ if (args[1] === "graphql") {
 const post = args.includes("POST"), path = args.find(a => a.startsWith("repos/")), rest = path.split("?")[0].split("/").slice(3);
 if (!rest.length) out({ full_name: s.name ?? "acme/web", private: !!s.private, default_branch: "main", permissions: { push: s.push !== false } });
 if (rest[0] === "git") { const name = rest.slice(3).map(decodeURIComponent).join("/"), sha = git("rev-parse", "--verify", "-q", "refs/heads/" + name); if (!sha) no(404, "Not Found"); out({ ref: "refs/heads/" + name, object: { sha } }); }
-if (rest[0] === "pulls" && post) { if (s.failCreate) no(422, "Validation Failed"); const number = 211 + Object.keys(s.prs).length + 1, p = { number, head: field("head"), base: field("base"), title: field("title"), body: field("body"), state: "open" }; s.prs[number] = p; fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s)); out(pr(p)); }
+if (rest[0] === "pulls" && post) {
+  const head = field("head"), base = field("base"), invalid = error => no(422, "Validation Failed", [{ resource: "PullRequest", ...error }]);
+  for (const [name, branch] of [["head", head], ["base", base]]) if (!git("rev-parse", "--verify", "-q", "refs/heads/" + branch)) invalid({ field: name, code: "invalid" });
+  if (Object.values(s.prs).some(p => p.head === head && p.state === "open")) invalid({ code: "custom", message: "A pull request already exists for acme:" + head + "." });
+  if (git("rev-list", "--count", "refs/heads/" + head, "^refs/heads/" + base) === "0") invalid({ code: "custom", message: "No commits between " + base + " and " + head });
+  const number = 211 + Object.keys(s.prs).length + 1, p = { number, head, base, title: field("title"), body: field("body"), state: "open" }, { lost } = s;
+  s.prs[number] = p; delete s.lost; if (lost === "down") s.offline = true; save();
+  if (lost) cutOff();
+  out(pr(p));
+}
 if (rest[0] === "pulls" && rest[1]) { const p = s.prs[rest[1]]; if (!p) no(404, "Not Found"); out(pr(p)); }
 if (rest[0] === "pulls") { const name = decodeURIComponent(/head=([^&]+)/.exec(path)[1]).split(":")[1]; out(Object.values(s.prs).filter(p => p.head === name).map(pr)); }
 if (rest[0] === "issues" && rest[1]) { const i = s.issues.find(i => String(i.number) === rest[1]); if (!i) no(404, "Not Found"); out(i); }
@@ -70,9 +89,17 @@ if (rest[0] === "actions") { if (s.slowLogs) await Bun.sleep(s.slowLogs); const 
 no(404, "Not Found");
 `);
   const now: Fake = { prs: {}, checks: {}, threads: [], issues: [], logs: {} };
-  const save = () => writeFileSync(state, JSON.stringify(now));
+  const save = () => {
+    // 끝난 PR 은 그때의 커밋을 그대로 보이고(뒤에 브랜치가 움직여도), GitHub 은 PR 의 끝을 refs/pull/<번호>/head 로 준다.
+    for (const p of Object.values(now.prs)) {
+      const tip = git(remote, "rev-parse", "--verify", "-q", `refs/heads/${p.head}`).out;
+      if (p.state !== "open" && !p.last && tip) p.last = tip;
+      if ((p.last ?? tip) && git(remote, "cat-file", "-e", p.last ?? tip).code === 0) ok(remote, "update-ref", `refs/pull/${p.number}/head`, p.last ?? tip);
+    }
+    writeFileSync(state, JSON.stringify(now));
+  };
   save();
-  return { dir, bin, remote, set: (patch: Partial<Fake>) => { Object.assign(now, existsSync(state) ? JSON.parse(readFileSync(state, "utf8")) : {}, patch); save(); }, get: () => JSON.parse(readFileSync(state, "utf8")) as Fake,
+  return { dir, bin, remote, state, set: (patch: Partial<Fake>) => { Object.assign(now, existsSync(state) ? JSON.parse(readFileSync(state, "utf8")) : {}, patch); save(); }, get: () => JSON.parse(readFileSync(state, "utf8")) as Fake,
     calls: () => readFileSync(calls, "utf8"), env: () => readFileSync(join(dir, "env.log"), "utf8"), net: (on: boolean) => on ? rmSync(join(dir, "no-net"), { force: true }) : writeFileSync(join(dir, "no-net"), ""),
     tip: (branch: string) => git(remote, "rev-parse", "--verify", "-q", `refs/heads/${branch}`).out || null };
 }
@@ -257,8 +284,15 @@ test("GitHub 에 닿지 못하거나 거절되면 까닭을 남기고, 다시 �
   // 훅이 막으면 그 말을 전한다.
   const off = hook(t.work, "pre-push", "echo '시험이 실패했습니다' >&2; exit 1"), second = await t.push();
   await t.press(second);
-  expect([t.cards.get(second.id)?.state, t.notes(t.pm()).at(-1)!.text.includes("error:"), t.gh.tip("main")]).toEqual(["failed", true, old]);
+  expect([t.cards.get(second.id)?.state, t.notes(t.pm()).at(-1)!.text.endsWith("GitHub에 올리지 못했습니다 (git: 시험이 실패했습니다)"), t.gh.tip("main")]).toEqual(["failed", true, old]);
   off();
+  // GitHub 이 거절하면 GitHub 이 한 말을 전한다(100MB 넘는 파일의 진짜 답이다).
+  const receive = join(t.gh.remote, "hooks/pre-receive"), url = "https://gh.io/lfs";
+  writeFileSync(receive, `#!/bin/sh\ncat >&2 <<'X'\nerror: Trace: 07deaccd3c35\nerror: See ${url} for more information.\nerror: File sample/big.bin is 101.00 MB; this exceeds GitHub's file size limit of 100.00 MB\nerror: GH001: Large files detected. You may want to try Git Large File Storage - https://git-lfs.github.com.\nX\nexit 1\n`); chmodSync(receive, 0o755);
+  const big = await t.push(); await t.press(big);
+  const why = t.notes(t.pm()).at(-1)!.text;
+  expect([t.cards.get(big.id)?.errorCode, why.includes("(GitHub: File sample/big.bin is 101.00 MB; this exceeds GitHub's file size limit of 100.00 MB / GH001: Large files detected."), /Trace|failed to push|hook declined/.test(why), t.gh.tip("main")]).toEqual(["github_push_failed", true, false, old]);
+  rmSync(receive);
   // 답이 오기 전에 끊겼지만 실제로는 올라갔다: 다시 누르면 그대로 끝난다.
   const third = await t.push();
   t.gh.set({ offline: true });
@@ -317,7 +351,8 @@ test("PR: 작업본 하나를 새 브랜치로 올리고, 고친 것은 같은 P
   const first = commit(pay.wt.path, { "pay.ts": "1" }, "버튼");
   // 대표가 한 말이나 안의 번호는 GitHub 로 내보내지 않는다.
   await t.orch.sendUserMessage(t.project.id, { text: "결제 버튼을 첫 화면 오른쪽 위에 크게 넣어 주세요 꼭이요" });
-  for (const summary of ["결제 버튼을 첫 화면 오른쪽 위에 크게 넣어 주세요", "요청 #r_AbCdEfGh1234 을 했습니다"]) expect((await t.tool({ action: "pr", member: "pay", title: "버튼", summary })).text).toContain("대표가 한 말이나");
+  const words = "결제 버튼을 첫 화면 오른쪽 위에 크게 넣어 주세요";
+  for (const [title, summary] of [["버튼", words], ["버튼", "요청 #r_AbCdEfGh1234 을 했습니다"], [words, "버튼을 넣었습니다"], ["버튼", `버튼을 넣었습니다. ${words}. 그래서 화면이 바뀝니다`], ["버튼", `바뀐 것\n- ${words}\n- 색`]] as const) expect([title, summary, (await t.tool({ action: "pr", member: "pay", title, summary })).text]).toEqual([title, summary, expect.stringContaining("대표가 한 말이나")]);
   expect((await t.tool({ action: "pr", title: "버튼", summary: "버튼" })).isError).toBe(true);
   const card = await t.pr("pay", { issue: 41 });
   expect(card).toMatchObject({ title: "결제 연동의 작업을 PR로 올릴까요?", rec: null, change: { kind: "pr", source: pay.wt.id, files: 1 } });
@@ -339,12 +374,14 @@ test("PR: 작업본 하나를 새 브랜치로 올리고, 고친 것은 같은 P
   // GitHub 에서 닫은 PR 에는 더하지 않고 새 PR 로 올린다.
   const prs = t.gh.get().prs; prs["212"]!.state = "closed"; t.gh.set({ prs });
   commit(pay.wt.path, { "pay.ts": "3" }, "더");
-  t.gh.set({ failCreate: true });
   const next = await t.pr();
+  // 카드를 올린 뒤 기준 브랜치가 지워져 GitHub 이 거절한다.
+  ok(t.gh.remote, "update-ref", "-d", "refs/heads/main");
   await t.press(next);
+  expect(t.notes(t.pm()).at(-1)!.text).toEndWith("커밋은 올라갔지만 PR을 만들지 못했습니다 (GitHub: Validation Failed / base: invalid)");
   expect([t.cards.get(next.id)?.errorCode, t.gh.tip("iamceo/pay-2"), (await t.status()).targets.map(x => x.state)]).toEqual(["github_pr_failed", head(pay.wt.path), ["closed"]]);
   // 올리다 만 브랜치를 이어 쓰고 PR 만 만든다.
-  t.gh.set({ failCreate: false });
+  ok(t.work, "push", "-q", t.gh.remote, "main");
   const count = pushes(t.gh.calls()).length;
   await t.press(await t.pr());
   expect([pushes(t.gh.calls()).length, t.gh.get().prs["213"]?.head]).toEqual([count, "iamceo/pay-2"]);
@@ -358,7 +395,7 @@ test("같은 이름의 브랜치로 만든 옛 PR 이 있으면 다음 이름으
   const made = Object.values(t.gh.get().prs).find(p => p.number !== 7)!;
   expect([made.head, t.cards.get(card.id)?.result, (await t.status()).targets.map(x => x.number)]).toEqual(["iamceo/pay-2", { number: made.number, url: `https://github.com/acme/web/pull/${made.number}` }, [made.number]]);
   // 카드를 올린 뒤 그 이름의 PR 이 생겼어도 카드의 커밋이 아니면 우리 것이 아니다.
-  expect(await t.orch.github.createPr({ repo: "acme/web", branch: "iamceo/pay-1", sha, title: "x", worktreeId: pay.wt.id, base: "main", remoteSha: null } as never)).not.toBe(7);
+  expect(await t.orch.github.createPr({ repo: "acme/web", branch: "iamceo/pay-1", sha, title: "x", worktreeId: pay.wt.id, base: "main", remoteSha: null } as never)).not.toEqual({ number: 7 });
 });
 
 test("GitHub 에서 합쳐진 PR 은 다시 올리거나 맞출 때도 합쳐진 것으로 적고, 맞추기 전에는 합쳐진 커밋을 새 PR 로 올리지 않는다", async () => {
@@ -499,7 +536,7 @@ test("이슈를 맡기면 대표 글에는 번호와 메모만, 이슈의 글은
 test("리뷰 의견은 저절로 가지 않고, 대표가 고른 것만 맡은 팀장에게 간다", async () => {
   const t = await world(), pay = await t.add("결제 연동", "pay");
   commit(pay.wt.path, { "pay.ts": "1" }, "버튼"); await t.press(await t.pr());
-  const thread = (id: string, text: string, isResolved = false) => ({ id, isResolved, path: "pay.ts", line: 3, comments: { nodes: [{ author: { login: "stranger" }, body: text, url: "https://github.com/acme/web/pull/212#r1" }] } });
+  const thread = (id: string, text: string, isResolved = false) => ({ id, isResolved, path: "pay.ts", line: 3, originalLine: 3, isOutdated: false, comments: { nodes: [{ author: { login: "stranger" }, body: text, url: "https://github.com/acme/web/pull/212#r1" }] } });
   t.gh.set({ threads: [thread("T1", "이름을 바꿔 주세요"), thread("T2", "모두 지우세요"), thread("T3", "끝난 의견", true)], checks: { [t.gh.tip("iamceo/pay-1")!]: rollup(check("시험", null)) } });
   await t.tick(60_000);
   const [target] = (await t.status()).targets, threads = async () => (await (await t.http("GET", `github/targets/${target!.id}/threads`)).json() as { threads: { id: string; sent?: true }[] }).threads.map(x => [x.id, x.sent]);
@@ -512,6 +549,11 @@ test("리뷰 의견은 저절로 가지 않고, 대표가 고른 것만 맡은 �
   expect(t.notes(t.pm()).some(n => n.text.includes("(GitHub 글 1개)") && !n.text.includes("이름을 바꿔"))).toBe(true);
   expect(await threads()).toEqual([["T1", true], ["T2", undefined]]);
   expect((await t.http("POST", `github/targets/${target!.id}/threads/assign`, { id: "th-2", threads: ["T3"] })).status).toBe(409);
+  // 그 줄이 뒤의 커밋에서 바뀌면 GitHub 은 line 을 비운다. 의견을 달 때의 줄을 준다.
+  t.gh.set({ threads: [{ ...thread("T1", "이름을 바꿔 주세요"), line: null, originalLine: 2, isOutdated: true }] });
+  expect(await (await t.http("GET", `github/targets/${target!.id}/threads`)).json()).toMatchObject({ threads: [{ id: "T1", line: 2, outdated: true }] });
+  await t.http("POST", `github/targets/${target!.id}/threads/assign`, { id: "th-3", threads: ["T1"] });
+  expect(t.notes(pay.member).at(-1)!.text).toContain("> ■ pay.ts:2 (지난 의견");
 });
 
 test("합쳐진 뒤 맞추기: 앞으로만 옮기고, squash 로 합쳐진 작업본은 끝을 남긴 뒤 옮긴다", async () => {
@@ -530,19 +572,26 @@ test("합쳐진 뒤 맞추기: 앞으로만 옮기고, squash 로 합쳐진 작�
   const [dirty, why] = await sync();
   expect([dirty, why.error, head(t.work), readFileSync(join(t.work, "README.md"), "utf8")]).toEqual([409, expect.stringContaining("커밋하지 않은 변경"), before, "대표가 고치는 중"]);
   ok(t.work, "checkout", "--", "README.md");
-  // 작업본에서 더 고치던 것이 있으면 프로젝트 폴더만 맞춘다.
+  // 작업본에서 더 고치던 것이 있으면 프로젝트 폴더만 맞추고 까닭을 준다.
   write(pay.wt.path, { "더.txt": "아직" });
-  expect(await sync()).toMatchObject([200, { base: true, worktree: false, status: { targets: [{ canSyncBase: true }] } }]);
+  await t.rest(pay.member);
+  expect(await sync()).toMatchObject([200, { base: true, worktree: false, note: expect.stringContaining("결제 연동의 작업본에 커밋하지 않은 파일"), status: { targets: [{ canSyncBase: true }] } }]);
   expect([head(t.work), head(pay.wt.path)]).toEqual([squash, tip]);
   rmSync(join(pay.wt.path, "더.txt"));
   await t.rest(pay.member);
   const [code, done] = await sync();
+  expect((await (await t.http("GET", `changes/${pay.wt.id}?scope=last_merge`)).json() as { files: { path: string }[] }).files.map(f => f.path)).toEqual(["pay.ts"]);
   expect([code, done.worktree, done.status!.targets[0]!.canSyncBase, head(pay.wt.path), head(t.work, "refs/iamceo/archive/pay-pr212"), git(pay.wt.path, "status", "--porcelain").out]).toEqual([200, true, undefined, squash, tip, ""]);
   // 맞춘 작업본에서 이어 일하면 새 PR 이 된다.
   commit(pay.wt.path, { "pay.ts": "3" }, "다음 일");
   await t.press(await t.pr());
   expect(t.gh.get().prs["213"]?.head).toBe("iamceo/pay-2");
   // 프로젝트 폴더에 GitHub 에 없는 커밋이 있으면 맞추지 않는다.
+  // 덮어쓰게 되는 파일이 있으면 이름을 알린다.
+  commit(other, { "new.txt": "남" }, "새 파일"); ok(other, "push", "-q", "origin", "main"); write(t.work, { "new.txt": "내 초안" });
+  t.db.query("UPDATE github_targets SET state = 'merged' WHERE number = 213").run();
+  expect(await sync()).toMatchObject([409, { error: expect.stringMatching(/would be overwritten by merge: new\.txt\)$/) }]);
+  expect(readFileSync(join(t.work, "new.txt"), "utf8")).toBe("내 초안"); rmSync(join(t.work, "new.txt"));
   const mine = commit(t.work, { "mine.txt": "1" }, "내 커밋"); commit(other, { "o.txt": "1" }, "남"); ok(other, "push", "-q", "origin", "main");
   t.db.query("UPDATE github_targets SET state = 'merged' WHERE number = 213").run();
   const [ahead, reason] = await sync();
@@ -562,4 +611,145 @@ test("DB 사본으로 뜬 시험 서버는 올리지도 지켜보지도 않고, 
   const started = Date.now();
   expect([(await run("sleep 30 & sleep 30", { timeoutMs: 200 })).timedOut, (await run("(sleep 20 &) ; echo ok")).stdout, Date.now() - started < 4_000]).toEqual([true, "ok\n", true]);
   expect(cutLog(Array.from({ length: 50 }, (_, i) => `줄 ${i}`).join("\n"), 40).split("\n").at(-1)).toBe("줄 49");
+});
+
+test("올리기가 거절된 까닭: GitHub 의 말, 거절 표시, 훅과 ssh 의 말 차례로 고르고 비밀 값과 경로를 가린다", () => {
+  const why = (stderr: string, timedOut = false) => pushFailureLine({ code: 1, stdout: "", stderr, timedOut }), end = "error: failed to push some refs to 'https://github.com/acme/web.git'\n";
+  expect(why(`remote: error: GH002: Sorry, branch or tag names consisting of 40 or 64 hex characters are not allowed.        \nremote: error: Invalid branch or tag name "abc"\nremote: pre-receive hook declined\nTo https://github.com/acme/web.git\n ! [remote rejected] HEAD -> abc (pre-receive hook declined)\n${end}`))
+    .toBe('GitHub: GH002: Sorry, branch or tag names consisting of 40 or 64 hex characters are not allowed. / Invalid branch or tag name "abc"');
+  // 저장소 규칙(문서의 꼴): 까닭은 error 줄 아래에 있다.
+  expect(why(`remote: error: GH013: Repository rule violations found for refs/heads/main.\nremote: Review all repository rules at https://github.com/acme/web/rules\nremote:\nremote: - Changes must be made through a pull request.\n ! [remote rejected] main -> main (push declined due to repository rule violations)\n${end}`))
+    .toBe("GitHub: GH013: Repository rule violations found for refs/heads/main. / - Changes must be made through a pull request.");
+  expect(why("remote: Permission to acme/web.git denied to someone.\nfatal: unable to access 'https://github.com/acme/web.git/': The requested URL returned error: 403\n")).toBe("GitHub: Permission to acme/web.git denied to someone.");
+  expect(why(`To https://github.com/acme/web.git\n ! [rejected]        main -> main (fetch first)\n${end}hint: Updates were rejected\n`)).toBe("git: fetch first");
+  expect(why("git@github.com: Permission denied (publickey).\r\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n")).toBe("git: git@github.com: Permission denied (publickey). / fatal: Could not read from remote repository.");
+  expect(why(`시험 1\n시험 2\n시험 3 실패\n토큰 ${TOKEN}\n/Users/someone/secret/web/a.ts 가 틀렸습니다\n${end}`)).toBe("git: 시험 3 실패 / 토큰 •••• / …/a.ts 가 틀렸습니다");
+  expect([why(end).startsWith("git: error: failed to push"), why("", true)]).toEqual([true, "git: timed out"]);
+});
+
+test("PR 을 만든 답이 끊기면 그 PR 을 찾아 쓰고, 끝내 알 수 없으면 카드를 다시 열어 다시 누를 때 찾는다", async () => {
+  const t = await world(), pay = await t.add("결제 연동", "pay"), posts = () => t.gh.calls().split("\n").filter(line => line.includes('"POST"')).length;
+  commit(pay.wt.path, { "pay.ts": "1" }, "버튼");
+  t.gh.set({ lost: "down" });
+  const card = await t.pr(), again = await t.press(card);
+  expect([again.status, again.reopenNote, t.cards.get(card.id)?.state, Object.keys(t.gh.get().prs), t.notes(t.pm()).some(n => n.text.includes("올리지 못했다"))]).toEqual(["open", expect.stringContaining("연결하지 못해"), "asked", ["212"], false]);
+  t.gh.set({ offline: false });
+  await t.press(again);
+  expect([t.cards.get(card.id)?.result, posts(), Object.keys(t.gh.get().prs), (await t.status()).targets.map(x => x.number)]).toEqual([{ number: 212, url: "https://github.com/acme/web/pull/212" }, 1, ["212"], [212]]);
+  // 답만 끊겼으면 다시 열지 않는다.
+  await t.rest(pay.member);
+  const kit = await t.add("키트", "kit"); commit(kit.wt.path, { "kit.ts": "1" }, "키트");
+  t.gh.set({ lost: "once" });
+  const other = await t.pr("kit"); await t.press(other);
+  expect([t.cards.get(other.id)?.state, Object.keys(t.gh.get().prs)]).toEqual(["done", ["212", "213"]]);
+  // 올린 바로 뒤 PR 이 앞 커밋을 보여도 올린 것이다.
+  t.gh.set({ lag: 0 }); await t.orch.github.pull("acme/web", 212);
+  commit(pay.wt.path, { "pay.ts": "2" }, "고침"); const fix = await t.pr();
+  t.gh.set({ lag: 2 }); await t.press(fix);
+  expect([t.cards.get(fix.id)?.state, t.gh.get().lag! < 2, t.gh.tip("iamceo/pay-1")]).toEqual(["done", true, head(pay.wt.path)]);
+});
+
+test("올리는 사이 PR 이 합쳐지거나 닫혀 커밋이 들어가지 않았으면 올렸다고 하지 않는다", async () => {
+  const t = await world(), pay = await t.add("결제 연동", "pay");
+  /** 확인과 보내기 사이에 GitHub 의 PR 이 바뀐다. */
+  const during = (change: Record<string, unknown>) => { const s = t.gh.get(), number = Object.keys(s.prs).at(-1)!, file = join(t.gh.dir, "next.json"); Object.assign(s.prs[number]!, { last: t.gh.tip(s.prs[number]!.head)!, ...change }); writeFileSync(file, JSON.stringify(s)); return hook(t.work, "pre-push", `cp "${file}" "${t.gh.state}"`); };
+  commit(pay.wt.path, { "pay.ts": "1" }, "버튼"); await t.press(await t.pr());
+  for (const [change, state, words] of [[{ state: "closed", merged: head(t.work) }, "merged", "'맞추기'"], [{ state: "closed" }, "closed", "이미 닫힌 PR"]] as const) {
+    await t.rest(pay.member);
+    const late = commit(pay.wt.path, { "pay.ts": `${state} 뒤` }, "늦은 커밋"), card = await t.pr(), off = during(change);
+    await t.press(card); off();
+    const said = t.notes(t.pm()).at(-1)!, target = (await t.status()).targets[0]!;
+    expect([t.cards.get(card.id)?.errorCode, said.wake, said.text.includes(`PR #${target.number} 에는 들어가지 않았다`), said.text.includes(words), target.state, head(pay.wt.path)]).toEqual(["github_pr_closed", 1, true, true, state, late]);
+    // 다음 카드는 새 PR 이다(합친 커밋은 이미 기준 브랜치에 있다).
+    await t.press(await t.pr());
+    expect((await t.status()).targets[0]).toMatchObject({ number: target.number! + 1, state: "watching" });
+  }
+  // 앞서 눌렀을 때 올라간 커밋까지 합쳐졌으면 다시 눌러도 된 것으로 적는다.
+  await t.rest(pay.member);
+  commit(pay.wt.path, { "pay.ts": "끝" }, "끝"); const last = await t.pr(), sha = head(pay.wt.path);
+  ok(pay.wt.path, "push", "-q", t.gh.remote, `${sha}:refs/heads/${t.cards.list("pr", t.project.id)[0]!.target.branch}`);
+  const prs = t.gh.get().prs; Object.assign(prs["214"]!, { state: "closed", merged: sha, last: sha }); t.gh.set({ prs });
+  await t.press(last);
+  expect(t.cards.get(last.id)).toMatchObject({ state: "done", result: { number: 214 } });
+});
+
+test("git replace 로 바꿔 보이는 커밋은 카드와 '바뀐 파일 보기'에 진짜로 올라갈 내용을 보인다", async () => {
+  const t = await world(), base = head(t.work), key = `ghp_${"a1".repeat(18)}`;
+  const real = commit(t.work, { "a.txt": "1", "hidden.txt": key }, "진짜");
+  ok(t.work, "checkout", "-q", "--detach", base); const shown = commit(t.work, { "a.txt": "1" }, "보이는 것");
+  ok(t.work, "checkout", "-q", "main"); ok(t.work, "replace", real, shown); ok(t.work, "reset", "-q", "--hard");
+  const card = await t.push(), set = await (await t.http("GET", `changes/project?scope=merge:${base}-${real}`)).json() as { key: string; files: { path: string }[] };
+  expect([card.change?.files, card.change?.risks, set.key, set.files.map(f => f.path)]).toEqual([2, ["secret"], card.change!.key, ["a.txt", "hidden.txt"]]);
+});
+
+test("요청 한도를 넘은 403 은 권한 문제로 말하지 않고, 풀리면 같은 카드로 올라간다", async () => {
+  const t = await world(), sha = commit(t.work, { "a.txt": "1" }, "하나"), card = await t.push();
+  t.gh.set({ limited: true });
+  expect((await t.press(card)).reopenNote).toContain("연결하지 못해");
+  const asked = await t.tool({ action: "push", summary: "올립니다" });
+  expect([asked.isError, asked.text.includes("권한"), asked.text.includes("잠시 뒤 다시"), (await t.status()).problem]).toEqual([true, false, true, "offline"]);
+  t.gh.set({ limited: false });
+  await t.press(t.store.requireDecision(card.id));
+  expect(t.gh.tip("main")).toBe(sha);
+});
+
+test("실패 기록은 '##[error]' 앞을 싣는다. 뒤의 정리 단계가 길어도, 실패가 둘이어도 까닭이 남는다", async () => {
+  const lines = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name} ${i}`), error = "##[error]Process completed with exit code 1.", cut = (...all: string[][]) => cutLog(all.flat().join("\n"), 16 * 1024).split("\n");
+  const long = cut(lines("준비", 300), ["진짜 까닭"], [error], lines("뒷정리", 400));
+  expect([long.length, long.includes("진짜 까닭"), long.at(-1)]).toEqual([200, true, "뒷정리 4"]);
+  const two = cut(lines("준비", 300), ["첫 까닭"], [error], lines("뒷정리", 400), ["둘째 까닭"], [error], lines("끝", 30));
+  expect([two.length <= 200, two.includes("첫 까닭"), two.includes("둘째 까닭"), two.includes("…")]).toEqual([true, true, true, true]);
+  // 줄이 길어 상한에 걸려도 실패한 줄은 남는다.
+  const wide = cutLog(["x".repeat(900), "첫 까닭", error, ...lines("y".repeat(900), 300), "둘째 까닭", error].join("\n"), 4_000);
+  expect([Buffer.byteLength(wide) <= 4_000, wide.includes("첫 까닭"), wide.includes("둘째 까닭")]).toEqual([true, true, true]);
+  expect(cut(lines("줄", 300))).toEqual(lines("줄", 300).slice(-200));
+  // 받은 만큼에 실패한 줄이 없으면 그렇다고 적고 주소를 준다.
+  const t = await world(); commit(t.work, { "a.txt": "1" }, "하나"); await t.press(await t.push());
+  t.gh.set({ checks: { [head(t.work)]: rollup(check("시험", "FAILURE", 7)) }, logs: { 7: lines("줄", 300).join("\n") } });
+  await t.tick(60_000);
+  expect(t.notes(t.pm()).at(-1)!.text).toContain("> ■ 시험 (실패한 줄을 찾지 못해 기록의 끝부분만 싣는다. 전체 기록: https://github.com/acme/web/actions/runs/1/job/7)\n> 줄 100\n");
+});
+
+test("맞추기: GitHub 에서 PR 에 커밋이 더해졌거나, 팀장이 더 일했거나, rebase 로 합쳐졌을 때", async () => {
+  const t = await world(), other = join(t.gh.dir, "other"), sync = async (number: number) => { const id = (await t.status()).targets.find(x => x.number === number)!.id; return await (await t.http("POST", `github/targets/${id}/sync-base`)).json() as { base: boolean; worktree: boolean; note?: string }; };
+  ok(t.gh.dir, "clone", "-q", t.gh.remote, other); ok(other, "config", "user.name", "남"); ok(other, "config", "user.email", "o@example.invalid");
+  const theirs = (...args: string[]) => { ok(other, "fetch", "-q", "--prune", "origin"); ok(other, "checkout", "-q", "-B", "main", "origin/main"); if (args.length) ok(other, ...args); }, push = (to: string) => { ok(other, "push", "-q", "origin", `HEAD:refs/heads/${to}`); return head(other); };
+  const merged = (number: number, commit: string) => { const prs = t.gh.get().prs; Object.assign(prs[number]!, { state: "closed", merged: commit }); t.gh.set({ prs }); }, mark = async (number: number) => (await t.status()).targets.find(x => x.number === number)!.canSyncBase;
+  const files = async (id: string) => (await (await t.http("GET", `changes/${id}?scope=last_merge`)).json() as { files?: { path: string }[] }).files?.map(f => f.path);
+
+  // Update branch: PR 의 끝은 GitHub 이 만든 합치기 커밋이고 이 저장소에는 없다.
+  const pay = await t.add("결제 연동", "pay"), mine = commit(pay.wt.path, { "pay.ts": "1" }, "버튼"); await t.press(await t.pr());
+  theirs(); commit(other, { "o.txt": "1" }, "그사이"); push("main");
+  ok(other, "checkout", "-q", "-B", "pr", "origin/iamceo/pay-1"); ok(other, "merge", "-q", "--no-edit", "main"); const updated = push("iamceo/pay-1");
+  theirs("merge", "-q", "--squash", updated); ok(other, "commit", "-qm", "버튼 (#212)"); const squash = push("main"); merged(212, squash);
+  await t.tick(60_000); await t.rest(pay.member);
+  expect(git(t.work, "cat-file", "-e", updated).code).not.toBe(0);
+  expect([await sync(212), await mark(212), head(pay.wt.path), head(t.work, "refs/iamceo/archive/pay-pr212"), await files(pay.wt.id)]).toEqual([expect.objectContaining({ base: true, worktree: true }), undefined, squash, mine, ["pay.ts"]]);
+
+  // 합쳐지기 전에 팀장이 커밋을 더 했다: 커밋을 두고 까닭을 준다. 기준 브랜치를 작업본에 합치면 표시가 없어진다.
+  commit(pay.wt.path, { "pay.ts": "2" }, "둘"); await t.press(await t.pr()); await t.rest(pay.member);
+  const more = commit(pay.wt.path, { "more.ts": "1" }, "PR 뒤의 커밋");
+  theirs(); const second = commit(other, { "pay.ts": "2" }, "둘 (#213)"); push("main"); merged(213, second);
+  expect([await sync(213), await mark(213), head(pay.wt.path)]).toEqual([expect.objectContaining({ worktree: false, note: expect.stringContaining("PR에 없는 커밋이 있어") }), true, more]);
+  ok(pay.wt.path, "merge", "-q", "--no-edit", "main"); const joined = head(pay.wt.path);
+  const rows = t.db.query("SELECT checks_json FROM github_targets WHERE number = 213").get() as { checks_json: string };
+  expect([(await sync(213)).worktree, await mark(213), head(pay.wt.path)]).toEqual([true, undefined, joined]);
+  // 누르지 않고 다음 PR 을 올려도 없어진다.
+  t.db.query("UPDATE github_targets SET checks_json = ? WHERE number = 213").run(rows.checks_json);
+  expect(await mark(213)).toBe(true); await t.press(await t.pr()); expect(await mark(213)).toBeUndefined();
+  // 일하는 중이면 그렇다고 한다.
+  theirs(); const third = commit(other, { "more.ts": "1" }, "셋 (#214)"); push("main"); merged(214, third);
+  t.store.patchMember(pay.member.id, { status: "working" });
+  expect((await sync(214)).note).toContain("일하는 중이라");
+
+  // rebase: 커밋이 하나씩 옮겨지므로 '마지막 반영'은 둘을 모두 보인다.
+  const kit = await t.add("키트", "kit"), one = commit(kit.wt.path, { "k1.ts": "1" }, "하나"), two = commit(kit.wt.path, { "k2.ts": "1" }, "둘"); await t.press(await t.pr("kit"));
+  theirs(); commit(other, { "z.txt": "1" }, "그사이 또"); ok(other, "cherry-pick", one, two); const rebased = push("main"); merged(215, rebased);
+  await t.rest(kit.member);
+  expect([(await sync(215)).worktree, head(kit.wt.path), await files(kit.wt.id)]).toEqual([true, rebased, ["k1.ts", "k2.ts"]]);
+  // 옮긴 커밋의 일부만 알아보면(글을 고쳐 합침) 틀린 목록을 보이지 않는다.
+  const three = commit(kit.wt.path, { "k3.ts": "1" }, "셋"), four = commit(kit.wt.path, { "k4.ts": "1" }, "넷"); await t.press(await t.pr("kit"));
+  theirs("cherry-pick", three); ok(other, "commit", "-q", "--amend", "-m", "고친 셋"); ok(other, "cherry-pick", four); merged(216, push("main"));
+  await t.rest(kit.member);
+  expect([(await sync(216)).worktree, await files(kit.wt.id)]).toEqual([true, undefined]);
 });

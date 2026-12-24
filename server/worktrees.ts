@@ -187,11 +187,15 @@ export const spawnGit: GitSpawn = async (argv, { timeoutMs, env, input, keep }) 
   return { code, stdout, stderr, timedOut, ...(truncated && !timedOut ? { truncated: true as const } : {}) };
 };
 
-/** git 에 넘길 환경: GIT_*·SSH_ASKPASS 등 제거, GIT_TERMINAL_PROMPT=0. 읽기 명령에는 GIT_OPTIONAL_LOCKS=0(팀장의 index.lock 과 다투지 않게). */
+/**
+ * git 에 넘길 환경: GIT_*·SSH_ASKPASS 등 제거, GIT_TERMINAL_PROMPT=0. 읽기 명령에는 GIT_OPTIONAL_LOCKS=0(팀장의 index.lock 과 다투지 않게).
+ * refs/replace 는 따르지 않는다: git 은 읽을 때만 바꿔 보이고 올릴 때는 원래 커밋을 보내므로, 카드에 보인 것과 GitHub 에 올라가는 것이 달라진다.
+ */
 export function gitEnv(base: NodeJS.ProcessEnv, read: boolean): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(githubEnvironment(base))) if (value !== undefined && !key.startsWith("GH_")) out[key] = value;
   out.GIT_TERMINAL_PROMPT = "0";
+  out.GIT_NO_REPLACE_OBJECTS = "1";
   if (read) out.GIT_OPTIONAL_LOCKS = "0";
   return out;
 }
@@ -207,17 +211,40 @@ export interface WorktreeGitDeps {
 
 /**
  * 0.3.5: 실패한 git 명령의 까닭 한 줄(대표·PM 에게 보이는 글). 마지막 fatal·error 줄, 없으면(훅의 글 등) 마지막 줄이다.
+ * 그 줄 아래에 파일 목록이 이어지면(덮어쓰게 되는 파일) 다섯 개까지 붙인다.
  * 절대 경로는 마지막 이름만 남기고, 비밀 값으로 보이는 글은 가리고, 길면 자른다. 전체 글은 서버 기록에만 있다(WorktreeGit.note).
  */
 export function gitFailureLine(result: GitResult): string {
   if (result.timedOut) return "git: timed out";
-  const lines = cleanText(result.stderr.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "")).split("\n").map(line => line.trim())
-    .filter(line => line && !/^(?:Preparing worktree|Updating files:|HEAD is now at|hint:)/.test(line));
-  const line = lines.findLast(item => /^(?:fatal|error):/i.test(item)) ?? lines.at(-1);
+  const lines = failureLines(result), at = lines.findLastIndex(item => /^(?:fatal|error):/i.test(item)), line = lines.at(at)?.trim();
   if (!line) return `git: exit code ${result.code}`;
-  const plain = redactSecrets(line).replace(/(^|[\s'"(=:])((?:~|\/)[^\s'"():]*\/)([^\s'"():\/]+)/g, "$1…/$3");
-  const chars = Array.from(plain);
-  return `git: ${chars.length > 200 ? `${chars.slice(0, 200).join("")}…` : plain}`;
+  const rest = at >= 0 && line.endsWith(":") ? lines.slice(at + 1) : [], end = rest.findIndex(item => !item.startsWith("\t")), files = (end < 0 ? rest : rest.slice(0, end)).map(item => item.trim());
+  return `git: ${plainFailure(line, 200)}${files.length ? ` ${plainFailure(files.slice(0, 5).join(", "), 300)}` : ""}`;
+}
+/** 진행 글과 빈 줄을 뺀 표준 오류. 목록의 줄(탭으로 시작)은 탭을 남긴다. */
+function failureLines(result: GitResult): string[] {
+  return cleanText(result.stderr.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "")).split("\n").map(line => line.startsWith("\t") ? `\t${line.trim()}` : line.trim())
+    .filter(line => line.trim() && !/^(?:Preparing worktree|Updating files:|HEAD is now at|hint:)/.test(line));
+}
+function plainFailure(text: string, max: number): string {
+  const chars = Array.from(redactSecrets(text).replace(/(^|[\s'"(=:])((?:~|\/)[^\s'"():]*\/)([^\s'"():\/]+)/g, "$1…/$3"));
+  return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
+}
+/**
+ * 0.4.0(S7): 올리기가 거절된 까닭(세 줄까지). 거절된 push 의 마지막 error 줄은 늘 'failed to push some refs' 라 까닭이 아니다. 차례로 찾는다:
+ * GitHub 이 한 말(remote: 줄) → 거절 표시의 괄호 안 → 그 밖의 끝 줄들(pre-push 훅의 글, ssh 의 Permission denied) → gitFailureLine.
+ */
+export function pushFailureLine(result: GitResult): string {
+  if (result.timedOut) return gitFailureLine(result);
+  const lines = failureLines(result).map(line => line.trim()), say = (who: string, texts: string[]) => `${who}: ${plainFailure(texts.join(" / "), 500)}`;
+  const remote = lines.flatMap(line => /^remote:\s*(.+)$/.exec(line)?.[1] ?? []).filter(text => !/^(?:error:\s*)?(?:Trace:|See https?:|Review all |Resolving deltas|Resolve the following)|^[-—\s]*$|hook declined$/i.test(text));
+  // 규칙 위반(GH013)은 error 줄에 까닭이 없고 그 아래 '- ' 줄에 있다.
+  const said = remote.filter(text => /^(?:error:|- )/i.test(text));
+  if (remote.length) return say("GitHub", (said.length ? said : remote).slice(0, 3).map(text => text.replace(/^error:\s*/i, "")));
+  const refused = lines.flatMap(line => /^! \[(?:remote )?rejected\].*\(([^()]+)\)$/.exec(line)?.[1] ?? []);
+  if (refused.length) return say("git", refused.slice(0, 3));
+  const rest = lines.filter(line => !/^(?:! \[|To |error: failed to push some refs|Everything up-to-date|Please make sure you have the correct access rights|and the repository exists|(?:Enumerating|Counting|Compressing|Writing) objects|Delta compression|Total \d)/.test(line));
+  return rest.length ? say("git", rest.slice(-3)) : gitFailureLine(result);
 }
 
 /** git 실행기(판 확인 캐시 포함). 시험은 spawn 을 바꿔 느린 명령을 흉내 낸다. */

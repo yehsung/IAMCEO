@@ -37,7 +37,7 @@ Tell the assistant what you want. It hands the work to the AI coding team on you
 
 This app connects to the IAMCEO server running on your own Mac. Your chats, decisions and files are stored on that Mac, and there is no IAMCEO account.
 
-WHAT YOU CAN DO IN ASSISTANT MODE
+WHAT YOU CAN DO
 • Aing — tell Aing, your assistant, what you want. Aing gets it to the right people on the team and tells you in the chat when it is done or stuck.
 • Now — Aing stays at the top of every tab. Tap to see current work and the decisions waiting for you.
 • Inbox — the team's questions and approvals arrive as cards with background, the outcome of each option and a recommendation. Answer with a tap.
@@ -48,14 +48,12 @@ WHAT YOU CAN DO IN ASSISTANT MODE
 • Changed files — in a git repository, read the code the team changed, comment on lines and send the comments back.
 • Notifications — get notified on your iPhone when the assistant has something to say or a decision is waiting.
 
-Turn on assistant mode in Project settings. In other projects you follow the work on Home and give instructions straight to the lead.
-
 TRY IT WITHOUT A MAC
 Tap "Explore the sample" on the first screen to walk through an example company. Talk to the assistant, answer decisions and open files. The sample runs entirely on your iPhone and sends nothing anywhere.
 
 WHAT YOU NEED
 • A Mac with Apple silicon on macOS 14 or later, running the IAMCEO server (download it from github.com/yehsung/IAMCEO).
-• Claude Code installed and signed in to your own account on that Mac. Codex CLI and, for Gemini, the Antigravity CLI are optional. The assistant uses Gemini by default, or Claude or Codex if Gemini isn't available when you first turn it on; you can switch in Project settings. Each AI tool runs under your own account and its usage limits.
+• Claude Code installed and signed in to your own account on that Mac. Codex CLI and, for Gemini, the Antigravity CLI are optional. In a new project the assistant uses Gemini by default, or Claude or Codex if Gemini isn't available; you choose when you create the project and can switch later in Project settings. Each AI tool runs under your own account and its usage limits.
 • Tailscale on both the Mac and the iPhone, to connect them securely.
 Then scan the pairing QR code shown in the Mac app.
 
@@ -64,7 +62,7 @@ The app is in English and Korean. Change it any time in Settings → General →
 
 PRIVACY
 IAMCEO collects no data. There are no ads, analytics or tracking. Notifications go from your Mac straight to Apple, or, if your Mac has no push key of its own, through a small relay run by the developer. No conversation content goes to the relay, and the relay stores nothing it receives.
-What you write, and the file contents a job needs, go through the AI tools on your Mac to the company behind the AI you chose. Your chat with the assistant goes to the company behind the assistant's AI: Google (the Antigravity CLI) by default, or Anthropic (Claude) or OpenAI (Codex) if that isn't available when you first turn it on. You can switch in Project settings.
+What you write, and the file contents a job needs, go through the AI tools on your Mac to the company behind the AI you chose. Your chat with the assistant, and the progress it reports, go to the company behind the assistant's AI. In a new project that is Google (the Antigravity CLI) by default, or Anthropic (Claude) or OpenAI (Codex) if it isn't available. In a project that had no assistant before, it starts on an AI you already use there, and nothing goes to a company you haven't used until you choose it.
 
 Claude Code is a product of Anthropic, Codex is a product of OpenAI, and Gemini and Antigravity are products of Google. IAMCEO is an independent project and is not affiliated with these companies.
 ```
@@ -82,13 +80,16 @@ AI agent,assistant,developer,programming,remote,approval,inbox,CLI,terminal,auto
 What's New in 0.4.0 (up to 4,000 characters). The previous store version was 0.3.4, so this covers what changed since then that matters most on iPhone. Items that need a newer Mac server say so.
 
 ```text
-IN PROJECTS WITH ASSISTANT MODE ON
+AN ASSISTANT IN EVERY PROJECT
+• In projects that had no assistant, Aing now takes your messages and passes them to the team. This starts when you update IAMCEO on your Mac to 0.4.0 or later; until then the earlier screens keep working.
+• Past chats, decisions and the team's current work stay as they are. The assistant starts on an AI you already use in that project, and you are still asked before the team commits or merges work into your project.
+
+WORKING WITH THE ASSISTANT
 • Tap Aing at the top and it grows to fill the screen, showing current work, decisions waiting for you and requests in progress.
 • Schedule work by telling the assistant, for example "sort these every morning at 9". Requires Mac server 0.4.0 or later.
-• On mornings with something to tell you, the assistant sums up what happened overnight. Requires Mac server 0.4.0 or later.
-Assistant mode is off at first; turn it on in Project settings.
+• On mornings with something to tell you, the assistant sums up what happened overnight. It is off in projects that had no assistant; turn it on in Project settings. Requires Mac server 0.4.0 or later.
 
-IN EVERY PROJECT
+DECISIONS AND FILES
 • Decide several things on one card. Pick an answer and add a note for each item, then send them together. Requires Mac server 0.4.0 or later.
 • Command approval cards now start with one sentence on what the command would do. Requires Mac server 0.4.0 or later.
 • In git repositories, read the files the team changed and send comments on single lines. Requires Mac server 0.4.0 or later.

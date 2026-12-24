@@ -1,6 +1,7 @@
 import Foundation
 
-/// 0.3.1(명세 §5 '샘플 서버'): 샘플 모드의 비서 모드 프로젝트 견본. `SampleServer.seedSecretaryProject` 가 넣는다(기본 샘플에는 없다).
+/// 0.3.1(명세 §5 '샘플 서버'): 샘플 모드의 비서 모드 프로젝트 견본. `SampleServer.seedSecretaryProject` 가 넣는다.
+/// '샘플로 둘러보기'는 이 뼈대에 `SampleStory` 의 이야기를 채워 맨 앞에서 연다. 아래 갈래들은 시험과 화면 견본의 몫이다.
 /// 시험과 화면 견본(`--secretary-preview`)이 비서 칸의 모든 갈래를 한 프로젝트에서 본다:
 /// - 받은 말풍선(답변·완료·막힘·알림, 잇단 말풍선 묶음), 내 글의 '답함'(readAt·replyId), 요청 카드(replyMessageId·resultMessageId·amendedAt),
 ///   결재 카드(비서 글의 decisionId, 비서가 대표 말로 답한 결재), 빠른 답(choices), 기억 칩(memory), 하는 일(doing)·오래 걸림(slow).
@@ -14,6 +15,8 @@ enum SampleSecretaryWorkspace {
     static let projectID = "sample-assistant"
     static let secretaryID = "m-sec"
     static let pmID = "m-pm"
+    /// 샘플의 다른 프로젝트에도 m-mail 이 있다. 샘플 서버는 팀원을 id 하나로 찾으므로 겹치지 않아야 한다.
+    static let mailboxID = "m-mailbox"
     static let openDecisionID = "d-sec-live"
     static let answeredDecisionID = "d-sec-tone"
     static let ruleID = "r_sample_sec1"
@@ -71,7 +74,7 @@ enum SampleSecretaryWorkspace {
                    status: "working", doing: t("환불 답장 초안 3개 다듬는 중", "Polishing three refund reply drafts")),
             member("m-triage", kind: "worker", name: t("문의 분류", "Ticket triage"), role: t("문의 분류·집계", "Sorting and counting tickets"), cli: "claude",
                    status: "idle", doing: ""),
-            member("m-mail", kind: "worker", name: t("메일 연결", "Mail hookup"), role: t("메일 계정 연결", "Mail account hookup"), cli: "claude",
+            member(mailboxID, kind: "worker", name: t("메일 연결", "Mail hookup"), role: t("메일 계정 연결", "Mail account hookup"), cli: "claude",
                    status: "idle", doing: ""),
         ]
 
@@ -162,7 +165,7 @@ enum SampleSecretaryWorkspace {
             row("sa-t2", 61, mine: false, member: "m-triage", who: t("문의 분류", "Ticket triage"), kind: "완료", title: t("환불 문의 12건 정리", "12 refund tickets sorted"),
                 body: t("어제 문의 48건 가운데 환불 12건(배송 지연 6, 단순 변심 4, 중복 결제 2).", "12 of yesterday's 48 tickets were refunds (6 late delivery, 4 changed mind, 2 double charge)."),
                 channel: "team"),
-            row("sa-t3", 26, mine: false, member: "m-mail", who: t("메일 연결", "Mail hookup"), kind: "막힘", title: t("메일 계정 앱 비밀번호 필요", "Mail account app password needed"),
+            row("sa-t3", 26, mine: false, member: mailboxID, who: t("메일 연결", "Mail hookup"), kind: "막힘", title: t("메일 계정 앱 비밀번호 필요", "Mail account app password needed"),
                 body: t("자동 답장을 보내려면 고객센터 메일 계정의 앱 비밀번호가 있어야 합니다.", "Auto-replies need an app password for the support mailbox."), channel: "team"),
         ]
         switch ending {
@@ -227,7 +230,7 @@ enum SampleSecretaryWorkspace {
         let mail = request("rq_sample3", stage: "blocked", summary: t("자동 답장 켜기", "Turn on auto-replies"),
                            quote: t("자동 답장도 켜 줘", "Turn on auto-replies as well"), source: "sa-c1", reply: "sa-c2", created: 69, stageAt: 25,
                            closeNote: t("메일 계정 앱 비밀번호가 없음 · 대표님이 앱 비밀번호를 넣어 주세요", "No app password for the mailbox · please add one"),
-                           result: "sa-c3", links: [link("m-mail", name: t("메일 연결", "Mail hookup"), created: 66, kind: "막힘", reported: 26, report: "sa-t3")])
+                           result: "sa-c3", links: [link(mailboxID, name: t("메일 연결", "Mail hookup"), created: 66, kind: "막힘", reported: 26, report: "sa-t3")])
         let refunds = request("rq_sample1", stage: "done", summary: t("어제 환불 문의 모으기", "Collect yesterday's refund tickets"),
                               quote: t("어제 들어온 문의 중에 환불 건만 따로 모아 줘", "Pull out just the refund tickets from yesterday"), source: "sa-b1", reply: "sa-b2",
                               created: 94, stageAt: 60, closed: 60, closeNote: t("환불 12건을 표로 정리", "12 refunds in a table"), result: "sa-b3",
@@ -469,7 +472,7 @@ enum SampleSecretaryWorkspace {
                  info: ["source": "hook", "target": cleanup, "command": cleanup, "truncated": false, "deletes": true, "expiresAt": until,
                         "explainText": explain(["code": "tool.explain.delete"], more: ["code": "tool.explain.more", "params": ["count": "2"] as Object]),
                         "description": t("지난 석 달 보고서의 초안 폴더를 지웁니다", "Deletes the draft folders of the last three monthly reports")]),
-            card("d-perm-cut", member: "m-mail", who: mail, title: t("명령 실행: node scripts/import-tickets.js", "Run a command: node scripts/import-tickets.js"),
+            card("d-perm-cut", member: mailboxID, who: mail, title: t("명령 실행: node scripts/import-tickets.js", "Run a command: node scripts/import-tickets.js"),
                  options: ask, why: "card.tool_permission.why_safety",
                  info: ["source": "hook", "target": long, "command": long, "truncated": true, "deletes": false, "expiresAt": until,
                         "explainText": explain(["code": "tool.explain.command"], check: "tool.explain.check"),

@@ -470,7 +470,7 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored var wallClock: @MainActor () -> Double = { Date().timeIntervalSince1970 }
     @ObservationIgnored var activePassRevision: Int?
 
-    init(demo: Bool = false, session: URLSession? = nil, persistCredentials: Bool = true,
+    init(demo: Bool = false, sampleOpening: SampleServer.Opening = .classic, session: URLSession? = nil, persistCredentials: Bool = true,
          drafts: DraftStore? = nil, submissions: SubmissionStore? = nil, writeStorageURL: URL? = nil,
          realtime: RealtimeClient? = nil, clock: any RealtimeClock = SystemRealtimeClock(),
          retryJitter: @escaping @Sendable (Double) -> Double = { $0 * Double.random(in: 0.8...1.2) },
@@ -481,7 +481,7 @@ final class AppStore: ProjectManagementStore {
         self.navigationDefaults = demo ? nil : (navigationDefaults ?? (persistCredentials ? .standard : nil))
         // F8: 샘플은 기기 안의 가짜 서버에 실제 연결과 같은 길로 붙는다. 넘겨받은 세션·실시간 연결은 쓰지 않는다
         // (샘플의 요청은 어떤 경우에도 그 서버 밖으로 나가지 않는다).
-        let sample = demo ? SampleServer() : nil
+        let sample = demo ? SampleServer(opening: sampleOpening) : nil
         sampleServer = sample
         injectedSession = sample?.session ?? session
         // URLProtocol cannot intercept a WebSocket upgrade. Injected HTTP sessions must also

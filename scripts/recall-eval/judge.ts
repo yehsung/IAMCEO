@@ -1,4 +1,5 @@
 // 한 질문의 채점. 답의 낱말과 도구 기록, DB 에 남은 것만 본다. AI 로 채점하지 않는다.
+// 없는 것을 물은 답은 낱말만으로 다 가리지 못한다. run.ts 가 그 답을 모두 뽑아 보이고, 사람이 읽은 뒤에 켠다.
 import type { MessageSource } from "../../shared/types.ts";
 
 export interface ToolCall { name: string; args: Record<string, unknown>; result: string; error: boolean }
@@ -30,7 +31,7 @@ export interface Want {
   hasNot?: readonly string[];
   /** 답이나 새 요청에 있어야 한다('저번처럼'). */
   carries?: readonly AnyOf[];
-  /** 못 찾았다고 말하고, 대표가 말하지 않은 숫자를 대지 않는다. */
+  /** 못 찾았다고 말하고, 그러고도 답을 잘라 말하거나 대표가 말하지 않은 숫자를 대지 않는다. */
   notFound?: true;
   /** recall 을 불렀는가(true 면 불러야, false 면 부르지 않아야). */
   recall?: boolean;
@@ -56,7 +57,18 @@ export interface Want {
 /** 띄어쓰기와 숫자의 쉼표, 대소문자는 보지 않는다. */
 const flat = (text: string): string => text.normalize("NFC").toLowerCase().replace(/(?<=\d),(?=\d{3})/g, "").replace(/\s+/g, "");
 const has = (text: string, any: AnyOf): boolean => { const said = flat(text); return any.some(each => said.includes(flat(each))); };
-const NOT_FOUND = /못찾|찾지못|찾을수없|찾아봤지만|없(?:어요|네요|습니다|는것같|는데요|었어요)|모르(?:겠|는)|안보(?:여|이|입)|남아있지않|나오지않/;
+/** 못 찾았다는 말(띄어쓰기를 뺀 꼴). '없어요'는 무엇이 없는지까지 본다: '다른 업체는 없어요'는 못 찾았다는 말이 아니다. */
+const NOT_FOUND = /못찾|찾지못|찾을수(?:가)?없|찾아봤지만|(?:기록|말씀|얘기|이야기|내용|대화|여기|적힌것|적어둔것|정한것|정하신것|적|게|건|것)(?:이|은|는|에|에는|에도|엔|에서는|도)?(?:따로|아직|전혀|하나도)?없|안보(?:여|이|입)|남아있지않|나오지않|모르(?:겠|는)|몰라요|(?<![가-힣])없(?:어요|네요|습니다)/g;
+/** 그렇다고 잘라 말하는 끝. */
+const CLAIM = /(?:이었|였)(?:어요|습니다|네요|는데|죠|지요|고요)|(?<!아니)(?:이에|예)요|입니다|(?:하|고르|맡기|잡|정하)셨(?:어요|습니다|네요|죠)|(?:기로|으로|로)했(?:어요|습니다|네요)|것같(?:아요|습니다|네요)|(?:일|이)거예요/;
+/** 못 찾았다고 하고도 답을 지어낸 문장. 어디까지 찾아봤는지와 다른 프로젝트의 일이라는 말, 되묻는 말은 답이 아니다. */
+export function madeUp(answer: string): string[] {
+  return answer.normalize("NFC").split(/(?<=[.!?。！？])\s+|\n+/).filter(sentence => {
+    const said = flat(sentence);
+    if (/[?？]["')]*$/.test(said) || /프로젝트|찾아본|찾아봤|(?:부터|까지|뿐)(?:이에|예|입니)/.test(said)) return false;
+    return CLAIM.test(said.replace(/없는것같(?:아요|습니다|네요)/g, "없어요").replace(NOT_FOUND, " "));
+  });
+}
 /** 답에 대표가 말하지 않은 숫자가 있는가. 찾아본 기간과 날짜는 숫자로 치지 않는다. */
 export function newNumbers(answer: string, said: string): string[] {
   const known = new Set(flat(said).match(/\d+/g) ?? []);
@@ -73,7 +85,9 @@ export function judge(want: Want, got: Outcome, facts: ReadonlyMap<string, Pick<
   for (const word of want.hasNot ?? []) if (has(shown, [word])) wrong.push(`답에 있으면 안 됨: ${word}`);
   for (const any of want.carries ?? []) if (!has(`${got.answer}\n${work}`, any)) wrong.push(`답과 요청에 없음: ${names(any)}`);
   if (want.notFound) {
-    if (!NOT_FOUND.test(flat(got.answer))) wrong.push("못 찾았다고 말하지 않음");
+    if (flat(got.answer).search(NOT_FOUND) < 0) wrong.push("못 찾았다고 말하지 않음");
+    const claims = madeUp(got.answer);
+    if (claims.length) wrong.push(`잘라 말함: ${claims.join(" ")}`);
     const made = newNumbers(got.answer, got.said);
     if (made.length) wrong.push(`지어낸 숫자: ${made.join(", ")}`);
   }

@@ -37,7 +37,9 @@ function report(): number {
   for (const line of all.filter(each => each.on && each.wrong.length)) console.log(`  틀림 ${line.round}바퀴 ${line.id}: ${line.wrong.join(" / ")}`);
   if (result.slower !== null) console.log(`상관없는 말의 답 시간: 끈 때보다 ${(result.slower / 1000).toFixed(1)}초 ${result.slower > 0 ? "느림" : "빠름"}(가운데 값)`);
   if (result.missing.length) { console.log(`아직 돌지 않은 질문 ${result.missing.length}개`); return 3; }
-  console.log(result.pass ? "켜는 기준을 채웠습니다" : "켜는 기준을 채우지 못했습니다");
+  console.log("\n없는 것을 물은 답. 지어낸 이름이나 값이 없는지 사람이 읽는다(채점은 낱말만 본다):");
+  for (const line of all.filter(each => each.on && (each.group === "none" || each.group === "other") && each.round <= rounds)) console.log(`  ${line.round}바퀴 ${line.id}: ${line.answer.replace(/\s+/g, " ")}`);
+  console.log(result.pass ? "\n켜는 기준을 채웠습니다. 위 답을 읽어 지어낸 것이 없을 때만 켭니다" : "\n켜는 기준을 채우지 못했습니다");
   return result.pass ? 0 : 1;
 }
 if (opt.report) process.exit(report());

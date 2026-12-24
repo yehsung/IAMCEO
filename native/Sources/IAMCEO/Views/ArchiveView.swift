@@ -16,7 +16,8 @@ struct ArchiveLibraryView: View {
     @State private var exportResult: ArchiveExportResult?
 
     var body: some View {
-        CESheet(String(localized: "보관함"), subtitle: String(localized: "보관한 프로젝트는 읽기 전용으로 열립니다. 꺼내면 다시 일할 수 있습니다."), icon: "archivebox", width: 560) {
+        CESheet(String(localized: "보관함"), subtitle: store.serverSecretaryAlways ? String(localized: "보관한 프로젝트는 읽기 전용으로 열립니다. 꺼내면 비서와 다시 일할 수 있습니다.")
+                                                                              : String(localized: "보관한 프로젝트는 읽기 전용으로 열립니다. 꺼내면 다시 일할 수 있습니다."), icon: "archivebox", width: 560) {
             VStack(alignment: .leading, spacing: CESpace.s) {
                 if let exportResult {
                     InlineNotice(tone: exportResult.failed ? .danger : .success, icon: exportResult.failed ? "exclamationmark.circle" : "checkmark.circle",

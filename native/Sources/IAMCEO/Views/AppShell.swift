@@ -204,6 +204,12 @@ struct AppShell: View {
         .onChange(of: "\(store.selectedProjectID ?? ""):\(store.isArchive)") { _, _ in
             router.resetForProjectChange(chatFirst: !isMac && store.chatFirst && !(store.isDemo && LaunchOptions.value(after: "--screen") != nil))
         }
+        #if os(iOS)
+        // 0.4.0: 보고 있던 프로젝트에 비서가 생겼다(기기에 남은 옛 상태로 먼저 뜬 뒤 새 서버에 이어졌을 때). 고른 프로젝트는 그대로라 위에서는 모른다.
+        .onChange(of: store.chatFirst) { was, now in
+            if !was, now, !(store.isDemo && LaunchOptions.value(after: "--screen") != nil) { router.meetSecretary() }
+        }
+        #endif
         // 비서 틀과 옛 틀을 오간다(프로젝트 바꾸기, 비서 모드 켜고 끄기, 보관함).
         .onChange(of: store.panelDesk, initial: true) { _, _ in router.settleDesk() }
         // The store is shared by every window: a window that appears later (a second Mac window, or one reopened
@@ -1479,6 +1485,7 @@ struct StatusStrips: View {
     @Environment(\.appSession) private var appSession
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     /// The realtime socket drops and comes back within a second on every return to the app or Wi-Fi change, and
     /// REST keeps the screen current meanwhile (nothing for the CEO to do): only a fallback that lasts 10 s shows.
     @State private var fallbackShown = false
@@ -1513,6 +1520,8 @@ struct StatusStrips: View {
         var action: (() -> Void)? = nil
         /// A small spinner in place of the icon (work in progress, nothing to press).
         var busy = false
+        /// 단추 옆의 닫기(×). 할 일과 닫기가 함께 있는 띠에만 둔다.
+        var dismiss: (() -> Void)? = nil
         /// iPhone line limit (Mac strips stay one line, full text in the tooltip).
         var lines = 2
     }
@@ -1595,6 +1604,7 @@ struct StatusStrips: View {
                 }, lines: 2))
             }
         }
+        items += secretaryStrips
         if let notice = store.connectionNotice {
             items.append(Strip(id: "connection-check", tone: .neutral, icon: "arrow.triangle.2.circlepath", text: notice, busy: true))
         }
@@ -1622,6 +1632,33 @@ struct StatusStrips: View {
                                actionTitle: String(localized: "닫기"), action: { store.errorMessage = nil }))
         }
         return items
+    }
+
+    /// 0.4.0: 비서와 이야기하려면 할 일이 있을 때의 줄. 옛 서버면 업데이트, 비서로 바꾸지 못했으면 다시 시도, PM 이 옛 실행기에 남아 있으면 새 세션.
+    private var secretaryStrips: [Strip] {
+        if SecretaryServerNotice.shared.shows(store) {
+            // 서버가 옛 버전이라고 이미 말하고 있으면 겹쳐 말하지 않는다.
+            guard CompatNotice(store.bootstrap, onThisMac: store.serverIsThisMac) == nil else { return [] }
+            let watch = ServerUpgradeWatch.shared
+            let local = store.serverIsThisMac && watch.offer != nil
+            return [Strip(id: "secretary-server", tone: .accent, icon: "arrow.up.circle", text: SecretaryServerNotice.text,
+                          actionTitle: local ? String(localized: "지금 다시 시작") : String(localized: "업데이트 방법"), action: {
+                guard local else { openURL(SecretaryServerNotice.guide); return }
+                Task {
+                    await watch.restart(store: store)
+                    if let error = watch.error { store.errorMessage = error }
+                }
+            }, busy: watch.isRestarting, dismiss: { SecretaryServerNotice.shared.close() }, lines: 3)]
+        }
+        if store.secretaryNotArrived {
+            return [Strip(id: "secretary-missing", tone: .attention, icon: "exclamationmark.circle", text: String(localized: "비서로 바꾸지 못했어요. 지금은 총괄이 답해요."),
+                          actionTitle: String(localized: "다시 시도"), action: { Task { await store.changeSecretaryAI(to: nil) } }, busy: store.changingSecretaryAI)]
+        }
+        if let pm = store.stalledPM {
+            return [Strip(id: "legacy-pm", tone: .attention, icon: "arrow.triangle.2.circlepath", text: String(localized: "PM을 새 세션으로 바꿔야 일을 시작할 수 있어요."),
+                          actionTitle: String(localized: "바꾸기"), action: { Task { await store.freshSession(pm) } }, busy: store.pendingActions.contains("member:\(pm.id)"))]
+        }
+        return []
     }
 
     var body: some View {
@@ -1686,7 +1723,16 @@ struct StatusStrips: View {
                 Button(title, action: action)
                     .buttonStyle(StripActionStyle(color: palette.action))
                     .fixedSize()
+                    .disabled(item.busy)
                     .accessibilityLabel(title)
+            }
+            if let dismiss = item.dismiss {
+                Button(action: dismiss) {
+                    Image(systemName: "xmark").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(palette.action.opacity(0.7))
+                        .frame(width: 24, height: 32).frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).padding(.leading, -6)
+                .accessibilityLabel("닫기")
             }
         }
         // web: padding 8 8 8 14 around a 32pt button. iPhone: the button's 44pt hit area sets the height.

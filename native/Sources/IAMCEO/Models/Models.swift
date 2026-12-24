@@ -67,11 +67,40 @@ struct ProjectSecretary: Codable, Sendable, Equatable {
     var recordRevision: String? = nil
     /// 0.3.4: 비서의 모습(SecretaryCharacter). 옛 서버는 nil(보라 아잉이로 그린다).
     var character: String? = nil
+    /// 0.4.0: 비서가 아직 대표에게 답할 수 없는 까닭. 문제가 없거나 옛 서버면 nil.
+    var setup: SecretarySetup? = nil
+}
+/// 0.4.0: 서버 SecretarySetup. 어느 상태에서든 글은 보낼 수 있다: 서버가 비서 앞에 두었다가 되는 순간 한 번 전한다.
+struct SecretarySetup: Codable, Sendable, Equatable {
+    /// starting 띄우는 중, needsAI 비서가 쓸 AI 가 필요함, failed 여러 번 띄우지 못함. 모르는 값이면 화면은 아무것도 알리지 않는다.
+    enum State: String, SafeStringEnum { case starting, needsAI = "needs_ai", failed, unknown }
+    enum Reason: String, SafeStringEnum { case notInstalled = "not_installed", loginNeeded = "login_needed", unknown }
+    var state = State.unknown
+    /// 비서가 쓰기로 한 AI.
+    var cli: String = ""
+    var reason: Reason? = nil
+    /// 이 프로젝트에서 써 본 다른 AI 가운데 지금 되는 것.
+    var used: [String] = []
+    /// 쓴 적은 없지만 준비된 AI. 대표가 눌러야만 시작한다.
+    var offer: [String] = []
+    /// failed: 마지막으로 실패한 까닭.
+    var error: String? = nil
+}
+extension SecretarySetup {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: ModelKey.self)
+        state = c.lenient(State.self, forKey: ModelKey("state")) ?? .unknown
+        cli = c.lenient(String.self, forKey: ModelKey("cli")) ?? ""
+        reason = c.lenient(Reason.self, forKey: ModelKey("reason"))
+        used = c.lenient([String].self, forKey: ModelKey("used")) ?? []
+        offer = c.lenient([String].self, forKey: ModelKey("offer")) ?? []
+        error = c.lenient(String.self, forKey: ModelKey("error"))
+    }
 }
 extension ProjectSecretary {
     /// 0.3.1: 모드 판정에 쓰는 칸(enabled·cli·memberId·pmId)만 남긴 값. 요청판 요약·결정 기록 판은 자주 바뀌므로 대화 화면이 보는 값에서는 뺀다
     /// (바뀔 때마다 비서 칸 전체가 다시 계산되지 않게). 요약이 필요한 화면은 state.project.secretary 에서 따로 읽는다.
-    var modeOnly: ProjectSecretary { ProjectSecretary(enabled: enabled, cli: cli, memberId: memberId, pmId: pmId, character: character) }
+    var modeOnly: ProjectSecretary { ProjectSecretary(enabled: enabled, cli: cli, memberId: memberId, pmId: pmId, character: character, setup: setup) }
 }
 /// 0.3.0: 저장된 비서 모드 설정(서버 SecretaryModeSetting). 고른 적이 없으면 꺼짐·gemini.
 struct SecretaryModeSetting: Codable, Sendable, Equatable {
@@ -102,19 +131,18 @@ struct SecretaryAIPick: Decodable, Sendable, Equatable {
     var cli: String?
     var states: [String: String] = [:]
 
-    /// 켤 때 보낼 AI. 대표가 AI 칸을 건드리지 않았고(chosen 이 false) 칸의 값이 자리만 채운 것이면 nil 을 보낸다: 서버가 그때의 상태로 다시 고른다.
+    /// 저장할 때 보낼 AI. 대표가 AI 칸을 건드리지 않았고(chosen 이 false) 칸의 값이 자리만 채운 것이면 nil 을 보낸다: 서버가 그때의 상태로 다시 고른다.
     /// 자리만 채운 값은 둘이다: 쓸 수 있는 AI 가 없던 때(cli 가 nil)의 처음 값과, 로그인 상태를 제때 읽지 못한 채(unknown) 고른 값.
     /// 그대로 보내면 '대표가 고른 AI' 로 저장돼, 로그인되지 않은 AI 로 떠서 멈춘다.
-    static func requested(_ selected: String, enabled: Bool, pick: SecretaryAIPick?, chosen: Bool) -> String? {
-        guard enabled, !chosen, let pick else { return selected }
+    static func requested(_ selected: String, pick: SecretaryAIPick?, chosen: Bool) -> String? {
+        guard !chosen, let pick else { return selected }
         guard let picked = pick.cli else { return nil }
         return picked == selected && pick.states[selected] == "unknown" ? nil : selected
     }
 
-    /// 켜기가 거절된 뒤 다시 읽은 설정을 고치던 값에 입힌다. 켜짐은 고치던 그대로 두고, AI 는 대표가 고른 것이 아니면 서버가 지금 고른 것으로 바꾼다.
+    /// 저장이 거절된 뒤 다시 읽은 설정을 고치던 값에 입힌다. AI 는 대표가 고른 것이 아니면 서버가 지금 고른 것으로 바꾼다.
     static func refreshed(_ edited: SecretaryModeSetting, with loaded: SecretaryModeSetting, chosen: Bool) -> SecretaryModeSetting {
         var next = loaded
-        next.enabled = edited.enabled
         if chosen { next.cli = edited.cli }
         return next
     }
@@ -122,7 +150,7 @@ struct SecretaryAIPick: Decodable, Sendable, Equatable {
     /// 고르는 칸 아래의 안내. selected 는 지금 고른 AI 다. 알릴 것이 없으면 nil.
     func note(selected: String) -> String? {
         guard cli != nil else {
-            return String(localized: "비서로 쓸 수 있는 AI가 없습니다. 메인 컴퓨터에 Gemini, Claude, Codex 가운데 하나를 설치하고 설정의 'AI 계정'에서 로그인한 뒤 켜세요")
+            return String(localized: "비서로 쓸 수 있는 AI가 없습니다. 메인 컴퓨터에 Gemini, Claude, Codex 가운데 하나를 설치하고 설정의 'AI 계정'에서 로그인해 주세요")
         }
         if states[selected] == "login_needed" { return String(localized: "\(providerName(selected)) 로그인이 필요합니다. 설정의 'AI 계정'에서 로그인하세요") }
         guard selected == cli, selected != "gemini" else { return nil }
@@ -131,14 +159,14 @@ struct SecretaryAIPick: Decodable, Sendable, Equatable {
             : String(localized: "Gemini에 로그인돼 있지 않아 \(providerName(selected))로 골라 두었습니다")
     }
 }
-/// PUT /api/projects/:id/secretary 몸. cli 를 빼면 저장된 값 그대로다.
+/// PUT /api/projects/:id/secretary 몸. 비서가 쓸 AI 만 바꾼다. cli 를 빼면 서버가 고른다.
+/// 비서는 끄지 않는다: enabled 는 서버가 받는 모양이라 늘 true 로 보낸다.
 struct SecretaryModeRequest: Encodable, Sendable {
-    var enabled: Bool
     var cli: String?
     private enum CodingKeys: String, CodingKey { case enabled, cli }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(enabled, forKey: .enabled)
+        try c.encode(true, forKey: .enabled)
         // 서버는 모르는 칸·null 을 거절한다(z.strictObject, cli 는 enum 이거나 없음).
         try c.encodeIfPresent(cli, forKey: .cli)
     }
@@ -157,6 +185,7 @@ extension ProjectSecretary {
         requests = c.lenient(OwnerRequestSummary.self, forKey: ModelKey("requests"))
         recordRevision = c.lenient(String.self, forKey: ModelKey("recordRevision"))
         character = c.lenient(String.self, forKey: ModelKey("character"))
+        setup = c.lenient(SecretarySetup.self, forKey: ModelKey("setup"))
     }
 }
 /// 0.2.13: AI 팀에 싣는 개인 도구(claude.ai 커넥터·MCP 서버를 띄우는 Claude 플러그인). 기본은 둘 다 끔.
@@ -945,6 +974,8 @@ struct Bootstrap: Codable, Sendable, Equatable {
     var compat: CompatState? = nil
     /// 0.2.11: 설치된 CLI 마다 지금 판·최신 판·업데이트 진행(CLIUpdateModels.swift). 옛 서버는 nil.
     var cliUpdates: [CLIUpdateInfo]? = nil
+    /// 0.4.0: '이제 비서에게 말하면 돼요' 안내 카드를 보일 때만 true. 한 기기에서 닫으면 모든 기기에서 사라진다. 옛 서버는 nil.
+    var secretaryIntro: Bool? = nil
 }
 extension Bootstrap {
     init(from decoder: Decoder) throws {
@@ -966,6 +997,7 @@ extension Bootstrap {
         compat = c.lenient(CompatState.self, forKey: ModelKey("compat"))
         // 읽지 못한 CLI 하나만 버린다. 칸이 배열이 아니면 '없음'(옛 서버처럼).
         cliUpdates = c.lenientArray(CLIUpdateInfo.self, forKey: ModelKey("cliUpdates"))
+        secretaryIntro = c.lenient(Bool.self, forKey: ModelKey("secretaryIntro"))
     }
 }
 

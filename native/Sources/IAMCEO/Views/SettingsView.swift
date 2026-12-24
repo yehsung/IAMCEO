@@ -210,10 +210,21 @@ struct SettingsView: View {
         RankRow(key: "staff", title: String(localized: "서브에이전트"),
                 scope: cli.subagentTiers == nil ? String(localized: "팀장이 나눠 맡기는 일") : String(localized: "팀장이 나눠 맡기는 일의 단계 · 실제 모델은 Antigravity가 정함"), cli: cli)
     ].filter { cli.editableRanks.contains($0.key) } }
+    /// 0.4.0: 모든 프로젝트에 비서가 있는 서버에서는 '총괄' 줄이 PM 이다(직급표의 열쇠는 그대로 manager).
+    private var namedRankRows: [RankRow] {
+        guard store.serverSecretaryAlways else { return Self.rankRows }
+        return Self.rankRows.map { row in
+            switch row.key {
+            case "manager": RankRow(key: row.key, title: "PM", scope: row.scope, cli: row.cli)
+            case "lead": RankRow(key: row.key, title: row.title, scope: String(localized: "PM이 일을 맡기는 팀원"), cli: row.cli)
+            default: row
+            }
+        }
+    }
     /// 직급 설정을 보일 CLI. Gemini 는 서버가 알고(모델 목록에 gemini) 설정에 그 직급표가 실려 올 때만 보인다(0.2.9 까지의 서버에는 없다).
     private var rankCLIs: [RankSettingsCLI] { store.offeredCLIs.filter { $0 != .gemini || draft.geminiRanks != nil } }
     /// 화면에 보이는 직급 줄. 보이지 않는 줄(이 서버가 모르는 CLI)은 저장을 막지 않는다.
-    private var shownRankRows: [RankRow] { let shown = rankCLIs; return Self.rankRows.filter { shown.contains($0.cli) } }
+    private var shownRankRows: [RankRow] { let shown = rankCLIs; return namedRankRows.filter { shown.contains($0.cli) } }
     private static let tidyChoices = [0, 3, 6, 12, 24]
     /// B1: languages the lead and staff can write to the owner in (server `Settings.reportLanguage`).
     static let reportLanguages = ["ko", "en"]
@@ -436,7 +447,8 @@ struct SettingsView: View {
                 let value = settingsTrim(draft.rankConfig(rank, cli: .claude)?.model ?? "")
                 return value.isEmpty ? String(localized: "기본값") : value
             }
-            return String(localized: "총괄 \(name("manager")) · 팀장 \(name("lead"))")
+            return store.serverSecretaryAlways ? String(localized: "PM \(name("manager")) · 팀장 \(name("lead"))")
+                                                 : String(localized: "총괄 \(name("manager")) · 팀장 \(name("lead"))")
         case .notifications:
             var parts = ["Mac \(draft.notifyMac ? String(localized: "켬") : String(localized: "끔"))"]
             if let service = store.pushNotifications {
@@ -580,7 +592,7 @@ struct SettingsView: View {
                     numberControl(String(localized: "동시 실행"), unit: String(localized: "개"), value: $draft.maxConcurrentTurns, range: 1...64)
                 }
                 RowDivider(inset: 0)
-                SettingsRow(String(localized: "팀장 수 경보"), hint: String(localized: "넘으면 총괄에게 잠재울 후보를 알립니다"), hintBelowOnPhone: true) {
+                SettingsRow(String(localized: "팀장 수 경보"), hint: store.serverSecretaryAlways ? String(localized: "넘으면 PM에게 잠재울 후보를 알립니다") : String(localized: "넘으면 총괄에게 잠재울 후보를 알립니다"), hintBelowOnPhone: true) {
                     numberControl(String(localized: "팀장 수 경보"), unit: String(localized: "명"), value: $draft.maxAwakeWorkers, range: 1...256)
                 }
                 RowDivider(inset: 0)
@@ -592,11 +604,11 @@ struct SettingsView: View {
                     numberControl(String(localized: "문맥 기준"), unit: "%", value: $draft.compactAtPct, range: 1...100, step: 5)
                 }
                 RowDivider(inset: 0)
-                SettingsRow(String(localized: "판 정리 주기"), hint: String(localized: "총괄이 쉬고 바뀐 게 있을 때만 판을 맞춥니다"), hintBelowOnPhone: true) { tidyMenu }
+                SettingsRow(String(localized: "판 정리 주기"), hint: store.serverSecretaryAlways ? String(localized: "PM이 쉬고 바뀐 게 있을 때만 판을 맞춥니다") : String(localized: "총괄이 쉬고 바뀐 게 있을 때만 판을 맞춥니다"), hintBelowOnPhone: true) { tidyMenu }
                 // B1: only on a server that reports the setting; an older server would refuse the key.
                 if showsReportLanguage {
                     RowDivider(inset: 0)
-                    SettingsRow(String(localized: "보고 언어"), hint: Self.reportLanguageHint, hintBelowOnPhone: true) { reportLanguageMenu }
+                    SettingsRow(String(localized: "보고 언어"), hint: store.serverSecretaryAlways ? String(localized: "비서·PM·팀장이 글과 보고, 결재 카드를 쓰는 언어입니다. 새 세션부터 적용됩니다.") : Self.reportLanguageHint, hintBelowOnPhone: true) { reportLanguageMenu }
                 }
                 // 0.4.0: 이름을 받는 서버에만.
                 if store.serverOwnerAddress {
@@ -623,7 +635,8 @@ struct SettingsView: View {
     private var showsChecks: Bool { draft.checks != nil && store.projects.contains { $0.secretaryMode == true } }
     /// 0.4.0 자동 검사(A-6). 칸을 주는 서버에만 있다. 빠짐 확인을 끄면 서버는 글 확인도 돌리지 않으므로 흐리게 둔다.
     private var checksGroup: some View {
-        SettingsGroup(String(localized: "자동 검사"), footnote: String(localized: "비서 모드를 켠 프로젝트에서만 돌아요. 지켜보기는 돌려보내지 않고 기록만 해요.")) {
+        SettingsGroup(String(localized: "자동 검사"), footnote: store.serverSecretaryAlways ? String(localized: "지켜보기는 돌려보내지 않고 기록만 해요.")
+                                                                               : String(localized: "비서 모드를 켠 프로젝트에서만 돌아요. 지켜보기는 돌려보내지 않고 기록만 해요.")) {
             SettingsRow(String(localized: "시킨 일 빠짐 확인"), hint: store.calling(String(localized: "대표님이 시킨 일을 하나씩 나눠, 빠진 채 완료하면 돌려보내요.")), stacksOnPhone: true) {
                 checkSegments(String(localized: "시킨 일 빠짐 확인"), \.items)
             }
@@ -925,7 +938,7 @@ struct SettingsView: View {
     }
 
     private func rankGroup(_ cli: RankSettingsCLI) -> some View {
-        let rows = Self.rankRows.filter { $0.cli == cli }
+        let rows = namedRankRows.filter { $0.cli == cli }
         let last = cli == rankCLIs.last
         return SettingsGroup(cli.title, footnote: last ? String(localized: "팀원별로 지정한 값이 먼저입니다. 저장하면 쉬는 팀장은 같은 대화로 차례로 다시 열리고, 일하는 팀장은 턴이 끝난 뒤, 잠든 팀장은 깨울 때 바뀝니다.") : nil, accessory: {
             // web .st-ranks thead th: 13/600 ink-2, over the value in each select.

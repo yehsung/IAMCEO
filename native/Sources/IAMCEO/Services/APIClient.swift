@@ -374,11 +374,13 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
     func secretaryMode(projectID: String) async throws -> SecretaryModeResult {
         try await request("/api/projects/\(Self.segment(projectID))/secretary")
     }
-    /// 켜면 서버가 비서를 띄우고(몇십 초 걸릴 수 있다) 총괄을 PM 으로 쉬는 때 다시 연다. 끄면 비서를 잠재운다. 같은 값을 다시 보내도 결과가 같다.
-    func setSecretaryMode(projectID: String, enabled: Bool, cli: String?) async throws -> SecretaryModeResult {
+    /// 비서가 쓸 AI 를 정한다. 서버가 그 AI 로 비서를 띄우느라 몇십 초 걸릴 수 있다. 같은 값을 다시 보내면 띄우기를 다시 해 본다.
+    func setSecretaryAI(projectID: String, cli: String?) async throws -> SecretaryModeResult {
         try await send("/api/projects/\(Self.segment(projectID))/secretary", method: "PUT",
-                       body: SecretaryModeRequest(enabled: enabled, cli: cli), timeout: 160)
+                       body: SecretaryModeRequest(cli: cli), timeout: 160)
     }
+    /// 0.4.0: 비서 안내 카드를 닫는다. 이 서버에 붙은 모든 기기에서 사라진다.
+    func seeSecretaryIntro() async throws { _ = try await raw("/api/secretary-intro/seen", method: "POST") }
     /// 0.3.4: 비서의 모습만 바꾼다(비서 세션은 건드리지 않는다).
     func setSecretaryCharacter(projectID: String, character: String) async throws -> SecretaryModeResult {
         try await send("/api/projects/\(Self.segment(projectID))/secretary/character", method: "PUT", body: ["character": character])

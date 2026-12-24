@@ -116,7 +116,7 @@ enum ScheduleText {
         guard schedule.state == .active else { return nil }
         switch schedule.waiting {
         case .runnerOff: return String(localized: "프로젝트 실행이 꺼져 있어 쉬고 있어요")
-        case .secretaryOff: return String(localized: "비서 모드가 꺼져 있어 쉬고 있어요")
+        case .secretaryOff: return String(localized: "비서가 없어 쉬고 있어요")
         case .archived: return String(localized: "보관한 프로젝트라 쉬고 있어요")
         case .unknown, nil: break
         }

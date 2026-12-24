@@ -22738,16 +22738,6 @@
         }
       }
     },
-    "비서로 쓸 수 있는 AI가 없습니다. 메인 컴퓨터에 Gemini, Claude, Codex 가운데 하나를 설치하고 설정의 'AI 계정'에서 로그인한 뒤 켜세요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No AI is available for the assistant. Install Gemini, Claude, or Codex on the main computer, sign in under AI accounts in Settings, then turn it on"
-          }
-        }
-      }
-    },
     "%@ 로그인이 필요합니다. 설정의 'AI 계정'에서 로그인하세요" : {
       "localizations" : {
         "en" : {
@@ -29211,56 +29201,6 @@
         }
       }
     },
-    "비서 모드" : {
-      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Assistant mode"
-          }
-        }
-      }
-    },
-    "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 글은 대화의 '팀 소식' 칸에 모입니다." : {
-      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When on, the assistant takes what you say and answers right away, and hands the work to the PM (the current lead). Posts from the PM and staff gather under 'Team news' in the chat."
-          }
-        }
-      }
-    },
-    "비서 모드 켜기" : {
-      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn on assistant mode"
-          }
-        }
-      }
-    },
-    "저장하면 비서를 띄우고, 총괄은 쉬는 때 PM으로 다시 엽니다" : {
-      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "저장하면 비서를 시작하고, 총괄은 대기 중일 때 PM으로 다시 열립니다"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saving starts the assistant, and the lead reopens as the PM when it is idle"
-          }
-        }
-      }
-    },
     "비서가 쓸 AI" : {
       "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
       "localizations" : {
@@ -29268,27 +29208,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "AI for the assistant"
-          }
-        }
-      }
-    },
-    "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요." : {
-      "comment" : "0.3.0 비서 모드(대화의 비서·팀 소식 칸, 프로젝트 설정, 결재 카드)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The name and folder were saved, but assistant mode was not changed. Please save again in a moment."
-          }
-        }
-      }
-    },
-    "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The name and folder were saved, but assistant mode was not changed."
           }
         }
       }
@@ -32112,17 +32031,6 @@
         }
       }
     },
-    "비서 모드가 꺼져 결정 기록을 쓸 수 없습니다." : {
-      "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Assistant mode is off, so the decision record can't be edited."
-          }
-        }
-      }
-    },
     "비서가 PM에게 넘겼고, PM이 앞 일을 마치면 받습니다" : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
@@ -32972,17 +32880,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "See latest report"
-          }
-        }
-      }
-    },
-    "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 보고는 팀 화면에서 봅니다." : {
-      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When on, the assistant takes what you say and answers right away, and hands the work to the PM (the current lead). Reports from the PM and staff are on the Team screen."
           }
         }
       }
@@ -36668,16 +36565,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "On hold while this project is stopped"
-          }
-        }
-      }
-    },
-    "비서 모드가 꺼져 있어 쉬고 있어요" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On hold while assistant mode is off"
           }
         }
       }
@@ -41286,6 +41173,710 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't tell whether it was entered. Check the page and enter it again if needed"
+          }
+        }
+      }
+    },
+    "비서로 쓸 수 있는 AI가 없습니다. 메인 컴퓨터에 Gemini, Claude, Codex 가운데 하나를 설치하고 설정의 'AI 계정'에서 로그인해 주세요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No AI is available for the assistant. Install Gemini, Claude, or Codex on the main computer, then sign in under AI accounts in Settings"
+          }
+        }
+      }
+    },
+    "업데이트 방법" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to update"
+          }
+        }
+      }
+    },
+    "비서로 바꾸지 못했어요. 지금은 총괄이 답해요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't set up the assistant. The lead is answering for now."
+          }
+        }
+      }
+    },
+    "PM을 새 세션으로 바꿔야 일을 시작할 수 있어요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM needs a new session before it can start work."
+          }
+        }
+      }
+    },
+    "보관한 프로젝트는 읽기 전용으로 열립니다. 꺼내면 비서와 다시 일할 수 있습니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived projects open read-only. Restore one to work with its assistant again."
+          }
+        }
+      }
+    },
+    "비서가 없어 결정 기록을 쓸 수 없습니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decision records need an assistant, and this project doesn't have one."
+          }
+        }
+      }
+    },
+    "프로젝트를 만들었습니다. 비서에게 첫 일을 맡겨 보세요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project created. Give the assistant its first task."
+          }
+        }
+      }
+    },
+    "꺼내면 비서가 함께 준비돼요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its assistant is set up when you restore it."
+          }
+        }
+      }
+    },
+    "묻지 않고 커밋하기" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commit without asking"
+          }
+        }
+      }
+    },
+    "끄면 커밋하기 전에 먼저 물어봐요. 자기 작업 폴더에서 일하는 팀장은 묻지 않아요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When off, the team asks before committing. Staff working in their own folder don't ask."
+          }
+        }
+      }
+    },
+    "이름·폴더는 저장했지만 비서 설정은 바꾸지 못했습니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name and folder were saved, but the assistant settings weren't changed."
+          }
+        }
+      }
+    },
+    "이름·폴더는 저장했지만 비서 설정은 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name and folder were saved, but the assistant settings weren't changed. Save again in a moment."
+          }
+        }
+      }
+    },
+    "비서에게 첫 일 맡기기" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give the assistant its first task"
+          }
+        }
+      }
+    },
+    "비서가 없어 쉬고 있어요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused because this project has no assistant"
+          }
+        }
+      }
+    },
+    "작업 폴더를 고르면 비서와 PM이 바로 준비됩니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a working folder and the assistant and PM get ready right away."
+          }
+        }
+      }
+    },
+    "서버 Mac에서 로그인 기록을 찾지 못했습니다. 로그인하지 않았다면 PM이 일을 시작하지 못합니다. API 키 등 다른 방법으로 쓰고 있다면 그대로 만들어도 됩니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sign-in was found on the server Mac. If you haven't signed in, the PM can't start work. If you use it another way, such as an API key, you can go ahead and create the project."
+          }
+        }
+      }
+    },
+    "비서에게 첫 일을 맡겨 보세요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give the assistant its first task."
+          }
+        }
+      }
+    },
+    "지금 만들면 프로젝트만 생기고 비서와 PM은 뜨지 않을 수 있습니다. 설정 › AI 모델의 실행 환경을 확인하세요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you create it now, the project may be made without starting the assistant and PM. Check Runtime in Settings › AI models."
+          }
+        }
+      }
+    },
+    "프로젝트는 만들었지만 PM을 띄우지 못했습니다" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The project was created, but the PM couldn't be started"
+          }
+        }
+      }
+    },
+    " 다시 시도하면 같은 프로젝트에 PM만 다시 띄웁니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " Trying again only restarts the PM in the same project."
+          }
+        }
+      }
+    },
+    "PM이 쓸 AI" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI for the PM"
+          }
+        }
+      }
+    },
+    "비서와 PM이 준비되었습니다. 첫 일을 맡겨 보세요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant and PM are ready. Give them a first task."
+          }
+        }
+      }
+    },
+    "PM을 띄우지 못했습니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't start the PM."
+          }
+        }
+      }
+    },
+    "지켜보기는 돌려보내지 않고 기록만 해요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch only keeps a record and never sends work back."
+          }
+        }
+      }
+    },
+    "비서를 %@로 바꿀까요?" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch the assistant to %@?"
+          }
+        }
+      }
+    },
+    "알겠어요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it"
+          }
+        }
+      }
+    },
+    "비서 모습 고르기" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the assistant's look"
+          }
+        }
+      }
+    },
+    "비서를 부르는 중이에요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting the assistant ready"
+          }
+        }
+      }
+    },
+    "%@로 시작" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start with %@"
+          }
+        }
+      }
+    },
+    "다른 AI로 바꾸기" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to another AI"
+          }
+        }
+      }
+    },
+    "비서가 쓸 AI가 필요해요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant needs an AI to run on"
+          }
+        }
+      }
+    },
+    "비서를 시작하지 못했어요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't start the assistant"
+          }
+        }
+      }
+    },
+    "보내신 글은 그때 전해 드려요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your messages will be passed on then."
+          }
+        }
+      }
+    },
+    "Mac에 %@를 설치하면 비서가 바로 시작해요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install %@ on the Mac and the assistant starts right away."
+          }
+        }
+      }
+    },
+    "Mac에서 %@에 로그인하면 비서가 바로 시작해요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to %@ on the Mac and the assistant starts right away."
+          }
+        }
+      }
+    },
+    "잠시 뒤 저절로 다시 해 볼게요. 보내신 글은 그대로 있어요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will try again on its own in a moment. Your messages are kept."
+          }
+        }
+      }
+    },
+    "대화와 진행 상황이 Google로 전송돼요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The chat and progress are sent to Google"
+          }
+        }
+      }
+    },
+    "대화와 진행 상황이 Anthropic으로 전송돼요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The chat and progress are sent to Anthropic"
+          }
+        }
+      }
+    },
+    "대화와 진행 상황이 OpenAI로 전송돼요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The chat and progress are sent to OpenAI"
+          }
+        }
+      }
+    },
+    "대화와 진행 상황이 이 AI를 만든 회사로 전송돼요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The chat and progress are sent to the company behind this AI"
+          }
+        }
+      }
+    },
+    "Gemini로 바꾸면 비서와 나누는 대화와 이 프로젝트의 진행 상황이 Google로 전송돼요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you switch to Gemini, your chat with the assistant and this project's progress are sent to Google."
+          }
+        }
+      }
+    },
+    "Claude로 바꾸면 비서와 나누는 대화와 이 프로젝트의 진행 상황이 Anthropic으로 전송돼요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you switch to Claude, your chat with the assistant and this project's progress are sent to Anthropic."
+          }
+        }
+      }
+    },
+    "Codex로 바꾸면 비서와 나누는 대화와 이 프로젝트의 진행 상황이 OpenAI로 전송돼요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you switch to Codex, your chat with the assistant and this project's progress are sent to OpenAI."
+          }
+        }
+      }
+    },
+    "비서와 나누는 대화와 이 프로젝트의 진행 상황이 이 AI를 만든 회사로 전송돼요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your chat with the assistant and this project's progress are sent to the company behind this AI."
+          }
+        }
+      }
+    },
+    "%@로 바꾸기" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to %@"
+          }
+        }
+      }
+    },
+    "이제 비서에게 말하면 돼요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now you can just talk to your assistant"
+          }
+        }
+      }
+    },
+    "하고 싶은 일을 말씀하시면 비서가 PM에게 맡기고, 결과와 결재를 여기서 알려 드려요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say what you want done. The assistant hands it to the PM and brings results and decisions back here."
+          }
+        }
+      }
+    },
+    "지난 대화와 하던 일은 그대로예요. 위로 올리면 볼 수 있어요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your past chats and work in progress are unchanged. Scroll up to see them."
+          }
+        }
+      }
+    },
+    "이 프로젝트의 비서는 %@로 일해요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This project's assistant runs on %@."
+          }
+        }
+      }
+    },
+    "비서는 지금 쓰고 계신 %@로 일해요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The assistant runs on %@, which you already use."
+          }
+        }
+      }
+    },
+    "서버가 새 버전으로 바뀌어 비서 설정을 다시 읽었어요. 확인한 뒤 다시 저장해 주세요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server was updated, so the assistant settings were reloaded. Check them and save again."
+          }
+        }
+      }
+    },
+    "Mac의 IAMCEO를 업데이트하면 비서와 이야기할 수 있어요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update IAMCEO on your Mac to talk to an assistant."
+          }
+        }
+      }
+    },
+    "PM이 일을 맡기는 팀원" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staff the PM hands work to"
+          }
+        }
+      }
+    },
+    "PM %@ · 팀장 %@" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM %1$@ · Staff %2$@"
+          }
+        }
+      }
+    },
+    "넘으면 PM에게 잠재울 후보를 알립니다" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Above this, the PM is told which staff to put to sleep"
+          }
+        }
+      }
+    },
+    "PM이 쉬고 바뀐 게 있을 때만 판을 맞춥니다" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM tidies the board only when idle and something changed"
+          }
+        }
+      }
+    },
+    "비서·PM·팀장이 글과 보고, 결재 카드를 쓰는 언어입니다. 새 세션부터 적용됩니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The language the assistant, PM and staff use for messages, reports and decision cards. Applies to new sessions."
+          }
+        }
+      }
+    },
+    "새 프로젝트를 만들면 비서에게 바로 일을 맡길 수 있습니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a project and you can give its assistant work right away."
+          }
+        }
+      }
+    },
+    "새 프로젝트를 만들면 비서와 대화할 수 있습니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a project to talk with its assistant."
+          }
+        }
+      }
+    },
+    "끄면 비서·PM·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning these off shortens the tool list the assistant, PM and staff read on every call, which saves tokens. After you save, idle Claude sessions reopen first, in the same conversation."
+          }
+        }
+      }
+    },
+    "PM을 시작하면 팀이 다시 일을 이어갑니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the PM and the team picks up the work again."
+          }
+        }
+      }
+    },
+    "비서에게 맡긴 일을 PM이 받아 팀장을 꾸립니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The PM takes the work you give the assistant and builds a team of staff."
+          }
+        }
+      }
+    },
+    "PM을 시작하세요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the PM"
+          }
+        }
+      }
+    },
+    "PM 시작" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start PM"
           }
         }
       }

@@ -40,7 +40,7 @@ enum DecisionRecordText {
     static var unchanged: String { String(localized: "앞 기록과 바뀐 것이 없습니다.") }
     static var changedElsewhere: String { String(localized: "다른 곳에서 먼저 바뀐 기록입니다. 목록을 다시 읽었습니다. 쓰던 글은 새 기록으로 남길 수 있습니다.") }
     static var maybeSaved: String { String(localized: "이미 반영되었을 수 있어 목록을 다시 읽었습니다.") }
-    static var modeOff: String { String(localized: "비서 모드가 꺼져 결정 기록을 쓸 수 없습니다.") }
+    static var modeOff: String { String(localized: "비서가 없어 결정 기록을 쓸 수 없습니다.") }
     static var saveFailed: String { String(localized: "기록을 남기지 못했습니다.") }
     static var demo: String { String(localized: "샘플에서는 결정 기록을 바꿀 수 없습니다") }
     static var oldServer: String { String(localized: "서버를 업데이트하면 여기서 직접 더하고 고칠 수 있습니다.") }

@@ -166,6 +166,7 @@ final class SampleServer: @unchecked Sendable {
                                        records: LaunchOptions.arguments.contains("--record-sources"))
         }
         if opening == .assistant, let launch = PromoSample.launch { startPromo(launch, now: now) }
+        if let arrival = SampleArrival.launch { arriveLocked(arrival, now: now) }
         #endif
     }
     deinit { SampleServerRegistry.shared.remove(id) }
@@ -235,6 +236,13 @@ final class SampleServer: @unchecked Sendable {
         case ("GET", "projects", 4) where s[3] == "state":
             guard let project = projects[s[2]] else { return missing("project_not_found") }
             return Self.json(state(of: project, lite: lite))
+        #if DEBUG
+        case ("GET", "projects", 4) where s[3] == "secretary": return secretarySetting(projectID: s[2])
+        case ("PUT", "projects", 4) where s[3] == "secretary": return changeSecretary(projectID: s[2], input: input)
+        case ("POST", "secretary-intro", 3) where s[2] == "seen":
+            bootstrap.removeValue(forKey: "secretaryIntro"); changed()
+            return Self.json(["ok": true])
+        #endif
         case ("PUT", "projects", 5) where s[3] == "secretary" && s[4] == "character":
             return pickCharacter(projectID: s[2], input: input)
         case ("GET", "projects", 4) where s[3] == "schedules":
@@ -696,6 +704,91 @@ final class SampleServer: @unchecked Sendable {
     }
 
     #if DEBUG
+    // MARK: 0.4.0 비서로 옮겨 온 화면 견본(SampleArrival)
+
+    func arrive(_ arrival: SampleArrival, now: Date = Date()) { lock.withLock { arriveLocked(arrival, now: now) } }
+
+    private func arriveLocked(_ arrival: SampleArrival, now: Date) {
+        let pid = SampleSecretaryWorkspace.projectID
+        if projects[pid] == nil { seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false) }
+        // 안내 카드와 프로젝트 이야기가 섞이지 않게 이 프로젝트(와 본사)만 남긴다.
+        bootstrap["projects"] = (bootstrap["projects"] as? [Object] ?? []).filter { $0["id"] as? String == pid || $0["isHq"] as? Bool == true }.map { summary in
+            guard arrival.withoutSecretary, summary["id"] as? String == pid else { return summary }
+            var next = summary; next.removeValue(forKey: "secretaryMode"); next.removeValue(forKey: "secretaryCharacter")
+            return next
+        }
+        if var value = capabilities as? Object {
+            var flags = value["capabilities"] as? Object ?? [:]
+            flags["secretaryAlways"] = arrival.alwaysSecretary ? true : nil
+            flags["secretaryMode"] = true
+            value["capabilities"] = flags; capabilities = value
+        }
+        if arrival == .intro { bootstrap["secretaryIntro"] = true }
+        // 쓰던 AI(Claude)로 시작한 비서. 이 Mac 의 Gemini 는 로그인돼 있다.
+        if var info = bootstrap["runtime"] as? Object { info["providers"] = Self.arrivalProviders(info["providers"], arrival: arrival); bootstrap["runtime"] = info }
+        if var info = runtime as? Object { info["providers"] = Self.arrivalProviders(info["providers"], arrival: arrival); runtime = info }
+        guard var project = projects[pid], var record = project.state["project"] as? Object, var secretary = record["secretary"] as? Object else { return }
+        secretary["cli"] = "claude"
+        secretary["setup"] = arrival.setup
+        record["secretary"] = arrival.withoutSecretary ? nil : secretary
+        project.state["project"] = record
+        project.state["members"] = (project.state["members"] as? [Object] ?? []).compactMap { member -> Object? in
+            var next = member
+            if member["kind"] as? String == "secretary" {
+                if arrival.withoutSecretary || arrival.setup != nil { return nil }
+                next["cli"] = "claude"
+            }
+            if member["kind"] as? String == "conductor", arrival == .legacyPM { next["backend"] = "herdr"; next["status"] = "stopped"; next["now"] = "" }
+            return next
+        }
+        projects[pid] = project
+        if arrival == .starting { later(.seconds(12)) { $0.finishSecretary(projectID: pid) } }
+        changed()
+    }
+    private static func arrivalProviders(_ value: Any?, arrival: SampleArrival) -> Object {
+        var providers = value as? Object ?? [:]
+        let signedOut = arrival == .needsAI || arrival == .needsAIOffer
+        providers["claude"] = ["installed": true, "login": signedOut ? "no" : "yes"] as Object
+        providers["gemini"] = ["installed": true, "login": "yes"] as Object
+        return providers
+    }
+
+    private func secretarySetting(projectID: String) -> Reply {
+        guard let record = projects[projectID]?.state["project"] as? Object else { return missing("project_not_found") }
+        let secretary = record["secretary"] as? Object
+        return Self.json(["mode": ["enabled": secretary != nil, "cli": secretary?["cli"] ?? "gemini"] as Object, "project": record] as Object)
+    }
+    /// 고른 AI 로 비서를 띄운다(견본): 띄우는 중을 거쳐 곧 준비된다.
+    private func changeSecretary(projectID: String, input: Object) -> Reply {
+        guard var project = projects[projectID], var record = project.state["project"] as? Object else { return missing("project_not_found") }
+        guard input["enabled"] as? Bool != false else { return fail("secretary_always_on", status: 409) }
+        var secretary = record["secretary"] as? Object ?? ["enabled": true, "pmId": SampleSecretaryWorkspace.pmID]
+        let cli: String = (input["cli"] as? String) ?? (secretary["cli"] as? String) ?? "claude"
+        secretary["cli"] = cli
+        secretary["setup"] = ["state": "starting"] as Object
+        record["secretary"] = secretary; project.state["project"] = record
+        projects[projectID] = project
+        later(.seconds(2)) { $0.finishSecretary(projectID: projectID) }
+        changed()
+        return secretarySetting(projectID: projectID)
+    }
+    private func finishSecretary(projectID: String) {
+        guard var project = projects[projectID], var record = project.state["project"] as? Object, var secretary = record["secretary"] as? Object else { return }
+        secretary["setup"] = nil; secretary["memberId"] = SampleSecretaryWorkspace.secretaryID
+        var members = project.state["members"] as? [Object] ?? []
+        if let at = members.firstIndex(where: { $0["kind"] as? String == "secretary" }) { members[at]["cli"] = secretary["cli"] }
+        else if var member = members.first(where: { $0["kind"] as? String == "conductor" }) {
+            member["id"] = SampleSecretaryWorkspace.secretaryID; member["handle"] = SampleSecretaryWorkspace.secretaryID; member["kind"] = "secretary"
+            member["name"] = language == .en ? "Assistant" : "비서"; member["role"] = language == .en ? "Your assistant" : "대표 비서"
+            member["cli"] = secretary["cli"]; member["status"] = "idle"; member["now"] = ""
+            members.insert(member, at: 0)
+        }
+        project.state["members"] = members
+        record["secretary"] = secretary; project.state["project"] = record
+        projects[projectID] = project
+        changed()
+    }
+
     // MARK: 0.4.0 사이트 로그인 견본
 
     private func siteLogin(id: String, method: String, action: String?, query: [String: String], input: Object, request: URLRequest, body: Data?) -> Reply {

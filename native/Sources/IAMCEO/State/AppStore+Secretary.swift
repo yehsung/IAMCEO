@@ -153,6 +153,8 @@ extension AppStore {
     /// A6: 비서가 아직 준비 중인가(띄우기 전이거나 세션을 여는 중).
     var secretaryPreparing: Bool {
         guard let front = secretaryFront else { return false }
+        // 0.4.0: 서버가 형편을 알려 주면 그 말이 먼저다. 로그인이 필요하거나 시작하지 못한 것은 준비 중이 아니다.
+        if let setup = secretarySetup { return setup.state == .starting }
         // 본사 AI 는 첫 글을 보낼 때 만들어진다: 아직 없는 것은 준비 중이 아니다.
         guard let secretary = secretaryMember else { return !front.isHq }
         return ["starting", "starting_unknown", "reconnecting"].contains(secretary.lifecycleState?.phase ?? "")
@@ -161,12 +163,14 @@ extension AppStore {
     /// 모드가 꺼졌거나, 옛 서버(capabilities.secretaryChat 없음)거나, 보관한 대화면 nil(줄이 없다).
     var secretaryHeadline: String? {
         guard serverSecretaryChat, projectSecretary != nil, !isArchive else { return nil }
+        if let setup = secretarySetup, setup.blocks { return SecretarySetupText.title(setup) }
         // iPhone 은 바로 옆에 '결재 N' 단추가 있어 상태 줄에서는 뺀다(같은 말을 두 번 하지 않는다).
         let open = isMac ? decisions.filter { $0.status == "open" }.count : 0
         return SecretaryHeadline.text(summary: requestSummary, openDecisions: open, preparing: secretaryPreparing)
     }
     /// 0.3.4: 비서 칸 머리의 아잉이 표정과 움직임. 비서가 답을 만드는 동안 숨 쉬고, 멈췄거나 막혔으면 걱정하는 얼굴이다.
     var secretaryLook: (mood: SecretaryCharacter.Mood, lively: Bool) {
+        if secretarySetup?.blocks == true { return (.worried, false) }
         guard let secretary = secretaryMember else { return (.calm, false) }
         return (["error", "blocked"].contains(secretary.status) ? .worried : .calm, secretary.status == "working")
     }

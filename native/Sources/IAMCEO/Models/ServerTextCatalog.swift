@@ -478,6 +478,7 @@ enum ServerTextCatalog {
         case "changes.review_line": return String(localized: "server.text.changes.review_line", defaultValue: "{line}번 줄")
         case "changes.review_line_old": return String(localized: "server.text.changes.review_line_old", defaultValue: "{line}번 줄(고치기 전)")
         case "checkpoint.low_space": return String(localized: "server.text.checkpoint.low_space", defaultValue: "저장 공간이 15GB보다 적게 남아 이때의 상태를 저장하지 않았습니다")
+        case "checkpoint.many_files": return String(localized: "server.text.checkpoint.many_files", defaultValue: "Git에 넣지 않은 파일이 너무 많아 이때의 상태를 저장하지 않았습니다. 필요 없는 폴더는 .gitignore에 넣어 주세요")
         case "checkpoint.no_label": return String(localized: "server.text.checkpoint.no_label", defaultValue: "지난 지시")
         case "checkpoint.restored": return String(localized: "server.text.checkpoint.restored", defaultValue: "대표가 파일 {count}개를 '{label}' 앞의 상태로 되돌렸다. 기억하는 내용과 다르니 파일을 다시 읽고 시작한다. 되돌린 것을 다시 만들지 말고 다음 지시를 따른다")
         case "checkpoint.restored_commit": return String(localized: "server.text.checkpoint.restored_commit", defaultValue: "대표가 파일 {count}개를 '{label}' 앞의 상태로 되돌렸다. 커밋 기록은 그대로라 되돌린 내용이 커밋하지 않은 변경으로 남아 있다. 파일을 다시 읽어 확인하고, 되돌린 것을 커밋한 뒤 보고한다. 되돌린 것을 다시 만들지 않는다")

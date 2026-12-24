@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { handleAgentTool, listAgentTools } from "../server/agent-tools.ts";
 import { projectFlows } from "../server/project-flow.ts";
+import { provisionalBook } from "../server/provisional-book.ts";
 import { portBusy, RUN_LIMITS } from "../server/runs.ts";
 import { renderRole } from "../server/roles.ts";
 import type { Orchestrator } from "../server/orchestrator.ts";
@@ -120,6 +121,25 @@ describe("작업본", () => {
     expect((await f.runs.get(run.id)).state).toBe("stopped");
     f.store.patchWorktree(wt.id, { state: "gone" });
     expect(await codeOf(f.runs.startSaved(run.id))).toBe(null);
+  }, 40_000);
+});
+
+describe("추천안으로 먼저 하는 동안", () => {
+  test("팀장의 올리기와 배포는 프로그램으로도 켜지 못하고, 보통 프로그램은 켠다. 대표가 추천안으로 답하면 풀린다", async () => {
+    const f = await fixture(), path = join(f.work, ".worktrees", "pay");
+    mkdirSync(path, { recursive: true });
+    Bun.spawnSync(["git", "init", "-q", "-b", "main", f.work]);
+    const wt = f.store.createWorktree({ id: "wt_1", projectId: f.project.id, memberId: f.worker.id, memberName: f.worker.name, handle: "web", path, dir: "pay", branch: "iamceo/pay", baseRef: "main", baseSha: "a".repeat(40), state: "active", setup: null });
+    const member = f.store.requireMember(f.worker.id), at = new Date().toISOString();
+    // 배포 도구는 이 PATH 에서 찾지 못하므로 막기가 풀려도 실제로 돌지 않는다.
+    const release = "PATH=/없는-폴더 vercel --prod", start = (command: string, name = "web") => codeOf(f.runs.start(member, { name, command, screen: false }));
+    const card = f.store.createDecision({ projectId: f.project.id, memberId: member.id, who: member.name, title: "정렬 순서", options: [{ k: "a", label: "최신순" }, { k: "b", label: "이름순" }], rec: "a" });
+    const book = provisionalBook(f.store), record = { choice: "a", undo: "커밋을 되돌립니다", startsAt: at, startedAt: at, worktreeId: wt.id };
+    book.write(card.id, { ...record, state: "running", block: true });
+    for (const command of [release, "git push origin iamceo/pay", `bash -c "${release}"`]) expect([command, await start(command)]).toEqual([command, "run_command_blocked"]);
+    expect(await start("sleep 60", "watch")).toBeNull();
+    book.write(card.id, { ...record, state: "confirmed" });
+    expect(await start(release)).toBeNull();
   }, 40_000);
 });
 

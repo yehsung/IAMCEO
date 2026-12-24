@@ -70,6 +70,8 @@ describe("순수 오류·화면·시각 분류", () => {
   });
   test.each(["response stopped arriving", "No response from API", "Connection error", "fetch failed", "ECONNRESET", "ETIMEDOUT", "socket hang up", "Request timed out", "overloaded", "529", "API Error: 500", "check your network", "stream disconnected", "error sending request", "Reconnecting"])("network: %s", text => expect(classifyTurnError(text)).toBe("network"));
   test.each(["You've hit your usage limit", "usage limit reached", "rate limit", "quota exceeded", "You've hit your weekly limit"])("usage: %s", text => expect(classifyTurnError(text)).toBe("usage_limit"));
+  // Claude Code 2.1.358 실행 파일의 글. 계정 한도가 아니라 Anthropic 쪽이 붐벼 잠깐 막은 것이다.
+  test.each(["Server is temporarily limiting requests (not your usage limit)", "rate_limit: Server is temporarily limiting requests (not your usage limit)", "API Error: Server is temporarily limiting requests"])("잠깐의 제한은 한도가 아니다: %s", text => expect(classifyTurnError(text)).toBe("network"));
   test("인증·기타 오류와 network retry 화면", () => {
     expect(classifyTurnError("authentication_error: unauthorized")).toBe("auth");
     expect(classifyTurnError("tool failed")).toBe("error");

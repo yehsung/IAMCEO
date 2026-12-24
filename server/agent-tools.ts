@@ -1371,7 +1371,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
   ),
   schedule: tool(SCHEDULE_DESCRIPTION, ScheduleSchema, (orch, member, a: ScheduleToolArgs) => reply(runSchedule(orch.store, member, a))),
   // 설명과 칸은 켜진 기능마다 다르다(toolFor).
-  remember: tool(rememberDef({ notes: false, forget: false }).description, rememberDef({ notes: false, forget: false }).schema, (orch, member, a: Parameters<typeof runRemember>[2]) => reply(runRemember(orch, member, a))),
+  remember: tool(rememberDef({ notes: false, forget: false, asks: false }).description, rememberDef({ notes: false, forget: false, asks: false }).schema, (orch, member, a: Parameters<typeof runRemember>[2]) => reply(runRemember(orch, member, a))),
   first_talk: tool(FIRST_TALK_DESCRIPTION, FirstTalkSchema, async (orch, member, a: FirstTalkArgs) => reply(await runFirstTalk(orch.store, member, a))),
   recall: tool(RECALL_DESCRIPTION, RecallSchema, async (orch, member, a: RecallArgs) => reply(await runRecall(orch.store, member, a))),
 };
@@ -1450,7 +1450,7 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
  */
 const isFlowTool = (name: ToolName | FlowToolName): name is FlowToolName => name === "github" || name === "run" || (TALK_TOOLS as readonly string[]).includes(name);
 function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName): Tool {
-  if (name === "remember") return { ...FLOW_TOOLS.remember!, ...rememberDef({ notes: flags.notes, forget: flags.recall }) };
+  if (name === "remember") return { ...FLOW_TOOLS.remember!, ...rememberDef({ notes: flags.notes, forget: flags.recall, asks: member.kind === "secretary" }) };
   return isFlowTool(name) ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);
 }
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {

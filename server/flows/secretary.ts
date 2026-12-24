@@ -17,7 +17,7 @@ import { attachSources, takeKeys } from "../recall.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
 import { briefingBefore, isShort, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
-import { nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
+import { namesIt, nodOf, pointsTo, saysWait, takesIt } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../secretary-asked.ts";
@@ -790,12 +790,14 @@ export class SecretaryFlows {
       if (duplicate) return duplicate;
       // 0.4.0: 이 결재를 달아 물은 말에 그렇다고 했으면, 항목마다 한 말은 물어본 앞 글에 있다.
       const confirmed = confirmedDecision(this.store, source, decision);
+      // 제안 뒤에 이 결재를 짚어 한 말이면 제안의 물음은 이 답과 상관없다.
+      const offered = !!suggestionReply(this.store.db, source.id);
       const quotes = input.items ? itemQuotes(decision, input.items, confirmed?.original ? `${confirmed.original.text}. ${source.body}` : source.body,
-        confirmed?.original ? null : confirmedQuestion(this.store, source)?.text ?? null) : undefined;
+        confirmed?.original || offered ? null : confirmedQuestion(this.store, source)?.text ?? null) : undefined;
       this.store.requireReachable(decision.projectId, decision.memberId ? this.store.getMember(decision.memberId) : null);
       // 0.3.1(재실측 문제 6): 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다.
       // 0.4.0: 예약으로 따로 잡은 말은 물은 직원에게 전하지 않는다(지금 하지 않는 일이다).
-      const quote = (confirmed ? questionQuote(confirmed, source.body) : confirmQuote(this.store, source)) ?? withoutScheduled(this.store.db, source);
+      const quote = (confirmed ? questionQuote(confirmed, source.body) : offered ? null : confirmQuote(this.store, source)) ?? withoutScheduled(this.store.db, source);
       const answered = this.port.answerDecision(decision.id, req, { secretary, sourceMessageId: source.id, quote: clipText(quote, ANSWER_QUOTE_MAX), ...(quotes ? { quotes } : {}) });
       // 동시에 온 다른 답(대표가 앱에서 누른 것)이 이 답의 결과를 받아 가지 않게 다시 본다.
       if (!this.store.checkAnswer(decision.id, req, true)) throw new ApiError(409, "결재가 변경되었습니다. 새로 불러온 뒤 다시 답하세요", "decision_changed");
@@ -817,13 +819,15 @@ export class SecretaryFlows {
 
   /**
    * 0.4.0: 비서가 먼저 건 말에 한 짧은 답은 결재 답이 아니다: 제안의 답, 아침 브리핑 뒤의 '응'·'고마워'.
+   * 제안 뒤에 바로 쓴 짧은 글이라도 이 결재의 제목이나 선택지에만 있는 낱말로 짚었으면('버튼은 파랑으로 해') 받는다. '첫 번째'나 제안이 물은 일의 낱말은 제안을 두고 한 말일 수 있어 치지 않는다.
    * 세우는 것(hold)은 답이 아니다. '기다려'까지 물리치면 추천안으로 먼저 하는 일이 그대로 시작되므로, 제안 뒤에는 기다리라는 말일 때만, 브리핑 뒤에는 좋다거나 고맙다는 맞장구가 아니면 받는다.
    * 브리핑에서 정할 것이 이 결재 하나뿐이고 추천까지 들은 뒤 '그렇게 해 줘'라고 했으면 추천으로 답할 때만 된다. 정할 것이 여럿이면 짧은 글은 이 결재를 가리키는 말이 있어야 한다('빨리 해 줘'로는 모른다).
    */
   private refuseNod(source: Message, decision: Decision, input: SecretaryAnswerInput): void {
     const refused = () => new ApiError(409, ERROR_CODES.opener_reply_not_decision.ko, "opener_reply_not_decision");
     const suggested = suggestionReply(this.store.db, source.id);
-    if (suggested && !(input.hold && suggested.answer === "said" && saysWait(source.body))) throw refused();
+    const names = [decision, ...(decision.items ?? [])].flatMap(d => [d.title, ...d.options.flatMap(o => [o.k, o.label])]);
+    if (suggested && !(suggested.answer === "said" && (input.hold ? saysWait(source.body) : !nodOf(source.body) && namesIt(source.body, names, suggested.question)))) throw refused();
     if (input.hold && !["yes", "thanks"].includes(nodOf(source.body) ?? "")) return;
     const briefing = briefingBefore(this.store.db, source.id);
     if (!briefing) return;
@@ -833,7 +837,6 @@ export class SecretaryFlows {
       if (takesIt(source.body) && recommended && decide.length === 1 && decide[0] === decision.id && open.length === 1) return;
       throw refused();
     }
-    const names = [decision, ...(decision.items ?? [])].flatMap(d => [d.title, ...d.options.flatMap(o => [o.k, o.label])]);
     if ((decide.length > 1 || open.length > 1) && isShort(source.body) && !source.attachments.length && !pointsTo(source.body, names)) throw refused();
   }
 
@@ -1169,6 +1172,20 @@ export function teamFacing(store: Store, projectId: string, title: string, body:
   return { title: nextTitle.trim() ? nextTitle : title, body: nextBody, fileId: first };
 }
 
+/**
+ * 0.4.0: 이 팀장의 보고가 어느 전달의 것인가. 열린 실행이 있으면 지금 턴의 전달이다(turnDeliveryIds). 없으면 Claude 가 뒤 작업(하위 에이전트·빌드)을 남기고 끝낸
+ * 턴을 그 작업 뒤에 스스로 이어 가며 쓴 보고다: 그 작업을 기다리는 실행의 전달을 쓴다. 이미 완료를 적은 지시뿐인 실행은 뺀다(결과가 나온 일이다. 뒤에 켜 둔
+ * 프로그램이 계속 돌면 그 뒤에도 기다리는 실행으로 남는다). turnDeliveryIds 는 취소·보고 검사·PM 턴 판정도 쓰므로 바꾸지 않는다.
+ */
+function reportedDeliveryIds(store: Store, member: Member): Set<string> {
+  if (store.listPendingExecutions().some(run => run.memberId === member.id)) return turnDeliveryIds(store, member);
+  const book = secretaryBook(store);
+  return chainDeliveryIds(store, member.id, store.backgroundAwaitingRuns(member.id).filter(run => {
+    const links = book.linksByDeliveries(run.deliveryIds).filter(link => link.memberId === member.id);
+    return !links.length || links.some(link => link.reportedKind !== "완료");
+  }));
+}
+
 /** noteTeamReport 의 결과. */
 export interface TeamReportNote {
   /** 보고를 적고 단계를 맞춘 요청. */
@@ -1181,7 +1198,8 @@ export interface TeamReportNote {
 }
 
 /**
- * 팀장이 완료·막힘을 보고했다(recordPost 의 거래 안에서 부른다). 그 팀장의 지금 턴(끝나지 않은 실행, 보고 보완이면 그 앞 실행까지)에 실린 지시가
+ * 팀장이 완료·막힘을 보고했다(recordPost 의 거래 안에서 부른다). 그 팀장의 지금 턴(끝나지 않은 실행, 보고 보완이면 그 앞 실행까지. 열린 실행이 없으면 뒤 작업을
+ * 기다리는 실행: reportedDeliveryIds)에 실린 지시가
  * 요청에 이어져 있으면 링크에 그 보고를 적는다. 하나라도 막힘이면 요청을 blocked 로 두고 급한 비서 소식(request_blocked)을 남긴다.
  * 이어진 지시가 모두 완료면 reported(PM 이 그 보고를 받아 owner_notify 로 끝내므로 소식은 없다).
  * 그 턴의 일이 한 요청의 지시뿐일 때만 이렇게 정한다. 서로 다른 요청의 지시가 한 봉투로 들어왔거나 요청에 잇지 않은 지시·대표 직접 글이 함께 있으면,
@@ -1194,7 +1212,7 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
   const live = store.secretaryModeOn(member.projectId);
   const book = secretaryBook(store);
   if (!book.available()) return none;
-  const deliveryIds = turnDeliveryIds(store, member);
+  const deliveryIds = reportedDeliveryIds(store, member);
   let links = book.linksByDeliveries([...deliveryIds]).filter(link => link.memberId === member.id);
   if (!links.length && [...deliveryIds].some(id => store.getDelivery(id)?.kind === "answer")) {
     // 결재 답만 실린 턴이다: 막혀 있던 그 요청의 일을 이어서 한 것이다(요청이 하나일 때만).

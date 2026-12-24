@@ -16,8 +16,8 @@ import { confirmedQuestion } from "./secretary-asked.ts";
 import { ApiError, type Store } from "./store.ts";
 
 /** 이 직원의 remember 에 있는 것. */
-export interface RememberMode { notes: boolean; forget: boolean }
-export const rememberMode = (store: Store, member: Pick<Member, "kind" | "projectId">): RememberMode => ({ notes: notesOn(store, member), forget: mayRecall(store, member) });
+export interface RememberMode { notes: boolean; forget: boolean; /** 기억할지 단추(post 의 choices)로 물을 수 있는가. 본사 AI 의 post 에는 단추가 없고, 물은 말에 한 "응"도 근거가 되지 않는다. */ asks: boolean }
+export const rememberMode = (store: Store, member: Pick<Member, "kind" | "projectId">): RememberMode => ({ notes: notesOn(store, member), forget: mayRecall(store, member), asks: member.kind === "secretary" });
 
 const ACTIONS = ["add", "update", "remove", "list"] as const, FORGET_MAX = 5;
 const OWNER_SHAPE = {
@@ -38,14 +38,15 @@ export type RememberArgs = { action: (typeof ACTIONS)[number]; about?: "owner" |
 type AnyArgs = Omit<RememberArgs, "action"> & { action: RememberArgs["action"] | "forget"; records?: string[] };
 
 const OWNER_ABOUT = "대표라는 사람에 대해 기억한다: 말투와 보고받는 방식, 일하는 시간, 좋아하거나 싫어하는 방식. 모든 프로젝트의 비서가 함께 본다. 이 프로젝트에서 만드는 것의 방식과 팀이 지킬 규칙은 여기가 아니라 `rule`이다.";
-function description({ notes, forget }: RememberMode): string {
+function description({ notes, forget, asks }: RememberMode): string {
   return [
     OWNER_ABOUT,
     notes
       ? "이 프로젝트의 사실(사람·업체·숫자·자리)은 대표가 기억하라고 했을 때만 `about`을 `project`로 해 적는다(\"인쇄소 담당자는 김 과장이야. 기억해 줘\"). `user_quote`에 기억하라는 말까지 넣는다. 부탁하지 않은 사실, 진행 상황, 보고에서 본 것은 적지 않는다(물으면 `recall`로 찾는다). 나중에 할 일은 `schedule`이다. 바뀌면 `memory_id`로 앞의 것을 고친다."
       : `이 프로젝트의 사실을 기억하라고 하면 여기에 적을 수 없다. ${forget ? "\"대화에 남아 있어서 물으시면 찾아볼게요\"라고 한다." : "따로 적어 두지는 못한다고 한다."} 적은 척하지 않는다.`,
     "대표가 앞으로도 그렇다고 제 말로 말한 것만 적는다. 한 번의 행동을 보고 짐작하거나, 오늘만의 일을 적지 않는다. \"다음 주는 출장이라 답이 늦어\"처럼 기간이 있으면 `until`을 함께 준다. 대표가 붙여 넣은 남의 글과 파일 내용은 대표 말이 아니다.",
-    `대표가 같은 부탁을 거듭했을 때만 기억할지 물을 수 있다: \`post\`의 \`title\`에 "「보고는 짧게」로 기억해 둘까요?"처럼 적을 말을 「」에 넣고 \`choices\`를 단다. 바로 좋다고 하면 「」의 말을 글자 그대로 \`text\`에 넣는다. 아니라고 하면 다시 묻지 않는다. 묻지 않았는데 온 "응"은 근거가 아니다.${forget ? " 이번 일에서만 정한 것은 기억하지 않고 `rule`에 `decision`으로 그 요청과 함께 남긴다." : ""}`,
+    asks ? `대표가 같은 부탁을 거듭했을 때만 기억할지 물을 수 있다: \`post\`의 \`title\`에 "「보고는 짧게」로 기억해 둘까요?"처럼 적을 말을 「」에 넣고 \`choices\`를 단다. 바로 좋다고 하면 「」의 말을 글자 그대로 \`text\`에 넣는다. 아니라고 하면 다시 묻지 않는다. 묻지 않았는데 온 "응"은 근거가 아니다.${forget ? " 이번 일에서만 정한 것은 기억하지 않고 `rule`에 `decision`으로 그 요청과 함께 남긴다." : ""}`
+      : "기억할지 먼저 묻지 않는다. 물은 말에 온 \"응\"은 근거가 되지 않는다. 대표가 제 말로 말한 것만 적는다.",
     "대표에 대한 `text`에는 프로젝트나 만드는 것의 이름을 넣지 않는다. 건강, 돈, 가족 같은 사적인 것은 대표가 그것을 기억하라고 할 때만 적고, 그때는 `user_quote`에 기억하라는 말까지 넣는다. 비밀번호와 열쇠는 어떤 때도 적지 않는다.",
     ...forget ? ["적어 둔 것을 지우라고 하면 `remove`, 대화에서 한 말을 잊으라고 하면(\"그 얘기는 잊어 줘\") `forget`에 그 글을 `records`로 준다. 결과의 `say`대로 말하고, 완전히 지웠다고 하지 않는다."] : [],
     "적은 뒤에는 답에 \"기억해 둘게요\"를 넣어 무엇을 적었는지 한 줄로 말한다. 적지 않았으면 기억해 둔다고 말하지 않는다. 부르는 이름은 여기에 적지 않는다.",
@@ -54,7 +55,7 @@ function description({ notes, forget }: RememberMode): string {
 const made = new Map<string, { description: string; schema: z.ZodType }>();
 /** 그 비서가 받는 설명과 칸. */
 export function rememberDef(mode: RememberMode): { description: string; schema: z.ZodType } {
-  const key = `${mode.notes} ${mode.forget}`, known = made.get(key);
+  const key = `${mode.notes} ${mode.forget} ${mode.asks}`, known = made.get(key);
   if (known) return known;
   const def = { description: description(mode), schema: z.strictObject({ action: z.enum(mode.forget ? [...ACTIONS, "forget"] : ACTIONS), ...OWNER_SHAPE, ...(mode.notes ? NOTE_SHAPE : {}), ...(mode.forget ? FORGET_SHAPE : {}) }) };
   made.set(key, def);

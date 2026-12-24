@@ -2,6 +2,7 @@
 import { basename, isAbsolute, join } from "node:path";
 import type { CliProvider, ContextMeasurement } from "../../shared/types.ts";
 import { contextWindowFor, measureContext, validWindow, type ContextReading, type WindowHints } from "./context.ts";
+import { isTurnInput } from "./claude-turn.ts";
 import { jsonObject, parseCodexSessionMeta, parseProviderUserText, providerLogPath, readJsonlRange, supportedUserTextLayout, type CodexSessionMeta, type JsonlCursor } from "./delivery-evidence.ts";
 import { geminiTranscriptPath, geminiTranscriptRoot, isGeminiCheckpoint } from "./gemini-transcript.ts";
 
@@ -117,13 +118,15 @@ export interface CompactBoundaryBaseline extends CoreContextIdentity { path: str
 /**
  * 경계 판정 규칙의 판. 2: Claude 경계 줄의 cwd 를 보지 않는다. 그 값은 Bash 의 cd 를 따라 바뀌는 지금 폴더일 뿐이고(2026-11-15 실측:
  * 하위 폴더에 들어가 있던 팀장의 경계 줄을 못 알아봐 압축이 '결과 모름'으로 13시간 남음), 세션은 파일(세션 ID 이름)과 줄의 sessionId 로 묶는다.
+ * 3: 경계 뒤에 Claude 가 새 턴을 열었는지도 본다(turnAfter). 2판 커서는 그 줄을 이미 지나 읽었을 수 있다.
  * 판이 다른 커서(옛 규칙으로 이미 지나 읽은 것)는 버리고 기준선부터 다시 읽는다.
  */
-export const COMPACT_BOUNDARY_RULES = 2;
+export const COMPACT_BOUNDARY_RULES = 3;
 /**
  * nothing: 기준선 뒤 같은 세션에 Claude 가 압축 명령을 '할 것 없음'으로 끝낸 출력(CLAUDE_COMPACT_NOTHING)을 적었다.
+ * boundaryAt: Claude 경계 줄의 시각(ms). turnAfter: 그 경계 뒤에 Claude 가 새 턴을 열었다(opensTurnAfter).
  */
-export interface CompactBoundaryCursor { baseline: CompactBoundaryBaseline; queryKey: string; log: JsonlCursor | null; boundary: boolean; invalid: boolean; rules?: number; nothing?: boolean }
+export interface CompactBoundaryCursor { baseline: CompactBoundaryBaseline; queryKey: string; log: JsonlCursor | null; boundary: boolean; invalid: boolean; rules?: number; nothing?: boolean; boundaryAt?: number; turnAfter?: boolean }
 /**
  * nothing: 압축 경계는 없고, Claude 가 그 압축 명령을 'Not enough messages to compact.' 로 끝냈으며 CLI 가 쉰다(성공도 실패도 아닌 '할 것 없음').
  */
@@ -135,7 +138,17 @@ export interface CompactBoundaryResult { outcome: "succeeded" | "nothing" | "pen
  * 경계도 압축 끝 훅도 오지 않아 서버가 그 압축을 10분 붙잡고 대표에게 막힘을 보냈다. 글자까지 같을 때만 '할 것 없음'으로 본다(다른 출력은 지금처럼).
  */
 export const CLAUDE_COMPACT_NOTHING = "<local-command-stdout>Not enough messages to compact.</local-command-stdout>";
-/** Boundary is a candidate; success additionally requires same-owner settled CLI and no provider error. */
+/**
+ * 0.4.0: 압축이 끝나자마자 Claude 가 쌓인 뒤 작업 알림이나 다른 세션의 글로 새 턴을 스스로 열면 CLI 는 쉬지 않는다. 라이브에서 압축은 1~2분에 끝났는데
+ * 서버가 쉬는 때를 기다리느라 14분~6시간 반 동안 전달을 막았다. 경계 줄 뒤, 경계보다 늦은 시각의 assistant 줄이나 턴을 여는 받은 글(isTurnInput)이 그 증거다.
+ * 경계 줄만으로는 닫지 않는다: 보통 압축은 경계 → 요약 → /compact 명령 줄(더 앞선 시각) → 명령 출력을 적고서야 쉰다. 압축이 남겨 둔 앞 대화의 줄이
+ * 경계 뒤에 더 앞선 시각으로 다시 적히기도 한다. 다른 세션의 글은 isMeta 줄이라 이어지는 assistant 줄로 안다. 시각이 없는 줄은 증거로 보지 않는다.
+ */
+function opensTurnAfter(entry: Record<string, unknown>, boundaryAt: number): boolean {
+  if (entry.type !== "assistant" && (entry.repeatsCompactSummary || !isTurnInput(entry))) return false;
+  return typeof entry.timestamp === "string" && Date.parse(entry.timestamp) > boundaryAt;
+}
+/** Boundary is a candidate; success additionally requires no provider error and a same-owner settled CLI, or (Claude) a new turn opened after the boundary. */
 export function observeCompactBoundary(options: { cli: CliProvider; home: string; cwd: string; baseline: CompactBoundaryBaseline; current: CoreContextIdentity; settled: boolean; providerError: boolean; cursor?: CompactBoundaryCursor | null }): CompactBoundaryResult {
   const { baseline, current } = options;
   const queryKey = JSON.stringify([options.cli, options.home, options.cwd, baseline]);
@@ -157,14 +170,19 @@ export function observeCompactBoundary(options: { cli: CliProvider; home: string
   }
   const range = readJsonlRange(root, baseline.path, cursor?.log, { startOffset: baseline.offset, fileIdentity: baseline.fileIdentity, maxBytes: 1024 * 1024 });
   if (!range.cursor || !["complete_range", "corrupt_log", "partial_log", "scan_pending"].includes(range.code)) return unknown(range.code);
-  const state: CompactBoundaryCursor = { baseline: { ...baseline }, queryKey, log: range.cursor, boundary: cursor?.boundary ?? false, invalid: cursor?.invalid ?? false, rules: COMPACT_BOUNDARY_RULES, ...(cursor?.nothing ? { nothing: true } : {}) };
+  const state: CompactBoundaryCursor = { baseline: { ...baseline }, queryKey, log: range.cursor, boundary: cursor?.boundary ?? false, invalid: cursor?.invalid ?? false, rules: COMPACT_BOUNDARY_RULES, ...(cursor?.nothing ? { nothing: true } : {}),
+    ...(cursor?.boundaryAt !== undefined ? { boundaryAt: cursor.boundaryAt } : {}), ...(cursor?.turnAfter ? { turnAfter: true } : {}) };
   for (const record of range.records) {
     const entry = jsonObject(record.value);
     if (!entry) { state.invalid = true; continue; }
     if (entry.isSidechain || entry.isMeta || entry.isReplay || entry.is_replay) continue;
     if (options.cli === "codex" && entry.type === "session_meta") state.invalid = true;
     // Claude 줄의 cwd 는 비교하지 않는다(COMPACT_BOUNDARY_RULES). 다른 세션·사이드체인 줄은 위·여기서 거른다.
-    if (options.cli === "claude" && entry.type === "system" && entry.subtype === "compact_boundary" && entry.sessionId === current.sessionId) state.boundary = true;
+    if (options.cli === "claude" && entry.type === "system" && entry.subtype === "compact_boundary" && entry.sessionId === current.sessionId) {
+      state.boundary = true;
+      const at = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
+      if (state.boundaryAt === undefined && Number.isFinite(at)) state.boundaryAt = at;
+    } else if (options.cli === "claude" && !state.turnAfter && state.boundaryAt !== undefined && entry.sessionId === current.sessionId && opensTurnAfter(entry, state.boundaryAt)) state.turnAfter = true;
     if (options.cli === "codex" && entry.type === "compacted" && (entry.sessionId === undefined || entry.sessionId === current.sessionId)) state.boundary = true;
     // Antigravity CLI: 압축 요약 줄(CHECKPOINT · SYSTEM · DONE, 머리말 '# Resuming from a compaction'). 줄에 대화 id 가 없다: 파일이 그 대화의 것이다.
     if (options.cli === "gemini" && isGeminiCheckpoint(entry)) state.boundary = true;
@@ -174,6 +192,8 @@ export function observeCompactBoundary(options: { cli: CliProvider; home: string
       typeof entry.content === "string" && entry.content.trim() === CLAUDE_COMPACT_NOTHING && (!run || run.command === "compact")) state.nothing = true;
   }
   if (options.providerError) return { outcome: "unknown", code: "provider_error", cursor: state };
+  // 새 턴이 도는 동안 기록은 계속 늘어난다. 증거를 이미 읽었으면 덜 쓴 끝줄이나 남은 읽기를 기다리지 않는다.
+  if (state.turnAfter && !state.invalid && range.code !== "corrupt_log") return { outcome: "succeeded", code: "boundary_and_new_turn", cursor: state };
   if (state.invalid || !range.complete) return { outcome: "unknown", code: range.code, cursor: state };
   // 경계가 있으면 그것이 먼저다. 경계 없이 '할 것 없음' 출력만 있고 CLI 가 쉬면 그 압축은 끝났다(압축은 일어나지 않았다).
   if (!state.boundary && state.nothing) return { outcome: options.settled ? "nothing" : "pending", code: options.settled ? "nothing_to_compact" : "awaiting_settled", cursor: state };

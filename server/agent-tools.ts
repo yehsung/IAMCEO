@@ -7,6 +7,7 @@ import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROO
 import { FilePublication, importPath, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, type PreparedImport, type SavedFile } from "./files.ts";
 import { createStorageReferences } from "./storage-maintenance.ts";
 import { toStorageError } from "./storage-errors.ts";
+import { UNDO_MAX } from "./provisional-book.ts";
 import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, riskyItem, type NewDecisionItem } from "./decision-items.ts";
 import { serverCards } from "./server-cards.ts";
 import { runTool } from "./runs.ts";
@@ -558,7 +559,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       images: z.array(z.string()).max(10).optional().describe("카드에 바로 보일 이미지 파일 경로(시안 캡처 등). 작업 폴더 안의 파일"),
       replaces: text.optional().describe("이 카드가 대신할 내 열린 결재 id(d_...). 고쳐 다시 물을 때 쓴다. 앞 카드는 서버가 함께 닫고(대체됨) 새 카드에 잇는다. ask_close 를 따로 부르지 않는다"),
     }),
-    async (orch, member, a) => {
+    async (orch, member, a: any) => {
       if (a.items && (a.options?.length || a.rec)) throw new ApiError(400, "items 를 주면 options 와 rec 는 비웁니다. 선택지와 추천은 항목마다 적으세요", "decision_items_alone");
       const options = a.options || a.rec ? askOptions(a.options ?? [], a.rec) : undefined, items = a.items ? askItems(a.items) : undefined;
       if (a.file_id && orch.store.getFile(a.file_id)?.projectId !== member.projectId) throw new ApiError(404, `자료를 찾을 수 없습니다: ${a.file_id}`, "file_not_found");
@@ -568,7 +569,8 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         if (!attachment.isImage) throw new ApiError(400, `이미지가 아닙니다: ${image}`, "not_an_image");
         images.push(attachment);
       }
-      const { decision, blocking, text } = await orch.registerAsk(member, { title: a.title, detail: a.detail, options, ...(items ? { items } : {}), rec: a.rec, group: a.group, fileId: a.file_id, images, replaces: a.replaces, ...("owner_text" in a ? { ownerText: a.owner_text as OwnerTextArg[] | undefined } : {}) });
+      const { decision, blocking, text } = await orch.registerAsk(member, { title: a.title, detail: a.detail, options, ...(items ? { items } : {}), rec: a.rec, group: a.group, fileId: a.file_id, images, replaces: a.replaces, ...("owner_text" in a ? { ownerText: a.owner_text as OwnerTextArg[] | undefined } : {}),
+        ...("reversible" in a || "undo" in a ? { provisional: { reversible: a.reversible as boolean | undefined, undo: a.undo as string | undefined } } : {}) });
       return blocking ? { text, wait: { decisionId: decision.id } } : { text };
     },
   ),
@@ -1017,8 +1019,9 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       source_message_id: text.describe("그렇게 답한 대표 글 번호(#msg_…)"),
     }),
     async (orch, member, a) => {
-      const decision = await orch.answerDecisionAsSecretary(member, { decisionId: a.decision_id, choice: a.choice ?? null, note: a.note ?? null, sourceMessageId: a.source_message_id, ...("user_quote" in a && a.user_quote ? { quote: a.user_quote as string } : {}),
+      const decision = await orch.answerDecisionAsSecretary(member, { decisionId: a.decision_id, choice: a.choice ?? null, note: a.note ?? null, sourceMessageId: a.source_message_id, ...("user_quote" in a && a.user_quote ? { quote: a.user_quote as string } : {}), ...("hold" in a && a.hold ? { hold: true as const } : {}),
         ...(a.items ? { items: a.items.map(({ item, ...rest }: { item: string; choice?: string; note?: string; quote: string }) => ({ id: item, ...rest })) } : {}) });
+      if ("hold" in a && a.hold) return reply(`결재 #${decision.id} 는 대표가 답할 때까지 시작하지 않습니다. 카드는 열려 있습니다. 대표에게 짧게 답하세요`);
       if (decision.items && a.items) {
         const left = openItems(decision.items);
         return reply(`결재 #${decision.id} 의 항목 ${a.items.length}개에 대표 말로 답했습니다. ${left.length ? `남은 항목: ${left.map((i) => `${i.id}. ${i.title}`).join(", ")}. 카드에 남아 있으니 대표에게 짧게 알리고, 짐작해 채우지 마세요` : "모두 답했습니다. 대표에게 짧게 답하세요"}`);
@@ -1130,6 +1133,8 @@ function secretaryBoardView(orch: ToolHost, member: Member) {
       // 0.3.1(T10): 메모가 필요한 선택지(needsNote)·자료 id 도 싣는다(비서가 카드가 묻는 것을 함께 묻고 자료를 잇게).
       ...(d.items ? {} : { options: d.options.map((o) => ({ k: o.k, label: o.label, ...(o.desc ? { desc: o.desc } : {}), ...(o.needsNote ? { needsNote: true } : {}) })), ...(d.rec ? { rec: d.rec } : {}) }),
       ...(d.fileId ? { fileId: d.fileId } : {}),
+      // 0.4.0(S2): 답이 없으면 추천안으로 먼저 하는 카드(waiting 시작 전, running 하는 중, done 마침, held 대표가 기다리게 함).
+      ...(d.provisional ? { provisional: { state: d.provisional.state, ...(d.provisional.state === "waiting" ? { startsAt: d.provisional.startsAt } : {}), ...(d.provisional.itemIds ? { items: d.provisional.itemIds } : {}) } } : {}),
       // 사용 한도·도구 승인 카드와 0.4.0 의 올리기·켜기 카드는 대표만 답한다(decision_answer 가 거절한다).
       ...(d.kind || serverCards(orch.store).ownerOnly(d.id) ? { ownerOnly: true } : {}),
     })),
@@ -1306,7 +1311,15 @@ export interface FlowArgs { shape: z.ZodRawShape; describe?: string }
 type FlowArgsTable = Readonly<Record<FlowFlag, Partial<Record<ToolName, FlowArgs>>>>;
 const FLOW_ARGS: FlowArgsTable = { interject: { team_assign: { shape: {
   amends: z.boolean().optional().describe("그 직원이 지금 하는 일을 고치거나 보태는 지시면 true. 대표가 그렇게 쓴 문장을 user_quote 로 함께 싣는다. 새 일이면 넣지 않는다"),
-}, describe: "일하는 중인 직원의 지금 일을 고치는 지시면 amends 를 true 로 준다. 대표 원문이 서버에서 확인되면 하던 일을 멈추지 않고, 지금 하는 작업 하나가 끝날 때 읽는다." } }, provisional: {}, github: {}, programs: {} };
+}, describe: "일하는 중인 직원의 지금 일을 고치는 지시면 amends 를 true 로 준다. 대표 원문이 서버에서 확인되면 하던 일을 멈추지 않고, 지금 하는 작업 하나가 끝날 때 읽는다." } }, provisional: {
+  ask: { shape: {
+    reversible: z.boolean().optional().describe("답이 없으면 추천안으로 먼저 해도 되는 일이면 true. 내 브랜치의 코드만 바꾸고 커밋을 되돌리면 끝나는 일만이다. 배포·삭제·돈·공개·시안 고르기에는 쓰지 않는다"),
+    undo: oneLineOpt(UNDO_MAX).optional().describe(`대표가 다른 답을 고르면 어떻게 되돌리는지 한 줄(${UNDO_MAX}자까지). reversible 과 함께 준다`),
+  }, describe: "추천안이 있고 쉽게 되돌릴 수 있는 코드 일이면 reversible 과 undo 를 함께 준다. 정한 시간 안에 답이 없으면 서버가 추천안으로 먼저 시작하라고 알린다." },
+  decision_answer: { shape: {
+    hold: z.literal(true).optional().describe("대표가 '그건 내가 답할 때까지 기다려'라고 했을 때만 true. 답이 없으면 추천안으로 먼저 시작하는 카드를 멈춰 둔다. choice·note·items 와 함께 주지 않는다"),
+  }, describe: "대표가 답 대신 기다리라고 하면 hold 만 준다." },
+}, github: {}, programs: {} };
 const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
   run: tool(
     "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령(빌드·시험)에는 쓰지 않는다.",

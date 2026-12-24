@@ -70,6 +70,7 @@ import { v040Capabilities } from "./project-flow.ts";
 import { Changes } from "./changes.ts";
 import { changeRoutes } from "./routes/changes.ts";
 import { flowRoutes } from "./routes/flow.ts";
+import { agentBuildRoutes, buildQueueRoutes } from "./routes/build-queue.ts";
 import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
@@ -457,6 +458,7 @@ const AnswerSchema = z.object({
   items: z.array(z.object({ id: z.string().min(1).max(10), choice: z.string().nullable().optional(), note: z.string().nullable().optional() })).min(1).max(ITEMS_MAX).optional(),
 });
 // 0.3.1(R4): 결재 다시 답하기. 계약 머리와 상관없이 늘 엄격하다(모르는 칸 400).
+const ProvisionalSchema = z.strictObject({ action: z.enum(["hold", "resume", "start_now"]) });
 const ReanswerSchema = z.strictObject({
   expectedVersion: nonEmpty,
   choice: z.string().nullable().optional(),
@@ -1496,6 +1498,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----
     ...flowRoutes(kit),
+    ...buildQueueRoutes(kit),
     ...scheduleRoutes(kit),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome) }),
@@ -1627,6 +1630,13 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const decision = store.requireDecision(id!);
       if (decision.kind !== "usage_limit") throw new ApiError(400, "사용 한도 알림만 닫을 수 있습니다", "usage_notice_only");
       return Response.json(decision.status === "closed" ? decision : store.setDecisionStatus(decision.id, "closed"));
+    }),
+    route("POST", "/api/decisions/:id/provisional", async (req, url, [id]) => {
+      strictQuery(url, []);
+      store.requireDecision(id!);
+      const { action } = await parseBody(req, ProvisionalSchema);
+      if (!orch.setProvisional) throw new ApiError(501, "지원하지 않습니다", "unsupported");
+      return Response.json(orch.setProvisional(id!, action));
     }),
     route("POST", "/api/decisions/:id/reopen", async (_req, _url, [id]) => {
       store.requireDecision(id!);
@@ -1883,6 +1893,8 @@ function agentRoutes({ store, orch }: ServerContext, member: Member): Route[] {
       const body = await parseBody(req, z.strictObject({ sessionId: z.string().min(1).max(128), hookEvent: z.string().min(1).max(64) }));
       return Response.json({ context: orch.claimInterject?.(member, body) ?? null });
     }),
+    // 0.4.0(S3): 팀장의 CLI 가 명령을 돌리기 바로 전에 묻는다. 무거운 빌드면 차례가 될 때까지 50초씩 기다린다.
+    ...agentBuildRoutes(store, member, { route, parseBody, strictQuery }),
     route("POST", "/agent/permission/wait", async (req, url) => {
       strictQuery(url, []);
       const { id } = await parseBody(req, ToolPermissionWaitSchema);

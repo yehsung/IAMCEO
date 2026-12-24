@@ -121,8 +121,13 @@ import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from ".
 import { SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
 import { lateReason } from "./late-reason.ts";
+import { BuildLane, installBuildLane } from "./build-lane.ts";
+import { DraftClear } from "./cards/draft-clear.ts";
+import { geminiInjectDir } from "./runner/gemini-inject.ts";
+import { ProvisionalFlows, type ProvisionalAction } from "./flows/provisional.ts";
+import { provisionalBook } from "./provisional-book.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
-import { flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
+import { buildQueueOn, flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { talksAsSecretary, turnOnHqSecretary } from "./hq-secretary.ts";
 import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
@@ -724,6 +729,11 @@ export class Orchestrator implements OrchestratorApi {
   readonly deliveryRecovery: DeliveryRecovery;
   /** 0.4.0(S1): 일하는 중인 Claude 팀장에게 하던 일을 멈추지 않고 글을 전한다. */
   readonly interject: Interjector;
+  /** 0.4.0(S3): 무거운 빌드 줄(server/build-lane.ts). 꺼져 있으면 아무것도 하지 않는다. */
+  readonly builds: BuildLane;
+  /** 0.4.0(S12): 입력칸에 쓰던 글이 남아 지시가 막히면 묻는 카드(server/cards/draft-clear.ts). */
+  private readonly draftClear: DraftClear;
+  private readonly provisional: ProvisionalFlows;
   private readonly deliveryEpoch = randomUUID();
   private readonly config: OrchestratorDeps["config"];
   private readonly runners: Map<Backend, Runner>;
@@ -739,6 +749,7 @@ export class Orchestrator implements OrchestratorApi {
   private tick: ReturnType<typeof setInterval> | null = null;
   private closed = false;
   private lastDeliveryNoticeCheck = 0;
+  private lastProvisionalCheck = 0;
   readonly apiRecovery: ApiRecovery;
   private readonly notifier: ((title: string, body: string) => void) | null;
   /** 보관 전에 넘겨받은 칸을 끝내는 중인 프로젝트. 전달은 보관된 것처럼 멈춘다. */
@@ -846,6 +857,28 @@ export class Orchestrator implements OrchestratorApi {
         this.scheduleRecoveryCheck();
       },
     });
+    this.builds = installBuildLane(this.store, new BuildLane({
+      store: this.store,
+      runDir: join(this.config.home, "run"),
+      freeBytes: () => (deps.disk ?? probeDisk)(this.config.home)?.freeBytes ?? null,
+      ownerTurn: memberId => { const rt = this.runtime(memberId); return !!rt.direct || this.deliveryRequestIds(rt.turn?.deliveries ?? []).length > 0; },
+      readyNow: memberId => this.interject.readyNow(memberId),
+      resumed: memberId => { const member = this.store.getMember(memberId); if (member) this.noteToolProgress(member); },
+    }));
+    this.draftClear = new DraftClear({
+      store: this.store,
+      draft: async member => { const runner = this.runners.get(this.backendOf(member)); return runner instanceof CoreRunner ? runner.unsentDraft(this.runnerMember(member, this.store.requireProject(member.projectId))) : null; },
+      clear: async (member, expected) => { const runner = this.runners.get(this.backendOf(member)); return runner instanceof CoreRunner ? runner.clearDraft(this.runnerMember(member, this.store.requireProject(member.projectId)), expected) : "changed"; },
+      asked: decision => this.notifyInbox(textRef("notice.decision.title", { name: decision.who }), decision.title),
+      stuck: (member, id) => {
+        const ref = textRef("chat.draft_stuck", { name: member.name });
+        const message = this.store.createMessage({ id, projectId: member.projectId, memberId: member.id, who: "시스템", kind: "막힘", text: ref });
+        this.noteMemberAlert(member, ref, true);
+        this.notifyInbox(message.title, message.body);
+      },
+      cleared: memberId => void this.recheckMemberDelivery(memberId),
+    });
+    this.store.setBuildWait(memberId => this.builds.waitOf(memberId));
     projectFlows(this.store).onChange((_projectId, before, after) => { if (before.interject !== after.interject) this.interject.sweep(); });
     this.restartReopen = new RestartReopen({
       store: this.store,
@@ -972,6 +1005,7 @@ export class Orchestrator implements OrchestratorApi {
       wakeAsk: decisionId => this.memberFlows.wakeAsk(decisionId),
       wakeInbox: memberId => this.memberFlows.wakeInbox(memberId),
       reportText: message => this.memberFlows.reportText(message),
+      interjectNow: delivery => this.interject.offer(delivery),
     });
     this.scheduleRunner = new ScheduleRunner({ store: this.store, paused: () => this.closed || this.recovering, pump: memberId => this.pump(memberId),
       send: (projectId, req, record) => this.ownerFlows.sendUserMessage(projectId, req, { scheduled: { record } }) });
@@ -1013,6 +1047,7 @@ export class Orchestrator implements OrchestratorApi {
         if (serverCards(this.store).ownerOnly(decisionId)) throw new ApiError(403, ERROR_CODES.owner_only_card.ko, "owner_only_card");
         return this.ownerFlows.answerDecision(decisionId, req, relayed);
       },
+      holdProvisional: decisionId => this.provisional.act(decisionId, "hold"),
       stopForCancel: (member, delivery, sourceId) => this.stopForCancel(member, delivery, sourceId),
       noteAnswered: memberId => this.secretaryTurns.noteSecretaryAnswered(memberId),
       // 재실측 문제 12: 같은 흐름의 다음 소식이 곧 올 수 있으면 소식 창을 잠깐 더 연다(시험이 timings.secretaryChat 으로 덮는다).
@@ -1071,6 +1106,8 @@ export class Orchestrator implements OrchestratorApi {
       turnEndRunning: memberId => this.worktreeTurnEnding.has(memberId),
       ...(this.timings.mergeTurnWaitMs !== undefined ? { mergeTurnWaitMs: this.timings.mergeTurnWaitMs } : {}),
     });
+    this.provisional = new ProvisionalFlows({ store: this.store, git: this.worktrees.git, home: this.config.home,
+      injectDir: memberId => geminiInjectDir(join(geminiRunDir(this.config.home, memberId), "rules.md"), memberId), closed: () => this.closed, pump: memberId => this.pump(memberId) });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
       store: this.store,
@@ -1672,6 +1709,8 @@ export class Orchestrator implements OrchestratorApi {
    * The same 20s threshold and execution timestamps apply to every observation writer. */
   private executionObservation(member: Member, observation: NonNullable<Member["statusObservation"]>, status: string = member.status): NonNullable<Member["statusObservation"]> {
     if (this.apiRecovery?.holdReason(member.id) && ["network_outage", "usage_limit"].includes(member.statusObservation?.error?.code ?? "") && !observation.error) return { ...observation, error: member.statusObservation!.error };
+    // 0.4.0(S3): 빌드 차례를 기다리는 중이면 출력이 없는 것이 정상이다.
+    if (this.builds.waitOf(member.id)) return observation;
     if (observation.source !== "core" || observation.freshness !== "fresh" || observation.ownership !== "verified" || observation.error || ["blocked", "waiting"].includes(status)) return observation;
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
     let run = this.store.listPendingExecutions().find(run => run.memberId === member.id && run.identity.sessionGeneration === generation && run.identity.terminalId === member.paneId);
@@ -2481,7 +2520,8 @@ export class Orchestrator implements OrchestratorApi {
 
   private onTick(): void {
     this.tickStep("api_recovery", () => void this.apiRecovery.tick().catch(e => console.warn("API 복구 확인 실패:", e)));
-    this.tickStep("delayed_notice", () => { if (Date.now() - this.lastDeliveryNoticeCheck >= 30_000) { this.lastDeliveryNoticeCheck = Date.now(); this.notifyDelayedDeliveries(); } });
+    this.tickStep("delayed_notice", () => { if (Date.now() - this.lastDeliveryNoticeCheck >= 30_000) { this.lastDeliveryNoticeCheck = Date.now(); void this.draftClear.check(); this.notifyDelayedDeliveries(); } });
+    this.tickStep("provisional", () => { if (Date.now() - this.lastProvisionalCheck >= 30_000) { this.lastProvisionalCheck = Date.now(); this.provisional.tick(); } });
     // Gemini 모델 캐시가 없으면(agy 를 나중에 깔았거나 앞 갱신이 실패) 뒤에서 다시 건다. 파일은 10분에 한 번만 본다.
     // 쓰는 근거가 없어 건너뛴 갱신도 여기서 한다(Gemini 팀장을 처음 만든 뒤의 첫 틱).
     this.tickStep("gemini_models", () => this.geminiModels?.ensure());
@@ -2582,6 +2622,7 @@ export class Orchestrator implements OrchestratorApi {
     if (this.tick) clearInterval(this.tick);
     if (this.healthTimer) clearInterval(this.healthTimer);
     this.systemWatch?.stop();
+    this.builds.close();
     this.workFolders.stop();
     for (const timer of this.turnEndRetries) clearTimeout(timer);
     this.turnEndRetries.clear();
@@ -3223,6 +3264,12 @@ export class Orchestrator implements OrchestratorApi {
 
   dropTodoV2(todoId: string, request: { reason?: string }, precondition: RevisionPrecondition): Promise<TodoWriteResult> {
     return this.ownerFlows.dropTodoV2(todoId, request, precondition);
+  }
+
+  /** 0.4.0(S2): 추천안으로 먼저 하기를 기다리게 하거나(hold) 다시 켜거나(resume) 바로 시작한다. */
+  setProvisional(decisionId: string, action: ProvisionalAction): Decision {
+    this.requireActive(this.store.requireProject(this.store.requireDecision(decisionId).projectId));
+    return this.provisional.act(decisionId, action);
   }
 
   reopenDecision(decisionId: string): Promise<Decision> {
@@ -5282,6 +5329,8 @@ export class Orchestrator implements OrchestratorApi {
     const verdict = this.store.pumpVerdict(member.id);
     // 방금 올린 결재의 답을 3분 기다리는 중이다. 곧 풀린다.
     if (verdict?.code === "ask_hold") return;
+    // 0.4.0(S12): 입력칸에 남은 글은 카드로 물었다. 같은 까닭으로 또 알리지 않는다.
+    if (this.draftClear.covers(member, d)) return;
     const wait = this.store.deliveryWait(d).waitReason;
     // 검토 뒤: 대표가 이미 그 까닭의 알림을 받았거나(한도 카드·장애 글·승인 창) 할 일이 없는 대기(동시 상한·보관)는 막힘으로 알리지 않는다.
     // 그 대기가 풀린 뒤에도 30분 넘게 막혀 있으면 그때의 사유로 다시 본다(막힘 표시는 알릴 때만 적는다).
@@ -5359,7 +5408,7 @@ export class Orchestrator implements OrchestratorApi {
   private silentRun(member: Member, now: number): boolean {
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
     const run = this.store.listPendingExecutions().filter(r => r.memberId === member.id && r.identity.sessionGeneration === generation).at(-1);
-    if (!run) return false;
+    if (!run || this.builds.waitOf(member.id)) return false;
     const last = Date.parse(run.lastProgressAt ?? run.startedAt ?? run.inputReceivedAt ?? run.createdAt);
     return Number.isFinite(last) && now - last >= DELAY_SILENT_RUN_MS;
   }
@@ -5923,7 +5972,8 @@ export class Orchestrator implements OrchestratorApi {
   private launchMember(member: Member, project: Project): RunnerMember {
     const base = this.runnerMember(member, project);
     const worktreeLaunch = this.worktreeLaunch(member, project);
-    return { ...base, ...(worktreeLaunch ? { worktreeLaunch } : {}), ...(this.interject.on(member) ? { interject: true as const } : {}) };
+    return { ...base, ...(worktreeLaunch ? { worktreeLaunch } : {}), ...(this.interject.on(member) ? { interject: true as const } : {}),
+      ...(buildQueueOn(this.store) && member.kind !== "secretary" && base.permissionMode === "bypassPermissions" && (base.cli === "claude" || base.cli === "gemini") ? { buildQueue: true as const } : {}) };
   }
 
   /**
@@ -5958,7 +6008,8 @@ export class Orchestrator implements OrchestratorApi {
       if (role === "own") {
         const wt = this.store.getWorktreeForMember(member.id)!;
         const out = worktreeOutPath(project.cwd, wt.dir);
-        Object.assign(ctx, { worktree: realOrSelfPath(wt.path), outDir: realOrSelfPath(out), branch: wt.branch, base: wt.baseRef });
+        const provisional = provisionalBook(this.store).blockOf(member.id);
+        Object.assign(ctx, { worktree: realOrSelfPath(wt.path), outDir: realOrSelfPath(out), branch: wt.branch, base: wt.baseRef, ...(provisional ? { provisional } : {}) });
         addDirs.push(out);
         if (member.cli === "codex") addDirs.push(commonDir);
       }

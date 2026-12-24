@@ -59,6 +59,8 @@ export interface RunnerMember {
   worktreeLaunch?: { role: "own" | "shared" | "lead" | "lead-merge"; guard: import("../git-guard.ts").GitGuardConfig; addDirs: string[] };
   /** 0.4.0(S1): 하던 턴에 글을 넣는 PostToolBatch 훅을 싣고 띄운다(interject-hook.ts). 바로 말 전하기를 켠 프로젝트의 Claude 팀장·총괄에만 있다. */
   interject?: true;
+  /** 0.4.0(S3): 무거운 빌드를 줄 세우는 훅을 싣고 띄운다(build-hook.ts·gemini-tool-hook.ts). 줄을 켠 서버의 '모두 허용' 세션(Claude·Gemini)에만 있다. */
+  buildQueue?: true;
   /**
    * 0.3.0: 폴더 신뢰 창의 경로로 cwd 말고도 받아들일 폴더. 작업본 기록(active|removed)이 있는 팀장에게만 그 프로젝트 폴더(project.cwd) 하나가 있다
    * (Orchestrator.runnerMember). Claude Code 2.1.353 은 작업본 안에서 띄우면 'Trust this repository?' 창에 작업본이 아니라 본 저장소 폴더를 보인다
@@ -179,6 +181,10 @@ export interface DeliveryReceipt {
   source: "transport" | "claude_log" | "codex_log" | "gemini_log";
 }
 
+/** 0.4.0(S12, A-8): 입력칸에 보내지 않은 채 남은 글. hash 는 공백을 뺀 글의 지문이다. */
+export interface UnsentDraft { terminalId: string; hash: string; text: string }
+/** cleared 지웠다, changed 글이나 터미널이 달라졌다, busy 지금은 지울 수 없어 키를 누르지 않았다, unknown 눌렀는데 결과를 모른다. */
+export type ClearDraftResult = "cleared" | "changed" | "busy" | "unknown";
 /**
  * input_busy: 빈 입력칸을 확인하지 못했다(사람이 쓰던 글, 선택 창·승인 창, 직접 조작권). core 는 남의 글을 지우지 않고 넣지 않는다.
  */

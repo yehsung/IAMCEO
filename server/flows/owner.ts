@@ -20,6 +20,7 @@ import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
 import type { RelayedAnswer } from "./secretary.ts";
 import type { CheckItem } from "../checks/book.ts";
+import { provisionalBook, type ProvisionalAnswer } from "../provisional-book.ts";
 import { assignedText, assignItems, noteDecisionChanged, noteDecisionMemo, noteItemMemos, openMemoItems } from "./checks.ts";
 import { clipLine, noteDigest, secretaryBook } from "../secretary-book.ts";
 import { langsParam, textRef, type ServerTextParam } from "../../shared/server-text.ts";
@@ -68,6 +69,8 @@ export interface OwnerFlowPort {
   wakeInbox(memberId: string): void;
   /** 직원 보고를 총괄에게 보내는 글(flows/member.ts). */
   reportText(message: Message): string;
+  /** 0.4.0(S1·S2): 하던 턴에 끼워도 되는 전달이다. 없으면(옛 포트) 턴 끝을 기다린다. */
+  interjectNow?(delivery: Delivery): void;
 }
 
 export class OwnerFlows {
@@ -539,6 +542,7 @@ export class OwnerFlows {
     let booting: Promise<void> | null = null;
     const by = relayed ? { secretaryId: relayed.secretary.id, sourceMessageId: relayed.sourceMessageId, quote: relayed.quote, quotes: relayed.quotes ?? new Map<string, string>() } : undefined;
     let memo: CheckItem[] = [];
+    let first: ProvisionalAnswer | null = null, urgent: Delivery | undefined;
     type Written = { decision: Decision; changed: boolean; at?: string | null; before?: Decision; replaced?: DecisionItem[] };
     const { value: { decision, changed }, deliveries } = this.store.transaction(() => {
       const write = (): Written => req.items ? this.store.answerDecisionItems(decisionId, req, by) : this.store.answerDecision(decisionId, req, by);
@@ -564,8 +568,10 @@ export class OwnerFlows {
           for (const d of this.store.listDeliveriesByRef("decision", decision.id, project.id)) if (d.kind === "answer") this.store.supersedeDelivery(d.id, "대표가 결재 답을 바꿔 앞 답 전달을 그만뒀습니다");
           memo = [...new Map([...memo, ...openMemoItems(this.store, decision)].map(i => [i.id, i])).values()];
         }
+        // 0.4.0(S2): 추천안으로 먼저 한 일이 있으면 확정하거나 바로잡게 한다. 앞 답의 전달을 거둔 뒤에 본다(팀장이 그 글을 봤는지를 전달로 안다).
+        first = provisionalBook(this.store).answered(decision, at);
         // 직접 띄운 직원의 답은 받아 갈 때 카드에서 만든다. 일부만 답한 것은 카드가 열려 있어 그 길로 가지 않으므로 지금 넣는다.
-        if (recipient && (partial || asker?.origin !== "manual")) intents.push({ projectId: project.id, memberId: recipient.id, kind: "answer", text: this.answerText(decision, recipient, at) + (recipient.kind === "worker" ? assignedText(this.store, project.id, memo) : ""), ...(partial ? { refId: partialRef(decision.id, at!) } : { refType: "decision", refId: decision.id }) });
+        if (recipient && (partial || asker?.origin !== "manual")) intents.push({ projectId: project.id, memberId: recipient.id, kind: "answer", text: (first?.head ?? "") + this.answerText(decision, recipient, at) + (recipient.kind === "worker" ? assignedText(this.store, project.id, memo) : "") + (first?.tail ?? ""), ...(partial ? { refId: partialRef(decision.id, at!) } : { refType: "decision", refId: decision.id }) });
         // 0.2.7 묶음 1(점검 D1-6): 이 글은 답을 접수한 순간에 만든다. 그때는 아직 넣기 전이라 '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
         const who = relayed ? `비서가 대표 말 "${quotedInline(normalizeSpace(relayed.quote).slice(0, 200))}"(#${relayed.sourceMessageId})로` : "대표가";
         const changes = replaced.map(i => `${i.id}번 '${quotedInline(i.title)}' ${itemAnswerText(i)} → ${itemAnswerText(decision.items!.find(now => now.id === i.id)!)}`).join(", ");
@@ -576,12 +582,15 @@ export class OwnerFlows {
       });
       const answer = answered.deliveries.find(d => d.kind === "answer");
       if (answer && this.store.getMember(answer.memberId)?.kind === "worker") assignItems(this.store, memo, answer);
+      if (answer && first) provisionalBook(this.store).noticed(decisionId, answer.id);
+      if ((first as ProvisionalAnswer | null)?.urgent) urgent = answer;
       return answered;
     });
     if (!changed) return decision;
     if (booting) void (booting as Promise<void>).catch(e => console.warn("결재 답을 받을 총괄을 띄우지 못했습니다:", (e as Error).message));
     this.port.wakeAsk(decisionId);
     if (decision.memberId) this.port.wakeInbox(decision.memberId);
+    if (urgent) this.port.interjectNow?.(urgent);
     for (const id of new Set(deliveries.map(d => d.memberId))) void this.port.pump(id);
     const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
     if (asker && asker.origin !== "manual") this.port.refreshWaiting(asker.id);
@@ -615,6 +624,7 @@ export class OwnerFlows {
     const project = this.store.requireProject(card.projectId);
     this.port.requireActive(project);
     const pumps = new Set<string>();
+    let urgent: Delivery | undefined;
     const { decision, changed } = this.store.transaction(() => {
       const result = this.store.reanswerDecision(decisionId, req);
       if (!result.changed) return result;
@@ -633,9 +643,14 @@ export class OwnerFlows {
       const seen = left.some(d => d.status !== "failed");
       for (const d of left) this.store.supersedeDelivery(d.id, "대표가 결재 답을 바꿔 앞 답 전달을 그만뒀습니다");
       if (recipient && asker?.origin !== "manual") {
+        const first = provisionalBook(this.store).answered(decision);
         const answer = this.answerText(decision, recipient) + assignedText(this.store, project.id, memo);
-        const text = seen ? [formatAnswerChangeHead(decision, previous), answer, ANSWER_CHANGE_TAIL].join("\n") : answer;
-        assignItems(this.store, memo, this.store.enqueue({ projectId: project.id, memberId: recipient.id, kind: "answer", text, refType: "decision", refId: decision.id }));
+        const text = (first?.head ?? "") + (seen ? [formatAnswerChangeHead(decision, previous), answer, ANSWER_CHANGE_TAIL].join("\n") : answer) + (first?.tail ?? "");
+        const sent = this.store.enqueue({ projectId: project.id, memberId: recipient.id, kind: "answer", text, refType: "decision", refId: decision.id });
+        assignItems(this.store, memo, sent);
+        if (first) provisionalBook(this.store).noticed(decision.id, sent.id);
+        // 0.4.0(S2): 먼저 하던 추천안을 아직 하고 있으면 하던 턴에 끼운다.
+        if (first?.urgent) urgent = sent;
         pumps.add(recipient.id);
       }
       const was = answerLabel(decision, previous), now = answerLabel(decision, decision);
@@ -662,6 +677,7 @@ export class OwnerFlows {
     if (!changed) return decision;
     this.port.wakeAsk(decisionId);
     if (decision.memberId) this.port.wakeInbox(decision.memberId);
+    if (urgent) this.port.interjectNow?.(urgent);
     for (const id of pumps) void this.port.pump(id);
     const asker = decision.memberId ? this.store.getMember(decision.memberId) : null;
     if (asker && asker.origin !== "manual") this.port.refreshWaiting(asker.id);

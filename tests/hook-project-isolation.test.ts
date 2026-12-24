@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { EMPTY_BUNFIG } from "../server/runner/bun-script.ts";
 import { hookEventsDir, hookEventsFile, hookSettings } from "../server/runner/hooks.ts";
+import { buildHooks } from "../server/runner/build-hook.ts";
 import { permissionHook } from "../server/runner/permission-hook.ts";
 import { writeStatuslineWrapper } from "../server/runner/statusline.ts";
 
@@ -107,6 +108,24 @@ describe("승인 훅은 작업 폴더의 preload·.env 를 읽지 않는다", ()
     expect(existsSync(work.marker)).toBe(false);
     expect(proxy.seen).toEqual([]);
   }, 30_000);
+});
+
+describe("빌드 줄 훅도 작업 폴더의 preload·.env 를 읽지 않는다", () => {
+  test("프록시가 있는 폴더·환경에서도 이 Mac 의 서버로만 묻고, 빌드 명령이 작업 폴더의 설정으로 바뀌지 않는다", async () => {
+    const proxy = fakeProxy(), work = project(proxy.url), seen: (string | null)[] = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) { seen.push(new URL(req.url).pathname, req.headers.get("authorization")); return Response.json({ state: "granted", ticket: "bt_1", prefix: "true\n" }); } });
+    cleanups.push(() => server.stop(true));
+    const run = join(temp(), "run"), hooks = buildHooks({ runDir: run, mcpConfigFile: mcpConfig(`http://127.0.0.1:${server.port}`) });
+    const command = (hooks.PreToolUse as { hooks: { command: string }[] }[])[0]!.hooks[0]!.command;
+    expect(command).toContain(`--config='${join(run, EMPTY_BUNFIG)}' --no-env-file`);
+    expect(command).not.toContain("member-token-secret");
+    const out = await runIn(work.dir, command, JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "t", cwd: work.dir, tool_input: { command: "swift build" } }), { HTTP_PROXY: proxy.url, http_proxy: proxy.url, NO_PROXY: "example.internal" });
+    expect(out.code).toBe(0);
+    expect(JSON.parse(out.stdout).hookSpecificOutput.updatedInput).toEqual({ command: "true\nswift build" });
+    expect(existsSync(work.marker)).toBe(false);
+    expect(proxy.seen).toEqual([]);
+    expect(seen).toEqual(["/agent/build-slot", "Bearer member-token-secret"]);
+  });
 });
 
 describe("기록 훅·상태줄도 작업 폴더의 preload·.env 를 읽지 않는다", () => {

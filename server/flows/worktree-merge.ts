@@ -22,6 +22,7 @@ import { langsParam, renderServerText, textRef, type ServerTextCode, type Server
 import type { ChangeRisk, Member, OwnerRequest, Project, WorktreeRecord } from "../../shared/types.ts";
 import { Changes } from "../changes.ts";
 import { V040_READY } from "../project-flow.ts";
+import { provisionalBook } from "../provisional-book.ts";
 import { secretaryBook } from "../secretary-book.ts";
 import { isPm } from "../secretary.ts";
 import { serverCards } from "../server-cards.ts";
@@ -210,6 +211,11 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   const wt = pickTarget(store, project, input);
   const kept = wt.state === "kept";
   const member = wt.memberId ? store.getMember(wt.memberId) : null;
+  // 1b. 추천안으로 먼저 한 일은 대표의 답을 받고(다르면 바로잡고) 나서 들어간다. 팀장이 빠져 남은 작업본에는 보고할 이가 없으므로, 카드가 끝났으면 대표가 정한 때만 들인다.
+  const open = provisionalBook(store).blockOn(project.id, wt.id);
+  const refuseOpen = () => new ApiError(409, `${ERROR_CODES.merge_provisional_open.ko} (#${open!.id})`, "merge_provisional_open");
+  const keptOpen = !!open && kept && open.status !== "open";
+  if (open && !keptOpen) throw refuseOpen();
   // 2. 일하는 중이 아님(active 만. kept 는 팀장이 없다). 거절하면 부른 쪽이 '반영 기다림' 표시를 남긴다: 그 팀장의 턴 끝(W9)이 이 총괄·PM 을 한 번 깨운다.
   //    표시는 돌려준 뒤가 아니라 여기서 바로 남긴다: 본 때와 표시한 때 사이에 턴이 끝나면 깨울 이가 없다.
   if (!kept && member && memberBusy(ctx, member)) {
@@ -235,6 +241,13 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (commits === 0) throw wtError(409, "merge_nothing");
   // 5. 근거(대표 원문 또는 pmMayMerge, 비서 모드 PM 이면 이어진 요청과 시각을 맞춘다).
   const basis = opts.basis === "check" ? judgeBasis(ctx, lead, wt, input) : null;
+  // 5b. 대표가 정하지 않은 채 카드가 닫힌, 먼저 한 커밋이 남아 있으면 'PM 이 알아서 반영'으로는 넣지 않는다. 카드(basis 없음)는 대표가 보고 누른다.
+  if (basis && basis.kind !== "quote") {
+    if (keptOpen) throw refuseOpen();
+    for (const card of provisionalBook(store).ownerless(project.id, wt.id)) {
+      if (await firstCommitsLeft(git, project.cwd, B, T, card)) throw new ApiError(409, `${ERROR_CODES.merge_provisional_owner.ko} (#${card.id})`, "merge_provisional_owner");
+    }
+  }
   // 6. 크기: 커밋 수·바뀐 파일 수·원격에서 온 커밋(자기 브랜치를 올린 원격 ref 는 빼고 센다).
   const changedFiles = await git.run(project.cwd, ["diff", "--name-only", "-z", `${B}...${T}`], { timeoutMs: WT_TIMEOUTS.read });
   const local = await countOf(git, project.cwd, ["rev-list", "--count", `${B}..${T}`, "--not", "--exclude=*/iamceo/*", "--remotes"]);
@@ -272,6 +285,26 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (ignored.length) throw withFiles("merge_ignored_overwrite", ignored, ignored.length);
 
   return { ok: true, plan: { project, wt, kept, member, base: B, target: T, commits, files, changed, tree }, basis };
+}
+
+/**
+ * 추천안으로 먼저 한 커밋(시작한 커밋 뒤부터 완료로 보고한 커밋까지)이 되돌리지 않은 채 T 에 남아 있는가. 본판에 이미 들어간 것은 세지 않는다.
+ * 어느 커밋이 그 일의 것인지는 모르므로 그 사이의 것을 모두 본다. 되돌림은 git revert 가 남기는 글로 안다. 읽지 못하면 남은 것으로 본다.
+ */
+async function firstCommitsLeft(git: WorktreeGit, cwd: string, B: string, T: string, card: { base?: string; stop?: string }): Promise<boolean> {
+  if (!card.base) return true;
+  const log = await git.run(cwd, ["log", "--no-merges", "--format=%H%x00%B%x00", T, "--not", B, card.base], { timeoutMs: WT_TIMEOUTS.read });
+  const after = card.stop ? await git.run(cwd, ["rev-list", T, "--not", card.stop], { timeoutMs: WT_TIMEOUTS.read }) : null;
+  if (log.code !== 0) return true;
+  const later = new Set(after?.code === 0 ? after.stdout.split("\n") : []), reverted = new Set<string>(), parts = log.stdout.split("\0");
+  // 새것부터 본다: 되돌린 것을 다시 되돌렸으면 앞의 되돌림은 없던 일이다.
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const sha = parts[i]!.trim(), undone = [...parts[i + 1]!.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)].map(m => m[1]!);
+    if (reverted.has(sha)) continue;
+    if (undone.length) for (const target of undone) reverted.add(target);
+    else if (!later.has(sha)) return true;
+  }
+  return false;
 }
 
 /** 도구 응답 글과, 남은 작업본(kept)을 건드렸는지(대표 할 일의 수를 고쳐 쓴다). */

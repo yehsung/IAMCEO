@@ -581,6 +581,7 @@ export const SERVER_TEXTS = {
   "card.reopen_by_owner_reason": { ko: "{who:이} 닫았던 결재를 대표가 다시 열었습니다(닫은 이유: {reason})", en: "You reopened the decision {who} had closed (reason it was closed: {reason})" },
   // 0.2.7 묶음 4: ask 도구 replaces 로 새 카드가 앞 카드를 대신해 닫힌 이유.
   // 0.2.7 배포 전 확인(문제 3): 내부 번호(#d_…)를 싣지 않는다. 새 카드는 앱의 '새 카드 보기'(replacedBy)로 간다.
+  "card.provisional_started": { ko: "답이 없어 추천안으로 먼저 진행 중입니다. 다른 답을 고르면 되돌립니다.", en: "There was no answer, so work has started on the recommendation. Choose another answer and it will be undone." },
   "card.replaced": { ko: "새 카드로 대체했습니다", en: "Replaced by a newer card" },
   // 0.3.5 목록 결재: 항목을 모르는 옛 앱에 보이는 본문과 선택지.
   "card.items_irreversible": { ko: "되돌리기 어려움", en: "hard to undo" },
@@ -680,6 +681,8 @@ export const SERVER_TEXTS = {
   "worktree.guard_write_other": { ko: "다른 팀장의 작업본은 읽기만 한다.", en: "Only read other leads' worktrees." },
   "worktree.guard_write_shared": { ko: ".worktrees/ 아래는 고치지 않는다(팀장마다의 작업본이다).", en: "Don't change anything under .worktrees/ (those are each lead's worktrees)." },
   "worktree.guard_write_git": { ko: "git 관리 파일(.git)은 직접 고치지 않는다.", en: "Don't edit git's own files (.git) directly." },
+  // 0.4.0(S2): 추천안으로 먼저 하는 동안의 올리기·배포.
+  "worktree.guard_provisional": { ko: "결재 #{decision} 의 추천안으로 먼저 하고 있거나 그 일을 바로잡는 동안에는 {cmd} 를 하지 않는다. 커밋까지만 하고 완료로 보고한다. 대표가 추천안을 고르면 풀린다.", en: "Don't run {cmd} while you are going ahead on the recommendation of decision #{decision}, or putting that work right. Stop at commits and report it done. This lifts when the owner picks the recommendation." },
   // ---- 0.3.0 팀장별 작업본 ③: 완료 보고의 서버 줄·지시 응답 줄(W10), 본판 반영 team_merge 와 그 기동 복구(W11, server/flows/worktree-merge.ts) ----
   "worktree.report_line": { ko: "[서버 확인] 작업본 {branch} · 본판({base})보다 {ahead}커밋 앞섬 · 커밋 안 한 변경 {dirty}", en: "[Server check] Worktree {branch} · {ahead} commits ahead of the main copy ({base}) · {dirty} uncommitted changes" },
   "worktree.uncommitted_on_done": { ko: "커밋 안 한 변경 {count}개({files}). 저장소에 들어갈 코드·시험·문서만 git add <경로> 로 골라 커밋하고, 산출물·스크린샷·임시 파일은 {out} 로 옮기거나 지운 뒤 다시 '완료' 로 보고한다(커밋하지 않은 변경은 본판에 들어가지 않는다)", en: "{count} uncommitted changes ({files}). Commit only the code, tests and docs that belong in the repository with git add <path>; move outputs, screenshots and temporary files to {out} or delete them, then post a done report again (uncommitted changes never reach the main copy)" },
@@ -740,6 +743,22 @@ export const SERVER_TEXTS = {
   "chat.schedule_missed_repeat": { ko: "{when} '{title}' 예약을 제때 하지 못해 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "I missed '{title}' ({when}), so I'm skipping this one. Next is {next}." },
   "chat.schedule_missed_many": { ko: "예약 {count}건을 제때 하지 못했어요. 지금 할 것이 있으면 말해 주세요.", en: "{count} scheduled tasks didn't run on time. Tell me if any should run now." },
   "chat.schedule_skipped": { ko: "지난번 '{title}' 일이 아직 안 끝나서 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "The last '{title}' isn't finished, so I skipped this one. Next is {next}." },
+  // ---- 0.4.0(S12, A-8) 입력칸에 남은 글(server/cards/draft-clear.ts). 비서 모드를 켠 프로젝트에만 있다 ----
+  "card.draft_clear.title": { ko: "{name}에게 지시가 못 들어가고 있어요", en: "Instructions can't reach {name}" },
+  "card.draft_clear": { ko: "터미널 입력창에 쓰던 글이 남아 있어요: \"{text}\"\n\n지우면 기다리던 지시가 이어서 들어가요. 지운 글은 팀장 활동에 남겨 둘게요.", en: "There is unsent text in the terminal's input box: \"{text}\"\n\nIf you clear it, the waiting instructions will go in. The cleared text is kept in the team lead's activity." },
+  "card.draft_clear.option_clear": { ko: "지우고 이어서", en: "Clear it and continue" },
+  "card.draft_clear.option_keep": { ko: "그대로 두기", en: "Leave it" },
+  "card.draft_clear_gone": { ko: "입력창의 글이 없어지거나 바뀌어 닫았습니다", en: "Closed because the text in the input box is gone or has changed" },
+  "chat.draft_stuck": { ko: "{name}에게 지시가 못 들어가고 있어요. 터미널 입력창에 붙여넣은 글이나 긴 글이 남아 있는데, 앱에서 지우면 되살릴 수 없어서 그대로 두었어요. 터미널에서 그 글을 보내거나 지우면 이어서 들어가요.", en: "Instructions can't reach {name}. Pasted or long text is left in the terminal's input box, and it was left alone because it couldn't be recovered if the app cleared it. Send or clear that text in the terminal and they will go in." },
+  "activity.draft_cleared": { ko: "입력창에 남아 있던 글을 지우고 기다리던 전달을 이어 넣습니다. 지운 글: {text}", en: "Cleared the text left in the input box; waiting deliveries continue. Cleared text: {text}" },
+  "activity.draft_clear_busy": { ko: "지금은 입력창의 글을 지울 수 없어 그대로 두었습니다(일하는 중이거나 터미널을 직접 조작하는 중)", en: "The text in the input box was left as is because it can't be cleared right now (working, or the terminal is under manual control)" },
+  "activity.draft_clear_unknown": { ko: "입력창의 글을 지웠는지 확인하지 못했습니다. 터미널에서 확인해 주세요", en: "Couldn't confirm that the text in the input box was cleared. Check the terminal" },
+  // ---- 0.4.0(S3) 빌드 줄(server/build-lane.ts). activity.* 는 활동, build.* 는 그 팀장의 CLI 에게 ----
+  "activity.build_waited": { ko: "다른 빌드가 끝나기를 {minutes}분 기다린 뒤 시작했습니다: {label}", en: "Started after waiting {minutes} min for another build: {label}" },
+  "activity.build_waited_out": { ko: "다른 빌드가 {minutes}분 넘게 끝나지 않아 기다리지 않고 시작했습니다: {label}", en: "Another build was still running after {minutes} min, so this one started without waiting: {label}" },
+  "build.new_message": { ko: "새 글이 왔습니다. 읽고 나서 필요하면 빌드를 다시 하세요.", en: "A new message has arrived. Read it, then run the build again if you still need it." },
+  "build.disk_critical": { ko: "이 Mac의 저장 공간이 {free}뿐이라 빌드를 시작하지 않았습니다. 직접 만든 빌드 결과부터 정리한 뒤 다시 하세요.", en: "This Mac has only {free} free, so the build wasn't started. Clean up build output you created, then try again." },
+  "build.program_waiting": { ko: "다른 빌드가 끝나기를 기다립니다. 차례가 되면 시작합니다.", en: "Waiting for another build to finish. This starts when it's its turn." },
   // ---- 서버의 Mac 스크립트 알림(osascript) 전용. 앱 표에는 넣지 않는다 ----
   "notice.api_usage.title": { ko: "API 연결·사용 한도", en: "Internet connection · usage limit" },
   "notice.approval_wait.title": { ko: "{name} 승인 대기", en: "{name} is waiting for approval" },

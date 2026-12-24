@@ -179,7 +179,10 @@ describe("도구와 지침의 자리", () => {
     expect(flowRoles(f.store, id)).toEqual({});
     expect(flowRoles(f.store, id, ALL)).toEqual({ FLOW: { interject: true, provisional: true, programs: true } });
     const vars = { PROJECT: "예시", NAME: "이름", ROLE: "", CONDUCTOR: "총괄" };
-    for (const kind of ["conductor", "pm", "worker", "secretary", "root"] as const) expect(renderRole(kind, { ...vars, FLOW: { interject: true, provisional: true, github: true } })).toBe(renderRole(kind, vars));
+    for (const kind of ["conductor", "pm", "worker", "secretary", "root"] as const) expect(renderRole(kind, { ...vars, FLOW: { interject: true, provisional: false, github: true } })).toBe(renderRole(kind, vars));
+    // provisional 조각도 채워졌다(S2). 총괄·PM·팀장에게만 한 덩어리가 더 붙고, 비서와 뿌리 지침은 켜도 그대로다.
+    for (const kind of ["secretary", "root"] as const) expect(renderRole(kind, { ...vars, FLOW: { provisional: true } })).toBe(renderRole(kind, vars));
+    for (const kind of ["conductor", "pm", "worker"] as const) expect(renderRole(kind, { ...vars, FLOW: { provisional: true } })).toContain("## 추천안으로 먼저 하기");
     // programs 조각은 채워졌다(S9). 팀장 말고는 켜도 그대로이고, 끈 프로젝트의 팀장도 그대로다(위 flowRoles 가 {} 인 것과 함께).
     for (const kind of ["conductor", "pm", "secretary", "root"] as const) expect(renderRole(kind, { ...vars, FLOW: { programs: true } })).toBe(renderRole(kind, vars));
     expect(renderRole("worker", { ...vars, FLOW: { programs: false } })).toBe(renderRole("worker", vars));

@@ -1,0 +1,321 @@
+/** 0.4.0(S3): 빌드 줄(server/build-lane.ts). 차례·상한·되찾기는 가짜 시계와 프로세스 목록으로, 서로 기다리는 경우는 실제 셸로 본다. 진짜 빌드 대신 이름만 같은 작은 스크립트를 쓴다. */
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BUILD_LIMITS, BuildLane, installBuildLane, type BuildLanePort } from "../server/build-lane.ts";
+import { Bus } from "../server/bus.ts";
+import { openDb } from "../server/db.ts";
+import type { Proc } from "../server/process-tree.ts";
+import { saveBuildQueueSetting, V040_READY } from "../server/project-flow.ts";
+import { Store } from "../server/store.ts";
+import type { BuildTicket } from "../shared/types.ts";
+
+const ready = V040_READY as { buildQueue: boolean };
+beforeAll(() => { ready.buildQueue = true; });
+afterAll(() => { ready.buildQueue = false; });
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
+const GiB = 1024 ** 3;
+
+function setup(options: { slots?: 1 | 2 | 3; on?: boolean; real?: boolean; limits?: BuildLanePort["limits"] } = {}) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-build-lane-"))), run = join(home, "run");
+  mkdirSync(run);
+  const db = openDb(join(home, "iamceo.db")), store = new Store(db, new Bus());
+  const project = store.createProject({ name: "시범 앱", cwd: home });
+  const [a, b, c] = ["하나", "둘", "셋"].map((name, i) => store.createMember({ projectId: project.id, handle: `m${i}`, name, kind: "worker", cwd: home }));
+  saveBuildQueueSetting(store, { enabled: options.on !== false, slots: options.slots ?? 1 });
+  const world = { at: Date.now(), free: 100 * GiB as number | null, owner: new Set<string>(), ready: new Map<string, string[]>(), procs: [] as Proc[] | null, resumed: [] as string[] };
+  const open = () => {
+    const lane = installBuildLane(store, new BuildLane({ store, runDir: run, freeBytes: () => world.free, ownerTurn: id => world.owner.has(id), readyNow: id => world.ready.get(id) ?? [], resumed: id => { world.resumed.push(id); },
+      now: () => options.real ? Date.now() : world.at, limits: { pollMs: 40, checkMs: 10, ...options.limits, ...(options.real ? {} : { sweepMs: 3_600_000 }) },
+      ...(options.real ? {} : { table: { list: async pids => world.procs && world.procs.filter(p => !pids || pids.includes(p.pid)), listening: async () => [], folders: async () => new Map(), commands: async () => new Map(), signal: () => { throw new Error("신호를 보내면 안 된다"); } } }) }));
+    store.setBuildWait(id => lane.waitOf(id));
+    return lane;
+  };
+  const lane = open();
+  cleanups.push(() => { lane.close(); db.close(); rmSync(home, { recursive: true, force: true }); });
+  let calls = 0;
+  const ask = (member: { id: string }, command = "swift build", on = lane) => on.request(member, { command, cwd: home, toolUseId: `t${++calls}`, background: false });
+  /** 셸이 자기 번호를 적었다. */
+  const start = (ticket: BuildTicket, pid: number, startedAt = Date.now()) => {
+    if (ticket.state !== "granted") throw new Error(`차례가 아닙니다: ${ticket.state}`);
+    writeFileSync(/> '([^']+)'/.exec(ticket.prefix)![1]!, `${pid}\n`);
+    world.procs!.push({ pid, ppid: 1, pgid: pid, uid: 501, tty: null, bytes: 0, started: `시작 ${pid} ${startedAt}`, startedAt, command: "sh" });
+  };
+  const end = (pid: number) => { world.procs = world.procs!.filter(p => p.pid !== pid); };
+  const texts = (id: string) => store.listActivity(id, 50).map(row => row.textCode).filter(Boolean);
+  return { home, run, store, lane, open, world, a: a!, b: b!, c: c!, ask, start, end, texts };
+}
+const ticketOf = (ticket: BuildTicket) => (ticket as { ticket: string }).ticket;
+
+describe("줄", () => {
+  test("빌드가 아니면 통과, 첫 빌드는 바로, 다음은 앞의 것이 끝난 뒤", async () => {
+    const t = setup();
+    expect(t.ask(t.a, "git status")).toEqual({ state: "pass" });
+    const first = t.ask(t.a);
+    expect(first.state).toBe("granted");
+    expect((first as { prefix: string }).prefix).toBe(`echo $$ > '${t.run}/build/${ticketOf(first)}.pid'; renice -n 10 -p $$ >/dev/null 2>&1\n`);
+    const second = t.ask(t.b, "xcodebuild test");
+    expect(second).toMatchObject({ state: "queued", ahead: 1 });
+    expect(t.store.getMember(t.b.id)?.buildWait).toEqual({ since: new Date(t.world.at).toISOString(), ahead: 1, label: "xcodebuild test" });
+    expect(t.store.getMember(t.a.id)).not.toHaveProperty("buildWait");
+    t.start(first, 900);
+    await t.lane.sweep();
+    expect(t.lane.state()).toMatchObject({ enabled: true, slots: 1, running: [{ memberId: t.a.id, label: "swift build" }], waiting: [{ memberId: t.b.id, ahead: 1 }] });
+    expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "queued", ahead: 1 });
+    t.end(900);
+    await t.lane.sweep();
+    expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "granted" });
+    expect(t.store.getMember(t.b.id)).not.toHaveProperty("buildWait");
+    expect(t.world.resumed).toContain(t.b.id);
+    expect(readdirSync(join(t.run, "build")).filter(name => name.startsWith(ticketOf(first)))).toEqual([]);
+  });
+
+  test("기다리는 동안 자리가 나면 물음이 끝나기 전에 답한다", async () => {
+    const t = setup({ limits: { pollMs: 5_000, checkMs: 5_000 } }), first = t.ask(t.a), second = t.ask(t.b);
+    t.start(first, 900);
+    await t.lane.sweep();
+    const began = Date.now(), waiting = t.lane.wait(t.b, ticketOf(second));
+    t.end(900);
+    await t.lane.sweep();
+    expect(await waiting).toMatchObject({ state: "granted" });
+    expect(Date.now() - began).toBeLessThan(2_000);
+  });
+
+  test("대표의 요청을 실은 팀이 먼저, 나머지는 온 차례, 상한의 절반을 넘게 기다린 것은 맨 앞", () => {
+    const t = setup();
+    t.ask(t.c);
+    const old = t.ask(t.a); t.world.at += 1_000;
+    t.ask(t.b);
+    const order = () => t.lane.state().waiting.map(one => one.memberId);
+    expect(order()).toEqual([t.a.id, t.b.id]);
+    t.world.owner.add(t.b.id);
+    expect(order()).toEqual([t.b.id, t.a.id]);
+    t.world.at += BUILD_LIMITS.waitMs / 2 - 1_000;
+    expect(order()).toEqual([t.a.id, t.b.id]);
+    expect(old.state).toBe("queued");
+  });
+
+  test("자리 수만큼 함께 돌고, 백그라운드 빌드도 자리를 쥔다", () => {
+    const t = setup({ slots: 2 });
+    expect(t.lane.request(t.a, { command: "swift build", cwd: t.home, toolUseId: "x", background: true }).state).toBe("granted");
+    expect(t.ask(t.b).state).toBe("granted");
+    expect(t.ask(t.c)).toMatchObject({ state: "queued", ahead: 2 });
+  });
+
+  test("같은 도구 호출이 두 번 물어도 자리는 하나다", () => {
+    const t = setup(), body = { command: "swift build", cwd: t.home, toolUseId: "same", background: false };
+    expect(ticketOf(t.lane.request(t.a, body))).toBe(ticketOf(t.lane.request(t.a, body)));
+    expect(t.lane.state().running).toHaveLength(1);
+  });
+
+  test("먼저 하게 하기는 자리가 없어도 바로 시작하게 한다. 꺼져 있으면 거절한다", async () => {
+    const t = setup();
+    t.ask(t.a);
+    const second = t.ask(t.b);
+    expect(t.lane.skip(ticketOf(second)).waiting).toEqual([]);
+    expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "granted" });
+    expect(() => t.lane.skip("bt_none")).not.toThrow();
+    saveBuildQueueSetting(t.store, { enabled: false });
+    expect(() => t.lane.skip(ticketOf(second))).toThrow("꺼져");
+  });
+});
+
+describe("빌드를 막지 않는다", () => {
+  test("20분을 기다렸으면 차례가 아니어도 시작하고 활동에 남긴다. 짧게 기다린 것은 남기지 않는다", async () => {
+    const t = setup(), first = t.ask(t.a), second = t.ask(t.b);
+    t.start(first, 900); await t.lane.sweep();
+    t.world.at += BUILD_LIMITS.waitMs - 1;
+    expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "queued" });
+    t.world.at += 1;
+    expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "granted" });
+    expect(t.texts(t.b.id)).toEqual(["activity.build_waited_out"]);
+    const third = t.ask(t.c);
+    t.end(900); t.start(await t.lane.wait(t.b, ticketOf(second)), 901);
+    await t.lane.sweep(); t.end(901); t.world.at += 5_000; await t.lane.sweep();
+    expect(await t.lane.wait(t.c, ticketOf(third))).toMatchObject({ state: "granted" });
+    expect(t.texts(t.c.id)).toEqual([]);
+  });
+
+  test("40분이 지나면 자리만 놓고 신호는 보내지 않는다. swift run 은 10분이다", async () => {
+    const t = setup(), first = t.ask(t.a);
+    t.start(first, 900); await t.lane.sweep();
+    t.world.at += 39 * 60_000; await t.lane.sweep();
+    expect(t.lane.state().running).toHaveLength(1);
+    t.world.at += 60_000; await t.lane.sweep();
+    expect(t.lane.state().running).toHaveLength(0);
+    t.start(t.ask(t.b, "swift run App"), 901); await t.lane.sweep();
+    t.world.at += 10 * 60_000; await t.lane.sweep();
+    expect(t.lane.state().running).toHaveLength(0);
+    expect(t.world.procs!.map(p => p.pid)).toEqual([900, 901]);
+  });
+
+  test("자리를 받고 60초 안에 시작하지 않으면 놓는다. 늦게 시작하면 그때부터 센다", async () => {
+    const t = setup({ limits: { pollMs: 5_000 } }), first = t.ask(t.a), waiting = t.lane.wait(t.b, ticketOf(t.ask(t.b)));
+    t.world.at += 59_000; await t.lane.sweep();
+    expect(t.lane.state().running.map(one => one.memberId)).toEqual([t.a.id]);
+    t.world.at += 1_000; await t.lane.sweep();
+    expect(await waiting).toMatchObject({ state: "granted" });
+    t.start(first, 900); await t.lane.sweep();
+    expect(t.lane.state().running.map(one => one.memberId).sort()).toEqual([t.a.id, t.b.id].sort());
+  });
+
+  test("다시 묻지 않는 훅과 끊긴 훅은 줄에서 빠진다", async () => {
+    const t = setup(), stop = new AbortController();
+    t.ask(t.a);
+    const second = t.ask(t.b), third = t.ask(t.c);
+    const waiting = t.lane.wait(t.b, ticketOf(second), stop.signal);
+    stop.abort();
+    expect(await waiting).toEqual({ state: "pass" });
+    expect(t.lane.state().waiting.map(one => one.memberId)).toEqual([t.c.id]);
+    t.world.at += 15_000; await t.lane.sweep();
+    expect(t.lane.state().waiting).toEqual([]);
+    expect(t.lane.wait(t.c, ticketOf(third))).rejects.toMatchObject({ status: 404, code: "build_ticket_gone" });
+    expect(t.lane.wait(t.b, ticketOf(third))).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("프로세스 목록을 읽지 못하면 자리를 놓지 않는다", async () => {
+    const t = setup(), first = t.ask(t.a);
+    t.start(first, 900); await t.lane.sweep();
+    t.world.procs = null; await t.lane.sweep();
+    expect(t.lane.state().running).toHaveLength(1);
+  });
+});
+
+test("새 글이 왔을 때만 기다림을 끝내고 거절한다. 줄 수 없으면 계속 기다린다", async () => {
+  const t = setup(), first = t.ask(t.a), second = t.ask(t.b);
+  t.world.ready.set(t.a.id, ["d1"]);
+  expect(first.state).toBe("granted");
+  expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "queued" });
+  t.world.ready.set(t.b.id, ["d2"]);
+  expect(await t.lane.wait(t.b, ticketOf(second))).toEqual({ state: "deny", reason: "새 글이 왔습니다. 읽고 나서 필요하면 빌드를 다시 하세요." });
+  expect(t.lane.state().waiting).toEqual([]);
+  // 같은 글로는 다시 거절하지 않는다. 새 글이 더 오면 한 번 더 알린다.
+  const again = t.ask(t.b);
+  expect(await t.lane.wait(t.b, ticketOf(again))).toMatchObject({ state: "queued" });
+  t.world.ready.set(t.b.id, ["d2", "d3"]);
+  expect(await t.lane.wait(t.b, ticketOf(again))).toMatchObject({ state: "deny" });
+});
+
+test("서브에이전트의 빌드는 새 글이 와도 거절하지 않는다. 주 세션의 빌드는 그 뒤에도 거절한다", async () => {
+  const t = setup(); t.ask(t.a);
+  t.world.ready.set(t.b.id, ["d1"]);
+  const sub = t.lane.request(t.b, { command: "swift build", cwd: t.home, toolUseId: "sub", background: false, subagent: true });
+  expect(await t.lane.wait(t.b, ticketOf(sub))).toMatchObject({ state: "queued" });
+  expect(await t.lane.wait(t.b, ticketOf(t.ask(t.b)))).toMatchObject({ state: "deny" });
+});
+
+test("끝났다고 적으면 셸이 살아 있어도 자리를 놓는다: 살피기 전에 끝난 짧은 빌드와 돌던 빌드", async () => {
+  const t = setup({ slots: 2 }), short = t.ask(t.a), long = t.ask(t.b);
+  const done = (ticket: BuildTicket) => writeFileSync(join(t.run, "build", `${ticketOf(ticket)}.pid`), "done\n");
+  t.start(short, 900); done(short);
+  t.start(long, 901);
+  await t.lane.sweep();
+  expect(t.lane.state().running.map(one => one.memberId)).toEqual([t.b.id]);
+  done(long);
+  await t.lane.sweep();
+  expect(t.lane.state().running).toEqual([]);
+  expect(t.world.procs!.map(p => p.pid)).toEqual([900, 901]);
+  expect(readdirSync(join(t.run, "build"))).toEqual([]);
+});
+
+test("저장 공간이 3GB 아래면 거절하고, 모르면 막지 않는다", () => {
+  const t = setup();
+  t.world.free = 3 * GiB - 1;
+  expect(t.ask(t.a)).toMatchObject({ state: "deny", reason: expect.stringContaining("3.0GB") });
+  expect(t.ask(t.a, "git status")).toEqual({ state: "pass" });
+  expect(t.lane.state().running).toEqual([]);
+  t.world.free = null;
+  expect(t.ask(t.a).state).toBe("granted");
+});
+
+describe("꺼진 서버", () => {
+  test("설정이 꺼져 있거나 능력 값이 꺼져 있으면 늘 통과이고 파일도 남기지 않는다", () => {
+    const t = setup({ on: false });
+    t.world.free = 0;
+    expect(t.ask(t.a)).toEqual({ state: "pass" });
+    saveBuildQueueSetting(t.store, { enabled: true });
+    ready.buildQueue = false;
+    try { expect(t.ask(t.a)).toEqual({ state: "pass" }); } finally { ready.buildQueue = true; }
+    expect(existsSync(join(t.run, "build"))).toBe(false);
+    expect(t.lane.state()).toEqual({ enabled: true, slots: 1, running: [], waiting: [] });
+  });
+  test("기다리는 중에 끄면 기다리던 것이 바로 시작한다", async () => {
+    const t = setup(), second = (t.ask(t.a), t.ask(t.b));
+    saveBuildQueueSetting(t.store, { enabled: false });
+    t.lane.changed();
+    expect(await t.lane.wait(t.b, ticketOf(second))).toMatchObject({ state: "granted" });
+  });
+});
+
+describe("다시 켜진 뒤", () => {
+  test("도는 자리는 되찾고, 기다리던 훅은 처음부터 다시 선다", async () => {
+    const t = setup(), first = t.ask(t.a), second = t.ask(t.b);
+    t.start(first, 900); await t.lane.sweep();
+    t.lane.close();
+    const next = t.open(); cleanups.push(() => next.close());
+    await next.sweep();
+    expect(next.state().running).toMatchObject([{ ticket: ticketOf(first), memberId: t.a.id, label: "swift build" }]);
+    expect(next.wait(t.b, ticketOf(second))).rejects.toMatchObject({ status: 404 });
+    expect(t.ask(t.b, "swift test", next)).toMatchObject({ state: "queued", ahead: 1 });
+    t.end(900); await next.sweep();
+    expect(next.state()).toMatchObject({ running: [{ memberId: t.b.id }], waiting: [] });
+  });
+  test("같은 번호를 다른 프로그램이 다시 쓰면 우리 자리로 보지 않는다", async () => {
+    const t = setup(), first = t.ask(t.a);
+    t.start(first, 900, Date.now() + 60_000);
+    await t.lane.sweep();
+    expect(t.lane.state().running).toEqual([]);
+    const second = t.ask(t.b);
+    t.start(second, 901); await t.lane.sweep();
+    t.end(901); t.world.procs!.push({ ...t.world.procs![0]!, pid: 901, started: "다른 시작" });
+    await t.lane.sweep();
+    expect(t.lane.state().running).toEqual([]);
+  });
+  test("깨진 기록과 상한이 지난 자리는 버린다", async () => {
+    const t = setup(), first = t.ask(t.a);
+    t.start(first, 900); t.lane.close();
+    writeFileSync(join(t.run, "build", "bt_0123456789abcdef.json"), "{");
+    t.world.at += 41 * 60_000;
+    const next = t.open(); cleanups.push(() => next.close());
+    expect(next.state().running).toEqual([]);
+    expect(readdirSync(join(t.run, "build"))).toEqual([]);
+  });
+});
+
+describe("실제 셸", () => {
+  const files = (t: ReturnType<typeof setup>) => {
+    const log = join(t.home, "log");
+    writeFileSync(join(t.home, "gradlew"), `#!/bin/sh\necho "start $1" >> '${log}'\nsleep 0.4\necho "end $1" >> '${log}'\nexit 7\n`); chmodSync(join(t.home, "gradlew"), 0o755);
+    return { log: () => readFileSync(log, "utf8").trim().split("\n") };
+  };
+  /** 훅이 하는 일: 차례를 받아 앞줄을 붙여 돌린다. */
+  const build = async (t: ReturnType<typeof setup>, member: { id: string }, command: string) => {
+    let ticket = t.ask(member, command);
+    while (ticket.state === "queued") ticket = await t.lane.wait(member, ticket.ticket);
+    const child = Bun.spawn(["/bin/zsh", "-c", (ticket.state === "granted" ? ticket.prefix : "") + command], { cwd: t.home, stdout: "ignore", stderr: "pipe" });
+    const [error, code] = [await new Response(child.stderr).text(), await child.exited];
+    expect(error).toBe("");
+    return { state: ticket.state, code };
+  };
+  test("셋이 함께 불러도 하나씩 돌고, 종료 코드는 원래 명령의 것이다", async () => {
+    const t = setup({ real: true, limits: { sweepMs: 50 } }), { log } = files(t);
+    expect(await Promise.all([build(t, t.a, "./gradlew assembleA"), build(t, t.b, "./gradlew assembleB"), build(t, t.c, "./gradlew assembleC")])).toEqual([{ state: "granted", code: 7 }, { state: "granted", code: 7 }, { state: "granted", code: 7 }]);
+    const lines = log();
+    expect(lines).toHaveLength(6);
+    for (let i = 0; i < 6; i += 2) expect(lines[i + 1]).toBe(lines[i]!.replace("start", "end"));
+  }, 30_000);
+
+  test("앞의 빌드를 기다리는 스크립트는 자리를 쥐지 않아 서로 멈추지 않는다", async () => {
+    const t = setup({ real: true, limits: { sweepMs: 50 } }), { log } = files(t);
+    // 첫째 팀은 둘째 팀의 빌드가 끝나기를 기다렸다가 자기 것을 빌드한다. 자리를 쥔 채 기다리면 둘 다 멈춘다.
+    writeFileSync(join(t.home, "after.sh"), "until [ -f done ]; do sleep 0.05; done\n./gradlew assembleA\n");
+    const first = build(t, t.a, "bash after.sh");
+    await Bun.sleep(100);
+    const second = await build(t, t.b, "./gradlew assembleB; touch done; exit 3");
+    expect(second).toEqual({ state: "granted", code: 3 });
+    expect(await first).toEqual({ state: "pass", code: 7 });
+    expect(log()).toEqual(["start assembleB", "end assembleB", "start assembleA", "end assembleA"]);
+  }, 30_000);
+});

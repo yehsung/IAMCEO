@@ -150,6 +150,8 @@ export interface OrchestratorApi {
   readonly worktrees?: { git: import("./worktrees.ts").WorktreeGit };
   /** http.ts 가 같은 답 재전송(그대로 반환)·다른 답(409)을 먼저 걸러 준다. store.answerDecision 으로 기록한다. */
   answerDecision(decisionId: string, req: AnswerReq): Promise<Decision>;
+  /** 0.4.0(S2): 답이 없으면 추천안으로 먼저 하는 카드의 단추. 없으면(옛 포트) 501. */
+  setProvisional?(decisionId: string, action: "hold" | "resume" | "start_now"): Decision;
   /** 끝내 실패한 대표 글을 같은 id 로 다시 넣는다. */
   resendMessage?(existing: Message): Promise<Message>;
   /** 값이 실제로 바뀔 때만 불린다. */

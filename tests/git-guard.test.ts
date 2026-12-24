@@ -368,6 +368,56 @@ describe("생성한 훅 스크립트가 서버 함수와 같은 답을 낸다", 
   }, 60_000);
 });
 
+describe("추천안으로 먼저 하는 동안(0.4.0)", () => {
+  const blocked = ["git push", "git push origin iamceo/pay", "git push --dry-run", "cd /tmp && git push", "git -C /tmp push", "GIT_DIR=/tmp/x/.git git push", "git subtree push --prefix a origin b",
+    "gh release create v1", "gh -R a/b release upload v1 f", "gh pr merge 3 --squash", "vercel", "vercel --prod", "npx vercel@latest deploy", "pnpm dlx vercel", "bunx vercel", "fastlane release", "bundle exec fastlane beta",
+    "npm publish", "npm --prefix web publish", "pnpm publish", "bun publish", "xcrun altool --upload-app -f a.ipa", "xcrun notarytool submit a.zip", "/usr/local/bin/gh release create v1", "make && (cd dist && npm publish)",
+    "if true; then vercel; fi", "CI=1 vercel deploy",
+    // 인자를 풀지 못해도, 셸에 글로 주어도, 치환 안에 있어도 막는다.
+    'git push origin "$(git branch --show-current)"', "git push origin `git branch --show-current`", "git push origin $(git branch --show-current)", 'git -C "$(pwd)" push', "bash -c 'git push'", "zsh -lc 'git push origin iamceo/pay'",
+    "eval 'git push'", "bash -c 'npm publish'", "zsh -lc 'vercel --prod'", 'bash -c "cd web && bash -c \'vercel\'"', 'OUT="$(git push 2>&1)"; echo "$OUT"', "echo `vercel --prod`", "bash <<'EOF'\ncd web\nvercel --prod\nEOF",
+    'gh release create v1 --notes "$(cat n.md)"', 'git commit -m "$(cat <<\'EOF\'\n"따옴표" 하나 (괄호\nEOF\n)" && git push', "git lfs push origin main",
+    "yarn vercel", "pnpm vercel --prod", "pnpm -w vercel", "bun run vercel", "npm run vercel", "yarn workspace web vercel", "yarn workspace web publish", "npm run deploy", "pnpm run deploy:prod", "yarn release", "make deploy",
+    "firebase deploy --only hosting", "npx firebase-tools deploy", "firebase --project a deploy", "wrangler deploy", "npx wrangler pages deploy dist", "wrangler d1 execute db --remote --file a.sql", "supabase db push", "supabase functions deploy a",
+    "eas submit -p ios", "npx eas-cli build --auto-submit", "netlify deploy --prod", "fly deploy", "cargo publish", "docker push a/b", "terraform apply", "kubectl -n web apply -f a.yml", "aws s3 sync dist s3://bucket", "gcloud run deploy a", "npx prisma migrate deploy",
+    "./gradlew publishReleaseBundle"];
+  const open = ["git status", "git commit -am x", "gh release list", "gh release view v1", "gh pr view 3", "gh pr create --fill", "npm test", "npm run build", "npm install", "npx tsc", "echo vercel", "cat fastlane/Fastfile",
+    "grep -r 'npm publish' .", "ls gh", "./deploy.sh",
+    'git commit -m "$(cat <<\'EOF\'\n"vercel" 설정을 고친다\ngit push 는 나중에\nvercel --prod 는 하지 않는다\nEOF\n)"', "cat > a.sh <<'EOF'\ngit push\n\"$(vercel)\"\nEOF", 'echo "git push 는 하지 않는다"', "bash -c 'git status'", "command -v vercel", "xcrun --find altool", "which vercel",
+    "yarn add vercel", "npm install --save-dev wrangler", "firebase emulators:start", "wrangler dev", "supabase start", "eas build --local", "docker build .", "terraform plan", "kubectl get pods", "aws s3 cp s3://bucket/a a", "cargo build", "make release", "npx prisma migrate dev",
+    "./gradlew publishToMavenLocal", "git stash list"];
+  test("모든 push 와 알려진 배포 명령을 막고, 값이 없으면 예전 판정 그대로다", () => {
+    const { own, wt } = layout(), ctx = { ...own, provisional: "d_1" };
+    expect(blocked.filter(c => judgeShell(c, wt, ctx).ok)).toEqual([]);
+    expect(open.filter(c => !judgeShell(c, wt, ctx).ok)).toEqual([]);
+    expect(judgeShell("vercel --prod", wt, ctx)).toEqual({ ok: false, reason: expect.stringContaining("결재 #d_1 의 추천안") });
+    expect((judgeShell("vercel --prod", wt, ctx) as { reason: string }).reason).toContain("vercel 를 하지 않는다");
+    // 올리는 명령이 아닌 다른 규칙은 그대로 먼저 걸린다.
+    expect(judgeShell("git stash", wt, ctx)).toEqual(judgeShell("git stash", wt, own));
+    for (const c of blocked.slice(0, blocked.indexOf("CI=1 vercel deploy") + 1).filter(c => !/--force|subtree/.test(c))) expect({ c, ok: judgeShell(c, wt, own).ok }).toEqual({ c, ok: !c.startsWith("GIT_DIR") });
+  });
+
+  test("Claude 훅과 agy 훅은 설정 파일을 다시 쓰면 바로 듣는다", async () => {
+    const { own, wt } = layout(), run = tempDir("iamceo-guard-prov-"), injectDir = join(run, "agy", "m_docs");
+    const texts = guardTexts("en"), config = (provisional?: string): GitGuardConfig => ({ v: 1, ctx: { ...own, ...(provisional ? { provisional } : {}) }, texts });
+    const claude = (claudeGitGuardHooks({ runDir: run, memberId: "m_pay", config: config(), timeoutSec: 5 }) as { PreToolUse: { hooks: { command: string }[] }[] }).PreToolUse[0]!.hooks[0]!.command;
+    const agy = (geminiToolHookSet({ runDir: run, cwd: wt, injectDir, gitGuard: config() }).PreToolUse as { hooks: { command: string }[] }[])[0]!.hooks[0]!.command;
+    const viaClaude = async (command: string) => (await runScript(claude, JSON.stringify({ tool_name: "Bash", tool_input: { command }, cwd: wt }))).out;
+    const viaAgy = async (command: string) => JSON.parse((await runScript(agy, JSON.stringify({ hookEventName: "PreToolUse", toolCall: { name: "run_command", args: { CommandLine: command }, id: "c" }, workspacePaths: [injectDir, wt], cwd: injectDir }))).out || "{}");
+    for (const command of ["npm publish", "vercel --prod", "npm run build && mv a b"]) {
+      expect(await viaClaude(command)).toBe("");
+      expect((await viaAgy(command)).decision).not.toBe("deny");
+    }
+    writeGitGuardConfig(run, "m_pay", config("d_1"));
+    geminiToolHookSet({ runDir: run, cwd: wt, injectDir, gitGuard: config("d_1") });
+    for (const command of ["npm publish", "vercel --prod", "git push", "bash -c 'firebase deploy'"]) {
+      expect(await viaClaude(command)).toContain("recommendation of decision #d_1");
+      expect(await viaAgy(command)).toMatchObject({ decision: "deny", reason: expect.stringContaining("#d_1") });
+    }
+    expect(await viaClaude("npm test")).toBe("");
+  }, 60_000);
+});
+
 describe("문구", () => {
   test("막기 모듈에는 사용자·AI 가 읽는 한글 글이 문구 표 밖에 박혀 있지 않다(주석 제외)", async () => {
     const ts = (await import("typescript")).default;

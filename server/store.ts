@@ -67,6 +67,7 @@ import type { RunnerTerminalIdentity } from "./runner/types.ts";
 import type { Bus } from "./bus.ts";
 import { forgetFlow, projectFlowField } from "./project-flow.ts";
 import { serverCards } from "./server-cards.ts";
+import { provisionalBook, provisionalField } from "./provisional-book.ts";
 import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
 import { baseTitle, pickPrevious, planTidy, tidyFamilies, tidyReport, unchainedKey, VERSION_WINDOW_MS, type ChainBasis, type ChainFile, type TidyBlocks, type TidyPlan, type TidyReport } from "./file-versions.ts";
 import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY } from "./tailnet-https.ts";
@@ -265,6 +266,8 @@ export interface NewDecision {
   items?: NewDecisionItem[];
   /** 0.2.7 묶음 4: 이 카드가 대신하는 앞 카드. 앞 카드를 닫고 잇는 것은 replaceDecision 이 한다. */
   replaces?: string | null;
+  /** 0.4.0: 카드를 적은 뒤 알림·소식을 만들기 전에 같은 거래에서 할 일(추천안으로 먼저 하기를 붙인다). */
+  prepare?(decision: Decision): void;
 }
 
 export interface NewTodo {
@@ -919,6 +922,8 @@ function toDecisionBase(r: Row): Decision {
     ...reanswerField(r),
     // 0.3.5 목록 결재: 항목이 있는 카드만.
     ...itemsField(r),
+    // 0.4.0(S2): 답이 없으면 추천안으로 먼저 하는 카드만.
+    ...provisionalField(r.provisional_json),
   };
 }
 
@@ -1370,6 +1375,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private stallNudge: ((memberId: string) => void) | null = null;
   private judgeMember: ((memberId: string) => void) | null = null;
   private interjectSoon: ((delivery: Delivery) => boolean) | null = null;
+  /** 0.4.0(S3): 빌드 차례를 기다리는 팀장(BuildLane.waitOf). 저장하지 않고 읽을 때 붙인다. */
+  private buildWait: ((memberId: string) => Member["buildWait"] | null) | null = null;
+  setBuildWait(read: (memberId: string) => Member["buildWait"] | null): void { this.buildWait = read; }
+  private readMember(r: Row): Member {
+    const member = toMember(r), wait = this.buildWait?.(member.id);
+    return wait ? { ...member, buildWait: wait } : member;
+  }
   /** 판정 줄이 없어 펌프에 판정을 처음 부탁한 시각(팀장별). 판정이 남거나 기다리는 전달이 없어지면 지운다. */
   private readonly judgeAsked = new Map<string, number>();
   /** 정체로 알리기 전에 한 번 스스로 다시 밀어 본 전달. */
@@ -3219,7 +3231,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   getMember(id: string): Member | null {
     return this.deliveryReadMemo(`member:${id}`, () => {
       const r = this.row(`${this.memberSelect} WHERE m.id = ?`, id);
-      return r ? toMember(r) : null;
+      return r ? this.readMember(r) : null;
     });
   }
 
@@ -3233,7 +3245,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   getMemberByToken(token: string): Member | null {
     if (!token) return null;
     const r = this.row(`${this.memberSelect} WHERE m.token = ?`, token);
-    return r ? toMember(r) : null;
+    return r ? this.readMember(r) : null;
   }
 
   /** MCP 설정 파일을 쓸 때만 쓴다. 화면으로 보내지 않는다. */
@@ -3244,22 +3256,22 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   listMembers(projectId: string): Member[] {
-    return this.rows(`${this.memberSelect} WHERE m.project_id = ? ORDER BY m.created_at, m.rowid`, projectId).map(toMember);
+    return this.rows(`${this.memberSelect} WHERE m.project_id = ? ORDER BY m.created_at, m.rowid`, projectId).map(r => this.readMember(r));
   }
 
   listAllMembers(): Member[] {
-    return this.rows(`${this.memberSelect} ORDER BY m.created_at, m.rowid`).map(toMember);
+    return this.rows(`${this.memberSelect} ORDER BY m.created_at, m.rowid`).map(r => this.readMember(r));
   }
 
   getMemberByHandle(projectId: string, handle: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.handle = ?`, projectId, handle);
-    return r ? toMember(r) : null;
+    return r ? this.readMember(r) : null;
   }
 
   /** 핸들 또는 화면 이름으로 찾는다. 같은 프로젝트 안에서만. */
   findMember(projectId: string, handleOrName: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND (m.handle = ? OR m.name = ?) ORDER BY m.handle = ? DESC`, projectId, handleOrName, handleOrName, handleOrName);
-    if (r) return toMember(r);
+    if (r) return this.readMember(r);
     // 0.3.4: 비서의 옛 이름('비서')으로 부르면 그 비서다(이미 떠 있던 세션은 옛 이름을 안다). 같은 이름의 팀장이 있으면 위에서 그 팀장이다.
     return legacySecretaryLang(handleOrName) ? this.getSecretary(projectId) : null;
   }
@@ -3267,13 +3279,13 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 프로젝트의 총괄(본사는 root). 0.3.0 비서 모드에서는 PM 이다(비서는 kind secretary 라 여기서 빠진다). */
   getConductor(projectId: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.kind IN ('root','conductor') ORDER BY m.created_at LIMIT 1`, projectId);
-    return r ? toMember(r) : null;
+    return r ? this.readMember(r) : null;
   }
 
   /** 0.3.0: 프로젝트의 비서(kind secretary). 모드를 끄면 잠들 뿐 명부에 남는다(닫지 않는다). */
   getSecretary(projectId: string): Member | null {
     const r = this.row(`${this.memberSelect} WHERE m.project_id = ? AND m.kind = 'secretary' ORDER BY m.created_at LIMIT 1`, projectId);
-    return r ? toMember(r) : null;
+    return r ? this.readMember(r) : null;
   }
 
   /**
@@ -3581,6 +3593,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (texts) this.run("UPDATE decisions SET text_ref = ? WHERE id = ?", texts.stored, id);
       if (input.replaces) this.run("UPDATE decisions SET replaces = ? WHERE id = ?", input.replaces, id);
       if (stored) this.run("UPDATE decisions SET items_json = ? WHERE id = ?", itemsJson(stored), id);
+      input.prepare?.(this.requireDecision(id));
       const decision = this.requireDecision(id);
       this.recordDecision(null, decision);
       this.bumpBoard(decision.projectId);
@@ -3707,6 +3720,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (!withdrawn.length) return null;
       this.withdrawItemMemos(before, withdrawn, items);
       this.writeItems(id, { lead: before.itemsLead ?? "", items });
+      provisionalBook(this).reopened(this.requireDecision(id));
       const why = typeof reason === "string" ? reason : this.withDecisionText(id, "reopenNote", reason);
       this.run("UPDATE decisions SET reopen_note = ?, updated_at = ? WHERE id = ?", why, this.nextDecisionStamp(id), id);
       const decision = this.requireDecision(id);
@@ -3721,7 +3735,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 항목과, 옛 앱이 보는 본문·선택지를 함께 적는다. */
   private writeItems(id: string, stored: StoredItems): void {
     const shape = legacyShape(stored, this.reportLang());
-    this.run("UPDATE decisions SET items_json = ?, detail = ?, options = ?, rec = ? WHERE id = ?", itemsJson(stored), shape.detail, JSON.stringify(shape.options), shape.rec, id);
+    this.run("UPDATE decisions SET items_json = ?, detail = ?, options = ?, rec = ? WHERE id = ?", itemsJson(stored), shape.detail + provisionalBook(this).detailTail(id), JSON.stringify(shape.options), shape.rec, id);
   }
 
   /**
@@ -3888,6 +3902,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         this.nextDecisionStamp(id),
         id,
       );
+      // 0.4.0(S2): 추천안으로 먼저 하던 일이면 멈추게 한다.
+      provisionalBook(this).closed(this.requireDecision(id), typeof input.reason !== "string" && input.reason.code === "card.closed_member_removed");
       const decision = this.requireDecision(id);
       this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
@@ -3936,6 +3952,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.1(R4): 다시 답해 바꾼 기록도 지운다(다시 열린 카드에 '바꿈'이 남지 않게. 이력은 활동 줄·대표 대화의 시스템 글에 남았다).
       this.run("UPDATE decisions SET follow_up_json = NULL WHERE id = ? AND follow_up_json IS NOT NULL", id);
       if (this.hasReanswerColumns()) this.run("UPDATE decisions SET previous_answer_json = NULL, reanswered_at = NULL WHERE id = ? AND (previous_answer_json IS NOT NULL OR reanswered_at IS NOT NULL)", id);
+      // 0.4.0(S2): 추천안으로 먼저 한 일이면 다시 답을 기다린다(막기도 돌아온다).
+      provisionalBook(this).reopened(this.requireDecision(id));
       const decision = this.requireDecision(id);
       this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
@@ -5142,6 +5160,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return d;
   }
 
+  /** 0.4.0(S3): 저장하지 않는 칸(buildWait)이 바뀌었다. 그 팀장을 앱에 다시 보낸다. */
+  refreshMember(memberId: string): void { this.transaction(() => { const member = this.getMember(memberId); if (member) this.emit({ type: "member", member }); }); }
   private emitMember(memberId: string): void {
     const member = this.getMember(memberId);
     if (member) this.emit({ type: "member", member });
@@ -5209,12 +5229,17 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   /** 아직 나가지 않은 전달을 거둔다. 거둔 수를 돌려준다. */
   cancelPendingFor(refType: NonNullable<Delivery["refType"]>, refId: string): number {
+    return this.cancelPending("ref_type = ? AND ref_id = ?", refType, refId);
+  }
+  /** 0.4.0: 그 전달 하나를 같은 기준으로 거둔다. 거뒀으면 true. */
+  cancelPendingDelivery(id: string): boolean { return this.cancelPending("id = ?", id) > 0; }
+  private cancelPending(where: string, ...args: string[]): number {
     return this.transaction(() => {
-      const rows = this.rows(`SELECT id, member_id FROM deliveries WHERE ref_type = ? AND ref_id = ? AND status IN ('queued','held')
+      const rows = this.rows(`SELECT id, member_id FROM deliveries WHERE ${where} AND status IN ('queued','held')
         AND NOT EXISTS (SELECT 1 FROM delivery_recovery r WHERE r.delivery_id = deliveries.id AND r.phase NOT IN ('none','resolved','stopped')
           AND NOT (r.phase = 'waiting' AND r.reason = 'input_busy'))
         AND NOT EXISTS (SELECT 1 FROM delivery_dispatch_items i JOIN delivery_dispatches x ON x.id = i.dispatch_id WHERE i.delivery_id = deliveries.id AND x.transport_state != 'rejected')
-        AND NOT EXISTS (SELECT 1 FROM manual_inbox_items i JOIN manual_inbox_batches b ON b.id = i.batch_id WHERE i.delivery_id = deliveries.id AND b.acknowledged_at IS NULL)`, refType, refId);
+        AND NOT EXISTS (SELECT 1 FROM manual_inbox_items i JOIN manual_inbox_batches b ON b.id = i.batch_id WHERE i.delivery_id = deliveries.id AND b.acknowledged_at IS NULL)`, ...args);
       for (const r of rows) {
         this.run("DELETE FROM deliveries WHERE id = ?", r.id);
         this.emitMember(r.member_id);
@@ -5274,6 +5299,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       );
       // 0.3.0(S4): 비서 요청이 PM 에게 들어갔거나(접수) 요청에 이어진 팀장 지시가 들어갔다(진행).
       if (status === "delivered" && before.status !== "delivered" && (before.kind === "request" || before.kind === "instruction" || before.kind === "answer")) noteRequestDelivered(this, before);
+      // 0.4.0(S2): 추천안으로 먼저 하라는 글이 들어갔으면 그때부터 하는 중이다.
+      if (status === "delivered" && before.status !== "delivered") provisionalBook(this).received(before);
       this.emitMember(before.memberId);
       return this.requireDelivery(id);
     });

@@ -1,4 +1,4 @@
-// 0.4.0: 셸 명령을 낱말로 나눈다(permission-explain.ts 가 '무엇에 대한 승인인지'를 말하는 데만 쓴다).
+// 0.4.0: 셸 명령을 낱말로 나눈다(permission-explain.ts 가 '무엇에 대한 승인인지'를 말하고, build-detect.ts 가 무거운 빌드인지 보는 데 쓴다).
 //
 // 셸을 다 흉내 내지는 않는다. 지키는 것은 하나다: 실행되는 것을 빠뜨리지 않거나, 빠뜨렸을 수 있으면 unsure 로 알린다.
 // - 이은 명령(&& || ; | & 줄바꿈), 서브셸 ( ), 묶음 { }, 반복·조건, 명령 치환 $( )·` `·<( ) 안의 명령을 모두 꺼낸다.
@@ -27,6 +27,8 @@ export interface Command {
   upstream: Command[];
   /** 히어독·히어스트링으로 받는 글. */
   input: { text: string; dyn: boolean } | null;
+  /** 되풀이문(while·until·for·select·repeat)의 조건이나 몸 안에 있다. */
+  loop?: true;
 }
 /** in·out: 서브셸의 시작과 끝(안에서 한 cd 는 밖에 미치지 않는다). */
 export type ShellItem = Command | "in" | "out";
@@ -47,6 +49,7 @@ const PATH_NAME = /^(?:PATH|path|fpath|FPATH)$/;
 const MAX_DEPTH = 12;
 const OPENING = new Set(["if", "while", "until", "for", "select", "case", "repeat", "{"]);
 const CLOSING = new Set(["fi", "done", "esac", "}"]);
+const LOOPS = new Set(["while", "until", "for", "select", "repeat"]);
 /** 뒤에 명령이 바로 오는 예약어. */
 const LEADING = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{", "}", "fi", "done", "esac", "always"]);
 
@@ -61,6 +64,8 @@ class Reader {
   /** 지금 파이프의 첫 명령 자리와, 묶음에 들어가기 전의 자리들. */
   private pipeStart = 0;
   private readonly outer: number[] = [];
+  /** outer 와 짝인 여는 말. 되풀이문 안인지 보는 데만 쓴다. */
+  private readonly opened: string[] = [];
   private piped = false;
   private docs: { word: string; raw: boolean; tabs: boolean; command: { input: Command["input"] } }[] = [];
   private holder: { input: Command["input"] } = { input: null };
@@ -77,16 +82,17 @@ class Reader {
     const start = this.pipeStart;
     while (words.length && !words[0]!.quoted && LEADING.has(words[0]!.text)) {
       const word = words[0]!.text;
-      if (OPENING.has(word)) this.outer.push(this.pipeStart); else if (CLOSING.has(word) && this.outer.length) this.pipeStart = this.outer.pop()!;
+      if (OPENING.has(word)) { this.outer.push(this.pipeStart); this.opened.push(word); } else if (CLOSING.has(word) && this.outer.length) { this.pipeStart = this.outer.pop()!; this.opened.pop(); }
       words = words.slice(1);
     }
     const head = words[0] && !words[0].quoted ? words[0].text : "";
     // for·select·case 의 머리는 실행되지 않는다. case 의 갈래는 모양을 다 읽지 못하므로 모르는 것으로 둔다.
     const loop = words[1]?.text ?? "";
-    if (head === "for" || head === "select" || head === "case" || head === "repeat") { this.outer.push(this.pipeStart); words = []; if (head === "case" || head === "repeat" || PATH_NAME.test(loop)) this.unsure = true; }
+    if (head === "for" || head === "select" || head === "case" || head === "repeat") { this.outer.push(this.pipeStart); this.opened.push(head); words = []; if (head === "case" || head === "repeat" || PATH_NAME.test(loop)) this.unsure = true; }
     if (head === "function" || head === "coproc") { this.unsure = true; words = words.slice(head === "function" ? 2 : 1); }
     if (words.length || this.redirects.length) {
-      const command: Command = { words, redirects: this.redirects, upstream: this.piped ? this.commands(Math.max(start, this.items.length - 40)) : [], input: this.holder.input };
+      const command: Command = { words, redirects: this.redirects, upstream: this.piped ? this.commands(Math.max(start, this.items.length - 40)) : [], input: this.holder.input,
+        ...(this.opened.some(word => LOOPS.has(word)) ? { loop: true as const } : {}) };
       for (const doc of this.docs) if (doc.command === this.holder) doc.command = command;
       this.items.push(command);
     }
@@ -115,11 +121,11 @@ class Reader {
         if (c === "|") { this.i++; if (s[this.i] === "|") { this.i++; this.separate(false); } else { if (s[this.i] === "&") this.i++; this.separate(true); } continue; }
         if (c === "(") {
           if (next === "(" && first === this.words.length) { this.i += 2; this.arithmetic(); this.words.push({ text: ":", src: ":", dyn: false, glob: false, quoted: true, inner: [] }); continue; }
-          this.i++; parens++; this.flush(); this.outer.push(this.pipeStart); this.items.push("in"); this.piped = false; this.pipeStart = this.items.length; continue;
+          this.i++; parens++; this.flush(); this.outer.push(this.pipeStart); this.opened.push("("); this.items.push("in"); this.piped = false; this.pipeStart = this.items.length; continue;
         }
         if (c === ")") {
           this.i++;
-          if (parens) { parens--; this.flush(); this.items.push("out"); this.pipeStart = this.outer.pop() ?? this.items.length; continue; }
+          if (parens) { parens--; this.flush(); this.items.push("out"); this.pipeStart = this.outer.pop() ?? this.items.length; this.opened.pop(); continue; }
           this.separate(false);
           if (close === ")") return;
           this.unsure = true; continue;

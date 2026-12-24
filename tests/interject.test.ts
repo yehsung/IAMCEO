@@ -182,7 +182,7 @@ describe("바로 말 전하기", () => {
     const owner = [add("answer", "결재 답"), add("request", "비서가 넘긴 새 일")];
     t.orch.interject.markInterject(dev.id);
     expect(flag(t, dev.id)).toBe(false);
-    expect(t.orch.interject.readyNow(dev.id)).toBe(false);
+    expect(t.orch.interject.readyNow(dev.id)).toEqual([]);
     // 비서가 넘긴 고치기는 끼운다. 총괄의 새 일·보고는 앞질러도 그대로 줄에 남지만, 앞에 기다리는 대표의 말(결재 답·새 요청)은 앞지르지 않는다.
     const amend = add("request", formatRequestAmend("rq_amend0001", "버튼", [{ id: "msg_amend0001", body: "파란색으로", at: "2026-12-21T03:00:00.000Z" }], null, []));
     for (const d of owner) {
@@ -191,7 +191,7 @@ describe("바로 말 전하기", () => {
       expect(t.store.withdrawQueued(d.id, "시험")).toBeTruthy();
     }
     t.orch.interject.markInterject(dev.id);
-    expect(t.orch.interject.readyNow(dev.id)).toBe(true);
+    expect(t.orch.interject.readyNow(dev.id)).toHaveLength(1);
     const text = (await take(t, dev.id))!;
     expect(text).toContain("파란색으로");
     expect(text).not.toContain("새 일");
@@ -209,11 +209,11 @@ describe("바로 말 전하기", () => {
     // 글이 얼마나 오래됐든, 멈춤 키를 보낸 때부터 잰다.
     orch.runtime(dev.id).turn.interrupted = true; age(600_000);
     const stop = { active: 1, at: Date.now() - 60_000 };
-    expect(t.orch.interject.readyNow(dev.id)).toBe(false); // 언제 보냈는지 모른다
+    expect(t.orch.interject.readyNow(dev.id)).toEqual([]); // 언제 보냈는지 모른다
     orch.turnStops.set(dev.id, stop);
-    expect(t.orch.interject.readyNow(dev.id)).toBe(false); // 멈추기가 아직 끝나지 않았다
+    expect(t.orch.interject.readyNow(dev.id)).toEqual([]); // 멈추기가 아직 끝나지 않았다
     stop.active = 0; stop.at = Date.now() - 10_000;
-    expect(t.orch.interject.readyNow(dev.id)).toBe(false);
+    expect(t.orch.interject.readyNow(dev.id)).toEqual([]);
     stop.at = Date.now() - 16_000; // 멈춤 키를 보낸 지 한참인데 도구가 또 돌았다
     expect(await take(t, dev.id)).toContain("그만두기");
   });
@@ -274,7 +274,7 @@ describe("바로 말 전하기", () => {
     expect(claim(undefined, "PostToolUse")).toBeNull();
     expect(await batch(t, dev.id, { stdin: { agent_id: "sub-1" } })).toBeNull(); // 서브에이전트의 도구
     expect(await batch(t, dev.id, { stdin: { session_id: "다른-세션" } })).toBeNull();
-    const blocked = async (set: () => () => void) => { const undo = set(); try { expect(claim()).toBeNull(); expect(t.orch.interject.readyNow(dev.id)).toBe(false); } finally { undo(); } };
+    const blocked = async (set: () => () => void) => { const undo = set(); try { expect(claim()).toBeNull(); expect(t.orch.interject.readyNow(dev.id)).toEqual([]); } finally { undo(); } };
     const swap = <O extends object, K extends keyof O>(object: O, key: K, value: O[K]) => () => { const own = Object.hasOwn(object, key), old = object[key]; object[key] = value; return () => { if (own) object[key] = old; else delete object[key]; }; };
     await blocked(swap(orch.runtime(dev.id), "closing", true));
     await blocked(swap(orch.runtime(dev.id).turn!, "interrupted", true));
@@ -448,7 +448,7 @@ describe("바로 말 전하기", () => {
     old(t, add("[비서 요청 #rq_mine0001 취소] 이 일").id, 0);
     old(t, t.store.listPending(dev.id).at(-1)!.id, 60_000);
     t.store.db.query("UPDATE deliveries SET urgent = 1 WHERE id = ?").run(t.store.listPending(dev.id).at(-1)!.id);
-    expect(t.orch.interject.readyNow(dev.id)).toBe(false);
+    expect(t.orch.interject.readyNow(dev.id)).toEqual([]);
     t.store.withdrawQueued(own.id, "시험");
     t.orch.interject.markInterject(dev.id);
     const text = (await take(t, dev.id))!;
@@ -480,7 +480,7 @@ describe("바로 말 전하기", () => {
     closeFast(t); await Bun.sleep(200);
     // 멈추기는 되지만, 앞의 글보다 뒤의 글을 먼저 끼우지는 않는다. 도는 동안 다시 넣지도 않는다.
     expect(await batch(t, dev.id)).toBeNull();
-    expect(t.orch.interject.readyNow(dev.id)).toBe(false);
+    expect(t.orch.interject.readyNow(dev.id)).toEqual([]);
     expect(t.turns(dev.id)).toHaveLength(1);
     // 대표에게 묻기로 한 글은 턴을 멈춰도 저절로 다시 들어가지 않는다. 하던 일만 끊지 않게 멈추지 않는다.
     const phase = (to: "needs_owner" | "waiting") => t.store.updateDeliveryRecovery(lost.delivery.id, t.store.getDeliveryRecovery(lost.delivery.id)!.version, { phase: to });

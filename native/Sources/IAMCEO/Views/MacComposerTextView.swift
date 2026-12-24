@@ -115,6 +115,15 @@ struct MacComposerTextView: NSViewRepresentable {
     static func measuredSize(text: String, proposedWidth: CGFloat?) -> CGSize {
         let proposedWidth = proposedWidth ?? 300
         let width = proposedWidth.isFinite ? max(1, proposedWidth) : 300
+        // SwiftUI 는 한 번 그릴 때 같은 폭을 여러 번 묻는다. 마지막 넷은 다시 재지 않는다.
+        if let known = measured.first(where: { $0.width == width && $0.text.utf8.elementsEqual(text.utf8) }) { return CGSize(width: width, height: known.height) }
+        let height = freshHeight(text: text, width: width)
+        measured = [(text, width, height)] + measured.prefix(3)
+        return CGSize(width: width, height: height)
+    }
+    private static var measured: [(text: String, width: CGFloat, height: CGFloat)] = []
+
+    static func freshHeight(text: String, width: CGFloat) -> CGFloat {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 4
         // TextKit's usedRect omits the empty final paragraph. A zero-width glyph gives
@@ -124,13 +133,15 @@ struct MacComposerTextView: NSViewRepresentable {
             .font: NSFont.systemFont(ofSize: 15), .paragraphStyle: style,
         ])
         let layout = NSLayoutManager()
-        let container = NSTextContainer(size: NSSize(width: width, height: CGFloat.greatestFiniteMagnitude))
+        let container = NSTextContainer(size: NSSize(width: width, height: Self.maxHeight + 60))
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
         layout.ensureLayout(for: container)
-        return CGSize(width: width, height: min(154, max(22, ceil(layout.usedRect(for: container).height))))
+        return min(maxHeight, max(22, ceil(layout.usedRect(for: container).height)))
     }
+    /// 일곱 줄. 그 뒤는 칸 안에서 굴린다. 이보다 긴 글은 끝까지 재지 않는다.
+    private static let maxHeight: CGFloat = 154
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         let editorID = UUID()

@@ -7,6 +7,7 @@ import SwiftUI
 struct RecordSourceLine: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    @Environment(\.chatLook) private var look
     let message: Message
 
     /// 이 글에 보일 근거. 그 기능이 없는 서버와 보관함에서는 비어 있다.
@@ -18,7 +19,7 @@ struct RecordSourceLine: View {
         let name = store.calling(RecordSourceText.line(message.sources ?? []))
         let open = { if let project = store.selectedProjectID { router.showRecordSources(of: message, projectID: project) } }
         Group {
-            if ChatBubbleMetrics.messenger {
+            if look.messenger {
                 Button(action: open) { ChatFoldedCardLabel(icon: "clock.arrow.circlepath", tint: CE.ink3, state: RecordSourceText.title, title: name) }
                     .buttonStyle(.plain)
             } else {

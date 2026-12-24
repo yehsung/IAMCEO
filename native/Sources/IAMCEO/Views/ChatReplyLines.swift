@@ -21,11 +21,13 @@ struct ChatReplyIndicators: View {
     /// 30초 주기의 시작점. 몸체를 다시 계산할 때마다 새로 만들지 않게 한 번만 정한다(예전 `from: .now` 는 스크롤 프레임마다 새로 생겼다).
     static let epoch = Date()
     var body: some View {
+        // 대화를 통째로 훑는 일은 글이 바뀔 때 한 번만. 시계는 남은 몇 글의 문구만 다시 셈한다.
+        let waiting = ChatReplyFeed.relevant(messages)
         // 비서 칸은 '· 12초'를 세므로 1초마다, 다른 칸은 지금처럼 30초마다 다시 그린다(이 줄만 다시 그린다).
         let recall = store.serverFeatures.recall
         TimelineView(.periodic(from: Self.epoch, by: secretaryThread ? 1 : 30)) { timeline in
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(ChatReplyBoard.statuses(messages, names: names, now: timeline.date, secretary: secretaryThread, recall: recall)) { status in
+                ForEach(ChatReplyBoard.statuses(waiting, names: names, now: timeline.date, secretary: secretaryThread, recall: recall)) { status in
                     ChatReplyLine(status: status, secretaryThread: secretaryThread)
                         .modifier(ChatArrivalEffect(arriving: true, mine: false, done: {}))
                 }
@@ -35,8 +37,37 @@ struct ChatReplyIndicators: View {
     }
 }
 
+/// 답 줄을 정하는 데 필요한 글만 남긴다. 남긴 글로 셈한 답 줄은 전체로 셈한 것과 같다(ChatMemoTests).
+enum ChatReplyFeed {
+    static func relevant(_ messages: [Message]) -> [Message] {
+        // 끝난 상태는 그 팀장의 앞선 글을 지운다: 마지막으로 끝난 글 뒤의 기다리는 글만 본다.
+        var settledAt: [String: Int] = [:]
+        for (index, message) in messages.enumerated() where message.mine {
+            if let reply = message.reply, ChatReplyBoard.settled.contains(reply.state) { settledAt[reply.memberId] = index }
+        }
+        var keep = Set<Int>()
+        for (index, message) in messages.enumerated() where message.mine {
+            guard let reply = message.reply, ChatReplyBoard.open.contains(reply.state), index > settledAt[reply.memberId] ?? -1 else { continue }
+            keep.insert(index)
+        }
+        guard !keep.isEmpty else { return [] }
+        // '이미 답했는가'는 기다리는 팀장의 가장 늦은 말로 정한다.
+        let waiting = Set(keep.compactMap { messages[$0].reply?.memberId })
+        let system = String(localized: "message.kind.system", defaultValue: "시스템")
+        var last: [String: (index: Int, at: Date)] = [:]
+        for (index, message) in messages.enumerated() where !message.mine {
+            guard let member = message.memberId, waiting.contains(member), message.kind != "시스템", message.who != "시스템", message.who != system,
+                  let at = parseISODate(message.at) else { continue }
+            if last[member].map({ $0.at < at }) ?? true { last[member] = (index, at) }
+        }
+        keep.formUnion(last.values.map(\.index))
+        return keep.sorted().map { messages[$0] }
+    }
+}
+
 private struct ChatReplyLine: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.chatLook) private var look
     let status: ChatReplyStatus
     var secretaryThread = false
     /// 0.3.1(A2): 지금 보이는 문구의 갈래. 일반 문구(읽는 중·생각하는 중)로 바뀔 때는 1초 동안 앞 문구(`previous`)를 그대로 둔다.
@@ -54,14 +85,22 @@ private struct ChatReplyLine: View {
     }
 
     var body: some View {
-        if secretaryThread, ChatBubbleMetrics.messenger { messengerBody } else { deskBody }
+        if secretaryThread, look.messenger { messengerBody } else { deskBody }
     }
 
     /// 0.3.4 iPhone: 답이 올 자리에 답과 같은 모양의 말풍선으로 기다린다.
     private var messengerBody: some View {
         let line = display
         let calm = [.neutral, .live].contains(line.tone)
-        return HStack(spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
+            messengerLine(line, calm: calm)
+            if isMac, let id = line.sendNowID, !store.isArchive { ChatSendNowButton(messageID: id) }
+        }
+        .animation(.snappy(duration: 0.28), value: Self.showsLabel(line) ? line.phase : "")
+        .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
+    }
+    private func messengerLine(_ line: ChatReplyStatus, calm: Bool) -> some View {
+        HStack(spacing: 8) {
             HStack(spacing: 9) {
                 if calm { ChatTypingDots() } else { StatusDot(tone: line.tone, size: 8) }
                 if Self.showsLabel(line) {
@@ -75,8 +114,6 @@ private struct ChatReplyLine: View {
             if line.canStop { stopButton(line) }
             Spacer(minLength: 0)
         }
-        .animation(.snappy(duration: 0.28), value: Self.showsLabel(line) ? line.phase : "")
-        .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
     }
 
     private var deskBody: some View {

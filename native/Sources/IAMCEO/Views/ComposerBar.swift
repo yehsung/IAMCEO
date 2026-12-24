@@ -19,7 +19,8 @@ struct ComposerAcceptedMessage {
     let messageID: String
 
     @MainActor func open(in router: Router) {
-        router.memberID = nil
+        // 세 칸 화면은 대화가 늘 보인다. 오른쪽의 상세는 그대로 둔다.
+        if !router.panels { router.memberID = nil }
         router.openChat(targetMemberID, messageID: messageID)
     }
 }
@@ -41,6 +42,8 @@ struct ComposerBar: View {
     @Environment(Router.self) private var router
     #if os(macOS)
     @Environment(MacAttachmentIntake.self) private var attachmentIntake
+    /// 덮는 화면(옛 화면의 상세, 세 칸의 덮는 칸)이 이 칸을 가리고 있다.
+    @Environment(\.composerCovered) private var covered
     #endif
     @Binding var target: String?
     var showsTargetPicker = true
@@ -73,6 +76,13 @@ struct ComposerBar: View {
     @State private var acceptedMessage: ComposerAcceptedMessage?
     @State private var slowSend = false
     @State private var sentTo: String?
+    /// 보내기를 누른 횟수(누른 순간의 진동). 결재 답은 서버에 닿은 결과로 울린다.
+    @State private var sendTaps = 0
+    @State private var replyLanded = 0
+    @State private var replyFailed = 0
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     /// 직접 보낸 뒤 받는 이가 비서로 돌아오는 칸(Mac, 팀장 대화방을 없앤 화면): 받는 이가 바뀌어도 방금 보낸 안내는 남긴다.
     @State private var keepsSentHint = false
     /// 0.3.4: 접수 확인이 1.5초를 넘었다. 보낼 때마다 안내 줄이 번쩍이고 입력칸이 출렁이지 않게, 비서 대화에서는 그때부터 보인다.
@@ -112,8 +122,16 @@ struct ComposerBar: View {
         }
     }
     /// 0.4.0: 보고 있는 자료로 답을 기다리는 결재와, 이 글을 그 답으로 보내기로 켠 것.
-    private var viewedDecisions: [Decision] { ViewedDecision.open(on: contextFile, decisions: store.decisions) { store.file(id: $0) } }
-    private var answerPick: DecisionReplies.Pick? { store.decisionReplies.picks[key].flatMap { $0.fileID == contextFile?.id ? $0 : nil } }
+    /// 0.4.1: 세 칸 화면에서는 결재함 칸에 펼쳐 둔 결재도 같다.
+    private var viewedDecisions: [Decision] {
+        guard contextFile == nil else { return ViewedDecision.open(on: contextFile, decisions: store.decisions) { store.file(id: $0) } }
+        return ViewedDecision.open(expanded: expandedDecisionID, decisions: store.decisions).map { [$0] } ?? []
+    }
+    private var expandedDecisionID: String? { router.panels && viewing == .current ? router.shownDecisionID : nil }
+    /// 자료나 결재를 닫으면 켜 둔 답도 풀린다(보이지 않는 결재에 답하지 않는다).
+    private var answerPick: DecisionReplies.Pick? {
+        store.decisionReplies.picks[key].flatMap { $0.fileID == contextFile?.id && ($0.fileID != nil || $0.id == expandedDecisionID) ? $0 : nil }
+    }
     private var answering: Decision? { answerPick.flatMap { pick in viewedDecisions.first { pick.matches($0) } } }
     private var answerBusy: Bool { store.decisionReplies.busy.contains(key) }
     private var answered: Bool { store.decisionReplies.answered.contains(key) }
@@ -210,7 +228,9 @@ struct ComposerBar: View {
             return (nil, String(localized: "이 자료에 대해 \(SecretaryCharacter.name)에게 말하기"))
         }
         return Self.placeholder(missingTarget: missingTarget, hq: store.projectIsHq == true, secretaryThread: store.isSecretaryThread(target),
-                         recipientName: recipientLabel, namesLead: namesLead, leadName: leadName, projectName: projectName)
+                         recipientName: recipientLabel, namesLead: namesLead, leadName: leadName,
+                         // 세 칸 화면은 왼쪽에서 고른 프로젝트가 늘 보인다.
+                         projectName: deskBar ? nil : projectName)
     }
 
     /// 안내 글 규칙(화면 없이 시험한다).
@@ -248,13 +268,16 @@ struct ComposerBar: View {
     }
 
     /// 메신저 모양의 대화에서는 보낸 말풍선이 바로 보인다. 같은 말을 입력창에 또 적느라 창이 커졌다 줄지 않는다.
-    private var shownSentTo: String? { slim && onOpenChat == nil ? nil : sentTo }
+    /// 팀장에게 직접 보낸 글은 그 대화에 나오지 않으므로 Mac 에서는 안내를 남긴다.
+    private var shownSentTo: String? {
+        slim && onOpenChat == nil && (!isMac || acceptedMessage.map { store.isSecretaryThread($0.targetMemberID) } ?? true) ? nil : sentTo
+    }
 
     private var contextFileShown: Bool { contextFile != nil && (!docked || focused || hasDraftContent) }
 
     private var hasMetaRow: Bool {
         contextFileShown || answered || targetPickerShown || fixedRecipientShown || !files.isEmpty || !pendingUploads.isEmpty || dropTargeted || shownSentTo != nil
-            || quietBlock != nil || (isMac && focused) || !missingUploads.isEmpty
+            || quietBlock != nil || (isMac && focused && !deskBar) || !missingUploads.isEmpty
     }
 
     private var hasDraftContent: Bool {
@@ -263,7 +286,8 @@ struct ComposerBar: View {
 
     /// The placeholder names the recipient only while the field is empty: once there is a draft the chip stays,
     /// focused or not, so a draft left on 홈 never hides who it goes to.
-    private var targetPickerShown: Bool { showsTargetPicker || (targetPickerOnFocus && (focused || hasDraftContent)) }
+    /// 0.4.1: 세 칸 화면은 아잉이에게 쓸 때 안내 글이 받는 이를 말한다. 다른 사람에게 쓸 때만 누구에게 가는지 단추로 보인다.
+    private var targetPickerShown: Bool { deskBar ? !store.isSecretaryThread(target) : showsTargetPicker || (targetPickerOnFocus && (focused || hasDraftContent)) }
 
     /// A dock whose recipient the screen fixes (a worker's page on 팀) has no chip to show; it names the recipient
     /// in words once a draft hides the placeholder.
@@ -315,16 +339,46 @@ struct ComposerBar: View {
         }
     }
 
-    /// 0.3.4: iPhone 비서 대화의 입력줄(단순한 메신저 모양). 알약 하나 안에 왼쪽 +, 가운데 글, 오른쪽 둥근 보내기가 있다. 안내·첨부 줄은 입력칸 안 위쪽에 붙는다. 다른 칸과 Mac 은 지금 그대로다.
-    private var slim: Bool { !isMac && store.isSecretaryThread(target) }
+    /// 0.3.4: 비서 대화의 입력줄(단순한 메신저 모양). 알약 하나 안에 왼쪽 +, 가운데 글, 오른쪽 둥근 보내기가 있다. 안내·첨부 줄은 입력칸 안 위쪽에 붙는다.
+    /// 0.4.1: Mac 의 세 칸 화면도 같다. 다른 칸과 Mac 의 옛 화면은 지금 그대로다.
+    private var slim: Bool { Self.slim(in: store, target: target) }
+    @MainActor static func slim(in store: AppStore, target: String?) -> Bool { (!isMac || store.panelDesk) && store.isSecretaryThread(target) }
+    /// Mac 세 칸 화면의 입력칸. 팀장에게 직접 쓸 때도 모양은 같고, 받는 이 단추가 더 보인다.
+    private var deskBar: Bool { isMac && store.panelDesk }
+    /// 입력줄의 높이(누를 자리와 같다).
+    private var rowHeight: CGFloat { deskBar ? 36 : 44 }
 
     @ViewBuilder private var surface: some View {
         #if os(iOS)
         if slim { slimSurface } else { panelSurface }
         #else
-        panelSurface
+        if deskBar { deskSurface } else { panelSurface }
         #endif
     }
+
+    #if os(macOS)
+    /// 0.4.1: 한 줄 입력칸. 바탕은 불투명해 뒤 글이 비치지 않고, 커서가 있으면 선만 조금 밝아진다. 글을 치는 동안의 늘어남에는 움직임이 없다.
+    private var deskSurface: some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(24), style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            if hasMetaRow { metaRow }
+            viewedDecisionRow
+            noticeLine
+            inputRow
+        }
+        .padding(6)
+        .background { shape.fill(CE.plateSolid).shadow(color: CE.shadow.opacity(CE.style.dark ? 0.35 : 0.1), radius: 10, y: 4) }
+        .overlay {
+            if dropTargeted {
+                shape.strokeBorder(CE.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])).allowsHitTesting(false)
+            } else {
+                shape.strokeBorder(contrast == .increased || reduceTransparency ? CE.lineStrong : CE.wash.opacity(focused ? 0.18 : 0.1), lineWidth: focused && contrast == .increased ? 2 : 1)
+                    .animation(CEMotion.use(CEMotion.fade, reduce: reduceMotion), value: focused)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+    #endif
 
     #if os(iOS)
     private var slimSurface: some View {
@@ -447,6 +501,11 @@ struct ComposerBar: View {
         .onDisappear { attachmentIntake.remove(owner: attachmentReceiverID) }
         .onChange(of: key) { _, _ in installAttachmentReceiver() }
         .onChange(of: drafts.connectionGeneration) { _, _ in installAttachmentReceiver() }
+        .onChange(of: covered) { _, _ in installAttachmentReceiver() }
+        .onChange(of: expandedDecisionID) { _, now in
+            // 다른 결재를 펼치거나 접으면 켜 둔 답도 꺼진다. 다시 펼쳐도 꺼진 채로 시작한다.
+            if let pick = store.decisionReplies.picks[key], pick.fileID == nil, pick.id != now, !answerBusy { store.decisionReplies.picks[key] = nil }
+        }
         #endif
         .onChange(of: docked ? router.dockFocus : router.focusComposer) { _, _ in if respondsToFocusRequests { focusSoon() } }
         .onChange(of: key) { _, _ in if keepsSentHint { keepsSentHint = false } else { sentTo = nil } }
@@ -471,7 +530,7 @@ struct ComposerBar: View {
             // 끄는 것은 연결이 끊겨도 된다.
             ViewedDecisionToggle(decisions: open, picked: picked, locked: answerBusy || (picked == nil && !store.canWrite)) { decision in
                 store.decisionReplies.errors[key] = nil
-                store.decisionReplies.picks[key] = decision.flatMap { decision in contextFile.map { DecisionReplies.Pick(decision, fileID: $0.id) } }
+                store.decisionReplies.picks[key] = decision.map { DecisionReplies.Pick($0, fileID: contextFile?.id) }
                 if decision != nil { focusSoon() }
             }
         }
@@ -481,7 +540,16 @@ struct ComposerBar: View {
 
     private var metaRow: some View {
         HStack(spacing: 6) {
-            if targetPickerShown { targetChip }
+            if targetPickerShown {
+                targetChip
+                // 팀 칸을 없앤 화면에서 직접 쓰는 중: 아잉이에게 보내기로 되돌린다.
+                if deskBar, store.roomsHidden {
+                    Button { target = nil; focusSoon() } label: { Image(systemName: "xmark").font(.ceSystem(size: 10, weight: .bold)) }
+                        .buttonStyle(ChipRemoveStyle())
+                        .help(String(localized: "\(SecretaryCharacter.name)에게 보내기로 바꾸기"))
+                        .accessibilityLabel(String(localized: "\(SecretaryCharacter.name)에게 보내기로 바꾸기"))
+                }
+            }
             if let contextFile, contextFileShown { ViewedFileContextChip(file: contextFile) { omittedContextFileID = contextFile.id; store.decisionReplies.picks[key] = nil } }
             if fixedRecipientShown {
                 Text("\(recipientName)에게").font(hintFont.weight(.semibold)).foregroundStyle(CE.ink2)
@@ -513,7 +581,7 @@ struct ComposerBar: View {
             }
             if files.isEmpty && pendingUploads.isEmpty { Spacer(minLength: 0) }
             #if os(macOS)
-            if focused && quietBlock == nil && sentTo == nil {
+            if focused && !deskBar && quietBlock == nil && sentTo == nil {
                 let keys = String(localized: "↩ 보내기 · ⇧↩ 줄바꿈")
                 Text(projectName.map { String(localized: "composer.project_prefix", defaultValue: "\($0) · \(keys)") } ?? keys)
                     .font(hintFont).foregroundStyle(CE.ink3).lineLimit(1).truncationMode(.head)
@@ -802,12 +870,12 @@ struct ComposerBar: View {
                         .allowsHitTesting(false)
                 }
             }
-            .padding(.horizontal, 6).padding(.vertical, 11)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 6).padding(.vertical, deskBar ? 7 : 11)
+            .frame(maxWidth: .infinity, minHeight: rowHeight)
         // 0.3.1(A11): 받아쓰기(시스템). 누르면 이 입력칸에 말로 적는다. 저절로 보내지 않는다. 모든 대화 칸의 입력칸에 있다.
         if MacDictation.available {
             Button { dictationRequest &+= 1 } label: {
-                Image(systemName: "mic").font(.ceSystem(size: 16)).frame(width: 44, height: 44)
+                Image(systemName: "mic").font(.ceSystem(size: deskBar ? 15 : 16)).frame(width: rowHeight, height: rowHeight)
             }
             .buttonStyle(ComposerGhostStyle())
             .help(String(localized: "받아쓰기 · 말한 글은 입력칸에만 들어가고 저절로 보내지 않습니다"))
@@ -838,15 +906,17 @@ struct ComposerBar: View {
                 else { Image(systemName: queueMode ? "clock" : "arrow.up").font(.ceSystem(size: 16, weight: .bold)) }
             }
         }
-        .buttonStyle(ComposerSendStyle(active: canSend || (sending && (!slim || slowSend)) || canQueue, slim: slim))
+        .buttonStyle(ComposerSendStyle(active: canSend || (sending && (!slim || slowSend)) || canQueue, slim: slim || deskBar, circle: deskBar ? 34 : 32, area: rowHeight))
         .task(id: sending) {
             slowSend = false
             guard sending else { return }
             try? await Task.sleep(for: .milliseconds(900))
             if !Task.isCancelled { slowSend = true }
         }
-        // 보낸 순간 가볍게 손에 닿는다(iPhone).
-        .sensoryFeedback(.impact(weight: .light), trigger: sentTo) { _, now in now != nil }
+        // 누른 순간 가볍게 손에 닿는다(iPhone). 서버의 답을 기다리지 않는다. 결재 답만 닿았을 때 성공, 못 닿으면 오류로 울린다.
+        .sensoryFeedback(.impact(weight: .light), trigger: sendTaps)
+        .sensoryFeedback(.success, trigger: replyLanded)
+        .sensoryFeedback(.error, trigger: replyFailed)
         .disabled(answerBusy || !canSend && (!canQueue || answering != nil))
         .help(queueMode ? (isMac ? String(localized: "연결되면 보내기 (↩)") : String(localized: "연결되면 보내기"))
                         : (isMac ? String(localized: "보내기 (↩) · 줄바꿈 ⇧↩") : String(localized: "보내기")))
@@ -856,7 +926,7 @@ struct ComposerBar: View {
     // MARK: Actions
 
     private var attachmentIcon: some View {
-        Image(systemName: isMac ? "paperclip" : "plus").font(.ceSystem(size: isMac ? 17 : 19)).frame(width: 44, height: 44)
+        Image(systemName: isMac && !deskBar ? "paperclip" : "plus").font(.ceSystem(size: isMac ? 17 : 19)).frame(width: rowHeight, height: rowHeight)
     }
 
     @ViewBuilder private var attachmentButton: some View {
@@ -881,11 +951,33 @@ struct ComposerBar: View {
         .help("첨부 (50MB까지)")
         .accessibilityLabel("첨부")
         #else
-        Button { importContext = uploadContext(); importing = importContext != nil } label: { attachmentIcon }
+        // 한 줄 입력칸에는 받는 이 단추가 없다. 다른 사람에게 직접 쓰는 길을 + 안에 둔다.
+        let entries = deskBar ? targetEntries : []
+        if entries.count > 1 {
+            Menu {
+                Button("첨부 (50MB까지)", systemImage: "paperclip") { importContext = uploadContext(); importing = importContext != nil }
+                    .disabled(!canAttach)
+                Menu("보낼 대상 바꾸기") {
+                    ForEach(entries) { entry in
+                        Toggle(isOn: Binding(get: { !missingTarget && target == entry.memberID }, set: { _ in target = entry.memberID; focusSoon() })) {
+                            Text(entry.name)
+                            Text([entry.sub.isEmpty ? nil : entry.sub, entry.status?.label].compactMap { $0 }.joined(separator: " · "))
+                        }
+                    }
+                }
+            } label: { attachmentIcon }
+            .menuStyle(.button).menuIndicator(.hidden)
             .buttonStyle(ComposerGhostStyle())
-            .disabled(!canAttach)
+            .fixedSize()
             .help("첨부 (50MB까지)")
             .accessibilityLabel("첨부")
+        } else {
+            Button { importContext = uploadContext(); importing = importContext != nil } label: { attachmentIcon }
+                .buttonStyle(ComposerGhostStyle())
+                .disabled(!canAttach)
+                .help("첨부 (50MB까지)")
+                .accessibilityLabel("첨부")
+        }
         #endif
     }
 
@@ -923,7 +1015,7 @@ struct ComposerBar: View {
         MacAttachmentPolicy(archived: store.isArchive || store.projectArchived == true,
                             connected: store.connectionStatus == .connected,
                             writable: canAttach && store.selectedProjectID != nil,
-                            missingTarget: missingTarget, composerCovered: router.memberID != nil)
+                            missingTarget: missingTarget, composerCovered: covered && !store.panelDesk, panelCovers: covered && store.panelDesk)
     }
 
     private func installAttachmentReceiver() {
@@ -934,8 +1026,8 @@ struct ComposerBar: View {
     }
 
     private func receiveMacAttachments(_ items: [MacAttachmentItem]) -> Bool {
-        guard router.memberID == nil else {
-            recordUploadError(String(localized: "구성원 상세를 닫은 뒤 첨부해 주세요"))
+        guard !covered else {
+            recordUploadError(store.panelDesk ? DeskText.attachLater : String(localized: "구성원 상세를 닫은 뒤 첨부해 주세요"))
             return false
         }
         guard let context = uploadContext() else { return false }
@@ -957,7 +1049,7 @@ struct ComposerBar: View {
         let replies = store.decisionReplies
         if let answering {
             sentTo = nil
-            if await store.sendDecisionReply(answering, targetMemberID: target) { onSent?() }
+            if await store.sendDecisionReply(answering, targetMemberID: target) { replyLanded &+= 1; onSent?() } else { replyFailed &+= 1 }
             return
         }
         // 켜 둔 결재가 그 사이 바뀌었거나 닫혔다. 답으로 쓴 글을 말없이 대화로 보내지 않고 한 번 멈춘다.
@@ -967,6 +1059,7 @@ struct ComposerBar: View {
             return
         }
         replies.errors[key] = nil
+        if canSend || canQueue { sendTaps &+= 1 }
         // F1: 연결을 기다리는 동안 보내면 '연결되면 보낼 글'로 둔다(기기에 남긴 뒤에 입력칸을 비운다).
         if queueMode {
             sentTo = nil; acceptedMessage = nil
@@ -1193,9 +1286,8 @@ struct ComposerGhostStyle: ButtonStyle {
                 .background {
                     Circle().fill(CE.wash.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.11 : hovering ? 0.07 : 0))
                 }
-                .animation(.linear(duration: 0.16), value: lit)
                 .contentShape(Circle())
-                .onHover { hovering = $0 }
+                .ceHover($hovering)
         }
     }
 }
@@ -1206,26 +1298,33 @@ struct ComposerGhostStyle: ButtonStyle {
 private struct ComposerSendStyle: ButtonStyle {
     let active: Bool
     var slim = false
-    func makeBody(configuration: Configuration) -> some View { SendBody(configuration: configuration, active: active, slim: slim) }
+    /// 작은 모양의 보이는 원과 누르는 자리.
+    var circle: CGFloat = 32
+    var area: CGFloat = 44
+    func makeBody(configuration: Configuration) -> some View { SendBody(configuration: configuration, active: active, slim: slim, circle: circle, area: area) }
     private struct SendBody: View {
         let configuration: ButtonStyleConfiguration
         let active: Bool
         let slim: Bool
+        let circle: CGFloat
+        let area: CGFloat
         @State private var hovering = false
         var body: some View {
             if slim { small } else if CE.isStandard { aurora } else { themed }
         }
 
-        /// 0.3.4: 입력칸 안의 작은 원(보이는 32, 누르는 자리 44). 보낼 글이 있으면 보라로 차오른다. 반짝임·그림자는 없다.
+        /// 0.3.4: 입력칸 안의 작은 원(iPhone 보이는 32·누르는 자리 44, Mac 34·36). 보낼 글이 있으면 보라로 차오른다. 반짝임·그림자는 없다.
         private var small: some View {
             configuration.label
                 .foregroundStyle(active ? CE.onAccent : CE.ink3)
                 .scaleEffect(0.9)
-                .frame(width: 32, height: 32)
-                .background { Circle().fill(active ? AnyShapeStyle(CE.accentFill) : AnyShapeStyle(CE.wash.opacity(0.1))) }
+                .frame(width: circle, height: circle)
+                .background { Circle().fill(active ? AnyShapeStyle(CE.accentFill) : AnyShapeStyle(CE.wash.opacity(hovering ? 0.15 : 0.1))) }
+                .brightness(active && hovering && !configuration.isPressed ? (CE.style.dark ? 0.06 : -0.05) : 0)
                 .scaleEffect(configuration.isPressed ? 0.88 : active ? 1 : 0.92)
-                .frame(width: 44, height: 44)
+                .frame(width: area, height: area)
                 .contentShape(Rectangle())
+                .ceHover($hovering)
                 .animation(.spring(duration: 0.3, bounce: 0.35), value: active)
                 .animation(.spring(duration: 0.25, bounce: 0.3), value: configuration.isPressed)
         }
@@ -1305,9 +1404,8 @@ private struct TargetChipStyle: ButtonStyle {
                     CECapsule().strokeBorder(direct ? CE.violet.opacity(0.95) : missing ? CE.danger.opacity(0.6) : CE.wash.opacity(0.1))
                 }
                 .frame(maxWidth: 220)
-                .animation(.linear(duration: 0.12), value: lit)
                 .contentShape(CECapsule())
-                .onHover { hovering = $0 }
+                .ceHover($hovering)
         }
     }
 }
@@ -1325,7 +1423,7 @@ struct ChipRemoveStyle: ButtonStyle {
                 .frame(width: 28, height: 28)
                 .background(CE.wash.opacity(configuration.isPressed ? 0.14 : hovering ? 0.1 : 0), in: Circle())
                 .contentShape(Circle())
-                .onHover { hovering = $0 }
+                .ceHover($hovering)
         }
     }
 }

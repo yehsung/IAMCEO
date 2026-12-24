@@ -79,6 +79,7 @@ struct ChatMineRow: View {
     var latestMine = true
     /// 글로 가기 강조. 메신저 모양이면 말풍선에 그린다(그 밖은 행 테두리).
     var highlighted = false
+    @Environment(\.chatLook) private var look
     @State private var explaining = false
     @State private var resending = false
     @State private var resendError: String?
@@ -121,7 +122,7 @@ struct ChatMineRow: View {
     }
 
     /// 0.3.4: iPhone 비서 칸의 메신저 모양(테두리·그림자 없는 말풍선, 발바닥은 필요한 글에만).
-    private var messenger: Bool { secretaryThread && ChatBubbleMetrics.messenger }
+    private var messenger: Bool { secretaryThread && look.messenger }
     /// 메신저 모양에서 발바닥을 달 글: 아직 답이 없는 가장 최근 글, 그리고 못 보냈거나 기다리는 까닭·멈춘 까닭이 있는 글.
     static func showsFooter(delivery: String?, step: SecretaryReceipt.Step?, latest: Bool, waits: Bool, noted: Bool) -> Bool {
         if waits || noted || !["sent", "delivered"].contains(delivery ?? "") { return true }
@@ -137,7 +138,7 @@ struct ChatMineRow: View {
         HStack(spacing: 0) {
             // 작업대 (flat): my message is a full-width block at the leading edge like the report lines, not a bubble on
             // the right.
-            if CE.style.bubble != .flat { Spacer(minLength: isMac ? 96 : messenger ? ChatBubbleMetrics.phoneMineInset : 40) }
+            if CE.style.bubble != .flat { Spacer(minLength: isMac ? messenger ? 40 : 96 : messenger ? ChatBubbleMetrics.phoneMineInset : 40) }
             VStack(alignment: .trailing, spacing: 4) {
                 if let scheduled = message.scheduled { ScheduledMark(message: message, scheduled: scheduled) }
                 bubble
@@ -151,7 +152,7 @@ struct ChatMineRow: View {
                         .padding(.trailing, 4)
                 }
             }
-            .frame(maxWidth: CE.style.bubble == .flat ? 720 : 620, alignment: .trailing)
+            .frame(maxWidth: CE.style.bubble == .flat ? 720 : isMac && messenger ? look.maxWidth : 620, alignment: .trailing)
             if CE.style.bubble == .flat { Spacer(minLength: 0) }
         }
         // A footer with a reason line belongs to this bubble: keep clear air below it before the next message.
@@ -174,8 +175,8 @@ struct ChatMineRow: View {
         }
         .foregroundStyle(CE.palette.onOwnerBubble)
         .tint(ChatPalette.bubbleLink)
-        .padding(.horizontal, CESpace.scaled(messenger ? ChatBubbleMetrics.paddingHorizontal : 15))
-        .padding(.top, CESpace.scaled(messenger ? ChatBubbleMetrics.paddingTop : 10)).padding(.bottom, CESpace.scaled(messenger ? ChatBubbleMetrics.paddingBottom : 11))
+        .padding(.horizontal, CESpace.scaled(messenger ? look.paddingHorizontal : 15))
+        .padding(.top, CESpace.scaled(messenger ? look.paddingTop : 10)).padding(.bottom, CESpace.scaled(messenger ? look.paddingBottom : 11))
         .frame(maxWidth: CE.style.bubble == .flat ? .infinity : nil, alignment: .leading)
         .background(messenger ? store.secretaryCharacter?.bubble ?? ChatPalette.bubble : ChatPalette.bubble, in: shape)
         .overlay { if !messenger || (CE.style.bubble == .outline && !highlighted) { ChatOwnerBubbleEdge(shape: shape) } else if highlighted { shape.strokeBorder(CE.accent, lineWidth: 2).allowsHitTesting(false) } }

@@ -154,6 +154,14 @@ describe("알아 둘 것", () => {
     const ask = t.said("그건 이제 잊어 줘");
     expect(await t.use({ action: "remove", memory_id: made.memory.id, source_message_id: ask.id, user_quote: ask.body })).toHaveProperty("removed");
   });
+  test("PW, OTP 처럼 부른 비밀 값도 적지 않고, 대표 말로 찾아도 값은 가려진다", async () => {
+    const t = await world();
+    for (const [body, text] of [["와이파이 PW는 qwer1234야. 기억해 줘", "와이파이 PW는 qwer1234"], ["은행 OTP 482913 기억해 줘", "은행 OTP 482913"], ["금고 암호 해바라기 기억해 줘", "금고 암호 해바라기"]] as const) expect((await t.note(body, text)).error).toContain("비밀번호나 열쇠");
+    expect((await t.use({ action: "list", about: "project" })).notes).toEqual([]);
+    const found = [await t.recall("와이파이"), await t.recall("은행"), await t.recall("금고")].join("\n");
+    expect(found.match(/••••/g)).toHaveLength(3);
+    expect(found).not.toMatch(/qwer1234|482913|해바라기/);
+  });
   test("그 턴의 비서 글에 무엇을 적었는지 표시가 붙는다", async () => {
     const t = await world(), body = "인쇄소 담당자는 김 과장이야. 기억해 줘", m = await ownerSays(t, body);
     const made = await t.use({ action: "add", about: "project", text: "인쇄소 담당자는 김 과장", source_message_id: m.id, user_quote: body });

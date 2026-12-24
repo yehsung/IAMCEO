@@ -1,11 +1,38 @@
 // 0.4.0: 말로 적은 비밀번호. 모양으로 알아보는 것(secret-mask.ts)은 '비번 qwer1234!'나 '비밀번호는 sunflower' 같은 한국어 말을 지나친다.
-// 두 곳에서 쓴다: 기억에 적지 않기(hasSecret)와, 지난 글을 비서에게 다시 실을 때 값만 가리기(hideSecrets). 전화번호와 계좌번호는 비밀로 치지 않는다.
+// 두 곳에서 쓴다: 기억에 적지 않기(hasSecret)와, 지난 글을 비서에게 다시 실을 때 값만 가리기(hideSecrets). 이름 목록은 하나다: 가리는 것은 늘 적지도 않는다.
+// 전화번호와 계좌번호는 비밀로 치지 않는다.
+// 알아보지 못하는 것: 이름을 말하지 않은 값('admin/qwer1234'), 토씨 없이 이은 두 글자 이하나 두 낱말 이상의 한글 값('암호 파란 하늘').
 import { MASK, redactSecrets } from "./secret-mask.ts";
 
-/** 비밀번호라고 말하고 값까지 적은 것. */
-const SAID_SECRET = /(?:비밀\s*번호|비번|패스워드|암호|인증\s*번호|열쇠|토큰|password|passcode|passwd|api[\s_-]*key|secret|token|\bpin\b)[^\n]{0,20}?(?=[A-Za-z0-9!@#$%^&*_-]*\d)[A-Za-z0-9!@#$%^&*_-]{4,}/i;
-/** 숫자가 없는 비밀번호: '비밀번호는 sunflower', '비번은 해바라기꽃이야', 'password: …'. 이름 뒤에 토씨나 부호가 오고 값이 이어지는 꼴이다. */
-const NAMED_SECRET = /(?:비밀\s*번호|비번|패스워드|암호|열쇠|토큰|\b(?:password|passcode|passwd|api[\s_-]*key|secret|token|pin)\b)\s*(?:(?:은|는|이|가)(?=[\sA-Za-z])|[:=：]|\bis\b)\s*(?=([^\n]*))/giu;
+// ---- 이름 ----
+const PW = "(?<![A-Za-z])pwd?(?![A-Za-z])", ENGLISH = "password|passcode|passwd";
+/** 비밀번호. '비 번 은', '비 밀 번 호'처럼 띄어 쓴 것도 본다('준비 번호'와 '비 번개'는 아니다). */
+const PASS_WORD = "비\\s?밀\\s*번\\s?호|비번|(?<![가-힣])비 번(?=\\s|[은는이가을를도]|[:=：]|$)|패스워드|암호";
+const PASS = `${PASS_WORD}|${ENGLISH}|${PW}`;
+/** 받은 숫자를 옮겨 적는 것. */
+const CODE = "인증\\s*(?:번호|코드)|보안\\s*(?:번호|코드)|(?<![A-Za-z])otp(?![A-Za-z])|(?:verification|security)\\s+code";
+/** 비밀이 아닌 뜻으로도 많이 쓰는 것('토큰이 모자라서'). */
+const KEY = "열쇠|토큰|api[\\s_-]*key|secret|token|\\bpin\\b";
+const NAMES = `(?:${PASS}|${CODE}|${KEY})`;
+
+// ---- 숫자가 든 값 ----
+const CHAR = "[A-Za-z0-9!@#$%^&*_-]";
+/** 숫자 넷 이상(빈칸이나 줄표 하나로 나뉜 것도 하나다. '2026년', '40000개'처럼 세는 말이 붙으면 아니다), 숫자가 섞인 넉 자 이상, 한 자씩 띄어 쓴 것. */
+const COUNTER = "(?:년|줄|개|건|명|회|자리|원(?!래))";
+const VALUE = `(?<!${CHAR})(?:(?=(?:\\d[ -]?){4})\\d+(?:[ -]\\d+)*(?!${CHAR}|${COUNTER})|(?=${CHAR}*\\d)(?!\\d+${COUNTER})${CHAR}{4,}|(?=(?:${CHAR} )*\\d)(?:${CHAR} ){3,}${CHAR}(?!${CHAR}))`;
+const AFTER = new RegExp(`(${NAMES}[^\\n]{0,20}?)(${VALUE})`, "giu");
+/** 값을 먼저 말한 꼴: 'qwer1234가 비번이야', 'qwer1234!로 비번 바꿨어'. */
+const BEFORE = new RegExp(`(${VALUE})(?=\\s?(?:이|가|은|는|로|으로|라고|이라고)?\\s*(?:새|바뀐|임시|관리자)?\\s*(${NAMES}))`, "giu");
+/** 기억에 적을 때는 이름 가까이에 숫자가 섞인 말이 있기만 해도 적지 않는다. 인증번호와 OTP 는 기능 이름으로도 자주 쓰고 값이 늘 숫자라 가려지는 것만 거절한다. */
+const NEAR = new RegExp(`(?:${PASS}|${KEY})[^\\n]{0,20}?(?=${CHAR}*\\d)${CHAR}{4,}`, "i");
+const ANY = new RegExp(NAMES, "iu");
+const DATE = /^(?:19|20)\d\d-\d\d?-\d\d?(?: \d\d?)?$/, PHONE = /^0\d{1,2}[ -]?\d{3,4}[ -]?\d{4}$/, IS_CODE = new RegExp(`^(?:${CODE})`, "iu");
+/** 비밀번호의 값일 리 없는 것: 날짜, 번호를 받을 전화. 토큰은 쓴 양을 말할 때가 많아 숫자뿐이면 둔다('토큰 40000개'). */
+const notValue = (name: string, value: string): boolean => DATE.test(value) || IS_CODE.test(name) && PHONE.test(value) || /^(?:토큰|token)/i.test(name) && /^[\d _-]+$/.test(value);
+
+// ---- 숫자가 없는 값 ----
+/** '비밀번호는 sunflower', '비번은 해바라기꽃이야', 'password: …'. 이름 뒤에 토씨나 부호가 오고 값이 이어지는 꼴이다. */
+const NAMED = new RegExp(`(?:${PASS_WORD}|열쇠|토큰|\\b(?:${ENGLISH}|api[\\s_-]*key|secret|token|pin)\\b|${PW})\\s*(?:(?:은|는|이|가)(?=[\\sA-Za-z])|[:=：]|\\bis\\b)\\s*(?=([^\\n]*))`, "giu");
 /** 값이 아니라 어떻게 하라거나 어떻다는 말. 앞의 꾸밈말은 떼고 본다. 모르는 말은 값으로 본다(적지 않는 쪽으로 틀린다). */
 const LEAD = /^(?:(?:늘|항상|언제나|매번|앞으로도?|절대로?|꼭|보통|주로|원래|평소에?|좀|너무|아주|다|모두|나는|나한테|내가|제가|네가|always|never|usually|really|too|very)\s+)+/i;
 const NOT_VALUE = new RegExp([
@@ -13,36 +40,37 @@ const NOT_VALUE = new RegExp([
   "^(?:적(?:지|어|는|게)|쓰(?:지|는|고)|써\\s|보(?:여|이)|말(?:하|해|로)|묻(?:지|는)|물어|알(?:려|리)|바(?:꾸|꿔)|가(?:려|리)|숨(?:기|겨)|저장|기억|관리|(?:다시|직접|따로|한\\s*번|안|못|더|덜)\\s|없|있|싫|좋(?:아|은|다)|귀찮|어려|어렵|헷갈|중요|필요|많(?:이|아|은)|아(?:끼|껴)|되|화면(?:에|으)|메모(?:에|하)|채팅(?:에|으)|대화(?:에|로))",
   "^(?:not|should|must|shouldn'?t|important|annoying|required|needed|hard|something|never|always)\\b",
 ].join("|"), "i");
+/** 토씨 없이 이은 영문: '비밀번호를 sunflower로 바꿔 줘', '와이파이 비번 hello-world', 'password hunter'. 우리말로 띄어 이어지는 낱말('비번 reset 화면')은 두고, 토씨가 붙거나 값으로 끝나는 꼴만 본다. */
+const LATIN = new RegExp(`((?:${PASS})(?:를|을)?\\s+)([A-Za-z]${CHAR}{3,})(?=\\s?(?:으?로\\s|이?야|이?에요|예요|입니다)|(?:이랑|랑|와|과|하고|인|라고|이라고|[을를이가은는도고])(?![가-힣])|[.!?。,]?\\s*(?:\\n|$))`, "giu");
+/** 비밀번호 화면이나 기능, 비밀번호를 맡기는 서비스를 말하는 영문 낱말. */
+const PLAIN_LATIN = /^(?:re-?set|change|policy|rules?|field|input|page|screen|form|log-?in|sign-?in|manager|hash|length|check|validation|prompt|dialog|modal|popup|button|label|text|error|recovery|hint|generator|strength|settings?|update|sync|vault|keychain|feature|flow|e-?mail|link|code|token|option|file|protect(?:ion)?|autofill|please|again|later|today|tomorrow|here|there|also|thanks?|sorry|github|google|firebase|apple|icloud|bitwarden|chrome|safari|slack|notion|touch|face|[a-z]+(?:ed|ing))$/i;
+/** 토씨 없이 이은 한글 한 낱말: '암호 해바라기', '비번 무지개야 기억해 줘'. 세 글자부터, 글이 끝나거나 적어 달라는 말이 이어질 때만 본다. */
+const HANGUL = new RegExp(`((?:${PASS})\\s+)([가-힣]{3,}?)(?=(?:이?야|이?에요|예요|입니다)?[.!?。]*\\s*(?:\\n|$|기억|적어|외워))`, "giu");
+/** 비밀번호를 두고 하는 말: 풀이말로 끝나거나 화면·기능의 이름이다. */
+const PLAIN_HANGUL = /(?:[어아해줘요지고서면니까나네다라자게함됨음임중데래대죠군걸든며려]|[었았했였됐겠])$|초기화|설정|변경|입력|찾기|바꾸기|만들기|맞추기|보기|보이기|숨기기|넣기|정하기|지우기|적기|쓰기|풀기|잠그기|정책|규칙|화면|페이지|관리|표시|오류|확인|발급|암호|복호|문제|기능|버튼|필드|방식|복구|검사|로그인|가입|저장|길이|목록|파일|문자|숫자|그대로|때문|이야기|얘기|부분|관련|안내|알림|메일|없이|어디|무엇|뭐|언제|누구/;
+
 /** 이 글이 비밀번호 같은 것의 값을 말하는가. */
 function namesSecret(text: string): boolean {
-  return [...text.normalize("NFC").matchAll(NAMED_SECRET)].some(([, rest = ""]) => !NOT_VALUE.test(rest.trim().replace(LEAD, "")));
+  return [...text.normalize("NFC").matchAll(NAMED)].some(([, rest = ""]) => !NOT_VALUE.test(rest.trim().replace(LEAD, "")));
 }
-export const hasSecret = (text: string): boolean => redactSecrets(text) !== text || SAID_SECRET.test(text) || namesSecret(text);
-
-// ---- 값만 가리기 ----
-const NAMES = "(?:비밀\\s*번호|비번|패스워드|암호|인증\\s*번호|열쇠|토큰|password|passcode|passwd|api[\\s_-]*key|secret|token|\\bpin\\b)";
-const CHAR = "[A-Za-z0-9!@#$%^&*_-]";
-const AFTER = new RegExp(`(${NAMES}[^\\n]{0,20}?)((?<!${CHAR})(?=${CHAR}*\\d)${CHAR}{4,})`, "giu");
-/** 값을 먼저 말한 꼴: 'qwer1234가 비번이야', 'qwer1234!로 비번 바꿨어'. */
-const BEFORE = new RegExp(`((?<!${CHAR})(?=${CHAR}*\\d)${CHAR}{4,})(?=\\s?(?:이|가|은|는|로|으로|라고|이라고)?\\s*(?:새|바뀐|임시|관리자)?\\s*${NAMES})`, "giu");
-/** 숫자가 없는 영문 값: '비밀번호를 sunflower로 바꿔 줘', '와이파이 비번 hello-world'. 우리말로 이어지는 낱말('비번 reset 화면')은 두고, 값으로 끝나는 꼴만 본다. */
-const LATIN = new RegExp(`((?:비밀\\s*번호|비번|패스워드|암호)(?:를|을)?\\s+)([A-Za-z]${CHAR}{3,})(?=\\s?(?:으?로\\s|이?야|이?에요|예요|입니다)|[.!?。,]?\\s*(?:\\n|$))`, "gu");
-/** 비밀번호의 값일 리 없는 것: 날짜. 토큰은 쓴 양을 말할 때가 많아 숫자뿐이면 둔다('토큰 40000개'). */
-const notValue = (name: string, value: string): boolean => /^(?:19|20)\d\d-\d\d?-\d\d?$/.test(value) || /^(?:토큰|token)/i.test(name) && /^[\d_-]+$/.test(value);
+export const hasSecret = (text: string): boolean => hideSecrets(text) !== text.normalize("NFC") || NEAR.test(text) || namesSecret(text);
 
 /** 비밀 값을 가린 글. 자르기 전의 글에 쓴다(자른 값은 모양이 달라져 지나친다). */
 export function hideSecrets(text: string): string {
   let out = redactSecrets(text.normalize("NFC"));
+  if (!ANY.test(out)) return out;
   // 한 번에 하나씩 바뀌므로('비번은 a1b2, 예전 것은 c3d4') 더 바뀌지 않을 때까지 한다.
   for (let i = 0; i < 8; i++) {
-    const next = out.replace(AFTER, (all, before: string, value: string) => notValue(before, value) ? all : `${before}${MASK}`).replace(BEFORE, value => /^(?:19|20)\d\d(?:-\d\d?-\d\d?)?$/.test(value) ? value : MASK);
+    const next = out.replace(AFTER, (all, before: string, value: string) => notValue(before, value) ? all : `${before}${MASK}`)
+      .replace(BEFORE, (value: string, _: string, name: string) => /^(?:19|20)\d\d$/.test(value) || DATE.test(value) || IS_CODE.test(name) && PHONE.test(value) ? value : MASK);
     if (next === out) break;
     out = next;
   }
   // 숫자가 없는 값은 어디까지인지 알 수 없어 문장 끝까지 가린다.
-  out = out.replace(LATIN, `$1${MASK}`);
+  out = out.replace(LATIN, (all, before: string, value: string) => PLAIN_LATIN.test(value) ? all : `${before}${MASK}`)
+    .replace(HANGUL, (all, before: string, value: string) => PLAIN_HANGUL.test(value) ? all : `${before}${MASK}`);
   let done = "", from = 0;
-  for (const found of out.matchAll(NAMED_SECRET)) {
+  for (const found of out.matchAll(NAMED)) {
     const at = found.index + found[0].length, rest = found[1] ?? "", said = rest.replace(LEAD, "");
     // 토큰과 열쇠는 비밀이 아닌 뜻으로도 많이 쓴다('토큰이 모자라서'): 우리말이 이어지면 값이 아니다.
     if (at < from || NOT_VALUE.test(said.trim()) || said.startsWith(MASK) || /^(?:토큰|열쇠|secret|token)/i.test(found[0]) && /^[가-힣]/.test(said)) continue;

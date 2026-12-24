@@ -6,7 +6,7 @@ import { repeatedAsk } from "../server/opener-signals.ts";
 import { V040_READY } from "../server/project-flow.ts";
 import { projectRules, takeMemoryNotice } from "../server/project-rules.ts";
 import { cutsOf, cutSaid, cutWhole, quoteStays, recallable } from "../server/recall-cuts.ts";
-import { hideSecrets } from "../server/said-secrets.ts";
+import { hasSecret, hideSecrets } from "../server/said-secrets.ts";
 import { RESTART_RESUME_TEXT } from "../server/restart-wake.ts";
 import type { Message } from "../shared/types.ts";
 import { ownerSays, secretaryOn, started, until } from "./secretary-fixture.ts";
@@ -115,11 +115,20 @@ describe("비밀 값", () => {
       ["비밀번호를 sunflower로 바꿔 줘", "비밀번호를 ••••로 바꿔 줘"],
       ["와이파이 비번 hello-world", "와이파이 비번 ••••"],
       ["오늘 qwer1234!로 비번 바꿨어", "오늘 ••••로 비번 바꿨어"],
+      ["PW: qwer1234", "PW: ••••"], ["pw qwer1234!", "pw ••••"], ["와이파이 PW는 sunflower야", "와이파이 PW는 ••••"],
+      ["OTP 482913", "OTP ••••"], ["인증번호 482 913", "인증번호 ••••"], ["보안 코드는 48-29-13이야", "보안 코드는 ••••이야"], ["482913이 인증번호야", "••••이 인증번호야"],
+      ["비 번 은 qwer1234", "비 번 은 ••••"], ["비 밀 번 호: hello1234", "비 밀 번 호: ••••"], ["비번은 q w e r 1 2 3 4", "비번은 ••••"],
+      ["암호 해바라기", "암호 ••••"], ["비번 무지개야. 기억해 줘", "비번 ••••야. 기억해 줘"], ["password hunter", "password ••••"], ["wifi 비번 sunflower랑 같아", "wifi 비번 ••••랑 같아"],
       ["비밀번호: correct horse battery\n둘째 줄", "비밀번호: ••••\n둘째 줄"],
     ] as const) expect(hideSecrets(text)).toBe(shown);
   });
   test("전화번호, 계좌번호, 날짜, 토큰의 양과 비밀번호를 두고 한 말은 그대로다", () => {
-    for (const text of ["전화번호는 010-0000-1234, 계좌는 110-222-333333", "비밀번호 규칙은 2026-12-24부터 8자 이상", "토큰 40000개 넘으면 압축해", "토큰이 모자라서 줄였어", "비밀번호는 채팅에 적지 마", "비번 reset 화면 어떻게 됐어?", "2026년 비밀번호 정책", "비밀번호 화면 고쳐 줘"]) expect(hideSecrets(text)).toBe(text);
+    for (const text of ["전화번호는 010-0000-1234, 계좌는 110-222-333333", "비밀번호 규칙은 2026-12-24부터 8자 이상", "토큰 40000개 넘으면 압축해", "토큰이 모자라서 줄였어", "비밀번호는 채팅에 적지 마", "비번 reset 화면 어떻게 됐어?", "2026년 비밀번호 정책", "비밀번호 화면 고쳐 줘",
+      "준비 번호 1234번", "비 번개 1234", "OTP 화면은 2026년에 만들자", "인증번호를 010-0000-1234로 보내 줘", "010-0000-1234로 인증번호 보내 줘", "비밀번호 바꾼 날은 2026-12-24 8시", "토큰 40 000개", "비밀번호 찾기", "비번 알려줘", "암호 초기화", "비번 바꿨어", "password reset", "please fix the password field.", "password reset이 안 돼"]) expect(hideSecrets(text)).toBe(text);
+  });
+  test("가리는 값은 기억에도 적지 않는다", () => {
+    for (const text of ["와이파이 PW는 qwer1234", "은행 OTP 482913", "은행 OTP 482 913", "금고 암호 해바라기", "와이파이 비번 sunflower", "비 번 은 qwer1234"]) expect({ text, secret: hasSecret(text) }).toEqual({ text, secret: true });
+    for (const text of ["OTP 화면은 2026년에 만든다", "인증번호는 문자로 보낸다", "비밀번호 찾기 화면은 나중에 만든다", "준비 번호는 1234번"]) expect({ text, secret: hasSecret(text) }).toEqual({ text, secret: false });
   });
   test("찾기를 끈 판의 이어받기에서는 글자를 바꾸지 않는다", () => {
     expect(recallable({ body: "비번 qwer1234!" }, { secrets: false })).toEqual({ title: "", body: "비번 qwer1234!" });

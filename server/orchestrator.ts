@@ -6002,7 +6002,7 @@ export class Orchestrator implements OrchestratorApi {
       this.releaseSlots();
       throw error;
     }
-    if (result.ok) { preface?.commit(); if (cutBriefing) this.openers.resumed(cutBriefing); }
+    if (result.ok) { if (checkpoint) this.checkpoints.entered(checkpoint); preface?.commit(); if (cutBriefing) this.openers.resumed(cutBriefing); }
     if (!result.ok) {
       if (rt.turn === turn) rt.turn = null;
       // 넣었는지 모르는 결과는 전달 확인이 맡는다(수신 확인 중).

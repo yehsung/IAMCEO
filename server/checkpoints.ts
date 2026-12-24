@@ -54,8 +54,9 @@ interface Row {
   state: "open" | "closed" | "missed" | "expired"; started_at: number; ended_at: number | null;
 }
 interface RestoreRow { id: string; project_id: string; checkpoint_id: string; cwd: string; safety_tree: string; files_json: string; state: "running" | "done" | "failed" | "undone"; created_at: number; ended_at: number | null }
-/** 저장하지 않은 까닭(turn_checkpoints.skipped_json). space 는 저장 공간이 모자람, many 는 추적하지 않는 파일이 너무 많음. more 는 뒤 작업을 남기고 끝난 턴의 세션이다(sessionOf). */
-interface Note { space?: true; many?: true; more?: string }
+/** 저장하지 않은 까닭(turn_checkpoints.skipped_json). space 는 저장 공간이 모자람, many 는 추적하지 않는 파일이 너무 많음. more 는 뒤 작업을 남기고 끝난 턴의 세션이다(sessionOf).
+ * heads 는 뒤 작업까지 이으며 뒤로 밀려난 앞의 post_head 다(그사이 작업본을 반영했으면 post_head 는 합친 커밋이 되어, 무엇을 합쳤는지 이것으로 안다). */
+interface Note { space?: true; many?: true; more?: string; heads?: string[] }
 /** 뒤 작업을 남기고 끝난 지시에 그 뒤의 일을 잇는 상한. 개발 서버처럼 오래 도는 것이면 그사이 대표가 고친 파일까지 그 지시의 것이 된다. */
 const JOIN_MS = 60 * 60_000;
 /** restores.files_json. after 는 바꾼 뒤의 트리, undoOf 는 이것이 취소한 되돌리기다. */
@@ -114,6 +115,8 @@ export class Checkpoints {
   /** closing 가운데 뒤 작업을 남기고 끝난 것. */
   private readonly lingering = new Set<string>();
   private readonly running = new Map<string, Promise<RestoreResult>>();
+  /** 뒤 작업이 도는 채로 연 턴 → 턴이 정말 들어가면 여기까지를 이을 앞 지시. 넣지 못하면 버려, 앞 지시가 계속 뒤 작업을 기다린다. */
+  private readonly handovers = new Map<string, { row: Row; snap: Snapshot; at: number }>();
   /** 추적하지 않는 파일이 너무 많던 폴더 → 다시 세어 볼 때. */
   private readonly crowded = new Map<string, number>();
   private last = 0;
@@ -159,10 +162,10 @@ export class Checkpoints {
       // 늦었으면 버린다: 턴이 시작돼 이미 파일을 바꾸고 있다.
       if (late) { if (snap) await this.dropRefs(dir, [preRef(id)]); return; }
       if (snap) {
-        // 앞 지시의 뒤 작업이 아직 도는 채로 다음 지시가 왔다. 여기까지는 앞 지시가 한 일이다. 내용은 이미 저장했으므로 턴을 기다리게 하지 않는다.
+        // 앞 지시의 뒤 작업이 아직 도는 채로 다음 지시가 왔다. 여기까지는 앞 지시가 한 일이다. 내용은 이미 저장했으므로 잇는 것은 턴이 들어간 뒤에 한다(entered).
         const before = background ? this.joinable(member.id) : null;
         insert(at, snap);
-        if (before) void this.queued(dir, () => this.join(before, snap, joinedAt)).catch(error => console.warn(`[checkpoints] ${member.id}:`, (error as Error).message));
+        if (before) this.handovers.set(id, { row: before, snap, at: joinedAt });
         return "saved";
       }
     }).catch(error => { console.warn(`[checkpoints] ${member.id}: 턴 앞의 상태를 저장하지 못했습니다:`, (error as Error).message); return undefined; });
@@ -176,8 +179,17 @@ export class Checkpoints {
   /** 그 턴에 넣은 글의 짧은 이름. */
   label(id: string, text: string): void { this.store.db.query("UPDATE turn_checkpoints SET label = ? WHERE id = ?").run(text, id); }
 
+  /** 그 턴에 글이 들어갔다. 도는 뒤 작업이 여기까지 한 일을 앞 지시에 잇는다. */
+  entered(id: string): void {
+    const before = this.handovers.get(id);
+    if (!before) return;
+    this.handovers.delete(id);
+    void this.queued(before.row.cwd, () => this.join(before.row, before.snap, before.at)).catch(error => console.warn(`[checkpoints] ${before.row.member_id}:`, (error as Error).message));
+  }
+
   /** 턴이 시작되지 않았다(글을 넣지 못함). */
   discard(id: string): void {
+    this.handovers.delete(id);
     const row = this.row(id);
     if (!row) return;
     this.store.db.query("DELETE FROM turn_checkpoints WHERE id = ?").run(id);
@@ -201,8 +213,9 @@ export class Checkpoints {
   /** 그 지시의 끝을 이 저장으로 옮긴다. */
   private async join(row: Row, snap: Snapshot, at: number): Promise<void> {
     if (this.host.closed() || !await this.keepRef(row.cwd, postRef(row.id), snap.tree)) return;
-    const { more: _, ...said } = parse<Note & { pre?: Side }>(row.skipped_json, {});
-    this.store.db.query("UPDATE turn_checkpoints SET post_tree = ?, post_head = ?, skipped_json = ?, ended_at = ? WHERE id = ? AND state = 'closed'").run(snap.tree, snap.head, JSON.stringify({ ...said, post: side(snap) }), at, row.id);
+    const { more: _, heads = [], ...said } = parse<Note & { pre?: Side }>(row.skipped_json, {});
+    if (row.post_head && row.post_head !== snap.head) heads.push(row.post_head);
+    this.store.db.query("UPDATE turn_checkpoints SET post_tree = ?, post_head = ?, skipped_json = ?, ended_at = ? WHERE id = ? AND state = 'closed'").run(snap.tree, snap.head, JSON.stringify({ ...said, ...(heads.length ? { heads } satisfies Note : {}), post: side(snap) }), at, row.id);
   }
 
   /** 뒤 작업까지 끝나 정말 쉬게 됐다. 이을 지시가 없거나 저장하지 못하면 예전처럼 일한 시간만 남긴다. */
@@ -222,6 +235,8 @@ export class Checkpoints {
     const late = row ? this.lingering.has(row.id) ? row : null : this.joinable(memberId);
     if (late) { this.endLate(memberId, late.cwd, since); return; }
     if (!row) { this.unseen(memberId, since); return; }
+    // 넣었는지 모르던 턴도 끝났으면 들어간 것이다.
+    this.entered(row.id);
     this.closing.add(row.id);
     if (background) this.lingering.add(row.id);
     void this.queued(row.cwd, async () => {
@@ -432,6 +447,7 @@ export class Checkpoints {
       if (this.closing.has(row.id) || (memberId !== undefined && row.member_id !== memberId)) continue;
       const member = this.store.getMember(row.member_id);
       if (memberId === undefined && member && this.host.busy(member)) continue;
+      this.handovers.delete(row.id);
       this.store.db.query("UPDATE turn_checkpoints SET state = 'missed', ended_at = ? WHERE id = ?").run(this.stamp(), row.id);
     }
   }
@@ -811,9 +827,11 @@ export class Checkpoints {
       const fork = async (commit: string) => wt ? (await this.must(row.cwd, ["merge-base", commit, `refs/heads/${wt.baseRef}`])).trim().split("\n")[0]! : commit;
       // 작업본은 갈라진 자리가 앞으로 간 만큼이 남의 커밋이다. 프로젝트 폴더는 합치기 커밋과, 여기서 만들지 않고 앞으로만 옮겨 들어온 커밋(GitHub 에 맞추기, pull)이
       // 남의 것이다. 여기서 만들었는지는 이 폴더의 HEAD 기록(reflog)으로 안다. 기록이 없으면 남의 것으로 본다. 이 팀장의 것을 합친 커밋은 뺀다.
-      const mine = new Set(this.store.db.query<{ head: string }, [string]>("SELECT post_head AS head FROM turn_checkpoints WHERE member_id = ? AND post_head IS NOT NULL").all(row.member_id).map(r => r.head));
+      // 작업본의 HEAD 기록에 있는 커밋도 이 팀장의 것이다(턴이 끝난 뒤 뒤 작업이 만들어, 저장하기 전에 반영한 커밋).
+      const mine = new Set(this.store.db.query<{ head: string; note: string | null }, [string]>("SELECT post_head AS head, skipped_json AS note FROM turn_checkpoints WHERE member_id = ? AND post_head IS NOT NULL").all(row.member_id)
+        .flatMap(r => [r.head, ...(parse<Note>(r.note, {}).heads ?? [])]));
       const [from, to] = [await fork(row.pre_head), await fork(head)], made = new Set<string>();
-      if (!wt && from !== to) await this.must(row.cwd, ["log", "-g", "-z", "--format=%H %gs", "HEAD"], { keep: line => {
+      if (from !== to) await this.must(row.cwd, ["log", "-g", "-z", "--format=%H %gs", "HEAD"], { keep: line => {
         const move = /^([0-9a-f]+) (.*)/.exec(line);
         if (move && MADE_HERE.test(move[2]!)) made.add(move[1]!);
         return false;
@@ -821,7 +839,7 @@ export class Checkpoints {
       let take = false;
       for (const field of (await this.must(row.cwd, ["log", "--first-parent", "-m", "--no-renames", "--name-only", "--relative", "-z", "--format=%x01%H %P%x01", `${from}..${to}`])).split("\0")) {
         const commit = /\u0001([0-9a-f ]*)\u0001\n?/.exec(field), path = commit ? field.slice(commit.index + commit[0].length) : field.replace(/^\n/, "");
-        if (commit) { const [id, ...parents] = commit[1]!.trim().split(" "); take = parents.length > 1 ? !mine.has(parents[1]!) : !!wt || !made.has(id!); }
+        if (commit) { const [id, ...parents] = commit[1]!.trim().split(" "); take = parents.length > 1 ? !mine.has(parents[1]!) && !(wt && made.has(parents[1]!)) : !!wt || !made.has(id!); }
         if (path && take) out.add(path);
       }
     } catch (error) { if ((error as Error).message !== "git") throw error; answer = () => true; }

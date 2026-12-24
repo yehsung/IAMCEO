@@ -26,6 +26,42 @@ import XCTest
         view.removeFromSuperview()
         XCTAssertNil(view.dot.animation(forKey: LayerPulseView.key))
     }
+    #else
+    /// 0.4.0(C8): iPhone 의 맥동도 레이어가 돌린다. 움직임의 값은 예전 SwiftUI 애니메이션(1.8초, 1 → 2.4배, 0.9 → 0, easeOut)과 같다.
+    func testPulseRunsAsALayerAnimationAndStopsOffWindow() throws {
+        let view = LayerPulseView(frame: CGRect(x: 0, y: 0, width: 8, height: 8))
+        let color = Color.purple.opacity(0.45).resolve(in: EnvironmentValues()).cgColor
+        view.show(color: color, size: 8)
+        XCTAssertNil(view.dot.animation(forKey: LayerPulseView.key))
+        XCTAssertEqual(view.dot.opacity, 0, "움직임이 걸리지 않으면 보이지 않는다")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 80, height: 80))
+        window.addSubview(view)
+        view.layoutIfNeeded()
+        let pulse = try XCTUnwrap(view.dot.animation(forKey: LayerPulseView.key) as? CAAnimationGroup)
+        XCTAssertEqual(pulse.repeatCount, .infinity); XCTAssertEqual(pulse.duration, 1.8, accuracy: 0.001)
+        // SwiftUI 의 easeOut 과 같은 곡선: (0, 0) → (0.58, 1).
+        let curve = try XCTUnwrap(pulse.timingFunction)
+        var first: [Float] = [9, 9], second: [Float] = [9, 9]
+        curve.getControlPoint(at: 1, values: &first); curve.getControlPoint(at: 2, values: &second)
+        XCTAssertEqual(first, [0, 0]); XCTAssertEqual(second, [0.58, 1])
+        XCTAssertFalse(pulse.isRemovedOnCompletion)
+        let parts = try XCTUnwrap(pulse.animations as? [CABasicAnimation])
+        XCTAssertEqual(parts.map(\.keyPath), ["transform.scale", "opacity"])
+        XCTAssertEqual(parts.map { $0.fromValue as? Double }, [1, 0.9])
+        XCTAssertEqual(parts.map { $0.toValue as? Double }, [2.4, 0])
+        XCTAssertEqual(view.dot.position, CGPoint(x: 4, y: 4))
+        XCTAssertEqual(view.dot.bounds.size, CGSize(width: 8, height: 8)); XCTAssertEqual(view.dot.cornerRadius, 4)
+        XCTAssertEqual(view.dot.backgroundColor, color)
+        XCTAssertFalse(view.isUserInteractionEnabled); XCTAssertFalse(view.clipsToBounds)
+        // 앱이 뒤에 갔다 오며 움직임이 걷혔으면 다시 건다.
+        view.dot.removeAllAnimations()
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        XCTAssertNotNil(view.dot.animation(forKey: LayerPulseView.key))
+        view.removeFromSuperview()
+        XCTAssertNil(view.dot.animation(forKey: LayerPulseView.key))
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        XCTAssertNil(view.dot.animation(forKey: LayerPulseView.key), "창 밖에서는 걸지 않는다")
+    }
     #endif
 
     func testSilentTerminalIsClosedAndAnAnsweringOneIsNot() async {

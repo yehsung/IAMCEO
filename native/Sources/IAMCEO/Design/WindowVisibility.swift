@@ -1,7 +1,9 @@
 import SwiftUI
+import QuartzCore
 #if os(macOS)
 import AppKit
-import QuartzCore
+#else
+import UIKit
 #endif
 
 private struct WindowVisibleKey: EnvironmentKey { static let defaultValue = true }
@@ -118,15 +120,73 @@ final class LayerPulseView: NSView {
 
     private func start() {
         guard dot.animation(forKey: Self.key) == nil else { return }
-        let scale = CABasicAnimation(keyPath: "transform.scale"); scale.fromValue = 1; scale.toValue = 2.4
-        let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 0.9; fade.toValue = 0
-        let group = CAAnimationGroup()
-        group.animations = [scale, fade]
-        group.duration = 1.8
-        group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        group.repeatCount = .infinity
-        group.isRemovedOnCompletion = false
-        dot.add(group, forKey: Self.key)
+        dot.add(makePulse(), forKey: Self.key)
+    }
+}
+#else
+/// '일하는 중' 맥동 원(iPhone). Mac 과 같은 까닭으로 레이어에 맡긴다: 점이 뛰는 동안에도 앱의 메인 스레드는 쉰다.
+struct LayerPulse: UIViewRepresentable {
+    let color: Color
+    let size: CGFloat
+    func makeUIView(context: Context) -> LayerPulseView { LayerPulseView() }
+    func updateUIView(_ view: LayerPulseView, context: Context) {
+        // 테마·밝기를 SwiftUI 가 그리던 것과 같게: 이 자리의 환경으로 색을 정한다.
+        view.show(color: color.opacity(0.45).resolve(in: context.environment).cgColor, size: size)
+    }
+}
+
+final class LayerPulseView: UIView {
+    static let key = "pulse"
+    let dot = CALayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        clipsToBounds = false
+        layer.addSublayer(dot)
+        dot.opacity = 0
+        // 앱이 뒤에 있는 동안 시스템이 움직임을 걷어 갔으면 돌아올 때 다시 건다.
+        NotificationCenter.default.addObserver(self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func show(color: CGColor, size: CGFloat) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        dot.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        dot.cornerRadius = size / 2
+        dot.backgroundColor = color
+        CATransaction.commit()
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        dot.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        CATransaction.commit()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { dot.removeAnimation(forKey: Self.key) } else { resume() }
+    }
+
+    @objc private func resume() {
+        guard window != nil, dot.animation(forKey: Self.key) == nil else { return }
+        dot.add(makePulse(), forKey: Self.key)
     }
 }
 #endif
+
+/// 맥동 한 번: 1.8초 동안 2.4배로 커지며 사라지고(easeOut) 되풀이한다. Mac 과 iPhone 이 같다.
+private func makePulse() -> CAAnimationGroup {
+    let scale = CABasicAnimation(keyPath: "transform.scale"); scale.fromValue = 1; scale.toValue = 2.4
+    let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 0.9; fade.toValue = 0
+    let group = CAAnimationGroup()
+    group.animations = [scale, fade]
+    group.duration = 1.8
+    group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    group.repeatCount = .infinity
+    group.isRemovedOnCompletion = false
+    return group
+}

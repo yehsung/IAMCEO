@@ -1344,7 +1344,7 @@ private struct ComposerSendStyle: ButtonStyle {
                 }
                 .brightness(active && hovering && !configuration.isPressed ? (CE.style.dark ? 0.06 : -0.05) : 0)
                 .opacity(active ? 1 : 0.4)
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .scaleEffect(configuration.isPressed && !still ? 0.97 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
                 .animation(.linear(duration: 0.16), value: active)
                 .contentShape(shape)
@@ -1374,7 +1374,7 @@ private struct ComposerSendStyle: ButtonStyle {
                 }
                 .brightness(active && hovering && !configuration.isPressed ? 0.06 : 0)
                 .opacity(active ? 1 : 0.4)
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .scaleEffect(configuration.isPressed && !still ? 0.97 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
                 .animation(.linear(duration: 0.16), value: active)
                 .contentShape(Circle())

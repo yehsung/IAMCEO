@@ -842,6 +842,7 @@ struct DecisionPillStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     /// 나란히 놓을 수 있는지 재는 갈래: 글이 한 줄에 다 들어갈 때만 그 배치를 고른다.
     @Environment(\.decisionPillFits) private var oneLine
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
@@ -852,7 +853,7 @@ struct DecisionPillStyle: ButtonStyle {
             .foregroundStyle(filled ? CE.onAccent : CE.ink)
             .background(filled ? CE.accentFill : CE.style.dark ? CE.wash.opacity(0.1) : CE.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .opacity(enabled ? configuration.isPressed ? 0.7 : 1 : 0.45)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .scaleEffect(configuration.isPressed && !(isMac && reduceMotion) ? 0.98 : 1)
             .animation(.spring(duration: 0.25), value: configuration.isPressed)
             // 보이는 높이는 40, 누르는 자리는 44.
             .contentShape(Rectangle().inset(by: -2))

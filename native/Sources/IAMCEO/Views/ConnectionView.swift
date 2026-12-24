@@ -21,11 +21,12 @@ private struct CopyChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { ChipBody(configuration: configuration) }
     private struct ChipBody: View {
         let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var hovering = false
         var body: some View {
             configuration.label
                 .brightness(hovering ? 0.05 : 0)
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .scaleEffect(configuration.isPressed && !(isMac && reduceMotion) ? 0.97 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.6), value: configuration.isPressed)
                 .onHover { hovering = $0 }
         }

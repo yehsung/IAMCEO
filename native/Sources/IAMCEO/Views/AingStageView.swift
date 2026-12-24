@@ -109,8 +109,11 @@ private struct AingStagePane: View {
         .modifier(SoftScrollEdges())
         .refreshable { await store.refreshRequestBoard() }
         .animation(.easeOut(duration: 0.15), value: tab)
-        .task {
+        // 그 전에 닫기 시작하면 만들지 않는다(오므라드는 도중에 처음 만들면 끊긴다). 도로 펼치면 다시 센다.
+        .task(id: router.aingStagePhase == .open) {
+            guard !ready, router.aingStagePhase == .open else { return }
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard router.aingStagePhase == .open else { return }
             withAnimation(.easeOut(duration: 0.14)) { ready = true }
         }
     }

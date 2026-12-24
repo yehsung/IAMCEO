@@ -182,7 +182,7 @@ struct AppShell: View {
         #endif
         .onChange(of: "\(scenePhase == .active):\(store.connectionStatus.rawValue):\(store.isRevalidating):\(store.serverID ?? ""):\(NotificationInbox.shared.refreshRevision):\(NotificationInbox.shared.pending.count)", initial: true) { _, _ in
             store.registerRouter(router)
-            guard scenePhase == .active else { router.cancelPendingNavigation(); return }
+            guard scenePhase == .active else { router.leaveForeground(); return }
             // Consuming a tap changes the mailbox. It must not cancel its own validation request.
             Task { await store.processNotifications(router: router) }
         }
@@ -569,7 +569,12 @@ struct AppShell: View {
                 if router.destination == .chat { router.focusComposer &+= 1 }
             }
         }
-        .sheet(isPresented: $router.pendingDecisions) { PendingDecisionsSheet().projectManagementSheets().opens(router.aingStage == nil ? "pending-decisions" : AingStageDecisions.source, from: sheetSpace) }
+        .sheet(isPresented: $router.pendingDecisions) {
+            PendingDecisionsSheet().projectManagementSheets()
+                // 아잉이 화면 위에 뜬다. 붙은 자리(덮인 뒤 화면)의 값을 물려받으면 카드의 점과 커서가 멈춘다.
+                .environment(\.ceCovered, false).environment(\.aingStageLifted, false)
+                .opens(router.aingStage == nil ? "pending-decisions" : AingStageDecisions.source, from: sheetSpace)
+        }
         // 대표 12-23 "상단부분은 고정된거 같으면서 그 밑으론 슬라이드로 전환": 머리는 탭 밖에 하나만 있고, 탭을 바꾸면 그 아래만 옆으로 미끄러진다.
         .overlay(alignment: .top) { secretaryTop }
         .modifier(SecretaryDrawer(driver: tabDriver, back: { secretaryLeading?.back }, openArchive: { showArchive = true }))

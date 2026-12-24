@@ -70,9 +70,20 @@ struct AingStageHost: ViewModifier {
                 let origin = full.frame(in: .global).origin
                 // 자판이 내려가는 동안에는 아래 여백에 자판 높이가 들어 있다.
                 let layout = AingStageLayout(size: full.size, top: insets.top, bottom: min(insets.bottom, 40), largeText: typeSize.isAccessibilitySize)
-                AingStageCanvas(progress: progress, fades: fades, start: start.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) } ?? layout.center,
+                let head = start.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) }
+                AingStageCanvas(progress: progress, fades: fades, start: head ?? layout.center,
                                 layout: layout, space: space, close: { router.closeAingStage() }) {
                     if settled { AingStageEdge(moved: { drag($0, width: full.size.width) }, ended: { drop($0, width: full.size.width) }) }
+                }
+                .overlay {
+                    // 닫히는 동안에도 머리를 다시 누르면 지금 자리에서 도로 펼쳐진다. 나머지는 다 닫힐 때까지 받지 않는다:
+                    // 뒤로가기나 줄을 두 번 누르면 둘째 것이 뒤 화면의 메뉴나 결재 단추에 떨어진다.
+                    if let head, router.aingStagePhase != .open {
+                        Color.clear.frame(width: 160, height: 76).contentShape(Rectangle())
+                            .onTapGesture { router.openAingStage() }
+                            .position(x: head.x, y: head.y + 12)
+                            .accessibilityHidden(true)
+                    }
                 }
                 // p = 0 으로 한 번 놓인 다음에 움직인다.
                 .onAppear { expand() }

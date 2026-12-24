@@ -83,6 +83,44 @@ import XCTest
         XCTAssertEqual(router.destination, .files)
     }
 
+    /// 닫히는 사이에 알림 센터나 전화로 앱이 물러나도 누른 이동은 사라지지 않는다.
+    func testLeavingTheAppFinishesAPendingMove() {
+        for move in moves {
+            let router = phone()
+            router.openAingStage()
+            move.run(router)
+            router.leaveForeground()
+            XCTAssertNil(router.aingStage, move.name); XCTAssertTrue(move.arrived(router), move.name)
+        }
+        // 이동이 없으면 화면은 그대로다. 열던 알림은 앞과 같이 버린다.
+        let router = phone()
+        router.openAingStage()
+        let revision = router.navigationRevision
+        router.leaveForeground()
+        XCTAssertEqual(router.aingStagePhase, .open); XCTAssertNotEqual(router.navigationRevision, revision)
+        router.closeAingStage(); router.leaveForeground()
+        XCTAssertEqual(router.aingStagePhase, .shrinking, "그냥 닫히던 중이면 움직임이 끝까지 간다")
+        _ = router.beginOpeningNotification(.home)
+        router.leaveForeground()
+        XCTAssertFalse(router.isOpeningNotification)
+        // 닫히는 사이에 다른 길로 옮겼으면 간직한 것은 여전히 버린다.
+        router.openAingStage(); router.openChat(nil); router.destination = .files
+        router.leaveForeground(); router.finishAingStage()
+        XCTAssertEqual(router.destination, .files)
+    }
+
+    /// 읽어 주기의 초점은 그냥 닫았을 때만 머리로 돌아간다.
+    func testOnlyAPlainCloseReturnsToTheHead() {
+        let router = phone()
+        router.openAingStage(); router.closeAingStage(); router.finishAingStage()
+        XCTAssertEqual(router.aingStageReturns, 1)
+        router.openAingStage(); router.go(.files); router.finishAingStage()
+        XCTAssertEqual(router.aingStageReturns, 1, "옮겨 갔으면 새 화면에 둔다")
+        router.openAingStage(); _ = router.beginOpeningNotification(.home)
+        router.openAingStage(); router.resetForProjectChange()
+        XCTAssertEqual(router.aingStageReturns, 1, "알림이나 프로젝트 바꾸기로 닫힌 것도 아니다")
+    }
+
     func testResetsCloseTheStage() {
         let resets: [(Router) -> Void] = [{ _ = $0.closeSheets() }, { $0.resetForProjectChange() }, { $0.resetForConnectionChange() }]
         for reset in resets {

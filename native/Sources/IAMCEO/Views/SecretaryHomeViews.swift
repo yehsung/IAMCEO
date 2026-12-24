@@ -109,9 +109,9 @@ struct SecretaryStatusHeader: View {
         .accessibilityLabel([store.currentProjectName, thread ?? ([status.who, status.text].compactMap { $0 }.joined(separator: ", "))].joined(separator: ". "))
         .accessibilityHint(AingStageText.hint(schedules: store.serverSchedules))
         .accessibilityAddTraits([.isButton, .updatesFrequently])
-        // 아잉이 화면을 닫으면 읽어 주기가 누른 자리로 돌아온다.
+        // 아잉이 화면을 그냥 닫으면 읽어 주기가 누른 자리로 돌아온다. 다른 화면으로 옮겨 가며 닫혔으면 그 화면에 둔다.
         .accessibilityFocused($focused)
-        .onChange(of: router.aingStage == nil) { _, closed in if closed { focused = true } }
+        .onChange(of: router.aingStageReturns) { _, _ in focused = true }
     }
 
     private func line(_ status: SecretaryStatus) -> some View {

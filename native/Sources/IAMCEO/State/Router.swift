@@ -146,6 +146,8 @@ final class Router {
     /// 다 닫힌 뒤 할 일(옮겨 가기). 하나만 간직하고, 그 사이 다른 곳으로 옮겼으면(navigationRevision 이 다르면) 하지 않는다.
     @ObservationIgnored private var afterAingStage: (revision: Int, step: () -> Void)?
     @ObservationIgnored private var aingStageWatch: Task<Void, Never>?
+    /// 옮겨 가지 않고 그냥 닫혀 앞 화면으로 돌아온 횟수. 읽어 주기의 초점을 머리로 돌려놓는 때다(옮겨 갔으면 새 화면에 둔다).
+    private(set) var aingStageReturns = 0
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
     @ObservationIgnored private var pendingRoute: NotificationRoute?
@@ -295,7 +297,7 @@ final class Router {
     /// `then` 은 다 닫힌 뒤에 한다. 옮겨 갈 화면의 배치가 닫히는 움직임과 겹치지 않는다. 닫혀 있으면 바로 한다.
     func closeAingStage(_ how: AingStage.Exit = .auto, then: (() -> Void)? = nil) {
         guard aingStage != nil else { then?(); return }
-        if how == .now { afterAingStage = nil; finishAingStage(); return }
+        if how == .now { afterAingStage = nil; endAingStage(returned: false); return }
         if let then { afterAingStage = (navigationRevision, then) }
         // 시트가 내려가는 뒤에서 오므라들면 보이지 않으므로 흐려진다. 터미널은 스스로 닫힌다.
         var covered = terminalMemberID != nil || pendingDecisions || requestItems != nil || decisionSheet != nil || secretaryCharacter != nil || projectRules != nil
@@ -314,13 +316,23 @@ final class Router {
     }
 
     /// 다 닫혔다(AingStageHost 가 움직임이 끝난 프레임에 부른다).
-    func finishAingStage() {
+    func finishAingStage() { endAingStage(returned: true) }
+
+    private func endAingStage(returned: Bool) {
         guard aingStage != nil else { return }
         aingStageWatch?.cancel(); aingStageWatch = nil
         aingStage = nil; aingStageExit = nil; requestBoardFocusID = nil
         let after = afterAingStage
         afterAingStage = nil
-        if let after, after.revision == navigationRevision { after.step() }
+        if let after { if after.revision == navigationRevision { after.step() } }
+        else if returned { aingStageReturns &+= 1 }
+    }
+
+    /// 앱이 앞에서 물러났다(알림 센터·전화·앱 바꾸기). 열던 알림은 버리지만, 아잉이 화면이 닫히는 사이에 물러났으면 누른 이동은 바로 끝낸다:
+    /// 버리면 화면만 닫히고 누른 곳으로 가지 않는다.
+    func leaveForeground() {
+        if afterAingStage?.revision == navigationRevision { finishAingStage() }
+        cancelPendingNavigation()
     }
 
     func cancelPendingNavigation() {

@@ -99,7 +99,7 @@ import { ToolPermissions, type GeminiEffectiveMode, type ToolPermissionPoll, typ
 import { exactSource, measureContext, pctOfWindow, validWindow } from "./runner/context.ts";
 import { mcpPluginIds } from "./claude-plugins.ts";
 import { claudeSessionSettings } from "./claude-session-settings.ts";
-import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, RunnerStartResult, RunnerTerminalIdentity, RunnerReattachResult, DeliveryRepair } from "./runner/types.ts";
+import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts, TerminalControlAction, TerminalControlResult, RunnerStartResult, RunnerTerminalIdentity, RunnerReattachResult, DeliveryBaseline, DeliveryRepair } from "./runner/types.ts";
 import { reviewCode, type ReviewLine } from "./review-notes.ts";
 import { ApiError, type AppliedConfig, type ExecutionJournal, type NewDelivery, type Store, type WorktreeRole } from "./store.ts";
 import { clipUtf16, RESERVED_HANDLES } from "./text.ts";
@@ -120,7 +120,9 @@ import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "
 import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
-import { flowRoles, V040_READY } from "./project-flow.ts";
+import { lateReason } from "./late-reason.ts";
+import { Interjector, newInterjectCode } from "./interject.ts";
+import { flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { serverCards } from "./server-cards.ts";
 import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
@@ -464,6 +466,8 @@ interface Runtime {
    * 펌프는 턴을 시작하지 않는다(②). 작업본 기록이 없는 팀장에게는 늘 거짓이다.
    */
   worktreeHold?: boolean;
+  /** 0.4.0(S1): 띄우는 중인 세션의 중간 전달 코드. 뜬 것이 확인되면 적용 기록(AppliedConfig.interject)으로 옮긴다. */
+  interjectLaunch?: string | null;
   /** 0.3.0(W9): 펌프가 이 작업본 팀장의 턴을 열 때 읽기 시작한 본판 status(경로 → 상태 글자). 그 턴의 끝에서 견준다. 메모리에만 있다. */
   worktreeTurn?: WorktreeTurnStart | null;
   /** 0.3.0(W9): 마지막으로 알린 진행 중 표시·브랜치(같은 상태로 되풀이해 알리지 않는다). */
@@ -530,8 +534,9 @@ const HELD_RETRY_FACTOR = 5;
 
 /** Domain references also include orphan answers and todo correction notices. */
 class OrchestratorDeliveryRecovery extends DeliveryRecovery {
-  constructor(private readonly sourceStore: Store, runner: (member: Member) => RecoveryRunner | null, writerDone?: (dispatch: DeliveryDispatch) => boolean, admit?: (memberId: string) => boolean, writing?: (dispatch: DeliveryDispatch) => boolean) {
-    super({ store: sourceStore, runner, writerDone, admit, writing, legacyMessageText: message => {
+  constructor(private readonly sourceStore: Store, runner: (member: Member) => RecoveryRunner | null, writerDone?: (dispatch: DeliveryDispatch) => boolean, admit?: (memberId: string) => boolean, writing?: (dispatch: DeliveryDispatch) => boolean,
+    hookReceived?: (dispatch: DeliveryDispatch, deliveries: Delivery[]) => void) {
+    super({ store: sourceStore, runner, writerDone, admit, writing, hookReceived, legacyMessageText: message => {
       const file = message.contextFileId ? sourceStore.getFile(message.contextFileId) : null;
       const context = file && file.projectId === message.projectId
         ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})` : "";
@@ -642,7 +647,8 @@ const CORE_START_QUIET_MS = 20_000;
 export function createOrchestrator(config: Config, store: Store, overrides: AssemblyOverrides = {}): Orchestrator {
   const runners = new Map<Backend, Runner>();
   let orchestrator: Orchestrator | null = null;
-  const deliveryRecovery = new OrchestratorDeliveryRecovery(store, member => orchestrator?.recoveryRunner(member) ?? null, dispatch => orchestrator?.writerDone(dispatch) ?? false, memberId => orchestrator?.repairAdmitted(memberId) ?? false, dispatch => orchestrator?.writing(dispatch) ?? false);
+  const deliveryRecovery = new OrchestratorDeliveryRecovery(store, member => orchestrator?.recoveryRunner(member) ?? null, dispatch => orchestrator?.writerDone(dispatch) ?? false, memberId => orchestrator?.repairAdmitted(memberId) ?? false, dispatch => orchestrator?.writing(dispatch) ?? false,
+    (dispatch, deliveries) => orchestrator?.interject.received(dispatch, deliveries));
   // toolPermission(K, E2): 이 서버가 띄우는 Claude 팀장에게 도구 승인 훅을 넣는다(묻지 않기 팀장 제외, providers.ts).
   // Gemini 팀장이 띄우는 Antigravity CLI(agy)와 그 자료 폴더도 넘긴다. geminiHome 은 설정에 적었을 때만 있다(없으면 실행기가 기본 자리를 쓴다).
   const runnerOptions = { contextHome: config.home, coreBin: config.coreBin, socketPath: config.coreSocket, session: "iamceo", stateDir: join(config.home, "core-state"), configDir: join(config.home, "core-config"), claudeBin: config.claudeBin, codexBin: config.codexBin, geminiBin: config.geminiBin, geminiHome: config.geminiHome, toolPermission: true, ...overrides.runner };
@@ -710,6 +716,8 @@ const stopRefused = (e: unknown): boolean => e instanceof ApiError || (e instanc
 export class Orchestrator implements OrchestratorApi {
   readonly store: Store;
   readonly deliveryRecovery: DeliveryRecovery;
+  /** 0.4.0(S1): 일하는 중인 Claude 팀장에게 하던 일을 멈추지 않고 글을 전한다. */
+  readonly interject: Interjector;
   private readonly deliveryEpoch = randomUUID();
   private readonly config: OrchestratorDeps["config"];
   private readonly runners: Map<Backend, Runner>;
@@ -804,10 +812,34 @@ export class Orchestrator implements OrchestratorApi {
       },
       nudge: id => this.nudgeStalled(id),
       // 판정 줄이 아직 없는 팀장(업그레이드 첫 시작). 재시도 간격은 풀지 않고 펌프만 돌려 판정을 남기게 한다. 복구 중이면 복구 끝의 펌프가 한다.
+      interject: delivery => this.interject.soon(delivery),
       judge: id => { if (!this.closed && !this.recovering && !this.runtimes.get(id)?.pumping) void this.pump(id); },
     });
-    this.deliveryRecovery = deps.deliveryRecovery ?? new OrchestratorDeliveryRecovery(this.store, member => this.recoveryRunner(member), dispatch => this.writerDone(dispatch), memberId => this.repairAdmitted(memberId), dispatch => this.writing(dispatch));
+    this.deliveryRecovery = deps.deliveryRecovery ?? new OrchestratorDeliveryRecovery(this.store, member => this.recoveryRunner(member), dispatch => this.writerDone(dispatch), memberId => this.repairAdmitted(memberId), dispatch => this.writing(dispatch),
+      (dispatch, deliveries) => this.interject.received(dispatch, deliveries));
     this.timings = { ...DEFAULT_TIMINGS, ...deps.timings };
+    this.interject = new Interjector({
+      store: this.store,
+      deliveryRecovery: this.deliveryRecovery,
+      runDir: join(this.config.home, "run"),
+      closed: () => this.closed,
+      runtime: memberId => this.runtime(memberId),
+      // 훅으로 준 글이 사라진 것이 확인돼 멈추기는 되는 때(turnStopBlocker)에도, 그 글보다 뒤의 글을 먼저 끼우지는 않는다.
+      blocker: member => this.deliveryRecovery.fenced(member.id) ? "receipt_check" : this.turnStopBlocker(member),
+      stopping: memberId => this.turnStopAt(memberId),
+      // 재시작으로 끊긴 일의 이어가기 글이 있으면 그 글이 먼저다(sendablePending). 화면이 읽을 때도 부르므로 여기서는 아무것도 적지 않는다.
+      sendable: memberId => this.store.getRestartWake(memberId)?.resumeId || this.retryDue(this.store.requireMember(memberId)) > Date.now() ? [] : this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId)),
+      envelope: member => {
+        const runner = this.runners.get(this.backendOf(member));
+        return runner ? this.envelopeBasis(member, this.store.requireProject(member.projectId), runner) : null;
+      },
+      received: deliveryId => this.apiRecovery.received(deliveryId),
+      check: () => {
+        if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = null; }
+        this.scheduleRecoveryCheck();
+      },
+    });
+    projectFlows(this.store).onChange((_projectId, before, after) => { if (before.interject !== after.interject) this.interject.sweep(); });
     this.restartReopen = new RestartReopen({
       store: this.store,
       timings: () => this.timings,
@@ -1354,15 +1386,18 @@ export class Orchestrator implements OrchestratorApi {
         }
       }
       this.absentCoreMembers.delete(member.id);
+      const interjectBefore = this.beginInterjectLaunch(member);
       const target = this.launchMember(member, project), opts = { ...this.writeRunFiles(member, project, resume), operationId: entry.operationId };
       // 앞 터미널을 이어 띄웠다는 표식은 그 터미널의 것이다. 띄우는 사이에 온 사건을 새 터미널의 것으로 읽지 않는다(applyStarted 가 다시 적는다).
       this.runtime(member.id).resumedConversation = null;
       const started = await this.pumpWait(member.id, this.runtime(member.id).closing ? "sync_config.start" : ["offline", "asleep"].includes(member.status) ? "reopen" : "start_session", () => { launched = true; return runner.start(target, opts); }, runner);
       if (!this.store.getMember(member.id)) return started;
+      if (started.rejoined) this.keepInterjectCode(member.id, interjectBefore);
       const identity = started.identity ?? { ...entry.identity, sessionId: started.sessionId, terminalId: started.paneId };
       this.finishLifecycle(entry, "confirmed", null, identity);
       return started;
     } catch (error) {
+      this.runtime(member.id).interjectLaunch = null;
       const unknown = launched && (!(error instanceof CoreError) || error.uncertain || ["starting_unknown", "conflict", "unknown"].includes(error.kind));
       this.finishLifecycle(entry, unknown ? "unknown" : "refused", (error as Error).message.slice(0, 500));
       if (unknown) {
@@ -1842,10 +1877,16 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.0: 모드가 꺼진 프로젝트의 비서. 끌 때 잠재우기가 늦어져(턴이 도는 중) 이어진 턴이다. 대표 글은 이미 총괄에게 넘겼고 비서의 post 는
     // secretary_mode_off 로 거절되므로, 보고 보완을 보내면 비서가 다시 깨어 거절당하기를 되풀이한다. 보내지 않고 잠재우기(펌프 끝·30초 틱)에 맡긴다.
     if (member.kind === "secretary" && !this.store.secretaryModeOn(member.projectId)) return;
-    if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core" || run.reason === "awaiting_delegation" || this.runtime(member.id).delegated) return;
+    if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core") return;
+    const delegated = run.reason === "awaiting_delegation" || this.runtime(member.id).delegated;
     const deliveries = run.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
-    if (!deliveries.some(d => d.wake) || deliveries.every(isTidy)) return;
     const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")));
+    // 0.4.0(S1): 하던 턴에 훅으로 받은 글과 그 글을 준 때. 그 앞에 남긴 보고·알림·맡김은 그 글을 처리한 흔적이 아니다. 보완 턴이면 앞 실행이 받은 글까지 본다.
+    const heard = this.hookHeard(member.id, supplementOnly ? [...deliveries, ...this.supplementSource(member, deliveries)] : deliveries);
+    // 비서 모드의 PM 이 훅으로 받은 요청(덧붙임·취소)은 그 턴이 다른 일을 맡긴 턴이어도 따로 본다.
+    const pmHeard = heard.length && isPm(this.store, member) ? this.pmHeardGap(member, heard) : null;
+    if (delegated) { if (pmHeard?.length) this.requestPmNotify(member, run, "request", pmHeard, supplementOnly); return; }
+    if (!deliveries.some(d => d.wake) || deliveries.every(isTidy)) return;
     // 총괄의 직원 보고 확인 턴에는 대표에게 다시 최종 보고를 요구하지 않는다.
     // 0.3.0(S4): 비서 요청(request)으로 깬 PM 의 턴은 대표의 일이다. 모드가 켜져 있으면 아래 pmNotifyGap 이 owner_notify 로 판정한다(post 는 세지 않는다).
     // 이 아래의 request 갈래는 요청을 받은 뒤 모드가 꺼져 총괄로 돌아온 턴에만 닿는다(예전처럼 어떤 보고든 센다). 비서의 소식(news)으로 깬 턴에는 요구하지 않는다.
@@ -1855,10 +1896,10 @@ export class Orchestrator implements OrchestratorApi {
     // 비서 요청을 받은 턴과, 팀장 완료로 '보고됨'이 된 요청의 보고를 받은 턴이 대상이다. 그 밖의 PM 턴은 아래 예전 판정 그대로다.
     if (isPm(this.store, member)) {
       const gap = this.pmNotifyGap(member, run, deliveries, supplementOnly);
-      if (gap) {
-        if (gap.missing.length) this.requestPmNotify(member, run, gap.kind, gap.missing, supplementOnly);
-        return;
-      }
+      const missing = [...new Set([...gap?.missing ?? [], ...pmHeard ?? []])];
+      if (missing.length) { this.requestPmNotify(member, run, pmHeard?.length ? "request" : gap!.kind, missing, supplementOnly); return; }
+      // 훅으로 받은 요청은 위에서 다 봤다. 대표가 PM 에게 직접 쓴 글까지 하던 턴에 받았으면 그 글의 보고는 아래에서 본다.
+      if (gap && !heard.some(h => h.delivery.kind === "user_message" || h.delivery.kind === "answer") || !gap && pmHeard && !ownerWork && !supplementOnly) return;
     }
     if (!supplementOnly && member.kind !== "worker" && !ownerWork && !requests.length) return;
     // 0.3.5: 서버가 완료를 돌려보내 진행 글로 끝낸 턴. 그 글은 PM 을 깨우지 않고, 진행으로 남기라고 한 것은 서버이니 다시 묻지 않는다. 글을 PM 에게 깨우는 보고로 넘긴다.
@@ -1873,7 +1914,9 @@ export class Orchestrator implements OrchestratorApi {
       });
       return;
     }
-    if (this.store.hasExecutionReport(run, opts)) return;
+    // 0.4.0(S1): 하던 턴에 받은 글이 있으면 그 글을 준 뒤에 쓴 보고만 센다. 그 앞의 완료 보고는 그 글의 답이 아니다.
+    const givenAt = heard.filter(h => !pmHeard || h.delivery.kind !== "request").map(h => h.at).sort().at(-1);
+    if (this.store.hasExecutionReport(givenAt ? { ...run, createdAt: givenAt, deliveryIds: [] } : run, opts)) return;
     this.store.claimExecutionNotice(run.runId, "report", () => {
       if (supplementOnly) {
         this.store.createMessage({ id: `msg_missing_report_${run.runId}`, projectId: member.projectId, who: "시스템", kind: "시스템", text: textRef("chat.missing_report", { name: member.name }), about: member.id });
@@ -1920,6 +1963,9 @@ export class Orchestrator implements OrchestratorApi {
       base = source.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
       if (source.createdAt < since) since = source.createdAt;
     }
+    // 0.4.0(S1): 하던 턴에 훅으로 받은 글은 준 때부터 세어야 한다(pmHeardGap).
+    const heard = new Set(this.hookHeard(member.id, base).map(h => h.delivery.id));
+    if (heard.size) base = base.filter(d => !heard.has(d.id));
     if (base.some(d => d.wake && (d.kind === "user_message" || d.kind === "answer"))) return null;
     const book = secretaryBook(this.store);
     const requestIds = [...new Set(base.filter(d => d.wake && d.kind === "request").map(d => REQUEST_HEAD.exec(d.text)?.[1]).filter((id): id is string => !!id))];
@@ -1931,6 +1977,36 @@ export class Orchestrator implements OrchestratorApi {
     const reported = book.reportedRequestsByReports(member.projectId, reports);
     if (!reported.length && !supplementOnly) return null;
     return { kind: "reported", missing: reported.filter(id => !book.notifiedSince(member.projectId, member.id, since, id)) };
+  }
+
+  /** 0.4.0(S1): 이 전달들 가운데 하던 턴에 훅으로 준 것과 그때. */
+  private hookHeard(memberId: string, deliveries: readonly Delivery[]): { delivery: Delivery; at: string }[] {
+    return deliveries.flatMap(delivery => {
+      const dispatch = delivery.wake ? this.store.latestDispatchFor(memberId, delivery.id) : null;
+      return dispatch?.channel === "hook" ? [{ delivery, at: dispatch.createdAt }] : [];
+    });
+  }
+  /** 보고 보완 턴이 잇는 앞 실행의 전달. */
+  private supplementSource(member: Member, deliveries: readonly Delivery[]): Delivery[] {
+    const id = deliveries.map(d => /^\[시스템\] 보고 보완: 실행 (\S+)의 결과/.exec(d.text)?.[1]).find(Boolean), source = id ? this.store.getExecutionJournal(id) : null;
+    return source?.memberId === member.id ? source.deliveryIds.map(x => this.store.getDelivery(x)).filter((d): d is Delivery => !!d) : [];
+  }
+  /**
+   * 0.4.0(S1): 비서 모드의 PM 이 하던 턴에 훅으로 받은 요청 글(덧붙임·취소) 가운데 받은 뒤 처리한 흔적이 없는 요청. 그 글을 준 때 뒤에 그 요청을 든(또는
+   * 요청을 적지 않은) owner_notify 를 남겼거나, 그 요청으로 팀장에게 일을 맡겼거나, 결재를 열어 두었으면 처리한 것이다. 다른 요청의 알림은 세지 않는다.
+   */
+  private pmHeardGap(member: Member, heard: readonly { delivery: Delivery; at: string }[]): string[] | null {
+    const last = new Map<string, string>();
+    for (const { delivery, at } of heard) {
+      const id = delivery.kind === "request" ? REQUEST_HEAD.exec(delivery.text)?.[1] : undefined;
+      if (id && at > (last.get(id) ?? "")) last.set(id, at);
+    }
+    if (!last.size) return null;
+    if (this.store.listOpenDecisionsByMember(member.id).length) return [];
+    return [...last].filter(([id, at]) => !this.store.db.query(`SELECT 1 FROM owner_request_links WHERE request_id = ?1 AND created_at >= ?2
+      UNION ALL SELECT 1 FROM messages m JOIN owner_digest_items i ON i.ref_type = 'message' AND i.ref_id = m.id
+        WHERE m.project_id = ?3 AND m.member_id = ?4 AND m.at >= ?2 AND i.kind IN ('owner_notify','owner_quiet','request_done','request_blocked') AND (i.request_id = ?1 OR i.request_id IS NULL) LIMIT 1`)
+      .get(id, at, member.projectId, member.id)).map(([id]) => id);
   }
 
   /**
@@ -2020,6 +2096,7 @@ export class Orchestrator implements OrchestratorApi {
       }
       // An interrupted external mutation is never replayed on restart.
       for (const receipt of this.store.listPendingOperations()) if (receipt.status === "pending") this.store.finishOperation({ ...receipt, status: "unknown", code: "RESTART_UNKNOWN", error: "서버 재시작으로 작업 결과를 확인할 수 없습니다. 같은 입력을 재생하지 않습니다" });
+      this.recoverStep("바로 말 전하기 표시", () => this.interject.sweep());
       await this.recoverStops();
       // 0.3.0(W6 기동): 작업본 기록이 있거나 켜진 프로젝트만, 쓰기 서버만. 세션을 다시 열기 전에 지우는 중·닫는 중을 마저 한다.
       if (this.worktrees.hasStartupWork()) await this.worktrees.recoverOnStartup().catch(e => console.warn("작업본 기동 점검 실패:", (e as Error).message));
@@ -2076,6 +2153,7 @@ export class Orchestrator implements OrchestratorApi {
       this.ownerFlows.reconcileTodoCorrections();
       this.reconcileRejectedExecutions();
       this.releaseSlots();
+      this.retryCancelAfterHooks();
     } finally { this.scheduleRecoveryCheck(); }
   }
 
@@ -3273,6 +3351,10 @@ export class Orchestrator implements OrchestratorApi {
     let compacting: ContextCompaction | null = null;
     try { compacting = this.store.getContextState(memberId)?.compaction ?? null; } catch { compacting = null; }
     const compactInFlight = rt.turn?.kind === "compact";
+    // 0.4.0(S1): 멈추기가 끝날 때까지 하던 턴에 글을 끼우지 않는다. 키를 보낸 때는 실행기가 답한 때로 적는다(늦게 잡는 쪽).
+    const stop = this.turnStops.get(memberId) ?? { active: 0, at: 0 };
+    stop.active++;
+    this.turnStops.set(memberId, stop);
     try {
       await runner.interrupt(this.runnerMember(member, project), why);
     } catch (e) {
@@ -3285,7 +3367,7 @@ export class Orchestrator implements OrchestratorApi {
       }
       if (e instanceof CoreError && e.kind === "not_stopped") background = await this.backgroundAfterStop(member);
       if (!background) throw e;
-    }
+    } finally { stop.active--; stop.at = Date.now(); }
     this.interruptCoreCompaction(member);
     const state = this.store.getContextState(memberId);
     if (state?.compaction?.phase === "failed" && rt.turn?.kind === "compact") this.store.saveContextState({ ...state, compaction: { ...state.compaction, reason: "interrupted" } });
@@ -3366,6 +3448,16 @@ export class Orchestrator implements OrchestratorApi {
       if (this.store.listSendablePending(memberId).some(isCompactStopNotice)) return;
       this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text: COMPACT_STOP_NOTICE, wake: false });
     });
+  }
+
+  /** 0.4.0(S1): 팀장마다 도는 중인 멈추기의 수와 마지막으로 멈춤 키를 보낸 때(interruptTurn). */
+  private readonly turnStops = new Map<string, { active: number; at: number }>();
+  /** 지금 턴에 멈춤 키를 보낸 때. 멈추지 않았으면 null, 멈추는 중이거나 때를 모르면 Infinity(InterjectPort.stopping). */
+  private turnStopAt(memberId: string): number | null {
+    const stop = this.turnStops.get(memberId);
+    if (stop?.active) return Infinity;
+    const stopped = this.runtime(memberId).turn?.interrupted || this.store.listPendingExecutions().some(run => run.memberId === memberId && this.urgentStopped.has(run.runId));
+    return stopped ? stop?.at || Infinity : null;
   }
 
   /** 0.2.7 묶음 1: 급한 지시로 멈추게 한 실행. 그 실행에는 결과 보고 보완을 묻지 않는다(멈춘 일은 급한 지시 뒤에 이어서 하거나 그만둔다). */
@@ -3453,7 +3545,8 @@ export class Orchestrator implements OrchestratorApi {
     if (compacting || rt.turn?.kind === "compact") return "compacting";
     if (this.store.inputState(member.id).lease) return "manual_control";
     if (this.recovering || this.configWrites.has(member.id) || this.terminal.terminalMutations.has(member.id) || this.pendingLifecycle(member.id) || rt.closing || rt.starting || rt.reopening) return "session_busy";
-    if (this.deliveryRecovery.fenced(member.id)) return "receipt_check";
+    // 0.4.0(S1): 훅으로 준 글을 팀장이 받지 않은 것이 확인됐으면(훅은 끝났고 기록에 없다) 멈춰도 된다. 그 글을 다시 넣는 것은 턴이 끝난 뒤다.
+    if (this.deliveryRecovery.fenced(member.id) && !this.deliveryRecovery.onlyLostHooks(member.id)) return "receipt_check";
     // 서버가 넣은 일하는 턴(재시작 뒤에는 그 턴의 열린 실행 기록)만 멈춘다. 압축·조작 턴, 실행 기록 없이 바쁜 CLI(Codex 백그라운드 터미널 등)는 멈출 턴이 없고,
     // 일한다는데 CLI 는 쉬는 중으로 관측되는 팀장은 일하는지부터 확인되지 않았다(검토 뒤: 예전에는 둘 다 '세션 처리 중'이라는 틀린 까닭을 줬다).
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
@@ -3534,15 +3627,29 @@ export class Orchestrator implements OrchestratorApi {
       // 3차 실측 N3: 그 팀원의 턴이 막 시작되는 중(지시 봉투의 수신 확인 중·CLI 가 아직 일하는 중으로 안 보임)이라 지금은 못 멈춘다. 예전에는 한 번으로 끝나
       // 취소한 일의 턴이 끝까지 돌고 커밋된 뒤 되돌렸다(B2 Q9x: 취소 알림이 20.5초 기다림). 그 턴이 시작되면(일하는 중 알림·봉투 들어감) 한 번 더 멈춘다.
       if (CANCEL_STOP_RETRY_BLOCKERS.has(blocker)) this.cancelStopRetries.set(current.id, { notice: delivery.id, source: source.id, until: Date.now() + CANCEL_STOP_RETRY_MS });
+      // 0.4.0(S1): 멈추지 못하는 동안 하던 턴에 끼워 넣는다(취소를 턴이 끝난 뒤에야 듣지 않게).
+      this.interject.offer(delivery);
       return "waiting";
     }
     this.cancelStopRetries.delete(current.id);
     const stopped = await this.interruptForUrgent(current, delivery, source.id);
+    if (stopped !== "interrupted") this.interject.offer(delivery);
     return stopped === "interrupted" ? "interrupted" : stopped === "unconfirmed" || (stopped && typeof stopped === "object") ? "unconfirmed" : "waiting";
   }
 
   /** 3차 실측 N3: 턴이 막 시작되는 중이라 미룬 취소 멈춤(팀원마다 마지막 것 하나, 메모리). */
   private readonly cancelStopRetries = new Map<string, { notice: string; source: string; until: number }>();
+
+  /**
+   * 0.4.0(S1): 훅으로 준 글을 확인하느라 미룬 취소 멈춤. 그 확인은 턴 도중에 끝나므로 아래의 두 때(일하는 중 알림·봉투 들어감)가 다시 오지 않는다. 확인이 끝났거나
+   * 그 글을 받지 않은 것이 확인됐으면 지금 다시 해 본다.
+   */
+  private retryCancelAfterHooks(): void {
+    for (const id of [...this.cancelStopRetries.keys()]) {
+      const member = this.store.getMember(id);
+      if (member && this.interject.on(member) && this.isBusy(member) && this.turnStopBlocker(member) === null) this.retryCancelStop(id);
+    }
+  }
 
   /**
    * 3차 실측 N3: 미룬 취소 멈춤을 다시 해 본다(그 팀원의 턴이 시작됐다: 일하는 중 알림·봉투 들어감). 취소 알림이 아직 들어가지 않았고, 지금 턴이 취소된 요청의 일
@@ -4188,6 +4295,7 @@ export class Orchestrator implements OrchestratorApi {
       }
       // Gemini 팀장의 실행 폴더(규칙·MCP 설정, 실행기가 그 옆에 만든 주입 폴더). 여기에도 토큰이 있다.
       this.removeGeminiRunDir(memberId);
+      this.interject.clear(memberId);
     });
   }
 
@@ -4228,9 +4336,11 @@ export class Orchestrator implements OrchestratorApi {
     // 사건의 id 가 이것과 다르면 그런 것이다(onGeminiConversationReplaced). 띄운 결과에 이미 다른 id 가 실려 왔으면 부른 쪽이 다룬다(geminiResumeLostAtLaunch).
     if (!started.rejoined) this.runtime(memberId).resumedConversation = stored.cli === "gemini" && resumedFrom && started.sessionId === resumedFrom ? { sessionId: resumedFrom, runIds: [] } : null;
     // 이미 떠 있던 칸에 붙었으면 이번 인자가 들어간 것이 아니다.
+    const interjectCode = this.runtime(memberId).interjectLaunch;
+    this.runtime(memberId).interjectLaunch = null;
     if (!started.rejoined && sent) {
       const before = this.store.getAppliedConfig(memberId);
-      this.store.setAppliedConfig(memberId, sent);
+      this.store.setAppliedConfig(memberId, interjectCode ? { ...sent, interject: interjectCode } : sent);
       this.notePeersRefused(stored, before, sent);
       this.runtime(memberId).configGaveUp = null;
       this.runtime(memberId).roleSwitchRetries = 0;
@@ -4866,8 +4976,65 @@ export class Orchestrator implements OrchestratorApi {
     return this.memberFlows.askWait(member, decisionId, timeoutMs, signal);
   }
 
-  assign(projectId: string, memberRef: string, input: AssignInput, assignedBy?: Member): Promise<AssignResult> {
-    return this.memberFlows.assign(projectId, memberRef, input, assignedBy);
+  /**
+   * 0.4.0(S1): amends 는 그 팀장이 지금 하는 일을 고치는 지시라는 총괄의 말이다. 대표 원문(userQuote)을 서버가 확인했을 때만 하던 턴에 끼우고,
+   * 아니면 턴 끝을 기다린다(amended 로 어느 쪽인지 알린다). 확인된 급한 지시도 하던 턴을 멈추지 못했으면 끼운다.
+   */
+  async assign(projectId: string, memberRef: string, input: AssignInput & { amends?: boolean }, assignedBy?: Member): Promise<AssignResult & { amended?: "soon" | "turn_end" }> {
+    if (assignedBy) this.confirmInterjected(assignedBy.id);
+    const { amends, ...rest } = input;
+    const result = await this.memberFlows.assign(projectId, memberRef, rest, assignedBy);
+    if (!amends && !input.urgent) return result;
+    const waiting = this.store.getDelivery(result.delivery.id);
+    if (!waiting || waiting.status !== "queued" && waiting.status !== "held") return result;
+    if (result.verified === true) this.interject.offer(waiting);
+    return amends && result.position > 0 && !result.urgent ? { ...result, amended: this.interject.soon(waiting) ? "soon" : "turn_end" } : result;
+  }
+
+  /** 하던 턴에 훅으로 준 글이 있으면 지금 확인해 그 턴에 붙인다: 그 글을 읽고 바로 부른 도구(지시·보고)가 그 글의 일로 이어지게. */
+  private confirmInterjected(memberId: string): void {
+    try { this.deliveryRecovery.confirmHooks(memberId); } catch (error) { console.warn("[interject] 받은 글 확인 실패:", (error as Error).message); }
+  }
+
+  /** 팀장의 CLI 가 도구를 마치고 물었다(POST /agent/interject). 하던 턴에 넣을 글 또는 null. */
+  claimInterject(member: Member, input: { sessionId: string; hookEvent: string }): string | null {
+    return this.interject.claimInterject(member.id, input);
+  }
+
+  /** 멈추는 중인 팀장(겹쳐 누른 '멈추고 지금 보내기'가 두 번 멈추지 않게). */
+  private readonly messageStops = new Set<string>();
+  /**
+   * 0.4.0(S1): 이미 쓴 대표 글을 '멈추고 지금 보내기'(POST /api/messages/:id/interrupt). 하던 턴을 급한 지시와 같은 길로 멈추고 이 글을 맨 먼저 넣는다.
+   * 이미 들어갔으면 그대로 돌려준다. 넣은 것을 확인하는 중이면 멈추지 않는다: 멈추면 같은 글이 두 번 들어가거나 넣은 글이 버려질 수 있다.
+   * 훅으로 준 그 글을 팀장이 받지 않은 것이 확인됐으면(onlyLostHooks) 멈춘다. 턴이 끝난 뒤의 확인이 그 글을 줄로 돌려 맨 먼저 넣는다.
+   */
+  async interruptForMessage(messageId: string): Promise<Message> {
+    const message = this.store.getMessage(messageId);
+    if (!message?.mine) throw new ApiError(404, "메시지를 찾을 수 없습니다", "message_not_found");
+    this.requireActive(this.store.requireProject(message.projectId));
+    const refused = () => new ApiError(409, ERROR_CODES.message_interrupt_refused.ko, "message_interrupt_refused");
+    if (!flowOn(this.store, message.projectId, "interject")) throw refused();
+    const delivery = this.store.listDeliveriesByRef("message", messageId, message.projectId).filter(d => d.kind === "user_message").at(-1);
+    const member = delivery ? this.store.getMember(delivery.memberId) : null;
+    if (!delivery || !member || ["delivered", "failed"].includes(delivery.status)) return message;
+    if (member.kind === "secretary" || member.origin !== "runner") throw refused();
+    const key = urgentStopKey(member.id, messageId);
+    if (this.messageStops.has(member.id) || this.urgentStopSources.has(key) || this.store.hasActivityEvent(key)) return message;
+    const blocker = this.isBusy(member) ? this.turnStopBlocker(member) : null;
+    const unsettled = delivery.status === "delivering" || delivery.holdReason === "delivery_unknown";
+    if (unsettled && !(this.isBusy(member) && this.deliveryRecovery.onlyLostHooks(member.id)) || blocker === "receipt_check") throw new ApiError(409, ERROR_CODES.message_interrupt_checking.ko, "message_interrupt_checking");
+    if (blocker) throw refused();
+    // 훅으로 줬다가 확인하지 못해 대표에게 묻고 있는 글이 있으면, 멈춰도 그 글도 뒤의 글도 저절로 들어가지 않는다. 하던 일만 끊긴다.
+    if (this.store.listPhysicalDispatches(member.id).some(d => d.items.some(item => this.store.getDeliveryRecovery(item.deliveryId)?.phase === "needs_owner")))
+      throw new ApiError(409, ERROR_CODES.message_interrupt_checking.ko, "message_interrupt_checking");
+    this.store.markDeliveryUrgent(delivery.id);
+    if (this.isBusy(member)) {
+      this.messageStops.add(member.id);
+      try { if (await this.interruptForUrgent(member, delivery, messageId) === false) throw refused(); }
+      finally { this.messageStops.delete(member.id); }
+    }
+    void this.pump(member.id);
+    return this.store.getMessage(messageId) ?? message;
   }
 
   findQuoteSource(projectId: string, rawQuote: string): QuoteSource | null {
@@ -4875,6 +5042,7 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   recordPost(member: Member, input: PostInput): Promise<Message & { systemInstruction?: string; itemNotes?: string[] }> {
+    this.confirmInterjected(member.id);
     return this.memberFlows.recordPost(member, input);
   }
 
@@ -5145,7 +5313,10 @@ export class Orchestrator implements OrchestratorApi {
     if (!silent && verdict && !verdict.overdueAt && now - Date.parse(verdict.since) < DELAY_BLOCK_SETTLE_MS) return;
     const code = d.kind === "answer" ? (live ? "chat.owner_answer_late_plain" : "chat.owner_answer_late") : d.kind === "user_message" ? (live ? "chat.owner_message_late_plain" : "chat.owner_message_late")
       : d.kind === "todo_done" ? "chat.owner_todo_done_late" : d.kind === "request" ? "chat.owner_request_late" : live ? "chat.owner_pm_instruction_late" : "chat.owner_instruction_late";
-    const ref = textRef(code, (d.kind === "answer" || d.kind === "user_message") && !live ? { name: member.name, id: d.id } : { name: member.name });
+    // 0.4.0(S12): 비서 모드 프로젝트는 까닭과 대표가 할 일을 말한다. 까닭을 모르면 예전 문장 그대로다.
+    const late = live ? lateReason(verdict, silent) : null;
+    const ref = late ? textRef("chat.owner_late_why", { name: member.name, what, why: textRef(late.why), todo: textRef(late.todo) })
+      : textRef(code, (d.kind === "answer" || d.kind === "user_message") && !live ? { name: member.name, id: d.id } : { name: member.name });
     this.store.transaction(() => {
       if (!this.store.markDelayNotified(d.id, now)) return;
       // Existing report_blocked path persists one APNs event with the domain message.
@@ -5381,6 +5552,8 @@ export class Orchestrator implements OrchestratorApi {
     }
     if (this.isBusy(member)) {
       this.deferCoreCompact(member, "working");
+      // 0.4.0(S1): 하던 일을 멈추지 않고 전할 글이 있으면 다음 도구가 끝날 때 훅이 가져가게 표시한다(켠 프로젝트의 Claude 팀장만).
+      this.interject.markInterject(memberId);
       const urgent = pending.filter((d) => d.urgent);
       // 일하는 중이라는 판정은 긴급을 넣기 전에 남긴다(넣는 동안 화면이 앞 판정을 보여 주지 않게).
       // 도구 승인 카드가 열려 있으면 CLI 는 승인 창 앞이다(창을 blocked 로 알리지 않는 CLI 라도): 일하는 중이 아니라 승인 대기로 보인다. 동작은 같다.
@@ -5723,7 +5896,27 @@ export class Orchestrator implements OrchestratorApi {
   private launchMember(member: Member, project: Project): RunnerMember {
     const base = this.runnerMember(member, project);
     const worktreeLaunch = this.worktreeLaunch(member, project);
-    return worktreeLaunch ? { ...base, worktreeLaunch } : base;
+    return { ...base, ...(worktreeLaunch ? { worktreeLaunch } : {}), ...(this.interject.on(member) ? { interject: true as const } : {}) };
+  }
+
+  /**
+   * 0.4.0(S1): 새로 띄울 세션의 중간 전달 코드를 만든다(지침과 훅이 함께 실린다). 떠 있던 세션의 코드는 띄우기 전에 지운다: 띄웠는지 모르게 끝나면
+   * 지침에 든 코드와 어긋날 수 있고, 어긋난 코드의 글은 팀장이 자료로만 본다. 코드가 없으면 끼우지 않는다. 앞 코드를 돌려준다.
+   */
+  private beginInterjectLaunch(member: Member): string | null {
+    this.runtime(member.id).interjectLaunch = this.interject.on(member) ? newInterjectCode() : null;
+    const applied = this.store.getAppliedConfig(member.id);
+    if (!applied?.interject) return null;
+    const { interject, ...rest } = applied;
+    this.store.setAppliedConfig(member.id, rest);
+    this.interject.clear(member.id);
+    return interject;
+  }
+  /** 새로 띄우지 않고 떠 있던 터미널에 다시 붙었다: 그 세션의 코드는 앞의 것이다. */
+  private keepInterjectCode(memberId: string, code: string | null): void {
+    this.runtime(memberId).interjectLaunch = null;
+    const applied = this.store.getAppliedConfig(memberId);
+    if (code && applied) this.store.setAppliedConfig(memberId, { ...applied, interject: code });
   }
 
   /** 0.3.0(W8): 막기 판정 문맥·까닭 글(보고 언어)·추가 폴더. 경로를 읽지 못하면 null(막기 없이 띄우고 서버 기록에 남긴다). */
@@ -5970,16 +6163,21 @@ export class Orchestrator implements OrchestratorApi {
     await this.sendEnvelope(member, project, runner, orderForBundle(urgent), true);
   }
 
+  /** 봉투를 만드는 이 순간의 신원과 기준선. 받은 증거는 이 뒤에 덧붙은 기록에서만 찾는다. */
+  private envelopeBasis(member: Member, project: Project, runner: Runner): { identity: RunnerTerminalIdentity; baseline: DeliveryBaseline } {
+    const observed = runner instanceof CoreRunner ? runner.observationState(member.id) : null;
+    const identity = observed?.identity ?? { terminalId: member.paneId, sessionId: member.sessionId, sessionGeneration: this.store.memberRevisions(member.id).sessionGeneration, process: null };
+    // 세션 기록의 지금 끝 위치를 함께 적는다. 수신 확인이 이 봉투 뒤에 덧붙은 부분만 읽게 된다.
+    // 11-16(Claude): 훅 사건 파일의 지금 끝 자리도 적는다. 그 전달의 턴 끝 훅(Stop·StopFailure)은 이 뒤에 덧붙은 줄에서만 찾는다(CoreRunner.claudeQuiet).
+    return { identity, baseline: { serverEpoch: this.deliveryEpoch, turn: observed?.turn ?? null, inputEpoch: observed?.inputEpoch ?? null, logs: runner instanceof CoreRunner ? runner.deliveryBaseline(this.runnerMember(member, project)) : [], capturedAt: new Date().toISOString(),
+      ...(() => { const hookMark = runner instanceof CoreRunner ? runner.deliveryHookMark(this.runnerMember(member, project)) : undefined; return hookMark !== undefined ? { hookMark } : {}; })() } };
+  }
+
   /** Commit the exact envelope before I/O; all ambiguous results belong to recovery. */
   private async sendEnvelope(member: Member, project: Project, runner: Runner, deliveries: Delivery[], urgent: boolean, preface: string | null = null): Promise<SendResult> {
     if (this.apiRecovery.holdReason(member.id) || project.archived || this.archiving.has(project.id) || this.coreCompactFenced(member) || !deliveries.length || this.deliveryRecovery.fenced(member.id)) return { ok: false, reason: "busy", retryable: false, deliveryEffect: "not_written" };
-    const observed = runner instanceof CoreRunner ? runner.observationState(member.id) : null;
-    const dispatch = this.deliveryRecovery.prepareDispatch(deliveries.map(d => d.id), observed?.identity ?? {
-      terminalId: member.paneId, sessionId: member.sessionId, sessionGeneration: this.store.memberRevisions(member.id).sessionGeneration, process: null,
-    // 세션 기록의 지금 끝 위치를 함께 적는다. 수신 확인이 이 봉투 뒤에 덧붙은 부분만 읽게 된다.
-    // 11-16(Claude): 훅 사건 파일의 지금 끝 자리도 적는다. 그 전달의 턴 끝 훅(Stop·StopFailure)은 이 뒤에 덧붙은 줄에서만 찾는다(CoreRunner.claudeQuiet).
-    }, { serverEpoch: this.deliveryEpoch, turn: observed?.turn ?? null, inputEpoch: observed?.inputEpoch ?? null, logs: runner instanceof CoreRunner ? runner.deliveryBaseline(this.runnerMember(member, project)) : [], capturedAt: new Date().toISOString(),
-      ...(() => { const hookMark = runner instanceof CoreRunner ? runner.deliveryHookMark(this.runnerMember(member, project)) : undefined; return hookMark !== undefined ? { hookMark } : {}; })() }, preface);
+    const { identity, baseline } = this.envelopeBasis(member, project, runner);
+    const dispatch = this.deliveryRecovery.prepareDispatch(deliveries.map(d => d.id), identity, baseline, preface);
     this.store.transaction(() => {
       this.store.updateDispatch(dispatch.dispatchId, "prepared", "write_started");
       for (const d of deliveries) this.store.setDeliveryStatus(d.id, "delivering", { attempt: true });
@@ -6795,6 +6993,8 @@ export class Orchestrator implements OrchestratorApi {
         }
         return this.onStatus(this.store.requireMember(member.id), e.status);
       case "turn_end":
+        // 0.4.0(S1): 이 턴에 훅으로 준 글을 받았으면 실행을 닫기 전에 붙인다(답 상태·보고 보완이 그 글까지 본다).
+        this.confirmInterjected(member.id);
         // 0.3.1(C3): 비서의 턴 끝 글이 대표에게 하는 답이면 실행을 닫을 때 보고 보완을 묻지 않는다(답 글은 onTurnEnd 가 남긴다).
         this.savingTurnEnd(e, () => this.noteSecretaryFinal(member, e));
         // Gemini: 이어 띄운 뒤의 첫 턴이 같은 대화 id 로 끝났다. 그 대화가 이어 열린 것이다(새 대화였다면 첫 글을 받을 때 id 가 바뀌어 왔다).
@@ -7709,7 +7909,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...this.interjectRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
   }
 
   /**
@@ -7726,6 +7926,12 @@ export class Orchestrator implements OrchestratorApi {
     if (role === "shared") return { WORKTREE: { profile: "shared" } };
     if (role === "lead" || role === "lead-merge") return { WORKTREE_LEAD: { pmMayMerge: role === "lead-merge", pm, ...(V040_READY.mergeCards ? { cards: true as const } : {}) } };
     return {};
+  }
+
+  /** 0.4.0(S1): 이 세션의 중간 전달 코드. 띄우는 중이면 새 코드, 떠 있으면 띄울 때의 코드. 코드 없이 뜬 세션에는 그 조각이 없다. */
+  private interjectRole(member: Member): Pick<RoleVars, "INTERJECT_CODE"> {
+    const code = this.runtime(member.id).interjectLaunch ?? this.interject.codeOf(member.id);
+    return code && this.interject.on(member) ? { INTERJECT_CODE: code } : {};
   }
 
   /** 시스템 프롬프트·MCP 설정 파일을 쓴다. MCP 설정에 멤버 토큰이 들어가 본인만 읽게 한다. */

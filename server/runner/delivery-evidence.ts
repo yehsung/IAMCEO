@@ -217,6 +217,8 @@ export interface DeliveryEvidenceCursor {
   seenEventIds: string[];
   /** Markers seen only in an API request copy, never in a user record (Claude). Absent in older cursors. */
   blobOnlyDeliveryIds?: string[];
+  /** 0.4.0(channel "hook"): 훅 글이 너무 길어 파일로 빠진 줄(`<persisted-output>`)을 보았다. 표지가 잘렸을 수 있어 '없음'이라 하지 않는다. */
+  hookPersisted?: boolean;
   conflict: boolean;
   unsupported: boolean;
   recognized: boolean;
@@ -231,6 +233,11 @@ export interface DeliveryEvidenceOptions {
   markers: { deliveryId: string; marker: string }[];
   bundleMarker?: string;
   baseline?: DeliveryLogBaseline;
+  /**
+   * 0.4.0(S1): 봉투가 들어간 길. 없으면 터미널 입력(user 줄만 본다, 예전 그대로). "hook" 이면 Claude 의 PostToolBatch 훅으로 준 글이라
+   * `hook_additional_context` 줄만 받은 증거로 본다(scanHookContext).
+   */
+  channel?: "hook";
   since?: string;
   cursor?: DeliveryEvidenceCursor | null;
   maxBytes?: number;
@@ -240,13 +247,34 @@ export interface DeliveryLogResult {
   receivedDeliveryIds: string[];
   cursor: DeliveryEvidenceCursor | null;
 }
+/**
+ * 0.4.0(S1): 훅으로 준 글의 줄 하나를 본다. 받은 증거는 주 세션의 `hook_additional_context`(PostToolBatch) 줄 하나뿐이다(12-24 실측, Claude Code 2.1.357).
+ * `hook_success` 는 훅이 끝났다는 뜻이고 훅 출력이 통째로 들어 있다. `api-request-blob` 은 요청의 사본이다. 거기에만 표지가 있으면 받았다고도, 안 받았다고도
+ * 하지 않는다(outside). 도구 결과와 답(user·assistant 줄)에 든 표지는 흉내일 수 있어 아예 보지 않는다.
+ */
+function scanHookContext(entry: Record<string, unknown>, sessionId: string, has: (text: string) => string[], anywhere: (raw: string) => string[]): { received: string[]; outside: string[]; persisted: boolean; conflict: boolean; unsupported: boolean } {
+  const out = { received: [] as string[], outside: [] as string[], persisted: false, conflict: false, unsupported: false };
+  if (entry.type === "user" || entry.type === "assistant") return out;
+  const attachment = entry.type === "attachment" ? jsonObject(entry.attachment) : null;
+  if (attachment?.type !== "hook_additional_context") { out.outside = anywhere(JSON.stringify(entry)); return out; }
+  // 서브에이전트의 줄은 이 팀장의 대화가 아니다. 다른 훅(UserPromptSubmit 등)이 붙인 글에는 우리 봉투가 들지 않는다.
+  if (entry.isSidechain || attachment.hookEvent !== "PostToolBatch") { out.outside = anywhere(JSON.stringify(entry)); return out; }
+  const content = attachment.content;
+  if (!Array.isArray(content) || !content.every((text): text is string => typeof text === "string")) { out.unsupported = true; return out; }
+  out.persisted = content.some((text) => text.trimStart().startsWith("<persisted-output>"));
+  const matched = content.filter((text) => !text.trimStart().startsWith("<persisted-output>")).flatMap(has);
+  if (matched.length && entry.sessionId !== sessionId) out.conflict = true;
+  else out.received = matched;
+  return out;
+}
 export function readDeliveryEvidence(options: DeliveryEvidenceOptions): DeliveryLogResult {
   const { cli, home, path, sessionId, sessionGeneration, cwd, markers, baseline } = options;
   // Antigravity CLI 는 세션 기록이 SQLite 라 여기서 읽지 않는다. 수신 증거는 훅 기록에서 읽는다(gemini-hooks.ts readGeminiDeliveryEvidence).
   if (cli === "gemini") return { evidence: { source: "gemini_log", verdict: "unknown", location: "none", code: "unsupported_provider", complete: false, checkedAt: new Date().toISOString() }, receivedDeliveryIds: [], cursor: options.cursor ?? null };
   const root = join(home, cli === "claude" ? "projects" : "sessions");
-  const queryKey = createHash("sha256").update(JSON.stringify([cli, resolve(home), resolve(path), markers, options.bundleMarker, baseline, options.since])).digest("hex");
+  const queryKey = createHash("sha256").update(JSON.stringify([cli, resolve(home), resolve(path), markers, options.bundleMarker, baseline, options.since, ...(options.channel ? [options.channel] : [])])).digest("hex");
   const unknown = (code: string): DeliveryLogResult => ({ evidence: { source: cli === "claude" ? "claude_log" : "codex_log", verdict: "unknown", location: "none", code, complete: false, checkedAt: new Date().toISOString() }, receivedDeliveryIds: [], cursor: options.cursor ?? null });
+  if (options.channel === "hook" && cli !== "claude") return unknown("unsupported_provider");
   const old = options.cursor;
   if (old && (old.sessionGeneration !== sessionGeneration || old.sessionId !== sessionId || old.cwd !== cwd || old.queryKey !== queryKey)) return unknown("generation_changed");
   if (!Number.isSafeInteger(sessionGeneration) || sessionGeneration < 0 || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(sessionId) || !isAbsolute(cwd)) return unknown("session_unbound");
@@ -308,6 +336,20 @@ export function readDeliveryEvidence(options: DeliveryEvidenceOptions): Delivery
         continue;
       }
     }
+    // 0.4.0(S1): 훅으로 준 봉투는 여기서 끝난다. 아래의 터미널 입력 판정(user 줄·요청 사본)은 이 봉투를 보지 않고, 이 갈래는 터미널 봉투를 보지 않는다.
+    if (options.channel === "hook") {
+      // 둘째 함수는 다른 줄에 표지가 들어 있기만 해도 본 것으로 친다: 줄을 JSON 글자로 다시 쓰면 줄바꿈이 `\\n` 이 되어 표지 앞에 글자가 붙는다.
+      const seenHook = scanHookContext(entry, sessionId, (text) => {
+        const bundle = !!options.bundleMarker && hasExactMarker(text, options.bundleMarker);
+        return markers.filter(({ marker }) => bundle || hasExactMarker(text, marker)).map(({ deliveryId }) => deliveryId);
+      }, (raw) => markers.filter(({ marker }) => raw.includes(marker) || (!!options.bundleMarker && raw.includes(options.bundleMarker))).map(({ deliveryId }) => deliveryId));
+      if (seenHook.conflict) state.conflict = true;
+      if (seenHook.unsupported) state.unsupported = true;
+      if (seenHook.persisted) state.hookPersisted = true;
+      for (const id of seenHook.outside) blobOnly.add(id);
+      if (!state.unsupported) for (const id of seenHook.received) received.add(id);
+      continue;
+    }
     // An API request copy is not the session's received input, but a marker that appears only there means the
     // user-record layout changed under us: never let it read as absence.
     if (cli === "claude" && entry.type === "api-request-blob") {
@@ -339,8 +381,9 @@ export function readDeliveryEvidence(options: DeliveryEvidenceOptions): Delivery
   state.seenEventIds = [...seen];
   state.blobOnlyDeliveryIds = [...blobOnly].filter((id) => !received.has(id));
   const blobMismatch = state.blobOnlyDeliveryIds.length > 0;
-  const complete = range.complete && !state.conflict && !state.unsupported && !blobMismatch && (cli === "claude" ? state.recognized : state.meta?.sessionId === sessionId && state.meta.cwd === cwd);
+  const persisted = state.hookPersisted === true && !received.size;
+  const complete = range.complete && !state.conflict && !state.unsupported && !blobMismatch && !persisted && (cli === "claude" ? state.recognized : state.meta?.sessionId === sessionId && state.meta.cwd === cwd);
   // Positive evidence survives an unrelated corrupt/partial line; conflicts do not authorize input.
-  const code = state.conflict ? "session_conflict" : received.size ? "marker_in_user_input" : state.unsupported ? "unrecognized_layout" : blobMismatch ? "marker_outside_user_input" : complete ? "complete_range_without_marker" : range.code;
+  const code = state.conflict ? "session_conflict" : received.size ? "marker_in_user_input" : state.unsupported ? "unrecognized_layout" : blobMismatch ? "marker_outside_user_input" : persisted ? "hook_output_persisted" : complete ? "complete_range_without_marker" : range.code;
   return { evidence: { source: cli === "claude" ? "claude_log" : "codex_log", verdict: received.size ? "present" : complete ? "absent" : "unknown", location: received.size ? "received_input" : "none", code, complete, checkedAt: new Date().toISOString() }, receivedDeliveryIds: [...received], cursor: state };
 }

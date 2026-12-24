@@ -57,6 +57,8 @@ export interface RunnerMember {
    * (own: 산출물 자리, Codex 는 공용 git 폴더도). lead·lead-merge 인 Codex 총괄은 IAMCEO 도구 시간 상한을 늘린다. 없으면 지금 그대로다.
    */
   worktreeLaunch?: { role: "own" | "shared" | "lead" | "lead-merge"; guard: import("../git-guard.ts").GitGuardConfig; addDirs: string[] };
+  /** 0.4.0(S1): 하던 턴에 글을 넣는 PostToolBatch 훅을 싣고 띄운다(interject-hook.ts). 바로 말 전하기를 켠 프로젝트의 Claude 팀장·총괄에만 있다. */
+  interject?: true;
   /**
    * 0.3.0: 폴더 신뢰 창의 경로로 cwd 말고도 받아들일 폴더. 작업본 기록(active|removed)이 있는 팀장에게만 그 프로젝트 폴더(project.cwd) 하나가 있다
    * (Orchestrator.runnerMember). Claude Code 2.1.353 은 작업본 안에서 띄우면 'Trust this repository?' 창에 작업본이 아니라 본 저장소 폴더를 보인다
@@ -133,6 +135,8 @@ export interface DeliveryProbe {
   identity: RunnerTerminalIdentity;
   baseline: DeliveryBaseline;
   wireSha256: string;
+  /** 0.4.0(S1): 봉투가 들어간 길. 없으면 터미널 입력, "hook" 이면 일하는 중인 Claude 에게 PostToolBatch 훅으로 준 글이다(server/interject.ts). */
+  channel?: "hook";
 }
 export interface DeliverySnapshot {
   identity: RunnerTerminalIdentity;

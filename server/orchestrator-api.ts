@@ -165,6 +165,10 @@ export interface OrchestratorApi {
   memberResume(memberId: string): Promise<Member | void>;
   memberCompact(memberId: string): Promise<Member | void>;
   memberInterrupt(memberId: string): Promise<Member | void>;
+  /** 0.4.0(S1): 아직 들어가지 않은 대표 글을 하던 턴을 멈추고 지금 보낸다(POST /api/messages/:id/interrupt). */
+  interruptForMessage?(messageId: string): Promise<Message>;
+  /** 0.4.0(S1): 팀장의 CLI 가 도구를 마치고 물었다(POST /agent/interject). 하던 턴에 넣을 글 또는 null. */
+  claimInterject?(member: Member, input: { sessionId: string; hookEvent: string }): string | null;
   /** 직접 띄운 세션을 명부에서 뺀다. */
   memberClose?(memberId: string): Promise<void>;
   /** 직접 띄운 CLI 의 도구 호출로 상태를 고친다. */

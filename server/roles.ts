@@ -84,6 +84,8 @@ export interface RoleVars {
   CHECKS?: boolean;
   /** 0.4.0: 이 프로젝트에서 듣는 새 기능(project-flow.ts flowRoles). 켜진 것의 조각(FLOW_PARTS)만 붙는다. 없으면 지침은 글자 하나 바뀌지 않는다. */
   FLOW?: Partial<Record<FlowPart, boolean>>;
+  /** 0.4.0(S1): 이 세션의 중간 전달 코드(interject.ts). 훅을 들고 뜬 Claude 세션에만 있다. 없으면 FLOW.interject 가 켜져 있어도 그 조각을 붙이지 않는다. */
+  INTERJECT_CODE?: string;
   /**
    * 0.3.0 팀장별 작업본(R0, ② 가 채운다). own = 작업본 기록이 있는 팀장(R1 parts/worktree-worker.md), shared = 켜진 프로젝트의 공용 worker(R2).
    * desiredConfig 의 worktreeRole 과 같은 조건으로 정한다. 비서·본사 AI·끈 프로젝트의 공용 세션·총괄은 없다(지침은 지금 글자 그대로).
@@ -286,7 +288,7 @@ export function worktreeRulesText(kind: RoleKey, vars: Pick<RoleVars, "WORKTREE"
  */
 export type FlowPart = "interject" | "provisional" | "programs" | "github";
 const FLOW_PARTS: Readonly<Record<FlowPart, { text: string; kinds: readonly RoleKey[] }>> = {
-  interject: { text: flowInterject, kinds: ["conductor", "pm"] },
+  interject: { text: flowInterject, kinds: ["conductor", "pm", "worker"] },
   provisional: { text: flowProvisional, kinds: ["conductor", "pm", "worker"] },
   programs: { text: flowPrograms, kinds: ["worker"] },
   github: { text: flowGithub, kinds: ["conductor", "pm"] },
@@ -571,7 +573,7 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   // 0.3.5: 자동 검사 조각. 작업본 조각 뒤, 보고 언어 줄 앞.
   if (vars.CHECKS && (kind === "worker" || kind === "pm")) rendered = `${rendered.trimEnd()}\n\n${ROLE_PARTS[kind === "pm" ? "checks-pm" : "checks-worker"]!.trimEnd()}\n`;
   // 0.4.0: 켜진 새 기능의 조각. 자동 검사 조각 뒤, 보고 언어 줄 앞.
-  const flow = flowPartsText(kind, vars.FLOW);
+  const flow = flowPartsText(kind, vars.FLOW?.interject && !vars.INTERJECT_CODE ? { ...vars.FLOW, interject: false } : vars.FLOW).replaceAll("{{INTERJECT_CODE}}", vars.INTERJECT_CODE ?? "");
   if (flow) rendered = `${rendered.trimEnd()}\n\n${flow}\n`;
   if (vars.REPORT_LANGUAGE === "en") rendered = `${rendered.trimEnd()}\n\n${ENGLISH_REPORT_RULE}\n`;
   if (FRONT_DECISIONS.has(kind)) {

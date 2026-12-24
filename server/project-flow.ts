@@ -31,6 +31,9 @@ export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
   leftovers: false,
 };
 
+/** IAMCEO_INTERJECT=0 이면 바로 말 전하기를 모든 프로젝트에서 끈다(능력 값·설정·도구·지침이 함께). 서버를 다시 띄울 때 읽는다. */
+const readyNow = (): Readonly<Record<V040Capability, boolean>> => process.env.IAMCEO_INTERJECT === "0" ? { ...V040_READY, interject: false } : V040_READY;
+
 /** 능력마다 있어야 하는 표·칸(이주가 되지 않은 DB 면 false). 없는 것은 늘 된다. */
 const NEEDS: Partial<Record<V040Capability, readonly [table: string, column?: string]>> = {
   interject: ["delivery_dispatches", "channel"],
@@ -42,7 +45,7 @@ const NEEDS: Partial<Record<V040Capability, readonly [table: string, column?: st
 };
 
 /** GET /api/capabilities 에 싣는 0.4.0 의 칸. 미리 보기(preview)는 문이 실제로 열렸는지를 그 갈래가 여기에 더한다. */
-export function v040Capabilities(db: Database, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): Pick<ServerCapabilities["capabilities"], V040Capability> {
+export function v040Capabilities(db: Database, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): Pick<ServerCapabilities["capabilities"], V040Capability> {
   const has = ([table, column]: readonly [string, string?]) => column
     ? !!db.query("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column)
     : !!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table);
@@ -96,18 +99,18 @@ export function savedFlow(store: FlowStore, projectId: string): ProjectFlow {
 }
 
 /** 이 프로젝트에서 그 기능이 지금 듣는가(기능이 되고, 켜져 있음). 아직 안 되는 기능이면 DB 를 읽지 않는다. */
-export function flowOn(store: FlowStore, projectId: string, feature: FlowFeature, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): boolean {
+export function flowOn(store: FlowStore, projectId: string, feature: FlowFeature, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): boolean {
   return ready[FEATURE_CAPABILITY[feature]] && savedFlow(store, projectId)[feature];
 }
 
 /** 지침에 넘길 켜진 기능(roles.ts RoleVars.FLOW). 하나도 없으면 빈 객체라 지침이 그대로다. */
-export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints">, boolean>> } {
+export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints">, boolean>> } {
   const on = (["interject", "provisional", "programs", "github"] as const).filter(key => flowOn(store, projectId, key, ready));
   return on.length ? { FLOW: Object.fromEntries(on.map(key => [key, true])) } : {};
 }
 
 /** Project.flow: 듣는 기능이 하나라도 켜진 프로젝트에만. 아직 안 되는 기능은 false 로 싣는다. */
-export function projectFlowField(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = V040_READY): { flow?: ProjectFlow } {
+export function projectFlowField(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { flow?: ProjectFlow } {
   if (!FEATURES.some(key => ready[FEATURE_CAPABILITY[key]])) return {};
   const flow = savedFlow(store, projectId);
   for (const key of FEATURES) if (!ready[FEATURE_CAPABILITY[key]]) flow[key] = false;

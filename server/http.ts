@@ -1039,6 +1039,12 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       if (!ctx.delivery) throw new ApiError(501, "전달 조회를 지원하지 않습니다", "delivery_lookup_unsupported");
       return Response.json(notices(id!));
     }),
+    // 0.4.0(S1): 이미 쓴 대표 글을 '멈추고 지금 보내기'. 몸은 없다. 같은 글로 여러 번 눌러도 한 번만 멈춘다.
+    route("POST", "/api/messages/:id/interrupt", async (_req, url, [id]) => {
+      strictQuery(url, []);
+      if (!orch.interruptForMessage) throw new ApiError(501, "지원하지 않습니다", "unsupported");
+      return Response.json(await orch.interruptForMessage(id!));
+    }),
     route("POST", "/api/messages/:id/recovery", async (req, url, [id]) => {
       contractV2(req);
       strictQuery(url, []);
@@ -1857,6 +1863,12 @@ function agentRoutes({ store, orch }: ServerContext, member: Member): Route[] {
       const body = await parseBody(req, ToolPermissionRequestSchema);
       if (!orch.requestToolPermission) throw new ApiError(501, "도구 승인 요청을 지원하지 않습니다", "tool_permission_unsupported");
       return Response.json(await orch.requestToolPermission(member, body, req.signal));
+    }),
+    // 0.4.0(S1): 팀장의 CLI 가 도구를 마쳤다(PostToolBatch 훅, 줄 글이 있을 때만 묻는다). 하던 턴에 넣을 글을 준다. 훅은 3초만 기다린다.
+    route("POST", "/agent/interject", async (req, url) => {
+      strictQuery(url, []);
+      const body = await parseBody(req, z.strictObject({ sessionId: z.string().min(1).max(128), hookEvent: z.string().min(1).max(64) }));
+      return Response.json({ context: orch.claimInterject?.(member, body) ?? null });
     }),
     route("POST", "/agent/permission/wait", async (req, url) => {
       strictQuery(url, []);

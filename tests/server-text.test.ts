@@ -672,6 +672,8 @@ describe("영어 문장의 쓸모", () => {
       "server/terminal-stream.ts", "server/flows/owner.ts", "server/flows/member.ts", "server/flows/secretary.ts", "server/agent-tools.ts", "server/text-refs.ts", "server/runner/core.ts", "server/project-rules.ts", "server/system-watch.ts", "server/work-folders.ts",
       // 0.4.0 에서 orchestrator.ts 에서 떼어 낸 네 파일(글 코드도 함께 옮겨 갔다).
       "server/restart-reopen.ts", "server/account-reopen.ts", "server/usage-switch.ts", "server/secretary-turns.ts",
+      // 0.4.0(S12): 30분 넘게 못 들어간 까닭과 할 일.
+      "server/late-reason.ts",
       // 0.3.5 목록 결재(옛 앱에 보이는 번호 목록과 버튼).
       "server/decision-items.ts",
       // 0.3.0 팀장별 작업본(② 막기 까닭·동시 상한 대기 글 코드 포함, ③ 반영·완료 보고·지시 응답 줄).

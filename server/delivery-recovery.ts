@@ -39,6 +39,12 @@ export interface DeliveryRecoveryOptions {
   writing?: (dispatch: DeliveryDispatch) => boolean;
   /** False while a repair write cannot be handed to the runner now (turn cap, outage hold, retry interval). */
   admit?: (memberId: string) => boolean;
+  /**
+   * 0.4.0(S1): 훅으로 준 봉투를 그 팀장의 기록에서 받은 것으로 확인했다(같은 거래 안). 도는 턴과 그 실행 기록에 붙이는 것은 호출하는 쪽이 한다.
+   */
+  hookReceived?: (dispatch: DeliveryDispatch, deliveries: Delivery[]) => void;
+  /** 0.4.0(S1): 훅으로 준 뒤 이만큼 지나면 그 훅은 끝났다(HOOK_CLOSE_MS). 시험만 바꾼다. */
+  hookCloseMs?: number;
   now?: () => number;
   random?: () => number;
 }
@@ -47,6 +53,10 @@ const MAX_REJECTED = 5;
 const CHECK_MS = [1_000, 3_000, 10_000, 30_000, 60_000];
 const RETRY_MS = [2_000, 10_000, 30_000];
 const STOP_NOTE = ERROR_CODES.note_stopped.ko;
+/** 훅 하나의 제한은 10초다(runner/interject-hook.ts INTERJECT_HOOK_TIMEOUT_S). 그 뒤에는 훅이 글을 내놓을 수 없다. */
+export const HOOK_CLOSE_MS = 12_000;
+/** 훅으로 준 글을 확인하는 간격. 훅은 1~2초면 끝나고 기록에 남으므로 처음에는 촘촘히, 그래도 없으면 턴이 끝나길 드문드문 기다린다. */
+const HOOK_CHECK_MS = [1_000, 1_000, 2_000, 3_000, 5_000, 10_000, 30_000];
 const PHYSICAL = ["prepared", "write_started", "unknown"];
 /**
  * Gemini(Antigravity CLI)의 수신 증거는 훅 기록이다(runner/gemini-hooks.ts readGeminiDeliveryEvidence). 표지를 찾지 못한 까닭의 코드를
@@ -187,7 +197,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
   /**
    * preface(0.3.1 C3·C6): 봉투 맨 앞에 붙이는 서버 덩어리(비서의 판 요약·이어받기). 전달이 아니라 이 봉투의 글에만 있다(표식 없이 맨 앞, 수신 확인은 전달마다의 표식으로 한다).
    */
-  prepareDispatch(deliveryIds: string[], identity: RunnerTerminalIdentity, baseline: DeliveryBaseline, preface: string | null = null): DeliveryDispatch {
+  prepareDispatch(deliveryIds: string[], identity: RunnerTerminalIdentity, baseline: DeliveryBaseline, preface: string | null = null, channel?: "hook"): DeliveryDispatch {
     return this.store.transaction(() => {
       if (!deliveryIds.length || new Set(deliveryIds).size !== deliveryIds.length) throw new ApiError(400, "봉투 항목이 올바르지 않습니다", "envelope_invalid");
       const deliveries = deliveryIds.map(id => this.store.requireDelivery(id));
@@ -202,7 +212,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
           : d.attempts === 0 && phase === "none";
         if (d.memberId !== first.memberId || d.projectId !== first.projectId || d.kind === "compact" || !["queued", "held"].includes(d.status) || !admissible || this.sourceRevision(d) === null) throw new ApiError(409, "새 전달 봉투를 만들 수 없습니다", "envelope_create_refused");
       }
-      const dispatch = this.saveEnvelope(deliveries, identity, baseline, "prepared", preface);
+      const dispatch = this.saveEnvelope(deliveries, identity, baseline, "prepared", preface, channel);
       for (const d of deliveries) {
         const r = this.record(d.id);
         this.store.updateDeliveryRecovery(d.id, r.version, { phase: "none", reason: null, nextCheckAt: null });
@@ -210,17 +220,17 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
       return dispatch;
     });
   }
-  private saveEnvelope(deliveries: Delivery[], identity: RunnerTerminalIdentity, baseline: DeliveryBaseline, transportState: DeliveryDispatch["transportState"], preface: string | null = null): DeliveryDispatch {
+  private saveEnvelope(deliveries: Delivery[], identity: RunnerTerminalIdentity, baseline: DeliveryBaseline, transportState: DeliveryDispatch["transportState"], preface: string | null = null, channel?: "hook"): DeliveryDispatch {
     const first = deliveries[0];
     const member = this.store.requireMember(first.memberId);
     const markers = deliveries.map(d => ({ deliveryId: d.id, marker: this.record(d.id).marker ?? `#iamceo_${randomBytes(16).toString("base64url")}` }));
     const bundleMarker = `#iamceo_b_${randomBytes(16).toString("base64url")}`;
-    const wireText = (preface?.trim() ? `${preface.trim()}\n\n` : "") + deliveries.map((d, index) => `${d.text}\n${markers[index].marker}`).join("\n\n") + `\n${bundleMarker}`;
+    const wireText = (preface?.trim() ? `${preface.trim()}${channel === "hook" ? "\n" : "\n\n"}` : "") + deliveries.map((d, index) => `${d.text}\n${markers[index].marker}`).join("\n\n") + `\n${bundleMarker}`;
     const createdAt = this.iso(Math.max(this.now(), Date.parse(this.store.lastDispatch(member.id)?.createdAt ?? this.iso())));
     const dispatch: DeliveryDispatch = { dispatchId: randomUUID(), memberId: first.memberId, projectId: first.projectId,
       cli: member.cli, backend: member.backend ?? "core", identity, baseline, markers, bundleMarker, wireText,
       wireSha256: createHash("sha256").update(wireText).digest("hex"), items: deliveries.map((d, ordinal) => ({ deliveryId: d.id, ordinal, sourceRevision: this.sourceRevision(d) })),
-      transportState, submitAttempts: 0, createdAt, updatedAt: this.iso() };
+      transportState, submitAttempts: 0, createdAt, updatedAt: this.iso(), ...(channel ? { channel } : {}) };
     if (!this.validDispatch(dispatch)) throw new ApiError(409, "전달 봉투의 기준선이나 신원을 확인할 수 없습니다", "envelope_identity_unverified");
     this.store.saveDispatch(dispatch);
     for (const item of dispatch.items) this.store.patchDeliveryRetry(item.deliveryId, { sourceRevision: item.sourceRevision });
@@ -342,7 +352,8 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
   private loadRepair(memberId: string, request: DeliveryRepair): DeliveryDispatch | null {
     const dispatch = this.store.getDispatch(request.dispatchId);
     const member = this.store.getMember(memberId);
-    if (!dispatch || !this.validDispatch(dispatch) || !member || dispatch.memberId !== memberId || (this.store.requireProject(member.projectId).archived || !this.store.requireProject(member.projectId).runnerEnabled) || this.store.inputState(memberId).lease || dispatch.identity.sessionGeneration !== this.store.memberRevisions(memberId).sessionGeneration || (!this.sessionFree(dispatch) && dispatch.identity.sessionId !== member.sessionId) || dispatch.identity.terminalId !== member.paneId || request.expectedSessionGeneration !== dispatch.identity.sessionGeneration || (!this.sessionFree(dispatch) && request.expectedSessionId !== dispatch.identity.sessionId) || request.expectedTerminalId !== dispatch.identity.terminalId) return null;
+    // 0.4.0(S1): 훅으로 준 봉투는 터미널에 다시 쓰거나 Enter 만 다시 누르지 않는다. 받지 않은 것이 확인되면 거절로 닫고 새 봉투로 보낸다(observeHook).
+    if (!dispatch || dispatch.channel === "hook" || !this.validDispatch(dispatch) || !member || dispatch.memberId !== memberId || (this.store.requireProject(member.projectId).archived || !this.store.requireProject(member.projectId).runnerEnabled) || this.store.inputState(memberId).lease || dispatch.identity.sessionGeneration !== this.store.memberRevisions(memberId).sessionGeneration || (!this.sessionFree(dispatch) && dispatch.identity.sessionId !== member.sessionId) || dispatch.identity.terminalId !== member.paneId || request.expectedSessionGeneration !== dispatch.identity.sessionGeneration || (!this.sessionFree(dispatch) && request.expectedSessionId !== dispatch.identity.sessionId) || request.expectedTerminalId !== dispatch.identity.terminalId) return null;
     if (dispatch.items.some(item => {
       const d = this.store.requireDelivery(item.deliveryId);
       const r = this.record(d.id);
@@ -476,6 +487,8 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
       if (this.closed) return;
       if (!leaseChecked) { if (this.store.inputState(dispatch.memberId).lease) return; leaseChecked = true; }
       if (latest.has(dispatch.dispatchId)) continue;
+      // 0.4.0(S1): 훅으로 준 옛 봉투는 터미널 입력의 근거(입력칸·턴 번호)로 닫지 않는다. 항목이 모두 다른 길로 정해지면 settleProvenDispatches 가 닫는다.
+      if (dispatch.channel === "hook") continue;
       const member = this.store.requireMember(dispatch.memberId);
       const runner = this.options.runner(member);
       if (!runner?.inspectDelivery || !this.validDispatch(dispatch) || (!this.sessionFree(dispatch) && member.sessionId !== dispatch.identity.sessionId) || this.store.memberRevisions(member.id).sessionGeneration !== dispatch.identity.sessionGeneration) continue;
@@ -499,6 +512,7 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
         for (const id of ids) this.wait(id, "manual_control");
         continue;
       }
+      if (dispatch?.channel === "hook") { await this.checkHook(dispatch, ids); continue; }
       const memberBefore = this.store.requireMember(d.memberId);
       const generationBefore = this.store.memberRevisions(d.memberId).sessionGeneration;
       const runner = this.options.runner(memberBefore);
@@ -530,6 +544,126 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
       await this.maybeRepair(dispatch, inspection, runner);
     }
   }
+  // ---- 0.4.0(S1): 일하는 중인 Claude 에게 훅으로 준 봉투(channel "hook"). 터미널 입력의 판정(observe·maybeRepair)을 쓰지 않는다 ----
+  /**
+   * 받은 증거는 세션 기록의 hook_additional_context 줄 하나뿐이다(runner/delivery-evidence.ts). 있으면 받은 것이다(일하는 중이어도, 터미널을 묻지 않고 정한다).
+   * 다시 보내는 것은 네 가지를 모두 볼 때만이다: 턴이 끝났고, 훅이 닫혔고(HOOK_CLOSE_MS), 기록을 빈틈없이 읽었고, 표지가 없다. 하나라도 모르면 대표에게 묻는다.
+   * 두 번 들어가는 것보다 늦는 것을 고른다.
+   */
+  private async checkHook(dispatch: DeliveryDispatch, ids: string[]): Promise<void> {
+    if (this.confirmHook(dispatch)) return;
+    const before = this.store.requireMember(dispatch.memberId), generation = this.store.memberRevisions(before.id).sessionGeneration;
+    const versions = new Map(ids.map(id => [id, this.record(id).version]));
+    const runner = this.options.runner(before);
+    let inspection: DeliveryInspection;
+    try { inspection = this.validDispatch(dispatch) && runner?.inspectDelivery ? await runner.inspectDelivery(this.member(before), dispatch) : this.unknown("unsupported_schema"); }
+    catch { inspection = this.unknown("backend_down"); }
+    if (this.closed) return;
+    const after = this.store.getMember(before.id);
+    if (!after || this.store.requireProject(after.projectId).archived || this.store.inputState(after.id).lease || after.sessionId !== before.sessionId || after.paneId !== before.paneId ||
+      this.store.memberRevisions(after.id).sessionGeneration !== generation) return;
+    if (dispatch.items.every(item => inspection.receivedDeliveryIds.includes(item.deliveryId))) { this.acceptHook(dispatch, inspection.evidence); return; }
+    let requeued = false;
+    this.store.transaction(() => {
+      const open = ids.filter(id => this.record(id).version === versions.get(id) && !["resolved", "stopped"].includes(this.record(id).phase)).map(id => this.store.requireDelivery(id));
+      if (open.length) requeued = this.observeHook(dispatch, open, inspection);
+    });
+    if (requeued) this.store.recheckPendingDelivery(dispatch.memberId);
+  }
+  /** 세션 기록만 읽어(동기) 받은 것으로 확인되면 닫는다. 없다고 해도 아무것도 바꾸지 않는다. */
+  private confirmHook(dispatch: DeliveryDispatch): boolean {
+    const member = this.store.getMember(dispatch.memberId), runner = member ? this.options.runner(member) : null;
+    if (this.closed || !member || !runner?.inspectGoneDelivery || !this.validDispatch(dispatch)) return false;
+    let inspection: DeliveryInspection;
+    try { inspection = runner.inspectGoneDelivery(this.member(member), dispatch); } catch { return false; }
+    if (!dispatch.items.every(item => inspection.receivedDeliveryIds.includes(item.deliveryId))) return false;
+    this.acceptHook(dispatch, inspection.evidence);
+    return true;
+  }
+  private acceptHook(dispatch: DeliveryDispatch, evidence: DeliveryEvidence[]): void {
+    this.store.transaction(() => {
+      const current = this.store.getDispatch(dispatch.dispatchId)!;
+      if (!PHYSICAL.includes(current.transportState)) return;
+      for (const item of dispatch.items) if (!["resolved", "stopped"].includes(this.record(item.deliveryId).phase)) this.received(this.store.requireDelivery(item.deliveryId), false, evidence);
+      this.store.updateDispatch(dispatch.dispatchId, current.transportState, "accepted");
+      this.options.hookReceived?.(dispatch, dispatch.items.map(item => this.store.requireDelivery(item.deliveryId)).filter(d => d.status === "delivered"));
+    });
+  }
+  /** 그 훅은 이미 끝났다(더 넣을 수 없다). */
+  private hookClosed(dispatch: DeliveryDispatch): boolean { return this.now() - Date.parse(dispatch.updatedAt) >= (this.options.hookCloseMs ?? HOOK_CLOSE_MS); }
+  /**
+   * 이 팀장의 전달을 막는 것이 '훅으로 줬는데 받지 않은 것이 확인된 봉투'뿐인가. 훅은 끝났고(더 넣을 수 없다) 세션 기록을 빈틈없이 읽었는데 표지가 없다.
+   * 그러면 하던 턴을 멈춰도 그 글이 두 번 들어가지 않는다. 다시 보내는 것은 그래도 턴이 끝난 뒤의 확인(observeHook)이 정한다. 하나라도 모르면 거짓이다.
+   */
+  onlyLostHooks(memberId: string): boolean {
+    const member = this.store.getMember(memberId), runner = member ? this.options.runner(member) : null;
+    if (this.closed || !member || !runner?.inspectGoneDelivery || this.mutations.has(memberId) || this.store.inputState(memberId).lease) return false;
+    const open = this.store.listPhysicalDispatches(memberId), items = new Set(open.flatMap(dispatch => dispatch.items.map(item => item.deliveryId)));
+    if (!open.length || this.store.listFenceCandidates(memberId).some(d => this.logicalFence(d) && !items.has(d.id))) return false;
+    return open.every(dispatch => {
+      if (dispatch.channel !== "hook" || !this.hookClosed(dispatch) || !this.validDispatch(dispatch)) return false;
+      try {
+        const { finding, evidence } = runner.inspectGoneDelivery!(this.member(member), dispatch);
+        return finding === "not_received" && evidence[0]?.source === "claude_log" && evidence[0].complete;
+      } catch { return false; }
+    });
+  }
+  /** 훅으로 준 글을 아직 확인하지 못했다. 다시 보내기로 했으면 true(대기열로 돌아갔다). */
+  private observeHook(dispatch: DeliveryDispatch, open: Delivery[], inspection: DeliveryInspection): boolean {
+    const s = inspection.snapshot, log = inspection.evidence[0];
+    const closed = this.hookClosed(dispatch);
+    const ended = !!s && this.sameTerminal(dispatch, s.identity) && s.ownership === "verified" && ["idle", "done"].includes(s.status) && !s.blockedReason && !s.leaseActive && s.mutation === "none";
+    const absent = log?.verdict === "absent" && log.complete && log.source === "claude_log" && !inspection.receivedDeliveryIds.length;
+    const risk = open.every(d => !!this.store.getDeliveryRetry(d.id).retryReason?.startsWith("delivery_risk:"));
+    const whole = dispatch.items.every(item => open.some(d => d.id === item.deliveryId) || ["resolved", "stopped"].includes(this.record(item.deliveryId).phase));
+    const current = this.store.getDispatch(dispatch.dispatchId)!;
+    // 봉투는 통째로 돌린다. 원본이 바뀐 글은 아래에서 대표에게 묻는다. 이미 묻고 있던 글은 대표가 고를 때까지 스스로 다시 넣지 않는다.
+    if (whole && closed && PHYSICAL.includes(current.transportState) && open.every(d => this.sourceValid(dispatch, d)) &&
+      (risk || ended && absent && open.every(d => this.record(d.id).phase !== "needs_owner"))) {
+      this.store.updateDispatch(dispatch.dispatchId, current.transportState, "rejected");
+      for (const d of open) {
+        this.store.updateDeliveryRecovery(d.id, this.record(d.id).version, { evidence: inspection.evidence, lastCheckedAt: this.iso() });
+        this.requeueRejected(d.id, "busy");
+      }
+      return true;
+    }
+    for (const d of open) {
+      const r = this.record(d.id), next = this.iso(this.now() + HOOK_CHECK_MS[Math.min(r.checkCount, HOOK_CHECK_MS.length - 1)]);
+      const changed = !this.sourceValid(dispatch, d);
+      const code = log?.code ?? "inflight_unsettled";
+      // 아직 일하는 중이거나 훅이 끝나지 않았다: 묻지 않고 기다린다. 승인 창·직접 조작도 같다.
+      const waiting = s?.leaseActive ? "manual_control" : s?.status === "blocked" ? "blocked" : s?.status === "working" || !closed || inspection.finding === "wait" ? "busy" : null;
+      if (waiting && !changed) {
+        this.store.updateDeliveryRecovery(d.id, r.version, { phase: r.phase === "needs_owner" ? "needs_owner" : r.checkCount < 4 ? "checking" : "waiting", reason: r.phase === "needs_owner" ? r.reason : waiting,
+          checkCount: r.checkCount + 1, nextCheckAt: next, lastCheckedAt: this.iso() });
+        continue;
+      }
+      const elapsed = r.lastCheckedAt && r.phase !== "waiting" && code !== "scan_pending" ? Math.max(0, this.now() - Date.parse(r.lastCheckedAt)) : 0;
+      const activeCheckMs = Math.min(120_000, r.activeCheckMs + elapsed);
+      const lost = !!s && !this.sameTerminal(dispatch, s.identity) || s?.status === "gone" || code === "identity_changed";
+      const reason = changed ? "source_changed" : lost ? "session_lost" : absent ? "complete_range_without_marker" : ["file_missing", "permission_denied", "path_unavailable", "file_unreadable"].includes(code) ? "log_missing"
+        : ["session_unbound", "unsupported_schema", "backend_down"].includes(code) ? code : "log_incomplete";
+      const ask = changed || r.phase === "needs_owner" || activeCheckMs >= 120_000 || reason === "unsupported_schema";
+      this.store.updateDeliveryRecovery(d.id, r.version, { phase: ask ? "needs_owner" : "checking", reason, activeCheckMs, checkCount: r.checkCount + 1, lastCheckedAt: this.iso(),
+        nextCheckAt: ask ? this.iso(this.now() + 60_000) : next, evidence: inspection.evidence });
+      this.projectStatus(d, "held", ask ? note(reason, inspection.evidence) : CHECK_NOTE);
+    }
+    return false;
+  }
+  /**
+   * 그 팀장의 턴이 끝났다(또는 끝나려 한다). 훅으로 준 글을 받은 것이 기록에 있으면 지금 확인한다: 실행 기록이 닫히기 전에 그 턴에 붙여야 답 상태와
+   * 보고 보완이 맞는다. 확인하지 못한 것은 훅이 닫히는 대로 다시 보게 앞당긴다.
+   */
+  confirmHooks(memberId: string): void {
+    for (const dispatch of this.store.listPhysicalDispatches(memberId)) {
+      if (dispatch.channel !== "hook" || this.confirmHook(dispatch)) continue;
+      const due = Math.max(this.now(), Date.parse(dispatch.updatedAt) + (this.options.hookCloseMs ?? HOOK_CLOSE_MS));
+      for (const item of dispatch.items) {
+        const r = this.record(item.deliveryId);
+        if (["checking", "waiting"].includes(r.phase)) this.store.updateDeliveryRecovery(item.deliveryId, r.version, { phase: "checking", nextCheckAt: this.iso(due) });
+      }
+    }
+  }
   /**
    * An envelope whose every item the CLI's own log shows as a submitted user message has finished writing, even
    * when the writer died before the reply (real 2026-11-07 kill -9 mid-send). Generation 1 otherwise keeps
@@ -547,7 +681,8 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
       // The physical fence exists for a write that may still land. Once its writer is done and every item has been
       // decided another way (received, stopped by the owner, or re-sent in a newer envelope), nothing is left to wait
       // for: '그만 보내기' used to leave the member fenced forever.
-      const closed = !proven && this.options.writerDone?.(dispatch) === true && dispatch.items.every(item => {
+      // 0.4.0(S1): 훅으로 준 봉투는 훅의 제한 시간이 지나면 더 올 것이 없다.
+      const closed = !proven && (dispatch.channel === "hook" ? this.hookClosed(dispatch) : this.options.writerDone?.(dispatch) === true) && dispatch.items.every(item => {
         const d = this.store.getDelivery(item.deliveryId), r = this.store.getDeliveryRecovery(item.deliveryId);
         return !d || d.status === "delivered" || r?.phase === "stopped" || this.latest(d)?.dispatchId !== dispatch.dispatchId;
       });
@@ -602,6 +737,8 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
         }
         const received = new Set(inspection.receivedDeliveryIds);
         for (const d of open) if (received.has(d.id)) { this.received(d, false, inspection.evidence); out.received.push(d.id); }
+        // 0.4.0(S1): 훅으로 준 글은 새 실행이 없다. 하던 턴의 실행에 붙여야 그 턴이 끊긴 것이 답 상태에 보인다(acceptHook 과 같다).
+        if (dispatch.channel === "hook" && received.size) this.options.hookReceived?.(dispatch, open.filter(d => received.has(d.id)).map(d => this.store.requireDelivery(d.id)));
         const rest = open.filter(d => !received.has(d.id));
         if (!rest.length) {
           if (physical) this.store.updateDispatch(dispatch.dispatchId, dispatch.transportState, "accepted");

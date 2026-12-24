@@ -243,10 +243,16 @@ const TELL_OWNER_AS_IS_PM = "대표에게 알릴 때는 '바로 넣었다'고 �
 
 /** team_assign·team_add 의 응답. pm 이면(비서 모드의 PM) 대표에게 알리라는 말을 owner_notify 로 바꾸고, 이은 비서 요청을 적는다. 그 밖에는 예전 글 그대로다. */
 function assignNote(result: AssignResult, pm = false): string {
-  const note = assignNoteText(result);
+  const note = assignNoteText(result) + amendedNote(result);
   if (!pm) return note;
   const linked = result.requestIds?.length ? ` · 요청 ${result.requestIds.map((id) => `#${id}`).join(", ")} 에 이었습니다` : "";
   return note.replaceAll(TELL_OWNER_AS_IS, TELL_OWNER_AS_IS_PM) + linked + itemLines(result);
+}
+
+/** 0.4.0(S1): 고치는 지시(amends)가 언제 들어가는지. 그 칸을 주지 않은 지시의 답은 그대로다. */
+function amendedNote(result: AssignResult & { amended?: "soon" | "turn_end" }): string {
+  return result.amended === "soon" ? " · 하던 일을 멈추지 않고, 지금 하는 작업 하나가 끝나면 읽습니다"
+    : result.amended ? ` · 하던 턴이 끝나면 들어갑니다${result.verified === true ? "" : "(대표 원문이 서버에서 확인된 지시만 하던 턴에 들어갑니다)"}` : "";
 }
 
 /** 0.3.5: 맡긴 항목과 아직 나누지 않은 말. 없으면 빈 글. */
@@ -779,7 +785,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
 
   team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject(TEAM_ASSIGN_SHAPE), async (orch, member, a) => {
     const target = requireOther(orch, member, a.member);
-    const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments }, member);
+    const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments, ...((a as { amends?: boolean }).amends ? { amends: true } : {}) }, member);
     // 0.3.0(W10): 작업본 팀장의 반영 안 된 커밋·켜진 프로젝트의 공용 팀장이면 한 줄씩(막지 않는다). 그 밖에는 지금 글 그대로다.
     return reply(`${target.name}: ${assignNote(result)}${worktreeLines(orch, () => assignNotes(orch.store, orch.store.getMember(target.id) ?? target, { pm: false }))}`);
   }),
@@ -1224,9 +1230,9 @@ const TEAM_ASSIGN_PM_SHAPE = {
   request_id: text.optional().describe("이 지시로 처리할 비서 요청 id(rq_…). 지금 받은 [비서 요청]이 하나면 생략해도 서버가 잇는다. 여럿이면 지시마다 넣는다"),
 };
 /** PM 의 team_assign 처리(0.3.5: items 는 자동 검사 판에만 있다). */
-async function runTeamAssignPm(orch: ToolHost, member: Member, a: { member: string; text: string; user_quote?: string; parallel?: boolean; urgent?: boolean; attachments?: string[]; request_id?: string; items?: ItemArg[] }): Promise<AgentToolResult> {
+async function runTeamAssignPm(orch: ToolHost, member: Member, a: { member: string; text: string; user_quote?: string; parallel?: boolean; urgent?: boolean; attachments?: string[]; request_id?: string; items?: ItemArg[]; amends?: boolean }): Promise<AgentToolResult> {
   const target = requireOther(orch, member, a.member);
-  const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments, requestId: a.request_id ?? null, ...(a.items ? { items: a.items } : {}) }, member);
+  const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments, requestId: a.request_id ?? null, ...(a.items ? { items: a.items } : {}), ...(a.amends ? { amends: true } : {}) }, member);
   // 0.3.0(W10): 작업본 줄에 더해, 반영 안 된 다른 요청의 일 위에 얹으면 그 말도 한 줄.
   return reply(`${target.name}: ${assignNote(result, true)}${worktreeLines(orch, () => assignNotes(orch.store, orch.store.getMember(target.id) ?? target, { pm: true, requestIds: result.requestIds }))}`);
 }
@@ -1282,7 +1288,9 @@ function lenientCheckArgs(store: Store, member: Member, name: ToolName, schema: 
 // - 새 도구: FLOW_TOOLS.github(깃발 github, 총괄·PM)·FLOW_TOOLS.run(깃발 programs, 팀장). 구현을 넣기 전에는 깃발이 켜져도 목록에 없다.
 export interface FlowArgs { shape: z.ZodRawShape; describe?: string }
 type FlowArgsTable = Readonly<Record<FlowFlag, Partial<Record<ToolName, FlowArgs>>>>;
-const FLOW_ARGS: FlowArgsTable = { interject: {}, provisional: {}, github: {}, programs: {} };
+const FLOW_ARGS: FlowArgsTable = { interject: { team_assign: { shape: {
+  amends: z.boolean().optional().describe("그 직원이 지금 하는 일을 고치거나 보태는 지시면 true. 대표가 그렇게 쓴 문장을 user_quote 로 함께 싣는다. 새 일이면 넣지 않는다"),
+}, describe: "일하는 중인 직원의 지금 일을 고치는 지시면 amends 를 true 로 준다. 대표 원문이 서버에서 확인되면 하던 일을 멈추지 않고, 지금 하는 작업 하나가 끝날 때 읽는다." } }, provisional: {}, github: {}, programs: {} };
 const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {};
 
 /**

@@ -34298,6 +34298,312 @@
         }
       }
     },
+    "server.text.chat.owner_late_why" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For over 30 minutes, {what} hasn't reached {name}. {why}. {todo}."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{what:이} 30분 넘게 {name}에게 못 들어갔어요. {why}. {todo}."
+          }
+        }
+      }
+    },
+    "server.text.chat.owner_late_why.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery delayed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표님 메시지 전달 지연"
+          }
+        }
+      }
+    },
+    "server.text.late.input_hold" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is unsent text in the terminal's input box"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널 입력칸에 쓰던 글이 남아 있어요"
+          }
+        }
+      }
+    },
+    "server.text.late.input_hold_do" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send or clear that text in the terminal and it will go in"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널에서 그 글을 보내거나 지우면 이어서 들어가요"
+          }
+        }
+      }
+    },
+    "server.text.late.receipt" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO is still checking whether the previous message arrived"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앞서 보낸 글을 받았는지 확인하는 중이에요"
+          }
+        }
+      }
+    },
+    "server.text.late.receipt_do" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose \"Check again\" in the queue"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전달 대기에서 '다시 확인'을 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.late.compacting" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compacting the conversation hasn't finished"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화 정리가 끝나지 않고 있어요"
+          }
+        }
+      }
+    },
+    "server.text.late.compacting_do" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the terminal in Team and choose \"Stop\""
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀 화면에서 터미널을 보고 '중단'을 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.late.session" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The session won't open"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "세션을 열지 못하고 있어요"
+          }
+        }
+      }
+    },
+    "server.text.late.session_do" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen the session in Team"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀 화면에서 세션을 다시 열어 주세요"
+          }
+        }
+      }
+    },
+    "server.text.late.runner_off" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running is turned off or disconnected for this project"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트의 실행이 꺼져 있거나 연결되지 않았어요"
+          }
+        }
+      }
+    },
+    "server.text.late.runner_off_do" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the lead in Team and it will go in"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀 화면에서 총괄을 시작하면 이어서 들어가요"
+          }
+        }
+      }
+    },
+    "server.text.late.manual" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are controlling the terminal directly"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널을 직접 조작하고 있어요"
+          }
+        }
+      }
+    },
+    "server.text.late.manual_do" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will go in when you finish"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "조작을 끝내면 이어서 들어가요"
+          }
+        }
+      }
+    },
+    "server.text.late.config" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The new settings couldn't be applied"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 설정을 적용하지 못했어요"
+          }
+        }
+      }
+    },
+    "server.text.late.config_do" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the member's settings"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀장 설정을 확인해 주세요"
+          }
+        }
+      }
+    },
+    "server.text.late.silent" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The current work hasn't moved for over 30 minutes"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하던 일이 30분 넘게 그대로예요"
+          }
+        }
+      }
+    },
+    "server.text.late.silent_do" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the terminal and, if it is stuck, choose \"Stop\""
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "터미널을 보고 멈춰 있으면 '중단'을 눌러 주세요"
+          }
+        }
+      }
+    },
     "server.text.chat.owner_delivery_background" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -40996,6 +41302,363 @@
         }
       }
     },
+    "server.text.card.merge.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge {name}'s work?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 작업을 반영할까요?"
+          }
+        }
+      }
+    },
+    "server.text.card.merge" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{summary}\n\nChanged files: {files}, commits: {commits}{extra}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{summary}\n\n바뀐 파일 {files}개, 커밋 {commits}개{extra}"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.option_merge" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "반영하기"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.option_fix" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something needs fixing"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "고칠 게 있어요"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.risks" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please check: {list}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인할 것: {list}"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.dropped" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes work you canceled: {list}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취소한 일의 변경도 들어 있습니다: {list}"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.risk_deleted" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "deleted files"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지운 파일"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.risk_database" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "database structure"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DB 구조"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.risk_env" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "environment settings"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "환경 설정"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.risk_dependency" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dependencies"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "의존성"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.risk_ci" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CI settings"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CI 설정"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.risk_secret" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "text that looks like a secret"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비밀 값으로 보이는 글"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.risk_large" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "large files"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "큰 파일"
+          }
+        }
+      }
+    },
+    "server.text.card.merge_moved" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More work came in after this card was made, so nothing was merged. A new card with the updated changes will follow"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드를 올린 뒤 작업이 더 들어와 반영하지 않았습니다. 바뀐 내용을 정리해 새 카드로 다시 여쭙겠습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.merge_busy" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was merged because {name} is working or something else is running in the project folder. Try again in a moment"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name:이} 일하는 중이거나 프로젝트 폴더에서 다른 작업이 진행 중이라 반영하지 못했습니다. 잠시 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.card.merge_restarted" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server restarted during the merge, so it didn't finish. Please try again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "반영하는 중에 서버가 다시 켜져 끝내지 못했습니다. 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.card.merge_gone" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The worktree was cleaned up, so there is nothing left to merge"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본을 정리해 더 반영할 것이 없습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.merge_already" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already merged"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 반영했습니다"
+          }
+        }
+      }
+    },
+    "server.text.changes.shared_title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes across the project"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 전체의 변경"
+          }
+        }
+      }
+    },
+    "server.text.changes.review_line" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "line {line}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{line}번 줄"
+          }
+        }
+      }
+    },
+    "server.text.changes.review_line_old" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "line {line} (before the change)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{line}번 줄(고치기 전)"
+          }
+        }
+      }
+    },
     "server.text.card.closed_member_removed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -43066,6 +43729,244 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "{name}의 반영을 되돌리지 못해 본판({path})이 합치는 중 상태로 남았다. 서버는 더 손대지 않고 대표 할 일로 알렸다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_asked" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posted merge card #{id} ({files} files, {commits} commits). When the owner taps it, the server merges and tells you the result. Don't call team_merge for this worktree until then. If the lead adds commits, post the card again. End your turn"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "반영 카드 #{id} 를 올렸다(파일 {files}, 커밋 {commits}). 대표가 누르면 서버가 반영하고 결과를 알려 준다. 그때까지 이 작업본에 team_merge 를 다시 부르지 않는다. 그 팀장의 커밋이 늘면 카드를 다시 올린다. 턴을 끝낸다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_hint" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If the owner hasn't answered yet, post a merge card with team_merge(ask: true, summary) instead of ask"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "받은 답이 없으면 ask 대신 team_merge(ask: true, summary)로 반영 카드를 올립니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner tapped merge card #{id}, and {name}'s work was merged"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 반영 카드 #{id} 를 눌러 {name}의 작업을 반영했다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_already" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner tapped merge card #{id}, but {name}'s work was already in the main copy, so it wasn't merged again. This card is finished"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 반영 카드 #{id} 를 눌렀는데, {name}의 작업은 이미 본판에 들어 있어 다시 반영하지 않았다. 이 카드는 끝났다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_unreadable" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The merge card wasn't posted because there's no way to show the owner what to check. Try again in a moment; if it keeps failing, ask with ask and put the answer in user_quote"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표에게 보일 '확인할 것'을 알 수 없어 반영 카드를 올리지 않았습니다. 잠시 뒤 다시 올리고, 계속 안 되면 ask 로 물어 받은 답을 user_quote 에 싣습니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner tapped merge card #{id} ({name}), but it couldn't be merged. Fix the cause and post the card again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 반영 카드 #{id}({name})를 눌렀지만 반영하지 못했다. 까닭을 풀고 카드를 다시 올린다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_moved" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner tapped merge card #{id} ({name}), but commits or linked requests were added after it was posted, so nothing was merged and the card was reopened. Check what changed and post a new card with team_merge(ask: true, summary); the server closes the old one"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 반영 카드 #{id}({name})를 눌렀지만, 카드를 올린 뒤 커밋이나 이어진 요청이 늘어 반영하지 않고 다시 열었다. 바뀐 내용을 확인하고 team_merge(ask: true, summary)로 새 카드를 올린다(앞 카드는 서버가 닫는다)"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_cancelled" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This worktree includes a request the owner canceled after the card was posted. Take that change out, or check with the owner"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드를 올린 뒤 대표가 취소한 요청이 이 작업본에 들어 있다. 그 변경을 빼거나 대표에게 확인한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.overlap" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overlapping worktrees ({a}, {b}): both leads changed the same files. {files}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작업본 겹침({a}, {b}): 두 팀장이 같은 파일을 고쳤다. {files}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.overlap_conflict" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conflict expected ({a}, {b}): both leads changed the same files in ways that don't merge. {files}. Merge whichever finishes first, then have the other lead take in the main copy and resolve it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "충돌 예상({a}, {b}): 두 팀장이 고친 같은 파일이 합쳐지지 않는다. {files}. 먼저 끝나는 쪽을 반영하고, 다른 쪽에는 본판을 받아 풀게 한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.overlap_base" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conflict expected ({a}, main copy {b}): the work doesn't merge with changes already in the main copy. {files}. Have that lead take in the main copy and resolve it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "충돌 예상({a}, 본판 {b}): 본판에 들어간 변경과 합쳐지지 않는다. {files}. 그 팀장에게 본판을 받아 풀게 한다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_autostash_left" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "During the merge, git set aside uncommitted changes in the main copy ({path}). They couldn't be put back and are still in git stash ({sha}). A to-do was added for the owner. Don't delete them"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판({path})에서 고치던 저장 안 된 변경을 반영하는 동안 git 이 치워 두었는데, 되돌리지 못해 git stash({sha})에 남아 있다. 대표 할 일로 알렸다. 그 변경을 지우지 않는다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_autostash_todo" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes you were making in the main copy {path} are in git stash"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "본판 {path} 에서 고치던 변경이 git stash 에 남아 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_autostash_todo_detail" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While a lead's work was being merged, git set aside your uncommitted changes and they couldn't be put back. Nothing was lost. Check with git stash list in a terminal, then run git stash apply {sha} to put them back."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀장의 작업을 반영하는 동안 git 이 저장 안 된 변경을 치워 두었는데, 다시 넣지 못했습니다. 변경은 지워지지 않았습니다. 터미널에서 git stash list 로 확인하고 git stash apply {sha} 로 다시 넣습니다."
           }
         }
       }

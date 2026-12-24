@@ -215,6 +215,8 @@ struct InlineDecisionCard: View {
     private var who: String { let name = store.askerName(decision); return name.isEmpty ? String(localized: "담당자") : name }
     private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
     private var permission: PermissionCardInfo? { PermissionCardInfo(decision) }
+    /// 대화 안 승인 카드는 키가 커서, 단계가 바뀌거나 답한 뒤 접힐 때 높이를 움직이면 목록이 프레임마다 다시 배치한다. 한 번에 바꾼다.
+    private var steady: Bool { decision.isToolPermission && !wide }
     private var memo: String { drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     private var lockReason: String? {
         if store.isArchive { return nil }
@@ -244,8 +246,8 @@ struct InlineDecisionCard: View {
             }
         }
         .modifier(InlineDecisionWidth(full: wide))
-        .animation(isMac ? .easeOut(duration: 0.18) : .snappy(duration: 0.32), value: decision.status)
-        .animation(isMac ? .easeOut(duration: 0.18) : .snappy(duration: 0.28), value: choice)
+        .animation(steady ? nil : isMac ? .easeOut(duration: 0.18) : .snappy(duration: 0.32), value: decision.status)
+        .animation(steady ? nil : isMac ? .easeOut(duration: 0.18) : .snappy(duration: 0.28), value: choice)
         .sensoryFeedback(.success, trigger: decision.status) { old, new in old == "open" && new != "open" }
         // 카드가 바뀌었으면(다시 열림·고쳐 올림) 고른 것을 지운다.
         .onChange(of: decision.updatedAt) { _, _ in choice = nil; unfolded = false }

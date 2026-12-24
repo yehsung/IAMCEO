@@ -14,7 +14,7 @@ import type { QuoteSource } from "../delivery-text.ts";
 import { ApiError, type Store } from "../store.ts";
 import { askMerge, fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeAskInput, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
 import { mergeCardHandler } from "../cards/merge.ts";
-import { V040_READY } from "../project-flow.ts";
+import { mergeCardsOn } from "../project-flow.ts";
 import { serverCards } from "../server-cards.ts";
 import { worktreeOverlaps } from "../worktree-overlap.ts";
 import { stopProgramsIn } from "../runs.ts";
@@ -884,10 +884,10 @@ export class WorktreeFlows {
   private readonly overlapRuns = new Map<string, { again: boolean; done: Promise<void> }>();
   /**
    * 0.4.0(S5): 작업본끼리 겹치는 파일을 뒤에서 다시 잰다(작업본 팀장의 턴 끝과 반영 뒤). 기다리지 않는다. 도는 중에 또 부르면 끝난 뒤 한 번 더 잰다.
-   * 반영 카드가 준비되기 전에는 하지 않는다.
+   * 반영 카드를 쓰지 않는 프로젝트(mergeCardsOn)에서는 하지 않는다.
    */
   checkOverlaps(projectId: string): void {
-    if (!V040_READY.mergeCards || this.host.closed()) return;
+    if (this.host.closed() || !mergeCardsOn(this.store, projectId)) return;
     const running = this.overlapRuns.get(projectId);
     if (running) { running.again = true; return; }
     const run = { again: false, done: Promise.resolve() };

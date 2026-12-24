@@ -126,6 +126,11 @@ export function flowOn(store: FlowStore, projectId: string, feature: FlowFeature
   return ready[FEATURE_CAPABILITY[feature]] && savedFlow(store, projectId)[feature];
 }
 
+/** 반영 카드와 겹침 경고(S5)를 쓰는 프로젝트인가. 작업본을 켰다가 끈 프로젝트는 남은 작업본이 있어도 비서 모드까지 꺼져 있으면 예전의 team_merge 와 글 그대로다. */
+export function mergeCardsOn(store: Pick<Store, "secretaryModeOn" | "worktreeModeOn">, projectId: string): boolean {
+  return readyNow().mergeCards && (store.worktreeModeOn(projectId) || store.secretaryModeOn(projectId));
+}
+
 /** 지침에 넘길 켜진 기능(roles.ts RoleVars.FLOW). 하나도 없으면 빈 객체라 지침이 그대로다. */
 export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">, boolean>> } {
   const on = (["interject", "provisional", "programs", "github"] as const).filter(key => flowOn(store, projectId, key, ready));

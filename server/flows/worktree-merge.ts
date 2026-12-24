@@ -69,8 +69,8 @@ export interface MergeCtx {
 /** 본판 merge 한 번의 결과. 실패면 본판을 되돌렸는지(left_dirty 가 아니면 되돌림)와 까닭 코드·파일. */
 export type MergeRun = { ok: true; commit: string } | { ok: false; code: ErrorCode; files: string[] };
 
-/** 근거(W11 검사 4·5). quote 는 대표 원문으로, pm 은 설정 'PM 이 알아서 반영'으로, card 는 대표가 누른 반영 카드(server/cards/merge.ts)로 넘었다. requests 는 함께 반영될 이어진 요청(비서 모드 PM 일 때만). */
-export interface MergeBasis { kind: "quote" | "pm" | "card"; requests: OwnerRequest[] }
+/** 근거(W11 검사 4·5). quote 는 대표 원문으로, pm 은 설정 'PM 이 알아서 반영'으로, card 는 대표가 누른 반영 카드(server/cards/merge.ts)로 넘었다. requests 는 함께 반영될 이어진 요청(비서 모드 PM 일 때만). suggested 는 비서의 제안에 답한 글이다: 물음에 크기가 없었으므로 큰 반영(large)은 넘지 못한다. */
+export interface MergeBasis { kind: "quote" | "pm" | "card"; requests: OwnerRequest[]; suggested?: boolean }
 
 /** 검사를 모두 지난 반영 하나(inspectMerge 가 만들고 executeMerge 가 쓴다). 검사한 그 잠금 안에서만 쓴다: 잠금을 놓으면 본판·작업본이 바뀔 수 있다. */
 export interface MergePlan {
@@ -241,7 +241,7 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (changedFiles.code !== 0 || local === null) throw wtError(409, "merge_unknown");
   const files = changedFiles.stdout.split("\0").filter(Boolean).length;
   const remote = Math.max(0, commits - local);
-  if ((commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0) && !(input.large && basis?.kind === "quote")) {
+  if ((commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0) && !(input.large && basis?.kind === "quote" && !basis.suggested)) {
     throw new ApiError(409, `${ERROR_CODES.merge_too_large.ko} (commits ${commits}, files ${files}, remote ${remote})`, "merge_too_large");
   }
   // 7. 본판이 기준 브랜치를 checkout 하고 있고, 진행 중인 merge·rebase·cherry-pick·index.lock 이 없다.
@@ -406,9 +406,11 @@ function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: Team
   const { store } = ctx;
   const mode = store.getWorktreeMode(lead.projectId);
   const found = input.userQuote?.trim() ? ctx.host.findQuoteSource?.(lead.projectId, input.userQuote) ?? null : null;
-  // 0.4.0: 되풀이로 들어온 글과 예약의 원래 글은 반영의 근거가 아니다(요청의 근거 글이어도).
-  const quote = found?.limit ? null : found;
   const requests = isPm(store, lead) ? linkedRequests(store, wt) : [];
+  // 0.4.0: '다 만들었는데 지금 반영할까요?'에 좋다고 한 글은 물은 요청 하나만 든 작업본의 근거다. 그 사이 요청이 더 이어졌거나 취소한 것이 섞였으면 아니다.
+  const merges = found?.suggestion, suggested = merges?.signal === "unmerged" && merges.answer === "yes" && requests.length === 1 && requests[0]!.id === merges.requestId && requests[0]!.stage !== "dropped";
+  // 0.4.0: 다른 제안의 답, 되풀이로 들어온 글, 예약의 원래 글은 반영의 근거가 아니다(요청의 근거 글이어도).
+  const quote = found?.limit && !suggested ? null : found;
   const dropped = requests.filter(r => r.stage === "dropped");
   const quoteAt = quote?.at ? Date.parse(quote.at) : NaN;
   const after = (iso: string | null | undefined) => !!iso && Number.isFinite(quoteAt) && quoteAt > Date.parse(iso);
@@ -416,7 +418,7 @@ function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: Team
   const fresh = !!quote && (!latest || after(latest.createdAt) || (latest.stage !== "dropped" && latest.sourceMessageIds.includes(quote.id)))
     && dropped.every(r => after(r.closedAt ?? r.createdAt));
   const listed = (list: OwnerRequest[]) => list.map(r => `#${r.id}(${r.stage}) ${clip(r.summary, 60)}`).join("; ");
-  if (fresh) return { kind: "quote", requests };
+  if (fresh) return { kind: "quote", requests, ...(suggested ? { suggested } : {}) };
   if (dropped.length) {
     if (quote) throw new ApiError(409, `${ERROR_CODES.merge_quote_stale.ko} (${listed(requests)})`, "merge_quote_stale");
     throw new ApiError(409, `${ERROR_CODES.merge_quote_required.ko}${cardHint()} (${listed(dropped)})`, "merge_quote_required");

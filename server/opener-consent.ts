@@ -1,6 +1,7 @@
 // 0.4.0: 대표 글이 비서가 먼저 한 제안(secretary_openers, kind suggestion)의 답인가. '그렇게 해 줘'는 물은 일 하나의 허락이라, 다른 일의 근거로 쓰는 자리에서 이것으로 가린다.
 // SQL 만 쓰고 다른 흐름을 부르지 않는다. schedule-consent.ts 의 ownerMessageSource 가 QuoteSource.suggestion 에 싣는다.
 import type { Database } from "bun:sqlite";
+import { bracketed } from "./delivery-text.ts";
 
 export type SuggestionSignal = "stuck" | "quiet" | "unmerged" | "repeat";
 export type SuggestionAnswer = "yes" | "no" | "stop" | "said" | "late";
@@ -28,6 +29,17 @@ export function suggestionReply(db: Database, messageId: string): SuggestionRepl
   const facts = JSON.parse(row.facts_json) as { question: string; signal: SuggestionSignal; requestId?: string };
   return { question: facts.question, signal: facts.signal, answer: row.answer, ...(facts.requestId ? { requestId: facts.requestId } : {}) };
 }
+
+/** 총괄 지시와 반영이 보는 한계 한 줄: 짧은 답은 물은 일 하나의 허락일 뿐이다. */
+export function suggestionLimit({ question, answer }: SuggestionReply): string {
+  const asked = `비서의 제안 ${bracketed(question)}`;
+  if (answer === "no" || answer === "stop") return `${asked}에 하지 않겠다고 답한 글이다. 허락이 아니다`;
+  if (answer === "late") return `${asked}에 뒤늦게 답한 글이다. 지금도 그렇게 할지 대표가 다시 말했을 때만 한다`;
+  return `${asked}에 대한 답이다. 그 일에만 근거다`;
+}
+/** PM 에게 가는 요청의 원문 아래 줄. '그렇게 해 줘'만으로는 무엇을 하라는지 알 수 없다. */
+export const suggestionAnswers = (reply: SuggestionReply): string =>
+  reply.answer === "yes" || reply.answer === "said" ? `(비서가 ${bracketed(reply.question)}라고 물었고 대표가 이 글로 답했다)` : suggestionLimit(reply);
 
 // ---- 아침 브리핑 ----
 export type BriefingState = "waiting" | "queued" | "sent" | "silent" | "empty" | "late" | "off";

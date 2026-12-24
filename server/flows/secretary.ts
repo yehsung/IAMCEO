@@ -13,7 +13,7 @@ import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
 import { markOwnerMemory } from "../owner-memory.ts";
-import { briefingBefore } from "../opener-consent.ts";
+import { briefingBefore, suggestionReply } from "../opener-consent.ts";
 import { openers } from "../openers.ts";
 import { nodOf } from "../owner-nods.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
@@ -796,8 +796,9 @@ export class SecretaryFlows {
     throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. ${mark.part ? `글의 일부(${bracketed(mark.quote)})만 예약한 글입니다. 다른 부분에서 이 결재에 답했으면 그 말만 ${input.items ? "items 의 quote" : "user_quote"} 에 그대로 실어 다시 부르고, 아니면 ` : ""}대표에게 이 결재를 따로 물으세요`, "scheduled_quote_not_answer");
   }
 
-  /** 0.4.0: 비서가 먼저 건 말(아침 브리핑)에 '응'·'고마워'라고 한 것은 결재 답이 아니다. 정할 것이 이 결재 하나뿐이고 '그렇게 해 줘'라고 했으면 추천을 듣고 한 답이라 다른 뜻이 없다. */
+  /** 0.4.0: 비서가 먼저 건 말에 한 짧은 답은 결재 답이 아니다: 제안의 답, 아침 브리핑 뒤의 '응'·'고마워'. 브리핑에서 정할 것이 이 결재 하나뿐이고 '그렇게 해 줘'라고 했으면 추천을 듣고 한 답이라 다른 뜻이 없다. */
   private refuseNod(source: Message, decision: Decision): void {
+    if (suggestionReply(this.store.db, source.id)) throw new ApiError(409, ERROR_CODES.opener_reply_not_decision.ko, "opener_reply_not_decision");
     const nod = nodOf(source.body), briefing = nod ? briefingBefore(this.store.db, source.id) : null;
     if (!briefing) return;
     const open = this.store.listOpenDecisions(decision.projectId).filter(d => d.kind !== "usage_limit" && d.kind !== "tool_permission");

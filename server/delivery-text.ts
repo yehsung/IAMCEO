@@ -1,6 +1,7 @@
 // 전달 글(§4). 서버만 만든다. 대표·총괄·직원·시스템이 보내는 글의 머리와 인용 표시, 위조 방지.
 // 상태가 없는 순수 함수만 둔다. orchestrator.ts 에서 옮겨 왔다(동작은 그대로다).
 import type { Attachment, Decision, DecisionOption, Delivery, MemberKind, Todo } from "../shared/types.ts";
+import type { SuggestionReply } from "./opener-consent.ts";
 import { cleanText } from "./text.ts";
 
 export const SHORT_QUOTE = 4;
@@ -194,8 +195,10 @@ export interface QuoteSource {
   scheduled?: ScheduledMark;
   /** 0.4.0: 예약한 시각에 서버가 넣은 글이면 그 시각과 지금 할 일이라는 한 줄. */
   due?: string;
-  /** 0.4.0: 이 글이 지금 일의 허락이 아닌 까닭 한 줄. 있으면 '문맥 확인 필요'이고, 반영이나 폴더 허락의 근거로도 치지 않는다. */
+  /** 0.4.0: 이 글이 지금 일의 허락이 아닌(또는 물은 일에만 허락인) 까닭 한 줄. 있으면 '문맥 확인 필요'이고, 반영이나 폴더 허락의 근거로도 치지 않는다. */
   limit?: string;
+  /** 0.4.0: 비서가 먼저 한 제안의 짧은 답이면 그 제안. 물은 일 하나의 허락이다. ownerMessageSource 만 채우고, limit 도 함께 채운다. */
+  suggestion?: SuggestionReply;
   /** 0.4.0: 예약으로 들어온 글이면 예약할 때 쓴 대표 글 전문. 인용에서 빠진 조건과 금지를 팀장도 읽게 한다. */
   origin?: OriginText[];
 }
@@ -268,10 +271,12 @@ export interface RequestSource {
   asked?: boolean;
   /** 0.4.0: 예약의 표시(schedule-consent.ts requestSources). due 는 예약한 시각에 들어온 글이라는 줄, limit 은 이 글이 지금 일의 허락이 아닌 까닭, notes 는 글의 일부만 예약한 때 그 부분의 줄이다. */
   due?: string; limit?: string; notes?: string[]; origin?: OriginText[];
+  /** 0.4.0: 비서가 먼저 한 제안의 짧은 답이면 그 물음을 적은 줄. */
+  answers?: string;
 }
 /** 원문 줄의 이름표와, 그 아래에 붙는 예약의 전문·줄. */
-const requestLabel = (source: RequestSource): string => OWNER_QUOTE_LABELS[source.limit ? 1 : 0];
-const requestLimits = (source: RequestSource): string[] => [...(source.due ? [source.due] : []), ...originLines(source.origin, raw => guardLines(raw, true)), ...(source.limit ? [source.limit] : []), ...(source.notes ?? [])];
+const requestLabel = (source: RequestSource): string => OWNER_QUOTE_LABELS[source.limit || source.answers ? 1 : 0];
+const requestLimits = (source: RequestSource): string[] => [...(source.answers ? [source.answers] : []), ...(source.due ? [source.due] : []), ...originLines(source.origin, raw => guardLines(raw, true)), ...(source.limit ? [source.limit] : []), ...(source.notes ?? [])];
 
 /**
  * 0.3.0(S4): 비서가 request 도구로 PM 에게 넘기는 전달 글(kind request). 모양:

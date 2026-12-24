@@ -117,7 +117,8 @@ private struct AingStagePane: View {
             .padding(.bottom, bottom)
         }
         .modifier(SoftScrollEdges())
-        .refreshable { await store.refreshRequestBoard() }
+        // 본사에는 요청 기록이 없다. 거기서 보이는 것은 직원과 글이라 상태를 다시 읽는다.
+        .refreshable { if store.isHqFront { await store.refresh() } else { await store.refreshRequestBoard() } }
     }
 }
 

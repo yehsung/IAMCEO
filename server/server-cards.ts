@@ -153,6 +153,8 @@ export class ServerCards {
       this.start(decisionId);
       return decision;
     }
+    // 대상이 달라져 다시 연 카드는 지금 판을 보고 누른 답만 받는다. 판을 싣지 않은 답은 앞 대상을 보고 누른 것일 수 있다(두 기기가 함께 누름): decision_changed.
+    if (card.errorCode === "server_card_changed" && !req.expectedVersion) req = { ...req, expectedVersion: "none" };
     const go = this.choice(decisionId, req) === this.store.requireDecision(decisionId).options[0]?.k;
     const { decision, changed } = this.store.transaction(() => {
       const answered = this.store.answerDecision(decisionId, req);

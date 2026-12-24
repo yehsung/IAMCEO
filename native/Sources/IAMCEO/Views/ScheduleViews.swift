@@ -11,6 +11,14 @@ enum ScheduleText {
     static var saveFailed: String { String(localized: "바꾸지 못했어요. 잠시 뒤 다시 해 주세요") }
     static var removeFailed: String { String(localized: "지우지 못했어요. 잠시 뒤 다시 해 주세요") }
     static var changedElsewhere: String { String(localized: "방금 다른 곳에서 바뀌었어요") }
+    /// 더 고칠 수 없는 예약이면 그 까닭. 한 번 예약은 시작하면 끝난 것이다.
+    static func ended(_ schedule: Schedule) -> String? {
+        switch schedule.state {
+        case .done: String(localized: "이미 시작한 예약이에요")
+        case .removed: String(localized: "이미 지운 예약이에요")
+        case .active, .paused, .missed, .unknown: nil
+        }
+    }
     static var pausedSection: String { String(localized: "멈춘 예약") }
     static var more: String { String(localized: "대화에서 말하면 예약이 더 생겨요") }
     static var edit: String { String(localized: "예약 고치기") }
@@ -244,45 +252,50 @@ struct ScheduleEditor: View {
 
     var body: some View {
         let _ = followRelativeTimes(nil)
-        let next = draft.next()
+        let next = draft.next(), ended = ScheduleText.ended(current)
         VStack(alignment: .leading, spacing: isMac ? 12 : 16) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(current.quote).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(ListRowPlate())
-                if let rewrite {
+                if let rewrite, ended == nil {
                     Button("내용 바꾸기") { rewrite(current) }.ceGhostButton().controlSize(.regular)
                         .accessibilityHint("대화 입력칸에 바꿀 말을 적습니다")
                 }
             }
-            if let notice { InlineNotice(tone: .attention, title: notice) }
-            if known {
-                rulePicker
-                if draft.rule == .weekly { weekdayButtons }
-                if draft.rule == .monthly { monthDayPicker }
-                timePicker
-                Text(next.map { String(localized: "다음: \(preview($0))") } ?? String(localized: "지난 시각이에요"))
-                    .font(CEFont.note).monospacedDigit().foregroundStyle(next == nil ? CE.danger : CE.ink2)
-            } else {
-                Text("이 예약의 시각은 대화에서 바꿀 수 있어요").font(CEFont.note).foregroundStyle(CE.ink2)
-            }
-            VStack(spacing: isMac ? 10 : 18) {
-                if known {
-                    Button { save() } label: {
-                        Group { if saving { ProgressView().controlSize(.small) } else { Text("저장") } }.frame(maxWidth: .infinity)
-                    }
-                    .ceProminentButton().disabled(!changed || next == nil || saving || store.connectionStatus != .connected)
-                }
-                Button(role: .destructive) { removing = current } label: {
-                    Text(ScheduleText.remove).font(CEFont.body).foregroundStyle(CE.danger)
-                        .frame(maxWidth: .infinity, minHeight: isMac ? 28 : 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).disabled(saving || store.connectionStatus != .connected)
-                .modifier(ScheduleRemoval(target: $removing) { _ in remove() })
-            }
-            .padding(.top, 4)
+            if let line = ended ?? notice { InlineNotice(tone: .attention, title: line) }
+            // 이미 시작했거나 지운 것이면 고르던 시각과 단추를 거둔다. 닫기만 하면 저장한 줄 안다.
+            if ended == nil { controls(next: next) }
         }
+    }
+
+    @ViewBuilder private func controls(next: Date?) -> some View {
+        if known {
+            rulePicker
+            if draft.rule == .weekly { weekdayButtons }
+            if draft.rule == .monthly { monthDayPicker }
+            timePicker
+            Text(next.map { String(localized: "다음: \(preview($0))") } ?? String(localized: "지난 시각이에요"))
+                .font(CEFont.note).monospacedDigit().foregroundStyle(next == nil ? CE.danger : CE.ink2)
+        } else {
+            Text("이 예약의 시각은 대화에서 바꿀 수 있어요").font(CEFont.note).foregroundStyle(CE.ink2)
+        }
+        VStack(spacing: isMac ? 10 : 18) {
+            if known {
+                Button { save() } label: {
+                    Group { if saving { ProgressView().controlSize(.small) } else { Text("저장") } }.frame(maxWidth: .infinity)
+                }
+                .ceProminentButton().disabled(!changed || next == nil || saving || store.connectionStatus != .connected)
+            }
+            Button(role: .destructive) { removing = current } label: {
+                Text(ScheduleText.remove).font(CEFont.body).foregroundStyle(CE.danger)
+                    .frame(maxWidth: .infinity, minHeight: isMac ? 28 : 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(saving || store.connectionStatus != .connected)
+            .modifier(ScheduleRemoval(target: $removing) { _ in remove() })
+        }
+        .padding(.top, 4)
     }
 
     /// '12월 28일 월요일 09:00'
@@ -385,9 +398,9 @@ struct ScheduleEditor: View {
             case .past: notice = String(localized: "지난 시각이에요")
             case .failed(let reason): notice = reason
             case .changed(let now):
-                // 이미 했거나 지운 예약이면 고칠 것이 없다.
-                guard [.active, .paused, .missed].contains(now.state) else { close(); return }
                 current = now; draft = ScheduleDraft(now); notice = ScheduleText.changedElsewhere
+                // Mac 의 고치기 창은 줄에 붙어 있어 줄과 함께 사라진다. 까닭은 목록 위에 남긴다.
+                if isMac, let ended = ScheduleText.ended(now) { panel.leave(ended); close() }
             }
             saving = false
         }
@@ -481,6 +494,7 @@ struct ScheduleList<Head: View>: View {
                 InlineNotice(tone: .attention, title: ScheduleText.loadFailed, detail: error == ScheduleText.loadFailed ? nil : error,
                              actionTitle: String(localized: "다시 시도"), action: { Task { await store.syncSchedules(fresh: true) } }, wrapsAction: true)
             }
+            if let note = panel.note { InlineNotice(tone: .attention, title: note) }
         }
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
     }

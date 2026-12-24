@@ -212,6 +212,33 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(sent?.httpMethod, "PATCH"); XCTAssertEqual(sent?.url?.path, "/api/schedules/a")
     }
 
+    /// 고치거나 끄는 사이에 예약이 시작했거나 지워졌으면 저장된 것처럼 넘어가지 않고 그렇게 말한다.
+    func testEndedScheduleIsNotReportedAsSaved() async throws {
+        XCTAssertNil(ScheduleText.ended(schedule())); XCTAssertNil(ScheduleText.ended(schedule { $0.state = .missed })); XCTAssertNil(ScheduleText.ended(schedule { $0.state = .unknown }))
+        for (state, text) in [("done", "이미 시작한 예약이에요"), ("removed", "이미 지운 예약이에요")] {
+            let server = Server(), network = try IsolatedTestNetwork { _ in server.answer }
+            let api = network.makeAPIClient(), panel = SchedulePanel()
+            server.reply(200, list(json("a", "active"), json("b", "active")))
+            await panel.sync(api, projectID: "p", key: "1")
+            server.reply(409, "{\"error\":\"바뀜\",\"code\":\"schedule_changed\",\"schedule\":\(json("a", state, revision: 2))}")
+            let row = try XCTUnwrap(panel.row("a"))
+            guard case .changed(let now) = await panel.save(ScheduleWhen(repeat: .daily, time: "10:00"), for: row, resumes: false, api: api) else { return XCTFail("바뀐 예약을 받아야 한다") }
+            XCTAssertEqual(ScheduleText.ended(now), text); XCTAssertEqual(panel.live.map(\.id), ["b"])
+            // 끄려던 것이면 줄이 사라진 까닭이 목록 위에 남고, 새로 읽으면 지워진다.
+            server.reply(409, "{\"error\":\"바뀜\",\"code\":\"schedule_changed\",\"schedule\":\(json("b", state, revision: 2))}")
+            _ = await panel.setOn(false, id: "b", api: api)
+            XCTAssertEqual(panel.note, text); XCTAssertTrue(panel.live.isEmpty); XCTAssertNil(panel.issues["b"])
+            server.reply(200, list())
+            await panel.sync(api, projectID: "p", key: "2", fresh: true)
+            XCTAssertNil(panel.note)
+            // 지우려던 것이 이미 시작했으면 서버는 그 예약을 그대로 준다.
+            server.reply(200, "{\"schedule\":\(json("a", state, revision: 3))}")
+            _ = await panel.remove("a", api: api).value
+            XCTAssertEqual(panel.note, state == "done" ? text : nil)
+            await network.close()
+        }
+    }
+
     func testRemoveHidesAtOnceAndComesBackOnlyOnFailure() async throws {
         let server = Server(), network = try IsolatedTestNetwork { _ in server.answer }
         defer { Task { await network.close() } }

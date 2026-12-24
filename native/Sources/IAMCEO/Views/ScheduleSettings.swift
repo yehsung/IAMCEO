@@ -43,6 +43,7 @@ struct ScheduleSettingsGroup: View {
 
     @ViewBuilder private var content: some View {
         if panel.showsList(for: store.api, projectID: nil) {
+            if let note = panel.note { line(note, tone: CE.attention) }
             let groups = ScheduleGroups.make(panel.live + panel.paused, projects: store.projects)
             if groups.isEmpty {
                 line(String(localized: "예약한 일이 없어요. 비서에게 말하면 여기에 모여요"))

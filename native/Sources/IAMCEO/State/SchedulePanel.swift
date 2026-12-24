@@ -13,6 +13,8 @@ import Observation
     private(set) var error: String?
     /// 줄마다의 실패 까닭. 문제 줄 자리에 보인다.
     private(set) var issues: [String: String] = [:]
+    /// 목록 위의 한 줄. 켜고 끄거나 고치려던 예약이 그 사이 시작했거나 지워지면 줄이 사라지므로 까닭을 여기 남긴다.
+    private(set) var note: String?
     private(set) var owner: String?
     /// '멈춘 예약' 절에 있는 것. 켜고 끈 줄이 그 자리에서 튀지 않게 새로 읽을 때만 옮긴다.
     private var resting: Set<String> = []
@@ -53,7 +55,7 @@ import Observation
 
     func reset() {
         token &+= 1
-        list = nil; error = nil; issues = [:]; resting = []; wanted = [:]; removed = []; holds = false; syncedKey = nil
+        list = nil; error = nil; issues = [:]; note = nil; resting = []; wanted = [:]; removed = []; holds = false; syncedKey = nil
     }
 
     /// projectID 가 nil 이면 모든 프로젝트의 목록이다. fresh 는 화면을 새로 열거나 당겨서 새로 고칠 때: 차례와 절을 서버의 것으로 맞춘다.
@@ -84,7 +86,7 @@ import Observation
         // 고치는 사이에 떠난 읽기의 옛 값은 받지 않는다.
         let known = Dictionary((list ?? []).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         let merged = next.map { row in known[row.id].flatMap { $0.revision > row.revision ? $0 : nil } ?? row }
-        if fresh { holds = false; issues = [:] }
+        if fresh { holds = false; issues = [:]; note = nil }
         if holds, Set(known.keys) == Set(merged.map(\.id)) {
             let byID = Dictionary(merged.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             let kept = (list ?? []).compactMap { byID[$0.id] }
@@ -102,13 +104,14 @@ import Observation
     func setOn(_ on: Bool, id: String, api: APIClient?) async -> Outcome {
         let state: ScheduleState = on ? .active : .paused
         guard wanted[id] == nil, let row = row(id), row.state != state else { return .done }
-        wanted[id] = state; issues[id] = nil
+        wanted[id] = state; issues[id] = nil; note = nil
         let result = await patch(row, state: state, when: nil, api: api)
         wanted[id] = nil
         switch result {
         case .done: holds = true
         case .past: break
-        case .changed(let now): if now.state != state { issues[id] = ScheduleText.changedElsewhere }
+        case .changed(let now):
+            if let ended = ScheduleText.ended(now) { note = ended } else if now.state != state { issues[id] = ScheduleText.changedElsewhere }
         case .failed(let reason): issues[id] = reason
         }
         return result
@@ -117,9 +120,12 @@ import Observation
     /// 시각을 통째로 바꾼다. 켜려다 온 고치기면 함께 켠다. 시각이 바뀌면 차례도 바뀌므로 다음 읽기가 줄을 옮긴다.
     func save(_ when: ScheduleWhen, for schedule: Schedule, resumes: Bool, api: APIClient?) async -> Outcome {
         let result = await patch(schedule, state: resumes ? .active : nil, when: when, api: api)
-        if result == .done { holds = false; issues[schedule.id] = nil }
+        if result == .done { holds = false; issues[schedule.id] = nil; note = nil }
         return result
     }
+
+    /// 줄이 사라지며 고치기 창도 함께 닫히는 Mac 에서, 저장하지 못한 까닭을 목록 위에 남긴다.
+    func leave(_ note: String) { self.note = note }
 
     private func patch(_ schedule: Schedule, state: ScheduleState?, when: ScheduleWhen?, api: APIClient?) async -> Outcome {
         guard let api else { return .failed(ScheduleText.saveFailed) }
@@ -142,12 +148,17 @@ import Observation
 
     /// 줄은 바로 사라지고, 지우지 못하면 까닭과 함께 돌아온다.
     @discardableResult func remove(_ id: String, api: APIClient?) -> Task<Bool, Never> {
-        removed.insert(id); issues[id] = nil
+        removed.insert(id); issues[id] = nil; note = nil
         let mine = owner
         return Task {
             var reason = ScheduleText.removeFailed
             do {
-                if let api { _ = try await api.deleteSchedule(id: id); return true }
+                if let api {
+                    // 그 사이 시작한 예약은 지워지지 않는다. 지운 줄 알지 않게 말한다.
+                    let row = try await api.deleteSchedule(id: id).schedule
+                    if mine == owner, row.state == .done { note = ScheduleText.ended(row) }
+                    return true
+                }
             } catch { reason = Self.reason(error) ?? reason }
             if mine == owner { removed.remove(id); issues[id] = reason }
             return false

@@ -34145,6 +34145,26 @@
         }
       }
     },
+    "이미 시작한 예약이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This schedule has already started"
+          }
+        }
+      }
+    },
+    "이미 지운 예약이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This schedule was already deleted"
+          }
+        }
+      }
+    },
     "서버에 연결되면 고칠 수 있어요" : {
       "localizations" : {
         "en" : {

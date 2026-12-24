@@ -9,6 +9,7 @@ import { RISKY_DECISION } from "./decision-items.ts";
 import { bracketed, formatSystem, normalizeQuote, normalizeSpace, quoteMatches } from "./delivery-text.ts";
 import { skipScheduled } from "./flows/checks.ts";
 import { hqSecretaryOn } from "./hq-secretary.ts";
+import { mayRemember } from "./owner-memory-read.ts";
 import { V040_READY } from "./project-flow.ts";
 import { ownerWrote } from "./review-notes.ts";
 import { scheduledRun } from "./schedule-consent.ts";
@@ -29,8 +30,8 @@ export function maySchedule(store: Store, member: Pick<Member, "kind" | "project
 
 /** 이 세션이 띄울 때 알아야 하는 말하는 법과 도구(AppliedConfig.talkRole). */
 export function talkRoleOf(store: Store, member: Pick<Member, "kind" | "projectId">): AppliedConfig["talkRole"] {
-  if (member.kind === "root") return hqSecretaryOn(store) ? V040_READY.schedules ? "hq" : "hq_only" : undefined;
-  return maySchedule(store, member) ? "secretary" : undefined;
+  const talks = member.kind === "root" ? hqSecretaryOn(store) ? V040_READY.schedules ? "hq" : "hq_only" : null : maySchedule(store, member) ? "secretary" : null;
+  return [talks, mayRemember(store, member) ? "memory" : null].filter(Boolean).join("+") || undefined;
 }
 
 export const SCHEDULE_DESCRIPTION = [

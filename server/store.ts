@@ -227,8 +227,10 @@ export interface AppliedConfig {
   roleMode?: "pm";
   /** 0.3.5: 다른 Claude 세션이 직접 보낸 글을 거절하고 띄운 PM 이면 "refuse"(Orchestrator.refusesPeers). 그 밖의 세션에는 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다. */
   peerInbound?: "refuse";
-  /** 0.4.0: 예약 도구와 그 지침을 받는 비서면 "secretary", 켜진 본사의 본사 AI 면 "hq"(예약 도구가 없는 서버면 "hq_only"). 능력이 꺼져 있거나 다른 세션이면 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다(떠 있는 세션은 띄울 때 읽은 도구만 안다). */
-  talkRole?: "secretary" | "hq" | "hq_only";
+  /** 0.4.0: 예약 도구와 그 지침을 받는 비서면 "secretary", 켜진 본사의 본사 AI 면 "hq"(예약 도구가 없는 서버면 "hq_only"). remember 도구도 받으면 뒤에 "+memory" 가 붙는다. 능력이 꺼져 있거나 다른 세션이면 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다(떠 있는 세션은 띄울 때 읽은 도구만 안다). */
+  talkRole?: string;
+  /** 0.4.0: 이 세션의 지침에 든 대표에 대한 기억의 지문(owner-memory-read.ts memoriesHash). 띄운 뒤 applyStarted 가 적고, 설정과 견주지 않는다. */
+  ownerMemory?: string;
   /**
    * 0.3.0 팀장별 작업본(W8, ② 가 desiredConfig·sameLaunchExtras 에 채운다): own(작업본 기록이 있는 팀장) · shared(켜진 프로젝트의 공용 worker) ·
    * lead / lead-merge(켜진 프로젝트의 conductor, pmMayMerge 면 lead-merge). 해당할 때만 싣는다(꺼진 프로젝트의 적용 기록은 글자까지 같다).

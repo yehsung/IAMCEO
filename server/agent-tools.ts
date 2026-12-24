@@ -11,6 +11,8 @@ import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, risk
 import { serverCards } from "./server-cards.ts";
 import { runTool } from "./runs.ts";
 import { maySchedule, runSchedule, SCHEDULE_DESCRIPTION, ScheduleSchema, type ScheduleToolArgs } from "./schedule-tool.ts";
+import { REMEMBER_DESCRIPTION, RememberSchema, runRemember, type RememberArgs } from "./owner-memory.ts";
+import { mayRemember } from "./owner-memory-read.ts";
 import { flowOn, V040_READY, type FlowFeature } from "./project-flow.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
@@ -40,10 +42,12 @@ import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./
 export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요";
 
 type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS)[number];
-/** 비서와 본사 AI 의 예약 도구. SECRETARY_TOOLS·ROOT_TOOLS 에 넣지 않는다: 기능이 꺼진 서버의 도구 목록이 그대로여야 한다. */
-const SCHEDULE_TOOL = "schedule";
+/** 비서와 본사 AI 가 기능이 켜졌을 때만 더 받는 도구(깃발 이름과 같다). SECRETARY_TOOLS·ROOT_TOOLS 에 넣지 않는다: 기능이 꺼진 서버의 도구 목록이 그대로여야 한다. */
+const TALK_TOOLS = ["schedule", "remember"] as const;
+type TalkTool = (typeof TALK_TOOLS)[number];
+const talkTools = (flags: Pick<ToolFlags, TalkTool>): TalkTool[] => TALK_TOOLS.filter((name) => flags[name]);
 /** 0.4.0 에 새로 생기는 도구. FLOW_TOOLS 에 구현이 있고 깃발이 켜졌을 때만 준다. */
-type FlowToolName = (typeof GITHUB_TOOLS | typeof PROGRAM_TOOLS)[number] | typeof SCHEDULE_TOOL;
+type FlowToolName = (typeof GITHUB_TOOLS | typeof PROGRAM_TOOLS)[number] | TalkTool;
 type ToolHost = Orchestrator & Partial<AgentWorkflowService> & Pick<OrchestratorApi, "manualInbox" | "acknowledgeManualInbox">;
 
 const WAIT_DEFAULT_SEC = 50;
@@ -193,9 +197,10 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - checks(0.3.5): 비서 모드이고 자동 검사(items)가 off 가 아닌 프로젝트의 팀장·PM — 항목에 답하는 칸과 request_items.
  * - interject·provisional·github·programs(0.4.0): 프로젝트가 고른 새 기능(project-flow.ts flowOn). 기능이 아직 안 되면 늘 거짓이다. 더하는 칸과 도구는 FLOW_ARGS·FLOW_TOOLS.
  * - schedule(0.4.0): 예약 도구를 받는 비서와 본사 AI(schedule-tool.ts maySchedule).
+ * - remember(0.4.0): 대표에 대한 기억을 남기는 비서와 본사 AI(owner-memory-read.ts mayRemember).
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags extends Record<FlowFlag, boolean> { schedule: boolean; pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
+interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
 type FlowFlag = Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
@@ -204,6 +209,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
   return {
     pm,
     schedule: typeof store?.secretaryModeOn === "function" && maySchedule(store as Store, member),
+    remember: typeof store?.secretaryModeOn === "function" && mayRemember(store as Store, member),
     interject: flow("interject", lead),
     provisional: flow("provisional", lead || worker || member.kind === "secretary"),
     github: flow("github", lead),
@@ -1322,6 +1328,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
     async (orch, member, a: RunToolArgs, signal) => reply(await runTool(orch.store, member, a, signal)),
   ),
   schedule: tool(SCHEDULE_DESCRIPTION, ScheduleSchema, (orch, member, a: ScheduleToolArgs) => reply(runSchedule(orch.store, member, a))),
+  remember: tool(REMEMBER_DESCRIPTION, RememberSchema, (orch, member, a: RememberArgs) => reply(runRemember(orch, member, a))),
 };
 
 /**
@@ -1367,7 +1374,7 @@ export function withoutFlowArgs(name: string, flags: Readonly<Record<FlowFlag, b
  * owner_notify 를(자동 검사가 off 가 아니면 request_items 도) 더한다. 그 밖(모드를 끈 프로젝트의 총괄 등)은 지금 그대로다. 권한 경계는 handleAgentTool 이 이 목록으로 지킨다.
  */
 function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowToolName)[] {
-  if (member.kind === "secretary") return flags.schedule ? [...SECRETARY_TOOLS, SCHEDULE_TOOL] as const : SECRETARY_TOOLS;
+  if (member.kind === "secretary") return [...SECRETARY_TOOLS, ...talkTools(flags)];
   return [
     ...WORKER_TOOLS,
     ...(member.kind === "conductor" ? (flags.pm ? [...CONDUCTOR_TOOLS.filter((name) => name !== "rule"), ...PM_TOOLS.filter((name) => name !== "request_items" || flags.checks)] : CONDUCTOR_TOOLS) : []),
@@ -1377,7 +1384,7 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
     ...(flags.github && FLOW_TOOLS.github ? ["github" as const] : []),
     ...(flags.programs && FLOW_TOOLS.run ? ["run" as const] : []),
     ...(member.kind === "root" ? ROOT_TOOLS : []),
-    ...(member.kind === "root" && flags.schedule ? [SCHEDULE_TOOL] as const : []),
+    ...(member.kind === "root" ? talkTools(flags) : []),
     ...(member.origin === "manual" ? MANUAL_TOOLS : []),
   ];
 }
@@ -1387,8 +1394,9 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
  * PM 응답은 처리 안에서 가른다), PM 은 PM_VARIANTS 에 있으면 그것, 아니면 TOOLS. 0.3.5: 자동 검사 깃발이면 WORKER_CHECK_VARIANTS·PM_CHECK_VARIANTS 가 먼저다.
  * 0.4.0: 그렇게 고른 판에 켜진 기능의 칸(FLOW_ARGS)을 더한다. 조합마다 판을 따로 두지 않는다.
  */
+const isFlowTool = (name: ToolName | FlowToolName): name is FlowToolName => name === "github" || name === "run" || (TALK_TOOLS as readonly string[]).includes(name);
 function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName): Tool {
-  return name === "github" || name === "run" || name === SCHEDULE_TOOL ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);
+  return isFlowTool(name) ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);
 }
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {
   if (member.kind === "secretary" && flags.schedule && name === "decision_answer") return DECISION_ANSWER_SCHEDULE;

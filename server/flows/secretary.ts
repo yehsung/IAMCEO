@@ -12,6 +12,7 @@ import { newId } from "../db.ts";
 import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { restoreRequestDecisions, retireRequestDecisions } from "../project-rules.ts";
+import { markOwnerMemory } from "../owner-memory.ts";
 import { requestSources, revived, scheduledMark, withoutScheduled } from "../schedule-consent.ts";
 import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote } from "../secretary-asked.ts";
@@ -1217,6 +1218,7 @@ export function recordSecretaryAnswer(store: Store, secretary: Member, text: str
     const message = store.createMessage({ projectId: secretary.projectId, memberId: secretary.id, who: secretary.name, kind, body,
       replyTo: replyTarget(store, deliveries), decisionId: links.decisionId ?? null, requestId, ...(memory ? { memory } : {}) });
     store.noteDelegationPost(secretary.id, body);
+    markOwnerMemory(store, secretary, message.id, since);
     linkSecretaryReply(store, secretary, message.id, since);
     if (stripped.removed) store.appendActivity(secretary.id, "system", textRef("activity.internal_ids_removed", { count: String(stripped.removed) }));
     return message;

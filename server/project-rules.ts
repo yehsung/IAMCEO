@@ -27,6 +27,8 @@ import { formatSystem, normalizeQuote, normalizeSpace, quotedInline, quoteMatche
 import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
 import { talksAsSecretary } from "./hq-secretary.ts";
 import { ownerAddressNotice } from "./owner-address.ts";
+import { mayRemember, memoriesFor, memoriesHash } from "./owner-memory-read.ts";
+import { memoryNotice } from "./owner-memory-text.ts";
 import { ownerWrote } from "./review-notes.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ApiError, type Store } from "./store.ts";
@@ -356,7 +358,7 @@ function ownerQuoteFromMessage(host: RuleToolHost, projectId: string, rawId: str
 }
 
 /** 대표 원문 대조. 맞지 않거나 버튼 글·아주 짧은 글이면 거절한다(결재 닫기의 decided 와 같은 기준). */
-function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | undefined, sourceMessageId?: string): { quote: string; source: QuoteSource } {
+export function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | undefined, sourceMessageId?: string): { quote: string; source: QuoteSource } {
   if (sourceMessageId !== undefined) return ownerQuoteFromMessage(host, projectId, sourceMessageId, raw);
   const quote = raw?.trim() ?? "";
   if (!quote) throw new ApiError(400, "상시 규칙을 더하거나 빼려면 user_quote 에 대표가 그렇게 정한 말을 글자 그대로 실어야 합니다", "rule_quote_required");
@@ -377,14 +379,14 @@ const RULE_GUARD = "지침의 승인 규칙을 넓히지 않는다(승인이 필
 /**
  * 알릴 것의 종류. add·remove·compacted 는 대표 상시 규칙, secretary_on·secretary_off 는 0.3.0 비서 모드를 켜고 끔(깨어 있는 팀장에게 지침의
  * '비서 모드' 절이 바뀐 것을 알린다, noteSecretaryModeChange). pm_direct 는 0.3.5 PM 이 직접 글을 거절하기 시작함(notePmRefusesPeers).
- * address 는 0.4.0 대표를 부르는 이름이 바뀜(noteOwnerAddressChange). 이름은 실을 때의 설정에서 읽는다. 같은 표·같은 싣기 길(takeRuleNotice)을 쓴다.
+ * address 는 0.4.0 대표를 부르는 이름이 바뀜(noteOwnerAddressChange), memory 는 대표에 대한 기억이 바뀜(noteOwnerMemoryChange). 둘 다 실을 때의 값을 읽는다. 같은 표·같은 싣기 길(takeRuleNotice)을 쓴다.
  */
-type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off" | "pm_direct" | "address";
+type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off" | "pm_direct" | "address" | "memory";
 const MODE_NOTICES: ReadonlySet<string> = new Set(["secretary_on", "secretary_off"]);
 /** 규칙이 아닌 알림. 규칙 글(ruleNoticeText)에 넘기지 않는다. */
-const NOT_RULES: ReadonlySet<string> = new Set([...MODE_NOTICES, "pm_direct", "address"]);
+const NOT_RULES: ReadonlySet<string> = new Set([...MODE_NOTICES, "pm_direct", "address", "memory"]);
 /** 한 세션에 하나면 되는 알림. */
-const ONCE_NOTICES: ReadonlySet<string> = new Set(["compacted", "pm_direct", "address"]);
+const ONCE_NOTICES: ReadonlySet<string> = new Set(["compacted", "pm_direct", "address", "memory"]);
 
 /** 이 세션에 다음 봉투와 함께 알릴 것을 적는다. 같은 것이 하나면 되는 알림은 이미 적혀 있으면 또 적지 않는다. */
 function noteRuleNotice(db: Database, member: Member, kind: NoticeKind, ruleId: string | null): void {
@@ -713,6 +715,22 @@ export function noteStaleOwnerAddress(store: Store, member: Member): void {
   if ((store.getAppliedConfig(member.id)?.ownerAddress ?? null) !== (store.getSettings().ownerAddress ?? null)) noteRuleNotice(store.db, member, "address", null);
 }
 
+/** 0.4.0: 대표에 대한 기억이 바뀌었거나 기억을 켜고 껐다. 부르는 이름과 같은 길이다. 바꾼 세션 자신(exceptId)은 뺀다. */
+export function noteOwnerMemoryChange(store: Store, exceptId?: string): void {
+  if (!projectRules(store).available()) return;
+  for (const member of store.listAllMembers()) {
+    if (member.id === exceptId || member.status === "asleep" || !mayRemember(store, member)) continue;
+    if (member.origin === "manual") store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: formatSystem(memoryNotice(memoriesFor(store, member))), wake: false });
+    else noteRuleNotice(store.db, member, "memory", null);
+  }
+}
+
+/** 0.4.0: 지침에 든 기억이 지금 것과 다르면 알린다. 부르는 때는 noteStaleOwnerAddress 와 같다. */
+export function noteStaleOwnerMemory(store: Store, member: Member): void {
+  if (member.origin === "manual" || !mayRemember(store, member) || !projectRules(store).available()) return;
+  if ((store.getAppliedConfig(member.id)?.ownerMemory ?? null) !== memoriesHash(store, member)) noteRuleNotice(store.db, member, "memory", null);
+}
+
 /**
  * 압축이 끝난 세션에 지금 규칙 목록을 다음 봉투와 함께 다시 알리게 적는다. 규칙이 없으면 적지 않는다.
  * 서버가 띄운 세션의 시스템 프롬프트(지침)는 압축에도 남지만, 띄운 뒤 바뀐 규칙은 알림 글로만 받았으므로 요약에서 흐려질 수 있다.
@@ -801,7 +819,8 @@ export function takeRuleNotice(store: Store, member: Member): Delivery | null {
     // 켜짐 안내에는 같은 줄이 들어 있고, 모드가 꺼졌으면 총괄은 직접 글을 받는다.
     const directText = !mode && notes.some((n) => n.kind === "pm_direct") && store.secretaryModeOn(member.projectId) ? pmDirectNotice(store.getConductor(member.projectId)?.name ?? "총괄") : null;
     const addressText = notes.some((n) => n.kind === "address") && talksAsSecretary(store, member) ? formatSystem(ownerAddressNotice(store.getSettings().ownerAddress ?? null)) : null;
-    const text = [modeText, directText, addressText, ruleText].filter((part): part is string => !!part).join("\n\n");
+    const memoryText = notes.some((n) => n.kind === "memory") && mayRemember(store, member) ? formatSystem(memoryNotice(memoriesFor(store, member))) : null;
+    const text = [modeText, directText, addressText, memoryText, ruleText].filter((part): part is string => !!part).join("\n\n");
     return text ? store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text, wake: false }) : null;
   });
 }

@@ -152,7 +152,9 @@ test("native reads, paging, file bodies/render, uploads, folders and GitHub reta
     `${m}/delivery-notices?limit=20`, `${p}/delivery-notices`, `/api/files/${file.id}`, `/api/files/${file.id}/artifact`,
     `/api/folders?path=${encodeURIComponent(f.isolated.paths.work)}`, "/api/github/repos?query=native",
     // 0.4.0 예약
-    `${p}/schedules`, "/api/schedules"]) {
+    `${p}/schedules`, "/api/schedules",
+    // 0.4.0 대표에 대한 기억
+    "/api/owner/memories"]) {
     await json(await f.request(path));
   }
   const page = await json(await f.request(`${p}/messages/page?scope=project&limit=1`));

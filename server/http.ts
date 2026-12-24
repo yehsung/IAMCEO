@@ -74,6 +74,7 @@ import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
+import { ownerMemoryRoutes } from "./routes/owner-memories.ts";
 import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
@@ -1499,6 +1500,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----
     ...flowRoutes(kit),
     ...scheduleRoutes(kit),
+    ...ownerMemoryRoutes(kit),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome) }),
       once, sendReview: orch.sendReview && ((id, req, lines) => orch.sendReview!(id, req, lines)),

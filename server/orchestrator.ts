@@ -80,7 +80,7 @@ import { CLI_INFO, CLI_PROVIDERS, memberConfig, staffConfig } from "../shared/ty
 import type { Config } from "./config.ts";
 import { briefly, type AgentToolDef, type AgentToolResult, type AskWaitResult, type OrchestratorApi } from "./orchestrator-api.ts";
 import { josa, renderRole, type RoleVars } from "./roles.ts";
-import { noteOwnerAddressChange, notePmRefusesPeers, noteRulesAfterCompact, noteSecretaryModeChange, noteStaleOwnerAddress, projectRules, takeRuleNotice } from "./project-rules.ts";
+import { noteOwnerAddressChange, noteOwnerMemoryChange, notePmRefusesPeers, noteRulesAfterCompact, noteSecretaryModeChange, noteStaleOwnerAddress, noteStaleOwnerMemory, projectRules, takeRuleNotice } from "./project-rules.ts";
 import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, InterruptReason, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
@@ -128,6 +128,7 @@ import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
 import { maySchedule, talkRoleOf } from "./schedule-tool.ts";
+import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
 import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
@@ -474,6 +475,8 @@ interface Runtime {
   interjectLaunch?: string | null;
   /** 0.4.0: 띄우는 중인 세션의 지침에 든 대표를 부르는 이름. 뜬 것이 확인되면 적용 기록(AppliedConfig.ownerAddress)으로 옮긴다. */
   addressLaunch?: string | null;
+  /** 0.4.0: 띄우는 중인 세션의 지침에 든 대표에 대한 기억의 지문. 뜬 것이 확인되면 AppliedConfig.ownerMemory 로 옮긴다. */
+  memoryLaunch?: string | null;
   /** 0.3.0(W9): 펌프가 이 작업본 팀장의 턴을 열 때 읽기 시작한 본판 status(경로 → 상태 글자). 그 턴의 끝에서 견준다. 메모리에만 있다. */
   worktreeTurn?: WorktreeTurnStart | null;
   /** 0.3.0(W9): 마지막으로 알린 진행 중 표시·브랜치(같은 상태로 되풀이해 알리지 않는다). */
@@ -1397,6 +1400,7 @@ export class Orchestrator implements OrchestratorApi {
       this.absentCoreMembers.delete(member.id);
       const interjectBefore = this.beginInterjectLaunch(member);
       this.runtime(member.id).addressLaunch = this.ownerAddressRole(member).OWNER_ADDRESS ?? null;
+      this.runtime(member.id).memoryLaunch = memoriesHash(this.store, member);
       const target = this.launchMember(member, project), opts = { ...this.writeRunFiles(member, project, resume), operationId: entry.operationId };
       // 앞 터미널을 이어 띄웠다는 표식은 그 터미널의 것이다. 띄우는 사이에 온 사건을 새 터미널의 것으로 읽지 않는다(applyStarted 가 다시 적는다).
       this.runtime(member.id).resumedConversation = null;
@@ -1407,7 +1411,7 @@ export class Orchestrator implements OrchestratorApi {
       this.finishLifecycle(entry, "confirmed", null, identity);
       return started;
     } catch (error) {
-      this.runtime(member.id).interjectLaunch = this.runtime(member.id).addressLaunch = null;
+      this.runtime(member.id).interjectLaunch = this.runtime(member.id).addressLaunch = this.runtime(member.id).memoryLaunch = null;
       const unknown = launched && (!(error instanceof CoreError) || error.uncertain || ["starting_unknown", "conflict", "unknown"].includes(error.kind));
       this.finishLifecycle(entry, unknown ? "unknown" : "refused", (error as Error).message.slice(0, 500));
       if (unknown) {
@@ -2999,9 +3003,10 @@ export class Orchestrator implements OrchestratorApi {
     // 실행기는 core 하나다. 설정의 backend 값은 출시된 앱이 읽는 칸이라 "core" 로 고정해 둔다.
     if (patch.backend && patch.backend !== "core") throw new ApiError(400, "실행기는 herdr-core 하나입니다", "backend_fixed");
     const settings = this.store.transaction(() => {
-      const called = this.store.getSettings().ownerAddress;
+      const { ownerAddress: called, ownerMemory: remembered } = this.store.getSettings();
       const saved = this.store.patchSettings({ ...patch, backend: "core" });
       if (saved.ownerAddress !== called) noteOwnerAddressChange(this.store);
+      if (saved.ownerMemory !== remembered) noteOwnerMemoryChange(this.store);
       return saved;
     });
     await this.refreshConnection();
@@ -4359,14 +4364,15 @@ export class Orchestrator implements OrchestratorApi {
     if (!started.rejoined) this.runtime(memberId).resumedConversation = stored.cli === "gemini" && resumedFrom && started.sessionId === resumedFrom ? { sessionId: resumedFrom, runIds: [] } : null;
     // 이미 떠 있던 칸에 붙었으면 이번 인자가 들어간 것이 아니다.
     const interjectCode = this.runtime(memberId).interjectLaunch;
-    const address = this.runtime(memberId).addressLaunch;
-    this.runtime(memberId).interjectLaunch = this.runtime(memberId).addressLaunch = null;
+    const address = this.runtime(memberId).addressLaunch, ownerMemory = this.runtime(memberId).memoryLaunch;
+    this.runtime(memberId).interjectLaunch = this.runtime(memberId).addressLaunch = this.runtime(memberId).memoryLaunch = null;
     if (!started.rejoined && sent) {
       const before = this.store.getAppliedConfig(memberId);
-      this.store.setAppliedConfig(memberId, { ...sent, ...(interjectCode ? { interject: interjectCode } : {}), ...(address ? { ownerAddress: address } : {}) });
+      this.store.setAppliedConfig(memberId, { ...sent, ...(interjectCode ? { interject: interjectCode } : {}), ...(address ? { ownerAddress: address } : {}), ...(ownerMemory ? { ownerMemory } : {}) });
       this.notePeersRefused(stored, before, sent);
-      // 0.4.0: 띄우는 사이에 이름이 바뀌었으면 지침에는 앞 이름이 들어갔다.
+      // 0.4.0: 띄우는 사이에 이름이나 기억이 바뀌었으면 지침에는 앞 것이 들어갔다.
       noteStaleOwnerAddress(this.store, stored);
+      noteStaleOwnerMemory(this.store, stored);
       this.runtime(memberId).configGaveUp = null;
       this.runtime(memberId).roleSwitchRetries = 0;
       this.store.clearDeferredMemberConfig(memberId);
@@ -6921,6 +6927,7 @@ export class Orchestrator implements OrchestratorApi {
     this.store.appendActivity(member.id, "compact", textRef("activity.compact_done"));
     this.noteCompactedForSecretary(member);
     noteStaleOwnerAddress(this.store, member);
+    noteStaleOwnerMemory(this.store, member);
     // 0.2.7 묶음 5: 띄운 뒤 바뀐 대표 상시 규칙은 알림 글로만 받았다. 요약에서 흐려지지 않게 지금 목록을 다음 봉투에 다시 싣도록 적는다
     // (대기열에 미리 두지 않는다 — project-rules.ts 머리말). 넘겨받은 세션은 아래 규칙 전체에 들어 있다.
     if (member.origin !== "adopted") { noteRulesAfterCompact(this.store, member); return; }
@@ -7061,7 +7068,7 @@ export class Orchestrator implements OrchestratorApi {
         this.store.appendActivity(member.id, e.kind, e.text, e.eventKey);
         if (member.kind === "root" && !e.notice) this.secretaryTurns.noteHqWork(member.id);
         // 0.2.7 묶음 5 검토: Claude 가 쉬는 동안 스스로 압축했다(서버가 시킨 압축이 아니라 afterCompacted 를 지나지 않는다). 대표 상시 규칙을 다음 봉투에 다시 싣는다.
-        if (typeof e.text === "object" && e.text.code === "activity.claude_idle_compacted") { noteStaleOwnerAddress(this.store, member); noteRulesAfterCompact(this.store, member); this.noteCompactedForSecretary(member); }
+        if (typeof e.text === "object" && e.text.code === "activity.claude_idle_compacted") { noteStaleOwnerAddress(this.store, member); noteStaleOwnerMemory(this.store, member); noteRulesAfterCompact(this.store, member); this.noteCompactedForSecretary(member); }
         // 0.2.7 배포 전 확인 검토(real-cli P3): 압축을 멈춘 뒤 입력칸에 남은 글을 IAMCEO 가 지우지 못했다(글자까지 같은지 모르는 긴 붙여넣기 자리표시 등).
         // 활동 줄만으로는 팀장 상태가 그대로 보여, 팀장의 상태 줄(lastError)에도 남긴다. 다른 글(보류·오류)이 있으면 덮지 않는다. 다음 턴이 시작되면 지워진다.
         if (typeof e.text === "object" && e.text.code === "activity.compact_draft_left" && !this.store.requireMember(member.id).lastError) this.store.patchMember(member.id, { lastError: ERROR_CODES.last_error_compact_draft.ko });
@@ -7942,7 +7949,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
   }
 
   /**
@@ -7965,6 +7972,12 @@ export class Orchestrator implements OrchestratorApi {
   private ownerAddressRole(member: Pick<Member, "kind">): Pick<RoleVars, "OWNER_ADDRESS"> {
     const name = talksAsSecretary(this.store, member) ? this.store.getSettings().ownerAddress : undefined;
     return name ? { OWNER_ADDRESS: name } : {};
+  }
+
+  /** 0.4.0: 지침에 넣을 대표에 대한 기억. 기억이 하나도 없어도 적는 법은 싣는다. */
+  private ownerMemoryRole(member: Pick<Member, "kind" | "projectId">): Pick<RoleVars, "OWNER_MEMORY"> {
+    const items = memoriesFor(this.store, member);
+    return items ? { OWNER_MEMORY: { items } } : {};
   }
 
   /** 0.4.0(S1): 이 세션의 중간 전달 코드. 띄우는 중이면 새 코드, 떠 있으면 띄울 때의 코드. 코드 없이 뜬 세션에는 그 조각이 없다. */

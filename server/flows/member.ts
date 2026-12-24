@@ -19,6 +19,7 @@ import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { ownerWrote } from "../review-notes.ts";
+import { markOwnerMemory } from "../owner-memory.ts";
 import { ownerMessageSource } from "../schedule-consent.ts";
 import { checkAskLater, ownerTextAsk, type OwnerTextArg, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
@@ -711,6 +712,7 @@ export class MemberFlows {
       ...(secretaryLinks ? { replyTo: secretaryLinks.replyTo, requestId: secretaryLinks.requestId ?? null, choices: secretaryLinks.choices ?? null, memory: secretaryLinks.memory ?? null } : {}),
     }), message => {
       this.store.noteDelegationPost(member.id, `${message.title}\n${message.body}`);
+      markOwnerMemory(this.store, member, message.id);
       // 0.3.1(R2·C5): 비서의 말이면 이 턴에 넘긴 요청의 답 글로 잇고(요청 카드가 이 글 아래 붙는다), 지운 내부 번호 수를 활동에 남긴다.
       if (member.kind === "secretary") {
         // 검토 뒤(flows-6): 결재 카드·소식 post 는 요청의 답 글로 잇지 않는다(요청 카드가 엉뚱한 말풍선 아래 붙었다). 뒤의 답 글이 잇는다.

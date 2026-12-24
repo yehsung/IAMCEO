@@ -46876,6 +46876,23 @@
         }
       }
     },
+    "server.text.checkpoint.many_files" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There were too many files not in Git, so the files weren't saved at this point. Add folders you don't need to .gitignore"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git에 넣지 않은 파일이 너무 많아 이때의 상태를 저장하지 않았습니다. 필요 없는 폴더는 .gitignore에 넣어 주세요"
+          }
+        }
+      }
+    },
     "server.text.checkpoint.no_label" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

@@ -78,6 +78,7 @@ import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
+import { ownerMemoryRoutes } from "./routes/owner-memories.ts";
 import { scheduleRoutes } from "./routes/schedules.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
@@ -515,6 +516,8 @@ const SettingsSchema = z
     checks: checksPatch,
     // 0.4.0: 비서가 대표를 부르는 이름. 빈 글자면 처음 값으로 되돌린다. 규칙은 저장할 때 본다(owner_address_invalid).
     ownerAddress: z.string().max(200),
+    // 0.4.0: 대표에 대한 기억. false 면 끄고, true 면 저장한 줄을 지운다(처음 값이 켜짐이다).
+    ownerMemory: z.boolean(),
   })
   .partial()
   .strict();
@@ -1505,6 +1508,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     ...flowRoutes(kit),
     ...buildQueueRoutes(kit),
     ...scheduleRoutes(kit),
+    ...ownerMemoryRoutes(kit),
     ...changeRoutes(kit, {
       changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome),
         turnTrees: (id, cwd) => orch.checkpoints?.trees(id, cwd) ?? null }),

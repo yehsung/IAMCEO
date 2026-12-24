@@ -15,7 +15,12 @@ import { gitHubText, saveGitHubNote, type GitHubNote } from "../github-context.t
 import { reviewBody, reviewCode, reviewCount, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
 import { josa } from "../roles.ts";
 import { refreshScheduled, scheduledContext } from "../schedule-runs.ts";
+import { briefingBefore } from "../opener-consent.ts";
+import { BRIEFING_REPLY_LINE } from "../opener-text.ts";
+import { scheduledRun } from "../schedule-consent.ts";
+import { openers } from "../openers.ts";
 import { serverCards } from "../server-cards.ts";
+import type { Answered } from "../suggestions.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
@@ -287,10 +292,18 @@ export class OwnerFlows {
 
   /** 대표 말이 아닌 자료를 전달 글 끝에 붙인다. copy 는 총괄에게 보내는 알림 사본: 의견을 단 코드 대신 개수만 적는다. */
   private messageContext(message: Message, copy = false): string {
-    const review = (copy ? reviewCount(this.store.db, message.id) : scheduledContext(this.store, message) + reviewCode(this.store.db, message.id)) + gitHubText(this.store.db, message.id, copy);
+    const review = (copy ? reviewCount(this.store.db, message.id) : scheduledContext(this.store, message) + this.openerContext(message) + reviewCode(this.store.db, message.id)) + gitHubText(this.store.db, message.id, copy);
     if (!message.contextFileId) return review;
     const file = this.store.getFile(message.contextFileId);
     return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})${review}` : review;
+  }
+
+  /** 비서가 먼저 건 말에 대꾸한 글이면 무엇에 대한 대꾸인지. 예약으로 들어온 글은 대꾸가 아니다. */
+  private openerContext(message: Message): string {
+    const briefing = message.targetMemberId || scheduledRun(this.store.db, message.id) ? null : briefingBefore(this.store.db, message.id);
+    if (!briefing) return "";
+    // 다 만들고 반영하지 않은 일도 브리핑의 '정할 것'이다.
+    return briefing.facts.decide?.length || this.store.listOpenDecisions(message.projectId).some(d => d.kind !== "usage_limit" && d.kind !== "tool_permission") ? BRIEFING_REPLY_LINE : "";
   }
 
   /**
@@ -334,13 +347,15 @@ export class OwnerFlows {
     const target = chosen?.kind === "secretary" ? null : chosen;
     const secretaryMode = !target && this.store.secretaryModeOn(projectId) && !!this.port.beginSecretary;
     let recipient = target ?? (secretaryMode ? this.store.getSecretary(projectId) : this.store.getConductor(projectId));
-    let booting: Promise<void> | null = null;
+    let booting: Promise<void> | null = null, suggested: Answered | null = null;
     const { value: message, deliveries } = this.store.withDeliveryIntents(() => {
       const message = this.store.createMessage({ id: req.id, projectId, mine: true, who: "나", kind: "나", body: req.text,
         targetMemberId: target?.id ?? null, targetName: target?.name ?? null, attachments, contextFileId: req.contextFileId, delivery: "queued" });
       if (opts.review) saveReview(this.store.db, message.id, projectId, opts.review);
       if (opts.github) saveGitHubNote(this.store.db, message.id, projectId, opts.github);
       opts.scheduled?.record(message.id);
+      // 0.4.0: 비서가 먼저 한 제안의 답이면 여기서 적는다. 때가 되어 들어온 예약 글, 코드에 단 의견, GitHub 에서 맡긴 일은 답이 아니다.
+      if (secretaryMode && !opts.scheduled && !opts.review && !opts.github) suggested = openers(this.store).takeAnswer(message);
       if (!recipient && project.runnerEnabled) {
         // 비서 모드인데 비서가 없으면 비서를 띄운다(총괄이 없을 때 총괄을 띄우는 것과 같은 모양).
         const spawn = secretaryMode ? this.port.beginSecretary!(project, true) : this.port.beginConductor(project, true);
@@ -352,7 +367,7 @@ export class OwnerFlows {
     }, message => {
       if (!recipient) return [];
       const intents: NewDelivery[] = [{ projectId, memberId: recipient.id, kind: "user_message",
-        text: formatUserMessage(message.body, this.attachmentsFor(recipient, attachments), message.id, !!target, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id }];
+        text: formatUserMessage(message.body, this.attachmentsFor(recipient, attachments), message.id, !!target, this.store.secretaryModeOn(projectId)) + this.messageContext(message) + (suggested?.line ?? ""), refType: "message", refId: message.id }];
       const conductor = this.store.getConductor(projectId);
       // 0.2.7 묶음 1(점검 D1-6과 같은 까닭): 접수한 순간이라 아직 넣기 전이다. '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
       // 0.3.0: 대표→비서 글에는 PM 사본을 보내지 않는다(비서가 요청으로 넘긴다). 비상구(대표가 PM·팀장을 고른 글)는 비서 소식의 깨우지 않는 항목(owner_direct)으로도 알린다(2단계).
@@ -366,7 +381,9 @@ export class OwnerFlows {
     if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} ${secretaryMode ? "비서를" : "총괄을"} 띄우지 못했습니다:`, (e as Error).message));
     // 0.3.2(N3): 비서에게 전달하기 전에 멈춘다(비서가 받는 판 요약에 '취소'가 보이게). 못 하면 예전처럼 비서가 정한다.
     // 0.4.0: 예약으로 들어온 '취소해'는 그때 한 말이 아니라 바로 취소하지 않는다.
-    if (secretaryMode && recipient && !booting && !opts.scheduled) {
+    // 제안에 '하지 마'라고 한 것은 제안을 마다한 것이지 하던 일의 취소가 아니다.
+    const declined = (suggested as Answered | null)?.answer;
+    if (secretaryMode && recipient && !booting && !opts.scheduled && (!declined || declined === "said")) {
       try { void this.port.quickCancel?.(recipient, message)?.catch(e => console.warn(`${project.name} 바로 취소하지 못했습니다:`, (e as Error).message)); }
       catch (e) { console.warn(`${project.name} 바로 취소하지 못했습니다:`, (e as Error).message); }
     }

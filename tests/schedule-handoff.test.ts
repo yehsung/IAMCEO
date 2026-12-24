@@ -16,6 +16,9 @@ afterEach(() => { ready.schedules = false; });
 const HOUR = 3_600_000, DEPLOY = "내일 아침 9시에 결제 화면을 배포해 줘", SALES = "내일 아침 9시에 매출 정리해 줘", LOGIN = "로그인 화면을 지금 고쳐 줘";
 const CONFIRMED = "사용자 요청(원문, 서버 확인)", CONTEXT = "사용자 요청(문맥 확인 필요)", SKIPPED = "예약으로 따로 잡은 말";
 
+/** 여섯 시간 뒤가 차례인 매일 예약. 정해진 시각이면 하루 가운데 두세 시간은 "세 시간 전에 놓쳤다"와 지금 사이에 다음 차례가 끼어 시험이 떨어진다. */
+const dailyLater = () => ({ ...DAILY, time: new Date(Date.now() + 6 * HOUR).toISOString().slice(11, 16) });
+
 async function world() {
   const t = await secretaryOn(), pay = await withWorker(t), book = schedules(t.store);
   const say = async (text: string) => { await Bun.sleep(3); const m = await t.orch.sendUserMessage(t.project.id, { text }); await Bun.sleep(3); return m; };
@@ -56,7 +59,7 @@ test("글 전체를 한 번 예약하면 PM 과 팀장에게 예약한 시각과
 });
 
 test("놓친 되풀이를 지금 하라고 하면 '지금 하지 않는다'가 가지 않는다. 배포 같은 일은 결재가 먼저다", async () => {
-  const t = await world(), said = await t.say("매일 아침 9시에 매출 정리해 줘"), every = reserve(t, [said], said.body, { when: DAILY });
+  const t = await world(), said = await t.say("매일 아침 9시에 매출 정리해 줘"), every = reserve(t, [said], said.body, { when: dailyLater() });
   await t.due(every, 3 * HOUR);
   const now = await t.say("응 지금 해 줘"), { sent } = await t.create([said.id, now.id]);
   const line = `되풀이 예약의 이번 차례를 놓쳤고, 대표가 그 뒤 이렇게 썼다: 「응 지금 해 줘」(#${now.id}). 지금 하라는 말이면 이번 한 번 한다. 배포·삭제 같은 일은 결재를 먼저 받는다`;
@@ -72,7 +75,7 @@ test("놓친 되풀이를 지금 하라고 하면 '지금 하지 않는다'가 �
 });
 
 test("되풀이로 돈 적이 있는 예약을 한 번으로 바꾼 뒤 놓쳐도 놓친 예약으로 본다", async () => {
-  const t = await world(), said = await t.say("매일 아침 9시에 매출 정리해 줘"), one = reserve(t, [said], said.body, { when: DAILY });
+  const t = await world(), said = await t.say("매일 아침 9시에 매출 정리해 줘"), one = reserve(t, [said], said.body, { when: dailyLater() });
   await t.due(one, 1_000);
   t.store.db.query("UPDATE schedule_runs SET due_at = due_at - 86400000 WHERE schedule_id = ?").run(one.id);
   t.store.db.query("UPDATE schedules SET repeat = 'once', local_date = '2030-01-01' WHERE id = ?").run(one.id);

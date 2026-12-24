@@ -42,6 +42,7 @@ import type {
   Message,
   MessageKind,
   MessageMemory,
+  MessageOwnerMemory,
   Project,
   ProjectConnection,
   ProjectSecretary,
@@ -69,6 +70,7 @@ import { forgetFlow, projectFlowField } from "./project-flow.ts";
 import { serverCards } from "./server-cards.ts";
 import { provisionalBook, provisionalField } from "./provisional-book.ts";
 import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
+import { hasOwnerMemoryMarks } from "./db-v34.ts";
 import { baseTitle, pickPrevious, planTidy, tidyFamilies, tidyReport, unchainedKey, VERSION_WINDOW_MS, type ChainBasis, type ChainFile, type TidyBlocks, type TidyPlan, type TidyReport } from "./file-versions.ts";
 import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY } from "./tailnet-https.ts";
 import { isDeliveryWaitReason, MEMBER_GATE_WAITS, verdictPatience, verdictWait, WATCHED_WAITS, type PumpVerdict, type StoredPumpVerdict } from "./pump-verdict.ts";
@@ -78,6 +80,7 @@ import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLan
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
 import { parseOwnerAddress, withOwnerAddress } from "./owner-address.ts";
+import { hasOpeners } from "./opener-consent.ts";
 import { spokenNow } from "./schedule-consent.ts";
 import { hqSecretaryField, hqSecretaryOn, talksAsSecretary } from "./hq-secretary.ts";
 import { schedules } from "./schedules.ts";
@@ -227,8 +230,10 @@ export interface AppliedConfig {
   roleMode?: "pm";
   /** 0.3.5: 다른 Claude 세션이 직접 보낸 글을 거절하고 띄운 PM 이면 "refuse"(Orchestrator.refusesPeers). 그 밖의 세션에는 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다. */
   peerInbound?: "refuse";
-  /** 0.4.0: 예약 도구와 그 지침을 받는 비서면 "secretary", 켜진 본사의 본사 AI 면 "hq"(예약 도구가 없는 서버면 "hq_only"). 능력이 꺼져 있거나 다른 세션이면 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다(떠 있는 세션은 띄울 때 읽은 도구만 안다). */
-  talkRole?: "secretary" | "hq" | "hq_only";
+  /** 0.4.0: 예약 도구와 그 지침을 받는 비서면 "secretary", 켜진 본사의 본사 AI 면 "hq"(예약 도구가 없는 서버면 "hq_only"). remember 도구도 받으면 뒤에 "+memory" 가 붙는다. 능력이 꺼져 있거나 다른 세션이면 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다(떠 있는 세션은 띄울 때 읽은 도구만 안다). */
+  talkRole?: string;
+  /** 0.4.0: 이 세션의 지침에 든 대표에 대한 기억의 지문(owner-memory-read.ts memoriesHash). 띄운 뒤 applyStarted 가 적고, 설정과 견주지 않는다. */
+  ownerMemory?: string;
   /**
    * 0.3.0 팀장별 작업본(W8, ② 가 desiredConfig·sameLaunchExtras 에 채운다): own(작업본 기록이 있는 팀장) · shared(켜진 프로젝트의 공용 worker) ·
    * lead / lead-merge(켜진 프로젝트의 conductor, pmMayMerge 면 lead-merge). 해당할 때만 싣는다(꺼진 프로젝트의 적용 기록은 글자까지 같다).
@@ -574,7 +579,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** 0.4.0: 고른 서버에만 줄이 있는 설정. 처음 값을 DEFAULT_SETTINGS 에 두지 않아, 고르지 않은 서버의 설정은 앞 판과 글자까지 같다. null 로 고치면 줄을 지운다. */
-const OPTIONAL_SETTING_KEYS = ["ownerAddress"] as const satisfies readonly (keyof Settings)[];
+const OPTIONAL_SETTING_KEYS = ["ownerAddress", "ownerMemory"] as const satisfies readonly (keyof Settings)[];
 const isSettingKey = (key: string): boolean => key in DEFAULT_SETTINGS || (OPTIONAL_SETTING_KEYS as readonly string[]).includes(key);
 
 /** 대표가 새 프로젝트를 만들며 신뢰한다고 답한 폴더(프로젝트 id → 그때의 폴더). settings 표의 별도 키라 스키마를 바꾸지 않는다. */
@@ -704,6 +709,14 @@ function memoryOf(raw: unknown): MessageMemory | undefined {
   const value = looseJson(raw) as Partial<MessageMemory> | undefined;
   return value && typeof value === "object" && typeof value.ruleId === "string" && value.ruleId && typeof value.text === "string"
     ? { ruleId: value.ruleId, text: value.text } : undefined;
+}
+
+/** 0.4.0: messages.owner_memory_json → Message.ownerMemory. 지운 표시에는 글을 싣지 않는다. */
+function ownerMemoryOf(raw: unknown): MessageOwnerMemory | undefined {
+  const value = looseJson(raw) as Partial<MessageOwnerMemory> | undefined;
+  if (!value || typeof value !== "object" || typeof value.id !== "string" || !value.id) return undefined;
+  if (value.change === "removed") return { id: value.id, change: "removed" };
+  return (value.change === "added" || value.change === "updated") && typeof value.text === "string" ? { id: value.id, change: value.change, text: value.text } : undefined;
 }
 
 /**
@@ -1020,11 +1033,12 @@ function toMessage(r: Row): Message {
   };
 }
 
-function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId"> {
+function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory"> {
   const choices = choicesOf(r.choices_json);
   const memory = memoryOf(r.memory_json);
+  const ownerMemory = ownerMemoryOf(r.owner_memory_json);
   return { ...(typeof r.reply_to === "string" && r.reply_to ? { replyTo: r.reply_to } : {}), ...(choices ? { choices } : {}), ...(memory ? { memory } : {}),
-    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}) };
+    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}) };
 }
 
 /** 0.2.10: 끝난 할 일·업무의 쪽 위치. (정렬 열쇠, id)를 base64url JSON 으로 싼다. 앱은 받은 그대로 돌려줄 뿐 풀지 않는다. */
@@ -4664,6 +4678,17 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /** 0.4.0: 비서 글에 '대표에 대한 기억' 표시(Message.ownerMemory)를 붙이거나 바꾼다. 바꾼 글마다 커밋 뒤 message 사건을 낸다. 칸이 없는 DB 면 아무것도 하지 않는다. */
+  setMessageOwnerMemory(messageIds: readonly string[], mark: MessageOwnerMemory): void {
+    if (!hasOwnerMemoryMarks(this.db)) return;
+    this.transaction(() => {
+      for (const id of messageIds) this.run("UPDATE messages SET owner_memory_json = ? WHERE id = ?", JSON.stringify(mark), id);
+      this.afterCommit(() => {
+        for (const id of messageIds) { const current = this.getMessage(id); if (current) this.bus.emit({ type: "message", message: current }); }
+      });
+    });
+  }
+
   /** 0.3.0: 새 글의 채널(NewMessage.channel 참고). */
   private channelOf(input: NewMessage): "team" | null {
     if (!this.secretaryModeOn(input.projectId)) return null;
@@ -5576,6 +5601,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         if (name === undefined) throw new ApiError(400, ERROR_CODES.owner_address_invalid.ko, "owner_address_invalid");
         next.ownerAddress = name;
       }
+      if (patch.ownerMemory !== undefined) next.ownerMemory = patch.ownerMemory ? null : false;
       this.transaction(() => {
         for (const key of [...Object.keys(DEFAULT_SETTINGS), ...OPTIONAL_SETTING_KEYS]) {
           if (next[key] === undefined) continue;
@@ -6228,7 +6254,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const batch = Math.max(1, Math.floor(options.batch ?? 500));
     const clock = options.clock ?? (() => performance.now());
     const started = clock(), budgetMs = options.budgetMs ?? 250;
-    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, worktrees: 0, checkRuns: 0, complete: true };
+    const result: RecordPruneResult = { wireTexts: 0, executions: 0, lifecycles: 0, receipts: 0, agentReceipts: 0, recoveryOperations: 0, digests: 0, worktrees: 0, checkRuns: 0, openers: 0, complete: true };
     const steps: [keyof Omit<RecordPruneResult, "complete">, string, SQLQueryBindings[]][] = [
       // 복구 기록이 기한 안에 바뀐 전달(다시 확인·대표 판단)이 든 봉투도 아직 끝난 지 오래된 것이 아니다.
       ["wireTexts", `UPDATE delivery_dispatches SET wire_text = '' WHERE rowid IN (
@@ -6282,11 +6308,15 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.5: 자동 검사 기록. 항목·지킬 글은 요청처럼 지우지 않는다(프로젝트를 지우면 CASCADE). 표가 없는 DB 는 건너뛴다(아래).
       ["checkRuns", `DELETE FROM check_runs WHERE rowid IN (
         SELECT rowid FROM check_runs WHERE at < ? ORDER BY at LIMIT ?)`, [recordCutoff]],
+      // 0.4.0: 비서가 먼저 건 말. 대표가 답한 줄은 그 답이 무엇의 허락인지 가리는 데 쓰므로 남긴다(표의 시각은 ms).
+      ["openers", `DELETE FROM secretary_openers WHERE rowid IN (
+        SELECT rowid FROM secretary_openers WHERE answer_message_id IS NULL AND updated_at < ? ORDER BY updated_at LIMIT ?)`, [now - 2 * recordMs]],
     ];
     for (const [key, sql, params] of steps) {
       if (key === "digests" && !secretaryBook(this).available()) continue;
       if (key === "worktrees" && !this.worktreesReady) continue;
       if (key === "checkRuns" && !checksBook(this).available()) continue;
+      if (key === "openers" && !hasOpeners(this.db)) continue;
       const statement = this.db.query(sql);
       for (;;) {
         if (clock() - started > budgetMs) { result.complete = false; return result; }
@@ -6463,5 +6493,7 @@ export interface RecordPruneResult {
   worktrees: number;
   /** 0.3.5: 지운 자동 검사 기록(check_runs, recordMs 지난 것). */
   checkRuns: number;
+  /** 0.4.0: 지운 '먼저 건 말' 기록(대표가 답하지 않은 줄, recordMs 의 두 배가 지난 것). */
+  openers: number;
   complete: boolean;
 }

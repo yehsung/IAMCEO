@@ -109,6 +109,35 @@ export const V34_TABLES = `
     created_at INTEGER NOT NULL,
     UNIQUE (schedule_id, due_at));
   CREATE UNIQUE INDEX IF NOT EXISTS schedule_runs_message ON schedule_runs(message_id) WHERE message_id IS NOT NULL;
+  -- 비서가 먼저 건 말(시각은 ms): 아침 브리핑과 제안. 같은 것을 두 번 말하지 않게 한다.
+  CREATE TABLE IF NOT EXISTS secretary_openers (
+    id TEXT PRIMARY KEY,                 -- op_…
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,                  -- briefing | suggestion
+    key TEXT NOT NULL,                   -- briefing: 2026-12-25 / suggestion: stuck:rq_… 처럼 신호:대상
+    local_date TEXT NOT NULL,            -- 하루 한 번을 세는 날(Mac 시간대)
+    state TEXT NOT NULL,                 -- briefing: waiting | queued | sent | silent | empty | late | off. suggestion 은 sent 뿐
+    facts_json TEXT NOT NULL,            -- 서버가 고른 사실. 제안이면 실제로 보인 물음과 할 일
+    delivery_id TEXT,                    -- 브리핑을 실은 전달
+    message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+    answer TEXT,                         -- suggestion: yes | no | stop | said | late. NULL 은 답 없음
+    answer_message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    UNIQUE (project_id, kind, key));
+  CREATE INDEX IF NOT EXISTS secretary_openers_delivery ON secretary_openers(delivery_id) WHERE delivery_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS secretary_openers_message ON secretary_openers(message_id) WHERE message_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS secretary_openers_answer ON secretary_openers(answer_message_id) WHERE answer_message_id IS NOT NULL;
+  -- 대표라는 사람에 대한 기억(시각은 ms). 서버 전체에 하나이고 프로젝트를 지워도 남는다. 지우면 text·quote 를 빈 글로 바꾼다.
+  CREATE TABLE IF NOT EXISTS owner_memories (
+    id TEXT PRIMARY KEY,                 -- om_…
+    text TEXT NOT NULL,                  -- 비서에게 싣는 한 줄. 50자까지
+    quote TEXT NOT NULL,                 -- 근거가 된 대표 말. 300자까지. AI 에게는 싣지 않는다
+    source_message_id TEXT,              -- 외래키를 걸지 않는다(프로젝트를 지워도 기억은 남는다)
+    edited_by_owner INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 1,
+    state TEXT NOT NULL,                 -- active | removed
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS owner_memories_active ON owner_memories(updated_at) WHERE state = 'active';
 `;
 
 /** 있던 표에 더하는 칸. 모두 NULL 이 '해당 없음'이다. 이전 판 서버는 이 칸을 읽지 않는다. */
@@ -116,11 +145,14 @@ export const V34_COLUMNS: readonly (readonly [table: string, column: string, typ
   ["request_item_links", "text", "TEXT"], // 그 직원에게 맡길 때의 항목 이름
   ["delivery_dispatches", "channel", "TEXT"], // NULL 은 터미널 입력, 'hook' 은 끼워 넣음
   ["decisions", "provisional_json", "TEXT"], // DecisionProvisional(shared/v040.ts)
+  ["messages", "owner_memory_json", "TEXT"], // MessageOwnerMemory(shared/v040.ts): 비서 글에 붙는 '기억했다' 표시
 ];
 
 function hasColumn(db: Database, table: string, column: string): boolean {
   return db.query("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column) !== null;
 }
+/** 기억했다는 표시의 칸이 있는가. 못 만든 DB 에서도 기억을 지우고 글을 남길 수 있어야 한다. */
+export const hasOwnerMemoryMarks = (db: Database): boolean => hasColumn(db, "messages", "owner_memory_json");
 function hasTable(db: Database, table: string): boolean {
   return db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== null;
 }
@@ -170,8 +202,21 @@ export function stepDownBlockers(db: Database): StepDownBlocker[] {
   ].filter(blocker => blocker.count > 0);
 }
 
+/** 줄에 남은 아침 브리핑을 거둔다. 33 의 서버는 보통 소식으로 보내는데, 그 턴에 도구를 막는 장치가 없다. 이미 넣기 시작한 것은 두고 전달 확인에 맡긴다. */
+function withdrawBriefings(db: Database): void {
+  if (!hasTable(db, "secretary_openers")) return;
+  const left = db.query<{ opener: string; delivery: string }, []>(`SELECT o.id AS opener, d.id AS delivery FROM secretary_openers o JOIN deliveries d ON d.id = o.delivery_id
+    WHERE o.kind = 'briefing' AND o.state = 'queued' AND d.status IN ('queued','held') AND NOT EXISTS (SELECT 1 FROM delivery_dispatch_items i JOIN delivery_dispatches x ON x.id = i.dispatch_id
+      WHERE i.delivery_id = d.id AND x.transport_state IN ('write_started','unknown','accepted'))`).all();
+  for (const { opener, delivery } of left) {
+    db.query("UPDATE deliveries SET status = 'failed', last_error = '이전 판으로 내려 아침 브리핑을 거뒀습니다' WHERE id = ?").run(delivery);
+    db.query("UPDATE delivery_recovery SET phase = 'stopped', reason = 'withdrawn', next_check_at = NULL, version = version + 1 WHERE delivery_id = ?").run(delivery);
+    db.query("UPDATE secretary_openers SET state = 'off', updated_at = ? WHERE id = ?").run(Date.now(), opener);
+  }
+}
+
 /**
- * 판 번호만 33(자료 그림을 파일로 옮긴 DB 면 1033)으로 되돌린다. 표·칸·줄은 그대로 둔다. 서버가 멈춰 있고 홈 잠금을 쥔 쪽만 부른다.
+ * 판 번호만 33(자료 그림을 파일로 옮긴 DB 면 1033)으로 되돌린다. 표·칸·줄은 그대로 두고, 줄에 남은 아침 브리핑만 거둔다. 서버가 멈춰 있고 홈 잠금을 쥔 쪽만 부른다.
  * 판과 함께 바뀌어야 하는 것은 `together` 에 넣는다. 같은 거래라 도중에 꺼지거나 실패하면 둘 다 바뀌지 않는다.
  */
 export function stepDownTo33(db: Database, together?: () => void): void {
@@ -183,6 +228,7 @@ export function stepDownTo33(db: Database, together?: () => void): void {
     const blockers = stepDownBlockers(db);
     if (blockers.length) throw new Error(`33 으로 내리지 못합니다: ${blockers.map(blocker => `${blocker.code} ${blocker.count}`).join(", ")}`);
     together?.();
+    withdrawBriefings(db);
     db.exec(`PRAGMA user_version = ${stored - 1}`);
     db.exec("COMMIT");
   } catch (error) {

@@ -4,6 +4,7 @@ import { ApiError, type Store } from "./store.ts";
 import { API_OUTAGE_NOTE, USAGE_WAIT_NOTE } from "./hold-codes.ts";
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { GEMINI_PROBE_URL } from "./gemini-errors.ts";
+import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
 
 function usageLimitTitle(text: string): boolean {
   return /(?:you['’]ve hit your (?:weekly limit|5-hour limit|Opus limit|Sonnet limit|Fable limit|usage credit limit|monthly spend limit|team['’]s shared budget|channel['’]s monthly spend limit)\b|you['’]ve reached your .+?\blimit\b|you['’]re out of usage credits\b|your org is out of usage\b)/i.test(text);
@@ -148,6 +149,11 @@ export function usageModelResumeText(model: string): string {
   return `[시스템] 사용 한도로 하던 일이 중간에 멈췄습니다. 모델을 ${withRo(model)} 바꿔 같은 대화를 이어 엽니다. 멈추기 직전까지 한 일을 먼저 확인하고(파일, 명령 결과, 외부 서비스의 상태), 끝나지 않은 부분만 이어서 하세요. 이미 끝낸 일을 다시 하지 마세요. 끝나면 평소처럼 보고하세요.`;
 }
 
+/** 끊긴 턴을 잇는 서버 글인가(사용 한도·인터넷·로그인·모델 바꿈·재시작). 이어가기 글을 더하면 여기에도 더한다. */
+export function isResumeText(text: string): boolean {
+  return [API_RESUME_TEXT, USAGE_RESUME_TEXT, USAGE_ACCOUNT_RESUME_TEXT, LOGIN_RESUME_TEXT, RESTART_RESUME_TEXT].includes(text) || MODEL_RESUME.test(text);
+}
+const MODEL_RESUME = /^\[시스템\] 사용 한도로 하던 일이 중간에 멈췄습니다\. 모델을 .+ 바꿔 같은 대화를 이어 엽니다\. /;
 
 /** 이어가기 3회 실패 뒤에도 영영 멈추지는 않는다. 장애가 끝난 채 이만큼 지나면 한 번씩 다시 이어 본다. */
 const EXHAUSTED_RETRY_MS = [15 * 60_000, 30 * 60_000, 60 * 60_000, 120 * 60_000];

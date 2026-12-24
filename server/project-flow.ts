@@ -13,10 +13,11 @@ import type { Database } from "bun:sqlite";
 import type { BuildQueueSetting, Project, ProjectFlow, ProjectFlowPatch } from "../shared/types.ts";
 import type { ServerCapabilities } from "../shared/operations.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
+import { isTime } from "./schedule-time.ts";
 import type { Store } from "./store.ts";
 
 type V040Capability = "interject" | "provisionalDecisions" | "buildQueue" | "changes" | "mergeCards" | "checkpoints" | "github" | "programs" | "preview" | "leftovers"
-  | "ownerAddress" | "schedules" | "hqSecretary";
+  | "ownerAddress" | "schedules" | "hqSecretary" | "briefing" | "suggestions" | "ownerMemory";
 
 /** 기능이 실제로 되는가. 이 한 표가 능력 값과 설정이 듣는지를 함께 정한다. */
 export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
@@ -33,13 +34,17 @@ export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
   ownerAddress: true,
   schedules: false,
   hqSecretary: false,
+  briefing: false,
+  suggestions: false,
+  ownerMemory: false,
 };
 
 /** IAMCEO_INTERJECT=0 이면 바로 말 전하기를 모든 프로젝트에서 끈다(능력 값·설정·도구·지침이 함께). 서버를 다시 띄울 때 읽는다. */
 const readyNow = (): Readonly<Record<V040Capability, boolean>> => process.env.IAMCEO_INTERJECT === "0" ? { ...V040_READY, interject: false } : V040_READY;
 
 /** 능력마다 있어야 하는 표·칸(이주가 되지 않은 DB 면 false). 없는 것은 늘 된다. */
-const NEEDS: Partial<Record<V040Capability, readonly [table: string, column?: string]>> = {
+type Need = readonly [table: string, column?: string];
+const NEEDS: Partial<Record<V040Capability, Need>> = {
   interject: ["delivery_dispatches", "channel"],
   provisionalDecisions: ["decisions", "provisional_json"],
   mergeCards: ["server_cards"],
@@ -47,20 +52,25 @@ const NEEDS: Partial<Record<V040Capability, readonly [table: string, column?: st
   github: ["github_targets"],
   programs: ["member_runs"],
   schedules: ["schedule_runs"],
+  briefing: ["secretary_openers"],
+  suggestions: ["secretary_openers"],
+  ownerMemory: ["owner_memories"],
 };
+/** 위에 더해 함께 있어야 하는 것. */
+const ALSO: Partial<Record<V040Capability, Need>> = { ownerMemory: ["messages", "owner_memory_json"] };
 
 /** GET /api/capabilities 에 싣는 0.4.0 의 칸. 미리 보기(preview)는 문이 실제로 열렸는지를 그 갈래가 여기에 더한다. */
 export function v040Capabilities(db: Database, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): Pick<ServerCapabilities["capabilities"], V040Capability> {
-  const has = ([table, column]: readonly [string, string?]) => column
+  const has = ([table, column]: Need) => column
     ? !!db.query("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column)
     : !!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table);
-  return Object.fromEntries((Object.keys(ready) as V040Capability[]).map(key => [key, ready[key] && (!NEEDS[key] || has(NEEDS[key]))])) as Record<V040Capability, boolean>;
+  return Object.fromEntries((Object.keys(ready) as V040Capability[]).map(key => [key, ready[key] && [NEEDS[key], ALSO[key]].every(need => !need || has(need))])) as Record<V040Capability, boolean>;
 }
 
 // ---- 프로젝트마다 고르는 기능 ----
-export type FlowFeature = "interject" | "provisional" | "checkpoints" | "github" | "programs";
+export type FlowFeature = "interject" | "provisional" | "checkpoints" | "github" | "programs" | "briefing" | "suggestions";
 const FEATURE_CAPABILITY: Readonly<Record<FlowFeature, V040Capability>> = {
-  interject: "interject", provisional: "provisionalDecisions", checkpoints: "checkpoints", github: "github", programs: "programs",
+  interject: "interject", provisional: "provisionalDecisions", checkpoints: "checkpoints", github: "github", programs: "programs", briefing: "briefing", suggestions: "suggestions",
 };
 const FEATURES = Object.keys(FEATURE_CAPABILITY) as FlowFeature[];
 
@@ -68,6 +78,8 @@ const FEATURES = Object.keys(FEATURE_CAPABILITY) as FlowFeature[];
 export const PROJECT_FLOW_KEY = "projectFlow";
 export const BUILD_QUEUE_KEY = "buildQueue";
 export const PROVISIONAL_WAIT_MINUTES = { min: 10, max: 240, initial: 30 } as const;
+/** 아침 브리핑의 처음 시각(대표와 맞춘 값). */
+export const DEFAULT_BRIEFING_TIME = "10:00";
 export const DEFAULT_BUILD_QUEUE: BuildQueueSetting = { enabled: false, slots: 1 };
 
 type FlowStore = Pick<Store, "db" | "secretaryModeOn" | "worktreeModeOn">;
@@ -85,7 +97,8 @@ function writeObject(store: Pick<Store, "db">, key: string, value: unknown): voi
 
 /** 이 프로젝트의 설정: 고른 칸은 그 값, 나머지는 처음 값. 본사는 모두 false. 깨진 값은 처음 값으로 읽는다. */
 export function savedFlow(store: FlowStore, projectId: string): ProjectFlow {
-  const off: ProjectFlow = { interject: false, provisional: false, provisionalWaitMinutes: PROVISIONAL_WAIT_MINUTES.initial, checkpoints: false, github: false, programs: false };
+  const off: ProjectFlow = { interject: false, provisional: false, provisionalWaitMinutes: PROVISIONAL_WAIT_MINUTES.initial, checkpoints: false, github: false, programs: false,
+    briefing: false, briefingTime: DEFAULT_BRIEFING_TIME, suggestions: false };
   if (store.db.query<{ is_hq: number }, [string]>("SELECT is_hq FROM projects WHERE id = ?").get(projectId)?.is_hq) return off;
   const raw = readObject(store, PROJECT_FLOW_KEY)[projectId];
   const saved = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
@@ -100,6 +113,10 @@ export function savedFlow(store: FlowStore, projectId: string): ProjectFlow {
     github,
     ...(github && typeof saved.githubRepo === "string" && saved.githubRepo ? { githubRepo: saved.githubRepo } : {}),
     programs: pick("programs", team),
+    // 비서가 없으면 먼저 말을 걸 이가 없다: 고른 값이 있어도 비서 모드를 끈 동안은 꺼짐이다.
+    briefing: secretary && pick("briefing", true),
+    briefingTime: typeof saved.briefingTime === "string" && isTime(saved.briefingTime) ? saved.briefingTime : DEFAULT_BRIEFING_TIME,
+    suggestions: secretary && pick("suggestions", true),
   };
 }
 
@@ -109,7 +126,7 @@ export function flowOn(store: FlowStore, projectId: string, feature: FlowFeature
 }
 
 /** 지침에 넘길 켜진 기능(roles.ts RoleVars.FLOW). 하나도 없으면 빈 객체라 지침이 그대로다. */
-export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints">, boolean>> } {
+export function flowRoles(store: FlowStore, projectId: string, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): { FLOW?: Partial<Record<Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">, boolean>> } {
   const on = (["interject", "provisional", "programs", "github"] as const).filter(key => flowOn(store, projectId, key, ready));
   return on.length ? { FLOW: Object.fromEntries(on.map(key => [key, true])) } : {};
 }
@@ -150,6 +167,10 @@ export class ProjectFlows {
       if (!this.checkGitHub) throw new FlowRefused("github_not_ready");
       repo = await this.checkGitHub(project);
     }
+    return this.save(projectId, patch, repo);
+  }
+  /** 기다릴 것이 없는 저장. github 를 켜는 것만 set 을 거친다. */
+  save(projectId: string, patch: ProjectFlowPatch, repo: string | null = null): ProjectFlow {
     const { before, after } = this.store.transaction(() => {
       this.store.requireProject(projectId);
       const before = this.get(projectId), map = readObject(this.store, PROJECT_FLOW_KEY), raw = map[projectId];

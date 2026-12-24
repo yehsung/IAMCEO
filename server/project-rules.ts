@@ -27,6 +27,8 @@ import { formatSystem, normalizeQuote, normalizeSpace, quotedInline, quoteMatche
 import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
 import { talksAsSecretary } from "./hq-secretary.ts";
 import { ownerAddressNotice } from "./owner-address.ts";
+import { mayRemember, memoriesFor, memoriesHash, rememberLater } from "./owner-memory-read.ts";
+import { isMemoryNotice, memoryNotice } from "./owner-memory-text.ts";
 import { ownerWrote } from "./review-notes.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ApiError, type Store } from "./store.ts";
@@ -326,8 +328,9 @@ export type RuleChange =
   | { action: "add"; text: string; userQuote?: string; sourceMessageId?: string; kind?: RuleEntryKind; reason?: string | null; supersedes?: string | null; requestId?: string | null }
   | { action: "remove"; id: string; userQuote?: string; sourceMessageId?: string };
 
-/** 0.4.0: 예약한 말은 그 시각의 할 일이지 늘 지킬 결정이 아니다. */
+/** 0.4.0: 예약한 말은 그 시각의 할 일이지, 비서의 제안에 한 짧은 답은 물은 일의 허락이지 늘 지킬 결정이 아니다. 아침 브리핑에 한 맞장구는 무엇을 정한 말인지 모른다. */
 function refuseScheduled(source: QuoteSource): void {
+  if (source.suggestion || source.briefingNod) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 대표가 그렇게 정한 문장이 있으면 그 문장을 실으세요`, "opener_reply_not_decision");
   if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 예약과 상관없는 문장이 있으면 그 문장만 user_quote 로 실으세요`, "scheduled_quote_not_answer");
 }
 
@@ -356,7 +359,7 @@ function ownerQuoteFromMessage(host: RuleToolHost, projectId: string, rawId: str
 }
 
 /** 대표 원문 대조. 맞지 않거나 버튼 글·아주 짧은 글이면 거절한다(결재 닫기의 decided 와 같은 기준). */
-function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | undefined, sourceMessageId?: string): { quote: string; source: QuoteSource } {
+export function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | undefined, sourceMessageId?: string): { quote: string; source: QuoteSource } {
   if (sourceMessageId !== undefined) return ownerQuoteFromMessage(host, projectId, sourceMessageId, raw);
   const quote = raw?.trim() ?? "";
   if (!quote) throw new ApiError(400, "상시 규칙을 더하거나 빼려면 user_quote 에 대표가 그렇게 정한 말을 글자 그대로 실어야 합니다", "rule_quote_required");
@@ -377,14 +380,14 @@ const RULE_GUARD = "지침의 승인 규칙을 넓히지 않는다(승인이 필
 /**
  * 알릴 것의 종류. add·remove·compacted 는 대표 상시 규칙, secretary_on·secretary_off 는 0.3.0 비서 모드를 켜고 끔(깨어 있는 팀장에게 지침의
  * '비서 모드' 절이 바뀐 것을 알린다, noteSecretaryModeChange). pm_direct 는 0.3.5 PM 이 직접 글을 거절하기 시작함(notePmRefusesPeers).
- * address 는 0.4.0 대표를 부르는 이름이 바뀜(noteOwnerAddressChange). 이름은 실을 때의 설정에서 읽는다. 같은 표·같은 싣기 길(takeRuleNotice)을 쓴다.
+ * address 는 0.4.0 대표를 부르는 이름이 바뀜(noteOwnerAddressChange), memory 는 대표에 대한 기억이 바뀜(noteOwnerMemoryChange). 둘 다 실을 때의 값을 읽는다. 같은 표를 쓰고 takeRuleNotice 가 싣는다(memory 만 takeMemoryNotice).
  */
-type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off" | "pm_direct" | "address";
+type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off" | "pm_direct" | "address" | "memory";
 const MODE_NOTICES: ReadonlySet<string> = new Set(["secretary_on", "secretary_off"]);
 /** 규칙이 아닌 알림. 규칙 글(ruleNoticeText)에 넘기지 않는다. */
-const NOT_RULES: ReadonlySet<string> = new Set([...MODE_NOTICES, "pm_direct", "address"]);
+const NOT_RULES: ReadonlySet<string> = new Set([...MODE_NOTICES, "pm_direct", "address", "memory"]);
 /** 한 세션에 하나면 되는 알림. */
-const ONCE_NOTICES: ReadonlySet<string> = new Set(["compacted", "pm_direct", "address"]);
+const ONCE_NOTICES: ReadonlySet<string> = new Set(["compacted", "pm_direct", "address", "memory"]);
 
 /** 이 세션에 다음 봉투와 함께 알릴 것을 적는다. 같은 것이 하나면 되는 알림은 이미 적혀 있으면 또 적지 않는다. */
 function noteRuleNotice(db: Database, member: Member, kind: NoticeKind, ruleId: string | null): void {
@@ -713,6 +716,60 @@ export function noteStaleOwnerAddress(store: Store, member: Member): void {
   if ((store.getAppliedConfig(member.id)?.ownerAddress ?? null) !== (store.getSettings().ownerAddress ?? null)) noteRuleNotice(store.db, member, "address", null);
 }
 
+/** 아직 보내지 않은 기억 알림을 거두고 그 글도 비운다: 지운 기억이 옛 목록으로 나가지 않게. 하나라도 거뒀으면 참. */
+function withdrawMemoryNotices(store: Store, memberId: string): boolean {
+  let found = false;
+  for (const d of store.listPending(memberId)) {
+    if (!isMemoryNotice(d)) continue;
+    store.rewriteQueuedText(d.id, formatSystem("대표에 대한 기억이 바뀌어 거둔 알림입니다."));
+    if (store.withdrawQueued(d.id, "대표에 대한 기억이 바뀌어 새 알림으로 대신합니다")) found = true;
+  }
+  return found;
+}
+
+/**
+ * 0.4.0: 대표에 대한 기억이 바뀌었거나 기억을 켜고 껐다. 부르는 이름과 같은 길이다. 바꾼 세션 자신(exceptId)은 뺀다(줄에 옛 목록이 있었으면 새 목록을 받는다).
+ * 잠든 비서에게도 적어 둔다(비서 모드를 끈 동안도): 같은 대화로 깨면 앞서 받은 옛 목록이 대화에 남아 있어 새 지침만으로는 지운 기억을 계속 따를 수 있다.
+ */
+export function noteOwnerMemoryChange(store: Store, exceptId?: string): void {
+  if (!projectRules(store).available()) return;
+  for (const member of store.listAllMembers()) {
+    if (!rememberLater(store, member)) continue;
+    if (member.origin === "manual") {
+      if (member.id === exceptId || member.status === "asleep" || !mayRemember(store, member)) continue;
+      store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: formatSystem(memoryNotice(memoriesFor(store, member))), wake: false });
+      continue;
+    }
+    const stale = withdrawMemoryNotices(store, member.id);
+    if (stale || member.id !== exceptId) noteRuleNotice(store.db, member, "memory", null);
+  }
+}
+
+/** 새 대화로 띄웠다: 지침이 지금 기억을 담고 있고 앞 대화는 없으니 잠든 동안 적어 둔 알림은 버린다. */
+export function dropMemoryNotice(store: Pick<Store, "db">, memberId: string): void {
+  if (projectRules(store).available()) store.db.query("DELETE FROM project_rule_notices WHERE member_id = ? AND kind = 'memory'").run(memberId);
+}
+/** 전에 쓰던 CLI 의 대화로 돌아간다: 그 대화에 남은 목록은 다른 CLI 를 쓰는 사이 바뀌었을 수 있다. */
+export function noteReturnedMemory(store: Store, memberId: string): void {
+  if (projectRules(store).available() && mayRemember(store, store.requireMember(memberId)) && store.db.query("SELECT 1 FROM owner_memories LIMIT 1").get()) noteRuleNotice(store.db, store.requireMember(memberId), "memory", null);
+}
+
+/** 적어 둔 기억 알림을 깨우지 않는 전달 한 건으로 만든다(takeRuleNotice 바로 뒤, 같은 봉투). 보내기 전에 기억이 바뀌면 그것만 거둘 수 있게 규칙 알림과 따로 둔다. */
+export function takeMemoryNotice(store: Store, member: Member): Delivery | null {
+  if (!projectRules(store).available()) return null;
+  return store.transaction(() => {
+    if (!store.db.query("SELECT 1 FROM project_rule_notices WHERE member_id = ? AND kind = 'memory' LIMIT 1").get(member.id)) return null;
+    dropMemoryNotice(store, member.id);
+    return mayRemember(store, member) ? store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: formatSystem(memoryNotice(memoriesFor(store, member))), wake: false }) : null;
+  });
+}
+
+/** 0.4.0: 지침에 든 기억이 지금 것과 다르면 알린다. 부르는 때는 noteStaleOwnerAddress 와 같다. */
+export function noteStaleOwnerMemory(store: Store, member: Member): void {
+  if (member.origin === "manual" || !mayRemember(store, member) || !projectRules(store).available()) return;
+  if ((store.getAppliedConfig(member.id)?.ownerMemory ?? null) !== memoriesHash(store, member)) noteRuleNotice(store.db, member, "memory", null);
+}
+
 /**
  * 압축이 끝난 세션에 지금 규칙 목록을 다음 봉투와 함께 다시 알리게 적는다. 규칙이 없으면 적지 않는다.
  * 서버가 띄운 세션의 시스템 프롬프트(지침)는 압축에도 남지만, 띄운 뒤 바뀐 규칙은 알림 글로만 받았으므로 요약에서 흐려질 수 있다.
@@ -788,9 +845,9 @@ export function takeRuleNotice(store: Store, member: Member): Delivery | null {
   const book = projectRules(store);
   if (!book.available()) return null;
   return store.transaction(() => {
-    const notes = store.db.query<{ kind: string; rule_id: string | null }, [string]>("SELECT kind, rule_id FROM project_rule_notices WHERE member_id = ? ORDER BY id").all(member.id);
+    const notes = store.db.query<{ kind: string; rule_id: string | null }, [string]>("SELECT kind, rule_id FROM project_rule_notices WHERE member_id = ? ORDER BY id").all(member.id).filter(n => n.kind !== "memory");
     if (!notes.length) return null;
-    store.db.query("DELETE FROM project_rule_notices WHERE member_id = ?").run(member.id);
+    store.db.query("DELETE FROM project_rule_notices WHERE member_id = ? AND kind <> 'memory'").run(member.id);
     // 0.3.0: 비서 모드를 켜고 끈 안내(noteSecretaryModeChange)는 마지막 것 하나만 규칙 알림 앞에 싣는다. 규칙 알림만 있으면 예전 글 그대로다.
     const mode = [...notes].reverse().find((n) => MODE_NOTICES.has(n.kind));
     const rules = notes.filter((n) => !NOT_RULES.has(n.kind));

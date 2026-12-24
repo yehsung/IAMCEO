@@ -4,7 +4,7 @@
 // - 시각·상수는 여기서 정하고(SECRETARY_CHAT), 언제 부르는지는 Orchestrator(pumpOnce·onTurnEnd)와 flows(member·secretary)가 정한다.
 // - AI 에게 주는 글이라 shared/server-text.ts 에 넣지 않는다(server/secretary.ts 와 같은 원칙). 대표가 보는 글은 server-text 코드로 남긴다.
 // - 이 파일은 store.ts 의 값을 가져오지 않는다(타입만): Store 가 secretary-book.ts 를 가져오고, 이 파일은 그 위에 선다.
-import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, OwnerRequestStage } from "../shared/types.ts";
+import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, OwnerRequestStage, WorktreeRecord } from "../shared/types.ts";
 import { bracketed, clockTime, dayText } from "./delivery-text.ts";
 import { projectRules } from "./project-rules.ts";
 import { repoFactsLine } from "./repo-facts.ts";
@@ -139,13 +139,18 @@ export const STAGE_UNMERGED_TEXT = "만들었고 본판 반영 전(PM 정리 중
  * flows/worktree-merge.ts mergeWaiting 과 같은 기준). 지시가 지난 반영 뒤에 이어진 것만 본다. git 을 부르지 않는다. 작업본이 없는 프로젝트는 늘 false.
  */
 export function reportedUnmerged(store: Pick<Store, "getWorktreeForMember">, request: Pick<OwnerRequest, "stage" | "links">): boolean {
-  if (request.stage !== "reported") return false;
-  return request.links.some(link => {
+  return request.stage === "reported" && unmergedWorktrees(store, request).length > 0;
+}
+/** 이 요청의 일이 들어 있고 아직 반영하지 않은 작업본들. */
+export function unmergedWorktrees(store: Pick<Store, "getWorktreeForMember">, request: Pick<OwnerRequest, "links">): WorktreeRecord[] {
+  const found = new Map<string, WorktreeRecord>();
+  for (const link of request.links) {
     const wt = store.getWorktreeForMember(link.memberId);
-    if (!wt || wt.state !== "active" || (wt.lastAhead ?? 0) <= 0) return false;
-    if (wt.mergedAt !== null && (wt.lastCheckedAt ?? 0) <= wt.mergedAt) return false;
-    return Date.parse(link.createdAt) > (wt.mergedAt ?? wt.createdAt);
-  });
+    if (!wt || wt.state !== "active" || (wt.lastAhead ?? 0) <= 0) continue;
+    if (wt.mergedAt !== null && (wt.lastCheckedAt ?? 0) <= wt.mergedAt) continue;
+    if (Date.parse(link.createdAt) > (wt.mergedAt ?? wt.createdAt)) found.set(wt.id, wt);
+  }
+  return [...found.values()];
 }
 
 /** 요청 단계의 일상어(판 요약·requests·board·request 도구 답). 작업본 반영 전의 reported 만 STAGE_UNMERGED_TEXT. */

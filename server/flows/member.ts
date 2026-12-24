@@ -19,6 +19,8 @@ import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { ownerWrote } from "../review-notes.ts";
+import { markOwnerMemory } from "../owner-memory.ts";
+import { openers } from "../openers.ts";
 import { ownerMessageSource } from "../schedule-consent.ts";
 import { checkAskLater, ownerTextAsk, type OwnerTextArg, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { provisionalBook, type ProvisionalAsk } from "../provisional-book.ts";
@@ -656,6 +658,10 @@ export class MemberFlows {
     // 0.3.1(C5): 대표에게 가는 비서 글에서 내부 번호(#msg_·rq_·d_·dl_·r_·f_)를 지운다(자료 링크 줄은 서버가 붙이므로 그 앞에서). 지운 수는 비서 활동에.
     let idsRemoved = 0;
     // 0.3.1(C2·C4): 비서(모드 켜짐)의 말이면 그 턴 봉투의 마지막 대표 글(replyTo)과, 소식 한 건의 결재(decision_id 를 싣지 않았을 때)·요청 끝을 서버가 잇는다.
+    // 0.4.0: 아침 브리핑을 전하는 턴의 글이면 그 브리핑. 글은 하나뿐이고 버튼과 결재 카드를 달지 않는다.
+    const briefing = openers(this.store).turnBriefing(member);
+    if (briefing?.messageId) throw new ApiError(409, ERROR_CODES.opener_talk_only.ko, "opener_talk_only");
+    if (briefing) input = { ...input, kind: "알림", choices: [], decisionId: undefined };
     let secretaryLinks: { replyTo: string | null; decisionId?: string; requestId?: string; choices?: string[]; memory?: MessageMemory } | null = null;
     if (member.kind === "secretary") {
       const title = stripInternalIds(input.title), body = stripInternalIds(input.body ?? "");
@@ -714,6 +720,8 @@ export class MemberFlows {
       ...(secretaryLinks ? { replyTo: secretaryLinks.replyTo, requestId: secretaryLinks.requestId ?? null, choices: secretaryLinks.choices ?? null, memory: secretaryLinks.memory ?? null } : {}),
     }), message => {
       this.store.noteDelegationPost(member.id, `${message.title}\n${message.body}`);
+      if (briefing) openers(this.store).told(briefing, message.id);
+      markOwnerMemory(this.store, member, message.id);
       // 0.3.1(R2·C5): 비서의 말이면 이 턴에 넘긴 요청의 답 글로 잇고(요청 카드가 이 글 아래 붙는다), 지운 내부 번호 수를 활동에 남긴다.
       if (member.kind === "secretary") {
         // 검토 뒤(flows-6): 결재 카드·소식 post 는 요청의 답 글로 잇지 않는다(요청 카드가 엉뚱한 말풍선 아래 붙었다). 뒤의 답 글이 잇는다.
@@ -929,6 +937,7 @@ export class MemberFlows {
       if (!raw) throw new ApiError(400, "decided 로 닫으려면 user_quote 에 대표가 정한 말을 글자 그대로 실어야 합니다. 대표가 아직 정하지 않았으면 닫지 마세요", "decision_close_quote_required");
       const source = this.findQuoteSource(member.projectId, raw);
       if (!source) throw new ApiError(409, "인용을 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 정하지 않았으면 그대로 두세요", "decision_close_quote_not_found");
+      if (source.suggestion || source.briefingNod) throw new ApiError(409, `${ERROR_CODES.opener_reply_not_decision.ko}. 결재를 그대로 두세요`, "opener_reply_not_decision");
       if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 대표가 이 일을 정한 다른 문장을 인용하거나 결재를 그대로 두세요`, "scheduled_quote_not_answer");
       if (quoteNeedsContext({ text: raw, verified: true, source })) throw new ApiError(409, "버튼 글이나 아주 짧은 글은 이 결재를 정했다는 근거가 못 되어 닫지 않았습니다. 대표가 이 일을 정한 문장을 인용하세요", "decision_close_quote_weak");
       quote = normalizeSpace(raw);

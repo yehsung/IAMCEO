@@ -35,7 +35,10 @@ enum SampleWorkspaceData {
    "leftovers": false,
    "ownerAddress": true,
    "schedules": false,
-   "hqSecretary": false
+   "hqSecretary": false,
+   "briefing": false,
+   "suggestions": false,
+   "ownerMemory": false
   }
  },
  "models": {
@@ -4215,7 +4218,10 @@ enum SampleWorkspaceData {
    "leftovers": false,
    "ownerAddress": true,
    "schedules": false,
-   "hqSecretary": false
+   "hqSecretary": false,
+   "briefing": false,
+   "suggestions": false,
+   "ownerMemory": false
   }
  },
  "models": {

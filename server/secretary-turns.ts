@@ -5,6 +5,7 @@
 import { textRef, type ServerTextRef } from "../shared/server-text.ts";
 import type { Delivery, Member, SecretaryDoing } from "../shared/types.ts";
 import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
+import { openers } from "./openers.ts";
 import type { AgentToolResult } from "./orchestrator-api.ts";
 import { geminiHookEventsDir, geminiTurnWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./runner/gemini-hooks.ts";
 import { hookEventsTrusted } from "./runner/hook-events.ts";
@@ -66,9 +67,11 @@ export function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
   return d.kind === "system" && d.text === PREP_TURN_TEXT;
 }
 /** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
-const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule"]);
+const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule", "remember", "first_talk"]);
+/** action list 가 보기만 하는 도구. */
+const LISTS: ReadonlySet<string> = new Set(["rule", "schedule", "remember"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
-const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording" };
+const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording", first_talk: "recording" };
 /**
  * 0.3.1(R1, plan-reading-reanswer (1), ux-design S2·S3·S5): 비서 턴 하나의 '하는 일'. 메모리에만 있다(다시 뜨면 그 턴 동안 '읽는 중'으로 돌아간다).
  * 턴 끝 사건(onTurnEnd)에서 지운다. 답 상태(Store.messageReply)는 이 턴의 실행일 때만 싣는다(SecretaryActivity.turn 이 지금 턴이고 실행이 턴 뒤에 생겼다).
@@ -195,7 +198,7 @@ export class SecretaryTurns {
     const current = this.secretaryTurn(member.id);
     // 재실측 문제 14: 준비 턴(대표 말 아님)에는 대답 도구를 부르지 않는다. 준비 턴 글이 대표 칸에 남지 않게 서버가 막는다.
     if (current?.state.prep && SECRETARY_ACT_TOOLS.has(name)) return { text: "준비 턴입니다. 도구를 부르지 말고 '네' 한 마디로 끝내세요.", isError: true };
-    const acts = SECRETARY_ACT_TOOLS.has(name) && !(name === "post" && args.report_id !== undefined) && !((name === "rule" || name === "schedule") && args.action === "list");
+    const acts = SECRETARY_ACT_TOOLS.has(name) && !(name === "post" && args.report_id !== undefined) && !(LISTS.has(name) && args.action === "list");
     if (current) {
       current.state.toolsInFlight++; current.state.lastToolAt = Date.now(); if (acts) current.state.acting++;
       // 3차 실측 N7: 답한 뒤에 부른 도구다(모델이 아직 일한다). 꼬리 끊기가 모델 왕복 창을 둔다(tailCutDue).
@@ -291,8 +294,8 @@ export class SecretaryTurns {
     entry.lastAt = Date.now();
     entry.inFlight = Math.max(0, entry.inFlight + (start ? 1 : -1));
     if (start) {
-      // rule(list)·post(report_id)·schedule(list) 는 보기만 한다(진행판 보기와 같은 '확인하는 중').
-      const doing = ((name === "rule" || name === "schedule") && args.action === "list") || (name === "post" && args.report_id !== undefined) ? "checking" : SECRETARY_DOING[name];
+      // rule(list)·post(report_id)·schedule(list)·remember(list) 는 보기만 한다(진행판 보기와 같은 '확인하는 중').
+      const doing = (LISTS.has(name) && args.action === "list") || (name === "post" && args.report_id !== undefined) ? "checking" : SECRETARY_DOING[name];
       if (doing) entry.doing = doing;
     }
     this.scheduleSecretarySlow(memberId, entry);
@@ -525,7 +528,8 @@ export class SecretaryTurns {
     const state = turn.secretary;
     if (!state) return;
     const book = secretaryBook(this.store);
-    const news = (turn.deliveries ?? []).filter(d => d.kind === "news");
+    // 0.4.0: 아침 브리핑은 사본을 만들지 않는다. 비서가 쉬면 새 사실로 다시 넣는다(openers.ts turnEnded).
+    const news = (turn.deliveries ?? []).filter(d => d.kind === "news" && !openers(this.store).isBriefing(d.id));
     const owners = kind === "owner" ? (turn.deliveries ?? []).filter(d => d.wake && isOwnerChat(d)) : [];
     if (this.port.turnStopBlocker(member) !== null) { state.restarting = false; return; }
     state.newsCopies = this.store.transaction(() => [

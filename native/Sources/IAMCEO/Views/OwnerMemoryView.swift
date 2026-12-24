@@ -7,9 +7,10 @@ struct OwnerMemoryView: View {
     @Environment(AppStore.self) private var store
     let model: OwnerMemoryModel
     @State private var editing: OwnerMemory?
+    @State private var notes = ProjectNotesModel()
 
     var body: some View {
-        let connected = store.connectionStatus == .connected
+        let connected = store.connectionStatus == .connected, noteProject = store.projectNotesID
         List {
             Group {
                 switchRow.disabled(!connected || model.memories == nil || model.switching)
@@ -22,6 +23,7 @@ struct OwnerMemoryView: View {
                     }
                     ForEach(memories) { memory in row(memory, connected: connected) }
                 } else if model.failure == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 44) }
+                if noteProject != nil { ProjectNotesRows(model: notes, enabled: model.enabled, connected: connected) }
             }
             .listRowInsets(EdgeInsets(top: 0, leading: isMac ? 0 : 16, bottom: 0, trailing: isMac ? 0 : 16))
             .listRowBackground(Color.clear)
@@ -29,6 +31,7 @@ struct OwnerMemoryView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .task(id: "\(store.writeNamespace)|\(connected)") { await model.load(store.api) }
+        .task(id: "\(store.writeNamespace)|\(connected)|\(noteProject ?? "")") { await notes.load(projectID: noteProject, store.api) }
         .sheet(item: $editing) { OwnerMemoryEditSheet(memory: $0, model: model) }
     }
 
@@ -57,13 +60,14 @@ struct OwnerMemoryView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: memory.text).font(CEFont.body).foregroundStyle(CE.ink).lineLimit(2).multilineTextAlignment(.leading)
-                    Text(OwnerMemoryText.day(memory)).font(CEFont.note).foregroundStyle(CE.ink2).monospacedDigit()
+                    Text([OwnerMemoryText.day(memory), OwnerMemoryText.until(memory) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(CEFont.note).foregroundStyle(CE.ink2).monospacedDigit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
             }
             .padding(.vertical, 10).frame(minHeight: isMac ? 36 : 52).contentShape(Rectangle())
-            .opacity(model.enabled ? 1 : 0.45)
+            .opacity(model.enabled && memory.ended != true ? 1 : 0.45)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -79,6 +83,70 @@ struct OwnerMemoryView: View {
     private func remove(_ memory: OwnerMemory) {
         let api = store.api
         Task { await model.removeFromList(memory, service: api) }
+    }
+}
+
+/// 이 프로젝트에서 알아 둘 것(기억 목록의 아래). 보고 지우기만 한다.
+private struct ProjectNotesRows: View {
+    @Environment(AppStore.self) private var store
+    let model: ProjectNotesModel
+    /// 기억하기를 끄면 비서가 이것도 보지 않는다.
+    let enabled: Bool
+    let connected: Bool
+    @State private var asking: ProjectNote?
+
+    var body: some View {
+        header
+        if let failure = model.failure { InlineNotice(title: failure) }
+        if let notes = model.notes {
+            if notes.isEmpty { EmptyTile(icon: "note.text", title: ProjectNotesText.empty, detail: ProjectNotesText.emptyDetail, framed: false) }
+            ForEach(notes) { note in row(note) }
+        } else if model.failure == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 44) }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(ProjectNotesText.title).font(CEFont.rowTitle).foregroundStyle(CE.ink).accessibilityAddTraits(.isHeader)
+            Text(ProjectNotesText.scope(store.stateProject?.name ?? "")).font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(1).truncationMode(.middle)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 22).padding(.bottom, 6)
+    }
+
+    private func row(_ note: ProjectNote) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: note.text).font(CEFont.body).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
+                if !note.quote.isEmpty, note.quote != note.text {
+                    Text(verbatim: "\u{201C}\(note.quote)\u{201D}").font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(3)
+                }
+                Text(ProjectNotesText.day(note)).font(CEFont.note).foregroundStyle(CE.ink2).monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            // Mac 은 밀어서 지울 수 없어 버튼을 둔다.
+            if isMac {
+                Button { asking = note } label: { Image(systemName: "trash").font(CEFont.note).foregroundStyle(CE.ink3).frame(width: 28, height: 28).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).help("지우기").accessibilityLabel("지우기").disabled(!canRemove(note))
+            }
+        }
+        .padding(.vertical, 10).frame(minHeight: isMac ? 36 : 52)
+        .opacity(enabled && !model.removing.contains(note.id) ? 1 : 0.45)
+        .contextMenu { Button(role: .destructive) { asking = note } label: { Label("지우기", systemImage: "trash") }.disabled(!canRemove(note)) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // 역할을 붙이면 묻기도 전에 줄이 사라진다.
+            Button { asking = note } label: { Label("지우기", systemImage: "trash") }.tint(CE.danger).disabled(!canRemove(note))
+        }
+        .accessibilityAction(named: Text("지우기")) { if canRemove(note) { asking = note } }
+        // 대표가 한 말까지 지워져 되돌릴 수 없으므로 한 번 묻는다.
+        .confirmationDialog(ProjectNotesText.confirm, isPresented: Binding(get: { asking?.id == note.id }, set: { if !$0 { asking = nil } }), titleVisibility: .visible) {
+            Button("지우기", role: .destructive) { remove(note) }
+        } message: { Text(ProjectNotesText.confirmDetail) }
+    }
+    private func canRemove(_ note: ProjectNote) -> Bool { connected && !model.removing.contains(note.id) }
+    private func remove(_ note: ProjectNote) {
+        let api = store.api
+        Task { await model.remove(note, api) }
     }
 }
 

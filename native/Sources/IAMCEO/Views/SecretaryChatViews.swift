@@ -341,19 +341,19 @@ struct ChatSecretaryRow: View {
         }
         .help("비서가 결정 기록에 남긴 것 · 결정 기록에서 보기")
     }
-    /// 0.4.0: 대표에 대해 기억한 것. 누르면 기억 화면.
-    private func ownerMemoryChip(_ mark: OwnerMemoryText.Mark) -> some View {
+    /// 0.4.0: 대표에 대해 기억한 것이나 이 프로젝트에서 알아 둔 것(note). 누르면 둘이 함께 있는 기억 화면.
+    private func ownerMemoryChip(_ mark: OwnerMemoryText.Mark, note: Bool) -> some View {
         let open = { router.showOwnerMemory() }
         return Group {
             if ChatBubbleMetrics.messenger {
-                Button(action: open) { ChatFoldedCardLabel(icon: "heart.text.square", tint: CE.ink3, state: mark.state, title: mark.text) }
+                Button(action: open) { ChatFoldedCardLabel(icon: note ? "note.text" : "heart.text.square", tint: CE.ink3, state: mark.state, title: mark.text) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(mark.title)
             } else {
                 ChatJumpChip(title: mark.title, action: open)
             }
         }
-        .help(store.calling(String(localized: "대표님에 대한 기억 보기")))
+        .help(note ? ProjectNotesText.title : store.calling(String(localized: "대표님에 대한 기억 보기")))
     }
     static func memoryTitle(_ memory: MessageMemory) -> String { String(localized: "기록함: \(plainOneLine(memory.text))") }
 }

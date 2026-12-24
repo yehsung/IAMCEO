@@ -205,6 +205,8 @@ struct InlineDecisionCard: View {
     /// 0.3.4: iPhone 에서 접은 답한 카드를 펼쳤다.
     @State private var unfolded = false
 
+    /// 답했거나 닫힌 카드는 iPhone 에서 한 줄로 접는다. 방금 보낸 승인 답이 막혔으면 그 까닭을 보여야 하므로 접지 않는다.
+    private var foldable: Bool { ChatBubbleMetrics.messenger && decision.status != "open" && (permission == nil || error == nil) }
     private var who: String { let name = store.askerName(decision); return name.isEmpty ? String(localized: "담당자") : name }
     private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
     private var permission: PermissionCardInfo? { PermissionCardInfo(decision) }
@@ -219,7 +221,7 @@ struct InlineDecisionCard: View {
         let open = decision.status == "open"
         let shape = RoundedRectangle(cornerRadius: messenger ? ChatBubbleMetrics.radius : CERadius.r(14), style: .continuous)
         Group {
-            if messenger, !open, !unfolded, permission == nil || error == nil {
+            if foldable, !unfolded {
                 // 0.3.4: 답했거나 닫힌 카드는 한 줄로 접는다. 누르면 펼쳐 '다르게 답하기'와 결재함 길을 보인다.
                 Button { unfolded = true } label: {
                     ChatFoldedCardLabel(icon: decision.status == "closed" ? "xmark.circle" : "checkmark.circle.fill",
@@ -515,8 +517,12 @@ struct InlineDecisionCard: View {
                     .foregroundStyle(decision.status == "closed" ? CE.ink3 : CE.success)
                 Text(summaryLine).font(CEFont.secondary.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // 접힌 줄을 눌러 펼쳤듯이, 같은 줄을 다시 눌러도 접힌다.
+                    .contentShape(Rectangle())
+                    .onTapGesture { if foldable { unfolded = false } }
                 Button(InlineDecisionText.openInInbox) { router.openDecision(decision.id) }
                     .buttonStyle(.plain).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent).fixedSize()
+                if foldable { foldButton }
             }
             Text(decision.title).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -539,6 +545,19 @@ struct InlineDecisionCard: View {
                     .padding(.top, 2)
             }
         }
+    }
+
+    /// 펼친 카드를 다시 한 줄로 접는다. 보이는 것은 화살표뿐이고 누르는 자리는 44.
+    private var foldButton: some View {
+        Button { unfolded = false } label: {
+            Image(systemName: "chevron.up").font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(CE.ink2)
+                .frame(width: 28, height: 28).background(CE.wash.opacity(0.08), in: Circle())
+                .contentShape(Rectangle().inset(by: -8))
+        }
+        .buttonStyle(.plain)
+        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+        .accessibilityLabel("접기")
+        .layoutProbe("decision.inline.fold")
     }
 
     private var summaryLine: String {

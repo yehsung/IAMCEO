@@ -243,14 +243,31 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertNotNil(none.note(selected: "gemini"))
     }
 
-    /// 0.4.0: 서버가 상태를 모른 채 고른 값을 그대로 켜면 비워 보내 다시 고르게 하고, 대표가 바꾼 값과 아는 상태의 값은 그대로 보낸다.
+    /// 0.4.0: 자리만 채운 값(상태를 모른 채 고른 것, 쓸 수 있는 AI 가 없던 때의 것)은 비워 보내 서버가 다시 고르게 하고, 대표가 고른 값과 아는 상태의 값은 그대로 보낸다.
     func testGuessedAssistantAIIsLeftToTheServer() {
+        func sent(_ cli: String, _ pick: SecretaryAIPick?, enabled: Bool = true, chosen: Bool = false) -> String? {
+            SecretaryAIPick.requested(cli, enabled: enabled, pick: pick, chosen: chosen)
+        }
         let guessed = SecretaryAIPick(cli: "gemini", states: ["gemini": "unknown"])
-        XCTAssertNil(SecretaryAIPick.requested("gemini", enabled: true, pick: guessed))
-        XCTAssertEqual(SecretaryAIPick.requested("codex", enabled: true, pick: guessed), "codex")
-        XCTAssertEqual(SecretaryAIPick.requested("gemini", enabled: false, pick: guessed), "gemini")
-        XCTAssertEqual(SecretaryAIPick.requested("claude", enabled: true, pick: SecretaryAIPick(cli: "claude", states: ["gemini": "login_needed", "claude": "ready"])), "claude")
-        XCTAssertEqual(SecretaryAIPick.requested("gemini", enabled: true, pick: nil), "gemini")
+        XCTAssertNil(sent("gemini", guessed))
+        XCTAssertEqual(sent("gemini", guessed, chosen: true), "gemini", "직접 고른 값은 모르는 상태여도 그대로다")
+        XCTAssertEqual(sent("codex", guessed, chosen: true), "codex")
+        XCTAssertEqual(sent("gemini", guessed, enabled: false), "gemini")
+        XCTAssertEqual(sent("claude", SecretaryAIPick(cli: "claude", states: ["gemini": "login_needed", "claude": "ready"])), "claude")
+        XCTAssertEqual(sent("gemini", nil), "gemini")
+        // 셋 다 못 쓰던 화면에서 Claude 에 로그인한 뒤 그대로 켜기: 자리만 채운 gemini 를 고른 값으로 보내지 않는다.
+        let none = SecretaryAIPick(cli: nil, states: ["gemini": "not_installed", "claude": "login_needed", "codex": "not_installed"])
+        XCTAssertNil(sent("gemini", none))
+        XCTAssertEqual(sent("claude", none, chosen: true), "claude")
+    }
+
+    /// 0.4.0: 거절된 뒤 다시 읽은 설정. 켜려던 것은 남고, 고르지 않은 AI 만 서버가 지금 고른 것으로 바뀐다.
+    func testRefusedTurnOnRefreshesTheAssistantAI() {
+        let edited = SecretaryModeSetting(enabled: true, cli: "gemini"), loaded = SecretaryModeSetting(enabled: false, cli: "claude")
+        let untouched = SecretaryAIPick.refreshed(edited, with: loaded, chosen: false)
+        XCTAssertTrue(untouched.enabled)
+        XCTAssertEqual(untouched.cli, "claude")
+        XCTAssertEqual(SecretaryAIPick.refreshed(edited, with: loaded, chosen: true).cli, "gemini")
     }
 
     // MARK: AppStore

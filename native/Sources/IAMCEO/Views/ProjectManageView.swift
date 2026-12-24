@@ -95,6 +95,10 @@ struct ProjectManageView: View {
     @State private var secretaryBase: SecretaryModeSetting?
     @State private var secretaryAI: SecretaryAIPick?
     @State private var secretary: SecretaryModeSetting?
+    /// 0.4.0: 대표가 'AI' 칸을 직접 눌렀는가. 아니면 칸의 값은 서버가 고르거나 자리만 채운 것이다.
+    @State private var secretaryAIChosen = false
+    /// 0.4.0: 비서 설정을 읽는 중. 고른 적이 없으면 서버가 AI 로그인을 확인하느라 몇 초 걸릴 수 있어, 다른 칸과 저장은 막지 않고 이 줄만 기다린다.
+    @State private var loadingSecretary = false
     @State private var pickingCharacter = false
     /// 0.3.0 팀장별 작업본. 불러온 값(base)과 고친 값. 서버가 모르면(capabilities.worktrees 없음)·본사·샘플이면 둘 다 nil 이다(줄이 없다).
     @State private var worktreeBase: WorktreeChoice?
@@ -235,6 +239,7 @@ struct ProjectManageView: View {
             await load()
             if selection.mode == .settings, loaded { await changes.load(store, target: ChangesTarget(projectID: selection.projectID)) }
         }
+        .task(id: loaded) { if loaded { await loadSecretary() } }
         .onChange(of: loaded) { _, ready in
             if ready && selection.mode == .rename { nameFocused = true }
         }
@@ -275,7 +280,7 @@ struct ProjectManageView: View {
                     }
                 }
                 // 0.3.0: 비서 모드(켜기와 비서가 쓸 AI). 옛 서버·본사·샘플이면 줄이 없다.
-                if secretary != nil { secretaryField }
+                if secretary != nil { secretaryField } else if loadingSecretary { secretaryLoadingField }
                 // 0.3.0: 팀장별 작업본(켜기와 'PM 이 알아서 반영')과 작업본 목록. 옛 서버·본사·샘플이면 줄이 없다.
                 if worktree != nil {
                     // 목록은 쓰는 중인 프로젝트(Project.worktrees 가 있음)에서만 읽는다. 늘 보이는 이 줄에서 읽어, 목록이 비어도 저장 뒤 다시 읽는다.
@@ -316,6 +321,15 @@ struct ProjectManageView: View {
         }
     }
 
+    private var secretaryLoadingField: some View {
+        SetupField(String(localized: "비서 모드")) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("확인하는 중입니다").font(SetupFont.hint).foregroundStyle(CE.ink2)
+            }
+        }
+    }
+
     /// 0.3.0 비서 모드: 켜면 대표님 말은 비서가 받고 총괄은 PM 이 된다. 저장하면 서버가 비서를 띄운다(몇십 초 걸릴 수 있다).
     private var secretaryField: some View {
         let cli = secretary?.cli ?? RankSettingsCLI.gemini.rawValue
@@ -350,7 +364,7 @@ struct ProjectManageView: View {
                         Text("비서가 쓸 AI").font(SetupFont.label).foregroundStyle(CE.ink2)
                         // 새 프로젝트 창의 '총괄이 쓸 AI'와 같은 칸. 칸에는 짧은 이름만 둔다.
                         SettingsSegments(options: choices.map { SettingsSegments.Option(id: $0, title: providerName($0)) },
-                                         selection: cli, label: String(localized: "비서가 쓸 AI"), fill: true) { secretary?.cli = $0 }
+                                         selection: cli, label: String(localized: "비서가 쓸 AI"), fill: true) { secretary?.cli = $0; secretaryAIChosen = true }
                         if store.cliMissing(cli) {
                             Text("\(providerFullName(cli))가 설치돼 있지 않습니다").font(SetupFont.hint).foregroundStyle(CE.attention)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -426,10 +440,16 @@ struct ProjectManageView: View {
         do {
             // 끄면서 고른 AI 만 바꾼 것도 보낸다: 서버가 그 값을 다음 켜기에 쓴다.
             let result = try await api.setSecretaryMode(projectID: selection.projectID, enabled: secretary.enabled,
-                                                          cli: SecretaryAIPick.requested(secretary.cli, enabled: secretary.enabled, pick: secretaryAI))
-            self.secretaryBase = result.mode; self.secretary = result.mode; self.secretaryAI = result.ai
+                                                          cli: SecretaryAIPick.requested(secretary.cli, enabled: secretary.enabled, pick: secretaryAI, chosen: secretaryAIChosen))
+            self.secretaryBase = result.mode; self.secretary = result.mode; self.secretaryAI = result.ai; secretaryAIChosen = false
             return nil
         } catch let failure as APIError where failure.status != 0 {
+            // 0.4.0: 쓸 수 있는 AI 가 없다고 거절됐다. 서버가 방금 새로 읽은 상태를 받아 안내를 맞춘다.
+            if failure.code == "secretary_no_ai", let current = try? await api.secretaryMode(projectID: selection.projectID),
+               namespace == store.writeNamespace, current.project.id == selection.projectID {
+                self.secretaryBase = current.mode; self.secretaryAI = current.ai
+                self.secretary = SecretaryAIPick.refreshed(secretary, with: current.mode, chosen: secretaryAIChosen)
+            }
             return friendlyError(failure.message, code: failure.code)
         } catch { return "" }
     }
@@ -571,12 +591,6 @@ struct ProjectManageView: View {
                 let choice = WorktreeChoice(result.project.worktrees)
                 worktreeBase = choice; worktree = choice; worktreeInfo = result.project.worktrees
             } else { worktreeBase = nil; worktree = nil; worktreeInfo = nil }
-            // 0.3.0: 비서 모드는 꺼졌어도 고른 AI 가 있어 따로 읽는다(서버가 알 때만, 본사는 켤 수 없다). 읽지 못하면 줄을 두지 않는다.
-            secretaryBase = nil; secretary = nil; secretaryAI = nil
-            if store.serverSecretaryMode, !result.project.isHq, let mode = try? await api.secretaryMode(projectID: selection.projectID) {
-                guard !Task.isCancelled, namespace == store.writeNamespace, mode.project.id == selection.projectID else { return }
-                secretaryBase = mode.mode; secretary = mode.mode; secretaryAI = mode.ai
-            }
             // 0.4.0: 꺼진 프로젝트의 응답에는 flow 가 없어 저장된 값을 따로 읽는다. 읽지 못하면 묶음을 두지 않는다.
             flowBase = nil; flow = nil
             if selection.mode == .settings, ProjectFlowField.offered(store.serverFeatures) || FirstTalkRows.offered(store.serverFeatures), !result.project.isHq,
@@ -589,6 +603,18 @@ struct ProjectManageView: View {
             snapshot = nil; self.error = friendlyLoadError(error, what: "프로젝트 상태", verb: "확인하지")
             if (error as? APIError)?.status == 401 { await store.refresh() }
         }
+    }
+
+    /// 0.3.0: 비서 모드는 꺼졌어도 고른 AI 가 있어 따로 읽는다(서버가 알 때만, 본사는 켤 수 없다). 읽지 못하면 줄을 두지 않는다.
+    /// 0.4.0: 설정 창에서만, 나머지를 먼저 쓸 수 있게 한 뒤에 읽는다(loadingSecretary).
+    private func loadSecretary() async {
+        guard selection.mode == .settings, let project = snapshot?.project, !project.isHq, store.serverSecretaryMode, let api = store.api else { return }
+        secretaryBase = nil; secretary = nil; secretaryAI = nil; secretaryAIChosen = false
+        loadingSecretary = true
+        defer { loadingSecretary = false }
+        guard let mode = try? await api.secretaryMode(projectID: selection.projectID),
+              !Task.isCancelled, namespace == store.writeNamespace, mode.project.id == selection.projectID else { return }
+        secretaryBase = mode.mode; secretary = mode.mode; secretaryAI = mode.ai
     }
 
     private func submit() async {

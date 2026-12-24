@@ -158,9 +158,9 @@ describe("HTTP: Antigravity CLI 가 없으면 로그인·계정은 예전처럼 
 });
 
 describe("런타임 정보: gemini 는 Antigravity CLI 가 깔려 있을 때만 싣는다", () => {
-  async function runtimeOf(config: Config): Promise<RuntimeInfo> {
+  async function runtimeOf(config: Config, loginState?: (cli: string) => "yes" | "no" | "unknown"): Promise<RuntimeInfo> {
     const opened = openStore(config);
-    const orch = new Orchestrator({ config, store: opened.store, runners: new Map(), notifier: () => {} });
+    const orch = new Orchestrator({ config, store: opened.store, runners: new Map(), notifier: () => {}, loginState });
     cleanups.push(() => orch.shutdown());
     const t = await serve(config, opened, orch);
     return await (await t.request("/api/runtime")).json() as RuntimeInfo;
@@ -176,6 +176,11 @@ describe("런타임 정보: gemini 는 Antigravity CLI 가 깔려 있을 때만 
     const runtime = await runtimeOf(config);
     expect(runtime.providers).toEqual({ claude: { installed: true }, codex: { installed: false }, gemini: { installed: true } });
     expect(agy!.calls()).toEqual([]);
+  });
+
+  test("로그인 기록을 읽는 운영 조립이면 CLI 마다 로그인 상태를 함께 싣는다(새 프로젝트 창이 만들기 전에 알린다)", async () => {
+    const runtime = await runtimeOf(freshConfig("fake").config, cli => cli === "claude" ? "no" : cli === "codex" ? "yes" : "unknown");
+    expect(runtime.providers).toEqual({ claude: { installed: true, login: "no" }, codex: { installed: false, login: "yes" }, gemini: { installed: true, login: "unknown" } });
   });
 
   test("설정에 실행 파일이 없으면(손으로 만든 설정) 이 Mac 에서 agy 를 찾아보지 않는다", async () => {

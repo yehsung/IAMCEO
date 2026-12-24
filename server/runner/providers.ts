@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { CLI_INFO, isGeminiSubagentTier, type CliProvider } from "../../shared/types.ts";
+import { ERROR_CODES, type ErrorCode } from "../../shared/error-codes.ts";
 import type { RunnerMember, StartOpts } from "./types.ts";
 import { CoreError } from "./core-client.ts";
 import { writeStatuslineWrapper } from "./statusline.ts";
@@ -19,6 +20,8 @@ import { geminiStatusLine } from "./gemini-statusline.ts";
 
 /** core 가 띄우는 CLI. "gemini" 는 Antigravity CLI 다: 띄우는 실행 파일은 `agy`(CLI_INFO.gemini.program)이고 값 이름과 다르다. */
 export type CoreProvider = CliProvider;
+/** CLI 실행 파일을 찾지 못했다는 거절의 코드. 문장이 CLI 마다 고정이라 앱이 영어로 온전히 바꿀 수 있다. */
+export const CLI_NOT_INSTALLED = { claude: "claude_not_installed", codex: "codex_not_installed", gemini: "gemini_not_installed" } as const satisfies Record<CliProvider, ErrorCode>;
 export interface ProviderLaunch {
   argv: string[]; env: Record<string, string>; sessionId: string | null;
   /** 이 띄우기에만 붙는 터미널 라벨. 실행기가 terminal.run 의 라벨에 더한다(지금은 Antigravity CLI 의 GEMINI_LAUNCH_LABEL 뿐이다). */
@@ -176,7 +179,10 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
   if (member.sessionId && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(member.sessionId)) throw new CoreError("invalid_session", "Invalid CLI session id");
   const configured = providerBin(provider, bins);
   const bin = configured.includes("/") ? configured : Bun.which(configured);
-  if (!bin) throw new CoreError("unavailable", `${provider} executable not found: ${configured}`);
+  if (!bin) {
+    const code = CLI_NOT_INSTALLED[provider];
+    throw new CoreError("unavailable", ERROR_CODES[code].ko, false, "rejected", undefined, code);
+  }
   const args: string[] = [];
   const env: Record<string, string> = {};
   if (provider === "claude") {

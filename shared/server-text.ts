@@ -848,6 +848,7 @@ export const SERVER_TEXTS = {
   "notice.account_seen.title": { ko: "{cli} 계정이 바뀌었습니다", en: "{cli} account changed" },
   "notice.account_seen": { ko: "IAMCEO 밖에서 바뀐 로그인을 확인했습니다. 떠 있는 총괄·팀장을 같은 대화로 새 계정에 다시 엽니다", en: "A sign-in changed outside IAMCEO. Running leads and members reopen the same conversation on the new account" },
   "notice.start_slow.title": { ko: "{name} 시작 지연", en: "{name} is slow to start" },
+  "notice.start_login": { ko: "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 터미널을 열거나 설정의 AI 계정에서 로그인해 주세요", en: "It may be stuck because you're not signed in. Open the terminal, or sign in from AI accounts in Settings" },
   "notice.start_slow": { ko: "시작이 늦어지고 있습니다. 터미널을 열어 화면을 확인해 주세요", en: "Starting is taking long. Open the terminal and check the screen" },
   "notice.check_needed.title": { ko: "{name} 확인 필요", en: "{name} needs a check" },
   "notice.trust_unreadable": { ko: "폴더 신뢰 확인 창을 읽지 못했습니다. 터미널을 열어 직접 답해 주세요", en: "Couldn't read the folder trust prompt. Open the terminal and answer it yourself" },

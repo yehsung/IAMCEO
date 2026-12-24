@@ -202,8 +202,11 @@ struct BlockedGuide: Sendable, Equatable {
             explanation = String(localized: "Antigravity CLI의 로그인·첫 설정이 끝나지 않았습니다. 터미널을 열어 직접 끝내 주세요.")
             actionTitle = String(localized: "터미널 열어 직접 끝내기")
         case "start_not_ready":
-            label = String(localized: "시작 지연")
-            explanation = String(localized: "시작이 늦어지고 있습니다. 터미널을 열어 상태를 확인해 주세요.")
+            // 서버 Mac 에 이 CLI 의 로그인 기록이 없으면(관측의 메모) 까닭은 로그인일 가능성이 크다.
+            let login = ServerErrorText.isStartLogin(member.statusObservation?.error?.note)
+            label = login ? String(localized: "로그인 확인 필요") : String(localized: "시작 지연")
+            explanation = login ? String(localized: "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 터미널을 열어 로그인하거나, 설정 › AI 모델 › AI 계정에서 로그인한 뒤 팀장을 재웠다가 다시 깨워 주세요.")
+                : String(localized: "시작이 늦어지고 있습니다. 터미널을 열어 상태를 확인해 주세요.")
             actionTitle = Self.openTerminal
         default: return nil
         }

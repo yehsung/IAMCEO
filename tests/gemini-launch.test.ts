@@ -10,6 +10,7 @@ import { GEMINI_HOOKS_NAME, geminiHookEventsDir } from "../server/runner/gemini-
 import { GEMINI_STATUSLINE_MARKER, geminiStatusLineLaunch } from "../server/runner/gemini-statusline.ts";
 import { CoreError } from "../server/runner/core-client.ts";
 import type { RunnerMember, StartOpts } from "../server/runner/types.ts";
+import { ERROR_CODES } from "../shared/error-codes.ts";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -140,7 +141,7 @@ describe("실행 파일 이름: provider 값이 아니라 표(agy)", () => {
   });
   test("실행 파일을 찾지 못하면 띄우지 않는다(다른 CLI 로 떨어지지 않는다)", () => {
     const home = temp();
-    expect(() => providerLaunch(member(), runFiles(home), { geminiBin: "iamceo-no-such-agy-binary", codexBin: "/fake/codex", claudeBin: "/fake/claude" })).toThrow("gemini executable not found: iamceo-no-such-agy-binary");
+    expect(() => providerLaunch(member(), runFiles(home), { geminiBin: "iamceo-no-such-agy-binary", codexBin: "/fake/codex", claudeBin: "/fake/claude" })).toThrow(ERROR_CODES.gemini_not_installed.ko);
   });
 });
 

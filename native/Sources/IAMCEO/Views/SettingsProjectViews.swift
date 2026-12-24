@@ -160,6 +160,7 @@ struct NewProjectView: View {
     @State private var cwd = ""
     @State private var showFolderPicker = false
     @State private var showGitHubClone = false
+    @State private var loginTarget: CLILoginTarget?
     /// Set when the folder came from "GitHub에서 가져오기", so the chosen-folder tile can say where it came from.
     @State private var clonedRepository: String?
     @State private var legacyFolderInput = false
@@ -231,6 +232,7 @@ struct NewProjectView: View {
         // Flows through the environment to CESheet's ScrollView: a swipe puts the keyboard away.
         .scrollDismissesKeyboard(.interactively)
         #endif
+        .sheet(item: $loginTarget, onDismiss: { Task { await store.readDiagnostics() } }) { CLILoginSheet(cli: $0.cli) }
         .sheet(isPresented: $showFolderPicker) { FolderPickerView(initialPath: cwd.isEmpty ? nil : cwd) { cwd = $0; clonedRepository = nil } }
         .sheet(isPresented: $showGitHubClone) {
             GitHubCloneView { path, repositoryName in
@@ -307,7 +309,15 @@ struct NewProjectView: View {
                 // 새 팀장 시트와 같은 안내: 고른 CLI 가 깔려 있지 않으면 알리고, Gemini 면 첫 설정을 알린다.
                 if store.cliMissing(provider) {
                     InlineNotice(tone: .attention, icon: "exclamationmark.triangle", title: String(localized: "\(providerFullName(provider))가 설치돼 있지 않습니다"),
-                                 detail: String(localized: "설정의 실행 환경을 확인하세요."))
+                                 detail: String(localized: "서버 Mac에 설치한 뒤 다시 확인해 주세요. 이미 설치했다면 실행 환경에서 까닭을 볼 수 있습니다."),
+                                 actionTitle: String(localized: "실행 환경 보기"), action: {
+                        SettingsView.showRuntime(); dismiss(); router.showSettings = true
+                    })
+                } else if CLIInstall.signedOut(provider, runtime: store.runtime) {
+                    InlineNotice(tone: .attention, icon: "person.crop.circle.badge.exclamationmark", title: String(localized: "\(providerFullName(provider)) 로그인이 필요합니다"),
+                                 detail: String(localized: "로그인하지 않으면 프로젝트를 만들어도 총괄이 일을 시작하지 못합니다."),
+                                 actionTitle: String(localized: "로그인"), action: { loginTarget = CLILoginTarget(cli: provider) },
+                                 actionDisabled: store.connectionStatus != .connected)
                 } else if provider == RankSettingsCLI.gemini.rawValue {
                     InlineNotice(tone: .accent, icon: "info.circle", title: GeminiText.firstUseTitle, detail: GeminiText.firstUseDetail)
                 }

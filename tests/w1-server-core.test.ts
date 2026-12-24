@@ -12,7 +12,8 @@ import { Orchestrator, type OrchestratorTimings } from "../server/orchestrator.t
 import { claudeFolderTrust, codexFolderTrust, looksLikeFolderTrust } from "../server/runner/core-approval.ts";
 import { CoreRunner, trustDialogLike, type CoreRunnerDeps } from "../server/runner/core.ts";
 import type { CoreTerminal } from "../server/runner/core-client.ts";
-import { Store } from "../server/store.ts";
+import { type ApiError, Store } from "../server/store.ts";
+import { ERROR_CODES } from "../shared/error-codes.ts";
 import type { Bootstrap, EngineStatus, SyncSnapshot, WsEvent } from "../shared/types.ts";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 
@@ -43,7 +44,7 @@ const claudeBanner = ` ▐▛███▜▌   Claude Code v2.1.322\n▝▜█�
 const claudeResumed = (last: string) => `❯ 폴더 신뢰 창 해석기를 고쳐 주세요\n\n⏺ ${last}\n\n${"─".repeat(30)}\n❯ \n${"─".repeat(30)}\n  ? for shortcuts\n`;
 const codexBanner = `╭──────────────────────────────────────────────╮\n│ >_ OpenAI Codex (v0.166.0)                   │\n│                                              │\n│ model:     gpt-6-astra high   /model to change │\n│ directory: ~/workspace/trust-api             │\n╰──────────────────────────────────────────────╯\n\n  To get started, describe a task or try one of these commands:\n\n› Ask Codex to do anything\n\n  ? for shortcuts\n`;
 
-interface Options { screen?: string; reported?: boolean; version?: string; timings?: Partial<OrchestratorTimings>; deps?: Partial<CoreRunnerDeps> }
+interface Options { bins?: { claudeBin?: string; codexBin?: string; geminiBin?: string }; screen?: string; reported?: boolean; version?: string; timings?: Partial<OrchestratorTimings>; deps?: Partial<CoreRunnerDeps> }
 async function fixture(options: Options = {}) {
   const isolated = createIsolatedRuntime();
   const config = loadConfig({ IAMCEO_HOME: isolated.paths.iamceoHome, IAMCEO_PORT: "0", IAMCEO_CORE_SOCKET: isolated.socketPath,
@@ -86,7 +87,7 @@ async function fixture(options: Options = {}) {
   const running: Orchestrator[] = [];
   /** 같은 DB·같은 엔진에 서버 한 벌(실행기와 조율기)을 붙인다. 알림은 벌마다 따로 모은다. */
   function boot() {
-    const runner = new CoreRunner(isolated.runnerOptions(isolated.providerHomes), { recoveryStore: store, pollMs: 20, rpcTimeoutMs: 500, sendTimeoutMs: 500, ...options.deps });
+    const runner = new CoreRunner({ ...isolated.runnerOptions(isolated.providerHomes), ...options.bins }, { recoveryStore: store, pollMs: 20, rpcTimeoutMs: 500, sendTimeoutMs: 500, ...options.deps });
     const notices: { title: string; body: string }[] = [];
     const orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), notifier: (title, body) => { notices.push({ title, body }); },
       // 막힘 알림은 막힘이 이어진 뒤에 나간다(운영 5초). 여기서는 짧게 두고 알림을 기다린다.
@@ -425,6 +426,34 @@ describe("폴더 신뢰 창", () => {
     await Bun.sleep(60);
     expect(f.notices.filter(n => n.title.includes("확인 필요") || n.body.includes("폴더 신뢰"))).toEqual([]);
     expect(f.store.listActivity(member.id).map(a => a.text).filter(text => text.includes("폴더 신뢰"))).toEqual([]);
+  });
+
+  test("시작 지연: 이 Mac 에 그 CLI 의 로그인 기록이 없으면 로그인을 권한다. 기록이 있거나 모르면 예전 글이고, 코드는 늘 start_not_ready 다", async () => {
+    for (const login of ["no", "yes", "unknown"] as const) {
+      const asked: string[] = [];
+      const f = await fixture({ screen: "Select login method:\n ❯ 1. Claude account with subscription\n", deps: { startNotReadyMs: 80, loginState: provider => { asked.push(provider); return login; } } });
+      const project = await f.orch.createProject({ name: "첫 프로젝트", cwd: f.cwd });
+      const member = await f.orch.createMember(project.id, { name: "결제 연동" });
+      await until("막힘의 까닭", () => f.store.requireMember(member.id).blockedCode === "start_not_ready");
+      await until("알림", () => f.notices.some(n => /시작 지연|확인 필요/.test(n.title)));
+      const note = f.store.requireMember(member.id).statusObservation?.error;
+      if (login === "no") expect(note).toEqual({ code: "start_not_ready", note: ERROR_CODES.observation_start_login.ko });
+      else expect(note?.note).not.toBe(ERROR_CODES.observation_start_login.ko);
+      expect(f.notices.some(n => n.body.includes("로그인"))).toBe(login === "no");
+      // 로그인하지 않았으면 다시 열어 보지 않고 바로 알린다. 관측할 때마다 로그인 기록을 다시 읽지도 않는다.
+      if (login === "no") expect({ asked, notices: f.notices.filter(n => n.body.includes("로그인")).length }).toEqual({ asked: ["claude"], notices: 1 });
+      for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+    }
+  });
+});
+
+describe("AI CLI 를 찾지 못해 띄우지 못할 때", () => {
+  for (const cli of ["claude", "codex", "gemini"] as const) test(`${cli}: 무엇을 설치할지 말하고, reason 으로 그 CLI 를 알려 준다(응답 코드는 예전 그대로)`, async () => {
+    const f = await fixture({ bins: { [`${cli}Bin`]: "iamceo-no-such-cli" } });
+    const project = await f.orch.createProject({ name: "첫 프로젝트", cwd: f.cwd });
+    const failed = await f.orch.createMember(project.id, { name: "결제 연동", cli }).then(() => null, (error: ApiError) => error);
+    expect(failed).toMatchObject({ status: 502, code: "session_start_failed", reason: `${cli}_not_installed`, message: ERROR_CODES[`${cli}_not_installed`].ko });
+    expect(failed!.message).not.toContain("not found");
   });
 });
 

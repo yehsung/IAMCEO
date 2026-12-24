@@ -1061,11 +1061,14 @@ extension CoreRuntime {
 
 struct ProviderRuntime: Codable, Sendable, Equatable {
     var installed: Bool = false
+    /// 0.4.0: 서버 Mac 에 이 CLI 의 로그인 기록이 있는가("yes"·"no"·"unknown"). 옛 서버는 보내지 않는다(nil).
+    var login: String? = nil
 }
 extension ProviderRuntime {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: ModelKey.self)
         installed = try c.decodeIfPresent(Bool.self, forKey: ModelKey("installed")) ?? false
+        login = try? c.decodeIfPresent(String.self, forKey: ModelKey("login"))
     }
 }
 

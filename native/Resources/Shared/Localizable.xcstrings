@@ -1127,6 +1127,16 @@
         }
       }
     },
+    "서버 Mac에 설치한 뒤 다시 확인해 주세요. 이미 설치했다면 실행 환경에서 까닭을 볼 수 있습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install it on the server Mac, then check again. If it's already installed, Runtime shows why it isn't found."
+          }
+        }
+      }
+    },
     "설치하는 패키지가 바뀌어요" : {
       "localizations" : {
         "en" : {
@@ -27463,6 +27473,16 @@
         }
       }
     },
+    "%@ 로그인이 필요합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to %@"
+          }
+        }
+      }
+    },
     "Mac에서 로그인을 준비하는 중입니다…" : {
       "comment" : "0.2.8 AI 계정 로그인(설정 → AI 모델 → AI 계정, 로그인 시트, 사용 한도 카드)",
       "localizations" : {
@@ -27597,6 +27617,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't sign in."
+          }
+        }
+      }
+    },
+    "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 터미널을 열어 로그인하거나, 설정 › AI 모델 › AI 계정에서 로그인한 뒤 팀장을 재웠다가 다시 깨워 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may be stuck because you're not signed in. Open the terminal and sign in, or sign in from Settings › AI models › AI accounts, then put this staff member to sleep and wake it again."
+          }
+        }
+      }
+    },
+    "로그인하지 않으면 프로젝트를 만들어도 총괄이 일을 시작하지 못합니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without signing in, the lead can't start work even after the project is created."
           }
         }
       }
@@ -27779,6 +27819,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The code is copied when you open the sign-in page. It works for 15 minutes."
+          }
+        }
+      }
+    },
+    "로그인 확인 필요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check sign-in"
           }
         }
       }

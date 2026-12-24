@@ -90,7 +90,7 @@ import type { AgentOperationContext, ManualInboxBatch, ManualInboxAckRequest, Ma
 import { coreContextMeasurement, observeCompactBoundary, type CompactBoundaryBaseline } from "./runner/core-context.ts";
 import { readJsonlRange, parseCodexSessionMeta, jsonObject } from "./runner/delivery-evidence.ts";
 import { defaultClaudeHome, findSessionFile, isMissingSessionError } from "./runner/session-files.ts";
-import { providerLaunch } from "./runner/providers.ts";
+import { CLI_NOT_INSTALLED, providerLaunch } from "./runner/providers.ts";
 import { CoreRunner, codexBackgroundTerminals, ensureCoreServer, eofLogBaseline, type CoreCompactState, type CoreRunnerDeps, type CoreRunnerOptions } from "./runner/core.ts";
 import { approvalSummary } from "./runner/core-approval.ts";
 import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
@@ -146,9 +146,9 @@ import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_S
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
 import { newWorktreeId, WorktreeFlows, type CreatedWorktree, type WorktreeDoctorFacts } from "./flows/worktree.ts";
 import { worktreeRosterFields, type MergeAskInput, type TeamMergeInput } from "./flows/worktree-merge.ts";
-import type { DiskFacts } from "./doctor.ts";
-import { probeDisk } from "./doctor.ts";
-import { ERROR_CODES } from "../shared/error-codes.ts";
+import type { DiskFacts, LoginState } from "./doctor.ts";
+import { probeDisk, probeLogin } from "./doctor.ts";
+import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 
 // 전달 글(§4)은 delivery-text.ts 가 만든다. 예전처럼 이 파일에서 가져가는 곳(시험)을 위해 같은 이름으로 내보낸다.
@@ -308,6 +308,8 @@ export interface OrchestratorDeps {
   geminiQuota?: GeminiQuotaReader | null;
   /** 0.3.0 팀장별 작업본: git 실행기(시험은 느린 명령을 흉내 낸 것을 넘긴다). 없으면 서버 PATH 의 git. */
   worktreeGit?: WorktreeGit;
+  /** 0.4.0: 이 Mac 에 그 CLI 의 로그인 기록이 있는가. 운영 조립(createOrchestrator)만 넣는다(시험이 실제 로그인 기록을 읽지 않게). 없으면 싣지 않는다. */
+  loginState?: ((provider: CliProvider) => LoginState) | null;
   /** 0.3.0: 저장 공간 읽기(작업본 15GiB 하한). 없으면 doctor.probeDisk. 시험은 넉넉한 값을 넘긴다. */
   disk?: (path: string) => DiskFacts | null;
   /** 0.3.0: 작업본 쓰기 허용 판정에 쓰는 환경(IAMCEO_WORKTREE_WRITES). 없으면 process.env. */
@@ -379,6 +381,11 @@ export interface RosterEntry {
 }
 
 /** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. 0.3.0: 비서도 같다(상한이 다 차도 대표 글이 바로 들어간다). */
+/** 세션을 띄우지 못한 까닭을 문장 뒤에 붙인다. CLI 를 찾지 못한 것이면 무엇을 할지 적은 고정 문장만 싣고 reason 으로 가른다(영어 화면이 그 코드의 영어 문장으로 바꾼다). */
+function launchFailure(status: number, code: ErrorCode, prefix: string, error: unknown): ApiError {
+  const reason = error instanceof CoreError ? error.reason : undefined, message = (error as Error).message;
+  return reason && (Object.values(CLI_NOT_INSTALLED) as ErrorCode[]).includes(reason) ? new ApiError(status, message, code, reason) : new ApiError(status, `${prefix}: ${message}`, code);
+}
 function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root" || kind === "secretary"; }
 /** 0.2.14: 시작 지연(start_not_ready)으로 스스로 다시 여는 것은 한 팀장에 이 시간 안에 한 번. */
 const START_RETRY_WINDOW_MS = 30 * 60_000;
@@ -654,7 +661,7 @@ export interface AssemblyOverrides {
   runner?: Partial<CoreRunnerOptions>;
   /** CoreRunner 의 간격·제한 시간. 저장소 포트(recoveryStore·compactStore·repair·quiescence)는 덮어쓸 수 없다. */
   runnerDeps?: Omit<CoreRunnerDeps, "recoveryStore" | "compactStore" | "repair" | "quiescence">;
-  orchestrator?: Pick<OrchestratorDeps, "agentTools" | "timings" | "notifier" | "providerHomes" | "apiRecovery" | "serverUrl" | "geminiModels">;
+  orchestrator?: Pick<OrchestratorDeps, "agentTools" | "timings" | "notifier" | "providerHomes" | "apiRecovery" | "serverUrl" | "geminiModels" | "loginState">;
 }
 
 /**
@@ -675,7 +682,9 @@ export function createOrchestrator(config: Config, store: Store, overrides: Asse
   // toolPermission(K, E2): 이 서버가 띄우는 Claude 팀장에게 도구 승인 훅을 넣는다(묻지 않기 팀장 제외, providers.ts).
   // Gemini 팀장이 띄우는 Antigravity CLI(agy)와 그 자료 폴더도 넘긴다. geminiHome 은 설정에 적었을 때만 있다(없으면 실행기가 기본 자리를 쓴다).
   const runnerOptions = { contextHome: config.home, coreBin: config.coreBin, socketPath: config.coreSocket, session: "iamceo", stateDir: join(config.home, "core-state"), configDir: join(config.home, "core-config"), claudeBin: config.claudeBin, codexBin: config.codexBin, geminiBin: config.geminiBin, geminiHome: config.geminiHome, toolPermission: true, ...overrides.runner };
+  const loginState = overrides.orchestrator?.loginState ?? loginStateReader(config) ?? undefined;
   runners.set("core", new CoreRunner(runnerOptions, {
+    loginState,
     startQuietMs: CORE_START_QUIET_MS,
     ...overrides.runnerDeps,
     recoveryStore: store,
@@ -685,7 +694,7 @@ export function createOrchestrator(config: Config, store: Store, overrides: Asse
     // still be running; see Orchestrator.dispatchQuiescence for when it is over.
     quiescence: (memberId, dispatch) => orchestrator?.dispatchQuiescence(memberId, dispatch) ?? { originalWrite: dispatch.transportState === "rejected" ? "rejected" : dispatch.transportState === "accepted" ? "settled" : "unresolved", externalInput: null },
   }));
-  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
+  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), loginState, ...overrides.orchestrator, config, store, runners, deliveryRecovery });
   return orchestrator;
 }
 
@@ -718,6 +727,19 @@ function geminiQuotaReader(config: Pick<Config, "home" | "geminiBin">): GeminiQu
 }
 
 /** 인자로 넘기므로 글에 무엇이 있어도 AppleScript 로 해석되지 않는다. */
+/** 운영 조립의 로그인 기록 읽기(doctor.probeLogin, 있는지만 본다). 화면이 자주 물으므로 10초 동안 기억한다. 시험에서는 만들지 않는다: 이 Mac 의 실제 기록을 읽으면 안 된다. */
+function loginStateReader(config: Pick<Config, "claudeHome" | "codexHome">): ((provider: CliProvider) => LoginState) | null {
+  if (process.env.IAMCEO_TEST === "1" || process.env.NODE_ENV === "test") return null;
+  const seen = new Map<CliProvider, { at: number; state: LoginState }>();
+  return provider => {
+    const known = seen.get(provider);
+    if (known && Date.now() - known.at < 10_000) return known.state;
+    const state = probeLogin(provider, { claudeHome: config.claudeHome, codexHome: config.codexHome });
+    seen.set(provider, { at: Date.now(), state });
+    return state;
+  };
+}
+
 function macNotifier(): ((title: string, body: string) => void) | undefined {
   if (process.platform !== "darwin" || process.env.IAMCEO_TEST === "1") return undefined;
   return (title, body) => {
@@ -1165,6 +1187,7 @@ export class Orchestrator implements OrchestratorApi {
       timings: this.timings,
       closed: () => this.closed,
       coreRunner: () => this.runners.get("core"),
+      loginState: deps.loginState ?? null,
       session: memberId => this.runtime(memberId),
       pendingLifecycle: memberId => this.pendingLifecycle(memberId),
       runnerOf: member => this.runnerOf(member),
@@ -2979,7 +3002,7 @@ export class Orchestrator implements OrchestratorApi {
         // 결재함 승인 훅도 실행기와 같게 싣는다(아니면 이 검사가 떠 있는 세션의 훅 설정에서 승인 부분을 지운다).
         const bins = target.cli === "gemini" ? { ...this.config, contextHome: this.config.home, toolPermission: targetRunner.toolPermissionHooks } : this.config;
         try { providerLaunch(this.launchMember(target, project), this.writeRunFiles(target, project, !!target.sessionId), bins); }
-        catch (e) { throw new ApiError(400, `CLI 설정을 적용할 수 없습니다: ${(e as Error).message}`, "cli_config_failed"); }
+        catch (e) { throw launchFailure(400, "cli_config_failed", "CLI 설정을 적용할 수 없습니다", e); }
       }
       // 사용 한도 메뉴가 떠 있으면 Esc 로만 닫는다. 끝내는 동안(closing) 온 턴 끝 이벤트는 버려지므로, 닫으며 끝난 턴이 한도 보류를 다시 걸지 않는다.
       const menuClosed = usage ? await this.usageSwitch.closeUsageMenu(member) : false;
@@ -4394,7 +4417,7 @@ export class Orchestrator implements OrchestratorApi {
               this.judged(member.id, "runner_off");
             } else if (this.backendOf(member) !== "core" || (e instanceof CoreError && !e.uncertain && !["starting_unknown", "conflict", "unknown"].includes(e.kind))) this.abandonSpawn(member.id);
           } catch (cleanup) { console.error("세션 기동 실패 정리 오류:", member.id, cleanup); }
-          finally { reject(new ApiError(502, `세션을 띄우지 못했습니다: ${(e as Error).message}`, "session_start_failed")); }
+          finally { reject(launchFailure(502, "session_start_failed", "세션을 띄우지 못했습니다", e)); }
         });
       });
     });
@@ -7389,10 +7412,18 @@ export class Orchestrator implements OrchestratorApi {
     if (notify) this.scheduleBlockedNotice(member.id, key);
   }
 
+  private startNeedsLogin(member: Member): boolean { return member.statusObservation?.error?.note === ERROR_CODES.observation_start_login.ko; }
+  /** 시작 지연 알림. 이 Mac 에 그 CLI 의 로그인 기록이 없으면(관측의 메모) 로그인을 권한다. */
+  private notifyStartSlow(member: Member): void {
+    const login = this.startNeedsLogin(member);
+    this.notifyInbox(textRef(login ? "notice.check_needed.title" : "notice.start_slow.title", { name: member.name }), textRef(login ? "notice.start_login" : "notice.start_slow"));
+  }
+
   /** start_not_ready 로 막힌 팀장을 한 번 재우고 같은 대화로 다시 깨운다. 그렇게 하기로 했으면 true(알림은 그 결과에 맡긴다). */
   private retryStartNotReady(member: Member): boolean {
     const last = this.startRetries.get(member.id) ?? 0;
     if (member.origin !== "runner" || this.backendOf(member) !== "core" || !member.sessionId || Date.now() - last < START_RETRY_WINDOW_MS || this.closed || this.recovering) return false;
+    if (this.startNeedsLogin(member)) return false; // 로그인하지 않았으면 다시 열어도 같은 창이다. 바로 로그인을 권한다.
     if (this.store.inputState(member.id).lease) return false; // 대표가 터미널을 잡고 있다: 손대지 않고 알린다.
     this.startRetries.set(member.id, Date.now());
     console.warn(`${member.name}: 띄운 뒤 준비를 알리지 않아 같은 대화로 한 번 다시 엽니다`);
@@ -7414,7 +7445,7 @@ export class Orchestrator implements OrchestratorApi {
         console.warn(`${member.name}: 다시 열지 못했습니다(시작 지연):`, (e as Error).message);
         const now = this.store.getMember(member.id);
         if (now?.status === "blocked") this.scheduleBlockedNotice(member.id, now.blockedCode ?? "blocked");
-        else if (now?.status === "asleep") this.notifyInbox(textRef("notice.start_slow.title", { name: now.name }), textRef("notice.start_slow"));
+        else if (now?.status === "asleep") this.notifyStartSlow(now);
       }
     })(), 0);
     return true;
@@ -7506,7 +7537,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 무엇을 승인할지 알림에 같이 싣는다. 창을 못 읽으면 예전 문구다. */
   private async notifyBlocked(member: Member): Promise<void> {
     // 승인 창이 아닌 막힘은 승인 대기라고 알리지 않는다.
-    if (member.blockedCode === "start_not_ready") return this.notifyInbox(textRef("notice.start_slow.title", { name: member.name }), textRef("notice.start_slow"));
+    if (member.blockedCode === "start_not_ready") return this.notifyStartSlow(member);
     if (member.blockedCode === "trust_dialog_unrecognized") return this.notifyInbox(textRef("notice.check_needed.title", { name: member.name }), textRef("notice.trust_unreadable"));
     // 0.2.10: Antigravity CLI 의 로그인·첫 설정(약관·데이터 수집 동의)은 승인 창이 아니다. 사람이 터미널에서 직접 끝낸다(서버는 그 화면에 키를 보내지 않는다).
     if (member.blockedCode === "gemini_setup") return this.notifyInbox(textRef("notice.check_needed.title", { name: member.name }), textRef("notice.gemini_setup"));

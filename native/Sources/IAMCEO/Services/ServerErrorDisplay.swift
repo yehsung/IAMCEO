@@ -4,6 +4,7 @@ import Foundation
 ///
 /// - 한국어 화면: 받은 문장을 그대로 쓴다(바꾸기 전과 같다).
 /// - 영어 화면: 문장이 그 코드의 대표 문장(ServerErrorText.ko)과 같으면 그 코드의 영어 문장을 쓴다.
+///   '<대표 문장>: <까닭·경로>' 꼴이면 앞의 문장만 영어로 바꾸고 뒤는 그대로 둔다(0.4.0. 예: 폴더가 없습니다: /path).
 ///   이름·숫자가 끼어들어 대표 문장과 다르거나, 코드가 없는 옛 서버의 문장은 받은 그대로 둔다(뜻을 지어내지 않는다).
 /// - 실행 엔진의 터미널 거절(core_*)은 서버 문장이 영어 내부 문구라, 영어 화면에서는 코드의 문장을 늘 쓴다.
 extension ServerErrorText {
@@ -14,6 +15,7 @@ extension ServerErrorText {
         for candidate in [reason, code].compactMap({ $0 }) {
             guard let entry = table[candidate] else { continue }
             if alwaysFromCode.contains(candidate) || normalized(message) == normalized(entry.ko) { return entry.en }
+            if let swapped = swappedHead(message, entry) { return swapped }
         }
         return message
     }
@@ -29,9 +31,19 @@ extension ServerErrorText {
     /// 영어 화면에서 그 영어 문장(폴더는 그대로). 그 밖(CLI 원문 등)은 받은 그대로.
     static func displayObservation(_ note: String, code: String, language: AppLanguage = AppLanguage.current) -> String {
         guard language == .en, let entry = table["observation_" + code] else { return note }
+        // 0.4.0: 시작 지연은 로그인 기록이 없을 때 다른 문장으로 온다(코드는 같다).
+        if code == "start_not_ready", isStartLogin(note), let login = table["observation_start_login"] { return login.en }
         if normalized(note) == normalized(entry.ko) { return entry.en }
+        return swappedHead(note, entry) ?? note
+    }
+
+    /// 시작 지연의 메모가 '로그인하지 않아서일 수 있다'는 문장인가(서버 Mac 에 그 CLI 의 로그인 기록이 없다).
+    static func isStartLogin(_ note: String?) -> Bool { note.map { matches($0, code: "observation_start_login") } ?? false }
+
+    /// '<대표 문장>: <꼬리>' 의 앞 문장만 영어로. 그 꼴이 아니면 nil.
+    private static func swappedHead(_ text: String, _ entry: (ko: String, en: String)) -> String? {
         let head = entry.ko + ": "
-        return note.hasPrefix(head) ? entry.en + ": " + String(note.dropFirst(head.count)) : note
+        return text.hasPrefix(head) ? entry.en + ": " + String(text.dropFirst(head.count)) : nil
     }
 
     private static let noteCodes: [String: String] = {

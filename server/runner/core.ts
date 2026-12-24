@@ -24,7 +24,7 @@ import { geminiInjectDir, geminiMcpServerName } from "./gemini-inject.ts";
 import { validWindow } from "./context.ts";
 import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON, CLAUDE_SUBSCRIPTION_ERROR, claudeHookTurn, claudeTailBaseline, readClaudeTurn, type ClaudeHookTurnState, type ClaudeTurnCursor, type ClaudeTurnError } from "./claude-turn.ts";
 import { defaultClaudeHome, findSessionFile } from "./session-files.ts";
-import { readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type CodexSubagentState, type SubagentReading } from "./subagents.ts";
+import { claudeSubagentWrittenAt, readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type CodexSubagentState, type SubagentReading } from "./subagents.ts";
 import { CoreError, coreRpc, coreSocketPath, type CoreHello, type CoreTerminal } from "./core-client.ts";
 import { GEMINI_LAUNCH_LABEL, providerFor, providerLaunch, isProviderArgv, type CoreProvider, type ProviderBins } from "./providers.ts";
 import { codexBindingMarker, discoverCodexSession, observeCompactBoundary, type CodexBindingCursor, type CompactBoundaryBaseline, type CompactBoundaryCursor } from "./core-context.ts";
@@ -1556,6 +1556,14 @@ export class CoreRunner implements FullRunner {
       const stat = statSync(path);
       return stat.isFile() ? new Date(stat.mtimeMs).toISOString() : null;
     } catch { return null; }
+  }
+  /**
+   * 0.4.0: 이 Claude 팀장의 서브에이전트 기록이 마지막으로 쓰인 때(ms). 폴더를 훑으므로 30분째 조용해 보이는 팀장을 대표에게 알리기 직전에만 부른다. 없거나 모르면 null.
+   */
+  subagentWrittenAt(memberId: string): number | null {
+    const track = this.tracks.get(memberId);
+    if (!track?.sessionId || providerFor(track.member) !== "claude") return null;
+    return claudeSubagentWrittenAt(join(this.providerHome(track.member), "projects"), transcriptPath(track.member.cwd, track.sessionId, this.providerHome(track.member)), track.sessionId);
   }
   private turnBusy(track: Track): boolean {
     return track.pending || track.uncertain || track.restorePending || track.completing || track.status === "working" || !!track.compact && !["failed", "succeeded"].includes(track.compact.phase);

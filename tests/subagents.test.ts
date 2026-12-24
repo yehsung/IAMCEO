@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, appendFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type ClaudeSubagentResult, type CodexSubagentState } from "../server/runner/subagents.ts";
+import { claudeSubagentWrittenAt, readClaudeSubagents, readCodexSubagents, type ClaudeSubagentCursor, type ClaudeSubagentResult, type CodexSubagentState } from "../server/runner/subagents.ts";
 import { transcriptPath } from "../server/runner/transcript.ts";
 import type { AgentToolsImpl, PostInput } from "../server/orchestrator.ts";
 import type { RunnerEvent } from "../server/runner/types.ts";
@@ -477,4 +477,19 @@ describe("서브에이전트만 일하는 동안의 Claude 팀장", () => {
     // 상태는 그대로(쉬는 중)여도 서브에이전트가 생기면 프로젝트 요약이 다시 나간다(앱의 '일하는 중' 수).
     await next.waitFor("요약 사건", () => summaries.some(list => list.find(p => p.id === next.project.id)?.subagentWorkingCount === 1));
   }, 40_000);
+});
+
+describe("서브에이전트 기록이 마지막으로 쓰인 때(30분 지연 알림)", () => {
+  test("본 기록이 아니라 서브에이전트·워크플로 안 에이전트의 기록 가운데 가장 늦은 때이고, 없으면 null", () => {
+    const root = mkdtempSync(join(tmpdir(), "iamceo-subagent-at-")), transcript = join(root, "work", "s1.jsonl");
+    mkdirSync(dirname(transcript), { recursive: true }); writeFileSync(transcript, "{}\n");
+    expect(claudeSubagentWrittenAt(root, transcript, "s1")).toBeNull();
+    const base = join(root, "work", "s1", "subagents"), run = join(base, "workflows", "wf_1");
+    mkdirSync(run, { recursive: true });
+    expect(claudeSubagentWrittenAt(root, transcript, "s1")).toBeNull();
+    const put = (path: string, at: number) => { writeFileSync(path, "{}\n"); utimesSync(path, at, at); };
+    put(join(base, "agent-a.jsonl"), 1_000); put(join(run, "agent-b.jsonl"), 2_000); put(join(base, "agent-a.meta.json"), 3_000);
+    expect(claudeSubagentWrittenAt(root, transcript, "s1")).toBe(2_000_000);
+    expect(claudeSubagentWrittenAt(join(root, "other"), transcript, "s1")).toBeNull();
+  });
 });

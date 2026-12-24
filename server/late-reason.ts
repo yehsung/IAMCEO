@@ -26,8 +26,12 @@ const REASONS: Partial<Record<PumpVerdictCode, LateReason>> = {
   config_failed: CONFIG,
   parallel_failed: CONFIG,
 };
-/** 잠깐이면 정상인 판정: 정체 점검이 기한을 넘겼다고 적은 것만 까닭으로 말한다. */
-const NEEDS_OVERDUE: ReadonlySet<string> = new Set<PumpVerdictCode>(["compacting", "waking", "session_busy"]);
+/**
+ * 잠깐이면 정상인 판정: 정체 점검이 기한(pump-verdict.ts verdictPatience: 압축 12분, 깨우기·세션 처리 5분)을 넘겼다고 적은 것만 까닭으로 말한다.
+ * 그 기한 안에는 '30분 넘게 전달되지 않았습니다'도 보내지 않는다(Orchestrator.noticeDelayed): 2분이면 막힘으로 알려, 긴 일을 마친 팀장이 대화를
+ * 압축하는 몇 분 동안에도 경고가 나갔다(12-23·12-25 라이브 세 번).
+ */
+export const NEEDS_OVERDUE: ReadonlySet<string> = new Set<PumpVerdictCode>(["compacting", "waking", "session_busy"]);
 const SILENT = reason("late.silent", "late.silent_do");
 
 /** silent: 도는 실행이 30분 넘게 진전이 없다(Orchestrator.silentRun). 그때는 판정이 '일하는 중'이어도 까닭이 된다. */

@@ -21,7 +21,7 @@
 // Codex 실측(0.16x): 네이티브 서브에이전트는 자기 rollout 을 가진다. 첫 줄 session_meta.payload.source.subagent.thread_spawn.parent_thread_id 가
 //   부모 세션을 가리키고, 일은 event_msg task_started → task_complete(중단은 turn_aborted)다. 부모는 자식이 일하는 동안 대개 자기 턴을 열어 둔다.
 //   자식이 끝 사건 없이 끝나는 길(부모 턴 중단·close_agent)은 실측하지 못했다: 열린 자식의 수는 추정(estimated)이고, 0 일 때만 exact 다.
-import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, statSync, type Dirent } from "node:fs";
 import { dirname, join } from "node:path";
 import { isTurnInput } from "./claude-turn.ts";
 import { jsonObject, providerLogPath, readJsonlRange, type JsonlCursor } from "./delivery-evidence.ts";
@@ -224,6 +224,25 @@ function takeClaude(state: ClaudeSubagentCursor, entry: Record<string, unknown>,
   }
   if (isTurnInput(entry)) state.open = true;
   return true;
+}
+
+/** <세션>/subagents 아래 기록(jsonl) 가운데 가장 늦게 쓰인 때(ms). 워크플로 안의 에이전트까지 본다. 폴더가 없거나 읽지 못하면 null. */
+export function claudeSubagentWrittenAt(root: string, transcript: string, sessionId: string): number | null {
+  const base = join(dirname(transcript), sessionId, "subagents");
+  // 세션 폴더가 기록 폴더 밖(심볼릭 링크)이면 읽지 않는다.
+  if (!existsSync(base) || !providerLogPath(root, base)) return null;
+  let latest: number | null = null;
+  const visit = (dir: string, depth: number): void => {
+    let entries: Dirent[];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (entry.isDirectory()) { if (depth < 3) visit(join(dir, entry.name), depth + 1); continue; }
+      if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+      try { latest = Math.max(latest ?? 0, lstatSync(join(dir, entry.name)).mtimeMs); } catch { /* 방금 지워졌다 */ }
+    }
+  };
+  visit(base, 0);
+  return latest;
 }
 
 /** 이 CLI 가 띄우고 아직 끝나지 않은 워크플로 실행과 그 안에서 돌고 있는 에이전트 수(실행 기록에서 센 추정). */

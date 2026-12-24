@@ -123,7 +123,7 @@ import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "
 import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { type BackupHealth, SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
-import { lateReason } from "./late-reason.ts";
+import { lateReason, NEEDS_OVERDUE } from "./late-reason.ts";
 import { BuildLane, installBuildLane } from "./build-lane.ts";
 import { DraftClear } from "./cards/draft-clear.ts";
 import { geminiInjectDir } from "./runner/gemini-inject.ts";
@@ -5566,6 +5566,8 @@ export class Orchestrator implements OrchestratorApi {
       });
       return;
     }
+    // 0.4.0: 압축·깨우기·세션 처리는 정해진 기한 안이면 정상으로 하던 일이다. 알리지 않고 다음 점검에서 다시 본다(기한을 넘기면 overdueAt 이 적힌다).
+    if (verdict && !verdict.overdueAt && NEEDS_OVERDUE.has(verdict.code)) return;
     // 잠깐의 사유는 막힘으로 알리지 않는다(기한을 넘긴 판정·진전 없는 실행은 곧바로 알린다).
     if (!silent && verdict && !verdict.overdueAt && now - Date.parse(verdict.since) < DELAY_BLOCK_SETTLE_MS) return;
     const code = d.kind === "answer" ? (live ? "chat.owner_answer_late_plain" : "chat.owner_answer_late") : d.kind === "user_message" ? (live ? "chat.owner_message_late_plain" : "chat.owner_message_late")
@@ -5593,7 +5595,11 @@ export class Orchestrator implements OrchestratorApi {
     const run = this.store.listPendingExecutions().filter(r => r.memberId === member.id && r.identity.sessionGeneration === generation).at(-1);
     if (!run || this.builds.waitOf(member.id)) return false;
     const last = Date.parse(run.lastProgressAt ?? run.startedAt ?? run.inputReceivedAt ?? run.createdAt);
-    return Number.isFinite(last) && now - last >= DELAY_SILENT_RUN_MS;
+    if (!Number.isFinite(last) || now - last < DELAY_SILENT_RUN_MS) return false;
+    // 0.4.0: 맡긴 서브에이전트를 기다리는 동안에는 Claude 의 본 기록이 늘지 않는다. 서브에이전트의 기록이 늘고 있으면 일하는 중이다.
+    const runner = this.runners.get(this.backendOf(member));
+    const helper = runner instanceof CoreRunner ? runner.subagentWrittenAt(member.id) : null;
+    return helper === null || now - helper >= DELAY_SILENT_RUN_MS;
   }
 
   /**

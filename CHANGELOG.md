@@ -27,6 +27,9 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **Gemini가 없어도 비서를 바로 쓸 수 있습니다.** 비서 모드를 처음 켤 때 Gemini가 설치되지 않았거나 로그인되어 있지 않으면 Claude, 그다음 Codex를 골라 두고 까닭을 알려 줍니다. 이미 고른 AI는 바꾸지 않습니다. 쓸 수 있는 AI가 하나도 없으면 무엇을 해야 하는지 알려 줍니다.
 - **Claude와 Codex 비서는 빨리 답하도록 가벼운 설정으로 시작합니다.** 모델을 직접 고르면 그 모델을 씁니다.
 - **Codex 비서의 답이 대화에 바로 보이지 않던 문제를 고쳤습니다.** 답을 다시 묻느라 사용량을 한 번 더 쓰던 것도 없어졌습니다.
+- **전송이 확인되지 않은 메시지를 알아서 챙깁니다(iPhone, Mac).** '확인 중'으로 표시하고 한 번 저절로 다시 보내며, 뒤에 쓴 글은 순서를 지켜 기다립니다. iPhone에서 앱을 닫은 뒤에도 보내지 못한 글이 남아 있으면 30분 뒤 알려 줍니다.
+- **어디까지 읽었는지 대화에 줄로 표시합니다.** 말풍선에서 필요한 부분만 골라 복사할 수도 있습니다.
+- **끝난 일에 덧붙인 말을 취소하면 덧붙인 부분만 취소합니다.** 앞서 끝난 일은 그대로 둡니다.
 
 결재
 
@@ -36,6 +39,8 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 독립된 작업 공간(작업본)에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 반영·push·배포를 하지 않도록 막습니다(실수를 막기 위한 안전장치이며 완벽한 차단은 아닙니다).
 - **카드를 눌러 팀장의 작업을 기준 브랜치에 반영합니다(팀장별 작업본).** 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
 - **내용이 긴 승인 카드에서 앱이 멈추던 문제와, iPhone에서 빠른 답변 버튼이 눌리지 않던 문제를 고쳤습니다.**
+- **결재함에서 붙인 첨부가 대화의 결재 카드로 답해도 함께 갑니다.** 팀장이 카드를 고쳐 다시 올리면 쓰던 메모와 첨부를 새 카드로 옮길 수 있습니다.
+- **알림이나 위젯을 누르면 떠 있던 창을 닫고 그 화면으로 갑니다(iPhone).** 적던 내용이 있으면 먼저 묻습니다. 앱을 보는 중에도 다른 프로젝트의 결재·승인·오류를 알려 주고, 이미 답한 알림은 지웁니다.
 - **AI 사용 한도가 갑자기 낮게 보이던 문제를 고쳤습니다.** 쉬고 있던 팀장이 예전에 받은 한도를 다시 보내면, 실제로는 90%인데 37%처럼 보일 때가 있었습니다. 이제 방금 AI를 사용한 팀장이 알려 준 값만 씁니다.
 - **AI 사용 한도의 5시간과 주간을 늘 함께 보여 줍니다.** Gemini만 더 많이 쓴 한도 하나를 보여 줘서 기준이 바뀌는 것처럼 보였습니다. 막 초기화된 한도는 '초기화됨'으로 표시합니다.
 
@@ -57,6 +62,8 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **Claude 팀장이 토큰을 덜 씁니다.** 1만 6천 자가 넘는 명령 출력은 앞부분만 대화에 넣고, 자주 쓰지 않는 기본 스킬은 이름만 싣습니다. 직접 해 둔 Claude 설정은 바꾸지 않습니다.
 - **비서 모드에서 PM에게 하는 보고는 모두 IAMCEO를 거칩니다.** Claude 세션끼리 직접 보낸 메시지는 PM이 받지 않습니다. PM 지침을 고쳐 쓰는 프로젝트에서는 이 내용을 PM 지침 파일(`pm.extra.md`)에도 적으라고 알려 줍니다.
 - **작업본을 만들지 못하면 이유를 알려 줍니다.** 오래 밀려 있던 지난 안내는 새 소식처럼 전하지 않고 정리합니다.
+- **팀장이 정상으로 일하고 있는데 '30분 넘게 전달되지 않았습니다'라고 알리던 문제를 고쳤습니다.** 대화를 압축하는 몇 분이나 서브에이전트를 오래 쓰는 동안에는 경고하지 않습니다. 압축을 마치고 바로 다음 일을 시작한 팀장을 계속 '압축 중'으로 보던 것도 고쳤습니다.
+- **설치나 로그인이 안 된 AI CLI를 어떻게 준비하는지 알려 줍니다.** API 키나 게이트웨이로 Claude를 쓰는 경우에는 로그인하라고 하지 않습니다.
 
 iPhone
 
@@ -64,6 +71,8 @@ iPhone
 - **보기만 할 때도 한 손가락으로 터미널을 움직입니다.** 화면보다 넓고 긴 터미널을 상하좌우로 옮기고, 위로 계속 스크롤하면 버튼 없이 지난 내용으로 이어집니다. 전체 화면을 쓰는 CLI에서 지난 내용을 보는 동안에는 보낸 지시가 잠시 대기하고, 맨 아래로 돌아오거나 한동안 손대지 않으면 저절로 이어집니다. 그 사이 다른 기기에서 입력을 시작하거나 승인에 답하면 그쪽을 먼저 처리합니다. 위쪽 내용을 보는 동안에는 새 출력이 들어와도 스크롤 위치가 그대로 유지됩니다. 화면이 좌우로 밀리거나 키보드가 오르내릴 때마다 다시 그려지던 문제도 고쳤습니다. 보기만 해도 팀장의 터미널 크기가 바뀌던 문제는 실행 엔진을 다시 시작한 뒤부터 해결됩니다.
 - **자료의 영상과 음악이 무음 모드에서도 소리가 납니다.** AI 계정 화면은 마지막 상태로 바로 열립니다.
 - **상태 표시줄을 탭해 대화 맨 위로 가면 그 자리에 머뭅니다.** iOS 17.4 이상에서 됩니다.
+- **처음 연결하기가 쉬워졌습니다.** Tailscale 연결용 QR 코드를 바로 보여 주고, 무엇을 켜야 하는지 알려 줍니다. iPhone 첫 화면에서 Mac 앱과 Tailscale을 받는 곳도 안내합니다. Tailscale이 꺼져 있으면 알려 줍니다.
+- **대화와 자료의 이미지를 더 가볍게 불러옵니다.** 원본을 열지 못하면 이유를 알려 줍니다.
 - **터미널을 열었을 때 가끔 화면이 비어 있던 문제를 고쳤습니다.** 서버에 연결되기 전에 열어도 연결되면 바로 나옵니다. 화면이 제때 오지 않으면 다시 요청하고, 기다리는 동안에는 빈 화면 대신 상태를 보여 줍니다. Mac 앱도 같습니다.
 
 저장 공간과 백업
@@ -386,6 +395,9 @@ Working with the assistant
 - **The assistant works without Gemini.** If Gemini isn't installed or signed in when you first turn on assistant mode, Claude is selected, then Codex, and the app tells you why. An AI you already chose is never changed. If none is available, the app tells you what to do.
 - **Claude and Codex assistants start with lighter settings so they answer quickly.** If you pick a model yourself, that model is used.
 - **Fixed answers from a Codex assistant not appearing in the chat right away.** It also no longer spends an extra turn asking for the answer again.
+- **Messages that weren't confirmed are looked after (iPhone, Mac).** They show as being checked and are resent once automatically, and later messages wait their turn. If something is still unsent after you leave the iPhone app, you are reminded 30 minutes later.
+- **A line in the chat shows where you left off.** You can also select just part of a message to copy.
+- **Canceling something you added to finished work cancels only the addition.** The work that was already done stays.
 
 Decisions
 
@@ -395,6 +407,8 @@ Decisions
 - **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own worktree start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).
 - **Merge a staff member's work by pressing a card (per-staff worktrees).** You are told early when two staff members are changing the same file.
 - **Fixed the app freezing on long approval cards, and quick replies on iPhone that didn't respond to taps.**
+- **Files attached in Decisions are sent even when you answer from the card in the chat.** If a staff member replaces the card, you can carry your note and files over to the new one.
+- **Tapping a notification or widget closes whatever is open and takes you there (iPhone).** If you were writing something, the app asks first. While you use the app it also tells you about decisions, approvals and errors in other projects, and clears notifications you have already answered.
 - **Fixed AI usage limits that suddenly looked too low.** An idle lead could report an old limit again, so 90% could show up as 37%. IAMCEO now only trusts numbers from a lead that has just used its AI.
 - **AI usage always shows the 5-hour and weekly limits together.** Gemini used to show only whichever was fuller, so the number seemed to switch. A limit that has just reset now says so.
 
@@ -416,6 +430,8 @@ Team
 - **Claude staff use fewer tokens.** Only the beginning of command output over 16,000 characters goes into the conversation, and built-in skills that are hardly used are listed by name only. Claude settings you chose yourself are left alone.
 - **In assistant mode every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions. If you edit the lead's rules, you are told to add them to `pm.extra.md` too.
 - **When a worktree can't be created, you see why.** Old notices that waited too long are withdrawn instead of arriving as if they were new.
+- **Fixed "not delivered for over 30 minutes" warnings while staff were working normally.** There is no warning during the few minutes it takes to compact a conversation, or during long subagent work. Staff who went straight on to the next task after compacting are no longer shown as still compacting.
+- **If an AI CLI isn't installed or signed in, the app shows how to set it up.** You are no longer told to sign in when you use Claude with an API key or a gateway.
 
 iPhone
 
@@ -423,6 +439,8 @@ iPhone
 - **Move around the terminal with one finger, even while only watching.** Pan a terminal that is wider and taller than the screen in any direction, and keep scrolling up to reach earlier output without pressing a button. With full-screen CLIs, instructions you send wait while you look back and continue once you return to the bottom or stop scrolling for a while. New output no longer moves the screen while you look back. The terminal also no longer slides sideways or redraws whenever the keyboard opens or closes. Watching a terminal no longer changes its size for the staff member once the engine has started again.
 - **Videos and music in Files play with sound, even in silent mode.** The AI accounts screen opens right away with the last known state.
 - **Tapping the status bar to jump to the top of a chat now stays there.** Needs iOS 17.4 or later.
+- **Easier first connection.** The QR code for connecting over Tailscale appears right away, along with what needs to be turned on. The first screen on iPhone shows where to get the Mac app and Tailscale, and you are told when Tailscale is off.
+- **Pictures in chats and Files load lighter copies.** If the original can't be opened, the app tells you why.
 - **Fixed terminals that sometimes opened blank.** A terminal opened before the app reaches the server now appears as soon as it connects. If the screen doesn't arrive in time the app asks again, and it shows the status instead of a blank screen while you wait. The same goes for the Mac app.
 
 Storage and backups

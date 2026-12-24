@@ -253,9 +253,17 @@ describe("30분 지연 알림을 사유별로(D1-3·D5-2·D1-1)", () => {
     expect(mac).toHaveLength(0);
     // 총괄에게는 깨우지 않는 사본(막힌 것이 아니라는 말과 함께).
     expect(t.store.listPending(t.lead.id).filter(x => x.text.includes("막힌 것이 아니라 차례를 기다리는 것입니다")).map(x => x.wake)).toEqual([false]);
-    // 같은 전달이 뒤에 진짜로 막혔다(압축이 끝을 못 알아본 채 2분 넘게).
+    // 일이 끝나고 대화를 압축하는 몇 분은 정상이다. 기한 안에는 막힘으로 알리지 않는다(12-25 라이브: 2분 만에 경고가 나갔다). 깨우기·세션 처리도 같다.
+    for (const code of ["compacting", "waking", "session_busy"] as const) {
+      t.store.recordPumpVerdict(w.id, { code });
+      ageVerdict(t, w.id, now - 4 * 60_000);
+      t.orch.notifyDelayedDeliveries(now + 30_000);
+    }
+    expect(t.store.listMessages(t.project.id).filter(m => m.kind === "막힘")).toHaveLength(0);
+    // 같은 전달이 뒤에 진짜로 막혔다(압축이 끝을 못 알아본 채 12분 넘게).
     t.store.recordPumpVerdict(w.id, { code: "compacting" });
-    ageVerdict(t, w.id, now - 3 * 60_000);
+    ageVerdict(t, w.id, now - 13 * 60_000);
+    t.store.detectDeliveryStalls(now);
     t.orch.notifyDelayedDeliveries(now + 60_000); t.orch.notifyDelayedDeliveries(now + 90_000);
     expect(t.store.listMessages(t.project.id).filter(m => m.textCode === "chat.owner_message_late").map(m => m.kind)).toEqual(["막힘"]);
     expect(t.push.listEvents().filter(e => e.kind === "report_blocked")).toHaveLength(1);

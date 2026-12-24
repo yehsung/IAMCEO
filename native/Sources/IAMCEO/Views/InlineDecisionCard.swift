@@ -294,6 +294,13 @@ struct InlineDecisionCard: View {
         error = nil
         if option.needsNote && memo.isEmpty { openSheet() } else { choice = option.k }
     }
+    /// 0.4.0: 추천안으로 먼저 진행. '이대로 좋아요'는 그 답을 바로 보낸다(쓰던 메모도 함께).
+    private var provisionalLine: some View {
+        ProvisionalLine(decision: decision, locked: busy || lockReason != nil) {
+            guard let option = decision.options.first(where: { $0.k == decision.provisional?.choice }) else { return }
+            Task { await submit(option) }
+        }
+    }
     /// 배경의 첫 문장 하나.
     private var gist: String? { DecisionRisk.sentences(decision.shownDetail).first }
 
@@ -324,6 +331,7 @@ struct InlineDecisionCard: View {
             .buttonStyle(.plain)
             .accessibilityHint(InlineDecisionText.seeDetail)
             .layoutProbe("decision.inline.detail")
+            provisionalLine
             DecisionTextCheckLine(decision: decision)
             Group {
                 if let picked { VStack(spacing: 8) { phoneConfirm(picked) } } else { phoneChoices }
@@ -437,6 +445,7 @@ struct InlineDecisionCard: View {
                 .accessibilityElement(children: .combine)
                 .layoutProbe("decision.inline.warning")
             }
+            provisionalLine
             DecisionTextCheckLine(decision: decision)
             if decision.hasItems {
                 if let gist { Text(gist).font(CEFont.secondary).foregroundStyle(CE.ink2).lineSpacing(CELeading.secondary).lineLimit(3) }
@@ -727,6 +736,12 @@ struct DecisionAnswerSheet: View {
             if !decision.shownDetail.isEmpty {
                 MarkdownText(text: decision.shownDetail, size: 14.5, lineHeight: 1.6).foregroundStyle(CE.ink)
                     .environment(\.localFileAuthor, decision.memberId)
+            }
+            if !reanswer {
+                ProvisionalLine(decision: decision, locked: busy || stale) {
+                    choice = decision.provisional?.choice; memoOnly = false
+                    Task { await submit() }
+                }
             }
             // 닫히는 시트 위에는 다른 시트를 띄울 수 없어, 이 시트가 다 닫힌 뒤에 연다.
             if !reanswer { DecisionTextCheckLine(decision: decision) { itemsAfterClose = $0; dismiss() } }

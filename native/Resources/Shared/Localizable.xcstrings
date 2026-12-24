@@ -33,6 +33,46 @@
         }
       }
     },
+    "%lld개 모두 이대로" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep all %lld as they are"
+          }
+        }
+      }
+    },
+    "%lld분 안에 답이 없으면" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With no answer within %lld min,"
+          }
+        }
+      }
+    },
+    "%lld시간 %lld분 안에 답이 없으면" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With no answer within %1$lld hr %2$lld min,"
+          }
+        }
+      }
+    },
+    "%lld시간 안에 답이 없으면" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With no answer within %lld hr,"
+          }
+        }
+      }
+    },
     "Gmail·캘린더·Drive·Higgsfield 등" : {
       "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
       "localizations" : {
@@ -83,6 +123,16 @@
         }
       }
     },
+    "곧 추천안으로 먼저 시작해요. 나중에 바꿀 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will start with the recommendation soon. You can change it later."
+          }
+        }
+      }
+    },
     "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다." : {
       "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
       "localizations" : {
@@ -96,6 +146,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turning these off shortens the tool list the lead and staff read on every call, which saves tokens. After you save, idle Claude sessions reopen first, in the same conversation."
+          }
+        }
+      }
+    },
+    "다른 것을 고르면 되돌리고 다시 해요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you pick something else, it undoes this and starts over."
+          }
+        }
+      }
+    },
+    "답하실 때까지 기다려요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your answer."
+          }
+        }
+      }
+    },
+    "답할 때까지 기다리게 하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait for my answer"
+          }
+        }
+      }
+    },
+    "되돌리는 방법: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to undo: %@"
+          }
+        }
+      }
+    },
+    "먼저 하고 있는 것" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already under way"
           }
         }
       }
@@ -179,6 +279,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "After reverting you may need to install the hooks again (%@)"
+          }
+        }
+      }
+    },
+    "보낸 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm whether it went through. Check again in a moment."
           }
         }
       }
@@ -307,6 +417,26 @@
         }
       }
     },
+    "아직 기준 브랜치에는 넣지 않았어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It isn't in the base branch yet."
+          }
+        }
+      }
+    },
+    "이대로 좋아요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep it this way"
+          }
+        }
+      }
+    },
     "이름·폴더는 저장했지만 개인 도구 설정은 저장하지 못했습니다. 다시 저장해 주세요." : {
       "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
       "localizations" : {
@@ -357,6 +487,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reads it once the current step finishes"
+          }
+        }
+      }
+    },
+    "추천안으로 답합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answers with the recommendation"
+          }
+        }
+      }
+    },
+    "추천안으로 먼저 시작해요. 나중에 바꿀 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "it starts with the recommendation. You can change it later."
+          }
+        }
+      }
+    },
+    "추천안으로 먼저 하게 하기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let it start with the recommendation"
+          }
+        }
+      }
+    },
+    "추천안으로 먼저 하고 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working with the recommendation"
+          }
+        }
+      }
+    },
+    "추천안으로 해 두었어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done with the recommendation."
           }
         }
       }
@@ -24236,6 +24416,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Total"
+          }
+        }
+      }
+    },
+    "항목 %lld개를 추천안으로 먼저 시작해요. 나중에 바꿀 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "it starts %lld items with the recommendation. You can change it later."
+          }
+        }
+      }
+    },
+    "항목 %lld개를 추천안으로 먼저 하고 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working on %lld items with the recommendation"
+          }
+        }
+      }
+    },
+    "항목 %lld개를 추천안으로 해 두었어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Did %lld items with the recommendation."
           }
         }
       }

@@ -90,6 +90,11 @@ struct DecisionCard: View {
                     if isMac { header } else { VStack(alignment: .leading, spacing: 4) { phoneHeader; if permission == nil { titleText } } }
                     if stale { staleNotice }
                     reopenLine
+                    ProvisionalLine(decision: latest ?? decision, locked: locked || busy || stale) {
+                        review.choice = (latest ?? decision).provisional?.choice
+                        memoOnly = false
+                        onSubmit()
+                    }
                     if decision.replaces != nil {
                         Label("앞 카드를 대신합니다", systemImage: "arrow.triangle.2.circlepath")
                             .font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)

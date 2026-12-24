@@ -108,6 +108,8 @@ export interface OrchestratorApi {
   secretaryAiFound?(): void;
   /** 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가. 없으면 secretary-adopt.ts 의 SECRETARY_ALWAYS 다. */
   readonly secretaryAlways?: boolean;
+  /** 0.4.0: 서버가 뜰 때 전환 앞의 DB 사본을 만들지 못한 까닭(점검표). */
+  readonly secretaryBackupError?: string;
   /** 0.3.0: 팀장별 작업본 설정(PUT /api/projects/:id/worktrees). 쓰기 서버가 아니면 worktree_writes_disabled. */
   setWorktreeMode?(projectId: string, req: import("../shared/types.ts").WorktreeModeReq): Promise<import("../shared/types.ts").WorktreeModeResult>;
   /** 0.3.0: 작업본 기록 목록·IAMCEO 가 만들지 않은 작업본·켜기 검사(GET /api/projects/:id/worktrees, 읽기만). */

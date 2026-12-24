@@ -1936,8 +1936,9 @@ final class AppStore: ProjectManagementStore {
     }
     /// `trustFolder`: the owner agreed in the app that this folder may run commands, so the server answers the CLI's own
     /// "trust this folder?" window. The key is only sent when true.
-    @discardableResult func createProject(name: String, cwd: String, goal: String = "", provider: String = "claude", trustFolder: Bool = false) async -> Bool {
-        let req = CreateProjectRequest(name: name, cwd: cwd, goal: goal, startConductor: true, chiefCli: provider, trustFolder: trustFolder ? true : nil)
+    @discardableResult func createProject(name: String, cwd: String, goal: String = "", provider: String = "claude", trustFolder: Bool = false, secretaryCLI: String? = nil) async -> Bool {
+        let req = CreateProjectRequest(name: name, cwd: cwd, goal: goal, startConductor: true, chiefCli: provider, trustFolder: trustFolder ? true : nil,
+                                       secretaryCli: serverSecretaryAlways ? secretaryCLI : nil)
         let result: Project? = await mutate("create-project") { api in try await api.send("/api/projects", body: req, timeout: 150) }
         if let result { await selectProject(id: result.id) }
         return result != nil

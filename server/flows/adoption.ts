@@ -1,7 +1,7 @@
 // 0.4.0 비서와 일하기로 옮기는 일의 '때'. 옮기는 일 자체(거래 하나)는 secretary-adopt.ts, 이어 답하기의 판정은 secretary-carry.ts 가 한다.
 // 서버가 떠 있는 동안 전환을 부르는 자리(보관함에서 꺼냄, 대표 글, 30초 점검, 새 프로젝트)와, 전환 뒤에 떠 있는 서버의 기억을 맞추는 일이 여기 있다.
 // 문지기(SECRETARY_ALWAYS)가 꺼져 있으면 어느 자리도 아무 일을 하지 않는다.
-import type { Delivery, Member } from "../../shared/types.ts";
+import type { CliProvider, Delivery, Member } from "../../shared/types.ts";
 import { adoptNew, adoptOne, SECRETARY_ALWAYS, waitingAdoption, warmOrder, warmSecretaries, type AdoptSummary } from "../secretary-adopt.ts";
 import { adoptionOf, openCarries, settleCarried } from "../secretary-carry.ts";
 import type { Store } from "../store.ts";
@@ -45,9 +45,9 @@ export class AdoptionFlow {
   private get on(): boolean { return this.port.always ?? SECRETARY_ALWAYS; }
   private get adoptPort() { return { store: this.port.store, home: this.port.home, dbPath: this.port.store.db.filename, always: this.on }; }
 
-  /** 만든 바로 뒤. 새 프로젝트는 처음부터 비서와 일한다. */
-  created(projectId: string): void {
-    if (this.on) adoptNew(this.adoptPort, projectId);
+  /** 만든 바로 뒤. 새 프로젝트는 처음부터 비서와 일한다. cli 는 만드는 화면에서 고른 비서의 AI. */
+  created(projectId: string, cli?: CliProvider): void {
+    if (this.on) adoptNew(this.adoptPort, projectId, cli);
   }
 
   /** 보관을 푼 바로 뒤, 거래 밖. */
@@ -60,6 +60,13 @@ export class AdoptionFlow {
     const last = this.tries.get(projectId);
     if (!this.on || last && now - last.at < OWNER_RETRY_MS || !waitingAdoption(this.port.store, true).includes(projectId)) return;
     this.adopt(projectId, "upgrade", now);
+  }
+
+  /** 대표가 '다시 시도'를 눌렀다(비서 설정을 바꾸는 중에 부른다). 간격을 기다리지 않는다. 옮길 것이 없거나 옮겼으면 true. */
+  retryNow(projectId: string): boolean {
+    if (!this.on || !waitingAdoption(this.port.store, true).includes(projectId)) return true;
+    this.adopt(projectId, "upgrade", Date.now(), true);
+    return !waitingAdoption(this.port.store, true).includes(projectId);
   }
 
   /** 틱마다 부른다. 30초에 한 번 본다. */
@@ -110,10 +117,10 @@ export class AdoptionFlow {
     return !!this.port.store.db.query("SELECT 1 FROM owner_digests w JOIN owner_digest_items i ON i.digest_id = w.id WHERE w.delivery_id = ? AND i.kind = 'decision_opened' LIMIT 1").get(d.id);
   }
 
-  private adopt(projectId: string, via: "upgrade" | "unarchive", now: number): void {
+  private adopt(projectId: string, via: "upgrade" | "unarchive", now: number, asked = false): void {
     const { store } = this.port;
     // 거래 안에서는 전환 앞의 사본을 만들 수 없다. 다음 점검이 다시 본다.
-    if (this.port.closed() || store.db.inTransaction || via === "upgrade" && this.port.changing(projectId)) return;
+    if (this.port.closed() || store.db.inTransaction || via === "upgrade" && !asked && this.port.changing(projectId)) return;
     const waited = waitingAdoption(store, true).includes(projectId);
     if (adoptOne(this.adoptPort, projectId, via)) {
       this.tries.delete(projectId);

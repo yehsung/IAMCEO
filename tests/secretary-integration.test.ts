@@ -350,7 +350,7 @@ describe("J. 모드가 꺼진 비서의 post·rule", () => {
     expect((await t.call(secretary, "rule", { action: "list" })).isError).toBeFalsy();
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });
     const before = t.store.listMessagePage(t.project.id, { scope: { kind: "project" }, limit: 500 }).items.length;
-    const refused = { isError: true, text: "비서 모드가 꺼진 프로젝트입니다" };
+    const refused = { isError: true, text: "아직 비서와 일하지 않는 프로젝트입니다" };
     expect(await t.call(secretary, "post", { kind: "알림", title: "맡겼습니다" })).toEqual(refused);
     expect(await t.call(secretary, "post", { report_id: "msg_none" })).toEqual(refused);
     expect(await t.call(secretary, "rule", { action: "list" })).toEqual(refused);

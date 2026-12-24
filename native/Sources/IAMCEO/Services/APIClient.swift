@@ -580,6 +580,8 @@ struct CreateProjectRequest: Encodable, Sendable {
     let name: String; let cwd: String; let goal: String; let startConductor: Bool; let chiefCli: String
     /// true: the server answers the CLI's own "trust this folder?" window for this project. Left out otherwise.
     var trustFolder: Bool? = nil
+    /// 비서가 쓸 AI. 모든 프로젝트에 비서가 있는 서버(capabilities.secretaryAlways)에만 싣는다. 옛 서버는 모르는 칸을 거절한다.
+    var secretaryCli: String? = nil
 }
 struct CreateMemberRequest: Encodable, Sendable { let name: String; let role: String; let cli: String; let modelOverride: String? }
 /// DELETE /api/projects/:id 의 답(B 묶음). 지운 첨부 수는 선택 필드로 읽는다.

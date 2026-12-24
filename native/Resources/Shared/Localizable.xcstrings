@@ -41210,6 +41210,28 @@
         }
       }
     },
+    "직접 고쳐 두신 총괄 규칙은 PM에게 저절로 옮겨지지 않았어요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The lead rules you edited weren't carried over to the PM."
+          }
+        }
+      }
+    },
+    "확인하기" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check"
+          }
+        }
+      }
+    },
     "PM을 새 세션으로 바꿔야 일을 시작할 수 있어요." : {
       "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
       "localizations" : {

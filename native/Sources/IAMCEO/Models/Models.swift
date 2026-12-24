@@ -976,6 +976,8 @@ struct Bootstrap: Codable, Sendable, Equatable {
     var cliUpdates: [CLIUpdateInfo]? = nil
     /// 0.4.0: '이제 비서에게 말하면 돼요' 안내 카드를 보일 때만 true. 한 기기에서 닫으면 모든 기기에서 사라진다. 옛 서버는 nil.
     var secretaryIntro: Bool? = nil
+    /// 0.4.0: 그 카드에 '직접 고친 총괄 규칙은 PM 에게 옮겨지지 않았다'는 줄을 더할 때만 true.
+    var secretaryIntroLeadRules: Bool? = nil
 }
 extension Bootstrap {
     init(from decoder: Decoder) throws {
@@ -998,6 +1000,7 @@ extension Bootstrap {
         // 읽지 못한 CLI 하나만 버린다. 칸이 배열이 아니면 '없음'(옛 서버처럼).
         cliUpdates = c.lenientArray(CLIUpdateInfo.self, forKey: ModelKey("cliUpdates"))
         secretaryIntro = c.lenient(Bool.self, forKey: ModelKey("secretaryIntro"))
+        secretaryIntroLeadRules = c.lenient(Bool.self, forKey: ModelKey("secretaryIntroLeadRules"))
     }
 }
 

@@ -192,8 +192,10 @@ if [ "$DRY" = 0 ]; then
   live_git log --oneline -1
   launchctl print "$TARGET" | grep -E "^[[:space:]]+pid|job state"
   grep -a "version=" "$DATA/logs/server.log" | tail -1 | cut -c1-200
+  # 0.4.0: 비서 없이 쓰던 프로젝트가 있던 서버에서만 나온다. 바꾸지 못한 곳의 까닭은 점검표의 '비서' 줄에도 있다.
+  echo "-- 비서로 바꾼 프로젝트"; tail -n 400 "$DATA/logs/server.log" 2>/dev/null | grep -a "\[비서 전환\] 전환" | tail -1 | cut -c1-200
   echo "-- 새 오류 줄"; tail -n +$((ERRORS + 1)) "$DATA/logs/server.err.log" 2>/dev/null | cut -c1-220 | tail -20
-  members; echo "(비서 모드 PM과 비서, 본사 AI는 새 도구를 받으러 쉬는 때 한 번 다시 열리고, 하루 넘게 쉰 팀장은 저절로 잠듭니다. 위 숫자가 달라져도 이상이 아닙니다)"
+  members; echo "(PM과 비서, 본사 AI는 새 도구를 받으러 쉬는 때 한 번 다시 열리고, 하루 넘게 쉰 팀장은 저절로 잠듭니다. 위 숫자가 달라져도 이상이 아닙니다)"
   AFTER=$(engines); printf '%s\n' "$AFTER"
   [ "$AFTER" = "$ENGINES" ] || { echo "주의: 실행 엔진 프로세스가 바뀌었습니다. 팀원 터미널을 확인하세요"; FAILED=1; }
   for _ in 1 2 3 4 5; do curl -s -m 5 -o /dev/null -w "%{http_code} %{time_total}s  " "http://127.0.0.1:$PORT/"; done; echo
@@ -207,5 +209,5 @@ if [ "$STEP_DOWN" = 1 ]; then
 else
   show "되돌리기(필요할 때 직접): git -C $LIVE reset --keep $OLD7 && launchctl kickstart -k $TARGET   (DB 구조가 바뀐 판이면 서비스를 내리고 $BK/iamceo.db 로 복원. 그 뒤의 대화와 결재는 사라집니다)"
 fi
-show "되돌린 뒤: 비서 모드 PM과 비서, 본사 AI는 새 판의 도구를 쥐고 있어 도구 호출이 거절될 수 있습니다. 쉬는 때 한 번 재웠다 깨우세요"
+show "되돌린 뒤: PM과 비서, 본사 AI는 새 판의 도구를 쥐고 있어 도구 호출이 거절될 수 있습니다. 쉬는 때 한 번 재웠다 깨우세요"
 [ "$FAILED" = 0 ] || stop "올렸지만 확인이 끝나지 않았습니다. 위 내용을 보고 되돌릴지 정하세요"

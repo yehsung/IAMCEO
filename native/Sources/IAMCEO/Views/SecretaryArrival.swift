@@ -72,6 +72,15 @@ struct SecretaryIntroCard: View {
                         }
                     }
                 }
+                if store.bootstrap?.secretaryIntroLeadRules == true {
+                    // 어느 파일에 옮겨 적으면 되는지는 점검표가 알려 준다.
+                    ChipFlow(spacing: 10, lineSpacing: 2) {
+                        Text(SecretaryIntroText.leadRules).arrivalText()
+                        Button("확인하기") { SettingsView.showRuntime(); router.showSettings = true }
+                            .buttonStyle(.plain).font(CEFont.note.weight(.semibold)).foregroundStyle(CE.accent)
+                            .frame(minHeight: isMac ? nil : 44).contentShape(Rectangle())
+                    }
+                }
             }
             ChipFlow(spacing: 8, lineSpacing: isMac ? 8 : 0) {
                 Button("알겠어요") { Task { await store.closeSecretaryIntro() } }.ceProminentButton()

@@ -611,7 +611,7 @@ export function writeOwnerRule(store: Store, projectId: string, req: OwnerRuleWr
   const project = store.requireProject(projectId);
   const where = CLIENT_NAMES[client ?? "none"];
   return store.transaction(() => {
-    if (!store.secretaryModeOn(project.id)) throw new ApiError(409, "비서 모드가 꺼진 프로젝트입니다", "secretary_mode_off");
+    if (!store.secretaryModeOn(project.id)) throw new ApiError(409, "아직 비서와 일하지 않는 프로젝트입니다", "secretary_mode_off");
     const { rule, replaced } = book.addByOwner({ projectId: project.id, text: req.text, kind: req.kind, reason: req.reason ?? null, supersedes: req.supersedes ?? null, by: client ? `대표(${where.ko})` : "대표" });
     const reach = noteRuleChange(store, project.id, null, "add", rule, () => ownerWrittenNoticeText(rule));
     const lead = store.getConductor(project.id);

@@ -1010,7 +1010,7 @@ export class SecretaryFlows {
   private requireSecretary(member: Member): Member {
     const current = this.store.requireMember(member.id);
     if (current.kind !== "secretary") throw new ApiError(403, "비서만 쓸 수 있습니다", "secretary_only");
-    if (!this.store.secretaryModeOn(current.projectId)) throw new ApiError(409, "비서 모드가 꺼진 프로젝트입니다", "secretary_mode_off");
+    if (!this.store.secretaryModeOn(current.projectId)) throw new ApiError(409, "아직 비서와 일하지 않는 프로젝트입니다", "secretary_mode_off");
     return current;
   }
 

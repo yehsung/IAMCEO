@@ -54,7 +54,7 @@ import { appVersionAtLeast, compatFields, readAppClient, SeenApps } from "./app-
 import { explainFor, knowsExplain, stripExplain, withoutExplain } from "./explain-compat.ts";
 import { serverIdentity } from "./server-identity.ts";
 import { SECRETARY_ALWAYS } from "./secretary-adopt.ts";
-import { secretaryDoctorFacts } from "./secretary-report.ts";
+import { leadRulesUnused, secretaryDoctorFacts } from "./secretary-report.ts";
 import { secretaryIntroField, seeSecretaryIntro } from "./secretary-setup.ts";
 import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from "./cli-version.ts";
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
@@ -426,6 +426,7 @@ const CreateProjectSchema = z.strictObject({
   startConductor: z.boolean().optional(),
   chiefCli: cliProvider.optional(),
   trustFolder: z.boolean().optional(),
+  secretaryCli: cliProvider.optional(),
 });
 const PatchProjectSchema = z.strictObject({
   name: nonEmpty.optional(),
@@ -1313,7 +1314,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         // D9: 선택 필드. 출시된 앱은 모르는 칸을 건너뛴다.
         ...cliVersionsField(ctx), ...cliUpdatesField(ctx),
         // 0.4.0: 비서를 처음 만나는 서버의 안내 카드. 볼 것이 있을 때만.
-        ...secretaryIntroField(store),
+        ...secretaryIntroField(store, () => leadRulesUnused(store, config.home)),
       };
       return Response.json(body);
     }),
@@ -1501,7 +1502,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       activeProject(id!);
       const body = await parseBody(req, z.strictObject({ enabled: z.boolean(), cli: z.enum(["claude", "codex", "gemini"]).optional() }));
       if (!body.enabled && secretaryAlways()) return fail(409, ERROR_CODES.secretary_always_on[prefersEnglish(req) ? "en" : "ko"], "secretary_always_on");
-      if (!orch.setSecretaryMode) throw new ApiError(501, "비서 모드를 지원하지 않습니다", "secretary_mode_unsupported");
+      if (!orch.setSecretaryMode) throw new ApiError(501, "비서를 지원하지 않습니다", "secretary_mode_unsupported");
       return Response.json(await thenPreview(orch.setSecretaryMode(id!, body)));
     }),
     // 0.4.0: 비서를 처음 만나는 안내 카드를 닫는다. 어느 기기에서 닫아도 이 서버에서는 다시 나오지 않는다.
@@ -2427,7 +2428,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     }), devtoolsPending]);
     // 0.3.0(W13): 작업본을 쓰는 프로젝트가 있을 때만 'worktrees' 항목이 붙는다(없으면 점검표는 지금과 같다).
     const worktrees = ctx.orch.worktreeDoctor ? await ctx.orch.worktreeDoctor().catch(() => null) : null;
-    const facts = { ...base, devtools, ...(worktrees ? { worktrees } : {}), secretary: (() => { try { return secretaryDoctorFacts(store, config.home, store.listProjects()); } catch { return null; } })() };
+    const facts = { ...base, devtools, ...(worktrees ? { worktrees } : {}), secretary: (() => { try { return secretaryDoctorFacts(store, config.home, store.listProjects(), ctx.orch.secretaryBackupError); } catch { return null; } })() };
     return { facts, runtime };
   };
 

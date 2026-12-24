@@ -558,6 +558,7 @@ export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): Docto
 function secretaryCheck(s: SecretaryDoctorFacts, lang: DoctorLang): DoctorCheck {
   const lines = [
     ...(s.adopted ? [t(lang, `비서와 일하도록 바꾼 프로젝트 ${s.adopted}개`, `Projects switched to working with an assistant: ${s.adopted}`)] : []),
+    ...(s.backupError ? [t(lang, `바꾸기 전 DB 사본을 만들지 못함 (${s.backupError})`, `Could not make a database copy before the switch (${s.backupError})`)] : []),
     ...s.failures.map(p => t(lang, `${p.name}: 비서로 바꾸지 못함 (${p.error})`, `${p.name}: could not switch to the assistant (${p.error})`)),
     ...s.needsAi.map(p => p.installed ? t(lang, `${p.name}: 비서가 쓸 ${CLI_INFO[p.cli].short}에 로그인이 필요함`, `${p.name}: the assistant needs you to sign in to ${CLI_INFO[p.cli].short}`)
       : t(lang, `${p.name}: 비서가 쓸 ${CLI_INFO[p.cli].short}가 설치되어 있지 않음`, `${p.name}: ${CLI_INFO[p.cli].short}, which the assistant uses, is not installed`)),
@@ -565,7 +566,7 @@ function secretaryCheck(s: SecretaryDoctorFacts, lang: DoctorLang): DoctorCheck 
     ...(s.backups.length ? [t(lang, `바꾸기 전 DB 사본: ${s.backups.join(", ")}`, `Database copy from before the switch: ${s.backups.join(", ")}`)] : []),
   ];
   const fixes = [
-    ...(s.failures.length ? [t(lang, "바꾸지 못한 프로젝트는 예전처럼 총괄과 일하고, 서버가 잠시 뒤 다시 해 봅니다. 저장 공간이 넉넉한지 확인하세요.", "Projects that didn't switch keep working with the lead, and the server tries again shortly. Check that there is enough free disk space.")] : []),
+    ...(s.failures.length || s.backupError ? [t(lang, "바꾸지 못한 프로젝트는 예전처럼 총괄과 일하고, 서버가 잠시 뒤 다시 해 봅니다. 저장 공간이 넉넉한지 확인하세요.", "Projects that didn't switch keep working with the lead, and the server tries again shortly. Check that there is enough free disk space.")] : []),
     ...(s.needsAi.length ? [t(lang, "설정의 AI 계정에서 로그인하면(없으면 먼저 설치) 비서가 바로 시작하고, 기다리던 글도 전합니다.", "Sign in under AI accounts in Settings (install the AI first if it is missing). The assistant then starts right away and receives the waiting messages.")] : []),
     ...(s.stuck.length ? [t(lang, "앱의 비서 대화에서 '다시 시도'를 누르거나 다른 AI로 바꾸세요.", "In the assistant's chat, choose Try again or switch to another AI.")] : []),
   ];

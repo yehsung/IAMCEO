@@ -2212,7 +2212,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.transaction(() => {
       const project = this.requireProject(projectId);
       if (patch.enabled === true && (project.isHq || this.row("SELECT 1 FROM members WHERE project_id = ? AND kind = 'root' LIMIT 1", projectId))) {
-        throw new ApiError(400, "본사에서는 비서 모드를 켤 수 없습니다", "secretary_hq_unsupported");
+        throw new ApiError(400, "본사에는 비서를 따로 둘 수 없습니다", "secretary_hq_unsupported");
       }
       const before = this.getSecretaryMode(projectId);
       // 0.3.1(C8): model·effort 는 patch 에 칸이 있으면 그 값(null·빈 글자 = 서버 기본으로 되돌림), 없으면 저장된 값 그대로다.

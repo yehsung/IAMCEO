@@ -31,18 +31,12 @@ final class ProjectCreationNotice {
         guard !running, !store.pendingActions.contains("create-project") else { return .failed(String(localized: "이미 프로젝트를 만드는 중입니다.")) }
         let namespace = Self.scope(store), id = UUID(), before = Set(store.projects.map(\.id))
         begin(id: id, namespace: namespace)
-        let accepted = await store.createProject(name: name, cwd: cwd, goal: "", provider: provider, trustFolder: trustFolder)
+        let accepted = await store.createProject(name: name, cwd: cwd, goal: "", provider: provider, trustFolder: trustFolder, secretaryCLI: secretaryCLI)
         guard namespace == Self.scope(store) else {
             finish(id: id, projectID: nil, message: String(localized: "연결이 바뀌었습니다. 원래 Mac에 연결해 만들기 결과를 확인해 주세요."), failed: true)
             return .hostChanged
         }
         if accepted, let project = store.selectedProjectID {
-            // 만들기 요청에는 비서의 AI 칸이 없다: 서버가 고른 것과 다를 때만 이어서 바꾼다. 실패하면 비서 대화의 카드가 할 일을 알린다.
-            if let secretaryCLI, store.serverSecretaryAlways, store.projectSecretary?.cli != secretaryCLI { await store.changeSecretaryAI(to: secretaryCLI) }
-            guard namespace == Self.scope(store) else {
-                finish(id: id, projectID: nil, message: String(localized: "연결이 바뀌었습니다. 원래 Mac에 연결해 만들기 결과를 확인해 주세요."), failed: true)
-                return .hostChanged
-            }
             finish(id: id, projectID: project, message: store.serverSecretaryAlways ? String(localized: "프로젝트를 만들었습니다. 비서에게 첫 일을 맡겨 보세요.")
                                                                                      : String(localized: "프로젝트를 만들었습니다. 총괄에게 첫 일을 맡겨 보세요."))
             return .created(project)

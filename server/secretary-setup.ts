@@ -123,10 +123,10 @@ export const secretaryIntroDecided = (store: Pick<Store, "db">): boolean => type
 export function decideSecretaryIntro(store: Pick<Store, "db">, due: boolean): void {
   if (!secretaryIntroDecided(store)) saveSetting(store, INTRO_KEY, { due, seenAt: null });
 }
-/** GET /api/bootstrap 의 secretaryIntro. 볼 것이 있을 때만 true 를 싣는다. */
-export function secretaryIntroField(store: Pick<Store, "db">): { secretaryIntro?: true } {
+/** GET /api/bootstrap 의 secretaryIntro. 볼 것이 있을 때만 true 를 싣는다. leadRulesUnused 는 그때만 묻는다(파일을 읽는다). */
+export function secretaryIntroField(store: Pick<Store, "db">, leadRulesUnused: () => boolean = () => false): { secretaryIntro?: true; secretaryIntroLeadRules?: true } {
   const { due, seenAt } = settingObject(store, INTRO_KEY);
-  return due === true && !seenAt ? { secretaryIntro: true } : {};
+  return due === true && !seenAt ? { secretaryIntro: true, ...(leadRulesUnused() ? { secretaryIntroLeadRules: true as const } : {}) } : {};
 }
 /** POST /api/secretary-intro/seen. 어느 기기에서 닫아도 모두에서 사라진다. */
 export function seeSecretaryIntro(store: Pick<Store, "db">, now = Date.now()): void {

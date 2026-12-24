@@ -1186,7 +1186,7 @@ function secretaryBoardView(orch: ToolHost, member: Member) {
  * 총괄이 받는다: 끄는 사이 이어진 비서 턴이 대표 대화에 말하거나(총괄에게 보고 전달까지 생긴다) 결정 기록을 바꾸지 않게 한다.
  */
 function requireSecretaryMode(orch: ToolHost, member: Member): void {
-  if (!orch.store.secretaryModeOn(member.projectId)) throw new ApiError(409, "비서 모드가 꺼진 프로젝트입니다", "secretary_mode_off");
+  if (!orch.store.secretaryModeOn(member.projectId)) throw new ApiError(409, "아직 비서와 일하지 않는 프로젝트입니다", "secretary_mode_off");
 }
 
 /** 0.3.1(R5): 비서 post 의 빠른 답 단추 한 개의 길이 한도(글자). */

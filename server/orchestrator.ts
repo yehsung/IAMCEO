@@ -2836,7 +2836,7 @@ export class Orchestrator implements OrchestratorApi {
     const goal = req.goal?.trim();
     const project = this.store.createProject({ name: req.name, cwd: req.cwd, now: goal, creationGoal: req.goal ?? null });
     this.store.setChiefCli(project.id, req.chiefCli ?? "claude");
-    this.adoption.created(project.id);
+    this.adoption.created(project.id, req.secretaryCli);
     // 총괄을 띄우기 전에 남긴다. 첫 기동의 폴더 신뢰 창을 이 답으로 처리한다.
     if (req.trustFolder === true) this.store.trustProjectFolder(project.id, project.cwd);
     if (req.startConductor) {
@@ -4200,6 +4200,8 @@ export class Orchestrator implements OrchestratorApi {
       // 모드가 꺼진 비서를 다시 잠재우는 중이면 그 시도가 끝난 뒤에 바꾼다(켜면서 깨우는 것과 엇갈리지 않게, retryRetiredSecretary).
       const retiring = this.store.getSecretary(projectId);
       if (retiring) await this.secretaryRetries.get(retiring.id);
+      // 0.4.0: 아직 비서로 옮기지 못한 프로젝트의 '다시 시도'다. 옛 켜기가 아니라 전환을 다시 한다: 총괄이 받아 둔 글과 처음 값을 잃지 않게.
+      if (req.enabled && !this.adoption.retryNow(projectId)) throw new ApiError(503, ERROR_CODES.secretary_adopt_failed.ko, "secretary_adopt_failed");
       const before = this.store.getSecretaryMode(projectId), saved = this.store.secretaryModeSaved(projectId);
       const retry = req.enabled && this.secretaryGate.retryNow(projectId);
       const ai = req.enabled ? await this.firstSecretaryAi(projectId, req.cli) : null;
@@ -4267,6 +4269,8 @@ export class Orchestrator implements OrchestratorApi {
   secretaryAiState: ((cli: CliProvider, fresh?: boolean, waitMs?: number) => Promise<SecretaryAiState>) | null = null;
   /** 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가(능력 값 secretaryAlways, 끄기 거절). */
   get secretaryAlways(): boolean { return this.secretaryGate.on; }
+  /** 0.4.0: 서버가 뜰 때 전환 앞의 DB 사본을 만들지 못한 까닭(점검표). */
+  get secretaryBackupError(): string | undefined { return this.adoption.startup?.backupError; }
   /** 0.4.0: 로그인된 AI 를 확인했다(cli-login.ts). AI 가 없어 멈춘 비서를 다시 본다. */
   secretaryAiFound(): void { this.secretaryGate.recheck(); }
   /** 비서 AI 를 대표가 고른 적이 있는가. */

@@ -146,15 +146,15 @@ export function adoptOne(port: AdoptPort & { dbPath: string }, projectId: string
 
 /**
  * 새 프로젝트를 만든 바로 뒤: 처음부터 비서와 일한다. 옮길 것이 없으므로 사본도 첫 인사도 없고, 새 프로젝트의 처음 값(브리핑, 제안, 커밋)도 건드리지 않는다.
- * 비서의 AI 는 총괄의 것으로 적어 둔다. 던지지 않는다: 못 했으면 30초 점검이 옛 프로젝트처럼 옮긴다.
+ * 비서의 AI 는 만드는 화면에서 고른 것, 고르지 않았으면(옛 앱, 본사 AI) 총괄의 것으로 적어 둔다. 던지지 않는다: 못 했으면 30초 점검이 옛 프로젝트처럼 옮긴다.
  */
-export function adoptNew(port: AdoptPort, projectId: string): void {
+export function adoptNew(port: AdoptPort, projectId: string, picked?: CliProvider): void {
   if (!always(port)) return;
   const { store } = port;
   try {
     store.transaction(() => {
       if (!needsAdoption(store, store.requireProject(projectId))) return;
-      if (!store.secretaryModeOn(projectId)) store.setSecretaryMode(projectId, { enabled: true, cli: chooseSecretaryAi(readSecretaryAiTrace(store, projectId)) });
+      if (!store.secretaryModeOn(projectId)) store.setSecretaryMode(projectId, { enabled: true, cli: picked ?? chooseSecretaryAi(readSecretaryAiTrace(store, projectId)) });
       const record: SecretaryAdoption = { at: new Date(port.now?.() ?? Date.now()).toISOString(), via: "create", before: null, leadId: null, carried: [], carriedDecisions: [], greetingId: null, backup: null };
       saveSetting(store, ADOPTION_KEY, { ...settingObject(store, ADOPTION_KEY), [projectId]: record });
     }, "immediate");
@@ -202,7 +202,9 @@ function adopt(port: AdoptPort, projectId: string, via: SecretaryAdoption["via"]
   step(1);
 
   // 2. 비서와 그 AI. DB 의 흔적만 본다.
-  const existing = store.getSecretary(projectId), cli = chooseSecretaryAi(readSecretaryAiTrace(store, projectId));
+  // 껐는데 미처 잠들지 못한 비서면 지금 AI 그대로 둔다: 그 터미널이 살아 있을 수 있고, 여기서 AI 를 바꾸면 남은 터미널 때문에 새 세션이 뜨지 못한다.
+  const existing = store.getSecretary(projectId), awake = !!existing?.paneId && existing.status !== "asleep" && existing.status !== "offline";
+  const cli = awake ? existing!.cli : chooseSecretaryAi(readSecretaryAiTrace(store, projectId));
   step(2);
 
   // 3. 설정. 저장된 모델·생각 깊이는 같은 AI 의 것일 때만 남긴다. 비서의 모습은 고른 적이 없을 때만 하나 준다(setSecretaryMode).

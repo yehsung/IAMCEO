@@ -1326,6 +1326,8 @@ export interface Bootstrap {
   compat?: CompatNotice;
   /** 0.4.0: '이제 비서에게 말하면 돼요' 안내 카드를 보일 서버. 볼 것이 있을 때만 싣는다. 닫으면(POST /api/secretary-intro/seen) 모든 기기에서 사라진다. */
   secretaryIntro?: true;
+  /** 0.4.0: 안내 카드에 '직접 고친 총괄 규칙(conductor.md)은 PM 에게 옮겨지지 않았다'는 줄을 더할 서버. secretaryIntro 와 함께만 싣는다. */
+  secretaryIntroLeadRules?: true;
 }
 
 /** D9: 서버가 읽은 CLI 하나의 버전. known 은 그 버전의 화면·기록 견본이 tests/fixtures/cli 에 있어 시험을 거쳤다는 뜻이다. */
@@ -1439,6 +1441,8 @@ export interface CreateProjectReq {
   name: string; cwd: string; goal?: string; startConductor?: boolean; chiefCli?: CliProvider;
   /** 대표가 이 폴더를 신뢰한다고 답했다. 이 프로젝트 폴더에서 뜬 '폴더 신뢰' 창을 정확히 알아봤을 때만 서버가 '신뢰'를 고른다. */
   trustFolder?: boolean;
+  /** 0.4.0: 비서가 쓸 AI. 능력 값 secretaryAlways 가 참인 서버만 받는다. 없으면 총괄의 AI(chiefCli)로 시작한다. */
+  secretaryCli?: CliProvider;
 }
 export interface CreateMemberReq { name: string; role?: string; cli?: CliProvider; modelOverride?: string | null }
 export interface PatchProjectReq { name?: string; cwd?: string; runnerEnabled?: boolean; now?: string; archived?: boolean }

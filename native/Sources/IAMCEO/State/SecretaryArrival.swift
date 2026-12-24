@@ -58,6 +58,7 @@ enum SecretaryIntroText {
     static var title: String { String(localized: "이제 비서에게 말하면 돼요") }
     static var body: String { String(localized: "하고 싶은 일을 말씀하시면 비서가 PM에게 맡기고, 결과와 결재를 여기서 알려 드려요.") }
     static var kept: String { String(localized: "지난 대화와 하던 일은 그대로예요. 위로 올리면 볼 수 있어요.") }
+    static var leadRules: String { String(localized: "직접 고쳐 두신 총괄 규칙은 PM에게 저절로 옮겨지지 않았어요.") }
     /// 앱은 지금 보는 프로젝트의 비서만 안다. 프로젝트가 여럿이면 이 프로젝트의 이야기라고 밝힌다.
     static func ai(_ cli: String, several: Bool) -> String {
         several ? String(localized: "이 프로젝트의 비서는 \(providerName(cli))로 일해요.") : String(localized: "비서는 지금 쓰고 계신 \(providerName(cli))로 일해요.")

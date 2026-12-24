@@ -72,8 +72,8 @@ Project settings also holds the following. Some rows may be missing, depending o
 | 먼저 제안하기 (Suggestions) | The assistant suggests something useful at most once a day and starts nothing until you answer | On in assistant mode |
 | 일하는 중에도 메시지 전하기 (Deliver messages while working) | Claude staff read your message as soon as the current step ends | On in assistant mode |
 | 추천안으로 먼저 시작 (Start with the recommendation) | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own worktree do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
-| 되돌리기 지점 남기기 (Save restore points) | In a git repository, lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On with assistant mode or per-staff worktrees |
-| 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On with assistant mode or per-staff worktrees |
+| 되돌리기 지점 남기기 (Save restore points) | In a git repository, lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On in git projects and with assistant mode |
+| 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On in git projects and with assistant mode |
 | GitHub 연결 (GitHub) | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` log-in on this Mac | Off |
 
 To schedule work, tell the assistant, for example "sort the support questions every morning at 9". The Mac has to be awake; a scheduled time missed by more than two hours is not run until you say so.

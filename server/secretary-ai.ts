@@ -19,8 +19,17 @@ export const secretaryAiBlocked = (state: SecretaryAiState | undefined): boolean
 /**
  * 고른 적이 없는 프로젝트의 비서 AI. Gemini 를 쓸 수 있으면(또는 모르면) 다른 CLI 는 묻지 않는다(계정 확인 명령을 띄우지 않는다).
  * 아니면 Claude, Codex 차례로 쓸 수 있다고 아는 것, 그다음 모르는 것이다. 셋 다 못 쓴다고 알면 cli 는 null 이다.
+ * allowed(secretary-setup.ts allowedSecretaryAis)를 주면 그 안에서만, 준 차례대로 고른다: 쓴 적도 고른 적도 없는 AI 는 상태를 몰라도, 되는 것을 알아도 고르지 않는다.
  */
-export async function pickSecretaryAi(read: (cli: CliProvider) => Promise<SecretaryAiState>): Promise<SecretaryAiPick> {
+export async function pickSecretaryAi(read: (cli: CliProvider) => Promise<SecretaryAiState>, allowed?: readonly CliProvider[]): Promise<SecretaryAiPick> {
+  if (allowed) {
+    const states: SecretaryAiPick["states"] = {};
+    for (const cli of allowed) {
+      states[cli] = await read(cli);
+      if (!secretaryAiBlocked(states[cli])) return { cli, states };
+    }
+    return { cli: null, states };
+  }
   const [first, ...others] = SECRETARY_AI_ORDER;
   const states: SecretaryAiPick["states"] = { [first!]: await read(first!) };
   if (!secretaryAiBlocked(states[first!])) return { cli: first!, states };

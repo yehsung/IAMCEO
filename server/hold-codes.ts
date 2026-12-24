@@ -51,6 +51,8 @@ export const HOLD_NOTES: Record<string, string> = {
 export const IMPORT_HOLD_NOTE = "총괄을 시작하면 전달됩니다";
 export const API_OUTAGE_NOTE = "인터넷 연결 복구를 기다립니다";
 export const REOPEN_RETRY_NOTE = "새 설정으로 다시 여는 데 실패해 잠시 뒤 다시 엽니다";
+/** 0.4.0: 비서가 쓸 AI 가 없어 기다린다. 앱을 올리지 않은 사람에게는 이 글이 유일한 안내다(Project.secretary.setup 을 모른다). */
+export const SECRETARY_NEEDS_AI_NOTE = ERROR_CODES.held_secretary_ai.ko;
 
 /** 0.2.6 Y: 문장이 곧 ERROR_CODES 의 대표 문장(ko)인 전달 메모. */
 export const NOTE_CODES = [
@@ -75,6 +77,7 @@ const DELIVERY_NOTE_CODES: ReadonlyMap<string, ErrorCode> = new Map<string, Erro
   [API_OUTAGE_NOTE, "held_api_outage"],
   [USAGE_WAIT_NOTE, "held_usage_limit"],
   [REOPEN_RETRY_NOTE, "held_reopen_retry"],
+  [SECRETARY_NEEDS_AI_NOTE, "held_secretary_ai"],
   // 0.2.6 Y: 전달 복구·실패 메모(server/delivery-recovery.ts, orchestrator.ts, store.ts 의 정해진 문장). 앱은 영어 화면에서 코드의 영어 문장을 쓴다.
   // 자동 재전송 상한·미전달 확인·입력 제출 확인 메모는 넣지 않는다: 앱이 문장 머리로 알아보고 자기 문장(번역 포함)으로 바꿔 보인다.
   ...NOTE_CODES.map(code => [ERROR_CODES[code].ko, code] as [string, ErrorCode]),

@@ -14,7 +14,7 @@ import {
   detectInstallation, LifecycleError, readServicePlist, realLaunchctl, serviceDomain, serviceLoaded, servicePlistPath, startService, stopService,
   type Installation, type Launchctl, type ServiceControl,
 } from "./launchd.ts";
-import { describeRehearsal, rehearseDatabase, type Rehearse } from "./rehearse.ts";
+import { adoptionLine, describeRehearsal, rehearseDatabase, type Rehearse } from "./rehearse.ts";
 import { compareVersions, releaseSource, stageRelease, type ReleaseTools } from "./release.ts";
 import { databaseSchema, moveBundle, restoreDatabase, snapshotDatabase, waitHomeOwner, waitReady, type ReadinessCheck } from "./runtime.ts";
 import { planStepDown, schedulesLine, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type ProgramProcesses, type StepDownPlan } from "./step-down.ts";
@@ -213,11 +213,13 @@ async function putDatabaseBack(home: string, aside: string, attempt: string, ctx
 /**
  * 0.4.0: 직전 판이 33 을 쓰고 지금 DB 가 34 면, 사본으로 돌아가지 않고 판 번호만 내려 쓸 수 있다(step-down.ts). 그 길이 아니면 null.
  * 자료 그림을 업그레이드 뒤에 파일로 옮겼으면 0.3.4 이하는 내린 DB(1033)도 열지 못한다: 그때는 예전처럼 사본으로 돌아간다.
+ * 0.3.0 보다 낮은 판은 비서를 모른다. 비서가 있는 DB 를 물려주면 비서 앞 글이 묶이므로 이때도 사본으로 돌아간다.
  */
 function stepDownFor(record: UpgradeRecord, live: string): StepDownPlan | null {
   const from = record.from.schemaVersion;
   if (from === null || plainSchemaVersion(from) !== STEP_DOWN_TARGET) return null;
   const plan = planStepDown(live);
+  if (plan?.secretary && compareVersions(record.from.version, "0.3.0") < 0) return null;
   return plan && (!picturesMovedSince(from, plan.to) || compareVersions(record.from.version, "0.3.5") >= 0) ? plan : null;
 }
 
@@ -405,6 +407,8 @@ async function upgradeRelease(inst: Extract<Installation, { kind: "release" }>, 
       const result = await ctx.rehearse({ command: [daemon], source: join(inst.home, "iamceo.db"), timeoutMs: 600_000 });
       if (!result.ok) throw new LifecycleError(say(`미리 돌려 보기가 실패해 아무것도 바꾸지 않았습니다: ${describeRehearsal(result)}`, `The rehearsal failed, so nothing was changed: ${describeRehearsal(result)}`));
       ctx.log(say(`미리 돌려 보기 통과${result.startupMs !== null ? ` (기동 ${Math.round(result.startupMs)}ms)` : ""}`, `Rehearsal passed${result.startupMs !== null ? ` (startup ${Math.round(result.startupMs)} ms)` : ""}`));
+      const adoption = adoptionLine(result);
+      if (adoption) ctx.log(adoption);
       timeoutMs = readinessBudget(timeoutMs, result.startupMs);
     }
     record = {
@@ -515,7 +519,11 @@ async function upgradeGit(inst: Extract<Installation, { kind: "git" }>, options:
       ctx.log(say("새 코드로 DB 사본을 미리 돌려 보는 중입니다", "Rehearsing the new code on the database copy"));
       const result = await ctx.rehearse({ command, cwd: inst.checkout, source: record.database, timeoutMs: 600_000 });
       if (!result.ok) reason = say(`미리 돌려 보기 실패: ${describeRehearsal(result)}`, `rehearsal failed: ${describeRehearsal(result)}`);
-      else timeoutMs = readinessBudget(timeoutMs, result.startupMs);
+      else {
+        timeoutMs = readinessBudget(timeoutMs, result.startupMs);
+        const adoption = adoptionLine(result);
+        if (adoption) ctx.log(adoption);
+      }
     }
     if (reason === null) {
       save(record, { to: { ...record.to, buildId: probe(ctx, command, "build-id", inst.checkout) } });
@@ -625,6 +633,9 @@ export async function rollback(options: RollbackOptions, deps: LifecycleDeps = {
       ctx.log(`${blocked.message}\n${copy}`);
     }
   }
+  if (needsDatabase && compareVersions(record.from.version, "0.3.0") < 0 && planStepDown(live)?.secretary) ctx.log(say(
+    `${record.from.version} 에서는 비서를 쓸 수 없습니다. 되돌리면 올린 뒤 비서와 나눈 대화를 포함해 그동안의 대화가 앱에서 보이지 않습니다. 다시 올리면 업그레이드 앞의 상태에서 새로 비서로 바꿉니다.`,
+    `${record.from.version} can't work with an assistant. After rolling back, conversations made since the upgrade, including those with the assistant, no longer show in the app. Upgrading again switches to the assistant from the pre-upgrade state.`));
   if (needsDatabase) ctx.log(say(
     `DB 스키마가 올라가 있어(${record.from.schemaVersion} → ${schema}) 업그레이드 전 DB 사본으로 되돌립니다. 업그레이드 뒤 쌓인 대화·결재는 지우지 않고 ${upgradeDir(inst.home, record.id)} 안에 옆 사본으로 남깁니다(오래된 업그레이드 기록을 정리할 때도 지우지 않습니다).`,
     `The database schema moved up (${record.from.schemaVersion} → ${schema}), so the pre-upgrade copy is restored. Conversations and decisions made after the upgrade are kept aside in ${upgradeDir(inst.home, record.id)} (old upgrade records are cleaned up without touching it).`));

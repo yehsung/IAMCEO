@@ -583,7 +583,7 @@ describe("새 읽기 계약", () => {
     // decisionRecord·decisionReanswer·secretaryChat(0.3.1): 결정 기록 쓰기·결재 다시 답하기·비서 대화 칸(R1·R3·R4·R5)이 들어와 true 다.
     // glance(0.3.4): 위젯이 읽는 한 묶음을 준다. glancePush 는 이 Mac 에 APNs 키가 있을 때만 true 다.
     expect(capabilities).toEqual({ contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: false, push: false, operations: false, revisions: true, windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true,
-      decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, glance: true, glancePush: false, requestItems: true, syncParts: true, terminalReading: true,
+      decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, secretaryAlways: false, glance: true, glancePush: false, requestItems: true, syncParts: true, terminalReading: true,
       // 0.4.0: 기록 찾기 말고는 모두 된다(server/project-flow.ts V040_READY).
       interject: true, provisionalDecisions: true, buildQueue: true, changes: true, mergeCards: true, checkpoints: true, github: true, programs: true, preview: true, leftovers: true, ownerAddress: true, schedules: true, hqSecretary: true, noticePreview: true, briefing: true, suggestions: true, ownerMemory: true, recall: false, projectMemory: false, siteLogin: false, siteLoginView: false } });
   });

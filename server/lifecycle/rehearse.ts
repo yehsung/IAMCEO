@@ -5,6 +5,8 @@ import { Database } from "bun:sqlite";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { say } from "../cli-text.ts";
+import { adoptionTally } from "../secretary-report.ts";
 
 export interface RehearsalRow { step: string; ok: boolean; ms: number; detail: string }
 export interface RehearsalResult { ok: boolean; rows: RehearsalRow[]; startupMs: number | null; exitCode: number | null }
@@ -55,6 +57,14 @@ export function describeRehearsal(result: RehearsalResult): string {
   return failed.length ? failed.map(row => `${row.step}: ${row.detail}`).join("; ") : `exit ${result.exitCode ?? "timeout"}`;
 }
 
+const ADOPTION_STEP = "secretary adoption";
+/** 0.4.0: 예행에서 비서로 바꿔 본 결과 한 줄. 바꿀 프로젝트가 없었으면 null. */
+export function adoptionLine(result: RehearsalResult): string | null {
+  const counts = /^adopted=(\d+) failed=(\d+)$/.exec(result.rows.find(row => row.step === ADOPTION_STEP)?.detail ?? "");
+  return counts && say(`비서로 바꾸기: 전환 ${counts[1]}개, 실패 ${counts[2]}개${counts[2] === "0" ? "" : ". 실패한 프로젝트는 올린 뒤에도 총괄과 일하고, 서버가 다시 해 봅니다(iamceo doctor 에서 까닭 확인)"}`,
+    `Switching to the assistant: ${counts[1]} switched, ${counts[2]} failed${counts[2] === "0" ? "" : ". Those projects keep working with the lead after the upgrade, and the server tries again (see iamceo doctor for the reason)"}`);
+}
+
 /** bin/iamceo.ts 의 startOpsRuntime. 진입 모듈이 자기 자신을 다시 불러오면 최상위 await 에 묶여 멈추므로 호출하는 쪽이 넘긴다. */
 export type StartRuntime = typeof import("../../bin/iamceo.ts").startOpsRuntime;
 
@@ -86,6 +96,7 @@ export async function runRehearsalChild(source: string, reportPath: string, star
   }
   const { Orchestrator } = await import("../orchestrator.ts");
   started = performance.now();
+  const begunAt = new Date().toISOString();
   let runtime: Awaited<ReturnType<StartRuntime>>;
   try {
     runtime = await startOpsRuntime(config, {
@@ -94,6 +105,11 @@ export async function runRehearsalChild(source: string, reportPath: string, star
       maintenanceDelayMs: 2_000_000_000,
     });
     rows.push({ step: "startup (migrate, recover, listen)", ok: true, ms: performance.now() - started, detail: "" });
+    // 0.4.0: 비서로 바꾼 결과. 실패가 있어도 예행은 통과다: 못 바꾼 프로젝트는 예전처럼 일하고 서버가 다시 해 본다.
+    try {
+      const { adopted, failed } = adoptionTally(runtime.store, begunAt);
+      if (adopted || failed) rows.push({ step: ADOPTION_STEP, ok: true, ms: 0, detail: `adopted=${adopted} failed=${failed}` });
+    } catch { /* 보고에 줄이 없을 뿐이다 */ }
   } catch (error) {
     // 오류 문장에는 경로가 들어갈 수 있다. 종류와 앞부분만 남긴다.
     rows.push({ step: "startup (migrate, recover, listen)", ok: false, ms: performance.now() - started, detail: `${(error as Error).name}: ${String((error as Error).message ?? "").slice(0, 160)}` });

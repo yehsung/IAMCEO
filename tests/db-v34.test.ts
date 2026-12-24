@@ -423,6 +423,15 @@ describe("iamceo db step-down 33", () => {
     expect(f.card()).toEqual({ status: "closed", reason: "이전 버전으로 되돌리면서 닫았습니다", state: "closed" });
   });
 
+  test("비서가 있는 DB 면 0.3.0 보다 낮은 판에서는 비서를 쓸 수 없다고 알린다", async () => {
+    const f = command(), line = "0.3.0 보다 낮은 판에서는 비서를 쓸 수 없습니다";
+    f.set("DELETE FROM members WHERE kind = 'secretary'");
+    expect((await f.call(["step-down", "33", "--dry-run"])).text).not.toContain(line);
+    f.set("INSERT INTO members (id, project_id, handle, name, role, kind, origin, status, cwd, token, created_at, updated_at) SELECT 'sec', id, 'sec', '비서', '비서', 'secretary', 'runner', 'asleep', '/x', 'sec', 'x', 'x' FROM projects LIMIT 1");
+    expect((await f.call(["step-down", "33", "--dry-run"])).text).toContain(line);
+    expect((await f.call(["step-down", "33", "--close-cards"])).text).toContain(line);
+  });
+
   test("켜져 있는 예약은 막지 않고 한 줄로 알린다. 없으면 아무 말도 하지 않는다", async () => {
     const f = command(), line = "예약 1개는 내린 판에서 실행되지 않습니다. 다시 올리면 이어집니다.";
     expect((await f.call(["step-down", "33", "--dry-run"])).text.split("\n").at(-1)).toBe(line);

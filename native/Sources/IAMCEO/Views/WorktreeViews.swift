@@ -103,6 +103,23 @@ struct WorktreeStatusField: View {
         // 치웠거나 거절됐어도 서버 상태가 바뀌었을 수 있어 다시 읽는다.
         await load(api, projectID: projectID)
     }
+
+    /// 닫은 팀장들의 산출물 지우기.
+    func clearOutputs(_ api: APIClient?, projectID: String) async {
+        guard let api, running == nil else { return }
+        running = Self.outputsID; failure = nil; notice = nil
+        do {
+            _ = try await api.clearWorktreeOutputs(projectID: projectID)
+            notice = String(localized: "산출물을 지웠습니다.")
+        } catch let error as APIError where error.status != 0 {
+            failure = friendlyError(error.message, code: error.code)
+        } catch {
+            failure = String(localized: "산출물을 지우지 못했습니다. 연결을 확인한 뒤 다시 눌러 주세요.")
+        }
+        running = nil
+        await load(api, projectID: projectID)
+    }
+    static let outputsID = "outputs"
 }
 
 /// A3: 작업 폴더 목록(같은 설정 창). 기록이나 IAMCEO 가 만들지 않은 작업본(others)이 있을 때만 보인다.
@@ -118,6 +135,8 @@ struct WorktreeListSection: View {
     @Environment(AppStore.self) private var store
     /// 첫 확인 창을 띄운 줄.
     @State private var target: WorktreeListItem?
+    /// 산출물을 지울지 묻는 중.
+    @State private var askOutputs = false
 
     var body: some View {
         content
@@ -141,6 +160,12 @@ struct WorktreeListSection: View {
             } message: { pending in
                 Text(WorktreeText.refusalMessage(pending.files))
             }
+            .confirmationDialog(String(localized: "닫은 팀장의 산출물을 지울까요?"), isPresented: $askOutputs, titleVisibility: .visible, presenting: model.result?.outputs) { _ in
+                Button(String(localized: "산출물 삭제"), role: .destructive) { Task { await model.clearOutputs(store.api, projectID: projectID) } }
+                Button(String(localized: "취소"), role: .cancel) {}
+            } message: { outputs in
+                Text(WorktreeText.outputsMessage(outputs))
+            }
     }
 
     @ViewBuilder private var content: some View {
@@ -149,12 +174,16 @@ struct WorktreeListSection: View {
         if hasRows || model.notice != nil || model.failure != nil {
             SetupField(String(localized: "작업 폴더 목록")) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if let result, !result.worktrees.isEmpty {
+                    if let result, !result.rows.isEmpty || result.outputs != nil {
                         let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
                         VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(result.worktrees.enumerated()), id: \.element.id) { index, item in
+                            ForEach(Array(result.rows.enumerated()), id: \.element.id) { index, item in
                                 if index > 0 { divider }
                                 row(item)
+                            }
+                            if let outputs = result.outputs {
+                                if !result.rows.isEmpty { divider }
+                                outputsRow(outputs)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,6 +227,22 @@ struct WorktreeListSection: View {
 
     private var divider: some View {
         Rectangle().fill(CE.wash.opacity(0.08)).frame(height: 1).padding(.leading, 14)
+    }
+
+    /// 닫은 팀장들의 산출물: 끝난 기록을 줄마다 보이지 않고 한 줄로 접는다.
+    private func outputsRow(_ outputs: WorktreeOutputs) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("닫은 팀장의 산출물").font(SetupFont.value).foregroundStyle(CE.ink).lineLimit(1)
+                Text(WorktreeText.outputsLine(outputs)).font(CEFont.meta).foregroundStyle(CE.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button(model.running == WorktreeListModel.outputsID ? String(localized: "지우는 중…") : String(localized: "산출물 삭제")) { askOutputs = true }
+                .ceSecondaryButton().controlSize(.small)
+                .disabled(!canAct || !writable || model.running != nil || store.isDemo)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
     private func row(_ item: WorktreeListItem) -> some View {

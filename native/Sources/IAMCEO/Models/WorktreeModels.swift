@@ -148,13 +148,32 @@ extension WorktreeForeign {
     }
 }
 
+/// 닫은 팀장들이 산출물 자리에 남긴 것(서버 WorktreeOutputs): 팀장 수, 파일 수, 크기(KiB).
+struct WorktreeOutputs: Decodable, Sendable, Equatable {
+    var folders = 0
+    var files = 0
+    var kb = 0
+}
+extension WorktreeOutputs {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: WorktreeKey.self)
+        folders = c.lenient(Int.self, forKey: WorktreeKey("folders")) ?? 0
+        files = c.lenient(Int.self, forKey: WorktreeKey("files")) ?? 0
+        kb = c.lenient(Int.self, forKey: WorktreeKey("kb")) ?? 0
+    }
+}
+
 /// GET /api/projects/:id/worktrees 응답. 원소 하나가 어긋나도 목록 전체를 버리지 않는다.
 struct WorktreeListResult: Decodable, Sendable, Equatable {
     var worktrees: [WorktreeListItem] = []
     var others: [WorktreeForeign] = []
     var eligible = false
     var reason: String? = nil
-    var isEmpty: Bool { worktrees.isEmpty && others.isEmpty }
+    /// 닫은 팀장들의 산출물. 없거나 옛 서버면 nil.
+    var outputs: WorktreeOutputs? = nil
+    /// 줄로 보일 기록. 끝난 기록(정리됨·보관하고 치움)은 산출물 한 줄로 접는다. 옛 서버면 그 한 줄이 없어 그대로 보인다.
+    var rows: [WorktreeListItem] { outputs == nil ? worktrees : worktrees.filter { !["gone", "archived"].contains($0.state) } }
+    var isEmpty: Bool { worktrees.isEmpty && others.isEmpty && outputs == nil }
 }
 extension WorktreeListResult {
     init(from decoder: Decoder) throws {
@@ -163,6 +182,7 @@ extension WorktreeListResult {
         others = c.lenientArray(WorktreeForeign.self, forKey: WorktreeKey("others")) ?? []
         eligible = c.lenient(Bool.self, forKey: WorktreeKey("eligible")) ?? false
         reason = c.lenient(String.self, forKey: WorktreeKey("reason"))
+        outputs = c.lenient(WorktreeOutputs.self, forKey: WorktreeKey("outputs")).flatMap { $0.files > 0 ? $0 : nil }
     }
 }
 
@@ -222,6 +242,10 @@ extension APIClient {
     /// '묻지 않고 합치기'를 바꾼다. 쓰기 서버(라이브 홈)가 아니면 worktree_writes_disabled 로 거절한다.
     func setWorktreeMode(projectID: String, mode: WorktreeModeRequest) async throws -> WorktreeModeResult {
         try await send("/api/projects/\(Self.segment(projectID))/worktrees", method: "PUT", body: mode, timeout: 90)
+    }
+    /// 닫은 팀장들의 산출물 지우기. 지운 것의 수와 크기를 돌려준다. 자료에 올린 것은 서버가 따로 가지고 있어 그대로다.
+    func clearWorktreeOutputs(projectID: String) async throws -> WorktreeOutputs {
+        try await send("/api/projects/\(Self.segment(projectID))/worktrees/outputs/clear", method: "POST", body: [String: String](), timeout: 90)
     }
     /// 남은 작업본(kept) 보관하고 치우기. 지워질 무시 파일·큰 파일이 있으면 그 목록을 돌려준다(confirm 으로 다시 부른다).
     func archiveWorktree(projectID: String, worktreeID: String, confirm: Bool) async throws -> WorktreeArchiveOutcome {
@@ -299,8 +323,9 @@ enum WorktreeText {
     static func buildSize(kb: Int) -> String { HostStatusText.bytes(Double(kb) * 1024) }
 
     /// 팀장 상세의 폴더 줄 밑(A4): 따로 일하는 중인지, 합치지 않은 일이 있는지, 치워 두었는지.
-    static func memberLine(_ worktree: MemberWorktree) -> String {
-        if worktree.isRemoved { return removedNote }
+    /// 깨어 있는데 폴더가 없으면 서버가 다시 만들지 못해 이번에는 프로젝트 폴더에서 연 것이다.
+    static func memberLine(_ worktree: MemberWorktree, awake: Bool = false) -> String {
+        if worktree.isRemoved { return awake ? String(localized: "작업 폴더를 다시 만들지 못해 프로젝트 폴더에서 일해요.") : removedNote }
         return [String(localized: "자기 작업 폴더에서 따로 일해요"), leftover(ahead: worktree.ahead, dirty: worktree.dirty)].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -313,6 +338,12 @@ enum WorktreeText {
 
     /// 치워 둔 작업본(removed): 터미널 이어 열기 명령을 끄는 까닭.
     static var removedNote: String { String(localized: "작업 폴더를 치워 두었어요. 깨우면 같은 자리에 다시 만들어요.") }
+
+    /// 닫은 팀장들의 산출물 한 줄과, 지우기 전에 묻는 글.
+    static func outputsLine(_ outputs: WorktreeOutputs) -> String { String(localized: "파일 \(outputs.files)개 · \(buildSize(kb: outputs.kb))") }
+    static func outputsMessage(_ outputs: WorktreeOutputs) -> String {
+        String(localized: "닫은 팀장이 만들어 둔 보고서와 스크린샷, 임시 파일 \(outputs.files)개를 지웁니다. 되돌릴 수 없습니다. 자료에 올린 것은 그대로 남습니다.")
+    }
 
     /// '보관하고 치우기' 확인 창의 글(산출물 수 포함, §12-4).
     static func archiveMessage(outFiles: Int) -> String {

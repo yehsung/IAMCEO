@@ -855,7 +855,8 @@ struct MemberDetailView: View {
             if let command {
                 Divider()
                 // 0.3.0: 치워 둔 작업본(removed)은 폴더가 없어 명령이 그 자리로 가지 못한다. 앱에서 깨우면 서버가 같은 자리에 다시 만든다.
-                let removed = m.worktree?.isRemoved == true
+                // 하던 대화에 폴더를 붙여 받은 팀장의 세션은 프로젝트 폴더에 있어 명령이 그대로 된다.
+                let removed = m.worktree.map { $0.isRemoved && $0.folder == m.cwd } == true && !command.attached
                 Button { copyTerminalCommand(m, command: command) } label: { Label("터미널 명령 복사", systemImage: "doc.on.doc") }
                     .disabled(removed)
                     .help(removed ? WorktreeText.removedNote
@@ -921,7 +922,7 @@ struct MemberDetailView: View {
                                     #endif
                                 }
                                 // 따로 일하는 중인지, 합치지 않은 일이 있는지, 프로젝트 폴더를 함께 쓰는 까닭. 옛 서버면 아무것도 없다.
-                                if let line = m.worktree.map(WorktreeText.memberLine)
+                                if let line = m.worktree.map({ WorktreeText.memberLine($0, awake: !["asleep", "offline"].contains(m.status)) })
                                     ?? WorktreeText.sharedLine(m, project: store.stateProject, always: store.serverFeatures.worktreesAlways) {
                                     Text(line).font(CEFont.meta).foregroundStyle(CE.ink3)
                                         .fixedSize(horizontal: false, vertical: true)

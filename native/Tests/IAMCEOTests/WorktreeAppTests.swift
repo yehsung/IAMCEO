@@ -264,6 +264,13 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(state: "active", ahead: 2)), "자기 작업 폴더에서 따로 일해요 · 아직 프로젝트에 합치지 않은 일이 있어요")
         XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(state: "active", ahead: 0)), "자기 작업 폴더에서 따로 일해요")
         XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(state: "removed", ahead: 0)), "작업 폴더를 치워 두었어요. 깨우면 같은 자리에 다시 만들어요.")
+        XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(state: "removed", ahead: 0), awake: true), "작업 폴더를 다시 만들지 못해 프로젝트 폴더에서 일해요.")
+        // 닫은 팀장의 산출물은 한 줄로 접고, 그때 끝난 기록은 줄로 보이지 않는다.
+        var list = WorktreeListResult(worktrees: [WorktreeListItem(id: "a", state: "active"), WorktreeListItem(id: "g", state: "gone", outFiles: 2)])
+        XCTAssertEqual(list.rows.map(\.id), ["a", "g"], "옛 서버면 그대로")
+        list.outputs = WorktreeOutputs(folders: 1, files: 2, kb: 1_500_000)
+        XCTAssertEqual(list.rows.map(\.id), ["a"])
+        XCTAssertEqual(WorktreeText.outputsLine(list.outputs!), "파일 2개 · 1.5 GB")
 
         XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 0), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
         XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 4), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다. 산출물 4개는 지우지 않고 남깁니다.")

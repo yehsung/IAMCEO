@@ -22,6 +22,7 @@ import { providerLaunch } from "../server/runner/providers.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
 import { ApiError, Store } from "../server/store.ts";
 import { WorktreeGit } from "../server/worktrees.ts";
+import { GIT_PATH } from "./fixtures/git-path.ts";
 
 setDefaultTimeout(60_000);
 
@@ -66,12 +67,12 @@ const until = async (cond: () => boolean, label: string, ms = 15_000) => {
   while (!cond()) { if (Date.now() > end) throw new Error(`${label} 시간 초과`); await Bun.sleep(5); }
 };
 function git(dir: string, ...args: string[]): string {
-  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1" }, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: GIT_PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1" }, stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
   return r.stdout.toString().trim();
 }
 
-async function setup(opts: { cli?: CliProvider; workspace?: "own" | "shared"; secretary?: boolean; pmMayMerge?: boolean; flow?: boolean } = {}) {
+async function setup(opts: { cli?: CliProvider; workspace?: "own" | "shared"; secretary?: boolean; pmMayMerge?: boolean; flow?: boolean; turnWaitMs?: number } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-prov-home-"))), work = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-prov-repo-")));
   git(work, "init", "-q", "-b", "main");
   for (const [key, value] of [["user.name", "시험"], ["user.email", "test@example.invalid"], ["commit.gpgsign", "false"]]) git(work, "config", key!, value!);
@@ -84,8 +85,8 @@ async function setup(opts: { cli?: CliProvider; workspace?: "own" | "shared"; se
   runner.store = store; runner.home = home;
   store.patchSettings({ backend: "core" });
   store.decisionGatherMs = 0;
-  const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1" };
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 600_000, retryMs: 10, inputBusyRetryMs: 10 },
+  const worktreeEnv: NodeJS.ProcessEnv = { PATH: GIT_PATH, IAMCEO_WORKTREE_WRITES: "1" };
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 600_000, retryMs: 10, inputBusyRetryMs: 10, ...(opts.turnWaitMs !== undefined ? { mergeTurnWaitMs: opts.turnWaitMs } : {}) },
     worktreeEnv, disk: () => ({ freeBytes: 2e11, totalBytes: 1e12 }), worktreeGit: new WorktreeGit({ env: worktreeEnv }) });
   closers.push(() => { rmSync(home, { recursive: true, force: true }); rmSync(work, { recursive: true, force: true }); }, () => orch.shutdown());
   const project = store.createProject({ name: "시험 웹", cwd: work, runnerEnabled: true });
@@ -649,7 +650,8 @@ describe("닫힘", () => {
 
 describe("반영 카드", () => {
   test("먼저 한 일이 정해지기 전에는 올리지 못하고, 올려 둔 카드를 눌러도 들어가지 않는다", async () => {
-    const t = await setup(), { serverCards } = await import("../server/server-cards.ts");
+    // 일하는 중인 팀장의 턴이 끝나기를 기다리는 시간(운영 10초)은 여기서 보는 것이 아니다.
+    const t = await setup({ turnWaitMs: 200 }), { serverCards } = await import("../server/server-cards.ts");
     const askMerge = () => t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "정렬이 바뀝니다" });
     commit(t, "a.txt", "앞의 일");
     const up = await askMerge();

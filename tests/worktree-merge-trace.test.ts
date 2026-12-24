@@ -27,6 +27,7 @@ import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from ".
 import { ApiError, Store } from "../server/store.ts";
 import { spawnGit, WorktreeGit, type GitResult, type GitSpawn } from "../server/worktrees.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
+import { GIT_PATH } from "./fixtures/git-path.ts";
 
 const GiB = 1024 ** 3;
 setDefaultTimeout(120_000);
@@ -69,7 +70,7 @@ const until = async (cond: () => boolean, label: string, ms = 15_000) => {
   while (!cond()) { if (Date.now() > end) throw new Error(`${label} 시간 초과`); await Bun.sleep(5); }
 };
 function git(dir: string, ...args: string[]): { code: number; out: string } {
-  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: GIT_PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
   return { code: r.exitCode, out: `${r.stdout.toString()}${r.stderr.toString()}`.trim() };
 }
 function ok(dir: string, ...args: string[]): string {
@@ -125,7 +126,7 @@ async function world(opts: { pmMayMerge?: boolean } = {}) {
     note(`git ${JSON.stringify([argv[0]!.split("/").at(-1), ...args])} ${o.timeoutMs}ms ${o.env.GIT_OPTIONAL_LOCKS === "0" ? "읽기" : "쓰기"} ${locked()}${o.env.GIT_LITERAL_PATHSPECS ? " literal" : ""}${o.input !== undefined ? ` 입력 ${JSON.stringify(o.input)}` : ""}${file !== null ? ` 메시지 ${JSON.stringify(file)}` : ""}`);
     return before?.(args, index++) ?? really(argv, o);
   };
-  const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1", GIT_CONFIG_NOSYSTEM: "1", HOME: home };
+  const worktreeEnv: NodeJS.ProcessEnv = { PATH: GIT_PATH, IAMCEO_WORKTREE_WRITES: "1", GIT_CONFIG_NOSYSTEM: "1", HOME: home };
   const orch: Orchestrator = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, mergeTurnWaitMs: 0 },
     worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit: new WorktreeGit({ env: worktreeEnv, spawn, log: line => note(`기록 ${line}`) }) });
   closers.push(() => orch.shutdown());

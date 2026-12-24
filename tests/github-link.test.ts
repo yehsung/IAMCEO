@@ -11,6 +11,7 @@ import { cutLog, WATCH } from "../server/github-watch.ts";
 import { pushFailureLine } from "../server/worktrees.ts";
 import { projectFlows } from "../server/project-flow.ts";
 import { capabilities } from "./fixtures/capabilities.ts";
+import { GIT_PATH, REAL_GIT } from "./fixtures/git-path.ts";
 import { renderRole } from "../server/roles.ts";
 import { serverCards } from "../server/server-cards.ts";
 import { api, commit, git, head, hook, mergeWorld, ok, until, write } from "./merge-fixture.ts";
@@ -43,7 +44,7 @@ for a in "$@"; do if [ "$net" = 1 ] && { [ "$a" = "${URL_}" ]; }; then args+=("$
 printf 'git\\t%s\\n' "$(printf '%s\\t' "$@")" >> "${calls}"
 if [ "$net" = 1 ] && [ -e "${dir}/no-net" ]; then echo "fatal: unable to access 'https://${TOKEN}@github.com/acme/web.git/': Could not resolve host" >&2; exit 128; fi
 /usr/bin/env > "${dir}/env.log"
-exec /usr/bin/git "\${args[@]}"
+exec "${REAL_GIT}" "\${args[@]}"
 `);
   script("gh", `#!${process.execPath}
 const fs = require("node:fs"), args = process.argv.slice(2), read = () => JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8")), s = read();
@@ -55,7 +56,7 @@ if (args[0] !== "api") no(500, "unexpected");
 if (s.offline) cutOff();
 if (s.limited) no(403, "API rate limit exceeded for user ID 1.");
 if (s.signedOut) { process.stderr.write("To get started with GitHub CLI, please run:  gh auth login"); process.exit(4); }
-const git = (...a) => { const r = Bun.spawnSync(["/usr/bin/git", "-C", ${JSON.stringify(remote)}, ...a]); return r.exitCode === 0 ? r.stdout.toString().trim() : null; };
+const git = (...a) => { const r = Bun.spawnSync(["${REAL_GIT}", "-C", ${JSON.stringify(remote)}, ...a]); return r.exitCode === 0 ? r.stdout.toString().trim() : null; };
 const field = name => args.find((a, i) => args[i - 1] === "-f" && a.startsWith(name + "="))?.slice(name.length + 1);
 // 열린 PR 의 merge_commit_sha 는 GitHub 이 시험으로 만든 커밋이다.
 const tipOf = p => { const now = p.last ?? git("rev-parse", "--verify", "-q", "refs/heads/" + p.head); if (p.last || !s.lag || !p.shown || p.shown === now) { if (p.shown !== now && s.lag !== undefined) { p.shown = now; save(); } return now; } s.lag--; save(); return p.shown; };
@@ -106,7 +107,7 @@ no(404, "Not Found");
 
 async function world(opts: { pushed?: boolean; files?: Record<string, string>; on?: boolean } = {}) {
   const gh = fakeGitHub();
-  const t = await mergeWorld(closers, { ...(opts.files ? { files: opts.files } : {}), githubEnv: home => ({ PATH: `${gh.bin}:/usr/bin:/bin`, HOME: home, IAMCEO_TEST: "1", IAMCEO_SECRET: "x", HC_SOCKET: "x", GH_TOKEN: TOKEN }) });
+  const t = await mergeWorld(closers, { ...(opts.files ? { files: opts.files } : {}), githubEnv: home => ({ PATH: `${gh.bin}:${GIT_PATH}`, HOME: home, IAMCEO_TEST: "1", IAMCEO_SECRET: "x", HC_SOCKET: "x", GH_TOKEN: TOKEN }) });
   t.orch.github.host.verifyWaitMs = 5;
   let ahead = 0;
   t.orch.github.host.now = () => Date.now() + ahead;

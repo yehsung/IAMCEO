@@ -76,12 +76,12 @@ Project settings also holds the following. Some rows may be missing, depending o
 | 아침 브리핑 (Morning briefing) | On days with something to tell you, sums up once what finished overnight and what needs a decision | On, 10:00 |
 | 먼저 제안하기 (Suggestions) | The assistant suggests something useful at most once a day and starts nothing until you answer | On |
 | 일하는 중에도 메시지 전하기 (Deliver messages while working) | Claude staff read your message as soon as the current step ends | On |
-| 추천안으로 먼저 시작 (Start with the recommendation) | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own worktree do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
+| 추천안으로 먼저 시작 (Start with the recommendation) | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own work folder do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
 | 되돌리기 지점 남기기 (Save restore points) | In a git repository, lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On |
 | 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On |
 | GitHub 연결 (GitHub) | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` log-in on this Mac | Off |
 
-Project settings also decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. Pushing and deploying are always asked about.
+**묻지 않고 커밋하기** (Commit without asking) in Project settings decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. Pushing and deploying are always asked about.
 
 To schedule work, tell the assistant, for example "sort the support questions every morning at 9". The Mac has to be awake; a scheduled time missed by more than two hours is not run until you say so.
 
@@ -105,7 +105,7 @@ If you wrote to several staff members, each gets their own line. When the PM han
 
 When several staff edit the same files in one folder, their work gets mixed up. So in projects that use git, IAMCEO gives each staff member a copy of the project at `.worktrees/<name>`. There is no setting to turn this on or off.
 
-- **Finished work is merged after you say yes.** What a staff member changes in their folder doesn't show up in the project folder right away. When the work is done you get a card asking whether to merge it. Press **반영하기** (Merge), or say so in the chat, and it goes into the project folder. Pushing and deploying are asked separately. If the same place was changed in two different ways, nothing is merged; that staff member sorts it out and brings it back.
+- **Finished work is merged after you say yes.** What a staff member changes in their folder doesn't show up in the project folder right away. When the work is done you get a card asking whether to merge it. Press **합치기** (Merge), or say so in the chat, and it goes into the project folder. Pushing and deploying are asked separately. If the same place was changed in two different ways, nothing is merged; that staff member sorts it out and brings it back.
 - **Staff who were already there keep their conversation.** They get a folder the next time they need to change files.
 - **Folders are cleared for you.** After the work is merged and the staff member has been idle for a long time, the folder is cleared, and made again in the same place when they wake. A folder with unmerged work is never deleted. If you change the project's folder in settings, cleared folders move along; only unmerged work stops the change, and you're told whose it is.
 - **When folders can't be separate, staff share the project folder.** Work goes on as usual and the screen shows why ([Troubleshooting](troubleshooting.en.md#a-staff-member-does-not-get-their-own-work-folder)).

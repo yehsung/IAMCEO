@@ -14,6 +14,13 @@ Only changes that matter to users, by version. The full history is in `git log`.
   - **커밋은 예전처럼 먼저 묻고, 아침 브리핑과 제안은 꺼 둡니다.** 프로젝트 설정에서 바꿉니다. 자기 작업 폴더에서 일하는 팀장은 그 폴더 안에서만 묻지 않고 커밋하고, 프로젝트에 합치기 전에 묻습니다. 이미 비서와 일하던 프로젝트의 설정은 그대로입니다.
   - **비서는 그 프로젝트에서 쓰던 AI로 시작합니다.** 쓴 적 없는 AI 회사로는 직접 고르기 전에 아무것도 보내지 않습니다. 비서도 AI를 쓰므로 사용량이 늘어납니다.
   - **예전 버전으로 돌아갈 수 있습니다.** 0.3.3·0.3.4로 돌아가면 대화가 그대로 남고 앱에서 비서를 끌 수 있습니다. 그보다 옛 버전은 업데이트 직전에 남긴 데이터로 돌아가므로, 업데이트한 뒤의 대화는 옛 앱에 보이지 않습니다. 방법은 [업그레이드 안내](docs/guide/upgrade-backup-uninstall.md#비서-없이-쓰던-버전에서-올릴-때)에 있습니다.
+- **팀장마다 작업 폴더를 따로 씁니다.** git을 쓰는 프로젝트면 켜지 않아도 됩니다. 여러 팀장이 같은 파일을 고쳐도 서로의 일이 섞이지 않습니다.
+  - **끝난 일은 카드로 묻고 합칩니다.** `합치기`를 누르면 카드에 적힌 브랜치에만 합칩니다. push와 배포는 따로 묻습니다. 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
+  - **전부터 있던 팀장은 다음에 파일을 고칠 때 폴더를 받습니다.** 하던 대화는 그대로 이어집니다.
+  - **오래 쉰 팀장의 폴더는 치우고, 깨우면 다시 만듭니다.** 합치지 않은 일은 지우지 않습니다. 닫은 팀장이 남긴 산출물은 프로젝트 설정에서 한 번에 지울 수 있습니다.
+  - **폴더를 나눌 수 없으면 한 폴더에서 함께 일하고 이유를 알려 줍니다.** git 저장소가 아니거나, 서브모듈이 있거나, 저장 공간이 모자랄 때입니다.
+  - **설정에서 프로젝트 폴더를 바꿀 때 합치지 않은 일이 남았으면 누구의 일인지 알려 줍니다.** 팀장별 작업본을 켜고 끄던 스위치는 없어졌습니다.
+- **Mac 화면을 세 칸으로 바꿨습니다.** 왼쪽에 프로젝트, 가운데에 비서와의 대화가 늘 있고, 오른쪽에는 지금·결재함·자료·현황 가운데 하나를 엽니다.
 - **앱 아이콘을 새로 만들었습니다(iPhone, Mac).** 아잉이가 명령 창 기호가 뜬 검은 판을 얼굴 앞에 대고 있습니다.
 
 비서와 일하기
@@ -26,8 +33,9 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **아침 브리핑을 보냅니다.** 알릴 것이 있는 날에만 밤사이 끝난 일과 정할 일을 하루 한 번 모아 줍니다. 기본 시각은 오전 10시이며 프로젝트마다 바꾸거나 끌 수 있습니다. 비서 없이 쓰다 업데이트한 프로젝트에서는 꺼져 있습니다.
 - **비서가 필요한 일을 먼저 제안합니다.** 대화 중에 하루 한 번까지만 묻고, 답하기 전에는 시작하지 않습니다. 끌 수 있고, 비서 없이 쓰다 업데이트한 프로젝트에서는 꺼져 있습니다.
 - **비서가 말투와 보고받는 방식을 기억합니다.** '대표님에 대한 기억'에 12개까지 적어 두면 모든 프로젝트의 비서가 함께 씁니다. Mac은 설정에서, iPhone은 아잉이를 크게 연 뒤 이름을 누르면 나오는 화면에서 보고, 고치고, 지우고, 끌 수 있습니다.
-- **본사에서도 아잉이와 대화합니다(iPhone).** 본사 화면도 다른 프로젝트와 같은 형태로 바뀝니다.
+- **본사에서도 아잉이와 대화합니다(iPhone, Mac).** 본사 화면도 다른 프로젝트와 같은 형태로 바뀝니다.
 - **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다.
+- **결정 기록의 '빼기'를 '더는 따르지 않기'로 바꿨습니다.** 누르면 비서와 팀이 다음 일부터 그 기록을 따르지 않습니다. 기록은 지난 기록에 남고, 이미 끝난 일과 코드는 그대로입니다.
 - **비서가 약 1초 빨리 답하기 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다.
 - **한 메시지로 맡긴 일이 빠지거나 멈추던 문제를 고쳤습니다.** 두 번째 일이 PM에게 전달되지 않았는데 '둘 다 맡겼어요'라고 답하던 문제와, Antigravity CLI 화면의 되감기 안내 때문에 메시지가 입력되지 않던 문제입니다.
 - **Gemini가 없어도 비서를 바로 쓸 수 있습니다.** 새 프로젝트를 만들 때 Gemini를 바로 쓸 수 없으면 PM과 같은 AI를 골라 두고, Gemini에 로그인만 하면 되는 때는 그렇게 알려 줍니다. 이미 고른 AI는 바꾸지 않습니다. 쓸 수 있는 AI가 하나도 없으면 무엇을 해야 하는지 알려 주고, 그동안 보낸 글은 보관했다가 로그인하면 전합니다.
@@ -42,8 +50,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **자료를 보면서 결재에 답합니다.** 답을 기다리는 결재에 붙은 자료를 열면 입력칸에 `결재 답으로 보내기`가 나옵니다. 켜고 보내면 결재함으로 돌아가지 않아도 답이 됩니다. 켜지 않고 보낸 글은 대화이며, 그 글만으로는 결재가 닫히지 않습니다. 비서가 보기에 답 같으면 먼저 확인을 받습니다.
 - **여러 결정을 결재 카드 한 장에서 처리합니다.** 항목마다 고르고 메모를 적은 뒤 `보내기 3/5`처럼 한 번에 보냅니다. `추천대로 모두 고르기`는 배포·삭제처럼 되돌리기 어려운 항목을 건너뜁니다. 일부만 보내면 남은 항목은 카드에 남습니다. 비서에게 "1번 3번은 추천대로"라고 말해도 됩니다. 비서가 잘못 반영한 항목은 24시간 안에 `다르게 답하기`로 바꿉니다.
 - **무엇을 승인하는지 한 문장으로 알려 줍니다.** 터미널 승인 카드의 제목이 `build 폴더의 파일 3개를 지우는 요청입니다`처럼 나옵니다. AI를 쓰지 않고 정해진 규칙으로 명령을 읽으며, 확인하지 못한 부분은 그렇다고 알립니다. iPhone 알림에서도 지우기·올리기 같은 작업 종류를 알려 줍니다. 알림 중계를 거쳐 쓰는 환경에서는 중계도 이번 버전(0.4.0)으로 다시 배포한 뒤부터 적용됩니다.
-- **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 독립된 작업 공간(작업본)에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 반영·push·배포를 하지 않도록 막습니다(실수를 막기 위한 안전장치이며 완벽한 차단은 아닙니다).
-- **카드를 눌러 팀장의 작업을 기준 브랜치에 반영합니다(팀장별 작업본).** 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
+- **답을 기다리는 동안 추천안으로 먼저 시작할 수 있습니다.** 처음에는 꺼져 있습니다. 켜면 정한 시간이 지난 뒤, 자기 작업 폴더에서 일하는 Claude나 Gemini 팀장이 되돌릴 수 있는 일만 시작합니다. 카드는 열린 채로 남고, 답하기 전에는 합치기·push·배포를 하지 않도록 막습니다(실수를 막기 위한 안전장치이며 완벽한 차단은 아닙니다).
 - **내용이 긴 승인 카드에서 앱이 멈추던 문제와, iPhone에서 빠른 답변 버튼이 눌리지 않던 문제를 고쳤습니다.**
 - **결재함에서 붙인 첨부가 대화의 결재 카드로 답해도 함께 갑니다.** 팀장이 카드를 고쳐 다시 올리면 쓰던 메모와 첨부를 새 카드로 옮길 수 있습니다.
 - **알림이나 위젯을 누르면 떠 있던 창을 닫고 그 화면으로 갑니다(iPhone).** 적던 내용이 있으면 먼저 묻습니다. 앱을 보는 중에도 다른 프로젝트의 결재·승인·오류를 알려 주고, 이미 답한 알림은 지웁니다.
@@ -68,7 +75,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **Claude 팀장이 토큰을 덜 씁니다.** 1만 6천 자가 넘는 명령 출력은 앞부분만 대화에 넣고, 자주 쓰지 않는 기본 스킬은 이름만 싣습니다. 직접 해 둔 Claude 설정은 바꾸지 않습니다.
 - **팀장들이 일하는 동안 Mac을 덜 씁니다.** Claude 상태줄에 직접 만든 프로그램을 쓰면, 화면이 바뀔 때마다 띄우던 것을 길게는 10초에 한 번만 띄웁니다. 그 프로그램이 보여 주는 비용이나 git 브랜치는 조금 늦게 바뀔 수 있습니다.
 - **PM에게 하는 보고는 모두 IAMCEO를 거칩니다.** Claude 세션끼리 직접 보낸 메시지는 PM이 받지 않습니다. PM 지침을 고쳐 쓰는 프로젝트에서는 이 내용을 PM 지침 파일(`pm.extra.md`)에도 적으라고 알려 줍니다.
-- **작업본을 만들지 못하면 이유를 알려 줍니다.** 오래 밀려 있던 지난 안내는 새 소식처럼 전하지 않고 정리합니다.
+- **오래 밀려 있던 지난 안내는 새 소식처럼 전하지 않고 정리합니다.**
 - **팀장이 정상으로 일하고 있는데 '30분 넘게 전달되지 않았습니다'라고 알리던 문제를 고쳤습니다.** 대화를 압축하는 몇 분이나 서브에이전트를 오래 쓰는 동안에는 경고하지 않습니다. 압축을 마치고 바로 다음 일을 시작한 팀장을 계속 '압축 중'으로 보던 것도 고쳤습니다.
 - **설치나 로그인이 안 된 AI CLI를 어떻게 준비하는지 알려 줍니다.** API 키나 게이트웨이로 Claude를 쓰는 경우에는 로그인하라고 하지 않습니다.
 
@@ -389,11 +396,18 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
   - **You are still asked before commits, and the morning briefing and suggestions stay off.** Change this in Project settings. Staff working in their own work folder commit inside it without asking, and ask before the work is merged. Projects that already had an assistant keep their settings.
   - **The assistant starts on an AI you already use in that project.** Nothing goes to an AI company you haven't used until you choose it. The assistant uses AI too, so your usage goes up.
   - **You can go back.** Going back to 0.3.3 or 0.3.4 keeps your chats, and you can turn the assistant off there. For older versions you return to the data saved just before the update, so chats made after it don't show in the old app. See the [upgrade guide](docs/guide/upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant).
+- **Each staff member has their own work folder.** In projects that use git there is nothing to turn on. Several people can change the same file without mixing up their work.
+  - **Finished work is merged after you say yes on a card.** Press Merge and it goes only into the branch named on the card. Pushing and deploying are asked separately. You are told early when two staff members are changing the same file.
+  - **Staff you already have get a folder the next time they change files.** Their conversation carries on.
+  - **Folders of staff who have rested for a long time are cleared and made again when they wake.** Unmerged work is never deleted. Output files left by staff you closed can be deleted at once in Project settings.
+  - **When folders can't be separate, staff share the project folder and you see why.** This happens when the project isn't a git repository, uses submodules, or storage is low.
+  - **If you change the project folder in settings while work is still unmerged, you are told whose work it is.** The switch for per-staff worktrees is gone.
+- **The Mac app now has three columns.** Projects are on the left, your chat with the assistant is always in the middle, and the right side shows one of Now, Inbox, Files or Status.
 - **New app icon (iPhone and Mac).** Aing holds up a big black board with a command prompt on it.
 
 Working with the assistant
 
-- **Message Aing from any screen (iPhone).** The message box is back on Decisions, Team, Files and Status. When you write while reading a file, the assistant is told which file it was.
+- **Message Aing from any screen (iPhone).** The message box is back on Inbox, Team, Files and Status. When you write while reading a file, the assistant is told which file it was.
 - **Tap Aing to fill the screen (iPhone).** See current work, decisions waiting for you, and requests that are stuck or in progress, and answer right there.
 - **Sign in to websites right from chat.** Enter your username and password on the sign-in card, and your Mac's Aside browser signs in and the work picks up again. For app approvals or QR codes, view the page and tap through it. Your password isn't saved.
 - **Choose what the team calls you.** Enter a name of up to 12 characters in Settings → General. It applies to every project.
@@ -401,8 +415,9 @@ Working with the assistant
 - **Morning briefing.** On days with something to tell you, the assistant sums up what finished overnight and what needs a decision, once a day. It starts at 10:00; change the time or turn it off per project. It is off in projects updated from a version without the assistant.
 - **Suggestions.** The assistant may suggest something useful during a chat, at most once a day, and starts nothing until you answer. You can turn this off, and it is off in projects updated from a version without the assistant.
 - **The assistant remembers how you like things.** "What I remember about you" holds up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. See, edit, delete or turn it off in Settings on the Mac; on iPhone, tap Aing at the top and then its name.
-- **Aing in HQ too (iPhone).** HQ now has the same layout as your other projects.
+- **Aing in HQ too (iPhone, Mac).** HQ now has the same layout as your other projects.
 - **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line.
+- **"Remove" in the decision record is now "Stop following".** The assistant and team stop following that record from their next task. It stays in past records, and finished work and code don't change.
 - **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message.
 - **Work given in one message no longer gets lost or stuck.** The assistant could say it had passed both things on when the second never reached the PM, and messages could be held while a rewind hint was left on the Antigravity CLI screen.
 - **The assistant works without Gemini.** If Gemini isn't ready to use when you create a project, the same AI as the PM is selected, and the app tells you when signing in to Gemini is all that's missing. An AI you already chose is never changed. If none is available, the app tells you what to do, keeps what you write and passes it on once you sign in.
@@ -414,15 +429,14 @@ Working with the assistant
 
 Decisions
 
-- **Answer a decision while reading its file.** Open a file attached to a waiting decision and the message box offers `Send as decision answer`. Turn it on and your message is the answer, with no trip back to Decisions. Without it the message is just chat and can't close the decision on its own. If it looks like an answer, the assistant asks you first.
+- **Answer a decision while reading its file.** Open a file attached to a waiting decision and the message box offers `Send as decision answer`. Turn it on and your message is the answer, with no trip back to the Inbox. Without it the message is just chat and can't close the decision on its own. If it looks like an answer, the assistant asks you first.
 - **Decide several things on one card.** Pick an answer and add a note for each item, then send them together (`Send 3/5`). `Pick all recommended` skips items that are hard to undo, such as deploys and deletions. Items you leave out stay on the card. You can also tell the assistant "1 and 3 as recommended". If the assistant passes on a wrong answer, change that item within 24 hours with `Answer differently`.
 - **Approval cards say what you are approving, in one sentence.** The title of a terminal approval card reads like `Asks to delete 3 files in the folder build`. Commands are read by fixed rules, not by an AI, and the card says so when part of a command couldn't be identified. iPhone notifications also name the category, such as deleting or uploading. Installations that go through the notification relay get this after the relay is redeployed with this version.
-- **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own worktree start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).
-- **Merge a staff member's work by pressing a card (per-staff worktrees).** You are told early when two staff members are changing the same file.
+- **Start with the recommendation while a decision waits.** Off at first. When on, after the time you set, Claude or Gemini staff working in their own work folder start reversible work only. The card stays open, and merging, pushing and deploying are blocked until you answer (a guard against mistakes, not a complete wall).
 - **Fixed the app freezing on long approval cards, and quick replies on iPhone that didn't respond to taps.**
-- **Files attached in Decisions are sent even when you answer from the card in the chat.** If a staff member replaces the card, you can carry your note and files over to the new one.
+- **Files attached in the Inbox are sent even when you answer from the card in the chat.** If a staff member replaces the card, you can carry your note and files over to the new one.
 - **Tapping a notification or widget closes whatever is open and takes you there (iPhone).** If you were writing something, the app asks first. While you use the app it also tells you about decisions, approvals and errors in other projects, and clears notifications you have already answered.
-- **Fixed AI usage limits that suddenly looked too low.** An idle lead could report an old limit again, so 90% could show up as 37%. IAMCEO now only trusts numbers from a lead that has just used its AI.
+- **Fixed AI usage limits that suddenly looked too low.** An idle staff member could report an old limit again, so 90% could show up as 37%. IAMCEO now only trusts numbers from staff who have just used their AI.
 - **AI usage always shows the 5-hour and weekly limits together.** Gemini used to show only whichever was fuller, so the number seemed to switch. A limit that has just reset now says so.
 
 Checking the work
@@ -442,8 +456,8 @@ Team
 - **Staff that rest for over a day go to sleep on their own.** This frees about 0.2 GB of memory each. The conversation stays and reopens when you give them work. Change the time or turn it off in Settings.
 - **Claude staff use fewer tokens.** Only the beginning of command output over 16,000 characters goes into the conversation, and built-in skills that are hardly used are listed by name only. Claude settings you chose yourself are left alone.
 - **Your Mac does less work while staff are busy.** If you use your own status line program in Claude, it now runs as seldom as once every 10 seconds instead of on every update, so the cost or git branch it shows can lag a little.
-- **Every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions. If you edit the lead's rules, you are told to add them to `pm.extra.md` too.
-- **When a worktree can't be created, you see why.** Old notices that waited too long are withdrawn instead of arriving as if they were new.
+- **Every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions. If you edit the PM's rules, you are told to add this to `pm.extra.md` too.
+- **Old notices that waited too long are withdrawn instead of arriving as if they were new.**
 - **Fixed "not delivered for over 30 minutes" warnings while staff were working normally.** There is no warning during the few minutes it takes to compact a conversation, or during long subagent work. Staff who went straight on to the next task after compacting are no longer shown as still compacting.
 - **If an AI CLI isn't installed or signed in, the app shows how to set it up.** You are no longer told to sign in when you use Claude with an API key or a gateway.
 

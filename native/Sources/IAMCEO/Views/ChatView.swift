@@ -1485,18 +1485,20 @@ private struct ChatConversation: View {
             top = nextTop
         }
         if !anchor.isInteracting, !anchor.isPreservingPosition, !pinned,
-           let reading, let frame = frames[reading.messageID], abs(frame.minY - reading.top) > 0.5 {
+           let reading, let frame = frames[reading.messageID], abs(frame.minY - reading.top) > 0.5, blankWatch.holds.allows() {
             if abs(anchor.adjustOffset(by: frame.minY - reading.top)) > 0.01 { return }
         }
+        // 한 번의 보고에서 맨 아래로 맞출 까닭이 여럿이어도 끝에서 한 번만 굴린다.
+        var follow = false
         if !anchor.isPreservingPosition {
             if let bottom = frames["history-bottom"] {
                 let nearBottom = bottom.maxY <= viewportHeight + 80
                 // During content growth retain the prior pin; real user scrolling may unpin it.
                 if anchor.isInteracting || nearBottom { pinned = nearBottom }
-                if pinned && !nearBottom && !anchor.isInteracting && !blankWatch.gliding { followBottom(proxy) }
+                if pinned && !nearBottom && !anchor.isInteracting && !blankWatch.gliding { follow = true }
             } else if anchor.isInteracting { pinned = false }
             // 0.3.2: 맨 아래 표시도 LazyVStack 안이라 화면에서 멀면 위치가 없다. 붙어 있었으면(내용이 크게 늘었다) 따라간다.
-            else if pinned && !blankWatch.gliding { followBottom(proxy) }
+            else if pinned && !blankWatch.gliding { follow = true }
             reading = ChatScrollAnchor.firstVisible(frames: frames, viewportHeight: viewportHeight)
             if let reading { blankWatch.lastReading = reading }
             savePositionCalmly()
@@ -1504,7 +1506,7 @@ private struct ChatConversation: View {
         // 0.3.1(F7): 답 줄이 한 줄 → 두 줄('… · 12분째')로 바뀌면 붙어 있을 때 다시 맞춘다(80pt 여유 안이라 위 길은 타지 않는다).
         let line = frames[ChatThreadLayout.replyLineRow]?.height
         if let line, let old = blankWatch.replyLineHeight, abs(old - line) > 0.5,
-           pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
+           pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { follow = true }
         blankWatch.replyLineHeight = line
         // 0.3.1(검토 app-state-3): 같은 마지막 글 행의 높이가 바뀌어도(말풍선 아래 요청 카드가 목록을 읽은 뒤 붙음·결재 카드가 커짐·확인
         // 막대) 붙어 있으면 다시 맞춘다. 카드 한 장(약 75pt)은 80pt '붙어 있음' 여유 안이라 위 길이 따라가지 않아 카드 아래쪽이 입력칸
@@ -1513,10 +1515,14 @@ private struct ChatConversation: View {
             let id = chatMessageRowID(last.id)
             let height = frames[id]?.height
             if let height, let old = blankWatch.lastRow, old.id == id, abs(old.height - height) > 0.5,
-               pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { followBottom(proxy) }
+               pinned, !blankWatch.gliding, !anchor.isInteracting, !anchor.isPreservingPosition { follow = true }
             blankWatch.lastRow = height.map { (id, $0) }
         } else {
             blankWatch.lastRow = nil
+        }
+        if follow {
+            // 되풀이가 길어지면 바로 굴리지 않고, 보고가 그친 다음 한 번 맞춘다(그래야 맞추기가 새 보고를 부르는 고리가 끊긴다).
+            if blankWatch.follows.allows() { followBottom(proxy) } else { recheckBlankSoon(proxy) }
         }
         watchBlank(frames, proxy: proxy)
     }

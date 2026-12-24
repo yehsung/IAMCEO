@@ -132,6 +132,10 @@ struct ChatBurst: Equatable {
     var save: Task<Void, Never>?
     /// 이번 되돌리기에서 맞춘 횟수.
     var restoreMoves = 0
+    /// 위치 보고 안에서 맨 아래로 다시 맞춘 횟수와, 읽던 자리를 지키려고 옮긴 횟수. 0.3초 남짓한 카드의 움직임(120Hz 로 40프레임)은
+    /// 끝까지 따라가고, 그보다 오래 되풀이되면 멈춘다.
+    var follows = ChatBurst(limit: 48)
+    var holds = ChatBurst(limit: 48)
     /// 마지막 위치 보고(다시 판정할 때 쓴다).
     var frames: [String: CGRect] = [:]
     var heal = ChatBlankHeal()

@@ -13,7 +13,9 @@ import type { PreviewTarget } from "../server/runs.ts";
 import type { ServerCapabilities } from "../shared/operations.ts";
 import type { LeftoverList, PreviewTicket, ProgramRun } from "../shared/types.ts";
 import { rejection } from "./fixtures/settle.ts";
-import { alive, cleanup, fakeTable, fixture, readyFor, STOP, until } from "./programs-fixture.ts";
+import { alive, cleanup, fakeTable, fixture, readyFor, STOP, until, useProgramCleanup } from "./programs-fixture.ts";
+
+useProgramCleanup();
 
 /** 문에 붙어 CONNECT 한 줄을 보내고 첫 답을 받는다. */
 async function tunnel(ticket: Partial<PreviewTicket> & { proxyPort: number }, target?: string, auth?: string | null, host = "127.0.0.1") {

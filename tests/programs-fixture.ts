@@ -15,7 +15,16 @@ import { Store } from "../server/store.ts";
 const ready = V040_READY as Record<string, boolean>, saved = { ...V040_READY };
 const cleanups: (() => unknown)[] = [];
 export const cleanup = (work: () => unknown) => { cleanups.push(work); };
-afterEach(async () => { for (const work of cleanups.splice(0).reverse()) await work(); Object.assign(ready, saved); });
+/** 시험 파일마다 맨 위에서 부른다. 이 모듈에서 바로 걸면, 여러 파일을 한 프로세스로 돌릴 때 처음 읽은 파일에만 걸려 진짜 프로세스가 남는다. */
+export function useProgramCleanup() {
+  afterEach(async () => {
+    const failed: unknown[] = [];
+    // 하나가 실패해도 나머지(진짜 프로세스 끄기)는 마저 한다.
+    for (const work of cleanups.splice(0).reverse()) try { await work(); } catch (error) { failed.push(error); }
+    Object.assign(ready, saved);
+    if (failed.length) throw failed[0];
+  });
+}
 /** 이 시험 동안만 준비 표시를 켠다. */
 export function readyFor(...keys: string[]) { for (const key of keys) ready[key] = true; }
 

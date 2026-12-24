@@ -7,7 +7,9 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bootTime, stopRecordedPrograms } from "../server/runs.ts";
-import { alive, cleanup, fixture, STOP, until } from "./programs-fixture.ts";
+import { alive, cleanup, fixture, STOP, until, useProgramCleanup } from "./programs-fixture.ts";
+
+useProgramCleanup();
 
 async function running() {
   const f = await fixture();

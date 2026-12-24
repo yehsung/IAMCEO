@@ -6,8 +6,10 @@ import { projectFlows } from "../server/project-flow.ts";
 import { ProgramRuns } from "../server/runs.ts";
 import { ProgramServices } from "../server/program-services.ts";
 import { serverCards } from "../server/server-cards.ts";
-import { cleanup, readyFor, STOP } from "./programs-fixture.ts";
+import { cleanup, readyFor, STOP, useProgramCleanup } from "./programs-fixture.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
+
+useProgramCleanup();
 
 const COMMAND = "sleep 300";
 async function asked() {

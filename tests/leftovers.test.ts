@@ -5,7 +5,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Leftovers, programLabel, type LeftoverDeps } from "../server/leftovers.ts";
 import { liveTree, parseListening, parseProcesses, stopTrees, systemProcesses, unescapeLsof, type Proc } from "../server/process-tree.ts";
-import { alive, cleanup, fakeTable, STOP, until } from "./programs-fixture.ts";
+import { alive, cleanup, fakeTable, STOP, until, useProgramCleanup } from "./programs-fixture.ts";
+
+useProgramCleanup();
 
 const STARTED = "Thu Dec 24 01:00:00 2026", NOW = Date.parse("2026-12-24T02:00:00Z");
 function folder() {

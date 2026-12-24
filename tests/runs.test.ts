@@ -8,7 +8,9 @@ import { projectFlows, V040_READY } from "../server/project-flow.ts";
 import { portBusy, RUN_LIMITS } from "../server/runs.ts";
 import { renderRole } from "../server/roles.ts";
 import type { Orchestrator } from "../server/orchestrator.ts";
-import { alive, cleanup, fixture, until } from "./programs-fixture.ts";
+import { alive, cleanup, fixture, until, useProgramCleanup } from "./programs-fixture.ts";
+
+useProgramCleanup();
 
 const codeOf = async (work: Promise<unknown>) => { try { await work; return null; } catch (error) { return (error as { code?: string }).code ?? (error as Error).message; } };
 const freePort = async () => { const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() }); const { port } = s; await s.stop(true); return port!; };

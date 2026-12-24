@@ -186,7 +186,10 @@ struct ComposerBar: View {
     static func placeholder(missingTarget: Bool, hq: Bool, secretaryThread: Bool, recipientName: String?, namesLead: Bool, leadName: String,
                             projectName: String?) -> (project: String?, text: String) {
         if missingTarget { return (nil, String(localized: "명부에 없는 대상에게는 보낼 수 없습니다")) }
-        if hq { return (nil, String(localized: "본사 AI에게 — 새 프로젝트 만들기 등")) }
+        if hq {
+            // 0.4.0: iPhone 의 본사는 비서와 나누는 대화다.
+            return (nil, secretaryThread ? String(localized: "새 프로젝트나 다른 일을 말해 주세요") : String(localized: "본사 AI에게 — 새 프로젝트 만들기 등"))
+        }
         // 0.3.4: iPhone 은 바로 위 제목 줄에 프로젝트 이름이 늘 보인다(긴 이름이 안내 글을 밀어내지 않게 뺀다).
         if secretaryThread { return (isMac ? projectName : nil, String(localized: "\(SecretaryCharacter.name)에게 말하기")) }
         let base = recipientName.map { String(localized: "\($0)에게 직접 지시") }

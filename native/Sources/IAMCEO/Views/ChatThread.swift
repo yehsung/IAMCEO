@@ -185,7 +185,7 @@ private struct ChatConversation: View {
     }
     /// 0.3.1: 행을 그릴 때 함께 넘기는 값. 한 번 셈해 모든 행이 같이 쓴다.
     private var rowContext: ChatRowContext {
-        let secretaryThread = scope.mode != nil && scope.isProjectThread
+        let secretaryThread = scope.isSecretaryThread
         // 0.3.1(A1): 비서 칸에서 받은 말풍선으로 그릴 글(비서가 쓴 글). 다른 칸은 비어 있어 지금 그대로다.
         var bubbles = Set<String>()
         if secretaryThread {
@@ -194,7 +194,7 @@ private struct ChatConversation: View {
         }
         // 0.3.1(A3): 대화 안 요청 카드. 새 서버(capabilities.secretaryChat)의 비서 칸만, 보관함은 빼고.
         var cards: [String: [OwnerRequest]] = [:]
-        if secretaryThread && store.serverSecretaryChat && !store.isArchive {
+        if scope.mode != nil && secretaryThread && store.serverSecretaryChat && !store.isArchive {
             cards = RequestCardPlacement.anchors(store.requestBoard.all.map(store.shownRequest), shown: Set(displayed.map(\.id)))
         }
         // 0.3.1(A4): 결재 하나에 카드 하나. 같은 결재를 가리키는 비서 글 가운데 가장 최근 글만 다 열린 카드를 그린다.
@@ -1018,7 +1018,7 @@ private struct ChatConversation: View {
             Text(count > 0 ? "새 글 \(count)개" : "맨 아래로").monospacedDigit()
         }
         Group {
-            if !isMac, scope.mode != nil, scope.isProjectThread {
+            if !isMac, scope.isSecretaryThread {
                 Button(action: action) { label.font(.subheadline.weight(.semibold)) }
                     .systemGlassButton(prominent: count > 0).buttonBorderShape(.capsule).tint(count > 0 ? CE.borderless ? CE.accentFill : CE.violet : nil)
             } else if count > 0 {

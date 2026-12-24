@@ -360,6 +360,8 @@ struct ChatCompactNotes: View {
     var workers: [Member] { store.members.filter { $0.kind == "worker" } }
     /// 0.3.0: 켜진 비서 모드. nil 이면 이 화면은 지금 그대로다.
     var mode: ProjectSecretary? { store.projectSecretary }
+    /// 0.4.0: 비서와 나누는 칸인가(비서 모드의 비서 칸, iPhone 의 본사). 메신저 모양은 이것으로 가른다.
+    var isSecretaryThread: Bool { store.isSecretaryThread(router.chatTarget) }
     /// 0.3.0: 팀 소식 칸의 PM. 모드가 꺼졌으면 nil.
     var pm: Member? { store.secretaryPMID.flatMap { id in store.members.first { $0.id == id } } }
     /// The member a message with no target goes to: the lead, or (0.3.0 비서 모드) the 비서.
@@ -382,7 +384,7 @@ struct ChatCompactNotes: View {
     var leadTitle: String { lead.map { rankName($0.kind) } ?? String(localized: "총괄") }
     /// The all-messages thread: "본사 대화" on HQ, "프로젝트 대화" elsewhere. 0.3.0 비서 모드: the 비서's thread, "비서".
     var threadTitle: String {
-        if mode != nil { return SecretaryCharacter.name }
+        if store.secretaryFront != nil { return SecretaryCharacter.name }
         return store.projectIsHq == true ? String(localized: "본사 대화") : String(localized: "프로젝트 대화")
     }
     var threadKey: String { DraftStore.key(project: store.selectedProjectID, target: isProjectThread ? nil : router.chatTarget) }
@@ -478,11 +480,11 @@ struct ChatCompactNotes: View {
     /// The composer footer already shows the connection detail; this adds the way out for a stopped runner.
     var runnerOffNote: ChatNote? {
         guard let connection = store.projectConnection, !connection.ok, connection.reason == "runner_off" else { return nil }
-        let router = router
+        let router = router, link = store.teamLink
         return ChatNote(tone: .attention, icon: "power",
-                        text: mode != nil ? String(localized: "비서가 꺼져 있어 지금은 보낼 수 없습니다 · 쓰던 글은 남아 있습니다")
+                        text: store.secretaryFront != nil ? String(localized: "비서가 꺼져 있어 지금은 보낼 수 없습니다 · 쓰던 글은 남아 있습니다")
                             : String(localized: "총괄이 꺼져 있어 지금은 보낼 수 없습니다 · 쓰던 글은 남아 있습니다"),
-                        actionTitle: String(localized: "팀 화면으로"), action: { router.go(.team) })
+                        actionTitle: link.title, action: { router.go(link.destination) })
     }
 
     func accessibilityText(_ member: Member?, problem: String?, draft: Bool) -> String {

@@ -193,6 +193,7 @@ struct HomeView: View {
     /// 막힌 것(있을 때만) → 컴퓨터 → AI 한도 → 이 프로젝트.
     @ViewBuilder private func statusCards(_ project: Project, _ turn: HomeTurn) -> some View {
         gateCard(project)
+        StatusHqCard()
         missingReports
         if turn.waiting { turnCard(turn) }
         StatusComputerCard(panel: host)

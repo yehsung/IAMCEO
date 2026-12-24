@@ -602,6 +602,9 @@ struct SettingsView: View {
                 }
             }
             .disabled(!editable || saving)
+            #if os(macOS)
+            ScheduleSettingsGroup()
+            #endif
             SettingsProjectsGroup(editable: editable)
         }
     }

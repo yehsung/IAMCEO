@@ -141,6 +141,10 @@ final class AppStore: ProjectManagementStore {
     private(set) var stateWindow: ProjectStateWindow?
     /// 0.3.0: 지금 프로젝트의 비서 모드(켜졌을 때만). nil 이면 모드가 꺼졌거나 옛 서버라 대화 화면은 지금 그대로다.
     private(set) var projectSecretary: ProjectSecretary?
+    /// 0.4.0: 지금 프로젝트가 비서처럼 쓰는 본사면 그 값(Project.hqSecretary). 화면은 이 값이 아니라 secretaryFront 를 본다.
+    private(set) var projectHqSecretary: HqSecretary?
+    /// 본사도 비서 틀로 보이는 기기인가(iPhone). Mac 의 본사는 지금 화면 그대로다. 시험이 바꾼다.
+    @ObservationIgnored var showsHqFront = !isMac
     /// 0.3.1(R2): 지금 프로젝트의 요청판 요약(Project.secretary.requests). 0.3.0 서버·모드 꺼짐은 nil. 바뀔 때만 다시 넣는다.
     private(set) var requestSummary: OwnerRequestSummary?
     /// 0.3.1(R3): 지금 프로젝트의 결정 기록 판(Project.secretary.recordRevision). 바뀌면 열린 결정 기록 화면이 다시 읽는다.
@@ -149,6 +153,8 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectSchedules: ProjectSchedules?
     /// 0.3.1(A3·A8): 요청판 목록(대화 안 요청 카드·Mac 오른쪽 칸·시트가 함께 쓴다).
     let requestBoard = RequestBoardPanel()
+    /// 0.4.0: 지금 프로젝트의 예약 목록(아잉이 화면). Mac 설정의 모든 프로젝트 목록은 설정이 따로 든다.
+    let schedules = SchedulePanel()
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
     var serverSecretaryMode = false
     /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 프로젝트 설정 창의 '팀장별 작업본' 줄을 이것으로 보인다.
@@ -582,6 +588,7 @@ final class AppStore: ProjectManagementStore {
         // 0.3.1: 요청판 요약·결정 기록 판은 빼고 담는다(바뀔 때마다 비서 칸을 보는 화면이 다시 계산되지 않게. 필요한 화면은 state 에서 읽는다).
         let secretary = project?.secretaryMode?.modeOnly
         if projectSecretary != secretary { projectSecretary = secretary }
+        if projectHqSecretary != project?.hqSecretary { projectHqSecretary = project?.hqSecretary }
         let summary = project?.secretaryMode?.requests
         if requestSummary != summary { requestSummary = summary }
         let revision = project?.secretaryMode?.recordRevision
@@ -750,7 +757,7 @@ final class AppStore: ProjectManagementStore {
             if !capabilitiesLoaded || !syncSupported { seededBootstrap = initial }
             // 샘플은 저장해 둔 화면이 없다. 실행 인자로 연 화면을 지키고 본사 말고 첫 프로젝트를 연다.
             if !sameServer, !isDemo { restoreNavigation() }
-            let saved = isDemo ? initial.projects.first(where: { !$0.isHq })?.id : sameServer ? (previousProject ?? savedProjectID()) : savedProjectID()
+            let saved = isDemo ? LaunchOptions.sampleProject ?? initial.projects.first(where: { !$0.isHq })?.id : sameServer ? (previousProject ?? savedProjectID()) : savedProjectID()
             if sameServer, previousArchive, let saved {
                 await selectArchivedProject(id: saved)
             } else if let project = initial.projects.first(where: { $0.id == saved })

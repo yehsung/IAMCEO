@@ -8,14 +8,6 @@ enum AingStageText {
     static var schedules: String { String(localized: "예약") }
     static func team(_ count: Int) -> String { String(localized: "\(count)명이 일하는 중") }
     static var noSchedules: String { String(localized: "예약한 일이 없어요") }
-    /// 예약의 수. 놓친 것이 있으면 함께 말한다. 서버는 멈춘 예약의 수를 싣지 않으므로, 예약을 만든 적이 있으면(`summary` 가 있으면)
-    /// 둘 다 0 이어도 '없다'고 하지 않는다.
-    static func scheduleTitle(_ summary: ProjectSchedules?) -> String {
-        guard let summary else { return noSchedules }
-        let parts = [summary.active > 0 ? String(localized: "예약 \(summary.active)건") : nil,
-                     summary.missed > 0 ? String(localized: "놓친 예약 \(summary.missed)건") : nil].compactMap { $0 }
-        return parts.isEmpty ? String(localized: "켜진 예약이 없어요") : parts.joined(separator: " · ")
-    }
     static var scheduleHint: String { String(localized: "언제 무엇을 할지 대화에서 말하면 여기에 모여요") }
     /// 머리의 아잉이를 누르면 무엇이 열리는지(읽어 주기).
     static func hint(schedules: Bool) -> String {
@@ -91,20 +83,31 @@ private struct AingStagePane: View {
 
     var body: some View {
         let tab: AingStage.Tab = store.serverSchedules ? router.aingStage?.tab ?? .now : .now
+        ZStack(alignment: .top) {
+            if ready, tab == .schedules {
+                ScheduleList(bottom: bottom) { if headed { AingStageHead() } }.transition(.opacity)
+            } else {
+                now.transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: tab)
+        // 그 전에 닫기 시작하면 만들지 않는다(오므라드는 도중에 처음 만들면 끊긴다). 도로 펼치면 다시 센다.
+        .task(id: router.aingStagePhase == .open) {
+            guard !ready, router.aingStagePhase == .open else { return }
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard router.aingStagePhase == .open else { return }
+            withAnimation(.easeOut(duration: 0.14)) { ready = true }
+        }
+    }
+
+    private var now: some View {
         ScrollView {
             VStack(spacing: 14) {
                 if headed { AingStageHead() }
                 if ready {
-                    ZStack(alignment: .top) {
-                        switch tab {
-                        case .now:
-                            VStack(alignment: .leading, spacing: 14) {
-                                if !store.openDecisions.isEmpty { AingStageDecisions().modifier(SheetSource(id: AingStageDecisions.source, space: space)) }
-                                RequestBoardList()
-                            }
-                            .transition(.opacity)
-                        case .schedules: AingStageSchedules().transition(.opacity)
-                        }
+                    VStack(alignment: .leading, spacing: 14) {
+                        if !store.openDecisions.isEmpty { AingStageDecisions().modifier(SheetSource(id: AingStageDecisions.source, space: space)) }
+                        if store.isHqFront { HqNowList() } else { RequestBoardList() }
                     }
                     .padding(.horizontal, 16)
                     .transition(.opacity)
@@ -114,15 +117,8 @@ private struct AingStagePane: View {
             .padding(.bottom, bottom)
         }
         .modifier(SoftScrollEdges())
-        .refreshable { await store.refreshRequestBoard() }
-        .animation(.easeOut(duration: 0.15), value: tab)
-        // 그 전에 닫기 시작하면 만들지 않는다(오므라드는 도중에 처음 만들면 끊긴다). 도로 펼치면 다시 센다.
-        .task(id: router.aingStagePhase == .open) {
-            guard !ready, router.aingStagePhase == .open else { return }
-            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-            guard router.aingStagePhase == .open else { return }
-            withAnimation(.easeOut(duration: 0.14)) { ready = true }
-        }
+        // 본사에는 요청 기록이 없다. 거기서 보이는 것은 직원과 글이라 상태를 다시 읽는다.
+        .refreshable { if store.isHqFront { await store.refresh() } else { await store.refreshRequestBoard() } }
     }
 }
 
@@ -147,14 +143,6 @@ struct AingStageDecisions: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("모아서 바로 답합니다")
-    }
-}
-
-/// 예약의 수. 목록은 예약 화면(ScheduleViews)이 들어올 자리다.
-private struct AingStageSchedules: View {
-    @Environment(AppStore.self) private var store
-    var body: some View {
-        EmptyTile(icon: "calendar.badge.clock", title: AingStageText.scheduleTitle(store.projectSchedules), detail: AingStageText.scheduleHint)
     }
 }
 #endif

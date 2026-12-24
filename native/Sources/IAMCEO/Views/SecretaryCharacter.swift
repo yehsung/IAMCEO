@@ -76,6 +76,55 @@ extension SecretaryCharacter {
     }
 }
 
+extension SecretaryCharacter {
+    /// 캐릭터가 비추는 빛의 색: 말풍선과 같은 색상을 맑고 밝게.
+    var glowHex: UInt32 {
+        let r = Double((bubbleHex >> 16) & 255) / 255, g = Double((bubbleHex >> 8) & 255) / 255, b = Double(bubbleHex & 255) / 255
+        let high = max(r, g, b), spread = high - min(r, g, b)
+        guard spread > 0 else { return 0xFFFFFF }
+        func channel(_ c: Double) -> UInt32 { UInt32(((1 - 0.55 * (high - c) / spread) * 255).rounded()) }
+        return channel(r) << 16 | channel(g) << 8 | channel(b)
+    }
+    var glow: Color { Color(hex: glowHex) }
+    /// 빛의 세기. 노랑처럼 밝은 색은 어두운 바탕에서 탁해 보여 더 옅게 한다.
+    var glowStrength: Double {
+        let r = Double((glowHex >> 16) & 255) / 255, g = Double((glowHex >> 8) & 255) / 255, b = Double(glowHex & 255) / 255
+        return 0.36 * (1 - 0.8 * (0.2126 * r + 0.7152 * g + 0.0722 * b))
+    }
+}
+
+/// 캐릭터 뒤에서 은은하게 번지는 빛. 정한 크기로 한 번만 놓는다(움직이거나 흐리게 하지 않는다).
+struct SecretaryGlow: View {
+    let character: SecretaryCharacter
+    var body: some View {
+        let tint = character.glow, strength = character.glowStrength * (CE.style.dark ? 1 : 0.8)
+        EllipticalGradient(stops: [.init(color: tint.opacity(strength), location: 0), .init(color: tint.opacity(strength * 0.42), location: 0.42),
+                                   .init(color: tint.opacity(strength * 0.12), location: 0.75), .init(color: tint.opacity(0), location: 1)],
+                           center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// 캐릭터를 감싸는 맑은 유리 원: 색을 채우지 않고 위에서 받은 빛, 아래에 비친 캐릭터의 색, 얇은 테두리, 발밑 그림자만 둔다.
+struct SecretaryOrb: View {
+    let character: SecretaryCharacter
+    let size: CGFloat
+    var body: some View {
+        let dark = CE.style.dark, light = Color.white
+        ZStack {
+            Circle().fill(LinearGradient(colors: dark ? [light.opacity(0.15), light.opacity(0.04)] : [light, light.opacity(0.72)], startPoint: .top, endPoint: .bottom))
+            Circle().fill(RadialGradient(colors: [character.glow.opacity(dark ? 0.30 : 0.34), character.glow.opacity(0)],
+                                         center: UnitPoint(x: 0.5, y: 1.02), startRadius: 0, endRadius: size * 0.55))
+            Ellipse().fill(RadialGradient(colors: [.black.opacity(dark ? 0.42 : 0.16), .black.opacity(0)], center: .center, startRadius: 0, endRadius: size * 0.27))
+                .frame(width: size * 0.54, height: size * 0.54).scaleEffect(y: 0.2).offset(y: size * 0.325)
+            Circle().strokeBorder(LinearGradient(colors: dark ? [light.opacity(0.40), light.opacity(0.08), light.opacity(0.16)] : [.black.opacity(0.05), .black.opacity(0.10)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 #if os(iOS)
 extension SecretaryCharacter {
     @MainActor private static var icons: [SecretaryCharacter: UIImage] = [:]
@@ -119,17 +168,14 @@ struct SecretaryAvatar: View {
 }
 
 extension AppStore {
-    /// 지금 프로젝트 비서의 모습. 비서 모드가 아니면 nil.
-    var secretaryCharacter: SecretaryCharacter? {
-        guard let mode = projectSecretary else { return nil }
-        return SecretaryCharacter(server: mode.character)
-    }
-    /// 목록의 한 프로젝트가 비서 모드면 그 비서의 모습.
+    /// 지금 프로젝트 비서의 모습. 비서 틀이 아니면 nil.
+    var secretaryCharacter: SecretaryCharacter? { secretaryFront?.character }
+    /// 목록의 한 프로젝트가 비서 틀로 열리면 그 비서의 모습. 본사는 iPhone 에서만 있다.
     func secretaryCharacter(of project: ProjectSummary) -> SecretaryCharacter? {
-        guard project.secretaryMode == true, !project.isHq else { return nil }
+        guard opensInChat(project) else { return nil }
         // 고른 프로젝트는 상태가 먼저 바뀐다(목록은 뒤따라온다).
         if stateProjectID == project.id, let now = secretaryCharacter { return now }
-        return SecretaryCharacter(server: project.secretaryCharacter)
+        return SecretaryCharacter(server: project.pickedCharacter)
     }
     /// 아잉이를 바꾼다. 성공이면 nil, 실패면 보일 까닭.
     func pickSecretaryCharacter(_ character: SecretaryCharacter, projectID: String) async -> String? {
@@ -137,14 +183,23 @@ extension AppStore {
         do {
             let result = try await api.setSecretaryCharacter(projectID: projectID, character: character.rawValue)
             guard stillCurrent(api) else { return nil }
-            if state?.project.id == projectID { state?.project.secretary?.character = result.project.secretary?.character }
+            if state?.project.id == projectID {
+                state?.project.secretary?.character = result.project.secretary?.character
+                state?.project.hqSecretary?.character = result.project.hqSecretary?.character
+            }
             if let index = bootstrap?.projects.firstIndex(where: { $0.id == projectID }) {
                 bootstrap?.projects[index].secretaryCharacter = result.project.secretary?.character
+                bootstrap?.projects[index].hqSecretary?.character = result.project.hqSecretary?.character
             }
             return nil
         } catch let failure as APIError { return friendlyError(failure.message, code: failure.code) }
         catch { return String(localized: "바꾸지 못했습니다. 잠시 뒤 다시 해 주세요.") }
     }
+}
+
+extension ProjectSummary {
+    /// 서버에 저장된 아잉이. 비서처럼 쓰는 본사는 따로 싣는다.
+    var pickedCharacter: String? { hqSecretary?.character ?? secretaryCharacter }
 }
 
 struct SecretaryCharacterSelection: Identifiable, Equatable {
@@ -164,8 +219,8 @@ struct SecretaryCharacterSheet: View {
 
     /// 아잉이 → 그 아잉이를 쓰는 다른 프로젝트 이름.
     static func users(_ projects: [ProjectSummary], except id: String) -> [SecretaryCharacter: String] {
-        projects.filter { $0.id != id && $0.secretaryMode == true && !$0.isHq }
-            .reduce(into: [:]) { $0[SecretaryCharacter(server: $1.secretaryCharacter), default: $1.name] = $1.name }
+        projects.filter { $0.id != id && ($0.secretaryMode == true || $0.hqSecretary != nil) }
+            .reduce(into: [:]) { $0[SecretaryCharacter(server: $1.pickedCharacter), default: $1.name] = $1.name }
     }
 
     var body: some View {
@@ -203,11 +258,18 @@ struct SecretaryCharacterSheet: View {
             }
         } label: {
             VStack(spacing: 7) {
-                // 원의 색이 곧 내 말풍선 색이다.
-                Circle().fill((character.bubble ?? Color(hex: character.bubbleHex)).opacity(chosen ? 1 : 0.5))
-                    .frame(width: 88, height: 88)
-                    .overlay { SecretaryAvatar(character: character, size: 66).scaleEffect(chosen ? 1.08 : 1) }
-                    .overlay { if chosen { Circle().strokeBorder(CE.ink, lineWidth: 2.5) } }
+                if isMac {
+                    // 원의 색이 곧 내 말풍선 색이다.
+                    Circle().fill((character.bubble ?? Color(hex: character.bubbleHex)).opacity(chosen ? 1 : 0.5))
+                        .frame(width: 88, height: 88)
+                        .overlay { SecretaryAvatar(character: character, size: 66).scaleEffect(chosen ? 1.08 : 1) }
+                        .overlay { if chosen { Circle().strokeBorder(CE.ink, lineWidth: 2.5) } }
+                } else {
+                    SecretaryOrb(character: character, size: 88)
+                        .overlay { SecretaryAvatar(character: character, size: 70).offset(y: -2).scaleEffect(chosen ? 1.06 : 1) }
+                        // 고른 것은 원에서 조금 떨어진 얇은 고리로 알린다.
+                        .overlay { if chosen { Circle().strokeBorder(character.glow, lineWidth: 2).padding(-4) } }
+                }
                 VStack(spacing: 1) {
                     Text(character.shortTitle).font(.footnote.weight(chosen ? .semibold : .medium)).foregroundStyle(CE.ink)
                     if let user { Text(user).font(.caption2).foregroundStyle(CE.ink2) }

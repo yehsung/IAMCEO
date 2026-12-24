@@ -45,14 +45,14 @@ struct AingStageLayout: Equatable {
         compact = largeText || size.height < 700
     }
 
-    /// 아잉이 뒤 원판의 지름, 아잉이의 크기, 연필 표시의 지름.
+    /// 아잉이를 감싸는 유리 원의 지름, 아잉이의 크기, 원 아래에 겹치는 이름표의 높이.
     var disc: CGFloat { compact ? 108 : 128 }
-    var avatar: CGFloat { compact ? 68 : 80 }
-    var badge: CGFloat { compact ? 26 : 28 }
+    var avatar: CGFloat { compact ? 84 : 100 }
+    var plate: CGFloat { 30 }
     /// 큰 아잉이의 중심. 글자 크기나 스크롤과 상관없이 하나라 퍼짐의 도착 자리가 늘 같다.
     var center: CGPoint { CGPoint(x: size.width / 2, y: top + 6 + disc / 2) }
-    /// 원판 바로 아래. 상태 줄은 여기서 12 뒤에 온다.
-    var under: CGFloat { top + 6 + disc }
-    /// 연필 표시의 자리(원판의 오른쪽 아래 45도).
-    var badgeOffset: CGFloat { (disc / 2 * 0.7071).rounded() }
+    /// 이름표가 원 밖으로 나온 만큼.
+    var hang: CGFloat { 16 }
+    /// 이름표 바로 아래. 상태 줄은 여기서 12 뒤에 온다.
+    var under: CGFloat { top + 6 + disc + hang }
 }

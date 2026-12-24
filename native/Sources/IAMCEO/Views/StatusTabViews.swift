@@ -101,19 +101,58 @@ struct StatusLimitsCard: View {
     }
 }
 
-/// 이 프로젝트에서 가끔 여는 것: 요청판 · 팀 소식 · 결정 기록.
+/// 0.4.0 본사: 팀 탭이 없으니 본사 AI 의 상세(터미널·모델·깨우기)로 가는 줄을 맨 위에 둔다.
+struct StatusHqCard: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        if store.isHqFront, let member = store.secretaryMember {
+            let look = store.secretaryLook
+            Plate(padding: 0) {
+                HomeRowButton(minHeight: 52, action: { router.openMember(member.id) }) {
+                    HStack(spacing: 10) {
+                        SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 30, lively: look.lively)
+                        SecretaryStatusReader { status in
+                            Text(status.text).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(2)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                    }
+                }
+                .padding(.horizontal, CE.borderless ? 16 : 14)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(SecretaryCharacter.name)
+            .accessibilityValue(store.secretaryStatus.text)
+            .accessibilityHint("터미널과 모델, 깨우기를 봅니다")
+        }
+    }
+}
+
+/// 이 프로젝트에서 가끔 여는 것: 요청판(지금 일) · 예약 · 팀 소식 · 결정 기록. 본사에는 팀 소식이 없고 결정 기록 대신 상시 규칙이다.
 struct StatusProjectCard: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
 
+    @Environment(\.ceTabVisible) private var tabVisible
+
     var body: some View {
+        // 예약의 '내일'은 자정이 지나면 '오늘'이다.
+        let _ = followRelativeTimes(nil, visible: tabVisible)
         HomeCard(title: store.currentProjectName) {
-            row(store.serverSchedules ? AingStageText.now : RequestBoardText.title, SecretaryHomeText.requestLine(store.requestSummary)) { router.openRequestBoard() }
+            row(store.serverSchedules || store.isHqFront ? AingStageText.now : RequestBoardText.title, SecretaryHomeText.requestLine(store.requestSummary)) { router.openRequestBoard() }
             HomeDivider()
-            row(SecretaryText.teamNews, nil, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
-            HomeDivider()
-            row(DecisionRecordText.title, nil) { if let id = store.selectedProjectID { router.showProjectRules(id: id) } }
+            if store.serverSchedules {
+                row(AingStageText.schedules, ScheduleText.summary(store.projectSchedules)) { router.openSchedules() }
+                HomeDivider()
+            }
+            if !store.isHqFront {
+                row(SecretaryText.teamNews, nil, dot: store.teamThreadsNeedLook(router: router, drafts: drafts)) { router.openChat(store.secretaryPMID) }
+                HomeDivider()
+            }
+            row(store.isHqFront ? ProjectRulesText.title : DecisionRecordText.title, nil) { if let id = store.selectedProjectID { router.showProjectRules(id: id) } }
         }
     }
 

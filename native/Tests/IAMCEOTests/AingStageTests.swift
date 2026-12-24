@@ -50,10 +50,10 @@ final class AingStageMathTests: XCTestCase {
 
     func testLayoutKeepsOneArrivalPlace() {
         let tall = AingStageLayout(size: screen, top: 62, bottom: 34)
-        XCTAssertEqual(tall.center, CGPoint(x: 201, y: 132)); XCTAssertEqual(tall.disc, 128); XCTAssertEqual(tall.avatar, 80); XCTAssertEqual(tall.badge, 28)
-        XCTAssertEqual(tall.badgeOffset, 45); XCTAssertEqual(tall.under, 196)
+        XCTAssertEqual(tall.center, CGPoint(x: 201, y: 132)); XCTAssertEqual(tall.disc, 128); XCTAssertEqual(tall.avatar, 100)
+        XCTAssertEqual(tall.under, 212)
         let small = AingStageLayout(size: CGSize(width: 375, height: 667), top: 20, bottom: 0)
-        XCTAssertTrue(small.compact); XCTAssertEqual(small.disc, 108); XCTAssertEqual(small.avatar, 68); XCTAssertEqual(small.badge, 26)
+        XCTAssertTrue(small.compact); XCTAssertEqual(small.disc, 108); XCTAssertEqual(small.avatar, 84)
         let large = AingStageLayout(size: screen, top: 62, bottom: 34, largeText: true)
         XCTAssertEqual(large.disc, 108); XCTAssertEqual(large.center, CGPoint(x: 201, y: 122))
     }

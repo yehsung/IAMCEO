@@ -4,18 +4,42 @@ import Foundation
 // '팀 소식' 칸(Message.channel 'team')에 쓴다. 대표가 PM·팀장을 골라 보낸 글(비상구)도 서버가 'team' 으로 적어 팀 소식 칸에 보인다.
 // 대화 탭은 '비서'(기본 칸, scope owner)·'팀 소식'(scope team, 입력칸은 접어 두는 비상구)·팀장 칩(지금 그대로, 비상구) 셋이다. 모드는 AppStore.projectSecretary(= state.project.secretaryMode) 하나로 가른다.
 // nil 이면(모드 꺼짐·옛 서버) 모든 화면과 동작이 지금 그대로다.
+/// 0.4.0: 비서 틀(아잉이 대화가 첫 화면)로 보이는 상대. 비서 모드 프로젝트의 비서이거나, iPhone 에서는 비서처럼 쓰는 본사의 AI 다.
+/// PM·팀 소식·요청 기록이 있는지는 이 값이 아니라 projectSecretary 로 가른다(본사에는 없다).
+struct SecretaryFront: Equatable {
+    let memberID: String?
+    let character: SecretaryCharacter
+    let isHq: Bool
+}
+
 extension AppStore {
-    /// 비서(kind secretary). 서버가 준 memberId 가 먼저다. 모드가 꺼졌으면 nil.
+    /// 비서 틀로 보일 상대. 비서 모드가 꺼진 프로젝트, Mac 의 본사, 옛 서버의 본사는 nil 이고 그 화면은 지금 그대로다.
+    var secretaryFront: SecretaryFront? {
+        if let mode = projectSecretary { return SecretaryFront(memberID: mode.memberId, character: SecretaryCharacter(server: mode.character), isHq: false) }
+        guard showsHqFront, let hq = projectHqSecretary else { return nil }
+        return SecretaryFront(memberID: hq.memberId, character: SecretaryCharacter(server: hq.character), isHq: true)
+    }
+    /// 비서 틀의 본사인가. 팀 탭·팀 소식이 없고 결재와 진행을 모두 본사 대화에서 본다.
+    var isHqFront: Bool { secretaryFront?.isHq == true }
+    /// 그 프로젝트가 비서 틀의 본사인가. 상태를 받기 전에는 목록의 값으로 안다(바꾸는 동안 탭이 다섯에서 넷으로 깜박이지 않게).
+    func isHqFront(project id: String?) -> Bool {
+        guard let id else { return false }
+        return stateProjectID == id ? isHqFront : showsHqFront && projects.first { $0.id == id }?.hqSecretary != nil
+    }
+    /// 비서 틀에서 말하는 직원의 종류: 본사는 본사 AI, 나머지는 비서.
+    private var frontKind: String { isHqFront ? "root" : "secretary" }
+    /// 비서 틀에서 말하는 직원. 서버가 준 memberId 가 먼저다. 비서 틀이 아니면 nil.
     var secretaryMember: Member? {
-        guard let mode = projectSecretary else { return nil }
-        if let id = mode.memberId, let member = members.first(where: { $0.id == id }) { return member }
-        return members.first { $0.kind == "secretary" }
+        guard let front = secretaryFront else { return nil }
+        if let id = front.memberID, let member = members.first(where: { $0.id == id }) { return member }
+        let kind = frontKind
+        return members.first { $0.kind == kind }
     }
     /// 비서 모드의 PM(팀 소식 칸의 받는 이) id. 모드가 꺼졌으면 nil.
     var secretaryPMID: String? { projectSecretary.flatMap { ChatHistoryKey.secretaryPM($0, members: members) } }
     /// 받는 이를 고르지 않은 글을 받는 직원: 모드에서는 비서, 아니면 총괄(본사 AI).
     var frontMember: Member? {
-        if projectSecretary != nil { return secretaryMember }
+        if secretaryFront != nil { return secretaryMember }
         return members.first { $0.kind == "conductor" || $0.kind == "root" }
     }
     /// 이 받는 이가 팀 소식 칸(PM 에게 직접 말하기, 비상구)인가. 모드가 꺼졌으면 늘 false.
@@ -32,19 +56,28 @@ extension AppStore {
         if member.kind == "worker" { return member.id }
         return isTeamTarget(member.id) ? member.id : nil
     }
-    /// 0.3.4: 비서 대화를 메인으로 두는가(비서 모드 프로젝트, 보관함 아님). 프로젝트를 바꾸는 동안에는 목록의 표시를 따라 뼈대가 깜박이지 않게 한다.
+    /// 0.3.4: 비서 대화를 메인으로 두는가(비서 모드 프로젝트와 0.4.0 비서처럼 쓰는 본사, 보관함 아님). 프로젝트를 바꾸는 동안에는 목록의 표시를 따라 뼈대가 깜박이지 않게 한다.
     var chatFirst: Bool {
         guard !isArchive, let id = selectedProjectID else { return false }
-        if stateProjectID == id { return projectSecretary != nil }
-        return projects.first { $0.id == id }?.secretaryMode == true
+        if stateProjectID == id { return secretaryFront != nil }
+        return projects.first { $0.id == id }.map { opensInChat($0) } ?? false
+    }
+    /// 목록의 한 프로젝트가 비서 틀로 열리는가.
+    func opensInChat(_ project: ProjectSummary) -> Bool {
+        project.secretaryMode == true || showsHqFront && project.hqSecretary != nil
+    }
+    /// '팀 화면으로' 단추의 이름과 가는 곳. 본사의 비서 틀에는 팀 탭이 없어, 본사 AI 의 상세로 가는 줄이 있는 현황으로 보낸다.
+    var teamLink: (title: String, destination: Destination) {
+        isHqFront ? (String(localized: "현황으로"), .home) : (String(localized: "팀 화면으로"), .team)
     }
     /// 0.3.4: 기다리는 결재(오래된 것부터).
     var openDecisions: [Decision] {
         decisions.filter { $0.status == "open" }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
     /// 0.3.4: 그 결재를 대표에게 전한 가장 최근 비서 글(비서 대화의 글만).
-    nonisolated static func decisionMessage(_ id: String, in messages: [Message], members: [Member]) -> Message? {
-        let secretaries = Set(members.filter { $0.kind == "secretary" }.map(\.id))
+    /// `hq` 면 본사 AI 의 글에서 찾는다.
+    nonisolated static func decisionMessage(_ id: String, in messages: [Message], members: [Member], hq: Bool = false) -> Message? {
+        let secretaries = Set(members.filter { $0.kind == (hq ? "root" : "secretary") }.map(\.id))
         return messages.last { $0.decisionId == id && !$0.isTeamChannel && isSecretaryMessage($0, secretaryIDs: secretaries, members: members) }
     }
 
@@ -96,12 +129,16 @@ extension AppStore {
     }
     /// 대화 맨 아래 답 줄의 받는 이 이름(chatReplyName). 비서 모드의 PM 은 'PM'('PM이 답을 쓰는 중…').
     func replyName(_ member: Member) -> String {
-        if projectSecretary != nil, member.kind == "secretary" { return SecretaryCharacter.name }
+        if secretaryFront != nil, member.kind == frontKind { return SecretaryCharacter.name }
         return isSecretaryPM(member) ? rankTitle(member) : chatReplyName(member)
     }
 
     /// 비서(kind secretary)의 id. 모드를 켜고 끄며 바뀐 앞 비서도 명부에 있으면 들어간다.
-    var secretaryMemberIDs: Set<String> { Set(members.filter { $0.kind == "secretary" }.map(\.id)) }
+    /// 본사의 비서 틀에서는 본사 AI 의 id 다.
+    var secretaryMemberIDs: Set<String> {
+        let kind = frontKind
+        return Set(members.filter { $0.kind == kind }.map(\.id))
+    }
     /// A1: 비서 칸에서 받은 말풍선으로 그릴 글인가(비서가 쓴 글). 내 글·서버 시스템 글·모드 전 총괄 보고는 아니다.
     /// 명부에서 빠진 앞 비서의 글은 서버가 붙인 이름(SecretaryName)으로 안다.
     nonisolated static func isSecretaryMessage(_ message: Message, secretaryIDs: Set<String>, members: [Member]) -> Bool {
@@ -113,8 +150,9 @@ extension AppStore {
 
     /// A6: 비서가 아직 준비 중인가(띄우기 전이거나 세션을 여는 중).
     var secretaryPreparing: Bool {
-        guard projectSecretary != nil else { return false }
-        guard let secretary = secretaryMember else { return true }
+        guard let front = secretaryFront else { return false }
+        // 본사 AI 는 첫 글을 보낼 때 만들어진다: 아직 없는 것은 준비 중이 아니다.
+        guard let secretary = secretaryMember else { return !front.isHq }
         return ["starting", "starting_unknown", "reconnecting"].contains(secretary.lifecycleState?.phase ?? "")
     }
     /// A6: 비서 칸 머리의 상태 줄('요청 2건 진행 중 · 막힘 1 · 결재 1' / '대기 중' / '비서 준비 중').
@@ -130,10 +168,11 @@ extension AppStore {
         guard let secretary = secretaryMember else { return (.calm, false) }
         return (["error", "blocked"].contains(secretary.status) ? .worried : .calm, secretary.status == "working")
     }
-    /// 그 받는 이(대화 탭의 chatTarget)가 비서 칸(대표 대화)인가. 모드가 꺼졌으면 false.
+    /// 그 받는 이(대화 탭의 chatTarget)가 비서 칸(대표 대화)인가. 비서 틀이 아니면 false.
+    /// 본사의 쪽 기록 범위는 지금처럼 프로젝트 대화(.project)이고 그리는 모양만 비서 칸이다.
     func isSecretaryThread(_ target: String?) -> Bool {
-        guard let mode = projectSecretary else { return false }
-        return ChatHistoryKey.normalizedScope(targetMemberID: target, members: members, secretary: mode) == .owner
+        guard let front = secretaryFront else { return false }
+        return ChatHistoryKey.normalizedScope(targetMemberID: target, members: members, secretary: projectSecretary) == (front.isHq ? .project : .owner)
     }
 }
 

@@ -1484,6 +1484,19 @@ final class ISODateCache: @unchecked Sendable {
         return formatter.string(from: date)
     }
 
+    /// 0.4.0 예약: 서버가 준 시간대로 읽는 날짜·시각.
+    func zoned(_ date: Date, format: String, language: AppLanguage, zone: TimeZone) -> String {
+        let locale = language.dateLocale, key = "\(zone.identifier)|\(locale.identifier)|\(format)"
+        lock.lock(); defer { lock.unlock() }
+        if let formatter = formatters[key] { return formatter.string(from: date) }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = zone
+        formatter.dateFormat = format
+        formatters[key] = formatter
+        return formatter.string(from: date)
+    }
+
     /// 영어 화면의 날짜 글자(완성도 4차 R): 템플릿을 영어 로케일과 기기 지역에 맞춰 푼다. 한국어 형식과 따로 기억한다.
     func english(_ date: Date, template: String) -> String {
         let locale = AppLanguage.en.dateLocale

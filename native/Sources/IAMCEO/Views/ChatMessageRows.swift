@@ -90,7 +90,7 @@ struct ChatMineRow: View {
     /// 0.3.1(A2): 비서 칸의 발바닥 단계(전달됨·읽는 중·답함·읽음). 없으면 지금의 전달 단어.
     private var receipt: SecretaryReceipt? {
         guard secretaryThread, !store.isArchive else { return nil }
-        return SecretaryReply.receipt(message, name: target.map(chatReplyName) ?? rankName("secretary"))
+        return SecretaryReply.receipt(message, name: store.isHqFront ? SecretaryCharacter.name : target.map(chatReplyName) ?? rankName("secretary"))
     }
     private var note: String? {
         let value = message.deliveryNote?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -139,6 +139,7 @@ struct ChatMineRow: View {
             // the right.
             if CE.style.bubble != .flat { Spacer(minLength: isMac ? 96 : messenger ? ChatBubbleMetrics.phoneMineInset : 40) }
             VStack(alignment: .trailing, spacing: 4) {
+                if let scheduled = message.scheduled { ScheduledMark(message: message, scheduled: scheduled) }
                 bubble
                 if footed { footer }
                 if let resendError {

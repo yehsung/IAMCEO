@@ -268,8 +268,9 @@ struct InboxView: View {
                     if linkMissing { missingLinkNotice }
                     if !uncertain.isEmpty {
                         InlineNotice(tone: .neutral, icon: "questionmark.circle", title: String(localized: "상태 확인 불가 \(uncertain.count)명"),
-                                     detail: String(localized: "승인 창이 확인되지 않았습니다. 팀 화면에서 상태 근거를 볼 수 있습니다."),
-                                     actionTitle: String(localized: "팀 화면으로"), action: { router.go(.team) })
+                                     detail: store.isHqFront ? String(localized: "승인 창이 확인되지 않았습니다. 현황에서 상태 근거를 볼 수 있습니다.")
+                                         : String(localized: "승인 창이 확인되지 않았습니다. 팀 화면에서 상태 근거를 볼 수 있습니다."),
+                                     actionTitle: store.teamLink.title, action: { router.go(store.teamLink.destination) })
                     }
                 }
             }
@@ -316,8 +317,8 @@ struct InboxView: View {
         if store.connectionStatus == .connected, let connection = store.projectConnection, !connection.ok {
             InlineNotice(tone: .attention, icon: "bolt.horizontal.circle", title: String(localized: "지금은 결재에 답할 수 없습니다"),
                          detail: connection.ownerDetail ?? String(localized: "이 프로젝트의 실행 연결에 문제가 있습니다. 연결되면 답할 수 있습니다."),
-                         actionTitle: connection.reason == "runner_off" ? String(localized: "팀 화면으로") : nil,
-                         action: connection.reason == "runner_off" ? { router.go(.team) } : nil)
+                         actionTitle: connection.reason == "runner_off" ? store.teamLink.title : nil,
+                         action: connection.reason == "runner_off" ? { router.go(store.teamLink.destination) } : nil)
         }
     }
 

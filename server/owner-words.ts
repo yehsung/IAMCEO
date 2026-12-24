@@ -82,7 +82,8 @@ function agreedTo(store: Store, message: Message, text: string): OwnWords | null
   if (!asked || !text || suggestionReply(store.db, message.id) || briefingNod(store.db, message.id, message.body)) return null;
   const flat = (each: string) => normalizeSpace(each).normalize("NFC"), pressed = asked.choices.find(choice => flat(choice) === flat(message.body));
   if (pressed ? !yesChoice(pressed) : nodOf(message.body) !== "yes") return null;
-  if (!flat(asked.text).includes(`「${flat(text)}」`)) return null;
+  // 물음은 title 에 있지만 적을 말을 body 에 쓴 것도 대표가 보고 답한 것이다.
+  if (!flat(`${asked.text}\n${store.getMessage(asked.id)?.body ?? ""}`).includes(`「${flat(text)}」`)) return null;
   return { message, said: text, whole: text, quote: confirmQuote(store, message)!, agreed: true, asked: true, privateAsked: false };
 }
 /**

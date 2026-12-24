@@ -108,7 +108,7 @@ export function rememberOwner(host: RuleToolHost, member: Member, a: RememberArg
     return JSON.stringify({ removed: id, say: en ? "I've forgotten that." : "그 기억은 지웠어요" });
   });
   return store.transaction(() => {
-    const before = a.action === "update" ? rowOf(store, need(a.memory_id, "memory_id").trim().replace(/^#/, "")) : null;
+    let before = a.action === "update" ? rowOf(store, need(a.memory_id, "memory_id").trim().replace(/^#/, "")) : null;
     if (a.action === "update" && before?.state !== "active") throw refuse(404, "memory_not_found");
     const basis = requireOwnWords(store, member.projectId, sourceId, quote, oneLine(a.text ?? "")), { message, said, whole } = basis;
     const text = oneLine(need(a.text, "text")), oneOff = ONE_OFF.test(whole) && !LASTING.test(whole), until = requireUntil(whole, a.until, oneOff);
@@ -118,8 +118,10 @@ export function rememberOwner(host: RuleToolHost, member: Member, a: RememberArg
     if (projectFact(store, text)) throw refuse(400, "memory_project_fact", notesOn(store, member) ? "지킬 것이면 rule 을 씁니다. 대표가 기억하라고 한 이 프로젝트의 사실이면 about 을 project 로 줍니다. 그 밖은 적지 않습니다" : "지킬 것이면 rule 을 씁니다. 그 밖은 적지 않습니다");
     if ((PRIVATE_TOPICS.test(text) || PRIVATE_TOPICS.test(said)) && !basis.privateAsked) throw refuse(409, "memory_private", "대표에게 기억할지 묻지도 말고 넘어갑니다");
     if (/(?:이?라고|으?로)\s*(?:불러|부르|부른|호칭)|\bcall (?:me|him|her|them)\b/i.test(text)) throw refuse(409, "memory_address", "대표에게 앱의 아잉이 화면에서 이름을 바꿀 수 있다고 알려 줍니다");
-    const all = activeRows(store), same = all.find(row => normalizeSpace(row.text) === text && (row.until_date ?? null) === until);
-    if (same) return JSON.stringify({ memory: brief(same), existing: true });
+    const all = activeRows(store), same = all.find(row => normalizeSpace(row.text) === text);
+    if (same && (same.until_date ?? null) === until) return JSON.stringify({ memory: brief(same), existing: true });
+    // 같은 사정의 끝나는 날만 바뀌었으면 그 줄을 고친다.
+    before ??= same ?? null;
     if (!before && all.length >= MEMORY_LIMIT) throw refuse(409, "memory_full", `스스로 지우지 않습니다. 비슷한 둘을 합친 한 문장을 지어 "「…」로 합칠까요?"라고 단추와 함께 묻고, 좋다고 하면 하나를 그 문장으로 고치고(update) 다른 하나를 지웁니다(remove). 합칠 것이 없으면 무엇을 뺄지 묻습니다. 지금 목록: ${JSON.stringify(all.map(brief))}`);
     const now = Date.now(), kept = Array.from(basis.quote).slice(0, QUOTE_MAX).join(""), id = before?.id ?? newId("om_");
     if (before) store.db.query("UPDATE owner_memories SET text = ?, quote = ?, source_message_id = ?, edited_by_owner = 0, until_date = ?, revision = revision + 1, updated_at = ? WHERE id = ?").run(text, kept, message.id, until, now, id);

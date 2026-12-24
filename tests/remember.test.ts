@@ -69,6 +69,20 @@ describe("도구의 칸과 설명", () => {
     expect(plain).toContain("## 대표에 대해 기억하는 것");
     expect(plain).not.toContain("`about` project로 남긴다");
   });
+  test("세 AI 의 비서가 같은 칸과 같은 지침을 받고, 적고 찾는 것이 똑같이 된다", async () => {
+    const seen = new Set<string>();
+    for (const cli of ["gemini", "claude", "codex"] as const) {
+      const t = await world();
+      if (cli !== "gemini") await t.orch.patchMemberConfig(t.secretary.id, { cli });
+      const me = t.store.requireMember(t.secretary.id), start = t.runner.starts.filter(s => s.memberId === me.id).at(-1)!;
+      expect([me.cli, start.cli]).toEqual([cli, cli]);
+      expect(start.rules).toContain("`about` project로 남긴다");
+      seen.add(JSON.stringify(listAgentTools(me, t.orch).find(tool => tool.name === "remember")));
+      expect(await t.note("인쇄소 담당자는 김 과장이야. 기억해 줘", "인쇄소 담당자는 김 과장")).toHaveProperty("memory");
+      expect(await t.recall("인쇄소")).toContain("[알아 둘 것]");
+    }
+    expect(seen.size).toBe(1);
+  });
   test("지우기와 잊기를 가르고, 완전히 지웠다고 하지 않게 한다", () => {
     expect(shape().description).toContain("완전히 지웠다고 하지 않는다");
     expect(shape().description).toContain("거듭했을 때만");
@@ -198,6 +212,9 @@ describe("끝나는 날", () => {
     const t = await world(), body = "다음 주는 출장이라 답이 늦어", text = "출장이라 답이 늦다";
     expect((await t.learn(body, text)).error).toContain("until");
     expect(await t.learn(body, text, { until: inDays(7) })).toMatchObject({ memory: { text, until: inDays(7) } });
+    // 날만 바뀌면 그 줄을 고친다.
+    expect(await t.learn("출장이 길어져서 다음 주에도 답이 늦어", text, { until: inDays(9) })).toMatchObject({ memory: { until: inDays(9) } });
+    expect(listOwnerMemories(t.store)).toMatchObject([{ text, until: inDays(9), revision: 2 }]);
     expect(memoriesFor(t.store, t.secretary)![0]).toMatch(/^출장이라 답이 늦다 \(.+까지\)$/);
     t.store.db.query("UPDATE owner_memories SET until_date = ?").run(inDays(-1));
     expect(memoriesFor(t.store, t.secretary)).toEqual([]);

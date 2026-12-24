@@ -105,6 +105,8 @@ export interface ServerCapabilities {
     ownerMemory?: boolean;
     recall?: boolean;
     projectMemory?: boolean;
+    /** 0.4.0: 알림에 보일 비서 글의 앞부분을 준다(`GET /api/messages/:id/preview`, shared/push.ts). 없으면(옛 서버) 새 앱은 그 설정에 까닭을 적고 켤 수 없게 한다. */
+    noticePreview?: boolean;
   };
 }
 

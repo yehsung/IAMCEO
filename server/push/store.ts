@@ -199,7 +199,7 @@ export class PushStore implements PushReportGroupStore {
     });
   }
   private deactivate(row: DeviceRow, state: "revoked" | "expired" | "invalid", at: string): void {
-    this.run(`UPDATE push_devices SET state=?,enabled=0,token=NULL,revision=revision+1,revoked_at=?,invalidated_at=?,last_failure=? WHERE id=?`,
+    this.run(`UPDATE push_devices SET state=?,enabled=0,token=NULL,preview_hash=NULL,preview_auth_device=NULL,revision=revision+1,revoked_at=?,invalidated_at=?,last_failure=? WHERE id=?`,
       state, state === "revoked" ? at : null, state === "invalid" ? at : null, state === "invalid" ? "token_invalid" : row.last_failure, row.id);
     this.cancelDevice(row.id, at);
   }

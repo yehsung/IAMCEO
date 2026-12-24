@@ -245,6 +245,8 @@ describe("지킬 본문만 지킨다", () => {
     const said = t.store.createMessage({ projectId: t.project.id, mine: true, kind: "지시", body: quote });
     expect(await refused(drop("없는 문장이에요"))).toContain("없는 문장입니다");
     expect(await refused(drop("주세요."))).toContain("4곳 있습니다. 앞뒤 문장을 더 넣어 한 곳만 짚으세요");
+    // 낱말만 짚어도 문장이 통째로 빠지므로 문장을 통째로 넣게 한다.
+    expect(await refused(drop("결제 내역"))).toContain(`문장 단위로만 뺍니다. 빼려면 문장을 통째로 넣으세요: "${NOTICE[5]}"`);
     expect(await refused(drop(BODY))).toContain("지킬 문장이 모두 빠집니다. 통째로 빼려면 text 없이");
     expect(t.book.cuts(keep.id)).toEqual([]);
     const reply = await ok(drop(NOTICE[5]!));

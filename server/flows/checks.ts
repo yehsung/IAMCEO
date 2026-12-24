@@ -923,6 +923,9 @@ function cutRange(store: Store, keep: KeepText, text: string): Range {
   const range = places[0]!, kept = keepUnits(store, keep, body).filter(isKept), hit = (u: Range) => u.start < range.end && range.start < u.end;
   if (!kept.some(hit)) throw refuse("이미 견주지 않는 말입니다(대표 말로 뺐거나 괄호·따로 이름 붙인 지시입니다)");
   if (kept.every(hit)) throw refuse("지킬 문장이 모두 빠집니다. 통째로 빼려면 text 없이 부르세요");
+  // 견주기는 문장 단위라 낱말만 짚으면 문장이 통째로 빠진다. 무엇이 빠지는지 알고 고르게 한다.
+  const cutOff = kept.find(u => hit(u) && (letters(body.slice(u.start, range.start)) > 0 || letters(body.slice(range.end, u.end)) > 0));
+  if (cutOff) throw refuse(`문장의 일부입니다. 문장 단위로만 뺍니다. 빼려면 문장을 통째로 넣으세요: ${said(body.slice(cutOff.start, cutOff.end))}`);
   return range;
 }
 

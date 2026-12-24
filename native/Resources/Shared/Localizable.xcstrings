@@ -44704,7 +44704,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "GitHub 의 {branch} 를 먼저 프로젝트 폴더에 합친 뒤 다시 올린다. 강제로 올리지 않는다"
+            "value" : "GitHub 의 {branch} 브랜치를 먼저 프로젝트 폴더에 합친 뒤 다시 올린다. 강제로 올리지 않는다"
           }
         }
       }
@@ -44964,6 +44964,23 @@
         }
       }
     },
+    "server.text.github.pr_left_out" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The commits reached the branch but didn't make it into PR #{number}, because it was merged or closed on GitHub during the push."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "커밋은 브랜치에 올라갔지만 PR #{number} 에는 들어가지 않았다. 올리는 사이 GitHub 에서 그 PR 이 끝났다."
+          }
+        }
+      }
+    },
     "server.text.github.log_cut" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -45164,6 +45181,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "프로젝트 폴더를 맞추지 못했습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_wt_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't bring {name}'s worktree up to date"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 작업본은 맞추지 못했습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_wt_busy" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name} is working, so the worktree was left as is. Try again when the work is done"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name:이} 일하는 중이라 작업본은 그대로 두었습니다. 일이 끝난 뒤 다시 눌러 주세요"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_wt_dirty" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}'s worktree was left as is because it has uncommitted files or an unfinished git operation"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 작업본에 커밋하지 않은 파일이나 끝나지 않은 git 작업이 있어 그대로 두었습니다"
+          }
+        }
+      }
+    },
+    "server.text.github.sync_wt_ahead" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}'s worktree was left as is because it has commits that weren't in the pull request. Ask the lead to have the base branch merged into it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name}의 작업본에 PR에 없는 커밋이 있어 그대로 두었습니다. 총괄에게 기준 브랜치를 작업본에 합쳐 달라고 말해 주세요"
           }
         }
       }

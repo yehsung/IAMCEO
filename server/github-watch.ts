@@ -80,6 +80,10 @@ export class GitHubWatch {
   lastMerged(projectId: string, worktreeId: string, repo: string): TargetRow | null {
     return this.db.query<TargetRow, [string, string, string]>("SELECT * FROM github_targets WHERE project_id = ? AND worktree_id = ? AND repo = ? AND kind = 'pr' AND state = 'merged' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(projectId, worktreeId, repo);
   }
+  /** 이 작업본에서 합쳐졌고 아직 맞추지 않은 PR 들. */
+  unsynced(projectId: string, worktreeId: string, repo: string): TargetRow[] {
+    return this.db.query<TargetRow, [string, string, string]>("SELECT * FROM github_targets WHERE project_id = ? AND worktree_id = ? AND repo = ? AND kind = 'pr' AND state = 'merged'").all(projectId, worktreeId, repo).filter(row => !parse(row).synced);
+  }
   /** 그만 지켜보는 PR 의 번호. 목록에 보이는 것만. */
   stoppedPulls(projectId: string, repo: string): number[] {
     return this.db.query<{ number: number }, [string, string, number, number]>("SELECT number FROM github_targets WHERE project_id = ? AND repo = ? AND kind = 'pr' AND state = 'stopped' AND number IS NOT NULL AND updated_at >= ? ORDER BY created_at DESC LIMIT ?").all(projectId, repo, this.link.now() - LIST_AGE, WATCH.perQuery).map(row => row.number);

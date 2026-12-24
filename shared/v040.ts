@@ -149,10 +149,10 @@ export interface GitHubTarget {
 }
 /** GET /api/projects/:id/github/issues. 제목과 라벨은 GitHub 에서 온 글이다. */
 export interface GitHubIssue { number: number; title: string; url: string; author: string; labels: string[]; updatedAt: string }
-/** GET /api/projects/:id/github/targets/:t/threads. 아직 풀리지 않은 리뷰 의견. sent 는 이미 팀장에게 보낸 것이다. */
-export interface GitHubThread { id: string; path: string | null; line: number | null; comments: { author: string; text: string }[]; url: string | null; sent?: true }
-/** POST /api/projects/:id/github/targets/:t/sync-base. worktree 는 그 팀장의 작업본도 맞췄는가(일하는 중이거나 더 고친 것이 있으면 false). */
-export interface GitHubSyncResult { base: boolean; worktree: boolean; status: GitHubStatus }
+/** GET /api/projects/:id/github/targets/:t/threads. 아직 풀리지 않은 리뷰 의견(줄에 단 것만). sent 는 이미 팀장에게 보낸 것, outdated 는 의견을 단 뒤 그 줄이 바뀐 것(line 은 의견을 달 때의 줄)이다. */
+export interface GitHubThread { id: string; path: string | null; line: number | null; comments: { author: string; text: string }[]; url: string | null; sent?: true; outdated?: true }
+/** POST /api/projects/:id/github/targets/:t/sync-base. worktree 는 그 팀장의 작업본도 맞췄는가(일하는 중이거나 더 고친 것이 있으면 false). note 는 작업본을 맞추지 못한 까닭 한 줄이다. */
+export interface GitHubSyncResult { base: boolean; worktree: boolean; note?: string; status: GitHubStatus }
 /** GitHub 를 켠 프로젝트의 총괄·PM 만 받는 도구(server/agent-tools.ts 의 깃발 github). */
 export const GITHUB_TOOLS = ["github"] as const;
 

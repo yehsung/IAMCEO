@@ -135,6 +135,9 @@ import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
 import { openers, type Openers } from "./openers.ts";
+import { countEmptyPromise } from "./empty-promises.ts";
+import { notesOn } from "./project-notes.ts";
+import { mayRecall } from "./recall-may.ts";
 import { maySchedule, talkRoleOf } from "./schedule-tool.ts";
 import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
 import { isMemoryNotice } from "./owner-memory-text.ts";
@@ -7062,10 +7065,10 @@ export class Orchestrator implements OrchestratorApi {
   /**
    * 0.3.1(C3, 검토 engine-4): 압축이 끝났다(서버가 넣은 압축·Claude 가 쉬는 동안 스스로 한 압축). 같은 세션·같은 세대라도 앞 봉투의 판 요약은 요약문 속에 흐려졌으니
    * 비서의 판 요약 열쇠를 지워 다음 봉투에 판 요약을 다 싣는다('앞과 같음' 한 줄만 가면 비서가 열린 결재·요청을 모른다). 0.2.7 의 압축 뒤 상시 규칙 다시 싣기와 같은 까닭이다.
-   * 이어받기(지난 대화)는 지우지 않는다: 같은 세션의 압축 요약에 그 대화가 들어 있고, 열린 요청·결재는 판 요약이 다시 싣는다.
+   * 이어받기(지난 대화)는 찾기(recall)를 켠 판에서만 다시 싣는다. 끈 판에서는 같은 세션의 압축 요약에 그 대화가 들어 있고, 열린 요청·결재는 판 요약이 다시 싣는다.
    */
   private noteCompactedForSecretary(member: Member): void {
-    if (member.kind === "secretary") this.secretaryTurns.forgetDigestKey(member.id);
+    if (member.kind === "secretary") this.secretaryTurns.noteCompacted(member.id);
   }
 
   private afterCompacted(member: Member): void {
@@ -7628,6 +7631,7 @@ export class Orchestrator implements OrchestratorApi {
         // 0.3.1(C3): 실행기가 비서의 턴 끝 글을 싣는다. 모드가 꺼진 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남기지 않는다(그때 실행기는 늘 빈 글이었다).
         else if (member.kind !== "secretary") await this.fallbackReport(member, e.finalText, direct, turn);
       } else if (posted && secretaryChat && e.finalText.trim()) this.secretaryPostedFinal(member, turn, e.finalText);
+      if (secretaryChat) countEmptyPromise(this.store, member, turn?.startedAt ?? null);
       // 상태 보고가 사라져 끝난 것으로 읽은 턴은 정말 끝났는지 모른다. 틱이 다시 본다.
       if (!e.inferred) this.openers.turnEnded(member, turn?.deliveries);
     }
@@ -8106,7 +8110,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(mayRecall(this.store, member) ? { RECALL: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
   }
 
   /**
@@ -8134,7 +8138,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.4.0: 지침에 넣을 대표에 대한 기억. 기억이 하나도 없어도 적는 법은 싣는다. */
   private ownerMemoryRole(member: Pick<Member, "kind" | "projectId">): Pick<RoleVars, "OWNER_MEMORY"> {
     const items = memoriesFor(this.store, member);
-    return items ? { OWNER_MEMORY: { items } } : {};
+    return items ? { OWNER_MEMORY: { items, ...(notesOn(this.store, member) ? { notes: true as const } : {}) } } : {};
   }
 
   /** 0.4.0(S1): 이 세션의 중간 전달 코드. 띄우는 중이면 새 코드, 떠 있으면 띄울 때의 코드. 코드 없이 뜬 세션에는 그 조각이 없다. */

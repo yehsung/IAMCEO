@@ -1,0 +1,28 @@
+{
+  "notes": {
+    "limit": 100,
+    "notes": [
+      { "id": "pn_demo2", "text": "인쇄소 담당자는 김 과장, 02-0000-0100", "quote": "인쇄소 담당자는 김 과장이고 번호는 02-0000-0100이야. 기억해 줘", "messageId": "msg_demo2", "revision": 1, "createdAt": "2026-12-21T01:00:00.000Z", "updatedAt": "2026-12-21T01:00:00.000Z" },
+      { "id": "pn_demo1", "text": "포스터는 A2로 200장 찍는다", "quote": "포스터는 A2로 200장 찍어. 적어 둬", "messageId": "msg_demo1", "revision": 1, "createdAt": "2026-12-20T01:00:00.000Z", "updatedAt": "2026-12-20T01:00:00.000Z" }
+    ]
+  },
+  "removed": { "note": { "id": "pn_demo1", "text": "", "quote": "", "revision": 2, "createdAt": "2026-12-20T01:00:00.000Z", "updatedAt": "2026-12-22T01:00:00.000Z" } },
+  "sources": [
+    { "kind": "message", "id": "msg_demo1", "at": "2026-11-20T01:00:00.000Z", "by": "owner" },
+    { "kind": "message", "id": "msg_demo3", "at": "2026-11-21T01:00:00.000Z", "by": "team" },
+    { "kind": "decision", "id": "d_demo1", "at": "2026-11-19T01:00:00.000Z", "title": "결제 수단" },
+    { "kind": "rule", "id": "r_demo1", "at": "2026-11-20T01:00:00.000Z" },
+    { "kind": "file", "id": "f_demo1", "at": "2026-11-22T01:00:00.000Z", "title": "인쇄 견적 비교" }
+  ],
+  "marks": [
+    { "id": "pn_demo2", "change": "added", "text": "인쇄소 담당자는 김 과장, 02-0000-0100", "about": "project" },
+    { "id": "pn_demo1", "change": "removed", "about": "project" }
+  ],
+  "ownerMemories": {
+    "enabled": true,
+    "limit": 12,
+    "memories": [
+      { "id": "om_demo4", "text": "출장이라 답이 늦다", "quote": "12월 23일까지 출장이라 답이 늦어", "revision": 1, "createdAt": "2026-12-20T01:00:00.000Z", "updatedAt": "2026-12-20T01:00:00.000Z", "until": "2026-12-23", "ended": true }
+    ]
+  }
+}

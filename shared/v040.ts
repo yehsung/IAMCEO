@@ -4,7 +4,7 @@
 // - 자기 구역에만 더한다. 있던 타입(Decision·Member·Project·DeliveryWaitInfo·ServerCapabilities)에 붙는 칸은 types.ts·operations.ts 에 이미 있다.
 // - 응답의 칸은 값이 있을 때만 싣는다(출시된 앱이 받던 모양을 지킨다).
 // - 기능이 실제로 될 때 server/http.ts 의 능력 값을 true 로 바꾼다. 그 전에는 새 앱도 단추를 보이지 않는다.
-import type { Project, SecretaryCharacter } from "./types.ts";
+import type { OwnerRequest, OwnerRule, Project, SecretaryCharacter } from "./types.ts";
 
 // ---- 공통: 프로젝트마다 고르는 0.4.0 기능(server/project-flow.ts) ----
 /** 본사(HQ)는 모두 false. 고른 칸만 저장하고 나머지는 처음 값으로 읽는다. */
@@ -265,15 +265,51 @@ export interface MessageScheduled { scheduleId: string; title: string; dueAt: st
 
 // ---- 대표에 대한 기억 ----
 /** 대표라는 사람에 대한 기억 한 줄. 모든 프로젝트의 비서가 함께 쓴다. quote 는 대표가 쓴 글의 한 부분 그대로다. */
-export interface OwnerMemory { id: string; text: string; quote: string; revision: number; createdAt: string; updatedAt: string; editedByOwner?: true }
+// until(YYYY-MM-DD)은 그날까지만 맞는 사정에만 있다. 그날이 지나면 ended 가 붙고, 비서에게 싣지 않으며 한도에도 세지 않는다(지우기 전까지 목록에는 보인다).
+export interface OwnerMemory { id: string; text: string; quote: string; revision: number; createdAt: string; updatedAt: string; editedByOwner?: true; until?: string; ended?: true }
 /** GET /api/owner/memories. 새것부터. enabled 는 Settings.ownerMemory(끈 때만 false), limit 는 둘 수 있는 수. */
 export interface OwnerMemoryList { enabled: boolean; limit: number; memories: OwnerMemory[] }
 /** PATCH /api/owner/memories/:id 몸. */
 export interface OwnerMemoryPatchReq { expectedRevision: number; text: string }
 /** PATCH·DELETE 의 답. 409 memory_changed 에도 지금 memory 가 함께 온다. 지운 기억의 답은 text 와 quote 가 빈 글이다. */
 export interface OwnerMemoryResult { memory: OwnerMemory }
-/** Message.ownerMemory: 그 턴에 비서가 기억을 적거나 고치거나 지웠다. removed 에는 text 가 없다. 나중에 지운 기억의 앞 글도 removed 로 바뀐다. */
-export interface MessageOwnerMemory { id: string; change: "added" | "updated" | "removed"; text?: string }
+/**
+ * Message.ownerMemory: 그 턴에 비서가 기억을 적거나 고치거나 지웠다. removed 에는 text 가 없다. 나중에 지운 기억의 앞 글도 removed 로 바뀐다.
+ * about 이 "project" 면 대표에 대한 기억이 아니라 그 프로젝트에서 알아 둘 것(ProjectNote, id 는 pn_…)이다.
+ */
+export interface MessageOwnerMemory { id: string; change: "added" | "updated" | "removed"; text?: string; about?: "project" }
+
+// ---- 이 프로젝트에서 알아 둘 것 ----
+/**
+ * 대표가 기억하라고 한 이 프로젝트의 사실 한 줄(사람·업체·숫자·자리). 그 프로젝트의 비서만 찾아 쓰고, 늘 싣지는 않는다. quote 는 대표가 한 말이다.
+ * messageId 는 그 말을 한 대표 글이고 GET /api/messages/:id 로 연다. 앱에서는 보고 지우기만 한다(고치기는 비서에게 말로).
+ */
+export interface ProjectNote { id: string; text: string; quote: string; messageId?: string; revision: number; createdAt: string; updatedAt: string }
+/** GET /api/projects/:id/notes. 새것부터. 지운 것과 새 줄로 바뀐 앞줄은 없다. */
+export interface ProjectNoteList { limit: number; notes: ProjectNote[] }
+/** GET·DELETE /api/projects/:id/notes/:note 의 답. 지운 줄의 답은 text 와 quote 가 빈 글이다(두 번 지워도 같다). 없는 줄은 404 memory_not_found. */
+export interface ProjectNoteResult { note: ProjectNote }
+
+// ---- 지난 기록 찾기 ----
+/** 비서 글의 근거가 된 기록의 종류와, 그 기록 하나를 읽는 경로. */
+export const MESSAGE_SOURCE_PATHS = {
+  message: "/api/messages/:id",
+  decision: "/api/decisions/:id",
+  file: "/api/files/:id",
+  rule: "/api/projects/:project/rules/:id", // OwnerRuleResult
+  request: "/api/projects/:project/requests/:id", // OwnerRequestResult
+  note: "/api/projects/:project/notes/:id", // ProjectNoteResult
+} as const;
+export type MessageSourceKind = keyof typeof MESSAGE_SOURCE_PATHS;
+/**
+ * Message.sources: 비서가 지난 기록에서 찾아 이 답의 근거로 쓴 것(5개까지, 비서가 든 차례). 서버가 그 턴에 찾아 준 기록인지 확인한 것만 싣는다. 앱은 누르면 그 기록을 연다.
+ * at 은 그 기록의 때다. by 는 대화 글에만 있다(owner 대표 말, secretary 비서 말, team 팀 보고). title 은 결재와 자료의 제목이다. 대표 말은 여기에 옮기지 않는다.
+ */
+export interface MessageSource { kind: MessageSourceKind; id: string; at: string; by?: "owner" | "secretary" | "team"; title?: string }
+/** GET /api/projects/:id/rules/:rule. 지난 결정도 준다(removedAt·endedAs). 없으면 404 rule_not_found. */
+export interface OwnerRuleResult { rule: OwnerRule }
+/** GET /api/projects/:id/requests/:rid. 끝난 요청도 준다. 없으면 404 request_not_found. */
+export interface OwnerRequestResult { request: OwnerRequest }
 
 // ---- 본사 비서 ----
 /** Project.hqSecretary · ProjectSummary.hqSecretary: 켜진 본사에만. 본사 AI 가 아직 없으면 memberId 가 없다. */

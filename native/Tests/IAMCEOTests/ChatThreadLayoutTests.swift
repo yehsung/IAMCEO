@@ -99,6 +99,19 @@ final class ChatThreadLayoutTests: XCTestCase {
         XCTAssertEqual(heal, ChatBlankHeal())
     }
 
+    func testBurstStopsALoopAndStartsOverOnlyAfterQuiet() {
+        var burst = ChatBurst(limit: 3)
+        let start = ContinuousClock.now
+        func at(_ ms: Int) -> ContinuousClock.Instant { start + .milliseconds(ms) }
+        XCTAssertEqual([0, 8, 16, 24].map { burst.allows(now: at($0)) }, [true, true, true, false])
+        // 값이 매번 달라도, 거절한 뒤에도 쉬지 않고 부르면 되살아나지 않는다.
+        XCTAssertFalse((3...1000).contains { burst.allows(now: at($0 * 16)) })
+        XCTAssertFalse(burst.allows(now: at(16_000 + 400)), "딱 400ms 는 아직 이어진 것")
+        XCTAssertTrue(burst.allows(now: at(16_400 + 401)), "조용해진 뒤의 새 일")
+        burst.reset()
+        XCTAssertEqual((0..<4).map { burst.allows(now: at(16_810 + $0)) }, [true, true, true, false], "글이 바뀌면 처음부터")
+    }
+
     func testResizeCountsHeightAndWidthButNotJitter() {
         let base = CGSize(width: 945, height: 654)
         XCTAssertTrue(ChatThreadLayout.resized(from: base, to: CGSize(width: 945, height: 594)), "iPhone 메모 띠·입력칸·키보드")

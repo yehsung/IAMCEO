@@ -88,6 +88,26 @@ struct ChatBlankHeal: Equatable {
     mutating func reset() { attempts = 0 }
 }
 
+/// 위치 보고 안에서 하는 일의 횟수 제한. 그 일이 다시 위치 보고를 부르면 끝없이 돌 수 있어, 보고가 잇달아 오는 동안 `limit` 번까지만 한다.
+/// 부르는 것이 `quiet` 만큼 그치면 새 일로 보고 처음부터 센다. 거절한 때도 부른 것으로 치므로 도는 고리는 다시 살아나지 않는다.
+struct ChatBurst: Equatable {
+    static let quiet: Duration = .milliseconds(400)
+    let limit: Int
+    private(set) var count = 0
+    private var last: ContinuousClock.Instant?
+
+    init(limit: Int) { self.limit = limit }
+
+    mutating func allows(now: ContinuousClock.Instant = .now) -> Bool {
+        if let last, last.duration(to: now) > Self.quiet { count = 0 }
+        last = now
+        guard count < limit else { return false }
+        count += 1
+        return true
+    }
+    mutating func reset() { count = 0 }
+}
+
 /// 빈 화면 감시의 상태 상자. 몸체를 다시 그리지 않는 참조라(@State 에 한 번 담는다) 스크롤 프레임마다 바꿔도 다시 계산되지 않는다.
 @MainActor final class ChatBlankWatch {
     /// 0.3.4: 새 글을 따라 부드럽게 올라가는 중인가. 끝내기를 놓쳐도 시간이 지나면 스스로 꺼진다(맨 아래 따라가기가 멈춘 채 남지 않게).

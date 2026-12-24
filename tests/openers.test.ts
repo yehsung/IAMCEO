@@ -65,6 +65,8 @@ describe("보내기", () => {
     for (const name of ["둘째", "셋째"]) {
       const project = t.store.createProject({ name, cwd: t.work, runnerEnabled: true });
       await t.orch.setSecretaryMode(project.id, { enabled: true });
+      // 비서 없던 프로젝트를 바꾸면 브리핑은 꺼진 채다.
+      t.flow(project.id, { briefing: true });
       t.dueAgo(5, project.id);
       others.push({ project, secretary: t.store.getSecretary(project.id)! });
     }

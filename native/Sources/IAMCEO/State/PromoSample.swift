@@ -324,6 +324,8 @@ extension PromoSample {
         private func file(_ id: String, at: String) -> Object {
             var value = seeded("files", id)
             value["createdAt"] = at; value["memberId"] = PromoSample.copyID; value["who"] = copyName
+            // 이 이야기에서는 일이 끝나므로 둘러보기 글 끝의 '남은 일'을 싣지 않는다.
+            if let body = value["body"] as? String, let left = body.range(of: "\n\n" + t("## 남은 일", "## Still to do")) { value["body"] = String(body[..<left.lowerBound]) }
             return value
         }
         private func work(_ id: String, _ who: String, _ section: String, at: String) -> Object {

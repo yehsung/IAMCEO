@@ -64,6 +64,28 @@ import XCTest
     }
     #endif
 
+    #if os(iOS)
+    /// 0.4.0(C8): 비서 모드의 대화 탭은 옆으로 밀려나는 0.32초 동안에는 아직 보이는 탭이다. 다 나간 뒤에야 움직임이 멈춘다.
+    func testALeavingTabStaysVisibleUntilItIsGone() async {
+        let probe = LeavingTabProbe()
+        let window = HostWindow(LeavingTabHost(probe: probe), size: CGSize(width: 100, height: 100))
+        defer { window.close() }
+        await pollUntil("처음에는 보인다") { probe.seen == [true] }
+        let left = ContinuousClock.now
+        probe.selected = false
+        await pollUntil("다 나가면 안 보인다") { probe.seen == [true, false] }
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - left, LeavingTabHost.after, "밀려나는 동안에는 보인다")
+        probe.selected = true
+        await pollUntil("돌아오면 보인다") { probe.seen == [true, false, true] }
+        // 나가다가 곧바로 돌아오면 한 번도 끊기지 않는다.
+        probe.selected = false
+        try? await Task.sleep(for: .milliseconds(50))
+        probe.selected = true
+        try? await Task.sleep(for: LeavingTabHost.after + .milliseconds(300))
+        XCTAssertEqual(probe.seen, [true, false, true])
+    }
+    #endif
+
     func testSilentTerminalIsClosedAndAnAnsweringOneIsNot() async {
         var lost = 0
         await TerminalStreamClient.watchSilence(every: .milliseconds(5), wait: .milliseconds(30),
@@ -75,3 +97,26 @@ import XCTest
         XCTAssertEqual(lost, 1)
     }
 }
+
+#if os(iOS)
+@MainActor @Observable private final class LeavingTabProbe {
+    var selected = true
+    @ObservationIgnored var seen: [Bool] = []
+}
+
+private struct LeavingTabHost: View {
+    static let after = Duration.milliseconds(600)
+    let probe: LeavingTabProbe
+    var body: some View {
+        LeavingTabContent(probe: probe).modifier(TabVisibleUntilGone(selected: probe.selected, after: Self.after))
+    }
+}
+
+private struct LeavingTabContent: View {
+    @Environment(\.ceTabVisible) private var visible
+    let probe: LeavingTabProbe
+    var body: some View {
+        Color.clear.onChange(of: visible, initial: true) { _, now in probe.seen.append(now) }
+    }
+}
+#endif

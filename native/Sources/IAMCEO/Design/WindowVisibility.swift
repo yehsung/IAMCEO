@@ -29,6 +29,30 @@ extension View {
     }
 }
 
+#if os(iOS)
+/// 비서 모드의 대화 탭에 `ceTabVisible` 을 준다. 탭을 누르면 고른 탭이 먼저 바뀌고 옛 화면은 0.32초 동안 옆으로 밀려나므로(SecretaryTabSlide),
+/// 다 나간 뒤에야 '안 보임'으로 바꾼다. 밀려나는 동안 '쓰는 중' 점·커서·상태 점은 계속 움직인다. 돌아올 때는 곧바로 '보임'이다.
+struct TabVisibleUntilGone: ViewModifier {
+    let selected: Bool
+    /// 처음 여는 탭은 화면을 만드느라 미끄러짐이 늦게 출발하기도 해서 넉넉히 둔다.
+    var after: Duration = .seconds(1)
+    @State private var leaving = true
+    @State private var timer: Task<Void, Never>? = nil
+
+    func body(content: Content) -> some View {
+        content.environment(\.ceTabVisible, selected || leaving)
+            .onChange(of: selected, initial: true) { _, selected in
+                timer?.cancel(); timer = nil
+                guard !selected else { leaving = true; return }
+                timer = Task {
+                    do { try await Task.sleep(for: after) } catch { return }
+                    leaving = false
+                }
+            }
+    }
+}
+#endif
+
 #if os(macOS)
 private struct WindowVisibilityModifier: ViewModifier {
     @State private var visible = true

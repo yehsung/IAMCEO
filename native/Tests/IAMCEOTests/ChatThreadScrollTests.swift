@@ -274,7 +274,7 @@ private struct TypeSizedShell: View {
 /// Mac 은 방문한 탭을 투명하게 겹쳐 두고 ceTabVisible 만 바꾼다(AppShell desk 와 같다).
 private struct ChatTabsHost: View {
     @Environment(Router.self) private var router
-    /// iPhone 의 비서 모드 막대는 탭마다 ceTabVisible 도 바꾼다(onDisappear·onAppear 와 함께 온다). 예전 탭 막대는 바꾸지 않는다.
+    /// iPhone 의 비서 모드 막대는 탭마다 ceTabVisible 도 바꾼다(대화 탭은 다 나간 뒤에. TabVisibleUntilGone). 예전 탭 막대는 바꾸지 않는다.
     var marksTab = false
     var body: some View {
         #if os(macOS)
@@ -288,7 +288,7 @@ private struct ChatTabsHost: View {
         #else
         @Bindable var router = router
         TabView(selection: $router.destination) {
-            ChatView().environment(\.ceTabVisible, !marksTab || router.destination == .chat)
+            ChatView().modifier(TabVisibleUntilGone(selected: !marksTab || router.destination == .chat, after: .milliseconds(50)))
                 .tag(Destination.chat).tabItem { Text("chat") }
             Color.clear.tag(Destination.home).tabItem { Text("home") }
         }

@@ -50400,6 +50400,353 @@
           }
         }
       }
+    },
+    "이 프로젝트에서 알아 둘 것" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes for this project"
+          }
+        }
+      }
+    },
+    "이 프로젝트의 비서만 봐요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this project's assistant sees these"
+          }
+        }
+      }
+    },
+    "%@ 비서만 봐요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the assistant for %@ sees these"
+          }
+        }
+      }
+    },
+    "아직 적어 둔 것이 없어요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notes yet"
+          }
+        }
+      }
+    },
+    "\"인쇄소 담당자는 김 과장이야, 기억해 줘\"처럼 말하면 여기에 모여요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say something like \"Ms. Kim is our contact at the print shop, remember that\" and it shows up here"
+          }
+        }
+      }
+    },
+    "이 내용을 지울까요?" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this note?"
+          }
+        }
+      }
+    },
+    "비서가 더 떠올리지 않아요. 지난 대화의 글은 그대로 남아요." : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your assistant won't bring it up again. Past messages stay in the chat."
+          }
+        }
+      }
+    },
+    "%@까지였어요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ended %@"
+          }
+        }
+      }
+    },
+    "%@까지" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Until %@"
+          }
+        }
+      }
+    },
+    "알아 둘 것에서 지움" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note deleted"
+          }
+        }
+      }
+    },
+    "알아 둠" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noted"
+          }
+        }
+      }
+    },
+    "알아 둠: %@" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noted: %@"
+          }
+        }
+      }
+    },
+    "원래 기록" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sources"
+          }
+        }
+      }
+    },
+    "비서가 이 답을 하며 찾아본 기록" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What your assistant looked up for this answer"
+          }
+        }
+      }
+    },
+    "더는 볼 수 없는 기록이에요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This record is no longer available"
+          }
+        }
+      }
+    },
+    "지웠거나 이 프로젝트에 없는 기록이에요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was deleted or isn't part of this project"
+          }
+        }
+      }
+    },
+    "서버에 연결되면 볼 수 있어요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can see this once you're connected to the server"
+          }
+        }
+      }
+    },
+    "대표님 말" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you said"
+          }
+        }
+      }
+    },
+    "비서 답" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant's reply"
+          }
+        }
+      }
+    },
+    "팀 보고" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team report"
+          }
+        }
+      }
+    },
+    "요청" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request"
+          }
+        }
+      }
+    },
+    "알아 둘 것" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note"
+          }
+        }
+      }
+    },
+    "%@ 외 %lld개" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ and %lld more"
+          }
+        }
+      }
+    },
+    "아직 답을 기다리는 결재예요" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This decision is still waiting for an answer"
+          }
+        }
+      }
+    },
+    "물은 내용" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What was asked"
+          }
+        }
+      }
+    },
+    "새로 정한 것 보기" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See what replaced it"
+          }
+        }
+      }
+    },
+    "결재 보기" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the decision"
+          }
+        }
+      }
+    },
+    "보고" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report"
+          }
+        }
+      }
+    },
+    "대표님 글 보기" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See your message"
+          }
+        }
+      }
+    },
+    "기록을 확인하는 중" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the records"
+          }
+        }
+      }
+    },
+    "record.source.rule" : {
+      "comment" : "0.4.0 원래 기록과 알아 둘 것. 결재(Decision)와 가르려고 영어 낱말을 따로 둔다.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settled"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "결정"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

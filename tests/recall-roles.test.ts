@@ -66,6 +66,6 @@ describe("세 AI", () => {
     expect(t.store.getAppliedConfig(t.secretary.id)?.talkRole).not.toContain("recall");
     const { talkRoleOf } = await import("../server/schedule-tool.ts");
     ready.recall = true;
-    expect(talkRoleOf(t.store, t.store.requireMember(t.secretary.id))).toBe(`${t.store.getAppliedConfig(t.secretary.id)!.talkRole}+recall`);
+    expect(talkRoleOf(t.store, t.store.requireMember(t.secretary.id))).toBe(`${t.store.getAppliedConfig(t.secretary.id)!.talkRole}+recall+promises`);
   });
 });

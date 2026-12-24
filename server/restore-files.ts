@@ -49,13 +49,16 @@ function folders(cwd: string, path: string, make: boolean): boolean {
 const lengthOf = (file: FileSwap) => (file.from ?? file.to)!.sha.length;
 const permOf = (state: FileState, perm: number) => state.mode === "100755" ? perm | 0o100 | ((perm & 0o044) >> 2) : perm & ~0o111;
 
-/** 바꿀 때 쓸 권한을 적는다. 실행 권한 말고는 지금 것을 잇는다. */
-export function withPerms(cwd: string, files: FileSwap[]): FileSwap[] {
+/**
+ * 바꿀 때 쓸 권한을 적는다. before 는 되돌아갈 때의 권한 가운데 0644·0755 가 아니던 것이다. 거기 없으면 실행 권한 말고는 지금 것을 잇고, 지금 파일이 없으면
+ * git 이 다시 만들 때처럼 0644·0755 로 둔다(커밋한 내용이거나 그때 0644·0755 이던 파일이다).
+ */
+export function withPerms(cwd: string, files: FileSwap[], before: Record<string, number> = {}): FileSwap[] {
   return files.map(file => {
     if (file.fromPerm !== undefined || file.toPerm !== undefined) return file;
     let perm = 0o644;
     try { perm = lstatSync(join(cwd, file.path)).mode & 0o777; } catch { /* 없는 자리 */ }
-    return { ...file, ...(file.from ? { fromPerm: perm } : {}), ...(file.to ? { toPerm: permOf(file.to, perm) } : {}) };
+    return { ...file, ...(file.from ? { fromPerm: perm } : {}), ...(file.to ? { toPerm: permOf(file.to, before[file.path] ?? perm) } : {}) };
   });
 }
 

@@ -712,6 +712,7 @@ export const ERROR_CODES = {
   restore_unavailable: { ko: "되돌릴 수 있는 기록이 없습니다", en: "There is no saved state to restore" },
   restore_in_progress: { ko: "이 폴더에서 끝나지 않은 rebase나 merge가 있어 되돌릴 수 없습니다. 먼저 마친 뒤 다시 시도해 주세요", en: "There's an unfinished rebase or merge in this folder. Finish it first, then try again" },
   restore_save_failed: { ko: "지금 상태를 저장하지 못해 되돌리지 않았습니다. 바뀐 파일은 없습니다", en: "The current files couldn't be saved first, so nothing was restored or changed" },
+  restore_stopped: { ko: "일부 파일만 바꾼 채 멈췄습니다. 다시 되돌리기를 누르거나 서버를 다시 켜면 먼저 원래대로 돌려놓습니다", en: "This stopped after changing only some of the files. Try again or restart the server, and those files will be put back first" },
   github_not_ready: { ko: "GitHub에 연결할 수 없습니다. 로그인과 저장소 권한을 확인해 주세요", en: "GitHub isn't ready. Check that you're signed in and have access to the repository" },
   github_remote_ahead: { ko: "GitHub에 먼저 올라온 변경이 있어 올릴 수 없습니다", en: "GitHub has newer commits, so this can't be pushed" },
   github_repo_changed: { ko: "프로젝트가 연결된 GitHub 저장소가 바뀌었습니다. 설정에서 다시 켜 주세요", en: "This project now points to a different GitHub repository. Turn GitHub on again in settings" },

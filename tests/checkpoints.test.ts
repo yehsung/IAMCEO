@@ -242,6 +242,31 @@ test("무시 규칙이 풀려 드러난 파일과 안쪽 저장소였던 파일�
   expect(existsSync(join(dir, "more.txt"))).toBe(false);
 });
 
+test("git add -f 로 드러난 옛 무시 파일을 '새로 만든 파일'로 알고 지우지 않는다. 커밋까지 했어도 같다", async () => {
+  const t = await world({ files: { ".gitignore": "*.local\nprivate/\n" } });
+  const { member, wt } = await t.add("강제로 더함", "force"), dir = wt.path, old = { "db.local": "옛 자료", "private/notes.md": "옛 메모", ":이상한 이름.local": "옛것" };
+  write(dir, old);
+  for (const save of [false, true]) {
+    const label = save ? "커밋함" : "더하기만";
+    await t.turn(member, label, () => {
+      write(dir, { "new.txt": label });
+      ok(dir, "--literal-pathspecs", "add", "-f", "--", ...Object.keys(old), "new.txt");
+      if (save) ok(dir, "commit", "-qm", label);
+    });
+    const { sheet } = await t.back(member, label);
+    expect(paths(sheet)).toEqual(["new.txt"]);
+    expect(kept(sheet)).toEqual(Object.fromEntries(Object.keys(old).map(path => [path, "missing"])));
+    for (const [path, text] of Object.entries(old)) expect(readFileSync(join(dir, path), "utf8")).toBe(text);
+    if (save) await until(() => t.runner.isBusy(member.id), "커밋하라는 글").then(() => t.finish(member));
+    ok(dir, "rm", "-rq", "--cached", "--ignore-unmatch", "--", "*.local", "private", "new.txt");
+  }
+  // 무시 규칙을 읽지 못하면 새 파일을 지우지 않는다.
+  await t.turn(member, "읽지 못함", () => write(dir, { "last.txt": "새것" }));
+  const run = t.git.run.bind(t.git);
+  t.git.run = (cwd, args, options) => args[0] === "check-ignore" ? Promise.resolve({ code: 128, stdout: "", stderr: "fatal", timedOut: false }) : run(cwd, args, options);
+  expect(await t.list(member)).toMatchObject([{ label: "읽지 못함", canRestore: false, why: "missing" }, {}, {}]);
+});
+
 test("줄바꿈·필터가 걸린 파일도 글자까지 같게 되돌리거나, 날것을 모르면 그대로 둔다. 필터는 돌리지 않는다", async () => {
   const t = await world();
   const { member, wt } = await t.add("변환", "eol"), dir = wt.path, ran = join(t.home, "ran");
@@ -304,6 +329,41 @@ test("반영한 뒤에도 자기 일은 되돌릴 수 있고, 함께 들어온 �
   expect(kept(mixed)).toEqual({ "b.txt": "together" });
 });
 
+test("프로젝트 폴더에 앞으로만 옮겨 들어온 커밋(GitHub 에 맞추기, pull)은 그 팀장의 것이 아니다. 거기서 만든 커밋은 그 팀장의 것이다", async () => {
+  const t = await world({ worktrees: false, files: { "a.txt": "0", "b.txt": "0" } }), other = join(t.home, "other");
+  ok(t.home, "clone", "-q", t.work, other); ok(other, "config", "user.name", "남"); ok(other, "config", "user.email", "o@example.invalid");
+  const { member } = await t.orch.addMember(t.project.id, { name: "공용", handle: "shared" });
+  await t.orch.pump(member.id);
+  commit(other, { "b.txt": "남", "pr.txt": "남" }, "합쳐진 PR (#1)");
+  await t.turn(member, "공용의 일", () => {
+    ok(t.work, "fetch", "-q", other, "main"); ok(t.work, "merge", "-q", "--ff-only", "FETCH_HEAD");
+    commit(t.work, { "a.txt": "1" }, "내 커밋"); write(t.work, { "c.txt": "1" });
+  });
+  const { sheet } = await t.back(member);
+  expect(paths(sheet)).toEqual(["a.txt", "c.txt"]);
+  expect(kept(sheet)).toEqual({ "b.txt": "together", "pr.txt": "together" });
+  expect([readFileSync(join(t.work, "b.txt"), "utf8"), readFileSync(join(t.work, "pr.txt"), "utf8")]).toEqual(["남", "남"]);
+  // pull --rebase 로 자기 커밋을 다시 얹어도 자기 것은 되돌릴 수 있다.
+  commit(other, { "b.txt": "남 2" }, "합쳐진 PR (#2)");
+  ok(t.work, "add", "-A"); ok(t.work, "commit", "-qm", "정리"); ok(t.work, "fetch", "-q", other, "main");
+  await t.turn(member, "다시 얹기", () => { commit(t.work, { "d.txt": "1" }, "넷"); ok(t.work, "rebase", "-q", "FETCH_HEAD"); });
+  const again = await t.plan((await t.list(member))[0]!.id);
+  expect([paths(again).includes("d.txt"), kept(again)["b.txt"]]).toEqual([true, "together"]);
+});
+
+test("0600 이던 파일은 지운 뒤 되살려도, 지웠다 다시 만든 뒤 되돌려도 0600 이다", async () => {
+  const t = await world({ files: { "a.txt": "0" } });
+  const { member, wt } = await t.add("권한", "perm"), dir = wt.path, perm = (path: string) => (statSync(join(dir, path)).mode & 0o777).toString(8);
+  write(dir, { "gone.txt": "나만", "again.txt": "나만", "tool.sh": "x" }); chmodSync(join(dir, "gone.txt"), 0o600); chmodSync(join(dir, "again.txt"), 0o600); chmodSync(join(dir, "tool.sh"), 0o700);
+  const before = files(dir);
+  await t.turn(member, "지운다", () => { for (const path of ["gone.txt", "again.txt", "tool.sh", "a.txt"]) rmSync(join(dir, path)); write(dir, { "again.txt": "새 내용" }); });
+  const after = files(dir), { result } = await t.back(member);
+  expect([perm("gone.txt"), perm("again.txt"), perm("tool.sh"), perm("a.txt")]).toEqual(["600", "600", "700", "644"]);
+  expect(files(dir)).toEqual(before);
+  expect((await t.undo(result.id)).status).toBe(200);
+  expect(files(dir)).toEqual(after);
+});
+
 test("무작위 변경 200번: 되돌리면 처음과, 취소하면 바꾼 뒤와 글자까지 같다", async () => {
   const t = await world({ files: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`src/${i % 5}/파일 ${i}.txt`, `${i}\n`.repeat(i + 1)])) });
   const { member, wt } = await t.add("무작위", "rand"), dir = wt.path;
@@ -353,6 +413,27 @@ test("도중에 멈춰도 앞이나 뒤 가운데 하나다: 쓰다 실패하면
   expect(files(dir)).toEqual({ ...after, "d.txt": files(dir)["d.txt"]! });
   expect(readFileSync(join(dir, "d.txt"), "utf8")).toBe("그 뒤에 만든 것");
   expect(await code(await t.undo(result.id))).toEqual({ status: 409, code: "restore_unavailable" });
+});
+
+test("앞 상태로 돌려놓지도 못하고 멈추면 일부가 바뀌었다고 알리고, 다시 되돌리기 전에 그것부터 돌려놓는다", async () => {
+  const t = await world({ files: { "a.txt": "0", "b/b.txt": "0" } });
+  const { member, wt } = await t.add("반만", "half"), dir = wt.path, before = files(dir);
+  await t.turn(member, "고친다", () => write(dir, { "a.txt": "1", "b/b.txt": "1" }));
+  const [item] = await t.list(member), { key } = await t.plan(item!.id), bytes = t.git.bytes.bind(t.git);
+  // 새 내용을 준비하는 사이 뒤의 파일이 바뀌고, 이미 바꾼 앞의 파일을 돌려놓을 내용도 읽지 못한다.
+  let reads = 0;
+  t.git.bytes = async (cwd, args, options) => { if (++reads > 2) return null; write(dir, { "b/b.txt": "그사이" }); return bytes(cwd, args, options); };
+  expect(await code(await t.restore(item!.id, key))).toEqual({ status: 409, code: "restore_stopped" });
+  const now = () => [readFileSync(join(dir, "a.txt"), "utf8"), readFileSync(join(dir, "b/b.txt"), "utf8")];
+  expect(now()).toEqual(["0", "그사이"]);
+  write(dir, { "b/b.txt": "1" });
+  // 아직 돌려놓지 못하면 새로 되돌리지도 않는다.
+  expect(await code(await t.restore(item!.id, key))).toEqual({ status: 409, code: "restore_stopped" });
+  expect(now()).toEqual(["0", "1"]);
+  t.git.bytes = bytes;
+  expect((await t.restore(item!.id, key)).status).toBe(200);
+  expect(files(dir)).toEqual(before);
+  expect(t.db.query("SELECT state, COUNT(*) n FROM restores GROUP BY state ORDER BY state").all()).toEqual([{ state: "done", n: 1 }, { state: "failed", n: 1 }]);
 });
 
 test("서버가 죽는 순간마다: 별도 프로세스를 강제로 끝내고 복구하면 앞이나 뒤와 같다", async () => {
@@ -405,6 +486,16 @@ test("앞을 제때 저장하지 못하면 턴을 붙들지 않고 되돌릴 수
   await t.turn(member, "그다음", () => write(wt.path, { "a.txt": "3" }));
   await t.back(member, "그다음");
   expect(readFileSync(join(wt.path, "a.txt"), "utf8")).toBe("2");
+});
+
+test("앞을 저장하지 않은 폴더에서도, 기다리는 사이 재웠으면 글을 넣지 않는다", async () => {
+  const t = await world({ files: { "a.txt": "0" } });
+  const { member } = await t.add("잠듦", "nap"), sent = t.runner.sent.length, begin = t.orch.checkpoints.begin.bind(t.orch.checkpoints);
+  t.orch.checkpoints.begin = async () => { t.store.patchMember(member.id, { status: "asleep" }); return null; };
+  t.store.enqueue({ projectId: t.project.id, memberId: member.id, kind: "instruction", text: "[총괄]\n할 일: 재우기 직전", wake: true });
+  await t.orch.pump(member.id);
+  t.orch.checkpoints.begin = begin;
+  expect([t.runner.sent.length, t.store.listPending(member.id).map(d => d.status), t.store.requireMember(member.id).status]).toEqual([sent, ["queued"], "asleep"]);
 });
 
 test("바뀐 것이 없는 턴은 남기지 않는다. 넣지 못한 턴도 그렇다. rebase 중이면 하지 않는다", async () => {
@@ -470,6 +561,23 @@ test("꺼진 프로젝트와 쓰지 않는 서버는 저장소에 아무것도 �
   await t.turn(member, "시험 서버", () => write(wt.path, { "a.txt": "2" }));
   expect(t.db.query("SELECT COUNT(*) n FROM turn_checkpoints").get()).toEqual({ n: 0 });
   expect(t.refs()).toEqual([]);
+});
+
+test("프로젝트가 저장소의 안쪽 폴더면 바깥 .gitignore 가 바뀌어 드러난 옛 파일도 지우지 않는다", async () => {
+  const t = await world({ worktrees: false, files: { ".gitignore": "*.local\n", "앱/안/a.txt": "0" } }), inner = join(t.work, "앱/안");
+  t.db.query("UPDATE projects SET cwd = ? WHERE id = ?").run(inner, t.project.id);
+  const { member } = await t.orch.addMember(t.project.id, { name: "안쪽", handle: "inner" });
+  t.db.query("UPDATE members SET cwd = ? WHERE id = ?").run(inner, member.id);
+  await t.orch.pump(member.id);
+  const me = t.store.requireMember(member.id);
+  write(inner, { "db.local": "옛 자료", "둘.other": "옛것" });
+  write(t.work, { "앱/.gitignore": "*.other\n" });
+  for (const [label, path, old] of [["맨 위", ".gitignore", "db.local"], ["가운데", "앱/.gitignore", "둘.other"]] as const) {
+    await t.turn(me, label, () => write(t.work, { [path]: "", "앱/안/a.txt": label }));
+    const { sheet } = await t.back(me, label);
+    expect([paths(sheet), kept(sheet)]).toEqual([["a.txt"], { [old]: "missing" }]);
+    expect(existsSync(join(inner, old))).toBe(true);
+  }
 });
 
 test("프로젝트 폴더가 저장소의 안쪽 폴더여도 그 폴더의 파일만 저장하고 되돌린다", async () => {

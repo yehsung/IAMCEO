@@ -32,9 +32,15 @@ const STDIN_LINES = 500;
 /** 저장하지 않은 파일의 표시(트리에는 서브모듈과 같은 종류로 들어가 내용이 없어도 된다). */
 const MARK = "160000", LINK = "120000", ABSENT = "000000";
 
+/** HEAD 기록에서 그 자리에서 커밋을 만든 움직임(commit, cherry-pick, revert, am, rebase 의 pick 등). 앞으로만 옮긴 merge·pull 과 reset·checkout 은 아니다. */
+const MADE_HERE = /^(?:commit|cherry-pick|revert|am)\b|^[^:]*\((?:pick|reword|edit|squash|fixup|continue)\)/;
+
 type Skip = Record<string, RestoreWhy>;
-/** 저장 한 번에서 트리에 담지 못하는 것. rules 는 .gitignore 밖의 무시 규칙(info/exclude 등)의 지문이다. */
-interface Side { skip: Skip; nested: string[]; rules: string }
+/**
+ * 저장 한 번에서 트리에 담지 못하는 것. rules 는 이 폴더 안의 .gitignore 밖에 있는 무시 규칙(info/exclude, 저장소 위쪽 폴더의 .gitignore 등)의 지문이다.
+ * perms 는 저장한 파일 가운데 권한이 0644·0755 가 아닌 것이다(트리에는 실행 권한만 남는다).
+ */
+interface Side { skip: Skip; nested: string[]; rules: string; perms?: Record<string, number> }
 interface Snapshot extends Side { tree: string; head: string | null }
 interface Row {
   id: string; project_id: string; member_id: string; member_name: string; cwd: string; worktree_id: string | null; label: string;
@@ -48,7 +54,7 @@ interface Journal { member: string; files: FileSwap[]; after?: string; undoOf?: 
 /** 두 저장 사이에 바뀐 경로. */
 type Diff = Map<string, { old: FileState | null; now: FileState | null }>;
 interface Turn { member: string; from: number; to: number; /** 앞뒤를 모두 저장해, 그 사이의 변경을 이 턴의 것으로 볼 수 있다. */ whole: boolean }
-interface Timeline { points: { at: number; tree: string }[]; diffs: Diff[]; own: Map<string, Diff>; turns: Turn[]; skip: Map<string, RestoreWhy>; now: Snapshot; prefix: string }
+interface Timeline { points: { at: number; tree: string }[]; diffs: Diff[]; own: Map<string, Diff>; turns: Turn[]; skip: Map<string, RestoreWhy>; now: Snapshot; prefix: string; /** 무시 규칙에 걸리는 경로인가(본 것만). */ ignored: Map<string, boolean> }
 /** 그 지시 앞의 커밋 → 그 뒤에 남의 커밋으로 들어온 파일인가. */
 type Risky = Map<string, (path: string) => boolean>;
 interface Verdict { restore: FileSwap[]; keep: { path: string; why: RestoreWhy }[] }
@@ -249,7 +255,7 @@ export class Checkpoints {
         const line = await this.timeline(row.cwd, { at, snap: safety }), verdict = line && this.row(checkpointId)?.state === "closed" ? await this.judge(row, line, new Map(), true) : null;
         if (!line || !verdict?.restore.length) throw refused("restore_unavailable");
         if (keyOf(row, verdict) !== req.key) throw refused("restore_changed");
-        await this.swap({ id: req.id, project_id: row.project_id, checkpoint_id: row.id, cwd: row.cwd, safety_tree: safety.tree, created_at: at }, { member: row.member_id, files: verdict.restore });
+        await this.swap({ id: req.id, project_id: row.project_id, checkpoint_id: row.id, cwd: row.cwd, safety_tree: safety.tree, created_at: at }, { member: row.member_id, files: verdict.restore }, parse<{ pre?: Side }>(row.skipped_json, {}).pre?.perms);
         // 작업본은 커밋이 그대로라 되돌린 것이 '커밋하지 않은 변경'으로 남는다. 그사이 커밋이 있었으면 깨워 커밋하게 한다.
         const commit = !!row.worktree_id && row.pre_head !== safety.head;
         this.host.tell(row.member_id, textRef(commit ? "checkpoint.restored_commit" : "checkpoint.restored", { label: row.label || this.store.renderText(textRef("checkpoint.no_label")), count: String(verdict.restore.length) }), commit);
@@ -284,14 +290,17 @@ export class Checkpoints {
     this.store.db.query("UPDATE turn_checkpoints SET state = 'missed' WHERE state = 'open'").run();
     for (const row of this.store.db.query<RestoreRow, []>("SELECT * FROM restores WHERE state = 'running'").all()) {
       try {
-        await this.host.withLock(row.project_id, LOCK_WAIT.other, async () => {
-          const { files } = parse<Journal>(row.files_json, { member: "", files: [] });
-          // 폴더가 사라졌으면 돌려놓을 자리도 없다.
-          if (existsSync(row.cwd)) { cleanTemps(row.cwd, row.id, files); await revertFiles(this.git, row.cwd, row.id, files); }
-          this.store.db.query("UPDATE restores SET state = 'failed', ended_at = ? WHERE id = ?").run(this.stamp(), row.id);
-        });
+        await this.host.withLock(row.project_id, LOCK_WAIT.other, () => this.putBack(row));
       } catch (error) { console.warn(`[checkpoints] 되돌리다 멈춘 것(${row.id})을 되돌려 놓지 못했습니다. 다음에 켤 때 다시 합니다:`, (error as Error).message); }
     }
+  }
+
+  /** 도중에 멈춘 되돌리기를 앞 상태로 돌린다. 우리가 쓴 그대로인 파일만이다. */
+  private async putBack(row: RestoreRow): Promise<void> {
+    const { files } = parse<Journal>(row.files_json, { member: "", files: [] });
+    // 폴더가 사라졌으면 돌려놓을 자리도 없다.
+    if (existsSync(row.cwd)) { cleanTemps(row.cwd, row.id, files); await revertFiles(this.git, row.cwd, row.id, files); }
+    this.store.db.query("UPDATE restores SET state = 'failed', ended_at = ? WHERE id = ?").run(this.stamp(), row.id);
   }
 
   /** 14일이 지났거나 폴더마다 최근 100개를 넘은 저장을 지운다(storage-maintenance.ts 의 한 단계). */
@@ -384,7 +393,13 @@ export class Checkpoints {
         const dir = await this.git.run(cwd, ["rev-parse", "--absolute-git-dir"]);
         if (dir.code !== 0) throw refused("restore_unavailable");
         if (IN_PROGRESS_MARKERS.some(name => existsSync(join(dir.stdout.trim(), name)))) throw refused("restore_in_progress");
-        return await this.queued(cwd, work);
+        return await this.queued(cwd, async () => {
+          // 앞서 반만 바꾸고 멈춘 것이 있으면 그것부터 돌려놓는다. 이 줄 안에서는 도는 되돌리기가 없으므로 running 은 모두 멈춘 것이다.
+          for (const row of this.store.db.query<RestoreRow, [string]>("SELECT * FROM restores WHERE cwd = ? AND state = 'running'").all(cwd)) {
+            try { await this.putBack(row); } catch (error) { console.warn(`[checkpoints] ${row.id}:`, (error as Error).message); throw refused("restore_stopped"); }
+          }
+          return work();
+        });
       } finally { for (const m of members) this.host.setHold(m.id, false); }
     });
   }
@@ -396,8 +411,8 @@ export class Checkpoints {
     return snap;
   }
 
-  private async swap(row: Omit<RestoreRow, "files_json" | "state" | "ended_at">, wanted: Journal): Promise<void> {
-    const journal: Journal = { ...wanted, files: withPerms(row.cwd, wanted.files) };
+  private async swap(row: Omit<RestoreRow, "files_json" | "state" | "ended_at">, wanted: Journal, perms?: Record<string, number>): Promise<void> {
+    const journal: Journal = { ...wanted, files: withPerms(row.cwd, wanted.files, perms) };
     // 바꾸기 전에 되돌아올 내용이 저장소에 있는지 하나하나 본다.
     const blobs = await this.blobSizes(row.cwd, journal.files.flatMap(file => [file.from, file.to]).filter((s): s is FileState => !!s).map(s => s.sha));
     if (journal.files.some(({ from, to }) => (from && !blobs.has(from.sha)) || (to && !blobs.has(to.sha)))) throw refused("restore_save_failed");
@@ -409,8 +424,8 @@ export class Checkpoints {
     });
     try { await swapFiles(this.git, row.cwd, row.id, journal.files); }
     catch (error) {
-      // swapFiles 는 실패하면 스스로 앞 상태로 돌려놓는다. 돌려놓지 못했으면 줄을 running 으로 두어 다음에 켤 때 다시 한다.
-      if ((error as { restored?: boolean }).restored === false) { console.error(`[checkpoints] ${row.id}: 되돌리다 멈췄습니다`, (error as Error).message); throw refused("restore_save_failed"); }
+      // swapFiles 는 실패하면 스스로 앞 상태로 돌려놓는다. 돌려놓지 못했으면 줄을 running 으로 두어 다음에 켤 때나 이 폴더에서 다시 되돌릴 때 먼저 한다.
+      if ((error as { restored?: boolean }).restored === false) { console.error(`[checkpoints] ${row.id}: 되돌리다 멈췄습니다`, (error as Error).message); throw refused("restore_stopped"); }
       finish("failed");
       if ((error as { changed?: boolean }).changed) throw refused("restore_changed");
       console.warn(`[checkpoints] ${row.id}: 파일을 바꾸지 못해 그대로 두었습니다:`, (error as Error).message);
@@ -433,8 +448,8 @@ export class Checkpoints {
   /** 지금 폴더의 상태를 트리로 만든다. git 저장소가 아니면 "not_git", 하지 못했으면 null. */
   private async snapshot(dir: string, id: string): Promise<Snapshot | "not_git" | null> {
     if (!existsSync(dir) || !await this.git.gitReady()) return "not_git";
-    const where = await this.git.run(dir, ["rev-parse", "--is-inside-work-tree", "--git-path", "index", "--git-path", "info/exclude", "--git-path", "info/attributes", "--show-prefix"], { timeoutMs: SNAPSHOT_MS });
-    const [inside, index, exclude, attributes, prefix = ""] = where.stdout.split("\n");
+    const where = await this.git.run(dir, ["rev-parse", "--is-inside-work-tree", "--git-path", "index", "--git-path", "info/exclude", "--git-path", "info/attributes", "--show-toplevel", "--show-prefix"], { timeoutMs: SNAPSHOT_MS });
+    const [inside, index, exclude, attributes, top, prefix = ""] = where.stdout.split("\n");
     if (where.code !== 0 || inside !== "true") return where.timedOut ? null : "not_git";
     const copy = join(this.host.home, "run", `ck-${id}.idx`), env = { GIT_INDEX_FILE: copy };
     try {
@@ -460,7 +475,7 @@ export class Checkpoints {
       for (const path of list(others)) if (path.endsWith("/")) nested.push(path.slice(0, -1)); else changed.add(path);
 
       const opaque = await this.conversions(dir, env, changed, { autocrlf: settings.get("core.autocrlf"), files: [resolve(dir, attributes!), this.userFile(settings.get("core.attributesfile"), "attributes")] });
-      const zero = "0".repeat(head?.length ?? 40), skip: Skip = {}, marks: [path: string, id: string][] = [], save: { path: string; mode: string }[] = [];
+      const zero = "0".repeat(head?.length ?? 40), skip: Skip = {}, marks: [path: string, id: string][] = [], save: { path: string; mode: string }[] = [], perms: Record<string, number> = {};
       const mark = (path: string, why: RestoreWhy, seen: string) => { skip[path] = why; marks.push([path, createHash("sha256").update(`${why}\0${seen}`).digest("hex").slice(0, zero.length)]); };
       let total = 0;
       for (const path of changed) {
@@ -472,7 +487,10 @@ export class Checkpoints {
         else if (!stat.isFile()) { if (stat.isDirectory()) removed.push(path); else mark(path, "missing", seen); }
         else if (this.secret(abs) || /[\n\ufffd]/.test(path) || !readable(abs)) mark(path, "missing", seen);
         else if (stat.size > FILE_MAX || total + stat.size > TOTAL_MAX || save.length >= COUNT_MAX) mark(path, "large", seen);
-        else { total += stat.size; save.push({ path, mode: stat.mode & 0o100 ? "100755" : "100644" }); }
+        else {
+          total += stat.size; save.push({ path, mode: stat.mode & 0o100 ? "100755" : "100644" });
+          if (![0o644, 0o755].includes(stat.mode & 0o777)) perms[path] = stat.mode & 0o777;
+        }
       }
       const lines: string[] = [...removed.map(path => `0 ${zero}\t${prefix}${path}\0`), ...[...opaque].map(([path, sha]) => `${MARK} ${sha}\t${prefix}${path}\0`), ...marks.map(([path, sha]) => `${MARK} ${sha}\t${prefix}${path}\0`)];
       for (let i = 0; i < save.length; i += STDIN_LINES) {
@@ -483,8 +501,10 @@ export class Checkpoints {
       if (lines.length) await this.must(dir, ["-c", "core.splitIndex=false", "update-index", "-z", "--add", "--index-info"], { env, input: lines.join("") });
       const tree = (await this.must(dir, ["write-tree", "--missing-ok"], { env })).trim();
       const rules = createHash("sha256");
-      for (const file of [resolve(dir, exclude!), this.userFile(settings.get("core.excludesfile"), "ignore")]) { try { rules.update(readFileSync(file)); } catch { /* 없다 */ } rules.update("\0"); }
-      return { tree, head, skip, nested, rules: rules.digest("hex").slice(0, 32) };
+      // 프로젝트가 저장소의 안쪽 폴더면 위쪽 폴더들의 .gitignore 도 이 폴더의 파일을 가린다.
+      const above = prefix.split("/").filter(Boolean).map((_, i, parts) => join(top!, ...parts.slice(0, i), ".gitignore"));
+      for (const file of [resolve(dir, exclude!), this.userFile(settings.get("core.excludesfile"), "ignore"), ...above]) { try { rules.update(readFileSync(file)); } catch { /* 없다 */ } rules.update("\0"); }
+      return { tree, head, skip, nested, rules: rules.digest("hex").slice(0, 32), ...(Object.keys(perms).length ? { perms } : {}) };
     } catch (error) {
       if ((error as Error).message !== "git") console.warn(`[checkpoints] ${id}: 상태를 저장하지 못했습니다:`, (error as Error).message);
       return null;
@@ -586,7 +606,7 @@ export class Checkpoints {
       for (const [path, why] of Object.entries(now.skip)) skip.set(path, why);
       const own = rows.filter(r => r.state === "closed"), pairs = [...points.slice(1).map((p, i) => [points[i]!.tree, p.tree] as const), ...own.map(r => [r.pre_tree!, r.post_tree!] as const)];
       const diffs = await this.diffs(cwd, pairs, where);
-      return { points, diffs: diffs.slice(0, points.length - 1), own: new Map(own.map((r, i) => [r.id, diffs[points.length - 1 + i]!])), turns, skip, now, prefix: where };
+      return { points, diffs: diffs.slice(0, points.length - 1), own: new Map(own.map((r, i) => [r.id, diffs[points.length - 1 + i]!])), turns, skip, now, prefix: where, ignored: new Map() };
     } catch (error) { if ((error as Error).message !== "git") throw error; return null; }
   }
 
@@ -647,11 +667,12 @@ export class Checkpoints {
         ?? placeOf(row.cwd, path, now);
       if (reason) keep.set(path, reason); else found.push({ path, old, now });
     }
+    const ignored = await this.ignored(row.cwd, line, found.filter(f => !f.old).map(f => f.path));
     const sizes = await this.blobSizes(row.cwd, found.flatMap(f => [f.old?.sha, f.now?.sha]).filter((sha): sha is string => !!sha)).catch(() => new Map<string, number>());
     const restore: FileSwap[] = [];
     for (const { path, old, now } of found) {
       const size = [old, now].map(state => state ? sizes.get(state.sha) : 0);
-      if (size.includes(undefined)) keep.set(path, "missing");
+      if (size.includes(undefined) || (!old && ignored(path))) keep.set(path, "missing");
       else if (Math.max(...size as number[]) > FILE_MAX) keep.set(path, "large");
       else if (deep && now && !same(fileState(join(row.cwd, path), now.sha.length) ?? null, now)) keep.set(path, "changed_later");
       else restore.push({ path, from: now, to: old });
@@ -682,6 +703,23 @@ export class Checkpoints {
     return path => ancestors(path).some(up => pre.nested.includes(up));
   }
 
+  /**
+   * 무시 규칙에 걸리는데 저장에 있는 파일은 `git add -f` 로 들어온 것이다. 그 앞의 저장에는 무시된 파일을 담지 않으므로, 전부터 있던 것인지 그때 만든 것인지 알 수 없다.
+   * 알아보지 못하면 모두 그런 것으로 본다.
+   */
+  private async ignored(cwd: string, line: Timeline, paths: string[]): Promise<(path: string) => boolean> {
+    const ask = paths.filter(path => !line.ignored.has(path));
+    for (let i = 0; i < ask.length; i += STDIN_LINES) {
+      const part = ask.slice(i, i + STDIN_LINES);
+      // 앞의 `./` 는 콜론으로 시작하는 이름을 git 이 경로 문법으로 읽지 않게 한다. 1 은 걸리는 것이 없다는 뜻이다.
+      const out = await this.git.run(cwd, ["check-ignore", "--no-index", "-z", "--stdin"], { timeoutMs: SNAPSHOT_MS, env: READ_ENV, input: part.map(path => `./${path}\0`).join("") });
+      if (out.code !== 0 && out.code !== 1) this.git.note("check-ignore", out);
+      const hit = (out.code === 0 || out.code === 1) && !out.truncated ? new Set(out.stdout.split("\0")) : null;
+      for (const path of part) line.ignored.set(path, !hit || hit.has(`./${path}`));
+    }
+    return path => line.ignored.get(path) ?? true;
+  }
+
   /** 그 지시 뒤에 다른 팀장의 커밋을 합치면서 들어온 파일인가. 되돌리면 그 팀장의 일이 사라진다. 커밋을 읽지 못하면 모두 그런 것으로 본다. */
   private async broughtIn(row: Row, head: string | null, cache: Risky): Promise<(path: string) => boolean> {
     if (!row.pre_head || !head || row.pre_head === head) return () => false;
@@ -691,13 +729,19 @@ export class Checkpoints {
     let answer = (path: string) => out.has(path);
     try {
       const fork = async (commit: string) => wt ? (await this.must(row.cwd, ["merge-base", commit, `refs/heads/${wt.baseRef}`])).trim().split("\n")[0]! : commit;
-      // 작업본은 갈라진 자리가 앞으로 간 만큼이 남의 커밋이고, 프로젝트 폴더는 합치기 커밋이 남의 것이다. 이 팀장의 것을 합친 커밋은 뺀다.
+      // 작업본은 갈라진 자리가 앞으로 간 만큼이 남의 커밋이다. 프로젝트 폴더는 합치기 커밋과, 여기서 만들지 않고 앞으로만 옮겨 들어온 커밋(GitHub 에 맞추기, pull)이
+      // 남의 것이다. 여기서 만들었는지는 이 폴더의 HEAD 기록(reflog)으로 안다. 기록이 없으면 남의 것으로 본다. 이 팀장의 것을 합친 커밋은 뺀다.
       const mine = new Set(this.store.db.query<{ head: string }, [string]>("SELECT post_head AS head FROM turn_checkpoints WHERE member_id = ? AND post_head IS NOT NULL").all(row.member_id).map(r => r.head));
-      const [from, to] = [await fork(row.pre_head), await fork(head)];
+      const [from, to] = [await fork(row.pre_head), await fork(head)], made = new Set<string>();
+      if (!wt && from !== to) await this.must(row.cwd, ["log", "-g", "-z", "--format=%H %gs", "HEAD"], { keep: line => {
+        const move = /^([0-9a-f]+) (.*)/.exec(line);
+        if (move && MADE_HERE.test(move[2]!)) made.add(move[1]!);
+        return false;
+      } });
       let take = false;
-      for (const field of (await this.must(row.cwd, ["log", "--first-parent", "-m", "--no-renames", "--name-only", "--relative", "-z", "--format=%x01%P%x01", `${from}..${to}`])).split("\0")) {
+      for (const field of (await this.must(row.cwd, ["log", "--first-parent", "-m", "--no-renames", "--name-only", "--relative", "-z", "--format=%x01%H %P%x01", `${from}..${to}`])).split("\0")) {
         const commit = /\u0001([0-9a-f ]*)\u0001\n?/.exec(field), path = commit ? field.slice(commit.index + commit[0].length) : field.replace(/^\n/, "");
-        if (commit) { const parents = commit[1]!.trim().split(" "); take = parents.length > 1 ? !mine.has(parents[1]!) : !!wt; }
+        if (commit) { const [id, ...parents] = commit[1]!.trim().split(" "); take = parents.length > 1 ? !mine.has(parents[1]!) : !!wt || !made.has(id!); }
         if (path && take) out.add(path);
       }
     } catch (error) { if ((error as Error).message !== "git") throw error; answer = () => true; }
@@ -738,7 +782,7 @@ function placeOf(cwd: string, path: string, now: FileState | null): RestoreWhy |
     return stat.isSymbolicLink() ? "link" : stat.isDirectory() ? "folder" : now && stat.isFile() ? null : "changed_later";
   } catch { return now ? "changed_later" : null; }
 }
-function side({ skip, nested, rules }: Snapshot): Side { return { skip, nested, rules }; }
+function side({ skip, nested, rules, perms }: Snapshot): Side { return { skip, nested, rules, ...(perms ? { perms } : {}) }; }
 function readable(path: string): boolean { try { accessSync(path, constants.R_OK); return true; } catch { return false; } }
 function keyOf(row: Row, { restore }: Verdict): string {
   return createHash("sha256").update(JSON.stringify([row.id, restore.map(({ path, from, to }) => [path, from?.mode, from?.sha, to?.mode, to?.sha])])).digest("hex").slice(0, 40);

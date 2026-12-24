@@ -204,8 +204,9 @@ describe("백그라운드 터미널만 남은 Codex 팀장", () => {
     const t = await setup();
     const { m, prompt } = await codexAtWork(t);
     writeRollout(t, m, prompt, { complete: false });
-    t.core.setScreen(m.id, BACKGROUND);
+    // 화면보다 세션이 먼저 이어져야 한다. 거꾸로면 바쁜 컴퓨터에서 '연결하지 못함' 줄이 먼저 남는다(그 경우는 아래 시험이 본다).
     await t.waitFor("세션 연결", () => !!t.member(m.id).sessionId);
+    t.core.setScreen(m.id, BACKGROUND);
     await Bun.sleep(300);
     expect(lastRun(t, m.id)?.phase).toBe("running");
     expect(t.member(m.id).status).toBe("working");

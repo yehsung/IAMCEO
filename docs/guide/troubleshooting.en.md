@@ -84,7 +84,7 @@ The server could not confirm whether your message reached the CLI. Press 다시 
 
 ### A notice that the engine has a problem
 
-The engine that holds the staff terminals is not answering or has the wrong version. If it stays that way, restart the Mac. When the server is back, it reopens the staff that were switched off, lead first, in the same conversations.
+The engine that holds the staff terminals is not answering or has the wrong version. If it stays that way, restart the Mac. When the server is back, it reopens the sessions that were switched off one at a time, the assistant and PM first, in the same conversations.
 
 ### The app and the server do not match
 
@@ -127,9 +127,14 @@ The server logs are `~/.iamceo/logs/server.log` and `server.err.log`. Each line 
 
 ## Changing the role rules
 
-You can add rules to the role instructions the lead, staff and HQ agent receive, or replace them entirely. In file names the lead is `conductor`, staff is `worker` and the HQ agent is `root`; in projects with assistant mode on, the PM is `pm` and the assistant is `secretary`. Assistant mode does not use the lead's rules (`conductor`), so add rules you put there to `pm.extra.md` too.
+You can add rules to the role instructions the assistant, PM, staff and HQ agent receive, or replace them entirely. In file names the assistant is `secretary`, the PM is `pm`, staff is `worker` and the HQ agent is `root`.
 
-**Standing rules in conversation.** For a way of working that applies to one project only, you don't need a file. Tell that project's lead (the HQ agent at HQ) something like "from now on, use only the browser tool I picked": the lead records it as a standing rule with your exact words and tells you it did. It goes at the end of the instructions of every session that opens in that project, and staff already at work get it with their next task. Ask the lead what rules there are to see the list, or ask it to drop one. You can also see and remove them in the app: open the project's "Standing rules…" menu (on the Mac, right-click the project in the sidebar; on iPhone, the project name at the top) or the "Standing rules" row in the project settings. Each rule shows the words of yours it came from and when, and "Remove" takes it out after you confirm. The lead and staff stop following a removed rule from their next task. (With a server older than 0.2.13 this screen doesn't appear.) In assistant mode, just tell the assistant; the app shows rules and decisions together under "Decision record". To apply the same rule to every project, use the files below.
+**If you edited the lead's instructions (`conductor`) in an earlier version,** check two things.
+
+- Rules you added (`conductor.extra.md`): if there is no `pm.extra.md`, the PM keeps reading this file in projects updated from a version without the assistant and in projects created after that. In projects that already had an assistant in 0.3.x the PM does not read it, so to use the rules there, put them in `pm.extra.md` as well. When `pm.extra.md` exists, only that file is read.
+- Instructions you replaced entirely (`conductor.md`): they don't fit the PM's job and are not used. Move what you still need to `pm.extra.md`. `iamceo doctor` tells you when this file is there.
+
+**Standing rules in conversation.** For a way of working that applies to one project only, you don't need a file. Tell that project's assistant (the HQ agent at HQ) something like "from now on, use only the browser tool I picked": the assistant records it as a standing rule with your exact words and tells you it did. It goes at the end of the instructions of every session that opens in that project, and staff already at work get it with their next task. Ask the assistant what rules there are, or ask it to drop one. You can also see and remove them in the app: open the project's "Standing rules…" menu (on the Mac, right-click the project in the sidebar; on iPhone, the project name at the top) or the "Standing rules" row in the project settings. Each rule shows the words of yours it came from and when, and "Remove" takes it out after you confirm. The assistant, PM and staff stop following a removed rule from their next task. (With a server older than 0.2.13 this screen doesn't appear.) The app shows rules and decisions together under "Decision record". To apply the same rule to every project, use the files below.
 
 **Add rules (recommended).** Write only the rules you want to add in `~/.iamceo/roles/<kind>.extra.md`. They go at the very end of the rules (without a heading of their own they go under "이 Mac에서 더한 규칙", rules added on this Mac), and you keep getting improvements to the defaults when IAMCEO updates. With the report language set to English, these rules still apply as written.
 
@@ -143,7 +148,7 @@ printf '%s\n' '## Our team rules' '- Run the tests before opening a PR.' > ~/.ia
 ```sh
 iamceo roles export
 cd ~/.iamceo/roles
-cp worker.example.md worker.md   # conductor for the lead, root for the HQ agent
+cp worker.example.md worker.md   # pm for the PM, secretary for the assistant, root for the HQ agent
 # edit worker.md, keeping its first line
 ```
 

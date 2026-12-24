@@ -21,12 +21,12 @@ and give instructions and approvals from your iPhone or Mac.
 
 - **Just tell the assistant** — Aing, your assistant, turns what you say into a request for the PM, and the PM hands it to the right staff. Aing tells you in the chat when work is done or stuck.
 - **Only decisions reach you** — staff questions and approvals collect in the Inbox as cards with background, the outcome of each option and a recommendation.
-- **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Status and Team on iPhone, Home on Mac.
+- **Stop babysitting terminals** — see who is working, who is done and who is stuck at a permission prompt: Status and Team on iPhone, Now and Status on the right side on Mac.
 - **Open results in the app** — documents, tables, images, videos and HTML pages collect in Files.
 - **Keep going away from the desk** — the team keeps working while your Mac is awake, and you instruct and approve from your iPhone.
 - **Your records and setup stay on your Mac** — chats, decisions and files live in SQLite on your Mac, and the official CLIs run with your own log-ins and settings. → [What is different](#what-is-different)
 
-**Assistant mode is turned on per project (it starts off).** Choose **Turn on assistant mode** in Project settings and Aing appears. Without it, you give instructions straight to the lead, which splits the work among staff. The pictures on this page show assistant mode.
+**Updating from a version without the assistant?** From 0.4.0 you work with the assistant in every project. Your records and current work carry on, and the assistant starts on an AI you already use in that project. → [What changes and how to go back](docs/guide/upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant)
 
 IAMCEO is a pair of native apps for Mac and iPhone, in English and Korean (Settings → General → Language). iPad and the web are not supported. The team can also write its reports and decision cards in English (Settings → General → Report language).
 
@@ -38,19 +38,19 @@ brew install --cask yehsung/tap/iamceo
 
 Or `curl -fsSL https://raw.githubusercontent.com/yehsung/IAMCEO/main/install.sh | sh` · [download the DMG](https://github.com/yehsung/IAMCEO/releases/latest)
 
-**Requires** an Apple Silicon Mac on macOS 14+ and [Claude Code](https://claude.com/claude-code), installed and logged in. [Codex CLI](https://github.com/openai/codex) and, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started) are optional. Each CLI runs under your own account and its usage limits, and what you write, plus the file contents a job needs, goes to the company behind the AI you chose. The assistant uses Gemini (the Antigravity CLI) by default. If Gemini isn't available when you first turn it on, Claude or Codex is selected instead, whichever is signed in. You can switch at any time.
+**Requires** an Apple Silicon Mac on macOS 14+ and [Claude Code](https://claude.com/claude-code), installed and logged in. [Codex CLI](https://github.com/openai/codex) and, for Gemini, the [Antigravity CLI](https://antigravity.google/docs/getting-started) are optional. Each CLI runs under your own account and its usage limits, and what you write, plus the file contents a job needs, goes to the company behind the AI you chose. In a new project the assistant uses Gemini (the Antigravity CLI) by default. If Gemini isn't available, Claude or Codex is selected instead, whichever is signed in. You choose when you create the project and can switch later.
 
-**Know this before you start:** by default, the lead and staff run commands without stopping at approval prompts (Claude Code in `bypassPermissions` mode, Codex with approvals and its sandbox bypassed, the Antigravity CLI with `--dangerously-skip-permissions`). The first time you start on a Mac you choose one of three — don't ask (the default choice), ask only when risky, or ask every time — and you can change it later in Settings. What the server enforces and what is only a promise is in [Who decides](#who-decides); the trust model is in [Security](docs/security.en.md).
+**Know this before you start:** by default, the assistant, PM and staff run commands without stopping at approval prompts (Claude Code in `bypassPermissions` mode, Codex with approvals and its sandbox bypassed, the Antigravity CLI with `--dangerously-skip-permissions`). The first time you start on a Mac you choose one of three — don't ask (the default choice), ask only when risky, or ask every time — and you can change it later in Settings. What the server enforces and what is only a promise is in [Who decides](#who-decides); the trust model is in [Security](docs/security.en.md).
 
 ## Quick start
 
 1. Open IAMCEO and choose **Start on this Mac**. The server registers as a login service and connects right away.
-2. Create a **New project** from a folder (or a new folder, or a GitHub repository). Every project gets a lead.
-3. To work through the assistant, turn on **Project settings → Turn on assistant mode** and pick the **AI for the assistant**. From then on the lead acts as the PM, taking requests from the assistant and splitting the work.
-4. Write what you want — to Aing in assistant mode, otherwise to the lead.
+2. Create a **New project** from a folder (or a new folder, or a GitHub repository). Every project gets an assistant and a PM.
+3. Pick the **AI for the assistant** and the one for the PM. You can change both later.
+4. Tell Aing what you want. Aing passes it to the PM, and the PM splits the work among staff.
    > You: Add the support number to the payment-failure screen<br/>
    > Aing: Got it, I've passed it to the PM.
-5. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are on **Home** (**Status** on iPhone in assistant mode).
+5. Decisions collect in the **Inbox** and results in **Files**. Things only you can do are in **Status** on iPhone and **Now** on Mac.
 
 **iPhone:** join your Mac and iPhone to [Tailscale](https://tailscale.com), then scan the **Connect iPhone** QR in the Mac app. Get the iPhone app [on the App Store](https://apps.apple.com/app/id6831782194). If an iPhone that used to connect no longer does, check that Tailscale is on on the Mac; the Mac app tells you when it is off. → [Connecting an iPhone](docs/guide/iphone.en.md)
 
@@ -86,12 +86,12 @@ The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-u
 
 | Name | What it is |
 |---|---|
-| Assistant (Aing) | The one you talk to in a project with assistant mode on. Passes requests to the PM and brings you news. Reading files and running commands is not its job (a promise in its instructions). |
-| Lead · PM | One per project. Splits the work, hands it to staff and sums up their reports. Called the PM in assistant mode. |
+| Assistant (Aing) | The one you talk to, one per project. Passes requests to the PM and brings you news. Reading files and running commands is not its job (a promise in its instructions). |
+| PM | One per project. Splits the work, hands it to staff and sums up their reports. Up to 0.3.4, projects without an assistant called it the lead. |
 | Staff | A session that does the actual work. A project has several, one per kind of job. |
 | Sub-agent | Helpers that a staff session starts inside its own CLI for parts of its job. They report only to that session. |
 | Inbox | Where questions and approvals wait for your answer. |
-| HQ | The entry that belongs to no project. Creates new projects for you and handles one-off jobs. It has no staff, its working folder is your home folder, and it cannot be archived. |
+| HQ | The entry that belongs to no project. You talk to Aing here too. Creates new projects for you and handles one-off jobs. It has no staff, its working folder is your home folder, and it cannot be archived. |
 
 ## Screens
 
@@ -111,7 +111,7 @@ The full order is in [Upgrade, backup and uninstall](docs/guide/upgrade-backup-u
 </tr>
 </table>
 
-In assistant mode the iPhone app has five tabs: Aing, Inbox, Team, Files and Status. The Mac app, and any project without assistant mode, has Home, Inbox, Team, Chat and Files.
+The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your projects are on the left and the chat with Aing is in the middle, and the right side shows one of Now, Inbox, Files and Status. Archived projects, and projects without an assistant on a server at 0.3.4 or older, open in the earlier layout: Home, Inbox, Team, Chat and Files.
 
 ### Features you can use when you need them
 
@@ -128,7 +128,7 @@ In assistant mode the iPhone app has five tabs: Aing, Inbox, Team, Files and Sta
 
 Only what the code actually does.
 
-- **Decisions do not get buried in the chat.** The team's questions and approvals become cards in the Inbox (short questions the assistant asks to understand your request stay in the chat, with quick replies). When the lead passes your words on to staff, the server compares the quote with what you really wrote and labels it as confirmed or unconfirmed.
+- **Decisions do not get buried in the chat.** The team's questions and approvals become cards in the Inbox (short questions the assistant asks to understand your request stay in the chat, with quick replies). When the PM passes your words on to staff, the server compares the quote with what you really wrote and labels it as confirmed or unconfirmed.
 - **Delivery is checked, not assumed.** After your message is typed into a CLI, the server looks for it in the session record that the CLI itself writes. When it cannot tell, it does not type the message a second time. If the network drops or a usage limit hits, it continues once that clears.
 - **The record stays with you.** Chats, decisions and files are kept in SQLite on your Mac and survive AI account changes.
 - **Your CLI setup carries over.** IAMCEO starts the official `claude`, `codex` and `agy` programs in your project folder, as your own user, with your normal configuration folders. It never writes to the CLIs' settings files, and changes only what is listed further down, for its own sessions. The rest loads as usual:
@@ -164,7 +164,7 @@ flowchart LR
     APP["Mac · iPhone apps<br/>(SwiftUI)"] -- "REST · WebSocket<br/>Tailscale" --> D["IAMCEO server<br/>delivery queue · decisions · files"]
     D --- DB[("SQLite")]
     D -- "holds terminals" --> CORE["herdr-core"]
-    CORE --> S["Assistant (when on)"] & L["Lead · PM"] & W["Staff"]
+    CORE --> S["Assistant"] & L["PM"] & W["Staff"]
     S & L & W --> CLI["Claude Code · Codex · Gemini<br/>chosen per session"]
     CLI -- "MCP tools<br/>request · team_assign · ask · post · file" --> D
     classDef own fill:#8b5cf6,stroke:#6d28d9,color:#ffffff
@@ -199,13 +199,15 @@ You do. But part of that is enforced by the server and part is a promise the age
 
 | Rule | Held by |
 |---|---|
-| Each role can call only its own tools. Only the lead (PM) can assign work to staff; the assistant cannot assign work to staff; only HQ can create a project. | **Server** |
-| Every message an agent receives starts with a source label written by the server (you, the assistant, the lead, a report, the system). Text that imitates a label is turned into a quote. | **Server** |
-| When the lead quotes you to staff, the server compares the quote with your original words and marks it confirmed or unconfirmed. | **Server** |
-| Your answer to a decision goes straight to the staff member who asked. The lead cannot reword it on the way. If you answer in the chat with the assistant, it can answer the card for you with your words; the card says so, and you can answer again. | **Server** |
+| Each role can call only its own tools. Only the PM can assign work to staff; the assistant cannot assign work to staff; only HQ can create a project. | **Server** |
+| Every message an agent receives starts with a source label written by the server (you, the assistant, the PM, a report, the system). Text that imitates a label is turned into a quote. | **Server** |
+| When the PM quotes you to staff, the server compares the quote with your original words and marks it confirmed or unconfirmed. | **Server** |
+| Your answer to a decision goes straight to the staff member who asked. The PM cannot reword it on the way. If you answer in the chat with the assistant, it can answer the card for you with your words; the card says so, and you can answer again. | **Server** |
 | A file an agent uploads must be inside its working folder. Secret folders, key files and IAMCEO's own data are refused. | **Server** |
 | Committing, pushing, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in projects with per-staff worktrees, and pushing or deploying before you answer while work runs on a recommendation |
 | The assistant passes work to the PM instead of reading files or running commands. | **Instructions** — the assistant also runs in the project folder with the same permission mode as other sessions |
+
+Commits depend on Project settings. In a new project, staff commit the work you gave them without asking. In a project updated to 0.4.0 from a version without the assistant, they still ask first. Staff working in their own work folder commit inside it without asking, and ask before the work is merged. Pushing and deploying are always asked about.
 
 The server marks what you said; stopping at that mark is up to the agent. An agent that ignores its instructions can still run `git push`, because it runs as your user. Choose "ask only when risky" or "ask every time" if you want the CLI itself to stop first.
 

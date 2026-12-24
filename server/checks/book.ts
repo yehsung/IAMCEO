@@ -888,6 +888,8 @@ export class ChecksBook {
     if (!rows.length) return;
     this.tx(() => {
       this.dropChoice(decision.id);
+      // 같은 곳을 두 번 물었으면 가장 나중에 고른 답이 이긴다: 앞 카드에서 바꿔도 된다고 했어도 이번에 '그대로'면 다시 막는다.
+      for (const r of rows) this.run("DELETE FROM keep_waivers WHERE source_kind = 'decision_choice' AND keep_id = ? AND piece_start = ? AND piece_end = ? AND now_hash = ?", r.keep_id, r.piece_start, r.piece_end, r.now_hash);
       const label = decision.options.find(o => o.k === decision.choice)?.label;
       if (label === undefined) return;
       for (const r of rows) if (r.option_key === decision.choice) this.addWaiver({ keepId: r.keep_id, piece: { start: r.piece_start, end: r.piece_end }, nowHash: r.now_hash,

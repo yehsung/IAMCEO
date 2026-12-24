@@ -497,6 +497,26 @@ describe("결재 답을 근거로(ask 의 owner_text)", () => {
     expect(t.book.waivers(t.keep.id)).toEqual([]);
   }, SLOW);
 
+  test("같은 문장을 물은 카드가 두 장이면 나중에 고른 답이 이긴다", async () => {
+    const t = await asking();
+    await ok(t.ask());
+    await ok(t.ask({ title: "같은 문장을 다시 여쭙니다" }));
+    const [first, second] = t.cards();
+    await t.orch.answerDecision(first!.id, { choice: "new" });
+    expect(t.book.waivers(t.keep.id)).toMatchObject([{ sourceId: first!.id }]);
+    await t.orch.answerDecision(second!.id, { choice: "old" });
+    expect(t.book.waivers(t.keep.id)).toEqual([]);
+    expect(await refused(t.done([t.file.id]))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
+    // 거꾸로 나중에 '바꾼 글로'라고 했으면 그 답으로 풀린다. 앞 카드를 다시 열어도 그대로다.
+    await ok(t.ask({ title: "세 번째로 여쭙니다" }));
+    await ok(t.ask({ title: "네 번째로 여쭙니다" }));
+    const [third, fourth] = t.cards();
+    await t.orch.answerDecision(third!.id, { choice: "new" });
+    await t.orch.answerDecision(fourth!.id, { choice: "new" });
+    t.book.answerWithdrawn(t.store.requireDecision(third!.id));
+    expect(t.book.waivers(t.keep.id)).toMatchObject([{ sourceId: fourth!.id }]);
+  }, SLOW);
+
   test("지금 자료에서 다르지 않은 조각·없는 선택지·자료 없는 카드·여러 결정 카드는 거절하고 카드를 올리지 않는다. 빠진 문장과 낀 문장도 받는다", async () => {
     const t = await asking(), piece = (p: string, option = "new") => ({ owner_text: [{ piece: p, option }] });
     expect(await refused(t.ask(piece(`${t.keep.id}:2`)))).toContain("대표 글과 다르지 않습니다");

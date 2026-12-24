@@ -1,5 +1,5 @@
-// 대표 글 하나를 팀원에게 넣을 글로 만드는 곳. 데이터 폴더(home)와 저장소만 있으면 된다: 서버가 뜨기 전에 도는 전환(secretary-adopt.ts)도 부른다.
-// flows/owner.ts 의 같은 함수들(messageContext·openerContext·attachmentsFor)과 글자까지 같은 답을 낸다. 그 파일이 이것을 쓰게 되면 한 벌만 남는다.
+// 대표 글 하나를 팀원에게 넣을 글로 만드는 곳. 데이터 폴더(home)와 저장소만 있으면 된다: 대표 쪽 흐름(flows/owner.ts)과, 서버가 뜨기 전에 도는
+// 전환(secretary-adopt.ts)이 함께 쓴다.
 import { constants, copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Attachment, Member, Message } from "../shared/types.ts";
@@ -26,7 +26,8 @@ export function attachmentsFor(home: string, member: Pick<Member, "id">, attachm
     // 전에 올라온 첨부의 이름에는 위험한 글자가 남아 있을 수 있다. 전달 글에 들어가는 경로는 이 이름으로 만든다.
     const dest = join(dir, `${a.id}-${sanitizeName(a.name)}`);
     try {
-      // 링크로 주면 팀장이 받은 파일을 고칠 때 대표의 원본도 바뀐다. 예전에 링크로 준 것은 다시 전달할 때 복제로 바꾼다.
+      // 링크가 아니라 복제(APFS 는 공간을 더 쓰지 않는다)로 준다. 링크면 팀장이 받은 파일을 제자리에서 고칠 때 대표의 원본도 바뀌고, 크기가 달라진
+      // 원본 때문에 정기 백업까지 실패한다. 예전에 링크로 준 것은 다시 전달할 때 복제로 바꾼다.
       const given = statSync(dest, { throwIfNoEntry: false }), source = given && given.nlink > 1 ? statSync(a.path) : null;
       if (!given || (source && source.ino === given.ino && source.dev === given.dev)) {
         const temp = `${dest}.${process.pid}.tmp`;

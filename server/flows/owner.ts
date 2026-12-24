@@ -1,28 +1,23 @@
 // 대표 쪽 업무 흐름(G): 대표의 메시지·결재 답·할 일 완료, 대표가 AI 가 닫은 결재를 다시 열기,
 // 받을 사람이 없어 멈춘 대표의 글을 총괄에게 넘기기. orchestrator.ts 에서 옮겨 왔다(동작은 그대로다).
 // 원본을 저장소에 쓰고 전달 의도를 줄 세운 뒤 펌프를 민다. 총괄 띄우기·펌프·턴 상태는 Orchestrator 가 맡고, 여기서는 포트로만 부른다.
-import { constants, copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import type { RevisionPrecondition, TodoDoneRequest, TodoWriteResult } from "../../shared/operations.ts";
 import type { AnswerReq, Attachment, Decision, DecisionItem, DecisionReanswerReq, Delivery, Member, Message, Project, ReviewReq, SendMessageReq, Todo } from "../../shared/types.ts";
 import type { DeliveryRecovery } from "../delivery-recovery.ts";
-import { ANSWER_CHANGE_TAIL, answerLabel, attachmentLines, bracketed, formatAnswer, formatAnswerChangeHead, formatAnswerFor, formatSystem, formatTodoDone, formatTodoUndone, formatUserMessage, normalizeSpace, quotedInline } from "../delivery-text.ts";
+import { ANSWER_CHANGE_TAIL, answerLabel, attachmentLines, bracketed, formatAnswer, formatAnswerChangeHead, formatAnswerFor, formatSystem, formatTodoDone, formatTodoUndone, normalizeSpace, quotedInline } from "../delivery-text.ts";
 import { formatItemsAnswer, itemAnswerText, itemsChangeTail, partialAnswerOf, partialRef } from "../decision-items.ts";
-import { sanitizeName } from "../files.ts";
 import { HOLD_NOTES } from "../hold-codes.ts";
-import { gitHubText, saveGitHubNote, type GitHubNote } from "../github-context.ts";
-import { reviewBody, reviewCode, reviewCount, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
+import { attachmentsFor, messageContext, ownerMessageText } from "../owner-delivery.ts";
+import { saveGitHubNote, type GitHubNote } from "../github-context.ts";
+import { reviewBody, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
 import { josa } from "../roles.ts";
-import { refreshScheduled, scheduledContext } from "../schedule-runs.ts";
-import { briefingBefore } from "../opener-consent.ts";
-import { BRIEFING_REPLY_LINE } from "../opener-text.ts";
-import { scheduledRun } from "../schedule-consent.ts";
+import { refreshScheduled } from "../schedule-runs.ts";
 import { openers } from "../openers.ts";
 import { serverCards } from "../server-cards.ts";
 import type { Answered } from "../suggestions.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
-import { itemAnswerFiles, viewedDecisionLine } from "../viewed-file.ts";
+import { itemAnswerFiles } from "../viewed-file.ts";
 import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
 import type { RelayedAnswer } from "./secretary.ts";
@@ -110,7 +105,7 @@ export class OwnerFlows {
         projectId,
         memberId: conductor.id,
         kind: "user_message",
-        text: formatUserMessage(message.body, this.attachmentsFor(conductor, message.attachments), message.id, false, this.store.secretaryModeOn(projectId)) + this.messageContext(message),
+        text: this.messageText(conductor, message),
         refType: "message",
         refId: message.id,
       });
@@ -146,7 +141,7 @@ export class OwnerFlows {
         secretaryId = secretary.id;
         for (const message of messages) {
           this.store.enqueue({ projectId, memberId: secretary.id, kind: "user_message",
-            text: formatUserMessage(message.body, this.attachmentsFor(secretary, message.attachments), message.id, false, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id });
+            text: this.messageText(secretary, message), refType: "message", refId: message.id });
         }
       });
     } catch (e) {
@@ -174,7 +169,7 @@ export class OwnerFlows {
         if (d.kind === "user_message" && d.refType === "message" && d.refId) {
           const message = this.store.getMessage(d.refId);
           if (!message || message.projectId !== projectId) return null;
-          return { projectId, memberId: lead.id, kind: "user_message", text: formatUserMessage(message.body, this.attachmentsFor(lead, message.attachments), message.id, false, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id };
+          return { projectId, memberId: lead.id, kind: "user_message", text: this.messageText(lead, message), refType: "message", refId: message.id };
         }
         if (d.kind === "answer" && d.refType === "decision" && d.refId) {
           const decision = this.store.getDecision(d.refId);
@@ -212,7 +207,7 @@ export class OwnerFlows {
         if (book.requestIdContaining(projectId, id)) continue;
         if (this.store.listDeliveriesByRef("message", id, projectId).some(d => d.memberId === lead.id && d.kind === "user_message")) continue;
         moved.push(this.store.enqueue({ projectId, memberId: lead.id, kind: "user_message",
-          text: formatUserMessage(message.body, this.attachmentsFor(lead, message.attachments), message.id, false, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id }));
+          text: this.messageText(lead, message), refType: "message", refId: message.id }));
       }
       return moved;
     });
@@ -223,7 +218,7 @@ export class OwnerFlows {
     this.store.transaction(() => {
       for (const message of this.store.listMessagesMissingDeliveries(projectId)) {
         const member = message.targetMemberId ? this.store.getMember(message.targetMemberId) : null;
-        if (member) this.store.enqueue({ projectId, memberId: member.id, kind: "user_message", text: formatUserMessage(message.body, this.attachmentsFor(member, message.attachments), message.id, true, this.store.secretaryModeOn(projectId)) + this.messageContext(message), refType: "message", refId: message.id });
+        if (member) this.store.enqueue({ projectId, memberId: member.id, kind: "user_message", text: this.messageText(member, message, true), refType: "message", refId: message.id });
       }
       for (const decision of this.store.listAnswersMissingDeliveries(projectId)) {
         const member = decision.memberId ? this.store.getMember(decision.memberId) : null;
@@ -288,23 +283,12 @@ export class OwnerFlows {
 
   /** 0.4.0: 줄에서 기다린 예약 글을 보내기 바로 앞에서 지금에 맞게 고친다(늦은 만큼, 그 사이 지운 것). */
   refreshScheduled(member: Member, fresh: Delivery[]): Delivery[] {
-    return refreshScheduled(this.store, fresh, message => formatUserMessage(message.body, this.attachmentsFor(member, message.attachments), message.id, false, this.store.secretaryModeOn(message.projectId)) + this.messageContext(message));
+    return refreshScheduled(this.store, fresh, message => this.messageText(member, message));
   }
 
-  /** 대표 말이 아닌 자료를 전달 글 끝에 붙인다. copy 는 총괄에게 보내는 알림 사본: 의견을 단 코드 대신 개수만 적는다. */
-  private messageContext(message: Message, copy = false): string {
-    const review = (copy ? reviewCount(this.store.db, message.id) : scheduledContext(this.store, message) + this.openerContext(message) + reviewCode(this.store.db, message.id)) + gitHubText(this.store.db, message.id, copy);
-    if (!message.contextFileId) return review;
-    const file = this.store.getFile(message.contextFileId);
-    return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})${copy || message.targetMemberId ? "" : viewedDecisionLine(this.store, message)}${review}` : review;
-  }
-
-  /** 비서가 먼저 건 말에 대꾸한 글이면 무엇에 대한 대꾸인지. 예약으로 들어온 글은 대꾸가 아니다. */
-  private openerContext(message: Message): string {
-    const briefing = message.targetMemberId || scheduledRun(this.store.db, message.id) ? null : briefingBefore(this.store.db, message.id);
-    if (!briefing) return "";
-    // 다 만들고 반영하지 않은 일도 브리핑의 '정할 것'이다.
-    return briefing.facts.decide?.length || this.store.listOpenDecisions(message.projectId).some(d => d.kind !== "usage_limit" && d.kind !== "tool_permission") ? BRIEFING_REPLY_LINE : "";
+  /** 대표 글을 이 팀원에게 넣을 글(owner-delivery.ts). direct 는 대표가 그 팀장을 골라 보낸 글이다. */
+  private messageText(member: Member, message: Message, direct = false): string {
+    return ownerMessageText(this.store, this.port.home, member, message, direct);
   }
 
   /**
@@ -368,12 +352,12 @@ export class OwnerFlows {
     }, message => {
       if (!recipient) return [];
       const intents: NewDelivery[] = [{ projectId, memberId: recipient.id, kind: "user_message",
-        text: formatUserMessage(message.body, this.attachmentsFor(recipient, attachments), message.id, !!target, this.store.secretaryModeOn(projectId)) + this.messageContext(message) + (suggested?.line ?? ""), refType: "message", refId: message.id }];
+        text: this.messageText(recipient, message, !!target) + (suggested?.line ?? ""), refType: "message", refId: message.id }];
       const conductor = this.store.getConductor(projectId);
       // 0.2.7 묶음 1(점검 D1-6과 같은 까닭): 접수한 순간이라 아직 넣기 전이다. '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
       // 0.3.0: 대표→비서 글에는 PM 사본을 보내지 않는다(비서가 요청으로 넘긴다). 비상구(대표가 PM·팀장을 고른 글)는 비서 소식의 깨우지 않는 항목(owner_direct)으로도 알린다(2단계).
       if (target && conductor && conductor.id !== target.id) intents.push({ projectId, memberId: conductor.id, kind: "system",
-        text: formatSystem(`대표가 ${target.name}에게 직접 지시했습니다 #${message.id}. 서버가 ${target.name}에게 전달합니다(${this.port.deliveryOutlook(target.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요.`) + this.messageContext(message, true), wake: false });
+        text: formatSystem(`대표가 ${target.name}에게 직접 지시했습니다 #${message.id}. 서버가 ${target.name}에게 전달합니다(${this.port.deliveryOutlook(target.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요.`) + messageContext(this.store, message, true), wake: false });
       // 0.3.0(S5): 비상구 글은 비서 소식의 깨우지 않는 항목(owner_direct)으로 비서에게도 알린다(참고만). 모드가 꺼졌으면 아무것도 하지 않는다.
       if (target) noteDigest(this.store, projectId, { kind: "owner_direct", wake: false, refType: "message", refId: message.id,
         text: `대표가 ${bracketed(target.name)}에게 직접: ${bracketed(clipLine(message.body, 200))} #${message.id}` });
@@ -392,29 +376,9 @@ export class OwnerFlows {
     return this.store.requireMessage(message.id);
   }
 
-  /** 첨부를 그 직원의 폴더로 잇는다. CLI 는 이 폴더만 승인 없이 읽고, 다른 프로젝트의 첨부는 열지 않는다. */
+  /** 첨부를 그 직원의 폴더로 복제한다(owner-delivery.ts). */
   attachmentsFor(member: Member, attachments: Attachment[]): Attachment[] {
-    if (attachments.length === 0) return attachments;
-    const dir = join(this.port.home, "inbox", member.id);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    return attachments.map((a) => {
-      // 전에 올라온 첨부의 이름에는 위험한 글자가 남아 있을 수 있다. 전달 글에 들어가는 경로는 이 이름으로 만든다.
-      const dest = join(dir, `${a.id}-${sanitizeName(a.name)}`);
-      try {
-        // 0.3.2 점검: 링크가 아니라 복제(APFS 는 공간을 더 쓰지 않는다)로 준다. 링크면 팀장이 받은 파일을 제자리에서 고칠 때 대표의 원본도 바뀌고,
-        // 크기가 달라진 원본 때문에 정기 백업까지 실패했다. 예전에 링크로 준 것은 다시 전달할 때 복제로 바꾼다.
-        const given = statSync(dest, { throwIfNoEntry: false }), source = given && given.nlink > 1 ? statSync(a.path) : null;
-        if (!given || (source && source.ino === given.ino && source.dev === given.dev)) {
-          const temp = `${dest}.${process.pid}.tmp`;
-          rmSync(temp, { force: true });
-          copyFileSync(a.path, temp, constants.COPYFILE_FICLONE);
-          renameSync(temp, dest);
-        }
-        return { ...a, path: dest };
-      } catch {
-        return a; // 원본이 사라졌으면 그대로 알린다. 읽는 쪽에서 오류가 보인다.
-      }
-    });
+    return attachmentsFor(this.port.home, member, attachments);
   }
 
   todoDoneText(todo: Todo, member: Member): string {

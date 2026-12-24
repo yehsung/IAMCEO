@@ -19,7 +19,7 @@ import { flowOn } from "./project-flow.ts";
 import { cleanTemps, fileState, revertFiles, swapFiles, withPerms, type FileState, type FileSwap } from "./restore-files.ts";
 import { isSecretPath } from "./secret-paths.ts";
 import { ApiError, type Store } from "./store.ts";
-import { IN_PROGRESS_MARKERS, isInside, LOCK_WAIT, WORKTREES_DIR, WORKTREE_MIN_FREE_BYTES, type GitResult, type WorktreeGit } from "./worktrees.ts";
+import { IN_PROGRESS_MARKERS, isInside, LOCK_WAIT, workFolder, WORKTREES_DIR, WORKTREE_MIN_FREE_BYTES, type GitResult, type WorktreeGit } from "./worktrees.ts";
 
 /** 턴 앞에서 기다리는 상한. */
 const PRE_WAIT_MS = 1_500;
@@ -138,7 +138,7 @@ export class Checkpoints {
   private async open(member: Member): Promise<string | null> {
     const project = this.store.getProject(member.projectId);
     if (!project || member.kind !== "worker" || !member.cwd || !this.host.writable() || !flowOn(this.store, member.projectId, "checkpoints")) return null;
-    const id = `ck_${randomUUID().replaceAll("-", "")}`, wt = this.store.getWorktreeForMember(member.id), dir = member.cwd;
+    const id = `ck_${randomUUID().replaceAll("-", "")}`, wt = this.store.getWorktreeForMember(member.id), dir = wt?.path ?? member.cwd;
     this.settle(member.id);
     const background = this.host.background(member);
     const insert = (at: number, snap: Snapshot | null, note?: Note) => {
@@ -266,15 +266,16 @@ export class Checkpoints {
    */
   private unseen(memberId: string, since?: string): void {
     const member = this.store.getMember(memberId);
-    if (!member?.cwd || !this.host.writable() || !flowOn(this.store, member.projectId, "checkpoints")) return;
+    const cwd = member ? workFolder(this.store, member) : "";
+    if (!member || !cwd || !this.host.writable() || !flowOn(this.store, member.projectId, "checkpoints")) return;
     const before = this.store.db.query<{ at: number | null }, [string]>("SELECT MAX(ended_at) AS at FROM turn_checkpoints WHERE member_id = ?").get(memberId)?.at
-      ?? this.store.db.query<{ at: number | null }, [string]>("SELECT MIN(started_at) AS at FROM turn_checkpoints WHERE cwd = ?").get(member.cwd)?.at;
+      ?? this.store.db.query<{ at: number | null }, [string]>("SELECT MIN(started_at) AS at FROM turn_checkpoints WHERE cwd = ?").get(cwd)?.at;
     const end = this.stamp(), start = since ? Date.parse(since) : before ?? end;
-    void this.queued(member.cwd, async () => {
-      const inside = await this.git.run(member.cwd, ["rev-parse", "--is-inside-work-tree"]);
+    void this.queued(cwd, async () => {
+      const inside = await this.git.run(cwd, ["rev-parse", "--is-inside-work-tree"]);
       if (inside.code !== 0 || this.host.closed() || !this.store.getProject(member.projectId)) return;
       this.store.db.query("INSERT INTO turn_checkpoints (id, project_id, member_id, member_name, cwd, worktree_id, label, state, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'missed', ?, ?)")
-        .run(`ck_${randomUUID().replaceAll("-", "")}`, member.projectId, member.id, member.name, member.cwd, this.store.getWorktreeForMember(member.id)?.id ?? null, this.store.renderText(textRef("checkpoint.no_label")), Math.min(start, end), end);
+        .run(`ck_${randomUUID().replaceAll("-", "")}`, member.projectId, member.id, member.name, cwd, this.store.getWorktreeForMember(member.id)?.id ?? null, this.store.renderText(textRef("checkpoint.no_label")), Math.min(start, end), end);
     }).catch(error => console.warn(`[checkpoints] ${memberId}:`, (error as Error).message));
   }
 
@@ -286,10 +287,11 @@ export class Checkpoints {
   /** 그 팀장의 지난 지시. 새것부터. */
   async list(member: Member): Promise<CheckpointItem[]> {
     // 바꾼 파일 없이 뒤 작업만 남긴 턴(pre = post)은 이어지기 전까지 보이지 않는다.
-    const rows = () => this.store.db.query<Row, [string, string]>("SELECT * FROM turn_checkpoints WHERE member_id = ? AND cwd = ? AND ended_at IS NOT NULL AND (state != 'closed' OR pre_tree != post_tree) ORDER BY started_at DESC LIMIT 100").all(member.id, member.cwd);
-    if (!this.store.db.query("SELECT 1 FROM turn_checkpoints WHERE member_id = ? AND cwd = ?").get(member.id, member.cwd)) return [];
-    await this.finishStopped(member.projectId, member.cwd);
-    const line = this.host.writable() ? await this.queued(member.cwd, () => this.timeline(member.cwd)) : null, out: CheckpointItem[] = [], risky: Risky = new Map();
+    const cwd = workFolder(this.store, member);
+    const rows = () => this.store.db.query<Row, [string, string]>("SELECT * FROM turn_checkpoints WHERE member_id = ? AND cwd = ? AND ended_at IS NOT NULL AND (state != 'closed' OR pre_tree != post_tree) ORDER BY started_at DESC LIMIT 100").all(member.id, cwd);
+    if (!this.store.db.query("SELECT 1 FROM turn_checkpoints WHERE member_id = ? AND cwd = ?").get(member.id, cwd)) return [];
+    await this.finishStopped(member.projectId, cwd);
+    const line = this.host.writable() ? await this.queued(cwd, () => this.timeline(cwd)) : null, out: CheckpointItem[] = [], risky: Risky = new Map();
     for (const row of rows()) {
       const base = { id: row.id, label: row.label, startedAt: new Date(row.started_at).toISOString(), endedAt: new Date(row.ended_at!).toISOString() };
       const said = parse<Note>(row.skipped_json, {}), note = said.space ? "checkpoint.low_space" : said.many ? "checkpoint.many_files" : null;
@@ -438,7 +440,7 @@ export class Checkpoints {
     if (row.state !== "closed" || !this.host.writable()) throw refused("restore_unavailable");
     return row;
   }
-  private folderMembers(cwd: string): Member[] { return this.store.listAllMembers().filter(m => m.kind === "worker" && m.cwd === cwd); }
+  private folderMembers(cwd: string): Member[] { return this.store.listAllMembers().filter(m => m.kind === "worker" && workFolder(this.store, m) === cwd); }
   private repo(cwd: string, projectId: string): string { return existsSync(cwd) ? cwd : this.store.getProject(projectId)?.cwd ?? cwd; }
 
   /** 끝을 듣지 못한 턴(서버가 다시 켜짐·세션이 죽음)을 닫는다. 언제 끝났는지 모르므로 그 사이의 변경은 되돌리지 않는다. */

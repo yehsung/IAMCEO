@@ -677,7 +677,7 @@ describe("영어 문장의 쓸모", () => {
       // 0.3.5 목록 결재(옛 앱에 보이는 번호 목록과 버튼).
       "server/decision-items.ts",
       // 0.3.0 팀장별 작업본(② 막기 까닭·동시 상한 대기 글 코드 포함, ③ 반영·완료 보고·지시 응답 줄).
-      "server/flows/worktree.ts", "server/git-guard.ts", "server/pump-verdict.ts", "server/flows/worktree-merge.ts", "server/server-cards.ts",
+      "server/flows/worktree.ts", "server/flows/worktree-attach.ts", "server/git-guard.ts", "server/pump-verdict.ts", "server/flows/worktree-merge.ts", "server/server-cards.ts",
       "server/cards/merge.ts", "server/changes.ts", "server/review-notes.ts", "server/worktree-overlap.ts",
       // 0.4.0 켜 둔 프로그램(S9).
       "server/runs.ts",

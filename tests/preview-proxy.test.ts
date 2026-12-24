@@ -175,9 +175,10 @@ async function served(hosts = ["127.0.0.1"]) {
   const env = { IAMCEO_HOME: f.home, IAMCEO_PORT: "0" };
   updateConfigFile({ accessCode: "preview-code", hosts }, env);
   // 모드와 보관은 저장만 한다(세션 일은 저마다의 시험이 본다).
+  f.store.worktreeWritable = () => true;
   const orch = { cliCommand: () => "fixture-cli", engineStatus: () => null,
     setSecretaryMode: async (id: string, req: { enabled: boolean }) => ({ mode: f.store.setSecretaryMode(id, req), project: f.store.requireProject(id) }),
-    setWorktreeMode: async (id: string, req: { enabled: boolean }) => ({ mode: f.store.setWorktreeMode(id, { ...f.store.getWorktreeMode(id), ...req }), project: f.store.requireProject(id), warnings: [] }),
+    setWorktreeMode: async (id: string, req: { enabled: boolean }) => (f.store.setWorktreeAuto(id, { ok: req.enabled, code: req.enabled ? null : "worktree_not_git", base: "main", at: 1 }), { mode: f.store.getWorktreeMode(id), project: f.store.requireProject(id), warnings: [] }),
     patchProject: async (id: string, patch: { archived?: boolean }) => f.store.patchProject(id, patch) } as unknown as OrchestratorApi;
   const left = fakeTable([{ pid: 700, command: "vite" }], { folders: { 700: f.work } });
   await f.runs.close();

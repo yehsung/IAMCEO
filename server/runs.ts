@@ -345,7 +345,7 @@ export class ProgramRuns {
       // 답을 받지 못한 결재를 추천안으로 먼저 하는 동안에는 올리기와 배포도 막는다(훅의 막기와 같은 조건).
       const provisional = own && member ? provisionalBook(this.store).blockOf(member.id) : null;
       const ctx: GitGuardCtx = { profile: own ? "own" : "shared", project: realish(project.cwd), commonDir, base: own?.baseRef ?? this.store.getWorktreeMode(projectId).base, remotes: configRemotes(commonDir),
-        ...(own ? { worktree: root, outDir: realish(outPath(project.cwd, own.dir)), branch: own.branch, ...(provisional ? { provisional } : {}) } : {}) };
+        ...(own ? { worktree: root, outDir: realish(outPath(project.cwd, own.dir)), branch: own.branch, ...(member && member.cwd !== own.path ? { attached: true } : {}), ...(provisional ? { provisional } : {}) } : {}) };
       const verdict = judgeShell(command.replaceAll("{port}", String(RUN_LIMITS.portFrom)), cwd, ctx, textLang(this.store.getSettings().reportLanguage));
       if (!verdict.ok) throw new ApiError(403, verdict.reason, "run_command_blocked");
     }

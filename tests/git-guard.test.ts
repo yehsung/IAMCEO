@@ -25,7 +25,12 @@ function layout() {
   const project = tempDir("iamceo-guard-proj-");
   for (const dir of [".git", ".worktrees/pay", ".worktrees/other", ".worktrees/.out/pay", "src"]) mkdirSync(join(project, dir), { recursive: true });
   writeFileSync(join(project, ".git", "HEAD"), "ref: refs/heads/main\n");
-  writeFileSync(join(project, ".worktrees", "pay", ".git"), `gitdir: ${project}/.git/worktrees/pay\n`);
+  // IAMCEO 가 만든 작업본에는 잠금 까닭이 있다. 표시가 없으면 팀장이 스스로 만든 것이라 막지 않는다(0.4.0).
+  for (const name of ["pay", "other"]) {
+    mkdirSync(join(project, ".git", "worktrees", name), { recursive: true });
+    writeFileSync(join(project, ".git", "worktrees", name, "locked"), `IAMCEO wt_${name}`);
+    writeFileSync(join(project, ".worktrees", name, ".git"), `gitdir: ${project}/.git/worktrees/${name}\n`);
+  }
   const own: GitGuardCtx = { profile: "own", project, commonDir: join(project, ".git"), worktree: join(project, ".worktrees", "pay"), outDir: join(project, ".worktrees", ".out", "pay"), branch: "iamceo/pay", base: "main", remotes: ["origin", "upstream"] };
   const shared: GitGuardCtx = { profile: "shared", project, commonDir: join(project, ".git"), base: "main", remotes: ["origin"] };
   return { project, own, shared, wt: own.worktree!, other: join(project, ".worktrees", "other") };

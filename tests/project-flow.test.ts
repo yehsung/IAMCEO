@@ -28,10 +28,11 @@ function fixture() {
   closers.push(() => removeTree(cwd));
   const db = openDb(":memory:"); closers.push(() => db.close());
   const bus = new Bus(), store = new Store(db, bus);
+  store.worktreeWritable = () => true;
   const project = store.createProject({ name: "예시", cwd });
   const raw = (key: string) => store.db.query<{ value: string }, [string]>("SELECT value FROM settings WHERE key = ?").get(key)?.value ?? null;
   const put = (key: string, value: string) => store.db.query("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(key, value);
-  const worktrees = (enabled: boolean) => store.setWorktreeMode(project.id, { enabled, base: "main", pmMayMerge: false, maxActive: 2, maxWorktrees: 4 });
+  const worktrees = (enabled: boolean) => store.setWorktreeAuto(project.id, { ok: enabled, code: enabled ? null : "worktree_not_git", base: "main", at: 1 });
   return { cwd, db, bus, store, project, raw, put, worktrees };
 }
 

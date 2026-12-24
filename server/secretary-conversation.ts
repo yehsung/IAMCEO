@@ -17,6 +17,7 @@ import { repoFactsLine } from "./repo-facts.ts";
 import { clipLine, itemsLine, secretaryBook, type DigestItem } from "./secretary-book.ts";
 import { finishedWork, PM_LABEL, stripInternalIds } from "./secretary.ts";
 import type { Store } from "./store.ts";
+import { workSince } from "./worktrees.ts";
 
 /**
  * 0.3.1 비서 대화의 설정 상수. §6 실측(M4·M6)으로 고르는 갈래는 여기서 끈다(Orchestrator 의 시간 설정 secretary* 로 시험이 덮는다).
@@ -206,7 +207,7 @@ export function unmergedWorktrees(store: Pick<Store, "getWorktreeForMember">, re
     const wt = store.getWorktreeForMember(link.memberId);
     if (!wt || wt.state !== "active" || (wt.lastAhead ?? 0) <= 0) continue;
     if (wt.mergedAt !== null && (wt.lastCheckedAt ?? 0) <= wt.mergedAt) continue;
-    if (Date.parse(link.createdAt) > (wt.mergedAt ?? wt.createdAt)) found.set(wt.id, wt);
+    if (Date.parse(link.createdAt) > workSince(wt)) found.set(wt.id, wt);
   }
   return [...found.values()];
 }

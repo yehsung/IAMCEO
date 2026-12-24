@@ -250,7 +250,7 @@ test("거절: 대상 없음·일하는 중·더러움·본판이 바쁨·다른 
     same(`본판이 바쁨 ${marker}`, await t.trace({ member: "pay" }));
     rmSync(join(t.work, ".git", marker));
   }
-  ok(t.work, "switch", "-q", "-c", "other");
+  ok(t.work, "switch", "-q", "--detach");
   same("본판이 다른 브랜치", await t.trace({ member: "pay" }));
   ok(t.work, "switch", "-q", "main");
   writeFileSync(join(t.work, "대표.txt"), "내 글\n");
@@ -339,7 +339,32 @@ test("git 이 도중에 실패: 합치기 전의 몇 번째 git 이 실패하든
   same("git 이 도중에 실패", lines);
 });
 
-test("검사만 부르면 아무것도 바꾸지 않는다. 근거를 건너뛰면 원문 없이 지나가되 큰 반영은 large 여도 거절한다", async () => {
+test("기준의 원격 읽기는 실패해도 견딘다. 그 밖의 읽기는 합치기 전에 몇 번째가 실패하든 본판을 바꾸지 않는다", async () => {
+  // 위의 시험은 견디는 읽기에서 반영까지 가고 멈춘다. 여기서는 그것을 세지 않고 나머지를 끝까지 하나씩 실패시킨다.
+  const t = await world({ pmMayMerge: false });
+  commit(t.work, { "main.txt": "본판\n" }, "main moved");
+  commit(t.wt.path, { "README.md": "# 결제\n", "slot": "a\n" }, "결제");
+  mkdirSync(join(t.work, "slot"));
+  await t.orch.sendUserMessage(t.project.id, { text: "본판에 넣어 주세요" });
+  const was = head(t.work), refused = new Set<string>();
+  for (let nth = 0; head(t.work) === was; nth++) {
+    if (nth > 40) throw new Error("반영되지 않는다");
+    let at = -1, hit = "";
+    const seen = await t.trace({ member: "pay", userQuote: "본판에 넣어 주세요" }, args => {
+      if (args.includes("--format=%(upstream)") || (args.includes("merge") && args.includes("--no-ff")) || ++at !== nth) return;
+      hit = args[2]!;
+      return { code: 128, stdout: "", stderr: "fatal: 시험", timedOut: false };
+    });
+    if (head(t.work) !== was) break;
+    expect(seen.at(-2)).toMatch(/"code":"(merge_unknown|merge_base_not_checked_out)"/);
+    expect(git(t.work, "rev-parse", "-q", "--verify", "MERGE_HEAD").code).not.toBe(0);
+    expect(git(t.work, "status", "--porcelain").out).toBe("");
+    refused.add(hit);
+  }
+  for (const read of ["rev-list", "status", "rev-parse", "diff", "symbolic-ref", "merge-tree", "check-ignore", "ls-files"]) expect([...refused]).toContain(read);
+});
+
+test("검사만 부르면 아무것도 바꾸지 않는다. 근거를 건너뛰면(반영 카드) 원문도 크기도 묻지 않는다", async () => {
   const t = await world({ pmMayMerge: false });
   const T = commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
   const was = head(t.work);
@@ -361,7 +386,8 @@ test("검사만 부르면 아무것도 바꾸지 않는다. 근거를 건너뛰�
   expect(t.orch.worktrees.hasMergeWaiting(t.member.id)).toBe(false);
   await t.endTurn();
   ok(t.wt.path, "update-ref", "refs/remotes/origin/feature", "HEAD");
-  expect((await t.inspect({ member: "pay", large: true }, { basis: "skip" })).found).toMatchObject({ ok: false, code: "merge_too_large" });
+  // 0.4.0: 카드 길은 크기로 거절하지 않고 계획에 적어 카드가 밝힌다. 원문 길의 상한은 그대로다.
+  expect((await t.inspect({ member: "pay" }, { basis: "skip" })).found).toMatchObject({ ok: true, plan: { commits: 1, files: 1 } });
   ok(t.wt.path, "update-ref", "-d", "refs/remotes/origin/feature");
   expect(head(t.work)).toBe(was);
   expect(git(t.work, "status", "--porcelain").out).toBe("");

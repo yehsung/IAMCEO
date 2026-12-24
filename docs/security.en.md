@@ -68,15 +68,16 @@ In one line: **the ways into the server on your Mac from outside are guarded. Th
 - A diagnostic file leaves out the text of conversations, reports, decisions, to-dos and files, attachments, the access code, staff keys, push tokens and environment variable values. From the database it copies only listed columns (IDs, states, times, counts), and from the logs only the end, with known secrets masked. Logs can still contain file paths and project names.
 - A project export zip contains that project's conversations and original attachments as they are (without the access code, staff keys or internal delivery records). Store and share it with care.
 
-**Git seatbelt for projects with per-lead worktrees (0.3.0)**
+**Git seatbelt for projects that use per-lead worktrees (0.3.0)**
 
-Applies only to sessions of projects where worktrees (`.worktrees/` inside the project) are on. Projects without it, and the assistant, get nothing new.
+Applies to sessions of projects that use worktrees (`.worktrees/` inside the project). Since 0.4.0 every git project does, with no setting. Projects that aren't git repositories or can't be split, and the assistant, get nothing new.
 
 - The judgement lives in one place in the server (`server/git-guard.ts`); inside each CLI a script carrying that same code runs. When it blocks, the AI gets the reason and what to do instead.
   - Everyone (worktree leads, shared leads, the lead): `git stash` (except list/show), `git worktree` (except list), Claude's EnterWorktree/ExitWorktree and sub-agent `isolation`, cloning this project's repository, `clean -x/-X/-ff`, force/mirror/all/deleting pushes, ref rewriting such as `update-ref`, `filter-branch`, `reflog expire`, `gc --prune`, `-c alias.*`/`-c core.*` (except editor and pager), and `rm -r` of `.git` or `.worktrees` (Claude and Antigravity CLI; Codex only checks git commands, see below).
   - Worktree leads: git is read-only in the main copy and other worktrees, and file-writing tools are blocked for project files outside their own worktree and output folder (`.worktrees/.out/<name>`; for a main-copy path the reason names the worktree path). Switching or creating branches, `pull` and merging remote branches, pushing to the base branch, writing `git config`, `add -f` and repository variables such as `GIT_DIR` are blocked too.
-  - Shared leads and the lead: writing under `.worktrees/`, deleting or moving `iamceo/` and base branches, writing global or shared config keys, and `GIT_DIR`/`--git-dir` pointing at this project are blocked.
+  - Shared leads and the lead: writing in worktrees that IAMCEO made (under `.worktrees/`), deleting or moving `iamceo/` and base branches, writing global or shared config keys, and `GIT_DIR`/`--git-dir` pointing at this project are blocked.
 - Claude gets a PreToolUse hook (Bash, Edit, Write, MultiEdit, NotebookEdit, Agent, Task, EnterWorktree, ExitWorktree) plus `permissions.deny` (EnterWorktree, ExitWorktree), also in the don't-ask mode. Antigravity CLI gets the command and write checks in its tool hook; Codex gets a git shim at the front of `PATH`, so it only checks git commands; `rm` and file writes (apply_patch) aren't blocked.
+- Worktrees that a lead made on their own (without IAMCEO's lock mark) stay open for editing, committing and pushing. The only remote branch a worktree lead can merge is the one its base branch tracks.
 - After every turn of a worktree lead the server compares the main copy's `git status` from before and after the turn and tells that lead and the lead about main-copy files that changed (it doesn't block them).
 
 **Features you can turn on from 0.4.0**

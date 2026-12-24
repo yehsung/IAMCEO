@@ -21,17 +21,28 @@ import { ERROR_CODES, type ErrorCode } from "../../shared/error-codes.ts";
 import { langsParam, renderServerText, textRef, type ServerTextCode, type ServerTextRef } from "../../shared/server-text.ts";
 import type { ChangeRisk, Member, OwnerRequest, Project, WorktreeRecord } from "../../shared/types.ts";
 import { Changes } from "../changes.ts";
-import { mergeCardsOn } from "../project-flow.ts";
+import { asksToCommit, mergeCardsOn } from "../project-flow.ts";
 import { provisionalBook } from "../provisional-book.ts";
 import { secretaryBook } from "../secretary-book.ts";
 import { isPm } from "../secretary.ts";
 import { serverCards } from "../server-cards.ts";
 import { ApiError, type Store } from "../store.ts";
-import { LOCK_WAIT, WT_TIMEOUTS, baseStatus, branchExists, headBranch, inProgress, mergeProcessAlive, outPath, porcelainPaths, revParse, summary, unlinkQuiet, wtError, type GitResult, type WorktreeGit, type WorktreeSummary } from "../worktrees.ts";
+import { BRANCH_PREFIX, LOCK_WAIT, WT_TIMEOUTS, isAncestor, upstreamRef, workSince, baseStatus, branchExists, headBranch, mainBranch, inProgress, mergeProcessAlive, outPath, porcelainPaths, revParse, summary, unlinkQuiet, wtError, type GitResult, type WorktreeGit, type WorktreeSummary } from "../worktrees.ts";
 import type { WorktreeFlows, WorktreeHost } from "./worktree.ts";
+import { saveRef } from "./worktree-land.ts";
 
-/** 크기 상한(W11 검사 8): 이보다 크거나 원격에서 온 커밋이 있으면 대표 원문과 large 가 둘 다 있어야 한다. */
+/** 크기 상한(W11 검사 8): 이보다 크거나 원격에서 온 커밋이 있으면 대표 원문과 large 가 둘 다 있거나, 대표가 크기를 적은 카드를 눌러야 한다. */
 export const MERGE_MAX_COMMITS = 100, MERGE_MAX_FILES = 300;
+/**
+ * 0.4.0: 끝난 일을 PM 이 대표에게 묻지 않고 반영해도 되는가. 삭제·DB·배포 설정·비밀 값·큰 변경 등은 참이어도 카드로 묻는다(autoCheck).
+ * 대표가 정하기 전까지 거짓이다: 모든 반영이 대표 원문이나 카드를 거친다. 'PM 이 알아서 반영'(pmMayMerge)을 전에 켠 프로젝트는 이 값과 상관없이 그대로다.
+ */
+export const MERGE_RULES = { withoutAsking: false };
+/** 지금 막혔어도 저절로 풀릴 수 있는 까닭. 적어 두고 풀리면 PM 에게 한 번 더 묻는다(recheckBlocked). */
+const TEMPORARY: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["merge_local_changes", "merge_project_busy", "merge_ignored_overwrite", "merge_base_not_checked_out", "worktree_busy"]);
+/** 끝난 일을 다시 물은 기록(api_recovery_state): 작업본 id → 물은 커밋과, 그 뒤 잠깐 막힌 까닭. */
+const NAG_KEY = "worktree_merge_nag";
+type Nag = { head: string; blocked?: string };
 /** 반영 커밋 메시지·응답에 싣는 커밋 제목 수. */
 const SUBJECTS_MAX = 20;
 /** 오류·안내에 싣는 파일 이름 수. */
@@ -71,7 +82,7 @@ export interface MergeCtx {
 export type MergeRun = { ok: true; commit: string } | { ok: false; code: ErrorCode; files: string[] };
 
 /** 근거(W11 검사 4·5). quote 는 대표 원문으로, pm 은 설정 'PM 이 알아서 반영'으로, card 는 대표가 누른 반영 카드(server/cards/merge.ts)로 넘었다. requests 는 함께 반영될 이어진 요청(비서 모드 PM 일 때만). suggested 는 비서의 제안에 답한 글이다: 물음에 크기가 없었으므로 큰 반영(large)은 넘지 못한다. */
-export interface MergeBasis { kind: "quote" | "pm" | "card"; requests: OwnerRequest[]; suggested?: boolean }
+export interface MergeBasis { kind: "quote" | "pm" | "card"; requests: OwnerRequest[]; suggested?: boolean; /** 묻지 않고 반영하는 길(MERGE_RULES)이라 autoCheck 를 지나야 한다. */ auto?: boolean }
 
 /** 검사를 모두 지난 반영 하나(inspectMerge 가 만들고 executeMerge 가 쓴다). 검사한 그 잠금 안에서만 쓴다: 잠금을 놓으면 본판·작업본이 바뀔 수 있다. */
 export interface MergePlan {
@@ -85,6 +96,15 @@ export interface MergePlan {
   target: string;
   commits: number;
   files: number;
+  /** 바뀐 것을 견줄 곳. 본판이 원격보다 뒤처지기만 했으면 원격 끝이다(남의 변경을 이 일의 것으로 세지 않는다). */
+  since: string;
+  /** 함께 들어오는, 이 일이 아닌 원격의 커밋 수. */
+  incoming: number;
+  /**
+   * 기록의 기준(from) 대신 지금 프로젝트 폴더가 선 이 브랜치에 넣는다(wt.baseRef 도 이 브랜치다). follows 는 기준 브랜치가 그 안에 다 들어 있어 따라간 것이고, 아니면 카드로만 넣는다.
+   * 기록의 기준은 합치기에 성공했을 때 같은 쓰기에서만 바꾼다: 검사만 했거나 되돌렸거나 도중에 꺼졌으면 앞의 기준 그대로다.
+   */
+  onto?: { branch: string; from: string; follows: boolean };
   /** 합친 결과로 바뀔 경로와 그 트리(merge-tree). */
   changed: string[];
   tree: string;
@@ -98,8 +118,9 @@ export type MergeInspection =
   | { ok: true; plan: MergePlan; basis: MergeBasis | null }
   | { ok: false; conflict: true; files: string[]; text: string }
   | { ok: false; conflict?: undefined; code: ErrorCode; text: string; error: ApiError };
-/** 근거를 볼지("skip" 은 대표가 카드를 보고 정하는 때: 크기 상한을 넘거나 작업본이 자기 브랜치에 있지 않으면 늘 거절한다)와, 일하는 중이라 거절하기 직전에 부를 것. */
-export interface MergeInspectOptions { basis: "check" | "skip"; onWorking?: (memberId: string) => void }
+/** 근거를 볼지("skip" 은 대표가 카드를 보고 정하는 때: 작업본이 자기 브랜치에 있지 않으면 거절한다. 크기로는 거절하지 않는다: 카드에 적는다)와, 일하는 중이라 거절하기 직전에 부를 것.
+ * onto 는 프로젝트 폴더가 기준과 다른 브랜치에 섰을 때다: 없으면 그 브랜치에 넣는 것으로 보고(카드를 올릴 때), null 이면 거절하고, 이름이면 그 브랜치일 때만 넣는다(카드를 누를 때). */
+export interface MergeInspectOptions { basis: "check" | "skip"; onto?: string | null; onWorking?: (memberId: string) => void }
 
 // ---- 반영(W11) ----
 
@@ -119,6 +140,9 @@ export async function teamMerge(ctx: MergeCtx, lead: Member, input: TeamMergeInp
       keptTouched = outcome.kept;
       return outcome.text;
     });
+  } catch (error) {
+    noteBlocked(ctx, lead, input, error);
+    throw error;
   } finally {
     // 남은 작업본(kept)을 반영해 지웠으면 대표 할 일의 수를 고쳐 쓴다(0 이면 닫는다).
     if (keptTouched) ctx.flows.refreshKeptTodo(lead.projectId);
@@ -150,11 +174,17 @@ export async function askMerge(ctx: MergeCtx, lead: Member, input: MergeAskInput
       if (found.conflict) return found.text;
       throw found.error;
     }
-    const { wt, base, target, commits } = found.plan, cards = serverCards(store);
-    const brief = await new Changes({ store, git: ctx.git }).mergeBrief(lead.projectId, wt.id, base, target);
+    const { wt, base, target, commits, since, incoming, onto } = found.plan, cards = serverCards(store);
+    const brief = await new Changes({ store, git: ctx.git }).mergeBrief(lead.projectId, wt.id, since, target);
     if (!brief) throw new ApiError(409, `${ERROR_CODES.changes_unreadable.ko}. ${renderServerText(textRef("worktree.merge_card_unreadable"), "ko")}`, "changes_unreadable");
     const requests = isPm(store, lead) ? linkedRequests(store, wt) : [], dropped = requests.filter(r => r.stage === "dropped"), { files, risks } = brief;
+    const stands = store.getWorktree(wt.id)?.doneHead ?? null, afterDone = stands && stands !== target ? await countOf(ctx.git, found.plan.project.cwd, ["rev-list", "--count", `${stands}..${target}`]) : 0;
     const extra = (lang: "ko" | "en") => [
+      ...(onto && !onto.follows ? [] : [textRef("card.merge.into", { branch: wt.baseRef })]),
+      ...(!stands ? [textRef("card.merge.not_done")] : afterDone === null ? [textRef("card.merge.after_done_unknown")] : afterDone ? [textRef("card.merge.after_done", { count: String(afterDone) })] : []),
+      ...(commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES ? [textRef("card.merge.big")] : []),
+      ...(incoming ? [textRef("card.merge.incoming", { count: String(incoming) })] : []),
+      ...(onto && !onto.follows ? [textRef("card.merge.onto", { from: onto.from, to: onto.branch })] : []),
       ...(risks.length ? [textRef("card.merge.risks", { list: risks.map(risk => renderServerText(textRef(RISK_NAMES[risk]), lang)).join(", ") })] : []),
       // 이미 취소한 일도 이 브랜치에 있으면 함께 들어간다. 대표가 알고 눌러야 한다.
       ...(dropped.length ? [textRef("card.merge.dropped", { list: dropped.map(r => clip(r.summary, 60)).join(" / ") })] : []),
@@ -165,7 +195,7 @@ export async function askMerge(ctx: MergeCtx, lead: Member, input: MergeAskInput
       const same = cards.list("merge", lead.projectId).filter(card => card.target.worktreeId === wt.id);
       if (same.some(card => card.state === "running")) throw wtError(409, "worktree_busy");
       const before = same.filter(card => card.state === "asked" && store.getDecision(card.decisionId)?.status === "open");
-      const decision = cards.ask({ kind: "merge", target: { worktreeId: wt.id, base, target, requestIds: requests.map(r => r.id) },
+      const decision = cards.ask({ kind: "merge", target: { worktreeId: wt.id, base, target, requestIds: requests.map(r => r.id), into: wt.baseRef },
         change: { source: wt.id, key: brief.key, files, risks }, recommend: !dropped.length,
         decision: { projectId: lead.projectId, memberId: lead.id, who: lead.name, title: "", replaces: before[0]?.decisionId ?? null,
           options: [{ k: "merge", label: "" }, { k: "fix", label: "", needsNote: true }],
@@ -208,7 +238,16 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   const project = store.requireProject(lead.projectId);
   const render = (ref: ServerTextRef) => store.renderText(ref);
   // 1. 대상: member 면 그 팀장의 active 기록, worktree 면 이 프로젝트의 active·kept 기록. removed 는 이미 반영하고 치운 것이다.
-  const wt = pickTarget(store, project, input);
+  let wt = pickTarget(store, project, input);
+  // 0.4.0: 프로젝트 폴더가 다른 브랜치로 옮겨 갔다. 기준 브랜치가 그 안에 다 들어 있으면 기록이 따라가고, 아니면 카드로만 그 브랜치에 넣는다. 서버는 본판의 브랜치를 바꾸지 않는다.
+  const stands = mainBranch(project.cwd);
+  let onto: MergePlan["onto"];
+  if (typeof opts.onto === "string" && stands !== opts.onto) throw wtError(409, "merge_base_not_checked_out");
+  if (stands && stands !== wt.baseRef && !stands.startsWith(BRANCH_PREFIX)) {
+    // onto 가 null 이면 '다른 브랜치로 바꾸지 않는다'는 뜻이라 따라가지도 않는다.
+    const follows = opts.onto !== null && await ctx.flows.followsCheckout(project, wt, stands);
+    if (follows || opts.basis === "skip" && opts.onto !== null) { onto = { branch: stands, from: wt.baseRef, follows }; wt = { ...wt, baseRef: stands }; }
+  }
   const kept = wt.state === "kept";
   const member = wt.memberId ? store.getMember(wt.memberId) : null;
   // 1b. 추천안으로 먼저 한 일은 대표의 답을 받고(다르면 바로잡고) 나서 들어간다. 팀장이 빠져 남은 작업본에는 보고할 이가 없으므로, 카드가 끝났으면 대표가 정한 때만 들인다.
@@ -248,18 +287,24 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
       if (await firstCommitsLeft(git, project.cwd, B, T, card)) throw new ApiError(409, `${ERROR_CODES.merge_provisional_owner.ko} (#${card.id})`, "merge_provisional_owner");
     }
   }
-  // 6. 크기: 커밋 수·바뀐 파일 수·원격에서 온 커밋(자기 브랜치를 올린 원격 ref 는 빼고 센다).
-  const changedFiles = await git.run(project.cwd, ["diff", "--name-only", "-z", `${B}...${T}`], { timeoutMs: WT_TIMEOUTS.read });
+  // 6. 크기: 커밋 수·바뀐 파일 수·원격에서 온 커밋(자기 브랜치를 올린 원격 ref 는 빼고 센다). 본판이 원격보다 뒤처지기만 했으면 원격 끝부터 센다.
+  const upstream = await upstreamRef(git, project.cwd, wt.baseRef), U = upstream ? await revParse(git, project.cwd, upstream) : null;
+  const behind = !!U && U !== B && await isAncestor(git, project.cwd, B, U) === true, since = behind ? U : B;
+  const own = behind ? await countOf(git, project.cwd, ["rev-list", "--count", T, "--not", B, U]) : commits;
+  const changedFiles = await git.run(project.cwd, ["diff", "--name-only", "-z", `${since}...${T}`], { timeoutMs: WT_TIMEOUTS.read });
   const local = await countOf(git, project.cwd, ["rev-list", "--count", `${B}..${T}`, "--not", "--exclude=*/iamceo/*", "--remotes"]);
-  if (changedFiles.code !== 0 || local === null) throw wtError(409, "merge_unknown");
+  if (changedFiles.code !== 0 || local === null || own === null) throw wtError(409, "merge_unknown");
+  if (own === 0) throw wtError(409, "merge_nothing");
   const files = changedFiles.stdout.split("\0").filter(Boolean).length;
-  const remote = Math.max(0, commits - local);
-  if ((commits > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0) && !(input.large && basis?.kind === "quote" && !basis.suggested)) {
-    throw new ApiError(409, `${ERROR_CODES.merge_too_large.ko} (commits ${commits}, files ${files}, remote ${remote})`, "merge_too_large");
-  }
+  const remote = Math.max(0, own - local), big = own > MERGE_MAX_COMMITS || files > MERGE_MAX_FILES || remote > 0;
+  if (basis?.auto) await autoCheck(ctx, project, wt, { since, target: T, behind, big });
+  // 카드(basis 없음)에는 크기를 적어 대표가 보고 누른다.
+  else if (basis && big && !(input.large && basis.kind === "quote" && !basis.suggested)) {
+    throw new ApiError(409, `${ERROR_CODES.merge_too_large.ko} (commits ${own}, files ${files}, remote ${remote})${cardHint(store, project.id)}`, "merge_too_large");
+  } else if (basis?.kind === "pm" && behind) throw behindError(store, project.id);
   // 7. 본판이 기준 브랜치를 checkout 하고 있고, 진행 중인 merge·rebase·cherry-pick·index.lock 이 없다.
   const head = await git.run(project.cwd, ["symbolic-ref", "-q", "HEAD"], { timeoutMs: WT_TIMEOUTS.quick });
-  if (head.code !== 0 || head.stdout.trim() !== `refs/heads/${wt.baseRef}`) throw wtError(409, "merge_base_not_checked_out");
+  if (head.code !== 0 || head.stdout.trim() !== `refs/heads/${wt.baseRef}`) throw wtError(409, "merge_base_not_checked_out", ERROR_CODES.merge_base_not_checked_out.ko + cardHint(store, project.id));
   const commonDir = join(project.cwd, ".git");
   if (BUSY_MARKERS.some(name => existsSync(join(commonDir, name)))) throw wtError(409, "merge_project_busy");
   // 7b. 본판에 stage 한 변경이 없다(git merge 도 이때 거절한다). 이것을 먼저 보아 두면, merge 가 도중에 죽어 index 만 바뀐 채 남았을 때
@@ -284,7 +329,29 @@ async function inspectOrThrow(ctx: MergeCtx, lead: Member, input: TeamMergeInput
   if (ignored === null) throw wtError(409, "merge_unknown");
   if (ignored.length) throw withFiles("merge_ignored_overwrite", ignored, ignored.length);
 
-  return { ok: true, plan: { project, wt, kept, member, base: B, target: T, commits, files, changed, tree }, basis };
+  return { ok: true, plan: { project, wt, kept, member, base: B, target: T, commits: own, files, since, incoming: commits - own + remote, ...(onto ? { onto } : {}), changed, tree }, basis };
+}
+
+const behindError = (store: Store, projectId: string) => wtError(409, "merge_base_behind", ERROR_CODES.merge_base_behind.ko + cardHint(store, projectId));
+/**
+ * 0.4.0: 대표에게 묻지 않고 넣어도 되는 반영인가(MERGE_RULES.withoutAsking). 아니면 까닭을 적어 카드로 묻게 한다. 의존성 변경만으로는 묻지 않는다(완료 소식에 적는다).
+ * 본판이 원격보다 뒤처졌거나 이 작업본의 PR 이 열려 있으면 PR 로 합치는 저장소다: 여기서 합치면 원격과 갈라진다.
+ */
+async function autoCheck(ctx: MergeCtx, project: Project, wt: WorktreeRecord, seen: { since: string; target: string; behind: boolean; big: boolean }): Promise<void> {
+  const { store, git } = ctx;
+  if (seen.behind) throw behindError(store, project.id);
+  const why: ServerTextCode[] = [];
+  if (hasOpenPr(store, wt)) why.push("worktree.card_why.pr");
+  if (wt.doneHead !== seen.target) why.push("worktree.card_why.not_done");
+  if (seen.big) why.push("worktree.card_why.big");
+  const brief = await new Changes({ store, git }).mergeBrief(project.id, wt.id, seen.since, seen.target);
+  if (!brief) throw new ApiError(409, ERROR_CODES.changes_unreadable.ko, "changes_unreadable");
+  why.push(...brief.risks.filter(risk => risk !== "dependency").map(risk => RISK_NAMES[risk]));
+  if (why.length) throw new ApiError(409, `${ERROR_CODES.merge_needs_card.ko} (${why.map(code => renderServerText(textRef(code), "ko")).join(", ")})`, "merge_needs_card");
+}
+/** 이 작업본에서 올린, 아직 끝나지 않은 PR 이 있는가(서버가 지켜보는 것만). */
+function hasOpenPr(store: Store, wt: Pick<WorktreeRecord, "id" | "projectId">): boolean {
+  return !!store.db.query("SELECT 1 FROM github_targets WHERE project_id = ? AND worktree_id = ? AND kind = 'pr' AND state NOT IN ('merged', 'closed') LIMIT 1").get(wt.projectId, wt.id);
 }
 
 /**
@@ -335,8 +402,12 @@ export async function executeMerge(ctx: MergeCtx, lead: Member, plan: MergePlan,
   // ---- 성공 뒤 ----
   const sha = run.commit.slice(0, 9);
   const now = ctx.now();
+  saveNag(store, wt.id, null);
   const requestList = basis.requests.map(r => `#${r.id}(${r.stage})`).join(", ");
-  store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: run.commit, mergeBaseBefore: B, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: !kept && !!member });
+  // 다른 브랜치에 넣은 일은 그 브랜치가 지워지면 가리키는 것이 없다. 끝 커밋을 남긴다.
+  if (plan.onto) await saveRef(git, project.cwd, "merged", wt.dir, T, now);
+  // 완료 보고는 방금 넣은 일의 것이다. 비우지 않으면 다음 일의 중간 커밋이 '끝난 일'로 보인다(undelivered).
+  store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: run.commit, mergeBaseBefore: B, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: !kept && !!member, doneHead: null, ...(plan.onto ? { baseRef: plan.onto.branch } : {}) });
   // 반영됐다: 이 팀장의 '반영 기다림' 표시는 할 일을 마쳤다(턴 끝에 깨우지 않는다).
   if (member) ctx.flows.clearMergeWaiting(member.id);
   // 카드가 아닌 길(대표 원문·'PM 이 알아서 반영')로 반영했으면 이 작업본의 열린 카드는 더 물을 까닭이 없다.
@@ -457,16 +528,19 @@ function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: Team
     throw new ApiError(409, `${ERROR_CODES.merge_quote_required.ko}${cardHint(store, lead.projectId)} (${listed(dropped)})`, "merge_quote_required");
   }
   if (mode.pmMayMerge) return { kind: "pm", requests };
+  if (mergesWithoutAsking(store, lead.projectId)) return { kind: "pm", requests, auto: true };
   if (quote) throw new ApiError(409, `${ERROR_CODES.merge_quote_stale.ko} (${listed(requests)})`, "merge_quote_stale");
   throw wtError(409, "merge_quote_required", ERROR_CODES.merge_quote_required.ko + cardHint(store, lead.projectId));
 }
+/** 끝난 일을 묻지 않고 반영하는 프로젝트인가. 커밋을 묻기로 한 프로젝트는 반영도 묻는다. */
+export function mergesWithoutAsking(store: Store, projectId: string): boolean { return MERGE_RULES.withoutAsking && store.secretaryModeOn(projectId) && !asksToCommit(store, projectId); }
 /** 반영 카드를 쓸 수 있으면 그 길을 함께 알린다. */
 const cardHint = (store: Store, projectId: string): string => mergeCardsOn(store, projectId) ? `. ${renderServerText(textRef("worktree.merge_card_hint"), "ko")}` : "";
 
-/** 이 기록의 팀장에게 지난 반영(없으면 기록을 만든 때) 뒤에 이어진 요청(단계 무엇이든, 만든 차례). 시각은 ms 로 견준다(§12-7). */
-export function linkedRequests(store: Store, wt: Pick<WorktreeRecord, "memberId" | "mergedAt" | "createdAt">): OwnerRequest[] {
+/** 이 기록의 팀장에게 지난 반영(없으면 기록을 만든 때, 일하던 도중 폴더를 붙여 받았으면 그 일이 이어진 때) 뒤에 이어진 요청(단계 무엇이든, 만든 차례). 시각은 ms 로 견준다(§12-7). */
+export function linkedRequests(store: Store, wt: Pick<WorktreeRecord, "memberId" | "mergedAt" | "createdAt" | "setup">): OwnerRequest[] {
   if (!wt.memberId) return [];
-  const since = wt.mergedAt ?? wt.createdAt;
+  const since = workSince(wt);
   const book = secretaryBook(store);
   const ids = [...new Set(book.memberLinks(wt.memberId).filter(l => Date.parse(l.createdAt) > since).map(l => l.requestId))];
   return ids.map(id => book.request(id)).filter((r): r is OwnerRequest => !!r).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
@@ -641,8 +715,11 @@ export async function recoverMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<v
     const commit = await revParse(git, project.cwd, "HEAD") ?? T;
     const now = ctx.now();
     const alive = !!(wt.memberId && store.getMember(wt.memberId));
-    store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: commit, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: wt.state === "active" && alive });
-    host.notifyLead(project.id, textRef("worktree.merge_recovered", { name, branch: wt.branch, base: wt.baseRef, sha: commit.slice(0, 9) }));
+    // 다른 브랜치에 넣던 것이면(executeMerge 의 onto) 성공을 마저 적으며 기준도 옮긴다.
+    const stands = mainBranch(project.cwd), into = stands && stands !== wt.baseRef && !stands.startsWith(BRANCH_PREFIX) ? stands : null;
+    if (into) await saveRef(git, project.cwd, "merged", wt.dir, T, now);
+    store.patchWorktree(wt.id, { mergedAt: now, mergeCommit: commit, mergeStartedAt: null, mergeTarget: null, lastAhead: 0, lastCheckedAt: now, ffPending: wt.state === "active" && alive, doneHead: null, ...(into ? { baseRef: into } : {}) });
+    host.notifyLead(project.id, textRef("worktree.merge_recovered", { name, branch: wt.branch, base: into ?? wt.baseRef, sha: commit.slice(0, 9) }));
     // 맞추기: 팀장이 쉬는 중이면 지금, 아니면 턴 끝(W9)이 한다.
     if (wt.state === "active" && alive) await fastForwardAfterMerge(ctx, store.getWorktree(wt.id)!);
     if (wt.state === "kept") {
@@ -786,6 +863,68 @@ export function assignNotes(store: Store, target: Member, opts: { pm: boolean; r
 export function sharedNotes(store: Store, target: Member): string[] {
   if (target.kind !== "worker" || !store.worktreeModeOn(target.projectId) || store.getWorktreeForMember(target.id)) return [];
   return [store.renderText(textRef("worktree.shared_member_note"))];
+}
+
+// ---- 끝난 일이 쌓이지 않게(0.4.0) ----
+
+const nags = (store: Store) => store.loadApiRecovery<Record<string, Nag>>(NAG_KEY) ?? {};
+function saveNag(store: Store, id: string, nag: Nag | null): void {
+  const all = nags(store);
+  if (!nag && !all[id]) return;
+  if (nag) all[id] = nag; else delete all[id];
+  for (const key of Object.keys(all)) if (!store.getWorktree(key)) delete all[key];
+  store.saveApiRecovery(NAG_KEY, all);
+}
+function noteBlocked(ctx: MergeCtx, lead: Member, input: TeamMergeInput, error: unknown): void {
+  if (!(error instanceof ApiError) || !TEMPORARY.has(error.code as ErrorCode) || !isPm(ctx.store, lead)) return;
+  try {
+    const wt = pickTarget(ctx.store, ctx.store.requireProject(lead.projectId), input);
+    if (wt.doneHead) saveNag(ctx.store, wt.id, { head: wt.doneHead, blocked: error.code });
+  } catch { /* 대상이 없다 */ }
+}
+/**
+ * 완료로 보고했는데 본판에 없고, 카드도 PR 도 올라가지 않은 작업본. 닫은 팀장의 남은 폴더도 센다. 브랜치 끝이 완료 보고 때의 커밋이거나 그 안에 있는 것만이다: 그 뒤에 커밋이
+ * 더 있으면 아직 하는 중이고, 다음 완료 보고를 기다린다.
+ */
+async function undelivered({ store, flows, git }: Pick<MergeCtx, "store" | "flows" | "git">, projectId: string): Promise<WorktreeRecord[]> {
+  const asked = new Set(serverCards(store).list("merge", projectId).filter(card => card.state === "running" || store.getDecision(card.decisionId)?.status === "open").map(card => card.target.worktreeId));
+  const rows = store.listWorktrees(projectId, ["active", "kept"]).filter(wt => wt.doneHead && mergeWaiting({ ...wt, state: "active" }) && !asked.has(wt.id) && !hasOpenPr(store, wt) && !provisionalBook(store).blockOn(projectId, wt.id));
+  const cwd = rows.length ? store.requireProject(projectId).cwd : "", out: WorktreeRecord[] = [];
+  for (const wt of rows) { const tip = await flows.branchHead(wt); if (tip && (tip === wt.doneHead || await isAncestor(git, cwd, tip, wt.doneHead!))) out.push(wt); }
+  return out;
+}
+const nameOf = (store: Store, wt: WorktreeRecord) => (wt.memberId && store.getMember(wt.memberId)?.name) || wt.memberName;
+/** 이름, 기록 id, 앞선 커밋 수의 목록(총괄에게 알리는 글). */
+export const listOf = (store: Store, rows: readonly WorktreeRecord[], lang: "ko" | "en") => rows.map(wt => renderServerText(textRef("worktree.undelivered_item", { name: nameOf(store, wt), id: wt.id, count: String(wt.lastAhead ?? 0) }), lang)).join(", ");
+/** PM 의 턴이 끝났을 때: 끝난 일이 본판에 없으면 물을 글을 돌려준다. 완료한 커밋마다 한 번. still 은 git 을 읽는 사이 물을 까닭이 사라지지 않았는지 다시 본다(사라졌으면 물은 것으로 적지 않는다). */
+export async function undeliveredNote(ctx: Pick<MergeCtx, "store" | "flows" | "git">, projectId: string, still: () => boolean = () => true): Promise<string | null> {
+  const { store } = ctx, rows = (await undelivered(ctx, projectId)).filter(wt => nags(store)[wt.id]?.head !== wt.doneHead);
+  if (!rows.length || !still()) return null;
+  for (const wt of rows) saveNag(store, wt.id, { head: wt.doneHead! });
+  return store.renderText(textRef("worktree.undelivered", { list: langsParam(listOf(store, rows, "ko"), listOf(store, rows, "en")) }));
+}
+/** 10분 정리: 잠깐의 까닭으로 막혔던 반영이 풀렸으면 PM 을 한 번 깨운다. 아직 막혀 있으면 다음에 다시 본다. */
+export async function recheckBlocked(ctx: MergeCtx): Promise<void> {
+  const { store, flows } = ctx;
+  for (const [id, nag] of Object.entries(nags(store))) {
+    if (!nag.blocked || ctx.host.closed()) continue;
+    const wt = store.getWorktree(id), lead = wt ? store.getConductor(wt.projectId) : null;
+    if (!wt || !lead || wt.doneHead !== nag.head || !(await undelivered(ctx, wt.projectId)).some(row => row.id === id)) { saveNag(store, id, null); continue; }
+    try {
+      const stuck = await flows.withLock(wt.projectId, LOCK_WAIT.other, async () => {
+        const found = await inspectMerge(ctx, lead, { worktree: id }, { basis: "skip" });
+        // 프로젝트 폴더가 갈라진 다른 브랜치에 서 있으면 카드로만 넣을 수 있다. 막힌 까닭이 풀린 것은 아니다.
+        if (found.ok && found.plan.onto && !found.plan.onto.follows) return true;
+        if (!found.ok) return !found.conflict && (TEMPORARY.has(found.code) || found.code === "merge_member_working");
+        // 본판의 커밋 안 한 변경이 같은 파일이면 검사는 지나도 git 이 합치지 않는다.
+        const local = await baseStatus(ctx.git, found.plan.project.cwd, WT_TIMEOUTS.read);
+        return !local || found.plan.changed.some(file => local.has(file));
+      });
+      if (stuck) continue;
+      saveNag(store, id, { head: nag.head });
+      ctx.host.wakeLead?.(wt.projectId, store.renderText(textRef("worktree.undelivered_free", { list: langsParam(listOf(store, [wt], "ko"), listOf(store, [wt], "en")) })));
+    } catch (error) { if (!(error instanceof ApiError)) ctx.log(`[worktree] ${id}: could not recheck the blocked merge (${(error as Error).message})`); }
+  }
 }
 
 // ---- 도움 ----

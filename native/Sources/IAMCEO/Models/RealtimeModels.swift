@@ -105,8 +105,7 @@ struct CapabilityFlags: Codable, Sendable {
     var secretaryMode: Bool? = nil
     /// 0.3.0: '메인 컴퓨터' 상태(GET /api/host)를 주는 서버. 옛 서버는 없다(그때 홈에 그 카드가 없다).
     var hostStatus: Bool? = nil
-    /// 0.3.0: 팀장별 작업본(GET·PUT /api/projects/:id/worktrees, Project.worktrees, Member.worktree)을 아는 서버. 옛 서버는 없다
-    /// (그때 프로젝트 설정 창에 작업본 줄이 없다).
+    /// 0.3.0: 팀장별 작업본(GET·PUT /api/projects/:id/worktrees, Project.worktrees, Member.worktree)을 아는 서버. 옛 서버는 없다.
     var worktrees: Bool? = nil
     /// 0.3.1(R3): 결정 기록 쓰기(POST …/rules)·지난 기록(?history=1)을 아는 서버. 없거나 false 면 history·POST 를 부르지 않고 메뉴 이름은 '상시 규칙…'.
     var decisionRecord: Bool? = nil
@@ -155,6 +154,7 @@ struct CapabilityFlags: Codable, Sendable {
     var siteLoginView: Bool? = nil
     /// 0.4.0: 모든 프로젝트에 비서가 있는 서버. 비서를 켜고 끄는 일이 없다.
     var secretaryAlways: Bool? = nil
+    var worktreesAlways: Bool? = nil
 }
 /// 0.4.0: 이 서버에서 되는 새 기능. 서버가 true 로 실은 것만 켜진다. 처음 값(모두 꺼짐)은 옛 서버와 같다.
 struct ServerFeatures: Sendable, Equatable {
@@ -191,6 +191,8 @@ struct ServerFeatures: Sendable, Equatable {
     var siteLogin = false
     /// 화면 보며 로그인.
     var siteLoginView = false
+    /// 팀장마다 작업 폴더를 저절로 나눈다. 옛 서버면 설정 창과 팀장 상세의 상태 글이 없다.
+    var worktreesAlways = false
 }
 extension ServerFeatures {
     init(_ flags: CapabilityFlags?) {
@@ -200,7 +202,8 @@ extension ServerFeatures {
                   briefing: flags?.briefing == true, suggestions: flags?.suggestions == true, ownerMemory: flags?.ownerMemory == true,
                   terminalReading: flags?.terminalReading == true,
                   recall: flags?.recall == true, projectMemory: flags?.projectMemory == true,
-                  siteLogin: flags?.siteLogin == true, siteLoginView: flags?.siteLoginView == true)
+                  siteLogin: flags?.siteLogin == true, siteLoginView: flags?.siteLoginView == true,
+                  worktreesAlways: flags?.worktreesAlways == true)
     }
 }
 

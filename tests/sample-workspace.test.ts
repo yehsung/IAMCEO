@@ -756,7 +756,7 @@ function sampleCapabilities(response: { capabilities?: Record<string, unknown> }
   // 0.4.0: 샘플의 터미널은 그림이라 지난 내용 보기 연결이 없다.
   // 0.4.0: 샘플에는 비서가 없는 견본 프로젝트가 남아 있다. '모든 프로젝트가 비서와 일한다'(secretaryAlways)를 싣지 않아 그 프로젝트는 예전 화면으로 보인다.
   // 샘플에 비서 모드 프로젝트 견본(명세 §5)을 넣는 담당이 그 기능을 흉내 내면 해당 표지를 여기서 빼지 않게 고친다.
-  const { windowedState: _windowed, archiveLite: _archiveLite, hostStatus: _hostStatus, worktrees: _worktrees,
+  const { windowedState: _windowed, archiveLite: _archiveLite, hostStatus: _hostStatus, worktrees: _worktrees, worktreesAlways: _worktreesAlways,
     terminalReading: _terminalReading, decisionRecord: _decisionRecord, decisionReanswer: _decisionReanswer, secretaryChat: _secretaryChat, secretaryAlways: _secretaryAlways, ...capabilities } = response.capabilities ?? {};
   return { ...response, capabilities };
 }

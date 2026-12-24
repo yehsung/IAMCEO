@@ -181,7 +181,7 @@ final class AppStore: ProjectManagementStore {
     var serverCapabilitiesAnswered = false
     /// 이번 연결에서 닫은 안내 카드. 다른 기기의 답이 늦게 와도 다시 띄우지 않는다.
     var secretaryIntroClosed = false
-    /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 프로젝트 설정 창의 '팀장별 작업본' 줄을 이것으로 보인다.
+    /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 되돌리기 화면의 안내를 이것으로 보인다.
     var serverWorktrees = false
     /// 0.3.1: 서버가 비서 대화 칸의 새 칸(빠른 답·기억 칩·요청 요약·하는 일)을 싣는가(capabilities.secretaryChat).
     /// 아니면(옛 서버) 비서 칸 머리의 상태 줄을 숨긴다. 말풍선과 읽는 중 세 단계는 그대로 보인다.
@@ -213,9 +213,6 @@ final class AppStore: ProjectManagementStore {
     var serverDecisionRecord = false
     /// 0.3.1(R4): 서버가 비서가 답한 결재의 '다르게 답하기'를 받는가(capabilities.decisionReanswer). 아니면 단추를 숨긴다.
     var serverDecisionReanswer = false
-    /// 0.3.0: 이 연결의 서버가 작업본 설정 PUT 을 worktree_writes_disabled 로 거절했다(라이브 홈이 아닌 시험 서버).
-    /// Project.worktrees(writable 칸)가 없는 프로젝트에서도 그 뒤로는 스위치를 회색으로 둔다. 다시 붙으면 지운다.
-    var worktreeWritesRefused = false
     /// 0.3.0: 서버가 '메인 컴퓨터' 상태(GET /api/host)를 주는가(capabilities.hostStatus). nil 은 이번 연결에서 아직 모름(조회 전·조회 실패).
     /// 홈 카드(HostStatusPanel)는 따로 묻지 않고 이 값(없으면 hostStatusSupported 의 기억)을 읽는다. 같은 서버로 다시 붙는 동안은 두고,
     /// 다른 서버로 바꾸거나 나가면 지운다.
@@ -741,7 +738,7 @@ final class AppStore: ProjectManagementStore {
         serverDecisionRecord = false; serverDecisionReanswer = false
         serverGlance = false; serverGlancePush = false; serverNoticePreview = false; serverRequestItems = false
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
-        serverWorktrees = false; worktreeWritesRefused = false
+        serverWorktrees = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
         if !sameServer { serverSecretaryAlways = false; secretaryIntroClosed = false; serverCapabilitiesAnswered = false; serverHostStatus = nil; programs.reset(); github.reset(); siteLogins.reset(); recallMemory = false }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }

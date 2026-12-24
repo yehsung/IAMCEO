@@ -179,7 +179,7 @@ extension AppStore {
             let always = capabilities.capabilities?.secretaryAlways == true
             if serverSecretaryAlways != always { serverSecretaryAlways = always }
             if !serverCapabilitiesAnswered { serverCapabilitiesAnswered = true }
-            // 0.3.0: 팀장별 작업본을 아는 서버. 옛 서버면 프로젝트 설정 창에 그 줄이 없다.
+            // 0.3.0: 팀장별 작업본을 아는 서버. 저절로 나누는지는 serverFeatures.worktreesAlways 다.
             let worktrees = capabilities.capabilities?.worktrees == true
             if serverWorktrees != worktrees { serverWorktrees = worktrees }
             // 0.3.1: 비서 대화 칸의 새 칸을 싣는 서버. 옛 서버면 비서 칸 머리의 상태 줄이 없다.

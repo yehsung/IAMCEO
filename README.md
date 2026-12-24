@@ -121,7 +121,7 @@ The iPhone app has five tabs: Aing, Inbox, Team, Files and Status. On Mac your p
 - **Restore points** — in a git repository, put the files a staff member changed back to how they were before an earlier instruction. Files over 5 MB and commit history are not restored.
 - **GitHub** — in projects where you turn it on, press a card to push a branch or open a pull request, and hand issues to the team. Uses the `gh` log-in on your Mac.
 - **Preview** — open a screen the team is running in the Mac app, mark it up and send your feedback.
-- **Start with the recommendation** — in projects with per-staff worktrees, when you turn this on and your answer is late, Claude or Gemini staff start on the recommended option, for reversible work only. Nothing is merged until you answer.
+- **Start with the recommendation** — in git projects, when you turn this on and your answer is late, Claude or Gemini staff working in their own folder start on the recommended option, for reversible work only. Nothing is merged until you answer.
 - **Deliver messages while working** — a Claude staff member reads your message as soon as the current step ends, not after the whole job.
 
 ## What is different
@@ -151,8 +151,8 @@ Only what the code actually does.
 
 **What it does not do**
 
-- **No separate working folder per staff member, unless you turn it on.** At first, staff in a project share the project folder. The lead is instructed to send work that touches the same files to the same staff member, but nothing locks files. If you turn on **Per-staff worktrees** in Project settings (git repositories only), each newly started staff member works in its own worktree at `.worktrees/<name>` inside the project. A guard against risky git commands and edits to the main copy comes with it; it is a safety net, not isolation → [Security](docs/security.en.md).
-- **No merging on its own.** Only in projects with worktrees on, and only when you say so (or you turn on **Lead merges on its own**), staff commits are merged into the base branch. Conflicts are returned as a file list, not resolved, and merging never pushes.
+- **Separate folders, not full isolation.** In a git project each staff member gets their own work folder at `.worktrees/<name>` inside the project, with no setting, and folders are cleared once they're no longer needed. Hooks also block risky git commands and writes to the original folder, but they aren't a wall. If the project isn't a git repository, has submodules, or storage is low, staff share the project folder and you're told why. Staff who were already there get a folder the next time they need to edit files → [Security](docs/security.en.md)
+- **No merging on its own.** Finished work goes into the base branch when you say so or tap the merge card. Conflicts are returned as a file list, not resolved, and merging never pushes.
 - **No sandbox of its own.** Agents run as your macOS user with the permission mode you chose → [Security](docs/security.en.md).
 
 ## How it works
@@ -204,7 +204,7 @@ You do. But part of that is enforced by the server and part is a promise the age
 | When the PM quotes you to staff, the server compares the quote with your original words and marks it confirmed or unconfirmed. | **Server** |
 | Your answer to a decision goes straight to the staff member who asked. The PM cannot reword it on the way. If you answer in the chat with the assistant, it can answer the card for you with your words; the card says so, and you can answer again. | **Server** |
 | A file an agent uploads must be inside its working folder. Secret folders, key files and IAMCEO's own data are refused. | **Server** |
-| Committing, pushing, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in projects with per-staff worktrees, and pushing or deploying before you answer while work runs on a recommendation |
+| Committing, pushing, deleting, sending anything outside and spending money happen only after a sentence from you. | **Instructions** — a promise the agents follow, not a block. As a safety net, hooks also block two things: risky git commands such as a force push in git projects, and pushing or deploying before you answer while work runs on a recommendation |
 | The assistant passes work to the PM instead of reading files or running commands. | **Instructions** — the assistant also runs in the project folder with the same permission mode as other sessions |
 
 Commits depend on Project settings. In a new project, staff commit the work you gave them without asking. In a project updated to 0.4.0 from a version without the assistant, they still ask first. Staff working in their own work folder commit inside it without asking, and ask before the work is merged. Pushing and deploying are always asked about.

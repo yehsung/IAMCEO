@@ -43,8 +43,10 @@ struct Project: Codable, Sendable, Identifiable, Equatable {
     var memberTools: MemberTools? = nil
     /// 0.3.0 비서 모드. 서버는 켠 프로젝트에만 싣는다. 꺼졌거나 옛 서버면 nil 이라 대화 화면은 지금 그대로다.
     var secretary: ProjectSecretary? = nil
-    /// 0.3.0 팀장별 작업본. 서버는 쓰는 중인 프로젝트(켜짐, 또는 끈 뒤 남은 작업본이 있음)에만 싣는다. 없으면 화면은 지금 그대로다.
+    /// 0.3.0 팀장별 작업본. 서버는 쓰는 중인 프로젝트(나누고 있거나 남은 작업본이 있음)에만 싣는다.
     var worktrees: ProjectWorktrees? = nil
+    /// 0.4.0: 폴더를 나누지 못하고 프로젝트 폴더를 함께 쓰는 까닭. 나누거나 아직 모르거나 옛 서버면 nil.
+    var worktreesOff: WorktreesOff? = nil
     /// 0.4.0: 예약의 수와 다음 시각. 예약을 만든 적이 없거나 옛 서버면 nil.
     var schedules: ProjectSchedules? = nil
     /// 0.4.0: 비서처럼 쓰는 본사. 프로젝트이거나 옛 서버면 nil(본사는 지금 화면 그대로다).
@@ -218,6 +220,7 @@ extension Project {
         memberTools = try? c.decodeIfPresent(MemberTools.self, forKey: ModelKey("memberTools"))
         secretary = c.lenient(ProjectSecretary.self, forKey: ModelKey("secretary"))
         worktrees = c.lenient(ProjectWorktrees.self, forKey: ModelKey("worktrees"))
+        worktreesOff = c.lenient(WorktreesOff.self, forKey: ModelKey("worktreesOff"))
         schedules = c.lenient(ProjectSchedules.self, forKey: ModelKey("schedules"))
         hqSecretary = c.lenient(HqSecretary.self, forKey: ModelKey("hqSecretary"))
         flow = c.lenient(ProjectFlow.self, forKey: ModelKey("flow"))

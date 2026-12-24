@@ -586,6 +586,7 @@ function worktreesCheck(w: WorktreeDoctorFacts, lang: DoctorLang): DoctorCheck {
       ...(p.removing ? [t(lang, `지우는 중 ${p.removing}`, `removing ${p.removing}`)] : []),
       ...(p.merging ? [t(lang, `반영 일지 ${p.merging}`, `merge journal ${p.merging}`)] : []),
       ...(p.prunable ? [`prunable ${p.prunable}`] : []),
+      ...(p.others ? [t(lang, `IAMCEO 가 만들지 않은 작업본 ${p.others}(건드리지 않습니다)`, `worktrees not made by IAMCEO ${p.others} (left alone)`)] : []),
       ...(p.othersIamceo ? [t(lang, `IAMCEO 가 만들지 않은 iamceo/ 작업본 ${p.othersIamceo}`, `iamceo/ worktrees not made by IAMCEO ${p.othersIamceo}`)] : []),
       ...(p.buildKb ? [t(lang, `빌드 폴더 ${gb(p.buildKb * 1024)}`, `build folders ${gb(p.buildKb * 1024)}`)] : []),
       ...(p.outFiles ? [t(lang, `산출물 ${p.outFiles}개`, `${p.outFiles} output files`)] : []),

@@ -60,7 +60,7 @@ import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from ".
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
 import { retireDecision } from "./decision-retire.ts";
 import { exportProjectZip, removeDeletedProjectFiles } from "./lifecycle/project-data.ts";
-import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult } from "../shared/types.ts";
+import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult, WorktreeOutputs } from "../shared/types.ts";
 import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { noteAgentTools } from "./flows/checks.ts";
 import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
@@ -1113,6 +1113,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         hostStatus: true,
         // 0.3.0: 팀장별 작업본(PUT·GET /api/projects/:id/worktrees, Project.worktrees, Member.worktree, …/worktrees/:wid/archive).
         worktrees: true,
+        // 0.4.0: 설정 없이 늘 나눈다(PUT 은 pmMayMerge 만 듣는다. Project.worktreesOff 가 안 되는 까닭).
+        worktreesAlways: true,
         // 0.3.1: 결정 기록 쓰기·지난 기록(R3: POST·?history=1·mode), 결재 다시 답하기(R4: POST /api/decisions/:id/reanswer·reanswerableUntil),
         // 비서 대화 칸의 새 칸(R1·R2·R5: reply.doing·readAt·replyId·slow, Message.choices·replyTo·memory, 요청 카드). 새 앱은 이 값이 있을 때만 그 단추·칸을 쓴다.
         decisionRecord: true,
@@ -1552,6 +1554,13 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         if (error instanceof WorktreeArchiveRefused) return Response.json({ error: error.message, code: error.code, ...error.detail }, { status: 409 });
         throw error;
       }
+    }),
+    route("POST", "/api/projects/:id/worktrees/outputs/clear", async (req, url, [id]) => {
+      strictQuery(url, []);
+      store.requireProject(id!);
+      await parseBody(req, z.strictObject({}));
+      if (!orch.clearWorktreeOutputs) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      return Response.json(await orch.clearWorktreeOutputs(id!) satisfies WorktreeOutputs);
     }),
     // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----
     ...flowRoutes(kit),

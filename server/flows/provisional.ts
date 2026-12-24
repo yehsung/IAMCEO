@@ -117,16 +117,26 @@ export class ProvisionalFlows {
     const member = this.port.store.getMember(memberId), found = member ? this.readGuard(member) : null;
     if (!member || !found) { if (decisionId) throw new Error("명령 막기 설정이 없습니다"); return; }
     if ((found.guard.ctx.provisional ?? null) === decisionId) return;
-    const { provisional, ...ctx } = found.guard.ctx, runDir = join(this.port.home, "run");
+    const { provisional, ...ctx } = found.guard.ctx;
     const next: GitGuardConfig = { v: 1, ctx: { ...ctx, ...(decisionId ? { provisional: decisionId } : {}) }, texts: guardTexts(textLang(this.port.store.getSettings().reportLanguage)) };
+    this.writeGuard(member, found.file, next, !!decisionId);
+  }
+  /** 떠 있는 세션의 막기 설정을 통째로 바꾼다(작업본을 붙인 때). 설정 없이 띄운 세션이면 아무것도 하지 않는다. */
+  replaceGuard(member: Member, next: GitGuardConfig): void {
+    let file: Record<string, unknown>;
+    try { file = JSON.parse(readFileSync(this.file(member), "utf8")) as Record<string, unknown>; } catch { return; }
+    if (((member.cli === "gemini" ? file.gitGuard : file) as GitGuardConfig | undefined)?.v === 1) this.writeGuard(member, file, next, true);
+  }
+  private writeGuard(member: Pick<Member, "id" | "cli">, file: Record<string, unknown>, next: GitGuardConfig, script: boolean): void {
+    const runDir = join(this.port.home, "run");
     if (member.cli === "gemini") {
-      if (decisionId) writeGeminiToolHook(runDir, { ownServers: geminiOwnMcpServers(this.port.home) }, true, !!found.file.build);
+      if (script) writeGeminiToolHook(runDir, { ownServers: geminiOwnMcpServers(this.port.home) }, true, !!file.build);
       const path = this.file(member), tmp = `${path}.${crypto.randomUUID()}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify({ ...found.file, gitGuard: next })}\n`, { mode: 0o600 });
+      writeFileSync(tmp, `${JSON.stringify({ ...file, gitGuard: next })}\n`, { mode: 0o600 });
       renameSync(tmp, path);
     } else {
-      if (decisionId) writeGitGuardHook(runDir);
-      writeGitGuardConfig(runDir, memberId, next);
+      if (script) writeGitGuardHook(runDir);
+      writeGitGuardConfig(runDir, member.id, next);
     }
   }
 

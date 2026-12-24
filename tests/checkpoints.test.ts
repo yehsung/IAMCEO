@@ -462,8 +462,8 @@ test("반영한 뒤에도 자기 일은 되돌릴 수 있고, 함께 들어온 �
   expect([readFileSync(join(one.wt.path, "a.txt"), "utf8"), readFileSync(join(one.wt.path, "b.txt"), "utf8"), head(t.work), head(one.wt.path)]).toEqual(["0", "2", base, base]);
 
   // 프로젝트 폴더를 함께 쓰는 팀장이 일하는 사이 서버가 반영한 파일은 그 팀장의 것이 아니다.
-  await t.orch.setWorktreeMode(t.project.id, { enabled: false }); await projectFlows(t.store).set(t.project.id, { checkpoints: true });
-  const shared = (await t.orch.addMember(t.project.id, { name: "공용", handle: "shared" })).member;
+  t.store.setWorktreeAuto(t.project.id, { ok: false, code: "worktree_not_git", base: "main", at: 1 }); await projectFlows(t.store).set(t.project.id, { checkpoints: true });
+  const shared = (await t.orch.addMember(t.project.id, { name: "공용", handle: "shared", workspace: "shared" })).member;
   await t.orch.pump(shared.id);
   await t.turn(shared, "공용의 일", async () => {
     write(t.work, { "c.txt": "공용" });

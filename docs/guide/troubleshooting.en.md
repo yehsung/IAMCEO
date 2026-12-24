@@ -86,6 +86,12 @@ The server could not confirm whether your message reached the CLI. Press 다시 
 
 The engine that holds the staff terminals is not answering or has the wrong version. If it stays that way, restart the Mac. When the server is back, it reopens the sessions that were switched off one at a time, the assistant and PM first, in the same conversations.
 
+### A staff member does not get their own work folder
+
+In a git project each staff member gets a work folder at `.worktrees/<name>`. When that isn't possible they share the project folder, and the reason appears under **팀장별 작업 폴더** (Staff work folders) in project settings or in that staff member's activity: the project isn't a git repository, isn't the top folder of the repository, has no commits yet, has submodules, git is older than 2.38, less than 15 GB of storage is free, or too many work folders are in use (up to 16 per project and 24 on this Mac). Once it's fixed, folders are used again within about 10 minutes.
+
+If making the folders is itself the problem, start the server with the environment variable `IAMCEO_WORKTREES=0` to pause it. Existing folders, and the staff working in them, stay as they are.
+
 ### The app and the server do not match
 
 The app shows a notice only when the two really do not match, and it tells the two cases apart:

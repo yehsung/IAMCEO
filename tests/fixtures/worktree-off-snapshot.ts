@@ -115,6 +115,9 @@ export async function captureOffSnapshot(hooks: OffSnapshotHooks = {}): Promise<
   // 이 고정본은 비서도 작업본도 없던 때의 모양이다. 서버가 저절로 비서로 옮기지 않게 분명히 끈다(0.4.0).
   const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
     providerHomes: { claudeHome: config.claudeHome, codexHome: config.codexHome }, worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }) } as ConstructorParameters<typeof Orchestrator>[0]);
+  // 0.4.0: git 프로젝트면 저절로 작업본을 준다. 이 고정본은 줄 수 없는 저장소의 모양이라, 모으는 동안 자격을 보지 않는다.
+  const flows = (orch as unknown as { worktrees?: { refreshEligibility?: unknown } }).worktrees;
+  if (flows?.refreshEligibility) flows.refreshEligibility = async () => null;
   const labels = new Map<string, string>();
   const anyOrch = orch as unknown as Record<string, (...args: unknown[]) => unknown>;
   const launchOf = (member: Member, project: Project): RunnerMember =>
@@ -166,6 +169,7 @@ export async function captureOffSnapshot(hooks: OffSnapshotHooks = {}): Promise<
     // 0.3.1(C9): 라이브 홈이 아닌 홈의 Gemini 비서 MCP 서버 이름에는 홈 해시가 붙는다(시험 홈마다 다르다). 자리표로 바꿔 견준다.
     for (const name of readdirSync(join(home, "run")).filter(n => n.endsWith(".mjs")).sort()) runScripts[name] = createHash("sha256").update(readFileSync(join(home, "run", name), "utf8").split(home).join("<HOME>").replace(SECRETARY_SERVER_HASHED, SECRETARY_SERVER_LABEL)).digest("hex");
     if (hooks.afterSecretary) {
+      if (flows) delete flows.refreshEligibility;
       await hooks.afterSecretary(orch, b);
       secretaryAfter = one(secretary.id);
     }

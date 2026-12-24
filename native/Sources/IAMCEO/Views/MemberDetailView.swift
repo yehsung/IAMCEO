@@ -898,7 +898,8 @@ struct MemberDetailView: View {
             if let command {
                 Divider()
                 // 0.3.0: 치워 둔 작업본(removed)은 폴더가 없어 명령이 그 자리로 가지 못한다. 앱에서 깨우면 서버가 같은 자리에 다시 만든다.
-                let removed = m.worktree?.isRemoved == true
+                // 하던 대화에 폴더를 붙여 받은 팀장의 세션은 프로젝트 폴더에 있어 명령이 그대로 된다.
+                let removed = m.worktree.map { $0.isRemoved && $0.folder == m.cwd } == true && !command.attached
                 Button { copyTerminalCommand(m, command: command) } label: { Label("터미널 명령 복사", systemImage: "doc.on.doc") }
                     .disabled(removed)
                     .help(removed ? WorktreeText.removedNote
@@ -950,25 +951,28 @@ struct MemberDetailView: View {
             DisclosureGroup(isExpanded: $configOpen) {
                 VStack(alignment: .leading, spacing: 10) {
                     if !m.cwd.isEmpty {
+                        // 하던 대화에 작업 폴더를 붙여 받은 팀장은 세션만 프로젝트 폴더에 있다. 실제로 일하는 폴더를 보인다.
+                        let folder = m.worktree?.folder ?? m.cwd
                         TeamFactRow(label: String(localized: "폴더")) {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(alignment: .center, spacing: 8) {
-                                    Text(m.cwd).font(CEFont.mono).foregroundStyle(CE.ink2)
+                                    Text(folder).font(CEFont.mono).foregroundStyle(CE.ink2)
                                         .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                                        .help(m.cwd)
+                                        .help(folder)
                                     #if os(macOS)
                                     // 0.2.13: 서버가 이 Mac 일 때만 Finder·에디터·터미널 앱으로 연다. 치워 둔 작업본은 폴더가 없다.
-                                    if m.worktree?.isRemoved != true { FolderOpenMenu(path: m.cwd, owner: m.name) }
+                                    if m.worktree?.isRemoved != true { FolderOpenMenu(path: folder, owner: m.name) }
                                     #endif
                                 }
-                                // 0.3.0: 작업본 팀장이면 '자기 작업본 · iamceo/<이름>'(앞섬·미커밋). 기록이 없으면 지금 그대로다.
-                                if let worktree = m.worktree {
-                                    Text(WorktreeText.memberLine(worktree)).font(CEFont.meta).foregroundStyle(CE.ink3)
+                                // 따로 일하는 중인지, 합치지 않은 일이 있는지, 프로젝트 폴더를 함께 쓰는 까닭. 옛 서버면 아무것도 없다.
+                                if let line = m.worktree.map({ WorktreeText.memberLine($0, awake: !["asleep", "offline"].contains(m.status)) })
+                                    ?? WorktreeText.sharedLine(m, project: store.stateProject, always: store.serverFeatures.worktreesAlways) {
+                                    Text(line).font(CEFont.meta).foregroundStyle(CE.ink3)
                                         .fixedSize(horizontal: false, vertical: true)
-                                    if worktree.isRemoved {
-                                        Text(WorktreeText.removedNote).font(CEFont.meta).foregroundStyle(CE.ink3)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
+                                }
+                                if let worktree = m.worktree, !worktree.isRemoved {
+                                    Text(WorktreeText.detail(branch: worktree.branch, ahead: worktree.ahead, dirty: worktree.dirty)).font(CEFont.meta).foregroundStyle(CE.ink3)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }

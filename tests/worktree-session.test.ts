@@ -254,6 +254,18 @@ describe("실행 인자(W8)", () => {
     expect(c.env.IAMCEO_GIT_GUARD).toBe(join(t.home, "run", `${codex.id}.git-guard.json`));
     expect(existsSync(join(t.home, "run", "gitshim", "git"))).toBe(true);
     expect(c.argv.some(a => a.includes("tool_timeout_sec"))).toBe(false);
+    // 이어 열 때는 --add-dir 를 주지 않는다: Codex 0.180 이 받지 않고 꺼진다. 샌드박스가 있으면 같은 폴더를 쓰기 자리로 준다.
+    const files = { systemPromptFile: join(t.home, "rules.md"), mcpConfigFile: join(t.home, "mcp.json") };
+    writeFileSync(files.systemPromptFile, "rules");
+    writeFileSync(files.mcpConfigFile, JSON.stringify({ mcpServers: { iamceo: { command: "/bin/echo", args: ["mcp"], env: {} } } }));
+    const again = (permissionMode: "bypassPermissions" | "default") => providerLaunch({ cli: "codex", id: codex.id, projectId: "p", handle: "search", name: "검색 개선", cwd: cwt.path, sessionId: "0199-a", paneId: null, model: null, effort: null, subagentModel: null,
+      permissionMode, kind: "worker", worktreeLaunch: { role: "own", guard: { v: 1, ctx: { profile: "shared", project: t.work, commonDir: join(t.work, ".git"), base: "main", remotes: [] }, texts: guardTexts("ko") }, addDirs: dirs as string[] } } as RunnerMember, { ...files, resume: true }, { codexBin: "/bin/echo", contextHome: t.home }).argv;
+    for (const mode of ["bypassPermissions", "default"] as const) {
+      expect(again(mode)).not.toContain("--add-dir");
+      expect(again(mode).slice(-2)).toEqual(["resume", "0199-a"]);
+    }
+    expect(again("default")).toContain(`sandbox_workspace_write.writable_roots=[${dirs.map(dir => JSON.stringify(dir)).join(",")}]`);
+    expect(again("bypassPermissions").some(arg => arg.includes("writable_roots"))).toBe(false);
 
     const gemini = await add(t, "문서 정리", "docs", { cli: "gemini" });
     const gwt = t.store.getWorktreeForMember(gemini.id)!;

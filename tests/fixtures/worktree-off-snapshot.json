@@ -543,7 +543,7 @@
   }
  },
  "runScripts": {
-  "iamceo-context-statusline.mjs": "b37b662b26be1c37b8a7bf62e20de071beff0cc988152d7d95f175d57810477b",
+  "iamceo-context-statusline.mjs": "20c113a3145ab82a52a4856d5ce752ae85d85a990946d95841ee8d6daecddd12",
   "iamceo-gemini-hook-recorder.mjs": "fc161a8ed63a2a274c5a402c3a6cba989a25eaa90af5749288cd8d8170aebb5e",
   "iamceo-gemini-statusline.mjs": "b6bb242a283ee006a11c4f9301f788aa2ca0a87608aca28bb056e90d1008c1d4",
   "iamceo-gemini-tool-hook.mjs": "a0d93042102c3561cd3662e374e0698cd9bff9b7c369b4e9cd3ca51acfdef399",

@@ -208,7 +208,7 @@ export async function capturePlain(checks: ChecksRow): Promise<ChecksOffCase> {
 
 /** 비서 모드를 켠 프로젝트: 비서·PM·직원 둘·직접 띄운 직원. checks 는 off 여야 한다. */
 export async function captureSecretary(checks: ChecksRow): Promise<ChecksOffCase> {
-  const t = await secretaryOn(rowsOf(checks));
+  const t = await secretaryOn({ ...rowsOf(checks), secretaryAlways: false });
   const r = recorder(t);
   const { pm, secretary } = t;
   r.labels.set(secretary.id, "secretary").set(pm.id, "pm");

@@ -508,7 +508,7 @@ private struct SiteLoginManualPanel: View {
 enum SiteLoginPreview {
     static var opensBrowser: Bool {
         #if DEBUG
-        CommandLine.arguments.contains("--site-login-browser")
+        LaunchOptions.arguments.contains("--site-login-browser")
         #else
         false
         #endif

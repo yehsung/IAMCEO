@@ -350,7 +350,7 @@ enum SiteLoginText {
         }
         if stage == .viewing { return .init(text: String(localized: "로그인 화면을 열어 두었어요")) }
         if stage == .unsure { return .init(tone: .warning, text: unclear) }
-        if stage == .page { return .init(text: viewOnly(state == nil ? nil : state?.viewOnly)) }
+        if stage == .page { return .init(text: viewOnly(state?.viewOnly)) }
         if let warning { return .init(tone: .warning, text: warning) }
         return unreachable ? .init(text: String(localized: "연결이 끊겼어요. 이어지면 지금 상태를 보여 드릴게요")) : nil
     }

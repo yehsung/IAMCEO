@@ -15,9 +15,12 @@ enum LaunchOptions {
     /// `--stage-hold 0.5`: 아잉이 화면이 퍼지는 중간을 멈춰 화면 사진을 찍는다. `--stage-cycle 20`: 열고 닫기를 되풀이하며 잰다(AingStageMeter).
     static let stageHold = value(after: "--stage-hold").flatMap(Double.init).map { CGFloat($0) }
     static let stageCycle = value(after: "--stage-cycle").flatMap(Int.init)
+    /// `--project hq`: 샘플을 그 프로젝트로 연다.
+    static let sampleProject = value(after: "--project")
     #else
     static let reviewTyping = false
     static let plainSample = false
+    static let sampleProject: String? = nil
     #endif
 
     static func value(after flag: String) -> String? {
@@ -59,13 +62,18 @@ enum LaunchOptions {
                 NSLog("[STAGE] done")
             }
         }
-        // `--show <aing·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
+        // `--show <aing·schedules·aing-profile·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
         if demo, initial == .chat, let shown = value(after: "--show") {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(3))
                 guard let router else { return }
                 switch shown {
                 case "aing": router.openAingStage()
+                case "schedules": router.openSchedules()
+                case "aing-profile":
+                    router.openAingStage()
+                    try? await Task.sleep(for: .milliseconds(900))
+                    router.secretaryCharacter = SecretaryCharacterSelection(projectID: value(after: "--project") ?? SampleSecretaryWorkspace.projectID)
                 case "menu": router.secretaryMenu = true
                 case "decisions": router.pendingDecisions = true
                 case "requests": router.openRequestBoard()

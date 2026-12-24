@@ -34495,6 +34495,46 @@
         }
       }
     },
+    "다른 프로젝트" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other projects"
+          }
+        }
+      }
+    },
+    "예약 다시 읽기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload scheduled tasks"
+          }
+        }
+      }
+    },
+    "예약한 일이 없어요. 비서에게 말하면 여기에 모여요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing scheduled. Ask your assistant and it will show up here"
+          }
+        }
+      }
+    },
+    "예약 관리" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage scheduled task"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

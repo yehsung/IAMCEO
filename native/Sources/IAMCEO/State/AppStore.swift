@@ -757,7 +757,7 @@ final class AppStore: ProjectManagementStore {
             if !capabilitiesLoaded || !syncSupported { seededBootstrap = initial }
             // 샘플은 저장해 둔 화면이 없다. 실행 인자로 연 화면을 지키고 본사 말고 첫 프로젝트를 연다.
             if !sameServer, !isDemo { restoreNavigation() }
-            let saved = isDemo ? initial.projects.first(where: { !$0.isHq })?.id : sameServer ? (previousProject ?? savedProjectID()) : savedProjectID()
+            let saved = isDemo ? LaunchOptions.sampleProject ?? initial.projects.first(where: { !$0.isHq })?.id : sameServer ? (previousProject ?? savedProjectID()) : savedProjectID()
             if sameServer, previousArchive, let saved {
                 await selectArchivedProject(id: saved)
             } else if let project = initial.projects.first(where: { $0.id == saved })

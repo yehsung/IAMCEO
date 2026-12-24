@@ -272,7 +272,7 @@ struct ScheduleEditor: View {
         return draft.zone.secondsFromGMT(for: date) == TimeZone.current.secondsFromGMT(for: date) ? text : String(localized: "\(text) (\(ScheduleText.city(draft.zone)) 시각)")
     }
 
-    private func field(_ title: String, @ViewBuilder _ control: () -> some View) -> some View {
+    private func field<Control: View>(_ title: String, @ViewBuilder _ control: () -> Control) -> some View {
         HStack(spacing: 12) {
             Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
             Spacer(minLength: 8)

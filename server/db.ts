@@ -1455,6 +1455,11 @@ function removePreMigrationBackups(path: string, select: (all: ReturnType<typeof
  */
 export const STATEMENT_CACHE_SIZE = 1_000;
 
+/** 파일이 상하지 않았는가(표의 모양까지. 상한 파일은 오류를 던지기도 한다). */
+function soundDatabase(db: Database): boolean {
+  try { return db.query<{ quick_check: string }, []>("PRAGMA quick_check(1)").get()?.quick_check === "ok"; } catch { return false; }
+}
+
 export function openDb(path: string): Database {
   let backup: string | undefined;
   // 읽기/쓰기 연결은 close만으로도 남아 있던 WAL을 checkpoint할 수 있다.
@@ -1483,7 +1488,10 @@ export function openDb(path: string): Database {
           // 정기 백업·업그레이드 직전 사본과 같이 APFS 복제로 담는다(DB 크기와 상관없이 바로 끝난다). WAL 은 본 파일로 다 옮긴 뒤 복제하므로 사본에 들어 있다.
           // probe 는 열어 둔다: 복제하지 못했을 때 예전 방식이 그대로 이어받는다.
           // VACUUM INTO는 읽기 전용 원본에서도 commit된 WAL을 포함하는 독립 snapshot을 만든다.
-          if (!cloneWorks(path, target) || !cloneDatabase(path, target)) probe.query("VACUUM INTO ?").run(target);
+          // 복제는 상한 곳까지 그대로 담는다. VACUUM INTO 는 DB 를 다 읽어 상했으면 이주 전에 멈췄으므로, 검사가 깨끗하지 않으면 예전 방식에 맡긴다.
+          const cloned = cloneWorks(path, target) && cloneDatabase(path, target);
+          if (cloned && !soundDatabase(probe)) unlinkSync(target);
+          if (!cloned || !existsSync(target)) probe.query("VACUUM INTO ?").run(target);
           chmodSync(target, 0o600);
         } catch (e) {
           // 만들다 만 사본은 되돌리는 데 쓸 수 없고 디스크만 차지한다.

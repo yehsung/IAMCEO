@@ -61,6 +61,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **무거운 빌드를 한 번에 하나씩 돌릴 수 있습니다.** 처음에는 꺼져 있고 설정 → 일반에서 켭니다.
 - **하루 넘게 쉰 팀장은 자동으로 잠듭니다.** 한 명당 약 0.2GB의 메모리를 비웁니다. 대화는 그대로 남고, 일을 맡기면 다시 깨어나 이어서 합니다. 설정에서 시간을 바꾸거나 끕니다.
 - **Claude 팀장이 토큰을 덜 씁니다.** 1만 6천 자가 넘는 명령 출력은 앞부분만 대화에 넣고, 자주 쓰지 않는 기본 스킬은 이름만 싣습니다. 직접 해 둔 Claude 설정은 바꾸지 않습니다.
+- **팀장들이 일하는 동안 Mac을 덜 씁니다.** Claude 상태줄에 직접 만든 프로그램을 쓰면, 화면이 바뀔 때마다 띄우던 것을 길게는 10초에 한 번만 띄웁니다. 그 프로그램이 보여 주는 비용이나 git 브랜치는 조금 늦게 바뀔 수 있습니다.
 - **비서 모드에서 PM에게 하는 보고는 모두 IAMCEO를 거칩니다.** Claude 세션끼리 직접 보낸 메시지는 PM이 받지 않습니다. PM 지침을 고쳐 쓰는 프로젝트에서는 이 내용을 PM 지침 파일(`pm.extra.md`)에도 적으라고 알려 줍니다.
 - **작업본을 만들지 못하면 이유를 알려 줍니다.** 오래 밀려 있던 지난 안내는 새 소식처럼 전하지 않고 정리합니다.
 - **팀장이 정상으로 일하고 있는데 '30분 넘게 전달되지 않았습니다'라고 알리던 문제를 고쳤습니다.** 대화를 압축하는 몇 분이나 서브에이전트를 오래 쓰는 동안에는 경고하지 않습니다. 압축을 마치고 바로 다음 일을 시작한 팀장을 계속 '압축 중'으로 보던 것도 고쳤습니다.
@@ -430,6 +431,7 @@ Team
 - **Heavy builds can run one at a time.** Off at first; turn it on in Settings → General.
 - **Staff that rest for over a day go to sleep on their own.** This frees about 0.2 GB of memory each. The conversation stays and reopens when you give them work. Change the time or turn it off in Settings.
 - **Claude staff use fewer tokens.** Only the beginning of command output over 16,000 characters goes into the conversation, and built-in skills that are hardly used are listed by name only. Claude settings you chose yourself are left alone.
+- **Your Mac does less work while staff are busy.** If you use your own status line program in Claude, it now runs as seldom as once every 10 seconds instead of on every update, so the cost or git branch it shows can lag a little.
 - **In assistant mode every report to the PM goes through IAMCEO.** The PM no longer takes messages sent directly between Claude sessions. If you edit the lead's rules, you are told to add them to `pm.extra.md` too.
 - **When a worktree can't be created, you see why.** Old notices that waited too long are withdrawn instead of arriving as if they were new.
 - **Fixed "not delivered for over 30 minutes" warnings while staff were working normally.** There is no warning during the few minutes it takes to compact a conversation, or during long subagent work. Staff who went straight on to the next task after compacting are no longer shown as still compacting.

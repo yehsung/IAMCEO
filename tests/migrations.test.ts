@@ -422,6 +422,22 @@ describe("append-only migrations", () => {
       }
     });
 
+    test("상한 DB 는 복제가 되어도 예전처럼 이주 전에 멈추고, 만들다 만 파일이 없다", () => {
+      const f = fixture(), raw = historicalDb(f.path, last);
+      raw.exec("CREATE TABLE padding (id INTEGER PRIMARY KEY, body TEXT)");
+      const add = raw.query("INSERT INTO padding (body) VALUES (?)");
+      for (let i = 0; i < 200; i++) add.run("가".repeat(500));
+      raw.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      const size = raw.query<{ page_size: number }, []>("PRAGMA page_size").get()!.page_size, pages = raw.query<{ page_count: number }, []>("PRAGMA page_count").get()!.page_count;
+      raw.close();
+      // 이주가 읽지 않는 표의 잎 하나를 못 쓰게 한다.
+      const bytes = readFileSync(f.path); bytes.fill(0xff, (pages - 2) * size, (pages - 1) * size); writeFileSync(f.path, bytes);
+      const failed = open(f.path);
+      expect(failed.error?.message).toContain("마이그레이션 전 백업을 만들지 못했습니다");
+      expect(failed.vacuums).toBe(1);
+      expect(backups(f.runtime)).toEqual([]);
+    });
+
     test("둘 다 실패하면 이주하지 않고 원본의 내용이 그대로이며, 만들다 만 파일이 없다", () => {
       for (const clone of ["all", "db"] as const) {
         const f = crashed();

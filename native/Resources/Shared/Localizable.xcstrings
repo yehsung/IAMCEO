@@ -4800,6 +4800,16 @@
         }
       }
     },
+    "Mac 앱 주소 복사" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Mac app link"
+          }
+        }
+      }
+    },
     "Mac 없이 화면을 둘러봅니다. 예시 데이터이며, 보내기·결재 같은 변경은 이 기기 안에서만 반영됩니다." : {
       "comment" : "U(F8) iPhone 연결 화면의 '샘플로 둘러보기' 아래 설명",
       "localizations" : {
@@ -5073,6 +5083,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turn on Tailscale"
+          }
+        }
+      }
+    },
+    "Tailscale의 MagicDNS가 필요합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale's MagicDNS is needed"
           }
         }
       }
@@ -18159,6 +18179,26 @@
         }
       }
     },
+    "이 Mac에 Tailscale을 설치하고 켠 뒤 다시 만드세요. iPhone도 같은 계정으로 로그인해야 합니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install Tailscale on this Mac, turn it on, then make the QR again. Your iPhone must be signed in to the same account."
+          }
+        }
+      }
+    },
+    "이 Mac에 Tailscale이 필요합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac needs Tailscale"
+          }
+        }
+      }
+    },
     "이 Mac에 연결할까요?" : {
       "localizations" : {
         "en" : {
@@ -18251,6 +18291,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stops only IAMCEO on this Mac. The other Mac's server you're connected to is untouched. Data is kept"
+          }
+        }
+      }
+    },
+    "이 Mac의 Tailscale 이름을 찾지 못했습니다. iPhone은 숫자로 된 주소에 연결할 수 없습니다. Tailscale 관리 화면의 DNS 설정에서 MagicDNS가 꺼져 있으면 켜고 다시 만드세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't find this Mac's Tailscale name, and an iPhone can't connect to a numeric address. If MagicDNS is off in the DNS settings of the Tailscale admin console, turn it on and make the QR again."
           }
         }
       }
@@ -27562,6 +27612,16 @@
         }
       }
     },
+    "처음이라면 Mac에 IAMCEO를, Mac과 iPhone 모두에 Tailscale을 설치해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First time? Install IAMCEO on your Mac, and Tailscale on both your Mac and iPhone."
+          }
+        }
+      }
+    },
     "로그인 마치기" : {
       "comment" : "0.2.8 AI 계정 로그인(설정 → AI 모델 → AI 계정, 로그인 시트, 사용 한도 카드)",
       "localizations" : {
@@ -27903,6 +27963,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Update it yourself in Terminal on the Mac: %@"
+          }
+        }
+      }
+    },
+    "이 QR에는 iPhone에서 연결할 수 있는 주소가 없습니다. Tailscale 관리 화면의 DNS 설정에서 MagicDNS를 켠 뒤 Mac에서 새 QR을 만들어 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This QR has no address an iPhone can connect to. Turn on MagicDNS in the DNS settings of the Tailscale admin console, then make a new QR on the Mac."
           }
         }
       }
@@ -33917,6 +33987,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tailscale off"
+          }
+        }
+      }
+    },
+    "Tailscale 받기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Tailscale"
           }
         }
       }

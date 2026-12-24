@@ -168,6 +168,35 @@ final class TailnetGuardTests: XCTestCase {
         XCTAssertEqual(slow.recorder.requests.count, 1)
     }
 
+    /// MagicDNS 가 꺼진 tailnet 의 QR 에는 http://100.x 뿐이고 iPhone 은 그 요청을 보내기 전에 막는다. '코드가 이미 쓰였을 수 있다'고 하지 않는다.
+    func testPlainAddressBlockedByTheSystemPointsToMagicDNS() async throws {
+        let blocked = TailnetStubProtocol.session { request in
+            if request.url?.host == "sample-mac.tail0000.ts.net" { throw URLError(.cannotFindHost) }
+            throw URLError(.appTransportSecurityRequiresSecureConnection)
+        }
+        defer { blocked.close() }
+        let plain = PairingLink(code: "AB23CD45", urls: [URL(string: "http://100.64.0.7:45123")!])
+        do { _ = try await PairingClient.claim(plain, device: "iPhone", session: blocked.session, tailnetConnected: { true }); XCTFail("막힌 주소로 연결했다") }
+        catch { XCTAssertEqual((error as? APIError)?.message, PairingClient.magicDNSMessage) }
+        // 이름 주소가 있었는데 닿지 못한 것이면 MagicDNS 탓을 하지 않는다.
+        let named = PairingLink(code: "AB23CD45", urls: [URL(string: "http://sample-mac.tail0000.ts.net:45123")!, URL(string: "http://100.64.0.7:45123")!])
+        do { _ = try await PairingClient.claim(named, device: "iPhone", session: blocked.session, tailnetConnected: { true }); XCTFail("막힌 주소로 연결했다") }
+        catch { XCTAssertNotEqual((error as? APIError)?.message, PairingClient.magicDNSMessage) }
+    }
+
+    func testMacShowsWhatIsMissingInsteadOfAnUnusableQR() throws {
+        let plain = URL(string: "http://100.64.0.7:7878")!, named = URL(string: "http://sample-mac.tail0000.ts.net:7878")!
+        XCTAssertEqual(PairingReadiness(urls: [named, plain], tailnetSeen: true), .ready)
+        XCTAssertEqual(PairingReadiness(urls: [URL(string: "https://sample-mac.tail0000.ts.net")!], tailnetSeen: nil), .ready)
+        XCTAssertEqual(PairingReadiness(urls: [plain], tailnetSeen: true), .needsMagicDNS)
+        XCTAssertEqual(PairingReadiness(urls: [], tailnetSeen: true), .tailscaleOff)
+        XCTAssertEqual(PairingReadiness(urls: [], tailnetSeen: false), .needsTailscale)
+        // 옛 서버는 tailnetSeen 을 보내지 않는다. 그때는 예전 안내다.
+        let old = try JSONDecoder().decode(PairStart.self, from: Data(#"{"code":"AB23CD45","expiresAt":"2026-12-25T00:00:00.000Z","ttlSeconds":300,"urls":[]}"#.utf8))
+        XCTAssertNil(old.tailnetSeen)
+        XCTAssertEqual(PairingReadiness(urls: [], tailnetSeen: old.tailnetSeen), .tailscaleOff)
+    }
+
     @MainActor func testConnectingWhileTailscaleIsOffSaysSoAndSendsNothing() async throws {
         let stub = TailnetStubProtocol.session { _ in pong }
         defer { stub.close() }

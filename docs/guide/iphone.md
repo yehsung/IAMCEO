@@ -8,7 +8,7 @@ iPhone 앱은 내 Mac의 IAMCEO 서버에 [Tailscale](https://tailscale.com)을 
 
 - **iPhone 앱:** [App Store에서 받습니다](https://apps.apple.com/app/id6831782194). iPhone 전용이고 iOS 17 이상입니다. iPad는 지원하지 않습니다.
 - **Tailscale:** Mac과 iPhone에 Tailscale을 설치하고 **같은 계정**으로 로그인해 켭니다.
-- **MagicDNS:** Tailscale 관리 화면의 DNS 설정에서 MagicDNS가 켜져 있어야 합니다(새로 만든 tailnet은 처음부터 켜져 있습니다). iPhone은 `100.x.x.x` 숫자 주소로 가는 암호화되지 않은 연결을 막기 때문에, 앱은 `<기기 이름>.<tailnet>.ts.net` 이름으로 붙습니다.
+- **MagicDNS:** Tailscale 관리 화면의 DNS 설정에서 MagicDNS가 켜져 있어야 합니다(새로 만든 tailnet은 처음부터 켜져 있습니다). iPhone은 `100.x.x.x` 숫자 주소로 가는 암호화되지 않은 연결을 막기 때문에, 앱은 `<기기 이름>.<tailnet>.ts.net` 이름으로 붙습니다. Mac 앱의 QR 창은 Tailscale이 꺼져 있거나 이름 주소를 찾지 못하면 QR 대신 무엇을 켜야 하는지 알려 줍니다(0.4.0).
 - **Mac 서버가 켜져 있어야 합니다.** Mac 앱에서 **이 Mac에서 시작**을 한 번 눌러 두면 Mac을 켤 때마다 서버가 뜹니다.
 
 ## 연결하기
@@ -28,7 +28,7 @@ iPhone 앱은 내 Mac의 IAMCEO 서버에 [Tailscale](https://tailscale.com)을 
 - **공용 접속 코드** 줄은 이 Mac의 앱, 코드를 손으로 넣은 기기, 그리고 기기별 열쇠가 생기기 전에 QR로 연결한 iPhone입니다. 이 줄은 한 대씩 끊을 수 없고, Mac에서 접속 코드를 바꾸면 끊깁니다. 예전에 연결한 iPhone도 새 QR로 한 번 다시 연결하면 따로 끊을 수 있는 줄로 옮겨 갑니다.
 - **최근 실패한 시도**는 지난 7일 동안 틀린 코드나 끊은 기기로 들어오려 한 횟수입니다. 기록에는 주소와 시각만 남고 코드는 남지 않습니다.
 
-QR 대신 주소와 접속 코드를 직접 넣을 수도 있습니다(iPhone 첫 화면의 **주소와 접속 코드를 직접 입력**). 연결 화면 맨 아래의 명령을 복사해 Mac의 터미널에서 실행하면 주소와 접속 코드가 나옵니다. 앱이 그 Mac의 서버가 앱 안에서 도는 것을 알면(전에 연결한 적이 있거나, 같은 Mac의 Mac 앱이면) 명령은 앱 안 경로(`/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo open`)로 나오고, 모를 때는 `iamceo open`으로 나옵니다. `iamceo`를 줄여 쓰는 이름으로 등록해 두지 않았다면 앱 안 경로로 실행합니다 → [시작하기](getting-started.md#명령줄-도구)
+QR 대신 주소와 접속 코드를 직접 넣을 수도 있습니다(iPhone 첫 화면의 **주소와 접속 코드를 직접 입력**). 연결 화면 맨 아래의 명령을 복사해 Mac의 터미널에서 실행하면 주소와 접속 코드가 나옵니다. 앱이 그 Mac의 서버가 앱 안에서 도는 것을 알면(전에 연결한 적이 있거나, 같은 Mac의 Mac 앱이면) 그 경로로 나오고, 아직 모를 때도 앱 안 경로(`/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo open`)로 나옵니다. 앱 없이 소스로 서버를 돌리는 Mac이면 `iamceo open`을 실행합니다 → [시작하기](getting-started.md#명령줄-도구)
 
 연결하기 전에 앱 언어를 바꾸려면 첫 화면 맨 아래(개인정보 처리방침 옆)의 **언어** 메뉴에서 자동, 한국어, English 가운데 고릅니다. 바꾼 언어는 앱을 완전히 닫았다가 다시 열면 보입니다 → [시작하기](getting-started.md#앱-언어)
 

@@ -8,7 +8,7 @@ The iPhone app reaches the IAMCEO server on your Mac through [Tailscale](https:/
 
 - **The iPhone app:** [get it on the App Store](https://apps.apple.com/app/id6831782194). iPhone only, iOS 17 or later; iPad is not supported.
 - **Tailscale:** install it on the Mac and the iPhone, sign in with the **same account** and turn it on.
-- **MagicDNS:** MagicDNS must be on in the DNS settings of the Tailscale admin console (a new tailnet has it on from the start). The iPhone blocks unencrypted connections to numeric `100.x.x.x` addresses, so the app connects through the `<device name>.<tailnet>.ts.net` name.
+- **MagicDNS:** MagicDNS must be on in the DNS settings of the Tailscale admin console (a new tailnet has it on from the start). The iPhone blocks unencrypted connections to numeric `100.x.x.x` addresses, so the app connects through the `<device name>.<tailnet>.ts.net` name. If Tailscale is off or the name address cannot be found, the QR window in the Mac app says what to turn on instead of showing a QR (0.4.0).
 - **The Mac server must be running.** Press 이 Mac에서 시작 (Start on this Mac) once in the Mac app and the server starts whenever the Mac does.
 
 ## Connecting
@@ -28,7 +28,7 @@ The pairing QR does not contain the access code. It holds a code that works once
 - The **공용 접속 코드** (Shared access code) row is the app on this Mac, any device where the code was typed in, and an iPhone paired before devices had their own keys. That row cannot be cut off one device at a time; changing the access code on the Mac cuts it off. Reconnecting an older iPhone once with a new QR moves it to a row of its own.
 - **최근 실패한 시도** (Recent failed attempts) counts tries in the last 7 days with a wrong code or the key of a disconnected device. Only the address and time are kept, never the code.
 
-Instead of the QR you can type the address and the access code (**주소와 접속 코드를 직접 입력**, Enter the address and access code, on the iPhone's first screen). Copy the command at the bottom of the connection screen and run it in a terminal on the Mac: it prints the address and the access code. When the app knows that Mac's server runs from inside the app (it connected to it before, or it is the Mac app on that same Mac), the command uses the path inside the app (`/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo open`); otherwise it reads `iamceo open`. Unless you set up a short name for `iamceo`, run it with the path inside the app → [Getting started](getting-started.en.md#the-command-line-tool)
+Instead of the QR you can type the address and the access code (**주소와 접속 코드를 직접 입력**, Enter the address and access code, on the iPhone's first screen). Copy the command at the bottom of the connection screen and run it in a terminal on the Mac: it prints the address and the access code. When the app knows that Mac's server runs from inside the app (it connected to it before, or it is the Mac app on that same Mac), the command uses that path; when it does not know yet, it also uses the path inside the app (`/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo open`). On a Mac that runs the server from source without the app, run `iamceo open` instead → [Getting started](getting-started.en.md#the-command-line-tool)
 
 To change the app language before you connect, use the **언어** (Language) menu at the bottom of the first screen, next to the privacy policy, and pick Automatic, 한국어 or English. The new language shows after you close the app completely and open it again → [Getting started](getting-started.en.md#app-language)
 

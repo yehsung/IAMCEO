@@ -20,6 +20,13 @@ struct ConnectionRecoveryNotice: View {
     }
 }
 
+/// 처음 연결하는 사람에게 필요한 바깥 주소.
+enum PairingSetupLinks {
+    static let macApp = URL(string: "https://github.com/yehsung/IAMCEO/releases/latest")!
+    static let tailscale = URL(string: "https://tailscale.com/download")!
+    static let tailscaleDNS = URL(string: "https://login.tailscale.com/admin/dns")!
+}
+
 /// Crisp QR code for any text (CoreImage, no network).
 struct QRCodeImage: View {
     let text: String
@@ -54,10 +61,16 @@ struct MacPairingSheet: View {
     @State private var failure: String?
     @State private var connected = false
 
+    private var urls: [URL] { (start?.urls ?? []).compactMap { (try? ServerEndpoint($0))?.url } }
     private var link: PairingLink? {
         guard let start else { return nil }
-        let urls = start.urls.compactMap { (try? ServerEndpoint($0))?.url }
         return urls.isEmpty ? nil : PairingLink(code: start.code, urls: urls)
+    }
+    /// QR 대신 보일 안내. QR 을 보여도 되면 nil.
+    private var blocker: PairingReadiness? {
+        guard let start else { return nil }
+        let readiness = PairingReadiness(urls: urls, tailnetSeen: start.tailnetSeen)
+        return readiness == .ready ? nil : readiness
     }
     private var expiry: Date? { parseISODate(start?.expiresAt) }
 
@@ -106,10 +119,8 @@ struct MacPairingSheet: View {
                 .accessibilityLabel("QR을 만드는 중입니다")
         } else if let failure {
             InlineNotice(tone: .danger, title: String(localized: "QR을 만들지 못했습니다"), detail: failure, actionTitle: String(localized: "다시 시도")) { Task { await make() } }
-        } else if start != nil, link == nil {
-            InlineNotice(tone: .attention, icon: "network.slash", title: String(localized: "이 Mac의 Tailscale이 꺼져 있습니다"),
-                         detail: String(localized: "iPhone이 닿을 Tailscale 주소가 없습니다. 이 Mac에서 Tailscale을 켠 뒤 다시 만드세요."),
-                         actionTitle: String(localized: "다시 만들기")) { Task { await make() } }
+        } else if let blocker {
+            blockerNotice(blocker)
         } else if let link, let expiry {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let left = Int(expiry.timeIntervalSince(context.date).rounded(.down))
@@ -150,6 +161,29 @@ struct MacPairingSheet: View {
                     .font(CEFont.mono).foregroundStyle(CE.ink2)
                     .lineLimit(1).truncationMode(.middle)
                 }
+            }
+        }
+    }
+
+    /// iPhone 이 붙을 수 없는 QR 은 보이지 않고, 무엇을 하면 되는지와 '다시 만들기'를 보인다.
+    @ViewBuilder private func blockerNotice(_ blocker: PairingReadiness) -> some View {
+        let remake = { () -> Void in Task { await make() } }
+        VStack(spacing: 12) {
+            switch blocker {
+            case .needsTailscale:
+                InlineNotice(tone: .attention, icon: "network.slash", title: String(localized: "이 Mac에 Tailscale이 필요합니다"),
+                             detail: String(localized: "이 Mac에 Tailscale을 설치하고 켠 뒤 다시 만드세요. iPhone도 같은 계정으로 로그인해야 합니다."),
+                             actionTitle: String(localized: "다시 만들기"), action: remake, actionDisabled: loading)
+                Button("Tailscale 받기") { NSWorkspace.shared.open(PairingSetupLinks.tailscale) }.ceSecondaryButton().controlSize(.small)
+            case .needsMagicDNS:
+                InlineNotice(tone: .attention, icon: "network.slash", title: String(localized: "Tailscale의 MagicDNS가 필요합니다"),
+                             detail: String(localized: "이 Mac의 Tailscale 이름을 찾지 못했습니다. iPhone은 숫자로 된 주소에 연결할 수 없습니다. Tailscale 관리 화면의 DNS 설정에서 MagicDNS가 꺼져 있으면 켜고 다시 만드세요."),
+                             actionTitle: String(localized: "다시 만들기"), action: remake, actionDisabled: loading)
+                Button("Tailscale 관리 화면") { NSWorkspace.shared.open(PairingSetupLinks.tailscaleDNS) }.ceSecondaryButton().controlSize(.small)
+            case .tailscaleOff, .ready:
+                InlineNotice(tone: .attention, icon: "network.slash", title: String(localized: "이 Mac의 Tailscale이 꺼져 있습니다"),
+                             detail: String(localized: "iPhone이 닿을 Tailscale 주소가 없습니다. 이 Mac에서 Tailscale을 켠 뒤 다시 만드세요."),
+                             actionTitle: String(localized: "다시 만들기"), action: remake, actionDisabled: loading)
             }
         }
     }
@@ -236,7 +270,38 @@ struct PhonePairingSection: View {
     @State private var scanning = false
     /// What the scanner read, handled once its sheet has closed (a confirmation cannot open over a closing sheet).
     @State private var scanned: String?
+    @Environment(\.openURL) private var openURL
+    @State private var macLinkCopied = false
     private var canScanInApp: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
+
+    /// App Store 에서 이 앱을 먼저 받은 사람에게: Mac 앱과 Tailscale 을 어디서 받는지. Mac 에서 열 주소라 복사해 준다.
+    private var preparation: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("처음이라면 Mac에 IAMCEO를, Mac과 iPhone 모두에 Tailscale을 설치해 주세요.")
+                .font(CEFont.meta).foregroundStyle(CE.ink2)
+                .lineSpacing(CELeading.spacing(12.5, 1.5))
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) { preparationLinks }
+                VStack(alignment: .leading, spacing: 0) { preparationLinks }
+            }
+        }
+    }
+    @ViewBuilder private var preparationLinks: some View {
+        Button {
+            copyToPasteboard(PairingSetupLinks.macApp.absoluteString)
+            macLinkCopied = true
+        } label: {
+            Label(macLinkCopied ? String(localized: "복사함") : String(localized: "Mac 앱 주소 복사"), systemImage: macLinkCopied ? "checkmark" : "doc.on.doc")
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent).fixedSize()
+        Button { openURL(PairingSetupLinks.tailscale) } label: {
+            Label(String(localized: "Tailscale 받기"), systemImage: "arrow.up.right.square")
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent).fixedSize()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -266,8 +331,14 @@ struct PhonePairingSection: View {
                     .lineSpacing(CELeading.spacing(12.5, 1.5))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            preparation
         }
         .onChange(of: scenePhase) { _, phase in if phase == .active { tailnetUp = Tailnet.isConnected() } }
+        .task(id: macLinkCopied) {
+            guard macLinkCopied else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled { macLinkCopied = false }
+        }
         .sheet(isPresented: $scanning, onDismiss: {
             guard let text = scanned else { return }
             scanned = nil

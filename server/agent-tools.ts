@@ -22,7 +22,7 @@ import { flowOn, mergeCardsOn, type FlowFeature } from "./project-flow.ts";
 import type { AgentToolDef, AgentToolResult, OrchestratorApi } from "./orchestrator-api.ts";
 import type { AgentWorkflowService } from "./service-contracts.ts";
 import type { AssignResult, Orchestrator, UrgentWaitReason } from "./orchestrator.ts";
-import { sinceText } from "./delivery-text.ts";
+import { bracketed, sinceText } from "./delivery-text.ts";
 import { josa } from "./roles.ts";
 import { withRo } from "./api-outage.ts";
 import { checksBook } from "./checks/book.ts";
@@ -987,11 +987,11 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       // 0.3.1(C3): reply 로 대표에게 말했으면 턴 끝 글 없이 끝내게 한다(꼬리를 줄인다). 말하지 않았으면 턴 끝 글이 대표에게 가는 답이다.
       const answer = (spoke: boolean, fallback: string) => spoke ? SECRETARY_SPOKE : fallback;
       if (a.action === "cancel") {
-        const { request, created, deliveryId, halt, replyMessageId, amendmentOnly } = await orch.cancelOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
+        const { request, created, deliveryId, halt, replyMessageId, amendmentOnly, amendments } = await orch.cancelOwnerRequest(member, { requestId: a.request_id!, sourceMessageIds: a.source_message_ids!, note: a.note ?? null, reply: said });
         // 검토 뒤(flows-8): 아무것도 바꾸지 않았어도 reply 는 대표에게 남겼다. reply 가 없으면 턴 끝 글로 답하라고 한다(말 없이 끝내면 대표 글이 답 없이 남는다).
         if (!created) return reply(`요청 #${request.id} 는 이미 취소한 요청입니다. ${answer(!!replyMessageId, "대표에게 이미 취소돼 있다고 짧게 답하세요(턴 끝 글이 대표에게 갑니다)")}`);
         // 0.4.0: 끝난 일에 덧붙인 것만 취소했다. 앞서 끝난 일까지 되돌리라는 말이었으면 그것은 새 요청이다.
-        if (amendmentOnly) return reply(`요청 #${request.id} 에 덧붙인 일만 취소했습니다(${deliveryId ? "PM 에게 하지 말라고 전했습니다" : "PM 에게 가기 전에 거뒀습니다"}). 앞서 끝난 일은 그대로입니다. ${answer(!!replyMessageId, "대표에게 덧붙인 일은 하지 않고 앞서 끝난 일은 그대로 있다고 짧게 답하세요")}. 앞서 끝난 일도 되돌리라는 말이었으면 새 요청(create, request_id 에 이 요청)으로 넘기세요`);
+        if (amendmentOnly) return reply(`요청 #${request.id} 에 덧붙인 일만 취소했습니다: ${amendments!.cancelled.map(bracketed).join(", ")}(${deliveryId ? "PM 에게 하지 말라고 전했습니다" : "PM 에게 가기 전에 거뒀습니다"}). ${amendments!.left.length ? `다른 덧붙임은 그대로 합니다: ${amendments!.left.map(bracketed).join(", ")}. ` : ""}앞서 끝난 일은 그대로입니다. ${answer(!!replyMessageId, `대표에게 무엇을 하지 않는지와 ${amendments!.left.length ? "나머지는 그대로 한다고" : "앞서 끝난 일은 그대로 있다고"} 짧게 답하세요`)}. 앞서 끝난 일도 되돌리라는 말이었으면 새 요청(create, request_id 에 이 요청)으로 넘기세요`);
         // 0.3.1(T07): 서버가 한 일을 그대로 알린다. 일하던 팀장이 있으면 멈춘 것은 아직 확인 전이다: 대표에게 '멈추라고 전했어요'(진행형)로 답하게 한다.
         const did = [
           halt?.stopping.length ? `일하던 ${halt.stopping.join(", ")}에게 멈추라고 전했습니다` : null,

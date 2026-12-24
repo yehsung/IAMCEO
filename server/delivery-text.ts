@@ -344,14 +344,22 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
   return lines.join("\n");
 }
 
-/** 0.4.0: 끝난 요청에 덧붙인 일을 다시 맡기기 전에 대표가 취소했다. 요청 전체의 취소가 아니라 덧붙인 일만이다(앞서 끝난 일을 되돌리지 않게). */
-export function formatRequestAmendCancel(id: string, summary: string, sources: readonly RequestSource[], note: string | null, dropped: readonly string[]): string {
+/** 0.4.0: 끝난 요청에 덧붙인 일을 다시 맡기기 전에 대표가 취소했다. 요청 전체의 취소가 아니라 덧붙인 일만이다(앞서 끝난 일을 되돌리지 않게).
+ * dropped 는 PM 이 이미 받은 덧붙임 가운데 취소한 것이다. 대표 글 없이 비서 메모로만 덧붙였으면 메모를, 둘 다 없으면 때를 적는다. 괄호의 전달 번호로 서버가 무엇을 거뒀는지 다시 읽는다
+ * (secretary-conversation.ts cancelledIn). kept 는 PM 이 받았고 그대로 할 덧붙임, more 는 남은 덧붙임이 있는가(아직 줄에 있는 것까지)다.
+ */
+export function formatRequestAmendCancel(id: string, summary: string, sources: readonly RequestSource[], note: string | null, dropped: readonly { id: string; said: string; note: string; at: string }[], kept: readonly string[] = [], more = kept.length > 0): string {
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 덧붙임 #${id} 취소] ${head}`];
   for (const source of sources) lines.push(`${requestLabel(source)}: "${guardLines(source.body, true)}"`, `#${source.id}${source.at ? ` ${source.at}` : ""}`);
   if (note?.trim()) lines.push(quoteBlock(note));
-  for (const text of dropped) lines.push(`하지 않을 덧붙임: "${quotedInline(text)}"`);
-  lines.push(`할 일: 요청 #${id}(${head})에 대표가 덧붙인 일만 하지 않습니다. 앞서 끝난 일은 되돌리지 말고 그대로 두세요. 덧붙인 일은 새로 맡기지 않습니다. 앞서 끝난 일의 정리가 남았으면 마치고 owner_notify(완료, request_id)로 알리세요`);
+  for (const one of dropped) {
+    const parts = [...(one.said ? [`"${quotedInline(one.said)}"`] : []), ...(one.note ? [`비서 메모 "${quotedInline(one.note)}"`] : [])];
+    lines.push(`하지 않을 덧붙임(#${one.id}): ${parts.join(" · ") || `${clockTime(one.at)}에 받은 덧붙임`}`);
+  }
+  for (const text of kept) lines.push(`그대로 할 덧붙임: "${quotedInline(text)}"`);
+  lines.push(`할 일: 요청 #${id}(${head})에서 위 '하지 않을 덧붙임'만 하지 않습니다. 앞서 끝난 일은 되돌리지 말고 그대로 두세요. 하지 않을 덧붙임은 새로 맡기지 않습니다. ${kept.length ? "'그대로 할 덧붙임'은 이어서 하세요(이 글 때문에 하던 턴이 멈췄으면 다시 시작하세요). " : ""}${more
+    ? "완료(owner_notify, request_id)는 남은 덧붙임까지 한 뒤에 알리세요" : "앞서 끝난 일의 정리가 남았으면 마치고 owner_notify(완료, request_id)로 알리세요"}`);
   return lines.join("\n");
 }
 

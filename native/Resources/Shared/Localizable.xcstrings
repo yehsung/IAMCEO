@@ -40146,13 +40146,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Told {name} not to do what you added to “{summary}”. The work already finished stays as is"
+            "value" : "Told {name} not to do what you added to “{summary}” and then canceled. The work already finished stays as is"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「{summary}」에 덧붙인 일은 하지 않도록 {name}에게 전했어요. 앞서 끝난 일은 그대로 있어요"
+            "value" : "「{summary}」에 덧붙였다가 취소한 일은 하지 않도록 {name}에게 전했어요. 앞서 끝난 일은 그대로 있어요"
           }
         }
       }
@@ -40452,13 +40452,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Got it. I won't do what you added. The work already finished stays as is."
+            "value" : "Got it. I won't do what you added ({what}). The work already finished stays as is."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "네, 덧붙인 일은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요."
+            "value" : "네, 덧붙인 일({what})은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_cancel_amend_part" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it. Of what you added, I'll skip only {what}. The rest goes ahead as planned."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네, 덧붙인 일 가운데 {what}만 하지 않을게요. 나머지는 그대로 할게요."
           }
         }
       }

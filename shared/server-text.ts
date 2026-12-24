@@ -113,7 +113,7 @@ export const SERVER_TEXTS = {
   // 0.3.1(문제 3): 비서가 진행 중인 요청에 덧붙임·취소를 PM 에게 넘긴 턴의 확인 글(대표 대화). summary 는 요청 요약이다(PM 에게 주는 지시문이 아니다).
   // 검토 뒤(talk-9): 요약은 덧붙인 조건이 아니라 그 요청이다. 대상 자리에 둔다('「메뉴 페이지 신규 제작」에 덧붙인 조건을 PM에게 전했어요').
   "chat.request_amend_handed": { ko: "「{summary}」에 덧붙인 조건을 {name}에게 전했어요", en: "Passed your added condition for “{summary}” to {name}" },
-  "chat.request_amend_cancel_handed": { ko: "「{summary}」에 덧붙인 일은 하지 않도록 {name}에게 전했어요. 앞서 끝난 일은 그대로 있어요", en: "Told {name} not to do what you added to “{summary}”. The work already finished stays as is" },
+  "chat.request_amend_cancel_handed": { ko: "「{summary}」에 덧붙였다가 취소한 일은 하지 않도록 {name}에게 전했어요. 앞서 끝난 일은 그대로 있어요", en: "Told {name} not to do what you added to “{summary}” and then canceled. The work already finished stays as is" },
   "chat.request_cancel_handed": { ko: "「{summary}」 취소를 {name}에게 전했어요", en: "Passed your cancellation of “{summary}” to {name}" },
   // 0.3.0 비서 모드: 팀 소식 칸의 요청 기록 글(쓴 이는 비서).
   // 0.3.1(C5): 대표가 보는 글에서 요청 번호를 뺐다. 값 id 는 그대로 싣는다(앱이 그 글을 요청판의 줄과 잇는다. 문장에는 쓰지 않는다).
@@ -138,7 +138,8 @@ export const SERVER_TEXTS = {
   "opener.choice_no": { ko: "괜찮아", en: "No thanks" },
   "opener.choice_stop": { ko: "제안 그만 받기", en: "Stop suggestions" },
   // 0.3.1(검토 r4-3): 작업본 팀장이 만들었고 아직 본판에 넣지 않은 요청을 대표가 취소했다. 멈출 것이 없어 비서의 '멈추라고 전했어요' 대신 서버가 남기는 답(비서 글).
-  "chat.secretary_cancel_amend": { ko: "네, 덧붙인 일은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요.", en: "Got it. I won't do what you added. The work already finished stays as is." },
+  "chat.secretary_cancel_amend": { ko: "네, 덧붙인 일({what})은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요.", en: "Got it. I won't do what you added ({what}). The work already finished stays as is." },
+  "chat.secretary_cancel_amend_part": { ko: "네, 덧붙인 일 가운데 {what}만 하지 않을게요. 나머지는 그대로 할게요.", en: "Got it. Of what you added, I'll skip only {what}. The rest goes ahead as planned." },
   "chat.secretary_cancel_unmerged": { ko: "네, 이미 만든 것은 원본에 반영하지 않게 PM에게 전했어요.", en: "Got it. I told the PM not to merge what was already built." },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
   // 0.3.1(R4): 대표가 비서가 대표 말로 답한 결재를 앱에서 '다르게 답하기'로 바꿨다(대표 대화의 시스템 글). before·after 는 고른 선택지 이름(메모만이면 '메모').

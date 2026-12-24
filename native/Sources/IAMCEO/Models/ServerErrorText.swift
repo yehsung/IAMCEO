@@ -581,6 +581,7 @@ enum ServerErrorText {
         "rule_request_kind": (ko: "요청에는 이번 일의 결정만 묶을 수 있습니다", en: "Only a decision for this piece of work can be tied to a request"),
         "request_source_used": (ko: "이미 다른 요청에 넘긴 대표 글입니다", en: "That message was already passed on as another request"),
         "request_amend_pending": (ko: "덧붙인 조건이 기다려요. 반영한 뒤 완료로 알리세요", en: "An added condition is still waiting. Apply it, then report completion"),
+        "request_amend_choose": (ko: "덧붙인 일이 여럿이라 취소할 것을 골라야 합니다", en: "Several added items are waiting. Choose which one to cancel"),
         "secretary_post_monologue": (ko: "대표에게 하는 말이 아니라 한 일을 보고하는 꼴입니다. 대표에게 할 말을 해요체로 다시 쓰세요", en: "That reads as a report of what you did, not something said to the owner. Rewrite it as what you'd say to them"),
         "items_unanswered": (ko: "맡은 항목에 답이 없어요", en: "Assigned items have no answer"),
         "item_not_yours": (ko: "이 지시에서 맡은 항목이 아니에요", en: "This item isn't part of the instruction"),

@@ -1,7 +1,7 @@
 // 0.4.0(S4): 바뀐 파일 보기(GET /api/projects/:id/changes…)와 줄 의견 보내기(POST …/changes/review). 읽는 일은 server/changes.ts 가 한다. 명세는 0.4.0 의 2-4.
 import { z } from "zod";
 import type { ChangeScope, Message, ReviewReq } from "../../shared/types.ts";
-import type { Changes } from "../changes.ts";
+import { isMergeScope, type Changes } from "../changes.ts";
 import type { ReviewLine } from "../review-notes.ts";
 import { ApiError } from "../store.ts";
 import { stripControls } from "../text.ts";
@@ -18,11 +18,13 @@ export interface ChangeRouteDeps {
 }
 
 const SCOPES = ["open", "unpushed", "all", "last_merge"] as const;
+const isScope = (value: string): value is ChangeScope => (SCOPES as readonly string[]).includes(value) || isMergeScope(value);
 const ReviewSchema = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   source: z.string().min(1).max(100),
-  scope: z.enum(SCOPES),
-  key: z.string().min(1).max(200),
+  scope: z.string().refine(isScope),
+  // 반영 카드의 key 에는 커밋 이름 둘이 들어 있다.
+  key: z.string().min(1).max(300),
   to: z.string().min(1).max(100).optional(),
   note: z.string().max(4000).optional(),
   items: z.array(z.strictObject({ path: z.string().min(1).max(4096), side: z.enum(["old", "new"]), line: z.number().int().min(1), text: z.string().max(1000) })).min(1).max(30),
@@ -42,8 +44,8 @@ export function changeRoutes({ store, route, parseBody, strictQuery, activeProje
       strictQuery(url, ["scope"]);
       activeProject(id!);
       const scope = url.searchParams.get("scope");
-      if (scope !== null && !SCOPES.includes(scope as typeof SCOPES[number])) throw invalid();
-      return Response.json(await changes.set(id!, source!, (scope ?? undefined) as ChangeScope | undefined), { headers });
+      if (scope !== null && !isScope(scope)) throw invalid();
+      return Response.json(await changes.set(id!, source!, scope ?? undefined), { headers });
     }),
     route("GET", "/api/projects/:id/changes/:source/file", async (_req, url, [id, source]) => {
       strictQuery(url, ["key", "path", "from"]);

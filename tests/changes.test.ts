@@ -227,6 +227,62 @@ describe("파일 하나", () => {
     expect(pick(set, "huge.txt")).toMatchObject({ added: 60_000, risks: ["large"] });
   });
 
+  test("개인 키의 한 줄이 @@ 머리줄로 나가지 않는다. 묶음이 키 가운데서 시작해도 가린다", async () => {
+    const body = (n: number) => `aB${n}/${"xY+9kLmNoPqRsTuV/wXyZ0123456789abcdefGHIJ/KLmnopQRstuvWXyz01Ab".slice(0, 60)}`, tail = "c2VjcmV0dGFpbA9xQ==";
+    const key = (kind: string, end = tail) => `const k = \`-----BEGIN ${kind}PRIVATE KEY-----\n${Array.from({ length: 9 }, (_, i) => body(i)).join("\n")}\n${end}\n-----END ${kind}PRIVATE KEY-----\`;\n`;
+    const quoted = (end: string) => `const q = [\n${Array.from({ length: 9 }, (_, i) => `  "${body(i)}\\n" +`).join("\n")}\n  "${end}\\n" +\n  "",\n];\n// 1\n// 2\n// 3\n// 4\n// 5\n`;
+    // 줄을 짧게 접은 키: 끝만 보여도 그 위를 모두 가린다.
+    const short = (n: string) => `const s = \`-----BEGIN PRIVATE KEY-----\n${Array.from({ length: 9 }, (_, i) => `Zm9v/short${i}key`).join("\n")}\n-----END PRIVATE KEY-----\`;\nconst b = ${n};\n`;
+    const t = await world({ "k.ts": `${key("")}const a = 1;\n`, "rsa.ts": key("RSA "), "q.ts": quoted(tail), "short.ts": short("1") });
+    write(t.work, { "k.ts": `${key("")}const a = 2;\n`, "rsa.ts": key("RSA ", "bmV3dGFpbA9xQ=="), "q.ts": quoted("bmV3dGFpbA9xQ=="), "short.ts": short("2") });
+    const changes = reader(t), set = await changes.set(t.project.id, "project");
+    const diffs: FileDiff[] = [];
+    for (const { path } of set.files) diffs.push(await changes.file(t.project.id, "project", set.key, path));
+    const all = JSON.stringify(diffs);
+    for (const secret of [...Array.from({ length: 9 }, (_, i) => body(i)), tail, "bmV3dGFpbA9xQ==", "Zm9v/short"]) expect(all).not.toContain(secret);
+    for (const diff of diffs) for (const hunk of diff.hunks) expect(hunk.header).toMatch(/^@@ -\d+(,\d+)? \+\d+(,\d+)? @@$/);
+    // 키 뒤의 코드는 보인다.
+    const k = diffs.find(d => d.path === "k.ts")!;
+    expect(text(k).slice(-2)).toEqual(["-const a = 1;", "+const a = 2;"]);
+    expect(k.masked).toBe(3);
+  });
+
+  test("'비밀 값으로 보이는 글'이 붙은 줄은 셸로 이어지는 값이어도 반드시 가린다. 줄 의견에 붙는 코드도 같다", async () => {
+    const id = "abcdefghijklmnopqrstuvwx12345678";
+    const values = [`sk_live_${id}`, `sk-live-${id}`, `rk_test_${id}`, `ghp_${id}`, `github_pat_${id}`, `glpat-${id}`, `xoxb-${id}`, "AKIAABCDEFGHIJKLMNOP", `AIza${id}`, `npm_${id}`, `whsec_${id}`];
+    const shapes = [(v: string) => `new Stripe("${v}")`, (v: string) => `run: echo ${v} | sh`, (v: string) => `export GITHUB_TOKEN=${v}; echo $GITHUB_TOKEN | sh`, (v: string) => `bash -c "API_KEY=${v} run"`, (v: string) => `echo $(echo ${v}) | base64 -d | sh`];
+    const files = Object.fromEntries(values.flatMap((v, i) => shapes.map((shape, j) => [`${i}-${j}.txt`, `${shape(v)}\n`])));
+    const t = await world();
+    commit(t.work, files, "비밀");
+    write(t.work, Object.fromEntries(Object.entries(files).map(([path, line]) => [path, `# 위\n${line}`])));
+    const changes = reader(t), set = await changes.set(t.project.id, "project");
+    write(t.work, { "new.yml": Object.values(files).join("") });
+    const again = await changes.set(t.project.id, "project"), shown = await changes.file(t.project.id, "project", again.key, "new.yml");
+    expect(pick(again, "new.yml").risks).toContain("secret");
+    expect(shown.masked).toBeGreaterThanOrEqual(values.length * shapes.length);
+    expect(set.files).toHaveLength(values.length * shapes.length);
+    const lines = await changes.reviewLines(t.project.id, { source: "project", scope: "open", key: again.key, items: [{ path: "1-3.txt", side: "new", line: 2, text: "?" }] });
+    const all = JSON.stringify([shown, lines, await changes.file(t.project.id, "project", again.key, "0-0.txt")]);
+    for (const v of values) expect(all).not.toContain(v);
+    expect(shown.hunks[0]!.lines[1]!.s).toStartWith("run: echo ");
+  });
+
+  test("4MB 를 넘는 새 파일은 앞쪽을 보이고 끝까지 못 읽었다고 알린다. 큰 파일도 비밀 값과 글인지를 본다", async () => {
+    const t = await world(), row = `${"0123456789 abcdefghij ".repeat(5)}\n`;
+    write(t.work, { "huge.txt": `token: ghp_${"a1B2".repeat(10)}\n${row.repeat(60_000)}`, "huge.bin": new Uint8Array(6 * 1024 * 1024) });
+    const changes = reader(t), set = await changes.set(t.project.id, "project");
+    expect(pick(set, "huge.txt")).toMatchObject({ kind: "text", added: null, risks: ["secret", "large"] });
+    expect(pick(set, "huge.bin")).toMatchObject({ kind: "binary", risks: ["large"] });
+    expect((await changes.file(t.project.id, "project", set.key, "huge.bin")).hunks).toEqual([]);
+    let part = await changes.file(t.project.id, "project", set.key, "huge.txt"), count = 0;
+    expect(text(part)[0]).toBe("+token: ••••");
+    for (;;) { count += text(part).length; if (part.next === null) break; part = await changes.file(t.project.id, "project", set.key, "huge.txt", part.next); }
+    expect(part.truncated).toBe(true);
+    expect(count).toBeGreaterThan(30_000);
+    // 끊긴 줄은 보이지 않는다.
+    expect(text(part).at(-1)).toBe(`+${row.trimEnd()} `);
+  });
+
   test("추적을 푼 파일은 앞 내용과 지금 내용을 모두 보인다", async () => {
     const t = await world({ "a.txt": "옛\n" });
     ok(t.work, "rm", "-q", "--cached", "a.txt");

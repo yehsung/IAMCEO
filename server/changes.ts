@@ -1,11 +1,12 @@
 // 0.4.0(S4): 바뀐 파일 보기. 저장소를 읽기만 한다. 명세는 0.4.0 의 2-4.
 //
 // - git 은 WorktreeGit 의 읽기 모드로만 부른다. 요청 하나에 10초(CHANGES_TIMEOUT_MS)이고, 넘으면 일부만 보이지 않고 changes_timeout 이다.
+// - 반영 카드의 변경(mergeBrief, 범위 merge:<갈라진 곳>-<반영할 커밋>)은 커밋끼리 견준다. 작업 폴더에 다른 것이 checkout 돼 있어도 반영할 것을 보인다.
 // - 저장소 설정에 적힌 외부 명령(fsmonitor·외부 diff·textconv·필터)이 서버 권한으로 돌지 않게 readDiffArgs 와 DIFF_FLAGS 를 늘 함께 쓴다.
 //   필터가 걸린 파일(LFS 등)은 내용을 싣지 않고 binary 로 보인다.
 // - 추적하지 않는 파일은 서버가 직접 읽는다. `git add` 를 쓰지 않는다. 링크·하드 링크·특수 파일·인증 정보 자리는 열지 않는다(local-files.ts 와 같은 규칙).
 // - 목록에 없는 경로는 열 수 없다(404). 목록의 key 가 지금과 다르면 409 changes_stale.
-// - 비밀로 보이는 값은 줄마다 가리고, 인증 정보 파일은 줄 수만 준다.
+// - 비밀로 보이는 값은 줄마다 가리고, 인증 정보 파일은 줄 수만 준다. '비밀 값으로 보이는 글'(SECRET_TEXT)에 걸린 값은 반드시 가려진다.
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,6 +25,8 @@ export const CHANGES_TIMEOUT_MS = 10_000;
 export const CHANGES_FILES_MAX = 500;
 const PAGE_LINES = 3_000, PAGE_BYTES = 256 * 1024, LINE_MAX = 2_000;
 const IMAGE_MAX = 20 * 1024 * 1024, TEXT_MAX = 4 * 1024 * 1024, COUNT_MAX = 1024 * 1024, COUNT_TOTAL_MAX = 32 * 1024 * 1024;
+/** 글인지 볼 때 읽는 앞쪽(git 과 같다). */
+const SNIFF = 8_000;
 const LARGE = 5 * 1024 * 1024, COMMITS_MAX = 20, CACHE_MAX = 20;
 /** 가리기 전에 읽는 한 줄의 길이. 보이는 길이(LINE_MAX)보다 넉넉해야 끝에 걸친 비밀 값도 알아본다. */
 const LINE_SCAN = 8_000;
@@ -72,8 +75,8 @@ const RISKS: [ChangeRisk, RegExp][] = [
   ["ci", /(?:^|\/)(?:\.github\/(?:workflows|actions)|\.circleci|\.husky|\.githooks|\.buildkite)\/|(?:^|\/)(?:\.gitlab-ci\.yml|Jenkinsfile|azure-pipelines[^/]*\.yml|bitbucket-pipelines\.yml|\.travis\.yml|lefthook\.yml|\.pre-commit-config\.yaml)$/i],
 ];
 /** 바뀐 줄에 있으면 '비밀 값으로 보이는 글'로 친다. 이름만 비밀 같은 코드(token: string)는 넣지 않는다. git 의 -G 와 서버가 함께 쓰므로 둘 다 아는 문법만 쓴다. */
-const SECRET_TEXT = "-----BEGIN [A-Z ]*PRIVATE KEY|(sk|pk|rk)[-_](live|proj|ant|test)[-_][A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|(AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|npm_[A-Za-z0-9]{30,}";
-const SECRET_RE = new RegExp(SECRET_TEXT);
+const SECRET_TEXT = "-----BEGIN [A-Z ]*PRIVATE KEY|(sk|pk|rk)[-_](live|proj|ant|test)[-_][A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|(AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|npm_[A-Za-z0-9]{30,}|whsec_[A-Za-z0-9+/]{16,}";
+const SECRET_RE = new RegExp(SECRET_TEXT), SECRET_ALL = new RegExp(SECRET_TEXT, "g");
 
 // ---- 읽은 것 ----
 
@@ -99,6 +102,12 @@ interface Scan {
 }
 type Snapshot = Scan & { files: Map<string, ChangeFile>; set: Omit<ChangeSet, "source" | "reviews"> };
 type Side = "old" | "new";
+
+const MERGE_SCOPE = /^merge:([0-9a-f]{40,64})-([0-9a-f]{40,64})$/;
+/** 반영 카드의 범위인가. 커밋 둘을 견주므로 작업 폴더에 무엇이 checkout 돼 있든 같은 내용이다. */
+export function isMergeScope(scope: string): scope is ChangeScope { return MERGE_SCOPE.test(scope); }
+/** 이 폴더에서 볼 수 있는 범위인가. 반영 카드의 범위는 목록(scopes)에 싣지 않는다: 카드가 준 key 로만 연다. */
+function allows(source: ChangeSource, scope: ChangeScope): boolean { return source.scopes.includes(scope) || (source.kind === "worktree" && isMergeScope(scope)); }
 
 /** 요청 하나의 시간. 남은 시간만큼만 git 을 기다린다. */
 class Budget {
@@ -154,7 +163,7 @@ export class Changes {
     const project = this.store.requireProject(projectId), budget = this.budget();
     const source = await this.source(project, sourceId, budget);
     const chosen = scope ?? source.scopes[0]!;
-    if (!source.scopes.includes(chosen)) throw refused(404, "not_found");
+    if (!allows(source, chosen)) throw refused(404, "not_found");
     const id = `${sourceId}\0${chosen}`;
     let work = this.running.get(id);
     if (!work) {
@@ -173,6 +182,13 @@ export class Changes {
     } catch (error) { if (error instanceof ApiError) return null; throw error; }
   }
 
+  /** 반영 카드에 적을 변경: 본판(base)에 넣을 커밋(target)이 갈라진 뒤 바꾼 것. 작업 폴더는 보지 않는다. 읽지 못하면 null. */
+  async mergeBrief(projectId: string, worktreeId: string, base: string, target: string): Promise<{ key: string; files: number; risks: ChangeRisk[] } | null> {
+    const from = await this.git.run(this.store.requireProject(projectId).cwd, ["merge-base", base, target], { timeoutMs: this.deps.timeoutMs ?? CHANGES_TIMEOUT_MS, env: READ_ENV });
+    const scope = `merge:${from.stdout.trim().split("\n")[0]}-${target}`;
+    return from.code === 0 && isMergeScope(scope) ? this.brief(projectId, worktreeId, scope) : null;
+  }
+
   async file(projectId: string, sourceId: string, key: string, path: string, from = 0): Promise<FileDiff> {
     const budget = this.budget(), scan = await this.current(projectId, sourceId, key, budget), entry = requireEntry(scan, path);
     const info = await this.info(scan, entry, budget);
@@ -182,11 +198,12 @@ export class Changes {
       const out = await budget.run(scan.dir, [...scan.args, "--literal-pathspecs", "diff", ...DIFF_FLAGS, "-U3", scan.base, ...(scan.to ? [scan.to] : []), "--", ...(entry.oldPath ? [entry.oldPath] : []), path]);
       return page(none, parseDiff(out.stdout), from, !!out.truncated);
     }
-    const now = this.readWorking(scan.dir, entry, TEXT_MAX), before = entry.oldSha ? await this.blobText(scan, entry.oldSha, budget) : null;
+    const now = this.readWorking(scan.dir, entry, TEXT_MAX, true), before = entry.oldSha ? await this.blobText(scan, entry.oldSha, budget) : null;
     if (now === null) return none;
-    const gone = lines(before ?? ""), come = lines(now.toString("utf8"));
+    // 너무 큰 파일은 앞쪽만 보이고 끝까지 못 읽었다고 알린다. 중간에서 끊긴 마지막 줄은 뺀다.
+    const short = (entry.size ?? 0) > now.length, gone = lines(before ?? ""), come = lines((short ? now.subarray(0, now.lastIndexOf(10) + 1 || now.length) : now).toString("utf8"));
     return page(none, [{ header: `@@ -${gone.length ? 1 : 0},${gone.length} +${come.length ? 1 : 0},${come.length} @@`,
-      lines: [...gone.map((s, i): DiffLine => ({ t: "-", o: i + 1, s })), ...come.map((s, i): DiffLine => ({ t: "+", n: i + 1, s }))] }], from, false);
+      lines: [...gone.map((s, i): DiffLine => ({ t: "-", o: i + 1, s })), ...come.map((s, i): DiffLine => ({ t: "+", n: i + 1, s }))] }], from, short || (!!entry.oldSha && before === null));
   }
 
   /** 그림의 바이트. 목록에 그림으로 보인 것만. */
@@ -207,10 +224,10 @@ export class Changes {
    */
   async reviewLines(projectId: string, req: Pick<ReviewReq, "source" | "scope" | "key" | "items">): Promise<ReviewLine[]> {
     const project = this.store.requireProject(projectId), budget = this.budget(), source = await this.source(project, req.source, budget);
-    if (!source.scopes.includes(req.scope)) throw refused(404, "not_found");
+    if (!allows(source, req.scope)) throw refused(404, "not_found");
     const scan = await this.scan(project, source, req.scope, budget), seen = scan.key === req.key ? scan : this.cache.get(req.key);
     if (!seen || seen.source.id !== source.id || seen.scope !== req.scope) throw refused(409, "changes_stale");
-    const texts = new Map<string, string[] | null>(), out: ReviewLine[] = [];
+    const texts = new Map<string, { text: string[]; hide: boolean[] } | null>(), out: ReviewLine[] = [];
     for (const item of req.items) {
       requireEntry(seen, item.path);
       const entry = scan.entries.get(item.path);
@@ -218,14 +235,16 @@ export class Changes {
       const id = `${item.side}\0${item.path}`;
       if (!texts.has(id)) {
         const { kind } = await this.info(scan, entry, budget);
-        texts.set(id, kind === "text" || kind === "generated" ? await this.sideText(scan, entry, item.side, budget) : null);
+        const text = kind === "text" || kind === "generated" ? await this.sideText(scan, entry, item.side, budget) : null;
+        texts.set(id, text && { text, hide: keyLines(text).hide });
       }
-      const text = texts.get(id);
-      if (!text) throw refused(404, "not_found");
+      const read = texts.get(id);
+      if (!read) throw refused(404, "not_found");
+      const { text, hide } = read;
       if (item.line > text.length) throw refused(409, "changes_stale");
-      const first = Math.max(1, item.line - 3), near = text.slice(first - 1, item.line + 3), masker = new Masker();
+      const first = Math.max(1, item.line - 3), near = text.slice(first - 1, item.line + 3);
       out.push({ path: item.path, side: item.side, line: item.line, text: item.text, hash: hashLines(near), at: item.line - first,
-        code: near.map((s, i) => ({ n: first + i, s: masker.line(s, 300).s })) });
+        code: near.map((s, i) => ({ n: first + i, s: maskLine(s, hide[first - 1 + i]!, 300).s })) });
     }
     return out;
   }
@@ -277,11 +296,12 @@ export class Changes {
   /** 바뀐 파일의 이름과 상태만 읽고 key 를 만든다(파일 요청마다 다시 본다). */
   private async scan(project: Project, source: ChangeSource, scope: ChangeScope, budget: Budget): Promise<Scan> {
     const wt = source.id === "project" ? null : this.store.getWorktree(source.id)!;
-    const dir = scope === "last_merge" || !wt ? project.cwd : wt.path;
+    const fixed = MERGE_SCOPE.exec(scope), dir = scope === "last_merge" || fixed || !wt ? project.cwd : wt.path;
     const args = await readDiffArgs(this.git, dir, budget.left()), head = await revParse(this.git, dir, "HEAD", budget.left());
     const mergeBase = async (a: string, b: string) => (await budget.run(dir, ["merge-base", a, b])).stdout.trim().split("\n")[0]!;
     let base: string, to: string | null = null;
-    if (scope === "last_merge") { base = wt!.mergeBaseBefore!; to = wt!.mergeCommit!; }
+    if (fixed) { base = fixed[1]!; to = fixed[2]!; }
+    else if (scope === "last_merge") { base = wt!.mergeBaseBefore!; to = wt!.mergeCommit!; }
     else if (scope === "all") base = await mergeBase(`refs/heads/${wt!.baseRef}`, `refs/heads/${wt!.branch}`);
     else if (scope === "unpushed") base = await mergeBase("@{u}", "HEAD");
     // 커밋이 아직 없는 저장소는 빈 트리와 견준다.
@@ -353,13 +373,14 @@ export class Changes {
       let count = counts.get(entry.path) ?? { added: null, removed: null, binary: false }, leak = secrets.has(entry.path);
       const hidden = names.some(name => this.isHidden(dir, name)), filter = names.some(name => filtered.has(name));
       if (entry.untracked) {
-        const content = entry.size !== null && entry.size <= Math.min(COUNT_MAX, budgeted) ? this.readWorking(dir, entry, COUNT_MAX) : undefined;
+        // 큰 파일은 앞쪽만 읽어 글인지와 비밀 값을 본다. 줄 수는 세지 않는다.
+        const content = entry.size !== null ? this.readWorking(dir, entry, Math.max(SNIFF, Math.min(COUNT_MAX, budgeted)), true) : undefined;
         budgeted -= content?.length ?? 0;
         // 열 수 없는 파일(링크·하드 링크·특수 파일)은 내용이 없는 것으로 보인다.
         if (content === null) count = { added: null, removed: null, binary: true };
         else if (content) {
-          const binary = content.subarray(0, 8_000).includes(0);
-          count = { added: binary ? null : lines(content.toString("utf8")).length, removed: count.removed, binary };
+          const binary = content.subarray(0, SNIFF).includes(0);
+          count = { added: binary || content.length < entry.size! ? null : lines(content.toString("utf8")).length, removed: count.removed, binary };
           leak ||= !binary && SECRET_RE.test(content.toString("utf8"));
         } else count = { added: null, removed: null, binary: IMAGES[extname(entry.path).toLowerCase()] !== undefined };
       }
@@ -387,14 +408,14 @@ export class Changes {
   private async commits(scan: Scan, budget: Budget): Promise<ChangeSet["commits"]> {
     if (scan.scope === "open") return [];
     const out = await budget.run(scan.dir, ["-c", "log.showSignature=false", "log", "--no-color", "--no-merges", `--max-count=${COMMITS_MAX}`, "--format=%H%x1f%cI%x1f%s", "-z", `${scan.base}..${scan.to ?? "HEAD"}`, "--", "."]);
-    return records(out.stdout + "\0", false).map(record => record.split("\x1f")).filter(p => p.length >= 3).map(([sha, at, ...subject]) => ({ sha: sha!, subject: maskSecrets(subject.join(" ")).text.slice(0, 300), at: at! }));
+    return records(out.stdout + "\0", false).map(record => record.split("\x1f")).filter(p => p.length >= 3).map(([sha, at, ...subject]) => ({ sha: sha!, subject: hideSecrets(subject.join(" ")).text.slice(0, 300), at: at! }));
   }
 
   // ---- 파일 하나 ----
   /** key 가 지금과 같은지 보고 그 목록을 준다. key 앞머리가 범위다. */
   private async current(projectId: string, sourceId: string, key: string, budget: Budget): Promise<Scan> {
     const project = this.store.requireProject(projectId), source = await this.source(project, sourceId, budget), scope = key.slice(0, key.lastIndexOf(".")) as ChangeScope;
-    if (!source.scopes.includes(scope)) throw refused(409, "changes_stale");
+    if (!allows(source, scope)) throw refused(409, "changes_stale");
     const scan = await this.scan(project, source, scope, budget);
     if (scan.key !== key) throw refused(409, "changes_stale");
     return scan;
@@ -408,8 +429,8 @@ export class Changes {
     return !ENV_SAMPLE.test(basename(path)) && isSecretPath(join(dir, path), this.home, this.deps.secretRoots);
   }
 
-  /** 작업 폴더의 파일. 링크·하드 링크·특수 파일·인증 정보 자리·limit 를 넘는 파일이면 null. 추적하는 파일은 하드 링크여도 읽는다(git 도 읽는다). */
-  private readWorking(dir: string, entry: Entry, limit: number): Buffer | null {
+  /** 작업 폴더의 파일. 링크·하드 링크·특수 파일·인증 정보 자리·limit 를 넘는 파일이면 null(cut 이면 앞의 limit 까지). 추적하는 파일은 하드 링크여도 읽는다(git 도 읽는다). */
+  private readWorking(dir: string, entry: Entry, limit: number, cut = false): Buffer | null {
     const path = join(dir, entry.path);
     let fd: number | null = null;
     try {
@@ -417,10 +438,12 @@ export class Changes {
       if (real !== join(realpathSync(dirname(path)), basename(path)) || !isInside(real, realpathSync(dir)) || this.isHidden(dirname(real), basename(real))) return null;
       fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.size > limit || (entry.untracked && stat.nlink > 1)) return null;
-      const bytes = Buffer.alloc(stat.size);
+      if (!stat.isFile() || (stat.size > limit && !cut) || (entry.untracked && stat.nlink > 1)) return null;
+      const bytes = Buffer.alloc(Math.min(stat.size, limit));
       let count = 0, n = 0;
       while (count < bytes.length && (n = readSync(fd, bytes, count, bytes.length - count, null)) > 0) count += n;
+      // 앞쪽만 읽는 큰 파일은 읽는 사이에 늘어도(기록 파일) 괜찮다.
+      if (bytes.length < stat.size && count === bytes.length) return bytes;
       const after = fstatSync(fd);
       if (count !== stat.size || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw refused(409, "changes_stale");
       return bytes;
@@ -533,7 +556,8 @@ function parseDiff(text: string): Hunk[] {
       const head = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (!head) continue;
       old = Number(head[1]); now = Number(head[3]); oldLeft = Number(head[2] ?? 1); newLeft = Number(head[4] ?? 1);
-      out.push({ header: line, lines: [] });
+      // @@ 뒤에 git 이 붙이는 앞쪽 줄은 버린다: 개인 키의 한 줄이 올 수 있다.
+      out.push({ header: head[0], lines: [] });
       continue;
     }
     const mark = line[0] ?? " ", s = line.slice(1).replace(/\r$/, "");
@@ -545,38 +569,74 @@ function parseDiff(text: string): Hunk[] {
   return out;
 }
 
-/** 줄마다 비밀 값을 가린다. 개인 키는 여러 줄이라 시작과 끝 사이를 모두 가린다. */
-class Masker {
-  masked = 0;
-  private inKey: Record<string, boolean> = {};
-  line(raw: string, max: number, side = " "): { s: string; cut: boolean } {
-    const scan = raw.slice(0, LINE_SCAN), begins = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY/.test(scan), ends = /-----END [A-Z0-9 ]*PRIVATE KEY/.test(scan);
-    const inside = this.inKey[side] || begins;
-    if (begins || ends) this.inKey[side] = begins && !ends;
-    if (inside || ends || /^\s*[A-Za-z0-9+/]{60,}={0,2}\s*$/.test(scan)) { this.masked++; return { s: MASK, cut: false }; }
-    const { text, masked } = maskSecrets(scan);
-    this.masked += masked;
-    return { s: text.slice(0, max), cut: raw.length > LINE_SCAN || text.length > max };
-  }
+/** 비밀로 보이는 값을 가린다. maskSecrets 는 셸로 이어지는 값을 남기지만(승인 카드용) 여기서는 '확인할 것'에 걸린 값이면 모두 가린다. */
+function hideSecrets(text: string): { text: string; masked: number } {
+  let { text: out, masked } = maskSecrets(text);
+  out = out.replace(SECRET_ALL, () => { masked++; return MASK; });
+  return { text: out, masked };
 }
 
-/** from 번째 줄부터 한 쪽. 앞쪽에서 시작한 개인 키도 가리도록 처음부터 훑는다. */
+const KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY/g, KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY/g;
+/** base64 만 있는 줄(소스 안의 따옴표·\n·이어 붙이기는 있어도 된다)의 base64. */
+const BASE64_LINE = /^(?:\+\s*)?["'`]?([A-Za-z0-9+/]+={0,2})(?:\\[rn]){0,4}["'`]?\s*[+,;)\\]?$/;
+/**
+ * 개인 키에 든 줄. 시작과 끝 사이를 모두 가리고, 시작이 보이지 않는 끝이면 처음부터 가린다. 둘 다 보이지 않아도 긴 base64 줄과 그에 이어진 base64 줄은 가린다.
+ * open 은 앞 묶음에서 시작한 키가 아직 끝나지 않았는가.
+ */
+function keyLines(list: string[], open = false): { hide: boolean[]; open: boolean } {
+  const hide = list.map(() => false);
+  let from = open ? 0 : -1, marked = open;
+  list.forEach((raw, i) => {
+    const text = raw.slice(0, LINE_SCAN);
+    if (!text.includes("PRIVATE KEY")) return;
+    const last = (re: RegExp) => [...text.matchAll(re)].at(-1)?.index ?? -1, begin = last(KEY_BEGIN), end = last(KEY_END);
+    if (begin < 0 && end < 0) return;
+    hide[i] = true;
+    if (from < 0) from = marked || begin >= 0 ? i : 0;
+    marked = true;
+    if (end > begin) { hide.fill(true, from, i + 1); from = -1; }
+  });
+  if (from >= 0) hide.fill(true, from);
+  for (let i = 0; i < list.length;) {
+    let end = i, long = false;
+    for (; end < list.length; end++) {
+      const found = BASE64_LINE.exec(list[end]!.slice(0, LINE_SCAN).trim());
+      if (!found) break;
+      long ||= found[1]!.replace(/=+$/, "").length >= 60;
+    }
+    if (long) hide.fill(true, i, end);
+    i = Math.max(end, i + 1);
+  }
+  return { hide, open: from >= 0 };
+}
+function maskLine(raw: string, hide: boolean, max: number): { s: string; cut: boolean; masked: number } {
+  if (hide) return { s: MASK, cut: false, masked: 1 };
+  const { text, masked } = hideSecrets(raw.slice(0, LINE_SCAN));
+  return { s: text.slice(0, max), cut: raw.length > LINE_SCAN || text.length > max, masked };
+}
+
+/** from 번째 줄부터 한 쪽. 앞 묶음에서 시작한 개인 키도 가리도록 처음부터 훑는다. 같은 줄이 고치기 전과 뒤에 모두 있으면 어느 쪽에서든 키에 들면 가린다. */
 function page(base: FileDiff, hunks: Hunk[], from: number, cut: boolean): FileDiff {
-  const out: Hunk[] = [], total = hunks.reduce((n, hunk) => n + hunk.lines.length, 0), masker = new Masker();
-  let at = 0, shown = 0, bytes = 0, before = 0;
+  const out: Hunk[] = [], open = { "-": false, "+": false };
+  let at = 0, shown = 0, bytes = 0, masked = 0;
   for (const hunk of hunks) {
+    const hide = new Set<DiffLine>();
+    for (const side of ["-", "+"] as const) {
+      const list = hunk.lines.filter(line => line.t === side || line.t === " "), keys = keyLines(list.map(line => line.s), open[side]);
+      open[side] = keys.open;
+      list.forEach((line, i) => { if (keys.hide[i]) hide.add(line); });
+    }
     let last: Hunk | null = null;
     for (const line of hunk.lines) {
-      if (at === from) before = masker.masked;
-      if (shown >= PAGE_LINES || bytes >= PAGE_BYTES) return { ...base, hunks: out, next: at, masked: masker.masked - before };
-      const { s, cut: long } = masker.line(line.s, LINE_MAX, line.t === "-" ? "-" : "+");
       if (at++ < from) continue;
-      if (!last) out.push(last = { header: maskSecrets(hunk.header.slice(0, 300)).text, lines: [] });
-      last.lines.push({ ...line, s, ...(long ? { cut: true as const } : {}) });
-      shown++; bytes += Buffer.byteLength(s);
+      if (shown >= PAGE_LINES || bytes >= PAGE_BYTES) return { ...base, hunks: out, next: at - 1, masked };
+      const one = maskLine(line.s, hide.has(line), LINE_MAX);
+      if (!last) out.push(last = { header: hunk.header, lines: [] });
+      last.lines.push({ ...line, s: one.s, ...(one.cut ? { cut: true as const } : {}) });
+      masked += one.masked; shown++; bytes += Buffer.byteLength(one.s);
     }
   }
-  return { ...base, hunks: out, next: null, masked: from >= total ? 0 : masker.masked - before, ...(cut ? { truncated: true as const } : {}) };
+  return { ...base, hunks: out, next: null, masked, ...(cut ? { truncated: true as const } : {}) };
 }
 
 function lines(text: string): string[] {

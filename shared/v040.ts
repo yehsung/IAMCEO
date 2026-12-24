@@ -55,7 +55,8 @@ export interface BuildQueueState {
 }
 
 // ---- S4 바뀐 파일 보기 · S5 반영 카드 ----
-export type ChangeScope = "open" | "unpushed" | "all" | "last_merge" | `turn:${string}`;
+/** merge: 는 반영 카드의 변경이다(갈라진 커밋-반영할 커밋). ChangeSource.scopes 에는 없고 DecisionChange.key 의 마지막 점 앞에 있다. */
+export type ChangeScope = "open" | "unpushed" | "all" | "last_merge" | `turn:${string}` | `merge:${string}`;
 export type ChangeRisk = "deleted" | "database" | "env" | "dependency" | "ci" | "secret" | "large";
 export interface ChangeSource {
   id: string;

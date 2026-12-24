@@ -77,6 +77,11 @@ final class LocalHostService {
             }
             throw LocalHostError(String(localized: "이미 등록된 IAMCEO 서비스가 있습니다. 기존 서비스의 연결 문제를 먼저 확인하세요. 실행 중인 서비스는 교체하지 않았습니다."))
         }
+        // 여기부터 새로 등록한다. 등록에는 이 앱의 경로가 적히므로, 곧 사라질 자리에서 연 앱이면 멈춘다(떠 있는 서버에 붙는 길은 위에서 끝났다).
+        let volume = try? resources.daemon.resourceValues(forKeys: [.volumeIsReadOnlyKey])
+        guard !Self.isTemporaryPlace(resources.daemon.path, readOnlyVolume: volume?.volumeIsReadOnly) else {
+            throw LocalHostError(String(localized: "이 위치에서 연 IAMCEO로는 서버를 시작할 수 없습니다. IAMCEO를 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요."))
+        }
         try Self.requireOwnedPlist(daemon: resources.daemon, dataHome: dataHome)
         var launchEnvironment = environment
         launchEnvironment["IAMCEO_HOME"] = dataHome.path
@@ -97,6 +102,12 @@ final class LocalHostService {
         #else
         throw LocalHostError(String(localized: "로컬 실행은 Mac 앱에서 시작할 수 있습니다. iPhone에서는 실행 중인 Mac에 연결하세요."))
         #endif
+    }
+
+    /// DMG 창에서 바로 연 앱(/Volumes 의 읽기 전용 디스크)이나 macOS 가 임시 자리로 옮겨 연 앱(AppTranslocation)인가.
+    /// 늘 쓰는 외장 디스크(쓸 수 있는 디스크)에 둔 앱은 막지 않는다. 읽기 전용인지 모르면 DMG 로 본다.
+    nonisolated static func isTemporaryPlace(_ path: String, readOnlyVolume: Bool?) -> Bool {
+        path.contains("/AppTranslocation/") || (path.hasPrefix("/Volumes/") && readOnlyVolume != false)
     }
 
     // MARK: D1 앱을 올리면 서버도

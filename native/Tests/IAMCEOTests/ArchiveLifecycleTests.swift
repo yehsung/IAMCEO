@@ -12,6 +12,17 @@ import XCTest
         return store
     }
 
+    /// 결재 기록에는 고른 선택지의 이름이 나온다. 선택지를 모를 때만 키를 그대로 보인다.
+    func testArchivedDecisionShowsTheChosenLabel() {
+        var decision = Decision(id: "d", projectId: "a", options: [DecisionOption(k: "a", label: "파란 시안"), DecisionOption(k: "b", label: "초록 시안")], status: "delivered")
+        decision.choice = "b"; decision.note = "글자는 크게"
+        XCTAssertEqual(ArchiveView.result(of: decision), "초록 시안\n글자는 크게")
+        decision.choice = "gone"; decision.note = nil
+        XCTAssertEqual(ArchiveView.result(of: decision), "gone")
+        decision.choice = nil; decision.closeReason = "더 볼 것이 없음"
+        XCTAssertEqual(ArchiveView.result(of: decision), "더 볼 것이 없음")
+    }
+
     func testDeletingTheOpenArchivedProjectRemovesItAndReturnsToHQ() async throws {
         let server = ManagementNavigationServer()
         let network = try IsolatedTestNetwork { request in

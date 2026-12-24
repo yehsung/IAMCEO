@@ -226,6 +226,7 @@ struct InlineDecisionCard: View {
     var body: some View {
         let messenger = ChatBubbleMetrics.messenger
         let open = decision.status == "open"
+        let permission = self.permission
         let shape = RoundedRectangle(cornerRadius: messenger ? ChatBubbleMetrics.radius : CERadius.r(14), style: .continuous)
         Group {
             if messenger, !open, !unfolded, permission == nil || error == nil {

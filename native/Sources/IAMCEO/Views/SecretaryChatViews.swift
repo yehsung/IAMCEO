@@ -193,6 +193,8 @@ struct ChatSecretaryRow: View {
 
     var body: some View {
         let parts = Self.parts(message)
+        // 카드 정보를 읽는 일은 화면 글을 통째로 훑는다. 몸체 한 번에 한 번만 찾는다.
+        let inline = inlineDecision
         VStack(alignment: .leading, spacing: ChatBubbleMetrics.groupGap) {
             ForEach(Array(parts.enumerated()), id: \.offset) { index, text in
                 bubble(text, marked: index == 0, joinsAbove: index > 0 || joinsAbove, joinsBelow: index < parts.count - 1 || !groupEnd)
@@ -201,9 +203,9 @@ struct ChatSecretaryRow: View {
             if !message.attachments.isEmpty {
                 ChatAttachments(items: message.attachments).padding(.top, 2)
             }
-            chips
+            chips(showsCard: inline != nil)
             // 0.3.1(A4): 이 글이 가리키는 결재 카드(새 서버). 결재함에서 답하기 칩 자리를 대신한다.
-            if let decision = inlineDecision { InlineDecisionCard(decision: decision).padding(.top, 2) }
+            if let inline { InlineDecisionCard(decision: inline).padding(.top, 2) }
             // 0.3.1(A3): 맡긴 일의 진행 카드(그 자리에서 고쳐진다).
             ForEach(requestCards) { RequestProgressCard(request: $0).padding(.top, 2) }
             // 0.3.4: iPhone 은 글마다 시각을 달지 않는다(30분 넘게 떨어진 곳에 가운데 시각 한 줄, chatThreadRows).
@@ -296,9 +298,9 @@ struct ChatSecretaryRow: View {
     }
 
     /// 보고 카드의 칩을 그대로(결재함에서 답하기·정정·자료) + 0.3.1 기억 칩.
-    @ViewBuilder private var chips: some View {
+    @ViewBuilder private func chips(showsCard: Bool) -> some View {
         let corrections = chatReportCorrections(message)
-        let decisionChip = message.decisionId != nil && inlineDecision == nil
+        let decisionChip = message.decisionId != nil && !showsCard
         if decisionChip || !corrections.isEmpty || message.memory != nil {
             TeamWrapLayout(spacing: 8, lineSpacing: 8) {
                 if decisionChip, let id = message.decisionId {

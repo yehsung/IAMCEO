@@ -604,6 +604,8 @@ const WORKTREE_MODE_KEY = "worktreeMode";
  * worktreeMode 의 enabled 는 더 읽지도 쓰지도 않는다(옛 서버로 내려갔을 때의 값으로 남긴다).
  */
 const WORKTREE_AUTO_KEY = "worktreeAuto";
+/** worktreeMode 에 저장된 값. pmChosen 은 0.4.0 부터 '총괄이 자동 반영'을 고른 적이 있다는 표시다. */
+type SavedWorktreeMode = Partial<WorktreeModeSetting> & { pmChosen?: boolean };
 export interface WorktreeAuto { ok: boolean; code: ErrorCode | null; base: string; at: number }
 /** 까닭 코드 → 앱에 보이는 짧은 글(Project.worktreesOff, team_add 답). */
 export const WORKTREE_OFF_TEXT: Partial<Record<ErrorCode, ServerTextCode>> = {
@@ -2353,14 +2355,17 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    * 맨 저장소(시험·도구)는 늘 거짓이다.
    */
   worktreeWritable: (projectId: string) => boolean = () => false;
+  /** 작업본이 있지만 이번에는 프로젝트 폴더에서 열린 팀장인가(폴더를 다시 만들지 못했다). WorktreeFlows 가 갈아 끼운다. */
+  worktreeShared: (memberId: string) => boolean = () => false;
 
   /** 이 프로젝트의 작업본 설정. enabled 는 고르는 값이 아니라 worktreeModeOn 이다. 동시 상한 둘은 0.4.0 부터 쓰지 않고 옛 앱이 읽을 값만 준다. */
   getWorktreeMode(projectId: string): WorktreeModeSetting {
-    const saved = this.worktreeModeMap()[projectId] ?? {}, auto = this.getWorktreeAuto(projectId);
+    const saved: SavedWorktreeMode = this.worktreeModeMap()[projectId] ?? {}, auto = this.getWorktreeAuto(projectId);
     return {
       enabled: this.worktreeModeOn(projectId),
       base: auto?.base || (typeof saved.base === "string" ? saved.base : ""),
-      pmMayMerge: saved.pmMayMerge === true, maxActive: 4, maxWorktrees: 8,
+      // 0.3.x 는 작업본을 끌 때 이 값을 남겨 두었다. 끈 프로젝트의 옛 허락이 묻지 않고 합치는 것으로 되살아나지 않게, 켜 둔 프로젝트의 것이거나 0.4.0 에서 다시 고른 것만 듣는다.
+      pmMayMerge: saved.pmMayMerge === true && (saved.enabled === true || saved.pmChosen === true), maxActive: 4, maxWorktrees: 8,
     };
   }
 
@@ -2395,12 +2400,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     this.transaction(() => {
       this.requireProject(projectId);
       const map = this.worktreeModeMap();
-      this.saveSettingMap(WORKTREE_MODE_KEY, { ...map, [projectId]: { ...map[projectId], pmMayMerge } });
+      this.saveSettingMap(WORKTREE_MODE_KEY, { ...map, [projectId]: { ...map[projectId], pmMayMerge, pmChosen: true } });
       this.emitProject(projectId);
     });
   }
 
-  private worktreeModeMap(): Record<string, Partial<WorktreeModeSetting>> { return this.settingMap(WORKTREE_MODE_KEY); }
+  private worktreeModeMap(): Record<string, SavedWorktreeMode> { return this.settingMap(WORKTREE_MODE_KEY); }
   private settingMap<T>(key: string): Record<string, T> {
     const row = this.row("SELECT value FROM settings WHERE key = ?", key);
     try {
@@ -2496,6 +2501,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       for (const memberId of new Set([before.memberId, after.memberId])) if (memberId && this.row("SELECT 1 FROM members WHERE id = ?", memberId)) this.emitMember(memberId);
       if (before.state !== after.state) this.emitProject(after.projectId);
       return after;
+    });
+  }
+
+  /** 프로젝트 폴더를 바꿨다: 작업본의 자리를 새 폴더 기준으로 고친다(그 밖에는 경로가 고정이다). */
+  moveWorktree(id: string, path: string): WorktreeRecord {
+    return this.transaction(() => {
+      this.run("UPDATE member_worktrees SET path = ? WHERE id = ?", path, id);
+      return this.patchWorktree(id, {});
     });
   }
 

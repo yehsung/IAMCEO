@@ -54,7 +54,7 @@ import { serverIdentity } from "./server-identity.ts";
 import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from "./cli-version.ts";
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
 import { exportProjectZip, removeDeletedProjectFiles } from "./lifecycle/project-data.ts";
-import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult } from "../shared/types.ts";
+import type { OwnerRequest, OwnerRequestList, ProjectDeleteResult, RequestItemsResult, SecretaryModeResult, WorktreeArchiveResult, WorktreeListResult, WorktreeModeResult, WorktreeOutputs } from "../shared/types.ts";
 import { WorktreeArchiveRefused } from "./flows/worktree.ts";
 import { noteAgentTools } from "./flows/checks.ts";
 import { buildSyncParts, readSyncMarks, SYNC_PARTS_HEADER, writeSyncParts, type SyncPartsBuild } from "./sync-parts.ts";
@@ -1508,6 +1508,13 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         if (error instanceof WorktreeArchiveRefused) return Response.json({ error: error.message, code: error.code, ...error.detail }, { status: 409 });
         throw error;
       }
+    }),
+    route("POST", "/api/projects/:id/worktrees/outputs/clear", async (req, url, [id]) => {
+      strictQuery(url, []);
+      store.requireProject(id!);
+      await parseBody(req, z.strictObject({}));
+      if (!orch.clearWorktreeOutputs) throw new ApiError(501, "팀장별 작업본을 지원하지 않습니다", "worktree_unsupported");
+      return Response.json(await orch.clearWorktreeOutputs(id!) satisfies WorktreeOutputs);
     }),
     // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----
     ...flowRoutes(kit),

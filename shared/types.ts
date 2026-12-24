@@ -141,6 +141,10 @@ export interface WorktreeSetup {
   ms: number;
   /** 0.4.0: 프로젝트 폴더에서 열린 팀장에게 폴더를 붙였을 때, 그때 맡고 있던 요청 가운데 가장 먼저 이어진 때(ms). 이 폴더의 일은 여기서부터 센다. */
   linkedSince?: number;
+  /** 0.4.0: 저장 공간이 모자라 잠든 동안 비운 빌드 결과(상대 경로). 깨울 때 node_modules 를 다시 복제하고 팀장에게 알린 뒤 지운다. */
+  cleared?: string[];
+  /** 0.4.0: 폴더를 치울 때 이 일이 원격에만 들어가 있어 본판의 시작점에는 없었다. 다시 만들 때 여기(커밋)서 시작한다. */
+  resumeAt?: string;
 }
 /** 0.3.0: member_worktrees 행 하나(서버 안). 시각은 모두 ms 정수다(ISO 와 섞지 않는다). */
 export interface WorktreeRecord {
@@ -214,7 +218,11 @@ export interface WorktreeListResult {
   others: WorktreeForeign[];
   eligible: boolean;
   reason: string | null;
+  /** 0.4.0: 닫은 팀장들이 남긴 산출물(`.worktrees/.out/`). 없으면 싣지 않는다. */
+  outputs?: WorktreeOutputs;
 }
+/** 0.4.0: 닫은 팀장들의 산출물: 팀장 수(폴더), 파일 수, 크기. POST …/worktrees/outputs/clear 는 지운 것을 같은 모양으로 돌려준다. */
+export interface WorktreeOutputs { folders: number; files: number; kb: number }
 /** 0.3.0: POST …/worktrees/:wid/archive 의 409 worktree_ignored_changes 몸에 함께 싣는 칸. */
 export interface WorktreeArchiveRefusal { ignored: string[]; largeFiles: string[]; outFiles: number }
 /** 0.3.0: POST …/worktrees/:wid/archive 의 답. archiveRef 는 보관 ref(조상이면 그 커밋 sha). */

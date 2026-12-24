@@ -84,7 +84,7 @@ import { noteOwnerAddressChange, noteOwnerMemoryChange, notePmRefusesPeers, note
 import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, InterruptReason, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
-import type { DeliveryRecoveryRequest, DeliveryRecoveryResult, MemberTools, MemberToolsReq, ProjectDeleteWorktrees, WorktreeArchiveResult, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeRecord } from "../shared/types.ts";
+import type { DeliveryRecoveryRequest, DeliveryRecoveryResult, MemberTools, MemberToolsReq, ProjectDeleteWorktrees, WorktreeArchiveResult, WorktreeOutputs, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeRecord } from "../shared/types.ts";
 import type { DecisionReanswerReq } from "../shared/types.ts";
 import type { AgentOperationContext, ManualInboxBatch, ManualInboxAckRequest, ManualInboxAckResult, FreshSessionRequest, MemberConfigWriteResult, OperationReceipt, RevisionPrecondition, SettingsWriteResult, TerminalControlRequestV2, TodoDoneRequest, TodoWriteResult } from "../shared/operations.ts";
 import { coreContextMeasurement, observeCompactBoundary, type CompactBoundaryBaseline } from "./runner/core-context.ts";
@@ -1480,7 +1480,7 @@ export class Orchestrator implements OrchestratorApi {
           await this.worktrees.ensureReady(member);
           // 0.4.0: 폴더를 붙여 받은 팀장이 새 세션으로 시작한다. 이을 대화가 없으니 처음부터 그 폴더에서 연다.
           const wt = this.store.getWorktreeForMember(member.id);
-          if (!resume && wt?.state === "active" && member.cwd !== wt.path && !this.worktrees.sharedFor(member.id)) member = this.store.patchMember(member.id, { cwd: wt.path });
+          if (!resume && wt?.state === "active" && member.cwd !== wt.path && !this.worktrees.sharedFor(member.id)) { member = this.store.patchMember(member.id, { cwd: wt.path }); await this.worktrees.noteMovedIn(member.id); }
         }
         catch (error) {
           if (error instanceof ApiError && ["worktree_missing", "worktree_low_disk", "worktree_busy"].includes(error.code) && this.store.getMember(member.id)) {
@@ -2006,7 +2006,7 @@ export class Orchestrator implements OrchestratorApi {
       const gap = this.pmNotifyGap(member, run, deliveries, supplementOnly);
       const missing = [...new Set([...gap?.missing ?? [], ...pmHeard ?? []])];
       if (missing.length) { this.requestPmNotify(member, run, pmHeard?.length ? "request" : gap!.kind, missing, supplementOnly); return; }
-      if (!supplementOnly) this.askUndelivered(member);
+      if (!supplementOnly) void this.askUndelivered(member).catch(e => { if (!this.closed) console.warn("끝난 일 확인 실패:", (e as Error).message); });
       // 훅으로 받은 요청은 위에서 다 봤다. 대표가 PM 에게 직접 쓴 글까지 하던 턴에 받았으면 그 글의 보고는 아래에서 본다.
       if (gap && !heard.some(h => h.delivery.kind === "user_message" || h.delivery.kind === "answer") || !gap && pmHeard && !ownerWork && !supplementOnly) return;
     }
@@ -2089,9 +2089,10 @@ export class Orchestrator implements OrchestratorApi {
   }
 
   /** 0.4.0: 끝난 일이 본판에 들어가지도, 카드나 PR 로 올라가지도 않은 채 PM 의 턴이 끝났으면 완료한 커밋마다 한 번 묻는다. 대표에게 물어 둔 것이 있으면 기다린다. */
-  private askUndelivered(pm: Member): void {
-    if (this.recovering || this.closed || !this.worktrees.writesAllowed() || this.store.listOpenDecisionsByMember(pm.id).length || this.store.listPending(pm.id).some(d => d.wake)) return;
-    const note = undeliveredNote(this.store, pm.projectId);
+  private async askUndelivered(pm: Member): Promise<void> {
+    const due = () => !this.recovering && !this.closed && !!this.store.getMember(pm.id) && this.worktrees.writesAllowed() && !this.store.listOpenDecisionsByMember(pm.id).length && !this.store.listPending(pm.id).some(d => d.wake);
+    if (!due()) return;
+    const note = await undeliveredNote(this.worktrees.mergeCtx(), pm.projectId, due);
     if (!note) return;
     this.store.enqueue({ projectId: pm.projectId, memberId: pm.id, kind: "system", text: formatSystem(note), wake: true });
     setImmediate(() => void this.pump(pm.id));
@@ -2758,12 +2759,13 @@ export class Orchestrator implements OrchestratorApi {
       const validated = this.store.validateProjectPatch(projectId, patch);
       if (project.archived && patch.archived !== false && this.store.listMembers(projectId).some(m => m.origin !== "manual" && m.status !== "asleep" && (m.sessionId || m.paneId))) throw new ApiError(409, "보관된 프로젝트의 세션 종료 상태를 확인해야 합니다", "archive_stop_unverified");
       if (Object.entries(validated).every(([key, value]) => project[key as keyof Project] === value)) return project;
-      // 0.3.0(W6): 남은 작업본이 있는 프로젝트의 폴더는 옮기지 않는다(작업본 경로·git 관리 폴더가 그 폴더에 묶여 있다).
-      if (validated.cwd !== undefined && validated.cwd !== project.cwd && this.store.liveWorktreeCount(projectId) > 0) throw new ApiError(409, ERROR_CODES.worktree_project_move_unsupported.ko, "worktree_project_move_unsupported");
+      // 작업본의 자리와 git 기록은 프로젝트 폴더에 묶여 있다. 치워도 되는 것은 치우고, 합치지 않은 것이 남았을 때만 거절한다.
+      if (validated.cwd !== undefined && validated.cwd !== project.cwd) await this.worktrees.readyToMove(project, validated.cwd);
       await this.beforeProjectPatch(project, patch);
       const saved = this.store.patchProject(projectId, validated);
       const moved = saved.cwd !== project.cwd;
       if ((moved || project.archived && !saved.archived) && this.worktrees.writesAllowed()) await this.worktrees.refreshEligibility(projectId, { moved });
+      if (moved) await this.worktrees.followMove(saved, project.cwd);
       if (project.archived && !saved.archived || !project.runnerEnabled && saved.runnerEnabled) this.openers.skipPassed(projectId);
       await this.onProjectPatched(saved, patch);
       return this.store.requireProject(projectId);
@@ -4015,6 +4017,9 @@ export class Orchestrator implements OrchestratorApi {
   worktreeList(projectId: string): Promise<WorktreeListResult> {
     return this.worktrees.list(projectId);
   }
+
+  /** POST /api/projects/:id/worktrees/outputs/clear(닫은 팀장들의 산출물 지우기). */
+  clearWorktreeOutputs(projectId: string): Promise<WorktreeOutputs> { return this.worktrees.clearOutputs(projectId); }
 
   /** POST /api/projects/:id/worktrees/:wid/archive(남은 작업본 보관하고 치우기). */
   archiveWorktree(projectId: string, worktreeId: string, confirm = false): Promise<WorktreeArchiveResult> {

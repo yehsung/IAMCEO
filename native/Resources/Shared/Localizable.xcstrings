@@ -46702,13 +46702,81 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{count} new commits from the remote will come in too"
+            "value" : "{count} other changes already on GitHub or another remote will come in too"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "원격의 새 변경 {count}개도 함께 들어옵니다"
+            "value" : "GitHub 등에 먼저 올라가 있던 다른 변경 {count}개도 함께 들어옵니다"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.into" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes into: {branch}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "넣을 브랜치: {branch}"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.not_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This work hasn't been reported as finished yet"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 끝났다고 보고하지 않은 작업입니다"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.after_done" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes {count} commits added after it was reported as finished"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끝났다고 보고한 뒤에 더한 커밋 {count}개가 들어 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.merge.after_done_unknown" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes changes made after it was reported as finished"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끝났다고 보고한 뒤에 바뀐 내용이 들어 있습니다"
           }
         }
       }
@@ -46879,6 +46947,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "카드를 올린 뒤 작업이 더 들어와 반영하지 않았습니다. 바뀐 내용을 정리해 새 카드로 다시 여쭙겠습니다"
+          }
+        }
+      }
+    },
+    "server.text.card.merge_branch" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The project folder moved off {branch} after this card was made, so nothing was merged. A new card will ask where it should go"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카드를 올린 뒤 프로젝트 폴더가 {branch} 아닌 다른 브랜치로 옮겨 가 반영하지 않았습니다. 어디에 넣을지 새 카드로 다시 여쭙겠습니다"
           }
         }
       }
@@ -48804,6 +48889,40 @@
         }
       }
     },
+    "server.text.worktree.off.full" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All {count} of this project's work folders are in use"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트의 작업 폴더 {count}개를 모두 쓰고 있어요"
+          }
+        }
+      }
+    },
+    "server.text.worktree.off.limit_total" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All {count} work folders on this Mac are in use, counting other projects"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 프로젝트까지 합쳐 작업 폴더 {count}개를 모두 쓰고 있어요"
+          }
+        }
+      }
+    },
     "server.text.worktree.off.create_failed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -48912,13 +49031,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{count} worktrees haven't been merged. Merge finished work with team_merge, and close leads whose work was dropped"
+            "value" : "{count} worktrees haven't been merged: {list}. Check finished work and merge it with team_merge. Leave work in progress as it is"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "합치지 않은 작업본이 {count}개다. 끝난 일은 team_merge 로 반영하고, 그만둔 일의 팀장은 닫는다"
+            "value" : "합치지 않은 작업본이 {count}개다: {list}. 끝난 일은 확인하고 team_merge 로 반영한다. 하는 중인 일은 그대로 둔다"
           }
         }
       }
@@ -49004,6 +49123,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작업 폴더를 따로 받지 못했다. 지금처럼 프로젝트 폴더에서 이어서 일한다. 까닭: {reason}"
+          }
+        }
+      }
+    },
+    "server.text.worktree.attach_unread" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The project folder's git state can't be read right now, so it's not clear whether your own changes are still there. No work folder was made. Call workspace again in about a minute, and tell the PM if it still fails"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로젝트 폴더의 git 상태를 지금 읽지 못해, 네가 하던 변경이 남아 있는지 알 수 없다. 작업 폴더를 아직 만들지 않았다. 1분쯤 뒤 workspace 를 다시 부르고, 그래도 안 되면 PM 에게 알린다"
           }
         }
       }
@@ -49195,19 +49331,53 @@
         }
       }
     },
+    "server.text.worktree.builds_cleared" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage ran low while you were asleep, so build results in your worktree were cleared: {dirs}. The first build may take a while"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쉬는 동안 저장 공간이 모자라 네 작업본의 빌드 결과를 비웠다: {dirs}. 처음 빌드는 오래 걸릴 수 있다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.builds_cleared_install" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage ran low while you were asleep, so build results in your worktree were cleared: {dirs}. Dependencies couldn't be put back. Install them before testing or running: {command}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쉬는 동안 저장 공간이 모자라 네 작업본의 빌드 결과를 비웠다: {dirs}. 의존성은 다시 넣지 못했다. 시험이나 실행 전에 설치한다: {command}"
+          }
+        }
+      }
+    },
     "server.text.worktree.remove_failed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clearing worktree {dir} failed, so it was put back ({step})"
+            "value" : "The work folder {dir} couldn't be cleared, so it was left as it was"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "작업본 {dir}를 지우다 실패해 되돌렸습니다({step})"
+            "value" : "작업 폴더 {dir}를 치우지 못해 그대로 두었습니다"
           }
         }
       }
@@ -49473,13 +49643,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Worktrees: {kept} kept · largest build folders {top}"
+            "value" : "Work folders: {kept} left unmerged · largest build results {top}"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "작업본: 남은 작업본(kept) {kept}개 · 빌드 폴더가 큰 작업본 {top}"
+            "value" : "작업 폴더: 합치지 않고 남은 폴더 {kept}개 · 빌드 결과가 큰 폴더 {top}"
           }
         }
       }
@@ -49507,13 +49677,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "{left} worktrees weren't deleted; they were only unlocked and left as plain git worktrees ({removed} deleted). See them in Terminal with git worktree list"
+            "value" : "{left} work folders weren't deleted; they were only unlocked and left as plain git worktrees ({removed} deleted). See them in Terminal with git worktree list"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "작업본 {left}개는 지우지 않고 잠금만 풀어 보통 git 작업본으로 남겼습니다(지운 작업본 {removed}개). 터미널에서 git worktree list 로 볼 수 있습니다"
+            "value" : "작업 폴더 {left}개는 지우지 않고 잠금만 풀어 보통 git 작업 폴더로 남겼습니다(지운 폴더 {removed}개). 터미널에서 git worktree list 로 볼 수 있습니다"
           }
         }
       }
@@ -49650,6 +49820,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작업본은 IAMCEO 서버가 만들고 지운다. git worktree·EnterWorktree·ExitWorktree 를 쓰지 않는다. 폴더가 없는데 저장소 파일을 고쳐야 하면 workspace 도구로 네 폴더를 받는다."
+          }
+        }
+      }
+    },
+    "server.text.worktree.guard_worktree_remove" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't remove work folders, even ones made earlier by hand. Ignored files (.env and the like) and commits on no branch vanish without a warning, and another lead may be using the folder. If one should go, tell the PM its path and what's left in it so the owner can decide."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전에 스스로 만든 작업 폴더도 지우지 않는다. 무시된 파일(.env 등)과 브랜치에 없는 커밋은 경고 없이 함께 사라지고, 다른 팀장이 쓰는 폴더일 수도 있다. 치울 것이 있으면 경로와 남은 일을 PM 에게 알려 대표가 정하게 한다."
           }
         }
       }
@@ -50721,6 +50908,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "대표가 반영 카드 #{id}({name})를 눌렀지만, 카드를 올린 뒤 커밋이나 이어진 요청이 늘어 반영하지 않고 다시 열었다. 바뀐 내용을 확인하고 team_merge(ask: true, summary)로 새 카드를 올린다(앞 카드는 서버가 닫는다)"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_branch" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner tapped merge card #{id} ({name}), but the project folder isn't on {branch}, the branch on the card, so nothing was merged and the card was reopened. Put the project folder back on {branch}, or post a new card with team_merge(ask: true, summary) if the work should go into the current branch; the server closes the old one"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 반영 카드 #{id}({name})를 눌렀지만, 카드에 적힌 브랜치 {branch} 가 아닌 다른 브랜치에 프로젝트 폴더가 있어 반영하지 않고 다시 열었다. 프로젝트 폴더를 {branch} 로 되돌리거나, 지금 브랜치에 넣을 것이면 team_merge(ask: true, summary)로 새 카드를 올린다(앞 카드는 서버가 닫는다)"
           }
         }
       }

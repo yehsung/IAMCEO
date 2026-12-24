@@ -103,6 +103,7 @@ export interface OrchestratorApi {
   /** 0.3.0: 작업본 기록 목록·IAMCEO 가 만들지 않은 작업본·켜기 검사(GET /api/projects/:id/worktrees, 읽기만). */
   worktreeList?(projectId: string): Promise<import("../shared/types.ts").WorktreeListResult>;
   /** 0.3.0: 닫힌 팀장의 남은 작업본(kept)을 보관 ref 를 남기고 치운다(POST …/worktrees/:wid/archive). */
+  clearWorktreeOutputs?(projectId: string): Promise<import("../shared/types.ts").WorktreeOutputs>;
   archiveWorktree?(projectId: string, worktreeId: string, confirm?: boolean): Promise<import("../shared/types.ts").WorktreeArchiveResult>;
   /** 0.3.0: 점검표 'worktrees' 항목의 사실. 작업본을 쓰는 프로젝트가 없으면 null. */
   worktreeDoctor?(): Promise<import("./flows/worktree.ts").WorktreeDoctorFacts | null>;

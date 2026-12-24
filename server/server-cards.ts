@@ -22,7 +22,7 @@ import type { NewDecision, Store } from "./store.ts";
 /** 카드가 가리키는 대상(server_cards.target_json). */
 export interface ServerCardTargets {
   /** onto 는 기준 브랜치 대신 카드를 올릴 때 프로젝트 폴더가 선 브랜치에 넣는 카드다. */
-  merge: { worktreeId: string; base: string; target: string; requestIds: string[]; onto?: string };
+  merge: { worktreeId: string; base: string; target: string; requestIds: string[]; /** 넣을 브랜치(카드에 적은 것). */ into?: string; /** 앞 판의 카드: 기준이 아닌 브랜치에 넣을 때만 적었다. */ onto?: string };
   /** remoteSha 는 카드를 만들 때 GitHub 의 끝, public 은 그때 공개 저장소였는가, memberId 는 검사가 실패하면 고칠 팀장(없으면 총괄)이다. */
   push: { repo: string; branch: string; sha: string; remoteSha: string | null; public?: boolean; memberId?: string | null };
   pr: { repo: string; branch: string; sha: string; worktreeId: string | null; title: string; issue: number | null;

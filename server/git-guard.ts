@@ -46,7 +46,7 @@ export type GuardVerdict = { ok: true } | { ok: false; reason: string };
 
 /** 막는 까닭의 종류. 글은 server-text 의 `worktree.guard_<code>`. */
 export const GUARD_REASONS = [
-  "stash", "worktree", "agent_isolation", "agent_cwd_own", "agent_cwd_shared", "clone", "clean", "push_force", "push_base", "refs",
+  "stash", "worktree", "worktree_remove", "agent_isolation", "agent_cwd_own", "agent_cwd_shared", "clone", "clean", "push_force", "push_base", "refs",
   "config_own", "config_shared", "dash_c", "repo_env_own", "repo_env_shared", "branch_own", "branch_shared", "pull", "remote_ref", "add_force",
   "outside_own", "rm_repo", "write_base", "write_other", "write_shared", "write_git", "provisional",
 ] as const;
@@ -317,9 +317,9 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     const first = args[0] ?? "";
     if (cmd === "stash" && !["list", "show"].includes(first)) return no("stash", vars);
     if (cmd === "worktree" && first !== "list") {
-      // 스스로 만든 폴더를 치우는 것은 둔다. --force 가 없으면 커밋 안 한 변경이 있을 때 git 이 거절한다.
+      // 스스로 만든 폴더를 치우는 것도 막고 까닭을 따로 알린다: --force 가 없어도 git 은 무시된 파일과 떼어진 HEAD 의 커밋을 말없이 지우고, 여기서는 그 안을 다 볼 수 없다.
       const s = split(args.slice(1), []), target = operands(s)[0];
-      if (first === "remove" && !s.flags.length && target !== undefined) { const p = real(moved(at, target)); if (selfMade(p, ctx, P) === p) return ok; }
+      if (first === "remove" && !s.flags.length && target !== undefined) { const p = real(moved(at, target)); if (selfMade(p, ctx, P) === p) return no("worktree_remove", vars); }
       return no("worktree", vars);
     }
     if (cmd === "clean") {
@@ -808,7 +808,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
 
 /** 까닭 → 문구 코드(server-text). */
 const GUARD_TEXT_CODES: Record<GuardReason | "prefix", ServerTextCode> = {
-  prefix: "worktree.guard_prefix", stash: "worktree.guard_stash", worktree: "worktree.guard_worktree", agent_isolation: "worktree.guard_agent_isolation",
+  prefix: "worktree.guard_prefix", stash: "worktree.guard_stash", worktree: "worktree.guard_worktree", worktree_remove: "worktree.guard_worktree_remove", agent_isolation: "worktree.guard_agent_isolation",
   agent_cwd_own: "worktree.guard_agent_cwd_own", agent_cwd_shared: "worktree.guard_agent_cwd_shared", clone: "worktree.guard_clone", clean: "worktree.guard_clean",
   push_force: "worktree.guard_push_force", push_base: "worktree.guard_push_base", refs: "worktree.guard_refs", config_own: "worktree.guard_config_own",
   config_shared: "worktree.guard_config_shared", dash_c: "worktree.guard_dash_c", repo_env_own: "worktree.guard_repo_env_own", repo_env_shared: "worktree.guard_repo_env_shared",

@@ -42,7 +42,10 @@ export async function giveWorkspace(ctx: MergeCtx, member: Member, ready: boolea
   const now = store.requireProject(project.id);
   if (!store.worktreeModeOn(project.id)) return store.renderText(textRef("worktree.attach_failed", { reason: now.worktreesOff ? offReason(null, now.worktreesOff.code) : langsParam(renderServerText(textRef("worktree.off.create_failed"), "ko") ?? "", renderServerText(textRef("worktree.off.create_failed"), "en") ?? "") }));
   if (!ready) {
-    const changed = [...(await baseStatus(ctx.git, project.cwd, WT_TIMEOUTS.read) ?? new Map<string, string>()).keys()].sort();
+    // 읽지 못한 것은 '변경 없음'이 아니다. 그대로 만들면 팀장이 하던 커밋 안 한 일이 프로젝트 폴더에 주인 없이 남는다.
+    const status = await baseStatus(ctx.git, project.cwd, WT_TIMEOUTS.read);
+    if (!status) return store.renderText(textRef("worktree.attach_unread"));
+    const changed = [...status.keys()].sort();
     if (changed.length) return store.renderText(textRef("worktree.attach_dirty", { count: String(changed.length), files: changed.slice(0, FILES_MAX).join(", ") + (changed.length > FILES_MAX ? ", …" : "") }));
   }
   try {
@@ -53,7 +56,7 @@ export async function giveWorkspace(ctx: MergeCtx, member: Member, ready: boolea
       try {
         const fresh = store.requireMember(member.id), since = linkedSince(store, member.id);
         return store.createWorktree({ id: created.id, projectId: project.id, memberId: fresh.id, memberName: fresh.name, handle: fresh.handle, dir: created.dir, path: created.path, branch: created.branch,
-          baseRef: created.baseRef, baseSha: created.baseSha, state: "active", setup: { ...created.setup, ...(since !== undefined ? { linkedSince: since } : {}) }, lastActiveAt: ctx.now() });
+          baseRef: created.baseRef, baseSha: created.baseSha, state: "active", setup: { ...created.setup, trackedClaudeMd: created.setup.trackedClaudeMd && fresh.cwd === created.path, ...(since !== undefined ? { linkedSince: since } : {}) }, lastActiveAt: ctx.now() });
       } catch (error) { await flows.rollbackCreate(now, created); throw error; }
     });
     host.regard?.(member.id);

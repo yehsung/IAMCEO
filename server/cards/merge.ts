@@ -2,6 +2,7 @@
 //
 // - 카드는 올릴 때의 브랜치 끝(target) 하나의 허락이다. 그 뒤에 커밋이나 이어진 요청이 늘었으면 반영하지 않고 카드를 다시 연다. PM 이 새 카드로 바꿔 올린다.
 //   카드를 올린 뒤 취소된 요청이 있으면 반영하지 않는다.
+// - 카드는 적힌 브랜치(into)에 넣는 허락이다. 프로젝트 폴더가 그 뒤 다른 브랜치로 옮겨 갔으면 반영하지 않고 카드를 다시 연다.
 // - 검사(inspectMerge)와 반영(executeMerge)은 한 번의 프로젝트 잠금 안에서 이어 한다. 본판이 그사이 앞서 나간 것만으로는 막지 않는다: 충돌은 검사가 다시 본다.
 // - 팀장이 일하는 중이거나 본판이 잠깐 바쁘면 카드를 다시 열고 까닭을 적는다. 그 밖의 거절(충돌·커밋 안 한 변경 등)은 실패로 적고 PM 을 깨운다.
 // - 끝나면 PM 을 깨워 team_merge 응답과 같은 글을 준다. 대표에게는 새 글을 만들지 않는다(카드의 상태로 보인다).
@@ -14,7 +15,7 @@ import { awaitDoneTurnEnd, executeMerge, inspectMerge, linkedRequests, type Merg
 import { isPm } from "../secretary.ts";
 import type { ServerCard, ServerCardHandler, ServerCardOutcome } from "../server-cards.ts";
 import { ApiError } from "../store.ts";
-import { LOCK_WAIT, WT_TIMEOUTS, wtError } from "../worktrees.ts";
+import { LOCK_WAIT, WT_TIMEOUTS, mainBranch, wtError } from "../worktrees.ts";
 
 type Card = ServerCard<"merge">;
 type Outcome = ServerCardOutcome<"merge">;
@@ -25,14 +26,16 @@ const RECOVER_POLL_MS = 1_000;
 export function mergeCardHandler(ctx: MergeCtx): ServerCardHandler<"merge"> {
   const { store, flows, host, git } = ctx;
   const nameOf = (card: Card) => { const wt = store.getWorktree(card.target.worktreeId); return (wt?.memberId && store.getMember(wt.memberId)?.name) || wt?.memberName || "?"; };
-  const tell = (card: Card, code: "worktree.merge_card_done" | "worktree.merge_card_already" | "worktree.merge_card_failed" | "worktree.merge_card_moved", text = "") =>
-    host.wakeLead?.(card.projectId, formatSystem([store.renderText(textRef(code, { name: nameOf(card), id: card.decisionId })), text].filter(Boolean).join("\n")));
+  const tell = (card: Card, code: "worktree.merge_card_done" | "worktree.merge_card_already" | "worktree.merge_card_failed" | "worktree.merge_card_moved" | "worktree.merge_card_branch", text = "") =>
+    host.wakeLead?.(card.projectId, formatSystem([store.renderText(textRef(code, { name: nameOf(card), id: card.decisionId, ...(code === "worktree.merge_card_branch" ? { branch: intoOf(card) ?? "?" } : {}) })), text].filter(Boolean).join("\n")));
 
+  /** 카드에 적힌, 넣을 브랜치. 이 칸이 생기기 전의 카드면 null(그때의 기준 브랜치에만 넣는다). */
+  const intoOf = (card: Card): string | null => card.target.into ?? card.target.onto ?? null;
   /** 카드의 커밋이 본판에 이미 들어 있는가. 못 읽으면 null. */
   const merged = async (card: Card): Promise<boolean | null> => {
     const wt = store.getWorktree(card.target.worktreeId), project = store.getProject(card.projectId);
     if (!wt || !project) return null;
-    const { code } = await git.run(project.cwd, ["merge-base", "--is-ancestor", card.target.target, `refs/heads/${card.target.onto ?? wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
+    const { code } = await git.run(project.cwd, ["merge-base", "--is-ancestor", card.target.target, `refs/heads/${intoOf(card) ?? wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
     return code === 0 ? true : code === 1 ? false : null;
   };
 
@@ -50,7 +53,9 @@ export function mergeCardHandler(ctx: MergeCtx): ServerCardHandler<"merge"> {
     // 카드를 올린 뒤 이어진 요청이 있으면 대표가 본 것과 함께 들어가는 일이 다르다.
     if (requests.some(r => !target.requestIds.includes(r.id))) return moved();
 
-    const found = await inspectMerge(ctx, lead, { worktree: wt.id }, { basis: "skip", onto: target.onto ?? null });
+    const into = intoOf(card), project = store.requireProject(card.projectId);
+    if (into && mainBranch(project.cwd) !== into) { tell(card, "worktree.merge_card_branch"); return { state: "changed", reason: textRef("card.merge_branch", { branch: into }) }; }
+    const found = await inspectMerge(ctx, lead, { worktree: wt.id }, { basis: "skip", onto: into });
     if (!found.ok) {
       if (found.conflict) return fail("merge_conflict_race", found.text);
       if (PASSING.has(found.code)) throw found.error;

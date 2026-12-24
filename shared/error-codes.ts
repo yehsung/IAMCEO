@@ -638,7 +638,7 @@ export const ERROR_CODES = {
   worktree_cwd_conflict: { ko: "작업본 팀장은 프로젝트 폴더에서만, 공용 팀장은 .worktrees/ 밖에서만 띄울 수 있습니다", en: "A worktree lead starts only from the project folder, and a shared lead only outside .worktrees/" },
   worktree_cwd_locked: { ko: "작업본 팀장의 작업 폴더는 바꿀 수 없습니다", en: "A worktree lead's working folder can't be changed" },
   worktree_missing: { ko: "작업본을 찾거나 다시 만들지 못해 띄우지 않았습니다", en: "Couldn't find or remake the worktree, so the session wasn't started" },
-  worktree_project_move_unsupported: { ko: "남은 작업본이 있는 프로젝트의 폴더는 바꿀 수 없습니다. 먼저 작업본 팀장을 닫고 남은 작업본을 치우세요", en: "The folder of a project with remaining worktrees can't change. Close the worktree leads and clear the remaining worktrees first" },
+  worktree_project_move_unsupported: { ko: "합치지 않은 작업 폴더가 남아 있어 프로젝트 폴더를 바꿀 수 없습니다. 먼저 그 일을 합치거나, 작업 폴더 목록에서 보관 후 삭제하세요", en: "The project folder can't change while work folders are unmerged. Merge that work first, or archive and clear it from the work folder list" },
   worktree_archive_not_kept: { ko: "닫힌 팀장의 남은 작업본(kept)만 보관하고 치울 수 있습니다", en: "Only a kept worktree of a closed lead can be archived and cleared" },
   worktree_link_broken: { ko: "작업본 폴더의 git 연결(.git)이 끊겨 안에 저장 안 된 것이 있는지 확인할 수 없습니다. 지우지 않았습니다. 필요한 파일을 옮기고 그 폴더를 직접 지운 뒤 다시 누르세요", en: "The worktree folder's git link (.git) is broken, so there's no way to check it for unsaved work. Nothing was deleted. Move out any files you need, delete the folder yourself, then try again" },
   worktree_nested: { ko: "작업본 안에 다른 git 작업본이나 저장소(서브모듈 포함)가 있어 치우지 않았습니다. 그 안의 커밋·변경은 보관되지 않으니 먼저 옮기거나 정리하세요", en: "There's another git worktree or repository (including a submodule) inside this worktree, so it wasn't cleared. Its commits and changes can't be archived, so move or clean it up first" },

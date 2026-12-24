@@ -29,8 +29,11 @@ export const OUT_DIR = ".out";
 export const TRASH_DIR = ".trash";
 /** 작업본 브랜치 앞머리. */
 export const BRANCH_PREFIX = "iamceo/";
-/** 이 팀장이 파일을 고치는 폴더. 작업본을 받았으면 세션이 프로젝트 폴더에 있어도 작업본이다. */
-export function workFolder(store: Pick<Store, "getWorktreeForMember">, member: Pick<Member, "id" | "cwd">): string { return store.getWorktreeForMember(member.id)?.path ?? member.cwd; }
+/** 이 팀장이 지금 파일을 고치는 폴더. 작업본을 받았으면 세션이 프로젝트 폴더에 있어도 작업본이다. 그 폴더를 치웠거나 다시 만들지 못해 이번에는 프로젝트 폴더에서 열렸으면 세션의 폴더다. */
+export function workFolder(store: Pick<Store, "getWorktreeForMember"> & Partial<Pick<Store, "worktreeShared">>, member: Pick<Member, "id" | "cwd">): string {
+  const wt = store.getWorktreeForMember(member.id);
+  return wt?.state === "active" && !store.worktreeShared?.(member.id) ? wt.path : member.cwd;
+}
 /** 이 작업본에 든 일이 언제부터 이어진 것인가(ms): 지난 반영, 없으면 일하던 도중 붙여 받은 폴더는 그 일이 이어진 때, 아니면 만든 때. 이보다 뒤의 이음만 센다. */
 export function workSince(wt: Pick<WorktreeRecord, "mergedAt" | "createdAt" | "setup">): number { return wt.mergedAt ?? wt.setup?.linkedSince ?? wt.createdAt; }
 /** lock 까닭 앞머리. 까닭 = `IAMCEO <기록 id>`(§12-2 로 홈 해시는 두지 않는다: 쓰기는 라이브 홈의 서버만 한다). */
@@ -46,8 +49,8 @@ export const WORKTREE_MIN_FREE_BYTES = 15 * 1024 ** 3;
 export const WORKTREE_WAKE_FREE_BYTES = 3 * 1024 ** 3;
 /** 0.4.0: 디스크에 있는 작업본 수의 선. SOFT 를 넘으면 만들기 전에 오래 쉰 것부터 치우고, PROJECT(프로젝트마다)·TOTAL(이 Mac 전체)이면 새 팀장은 공용 폴더에서 일한다. */
 export const WORKTREE_LINES = { soft: 8, project: 16, total: 24 } as const;
-/** 시간 상한(ms, W3). remove 는 휴지 자리로 옮긴 폴더를 비우는 상한이다(큰 node_modules 복제도 끝나게 길게). */
-export const WT_TIMEOUTS = { add: 30_000, read: 10_000, mergeTree: 30_000, merge: 120_000, abort: 15_000, prepareAdd: 45_000, prepareWake: 60_000, du: 10_000, other: 15_000, quick: 3_000, list: 5_000, remove: 600_000 } as const;
+/** 시간 상한(ms, W3). addAgain 은 치운 폴더를 깨우며 다시 만들 때다(이 폴더에서 열린 세션은 비킬 데가 없다). remove 는 휴지 자리로 옮긴 폴더를 비우는 상한이다(큰 node_modules 복제도 끝나게 길게). */
+export const WT_TIMEOUTS = { add: 30_000, addAgain: 90_000, read: 10_000, mergeTree: 30_000, merge: 120_000, abort: 15_000, prepareAdd: 45_000, prepareWake: 60_000, du: 10_000, other: 15_000, quick: 3_000, list: 5_000, remove: 600_000 } as const;
 /** 잠금 대기 상한(ms): team_add·team_merge 20초, 그 밖 180초. */
 export const LOCK_WAIT = { tool: 20_000, other: 180_000 } as const;
 /** 복사 대상 상한(W5). */
@@ -108,6 +111,9 @@ export class ProjectLocks {
     const release = await this.acquire(projectId, waitMs);
     try { return await fn(); } finally { release(); }
   }
+
+  /** 잠금이 비어 있을 때만 잡고 한다. 이미 잡혀 있으면 기다리지 않고 null(다른 프로젝트의 잠금을 쥔 채 불러도 서로 기다리지 않는다). */
+  async tryWith<T>(projectId: string, fn: () => Promise<T>): Promise<T | null> { return this.locked.has(projectId) ? null : this.with(projectId, 0, fn); }
 
   private acquire(projectId: string, waitMs: number): Promise<() => void> {
     let released = false;

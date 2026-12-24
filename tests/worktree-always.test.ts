@@ -120,11 +120,11 @@ describe("설정 없이 나눈다", () => {
     expect(t.store.worktreeModeOn(other.id)).toBe(false);
   });
 
-  test("옛 앱의 끄기는 200 이고 실제 값을 돌려준다. '총괄이 자동 반영'은 저장한다. 새 앱에는 늘 나눈다고 알린다", async () => {
+  test("옛 앱의 끄기는 200 이고 실제 값을 돌려준다. 끄면서 딸려 온 '총괄이 자동 반영'은 허락으로 보지 않는다. 새 앱에는 늘 나눈다고 알린다", async () => {
     const t = await world(), call = await api(closers, t);
     const off = await call("PUT", "worktrees", { enabled: false, pmMayMerge: true });
     expect(off.status).toBe(200);
-    expect(await off.json()).toMatchObject({ mode: { enabled: true, pmMayMerge: true }, warnings: [] });
+    expect(await off.json()).toMatchObject({ mode: { enabled: true, pmMayMerge: false }, warnings: [] });
     expect(await (await call("GET", "/api/capabilities")).json()).toMatchObject({ capabilities: { worktrees: true, worktreesAlways: true } });
     const plain = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-always-put-")));
     closers.push(() => rmSync(plain, { recursive: true, force: true }));
@@ -417,7 +417,7 @@ describe("합치기", () => {
     const card = t.store.listDecisions(t.project.id).find(d => d.status === "open")!, body = JSON.stringify(card);
     expect(body).toContain("바뀐 파일 1개, 커밋 102개");
     expect(body).toContain("양이 많은 변경");
-    expect(body).toContain("원격의 새 변경 1개도");
+    expect(body).toContain("먼저 올라가 있던 다른 변경 1개도");
     await t.orch.answerDecision(card.id, { choice: "merge" } as never);
     await until(() => git(t.work, "merge-base", "--is-ancestor", head(wt.path), "HEAD").code === 0 || t.store.getWorktree(wt.id)!.mergedAt !== null, "반영");
     expect(existsSync(join(t.work, "far", "300.txt"))).toBe(true);
@@ -438,8 +438,7 @@ describe("합치기", () => {
     expect(JSON.stringify(card)).toContain("프로젝트 폴더는 지금 side 에 있습니다");
     expect(t.store.getWorktree(wt.id)!.baseRef).toBe("next");
     await t.orch.answerDecision(card.id, { choice: "merge" } as never);
-    await until(() => existsSync(join(t.work, "pay.ts")), "반영");
-    expect(t.store.getWorktree(wt.id)!.baseRef).toBe("side");
+    await until(() => t.store.getWorktree(wt.id)!.baseRef === "side", "반영");
     expect(readFileSync(join(t.work, "pay.ts"), "utf8")).toBe("2\n");
   });
 

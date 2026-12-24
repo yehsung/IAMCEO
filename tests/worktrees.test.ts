@@ -568,7 +568,7 @@ describe("깨우기·기동(W6)", () => {
     expect(git(t.work, "worktree", "list", "--porcelain").out).toContain(`locked IAMCEO ${second.wt.id}`);
   });
 
-  test("남은 작업본이 있으면 프로젝트 폴더를 옮기지 못하고, 작업본 팀장의 cwd 는 고정", async () => {
+  test("합치지 않은 작업본이 있으면 프로젝트 폴더를 옮기지 못하고, 작업본 팀장의 cwd 는 고정", async () => {
     const t = await enabled();
     const { member } = await addOwn(t);
     const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-wt-move-")));
@@ -1059,7 +1059,7 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
     expect(existsSync(join(a.wt.path, "README.md"))).toBe(true);
     expect(git(t.work, "worktree", "list", "--porcelain").out).toContain(`locked IAMCEO ${a.wt.id}`);
     expect(existsSync(join(t.work, ".worktrees", ".trash"))).toBe(false);
-    expect(t.store.listActivity(a.member.id).some(x => x.text.includes("되돌렸습니다"))).toBe(true);
+    expect(t.store.listActivity(a.member.id).some(x => x.text.includes("치우지 못해 그대로 두었습니다"))).toBe(true);
     // 2) 옮긴 뒤 그 경로의 git 기록 지우기가 실패 → removing(폴더는 이미 작업본 자리에 없다), 다음 정리(또는 기동 복구)가 --force 로 마저 지워 gone.
     const b = await addOwn(t, "화면", "ui");
     failRecord = true;

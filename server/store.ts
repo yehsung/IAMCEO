@@ -77,11 +77,12 @@ import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLan
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
 import { parseOwnerAddress, withOwnerAddress } from "./owner-address.ts";
+import { schedules } from "./schedules.ts";
 import { attachmentColumns, attachmentRefs } from "./attachment-refs.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
 import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyShape, numberItems, openItems, parseItems, partialAnswerOf, partialRef, readReplies, sameReply, withAnswers, withoutAnswers, type ItemReply, type NewDecisionItem, type StoredItems } from "./decision-items.ts";
-import type { MemberTools, MemberToolsReq, MessageReply, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
+import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
 import { formatSystem, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
@@ -1276,6 +1277,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     all: Delivery[] | null;
     /** 글 id → 보고 출처 행 / 그 글을 정정한 글 / 그 대표 글의 마지막 전달 id. 없음(null)도 적는다. */
     reportRefs: Map<string, Row | null>; superseded: Map<string, string | null>; ownerDeliveries: Map<string, string | null>;
+    /** 0.4.0: 예약으로 들어간 대표 글의 표시. */
+    scheduled: Map<string, MessageScheduled | null>;
     memo: Map<string, unknown>;
   } | null = null;
 
@@ -1297,7 +1300,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       verdicts: new Map(this.verdictsReady ? this.rows("SELECT m.id AS owner_id, v.* FROM members m LEFT JOIN member_delivery_verdicts v ON v.member_id = m.id WHERE m.project_id = ?", projectId)
         .map(row => [row.owner_id as string, row.member_id ? toPumpVerdict(row) : null]) : []),
       startedRuns: new Map(this.rows("SELECT member_id, MAX(rowid) AS last_run FROM execution_journal WHERE project_id = ? AND started_at IS NOT NULL GROUP BY member_id", projectId).map(row => [row.member_id, row.last_run])),
-      messageDeliveries, all: null, reportRefs: new Map(), superseded: new Map(), ownerDeliveries: new Map(), memo: new Map() };
+      messageDeliveries, all: null, reportRefs: new Map(), superseded: new Map(), ownerDeliveries: new Map(), scheduled: new Map(), memo: new Map() };
     try {
       const result = read();
       if (result instanceof Promise) throw new Error("withDeliveryRead requires a synchronous callback");
@@ -1323,7 +1326,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     }
     const mine = rows.filter(row => row.mine && !read.ownerDeliveries.has(row.id)).map(row => row.id as string);
     if (mine.length) {
-      for (const id of mine) read.ownerDeliveries.set(id, null);
+      const scheduled = schedules(this).ofMessages(mine);
+      for (const id of mine) { read.ownerDeliveries.set(id, null); read.scheduled.set(id, scheduled.get(id) ?? null); }
       // rowid 차례로 읽는다. 같은 글의 뒤 전달이 앞 것을 덮는다(받는 이가 바뀌어 여러 번 생긴 것).
       for (const row of this.rows(`SELECT ref_id, id FROM deliveries WHERE ref_type = 'message' AND ref_id IN (SELECT value FROM json_each(?))
         AND kind = 'user_message' AND +project_id = ? ORDER BY rowid`, JSON.stringify(mine), projectId)) read.ownerDeliveries.set(row.ref_id, row.id);
@@ -1706,6 +1710,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     message.supersedes = refs?.correctsMessageId ?? null;
     const prefetched = this.deliveryRead?.projectId === message.projectId ? this.deliveryRead.superseded.get(message.id) : undefined;
     message.supersededBy = prefetched !== undefined ? prefetched : this.row("SELECT source_message_id FROM report_references WHERE project_id = ? AND corrects_message_id = ? ORDER BY sequence DESC, rowid DESC LIMIT 1", message.projectId, message.id)?.source_message_id ?? null;
+    if (message.mine) {
+      const read = this.deliveryRead?.projectId === message.projectId ? this.deliveryRead.scheduled.get(message.id) : undefined;
+      const scheduled = read !== undefined ? read : schedules(this).ofMessages([message.id]).get(message.id);
+      if (scheduled) message.scheduled = scheduled;
+    }
     if (!includeDelivery) return message;
     // Z(0.2.6): 대표 글에만 답 상태를 싣는다.
     const reply = message.mine ? this.messageReply(message) : null;
@@ -2825,7 +2834,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private projectFrom(r: Row): Project {
     const secretary = this.projectSecretary(r.id);
     const worktrees = this.projectWorktrees(r.id);
-    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}), ...projectFlowField(this, r.id) };
+    const scheduled = schedules(this).ofProject(r.id);
+    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}), ...projectFlowField(this, r.id), ...(scheduled ? { schedules: scheduled } : {}) };
   }
 
   /**

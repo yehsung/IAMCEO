@@ -33,6 +33,8 @@ export interface GitGuardCtx {
   base: string;
   /** `git remote` 이름들(띄울 때 .git/config 에서 읽는다). */
   remotes: string[];
+  /** own, 0.4.0: 추천안으로 먼저 하고 있거나 바로잡는 중인 결재 번호. 있는 동안 모든 push 와 알려진 배포 명령을 막는다. 없으면 판정은 예전 그대로다. */
+  provisional?: string;
 }
 
 export type GuardVerdict = { ok: true } | { ok: false; reason: string };
@@ -41,7 +43,7 @@ export type GuardVerdict = { ok: true } | { ok: false; reason: string };
 export const GUARD_REASONS = [
   "stash", "worktree", "agent_isolation", "agent_cwd_own", "agent_cwd_shared", "clone", "clean", "push_force", "push_base", "refs",
   "config_own", "config_shared", "dash_c", "repo_env_own", "repo_env_shared", "branch_own", "branch_shared", "pull", "remote_ref", "add_force",
-  "outside_own", "rm_repo", "write_base", "write_other", "write_shared", "write_git",
+  "outside_own", "rm_repo", "write_base", "write_other", "write_shared", "write_git", "provisional",
 ] as const;
 export type GuardReason = (typeof GUARD_REASONS)[number];
 /** 까닭 틀(+ 앞머리 prefix). 틀 안의 {worktree}·{branch}·{base}·{cmd}·{target}·{suggest} 는 판정이 채운다. */
@@ -239,6 +241,8 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     const at = real(g.cwd);
     const own = ctx.profile === "own";
     const vars = { worktree: P.own ?? P.project, branch: ctx.branch ?? "", base: ctx.base, cmd: g.cmd };
+    // 0) 추천안으로 먼저 하는 동안에는 어느 저장소로도 올리지 않는다(밖으로 나간 것은 되돌릴 수 없다).
+    if (ctx.provisional && (g.cmd === "push" || g.cmd === "send-pack" || (g.cmd === "subtree" && g.args.includes("push")))) return no("provisional", { ...vars, cmd: "git " + g.cmd, decision: ctx.provisional });
     // 1) 저장소 지정 변수·인자. GIT_INDEX_FILE 이 프로젝트 밖(임시 index)이면 그것만으로는 막지 않는다(Codex 같은 도구 자신의 git 호출도 shim 을 지난다).
     let elsewhere = false;
     for (const v of g.repo) {
@@ -509,6 +513,24 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     }
     words.shift();
   };
+  /** 알려진 배포·공개 명령이면 그 이름. 스크립트 안에 숨은 배포(./deploy.sh)는 알아보지 못한다. */
+  const releaseOf = (words: string[], name: string): string | null => {
+    let args = words.slice(1);
+    let program = name;
+    // 도구를 대신 돌리는 명령: npx vercel, pnpm dlx vercel, bundle exec fastlane.
+    if (["npx", "bunx", "pnpx"].includes(program)) args = args.filter((w) => !w.startsWith("-"));
+    else if ((["pnpm", "yarn", "npm"].includes(program) && ["dlx", "exec", "x"].includes(args[0] ?? "")) || (program === "bundle" && args[0] === "exec") || (program === "bun" && args[0] === "x")) args = args.slice(1).filter((w) => !w.startsWith("-"));
+    else args = [program, ...args];
+    program = nameOf(args[0] ?? "").replace(/@[^@/]*$/, "");
+    if (["vercel", "fastlane", "altool", "notarytool"].includes(program)) return program;
+    const valued = ["-R", "--repo", "--prefix", "-w", "--workspace", "--registry", "--tag", "-C", "--dir", "--cwd", "--filter", "-F", "--access", "--otp"];
+    const plain: string[] = [];
+    for (let i = 1; i < args.length; i++) { const w = args[i]!; if (valued.includes(w)) i++; else if (!w.startsWith("-")) plain.push(w); }
+    if (program === "gh" && plain[0] === "release" && !["list", "ls", "view", "download", "verify", "verify-asset"].includes(plain[1] ?? "")) return "gh release";
+    if (program === "gh" && plain[0] === "pr" && plain[1] === "merge") return "gh pr merge";
+    if (["npm", "pnpm", "yarn", "bun"].includes(program) && (plain[0] === "publish" || (plain[0] === "npm" && plain[1] === "publish"))) return program + " publish";
+    return null;
+  };
   const judgeShell = (command: string, cwd: string, ctx: GitGuardCtx): GuardVerdict => {
     if (typeof command !== "string" || !command) return ok;
     let dir = cwd;
@@ -602,6 +624,10 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
         if (!noCd) go(top);
         continue;
       }
+      if (ctx.provisional) {
+        const release = releaseOf(words, name);
+        if (release) return no("provisional", { worktree: "", branch: ctx.branch ?? "", base: ctx.base, cmd: release, decision: ctx.provisional });
+      }
       if (name === "git") { const verdict = judgeArgv(words, dir, ctx, { ...env, ...local }); if (!verdict.ok) return verdict; continue; }
       if (name === "rm" || name === "mv" || name === "trash") { const verdict = judgeRm(words, dir, ctx); if (!verdict.ok) return verdict; continue; }
     }
@@ -658,6 +684,7 @@ const GUARD_TEXT_CODES: Record<GuardReason | "prefix", ServerTextCode> = {
   branch_own: "worktree.guard_branch_own", branch_shared: "worktree.guard_branch_shared", pull: "worktree.guard_pull", remote_ref: "worktree.guard_remote_ref",
   add_force: "worktree.guard_add_force", outside_own: "worktree.guard_outside_own", rm_repo: "worktree.guard_rm_repo", write_base: "worktree.guard_write_base",
   write_other: "worktree.guard_write_other", write_shared: "worktree.guard_write_shared", write_git: "worktree.guard_write_git",
+  provisional: "worktree.guard_provisional",
 };
 
 /** 그 언어의 까닭 틀(server-text 의 worktree.guard_*). 훅 설정 파일에 박는다(틀 안의 {…} 는 판정이 채운다). */
@@ -771,10 +798,12 @@ try {
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   const name = input && typeof input.tool_name === 'string' ? input.tool_name : '';
   const toolInput = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-  // git·rm·trash 가 없는 셸 명령은 바로 끝낸다(설정 파일도 읽지 않는다).
-  if (name === 'Bash' && !/(^|[^A-Za-z0-9_.-])(git|rm|trash)([^A-Za-z0-9_-]|$)/.test(String(toolInput.command || ''))) finish();
+  // git·rm·trash 가 없는 셸 명령은 바로 끝낸다(설정 파일도 읽지 않는다). 배포 명령은 추천안으로 먼저 하는 동안에만 판정한다.
+  const shell = String(toolInput.command || '');
+  const usual = name !== 'Bash' || /(^|[^A-Za-z0-9_.-])(git|rm|trash)([^A-Za-z0-9_-]|$)/.test(shell);
+  if (!usual && !/(^|[^A-Za-z0-9_.-])(gh|vercel|fastlane|npm|pnpm|yarn|bun|altool|notarytool)([^A-Za-z0-9_-]|$)/.test(shell)) finish();
   const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-  if (!config || config.v !== 1 || !config.ctx) finish();
+  if (!config || config.v !== 1 || !config.ctx || (!usual && !config.ctx.provisional)) finish();
   const guard = FACTORY({ realpath: (p) => realpathSync(p), home: process.env.HOME || '/', readFile: (p) => readFileSync(p, 'utf8') }, config.texts || {});
   const cwd = typeof input.cwd === 'string' && input.cwd.startsWith('/') ? input.cwd : config.ctx.worktree || config.ctx.project;
   const verdict = guard.judgeTool(name, toolInput, cwd, config.ctx);

@@ -680,6 +680,8 @@ export const SERVER_TEXTS = {
   "worktree.guard_write_other": { ko: "다른 팀장의 작업본은 읽기만 한다.", en: "Only read other leads' worktrees." },
   "worktree.guard_write_shared": { ko: ".worktrees/ 아래는 고치지 않는다(팀장마다의 작업본이다).", en: "Don't change anything under .worktrees/ (those are each lead's worktrees)." },
   "worktree.guard_write_git": { ko: "git 관리 파일(.git)은 직접 고치지 않는다.", en: "Don't edit git's own files (.git) directly." },
+  // 0.4.0(S2): 추천안으로 먼저 하는 동안의 올리기·배포.
+  "worktree.guard_provisional": { ko: "결재 #{decision} 의 추천안으로 먼저 하고 있거나 그 일을 바로잡는 동안에는 {cmd} 를 하지 않는다. 커밋까지만 하고 완료로 보고한다. 대표가 추천안을 고르면 풀린다.", en: "Don't run {cmd} while you are going ahead on the recommendation of decision #{decision}, or putting that work right. Stop at commits and report it done. This lifts when the owner picks the recommendation." },
   // ---- 0.3.0 팀장별 작업본 ③: 완료 보고의 서버 줄·지시 응답 줄(W10), 본판 반영 team_merge 와 그 기동 복구(W11, server/flows/worktree-merge.ts) ----
   "worktree.report_line": { ko: "[서버 확인] 작업본 {branch} · 본판({base})보다 {ahead}커밋 앞섬 · 커밋 안 한 변경 {dirty}", en: "[Server check] Worktree {branch} · {ahead} commits ahead of the main copy ({base}) · {dirty} uncommitted changes" },
   "worktree.uncommitted_on_done": { ko: "커밋 안 한 변경 {count}개({files}). 저장소에 들어갈 코드·시험·문서만 git add <경로> 로 골라 커밋하고, 산출물·스크린샷·임시 파일은 {out} 로 옮기거나 지운 뒤 다시 '완료' 로 보고한다(커밋하지 않은 변경은 본판에 들어가지 않는다)", en: "{count} uncommitted changes ({files}). Commit only the code, tests and docs that belong in the repository with git add <path>; move outputs, screenshots and temporary files to {out} or delete them, then post a done report again (uncommitted changes never reach the main copy)" },

@@ -1,20 +1,73 @@
 #if os(macOS)
 import SwiftUI
 
-/// 오른쪽 '현황' 칸. 뼈대 첫 판: 메인 컴퓨터와 있던 팀 화면을 그대로 넣었다(지금과 현황 담당이 채운다). 팀원 상세는 칸 안에서 연다.
+/// 오른쪽 '현황' 칸(528): 사무실과 지금 하는 일, 메인 컴퓨터와 AI 한도, 그 아래 프로젝트의 나머지. 팀원 상세는 칸 안에서 연다.
 struct StatusPanel: View {
     @Environment(Router.self) private var router
     @State private var host = HostStatusPanel()
 
     var body: some View {
         SidePanelStack(open: router.memberID) {
-            VStack(spacing: 0) {
-                HostStatusCard(panel: host).padding(.horizontal, 18).padding(.top, 12)
-                TeamView()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    StatusHqCard()
+                    StatusTeam()
+                    StatusMachine(panel: host).padding(.top, 8)
+                    HomeView(part: .board)
+                    StatusRulesRow()
+                    StatusServerLine(panel: host).padding(.top, 14)
+                }
+                .padding(.horizontal, 18).padding(.bottom, 24)
             }
+            .modifier(StatusRefresh())
             .modifier(HostStatusPolling(panel: host))
         } detail: { id in
             MemberDetailView(memberID: id) { router.leavePanelDetail() }
+        }
+    }
+}
+
+private struct StatusRefresh: ViewModifier {
+    @Environment(AppStore.self) private var store
+    func body(content: Content) -> some View { content.refreshable { await store.refresh() } }
+}
+
+/// 시작할 것이 있으면 그 판, 그다음 팀. 상태를 받기 전에는 빈 줄만 둔다.
+private struct StatusTeam: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        if let project = store.stateProject {
+            let members = store.members
+            if !project.runnerEnabled || project.connection.reason == "runner_off" || members.isEmpty {
+                TeamStartPanel(project: project, hasMembers: !members.isEmpty).padding(.top, 14)
+            }
+            if !members.isEmpty {
+                OfficeView(project: project, members: members, decisions: store.decisions)
+            } else if !project.isHq {
+                Button { router.showNewMember = true } label: { Label("팀장 추가", systemImage: "plus") }
+                    .ceSecondaryButton().controlSize(.small)
+                    .disabled(!teamCanAddMember(store, project))
+                    .help(teamAddMemberHelp(store, project))
+                    .padding(.top, 12)
+            }
+        } else {
+            ForEach(0..<4, id: \.self) { _ in NowRowPlaceholder(height: 44) }.padding(.top, 14)
+        }
+    }
+}
+
+/// 결정 기록(본사는 상시 규칙)으로 가는 줄.
+private struct StatusRulesRow: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    var body: some View {
+        if let id = store.selectedProjectID, store.stateProject != nil {
+            SidePanelRow(minHeight: 44, action: { router.showProjectRules(id: id) }) {
+                Text(store.isHqFront ? ProjectRulesText.title : DecisionRecordText.title).font(CEFont.rowTitle).foregroundStyle(CE.ink)
+            }
+            .padding(.top, 14)
         }
     }
 }

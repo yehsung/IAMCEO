@@ -18,6 +18,8 @@ struct MemberDetailView: View {
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
+    /// 0.4.1: 오른쪽 '현황' 칸 안의 한 겹. 닫기 대신 뒤로가 있고, 연결 줄은 대화 위에 이미 있다.
+    @Environment(\.sidePanel) private var panel
     let memberID: String
     private let onClose: (() -> Void)?
 
@@ -47,6 +49,9 @@ struct MemberDetailView: View {
     /// 0.4.0: 이 팀원의 작업본(없으면 같이 쓰는 폴더)의 바뀐 파일. 능력이 없는 서버면 비어 있다.
     @State private var changes = ChangesSummary()
 
+    /// 돌아갈 칸. 뒤로 나가는 0.2초 동안 막대의 글이 바뀌지 않게 붙들어 둔다.
+    @State private var backTo: SidePanel?
+
     init(memberID: String, onClose: (() -> Void)? = nil) {
         self.memberID = memberID
         self.onClose = onClose
@@ -56,7 +61,7 @@ struct MemberDetailView: View {
     private var compactAt: Int { store.bootstrap?.settings.compactAtPct ?? 70 }
 
     var body: some View {
-        let _ = followRelativeTimes(store, visible: tabVisible)
+        let _ = followRelativeTimes(panel == nil ? store : nil, visible: tabVisible)
         let member = current
         Group {
             if let member { content(member) } else { missing }
@@ -65,6 +70,9 @@ struct MemberDetailView: View {
         .background { if onClose == nil { AmbientBackground() } }
         .modifier(TeamPushTitle(title: member.map { store.displayName($0) } ?? String(localized: "팀원"), enabled: onClose == nil))
         .onAppear { if let member { loadConfig(member) } }
+        .onChange(of: router.panelOrigins[.status], initial: true) { _, origin in
+            if panel != nil, router.panel == .status { backTo = origin ?? .status }
+        }
         .task(id: "\(store.writeNamespace)|\(memberID)") { await store.recoverWrites() }
         .onChange(of: store.writeNamespace) { _, _ in
             freshMember = nil; freshGeneration = nil; confirmFresh = false; confirmConfig = false
@@ -289,9 +297,14 @@ struct MemberDetailView: View {
         let drawer = onClose != nil
         return VStack(spacing: 0) {
             if let onClose {
+                if panel != nil {
+                    SidePanelBar(back: panelBack, title: store.displayName(m), onBack: onClose)
+                    panelHeader(m)
+                } else {
                 drawerHeader(m, onClose: onClose)
                 // Lost connection / failed write stay visible while the drawer covers the content column.
                 StatusStrips().padding(.horizontal, -10)
+                }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: CESpace.m) {
@@ -371,8 +384,32 @@ struct MemberDetailView: View {
     }
 
     private var missing: some View {
+        VStack(spacing: 0) {
+            if panel != nil, let onClose { SidePanelBar(back: panelBack, title: String(localized: "팀원"), onBack: onClose) }
+            missingBody
+        }
+    }
+
+    /// 뒤로가 데려가는 칸의 이름.
+    private var panelBack: String { (backTo ?? router.panelOrigins[.status] ?? .status).title }
+
+    /// 이름은 위 막대에 있다. 여기는 상태와 직급, 맡은 일, 모델.
+    private func panelHeader(_ m: Member) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TeamMemberStatusBadge(member: m).fixedSize()
+                if m.kind != "worker", store.displayName(m) != store.rankTitle(m) { Tag(store.rankTitle(m), tone: .accent) }
+                if m.origin == "manual" { Tag(String(localized: "직접 띄움")) }
+                Spacer(minLength: 0)
+            }
+            headerDetails(m)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+
+    private var missingBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let onClose {
+            if panel == nil, let onClose {
                 HStack { Spacer(); CECloseButton(escapeCloses: false, action: onClose) }
             }
             if !store.hasState && store.isLoading {
@@ -1104,6 +1141,8 @@ struct MemberDetailView: View {
 
     /// On Mac the detail is a drawer over the window: leave it before going to another screen or the composer.
     private func leaveDetail() {
+        // 세 칸에서는 대화와 다른 칸이 이 상세를 가리지 않는다. 그대로 두면 돌아와 이어 본다.
+        if panel != nil { return }
         #if os(macOS)
         if let onClose { onClose() } else { router.memberID = nil }
         #endif
@@ -1569,7 +1608,7 @@ private struct TeamFoldStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.snappy(duration: 0.2)) { configuration.isExpanded.toggle() }
+                withAnimation(CEMotion.fold) { configuration.isExpanded.toggle() }
             } label: {
                 HStack(spacing: 9) {
                     Image(systemName: "chevron.right")

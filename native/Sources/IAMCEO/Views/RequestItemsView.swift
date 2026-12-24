@@ -336,7 +336,7 @@ struct RequestItemsContent: View {
     private func words(_ item: RequestItem, _ quote: String) -> some View {
         let open = opened.contains(item.id)
         return Button {
-            withAnimation(.easeOut(duration: 0.18)) { if open { opened.remove(item.id) } else { opened.insert(item.id) } }
+            withAnimation(CEMotion.fold) { if open { opened.remove(item.id) } else { opened.insert(item.id) } }
         } label: {
             Text(quote).font(plain).foregroundStyle(CE.ink2).lineSpacing(plainLeading).multilineTextAlignment(.leading)
                 .lineLimit(open ? nil : 2)
@@ -412,7 +412,7 @@ struct RequestItemsContent: View {
 
     private var skipped: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.easeOut(duration: 0.18)) { showsSkipped.toggle() } } label: {
+            Button { withAnimation(CEMotion.fold) { showsSkipped.toggle() } } label: {
                 HStack(spacing: 5) {
                     Text(RequestItemsText.skipped(result.skipped.count)).monospacedDigit()
                     Image(systemName: "chevron.down").font(.ceSystem(size: 9.5, weight: .semibold)).rotationEffect(.degrees(showsSkipped ? 180 : 0))

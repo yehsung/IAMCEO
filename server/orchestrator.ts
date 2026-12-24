@@ -7,7 +7,7 @@ import { GeminiQuotaReader, geminiExhaustedResetAt, geminiGroupAvailable, gemini
 import { readGeminiStatus, type GeminiStatusRecord } from "./runner/gemini-status.ts";
 import { geminiTranscriptPath, geminiTranscriptRoot } from "./runner/gemini-transcript.ts";
 import { defaultGeminiHome } from "./config.ts";
-import { API_RESUME_TEXT, ApiRecovery, classifyTurnError, limitedModelName, LOGIN_RESUME_TEXT, modelCreditLimit, modelScopedLimit, NoTerminalError, USAGE_ACCOUNT_RESUME_TEXT, USAGE_MODEL_PREFIX, USAGE_RESUME_TEXT, usageModelResumeText, withRo, type ApiRecoveryOptions, type TurnErrorKind } from "./api-outage.ts";
+import { API_RESUME_TEXT, ApiRecovery, classifyTurnError, limitedModelName, modelCreditLimit, modelScopedLimit, NoTerminalError, USAGE_ACCOUNT_RESUME_TEXT, USAGE_MODEL_PREFIX, USAGE_RESUME_TEXT, usageModelResumeText, withRo, type ApiRecoveryOptions, type TurnErrorKind } from "./api-outage.ts";
 import { DeliveryRecovery, type RecoveryRunner } from "./delivery-recovery.ts";
 import { verdictRejudged, type PumpVerdictCode } from "./pump-verdict.ts";
 import { writeStatuslineWrapper } from "./runner/statusline.ts";
@@ -15,11 +15,12 @@ import { emptyBunfig } from "./runner/bun-script.ts";
 import { endedByRestart, RESTART_WAKE_PACING, type RestartWake, type RestartWakePacing } from "./restart-wake.ts";
 import { RestartReopen } from "./restart-reopen.ts";
 export { restartWakeOrder } from "./restart-reopen.ts";
+import { AccountReopener, type AccountReopen } from "./account-reopen.ts";
 import { UsageLedger } from "./usage.ts";
 // Orchestrator: 전달 펌프, 턴 종료 처리, 압축 판단, 띄우기·잠재우기·다시 열기, 승인 근거 확인(spec §4·§6·§7).
 // 다음은 떼어 낸 모듈이 맡고, 이 클래스는 같은 이름의 공개 메서드로 넘겨준다:
 //   전달 글 delivery-text.ts · 판 정리 board-hygiene.ts · 대표 쪽 흐름 flows/owner.ts · 직원 쪽 흐름 flows/member.ts · 터미널 조작 terminal-control.ts
-//   재시작 뒤 다시 열기 restart-reopen.ts
+//   재시작 뒤 다시 열기 restart-reopen.ts · 계정 로그인·CLI 새 판 적용 account-reopen.ts
 //
 // server/agent-tools.ts 가 쓰는 공개 메서드:
 //   팀       addMember · assign · compactMember · sleepMember · resumeMember · closeMember · changeMemberModel · roster
@@ -90,7 +91,7 @@ import { defaultClaudeHome, findSessionFile, isMissingSessionError } from "./run
 import { providerLaunch } from "./runner/providers.ts";
 import { CoreRunner, codexBackgroundTerminals, ensureCoreServer, eofLogBaseline, type CoreCompactState, type CoreRunnerDeps, type CoreRunnerOptions } from "./runner/core.ts";
 import { approvalSummary } from "./runner/core-approval.ts";
-import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON } from "./runner/claude-turn.ts";
+import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
 import { ScreenPrompts } from "./screen-prompt.ts";
 import { ToolPermissions, type GeminiEffectiveMode, type ToolPermissionPoll, type ToolPermissionRequest } from "./tool-permission.ts";
 import { exactSource, measureContext, pctOfWindow, validWindow } from "./runner/context.ts";
@@ -367,29 +368,12 @@ interface UsageStop { runId: string | null }
  */
 interface ConfigOutcome { usage: boolean; continued: boolean; opened: "resumed" | "fresh" | "later" | null }
 
-/**
- * 0.2.8: CLI 마다 계정 세대. 앱에서 다른 계정으로 로그인하면 1 오른다. 팀장의 세션에 들어간 세대(AppliedConfig.account)가 이보다 작으면
- * 그 세션은 이전 계정의 토큰을 들고 있다(Claude 는 토큰이 만료될 때까지, Codex 는 다른 계정이 로그인한 뒤 토큰을 갱신하지 못한다).
- * 쉬는 때에 같은 대화를 새 계정으로 다시 연다(설정 적용과 같은 길). identity: 마지막으로 본 계정의 지문(server/cli-login.ts).
- */
-interface CliAccountEpoch { epoch: number; identity: string | null }
-/** 로그인을 다루는 CLI 마다 세대가 있다. 0.2.10 부터 Gemini(Antigravity CLI)도: 0.2.9 이하가 저장한 값에는 gemini 가 없어 0 이다(세대 0 이면 적용 기록에 칸이 없다). */
-type CliAccountEpochs = Record<CliAccountCli, CliAccountEpoch>;
-/** 한도·로그인 오류로 멈춘 팀장을 새 계정으로 다시 여는 까닭. */
-type AccountReopen = "usage" | "login";
 /** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. 0.3.0: 비서도 같다(상한이 다 차도 대표 글이 바로 들어간다). */
 function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root" || kind === "secretary"; }
 /** 0.2.14: 시작 지연(start_not_ready)으로 스스로 다시 여는 것은 한 팀장에 이 시간 안에 한 번. */
 const START_RETRY_WINDOW_MS = 30 * 60_000;
 /** 재실측 문제 9: PM ↔ 총괄 지침 바꾸기가 '지금 끝낼 수 없음'으로 거절될 때 다시 해 보는 횟수(간격 timings.retryMs). 넘으면 예전처럼 설정을 보류한다. */
 const ROLE_SWITCH_RETRIES = 12;
-/** 그 자리에서 다시 열기를 해 보는 횟수(간격 timings.accountReopenRetryMs, 기본 30초). */
-const ACCOUNT_REOPEN_TRIES = 6;
-/** 0.2.12: 한도 카드의 이어가기가 IAMCEO 밖에서 바뀐 계정을 찾았을 때, 같은 대화를 새 계정으로 다시 여는 것을 앱의 답이 기다리는 가장 긴 시간. */
-const ACCOUNT_RESUME_WAIT_MS = 6_000;
-/** 0.2.12: 한도 카드의 이어가기가 지금 계정을 새로 읽기를 기다리는 가장 긴 시간. 둘을 더해도 앱의 답 제한(20초) 안이다. */
-const ACCOUNT_REFRESH_WAIT_MS = 8_000;
-
 interface Turn {
   kind: "work" | "compact" | "control";
   boardReview?: { requestedRevision: number; reviewedRevision: number | null };
@@ -845,19 +829,6 @@ export class Orchestrator implements OrchestratorApi {
   private readonly configWrites = new Set<string>();
   /** 사용 한도 카드마다 지금 도는 답(고른 것과 그 결과). 다른 답이 앞 답의 결과를 받아 가지 않게 한다(answerDecision). */
   private readonly usageAnswers = new Map<string, { choice: string; task: Promise<Decision> }>();
-  /** 0.2.8: CLI 별 계정 세대(api_recovery_state 의 cli_accounts). 처음 쓸 때 읽는다. */
-  private accountEpochs: CliAccountEpochs | null = null;
-  /** 0.2.8: 로그인 뒤 멈춘 팀장을 다시 여는 일(시험이 기다린다). */
-  accountReopening: Promise<void> = Promise.resolve();
-  /**
-   * 0.2.12: 그 CLI 의 지금 계정을 새로 읽게 한다(server/cli-login.ts CliLogins.refreshAccount, 서버를 꾸릴 때 넣는다). 읽은 지문은 cliAccountSeen 으로 온다.
-   * 한도 카드의 '계정을 바꿨거나 한도를 늘렸어요 · 이어가기' 가 이어가기 전에 부른다.
-   */
-  accountRefresh: ((cli: CliAccountCli, waitMs?: number) => Promise<void>) | null = null;
-  /** 0.2.12: cliAccountSeen 을 차례로 처리한다(두 읽기가 함께 끝나도 세대를 두 번 올리지 않는다). */
-  private accountSeenChain: Promise<unknown> = Promise.resolve();
-  /** 0.2.11: CLI 별 업데이트 세대(api_recovery_state 의 cli_update_epochs). 처음 쓸 때 읽는다. */
-  private updateEpochs: Partial<Record<CliProvider, number>> | null = null;
   /** K(E2): 도구 승인 카드와 그 답을 기다리는 훅(server/tool-permission.ts). */
   readonly toolPermissions: ToolPermissions;
   /** 0.3.4: 훅이 없는 확인 창을 화면에서 읽어 같은 카드로 띄운다(server/screen-prompt.ts). */
@@ -890,6 +861,8 @@ export class Orchestrator implements OrchestratorApi {
   private readonly terminal: TerminalControl;
   /** 재시작으로 꺼진 팀장을 스스로 다시 열기(restart-reopen.ts). */
   private readonly restartReopen: RestartReopen;
+  /** 계정이 바뀌었거나 CLI 를 올린 뒤 떠 있는 팀장을 다시 열기(account-reopen.ts). */
+  private readonly accounts: AccountReopener;
 
   constructor(deps: OrchestratorDeps) {
     // config.home 으로 Gemini 모델 캐시의 자리(<home>/cache/gemini-models.json)가 정해진다.
@@ -931,6 +904,25 @@ export class Orchestrator implements OrchestratorApi {
       systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
       checkAwakeLimit: projectId => this.checkAwakeLimit(projectId),
       reopen: member => this.reopen(member),
+      pump: memberId => this.pump(memberId),
+    });
+    this.accounts = new AccountReopener({
+      store: this.store,
+      timings: () => this.timings,
+      closed: () => this.closed,
+      recovering: () => this.recovering,
+      apiRecovery: () => this.apiRecovery,
+      runtime: memberId => this.runtime(memberId),
+      desiredConfig: member => this.desiredConfig(member),
+      sameLaunchExtras: (want, have) => this.sameLaunchExtras(want, have),
+      configPending: member => this.configPending(member),
+      backendOf: member => this.backendOf(member),
+      teamLead: member => this.teamLead(member),
+      noticeInterrupted: (member, run, why) => this.noticeInterrupted(member, run, why),
+      systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
+      notifyInbox: (title, body) => this.notifyInbox(title, body),
+      usageStop: member => this.usageStop(member),
+      switchProvider: (member, patch, fromPump, freshSession, usage, outcome, account) => this.switchProvider(member, patch, fromPump, freshSession, usage, outcome, account),
       pump: memberId => this.pump(memberId),
     });
     this.idleSleeper = new IdleSleeper({
@@ -2775,11 +2767,11 @@ export class Orchestrator implements OrchestratorApi {
     const rt = this.runtime(member.id);
     // 0.2.8: 로그인 오류로 끝난 턴의 막힘(blocked, 설정 막힘 login_required)은 일하는 중이 아니다. 다시 로그인한 뒤 같은 대화로 다시 연다.
     // 0.2.10: Gemini 팀장은 막힘 코드 대신 인증 오류로 끝난 실행으로 가린다(geminiLoginStopped).
-    const loginStopped = account === "login" && (member.blockedCode === "login_required" || this.geminiLoginStopped(member));
+    const loginStopped = account === "login" && (member.blockedCode === "login_required" || this.accounts.geminiLoginStopped(member));
     // 0.3.0: 세션을 끝내면 적용 기록이 지워진다. 인계 글의 '역할 변경'은 그 전의 기록과 견준다.
     const applied = this.store.getAppliedConfig(member.id), appliedRole = applied?.roleMode ?? null;
     // 멈출 때 하던 실행은 세대를 바꾸기 전에 찾는다(바꾼 뒤에는 새 세대의 기록만 보인다).
-    const loginRunId = loginStopped ? this.loginStopRun(member) : null;
+    const loginRunId = loginStopped ? this.accounts.loginStopRun(member) : null;
     const handling = rt.closing || rt.starting || (!fromPump && rt.pumping) || rt.reopening || !!rt.turn || member.status === "working" || (member.status === "blocked" && !usage && !loginStopped);
     if (!handling && (this.isBusy(member) && this.lingering(member) !== null || this.codexIdleLingering(member) !== null)) throw new ApiError(409, ERROR_CODES.cli_switch_background_program.ko, "cli_switch_busy", "cli_switch_background_program");
     if (!handling && this.claudeLingering(member)) throw new ApiError(409, ERROR_CODES.cli_switch_background_task.ko, "cli_switch_busy", "cli_switch_background_task");
@@ -2834,9 +2826,9 @@ export class Orchestrator implements OrchestratorApi {
       changedSession = true;
       const sameProvider = patch.cli === member.cli;
       // 0.2.8: 다른 계정으로 로그인한 뒤 계정만 바뀐 세션을 같은 대화로 다시 여는 것(설정은 그대로)이면 인계 글 없이 활동 한 줄만 남긴다.
-      const accountOnly = !freshSession && sameProvider && !usage && !account && this.accountOnlyPending(member);
+      const accountOnly = !freshSession && sameProvider && !usage && !account && this.accounts.accountOnlyPending(member);
       // 0.2.11: CLI 를 새 판으로 올린 뒤 같은 대화를 새 판으로 다시 여는 것(설정·계정은 그대로)도 인계 글 없이 활동 한 줄만 남긴다.
-      const updateOnly = !freshSession && sameProvider && !usage && !account && !accountOnly && this.updateOnlyPending(member);
+      const updateOnly = !freshSession && sameProvider && !usage && !account && !accountOnly && this.accounts.updateOnlyPending(member);
       let continued = false;
       this.store.transaction(() => {
         this.endExecution(member, "interrupted", textRef(freshSession ? "why.fresh_session" : "why.settings_changed"));
@@ -2850,7 +2842,7 @@ export class Orchestrator implements OrchestratorApi {
         this.notePeersRefused(this.store.requireMember(member.id), applied, this.desiredConfig(target));
         // 옛 터미널은 끝났다. 새 터미널을 띄우기 전에 보류를 풀고 이어가기 글을 줄에 세운다: 띄우기가 실패해도 다음 기동이 그 글부터 넣는다.
         if (usage) continued = this.resumeAfterUsageStop(member, usage, resumable, account === "usage" ? { kind: "account", label: "" } : sameProvider ? { kind: "model", label: this.modelLabel(target) } : { kind: "cli", label: cliShortName(patch.cli) });
-        if (loginStopped) this.resumeAfterLoginStop(member, loginRunId, resumable && sameProvider);
+        if (loginStopped) this.accounts.resumeAfterLoginStop(member, loginRunId, resumable && sameProvider);
       });
       if (usage) { usageReleased = true; if (outcome) { outcome.usage = true; outcome.continued = continued; } }
       // Gemini 에서 다른 CLI 로 바꿨다. Gemini 팀장만의 실행 폴더(규칙·MCP 설정·실행기의 주입 폴더)는 더 쓰이지 않는다: 옛 터미널은 위에서 끝났고
@@ -3542,7 +3534,7 @@ export class Orchestrator implements OrchestratorApi {
       // 대표가 A 만 보이는 카드에서 고른 모델로 그 사이 붙은 B 까지 바꾸지 않는다.
       if (model !== null && req.memberIds && !sameMembers(req.memberIds, card.usageLimit?.memberIds ?? [])) throw new ApiError(409, "카드의 팀장이 바뀌었습니다. 카드를 다시 확인해 주세요", "usage_notice_member_changed");
       if (model !== null && !card.options.some(option => option.k === choice)) throw new ApiError(400, "한도에 걸린 모델이거나 선택지에 없는 모델입니다. 카드를 다시 확인해 주세요", "usage_model_unavailable");
-      const task = model === null ? this.resumeUsageCard(card) : this.switchUsageCard(card, choice, model);
+      const task = model === null ? this.accounts.resumeUsageCard(card) : this.switchUsageCard(card, choice, model);
       this.usageAnswers.set(decisionId, { choice, task });
       const done = () => { if (this.usageAnswers.get(decisionId)?.task === task) this.usageAnswers.delete(decisionId); };
       void task.then(done, done);
@@ -6630,11 +6622,11 @@ export class Orchestrator implements OrchestratorApi {
     const { model, effort } = this.memberRun(member, settings);
     const staff = staffConfig(member.cli, settings);
     // 0.2.8: 앱에서 다른 계정으로 로그인한 뒤면 그 세대. 한 번도 없었으면 칸을 두지 않는다(예전 세션의 적용 기록과 글자까지 같다).
-    const account = this.accountEpoch(member.cli);
+    const account = this.accounts.accountEpoch(member.cli);
     // Gemini: auto 가 들지 않은 팀장은 대신하는 모드로 다시 연다(칸이 다르면 쉴 때 같은 대화를 이어 연다). 칸이 없으면 예전 적용 기록과 글자까지 같다.
     const geminiMode = this.geminiAutoFallback(member) ? { geminiMode: "auto-fallback" as const } : {};
     // 0.2.11: 앱에서 이 CLI 를 새 판으로 올린 뒤면 그 세대. 한 번도 없었으면 칸을 두지 않는다(예전 세션의 적용 기록과 글자까지 같다).
-    const cliUpdate = this.updateEpoch(member.cli);
+    const cliUpdate = this.accounts.updateEpoch(member.cli);
     // 0.2.13(Claude): 싣지 않는 개인 도구와 자동 압축 크기. Codex·Gemini 는 칸을 두지 않는다(예전 적용 기록과 글자까지 같다).
     const launch = this.claudeLaunch(member);
     const tools = this.claudeToolsSignature(launch);
@@ -6745,67 +6737,45 @@ export class Orchestrator implements OrchestratorApi {
     return member.cli === "gemini" && this.store.getSettings().permissionMode === "auto" && this.runtime(member.id).geminiAutoFallback === true;
   }
 
-  // ---- 0.2.8: AI 계정 로그인 뒤 새 계정 적용 ----
-  private epochs(): CliAccountEpochs {
-    if (!this.accountEpochs) {
-      let saved: Partial<CliAccountEpochs> | null = null;
-      try { saved = this.store.loadApiRecovery<Partial<CliAccountEpochs>>("cli_accounts"); } catch { saved = null; }
-      const one = (v: unknown): CliAccountEpoch => {
-        const e = v as Partial<CliAccountEpoch> | undefined;
-        return { epoch: Number.isInteger(e?.epoch) && (e!.epoch as number) > 0 ? e!.epoch as number : 0, identity: typeof e?.identity === "string" ? e.identity : null };
-      };
-      this.accountEpochs = { claude: one(saved?.claude), codex: one(saved?.codex), gemini: one(saved?.gemini) };
-    }
-    return this.accountEpochs;
+  // ---- AI 계정 로그인·CLI 새 판 적용: account-reopen.ts 가 맡는다 ----
+  /** 0.2.8: 로그인 뒤 멈춘 팀장을 다시 여는 일(시험이 기다린다). */
+  get accountReopening(): Promise<void> {
+    return this.accounts.accountReopening;
   }
-  /** 그 CLI 의 계정 세대. CLI 마다 따로다: Claude·Codex 로 다시 로그인해도 Gemini 팀장의 설정은 달라지지 않는다(다시 열지 않는다). 그 반대도 같다. */
-  private accountEpoch(cli: Member["cli"]): number {
-    return this.epochs()[cli === "codex" ? "codex" : cli === "gemini" ? "gemini" : "claude"].epoch;
+
+  /** 0.2.12: 그 CLI 의 지금 계정을 새로 읽게 하는 길. 서버를 꾸릴 때 넣는다(http.ts). */
+  get accountRefresh(): AccountReopener["accountRefresh"] {
+    return this.accounts.accountRefresh;
   }
-  // ---- 0.2.11: CLI 새 판 적용 ----
-  private updateEpochState(): Partial<Record<CliProvider, number>> {
-    if (!this.updateEpochs) {
-      let saved: Partial<Record<CliProvider, unknown>> | null = null;
-      try { saved = this.store.loadApiRecovery<Partial<Record<CliProvider, unknown>>>("cli_update_epochs"); } catch { saved = null; }
-      this.updateEpochs = {};
-      for (const cli of CLI_PROVIDERS) {
-        const value = saved?.[cli];
-        if (Number.isInteger(value) && (value as number) > 0) this.updateEpochs[cli] = value as number;
-      }
-    }
-    return this.updateEpochs;
+  set accountRefresh(refresh: AccountReopener["accountRefresh"]) {
+    this.accounts.accountRefresh = refresh;
   }
-  /** 그 CLI 의 업데이트 세대(올린 적이 없으면 0). CLI 마다 따로다: Codex 를 올려도 Claude 팀장은 다시 열지 않는다. */
-  private updateEpoch(cli: Member["cli"]): number {
-    return this.updateEpochState()[cli === "codex" ? "codex" : cli === "gemini" ? "gemini" : "claude"] ?? 0;
+
+  /** 앱에서 CLI 로그인이 끝났다(server/cli-login.ts). after·before: 로그인 뒤·전 계정의 지문(모르면 null). */
+  cliLoggedIn(cli: CliAccountCli, after: string | null, before: string | null, opts: { reopenUsage?: boolean } = {}): ReturnType<AccountReopener["cliLoggedIn"]> {
+    return this.accounts.cliLoggedIn(cli, after, before, opts);
   }
-  /** 이 세션이 지금 업데이트 세대가 아닌 판으로 떠 있다(설정·계정은 같다). */
-  private updateOnlyPending(member: Member): boolean {
-    const want = this.desiredConfig(member), have = this.store.getAppliedConfig(member.id);
-    if (!have || (want.cliUpdate ?? 0) === (have.cliUpdate ?? 0)) return false;
-    return want.model === (have.model ?? null) && want.effort === (have.effort ?? null) && want.staffModel === (have.staffModel ?? null)
-      && want.staffEffort === (have.staffEffort ?? null) && (want.account ?? 0) === (have.account ?? 0) && (want.geminiMode ?? null) === (have.geminiMode ?? null)
-      && this.sameLaunchExtras(want, have);
+
+  /** 0.2.12: 서버가 그 CLI 의 계정을 다시 읽어 지문을 얻었다. IAMCEO 밖에서 계정이 바뀌었으면 떠 있는 팀장에게 적용한다. */
+  cliAccountSeen(cli: CliAccountCli, identity: string, relogin = false): ReturnType<AccountReopener["cliAccountSeen"]> {
+    return this.accounts.cliAccountSeen(cli, identity, relogin);
   }
-  /** 새 판을 적용할 대상: 이 서버가 띄운 core 세션 가운데 보관하지 않은 프로젝트의 그 CLI 총괄·팀장(잠든 팀장은 깨울 때 새 판으로 뜬다). */
-  private updateTargets(cli: CliProvider): Member[] {
-    return this.store.listAllMembers().filter(m => m.cli === cli && m.origin === "runner" && this.backendOf(m) === "core"
-      && m.status !== "asleep" && m.status !== "offline" && (!!m.sessionId || !!m.paneId) && !this.store.getProject(m.projectId)?.archived);
+
+  /** 0.2.12: 그 CLI 에 사용 한도·로그인 오류로 멈춘 총괄·팀장이 있다. */
+  accountUrgent(cli: CliAccountCli): boolean {
+    return this.accounts.accountUrgent(cli);
   }
-  /**
-   * 앱에서 대표가 CLI 를 새 판으로 올렸다(server/cli-update.ts). 그 CLI 의 업데이트 세대를 올린다: 떠 있는 총괄·팀장은 쉬는 때에
-   * (일하는 중이면 그 턴이 끝난 뒤) 같은 대화로 다시 열려 새 판을 쓴다(설정·계정 적용과 같은 길: configPending → syncConfig → switchProvider).
-   * 새 세션을 만들지 않는다. 잠든 팀장은 깨우지 않는다(깨울 때 새 판으로 뜬다). 답은 다음 차례에 다시 열 수.
-   */
-  async cliUpdated(cli: CliProvider): Promise<{ atNextTurn: number }> {
-    const state = this.updateEpochState();
-    state[cli] = (state[cli] ?? 0) + 1;
-    try { this.store.saveApiRecovery("cli_update_epochs", state); } catch (e) { console.warn("업데이트 세대를 저장하지 못했습니다:", (e as Error).message); }
-    const live = this.updateTargets(cli);
-    const pending = live.filter(m => this.configPending(m));
-    for (const m of pending) void this.pump(m.id);
-    return { atNextTurn: pending.length };
+
+  /** 앱에서 대표가 CLI 를 새 판으로 올렸다(server/cli-update.ts). 답은 다음 차례에 다시 열 수. */
+  cliUpdated(cli: CliProvider): Promise<{ atNextTurn: number }> {
+    return this.accounts.cliUpdated(cli);
   }
+
+  /** 그 CLI 로 떠 있는 총괄·팀장 수와, 새 판으로 다시 열기를 기다리는 수(앱의 '적용 중: N명 남음'). */
+  cliUpdateStatus(cli: CliProvider): { live: number; pending: number } {
+    return this.accounts.cliUpdateStatus(cli);
+  }
+
   /**
    * 0.2.13: 이 프로젝트의 팀장에게 싣는 개인 도구를 바꾼다. 떠 있는 Claude 총괄·팀장은 쉬는 때에(일하는 중이면 그 턴이 끝난 뒤) 같은 대화로 다시 열린다.
    * 잠든 팀장은 깨우지 않는다(깨울 때 바뀐 대로 뜬다).
@@ -6817,234 +6787,6 @@ export class Orchestrator implements OrchestratorApi {
     return { memberTools, atNextTurn: pending.length };
   }
 
-  /** 그 CLI 로 떠 있는 총괄·팀장 수와, 새 판으로 다시 열기를 기다리는 수(앱의 '적용 중: N명 남음'). */
-  cliUpdateStatus(cli: CliProvider): { live: number; pending: number } {
-    const live = this.updateTargets(cli);
-    const epoch = this.updateEpoch(cli);
-    const pending = epoch ? live.filter(m => (this.store.getAppliedConfig(m.id)?.cliUpdate ?? 0) !== epoch && this.configPending(m)).length : 0;
-    return { live: live.length, pending };
-  }
-
-  /** 이 세션이 지금 계정이 아닌 세대로 떠 있다(설정의 나머지는 같다). */
-  private accountOnlyPending(member: Member): boolean {
-    const want = this.desiredConfig(member), have = this.store.getAppliedConfig(member.id);
-    if (!have || (want.account ?? 0) === (have.account ?? 0)) return false;
-    return want.model === (have.model ?? null) && want.effort === (have.effort ?? null) && want.staffModel === (have.staffModel ?? null) && want.staffEffort === (have.staffEffort ?? null)
-      && this.sameLaunchExtras(want, have);
-  }
-
-  /**
-   * 앱에서 CLI 로그인이 끝났다(server/cli-login.ts). after·before: 로그인 뒤·전 계정의 지문(모르면 null).
-   * - 다른 계정이면 그 CLI 의 계정 세대를 올린다: 떠 있는 팀장은 쉬는 때에(일하는 중이면 그 턴이 끝난 뒤) 같은 대화를 새 계정으로 다시 연다(설정 적용과 같은 길).
-   * - 사용 한도로 멈춘 팀장(다른 계정일 때)과 로그인 오류로 멈춘 팀장(같은 계정이어도)은 지금 다시 열고 멈춘 일을 이어 가게 한다.
-   *   로그인 오류로 멈춘 팀장은 Claude 는 막힘 코드 login_required, Gemini 는 인증 오류로 끝난 턴에서 멈춘 팀장(geminiLoginStopped)이다.
-   * - 0.2.10 Gemini(Antigravity CLI): 앞 계정을 모르면(처음 로그인했거나 agy 가 메일을 알려 주지 않았다) 같은 계정인지 알 수 없어도 세대를 올린다(changed 는 null).
-   *   떠 있는 agy 는 다른 프로세스가 키체인에 쓴 새 로그인을 읽지 않는다고 본다(역분석 추론, UNVERIFIED-INTERACTIVE): 같은 대화(`--conversation`)로 다시 여는 값이 싸다.
-   *   로그인·첫 설정 화면에서 멈춘 Gemini 팀장(gemini_setup)은 건드리지 않는다(그 화면은 사람만 끝낸다. 대표가 그 터미널에서 끝내는 중일 수 있다):
-   *   끝나 쉬는 중이 되면 펌프가 새 세대로 다시 연다. 그 수를 setupBlocked 로 알린다.
-   * 다시 여는 일은 기다리지 않는다(accountReopening). 답은 그 수만 센다.
-   */
-  async cliLoggedIn(cli: CliAccountCli, after: string | null, before: string | null, opts: { reopenUsage?: boolean } = {}): Promise<{ changed: boolean | null; reopenedNow: number; atNextTurn: number; setupBlocked?: number }> {
-    const state = this.epochs()[cli];
-    // 기준은 마지막으로 적용한 계정(팀장들이 그 세대로 맞춰진 계정)이 먼저다. 로그인 직전 계정만 보면, 앞 로그인의 적용이 빠졌을 때(B 로 바꿨는데
-    // 세대를 못 올렸다) B 로 다시 로그인해도 B↔B 로 같다고 보아 팀장들이 영영 옛 계정 A 에 남는다(리뷰 지적). 처음이면 로그인 직전 계정.
-    const baseline = state.identity ?? before;
-    const changed = after && baseline ? after !== baseline : null;
-    const bump = changed === true || (cli === "gemini" && changed === null);
-    if (bump) state.epoch += 1;
-    if (after) state.identity = after;
-    this.saveAccountEpochs();
-    const live = this.store.listAllMembers().filter(m => m.cli === cli && m.origin === "runner" && this.backendOf(m) === "core" && !this.store.requireProject(m.projectId).archived);
-    const setupBlocked = new Set(live.filter(m => cli === "gemini" && m.status !== "asleep" && m.blockedCode === "gemini_setup").map(m => m.id));
-    const now: Array<{ member: Member; why: AccountReopen }> = [];
-    for (const m of live) {
-      // 잠든 팀장은 깨우지 않는다(재우기는 대표·총괄의 뜻이다). 한도 카드에 남아 깨울 때 새 계정으로 뜬다.
-      if (m.status === "asleep" || setupBlocked.has(m.id)) continue;
-      if (m.blockedCode === "login_required" || this.geminiLoginStopped(m)) now.push({ member: m, why: "login" });
-      // reopenUsage(0.2.12): 대표가 한도 카드에서 '계정을 바꿨다'고 눌렀는데 앞 계정을 몰라 바뀐 것인지 알 수 없다. 같은 대화로 다시 열어 지금 계정을 읽게 한다.
-      else if ((bump || opts.reopenUsage) && this.apiRecovery.usageLimited(m.id) && m.sessionId) now.push({ member: m, why: "usage" });
-    }
-    const soon = new Set(now.map(n => n.member.id));
-    const atNextTurn = live.filter(m => !soon.has(m.id) && !setupBlocked.has(m.id) && this.configPending(m)).length;
-    // 펌프가 막 돌거나 입력칸에 글이 있거나 엔진이 잠깐 끊겨 못 열면 간격을 두고 다시 해 본다(그 사이 풀렸으면 reopenForAccount 가 그냥 지나간다).
-    const reopen = async (member: Member, why: AccountReopen) => {
-      for (let attempt = 0; attempt < ACCOUNT_REOPEN_TRIES && !this.closed; attempt++) {
-        try { await this.reopenForAccount(member.id, why); this.runtime(member.id).accountReopenWanted = null; return; }
-        catch (e) {
-          const retryable = (e instanceof ApiError && e.status === 409) || (e instanceof CoreError && ["timeout", "down", "closed", "unavailable", "busy", "input_busy"].includes(e.kind));
-          console.warn(`${member.name}: 새 계정으로 다시 열지 못했습니다(${why}, ${attempt + 1}번째):`, (e as Error).message);
-          if (!retryable) return;
-          // 0.2.14: 그 자리의 재시도를 다 써도 포기하지 않는다. 일하는 중(뒤 작업이 도는 Claude 는 몇 시간일 수 있다)이면 쉬는 중이 될 때 다시 연다
-          // (12-17 라이브: 한도로 멈춘 두 팀장이 뒤 작업 때문에 3분 안에 열리지 못해 옛 계정·한도 보류로 남았다).
-          if (attempt === ACCOUNT_REOPEN_TRIES - 1) { this.runtime(member.id).accountReopenWanted = why; return; }
-          await Bun.sleep(this.timings.accountReopenRetryMs ?? 30_000);
-        }
-      }
-    };
-    const run = async () => {
-      await Promise.all(now.map(({ member, why }) => reopen(member, why)));
-      // 쉬는 팀장은 다음 틱을 기다리지 않고 곧바로 맞춘다(일하는 팀장은 턴이 끝나면 펌프가 맞춘다).
-      for (const m of live) if (!soon.has(m.id) && this.configPending(this.store.getMember(m.id) ?? m)) void this.pump(m.id);
-    };
-    this.accountReopening = this.accountReopening.then(run, run);
-    return { changed, reopenedNow: now.length, atNextTurn, ...(cli === "gemini" ? { setupBlocked: setupBlocked.size } : {}) };
-  }
-
-  private saveAccountEpochs(): void {
-    // Gemini 로그인이 한 번도 없었으면(세대 0, 지문 없음) 저장하는 값이 0.2.8·0.2.9 와 글자까지 같다(gemini 칸을 쓰지 않는다).
-    const { gemini, ...legacy } = this.epochs();
-    try { this.store.saveApiRecovery("cli_accounts", gemini.epoch === 0 && gemini.identity === null ? legacy : this.epochs()); } catch (e) { console.warn("계정 세대를 저장하지 못했습니다:", (e as Error).message); }
-  }
-
-  /**
-   * 0.2.12: 서버가 그 CLI 의 계정을 다시 읽어 지문을 얻었다(CliLogins: 주기 읽기·앱의 새로 읽기·한도 카드 이어가기). 앱의 로그인을 거치지 않고
-   * IAMCEO 밖(터미널의 `claude auth login`·`/login`, `codex login`)에서 계정을 바꿨으면 떠 있는 Claude·Codex 는 메모리의 옛 계정을 계속 쓴다:
-   * 마지막으로 적용한 계정과 다르면 앱에서 로그인한 것과 같이 적용한다(cliLoggedIn: 세대를 올리고, 한도로 멈춘 팀장은 지금, 나머지는 쉬는 때에 같은 대화로 다시 연다).
-   * 기준이 없으면(앱으로 로그인한 적이 없다) 기준으로만 적어 둔다(팀장이 어느 계정으로 떴는지 모른다). 같으면 아무것도 하지 않는다. Gemini 는 지문이 없다.
-   * 답: 적용했으면 그 결과, 아니면 null.
-   */
-  cliAccountSeen(cli: CliAccountCli, identity: string, relogin = false): Promise<Awaited<ReturnType<Orchestrator["cliLoggedIn"]>> | null> {
-    const task = this.accountSeenChain.then(async () => {
-      // 재시작 복구(다시 붙이기·재시작 깨우기) 중에는 다시 열기를 겹치지 않는다. 다음 읽기가 다시 본다.
-      if (cli === "gemini" || !identity || this.closed || this.recovering) return null;
-      const state = this.epochs()[cli];
-      // 같은 계정으로 다시 로그인했다(로그인 안 됨 → 됨): 로그인 오류로 멈춘 팀장만 다시 연다(앱 로그인과 같다. 세대는 그대로).
-      if (state.identity === identity) return relogin ? this.cliLoggedIn(cli, identity, identity) : null;
-      if (state.identity === null) { state.identity = identity; this.saveAccountEpochs(); return null; }
-      console.log(`[account] ${cli} 계정이 IAMCEO 밖에서 바뀐 것을 확인했습니다. 떠 있는 총괄·팀장을 같은 대화로 새 계정에 다시 엽니다`);
-      const applied = await this.cliLoggedIn(cli, identity, null);
-      this.notifyInbox(textRef("notice.account_seen.title", { cli: cli === "codex" ? "Codex" : "Claude" }), textRef("notice.account_seen"));
-      return applied;
-    });
-    this.accountSeenChain = task.catch(() => undefined);
-    return task;
-  }
-
-  /** 0.2.12: 그 CLI 에 사용 한도·로그인 오류로 멈춘 총괄·팀장이 있다(계정을 짧은 간격으로 다시 읽는다). */
-  accountUrgent(cli: CliAccountCli): boolean {
-    return this.store.listAllMembers().some(m => m.cli === cli && m.origin === "runner" && m.status !== "asleep"
-      && (m.blockedCode === "login_required" || this.apiRecovery.usageLimited(m.id)));
-  }
-
-  /**
-   * 0.2.12: 한도 카드의 '계정을 바꿨거나 한도를 늘렸어요 · 이어가기'. 떠 있는 CLI 는 메모리의 옛 계정을 쓰므로, 대표가 IAMCEO 밖에서 계정을 바꿨으면
-   * 이어가기 글만으로는 같은 한도에 다시 걸린다. 먼저 지금 계정을 다시 읽는다: 바뀌었으면(세대가 올랐으면) 한도로 멈춘 팀장은 같은 대화를 새 계정으로
-   * 다시 열어 이어 간다(cliAccountSeen → cliLoggedIn, 카드에서 빠진다). 그 결과를 잠깐(ACCOUNT_RESUME_WAIT_MS) 기다려 카드를 돌려준다.
-   * 바뀌지 않았거나 읽지 못했으면 예전처럼 이어간다.
-   */
-  private async resumeUsageCard(card: Decision): Promise<Decision> {
-    const cli = card.usageLimit?.cli;
-    if ((cli === "claude" || cli === "codex") && this.accountRefresh) {
-      const before = this.accountEpoch(cli);
-      const known = this.epochs()[cli].identity !== null;
-      try { await this.accountRefresh(cli, this.timings.accountRefreshWaitMs ?? ACCOUNT_REFRESH_WAIT_MS); await this.accountSeenChain; }
-      catch (e) { console.warn("계정을 다시 읽지 못했습니다:", (e as Error).message); }
-      const latest = this.store.getDecision(card.id);
-      // 읽는 사이 카드가 닫혔다(팀장이 풀렸다): 할 일이 없다.
-      if (!latest || latest.status !== "open") return latest ?? card;
-      const changed = this.accountEpoch(cli) !== before;
-      // 앞 계정을 몰랐다(앱으로 로그인한 적이 없다): 대표가 '계정을 바꿨다'고 눌렀으니 같은 대화로 다시 열어 지금 계정을 읽게 한다(세대는 그대로).
-      const identity = this.epochs()[cli].identity;
-      if (!changed && !known && identity) await this.cliLoggedIn(cli, identity, identity, { reopenUsage: true });
-      if (changed || (!known && identity)) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([this.accountReopening, new Promise<void>(resolve => { timer = setTimeout(resolve, this.timings.accountResumeWaitMs ?? ACCOUNT_RESUME_WAIT_MS); })]);
-        if (timer) clearTimeout(timer);
-        // 다시 열기가 건너뛴 팀장(잠든 팀장·세션 id 가 없는 팀장)만 카드에 남았으면 예전처럼 이어간다(잠든 팀장은 이어가기 글로 깨운다).
-        const now = this.store.getDecision(card.id);
-        if (!now || now.status !== "open") return now ?? card;
-        const left = (now.usageLimit?.memberIds ?? []).filter(id => this.apiRecovery.usageLimited(id));
-        const reopening = left.some(id => { const m = this.store.getMember(id); return !!m && m.status !== "asleep" && !!m.sessionId; });
-        if (left.length && !reopening) return this.apiRecovery.resumeUsage(card.id);
-        return now;
-      }
-    }
-    return this.apiRecovery.resumeUsage(card.id);
-  }
-
-  /**
-   * 0.2.14: 계정 바뀜으로 다시 열려다 일하는 중이라 미룬 팀장이 쉬는 중이 됐다. 한 번 다시 연다(다른 다시 열기와 겹치지 않게 accountReopening 뒤에 줄 선다).
-   * 또 일하는 중·입력칸 글로 못 열면 다음 쉬는 중을 기다린다. 열 까닭이 사라졌으면(한도가 풀렸다·막힘이 풀렸다) reopenForAccount 가 그냥 지나간다.
-   */
-  private reopenWanted(memberId: string, why: AccountReopen): void {
-    const rt = this.runtime(memberId);
-    rt.accountReopenWanted = null;
-    const run = async () => {
-      // 턴 끝 처리(onTurnEnd)가 아직 도는 사이에 왔을 수 있다: 일하는 중이 아닌 동안 간격을 두고 몇 번 해 본다. 다시 일하기 시작하면 다음 쉬는 때를 기다린다.
-      for (let attempt = 0; attempt < ACCOUNT_REOPEN_TRIES; attempt++) {
-        if (this.closed || this.recovering) { rt.accountReopenWanted = why; return; }
-        try { await this.reopenForAccount(memberId, why); break; }
-        catch (e) {
-          const retryable = (e instanceof ApiError && e.status === 409) || (e instanceof CoreError && ["timeout", "down", "closed", "unavailable", "busy", "input_busy"].includes(e.kind));
-          console.warn(`${this.store.getMember(memberId)?.name ?? memberId}: 일이 끝나 새 계정으로 다시 열려 했으나 못 했습니다(${why}, ${attempt + 1}번째):`, (e as Error).message);
-          if (!retryable) break;
-          if (this.store.getMember(memberId)?.status === "working" || attempt === ACCOUNT_REOPEN_TRIES - 1) { rt.accountReopenWanted = why; break; }
-          await Bun.sleep(this.timings.accountReopenRetryMs ?? 30_000);
-        }
-      }
-      void this.pump(memberId);
-    };
-    this.accountReopening = this.accountReopening.then(run, run);
-  }
-
-  /** 한도·로그인 오류로 멈춘 팀장을 같은 대화로 다시 연다(새로 로그인한 계정을 읽는다). 멈춘 일이 있었으면 이어가기 글을 넣는다. */
-  private async reopenForAccount(memberId: string, why: AccountReopen): Promise<void> {
-    const member = this.store.getMember(memberId);
-    if (!member || member.origin !== "runner") return;
-    if (why === "login" && member.blockedCode !== "login_required" && !this.geminiLoginStopped(member)) return;
-    const usage = why === "usage" ? this.usageStop(member) : null;
-    if (why === "usage" && !usage) return;
-    await this.switchProvider(member, { cli: member.cli }, false, false, usage, undefined, why);
-  }
-
-  /**
-   * 0.2.10: 인증 오류로 끝난 턴에서 멈춘 Gemini(Antigravity CLI) 팀장인가. 일반 오류 상태(status error: onTurnError 가 두고 성공한 턴이 지운다)이고, 이 세대에서
-   * 입력이 들어간 마지막 실행이 인증 오류(classifyGeminiTurnError auth: UNAUTHENTICATED·token expired 등)로 끝났다. 떠 있는 agy 는 다른 프로세스가 키체인에 쓴
-   * 새 로그인을 읽지 않는다고 보아(cliLoggedIn), 같은 계정으로 다시 로그인해도 같은 대화로 다시 열고 멈춘 일을 이어 가게 한다(Claude 의 login_required 와 같은 길).
-   * Claude 의 막힘 코드(login_required)는 붙이지 않는다: 앱(출시된 판 포함)은 그 코드의 관측 메모를 Claude 문구('Claude 로그인이 필요합니다 … /login')로 보이고,
-   * agy 는 오류 턴 뒤 쉬는 중을 알려 막힘이 곧 지워진다. 대표에게는 지금처럼 일반 오류(chat.member_error)로 알린다.
-   */
-  private geminiLoginStopped(member: Member): boolean {
-    return member.cli === "gemini" && member.status === "error" && this.geminiAuthRun(member) !== null;
-  }
-  /** Gemini 팀장의 이 세대 마지막 실행이 인증 오류로 끝났으면 그 실행(이미 통지했어도). 아니면 null. */
-  private geminiAuthRun(member: Member): ExecutionJournal | null {
-    const run = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
-    return run && run.memberId === member.id && run.phase === "ended" && run.result === "error" && classifyGeminiTurnError(run.reason ?? "") === "auth" ? run : null;
-  }
-
-  /**
-   * 로그인 오류로 멈춘 팀장을 다시 열 때: 멈출 때 하던 실행(이 세대에서 입력이 들어간 마지막 실행이 로그인 오류로 끝났고 아직 통지하지 않은 것)이 있으면
-   * 이어가기 글을 한 번 넣는다(사용 한도 이어가기와 같은 장치). 같은 대화를 이어 열지 못하면 총괄을 깨워 중단을 알린다.
-   */
-  private loginStopRun(member: Member): string | null {
-    // 0.2.10 Gemini(Antigravity CLI): 그 실행이 인증 오류(classifyGeminiTurnError auth)로 끝났다(아래의 로그인 사유는 Claude 의 것이다).
-    if (member.cli === "gemini") { const run = this.geminiAuthRun(member); return run && !run.interruptionNotifiedAt ? run.runId : null; }
-    const run = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
-    // 실행의 사유는 오류 분류값과 글(`authentication_failed: Please run /login · …`) 또는 사유 코드(claude_login_required)다.
-    const loginReason = (reason: string | null | undefined) => !!reason && (reason === CLAUDE_LOGIN_REASON || CLAUDE_LOGIN_ERRORS.has(reason.split(":")[0]!.trim()));
-    return run && run.memberId === member.id && run.phase === "ended" && run.result === "error" && loginReason(run.reason) && !run.interruptionNotifiedAt ? run.runId : null;
-  }
-  private resumeAfterLoginStop(member: Member, runId: string | null, continued: boolean): void {
-    this.store.appendActivity(member.id, "system", textRef(continued ? "activity.login_reopen_continue" : "activity.login_reopen_new"));
-    const run = runId ? this.store.getExecutionJournal(runId) : null;
-    if (!run || run.memberId !== member.id || run.interruptionNotifiedAt) return;
-    let wakeConductor: string | null = null;
-    this.store.claimExecutionNotice(run.runId, "interruption", () => {
-      // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
-      const lead = this.teamLead(member);
-      if (!continued) {
-        this.noticeInterrupted(member, run, textRef("why.login_new_session"));
-        wakeConductor = lead?.id ?? null;
-        return;
-      }
-      this.apiRecovery.continueAfter(member, LOGIN_RESUME_TEXT);
-      this.systemMessage(member.projectId, textRef("chat.login_resumed", { name: member.name, run: run.runId }), member);
-      if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
-        text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 로그인 오류로 멈춰, 대표가 다시 로그인한 뒤 같은 대화를 이어 열고 멈춘 곳부터 이어서 하게 했습니다. 같은 일을 다시 지시하거나 다른 직원을 새로 띄워 넘기지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
-    });
-    this.store.afterCommit(() => { if (wakeConductor && !this.closed && !this.recovering) void this.pump(wakeConductor); });
-  }
   // ---- 끝 ----
 
   /** 서버가 띄운 세션이 지금 설정과 다른가. 넘겨받은 세션은 대표가 쓰던 칸이라 스스로 닫지 않는다(깨울 때 맞춰진다). 잠든 세션은 깨울 때 맞춰진다. */
@@ -7058,7 +6800,7 @@ export class Orchestrator implements OrchestratorApi {
       // 못하고, Claude 는 대표가 바꾼 계정을 쓰지 않는다. 실패한 설정의 재시도와 같은 간격(configRetryMs, 두 번째부터 5배)이 지나면 다시 해 본다.
       // 0.2.11: 새 판만 다른 세션도 같다(옛 판으로 남으면 대표가 올린 판을 쓰지 않는다).
       // 재실측 문제 9: 비서 모드의 PM ↔ 총괄 지침 바꾸기도 같다(옛 지침으로 남으면 비서 모드인데 PM 이 총괄로 일한다).
-      if (!(deferred?.failed && deferred.signature === JSON.stringify(want) && (this.accountOnlyPending(member) || this.updateOnlyPending(member) || this.roleSwitchPending(member)))) return false;
+      if (!(deferred?.failed && deferred.signature === JSON.stringify(want) && (this.accounts.accountOnlyPending(member) || this.accounts.updateOnlyPending(member) || this.roleSwitchPending(member)))) return false;
       const retryAt = (Date.parse(deferred.failedAt ?? "") || 0) + this.timings.configRetryMs * ((deferred.attempts ?? 1) > 1 ? 5 : 1);
       if (Date.now() < retryAt) return false;
     }
@@ -8034,7 +7776,7 @@ export class Orchestrator implements OrchestratorApi {
         {
           // 0.2.14: 계정 바뀜으로 다시 열려다 일하는 중이라 미룬 팀장의 턴이 끝났다(한도에 다시 걸려 끝났으면 쉬는 중 보고가 오지 않는다). 지금 다시 연다.
           const wanted = this.runtime(member.id).accountReopenWanted;
-          if (wanted) this.reopenWanted(member.id, wanted);
+          if (wanted) this.accounts.reopenWanted(member.id, wanted);
         }
         return;
       case "activity":
@@ -8356,7 +8098,7 @@ export class Orchestrator implements OrchestratorApi {
       case "idle":
         // turn_end 가 뒤따른다. 그때 정한다.
         if (!rt.turn && member.status !== "error") this.settle(member);
-        if (rt.accountReopenWanted) { this.reopenWanted(member.id, rt.accountReopenWanted); return; }
+        if (rt.accountReopenWanted) { this.accounts.reopenWanted(member.id, rt.accountReopenWanted); return; }
         // 재실측 문제 9: 뜨는 중(폴더 신뢰 창 포함)이라 미룬 PM ↔ 총괄 지침 바꾸기를 처음 쉬는 중이 된 지금 한다(기다리는 전달이 없어도 펌프가 맞춘다).
         if (!rt.turn && this.roleSwitchPending(member) && this.configPending(member)) void this.pump(member.id).catch(e => console.warn(`${member.name}: 지침 바꾸기 펌프 실패:`, (e as Error).message));
         break;

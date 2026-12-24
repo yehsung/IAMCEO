@@ -7,6 +7,7 @@
 import { letters, quotePlaces, sentencesOf } from "./checks/pieces.ts";
 import { hasOwnerMemoryMarks, hasRecallCuts } from "./db-v34.ts";
 import { hideSecrets } from "./said-secrets.ts";
+import { matchWords, type Wanted } from "./recall-match.ts";
 import { scheduledRun } from "./schedule-consent.ts";
 import { confirmedQuestion } from "./secretary-asked.ts";
 import type { Store } from "./store.ts";
@@ -49,11 +50,20 @@ export function quoteStays(store: Db, messageId: string | null | undefined, quot
 
 /** 옮겨 적은 원문을 만든 대로 나눈다: '앞 말 → 확인 「물음」: 응'(secretary-asked.ts confirmQuote). 줄인 끝의 '…'도 뗀다. */
 const quotedParts = (quote: string): string[] => quote.split(/ → 확인 「|^확인 「|」: /).map(part => part.replace(/…$/, "").trim()).filter(part => letters(part) >= 4);
+/** 이 프로젝트에서 잊으라고 한 글들과 그 안의 가린 자리. */
+const forgotten = (store: Db, projectId: string): { text: string; gone: readonly (readonly [number, number])[] }[] => store.db.query<{ title: string; body: string; cuts: string }, [string]>("SELECT title, body, recall_cuts_json AS cuts FROM messages WHERE project_id = ? AND recall_cuts_json IS NOT NULL").all(projectId).map(row => {
+  const cuts = parseCuts(row.cuts), text = cuts === "all" ? `${row.title}\n${row.body}` : row.body;
+  return { text, gone: cuts === "all" ? [[0, text.length] as const] : cuts ?? [] };
+});
+/** 이 낱말들 가운데 이 프로젝트에서 잊으라고 한 말에 든 것. */
+export function forgottenWords(store: Db, projectId: string, words: readonly Wanted[]): Set<Wanted> {
+  if (!words.length || !hasRecallCuts(store.db)) return new Set();
+  return new Set(forgotten(store, projectId).flatMap(({ text, gone }) => gone.flatMap(([start, end]) => matchWords(text.slice(start, end), words).which)));
+}
 /** 이 프로젝트에서 잊으라고 한 말이 이 원문에 들어 있는가. 근거 글을 모를 때만 쓴다. */
 function holdsForgotten(store: Db, projectId: string, quote: string): boolean {
-  const parts = quotedParts(quote), rows = parts.length ? store.db.query<{ title: string; body: string; cuts: string }, [string]>("SELECT title, body, recall_cuts_json AS cuts FROM messages WHERE project_id = ? AND recall_cuts_json IS NOT NULL").all(projectId) : [];
-  return rows.some(row => {
-    const cuts = parseCuts(row.cuts), text = cuts === "all" ? `${row.title}\n${row.body}` : row.body, gone = cuts === "all" ? [[0, text.length] as const] : cuts ?? [];
+  const parts = quotedParts(quote);
+  return parts.length > 0 && forgotten(store, projectId).some(({ text, gone }) => {
     return parts.some(part => quotePlaces(text, part).some(place => gone.some(([start, end]) => start < place.end && place.start < end))
       || gone.some(([start, end]) => { const said = text.slice(start, end).trim().replace(/[.!?。]+$/, ""); return letters(said) >= 4 && quotePlaces(part, said).length > 0; }));
   });

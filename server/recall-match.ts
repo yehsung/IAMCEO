@@ -16,6 +16,16 @@ export function wantedWords(words: readonly string[]): Wanted[] {
 /** SQL 로 거를 때 쓸 가장 느슨한 꼴(빈칸 없는 소문자). 여기에 든 글만 matchWords 로 다시 본다. */
 export const looseForm = (want: Wanted): string => want.stem ?? want.squashed;
 
+/**
+ * 자료 본문의 색인(세 글자씩 끊어 적힌 그대로)에 물을 꼴들. 색인은 띄어쓰기를 넘지 못하므로 네 글자부터는 한 곳을 띄어 쓴 꼴도 함께 묻는다. 물을 것이 없으면 빈 목록이다.
+ * 여기서 나온 글은 matchWords 로 다시 본다.
+ */
+export function bodyForms(want: Wanted): string[] {
+  const size = (text: string) => Array.from(text).length, letters = Array.from(want.squashed), base = size(looseForm(want)) >= 3 ? looseForm(want) : want.squashed;
+  const spaced = letters.length >= 4 && letters.length <= 12 ? letters.slice(1).map((_, i) => `${letters.slice(0, i + 1).join("")} ${letters.slice(i + 1).join("")}`) : [];
+  return [...new Set([base, want.exact, ...spaced])].filter(form => size(form) >= 3);
+}
+
 export interface Match { words: number; /** 적힌 그대로 맞은 낱말의 수. */ exact: number; /** 맞은 낱말들. */ which: readonly Wanted[] }
 /** 띄어쓰기를 빼야만 맞는 것은 세 글자부터 친다. 두 글자는 엉뚱한 글이 너무 많이 맞는다('기한' ← '…하기 한 번'). */
 export function matchWords(text: string, wanted: readonly Wanted[]): Match {

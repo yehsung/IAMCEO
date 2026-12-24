@@ -16,11 +16,12 @@ export function notEnded(db: Database): string {
   return ready.has(db) ? ` AND (until_date IS NULL OR until_date >= '${today()}')` : "";
 }
 
-/** 이 대표 글로 적은 기억의 기간이 모두 끝났으면 마지막 끝나는 날. 지금 따르는 기억이 남아 있거나 지운 기억이면 null. */
-export function endedOn(db: Database, messageId: string): string | null {
-  if (!notEnded(db)) return null;
-  const row = db.query<{ until: string | null; live: number | null }, [string, string]>("SELECT MAX(until_date) AS until, SUM(until_date IS NULL OR until_date >= ?) AS live FROM owner_memories WHERE state = 'active' AND source_message_id = ?").get(today(), messageId);
-  return row?.live ? null : row?.until ?? null;
+export interface EndedMemory { until: string; /** 기억이 옮겨 적은 대표 말. */ quote: string; text: string }
+/** 이 대표 글로 적은 기억이 모두 끝났으면 그 기억들. 지금 따르는 기억이 남아 있거나 지운 기억이면 없다. */
+export function endedMemories(db: Database, messageId: string): EndedMemory[] {
+  if (!notEnded(db)) return [];
+  const rows = db.query<EndedMemory, [string]>("SELECT until_date AS until, quote, text FROM owner_memories WHERE state = 'active' AND source_message_id = ? ORDER BY created_at, rowid").all(messageId), now = today();
+  return rows.every(row => row.until && row.until < now) ? rows : [];
 }
 
 /** 되풀이되는 일의 날짜는 끝나는 날이 아니다('매달 5일까지 보내 줘'). */

@@ -799,7 +799,7 @@ export interface RequestItemsArgs {
   settle?: ItemResultInput[];
   not_ask?: { quote: string; note: string }[];
   wait?: { item: string; for: string; until?: string }[];
-  keep?: { message_id: string; from?: string; to?: string }[];
+  keep?: { message_id: string; from?: string; to?: string; items?: string[] }[];
   unkeep?: { keep: string; reason: string; quote: string; text?: string }[];
 }
 
@@ -808,7 +808,7 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
   const book = checksBook(store), turn = () => openRequestsOf(store, pm.projectId, turnDeliveryIds(store, pm));
   const request = a.request_id ? secretaryBook(store).request(bareId(a.request_id)) : null;
   if (a.request_id && request?.projectId !== pm.projectId) throw new ApiError(404, `요청을 찾을 수 없습니다: ${a.request_id}`, "request_not_found");
-  const added: string[] = [];
+  const added: string[] = [], linked = new Map<string, string[]>();
   const changed = store.transaction(() => {
     const touched = new Set<string>();
     if (a.split?.length || a.not_ask?.length) {
@@ -838,11 +838,23 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
     for (const k of a.keep ?? []) {
       const m = store.getMessage(bareId(k.message_id));
       if (!m?.mine || m.projectId !== pm.projectId || !m.body.trim()) throw new ApiError(400, `이 프로젝트에서 대표가 쓴 글이 아닙니다: ${k.message_id}`, "request_source_not_owner");
+      const items = [...new Set((k.items ?? []).map(id => {
+        const item = book.item(id);
+        if (!item || item.projectId !== pm.projectId || item.state !== "open") throw new ApiError(404, `열린 항목이 아닙니다: ${id}. items 에는 그 글을 지켜야 하는 이번 요청의 열린 항목 id 를 넣으세요`, "item_not_found");
+        return item.id;
+      }))];
       const range = keepRange(m, k), before = book.keeps(pm.projectId).filter(o => o.kind === "full" && o.sourceKind === "message" && o.sourceId === m.id);
-      const { keep } = book.addKeep({ projectId: pm.projectId, sourceKind: "message", sourceId: m.id, body: m.body, kind: "full", range, addedBy: pm.id });
+      // 이미 지키는 글을 잇기만 할 때는 앞서 정한 범위를 그대로 둔다.
+      const there = items.length && !k.from && !k.to ? before.at(-1) : undefined;
+      const { keep } = there ? { keep: there } : book.addKeep({ projectId: pm.projectId, sourceKind: "message", sourceId: m.id, body: m.body, kind: "full", range, addedBy: pm.id });
       // 한 글의 전문은 하나다: 범위를 다시 정하면 앞의 것을 갈음한다.
-      for (const old of before) if (old.id !== keep.id) { book.carryCuts(old, keep); book.dropKeep(old.id, { reason: "범위를 다시 정함" }); }
-      added.push(keep.id);
+      for (const old of before) if (old.id !== keep.id) { book.carryKeep(old, keep); book.dropKeep(old.id, { reason: "범위를 다시 정함" }); }
+      for (const id of items) {
+        if (!book.linkKeep(keep.id, id, pm.id)) throw new ApiError(503, "앞에 준 글을 다른 항목에 잇는 기능을 지금 쓸 수 없습니다. 서버를 다시 켠 뒤 해 보세요", "item_not_found");
+        touched.add(id);
+      }
+      if (items.length) linked.set(keep.id, [...linked.get(keep.id) ?? [], ...items]);
+      if (!there) added.push(keep.id);
     }
     for (const k of a.unkeep ?? []) {
       const keep = book.keep(k.keep);
@@ -865,7 +877,8 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
   for (const id of changed) { const item = book.item(id); if (item) shown.set(item.id, item); }
   if (!request && !changed.size) for (const { item } of book.openItems(pm.projectId, "9999-12-31")) { shown.set(item.id, item); if (item.requestId && !requestIds.includes(item.requestId)) requestIds.push(item.requestId); }
   const lines = [...shown.values()].map(item => itemLine(book, item));
-  const keeps = book.keeps(pm.projectId).filter(k => !requestIds.length || [...shown.values()].some(i => i.sourceKind === k.sourceKind && i.sourceId === k.sourceId) || a.keep?.some(m => bareId(m.message_id) === k.sourceId) || a.unkeep?.some(u => bareId(u.keep) === k.id));
+  const joined = (k: KeepText) => book.linkedItems(k.id), sent = [...new Set([...linked.values()].flat())].filter(id => book.waiting(id).length > 0);
+  const keeps = book.keeps(pm.projectId).filter(k => !requestIds.length || [...shown.values()].some(i => (i.sourceKind === k.sourceKind && i.sourceId === k.sourceId) || joined(k).some(j => j.id === i.id)) || a.keep?.some(m => bareId(m.message_id) === k.sourceId) || a.unkeep?.some(u => bareId(u.keep) === k.id));
   const words = requestIds.flatMap(id => unsplit(store, pm.projectId, id)).map(w => said(w.text));
   const whole = (a.unkeep ?? []).filter(k => k.text === undefined), parts = (a.unkeep ?? []).filter(k => k.text !== undefined);
   const waitingFor = (id: string) => { const keep = book.keep(id); return !!keep && book.itemsOfSource(keep.sourceKind, keep.sourceId).some(i => i.state === "open" && book.waiting(i.id).length > 0); };
@@ -873,9 +886,11 @@ export function manageItems(store: Store, pm: Member, a: RequestItemsArgs): stri
     ...(whole.length ? [`지킬 글에서 뺐습니다: ${whole.map(k => bareId(k.keep)).join(", ")}`] : []),
     ...parts.map(k => `지킬 글 ${bareId(k.keep)} 에서 이 문장만 뺐습니다: ${said(k.text!)}${waitingFor(k.keep) ? ". 이미 맡긴 지시에는 앞 글이 실려 있습니다. 직원에게 알리세요" : ""}`),
     ...(lines.length ? lines : ["항목이 없습니다"]),
-    ...keeps.map(k => `[지킬 글] ${keepLine(store, k)}`),
-    ...added.flatMap(id => book.keep(id) ?? []).filter(k => !book.itemsOfSource(k.sourceKind, k.sourceId).some(i => i.range && (request ? i.requestId === request.id : i.state === "open")))
-      .map(k => `${k.id} 은 이번 요청의 글이 아니라 완료 보고 때 저절로 견주지 않습니다. 맡길 때 지시에 그 글을 글자 그대로 옮겨 적고, 결과는 직접 견주세요`),
+    ...keeps.map(k => `[지킬 글] ${keepLine(store, k)}${joined(k).length ? ` 이은 항목: ${some(joined(k).map(i => `${i.id} ${label(book, i)}`), 5)}.` : ""}`),
+    ...(sent.length ? [`${sent.join(", ")} 을 맡긴 지시는 이미 갔습니다. 이미 간 지시에는 이 글이 실리지 않았습니다. 직원에게 알리세요`]
+      : linked.size ? ["맡길 때 지시에 그 글을 글자 그대로 옮겨 적으세요. 완료 보고 때 서버가 견줍니다"] : []),
+    ...added.flatMap(id => book.keep(id) ?? []).filter(k => !linked.has(k.id) && !book.itemsOfSource(k.sourceKind, k.sourceId).some(i => i.range && (request ? i.requestId === request.id : i.state === "open")))
+      .map(k => `${k.id} 은 이번 요청의 글이 아니라 완료 보고 때 저절로 견주지 않습니다. 맡길 때 지시에 그 글을 글자 그대로 옮겨 적고, 결과는 직접 견주세요. 저절로 견주게 하려면 keep 의 items 에 이번 요청의 항목 id 를 넣으세요`),
     ...(words.length ? [`아직 나누지 않은 말: ${some(words, LIST_MAX)}`] : []),
   ].join("\n");
 }

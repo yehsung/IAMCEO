@@ -440,6 +440,84 @@ describe("못 견준 때", () => {
   }, SLOW);
 });
 
+describe("앞 요청의 글을 새 요청에 잇기", () => {
+  const NEXT = "지난번에 준 대본 그대로 새 장표를 만들어 줘. 그리고 표지 색은 파랗게 해 줘";
+  /** 앞 요청에서 전문이 통과했고, 대표가 그 글을 가리키며 새 일을 시켰다. */
+  async function followed() {
+    const t = await scripted(), first = await upload(t, "앱 소개", { html: deck() });
+    await ok(t.done([first.id]));
+    await rest(t, t.worker);
+    const next = await requested(t, NEXT);
+    const keepTool = (args: Record<string, unknown>) => t.call(t.pm, "request_items", { request_id: next.request.id, ...args });
+    const report = (id: string, item: string, body = id) => t.call(t.worker, "post", { kind: "완료", title: "새 장표", body, file_ids: [id], results: [{ item, state: "done", ref: "새 장표" }] });
+    return { ...t, first, next: next.request, keepTool, report };
+  }
+
+  test("앞에서 통과한 글도 이은 항목에서는 다시 견준다. 지시에 [지킬 글] 이 붙고 요청 상세에는 그 요청의 결과만 보인다", async () => {
+    const t = await followed();
+    await ok(t.keepTool({ split: [{ quote: "지난번에 준 대본 그대로 새 장표를 만들어 줘", text: "새 장표" }, { quote: "표지 색은 파랗게 해 줘", text: "표지 색" }] }));
+    const item = t.book.items(t.next.id).find(i => i.text === "새 장표")!, color = t.book.items(t.next.id).find(i => i.text === "표지 색")!;
+    const reply = await ok(t.keepTool({ keep: [{ message_id: t.said.id, items: [item.id] }] }));
+    expect(reply).toContain(`[지킬 글] ${t.keep.id} 전문(대표 글 #${t.said.id}, 29문장)`);
+    expect(reply).toContain(`이은 항목: ${item.id} 새 장표.`);
+    expect(reply).toContain("완료 보고 때 서버가 견줍니다");
+    expect(reply).not.toContain("저절로 견주지 않습니다");
+    // 새로 만들지 않고 잇기만 했다.
+    expect(t.book.keeps(t.project.id).map(k => k.id)).toEqual([t.keep.id]);
+    await assigned(t, { text: "새 장표 만들기", request_id: t.next.id, items: [{ item: item.id }] });
+    expect(t.runner.textsTo(t.worker.id).at(-1)!).toContain(`[지킬 글] ${t.keep.id} 전문`);
+    // 앞 요청에서 통과했으니 많이 바뀌면 지킬 글에서 내리던 잣대로 보지 않는다.
+    const bad = await upload(t, "새 장표", { html: deck(Object.fromEntries(PAGES.slice(1, 4).flat().map((l, i) => [l, `새로 쓴 ${i}번째 문장은 흐름이 완전히 다릅니다.`]))) });
+    expect(await refused(t.report(bad.id, item.id))).toContain("다릅니다");
+    expect(t.book.keep(t.keep.id)!.on).toBe(true);
+    const good = await upload(t, "새 장표", { html: deck({ [FIRST]: "" }), replaces: bad.id });
+    expect(await refused(t.report(good.id, item.id))).toContain(`대표 글: ${FIRST}`);
+    await ok(t.report(good.id, item.id, "그대로 다시 냅니다"));
+    const texts = async (request: OwnerRequest) => (await requestItems(t.store, request)).texts;
+    expect(await texts(t.next)).toMatchObject([{ keepId: t.keep.id, compared: "different", fileId: good.id }]);
+    expect(await texts(t.request)).toMatchObject([{ keepId: t.keep.id, compared: "same", fileId: t.first.id }]);
+    // 잇지 않은 항목에는 붙지 않는다.
+    expect(t.book.keepsLinked(color.id)).toEqual([]);
+  }, SLOW);
+
+  test("다른 프로젝트의 항목·없는 항목·닫힌 항목에는 잇지 않는다. 이미 맡긴 항목에 이으면 직원에게 알리라고 한다", async () => {
+    const t = await followed(), keep = (items: string[]) => t.keepTool({ keep: [{ message_id: t.said.id, items }] });
+    expect(await refused(keep([t.item.id]))).toContain("열린 항목이 아닙니다");
+    expect(await refused(keep(["ri_none"]))).toContain("열린 항목이 아닙니다");
+    const other = t.store.createProject({ name: "다른 일", cwd: t.work }), said = t.store.createMessage({ projectId: other.id, mine: true, kind: "지시", body: ONE });
+    const [foreign] = t.book.addSource({ projectId: other.id, requestId: null, sourceKind: "message", sourceId: said.id, body: ONE }).created;
+    expect(await refused(keep([foreign!]))).toContain("열린 항목이 아닙니다");
+    const whole = t.book.items(t.next.id)[0]!;
+    await assigned(t, { text: "새 장표 만들기", request_id: t.next.id, items: [{ item: whole.id }] });
+    expect(await ok(keep([whole.id]))).toContain("이미 간 지시에는 이 글이 실리지 않았습니다. 직원에게 알리세요");
+  }, SLOW);
+
+  test("이은 항목을 다시 나누거나 범위를 다시 정해도 이은 것이 따라간다. 시킨 말이 아니라고 적은 자리에는 남지 않는다", async () => {
+    const t = await followed(), whole = t.book.items(t.next.id)[0]!, holders = () => t.book.linkedItems(t.book.keeps(t.project.id)[0]!.id).map(i => i.text);
+    await ok(t.keepTool({ keep: [{ message_id: t.said.id, items: [whole.id] }] }));
+    await ok(t.keepTool({ not_ask: [{ quote: "표지 색은 파랗게 해 줘", note: "나중에" }] }));
+    await ok(t.keepTool({ split: [{ quote: "지난번에 준 대본 그대로 새 장표를 만들어 줘", text: "새 장표" }] }));
+    expect(holders()).toEqual(["새 장표"]);
+    await ok(t.keepTool({ keep: [{ message_id: t.said.id, from: FIRST, to: PAGES[8]![2] }] }));
+    expect(t.book.keeps(t.project.id).map(k => k.id)).not.toContain(t.keep.id);
+    expect(holders()).toEqual(["새 장표"]);
+    // 범위를 말하지 않고 또 이으면 정해 둔 범위를 지킨다.
+    const [now] = t.book.keeps(t.project.id), item = t.book.items(t.next.id).find(i => i.text === "새 장표")!;
+    await ok(t.keepTool({ keep: [{ message_id: t.said.id, items: [item.id] }] }));
+    expect(t.book.keeps(t.project.id)).toMatchObject([{ id: now!.id, range: now!.range }]);
+  }, SLOW);
+
+  test("잇는 표가 없는 DB 에서는 잇지 못한다고 말하고 나머지는 그대로다", async () => {
+    const t = await checksOn({ text: "on" });
+    t.db.exec("DROP TABLE keep_links");
+    const { request, said } = await requested(t, SCRIPT), item = t.book.items(request.id)[0]!;
+    expect(await refused(t.call(t.pm, "request_items", { keep: [{ message_id: said.id, items: [item.id] }] }))).toContain("지금 쓸 수 없습니다");
+    expect(t.book.keeps(t.project.id)).toEqual([]);
+    expect(await ok(t.call(t.pm, "request_items", { request_id: request.id, keep: [{ message_id: said.id }] }))).toContain("전문(대표 글");
+    expect((await requestItems(t.store, request)).texts).toEqual([]);
+  }, SLOW);
+});
+
 describe("일부만 끝났거나 답만 한 보고", () => {
   /** 전문을 쪽마다 한 항목으로 나눠 맡겼다. */
   async function paged(count: number, opts: Parameters<typeof checksOn>[0] = {}, extra: Record<string, unknown>[] = []) {

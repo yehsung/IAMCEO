@@ -266,8 +266,13 @@ const overlaps = (a: Range, b: Range) => a.start < b.end && b.start < a.end;
 /**
  * 이 항목이 지켜야 할 글. 전문은 그 대표 말의 항목 모두에 붙지만, 전문의 글이 아니라 섞인 지시만 맡은 항목은
  * 전문의 글을 맡은 항목이 따로 있으면 뺀다(소리를 켠 직원에게 대본을 내놓으라고 하지 않게).
+ * PM 이 이 항목에 이은 앞 요청의 글(request_items 의 keep.items)은 그 규칙을 거치지 않고 늘 붙는다.
  */
 export function keepsForItem(store: Store, item: CheckItem): KeepText[] {
+  const own = ownKeeps(store, item);
+  return [...own, ...checksBook(store).keepsLinked(item.id).filter(k => !own.some(o => o.id === k.id))];
+}
+function ownKeeps(store: Store, item: CheckItem): KeepText[] {
   const book = checksBook(store), keeps = book.keepsOf(item), full = keeps.find(k => k.kind === "full"), source = full && keepSource(store, full);
   if (!source || !item.range) return keeps;
   const text = keepUnits(store, full, source.body).filter(u => u.why !== "head" && u.why !== "order"), holds = (r: Range | null) => !!r && text.some(u => overlaps(u, r));
@@ -422,7 +427,8 @@ const FIX_FILE = "결과를 글자로 읽을 수 있는 자료(html·md·txt)로
  * must 는 견줄 자료가 있어야 한다. block 은 그 항목이 아직 열려 있다(닫힌 뒤에는 적기만 한다). 둘 다 whole 일 때만이다.
  */
 interface Scope {
-  keep: KeepText; items: Named[]; why: "whole" | "part" | "answer"; must: boolean; block: boolean;
+  /** passed 는 전에 통과한 글인가. 앞 요청의 글을 이은 항목이면 이 요청에서 통과한 것만 친다. */
+  keep: KeepText; passed: boolean; items: Named[]; why: "whole" | "part" | "answer"; must: boolean; block: boolean;
   /** 이 직원이 맡은 그 글의 항목 수와 끝낸 수. divided 면 다른 직원이 맡은 문장이 따로 있다. */
   total: number; closed: number; divided: boolean;
   /** 보고에 이은 자료가 없을 때 대신 볼 자료: 앞서 끝낸 항목의 보고에 이은 것이나 이 턴에 올린 것. */
@@ -431,16 +437,20 @@ interface Scope {
 /** 맡은 항목과, 이 직원에게 맡길 때 준 이름. */
 type Named = CheckItem & { name: string | null };
 
-/** 이 직원이 맡은 그 지킬 글의 항목과 답(보고를 저장하기 전). 답은 마지막에 맡은 지시의 것이고, PM 이 채워 닫은 것도 답으로 친다. null 이면 아직이다. */
-function textItemsOf(store: Store, keep: KeepText, memberId: string): { item: CheckItem; state: ItemAnswer | null; links: ItemLink[] }[] {
+/** 이 직원이 맡은 그 지킬 글의 항목과 답(보고를 저장하기 전). 답은 마지막에 맡은 지시의 것이고, PM 이 채워 닫은 것도 답으로 친다. null 이면 아직이다. linkedTo 는 앞 요청의 글을 이은 항목이면 그 요청이다: 그 요청의 이은 항목만 본다. */
+function textItemsOf(store: Store, keep: KeepText, memberId: string, linkedTo: string | null | undefined): { item: CheckItem; state: ItemAnswer | null; links: ItemLink[] }[] {
   const book = checksBook(store);
-  return book.itemsOfSource(keep.sourceKind, keep.sourceId).flatMap(item => {
+  const items = linkedTo === undefined ? book.itemsOfSource(keep.sourceKind, keep.sourceId) : book.linkedItems(keep.id).filter(i => i.requestId === linkedTo && !isOwn(keep, i));
+  return items.flatMap(item => {
     const links = item.state === "not_ask" ? [] : book.links(item.id).filter(l => l.memberId === memberId && store.getDelivery(l.deliveryId)?.status !== "failed");
     if (!links.length || !keepsForItem(store, item).some(k => k.id === keep.id)) return [];
     const closed = item.state === "open" || item.state === "replaced" ? null : item.state;
     return [{ item, state: links.at(-1)!.state ?? closed, links }];
   }).filter(t => t.state !== "not_ask");
 }
+
+/** 그 글이 든 대표 말의 항목인가(아니면 다른 요청에서 이은 것이다). */
+const isOwn = (keep: KeepText, item: CheckItem) => keep.sourceKind === item.sourceKind && keep.sourceId === item.sourceId;
 
 /** 전문의 문장을 다른 직원과 나눠 맡았는가: 내 항목이 덮지 않은 지킬 문장을 다른 직원의 항목이 맡았다. 그러면 한 직원의 자료에 다른 이의 문장이 없는 것이 맞다. */
 function dividedText(store: Store, keep: KeepText, mine: readonly CheckItem[], memberId: string): boolean {
@@ -472,27 +482,27 @@ export async function reviewPostText(store: Store, member: Member, post: Checked
     const book = checksBook(store), deliveryIds = reportDeliveries(store, member);
     const said = new Map((post.results ?? []).map(r => [r.item.trim().replace(/^#/, ""), r]));
     const late = said.size ? lateItems(store, member, deliveryIds).map(l => ({ item: l.item, answer: null, name: l.name })) : [];
-    const assigned = [...new Map([...late, ...book.assigned(deliveryIds, member.id)].map(a => [a.item.id, a])).values()].filter(a => a.item.range && a.item.state !== "replaced");
+    const assigned = [...new Map([...late, ...book.assigned(deliveryIds, member.id)].map(a => [a.item.id, a])).values()].filter(a => a.item.state !== "replaced" && (a.item.range || book.keepsLinked(a.item.id).length));
     const claims = (id: string) => said.get(id)?.state === "done" || said.get(id)?.state === "answered";
     // 했다고(또는 답했다고) 답한 항목만 본다. 둘 다 항목을 끝낸다. 답이 하나도 없는 보고(항목 검사가 돌려보낸다)는 자료가 맞으면 함께 견줘 한 번에 알려 준다.
     const mine = assigned.filter(a => said.size ? claims(a.item.id) : !a.answer && a.item.state === "open").map((a): Named => ({ ...a.item, name: a.name }));
     if (!mine.length) return null;
     for (const item of mine) await ensureKeeps(store, member.projectId, item.sourceKind, item.sourceId);
-    const found = new Map<string, { keep: KeepText; items: Named[] }>();
+    const found = new Map<string, { keep: KeepText; items: Named[]; linkedTo: string | null | undefined }>();
     for (const item of mine) for (const keep of keepsForItem(store, item)) {
-      const s = found.get(keep.id) ?? { keep, items: [] };
+      const linkedTo = isOwn(keep, item) ? undefined : item.requestId, key = `${keep.id}:${linkedTo ?? ""}`, s = found.get(key) ?? { keep, items: [], linkedTo };
       s.items.push(item);
-      found.set(keep.id, s);
+      found.set(key, s);
     }
-    const scopes = [...found.values()].flatMap(({ keep, items }): Scope[] => {
-      const all = textItemsOf(store, keep, member.id), stateNow = (t: (typeof all)[number]) => said.get(t.item.id)?.state ?? t.state;
+    const scopes = [...found.values()].flatMap(({ keep, items, linkedTo }): Scope[] => {
+      const all = textItemsOf(store, keep, member.id, linkedTo), stateNow = (t: (typeof all)[number]) => said.get(t.item.id)?.state ?? t.state;
       const live = all.filter(t => stateNow(t) !== "not_ask"), others = all.filter(t => !items.some(i => i.id === t.item.id)), block = items.some(i => i.state === "open");
-      const base = { keep, items, total: live.length, closed: live.filter(t => stateNow(t) === "done" || stateNow(t) === "answered").length, divided: false, extra: [] as string[] };
+      const base = { keep, passed: linkedTo === undefined ? !!keep.passedAt : book.passedIn(keep.id, linkedTo), items, total: live.length, closed: live.filter(t => stateNow(t) === "done" || stateNow(t) === "answered").length, divided: false, extra: [] as string[] };
       if (!said.size) {
         // 답 없이 온 완료: 이 지시들에서 이미 답한 것이 있거나 다른 지시의 것이 남았으면 나머지는 '아직'이다. 견줄 때가 아니다.
         return others.some(t => !t.state || t.links.some(l => l.state && deliveryIds.includes(l.deliveryId))) ? [] : [{ ...base, why: "whole", must: false, block }];
       }
-      const divided = dividedText(store, keep, all.map(t => t.item), member.id);
+      const divided = linkedTo === undefined && dividedText(store, keep, all.map(t => t.item), member.id);
       if (divided || base.closed < live.length) return [{ ...base, why: "part", must: false, block: false, divided }];
       if (items.some(i => said.get(i.id)?.state === "done")) {
         // 앞선 보고에서 먼저 끝낸 항목의 자료도 이 글의 결과다.
@@ -554,7 +564,7 @@ async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member
       }
       out.runs.push({ ...run, result: "not_compared", code: l.reason });
       if (l.reason !== "no_file") { const key = `자료 #${l.file?.id ?? ""} 를 견주지 못했습니다. ${WHY_NOT[l.reason]}`; blind.set(key, [...blind.get(key) ?? [], keep.id]); }
-      if (scope.block && (l.reason === "no_file" || (l.reason === "other_text" && !keep.passedAt && !book.otherAsked(keep.id, member.projectId)))) needFile[l.reason].push(scope);
+      if (scope.block && (l.reason === "no_file" || (l.reason === "other_text" && !scope.passed && !book.otherAsked(keep.id, member.projectId)))) needFile[l.reason].push(scope);
       continue;
     }
 
@@ -571,7 +581,7 @@ async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member
     }
 
     // 대표 말로 풀기(5-5). 맞는 인용은 바로 적는다: 다른 까닭으로 돌려보내도 다시 대지 않아도 된다.
-    const full: FullLook = l, bad: string[] = [], blocking = judgeFull(full.compared, { passed: !!keep.passedAt, asked: false });
+    const full: FullLook = l, bad: string[] = [], blocking = judgeFull(full.compared, { passed: scope.passed, asked: false });
     let waived = false;
     for (const w of words) {
       if (w.at?.[1] !== keep.id) continue;
@@ -586,7 +596,7 @@ async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member
       } else if ([...blocking.missing, ...blocking.ask].some(d => targets.includes(d as Diff & Added))) bad.push(`- ${placeOf(keep.id, n, null, added)} "${quotedInline(clipLine(w.quote, 80))}": ${WORDS_WHY[verdict.why]}`);
     }
     // 풀린 곳이 생겼으면 다시 견준다.
-    const plan = waived ? fullPlan(look, keep) : null, now = plan ? { ...full, compared: compare(look, keep, plan, full.doc) } : full, c = now.compared, v = judgeFull(c, { passed: !!keep.passedAt, asked: book.extraAsked(keep.id, deliveryIds) });
+    const plan = waived ? fullPlan(look, keep) : null, now = plan ? { ...full, compared: compare(look, keep, plan, full.doc) } : full, c = now.compared, v = judgeFull(c, { passed: scope.passed, asked: book.extraAsked(keep.id, deliveryIds) });
     const wrong = [...v.missing, ...v.ask, ...v.extra], numbers = { total: c.total, kept: c.kept, missing: v.missing.length, added: v.ask.length + v.extra.length, many: v.many, soft: v.tell.length,
       waived: c.diffs.filter(d => d.waived).length + c.added.filter(a => a.waived).length, spacing: c.spacing, pieces: wrong.slice(0, SHOW_APP).map(d => d.n) };
     out.runs.push({ ...run, result: wrong.length ? "shown" : "pass", detail: { diffs: wrong.length, ...numbers, verdict: v.verdict } });
@@ -644,10 +654,11 @@ function touchRequests(store: Store, ids: readonly (string | null | undefined)[]
 
 /** 자료 하나를 이 프로젝트의 지킬 글과 견준다. 절반 넘게 겹치는 전문과, 그 자료를 보고 한 바꾸기만이다. 이 턴에 맡은 전문은 못 견준 것도 준다. */
 async function lookFile(look: Look, member: Member, fileId: string): Promise<{ looks: Looked[]; requestOf: (keep: KeepText) => string | null }> {
-  const { store, book } = look, mine = member.kind === "worker" ? book.assigned(reportDeliveries(store, member), member.id).map(a => a.item).filter(i => i.range && i.state !== "replaced") : [];
+  const { store, book } = look, mine = member.kind === "worker" ? book.assigned(reportDeliveries(store, member), member.id).map(a => a.item).filter(i => i.state !== "replaced" && (i.range || book.keepsLinked(i.id).length)) : [];
   for (const item of mine) await ensureKeeps(store, look.projectId, item.sourceKind, item.sourceId);
   const turn = new Set(mine.flatMap(i => keepsForItem(store, i)).map(k => k.id)), file = await look.load(fileId), looks: Looked[] = [];
-  const requestOf = (keep: KeepText) => book.itemsOfSource(keep.sourceKind, keep.sourceId).find(i => i.requestId)?.requestId ?? null;
+  // 이 턴에 맡은 항목이 앞 요청의 글을 이은 것이면 그 결과는 지금 요청의 것이다.
+  const requestOf = (keep: KeepText) => mine.find(i => !isOwn(keep, i) && i.requestId && book.keepsLinked(i.id).some(k => k.id === keep.id))?.requestId ?? book.itemsOfSource(keep.sourceKind, keep.sourceId).find(i => i.requestId)?.requestId ?? null;
   if (!file) return { looks, requestOf };
   for (const keep of book.keeps(look.projectId)) {
     if (keep.kind !== "full") continue;

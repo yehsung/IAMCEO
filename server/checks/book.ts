@@ -492,7 +492,11 @@ export class ChecksBook {
       const owner = live.find(i => i.requestId)?.requestId ?? requestId ?? stale.find(i => i.requestId)?.requestId ?? null;
       const base = { projectId, requestId: owner, sourceKind, sourceId, hash, at };
       const range = trimRange(body, { start: 0, end: body.length });
-      if (range && !live.some(i => i.range)) created.push(this.insert({ ...base, range, text: null }));
+      if (range && !live.some(i => i.range)) {
+        const id = this.insert({ ...base, range, text: null });
+        created.push(id);
+        this.moveLinks(sourceKind, sourceId, id);
+      }
       for (const file of input.attachments ?? []) {
         if (live.some(i => i.attachmentId === file.id)) continue;
         const kind = file.isImage === false ? "첨부한 파일" : "첨부한 그림";
@@ -597,6 +601,7 @@ export class ChecksBook {
     const parent = whole ?? this.rows("SELECT * FROM request_items WHERE source_kind = ? AND source_id = ? AND source_hash = ? AND text IS NULL AND attachment_id IS NULL ORDER BY rowid DESC LIMIT 1",
       input.sourceKind, input.sourceId, hash).map(toItem)[0];
     const id = this.insert({ projectId: input.projectId, requestId: live.find(i => i.requestId)?.requestId ?? input.requestId, sourceKind: input.sourceKind, sourceId: input.sourceId, range, hash, text, returns: parent?.returns, at });
+    this.moveLinks(input.sourceKind, input.sourceId, id);
     const refused = parent ? this.refusals(parent.id) : [];
     for (const l of refused) this.run("INSERT INTO request_item_links (item_id, delivery_id, member_id, state, note, ref, report_message_id, answered_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id, l.deliveryId, l.memberId, l.state, l.note, l.ref, l.reportMessageId, l.answeredAt, l.createdAt);
@@ -808,9 +813,36 @@ export class ChecksBook {
     if (!this.has("cuts")) return [];
     return this.rows("SELECT * FROM keep_cuts WHERE keep_id = ? ORDER BY start_at, end_at", keepId).map(r => ({ range: { start: r.start_at, end: r.end_at }, sourceId: r.source_id, quote: { start: r.quote_start, end: r.quote_end }, addedBy: r.added_by, createdAt: r.created_at }));
   }
-  /** 전문의 범위를 다시 정했다: 앞 전문에서 뺀 자리 가운데 새 범위 안의 것을 새 전문에도 적는다(같은 글이라 자리도 같다). */
-  carryCuts(from: KeepText, to: KeepText): void {
+  /** 전문의 범위를 다시 정했다: 앞 전문에서 뺀 자리 가운데 새 범위 안의 것을 새 전문에도 적고(같은 글이라 자리도 같다), 다른 요청의 항목에 이은 것도 옮긴다. */
+  carryKeep(from: KeepText, to: KeepText): void {
     for (const c of this.cuts(from.id)) if (c.range.start >= to.range.start && c.range.end <= to.range.end) this.cutKeep(to.id, c, c.createdAt);
+    if (this.has("links")) this.run("UPDATE OR IGNORE keep_links SET keep_id = ? WHERE keep_id = ?", to.id, from.id);
+  }
+
+  /** 앞에 준 글을 다른 요청의 항목에 잇는다(대표가 "지난번 글 그대로"라고 했을 때). 표가 없으면 false. */
+  linkKeep(keepId: string, itemId: string, by: string, at = nowIso()): boolean {
+    if (!this.has("links")) return false;
+    // 새 요청의 일이므로 앞 요청에서 돌려보낸 횟수는 잇지 않는다(다 썼으면 새 요청에서는 한 번도 돌려보내지 못한다).
+    if (this.run("INSERT OR IGNORE INTO keep_links (keep_id, item_id, added_by, created_at) VALUES (?, ?, ?, ?)", keepId, itemId, by, at)) this.run("UPDATE keep_texts SET returns = 0 WHERE id = ?", keepId);
+    return true;
+  }
+  /** 이 항목에 이은, 지금 지키는 글. */
+  keepsLinked(itemId: string): KeepText[] {
+    if (!this.has("links")) return [];
+    return this.rows("SELECT k.* FROM keep_links l JOIN keep_texts k ON k.id = l.keep_id AND k.state = 'on' WHERE l.item_id = ? ORDER BY l.created_at, l.rowid", itemId).map(toKeep);
+  }
+  /** 이 글을 이은 항목(다시 나눠 내린 것은 뺀다). */
+  linkedItems(keepId: string): CheckItem[] {
+    if (!this.has("links")) return [];
+    return this.rows("SELECT i.* FROM keep_links l JOIN request_items i ON i.id = l.item_id AND i.state <> 'replaced' WHERE l.keep_id = ? ORDER BY l.created_at, l.rowid", keepId).map(toItem);
+  }
+  /** 항목이 새로 생겼다: 같은 대표 말의, 다시 나눠 내렸거나 시킨 말이 아니라고 적은 항목에 이어 둔 글을 옮겨 온다. */
+  private moveLinks(kind: ItemSourceKind, sourceId: string, itemId: string): void {
+    if (this.has("links")) this.run("UPDATE OR IGNORE keep_links SET item_id = ?1 WHERE item_id IN (SELECT id FROM request_items WHERE source_kind = ?2 AND source_id = ?3 AND id <> ?1 AND state IN ('replaced','not_ask'))", itemId, kind, sourceId);
+  }
+  /** 이 요청의 보고에서 이 글이 통과한 적이 있는가. 앞 요청에서 통과한 글도 새 요청에 이었으면 처음부터 다시 본다. */
+  passedIn(keepId: string, requestId: string | null): boolean {
+    return !!requestId && !!this.row("SELECT 1 FROM check_runs WHERE keep_id = ? AND request_id = ? AND place = 'post' AND result = 'pass' LIMIT 1", keepId, requestId);
   }
 
   /** 처음 통과한 때를 적는다(다시 불러도 처음 때가 남는다). */
@@ -912,14 +944,17 @@ export class ChecksBook {
   private latestTexts(where: string, param: string): CheckRun[] {
     if (!this.available()) return [];
     const last = new Map<string, CheckRun>();
-    for (const r of this.rows(`SELECT r.* FROM check_runs r JOIN keep_texts k ON k.id = r.keep_id AND k.state = 'on' WHERE ${where} AND r.mode = 'on' AND r.place IN ('post','ask') ORDER BY r.at, r.rowid`, param)) {
+    for (const r of this.rows(`SELECT r.* FROM check_runs r JOIN keep_texts k ON k.id = r.keep_id AND k.state = 'on' WHERE (${where}) AND r.mode = 'on' AND r.place IN ('post','ask') ORDER BY r.at, r.rowid`, param)) {
       // 일부만 끝났거나 답만 한 보고(견주지 않고 넘어간 것)는 앞서 견준 결과를 지우지 않는다.
       if (!(last.has(r.keep_id) && PASSED_OVER.includes(r.code))) last.set(r.keep_id, toRun(r));
     }
     return [...last.values()];
   }
-  /** 요청의 대표 말에 든 지킬 글의 마지막 결과. */
+  /** 요청의 대표 말에 든 지킬 글과, 이 요청의 항목에 이은 앞 요청의 글의 마지막 결과. 이은 글은 요청마다 그 요청의 보고에서 견준 것만 준다. */
   requestTexts(requestId: string): CheckRun[] {
+    if (this.has("links")) return this.latestTexts(`(r.keep_id IN (SELECT t.id FROM keep_texts t JOIN request_items i ON i.source_kind = t.source_kind AND i.source_id = t.source_id WHERE i.request_id = ?1)
+        AND (r.request_id IS NULL OR r.request_id = ?1 OR NOT EXISTS (SELECT 1 FROM keep_links l JOIN request_items i ON i.id = l.item_id WHERE l.keep_id = r.keep_id AND i.request_id = r.request_id)))
+      OR (r.request_id = ?1 AND r.keep_id IN (SELECT l.keep_id FROM keep_links l JOIN request_items i ON i.id = l.item_id AND i.state <> 'replaced' WHERE i.request_id = ?1))`, requestId);
     return this.latestTexts("r.keep_id IN (SELECT t.id FROM keep_texts t JOIN request_items i ON i.source_kind = t.source_kind AND i.source_id = t.source_id WHERE i.request_id = ?)", requestId);
   }
   /** 이 자료를 견준 마지막 결과(결재 카드에 붙은 자료). */

@@ -133,7 +133,11 @@ export function wtError(status: number, code: ErrorCode, message?: string): ApiE
 
 // ---- git 실행 ----
 
-export interface GitResult { code: number; stdout: string; stderr: string; timedOut: boolean }
+export interface GitResult {
+  code: number; stdout: string; stderr: string; timedOut: boolean;
+  /** 표준 출력이 상한(OUTPUT_LIMIT)을 넘어 뒤를 버렸다. 버리지 않았으면 칸이 없다. 종료 값은 0 일 수 있으므로, '없음'을 믿어야 하는 곳은 이것도 본다. */
+  truncated?: true;
+}
 export type GitSpawn = (argv: string[], options: { timeoutMs: number; env: Record<string, string>; input?: string }) => Promise<GitResult>;
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 
@@ -145,7 +149,8 @@ export const spawnGit: GitSpawn = async (argv, { timeoutMs, env, input }) => {
   if (input !== undefined) {
     try { const sink = child.stdin as import("bun").FileSink; sink.write(input); await sink.end(); } catch { /* 이미 끝났다 */ }
   }
-  const read = async (stream: ReadableStream<Uint8Array>) => {
+  let truncated = false;
+  const read = async (stream: ReadableStream<Uint8Array>, onCut?: () => void) => {
     const chunks: Buffer[] = []; let size = 0;
     const reader = stream.getReader();
     try {
@@ -153,6 +158,7 @@ export const spawnGit: GitSpawn = async (argv, { timeoutMs, env, input }) => {
         const { done, value } = await reader.read();
         if (done) break;
         if (size < OUTPUT_LIMIT) { chunks.push(Buffer.from(value)); size += value.length; }
+        else if (value.length) onCut?.();
       }
     } catch { /* 읽기를 그만두었다 */ }
     return Buffer.concat(chunks).toString("utf8");
@@ -160,12 +166,12 @@ export const spawnGit: GitSpawn = async (argv, { timeoutMs, env, input }) => {
   let timedOut = false, timer: ReturnType<typeof setTimeout> | undefined;
   const kill = () => { try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* 이미 끝났다 */ } } };
   const deadline = new Promise<void>(done => { timer = setTimeout(() => { timedOut = true; kill(); done(); }, timeoutMs); });
-  const outputs = Promise.all([read(child.stdout as ReadableStream<Uint8Array>), read(child.stderr as ReadableStream<Uint8Array>)]);
+  const outputs = Promise.all([read(child.stdout as ReadableStream<Uint8Array>, () => { truncated = true; }), read(child.stderr as ReadableStream<Uint8Array>)]);
   await Promise.race([child.exited.then(() => outputs), deadline]);
   clearTimeout(timer);
   const [stdout, stderr] = timedOut ? ["", ""] : await outputs;
   const code = timedOut ? -1 : await child.exited;
-  return { code, stdout, stderr, timedOut };
+  return { code, stdout, stderr, timedOut, ...(truncated && !timedOut ? { truncated: true as const } : {}) };
 };
 
 /** git 에 넘길 환경: GIT_*·SSH_ASKPASS 등 제거, GIT_TERMINAL_PROMPT=0. 읽기 명령에는 GIT_OPTIONAL_LOCKS=0(팀장의 index.lock 과 다투지 않게). */

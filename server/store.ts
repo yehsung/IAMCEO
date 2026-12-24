@@ -227,6 +227,11 @@ export interface AppliedConfig {
    * lead / lead-merge(켜진 프로젝트의 conductor, pmMayMerge 면 lead-merge). 해당할 때만 싣는다(꺼진 프로젝트의 적용 기록은 글자까지 같다).
    */
   worktreeRole?: WorktreeRole;
+  /**
+   * 0.4.0(S1): 이 세션이 하던 턴에 글을 받는 훅을 들고 떴을 때의 코드(interject.ts newInterjectCode). 지침에 같은 값이 든다. 띄운 뒤 applyStarted 가 적고,
+   * 설정과 견주지 않는다(켰다고 떠 있는 세션을 다시 열지 않는다).
+   */
+  interject?: string;
 }
 
 /** 0.3.0: AppliedConfig.worktreeRole 의 값 넷. */
@@ -1228,6 +1233,8 @@ export interface DeliveryHooks {
   recheck?: (memberId: string) => void;
   nudge?: (memberId: string) => void;
   judge?: (memberId: string) => void;
+  /** 0.4.0(S1): 하던 턴에 끼워 넣을 글인가(Interjector.soon). 그런 대기에만 DeliveryWaitInfo.interject 를 싣는다. */
+  interject?: (delivery: Delivery) => boolean;
 }
 
 /** member_delivery_verdicts 한 줄. 알 수 없는 사유(다른 판의 서버가 적은 값)는 '이유 없는 대기'로 읽는다. */
@@ -1344,6 +1351,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private recheckPending: ((memberId: string) => void) | null = null;
   private stallNudge: ((memberId: string) => void) | null = null;
   private judgeMember: ((memberId: string) => void) | null = null;
+  private interjectSoon: ((delivery: Delivery) => boolean) | null = null;
   /** 판정 줄이 없어 펌프에 판정을 처음 부탁한 시각(팀장별). 판정이 남거나 기다리는 전달이 없어지면 지운다. */
   private readonly judgeAsked = new Map<string, number>();
   /** 정체로 알리기 전에 한 번 스스로 다시 밀어 본 전달. */
@@ -1381,6 +1389,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     this.recheckPending = hooks.recheck ?? null;
     this.stallNudge = hooks.nudge ?? null;
     this.judgeMember = hooks.judge ?? null;
+    this.interjectSoon = hooks.interject ?? null;
   }
 
   recheckPendingDelivery(memberId: string): void {
@@ -1454,7 +1463,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     // Once a later turn started, leaving this passive delivery behind is
     // unexplained even while that turn is busy or the global slots are full.
     const missedNextTurn = !delivery.wake && delivery.attempts === 0;
-    if (!missedNextTurn && judged === "member_busy") return { waitReason: "member_busy", waitingSince };
+    if (!missedNextTurn && judged === "member_busy") return { waitReason: "member_busy", waitingSince, ...(this.interjectSoon?.(delivery) ? { interject: true as const } : {}) };
     if (!missedNextTurn && judged === "run_limit") return { waitReason: "run_limit", waitingSince, ...(verdict?.runLimit ? { runLimit: verdict.runLimit } : {}) };
     // 다시 보낼 시각이 아직 오지 않았다(펌프가 그 팀장의 재시도 시각을 기다리거나, 이 전달의 시각이 남았다). 그 시각이 지나고도 안 나가면 이유 없는 대기다.
     const nextAttemptAt = (this.deliveryRead?.rows.get(delivery.id) ?? this.row("SELECT next_attempt_at FROM deliveries WHERE id = ?", delivery.id))?.next_attempt_at as string | null | undefined;
@@ -1730,8 +1739,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         return waiting;
       }
       if (delivery.status !== "delivered") return null;
-      const run = this.replyRun(delivery.id);
-      const start = run?.createdAt ?? delivery.deliveredAt ?? delivery.createdAt;
+      const hook = this.hookReply(delivery), run = hook ? hook.run : this.replyRun(delivery.id);
+      const start = hook?.start ?? run?.createdAt ?? delivery.deliveredAt ?? delivery.createdAt;
       const own = run?.deliveryIds ?? [delivery.id];
       let end = this.replyWindowEnd(delivery, own, start);
       // 이 실행을 잇는 실행들. 이 글과 무관한 실행이 만들어졌으면 답 창이 거기서 닫힌다(그 턴에서 쓴 글은 이 글의 답이 아니다).
@@ -1788,6 +1797,18 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     }
     const row = this.row("SELECT * FROM deliveries WHERE ref_type = 'message' AND ref_id = ? AND kind = 'user_message' ORDER BY rowid DESC LIMIT 1", message.id);
     return row ? toDelivery(row) : null;
+  }
+
+  /**
+   * 0.4.0(S1): 하던 턴에 훅으로 받은 대표 글. 실행은 그 글을 실은 봉투가 아니라 그때 돌던 실행이고(delivery_ids_json 에 붙어 있다), 답은 준 때부터 센다:
+   * 그 턴이 그 앞에 쓴 글은 이 글의 답이 아니다. 훅으로 받은 것이 아니면 null.
+   */
+  private hookReply(delivery: Delivery): { run: ExecutionJournal | null; start: string } | null {
+    const dispatch = this.latestDispatchFor(delivery.memberId, delivery.id);
+    if (dispatch?.channel !== "hook") return null;
+    const row = this.row(`SELECT run_id FROM execution_journal WHERE member_id = ? AND EXISTS (SELECT 1 FROM json_each(delivery_ids_json) WHERE value = ?) AND run_id NOT IN (SELECT dispatch_id FROM delivery_dispatch_items WHERE delivery_id = ?)
+      ORDER BY rowid DESC LIMIT 1`, delivery.memberId, delivery.id, delivery.id);
+    return { run: row ? this.getExecutionJournal(row.run_id) : null, start: dispatch.createdAt };
   }
 
   /** 그 전달을 실은 실행(봉투 하나 = 실행 하나). 다시 넣었으면 실제로 받은 실행을 먼저 본다. */
@@ -4195,6 +4216,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return r ? this.messageFrom(r) : null;
   }
 
+  /** 0.4.0(S1): 대표가 그 팀장을 골라 직접 쓴 글인가. 글을 다 읽는 getMessage 는 대기 사유까지 다시 구하므로(rawDeliveryWait → 여기) 쓰지 않는다. */
+  ownerWroteTo(messageId: string, memberId: string): boolean {
+    return !!this.row("SELECT 1 FROM messages WHERE id = ? AND mine = 1 AND target_member_id = ?", messageId, memberId);
+  }
+
   requireMessage(id: string): Message {
     const m = this.getMessage(id);
     if (!m) throw new ApiError(404, "메시지를 찾을 수 없습니다", "message_not_found");
@@ -5117,6 +5143,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /** 0.4.0(S1): 대표가 '멈추고 지금 보내기'를 눌렀다. 아직 넣지 않은 그 글을 줄의 맨 앞에 서게 한다. */
+  markDeliveryUrgent(id: string): void { this.run("UPDATE deliveries SET urgent = 1 WHERE id = ? AND status IN ('queued','held')", id); }
+
   /** 아직 전달되지 않은 것(queued·held), 넣은 순서대로. */
   listPending(memberId: string): Delivery[] {
     return this.rows("SELECT * FROM deliveries WHERE member_id = ? AND status IN ('queued','held') ORDER BY rowid", memberId).map(toDelivery);
@@ -5898,6 +5927,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (createHash("sha256").update(dispatch.wireText).digest("hex") !== dispatch.wireSha256) throw new ApiError(400, "봉투의 해시가 다릅니다", "envelope_hash_mismatch");
       const at = dispatch.createdAt;
       this.run(`INSERT INTO delivery_dispatches (id, project_id, member_id, bundle_marker, cli, backend, generation, native_session_id, terminal_identity_json, baseline_json, wire_text, wire_sha256, transport_state, submit_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, dispatch.dispatchId, dispatch.projectId, dispatch.memberId, dispatch.bundleMarker, dispatch.cli, dispatch.backend, dispatch.identity.sessionGeneration, dispatch.identity.sessionId, JSON.stringify(dispatch.identity), JSON.stringify(dispatch.baseline), dispatch.wireText, dispatch.wireSha256, dispatch.transportState, dispatch.submitAttempts, at, dispatch.updatedAt);
+      // 0.4.0(S1): 훅으로 준 봉투만 적는다(터미널 봉투의 줄은 예전과 같다).
+      if (dispatch.channel) this.run("UPDATE delivery_dispatches SET channel = ? WHERE id = ?", dispatch.channel, dispatch.dispatchId);
       for (const item of dispatch.items) {
         const delivery = this.requireDelivery(item.deliveryId);
         const marker = dispatch.markers.find((m) => m.deliveryId === item.deliveryId)?.marker;
@@ -5916,7 +5947,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   private dispatchFrom(r: Row, items: Row[]): DeliveryDispatch {
-    return { dispatchId: r.id, projectId: r.project_id, memberId: r.member_id, cli: r.cli, backend: r.backend, bundleMarker: r.bundle_marker, identity: json(r.terminal_identity_json), baseline: json(r.baseline_json), wireText: r.wire_text, wireSha256: r.wire_sha256, transportState: r.transport_state, submitAttempts: r.submit_attempts, createdAt: r.created_at, updatedAt: r.updated_at, items: items.map((i) => ({ deliveryId: i.delivery_id, ordinal: i.ordinal, sourceRevision: i.source_revision })), markers: items.map((i) => ({ deliveryId: i.delivery_id, marker: i.marker })) };
+    return { dispatchId: r.id, projectId: r.project_id, memberId: r.member_id, cli: r.cli, backend: r.backend, bundleMarker: r.bundle_marker, identity: json(r.terminal_identity_json), baseline: json(r.baseline_json), wireText: r.wire_text, wireSha256: r.wire_sha256, transportState: r.transport_state, submitAttempts: r.submit_attempts, createdAt: r.created_at, updatedAt: r.updated_at, ...(r.channel ? { channel: r.channel } : {}), items: items.map((i) => ({ deliveryId: i.delivery_id, ordinal: i.ordinal, sourceRevision: i.source_revision })), markers: items.map((i) => ({ deliveryId: i.delivery_id, marker: i.marker })) };
   }
 
   listDispatches(memberId: string): DeliveryDispatch[] {
@@ -6026,6 +6057,27 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         ON CONFLICT(run_id) DO UPDATE SET terminal_identity_json = excluded.terminal_identity_json, turn = excluded.turn, delivery_ids_json = excluded.delivery_ids_json, phase = excluded.phase, input_received_at = excluded.input_received_at, started_at = excluded.started_at, last_progress_at = excluded.last_progress_at, ended_at = excluded.ended_at, result = excluded.result, reason = excluded.reason, exit_code = excluded.exit_code, updated_at = excluded.updated_at`, entry.runId, entry.memberId, entry.projectId, entry.identity.sessionGeneration, JSON.stringify(entry.identity), entry.turn, JSON.stringify(entry.deliveryIds), entry.phase, entry.inputReceivedAt, entry.startedAt, entry.lastProgressAt, entry.endedAt, entry.result, entry.reason, entry.exitCode, entry.interruptionNotifiedAt, entry.reportRequestedAt, entry.createdAt, entry.updatedAt);
       // Z: 턴이 시작하거나 끝나면 그 팀장이 받은 대표 글의 답 상태가 바뀐다.
       this.noteReply(entry.memberId);
+    });
+  }
+
+  /** 0.4.0(S1): at 에 그 세대의 세션에서 돌던 실행(그때까지 만든 것 가운데 마지막). 훅으로 준 글을 붙일 자리다. */
+  carrierRun(memberId: string, generation: number, at: string): ExecutionJournal | null {
+    const r = this.row("SELECT run_id FROM execution_journal WHERE member_id = ? AND generation = ? AND created_at <= ? ORDER BY created_at DESC, rowid DESC LIMIT 1", memberId, generation, at);
+    return r ? this.getExecutionJournal(r.run_id) : null;
+  }
+
+  /** 0.4.0(S1): 하던 턴에 받은 글을 그 실행에 붙인다. 이미 끝난 실행이면 전달 목록만 더하고 끝난 결과는 바꾸지 않는다. */
+  appendExecutionDeliveries(runId: string, deliveries: readonly Delivery[]): void {
+    this.transaction(() => {
+      const run = this.getExecutionJournal(runId);
+      const added = run ? deliveries.filter(d => !run.deliveryIds.includes(d.id)) : [];
+      if (!run || !added.length) return;
+      this.run("UPDATE execution_journal SET delivery_ids_json = ? WHERE run_id = ?", JSON.stringify([...run.deliveryIds, ...added.map(d => d.id)]), runId);
+      // 총괄·PM 이 하던 턴에 대표의 글을 받았다: 그 뒤 맡긴 일도 대표의 일로 배정 확인에 남긴다(beginDelegationAck 와 같은 종류).
+      const sources = added.filter(d => d.wake && (d.kind === "user_message" || d.kind === "answer" || d.kind === "request")).map(d => d.refId ?? d.id);
+      const ack = sources.length ? this.row("SELECT source_ids FROM delegation_ack_turns WHERE run_id = ? AND ended = 0", runId) : null;
+      if (ack) this.run("UPDATE delegation_ack_turns SET source_ids = ? WHERE run_id = ?", JSON.stringify([...new Set([...JSON.parse(ack.source_ids), ...sources])].sort()), runId);
+      this.noteReply(run.memberId);
     });
   }
 

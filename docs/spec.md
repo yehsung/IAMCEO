@@ -151,6 +151,15 @@ history는 snapshot과 별도 캐시다. ID 중복 제거·진행 중 이벤트/
 - 확인은 즉시·1/3/10/30초, 이후 60초, 활성 확인 2분을 기본으로 하며 busy/승인/lease 대기는 예산에서 뺀다. 유효 lease 중 자동 입력·기록 스캔을 보류한다. 확인 일정·횟수는 영속화한다. 해결되지 않은 팀장의 후속/urgent는 막되 다른 팀장은 진행한다.
 - recovery phase는 `none|checking|waiting|retry_wait|needs_owner|resolved|stopped`. user 기록과 같은 표식의 composer가 함께 있으면 delivered를 유지하면서 `duplicate_draft`로 입력 fence를 남긴다. 초안은 삭제하지 않는다. 홈 개입 수·명패는 needsOwner만 세고 자동 확인은 개입 수 0이다.
 
+**하던 턴에 넣기(0.4.0, `flow.interject`, `server/interject.ts`).** 일하는 중인 Claude 팀장(총괄·PM 포함, 비서 제외)에게는 턴을 멈추지 않고 `PostToolBatch` 훅의 `additionalContext`로 글을 넣는다. 끈 프로젝트, Codex·Gemini, 훅 없이 뜬 세션은 위 계약 그대로 턴 끝을 기다린다. 켜면 다음에 열리는 세션부터, 끄면 바로 듣고, `IAMCEO_INTERJECT=0`이면 전체가 꺼진다.
+- 넣는 글: 대표가 그 팀장을 골라 쓴 글, 비서가 넘긴 고치기, 대표 원문이 확인된 `team_assign(amends:true)`. 비서가 넘긴 취소와 확인된 급한 지시는 하던 턴을 멈추는 것이 먼저이고 멈추지 못했을 때만 넣는다. 새 일·결재 답·보고·알림은 기다린다. 한 번에 본문 합 8,000자, 봉투 전체 1만 자까지다. 더 긴 글을 만나면 그 뒤의 글도 함께 턴 끝을 기다린다(말한 차례를 바꾸지 않는다).
+- 훅은 표시 파일(`run/interject/<팀장>`)이 있을 때만 `POST /agent/interject {sessionId,hookEvent}` → `{context}`로 묻는다. 서버는 한 거래에서 세션·세대·막는 조건(승인 창·한도·장애·압축·직접 조작·세션 처리·수신 확인)을 보고 봉투를 `channel:"hook"`, `write_started`로 적은 뒤 글을 준다. 하나라도 어긋나면 `context:null`이고 글은 줄에 남는다.
+- `channel:"hook"` 봉투의 받은 증거는 주 세션 기록의 `hook_additional_context`(PostToolBatch) 줄에 든 표식 하나뿐이다. `hook_success`·`api-request-blob`·`queued_command`에만 보이거나 글이 파일로 빠졌으면(`<persisted-output>`) unknown이다. 이 줄은 터미널 입력 봉투의 증거가 아니고, user 줄은 훅 봉투의 증거가 아니다.
+- 다시 보내기는 턴이 끝났고, 훅의 제한 시간이 지났고(12초), 기록을 빈틈없이 읽었고, 표식이 없음을 모두 확인했을 때만이다. 봉투를 `rejected`로 닫고 새 봉투로 터미널에 넣는다(훅으로는 다시 넣지 않는다). 하나라도 모르면 needs_owner다. 훅 봉투에는 Enter 재입력·재붙여넣기가 없다.
+- 받은 것이 확인되면 새 실행을 만들지 않고 도는 실행의 전달 목록에 붙인다. 답 상태와 보고 보완은 그 글을 준 때 뒤의 글만 답·보고로 센다.
+- 넣는 글의 첫 줄에는 세션을 열 때마다 새로 만드는 코드가 있고 같은 코드가 지침(`roles/parts/interject.md`)에 있다. 코드가 없거나 다른 글은 팀장이 자료로만 본다. 확인 중인 훅 봉투가 있으면 DB를 33으로 내리지 않는다(`stepDownBlockers`).
+- `DeliveryWaitInfo.interject:true`는 이 길로 들어갈 대기다. `POST /api/messages/:id/interrupt`(몸 없음)는 아직 들어가지 않은 대표 글을 하던 턴을 멈추고 지금 넣는다. 같은 글로는 한 번만 멈추고, 이미 들어간 글이면 그대로 200이다. 넣은 것을 확인하는 중이면 409 `message_interrupt_checking`, 멈출 수 없는 때면 409 `message_interrupt_refused`다.
+
 `ProjectState.deliveryNotices`는 version 2, members 집계와 unassigned 집계를 제공한다. undelivered/unknown/delivering은 배타적이고 checking/needsOwner/waitingBehind는 보조 집합이라 합산하지 않는다. 실제 대상이 불명이면 현재 총괄로 추측 배정하지 않는다.
 
 `GET /api/members/:id/delivery-notices?limit=50&before=<cursor>` → `{memberId,summary,items,nextBefore}`. limit 1…100, 전체 DB summary는 페이지 크기와 독립이다. item은 숫자 `version`, phase/reason·마지막/다음 확인 시각·evidence·recommendation·allowedActions·원본 ref를 가진다. 원시 화면·wire text·기록 경로를 내보내지 않는다.

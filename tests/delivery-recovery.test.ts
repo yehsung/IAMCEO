@@ -915,3 +915,67 @@ describe("0.2.7 D1-7 '표시를 바로잡았습니다' 활동", () => {
     expect(f.store.listActivity(f.member.id).map(item => item.text)).toEqual([`전달 기록에서 수신을 확인해 표시를 바로잡았습니다 (${b.id})`]);
   });
 });
+
+describe("0.4.0 하던 턴에 훅으로 준 봉투", () => {
+  /** 훅으로 준 봉투(interject.ts claimInterject 와 같은 순서). */
+  function given(f: ReturnType<typeof setup>, ds: Delivery[]): DeliveryDispatch {
+    const dispatch = f.service.prepareDispatch(ds.map(d => d.id), { terminalId: f.member.paneId, sessionId: f.member.sessionId, sessionGeneration: f.store.memberRevisions(f.member.id).sessionGeneration, process: null },
+      { serverEpoch: "test-epoch", turn: 0, inputEpoch: 0, logs: [], capturedAt: new Date(f.now).toISOString() }, "[IAMCEO 중간 전달 abcd2345]", "hook");
+    f.store.updateDispatch(dispatch.dispatchId, "prepared", "write_started");
+    for (const d of ds) { f.store.setDeliveryStatus(d.id, "delivering", { attempt: true }); f.store.updateDeliveryRecovery(d.id, f.r(d.id).version, { phase: "checking", reason: "inflight_unsettled", nextCheckAt: new Date(f.now + 1000).toISOString() }); }
+    return f.store.getDispatch(dispatch.dispatchId)!;
+  }
+  type F = ReturnType<typeof setup>;
+  const log = (f: F, q: DeliveryProbe, status: "idle" | "working", patch: Record<string, unknown> = {}) => {
+    const value = f.observation(q, { finding: "not_received", quiescence: "settled", evidence: [{ source: "claude_log", verdict: "absent", location: "none", code: "complete_range_without_marker", complete: true, checkedAt: new Date(f.now).toISOString(), ...patch }] });
+    value.snapshot!.status = status;
+    return value;
+  };
+  const state = (f: F, d: DeliveryDispatch) => f.store.getDispatch(d.dispatchId)!.transportState;
+
+  test("네 가지(턴 끝·훅 닫힘·빈틈없이 읽음·표지 없음)를 모두 볼 때만 줄로 돌린다", async () => {
+    const f = setup(), d = f.enqueue(), dispatch = given(f, [d]);
+    expect(f.store.getDispatch(dispatch.dispatchId)!.channel).toBe("hook");
+    f.inspect = async (_m, q) => log(f, q, "working");
+    for (let i = 0; i < 12; i++) await f.due(d.id); // 오래 일하는 중: 몇 분이 지나도 묻지도 다시 보내지도 않는다
+    expect(state(f, dispatch)).toBe("write_started");
+    expect(["checking", "waiting"]).toContain(f.r(d.id).phase);
+    f.inspect = async (_m, q) => log(f, q, "idle", { verdict: "unknown", complete: false, code: "partial_log" });
+    await f.due(d.id);
+    expect(state(f, dispatch)).toBe("write_started");
+    f.inspect = async (_m, q) => log(f, q, "idle");
+    await f.due(d.id);
+    expect(state(f, dispatch)).toBe("rejected");
+    expect(f.store.requireDelivery(d.id).status).toBe("queued");
+    expect(f.writes).toEqual([]); // 터미널에 그 봉투를 다시 쓰지 않는다
+  });
+  test("훅이 아직 끝나지 않았을 수 있으면 턴이 끝났어도 기다린다", async () => {
+    const f = setup(), d = f.enqueue(), dispatch = given(f, [d]), at = f.now;
+    f.inspect = async (_m, q) => log(f, q, "idle");
+    while (f.now - at < 11_000 && Date.parse(f.r(d.id).nextCheckAt!) - at < 12_000) { await f.due(d.id); expect(state(f, dispatch)).toBe("write_started"); }
+    await f.due(d.id);
+    expect(state(f, dispatch)).toBe("rejected");
+  });
+  test("기록을 끝내 읽지 못하면 대표에게 묻고, 그 뒤에 '없음'이 보여도 스스로 다시 넣지 않는다", async () => {
+    const f = setup(), d = f.enqueue(), dispatch = given(f, [d]);
+    f.inspect = async (_m, q) => log(f, q, "idle", { verdict: "unknown", complete: false, code: "partial_log" });
+    for (let i = 0; i < 40 && f.r(d.id).phase !== "needs_owner"; i++) await f.due(d.id);
+    expect(f.r(d.id).phase).toBe("needs_owner");
+    f.inspect = async (_m, q) => log(f, q, "idle");
+    await f.due(d.id);
+    expect(state(f, dispatch)).toBe("write_started");
+    expect(f.store.requireDelivery(d.id).status).toBe("held");
+    // 뒤늦게 받은 것이 보이면 그때 닫는다.
+    f.inspect = async (_m, q) => f.observation(q, { finding: "received", receivedDeliveryIds: [d.id] });
+    await f.due(d.id);
+    expect(f.store.requireDelivery(d.id).status).toBe("delivered");
+    expect(state(f, dispatch)).toBe("accepted");
+  });
+  test("한 봉투의 글 하나만 받은 것으로 보이면 통째로 그대로 둔다", async () => {
+    const f = setup(), a = f.enqueue(), b = f.enqueue(), dispatch = given(f, [a, b]);
+    f.inspect = async (_m, q) => ({ ...log(f, q, "idle"), receivedDeliveryIds: [a.id] });
+    for (let i = 0; i < 20; i++) await f.due(b.id);
+    expect(state(f, dispatch)).toBe("write_started");
+    expect(f.store.listPending(f.member.id).filter(x => x.status === "queued")).toEqual([]);
+  });
+});

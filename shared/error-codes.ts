@@ -715,6 +715,8 @@ export const ERROR_CODES = {
   run_port_busy: { ko: "이미 사용 중인 포트입니다", en: "That port is already in use" },
   run_outside_folder: { ko: "프로젝트 폴더 밖에서는 프로그램을 켤 수 없습니다", en: "Programs can only run inside the project folder" },
   preview_unavailable: { ko: "지금은 미리 보기를 열 수 없습니다", en: "Preview isn't available right now" },
+  message_interrupt_checking: { ko: "이 글을 이미 전하는 중이라 멈추지 않았습니다. 잠시 뒤 다시 확인해 주세요", en: "This message is already being delivered, so nothing was stopped. Check again in a moment" },
+  message_interrupt_refused: { ko: "지금은 하던 일을 멈출 수 없습니다. 팀 화면에서 상태를 확인해 주세요", en: "The current work can't be stopped right now. Check the status in Team" },
   build_queue_off: { ko: "빌드 순서 정하기가 꺼져 있습니다", en: "Build queueing is off" },
   // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;

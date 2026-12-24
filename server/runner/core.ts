@@ -2144,7 +2144,7 @@ export class CoreRunner implements FullRunner {
     if (!path) return unknown("file_missing");
     const baseline = query.baseline.logs.find((log) => log.path === path);
     const scan = () => readDeliveryEvidence({ cli: providerFor(member), home: this.providerHome(member), path, cwd: member.cwd, sessionId,
-      sessionGeneration: query.identity.sessionGeneration, markers: query.markers, bundleMarker: query.bundleMarker, baseline,
+      sessionGeneration: query.identity.sessionGeneration, markers: query.markers, bundleMarker: query.bundleMarker, baseline, ...(query.channel ? { channel: query.channel } : {}),
       since: baseline ? undefined : query.baseline.capturedAt, cursor: this.goneEvidence.get(query.dispatchId) });
     let read = scan();
     if (read.evidence.code === "generation_changed" && this.goneEvidence.delete(query.dispatchId)) read = scan();
@@ -2213,7 +2213,7 @@ export class CoreRunner implements FullRunner {
     if (!path || !track.sessionId) return { ...unknown("session_unbound"), snapshot };
     const baseline = query.baseline.logs.find((log) => log.path === path);
     const scan = () => readDeliveryEvidence({ cli: providerFor(member), home: this.providerHome(member), path, cwd: member.cwd, sessionId: track.sessionId!,
-      sessionGeneration: query.identity.sessionGeneration, markers: query.markers, bundleMarker: query.bundleMarker, baseline,
+      sessionGeneration: query.identity.sessionGeneration, markers: query.markers, bundleMarker: query.bundleMarker, baseline, ...(query.channel ? { channel: query.channel } : {}),
       since: baseline ? undefined : query.baseline.capturedAt, cursor: track.evidence.get(query.dispatchId) });
     let read = scan();
     // The cursor belongs to one exact question. A check that asks about fewer items of the envelope (they fall due

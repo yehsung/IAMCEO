@@ -8,6 +8,7 @@ import { CoreError } from "./core-client.ts";
 import { writeStatuslineWrapper } from "./statusline.ts";
 import { HOOK_TIMEOUT_SEC, hookEventsDir, hookSettings, mergeHooks } from "./hooks.ts";
 import { claudeGitGuardHooks, gitGuardConfigFile, writeGitGuardConfig, writeGitShim } from "../git-guard.ts";
+import { interjectHooks } from "./interject-hook.ts";
 import { permissionHook } from "./permission-hook.ts";
 import { subagentEnv } from "./env.ts";
 import { geminiHookEventsDir, geminiHooksFile, geminiRecorderHookSet, type GeminiHookSet } from "./gemini-hooks.ts";
@@ -76,6 +77,13 @@ function claudeGuardHooks(member: RunnerMember, home: string): Record<string, un
   if (!member.worktreeLaunch) return null;
   try { return claudeGitGuardHooks({ runDir: join(home, "run"), memberId: member.id, config: member.worktreeLaunch.guard, timeoutSec: HOOK_TIMEOUT_SEC }); }
   catch (error) { console.warn(`[worktree] ${member.id}: git 막기 훅을 만들지 못해 빼고 띄웁니다 (${(error as Error).name})`); return null; }
+}
+
+/** 0.4.0(S1): 하던 턴에 글을 넣는 PostToolBatch 훅. 칸이 없는 세션(끈 프로젝트·비서)에는 아무것도 하지 않는다. 만들지 못하면 null(훅 없이 띄운다). */
+function claudeInterjectHooks(member: RunnerMember, home: string, mcpConfigFile: string): Record<string, unknown> | null {
+  if (!member.interject) return null;
+  try { return interjectHooks({ runDir: join(home, "run"), memberId: member.id, mcpConfigFile }); }
+  catch (error) { console.warn(`[interject] ${member.id}: 바로 말 전하기 훅을 만들지 못해 빼고 띄웁니다 (${(error as Error).name})`); return null; }
 }
 
 export function providerFor(member: RunnerMember): CoreProvider { return member.cli ?? "claude"; }
@@ -182,7 +190,9 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
       // 0.3.0(W8): 작업본을 켠 프로젝트의 세션이면 막기 훅(PreToolUse)을 더한다(묻지 않기 모드에서도. 승인 훅과 다르다).
       const guard = claudeGuardHooks(member, bins.contextHome);
       const own = claudeHooks(member, bins.contextHome, bins, opts.mcpConfigFile);
-      const hooks = guard ? mergeHooks(own ?? {}, guard) : own;
+      const interject = claudeInterjectHooks(member, bins.contextHome, opts.mcpConfigFile);
+      const guarded = guard ? mergeHooks(own ?? {}, guard) : own;
+      const hooks = interject ? mergeHooks(guarded ?? {}, interject) : guarded;
       // 0.3.4: 승인 훅을 실제로 넣은 세션은 삭제 확인 창의 2분 자동 거절을 끈다(2.1.356). 대표가 카드에 답하기 전에 거절로 끝나지 않게.
       if (own && "PermissionRequest" in own) env.CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT = "1";
       args.push("--settings", JSON.stringify(withPlugins({ ...settings, statusLine: writeStatuslineWrapper(bins.contextHome), ...(hooks ? { hooks: mergeHooks(settings.hooks, hooks) } : {}) })));

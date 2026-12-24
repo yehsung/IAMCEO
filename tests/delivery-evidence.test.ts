@@ -266,3 +266,48 @@ describe("Codex 0.166 metadata and future kinds", () => {
     }
   });
 });
+
+// 0.4.0(S1): PostToolBatch 훅으로 준 글(channel "hook"). 줄 모양은 12-24 실측(Claude Code 2.1.357)이다.
+describe("hook context evidence", () => {
+  const head = "[IAMCEO 중간 전달 abcd2345] 하던 일은 이어서 하면서 아래 글을 반영하세요. 어긋나면 아래 글이 먼저입니다.";
+  const wire = `${head}\n파란색으로\n${marker}\n둘째 글\n\n${other}\n${bundleMarker}`;
+  const base = { hookName: "PostToolBatch", hookEvent: "PostToolBatch", toolUseID: "hook-1" };
+  const attachment = (value: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ type: "attachment", isSidechain: false, sessionId: "session", cwd: runtime.paths.work, uuid: "att", attachment: value, ...extra });
+  const context = (text = wire, extra: Record<string, unknown> = {}, patch: Record<string, unknown> = {}) => attachment({ type: "hook_additional_context", ...base, content: [text], ...patch }, { rendered: true, renderedRole: "system", ...extra });
+  const success = (text = wire) => attachment({ type: "hook_success", ...base, content: "", stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolBatch", additionalContext: text } }) + "\n", stderr: "", exitCode: 0, command: "x", durationMs: 181 });
+  const blob = (text = wire) => ({ type: "api-request-blob", sessionId: "session", hash: "h", message: { role: "system", content: [{ type: "text", text: `PostToolBatch hook additional context: ${text}` }] } });
+  const read = (rows: unknown[], channel: "hook" | "terminal" = "hook") => readDeliveryEvidence({ ...fixture("claude", [claude("앞 글", { uuid: "first" }), ...rows]), bundleMarker, ...(channel === "hook" ? { channel } : {}) });
+
+  test("진짜 줄만 받은 증거다", () => {
+    expect(read([success(), context(), blob()])).toMatchObject({ receivedDeliveryIds: ["d1", "d2"], evidence: { verdict: "present" } });
+    expect(read([context(`${head}\n${marker}`)]).receivedDeliveryIds).toEqual(["d1"]);
+  });
+  test("도구 결과·답·대기 명령에 든 흉내는 받은 것이 아니고, 그 줄만 있으면 '없음'이 확정된다", () => {
+    const rows = [claude([{ type: "tool_result", content: wire }]), claude(wire), claude(wire, { type: "assistant" }), claude(wire, { toolUseResult: { stdout: wire } })];
+    for (const row of rows) expect(read([row])).toMatchObject({ receivedDeliveryIds: [], evidence: { verdict: "absent", complete: true } });
+    // 터미널 입력 봉투는 예전처럼 사용자 줄을 받은 것으로 본다.
+    expect(read([claude(wire)], "terminal").receivedDeliveryIds).toEqual(["d1", "d2"]);
+  });
+  test("다른 자리에 표지가 보이면 받았다고도 안 받았다고도 하지 않는다", () => {
+    for (const row of [success(), blob(), { type: "queued_command", sessionId: "session", prompt: wire }, attachment({ type: "queued_command", prompt: wire }), context(wire, { isSidechain: true }), context(wire, {}, { hookEvent: "UserPromptSubmit" })]) {
+      const result = read([row]);
+      expect(result.receivedDeliveryIds).toEqual([]);
+      expect(result.evidence).toMatchObject({ verdict: "unknown", complete: false });
+    }
+  });
+  test("파일로 빠진 글과 낯선 모양·다른 세션은 모르는 것이다", () => {
+    const persisted = "<persisted-output>\nOutput too large (12.1KB). Full output saved to: /x/y.txt\n\nPreview (first 2KB):\n" + head;
+    for (const row of [context(persisted), context(wire, {}, { content: wire }), context(wire, { sessionId: "other" })]) {
+      const result = read([row]);
+      expect(result.receivedDeliveryIds).toEqual([]);
+      expect(result.evidence.verdict).toBe("unknown");
+    }
+  });
+  test("훅이 버려진 턴(hook_cancelled 만 있음)은 '없음'이다", () => {
+    expect(read([attachment({ type: "hook_cancelled", ...base, durationMs: 20, timedOut: false, timeoutMs: 10_000 }), claude("[Request interrupted by user]")]).evidence).toMatchObject({ verdict: "absent", complete: true });
+  });
+  test("훅 줄은 터미널 입력 봉투의 받은 증거가 아니다. Codex 에는 이 길이 없다", () => {
+    expect(read([context()], "terminal").receivedDeliveryIds).toEqual([]);
+    expect(readDeliveryEvidence({ ...fixture("codex", [meta(), codex()]), channel: "hook" })).toMatchObject({ receivedDeliveryIds: [], evidence: { verdict: "unknown" } });
+  });
+});

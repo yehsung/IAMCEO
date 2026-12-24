@@ -69,8 +69,8 @@ async function stepDown(args: string[], deps: DbCommandDeps): Promise<void> {
   });
   try {
     const done = await stepDownDatabase(owner, { closeUploads, stopPrograms: values["stop-programs"] }, deps);
-    log(say(`DB 를 판 ${done.from} → ${done.to} 로 내렸습니다. 이제 0.3.5 서버가 이 DB 를 엽니다. 대화와 결재는 그대로입니다.${done.stopped ? ` 끈 프로그램 ${done.stopped}개.` : ""}${done.closed ? ` 닫은 결재 ${done.closed}건.` : ""}`,
-      `The database is now version ${done.to} (was ${done.from}), so 0.3.5 can open it. Conversations and decisions are unchanged.${done.stopped ? ` Stopped ${done.stopped} program(s).` : ""}${done.closed ? ` Closed ${done.closed} decision(s).` : ""}`));
+    log(say(`DB 를 판 ${done.from} → ${done.to} 로 내렸습니다. 이제 0.3.4 서버가 이 DB 를 엽니다. 대화와 결재는 그대로입니다.${done.stopped ? ` 끈 프로그램 ${done.stopped}개.` : ""}${done.closed ? ` 닫은 결재 ${done.closed}건.` : ""}`,
+      `The database is now version ${done.to} (was ${done.from}), so 0.3.4 can open it. Conversations and decisions are unchanged.${done.stopped ? ` Stopped ${done.stopped} program(s).` : ""}${done.closed ? ` Closed ${done.closed} decision(s).` : ""}`));
   } finally { owner.release(); }
 }
 

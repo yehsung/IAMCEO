@@ -59,10 +59,10 @@ const USAGE = `쓰는 법: iamceo <명령>
                          새 판을 받아 DB 사본으로 미리 돌려 본 뒤 바꾼다. 안 뜨면 스스로 직전 판으로 되돌린다
                          (git 체크아웃에서 도는 서버는 upgrade <커밋>)
   rollback [--yes] [--dry-run] [--stop-programs] [--database-copy]
-                         마지막 업그레이드 전의 판으로 되돌린다. 0.3.5 로 갈 때는 DB 를 사본으로 바꾸지 않고 판만 내려 대화를 지킨다
+                         마지막 업그레이드 전의 판으로 되돌린다. 0.3.4 로 갈 때는 DB 를 사본으로 바꾸지 않고 판만 내려 대화를 지킨다
                          (--yes --database-copy 면 업그레이드 전의 DB 사본으로 돌아간다)
   db step-down 33 [--stop-programs] [--close-cards | --keep-cards] [--dry-run]
-                         서버를 끈 상태에서 DB 를 0.3.5 가 여는 판으로 내린다. 대화와 결재는 그대로 둔다
+                         서버를 끈 상태에서 DB 를 0.3.4 가 여는 판으로 내린다. 대화와 결재는 그대로 둔다
   uninstall [--purge] [--yes] [--dry-run] [--include-checkout]
                          모든 팀장·실행 엔진·로그인 서비스를 멈춘다. 데이터는 --purge 일 때만(한 번 더 확인하고) 지운다
                          (소스 체크아웃에서 도는 서비스는 --include-checkout 일 때만 내리고 설정 사본을 남긴다)
@@ -117,10 +117,10 @@ const USAGE_EN = `Usage: iamceo <command>
                          download the new build, rehearse it on a copy of the database, then switch;
                          rolls back by itself if it does not start (a server run from a git checkout: upgrade <commit>)
   rollback [--yes] [--dry-run] [--stop-programs] [--database-copy]
-                         return to the build before the last upgrade; going back to 0.3.5 lowers the database version and keeps
+                         return to the build before the last upgrade; going back to 0.3.4 lowers the database version and keeps
                          every conversation (with --yes --database-copy it restores the pre-upgrade copy instead)
   db step-down 33 [--stop-programs] [--close-cards | --keep-cards] [--dry-run]
-                         with the server stopped, lower the database to the version 0.3.5 opens; conversations and decisions stay
+                         with the server stopped, lower the database to the version 0.3.4 opens; conversations and decisions stay
   uninstall [--purge] [--yes] [--dry-run] [--include-checkout]
                          stop every session, the session engine and the login service; data is deleted only with --purge (asked again)
                          (a service that runs from a source checkout is stopped only with --include-checkout; its settings file is kept as a copy)

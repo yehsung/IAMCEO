@@ -133,7 +133,7 @@ The pictures inside an artifact go into the database again with every new versio
 
 The pictures are in `~/.iamceo/artifact-media` and are included in backups. If you delete that folder, the moved artifacts cannot be opened. If a file goes missing or is damaged, the next backup brings it back from an earlier backup. If no backup has it, the backup leaves out only that picture, and `iamceo doctor` tells you which artifacts cannot be opened and what to do.
 
-**Before going back to 0.3.4 or older**, run `iamceo files pictures put-back` on the new version first. An older version refuses to open data whose pictures were moved. Afterwards, `iamceo files pictures sweep` lists picture files no artifact uses, and `--apply` moves them to the Trash. Backups made after moving can only be restored by 0.3.5 or later.
+**Before going back to 0.3.4 or older**, run `iamceo files pictures put-back` on the new version first. An older version refuses to open data whose pictures were moved. Afterwards, `iamceo files pictures sweep` lists picture files no artifact uses, and `--apply` moves them to the Trash. Backups made after moving can only be restored by 0.4.0 or later.
 
 ## Exporting and deleting a project
 

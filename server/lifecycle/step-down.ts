@@ -29,7 +29,7 @@ export const blockerLine = (blocker: StepDownBlocker): string => BLOCKER_TEXT[bl
 /** 막는 것이 있어 내리지 않았다. 아무것도 바뀌지 않았다. */
 export class StepDownBlocked extends LifecycleError {
   constructor(readonly blockers: StepDownBlocker[]) {
-    super(`${say("DB 를 0.3.5 가 쓰는 판 33 으로 내리지 못했습니다. 아무것도 바꾸지 않았습니다.", "The database could not be lowered to version 33 (used by 0.3.5). Nothing was changed.")}\n${blockers.map(b => `  · ${blockerLine(b)}`).join("\n")}`);
+    super(`${say("DB 를 0.3.4 가 쓰는 판 33 으로 내리지 못했습니다. 아무것도 바꾸지 않았습니다.", "The database could not be lowered to version 33 (used by 0.3.4). Nothing was changed.")}\n${blockers.map(b => `  · ${blockerLine(b)}`).join("\n")}`);
   }
 }
 

@@ -5451,6 +5451,8 @@ export class Orchestrator implements OrchestratorApi {
     }
     if (this.isBusy(member)) {
       this.deferCoreCompact(member, "working");
+      // 0.4.0(S1): 하던 일을 멈추지 않고 전할 글이 있으면 다음 도구가 끝날 때 훅이 가져가게 표시한다(켠 프로젝트의 Claude 팀장만).
+      this.interject.markInterject(memberId);
       const urgent = pending.filter((d) => d.urgent);
       // 일하는 중이라는 판정은 긴급을 넣기 전에 남긴다(넣는 동안 화면이 앞 판정을 보여 주지 않게).
       // 도구 승인 카드가 열려 있으면 CLI 는 승인 창 앞이다(창을 blocked 로 알리지 않는 CLI 라도): 일하는 중이 아니라 승인 대기로 보인다. 동작은 같다.
@@ -5458,8 +5460,6 @@ export class Orchestrator implements OrchestratorApi {
       // core 는 돌고 있는 턴에 끼워 넣을 수 없다(interjects=false). 끝나면 묶어서 나간다.
       // 0.2.7 묶음 1: 대표 원문을 실은 급한 지시는 넣을 때(flows/member.ts assign) 하던 턴을 멈추게 한다('하던 턴 멈추고 넣기'). 펌프는 턴 끝을 기다린다.
       if (urgent.length > 0 && this.interjects(runner)) { rt.pumpStage = "send_urgent"; await this.sendUrgent(member, project, runner, urgent); }
-      // 0.4.0(S1): 하던 일을 멈추지 않고 전할 글이 있으면 다음 도구가 끝날 때 훅이 가져가게 표시한다(켠 프로젝트의 Claude 팀장만).
-      this.interject.markInterject(memberId);
       // 0.3.1(C2·C3): 비서 모드의 비서면 소식 턴 다시 묶기·꼬리 끊기를 본다(모드가 꺼진 프로젝트·팀장·총괄은 그대로 턴 끝을 기다린다).
       if (member.kind === "secretary") this.secretaryTurns.secretaryBusy(member, rt, pending);
       return;

@@ -63,7 +63,7 @@ interface BackupTaskDeps {
 
 /**
  * 일부러 바깥 이름을 쓰지 않는다: 이 함수의 소스(Function.prototype.toString)가 그대로 작업 스레드의 프로그램이 된다.
- * 매개변수와 언어 기본 전역(Buffer·Error)만 쓴다. `checkOpen` 은 이미 연 DB(복원)를 이 스레드에서 검사할 때만 쓴다.
+ * 매개변수와 언어 기본 전역(Buffer·Error·Atomics)만 쓴다. `checkOpen` 은 이미 연 DB(복원)를 이 스레드에서 검사할 때만 쓴다.
  */
 function backupTask(deps: BackupTaskDeps, task: BackupTask | { op: "checkOpen"; db: Database; maxVersion: number }): unknown {
   const check = (db: Database, maxVersion: number): number => {
@@ -104,6 +104,8 @@ function backupTask(deps: BackupTaskDeps, task: BackupTask | { op: "checkOpen"; 
     try {
       db.exec("PRAGMA busy_timeout = 250");
       for (let attempt = 0; attempt < 5 && !cloned; attempt++) {
+        // 서버가 막 쓰는 중이면 다섯 번이 몇 ms 만에 끝나 버린다. 쓰던 것이 끝나도록 점점 길게 쉬었다 다시 한다(모두 합쳐 0.4초 안쪽).
+        if (attempt) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 + attempt * 30);
         let locked = false;
         try {
           const checkpoint = db.query<{ busy: number }, []>("PRAGMA wal_checkpoint(TRUNCATE)").get();

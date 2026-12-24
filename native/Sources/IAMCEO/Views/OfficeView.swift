@@ -336,7 +336,7 @@ struct OfficeView: View {
                     ZStack(alignment: .topLeading) {
                         if !CE.borderless { OfficeFloorDots(step: 8 * p, origin: CGPoint(x: originX + nudge.width, y: nudge.height)) }
                         if width > 0 {
-                            sceneStack(scene, list: list, revision: revision, pixel: p, size: mapSize, cadence: cadence(map: map), open: open)
+                            sceneStack(scene, list: list, revision: revision, pixel: p, size: mapSize, cadence: cadence(map: map, list: list), open: open)
                                 .padding(.leading, originX + nudge.width)
                                 .padding(.top, nudge.height)
                         }
@@ -437,10 +437,11 @@ struct OfficeView: View {
         #endif
     }
 
-    /// 30 fps for walking, 12 fps at rest; one frame when hidden, inactive, or Reduce Motion is at rest.
-    private func cadence(map: OfficeMap) -> OfficeCadence {
+    /// 30 fps for walking, 12 fps at rest (4 in Low Power Mode when everyone is on a break or asleep); one frame when hidden, inactive, or Reduce Motion is at rest.
+    private func cadence(map: OfficeMap, list: [Member]) -> OfficeCadence {
         let now = Date().timeIntervalSinceReferenceDate
         var cadence = OfficeCadence()
+        cadence.slow = OfficeCadence.rest(statuses: list.map(\.presentedStatus), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         cadence.paused = !visible || !tabVisible || !sceneActive || (reduceMotion && now > fadeUntil)
         cadence.walks = plans.values.filter { $0.signature == map.layout && $0.end > now }.map { $0.start...$0.end }
         return cadence

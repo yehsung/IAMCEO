@@ -114,6 +114,17 @@ struct LocalTextPreview: Equatable, Sendable {
     }
 }
 
+/// 열어 본 그림. image 가 nil 이면 열 수 없는 그림이다.
+struct LocalPicture: @unchecked Sendable {
+    static let maxPixel = 2400
+    let image: CGImage?
+    static func open(_ data: Data?) async -> LocalPicture? {
+        guard let data else { return nil }
+        let image = await PreviewImages.decodeOffMain(data, maxPixel: maxPixel)
+        return Task.isCancelled ? nil : LocalPicture(image: image)
+    }
+}
+
 private struct LocalMarkdownBody: View {
     let text: String
     var body: some View {
@@ -229,6 +240,8 @@ struct LocalFileView: View {
     @Environment(RecordTrail.self) private var trail: RecordTrail?
     @Environment(\.dismiss) private var dismiss
     @State private var preview: LocalFilePreview?
+    /// 그림 미리보기. 메인 밖에서 한 번만 화면 크기로 줄여 연다(원본은 20MB 까지 온다).
+    @State private var picture: LocalPicture?
     @State private var failure: String?
     @State private var publishing = false
     @State private var copied = false
@@ -308,6 +321,7 @@ struct LocalFileView: View {
                 }
             } catch { if store.stillCurrent(api), !Task.isCancelled { failure = friendlyLoadError(error, what: "파일", verb: "읽지") } }
         }
+        .task(id: preview?.imageData?.count) { picture = nil; picture = await LocalPicture.open(preview?.imageData) }
         .alert("바뀐 내용이 없어 기존 자료를 엽니다", isPresented: Binding(get: { reusedFileID != nil }, set: { if !$0 { reusedFileID = nil } })) {
             Button("자료 열기") { if let id = reusedFileID { dismiss(); router.openFile(id, in: trail) }; reusedFileID = nil }
             Button("취소", role: .cancel) { reusedFileID = nil }
@@ -347,8 +361,11 @@ struct LocalFileView: View {
             } else {
                 LocalCodeBody(text: text, line: line)
             }
-        } else if let data = preview.imageData, let image = platformImage(data) {
-            image.resizable().scaledToFit()
+        } else if preview.imageData != nil, picture == nil {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
+                .accessibilityLabel("불러오는 중")
+        } else if let picture, let image = picture.image {
+            Image(decorative: image, scale: 1).resizable().scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: 520)
                 .padding(10)
                 .background(CE.setupWell(), in: RoundedRectangle(cornerRadius: CERadius.control, style: .continuous))
@@ -358,14 +375,6 @@ struct LocalFileView: View {
                          title: preview.imageData == nil ? String(localized: "여기서는 미리 볼 수 없는 형식입니다") : String(localized: "이미지를 표시할 수 없습니다"),
                          detail: String(localized: "자료에 올리면 자료 화면에서 열거나 받을 수 있습니다"))
         }
-    }
-
-    private func platformImage(_ data: Data) -> Image? {
-        #if os(macOS)
-        NSImage(data: data).map { Image(nsImage: $0) }
-        #else
-        UIImage(data: data).map { Image(uiImage: $0) }
-        #endif
     }
 
     private func kindLabel(_ info: LocalFileInfo) -> String? {

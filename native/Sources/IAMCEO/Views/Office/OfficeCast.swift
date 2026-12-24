@@ -278,6 +278,11 @@ struct OfficeCadence: TimelineSchedule, Sendable {
     /// Walks to a new place, in reference-date seconds.
     var walks: [ClosedRange<Double>] = []
 
+    /// 저전력 모드이고 모두 쉬거나 자면 초당 4번이면 된다(그때 바뀌는 자세는 초당 한 번이 안 된다).
+    static func rest(statuses: [String], lowPower: Bool) -> Double {
+        lowPower && statuses.allSatisfy { ["idle", "asleep", "offline"].contains($0) } ? 0.25 : 1.0 / 12
+    }
+
     func isFast(_ t: Double) -> Bool {
         // Look one slow step ahead so a walk never starts between two slow frames.
         let ahead = t + slow

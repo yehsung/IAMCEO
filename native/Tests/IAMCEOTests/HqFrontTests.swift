@@ -104,6 +104,38 @@ final class HqFrontTests: XCTestCase {
         XCTAssertEqual(team.destination, .team); XCTAssertEqual(team.phonePaths[.team], [.member("r")])
     }
 
+    /// 본사를 보다가 다른 프로젝트 팀원의 알림을 누르면, 확인하는 동안 본사에 없는 팀 탭을 고르지 않고 끝까지 연다.
+    /// 없는 탭을 고르면 화면(AppShell.secretaryPhone)이 대화로 되돌리면서 열던 알림이 취소된다.
+    func testMemberNotificationOfAnotherProjectOpensFromTheHq() async throws {
+        let server = ManagementNavigationServer(), target = PushTarget.team(projectId: "q", memberId: "m")
+        server.change { $0.projects["hq"]?.hqSecretary = HqSecretary(memberId: "r", character: "aing_gold"); $0.target = target }
+        let network = try IsolatedTestNetwork { try server.handle($0) }
+        let store = AppStore(session: network.session, persistCredentials: false)
+        defer { store.disconnect() }
+        store.showsHqFront = true
+        store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "fixture"
+        await store.connect()
+        await store.selectProject(id: "hq")
+        XCTAssertTrue(store.isHqFront)
+        let link = try XCTUnwrap(NotificationLink.parse(metadata: JSONEncoder().encode(PushNotificationMetadata(
+            v: 1, serverId: ManagementNavigationServer.serverID, eventId: UUID().uuidString, kind: "error", target: target))))
+        let inbox = NotificationInbox(), router = Router(destination: .files, usesPhoneNavigation: true)
+        inbox.receive(link, tapped: true)
+        let entered = expectation(description: "알림을 확인하는 중"), gate = DispatchSemaphore(value: 0)
+        server.change { $0.blockedPath = "/api/push/events/\(link.eventID!)/target"; $0.gate = gate; $0.entered = entered }
+        let opening = Task { await store.processNotifications(router: router, inbox: inbox) }
+        await fulfillment(of: [entered], timeout: 3)
+        XCTAssertTrue(router.isOpeningNotification)
+        XCTAssertTrue(Router.secretaryTabs(hq: true).contains(router.destination), "본사에 있는 탭만 비춘다")
+        let navigation = router.navigationRevision
+        gate.signal(); await opening.value
+        XCTAssertEqual(router.navigationRevision, navigation, "열던 알림이 취소되지 않았다")
+        router.resetForProjectChange(chatFirst: false)
+        XCTAssertEqual(store.selectedProjectID, "q"); XCTAssertEqual(router.destination, .team)
+        XCTAssertEqual(router.phonePaths[.team], [.member("m")]); XCTAssertTrue(inbox.pending.isEmpty)
+        await network.close()
+    }
+
     func testHqDecisionIsFoundInTheHqMessages() {
         let messages = [message("m1", decision: "d"), message("m2", decision: "d")]
         XCTAssertEqual(AppStore.decisionMessage("d", in: messages, members: [root()], hq: true)?.id, "m2")

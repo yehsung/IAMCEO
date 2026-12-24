@@ -133,6 +133,10 @@ final class SecretaryHomeTests: XCTestCase {
         XCTAssertTrue(SecretaryDrawerMath.opens(from: 0, projected: 200, width: width)); XCTAssertFalse(SecretaryDrawerMath.opens(from: 0, projected: 60, width: width))
         XCTAssertFalse(SecretaryDrawerMath.opens(from: 1, projected: -200, width: width)); XCTAssertTrue(SecretaryDrawerMath.opens(from: 1, projected: -60, width: width))
         XCTAssertFalse(SecretaryDrawerMath.opens(from: 0, projected: 60, width: 0), "화면 너비를 아직 모를 때")
+        XCTAssertEqual(SecretaryDrawerMath.panelOffset(0, width: width), -(320 + SecretaryDrawerMath.fade), "닫히면 스러지는 끝도 화면 밖에 있다")
+        XCTAssertEqual(SecretaryDrawerMath.panelOffset(1, width: width), 0)
+        XCTAssertEqual(SecretaryDrawerMath.backScale(0), 1); XCTAssertEqual(SecretaryDrawerMath.backShift(0), 0, "닫혀 있으면 화면은 그대로다")
+        XCTAssertEqual(SecretaryDrawerMath.backScale(1), 0.94, accuracy: 0.0001)
     }
     #endif
 

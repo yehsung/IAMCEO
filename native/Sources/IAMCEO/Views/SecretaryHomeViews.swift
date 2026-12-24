@@ -189,6 +189,13 @@ struct UnderSecretaryTop: ViewModifier {
 /// 왼쪽 메뉴를 얼마나 열지. 손가락을 따라가는 셈만 따로 둔다(시험).
 enum SecretaryDrawerMath {
     static func width(screen: CGFloat) -> CGFloat { min(320, (screen * 0.82).rounded()) }
+    /// 메뉴 오른쪽 끝이 뒤 화면으로 스러지는 폭. 메뉴와 화면 사이에 선이 없다.
+    static let fade: CGFloat = 72
+    /// 메뉴의 자리. 닫히면 스러지는 끝까지 화면 밖에 있다.
+    static func panelOffset(_ progress: CGFloat, width: CGFloat) -> CGFloat { (progress - 1) * (width + fade) }
+    /// 뒤로 물러나는 화면의 배율과, 메뉴에 밀리는 만큼.
+    static func backScale(_ progress: CGFloat) -> CGFloat { 1 - 0.06 * progress }
+    static func backShift(_ progress: CGFloat) -> CGFloat { 20 * progress }
     /// 손가락이 움직인 만큼. 열려 있던 정도(0 또는 1)에서 시작한다.
     static func progress(from start: CGFloat, moved: CGFloat, width: CGFloat) -> CGFloat {
         guard width > 0 else { return start }
@@ -202,6 +209,7 @@ enum SecretaryDrawerMath {
 
 /// 대표 12-23 "왼쪽 위 버튼 누르면 왼쪽에서 튀어나와야지": 메뉴는 누른 단추 쪽인 왼쪽에서 나온다. 화면 왼쪽 끝을 밀어도 열리고,
 /// 왼쪽으로 밀거나 바깥을 누르면 닫힌다. 아래 막대까지 덮는다.
+/// 0.4.0: 두 판이 선으로 갈리지 않고 이어진다. 뒤 화면은 조금 작아지며 뿌옇게 물러나고, 메뉴의 오른쪽 끝은 그 위로 스러진다.
 struct SecretaryDrawer: ViewModifier {
     @Environment(Router.self) private var router
     let driver: SecretaryTabDriver
@@ -209,6 +217,8 @@ struct SecretaryDrawer: ViewModifier {
     let back: () -> (() -> Void)?
     let openArchive: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.ceCovered) private var covered
     /// 0 닫힘, 1 열림.
     @State private var progress: CGFloat = 0
     /// 안에 든 것은 여는 동안에만 그린다.
@@ -220,7 +230,12 @@ struct SecretaryDrawer: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // 뿌연 판 밑에서 점과 커서가 움직이면 매 프레임 다시 흐리게 해야 한다.
+            .environment(\.ceCovered, covered || filled)
             .accessibilityHidden(router.secretaryMenu)
+            .scaleEffect(reduceMotion ? 1 : SecretaryDrawerMath.backScale(progress))
+            .offset(x: reduceMotion ? 0 : SecretaryDrawerMath.backShift(progress))
+            .background { if filled { CE.bg.ignoresSafeArea() } }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
             .overlay(alignment: .leading) { panel }
             .onChange(of: router.secretaryMenu, initial: true) { _, open in settle(open) }
@@ -244,8 +259,7 @@ struct SecretaryDrawer: ViewModifier {
     private var panel: some View {
         ZStack(alignment: .leading) {
             if filled {
-                Color.black.ignoresSafeArea()
-                    .opacity(0.5 * progress)
+                haze.opacity(progress).ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { router.secretaryMenu = false }
                     .accessibilityHidden(true)
@@ -264,11 +278,15 @@ struct SecretaryDrawer: ViewModifier {
             }
             .frame(width: width)
             .frame(maxHeight: .infinity)
-            .background {
-                let shape = UnevenRoundedRectangle(bottomTrailingRadius: 26, topTrailingRadius: 26, style: .continuous)
-                shape.fill(CE.bg).overlay { shape.fill(CE.palette.sidebar) }.ignoresSafeArea()
+            .background(alignment: .leading) {
+                HStack(spacing: 0) {
+                    ZStack { CE.bg; CE.palette.sidebar }.frame(width: width)
+                    // 스러지는 자리는 뒤 화면이다: 누르면 닫힌다.
+                    ZStack { fading(CE.bg); fading(CE.palette.sidebar) }.frame(width: SecretaryDrawerMath.fade).allowsHitTesting(false)
+                }
+                .fixedSize(horizontal: true, vertical: false).ignoresSafeArea()
             }
-            .offset(x: reduceMotion ? 0 : (progress - 1) * width)
+            .offset(x: reduceMotion ? 0 : SecretaryDrawerMath.panelOffset(progress, width: width))
             .opacity(reduceMotion ? progress : 1)
             .accessibilityAddTraits(.isModal)
             .accessibilityAction(.escape) { router.secretaryMenu = false }
@@ -276,6 +294,19 @@ struct SecretaryDrawer: ViewModifier {
         .allowsHitTesting(filled)
         .accessibilityHidden(!router.secretaryMenu)
         .simultaneousGesture(closing)
+    }
+
+    /// 뒤 화면을 살짝 뿌옇게 하는 판. '투명도 줄이기'면 흐리지 않고 바탕색만 얹는다.
+    private var haze: some View {
+        ZStack {
+            if !reduceTransparency { Rectangle().fill(.ultraThinMaterial).opacity(0.72) }
+            CE.bg.opacity(reduceTransparency ? 0.66 : 0.34)
+        }
+    }
+    /// 끝이 티 나지 않게 천천히 스러진다.
+    private func fading(_ color: Color) -> some View {
+        LinearGradient(stops: [.init(color: color, location: 0), .init(color: color.opacity(0.78), location: 0.22), .init(color: color.opacity(0.42), location: 0.50),
+                               .init(color: color.opacity(0.13), location: 0.78), .init(color: color.opacity(0), location: 1)], startPoint: .leading, endPoint: .trailing)
     }
 
     private var closing: some Gesture {

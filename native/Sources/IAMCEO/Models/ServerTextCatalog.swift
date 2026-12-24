@@ -71,6 +71,7 @@ enum ServerTextCatalog {
         case "chat.request_record.title": return String(localized: "server.text.chat.request_record.title", defaultValue: "비서 요청")
         case "chat.request_cancel_record": return String(localized: "server.text.chat.request_cancel_record", defaultValue: "요청 취소: {summary}")
         case "chat.request_cancel_record.title": return String(localized: "server.text.chat.request_cancel_record.title", defaultValue: "비서 요청 취소")
+        case "chat.request_files_only": return String(localized: "server.text.chat.request_files_only", defaultValue: "첨부로 보낸 내용")
         case "chat.request_amend_record": return String(localized: "server.text.chat.request_amend_record", defaultValue: "요청 내용 추가: {summary}")
         case "chat.request_amend_record.title": return String(localized: "server.text.chat.request_amend_record.title", defaultValue: "비서 요청 덧붙임")
         case "chat.secretary_choices_fallback": return String(localized: "server.text.chat.secretary_choices_fallback", defaultValue: "고를 것: {choices}")

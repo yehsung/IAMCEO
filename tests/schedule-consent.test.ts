@@ -214,7 +214,7 @@ describe("막는 자리", () => {
   });
 
   test("6. 결재 답과 예약이 섞인 글: 답한 말을 인용하면 받고, 물은 직원에게는 예약한 말을 전하지 않는다", async () => {
-    const t = await world(), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`), card = t.card("버튼 색을 정할까요?");
+    const t = await world(), card = t.card("버튼 색을 정할까요?"), said = await t.say(`버튼은 파랑으로 해. 그리고 ${DEPLOY}`);
     reserve(t, [said], DEPLOY);
     const answer = async (args: Record<string, unknown>) => (await t.call(t.secretary, "decision_answer", { decision_id: card.id, choice: "a", source_message_id: said.id, ...args })).text;
     expect(await answer({})).toContain("user_quote 에 그대로 실어 다시 부르고");

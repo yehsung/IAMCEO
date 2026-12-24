@@ -77,7 +77,8 @@ function basisOf(store: Store, projectId: string, ids: readonly string[], rawQuo
   if (raw.length < 2 || raw.length > QUOTE_MAX) throw new ApiError(400, `user_quote 에 대표 원문을 2~${QUOTE_MAX}자로 그대로 주세요`, "item_quote_missing");
   const sources = wanted.map(id => {
     const message = store.getMessage(id);
-    if (!message || message.projectId !== projectId || !message.mine || !message.body.trim() || message.channel === "team") throw new ApiError(400, `이 프로젝트에서 대표가 너에게 쓴 글이 아닙니다: ${id}`, "request_source_not_owner");
+    if (!message || message.projectId !== projectId || !message.mine || message.channel === "team" || !message.body.trim() && !message.attachments.length) throw new ApiError(400, `이 프로젝트에서 대표가 너에게 쓴 글이 아닙니다: ${id}`, "request_source_not_owner");
+    if (!message.body.trim()) throw new ApiError(400, `글 없이 첨부만 보낸 글입니다. 언제 무엇을 하라는 것인지 대표에게 물으세요: ${id}`, "request_source_not_owner");
     if (scheduledRun(store.db, id)) throw new ApiError(409, "예약으로 들어온 글로는 예약을 만들거나 고칠 수 없습니다. 지금 할 일만 합니다", "schedule_from_run");
     return message;
   });

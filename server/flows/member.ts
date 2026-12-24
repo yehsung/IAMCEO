@@ -9,7 +9,7 @@ import type { AgentToolsImpl, Orchestrator, UrgentOutcome, UrgentStop, UrgentWai
 import { josa } from "../roles.ts";
 import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
-import { saidOverFile } from "../viewed-file.ts";
+import { itemAnswerFiles, saidOverFile } from "../viewed-file.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemAnswers, parseItems, partialAnswerOf, RISKY_DECISION, type NewDecisionItem } from "../decision-items.ts";
 import { talksAsSecretary } from "../hq-secretary.ts";
@@ -1066,7 +1066,7 @@ export class MemberFlows {
 
   /** 직접 띄운 직원이 받아 가는 결재 답 글. */
   private receivedAnswer(decision: Decision, member: Member): string {
-    const linked = this.port.attachmentsFor(member, decision.answerAttachments ?? []), secretary = this.store.secretaryModeOn(member.projectId);
+    const linked = this.port.attachmentsFor(member, [...decision.answerAttachments ?? [], ...itemAnswerFiles(this.store, decision)]), secretary = this.store.secretaryModeOn(member.projectId);
     return decision.items ? [formatItemsAnswer(decision, decision.answeredAt, secretary), ...attachmentLines(linked), ...itemsChangeTail(decision, decision.answeredAt)].join("\n") : formatAnswerFor(decision, linked, secretary);
   }
 

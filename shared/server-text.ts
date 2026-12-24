@@ -122,6 +122,7 @@ export const SERVER_TEXTS = {
   "chat.request_cancel_record": { ko: "요청 취소: {summary}", en: "Request canceled: {summary}" },
   "chat.request_cancel_record.title": { ko: "비서 요청 취소", en: "Assistant request canceled" },
   // 0.3.1(C2): 비서가 진행 중인 요청에 대표가 덧붙인 조건을 PM 에게 넘긴 기록(팀 소식 칸, 쓴 이는 비서). 값 id 는 요청판 잇기용.
+  "chat.request_files_only": { ko: "첨부로 보낸 내용", en: "Attached files" },
   "chat.request_amend_record": { ko: "요청 내용 추가: {summary}", en: "Request updated: {summary}" },
   "chat.request_amend_record.title": { ko: "비서 요청 덧붙임", en: "Assistant request updated" },
   // 0.3.1(T11): 비서 턴이 대표에게 답하기 전에 오류로 끝났고 서버가 같은 글을 한 번 다시 넣어도 또 멈췄다. 오류 원문은 비서 활동에만 남는다.

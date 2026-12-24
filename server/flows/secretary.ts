@@ -25,7 +25,7 @@ import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
 import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
-import { confirmedDecision, saidOverFile } from "../viewed-file.ts";
+import { answerFiles, confirmedDecision, saidOverFile } from "../viewed-file.ts";
 import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
@@ -239,6 +239,13 @@ function firstLine(text: string | null | undefined): string {
   return (text ?? "").split("\n").map(line => line.trim()).find(Boolean) ?? "";
 }
 
+/** 첨부만 보낸 글을 말의 근거로 댔을 때의 오류 글(AI 에게 주는 글). */
+const WORDLESS_SOURCE = "글 없이 첨부만 보낸 글입니다. 무엇을 하라는 것인지 대표에게 물으세요";
+/** 말이 있는 글만. 첨부만 보낸 글은 새로 한 말이나 지금 하라는 말로 치지 않는다. */
+function wordedOf(messages: readonly Message[]): Message[] {
+  return messages.filter(m => m.body.trim());
+}
+
 export class SecretaryFlows {
   private readonly store: Store;
   /** 같은 결재에 비서의 답이 겹쳐 오면(응답이 끊겨 다시 부름) 앞 답의 결과를 함께 받는다. */
@@ -260,8 +267,9 @@ export class SecretaryFlows {
     const project = this.store.requireProject(secretary.projectId);
     this.port.requireActive(project);
     const book = this.requireBook();
-    const sources = this.ownerSources(project.id, input.sourceMessageIds);
-    requireFreshWords(this.store, secretary, sources);
+    const sources = this.ownerSources(project.id, input.sourceMessageIds, { filesOnly: true });
+    const worded = wordedOf(sources);
+    requireFreshWords(this.store, secretary, worded.length ? worded : sources);
     // 0.3.1(재실측 문제 13, 검토 뒤 srv-1·talk-3): 비서가 choices 로 되물은 앞 글('사이트 좀 손봐줘')은 빼지 않고, PM 에게 가는 원문에 '되물은 글' 표시를 단다
     // (뒤 대표 글이 그 답·구체화다). 예전처럼 빼면 대표가 단추 대신 길게 보충한 때 실제 일을 말한 앞 글이 원문에서 사라졌다. 비서가 고른 근거는 서버가 뒤집지 않는다.
     // 뒤 글이 함께 실렸을 때만 표시한다(앞 글 하나만 넘겼으면 그 글이 요청이다).
@@ -284,7 +292,7 @@ export class SecretaryFlows {
         throw new ApiError(409, `그 대표 글은 이미 요청 #${request.id}(${request.summary})로 넘겼습니다. 이번 메모는 넘기지 않았고 대표에게 남긴 말도 없습니다. 같은 글의 남은 일이면 amend 로 덧붙이세요(request_id ${request.id}, 같은 source_message_ids, note 에 남은 일, reply). 이미 넘긴 일을 다시 부른 것이면 더 넘길 것이 없습니다`, "request_source_used");
       }
       // 0.4.0: 섞인 글의 예약을 놓치거나 지운 뒤 대표가 지금 하라고 했다. 첫 글이 열린 요청이라고 '이미 넘겼다'로 답하면 그 말이 아무에게도 가지 않는다.
-      if (revived(this.store.db, sources, sources.filter(m => !request.sourceMessageIds.includes(m.id))).length || schedules(this.store).askedNow(sources).length) {
+      if (revived(this.store.db, sources, sources.filter(m => !request.sourceMessageIds.includes(m.id))).length || schedules(this.store).askedNow(worded).length) {
         throw new ApiError(409, `그 대표 글은 이미 요청 #${request.id}(${request.summary})로 넘겼습니다. 예약했던 말을 지금 하라는 글은 넘기지 않았고 대표에게 남긴 말도 없습니다. amend 로 덧붙이세요(request_id ${request.id}, 같은 source_message_ids, reply)`, "request_source_used");
       }
       // 검토 뒤(flows-8): 이미 넘긴 요청이어도 reply 는 대표에게 남긴다(도구 설명대로 '턴 끝 글 없이 끝낸다'를 따른 비서의 대표 글이 답 없이 남지 않게).
@@ -292,8 +300,8 @@ export class SecretaryFlows {
       return { request, created: false, deliveryId: this.createDeliveryOf(request), ...(replied ? { replyMessageId: replied.id } : {}) };
     }
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
-    const summary = clipLine(input.summary?.trim() || firstLine(note) || firstLine(sources[0]!.body), REQUEST_SUMMARY_MAX);
-    const quote = clipText(sources.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX);
+    const summary = clipLine(input.summary?.trim() || firstLine(note) || firstLine(worded[0]?.body) || this.store.renderText(textRef("chat.request_files_only")), REQUEST_SUMMARY_MAX);
+    const quote = clipText(worded.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX);
     // 0.3.5: 한 대표 글을 하던 요청에 덧붙이고(amend) 남은 일을 새 요청으로 넘기면 두 글에 같은 원문이 실린다. PM 이 두 번 맡기지 않게 어디서 다루는지 적는다.
     const elsewhere = checkModes(this.store, project.id).items === "off" ? [] : [...new Set(sources.map(m => book.requestIdContaining(project.id, m.id)))].flatMap(other => (other && book.request(other)) || []);
     const shared = elsewhere.filter(r => !CLOSED_STAGES.has(r.stage)).map(r => ({ id: r.id, summary: r.summary }));
@@ -307,7 +315,7 @@ export class SecretaryFlows {
       }
       if (!pm) throw new ApiError(409, "요청을 받을 PM(총괄)이 없습니다. 실행이 꺼진 프로젝트입니다", "request_no_pm");
       const id = newId("rq_");
-      schedules(this.store).finishAsked(sources);
+      schedules(this.store).finishAsked(worded);
       // 0.3.1(C5): 문장에는 요청 번호가 없다. 값 id 는 앱이 이 글을 요청판의 줄과 잇는 데 쓴다.
       const record = this.store.createMessage({ projectId: project.id, who: secretary.name, kind: "지시", channel: "team",
         text: textRef("chat.request_record", { id, summary: clipLine(summary, 200) }) });
@@ -455,14 +463,15 @@ export class SecretaryFlows {
     if (CLOSED_STAGES.has(request.stage) && !reopen) {
       throw new ApiError(409, request.stage === "dropped" ? "대표가 취소한 요청이라 덧붙일 수 없습니다. 다시 할 일이면 새 요청(create)으로 넘기세요" : "이미 끝난 요청이라 덧붙일 수 없습니다. 이어지는 일이면 새 요청(create)으로 넘기세요", "request_closed");
     }
-    const sources = this.ownerSources(project.id, input.sourceMessageIds);
-    requireFreshWords(this.store, secretary, sources);
+    const sources = this.ownerSources(project.id, input.sourceMessageIds, { filesOnly: true });
+    const worded = wordedOf(sources);
+    requireFreshWords(this.store, secretary, worded.length ? worded : sources);
     const added = sources.filter(m => !request.sourceMessageIds.includes(m.id));
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     // 0.3.5: 이미 실린 글이라도 아직 넘기지 않은 메모면 그 글의 남은 일이다(한 글에 두 일). 원문을 다시 싣고 메모를 PM 에게 넘긴다.
     const rest = !added.length && note !== null && !this.noteHanded(request, note);
     // 0.4.0: 뒤의 글만 먼저 덧붙였더라도, 놓친 예약을 지금 하라는 말이 갖춰졌으면 그 원래 글을 싣는다.
-    if (!added.length && !rest && !schedules(this.store).askedNow(sources).length) {
+    if (!added.length && !rest && !schedules(this.store).askedNow(worded).length) {
       // 검토 뒤(flows-8): 이미 실린 글이라 덧붙이지 않았어도 reply 는 대표에게 남긴다.
       const replied = this.replyWithoutChange(secretary, input.reply);
       return { request, created: false, deliveryId: null, ...(replied ? { replyMessageId: replied.id } : {}) };
@@ -489,10 +498,10 @@ export class SecretaryFlows {
         text: textRef("chat.request_amend_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
       const attachments = this.port.attachmentsFor(pm, added.flatMap(m => m.attachments));
       // 0.4.0: 놓치거나 지운 예약을 지금 하라고 했으면 그 원래 글도 다시 싣는다. 뒤의 글('응 지금 해 줘')만으로는 무엇을 하라는지 알 수 없다.
-      const again = revived(this.store.db, sources, added, schedules(this.store).finishAsked(sources));
+      const again = revived(this.store.db, sources, added, schedules(this.store).finishAsked(worded));
       const delivery = this.store.enqueue({ projectId: project.id, memberId: pm.id, kind: "request", wake: true, refType: "message", refId: record.id,
         text: formatRequestAmend(request.id, request.summary, requestSources(this.store.db, (rest ? sources : sources.filter(m => added.includes(m) || again.includes(m))).map(m => ({ id: m.id, body: m.body, at: m.at }))), note, attachments, reopen ? request.closedAt : null) });
-      book.addSources(request.id, added.map(m => m.id), clipText(added.map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
+      book.addSources(request.id, added.map(m => m.id), clipText(wordedOf(added).map(m => m.body.trim()).join("\n\n"), REQUEST_QUOTE_MAX));
       book.markAmended(request.id);
       noteRequestSources(this.store, project.id, request.id, added);
       for (const m of again) skipScheduled(this.store, m.id);
@@ -745,7 +754,7 @@ export class SecretaryFlows {
    * OwnerFlows.answerDecision 의 비서 갈래로 답한다(물은 팀장에게 '[대표 답(비서 전달) …]', PM 에게 '비서가 대표 말 "…"로 답했습니다').
    * 오류: secretary_only(403)·secretary_mode_off(409)·decision_not_found(404)·usage_notice_owner_only(403)·tool_permission_owner_only(403)·decision_closed(409)·
    * decision_answer_source_invalid(400)·decision_answer_source_stale(409)·decision_answer_source_used(409)·decision_answer_note_too_long(400)·
-   * decision_answer_empty(400)·decision_option_unknown(400)·decision_note_required(400)·project_disconnected(409)·runner_disconnected_manual_only(409).
+   * decision_answer_before_card(409: 결재보다 먼저 쓴 글)·decision_answer_empty(400)·decision_option_unknown(400)·decision_note_required(400)·project_disconnected(409)·runner_disconnected_manual_only(409).
    */
   async answerDecision(member: Member, input: SecretaryAnswerInput): Promise<Decision> {
     const secretary = this.requireSecretary(member);
@@ -764,6 +773,7 @@ export class SecretaryFlows {
     }
     const source = sourceId ? this.store.getMessage(sourceId) : null;
     if (!source || source.projectId !== decision.projectId || !source.mine || source.channel === "team" || !source.body.trim()) {
+      if (source?.mine && source.projectId === decision.projectId && source.channel !== "team" && source.attachments.length) throw new ApiError(400, WORDLESS_SOURCE, "decision_answer_source_invalid");
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
     }
     this.requireAnswerWords(source, input);
@@ -775,12 +785,17 @@ export class SecretaryFlows {
       if (!this.port.holdProvisional) throw new ApiError(501, "지원하지 않습니다", "unsupported");
       return this.port.holdProvisional(decision.id);
     }
+    this.refuseEarlier(source, decision);
     const note = input.note == null ? null : input.note;
     if (decision.items && !input.items) throw new ApiError(400, `${ERROR_CODES.decision_items_required.ko}. 대표가 말한 항목만 items 로 답하고, 말하지 않은 항목은 비워 두세요`, "decision_items_required");
     if ([note, ...(input.items ?? []).map(i => i.note ?? null)].some(n => n !== null && Array.from(n).length > DECISION_ANSWER_NOTE_MAX)) throw new ApiError(400, `메모는 ${DECISION_ANSWER_NOTE_MAX}자까지입니다`, "decision_answer_note_too_long");
     const held = input.items?.find(i => !i.choice && i.note && isHold(i.note));
     if (held) throw new ApiError(400, `${ERROR_CODES.decision_item_hold.ko}(항목 ${held.id})`, "decision_item_hold");
-    const req: AnswerReq = { choice: input.choice ?? null, note, ...(input.items ? { items: input.items.map(({ id, choice, note }) => ({ id, choice, note })) } : {}) };
+    // 첨부가 있어도 메모가 꼭 필요한 선택지는 지금처럼 메모를 받는다(비서가 고른 것이라 무엇을 적은 것인지 말로 있어야 한다).
+    if (!decision.items && !note?.trim() && decision.options.find(o => o.k === input.choice?.trim())?.needsNote) throw new ApiError(400, ERROR_CODES.decision_note_required.ko, "decision_note_required");
+    // 0.4.0: 대표가 그 글에 붙인 첨부도 답과 함께 간다. 목록 결재는 첨부를 적는 칸이 없어 전달 글에만 붙인다(viewed-file.ts itemAnswerFiles).
+    const files = input.items ? [] : answerFiles(this.store, source, decision).map(f => f.id).filter(id => this.store.getAttachment(id));
+    const req: AnswerReq = { choice: input.choice ?? null, note, ...(files.length ? { fileIds: files } : {}), ...(input.items ? { items: input.items.map(({ id, choice, note }) => ({ id, choice, note })) } : {}) };
     const key = `${decision.id}:${req.choice ?? ""}:${req.note ?? ""}:${source.id}:${JSON.stringify(req.items ?? [])}`;
     const running = this.answering.get(key);
     if (running) return running;
@@ -846,6 +861,15 @@ export class SecretaryFlows {
     throw new ApiError(409, `${ERROR_CODES.viewed_file_not_answer.ko}. 결재를 정한 말로 보이면 post 에 decision_id(${decision.id})를 달아 어떻게 답할지 한 줄로 묻고 choices 는 "네, 답으로 처리"·"아니요"로 주세요. 그렇다고 하면 그 글 번호로 다시 부르세요`, "viewed_file_not_answer");
   }
 
+  /**
+   * 0.4.0: 결재가 올라오기 전에 쓴 글은 그 결재를 보고 한 말이 아니다('응 그렇게 해'가 다른 일의 답인데 그 사이 올라온 결재를 추천으로 닫을 수 있다). 앞 결재를 새 판으로 바꾼 카드도 같다.
+   * 비서가 그 결재를 달아 물으면 대표의 답은 카드보다 뒤에 쓴 글이라 받는다. 기다리라는 말(hold)은 막지 않는다.
+   */
+  private refuseEarlier(source: Message, decision: Decision): void {
+    if (Date.parse(source.at) >= Date.parse(decision.createdAt)) return;
+    throw new ApiError(409, `${ERROR_CODES.decision_answer_before_card.ko}. post 에 decision_id(${decision.id})를 달아 무엇을 정하는지와 추천을 한 줄로 묻고, 대표가 답하면 그 글 번호로 다시 부르세요`, "decision_answer_before_card");
+  }
+
   // ---- 도움 ----
   /**
    * 이미 답한 결재에 비서가 같은 인자로 다시 답했는가(decision_answer 재호출). 비서가 그 근거 글로 답한 카드이고 고른 것·메모가 같으면(Store.checkAnswer 의
@@ -857,7 +881,8 @@ export class SecretaryFlows {
       try { return this.store.checkAnswer(decision.id, { items: input.items.map(({ id, choice, note }) => ({ id, choice, note })) }, true); } catch { return null; }
     }
     if (decision.answeredBy !== "secretary" || !sourceId || decision.answerSourceMessageId !== sourceId) return null;
-    try { return this.store.checkAnswer(decision.id, { choice: input.choice ?? null, note: input.note == null ? null : input.note }); }
+    // 같은 근거 글이면 함께 보낸 첨부도 같다.
+    try { return this.store.checkAnswer(decision.id, { choice: input.choice ?? null, note: input.note == null ? null : input.note, fileIds: (decision.answerAttachments ?? []).map(f => f.id) }); }
     catch { return null; }
   }
 
@@ -918,13 +943,15 @@ export class SecretaryFlows {
    * 대표가 PM·팀장을 골라 보낸 비상구 글(channel 'team')은 이미 그쪽에 갔다: 결재 답 근거(decision_answer)처럼 받지 않는다
    * (비서가 그 일을 요청으로 다시 넘겨 PM·팀장이 같은 일을 두 번 받지 않게). 취소(`ownerDirect`)만 받는다: 대표가 PM 에게 직접
    * 그만하라고 한 요청을 비서가 닫는 길이다(일이 두 번 가지 않는다).
+   * 0.4.0: 글 없이 첨부만 보낸 글은 일을 넘기거나 덧붙일 때(`filesOnly`)만 받는다. 그 첨부가 PM 에게 가는 길이 이것뿐이다. 취소는 말이 있어야 한다.
    */
-  private ownerSources(projectId: string, ids: readonly unknown[] | null | undefined, options: { ownerDirect?: boolean } = {}): Message[] {
+  private ownerSources(projectId: string, ids: readonly unknown[] | null | undefined, options: { ownerDirect?: boolean; filesOnly?: boolean } = {}): Message[] {
     const list = [...new Set((Array.isArray(ids) ? ids : []).map(bareId).filter(Boolean))];
     if (list.length < 1 || list.length > REQUEST_SOURCES_MAX) throw new ApiError(400, `대표 글 번호(source_message_ids)를 1~${REQUEST_SOURCES_MAX}개 주세요`, "request_sources_invalid");
     return list.map(id => {
       const message = this.store.getMessage(id);
-      if (!message || message.projectId !== projectId || !message.mine || !message.body.trim()) throw new ApiError(400, `이 프로젝트에서 대표가 쓴 글이 아닙니다: ${id}`, "request_source_not_owner");
+      if (!message || message.projectId !== projectId || !message.mine || !message.body.trim() && !message.attachments.length) throw new ApiError(400, `이 프로젝트에서 대표가 쓴 글이 아닙니다: ${id}`, "request_source_not_owner");
+      if (!message.body.trim() && !options.filesOnly) throw new ApiError(400, `${WORDLESS_SOURCE}: ${id}`, "request_source_not_owner");
       if (message.channel === "team" && !options.ownerDirect) {
         throw new ApiError(400, `대표가 PM·팀장에게 직접 보낸 글(비상구)이라 요청의 근거가 아닙니다. 그 글은 이미 받는 이에게 갔습니다: ${id}`, "request_source_not_owner");
       }

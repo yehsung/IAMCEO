@@ -533,6 +533,8 @@ describe("T5 말이 들어오는 자리(실제 흐름)", () => {
     const relay = async (text: string, title: string, sourceId?: string) => {
       const decision = card(t, title);
       await rest(t, t.secretary);
+      // 0.4.0: 결재보다 먼저 쓴 글로는 답하지 못하므로, 이미 있던 글을 대면 카드가 그보다 먼저 올라온 것으로 둔다.
+      if (sourceId) t.store.db.query("UPDATE decisions SET created_at = ? WHERE id = ?").run("2020-01-01T00:00:00.000Z", decision.id);
       const said = sourceId ? { id: sourceId } : await ownerSays(t, text);
       await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: decision.id, choice: "a", note: "비서가 옮긴 말", sourceMessageId: said.id });
       return { decision, said };

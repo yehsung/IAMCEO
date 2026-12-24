@@ -523,6 +523,7 @@ enum ServerErrorText {
         "request_no_pm": (ko: "요청을 받을 PM(총괄)이 없습니다", en: "There is no PM (lead) to take the request"),
         "request_unsupported": (ko: "요청 추적판을 쓸 수 없습니다", en: "The request tracker isn't available"),
         "owner_notify_empty": (ko: "알릴 제목이 비었습니다", en: "The title to report is empty"),
+        "decision_answer_before_card": (ko: "결재가 올라오기 전에 쓴 글로는 그 결재에 답할 수 없습니다", en: "A message written before the decision was raised can't answer it"),
         "decision_answer_source_invalid": (ko: "결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다", en: "The basis for the answer must be a message you wrote in this project's chat"),
         "decision_answer_source_stale": (ko: "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다", en: "A message older than 12 hours can't be used as the basis for an answer"),
         "decision_answer_source_used": (ko: "이 대표 글은 이미 다른 결재의 답 근거로 썼습니다", en: "This message was already used as the basis for another decision's answer"),

@@ -277,6 +277,8 @@ export interface RequestSource {
   /** 0.4.0: 비서가 먼저 한 제안의 짧은 답이면 그 물음을 적은 줄. */
   answers?: string;
 }
+/** 대표 원문. 첨부만 보낸 글은 따옴표 없이 그렇게 적는다(대표가 쓴 말로 옮기지 않게). */
+const requestWords = (source: RequestSource): string => source.body.trim() ? `"${guardLines(source.body, true)}"` : "(글 없이 첨부만 보냄)";
 /** 원문 줄의 이름표와, 그 아래에 붙는 예약의 전문·줄. */
 const requestLabel = (source: RequestSource): string => OWNER_QUOTE_LABELS[source.limit || source.answers ? 1 : 0];
 const requestLimits = (source: RequestSource): string[] => [...(source.answers ? [source.answers] : []), ...(source.due ? [source.due] : []), ...originLines(source.origin, raw => guardLines(raw, true)), ...(source.limit ? [source.limit] : []), ...(source.notes ?? [])];
@@ -295,7 +297,7 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 #${id}${cancel ? " 취소" : ""}] ${head}`];
   for (const source of sources) {
-    lines.push(`${requestLabel(source)}: "${guardLines(source.body, true)}"`);
+    lines.push(`${requestLabel(source)}: ${requestWords(source)}`);
     // 0.3.1(재실측 문제 13): 비서가 되물은 앞 글이면 뒤 대표 글이 그 답이라고 같은 줄에 적는다(원문은 그대로 싣는다).
     lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}${source.asked ? " (비서가 이 글에 되물었고, 아래 대표 글이 그 답이다)" : ""}`, ...requestLimits(source));
   }
@@ -331,7 +333,7 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
   const head = normalizeSpace(summary);
   const lines = [`[비서 요청 덧붙임 #${id}] ${head}`];
   for (const source of sources) {
-    lines.push(`${requestLabel(source)}: "${guardLines(source.body, true)}"`);
+    lines.push(`${requestLabel(source)}: ${requestWords(source)}`);
     lines.push(`#${source.id}${source.at ? ` ${source.at}` : ""}`, ...requestLimits(source));
   }
   if (note?.trim()) lines.push(quoteBlock(note));

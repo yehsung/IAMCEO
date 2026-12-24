@@ -74,7 +74,7 @@ extension MemberWorktree {
         let marker = "/.worktrees/.out/"
         guard let range = outDir.range(of: marker, options: .backwards) else { return nil }
         let name = outDir[range.upperBound...]
-        return name.isEmpty || name.contains("/") ? nil : outDir[..<range.lowerBound] + "/.worktrees/" + name
+        return name.isEmpty || name.contains("/") ? nil : "\(outDir[..<range.lowerBound])/.worktrees/\(name)"
     }
 }
 

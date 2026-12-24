@@ -26,7 +26,7 @@ import XCTest
     func testOldSavedScreenBecomesAPanel() {
         for (tab, panel) in [("home", SidePanel.now), ("inbox", .inbox), ("team", .status), ("files", .files), ("chat", .now)] {
             defaults.set(["projectID": "p", "destination": tab], forKey: "iamceo.navigation.v1.server")
-            let store = store()
+            let store = self.store()
             XCTAssertTrue(store.rememberedPanel(for: "p") == (panel, true), tab); XCTAssertTrue(store.rememberedPanel(for: "q") == (.now, true), "그때 보던 프로젝트만")
             // 다른 프로젝트로 먼저 옮겨 저장해도 옛 탭에서 정한 값을 잃지 않는다.
             store.selectedProjectID = "q"; store.saveNavigation()
@@ -35,7 +35,7 @@ import XCTest
     }
 
     func testOldTabIsKeptForPlainProjects() {
-        let store = store(), router = Router(destination: .home, usesPhoneNavigation: false)
+        let store = self.store(), router = Router(destination: .home, usesPhoneNavigation: false)
         DeskFixture.choose("plain", in: store); store.registerRouter(router)
         router.go(.files)
         DeskFixture.choose("p", in: store); router.settleDesk(); router.showPanel(.inbox)
@@ -71,7 +71,7 @@ import XCTest
 
     /// 연결된 직후 저장한 탭을 되살려도 세 칸은 대화를 떠나지 않는다.
     func testConnectingKeepsTheDeskOnChat() {
-        let store = store(), router = DeskFixture.router(store)
+        let store = self.store(), router = DeskFixture.router(store)
         router.restoreDestination(.files)
         XCTAssertEqual(router.destination, .chat)
         DeskFixture.choose("plain", in: store); router.settleDesk()

@@ -51,14 +51,15 @@ struct BackdropArt: View {
 
 /// 창 배경에서 이 뷰가 놓인 자리만큼. 창의 오른쪽 아래를 기준으로 맞춘다(왼쪽 목록이 접히고 펴져도 같은 자리다).
 struct BackdropSlice: View {
-    @Environment(WindowBackdrop.self) private var backdrop
+    /// 없으면(창 뿌리 밖, 시험) 제자리에 바로 칠한다.
+    @Environment(WindowBackdrop.self) private var backdrop: WindowBackdrop?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     /// 이 뷰의 오른쪽 끝에서 창의 오른쪽 끝까지.
     var trailing: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
-            let window = backdrop.size
+            let window = backdrop?.size ?? .zero
             if window.width > 0, window.height > 0 {
                 art.frame(width: window.width, height: window.height)
                     .offset(x: geo.size.width + trailing - window.width, y: geo.size.height - window.height)
@@ -73,7 +74,7 @@ struct BackdropSlice: View {
 
     /// 투명도 줄이기는 빛이 없는 단색이라 그림을 쓰지 않는다.
     @ViewBuilder private var art: some View {
-        if let picture = backdrop.picture, !reduceTransparency {
+        if let picture = backdrop?.picture, !reduceTransparency {
             Image(decorative: picture, scale: 1).resizable().interpolation(.medium)
         } else {
             BackdropArt()

@@ -103,7 +103,11 @@ export interface OrchestratorApi {
   /** 0.4.0: 비서 AI 를 고른 적이 없는 프로젝트에 서버가 고른 AI(고른 적이 있으면 null). */
   secretaryAi?(projectId: string): Promise<import("../shared/types.ts").SecretaryAiPick | null>;
   /** 0.4.0: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts). */
-  secretaryAiState?: ((cli: import("../shared/types.ts").CliProvider, fresh?: boolean) => Promise<import("../shared/types.ts").SecretaryAiState>) | null;
+  secretaryAiState?: ((cli: import("../shared/types.ts").CliProvider, fresh?: boolean, waitMs?: number) => Promise<import("../shared/types.ts").SecretaryAiState>) | null;
+  /** 0.4.0: 로그인된 AI 를 확인했다. AI 가 없어 멈춘 비서를 다시 본다(Orchestrator.secretaryAiFound). */
+  secretaryAiFound?(): void;
+  /** 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가. 없으면 secretary-adopt.ts 의 SECRETARY_ALWAYS 다. */
+  readonly secretaryAlways?: boolean;
   /** 0.3.0: 팀장별 작업본 설정(PUT /api/projects/:id/worktrees). 쓰기 서버가 아니면 worktree_writes_disabled. */
   setWorktreeMode?(projectId: string, req: import("../shared/types.ts").WorktreeModeReq): Promise<import("../shared/types.ts").WorktreeModeResult>;
   /** 0.3.0: 작업본 기록 목록·IAMCEO 가 만들지 않은 작업본·켜기 검사(GET /api/projects/:id/worktrees, 읽기만). */

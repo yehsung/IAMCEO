@@ -6,10 +6,11 @@ import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type DoctorAction, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
+import { CLI_INFO, DOCTOR_CHECK_IDS, DOCTOR_DEVTOOLS_CHECK_ID, DOCTOR_ROLES_CHECK_ID, DOCTOR_SECRETARY_CHECK_ID, DOCTOR_WORKTREES_CHECK_ID, type CliProvider, type DoctorAction, type CliUpdateInfo, type CliVersionInfo, type DoctorCheck, type DoctorReport, type EngineStatus, type RuntimeInfo, type TailnetHttpsStatus, type TailnetStatus } from "../shared/types.ts";
 import { readCliVersions, type CliBins } from "./cli-version.ts";
 import { CORE_VERSION, defaultCoreBin, detectTailscaleIp, VERSION, type Config } from "./config.ts";
 import type { WorktreeDoctorFacts } from "./flows/worktree.ts";
+import { secretaryDoctorFacts, type SecretaryDoctorFacts } from "./secretary-report.ts";
 import type { DevtoolsFacts } from "./devtools.ts";
 import { roleCustomizations, type RoleCustomization } from "./roles.ts";
 import { readGeminiStatus } from "./runner/gemini-status.ts";
@@ -102,6 +103,8 @@ export interface DoctorFacts {
   devtools?: DevtoolsFacts | null;
   /** 0.3.0(W13): 팀장별 작업본(server/flows/worktree.ts doctorFacts). 작업본을 쓰는 프로젝트가 없으면 없다(항목도 없다). */
   worktrees?: WorktreeDoctorFacts | null;
+  /** 0.4.0: 비서로 바꾼 결과와 멈춘 비서(secretary-report.ts). 알릴 것이 없으면 없다(항목도 없다). */
+  secretary?: SecretaryDoctorFacts | null;
 }
 
 // ---- 판정 ----
@@ -411,7 +414,7 @@ function diskCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
  * E10: 고쳐 둔 역할 지침. 고친 것이 있을 때만 붙는다(고정 목록 밖의 `roles`). 통째 교체 파일에 기준판 표지가 없거나 옛것이면,
  * 또는 승인 규칙이 빠졌으면, 또는 덧붙임 파일을 읽지 못하면 확인 필요. 읽을 수 있는 덧붙임(<kind>.extra.md)은 기본 규칙 개선을 그대로 받으므로 정상이다.
  */
-function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeInUse = false): DoctorCheck {
+function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeInUse = false, readsLeadExtra = false): DoctorCheck {
   const names: Record<RoleCustomization["kind"], string> = {
     conductor: t(lang, "총괄", "lead"), worker: t(lang, "팀장", "staff"), root: t(lang, "본사 AI", "HQ agent"), pm: "PM", secretary: t(lang, "비서", "secretary"),
   };
@@ -457,7 +460,12 @@ function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeI
   }
   // 0.3.5: 비서 모드를 켜면 총괄이 PM 이 되어, 총괄 지침에 더하거나 고친 글이 그 프로젝트에서 말없이 빠진다. pm 쪽에 무엇이든 두었으면 아는 것으로 본다.
   const lead = roles.find(role => role.kind === "conductor");
-  if (secretaryModeInUse && lead && !roles.some(role => role.kind === "pm")) {
+  if (secretaryModeInUse && readsLeadExtra) {
+    // 0.4.0: PM 이 conductor.extra.md 는 이어 읽는다. 통째로 바꾼 conductor.md 만 쓰이지 않는다.
+    if (lead?.replacement && !roles.some(role => role.kind === "pm")) fixes.push(t(lang,
+      "직접 고쳐 둔 총괄 규칙(conductor.md)은 이제 쓰지 않습니다. 총괄은 PM으로 일합니다. 그대로 지킬 규칙은 pm.extra.md 에 적으세요.",
+      "Your edited lead rules (conductor.md) are no longer used, because the lead now works as the PM. Put the rules you still want in pm.extra.md."));
+  } else if (secretaryModeInUse && lead && !roles.some(role => role.kind === "pm")) {
     const files = [...(lead.replacement ? ["conductor.md"] : []), ...(lead.extra ? ["conductor.extra.md"] : [])].join(", ");
     fixes.push(t(lang, `비서 모드를 켠 프로젝트에는 총괄 지침에 고쳐 둔 글(${files})이 들어가지 않습니다. 그 프로젝트의 총괄은 PM으로 일하며 pm.extra.md를 읽습니다. 그대로 지킬 규칙은 pm.extra.md 에도 적으세요.`,
       `Projects with the secretary on don't use your edits to the lead's rules (${files}). The lead works as the PM there and reads pm.extra.md. Copy the rules you still want into pm.extra.md.`));
@@ -542,7 +550,26 @@ export function doctorChecks(facts: DoctorFacts, lang: DoctorLang = "ko"): Docto
   const devtools = facts.devtools ? devtoolsCheck(facts.devtools, lang) : null;
   if (devtools) checks.push(devtools);
   if (facts.worktrees?.projects.length) checks.push(worktreesCheck(facts.worktrees, lang));
-  return facts.roles?.length ? [...checks, rolesCheck(facts.roles, lang, facts.secretaryModeInUse)] : checks;
+  if (facts.secretary) checks.push(secretaryCheck(facts.secretary, lang));
+  return facts.roles?.length ? [...checks, rolesCheck(facts.roles, lang, facts.secretaryModeInUse, facts.secretary?.readsLeadExtra)] : checks;
+}
+
+/** 0.4.0: 비서. 바꾸지 못한 프로젝트와 까닭, AI 가 없어 멈춘 비서, 바꾸기 앞의 DB 사본 이름. */
+function secretaryCheck(s: SecretaryDoctorFacts, lang: DoctorLang): DoctorCheck {
+  const lines = [
+    ...(s.adopted ? [t(lang, `비서와 일하도록 바꾼 프로젝트 ${s.adopted}개`, `Projects switched to working with an assistant: ${s.adopted}`)] : []),
+    ...s.failures.map(p => t(lang, `${p.name}: 비서로 바꾸지 못함 (${p.error})`, `${p.name}: could not switch to the assistant (${p.error})`)),
+    ...s.needsAi.map(p => p.installed ? t(lang, `${p.name}: 비서가 쓸 ${CLI_INFO[p.cli].short}에 로그인이 필요함`, `${p.name}: the assistant needs you to sign in to ${CLI_INFO[p.cli].short}`)
+      : t(lang, `${p.name}: 비서가 쓸 ${CLI_INFO[p.cli].short}가 설치되어 있지 않음`, `${p.name}: ${CLI_INFO[p.cli].short}, which the assistant uses, is not installed`)),
+    ...s.stuck.map(p => t(lang, `${p.name}: 비서를 시작하지 못함 (${p.error})`, `${p.name}: the assistant could not start (${p.error})`)),
+    ...(s.backups.length ? [t(lang, `바꾸기 전 DB 사본: ${s.backups.join(", ")}`, `Database copy from before the switch: ${s.backups.join(", ")}`)] : []),
+  ];
+  const fixes = [
+    ...(s.failures.length ? [t(lang, "바꾸지 못한 프로젝트는 예전처럼 총괄과 일하고, 서버가 잠시 뒤 다시 해 봅니다. 저장 공간이 넉넉한지 확인하세요.", "Projects that didn't switch keep working with the lead, and the server tries again shortly. Check that there is enough free disk space.")] : []),
+    ...(s.needsAi.length ? [t(lang, "설정의 AI 계정에서 로그인하면(없으면 먼저 설치) 비서가 바로 시작하고, 기다리던 글도 전합니다.", "Sign in under AI accounts in Settings (install the AI first if it is missing). The assistant then starts right away and receives the waiting messages.")] : []),
+    ...(s.stuck.length ? [t(lang, "앱의 비서 대화에서 '다시 시도'를 누르거나 다른 AI로 바꾸세요.", "In the assistant's chat, choose Try again or switch to another AI.")] : []),
+  ];
+  return { id: DOCTOR_SECRETARY_CHECK_ID, state: fixes.length ? "warn" : "ok", title: t(lang, "비서", "Assistant"), detail: lines.join("\n"), ...(fixes.length ? { fix: fixes.join(" ") } : {}) };
 }
 
 /**
@@ -895,7 +922,7 @@ export async function localDoctorFacts(input: LocalDoctorInput): Promise<DoctorF
     } : null,
     disk: probes.disk(existsSync(input.home) ? input.home : homedir()),
     roles: existsSync(input.home) ? readRoles(input.home) : null,
-    ...(config ? { secretaryModeInUse: readSecretaryModeInUse(config.dbPath) } : {}),
+    ...(config ? { secretaryModeInUse: readSecretaryModeInUse(config.dbPath), secretary: readDb(config.dbPath, db => secretaryDoctorFacts({ db }, input.home), null) } : {}),
   };
 }
 

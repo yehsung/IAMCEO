@@ -47,7 +47,7 @@ export class PushEventRecorder implements DomainRecorder {
     const status = this.push.db.query<{ status: string }, [string]>("SELECT status FROM members WHERE project_id=? AND kind='secretary'").get(decision.projectId)?.status;
     return status === "working" || status === "idle";
   }
-  decision(before: Decision | null, after: Decision, context: { continues?: string } = {}): void {
+  decision(before: Decision | null, after: Decision, context: { continues?: string; secretarySilent?: boolean } = {}): void {
     this.requireDomainTransaction();
     this.push.transaction(() => {
       // 잇는 카드: 앞 카드의 알림이 아직 나가지 않았으면(막 닫히며 거둬졌으면) 이 카드가 대신 알린다.
@@ -56,13 +56,13 @@ export class PushEventRecorder implements DomainRecorder {
       if (!told && after.status === "open" && (!before || before.status !== "open")) {
         this.push.recordEvent({ sourceKey: `ask:${after.id}:${after.updatedAt}`, kind: "decision", projectId: after.projectId,
           memberId: after.memberId, target: { screen: "inbox", projectId: after.projectId, decisionId: after.id }, occurredAt: this.push.timestamp() },
-          undefined, this.secretaryTells(after) ? PUSH_SECRETARY_DECISION_DELAY_MS : 0);
+          undefined, !context.secretarySilent && this.secretaryTells(after) ? PUSH_SECRETARY_DECISION_DELAY_MS : 0);
       }
       this.push.cancelInvalidPending();
     });
   }
-  message(message: Message): void {
-    if (message.mine || !message.memberId) return;
+  message(message: Message, context: { secretarySilent?: boolean; repeated?: boolean } = {}): void {
+    if (message.mine || !message.memberId || context.repeated) return;
     // 0.4.0: 옮겨 온 프로젝트의 첫 인사는 알리지 않는다(업데이트한 날 프로젝트 수만큼 알림이 간다). 대화에만 남는다.
     if (message.textCode === "chat.secretary_arrived") return;
     // 0.3.4: 비서가 대표 대화에 쓴 글은 사람이 보낸 메시지처럼 글마다 한 번 알린다(완료 글도 2분씩 묶지 않는다).
@@ -78,7 +78,8 @@ export class PushEventRecorder implements DomainRecorder {
     if (message.kind !== "완료" && message.kind !== "막힘") return;
     // 0.3.0 비서 모드: 팀 소식 칸의 글(PM·팀장의 완료·막힘)은 알리지 않는다. 대표에게는 비서가 전한다(비서 글의 완료·막힘은 지금처럼 알린다).
     // channel 은 모드가 켜진 프로젝트에서만 'team' 이 된다(Store.createMessage). 결재·할 일·승인 대기·오류 알림은 그대로다.
-    if (message.channel === "team") return;
+    // 0.4.0: 비서가 말하지 못하는 동안에는 비서가 없던 때처럼 바로 알린다.
+    if (message.channel === "team" && !context.secretarySilent) return;
     this.requireDomainTransaction();
     if (message.kind === "완료") this.push.appendReport(message);
     else this.push.recordEvent({ sourceKey: `report-blocked:${message.id}`, kind: "report_blocked", projectId: message.projectId,

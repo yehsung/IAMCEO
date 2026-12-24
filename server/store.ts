@@ -47,6 +47,7 @@ import type {
   Project,
   ProjectConnection,
   ProjectSecretary,
+  SecretarySetup,
   ProjectState,
   ProjectStateWindow,
   ProjectSummary,
@@ -2173,6 +2174,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   secretaryModeSaved(projectId: string): boolean {
     return !!this.secretaryModeMap()[projectId];
   }
+  /**
+   * 0.4.0: 대표가 비서의 AI 를 고른 적이 있는가(문지기를 켠 서버). 켜 둔 설정이거나 저장된 값이 claude·codex 일 때다:
+   * 꺼 둔 줄의 gemini 는 서버의 처음 값일 수 있어 고른 것으로 보지 않는다(secretary-setup.ts allowedSecretaryAis 와 같은 규칙).
+   */
+  secretaryAiChosen(projectId: string): boolean {
+    const saved = this.secretaryModeMap()[projectId];
+    return !!saved && (saved.enabled === true || saved.cli === "claude" || saved.cli === "codex");
+  }
   /** 0.4.0: 처음 켜기가 실패했다. 고른 적이 없던 때로 되돌린다(기본값을 대표가 고른 값으로 남기지 않는다). */
   clearSecretaryMode(projectId: string): void {
     this.transaction(() => {
@@ -2299,7 +2308,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const pm = this.row("SELECT id FROM members WHERE project_id = ? AND kind IN ('root','conductor') ORDER BY created_at LIMIT 1", projectId)?.id ?? null;
     const requests = secretaryBook(this).summary(projectId);
     const recordRevision = this.recordRevision(projectId);
-    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId) };
+    const setup = this.secretaryVoice?.setup(projectId);
+    return { enabled: true, cli: mode.cli, memberId: secretary, pmId: pm, ...(requests ? { requests } : {}), ...(recordRevision !== null ? { recordRevision } : {}), character: this.secretaryCharacter(projectId), ...(setup ? { setup } : {}) };
   }
 
   /**
@@ -2781,9 +2791,28 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 0.3.4: 대표가 자리를 비운 때 결재 열림을 비서 소식으로 전하기 전에 모으는 시간(ms). 0 이면 바로(3초). */
   decisionGatherMs = DIGEST_DECISION_AWAY_MS;
 
+  /**
+   * 0.4.0: 비서가 지금 말할 수 있는가(server/secretary-gate.ts). 문지기를 켠 서버의 Orchestrator 만 넣는다. 없으면 칸도 알림도 예전 그대로다.
+   * setup: Project.secretary.setup. silent: 말하지 못하는 동안인가. repeats: 그동안 이미 알린 소식을 이제 전하는 비서의 글인가.
+   */
+  secretaryVoice: { setup(projectId: string): SecretarySetup | undefined; silent(projectId: string): boolean; repeats(message: Message): boolean } | null = null;
+  private silentNow(projectId: string | null): { secretarySilent?: true } { return projectId && this.secretaryVoice?.silent(projectId) ? { secretarySilent: true } : {}; }
+
+  /** 비서가 말하지 못하게 된 것을 뒤늦게 알았다: 그 뒤에 팀 소식 칸에만 남은 완료·막힘을 알림으로 남긴다. 이미 알린 글은 recorder 가 거른다. */
+  recordUnheard(projectId: string, since: string): void {
+    if (!this.recorder || !this.hasMessageChannel() || this.requireProject(projectId).archived) return;
+    this.transaction(() => {
+      for (const r of this.rows("SELECT * FROM messages WHERE project_id = ? AND channel = 'team' AND mine = 0 AND kind IN ('완료','막힘') AND at > ? ORDER BY at, rowid", projectId, since)) {
+        const message = this.messageFrom(r, false);
+        if (message.memberId && this.getMember(message.memberId)?.projectId === projectId) this.recorder!.message(message, { secretarySilent: true });
+      }
+    });
+  }
+
   /** 결재 카드가 바뀐 자리: 푸시 기록(recorder)과 0.3.0 비서 소식(모드 프로젝트에서 카드가 열림)을 같은 트랜잭션에서 남긴다. */
   private recordDecision(before: Decision | null, decision: Decision): void {
-    this.recorder?.decision(before, decision);
+    if (this.secretaryVoice) this.recorder?.decision(before, decision, this.silentNow(decision.projectId));
+    else this.recorder?.decision(before, decision);
     noteDecisionDigest(this, before, decision);
   }
 
@@ -4043,7 +4072,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (texts) this.run("UPDATE decisions SET text_ref = ? WHERE id = ?", texts.stored, id);
       const decision = this.requireDecision(id);
       if (input.continues) {
-        this.recorder?.decision(null, decision, { continues: input.continues });
+        this.recorder?.decision(null, decision, { continues: input.continues, ...this.silentNow(decision.projectId) });
         const secretary = this.getSecretary(input.projectId);
         if (!secretary || !this.moveDecisionLink(secretary, input.continues, id)) noteDecisionDigest(this, null, decision);
       } else this.recordDecision(null, decision);
@@ -4674,7 +4703,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       if (input.requestId) this.run("UPDATE messages SET request_id = ? WHERE id = ?", input.requestId, id);
       const message = this.messageFrom(this.row("SELECT * FROM messages WHERE id = ?", id)!, false);
       // 보관 중 늦은 manual 보고도 저장한다. 푸시는 활성 프로젝트의 실제 작성자만 대상이다.
-      if (this.recorder && !this.requireProject(message.projectId).archived && (!message.memberId || this.getMember(message.memberId)?.projectId === message.projectId)) this.recorder.message(message);
+      if (this.recorder && !this.requireProject(message.projectId).archived && (!message.memberId || this.getMember(message.memberId)?.projectId === message.projectId)) {
+        if (this.secretaryVoice) this.recorder.message(message, { ...this.silentNow(message.projectId), ...(this.secretaryVoice.repeats(message) ? { repeated: true } : {}) });
+        else this.recorder.message(message);
+      }
       this.bumpBoard(message.projectId);
       // 원본 생성 반환값은 저장된 Message다. 방송은 outbox까지 commit된 현재 전달 정보를 싣는다.
       this.afterCommit(() => {

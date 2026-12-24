@@ -53,6 +53,9 @@ import { CLI_INFO } from "../shared/types.ts";
 import { appVersionAtLeast, compatFields, readAppClient, SeenApps } from "./app-version.ts";
 import { explainFor, knowsExplain, stripExplain, withoutExplain } from "./explain-compat.ts";
 import { serverIdentity } from "./server-identity.ts";
+import { SECRETARY_ALWAYS } from "./secretary-adopt.ts";
+import { secretaryDoctorFacts } from "./secretary-report.ts";
+import { secretaryIntroField, seeSecretaryIntro } from "./secretary-setup.ts";
 import { CliVersionMonitor, type CliVersionInfo, type CliVersionSource } from "./cli-version.ts";
 import { CliUpdateError, CliUpdates, isCliVersion, type CliUpdateSource } from "./cli-update.ts";
 import { retireDecision } from "./decision-retire.ts";
@@ -866,6 +869,8 @@ interface GlanceServices { host: HostStatusReader; reader: GlanceReader; pusher:
 
 function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, glance: GlanceServices, programs: ProgramServices, pairHttpsUrl: PairHttpsUrl = async () => null, refreshHosts: () => void = () => {}): Route[] {
   const { config, store, orch, bus } = ctx;
+  /** 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가. */
+  const secretaryAlways = (): boolean => orch.secretaryAlways ?? SECRETARY_ALWAYS;
   const models = new ModelCatalogReader(config);
   const folders = new Folders(ctx.folderHome);
   const github = new GitHub(folders, { ...process.env }, 600_000, { stateHome: config.home, freeBytes: ctx.githubFreeBytes });
@@ -1112,6 +1117,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         secretaryChat: true,
         // 0.3.4: 프로젝트마다 비서의 모습 고르기(PUT /api/projects/:id/secretary/character).
         secretaryCharacters: true,
+        // 0.4.0: 모든 프로젝트가 비서와 일한다. 새 앱은 이 값이 참이면 비서를 켜고 끄는 스위치를 보이지 않는다.
+        secretaryAlways: secretaryAlways(),
         // 0.3.4: 위젯이 읽는 한 묶음(GET /api/glance)과, 이 Mac 의 APNs 키로 위젯·실시간 표시를 갱신할 수 있는가(PUT /api/glance/push).
         glance: true,
         glancePush: glance.pusher?.available() ?? false,
@@ -1305,6 +1312,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         ...compatFields(readAppClient(req.headers), VERSION, { serverId: serverIdentity(ctx) }),
         // D9: 선택 필드. 출시된 앱은 모르는 칸을 건너뛴다.
         ...cliVersionsField(ctx), ...cliUpdatesField(ctx),
+        // 0.4.0: 비서를 처음 만나는 서버의 안내 카드. 볼 것이 있을 때만.
+        ...secretaryIntroField(store),
       };
       return Response.json(body);
     }),
@@ -1491,8 +1500,15 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       strictQuery(url, []);
       activeProject(id!);
       const body = await parseBody(req, z.strictObject({ enabled: z.boolean(), cli: z.enum(["claude", "codex", "gemini"]).optional() }));
+      if (!body.enabled && secretaryAlways()) return fail(409, ERROR_CODES.secretary_always_on[prefersEnglish(req) ? "en" : "ko"], "secretary_always_on");
       if (!orch.setSecretaryMode) throw new ApiError(501, "비서 모드를 지원하지 않습니다", "secretary_mode_unsupported");
       return Response.json(await thenPreview(orch.setSecretaryMode(id!, body)));
+    }),
+    // 0.4.0: 비서를 처음 만나는 안내 카드를 닫는다. 어느 기기에서 닫아도 이 서버에서는 다시 나오지 않는다.
+    route("POST", "/api/secretary-intro/seen", (_req, url) => {
+      strictQuery(url, []);
+      seeSecretaryIntro(store);
+      return Response.json({ ok: true });
     }),
     // 0.3.4: 비서의 모습(아잉이 종류)만 바꾼다. 비서 세션·모드는 건드리지 않아 일하는 중에도 된다.
     route("PUT", "/api/projects/:id/secretary/character", async (req, url, [id]) => {
@@ -2159,11 +2175,12 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       // 0.2.12: 터미널 등 IAMCEO 밖에서 바꾼 계정도 떠 있는 팀장에게 적용한다. 한도·로그인 오류로 멈춘 팀장이 있으면 1분, 아니면 30분마다 다시 읽는다
       // (앱의 계정 화면이 열려 있을 때와 같은 빈도다. `claude auth status` 를 자주 띄우지 않는다).
       onAccountSeen: (cli, identity, relogin) => ctx.orch.cliAccountSeen?.(cli, identity, relogin),
+      onUsable: () => ctx.orch.secretaryAiFound?.(),
       accountPoll: { fastMs: 60_000, slowMs: 30 * 60_000, urgent: cli => ctx.orch.accountUrgent?.(cli) ?? false } });
     ctx.cliLogins = ownLogins;
     const logins = ownLogins;
     if ("accountRefresh" in ctx.orch) ctx.orch.accountRefresh = (cli, waitMs) => logins.refreshAccount(cli, waitMs);
-    if ("secretaryAiState" in ctx.orch) ctx.orch.secretaryAiState = (cli, fresh) => logins.readiness(cli, SECRETARY_AI_WAIT_MS, fresh);
+    if ("secretaryAiState" in ctx.orch) ctx.orch.secretaryAiState = (cli, fresh, waitMs) => logins.readiness(cli, waitMs ?? SECRETARY_AI_WAIT_MS, fresh);
   }
   if (!ctx.usage && process.env.IAMCEO_TEST !== "1") {
     ownUsage = new UsageCollector({ db: store.db, home: config.home, wrap: (name, work) => monitor.run(name, work) });
@@ -2410,7 +2427,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     }), devtoolsPending]);
     // 0.3.0(W13): 작업본을 쓰는 프로젝트가 있을 때만 'worktrees' 항목이 붙는다(없으면 점검표는 지금과 같다).
     const worktrees = ctx.orch.worktreeDoctor ? await ctx.orch.worktreeDoctor().catch(() => null) : null;
-    const facts = { ...base, devtools, ...(worktrees ? { worktrees } : {}) };
+    const facts = { ...base, devtools, ...(worktrees ? { worktrees } : {}), secretary: (() => { try { return secretaryDoctorFacts(store, config.home, store.listProjects()); } catch { return null; } })() };
     return { facts, runtime };
   };
 

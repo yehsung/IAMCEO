@@ -171,9 +171,13 @@ export interface LifecycleJournal {
 
 /** 도메인 쓰기와 동기 실행한다. 네트워크 발신/Bus 방송/wake는 최외곽 commit 뒤다. */
 export interface DomainRecorder {
-  /** context.continues: 이미 알린 카드(그 id)를 잇는 새 카드다. 앞 카드의 알림이 나갔으면 다시 알리지 않는다. */
-  decision(before: Decision | null, after: Decision, context?: { continues?: string }): void;
-  message(message: Message): void;
+  /**
+   * context.continues: 이미 알린 카드(그 id)를 잇는 새 카드다. 앞 카드의 알림이 나갔으면 다시 알리지 않는다.
+   * context.secretarySilent(0.4.0): 비서가 말하지 못하는 동안이다(쓸 AI 가 없거나 뜨지 못함). 비서를 기다리지 않고 바로 알린다.
+   */
+  decision(before: Decision | null, after: Decision, context?: { continues?: string; secretarySilent?: boolean }): void;
+  /** context.repeated(0.4.0): 비서가 말하지 못하던 동안 이미 알린 소식을 비서가 이제 전하는 글이다. 다시 알리지 않는다. */
+  message(message: Message, context?: { secretarySilent?: boolean; repeated?: boolean }): void;
   /** context.restartOwned: 재시작으로 꺼져 서버가 스스로 다시 여는 중인 팀장(그 오류는 묶음으로 알린다, D2-4·D4-2). */
   member(before: Member, after: Member, context?: { restartOwned?: boolean }): void;
   /** 재시작 다시 열기 묶음에서 열지 못한 팀장들. 오류 알림을 한 번만 낸다. */

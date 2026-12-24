@@ -7,7 +7,7 @@ import { homeDir } from "../server/config.ts";
 import { databaseSchema, waitHomeOwner } from "../server/lifecycle/runtime.ts";
 import { LifecycleError } from "../server/lifecycle/launchd.ts";
 import { describeRehearsal, rehearseDatabase, type Rehearse } from "../server/lifecycle/rehearse.ts";
-import { blockerLine, planStepDown, schedulesLine, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type StepDownDeps } from "../server/lifecycle/step-down.ts";
+import { blockerLine, planStepDown, schedulesLine, secretaryLine, STEP_DOWN_TARGET, StepDownBlocked, stepDownDatabase, type StepDownDeps } from "../server/lifecycle/step-down.ts";
 
 const usage = () => say("쓰는 법: iamceo db step-down 33 [--stop-programs] [--close-cards | --keep-cards] [--dry-run]",
   "Usage: iamceo db step-down 33 [--stop-programs] [--close-cards | --keep-cards] [--dry-run]");
@@ -44,17 +44,19 @@ async function stepDown(args: string[], deps: DbCommandDeps): Promise<void> {
     if (schema % 1000 === STEP_DOWN_TARGET) return log(say(`이미 판 ${schema} 입니다. 바꾸지 않았습니다.`, `Already at version ${schema}. Nothing was changed.`));
     throw new LifecycleError(say(`판 ${schema} 의 DB 는 ${STEP_DOWN_TARGET} 으로 내릴 수 없습니다. 바꾸지 않았습니다.`, `A version ${schema} database cannot be lowered to ${STEP_DOWN_TARGET}. Nothing was changed.`));
   }
-  const schedules = schedulesLine(plan.schedules);
+  const schedules = schedulesLine(plan.schedules), secretary = secretaryLine(plan.secretary);
   const cards = plan.uploads.map(card => `  · ${card.title}`).join("\n");
   if (values["dry-run"]) {
     log(say(`DB 판 ${plan.from} → ${plan.to}. 대화와 표는 그대로 둡니다.`, `Database version ${plan.from} → ${plan.to}. Conversations and tables stay as they are.`));
     for (const blocker of plan.blockers) log(`  · ${blockerLine(blocker)}`);
     if (cards) log(say(`열려 있는 'GitHub에 올리기' 결재:\n${cards}`, `Open GitHub upload decisions:\n${cards}`));
+    if (secretary) log(secretary);
     if (schedules) log(schedules);
     return;
   }
   // 물어보기 전에 막는 것부터 본다. 잠금을 쥔 뒤 stepDownDatabase 가 한 번 더 본다.
   if (plan.blockers.some(blocker => blocker.code !== "program_running" || !values["stop-programs"])) throw new StepDownBlocked(plan.blockers);
+  if (secretary) log(secretary);
   if (schedules) log(schedules);
   let closeUploads = values["close-cards"] === true;
   if (cards && !closeUploads && !values["keep-cards"]) {

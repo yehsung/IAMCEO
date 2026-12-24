@@ -479,6 +479,8 @@ export interface CliLoginDeps {
    * relogin: 앞 읽기에서 로그인 안 됨이었다가 이번에 됨(같은 계정이어도 로그인 오류로 멈춘 팀장을 다시 연다).
    */
   onAccountSeen?: (cli: CliAccountCli, identity: string, relogin: boolean) => Promise<unknown> | unknown;
+  /** 0.4.0: 이 CLI 에 로그인돼 있는 것을 새로 확인했다(Gemini 도, 첫 설정까지 끝났을 때). 기다리지 않는다. */
+  onUsable?: (cli: CliAccountCli) => void;
   /**
    * 0.2.12: 서버가 스스로 계정을 다시 읽는 간격(Claude·Codex). urgent(그 CLI 에 사용 한도·로그인 오류로 멈춘 팀장이 있다)면 fastMs, 아니면 slowMs.
    * tickMs 마다 살핀다(기본 15초). 없으면 스스로 읽지 않는다(시험 기본).
@@ -646,6 +648,9 @@ export class CliLogins {
             try { await this.deps.onAccountSeen?.(cli, result.identity, relogin); }
             catch (e) { this.log(`${cli} 바뀐 계정 적용 실패: ${(e as Error).message}`); }
           }
+        }
+        if (newest && result.account.loggedIn === true && !result.account.setupPending && !this.closed) {
+          try { this.deps.onUsable?.(cli); } catch (e) { this.log(`${cli} 로그인 확인을 알리지 못함: ${(e as Error).message}`); }
         }
         return result;
       });

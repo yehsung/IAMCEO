@@ -1651,6 +1651,8 @@ export const DOCTOR_ROLES_CHECK_ID = "roles";
 export const DOCTOR_DEVTOOLS_CHECK_ID = "devtools";
 /** 0.3.0(W13): 팀장별 작업본을 쓰는 프로젝트가 있을 때만 붙는 항목. */
 export const DOCTOR_WORKTREES_CHECK_ID = "worktrees";
+/** 0.4.0: 비서와 일하도록 바꾼 프로젝트가 있거나, 바꾸지 못했거나 비서가 뜨지 못하는 프로젝트가 있을 때만 붙는 항목. */
+export const DOCTOR_SECRETARY_CHECK_ID = "secretary";
 /**
  * 0.2.13: 점검 줄의 단추(DoctorCheck.actions). 앱은 확인 창을 거친 뒤 부른다. 옛 앱은 모르는 칸이라 읽지 않는다.
  * - git_hooks_restore: POST /api/devtools/git-hooks {projectId} → GitHooksRestoreResult. reinstall 은 그 저장소의 훅 설치 도구 표식(.husky 등).

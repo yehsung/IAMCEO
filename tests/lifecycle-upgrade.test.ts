@@ -459,6 +459,23 @@ describe("34 → 33 되돌리기", () => {
     expect(sql(f.home, db => db.query("SELECT state FROM member_runs").get())).toEqual({ state: "stopped" });
   });
 
+  test("비서가 있는 DB 를 0.3.0 보다 낮은 판으로 되돌릴 때는 내리지 않고 사본으로 돌아간다. 대화가 빠진다고 먼저 말하고 --yes 를 받는다", async () => {
+    const f = await stepped({ from: "0.2.13" });
+    const seat = () => sql(f.home, db => {
+      const project = db.query<{ id: string }, []>("SELECT id FROM projects WHERE is_hq = 0").get()!.id;
+      db.query("INSERT INTO members (id, project_id, handle, name, role, kind, origin, status, cwd, token, created_at, updated_at) VALUES ('sec', ?, 'secretary', '비서', '비서', 'secretary', 'runner', 'asleep', '/x', 'sec', 'x', 'x')").run(project);
+    });
+    seat();
+    expect(await rollback({ dryRun: true }, f.deps())).toMatchObject({ databaseRestored: true });
+    expect(f.logs.join("\n")).toContain("0.2.13 에서는 비서를 쓸 수 없습니다");
+    await expect(rollback({}, f.deps())).rejects.toThrow("--yes");
+    expect(schemaOf(f.path)).toBe(34);
+    const done = await rollback({ yes: true }, f.deps());
+    expect(done).toMatchObject({ status: "rolled_back", to: "0.2.13", databaseRestored: true });
+    expect(done.steppedDown).toBeUndefined();
+    expect(f.kept()).toBe(false);
+  });
+
   test("직전 판이 준비되지 않으면 판 번호와 닫은 카드까지 원래대로 돌린다", async () => {
     const f = await stepped();
     f.uploadCard();

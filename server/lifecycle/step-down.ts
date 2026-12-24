@@ -42,7 +42,13 @@ export interface StepDownPlan {
   uploads: { id: string; title: string }[];
   /** 켜져 있는 예약의 수. 내린 판에서는 돌지 않는다. 막지 않는다. */
   schedules: number;
+  /** 비서가 있는 DB 인가. 0.3.0 보다 낮은 판은 비서를 몰라 이 DB 를 제대로 쓰지 못한다. */
+  secretary: boolean;
 }
+
+/** 비서가 있을 때만 보이는 한 줄. 없으면 null. */
+export const secretaryLine = (secretary: boolean): string | null => secretary
+  ? say("0.3.0 보다 낮은 판에서는 비서를 쓸 수 없습니다. 그 판으로 돌아가려면 이 명령 대신 업그레이드 앞의 DB 사본을 쓰세요.", "Versions before 0.3.0 can't work with an assistant. To go back to one of those, use the database copy from before the upgrade instead of this command.") : null;
 
 /** 내리면 돌지 않는 예약이 있을 때만 보이는 한 줄. 없으면 null. */
 export const schedulesLine = (count: number): string | null => count
@@ -65,7 +71,7 @@ export function planStepDown(path: string): StepDownPlan | null {
     db.exec("PRAGMA busy_timeout = 5000");
     const from = userVersion(db);
     if (plainSchemaVersion(from) !== V34_SCHEMA_VERSION) return null;
-    return { from, to: from - 1, blockers: stepDownBlockers(db), uploads: openUploads(db), schedules: activeSchedules(db) };
+    return { from, to: from - 1, blockers: stepDownBlockers(db), uploads: openUploads(db), schedules: activeSchedules(db), secretary: !!db.query("SELECT 1 FROM members WHERE kind = 'secretary' LIMIT 1").get() };
   } finally { db.close(); }
 }
 

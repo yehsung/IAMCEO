@@ -106,6 +106,8 @@ export interface RoleVars {
   RECALL?: true;
   /** 0.4.0: 대표의 약속도 챙기는 비서(promises.ts promisesOn)면 true. 예약 조각 끝에 한 줄을 더한다. 없으면 지침은 글자 하나 바뀌지 않는다. */
   PROMISES?: true;
+  /** 0.4.0: 비서 없던 때에서 옮겨 왔거나 그 뒤에 만든 프로젝트의 PM 이면 true. pm.extra.md 가 없으면 conductor.extra.md 의 덧붙임을 이어 읽는다. 없으면 지침은 글자 하나 바뀌지 않는다. */
+  LEAD_EXTRA?: true;
   /** 0.4.0: 켜진 본사의 본사 AI 면 true. 대표에게 비서처럼 말하는 법(parts/hq-secretary.md)을 붙인다. 없으면 지침은 글자 하나 바뀌지 않는다. */
   HQ_SECRETARY?: true;
   /**
@@ -571,7 +573,9 @@ export function renderRole(kind: RoleKey, vars: RoleVars, rolesDir?: string): st
   const customPath = rolesDir ? join(rolesDir, `${kind}.md`) : null;
   const custom = customPath ? readIfExists(customPath) : null;
   if (customPath && custom !== null) warnOnce(customPath, replacementWarnings(kind, replacementStatus(kind, customPath, custom)));
-  const extraPath = rolesDir ? join(rolesDir, `${kind}.extra.md`) : null;
+  const ownExtra = rolesDir ? join(rolesDir, `${kind}.extra.md`) : null;
+  // 0.4.0: 총괄에게 더해 둔 규칙이 PM 이 되면서 말없이 빠지지 않게 한다. pm.extra.md 를 두었으면(비었어도) 그것만 읽는다.
+  const extraPath = ownExtra && vars.LEAD_EXTRA && kind === "pm" && !existsSync(ownExtra) ? join(rolesDir!, "conductor.extra.md") : ownExtra;
   const extra = extraPath ? readExtra(extraPath) : "";
 
   const rule = vars.SUBAGENT_EFFORT ?? "";

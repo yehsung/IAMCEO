@@ -14,11 +14,14 @@ export function hqSecretaryOn(store: Pick<Store, "db">): boolean {
   return V040_READY.hqSecretary && !!store.db.query("SELECT 1 FROM settings WHERE key = ?").get(KEY);
 }
 
-/** 서버가 뜰 때와 비서 모드를 켰을 때 부른다. 비서 모드가 켜진(보관하지 않은) 프로젝트가 있으면 켠다. 이번에 켰으면 true. */
-export function turnOnHqSecretary(store: Store): boolean {
+/**
+ * 서버가 뜰 때와 비서 모드를 켰을 때 부른다. 비서 모드가 켜진(보관하지 않은) 프로젝트가 있으면 켠다. 이번에 켰으면 true.
+ * always(모든 프로젝트가 비서와 일하는 서버)면 프로젝트가 하나도 없어도 켠다. 본사가 없거나 본사 AI 가 아직 없는 서버에서도 조용히 지난다.
+ */
+export function turnOnHqSecretary(store: Store, always = false): boolean {
   if (!V040_READY.hqSecretary || hqSecretaryOn(store)) return false;
   const hq = store.db.query<{ id: string }, []>("SELECT id FROM projects WHERE is_hq = 1 AND archived = 0 LIMIT 1").get();
-  if (!hq || !store.db.query<{ id: string }, []>("SELECT id FROM projects WHERE is_hq = 0 AND archived = 0").all().some(({ id }) => store.secretaryModeOn(id))) return false;
+  if (!hq || !always && !store.db.query<{ id: string }, []>("SELECT id FROM projects WHERE is_hq = 0 AND archived = 0").all().some(({ id }) => store.secretaryModeOn(id))) return false;
   store.transaction(() => {
     store.db.query("INSERT INTO settings (key, value) VALUES (?, 'true')").run(KEY);
     store.dressHqSecretary(hq.id);

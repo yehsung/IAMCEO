@@ -3135,7 +3135,7 @@ export class Orchestrator implements OrchestratorApi {
     const beforeCli = before.cli;
     // 재실측 문제 2(앱의 '비서 기본값'): Gemini 비서의 모델을 기본으로 되돌리면(null) 지금 세션도 비서 기본(neon · low)으로 연다. 예전에는 직급 기본
     // (agy 기본 carbon medium)으로 열렸다가 다음에 새로 띄울 때만 neon 이 됐다. 설정에는 null(기본)로 남긴다(rememberSecretaryModel).
-    // 0.4.1: Claude·Codex 비서도 같다.
+    // 0.4.0: Claude·Codex 비서도 같다.
     const applied = before.kind === "secretary" ? this.secretaryDefaultPatch(before, patch) : patch;
     const updated = await this.usageSwitch.applyMemberConfig(memberId, applied, outcome);
     if (!patch.cli || patch.cli === beforeCli) this.rememberSecretaryModel(updated, patch);
@@ -3144,7 +3144,7 @@ export class Orchestrator implements OrchestratorApi {
 
   /**
    * 재실측 문제 2: 비서의 모델을 기본(null)으로 되돌리는 패치면 비서 기본(secretaryOverrides)을 넣은 패치. 아니면 그대로.
-   * 0.4.1: Claude·Codex 도 같고, 모델을 적지 않고 AI 만 바꾸는 패치도 새 AI 의 비서 기본으로 연다(앞 AI 의 생각 깊이를 물려받지 않는다).
+   * 0.4.0: Claude·Codex 도 같고, 모델을 적지 않고 AI 만 바꾸는 패치도 새 AI 의 비서 기본으로 연다(앞 AI 의 생각 깊이를 물려받지 않는다).
    * 비서 기본이 생기기 전부터 모델을 정하지 않고 쓰던 Claude·Codex 비서는, 모델을 비워 둔 채 보낸 패치(생각 깊이만 바꾸기 등)로 모델이 바뀌지 않게 둔다.
    */
   private secretaryDefaultPatch(member: Member, patch: PatchMemberReq): PatchMemberReq {
@@ -3174,7 +3174,7 @@ export class Orchestrator implements OrchestratorApi {
    * 0.3.1(C8): 비서 모드 설정의 모델·effort 가운데 그 CLI 에 쓸 수 있는 것(Gemini 는 cache/gemini-models.json 목록에 있는 이름만). 아니면 null(CLI 기본).
    * 재실측 문제 2: 설정에 모델이 없고 CLI 가 Gemini 면 실측으로 고른 기본(SECRETARY_GEMINI_DEFAULT, gemini-4-neon · low)을 그 캐시에 있을 때만 쓴다
    * (예전에는 null = agy 기본 carbon medium 이라 첫 답이 중앙 23.8초였다). 저장된 effort 가 그 모델에 맞으면 그것을 쓴다.
-   * 0.4.1: Claude·Codex 도 비서 기본(secretaryDefaultModel)을 쓴다. 저장된 모델이 이 CLI 의 것이 아닐 때도(다른 AI 에서 고른 값) 그 AI 의 비서 기본이다.
+   * 0.4.0: Claude·Codex 도 비서 기본(secretaryDefaultModel)을 쓴다. 저장된 모델이 이 CLI 의 것이 아닐 때도(다른 AI 에서 고른 값) 그 AI 의 비서 기본이다.
    */
   private secretaryOverrides(mode: SecretaryModeSetting, cli: CliProvider): { modelOverride: string | null; effortOverride: string | null } {
     // Gemini 모델 이름은 계정마다 다를 수 있어 기본 목록이 아니라 `agy models` 로 받은 캐시(cache/gemini-models.json)에 있을 때만 쓴다.
@@ -4025,7 +4025,7 @@ export class Orchestrator implements OrchestratorApi {
    *   총괄은 적용 기록의 roleMode 가 달라져 쉬는 때에 같은 대화로 다시 열린다(PM 지침).
    * - 끄기: 비서 앞에 남은 대표 글·결재 답·할 일 완료를 총괄에게 옮기고 비서를 잠재운다(닫지 않는다). 총괄은 쉬는 때에 총괄 지침으로 다시 열린다.
    * - 꺼진 채 cli 만 바꾸기: 저장만 한다(다음에 켤 때 그 CLI 로 뜬다. 잠든 비서는 켤 때 바꾼다).
-   * - 0.4.1: AI 를 고른 적이 없는 프로젝트를 cli 없이 켜면 지금 쓸 수 있는 AI 를 고른다(secretaryAi). 쓸 수 있는 AI 가 없으면 아무것도 바꾸지 않고 secretary_no_ai.
+   * - 0.4.0: AI 를 고른 적이 없는 프로젝트를 cli 없이 켜면 지금 쓸 수 있는 AI 를 고른다(secretaryAi). 쓸 수 있는 AI 가 없으면 아무것도 바꾸지 않고 secretary_no_ai.
    */
   async setSecretaryMode(projectId: string, req: SecretaryModeReq): Promise<SecretaryModeResult> {
     this.requireActive(this.store.requireProject(projectId));
@@ -4087,11 +4087,11 @@ export class Orchestrator implements OrchestratorApi {
     }
   }
 
-  /** 0.4.1: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts, CliLogins.readiness). 없으면 저절로 고르지 않는다(Gemini). */
+  /** 0.4.0: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts, CliLogins.readiness). 없으면 저절로 고르지 않는다(Gemini). */
   secretaryAiState: ((cli: CliProvider) => Promise<SecretaryAiState>) | null = null;
 
   /**
-   * 0.4.1: 대표가 아직 비서 AI 를 고르지 않은 프로젝트에 서버가 고른 AI(설정 화면이 미리 보인다). 저장된 설정이 있으면 null 이다: 고른 AI 는
+   * 0.4.0: 대표가 아직 비서 AI 를 고르지 않은 프로젝트에 서버가 고른 AI(설정 화면이 미리 보인다). 저장된 설정이 있으면 null 이다: 고른 AI 는
    * 나중에 로그인이 풀려도 바꾸지 않는다. 저장하지 않으므로 다시 물으면 그때의 상태로 다시 고른다.
    */
   async secretaryAi(projectId: string): Promise<SecretaryAiPick | null> {
@@ -4100,7 +4100,7 @@ export class Orchestrator implements OrchestratorApi {
     return pickSecretaryAi(cli => read(cli).catch(() => "unknown" as const));
   }
 
-  /** 0.4.1: 처음 켤 때의 AI. asked(요청이 적은 AI)가 있으면 그대로 두되, 그것도 다른 것도 못 쓰면 켜지 않고 무엇을 할지 알린다. */
+  /** 0.4.0: 처음 켤 때의 AI. asked(요청이 적은 AI)가 있으면 그대로 두되, 그것도 다른 것도 못 쓰면 켜지 않고 무엇을 할지 알린다. */
   private async firstSecretaryAi(projectId: string, asked?: CliProvider): Promise<SecretaryAiPick | null> {
     if (asked && this.secretaryAiState && !this.store.secretaryModeSaved(projectId) && !secretaryAiBlocked(await this.secretaryAiState(asked).catch(() => "unknown" as const))) return null;
     const pick = await this.secretaryAi(projectId);
@@ -4220,7 +4220,7 @@ export class Orchestrator implements OrchestratorApi {
   /**
    * 비서 모드 켜기(또는 켜진 채 CLI 바꾸기)가 실패했다: 설정을 요청 전으로 되돌린다. 꺼져 있던 프로젝트면 그 사이 생긴 비서를 다시 잠재우고(남은 대표 글은 총괄에게),
    * 비서를 띄우다 실패해 받는 이 없이 남은 대표 글(고아)을 곧바로 총괄에게 넘긴다(30초 점검을 기다리지 않는다). 되돌리는 중의 오류는 로그만 남긴다.
-   * 0.4.1: 고른 적이 없던 프로젝트(saved false)면 저장된 줄을 지운다. 남겨 두면 처음 값 Gemini 가 '대표가 고른 AI' 로 굳어 다음에 저절로 고르지 못한다.
+   * 0.4.0: 고른 적이 없던 프로젝트(saved false)면 저장된 줄을 지운다. 남겨 두면 처음 값 Gemini 가 '대표가 고른 AI' 로 굳어 다음에 저절로 고르지 못한다.
    */
   private async revertSecretaryMode(projectId: string, before: SecretaryModeSetting, saved: boolean): Promise<void> {
     try {

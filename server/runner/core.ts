@@ -1041,7 +1041,7 @@ export class CoreRunner implements FullRunner {
    * (예전에는 늘 빈 글이라 글로 답한 턴마다 '보고 보완' 둘째 턴이 5~8초 붙었다). 비서가 아니면 늘 빈 글이다: 0.3.0 처럼 총괄·팀장의 턴 끝 글은 싣지 않는다
    * (서버의 fallbackReport 가 그 글을 대표·총괄에게 옮기는 길은 이 실행기에서 닿은 적이 없다).
    * Gemini 는 agy 대화 기록(geminiTurnFinalText), Claude 는 자기 세션 기록(readClaudeTurnFinal), Codex 는 자기 기록(readCodexTurnFinal, task_complete 의
-   * last_agent_message)에서 이 턴 봉투의 표지가 든 입력 뒤 마지막 모델 글을 읽는다. 0.4.1 전에는 Codex 를 읽지 않아, 지침대로 글로만 답한 Codex 비서의 답이
+   * last_agent_message)에서 이 턴 봉투의 표지가 든 입력 뒤 마지막 모델 글을 읽는다. 0.4.0 전에는 Codex 를 읽지 않아, 지침대로 글로만 답한 Codex 비서의 답이
    * 대표에게 닿지 않고 '보고 보완' 둘째 턴이 턴마다 붙었다.
    * 턴 끝 보고가 기록보다 먼저 올 수 있어 덜 쓰였으면 wait 동안 다시 읽는다(Gemini 는 Stop NO_TOOL_CALL 을 본 턴만: Esc 로 멈춘 턴은 Stop 이 없고 글도 버려진다).
    * 끝내 못 읽으면 빈 글(예전처럼 서버가 보고 보완을 묻는다).

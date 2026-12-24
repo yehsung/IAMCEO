@@ -261,15 +261,15 @@ export interface OwnerRequestSummary {
  * 비서를 띄울 때 넘긴다(Gemini 는 cache/gemini-models.json 에 이름이 있을 때만). 앱의 팀원 모델 고르기(PATCH /api/members/:id)로 바꾼 값이 여기 남는다.
  */
 export interface SecretaryModeSetting { enabled: boolean; cli: CliProvider; model?: string | null; effort?: string | null }
-/** 0.3.0: PUT /api/projects/:id/secretary 몸. cli 를 빼면 저장된 값 그대로다. 0.4.1: 고른 적이 없으면 서버가 지금 쓸 수 있는 AI 를 고른다(Gemini, Claude, Codex 차례). */
+/** 0.3.0: PUT /api/projects/:id/secretary 몸. cli 를 빼면 저장된 값 그대로다. 0.4.0: 고른 적이 없으면 서버가 지금 쓸 수 있는 AI 를 고른다(Gemini, Claude, Codex 차례). */
 export interface SecretaryModeReq { enabled: boolean; cli?: CliProvider }
-/** 0.4.1: 비서가 쓸 AI 하나의 상태. login_needed 는 로그인이나 첫 설정이 남은 것, unknown 은 아직 읽지 못한 것이다. */
+/** 0.4.0: 비서가 쓸 AI 하나의 상태. login_needed 는 로그인이나 첫 설정이 남은 것, unknown 은 아직 읽지 못한 것이다. */
 export type SecretaryAiState = "ready" | "not_installed" | "login_needed" | "unknown";
-/** 0.4.1: 고른 적이 없는 프로젝트에 서버가 고른 비서 AI 와 그 근거(states 는 확인한 AI 만). cli 가 null 이면 쓸 수 있는 AI 가 없다. */
+/** 0.4.0: 고른 적이 없는 프로젝트에 서버가 고른 비서 AI 와 그 근거(states 는 확인한 AI 만). cli 가 null 이면 쓸 수 있는 AI 가 없다. */
 export interface SecretaryAiPick { cli: CliProvider | null; states: Partial<Record<CliProvider, SecretaryAiState>> }
 /**
  * 0.3.0: GET·PUT /api/projects/:id/secretary 응답. mode 는 저장된 값(꺼졌어도 고른 cli 가 있다), project 는 그 프로젝트(켰으면 secretary 칸이 있다).
- * 0.4.1: ai 는 대표가 아직 AI 를 고르지 않은 프로젝트에만 있다. GET 의 mode.cli 는 그때 서버가 고른 AI 다(저장하지는 않는다).
+ * 0.4.0: ai 는 대표가 아직 AI 를 고르지 않은 프로젝트에만 있다. GET 의 mode.cli 는 그때 서버가 고른 AI 다(저장하지는 않는다).
  */
 export interface SecretaryModeResult { mode: SecretaryModeSetting; project: Project; ai?: SecretaryAiPick }
 

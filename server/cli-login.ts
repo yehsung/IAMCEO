@@ -663,7 +663,7 @@ export class CliLogins {
   }
 
   /**
-   * 0.4.1: 이 CLI 를 지금 비서로 쓸 수 있는가. 깔려 있지 않으면 바로 답하고, 로그인은 계정 읽기(1분 캐시)를 waitMs 까지만 기다린다.
+   * 0.4.0: 이 CLI 를 지금 비서로 쓸 수 있는가. 깔려 있지 않으면 바로 답하고, 로그인은 계정 읽기(1분 캐시)를 waitMs 까지만 기다린다.
    * 늦으면 마지막으로 읽은 값, 그것도 없으면 unknown 이다. Gemini 는 로그인했어도 agy 첫 설정이 남았으면 세션이 그 화면에서 멈추므로 login_needed 다.
    */
   async readiness(cli: CliAccountCli, waitMs: number): Promise<SecretaryAiState> {

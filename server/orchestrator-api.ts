@@ -98,9 +98,9 @@ export interface OrchestratorApi {
    * 끄면 비서를 잠재우고 총괄을 되돌린다. 켜진 채 cli 만 바꾸면 비서의 AI 도구를 바꾼다(projects.chief_cli 는 그대로).
    */
   setSecretaryMode?(projectId: string, req: import("../shared/types.ts").SecretaryModeReq): Promise<import("../shared/types.ts").SecretaryModeResult>;
-  /** 0.4.1: 비서 AI 를 고른 적이 없는 프로젝트에 서버가 고른 AI(고른 적이 있으면 null). */
+  /** 0.4.0: 비서 AI 를 고른 적이 없는 프로젝트에 서버가 고른 AI(고른 적이 있으면 null). */
   secretaryAi?(projectId: string): Promise<import("../shared/types.ts").SecretaryAiPick | null>;
-  /** 0.4.1: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts). */
+  /** 0.4.0: 그 AI 를 지금 비서로 쓸 수 있는가를 묻는 길. 서버를 꾸릴 때 넣는다(http.ts). */
   secretaryAiState?: ((cli: import("../shared/types.ts").CliProvider) => Promise<import("../shared/types.ts").SecretaryAiState>) | null;
   /** 0.3.0: 팀장별 작업본 설정(PUT /api/projects/:id/worktrees). 쓰기 서버가 아니면 worktree_writes_disabled. */
   setWorktreeMode?(projectId: string, req: import("../shared/types.ts").WorktreeModeReq): Promise<import("../shared/types.ts").WorktreeModeResult>;

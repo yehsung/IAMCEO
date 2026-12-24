@@ -1,4 +1,4 @@
-// 0.4.1: 비서가 쓸 AI 를 고르는 판정(순수 함수). 설정 저장·세션 띄우기는 orchestrator.ts, 설치·로그인 읽기는 cli-login.ts 가 한다.
+// 0.4.0: 비서가 쓸 AI 를 고르는 판정(순수 함수). 설정 저장·세션 띄우기는 orchestrator.ts, 설치·로그인 읽기는 cli-login.ts 가 한다.
 //
 // - 기본은 Gemini 다. 대표가 아직 AI 를 고르지 않았고 Gemini 가 깔려 있지 않거나 로그인되지 않았을 때만 Claude, 그다음 Codex 로 고른다.
 // - 모르는 것(unknown: 읽기가 늦거나 실패)은 못 쓰는 것으로 보지 않는다. Gemini 를 모르면 Gemini 그대로다.

@@ -1443,7 +1443,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     // ---- 0.3.0: 비서 모드. 새 경로라 출시 앱은 부르지 않고, 옛 서버는 404(앱은 capabilities.secretaryMode 를 보고 그 줄을 숨긴다) ----
     // 켜면 비서를 띄우고 총괄을 PM 으로 쉬는 때 다시 연다. 끄면 비서를 잠재우고 총괄을 되돌린다. cli 만 바꾸면 비서의 AI 도구를 바꾼다.
-    // 0.4.1: 고른 적이 없으면 mode.cli 는 지금 쓸 수 있는 AI 다(출시 앱은 이 값을 고른 칸에 보이고 켤 때 그대로 보낸다).
+    // 0.4.0: 고른 적이 없으면 mode.cli 는 지금 쓸 수 있는 AI 다(출시 앱은 이 값을 고른 칸에 보이고 켤 때 그대로 보낸다).
     route("GET", "/api/projects/:id/secretary", async (_req, url, [id]) => {
       strictQuery(url, []);
       activeProject(id!);

@@ -63,6 +63,18 @@ extension APIClient {
     func assignGitHubIssue(projectID: String, number: Int, request body: GitHubIssueAssignRequest) async throws -> Message {
         try await send(project(projectID) + "/github/issues/\(number)/assign", body: body, timeout: 60)
     }
+    func gitHubIssues(projectID: String) async throws -> GitHubIssueList { try await request(project(projectID) + "/github/issues", timeout: 30) }
+    func gitHubThreads(projectID: String, target: String) async throws -> GitHubThreadList {
+        try await request(project(projectID) + "/github/targets/\(Self.segment(target))/threads", timeout: 30)
+    }
+    /// 고른 리뷰 의견을 맡은 팀장에게. 그 사이 풀린 것이 있으면 409 changes_stale.
+    func assignGitHubThreads(projectID: String, target: String, request body: GitHubThreadsAssignRequest) async throws -> Message {
+        try await send(project(projectID) + "/github/targets/\(Self.segment(target))/threads/assign", body: body, timeout: 60)
+    }
+    /// PR 이 합쳐진 뒤 이 Mac 의 기준 브랜치와 그 작업본을 맞춘다.
+    func syncGitHubBase(projectID: String, target: String) async throws -> GitHubSyncResult {
+        try await request(project(projectID) + "/github/targets/\(Self.segment(target))/sync-base", method: "POST", timeout: 120)
+    }
 
     // MARK: 켜 둔 프로그램과 남은 프로그램
     func runs(projectID: String) async throws -> ProgramRunList { try await request(project(projectID) + "/runs") }

@@ -157,6 +157,8 @@ final class AppStore: ProjectManagementStore {
     let schedules = SchedulePanel()
     /// 0.4.0: 지금 프로젝트에서 팀이 켜 둔 프로그램(미리 보기 포함).
     let programs = ProgramsModel()
+    /// 0.4.0: 지금 프로젝트가 GitHub 에 올린 것과 검사 결과.
+    let github = GitHubModel()
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
     var serverSecretaryMode = false
     /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 프로젝트 설정 창의 '팀장별 작업본' 줄을 이것으로 보인다.
@@ -690,7 +692,7 @@ final class AppStore: ProjectManagementStore {
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
-        if !sameServer { serverHostStatus = nil; programs.reset() }
+        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset() }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0

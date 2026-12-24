@@ -47891,6 +47891,482 @@
           }
         }
       }
+    },
+    "맡긴 결과를 확인하지 못했어요. 다시 눌러도 두 번 가지 않아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm it was assigned. Pressing again won't send it twice."
+          }
+        }
+      }
+    },
+    "의견 %lld개를 보냈어요" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sent %lld comment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sent %lld comments"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "의견 %lld개를 보냈어요"
+          }
+        }
+      }
+    },
+    "보낸 결과를 확인하지 못했어요. 다시 눌러도 두 번 가지 않아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm it was sent. Pressing again won't send it twice."
+          }
+        }
+      }
+    },
+    "올렸어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pushed"
+          }
+        }
+      }
+    },
+    "검사 중" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks running"
+          }
+        }
+      }
+    },
+    "검사 통과" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks passed"
+          }
+        }
+      }
+    },
+    "검사 실패, %@%@ 고치는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks failed. %@%@ is fixing them"
+          }
+        }
+      }
+    },
+    "검사 실패" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks failed"
+          }
+        }
+      }
+    },
+    "합쳐졌어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged"
+          }
+        }
+      }
+    },
+    "닫혔어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed"
+          }
+        }
+      }
+    },
+    "검사 없음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No checks"
+          }
+        }
+      }
+    },
+    "확인을 멈췄어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer watching"
+          }
+        }
+      }
+    },
+    "상태를 알 수 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status unknown"
+          }
+        }
+      }
+    },
+    "이 저장소에 올릴 권한이 없어요. 로그인한 계정을 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don't have permission to push to this repository. Check the signed-in account."
+          }
+        }
+      }
+    },
+    "프로젝트가 다른 저장소를 가리켜요. 설정에서 GitHub 연결을 껐다 다시 켜 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The project points to a different repository. Turn the GitHub connection off and on again in settings."
+          }
+        }
+      }
+    },
+    "GitHub에 연결할 수 없어요. 잠시 뒤 다시 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't connect to GitHub. Check again in a moment."
+          }
+        }
+      }
+    },
+    "GitHub 상태를 확인할 수 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't check the GitHub status"
+          }
+        }
+      }
+    },
+    "올린 것 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View pushes"
+          }
+        }
+      }
+    },
+    "이슈 가져오기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import issues"
+          }
+        }
+      }
+    },
+    "아직 올린 것이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing pushed yet"
+          }
+        }
+      }
+    },
+    "팀이 올리려고 하면 먼저 결재로 물어봐요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the team wants to push, you'll be asked to approve it first."
+          }
+        }
+      }
+    },
+    "공개 저장소예요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public repository"
+          }
+        }
+      }
+    },
+    "의견 %lld개 보기" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "View %lld comment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "View %lld comments"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "의견 %lld개 보기"
+          }
+        }
+      }
+    },
+    "GitHub에서 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View on GitHub"
+          }
+        }
+      }
+    },
+    "고른 의견만 팀장에게 보내요. GitHub에서 온 글이라 먼저 읽어 보세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the comments you choose go to the staff member. They come from GitHub, so read them first."
+          }
+        }
+      }
+    },
+    "남은 의견이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No open comments"
+          }
+        }
+      }
+    },
+    "함께 전할 말 (선택)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a note (optional)"
+          }
+        }
+      }
+    },
+    "한 번에 %lld개까지 보낼 수 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can send up to %lld at a time"
+          }
+        }
+      }
+    },
+    "팀장에게 보내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to staff member"
+          }
+        }
+      }
+    },
+    "보냈어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent"
+          }
+        }
+      }
+    },
+    "열려 있는 이슈를 팀에게 일로 맡겨요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hand open issues to the team as work"
+          }
+        }
+      }
+    },
+    "열려 있는 이슈가 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No open issues"
+          }
+        }
+      }
+    },
+    "맡겼어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned"
+          }
+        }
+      }
+    },
+    "일로 맡기기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign as work"
+          }
+        }
+      }
+    },
+    "맡기는 중…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigning…"
+          }
+        }
+      }
+    },
+    "맡기기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign"
+          }
+        }
+      }
+    },
+    "리뷰 의견" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review comments"
+          }
+        }
+      }
+    },
+    "합쳐진 내용 받기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get merged changes"
+          }
+        }
+      }
+    },
+    "메인 컴퓨터에 GitHub CLI(gh)가 없어요. 설치한 뒤 다시 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The GitHub CLI (gh) isn't installed on the main computer. Install it, then check again."
+          }
+        }
+      }
+    },
+    "GitHub 로그인이 필요해요. 메인 컴퓨터의 터미널에서 gh auth login을 실행해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You need to sign in to GitHub. Run gh auth login in Terminal on the main computer."
+          }
+        }
+      }
+    },
+    "합쳐졌어요 · 아직 받지 않았어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged · not here yet"
+          }
+        }
+      }
+    },
+    "기준 브랜치에 받았어요. 팀장의 작업본은 하던 일이 끝난 뒤 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The base branch has the merged changes. Press it again to update the staff member's worktree once their current work is done."
+          }
+        }
+      }
+    },
+    "합쳐진 내용을 받았어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got the merged changes"
+          }
+        }
+      }
+    },
+    "받은 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the update. Check again in a moment."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

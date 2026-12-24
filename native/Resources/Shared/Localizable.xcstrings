@@ -47361,6 +47361,536 @@
           }
         }
       }
+    },
+    "파일 %lld개를 되돌렸어요" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restored %lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restored %lld files"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 %lld개를 되돌렸어요"
+          }
+        }
+      }
+    },
+    "되돌린 결과를 확인하지 못했어요. 다시 누르면 같은 되돌리기를 이어서 확인해요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the restore. Press it again to check the same restore; it won't run twice."
+          }
+        }
+      }
+    },
+    "되돌리기를 취소해 파일 %lld개가 돌아왔어요" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restore undone. %lld file is back."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restore undone. %lld files are back."
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "되돌리기를 취소해 파일 %lld개가 돌아왔어요"
+          }
+        }
+      }
+    },
+    "되돌린 뒤에 파일이 또 바뀌어 취소할 수 없어요. 바뀐 파일은 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files changed again after the restore, so it can't be undone. Nothing was changed."
+          }
+        }
+      }
+    },
+    "보관 기간이 지났거나 이미 취소한 되돌리기예요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This restore has expired or was already undone."
+          }
+        }
+      }
+    },
+    "취소한 결과를 확인하지 못했어요. 다시 눌러 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm the undo. Press it again to check."
+          }
+        }
+      }
+    },
+    "다른 팀장과 함께 고쳐서 되돌릴 수 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be restored because another staff member edited the same files"
+          }
+        }
+      }
+    },
+    "그 뒤에 파일이 다시 바뀌어 되돌릴 수 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be restored because the files changed again later"
+          }
+        }
+      }
+    },
+    "5MB가 넘는 파일이라 되돌릴 수 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be restored because the files are larger than 5 MB"
+          }
+        }
+      }
+    },
+    "보관 기간이 지났어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer kept"
+          }
+        }
+      }
+    },
+    "그때의 파일이 남아 있지 않아요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files from then weren't saved"
+          }
+        }
+      }
+    },
+    "되돌릴 수 있는 파일이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files can be restored"
+          }
+        }
+      }
+    },
+    "다른 팀장도 함께 고친 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also edited by another staff member"
+          }
+        }
+      }
+    },
+    "그 뒤에 다시 바뀐 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed again later"
+          }
+        }
+      }
+    },
+    "5MB가 넘는 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Larger than 5 MB"
+          }
+        }
+      }
+    },
+    "그때의 내용이 남아 있지 않은 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contents from then weren't saved"
+          }
+        }
+      }
+    },
+    "그 자리에 폴더가 생긴 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A folder is now in its place"
+          }
+        }
+      }
+    },
+    "다른 파일을 가리키는 링크" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links to other files"
+          }
+        }
+      }
+    },
+    "git 설정 때문에 내용이 달라질 수 있는 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contents could change because of git settings"
+          }
+        }
+      }
+    },
+    "보관 기간이 지난 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer kept"
+          }
+        }
+      }
+    },
+    "되돌릴 수 없는 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be restored"
+          }
+        }
+      }
+    },
+    "이 지시가 만든 파일이라 지워져요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created by this instruction, so it will be deleted"
+          }
+        }
+      }
+    },
+    "지운 파일이 다시 생겨요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The deleted file comes back"
+          }
+        }
+      }
+    },
+    "지시 전 내용으로 돌아가요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes back to how it was before the instruction"
+          }
+        }
+      }
+    },
+    "지난 지시" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier instructions"
+          }
+        }
+      }
+    },
+    "지난 지시 전으로 파일 되돌리기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore files to before an earlier instruction"
+          }
+        }
+      }
+    },
+    "이 지시 전으로" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go back to before this"
+          }
+        }
+      }
+    },
+    "되돌리는 중…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restoring…"
+          }
+        }
+      }
+    },
+    "파일 %lld개를 되돌릴까요?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restore %lld file?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restore %lld files?"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 %lld개를 되돌릴까요?"
+          }
+        }
+      }
+    },
+    "커밋 기록과 .env 같은 파일은 그대로예요. 되돌린 뒤에도 취소할 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commits and files such as .env stay as they are. You can undo this afterwards."
+          }
+        }
+      }
+    },
+    "파일 %lld개를 되돌려 두었어요" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is restored"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are restored"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 %lld개를 되돌려 두었어요"
+          }
+        }
+      }
+    },
+    "'%@' 전으로 되돌려 두었어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restored to before '%@'"
+          }
+        }
+      }
+    },
+    "취소하는 중…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undoing…"
+          }
+        }
+      }
+    },
+    "되돌리기 취소" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo restore"
+          }
+        }
+      }
+    },
+    "남겨 둔 지시가 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No saved instructions yet"
+          }
+        }
+      }
+    },
+    "이제부터 일하기 전 파일을 14일 동안 남겨 둬요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From now on, files are saved before each instruction and kept for 14 days."
+          }
+        }
+      }
+    },
+    "여러 팀장이 한 폴더에서 일하면 누가 바꾼 파일인지 가릴 수 없어요. 프로젝트 설정에서 팀장별 작업본을 켜면 더 많이 되돌릴 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When several staff members work in one folder, it isn't clear who changed what. Turn on separate worktrees in project settings to restore more files."
+          }
+        }
+      }
+    },
+    "%@%@ 일하는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@%@ is working"
+          }
+        }
+      }
+    },
+    "일이 끝난 뒤 되돌릴 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can restore once the work is done."
+          }
+        }
+      }
+    },
+    "되돌리는 파일 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file to restore"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files to restore"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "되돌리는 파일 %lld개"
+          }
+        }
+      }
+    },
+    "그대로 두는 파일 %lld개 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld kept as is · %2$@"
+          }
+        }
+      }
+    },
+    "이미 기준 브랜치에 들어간 변경이에요. 이 팀장의 파일만 돌아가고, 기준 브랜치는 그대로예요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These changes are already in the base branch. Only this staff member's files go back; the base branch stays as it is."
+          }
+        }
+      }
+    },
+    "그 뒤에 커밋한 내용이 있어요. 커밋은 그대로 두고 파일만 돌아가요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There are commits after this point. The commits stay and only the files go back."
+          }
+        }
+      }
+    },
+    "그 밖에 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld more"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

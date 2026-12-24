@@ -108,6 +108,8 @@ func loadErrorNoun(_ what: String) -> String {
     case "변경": return "changes"
     case "프로그램": return "programs"
     case "실행 기록": return "output"
+    case "지난 지시": return "earlier instructions"
+    case "되돌릴 내용": return "what would be restored"
     case "팀장 만들기 결과": return "result of adding the staff member"
     case "팀장": return "staff member"
     case "승인 창": return "approval prompt"

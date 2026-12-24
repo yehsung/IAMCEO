@@ -632,7 +632,8 @@ struct MemberDetailView: View {
                 let buildWait = store.serverFeatures.buildQueue ? m.buildWait : nil
                 let changed = store.serverFeatures.changes && changes.memberID == m.id ? changes.text : nil
                 let programs = store.usesPrograms ? store.programs.list(in: m.projectId, memberID: m.id) : []
-                if !m.next.isEmpty || queued > 0 || decisions > 0 || buildWait != nil || changed != nil || !programs.isEmpty {
+                let restores = store.usesCheckpoints && m.kind == "worker"
+                if !m.next.isEmpty || queued > 0 || decisions > 0 || buildWait != nil || changed != nil || !programs.isEmpty || restores {
                     VStack(alignment: .leading, spacing: 8) {
                         if !m.next.isEmpty {
                             TeamFactRow(label: String(localized: "다음")) {
@@ -642,9 +643,12 @@ struct MemberDetailView: View {
                         if let buildWait {
                             TeamFactRow(label: String(localized: "빌드")) { BuildWaitLine(memberID: m.id, wait: buildWait) }
                         }
-                        if let changed {
+                        if changed != nil || restores {
                             TeamFactRow(label: String(localized: "변경")) {
-                                ChangesSummaryLink(text: changed, target: changesTarget(m), members: store.members)
+                                VStack(alignment: .leading, spacing: isMac ? 6 : 14) {
+                                    if let changed { ChangesSummaryLink(text: changed, target: changesTarget(m), members: store.members) }
+                                    if restores { RestoreLink(memberID: m.id, name: m.name) }
+                                }
                             }
                         }
                         if !programs.isEmpty {

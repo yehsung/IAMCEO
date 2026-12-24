@@ -135,6 +135,8 @@ import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
 import { openers, type Openers } from "./openers.ts";
+import { countEmptyPromise } from "./empty-promises.ts";
+import { notesOn } from "./project-notes.ts";
 import { mayRecall } from "./recall-may.ts";
 import { maySchedule, talkRoleOf } from "./schedule-tool.ts";
 import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
@@ -7628,6 +7630,7 @@ export class Orchestrator implements OrchestratorApi {
         // 0.3.1(C3): 실행기가 비서의 턴 끝 글을 싣는다. 모드가 꺼진 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남기지 않는다(그때 실행기는 늘 빈 글이었다).
         else if (member.kind !== "secretary") await this.fallbackReport(member, e.finalText, direct, turn);
       } else if (posted && secretaryChat && e.finalText.trim()) this.secretaryPostedFinal(member, turn, e.finalText);
+      if (secretaryChat) countEmptyPromise(this.store, member, turn?.startedAt ?? null);
       // 상태 보고가 사라져 끝난 것으로 읽은 턴은 정말 끝났는지 모른다. 틱이 다시 본다.
       if (!e.inferred) this.openers.turnEnded(member, turn?.deliveries);
     }
@@ -8132,7 +8135,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.4.0: 지침에 넣을 대표에 대한 기억. 기억이 하나도 없어도 적는 법은 싣는다. */
   private ownerMemoryRole(member: Pick<Member, "kind" | "projectId">): Pick<RoleVars, "OWNER_MEMORY"> {
     const items = memoriesFor(this.store, member);
-    return items ? { OWNER_MEMORY: { items } } : {};
+    return items ? { OWNER_MEMORY: { items, ...(notesOn(this.store, member) ? { notes: true as const } : {}) } } : {};
   }
 
   /** 0.4.0(S1): 이 세션의 중간 전달 코드. 띄우는 중이면 새 코드, 떠 있으면 띄울 때의 코드. 코드 없이 뜬 세션에는 그 조각이 없다. */

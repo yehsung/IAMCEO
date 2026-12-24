@@ -2,8 +2,9 @@
 // - 지킬 것은 결정 기록(rule), 대표라는 사람에 대한 것은 owner-memory.ts 다. 진행 상황과 보고에서 뽑은 것은 적지 않는다.
 // - 늘 싣지 않는다. 그 프로젝트의 비서가 recall 로 찾을 때만 나오고, 앱에서는 보고 지운다.
 // - 적는 길은 remember 도구 하나다(remember-project.ts). 이 파일은 표만 다룬다.
-import type { ProjectNote } from "../shared/types.ts";
+import type { Member, ProjectNote } from "../shared/types.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
+import { v040On } from "./project-flow.ts";
 import { cutMemory, markedWith } from "./recall-cuts.ts";
 import { ApiError, type Store } from "./store.ts";
 
@@ -11,6 +12,8 @@ export const NOTE_LIMIT = 100, NOTE_TEXT_MAX = 120, NOTE_WORDS_MAX = 60;
 
 export interface NoteRow { id: string; project_id: string; text: string; words: string; quote: string; source_message_id: string | null; state: "active" | "replaced" | "removed"; replaced_by: string | null; revision: number; created_at: number; updated_at: number }
 type Db = Pick<Store, "db">;
+/** 이 직원이 알아 둘 것을 적고 찾는가. 비서 모드가 켜진 프로젝트의 비서뿐이다. */
+export const notesOn = (store: Pick<Store, "db" | "secretaryModeOn">, member: Pick<Member, "kind" | "projectId">): boolean => member.kind === "secretary" && v040On(store.db, "projectMemory") && store.secretaryModeOn(member.projectId);
 const iso = (ms: number): string => new Date(ms).toISOString();
 export const noteShape = (row: NoteRow): ProjectNote => ({ id: row.id, text: row.text, quote: row.quote, ...(row.source_message_id && row.state !== "removed" ? { messageId: row.source_message_id } : {}), revision: row.revision, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) });
 

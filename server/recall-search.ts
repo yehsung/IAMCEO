@@ -5,6 +5,8 @@
 import type { DecisionItem, DecisionOption, MessageSource, OwnerRequestStage } from "../shared/types.ts";
 import { dayText } from "./delivery-text.ts";
 import { gitHubNote } from "./github-context.ts";
+import { memoryOn } from "./owner-memory-read.ts";
+import { v040On } from "./project-flow.ts";
 import { activeNotes } from "./project-notes.ts";
 import { REQUEST_CLOSED_BY } from "./project-rules.ts";
 import { quoteStays, recallable } from "./recall-cuts.ts";
@@ -182,7 +184,7 @@ export async function searchRecords(store: Store, member: { id: string; projectI
     return hit;
   };
   const secretary = member.id.replace(/'/g, "''"), reads: Record<RecallKind, () => void | Promise<void>> = {
-    note: () => { for (const row of activeNotes(store, projectId)) {
+    note: () => { if (v040On(store.db, "projectMemory") && memoryOn(store)) for (const row of activeNotes(store, projectId)) {
       const text = secretFree(row.text), match = matchWords(`${text}\n${row.words}`, wanted);
       if (match.words) keep({ kind: "note", source: { kind: "note", id: row.id, at: iso(row.created_at) }, match, label: "알아 둘 것", text: said(text) });
     } },

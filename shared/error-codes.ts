@@ -508,6 +508,10 @@ export const ERROR_CODES = {
   sleep_background_program: { ko: "턴은 끝났지만 Codex가 띄운 백그라운드 프로그램이 아직 돌고 있어 잠재우지 않았습니다. 터미널에서 /stop 으로 닫은 뒤 잠재우거나, 그래도 잠재우면 그 프로그램도 함께 끝납니다", en: "The turn ended, but a background program that Codex started is still running, so the staff member wasn't put to sleep. Close it with /stop in the terminal first, or put the staff member to sleep anyway and that program ends too" },
   archive_background_program: { ko: "팀장이 턴은 끝냈지만 Codex가 띄운 백그라운드 프로그램이 아직 돌고 있어 보관할 수 없습니다. 터미널에서 /stop 으로 닫은 뒤 보관하세요", en: "A staff member's turn ended, but a background program that Codex started is still running, so the project can't be archived. Close it with /stop in the terminal, then archive" },
   cli_switch_background_program: { ko: "턴은 끝났지만 Codex가 띄운 백그라운드 프로그램이 아직 돌고 있어 CLI를 바꿀 수 없습니다. 터미널에서 /stop 으로 닫은 뒤 바꾸세요", en: "The turn ended, but a background program that Codex started is still running, so the CLI can't be switched. Close it with /stop in the terminal, then switch the CLI" },
+  note_full: { ko: "알아 둘 것은 100개까지 둘 수 있습니다", en: "You can keep up to 100 project notes" },
+  note_too_long: { ko: "120자까지 적을 수 있습니다", en: "Use up to 120 characters" },
+  note_not_asked: { ko: "대표가 기억하라고 한 말이 아닙니다", en: "You weren't asked to remember this" },
+  forget_not_asked: { ko: "대표가 잊으라고 한 말이 아닙니다", en: "You weren't asked to forget this" },
   // ---- 끝 ----
   // ---- 11-16 핫픽스 C: 턴은 끝났지만 Claude 가 띄운 뒤 작업(워크플로·백그라운드 에이전트·셸)이 남은 팀장(쉬는 중으로 보이고 전달은 받는다) ----
   // 끝내면 그 작업이 죽는다. 넓은 코드(member_working·archive_member_working·cli_switch_busy)는 그대로 두고 reason 칸으로 싣는다.

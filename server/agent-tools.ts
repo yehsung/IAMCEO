@@ -13,7 +13,6 @@ import { itemAnswerText, ITEM_OPTIONS_MAX, ITEMS_MAX, ITEMS_MIN, openItems, risk
 import { serverCards } from "./server-cards.ts";
 import { runTool } from "./runs.ts";
 import { maySchedule, runSchedule, SCHEDULE_DESCRIPTION, ScheduleSchema, type ScheduleToolArgs } from "./schedule-tool.ts";
-import { REMEMBER_DESCRIPTION, RememberSchema, runRemember, type RememberArgs } from "./owner-memory.ts";
 import { mayRemember } from "./owner-memory-read.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { FirstTalkSchema, mayFirstTalk, runFirstTalk, type FirstTalkArgs } from "./first-talk.ts";
@@ -39,6 +38,7 @@ import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems,
 import { checkFile, type OwnerTextArg } from "./flows/text-checks.ts";
 import { RECALL_DESCRIPTION, RECALL_LIMITS, RecallSchema, runRecall, type RecallArgs } from "./recall.ts";
 import { mayRecall } from "./recall-may.ts";
+import { rememberDef, rememberMode, runRemember } from "./remember-tool.ts";
 import { repoFactsLine } from "./repo-facts.ts";
 import { stripControls } from "./text.ts";
 import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./secretary-conversation.ts";
@@ -210,7 +210,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - recall(0.4.0): 지난 기록을 찾는 비서(recall-may.ts mayRecall). 비서의 post 에 sources 칸도 함께 생긴다.
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
+interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean }
 type FlowFlag = Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
@@ -222,6 +222,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
     remember: typeof store?.secretaryModeOn === "function" && mayRemember(store as Store, member),
     first_talk: typeof store?.secretaryModeOn === "function" && mayFirstTalk(store as Store, member),
     recall: typeof store?.secretaryModeOn === "function" && mayRecall(store as Store, member),
+    notes: typeof store?.secretaryModeOn === "function" && rememberMode(store as Store, member).notes,
     interject: flow("interject", lead),
     provisional: flow("provisional", lead || worker || member.kind === "secretary"),
     github: flow("github", lead),
@@ -1367,7 +1368,8 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
     async (orch, member, a: RunToolArgs, signal) => reply(await runTool(orch.store, member, a, signal)),
   ),
   schedule: tool(SCHEDULE_DESCRIPTION, ScheduleSchema, (orch, member, a: ScheduleToolArgs) => reply(runSchedule(orch.store, member, a))),
-  remember: tool(REMEMBER_DESCRIPTION, RememberSchema, (orch, member, a: RememberArgs) => reply(runRemember(orch, member, a))),
+  // 설명과 칸은 켜진 기능마다 다르다(toolFor).
+  remember: tool(rememberDef({ notes: false, forget: false }).description, rememberDef({ notes: false, forget: false }).schema, (orch, member, a: Parameters<typeof runRemember>[2]) => reply(runRemember(orch, member, a))),
   first_talk: tool(FIRST_TALK_DESCRIPTION, FirstTalkSchema, async (orch, member, a: FirstTalkArgs) => reply(await runFirstTalk(orch.store, member, a))),
   recall: tool(RECALL_DESCRIPTION, RecallSchema, async (orch, member, a: RecallArgs) => reply(await runRecall(orch.store, member, a))),
 };
@@ -1443,6 +1445,7 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
  */
 const isFlowTool = (name: ToolName | FlowToolName): name is FlowToolName => name === "github" || name === "run" || (TALK_TOOLS as readonly string[]).includes(name);
 function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName): Tool {
+  if (name === "remember") return { ...FLOW_TOOLS.remember!, ...rememberDef({ notes: flags.notes, forget: flags.recall }) };
   return isFlowTool(name) ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);
 }
 function baseToolFor(member: Member, flags: ToolFlags, name: ToolName): Tool {

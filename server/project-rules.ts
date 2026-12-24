@@ -28,7 +28,7 @@ import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, ty
 import { requireFreshWords } from "./owner-fresh.ts";
 import { talksAsSecretary } from "./hq-secretary.ts";
 import { ownerAddressNotice } from "./owner-address.ts";
-import { mayRemember, memoriesFor, memoriesHash, rememberLater } from "./owner-memory-read.ts";
+import { mayRemember, memoriesFor, memoriesHash, memoryEndedSince, memoryOn, rememberLater } from "./owner-memory-read.ts";
 import { isMemoryNotice, LIST_NOTICE_HEAD, memoryNotice, PAST_NOTICE } from "./owner-memory-text.ts";
 import { ownerWrote } from "./review-notes.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
@@ -778,7 +778,11 @@ export function noteReturnedMemory(store: Store, memberId: string): void {
 export function takeMemoryNotice(store: Store, member: Member): Delivery | null {
   if (!projectRules(store).available()) return null;
   return store.transaction(() => {
-    if (!store.db.query("SELECT 1 FROM project_rule_notices WHERE member_id = ? AND kind = 'memory' LIMIT 1").get(member.id)) return null;
+    if (!store.db.query("SELECT 1 FROM project_rule_notices WHERE member_id = ? AND kind = 'memory' LIMIT 1").get(member.id)) {
+      // 날이 바뀌어 끝난 기억이 있으면 바뀐 것과 같다. 못 보내고 남은 앞 알림은 이것으로 대신한다.
+      if (!mayRemember(store, member) || !memoryOn(store) || !memoryEndedSince(store, member)) return null;
+      withdrawMemoryNotices(store, member.id);
+    }
     dropMemoryNotice(store, member.id);
     // 기억이 바뀐 순간에 보내는 중이던 앞 알림은 이제 끝났다.
     clearPastMemoryNotices(store);

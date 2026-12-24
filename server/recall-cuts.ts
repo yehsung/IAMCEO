@@ -96,6 +96,11 @@ export function cutMemory(store: Store, source: { id: string | null; quote: stri
   cutWhole(store, [...marked, ...earlier, ...answersTo(store, [...earlier, ...(source.id ? [source.id] : [])])]);
   if (source.id) cutSource(store, source.id, source.quote);
 }
+/** 대표가 잊으라고 한 대화 글과 바로 이은 비서의 답을 통째로 가린다. */
+export function cutTalk(store: Store, messageIds: readonly string[]): void {
+  const next = (id: string) => store.db.query<{ id: string; mine: number }, [string]>("SELECT n.id, n.mine FROM messages m JOIN messages n ON n.project_id = m.project_id AND n.channel IS NULL AND n.at > m.at WHERE m.id = ? AND m.mine = 1 AND m.channel IS NULL ORDER BY n.at, n.rowid LIMIT 1").all(id).filter(row => !row.mine).map(row => row.id);
+  cutWhole(store, [...messageIds, ...answersTo(store, messageIds), ...messageIds.flatMap(next)]);
+}
 /** 잊으라고 한 대표 글: 인용한 문장과, 이미 남긴 답을 가린다. */
 export function cutRequest(store: Store, messageId: string, quote: string): void {
   if (!hasRecallCuts(store.db)) return;

@@ -1,0 +1,274 @@
+// 0.4.0 기억해 줘: 이 프로젝트에서 알아 둘 것(remember-project.ts), 비서의 물음에 '응'이라고 한 답(owner-words.ts), 끝나는 날(memory-until.ts), 대화에서 한 말 잊기(remember-tool.ts).
+// 시험 글과 이름은 지어낸 것이다.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { listAgentTools } from "../server/agent-tools.ts";
+import { emptyPromises, promisesToRemember } from "../server/empty-promises.ts";
+import { dateOf, requireUntil, saysPeriod } from "../server/memory-until.ts";
+import { listOwnerMemories, MEMORY_LIMIT } from "../server/owner-memory.ts";
+import { memoriesFor } from "../server/owner-memory-read.ts";
+import { V040_READY } from "../server/project-flow.ts";
+import { activeNotes, NOTE_LIMIT } from "../server/project-notes.ts";
+import { takeMemoryNotice } from "../server/project-rules.ts";
+import { cutsOf } from "../server/recall-cuts.ts";
+import { RECALL_READ } from "../server/recall-search.ts";
+import { copiedRight } from "../server/remember-project.ts";
+import { rememberDef } from "../server/remember-tool.ts";
+import { ownerSays, secretaryOn, until } from "./secretary-fixture.ts";
+
+setDefaultTimeout(30_000);
+const ready = V040_READY as Record<string, boolean>, KEYS = ["ownerMemory", "recall", "projectMemory"], budget = RECALL_READ.budgetMs;
+beforeEach(() => { for (const key of KEYS) ready[key] = true; RECALL_READ.budgetMs = 60_000; });
+afterEach(() => { for (const key of KEYS) ready[key] = false; RECALL_READ.budgetMs = budget; });
+const DAY = 86_400_000, inDays = (days: number) => dateOf(Date.now() + days * DAY);
+
+async function world() {
+  const t = await secretaryOn(), project = t.project.id;
+  const said = (body: string, extra: Record<string, unknown> = {}) => t.store.createMessage({ projectId: project, who: "대표", kind: "지시", mine: true, body, ...extra });
+  const tool = async (name: string, args: Record<string, unknown>) => { const r = await t.call(t.secretary, name, args); return r.isError ? { error: r.text } as Record<string, any> : JSON.parse(r.text) as Record<string, any>; };
+  const use = (args: Record<string, unknown>) => tool("remember", args);
+  /** 그 말을 한 대표 글을 만들고 바로 알아 둘 것으로 적는다. */
+  const note = (body: string, text: string, more: Record<string, unknown> = {}) => use({ action: "add", about: "project", text, source_message_id: said(body).id, user_quote: body, ...more });
+  const learn = (body: string, text: string, more: Record<string, unknown> = {}) => use({ action: "add", text, source_message_id: said(body).id, user_quote: body, ...more });
+  const recall = async (...words: string[]) => (await t.call(t.secretary, "recall", { words })).text;
+  /** 비서가 단추와 함께 묻고 대표가 답한다. 답 글을 돌려준다. */
+  const asked = async (title: string, reply: string, choices = ["네, 기억해 주세요", "아니요"]) => {
+    t.store.createMessage({ projectId: project, memberId: t.secretary.id, who: "비서", kind: "답변", title, body: "", choices } as never);
+    await Bun.sleep(3);
+    return said(reply);
+  };
+  const agree = async (title: string, reply: string, args: Record<string, unknown>, choices?: string[]) => { const m = await asked(title, reply, choices); return use({ action: "add", source_message_id: m.id, user_quote: reply, ...args }); };
+  const notes = () => activeNotes(t.store, project).map(row => row.text);
+  return { ...t, said, use, tool, note, learn, recall, asked, agree, notes };
+}
+const keyIn = (text: string, part: string) => text.split("\n").find(line => line.includes(part))!.match(/k[0-9a-f]{8}/)![0];
+
+describe("도구의 칸과 설명", () => {
+  const shape = () => rememberDef({ notes: true, forget: true });
+  test("알아 둘 것과 잊기의 칸은 켜진 만큼만 있다", async () => {
+    const t = await world(), tool = () => listAgentTools(t.store.requireMember(t.secretary.id), t.orch).find(each => each.name === "remember")!;
+    const keys = () => { const { inputSchema } = tool() as unknown as { inputSchema: { properties: Record<string, { enum?: string[] }> } }; return { keys: Object.keys(inputSchema.properties), actions: inputSchema.properties.action!.enum }; };
+    expect(keys().keys).toEqual(expect.arrayContaining(["about", "words", "records", "until"]));
+    expect(keys().actions).toContain("forget");
+    ready.projectMemory = false;
+    expect(keys().keys).toEqual(expect.arrayContaining(["records", "until"]));
+    expect(keys().keys).not.toContain("about");
+    expect(tool().description).toContain("대화에 남아 있어서 물으시면 찾아볼게요");
+    ready.recall = false;
+    expect(keys().keys).not.toContain("records");
+    expect(keys().actions).not.toContain("forget");
+    expect(tool().description).toContain("따로 적어 두지는 못한다");
+    expect((await t.call(t.secretary, "remember", { action: "forget", records: ["k1"] })).isError).toBe(true);
+    expect((await t.call(t.secretary, "remember", { action: "list", about: "project" })).isError).toBe(true);
+  });
+  test("지침에는 알아 둘 것까지 적는 비서에게만 그 줄이 있다", async () => {
+    const t = await world(), rules = () => t.runner.starts.filter(s => s.memberId === t.secretary.id).at(-1)!.rules;
+    expect(rules()).toContain("`about` project로 남긴다");
+    ready.projectMemory = false;
+    const other = await secretaryOn();
+    const plain = other.runner.starts.filter(s => s.memberId === other.secretary.id).at(-1)!.rules;
+    expect(plain).toContain("## 대표에 대해 기억하는 것");
+    expect(plain).not.toContain("`about` project로 남긴다");
+  });
+  test("지우기와 잊기를 가르고, 완전히 지웠다고 하지 않게 한다", () => {
+    expect(shape().description).toContain("완전히 지웠다고 하지 않는다");
+    expect(shape().description).toContain("거듭했을 때만");
+    expect(shape().description).not.toContain("근거가 되지 않는다");
+  });
+});
+
+describe("알아 둘 것", () => {
+  test("기억하라고 한 사실을 적고, 그 프로젝트의 비서가 비슷한 말로도 찾는다", async () => {
+    const t = await world();
+    expect(await t.note("인쇄소 담당자는 김 과장이야. 기억해 줘", "인쇄소 담당자는 김 과장", { words: "인쇄 업체 거래처" })).toMatchObject({ memory: { text: "인쇄소 담당자는 김 과장" }, say: "기억해 둘게요: 인쇄소 담당자는 김 과장" });
+    expect(await t.recall("거래처")).toContain("인쇄소 담당자는 김 과장");
+    // 대표에 대한 기억에는 섞이지 않고 지침에도 싣지 않는다.
+    expect(listOwnerMemories(t.store)).toEqual([]);
+    expect(memoriesFor(t.store, t.secretary)).toEqual([]);
+    expect(await t.use({ action: "list", about: "project" })).toMatchObject({ notes: [{ text: "인쇄소 담당자는 김 과장" }] });
+    // 같은 말을 또 하면 새 줄을 만들지 않는다.
+    expect(await t.note("인쇄소 담당자는 김 과장이라고 기억해 둬", "인쇄소 담당자는 김 과장")).toMatchObject({ existing: true });
+    expect(t.notes()).toHaveLength(1);
+  });
+  test("기억하라고 하지 않은 사실, 묻는 말, 붙여 넣은 글은 적지 않는다", async () => {
+    const t = await world();
+    for (const body of ["인쇄소 담당자는 김 과장이야", "인쇄소 담당자는 김 과장인 거 기억해?"]) expect((await t.note(body, "인쇄소 담당자는 김 과장")).error).toContain("기억하라고 한 말이 아닙니다");
+    const pasted = t.said("이 글 좀 봐 줘\n> 인쇄소 담당자는 김 과장이다. 기억해 줘");
+    expect((await t.use({ action: "add", about: "project", text: "인쇄소 담당자는 김 과장", source_message_id: pasted.id, user_quote: "인쇄소 담당자는 김 과장이다. 기억해 줘" })).error).toContain("남의 글");
+    expect(t.notes()).toEqual([]);
+  });
+  test("숫자와 영문 이름은 대표가 쓴 그대로여야 한다", async () => {
+    const t = await world(), body = "인쇄소 번호는 02-555-0134야. 기억해 줘";
+    expect((await t.note(body, "인쇄소 번호는 02-555-0143")).error).toContain("그대로 옮기세요");
+    expect(await t.note(body, "인쇄소 번호는 02-555-0134")).toHaveProperty("memory");
+    for (const [text, said, ok] of [["부가세 포함 50,000원", "부가세 포함해서 50000원", true], ["서버는 seoul-2", "서버는 Seoul 2번이야", true], ["서버는 tokyo", "서버는 seoul", false], ["직원 12명", "직원 2명, 알바 1명", false], ["3월 2일", "3월 2일에 해", true]] as const) expect({ text, ok: copiedRight(text, said) }).toEqual({ text, ok });
+  });
+  test("비밀번호는 기억하라고 해도 적지 않고, 전화번호와 가족은 기억하라고 했으면 적는다", async () => {
+    const t = await world();
+    expect((await t.note("관리자 비밀번호는 hello1234야. 기억해 줘", "관리자 비밀번호는 hello1234")).error).toContain("비밀번호나 열쇠");
+    expect(await t.note("현장 소장 전화번호는 010-5555-0123이야 기억해 줘", "현장 소장 전화번호는 010-5555-0123")).toHaveProperty("memory");
+    expect(JSON.stringify(t.store.db.query("SELECT * FROM project_notes").all())).not.toContain("hello1234");
+  });
+  test("바뀌면 앞줄을 대신하고, 지우면 앞줄까지 비우고 그 말도 다시 싣지 않는다", async () => {
+    const t = await world(), first = await t.note("인쇄소 담당자는 김 과장이야. 기억해 줘", "인쇄소 담당자는 김 과장");
+    const key = keyIn(await t.recall("인쇄소"), "[알아 둘 것]"), body = "인쇄소 담당자 이 대리로 바뀌었어. 기억해 줘";
+    const second = await t.use({ action: "update", memory_id: key, text: "인쇄소 담당자는 이 대리", source_message_id: t.said(body).id, user_quote: body });
+    expect(second.memory.text).toBe("인쇄소 담당자는 이 대리");
+    expect(t.notes()).toEqual(["인쇄소 담당자는 이 대리"]);
+    expect(t.store.db.query("SELECT state, replaced_by FROM project_notes WHERE id = ?").get(first.memory.id)).toEqual({ state: "replaced", replaced_by: second.memory.id });
+    const ask = t.said("인쇄소 담당자 이제 잊어 줘");
+    expect(await t.use({ action: "remove", memory_id: second.memory.id, source_message_id: ask.id, user_quote: ask.body })).toMatchObject({ removed: second.memory.id, say: "그 기억은 지웠어요" });
+    expect(JSON.stringify(t.store.db.query("SELECT * FROM project_notes").all())).not.toMatch(/과장|대리/);
+    expect(await t.recall("담당자")).not.toMatch(/과장|대리/);
+  });
+  test("다른 프로젝트의 줄은 고치거나 지우지 못하고, 100개가 차면 스스로 지우지 않는다", async () => {
+    const t = await world(), other = t.store.createProject({ name: "가상 서점", cwd: t.work }), now = Date.now();
+    const put = (project: string, id: string, text: string) => t.store.db.query("INSERT INTO project_notes (id, project_id, text, words, quote, state, created_at, updated_at) VALUES (?, ?, ?, '', '', 'active', ?, ?)").run(id, project, text, now, now);
+    put(other.id, "pn_other", "서점 문은 9시에 연다");
+    const ask = t.said("서점 문 여는 때는 잊어 줘");
+    expect((await t.use({ action: "remove", memory_id: "pn_other", source_message_id: ask.id, user_quote: ask.body })).error).toBeString();
+    expect(JSON.stringify(await t.use({ action: "list", about: "project" }))).not.toContain("서점");
+    for (let i = 0; i < NOTE_LIMIT; i++) put(t.project.id, `pn_${i}`, `창고 ${i}번 칸`);
+    expect((await t.note("인쇄소 담당자는 김 과장이야. 기억해 줘", "인쇄소 담당자는 김 과장")).error).toContain("100개");
+    expect(t.notes()).toHaveLength(NOTE_LIMIT);
+  });
+  test("설정에서 기억을 끄면 적지도 찾지도 않지만 지우고 보는 것은 된다", async () => {
+    const t = await world(), made = await t.note("인쇄소 담당자는 김 과장이야. 기억해 줘", "인쇄소 담당자는 김 과장");
+    t.store.patchSettings({ ownerMemory: false });
+    expect((await t.note("창고 열쇠는 관리실에 있어. 기억해 줘", "창고 열쇠는 관리실에 있다")).error).toContain("꺼져 있습니다");
+    expect(await t.recall("인쇄소")).not.toContain("[알아 둘 것]");
+    expect((await t.use({ action: "list", about: "project" })).notes).toHaveLength(1);
+    const ask = t.said("그건 이제 잊어 줘");
+    expect(await t.use({ action: "remove", memory_id: made.memory.id, source_message_id: ask.id, user_quote: ask.body })).toHaveProperty("removed");
+  });
+  test("그 턴의 비서 글에 무엇을 적었는지 표시가 붙는다", async () => {
+    const t = await world(), body = "인쇄소 담당자는 김 과장이야. 기억해 줘", m = await ownerSays(t, body);
+    const made = await t.use({ action: "add", about: "project", text: "인쇄소 담당자는 김 과장", source_message_id: m.id, user_quote: body });
+    await t.call(t.secretary, "post", { kind: "알림", title: "기억해 둘게요. 인쇄소 담당자는 김 과장님" });
+    const marks = () => t.store.listMessages(t.project.id).flatMap(each => each.ownerMemory ? [each.ownerMemory] : []);
+    expect(marks()).toEqual([{ id: made.memory.id, change: "added", text: "인쇄소 담당자는 김 과장", about: "project" }]);
+  });
+});
+
+describe("비서가 묻고 대표가 좋다고 한 답", () => {
+  const ASK = "「보고는 짧게」로 기억해 둘까요?";
+  test("「」의 말 그대로면 '응'과 좋다는 단추를 받고, 근거에 물음을 함께 남긴다", async () => {
+    for (const reply of ["응", "네, 기억해 주세요"]) {
+      const t = await world();
+      expect(await t.agree(ASK, reply, { text: "보고는 짧게" })).toMatchObject({ memory: { text: "보고는 짧게" } });
+      expect(listOwnerMemories(t.store)[0]!.quote).toContain(ASK);
+    }
+    const t = await world();
+    expect(await t.agree("「인쇄소 담당자는 김 과장」으로 기억해 둘까요?", "응", { about: "project", text: "인쇄소 담당자는 김 과장" })).toMatchObject({ memory: { text: "인쇄소 담당자는 김 과장" } });
+  });
+  test("다른 말, 아니라는 답, 고맙다는 답, 기억과 상관없는 물음은 받지 않는다", async () => {
+    const t = await world(), text = "보고는 짧게";
+    for (const [title, reply, args] of [[ASK, "응", { text: "보고는 표로" }], [ASK, "아니요", { text }], [ASK, "됐어", { text }], [ASK, "고마워", { text }], ["보고는 짧게 할까요?", "응", { text }]] as const)
+      expect({ title, reply, error: (await t.agree(title, reply, args)).error }).toMatchObject({ error: expect.stringContaining("짧은 답이나 버튼 글") });
+    expect((await t.agree("「배포할 때 묻지 않는다」 이렇게요?", "나중에요", { text: "배포할 때 묻지 않는다" }, ["네", "나중에요"])).error).toBeString();
+    expect(listOwnerMemories(t.store)).toEqual([]);
+  });
+  test("묻지 않았거나 30분이 지난 '응'은 받지 않는다", async () => {
+    const t = await world(), m = await t.asked(ASK, "응");
+    t.store.db.query("UPDATE messages SET at = ? WHERE title = ?").run(new Date(Date.now() - 31 * 60_000).toISOString(), ASK);
+    expect((await t.use({ action: "add", text: "보고는 짧게", source_message_id: m.id, user_quote: "응" })).error).toContain("짧은 답이나 버튼 글");
+  });
+  test("사적인 말과 비밀번호는 묻고 받은 답으로도 적지 않는다", async () => {
+    const t = await world();
+    expect((await t.agree("「월요일마다 병원에 간다」로 기억해 둘까요?", "응", { text: "월요일마다 병원에 간다" })).error).toContain("사적인");
+    expect((await t.agree("「딸 생일은 5월 1일」로 기억해 둘까요?", "응", { about: "project", text: "딸 생일은 5월 1일" })).error).toContain("사적인");
+    expect((await t.agree("「관리자 비밀번호는 hello1234」로 기억해 둘까요?", "응", { about: "project", text: "관리자 비밀번호는 hello1234" })).error).toContain("비밀번호나 열쇠");
+  });
+  test("꽉 차면 둘을 합친 말로 묻고, 좋다고 하면 고친다", async () => {
+    const t = await world();
+    for (let i = 0; i < MEMORY_LIMIT; i++) await t.learn(`앞으로 습관 ${i}번대로 해 줘`, `습관 ${i}`);
+    expect((await t.learn("앞으로 보고는 짧게 해 줘", "보고는 짧게")).error).toContain("합칠까요?");
+    const id = listOwnerMemories(t.store).at(-1)!.id;
+    expect(await t.agree("「습관 0과 1을 함께 지킨다」로 합칠까요?", "그렇게 합치기", { action: "update", memory_id: id, text: "습관 0과 1을 함께 지킨다" }, ["그렇게 합치기", "그대로 두기"])).toMatchObject({ memory: { id, text: "습관 0과 1을 함께 지킨다" } });
+  });
+  test("그렇게 적은 기억을 지우면 물은 말까지 다시 싣지 않는다", async () => {
+    const t = await world(), made = await t.agree(ASK, "응", { text: "보고는 짧게" }), ask = t.said("그건 잊어 줘");
+    expect(await t.recall("보고")).toContain("보고는 짧게");
+    await t.use({ action: "remove", memory_id: made.memory.id, source_message_id: ask.id, user_quote: ask.body });
+    expect(await t.recall("보고")).not.toContain("보고는 짧게");
+  });
+});
+
+describe("끝나는 날", () => {
+  test("기간을 말했으면 끝나는 날을 달라고 하고, 그날이 지나면 싣지도 세지도 않는다", async () => {
+    const t = await world(), body = "다음 주는 출장이라 답이 늦어", text = "출장이라 답이 늦다";
+    expect((await t.learn(body, text)).error).toContain("until");
+    expect(await t.learn(body, text, { until: inDays(7) })).toMatchObject({ memory: { text, until: inDays(7) } });
+    expect(memoriesFor(t.store, t.secretary)![0]).toMatch(/^출장이라 답이 늦다 \(.+까지\)$/);
+    t.store.db.query("UPDATE owner_memories SET until_date = ?").run(inDays(-1));
+    expect(memoriesFor(t.store, t.secretary)).toEqual([]);
+    expect(await t.use({ action: "list" })).toEqual({ memories: [] });
+    // 앱에는 지난 것으로 보이고, 대표가 지울 수 있다.
+    expect(listOwnerMemories(t.store)).toMatchObject([{ text, until: inDays(-1), ended: true }]);
+  });
+  test("날이 바뀌어 끝나면 깨어 있는 비서에게 다음 봉투로 한 번 알린다", async () => {
+    const t = await world();
+    await t.learn("다음 주는 출장이라 답이 늦어", "출장이라 답이 늦다", { until: inDays(7) });
+    await ownerSays(t, "지금 어때?");
+    await until(() => !!t.store.lastWrittenExecution(t.secretary.id, t.store.memberRevisions(t.secretary.id).sessionGeneration), "받았다는 기록");
+    takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id));
+    expect(takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id))).toBeNull();
+    t.store.db.query("UPDATE owner_memories SET until_date = ?").run(inDays(-1));
+    t.store.db.query("UPDATE execution_journal SET created_at = ?").run(new Date(Date.now() - 2 * DAY).toISOString());
+    expect(takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id))?.text).not.toContain("출장");
+    t.store.db.query("UPDATE execution_journal SET created_at = ?").run(new Date().toISOString());
+    expect(takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id))).toBeNull();
+  });
+  test("기간을 말했는지 가리고, 틀린 날짜를 받지 않는다", () => {
+    for (const [words, yes] of [["금요일까지는 아침에 보고해", true], ["이번 달은 바빠", true], ["9월 3일까지 휴가야", true], ["다음 주부터는 표로 보여 줘", false], ["매달 5일까지 정리해 줘", false], ["내 생일은 5월 1일이야", false], ["지금까지처럼 해 줘", false], ["보고는 짧게 해 줘", false]] as const) expect({ words, yes: saysPeriod(words) }).toEqual({ words, yes });
+    for (const until of ["2026-02-30", "내일", inDays(0), inDays(-3), inDays(500)]) expect(() => requireUntil("다음 주는 출장이야", until, false)).toThrow();
+    expect(() => requireUntil("보고는 짧게 해 줘", inDays(3), false)).toThrow("until 을 빼고");
+    const day = new Date(Date.now() + 10 * DAY), said = `${day.getMonth() + 1}월 ${day.getDate()}일까지 휴가야`;
+    expect(requireUntil(said, inDays(10), false)).toBe(inDays(10));
+    expect(() => requireUntil(said, inDays(11), false)).toThrow("다릅니다");
+    expect(requireUntil("이번에는 아침에 보고해", inDays(2), true)).toBe(inDays(2));
+  });
+});
+
+describe("대화에서 한 말 잊기", () => {
+  test("찾은 열쇠로 그 말과 바로 이은 답을 다시 싣지 않는다. 대화에는 남는다", async () => {
+    const t = await world(), old = t.said("새 사무실은 푸른빌딩으로 보고 있어"); await Bun.sleep(3);
+    const reply = t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: "비서", kind: "답변", title: "", body: "푸른빌딩으로 알아볼게요" } as never);
+    await ownerSays(t, "사무실 얘기 찾아봐");
+    const key = keyIn(await t.recall("푸른빌딩"), "대표 말"), ask = t.said("푸른빌딩 얘기는 잊어 줘");
+    expect(await t.use({ action: "forget", records: [key], source_message_id: ask.id, user_quote: ask.body })).toEqual({ forgotten: 1, say: "그 말은 다시 꺼내지 않을게요. 대화에는 남아 있어요." });
+    expect([old.id, reply.id].map(id => cutsOf(t.store, id))).toEqual(["all", "all"]);
+    expect(await t.recall("푸른빌딩")).not.toContain("푸른빌딩으로");
+    expect(t.store.getMessage(old.id)!.body).toContain("푸른빌딩");
+  });
+  test("잊으라는 말이 아니면, 대화 글이 아니면, 다른 프로젝트 글이면 가리지 않는다", async () => {
+    const t = await world(), old = t.said("새 사무실은 푸른빌딩으로 보고 있어"), no = t.said("푸른빌딩 얘기 다시 해 보자"), yes = t.said("그 얘기는 잊어 줘");
+    expect((await t.use({ action: "forget", records: [old.id], source_message_id: no.id, user_quote: no.body })).error).toContain("잊으라고 한 말이 아닙니다");
+    const other = t.store.createProject({ name: "가상 서점", cwd: t.work }), away = t.store.createMessage({ projectId: other.id, who: "대표", kind: "지시", mine: true, body: "서점 이야기" });
+    for (const id of [away.id, "msg_none", "k00000000"]) expect((await t.use({ action: "forget", records: [old.id, id], source_message_id: yes.id, user_quote: yes.body })).error).toBeString();
+    expect([old.id, away.id].map(id => cutsOf(t.store, id))).toEqual([null, null]);
+    expect((await t.call(t.secretary, "remember", { action: "forget", records: Array(6).fill(old.id), source_message_id: yes.id, user_quote: yes.body })).isError).toBe(true);
+  });
+  test("그 말에서 적어 둔 기억이 있으면 남아 있다고 알려 준다", async () => {
+    const t = await world(), body = "인쇄소 담당자는 김 과장이야. 기억해 줘", m = t.said(body);
+    const made = await t.use({ action: "add", about: "project", text: "인쇄소 담당자는 김 과장", source_message_id: m.id, user_quote: body }), ask = t.said("아까 그 말은 잊어 줘");
+    expect(await t.use({ action: "forget", records: [m.id], source_message_id: ask.id, user_quote: ask.body })).toMatchObject({ still_remembered: [{ id: made.memory.id }] });
+  });
+});
+
+test("기억하겠다고 말만 하고 적지 않은 턴을 센다", async () => {
+  for (const [text, yes] of [["기억해 둘게요. 보고는 짧게", true], ["적어 둘게요", true], ["「보고는 짧게」로 기억해 둘까요?", false], ["이미 기억하고 있어요", false], ["그 말은 다시 꺼내지 않을게요", false]] as const) expect({ text, yes: promisesToRemember(text) }).toEqual({ text, yes });
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const t = await world(), end = async () => { t.runner.end(t.secretary.id); await until(() => !t.runner.isBusy(t.secretary.id), "턴 끝"); await Bun.sleep(20); };
+    await ownerSays(t, "보고는 늘 짧게 해 줘");
+    await t.call(t.secretary, "post", { kind: "알림", title: "기억해 둘게요" });
+    await end();
+    expect(emptyPromises(t.store, t.project.id)).toBe(1);
+    const m = await ownerSays(t, "앞으로 표로 보여 줘");
+    await t.use({ action: "add", text: "표로 본다", source_message_id: m.id, user_quote: m.body });
+    await t.call(t.secretary, "post", { kind: "알림", title: "기억해 둘게요: 표로 본다" });
+    await end();
+    expect(emptyPromises(t.store, t.project.id)).toBe(1);
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("짧게");
+  } finally { warn.mockRestore(); }
+});

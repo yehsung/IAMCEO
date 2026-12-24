@@ -3,7 +3,7 @@
 // - 켜면 연결 QR 주소의 맨 앞에 https 주소를 싣고, 끄면 이 서버가 만든 설정만 지운다. 443 의 다른 설정은 건드리지 않는다.
 // - HTTPS 주소를 거쳐 온 요청(대리 전달 머리글)은 '이 Mac' 으로 보지 않는다(코드 교체·모두 끊기·HTTPS 켜고 끄기).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bus } from "../server/bus.ts";
@@ -364,6 +364,23 @@ describe("tailscale 명령의 제한 시간", () => {
     expect(await runTailscaleBin(bin, ["cert", "--cert-file", "-", "a b"], 90_000)).toEqual({ code: 3, stdout: "cert|--cert-file|-|a b|끝\n", stderr: "오류\n" });
     expect(await runTailscaleBin(join(dir, "none"), [], 1_000)).toEqual({ code: null, stdout: "", stderr: "", missing: true });
   });
+
+  test("명령이 도는 중에 서버가 끝나면 명령도 묶음째 끝낸다. 다 끝난 뒤에는 걸어 둔 것이 없다", async () => {
+    const pidFile = join(dir, "pid-exit"), bin = fake("long", `sleep 20 &\necho $! > '${pidFile}.new'\nmv '${pidFile}.new' '${pidFile}'\nwait`);
+    const code = `const { runTailscaleBin } = await import(${JSON.stringify(join(import.meta.dir, "../server/tailnet-https.ts"))});
+      process.on("SIGTERM", () => process.exit(0));
+      await runTailscaleBin(${JSON.stringify(bin)}, [], 60_000);`;
+    const server = Bun.spawn([process.execPath, "-e", code], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+    for (let i = 0; i < 500 && !existsSync(pidFile); i++) await Bun.sleep(20);
+    const child = Number(readFileSync(pidFile, "utf8"));
+    expect(() => process.kill(child, 0)).not.toThrow();
+    server.kill("SIGTERM");
+    expect(await server.exited).toBe(0);
+    expect(await gone(child)).toBe(true);
+    const before = process.listenerCount("exit");
+    await Promise.all([runTailscaleBin(fake("quick", "exit 0"), [], 5_000), runTailscaleBin(fake("stuck", "sleep 6"), [], 300)]);
+    expect(process.listenerCount("exit")).toBe(before);
+  }, 30_000);
 
   test("많은 출력도 빠짐없이 받는다", async () => {
     const result = await runTailscaleBin(fake("big", `/usr/bin/head -c 3000000 /dev/zero | /usr/bin/tr '\\0' a`), [], 30_000);

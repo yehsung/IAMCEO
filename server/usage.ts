@@ -646,7 +646,7 @@ export function readUsageLimits(db: Database, now = Date.now(), { keepReset = fa
     .sort((a, b) => a.provider.localeCompare(b.provider) || (a.windowMinutes ?? 0) - (b.windowMinutes ?? 0) || a.window.localeCompare(b.window));
 }
 
-/** 이만큼 못 본 한도는 보이지 않는다: 쓰지 않게 된 도구나 요금제가 바뀌어 더는 오지 않는 창이 '초기화됨'으로 남지 않게. */
+/** 초기화됐거나 초기화 시각을 모르는 한도는 이만큼 못 보면 보이지 않는다: 쓰지 않게 된 도구나 더는 오지 않는 창이 '초기화됨'으로 남지 않게. */
 const LIMIT_SEEN_MS = 3 * 86_400_000;
 /** 창의 길이(분). Gemini 는 길이를 알려 주지 않아 묶음 ID 의 끝으로 안다(gemini-quota.ts). 모르면 null. */
 function limitMinutes({ provider, window, windowMinutes }: UsageLimitWindow): number | null {
@@ -654,13 +654,27 @@ function limitMinutes({ provider, window, windowMinutes }: UsageLimitWindow): nu
   return /-5h$/i.test(window) ? 300 : /-weekly$/i.test(window) ? 10_080 : null;
 }
 /**
- * 화면에 보일 한도: 위젯(glance.ts)과 앱의 모든 화면이 같은 기준을 쓴다. 3일 안에 본 창만이고, 초기화된 창은 지난 resetsAt 그대로 남긴다(앱이 '초기화됨'으로 보인다).
- * 초기화 시각을 모르는 창은 본 지 창의 길이만큼 지나면 끝난 것으로 보고 뺀다.
+ * 화면에 보일 한도(readUsageLimits 의 keepReset 값을 받는다): 위젯(glance.ts)과 앱의 모든 화면이 같은 기준을 쓴다.
+ * - 초기화 시각이 아직 오지 않은 창은 오래전에 봤어도 남긴다: 한도를 다 써서 멈춘 AI 는 새 값이 오지 않지만 여전히 막혀 있다.
+ * - 초기화된 창은 지난 resetsAt 그대로 남긴다(앱이 '초기화됨'으로 보인다). 초기화 시각을 모르는 창은 본 때부터 창의 길이가 지나면 그때 초기화된 것으로 채운다.
+ * - 그 둘은 3일까지만 남긴다. 다만 그 AI 를 마지막으로 읽었을 때 함께 온 창이고 아직 지금 것인 창이 있으면 그 창과 함께 남는다(한 창만 먼저 사라지지 않게).
+ * - 초기화되고 창의 길이만큼 지난 뒤에 같은 AI 의 다른 창만 새로 읽혔으면, 쓰는데도 오지 않는 창이므로(요금제가 바뀜) 바로 뺀다.
  */
 export function shownLimits(limits: readonly UsageLimitWindow[], now: number): UsageLimitWindow[] {
-  return limits.filter(one => {
-    const age = now - Date.parse(one.observedAt), minutes = limitMinutes(one);
-    return age <= LIMIT_SEEN_MS && (one.resetsAt !== null || minutes === null || age <= minutes * 60_000);
+  const newest = new Map<CliProvider, number>(), live = new Set<CliProvider>();
+  for (const one of limits) {
+    newest.set(one.provider, Math.max(newest.get(one.provider) ?? 0, Date.parse(one.observedAt)));
+    if (one.resetsAt !== null && Date.parse(one.resetsAt) > now) live.add(one.provider);
+  }
+  return limits.flatMap((one): UsageLimitWindow[] => {
+    const seen = Date.parse(one.observedAt), latest = newest.get(one.provider) ?? seen, minutes = limitMinutes(one);
+    const resets = one.resetsAt === null ? null : Date.parse(one.resetsAt);
+    if (resets !== null && resets > now) return [one];
+    if (now - seen > LIMIT_SEEN_MS && !(live.has(one.provider) && seen === latest)) return [];
+    if (minutes === null) return [one];
+    const length = minutes * 60_000;
+    if (resets !== null) return latest > seen && latest >= resets + length ? [] : [one];
+    return [seen + length <= now ? { ...one, resetsAt: new Date(seen + length).toISOString() } : one];
   });
 }
 /** `/api/usage`·`/api/host` 의 limitWindows. */

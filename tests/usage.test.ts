@@ -285,15 +285,32 @@ describe("화면에 보일 한도(shownLimits)", () => {
     ({ provider, window, windowMinutes, usedPct: 50, observedAt: new Date(NOW - seenAgo).toISOString(), resetsAt: resetsIn === null ? null : new Date(NOW + resetsIn).toISOString() });
   const shown = (...limits: UsageLimitWindow[]) => shownLimits(limits, NOW).map(one => one.window);
 
-  test("초기화된 창은 남고, 3일 넘게 오지 않는 창은 초기화됐든 아니든 빠진다", () => {
+  test("초기화된 창은 남고, 3일 넘게 오지 않으면 빠진다", () => {
     expect(shown(limit("gemini", "gemini-weekly", null, HOUR, -1000), limit("gemini", "gemini-5h", null, HOUR, HOUR))).toEqual(["gemini-weekly", "gemini-5h"]);
     expect(shown(limit("claude", "five_hour", 300, 3 * DAY, -2 * DAY))).toEqual(["five_hour"]);
-    expect(shown(limit("claude", "five_hour", 300, 3 * DAY + 1, -2 * DAY), limit("claude", "seven_day", 10_080, 3 * DAY + 1, DAY))).toEqual([]);
+    expect(shown(limit("claude", "five_hour", 300, 3 * DAY + 1, -2 * DAY), limit("codex", "secondary", 10_080, 3 * DAY + 1, null))).toEqual([]);
   });
-  test("초기화 시각을 모르면 창의 길이만큼만 남는다. Gemini 는 묶음 ID 로 길이를 안다", () => {
-    expect(shown(limit("codex", "primary", 300, 4.9 * HOUR, null), limit("codex", "secondary", 10_080, 60 * HOUR, null), limit("gemini", "gemini-5h", null, 4.9 * HOUR, null), limit("gemini", "3p-weekly", null, 60 * HOUR, null)))
-      .toEqual(["primary", "secondary", "gemini-5h", "3p-weekly"]);
-    expect(shown(limit("codex", "primary", 300, 5.1 * HOUR, null), limit("gemini", "gemini-5h", null, 5.1 * HOUR, null), limit("gemini", "3p-5h", null, 5.1 * HOUR, null))).toEqual([]);
+  test("아직 초기화되지 않은 창은 3일 넘게 못 봤어도 남고, 그때 함께 읽은 창도 같이 남는다", () => {
+    expect(shown(limit("gemini", "gemini-weekly", null, 5 * DAY, DAY))).toEqual(["gemini-weekly"]);
+    expect(shown(limit("gemini", "gemini-5h", null, 5 * DAY, -4 * DAY), limit("gemini", "gemini-weekly", null, 5 * DAY, DAY))).toEqual(["gemini-5h", "gemini-weekly"]);
+    // 그 뒤의 표본에 오지 않은 창과 다른 AI 의 창은 3일이면 빠진다.
+    expect(shown(limit("claude", "seven_day_opus", 10_080, 5 * DAY, -4 * DAY), limit("claude", "seven_day", 10_080, 4 * DAY, DAY), limit("codex", "primary", 300, 4 * DAY, -4 * DAY))).toEqual(["seven_day"]);
+  });
+  test("요금제에서 없어진 창은 같은 AI 의 다른 창이 초기화 뒤 창의 길이만큼 지나 새로 읽히면 바로 빠진다", () => {
+    expect(shown(limit("claude", "five_hour", 300, 6 * HOUR, -5.5 * HOUR), limit("claude", "seven_day", 10_080, 0, DAY))).toEqual(["seven_day"]);
+    expect(shown(limit("claude", "five_hour", 300, 6 * HOUR, -4.5 * HOUR), limit("claude", "seven_day", 10_080, 0, DAY))).toEqual(["five_hour", "seven_day"]);
+    // 아무 창도 새로 읽히지 않았으면 쓰지 않은 것일 뿐이다. 다른 AI 의 새 값은 근거가 아니다.
+    expect(shown(limit("claude", "five_hour", 300, 20 * HOUR, -19 * HOUR), limit("claude", "seven_day", 10_080, 20 * HOUR, DAY), limit("codex", "primary", 300, 0, HOUR))).toEqual(["five_hour", "seven_day", "primary"]);
+  });
+  test("초기화 시각을 모르는 창은 본 때부터 창의 길이가 지나면 그때 초기화된 것으로 싣는다. Gemini 는 묶음 ID 로 길이를 안다", () => {
+    const early = [limit("codex", "primary", 300, 4.9 * HOUR, null), limit("gemini", "gemini-5h", null, 4.9 * HOUR, null), limit("gemini", "gemini-weekly", null, 60 * HOUR, null)];
+    expect(shownLimits(early, NOW)).toEqual(early);
+    const late = [limit("codex", "primary", 300, 5.1 * HOUR, null), limit("gemini", "gemini-5h", null, 5.1 * HOUR, null), limit("gemini", "gemini-weekly", null, 5.1 * HOUR, DAY)];
+    const ended = new Date(NOW - 5.1 * HOUR + 5 * HOUR).toISOString();
+    expect(shownLimits(late, NOW)).toEqual([{ ...late[0]!, resetsAt: ended }, { ...late[1]!, resetsAt: ended }, late[2]!]);
+    // 길이도 초기화 시각도 모르는 묶음은 본 그대로 3일까지.
+    const unknown = limit("gemini", "gemini-daily", null, 60 * HOUR, null);
+    expect(shownLimits([unknown], NOW)).toEqual([unknown]);
   });
 });
 

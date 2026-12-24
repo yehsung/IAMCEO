@@ -143,12 +143,23 @@ struct UsageGroup: View {
         SettingsRow(String(localized: "합계"), hint: UsageText.totalHint(report)) { UsageValue(amounts: report.totals) }
         ForEach(UsageText.limitGroups(report.limits)) { group in
             RowDivider(inset: 0)
-            SettingsRow(UsageText.limitsTitle(group), hint: UsageText.limitsHint(group)) {
+            // iPhone 은 제목 아래에 둔다: "5시간 초기화됨 · 주간 초기화됨"은 제목 옆에 들어가지 않는다.
+            SettingsRow(UsageText.limitsTitle(group), hint: UsageText.limitsHint(group), stacksOnPhone: true) {
+                let value = UsageText.limitsValue(group)
+                Group {
+                    if isMac {
+                        Text(value).lineLimit(1).fixedSize()
+                    } else {
+                        // 큰 글자에서 한 줄을 넘으면 창마다 한 줄.
+                        ViewThatFits(in: .horizontal) {
+                            Text(value).lineLimit(1)
+                            Text(value.replacingOccurrences(of: " · ", with: "\n")).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .font(SetupFont.value).monospacedDigit()
                 // 80% 를 넘은 창이 있으면 주의 색. 값은 CLI 가 보고한 사용률 그대로다.
-                Text(UsageText.limitsValue(group))
-                    .font(SetupFont.value).monospacedDigit()
-                    .foregroundStyle(group.limits.contains { ($0.used(at: Date()) ?? 0) >= 80 } ? CE.attention : CE.ink)
-                    .lineLimit(1).fixedSize()
+                .foregroundStyle(group.limits.contains { ($0.used(at: Date()) ?? 0) >= 80 } ? CE.attention : CE.ink)
             }
         }
         RowDivider(inset: 0)

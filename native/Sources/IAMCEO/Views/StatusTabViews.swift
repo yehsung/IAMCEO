@@ -30,8 +30,7 @@ enum StatusLimits {
 }
 
 #if os(macOS)
-/// '현황' 칸의 두 단: 왼쪽 메인 컴퓨터, 오른쪽 AI 한도. 두 쪽이 같은 줄(이름·값, 막대, 아래 글)이라 높이가 맞고,
-/// 값이 오기 전에도 이 서버에서 지난번에 그린 만큼 같은 높이의 자리를 둔다.
+/// '현황' 칸의 두 단: 왼쪽 메인 컴퓨터, 오른쪽 AI 한도. 값이 오기 전에도 이 서버에서 지난번에 그린 만큼 같은 높이의 자리를 둔다.
 struct StatusMachine: View {
     @Environment(AppStore.self) private var store
     let panel: HostStatusPanel
@@ -96,32 +95,26 @@ struct StatusMachine: View {
 }
 
 /// 한 AI 의 한도: 창마다 제 막대를 늘 같은 자리(5시간, 주간)에 나란히 둔다. 어느 창이 더 찼는지에 따라 막대의 주인이 바뀌지 않는다.
-/// 이름 · 막대 · 아래 글의 세 줄이라 왼쪽 단의 HostGauge 와 높이가 같다.
+/// 막대 하나의 폭이 109pt 뿐이라 이름과 사용률은 막대 위, 초기화까지 남은 시간은 막대 아래에 둔다: 한 줄에 두면
+/// 두 자릿수나 100% 일 때 남은 시간이 들어가지 않는다. 남은 시간을 모르거나 초기화된 창도 그 줄의 자리는 남긴다.
 private struct StatusLimitGauge: View {
     let row: HostLimitRow
     /// 부르는 쪽이 넘긴다: 값이 그대로여도 1분마다 남은 시간이 흐른다.
     let now: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(providerName(row.cli)).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2).lineLimit(1)
                 Spacer(minLength: 4)
                 if let age = HostStatusText.limitAge(row.windows, now: now) {
                     Text(verbatim: age).font(CEFont.meta).monospacedDigit().foregroundStyle(CE.ink3).lineLimit(1)
                 }
-                // HostGauge 의 값 글자가 정하는 줄 높이를 맞춘다.
-                Text(verbatim: " ").font(CEFont.rowTitle).lineLimit(1).frame(width: 0).accessibilityHidden(true)
             }
             HStack(alignment: .top, spacing: 14) {
-                if row.windows.isEmpty { bar(nil) { Text(verbatim: "—").foregroundStyle(CE.ink2) } }
+                if row.windows.isEmpty { bar(nil, reset: nil) { Text(verbatim: "—").foregroundStyle(CE.ink2) } }
                 ForEach(row.windows) { window in
-                    bar(window.used(at: now)) {
-                        ViewThatFits(in: .horizontal) {
-                            caption(window, reset: HostStatusText.resetText(window, long: false, now: now), now: now).fixedSize()
-                            caption(window, reset: nil, now: now)
-                        }
-                    }
+                    bar(window.used(at: now), reset: HostStatusText.resetText(window, long: false, now: now)) { title(window) }
                 }
             }
         }
@@ -129,21 +122,22 @@ private struct StatusLimitGauge: View {
         .layoutProbe("host.gauge.limit.\(row.cli)")
     }
 
-    private func bar<Caption: View>(_ used: Double?, @ViewBuilder caption: () -> Caption) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func bar<Title: View>(_ used: Double?, reset: String?, @ViewBuilder title: () -> Title) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            title()
             HostMeter(value: used, level: HostLevel(pct: used))
-            caption().font(CEFont.meta).monospacedDigit().lineLimit(1)
+            Text(verbatim: reset ?? " ").foregroundStyle(CE.ink3).accessibilityHidden(reset == nil)
         }
+        .font(CEFont.meta).monospacedDigit().lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// "주간 96% 3일 뒤", "주간 초기화됨".
-    private func caption(_ window: UsageLimitWindow, reset: String?, now: Date) -> some View {
+    /// "주간 96%", "주간 초기화됨".
+    private func title(_ window: UsageLimitWindow) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(UsageText.windowLabel(window) ?? window.window).foregroundStyle(CE.ink2)
             Text(UsageText.used(window, now: now)).fontWeight(.semibold)
                 .foregroundStyle(HostLevel(pct: window.used(at: now)).tone?.color ?? CE.ink).fixedSize()
-            if let reset { Text(verbatim: reset).foregroundStyle(CE.ink3) }
         }
     }
 }

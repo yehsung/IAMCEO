@@ -246,9 +246,12 @@ describe("끝나는 날", () => {
     expect(takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id))).toBeNull();
   });
   test("기간을 말했는지 가리고, 틀린 날짜를 받지 않는다", () => {
-    for (const [words, yes] of [["금요일까지는 아침에 보고해", true], ["이번 달은 바빠", true], ["9월 3일까지 휴가야", true], ["다음 주부터는 표로 보여 줘", false], ["매달 5일까지 정리해 줘", false], ["내 생일은 5월 1일이야", false], ["지금까지처럼 해 줘", false], ["보고는 짧게 해 줘", false]] as const) expect({ words, yes: saysPeriod(words) }).toEqual({ words, yes });
+    for (const [words, yes] of [["금요일까지는 아침에 보고해", true], ["이번 달은 바빠", true], ["9월 3일까지 휴가야", true], ["다음 주부터는 표로 보여 줘", false], ["매달 5일까지 정리해 줘", false], ["내 생일은 5월 1일이야", false], ["지금까지처럼 해 줘", false], ["보고는 짧게 해 줘", false],
+      ["앞으로 주간 보고는 금요일까지 보내 줘", false], ["나는 평소에 늦게까지 일해. 주말까지 일하는 편이야", false], ["보통 월말까지 정리해", false], ["앞으로 보고서는 25일까지 보내 줘", false], ["25일까지 휴가야", true], ["앞으로 1월 3일까지는 아침에 보고해", true], ["평소처럼 해 줘. 금요일까지는 답이 늦어", true], ["앞으로 다음 주까지는 표로 보여 줘", true]] as const) expect({ words, yes: saysPeriod(words) }).toEqual({ words, yes });
     for (const until of ["2026-02-30", "내일", inDays(0), inDays(-3), inDays(500)]) expect(() => requireUntil("다음 주는 출장이야", until, false)).toThrow();
     expect(() => requireUntil("보고는 짧게 해 줘", inDays(3), false)).toThrow("until 을 빼고");
+    // 글자로 가릴 수 없는 말은 끝나는 날을 달라고 하지 않고, 주면 받는다.
+    expect([requireUntil("앞으로 금요일까지는 답이 늦어", undefined, false), requireUntil("앞으로 금요일까지는 답이 늦어", inDays(3), false)]).toEqual([null, inDays(3)]);
     const day = new Date(Date.now() + 10 * DAY), said = `${day.getMonth() + 1}월 ${day.getDate()}일까지 휴가야`;
     expect(requireUntil(said, inDays(10), false)).toBe(inDays(10));
     expect(() => requireUntil(said, inDays(11), false)).toThrow("다릅니다");

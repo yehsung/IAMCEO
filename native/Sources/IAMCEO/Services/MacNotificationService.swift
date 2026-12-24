@@ -482,7 +482,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         // 받는 이 없음 = 기본 칸의 직원(총괄, 0.3.0 비서 모드면 비서). 그 직원의 글 알림은 기본 칸을 보는 동안 띄우지 않는다.
         let chatTarget: String? = router.chatTarget ?? store.frontMember?.id
         let member = router.shownMemberID ?? router.terminalMemberID
-        let shown = MacNotificationPolicy.ShownPlaces(places: Set(Destination.allCases.filter(router.shows)), decisionID: router.shownDecisionID,
+        let shown = MacNotificationPolicy.ShownPlaces(places: Set(Destination.allCases.filter { router.shows($0) }), decisionID: router.shownDecisionID,
                                                       memberID: member, chatTarget: chatTarget, covered: !router.panels && member != nil)
         return MacNotificationPolicy.isVisible(target, frontmost: frontmost, projectID: store.selectedProjectID, shown: shown)
     }

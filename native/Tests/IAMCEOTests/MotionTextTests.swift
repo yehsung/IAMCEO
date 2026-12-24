@@ -27,12 +27,12 @@ final class MotionTextTests: XCTestCase {
         }
     }
 
-    /// 기준은 세 칸 뼈대를 넣은 때의 수다. 줄이면 이 수도 함께 낮춘다.
+    /// 기준은 세 칸 화면의 네 칸을 모두 넣은 때의 수다. 줄이면 이 수도 함께 낮춘다.
     func testTimingsOutsideTheTokensDoNotGrow() throws {
         var count = 0
         let files = try XCTUnwrap(FileManager.default.enumerator(at: Self.sources, includingPropertiesForKeys: nil))
         for case let url as URL in files where url.pathExtension == "swift" && url.lastPathComponent != "Motion.swift" { count += try matches(Self.timing, in: code(url)) }
-        XCTAssertLessThanOrEqual(count, 117)
+        XCTAssertLessThanOrEqual(count, 85)
     }
 
     @MainActor func testRememberedBlocksMatchAFreshReading() {

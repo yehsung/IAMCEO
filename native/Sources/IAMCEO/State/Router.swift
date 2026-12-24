@@ -176,8 +176,6 @@ final class Router {
     var ownerMemory = false
     /// 0.4.0: 비서 답의 '원래 기록' 한 장. 뒤 화면은 그대로 둔다.
     var recordSource: RecordSourceSelection?
-    /// 0.4.1: 옛 요청판 칸은 '지금' 칸이 되었다. RequestBoardView 의 옛 칸이 걷힐 때까지만 남는다.
-    var requestBoardOpen = false
     /// 0.3.1(A8): 요청판 시트(iPhone, 옛 화면의 Mac). 머리 상태 줄·요청 카드·프로젝트 메뉴가 연다.
     var requestBoardSheet = false
     /// 0.3.1(A3·A8): 요청판에서 펼칠 요청 id(대화 안 요청 카드를 누르면). 요청판이 그 줄을 펼친 뒤 지운다.
@@ -542,8 +540,6 @@ final class Router {
     }
     /// 0.3.5: 항목 목록에서 글·자료·결재로 갈 때 그 목록이 든 시트를 닫는다(시트가 가리면 옮겨 간 화면이 보이지 않는다).
     func leaveRequestItems() { requestItems = nil; requestBoardSheet = false; pendingDecisions = false }
-    /// RequestBoardView 의 옛 머리 단추가 걷힐 때까지만 남는다.
-    func toggleRequestBoard() { openRequestBoard() }
 
     // MARK: 아잉이 화면(0.4.0)
 

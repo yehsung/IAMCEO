@@ -169,6 +169,9 @@ struct InboxView: View {
         .onPreferenceChange(InboxCardFrames.self) { frames in rememberScroll(frames) }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.refresh() }
+        // iPhone: 답이 닿으면 성공, 못 닿으면 오류를 한 번 느끼게 한다. 방문이 끝나 비울 때는 울리지 않는다.
+        .sensoryFeedback(.success, trigger: session.answeredHere.count) { old, new in new > old }
+        .sensoryFeedback(.error, trigger: session.cardErrors.count) { old, new in new > old }
     }
 
     private func rememberScroll(_ frames: [String: CGRect]) {

@@ -185,7 +185,7 @@ private struct ChatConversation: View {
     }
     /// 행을 셈할 재료. 몸체를 다시 계산할 때마다 만들지만 견주기만 하고, 셈은 달라졌을 때만 한다.
     private var rowInput: ChatRowInput {
-        let secretaryThread = scope.isSecretaryThread, look = look
+        let secretaryThread = scope.isSecretaryThread, look = self.look
         // 0.3.1(A3): 대화 안 요청 카드. 새 서버(capabilities.secretaryChat)의 비서 칸만, 보관함은 빼고.
         let cards = scope.mode != nil && secretaryThread && store.serverSecretaryChat && !store.isArchive
         let messenger = secretaryThread && look.messenger

@@ -871,9 +871,6 @@ private struct FilePanelReader: View {
                     .frame(maxWidth: 360).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background {
-            Button("뒤로", action: back).keyboardShortcut("[", modifiers: .command).disabled(!showing).hidden()
-        }
         .onAppear { if byKey { stage.takesFocus = true } }
         .onChange(of: router.panelOrigins[.files], initial: true) { _, next in if showing { origin = next } }
         .sheet(isPresented: $enlarged) { if let file { FileLargeView(file: file) } }

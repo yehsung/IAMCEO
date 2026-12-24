@@ -57,7 +57,7 @@ extension EnvironmentValues {
     @Entry var sidePanel: SidePanel? = nil
     /// 덮는 화면이 입력칸을 가린다(옛 화면의 서랍, 세 칸의 덮는 칸).
     @Entry var composerCovered = false
-    /// 칸이 밀리는 동안. 사무실과 웹 자료가 쉰다. 칸 쪽에만 붙인다.
+    /// 칸이 밀리는 동안. 사무실이 쉰다. 칸 쪽에만 붙인다.
     @Entry var panelMoving = false
     /// 대화가 640 보다 넓다: 여백 40, 말풍선 480. 아니면 20 과 400.
     @Entry var chatRoomy = true

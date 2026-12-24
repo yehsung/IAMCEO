@@ -37,7 +37,7 @@ import AppKit
         step = { [weak chat] time in
             guard let chat, let document = chat.documentView else { return }
             let clip = chat.contentView
-            let next = min(max(0, clip.bounds.minY + pointsPerSecond * time), max(0, document.frame.height - clip.bounds.height))
+            let next = min(max(0, clip.bounds.minY + pointsPerSecond * CGFloat(time)), max(0, document.frame.height - clip.bounds.height))
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: next))
             chat.reflectScrolledClipView(clip)
         }

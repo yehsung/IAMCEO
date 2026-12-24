@@ -118,7 +118,7 @@ struct MacComposerTextView: NSViewRepresentable {
         // SwiftUI 는 한 번 그릴 때 같은 폭을 여러 번 묻는다. 마지막 넷은 다시 재지 않는다.
         if let known = measured.first(where: { $0.width == width && $0.text.utf8.elementsEqual(text.utf8) }) { return CGSize(width: width, height: known.height) }
         let height = freshHeight(text: text, width: width)
-        measured = [(text, width, height)] + measured.prefix(3)
+        measured = [(text: text, width: width, height: height)] + Array(measured.prefix(3))
         return CGSize(width: width, height: height)
     }
     private static var measured: [(text: String, width: CGFloat, height: CGFloat)] = []

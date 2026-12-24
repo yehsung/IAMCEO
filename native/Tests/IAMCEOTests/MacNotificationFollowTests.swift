@@ -100,7 +100,7 @@ private final class FollowServer: @unchecked Sendable {
 
     /// 0.4.1 세 칸: 화면에 펼쳐 둔 결재와 늘 보이는 비서 대화는 조용히, 그 밖은 결재함이 열려 있어도 알린다.
     private func shown(_ router: Router, front: String = "s") -> MacNotificationPolicy.ShownPlaces {
-        MacNotificationPolicy.ShownPlaces(places: Set(Destination.allCases.filter(router.shows)), decisionID: router.shownDecisionID,
+        MacNotificationPolicy.ShownPlaces(places: Set(Destination.allCases.filter { router.shows($0) }), decisionID: router.shownDecisionID,
                                           memberID: router.shownMemberID, chatTarget: router.chatTarget ?? front, covered: false)
     }
     private func hides(_ target: PushTarget, _ router: Router, project: String = "p") -> Bool {

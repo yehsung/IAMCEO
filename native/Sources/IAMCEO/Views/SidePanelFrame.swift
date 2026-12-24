@@ -138,7 +138,7 @@ struct SidePanelStack<Root: View, Detail: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.ceTabVisible, tabVisible && rootDrawn)
                 .ceSlide(reduceMotion ? 0 : -0.3 * width * depth)
-                .opacity(rootDrawn ? reduceMotion ? 1 - depth : 1 : 0)
+                .opacity(rootDrawn ? reduceMotion ? Double(1 - depth) : 1 : 0)
                 .allowsHitTesting(!inside)
                 .disabled(inside && !moving)
                 .accessibilityHidden(inside)
@@ -148,7 +148,7 @@ struct SidePanelStack<Root: View, Detail: View>: View {
                     // 뒤의 목록이 비치지 않게 칸의 바탕을 함께 민다.
                     .background { SidePanelSurface() }
                     .ceSlide(reduceMotion ? 0 : (1 - depth) * width)
-                    .opacity(reduceMotion ? depth : 1)
+                    .opacity(reduceMotion ? Double(depth) : 1)
                     .allowsHitTesting(inside)
                     .accessibilityHidden(!inside)
             }
@@ -184,8 +184,10 @@ struct SidePanelStack<Root: View, Detail: View>: View {
     }
 }
 
-/// 한 겹의 머리: ‹ 돌아갈 곳 | 제목 | 단추들.
+/// 한 겹의 머리: ‹ 돌아갈 곳 | 가운데 제목 | 단추들. 칸 안에서는 ⌘[ 로도 돌아간다.
 struct SidePanelBar<Trailing: View>: View {
+    @Environment(Router.self) private var router
+    @Environment(\.sidePanel) private var panel
     private let back: String
     private let title: String
     private let onBack: () -> Void
@@ -207,15 +209,22 @@ struct SidePanelBar<Trailing: View>: View {
             .foregroundStyle(CE.ink2)
             .fixedSize()
             .accessibilityLabel("\(back), \(String(localized: "뒤로"))")
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(title).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.tail)
                 .help(title)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            trailing
+                .layoutPriority(1)
+            // 양옆이 남는 폭을 똑같이 나눠 제목이 가운데 온다. 제목이 길면 단추 앞에서 줄인다.
+            HStack(spacing: 10) { trailing }.fixedSize().frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.leading, 8).padding(.trailing, 14)
         .frame(height: 44)
         .overlay(alignment: .bottom) { Rectangle().fill(CE.line).frame(height: 1) }
+        .background {
+            if let panel {
+                Button("뒤로", action: onBack).keyboardShortcut("[", modifiers: .command).disabled(!router.shows(panel.destination)).hidden()
+            }
+        }
     }
 }
 
@@ -345,7 +354,7 @@ struct SidePanelFrame: View {
         .environment(\.panelMoving, track.busy)
         .environment(track)
         .ceSlide(reduceMotion ? 0 : (1 - track.openness) * edge)
-        .opacity(!showing ? 0 : reduceMotion ? track.openness : 1)
+        .opacity(!showing ? 0 : reduceMotion ? Double(track.openness) : 1)
         .allowsHitTesting(track.isOpen)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(over && track.isOpen ? .isModal : [])
@@ -443,6 +452,7 @@ struct PanelSwitcher: View {
     private func segment(_ panel: SidePanel) -> some View {
         let selected = router.panelOpen && router.panel == panel
         let badge = PanelBadge(panel, store: store)
+        let hint = [panel.title, badge.spoken].compactMap { $0 }.joined(separator: " · ") + " (⌘\(panel.order + 1))"
         return Button { router.tapPanel(panel) } label: {
             HStack(spacing: 5) {
                 Text(panel.title).font(.ceSystem(size: 13, weight: selected ? .semibold : .medium))
@@ -463,7 +473,7 @@ struct PanelSwitcher: View {
         .onHover { inside in
             if inside { hovered = panel } else if hovered == panel { withAnimation(CEMotion.hoverOut) { hovered = nil } }
         }
-        .help("\(panel.title)\(badge.spoken.map { " · \($0)" } ?? "") (⌘\(panel.order + 1))")
+        .help(hint)
         .accessibilityLabel(badge.spoken.map { "\(panel.title), \($0)" } ?? panel.title)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }

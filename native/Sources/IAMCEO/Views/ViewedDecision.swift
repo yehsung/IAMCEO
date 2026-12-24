@@ -17,10 +17,10 @@ enum ViewedDecision {
         }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
-    /// 0.4.1: 결재함에서 펼쳐 둔 결재에 글로 답할 수 있으면 그 결재. 되돌릴 수 없는 결재는 결재함에서 확인하고 답해야 하므로 뺀다.
+    /// 0.4.1: 결재함에서 펼쳐 둔 결재에 글로 답할 수 있으면 그 결재. 열어서 확인할 결재는 결재함에서 답해야 하므로 뺀다.
     static func open(expanded id: String?, decisions: [Decision]) -> Decision? {
         guard let id, let decision = decisions.first(where: { $0.id.utf8.elementsEqual(id.utf8) }) else { return nil }
-        guard decision.status == "open", decision.kind == nil, !decision.hasItems, !DecisionRisk.irreversible(decision) else { return nil }
+        guard decision.status == "open", decision.kind == nil, !decision.hasItems, !decision.needsOpening else { return nil }
         return decision
     }
 

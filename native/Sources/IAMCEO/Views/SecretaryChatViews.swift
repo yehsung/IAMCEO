@@ -34,7 +34,7 @@ enum ChatBubbleMetrics {
     static let radius: CGFloat = 18
     static let tail: CGFloat = 5
     /// 0.3.4: iPhone 비서 칸의 메신저 모양을 쓰는가(작업대처럼 평평한 줄 테마는 아니다).
-    static var messenger: Bool { messenger(desk: false) }
+    static var messenger: Bool { Self.messenger(desk: false) }
     /// `desk`: Mac 의 세 칸 화면인가(AppStore.panelDesk). 0.4.1: 그 화면도 메신저 모양이다. 보관함과 비서 모드가 아닌 프로젝트는 예전 그대로.
     static func messenger(desk: Bool) -> Bool { (!isMac || desk) && CE.style.bubble != .flat }
     /// 메신저 모양에서 이 간격(초)보다 떨어진 글 사이에 시각 한 줄을 둔다(글마다 달던 시각 대신).
@@ -76,7 +76,7 @@ struct ChatLook: Equatable, Sendable {
     var gutter: CGFloat { desk ? (roomy ? 40 : 20) : isMac ? 24 : 16 }
 }
 extension EnvironmentValues {
-    @Entry var chatLook = ChatLook()
+    @Entry var chatLook: ChatLook = ChatLook()
 }
 
 /// 받은 말풍선의 모양. 기본 테마는 18·18·18·5, 다른 테마는 그 테마의 말풍선 모서리(작업대는 작은 모서리).
@@ -556,7 +556,7 @@ struct ChatQuickReplies: View {
     }
 
     var body: some View {
-        let offer = offer
+        let offer = self.offer
         #if os(macOS)
         // 제자리에서 스러진다. 대화의 높이는 한 번에 바뀐다.
         Group { row(offer) }.animation(store.panelDesk ? CEMotion.use(CEMotion.fade, reduce: reduceMotion) : nil, value: offer?.messageID)
@@ -565,12 +565,15 @@ struct ChatQuickReplies: View {
         #endif
     }
 
+    #if os(macOS)
+    private var gutter: CGFloat { ChatLook(desk: store.panelDesk, roomy: roomy).gutter }
+    #endif
+
     @ViewBuilder private func row(_ offer: (messageID: String, choices: [String])?) -> some View {
         if let offer {
             let blocked = SecretaryQuickSend.blockReason(store: store, target: router.chatTarget)
             Group {
                 #if os(macOS)
-                let gutter = ChatLook(desk: store.panelDesk, roomy: roomy).gutter
                 TeamWrapLayout(spacing: 8, lineSpacing: 6) { pills(offer.choices, blocked: blocked) }
                     .frame(maxWidth: 880 - gutter * 2, alignment: .leading)
                     .padding(.horizontal, gutter).padding(.top, 8).padding(.bottom, store.panelDesk ? 28 : 2)

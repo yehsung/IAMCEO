@@ -100,8 +100,8 @@ struct ReadingPlaceKeeper: NSViewRepresentable {
 
 private final class ReadingPlaceTokens {
     var all: [NSObjectProtocol] = []
-    func clear() { all.forEach(NotificationCenter.default.removeObserver); all = [] }
-    deinit { all.forEach(NotificationCenter.default.removeObserver) }
+    func clear() { all.forEach { NotificationCenter.default.removeObserver($0) }; all = [] }
+    deinit { all.forEach { NotificationCenter.default.removeObserver($0) } }
 }
 
 final class ReadingPlaceView: NSView {

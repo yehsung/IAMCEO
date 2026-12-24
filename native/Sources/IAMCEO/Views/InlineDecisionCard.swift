@@ -282,6 +282,7 @@ struct InlineDecisionCard: View {
         .animation(motion, value: decision.status)
         .animation(steady || isMac && reduceMotion ? nil : isMac ? CEMotion.fold : .snappy(duration: 0.28), value: choice)
         .sensoryFeedback(.success, trigger: decision.status) { old, new in old == "open" && new != "open" }
+        .sensoryFeedback(.error, trigger: error) { old, new in old == nil && new != nil }
         // 카드가 바뀌었으면(다시 열림·고쳐 올림) 고른 것을 지운다.
         .onChange(of: decision.updatedAt) { _, _ in choice = nil; unfolded = false }
         .onChange(of: choice) { old, now in if old == nil, now != nil { confirmShownAt = ConfirmHold.now } }

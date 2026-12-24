@@ -148,7 +148,7 @@ final class SiteLoginTests: XCTestCase {
     }
 
     func testCodeStep() async {
-        let server = FakeSiteLogin(state(.code) { $0.newSite = true }), model = SiteLoginModel(id: "d", card: card)
+        let server = FakeSiteLogin(state(.code)), model = SiteLoginModel(id: "d", card: card)
         await model.refresh(server)
         XCTAssertEqual(model.stage, .code)
         model.code = "123456 "
@@ -157,6 +157,52 @@ final class SiteLoginTests: XCTestCase {
         let sent = await server.submits
         XCTAssertEqual(sent.map(\.head), [SiteLoginSubmitHead(attempt: "a1", origin: "https://go.example.kr", kind: .code)]); XCTAssertEqual(sent.map(\.secret), ["123456"])
         XCTAssertEqual(model.code, "")
+    }
+
+    /// 번호를 물으며 처음 보는 주소로 넘어갔다: 카드에서 확인한 주소가 아니므로 한 번 더 묻는다.
+    func testCodeOnAnotherAddressAsksFirst() async {
+        let server = FakeSiteLogin(state(.code, host: "otp.other.com") { $0.newSite = true; $0.domain = "other.com" }), model = SiteLoginModel(id: "d", card: card)
+        await model.refresh(server)
+        XCTAssertEqual(model.line?.text, "로그인 화면이 다른 주소로 넘어갔어요. 위 주소가 맞는지 확인해 주세요")
+        model.code = "123456"
+        await model.submit(server)
+        var sent = await server.submits
+        XCTAssertTrue(sent.isEmpty); XCTAssertTrue(model.confirming)
+        await model.refresh(server)
+        XCTAssertTrue(model.confirming, "상태를 다시 읽어도 묻던 것이 남는다"); XCTAssertEqual(model.code, "123456")
+        await server.answer(.success(state(.sending, attempt: "a2", host: "otp.other.com")))
+        await model.submit(server, confirmed: true)
+        sent = await server.submits
+        XCTAssertEqual(sent.map(\.head.confirmNew), [true]); XCTAssertFalse(model.confirming)
+    }
+
+    /// 넣던 중에 서버가 다시 켜지면 말없이 빈 칸을 보이지 않는다.
+    func testRestartWhileSendingIsExplained() async {
+        let server = FakeSiteLogin(state()), model = await filled(server)
+        await server.answer(.success(state(.sending, attempt: "a2"))); await model.submit(server)
+        await server.set(state(attempt: "b1")); await model.refresh(server)
+        XCTAssertEqual(model.stage, .form); XCTAssertEqual(model.notice, .reset); XCTAssertNotNil(model.line)
+        // 비밀번호를 넣은 뒤였으면 서버가 '확인하지 못함'을 준다.
+        await server.answer(.success(state(.sending, attempt: "b2"))); model.password = "pw"; await model.submit(server)
+        await server.set(state(.unsure, .unclear, attempt: "c1")); await model.refresh(server)
+        XCTAssertEqual(model.stage, .unsure); XCTAssertNil(model.notice)
+    }
+
+    func testLinesFitTheMoment() async {
+        let server = FakeSiteLogin(state(.ready, .wrong) { $0.fields = .init(id: true, password: false) }), model = SiteLoginModel(id: "d", card: card)
+        await model.refresh(server)
+        XCTAssertEqual(model.line?.text, "다음으로 넘어가지 않았어요. 아이디를 확인해 주세요")
+        await server.set(state { $0.viewOnly = .insecure }); await model.refresh(server)
+        XCTAssertEqual(model.stage, .page); XCTAssertEqual(model.line?.text, SiteLoginText.viewOnly(.insecure))
+        await server.set(state(.unsure, .codeLocked)); await model.refresh(server)
+        XCTAssertEqual(model.stage, .unsure); XCTAssertEqual(model.line?.tone, .warning)
+        await server.set(state()); await model.show(server)
+        XCTAssertEqual(model.notice, .opened); XCTAssertNotNil(model.line)
+        // 세 번을 넘겨 거절되면 이유를 보인다.
+        model.loginID = "kim"; model.password = "pw"
+        await server.answer(.failure(APIError(status: 409, message: "", code: "site_login_too_many")))
+        await model.submit(server)
+        XCTAssertEqual(model.password, ""); XCTAssertEqual(model.line?.tone, .failure)
     }
 
     // MARK: 비우는 때
@@ -239,6 +285,37 @@ final class SiteLoginTests: XCTestCase {
         await server.failText(URLError(.timedOut)); viewer.text = "pw"; await viewer.enter(server)
         texts = await server.texts
         XCTAssertEqual(texts.count, 2); XCTAssertEqual(viewer.hint, .uncertain); XCTAssertEqual(viewer.text, "")
+    }
+
+    /// '다시 시작'은 앞 화면의 그림과 번호를 버린다. 남으면 옛 그림을 보며 새 화면을 누른다.
+    func testViewerRestartForgetsTheOldPicture() async {
+        let server = FakeSiteLogin(state()), viewer = SiteLoginViewer(model: SiteLoginModel(id: "d", card: card))
+        await server.show(SiteLoginFrame(seq: 40, origin: "https://go.example.kr", host: "go.example.kr"))
+        let run = Task { await viewer.run(server, width: 390, height: 600) }
+        _ = await pollUntil("앞 화면") { viewer.frame?.seq == 40 }
+        run.cancel(); await run.value
+        viewer.restart()
+        XCTAssertNil(viewer.frame); XCTAssertNil(viewer.picture); XCTAssertEqual(viewer.link, .opening)
+        await server.show(SiteLoginFrame(seq: 1, origin: "https://go.example.kr", host: "go.example.kr"))
+        let again = Task { await viewer.run(server, width: 390, height: 600) }
+        defer { again.cancel() }
+        _ = await pollUntil("새 화면의 첫 그림") { viewer.frame?.seq == 1 }
+    }
+
+    /// 화면 보기에서도 처음 보는 주소는 한 번 묻고, 적던 것은 남긴다.
+    func testViewerAsksForANewAddress() async {
+        let server = FakeSiteLogin(state()), viewer = SiteLoginViewer(model: SiteLoginModel(id: "d", card: card)), origin = "https://id.other.com"
+        await server.show(SiteLoginFrame(seq: 1, origin: origin, host: "id.other.com", focus: .init(origin: origin, password: true)))
+        let run = Task { await viewer.run(server, width: 390, height: 600) }
+        defer { run.cancel() }
+        _ = await pollUntil("화면") { viewer.link == .live && viewer.frame != nil }
+        await server.failText(APIError(status: 409, message: "", code: "site_login_confirm_new"))
+        viewer.text = "pw"; await viewer.enter(server)
+        XCTAssertEqual(viewer.confirming, origin); XCTAssertEqual(viewer.text, "pw"); XCTAssertNil(viewer.hint)
+        await server.failText(nil)
+        await viewer.enter(server, confirmed: origin)
+        let texts = await server.texts
+        XCTAssertEqual(texts.map(\.head.confirmNew), [nil, true]); XCTAssertNil(viewer.confirming); XCTAssertEqual(viewer.text, "")
     }
 
     func testViewerStopsWhenAnotherDeviceTakesOver() async {
@@ -350,7 +427,7 @@ private actor FakeSiteLogin: SiteLoginService {
     func answer(_ result: Result<SiteLoginState, any Error>) { reply = result; if case .success(let next) = result { now = next } }
     func show(_ next: SiteLoginFrame) { frame = next }
     func failFrame(_ error: any Error) { frameError = error }
-    func failText(_ error: any Error) { textError = error }
+    func failText(_ error: (any Error)?) { textError = error }
 
     func siteLogin(id: String) async throws -> SiteLoginState { now }
     func submitSiteLogin(id: String, head: SiteLoginSubmitHead, secret: Data) async throws -> SiteLoginState {

@@ -253,6 +253,7 @@ struct SiteLoginBrowserView: View {
         VStack(alignment: .leading, spacing: 10) {
             if checking, model.stage == .unsure { result }
             else if checking, model.stage == .working, let line = model.line { SiteLoginLineView(line: line) }
+            else if let origin = viewer.confirming { confirmAddress(origin) }
             else if let dialog = viewer.frame?.dialog, viewer.link == .live { dialogPanel(dialog.text) }
             else {
                 if let hint = viewer.hint { SiteLoginLineView(line: .init(tone: hint == .returned ? .plain : .warning, text: hint.text)) }
@@ -280,6 +281,23 @@ struct SiteLoginBrowserView: View {
             .disabled(model.work != nil || !connected)
         }
     }
+    /// 처음 보는 주소에 넣기 전에 한 번 묻는다.
+    private func confirmAddress(_ origin: String) -> some View {
+        let host = URLComponents(string: origin)?.host ?? origin
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(String(localized: "처음 로그인하는 곳이에요. \(host)에 넣을까요?")).font(CEFont.body.weight(.semibold)).foregroundStyle(CE.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("취소") { viewer.cancelConfirm() }.ceSecondaryButton()
+                Button("주소가 맞아요, 넣기") {
+                    guard let api = store.api, connected else { return }
+                    Task { await viewer.enter(api, confirmed: origin) }
+                }
+                .ceProminentButton().disabled(!viewer.canEnter || !connected || !store.uiCanWrite)
+            }
+        }
+        .layoutProbe("site-login.browser.confirm")
+    }
     /// 사이트가 되묻는 창은 대표가 답한다.
     private func dialogPanel(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -293,7 +311,7 @@ struct SiteLoginBrowserView: View {
     }
     private var formShortcut: some View {
         HStack(spacing: 8) {
-            Text("카드에 넣으면 비밀번호가 화면에 머무는 시간이 짧아요").font(CEFont.note).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+            Text("비밀번호는 카드에 넣는 쪽이 더 안전해요").font(CEFont.note).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button("카드에 넣기") {
                 guard let api = store.api else { return }

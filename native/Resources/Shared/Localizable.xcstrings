@@ -39261,12 +39261,12 @@
         }
       }
     },
-    "이번에는 로그인하지 않을까요?" : {
+    "이번에는 로그인하지 않고 진행할까요?" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skip signing in this time?"
+            "value" : "Continue without signing in this time?"
           }
         }
       }
@@ -39591,12 +39591,12 @@
         }
       }
     },
-    "카드에 넣으면 비밀번호가 화면에 머무는 시간이 짧아요" : {
+    "비밀번호는 카드에 넣는 쪽이 더 안전해요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Using the card keeps your password on the page for less time"
+            "value" : "It's safer to enter your password on the card"
           }
         }
       }
@@ -39891,12 +39891,12 @@
         }
       }
     },
-    "세 번 맞지 않아 멈췄어요. 화면을 보며 로그인하거나 비밀번호 찾기를 해 주세요" : {
+    "세 번 해도 로그인되지 않아 멈췄어요. 화면을 보며 로그인하거나 비밀번호 찾기를 해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stopped after three wrong tries. View the page to sign in or reset your password"
+            "value" : "Stopped after three tries without signing in. View the page to sign in or reset your password"
           }
         }
       }
@@ -39941,12 +39941,92 @@
         }
       }
     },
-    "Mac의 브라우저가 답하지 않아 로그인하지 못했어요. 다시 해 주세요" : {
+    "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 해 주세요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't sign in because your Mac's browser didn't respond. Try again"
+            "value" : "Couldn't open the sign-in page in your Mac's browser. Check your Mac's internet connection and try again"
+          }
+        }
+      }
+    },
+    "다음으로 넘어가지 않았어요. 아이디를 확인해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The page didn't continue. Check your username"
+          }
+        }
+      }
+    },
+    "인증번호가 세 번 맞지 않아 멈췄어요. 화면에서 번호를 새로 받아 이어서 해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped after three wrong codes. View the page to get a new code and continue"
+          }
+        }
+      }
+    },
+    "로그인 화면이 다른 주소로 넘어갔어요. 위 주소가 맞는지 확인해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in page moved to a different address. Check that the address above is right"
+          }
+        }
+      }
+    },
+    "로그인 화면이 닫혀 이어서 하지 못했어요. 다시 로그인해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in page closed before it finished. Sign in again"
+          }
+        }
+      }
+    },
+    "Mac의 Aside에 로그인 화면을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in page is open in Aside on your Mac. Sign in within 20 minutes, then tap “I've Signed In”"
+          }
+        }
+      }
+    },
+    "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This site sends passwords without encryption, so you can't enter one here. If you really need to, sign in yourself in Aside on your Mac"
+          }
+        }
+      }
+    },
+    "아이디와 비밀번호 다시 넣기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter Username and Password Again"
+          }
+        }
+      }
+    },
+    "주소가 맞아요, 넣기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Address Is Right, Enter"
           }
         }
       }

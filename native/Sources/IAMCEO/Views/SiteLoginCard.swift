@@ -248,7 +248,7 @@ private struct SiteLoginPanel: View {
             if model.stage == .done || model.stage == .closed {
                 finished
             } else {
-                SiteLoginHeader(title: title, card: card, host: model.host, domain: model.domain, newSite: model.newSite && model.stage == .form, who: who)
+                SiteLoginHeader(title: title, card: card, host: model.host, domain: model.domain, newSite: model.newSite && model.stage != .working, who: who)
                 if let line = model.line { SiteLoginLineView(line: line) }
                 controls
                 if let lockReason { SiteLoginNote(text: lockReason) }
@@ -257,7 +257,7 @@ private struct SiteLoginPanel: View {
         // Mac 카드는 넓어도 칸은 읽기 좋은 폭까지만.
         .frame(maxWidth: isMac ? 420 : .infinity, alignment: .leading)
         .animation(nil, value: model.stage)
-        .confirmationDialog("이번에는 로그인하지 않을까요?", isPresented: $askingSkip, titleVisibility: .visible) {
+        .confirmationDialog("이번에는 로그인하지 않고 진행할까요?", isPresented: $askingSkip, titleVisibility: .visible) {
             Button("로그인하지 않기") { skip() }
             Button("취소", role: .cancel) {}
         } message: { Text("팀장이 로그인 없이 할 수 있는 다른 방법을 찾아요.") }
@@ -310,8 +310,12 @@ private struct SiteLoginPanel: View {
         switch model.stage {
         case .form:
             if model.confirming { confirmAddress } else { form }
-        case .code: codeForm
+        case .code:
+            if model.confirming { confirmAddress } else { codeForm }
         case .working: EmptyView()
+        case .page where model.viewOnly == .insecure:
+            directSteps(prominent: true)
+            footer(others: false)
         case .page:
             if canView { viewButton(String(localized: "화면 보며 로그인"), filled: true) } else { directSteps(prominent: true) }
             footer(others: canView)
@@ -396,7 +400,7 @@ private struct SiteLoginPanel: View {
     private var unsure: some View {
         let state = model.state?.reason
         // 사이트가 할 일을 남겼거나 아직 로그인 화면이면 '됐어요'를 앞세우지 않는다.
-        let more = state == .changePassword || state == .blocked || state == .stillOut
+        let more = state == .changePassword || state == .blocked || state == .stillOut || state == .codeLocked
         return VStack(alignment: .leading, spacing: 8) {
             if canView { viewButton(String(localized: "화면 보기"), filled: true) }
             SiteLoginButton(title: String(localized: "다시 확인"), filled: !canView, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
@@ -404,6 +408,9 @@ private struct SiteLoginPanel: View {
                 Button("화면에서 로그인된 것을 확인했어요") { run { await model.check($0, sure: true) } }.ceGhostButton().controlSize(.small).disabled(!idle)
             } else {
                 SiteLoginButton(title: String(localized: "네, 로그인됐어요"), busy: model.work == .sure) { run { await model.check($0, sure: true) } }.disabled(!idle)
+            }
+            if state == .unclear || state == .stillOut, model.viewOnly == nil {
+                Button("아이디와 비밀번호 다시 넣기") { run { await model.stop($0) } }.ceGhostButton().controlSize(.small).disabled(!idle)
             }
             footer(others: true)
         }

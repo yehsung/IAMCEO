@@ -9,7 +9,7 @@ struct SiteLoginFields: Codable, Sendable, Equatable {
     var password = false
 }
 /// 칸을 그리지 않고 화면을 보며 로그인해야 하는 이유.
-enum SiteLoginViewOnly: String, SafeStringEnum { case noForm = "no_form", keypad, captcha, manyPasswords = "many_passwords", unknown }
+enum SiteLoginViewOnly: String, SafeStringEnum { case noForm = "no_form", keypad, captcha, manyPasswords = "many_passwords", insecure, unknown }
 enum SiteLoginBy: String, SafeStringEnum { case form, view, mac, ownerSaid = "owner_said", unknown }
 
 /// Decision.siteLogin: 로그인 카드. 비밀번호·인증번호·아이디는 어디에도 없다.
@@ -36,7 +36,7 @@ struct SiteLoginState: Decodable, Sendable, Equatable {
     enum Phase: String, SafeStringEnum { case ready, sending, checking, code, view, unsure, ended, done, closed, unknown }
     enum Reason: String, SafeStringEnum {
         case wrong, moved, blocked, unclear, expired, failed, unknown
-        case wrongCode = "wrong_code", tooMany = "too_many", passwordNext = "password_next", changePassword = "change_password", stillOut = "still_out"
+        case wrongCode = "wrong_code", tooMany = "too_many", passwordNext = "password_next", changePassword = "change_password", stillOut = "still_out", codeLocked = "code_locked"
     }
     struct Busy: Codable, Sendable, Equatable { var project: String? = nil }
     var id = ""
@@ -155,8 +155,8 @@ struct SiteLoginSubmitHead: Encodable, Sendable, Equatable {
     var id: String? = nil
     var confirmNew: Bool? = nil
 }
-/// POST …/text 의 머리. hidden 이면 서버가 비밀번호 칸에만 넣는다.
-struct SiteLoginTextHead: Encodable, Sendable, Equatable { var origin: String; var hidden: Bool }
+/// POST …/text 의 머리. hidden 이면 서버가 비밀번호 칸에만 넣는다. confirmNew 는 처음 보는 주소를 대표가 확인했다는 뜻이다.
+struct SiteLoginTextHead: Encodable, Sendable, Equatable { var origin: String; var hidden: Bool; var confirmNew: Bool? = nil }
 
 /// POST …/input. x·y 는 그림에 대한 비율(0~1), dy 는 화면 높이에 대한 비율(아래가 +).
 enum SiteLoginInput: Encodable, Sendable, Equatable {

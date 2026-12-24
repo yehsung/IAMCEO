@@ -63,6 +63,10 @@ enum SiteLoginStage: Equatable {
         case moved
         /// 앱을 벗어나거나 카드가 화면에서 사라져 비밀번호를 지웠다.
         case cleared
+        /// 넣는 중이거나 번호를 기다리던 화면이 닫혔다(서버가 다시 켜짐). 넣은 것이 없거나 이어 갈 수 없다.
+        case reset
+        /// Mac 의 Aside 에 로그인 화면을 열었다.
+        case opened
         case refused(String)
     }
 
@@ -164,7 +168,7 @@ enum SiteLoginStage: Equatable {
     }
 
     private func apply(_ next: SiteLoginState) {
-        let before = origin
+        let before = origin, waited = asking != nil || [.sending, .checking, .code].contains(state?.phase)
         if let sent = asking {
             // 차례가 그대로면 서버는 그 요청을 받지 않았다. 바뀌었으면 받은 것이라 칸을 비운다.
             if next.attempt == sent { notice = .notSent } else { clearSecrets(); notice = nil }
@@ -174,7 +178,9 @@ enum SiteLoginStage: Equatable {
         unreachable = false
         if next.origin != before { clearSecrets(); confirmedOrigin = nil; confirming = false }
         if next.reason == .moved || next.reason == .tooMany { clearSecrets() }
-        if next.phase != .ready && next.phase != .ended { confirming = false }
+        if ![.ready, .ended, .code].contains(next.phase) { confirming = false }
+        // 누르지 않았는데 처음 단계로 돌아왔다. 말없이 빈 칸을 보이지 않는다.
+        if waited, work == nil, notice == nil, next.phase == .ready, next.reason == nil, next.viewOnly == nil { notice = .reset }
         if next.phase == .done || next.phase == .closed { finish() }
     }
 
@@ -222,12 +228,12 @@ enum SiteLoginStage: Equatable {
                 guard canSubmitNow(shown) else { return }
             }
             let isCode = now.phase == .code
-            if now.newSite, !isCode, confirmedOrigin != now.origin { confirming = true; return }
+            if now.newSite, confirmedOrigin != now.origin { confirming = true; return }
             let value = isCode ? code.trimmingCharacters(in: .whitespacesAndNewlines) : password
             let kind: SiteLoginSubmitHead.Kind = isCode ? .code : now.fields.password ? .password : .id
             guard kind == .id || SiteLoginBody.accepts(value), trimmedID.count <= SiteLoginBody.idMax else { notice = .refused(SiteLoginText.badCharacters); return }
             let head = SiteLoginSubmitHead(attempt: now.attempt, origin: now.origin, kind: kind,
-                                           id: !isCode && now.fields.id ? trimmedID : nil, confirmNew: !isCode && now.newSite ? true : nil)
+                                           id: !isCode && now.fields.id ? trimmedID : nil, confirmNew: now.newSite ? true : nil)
             var secret = kind == .id ? Data() : Data(value.utf8)
             defer { secret.resetBytes(in: 0..<secret.count) }
             do {
@@ -253,7 +259,7 @@ enum SiteLoginStage: Equatable {
     func check(_ service: any SiteLoginService, sure: Bool = false) async {
         await perform(sure ? .sure : .check, service) { [self] in apply(try await service.checkSiteLogin(id: id, sure: sure)) }
     }
-    func show(_ service: any SiteLoginService) async { await perform(.show, service) { [self] in apply(try await service.showSiteLogin(id: id)) } }
+    func show(_ service: any SiteLoginService) async { await perform(.show, service) { [self] in apply(try await service.showSiteLogin(id: id)); notice = .opened } }
     /// 열어 둔 화면을 닫고 카드의 칸으로 돌아온다.
     @discardableResult func stop(_ service: any SiteLoginService) async -> Bool {
         var stopped = false
@@ -283,7 +289,8 @@ enum SiteLoginStage: Equatable {
         // 넣지 않았다. 누가 쓰는지와 비는 때는 상태의 busy 칸으로 보인다.
         case "site_login_busy": break
         case "site_login_moved", "site_login_insecure": clearSecrets(); notice = .moved
-        case "site_login_too_many", "site_login_closed", "site_login_gone": clearSecrets()
+        case "site_login_too_many": clearSecrets(); notice = .refused(refusal.localizedDescription)
+        case "site_login_closed", "site_login_gone": clearSecrets()
         default:
             notice = .refused(refusal.localizedDescription)
             return refusal.status == 409 || refusal.status == 503
@@ -313,6 +320,7 @@ enum SiteLoginText {
         case .keypad: String(localized: "이 사이트는 화면의 보안 키패드를 눌러야 해요. 화면을 보며 로그인해 주세요")
         case .captcha: String(localized: "그림 문자를 확인하는 사이트예요. 화면을 보며 로그인해 주세요")
         case .manyPasswords: String(localized: "비밀번호 칸이 여러 개인 화면이에요. 화면을 보며 로그인해 주세요")
+        case .insecure: String(localized: "비밀번호를 암호화하지 않고 보내는 사이트라 여기서는 넣지 않아요. 꼭 필요하면 Mac의 Aside에서 직접 로그인해 주세요")
         case .noForm, .unknown, nil: String(localized: "간편 인증처럼 화면에서 골라야 하는 사이트예요. 화면을 보며 로그인해 주세요")
         }
     }
@@ -329,23 +337,31 @@ enum SiteLoginText {
         case .notSent: return .init(tone: .warning, text: String(localized: "연결이 끊겨 넣지 못했어요. 다시 눌러 주세요"))
         case .moved: return moved
         case .cleared: return .init(text: String(localized: "화면을 벗어나 적던 비밀번호를 지웠어요. 다시 적어 주세요"))
+        case .reset: return .init(tone: .warning, text: String(localized: "로그인 화면이 닫혀 이어서 하지 못했어요. 다시 로그인해 주세요"))
+        case .opened: return .init(text: String(localized: "Mac의 Aside에 로그인 화면을 열었어요. 20분 안에 로그인한 뒤 '로그인했어요'를 눌러 주세요"))
         case .refused(let why): return .init(tone: .failure, text: why)
         case nil: break
         }
         if let busy = state?.busy { return .init(tone: .warning, text: Self.busy(busy.project)) }
         let warning = state?.lockWarning == true ? String(localized: "한 번 더 틀리면 사이트가 계정을 잠글 수 있어요") : nil
+        // 번호나 비밀번호를 물으며 처음 보는 주소로 넘어갔다. 카드에서 본 주소가 아니라고 먼저 알린다.
+        if state?.newSite == true, stage == .code || state?.reason == .passwordNext {
+            return .init(tone: .warning, text: String(localized: "로그인 화면이 다른 주소로 넘어갔어요. 위 주소가 맞는지 확인해 주세요"))
+        }
         switch state?.reason {
+        case .wrong where state?.fields.password == false: return .init(tone: .failure, text: String(localized: "다음으로 넘어가지 않았어요. 아이디를 확인해 주세요"))
         case .wrong: return .init(tone: .failure, text: String(localized: "로그인되지 않았어요. 아이디와 비밀번호를 확인해 주세요"), detail: warning)
         case .wrongCode: return .init(tone: .failure, text: String(localized: "인증번호가 맞지 않아요. 새로 받으려면 화면 보기를 눌러 주세요"))
         case .moved: return moved
-        case .tooMany: return .init(tone: .warning, text: String(localized: "세 번 맞지 않아 멈췄어요. 화면을 보며 로그인하거나 비밀번호 찾기를 해 주세요"))
+        case .tooMany: return .init(tone: .warning, text: String(localized: "세 번 해도 로그인되지 않아 멈췄어요. 화면을 보며 로그인하거나 비밀번호 찾기를 해 주세요"))
         case .passwordNext: return .init(text: String(localized: "아이디를 넣었어요. 이제 비밀번호를 넣어 주세요"))
         case .changePassword: return .init(tone: .warning, text: String(localized: "로그인은 된 것 같은데, 사이트가 비밀번호를 바꾸라고 해요. 화면에서 이어서 해 주세요"))
         case .blocked: return .init(tone: .warning, text: String(localized: "사이트가 사람인지 확인하고 있어요. 화면에서 이어서 해 주세요"))
-        case .stillOut: return .init(tone: .warning, text: stillOut)
-        case .unclear: return .init(tone: .warning, text: unclear)
+        case .codeLocked: return .init(tone: .warning, text: String(localized: "인증번호가 세 번 맞지 않아 멈췄어요. 화면에서 번호를 새로 받아 이어서 해 주세요"))
+        case .stillOut: return .init(tone: .warning, text: stillOut, detail: warning)
+        case .unclear: return .init(tone: .warning, text: unclear, detail: warning)
         case .expired: return .init(text: String(localized: "시간이 지나 로그인 화면을 닫았어요. 다시 로그인해 주세요"))
-        case .failed: return .init(tone: .failure, text: String(localized: "Mac의 브라우저가 답하지 않아 로그인하지 못했어요. 다시 해 주세요"))
+        case .failed: return .init(tone: .failure, text: String(localized: "Mac의 브라우저에서 로그인 화면을 열지 못했어요. Mac의 인터넷 연결을 확인하고 다시 해 주세요"))
         case .unknown, nil: break
         }
         if stage == .viewing { return .init(text: String(localized: "로그인 화면을 열어 두었어요")) }
@@ -386,6 +402,8 @@ enum SiteLoginText {
     private(set) var round = 0
     private(set) var entering = false
     var hint: Hint?
+    /// 처음 보는 주소라 넣기 전에 한 번 더 묻는 중. 값은 그 주소다.
+    private(set) var confirming: String?
     var text = ""
     /// 가림이 처음 값이다. 바꿀 때는 적던 것을 지운다.
     var hidden = true { didSet { if hidden != oldValue, !text.isEmpty { text = "" } } }
@@ -402,9 +420,11 @@ enum SiteLoginText {
     var canReveal: Bool { frame?.focus?.password != true }
     var canEnter: Bool { link == .live && !entering && !text.isEmpty }
 
-    func restart() { key = nil; link = .opening; hint = nil; queue = []; round += 1 }
+    /// 앞 화면의 그림과 번호를 남기지 않는다. 남으면 옛 그림을 보며 새 화면을 누르게 된다.
+    func restart() { key = nil; frame = nil; picture = nil; link = .opening; hint = nil; confirming = nil; queue = []; round += 1 }
+    func cancelConfirm() { confirming = nil }
     func returned() { if link != .opening, frame != nil { hint = .returned } }
-    func close() { text = ""; queue = []; picture = nil; frame = nil }
+    func close() { text = ""; confirming = nil; queue = []; picture = nil; frame = nil }
 
     func run(_ service: any SiteLoginService, width: Int, height: Int) async {
         while !Task.isCancelled {
@@ -414,6 +434,7 @@ enum SiteLoginText {
                     if link == .elsewhere { return }
                     let start = try await service.viewSiteLogin(id: model.id, width: min(1_600, max(320, width)), height: min(1_600, max(320, height)))
                     self.key = start.key
+                    frame = nil; picture = nil
                     model.viewed(start.state)
                     continue
                 }
@@ -439,6 +460,7 @@ enum SiteLoginText {
            let image = CGImageSourceCreateImageAtIndex(source, 0, nil) { picture = image }
         frame = next
         if next.focus?.password == true, !hidden { hidden = true }
+        if let confirming, next.focus?.origin != confirming { self.confirming = nil }
         if hint == .needsField, next.focus != nil { hint = nil }
         if hint == .needsPassword, next.focus?.password == true { hint = nil }
     }
@@ -462,9 +484,10 @@ enum SiteLoginText {
         }
     }
 
-    /// 초점이 있는 칸에 한 번 넣는다. 답을 듣지 못해도 다시 넣지 않는다.
-    func enter(_ service: any SiteLoginService) async {
+    /// 초점이 있는 칸에 한 번 넣는다. 답을 듣지 못해도 다시 넣지 않는다. confirmed 는 대표가 물음에 '넣기'로 답한 주소다.
+    func enter(_ service: any SiteLoginService, confirmed: String? = nil) async {
         guard canEnter, let key else { return }
+        confirming = nil
         guard let focus = frame?.focus else { hint = .needsField; return }
         guard !hidden || focus.password else { hint = .needsPassword; return }
         guard SiteLoginBody.accepts(text) else { hint = .refused(SiteLoginText.badCharacters); return }
@@ -473,10 +496,12 @@ enum SiteLoginText {
         var secret = Data(text.utf8)
         defer { secret.resetBytes(in: 0..<secret.count) }
         do {
-            try await service.siteLoginText(id: model.id, key: key, head: .init(origin: focus.origin, hidden: hidden), secret: secret)
+            try await service.siteLoginText(id: model.id, key: key, head: .init(origin: focus.origin, hidden: hidden, confirmNew: confirmed == focus.origin ? true : nil), secret: secret)
             text = ""
         } catch {
             guard let refusal = error as? APIError, refusal.status > 0 else { text = ""; hint = .uncertain; return }
+            // 넣지 않았다. 적던 것은 두고 주소를 묻는다.
+            if refusal.code == "site_login_confirm_new" { confirming = focus.origin; return }
             // 아직 넣지 않았다. 주소가 바뀐 때만 적던 것을 지운다.
             if refusal.code == "site_login_moved" || refusal.code == "site_login_insecure" { text = "" }
             hint = .refused(refusal.localizedDescription)

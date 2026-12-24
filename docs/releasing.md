@@ -248,3 +248,13 @@ bun scripts/release-ios.ts api GET '/v1/apps?fields[apps]=bundleId'
 - **Mac 앱**: `bun run build:native`로 빌드한 뒤 `bash scripts/install-mac.sh <빌드한 IAMCEO.app> --dry-run`
   - 서명을 먼저 하고 설치합니다. 서명하지 않은 앱을 그대로 넣으면 macOS가 다른 앱으로 보고 키체인 창을 띄운 채 앱이 멈춥니다. 팀과 서버 실행 파일의 권한은 설치된 앱에서 읽고, 인증서는 `SIGN_IDENTITY`나 키체인에서 찾습니다. 서명 조건이 설치된 앱과 같을 때만 바꿉니다.
   - 앞 앱은 데이터 폴더의 `backups/app-pre-<판>-<시각>/`에 두고, 새 앱을 넣지 못하면 제자리로 돌려놓습니다. 새 앱은 옆에 먼저 복사해 서명을 확인한 뒤 이름만 바꿉니다. 설치된 앱보다 낮은 판은 `--version`을 적어야 넣습니다.
+
+### 배포한 뒤에 셀 것
+
+묻는 횟수를 줄이려고 고친 판이면, 배포하고 한 주 뒤에 그 앞 한 주와 견줍니다. 결재 카드만 세면 줄어든 결재가 승인 창으로 옮겨 갔을 때 알 수 없으므로 둘을 함께 셉니다. DB는 읽기 전용으로 엽니다.
+
+```sh
+sqlite3 -readonly -header -column ~/.iamceo/iamceo.db "SELECT date(created_at, 'localtime') AS 날짜, sum(tool_permission_json IS NULL) AS 결재, sum(tool_permission_json IS NOT NULL) AS 승인창 FROM decisions WHERE created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-14 days') GROUP BY 1 ORDER BY 1"
+```
+
+`승인창`은 앱의 결재함에 카드로 올라온 도구 승인 요청입니다. CLI 화면에만 뜬 승인 창은 여기에 들어가지 않습니다.

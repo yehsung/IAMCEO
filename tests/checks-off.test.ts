@@ -4,6 +4,7 @@
 // 검사와 상관없는 변경으로 글이 바뀌었으면 IAMCEO_WRITE_CHECKS_OFF=1 로 이 파일을 한 번 돌려 다시 쓰고, 바뀐 칸이 그 변경의 것인지 git diff 로 본다.
 import { describe, expect, test } from "bun:test";
 import { assigned, checksOn, itemOf, MOVE, ok, reports, requested, rest, SPEED, TWO } from "./checks-fixture.ts";
+import { withoutLaterLines } from "./fixtures/later-secretary-lines.ts";
 import { until } from "./secretary-fixture.ts";
 import { capturePlain, captureSecretary, readChecksOff, writeChecksOff, type ChecksOffCase, type ChecksRow } from "./fixtures/checks-off-snapshot.ts";
 
@@ -63,6 +64,10 @@ describe("T1 꺼짐 = 0.3.4 그대로", () => {
   }
   // items 가 off 면 text 도 off 로 본다.
   for (const checks of [{ items: "off", text: "off" }, { items: "off", text: "on" }] as const satisfies readonly ChecksRow[]) {
-    test(`비서 모드 켬 · checks ${label(checks)}`, async () => { same(await captureSecretary(checks), readChecksOff("secretary")); }, 30_000);
+    test(`비서 모드 켬 · checks ${label(checks)}`, async () => {
+      const now = await captureSecretary(checks);
+      const rules = { ...now.rules, pm: withoutLaterLines("pm", now.rules.pm!), worker: withoutLaterLines("worker", now.rules.worker!) };
+      same({ ...now, rules }, readChecksOff("secretary"));
+    }, 30_000);
   }
 });

@@ -19,6 +19,7 @@ import { Store } from "../server/store.ts";
 import { WorktreeGit } from "../server/worktrees.ts";
 import { CLAUDE_GUARD_MATCHER, guardTexts, type GitGuardConfig } from "../server/git-guard.ts";
 import { ENGLISH_REPORT_RULE, ROLE_PARTS } from "../server/roles.ts";
+import { withoutLaterLines } from "./fixtures/later-secretary-lines.ts";
 import { compactSnapshot, captureOffSnapshot } from "./fixtures/worktree-off-snapshot.ts";
 
 const GiB = 1024 ** 3;
@@ -141,6 +142,11 @@ describe("꺼짐 = 지금 그대로(스냅샷, 1a67642 대조)", () => {
   test("꺼진 프로젝트의 총괄·팀장(Claude·Codex·Gemini)·PM·비서, 켜진 프로젝트의 비서: 실행 인자·설정·지침·도구·desiredConfig 가 기준과 같다", async () => {
     const snapshot = await captureOffSnapshot({ afterSecretary: async (orch, project) => { await orch.setWorktreeMode(project.id, { enabled: true }); } });
     const fixture = JSON.parse(readFileSync(new URL("./fixtures/worktree-off-snapshot.json", import.meta.url), "utf8"));
+    // 비서 모드 프로젝트(b-)의 PM·팀장에만 뒤에 더한 줄이 있다. 비서 모드를 끈 프로젝트(a-)는 손대지 않고 그대로 견준다.
+    for (const [name, role] of [["b-pm", "pm"], ["b-ui", "worker"]] as const) {
+      const member = snapshot.members[name] as { rules: string };
+      member.rules = withoutLaterLines(role, member.rules);
+    }
     expect(compactSnapshot({ members: snapshot.members, runScripts: snapshot.runScripts })).toEqual(fixture);
     // 비서 모드 프로젝트에서 작업본을 켜도 비서는 아무것도 받지 않는다(지침·훅·desiredConfig·도구·실행 인자 그대로).
     expect(snapshot.secretaryAfter).toEqual(snapshot.members["b-secretary"]);

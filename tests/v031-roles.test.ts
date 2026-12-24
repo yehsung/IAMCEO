@@ -285,11 +285,22 @@ describe("D5·C5·T20 모드가 켜진 프로젝트의 팀장", () => {
       "캡처·스크린샷·결재용 시안·인계 메모·브라우저 프로필 같은 작업 자료는 커밋하지 않는다. 작업 폴더 안 `.iamceo/` 아래",
       // 재실측 문제 7(팀장 몫): 취소한 일의 커밋 되돌리기는 결재 없이 git revert.
       "대표가 취소한 일의 커밋을 되돌리라는 PM 지시는 결재 없이 `git revert`로 한다(기록에 남아 되살릴 수 있다).",
+      // 0.4.0: 확인 순서는 저장소의 verify 스킬에, 정리는 대표 규칙이 정한 것만 묻지 않고.
+      "이 저장소의 `.claude/skills/verify/SKILL.md`에 확인 순서가 있으면 그대로 따르고, 이번에 새로 만든 확인 방법은 거기에 적어 남긴다",
+      "대표 상시 규칙에 다 쓴 것을 먼저 지우라고 정해져 있으면, 그 규칙이 말한 것은 `ask`로 묻지 않고 지운다.",
+      "이 프로젝트가 만든 것만 지우고, 누가 만들었는지 모르거나 커밋하지 않은 작업이 남아 있으면 묻는다.",
+      "그런 규칙이 없으면 지금처럼 지우지 않고 목록만 적는다.",
     ]) {
       expect({ line, on: on.includes(line) }).toEqual({ line, on: true });
       expect({ line, off: off.includes(line) }).toEqual({ line, off: false });
       expect({ line, notice: secretaryModeWorkerText(VARS.CONDUCTOR).includes(line) }).toEqual({ line, notice: true });
     }
+  });
+
+  test("0.4.0 정리 규칙의 예외는 PM 에게도 있고, 다른 지침에는 없다", () => {
+    const line = "대표 결정 기록에 다 쓴 것을 먼저 지우라고 정해져 있으면, 그 규칙이 말한 것은 대표에게 묻지 않고 그것을 만든 직원에게 지우게 한다.";
+    expect(renderRole("pm", VARS)).toContain(line);
+    for (const key of ["conductor", "secretary", "worker"] as const) expect(renderRole(key, VARS)).not.toContain("정리 규칙의 예외");
   });
 
   test("approval-wording 의 id 줄은 모드가 켜진 팀장에게서만 빠지고, 그 밖은 비서 모드 조각만 다르다", () => {

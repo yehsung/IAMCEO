@@ -69,6 +69,7 @@ import type { Bus } from "./bus.ts";
 import { forgetFlow, projectFlowField } from "./project-flow.ts";
 import { serverCards } from "./server-cards.ts";
 import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
+import { hasOwnerMemoryMarks } from "./db-v34.ts";
 import { baseTitle, pickPrevious, planTidy, tidyFamilies, tidyReport, unchainedKey, VERSION_WINDOW_MS, type ChainBasis, type ChainFile, type TidyBlocks, type TidyPlan, type TidyReport } from "./file-versions.ts";
 import { parseTailnetHttpsRecord, TAILNET_HTTPS_KEY } from "./tailnet-https.ts";
 import { isDeliveryWaitReason, MEMBER_GATE_WAITS, verdictPatience, verdictWait, WATCHED_WAITS, type PumpVerdict, type StoredPumpVerdict } from "./pump-verdict.ts";
@@ -4661,6 +4662,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   /** 0.4.0: 비서 글에 '대표에 대한 기억' 표시(Message.ownerMemory)를 붙이거나 바꾼다. 바꾼 글마다 커밋 뒤 message 사건을 낸다. 칸이 없는 DB 면 아무것도 하지 않는다. */
   setMessageOwnerMemory(messageIds: readonly string[], mark: MessageOwnerMemory): void {
+    if (!hasOwnerMemoryMarks(this.db)) return;
     this.transaction(() => {
       for (const id of messageIds) this.run("UPDATE messages SET owner_memory_json = ? WHERE id = ?", JSON.stringify(mark), id);
       this.afterCommit(() => {

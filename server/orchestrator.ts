@@ -80,7 +80,7 @@ import { CLI_INFO, CLI_PROVIDERS, memberConfig, staffConfig } from "../shared/ty
 import type { Config } from "./config.ts";
 import { briefly, type AgentToolDef, type AgentToolResult, type AskWaitResult, type OrchestratorApi } from "./orchestrator-api.ts";
 import { josa, renderRole, type RoleVars } from "./roles.ts";
-import { noteOwnerAddressChange, noteOwnerMemoryChange, notePmRefusesPeers, noteRulesAfterCompact, noteSecretaryModeChange, noteStaleOwnerAddress, noteStaleOwnerMemory, projectRules, takeRuleNotice } from "./project-rules.ts";
+import { noteOwnerAddressChange, noteOwnerMemoryChange, notePmRefusesPeers, noteRulesAfterCompact, noteSecretaryModeChange, noteStaleOwnerAddress, noteStaleOwnerMemory, noteReturnedMemory, dropMemoryNotice, projectRules, takeMemoryNotice, takeRuleNotice } from "./project-rules.ts";
 import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/core-client.ts";
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, InterruptReason, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
@@ -130,6 +130,7 @@ import { ScheduleRunner } from "./schedule-runs.ts";
 import { openers, type Openers } from "./openers.ts";
 import { maySchedule, talkRoleOf } from "./schedule-tool.ts";
 import { memoriesFor, memoriesHash } from "./owner-memory-read.ts";
+import { isMemoryNotice } from "./owner-memory-text.ts";
 import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
@@ -2933,7 +2934,7 @@ export class Orchestrator implements OrchestratorApi {
       // 그 안의 토큰은 방금 바뀌어 쓸 수 없지만, 지침과 옛 토큰을 디스크에 남겨 두지 않는다.
       if (member.cli === "gemini" && !sameProvider) this.removeGeminiRunDir(member.id);
       if (resumable) this.store.patchMember(member.id, { sessionId: member.sessionId });
-      else if (returned) this.store.patchMember(member.id, { sessionId: returning });
+      else if (returned) { this.store.patchMember(member.id, { sessionId: returning }); noteReturnedMemory(this.store, member.id); }
       this.store.patchMember(member.id, { ...patch, ...(freshSession ? { origin: "runner" as const } : {}), backend: this.store.effectiveBackend(), status: "idle", lastError: null });
       // 0.3.0: 비서의 CLI 는 프로젝트의 총괄 CLI(새 팀장의 기본 CLI)가 아니다. 총괄·본사 AI 만 덮는다.
       if (member.kind === "conductor" || member.kind === "root") this.store.setChiefCli(project.id, patch.cli!);
@@ -3549,9 +3550,9 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.1(T07): 취소 멈춤은 서버가 대표 글 번호로 고른 근거라('취소해' 같은 짧은 글도 대표가 쓴 그 글이다) 길이를 보지 않는다.
     // 0.4.0: 비서의 제안에 '그렇게 해 줘'라고 한 글도 하던 턴을 멈추는 근거가 아니다. 제안 뒤에 제 말로 쓴 '취소해'는 취소 멈춤의 근거가 된다.
     if (quote.source.suggestion && !(options.anyLength && quote.source.suggestion.answer === "said")) return "stale_quote";
-    if (!options.anyLength && quoteNeedsContext(quote)) return "weak_quote";
     // 아침 브리핑에 한 맞장구도 같다. '하지 마'는 취소 멈춤의 근거가 된다.
     if (quote.source.briefingNod && !(options.anyLength && quote.source.briefingNod === "no")) return "stale_quote";
+    if (!options.anyLength && quoteNeedsContext(quote)) return "weak_quote";
     const conductor = this.store.getConductor(member.projectId);
     const addressed = (id: string | null) => id === null || id === member.id || id === conductor?.id;
     const message = this.store.getMessage(quote.source.id);
@@ -3938,6 +3939,7 @@ export class Orchestrator implements OrchestratorApi {
             const runner = this.runners.get(this.store.effectiveBackend());
             const back = !!previous && runner?.sessionExists?.(this.runnerMember({ ...rotated, ...overrides, sessionId: previous }, this.store.requireProject(projectId))) === true;
             this.store.patchMember(sleeping.id, { ...overrides, ...(back ? { sessionId: previous } : {}) });
+            if (back) noteReturnedMemory(this.store, sleeping.id);
           }
           // 실행이 꺼진 프로젝트는 비서를 명부에만 올린다(총괄을 시작하면 함께 뜬다, startConductor). 대표 글은 그때까지 보류된다.
           const secretary = await this.ensureSecretary(projectId);
@@ -4383,6 +4385,7 @@ export class Orchestrator implements OrchestratorApi {
       const before = this.store.getAppliedConfig(memberId);
       this.store.setAppliedConfig(memberId, { ...sent, ...(interjectCode ? { interject: interjectCode } : {}), ...(address ? { ownerAddress: address } : {}), ...(ownerMemory ? { ownerMemory } : {}) });
       this.notePeersRefused(stored, before, sent);
+      if (started.sessionId && started.sessionId !== stored.sessionId) dropMemoryNotice(this.store, memberId);
       // 0.4.0: 띄우는 사이에 이름이나 기억이 바뀌었으면 지침에는 앞 것이 들어갔다.
       noteStaleOwnerAddress(this.store, stored);
       noteStaleOwnerMemory(this.store, stored);
@@ -5801,6 +5804,8 @@ export class Orchestrator implements OrchestratorApi {
     if (!resumeId || !fresh.some(d => d.id === resumeId)) {
       const notice = takeRuleNotice(this.store, member);
       if (notice) fresh = [...fresh, notice];
+      const memory = takeMemoryNotice(this.store, member);
+      if (memory) fresh = [...fresh, memory];
       // 0.3.5: PM 의 봉투에는 아무도 하고 있지 않은 항목을 바뀐 때만 한 줄로 싣는다(이것 때문에 깨우지 않는다).
       const openItems = takeOpenItemsNotice(this.store, member, fresh);
       if (openItems) fresh = [...fresh, openItems];
@@ -5863,7 +5868,9 @@ export class Orchestrator implements OrchestratorApi {
     this.judged(memberId, "sent");
     rt.inputBusySince = null;
     // 0.3.1(검토 engine-10): 비서 봉투의 머리(이어받기·판 요약)는 활동에 싣지 않는다(300자가 늘 '[판 요약 …'으로 차 어느 대표 글로 돈 턴인지 안 보였다).
-    this.store.appendActivity(memberId, "turn_start", normalizeSpace(preface ? ordered.map((d) => d.text).join("\n\n") : turn.text).slice(0, 300));
+    // 0.4.0: 대표에 대한 기억의 알림도 싣지 않는다(지운 기억의 글이 활동에 남지 않게).
+    const shown = ordered.filter((d) => !isMemoryNotice(d));
+    this.store.appendActivity(memberId, "turn_start", normalizeSpace(preface || shown.length < ordered.length ? shown.map((d) => d.text).join("\n\n") : turn.text).slice(0, 300));
     // 아주 빠른 턴은 send 가 돌아오기 전에 끝날 수 있다. 그때는 이미 정리되어 있다.
     if (rt.turn === turn && this.store.requireMember(memberId).status !== "asleep") this.store.patchMember(memberId, { status: "working", lastError: null, ...(this.store.requireMember(memberId).statusObservation?.error && ["network_outage", "usage_limit"].includes(this.store.requireMember(memberId).statusObservation!.error!.code) ? { statusObservation: { ...this.store.requireMember(memberId).statusObservation!, error: null } } : {}) });
     // 3차 실측 N3: 이 봉투를 넣는 동안 대표가 그 일을 취소해 멈춤을 미뤘으면 지금(봉투가 들어갔다) 한 번 더 멈춘다.

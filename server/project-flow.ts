@@ -43,7 +43,8 @@ export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
 const readyNow = (): Readonly<Record<V040Capability, boolean>> => process.env.IAMCEO_INTERJECT === "0" ? { ...V040_READY, interject: false } : V040_READY;
 
 /** 능력마다 있어야 하는 표·칸(이주가 되지 않은 DB 면 false). 없는 것은 늘 된다. */
-const NEEDS: Partial<Record<V040Capability, readonly [table: string, column?: string]>> = {
+type Need = readonly [table: string, column?: string];
+const NEEDS: Partial<Record<V040Capability, Need>> = {
   interject: ["delivery_dispatches", "channel"],
   provisionalDecisions: ["decisions", "provisional_json"],
   mergeCards: ["server_cards"],
@@ -55,13 +56,15 @@ const NEEDS: Partial<Record<V040Capability, readonly [table: string, column?: st
   suggestions: ["secretary_openers"],
   ownerMemory: ["owner_memories"],
 };
+/** 위에 더해 함께 있어야 하는 것. */
+const ALSO: Partial<Record<V040Capability, Need>> = { ownerMemory: ["messages", "owner_memory_json"] };
 
 /** GET /api/capabilities 에 싣는 0.4.0 의 칸. 미리 보기(preview)는 문이 실제로 열렸는지를 그 갈래가 여기에 더한다. */
 export function v040Capabilities(db: Database, ready: Readonly<Record<V040Capability, boolean>> = readyNow()): Pick<ServerCapabilities["capabilities"], V040Capability> {
-  const has = ([table, column]: readonly [string, string?]) => column
+  const has = ([table, column]: Need) => column
     ? !!db.query("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column)
     : !!db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table);
-  return Object.fromEntries((Object.keys(ready) as V040Capability[]).map(key => [key, ready[key] && (!NEEDS[key] || has(NEEDS[key]))])) as Record<V040Capability, boolean>;
+  return Object.fromEntries((Object.keys(ready) as V040Capability[]).map(key => [key, ready[key] && [NEEDS[key], ALSO[key]].every(need => !need || has(need))])) as Record<V040Capability, boolean>;
 }
 
 // ---- 프로젝트마다 고르는 기능 ----

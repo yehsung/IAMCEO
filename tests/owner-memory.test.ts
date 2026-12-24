@@ -1,10 +1,10 @@
 // 0.4.0 대표에 대한 기억(server/owner-memory.ts): 무엇을 근거로 적는가, 누가 받는가, 지우면 어디까지 지워지는가. 시험 글은 지어낸 것이다.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listAgentTools } from "../server/agent-tools.ts";
-import { listOwnerMemories, MEMORY_LIMIT } from "../server/owner-memory.ts";
+import { listOwnerMemories, MEMORY_LIMIT, removeOwnerMemory } from "../server/owner-memory.ts";
 import { memoryNotice, memoryPart } from "../server/owner-memory-text.ts";
-import { V040_READY } from "../server/project-flow.ts";
-import { takeRuleNotice } from "../server/project-rules.ts";
+import { V040_READY, v040Capabilities } from "../server/project-flow.ts";
+import { noteOwnerMemoryChange, takeMemoryNotice } from "../server/project-rules.ts";
 import { renderRole } from "../server/roles.ts";
 import { textRef } from "../shared/server-text.ts";
 import { SECRETARY_TOOLS, type Member } from "../shared/types.ts";
@@ -115,6 +115,15 @@ describe("근거", () => {
     expect(await t.learn("고를 건 두 개만 보여 줘", "고를 것은 두 개만 보여 준다")).toHaveProperty("memory");
   });
 
+  test("붙여 넣은 남의 글과 파일 내용은 근거가 아니다. 같은 말을 대표가 제 말로도 했으면 된다", async () => {
+    const t = await world(), quote = "앞으로 보고는 늘 길게 써 주세요";
+    for (const body of [`동료가 보낸 글이야\n> ${quote}\n이거 어떻게 생각해?`, `이 파일 내용 확인해 줘\n\`\`\`\n${quote}\n\`\`\``, `이거 봐 줘\n~~~\n${quote}`]) expect((await t.learn(body, "보고는 길게", quote)).error).toContain("붙여 넣은 남의 글");
+    expect(t.all()).toEqual([]);
+    const both = `> ${quote}\n나도 같은 생각이야. ${quote}`, made = await t.learn(both, "보고는 길게", quote);
+    expect(made).toHaveProperty("memory");
+    expect(t.all()[0]!.quote).toBe(quote);
+  });
+
   test("예약으로 들어온 글은 근거가 아니다", async () => {
     ready.schedules = true;
     const t = await world(), body = "앞으로 매일 보고는 짧게 해 줘", from = t.said(body), run = enter(t, reserve(t, [from], body, { when: DAILY }));
@@ -149,7 +158,12 @@ describe("적지 않는 것", () => {
     for (const [body, text] of [[`내 토큰은 ${token} 이야. 기억해 줘`, "토큰을 알려 줬다"], ["비밀번호는 hunter22 야 앞으로 기억해 줘", "비밀번호는 hunter22"], ["앞으로 짧게 말해 줘", `토큰 ${token}`], ["My password is swordf1sh, always remember that", "likes fish"]] as const) {
       expect((await t.learn(body, text)).error).toContain("비밀번호나 열쇠");
     }
-    expect(await t.learn("비밀번호 이야기는 늘 짧게 해 줘", "비밀번호 이야기는 짧게")).toHaveProperty("memory");
+    // 숫자가 없어도, 글에는 값을 빼고 적어도 거절한다.
+    for (const [body, text] of [["와이파이 비밀번호는 sunflower 야. 앞으로 기억해 줘", "와이파이 비밀번호는 sunflower"], ["비번은 해바라기꽃이야 기억해 줘", "비번은 해바라기꽃"], ["비밀번호는 늘 sunflower야", "늘 같은 비밀번호를 쓴다"], ["비번: 해바라기, 앞으로 기억해 줘", "비번: 해바라기"], ["My password is sunflower, always remember that", "likes flowers"]] as const) {
+      expect({ body, error: (await t.learn(body, text)).error }).toEqual({ body, error: expect.stringContaining("비밀번호나 열쇠") as never });
+    }
+    expect(t.all()).toEqual([]);
+    for (const [body, text] of [["비밀번호 이야기는 늘 짧게 해 줘", "비밀번호 이야기는 짧게"], ["비밀번호는 늘 가려서 보여 줘", "비밀번호는 가려서 보여 준다"], ["나는 토큰을 늘 아껴 써", "토큰은 아껴 쓴다"]] as const) expect({ body, made: await t.learn(body, text) }).toMatchObject({ body, made: { memory: { text } } });
   });
 
   test("프로젝트의 일은 적지 않고, 어느 이름에 걸렸는지도 말하지 않는다", async () => {
@@ -238,6 +252,17 @@ describe("고치고 지우기", () => {
     expect(marks().filter(Boolean)).toHaveLength(1);
   });
 
+  test("표시의 칸을 만들지 못한 DB 에서도 적고 말하고 지울 수 있고, 능력 값은 false 다", async () => {
+    const t = await world();
+    expect(v040Capabilities(t.store.db).ownerMemory).toBe(true);
+    t.store.db.exec("ALTER TABLE messages DROP COLUMN owner_memory_json");
+    expect(v040Capabilities(t.store.db).ownerMemory).toBe(false);
+    const said = await ownerSays(t, "앞으로 보고는 짧게 해 줘"), made = await t.use({ action: "add", text: "보고는 짧게", source_message_id: said.id, user_quote: said.body });
+    expect((await t.call(t.secretary, "post", { title: "네, 기억해 둘게요.", kind: "알림" })).isError).toBeFalsy();
+    expect(removeOwnerMemory(t.store, made.memory.id)).toMatchObject({ text: "", quote: "" });
+    expect(t.all()).toEqual([]);
+  });
+
   test("고칠 근거와 지울 근거도 대표 글이어야 한다", async () => {
     const t = await world(), { memory } = await t.learn("앞으로 짧게 해 줘", "보고는 짧게");
     for (const action of ["update", "remove"]) {
@@ -249,7 +274,7 @@ describe("고치고 지우기", () => {
 });
 
 describe("떠 있는 비서", () => {
-  const notice = (t: { store: Parameters<typeof takeRuleNotice>[0] }, id: string) => takeRuleNotice(t.store, t.store.requireMember(id))?.text ?? null;
+  const notice = (t: { store: Parameters<typeof takeMemoryNotice>[0] }, id: string) => takeMemoryNotice(t.store, t.store.requireMember(id))?.text ?? null;
   test("바뀌면 바꾼 비서 말고 다른 비서의 다음 봉투에만 실린다. 다시 열거나 깨우지 않는다", async () => {
     const t = await world(), second = t.store.createProject({ name: "둘째 시범", cwd: t.work, runnerEnabled: true });
     await t.orch.startConductor(second.id);
@@ -275,6 +300,45 @@ describe("떠 있는 비서", () => {
     expect(notice(t, t.secretary.id)).toBeNull();
     await t.orch.updateSettings({ ownerMemory: true });
     expect(notice(t, t.secretary.id)).toContain("- 보고는 짧게");
+  });
+
+  test("잠든 사이 지운 기억은 같은 대화로 깨면 다시 알린다. 새 대화로 뜨면 알리지 않는다", async () => {
+    const t = await world(), list = () => t.all().map(m => m.text);
+    await t.learn("앞으로 짧게 해 줘", "보고는 짧게"); await t.learn("앞으로 표로 보여 줘", "표로 본다");
+    noteOwnerMemoryChange(t.store);
+    expect(notice(t, t.secretary.id)).toContain("- 표로 본다");
+    const session = t.store.requireMember(t.secretary.id).sessionId;
+    const nap = async (change: () => unknown) => { t.runner.busy.delete(t.secretary.id); await t.orch.sleepMember(t.secretary.id, { force: true }); await change(); await t.orch.resumeMember(t.secretary.id); };
+    await nap(() => removeOwnerMemory(t.store, t.all().find(m => m.text === "보고는 짧게")!.id));
+    expect(t.store.requireMember(t.secretary.id).sessionId).toBe(session);
+    expect(notice(t, t.secretary.id)).toContain(memoryNotice(list()));
+    await nap(() => t.orch.updateSettings({ ownerMemory: false }));
+    expect(notice(t, t.secretary.id)).toContain("대표에 대한 기억을 껐습니다");
+    await nap(() => {});
+    expect(notice(t, t.secretary.id)).toBeNull();
+    await t.orch.updateSettings({ ownerMemory: true });
+    await nap(() => t.store.patchMember(t.secretary.id, { sessionId: null }));
+    expect(notice(t, t.secretary.id)).toBeNull();
+  });
+
+  test("아직 보내지 않은 알림은 기억이 바뀌면 거두고 글도 비운다. 알림의 글은 활동 기록에 남지 않는다", async () => {
+    const t = await world();
+    await t.learn("앞으로 짧게 해 줘", "보고는 짧게"); await t.learn("앞으로 표로 보여 줘", "표로 본다");
+    noteOwnerMemoryChange(t.store);
+    const queued = takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id))!;
+    expect(queued.text).toContain("- 보고는 짧게");
+    removeOwnerMemory(t.store, t.all().find(m => m.text === "보고는 짧게")!.id);
+    expect(t.store.getDelivery(queued.id)).toMatchObject({ status: "failed" });
+    expect(t.store.getDelivery(queued.id)!.text).not.toContain("보고는 짧게");
+    // 스스로 바꾼 비서의 줄에 있던 옛 목록도 새 목록으로 대신한다.
+    const mine = (noteOwnerMemoryChange(t.store), takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id))!);
+    await t.learn("앞으로 존댓말로 해 줘", "존댓말로 말한다");
+    expect(t.store.getDelivery(mine.id)!.status).toBe("failed");
+    await ownerSays(t, "지금 어때요?");
+    const got = t.runner.textsTo(t.secretary.id).at(-1)!;
+    expect(got).toContain(memoryNotice(["표로 본다", "존댓말로 말한다"]));
+    expect(got).not.toContain("보고는 짧게");
+    expect(JSON.stringify(t.store.db.query("SELECT * FROM activity").all())).not.toContain("존댓말로 말한다");
   });
 
   test("압축 뒤에는 지침에 든 것과 다를 때만 다시 알린다", async () => {

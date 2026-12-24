@@ -1,7 +1,7 @@
 // 0.4.0 기억의 앱 경로 셋과 설정, Message.ownerMemory. 모양은 앱과 함께 읽는 tests/fixtures/owner-memory.json 으로 본다.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { V040_READY } from "../server/project-flow.ts";
-import { takeRuleNotice } from "../server/project-rules.ts";
+import { takeMemoryNotice } from "../server/project-rules.ts";
 import type { MessageOwnerMemory } from "../shared/types.ts";
 import shapes from "./fixtures/owner-memory.json";
 import { httpApi, secretaryOn, setup } from "./secretary-fixture.ts";
@@ -43,7 +43,7 @@ test("고치기: 판이 맞아야 하고, 길이와 비밀 값만 본다. 비서
   const text = "월요일마다 병원에 간다";
   const edited = await call("PATCH", path, { expectedRevision: 1, text: `  ${text} ` });
   expect(edited).toMatchObject({ status: 200, body: { memory: { id: "om_demo1", text, revision: 2, editedByOwner: true, quote: "앞으로 보고는 짧게 해 줘" } } });
-  expect(takeRuleNotice(t.store, t.store.requireMember(t.secretary.id))?.text).toContain(`- ${text}`);
+  expect(takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id))?.text).toContain(`- ${text}`);
   expect(await call("PATCH", path, { expectedRevision: 1, text: "보고는 길게" })).toEqual({ status: 409, body: { error: "그 사이 바뀌었습니다. 다시 확인해 주세요", code: "memory_changed", memory: edited.body.memory } });
   for (const [body, status, code] of [[{ expectedRevision: 2, text: "가".repeat(51) }, 400, "memory_too_long"], [{ expectedRevision: 2, text: `토큰 ghp_${"a1B2".repeat(9)}` }, 400, "memory_secret"], [{ expectedRevision: 2, text: "  " }, 400, undefined], [{ text: "짧게" }, 400, undefined]] as const) {
     const answer = await call("PATCH", path, body);
@@ -53,7 +53,7 @@ test("고치기: 판이 맞아야 하고, 길이와 비밀 값만 본다. 비서
   expect((await call("PATCH", "/api/owner/memories/om_none", { expectedRevision: 1, text: "짧게" })).body.code).toBe("memory_not_found");
   // 바뀐 것이 없으면 판도 그대로고 알리지 않는다.
   expect((await call("PATCH", path, { expectedRevision: 2, text })).body.memory.revision).toBe(2);
-  expect(takeRuleNotice(t.store, t.store.requireMember(t.secretary.id))).toBeNull();
+  expect(takeMemoryNotice(t.store, t.store.requireMember(t.secretary.id))).toBeNull();
 });
 
 test("지우기: 글과 인용, 앞 글의 표시까지 비운다. 두 번 지워도 되고, 지운 것은 고칠 수 없다", async () => {

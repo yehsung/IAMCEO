@@ -10,6 +10,8 @@ import type { Store } from "./store.ts";
 export function mayRemember(store: Store, member: Pick<Member, "kind" | "projectId">): boolean {
   return V040_READY.ownerMemory && talksAsSecretary(store, member) && (member.kind !== "secretary" || store.secretaryModeOn(member.projectId));
 }
+/** 잠들었거나 비서 모드를 꺼 둔 비서까지: 다음에 같은 대화로 깨면 기억을 받을 직원인가. */
+export const rememberLater = (store: Store, member: Pick<Member, "kind" | "projectId">): boolean => V040_READY.ownerMemory && member.kind === "secretary" || mayRemember(store, member);
 export const memoryOn = (store: Pick<Store, "getSettings">): boolean => store.getSettings().ownerMemory !== false;
 
 /** 이 세션에 실을 기억(만든 차례). 받지 않는 세션이거나 기억을 껐으면 null. */

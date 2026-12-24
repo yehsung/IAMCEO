@@ -151,6 +151,8 @@ export const V34_COLUMNS: readonly (readonly [table: string, column: string, typ
 function hasColumn(db: Database, table: string, column: string): boolean {
   return db.query("SELECT 1 FROM pragma_table_info(?) WHERE name = ?").get(table, column) !== null;
 }
+/** 기억했다는 표시의 칸이 있는가. 못 만든 DB 에서도 기억을 지우고 글을 남길 수 있어야 한다. */
+export const hasOwnerMemoryMarks = (db: Database): boolean => hasColumn(db, "messages", "owner_memory_json");
 function hasTable(db: Database, table: string): boolean {
   return db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(table) !== null;
 }

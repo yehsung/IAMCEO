@@ -6,7 +6,8 @@
 import { z } from "zod";
 import { ERROR_CODES, type ErrorCode } from "../shared/error-codes.ts";
 import type { Member, Message, MessageOwnerMemory, OwnerMemory } from "../shared/types.ts";
-import { findQuote, type Range } from "./checks/pieces.ts";
+import { quotePlaces, type Range } from "./checks/pieces.ts";
+import { hasOwnerMemoryMarks } from "./db-v34.ts";
 import { newId } from "./db.ts";
 import { normalizeQuote, normalizeSpace, quoteMatches } from "./delivery-text.ts";
 import { suggestionReply } from "./opener-consent.ts";
@@ -64,7 +65,7 @@ export function removeOwnerMemory(store: Store, id: string, by?: { member: Membe
     if (row.state === "removed") return shape(row);
     store.db.query("UPDATE owner_memories SET text = '', quote = '', source_message_id = ?, edited_by_owner = 0, state = 'removed', revision = revision + 1, updated_at = ? WHERE id = ?").run(by?.sourceId ?? null, Date.now(), id);
     // 표시에 남은 글도 지운다.
-    const marked = store.db.query<{ id: string }, [string]>("SELECT id FROM messages WHERE owner_memory_json IS NOT NULL AND json_extract(owner_memory_json, '$.id') = ? AND json_extract(owner_memory_json, '$.change') <> 'removed'").all(id);
+    const marked = !hasOwnerMemoryMarks(store.db) ? [] : store.db.query<{ id: string }, [string]>("SELECT id FROM messages WHERE owner_memory_json IS NOT NULL AND json_extract(owner_memory_json, '$.id') = ? AND json_extract(owner_memory_json, '$.change') <> 'removed'").all(id);
     if (marked.length) store.setMessageOwnerMemory(marked.map(m => m.id), { id, change: "removed" });
     noteOwnerMemoryChange(store, by?.member.id);
     return shape(rowOf(store, id)!);
@@ -77,7 +78,20 @@ function checkLength(text: string): void {
 }
 /** 비밀 값. 모양으로 알아보는 것(secret-mask)과, 비밀번호라고 말하고 값까지 적은 것. */
 const SAID_SECRET = /(?:비밀\s*번호|비번|패스워드|암호|인증\s*번호|열쇠|토큰|password|passcode|passwd|api[\s_-]*key|secret|token|\bpin\b)[^\n]{0,20}?(?=[A-Za-z0-9!@#$%^&*_-]*\d)[A-Za-z0-9!@#$%^&*_-]{4,}/i;
-const hasSecret = (text: string): boolean => redactSecrets(text) !== text || SAID_SECRET.test(text);
+/** 숫자가 없는 비밀번호: '비밀번호는 sunflower', '비번은 해바라기꽃이야', 'password: …'. 이름 뒤에 토씨나 부호가 오고 값이 이어지는 꼴이다. */
+const NAMED_SECRET = /(?:비밀\s*번호|비번|패스워드|암호|열쇠|토큰|\b(?:password|passcode|passwd|api[\s_-]*key|secret|token|pin)\b)\s*(?:(?:은|는|이|가)(?=[\sA-Za-z])|[:=：]|\bis\b)\s*(?=([^\n]*))/giu;
+/** 값이 아니라 어떻게 하라거나 어떻다는 말. 앞의 꾸밈말은 떼고 본다. 모르는 말은 값으로 본다(적지 않는 쪽으로 틀린다). */
+const LEAD = /^(?:(?:늘|항상|언제나|매번|앞으로도?|절대로?|꼭|보통|주로|원래|평소에?|좀|너무|아주|다|모두|나는|나한테|내가|제가|네가|always|never|usually|really|too|very)\s+)+/i;
+const NOT_VALUE = new RegExp([
+  "^$|^[가-힣]+(?:게|대로|말고|대신|없이|마다|때)(?:\\s|$)",
+  "^(?:적(?:지|어|는|게)|쓰(?:지|는|고)|써\\s|보(?:여|이)|말(?:하|해|로)|묻(?:지|는)|물어|알(?:려|리)|바(?:꾸|꿔)|가(?:려|리)|숨(?:기|겨)|저장|기억|관리|(?:다시|직접|따로|한\\s*번|안|못|더|덜)\\s|없|있|싫|좋(?:아|은|다)|귀찮|어려|어렵|헷갈|중요|필요|많(?:이|아|은)|아(?:끼|껴)|되|화면(?:에|으)|메모(?:에|하)|채팅(?:에|으)|대화(?:에|로))",
+  "^(?:not|should|must|shouldn'?t|important|annoying|required|needed|hard|something|never|always)\\b",
+].join("|"), "i");
+/** 이 글이 비밀번호 같은 것의 값을 말하는가. */
+function namesSecret(text: string): boolean {
+  return [...text.normalize("NFC").matchAll(NAMED_SECRET)].some(([, rest = ""]) => !NOT_VALUE.test(rest.trim().replace(LEAD, "")));
+}
+const hasSecret = (text: string): boolean => redactSecrets(text) !== text || SAID_SECRET.test(text) || namesSecret(text);
 
 /** 한 번뿐인 말. '늘'은 '오늘'의 끝이 아니어야 하고 '위주로'는 늘 그렇다는 말이 아니다. */
 const ONE_OFF = /오늘|지금(?!처럼|까지처럼)|이번|잠깐|당분간|내일|\b(?:today|tonight|tomorrow|right now|for now|this time|this week|just once|just this once|for the moment|temporarily)\b/i;
@@ -107,6 +121,8 @@ function sentencesOf(body: string): Sentence[] {
 }
 const within = (outer: Range, inner: Range): boolean => outer.start <= inner.start && inner.end <= outer.end;
 const crosses = (a: Range, b: Range): boolean => a.start < b.end && b.start < a.end;
+/** 대표가 붙여 넣은 남의 글이나 파일 내용으로 보이는 자리: 줄 머리의 '>' 인용과 ``` 블록(닫지 않았으면 끝까지). 표시 없이 붙여 넣은 글은 가릴 수 없다. */
+const pastedIn = (body: string): Range[] => [/^[ \t]*[>＞].*$/gm, /(```|~~~)[\s\S]*?(?:\1|$)/g].flatMap(marks => [...body.matchAll(marks)].map(found => ({ start: found.index, end: found.index + found[0].length })));
 function askIn(sentence: Sentence): Range | null {
   const found = ASKS.exec(sentence.text);
   // '기억해 둬?'는 물음이지만 '기억해 줄래?'는 부탁이다.
@@ -152,11 +168,13 @@ function requireOwnWords(store: Store, projectId: string, rawId: string, rawQuot
   const id = rawId.trim().replace(/^#/, ""), message = id ? store.getMessage(id) : null;
   if (!message || message.projectId !== projectId || !message.mine || message.channel === "team" || !message.body.trim()) throw new ApiError(400, `이 프로젝트에서 대표가 너에게 쓴 글이 아닙니다: ${rawId}`, "request_source_not_owner");
   const quote = normalizeQuote(rawQuote);
-  const quoted = quote && ownerWrote(store.db, message, text => quoteMatches(text, quote)) ? findQuote(message.body, quote) : null;
-  if (!quoted) throw new ApiError(400, "user_quote 를 그 대표 글에서 찾지 못했습니다. 고치거나 요약하지 말고 그대로 주세요", "item_quote_missing");
+  const places = quote && ownerWrote(store.db, message, text => quoteMatches(text, quote)) ? quotePlaces(message.body, quote) : [], pasted = places.length ? pastedIn(message.body) : [];
+  const quoted = places.find(place => !pasted.some(range => crosses(range, place)));
+  if (!places.length) throw new ApiError(400, "user_quote 를 그 대표 글에서 찾지 못했습니다. 고치거나 요약하지 말고 그대로 주세요", "item_quote_missing");
   if (ownerMessageSource(store.db, message, quote).scheduled) throw refuse(409, "scheduled_quote_not_answer", "대표에 대한 기억도 마찬가지입니다. 적지 않고 넘어갑니다");
   const choices = questionBefore(store, message)?.choices ?? [];
   if (nodOf(message.body) || choices.some(choice => normalizeSpace(choice) === normalizeSpace(message.body)) || suggestionReply(store.db, message.id)) throw refuse(409, "memory_needs_words", "적지 않고 넘어갑니다. 대표에게 기억할지 묻지도 않습니다");
+  if (!quoted) throw refuse(409, "memory_needs_words", "대표가 붙여 넣은 남의 글이나 파일 내용은 대표 말이 아닙니다. 적지 않고 넘어갑니다");
   return { message, quoted };
 }
 
@@ -197,7 +215,7 @@ export function runRemember(host: RuleToolHost, member: Member, a: RememberArgs)
     if (ONE_OFF.test(whole) && !LASTING.test(whole)) throw refuse(409, "memory_one_off", "이번에만 그렇게 합니다");
     const text = oneLine(need(a.text, "text"));
     checkLength(text);
-    if (hasSecret(text) || hasSecret(said)) throw refuse(400, "memory_secret", "대표가 기억하라고 했어도 적지 않습니다");
+    if (hasSecret(text) || hasSecret(whole)) throw refuse(400, "memory_secret", "대표가 기억하라고 했어도 적지 않습니다");
     if (projectFact(store, text)) throw refuse(400, "memory_project_fact", "rule 을 씁니다");
     if ((PRIVATE_TOPICS.test(text) || PRIVATE_TOPICS.test(said)) && !askedToRemember(sentences, quoted)) throw refuse(409, "memory_private", "대표에게 기억할지 묻지도 말고 넘어갑니다");
     if (/(?:이?라고|으?로)\s*(?:불러|부르|부른|호칭)|\bcall (?:me|him|her|them)\b/i.test(text)) throw refuse(409, "memory_address", "대표에게 앱의 아잉이 화면에서 이름을 바꿀 수 있다고 알려 줍니다");
@@ -224,7 +242,7 @@ function turnChange(store: Pick<Store, "db">, projectId: string, since: string):
 
 /** 새 비서 글을 남긴 바로 뒤, 같은 거래에서: 이 턴에 바뀐 기억이 있고 이 턴의 다른 글이 아직 싣지 않았으면 이 글에 표시를 붙인다. */
 export function markOwnerMemory(store: Store, member: Pick<Member, "id" | "kind" | "projectId">, messageId: string, since: string | null = turnStartAt(store, member.id)): void {
-  if (!since || !mayRemember(store, member)) return;
+  if (!since || !mayRemember(store, member) || !hasOwnerMemoryMarks(store.db)) return;
   const change = turnChange(store, member.projectId, since);
   if (!change) return;
   const carried = store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND at >= ? AND owner_memory_json IS NOT NULL AND json_extract(owner_memory_json, '$.id') = ? LIMIT 1").get(member.projectId, member.id, since, change.id);

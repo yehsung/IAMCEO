@@ -747,7 +747,7 @@ export const ERROR_CODES = {
   memory_not_found: { ko: "기억을 찾을 수 없습니다", en: "That memory no longer exists" },
   memory_changed: { ko: "그 사이 바뀌었습니다. 다시 확인해 주세요", en: "This changed. Check it again" },
   memory_too_long: { ko: "50자까지 적을 수 있습니다", en: "Use up to 50 characters" },
-  memory_needs_words: { ko: "짧은 답이나 버튼 글은 기억의 근거가 될 수 없습니다", en: "A short reply or button isn't enough to remember something" },
+  memory_needs_words: { ko: "짧은 답이나 버튼 글, 붙여 넣은 글은 기억의 근거가 될 수 없습니다", en: "A short reply, a button or pasted text isn't enough to remember something" },
   memory_one_off: { ko: "이번 한 번의 말이라 적지 않았습니다", en: "Not saved because it was about this time only" },
   memory_secret: { ko: "비밀번호나 열쇠는 기억하지 않습니다", en: "Passwords and keys can't be remembered" },
   memory_project_fact: { ko: "프로젝트의 일은 그 프로젝트의 결정 기록에 남기세요", en: "Keep project details in that project's decision record" },

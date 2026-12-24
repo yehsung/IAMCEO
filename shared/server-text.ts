@@ -581,6 +581,7 @@ export const SERVER_TEXTS = {
   "card.reopen_by_owner_reason": { ko: "{who:이} 닫았던 결재를 대표가 다시 열었습니다(닫은 이유: {reason})", en: "You reopened the decision {who} had closed (reason it was closed: {reason})" },
   // 0.2.7 묶음 4: ask 도구 replaces 로 새 카드가 앞 카드를 대신해 닫힌 이유.
   // 0.2.7 배포 전 확인(문제 3): 내부 번호(#d_…)를 싣지 않는다. 새 카드는 앱의 '새 카드 보기'(replacedBy)로 간다.
+  "card.provisional_started": { ko: "답이 없어 추천안으로 먼저 진행 중입니다. 다른 답을 고르면 되돌립니다.", en: "There was no answer, so work has started on the recommendation. Choose another answer and it will be undone." },
   "card.replaced": { ko: "새 카드로 대체했습니다", en: "Replaced by a newer card" },
   // 0.3.5 목록 결재: 항목을 모르는 옛 앱에 보이는 본문과 선택지.
   "card.items_irreversible": { ko: "되돌리기 어려움", en: "hard to undo" },

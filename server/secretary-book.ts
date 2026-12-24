@@ -649,6 +649,7 @@ export function noteDecisionDigest(store: Store, before: Decision | null, after:
   const extra = after.kind ? "" : [
     memo.length ? ` 메모가 필요한 선택지: ${memo.join(",")}` : "",
     after.fileId ? ` 자료 ${after.fileId}` : "",
+    after.provisional?.state === "waiting" ? ` ${Math.max(1, Math.round((Date.parse(after.provisional.startsAt) - Date.now()) / 60_000))}분 안에 답이 없으면 추천안으로 먼저 시작` : "",
     (after.itemsLead ?? after.detail).trim() ? ` 내용: ${bracketed(clipLine(after.itemsLead ?? after.detail, 300))}` : "",
   ].join("");
   // 0.3.1(C5): 물은 이가 PM 이면 저장된 이름('X 총괄') 대신 'PM'(비서가 대표에게 그 이름을 옮기지 않게). 소식은 모드가 켜진 프로젝트에만 남는다.

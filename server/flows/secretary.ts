@@ -134,6 +134,8 @@ export interface SecretaryAnswerInput {
   items?: { id: string; choice?: string | null; note?: string | null; quote: string }[];
   /** 근거인 대표 글(이 프로젝트의 대표 대화 글, 12시간 안, 다른 결재의 근거로 쓰지 않은 것). */
   sourceMessageId: string;
+  /** 0.4.0(S2): 답이 아니라 대표가 답할 때까지 기다리게 한다(추천안으로 먼저 시작하는 카드만). 답과 함께 쓰지 않는다. */
+  hold?: true;
 }
 /** OwnerFlows.answerDecision 의 비서 갈래에 넘기는 것. */
 export interface RelayedAnswer {
@@ -165,6 +167,8 @@ export interface SecretaryFlowPort {
   beginConductor(project: Project, retainOnFailure: boolean): { member: Member; ready: Promise<void> };
   /** 보통 결재의 답(OwnerFlows.answerDecision). relayed 는 비서가 대표 말로 답한 것. */
   answerDecision(decisionId: string, req: AnswerReq, relayed: RelayedAnswer): Decision;
+  /** 0.4.0(S2): 추천안으로 먼저 시작하지 않고 답을 기다리게 한다. */
+  holdProvisional?(decisionId: string): Decision;
   /**
    * 0.3.1(T07): 대표가 취소한 요청 일을 하는 중인 팀장의 지금 턴을 멈춘다(급한 지시의 '하던 턴 멈추고 넣기' 길, 근거 = 취소한 대표 글).
    * delivery 는 그 팀장에게 넣은 취소 알림(급함)이라 멈추면 맨 먼저 들어간다. 멈출 수 없으면(승인 창·한도·압축 등) 그 턴이 끝나야 들어간다.
@@ -740,6 +744,11 @@ export class SecretaryFlows {
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
     }
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
+    if (input.hold) {
+      if (input.choice || input.note || input.items) throw new ApiError(400, ERROR_CODES.decision_hold_alone.ko, "decision_hold_alone");
+      if (!this.port.holdProvisional) throw new ApiError(501, "지원하지 않습니다", "unsupported");
+      return this.port.holdProvisional(decision.id);
+    }
     const note = input.note == null ? null : input.note;
     if (decision.items && !input.items) throw new ApiError(400, `${ERROR_CODES.decision_items_required.ko}. 대표가 말한 항목만 items 로 답하고, 말하지 않은 항목은 비워 두세요`, "decision_items_required");
     if ([note, ...(input.items ?? []).map(i => i.note ?? null)].some(n => n !== null && Array.from(n).length > DECISION_ANSWER_NOTE_MAX)) throw new ApiError(400, `메모는 ${DECISION_ANSWER_NOTE_MAX}자까지입니다`, "decision_answer_note_too_long");

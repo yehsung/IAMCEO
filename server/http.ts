@@ -458,6 +458,7 @@ const AnswerSchema = z.object({
   items: z.array(z.object({ id: z.string().min(1).max(10), choice: z.string().nullable().optional(), note: z.string().nullable().optional() })).min(1).max(ITEMS_MAX).optional(),
 });
 // 0.3.1(R4): 결재 다시 답하기. 계약 머리와 상관없이 늘 엄격하다(모르는 칸 400).
+const ProvisionalSchema = z.strictObject({ action: z.enum(["hold", "resume", "start_now"]) });
 const ReanswerSchema = z.strictObject({
   expectedVersion: nonEmpty,
   choice: z.string().nullable().optional(),
@@ -1629,6 +1630,13 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const decision = store.requireDecision(id!);
       if (decision.kind !== "usage_limit") throw new ApiError(400, "사용 한도 알림만 닫을 수 있습니다", "usage_notice_only");
       return Response.json(decision.status === "closed" ? decision : store.setDecisionStatus(decision.id, "closed"));
+    }),
+    route("POST", "/api/decisions/:id/provisional", async (req, url, [id]) => {
+      strictQuery(url, []);
+      store.requireDecision(id!);
+      const { action } = await parseBody(req, ProvisionalSchema);
+      if (!orch.setProvisional) throw new ApiError(501, "지원하지 않습니다", "unsupported");
+      return Response.json(orch.setProvisional(id!, action));
     }),
     route("POST", "/api/decisions/:id/reopen", async (_req, _url, [id]) => {
       store.requireDecision(id!);

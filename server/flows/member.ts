@@ -19,6 +19,7 @@ import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAn
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { ownerWrote } from "../review-notes.ts";
 import { checkAskLater, ownerTextAsk, type OwnerTextArg, reviewPostText, saveTextReview } from "./text-checks.ts";
+import { provisionalBook, type ProvisionalAsk } from "../provisional-book.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
 /** 보기만 하는 도구. 다시 불러도 바뀌는 것이 없어 영수증을 남기지 않는다(A-9). 쓰는 도구를 넣으면 재시도가 두 번 실행된다. */
@@ -93,6 +94,8 @@ export interface AskInput {
   replaces?: string | null;
   /** 0.4.0: 고르면 대표 글의 어느 조각을 자료의 글대로 둘지(자동 검사). */
   ownerText?: OwnerTextArg[];
+  /** 0.4.0(S2): 답이 없으면 추천안으로 먼저 해도 되는 일인가와 되돌리는 방법. */
+  provisional?: ProvisionalAsk;
 }
 
 /** 0.2.7 묶음 4: detail 이 자기 열린 카드를 대신한다고 쓰고 replaces 를 주지 않았을 때 알린다(점검 D3-5: 옛 카드가 열린 채 남았다). */
@@ -721,6 +724,7 @@ export class MemberFlows {
       const itemLines = savePostAnswers(this.store, member, check, message), textLines = saveTextReview(this.store, member, textReview);
       itemNotes = [...itemLines.reply, ...textLines.reply];
       // 0.3.0(W10): 완료 보고의 done_head·last_* 를 적고, PM 에게 가는 보고 끝에 서버 줄, 커밋 안 한 변경이 있으면 post 응답에 안내(결재 안내와 이어 붙인다).
+      const provisional = input.kind === "완료" ? provisionalBook(this.store).reported(member.id) : [];
       let serverLine: string | null = null;
       if (done) {
         recordDone(this.store, done, Date.now());
@@ -728,7 +732,7 @@ export class MemberFlows {
         const uncommitted = doneUncommittedNote(this.store, done);
         if (uncommitted) systemInstruction = [systemInstruction, formatSystem(uncommitted)].filter(Boolean).join("\n");
       }
-      const report = this.reportText(message) + (unresolved.length ? `\n${unresolvedReportLine(unresolved)}` : "") + (serverLine ? `\n${serverLine}` : "") + [...itemLines.report, ...textLines.report].map(line => `\n${line}`).join("");
+      const report = this.reportText(message) + (unresolved.length ? `\n${unresolvedReportLine(unresolved)}` : "") + (serverLine ? `\n${serverLine}` : "") + [...itemLines.report, ...textLines.report, ...provisional].map(line => `\n${line}`).join("");
       return conductor && conductor.id !== member.id ? [{ projectId: member.projectId, memberId: conductor.id, kind: "report", text: report, wake: WAKE_POST_KINDS.has(input.kind), refType: "message", refId: message.id }] : [];
     });
     rt.posted = true;
@@ -803,6 +807,7 @@ export class MemberFlows {
     }
     // 0.2.7 묶음 4(D5-7): 근거 자료가 이미 새 판이 있는 옛 판이면 최신 판을 붙인다. 열린 결재는 판을 갈 때만 옮겨지므로, 그 뒤에 옛 id 로 올린 카드가 옛 글을 가리키지 않게.
     const fileId = input.fileId && this.store.getFile(input.fileId) ? this.store.listFileVersions(input.fileId)[0]!.id : input.fileId;
+    let provisionalNote = "";
     const { value: decision, deliveries } = this.store.withDeliveryIntents(() => {
       const decision = this.store.createDecision({
         projectId: member.projectId,
@@ -817,6 +822,7 @@ export class MemberFlows {
         images: input.images,
         ...(input.items ? { items: input.items } : {}),
         replaces: replaced?.id ?? null,
+        ...(input.provisional ? { prepare: decision => { provisionalNote = provisionalBook(this.store).offer(member, decision, input.provisional!); } } : {}),
       });
       pieces?.save(decision.id);
       if (replaced) {
@@ -851,7 +857,7 @@ export class MemberFlows {
     this.port.notifyInbox(textRef("notice.decision.title", { name: member.name }), input.title);
     await Promise.all(deliveries.map(d => this.port.pump(d.memberId)));
     const replacedNote = (replaced ? ` 앞 카드 #${replaced.id} 는 닫고 이 카드에 이었습니다.` : this.replaceHint(member, decision, input))
-      + (fileId && fileId !== input.fileId ? ` 근거 자료 #${input.fileId} 는 새 판이 있어 최신 판 #${fileId} 를 붙였습니다.` : "") + (pieces?.note ?? "");
+      + (fileId && fileId !== input.fileId ? ` 근거 자료 #${input.fileId} 는 새 판이 있어 최신 판 #${fileId} 를 붙였습니다.` : "") + (pieces?.note ?? "") + provisionalNote;
     if (member.origin === "manual") return { decision, blocking: true, text: `질문 #${decision.id} 등록됨.${replacedNote} 답을 기다립니다` };
     return { decision, blocking: false, text: `질문 #${decision.id} 등록됨.${replacedNote} 턴을 끝내세요. 답은 다음 입력으로 옵니다` };
   }

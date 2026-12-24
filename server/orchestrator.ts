@@ -123,6 +123,9 @@ import { WorkFolders } from "./work-folders.ts";
 import { lateReason } from "./late-reason.ts";
 import { BuildLane, installBuildLane } from "./build-lane.ts";
 import { DraftClear } from "./cards/draft-clear.ts";
+import { geminiInjectDir } from "./runner/gemini-inject.ts";
+import { ProvisionalFlows, type ProvisionalAction } from "./flows/provisional.ts";
+import { provisionalBook } from "./provisional-book.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
 import { buildQueueOn, flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { callsOwner } from "./owner-address.ts";
@@ -727,6 +730,7 @@ export class Orchestrator implements OrchestratorApi {
   readonly builds: BuildLane;
   /** 0.4.0(S12): 입력칸에 쓰던 글이 남아 지시가 막히면 묻는 카드(server/cards/draft-clear.ts). */
   private readonly draftClear: DraftClear;
+  private readonly provisional: ProvisionalFlows;
   private readonly deliveryEpoch = randomUUID();
   private readonly config: OrchestratorDeps["config"];
   private readonly runners: Map<Backend, Runner>;
@@ -742,6 +746,7 @@ export class Orchestrator implements OrchestratorApi {
   private tick: ReturnType<typeof setInterval> | null = null;
   private closed = false;
   private lastDeliveryNoticeCheck = 0;
+  private lastProvisionalCheck = 0;
   readonly apiRecovery: ApiRecovery;
   private readonly notifier: ((title: string, body: string) => void) | null;
   /** 보관 전에 넘겨받은 칸을 끝내는 중인 프로젝트. 전달은 보관된 것처럼 멈춘다. */
@@ -990,6 +995,7 @@ export class Orchestrator implements OrchestratorApi {
       wakeAsk: decisionId => this.memberFlows.wakeAsk(decisionId),
       wakeInbox: memberId => this.memberFlows.wakeInbox(memberId),
       reportText: message => this.memberFlows.reportText(message),
+      interjectNow: delivery => this.interject.offer(delivery),
     });
     this.memberFlows = new MemberFlows({
       store: this.store,
@@ -1029,6 +1035,7 @@ export class Orchestrator implements OrchestratorApi {
         if (serverCards(this.store).ownerOnly(decisionId)) throw new ApiError(403, ERROR_CODES.owner_only_card.ko, "owner_only_card");
         return this.ownerFlows.answerDecision(decisionId, req, relayed);
       },
+      holdProvisional: decisionId => this.provisional.act(decisionId, "hold"),
       stopForCancel: (member, delivery, sourceId) => this.stopForCancel(member, delivery, sourceId),
       noteAnswered: memberId => this.secretaryTurns.noteSecretaryAnswered(memberId),
       // 재실측 문제 12: 같은 흐름의 다음 소식이 곧 올 수 있으면 소식 창을 잠깐 더 연다(시험이 timings.secretaryChat 으로 덮는다).
@@ -1087,6 +1094,8 @@ export class Orchestrator implements OrchestratorApi {
       turnEndRunning: memberId => this.worktreeTurnEnding.has(memberId),
       ...(this.timings.mergeTurnWaitMs !== undefined ? { mergeTurnWaitMs: this.timings.mergeTurnWaitMs } : {}),
     });
+    this.provisional = new ProvisionalFlows({ store: this.store, git: this.worktrees.git, home: this.config.home,
+      injectDir: memberId => geminiInjectDir(join(geminiRunDir(this.config.home, memberId), "rules.md"), memberId), closed: () => this.closed, pump: memberId => this.pump(memberId) });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
       store: this.store,
@@ -2499,6 +2508,7 @@ export class Orchestrator implements OrchestratorApi {
   private onTick(): void {
     this.tickStep("api_recovery", () => void this.apiRecovery.tick().catch(e => console.warn("API 복구 확인 실패:", e)));
     this.tickStep("delayed_notice", () => { if (Date.now() - this.lastDeliveryNoticeCheck >= 30_000) { this.lastDeliveryNoticeCheck = Date.now(); void this.draftClear.check(); this.notifyDelayedDeliveries(); } });
+    this.tickStep("provisional", () => { if (Date.now() - this.lastProvisionalCheck >= 30_000) { this.lastProvisionalCheck = Date.now(); this.provisional.tick(); } });
     // Gemini 모델 캐시가 없으면(agy 를 나중에 깔았거나 앞 갱신이 실패) 뒤에서 다시 건다. 파일은 10분에 한 번만 본다.
     // 쓰는 근거가 없어 건너뛴 갱신도 여기서 한다(Gemini 팀장을 처음 만든 뒤의 첫 틱).
     this.tickStep("gemini_models", () => this.geminiModels?.ensure());
@@ -3239,6 +3249,12 @@ export class Orchestrator implements OrchestratorApi {
 
   dropTodoV2(todoId: string, request: { reason?: string }, precondition: RevisionPrecondition): Promise<TodoWriteResult> {
     return this.ownerFlows.dropTodoV2(todoId, request, precondition);
+  }
+
+  /** 0.4.0(S2): 추천안으로 먼저 하기를 기다리게 하거나(hold) 다시 켜거나(resume) 바로 시작한다. */
+  setProvisional(decisionId: string, action: ProvisionalAction): Decision {
+    this.requireActive(this.store.requireProject(this.store.requireDecision(decisionId).projectId));
+    return this.provisional.act(decisionId, action);
   }
 
   reopenDecision(decisionId: string): Promise<Decision> {
@@ -5971,7 +5987,8 @@ export class Orchestrator implements OrchestratorApi {
       if (role === "own") {
         const wt = this.store.getWorktreeForMember(member.id)!;
         const out = worktreeOutPath(project.cwd, wt.dir);
-        Object.assign(ctx, { worktree: realOrSelfPath(wt.path), outDir: realOrSelfPath(out), branch: wt.branch, base: wt.baseRef });
+        const provisional = provisionalBook(this.store).blockOf(member.id);
+        Object.assign(ctx, { worktree: realOrSelfPath(wt.path), outDir: realOrSelfPath(out), branch: wt.branch, base: wt.baseRef, ...(provisional ? { provisional } : {}) });
         addDirs.push(out);
         if (member.cli === "codex") addDirs.push(commonDir);
       }

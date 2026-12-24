@@ -5,7 +5,7 @@ import { newId } from "./db.ts";
 import { normalizeSpace } from "./delivery-text.ts";
 import { memoryOn } from "./owner-memory-read.ts";
 import { noteTurnOwnerMemory } from "./owner-memory.ts";
-import { need, oneLine, PRIVATE_TOPICS, refuse, requireOwnWords } from "./owner-words.ts";
+import { need, oneLine, PRIVATE_TOPICS, refuse, refuseNo, requireOwnWords } from "./owner-words.ts";
 import { activeNotes, NOTE_LIMIT, NOTE_TEXT_MAX, NOTE_WORDS_MAX, noteRow, type NoteRow, removeProjectNote } from "./project-notes.ts";
 import { requireOwnerQuote, type RuleToolHost } from "./project-rules.ts";
 import { cutRequest } from "./recall-cuts.ts";
@@ -43,6 +43,7 @@ export function rememberProject(host: RuleToolHost, member: Member, a: RememberA
     const row = noteOf(store, member, a.memory_id);
     if (!row) throw refuse(404, "memory_not_found");
     const { source } = requireOwnerQuote(host, projectId, quote, sourceId);
+    refuseNo(store, source.id);
     removeProjectNote(store, projectId, row.id, source.id);
     cutRequest(store, source.id, quote);
     noteTurnOwnerMemory(store, member);

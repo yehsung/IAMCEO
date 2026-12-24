@@ -265,6 +265,23 @@ describe("대화에서 한 말 잊기", () => {
     expect([old.id, away.id].map(id => cutsOf(t.store, id))).toEqual([null, null]);
     expect((await t.call(t.secretary, "remember", { action: "forget", records: Array(6).fill(old.id), source_message_id: yes.id, user_quote: yes.body })).isError).toBe(true);
   });
+  test("잊을지 물은 말에는 좋다고 한 답만 받는다", async () => {
+    for (const [reply, ok] of [["응", true], ["네, 잊어 주세요", true], ["아니", false], ["아니요, 그대로 둬요", false], ["고마워", false]] as const) {
+      const t = await world(), old = t.said("새 사무실은 푸른빌딩으로 보고 있어"); await Bun.sleep(3);
+      const m = await t.asked("사무실 얘기를 잊을까요?", reply, ["네, 잊어 주세요", "아니요, 그대로 둬요"]);
+      expect({ reply, ok: "forgotten" in await t.use({ action: "forget", records: [old.id], source_message_id: m.id, user_quote: reply }) }).toEqual({ reply, ok });
+      expect(cutsOf(t.store, old.id)).toEqual(ok ? "all" : null);
+    }
+    const t = await world(), old = t.said("새 사무실은 푸른빌딩으로 보고 있어"), lapse = t.said("사무실 얘기를 잊어버렸네. 다시 말해 줘");
+    expect(await t.use({ action: "forget", records: [old.id], source_message_id: lapse.id, user_quote: lapse.body })).toHaveProperty("error");
+  });
+  test("기억을 지울지 물은 말에 아니라고 하면 지우지 않는다", async () => {
+    const t = await world(), kept = await t.note("인쇄소 담당자는 김 과장이야. 기억해 줘", "인쇄소 담당자는 김 과장"), mine = await t.learn("앞으로 보고는 짧게 해 줘", "보고는 짧게");
+    for (const [reply, ok] of [["아니", false], ["응", true]] as const) for (const { memory } of [kept, mine]) {
+      const m = await t.asked("그 기억을 지울까요?", reply, ["네, 지워 주세요", "아니요"]);
+      expect({ reply, ok: "removed" in await t.use({ action: "remove", memory_id: memory.id, source_message_id: m.id, user_quote: reply }) }).toEqual({ reply, ok });
+    }
+  });
   test("그 말에서 적어 둔 기억이 있으면 남아 있다고 알려 준다", async () => {
     const t = await world(), body = "인쇄소 담당자는 김 과장이야. 기억해 줘", m = t.said(body);
     const made = await t.use({ action: "add", about: "project", text: "인쇄소 담당자는 김 과장", source_message_id: m.id, user_quote: body }), ask = t.said("아까 그 말은 잊어 줘");

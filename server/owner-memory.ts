@@ -10,7 +10,7 @@ import { newId } from "./db.ts";
 import { normalizeSpace } from "./delivery-text.ts";
 import { notEnded, requireUntil, today } from "./memory-until.ts";
 import { mayRemember } from "./owner-memory-read.ts";
-import { LASTING, need, ONE_OFF, oneLine, PRIVATE_TOPICS, refuse, requireOwnWords } from "./owner-words.ts";
+import { LASTING, need, ONE_OFF, oneLine, PRIVATE_TOPICS, refuse, refuseNo, requireOwnWords } from "./owner-words.ts";
 import { noteOwnerMemoryChange, requireOwnerQuote, type RuleToolHost } from "./project-rules.ts";
 import { v040On } from "./project-flow.ts";
 import { notesOn } from "./project-notes.ts";
@@ -103,6 +103,7 @@ export function rememberOwner(host: RuleToolHost, member: Member, a: RememberArg
     if (!row) throw refuse(404, "memory_not_found");
     // 지우는 쪽은 틀려도 퍼지는 것이 없다: '어느 걸 지울까요?'에 버튼으로 답한 것도 근거로 받는다.
     const { source } = requireOwnerQuote(host, member.projectId, quote, sourceId);
+    refuseNo(store, source.id);
     removeOwnerMemory(store, id, { member, sourceId: source.id, quote });
     noteTurnOwnerMemory(store, member);
     return JSON.stringify({ removed: id, say: en ? "I've forgotten that." : "그 기억은 지웠어요" });

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Member } from "../shared/types.ts";
 import { MEMORY_TEXT_MAX, rememberOwner } from "./owner-memory.ts";
 import { memoryOn } from "./owner-memory-read.ts";
+import { nodOf } from "./owner-nods.ts";
 import { need, refuse } from "./owner-words.ts";
 import { NOTE_TEXT_MAX, NOTE_WORDS_MAX, notesOn } from "./project-notes.ts";
 import { requireOwnerQuote, type RuleToolHost } from "./project-rules.ts";
@@ -11,6 +12,7 @@ import { cutRequest, cutTalk } from "./recall-cuts.ts";
 import { keyedSource } from "./recall.ts";
 import { mayRecall } from "./recall-may.ts";
 import { rememberProject } from "./remember-project.ts";
+import { confirmedQuestion } from "./secretary-asked.ts";
 import { ApiError, type Store } from "./store.ts";
 
 /** 이 직원의 remember 에 있는 것. */
@@ -68,7 +70,13 @@ export function runRemember(host: RuleToolHost, member: Member, a: AnyArgs): str
 }
 
 // ---- 대화에서 한 말 잊기 ----
-const FORGET = /잊어|잊으|잊자|지워|지우|빼\s*(?:줘|주|자|고)|없던\s*(?:걸로|일로|것으로)|못\s*들은|꺼내지|말하지\s*(?:마|말)|\b(?:forget|delete|remove|erase|never mind)\b/i;
+const FORGET = /잊(?:어(?!\s*버(?:렸|리지|릴))|으|자)|지워|지우|빼\s*(?:줘|주|자|고)|없던\s*(?:걸로|일로|것으로)|못\s*들은|꺼내지|말하지\s*(?:마|말)|\b(?:forget|delete|remove|erase|never mind)\b/i;
+/** 대표가 제 말로 잊으라고 했거나, 잊을지 물은 말에 좋다고 답했는가. */
+function toldToForget(store: Store, messageId: string, quote: string): boolean {
+  const message = store.getMessage(messageId), asked = message && confirmedQuestion(store, message);
+  if (!asked) return FORGET.test(quote);
+  return nodOf(message.body) === "yes" ? /잊|지우|지울|꺼내/.test(asked.text) : FORGET.test(message.body) && !/아니|않|그대로|지\s*마/.test(message.body);
+}
 /** 대표가 잊으라고 한 대화 글과 바로 이은 답을 비서에게 다시 싣지 않는다. 글은 대화 화면에 남는다. */
 function forgetTalk(host: RuleToolHost, member: Member, a: AnyArgs): string {
   const { store } = host;
@@ -76,8 +84,8 @@ function forgetTalk(host: RuleToolHost, member: Member, a: AnyArgs): string {
   const sourceId = need(a.source_message_id, "source_message_id(잊으라고 한 대표 글 번호)"), quote = need(a.user_quote, "user_quote(잊으라고 한 말)");
   if (!a.records?.length) throw new ApiError(400, "records 에 잊을 글을 주세요(recall 의 k… 또는 대표 글 번호)", "invalid_body");
   return store.transaction(() => {
-    const { source, quote: basis } = requireOwnerQuote(host, member.projectId, quote, sourceId);
-    if (!FORGET.test(basis)) throw refuse(409, "forget_not_asked");
+    const { source } = requireOwnerQuote(host, member.projectId, quote, sourceId);
+    if (!toldToForget(store, source.id, quote)) throw refuse(409, "forget_not_asked");
     const ids = a.records!.map(raw => {
       const given = raw.replace(/^#/, ""), found = given.startsWith("msg_") ? { kind: "message", id: given } : keyedSource(store, member, given);
       if (found?.kind === "note") throw new ApiError(400, "알아 둘 것은 remove 로 지웁니다", "invalid_body");

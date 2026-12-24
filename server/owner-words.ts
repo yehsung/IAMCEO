@@ -20,6 +20,11 @@ export const need = (value: string | undefined, name: string): string => {
   return value;
 };
 
+/** '지울까요?'에 아니라고 한 답으로 지우지 않는다. */
+export function refuseNo(store: Store, messageId: string): void {
+  if (nodOf(store.getMessage(messageId)?.body ?? "") === "no") throw refuse(409, "forget_not_asked");
+}
+
 /** 한 번뿐인 말. '늘'은 '오늘'의 끝이 아니어야 하고 '위주로'는 늘 그렇다는 말이 아니다. */
 export const ONE_OFF = /오늘|지금(?!처럼|까지처럼)|이번|잠깐|당분간|내일|\b(?:today|tonight|tomorrow|right now|for now|this time|this week|just once|just this once|for the moment|temporarily)\b/i;
 export const LASTING = /앞으로|(?<![가-힣])늘(?![가-힣])|항상|언제나|매번|평소|원래|(?<!위)주로|보통|마다|지금부터|오늘부터|\b(?:always|from now on|going forward|usually|normally|generally|every|never|whenever|in general)\b/i;

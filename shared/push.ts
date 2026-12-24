@@ -15,6 +15,12 @@ export type PushEventKind = PushKind | "test" | "tailnet_off" | "cli_update" | "
 export function pushPreferenceOf(kind: PushEventKind): PushKind | null {
   return kind === "test" || kind === "cli_update" || kind === "secretary_reply" ? null : kind === "tailnet_off" ? "error" : kind;
 }
+/**
+ * 0.4.0: 도구 승인 알림이 무엇에 대한 것인지의 큰 갈래. 알림에는 이 갈래의 고정 문구만 싣는다(명령·파일 이름·주소·프로젝트 이름은 싣지 않는다).
+ * delete 에는 되돌리기 어려운 일(변경 버리기 등)도 든다.
+ */
+export const PUSH_APPROVALS = ["delete", "run", "push", "publish", "send", "system", "install", "git", "edit", "get", "read"] as const;
+export type PushApproval = (typeof PUSH_APPROVALS)[number];
 export type PushPreferences = Record<PushKind, boolean>;
 /** 종류 기본값과 전체 opt-in은 별개다. 새 기기의 enabled는 false다. */
 export const DEFAULT_PUSH_PREFERENCES: Readonly<PushPreferences> = Object.freeze({

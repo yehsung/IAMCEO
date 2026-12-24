@@ -365,6 +365,8 @@ struct ToolPermission: Codable, Sendable, Equatable {
     var deletes: Bool? = nil
     /// deletes 의 까닭이 지우는 낱말이 아니라 되돌리기 어려운 명령(git reset --hard 등)이다.
     var irreversible: Bool? = nil
+    /// 0.4.0: 무엇에 대한 승인인지 한 문장(글 코드). 서버가 명령을 읽어 만든다. 옛 서버·옛 카드는 nil.
+    var explainText: ServerTextRef? = nil
     var screenText: String? = nil
     var acceptsText: Bool? = nil
 }
@@ -386,6 +388,7 @@ extension ToolPermission {
         reasonText = c.lenient(ServerTextRef.self, forKey: ModelKey("reasonText"))
         deletes = c.lenient(Bool.self, forKey: ModelKey("deletes"))
         irreversible = c.lenient(Bool.self, forKey: ModelKey("irreversible"))
+        explainText = c.lenient(ServerTextRef.self, forKey: ModelKey("explainText"))
         screenText = c.lenient(String.self, forKey: ModelKey("screenText"))
         acceptsText = c.lenient(Bool.self, forKey: ModelKey("acceptsText"))
     }

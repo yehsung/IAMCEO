@@ -938,6 +938,129 @@ describe("terminal stream", () => {
     } finally { now.mockRestore(); }
     await stream.close();
   });
+  test("a size change repaints the observer: resize first, then one fresh first screen without the old history", async () => {
+    const f = await fixture(), observer = f.connect();
+    await until(() => observer.text.includes("hello"));
+    const [first] = f.pids();
+    const order: string[] = [];
+    observer.ws.addEventListener("message", e => { order.push(typeof e.data === "string" ? JSON.parse(e.data).type : Buffer.from(e.data).toString("latin1")); });
+    Object.assign(f.terminals.get(f.member.paneId!), { cols: 52, rows: 36 });
+    await until(() => observer.text.split("hello").length === 3);
+    // CAN + CSI 3 J: 앞 화면의 덜 끝난 글을 끊고 지난 줄을 비운 뒤 엔진의 첫 화면이 온다.
+    expect(order[0]).toBe("resize");
+    expect(order.slice(1).join("")).toBe("\x18\x1b[3J" + Buffer.from(VT).toString("latin1"));
+    await until(() => !alive(first.pid));
+    expect(observer.closed).toBe(false);
+    expect(observer.events.filter(e => e.type === "ready")).toHaveLength(1);
+    const current = f.pids().find(p => p.pid !== first.pid)!;
+    expect(current.args).toEqual(["attach", "--observe", "--history", "300", f.member.paneId]);
+    // 새 보기가 이 연결의 보기다: 끝나면 닫힌다.
+    process.kill(current.pid, "SIGTERM");
+    await until(() => observer.events.some(e => e.type === "closed" && e.reason === "error"));
+  });
+  test("several quick size changes repaint once, and a repaint that never paints leaves the running observer alone", async () => {
+    const f = await fixture();
+    const manager = new TerminalStreams(f.config, f.store, f.orch); cleanups.push(() => manager.close());
+    const stream = await manager.prepare(f.member.id, new URL("http://localhost/?mode=observe"));
+    const events: any[] = []; let output = "";
+    stream.open({ send: (text: string) => events.push(JSON.parse(text)), sendBinary: (bytes: Uint8Array) => { output += Buffer.from(bytes).toString(); }, ping: () => {}, close: () => {}, getBufferedAmount: () => 0 } as unknown as ServerWebSocket<SocketData>);
+    await until(() => output.includes("hello"));
+    const info = spyOn(f.orch, "terminalStreamInfo");
+    try {
+      for (const cols of [90, 80, 70]) { info.mockImplementation(async () => ({ cols, rows: 30 })); await stream.refreshSize(); }
+      await until(() => output.split("hello").length === 3);
+      await Bun.sleep(400);
+      expect(output.split("hello")).toHaveLength(3); expect(f.pids()).toHaveLength(2);
+      expect(events.filter(e => e.type === "resize")).toHaveLength(3);
+      writeFileSync(f.config.coreBin!, "#!/bin/sh\nexit 1\n");
+      info.mockImplementation(async () => ({ cols: 60, rows: 30 })); await stream.refreshSize();
+      await Bun.sleep(500);
+      expect(events.some(e => e.type === "closed")).toBe(false);
+    } finally { info.mockRestore(); }
+    await stream.close();
+  });
+  test("a stream whose first screen never comes closes so the app attaches again", async () => {
+    const f = await fixture(), lease = await f.orch.terminalControl(f.member.id, { action: "claim" });
+    writeFileSync(f.config.coreBin!, "#!/bin/sh\nexec /bin/sleep 60\n");
+    const manager = new TerminalStreams(f.config, f.store, f.orch); cleanups.push(() => manager.close());
+    for (const query of ["mode=observe", `mode=control&lease=${lease.leaseId}`]) {
+      const stream = await manager.prepare(f.member.id, new URL(`http://localhost/?${query}`));
+      const events: any[] = [];
+      stream.open({ send: (text: string) => events.push(JSON.parse(text)), sendBinary: () => {}, ping: () => {}, close: () => {}, getBufferedAmount: () => 0 } as unknown as ServerWebSocket<SocketData>);
+      const base = Date.now(), now = spyOn(Date, "now");
+      try {
+        now.mockReturnValue(base + 9_000); stream.pong(); stream.check();
+        expect(events).toEqual([]);
+        // 서버가 멈춰 있던 시간은 세지 않는다.
+        now.mockReturnValue(base + 12_000); stream.pong(); stream.check(true);
+        expect(events).toEqual([]);
+        now.mockReturnValue(base + 22_500); stream.pong(); stream.check();
+        expect(events).toEqual([{ type: "closed", reason: "error", message: "터미널 화면이 오지 않아 다시 연결합니다" }]);
+      } finally { now.mockRestore(); }
+      await stream.close();
+    }
+  });
+  test("a reading stream passes only the wheel and jump-to-bottom, shows nothing, and is not counted as input", async () => {
+    const f = await fixture(), lease = await f.orch.terminalControl(f.member.id, { action: "claim" });
+    for (const bad of ["mode=observe&purpose=read", `mode=control&size=fit&purpose=read&lease=${lease.leaseId}`, `mode=control&size=core&purpose=other&lease=${lease.leaseId}`]) {
+      expect((await f.status(bad)).status).toBe(400);
+    }
+    const manager = new TerminalStreams(f.config, f.store, f.orch); cleanups.push(() => manager.close());
+    const stream = await manager.prepare(f.member.id, new URL(`http://localhost/?mode=control&size=core&purpose=read&lease=${lease.leaseId}`));
+    expect(stream.size).toEqual({ cols: 200, rows: 120 });
+    const events: any[] = []; let output = 0;
+    stream.open({ send: (text: string) => events.push(JSON.parse(text)), sendBinary: () => { output++; }, ping: () => {}, close: () => {}, getBufferedAmount: () => 0 } as unknown as ServerWebSocket<SocketData>);
+    await until(() => events.some(e => e.type === "ready"));
+    const input = spyOn(f.orch, "terminalStreamInput"), write = spyOn((stream as any).terminal, "write");
+    const written = () => write.mock.calls.map(call => Buffer.from(call[0] as any).toString("latin1")).join("");
+    try {
+      const up = "\x1b[<64;20;10M", down = "\x1b[<65;20;10M";
+      stream.message(Buffer.from(`rm -rf\r${up}\x03${up}\x1b[A${down}\x1c`));
+      stream.message(Buffer.from("hello\r"));
+      stream.message(JSON.stringify({ type: "resize", cols: 52, rows: 36 }));
+      await until(() => written().length > 0); await Bun.sleep(30);
+      expect(written()).toBe(up + up + down);
+      expect(output).toBe(0); expect(input).toHaveBeenCalledTimes(0); expect(stream.size).toEqual({ cols: 200, rows: 120 });
+      // 어떤 까닭으로 닫혀도 떼기 전에 맨 아래로 돌린다.
+      await stream.close("timeout");
+      expect(written()).toBe(up + up + down + down.repeat(21) + "\x1b[1;5F\x1c");
+    } finally { input.mockRestore(); write.mockRestore(); }
+    expect(f.store.listActivity(f.member.id).some(a => a.text.includes("직접 입력") || a.text.includes("직접 조작"))).toBe(false);
+  });
+  test("a dropped reading stream lets go of control within its own short grace period, without an activity line", async () => {
+    const f = await fixture(), lease = await f.orch.terminalControl(f.member.id, { action: "claim" });
+    const manager = new TerminalStreams(f.config, f.store, f.orch, { orphanLeaseMs: 600_000, readingOrphanLeaseMs: 40 }); cleanups.push(() => manager.close());
+    const stream = await manager.prepare(f.member.id, new URL(`http://localhost/?mode=control&size=core&purpose=read&lease=${lease.leaseId}`));
+    const events: any[] = [];
+    stream.open({ send: (text: string) => events.push(JSON.parse(text)), sendBinary: () => {}, ping: () => {}, close: () => {}, getBufferedAmount: () => 0 } as unknown as ServerWebSocket<SocketData>);
+    await until(() => events.some(e => e.type === "ready"));
+    f.store.enqueue({ projectId: f.project.id, memberId: f.member.id, kind: "instruction", text: "queued-behind-reading", wake: true });
+    await f.orch.pump(f.member.id);
+    expect(f.sent).toHaveLength(0);
+    const before = f.store.listActivity(f.member.id).filter(a => a.text.includes("직접 조작을 자동으로")).length;
+    await stream.close();
+    await until(() => f.store.inputState(f.member.id).lease === null);
+    await until(() => f.sent.length === 1);
+    expect(f.store.listActivity(f.member.id).filter(a => a.text.includes("직접 조작을 자동으로"))).toHaveLength(before);
+  });
+  test("a reading stream nobody touches for over three minutes ends by itself", async () => {
+    const f = await fixture(), lease = await f.orch.terminalControl(f.member.id, { action: "claim" });
+    const manager = new TerminalStreams(f.config, f.store, f.orch); cleanups.push(() => manager.close());
+    const stream = await manager.prepare(f.member.id, new URL(`http://localhost/?mode=control&size=core&purpose=read&lease=${lease.leaseId}`));
+    const events: any[] = [];
+    stream.open({ send: (text: string) => events.push(JSON.parse(text)), sendBinary: () => {}, ping: () => {}, close: () => {}, getBufferedAmount: () => 0 } as unknown as ServerWebSocket<SocketData>);
+    await until(() => events.some(e => e.type === "ready"));
+    const base = Date.now(), now = spyOn(Date, "now");
+    try {
+      now.mockReturnValue(base + 100_000); stream.message(Buffer.from("\x1b[<64;1;1M")); stream.pong(); stream.check();
+      await until(() => f.store.inputState(f.member.id).lease!.expiresAt === base + 400_000); // 휠도 조작권을 이어 간다
+      now.mockReturnValue(base + 250_000); stream.pong(); stream.check();
+      expect(events.some(e => e.type === "closed")).toBe(false);
+      now.mockReturnValue(base + 301_000); stream.pong(); stream.check();
+      expect(events.find(e => e.type === "closed")).toMatchObject({ reason: "timeout" });
+    } finally { now.mockRestore(); }
+    await stream.close();
+  });
   test("integer size parsing", () => {
     expect(terminalSize(-5,999)).toEqual({cols:40,rows:200});
     for (const value of ["1.2","no",NaN,Infinity]) expect(()=>terminalSize(value,24)).toThrow();

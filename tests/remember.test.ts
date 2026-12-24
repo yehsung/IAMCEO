@@ -43,7 +43,7 @@ async function world() {
 const keyIn = (text: string, part: string) => text.split("\n").find(line => line.includes(part))!.match(/k[0-9a-f]{8}/)![0];
 
 describe("도구의 칸과 설명", () => {
-  const shape = () => rememberDef({ notes: true, forget: true });
+  const shape = () => rememberDef({ notes: true, forget: true, asks: true });
   test("알아 둘 것과 잊기의 칸은 켜진 만큼만 있다", async () => {
     const t = await world(), tool = () => listAgentTools(t.store.requireMember(t.secretary.id), t.orch).find(each => each.name === "remember")!;
     const keys = () => { const { inputSchema } = tool() as unknown as { inputSchema: { properties: Record<string, { enum?: string[] }> } }; return { keys: Object.keys(inputSchema.properties), actions: inputSchema.properties.action!.enum }; };

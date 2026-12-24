@@ -4202,9 +4202,10 @@ export class Orchestrator implements OrchestratorApi {
       const retiring = this.store.getSecretary(projectId);
       if (retiring) await this.secretaryRetries.get(retiring.id);
       // 0.4.0: 아직 비서로 옮기지 못한 프로젝트의 '다시 시도'다. 옛 켜기가 아니라 전환을 다시 한다: 총괄이 받아 둔 글과 처음 값을 잃지 않게.
+      const unmoved = this.secretaryGate.on && !this.store.secretaryModeOn(projectId);
       if (req.enabled && !this.adoption.retryNow(projectId)) throw new ApiError(503, ERROR_CODES.secretary_adopt_failed.ko, "secretary_adopt_failed");
       const before = this.store.getSecretaryMode(projectId), saved = this.store.secretaryModeSaved(projectId);
-      const retry = req.enabled && this.secretaryGate.retryNow(projectId);
+      const retry = req.enabled && (this.secretaryGate.retryNow(projectId) || unmoved);
       const ai = req.enabled ? await this.firstSecretaryAi(projectId, req.cli) : null;
       const cli = req.cli ?? ai?.cli;
       // 고른 적이 없는데 cli 없이 끄기만 하면 저장할 것이 없다(처음 값을 '고른 AI' 로 굳히지 않는다).
@@ -4232,7 +4233,7 @@ export class Orchestrator implements OrchestratorApi {
           if (secretary.cli !== mode.cli) await this.patchMemberConfig(secretary.id, { cli: mode.cli, ...this.secretaryOverrides(mode, mode.cli) });
           // 0.3.1(C6): 다시 켰다(같은 세션으로 깨웠어도): 꺼진 동안의 대표↔총괄 대화를 다음 봉투의 이어받기로 싣는다.
           if (!before.enabled) { this.secretaryTurns.resetSecretaryHandover(secretary.id); this.openers.skipPassed(projectId); }
-          // 0.4.0: AI 가 없거나 뜨지 못해 멈춰 있던 비서다. 대표가 눌렀으니 간격을 기다리지 않고 지금 연다. 또 막히면 그 상태(setup)로 답한다.
+          // 0.4.0: AI 가 없거나 뜨지 못해 멈춰 있던 비서다. 대표가 눌렀으니 간격을 기다리지 않고 지금 연다(방금 비서로 옮긴 프로젝트도 자리만 두지 않는다). 또 막히면 그 상태(setup)로 답한다.
           if (retry) await this.openSecretary(secretary.id);
         } catch (e) {
           // 비서를 띄우거나 깨우거나 CLI 를 바꾸지 못했다: 오류로 답하므로 설정도 요청 전으로 되돌린다. 켜진 채 두면 대표 글이 뜨지 못한 비서 앞에

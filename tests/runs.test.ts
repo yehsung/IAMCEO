@@ -109,6 +109,15 @@ describe("작업본", () => {
     expect([alive(pid), await f.runs.get(run.id)]).toMatchObject([false, { state: "stopped", stopReason: "worktree_removed" }]);
     f.store.patchWorktree(wt.id, { state: "removing" });
     expect(await codeOf(f.runs.startSaved(run.id))).toBe("run_outside_folder");
+    // 팀장이 없어져도 치우는 중인 작업본에서는 켜지 않는다. 다 쓰고 남은 기록은 막지 않는다.
+    f.store.removeMember(f.worker.id);
+    for (const state of ["removing", "closing", "kept", "removed"] as const) {
+      f.store.patchWorktree(wt.id, { state });
+      expect([state, await codeOf(f.runs.startSaved(run.id))]).toEqual([state, "run_outside_folder"]);
+    }
+    expect((await f.runs.get(run.id)).state).toBe("stopped");
+    f.store.patchWorktree(wt.id, { state: "gone" });
+    expect(await codeOf(f.runs.startSaved(run.id))).toBe(null);
   }, 40_000);
 });
 

@@ -15,7 +15,7 @@ import { constants as osConstants } from "node:os";
 import { join, resolve } from "node:path";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import { langsParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
-import type { Member, ProgramRun, ProgramRunLogs, RunToolArgs } from "../shared/types.ts";
+import { LIVE_WORKTREE_STATES, type Member, type ProgramRun, type ProgramRunLogs, type RunToolArgs } from "../shared/types.ts";
 import { stripAnsi } from "./cli-login.ts";
 import { formatSystem } from "./delivery-text.ts";
 import { judgeShell, type GitGuardCtx } from "./git-guard.ts";
@@ -333,6 +333,9 @@ export class ProgramRuns {
     let directory = false;
     try { directory = statSync(cwd).isDirectory(); } catch { directory = false; }
     if (!directory || !isInside(cwd, root) || (own && own.state !== "active")) throw new ApiError(400, ERROR_CODES.run_outside_folder.ko, "run_outside_folder");
+    // 팀장이 없어진 작업본은 위에서 찾지 못한다. 치우는 중인 폴더에서는 켜지 않는다.
+    const kept = this.store.listWorktrees(projectId, LIVE_WORKTREE_STATES).filter(wt => isInside(cwd, realish(wt.path)));
+    if (kept.length && !kept.some(wt => wt.state === "active")) throw new ApiError(400, ERROR_CODES.run_outside_folder.ko, "run_outside_folder");
     if (own || this.store.worktreeModeOn(projectId)) {
       const commonDir = realish(join(project.cwd, ".git"));
       const ctx: GitGuardCtx = { profile: own ? "own" : "shared", project: realish(project.cwd), commonDir, base: own?.baseRef ?? this.store.getWorktreeMode(projectId).base, remotes: configRemotes(commonDir),

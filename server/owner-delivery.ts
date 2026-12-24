@@ -57,13 +57,13 @@ function openerContext(store: Store, message: Message): string {
   return briefing.facts.decide?.length || store.listOpenDecisions(message.projectId).some(d => d.kind !== "usage_limit" && d.kind !== "tool_permission") ? BRIEFING_REPLY_LINE : "";
 }
 
-/** 대표 글을 이 팀원에게 넣을 글. direct 는 대표가 그 팀장을 골라 보낸 글인가. */
-export function ownerMessageText(store: Store, home: string, member: Pick<Member, "id">, message: Message, direct = false): string {
-  return formatUserMessage(message.body, attachmentsFor(home, member, message.attachments), message.id, direct, store.secretaryModeOn(message.projectId)) + messageContext(store, message);
+/** 대표 글을 이 팀원에게 넣을 글. direct 는 대표가 그 팀장을 골라 보낸 글인가. given 은 그 팀원의 폴더로 이미 복제한 첨부다(주지 않으면 여기서 복제한다). */
+export function ownerMessageText(store: Store, home: string, member: Pick<Member, "id">, message: Message, direct = false, given = attachmentsFor(home, member, message.attachments)): string {
+  return formatUserMessage(message.body, given, message.id, direct, store.secretaryModeOn(message.projectId)) + messageContext(store, message);
 }
 
-/** 원본도 전에 준 사본도 없어 열 수 없는 첨부를 알리는 줄. 다 있으면 빈 글이다. */
-export function lostAttachments(home: string, member: Pick<Member, "id">, attachments: Attachment[]): string {
-  const lost = attachmentsFor(home, member, attachments).filter(a => !existsSync(a.path)).map(a => normalizeSpace(a.name));
+/** 줄 첨부(attachmentsFor 의 답) 가운데 열 수 없는 것을 알리는 줄. 다 있으면 빈 글이다. */
+export function lostAttachments(given: Attachment[]): string {
+  const lost = given.filter(a => !existsSync(a.path)).map(a => normalizeSpace(a.name));
   return lost.length ? `\n[시스템] 첨부 원본을 찾지 못했다: ${lost.join(", ")}. 꼭 필요하면 대표에게 다시 달라고 한다.` : "";
 }

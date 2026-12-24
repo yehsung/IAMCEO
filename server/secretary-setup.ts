@@ -19,8 +19,10 @@ const blockedBy = (state: AiReadiness | undefined): "not_installed" | "login_nee
 
 /** 이 프로젝트의 비서 AI 를 정할 근거. 모두 DB 에서 읽는다. */
 export interface SecretaryAiTrace {
-  /** 세션을 연 적이 있는 비서의 AI. 바꾸면 이어 온 대화를 잃는다. */
+  /** 비서의 지금 AI. 그 AI 로 세션을 연 적이 있을 때만. 바꾸면 이어 온 대화를 잃는다. */
   opened: CliProvider | null;
+  /** 비서가 마지막으로 세션을 연 AI. 지금 AI 로는 아직 열지 못했으면 opened 와 다르다. 세션을 연 적이 없는 비서면 null. */
+  talked: CliProvider | null;
   /** 저장된 비서 설정(settings.secretaryMode). 고른 적이 없으면 null. */
   saved: { enabled: boolean; cli: CliProvider } | null;
   /** 이 프로젝트에서 세션을 연 AI. */
@@ -34,8 +36,11 @@ export function readSecretaryAiTrace(store: Pick<Store, "db" | "getSecretary" | 
   const used = new Set(store.db.query<{ cli: string }, [string]>(`SELECT cli FROM members WHERE project_id = ?1 AND session_id IS NOT NULL
     UNION SELECT h.cli FROM member_session_history h JOIN members m ON m.id = h.member_id WHERE m.project_id = ?1 AND h.session_id IS NOT NULL`).all(projectId).map(r => r.cli));
   const secretary = store.getSecretary(projectId);
+  const opened = secretary && (secretary.sessionId || store.previousSessionFor(secretary.id, secretary.cli)) ? secretary.cli : null;
+  const last = secretary && !opened ? store.db.query<{ cli: string }, [string]>("SELECT cli FROM member_session_history WHERE member_id = ? AND session_id IS NOT NULL ORDER BY archived_at DESC, rowid DESC LIMIT 1").get(secretary.id)?.cli : null;
   return {
-    opened: secretary && (secretary.sessionId || store.previousSessionFor(secretary.id, secretary.cli)) ? secretary.cli : null,
+    opened,
+    talked: opened ?? (isCli(last) ? last : null),
     saved: saved && typeof saved === "object" ? { enabled: saved.enabled === true, cli: isCli(saved.cli) ? saved.cli : "gemini" } : null,
     used: ORDER.filter(cli => used.has(cli)),
     chief: store.chiefCli(projectId),
@@ -44,18 +49,25 @@ export function readSecretaryAiTrace(store: Pick<Store, "db" | "getSecretary" | 
 
 /**
  * 비서가 쓸 AI. 이 Mac 에 묻지 않고 흔적만 본다.
- * 1. 세션을 연 비서가 있으면 그 AI 그대로. 2. 켜 둔 설정, 또는 꺼 둔 설정의 claude·codex(대표가 고른 값이다: 서버의 처음 값은 gemini 뿐이었다).
- * 3. 써 본 AI 가운데 Gemini, Claude, Codex 차례(꺼 둔 설정의 gemini 는 처음 값일 수 있어 따로 보지 않는다). 4. 아무 흔적도 없으면 총괄의 AI.
+ * 1. 켜 둔 비서가 세션을 열었으면 그 AI 그대로. 2. 켜 둔 설정, 또는 꺼 둔 설정의 claude·codex(대표가 고른 값이다: 서버의 처음 값은 gemini 뿐이었다).
+ *    비서를 끈 채 AI 만 바꿔 두면 그 값은 '다음에 켤 때 쓸 AI'라서, 세션을 열었던 AI 보다 먼저다.
+ * 3. 비서가 세션을 열었던 AI. 4. 써 본 AI 가운데 Gemini, Claude, Codex 차례(꺼 둔 설정의 gemini 는 처음 값일 수 있어 따로 보지 않는다).
+ * 5. 아무 흔적도 없으면 총괄의 AI.
  */
 export function chooseSecretaryAi(trace: SecretaryAiTrace): CliProvider {
   return allowedSecretaryAis(trace)[0]!;
 }
 
-/** 묻지 않고 써도 되는 AI, 쓸 차례대로(하나 이상). 이어 온 대화가 있는 비서는 저절로 바꾸지 않으므로 그 AI 하나뿐이다. */
+/**
+ * 묻지 않고 써도 되는 AI, 쓸 차례대로(하나 이상). 세션을 연 적이 있는 비서는 저절로 다른 AI 로 넘어가지 않으므로 하나뿐이다:
+ * 이어 온 대화를 잃거나, 대표가 떠나기로 한 AI 로 대화가 되돌아가지 않게.
+ */
 export function allowedSecretaryAis(trace: SecretaryAiTrace): CliProvider[] {
-  if (trace.opened) return [trace.opened];
-  const picked = trace.saved && (trace.saved.enabled || trace.saved.cli !== "gemini") ? [trace.saved.cli] : [];
-  const known = [...new Set([...picked, ...trace.used])];
+  const { opened, talked, saved } = trace;
+  if (opened && saved?.enabled) return [opened];
+  const picked = saved && (saved.enabled || saved.cli !== "gemini") ? saved.cli : null;
+  if (talked) return [picked ?? talked];
+  const known = [...new Set([...(picked ? [picked] : []), ...trace.used])];
   return known.length ? known : [trace.chief];
 }
 

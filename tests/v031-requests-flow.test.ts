@@ -94,7 +94,7 @@ describe("T06 PM 의 team_add·team_resume 도 요청에 잇는다", () => {
     const stop = await say(t, "결제 문구 일은 취소할게요");
     const pm = t.store.requireMember(t.pm.id);
     // 작업본을 켠 프로젝트처럼(띄우는 팀장이 자기 작업본을 받는다). 작업본 만들기(git)는 가짜이고, 그 사이 대표가 요청을 취소한다.
-    const mode = spyOn(t.store, "worktreeModeOn").mockReturnValue(true);
+    const mode = spyOn(t.store, "worktreeModeOn").mockReturnValue(true), writes = spyOn(t.orch.worktrees, "writesAllowed").mockReturnValue(true);
     const created = { id: "wt_flows3", dir: "flows3", path: t.work, branch: "iamceo/flows3", baseRef: "main", baseSha: "0".repeat(40), setup: null } as unknown as CreatedWorktree;
     let rolledBack = 0;
     const lock = spyOn(t.orch.worktrees, "withLock").mockImplementation(async (_project, _wait, fn) => fn());
@@ -104,7 +104,7 @@ describe("T06 PM 의 team_add·team_resume 도 요청에 잇는다", () => {
     });
     const undo = spyOn(t.orch.worktrees, "rollbackCreate").mockImplementation(async () => { rolledBack++; });
     const error = await t.orch.addMember(t.project.id, { name: "결제 문구", handle: "copy", firstInstruction: "결제 화면 문구 수정", requestId: request.id }, pm).then(() => null, e => e as ApiError);
-    for (const spy of [mode, lock, make, undo]) spy.mockRestore();
+    for (const spy of [mode, writes, lock, make, undo]) spy.mockRestore();
     expect(error?.code).toBe("request_closed");
     expect(rolledBack).toBe(1);
     expect(t.store.listMembers(t.project.id).some(m => m.name === "결제 문구")).toBe(false);

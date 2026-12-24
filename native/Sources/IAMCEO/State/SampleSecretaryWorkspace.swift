@@ -6,6 +6,7 @@ import Foundation
 ///   결재 카드(비서 글의 decisionId, 비서가 대표 말로 답한 결재), 빠른 답(choices), 기억 칩(memory), 하는 일(doing)·오래 걸림(slow).
 /// - `--permission-cards` 를 함께 주면 0.3.4 승인 카드 네 갈래(permissionCards)도 결재함과 비서 칸에 넣는다.
 /// - `--request-items` 를 함께 주면 0.3.5 요청 항목(addRequestItems: 시키신 일의 셈과 목록, 보내신 글과 다른 결재)도 넣는다.
+/// - `--record-sources` 를 함께 주면 0.4.0 원래 기록(addRecordSources: 비서 답의 근거 다섯 가지와 알아 둘 것)도 넣는다.
 /// - 팀 소식 칸(channel 'team')의 PM 글: 저장된 이름은 '문의 자동화 총괄'이고 화면은 'PM'(A13).
 /// 자료는 SampleWorkspaceData 처럼 실제 서버가 만든 것이 아니다(0.3.1 서버 기능이 아직 함께 만들어지는 중이라 지어낸 값). 모양은
 /// shared/types.ts 와 같게 맞췄다. 통합 때 tests/sample-workspace.test.ts 로 실제 서버 응답을 만들게 되면 이 파일을 그것으로 바꾼다.
@@ -41,6 +42,9 @@ enum SampleSecretaryWorkspace {
         /// 0.3.5: 요청 id → 항목 목록(GET …/requests/:requestId/items 의 답). 비었으면 항목을 모르는 서버다.
         var requestItems: [String: Object] = [:]
         var files: [Object] = []
+        /// 0.4.0: 이 프로젝트에서 알아 둘 것(GET …/notes)과 대표에 대한 기억(GET /api/owner/memories).
+        var notes: [Object] = []
+        var ownerMemories: [Object] = []
     }
 
     /// `template`: 같은 모양의 팀원 한 명(샘플의 다른 프로젝트 것). 칸을 빠뜨리지 않으려고 그것을 고쳐 쓴다.
@@ -380,6 +384,57 @@ enum SampleSecretaryWorkspace {
         seed.state["decisions"] = decisions
         seed.state["messages"] = seed.messages
         seed.state["files"] = [file]
+    }
+
+    /// 비서 답에 원래 기록이 붙은 글과, 알아 둘 것을 적은 표시가 있는 글.
+    static let recalledMessageID = "sa-r2"
+    static let notedMessageID = "sa-r4"
+
+    /// 0.4.0 원래 기록 견본: 지난 일을 물은 글과 그 답(근거는 결정·대표 말·팀 보고·결재·요청), 알아 둘 것을 적은 글. 모양은 shared/v040.ts 와 같다.
+    static func addRecordSources(to seed: inout Seed, now: Date, language: AppLanguage) {
+        func t(_ ko: String, _ english: String) -> String { language == .en ? english : ko }
+        func at(_ minutesAgo: Double) -> String { SampleWorkspace.format(now.addingTimeInterval(-minutesAgo * 60)) }
+        // 있는 글을 본떠 칸을 빠뜨리지 않는다.
+        guard let asked = seed.messages.first(where: { $0["id"] as? String == "sa-d1" }),
+              let answered = seed.messages.first(where: { $0["id"] as? String == "sa-d2" }) else { return }
+        func ask(_ id: String, _ minutesAgo: Double, _ text: String, reply: String) -> Object {
+            var value = asked
+            value["id"] = id; value["at"] = at(minutesAgo); value["body"] = text
+            value["reply"] = ["state": "replied", "memberId": secretaryID, "since": at(minutesAgo - 0.2), "readAt": at(minutesAgo - 0.05), "replyId": reply] as Object
+            return value
+        }
+        func answer(_ id: String, _ minutesAgo: Double, _ text: String, to question: String) -> Object {
+            var value = answered
+            value["id"] = id; value["at"] = at(minutesAgo); value["body"] = text; value["replyTo"] = question; value["memory"] = nil
+            return value
+        }
+        let contact = t("고객센터 담당자는 김 과장이고 번호는 02-0000-0100이야. 기억해 줘", "Ms. Kim runs the support desk and her number is 555-0100. Remember that")
+        let noted = t("고객센터 담당자는 김 과장, 02-0000-0100", "Support desk: Ms. Kim, 555-0100")
+        var recalled = answer(recalledMessageID, 15.5, t("존댓말로 짧게 쓰기로 정하셨어요. 그래서 환불 12건의 답장도 그렇게 다듬고 있어요.",
+                                                          "You settled on polite and short. The 12 refund replies are being polished that way."), to: "sa-r1")
+        recalled["sources"] = [
+            ["kind": "rule", "id": ruleID, "at": at(39)],
+            ["kind": "message", "id": "sa-d1", "at": at(40), "by": "owner"],
+            ["kind": "message", "id": "sa-t2", "at": at(61), "by": "team"],
+            ["kind": "decision", "id": answeredDecisionID, "at": at(39), "title": t("답장 말투를 어떻게 할까요?", "How should replies sound?")],
+            ["kind": "request", "id": "rq_sample1", "at": at(94)],
+        ] as [Object]
+        var kept = answer(notedMessageID, 11.5, t("네, 적어 두었어요.", "Got it, I've made a note."), to: "sa-r3")
+        kept["ownerMemory"] = ["id": "pn_sample2", "change": "added", "text": noted, "about": "project"] as Object
+        seed.messages += [
+            ask("sa-r1", 16, t("환불 답장 말투를 어떻게 하기로 했더라?", "What did we settle on for the tone of refund replies?"), reply: recalledMessageID), recalled,
+            ask("sa-r3", 12, contact, reply: notedMessageID), kept,
+        ]
+        seed.messages.sort { ($0["at"] as? String ?? "") < ($1["at"] as? String ?? "") }
+        seed.state["messages"] = seed.messages
+        seed.notes = [
+            ["id": "pn_sample2", "text": noted, "quote": contact, "messageId": "sa-r3", "revision": 1, "createdAt": at(11.5), "updatedAt": at(11.5)],
+            ["id": "pn_sample1", "text": t("환불은 영업일 3일 안에 처리한다", "Refunds go out within 3 business days"),
+             "quote": t("환불은 영업일 3일 안에 처리해. 적어 둬", "Refunds go out within 3 business days. Write that down"), "revision": 1, "createdAt": at(2_900), "updatedAt": at(2_900)],
+        ]
+        seed.ownerMemories = [
+            ["id": "om_sample1", "text": t("보고는 짧게", "Keep reports short"), "quote": t("보고는 짧게 해 줘", "Keep reports short, please"), "revision": 1, "createdAt": at(4_400), "updatedAt": at(4_400)],
+        ]
     }
 
     /// 0.4.0: 명령을 따로 읽지 못해 화면 글을 통째로 보이는 긴 승인 카드(허용·거절 둘, 약 2,000자 26줄). 비서 대화에서 '허용'을 누르면 화면이

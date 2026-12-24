@@ -325,7 +325,7 @@ describe("T7 이어받기", () => {
     const { store, secretary } = handed(1);
     for (let i = 0; i < 38; i++) store.createTodo({ projectId: "shop", who: "총괄", title: `할 일 ${i} ${"가".repeat(60)}` });
     // 찾기를 켠 비서의 이어받기 글은 더 길게 담는다. 넘치도록 총괄과의 대화를 더 넣는다.
-    for (let i = 0; i < 40; i++) store.createMessage({ projectId: "shop", mine: true, who: "나", kind: "", body: `더 한 말 ${i} ${"나".repeat(400)}` });
+    for (let i = 0; i < 40; i++) store.createMessage({ projectId: "shop", mine: true, who: "나", kind: "지시", body: `더 한 말 ${i} ${"나".repeat(400)}` });
     const text = handoverText(store, secretary)!;
     for (let i = 0; i < 38; i++) expect(text).toContain(`할 일 ${i} `);
     expect(text).not.toContain("대표: 「결제 화면을 새로 만들어 줘」");

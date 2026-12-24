@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "ko",
   "strings" : {
+    "%@%@ 지금 하는 작업 하나가 끝나면 읽어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ will read it once the current step finishes"
+          }
+        }
+      }
+    },
     "%@: git 훅을 다시 켰습니다." : {
       "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
       "localizations" : {
@@ -86,6 +96,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Turning these off shortens the tool list the lead and staff read on every call, which saves tokens. After you save, idle Claude sessions reopen first, in the same conversation."
+          }
+        }
+      }
+    },
+    "멈추고 지금 보내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop and send now"
           }
         }
       }
@@ -327,6 +347,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "High Contrast"
+          }
+        }
+      }
+    },
+    "지금 하는 작업 하나가 끝나면 읽어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reads it once the current step finishes"
           }
         }
       }
@@ -15335,6 +15365,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "하던 일이 중간에 끊겨요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This cuts off the work in progress"
           }
         }
       }

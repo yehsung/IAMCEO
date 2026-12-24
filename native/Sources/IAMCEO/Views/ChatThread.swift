@@ -1077,7 +1077,7 @@ struct ChatThreadContent: Equatable {
             guard zip(a.deliveryInfo ?? [], b.deliveryInfo ?? []).allSatisfy({ x, y in
                 x.deliveryId == y.deliveryId && x.memberId == y.memberId && x.waitReason == y.waitReason
                     && x.waitingSince == y.waitingSince && x.runLimit?.used == y.runLimit?.used && x.runLimit?.limit == y.runLimit?.limit
-                    && x.runLimit?.scope == y.runLimit?.scope
+                    && x.runLimit?.scope == y.runLimit?.scope && x.interject == y.interject
             }) else { return false }
             return a.attachments.count == b.attachments.count && zip(a.attachments, b.attachments).allSatisfy { x, y in
                 x.id == y.id && x.name == y.name && x.mime == y.mime && x.size == y.size

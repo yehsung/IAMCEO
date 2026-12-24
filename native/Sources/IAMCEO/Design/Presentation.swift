@@ -940,6 +940,8 @@ func waitReasonLabel(_ reason: String?, since: String? = nil, used: Int? = nil, 
         if let used, let limit, limit > 0 { base = String(localized: "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(\(used)/\(limit))") }
         else { base = String(localized: "동시에 일하는 팀원이 다 차서 차례를 기다리는 중") }
     case "member_busy": base = String(localized: "지금 하던 일이 끝나면 전달")
+    // 서버의 사유가 아니라 deliveryInfo.interject 다(ChatDeliveryWait).
+    case InterjectWait.reason: base = String(localized: "지금 하는 작업 하나가 끝나면 읽어요")
     // A report or note that does not wake its reader: it goes in with that member's next turn, by design.
     case "next_turn": base = String(localized: "다음에 일할 때 함께 전달")
     case "waking": base = String(localized: "깨우는 중")

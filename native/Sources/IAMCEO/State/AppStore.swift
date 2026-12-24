@@ -1793,6 +1793,12 @@ final class AppStore: ProjectManagementStore {
         let result: Member? = await mutate("member:\(member.id)") { api in try await api.request("/api/members/\(APIClient.segment(member.id))/\(action)", method: "POST", timeout: 150) }
         return result != nil
     }
+    static func sendNowKey(_ messageID: String) -> String { "send-now:\(messageID)" }
+    /// 0.4.0: 이미 쓴 내 메시지를, 그 팀장이 하던 일을 멈추고 지금 읽게 한다.
+    @discardableResult func sendNow(messageID: String) async -> Bool {
+        let result = await mutate(Self.sendNowKey(messageID)) { api in try await api.interruptForMessage(id: messageID) }
+        return result != nil
+    }
     @discardableResult func patchMember(_ member: Member, provider: String, model: String?, effort: String?) async -> Bool {
         let req = PatchMemberRequest(cli: provider, modelOverride: model, effortOverride: effort)
         if !strictWriteContract {

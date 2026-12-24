@@ -207,6 +207,9 @@ struct ChatMineRow: View {
                                 .multilineTextAlignment(.trailing)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        if !store.isArchive, waits.contains(where: { $0.canSendNow(now: timeline.date) }) {
+                            ChatSendNowButton(messageID: message.id).padding(.top, 4)
+                        }
                     }
                     .frame(maxWidth: 360, alignment: .trailing)
                 }

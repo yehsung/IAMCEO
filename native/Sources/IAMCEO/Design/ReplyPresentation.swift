@@ -59,6 +59,8 @@ struct ChatReplyStatus: Equatable, Identifiable, Sendable {
     var holdsPrevious = false
     /// 45초 넘게 도구 호출도 글도 없다: [멈추기] 단추를 단다.
     var canStop = false
+    /// 0.4.0: '멈추고 지금 보내기'로 먼저 보낼 글(그 팀장에게 기다리는 글 가운데 가장 앞선 것). 2분 넘게 기다렸을 때만 있다.
+    var sendNowID: String? = nil
     var id: String { memberID }
     /// VoiceOver: 말줄임표 없이.
     var accessibilityLabel: String { label.hasSuffix("…") ? String(label.dropLast()) : label }
@@ -101,7 +103,13 @@ enum ChatReplyBoard {
             // 같은 순위면 나중 글.
             guard let pick = pending[memberID]?.max(by: { rank($0.reply.state) == rank($1.reply.state) ? $0.index < $1.index : rank($0.reply.state) < rank($1.reply.state) }) else { continue }
             let who = names[memberID] ?? pick.message.targetName ?? String(localized: "총괄")
-            rows.append((pick.index, status(pick.message.id, reply: pick.reply, name: who, now: now, secretary: secretary)))
+            let interject = pick.reply.state == "behind" && InterjectWait.applies(pick.message, memberID: memberID)
+            var line = status(pick.message.id, reply: pick.reply, name: who, now: now, secretary: secretary, interject: interject)
+            if interject {
+                line.sendNowID = pending[memberID]?.first { $0.reply.state == "behind" && InterjectWait.applies($0.message, memberID: memberID) }
+                    .flatMap { InterjectWait.canSendNow(since: $0.reply.since, now: now) ? $0.message.id : nil }
+            }
+            rows.append((pick.index, line))
         }
         return rows.sorted { $0.index < $1.index }.map(\.status)
     }
@@ -129,17 +137,18 @@ enum ChatReplyBoard {
         return said >= start
     }
 
-    static func status(_ messageID: String, reply: MessageReply, name: String, now: Date = Date(), secretary: Bool = false) -> ChatReplyStatus {
+    static func status(_ messageID: String, reply: MessageReply, name: String, now: Date = Date(), secretary: Bool = false, interject: Bool = false) -> ChatReplyStatus {
         if secretary, let line = SecretaryReply.line(reply, name: name, now: now) {
             return ChatReplyStatus(messageID: messageID, memberID: reply.memberId, state: reply.state, label: line.label, tone: line.tone,
                                    typing: line.typing, phase: line.phase, holdsPrevious: line.holdsPrevious, canStop: line.canStop)
         }
-        return ChatReplyStatus(messageID: messageID, memberID: reply.memberId, state: reply.state, label: label(reply, name: name, now: now),
+        return ChatReplyStatus(messageID: messageID, memberID: reply.memberId, state: reply.state, label: label(reply, name: name, now: now, interject: interject),
                                tone: tone(reply), typing: reply.state == "working" || reply.state == "delivered", phase: reply.state)
     }
 
     /// 한 줄의 말. 일하는 중이 1분을 넘으면 '읽고 일하는 중 · N분째', 기다림·막힘에도 1분이 넘으면 걸린 시간을 붙인다.
-    static func label(_ reply: MessageReply, name: String, now: Date = Date()) -> String {
+    /// interject(0.4.0): 하던 턴이 끝나기를 기다리지 않고 읽는 글(deliveryInfo.interject).
+    static func label(_ reply: MessageReply, name: String, now: Date = Date(), interject: Bool = false) -> String {
         let s = subjectParticle(name), o = objectParticle(name)
         let minutes = reply.since.flatMap(parseISODate).map { Int(now.timeIntervalSince($0) / 60) } ?? 0
         switch reply.state {
@@ -148,6 +157,7 @@ enum ChatReplyBoard {
         case "delivered":
             return String(localized: "\(name)\(s) 읽는 중…")
         case "behind":
+            if interject { return elapsed(String(localized: "\(name)\(topicParticle(name)) 지금 하는 작업 하나가 끝나면 읽어요"), since: reply.since, now: now) }
             return elapsed(String(localized: "\(name)\(s) 앞 일을 마치는 중"), since: reply.since, now: now)
         case "waking":
             return elapsed(String(localized: "\(name)\(o) 깨우는 중"), since: reply.since, now: now)
@@ -210,6 +220,19 @@ enum ChatReplyBoard {
         if minutes < 60 { return String(localized: "\(base) · \(minutes)분째") }
         let hours = minutes / 60
         return hours < 24 ? String(localized: "\(base) · \(hours)시간째") : String(localized: "\(base) · \(hours / 24)일째")
+    }
+}
+
+/// 0.4.0 바로 말 전하기: 일하는 팀장이 지금 하는 작업 하나(도구 부르기)를 끝내면 읽을 글. 서버가 그런 전달에만 표시한다.
+enum InterjectWait {
+    /// waitReasonLabel 이 아는 이름(서버의 사유가 아니다).
+    static let reason = "interject"
+    static func applies(_ message: Message, memberID: String) -> Bool {
+        message.deliveryInfo?.contains { $0.interject == true && $0.memberId.utf8.elementsEqual(memberID.utf8) } == true
+    }
+    /// 2분 넘게 기다렸으면 하던 일을 멈추고 바로 보낼 수 있게 한다.
+    static func canSendNow(since: String?, now: Date) -> Bool {
+        since.flatMap(parseISODate).map { now.timeIntervalSince($0) >= 120 } ?? false
     }
 }
 

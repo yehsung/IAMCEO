@@ -83,6 +83,21 @@ describe("목록", () => {
   test("이름", () => {
     expect([programLabel("npm exec next dev"), programLabel("/usr/bin/java -Xmx1g -jar /a/b/tool.jar x"), programLabel("python3 -u serve_docs.py"), programLabel("adb -L tcp:1"), programLabel("")]).toEqual(["next", "java (tool.jar)", "python3 serve_docs.py", "adb", "?"]);
   });
+
+  test("이름에도 비밀 값을 싣지 않는다", async () => {
+    const cases: [string, string][] = [
+      ["/bin/zsh -c API_KEY=sk-ant-abcdefghijklmnopqrstuvwx npm run worker; echo x", "zsh npm"],
+      ["bash -c DB_PASSWORD=hunter2 ./run.sh && x", "bash run.sh"],
+      ["bash -c DB_PASSWORD=\"hunter2 hunter3\" A='b c' D=e\\ hunter4 ./run.sh", "bash run.sh"],
+      ["/bin/sh -c 'PIN=hunter2 ./run.sh'", "sh run.sh"],
+      ["node --password hunter2 worker.js", "node ••••"],
+      ["sh ghp_abcdefghijklmnopqrstuvwxyz0123456789", "sh ••••"],
+    ];
+    for (const [command, label] of cases) {
+      const [item] = (await measure([{ pid: 10, command }], { 10: "app" }).left.list()).items;
+      expect([command, item!.label]).toEqual([command, label]);
+    }
+  });
 });
 
 describe("끄기", () => {

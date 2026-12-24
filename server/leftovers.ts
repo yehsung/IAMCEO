@@ -45,18 +45,20 @@ export async function launchdPids(): Promise<ReadonlySet<number> | null> {
   } catch { return null; }
 }
 
+const ASSIGNED = /(^|\s)["']?[A-Za-z_]\w*=(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\])*/g;
 /** 화면에 보일 짧은 이름. 번역하지 않는다(종류는 kind 로 앱이 적는다). */
 export function programLabel(command: string): string {
   const browser = BROWSER.exec(command);
   if (browser) return browser[1]!;
   const dev = DEV_SERVER.exec(command);
   if (dev) return dev[2]!;
-  const words = command.trim().split(/\s+/), first = basename(words[0] ?? "") || "?";
+  // `이름=값` 은 건너뛴다: 셸 명령 앞의 환경 값에는 비밀이 흔하다.
+  const words = command.replace(ASSIGNED, "$1").trim().split(/\s+/), first = basename(words[0] ?? "") || "?";
   if (first === "java") {
     const jar = words.indexOf("-jar"), main = jar >= 0 ? basename(words[jar + 1] ?? "") : words.slice(1).find(word => /^[A-Za-z_][\w$]*(\.[\w$]+)+$/.test(word))?.split(".").at(-1);
     return main ? `java (${main})`.slice(0, 80) : "java";
   }
-  const script = /^(node|bun|deno|python[\d.]*|ruby|sh|bash|zsh|npm|npx|pnpm|yarn)$/i.test(first) ? words.slice(1).find(word => !word.startsWith("-")) : undefined;
+  const script = /^(node|bun|deno|python[\d.]*|ruby|sh|bash|zsh|npm|npx|pnpm|yarn)$/i.test(first) ? words.slice(1).map(word => word.replace(/^["']+|["']+$/g, "")).find(word => word && !word.startsWith("-")) : undefined;
   return (script ? `${first} ${basename(script)}` : first).slice(0, 80);
 }
 
@@ -120,12 +122,12 @@ export class Leftovers {
       if (!folder || !project) return [];
       const pids = new Set(tree.map(p => p.pid)), ports = [...new Set((listening ?? []).filter(l => pids.has(l.pid)).map(l => l.port))].sort((a, b) => a - b);
       const command = commands.get(root.pid) ?? root.command, all = tree.map(p => p.command).join("\n");
-      const label = programLabel(command);
+      const masked = maskSecrets(command).text, label = maskSecrets(programLabel(masked)).text;
       const kind = BROWSER.test(command) ? "browser" as const : /(^|\/)java(\s|$)/.test(command) ? "java" as const : DEV_SERVER.test(all) || (ports.length > 0 && RUNTIME.test(all)) ? "dev_server" as const : "other" as const;
       return [{ root, tree, item: {
         id: idOf(root), kind, label, projectId: project.id, memberId: worktrees.find(w => isInside(folder, w.path))?.memberId ?? null,
         startedAt: new Date(root.startedAt).toISOString(), processes: tree.length, bytes: tree.reduce((sum, p) => sum + p.bytes, 0), ports,
-        command: maskSecrets(command).text.slice(0, COMMAND_MAX),
+        command: masked.slice(0, COMMAND_MAX),
       } satisfies LeftoverProgram }];
     }).sort((a, b) => b.item.bytes! - a.item.bytes!);
   }

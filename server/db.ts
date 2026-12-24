@@ -1,11 +1,12 @@
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { chmodSync, constants, copyFileSync, existsSync, lstatSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileSearchMigration, scheduleFileSearchBackfill } from "./store.ts";
 import { reconcileHoldCodes } from "./hold-codes.ts";
 import { ensureArtifactPictureSchema, plainSchemaVersion } from "./artifact-pictures.ts";
 import { ensureV34Columns, V34_TABLES } from "./db-v34.ts";
+import { cloneDatabase } from "./db-copy.ts";
 
 export const MIGRATIONS: string[] = [
   `
@@ -1458,6 +1459,7 @@ export function openDb(path: string): Database {
   let backup: string | undefined;
   // 읽기/쓰기 연결은 close만으로도 남아 있던 WAL을 checkpoint할 수 있다.
   // 기존 DB의 버전 검사와 이주 전 백업은 읽기 전용 연결에서 끝내야 실패 시 원본이 그대로다.
+  // 복제(cloneDatabase)만 WAL 을 본 파일로 옮긴다: 이 폴더에 이 이름으로 복제할 수 있는지 먼저 보고(cloneWorks), 안 되면 원본을 열지 않는다.
   if (path !== ":memory:" && path !== "" && existsSync(path)) {
     let probe = new Database(path, { readonly: true });
     try {
@@ -1478,8 +1480,10 @@ export function openDb(path: string): Database {
         const target = `${path}.pre-v${current}-${Date.now()}-${randomBytes(4).toString("hex")}.bak`;
         const fresh = !existsSync(target);
         try {
+          // 정기 백업·업그레이드 직전 사본과 같이 APFS 복제로 담는다(DB 크기와 상관없이 바로 끝난다). WAL 은 본 파일로 다 옮긴 뒤 복제하므로 사본에 들어 있다.
+          // probe 는 열어 둔다: 복제하지 못했을 때 예전 방식이 그대로 이어받는다.
           // VACUUM INTO는 읽기 전용 원본에서도 commit된 WAL을 포함하는 독립 snapshot을 만든다.
-          probe.query("VACUUM INTO ?").run(target);
+          if (!cloneWorks(path, target) || !cloneDatabase(path, target)) probe.query("VACUUM INTO ?").run(target);
           chmodSync(target, 0o600);
         } catch (e) {
           // 만들다 만 사본은 되돌리는 데 쓸 수 없고 디스크만 차지한다.
@@ -1556,6 +1560,21 @@ export function openDb(path: string): Database {
   } finally {
     Database.MAX_QUERY_CACHE_SIZE = STATEMENT_CACHE_SIZE;
   }
+}
+
+/**
+ * 이 DB 를 target 자리에 APFS 복제로 담을 수 있는가. 원본 대신 같은 길이의 이름을 가진 한 글자 파일로 본다(만든 것은 지운다).
+ * 링크로 놓인 DB 는 복제하지 않는다: macOS 의 복제는 링크를 따라가지 않아 사본도 링크가 된다.
+ */
+function cloneWorks(path: string, target: string): boolean {
+  const from = target.replace(/\.bak$/, ".try"), to = target.replace(/\.bak$/, ".cln");
+  try {
+    if (!lstatSync(path).isFile()) return false;
+    writeFileSync(from, "x", { flag: "wx", mode: 0o600 });
+    copyFileSync(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE);
+    return true;
+  } catch { return false; }
+  finally { for (const file of [from, to]) try { rmSync(file, { force: true }); } catch { /* 만들어지지 않았다. */ } }
 }
 
 function walIsEmpty(path: string): boolean {

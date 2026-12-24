@@ -274,6 +274,8 @@ private struct TypeSizedShell: View {
 /// Mac 은 방문한 탭을 투명하게 겹쳐 두고 ceTabVisible 만 바꾼다(AppShell desk 와 같다).
 private struct ChatTabsHost: View {
     @Environment(Router.self) private var router
+    /// iPhone 의 비서 모드 막대는 탭마다 ceTabVisible 도 바꾼다(onDisappear·onAppear 와 함께 온다). 예전 탭 막대는 바꾸지 않는다.
+    var marksTab = false
     var body: some View {
         #if os(macOS)
         ZStack {
@@ -286,7 +288,8 @@ private struct ChatTabsHost: View {
         #else
         @Bindable var router = router
         TabView(selection: $router.destination) {
-            ChatView().tag(Destination.chat).tabItem { Text("chat") }
+            ChatView().environment(\.ceTabVisible, !marksTab || router.destination == .chat)
+                .tag(Destination.chat).tabItem { Text("chat") }
             Color.clear.tag(Destination.home).tabItem { Text("home") }
         }
         #endif
@@ -343,6 +346,15 @@ extension ChatThreadScrollTests {
     /// 열어 그려진 것을 본 뒤 다른 탭(홈)으로 갔다가, 그동안 서버가 여섯 번 다시 보내며 대화가 바뀌고, 돌아오면
     /// 스크롤 입력 없이 3초 안에 새 마지막 글이 맨 아래에 보인다. iPhone 은 TabView 의 onDisappear·onAppear, Mac 은 ceTabVisible.
     func testHeldThreadIsStillDrawnAfterLeavingTheChatWhileItRetries() async throws {
+        try await leaveTheChatWhileItRetries(ChatTabsHost())
+    }
+    #if os(iOS)
+    /// 0.4.0(C8): 비서 모드 막대처럼 ceTabVisible 까지 바뀌어도 같다(따라잡기가 두 번 불린다). 숨은 동안 대화는 '보는 중'이 아니다.
+    func testHeldThreadIsStillDrawnWhenTheTabAlsoSaysItIsHidden() async throws {
+        try await leaveTheChatWhileItRetries(ChatTabsHost(marksTab: true))
+    }
+    #endif
+    private func leaveTheChatWhileItRetries(_ host: ChatTabsHost) async throws {
         #if os(macOS)
         let size = CGSize(width: 1440, height: 920)
         #else
@@ -352,7 +364,7 @@ extension ChatThreadScrollTests {
         defer { store.prepareForReplacement() }
         let router = Router(destination: .chat)
         store.registerRouter(router)
-        let screen = openShell(store, router: router, size: size, ChatTabsHost())
+        let screen = openShell(store, router: router, size: size, host)
         defer { screen.window.close() }
         try await waitWhile({ store.history?.initialized != true }, timeout: .seconds(15))
         let first = try XCTUnwrap(store.historyMessages.last)
@@ -363,11 +375,15 @@ extension ChatThreadScrollTests {
         try await waitWhile({ (store.state?.messages.filter { $0.id.hasPrefix("held-retry-") }.count ?? 0) < 6 }, timeout: .seconds(10))
         // 떠나 있는 동안 조금 머문다(숨은 화면이 받은 갱신을 쌓는다).
         try? await Task.sleep(for: .milliseconds(300))
+        #if os(iOS)
+        XCTAssertFalse(store.historyVisible, "숨은 대화는 읽는 중이 아니다")
+        #endif
         router.destination = .chat
         try await waitWhile({ !store.historyMessages.contains { $0.id.hasPrefix("held-retry-6-") } }, timeout: .seconds(10))
         let last = try XCTUnwrap(store.historyMessages.last)
         XCTAssertTrue(last.id.hasPrefix("held-retry-6-"))
         await screen.assertStaysDrawn(lastRowID: rowID(last.id), within: .seconds(3), "다른 탭에서 돌아오기")
+        XCTAssertTrue(store.historyVisible)
     }
 
     /// 맨 아래에 붙어 있는 동안 줄 높이가 바뀌어도(글자 크기 L → XXXL → L) 맨 아래 글이 보인다.

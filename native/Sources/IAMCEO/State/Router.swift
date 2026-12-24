@@ -566,7 +566,8 @@ final class Router {
         guard panels else { requestBoardSheet = true; return }
         cancelOpening()
         arrive(.now, from: nil)
-        nowRoute = requestID.flatMap { store?.requestBoard.request($0) }.map { $0.stage == .done || $0.stage == .dropped } == true ? .finished : nil
+        let focused = requestID.flatMap { store?.requestBoard.request($0) }
+        nowRoute = focused?.stage == .done || focused?.stage == .dropped ? .finished : nil
         land(.home)
     }
     /// 0.3.5: 요청 하나의 항목 목록 열기. iPhone 은 시트, Mac 은 요청판에서 그 요청 줄을 펼친 자리.

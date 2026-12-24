@@ -730,7 +730,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     }
     private var wheelCell = (x: 0, y: 0)
     private var coastTask: Task<Void, Never>?
-    private var dragging = false
+    private var fingerDragging = false
     /// 지난 줄을 다시 받는 동안 기억해 둔, 보던 지난 줄(맨 아래에서 올라간 줄 수). 다 받은 뒤 그 자리로 돌아간다.
     private var resuming: TerminalHistoryResume?
     /// 끄는 동안 붙들어 둔 지난 줄의 총수. nil 이면 터미널이 지금 보이는 자리에서 다시 센다.
@@ -939,7 +939,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
         gesture.setTranslation(.zero, in: self)
         switch gesture.state {
         case .began:
-            coastTask?.cancel(); coastTask = nil; dragging = true
+            coastTask?.cancel(); coastTask = nil; fingerDragging = true
             heldHistory = nil; resuming = nil
             settleTask?.cancel(); settleTask = nil
             let point = gesture.location(in: terminal), dims = terminal.getTerminal().getDims(), cell = cellSize
@@ -949,10 +949,10 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
             drag(delta)
         case .changed: drag(delta)
         case .ended:
-            dragging = false
+            fingerDragging = false
             let velocity = gesture.velocity(in: self)
             coast(pan.locked(CGVector(dx: velocity.x, dy: velocity.y)))
-        case .cancelled, .failed: dragging = false; rest()
+        case .cancelled, .failed: fingerDragging = false; rest()
         default: break
         }
     }
@@ -994,7 +994,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
         coordinator.wheelSent(up: lines > 0, before: before)
         if reading {
             let dims = terminal.getTerminal().getDims()
-            coordinator.parent.reader?.rest(above: pan.above, touching: dragging || coastTask != nil)
+            coordinator.parent.reader?.rest(above: pan.above, touching: fingerDragging || coastTask != nil)
             let took = coordinator.parent.reader?.turn(lines, grid: (dims.cols, dims.rows)) ?? 0
             if took != lines { wheelAbove = before + took }
         } else {
@@ -1224,7 +1224,7 @@ final class TerminalSurfaceHost: UIScrollView, UIScrollViewDelegate {
     }
     private func followCaret(settled: Bool = false) {
         // 손으로 옮기거나 확대하는 중에는 끼어들지 않는다. 다음 출력 때 따라간다.
-        guard !dragging, coastTask == nil, !isDragging, !isDecelerating, !isZooming else { return }
+        guard !fingerDragging, coastTask == nil, !isDragging, !isDecelerating, !isZooming else { return }
         let place = followPlace
         let step = TerminalFollow.step(offset: place.offset, viewport: place.viewport, content: contentSize.height,
                                        caretBottom: place.caretBottom, row: place.row)

@@ -768,7 +768,7 @@ final class SampleServer: @unchecked Sendable {
         return providers
     }
     /// 실행을 꺼 둔 프로젝트의 칸.
-    private static let stopped: Object = ["runnerEnabled": false, "connection": ["ok": false, "reason": "runner_off", "detail": NSNull()] as Object]
+    private static var stopped: Object { ["runnerEnabled": false, "connection": ["ok": false, "reason": "runner_off", "detail": NSNull()] as Object] }
     /// 견본의 '시작': 실행을 켜고 팀을 쉬는 상태로 되돌린다.
     private func startRunner(projectID: String) -> Reply {
         guard var project = projects[projectID], var record = project.state["project"] as? Object else { return missing("project_not_found") }

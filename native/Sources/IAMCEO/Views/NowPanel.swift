@@ -41,7 +41,7 @@ struct NowContents: Equatable {
 
 extension NowContents {
     @MainActor init(_ store: AppStore) {
-        missingReports = store.deliveryNotices?.reportNotices.count ?? 0
+        missingReports = store.deliveryNotices?.reportNotices?.count ?? 0
         turn = InboxHomePolicy.needsCount(decisions: store.decisions, todos: [], members: store.members, notices: store.deliveryNotices)
         if store.isHqFront {
             working = (HqNow.doing(store.secretaryMember) == nil && HqNow.stopped(store.secretaryMember) == nil ? 0 : 1) + HqNow.finished(store.messages).count

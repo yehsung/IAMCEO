@@ -6,13 +6,14 @@
 import type { Database } from "bun:sqlite";
 import { basename } from "node:path";
 import type { CheckMode, Decision, FileDoc, Member, OwnerRequest, RequestItemsResult, RequestTextCheck, TextNotComparedReason } from "../../shared/types.ts";
-import { checksBook, countDiffs, textHash, type CheckItem, type CheckPlace, type CheckRunInput, type ItemSourceKind, type KeepText } from "../checks/book.ts";
+import { checksBook, countDiffs, PASSED_OVER, textHash, type CheckItem, type CheckPlace, type CheckRunInput, type ItemAnswer, type ItemLink, type ItemSourceKind, type KeepText } from "../checks/book.ts";
 import { candidate, checkOwnerWords, chooseFile, compareFull, extractText, findSwaps, fingerprint, fullRange, fullTextProbe, judgeFull, judgeSwap, mentionedPages, parseSwap, prepare, replacesFull, seenShare, settleSwaps, TextMemory, textKindOf, units,
   type Added, type Candidate, type Compared, type Diff, type Doc, type Extracted, type FullVerdict, type OwnerWords, type Said, type Swap, type SwapResult, type Unit } from "../checks/owner-text.ts";
 import { fold, hasAsk, letters, type Range } from "../checks/pieces.ts";
 import { ownerItemAnswers, ownerNote } from "../decision-items.ts";
 import { quotedInline } from "../delivery-text.ts";
 import { clipLine, secretaryBook } from "../secretary-book.ts";
+import { turnStartAt } from "../secretary-conversation.ts";
 import type { Store } from "../store.ts";
 import { type CheckedPost, checkModes, type Finding, lateItems, looseWords, noteBroken, reportDeliveries, runOf } from "./checks.ts";
 
@@ -51,7 +52,7 @@ async function rawText(store: Store, file: FileDoc, kind: "html" | "text"): Prom
 }
 
 async function extractedOf(store: Store, file: FileDoc): Promise<Extracted | null> {
-  const kind = textKindOf(file.kind, file.path && basename(file.path)) ?? file.attachments.map(a => textKindOf(file.kind, a.name)).find(k => k) ?? null;
+  const kind = kindOf(file);
   if (!kind) return null;
   const { texts } = memoryOf(store), known = texts.peek(file.id);
   if (known) return known;
@@ -411,12 +412,53 @@ const WORDS_WHY: Record<Extract<OwnerWords, { ok: false }>["why"], string> = { s
 const FIX_TEXT = "대표 글대로 고친 새 판을 file 로 올리고 다시 보고하세요. 대표가 바꾸라고 한 곳이면 owner_words 에 조각 번호와 대표의 말을 글자 그대로 넣으세요. 대표 글의 오타로 보이면 그대로 두고 보고에 적으세요.";
 const FIX_SWAP = "대표 글대로 고친 새 판을 file 로 올리고 다시 보고하세요. 대표 글의 오타로 보이면 그대로 두고 보고에 적으세요.";
 const FIX_WORDS = "owner_words 의 quote 에는 대표가 그 자리를 바꾸라고 쓴 말을 12자 이상 글자 그대로 넣으세요.";
-const FIX_FILE = "결과를 글자로 읽을 수 있는 자료(html·md·txt)로 file 에 올리고 file_ids 로 이어 다시 보고하세요.";
+const FIX_FILE = "결과를 글자로 읽을 수 있는 자료(html·md·txt)로 file 에 올리고 file_ids 로 이어 다시 보고하세요. 자료를 만드는 일이 아니라 확인만 했으면 state를 answered로 적으세요.";
 
-/** 견줄 지킬 글과 까닭. must 는 그 항목을 했다고 답했다(자료가 있어야 한다). block 은 그 항목이 아직 열려 있다(닫힌 뒤에는 적기만 한다). */
-interface Scope { keep: KeepText; items: Named[]; must: boolean; block: boolean }
+/**
+ * 견줄 지킬 글과 까닭(0.4.0 A-1).
+ * - whole: 이 직원이 맡은 그 글의 항목을 모두 끝냈다. 견주고 다르면 돌려보낸다.
+ * - part: 아직 열린 항목이나 '못 함'이 남았거나 다른 직원과 글을 나눠 맡았다. 빠진 문장이 있는 것이 당연하므로 견주지 않고 적기만 한다.
+ * - answer: 물음에 답만 했다('답함'). 이은 자료가 있으면 견줘 PM 에게 보이되 돌려보내지 않는다.
+ * must 는 견줄 자료가 있어야 한다. block 은 그 항목이 아직 열려 있다(닫힌 뒤에는 적기만 한다). 둘 다 whole 일 때만이다.
+ */
+interface Scope {
+  keep: KeepText; items: Named[]; why: "whole" | "part" | "answer"; must: boolean; block: boolean;
+  /** 이 직원이 맡은 그 글의 항목 수와 끝낸 수. divided 면 다른 직원이 맡은 문장이 따로 있다. */
+  total: number; closed: number; divided: boolean;
+  /** 보고에 이은 자료가 없을 때 대신 볼 자료: 앞서 끝낸 항목의 보고에 이은 것이나 이 턴에 올린 것. */
+  extra: string[];
+}
 /** 맡은 항목과, 이 직원에게 맡길 때 준 이름. */
 type Named = CheckItem & { name: string | null };
+
+/** 이 직원이 맡은 그 지킬 글의 항목과 답(보고를 저장하기 전). 답은 마지막에 맡은 지시의 것이고, PM 이 채워 닫은 것도 답으로 친다. null 이면 아직이다. */
+function textItemsOf(store: Store, keep: KeepText, memberId: string): { item: CheckItem; state: ItemAnswer | null; links: ItemLink[] }[] {
+  const book = checksBook(store);
+  return book.itemsOfSource(keep.sourceKind, keep.sourceId).flatMap(item => {
+    const links = item.state === "not_ask" ? [] : book.links(item.id).filter(l => l.memberId === memberId && store.getDelivery(l.deliveryId)?.status !== "failed");
+    if (!links.length || !keepsForItem(store, item).some(k => k.id === keep.id)) return [];
+    const closed = item.state === "open" || item.state === "replaced" ? null : item.state;
+    return [{ item, state: links.at(-1)!.state ?? closed, links }];
+  }).filter(t => t.state !== "not_ask");
+}
+
+/** 전문의 문장을 다른 직원과 나눠 맡았는가: 내 항목이 덮지 않은 지킬 문장을 다른 직원의 항목이 맡았다. 그러면 한 직원의 자료에 다른 이의 문장이 없는 것이 맞다. */
+function dividedText(store: Store, keep: KeepText, mine: readonly CheckItem[], memberId: string): boolean {
+  const source = keep.kind === "full" ? keepSource(store, keep) : null;
+  if (!source) return false;
+  const book = checksBook(store), kept = keepUnits(store, keep, source.body).filter(isKept), left = kept.filter(u => !mine.some(i => i.range && overlaps(i.range, u)));
+  if (left.length === kept.length) return false;
+  return book.itemsOfSource(keep.sourceKind, keep.sourceId).some(i => i.range && i.state !== "not_ask" && !mine.some(m => m.id === i.id) && left.some(u => overlaps(i.range!, u)) && book.links(i.id).some(l => l.memberId !== memberId));
+}
+
+/** 이 직원이 그때부터 올린, 글을 읽을 수 있는 자료(최근 것부터). '답함'이라면서 사실은 글을 새로 만든 보고를 가린다. */
+function madeSince(store: Store, member: Member, since: string): string[] {
+  const rows = store.db.query("SELECT id FROM files WHERE project_id = ? AND member_id = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT 20").all(member.projectId, member.id, since) as { id: string }[];
+  return rows.map(r => r.id).filter(id => { const file = store.getFile(id); return !!file && kindOf(file) !== null; });
+}
+const kindOf = (file: FileDoc) => textKindOf(file.kind, file.path && basename(file.path)) ?? file.attachments.map(a => textKindOf(file.kind, a.name)).find(k => k) ?? null;
+const FILE_ID = /(?<![A-Za-z0-9_-])f_[A-Za-z0-9_-]+/g;
+const fileIdsIn = (text: string | null | undefined) => [...(text ?? "").matchAll(FILE_ID)].map(m => m[0]);
 
 /**
  * 직원의 완료 보고를 저장하기 전에 지킬 글과 견준다(저장 거래 밖). 볼 것이 없거나 꺼졌으면 바로 null 이고, 고장 나면 broken 만 적고 null 이다.
@@ -436,21 +478,40 @@ export async function reviewPostText(store: Store, member: Member, post: Checked
     const mine = assigned.filter(a => said.size ? claims(a.item.id) : !a.answer && a.item.state === "open").map((a): Named => ({ ...a.item, name: a.name }));
     if (!mine.length) return null;
     for (const item of mine) await ensureKeeps(store, member.projectId, item.sourceKind, item.sourceId);
-    const scopes = new Map<string, Scope>();
+    const found = new Map<string, { keep: KeepText; items: Named[] }>();
     for (const item of mine) for (const keep of keepsForItem(store, item)) {
-      const s = scopes.get(keep.id) ?? { keep, items: [], must: false, block: false };
-      s.items.push(item); s.must ||= said.size > 0; s.block ||= item.state === "open";
-      scopes.set(keep.id, s);
+      const s = found.get(keep.id) ?? { keep, items: [] };
+      s.items.push(item);
+      found.set(keep.id, s);
     }
-    if (!scopes.size) return null;
-    return await reviewScopes(new Look(store, member.projectId), mode, member, post, [...scopes.values()], deliveryIds);
+    const scopes = [...found.values()].flatMap(({ keep, items }): Scope[] => {
+      const all = textItemsOf(store, keep, member.id), stateNow = (t: (typeof all)[number]) => said.get(t.item.id)?.state ?? t.state;
+      const live = all.filter(t => stateNow(t) !== "not_ask"), others = all.filter(t => !items.some(i => i.id === t.item.id)), block = items.some(i => i.state === "open");
+      const base = { keep, items, total: live.length, closed: live.filter(t => stateNow(t) === "done" || stateNow(t) === "answered").length, divided: false, extra: [] as string[] };
+      if (!said.size) {
+        // 답 없이 온 완료: 이 지시들에서 이미 답한 것이 있거나 다른 지시의 것이 남았으면 나머지는 '아직'이다. 견줄 때가 아니다.
+        return others.some(t => !t.state || t.links.some(l => l.state && deliveryIds.includes(l.deliveryId))) ? [] : [{ ...base, why: "whole", must: false, block }];
+      }
+      const divided = dividedText(store, keep, all.map(t => t.item), member.id);
+      if (divided || base.closed < live.length) return [{ ...base, why: "part", must: false, block: false, divided }];
+      if (items.some(i => said.get(i.id)?.state === "done")) {
+        // 앞선 보고에서 먼저 끝낸 항목의 자료도 이 글의 결과다.
+        const extra = others.flatMap(t => t.links.flatMap(l => l.state ? [...fileIdsIn(l.ref), ...l.reportMessageId ? store.getReportReferences(member.projectId, l.reportMessageId)?.fileIds ?? [] : []] : []));
+        return [{ ...base, why: "whole", must: true, block, extra }];
+      }
+      const made = madeSince(store, member, turnStartAt(store, member.id) ?? all.flatMap(t => t.links.map(l => l.createdAt)).sort()[0] ?? "");
+      // 이 턴에 글을 새로 올렸으면 말만 '답함'일 수 있다. 다르면 돌려보내되, 그 글이 다른 글(확인 보고서 등)이면 답으로 본다.
+      return [{ ...base, why: made.length ? "whole" : "answer", must: false, block: made.length > 0 && block, extra: made }];
+    });
+    if (!scopes.length) return null;
+    return await reviewScopes(new Look(store, member.projectId), mode, member, post, scopes, deliveryIds, said.size > 0);
   } catch (e) {
     noteBroken(store, { projectId: member.projectId, mode, place: "post", memberId: member.id, runId: runOf(store, member.id) }, e);
     return null;
   }
 }
 
-async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member, post: CheckedPost, scopes: readonly Scope[], deliveryIds: string[]): Promise<TextReview> {
+async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member, post: CheckedPost, scopes: readonly Scope[], deliveryIds: string[], answered: boolean): Promise<TextReview> {
   const { store, book } = look, out: TextReview = { mode, findings: [], runs: [], passed: [], retired: [], reply: [], report: [] };
   const base = { memberId: member.id, runId: runOf(store, member.id) }, requestOf = (s: Scope) => s.items.find(i => i.requestId)?.requestId ?? null;
   // 고칠 칸(owner_words)이 없는 옛 도구를 든 세션은 견주지 않는다.
@@ -459,10 +520,10 @@ async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member
     return out;
   }
   const live = new Map(look.swaps(true).map(s => [s.keep.id, s]));
-  const refs = (post.results ?? []).flatMap(r => [...(r.ref ?? "").matchAll(/(?<![A-Za-z0-9_-])f_[A-Za-z0-9_-]+/g)].map(m => m[0]));
+  const refs = (post.results ?? []).flatMap(r => fileIdsIn(r.ref));
   // 이은 자료에 이미 새 판이 있으면 새 판과 견준다: 대표가 보는 것은 새 판이다.
   const linked = [...new Set([...post.fileIds ?? [], ...refs])].map(id => ({ id, now: newestOf(store, id) })), old = linked.filter(f => f.now !== f.id && store.getFile(f.id)?.projectId === look.projectId);
-  const files = await look.loadAll(linked.map(f => f.now)), newer = old.length ? [`이은 자료에 새 판이 있어 새 판과 견줬습니다: ${old.slice(0, 5).map(f => `#${f.id} → #${f.now}`).join(", ")}`] : [];
+  const attached = await look.loadAll(linked.map(f => f.now)), newer = old.length ? [`이은 자료에 새 판이 있어 새 판과 견줬습니다: ${old.slice(0, 5).map(f => `#${f.id} → #${f.now}`).join(", ")}`] : [];
   const words = (post.ownerWords ?? []).map(w => ({ ...w, at: /^#?(kt_[A-Za-z0-9_-]+):(\+?)(\d+)$/.exec(w.piece.trim()) }));
   const unused = new Set(words);
   let room = SHOW_WORKER, spacing = 0;
@@ -472,13 +533,25 @@ async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member
   for (const scope of scopes) {
     const { keep } = scope, swap = live.get(keep.id);
     if (keep.kind === "swap" && !swap) continue; // 나중에 온 바꾸기가 이겼다
+    if (scope.why === "part") {
+      out.runs.push({ ...base, requestId: requestOf(scope), keepId: keep.id, result: "not_compared", code: "partial", detail: { items: scope.total, answered: scope.closed } });
+      if (keep.kind === "full") out.report.push(`[지킬 글] ${keep.id}: ${scope.divided ? "다른 직원과 나눠 맡은 글이라 견주지 않았습니다. 다 모이면 직접 견주세요" : `항목 ${scope.total}개 중 ${scope.closed}개만 끝나 아직 견주지 않았습니다`}`);
+      continue;
+    }
+    const files = attached.length || !scope.extra.length ? attached : await look.loadAll(scope.extra.map(id => newestOf(store, id)));
     const l: Looked | null = swap ? await lookSwap(look, swap, files) : await lookFull(look, keep, files);
     if (!l) continue;
     const run = { ...base, requestId: requestOf(scope), keepId: keep.id, fileId: l.file?.id ?? null }, holds = scope.items.filter(i => i.state === "open").map(i => i.id);
     const find = (f: Omit<Finding, "mode" | "itemIds" | "keepIds" | "holds">) => { if (scope.block) out.findings.push({ mode, itemIds: [], keepIds: [keep.id], holds, ...f }); };
 
     if (l.kind === "none") {
-      if (!scope.must) continue;
+      if (!answered) continue;
+      if (!scope.must) {
+        // 물음에 답만 한 보고다. 견줄 자료가 없는 것이 당연하다.
+        out.runs.push({ ...run, fileId: null, result: "not_compared", code: "answer_only" });
+        if (keep.kind === "full") out.report.push(`[지킬 글] ${keep.id}: 답만 있고 견줄 자료가 없습니다`);
+        continue;
+      }
       out.runs.push({ ...run, result: "not_compared", code: l.reason });
       if (l.reason !== "no_file") { const key = `자료 #${l.file?.id ?? ""} 를 견주지 못했습니다. ${WHY_NOT[l.reason]}`; blind.set(key, [...blind.get(key) ?? [], keep.id]); }
       if (scope.block && (l.reason === "no_file" || (l.reason === "other_text" && !keep.passedAt && !book.otherAsked(keep.id, member.projectId)))) needFile[l.reason].push(scope);
@@ -517,8 +590,9 @@ async function reviewScopes(look: Look, mode: TextReview["mode"], member: Member
     const wrong = [...v.missing, ...v.ask, ...v.extra], numbers = { total: c.total, kept: c.kept, missing: v.missing.length, added: v.ask.length + v.extra.length, many: v.many, soft: v.tell.length,
       waived: c.diffs.filter(d => d.waived).length + c.added.filter(a => a.waived).length, spacing: c.spacing, pieces: wrong.slice(0, SHOW_APP).map(d => d.n) };
     out.runs.push({ ...run, result: wrong.length ? "shown" : "pass", detail: { diffs: wrong.length, ...numbers, verdict: v.verdict } });
-    if (v.verdict === "retire") out.retired.push(keep.id); else if (v.clean) out.passed.push(keep.id);
-    out.report.push(...pmLines(look, now, v));
+    // 답만 한 보고의 자료로 지킬 글을 내리지는 않는다(다른 자료를 확인한 것일 수 있다).
+    if (v.verdict === "retire" && scope.why === "whole") out.retired.push(keep.id); else if (v.clean) out.passed.push(keep.id);
+    out.report.push(...pmLines(look, now, scope.why === "answer" && v.verdict === "retire" ? { ...v, verdict: "pass" } : v));
     spacing += c.spacing;
     if (v.verdict !== "return") continue;
     const count = v.missing.length + v.ask.length;
@@ -673,7 +747,7 @@ export async function requestItems(store: Store, request: OwnerRequest): Promise
   if (modes.items !== "on") return { items: [], skipped: [], texts: [] };
   const book = checksBook(store), look = new Look(store, request.projectId), texts: RequestTextCheck[] = [];
   if (modes.text === "on") for (const run of book.requestTexts(request.id)) {
-    const text = await textCheckOf(look, book.keep(run.keepId!)!, run.fileId, run.result === "not_compared" ? run.code as TextNotComparedReason : null, run.result === "pass");
+    const text = await textCheckOf(look, book.keep(run.keepId!)!, run.fileId, run.result === "not_compared" ? PASSED_OVER.includes(run.code) ? "no_file" : run.code as TextNotComparedReason : null, run.result === "pass");
     // 바꾸기는 여럿일 수 있다. 다 된 것과, 같은 자료를 못 견줬다고 이미 말한 것은 되풀이하지 않는다.
     if (text && !(text.swap && (text.compared === "same" || (text.compared === "not_compared" && texts.some(t => t.fileId === text.fileId && t.compared === "not_compared"))))) { const { swap: _, ...row } = text; texts.push(row); }
   }

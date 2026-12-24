@@ -440,6 +440,118 @@ describe("못 견준 때", () => {
   }, SLOW);
 });
 
+describe("일부만 끝났거나 답만 한 보고", () => {
+  /** 전문을 쪽마다 한 항목으로 나눠 맡겼다. */
+  async function paged(count: number, opts: Parameters<typeof checksOn>[0] = {}, extra: Record<string, unknown>[] = []) {
+    const t = await checksOn({ text: "on", ...opts });
+    await upload(t, "앱 소개 초안", { html: DRAFT });
+    const { request } = await requested(t, SCRIPT);
+    await until(() => t.book.keeps(t.project.id).length > 0, "지킬 글 등록");
+    const piece = (i: number) => ({ quote: PAGES[i]!.join("\n"), text: `${i + 1}쪽` });
+    await assigned(t, { text: "앱 소개 장표 만들기", request_id: request.id, items: [...Array.from({ length: count }, (_, i) => piece(i)), ...extra] });
+    const keep = t.book.keeps(t.project.id)[0]!, items = () => t.book.items(request.id), page = (i: number) => items().find(x => x.text === `${i + 1}쪽`)!;
+    const post = (states: Record<number, string>, fileIds: string[] = [], more: Record<string, unknown> = {}) => t.call(t.worker, "post", { kind: "완료", title: `장표 ${Object.keys(states).join("·")}`, body: "보고입니다", file_ids: fileIds,
+      results: Object.entries(states).map(([i, state]) => ({ item: page(Number(i)).id, state, ...(state === "done" ? { ref: "장표" } : { note: "확인했습니다" }) })), ...more });
+    return { ...t, request, keep, page, piece, post };
+  }
+
+  test("여섯 항목 가운데 둘만 끝낸 보고는 견주지 않고 PM 에게 알린다. 나머지를 끝낸 보고에서 견준다", async () => {
+    const t = await paged(6), half = await upload(t, "앱 소개", { html: deck(Object.fromEntries(PAGES.slice(2).flat().map(l => [l, ""]))) });
+    const reply = await ok(t.post({ 0: "done", 1: "done" }, [half.id]));
+    expect(reply).toContain("항목 6개 중 2개 답함");
+    expect(reports(t).at(-1)!).toContain(`[지킬 글] ${t.keep.id}: 항목 6개 중 2개만 끝나 아직 견주지 않았습니다`);
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "not_compared", code: "partial", fileId: null, detail: { items: 6, answered: 2 } });
+    expect((await requestItems(t.store, t.request)).texts).toMatchObject([{ keepId: t.keep.id, compared: "not_compared", reason: "no_file" }]);
+    expect(t.book.keep(t.keep.id)).toMatchObject({ passedAt: null, returns: 0 });
+    // 다음 턴에서 마저 끝냈다. 앞 지시에서 끝낸 것까지 헤아려 이제 모두 끝났으니 견준다.
+    await rest(t, t.worker); await rest(t, t.pm);
+    await assigned(t, { text: "나머지도 마저", request_id: t.request.id, items: [2, 3, 4, 5].map(i => ({ item: t.page(i).id })) });
+    const bad = await upload(t, "앱 소개", { html: deck({ [PAGES[4]![0]!]: "" }), replaces: half.id }), left = { 2: "done", 3: "done", 4: "done", 5: "done" };
+    expect(await refused(t.post(left, [bad.id]))).toContain(`대표 글: ${PAGES[4]![0]}`);
+    const good = await upload(t, "앱 소개", { html: deck(), replaces: bad.id });
+    await ok(t.post(left, [good.id]));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "pass", fileId: good.id });
+    expect((await requestItems(t.store, t.request)).texts).toMatchObject([{ compared: "same", fileId: good.id }]);
+  }, SLOW);
+
+  test("'못 함'이 섞이면 일부다. 같은 턴에 마저 끝내면 앞 보고에 이은 자료로 견준다", async () => {
+    const t = await paged(3), file = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }) });
+    await ok(t.post({ 0: "done", 1: "done" }, [file.id]));
+    await ok(t.post({ 2: "not_done" }));
+    expect(t.book.runs(t.project.id).filter(r => r.place === "post" && r.keepId).map(r => r.code)).toEqual(["partial"]);
+    await rest(t, t.worker); await rest(t, t.pm);
+    await assigned(t, { text: "남은 쪽 마저", request_id: t.request.id, items: [{ item: t.page(2).id }] });
+    // 마지막 보고에 자료를 잇지 않았어도 앞 보고의 자료를 본다.
+    expect(await refused(t.post({ 2: "done" }))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
+  }, SLOW);
+
+  test("답 없이 온 완료: 이미 답한 것이 있으면 나머지는 '아직'이라 견주지 않는다", async () => {
+    const t = await paged(3), half = await upload(t, "앱 소개", { html: deck({ [PAGES[2]![0]!]: "" }) });
+    await ok(t.post({ 0: "done" }, [half.id]));
+    const before = t.book.runs(t.project.id).filter(r => r.keepId && r.place === "post").length;
+    await ok(t.post({}, [half.id], { title: "이어서 하고 있습니다" }));
+    expect(t.book.runs(t.project.id).filter(r => r.keepId && r.place === "post")).toHaveLength(before);
+  }, SLOW);
+
+  test("확인만 하고 '답함'이라 한 보고는 자료를 내놓으라고 하지 않는다. 이은 옛 자료가 달라도 돌려보내지 않고 PM 에게 보인다", async () => {
+    const t = await scripted(), answered = { results: [{ item: t.item.id, state: "answered", note: "지금 장표와 비교해 봤습니다" }] };
+    await ok(t.done([], answered));
+    expect(reports(t).at(-1)!).toContain(`[지킬 글] ${t.keep.id}: 답만 있고 견줄 자료가 없습니다`);
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "not_compared", code: "answer_only", fileId: null });
+    // 앞 턴에 만든 자료를 이어 확인 결과만 답했다.
+    const old = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }) });
+    await t.again("지금 장표가 대본과 같은지 확인");
+    await ok(t.done([old.id], answered));
+    expect(reports(t).at(-1)!).toContain(`대표 글과 다른 채 온 곳 1\n- ${t.keep.id}:1 (1쪽)`);
+    expect(t.book.keep(t.keep.id)).toMatchObject({ on: true, returns: 0 });
+    // '했음'에는 여전히 자료가 있어야 하고, 확인만 했을 때 쓰는 답을 알려 준다.
+    await t.again("장표 다시 만들기");
+    const back = await refused(t.done([]));
+    expect(back).toContain("견줄 자료가 없습니다");
+    expect(back).toContain("확인만 했으면 state를 answered로 적으세요");
+  }, SLOW);
+
+  test("'답함'이라면서 그 턴에 글을 새로 올렸으면 견준다. 보고에 잇지 않아도 본다. 확인 보고서처럼 다른 글이면 답으로 받는다", async () => {
+    const t = await scripted(), answered = { results: [{ item: t.item.id, state: "answered", note: "장표에 담았습니다" }] };
+    await t.again("장표 만들기");
+    await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }) });
+    expect(await refused(t.done([], answered))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
+    await t.again("대본과 같은지 확인만");
+    const note = await upload(t, "확인 결과", { html: `<h1>확인 결과</h1>${"<p>장표와 대본을 한 쪽씩 나란히 놓고 살펴본 기록입니다.</p>".repeat(12)}` });
+    await ok(t.done([note.id], answered));
+    expect(lastRun(t, t.keep.id)).toMatchObject({ result: "not_compared", code: "answer_only" });
+  }, SLOW);
+
+  test("통과한 글은 뒤에 답만 한 보고로 결과가 지워지지 않고, 다시 연 항목을 끝내면 다시 견준다", async () => {
+    const t = await scripted(), good = await upload(t, "앱 소개", { html: deck() });
+    await ok(t.done([good.id]));
+    await t.again("몇 쪽인지 답하기");
+    await ok(t.done([], { results: [{ item: t.item.id, state: "answered", note: "열 쪽입니다" }] }));
+    expect((await requestItems(t.store, t.request)).texts).toMatchObject([{ compared: "same", fileId: good.id }]);
+    await t.again("첫 쪽 다듬기");
+    const bad = await upload(t, "앱 소개", { html: deck({ [FIRST]: FIRST.replace("저희", "우리") }), replaces: good.id });
+    expect(await refused(t.done([bad.id]))).toContain(`${t.keep.id}:1 (1쪽) 바뀜`);
+  }, SLOW);
+
+  test("한 전문을 두 직원이 쪽을 나눠 맡으면 견주지 않고 PM 에게 알린다", async () => {
+    const t = await paged(5), other = t.shaped(await withWorker(t, "문서 정리", "docs"));
+    await assigned(t, { text: "뒤쪽 장표", request_id: t.request.id, items: [5, 6, 7, 8, 9].map(t.piece) }, other);
+    const front = await upload(t, "앞쪽", { html: deck(Object.fromEntries(PAGES.slice(5).flat().map(l => [l, ""]))) });
+    await ok(t.post({ 0: "done", 1: "done", 2: "done", 3: "done", 4: "done" }, [front.id]));
+    expect(reports(t).at(-1)!).toContain(`[지킬 글] ${t.keep.id}: 다른 직원과 나눠 맡은 글이라 견주지 않았습니다`);
+    expect(lastRun(t, t.keep.id)).toMatchObject({ code: "partial" });
+  }, SLOW);
+
+  test("watch 는 적기만 한다", async () => {
+    const t = await paged(6, { text: "watch" });
+    await ok(t.post({ 0: "done", 1: "done" }));
+    expect(reports(t).at(-1)!).not.toContain("[지킬 글]");
+    expect(lastRun(t, t.keep.id)).toMatchObject({ mode: "watch", result: "not_compared", code: "partial" });
+    await ok(t.post({ 2: "answered" }));
+    expect(t.book.runs(t.project.id).filter(r => r.result === "returned")).toEqual([]);
+  }, SLOW);
+});
+
 describe("바꾸기", () => {
   const NOTE = "느린 -> 차분한 으로 전부 고쳐 주세요";
   const page = (word: string) => `<h1>소개</h1><p>${word} 음악이 흐르는 화면입니다.</p><p>아이가 ${word} 속도로 따라올 수 있습니다.</p>${"<p>그 밖의 안내 문장은 그대로 두었습니다.</p>".repeat(12)}`;

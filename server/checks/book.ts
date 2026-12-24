@@ -111,6 +111,8 @@ export interface KeepWaiver {
 export interface KeepCut { range: Range; sourceId: string; quote: Range; addedBy: string; createdAt: string }
 
 export type CheckPlace = "post" | "owner_notify" | "ask" | "file";
+/** 견줄 때가 아니라 넘어간 까닭(check_runs 의 code): 맡은 글 항목이 일부만 끝남, 물음에 답만 함. */
+export const PASSED_OVER: readonly unknown[] = ["partial", "answer_only"];
 export type CheckResult = "pass" | "returned" | "sent_marked" | "shown" | "not_compared" | "broken";
 export interface CheckRunInput {
   projectId: string;
@@ -910,7 +912,10 @@ export class ChecksBook {
   private latestTexts(where: string, param: string): CheckRun[] {
     if (!this.available()) return [];
     const last = new Map<string, CheckRun>();
-    for (const r of this.rows(`SELECT r.* FROM check_runs r JOIN keep_texts k ON k.id = r.keep_id AND k.state = 'on' WHERE ${where} AND r.mode = 'on' AND r.place IN ('post','ask') ORDER BY r.at, r.rowid`, param)) last.set(r.keep_id, toRun(r));
+    for (const r of this.rows(`SELECT r.* FROM check_runs r JOIN keep_texts k ON k.id = r.keep_id AND k.state = 'on' WHERE ${where} AND r.mode = 'on' AND r.place IN ('post','ask') ORDER BY r.at, r.rowid`, param)) {
+      // 일부만 끝났거나 답만 한 보고(견주지 않고 넘어간 것)는 앞서 견준 결과를 지우지 않는다.
+      if (!(last.has(r.keep_id) && PASSED_OVER.includes(r.code))) last.set(r.keep_id, toRun(r));
+    }
     return [...last.values()];
   }
   /** 요청의 대표 말에 든 지킬 글의 마지막 결과. */

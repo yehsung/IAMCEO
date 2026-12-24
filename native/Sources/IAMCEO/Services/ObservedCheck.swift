@@ -5,6 +5,8 @@ import Observation
 ///
 /// - 관찰은 값이 바뀌기 직전에 한 번만 울리고 끝난다. 울리면 `settle` 만큼 기다렸다가(그 사이의 여러 변화는 한 번으로 묶인다) 다시 확인하면서 새로 건다.
 ///   기다리는 동안 바뀐 값은 다음 확인이 읽으므로 빠지지 않는다.
+/// - `settle` 은 0.25초다. 0.5초마다 돌 때는 바뀐 뒤 0~0.5초(평균 0.25초) 만에 알아챘다. 평균은 같고 가장 늦은 때는 더 빠르다.
+///   곧바로 확인하지 않는 까닭: 알림을 막 켰을 때처럼 뒤따라 바뀔 값이 아직 옛 값인 순간을 읽지 않으려는 것이다.
 /// - 관찰하지 않는 값이 바뀌었을 때는 `again()` 을 부른다.
 /// - 그래도 놓친 것이 있을까 봐 `fallback` 마다 한 번 더 확인한다. 시계는 Mac 이 잠든 동안에도 가므로, 오래 잤다 깨면 바로 확인한다.
 @MainActor final class ObservedCheck {
@@ -19,7 +21,7 @@ import Observation
     private var watch: Int?
     private var watches = 0
 
-    init(settle: Duration = .milliseconds(500), fallback: Duration = .seconds(30),
+    init(settle: Duration = .milliseconds(250), fallback: Duration = .seconds(30),
          pause: @escaping Pause = { try await Task.sleep(for: $0) }) {
         self.settle = settle; self.fallback = fallback; self.pause = pause
     }

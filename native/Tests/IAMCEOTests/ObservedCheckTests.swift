@@ -46,7 +46,8 @@ import XCTest
         }
         await quiet()
         XCTAssertEqual(pauses.settle.waiting, 0, "바뀌지 않으면 아무 일도 하지 않는다")
-        XCTAssertEqual(pauses.settle.requested, Array(repeating: .milliseconds(500), count: 3))
+        XCTAssertEqual(pauses.settle.requested, Array(repeating: .milliseconds(250), count: 3),
+                       "0.5초마다 돌 때의 평균 늦음(0.25초)보다 늦지 않다")
         XCTAssertEqual(pauses.fallback.requested, [.seconds(30)])
         check.stop()
     }

@@ -118,6 +118,7 @@ import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "
 import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
 import { SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
+import { lateReason } from "./late-reason.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
 import { flowOn, flowRoles, projectFlows } from "./project-flow.ts";
 import { serverCards } from "./server-cards.ts";
@@ -5211,7 +5212,10 @@ export class Orchestrator implements OrchestratorApi {
     if (!silent && verdict && !verdict.overdueAt && now - Date.parse(verdict.since) < DELAY_BLOCK_SETTLE_MS) return;
     const code = d.kind === "answer" ? (live ? "chat.owner_answer_late_plain" : "chat.owner_answer_late") : d.kind === "user_message" ? (live ? "chat.owner_message_late_plain" : "chat.owner_message_late")
       : d.kind === "todo_done" ? "chat.owner_todo_done_late" : d.kind === "request" ? "chat.owner_request_late" : live ? "chat.owner_pm_instruction_late" : "chat.owner_instruction_late";
-    const ref = textRef(code, (d.kind === "answer" || d.kind === "user_message") && !live ? { name: member.name, id: d.id } : { name: member.name });
+    // 0.4.0(S12): 비서 모드 프로젝트는 까닭과 대표가 할 일을 말한다. 까닭을 모르면 예전 문장 그대로다.
+    const late = live ? lateReason(verdict, silent) : null;
+    const ref = late ? textRef("chat.owner_late_why", { name: member.name, what, why: textRef(late.why), todo: textRef(late.todo) })
+      : textRef(code, (d.kind === "answer" || d.kind === "user_message") && !live ? { name: member.name, id: d.id } : { name: member.name });
     this.store.transaction(() => {
       if (!this.store.markDelayNotified(d.id, now)) return;
       // Existing report_blocked path persists one APNs event with the domain message.

@@ -545,7 +545,7 @@ const FreshSessionSchema = z.strictObject({ operationId: operationIdSchema, expe
 const terminalIdentity = { operationId: operationIdSchema, expectedSessionGeneration: revision, claimId: z.string().min(1).max(256) };
 const terminalKey = z.enum(["enter", "up", "down", "esc", "tab", "ctrl+c", "backspace"]);
 const TerminalControlV2Schema = z.discriminatedUnion("action", [
-  z.strictObject({ ...terminalIdentity, action: z.literal("claim") }),
+  z.strictObject({ ...terminalIdentity, action: z.literal("claim"), purpose: z.literal("read").optional() }),
   z.strictObject({ ...terminalIdentity, action: z.literal("release") }),
   z.strictObject({ ...terminalIdentity, action: z.literal("input"), inputSequence: revision, text: z.string().min(1).max(131072) }),
   z.strictObject({ ...terminalIdentity, action: z.literal("key"), inputSequence: revision, key: terminalKey }),
@@ -1112,6 +1112,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         requestItems: checksBook(store).available(),
         // 0.3.5: 상태 동기화에서 바뀐 칸만 받기(머리글 X-IAMCEO-Sync-Parts, sync-parts.ts).
         syncParts: true,
+        // 0.4.0: 터미널의 지난 내용 보기 연결(…/terminal/stream?mode=control&size=core&purpose=read). 옛 서버는 모르는 조회 이름을 400 으로 거절한다.
+        terminalReading: true,
         // 0.4.0: 새 기능 열 가지. 그 기능이 실제로 될 때 project-flow.ts 의 V040_READY 에서 연다.
         ...v040Capabilities(store.db),
         ...programs.capability(),
@@ -2252,7 +2254,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
       const terminal = /^\/api\/members\/([^/]+)\/terminal\/stream$/.exec(path);
       if (terminal) {
         if (req.method !== "GET") return fail(405, "허용되지 않는 메서드입니다", "method_not_allowed");
-        strictQuery(url, ["mode", "cols", "rows", "lease", "size"]);
+        strictQuery(url, ["mode", "cols", "rows", "lease", "size", "purpose"]);
         const grant = grants.get(req);
         const deviceId = auth.principal.kind === "device" ? auth.principal.id : undefined;
         return terminalStreams.prepare(decodeURIComponent(terminal[1]!), url).then(async stream => {

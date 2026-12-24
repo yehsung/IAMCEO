@@ -24,9 +24,6 @@ struct TerminalView: View {
     @State private var wakeNotice: String?
     #if os(iOS)
     @Environment(Router.self) private var router
-    /// 지난 줄이 없는 화면을 더 끌어내렸을 때의 안내.
-    @State private var pastGuide = false
-    @AccessibilityFocusState private var guideFocused: Bool
     #endif
 
     private var client: TerminalStreamClient { session.client }
@@ -68,6 +65,7 @@ struct TerminalView: View {
         // Mac 창은 앞에 있지 않아도 보인다(복원된 창, 옆에 띄운 창). 뒤로 간 장면만 비활성으로 연다.
         .onAppear { session.appear(store: store, member: member, active: TerminalPlatform.current == .mac ? scenePhase != .background : scenePhase == .active) }
         .onChange(of: "\(current.status)|\(current.paneId ?? "")") { _, _ in session.memberChanged(store: store, member: current) }
+        .onChange(of: store.api != nil) { _, _ in session.serverChanged(store: store, member: current) }
         .onChange(of: client.state) { _, _ in session.streamChanged(store: store, member: current) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { session.setActive(false, store: store, member: member, immediately: true) }
@@ -78,9 +76,10 @@ struct TerminalView: View {
         #if os(iOS)
         // 지난 내용을 보려고 끌어내리다 시트가 따라 내려오거나 닫히지 않게 한다. 닫기 단추로 닫는다.
         .interactiveDismissDisabled()
-        .onChange(of: session.surfaceMode) { _, _ in pastGuide = false }
-        // VoiceOver 로 넘기다 뜬 안내는 저절로 읽히지 않는다.
-        .onChange(of: pastGuide) { _, shown in if shown { guideFocused = true } }
+        // VoiceOver 로 넘길 때 화면이 그대로인 까닭을 읽어 준다.
+        .onChange(of: session.reader.notice) { _, notice in
+            if let notice { UIAccessibility.post(notification: .announcement, argument: notice) }
+        }
         #endif
         #if os(macOS)
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
@@ -113,11 +112,13 @@ struct TerminalView: View {
                     .opacity(missingTerminal ? 0 : 1)
                     .allowsHitTesting(!missingTerminal)
                     .accessibilityHidden(missingTerminal)
-                    .overlay { if missingTerminal { sleepingTerminal } }
+                    .overlay { if missingTerminal { sleepingTerminal } else if !client.painted { waitingTerminal } }
                     #if os(iOS)
-                    .overlay(alignment: .top) { if pastGuide, !missingTerminal { pastGuideCard } }
                     .overlay(alignment: .bottomTrailing) { if !following, !missingTerminal { bottomButton } }
                     #endif
+                    .overlay(alignment: .top) {
+                        if !missingTerminal, !controlling, !session.starting, let notice = session.reader.notice { readerNotice(notice) }
+                    }
                     .background(TerminalColors.background)
                     .clipShape(RoundedRectangle(cornerRadius: CERadius.r(12)))
                     .overlay { RoundedRectangle(cornerRadius: CERadius.r(12)).strokeBorder(CE.line) }
@@ -131,11 +132,12 @@ struct TerminalView: View {
         } footer: {
             HStack {
                 // What the CEO's choice does to the member, in plain words: looking never pauses the work.
-                Text(controlling ? "직접 입력하는 동안 보낸 지시는 잠시 기다립니다. 끝내면 이어서 들어갑니다."
-                                 : "보는 중에도 팀원은 계속 일하고, 보낸 지시도 그대로 들어갑니다.")
-                    .font(CEFont.note).foregroundStyle(CE.ink2)
-                    .lineSpacing(CELeading.spacing(13.5, 1.45))
-                    .fixedSize(horizontal: false, vertical: true)
+                ZStack(alignment: .leading) {
+                    // 끄는 동안 안내가 바뀌어도 높이가 그대로라 터미널이 밀리지 않는다.
+                    if !controlling { footerNote("보는 중에도 팀원은 계속 일하고, 보낸 지시도 그대로 들어갑니다.").opacity(session.reader.active ? 0 : 1).accessibilityHidden(session.reader.active) }
+                    if controlling { footerNote("직접 입력하는 동안 보낸 지시는 잠시 기다립니다. 끝내면 이어서 들어갑니다.") }
+                    else if session.reader.active { footerNote("지난 내용을 보는 동안 보낸 지시는 잠시 대기합니다.") }
+                }
                 Spacer(minLength: 8)
                 if controlling || session.starting {
                     Button("입력 끝내기") { Task { await session.finishInput(store: store, member: member, resume: true) } }
@@ -153,6 +155,12 @@ struct TerminalView: View {
         #endif
     }
 
+    private func footerNote(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(CEFont.note).foregroundStyle(CE.ink2)
+            .lineSpacing(CELeading.spacing(13.5, 1.45))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func statusRow(now: Date) -> some View {
         HStack(spacing: 7) {
             StatusDot(tone: (controlling || TerminalPresentation.holdsLease(store.terminalLeases[member.id], now: now)) ? .attention : .neutral)
@@ -164,7 +172,7 @@ struct TerminalView: View {
                     .ceSecondaryButton().controlSize(.small).accessibilityLabel("터미널 맨 아래로")
             }
             #endif
-            if !missingTerminal, !session.starting, case .closed = client.state {
+            if offersReconnect(now: now) {
                 Button("다시 연결") { session.userReconnect(store: store, member: member) }
                     .ceSecondaryButton().controlSize(.small).disabled(session.ending)
             }
@@ -172,17 +180,44 @@ struct TerminalView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(statusText(now: now))
     }
+    /// 연결이 끊겼거나 화면을 기다린 지 오래됐다.
+    private func offersReconnect(now: Date) -> Bool {
+        guard !missingTerminal, !session.starting, !session.waitingForServer else { return false }
+        if case .closed = client.state { return true }
+        return client.state == .connecting && TerminalPresentation.offersReconnect(connectingSince: client.connectingSince, now: now)
+    }
     private func statusText(now: Date) -> String {
         if missingTerminal { return waking ? String(localized: "깨우는 중…") : String(localized: "터미널 준비 필요") }
         if session.ending { return String(localized: "입력 끝내는 중…") }
         if session.starting { return String(localized: "입력 준비 중…") }
         if controlling { return TerminalPresentation.controlStatus(expiresAt: store.terminalLeases[member.id]?.expiresAt, now: now) }
+        if session.waitingForServer { return String(localized: "서버에 연결하는 중…") }
+        if session.reader.phase == .reading || session.reader.slow { return TerminalPresentation.readingStatus(opening: session.reader.phase == .opening) }
         if let status = session.inputEndedStatus { return status }
         switch client.state {
         case .connecting: return String(localized: "보기 연결 중…")
         case let .closed(_, message): return friendlyError(TerminalPresentation.message(message ?? String(localized: "연결이 끊겼습니다")))
         default: return TerminalPlatform.current.observeHint
         }
+    }
+
+    /// 지난 내용을 볼 수 없는 까닭. 상태 줄에 두면 줄이 늘어 보던 화면이 밀렸다가 돌아온다.
+    private func readerNotice(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            Text(text).font(CEFont.note).foregroundStyle(TerminalColors.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+            if session.reader.refused {
+                Button { dismiss(); router.openChat(store.chatTarget(forMember: current)) } label: { Text(store.roomsHidden && store.takesDirectWords(current.id) ? String(localized: "최근 보고 보기") : String(localized: "대화 보기")).font(.subheadline.weight(.semibold)) }
+                    .systemGlassButton().buttonBorderShape(.capsule).controlSize(.small)
+            }
+            #endif
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(TerminalColors.background.opacity(0.94), in: RoundedRectangle(cornerRadius: CERadius.r(10)))
+        .overlay { RoundedRectangle(cornerRadius: CERadius.r(10)).strokeBorder(TerminalColors.ink2.opacity(0.35)) }
+        .padding(10)
+        .environment(\.colorScheme, .dark)
     }
 
     #if os(iOS)
@@ -200,37 +235,22 @@ struct TerminalView: View {
         .environment(\.colorScheme, .dark)
         .accessibilityLabel("터미널 맨 아래로")
     }
-    /// 전체 화면으로 그리는 CLI 는 지난 내용을 터미널에 남기지 않고 스스로 넘긴다. 넘기려면 입력이 필요하다.
-    private var pastGuideCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
-                Text("보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 끌어서 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다.")
-                    .font(CEFont.note).foregroundStyle(TerminalColors.ink)
-                    .lineSpacing(CELeading.spacing(13.5, 1.45))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityFocused($guideFocused)
-                Spacer(minLength: 0)
-                Button("닫기", systemImage: "xmark") { pastGuide = false }
-                    .labelStyle(.iconOnly).font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(TerminalColors.ink2)
-                    .frame(width: 32, height: 32).contentShape(Rectangle())
-            }
-            HStack(spacing: 8) {
-                Button("입력 시작하고 지난 내용 보기") { pastGuide = false; session.userBeginInput(store: store, member: member, reading: true) }
-                    .ceProminentButton()
-                    .disabled(store.isDemo || !store.canWrite || session.starting || session.ending || !TerminalSession.canControl(member, in: store))
-                Button(store.roomsHidden && store.takesDirectWords(current.id) ? String(localized: "최근 보고 보기") : String(localized: "대화 보기")) {
-                    dismiss(); router.openChat(store.chatTarget(forMember: current))
-                }.ceSecondaryButton()
-            }
-            .controlSize(.small)
-        }
-        .padding(12)
-        .background(TerminalColors.background.opacity(0.96), in: RoundedRectangle(cornerRadius: CERadius.r(12)))
-        .overlay { RoundedRectangle(cornerRadius: CERadius.r(12)).strokeBorder(CE.line) }
-        .padding(10)
-        .environment(\.colorScheme, .dark)
-    }
     #endif
+
+    /// 첫 화면이 오기 전. 빈 검은 화면만 두면 고장인지 기다리는 중인지 알 수 없다.
+    private var waitingTerminal: some View {
+        VStack(spacing: 12) {
+            if case .closed = client.state { EmptyView() } else { ProgressView().tint(TerminalColors.ink2) }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(statusText(now: context.date)).font(CEFont.note).foregroundStyle(TerminalColors.ink2)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, 24)
+        .environment(\.colorScheme, .dark)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true) // 같은 글이 상태 줄에 있다.
+    }
 
     private var sleepingTerminal: some View {
         VStack(spacing: 16) {
@@ -269,18 +289,11 @@ struct TerminalView: View {
     }
 
     private var terminal: some View {
-        #if os(iOS)
-        surface(raisesKeyboard: session.raisesKeyboard, onPullPastTop: { pastGuide = true })
-        #else
-        surface()
-        #endif
-    }
-    private func surface(raisesKeyboard: Bool = true, onPullPastTop: @escaping () -> Void = {}) -> some View {
         LiveTerminalSurface(client: client, mode: session.surfaceMode, cols: client.grid.cols, rows: client.grid.rows,
                             onPendingInput: { session.pendingInput($0) },
                             onSize: { session.sizeChanged(cols: $0, rows: $1) }, following: $following,
                             onRequestInput: { session.requestInput($0, store: store, member: member) },
-                            raisesKeyboard: raisesKeyboard, onPullPastTop: onPullPastTop)
+                            reader: session.reader)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

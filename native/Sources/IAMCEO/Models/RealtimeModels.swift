@@ -125,6 +125,8 @@ struct CapabilityFlags: Codable, Sendable {
     var requestItems: Bool? = nil
     /// 0.3.5: 상태 동기화에서 바뀐 칸만 주는 서버(SyncParts). 옛 서버는 없다(예전처럼 전체를 받는다).
     var syncParts: Bool? = nil
+    /// 0.4.0: 터미널의 지난 내용 보기 연결(TerminalReader)을 아는 서버. 옛 서버는 없다(그 연결임을 알리지 않고 보통 조작 연결로 연다).
+    var terminalReading: Bool? = nil
     /// 0.4.0: 예약(GET /api/projects/:id/schedules, PATCH·DELETE /api/schedules/:id)을 아는 서버. 옛 서버는 없다(예약 칸을 그리지 않는다).
     var schedules: Bool? = nil
     /// 0.4.0: 비서가 대표를 부르는 이름(Settings.ownerAddress)을 받는 서버. 옛 서버는 없다(이름 칸을 그리지 않는다).
@@ -173,6 +175,8 @@ struct ServerFeatures: Sendable, Equatable {
     var suggestions = false
     /// 비서가 기억하는 대표의 취향.
     var ownerMemory = false
+    /// 터미널의 지난 내용 보기 연결.
+    var terminalReading = false
     /// 비서가 지난 기록을 찾고 답에 근거를 붙인다(Message.sources).
     var recall = false
     /// 이 프로젝트에서 알아 둘 것.
@@ -184,6 +188,7 @@ extension ServerFeatures {
                   changes: flags?.changes == true, mergeCards: flags?.mergeCards == true, checkpoints: flags?.checkpoints == true,
                   github: flags?.github == true, programs: flags?.programs == true, preview: flags?.preview == true, leftovers: flags?.leftovers == true,
                   briefing: flags?.briefing == true, suggestions: flags?.suggestions == true, ownerMemory: flags?.ownerMemory == true,
+                  terminalReading: flags?.terminalReading == true,
                   recall: flags?.recall == true, projectMemory: flags?.projectMemory == true)
     }
 }

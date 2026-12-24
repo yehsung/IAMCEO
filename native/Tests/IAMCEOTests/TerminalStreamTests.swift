@@ -71,6 +71,51 @@ final class TerminalStreamTests: XCTestCase {
         client.dispose()
     }
 
+    /// 읽던 연결이 끊기면 서버가 CLI 를 맨 아래로 돌린다. 다시 붙으면 앱만 올라가 있는 것으로 안다.
+    @MainActor func testADroppedReadingStreamEndsInsteadOfReattaching() async throws {
+        let network = try IsolatedTestNetwork { _ in IsolatedTestHTTPReply(status: 503) }
+        for (failsFirst, expected) in [(false, 2), (true, 3)] { // 붙기 전의 실패는 한 번 다시 해 본다.
+            var receives = 0
+            let client = TerminalStreamClient(session: network.session, receiveMessage: { _ in
+                receives += 1
+                if receives == (failsFirst ? 2 : 1) { return .string(#"{"type":"ready","mode":"control","cols":100,"rows":30}"#) }
+                throw URLError(.networkConnectionLost)
+            })
+            let done = expectation(description: "reading ended")
+            client.onControlEnded = { done.fulfill() }
+            client.connect(api: network.makeAPIClient(), memberID: "m", mode: .control, leaseID: "lease", sizePolicy: .core, purpose: .reading(announced: true))
+            await fulfillment(of: [done], timeout: 5)
+            XCTAssertEqual(receives, expected)
+            client.dispose()
+        }
+        await network.close()
+    }
+
+    /// 재현: 위를 보는 중 다른 기기가 크기를 바꿔 화면을 다시 받으면 가장 오래된 지난 줄로 튀었다.
+    @MainActor func testARepaintKeepsTheLineBeingRead() async throws {
+        #if os(macOS)
+        let client = TerminalStreamClient()
+        var following = true
+        let parent = TerminalRepresentable(client: client, mode: .observe, cols: 100, rows: 30,
+            following: Binding(get: { following }, set: { following = $0 }), onPendingInput: { _ in }, onSize: { _,_ in })
+        let coordinator = TerminalSurfaceCoordinator(parent)
+        let host = TerminalSurfaceHost(frame: CGRect(x: 0, y: 0, width: 800, height: 500), coordinator: coordinator)
+        coordinator.host = host
+        defer { host.teardown(); client.dispose() }
+        func lines(_ range: Range<Int>) -> Data { Data(range.map { "history \($0)\r\n" }.joined().utf8) }
+        func top() -> String? { host.terminal.getTerminal().getLine(row: 0)?.translateToString(trimRight: true) }
+        host.feed(lines(0..<350)); host.followCursor()
+        coordinator.performUserScroll { host.terminal.scroll(toPosition: 0.5) }
+        XCTAssertFalse(following)
+        let reading = try XCTUnwrap(top())
+        host.feed(TerminalStreamClient.repaintPrefix + Data("\u{1b}[H\u{1b}[2J".utf8) + lines(0..<40))
+        try await Task.sleep(for: .milliseconds(40))
+        host.feed(lines(40..<350))
+        try await waitWhile { top() != reading }
+        XCTAssertFalse(following)
+        #endif
+    }
+
     @MainActor func testControlRefusalDoesNotRetryOrHideServerGuidance() async throws {
         let reason = "다른 기기에서 입력 중입니다"
         let network = try IsolatedTestNetwork { _ in
@@ -193,6 +238,40 @@ final class TerminalStreamTests: XCTestCase {
         #endif
     }
 
+    /// 재현: 보기만 하는 전체 화면 CLI 위에서 휠을 굴리면 ↑ 키가 만들어져 조작권을 받고 CLI 에 들어갔다.
+    @MainActor func testObserveWheelOverAFullScreenCLINeverTurnsIntoKeys() throws {
+        #if os(macOS)
+        let client = TerminalStreamClient(), reader = TerminalReader(connect: { _, _, _, _ in })
+        var requested: [Data] = []
+        let parent = TerminalRepresentable(client: client, mode: .observe, cols: 100, rows: 30,
+            following: .constant(true), onPendingInput: { _ in }, onSize: { _,_ in }, onRequestInput: { requested.append($0) }, reader: reader)
+        let coordinator = TerminalSurfaceCoordinator(parent)
+        let host = TerminalSurfaceHost(frame: CGRect(x: 0, y: 0, width: 800, height: 900), coordinator: coordinator)
+        coordinator.host = host
+        defer { host.teardown(); reader.dispose(); client.dispose() }
+        host.feed(Data("\u{1b}[?1049h\u{1b}[?1000h\u{1b}[?1006hfull screen".utf8))
+        for lines in [Int32(10), -10] {
+            let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0))
+            cg.location = CGPoint(x: 30, y: 30)
+            host.handleUserWheel(try XCTUnwrap(NSEvent(cgEvent: cg)))
+        }
+        XCTAssertEqual(requested, [])
+        #endif
+    }
+
+    /// 재현: 소켓은 열렸는데 첫 화면이 오지 않으면 끝없이 기다렸다.
+    @MainActor func testMissingFirstScreenIsReportedOnlyWhenItNeverArrives() async {
+        var lost = 0
+        await TerminalStreamClient.watchFirstScreen(wait: .milliseconds(20), arrived: { true }, lost: { lost += 1 })
+        XCTAssertEqual(lost, 0)
+        await TerminalStreamClient.watchFirstScreen(wait: .milliseconds(20), arrived: { false }, lost: { lost += 1 })
+        XCTAssertEqual(lost, 1)
+        let now = Date()
+        XCTAssertFalse(TerminalPresentation.offersReconnect(connectingSince: nil, now: now))
+        XCTAssertFalse(TerminalPresentation.offersReconnect(connectingSince: now.addingTimeInterval(-4), now: now))
+        XCTAssertTrue(TerminalPresentation.offersReconnect(connectingSince: now.addingTimeInterval(-5), now: now))
+    }
+
     @MainActor func testUserScrollUpdatesSynchronizedAnchorAndBottomResumesFollowing() async throws {
         #if os(macOS)
         let client = TerminalStreamClient()
@@ -247,6 +326,15 @@ final class TerminalStreamTests: XCTestCase {
                 leaseID: "lease", sizePolicy: platform.controlSizePolicy)
             let items = try XCTUnwrap(URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems)
             XCTAssertEqual(items.first { $0.name == "size" }?.value, "fit")
+            XCTAssertNil(items.first { $0.name == "purpose" })
+        }
+        // 옛 서버는 모르는 조회 이름을 거절하므로, 읽기 연결임은 아는 서버에만 알린다.
+        for announced in [true, false] {
+            let request = try await api.terminalStreamRequest(memberID: "m", mode: .control, cols: 65, rows: 25,
+                leaseID: "lease", sizePolicy: .core, purpose: .reading(announced: announced))
+            let items = try XCTUnwrap(URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?.queryItems)
+            XCTAssertEqual(items.first { $0.name == "size" }?.value, "core")
+            XCTAssertEqual(items.first { $0.name == "purpose" }?.value, announced ? "read" : nil)
         }
     }
     func testSheetSizeFitsScreenWithDefaultAndMinimum() {
@@ -459,7 +547,9 @@ final class TerminalStreamTests: XCTestCase {
         XCTAssertEqual(retry.failed(status: 0, code: nil, stable: true), 1)
         XCTAssertEqual(retry.failed(status: 409, code: "TERMINAL_REFUSED"), 2)
         XCTAssertEqual(retry.failed(status: 409, code: "TERMINAL_REFUSED"), 4)
-        XCTAssertNil(retry.failed(status: 409, code: "TERMINAL_REFUSED"))
+        var slow: [Double] = []
+        for _ in 0..<5 { XCTAssertNil(retry.failed(status: 409, code: "TERMINAL_REFUSED")); slow.append(retry.refusedDelay) }
+        XCTAssertEqual(slow, [5, 10, 20, 30, 30], "처음부터 30초를 쉬지 않는다")
         XCTAssertNotNil(retry.failed(status: 500, code: nil))
         XCTAssertEqual(retry.refusals, 0)
     }

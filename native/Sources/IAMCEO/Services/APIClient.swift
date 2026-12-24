@@ -278,9 +278,11 @@ actor APIClient {
         if windowedState, version == 2 { query.append(URLQueryItem(name: "window", value: "1")) }
         return try authorizedWebSocketRequest("/ws", query: query)
     }
-    func terminalStreamRequest(memberID: String, mode: TerminalStreamMode, cols: Int, rows: Int, leaseID: String?, sizePolicy: TerminalSizePolicy = .fit) throws -> URLRequest {
+    func terminalStreamRequest(memberID: String, mode: TerminalStreamMode, cols: Int, rows: Int, leaseID: String?, sizePolicy: TerminalSizePolicy = .fit,
+                               purpose: TerminalStreamPurpose = .screen) throws -> URLRequest {
         var query = [URLQueryItem(name: "mode", value: mode.rawValue), URLQueryItem(name: "cols", value: String(cols)), URLQueryItem(name: "rows", value: String(rows)), URLQueryItem(name: "size", value: sizePolicy.rawValue)]
         if let leaseID { query.append(URLQueryItem(name: "lease", value: leaseID)) }
+        if purpose == .reading(announced: true) { query.append(URLQueryItem(name: "purpose", value: "read")) }
         return try authorizedWebSocketRequest("/api/members/\(Self.segment(memberID))/terminal/stream", query: query)
     }
     func terminalStreamRefusal(memberID: String) async -> APIError? {

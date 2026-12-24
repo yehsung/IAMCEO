@@ -75,6 +75,8 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored var terminalSessionWanted: [String: UUID] = [:]
     @ObservationIgnored var terminalSessionHeld: [String: (owner: UUID, leaseID: String, namespace: String)] = [:]
     @ObservationIgnored var cancelledTerminalClaims: Set<String> = []
+    /// 지난 내용을 보려고 조작권을 받는 중인 팀원. 거절은 터미널 화면이 한 줄로 알린다(앱 전체의 오류로 띄우지 않는다).
+    @ObservationIgnored var readingTerminalClaims: Set<String> = []
     @ObservationIgnored var terminalReleases: [String: Task<Bool, Never>] = [:]
     var apiOutage: APIOutage?
     var bootstrap: Bootstrap? {

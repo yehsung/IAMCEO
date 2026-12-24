@@ -3223,7 +3223,9 @@ export class CoreRunner implements FullRunner {
         }
         const claimId = lease?.claimId || action.leaseId || crypto.randomUUID();
         // A claim is retry-stable; each new acquisition has a distinct incarnation.
-        const next: TerminalLease = { memberId: member.id, claimId, leaseId: lease?.leaseId || crypto.randomUUID(), identity: this.identity(track), expiresAt: Date.now() + 5 * 60_000, lastInputSequence: lease?.lastInputSequence ?? 0 };
+        const next: TerminalLease = { memberId: member.id, claimId, leaseId: lease?.leaseId || crypto.randomUUID(), identity: this.identity(track),
+          // 끌기만 하다 앱이 꺼지면 연결이 붙지 않아 놓아 줄 쪽이 없다. 읽기 연결이 붙으면 5분으로 늘어난다.
+          expiresAt: action.reading ? Math.max(lease?.expiresAt ?? 0, Date.now() + 20_000) : Date.now() + 5 * 60_000, lastInputSequence: lease?.lastInputSequence ?? 0 };
         this.deps.recoveryStore?.saveLease(next); this.leases.set(member.id, next); this.bump(track);
         return { leaseId: next.leaseId, expiresAt: next.expiresAt };
       }

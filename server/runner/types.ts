@@ -236,7 +236,9 @@ export type RunnerEvent = RunnerObservation & (
       initial: boolean }
 );
 
-export interface TerminalControlAction { action: "claim" | "release" | "input" | "key"; leaseId?: string; text?: string; key?: string }
+export interface TerminalControlAction { action: "claim" | "release" | "input" | "key"; leaseId?: string; text?: string; key?: string;
+  /** claim 만: 지난 내용을 보려는 조작권. 읽기 연결이 붙어 이어 가기 전에는 짧게만 준다. */
+  reading?: boolean }
 export type TerminalControlRequest = TerminalControlAction;
 export interface TerminalControlResult { leaseId?: string; expiresAt?: number }
 

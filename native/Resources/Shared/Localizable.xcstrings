@@ -11428,6 +11428,138 @@
         }
       }
     },
+    "서버에 연결하는 중…" : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting to the server…"
+          }
+        }
+      }
+    },
+    "지난 내용을 불러오는 중…" : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading earlier output…"
+          }
+        }
+      }
+    },
+    "지난 내용 보는 중 · 지시는 잠시 대기합니다" : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viewing earlier output · Instructions will wait"
+          }
+        }
+      }
+    },
+    "지난 내용을 보는 동안 보낸 지시는 잠시 대기합니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instructions you send wait while you view earlier output."
+          }
+        }
+      }
+    },
+    "다른 기기에서 터미널을 조작하고 있어 지난 내용을 볼 수 없습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another device is controlling the terminal, so earlier output isn't available."
+          }
+        }
+      }
+    },
+    "팀원이 지시를 받는 중이라 지난 내용을 볼 수 없습니다. 잠시 뒤 다시 스크롤해 주세요." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This member is receiving an instruction, so earlier output isn't available. Try scrolling again in a moment."
+          }
+        }
+      }
+    },
+    "지난 내용을 불러오지 못했습니다. 잠시 뒤 다시 스크롤해 주세요." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load earlier output. Try scrolling again in a moment."
+          }
+        }
+      }
+    },
+    "서버에 연결된 뒤 지난 내용을 볼 수 있습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can see earlier output once connected to the server."
+          }
+        }
+      }
+    },
+    "메인 창에 이 팀원의 프로젝트를 열면 지난 내용을 볼 수 있습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open this member's project in the main window to see earlier output."
+          }
+        }
+      }
+    },
+    "한동안 움직이지 않아 맨 아래로 돌아왔습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Returned to the bottom after a while without scrolling."
+          }
+        }
+      }
+    },
+    "지난 내용 보기가 끝나 맨 아래로 돌아왔습니다." : {
+      "comment" : "0.4.0 터미널: 다른 기기가 입력을 시작했거나 승인에 답해 지난 내용 보기를 끝냄",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viewing earlier output ended, so the view returned to the bottom."
+          }
+        }
+      }
+    },
+    "연결이 끊겨 맨 아래로 돌아왔습니다." : {
+      "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection dropped, so the view returned to the bottom."
+          }
+        }
+      }
+    },
     "보내기" : {
       "localizations" : {
         "en" : {
@@ -23785,34 +23917,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Close terminal"
-          }
-        }
-      }
-    },
-    "보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 끌어서 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다." : {
-      "comment" : "0.3.5 iPhone 터미널",
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "보기만 할 때는 이 화면까지만 볼 수 있습니다. 입력을 시작하면 스크롤해 지난 내용을 볼 수 있습니다. 그동안 보낸 지시는 잠시 대기합니다."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "While you only watch, you can see just this screen. Start input to drag back through earlier output. Instructions you send wait until you finish."
-          }
-        }
-      }
-    },
-    "입력 시작하고 지난 내용 보기" : {
-      "comment" : "0.3.5 iPhone 터미널",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start input and scroll back"
           }
         }
       }

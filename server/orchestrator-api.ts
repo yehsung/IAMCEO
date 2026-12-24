@@ -70,6 +70,8 @@ export interface OrchestratorApi {
   terminalStreamLease?(memberId: string): import("./service-contracts.ts").TerminalLease | null;
   renewTerminalStreamLease?(memberId: string, leaseId: string): number;
   terminalStreamInput?(memberId: string, write: () => void): Promise<void>;
+  /** 이 조작권으로 입력 연결을 연다(지난 내용만 보던 것이 아니다). */
+  noteTerminalInputStarted?(memberId: string): void;
   onTerminalStreamShutdown?(close: () => Promise<void>): () => void;
   onTerminalLeaseEnded?(ended: (memberId: string, leaseId: string | null) => Promise<void>): () => void;
   /** Store 로 프로젝트를 만들고 goal·startConductor 를 처리한다. */

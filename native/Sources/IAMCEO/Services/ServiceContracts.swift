@@ -138,9 +138,11 @@ struct TerminalControlV2Request: Encodable, Sendable {
     var inputSequence: Int? = nil
     var text: String? = nil
     var key: TerminalKey? = nil
+    /// "read": 지난 내용을 보려는 claim. capabilities.terminalReading 이 있는 서버에만 싣는다.
+    var purpose: String? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case action, operationId, expectedSessionGeneration, claimId, inputSequence, text, key
+        case action, operationId, expectedSessionGeneration, claimId, inputSequence, text, key, purpose
     }
     func encode(to encoder: Encoder) throws {
         switch action {
@@ -165,6 +167,7 @@ struct TerminalControlV2Request: Encodable, Sendable {
         try c.encodeIfPresent(inputSequence, forKey: .inputSequence)
         try c.encodeIfPresent(text, forKey: .text)
         try c.encodeIfPresent(key, forKey: .key)
+        if action == .claim { try c.encodeIfPresent(purpose, forKey: .purpose) }
     }
 }
 

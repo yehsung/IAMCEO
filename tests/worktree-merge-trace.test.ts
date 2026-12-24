@@ -18,7 +18,7 @@ import { handleAgentTool } from "../server/agent-tools.ts";
 import { Bus } from "../server/bus.ts";
 import { loadConfig, updateConfigFile } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
-import type { TeamMergeInput } from "../server/flows/worktree-merge.ts";
+import { inspectMerge, type MergeCtx, type MergeInspection, type MergeInspectOptions, type TeamMergeInput } from "../server/flows/worktree-merge.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
 import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
@@ -181,6 +181,15 @@ async function world(opts: { pmMayMerge?: boolean } = {}) {
     lines.push(end, `본판 HEAD ${head(work) === was ? "그대로" : "움직임"} · MERGE_HEAD ${existsSync(join(work, ".git", "MERGE_HEAD")) ? "있음" : "없음"} · status ${JSON.stringify(git(work, "status", "--porcelain").out)}`);
     return plain(lines);
   };
+  /** 검사만 부른다. 그동안 한 일의 차례도 돌려준다. */
+  const inspect = async (input: TeamMergeInput, o: MergeInspectOptions): Promise<{ found: MergeInspection; lines: string[] }> => {
+    await quiet();
+    const lines: string[] = [], ctx = (flows as unknown as { mergeCtx(): MergeCtx }).mergeCtx();
+    return flows.withLock(project.id, 1_000, async () => {
+      events = lines; index = 0;
+      try { return { found: await inspectMerge(ctx, store.requireMember(lead.id), input, o), lines }; } finally { events = null; }
+    });
+  };
   const call = (who: Member, name: string, args: Record<string, unknown>) => handleAgentTool(orch, store.requireMember(who.id), name, args);
   const endTurn = async () => {
     await call(member, "post", { kind: "완료", title: "맡은 일 끝" });
@@ -192,7 +201,7 @@ async function world(opts: { pmMayMerge?: boolean } = {}) {
     await orch.closeMember(member.id);
     await until(() => store.getWorktree(wt.id)!.state === "kept", "kept");
   };
-  return { work, home, store, orch, runner, project, lead, member, wt, trace, call, endTurn, close };
+  return { work, home, store, orch, runner, project, lead, member, wt, trace, inspect, call, endTurn, close };
 }
 
 /** 경우 하나를 기준과 견준다. 다르면 처음 달라진 줄이 보인다. */
@@ -322,4 +331,37 @@ test("git 이 도중에 실패: 합치기 전의 몇 번째 git 이 실패하든
   }
   // 커밋 번호는 경우마다 다시 매기므로 줄마다 따로 읽는다.
   same("git 이 도중에 실패", lines);
+});
+
+test("검사만 부르면 아무것도 바꾸지 않는다. 근거를 건너뛰면 원문 없이 지나가되 큰 반영은 large 여도 거절한다", async () => {
+  const t = await world({ pmMayMerge: false });
+  const T = commit(t.wt.path, { "pay.ts": "1\n" }, "결제");
+  const was = head(t.work);
+  const asked = await t.inspect({ member: "pay" }, { basis: "check" });
+  expect(asked.found).toMatchObject({ ok: false, code: "merge_quote_required" });
+  const { found, lines } = await t.inspect({ member: "pay" }, { basis: "skip" });
+  if (!found.ok) throw new Error("검사를 지나야 한다");
+  expect(found.basis).toBeNull();
+  expect(found.plan).toMatchObject({ kept: false, base: was, target: T, commits: 1, files: 1, changed: ["pay.ts"] });
+  // 읽기 git 만 불렀고 기록·활동·알림·표시가 없다.
+  expect(lines.length).toBeGreaterThan(5);
+  expect(lines.filter(line => !/^git .* 읽기 잠금( literal)?( 입력 .*)?$/.test(line))).toEqual([]);
+  // 일하는 중이면 부른 쪽에 알리기만 하고 스스로 표시하지 않는다.
+  await t.orch.assign(t.project.id, "pay", { text: "더 손보기" }, t.lead);
+  await until(() => t.runner.isBusy(t.member.id), "팀장 턴");
+  const told: string[] = [];
+  expect((await t.inspect({ member: "pay" }, { basis: "skip", onWorking: id => told.push(id) })).found).toMatchObject({ ok: false, code: "merge_member_working" });
+  expect(told).toEqual([t.member.id]);
+  expect(t.orch.worktrees.hasMergeWaiting(t.member.id)).toBe(false);
+  await t.endTurn();
+  ok(t.wt.path, "update-ref", "refs/remotes/origin/feature", "HEAD");
+  expect((await t.inspect({ member: "pay", large: true }, { basis: "skip" })).found).toMatchObject({ ok: false, code: "merge_too_large" });
+  ok(t.wt.path, "update-ref", "-d", "refs/remotes/origin/feature");
+  expect(head(t.work)).toBe(was);
+  expect(git(t.work, "status", "--porcelain").out).toBe("");
+  expect(t.store.getWorktree(t.wt.id)).toMatchObject({ mergeStartedAt: null, mergeTarget: null, mergedAt: null });
+  // 충돌은 파일 목록과 글로 온다.
+  commit(t.wt.path, { "README.md": "# 작업본\n" }, "작업본 고침");
+  commit(t.work, { "README.md": "# 본판\n" }, "본판 고침");
+  expect((await t.inspect({ member: "pay" }, { basis: "skip" })).found).toMatchObject({ ok: false, conflict: true, files: ["README.md"] });
 });

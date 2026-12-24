@@ -2702,6 +2702,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /** 0.4.0: 결재가 바뀌어 화면에 알릴 때마다 부른다(커밋된 뒤). */
+  onDecision(listener: (decision: Decision) => void): void {
+    (this.bus as Partial<Bus>).subscribe?.((event) => { if (event.type === "decision") listener(event.decision); });
+  }
+
   /** 동기 SQL 전용. await/외부 I/O는 이 경계 밖에서 한다. 중첩 실패는 해당 savepoint의 알림도 버린다. */
   transaction<T>(write: () => T, mode: "deferred" | "immediate" | "exclusive" = "deferred"): T {
     if (this.db.inTransaction && this.commitFrames.length === 0) {

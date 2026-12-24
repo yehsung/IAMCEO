@@ -10,7 +10,7 @@ import type { Route, RouteKit } from "./kit.ts";
 const HEAD_MAX = 4_096;
 const ORIGIN = z.string().max(300), RATIO = z.number().min(0).max(1);
 const SUBMIT = z.strictObject({ attempt: z.string().min(1).max(64), origin: ORIGIN, kind: z.enum(["id", "password", "code"]), id: z.string().max(SITE_LOGIN_LIMITS.idMax).regex(/^[^\p{Cc}]*$/u).optional(), confirmNew: z.literal(true).optional() });
-const TEXT = z.strictObject({ origin: ORIGIN, hidden: z.boolean() });
+const TEXT = z.strictObject({ origin: ORIGIN, hidden: z.boolean(), confirmNew: z.literal(true).optional() });
 const VIEW = z.strictObject({ width: z.number().int().min(320).max(1_600), height: z.number().int().min(320).max(1_600) });
 const INPUT = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("tap"), x: RATIO, y: RATIO }),

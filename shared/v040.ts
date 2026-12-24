@@ -223,8 +223,8 @@ export const SITE_LOGIN_TOOLS = ["site_login"] as const;
 export type SiteLoginToolArgs = { login_url: string; return_url?: string; reason: string };
 /** 화면에 있는 칸. id 만 있으면 아이디를 먼저 묻는 사이트다. */
 export interface SiteLoginFields { id: boolean; password: boolean }
-/** 칸을 그리지 않고 처음부터 '화면 보며 로그인'으로 가야 하는 까닭: 로그인 칸이 없음, 보안 키패드·키보드 보안, 그림 문자, 비밀번호 칸이 둘 이상. */
-export type SiteLoginViewOnly = "no_form" | "keypad" | "captcha" | "many_passwords";
+/** 칸을 그리지 않고 처음부터 '화면 보며 로그인'으로 가야 하는 까닭: 로그인 칸이 없음, 보안 키패드·키보드 보안, 그림 문자, 비밀번호 칸이 둘 이상. insecure 는 https 가 아닌 곳으로 보내는 화면이라 화면 보기로도 넣지 않는다(Mac 에서 직접만). */
+export type SiteLoginViewOnly = "no_form" | "keypad" | "captcha" | "many_passwords" | "insecure";
 /** form 카드에 넣음, view 화면 보며 로그인, mac Mac 에서 직접, owner_said 서버가 확인하지 못했지만 대표가 됐다고 함. */
 export type SiteLoginBy = "form" | "view" | "mac" | "owner_said";
 /** Decision.siteLogin: 로그인 카드. 주소는 모두 서버가 열린 화면에서 읽은 것이고, 비밀번호·인증번호·아이디는 어디에도 없다. */
@@ -233,13 +233,13 @@ export interface SiteLoginCard {
   host: string;
   /** 굵게 보일 등록 도메인. 늘 host 의 끝부분이다. */
   domain: string;
-  /** 이어서 할 화면의 host. host 와 다를 때만. */
+  /** 이어서 할 화면의 host. 그 화면이 실제로 이 로그인 화면으로 넘어갔고 등록 도메인이 같을 때만(다르면 남의 이름을 빌린 것일 수 있다). */
   from?: string;
   /** 팀장이 적은 까닭(확인된 말이 아니다). 주소와 링크는 서버가 뺐다. */
   reason: string;
   /** 부탁한 팀장의 이름. */
   by: string;
-  /** 전에 로그인한 적이 없고 대표의 말에도 나오지 않은 도메인. 앱은 한 번 더 묻고 submit 에 confirmNew 를 싣는다. */
+  /** 전에 이 기능으로 로그인한 것을 서버가 확인한 적이 없는 주소. 앱은 한 번 더 묻고 submit 에 confirmNew 를 싣는다. */
   newSite?: true;
   fields: SiteLoginFields;
   viewOnly?: SiteLoginViewOnly;
@@ -256,9 +256,10 @@ export type SiteLoginPhase = "ready" | "sending" | "checking" | "code" | "view" 
 /**
  * phase 에 덧붙는 까닭. wrong 로그인되지 않음, wrong_code 인증번호가 맞지 않음, moved 화면의 주소가 카드와 달라 넣지 않음, too_many 세 번 틀려 칸을 닫음,
  * password_next 아이디를 넣었고 이제 비밀번호, change_password 비밀번호를 바꾸라는 화면, blocked 그림 문자나 보안 키패드가 나옴, unclear 견줄 것이 없음,
- * still_out 다시 열어도 로그인 화면, expired 시간이 지남, failed 브라우저가 답하지 않음.
+ * still_out 다시 열어도 로그인 화면, expired 시간이 지남, failed 브라우저가 답하지 않음(넣기 전이다. 넣은 뒤면 unsure 의 unclear), code_locked 인증번호가 세 번 틀려 칸을 닫음.
+ * too_many 는 틀린 것과 결과를 모르는 것을 더해 센다.
  */
-export type SiteLoginReason = "wrong" | "wrong_code" | "moved" | "too_many" | "password_next" | "change_password" | "blocked" | "unclear" | "still_out" | "expired" | "failed";
+export type SiteLoginReason = "wrong" | "wrong_code" | "moved" | "too_many" | "password_next" | "change_password" | "blocked" | "unclear" | "still_out" | "expired" | "failed" | "code_locked";
 /** GET /api/site-logins/:id (:id 는 결재 번호). submit·view·text·check·show·DELETE 도 이것을 준다. */
 export interface SiteLoginState {
   id: string;
@@ -270,12 +271,13 @@ export interface SiteLoginState {
   origin: string;
   host: string;
   domain: string;
+  /** 지금 넣을 곳이 처음 보는 주소다. 인증번호나 비밀번호를 물으며 다른 주소로 넘어간 때에도 붙고, 그때도 confirmNew 가 있어야 넣는다. */
   newSite?: true;
   fields: SiteLoginFields;
   viewOnly?: SiteLoginViewOnly;
   /** 24시간 안에 이 origin 에서 틀린 수. */
   wrong: number;
-  /** 두 번 틀렸다. 사이트가 계정을 잠글 수 있다고 알린다. */
+  /** 두 번 틀렸거나 결과를 모른다. 사이트가 계정을 잠글 수 있다고 알린다. */
   lockWarning?: true;
   /** 다른 작업이 브라우저를 쓰고 있어 지금은 넣지 않는다. project 는 그 작업의 프로젝트 이름(알 때만). */
   busy?: { project?: string };
@@ -312,8 +314,8 @@ export type SiteLoginInput =
   | { kind: "scroll"; x: number; y: number; dy: number }
   | { kind: "key"; key: "enter" | "backspace" | "tab" }
   | { kind: "answer"; ok: boolean };
-/** POST …/text 의 몸(application/octet-stream): 이 JSON 한 줄 + 줄바꿈 + 넣을 글의 UTF-8 바이트. hidden 은 비밀번호 칸에만 넣겠다는 뜻이다. */
-export interface SiteLoginTextHead { origin: string; hidden: boolean }
+/** POST …/text 의 몸(application/octet-stream): 이 JSON 한 줄 + 줄바꿈 + 넣을 글의 UTF-8 바이트. hidden 은 비밀번호 칸에만 넣겠다는 뜻이다. 처음 보는 주소면 409 site_login_confirm_new 이고, 대표에게 물은 뒤 confirmNew 를 싣는다(주소마다 한 번). */
+export interface SiteLoginTextHead { origin: string; hidden: boolean; confirmNew?: true }
 
 // ---- 예약 ----
 export type ScheduleRepeat = "once" | "daily" | "weekdays" | "weekly" | "monthly";

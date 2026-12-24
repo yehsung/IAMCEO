@@ -7,7 +7,7 @@ import { Bus } from "../server/bus.ts";
 import { openDb } from "../server/db.ts";
 import { siteLoginCardHandler } from "../server/cards/site-login.ts";
 import { serverCards } from "../server/server-cards.ts";
-import { AsideBrowser } from "../server/site-login/aside.ts";
+import { AsideBrowser, PageFailed } from "../server/site-login/aside.ts";
 import { SiteLogins } from "../server/site-login/sessions.ts";
 import { Store } from "../server/store.ts";
 import type { SiteLoginState } from "../shared/types.ts";
@@ -17,11 +17,13 @@ const html = (body: string, head = "") => new Response(`<!doctype html><meta cha
 const form = (note = "") => html(`<h1>로그인</h1>${note}<form method=post action=/login><input name=q placeholder=검색><input name=userId placeholder=아이디><input type=password name=userPw placeholder=비밀번호><button type=button>다른 계정으로 로그인</button><button>로그인</button></form><a href=/find>비밀번호 재설정</a>`);
 const home = html.bind(null, `<h1>자료실</h1><a href=/logout>로그아웃</a>`);
 let ahead = 0;
-let mode: "plain" | "code" | "change" | "spa" | "two" = "plain", sid = "", stage = "", puts = 0;
+let mode: "plain" | "code" | "change" | "spa" | "two" | "mfa" | "leaky" = "plain", sid = "", stage = "", puts = 0;
 const site = async (req: Request): Promise<Response> => {
   const url = new URL(req.url), signed = !!sid && (req.headers.get("cookie") ?? "").includes(`smoke=${sid}`);
   const go = (to: string, cookie?: string) => new Response(null, { status: 302, headers: { location: to, ...(cookie ? { "set-cookie": `smoke=${cookie}; Path=/; HttpOnly` } : {}) } });
   const enter = () => { sid = crypto.randomUUID(); return sid; };
+  if (url.pathname === "/mfa/select") return html(`<h1>인증 방법 고르기</h1><button>문자로 받기</button><a href=/logout>로그아웃</a>`);
+  if (stage === "half" && (url.pathname === "/data" || url.pathname === "/login" && req.method === "GET")) return go("/mfa/select");
   if (url.pathname === "/data") return signed ? home() : go("/login");
   if (url.pathname === "/home") return home();
   if (url.pathname === "/ask") return html(`<button style="width:100%;height:200px" onclick="document.body.dataset.a=confirm('계속할까요?')?'yes':'no';if(document.body.dataset.a==='yes')fetch('/yes')">누르기</button>`);
@@ -39,9 +41,11 @@ const site = async (req: Request): Promise<Response> => {
       puts++;
       if (f.get("userId") !== ID || f.get("userPw") !== RIGHT) return form("<p>아이디나 비밀번호가 다릅니다</p>");
       if (mode === "code") return go("/code");
+      if (mode === "mfa") { stage = "half"; return go("/mfa/select"); }
       if (mode === "change") return html(`<h1>비밀번호 변경</h1><form><input type=password><input type=password autocomplete=new-password><input type=password><button>변경</button></form>`);
       return go("/data", enter());
     }
+    if (mode === "leaky") return html(`<form method=post action=/login><input name=userId placeholder=아이디><input type=password name=userPw><button formaction="http://insecure.invalid/in">로그인</button></form>`);
     if (mode === "two") return html(`<form method=post action=/login><input name=email placeholder=이메일><button>다음</button></form>`);
     if (mode === "spa") return html(`<input id=uid placeholder=아이디><input id=pw type=password><button onclick="fetch('/api',{method:'POST',body:JSON.stringify({i:uid.value,p:pw.value})}).then(r=>r.text()).then(t=>{if(t==='ok')location.href='/data'})">로그인</button>`);
     return form();
@@ -88,6 +92,10 @@ try {
   { mode = "two"; const c = await card(); check("아이디만 묻는 화면", c.decision.siteLogin!.fields.id && !c.decision.siteLogin!.fields.password, c.decision.siteLogin);
     let s = await send(c.id, "id", "", ID); check("다음에 비밀번호를 묻는다", s.phase === "ready" && s.reason === "password_next" && s.fields.password && !s.fields.id, s);
     s = await send(c.id, "password", RIGHT); check("나눠 묻는 사이트도 끝난다", s.phase === "done", s); }
+  { mode = "mfa"; const c = await card(), s = await send(c.id, "password", RIGHT, ID); check("인증 방법을 고르는 화면은 로그아웃 단추가 있어도 됐다고 하지 않는다", s.phase === "unsure" && s.reason === "unclear" && told.length === 0, [s, told]); stage = ""; await drop(c.id); }
+  { mode = "leaky"; const c = await card(); check("단추가 https 가 아닌 곳으로 보내면 칸을 그리지 않는다", c.decision.siteLogin!.viewOnly === "insecure", c.decision.siteLogin); await drop(c.id);
+    mode = "plain"; const d = await card(); mode = "leaky"; const s = await send(d.id, "password", RIGHT, ID); check("카드를 올린 뒤에 바뀌어도 넣지 않는다", s.phase === "ready" && s.viewOnly === "insecure" && puts === 0, [s, puts]); await drop(d.id); }
+  { mode = "plain"; const tab = await real.session(); try { const gone = await tab.peek("http://127.0.0.1:1/login").then(look => look, error => error); check("열리지 않는 화면을 사이트의 화면으로 읽지 않는다", gone instanceof PageFailed, gone); } finally { await tab.close(); } }
   { mode = "plain"; const c = await card("/framed"); check("다른 주소의 프레임에 든 칸이면 그 프레임의 주소를 카드에 적는다", c.decision.siteLogin!.origin === `http://127.0.0.1:${inner.port}`, c.decision.siteLogin);
     const s = await send(c.id, "password", RIGHT, ID); check("프레임 안의 칸에도 넣는다", s.phase === "done" && puts === 1, [s, puts]); }
   { mode = "plain"; const c = await card(), { state, key } = await logins.view(c.id, { width: 390, height: 700 }, "a"); check("화면 보기", state.phase === "view", state);

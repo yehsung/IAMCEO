@@ -20,7 +20,7 @@ export interface FrameLook {
   logout: boolean;
   captcha: boolean;
   keypad: boolean;
-  /** 양식이 보내는 곳이 https 인가(양식이 없으면 true). */
+  /** 양식과 누를 단추가 보내는 곳이 https 인가(양식이 없으면 true). */
   action: boolean;
   /** 이 프레임의 크기(보이지 않는 프레임을 가른다). */
   area: number;
@@ -73,22 +73,27 @@ export function lookFrame(mark?: string): FrameLook & { why?: string } {
   // 키보드 보안·보안 키패드 프로그램의 이름. 이런 곳은 넣은 값을 빈 것으로 볼 수 있다.
   const keypad = Array.from(doc.scripts).some((el) => /nppfs|nprotect|npkc|npefds|touchen|raonk|raonsecure|transkey|ksign|keysharp|kings.?online|kdefense|astx|safetykey|yettiesoft|vestcert|nfilter|mtk\b|e2e.?keypad/i.test(el.src || el.id || ""))
     || secrets.some((el) => /nppfs|transkey|tk_|nfilter|keypad/i.test(`${el.className} ${el.id}`) || el.readOnly);
-  let action = true;
-  const target = (secrets[0] ?? hiddenCode ?? code)?.form;
-  if (target) try { const to = new URL(target.getAttribute("action") || "", location.href); action = to.protocol === "https:" || to.origin === location.origin; } catch { action = false; }
-  if (mark) {
-    for (const el of Array.from(doc.querySelectorAll("[data-iamceo]"))) el.removeAttribute("data-iamceo");
-    const put = (el: any, name: string) => el?.setAttribute("data-iamceo", `${name}-${mark}`);
-    put(id, "id"); put(secrets[0], "pw"); put(code ?? hiddenCode, "code");
-    const field = secrets[0] ?? code ?? hiddenCode ?? id, near = field?.form ?? field?.closest?.("form, [role=form], fieldset, section, main, div") ?? doc;
+  // 누를 단추.
+  const field = secrets[0] ?? code ?? hiddenCode ?? id;
+  let go: any = null;
+  if (field) {
+    const near = field.form ?? field.closest?.("form, [role=form], fieldset, section, main, div") ?? doc;
     const inside = (el: any): boolean => near.contains(el) || !!field?.form && el.form === field.form;
     // 소셜 로그인 단추('… 로 로그인')를 누르지 않게 글이 꼭 맞는 것만 고른다.
     const GO = /^(?:로그인(?:\s*하기)?|로그온|log\s?in|sign\s?in|log\s?on|다음|계속|확인|인증(?:하기)?|제출|next|continue|submit|verify|confirm|login)$/i;
-    let go = presses.find((el) => inside(el) && !el.disabled && GO.test(short(el)));
+    go = presses.find((el) => inside(el) && !el.disabled && GO.test(short(el)));
     // 칸을 감싼 상자가 단추까지 닿지 않으면 화면 전체에서 글이 꼭 맞는 단추 하나를 찾는다.
     if (!go) { const all = presses.filter((el) => !el.disabled && GO.test(short(el)) && el.tagName !== "A"); if (all.length === 1) go = all[0]; }
-    if (!go && field?.form) { const sends = presses.filter((el) => el.form === field.form && (el.type === "submit" || el.type === "image") && !el.disabled); if (sends.length === 1) go = sends[0]; }
-    put(go, "go");
+    if (!go && field.form) { const sends = presses.filter((el) => el.form === field.form && (el.type === "submit" || el.type === "image") && !el.disabled); if (sends.length === 1) go = sends[0]; }
+  }
+  // 단추의 formaction 이 양식의 action 보다 앞선다. 엔터를 누르면 양식의 첫 보내기 단추가 눌린 것과 같다.
+  let action = true;
+  const sends = field?.form ? [field.form.getAttribute("action"), go?.form && go.form !== field.form ? go.form.getAttribute("action") : null, (go ?? Array.from(field.form.elements).find((el: any) => el.type === "submit") as any)?.getAttribute("formaction")] : [];
+  for (const to of sends) if (to) try { const at = new URL(to, location.href); if (!/^(?:https|javascript):$/.test(at.protocol) && at.origin !== location.origin) action = false; } catch { action = false; }
+  if (mark) {
+    for (const el of Array.from(doc.querySelectorAll("[data-iamceo]"))) el.removeAttribute("data-iamceo");
+    const put = (el: any, name: string) => el?.setAttribute("data-iamceo", `${name}-${mark}`);
+    put(id, "id"); put(secrets[0], "pw"); put(code ?? hiddenCode, "code"); put(go, "go");
   }
   return { origin: location.origin, path: location.pathname, doc: performance.timeOrigin, loaded: doc.readyState === "complete", passwords: secrets.length, id: !!id, code: !!(code ?? hiddenCode), codeBoxes: codes.length ? 0 : code ? boxes.length : 0,
     change, logout, captcha, keypad, action, area: win.innerWidth * win.innerHeight };
@@ -96,17 +101,20 @@ export function lookFrame(mark?: string): FrameLook & { why?: string } {
 
 /** 표시를 단 칸이 이 프레임에 있고 넣어도 되는가. ok 가 아니면 넣지 않는다. name 이 focus 면 초점이 있는 칸이다. */
 export function checkField(name: string, origin: string, onlyPassword: boolean, allowLocal: boolean): "none" | "ok" | "moved" | "insecure" | "not_password" | "many" {
-  const find = (root: any): any => {
-    const here = root.querySelector(`[data-iamceo="${name}"]`);
+  const find = (root: any, what: string): any => {
+    const here = root.querySelector(`[data-iamceo="${what}"]`);
     if (here) return here;
-    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot); if (inner) return inner; }
+    for (const host of root.querySelectorAll("*")) { const inner = host.shadowRoot && find(host.shadowRoot, what); if (inner) return inner; }
     return null;
   };
-  const el = find(document);
+  const el = find(document, name);
   if (!el) return "none";
   if (location.origin !== origin) return "moved";
   if (location.protocol !== "https:" && !(allowLocal && location.hostname === "127.0.0.1")) return "insecure";
-  if (el.form) try { const to = new URL(el.form.getAttribute("action") || "", location.href); if (to.protocol !== "https:" && to.origin !== location.origin) return "insecure"; } catch { return "insecure"; }
+  if (el.form) {
+    const go = find(document, `go-${name.slice(name.indexOf("-") + 1)}`), first = Array.from(el.form.elements).find((e: any) => e.type === "submit") as any;
+    for (const to of [el.form.getAttribute("action"), go?.form && go.form !== el.form ? go.form.getAttribute("action") : null, (go ?? first)?.getAttribute("formaction")]) if (to) try { const at = new URL(to, location.href); if (!/^(?:https|javascript):$/.test(at.protocol) && at.origin !== location.origin) return "insecure"; } catch { return "insecure"; }
+  }
   if (onlyPassword && el.type !== "password") return "not_password";
   if (name.startsWith("pw-") && Array.from(document.querySelectorAll("input[type=password]")).filter((e: any) => e.getClientRects().length && e.getBoundingClientRect().width >= 8 && !e.disabled).length > 1) return "many";
   return "ok";
@@ -177,5 +185,6 @@ export function mergeLooks(frames: readonly (FrameLook | null)[]): PageLook | nu
 export function viewOnlyOf(look: PageLook): SiteLoginViewOnly | undefined {
   if (look.passwords > 1 || look.change && look.passwords) return "many_passwords";
   if (!look.passwords && !look.id) return "no_form";
+  if (!look.action) return "insecure";
   return look.keypad ? "keypad" : look.captcha ? "captcha" : undefined;
 }

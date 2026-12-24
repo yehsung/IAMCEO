@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { Member, SiteLoginInput, SiteLoginState, SiteLoginSubmitHead } from "../shared/types.ts";
 import { startServer } from "../server/http.ts";
 import { ApiError } from "../server/store.ts";
-import type { PutInput, PutResult, Seen, SiteBrowser, SiteTab, ViewShot } from "../server/site-login/aside.ts";
+import { PageFailed, type PutInput, type PutResult, type Seen, type SiteBrowser, type SiteTab, type ViewShot } from "../server/site-login/aside.ts";
 import type { PageLook } from "../server/site-login/page-code.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
@@ -41,11 +41,17 @@ export class FakeSite implements SiteBrowser {
   focus: { origin: string; password: boolean } | null = null;
   view: Partial<ViewShot> = {};
   breaks: "put" | "look" | null = null;
+  /** 넣는 호출이 줄 답(없으면 보통대로). */
+  answer: PutResult | null = null;
   hold: Promise<void> | null = null;
+  /** 탭을 여는 일을 붙잡는다. */
+  opening: Promise<void> | null = null;
+  /** Mac 의 인터넷이 끊겼다. */
+  offline = false;
   available() { return this.here; }
   async busy() { return this.work; }
-  visit(url: string): PageLook { this.opened.push(url); return url === DATA ? this.data() : this.login(); }
-  async session(): Promise<SiteTab> { this.live++; return new FakeTab(this); }
+  visit(url: string): PageLook { if (this.offline) throw new PageFailed(); this.opened.push(url); return url === DATA ? this.data() : this.login(); }
+  async session(): Promise<SiteTab> { await this.opening; this.live++; return new FakeTab(this); }
 }
 class FakeTab implements SiteTab {
   private now: PageLook | null = null;
@@ -67,6 +73,7 @@ class FakeTab implements SiteTab {
     await this.site.hold;
     // 브라우저 쪽 오류의 글에 비밀 값이 섞여 와도 새지 않아야 한다.
     if (this.site.breaks === "put") throw new Error(`브라우저 오류: ${PASSWORD} ${WHO}`);
+    if (this.site.answer) return this.site.answer;
     if (this.now!.origin !== input.origin && input.field !== "focus") return "moved";
     if (input.field === "focus") return "sent";
     this.requests++;

@@ -42,11 +42,11 @@ test("성공, 틀림, 인증번호, 화면 보기, 오류, 잘못된 요청, 메
     for (const path of ["answer", "reanswer"]) expect((await read(await api.call("POST", `/api/decisions/${card.id}/${path}`, { choice: "done", note: `비번 ${PASSWORD}`, ...(path === "reanswer" ? { expectedVersion: "지난 판" } : {}) }))).body.code).toBe("site_login_no_note");
     expect((await read(await api.call("POST", `/api/decisions/${card.id}/answer`, { note: PASSWORD }))).body.code).toBe("site_login_no_note");
     // 브라우저가 값이 섞인 오류를 낸다.
-    for (const where of ["put", "look"] as const) { t.site.breaks = where; await send(PASSWORD); expect(await state(card.id)).toMatchObject({ phase: "ended", reason: "failed" }); t.site.breaks = null; }
+    for (const where of ["put", "look"] as const) { t.site.breaks = where; await send(PASSWORD); expect(await state(card.id)).toMatchObject(where === "put" ? { phase: "unsure", reason: "unclear" } : { phase: "ended", reason: "failed" }); t.site.breaks = null; }
     // 화면 보기.
     const view = (await read(await api.call("POST", `${at}/view`, { width: 390, height: 700 }))).body, key = { "x-site-login-key": view.key };
     t.site.focus = { origin: ORIGIN, password: true };
-    expect((await raw(`${at}/text`, { origin: ORIGIN, hidden: true }, PASSWORD, key)).status).toBe(204);
+    expect((await raw(`${at}/text`, { origin: ORIGIN, hidden: true, confirmNew: true }, PASSWORD, key)).status).toBe(204);
     t.site.breaks = "put";
     expect((await raw(`${at}/text`, { origin: ORIGIN, hidden: true }, PASSWORD, key)).status).toBe(503);
     t.site.breaks = null;

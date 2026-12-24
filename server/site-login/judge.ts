@@ -2,9 +2,15 @@
 import type { Seen } from "./aside.ts";
 import type { PageLook } from "./page-code.ts";
 
-/** 카드를 만들 때 본 화면. server_cards.target_json 에 남는다(값은 없다). */
-export interface Baseline { origin: string; path: string; form: boolean; logout: boolean }
-export const baselineOf = (look: PageLook): Baseline => ({ origin: look.top.origin, path: look.top.path, form: look.passwords > 0 || look.id, logout: look.logout });
+/** 카드를 만들 때 본 화면. server_cards.target_json 에 남는다(값은 없다). at 은 연 주소(origin 과 path)에 그대로 머물렀는가, code 는 인증번호 칸이 있는가. */
+export interface Baseline { origin: string; path: string; form: boolean; code: boolean; logout: boolean; at: boolean }
+const plainPath = (path: string): string => path.replace(/\/+$/, "") || "/";
+export function baselineOf(look: PageLook, opened: string): Baseline {
+  const { origin, path } = look.top;
+  let at = false;
+  try { const url = new URL(opened); at = url.origin === origin && plainPath(url.pathname) === plainPath(path); } catch { /* 견줄 주소가 아님 */ }
+  return { origin, path, form: look.passwords > 0 || look.id, code: look.code, logout: look.logout, at };
+}
 
 /** 화면을 바꾸지 않는 사이트에서 틀렸다고 보기까지. */
 export const SAME_PAGE_MS = 4_000;
@@ -33,20 +39,25 @@ export function judge(sent: "id" | "password" | "code", before: Seen, now: Seen 
 }
 
 export interface Proof { login: Baseline; back?: Baseline }
-/** 새 탭에서 다시 열어 본 것과 처음을 견준다. tab 은 방금 넣은 탭의 화면. */
+/** 로그인이 덜 끝난 화면의 주소. 이런 곳에도 로그아웃 단추가 있어, 그 단추만으로 됐다고 하지 않는다. */
+const HALFWAY = /otp|mfa|2fa|two-?(?:factor|step)|challenge|verif|locked|lockout|blocked|suspend/i;
+/**
+ * 새 탭에서 다시 열어 본 것과 처음을 견준다. tab 은 방금 넣은 탭의 화면.
+ * 로그인 주소가 다른 화면으로 넘어간 것만으로는 됐다고 하지 않는다: 인증 방법 고르기, 잠긴 계정, 점검 안내, 연결 오류도 그렇게 보인다.
+ */
 export function verdict(before: Proof, now: Proof, tab?: PageLook | null): "in" | "out" | "unclear" {
-  const same = (a: Baseline, b: Baseline) => a.origin === b.origin && a.path === b.path;
-  if (before.back && now.back) {
-    // 로그인 화면으로 갔다가(또는 그 자리에 칸이 있다가) 이제 그렇지 않다.
-    if (before.back.form && !now.back.form && (!same(before.back, now.back) || now.back.logout)) return "in";
-    if (now.back.logout && !before.back.logout) return "in";
-    if (before.back.form && now.back.form) return "out";
-  }
-  if (now.login.logout && !before.login.logout || tab?.logout && !before.login.logout && !tab.passwords) return "in";
-  // 같은 화면에서 칸만 없어진 것은 '계정이 잠겼습니다' 일 수 있다. 다른 화면으로 넘어갈 때만 친다.
-  if (before.login.form && !now.login.form && !same(before.login, now.login)) return "in";
+  const opened = (b: Baseline) => /^https?:/.test(b.origin), halfway = (b: Baseline) => b.code || !b.at && HALFWAY.test(b.path);
+  const pages = now.back ? [now.back, now.login] : [now.login];
+  // 번호를 아직 묻고 있거나 화면을 열지 못했으면 정하지 않는다.
+  if (!pages.every(opened) || pages.some(halfway) || tab?.code) return "unclear";
+  const { back } = now, first = before.back;
+  // 이어서 할 화면이 처음에는 다른 곳(로그인 화면)으로 갔는데 이제 그 주소 그대로 열린다.
+  if (first && back && !first.at && back.at && !back.form) return "in";
+  if (back?.logout && !back.form && !first?.logout || now.login.logout && !now.login.form && !before.login.logout) return "in";
+  if (tab?.logout && !tab.passwords && !HALFWAY.test(tab.path) && !before.login.logout) return "in";
+  if (first?.form && back) return back.form ? "out" : "unclear";
   return now.login.form ? "out" : "unclear";
 }
 
 /** 카드를 올릴 까닭이 없다: 이미 로그인되어 있다. */
-export const alreadyIn = (first: Proof): boolean => first.back ? first.back.logout && !first.back.form : first.login.logout && !first.login.form;
+export const alreadyIn = (first: Proof): boolean => [first.back ?? first.login].every(b => b.logout && !b.form && !b.code);

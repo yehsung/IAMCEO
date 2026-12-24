@@ -19,6 +19,9 @@ import { checkField, clearSecrets, focusOf, holdDialogs, lookFrame, mergeLooks, 
 /** 브라우저가 답하지 않거나 세션이 끝났다. 글에는 화면의 내용이 없다. */
 export class BrowserGone extends Error { constructor(what: string) { super(`브라우저가 답하지 않았습니다: ${what}`); } }
 
+/** 화면을 열지 못했다(인터넷이 끊김, 사이트가 답하지 않음). 세션은 살아 있다. 브라우저의 오류 화면을 사이트의 화면으로 읽으면 안 된다. */
+export class PageFailed extends BrowserGone { constructor() { super("화면을 열지 못함"); } }
+
 export type PutResult = "sent" | "none" | "moved" | "insecure" | "not_password" | "many" | "failed";
 export interface PutInput {
   /** pw·code 는 칸을 찾아 넣고 로그인 단추까지 누른다. focus 는 초점이 있는 칸에 쓰기만 한다. */
@@ -199,6 +202,8 @@ class AsideTab implements SiteTab {
   private whole(frames: (FrameLook | null)[]): PageLook {
     const look = mergeLooks(frames);
     if (!look) throw new BrowserGone("화면을 읽지 못함");
+    // 오류 화면과 빈 화면의 origin 은 "null" 이다.
+    if (!/^https?:/.test(look.top.origin)) throw new PageFailed();
     return look;
   }
   async look(mark?: string): Promise<Seen | null> {
@@ -348,10 +353,19 @@ export class AsideBrowser implements SiteBrowser {
   }
 }
 
+/** 떠 있기만 하거나 브라우저를 쓰지 않는 명령과 그 뒤에 올 수 있는 말. 할 일의 첫 낱말이 우연히 같으면(`aside update 된 자료 찾기`) 일로 본다. */
+const NO_MORE = /^$/, READS = /^[a-z-]*$/;
+const QUIET: Readonly<Record<string, RegExp>> = { mcp: NO_MORE, login: NO_MORE, logout: NO_MORE, usage: NO_MORE, update: NO_MORE,
+  session: /^(?:list|inspect|stop|archive|delete)?$/, secret: /^(?:set|list|clear)?$/, host: /^(?:list|profiles|use|status)?$/, account: /^(?:list|status|use)?$/,
+  guide: READS, skills: READS, memory: READS, history: READS, settings: READS, help: NO_MORE };
 /** `aside repl …`, `aside exec …`, `aside "할 일"`. 떠 있기만 하는 `aside mcp` 와 읽기만 하는 명령은 아니다. */
 export function isAsideWork(command: string): boolean {
-  const m = /^(?:\S*\/)?(?:(?:node|bun|sh|bash|zsh)\s+)?(?:\S*\/)?aside(?:\s+(.*))?$/s.exec(command.trim());
+  // 진짜 실행 파일은 이름에 빈칸이 있는 폴더(…/Aside CLI.app/Contents/MacOS/aside)에 있다.
+  command = command.trim().replace(/^\/.*?\/Aside CLI\.app\/Contents\/MacOS\/aside(?=\s|$)/, "aside");
+  const m = /^(?:\S*\/)?(?:(?:node|bun|sh|bash|zsh)\s+)?(?:\S*\/)?aside(?:\s+(.*))?$/s.exec(command);
   if (!m) return false;
-  const rest = (m[1] ?? "").trim();
-  return !!rest && !/^(?:mcp|session|secret|guide|skills|memory|history|host|account|login|logout|usage|settings|update|--help|-h|--version|-V)\b/.test(rest);
+  const [word = "", next = ""] = (m[1] ?? "").trim().split(/\s+/);
+  if (!word || /^(?:--help|-h|--version|-V|--update)$/.test(word)) return false;
+  const quiet = Object.hasOwn(QUIET, word) ? QUIET[word] : undefined;
+  return !quiet || !(next.startsWith("-") || quiet.test(next));
 }

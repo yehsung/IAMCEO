@@ -1175,11 +1175,12 @@ export class Orchestrator implements OrchestratorApi {
     this.siteLogins = new SiteLogins({
       store: this.store, browser: NO_BROWSER, ...deps.siteLogin,
       asked: (lead, decision) => this.askedCard(lead, decision),
+      // 끄는 중에 로그인이 끝나도 글은 적는다: 카드는 이미 닫혀, 적지 않으면 다시 켜져도 팀장이 깨지 않는다.
       tell: (memberId, text) => {
         const member = this.store.getMember(memberId);
-        if (!member || this.closed) return;
+        if (!member) return;
         this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true });
-        queueMicrotask(() => void this.pump(memberId));
+        queueMicrotask(() => { if (!this.closed) void this.pump(memberId); });
       },
       projectAt: folder => {
         const inside = (root: string) => folder === root || folder.startsWith(`${root}/`);
@@ -1188,6 +1189,7 @@ export class Orchestrator implements OrchestratorApi {
       },
     });
     serverCards(this.store).register(siteLoginCardHandler(this.siteLogins));
+    this.store.onDecision(decision => { if (decision.siteLogin?.state === "closed") queueMicrotask(() => { try { this.siteLogins.dropped(decision.id); } catch (e) { console.warn("[site-login] 기다리던 팀장에게 알리지 못했습니다:", (e as Error).message); } }); });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
       store: this.store,

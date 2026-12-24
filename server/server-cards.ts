@@ -35,10 +35,11 @@ export interface ServerCardTargets {
   draft_clear: { memberId: string; terminalId: string; draftHash: string };
   /**
    * origin 은 서버가 열린 화면에서 읽은 주소, before 는 카드를 만들 때 본 화면(로그인됐는지 견준다), wrongAt 은 틀린 시각들, asked 는 옛 앱의 '로그인했어요'를 확인하지 못한 수.
+   * unsureAt 은 비밀번호를 넣었지만 됐는지 아직 모르는 시각들(틀린 것과 함께 센다), codeAt 은 인증번호가 틀린 시각들, waiting 은 같은 로그인을 기다리는 다른 팀장들. 셋은 앱에 싣지 않는다.
    * 비밀번호·인증번호·아이디는 여기에도 result 에도 적지 않는다.
    */
   site_login: { memberId: string; loginUrl: string; returnUrl?: string; origin: string; domain: string; from?: string; reason: string; newSite: boolean; fields: SiteLoginFields; viewOnly?: SiteLoginViewOnly;
-    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; asked: number };
+    before: { login: Baseline; back?: Baseline }; wrongAt: number[]; unsureAt?: number[]; codeAt?: number[]; asked: number; waiting?: string[] };
 }
 export type ServerCardKind = keyof ServerCardTargets;
 export type ServerCardState = "asked" | "running" | "done" | "failed" | "closed";
@@ -226,13 +227,13 @@ export class ServerCards {
     });
   }
 
-  /** 묻고 있는 카드의 대상을 고친다(실제로 열린 주소가 달라짐, 틀린 수). 앱에 다시 보낸다. */
-  retarget<K extends ServerCardKind>(card: ServerCard<K>, patch: Partial<ServerCardTargets[K]>): void {
+  /** 묻고 있는 카드의 대상을 고친다(실제로 열린 주소가 달라짐, 틀린 수). 앱에 다시 보낸다. quiet 는 앱에 싣지 않는 칸만 고칠 때다. */
+  retarget<K extends ServerCardKind>(card: ServerCard<K>, patch: Partial<ServerCardTargets[K]>, quiet = false): void {
     this.store.transaction(() => {
       const now = this.get(card.decisionId) as ServerCard<K> | null;
       if (!now) return;
       this.store.db.query("UPDATE server_cards SET target_json = ? WHERE decision_id = ?").run(targetJson({ ...now.target, ...patch }, now.change), card.decisionId);
-      if (this.store.getDecision(card.decisionId)?.status === "open") this.store.touchDecision(card.decisionId);
+      if (!quiet && this.store.getDecision(card.decisionId)?.status === "open") this.store.touchDecision(card.decisionId);
     });
   }
 

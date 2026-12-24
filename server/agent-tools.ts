@@ -1359,7 +1359,7 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
     async (orch, member, a: GitHubToolArgs) => reply(await orch.github.run(member, a)),
   ),
   site_login: tool(
-    "브라우저로 일하다 로그인 화면에서 막혔을 때 대표에게 로그인 카드를 올린다. 대표가 카드에 아이디와 비밀번호를 넣으면 서버가 이 Mac 의 Aside 에 직접 넣고, 됐는지 확인한 뒤 [시스템] 글로 너를 깨운다. 부르고 나면 턴을 끝낸다. 비밀번호는 너에게 보이지 않으며, 로그인을 todo·ask·post 로 부탁하지 않는다.",
+    "브라우저로 일하다 로그인 화면에서 막혔을 때 대표에게 로그인 카드를 올린다. 대표가 카드에 아이디와 비밀번호를 넣으면 서버가 이 Mac 의 Aside 에 직접 넣고, 됐는지 확인한 뒤 [시스템] 글로 너를 깨운다. 부르고 나면 턴을 끝낸다. 비밀번호는 너에게 보이지 않으며, 로그인을 todo·ask·post 로 부탁하지 않는다. 이 도구가 오류로 끝난 때(https 가 아닌 주소, 브라우저가 화면을 열지 못함)만 todo 로 올린다.",
     z.strictObject({
       login_url: z.string().min(1).max(2_000).describe("지금 막힌 로그인 화면의 주소(https). 대표가 시킨 일을 하다 직접 연 화면의 주소만 쓴다"),
       return_url: z.string().min(1).max(2_000).optional().describe("로그인한 뒤 이어서 할 화면의 주소. 있으면 됐는지를 더 잘 확인한다"),

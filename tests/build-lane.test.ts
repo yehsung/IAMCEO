@@ -1,5 +1,5 @@
 /** 0.4.0(S3): 빌드 줄(server/build-lane.ts). 차례·상한·되찾기는 가짜 시계와 프로세스 목록으로, 서로 기다리는 경우는 실제 셸로 본다. 진짜 빌드 대신 이름만 같은 작은 스크립트를 쓴다. */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,13 +7,12 @@ import { BUILD_LIMITS, BuildLane, installBuildLane, type BuildLanePort } from ".
 import { Bus } from "../server/bus.ts";
 import { openDb } from "../server/db.ts";
 import type { Proc } from "../server/process-tree.ts";
-import { saveBuildQueueSetting, V040_READY } from "../server/project-flow.ts";
+import { saveBuildQueueSetting } from "../server/project-flow.ts";
 import { Store } from "../server/store.ts";
 import type { BuildTicket } from "../shared/types.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 
-const ready = V040_READY as { buildQueue: boolean };
-beforeAll(() => { ready.buildQueue = true; });
-afterAll(() => { ready.buildQueue = false; });
+const ready = capabilities();
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => { for (const close of cleanups.splice(0).reverse()) await close(); });
 const GiB = 1024 ** 3;

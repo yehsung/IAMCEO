@@ -4,12 +4,12 @@ import { checksBook } from "../server/checks/book.ts";
 import { FIRST_TALK_DESCRIPTION } from "../server/opener-text.ts";
 import { briefingFacts, type PickedBriefing } from "../server/openers.ts";
 import { projectFlows } from "../server/project-flow.ts";
-import { DAY, HOUR, MIN, turnOn, world } from "./fixtures/openers.ts";
+import { without } from "./fixtures/capabilities.ts";
+import { DAY, HOUR, MIN, world } from "./fixtures/openers.ts";
 import { codeOf, reserve } from "./fixtures/schedule-rows.ts";
 import { ownerSays, until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-turnOn("briefing");
 type World = Awaited<ReturnType<typeof world>>;
 const pick = (t: World, now = Date.now(), awake = 1): PickedBriefing | null => briefingFacts(t.port, t.project.id, now, awake, "UTC");
 const lines = (p: PickedBriefing | null): string[] => p ? p.text.split("\n").slice(1, -1) : [];
@@ -222,7 +222,7 @@ describe("말로 켜고 끄기(first_talk)", () => {
     expect(await code({ briefing: false, source_message_id: old.id })).toBe("schedule_source_stale");
     expect(await code({ briefing_time: "25:00", source_message_id: said.id })).toBe("schedule_time_invalid");
     expect(await code({ source_message_id: said.id })).toBe("invalid_body");
-    expect(await code({ suggestions: false, source_message_id: said.id })).toBe("invalid_body");
+    expect(await without(["suggestions"], () => code({ suggestions: false, source_message_id: said.id }))).toBe("invalid_body");
     expect(projectFlows(t.store).get(t.project.id).briefing).toBe(true);
   });
 

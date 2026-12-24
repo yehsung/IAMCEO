@@ -1,8 +1,9 @@
 // 0.4.0 의 새 기능을 켜고 끄는 설정과 능력 값. 명세는 0.4.0 의 1-3·1-4.
 //
-// 뒤 갈래가 기능을 여는 법
-// 1. 자기 기능이 실제로 될 때 V040_READY 의 자기 칸만 true 로 바꾼다. 그 전에는 능력 값(GET /api/capabilities)이 false 이고, 처음 값이 켜짐인 설정도
-//    도구·지침·Project.flow 를 바꾸지 않는다(0.3.5 와 글자까지 같다).
+// 새 기능을 더하고 여는 법
+// 1. 기능이 실제로 될 때 V040_READY 의 자기 칸을 true 로 둔다. false 면 능력 값(GET /api/capabilities)도 false 이고, 처음 값이 켜짐인 설정도
+//    도구·지침·Project.flow 를 바꾸지 않는다. 0.4.0 의 것은 모두 켜져 있다. 켠 서버에서도 비서 모드와 작업본을 둘 다 끈 프로젝트는 0.3.5 와 글자까지 같다
+//    (tests/worktree-session.test.ts 와 tests/checks-off.test.ts 가 본다).
 // 2. 기능 코드는 늘 flowOn(store, projectId, "…") 으로 묻는다. 저장된 값(savedFlow)을 바로 쓰지 않는다.
 // 3. 켜고 끌 때 할 일(표시 파일 지우기·프로그램 끄기 등)은 projectFlows(store).onChange 에 건다. 비서 모드·작업본을 바꾸면 고르지 않은 칸의 값도 따라
 //    바뀌는데 그때는 부르지 않는다. 그 순간을 알아야 하면 그 모드를 바꾸는 자리에서 따로 다룬다.
@@ -21,22 +22,22 @@ type V040Capability = "interject" | "provisionalDecisions" | "buildQueue" | "cha
 
 /** 기능이 실제로 되는가. 이 한 표가 능력 값과 설정이 듣는지를 함께 정한다. */
 export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
-  interject: false,
-  provisionalDecisions: false,
-  buildQueue: false,
-  changes: false,
-  mergeCards: false,
-  checkpoints: false,
-  github: false,
-  programs: false,
-  preview: false,
-  leftovers: false,
+  interject: true,
+  provisionalDecisions: true,
+  buildQueue: true,
+  changes: true,
+  mergeCards: true,
+  checkpoints: true,
+  github: true,
+  programs: true,
+  preview: true,
+  leftovers: true,
   ownerAddress: true,
-  schedules: false,
-  hqSecretary: false,
-  briefing: false,
-  suggestions: false,
-  ownerMemory: false,
+  schedules: true,
+  hqSecretary: true,
+  briefing: true,
+  suggestions: true,
+  ownerMemory: true,
 };
 
 /** IAMCEO_INTERJECT=0 이면 바로 말 전하기를 모든 프로젝트에서 끈다(능력 값·설정·도구·지침이 함께). 서버를 다시 띄울 때 읽는다. */

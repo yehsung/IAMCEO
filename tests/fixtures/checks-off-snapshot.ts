@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { Member } from "../../shared/types.ts";
 import { listAgentTools } from "../../server/agent-tools.ts";
 import type { Store } from "../../server/store.ts";
+import { without } from "./capabilities.ts";
 import { ownerSays, secretaryOn, setup, started, until, withWorker } from "../secretary-fixture.ts";
 
 export const CHECKS_OFF_PATH = join(import.meta.dir, "checks-off-snapshot.json");
@@ -46,7 +47,7 @@ function idIn(reply: string, prefix: string): string {
 }
 
 /** 작업본을 켠 프로젝트처럼 보이는 저장소(도구 목록만 볼 때). 나머지는 진짜 저장소다. */
-function withWorktrees(store: Store): Store {
+export function withWorktrees(store: Store): Store {
   return new Proxy(store, { get(target, key) {
     if (key === "worktreeModeOn" || key === "worktreeInUse") return () => true;
     const value = Reflect.get(target, key, target) as unknown;
@@ -198,7 +199,8 @@ export async function capturePlain(checks: ChecksRow): Promise<ChecksOffCase> {
   await rest(t, lead);
   await r.call("board", lead, "board", {});
   return r.finish(
-    { lead: r.toolsOf(lead), "lead 작업본": r.toolsOf(lead, withWorktrees(t.store)), worker: r.toolsOf(worker), manual: r.toolsOf(manual) },
+    // 작업본을 켠 프로젝트의 team_merge 에는 0.4.0 의 반영 카드 칸이 있다. 여기서는 카드가 없는 모양을 견주고, 카드의 칸은 checks-off.test.ts 의 T3 가 본다.
+    { lead: r.toolsOf(lead), "lead 작업본": without(["mergeCards"], () => r.toolsOf(lead, withWorktrees(t.store))), worker: r.toolsOf(worker), manual: r.toolsOf(manual) },
     { lead: r.rulesOf(lead), worker: r.rulesOf(worker) },
     { decision: t.store.getDecision(decision) },
   );

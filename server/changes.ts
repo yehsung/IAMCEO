@@ -128,9 +128,13 @@ class Budget {
     return ms;
   }
   async run(dir: string, args: string[], options: { input?: string; allow?: number[] } = {}): Promise<GitResult> {
-    const result = await this.git.run(dir, args, { timeoutMs: this.left(), env: READ_ENV, ...(options.input !== undefined ? { input: options.input } : {}) });
+    return this.checked(await this.git.run(dir, args, { timeoutMs: this.left(), env: READ_ENV, ...(options.input !== undefined ? { input: options.input } : {}) }), args, options.allow);
+  }
+  /** 파일 내용을 견주는 diff. 팀장의 index 를 건드리지 않는다. */
+  async diff(dir: string, args: string[]): Promise<GitResult> { return this.checked(await this.git.diff(dir, args, { timeoutMs: this.left(), env: READ_ENV }), args); }
+  private checked(result: GitResult, args: string[], allow?: number[]): GitResult {
     if (result.timedOut) throw refused(504, "changes_timeout");
-    if (result.code !== 0 && !options.allow?.includes(result.code)) { this.git.note(`changes ${args.find(arg => /^[a-z-]+$/.test(arg) && !arg.startsWith("-")) ?? ""}`, result); throw refused(409, "changes_unreadable"); }
+    if (result.code !== 0 && !allow?.includes(result.code)) { this.git.note(`changes ${args.find(arg => /^[a-z-]+$/.test(arg) && !arg.startsWith("-")) ?? ""}`, result); throw refused(409, "changes_unreadable"); }
     return result;
   }
 }
@@ -238,7 +242,7 @@ export class Changes {
     const none: FileDiff = { path, key, hunks: [], next: null, masked: 0 };
     if (info.kind !== "text" && info.kind !== "generated") return none;
     if (!entry.untracked) {
-      const out = await budget.run(scan.dir, [...scan.args, "--literal-pathspecs", "diff", ...DIFF_FLAGS, "-U3", scan.base, ...(scan.to ? [scan.to] : []), "--", ...(entry.oldPath ? [entry.oldPath] : []), path]);
+      const out = await budget.diff(scan.dir, [...scan.args, "--literal-pathspecs", "diff", ...DIFF_FLAGS, "-U3", scan.base, ...(scan.to ? [scan.to] : []), "--", ...(entry.oldPath ? [entry.oldPath] : []), path]);
       return page(none, parseDiff(out.stdout), from, !!out.truncated);
     }
     const now = this.readWorking(scan.dir, entry, TEXT_MAX, true), before = entry.oldSha ? await this.blobText(scan, entry.oldSha, budget) : null;
@@ -354,7 +358,7 @@ export class Changes {
     else base = head ?? (await budget.run(dir, ["hash-object", "-t", "tree", "--stdin"], { input: "" })).stdout.trim();
 
     const [raw, others] = await Promise.all([
-      budget.run(dir, [...args, "diff", ...DIFF_FLAGS, "--raw", "--no-abbrev", "-z", base, ...(to ? [to] : []), "--", "."]),
+      budget.diff(dir, [...args, "diff", ...DIFF_FLAGS, "--raw", "--no-abbrev", "-z", base, ...(to ? [to] : []), "--", "."]),
       to ? null : budget.run(dir, ["ls-files", "-o", "--exclude-standard", "-z", "--", ".", `:(exclude)${WORKTREES_DIR}`]),
     ]);
     const entries = parseRaw(raw.stdout, !!raw.truncated);
@@ -379,7 +383,7 @@ export class Changes {
     const files = await this.describe(scan, shown, budget);
     let sum: { added: number; removed: number } | null = null;
     if (all.length > shown.length || scan.truncated) {
-      const stat = (await budget.run(scan.dir, [...scan.args, "diff", ...DIFF_FLAGS, "--shortstat", scan.base, ...(scan.to ? [scan.to] : []), "--", "."])).stdout;
+      const stat = (await budget.diff(scan.dir, [...scan.args, "diff", ...DIFF_FLAGS, "--shortstat", scan.base, ...(scan.to ? [scan.to] : []), "--", "."])).stdout;
       sum = { added: Number(/(\d+) insertion/.exec(stat)?.[1] ?? 0), removed: Number(/(\d+) deletion/.exec(stat)?.[1] ?? 0) };
       for (const file of files.values()) if (scan.entries.get(file.path)!.untracked) sum.added += file.added ?? 0;
     }
@@ -402,8 +406,8 @@ export class Changes {
     const literal = entries.length === 1 ? ["--literal-pathspecs"] : [];
     const tracked = entries.some(e => !e.untracked), shas = [...new Set(entries.filter(e => !e.submodule).flatMap(e => [e.oldSha, e.newSha]).filter((sha): sha is string => !!sha))];
     const [stat, secret, filters, sizes] = await Promise.all([
-      tracked ? budget.run(dir, [...args, ...literal, "diff", ...DIFF_FLAGS, "--numstat", "-z", ...range]) : null,
-      tracked ? budget.run(dir, [...args, ...literal, "diff", ...DIFF_FLAGS, "--name-only", "-z", "-G", SECRET_TEXT, ...range]) : null,
+      tracked ? budget.diff(dir, [...args, ...literal, "diff", ...DIFF_FLAGS, "--numstat", "-z", ...range]) : null,
+      tracked ? budget.diff(dir, [...args, ...literal, "diff", ...DIFF_FLAGS, "--name-only", "-z", "-G", SECRET_TEXT, ...range]) : null,
       budget.run(dir, ["check-attr", "-z", "--stdin", "filter"], { input }),
       shas.length ? budget.run(dir, ["cat-file", "--batch-check=%(objectname) %(objectsize)"], { input: `${shas.join("\n")}\n` }) : null,
     ]);
@@ -446,7 +450,7 @@ export class Changes {
   /** 아직 커밋하지 않은 파일을 표시한다. */
   private async markUncommitted(scan: Scan, files: ChangeFile[], budget: Budget): Promise<void> {
     if (scan.scope === "open") { for (const file of files) file.uncommitted = true; return; }
-    const out = await budget.run(scan.dir, [...scan.args, "diff", ...DIFF_FLAGS, "--no-renames", "--name-only", "-z", "HEAD", "--", "."]);
+    const out = await budget.diff(scan.dir, [...scan.args, "diff", ...DIFF_FLAGS, "--no-renames", "--name-only", "-z", "HEAD", "--", "."]);
     const names = new Set(records(out.stdout, !!out.truncated));
     for (const file of files) if (names.has(file.path) || (file.oldPath && names.has(file.oldPath)) || scan.entries.get(file.path)!.untracked) file.uncommitted = true;
   }

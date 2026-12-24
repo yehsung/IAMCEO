@@ -9,8 +9,8 @@
 // - 쓰기는 라이브 홈의 서버만(§12-2, writesAllowed). 시험은 IAMCEO_WORKTREE_WRITES=1 을 명시해야 임시 저장소에 쓴다.
 // - 잠금 계약(§12-6): removeWorktree·recoverRemoving·safeToRemove·applyPendingFf·archiveWorktree 는 부르는 쪽이 프로젝트 잠금을 이미 잡았다고
 //   가정한다(스스로 잡지 않고 assertLocked 로 확인한다). 잠금을 잡는 것은 바깥 진입점(PUT·도구·틱·startManaged·닫기)뿐이다.
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync, appendFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, utimesSync, writeFileSync, appendFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { normalizeHome } from "./home-owner.ts";
 import { githubEnvironment } from "./gh-run.ts";
@@ -270,6 +270,28 @@ export class WorktreeGit {
   run(dir: string, args: string[], options: { timeoutMs?: number; read?: boolean; input?: string; env?: Record<string, string>; keep?: (record: string) => boolean } = {}): Promise<GitResult> {
     const env = { ...gitEnv(this.env, options.read !== false), ...options.env };
     return this.spawn([this.bin, "-C", dir, ...args], { timeoutMs: options.timeoutMs ?? WT_TIMEOUTS.other, env, ...(options.input !== undefined ? { input: options.input } : {}), ...(options.keep ? { keep: options.keep } : {}) });
+  }
+
+  /**
+   * 작업 폴더를 읽는 `git diff`. git 은 GIT_OPTIONAL_LOCKS=0 이어도 diff 끝에 index 를 새로 써서, 그 순간 팀장의 git add·commit 이 index.lock 에 걸려 실패한다.
+   * 그래서 index 의 사본을 보게 한다. 사본을 만들지 못하면 그냥 읽는다.
+   */
+  async diff(dir: string, args: string[], options: { timeoutMs: number; env?: Record<string, string> }): Promise<GitResult> {
+    const where = await this.run(dir, ["rev-parse", "--git-path", "index"], { timeoutMs: options.timeoutMs });
+    let copies: string | null = null, env = options.env;
+    try {
+      if (where.code === 0) try {
+        const original = resolve(dir, where.stdout.replace(/\n$/, ""));
+        copies = mkdtempSync(join(tmpdir(), "iamceo-index-"));
+        const copy = join(copies, "index");
+        copyFileSync(original, copy, constants.COPYFILE_FICLONE);
+        // 사본의 시각이 새것이면 index 를 쓴 순간에 바뀐 파일을 git 이 다시 읽지 않는다.
+        const second = Math.floor(statSync(original).mtimeMs / 1000);
+        utimesSync(copy, second, second);
+        env = { ...env, GIT_INDEX_FILE: copy };
+      } catch { /* 커밋이 없는 저장소에는 index 가 없다 */ }
+      return await this.run(dir, args, { ...options, ...(env ? { env } : {}) });
+    } finally { if (copies) rmSync(copies, { recursive: true, force: true }); }
   }
 
   /** 읽기 명령의 표준 출력을 바이트 그대로 준다(그림). 실패하거나 시간이 다 되거나 limit 를 넘으면 null. */

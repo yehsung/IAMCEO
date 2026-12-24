@@ -52,6 +52,8 @@ export interface AssignResult {
   verified: boolean | null;
   /** 맞았지만 버튼 글·짧은 글이라 '문맥 확인 필요'로 나갔다. */
   needsContext: boolean;
+  /** 0.4.0: 인용한 대표 글이 허락이 아니다(되풀이로 들어온 예약, 비서의 브리핑·제안에 한 맞장구 등). 그 밖에는 없다. */
+  limited?: true;
   /** 0.2.7 묶음 1: 급한 지시를 일하는 중인 팀장에게 줄 때 서버가 한 일('하던 턴 멈추고 넣기' 또는 기다림과 그 까닭). 그 밖에는 없다. */
   urgent?: UrgentOutcome;
   /** 0.2.7 묶음 1: 받는 팀장이 지금 하던 일을 시작한 때(일하는 중이라 기다릴 때만). */
@@ -561,7 +563,7 @@ export class MemberFlows {
     await this.port.pump(target.id);
     // 0.2.7 배포 전 확인(real-cli P1·P2): 턴은 끝났지만 Codex 백그라운드 프로그램 때문에 기다리면 '하던 일이 끝나면'이 아니라 그 사실을 알린다.
     const programs = urgent?.outcome === "background" || this.store.requireDelivery(delivery.id).status === "delivered" ? null : this.port.backgroundPrograms(this.store.requireMember(target.id));
-    return { delivery: this.store.requireDelivery(delivery.id), position, verified: quote?.verified ?? null, needsContext: quote ? quoteNeedsContext(quote) : false,
+    return { delivery: this.store.requireDelivery(delivery.id), position, verified: quote?.verified ?? null, needsContext: quote ? quoteNeedsContext(quote) : false, ...(source?.limit ? { limited: true as const } : {}),
       ...(urgent ? { urgent } : {}), ...(busy && urgent?.outcome !== "interrupted" ? { busySince } : {}), ...(programs ? { backgroundPrograms: programs } : {}),
       ...(requestIds.length ? { requestIds } : {}), ...(itemNotes.length ? { itemNotes } : {}) };
   }

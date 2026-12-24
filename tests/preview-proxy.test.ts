@@ -13,9 +13,11 @@ import type { PreviewTarget } from "../server/runs.ts";
 import type { ServerCapabilities } from "../shared/operations.ts";
 import type { LeftoverList, PreviewTicket, ProgramRun } from "../shared/types.ts";
 import { rejection } from "./fixtures/settle.ts";
-import { alive, cleanup, fakeTable, fixture, readyFor, STOP, until, useProgramCleanup } from "./programs-fixture.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
+import { alive, cleanup, fakeTable, fixture, STOP, until, useProgramCleanup } from "./programs-fixture.ts";
 
 useProgramCleanup();
+const ready = capabilities();
 
 /** 문에 붙어 CONNECT 한 줄을 보내고 첫 답을 받는다. */
 async function tunnel(ticket: Partial<PreviewTicket> & { proxyPort: number }, target?: string, auth?: string | null, host = "127.0.0.1") {
@@ -169,7 +171,6 @@ describe("문", () => {
 });
 
 async function served(hosts = ["127.0.0.1"]) {
-  readyFor("preview", "leftovers");
   const f = await fixture();
   const env = { IAMCEO_HOME: f.home, IAMCEO_PORT: "0" };
   updateConfigFile({ accessCode: "preview-code", hosts }, env);
@@ -257,12 +258,11 @@ describe("서버와 함께", () => {
     const f = await served();
     const preview = async () => (await f.api<ServerCapabilities>("GET", "/api/capabilities")).body.capabilities.preview;
     expect(await preview()).toBe(true);
-    const { V040_READY } = await import("../server/project-flow.ts");
-    (V040_READY as Record<string, boolean>).preview = false;
+    ready.preview = false;
     expect(await preview()).toBe(false);
     await projectFlows(f.store).set(f.project.id, { programs: false });
     await Bun.sleep(50);
-    (V040_READY as Record<string, boolean>).preview = true;
+    ready.preview = true;
     expect(await preview()).toBe(true);
   });
 });

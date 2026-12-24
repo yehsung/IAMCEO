@@ -1,16 +1,16 @@
 // 0.4.0(S5) 겹침: 작업본끼리 같은 파일을 고쳤을 때 총괄에게만, 깨우지 않고, 새로울 때만 알린다.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
-import { V040_READY } from "../server/project-flow.ts";
+import { Changes } from "../server/changes.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { worktreeOverlaps } from "../server/worktree-overlap.ts";
-import { spawnGit } from "../server/worktrees.ts";
+import { spawnGit, WorktreeGit } from "../server/worktrees.ts";
 import { commit, head, mergeWorld, until, write, type MergeWorld } from "./merge-fixture.ts";
 
 setDefaultTimeout(60_000);
-const ready = V040_READY as Record<string, boolean>, closers: (() => unknown)[] = [];
-beforeEach(() => { ready.mergeCards = true; });
-afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); ready.mergeCards = false; });
+const ready = capabilities(), closers: (() => unknown)[] = [];
+afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
 const LINES = "하나\n둘\n셋\n넷\n다섯\n여섯\n일곱\n여덟\n아홉\n";
 async function two(opts: Parameters<typeof mergeWorld>[1] = {}) {
@@ -91,4 +91,18 @@ test("준비되기 전에는 아무것도 재지 않는다. git 을 읽지 못�
   expect(worktreeOverlaps(t.store).of(t.pay.wt.id)).toEqual([]);
   expect(warnings(t)).toHaveLength(1);
   expect(head(t.work)).toBe(base);
+});
+
+test("재는 동안 팀장의 index 를 다시 쓰지 않는다(git add·commit 이 index.lock 에 걸리지 않게)", async () => {
+  const t = await two(), dir = t.login.wt.path;
+  // 내용은 같고 시각만 바뀐 파일이 있으면 git diff 는 읽기만 하는 환경에서도 index 를 새로 쓴다.
+  const file = join(dir, "src/화면.ts"), later = new Date(Date.now() + 5_000);
+  utimesSync(file, later, later);
+  const index = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-path", "index"]).stdout.toString().trim(), before = Bun.hash(readFileSync(index));
+  commit(t.pay.wt.path, { "src/화면.ts": LINES.replace("하나", "결제") }, "결제");
+  await measure(t);
+  expect(worktreeOverlaps(t.store).of(t.login.wt.id)).toEqual([]);
+  const changes = new Changes({ store: t.store, git: new WorktreeGit() });
+  expect((await changes.set(t.project.id, t.login.wt.id, "open")).files).toEqual([]);
+  expect(Bun.hash(readFileSync(index))).toBe(before);
 });

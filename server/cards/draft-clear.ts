@@ -70,7 +70,7 @@ export class DraftClear {
     if (this.checking) return;
     this.checking = true;
     try {
-      for (const project of this.port.store.listProjects()) if (this.port.store.secretaryModeOn(project.id)) for (const member of this.port.store.listMembers(project.id)) {
+      for (const project of this.port.store.secretaryProjects()) for (const member of this.port.store.listMembers(project.id)) {
         try { await this.look(member, now); } catch (error) { console.warn(`[draft] ${member.id}: 입력칸을 살피지 못했습니다:`, (error as Error).message); }
       }
     } finally { this.checking = false; }

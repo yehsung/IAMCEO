@@ -4,12 +4,11 @@ import { BRIEFING_REPLY_LINE } from "../server/opener-text.ts";
 import { BRIEFING_NOD_LIMIT } from "../server/opener-consent.ts";
 import { formatInstruction, type RequestSource } from "../server/delivery-text.ts";
 import { ownerMessageSource, requestSources } from "../server/schedule-consent.ts";
-import { HOUR, turnOn, world } from "./fixtures/openers.ts";
+import { HOUR, world } from "./fixtures/openers.ts";
 import { codeOf } from "./fixtures/schedule-rows.ts";
 import { until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-turnOn("briefing");
 
 /** 결재 하나를 실은 브리핑을 전한 뒤. */
 async function briefed(more: readonly string[] = [], extra: Record<string, unknown> = {}) {

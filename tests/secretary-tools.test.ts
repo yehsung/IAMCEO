@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { CONDUCTOR_TOOLS, PM_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, type Member } from "../shared/types.ts";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
+import { withoutNewFeatures } from "./fixtures/capabilities.ts";
 import { ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
 
 const props = (tools: { name: string; inputSchema: unknown }[], name: string) =>
@@ -22,13 +23,14 @@ describe("S8 도구 목록", () => {
     const t = await secretaryOn({ settingRows: { checks: { items: "off", text: "off" } } });
     const worker = await withWorker(t);
     const tools = async (m: Member) => t.orch.listAgentTools(t.store.requireMember(m.id));
-    expect((await tools(t.secretary)).map(x => x.name)).toEqual([...SECRETARY_TOOLS]);
+    expect((await tools(t.secretary)).map(x => x.name)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk"]);
+    expect(await withoutNewFeatures(async () => (await tools(t.secretary)).map(x => x.name))).toEqual([...SECRETARY_TOOLS]);
     expect(SECRETARY_TOOLS).toEqual(["post", "board", "request", "requests", "rule", "decision_answer"]);
     expect((await tools(t.pm)).map(x => x.name)).toEqual([...WORKER_TOOLS, ...CONDUCTOR_TOOLS.filter(n => n !== "rule"), "owner_notify"]);
     expect(PM_TOOLS).toEqual(["owner_notify", "request_items"]);
-    expect((await tools(worker)).map(x => x.name)).toEqual([...WORKER_TOOLS]);
+    expect((await tools(worker)).map(x => x.name)).toEqual([...WORKER_TOOLS, "run"]);
     // PM 의 team_assign 은 request_id 를 받는다. 비서의 rule·post 는 비서 판이다.
-    expect(props(await tools(t.pm), "team_assign")).toEqual(["member", "text", "user_quote", "parallel", "urgent", "attachments", "request_id"]);
+    expect(props(await tools(t.pm), "team_assign")).toEqual(["member", "text", "user_quote", "parallel", "urgent", "attachments", "request_id", "amends"]);
     expect(props(await tools(t.pm), "owner_notify")).toEqual(["kind", "title", "body", "request_id", "decision_id", "urgent"]);
     // 0.3.1(T13): 비서의 rule 은 kind decision 을 요청에 묶는 request_id 를 받는다.
     expect(props(await tools(t.secretary), "rule")).toEqual(["action", "kind", "text", "reason", "supersedes", "request_id", "id", "source_message_id", "user_quote"]);
@@ -40,7 +42,7 @@ describe("S8 도구 목록", () => {
     // 0.3.1(C2·C3): request 는 reply(대표에게 할 한 줄)를 받고 action 에 amend 가 있다.
     expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "request_id", "reply"]);
     expect(props(await tools(t.secretary), "requests")).toEqual(["request_id"]);
-    expect(props(await tools(t.secretary), "decision_answer")).toEqual(["decision_id", "choice", "note", "items", "source_message_id"]);
+    expect(props(await tools(t.secretary), "decision_answer")).toEqual(["decision_id", "choice", "note", "items", "source_message_id", "user_quote"]);
 
     const off = await started();
     const lead = off.store.requireMember(off.pm.id);

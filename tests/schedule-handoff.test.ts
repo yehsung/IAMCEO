@@ -1,7 +1,7 @@
 // 0.4.0 예약한 말이 비서를 지나 PM 과 팀장에게 닿을 때의 글: 예약한 시각에 들어온 글, 놓치거나 지운 뒤 대표가 지금 하라고 한 글, 항목만으로 맡긴 글. 시험 글은 지어낸 것이다.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { checksBook } from "../server/checks/book.ts";
-import { V040_READY } from "../server/project-flow.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import type { ScheduleRunner } from "../server/schedule-runs.ts";
 import { schedules } from "../server/schedules.ts";
 import type { Message, Schedule } from "../shared/types.ts";
@@ -9,9 +9,6 @@ import { codeOf, DAILY, reserve, textsOf } from "./fixtures/schedule-rows.ts";
 import { secretaryOn, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-const ready = V040_READY as Record<string, boolean>;
-beforeEach(() => { ready.schedules = true; });
-afterEach(() => { ready.schedules = false; });
 
 const HOUR = 3_600_000, DEPLOY = "내일 아침 9시에 결제 화면을 배포해 줘", SALES = "내일 아침 9시에 매출 정리해 줘", LOGIN = "로그인 화면을 지금 고쳐 줘";
 const CONFIRMED = "사용자 요청(원문, 서버 확인)", CONTEXT = "사용자 요청(문맥 확인 필요)", SKIPPED = "예약으로 따로 잡은 말";

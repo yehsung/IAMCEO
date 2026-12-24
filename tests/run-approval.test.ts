@@ -6,14 +6,13 @@ import { projectFlows } from "../server/project-flow.ts";
 import { ProgramRuns } from "../server/runs.ts";
 import { ProgramServices } from "../server/program-services.ts";
 import { serverCards } from "../server/server-cards.ts";
-import { cleanup, readyFor, STOP, useProgramCleanup } from "./programs-fixture.ts";
+import { cleanup, STOP, useProgramCleanup } from "./programs-fixture.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
 useProgramCleanup();
 
 const COMMAND = "sleep 300";
 async function asked() {
-  readyFor("programs");
   const t = await withPrograms(), worker = await withWorker(t);
   mkdirSync(join(t.work, "안"));
   const start = (command = COMMAND, extra: Record<string, unknown> = {}) => t.programs.runs.start(t.store.requireMember(worker.id), { name: "watch", command, screen: false, ...extra });

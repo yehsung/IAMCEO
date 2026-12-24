@@ -1,15 +1,12 @@
 // 0.4.0 기억의 앱 경로 셋과 설정, Message.ownerMemory. 모양은 앱과 함께 읽는 tests/fixtures/owner-memory.json 으로 본다.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { V040_READY } from "../server/project-flow.ts";
+import { expect, setDefaultTimeout, test } from "bun:test";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { takeMemoryNotice } from "../server/project-rules.ts";
 import type { MessageOwnerMemory } from "../shared/types.ts";
 import shapes from "./fixtures/owner-memory.json";
 import { httpApi, secretaryOn, setup } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-const ready = V040_READY as Record<string, boolean>;
-beforeEach(() => { ready.ownerMemory = true; });
-afterEach(() => { ready.ownerMemory = false; });
 type T = ReturnType<typeof setup>;
 async function api(t: T) {
   const request = await httpApi(t);

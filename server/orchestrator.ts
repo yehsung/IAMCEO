@@ -5130,7 +5130,8 @@ export class Orchestrator implements OrchestratorApi {
     if (!amends && !input.urgent) return result;
     const waiting = this.store.getDelivery(result.delivery.id);
     if (!waiting || waiting.status !== "queued" && waiting.status !== "held") return result;
-    if (result.verified === true) this.interject.offer(waiting);
+    // 예약으로 들어온 되풀이 글이나 비서가 먼저 건 말에 한 맞장구는 하던 일을 고치라는 말이 아니다. 턴이 끝난 뒤 그 까닭과 함께 들어간다.
+    if (result.verified === true && !result.limited) this.interject.offer(waiting);
     return amends && result.position > 0 && !result.urgent ? { ...result, amended: this.interject.soon(waiting) ? "soon" : "turn_end" } : result;
   }
 

@@ -267,9 +267,9 @@ test("실제 v2 포트가 모두 연결될 때만 operations/delivery/push를 �
   // decisionRecord·decisionReanswer·secretaryChat(0.3.1): 결정 기록 쓰기·결재 다시 답하기·비서 대화 칸(R1·R3·R4·R5)이 들어와 true 다.
   const expected = { contractVersion: 2, capabilities: { paging: true, archive: true, realtime: true, delivery: true, push: false, operations: true, revisions: true,
     windowedState: true, archiveLite: true, secretaryMode: true, hostStatus: true, worktrees: true, decisionRecord: true, decisionReanswer: true, secretaryChat: true, secretaryCharacters: true, glance: true, glancePush: false, requestItems: true, syncParts: true,
-      // 0.4.0: 새 기능은 저마다 기능이 실제로 될 때까지 false 다(server/project-flow.ts V040_READY).
-      interject: false, provisionalDecisions: false, buildQueue: false, changes: false, mergeCards: false, checkpoints: false, github: false, programs: false, preview: false, leftovers: false, ownerAddress: true, schedules: false, hqSecretary: false,
-      briefing: false, suggestions: false, ownerMemory: false } };
+      // 0.4.0: 새 기능은 모두 된다(server/project-flow.ts V040_READY).
+      interject: true, provisionalDecisions: true, buildQueue: true, changes: true, mergeCards: true, checkpoints: true, github: true, programs: true, preview: true, leftovers: true, ownerAddress: true, schedules: true, hqSecretary: true,
+      briefing: true, suggestions: true, ownerMemory: true } };
   const seq = f.bus.seq;
   const diagnostics = spyOn(f.orch, "runtimeInfo");
   try {

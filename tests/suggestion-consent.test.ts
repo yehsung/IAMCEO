@@ -9,13 +9,12 @@ import { CONFIRM_FRESH_MS, SHORT_CONFIRM_MAX } from "../server/secretary-asked.t
 import { secretaryBook } from "../server/secretary-book.ts";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import type { SuggestionFacts } from "../server/suggestions.ts";
-import { HOUR, iso, offer, turnOn } from "./fixtures/openers.ts";
+import { HOUR, iso, offer } from "./fixtures/openers.ts";
 import { codeOf, textsOf } from "./fixtures/schedule-rows.ts";
 import { commit, mergeWorld } from "./merge-fixture.ts";
 import { secretaryOn, until, withWorker } from "./secretary-fixture.ts";
 
 setDefaultTimeout(30_000);
-turnOn("suggestions");
 const closers: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 

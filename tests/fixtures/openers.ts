@@ -1,9 +1,8 @@
-// 비서가 먼저 거는 말의 시험이 함께 쓰는 틀: 능력 켜기, 브리핑 시각 맞추기, 틱 한 번, 요청·결재 한 줄, 비서 턴 끝내기. 시험 글은 지어낸 것이다.
-import { afterEach, beforeEach } from "bun:test";
+// 비서가 먼저 거는 말의 시험이 함께 쓰는 틀: 브리핑 시각 맞추기, 틱 한 번, 요청·결재 한 줄, 비서 턴 끝내기. 시험 글은 지어낸 것이다.
 import type { RunnerEvent } from "../../server/runner/types.ts";
 import { briefings } from "../../server/opener-consent.ts";
 import { openers, type OpenersPort } from "../../server/openers.ts";
-import { PROJECT_FLOW_KEY, V040_READY } from "../../server/project-flow.ts";
+import { PROJECT_FLOW_KEY } from "../../server/project-flow.ts";
 import { secretaryBook } from "../../server/secretary-book.ts";
 import type { Store } from "../../server/store.ts";
 import type { SuggestionFacts } from "../../server/suggestions.ts";
@@ -12,12 +11,6 @@ import { secretaryOn, until } from "../secretary-fixture.ts";
 
 export const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const iso = (ms: number): string => new Date(ms).toISOString();
-/** 이 파일의 시험 동안 능력을 켠다. */
-export function turnOn(...keys: string[]): void {
-  const ready = V040_READY as Record<string, boolean>;
-  beforeEach(() => { for (const key of keys) ready[key] = true; });
-  afterEach(() => { for (const key of keys) ready[key] = false; });
-}
 
 type Base = Awaited<ReturnType<typeof secretaryOn>>;
 /** 브리핑 시각이 minutesAgo 분 전인 프로젝트. 판을 올린 뒤의 첫 기동은 이미 지난 것으로 둔다. */

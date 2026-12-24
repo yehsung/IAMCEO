@@ -1,5 +1,5 @@
 // 0.4.0(S7) GitHub: 올리기·PR 은 대표가 누른 카드로만, 카드의 커밋만. gh 와 GitHub 은 가짜다(PATH 앞의 gh·git 이 임시 저장소로 보낸다). 진짜 GitHub 에 닿지 않는다.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,15 +9,15 @@ import { captureGh } from "../server/gh-run.ts";
 import { configEntries, repoOfUrl, rewriteUrl } from "../server/github-link.ts";
 import { cutLog, WATCH } from "../server/github-watch.ts";
 import { pushFailureLine } from "../server/worktrees.ts";
-import { projectFlows, V040_READY } from "../server/project-flow.ts";
+import { projectFlows } from "../server/project-flow.ts";
+import { capabilities } from "./fixtures/capabilities.ts";
 import { renderRole } from "../server/roles.ts";
 import { serverCards } from "../server/server-cards.ts";
 import { api, commit, git, head, hook, mergeWorld, ok, until, write } from "./merge-fixture.ts";
 
 setDefaultTimeout(60_000);
-const ready = V040_READY as Record<string, boolean>, closers: (() => unknown)[] = [], URL_ = "https://github.com/acme/web.git", TOKEN = "gho_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234";
-beforeEach(() => { ready.github = true; });
-afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); ready.github = false; });
+const ready = capabilities(), closers: (() => unknown)[] = [], URL_ = "https://github.com/acme/web.git", TOKEN = "gho_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234";
+afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
 interface Fake {
   offline?: boolean; signedOut?: boolean; private?: boolean; push?: boolean; name?: string; remaining?: number;
@@ -121,7 +121,7 @@ async function world(opts: { pushed?: boolean; files?: Record<string, string>; o
   const push = async () => { const r = await tool({ action: "push", summary: "첫 화면이 빨라집니다" }); expect(r.isError).toBeFalsy(); return card(); };
   const pr = async (member = "pay", extra: Record<string, unknown> = {}) => { const r = await tool({ action: "pr", member, title: "결제 버튼", summary: "결제 화면에 버튼이 생깁니다", ...extra }); expect([r.isError, r.text]).toEqual([undefined, r.text]); return card(); };
   const tick = async (ms = 0) => { ahead += ms; await t.orch.github.watch.tick(); };
-  const rest = async (member: Parameters<typeof t.endTurn>[0]) => { do { if (t.runner.isBusy(member.id)) await t.endTurn(member); await Bun.sleep(40); } while (t.runner.isBusy(member.id) || t.store.requireMember(member.id).status === "working"); };
+  const rest = async (member: Parameters<typeof t.endTurn>[0]) => { do { if (t.runner.isBusy(member.id)) await t.endTurn(member); await Bun.sleep(40); } while (t.runner.isBusy(member.id) || t.store.requireMember(member.id).status === "working" || t.store.listPending(member.id).some(d => d.wake)); };
   const status = async () => await (await http("GET", "github")).json() as GitHubStatus;
   return { ...t, gh, http, cards, pm, tool, open, card, press, push, pr, tick, rest, status };
 }

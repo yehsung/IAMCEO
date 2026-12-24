@@ -2155,6 +2155,11 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   secretaryModeOn(projectId: string): boolean {
     return this.getSecretaryMode(projectId).enabled;
   }
+  /** 비서 모드가 켜진 프로젝트(보관한 것과 본사 제외, listProjects 차례). 틱마다 묻는 자리에서 모든 프로젝트를 조립하지 않게 한다. */
+  secretaryProjects(): { id: string; runnerEnabled: boolean }[] {
+    const map = this.secretaryModeMap();
+    return this.rows("SELECT id, runner_enabled FROM projects WHERE archived = 0 AND is_hq = 0 ORDER BY created_at, rowid").filter(r => map[r.id]?.enabled === true).map(r => ({ id: r.id, runnerEnabled: !!r.runner_enabled }));
+  }
 
   /**
    * 비서 모드 설정을 저장한다(세션 띄우기·잠재우기는 Orchestrator.setSecretaryMode). 본사(HQ, 또는 본사 AI 가 있는 프로젝트)는 켤 수 없다.
@@ -4548,7 +4553,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   listMessagesAround(projectId: string, messageId: string, limit = 41): Message[] {
-    this.requireProject(projectId);
+    // 있는지만 본다. 프로젝트를 통째로 조립하면 설정을 읽는 쿼리가 스물 넘게 든다.
+    if (!this.row("SELECT 1 FROM projects WHERE id = ?", projectId)) this.requireProject(projectId);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ApiError(400, "대화 조회 조건이 잘못되었습니다", "INVALID_MESSAGE_PAGE_QUERY");
     const anchor = this.requireMessage(messageId);
     if (anchor.projectId !== projectId) throw new ApiError(404, "메시지를 찾을 수 없습니다", "message_not_found");

@@ -1,5 +1,5 @@
 // 0.4.0(S2): 답이 없는 결재를 추천안으로 먼저 하기. 실행기는 가짜(띄울 때 providerLaunch 로 막기 훅 설정을 실제로 만든다), 저장소·펌프·도구는 진짜, git 은 임시 저장소다.
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ import type { AskInput } from "../server/flows/member.ts";
 import { ProvisionalFlows, RESTART_GRACE_MS } from "../server/flows/provisional.ts";
 import { startServer } from "../server/http.ts";
 import { Orchestrator } from "../server/orchestrator.ts";
-import { projectFlows, V040_READY } from "../server/project-flow.ts";
+import { projectFlows } from "../server/project-flow.ts";
 import { provisionalBook } from "../server/provisional-book.ts";
 import { PushEventRecorder } from "../server/push/events.ts";
 import { PushStore } from "../server/push/store.ts";
@@ -24,9 +24,6 @@ import { ApiError, Store } from "../server/store.ts";
 import { WorktreeGit } from "../server/worktrees.ts";
 
 setDefaultTimeout(60_000);
-const ready = V040_READY as { provisionalDecisions: boolean };
-beforeAll(() => { ready.provisionalDecisions = true; });
-afterAll(() => { ready.provisionalDecisions = false; });
 
 class FakeRunner implements Runner {
   store!: Store;
@@ -651,9 +648,6 @@ describe("닫힘", () => {
 });
 
 describe("반영 카드", () => {
-  const cardsReady = V040_READY as { mergeCards: boolean };
-  beforeAll(() => { cardsReady.mergeCards = true; });
-  afterAll(() => { cardsReady.mergeCards = false; });
   test("먼저 한 일이 정해지기 전에는 올리지 못하고, 올려 둔 카드를 눌러도 들어가지 않는다", async () => {
     const t = await setup(), { serverCards } = await import("../server/server-cards.ts");
     const askMerge = () => t.call(t.lead, "team_merge", { member: "pay", ask: true, summary: "정렬이 바뀝니다" });
@@ -720,6 +714,28 @@ describe("기다리게 하기", () => {
     const off = await t.call(secretary, "decision_answer", { ...args, hold: true });
     expect(off).toMatchObject({ isError: true });
     expect(t.card(id).status).toBe("open");
+  });
+
+  test("브리핑 뒤의 맞장구는 추천안으로 먼저 하는 일을 확정하지 않고, '기다려'는 결재가 여럿이어도 세운다", async () => {
+    const t = await setup({ secretary: true }), id = (await t.ask()).decision.id, secretary = t.store.getSecretary(t.project.id)!;
+    await t.ask({ title: "버튼 색", options: [{ k: "b", label: "파랑" }, { k: "r", label: "빨강" }], rec: "b" });
+    const brief = (title: string) => {
+      const said = t.store.createMessage({ projectId: t.project.id, memberId: secretary.id, who: secretary.name, kind: "알림", body: `오늘 정해 주실 건 ${title}이에요.` });
+      t.store.db.query("INSERT OR REPLACE INTO secretary_openers (id, project_id, kind, key, local_date, state, facts_json, message_id, created_at, updated_at) VALUES ('op_1', ?, 'briefing', '2026-12-24', '2026-12-24', 'sent', ?, ?, 1, 1)")
+        .run(t.project.id, JSON.stringify({ at: 1, decide: t.store.listOpenDecisions(t.project.id).map(d => d.id) }), said.id);
+    };
+    const reply = async (body: string, args: Record<string, unknown>) => {
+      brief("두 가지"); await Bun.sleep(2);
+      const said = t.store.createMessage({ projectId: t.project.id, mine: true, who: "나", kind: "나", body });
+      return (await t.call(secretary, "decision_answer", { decision_id: id, source_message_id: said.id, ...args })).isError ?? false;
+    };
+    for (const body of ["응", "그렇게 해 줘"]) {
+      expect(await reply(body, { choice: "new" })).toBe(true);
+      expect(await reply(body, { hold: true })).toBe(true);
+    }
+    expect(t.card(id)).toMatchObject({ status: "open", provisional: { state: "waiting" } });
+    expect(await reply("기다려", { hold: true })).toBe(false);
+    expect(t.card(id)).toMatchObject({ status: "open", provisional: { state: "held" } });
   });
 
   test("도구의 칸은 켠 프로젝트에만 있다", async () => {

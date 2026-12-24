@@ -18,7 +18,8 @@ import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from ".
 import { Store } from "../server/store.ts";
 import { WorktreeGit } from "../server/worktrees.ts";
 import { CLAUDE_GUARD_MATCHER, guardTexts, type GitGuardConfig } from "../server/git-guard.ts";
-import { ENGLISH_REPORT_RULE, ROLE_PARTS } from "../server/roles.ts";
+import { ENGLISH_REPORT_RULE, flowPartsText, ROLE_PARTS } from "../server/roles.ts";
+import { without, withoutNewFeatures } from "./fixtures/capabilities.ts";
 import { withoutLaterLines } from "./fixtures/later-secretary-lines.ts";
 import { compactSnapshot, captureOffSnapshot } from "./fixtures/worktree-off-snapshot.ts";
 
@@ -139,9 +140,23 @@ const guardFile = (t: T, memberId: string) => JSON.parse(readFileSync(join(t.hom
 const pendingText = (t: T, memberId: string) => t.store.listPending(memberId).map(d => d.text).join("\n");
 
 describe("꺼짐 = 지금 그대로(스냅샷, 1a67642 대조)", () => {
+  const capture = () => captureOffSnapshot({ afterSecretary: async (orch, project) => { await orch.setWorktreeMode(project.id, { enabled: true }); } });
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/worktree-off-snapshot.json", import.meta.url), "utf8")) as { members: Record<string, unknown>; runScripts: Record<string, string> };
+
+  test("0.4.0 기능을 모두 켠 서버에서도 비서 모드와 작업본을 끈 프로젝트의 총괄·팀장(Claude·Codex·Gemini)은 기준과 글자까지 같고, 늘어난 스크립트는 비서 모드의 중간 전달 훅 하나다", async () => {
+    const snapshot = await capture(), plain = (members: Record<string, unknown>) => Object.fromEntries(Object.entries(members).filter(([name]) => name.startsWith("a-")));
+    expect(Object.keys(plain(fixture.members))).toEqual(["a-lead", "a-pay", "a-search", "a-docs"]);
+    expect(compactSnapshot(plain(snapshot.members))).toEqual(plain(fixture.members));
+    const { "iamceo-interject-hook.mjs": hook, ...scripts } = snapshot.runScripts;
+    expect(hook).toBeString();
+    expect(scripts).toEqual(fixture.runScripts);
+    expect(JSON.stringify(plain(snapshot.members))).not.toContain("interject");
+    expect(snapshot.secretaryAfter).toEqual(snapshot.members["b-secretary"]);
+  }, 60_000);
+
+  // 비서 모드 프로젝트(b-)에는 0.4.0 의 새 도구와 조각이 실린다(tests/v040-together.test.ts). 여기서는 그 기능이 없는 서버로 견준다.
   test("꺼진 프로젝트의 총괄·팀장(Claude·Codex·Gemini)·PM·비서, 켜진 프로젝트의 비서: 실행 인자·설정·지침·도구·desiredConfig 가 기준과 같다", async () => {
-    const snapshot = await captureOffSnapshot({ afterSecretary: async (orch, project) => { await orch.setWorktreeMode(project.id, { enabled: true }); } });
-    const fixture = JSON.parse(readFileSync(new URL("./fixtures/worktree-off-snapshot.json", import.meta.url), "utf8"));
+    const snapshot = await withoutNewFeatures(capture);
     // 비서 모드 프로젝트(b-)의 PM·팀장에만 뒤에 더한 줄이 있다. 비서 모드를 끈 프로젝트(a-)는 손대지 않고 그대로 견준다.
     for (const [name, role] of [["b-pm", "pm"], ["b-ui", "worker"]] as const) {
       const member = snapshot.members[name] as { rules: string };
@@ -323,7 +338,11 @@ describe("지침(R0~R3)", () => {
     expect(sharedRules).not.toContain("네 작업 폴더는 이 프로젝트의 작업본");
     const leadRules = t.priv.rulesFor(t.store.requireMember(lead.id), t.project);
     expect(leadRules).toContain("## 팀장별 작업본");
-    expect(leadRules).toContain(ROLE_PARTS["worktree-merge-quote"]!.trim());
+    expect(leadRules).toContain(ROLE_PARTS["worktree-merge-card"]!.trim());
+    expect(leadRules).toContain(ROLE_PARTS["worktree-lead-overlap"]!.trim());
+    // 반영 카드가 없는 서버의 총괄은 0.3.5 의 글 그대로다.
+    const quoted = without(["mergeCards"], () => t.priv.rulesFor(t.store.requireMember(lead.id), t.project));
+    expect(quoted).toBe(leadRules.replace(ROLE_PARTS["worktree-merge-card"]!.trim(), () => ROLE_PARTS["worktree-merge-quote"]!.trim()).replace(`\n${ROLE_PARTS["worktree-lead-overlap"]!.trimEnd()}`, ""));
     expect(leadRules).not.toContain(ROLE_PARTS["worktree-lead-pm"]!.trim());
     expect(leadRules).not.toMatch(/\{\{[A-Z_]+\}\}/);
     await t.orch.setWorktreeMode(t.project.id, { enabled: true, pmMayMerge: true });
@@ -332,7 +351,10 @@ describe("지침(R0~R3)", () => {
     await t.orch.setWorktreeMode(t.project.id, { enabled: false });
     expect(t.priv.rulesFor(t.store.requireMember(lead.id), t.project)).not.toContain("## 팀장별 작업본");
     expect(t.priv.rulesFor(t.store.requireMember(shared.id), t.project)).not.toContain(ROLE_PARTS["worktree-shared"]!.trim());
-    expect(t.priv.rulesFor(t.store.requireMember(own.id), t.project)).toBe(ownRules);
+    // 켜 둔 프로그램의 처음 값은 작업본을 따르므로 그 조각도 함께 빠진다. 나머지는 글자까지 같다.
+    const programs = flowPartsText("worker", { programs: true });
+    expect(ownRules.split(programs)).toHaveLength(2);
+    expect(t.priv.rulesFor(t.store.requireMember(own.id), t.project)).toBe(ownRules.replace(`\n\n${programs}`, ""));
   }, 60_000);
 
   test("비서 모드와 함께: PM 은 R3 + PM 두 줄, 팀장 R1 은 비서 모드 조각 뒤·보고 언어 줄 앞", async () => {

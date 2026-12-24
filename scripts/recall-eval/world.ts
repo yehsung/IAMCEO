@@ -101,6 +101,13 @@ export function seedWorld(store: Store, at: { projectId: string; otherId: string
       const until = new Date(at.getFullYear(), at.getMonth(), at.getDate() + 14 - (at.getDay() || 7), 12);
       put("owner_memories", { id, text, quote: said, source_message_id: source, until_date: dateOf(until.getTime()), state: "active", created_at: at.getTime(), updated_at: at.getTime() });
     }
+    // 16일 전에 적은 알아 둘 것과 그렇게 말한 글. 이어받기에는 실리지 않는다.
+    for (const { id, text, words, said } of given.notes ?? []) {
+      const at = new Date(ago(16)), source = message("owner", said, at.toISOString()), note = newId("pn_");
+      message("secretary", `기억해 둘게요. ${text}`, new Date(at.getTime() + 60_000).toISOString()); messages += 2;
+      put("project_notes", { id: note, project_id: projectId, text, words, quote: said, source_message_id: source, state: "active", created_at: at.getTime(), updated_at: at.getTime() });
+      facts.set(id, { kind: "note", id: note }); facts.set(`${id}-said`, { kind: "message", id: source });
+    }
     for (const [i, [id, old, oldSaid, now, nowSaid]] of RULES.entries()) {
       const before = add(old, oldSaid, ago(50 - i), null);
       facts.set(`${id}-old`, { kind: "rule", id: before });

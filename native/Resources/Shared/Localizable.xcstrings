@@ -32394,6 +32394,237 @@
         }
       }
     },
+    "PM 보고만 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM reports only"
+          }
+        }
+      }
+    },
+    "%@ · 결재 %lld건 · 상세 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · decisions: %2$lld · view details"
+          }
+        }
+      }
+    },
+    "%@ · 상세 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · view details"
+          }
+        }
+      }
+    },
+    "기록 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See record"
+          }
+        }
+      }
+    },
+    "답하기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply"
+          }
+        }
+      }
+    },
+    "대화에서 이 말 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See this message in the chat"
+          }
+        }
+      }
+    },
+    "명부에서 빠진 팀장의 보고와 팀 운영 기록까지 봅니다" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes reports from staff no longer on the roster and team operation records"
+          }
+        }
+      }
+    },
+    "보낸 글 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See sent message"
+          }
+        }
+      }
+    },
+    "보류된 말이 있습니다" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A message is on hold"
+          }
+        }
+      }
+    },
+    "상세 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View details"
+          }
+        }
+      }
+    },
+    "서버가 받았습니다. CLI에 들어갔는지는 보낸 글의 전달 상태로 확인하세요." : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server received it. Check the sent message's delivery status to see whether it reached the CLI."
+          }
+        }
+      }
+    },
+    "쓰던 글 이어 쓰기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue draft"
+          }
+        }
+      }
+    },
+    "이전 것 더 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show earlier"
+          }
+        }
+      }
+    },
+    "전달되지 않은 말이 있는 사람 %lld명" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People with undelivered messages: %lld"
+          }
+        }
+      }
+    },
+    "전달하지 못한 말이 있습니다" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A message couldn't be delivered"
+          }
+        }
+      }
+    },
+    "직접 보낸 말" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent directly by you"
+          }
+        }
+      }
+    },
+    "최근 보고" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent reports"
+          }
+        }
+      }
+    },
+    "최근 보고 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See latest report"
+          }
+        }
+      }
+    },
+    "켜면 대표님 말은 비서가 받아 바로 답하고, 일은 PM(지금의 총괄)에게 넘깁니다. PM과 팀장의 보고는 팀 화면에서 봅니다." : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When on, the assistant takes what you say and answers right away, and hands the work to the PM (the current lead). Reports from the PM and staff are on the Team screen."
+          }
+        }
+      }
+    },
+    "팀 전체 기록" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All team records"
+          }
+        }
+      }
+    },
+    "팀 전체 기록 보기" : {
+      "comment" : "팀 소식 칸과 팀장 대화방을 없앤 화면(지난 기록 찾기를 켠 비서 모드)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View all team records"
+          }
+        }
+      }
+    },
     "팀장이 끝냈다고 보고했고, PM이 정리하는 중입니다" : {
       "comment" : "0.3.1 비서 화면(명세 §5 A3·A4·A8·A9·A11·A12)",
       "localizations" : {
@@ -38956,6 +39187,325 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "결정"
+          }
+        }
+      }
+    },
+    "오른쪽 칸 닫기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close side panel"
+          }
+        }
+      }
+    },
+    "오른쪽 칸 열기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open side panel"
+          }
+        }
+      }
+    },
+    "아잉이로 돌아가기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to Aing"
+          }
+        }
+      }
+    },
+    "지금 하는 일 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show current work"
+          }
+        }
+      }
+    },
+    "%@, 팀 대화에 볼 것이 있음" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, something to check in team chats"
+          }
+        }
+      }
+    },
+    "오른쪽 칸을 닫은 뒤 첨부해 주세요" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close the side panel to attach files"
+          }
+        }
+      }
+    },
+    "보관함…" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive…"
+          }
+        }
+      }
+    },
+    "iPhone 연결…" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 뼈대",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect iPhone…"
+          }
+        }
+      }
+    },
+    "내 할 일" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My to-dos"
+          }
+        }
+      }
+    },
+    "업무 모두 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show all work"
+          }
+        }
+      }
+    },
+    "모두 보기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all"
+          }
+        }
+      }
+    },
+    "새 자료" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New files"
+          }
+        }
+      }
+    },
+    "지금 하실 일이 없습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing needs you right now"
+          }
+        }
+      }
+    },
+    "쉬는 중 %lld명" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld idle"
+          }
+        }
+      }
+    },
+    "아직 끝난 요청이 없습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No finished requests yet"
+          }
+        }
+      }
+    },
+    "%@ 한도를 %@ 썼습니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 지금·현황 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ limit %@ used"
+          }
+        }
+      }
+    },
+    "추천" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recommended"
+          }
+        }
+      }
+    },
+    "오른쪽에 열림" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open on the right"
+          }
+        }
+      }
+    },
+    "결재한 항목 %lld" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld answered"
+          }
+        }
+      }
+    },
+    "추천대로 모두 결정" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use all recommendations"
+          }
+        }
+      }
+    },
+    "각 결재의 추천대로 결정합니다" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each decision uses its recommended option"
+          }
+        }
+      }
+    },
+    "추천이 없거나 직접 고른 %lld건은 따로 결정해 주세요" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decide the %lld without a recommendation, or with your own pick, separately"
+          }
+        }
+      }
+    },
+    "열어서 확인할 것" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs a closer look"
+          }
+        }
+      }
+    },
+    "고르기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick"
+          }
+        }
+      }
+    },
+    "결정하기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decide"
+          }
+        }
+      }
+    },
+    "다음 결재" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next decision"
+          }
+        }
+      }
+    },
+    "펼쳐짐" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expanded"
+          }
+        }
+      }
+    },
+    "키로 다시 고르기" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 결재함 칸. 앞에 esc 자판 그림이 온다",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "to choose again"
+          }
+        }
+      }
+    },
+    "확인할 일 %lld건" : {
+      "comment" : "0.4.1 Mac 세 칸 화면: 왼쪽 목록 배지의 설명",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld to check"
           }
         }
       }

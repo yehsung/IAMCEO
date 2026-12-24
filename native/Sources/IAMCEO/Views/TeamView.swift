@@ -88,10 +88,11 @@ private struct TeamDetailPresentation: ViewModifier {
 
 /// The surface under a list of the team screen: a card. iPhone 깔끔: the rows sit straight on the white page.
 struct TeamListSurface<Content: View>: View {
+    @Environment(\.sidePanel) private var panel
     @ViewBuilder var content: Content
 
     var body: some View {
-        if teamBareLists {
+        if teamBareLists || panel != nil {
             content.frame(maxWidth: .infinity, alignment: .leading)
         } else {
             // Web .tm-work__list: radius 18, padding 4 14.
@@ -110,7 +111,7 @@ struct TeamDivider: View {
 
 // MARK: - Start panel
 
-private struct TeamStartPanel: View {
+struct TeamStartPanel: View {
     @Environment(AppStore.self) private var store
     let project: Project
     let hasMembers: Bool
@@ -181,9 +182,11 @@ private struct TeamStartPanel: View {
 
 // MARK: - Work list
 
-private struct TeamWorkList: View {
+struct TeamWorkList: View {
     @Environment(AppStore.self) private var store
     @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.sidePanel) private var panel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let work: [WorkItem]
     /// nil = 전체 (everything not done).
     @State private var filter: WorkSection?
@@ -191,7 +194,7 @@ private struct TeamWorkList: View {
     private static let limit = 8
 
     var body: some View {
-        let _ = followRelativeTimes(store, visible: tabVisible)
+        let _ = followRelativeTimes(panel == nil ? store : nil, visible: tabVisible)
         let active = effectiveFilter
         let items = visible(active)
         let shown = showAll ? items : Array(items.prefix(Self.limit))
@@ -223,7 +226,7 @@ private struct TeamWorkList: View {
                     }
                     if items.count > shown.count {
                         TeamDivider()
-                        Button { withAnimation(.easeOut(duration: 0.2)) { showAll = true } } label: {
+                        Button { withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { showAll = true } } label: {
                             Text("\(items.count - shown.count)건 더 보기").font(CEFont.note.weight(.medium)).foregroundStyle(CE.accent)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(Rectangle())

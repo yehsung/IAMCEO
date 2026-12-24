@@ -11,31 +11,110 @@ import SwiftUI
 struct RequestProgressCard: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    @Environment(\.chatLook) private var look
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let request: OwnerRequest
     /// 기록 세 줄의 높이(글자 크기를 따라 커진다).
     @ScaledMetric(relativeTo: .caption) private var logHeight: CGFloat = 58
 
     var body: some View {
         // 0.3.4: iPhone 은 끝난 일을 한 줄로 접는다(결과는 비서 글로 따로 온다). 누르면 요청판에서 그 요청을 본다.
-        if ChatBubbleMetrics.messenger, request.stage == .done || request.stage == .dropped { folded }
-        else if ChatBubbleMetrics.messenger { live } else { card }
+        // 0.4.1: Mac 의 세 칸 화면도 같다. 열린 요청은 두 줄(제목, 지금 상태)과 진행 수뿐이다. 자세한 것은 '지금' 칸이 보인다.
+        if look.messenger, request.stage == .done || request.stage == .dropped { folded }
+        else if look.messenger, isMac { deskCard }
+        else if look.messenger { live } else { card }
+    }
+
+    // MARK: 0.4.1 Mac 세 칸 화면의 두 줄 카드
+
+    private var deskCard: some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
+        let blocked = request.stage == .blocked
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Button { router.openRequestBoard(focus: request.id) } label: { deskLines.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .help(RequestCardText.openHelp)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
+                    .accessibilityHint(RequestCardText.openHelp)
+                    .accessibilityAddTraits(.isButton)
+                if let counts = request.shownItemCounts {
+                    Button { openItems() } label: {
+                        Text(verbatim: "\(counts.done)/\(counts.total)").font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
+                            .frame(minHeight: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).fixedSize()
+                    .help(RequestCardText.itemsHelp)
+                    .accessibilityLabel(RequestCardText.itemsAccessibility(request))
+                    .accessibilityHint(RequestCardText.itemsHelp)
+                    .layoutProbe("request.card.items.\(request.id)")
+                }
+            }
+            // 대표가 알아야 할 것만 한 줄 더: 보내신 글과 다른 곳, 못 한 것, 막힌 까닭. 남은 것의 이름은 목록에 있다.
+            if let line = request.itemsLine, RequestCardText.needsLook(line) {
+                Button { openItems() } label: {
+                    RequestItemsLineLabel(line: line).font(CEFont.meta).lineLimit(2).fixedSize(horizontal: false, vertical: true).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(RequestCardText.itemsHelp)
+            }
+            if blocked, let line = RequestBoardText.closeLine(request) {
+                Text(line).font(CEFont.secondary).foregroundStyle(CE.danger).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+            if blocked { resultLink }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ChatBubbleMetrics.messengerFill, in: shape)
+        .overlay { if blocked { shape.strokeBorder(CE.danger.opacity(0.35)) } }
+        .modifier(RequestCardWidth())
+        .layoutProbe("request.card.\(request.id)")
+    }
+
+    private var deskLines: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(request.summary).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.tail)
+            HStack(spacing: 6) {
+                StatusDot(tone: request.stage == .inProgress || request.stage == .unknown ? .live : RequestBoardText.tone(request.stage), size: 7)
+                RequestStatusText(request: request)
+            }
+            .animation(CEMotion.use(CEMotion.change, reduce: reduceMotion), value: request.stage)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 끝났거나 막힌 요청의 결과 글로 간다.
+    @ViewBuilder private var resultLink: some View {
+        if let result = request.resultMessageID {
+            Button { store.openRequestJump(.result(result), router: router) } label: {
+                Text(RequestBoardText.showResult).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.accent)
+                    .frame(minHeight: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).fixedSize()
+            .layoutProbe("request.card.result.\(request.id)")
+        }
     }
 
     private var folded: some View {
         VStack(alignment: .leading, spacing: 0) {
-            foldedLine
+            if isMac {
+                HStack(spacing: 8) { foldedLine; if request.stage == .done { resultLink } }
+            } else {
+                foldedLine
+            }
             // 0.3.5: 끝난 요청에 못 한 것이나 보내신 글과 다른 곳이 있으면 둘째 줄.
             if let line = request.itemsLine {
                 Button { openItems() } label: {
                     RequestItemsLineLabel(line: line).font(CEFont.meta).lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 27).padding(.bottom, 10)
+                        .padding(.leading, 21).padding(.bottom, 8)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(RequestItemsText.line(line))
                 .accessibilityHint(RequestCardText.itemsHelp)
-                .padding(.top, -8)
+                .padding(.top, -4)
                 .layoutProbe("request.card.items.\(request.id)")
             }
         }
@@ -149,14 +228,10 @@ struct RequestProgressCard: View {
         .clipShape(shape)
     }
 
+    /// 메신저 모양이 아닌 화면(보관함, 작업대 테마)의 카드.
     private var card: some View {
-        let messenger = ChatBubbleMetrics.messenger
-        let shape = RoundedRectangle(cornerRadius: messenger ? ChatBubbleMetrics.radius : CERadius.r(14), style: .continuous)
-        return cardBody(shape: shape, messenger: messenger)
-    }
-
-    private func cardBody(shape: RoundedRectangle, messenger: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
             Button { router.openRequestBoard(focus: request.id) } label: { summary.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .help(RequestCardText.openHelp)
@@ -178,8 +253,8 @@ struct RequestProgressCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(messenger ? ChatBubbleMetrics.messengerFill : CE.wash.opacity(0.04), in: shape)
-        .overlay { if !messenger || request.stage == .blocked { shape.strokeBorder(request.stage == .blocked ? CE.danger.opacity(0.35) : CE.wash.opacity(0.09)) } }
+        .background(CE.wash.opacity(0.04), in: shape)
+        .overlay { shape.strokeBorder(request.stage == .blocked ? CE.danger.opacity(0.35) : CE.wash.opacity(0.09)) }
         .modifier(RequestCardWidth())
         .layoutProbe("request.card.\(request.id)")
     }
@@ -215,6 +290,17 @@ struct RequestProgressCard: View {
                 }
             }
         }
+    }
+}
+
+/// 두 줄 카드의 둘째 줄. 1분이 지나면 이 글만 다시 그린다.
+private struct RequestStatusText: View {
+    let request: OwnerRequest
+    var body: some View {
+        let _ = MinuteClock.shared.minute
+        Text([RequestCardText.statusLine(request, now: Date(), counted: false), RequestBoardText.amended(request)].compactMap { $0 }.joined(separator: " · "))
+            .font(CEFont.secondary).foregroundStyle(CE.ink2).monospacedDigit().lineLimit(1).truncationMode(.tail)
+            .contentTransition(.opacity)
     }
 }
 
@@ -277,7 +363,8 @@ private struct RequestCursor: View {
     }
 }
 
-/// 0.3.4: 끝난 카드(요청·결재)를 접은 한 줄. iPhone 비서 칸에서만 쓴다. 누를 자리는 44.
+/// 0.3.4: 끝난 카드(요청·결재)를 접은 한 줄. 메신저 모양에서 쓴다. 왼쪽은 말풍선 가장자리와 같은 선이다.
+/// iPhone 은 보이는 높이 36 에 누를 자리 44, Mac 은 28.
 struct ChatFoldedCardLabel: View {
     let icon: String
     let tint: Color
@@ -291,9 +378,8 @@ struct ChatFoldedCardLabel: View {
             Text(title).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(1).truncationMode(.tail)
             Image(systemName: chevron).font(.ceSystem(size: 10, weight: .semibold)).foregroundStyle(CE.ink3)
         }
-        .padding(.leading, 6)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
+        .frame(minHeight: isMac ? 28 : 36)
+        .contentShape(Rectangle().inset(by: isMac ? 0 : -4))
     }
 }
 
@@ -301,7 +387,8 @@ struct ChatFoldedCardLabel: View {
 enum RequestCardText {
     static var openHelp: String { String(localized: "요청판에서 이 요청 보기") }
     /// 둘째 줄: 누가 무엇을 하는 중인지 + 걸린 시간. '답장 문구 팀장이 일하는 중 · 12분째' / 'PM이 살피는 중 · 2분째' / '끝 · 1시간 20분 걸림'.
-    static func statusLine(_ request: OwnerRequest, now: Date) -> String {
+    /// `counted`: 앞에 '4가지 중 3 끝'을 붙인다. 두 줄 카드는 셈을 오른쪽에 따로 두므로 뺀다.
+    static func statusLine(_ request: OwnerRequest, now: Date, counted: Bool = true) -> String {
         let who = RequestBoardText.assignee(request)
         let doing: String
         switch request.stage {
@@ -316,9 +403,12 @@ enum RequestCardText {
         case .dropped: doing = String(localized: "취소했어요")
         }
         // 0.3.5: 시키신 일이 둘 이상이면 앞에 '4가지 중 3 끝'.
-        let count = request.shownItemCounts.map { RequestItemsText.count(total: $0.total, done: $0.done) }
+        let count = !counted ? nil : request.shownItemCounts.map { RequestItemsText.count(total: $0.total, done: $0.done) }
         return [count, doing, RequestBoardText.elapsed(request, now: now)].compactMap { $0 }.joined(separator: " · ")
     }
+
+    /// 대표가 바로 알아야 하는 줄인가(다른 곳, 못 한 것). 남은 것은 아니다.
+    static func needsLook(_ line: RequestItemsLine) -> Bool { if case .left = line { false } else { true } }
 
     static var itemsHelp: String { String(localized: "시키신 일의 목록 보기") }
     /// iPhone 카드 아래 줄을 읽어 주는 글: '네 가지 중 세 가지 끝, 남은 것: 속도 조절'.
@@ -339,13 +429,14 @@ enum RequestCardText {
     }
 }
 
-/// 카드 폭: 받은 말풍선과 같은 규칙(Mac 최대 620, iPhone 칸 폭의 85%), 작업대(평평한 줄)는 720.
+/// 카드 폭: 받은 말풍선과 같은 규칙(ChatLook.maxWidth, iPhone 칸 폭의 86%), 작업대(평평한 줄)는 720.
 private struct RequestCardWidth: ViewModifier {
+    @Environment(\.chatLook) private var look
     func body(content: Content) -> some View {
         if CE.style.bubble == .flat {
             content.frame(maxWidth: 720, alignment: .leading)
         } else {
-            ChatBubbleWidth(fraction: ChatBubbleMetrics.phoneFraction, cap: isMac ? ChatBubbleMetrics.macMaxWidth : .infinity) { content }
+            ChatBubbleWidth(fraction: ChatBubbleMetrics.phoneFraction, cap: look.maxWidth) { content }
         }
     }
 }

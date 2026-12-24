@@ -44,7 +44,7 @@ extension AppStore {
     func openPendingGlance(router: Router) async {
         guard let destination = pendingGlance, !isDemo else { return }
         guard api != nil, connectionStatus == .connected, let selected = selectedProjectID, state?.project.id == selected else {
-            if bootstrap != nil { router.closeSheets(); router.go(destination.screen) }
+            if bootstrap != nil { router.closeSheets(); router.go(destination.screen(panels: router.panels)) }
             return
         }
         pendingGlance = nil
@@ -54,13 +54,13 @@ extension AppStore {
         router.closeSheets()
         if changes, let project { await selectProject(id: project) }
         var route = NotificationRoute(target: .home)
-        route.screen = destination.screen
+        route.screen = destination.screen(panels: panelDesk && !router.usesPhoneNavigation)
         router.applyNotification(route, afterProjectChange: changes, resetRevision: reset)
         if destination == .host { router.hostDetailRequested = hostStatusSupported == true }
     }
 }
 
 private extension GlanceDestination {
-    /// 한도와 Mac 의 값은 홈의 '메인 컴퓨터'에 있다.
-    var screen: Destination { switch self { case .inbox: .inbox; case .chat: .chat; case .host: .home } }
+    /// 한도와 Mac 의 값은 홈의 '메인 컴퓨터'에, Mac 의 세 칸에서는 현황 칸에 있다.
+    func screen(panels: Bool) -> Destination { switch self { case .inbox: .inbox; case .chat: .chat; case .host: panels ? .team : .home } }
 }

@@ -31,9 +31,11 @@ async function everything(cli: CliProvider = "claude") {
 const toolsOf = (t: Pick<MergeWorld, "store" | "orch">, id: string) => listAgentTools(t.store.requireMember(id), t.orch).map(tool => tool.name);
 
 describe("모두 켠 서버", () => {
-  test("능력 값은 모두 참이고, 비서 모드만 켠 프로젝트에서 따로 고르지 않은 기능은 꺼져 있다", async () => {
+  // 실제 AI 로 하는 시험을 통과할 때까지 꺼 두는 기능. V040_READY 에서 켜면 여기서도 뺀다(빼지 않으면 떨어진다).
+  const WAITING = ["recall", "projectMemory"];
+  test("능력 값은 아직 켜지 않은 둘 말고 모두 참이고, 비서 모드만 켠 프로젝트에서 따로 고르지 않은 기능은 꺼져 있다", async () => {
     const t = await mergeWorld(closers, { worktrees: false });
-    expect(Object.entries(v040Capabilities(t.db)).filter(([, on]) => !on)).toEqual([]);
+    expect(Object.entries(v040Capabilities(t.db)).filter(([, on]) => !on).map(([name]) => name)).toEqual(WAITING);
     expect(t.store.requireProject(t.project.id)).not.toHaveProperty("flow");
     await t.orch.setSecretaryMode(t.project.id, { enabled: true });
     expect(t.store.requireProject(t.project.id).flow).toMatchObject({ interject: true, checkpoints: true, programs: true, briefing: true, suggestions: true, provisional: false, github: false });

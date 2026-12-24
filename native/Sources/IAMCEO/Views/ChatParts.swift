@@ -100,8 +100,7 @@ struct ChatJumpBody<Label: View>: View {
             .foregroundStyle(prominent && CE.borderless ? CE.onAccent : CE.ink)
             .background(prominent ? CE.borderless ? CE.accentFill.opacity(pressed ? 0.8 : 1) : CE.violet.opacity(fill) : CE.wash.opacity(fill), in: shape)
             .overlay { if !CE.borderless { shape.strokeBorder(prominent ? CE.violet.opacity(0.8) : CE.wash.opacity(0.1)) } }
-            .animation(.linear(duration: 0.12), value: hovering)
-            .onHover { hovering = $0 }
+            .ceHover($hovering)
     }
 }
 
@@ -111,19 +110,22 @@ struct ChatBodyText: View {
     let text: String
     /// 0.3.4: iPhone 비서 칸은 비서 말풍선과 같은 글(16 / 1.4).
     var messenger = false
+    @Environment(\.chatLook) private var look
     @ScaledMetric(relativeTo: .subheadline) private var webSize: CGFloat = 15
     @ScaledMetric(relativeTo: .subheadline) private var messengerSize: CGFloat = ChatBubbleMetrics.textSize
     private var size: CGFloat { messenger ? messengerSize : webSize }
-    private var lineHeight: CGFloat { messenger ? ChatBubbleMetrics.lineHeight : 1.65 }
+    private var lineHeight: CGFloat { messenger ? look.lineHeight : 1.65 }
+    /// Mac 은 메신저 모양에서도 글자를 끌어서 고른다.
+    private var selectable: Bool { isMac || !messenger }
     var body: some View {
         if Self.isStructured(text) {
-            MarkdownText(text: text, size: messenger ? ChatBubbleMetrics.textSize : 15, lineHeight: lineHeight).environment(\.markdownOnAccent, true).environment(\.markdownSelectable, !messenger)
+            MarkdownText(text: text, size: messenger ? ChatBubbleMetrics.textSize : 15, lineHeight: lineHeight).environment(\.markdownOnAccent, true).environment(\.markdownSelectable, selectable)
         } else {
             Text(Self.inline(text))
                 .font(.ceSystem(size: size))
                 .lineSpacing(CELeading.spacing(size, lineHeight))
                 .fixedSize(horizontal: false, vertical: true)
-                .chatSelectable(!messenger)
+                .chatSelectable(selectable)
                 .modifier(LocalFilePresentation())
         }
     }
@@ -332,11 +334,10 @@ private struct ChatAttachmentItem: View {
             .clipShape(shape)
             .overlay { shape.strokeBorder(CE.wash.opacity(hovering ? 0.28 : 0.1), lineWidth: 1) }
             .contentShape(shape)
-            .animation(.linear(duration: 0.12), value: hovering)
         }
         .buttonStyle(.plain)
         .disabled(loading)
-        .onHover { hovering = $0 }
+        .ceHover($hovering)
         .help(fileURL == nil ? displayName : String(localized: "\(displayName) · 크게 보기"))
         .accessibilityLabel(fileURL == nil ? "\(displayName) 불러오기" : "\(displayName) 크게 보기")
         .contextMenu {
@@ -373,11 +374,10 @@ private struct ChatAttachmentItem: View {
                 .background(CE.wash.opacity(hovering ? 0.13 : 0.07), in: shape)
                 .overlay { shape.strokeBorder(CE.wash.opacity(0.1), lineWidth: 1) }
                 .contentShape(shape)
-                .animation(.linear(duration: 0.12), value: hovering)
             }
             .buttonStyle(.plain)
             .disabled(loading)
-            .onHover { hovering = $0 }
+            .ceHover($hovering)
             .help("\(displayName) · 원본을 받아 미리 봅니다")
             .accessibilityLabel("\(displayName) 열기")
             .accessibilityValue(sizeText)

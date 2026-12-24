@@ -336,43 +336,19 @@ final class SecretaryScreensTests: XCTestCase {
 
     // MARK: A8 요청판
 
-    func testRequestBoardStartsFoldedAndOpensAColumnOnlyWhenItFits() {
-        let mac = Router(destination: .chat, usesPhoneNavigation: false)
-        XCTAssertFalse(mac.requestBoardOpen, "기본 접힘")
-        XCTAssertFalse(mac.requestBoardSheet)
-        // 들어갈 폭이면 칸, 아니면 시트.
-        mac.requestColumnFits = true
-        mac.openRequestBoard(focus: "rq1")
-        XCTAssertTrue(mac.requestBoardOpen); XCTAssertFalse(mac.requestBoardSheet)
-        XCTAssertEqual(mac.requestBoardFocusID, "rq1")
-        mac.toggleRequestBoard()
-        XCTAssertFalse(mac.requestBoardOpen, "머리 단추로 접는다")
-        mac.requestColumnFits = false
-        mac.openRequestBoard()
-        XCTAssertFalse(mac.requestBoardOpen); XCTAssertTrue(mac.requestBoardSheet, "좁으면 시트")
-        mac.requestBoardSheet = false
-        mac.toggleRequestBoard()
-        XCTAssertTrue(mac.requestBoardSheet)
-        // 다른 탭에서 열면(메뉴) 시트. 프로젝트를 바꾸면 시트·펼칠 요청을 지운다.
-        mac.requestBoardSheet = false; mac.requestColumnFits = true; mac.destination = .home
-        mac.openRequestBoard(focus: "rq2")
-        XCTAssertTrue(mac.requestBoardSheet)
-        mac.resetForProjectChange()
-        XCTAssertFalse(mac.requestBoardSheet); XCTAssertNil(mac.requestBoardFocusID)
-        // iPhone 은 늘 시트.
-        let phone = Router(destination: .chat, usesPhoneNavigation: true)
-        phone.requestColumnFits = true
-        phone.openRequestBoard()
-        XCTAssertTrue(phone.requestBoardSheet); XCTAssertFalse(phone.requestBoardOpen)
-        phone.closeSheets()
-        XCTAssertFalse(phone.requestBoardSheet)
-        // 칸이 보이는 조건(입력칸 비킴과 같은 판정 한곳): 1132 이상, 대화 탭, 모드 켜짐, 보관함 아님, 펼침.
-        XCTAssertTrue(RequestBoardLayout.columnShown(onChat: true, modeOn: true, archive: false, open: true, detailWidth: 1132))
-        XCTAssertFalse(RequestBoardLayout.columnShown(onChat: true, modeOn: true, archive: false, open: true, detailWidth: 1131))
-        XCTAssertFalse(RequestBoardLayout.columnShown(onChat: true, modeOn: true, archive: false, open: false, detailWidth: 1600))
-        XCTAssertFalse(RequestBoardLayout.columnShown(onChat: true, modeOn: false, archive: false, open: true, detailWidth: 1600))
-        XCTAssertFalse(RequestBoardLayout.columnShown(onChat: true, modeOn: true, archive: true, open: true, detailWidth: 1600))
-        XCTAssertFalse(RequestBoardLayout.columnShown(onChat: false, modeOn: true, archive: false, open: true, detailWidth: 1600))
+    /// 0.4.1: 요청판 칸은 세 칸 화면의 '지금' 칸이 되었다(RouterPanelTests). 옛 화면의 Mac 과 iPhone 은 시트다.
+    func testRequestBoardOpensAsASheetOutsideThePanels() {
+        for phone in [false, true] {
+            let router = Router(destination: .chat, usesPhoneNavigation: phone)
+            XCTAssertFalse(router.requestBoardSheet)
+            router.openRequestBoard(focus: "rq1")
+            XCTAssertTrue(router.requestBoardSheet); XCTAssertEqual(router.requestBoardFocusID, "rq1")
+            router.closeSheets()
+            XCTAssertFalse(router.requestBoardSheet)
+            // 프로젝트를 바꾸면 시트·펼칠 요청을 지운다.
+            router.openRequestBoard(focus: "rq2"); router.resetForProjectChange()
+            XCTAssertFalse(router.requestBoardSheet); XCTAssertNil(router.requestBoardFocusID)
+        }
     }
 
     func testBoardSectionsJumpsAndTexts() {
@@ -470,34 +446,32 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertEqual(panel.list, OwnerRequestList())
     }
 
-    /// Mac: 요청판 칸(300pt)을 열고 닫아 대화 폭이 바뀌어도 맨 아래 글이 보인다(critic A12). 칸이 없으면 칸 자리도 없다.
+    /// Mac: 오른쪽 칸을 열고 바꾸고 닫아 대화 폭이 바뀌어도 맨 아래 글이 보인다(critic A12). 0.4.1 부터 요청판 칸 대신 세 칸 화면의 칸이다.
     func testOpeningAndClosingTheColumnKeepsTheBottomDrawn() async throws {
         #if os(macOS)
         let (store, _, router) = try await sampleSecretary()
         defer { store.prepareForReplacement() }
-        let toggle = ColumnToggle()
-        let frames = ChatFrames(), probes = ChatFrames()
-        let view = ColumnHost(toggle: toggle)
+        store.allowsPanels = true
+        router.settleDesk(); router.closePanel()
+        let keeper = DeskSidebarKeeper(window: 1440)
+        let frames = ChatFrames()
+        let view = SecretaryDesk(keeper: keeper)
             .environment(store).environment(router).environment(store.drafts)
-            .environment(\.layoutProbes, true)
+            .environment(WindowBackdrop()).environment(MacAttachmentIntake())
             .preferredColorScheme(.dark)
             .onPreferenceChange(ChatMessageFramesKey.self) { value in MainActor.assumeIsolated { frames.value = value } }
-            .onPreferenceChange(LayoutProbeFrames.self) { value in MainActor.assumeIsolated { probes.value = value } }
-        let window = HostWindow(view, size: CGSize(width: 1440, height: 900))
+        let window = HostWindow(view, size: CGSize(width: 1208, height: 900))
         defer { window.close() }
         let screen = ChatScreen(window: window, frames: frames)
         let last = ChatScrollProbe.rowID(SampleSecretaryWorkspace.choicesMessageID)
         await screen.assertStaysDrawn(lastRowID: last, "칸 닫힘")
-        XCTAssertNil(probes.value["request.column"])
-        XCTAssertNotNil(probes.value["request.headerButton"], "머리 줄의 '요청판' 단추")
-        toggle.shown = true
-        let column = await pollUntil("요청판 칸") { window.layout(); return probes.value["request.column"] != nil }
-        XCTAssertTrue(column)
-        XCTAssertEqual(try XCTUnwrap(probes.value["request.column"]).width, RequestBoardLayout.columnWidth, accuracy: 0.5)
-        await screen.assertStaysDrawn(lastRowID: last, "칸 연 뒤")
-        let rows = await pollUntil("요청판 줄") { window.layout(); return probes.value["request.row.rq_sample3"] != nil }
-        XCTAssertTrue(rows)
-        toggle.shown = false
+        for (step, seat) in [(SidePanel.now, 348), (.inbox, 528), (.now, 348)] as [(SidePanel, CGFloat)] {
+            router.showPanel(step)
+            await pollUntil("\(step.rawValue) 칸 자리") { window.layout(); return keeper.seat == seat }
+            await screen.assertStaysDrawn(lastRowID: last, "\(step.rawValue) 칸 연 뒤")
+        }
+        router.closePanel()
+        await pollUntil("칸 자리가 없어진다") { window.layout(); return keeper.seat == 0 }
         await screen.assertStaysDrawn(lastRowID: last, "칸 닫은 뒤")
         #else
         throw XCTSkip("Mac 칸")
@@ -824,13 +798,6 @@ final class SecretaryScreensTests: XCTestCase {
 
 private extension OwnerRequestStage {
     static var allStages: [OwnerRequestStage] { [.received, .accepted, .assigned, .inProgress, .reported, .done, .blocked, .dropped, .unknown] }
-}
-
-/// 요청판 칸을 여닫는 시험용 상자(AppShell 이 정해 내려 주는 값을 흉내).
-@MainActor @Observable private final class ColumnToggle { var shown = false }
-private struct ColumnHost: View {
-    let toggle: ColumnToggle
-    var body: some View { ChatView().environment(\.requestColumnShown, toggle.shown) }
 }
 
 #if os(macOS)

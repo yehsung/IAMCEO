@@ -31,7 +31,7 @@ struct HostStatusCard: View {
     }
 }
 
-/// 읽기(10초마다 GET /api/host)와 자세히 보기 시트. 서버가 주고(AppStore.hostStatusSupported), 홈이 보이고(Mac 은 홈 탭이 앞,
+/// 읽기(10초마다 GET /api/host)와 자세히 보기 시트. 서버가 주고(AppStore.hostStatusSupported), 부르는 화면이 보이고(Mac 은 홈 탭이나 '현황' 칸이 앞,
 /// iPhone 은 설정 시트에 가리지 않음), 앱이 맨 앞(scenePhase .active: Mac 도 같다)이고, 서버에 연결된 동안만 읽는다.
 /// 조건이 바뀌면 .task 가 다시 시작하거나 멈춘다(앞으로 오면 곧바로 한 번 읽는다).
 struct HostStatusPolling: ViewModifier {
@@ -195,6 +195,8 @@ struct HostStatusCardView: View {
 /// CPU · 램 · SSD. 한 줄에 들어가지 않으면(큰 글자) 세 줄로.
 struct HostGauges: View {
     let status: HostStatus?
+    /// 늘 세 줄('현황' 칸의 한 단).
+    var stacked = false
     var body: some View {
         let cpu = HostGauge(id: "cpu", title: "CPU", value: status?.cpu.usagePct, level: HostLevel(pct: status?.cpu.usagePct),
                             detail: status.flatMap(HostStatusText.cpuDetail))
@@ -203,9 +205,15 @@ struct HostGauges: View {
                                detail: status.flatMap(HostStatusText.memoryDetail), detailLevel: HostLevel(pressure: status?.memory.pressure))
         let disk = HostGauge(id: "disk", title: "SSD", value: status?.disk?.usedPct, level: HostLevel(pct: status?.disk?.usedPct),
                              detail: status.flatMap(HostStatusText.diskDetail), detailLevel: HostLevel(pct: status?.disk?.usedPct))
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: isMac ? 20 : 14) { cpu; memory; disk }
-            VStack(alignment: .leading, spacing: 10) { cpu; memory; disk }
+        return Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 14) { cpu; memory; disk }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: isMac ? 20 : 14) { cpu; memory; disk }
+                    VStack(alignment: .leading, spacing: 10) { cpu; memory; disk }
+                }
+            }
         }
     }
 }

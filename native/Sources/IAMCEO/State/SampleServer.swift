@@ -70,6 +70,10 @@ final class SampleServer: @unchecked Sendable {
     private var pendingAcknowledgements: [String: (SampleServer) -> Void] = [:]
     /// 실시간 연결의 심장 박동 간격(서버와 같다).
     var heartbeat: Duration = .seconds(15)
+    #if DEBUG
+    /// 촬영용 견본(`--promo`, PromoSample.swift)의 상태. 다른 샘플에서는 없다.
+    var promo: PromoSample.Run?
+    #endif
 
     private struct Project {
         var state: Object
@@ -129,6 +133,15 @@ final class SampleServer: @unchecked Sendable {
             // 둘러보기는 실제 서버가 켜 둔 기능만 보인다: 자료(실제 서버의 답)의 능력 값을 그대로 따른다. 꺼진 채 출시한 화면을 샘플만 보여 주지 않는다.
             if serverCan("hqSecretary") { seedHqLocked(flags: []) }
             seedSecretaryProjectLocked(now: now, ending: .choices, items: false, records: false)
+            #if DEBUG
+            // 화면 견본: `--rooms-hidden` 은 지난 기록 찾기를 켠 서버처럼(팀 소식과 팀장 대화방이 없다).
+            if LaunchOptions.arguments.contains("--rooms-hidden"), var value = capabilities as? Object {
+                var flags = value["capabilities"] as? Object ?? [:]
+                flags["recall"] = true
+                value["capabilities"] = flags
+                capabilities = value
+            }
+            #endif
         } else {
             seedHqLocked(flags: ["ownerAddress", "schedules", "hqSecretary"])
             seedSchedulesLocked(now: now)
@@ -145,6 +158,7 @@ final class SampleServer: @unchecked Sendable {
             seedSecretaryProjectLocked(now: now, ending: .choices, items: LaunchOptions.arguments.contains("--request-items"),
                                        records: LaunchOptions.arguments.contains("--record-sources"))
         }
+        if opening == .assistant, let launch = PromoSample.launch { startPromo(launch, now: now) }
         #endif
     }
     deinit { SampleServerRegistry.shared.remove(id) }
@@ -177,6 +191,9 @@ final class SampleServer: @unchecked Sendable {
     }
 
     private func route(method: String, path: String, segments s: [String], query: [String: String], input: Object, request: URLRequest, body: Data?) -> Reply {
+        #if DEBUG
+        if let reply = promoRoute(method: method, segments: s, query: query, input: input) { return reply }
+        #endif
         let lite = query["lite"] == "1"
         switch (method, s.count) {
         case ("GET", _) where path == "/api/health": return Self.json(["ok": true, "version": "sample"])
@@ -591,7 +608,11 @@ final class SampleServer: @unchecked Sendable {
         var seed = SampleSecretaryWorkspace.build(now: now, language: language, ending: ending, memberTemplate: member, summaryTemplate: summary,
                                                   projectTemplate: template.state["project"] as? Object ?? [:],
                                                   noticeTemplate: template.deliveryNotices as? Object)
-        if opening == .assistant { SampleStory.fill(&seed, now: now, language: language) }
+        if opening == .assistant {
+            SampleStory.fill(&seed, now: now, language: language)
+            // 화면 견본: `--decision-set` 은 결재함을 여러 갈래로 채운다.
+            if LaunchOptions.demo, LaunchOptions.arguments.contains("--decision-set") { SampleSecretaryWorkspace.addDecisionSet(to: &seed, now: now, language: language) }
+        }
         else if items { SampleSecretaryWorkspace.addRequestItems(to: &seed, now: now, language: language) }
         if records { SampleSecretaryWorkspace.addRecordSources(to: &seed, now: now, language: language) }
         let pid = SampleSecretaryWorkspace.projectID
@@ -815,6 +836,9 @@ final class SampleServer: @unchecked Sendable {
         }
         projects[projectID] = project
         if story?.handsOver == true { handOverMeetingSummary(replyID: replyID) }
+        #if DEBUG
+        promoAnswered(projectID: projectID, messageID: messageID, replyID: replyID)
+        #endif
         changed()
     }
 
@@ -1103,6 +1127,9 @@ final class SampleServer: @unchecked Sendable {
         projects[pid] = project
         // 둘러보기: 답을 기다리던 팀장이 그 답을 받아 일을 시작한다.
         if opening == .assistant, let next = SampleStory.workAfter(decision: decisionID, language: language) { putToWork(next.memberID, doing: next.doing) }
+        #if DEBUG
+        promoDelivered(decisionID: decisionID)
+        #endif
         changed()
     }
 
@@ -1315,6 +1342,42 @@ final class SampleServer: @unchecked Sendable {
         return line.count > limit ? String(line.prefix(limit)) + "…" : line
     }
 }
+
+#if DEBUG
+/// 촬영용 견본(PromoSample.swift)이 쓰는 창구. 이 서버의 자료는 이 파일 밖에서 보이지 않아 여기에 둔다. promoLocked 말고는 잠금을 잡은 채 부른다.
+extension SampleServer {
+    struct PromoDesk {
+        var state: Object
+        var messages: [Object]
+        var activity: [String: [Object]]
+        var deliveryNotices: Any
+        var requests: Object
+    }
+    func promoDesk() -> PromoDesk? {
+        let id = SampleSecretaryWorkspace.projectID
+        return projects[id].map { PromoDesk(state: $0.state, messages: $0.messages, activity: $0.activity, deliveryNotices: $0.deliveryNotices, requests: ownerRequests[id] ?? [:]) }
+    }
+    func savePromoDesk(_ desk: PromoDesk) {
+        let id = SampleSecretaryWorkspace.projectID
+        projects[id]?.state = desk.state; projects[id]?.messages = desk.messages
+        projects[id]?.activity = desk.activity; projects[id]?.deliveryNotices = desk.deliveryNotices
+        ownerRequests[id] = desk.requests
+        for file in desk.state["files"] as? [Object] ?? [] { if let fileID = file["id"] as? String { files[fileID] = file } }
+        changed()
+    }
+    /// 본사와 이 프로젝트만 남기고, 이 이야기에 없는 예약과 결정 기록을 비운다.
+    func openPromoDesk() -> PromoDesk? {
+        let id = SampleSecretaryWorkspace.projectID, kept = [SampleSchedules.hqID, id]
+        projects = projects.filter { kept.contains($0.key) }
+        bootstrap["projects"] = (bootstrap["projects"] as? [Object] ?? []).filter { kept.contains($0["id"] as? String ?? "") }
+        schedules = []; secretaryRules[id] = []; secretaryPastRules[id] = []; requestItems = [:]
+        return promoDesk()
+    }
+    func promoLocked<T>(_ body: () -> T) -> T { lock.withLock(body) }
+    func promoLater(_ seconds: Double, _ action: @escaping @Sendable (SampleServer) -> Void) { later(.seconds(seconds), action) }
+    func sendPromoMessage(_ input: Object) -> Reply { sendMessage(projectID: SampleSecretaryWorkspace.projectID, input: input) }
+}
+#endif
 
 /// 샘플 자료를 불러와 시각을 '지금'으로 옮긴다.
 enum SampleWorkspace {

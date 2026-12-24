@@ -12,13 +12,16 @@ extension AppStore {
     /// Scene owners register their local Router; the AppStore and mailbox remain app-scoped.
     func registerRouter(_ router: Router) {
         routers.removeAll { $0.value == nil }
+        router.store = self
         NotificationInbox.shared.showsBanner = { [weak self] in self?.showsForegroundBanner($0) ?? false }
         if !routers.contains(where: { $0.value === router }) {
             routers.append(WeakRouter(router))
             router.destinationChanged = { [weak self] destination in self?.saveNavigation(destination: destination) }
+            router.panelChanged = { [weak self] panel, open in self?.saveNavigation(panel: panel, panelOpen: open) }
             if bootstrap != nil, !isDemo {
                 let saved = navigationDefaults?.dictionary(forKey: navigationKey)?["destination"] as? String
                 if let saved = saved.flatMap(Destination.init(rawValue:)) { router.restoreDestination(saved) }
+                restorePanel(of: router, project: selectedProjectID)
             }
         }
     }
@@ -151,8 +154,8 @@ extension AppStore {
         guard link.serverID == serverID else { pendingNotification = nil; return }
         // 지금 보는 본사에는 팀 탭이 없다. 다른 프로젝트의 직원 알림이라도 확인하는 동안에는 대화를 비춘다: 없는 탭을 고르면 화면이 대화로 되돌리며
         // 열던 알림까지 취소한다. 프로젝트를 바꾼 뒤 그 팀 탭으로 간다.
-        let opening = router.beginOpeningNotification(link.target, decisionInChat: opensDecisionInChat(link.target),
-                                                      memberInChat: opensMemberInChat(link.target) || isHqFront(project: selectedProjectID))
+        let opening = router.beginOpeningNotification(link.target, decisionInChat: !router.panels && opensDecisionInChat(link.target),
+                                                      memberInChat: !router.panels && (opensMemberInChat(link.target) || isHqFront(project: selectedProjectID)))
         defer { router.finishOpeningNotification(opening) }
         let epoch = generation, projectEpoch = projectGeneration, phase = foregroundGeneration
         let navigation = router.navigationRevision, reset = router.projectResetRevision
@@ -240,7 +243,8 @@ extension AppStore {
                 if !valid() { pendingNotification = nil }
                 return
             }
-            if case .chat = target, let id = route.chatMessageID {
+            // 팀 칸이 없는 화면에서는 팀의 글을 한 장으로 연다. 그 앞뒤 글은 대화에 넣지 않는다.
+            if case .chat = target, let id = route.chatMessageID, !(roomsHidden && route.chatTarget != nil) {
                 notificationScope = ChatHistoryKey.normalizedScope(targetMemberID: route.chatTarget, members: snapshot?.members ?? [],
                                                                    secretary: snapshot?.project.secretaryMode)
                 let scope = notificationScope ?? .project

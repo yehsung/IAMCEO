@@ -32,11 +32,12 @@ async function world() {
 describe("짧은 답은 물은 일에만", () => {
   test("좋다·싫다·늦음·짧은 그 밖의 말에 제안이 붙고, 제 말로 길게 쓴 글에는 붙지 않는다", async () => {
     expect([SHORT_SAID_MAX, SAID_FRESH_MS]).toEqual([SHORT_CONFIRM_MAX, CONFIRM_FRESH_MS]);
-    for (const [text, answer, minutes, limit] of [[YES, "yes", 0, "에 대한 답이다. 그 일에만 근거다"], ["괜찮아", "no", 1, "에 하지 않겠다고 답한 글이다. 허락이 아니다"],
-      ["응", "late", 40, "에 뒤늦게 답한 글이다. 지금도 그렇게 할지 대표가 다시 말했을 때만 한다"], ["색만 바꿔 줘", "said", 1, "에 대한 답이다. 그 일에만 근거다"]] as const) {
+    for (const [text, answer, minutes, limit] of [[YES, "yes", 0, `비서의 제안 「${ASK}」에 대한 답이다. 그 일에만 근거다`], ["괜찮아", "no", 1, `비서의 제안 「${ASK}」에 하지 않겠다고 답한 글이다. 허락이 아니다`],
+      ["응", "late", 40, `비서의 제안 「${ASK}」에 뒤늦게 답한 글이다. 지금도 그렇게 할지 대표가 다시 말했을 때만 한다`],
+      ["색만 바꿔 줘", "said", 1, `바로 앞에 비서가 「${ASK}」라고 물었다. 이 글이 그 답인지는 글을 읽고 정한다. 배포·삭제 같은 일의 허락으로 보지 않는다`]] as const) {
       const t = await world(), said = await t.answer(text, {}, minutes), source = ownerMessageSource(t.store.db, said);
       expect(source.suggestion).toEqual({ question: ASK, signal: "quiet", answer });
-      expect(source.limit).toBe(`비서의 제안 「${ASK}」${limit}`);
+      expect(source.limit).toBe(limit);
       expect(quoteNeedsContext({ text, verified: true, source })).toBe(true);
     }
     const t = await world(), long = await t.answer("결제 화면 버튼은 파랑으로 바꿔 줘");
@@ -93,6 +94,17 @@ describe("짧은 답은 물은 일에만", () => {
     const said = await t.answer("버튼은 파랑으로 해");
     const answered = await t.orch.answerDecisionAsSecretary(t.secretary, { decisionId: list.id, sourceMessageId: said.id, items: [{ id: "1", choice: "a", quote: "버튼은 파랑으로 해" }] });
     expect(answered.items!.map(i => i.answer?.quote ?? null)).toEqual(["버튼은 파랑으로 해", null]);
+  });
+
+  test("제안 뒤에 쓴 짧은 새 지시는 팀장에게도 그 제안의 답이라고 못 박지 않는다", async () => {
+    const t = await world(), text = "로그인 고쳐 줘", said = await t.answer(text);
+    expect(suggestionReply(t.store.db, said.id)?.answer).toBe("said");
+    await t.call(t.pm, "team_assign", { member: "pay", text: "로그인 오류를 고쳐 주세요", user_quote: text });
+    const toWorker = textsOf(t, t.pay.id, "instruction").at(-1)!;
+    expect(toWorker).toContain(`${CONTEXT}: "${text}"`);
+    expect(toWorker).toContain(`바로 앞에 비서가 「${ASK}」라고 물었다. 이 글이 그 답인지는 글을 읽고 정한다. 배포·삭제 같은 일의 허락으로 보지 않는다`);
+    expect(toWorker).not.toContain("그 일에만 근거다");
+    expect(toWorker).not.toContain(CONFIRMED);
   });
 
   test("제안 뒤의 짧은 그 밖의 말은 PM 에게 답이라고 못 박지 않고, 기록이 거절되면 무엇을 해야 하는지 알려 준다", async () => {

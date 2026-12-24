@@ -4,7 +4,7 @@ import Foundation
 // '팀 소식' 칸(Message.channel 'team')에 쓴다. 대표가 PM·팀장을 골라 보낸 글(비상구)도 서버가 'team' 으로 적어 팀 소식 칸에 보인다.
 // 대화 탭은 '비서'(기본 칸, scope owner)·'팀 소식'(scope team, 입력칸은 접어 두는 비상구)·팀장 칩(지금 그대로, 비상구) 셋이다. 모드는 AppStore.projectSecretary(= state.project.secretaryMode) 하나로 가른다.
 // nil 이면(모드 꺼짐·옛 서버) 모든 화면과 동작이 지금 그대로다.
-/// 0.4.0: 비서 틀(아잉이 대화가 첫 화면)로 보이는 상대. 비서 모드 프로젝트의 비서이거나, iPhone 에서는 비서처럼 쓰는 본사의 AI 다.
+/// 0.4.0: 비서 틀(아잉이 대화가 첫 화면)로 보이는 상대. 비서 모드 프로젝트의 비서이거나, 비서처럼 쓰는 본사의 AI 다.
 /// PM·팀 소식·요청 기록이 있는지는 이 값이 아니라 projectSecretary 로 가른다(본사에는 없다).
 struct SecretaryFront: Equatable {
     let memberID: String?
@@ -13,7 +13,7 @@ struct SecretaryFront: Equatable {
 }
 
 extension AppStore {
-    /// 비서 틀로 보일 상대. 비서 모드가 꺼진 프로젝트, Mac 의 본사, 옛 서버의 본사는 nil 이고 그 화면은 지금 그대로다.
+    /// 비서 틀로 보일 상대. 비서 모드가 꺼진 프로젝트, 옛 서버의 본사는 nil 이고 그 화면은 지금 그대로다.
     var secretaryFront: SecretaryFront? {
         if let mode = projectSecretary { return SecretaryFront(memberID: mode.memberId, character: SecretaryCharacter(server: mode.character), isHq: false) }
         guard showsHqFront, let hq = projectHqSecretary else { return nil }
@@ -67,8 +67,10 @@ extension AppStore {
         project.secretaryMode == true || showsHqFront && project.hqSecretary != nil
     }
     /// '팀 화면으로' 단추의 이름과 가는 곳. 본사의 비서 틀에는 팀 탭이 없어, 본사 AI 의 상세로 가는 줄이 있는 현황으로 보낸다.
+    /// Mac 의 세 칸에서는 본사든 아니든 현황 칸이다. iPhone 비서 틀에서는 .home 이 현황이고, 세 칸에서는 .team 이 현황, .home 이 지금이다.
     var teamLink: (title: String, destination: Destination) {
-        isHqFront ? (String(localized: "현황으로"), .home) : (String(localized: "팀 화면으로"), .team)
+        if panelDesk { return (String(localized: "현황으로"), .team) }
+        return isHqFront ? (String(localized: "현황으로"), .home) : (String(localized: "팀 화면으로"), .team)
     }
     /// 0.3.4: 기다리는 결재(오래된 것부터).
     var openDecisions: [Decision] {

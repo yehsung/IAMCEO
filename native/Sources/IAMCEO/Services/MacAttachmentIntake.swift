@@ -249,13 +249,14 @@ struct MacAttachmentPolicy {
 
     /// demo: 옛 읽기 전용 샘플의 거절. 샘플 모드는 이제 기기 안의 가짜 서버로 첨부를 받으므로 화면은 넘기지 않는다.
     init(archived: Bool, demo: Bool = false, connected: Bool, writable: Bool, missingTarget: Bool,
-         composerCovered: Bool = false) {
+         composerCovered: Bool = false, panelCovers: Bool = false) {
         // Keep the shell's connected/writable arguments source-compatible. Local intake is independent of freshness;
         // the installed composer validates the selected project and upload waits for write readiness.
         reason = archived ? String(localized: "보관한 프로젝트는 첨부할 수 없습니다")
             : demo ? String(localized: "샘플 프로젝트는 읽기 전용입니다")
             : missingTarget ? String(localized: "명부에 없는 대상에게는 첨부할 수 없습니다")
             : composerCovered ? String(localized: "구성원 상세를 닫은 뒤 첨부해 주세요")
+            : panelCovers ? DeskText.attachLater
             : nil
     }
 }

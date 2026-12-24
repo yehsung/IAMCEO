@@ -156,6 +156,9 @@ struct OfficeView: View {
     @Environment(\.ceWide) private var wide
     /// Mac은 숨은 탭도 계속 올려 둔다. 보이지 않는 동안에는 장면을 한 프레임만 그리고 멈춘다.
     @Environment(\.ceTabVisible) private var tabVisible
+    /// 0.4.1: 오른쪽 '현황' 칸(528) 안. 카드 대신 줄이고, 말풍선 대신 그 사람의 줄이 켜진다.
+    @Environment(\.sidePanel) private var panel
+    @Environment(\.panelMoving) private var panelMoving
     #if os(macOS)
     /// Keyboard focus is only shown while the window is active (a background window keeps AppKit's first key view).
     @Environment(\.appearsActive) private var appearsActive
@@ -222,6 +225,7 @@ struct OfficeView: View {
             #if os(iOS)
             phone(list)
             #else
+            if panel != nil { inPanel(list) } else {
             // Web team panels (.tm-card, .tm-work__list): radius 18, text 16pt in from the edge.
             Plate(padding: 0, radius: CERadius.card) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -233,23 +237,39 @@ struct OfficeView: View {
                 }
                 .padding(14)
             }
+            }
             #endif
         }
         .task { await cycle() }
     }
 
+    #if os(macOS)
+    /// '현황' 칸: 팀 n 과 팀장 추가, 옅은 판 위의 장면, 지금 하는 일.
+    private func inPanel(_ list: [Member]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            OfficeHeader(counts: Self.counts(list), showsAdd: !project.isHq, canAdd: canAdd, help: teamAddMemberHelp(store, project),
+                         team: list.count { $0.kind != "secretary" }) { router.showNewMember = true }
+                .padding(.top, 14)
+            stage(list)
+        }
+    }
+    #endif
+
     #if os(iOS)
-    /// iPhone: the screen's title already says 팀, so the page starts with the 사무실/목록 switch and one line of counts,
-    /// then the scene on its own plate and the people under it. 팀장 추가 is the "+" in the bar, there only when it works.
+    /// iPhone: the screen's title already says 팀, so the page starts with the 사무실/목록 switch and one line of counts.
+    /// 0.4.1: 지금 하는 일이 먼저, 장면은 그 아래(쉬는 사람은 한 줄로 접는다). 장면은 제 판 위에 있다. 팀장 추가 is the "+" in the bar, there only when it works.
     private func phone(_ list: [Member]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             CESegmentPill(selection: listSelection, items: [(false, String(localized: "사무실")), (true, String(localized: "목록"))])
                 .accessibilityLabel("팀 보기")
             OfficePhoneCounts(counts: Self.counts(list)).padding(.horizontal, 4)
             if showsList {
-                OfficeNowList(members: nowList(list) + list.filter { $0.status == "asleep" }, decisions: openDecisions, selected: router.memberID,
+                OfficeNowList(members: wholeList(list), decisions: openDecisions, selected: router.memberID,
                               compactAt: compactAt, hover: { _, _ in }) { router.openMember($0) }
             } else {
+                // One list instead of a bench, a bubble and a list: whoever is awake at work first, the resting ones folded.
+                OfficeNowList(members: listed(list), decisions: openDecisions, selected: router.memberID, compactAt: compactAt, foldsResting: true,
+                              hover: { _, _ in }) { id in router.showMember(id) }
                 stage(list)
             }
         }
@@ -310,7 +330,8 @@ struct OfficeView: View {
         let wideLayout = isMac || wide
         let skin = OfficeSkin.current
         let input = OfficeLayoutInput(members: list, placeholder: placeholder, width: width, displayScale: layoutScale,
-                                      wide: wideLayout, decor: decor, forcedPixel: forcedPixel, skin: skin)
+                                      wide: wideLayout, decor: decor, forcedPixel: forcedPixel, skin: skin,
+                                      aisle: panel == nil ? OfficeMap.bandAisle : OfficeMap.panelAisle)
         let key = ["\(width)", "\(layoutScale)", wideLayout ? "W" : "N", placeholder ? "P" : "", skin.rawValue,
                    list.map { "\($0.id):\($0.kind == "worker" ? "w" : $0.kind == "secretary" ? "s" : "l")" }.joined(separator: ","),
                    list.map { (decor.desks[$0.id]?.away ?? true) ? "1" : "0" }.joined()].joined(separator: "|")
@@ -364,16 +385,20 @@ struct OfficeView: View {
             .modifier(OfficeScrollVisibility(visible: $visible))
             #if os(iOS)
             .modifier(OfficePhoneStage())
+            #else
+            .modifier(OfficePanelStage(on: panel != nil))
             #endif
 
-            #if os(iOS)
-            // One list instead of a bench, a bubble and a list: whoever is awake at work first, the resting ones folded.
-            OfficeNowList(members: phoneList(everyone), decisions: open, selected: router.memberID, compactAt: compactAt, foldsResting: true,
-                          hover: { _, _ in }) { id in router.showMember(id) }
-            #else
+            #if os(macOS)
             if !benched.isEmpty {
                 OfficeBench(members: benched, decisions: open) { id in router.showMember(id) }
             }
+            if panel != nil {
+                OfficeNowList(members: listed(everyone), decisions: open, selected: router.memberID, compactAt: compactAt, foldsResting: true,
+                              lit: hovered, hover: { id, inside in
+                    if inside { hovered = id } else if hovered == id { hovered = nil }
+                }) { id in router.showMember(id) }
+            } else {
             OfficeMessageBox(subject: boxSubject(everyone), queue: boxQueue(everyone), decisions: open, compactAt: compactAt,
                              still: reduceMotion, displayName: { [store] in store.displayName($0) }) { id in router.showMember(id) }
             // Everyone awake at a glance (the web's member cards): what each one is doing, one row per member.
@@ -384,6 +409,7 @@ struct OfficeView: View {
                 }) { id in router.showMember(id) }
                 .padding(.top, 4)
             }
+            }
             #endif
         }
         .accessibilityElement(children: .contain)
@@ -393,25 +419,36 @@ struct OfficeView: View {
     /// Who the 지금 list shows: everyone not asleep, the lead first, then who needs the CEO first (승인 창 앞, 내 답
     /// 기다림, 오류), then who works, rests or is missing. Same order as the web's member cards.
     private func nowList(_ list: [Member]) -> [Member] {
+        Self.nowList(list) { OfficeRoomText.staysListed($0, store: store) }
+    }
+    static func nowList(_ list: [Member], staysListed: (Member) -> Bool) -> [Member] {
         let rank = ["blocked": 0, "waiting": 1, "error": 2, "working": 3, "idle": 4, "offline": 5]
-        let awake = list.enumerated().filter { $0.element.status != "asleep" }
+        let awake = list.enumerated().filter { $0.element.status != "asleep" || staysListed($0.element) }
         return awake.sorted { a, b in
-            let la = Self.tier(a.element), lb = Self.tier(b.element)
+            let la = tier(a.element), lb = tier(b.element)
             if la != lb { return la < lb }
             let ra = rank[a.element.presentedStatus] ?? 6, rb = rank[b.element.presentedStatus] ?? 6
             return ra != rb ? ra < rb : a.offset < b.offset
         }.map(\.element)
     }
 
-    #if os(iOS)
-    /// Under the scene: the awake list, then whoever sleeps. The 비서 has its own chat and its desk in the scene, so it is
-    /// listed here only when something is wrong with it.
-    private func phoneList(_ list: [Member]) -> [Member] {
-        (nowList(list) + list.filter { $0.status == "asleep" }).filter {
-            $0.kind != "secretary" || MemberStatusInfo.isUncertain($0) || !["working", "idle", "asleep"].contains($0.presentedStatus)
-        }
+    /// 모두 한 번씩: 위의 목록, 그 뒤에 거기 없는 잠든 사람. 자도 위에 남는 사람을 뒤에서 다시 넣지 않는다.
+    static func wholeList(_ list: [Member], staysListed: (Member) -> Bool) -> [Member] {
+        nowList(list, staysListed: staysListed) + list.filter { $0.status == "asleep" && !staysListed($0) }
     }
-    #endif
+
+    private func wholeList(_ list: [Member]) -> [Member] {
+        Self.wholeList(list) { OfficeRoomText.staysListed($0, store: store) }
+    }
+
+    /// iPhone 과 '현황' 칸: the awake list, then whoever sleeps. The 비서 has its own chat and its desk in the scene, so it is
+    /// listed here only when something is wrong with it.
+    private func listed(_ list: [Member]) -> [Member] {
+        wholeList(list).filter { $0.kind != "secretary" || Self.listsSecretary($0) }
+    }
+    static func listsSecretary(_ member: Member) -> Bool {
+        MemberStatusInfo.isUncertain(member) || !["working", "idle", "asleep"].contains(member.presentedStatus)
+    }
 
     /// 0.3.4: 비서(대표 바로 곁) → 총괄 → 팀장. 비서 모드가 꺼진 프로젝트는 비서가 없어 예전과 같다.
     static func tier(_ member: Member) -> Int { member.kind == "secretary" ? 0 : member.kind == "worker" ? 2 : 1 }
@@ -425,11 +462,19 @@ struct OfficeView: View {
         #endif
     }
 
-    /// 30 fps for walking, 12 fps at rest; one frame when hidden, inactive, or Reduce Motion is at rest.
+    /// 장면이 한 프레임에 멈춰 있어야 하는가. 칸이 밀리는 동안에도 멈춰 그 움직임과 다투지 않는다.
+    static func rests(visible: Bool, tabVisible: Bool, active: Bool, panelMoving: Bool, still: Bool) -> Bool {
+        !visible || !tabVisible || !active || panelMoving || still
+    }
+    /// '현황' 칸은 대화 옆에 늘 열려 있을 수 있다. 걷는 사람이 없으면 1초에 두 번만 그린다.
+    static func restingStep(inPanel: Bool) -> Double { inPanel ? 0.5 : OfficeCadence().slow }
+
+    /// 30 fps for walking, 12 fps at rest (2 fps in the side panel); one frame when hidden, inactive, or Reduce Motion is at rest.
     private func cadence(map: OfficeMap) -> OfficeCadence {
         let now = Date().timeIntervalSinceReferenceDate
         var cadence = OfficeCadence()
-        cadence.paused = !visible || !tabVisible || !sceneActive || (reduceMotion && now > fadeUntil)
+        cadence.paused = Self.rests(visible: visible, tabVisible: tabVisible, active: sceneActive, panelMoving: panelMoving, still: reduceMotion && now > fadeUntil)
+        cadence.slow = Self.restingStep(inPanel: panel != nil)
         cadence.walks = plans.values.filter { $0.signature == map.layout && $0.end > now }.map { $0.start...$0.end }
         return cadence
     }
@@ -575,8 +620,8 @@ struct OfficeView: View {
             .focusEffectDisabled()
             .help(deskHelp(member, decisions: decisions, due: due))
             .contextMenu {
-                Button { openChat(member) } label: { Label("대화방 열기", systemImage: "bubble.left.and.bubble.right") }
-                Button { instruct(member) } label: { Label("지시", systemImage: "text.bubble") }
+                Button { openChat(member) } label: { Label(OfficeRoomText.open(store, member), systemImage: "bubble.left.and.bubble.right") }
+                Button { instruct(member) } label: { Label(OfficeRoomText.instruct(store, member), systemImage: "text.bubble") }
                 if officeAllowsTerminal(member) {
                     TeamSessionMenu(member: member)
                 }
@@ -584,10 +629,10 @@ struct OfficeView: View {
                 OfficeContextPreview(member: member)
             }
             .accessibilityLabel(accessibilityText(member, decisions: decisions))
-            .accessibilityHint("대화방 정보 보기")
+            .accessibilityHint(OfficeRoomText.detail(store))
             .accessibilityAction(.default) { router.showMember(member.id) }
-            .accessibilityAction(named: "대화방 열기") { openChat(member) }
-            .accessibilityAction(named: "지시") { instruct(member) }
+            .accessibilityAction(named: Text(OfficeRoomText.open(store, member))) { openChat(member) }
+            .accessibilityAction(named: Text(OfficeRoomText.instruct(store, member))) { instruct(member) }
             .accessibilityActions {
                 if officeAllowsTerminal(member) {
                     Button(TerminalAvailability.title(member, waking: store.terminalWake.members.contains(member.id))) {
@@ -607,7 +652,9 @@ struct OfficeView: View {
 
     private func deskHelp(_ member: Member, decisions: Int, due: Int?) -> String {
         let name = store.displayName(member)
-        var title = decisions > 0 ? String(localized: "\(name) · 결재 \(decisions)건 · 대화방 정보 보기") : String(localized: "\(name) · 대화방 정보 보기")
+        var title = store.roomsHidden
+            ? (decisions > 0 ? String(localized: "\(name) · 결재 \(decisions)건 · 상세 보기") : String(localized: "\(name) · 상세 보기"))
+            : decisions > 0 ? String(localized: "\(name) · 결재 \(decisions)건 · 대화방 정보 보기") : String(localized: "\(name) · 대화방 정보 보기")
         if let summary = store.deliverySummary(memberID: member.id), summary.needsOwnerCount > 0 {
             title += String(localized: " · 전달 확인 \(summary.needsOwnerCount)건 · 상세에서 근거 확인")
         }
@@ -625,10 +672,17 @@ struct OfficeView: View {
         return parts.joined(separator: ", ")
     }
 
-    private func openChat(_ member: Member) { router.openChat(store.chatTarget(forMember: member)) }
+    private func openChat(_ member: Member) {
+        if store.roomsHidden, store.takesDirectWords(member.id) { router.openLastReport(of: member.id) }
+        else { router.openChat(store.chatTarget(forMember: member)) }
+    }
 
     /// Same as the detail's 지시: point the composer at this member (the docked composer on Mac and iPhone).
     private func instruct(_ member: Member) {
+        if store.roomsHidden {
+            if store.takesDirectWords(member.id) { router.writeDirectly(to: member.id); return }
+            router.directTarget = nil
+        }
         let target = store.chatTarget(forMember: member)
         // 비서 모드의 PM 은 대화 탭의 팀 소식 칸에서만 직접 말할 수 있다(다른 탭의 입력칸은 비서에게 보낸다).
         if store.isTeamTarget(target) { router.move { router.openChat(target); router.teamComposerOpen = true } } else { router.chatTarget = target }
@@ -886,6 +940,7 @@ private struct OfficeStaticLayer: View, Equatable {
 /// their count at the trailing end. An asleep or absent member's plate recedes; the count never does.
 private struct OfficeNameplate: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.sidePanel) private var panel
     let member: Member?
     var decisions = 0
     var delivery: MemberDeliverySummary? = nil
@@ -901,11 +956,11 @@ private struct OfficeNameplate: View {
             if let member {
                 HStack(spacing: 5) {
                     if !clean || !["idle", "asleep"].contains(officeStateKey(member)) { dot(officeStateKey(member)) }
-                    // iPhone: four desks share a row, so a name may take two short lines rather than end in "…".
+                    // iPhone and the side panel: four desks share a row, so a name may take two short lines rather than end in "…".
                     // 0.3.1(A13): 비서 모드의 PM 은 'PM'(이름이 직급과 같으면 직급 꼬리표를 겹쳐 달지 않는다).
                     let name = store.displayName(member)
-                    Text(name).font(.ceSystem(size: clean ? 13 : isMac ? 12 : 11.5, weight: clean ? .medium : .semibold)).foregroundStyle(away ? CE.ink2 : CE.ink)
-                        .lineLimit(isMac ? 1 : 2).truncationMode(.tail)
+                    Text(name).font(.ceSystem(size: clean ? 13 : isMac && panel == nil ? 12 : 11.5, weight: clean ? .medium : .semibold)).foregroundStyle(away ? CE.ink2 : CE.ink)
+                        .lineLimit(isMac && panel == nil ? 1 : 2).truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     if member.kind != "worker", !name.contains(store.rankTitle(member)) {
@@ -1005,6 +1060,7 @@ private struct OfficeContextPreview: View {
 private struct OfficeBench: View {
     @Environment(AppStore.self) private var store
     @Environment(\.ceTabVisible) private var tabVisible
+    @Environment(\.sidePanel) private var panel
     let members: [Member]
     let decisions: [String: Int]
     let open: (String) -> Void
@@ -1012,7 +1068,7 @@ private struct OfficeBench: View {
     private static let explanation = String(localized: "오래 쉬어 책상을 비운 팀장입니다. 일을 맡기면 다시 자리에 앉습니다.")
 
     var body: some View {
-        let _ = followRelativeTimes(store, visible: tabVisible)
+        let _ = followRelativeTimes(panel == nil ? store : nil, visible: tabVisible)
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             HStack(spacing: 5) {
                 Text("자리 비움").font(.ceSystem(size: 12.5, weight: .semibold)).foregroundStyle(CE.ink2)
@@ -1061,7 +1117,7 @@ private struct OfficeBench: View {
         .help("\(store.displayName(member)) · \(officeStateLabel(member))" + (when.map { String(localized: " · 마지막 작업 \($0)") } ?? "") + "\n" + Self.explanation)
         .accessibilityLabel([store.displayName(member), officeStateLabel(member), when.map { String(localized: "마지막 작업 \($0)") }, count > 0 ? String(localized: "결재 \(count)건") : nil]
             .compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint("대화방 정보 보기")
+        .accessibilityHint(OfficeRoomText.detail(store))
     }
 }
 
@@ -1112,7 +1168,7 @@ struct OfficeMessageBox: View {
         .animation(still ? nil : .easeInOut(duration: 0.18), value: key)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(officeBubbleAccessibilityLabel(member, line: line))
-        .accessibilityHint(member == nil ? "" : "대화방 정보 보기")
+        .accessibilityHint(member == nil ? "" : store?.roomsHidden == true ? String(localized: "상세 보기") : String(localized: "대화방 정보 보기"))
     }
 
     @ViewBuilder private func content(_ member: Member?, line: String) -> some View {
@@ -1222,21 +1278,25 @@ private struct OfficeNowList: View {
     let members: [Member]
     let decisions: [String: Int]
     let selected: String?
-    /// iPhone: a row says so once the context passes this (Mac says it in the message box).
+    /// iPhone and the side panel: a row says so once the context passes this (the older Mac screen says it in the message box).
     var compactAt = 101
     var foldsResting = false
+    /// 장면에서 마우스를 올린 사람. 그 줄도 함께 켠다.
+    var lit: String?
     let hover: (String, Bool) -> Void
     let open: (String) -> Void
     @ScaledMetric(relativeTo: .subheadline) private var nameWidth: CGFloat = 120
     @State private var restingOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sidePanel) private var panel
     private var awake: Int { members.count { $0.status != "asleep" } }
 
-    #if os(iOS)
-    private static func rests(_ member: Member) -> Bool {
-        !MemberStatusInfo.isUncertain(member) && ["idle", "asleep"].contains(member.presentedStatus)
+    private func rests(_ member: Member) -> Bool {
+        // PM 에게 직접 말하기와 전달되지 않은 말은 접힌 줄 안에 숨기지 않는다.
+        !OfficeRoomText.staysListed(member, store: store) && !MemberStatusInfo.isUncertain(member) && ["idle", "asleep"].contains(member.presentedStatus)
     }
 
+    #if os(iOS)
     /// Nothing is listed (a lead alone with its 비서, both fine): no empty plate.
     @ViewBuilder var body: some View {
         let _ = followRelativeTimes(store, visible: tabVisible)
@@ -1246,7 +1306,7 @@ private struct OfficeNowList: View {
     private var phone: some View {
         VStack(alignment: .leading, spacing: 0) {
             if foldsResting {
-                let resting = members.filter { Self.rests($0) }, busy = members.filter { !Self.rests($0) }
+                let resting = members.filter { rests($0) }, busy = members.filter { !rests($0) }
                 if !busy.isEmpty {
                     title("지금 하는 일").accessibilityLabel("지금 하는 일, \(busy.count)명")
                     rows(busy)
@@ -1277,7 +1337,7 @@ private struct OfficeNowList: View {
 
     private func restingLine(_ count: Int) -> some View {
         Button {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { restingOpen.toggle() }
+            withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { restingOpen.toggle() }
         } label: {
             HStack(spacing: 6) {
                 Text("쉬는 중").foregroundStyle(CE.ink2)
@@ -1297,7 +1357,48 @@ private struct OfficeNowList: View {
     }
     #else
     var body: some View {
-        let _ = followRelativeTimes(store, visible: tabVisible)
+        // 칸에서는 시각을 1분마다만 맞춘다. 상관없는 상태가 와도 목록을 다시 셈하지 않는다.
+        let _ = followRelativeTimes(panel == nil ? store : nil, visible: tabVisible)
+        if panel == nil { grouped } else { flat }
+    }
+
+    /// '현황' 칸: 카드 없는 44 줄. 쉬는 사람은 이름만 한 줄에 모으고, 누르면 줄로 편다.
+    @ViewBuilder private var flat: some View {
+        let resting = members.filter { rests($0) }, busy = members.filter { !rests($0) }
+        VStack(alignment: .leading, spacing: 0) {
+            if !busy.isEmpty {
+                // 마우스가 목록 위에 있는 동안 차례가 바뀌어 다른 사람이 눌리지 않게 한다.
+                SteadyRows(rows: busy) { list in rows(list) }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("지금 하는 일, \(busy.count)명")
+            }
+            if !resting.isEmpty {
+                Button { withAnimation(CEMotion.use(CEMotion.fold, reduce: reduceMotion)) { restingOpen.toggle() } } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("쉬는 중").foregroundStyle(CE.ink3).fixedSize()
+                        Text(verbatim: resting.map { store.displayName($0) }.joined(separator: ", ")).foregroundStyle(CE.ink2)
+                            .lineLimit(1).truncationMode(.tail)
+                            .opacity(restingOpen ? 0 : 1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.right").font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(CE.ink3)
+                            .rotationEffect(.degrees(restingOpen ? 90 : 0)).accessibilityHidden(true)
+                    }
+                    .font(CEFont.secondary)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowButtonStyle(radius: CERadius.row))
+                .padding(.horizontal, -8)
+                .help(resting.map { store.displayName($0) }.joined(separator: ", "))
+                .accessibilityLabel("쉬는 중 \(resting.count)명")
+                .accessibilityValue(restingOpen ? "펼침" : "접힘")
+                if restingOpen { rows(resting).transition(.opacity) }
+            }
+        }
+    }
+
+    private var grouped: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("지금 하는 일").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
@@ -1327,15 +1428,26 @@ private struct OfficeNowList: View {
     private func rows(_ list: [Member]) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.element.id) { index, member in
-                if index > 0, isMac || !CE.borderless { Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 10) }
+                if index > 0, panel == nil, isMac || !CE.borderless { Rectangle().fill(CE.line).frame(height: 1).padding(.horizontal, 10) }
                 row(member)
+                    .overlay(alignment: .bottom) { if panel != nil { Rectangle().fill(CE.line).frame(height: 1) } }
             }
         }
         // Row text lines up with the header text; the hover fill reaches a little past it.
         .padding(.horizontal, isMac ? -8 : -6)
     }
 
-    private func row(_ member: Member) -> some View {
+    /// 팀 칸을 없앤 화면에서는 줄 아래에 최근 보고와 PM 에게 직접 말하기가 붙는다. 그 밖에는 앞 판의 줄 그대로다.
+    @ViewBuilder private func row(_ member: Member) -> some View {
+        if store.roomsHidden, store.takesDirectWords(member.id) {
+            VStack(alignment: .leading, spacing: 0) {
+                mainRow(member)
+                OfficeRecordLines(member: member, inset: panel != nil ? 26 : isMac ? 28 + nameWidth + 10 : 28)
+            }
+        } else { mainRow(member) }
+    }
+
+    private func mainRow(_ member: Member) -> some View {
         let info = MemberStatusInfo(member)
         let count = decisions[member.id] ?? 0
         let time = relativeTime(member.nowAt)
@@ -1348,7 +1460,9 @@ private struct OfficeNowList: View {
         // Who needs the CEO says so before what it is doing; the error itself is the line for a failed session.
         let lead = urgent && member.status != "error" ? Text("\(officeStateLabel(member)) · ").foregroundStyle(info.tone.color).fontWeight(.semibold)
             : asleep ? Text("\(officeStateLabel(member)) · ").foregroundStyle(CE.ink3) : Text("")
-        let what = lead + Text(detail).foregroundStyle(member.status == "error" ? CE.danger : (quiet ? CE.ink3 : CE.ink2))
+        // 칸에서는 결재가 하는 일 앞에 온다.
+        let asks = panel != nil && count > 0 ? Text(verbatim: String(localized: "결재 \(count)건") + " ").foregroundStyle(CE.attention).fontWeight(.semibold) : Text("")
+        let what = asks + lead + Text(detail).foregroundStyle(member.status == "error" ? CE.danger : (quiet ? CE.ink3 : CE.ink2))
         return Button { open(member.id) } label: {
             Group {
                 if isMac {
@@ -1360,7 +1474,8 @@ private struct OfficeNowList: View {
                             .frame(width: nameWidth, alignment: .leading)
                         what.font(CEFont.note).lineLimit(1).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        if count > 0 { decisionMark(count) }
+                        if count > 0, panel == nil { decisionMark(count) }
+                        if due != nil, panel != nil { Text(dueText).font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.attention).lineLimit(1).fixedSize() }
                         if !time.isEmpty { stamp(time) }
                     }
                 } else {
@@ -1382,11 +1497,12 @@ private struct OfficeNowList: View {
                     }
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 10)
+            .padding(.horizontal, panel == nil ? 10 : 8).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowButtonStyle(selected: selected == member.id, radius: CERadius.row))
+        .background { if lit == member.id { RoundedRectangle(cornerRadius: CERadius.row, style: .continuous).fill(CE.wash.opacity(0.05)) } }
         .contextMenu { TeamSessionMenu(member: member) }
         .onHover { hover(member.id, $0) }
         .help(info.explanation)
@@ -1394,7 +1510,7 @@ private struct OfficeNowList: View {
         .accessibilityLabel([member.name, officeStateLabel(member), detail, count > 0 ? String(localized: "결재 \(count)건") : "",
                              dueText, time]
             .filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityHint("대화방 정보 보기")
+        .accessibilityHint(OfficeRoomText.detail(store))
         .accessibilityAddTraits(selected == member.id ? [.isSelected] : [])
     }
 
@@ -1407,6 +1523,96 @@ private struct OfficeNowList: View {
         Text(time).font(isMac ? CEFont.caption : CEFont.secondary).foregroundStyle(CE.ink3).monospacedDigit().lineLimit(1).fixedSize()
     }
 }
+
+/// 팀 화면이 팀장 대화방을 부르던 말. 없앤 화면에서는 최근 보고와 상세를 말한다.
+@MainActor enum OfficeRoomText {
+    static func open(_ store: AppStore, _ member: Member) -> String {
+        guard store.roomsHidden else { return String(localized: "대화방 열기") }
+        return store.takesDirectWords(member.id) ? String(localized: "최근 보고 보기") : String(localized: "대화 보기")
+    }
+    static func instruct(_ store: AppStore, _ member: Member) -> String {
+        store.roomsHidden && store.isSecretaryPM(member) ? SecretaryText.pmDirect : String(localized: "지시")
+    }
+    static func detail(_ store: AppStore) -> String { store.roomsHidden ? String(localized: "상세 보기") : String(localized: "대화방 정보 보기") }
+    /// 자거나 쉬어도 목록에 그대로 두는 사람: PM(직접 말하기가 이 줄에 있다), 전달되지 않은 말이나 쓰던 글이 있는 팀장.
+    static func staysListed(_ member: Member, store: AppStore) -> Bool {
+        guard store.roomsHidden, store.takesDirectWords(member.id) else { return false }
+        return store.isSecretaryPM(member) || store.directWordProblems[member.id] != nil
+            || chatHasDraft(store.drafts, project: store.selectedProjectID, target: member.id)
+    }
+}
+
+/// 팀 화면의 한 사람 아래 줄들: 전달되지 않은 말과 쓰던 글, 최근 보고 한 줄(누르면 한 장), PM 이면 'PM에게 직접 말하기'.
+private struct OfficeRecordLines: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    let member: Member
+    let inset: CGFloat
+
+    var body: some View {
+        let report = store.lastReports[member.id]
+        let problem = store.directWordProblems[member.id]
+        let draft = chatHasDraft(store.drafts, project: store.selectedProjectID, target: member.id)
+        let pm = store.isSecretaryPM(member)
+        VStack(alignment: .leading, spacing: 0) {
+            if let problem {
+                line { router.showMember(member.id) } label: {
+                    ChatProblemMark(kind: problem)
+                    Text(problem == "failed" ? "전달하지 못한 말이 있습니다" : "보류된 말이 있습니다").font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(1)
+                }
+            }
+            if let report {
+                line { router.showRecord(messageID: report.id) } label: {
+                    if !report.kind.isEmpty { Tag(messageKindLabel(report.kind), tone: messageKindTone(report.kind)) }
+                    Text(headline(report)).font(CEFont.note).foregroundStyle(CE.ink2).lineLimit(1)
+                    Text(relativeTime(report.at)).font(CEFont.caption).foregroundStyle(CE.ink3).monospacedDigit().lineLimit(1).fixedSize()
+                    Image(systemName: "chevron.right").font(.ceSystem(size: 9.5, weight: .semibold)).foregroundStyle(CE.ink3).accessibilityHidden(true)
+                }
+                .accessibilityHint(String(localized: "최근 보고 보기"))
+            }
+            if pm || draft {
+                Button { router.writeDirectly(to: member.id) } label: {
+                    Label(pm ? (draft ? String(localized: "PM에게 쓰던 글") : SecretaryText.pmDirect) : String(localized: "쓰던 글 이어 쓰기"), systemImage: "square.and.pencil")
+                }
+                .ceSecondaryButton().controlSize(.small)
+                .help(pm ? String(localized: "비서를 거치지 않고 PM에게 바로 보냅니다") : String(localized: "쓰던 글이 있습니다"))
+                .padding(.top, 2).padding(.bottom, 10)
+            }
+        }
+        .padding(.leading, inset).padding(.trailing, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line<Content: View>(_ action: @escaping () -> Void, @ViewBuilder label: () -> Content) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) { label() }
+                .frame(maxWidth: .infinity, minHeight: isMac ? 28 : 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 보고의 제목이나 첫 줄. 바로 위 줄이 같은 말을 하고 있으면 되풀이하지 않는다.
+    private func headline(_ report: Message) -> String {
+        let title = plainOneLine(report.title)
+        let text = title.isEmpty ? report.body.components(separatedBy: .newlines).map(plainOneLine).first { !$0.isEmpty } ?? "" : title
+        return text.isEmpty || text == plainOneLine(member.now) ? String(localized: "최근 보고 보기") : text
+    }
+}
+
+#if os(macOS)
+/// '현황' 칸에서 장면이 앉는 옅은 면.
+private struct OfficePanelStage: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on {
+            content.padding(.horizontal, 6).padding(.vertical, 10)
+                .background(CE.borderless ? CE.palette.leadBubble : CE.wash.opacity(0.035), in: RoundedRectangle(cornerRadius: CERadius.card, style: .continuous))
+        } else { content }
+    }
+}
+#endif
 
 #if os(iOS)
 /// The scene's own plate on iPhone: one quiet surface around the drawing, nothing else on it.
@@ -1469,6 +1675,8 @@ private struct OfficeHeader: View {
     let showsAdd: Bool
     let canAdd: Bool
     let help: String
+    /// '현황' 칸: 제목이 '팀 n' 이다.
+    var team: Int?
     let add: () -> Void
 
     var body: some View {
@@ -1490,7 +1698,19 @@ private struct OfficeHeader: View {
         }
     }
 
-    private var title: some View {
+    @ViewBuilder private var title: some View {
+        if let team {
+            HStack(spacing: 7) {
+                Text("팀").font(.ceSystem(size: 13, weight: .semibold)).foregroundStyle(CE.ink2)
+                Text(verbatim: "\(team)").font(.ceSystem(size: 13)).monospacedDigit().foregroundStyle(CE.ink3)
+            }
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+        } else { officeTitle }
+    }
+
+    private var officeTitle: some View {
         Text("사무실").font(CEFont.section).foregroundStyle(CE.ink2).accessibilityAddTraits(.isHeader)
     }
 

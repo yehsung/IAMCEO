@@ -105,6 +105,8 @@ final class AppStore: ProjectManagementStore {
     /// 보내지 못했고 다시 보내지도 않은 내 글(unresolvedDeliveries), 홈 '최근'에 오를 보고(recentReports).
     private(set) var failedDeliveries: [Message] = []
     private(set) var latestReports: [Message] = []
+    /// 보류된 내 글(받는 이마다 마지막 글, 전달 여부를 모르는 글). 팀 화면의 줄과 배지가 쓴다.
+    private(set) var heldDeliveries: [Message] = []
     /// 홈 '최근'의 줄 수.
     static let latestReportLimit = 5
     private(set) var members: [Member] = []
@@ -143,8 +145,12 @@ final class AppStore: ProjectManagementStore {
     private(set) var projectSecretary: ProjectSecretary?
     /// 0.4.0: 지금 프로젝트가 비서처럼 쓰는 본사면 그 값(Project.hqSecretary). 화면은 이 값이 아니라 secretaryFront 를 본다.
     private(set) var projectHqSecretary: HqSecretary?
-    /// 본사도 비서 틀로 보이는 기기인가(iPhone). Mac 의 본사는 지금 화면 그대로다. 시험이 바꾼다.
-    @ObservationIgnored var showsHqFront = !isMac
+    /// 본사도 비서 틀로 보이는가. 0.4.1 부터 Mac 도 그렇다(비서 틀을 모르는 서버의 본사는 hqSecretary 가 없어 옛 화면이다). 시험이 바꾼다.
+    @ObservationIgnored var showsHqFront = true
+    /// 세 칸 화면을 쓰는 기기인가(Mac). 시험이 바꾼다. 화면은 이 값이 아니라 panelDesk 를 본다.
+    @ObservationIgnored var allowsPanels = isMac
+    /// 지난번에 세 칸으로 끝났는가. 켤 때 프로젝트를 알기 전까지만 쓴다.
+    var rememberedPanelDesk = false
     /// 0.3.1(R2): 지금 프로젝트의 요청판 요약(Project.secretary.requests). 0.3.0 서버·모드 꺼짐은 nil. 바뀔 때만 다시 넣는다.
     private(set) var requestSummary: OwnerRequestSummary?
     /// 0.3.1(R3): 지금 프로젝트의 결정 기록 판(Project.secretary.recordRevision). 바뀌면 열린 결정 기록 화면이 다시 읽는다.
@@ -182,6 +188,8 @@ final class AppStore: ProjectManagementStore {
     var serverOwnerAddress = false
     /// 0.4.0: 서버가 아는 나머지 새 기능. 모두 꺼져 있으면(옛 서버) 화면은 지금 그대로다.
     var serverFeatures = ServerFeatures()
+    /// 이 서버가 지난 기록 찾기(capabilities.recall)를 켰다고 마지막에 답했는가. 다시 붙는 동안에도 남는다(State/TeamRecords.swift).
+    var recallMemory = false
     /// 0.3.4: 위젯을 눌러 들어온 화면. 연결되어 프로젝트가 열리면 옮기고 지운다(openPendingGlance).
     var pendingGlance: GlanceDestination?
     /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
@@ -451,7 +459,6 @@ final class AppStore: ProjectManagementStore {
     var validatedProjectGeneration: UUID?
     var validatedWriteGeneration: UUID?
     @ObservationIgnored var projectCache = ProjectStateCache()
-    @ObservationIgnored private var selectionRequestID = UUID()
     @ObservationIgnored var appliedSyncIdentity: AppliedSyncIdentity?
     @ObservationIgnored let navigationDefaults: UserDefaults?
     @ObservationIgnored private var pendingDraftRecovery = false
@@ -540,6 +547,7 @@ final class AppStore: ProjectManagementStore {
             composerUploads.sessionConfiguration = sample.configuration
             Task { [weak self] in await self?.connect() }
         }
+        rememberedPanelDesk = demo ? sampleOpening == .assistant : self.navigationDefaults?.bool(forKey: Self.panelDeskKey) ?? false
         updateStateCollections()
         // 접속 코드는 뒤에서 읽는다. 읽으면 adoptRestoredCredentials 가 마지막 상태를 띄우고 화면이 연결을 시작한다.
         if restoreCredentials { restoreSavedCredentials() }
@@ -580,6 +588,8 @@ final class AppStore: ProjectManagementStore {
             let failed = unresolvedDeliveries(next, status: "failed"), reports = recentReports(next, limit: Self.latestReportLimit)
             if failedDeliveries != failed { failedDeliveries = failed }
             if latestReports != reports { latestReports = reports }
+            let held = unresolvedDeliveries(next, status: "held")
+            if heldDeliveries != held { heldDeliveries = held }
         }
         if members != (state?.members ?? []) { members = state?.members ?? [] }
         if decisions != (state?.decisions ?? []) { decisions = state?.decisions ?? [] }
@@ -608,6 +618,7 @@ final class AppStore: ProjectManagementStore {
         if recordRevision != revision { recordRevision = revision }
         if projectSchedules != project?.schedules { projectSchedules = project?.schedules }
         if let teamPM, teamProject != nil, teamProject == stateProjectID { retargetTeamThread(from: teamPM) } else { parkedTeamPM = nil }
+        settleRooms()
         let notices = state?.deliveryNotices?.version == 2 ? state?.deliveryNotices : nil
         if deliveryNotices != notices { deliveryNotices = notices }
     }
@@ -699,7 +710,7 @@ final class AppStore: ProjectManagementStore {
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
-        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset() }
+        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset(); recallMemory = false }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; capabilityRecheck = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0
@@ -744,6 +755,7 @@ final class AppStore: ProjectManagementStore {
             api = client
             writeNamespace = DraftStore.endpointNamespace(validated)
             drafts.selectNamespace(writeNamespace)
+            settleRecall(answer: capabilitiesLoaded && !capabilityProbeFailed ? serverFeatures.recall : nil)
             bootstrap = initial
             apiOutage = initial.apiOutage
             runtime = initial.runtime
@@ -872,9 +884,11 @@ final class AppStore: ProjectManagementStore {
     private func savedProjectID() -> String? {
         navigationDefaults?.dictionary(forKey: navigationKey)?["projectID"] as? String
     }
-    func saveNavigation(destination: Destination? = nil) {
+    /// `destination` 은 옛 화면의 탭, `panel` 은 세 칸 화면에서 이 프로젝트에 둔 칸이다.
+    func saveNavigation(destination: Destination? = nil, panel: SidePanel? = nil, panelOpen: Bool? = nil) {
         guard writeNamespace != "unassigned" else { return }
         var saved = navigationDefaults?.dictionary(forKey: navigationKey) ?? [:]
+        rememberPanel(in: &saved, panel: panel, open: panelOpen)
         if let selectedProjectID { saved["projectID"] = selectedProjectID }
         if let destination { saved["destination"] = destination.rawValue }
         navigationDefaults?.set(saved, forKey: navigationKey)
@@ -882,7 +896,11 @@ final class AppStore: ProjectManagementStore {
     private func restoreNavigation() {
         let saved = navigationDefaults?.dictionary(forKey: navigationKey)?["destination"] as? String
         let destination = saved.flatMap(Destination.init(rawValue:)) ?? .home
-        for item in routers { item.value?.restoreDestination(destination) }
+        let project = savedProjectID()
+        for router in routers.compactMap({ $0.value }) {
+            router.restoreDestination(destination)
+            restorePanel(of: router, project: project)
+        }
     }
 
     /// Stop a discarded workspace without logging out, deleting credentials or saving navigation.
@@ -909,6 +927,7 @@ final class AppStore: ProjectManagementStore {
         forgetServerAddresses(for: endpoint)
         forgetServerCLI()
         forgetHostStatus(); serverHostStatus = nil
+        forgetRecall()
         resetConnectionEvidence()
         beginPushLogout()
         clearHostNavigation()
@@ -951,18 +970,16 @@ final class AppStore: ProjectManagementStore {
             if id != selectedProjectID || archived != isArchive { explainLastSeenSelection() }
             return
         }
-        let selectionRequestID = UUID()
-        self.selectionRequestID = selectionRequestID
         if selectedProjectID == id, isArchive == archived, navigationToken == nil {
             await refresh()
             return
         }
-        // Cache only when leaving a project. JSON encoding never inherits MainActor.
-        if let state {
-            let epoch = generation
-            let encoded = await ProjectStateCache.encode(state)
-            guard epoch == generation, selectionRequestID == self.selectionRequestID else { return }
-            projectCache.insert(state, encoded: encoded)
+        // Cache only when leaving a project. JSON encoding never inherits MainActor, and the selection does not wait for it.
+        if let state, let token = projectCache.hold(state) {
+            Task { [weak self] in
+                let encoded = await ProjectStateCache.encode(state)
+                self?.projectCache.settle(state, token: token, encoded: encoded)
+            }
         }
         refreshTask?.cancel()
         projectGeneration = navigationToken ?? UUID()

@@ -199,6 +199,8 @@ extension AppStore {
             if serverOwnerAddress != ownerAddress { serverOwnerAddress = ownerAddress }
             let features = ServerFeatures(capabilities.capabilities)
             if serverFeatures != features { serverFeatures = features }
+            // 처음 붙을 때는 아직 서버 자리가 정해지지 않았다. 그때는 connect 가 자리를 정하며 부른다.
+            if self.api != nil { settleRecall(answer: features.recall) }
             // 0.3.0: '메인 컴퓨터' 상태를 주는 서버. 홈 카드는 이 값을 읽는다(따로 조회하지 않는다). 옛 서버면 지난번 기억도 지운다.
             let hostStatus = capabilities.capabilities?.hostStatus == true
             if serverHostStatus != hostStatus { serverHostStatus = hostStatus }
@@ -217,6 +219,8 @@ extension AppStore {
             // Discovery is optional (spec 3.3). A completed failed probe opens the
             // unadvertised v1 path; it never clears a previously confirmed v2 contract.
             capabilitiesLoaded = true; capabilityProbeFailed = true
+            // 기능 조회를 모르는 옛 서버로 되돌아갔다: 마지막 답을 믿지 않는다. 잠깐의 실패면 그대로 둔다.
+            if (error as? APIError)?.status == 404, self.api != nil { settleRecall(answer: false) }
         }
     }
 

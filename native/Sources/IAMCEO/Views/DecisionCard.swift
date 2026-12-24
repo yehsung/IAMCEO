@@ -25,7 +25,6 @@ struct DecisionCard: View {
     let canReopen: Bool
     let reopenBusy: Bool
     let reopenError: String?
-    let shiftedAt: Date
     var onToggleDetail: () -> Void
     var onSubmit: () -> Void
     var onReviewLatest: () -> Void
@@ -37,14 +36,24 @@ struct DecisionCard: View {
     var onArm: () -> Void = {}
     /// 0.3.5 목록 결재의 남은 항목을 모두 보낸다(보통 답처럼 이 방문 동안 그 자리에 답한 모습으로 남긴다). 못 보냈으면 false.
     var onItemsClosing: (Bool) -> Void = { _ in }
+    /// 확인 단추가 화면에 놓였다(이미 고른 카드를 펼친 때도). 결재함 칸이 Return 을 언제부터 받을지 안다.
+    var onConfirmShown: () -> Void = {}
+    /// 결재함 칸: 윗줄을 누르면 다시 한 줄로 접는다.
+    var onCollapse: (() -> Void)? = nil
     @FocusState private var memoFocused: Bool
     @State private var attachNotice = false
+    /// '메모 남기기'를 눌러 메모칸을 열었다.
+    @State private var memoWanted = false
+    @State private var confirmShownAt: TimeInterval?
+    @Environment(\.sidePanel) private var panel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(Router.self) private var router
     @Environment(AppStore.self) private var store
     @Environment(DraftStore.self) private var drafts
 
     private var decision: Decision { review.decision }
+    /// 세 칸 화면의 결재함 칸에 펼친 카드. 옛 Mac 화면과 iPhone 의 카드는 그대로다.
+    private var desk: Bool { panel != nil }
     private var stale: Bool { !busy && review.isStale(comparedTo: latest) }
     /// 0.3.1(A13): 비서 모드에서 PM 이 물은 결재는 'PM'.
     private var whoName: String { let who = store.askerName(decision); return who.isEmpty ? String(localized: "담당자") : who }
@@ -82,56 +91,29 @@ struct DecisionCard: View {
     }
 
     var body: some View {
+        Group { if desk { deskCard } else { plateCard } }
+            // Only transitions caused on screen arm a reveal; a card that appears already armed does not scroll.
+            .onChange(of: showsConfirm) { _, shown in if shown { noteConfirm(); onArm() } }
+            .onAppear { if showsConfirm { noteConfirm() } }
+            // Clearing the answer also disarms a memo-only confirmation.
+            .onChange(of: typed) { _, now in if !now && memoOnly { memoOnly = false } }
+            .onChange(of: review.note) { _, _ in review.freeConfirmationCancelled = false }
+    }
+
+    private func noteConfirm() { confirmShownAt = ConfirmHold.now; onConfirmShown() }
+
+    private var plateCard: some View {
         // Web .ibx-card: padding 16 18 (14 on iPhone), 12 between blocks.
         Plate(padding: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                if decision.status == "open" {
-                    // iPhone: 누가·언제와 묻는 말을 한 묶음으로(대화 속 결재 카드와 같은 순서), 알림 줄은 그 아래.
-                    if isMac { header } else { VStack(alignment: .leading, spacing: 4) { phoneHeader; if permission == nil { titleText } } }
-                    if stale { staleNotice }
-                    reopenLine
-                    ProvisionalLine(decision: latest ?? decision, locked: locked || busy || stale) {
-                        review.choice = (latest ?? decision).provisional?.choice
-                        memoOnly = false
-                        onSubmit()
-                    }
-                    if decision.replaces != nil {
-                        Label("앞 카드를 대신합니다", systemImage: "arrow.triangle.2.circlepath")
-                            .font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if isMac, permission == nil { titleText }
-                    if !decision.shownDetail.isEmpty, permission == nil {
-                        ClampedDetail(text: decision.shownDetail, expanded: detailExpanded, onToggle: onToggleDetail)
-                            .environment(\.localFileAuthor, decision.memberId)
-                    }
-                    if !decision.images.isEmpty { ImageStrip(images: decision.images) }
-                    if let fileID = (latest ?? decision).fileId { FileChip(title: fileTitle) { onOpenFile(fileID) } }
-                    DecisionChangeLink(decision: latest ?? decision)
-                    DecisionTextCheckLine(decision: latest ?? decision)
-                    if let permission {
-                        permissionArea(permission)
-                    } else if decision.kind == "usage_limit" {
-                        usageLimitArea
-                            // 0.2.8: 서버가 AI 계정 로그인을 아는지(단추를 보일지) 읽는다. 서버는 계정을 1분 동안 기억한다.
-                            .task(id: store.api.map { ObjectIdentifier($0) }) { if !store.isDemo { await store.cliAccounts.attach(store.api) } }
-                    } else if decision.hasItems {
-                        // 0.3.5 목록 결재: 항목마다 고르고 한 번에 보낸다. 일부만 보내면 카드의 판이 바뀌므로 지금 값으로 그린다.
-                        DecisionItemsPanel(decision: latest ?? decision, lockReason: locked ? routerWriteBlockedReason : nil, onClosing: onItemsClosing)
-                    } else { answerArea }
-                } else {
-                    // The person reviewed the latest version and it is no longer open.
-                    AnsweredBody(decision: decision, asker: asker)
-                    if stale { staleNotice }
-                    resolvedFooter
-                }
-            }
-            .padding(.vertical, 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
-            .animation(.easeOut(duration: 0.18), value: showsConfirm)
+            stack
+                .padding(.vertical, 16).padding(.horizontal, isMac ? wide ? 18 : 14 : 16)
+                .animation(isMac ? CEMotion.fold : .easeOut(duration: 0.18), value: showsConfirm)
+                .animation(isMac || reduceMotion ? nil : CEMotion.fold, value: memoOpen)
         }
         .overlay { FlashRing(on: flash) }
         .modifier(ApprovalKeyboardShortcuts(
             enabled: decision.kind != "usage_limit" && !decision.hasItems && !busy && !stale && !store.isArchive && decision.status == "open",
+            chosen: review.choice ?? (memoOnly ? "\u{0}memo" : nil),
             onNumber: { number in
                 if let permission {
                     guard !locked, let option = permission.option(number: number) else { return false }
@@ -142,19 +124,115 @@ struct DecisionCard: View {
                 review.choice = decision.options[number - 1].k; memoOnly = false
                 return true
             },
-            onReturn: { if showsConfirm && !locked && !noteMissing && !uploadingFiles { onSubmit() } },
+            onReturn: { if showsConfirm && !locked && !noteMissing && !uploadingFiles && ConfirmHold.accepts(shownAt: confirmShownAt) { onSubmit() } },
             onCancel: { review.choice = nil; memoOnly = false; review.freeConfirmationCancelled = true }))
-        // Only transitions caused on screen arm a reveal; a card that appears already armed does not scroll.
-        .onChange(of: showsConfirm) { _, shown in if shown { onArm() } }
-        // Clearing the answer also disarms a memo-only confirmation.
-        .onChange(of: typed) { _, now in if !now && memoOnly { memoOnly = false } }
-        .onChange(of: review.note) { _, _ in review.freeConfirmationCancelled = false }
+    }
+
+    /// 칸에서 카드 모양은 펼친 결재 하나뿐이다: 옅은 면과 선 하나, 그림자 없음.
+    private var deskCard: some View {
+        let shape = RoundedRectangle(cornerRadius: CERadius.card, style: .continuous)
+        return stack
+            .padding(EdgeInsets(top: 15, leading: 18, bottom: 14, trailing: 18))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.ceInsideGlass, true)
+            .background(CE.wash.opacity(0.045), in: shape)
+            .overlay { if !CE.borderless { shape.strokeBorder(CE.accent.opacity(0.55), lineWidth: max(1.5, CE.borderWidth)) } }
+            .overlay { FlashRing(on: flash, radius: CERadius.card) }
+    }
+    /// 칸: 답 자리가 커지고 줄어드는 것을 아래 줄들과 한 움직임으로 묶는다. 카드에만 걸면 아래 줄이 먼저 뛴다.
+    private func fold(_ change: () -> Void) {
+        if desk, !reduceMotion { withAnimation(CEMotion.fold, change) } else { change() }
+    }
+
+    private var stack: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if decision.status == "open" {
+                if desk {
+                    VStack(alignment: .leading, spacing: 5) { deskHeader; if permission == nil { titleText } }
+                } else if isMac {
+                    header
+                } else {
+                    // iPhone: 누가·언제와 묻는 말을 한 묶음으로(대화 속 결재 카드와 같은 순서), 알림 줄은 그 아래.
+                    VStack(alignment: .leading, spacing: 4) { phoneHeader; if permission == nil { titleText } }
+                }
+                if stale { staleNotice }
+                reopenLine
+                ProvisionalLine(decision: latest ?? decision, locked: locked || busy || stale) {
+                    review.choice = (latest ?? decision).provisional?.choice
+                    memoOnly = false
+                    onSubmit()
+                }
+                if decision.replaces != nil {
+                    Label("앞 카드를 대신합니다", systemImage: "arrow.triangle.2.circlepath")
+                        .font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if isMac, !desk, permission == nil { titleText }
+                if desk, permission == nil, DecisionRisk.irreversible(decision) {
+                    Label(InlineDecisionText.irreversible, systemImage: "exclamationmark.triangle")
+                        .font(CEFont.secondary).foregroundStyle(CE.attention).fixedSize(horizontal: false, vertical: true)
+                }
+                if !decision.shownDetail.isEmpty, permission == nil {
+                    ClampedDetail(text: decision.shownDetail, expanded: detailExpanded, lineHeight: desk ? 1.55 : nil, onToggle: onToggleDetail)
+                        .environment(\.localFileAuthor, decision.memberId)
+                }
+                if !decision.images.isEmpty { ImageStrip(images: decision.images) }
+                if let fileID = (latest ?? decision).fileId {
+                    if desk {
+                        InboxPanelFileRow(title: fileTitle, maker: store.file(id: fileID)?.who) { onOpenFile(fileID) }
+                    } else { FileChip(title: fileTitle) { onOpenFile(fileID) } }
+                }
+                DecisionChangeLink(decision: latest ?? decision)
+                DecisionTextCheckLine(decision: latest ?? decision)
+                if let permission {
+                    permissionArea(permission)
+                } else if decision.kind == "usage_limit" {
+                    usageLimitArea
+                        // 0.2.8: 서버가 AI 계정 로그인을 아는지(단추를 보일지) 읽는다. 서버는 계정을 1분 동안 기억한다.
+                        .task(id: store.api.map { ObjectIdentifier($0) }) { if !store.isDemo { await store.cliAccounts.attach(store.api) } }
+                } else if decision.hasItems {
+                    // 0.3.5 목록 결재: 항목마다 고르고 한 번에 보낸다. 일부만 보내면 카드의 판이 바뀌므로 지금 값으로 그린다.
+                    DecisionItemsPanel(decision: latest ?? decision, lockReason: locked ? routerWriteBlockedReason : nil, session: router.inboxReview.items(decision.id), onClosing: onItemsClosing)
+                } else if desk { deskAnswer } else { answerArea }
+            } else {
+                // The person reviewed the latest version and it is no longer open.
+                AnsweredBody(decision: decision, asker: asker)
+                if stale { staleNotice }
+                resolvedFooter
+            }
+        }
+    }
+
+    /// 칸: 점과 이름, 오른쪽 끝에 시각. 이 줄을 누르면 카드가 다시 한 줄로 접힌다.
+    private var deskHeader: some View {
+        let waited = waitedLabel
+        return Button { onCollapse?() } label: {
+            HStack(spacing: 8) {
+                StatusDot(tone: .attention, size: 7)
+                Text([decisionKindLabel(decision), whoName].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(CE.ink2).lineLimit(1)
+                Spacer(minLength: 6)
+                if let waited { Text(waited).foregroundStyle(CE.attention).fixedSize() } else {
+                    RelativeTimeText(decision.createdAt).foregroundStyle(CE.ink3).fixedSize()
+                }
+            }
+            .font(CEFont.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(onCollapse == nil || busy)
+        .help("접기")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(headerAccessibilityLabel)
+        .accessibilityValue(waited ?? "")
+        .accessibilityHint("접기")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onCollapse?() }
     }
 
     private var titleText: some View {
         // Web .ibx-title: 16.5 / 650, line height 1.4, -.015em.
         Text(decision.title)
-            .font(CEFont.title).tracking(-0.25)
+            .font(desk ? .ceSystem(size: 17, weight: .semibold) : CEFont.title).tracking(-0.25)
             .lineSpacing(CELeading.spacing(16.5, isMac ? 1.4 : 1.3))
             .foregroundStyle(CE.ink)
             .fixedSize(horizontal: false, vertical: true)
@@ -352,16 +430,7 @@ struct DecisionCard: View {
         let typed = self.typed
         let picked = self.picked
         if !free { options(disabled: busy || stale || store.isArchive) }
-        // 0.2.7: 답에 붙일 첨부(대화 입력칸과 같은 칩). 많으면 줄 안에서 옆으로 넘긴다.
-        if showsAttachmentChips {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) { DraftAttachmentChips(key: attachmentKey) }
-            }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        }
-        if attachNotice, let notice = store.composerUploads.notice {
-            Text(notice).font(smallFont).foregroundStyle(CE.attention).fixedSize(horizontal: false, vertical: true)
-        }
+        attachmentArea
         if isMac {
             // Web .ibx-memo: a 44pt .input (15px at 1.5, up to 160 tall) with a 44pt glass button beside it.
             HStack(alignment: .bottom, spacing: 8) {
@@ -377,41 +446,129 @@ struct DecisionCard: View {
                 }
             }
         } else {
-            // iPhone: 선택지와 같은 폭의 한 칸. 클립은 칸 안 오른쪽에 둔다.
-            HStack(alignment: .bottom, spacing: 0) {
-                memoField.textFieldStyle(.plain).font(CEFont.body).padding(.vertical, 15)
-                attachButton.padding(.vertical, 2)
-            }
-            .padding(.leading, 14).padding(.trailing, takesAttachments ? 4 : 14)
-            .frame(minHeight: 48)
-            .modifier(PhoneMemoWell(focused: memoFocused))
+            if memoOpen {
+                // iPhone: 선택지와 같은 폭의 한 칸. 클립은 칸 안 오른쪽에 둔다.
+                HStack(alignment: .bottom, spacing: 0) {
+                    memoField.textFieldStyle(.plain).font(CEFont.body).padding(.vertical, 15)
+                    attachButton.padding(.vertical, 2)
+                }
+                .padding(.leading, 14).padding(.trailing, takesAttachments ? 4 : 14)
+                .frame(minHeight: 48)
+                .modifier(PhoneMemoWell(focused: memoFocused))
+            } else { memoOpener }
             if !showsConfirm && !stale { phoneNextStep }
         }
         if showsConfirm {
-            let quoted = picked?.label ?? (free ? plainOneLine(review.note) : nil)
-            let files = answerFiles.count
-            ConfirmBar(
-                quoted: quoted,
-                verb: free ? String(localized: "답 보내기") : quoted.map { String(localized: "\(particleRo($0)) 결정") } ?? String(localized: "메모만 보내기"),
-                hint: noteMissing ? (takesAttachments ? String(localized: "이 선택지는 메모나 첨부가 있어야 보낼 수 있습니다") : String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다"))
-                    : uploadingFiles ? String(localized: "첨부를 올리는 중입니다")
-                    : picked != nil && typed && files > 0 ? String(localized: "메모와 첨부 \(files)개도 함께 보냅니다")
-                    : picked != nil && typed ? String(localized: "메모도 함께 보냅니다")
-                    : files > 0 ? String(localized: "첨부 \(files)개도 함께 보냅니다") : nil,
-                busy: busy,
-                disabled: locked || noteMissing || uploadingFiles,
-                stretch: !wide,
-                shiftedAt: shiftedAt,
-                onConfirm: onSubmit,
-                onCancel: { review.choice = nil; memoOnly = false; review.freeConfirmationCancelled = true })
-            .id(confirmBarID(decision.id))
-            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -4)))
+            confirmBar
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -4)))
         }
+        answerTrouble
+    }
+
+    /// 0.2.7: 답에 붙일 첨부(대화 입력칸과 같은 칩). 많으면 줄 안에서 옆으로 넘긴다.
+    @ViewBuilder private var attachmentArea: some View {
+        if showsAttachmentChips {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) { DraftAttachmentChips(key: attachmentKey) }
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
+        if attachNotice, let notice = store.composerUploads.notice {
+            Text(notice).font(smallFont).foregroundStyle(CE.attention).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var confirmBar: some View {
+        let quoted = picked?.label ?? (free ? plainOneLine(review.note) : nil)
+        let files = answerFiles.count
+        return ConfirmBar(
+            quoted: desk && free ? nil : quoted,
+            verb: free ? String(localized: "답 보내기") : quoted.map { String(localized: "\(particleRo($0)) 결정") } ?? String(localized: "메모만 보내기"),
+            hint: noteMissing ? (takesAttachments ? String(localized: "이 선택지는 메모나 첨부가 있어야 보낼 수 있습니다") : String(localized: "이 선택지는 메모를 적어야 보낼 수 있습니다"))
+                : DecisionSendNote.text(memo: picked != nil && typed, files: files, uploading: uploadingFiles),
+            busy: busy,
+            disabled: locked || noteMissing || uploadingFiles,
+            stretch: !wide,
+            desk: desk,
+            onConfirm: onSubmit,
+            onCancel: { fold { review.choice = nil; memoOnly = false; review.freeConfirmationCancelled = true } })
+        .id(confirmBarID(decision.id))
+    }
+
+    /// 답하지 못하는 까닭과 보내지 못한 까닭.
+    @ViewBuilder private var answerTrouble: some View {
         if locked, let reason = routerWriteBlockedReason { Text(reason).font(smallFont).foregroundStyle(CE.ink2) }
         if let error {
             ErrorLine(text: friendlyError(error))
             if showsConfirm { Button("다시 시도", action: onSubmit).ceSecondaryButton().disabled(locked || busy) }
         }
+    }
+
+    // MARK: 결재함 칸의 답 자리
+
+    /// 선택지는 늘 원래 순서로 한 줄씩. 아래 줄 왼쪽은 메모 열기, 오른쪽은 고른 뒤에만 나타나는 확인.
+    @ViewBuilder private var deskAnswer: some View {
+        let numbers = !decision.needsOpening
+        if !free {
+            VStack(spacing: 6) {
+                ForEach(Array(decision.options.enumerated()), id: \.offset) { index, option in
+                    InboxPanelOption(option: option, number: numbers && index < 9 ? index + 1 : nil, recommended: option.k == decision.rec,
+                                     picked: review.choice == option.k, wasLastChoice: decision.reopenNote != nil && decision.lastChoice == option.k) {
+                        fold {
+                            review.choice = review.choice == option.k ? nil : option.k
+                            memoOnly = false
+                        }
+                    }
+                    .disabled(busy || stale || store.isArchive)
+                }
+            }
+        }
+        attachmentArea
+        if memoOpen {
+            HStack(alignment: .bottom, spacing: 8) {
+                attachButton
+                memoField.ceField(focused: memoFocused)
+            }
+        }
+        let extra = deskNextStep
+        if !memoOpen || showsConfirm || extra != nil {
+            HStack(alignment: .bottom, spacing: 8) {
+                if !memoOpen { memoOpener }
+                Spacer(minLength: 0)
+                if showsConfirm {
+                    confirmBar.transition(.opacity.animation(CEMotion.fade))
+                } else if let extra {
+                    Button(extra.title, action: extra.action).ceSecondaryButton().controlSize(.small).disabled(busy || store.isArchive)
+                }
+            }
+            .frame(minHeight: 32)
+        }
+        answerTrouble
+    }
+
+    private var deskNextStep: (title: String, action: () -> Void)? {
+        guard !stale, typed, !showsConfirm else { return nil }
+        if free {
+            guard review.freeConfirmationCancelled else { return nil }
+            return (title: String(localized: "답 확인"), action: { fold { review.freeConfirmationCancelled = false } })
+        }
+        guard picked == nil else { return nil }
+        return (title: String(localized: "메모만 보내기"), action: { fold { memoOnly = true } })
+    }
+
+    /// 메모칸은 눌러야 열린다. 쓰던 글이나 첨부가 있거나 메모가 꼭 있어야 하는 답이면 열려 있다.
+    private var memoOpen: Bool {
+        free || memoWanted || memoFocused || typed || showsAttachmentChips || review.noteRequired(hasAttachments: !answerFiles.isEmpty)
+    }
+
+    private var memoOpener: some View {
+        Button { fold { memoWanted = true } } label: {
+            Label("메모 남기기", systemImage: "pencil")
+                .font(isMac ? .ceSystem(size: 13, weight: .medium) : CEFont.note.weight(.medium)).foregroundStyle(CE.ink2)
+                .frame(minHeight: isMac ? 32 : 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy || stale || store.isArchive)
     }
 
     @ViewBuilder private var attachButton: some View {
@@ -434,14 +591,15 @@ struct DecisionCard: View {
             .lineSpacing(CELeading.spacing(15, isMac ? 1.5 : 1.35))
             .focused($memoFocused)
             .onChange(of: memoFocused) { _, focused in router.inlineFieldFocused = focused }
+            // 눌러서 연 칸은 바로 쓸 수 있게 한다.
+            .onAppear { if memoWanted { memoFocused = true } }
             .onDisappear { if memoFocused { router.inlineFieldFocused = false } }
             .disabled(busy || store.isArchive)
             .onSubmit { if free && typed && !locked && !busy && !stale { memoOnly = true; review.freeConfirmationCancelled = false } }
             .accessibilityLabel(free ? "답" : "메모")
     }
 
-    /// iPhone: 확인 단추가 설 자리에 다음에 할 일을 미리 보인다. 고르기 전에는 누를 수 없는 회색 줄,
-    /// 메모만 적었으면 '메모만 보내기'(누르면 확인 단추가 나온다).
+    /// iPhone: 메모만 적었으면 '메모만 보내기'(누르면 확인 단추가 나온다). 고르기 전에는 아무것도 두지 않는다.
     @ViewBuilder private var phoneNextStep: some View {
         if free {
             if typed && review.freeConfirmationCancelled {
@@ -452,13 +610,6 @@ struct DecisionCard: View {
             // 도구 승인 카드는 허용·거절 가운데 하나를 고른다(메모만 보내면 서버가 거절로 본다).
             Button("메모만 보내기") { memoOnly = true }
                 .buttonStyle(DecisionPillStyle(filled: false)).disabled(busy || store.isArchive)
-        } else {
-            Text(String(localized: "답을 골라 주세요"))
-                .font(.callout.weight(.semibold)).foregroundStyle(CE.ink3)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(CE.wash.opacity(0.06), in: RoundedRectangle(cornerRadius: 25, style: .continuous))
         }
     }
 
@@ -521,7 +672,7 @@ struct PhoneMemoWell: ViewModifier {
     }
 }
 
-/// iPhone: a 56pt row — the label, a quiet '권장' beside it, the description under it, a check at the end once picked.
+/// iPhone: a 56pt row — the label, a quiet '추천' beside it, the description under it, a check at the end once picked.
 /// 깔끔: a white row on a grey card (a grey row where there is no card, as in the answer sheet), no line; the rows that
 /// were not picked step back to ink-2.
 /// Mac, web option tile: quiet glass fill; the recommended one violet with a ring; the picked one deep violet with a
@@ -545,7 +696,7 @@ struct OptionTile: View {
                 .background(fill, in: shape)
                 .overlay { if !CE.borderless { shape.strokeBorder(stroke.color, lineWidth: stroke.width) } }
                 .contentShape(shape)
-                .animation(.easeOut(duration: 0.12), value: picked)
+                .animation(CEMotion.fade, value: picked)
         }
         .buttonStyle(OptionPressStyle())
         .onHover { hovering = $0 }
@@ -557,7 +708,7 @@ struct OptionTile: View {
         let label = Text(option.label).font(.callout.weight(.semibold))
             .foregroundStyle(picked || (isEnabled && !somethingPicked) ? CE.ink : CE.ink2)
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-        let notes = [recommended ? String(localized: "권장") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
+        let notes = [recommended ? String(localized: "추천") : nil, wasLastChoice ? String(localized: "직전 답") : nil,
                      option.needsNote ? String(localized: "메모 필요") : nil].compactMap { $0 }.joined(separator: " · ")
         return HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -633,7 +784,7 @@ struct OptionTile: View {
 /// Mac: web accent badge (.badge[data-tone=accent]: 20 tall, 12 / 650): white text on the violet fill.
 private struct RecommendedBadge: View {
     var body: some View {
-        Text("권장")
+        Text("추천")
             .font(.ceSystem(size: 12, weight: .semibold))
             .foregroundStyle(CE.onAccent)
             .padding(.horizontal, 7).frame(minWidth: 20, minHeight: 20)
@@ -656,7 +807,34 @@ struct OptionPressStyle: ButtonStyle {
     }
 }
 
+// MARK: - 열어서 확인할 것
+
+extension Decision {
+    /// 글을 다 읽고 답해야 하는 결재: 되돌리기 어려운 것, 명령 실행 승인, 사용 한도. 빠른 키와 묶음 답에서 뺀다.
+    var needsOpening: Bool { isToolPermission || kind == "usage_limit" || DecisionRisk.irreversible(self) }
+}
+
 // MARK: - Confirm bar (second step; nothing is sent on the first tap)
+
+/// 선택지를 누른 바로 그 자리에 확인 단추가 나타나므로, 막 나타난 아주 잠깐만 누름을 받지 않는다. 그동안에도 흐리게 하지 않는다.
+enum ConfirmHold {
+    static let seconds: TimeInterval = 0.35
+    static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    static func accepts(shownAt: TimeInterval?, now: TimeInterval = ConfirmHold.now) -> Bool {
+        shownAt.map { now - $0 >= seconds } ?? true
+    }
+}
+
+/// 두 번째 누름을 받는 단추.
+struct HeldConfirmButton<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    @State private var shownAt: TimeInterval?
+    var body: some View {
+        Button { if ConfirmHold.accepts(shownAt: shownAt) { action() } } label: { label }
+            .onAppear { shownAt = ConfirmHold.now }
+    }
+}
 
 struct ConfirmBar: View {
     let quoted: String?
@@ -666,48 +844,61 @@ struct ConfirmBar: View {
     let disabled: Bool
     /// Narrow Mac window: the confirm button takes the row's width. iPhone always does, as the chat card's 50pt pill.
     let stretch: Bool
-    let shiftedAt: Date
+    /// 세 칸 화면: 오른쪽 끝에 '취소' 다음 확인(높이 32). 인용 부호 없이 '…으로 결정'.
+    var desk = false
     var onConfirm: () -> Void
     var onCancel: () -> Void
 
     var body: some View {
         // Web .ibx-confirm: hint 13 at 1.45 ink-2; a 44pt primary (gbtn--m) and a 44pt ghost 취소.
-        VStack(alignment: .leading, spacing: isMac ? 6 : 8) {
+        VStack(alignment: desk ? .trailing : .leading, spacing: isMac ? 6 : 8) {
             if let hint {
                 Text(hint).font(CEFont.secondary).foregroundStyle(CE.ink2).lineSpacing(CELeading.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 2)
             }
             HStack(spacing: isMac ? 8 : 4) {
-                let confirm = Button {
-                    guard !busy, !disabled else { return }
-                    onConfirm()
-                } label: {
-                    HStack(spacing: 0) {
-                        if busy {
-                            Group { if isMac { ProgressView() } else { ProgressView().tint(CE.onAccent) } }
-                                .controlSize(.small).padding(.trailing, 6)
-                            Text("보내는 중")
-                        } else {
-                            // A long quote truncates; the verb always stays visible.
-                            // 영어는 동사가 앞에 온다("Decide 'A'"). 한국어는 예전 그대로 인용 뒤에 동사("'A'로 결정").
-                            if AppLanguage.current == .en {
-                                Text(verb).lineLimit(1).fixedSize()
-                                if let quoted { Text(" '\(quoted)'").lineLimit(1).truncationMode(.tail) }
-                            } else {
-                                if let quoted { Text("'\(quoted)'").lineLimit(1).truncationMode(.tail) }
-                                Text(verb).lineLimit(1).fixedSize()
-                            }
-                        }
-                    }
-                    .frame(maxWidth: isMac && stretch ? .infinity : nil)
-                }
+                if desk { Button("취소", action: onCancel).ceSecondaryButton().disabled(busy).fixedSize() }
                 Group { if isMac { confirm.ceProminentButton() } else { confirm.buttonStyle(DecisionPillStyle(filled: true)) } }
                     .disabled(busy || disabled)
-                Button("취소", action: onCancel).ceGhostButton().disabled(busy).fixedSize()
-                if isMac && !stretch { Spacer(minLength: 0) }
+                if !desk { Button("취소", action: onCancel).ceGhostButton().disabled(busy).fixedSize() }
+                if isMac && !stretch && !desk { Spacer(minLength: 0) }
             }
-            .controlSize(.regular)
+            .controlSize(desk ? .small : .regular)
+        }
+    }
+
+    private var confirm: some View {
+        HeldConfirmButton {
+            guard !busy, !disabled else { return }
+            onConfirm()
+        } label: {
+            // 보내는 동안에도 단추의 폭은 그대로다.
+            ZStack {
+                words.opacity(busy ? 0 : 1).accessibilityHidden(busy)
+                if busy {
+                    HStack(spacing: 6) {
+                        Group { if isMac { ProgressView() } else { ProgressView().tint(CE.onAccent) } }.controlSize(.small)
+                        Text("보내는 중").lineLimit(1)
+                    }
+                }
+            }
+            .frame(maxWidth: isMac && stretch ? .infinity : nil)
+        }
+    }
+
+    /// A long quote truncates; the verb always stays visible.
+    /// 영어는 동사가 앞에 온다("Decide 'A'"). 한국어는 예전 그대로 인용 뒤에 동사("'A'로 결정").
+    private var words: some View {
+        HStack(spacing: 0) {
+            let shown = quoted.map { desk ? $0 : "'\($0)'" }
+            if AppLanguage.current == .en {
+                Text(verb).lineLimit(1).fixedSize()
+                if let shown { Text(verbatim: " \(shown)").lineLimit(1).truncationMode(.tail) }
+            } else {
+                if let shown { Text(verbatim: shown).lineLimit(1).truncationMode(.tail) }
+                Text(verb).lineLimit(1).fixedSize()
+            }
         }
     }
 }
@@ -718,6 +909,8 @@ struct ConfirmBar: View {
 private struct ClampedDetail: View {
     let text: String
     let expanded: Bool
+    /// nil 이면 화면마다의 줄 높이.
+    var lineHeight: Double? = nil
     let onToggle: () -> Void
     @State private var fullHeight: CGFloat = 0
 
@@ -729,7 +922,7 @@ private struct ClampedDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            MarkdownText(text: text, size: isMac ? 14.5 : 15, lineHeight: isMac ? 1.6 : 1.45).foregroundStyle(isMac ? CE.ink : CE.ink2)
+            MarkdownText(text: text, size: isMac ? 14.5 : 15, lineHeight: lineHeight ?? (isMac ? 1.6 : 1.45)).foregroundStyle(isMac ? CE.ink : CE.ink2)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                 .frame(maxHeight: cut ? limit : nil, alignment: .top)
@@ -799,12 +992,20 @@ struct DecisionReview {
 
 /// Local card focus only. A text editor keeps every character and Return/Escape it handles.
 struct ApprovalKeyboardShortcuts: ViewModifier {
+    /// 끄면 아무 키도 붙이지 않는다(되돌리기 어려운 결재, 명령 승인).
+    var active = true
+    /// 세 칸 화면의 대화 카드: 빈 입력칸에 커서가 있으면 눌렀을 때 빌려 온다. 글을 치면 커서와 그 글을 돌려준다.
+    var borrowsFocus = false
     let enabled: Bool
+    /// 지금 고른 답. 막힌 뒤에 이 값이 생기면 마우스로 고른 것이다.
+    var chosen: String? = nil
     let onNumber: (Int) -> Bool
     let onReturn: () -> Void
     let onCancel: () -> Void
     #if os(macOS)
     @FocusState private var focused: Bool
+    @State private var gate = ApprovalKeyGate()
+    @State private var lender = ComposerLender()
     private var editing: Bool {
         (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable == true
     }
@@ -812,35 +1013,84 @@ struct ApprovalKeyboardShortcuts: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(macOS)
+        if active { keyed(content) } else { content }
+        #else
+        content
+        #endif
+    }
+
+    #if os(macOS)
+    private func keyed(_ content: Content) -> some View {
         content
             .focusable().focused($focused)
             .simultaneousGesture(TapGesture().onEnded {
                 // Let a clicked text field become first responder before deciding to focus its enclosing card.
                 Task { @MainActor in
                     await Task.yield()
-                    if !editing { focused = true }
+                    if !editing || borrowsFocus && lender.borrow() { focused = true }
                 }
             })
-            .onKeyPress(characters: CharacterSet(charactersIn: "123456789")) { press in
-                guard enabled, !editing, press.modifiers.isEmpty,
-                      let number = Self.optionNumber(press.characters, editing: editing) else { return .ignored }
-                return onNumber(number) ? .handled : .ignored
+            .onChange(of: chosen) { _, now in if now != nil, gate.blocked { gate.release() } }
+            .onKeyPress(phases: [.down, .repeat]) { press in
+                guard enabled, !editing, let key = ApprovalKey(press) else { return .ignored }
+                if press.phase == .repeat, !key.repeats { return .handled }
+                return take(key)
             }
-            .onKeyPress(.return) {
-                guard enabled, !editing else { return .ignored }
-                onReturn(); return .handled
-            }
-            .onKeyPress(.escape) {
-                guard enabled, !editing else { return .ignored }
-                onCancel(); return .handled
-            }
-        #else
-        content
-        #endif
     }
+
+    private func take(_ key: ApprovalKey) -> KeyPress.Result {
+        switch key {
+        case .number(let number):
+            switch gate.number(number) {
+            // 없는 번호면 그 숫자는 글이다.
+            case .pick: if !onNumber(number) { _ = gate.text(); return stop(.hold) }
+            case .hold: break
+            case let answer: return stop(answer)
+            }
+        case .text: return stop(gate.text())
+        case .confirm: if gate.confirms() { onReturn() }
+        case .cancel: gate.release(); onCancel()
+        case .next, .previous: return .ignored
+        }
+        return .handled
+    }
+
+    /// 대화에 쓰려던 글일 수 있다. 숫자로 고른 것을 되돌리고, 다시 고를 때까지 Return 으로 결정하지 않는다.
+    private func stop(_ answer: ApprovalKeyGate.Answer) -> KeyPress.Result {
+        var digit: Int?
+        if case .undo(let number) = answer { digit = number; onCancel() }
+        guard lender.giveBack(typed: digit) else { return .ignored }
+        gate = ApprovalKeyGate()
+        return .handled
+    }
+    #endif
 
     static func optionNumber(_ characters: String, editing: Bool) -> Int? {
         guard !editing, characters.count == 1, let number = Int(characters), (1...9).contains(number) else { return nil }
         return number
     }
 }
+
+#if os(macOS)
+/// 대화 입력칸에서 빌려 온 커서. 쓰던 글이 있거나 한글을 조합하는 중이면 빌리지 않는다.
+@MainActor final class ComposerLender {
+    private weak var editor: MacComposerTextView.Editor?
+
+    static func lends(text: String, composing: Bool) -> Bool { text.isEmpty && !composing }
+
+    func borrow() -> Bool {
+        guard let editor = NSApp.keyWindow?.firstResponder as? MacComposerTextView.Editor,
+              Self.lends(text: editor.string, composing: editor.hasMarkedText()) else { return false }
+        self.editor = editor
+        return true
+    }
+    /// 커서와 지금 친 글자를 입력칸에 돌려준다. `typed`: 글의 앞머리였던 숫자.
+    func giveBack(typed: Int?) -> Bool {
+        guard let editor, let window = editor.window, editor.isEditable, window.makeFirstResponder(editor) else { return false }
+        self.editor = nil
+        if let typed { editor.insertText("\(typed)", replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        if let event = NSApp.currentEvent, event.type == .keyDown { editor.keyDown(with: event) }
+        return true
+    }
+}
+#endif

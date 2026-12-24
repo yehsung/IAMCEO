@@ -705,9 +705,8 @@ final class SecretaryChatTests: XCTestCase {
             XCTAssertEqual(pill.height, isMac ? 28 : 44, accuracy: 0.5, "알약 높이(iPhone 은 시스템 단추 44)")
         }
         XCTAssertNotNil(probes.value["secretary.bubble.surface"], "받은 말풍선")
-        #if os(macOS)
-        XCTAssertNotNil(probes.value["secretary.headline"], "머리 상태 줄")
-        #endif
+        // 0.4.1: Mac 의 머리 줄은 세 칸 화면의 머리(DeskHead)로 옮겼다. 그리는 곳이 달라져 여기서는 그 줄의 재료만 본다.
+        XCTAssertNotNil(store.secretaryHeadline, "머리 상태 줄")
         // 입력칸에 쓰기 시작하면 알약이 사라진다(누르면 쓰던 글을 덮게 되므로).
         store.drafts.setText("결제 완료 메일 문구도", for: DraftStore.key(project: store.selectedProjectID, target: nil))
         let gone = await pollUntil("알약이 사라짐") {
@@ -717,11 +716,7 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertTrue(gone)
         // 옛 서버(표지 없음): 머리 줄이 없다.
         store.serverSecretaryChat = false
-        let hidden = await pollUntil("머리 줄이 사라짐") {
-            screen.window.layout()
-            return probes.value["secretary.headline"] == nil
-        }
-        XCTAssertTrue(hidden)
+        XCTAssertNil(store.secretaryHeadline)
     }
 
     /// 비서 칸이 비었으면 첫 만남(설명 한 줄 + 제안 셋), 모드가 꺼진 빈 대화는 예전 빈 화면 그대로.

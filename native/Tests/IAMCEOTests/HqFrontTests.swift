@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.0 본사 비서: iPhone 의 본사가 다른 프로젝트의 비서와 같은 틀로 보이고, Mac·옛 서버·비서 모드 프로젝트는 예전 그대로다.
+/// 0.4.0 본사 비서: iPhone 의 본사가 다른 프로젝트의 비서와 같은 틀로 보이고, 옛 서버와 비서 모드 프로젝트는 예전 그대로다(0.4.1 부터 Mac 도 이 틀이다).
 /// iPhone 갈래(showsHqFront)를 켜서 Mac 시험에서도 본다.
 @MainActor
 final class HqFrontTests: XCTestCase {
@@ -12,7 +12,8 @@ final class HqFrontTests: XCTestCase {
     }
     private func makeStore(phone: Bool = true, hq: HqSecretary? = HqSecretary(memberId: "r", character: "aing_gold"), members: [Member]? = nil, messages: [Message] = []) -> AppStore {
         let store = AppStore(persistCredentials: false)
-        store.showsHqFront = phone
+        // iPhone 갈래만 본다. Mac 의 세 칸(allowsPanels)은 RouterPanelTests 가 본다.
+        store.showsHqFront = phone; store.allowsPanels = false
         var summary = ProjectSummary(id: "hq", name: "본사"); summary.isHq = true; summary.hqSecretary = hq
         store.bootstrap = Bootstrap(projects: [summary])
         store.selectedProjectID = "hq"
@@ -47,7 +48,7 @@ final class HqFrontTests: XCTestCase {
         XCTAssertEqual(Router.secretaryTabs(hq: false), Router.secretaryTabs)
     }
 
-    func testMacAndOldServersKeepTheHqScreen() {
+    func testWithoutTheSecretaryFrontAndOldServersKeepTheHqScreen() {
         for store in [makeStore(phone: false), makeStore(hq: nil)] {
             XCTAssertNil(store.secretaryFront); XCTAssertFalse(store.chatFirst); XCTAssertFalse(store.isSecretaryThread(nil))
             XCTAssertNil(store.secretaryCharacter); XCTAssertNil(store.secretaryCharacter(of: store.projects[0]))
@@ -134,7 +135,7 @@ final class HqFrontTests: XCTestCase {
         let network = try IsolatedTestNetwork { try server.handle($0) }
         let store = AppStore(session: network.session, persistCredentials: false)
         defer { store.disconnect() }
-        store.showsHqFront = true
+        store.showsHqFront = true; store.allowsPanels = false
         store.endpoint = network.endpoint.url.absoluteString; store.accessCode = "fixture"
         await store.connect()
         await store.selectProject(id: "hq")

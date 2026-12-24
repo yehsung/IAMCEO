@@ -219,6 +219,8 @@ struct OfficeLayoutInput {
     var forcedPixel: CGFloat?
     /// The furniture colours of the theme on screen.
     var skin: OfficeSkin = .current
+    /// Floor between two bands, in sprite pixels.
+    var aisle: CGFloat = OfficeMap.bandAisle
 }
 
 extension OfficeMap {
@@ -239,6 +241,8 @@ extension OfficeMap {
     static let plateHeightPoints: CGFloat = 21
     /// Floor between two bands (the bottom row's nameplates and the next top row's).
     static let bandAisle: CGFloat = 12
+    /// 오른쪽 칸: 이름이 두 줄이 되어도 위아래 띠의 이름표가 닿지 않는 사이.
+    static let panelAisle: CGFloat = 18
     /// Floor between the secretary's desk and the lead's: walkers pass through it to either seat.
     static let secretaryGap: CGFloat = 16
     /// How far a desk that recedes is faded.
@@ -257,11 +261,11 @@ extension OfficeMap {
     }
 
     /// The scene's height in points with `bands` full bands at pixel size `p` (the same arithmetic as `build`).
-    private static func sceneHeight(bands: Int, pixel p: CGFloat, lead: Bool) -> CGFloat {
+    private static func sceneHeight(bands: Int, pixel p: CGFloat, lead: Bool, aisle: CGFloat) -> CGFloat {
         let ph = CGFloat(Int((plateHeightPoints / p).rounded(.up)))
         let top: CGFloat = lead ? 56 + ph : 6
         let band = ph + 22 + rowGap + 30 + ph
-        return (top + CGFloat(bands) * band + CGFloat(max(0, bands - 1)) * bandAisle + 8) * p
+        return (top + CGFloat(bands) * band + CGFloat(max(0, bands - 1)) * aisle + 8) * p
     }
 
     /// The pixel size (a whole number of device pixels) and the column grid.
@@ -306,7 +310,7 @@ extension OfficeMap {
             }
             let bands = (c + columns - 1) / columns
             if forced == nil, k > base {
-                guard bands == 1, sceneHeight(bands: 1, pixel: p, lead: lead) <= boostHeight else { return nil }
+                guard bands == 1, sceneHeight(bands: 1, pixel: p, lead: lead, aisle: input.aisle) <= boostHeight else { return nil }
             }
             return Option(grid: Grid(pixel: p, width: width, columns: columns, cell: min(band / columns, cellMax)),
                           bands: bands, empty: bands * columns - c, devicePixels: k)
@@ -499,7 +503,7 @@ extension OfficeMap {
                 }
                 column += k
                 bottom = rowBottom
-                rowTop = rowBottom + bandAisle
+                rowTop = rowBottom + input.aisle
             }
         }
 

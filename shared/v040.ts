@@ -23,6 +23,12 @@ export interface ProjectFlow {
   githubRepo?: string;
   /** 팀장이 프로그램을 켜 두기(S9). */
   programs: boolean;
+  /** 아침 브리핑. 비서 모드가 꺼진 프로젝트에서는 저장된 값과 상관없이 false. */
+  briefing: boolean;
+  /** 아침 브리핑을 보내는 시각(HH:MM, Mac 의 시간대). */
+  briefingTime: string;
+  /** 비서가 먼저 제안하기. 비서 모드가 꺼진 프로젝트에서는 false. */
+  suggestions: boolean;
 }
 /** PUT /api/projects/:id/flow 몸. 보낸 칸만 바꾼다. githubRepo 는 받지 않는다. */
 export type ProjectFlowPatch = Partial<Omit<ProjectFlow, "githubRepo">>;
@@ -243,6 +249,18 @@ export interface SchedulePatchReq { expectedRevision: number; state?: "active" |
 export interface ProjectSchedules { active: number; missed: number; nextAt: string | null; revision: number }
 /** Message.scheduled: 예약한 시각에 들어간 대표 글에만. */
 export interface MessageScheduled { scheduleId: string; title: string; dueAt: string }
+
+// ---- 대표에 대한 기억 ----
+/** 대표라는 사람에 대한 기억 한 줄. 모든 프로젝트의 비서가 함께 쓴다. quote 는 대표가 쓴 글의 한 부분 그대로다. */
+export interface OwnerMemory { id: string; text: string; quote: string; revision: number; createdAt: string; updatedAt: string; editedByOwner?: true }
+/** GET /api/owner/memories. 새것부터. enabled 는 Settings.ownerMemory(끈 때만 false), limit 는 둘 수 있는 수. */
+export interface OwnerMemoryList { enabled: boolean; limit: number; memories: OwnerMemory[] }
+/** PATCH /api/owner/memories/:id 몸. */
+export interface OwnerMemoryPatchReq { expectedRevision: number; text: string }
+/** PATCH·DELETE 의 답. 409 memory_changed 에도 지금 memory 가 함께 온다. 지운 기억의 답은 text 와 quote 가 빈 글이다. */
+export interface OwnerMemoryResult { memory: OwnerMemory }
+/** Message.ownerMemory: 그 턴에 비서가 기억을 적거나 고치거나 지웠다. removed 에는 text 가 없다. 나중에 지운 기억의 앞 글도 removed 로 바뀐다. */
+export interface MessageOwnerMemory { id: string; change: "added" | "updated" | "removed"; text?: string }
 
 // ---- 본사 비서 ----
 /** Project.hqSecretary · ProjectSummary.hqSecretary: 켜진 본사에만. 본사 AI 가 아직 없으면 memberId 가 없다. */

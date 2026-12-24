@@ -18,7 +18,8 @@ import { removeTree } from "./preload-tmp.ts";
 const closers: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 const ALL = Object.fromEntries(Object.keys(V040_READY).map(key => [key, true])) as Record<keyof typeof V040_READY, boolean>;
-const OFF = { interject: false, provisional: false, provisionalWaitMinutes: 30, checkpoints: false, github: false, programs: false };
+const OFF = { interject: false, provisional: false, provisionalWaitMinutes: 30, checkpoints: false, github: false, programs: false,
+  briefing: false, briefingTime: "10:00", suggestions: false };
 
 function fixture() {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-flow-")));
@@ -40,7 +41,7 @@ describe("처음 값과 저장", () => {
     expect(flows.get(id)).toEqual({ ...OFF, checkpoints: true, programs: true });
     f.worktrees(false);
     f.store.setSecretaryMode(id, { enabled: true });
-    expect(flows.get(id)).toEqual({ ...OFF, interject: true, checkpoints: true, programs: true });
+    expect(flows.get(id)).toEqual({ ...OFF, interject: true, checkpoints: true, programs: true, briefing: true, suggestions: true });
     expect(f.raw("projectFlow")).toBeNull();
 
     await flows.set(id, { interject: true, programs: false, provisionalWaitMinutes: 45 });
@@ -50,6 +51,22 @@ describe("처음 값과 저장", () => {
     // 다른 프로젝트에는 번지지 않는다.
     const other = f.store.createProject({ name: "다른 예시", cwd: f.cwd });
     expect(flows.get(other.id)).toEqual(OFF);
+  });
+
+  test("먼저 말 걸기는 비서 모드에서만 듣는다. 끄고 고른 값은 비서 모드를 껐다 켜도 남고, 틀린 시각은 처음 값(오전 10시)이다", async () => {
+    const f = fixture(), id = f.project.id, flows = projectFlows(f.store), first = () => { const { briefing, briefingTime, suggestions } = flows.get(id); return [briefing, briefingTime, suggestions]; };
+    await flows.set(id, { briefing: true, briefingTime: "08:30", suggestions: true });
+    expect(first()).toEqual([false, "08:30", false]);
+    f.store.setSecretaryMode(id, { enabled: true });
+    expect(first()).toEqual([true, "08:30", true]);
+    await flows.set(id, { suggestions: false });
+    f.store.setSecretaryMode(id, { enabled: false });
+    f.store.setSecretaryMode(id, { enabled: true });
+    expect(first()).toEqual([true, "08:30", false]);
+    for (const bad of ["24:00", "8:30", "", 830, null]) {
+      f.put("projectFlow", JSON.stringify({ [id]: { briefingTime: bad } }));
+      expect(first()).toEqual([true, "10:00", true]);
+    }
   });
 
   test("깨진 글과 모르는 값은 처음 값으로 읽고, 다시 저장하면 바로잡힌다", async () => {
@@ -127,7 +144,7 @@ describe("기능이 되기 전과 뒤", () => {
     const f = fixture(), id = f.project.id;
     expect(projectFlowField(f.store, id, ALL)).toEqual({});
     f.store.setSecretaryMode(id, { enabled: true });
-    expect(projectFlowField(f.store, id, ALL).flow).toEqual({ ...OFF, interject: true, checkpoints: true, programs: true });
+    expect(projectFlowField(f.store, id, ALL).flow).toEqual({ ...OFF, interject: true, checkpoints: true, programs: true, briefing: true, suggestions: true });
     expect(projectFlowField(f.store, id, { ...V040_READY, programs: true }).flow).toEqual({ ...OFF, programs: true });
     expect(projectFlowField(f.store, id, { ...V040_READY, github: true })).toEqual({});
     expect(flowOn(f.store, id, "programs", ALL)).toBe(true);

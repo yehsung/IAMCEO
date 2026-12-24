@@ -196,7 +196,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
 interface ToolFlags extends Record<FlowFlag, boolean> { schedule: boolean; pm: boolean; wtAdd: boolean; wtMerge: boolean; checks: boolean }
-type FlowFlag = Exclude<FlowFeature, "checkpoints">;
+type FlowFlag = Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
   const lead = member.kind === "conductor", worker = member.kind === "worker", pm = pmOf(host, member);

@@ -42,6 +42,7 @@ import type {
   Message,
   MessageKind,
   MessageMemory,
+  MessageOwnerMemory,
   Project,
   ProjectConnection,
   ProjectSecretary,
@@ -571,7 +572,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** 0.4.0: 고른 서버에만 줄이 있는 설정. 처음 값을 DEFAULT_SETTINGS 에 두지 않아, 고르지 않은 서버의 설정은 앞 판과 글자까지 같다. null 로 고치면 줄을 지운다. */
-const OPTIONAL_SETTING_KEYS = ["ownerAddress"] as const satisfies readonly (keyof Settings)[];
+const OPTIONAL_SETTING_KEYS = ["ownerAddress", "ownerMemory"] as const satisfies readonly (keyof Settings)[];
 const isSettingKey = (key: string): boolean => key in DEFAULT_SETTINGS || (OPTIONAL_SETTING_KEYS as readonly string[]).includes(key);
 
 /** 대표가 새 프로젝트를 만들며 신뢰한다고 답한 폴더(프로젝트 id → 그때의 폴더). settings 표의 별도 키라 스키마를 바꾸지 않는다. */
@@ -701,6 +702,14 @@ function memoryOf(raw: unknown): MessageMemory | undefined {
   const value = looseJson(raw) as Partial<MessageMemory> | undefined;
   return value && typeof value === "object" && typeof value.ruleId === "string" && value.ruleId && typeof value.text === "string"
     ? { ruleId: value.ruleId, text: value.text } : undefined;
+}
+
+/** 0.4.0: messages.owner_memory_json → Message.ownerMemory. 지운 표시에는 글을 싣지 않는다. */
+function ownerMemoryOf(raw: unknown): MessageOwnerMemory | undefined {
+  const value = looseJson(raw) as Partial<MessageOwnerMemory> | undefined;
+  if (!value || typeof value !== "object" || typeof value.id !== "string" || !value.id) return undefined;
+  if (value.change === "removed") return { id: value.id, change: "removed" };
+  return (value.change === "added" || value.change === "updated") && typeof value.text === "string" ? { id: value.id, change: value.change, text: value.text } : undefined;
 }
 
 /**
@@ -1015,11 +1024,12 @@ function toMessage(r: Row): Message {
   };
 }
 
-function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId"> {
+function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory"> {
   const choices = choicesOf(r.choices_json);
   const memory = memoryOf(r.memory_json);
+  const ownerMemory = ownerMemoryOf(r.owner_memory_json);
   return { ...(typeof r.reply_to === "string" && r.reply_to ? { replyTo: r.reply_to } : {}), ...(choices ? { choices } : {}), ...(memory ? { memory } : {}),
-    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}) };
+    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}) };
 }
 
 /** 0.2.10: 끝난 할 일·업무의 쪽 위치. (정렬 열쇠, id)를 base64url JSON 으로 싼다. 앱은 받은 그대로 돌려줄 뿐 풀지 않는다. */
@@ -4646,6 +4656,16 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
+  /** 0.4.0: 비서 글에 '대표에 대한 기억' 표시(Message.ownerMemory)를 붙이거나 바꾼다. 바꾼 글마다 커밋 뒤 message 사건을 낸다. 칸이 없는 DB 면 아무것도 하지 않는다. */
+  setMessageOwnerMemory(messageIds: readonly string[], mark: MessageOwnerMemory): void {
+    this.transaction(() => {
+      for (const id of messageIds) this.run("UPDATE messages SET owner_memory_json = ? WHERE id = ?", JSON.stringify(mark), id);
+      this.afterCommit(() => {
+        for (const id of messageIds) { const current = this.getMessage(id); if (current) this.bus.emit({ type: "message", message: current }); }
+      });
+    });
+  }
+
   /** 0.3.0: 새 글의 채널(NewMessage.channel 참고). */
   private channelOf(input: NewMessage): "team" | null {
     if (!this.secretaryModeOn(input.projectId)) return null;
@@ -5549,6 +5569,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         if (name === undefined) throw new ApiError(400, ERROR_CODES.owner_address_invalid.ko, "owner_address_invalid");
         next.ownerAddress = name;
       }
+      if (patch.ownerMemory !== undefined) next.ownerMemory = patch.ownerMemory ? null : false;
       this.transaction(() => {
         for (const key of [...Object.keys(DEFAULT_SETTINGS), ...OPTIONAL_SETTING_KEYS]) {
           if (next[key] === undefined) continue;

@@ -1,7 +1,7 @@
 // IAMCEO 공유 계약: 서버·웹·MCP가 함께 쓰는 타입. 바꾸려면 docs/spec.md 와 같이 바꾼다.
 import type { ErrorCode } from "./error-codes.ts";
 import type { ServerTextParam, ServerTextRef, TextLang } from "./server-text.ts";
-import type { DecisionChange, DecisionProvisional, HqSecretary, MessageScheduled, ProjectFlow, ProjectSchedules } from "./v040.ts";
+import type { DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, ProjectFlow, ProjectSchedules } from "./v040.ts";
 
 /** 0.4.0 의 기능별 타입(shared/v040.ts). 쓰는 쪽은 이 파일에서 읽는다. */
 export * from "./v040.ts";
@@ -877,6 +877,8 @@ export interface Message {
   requestId?: string;
   /** 0.4.0: 예약한 시각에 서버가 넣은 대표 글. 앱이 '예약' 표시를 붙인다. 있을 때만 싣는다. */
   scheduled?: MessageScheduled;
+  /** 0.4.0: 그 턴에 비서가 대표에 대한 기억을 적거나 고치거나 지웠다. 비서 글에만, 있을 때만 싣는다. */
+  ownerMemory?: MessageOwnerMemory;
 }
 /** 0.3.1(R5): 비서 글의 '기록함' 칩. ruleId 는 결정 기록 id(`r_…`), text 는 그 기록 본문. */
 export interface MessageMemory { ruleId: string; text: string }
@@ -1189,6 +1191,8 @@ export interface Settings {
    * 규칙은 server/owner-address.ts(12자, 이름에 쓰는 글자).
    */
   ownerAddress?: string;
+  /** 0.4.0: 비서가 대표에 대해 기억하는가. 끈 서버에만 있다(없으면 켜짐). PUT /api/settings 에 true 를 보내면 칸이 없어진다. */
+  ownerMemory?: false;
 }
 
 /** 0.3.5: off 0.3.4 와 같다 · watch 적기만 하고 돌려보내지 않는다(앱·비서에게 보이지 않는다) · on 돌려보내고 앱과 비서 소식에 보인다. */
@@ -1403,7 +1407,9 @@ export interface CreateProjectReq {
 export interface CreateMemberReq { name: string; role?: string; cli?: CliProvider; modelOverride?: string | null }
 export interface PatchProjectReq { name?: string; cwd?: string; runnerEnabled?: boolean; now?: string; archived?: boolean }
 /** PUT /api/settings. ranks·codexRanks·geminiRanks 는 고친 칸만 보내도 된다(나머지 유지). */
-export type SettingsPatch = Partial<Omit<Settings, RanksKey | "resetEfforts" | "checks">> & {
+export type SettingsPatch = Partial<Omit<Settings, RanksKey | "resetEfforts" | "checks" | "ownerMemory">> & {
+  /** 0.4.0: false 면 끄고, true 면 처음 값(켜짐)으로 되돌린다. */
+  ownerMemory?: boolean;
   /** 0.3.5: 고친 칸만 보내도 된다(나머지 유지). */
   checks?: Partial<CheckSettings>;
   ranks?: Partial<Record<Rank, Partial<RankConfig>>>;

@@ -126,7 +126,7 @@ describe("33 → 34", () => {
     expect(MIGRATIONS[33]).toBe(V34_TABLES);
     const statements = V34_TABLES.replace(/--.*$/gm, "").split(";").map(part => part.trim()).filter(Boolean);
     expect(statements.filter(sql => !/^CREATE (TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS /.test(sql))).toEqual([]);
-    expect(TABLES).toEqual(["decision_pieces", "keep_cuts", "keep_links", "server_cards", "message_context", "turn_checkpoints", "restores", "github_targets", "member_runs", "schedules", "schedule_runs"]);
+    expect(TABLES).toEqual(["decision_pieces", "keep_cuts", "keep_links", "server_cards", "message_context", "turn_checkpoints", "restores", "github_targets", "member_runs", "schedules", "schedule_runs", "secretary_openers", "owner_memories"]);
     const db = openDb(join(temp(), "new.db"));
     try { expectV34(db); } finally { db.close(); }
   });
@@ -180,13 +180,13 @@ describe("33 → 34", () => {
     const warn = console.warn; console.warn = () => {};
     try {
       db.exec("CREATE TABLE decisions (id TEXT)");
-      expect(ensureV34Columns(db)).toEqual(["request_item_links.text", "delivery_dispatches.channel"]);
+      expect(ensureV34Columns(db)).toEqual(["request_item_links.text", "delivery_dispatches.channel", "messages.owner_memory_json"]);
       expect(columns(db, "decisions")).toEqual(["id", "provisional_json"]);
-      expect(ensureV34Columns(db)).toHaveLength(2);
+      expect(ensureV34Columns(db)).toHaveLength(3);
     } finally { console.warn = warn; db.close(); }
   });
 
-  test("프로젝트를 지우면 새 표의 줄도 모두 지워진다", () => {
+  test("프로젝트를 지우면 새 표의 줄도 모두 지워진다. 대표에 대한 기억만 남는다", () => {
     const path = join(temp(), "iamceo.db"), made = seed(root, path), db = openDb(path);
     try {
       fill(db, made);
@@ -194,7 +194,7 @@ describe("33 → 34", () => {
       const store = new Store(db, new Bus());
       db.query("UPDATE projects SET archived = 1 WHERE id = ?").run(made.projectId);
       store.deleteArchivedProject(made.projectId);
-      for (const table of TABLES) expect({ table, ...db.query<{ n: number }, []>(`SELECT COUNT(*) n FROM ${table}`).get()! }).toEqual({ table, n: 0 });
+      for (const table of TABLES) expect({ table, ...db.query<{ n: number }, []>(`SELECT COUNT(*) n FROM ${table}`).get()! }).toEqual({ table, n: table === "owner_memories" ? 1 : 0 });
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally { db.close(); }
   });
@@ -219,6 +219,9 @@ function fill(db: Database, made: Seed): void {
   db.query(`INSERT INTO schedules (id, project_id, title, quote, source_ids_json, repeat, local_time, time_zone, next_at, state, create_key, created_by, created_at, updated_at)
     VALUES ('sch_1', ?, '아침 정리', '매일 9시에 정리해 줘', ?, 'daily', '09:00', 'Asia/Seoul', 100, 'active', 'k', ?, 1, 1)`).run(p, JSON.stringify([made.messageId]), made.leadId);
   db.query("INSERT INTO schedule_runs VALUES ('sr_1', 'sch_1', ?, 50, 'daily', 'sent', ?, 51)").run(p, made.messageId);
+  db.query("INSERT INTO secretary_openers VALUES ('op_1', ?, 'briefing', '2026-12-25', '2026-12-25', 'sent', '{}', 'dl_x', ?, NULL, NULL, 1, 1)").run(p, made.messageId);
+  db.query("INSERT INTO owner_memories (id, text, quote, source_message_id, state, created_at, updated_at) VALUES ('om_1', '보고는 짧게', '앞으로 보고는 짧게', ?, 'active', 1, 1)").run(made.messageId);
+  db.query("UPDATE messages SET owner_memory_json = ? WHERE id = ?").run(JSON.stringify({ id: "om_1", change: "added", text: "보고는 짧게" }), made.messageId);
   db.query("UPDATE decisions SET provisional_json = ? WHERE id = ?").run(JSON.stringify({ state: "confirmed", choice: "a" }), made.answeredId);
 }
 
@@ -257,12 +260,13 @@ describe("34 → 33", () => {
     } finally { db.close(); }
   });
 
-  test("33 → 34 → 33 → 34: 예약과 실행 기록이 글자까지 남고, 다시 올려도 같은 시각을 두 번 적을 수 없다", () => {
+  test("33 → 34 → 33 → 34: 예약과 실행 기록, 비서가 먼저 건 말, 대표에 대한 기억이 글자까지 남고, 다시 올려도 같은 시각을 두 번 적을 수 없다", () => {
     const path = join(temp(), "iamceo.db"), made = shape035(path);
     raw(path, db => { expect(version(db)).toBe(33); expect(activeSchedules(db)).toBe(0); });
     let db = openDb(path);
     fill(db, made);
-    const rows = (from: Database) => [from.query("SELECT * FROM schedules").all(), from.query("SELECT * FROM schedule_runs").all()];
+    const rows = (from: Database) => [from.query("SELECT * FROM schedules").all(), from.query("SELECT * FROM schedule_runs").all(),
+      from.query("SELECT * FROM secretary_openers").all(), from.query("SELECT * FROM owner_memories").all(), from.query("SELECT owner_memory_json FROM messages WHERE owner_memory_json IS NOT NULL").all()];
     const before = rows(db);
     db.close();
     raw(path, open => {

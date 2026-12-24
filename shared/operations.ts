@@ -83,7 +83,8 @@ export interface ServerCapabilities {
      * interject 바로 말 전하기 · provisionalDecisions 추천안으로 먼저 진행 · buildQueue 빌드 줄 · changes 바뀐 파일 보기 · mergeCards 반영 카드 ·
      * checkpoints 되돌리기 · github GitHub 에 올리기 · programs 프로그램 켜 두기 · preview 미리 보기(문이 실제로 열렸을 때만) · leftovers 남은 프로그램 ·
      * ownerAddress 부르는 이름(Settings.ownerAddress, PUT /api/settings) · schedules 예약(/api/projects/:id/schedules·/api/schedules, Project.schedules, Message.scheduled) ·
-     * hqSecretary 본사 비서(Project.hqSecretary).
+     * hqSecretary 본사 비서(Project.hqSecretary) · briefing 아침 브리핑(ProjectFlow.briefing·briefingTime) · suggestions 먼저 제안하기(ProjectFlow.suggestions) ·
+     * ownerMemory 대표에 대한 기억(/api/owner/memories, Settings.ownerMemory, Message.ownerMemory).
      */
     interject?: boolean;
     provisionalDecisions?: boolean;
@@ -98,6 +99,9 @@ export interface ServerCapabilities {
     ownerAddress?: boolean;
     schedules?: boolean;
     hqSecretary?: boolean;
+    briefing?: boolean;
+    suggestions?: boolean;
+    ownerMemory?: boolean;
   };
 }
 

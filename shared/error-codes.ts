@@ -740,6 +740,21 @@ export const ERROR_CODES = {
   schedule_not_missed: { ko: "놓친 예약만 끝낼 수 있습니다", en: "Only a missed scheduled task can be finished" },
   scheduled_quote_not_answer: { ko: "예약으로 들어온 글은 결재 답이나 결정의 근거가 될 수 없습니다", en: "A scheduled message can't answer a decision or set a rule" },
   // ---- 끝 ----
+  // ---- 0.4.0 비서가 먼저 거는 말(server/openers.ts)·대표에 대한 기억(server/owner-memory.ts) ----
+  opener_talk_only: { ko: "아침 브리핑을 전하는 차례에는 말만 할 수 있습니다. 대표가 말한 뒤에 하세요", en: "This turn is for the morning briefing only. Wait until the owner replies" },
+  opener_reply_not_decision: { ko: "먼저 건 말에 대한 짧은 답은 결재 답이나 결정의 근거가 될 수 없습니다. 어느 일인지 대표에게 물으세요", en: "A short reply to a briefing or suggestion can't answer a decision or set a rule. Ask which one was meant" },
+  memory_off: { ko: "대표에 대한 기억이 꺼져 있습니다", en: "Remembering is turned off" },
+  memory_not_found: { ko: "기억을 찾을 수 없습니다", en: "That memory no longer exists" },
+  memory_changed: { ko: "그 사이 바뀌었습니다. 다시 확인해 주세요", en: "This changed. Check it again" },
+  memory_too_long: { ko: "50자까지 적을 수 있습니다", en: "Use up to 50 characters" },
+  memory_needs_words: { ko: "짧은 답이나 버튼 글은 기억의 근거가 될 수 없습니다", en: "A short reply or button isn't enough to remember something" },
+  memory_one_off: { ko: "이번 한 번의 말이라 적지 않았습니다", en: "Not saved because it was about this time only" },
+  memory_secret: { ko: "비밀번호나 열쇠는 기억하지 않습니다", en: "Passwords and keys can't be remembered" },
+  memory_project_fact: { ko: "프로젝트의 일은 그 프로젝트의 결정 기록에 남기세요", en: "Keep project details in that project's decision record" },
+  memory_private: { ko: "사적인 내용이라 적지 않았습니다", en: "Not saved because it's private" },
+  memory_address: { ko: "부르는 이름은 앱의 아잉이 화면에서 바꿉니다", en: "Change what you're called in the app" },
+  memory_full: { ko: "기억은 12개까지 둘 수 있습니다", en: "You can keep up to 12 memories" },
+  // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

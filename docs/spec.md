@@ -63,7 +63,7 @@ MCP stdio ── iamceo mcp /agent/* ───┴─ Bun / SQLite / Orchestrator
 아래 기존 경로의 기본 응답은 v1이다. v2 쓰기의 별도 요청·응답은 §3.3을 따른다.
 
 - `GET /api/health`(인증 없음) → `{ok,version}`: liveness만 의미한다. `GET /api/readiness`(사용자 Bearer) → `{ok,version,daemon,schema,core,engine?,tailnet?,hosts}`: 준비되면 200, 아니면 503. daemon에는 `ready,buildId,version`, schema에는 `version,supportedVersion`, hosts에는 bind 상태가 있다. core 정보는 진단이며 provider 로그인 성공을 보증하지 않는다
-- `GET /api/runtime` → `{backend:"core",core:{installed,available,version,detail},providers:{claude:{installed},codex:{installed}}}`. 읽기 전용 진단이며 daemon을 설치·시작하지 않는다. 0.4.0: `providers.<CLI>.login?`(`yes`|`no`|`unknown`, 로그인 기록이 있는지만 본다. 옛 서버에는 없다)
+- `GET /api/runtime` → `{backend:"core",core:{installed,available,version,detail},providers:{claude:{installed},codex:{installed}}}`. 읽기 전용 진단이며 daemon을 설치·시작하지 않는다. 0.4.0: `providers.<CLI>.login?`(`yes`|`no`|`unknown`, 로그인 기록이 있는지만 본다. Gemini 는 남는 기록이 없어 늘 `unknown`. 옛 서버에는 없다)와 `ready?`(`ready`|`login_needed`|`not_installed`|`unknown`, 계정을 실제로 읽어 본 마지막 답, `CliLogins.knownReadiness`)를 더한다. 이 요청은 Gemini 의 계정 읽기를 걸고, 읽은 적이 없으면 2초까지 기다린다. 그래도 모르면 `ready` 를 싣지 않으니 잠시 뒤 다시 묻는다. 부트스트랩의 `runtime` 은 읽기를 걸지 않고 아는 답만 싣는다
 - `GET /api/bootstrap` → Bootstrap(`runtime` 진단 포함, `urls`: 서버가 듣는 주소 목록, `cli`: 터미널에서 CLI 를 부르는 명령, `engine?`: 실행 엔진 상태, `tailnet?`: 이 Mac 의 Tailscale 상태). 답하기 전에 실행기를 다시 본다
 - `GET /api/projects/:id/state` → ProjectState
 - `GET /api/projects/:id/messages?before=<at>&limit=` → Message[]
@@ -681,11 +681,11 @@ core 업무 턴의 최종 결과가 없으면 기존 업무를 다시 실행하�
 비서 없이 쓰는 모드를 없앴다. 전환은 `server/secretary-adopt.ts`, 이어 답하기는 `secretary-carry.ts`, 비서 AI 의 문과 막힌 상태는 `secretary-setup.ts`. 아래 절들의 '비서 모드 프로젝트'는 본사가 아니고 전환이 끝난 프로젝트를 뜻한다. 이 절과 다른 곳은 이 절이 맞다.
 
 - **전환**: 서버가 뜰 때 이주 뒤, 요청을 받기 앞에 보관하지 않은 프로젝트를 모두 바꾼다. 보관한 프로젝트는 꺼낼 때 바꾼다. DB 만 고치고 AI 는 띄우지 않는다. 프로젝트 하나가 한 거래이고, 실패하면 그 프로젝트만 되돌려 총괄이 계속 답하며 다음 대표 글이나 30초 점검 때 다시 한다. 서버는 어떤 경우에도 뜬다. 이미 비서와 일하던 프로젝트는 아무것도 바뀌지 않는다.
-- **사본**: 바꿀 프로젝트가 하나라도 있으면 그 앞의 DB 사본이 있어야 한다. 이번 기동의 이주 전 사본을 쓰거나 없으면 새로 만든다. 만들지 못하면 그 기동에서는 전환하지 않고 까닭을 알린다. 이 사본은 자동 정리에서 빼고 90일 뒤에 지운다.
-- **하던 일**: 총괄이 이미 받았거나 넣는 중인 대표 글은 총괄이 끝까지 맡고, 그 답은 대표 대화에 남으며 알림도 예전대로다. 그동안 총괄의 도구를 그대로 준다. 총괄 앞에 줄 선 대표 글만 비서에게 옮긴다. 보고·결재 답·할 일 완료·시스템 글, 대표가 팀장을 골라 보낸 글은 그대로 둔다. 일하는 팀장은 멈추지 않는다. 총괄은 이어 답하기가 끝난 뒤 쉬는 때에 같은 대화로 한 번 다시 열려 PM 지침을 받는다. 지난 글의 칸과 이름은 고치지 않는다.
-- **비서의 AI**: 세션을 연 적이 있는 비서는 그 AI·모델·세션을 그대로 쓴다(비서를 끈 채 AI 만 `claude`·`codex` 로 바꿔 두었으면 바꾼 AI). 없으면 그 프로젝트에서 세션을 연 흔적이 있는 AI 가운데 Gemini, Claude, Codex 차례이고, 꺼 둔 설정에 `claude`·`codex` 가 적혀 있으면 대표가 고른 값으로 보아 먼저 쓴다. 흔적이 없으면 만들 때 고른 총괄의 AI 다. 설치·로그인 상태는 세션을 띄우기 바로 앞에 묻고, 쓰던 AI 는 '모름'이면 되는 것으로 본다. **대표가 누르지 않고는 그 프로젝트에서 쓴 적도 고른 적도 없는 AI 로 뜨지 않는다.** 대표의 글, 소식, 미리 띄우기, 재시작 때 다시 열기, 사용 한도 때 바꾸기가 모두 같은 문을 지난다.
-- **막혔을 때**: `Project.secretary.setup {state: starting|needs_ai|failed, cli, reason?, used?, offer?, error?}`. 저장하지 않고 지금 형편에서 셈하며, 문제가 없으면 싣지 않는다. `failed` 는 잇달아 세 번 띄우지 못한 때다. 어느 상태에서도 글 보내기를 막지 않는다. 글은 비서 앞에 보류했다가 되는 순간 한 번 전한다. 다시 해 보는 간격은 길어야 5분이다. `needs_ai`·`failed` 동안은 완료·막힘과 결재를 비서를 기다리지 않고 바로 알린다.
-- **첫 인사와 안내 카드**: 지난 대화가 있는 프로젝트에 서버가 글 하나(`chat.secretary_arrived`)를 남긴다. 알림은 보내지 않는다. 안내 카드는 업데이트로 바뀐 프로젝트가 있고 그 앞에 비서와 일하던 프로젝트가 없던 서버에서 한 번만 보인다: 볼 것이 있을 때만 `GET /api/bootstrap` 에 `secretaryIntro: true`, 닫기는 `POST /api/secretary-intro/seen`.
+- **사본**: 바꿀 프로젝트가 하나라도 있으면 그 앞의 DB 사본이 있어야 한다. 이번 기동의 이주 전 사본을 쓰거나 없으면 새로 만든다. 만들지 못하면 그 기동에서는 전환하지 않고 까닭을 알린다. 뒤에 다시 할 때는 남은 프로젝트를 한 묶음으로 옮겨 사본을 하나만 만들고, 만들지 못하면 그 묶음은 다음으로 미룬다. 이 사본은 자동 정리에서 빼고 90일 뒤에 지운다.
+- **하던 일**: 총괄이 이미 받았거나 넣는 중인 대표 글은 총괄이 끝까지 맡고, 그 답은 대표 대화에 남으며 알림도 예전대로다. 그동안 총괄의 도구를 그대로 준다. 총괄 앞에 줄 선 대표 글만 비서에게 옮긴다. 보고·결재 답·할 일 완료·시스템 글, 대표가 팀장을 골라 보낸 글은 그대로 둔다. 일하는 팀장은 멈추지 않는다. 비서를 껐을 때 열린 채 남은 소식 묶음에 하루 넘게 새 소식이 없었으면 전하지 않고 닫는다. 총괄은 이어 답하기가 끝난 뒤 쉬는 때에 같은 대화로 한 번 다시 열려 PM 지침을 받는다. 지난 글의 칸과 이름은 고치지 않는다.
+- **비서의 AI**: 세션을 연 적이 있는 비서는 그 AI·모델·세션을 그대로 쓴다(비서를 끈 채 AI 만 `claude`·`codex` 로 바꿔 두었으면 바꾼 AI). 없으면 그 프로젝트에서 세션을 연 흔적이 있는 AI 가운데 Gemini, Claude, Codex 차례이고, 꺼 둔 설정에 `claude`·`codex` 가 적혀 있으면 대표가 고른 값으로 보아 먼저 쓴다. 흔적이 없으면 만들 때 고른 총괄의 AI 다. 설치·로그인 상태는 세션을 띄우기 바로 앞에 묻고, 쓰던 AI 는 '모름'이면 되는 것으로 본다. Codex 에 로그인 기록이 없어도 `OPENAI_API_KEY` 나 `config.toml` 의 다른 `model_provider` 가 있으면 '모름'이다(점검표와 같은 판정, `codexOtherSignIn`). **대표가 누르지 않고는 그 프로젝트에서 쓴 적도 고른 적도 없는 AI 로 뜨지 않는다.** 대표의 글, 소식, 미리 띄우기, 재시작 때 다시 열기, 사용 한도 때 바꾸기가 모두 같은 문을 지난다.
+- **막혔을 때**: `Project.secretary.setup {state: starting|needs_ai|failed, cli, reason?, used?, offer?, error?}`. 저장하지 않고 지금 형편에서 셈하며, 문제가 없으면 싣지 않는다. `failed` 는 잇달아 세 번 띄우지 못한 때다. 어느 상태에서도 글 보내기를 막지 않는다. 글은 비서 앞에 보류했다가 되는 순간 한 번 전한다. 다시 해 보는 간격은 길어야 5분이다. 다시 해 보는 동안에도 앞의 까닭이 풀린 것을 확인하기 전에는 `needs_ai`·`failed` 를 그대로 싣는다. 이 두 상태이거나 실행을 꺼 둔 동안은 완료·막힘과 결재를 비서를 기다리지 않고 바로 알린다.
+- **첫 인사와 안내 카드**: 지난 대화가 있는 프로젝트에 서버가 글 하나(`chat.secretary_arrived`)를 남긴다. 알림은 보내지 않는다. 안내 카드는 업데이트로 바뀐 프로젝트가 있고 그 앞에 비서와 일하던 프로젝트가 없던 서버에서 한 번만 보인다(이번 기동이 아니라 저장된 전환 기록 전체로 정한다): 볼 것이 있을 때만 `GET /api/bootstrap` 에 `secretaryIntro: true`, 닫기는 `POST /api/secretary-intro/seen`.
 - **처음 값**: 전환한 프로젝트에는 `ProjectFlow` 의 `briefing`·`suggestions`·`commitWithoutAsking` 을 거짓으로 적는다. 이미 고른 값은 두고 비어 있는 칸만 적는다. 이미 비서와 일하던 프로젝트와 새 프로젝트의 값은 그대로다(`commitWithoutAsking` 의 처음 값은 참). 거짓이면 맡은 일 안의 커밋도 묻는다. 작업본에서 일하는 팀장은 예외로 제 작업본 안에서 묻지 않고 커밋한다.
 - **더한 총괄 규칙**: `pm.extra.md` 가 없으면 전환한 프로젝트와 그 뒤에 만든 프로젝트의 PM 은 `conductor.extra.md` 를 이어 읽는다. 그 앞부터 비서와 일하던 프로젝트의 지침은 바뀌지 않는다. `conductor.md` 는 쓰지 않고 알린다.
 - **옛 앱**: `GET·PUT /api/projects/:id/secretary`, `Project.secretary`, `ProjectSummary.secretaryMode`, 능력 값 `secretaryMode` 는 계속 싣는다. `PUT` 의 `enabled: false` 는 409 `secretary_always_on` 이고 아무것도 바꾸지 않는다. AI 바꾸기는 그대로 받는다. `startConductor` 는 '바로 시작'으로 읽는다.
@@ -695,7 +695,7 @@ core 업무 턴의 최종 결과가 없으면 기존 업무를 다시 실행하�
 
 ### 추가 계약 (0.4.0: 비서가 쓰는 AI)
 
-비서는 Gemini·Claude·Codex 어느 것으로도 같은 일을 한다(시험 `tests/secretary-three-ai.test.ts` 가 주요 흐름을 셋 다로 돈다). 새 프로젝트를 만드는 화면의 처음 값은 쓸 수 있는 Gemini 다. 판정은 `server/secretary-ai.ts`.
+비서는 Gemini·Claude·Codex 어느 것으로도 같은 일을 한다(시험 `tests/secretary-three-ai.test.ts` 가 주요 흐름을 셋 다로 돈다). 새 프로젝트를 만드는 화면의 처음 값은 바로 쓸 수 있는(`runtime.providers.gemini.ready` 가 `ready`) Gemini 이고, 아니면 PM 과 같은 AI 다. 판정은 `server/secretary-ai.ts`.
 
 - **저절로 고르기**: 대표가 고른 AI 가 없는 프로젝트에서만, 앞 절에서 묻지 않고 써도 된다고 한 AI 안에서만 고른다. Gemini 가 `not_installed`·`login_needed`(로그인이나 agy 첫 설정이 남음)면 Claude, Codex 차례로 `ready` 인 것, 없으면 `unknown` 인 것을 고른다. Gemini 가 `unknown` 이면, 그 프로젝트에서 쓴 적이 있을 때만 Gemini 다. 상태는 `CliLogins.readiness`(계정 읽기 1분 캐시, 하나에 3초까지)이고, Gemini 를 쓸 수 있으면 다른 CLI 는 묻지 않는다. 켤 때(PUT)는 못 쓴다고 나온 AI 만 캐시를 건너뛰고 한 번 더 읽는다(방금 터미널에서 로그인한 것을 놓치지 않게). 저장된 AI 는 나중에 로그인이 풀려도 바꾸지 않는다. 팀원 화면(`PATCH /api/members/:id`)에서 비서의 AI 를 바꾸면 이 설정의 `cli` 도 그 값이 된다.
 - `GET /api/projects/:id/secretary`: 고른 적이 없으면 `mode.cli` 가 고른 AI 이고 `ai {cli|null, states}` 를 싣는다(저장하지 않는다. 옛 앱은 `mode.cli` 를 보이고 켤 때 그대로 보낸다). 고른 뒤에는 `ai` 가 없다.

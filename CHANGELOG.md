@@ -30,7 +30,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다.
 - **비서가 약 1초 빨리 답하기 시작합니다.** 이어서 보내는 메시지를 기다리는 시간을 1.8초에서 0.6초로 줄였습니다.
 - **한 메시지로 맡긴 일이 빠지거나 멈추던 문제를 고쳤습니다.** 두 번째 일이 PM에게 전달되지 않았는데 '둘 다 맡겼어요'라고 답하던 문제와, Antigravity CLI 화면의 되감기 안내 때문에 메시지가 입력되지 않던 문제입니다.
-- **Gemini가 없어도 비서를 바로 쓸 수 있습니다.** 새 프로젝트를 만들 때 Gemini를 쓸 수 없으면 Claude, 그다음 Codex를 골라 두고 까닭을 알려 줍니다. 이미 고른 AI는 바꾸지 않습니다. 쓸 수 있는 AI가 하나도 없으면 무엇을 해야 하는지 알려 주고, 그동안 보낸 글은 보관했다가 로그인하면 전합니다.
+- **Gemini가 없어도 비서를 바로 쓸 수 있습니다.** 새 프로젝트를 만들 때 Gemini를 바로 쓸 수 없으면 PM과 같은 AI를 골라 두고, Gemini에 로그인만 하면 되는 때는 그렇게 알려 줍니다. 이미 고른 AI는 바꾸지 않습니다. 쓸 수 있는 AI가 하나도 없으면 무엇을 해야 하는지 알려 주고, 그동안 보낸 글은 보관했다가 로그인하면 전합니다.
 - **Claude와 Codex 비서는 빨리 답하도록 가벼운 설정으로 시작합니다.** 모델을 직접 고르면 그 모델을 씁니다.
 - **Codex 비서의 답이 대화에 바로 보이지 않던 문제를 고쳤습니다.** 답을 다시 묻느라 사용량을 한 번 더 쓰던 것도 없어졌습니다.
 - **전송이 확인되지 않은 메시지를 알아서 챙깁니다(iPhone, Mac).** '확인 중'으로 표시하고 한 번 저절로 다시 보내며, 뒤에 쓴 글은 순서를 지켜 기다립니다. iPhone에서 앱을 닫은 뒤에도 보내지 못한 글이 남아 있으면 30분 뒤 알려 줍니다.
@@ -405,7 +405,7 @@ Working with the assistant
 - **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line.
 - **The assistant starts answering about a second sooner.** It waits 0.6 seconds instead of 1.8 for a follow-up message.
 - **Work given in one message no longer gets lost or stuck.** The assistant could say it had passed both things on when the second never reached the PM, and messages could be held while a rewind hint was left on the Antigravity CLI screen.
-- **The assistant works without Gemini.** If Gemini isn't available when you create a project, Claude is selected, then Codex, and the app tells you why. An AI you already chose is never changed. If none is available, the app tells you what to do, keeps what you write and passes it on once you sign in.
+- **The assistant works without Gemini.** If Gemini isn't ready to use when you create a project, the same AI as the PM is selected, and the app tells you when signing in to Gemini is all that's missing. An AI you already chose is never changed. If none is available, the app tells you what to do, keeps what you write and passes it on once you sign in.
 - **Claude and Codex assistants start with lighter settings so they answer quickly.** If you pick a model yourself, that model is used.
 - **Fixed answers from a Codex assistant not appearing in the chat right away.** It also no longer spends an extra turn asking for the answer again.
 - **Messages that weren't confirmed are looked after (iPhone, Mac).** They show as being checked and are resent once automatically, and later messages wait their turn. If something is still unsent after you leave the iPhone app, you are reminded 30 minutes later.

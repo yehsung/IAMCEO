@@ -37,7 +37,7 @@ The install script checks the download against the release's SHA-256, then check
 
 1. **Open IAMCEO and press 이 Mac에서 시작 (Start on this Mac).** The server registers as a login item and the app connects. The server starts on its own whenever the Mac starts.
 2. **Choose how staff run commands.** 묻지 않기 (Don't ask, preselected), 위험할 때만 묻기 (Ask only when risky) or 매번 묻기 (Ask every time). Change it later in 설정 → 일반 → 권한 (Settings → General → Permissions). A change applies to sessions opened after it.
-3. **Create a project.** Press 새 프로젝트 (New project) and pick a working folder; you can also make a new folder or bring in a GitHub repository. With "이 폴더를 신뢰하고 AI가 이 안에서 명령을 실행하게 합니다" (Trust this folder and let the AI run commands in it) on, which is the default, the server answers the folder-trust prompt that the CLI shows the first time in that folder.
+3. **Create a project.** Press 새 프로젝트 (New project) and pick a working folder; you can also make a new folder or bring in a GitHub repository. You also choose the AI for the assistant (**비서가 쓸 AI**) and the AI for the PM here. With "이 폴더를 신뢰하고 AI가 이 안에서 명령을 실행하게 합니다" (Trust this folder and let the AI run commands in it) on, which is the default, the server answers the folder-trust prompt that the CLI shows the first time in that folder.
 4. **Tell Aing, your assistant, what you want.** Aing passes it to the PM, the PM hands it to the right staff, and Aing tells you when work is done or stuck → [Working with the assistant](#working-with-the-assistant)
 5. **Decisions collect in 결재함 (Inbox), deliverables in 자료 (Files), and your own to-dos in 현황 (Status) on iPhone or 지금 (Now) on Mac.** 팀 (Team) on iPhone and 현황 (Status) on Mac show each staff member as working, idle, at an approval prompt or asleep, and open their real terminal so you can type into it.
 
@@ -49,8 +49,8 @@ From 0.4.0 every project has an assistant, Aing. Aing takes what you say, answer
 
 If you updated from a version without the assistant, see what changes in the [upgrade guide](upgrade-backup-uninstall.en.md#coming-from-a-version-without-the-assistant).
 
-- **비서가 쓸 AI (AI for the assistant):** you pick it when you create a project. Gemini (the Antigravity CLI) is selected at first, or Claude or Codex if Gemini isn't available. To change it later, press **고치기** (Edit) on the project in **설정 → 일반 → 프로젝트** (Settings → General → Project). The CLI you pick has to be installed and signed in on this Mac.
-- **When no AI is available:** the chat shows the card **비서가 쓸 AI가 필요해요** (Your assistant needs an AI). What you write in the meantime is kept, and reaches the assistant once you sign in to an AI on the Mac.
+- **비서가 쓸 AI (AI for the assistant):** you pick it when you create a project. Gemini (the Antigravity CLI) is selected at first, or the same AI as the PM if Gemini isn't ready to use. To change it later, press **고치기** (Edit) on the project in **설정 → 일반 → 프로젝트** (Settings → General → Project). The CLI you pick has to be installed and signed in on this Mac.
+- **When no AI is available:** the chat shows the card **비서가 쓸 AI가 필요해요** (The assistant needs an AI to run on). What you write in the meantime is kept, and reaches the assistant once you sign in to an AI on the Mac.
 - **PM에게 직접 말하기 (Talk to the PM directly):** to skip the assistant, open **팀 소식** (Team news). It is in **현황** (Status) on iPhone and in the menu next to Aing's name on Mac.
 
 | | iPhone | Mac |
@@ -77,8 +77,8 @@ Project settings also holds the following. Some rows may be missing, depending o
 | 먼저 제안하기 (Suggestions) | The assistant suggests something useful at most once a day and starts nothing until you answer | On |
 | 일하는 중에도 메시지 전하기 (Deliver messages while working) | Claude staff read your message as soon as the current step ends | On |
 | 추천안으로 먼저 시작 (Start with the recommendation) | With no answer by the time you set, starts reversible work on the recommended option. Only Claude or Gemini staff in their own worktree do this. It is not an approval: merging, pushing and deploying are blocked until you answer, as a guard against mistakes rather than a complete wall ([Security](../security.en.md#what-is-not-blocked)) | Off |
-| 되돌리기 지점 남기기 (Save restore points) | In a git repository, lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On with assistant mode or per-staff worktrees |
-| 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On with assistant mode or per-staff worktrees |
+| 되돌리기 지점 남기기 (Save restore points) | In a git repository, lets you put the files a staff member changed back to before an earlier instruction. Kept for 14 days, without files over 5 MB or commit history | On |
+| 프로그램 켜 두기 (Keep programs running) | The team keeps programs such as a dev server running. They stop after 24 hours without use | On |
 | GitHub 연결 (GitHub) | Pushes a branch or opens a pull request only when you press the card. Uses the `gh` log-in on this Mac | Off |
 
 Project settings also decides whether staff ask before they commit. In a new project they commit the work you gave them without asking; in a project updated from a version without the assistant they still ask first. Pushing and deploying are always asked about.

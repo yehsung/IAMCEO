@@ -72,7 +72,7 @@ From 0.4.0 you work with the assistant, Aing, in every project. If you used 0.2.
 
 The assistant starts on an AI you already use in that project. If you used several, it picks in the order Gemini, Claude, Codex. If you had an assistant before and turned it off, it continues with that AI and that conversation. Nothing is sent to an AI company that project hasn't used until you choose it yourself. To switch, change **비서가 쓸 AI** (AI for the assistant) in Project settings.
 
-If no AI is available, the card **비서가 쓸 AI가 필요해요** (Your assistant needs an AI) appears. Sign in to an AI on the Mac and the assistant starts and receives what you wrote in the meantime.
+If no AI is available, the card **비서가 쓸 AI가 필요해요** (The assistant needs an AI to run on) appears. Sign in to an AI on the Mac and the assistant starts and receives what you wrote in the meantime.
 
 **When only the app or only the server is updated**
 

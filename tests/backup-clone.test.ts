@@ -117,6 +117,20 @@ describe("DB 백업의 두 종류", () => {
     expect(cloneDatabase(join(f.home, "iamceo.db"), target)).toBe(true);
   }, 30_000);
 
+  test("쓰는 중이라 못 했을 때만 쉬고, 그 사이 새 글이 들어 다시 할 때는 바로 한다", () => {
+    const f = fixture(), source = join(f.home, "iamceo.db"), wait = spyOn(Atomics, "wait").mockImplementation((() => "timed-out") as typeof Atomics.wait);
+    const original = fs.statSync;
+    let left = 3;
+    const stat = spyOn(fs, "statSync").mockImplementation(((path: string, options?: never) => path === `${source}-wal` && left-- > 0 ? { size: 1 } : original(path, options)) as typeof fs.statSync);
+    try {
+      expect(cloneDatabase(source, join(f.runtime.dir, "fresh.db"))).toBe(true);
+      expect([left < 0, wait.mock.calls.length]).toEqual([true, 0]);
+      f.db.exec("BEGIN IMMEDIATE");
+      expect(cloneDatabase(source, join(f.runtime.dir, "busy.db"))).toBe(false);
+      expect(wait.mock.calls.map(call => call[3])).toEqual([50, 80, 110, 140]);
+    } finally { stat.mockRestore(); wait.mockRestore(); if (f.db.inTransaction) f.db.exec("ROLLBACK"); }
+  }, 30_000);
+
   test("서버가 계속 쓰는 동안 작업 스레드가 담아도 사본은 어느 한 순간의 온전한 DB 다", async () => {
     const f = fixture();
     f.db.exec("PRAGMA wal_autocheckpoint=50; CREATE TABLE pair_a (n INTEGER); CREATE TABLE pair_b (n INTEGER, pad TEXT)");

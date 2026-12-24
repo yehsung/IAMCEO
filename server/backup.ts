@@ -103,9 +103,11 @@ function backupTask(deps: BackupTaskDeps, task: BackupTask | { op: "checkOpen"; 
     const db = new deps.Database(task.source, { readwrite: true, create: false });
     try {
       db.exec("PRAGMA busy_timeout = 250");
-      for (let attempt = 0; attempt < 5 && !cloned; attempt++) {
-        // 서버가 막 쓰는 중이면 다섯 번이 몇 ms 만에 끝나 버린다. 쓰던 것이 끝나도록 점점 길게 쉬었다 다시 한다(모두 합쳐 0.4초 안쪽).
-        if (attempt) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 + attempt * 30);
+      for (let attempt = 0, busy = false; attempt < 5 && !cloned; attempt++) {
+        // 다른 연결이 쓰는 중이라 못 했으면 다섯 번이 몇 ms 만에 끝나 버린다. 쓰던 것이 끝나도록 점점 길게 쉬었다 다시 한다(모두 합쳐 0.4초 안쪽).
+        // WAL 에 새 글이 들어 다시 할 때는 쉬지 않는다: 쉬는 동안 또 쌓여 같은 까닭으로 놓친다.
+        if (busy) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 + attempt * 30);
+        busy = true;
         let locked = false;
         try {
           const checkpoint = db.query<{ busy: number }, []>("PRAGMA wal_checkpoint(TRUNCATE)").get();
@@ -113,7 +115,7 @@ function backupTask(deps: BackupTaskDeps, task: BackupTask | { op: "checkOpen"; 
           db.exec("BEGIN IMMEDIATE");
           locked = true;
           // 체크포인트와 잠금 사이에 누가 썼으면 그 글은 아직 WAL 에만 있다. 처음부터 다시 한다.
-          if ((statSync(`${task.source}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) continue;
+          if ((statSync(`${task.source}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) { busy = false; continue; }
           copyFileSync(task.source, task.target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE);
           cloned = true;
         } catch (error) {

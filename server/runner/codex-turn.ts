@@ -12,6 +12,7 @@
 // - 끝났다(ended): 읽은 범위 안에서 시작한 턴이 그 범위에서 task_complete(또는 turn_aborted)로 끝났고, 열린 턴이 없고, 마지막 턴 사건이
 //   그 끝이다. 마지막이 중단이면 code 는 turn_aborted 다(멈춘 턴: 실행하던 명령이 뒤에 남았을 수 있다).
 // - 열린 턴이 있으면 running. 기록을 끝까지 읽지 못했거나(덜 쓴 줄·망가진 줄·아직 읽는 중) 세션·폴더가 다르거나 표지를 못 찾으면 unknown.
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { hasExactMarker, jsonObject, parseCodexSessionMeta, parseProviderUserText, providerLogPath, readJsonlRange, type JsonlCursor } from "./delivery-evidence.ts";
 
@@ -105,4 +106,60 @@ export function readCodexTurnEnd(query: CodexTurnQuery, previous?: CodexTurnCurs
   if (next.last === "aborted") return { outcome: "ended", code: "turn_aborted", cursor: next };
   if (next.last !== "complete") return unknown("no_turn_complete", next);
   return { outcome: "ended", code: "turn_complete", cursor: next };
+}
+
+/** 턴 끝 글 읽기의 결과. transcript.ts 의 ClaudeTurnFinal 과 같은 뜻이다(done: 끝났다 · pending: 아직 덜 쓰였다 · none: 표지가 없거나 파일을 못 읽는다). */
+export interface CodexTurnFinal { state: "done" | "pending" | "none"; text: string }
+
+/**
+ * 표지(#iamceo_…)가 든 마지막 사용자 글 뒤(다음 봉투 앞까지)에 끝난 턴의 끝 글. Codex 는 그 글을 task_complete 의 last_agent_message 에 따로 남긴다
+ * (0.166·0.172 견본). 그 칸이 아예 없는 기록이면 도구 호출 뒤에 나온 마지막 모델 글을 쓰되 '하는 중' 글(phase commentary)은 세지 않는다.
+ * 칸이 null 이면 글 없이 끝난 턴이다. 멈춘 턴(turn_aborted)도 글 없이 끝났다: 쓰다 만 글을 답으로 내지 않는다.
+ */
+export function parseCodexTurnFinal(text: string, markers: readonly string[]): CodexTurnFinal {
+  const wanted = markers.filter(marker => typeof marker === "string" && marker.length > 0);
+  if (!wanted.length) return { state: "none", text: "" };
+  const entries: Record<string, unknown>[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    // 꼬리의 첫 줄(조각)과 쓰는 중인 마지막 줄은 건너뛴다.
+    try { const entry = jsonObject(JSON.parse(line)); if (entry) entries.push(entry); } catch { /* 조각난 줄 */ }
+  }
+  const userTexts = (entry: Record<string, unknown>) => parseProviderUserText("codex", entry)?.texts ?? [];
+  const start = entries.findLastIndex(entry => userTexts(entry).some(body => wanted.some(marker => hasExactMarker(body, marker))));
+  if (start < 0) return { state: "pending", text: "" };
+  let answer = "";
+  for (const entry of entries.slice(start + 1)) {
+    // 다른 봉투(묶음 표지가 든 글)는 다음 턴이다.
+    if (userTexts(entry).some(body => body.includes("#iamceo_b_") && !wanted.some(marker => hasExactMarker(body, marker)))) break;
+    const payload = jsonObject(entry.payload);
+    if (!payload) continue;
+    if (entry.type === "event_msg") {
+      if (payload.type === "turn_aborted") return { state: "done", text: "" };
+      if (payload.type === "task_complete") {
+        const last = payload.last_agent_message;
+        return { state: "done", text: typeof last === "string" ? last : last === undefined ? answer : "" };
+      }
+      continue;
+    }
+    if (entry.type !== "response_item") continue;
+    if (payload.type === "message" && payload.role === "assistant") {
+      if (payload.phase === "commentary") { answer = ""; continue; }
+      const content = Array.isArray(payload.content) ? payload.content : [];
+      answer = content.map(block => jsonObject(block)).filter(block => block?.type === "output_text" && typeof block.text === "string").map(block => block!.text as string).join("\n");
+    } else if (typeof payload.type === "string" && /_call(?:_output)?$/.test(payload.type)) answer = "";
+  }
+  return { state: "pending", text: "" };
+}
+
+/** 세션 기록 꼬리(1 MiB)에서 이 턴의 끝 글(parseCodexTurnFinal). 파일을 못 읽으면 none. */
+export function readCodexTurnFinal(path: string, markers: readonly string[], maxBytes = 1024 * 1024): CodexTurnFinal {
+  let fd: number;
+  try { fd = openSync(path, "r"); } catch { return { state: "none", text: "" }; }
+  try {
+    const size = fstatSync(fd).size, length = Math.min(size, maxBytes);
+    const buffer = Buffer.alloc(length);
+    readSync(fd, buffer, 0, length, size - length);
+    return parseCodexTurnFinal(buffer.toString("utf8"), markers);
+  } catch { return { state: "none", text: "" }; } finally { closeSync(fd); }
 }

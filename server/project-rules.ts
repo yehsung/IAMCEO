@@ -26,6 +26,7 @@ import { formatSystem, normalizeQuote, normalizeSpace, quotedInline, quoteMatche
 import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
 import { callsOwner, ownerAddressNotice } from "./owner-address.ts";
 import { ownerWrote } from "./review-notes.ts";
+import { ownerMessageSource } from "./schedule-consent.ts";
 import { ApiError, type Store } from "./store.ts";
 import { isPm, PM_TELL_OWNER, pmDirectNotice, secretaryModeWorkerNotice } from "./secretary.ts";
 import { secretaryBook } from "./secretary-book.ts";
@@ -338,7 +339,7 @@ function ownerQuoteFromMessage(host: RuleToolHost, projectId: string, rawId: str
   // ('삭제는 하지 마'에서 '삭제'만 잘라 온 인용은 맞지 않는다).
   const normalized = normalizeQuote(quote);
   if (!normalized || !ownerWrote(host.store.db, message, text => quoteMatches(text, normalized))) throw new ApiError(403, "인용을 그 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
-  const source: QuoteSource = { id: message.id, text: message.body, at: message.at };
+  const source = ownerMessageSource(host.store.db, message);
   // 0.3.1(문제 6): 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다(뜻이 남게). 모드 켜진 프로젝트만.
   const confirmed = confirmQuote(host.store, message);
   if (confirmed) return { quote: confirmed, source };

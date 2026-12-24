@@ -125,6 +125,7 @@ import { Interjector, newInterjectCode } from "./interject.ts";
 import { flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
 import { callsOwner } from "./owner-address.ts";
 import { serverCards } from "./server-cards.ts";
+import { ownerMessageSource } from "./schedule-consent.ts";
 import { isStorageFull } from "./storage-errors.ts";
 import { configRemotes, isInside as isInsidePath, LIVE_STATES as LIVE_WORKTREE_STATES, LOCK_WAIT, outPath as worktreeOutPath, realish as realOrSelfPath, WorktreeGit, writesAllowed as worktreeWritesAllowed } from "./worktrees.ts";
 import { guardTexts, type GitGuardCtx } from "./git-guard.ts";
@@ -3630,7 +3631,7 @@ export class Orchestrator implements OrchestratorApi {
     const source = this.store.getMessage(sourceMessageId);
     // 끼워 넣을 수 있는 실행기(옛 tmux)는 급한 글이 하던 턴에 바로 들어간다(멈출 필요가 없다).
     if (!current || !source || this.interjects(this.runners.get(this.backendOf(current)))) return "waiting";
-    const quote: VerifiedQuote = { text: source.body, verified: true, source: { id: source.id, text: source.body, at: source.at } };
+    const quote: VerifiedQuote = { text: source.body, verified: true, source: ownerMessageSource(this.store.db, source) };
     const blocker = this.urgentBlocker(current, quote, { anyLength: true });
     if (blocker !== null) {
       // 3차 실측 N3: 그 팀원의 턴이 막 시작되는 중(지시 봉투의 수신 확인 중·CLI 가 아직 일하는 중으로 안 보임)이라 지금은 못 멈춘다. 예전에는 한 번으로 끝나

@@ -18,6 +18,7 @@ import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { ownerWrote } from "../review-notes.ts";
+import { ownerMessageSource } from "../schedule-consent.ts";
 import { checkAskLater, ownerTextAsk, type OwnerTextArg, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
@@ -590,7 +591,7 @@ export class MemberFlows {
     for (let page = 0; page < QUOTE_SCAN_PAGES; page++) {
       const messages = this.store.listMessageBodies(projectId, { before, limit: 500 });
       const found = [...messages].reverse().find((m) => m.mine && ownerWrote(this.store.db, m, matches));
-      if (found) return { id: found.id, text: found.body, at: found.at, ...this.pickedBy(projectId, found.id) };
+      if (found) return { ...ownerMessageSource(this.store.db, found), ...this.pickedBy(projectId, found.id) };
       if (messages.length < 500) return null;
       before = messages[0]!.at;
     }
@@ -935,7 +936,7 @@ export class MemberFlows {
         // 인용은 그 대표 글에 글자 그대로 있어야 한다. 지시에 '사용자 요청(원문, 서버 확인)'으로 실린다(obsolete 로 닫을 때는 위 대조를 거치지 않는다).
         const cited = input.userQuote?.trim() ? normalizeQuote(input.userQuote) : null;
         if (cited !== null && !(cited && ownerWrote(this.store.db, source, text => quoteMatches(text, cited)))) throw new ApiError(409, "user_quote 를 source_message_id 의 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 쓴 문장을 그대로 싣거나 user_quote 를 빼세요", "follow_up_mismatch");
-        evidence = { text: cited ?? source.body, verified: true, source: { id: source.id, text: source.body, at: source.at } };
+        evidence = { text: cited ?? source.body, verified: true, source: ownerMessageSource(this.store.db, source) };
         this.refuseOwnerDirectRepeat(target, evidence);
       }
     }

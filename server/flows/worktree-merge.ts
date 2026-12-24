@@ -450,13 +450,15 @@ export async function mergeIntoBase(ctx: MergeCtx, project: Project, wt: Worktre
     if (merged.code === 0) return { ok: true, commit: await revParse(git, project.cwd, "HEAD") ?? opts.target };
     git.note("merge", merged);
     // 끝난 뒤 훅(post-merge)이 시간을 넘긴 것처럼 커밋은 이미 생겼으면 성공이다. git 은 그 훅이 끝난 뒤에 MERGE_HEAD 를 지우므로 도중에 멈추면 그것만 남는다.
+    const stashed = readHead(join(commonDir, AUTOSTASH));
     if (ownMergeHead(commonDir, opts.target) && await isMergeOf(git, project.cwd, "HEAD", opts.base, opts.target)) {
-      await forgetMergeState(git, project.cwd, opts.target);
+      await forgetMergeState(ctx, project, opts.base, opts.target);
       return { ok: true, commit: await revParse(git, project.cwd, "HEAD") ?? opts.target };
     }
     const failure = await classifyFailure(git, project.cwd, merged, opts.changed, before);
     const restored = await restoreBase(git, project.cwd, opts.base, { tree: opts.tree, changed: opts.changed });
     const left = restored ? await clearMergeLeftovers(git, project.cwd, before, opts) : [];
+    if (restored) await giveBackAutostash(ctx, project, opts.base, stashed);
     clearJournal();
     return restored && !left.length ? failure : { ok: false, code: "merge_left_dirty", files: left };
   } finally { unlinkQuiet(file); }
@@ -586,12 +588,12 @@ export async function recoverMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<v
   const project = store.requireProject(wt.projectId);
   const commonDir = join(project.cwd, ".git");
   const B = wt.mergeBaseBefore, T = wt.mergeTarget;
-  const name = wt.memberName;
+  const name = wt.memberName, stashed = readHead(join(commonDir, AUTOSTASH));
   const clear = () => store.patchWorktree(wt.id, { mergeStartedAt: null, mergeTarget: null });
   // 커밋은 생겼는데 MERGE_HEAD 가 남았으면 끝난 뒤 훅(post-merge)이 도는 중이거나 그때 꺼진 것이다. 도는 중이면 아래에서 기다린다.
   if (B && T && ownMergeHead(commonDir, T) && await isMergeOf(git, project.cwd, "HEAD", B, T)
     && (!existsSync(join(commonDir, "MERGE_HEAD")) || ctx.now() - wt.mergeStartedAt >= MERGE_STUCK_MS || await mergeProcessAlive(git, project.cwd, T) === false)) {
-    await forgetMergeState(git, project.cwd, T);
+    await forgetMergeState(ctx, project, B, T);
     const commit = await revParse(git, project.cwd, "HEAD") ?? T;
     const now = ctx.now();
     const alive = !!(wt.memberId && store.getMember(wt.memberId));
@@ -624,6 +626,7 @@ export async function recoverMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<v
   const mergeHead = readHead(join(commonDir, "MERGE_HEAD"));
   if (B && T && mergeHead === T) {
     const restored = await restoreBase(git, project.cwd, B);
+    if (restored) await giveBackAutostash(ctx, project, B, stashed);
     clear();
     if (restored) host.notifyLead(project.id, textRef("worktree.merge_reverted_on_restart", { name }));
     else leftDirty(ctx, project, wt);
@@ -642,12 +645,14 @@ export async function recoverMerge(ctx: MergeCtx, wt: WorktreeRecord): Promise<v
         return;
       }
       const restored = merge ? await restoreBase(git, project.cwd, B, merge) : false;
+      if (restored) await giveBackAutostash(ctx, project, B, stashed);
       clear();
       if (restored) host.notifyLead(project.id, textRef("worktree.merge_reverted_on_restart", { name }));
       else leftDirty(ctx, project, wt);
       return;
     }
     // 아무것도 남지 않았다: 본판은 반영 전 그대로다.
+    await giveBackAutostash(ctx, project, B, stashed);
     clear();
     host.notifyLead(project.id, textRef("worktree.merge_reverted_on_restart", { name }));
     return;
@@ -827,10 +832,49 @@ function ownMergeHead(commonDir: string, target: string): boolean {
   return !existsSync(join(commonDir, "MERGE_HEAD")) || readHead(join(commonDir, "MERGE_HEAD")) === target;
 }
 
-/** 커밋까지 끝난 이 반영이 남긴 MERGE_HEAD 를 정리한다. `merge --quit` 은 index 와 작업 폴더를 그대로 둔다. */
-async function forgetMergeState(git: WorktreeGit, cwd: string, target: string): Promise<void> {
-  if (readHead(join(cwd, ".git", "MERGE_HEAD")) !== target) return;
-  git.note("merge --quit", await git.run(cwd, ["merge", "--quit"], { read: false, timeoutMs: WT_TIMEOUTS.abort }));
+/** 커밋까지 끝난 이 반영이 남긴 것을 정리한다. `merge --quit` 은 index 와 작업 폴더를 그대로 둔다. */
+async function forgetMergeState(ctx: MergeCtx, project: Project, base: string, target: string): Promise<void> {
+  const { git } = ctx, cwd = project.cwd, commonDir = join(cwd, ".git"), stashed = readHead(join(commonDir, AUTOSTASH));
+  const quit = async () => {
+    if (readHead(join(commonDir, "MERGE_HEAD")) !== target) return;
+    git.note("merge --quit", await git.run(cwd, ["merge", "--quit"], { read: false, timeoutMs: WT_TIMEOUTS.abort }));
+  };
+  await giveBackAutostash(ctx, project, base, stashed, quit);
+}
+
+/** merge.autostash 를 켠 저장소에서 git merge 가 대표의 저장 안 한 변경을 치워 둔 커밋을 적는 파일. */
+const AUTOSTASH = "MERGE_AUTOSTASH";
+/**
+ * merge.autostash: git 은 본판의 저장 안 한 변경을 stash 로 치우고 합친 뒤, 훅까지 끝나야 되돌린다. 도중에 멈추면 대표가 고치던 글이 폴더에서 사라진 채 남고,
+ * `merge --quit`·`reset --merge` 는 그것을 stash 목록으로 옮기기만 한다. 충돌 없이 되돌릴 수 있을 때만 되돌리고, 아니면 stash 에 둔 채 대표 할 일과 PM 알림을 남긴다.
+ * oid 는 정리하기 전에 읽은 것, base 는 합치기 전 본판이다(이 반영이 치운 것인지 본다). quit 은 남은 합치기 상태를 정리하는 일이다.
+ * 되돌린 뒤에 정리한다: 그 사이 서버가 꺼지면 다음에 켤 때 다시 되돌리려다 겹쳐 실패하고, 알림을 남긴다(말없이 사라지지 않는다).
+ */
+async function giveBackAutostash(ctx: MergeCtx, project: Project, base: string, oid: string | null, quit: () => Promise<void> = async () => {}): Promise<void> {
+  const { git, store, host } = ctx, cwd = project.cwd, file = join(cwd, ".git", AUTOSTASH);
+  if (!oid || !/^[0-9a-f]{40,64}$/.test(oid) || await revParse(git, cwd, `${oid}^1`) !== base) return quit();
+  /** 아직 돌려놓지 않은 것이 있는 곳. `merge --abort` 는 스스로 되돌리고 지운다. */
+  const inFile = () => readHead(file) === oid, inList = async () => await revParse(git, cwd, "refs/stash") === oid;
+  if (inFile() || await inList()) {
+    const clean = await git.run(cwd, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", `--merge-base=${base}`, "HEAD", oid], { timeoutMs: WT_TIMEOUTS.mergeTree });
+    // 그사이 대표가 stage 한 파일과 겹치면 충돌 표시가 남을 수 있다.
+    const held = await changedPaths(git, cwd, base, oid), staged = new Set(await stagedPaths(git, cwd) ?? held);
+    const fits = clean.code === 0 && !!held && !held.some(path => staged.has(path));
+    const applied = fits ? await git.run(cwd, ["stash", "apply", "-q", oid], { read: false, timeoutMs: WT_TIMEOUTS.abort }) : null;
+    if (applied?.code !== 0) git.note("autostash", applied ?? clean);
+    else if (inFile()) unlinkQuiet(file);
+    else if (await inList()) git.note("stash drop", await git.run(cwd, ["stash", "drop", "-q", "stash@{0}"], { read: false, timeoutMs: WT_TIMEOUTS.quick }));
+  }
+  await quit();
+  // 목록에 없어도 git 이 지우기 전까지는 oid 로 되돌릴 수 있다. 잃지 않게 목록에 올린다.
+  if (inFile() && (await git.run(cwd, ["stash", "store", "-m", "autostash", oid], { read: false, timeoutMs: WT_TIMEOUTS.quick })).code === 0) unlinkQuiet(file);
+  if (!inFile() && !(await inList())) return;
+  const params = { path: cwd, sha: oid.slice(0, 9) };
+  ctx.log(`[worktree] ${cwd}: autostash ${params.sha} was not applied`);
+  host.notifyLead(project.id, textRef("worktree.merge_autostash_left", params), { news: true });
+  try {
+    store.createTodo({ projectId: project.id, who: SYSTEM_WHO, title: store.renderText(textRef("worktree.merge_autostash_todo", { path: cwd })), detail: store.renderText(textRef("worktree.merge_autostash_todo_detail", { sha: params.sha })) });
+  } catch (error) { ctx.log(`[worktree] merge todo: ${(error as Error).message}`); }
 }
 
 /** 파일이 수정된 뒤 지난 시간(ms). 없으면 null. */

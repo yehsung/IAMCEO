@@ -34,6 +34,7 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **카드를 눌러 팀장의 작업을 기준 브랜치에 반영합니다(팀장별 작업본).** 두 팀장이 같은 파일을 고치고 있으면 미리 알려 줍니다.
 - **내용이 긴 승인 카드에서 앱이 멈추던 문제와, iPhone에서 빠른 답변 버튼이 눌리지 않던 문제를 고쳤습니다.**
 - **AI 사용 한도가 갑자기 낮게 보이던 문제를 고쳤습니다.** 쉬고 있던 팀장이 예전에 받은 한도를 다시 보내면, 실제로는 90%인데 37%처럼 보일 때가 있었습니다. 이제 방금 AI를 사용한 팀장이 알려 준 값만 씁니다.
+- **AI 사용 한도의 5시간과 주간을 늘 함께 보여 줍니다.** Gemini만 더 많이 쓴 한도 하나를 보여 줘서 기준이 바뀌는 것처럼 보였습니다. 막 초기화된 한도는 '초기화됨'으로 표시합니다.
 
 작업 확인하기
 
@@ -389,6 +390,7 @@ Decisions
 - **Merge a staff member's work by pressing a card (per-staff worktrees).** You are told early when two staff members are changing the same file.
 - **Fixed the app freezing on long approval cards, and quick replies on iPhone that didn't respond to taps.**
 - **Fixed AI usage limits that suddenly looked too low.** An idle lead could report an old limit again, so 90% could show up as 37%. IAMCEO now only trusts numbers from a lead that has just used its AI.
+- **AI usage always shows the 5-hour and weekly limits together.** Gemini used to show only whichever was fuller, so the number seemed to switch. A limit that has just reset now says so.
 
 Checking the work
 

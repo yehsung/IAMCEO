@@ -61,7 +61,7 @@ export class WorktreeOverlaps {
 
   private async measure(git: WorktreeGit, cwd: string, records: WorktreeRecord[], end: number): Promise<Pair[]> {
     const run = async (dir: string, args: string[], allow: number[] = []): Promise<GitResult> => {
-      const left = end - Date.now(), result = left > 0 ? await git.run(dir, args, { timeoutMs: left, env: READ_ENV }) : null;
+      const left = end - Date.now(), result = left > 0 ? await (args.includes("diff") ? git.diff(dir, args, { timeoutMs: left, env: READ_ENV }) : git.run(dir, args, { timeoutMs: left, env: READ_ENV })) : null;
       if (!result || result.timedOut || result.truncated || (result.code !== 0 && !allow.includes(result.code))) throw new GaveUp();
       return result;
     };

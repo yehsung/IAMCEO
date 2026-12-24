@@ -12,6 +12,7 @@ import { projectFlows } from "../server/project-flow.ts";
 import type { PreviewTarget } from "../server/runs.ts";
 import type { ServerCapabilities } from "../shared/operations.ts";
 import type { LeftoverList, PreviewTicket, ProgramRun } from "../shared/types.ts";
+import { rejection } from "./fixtures/settle.ts";
 import { alive, cleanup, fakeTable, fixture, readyFor, STOP, until } from "./programs-fixture.ts";
 
 /** 문에 붙어 CONNECT 한 줄을 보내고 첫 답을 받는다. */
@@ -139,12 +140,12 @@ describe("문", () => {
     await f.one.sync();
     expect(f.one.hosts).toEqual(["127.0.0.1"]);
     expect(await codeOf(f.one.issue("run_1", undefined, lan, () => true))).toBe("preview_unavailable");
-    if (lan !== "192.168.0.10") await expect(tunnel({ proxyPort: f.one.proxyPort }, "x:1", null, lan)).rejects.toThrow();
+    if (lan !== "192.168.0.10") expect(await rejection(tunnel({ proxyPort: f.one.proxyPort }, "x:1", null, lan))).toBeInstanceOf(Error);
     const ticket = await f.issue(), t = await tunnel(ticket);
     f.state.wanted = false; await f.one.sync();
     await until(t.closed, "닫힌 문");
     expect(f.one.open).toBe(false);
-    await expect(tunnel(ticket)).rejects.toThrow();
+    expect(await rejection(tunnel(ticket))).toBeInstanceOf(Error);
     f.state.wanted = true; await f.one.sync();
     expect([f.one.open, f.one.failed]).toEqual([true, false]);
     // LAN 에서만 듣는 설정이면 열 곳이 없다.

@@ -117,6 +117,22 @@ final class RevisionsTests: XCTestCase {
         XCTAssertTrue(review.canSubmit(comparedTo: decision))
     }
 
+    /// 명부에서 빠진 팀장에게 쓰던 초안을 옮긴다: 글과 첨부, 그리고 아직 올리는 중인 첨부까지.
+    @MainActor func testMovedDraftTakesItsFilesAndUploadsAlong() throws {
+        let drafts = DraftStore(persist: false)
+        let old = DraftStore.key(project: "p", target: "m"), new = DraftStore.key(project: "p", target: nil)
+        func file(_ id: String) throws -> Attachment {
+            try decode(Attachment.self, #"{"id":"\#(id)","name":"가.png","mime":"image/png","size":3,"url":"/u","path":"/p","isImage":true}"#)
+        }
+        drafts.setText("이 색으로", for: old); drafts.addFile(try file("a_1"), for: old)
+        let token = drafts.uploadToken(for: old)
+        drafts.moveDraft(from: old, to: new)
+        XCTAssertEqual(drafts.text(for: new), "이 색으로"); XCTAssertEqual(drafts.files(for: new).map(\.id), ["a_1"])
+        XCTAssertFalse(drafts.hasContent(for: old))
+        XCTAssertTrue(drafts.completeUpload(try file("a_2"), token: token))
+        XCTAssertEqual(drafts.files(for: new).map(\.id), ["a_1", "a_2"]); XCTAssertEqual(drafts.files(for: old), [])
+    }
+
     // MARK: D3-5 대체된 카드에서 올리던 첨부
 
     @MainActor func testUploadsOfAReplacedCardLandOnTheNewCard() throws {

@@ -356,7 +356,7 @@ struct MemberDetailView: View {
                     let ok = await store.closeMember(m)
                     running = nil
                     if ok {
-                        router.memberID = nil
+                        router.closeMember(m.id)
                         if router.chatTarget == m.id { router.chatTarget = nil }
                     } else { failure = store.errorMessage ?? String(localized: "명부에서 빼지 못했습니다.") }
                 }

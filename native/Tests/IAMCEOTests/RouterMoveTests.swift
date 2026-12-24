@@ -18,6 +18,18 @@ import XCTest
          ("openChat", { $0.openChat("t", messageID: "x") }, { $0.chatTarget == "t" && $0.chatMessageID == "x" })]
     }
 
+    /// 명부에서 뺀 팀장의 상세는 어디서 열었든 닫힌다. 다른 상세는 그대로다.
+    func testRemovedMemberIsClosedWhereverItWasOpen() {
+        let router = phone()
+        router.phonePaths = [.team: [.member("m")], .chat: [.file("f"), .member("m")], .files: [.member("n")]]
+        router.memberID = "m"
+        router.closeMember("m")
+        XCTAssertNil(router.memberID)
+        XCTAssertEqual(router.phonePaths[.team], []); XCTAssertEqual(router.phonePaths[.chat], [.file("f")]); XCTAssertEqual(router.phonePaths[.files], [.member("n")])
+        router.memberID = "n"; router.closeMember("m")
+        XCTAssertEqual(router.memberID, "n")
+    }
+
     func testMovesAtOnceWhileTheStageIsClosed() {
         for move in moves {
             let router = phone()

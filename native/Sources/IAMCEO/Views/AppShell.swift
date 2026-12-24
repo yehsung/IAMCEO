@@ -1798,10 +1798,22 @@ struct SecretaryComposerDock: ViewModifier {
     }
 
     /// 이 화면의 입력칸이 보내는 사람. 대화에서 고른 사람이 따라오지 않는다: 팀장 화면이면 그 팀장, 나머지는 모두 비서(nil).
+    /// 쓰는 사이 그 팀장이 명부에서 빠져도 그대로 둔다: 입력칸이 '명부에서 빠진 대상'이라고 알리고 쓰던 글을 지킨다.
     @MainActor static func target(route: PhoneRoute?, store: AppStore) -> String? {
-        guard case .member(let id) = route, store.members.first(where: { $0.id == id })?.kind == "worker" else { return nil }
+        guard case .member(let id) = route else { return nil }
+        if let member = store.members.first(where: { $0.id == id }), member.kind != "worker" { return nil }
         return id
     }
+
+    /// 명부에서 빠진 팀장에게 쓰던 글을 비서에게 보내기로 바꾼다: 글과 첨부를 비서 초안으로 옮기고 비서 대화를 연다(보내지는 않는다).
+    @MainActor static func handToSecretary(from id: String, router: Router, store: AppStore) {
+        store.drafts.moveDraft(from: DraftStore.key(project: store.selectedProjectID, target: id), to: DraftStore.key(project: store.selectedProjectID, target: nil))
+        router.openChat(nil)
+    }
+
+    /// 펼친 입력칸을 접을 때: 다른 화면으로 갔거나, 접히는 화면(결재함)에서 카드 안의 칸에 쓰기 시작했다.
+    /// 펼친 채 두면 카드의 메모를 마친 뒤 입력칸이 새로 그려지며 자판과 커서를 가져간다.
+    static func foldsAway(shown: Bool, folds: Bool, inlineFieldFocused: Bool) -> Bool { !shown || folds && inlineFieldFocused }
 
     /// 지금 보이는 화면에 입력칸이 있고 그 칸이 이 사람에게 보내는가.
     @MainActor static func writes(to wanted: String?, router: Router, store: AppStore) -> Bool {
@@ -1824,6 +1836,10 @@ private struct SecretaryDockedComposer: View {
 
     var body: some View {
         let target = SecretaryComposerDock.target(route: route, store: store)
+        // 받는 이는 화면이 정한다. 바꿀 수 있는 것은 명부에서 빠진 팀장 대신 비서에게 보내기로 하는 단추뿐이다.
+        let recipient = Binding<String?>(get: { target }, set: { next in
+            if next == nil, let target { SecretaryComposerDock.handToSecretary(from: target, router: router, store: store) }
+        })
         Group {
             if router.inlineFieldFocused && shown {
                 // 카드 안의 답 칸에 쓰는 동안에는 자판 위에 칸이 둘 겹치지 않게 비운다.
@@ -1832,7 +1848,7 @@ private struct SecretaryDockedComposer: View {
                 ComposerPill(name: SecretaryCharacter.name, draftKey: DraftStore.key(project: store.selectedProjectID, target: target)) { expanded = true }
                     .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, CESpace.s)
             } else {
-                ComposerBar(target: .constant(target), showsTargetPicker: false, namesLead: true,
+                ComposerBar(target: recipient, showsTargetPicker: false, namesLead: true,
                             respondsToFocusRequests: shown, autoFocus: folds,
                             onSent: folds ? { expanded = false } : nil,
                             onOpenChat: { router.go(.chat) },
@@ -1845,7 +1861,7 @@ private struct SecretaryDockedComposer: View {
         }
         .animation(.easeOut(duration: 0.18), value: expanded)
         .animation(.easeOut(duration: 0.18), value: router.inlineFieldFocused)
-        .onChange(of: shown) { _, now in if !now { expanded = false } }
+        .onChange(of: SecretaryComposerDock.foldsAway(shown: shown, folds: folds, inlineFieldFocused: router.inlineFieldFocused)) { _, away in if away { expanded = false } }
         .onChange(of: router.dockFocus) { _, _ in if folds, shown { expanded = true } }
         .layoutProbe("secretary.dock")
     }

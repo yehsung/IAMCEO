@@ -98,6 +98,21 @@ final class ApproveUITests: XCTestCase {
             fold.tap(); XCTAssertTrue(gone(app, "접기"), "누르면 다시 접힌다"); shot("fold-\(round)-closed")
         }
     }
+    /// 빠른 답: 보이는 자리를 손가락으로 누르면 그 글이 보내지고 단추가 물러난다(0.3.4 는 보이기만 하고 눌리지 않았다).
+    func testQuickReplySends() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "--demo", "--secretary-preview", "--secretary-first", "--screen", "chat"]
+        app.launch()
+        let pill = app.buttons["결제 화면"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 25), "빠른 답 단추"); sleep(2); shot("quick-1")
+        // tap() 은 누를 자리를 스스로 찾으므로, 보이는 한가운데를 그대로 누른다.
+        let at = pill.frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).tap()
+        XCTAssertTrue(gone(app, "결제 화면"), "누르면 단추가 물러난다"); sleep(1); shot("quick-2-sent")
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "결제 화면"))
+        XCTAssertTrue(sent.allElementsBoundByIndex.contains { $0.frame.midX > app.frame.midX }, "보낸 글이 오른쪽 말풍선에 있다")
+    }
     /// 견줌: 거절은 글을 펼치지 않는다.
     func testChatDenyIsTheControl() {
         let app = launch("chat"); press(app, "거절", then: ["'거절'로 결정"], "deny-1"); cancelWorks(app, "deny-2-cancel")

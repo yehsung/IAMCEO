@@ -308,6 +308,14 @@ private struct ChatConversation: View {
                 }
                 .animation(isMac ? nil : .snappy(duration: 0.26), value: pinned)
             }
+            #if os(iOS)
+            // 빠른 답: 입력칸 바로 위, 목록이 남겨 둔 자리(pillSpace)에 뜬다. 목록 안이라 손가락이 닿는다.
+            .overlay(alignment: .bottom) {
+                ChatQuickReplies().fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .animation(.snappy(duration: 0.3), value: store.sendingEcho(to: targetMemberID)?.id ?? store.messages.last?.id)
+            }
+            #endif
             .overlay(alignment: .top) { focusNotice }
             .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in
                 if !dragging { dragging = true; wasInteracting = false }

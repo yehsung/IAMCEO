@@ -523,7 +523,6 @@ struct ChatQuickReplies: View {
                     HStack(spacing: 8) { pills(offer.choices, blocked: blocked) }.glassGroup(spacing: 6)
                 }
                 .scrollClipDisabled()
-                .padding(.bottom, 4)
                 #endif
             }
             .id(offer.messageID)

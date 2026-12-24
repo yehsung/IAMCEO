@@ -100,14 +100,10 @@ private struct ChatInlineComposer: View {
             } else {
                 // 팀 소식 칸에서 PM 에게 보낸 글은 그 칸에 바로 보인다(서버: 모드에서 PM·팀장을 고른 대표 글은 channel 'team').
                 // 그래서 보낸 뒤의 동작은 다른 칸과 같다. 펼친 입력칸은 다른 칸으로 갈 때 접힌다(Router.chatTarget).
-                // 0.3.1(A5): 비서 칸의 빠른 답 단추를 입력칸 바로 위에(가로로 넘기는 한 줄, 높이 36). 없으면 높이 0.
-                // 0.3.4: 빠른 답은 입력칸 위에 떠 있고 높이를 차지하지 않는다(그 자리는 목록이 남긴다, ChatConversation.pillSpace).
-                // 입력칸 띠의 높이에 넣으면, 보내며 줄이 물러나는 순간 시스템이 목록을 그만큼 끌어내렸다가 다시 올렸다.
+                // 빠른 답 단추는 이 띠가 아니라 대화 목록이 그린다(ChatConversation). 띠의 높이에 넣으면 보내며 줄이 물러나는 순간 시스템이
+                // 목록을 끌어내렸다가 다시 올리고, 띠 밖으로 띄우면(0.3.4) 보이기만 하고 손가락이 닿지 않는다.
                 ComposerBar(target: $router.chatTarget, showsTargetPicker: false, respondsToFocusRequests: router.destination == .chat,
                             autoFocus: team)
-                    .overlay(alignment: .top) {
-                        ChatQuickReplies().fixedSize(horizontal: false, vertical: true).alignmentGuide(.top) { $0[.bottom] }
-                    }
                     .padding(.horizontal, store.isSecretaryThread(router.chatTarget) ? 16 : CESpace.m).padding(.top, 6).padding(.bottom, CESpace.s)
                     .animation(.snappy(duration: 0.3), value: store.sendingEcho(to: router.chatTarget)?.id ?? store.messages.last?.id)
                     // 비서 대화는 유리 입력줄이 대화 위에 떠 있다(어두운 바닥을 깔지 않는다).

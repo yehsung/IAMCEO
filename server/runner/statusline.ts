@@ -11,18 +11,32 @@ const MANAGED_SETTINGS = "/Library/Application Support/ClaudeCode/managed-settin
 
 /** 독립 JS: 소스·컴파일 실행 모두 같은 파일을 Bun CLI 로 실행한다. */
 const SCRIPT = String.raw`
-import { mkdirSync, chmodSync, writeFileSync, renameSync, unlinkSync, readFileSync } from 'node:fs';
+import { mkdirSync, chmodSync, writeFileSync, renameSync, unlinkSync, readFileSync, openSync, fstatSync, readSync, writeSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { spawn } from 'node:child_process';
 const home = process.argv[2];
 let child;
+// 사용자 명령의 출력을 다시 쓰는 시간과, 담아 둘 출력의 크기 한도.
+const REUSE_MS = 10000, KEEP_BYTES = 65536, RUNAWAY_BYTES = 8388608;
+// 사용자 명령의 표준 출력(이름을 지운 임시 파일). 이 명령이 남긴 백그라운드 자식이 쥐고 있어도 기다리지 않고, 끊지도 않는다.
+let output = null;
+const written = limit => {
+  const bytes = Buffer.alloc(Math.min(fstatSync(output).size, limit));
+  let size = 0;
+  for (let n; size < bytes.length && (n = readSync(output, bytes, size, bytes.length - size, size)) > 0;) size += n;
+  return bytes.subarray(0, size);
+};
+// 끊길 때도 그때까지 찍은 글은 내보낸다.
+const flush = () => { if (output === null) return; try { writeSync(1, written(KEEP_BYTES)); } catch {} output = null; };
 // 사용자 명령의 캐시 갱신·네트워크 요청을 기다린다. 정상 종료 뒤 자손은 건드리지 않는다.
 const stop = signal => { try { child?.kill(signal); } catch {} };
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
-  process.on(signal, () => { stop(signal); process.exit(0); });
+  process.on(signal, () => { stop(signal); flush(); process.exit(0); });
 }
-let deadline = setTimeout(() => { stop('SIGKILL'); process.exit(0); }, SAFETY_TIMEOUT_MS);
+const expire = () => { stop('SIGKILL'); flush(); process.exit(0); };
+let deadline = setTimeout(expire, SAFETY_TIMEOUT_MS);
+let recorded = false;
 try {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
@@ -62,7 +76,7 @@ try {
         if (Object.keys(windows).length) record.rate_limits = windows;
       }
       const tmp = join(dir, id + '.' + process.pid + '.' + crypto.randomUUID() + '.tmp');
-      try { writeFileSync(tmp, JSON.stringify(record), { mode: 0o600 }); renameSync(tmp, join(dir, id + '.json')); }
+      try { writeFileSync(tmp, JSON.stringify(record), { mode: 0o600 }); renameSync(tmp, join(dir, id + '.json')); recorded = true; }
       finally { try { unlinkSync(tmp); } catch {} }
     }
   } catch {}
@@ -82,14 +96,58 @@ try {
   if (command) {
     const env = { ...process.env };
     delete env.BUN_BE_BUN;
+    // 상태줄은 화면이 바뀔 때마다 다시 불린다. 위의 문맥 기록은 매번 적고, 사용자 명령은 10초 안에 같은 조건이면 다시 띄우지 않고 앞 출력을 찍는다.
+    // 조건: 늘 바뀌는 비용·한도·토큰 수를 뺀 입력 전부(모델·폴더·모드 등)와 명령, 화면 크기. 문맥 %(0.5% 단위까지)도 조건이라 화면의 % 는 늦지 않는다.
+    // 서버는 화면의 % 도 읽으므로, 이번에 문맥 기록을 남긴 세션에만 쓴다. 파일을 쓸 수 없으면 예전처럼 바로 흘려보낸다.
+    let keep = null, key = '';
+    const startedAt = Date.now();
+    if (recorded) {
+      try {
+        const { cost, rate_limits, context_window: ctx, ...rest } = input;
+        const u = ctx.current_usage, used = u ? (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) : null;
+        key = new Bun.CryptoHasher('sha256').update(JSON.stringify([command, process.cwd(), process.env.COLUMNS, process.env.LINES, rest,
+          ctx.context_window_size, ctx.used_percentage, used === null ? null : Math.floor(used / ctx.context_window_size * 200)])).digest('hex');
+        const dir = join(home, 'run', 'statusline');
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        keep = join(dir, input.session_id + '.json');
+        let saved = null;
+        try { saved = JSON.parse(readFileSync(keep, 'utf8')); } catch {}
+        const age = startedAt - saved?.at;
+        if (saved?.key === key && age >= 0 && age < REUSE_MS && typeof saved.out === 'string') {
+          await new Promise(resolve => { process.stdout.on('error', resolve); process.stdout.write(Buffer.from(saved.out, 'base64'), resolve); });
+          process.exit(0);
+        }
+        // 새 세션이면 하루 넘은 다른 세션의 것을 치운다.
+        if (!existsSync(keep)) for (const name of readdirSync(dir)) {
+          try { if (startedAt - statSync(join(dir, name)).mtimeMs > 86400000) unlinkSync(join(dir, name)); } catch {}
+        }
+        const path = keep + '.' + process.pid + '.' + crypto.randomUUID() + '.out';
+        output = openSync(path, 'wx+', 0o600);
+        unlinkSync(path);
+      } catch { output = null; }
+    }
     clearTimeout(deadline);
-    child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'inherit', 'ignore'], env });
-    deadline = setTimeout(() => { stop('SIGKILL'); process.exit(0); }, SAFETY_TIMEOUT_MS);
-    await new Promise(resolve => {
-      child.once('error', resolve); child.once('exit', resolve);
+    child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', output ?? 'inherit', 'ignore'], env });
+    deadline = setTimeout(expire, SAFETY_TIMEOUT_MS);
+    // 끝없이 찍는 명령이 디스크를 채우지 않게 한다.
+    const watch = output === null ? undefined : setInterval(() => { try { if (fstatSync(output).size > RUNAWAY_BYTES) stop('SIGKILL'); } catch {} }, 200);
+    const ok = await new Promise(resolve => {
+      child.once('error', () => resolve(false)); child.once('exit', (code, signal) => resolve(code === 0 && signal === null));
       child.stdin.on('error', () => {}); child.stdin.end(bytes);
     });
     child = undefined;
+    clearInterval(watch);
+    if (output !== null) {
+      const out = written(RUNAWAY_BYTES);
+      output = null;
+      if (out.length) await new Promise(resolve => { process.stdout.on('error', resolve); process.stdout.write(out, resolve); });
+      // 정상으로 끝난 출력만 담는다. 빈 글은 잠깐의 실패일 수 있어 담지 않는다.
+      if (ok && out.length && out.length <= KEEP_BYTES) {
+        const tmp = keep + '.' + process.pid + '.' + crypto.randomUUID() + '.tmp';
+        try { writeFileSync(tmp, JSON.stringify({ key, at: startedAt, out: out.toString('base64') }), { mode: 0o600 }); renameSync(tmp, keep); }
+        finally { try { unlinkSync(tmp); } catch {} }
+      }
+    }
   }
 } catch {}
 clearTimeout(deadline);

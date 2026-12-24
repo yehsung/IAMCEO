@@ -145,6 +145,29 @@ struct PairStart: Decodable, Sendable {
     let expiresAt: String
     let ttlSeconds: Int
     let urls: [String]
+    /// 0.4.0: 이 서버가 Tailscale 주소를 연 적이 있는가. 옛 서버는 보내지 않는다(nil).
+    var tailnetSeen: Bool? = nil
+}
+
+/// Mac 의 'iPhone 연결' 창이 QR 을 보여도 되는지, 아니면 무엇을 먼저 해야 하는지.
+enum PairingReadiness: Equatable, Sendable {
+    case ready
+    /// Tailscale 주소를 연 적이 없다. 설치부터 해야 할 수 있다.
+    case needsTailscale
+    /// 연 적은 있지만 지금 주소가 없다(옛 서버도 이쪽이다).
+    case tailscaleOff
+    /// 숫자 주소(http://100.x)뿐이라 iPhone 이 막는다. MagicDNS 이름이나 HTTPS 주소가 있어야 한다.
+    case needsMagicDNS
+
+    init(urls: [URL], tailnetSeen: Bool?) {
+        if urls.isEmpty { self = tailnetSeen == false ? .needsTailscale : .tailscaleOff }
+        else { self = urls.contains(where: Self.phoneAccepts) ? .ready : .needsMagicDNS }
+    }
+
+    /// iPhone 앱이 막지 않는 주소인가: HTTPS, 또는 앱이 평문을 허락받은 ts.net 이름.
+    static func phoneAccepts(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" || url.host?.lowercased().hasSuffix(".ts.net") == true
+    }
 }
 
 private struct PairClaimRequest: Encodable, Sendable { let code: String; let device: String }
@@ -156,6 +179,7 @@ enum PairingClient {
     /// C8: TLS 가 맺어지기 전에 끝난 실패. https 요청은 아직 서버에 닿지 않았으므로 코드가 쓰이지 않았고, 다음 주소를 시도해도 된다.
     static let tlsFailures: Set<URLError.Code> = [.secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
         .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired]
+    static let magicDNSMessage = String(localized: "이 QR에는 iPhone에서 연결할 수 있는 주소가 없습니다. Tailscale 관리 화면의 DNS 설정에서 MagicDNS를 켠 뒤 Mac에서 새 QR을 만들어 주세요.")
     #if os(iOS)
     static let tailnetOffMessage = String(localized: "이 iPhone의 Tailscale이 꺼져 있어 연결하지 않았습니다. Tailscale 앱에서 연결을 켠 뒤 QR을 다시 찍어 주세요.")
     #else
@@ -175,7 +199,7 @@ enum PairingClient {
         let session = session ?? URLSession(configuration: config, delegate: PairingRedirectDelegate(), delegateQueue: nil)
         defer { if ownedSession { session.invalidateAndCancel() } }
         var lastError: Error = APIError(status: 0, message: String(localized: "짝 맺기 응답을 확인하지 못했습니다. Mac과 이 기기의 Tailscale 연결을 확인한 뒤 Mac에서 새 QR을 만들어 주세요."))
-        var skippedPlain = false
+        var skippedPlain = false, reachedNone = false
         for base in link.urls {
             // 보내지 않았으므로 코드는 그대로다. 다음 주소(https)가 있으면 그것을 시도한다.
             if Tailnet.needsTailnet(base), !tailnetConnected() { skippedPlain = true; continue }
@@ -204,6 +228,13 @@ enum PairingClient {
                 // A timeout/invalid response may follow consumption of this one-time code.
                 if let network = error as? URLError, [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet].contains(network.code) {
                     lastError = APIError(status: 0, message: String(localized: "Mac에 닿지 않습니다. Tailscale 연결을 확인한 뒤 Mac에서 새 QR을 만들어 주세요."))
+                    reachedNone = true
+                    continue
+                }
+                // iOS 가 숫자 주소로 가는 평문 요청을 보내기 전에 막았다. 코드는 쓰이지 않았으므로 다음 주소를 시도한다.
+                // 이름 주소가 있었는데 닿지 못한 것이면 그 까닭을 그대로 둔다.
+                if let network = error as? URLError, network.code == .appTransportSecurityRequiresSecureConnection {
+                    if !reachedNone { lastError = APIError(status: 0, message: magicDNSMessage) }
                     continue
                 }
                 // C8: HTTPS 주소의 인증서를 맺지 못했다. 요청이 서버에 닿기 전이라 다음 주소를 시도한다.

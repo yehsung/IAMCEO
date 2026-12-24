@@ -170,6 +170,9 @@ describe("점검 판정", () => {
     expect(backup({ lastSuccessAt: new Date(NOW.getTime() - 72 * HOUR).toISOString() })).toMatchObject({ state: "warn", detail: "마지막 백업이 3일 전입니다" });
     expect(backup({ lastSuccessAt: null, homeAgeMs: HOUR }).state).toBe("unknown");
     expect(backup({ missingPictures: { count: 2, files: ["f_a", "f_b"] } })).toMatchObject({ state: "warn", detail: expect.stringContaining("열리지 않는 자료: f_a, f_b"), fix: expect.stringContaining("--allow-missing") });
+    const lost = { count: 4, names: ["a.pdf", "b.png", "c.zip", "d.txt"] };
+    expect(backup({ missingAttachments: lost })).toMatchObject({ state: "warn", detail: expect.stringContaining("첨부 파일 4개가 없어 빼고 백업했습니다. 없는 첨부: a.pdf, b.png, c.zip …"), fix: expect.stringContaining("되돌려 놓기") });
+    expect(backup({ missingAttachments: lost, missingPictures: { count: 2, files: ["f_a"] } }).detail).toContain("자료 그림 2개");
     expect(backup({ lastSuccessAt: null, homeAgeMs: 30 * 24 * HOUR }).state).toBe("warn");
     expect(backup({}).detail).toBe("마지막 백업 3시간 전");
     expect(byId(healthy({ backup: null })).backup!.state).toBe("unknown");
@@ -425,6 +428,14 @@ describe("사실 모으기", () => {
     writeFileSync(join(configDir, ".credentials.json"), "{}");
     expect(probeLogin("claude", { userHome: home, claudeHome: configDir }, env)).toBe("yes");
     expect(probeLogin("claude", { userHome: temp("iamceo-doctor-empty-") }, { ANTHROPIC_API_KEY: "k" } as NodeJS.ProcessEnv)).toBe("yes");
+
+    // 0.4.0: settings.json 의 env 로 인증하는 사람(API 키·게이트웨이·Bedrock)에게 로그인하라고 하지 않는다.
+    const given = temp("iamceo-doctor-claude-env-"), settings = (value: unknown) => { mkdirSync(join(given, ".claude"), { recursive: true }); writeFileSync(join(given, ".claude", "settings.json"), JSON.stringify(value)); return probeLogin("claude", { userHome: given }, env); };
+    expect(settings({ model: "opus", env: { DISABLE_TELEMETRY: "1", ANTHROPIC_AUTH_TOKEN: "" } })).toBe("no");
+    expect(settings({ env: { ANTHROPIC_BASE_URL: "https://gateway.example.invalid", ANTHROPIC_AUTH_TOKEN: "t" } })).toBe("yes");
+    expect(settings({ env: { CLAUDE_CODE_USE_BEDROCK: 1 } })).toBe("yes");
+    writeFileSync(join(given, ".claude", "settings.json"), "{ 깨진 파일");
+    expect(probeLogin("claude", { userHome: given }, env)).toBe("unknown");
 
     const codexHome = temp("iamceo-doctor-codex-");
     expect(probeLogin("codex", { userHome: home, codexHome }, env)).toBe("no");

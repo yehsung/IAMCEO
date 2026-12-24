@@ -39735,6 +39735,166 @@
         }
       }
     },
+    "서버 Mac에 설치한 뒤 다시 확인해 주세요. 이미 설치했다면 실행 환경에서 까닭을 볼 수 있습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install it on the server Mac, then check again. If it's already installed, Runtime shows why it isn't found."
+          }
+        }
+      }
+    },
+    "Mac 앱 주소 복사" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Mac app link"
+          }
+        }
+      }
+    },
+    "Tailscale의 MagicDNS가 필요합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale's MagicDNS is needed"
+          }
+        }
+      }
+    },
+    "몇 초 동안 연결이 끊기지만 팀장 세션은 그대로 이어집니다. 더한 폴더는 다시 시작한 뒤 새로 여는 세션부터 적용됩니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection drops for a few seconds, but lead sessions continue. The added folder applies to sessions opened after the restart."
+          }
+        }
+      }
+    },
+    "이 Mac에 Tailscale을 설치하고 켠 뒤 다시 만드세요. iPhone도 같은 계정으로 로그인해야 합니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install Tailscale on this Mac, turn it on, then make the QR again. Your iPhone must be signed in to the same account."
+          }
+        }
+      }
+    },
+    "이 Mac에 Tailscale이 필요합니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac needs Tailscale"
+          }
+        }
+      }
+    },
+    "이 Mac의 Tailscale 이름을 찾지 못했습니다. iPhone은 숫자로 된 주소에 연결할 수 없습니다. Tailscale 관리 화면의 DNS 설정에서 MagicDNS가 꺼져 있으면 켜고 다시 만드세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't find this Mac's Tailscale name, and an iPhone can't connect to a numeric address. If MagicDNS is off in the DNS settings of the Tailscale admin console, turn it on and make the QR again."
+          }
+        }
+      }
+    },
+    "지금 다시 시작" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart now"
+          }
+        }
+      }
+    },
+    "%@ 로그인이 필요할 수 있습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You may need to sign in to %@"
+          }
+        }
+      }
+    },
+    "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 터미널을 열어 로그인하거나, 설정 › AI 모델 › AI 계정에서 로그인한 뒤 팀장을 재웠다가 다시 깨워 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may be stuck because you're not signed in. Open the terminal and sign in, or sign in from Settings › AI models › AI accounts, then put this staff member to sleep and wake it again."
+          }
+        }
+      }
+    },
+    "서버 Mac에서 로그인 기록을 찾지 못했습니다. 로그인하지 않았다면 총괄이 일을 시작하지 못합니다. API 키 등 다른 방법으로 쓰고 있다면 그대로 만들어도 됩니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sign-in was found on the server Mac. If you haven't signed in, the lead can't start work. If you use it another way, such as an API key, you can go ahead and create the project."
+          }
+        }
+      }
+    },
+    "처음이라면 Mac에 IAMCEO를, Mac과 iPhone 모두에 Tailscale을 설치해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First time? Install IAMCEO on your Mac, and Tailscale on both your Mac and iPhone."
+          }
+        }
+      }
+    },
+    "로그인 확인 필요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check sign-in"
+          }
+        }
+      }
+    },
+    "이 QR에는 iPhone에서 연결할 수 있는 주소가 없습니다. Tailscale 관리 화면의 DNS 설정에서 MagicDNS를 켠 뒤 Mac에서 새 QR을 만들어 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This QR has no address an iPhone can connect to. Turn on MagicDNS in the DNS settings of the Tailscale admin console, then make a new QR on the Mac."
+          }
+        }
+      }
+    },
+    "서버를 지금 다시 시작할까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart the server now?"
+          }
+        }
+      }
+    },
+    "Tailscale 받기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Tailscale"
+          }
+        }
+      }
+    },
     "server.text.chat.member_error" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -40755,6 +40915,23 @@
         }
       }
     },
+    "server.text.chat.request_amend_cancel_handed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Told {name} not to do what you added to “{summary}” and then canceled. The work already finished stays as is"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「{summary}」에 덧붙였다가 취소한 일은 하지 않도록 {name}에게 전했어요. 앞서 끝난 일은 그대로 있어요"
+          }
+        }
+      }
+    },
     "server.text.chat.request_cancel_handed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -40853,6 +41030,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "첨부로 보낸 내용"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_amend_cancel_record" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added request canceled: {summary}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가한 내용 취소: {summary}"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_amend_cancel_record.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant request update canceled"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 요청 덧붙임 취소"
           }
         }
       }
@@ -41023,6 +41234,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "제안 그만 받기"
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_cancel_amend" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it. I won't do what you added ({what}). The work already finished stays as is."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네, 덧붙인 일({what})은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요."
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_cancel_amend_part" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it. Of what you added, I'll skip only {what}. The rest goes ahead as planned."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네, 덧붙인 일 가운데 {what}만 하지 않을게요. 나머지는 그대로 할게요."
           }
         }
       }

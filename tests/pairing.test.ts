@@ -71,6 +71,20 @@ describe("짝 맺기 코드", () => {
     expect(await withMagicDnsNames(["http://100.64.0.10:7878"], failing)).toEqual(["http://100.64.0.10:7878"]);
   });
 
+  test("이름을 못 찾은 결과는 기억하지 않는다: 잠깐 실패했거나 MagicDNS 를 막 켰으면 다시 만든 QR 에 바로 이름이 실린다. 찾은 이름은 5분 동안 기억한다", async () => {
+    let answers: string[] = [], asked = 0, at = 1_000;
+    const reverse = async () => { asked++; if (!answers.length) throw new Error("timeout"); return answers; };
+    const urls = () => withMagicDnsNames(["http://100.64.0.21:7878"], reverse, () => at);
+    expect(await urls()).toEqual(["http://100.64.0.21:7878"]);
+    answers = ["sample-mac.tail0000.ts.net."];
+    expect(await urls()).toEqual(["http://sample-mac.tail0000.ts.net:7878", "http://100.64.0.21:7878"]);
+    await urls();
+    expect(asked).toBe(2);
+    at += 5 * 60_000 + 1;
+    await urls();
+    expect(asked).toBe(3);
+  });
+
   test("Tailscale 주소만 고른다", () => {
     expect(tailnetUrls(["http://127.0.0.1:7878", "http://100.64.0.7:7878", "http://192.168.0.4:7878", "http://[fd7a:115c:a1e0::1]:7878", "http://100.200.0.1:7878"]))
       .toEqual(["http://100.64.0.7:7878", "http://[fd7a:115c:a1e0::1]:7878"]);
@@ -147,5 +161,32 @@ describe("짝 맺기 HTTP", () => {
   test("코드가 없거나 형식이 틀리면 400, GET 은 405", async () => {
     expect((await claim(42)).status).toBe(400);
     expect((await fetch(`${base}/pair/claim`)).status).toBe(405);
+  });
+});
+
+describe("QR 을 만들 때 Tailscale 주소를 바로 확인한다", () => {
+  test("방금 켠 Tailscale 주소를 30초 기다리지 않고 열며, 연 적이 있는지를 함께 알려 준다", async () => {
+    const isolated = createIsolatedRuntime();
+    const env = isolated.childEnv();
+    updateConfigFile({ accessCode: CODE }, env);
+    const config: Config = { ...loadConfig(env), hosts: ["127.0.0.1"], hostsAuto: true };
+    const store = new Store(openDb(config.dbPath), new Bus());
+    let detected: string[] = [], broken = false;
+    const context = { config, store, bus: new Bus(), orch: {} as OrchestratorApi, detectHosts: () => { if (broken) throw new Error("tailscale 확인 실패"); return detected; } };
+    let server = await startServer(context);
+    while (server.port === 7878) { await server.stop(); server = await startServer(context); }
+    const start = async () => await (await fetch(`http://127.0.0.1:${server.port}/api/pair/start`, { method: "POST", headers: { Authorization: `Bearer ${CODE}` } })).json() as { code: string; tailnetSeen?: boolean };
+    try {
+      expect((await start()).tailnetSeen).toBe(false);
+      expect(server.hosts).toEqual(["127.0.0.1"]);
+      detected = ["::1"]; // 가짜 Tailscale 주소(이 컴퓨터의 IPv6 루프백)
+      expect((await start()).tailnetSeen).toBe(true);
+      expect(server.hosts).toEqual(["127.0.0.1", "::1"]);
+      broken = true;
+      expect((await start()).code).toHaveLength(8); // 주소 확인이 실패해도 QR 은 만든다
+    } finally {
+      broken = false;
+      await server.stop(); store.db.close(); await isolated.stop();
+    }
   });
 });

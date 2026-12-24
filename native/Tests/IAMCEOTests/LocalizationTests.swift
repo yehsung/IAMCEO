@@ -520,6 +520,21 @@ final class AppLanguageTests: XCTestCase {
         }
     }
 
+    /// 0.4.0: 까닭이나 경로가 뒤에 붙은 문장도 앞은 영어로 바꾼다. AI CLI 를 찾지 못한 실패는 reason 의 문장으로 온전히 바뀐다.
+    func testServerErrorsWithATailAreNotLeftInKorean() {
+        let missing = ServerErrorText.text("claude_not_installed", language: .ko)!
+        XCTAssertEqual(ServerErrorText.display("폴더가 없습니다: /tmp/none", code: "folder_missing", language: .en), "The folder doesn't exist: /tmp/none")
+        XCTAssertEqual(ServerErrorText.display("세션을 띄우지 못했습니다: herdr-core is down", code: "session_start_failed", language: .en), "Couldn't start the session: herdr-core is down")
+        let shown = ServerErrorText.display(missing, code: "session_start_failed", reason: "claude_not_installed", language: .en)
+        XCTAssertTrue(shown.contains("Claude Code"))
+        XCTAssertFalse(SourceLiterals.hasHangul(shown))
+        // 한국어 화면은 받은 그대로다. 앞이 대표 문장이 아니면 영어 화면에서도 그대로다.
+        XCTAssertEqual(ServerErrorText.display("폴더가 없습니다: /tmp/none", code: "folder_missing", language: .ko), "폴더가 없습니다: /tmp/none")
+        XCTAssertEqual(ServerErrorText.display("그 폴더가 없습니다: /tmp/none", code: "folder_missing", language: .en), "그 폴더가 없습니다: /tmp/none")
+        let login = ServerErrorText.text("observation_start_login", language: .ko)!
+        XCTAssertFalse(SourceLiterals.hasHangul(ServerErrorText.displayObservation(login, code: "start_not_ready", language: .en)))
+    }
+
     /// 서버가 보낸 문장이 그 코드의 대표 문장과 같으면 영어 화면은 코드의 영어 문장을, 이름이 끼었거나 코드가 없으면 받은 그대로.
     func testServerErrorsUseTheCodeInEnglish() {
         AppLanguage.withOverride(.en) {

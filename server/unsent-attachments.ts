@@ -55,7 +55,7 @@ export async function unsentAttachments(db: Database, options: { uploadsDir: str
   });
 }
 
-/** 옮기기 바로 앞뒤에 다시 본다: 보내면 가장 먼저 적히는 칸만 한 번에. */
+/** 옮기기 바로 앞에 다시 본다: 보내면 가장 먼저 적히는 칸만 한 번에. */
 export function attachmentSent(db: Database, id: string): boolean {
   return attachmentColumns(db).some(({ table, column }) => !!db.query(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0 LIMIT 1`).get(id));
 }

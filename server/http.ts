@@ -861,7 +861,7 @@ function serverHostStatus(ctx: ServerContext): HostStatusReader {
 /** 재는 값은 하나를 같이 쓴다: 홈의 카드·위젯·실시간 표시가 겹쳐 불러도 명령은 3초에 한 번이다. */
 interface GlanceServices { host: HostStatusReader; reader: GlanceReader; pusher: GlancePusher | null }
 
-function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, glance: GlanceServices, programs: ProgramServices, pairHttpsUrl: PairHttpsUrl = async () => null): Route[] {
+function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, glance: GlanceServices, programs: ProgramServices, pairHttpsUrl: PairHttpsUrl = async () => null, refreshHosts: () => void = () => {}): Route[] {
   const { config, store, orch, bus } = ctx;
   const models = new ModelCatalogReader(config);
   const folders = new Folders(ctx.folderHome);
@@ -1309,6 +1309,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       // 그 기기를 끊거나 코드를 바꿔도 쫓아낼 수 없다. QR 만들기 화면은 Mac 앱에만 있고(출시된 0.2.2·0.2.3 도 같다) Mac 앱은 공용 코드를 쓴다.
       const principal = principalOf(req);
       if (principal?.kind !== "shared") throw new ApiError(403, ERROR_CODES.pair_start_shared_only.ko, "pair_start_shared_only");
+      // Tailscale 을 막 켠 Mac 은 30초마다 도는 주소 확인을 기다리지 않게, QR 을 만들 때 한 번 바로 확인한다. 실패해도 QR 만들기는 막지 않는다.
+      try { refreshHosts(); } catch (error) { console.warn(`[pair] 주소 확인 실패: ${(error as Error).message}`); }
       // N(C8): HTTPS 주소를 켜 두었으면 맨 앞에 싣는다. 앱은 QR 의 주소를 차례로 시도하므로(출시된 앱도 같다) 새 연결은 https 로 붙는다.
       // 확인이 늦으면 기다리지 않고 지금까지처럼 Tailscale 주소만 싣는다.
       let httpsWait: ReturnType<typeof setTimeout> | undefined;
@@ -1318,7 +1320,9 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       // 이름을 찾는 사이 코드가 바뀌었거나 이 기기를 끊었으면 QR 을 만들지 않는다.
       if (!stillAuthorized(req)) throw new ApiError(401, "접속 코드가 바뀌었습니다. 다시 연결하세요", "auth_changed");
       const { code, expiresAt } = pairing.start(principalKey(principal));
-      return Response.json({ code, expiresAt: new Date(expiresAt).toISOString(), ttlSeconds: PAIR_CODE_TTL_MS / 1000, urls: availableUrls, version: VERSION });
+      return Response.json({ code, expiresAt: new Date(expiresAt).toISOString(), ttlSeconds: PAIR_CODE_TTL_MS / 1000, urls: availableUrls, version: VERSION,
+        // 주소가 없을 때 'Tailscale 이 꺼졌다'와 '설치한 적이 없다'를 가르는 데 쓴다.
+        tailnetSeen: store.tailnetSeen() !== null });
     }),
     route("GET", "/api/pair/status", (_req, url) => {
       strictQuery(url, ["code"]);
@@ -2211,7 +2215,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   // 0.4.0(S8·S9·S10): 켜 둔 프로그램과 미리 보기 문.
   const programs = new ProgramServices(store, config, { port: () => boundPort, hosts: () => hosts, detect: () => detect() }, ctx.programs);
   const routes = apiRoutes(ctx, () => reachableUrls(hosts, boundPort), pairing, monitor, tailnetField, stillAuthorized, principalOf,
-    { host: hostStatus, reader: glanceReader, pusher: glancePusher }, programs, () => tailnetHttps.pairingUrl());
+    { host: hostStatus, reader: glanceReader, pusher: glancePusher }, programs, () => tailnetHttps.pairingUrl(), () => syncHosts());
   // 0.4.0: 알림에 보일 비서 글의 앞부분. iPhone 의 알림 확장이 이 일만의 열쇠로 읽는다.
   const noticePreview = ctx.push ? new NoticePreview(ctx.push.store, store, () => config.accessCode) : null;
   const pushHandler = ctx.push && noticePreview ? createPushHandler({ ...ctx.push, preview: noticePreview }) : null;

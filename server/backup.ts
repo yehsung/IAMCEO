@@ -28,6 +28,8 @@ const manifestSchema = z.object({
   artifactPictures: z.array(digestSchema).min(1).optional(),
   // 백업할 때 라이브에도 앞선 백업에도 없던 그림과 그것을 쓰는 자료 id. 그림 하나 때문에 대화·결재까지 백업하지 못하는 일이 없게 나머지를 담는다.
   missingArtifactPictures: z.array(digestSchema.extend({ files: z.array(z.string()) })).min(1).optional(),
+  // 0.4.0: 라이브에도 앞선 백업에도 없어 담지 못한 첨부. 빠진 것이 있을 때만 적는다(적지 않은 스냅샷은 이전 판도 그대로 읽고, 적은 것은 이전 판이 거절한다).
+  missingAttachments: z.array(z.object({ id: z.string().min(1), name: z.string(), size: z.number().int().nonnegative().safe(), sourcePath: z.string().refine(isAbsolute) })).min(1).optional(),
   externalSecrets: z.object({ apnsP8: z.literal("separate_backup_required_not_included") }).strict(),
   verification: z.object({ integrity: z.literal("ok"), foreignKeys: z.literal("ok"), attachments: z.literal("ok") }).strict(),
 }).strict();
@@ -433,7 +435,8 @@ function checkStandalone(directory: string): void {
 function checkManifest(manifest: BackupManifest): void {
   if (new Date(manifest.createdAt).toISOString() !== manifest.createdAt) throw new Error("Invalid snapshot time");
   if (new Set(manifest.configs.map((entry) => entry.path)).size !== manifest.configs.length || !manifest.configs.some((entry) => entry.path === "config.json")) throw new Error("Invalid config inventory");
-  if (new Set(manifest.attachments.map((entry) => entry.id)).size !== manifest.attachments.length || new Set(manifest.attachments.map((entry) => entry.path)).size !== manifest.attachments.length) throw new Error("Duplicate backup attachment");
+  const attachments = [...manifest.attachments, ...manifest.missingAttachments ?? []];
+  if (new Set(attachments.map((entry) => entry.id)).size !== attachments.length || new Set(manifest.attachments.map((entry) => entry.path)).size !== manifest.attachments.length) throw new Error("Duplicate backup attachment");
   const pictures = [...manifest.artifactPictures ?? [], ...manifest.missingArtifactPictures ?? []];
   if (new Set(pictures.map((entry) => entry.sha256)).size !== pictures.length) throw new Error("Duplicate backup artifact picture");
   // 아래 DB 검사(`check`)가 파일에 거는 범위와 같다. 표시 길에는 DB 검사가 없어 manifest 의 판 번호로 본다(이주가 적은 앞 판으로 되돌린 경우).
@@ -466,8 +469,10 @@ function* verifySteps(directory: string): Steps<BackupSnapshot> {
   const db = new Database(database, { readonly: true });
   try {
     const rows = attachmentRows(db);
-    if (rows.length !== manifest.attachments.length) throw new Error("Backup attachment inventory mismatch");
-    const entries = new Map(manifest.attachments.map((entry) => [entry.id, entry]));
+    // 담은 첨부와 빠졌다고 적은 첨부를 합쳐 DB 의 첨부와 꼭 맞아야 한다. 적지 않고 빠진 것은 통과하지 못한다.
+    const listed = [...manifest.attachments, ...manifest.missingAttachments ?? []];
+    if (rows.length !== listed.length) throw new Error("Backup attachment inventory mismatch");
+    const entries = new Map(listed.map((entry) => [entry.id, entry]));
     for (const row of rows) {
       const entry = entries.get(row.id);
       if (!entry || entry.sourcePath !== row.path || entry.size !== row.size || /\.p8$/i.test(row.name) || /\.p8$/i.test(row.path)) throw new Error("Backup attachment metadata mismatch");
@@ -509,6 +514,22 @@ function packPicture(home: string, picture: Digest, target: string): Digest | nu
     if (!PICTURE_UNREADABLE.has((error as { code?: string }).code ?? "") && (error as Error).message !== "Backup symlink refused") throw error;
   }
   rmSync(target, { force: true });
+  return null;
+}
+
+/** 라이브에 파일이 없는 첨부를 같은 홈의 앞선 스냅샷(새것부터)에서 담는다. 어디에도 없으면 null. */
+function packEarlierAttachment(earlier: BackupSnapshot[], home: string, id: string, target: string): Digest | null {
+  for (const { directory, manifest } of earlier) {
+    const entry = manifest.sourceHome === home ? manifest.attachments.find((item) => item.id === id) : undefined;
+    if (!entry) continue;
+    try {
+      const copied = backupFile(backupPath(directory, join(directory, entry.path)), target);
+      if (copied.sha256 === entry.sha256 && copied.size === entry.size) return copied;
+    } catch (error) {
+      if (!PICTURE_UNREADABLE.has((error as { code?: string }).code ?? "") && (error as Error).message !== "Backup symlink refused") throw error;
+    }
+    rmSync(target, { force: true });
+  }
   return null;
 }
 
@@ -631,19 +652,30 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
     const missing: NonNullable<BackupManifest["missingArtifactPictures"]> = [];
     let revived = 0;
     const resized: { id: string; size: number }[] = [];
+    const missingAttachments: NonNullable<BackupManifest["missingAttachments"]> = [], earlierAttachments: string[] = [];
+    let earlier: BackupSnapshot[] | undefined;
     try {
       for (const [index, row] of attachmentRows(db).entries()) {
         if (/\.p8$/i.test(row.name) || /\.p8$/i.test(row.path)) throw new Error("p8 cannot be included in backups");
         // Config keeps IAMCEO_HOME's spelling; only the home itself may be an alias.
         const aliases = [home, resolve(options.home)];
-        const root = aliases.find((alias) => {
+        const owner = aliases.find((alias) => {
           const tail = relative(join(alias, "uploads"), row.path);
           return tail && tail !== ".." && !tail.startsWith(`..${sep}`) && !isAbsolute(tail);
         });
-        if (!root) throw new Error("Backup attachment escapes uploads");
-        const sourcePath = backupPath(join(home, "uploads"), join(home, relative(root, row.path)));
-        const path = `attachments/${index}.bin`;
-        const copied = backupFile(sourcePath, join(stage, path));
+        if (!owner) throw new Error("Backup attachment escapes uploads");
+        const live = join(home, relative(owner, row.path)), path = `attachments/${index}.bin`;
+        let copied: Digest | null = null;
+        try { copied = backupFile(backupPath(join(home, "uploads"), live), join(stage, path)); }
+        catch (error) {
+          // 파일이 없는 것만 넘어간다. 링크·권한·디스크 오류는 예전처럼 백업의 실패로 알린다.
+          if (!["ENOENT", "ENOTDIR"].includes((error as { code?: string }).code ?? "") || existsSync(live)) throw error;
+          rmSync(join(stage, path), { force: true });
+          // 라이브 폴더에는 되살리지 않는다: 자리를 비우려고 일부러 지운 파일일 수 있다. 백업에는 앞선 백업의 사본을 이어 담는다.
+          copied = packEarlierAttachment(earlier ??= backupCandidates(root), home, row.id, join(stage, path));
+          if (!copied) { missingAttachments.push({ id: row.id, name: row.name, size: row.size, sourcePath: row.path }); yield; continue; }
+          earlierAttachments.push(row.id);
+        }
         // 올린 뒤 바뀐 첨부 하나 때문에 백업 전체를 잃지 않는다: 지금 파일을 담고, 사본 DB 의 크기를 그 파일에 맞춘다(원본 DB 는 그대로).
         if (copied.size !== row.size) resized.push({ id: row.id, size: copied.size });
         attachments.push({ id: row.id, sourcePath: row.path, path, ...copied });
@@ -661,6 +693,8 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
         yield;
       }
     } finally { db.close(); }
+    if (earlierAttachments.length) console.warn(`[backup] 파일이 없어진 첨부 ${earlierAttachments.length}개를 앞선 백업에서 이어 담았습니다: ${earlierAttachments.slice(0, 5).join(", ")}`);
+    if (missingAttachments.length) console.warn(`[backup] 첨부 ${missingAttachments.length}개는 앞선 백업에도 없어 빼고 백업합니다: ${missingAttachments.slice(0, 5).map((entry) => entry.id).join(", ")}`);
     if (revived) console.warn(`[backup] 없어지거나 깨진 자료 그림 ${revived}개를 앞선 백업에서 되살렸습니다`);
     if (missing.length) console.warn(`[backup] 자료 그림 ${missing.length}개는 앞선 백업에도 없어 빼고 백업합니다. 그 그림을 쓰는 자료: ${missingPictureFiles(missing).slice(0, 5).join(", ")}`);
     if (resized.length) {
@@ -685,6 +719,7 @@ function* createSteps(home: string, root: string, options: BackupOptions): Steps
       database: { path: "iamceo.db", ...databaseDigest }, configs, attachments,
       ...(pictures.length ? { artifactPictures: pictures } : {}),
       ...(missing.length ? { missingArtifactPictures: missing } : {}),
+      ...(missingAttachments.length ? { missingAttachments } : {}),
       externalSecrets: { apnsP8: "separate_backup_required_not_included" },
       verification: { integrity: "ok", foreignKeys: "ok", attachments: "ok" },
     };
@@ -1042,6 +1077,8 @@ export class BackupManager {
   private lastSuccessAt?: number;
   /** 마지막 백업에서 뺀 자료 그림. 백업은 성공이지만 그 자료는 열리지 않는다. */
   private missingPictures: { count: number; files: string[] } | null = null;
+  /** 마지막 백업에서 뺀 첨부(파일이 라이브에도 앞선 백업에도 없다). */
+  private missingAttachments: { count: number; names: string[] } | null = null;
   private failures = 0;
   private retryAt = 0;
   private readonly verified: Verified = new Map();
@@ -1062,15 +1099,18 @@ export class BackupManager {
     return classifyStorageError(error) ?? coded ?? message ?? (error instanceof Error ? error.name : "unknown");
   }
   /** 진단용. 백업이 며칠째 실패하고 있어도 알 길이 없던 것을 화면·로그가 읽을 수 있게 한다. */
-  status(): { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; nextAttemptAt: string | null; missingPictures?: { count: number; files: string[] } } {
+  status(): { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; nextAttemptAt: string | null; missingPictures?: { count: number; files: string[] }; missingAttachments?: { count: number; names: string[] } } {
     return { lastSuccessAt: this.lastSuccessAt === undefined ? null : new Date(this.lastSuccessAt).toISOString(), failing: this.lastError !== null, failures: this.failures,
       cause: this.lastError ? this.cause(this.lastError) : null, nextAttemptAt: this.retryAt ? new Date(this.retryAt).toISOString() : null,
-      ...(this.missingPictures ? { missingPictures: this.missingPictures } : {}) };
+      ...(this.missingPictures ? { missingPictures: this.missingPictures } : {}),
+      ...(this.missingAttachments ? { missingAttachments: this.missingAttachments } : {}) };
   }
   private succeeded(manifest: BackupManifest): void {
     this.lastSuccessAt = Date.parse(manifest.createdAt);
     const missing = manifest.missingArtifactPictures;
     this.missingPictures = missing ? { count: missing.length, files: missingPictureFiles(missing) } : null;
+    const attachments = manifest.missingAttachments;
+    this.missingAttachments = attachments ? { count: attachments.length, names: attachments.slice(0, 20).map((entry) => entry.name) } : null;
   }
   /**
    * 오래된 보관분 정리. 실패해도 방금 만든 백업은 성공이다: 정리만 간격을 늘려 가며 다시 한다.

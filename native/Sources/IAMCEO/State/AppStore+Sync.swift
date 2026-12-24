@@ -684,7 +684,8 @@ extension AppStore {
         }
     }
 
-    private func readDiagnostics() async {
+    /// 실행 환경(설치·로그인)을 다시 읽는다. 새 프로젝트 창이 로그인 뒤에도 부른다.
+    func readDiagnostics() async {
         guard foreground, let api else { return }
         let epoch = generation, phase = foregroundGeneration, token = coordinatorGeneration
         do {

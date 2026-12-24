@@ -24,6 +24,8 @@ const stateSchema = z.object({
   files: z.array(z.object({ path: z.string(), size: z.number().int().nonnegative().safe(), sha256: z.string().regex(/^[a-f0-9]{64}$/) })),
   // 0.3.5: 백업할 때 이미 없던 자료 그림(manifest 의 missingArtifactPictures). 있을 때만 적는다.
   missingArtifactPictures: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).optional(),
+  // 0.4.0: 백업할 때 이미 없던 첨부의 id(manifest 의 missingAttachments). 있을 때만 적는다.
+  missingAttachments: z.array(z.string().min(1)).min(1).optional(),
 }).strict();
 
 const reconciliationSchema = z.object({
@@ -120,6 +122,8 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
     return path;
   };
   const paths = new Map(manifest.attachments.map((entry) => [entry.id, join(destination, "uploads", entry.path.slice("attachments/".length))]));
+  // 0.4.0: 파일 없이 온 첨부도 기록은 남긴다. 옛 홈도, 다른 첨부의 파일(uploads/<번호>.bin)도 가리키지 않는 빈자리를 준다.
+  for (const [index, entry] of (manifest.missingAttachments ?? []).entries()) paths.set(entry.id, join(destination, "uploads", `missing-${index}.bin`));
   for (const [id, path] of paths) db.query("UPDATE attachments SET path = ? WHERE id = ?").run(path, id);
   // These columns store full Attachment objects, including their absolute path.
   const columns = attachmentColumns(db);
@@ -169,8 +173,8 @@ function relocateAttachments(db: Database, manifest: BackupManifest, destination
     }
   }
   // The first manifest entry per source path, as Array.find picked it (a map instead of a scan per file).
-  const bySource = new Map<string, BackupManifest["attachments"][number]>();
-  for (const entry of manifest.attachments) if (!bySource.has(entry.sourcePath)) bySource.set(entry.sourcePath, entry);
+  const bySource = new Map<string, { id: string; sourcePath: string }>();
+  for (const entry of [...manifest.attachments, ...manifest.missingAttachments ?? []]) if (!bySource.has(entry.sourcePath)) bySource.set(entry.sourcePath, entry);
   for (const row of db.query<{ id: string; path: string }, []>("SELECT id,path FROM files WHERE path IS NOT NULL").all()) {
     const entry = bySource.get(row.path);
     db.query("UPDATE files SET path = ? WHERE id = ?").run(entry ? paths.get(entry.id)! : relocate(row.path), row.id);
@@ -287,6 +291,7 @@ export function restoreBackup(options: RestoreOptions): RestoreResult {
       reconciliationRequired: true, outboundEnabled: false, serverId: serverId!,
       files: files.map((path) => ({ path, ...backupFile(join(stage, path)) })),
       ...(snapshot.manifest.missingArtifactPictures ? { missingArtifactPictures: snapshot.manifest.missingArtifactPictures.map((entry) => entry.sha256) } : {}),
+      ...(snapshot.manifest.missingAttachments ? { missingAttachments: snapshot.manifest.missingAttachments.map((entry) => entry.id) } : {}),
     };
     writeFileSync(join(stage, "restore-state.json"), JSON.stringify(state, null, 2) + "\n", { mode: 0o600, flag: "wx" });
     verifyRestoredHome(stage);
@@ -333,9 +338,14 @@ export function verifyRestoredHome(home: string): RestoreResult {
     if (!reconciliation || !z.object({ snapshotId: z.literal(state.snapshotId), reconciliationRequired: z.literal(true), outboundEnabled: z.literal(false) }).safeParse(JSON.parse(reconciliation.value)).success) throw new Error("Missing restored reconciliation fence");
     if ((db.query<{ server_id: string }, []>("SELECT server_id FROM push_meta WHERE id=1").get()?.server_id ?? null) !== state.serverId) throw new Error("Restored server identity mismatch");
     const attachments = db.query<{ id: string; path: string; size: number }, []>("SELECT id,path,size FROM attachments").all();
-    const paths = new Map<string, string>();
+    const paths = new Map<string, string>(), lost = new Set(state.missingAttachments);
     for (const attachment of attachments) {
       const tail = relative(join(state.destinationHome, "uploads"), attachment.path);
+      if (lost.has(attachment.id)) {
+        if (!/^missing-\d+\.bin$/.test(tail)) throw new Error("Restored attachment path was not relocated");
+        paths.set(attachment.id, attachment.path);
+        continue;
+      }
       if (!/^\d+\.bin$/.test(tail)) throw new Error("Restored attachment path was not relocated");
       const entry = state.files.find((entry) => entry.path === `uploads/${tail}`);
       if (!entry || entry.size !== attachment.size) throw new Error("Restored attachment inventory mismatch");
@@ -344,7 +354,7 @@ export function verifyRestoredHome(home: string): RestoreResult {
     const restoredPictures = new Map(state.files.filter((entry) => PICTURE_PATH.test(entry.path)).map((entry) => [entry.path, entry]));
     const missing = new Set(state.missingArtifactPictures), pictures = pictureInventory(db).filter((picture) => !missing.has(picture.sha256));
     if (pictures.length !== restoredPictures.size || pictures.some((picture) => { const entry = restoredPictures.get(join(PICTURE_DIR, pictureName(picture.sha256))); return entry?.size !== picture.size || entry.sha256 !== picture.sha256; })) throw new Error("Restored artifact picture inventory mismatch");
-    if (state.files.filter((entry) => entry.path.startsWith("uploads/")).length !== attachments.length) throw new Error("Restored attachment inventory mismatch");
+    if (state.files.filter((entry) => entry.path.startsWith("uploads/")).length !== attachments.length - lost.size || [...lost].some((id) => !paths.has(id))) throw new Error("Restored attachment inventory mismatch");
     for (const item of attachmentColumns(db).filter(({ shape }) => shape === "objects" || shape === "nested")) {
       let mismatched = 0;
       for (const row of db.query<{ value: string }, []>(`SELECT ${item.column} AS value FROM ${item.table}${item.since ? ` WHERE ${item.column} IS NOT NULL` : ""}`).all()) {

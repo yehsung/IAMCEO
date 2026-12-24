@@ -206,6 +206,11 @@ export function noteRequestCancelled(store: Store, requestId: string): void {
   quietly("취소한 요청의 항목을 닫지 못했습니다", () => checksBook(store).cancelRequest(requestId), undefined);
 }
 
+/** 0.4.0: 덧붙임만 취소했다. 그 덧붙임이 가져온 글의 항목만 내린다(앞서 끝난 일의 항목은 그대로). 다시 하라고 하면 새로 연다. */
+export function noteAmendmentCancelled(store: Store, messageIds: readonly string[]): void {
+  quietly("취소한 덧붙임의 항목을 내리지 못했습니다", () => { for (const id of messageIds) checksBook(store).retireSource("message", id); }, undefined);
+}
+
 // ---- 4-2 나누기 ----
 
 interface Source { kind: ItemSourceKind; id: string; body: string; covered: Range[] }

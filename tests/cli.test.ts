@@ -240,6 +240,32 @@ describe("service", () => {
     expect(path.split(":").at(-1)).toBe("/opt/extra/bin");
     expect(path).not.toContain("relative/bin");
   });
+
+  test("서비스 PATH: 더한 폴더에서만 찾은 AI CLI 는 절대 경로로 적되, 그 폴더를 앞으로 끌어올리지 않는다(그 폴더의 node 가 지금 것을 가리지 않게)", async () => {
+    const home = newHome(), nvm = join(newHome(), "nvm-bin");
+    mkdirSync(nvm);
+    for (const name of ["iamceo-fake-codex", "node"]) writeFileSync(join(nvm, name), "#!/bin/sh\n", { mode: 0o755 });
+    updateConfigFile({ accessCode: "code", codexBin: "iamceo-fake-codex", extraPath: [nvm] }, { IAMCEO_HOME: home });
+    const dry = await cli(home, ["service", "install", "--dry-run"], { env: { IAMCEO_CODEX_BIN: "" } });
+    expect(dry.code).toBe(0);
+    expect(dry.stdout).toContain(`<string>${join(nvm, "iamceo-fake-codex")}</string>`);
+    const path = (/<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(dry.stdout)?.[1] ?? "").split(":");
+    expect(path.filter(dir => dir === nvm)).toHaveLength(1);
+    expect(path.at(-1)).toBe(nvm);
+  });
+});
+
+test("점검표에서 더한 폴더(extraPath)의 AI CLI 는 다시 뜬 서버가 찾는다. 원래 찾던 자리의 것이 있으면 그것이 먼저다", () => {
+  const home = newHome(), userHome = newHome(), nvm = join(newHome(), "versions", "bin"), front = join(newHome(), "bin");
+  for (const [dir, names] of [[nvm, ["iamceo-fake-a", "iamceo-fake-b"]], [front, ["iamceo-fake-a"]]] as const) {
+    mkdirSync(dir, { recursive: true });
+    for (const name of names) writeFileSync(join(dir, name), "#!/bin/sh\n", { mode: 0o755 });
+  }
+  // 이 Mac 에 깔린 진짜 CLI 를 찾지 않게 없는 이름을 쓴다.
+  updateConfigFile({ accessCode: "code", claudeBin: "iamceo-fake-a", codexBin: "iamceo-fake-b", extraPath: [nvm] }, { IAMCEO_HOME: home });
+  const config = loadConfig({ IAMCEO_HOME: home, HOME: userHome, PATH: front });
+  expect(config.claudeBin).toBe(join(front, "iamceo-fake-a"));
+  expect(config.codexBin).toBe(join(nvm, "iamceo-fake-b"));
 });
 
 test("version 은 package.json 의 버전을 찍는다", async () => {

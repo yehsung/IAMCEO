@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ApprovalPrompt, Backend, DeliveryEvidence, MemberKind } from "../../shared/types.ts";
+import type { ApprovalPrompt, Backend, CliProvider, DeliveryEvidence, MemberKind } from "../../shared/types.ts";
 import { screenDialog } from "./screen-dialog.ts";
 import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFolderTrust, type FolderTrustDialog } from "./core-approval.ts";
 import { cleanText, clipUtf16 } from "../text.ts";
@@ -81,6 +81,8 @@ export interface CoreRunnerDeps {
   contextTimeoutMs?: number; usageLimitCloseTimeoutMs?: number;
   /** How long a launched CLI may stay without any status report before the block is labelled start_not_ready. Default 60s. */
   startNotReadyMs?: number;
+  /** 0.4.0: 이 Mac 에 그 CLI 의 로그인 기록이 있는가(doctor.probeLogin). 시작이 늦을 때 까닭을 고르는 데만 쓴다. 없으면 모른다. */
+  loginState?: (provider: CliProvider) => "yes" | "no" | "unknown";
   /**
    * 0.2.12: 상태 보고(OSC 7501)를 아직 하지 않은 채 막 띄운 Claude 를 이 수까지만 둔다(기본 CLAUDE_LAUNCH_CONCURRENCY). Claude Code 2.1.331 은 시작할 때
    * 터미널에 OSC 7501 을 묻고 제때 답이 없으면 그 프로세스가 끝날 때까지 상태 보고를 끈다('probe: no reply to OSC 7501'). 계정·새 판 적용으로
@@ -129,6 +131,8 @@ export interface CoreRunnerDeps {
   secretaryFinalWaitMs?: number;
 }
 interface Track {
+  /** 0.4.0: 시작이 늦어졌을 때 한 번 본 로그인 기록. 'no' 면 시작 지연의 메모가 로그인을 권한다. */
+  startLogin?: "yes" | "no" | "unknown";
   /** 0.2.13: 이 터미널에서 '다른 계정 세션' 질문에 스스로 답하는 중인가, 몇 번 해 보았나(answerAccountSwitch). 세 번이면 그만두고 막힘으로 알린다. */
   accountSwitch?: { busy: boolean; tries: number };
   /** 0.2.13: 턴 도중·쉬는 동안의 문맥 크기 읽기(liveContext). 마지막으로 읽은 때·기록 파일·그때의 수정 시각. */
@@ -989,13 +993,14 @@ export class CoreRunner implements FullRunner {
     const unreported = status === "blocked" && !usage && !setup && !geminiTrust && !reported;
     const trustLike = unreported && screen !== null && trustDialogLike(screen, providerFor(track.member));
     const notReady = unreported && !trustLike && (terminal.turn ?? 0) === 0 && Date.now() - Date.parse(track.bindingSince) >= (this.deps.startNotReadyMs ?? 60_000);
+    if (notReady) track.startLogin ??= this.deps.loginState?.(providerFor(track.member)) ?? "unknown";
     // 0.2.6 Y: 정해진 메모는 오류 표의 대표 문장(observation_<code>). 앱은 영어 화면에서 코드로 영어 문장을 고른다(폴더는 ': ' 뒤 그대로).
     track.setupError = usage ? { code: "usage_limit", note: usage.raw } : claude?.kind === "login" ? { code: "login_required", note: ERROR_CODES.observation_login_required.ko }
       : geminiSetup ? { code: GEMINI_SETUP_CODE, note: GEMINI_SETUP_NOTE }
       : geminiTrust ? { code: GEMINI_FOLDER_TRUST_CODE, note: `${ERROR_CODES.observation_gemini_folder_trust.ko}: ${track.member.cwd}` }
       : retry ? { code: "network_retry", note: ERROR_CODES.observation_network_retry.ko } : setup ? { code: "folder_trust", note: `${ERROR_CODES.observation_folder_trust.ko}: ${setup.path}` }
       : trustLike ? { code: "trust_dialog_unrecognized", note: `${ERROR_CODES.observation_trust_dialog_unrecognized.ko}: ${track.member.cwd}` }
-      : notReady ? { code: "start_not_ready", note: ERROR_CODES.observation_start_not_ready.ko } : null;
+      : notReady ? { code: "start_not_ready", note: ERROR_CODES[track.startLogin === "no" ? "observation_start_login" : "observation_start_not_ready"].ko } : null;
     if (usage) { status = "blocked"; track.pending = false; }
     const blockedReason = usage ? "usage_limit" : setup || claude?.kind === "login" || geminiSetup || geminiTrust ? "setup" : state === "blocked" ? BLOCKED_KINDS[terminal.status?.kind || ""] ?? "status_unknown" : status === "blocked" ? "status_unknown" : null;
     if (state === "error" || claude?.kind === "error") {

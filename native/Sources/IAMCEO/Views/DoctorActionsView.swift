@@ -1,8 +1,9 @@
 import SwiftUI
 
-// 0.2.13: 설정 › AI 모델 › 실행 환경의 점검 줄 아래 단추(DoctorModels.swift 의 DoctorAction). 지금은 '개발 도구' 줄만 보낸다.
+// 0.2.13: 설정 › AI 모델 › 실행 환경의 점검 줄 아래 단추(DoctorModels.swift 의 DoctorAction). 보내는 줄에만 보인다.
 // - IAMCEO 가 git 훅을 꺼 둔 프로젝트마다 '되돌리기' → 확인 창 → POST /api/devtools/git-hooks.
 // - 터미널 PATH 에만 있는 폴더마다 '서비스 PATH에 더하기' → 확인 창 → POST /api/devtools/service-path. 적용은 다음 서버 재시작부터.
+//   0.4.0: Claude Code·Codex·Gemini 줄도 터미널에만 있는 CLI 면 같은 단추를 보낸다. 더한 뒤에는 이 앱이 관리하는 서버면 '지금 다시 시작'이 붙는다.
 // 옛 서버는 actions 를 보내지 않으므로 이 덩이는 그려지지 않는다. Mac·iPhone 이 같은 뷰를 쓴다(iPhone 은 단추를 글 아래로 내린다).
 
 struct DoctorActionsFooter: View {
@@ -10,6 +11,12 @@ struct DoctorActionsFooter: View {
     let panel: DoctorPanel
     @Environment(AppStore.self) private var store
     @State private var confirming: DoctorAction?
+    #if os(macOS)
+    @State private var canRestart = false
+    @State private var confirmingRestart = false
+    @State private var restarting = false
+    @State private var restartError: String?
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -17,8 +24,18 @@ struct DoctorActionsFooter: View {
             ForEach(Array((panel.actionNotes[check.id] ?? []).enumerated()), id: \.offset) { _, note in
                 line(note, tone: CE.success)
             }
+            #if os(macOS)
+            if canRestart, waitsForRestart { restartButton }
+            if let restartError { line(restartError, tone: CE.danger) }
+            #endif
         }
         .padding(.top, 4)
+        #if os(macOS)
+        .task(id: "\(waitsForRestart)|\(store.serverIsThisMac)|\(store.endpoint)") {
+            guard waitsForRestart, !store.isDemo, store.serverIsThisMac else { canRestart = false; return }
+            canRestart = await LocalHostService.canRestartServer(endpoint: store.endpoint)
+        }
+        #endif
         .confirmationDialog(confirming.map(DoctorActionText.confirmTitle) ?? "",
                             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible, presenting: confirming) { action in
@@ -35,6 +52,39 @@ struct DoctorActionsFooter: View {
             Text(DoctorActionText.confirmMessage(action))
         }
     }
+
+    #if os(macOS)
+    private var waitsForRestart: Bool { check.actions.contains { $0.kind == .servicePathAdd && $0.pending } }
+
+    /// 이 앱이 관리하는 서버이고 같은 빌드일 때만 보인다(LocalHostService.canRestartServer). 그 밖은 예전처럼 다음 재시작을 기다린다.
+    private var restartButton: some View {
+        Button { confirmingRestart = true } label: {
+            HStack(spacing: 6) {
+                if restarting { ProgressView().controlSize(.small) }
+                Text(restarting ? "다시 시작하는 중" : "지금 다시 시작")
+            }
+        }
+        .ceSecondaryButton().controlSize(.small)
+        .disabled(restarting || store.connectionStatus != .connected)
+        .confirmationDialog("서버를 지금 다시 시작할까요?", isPresented: $confirmingRestart, titleVisibility: .visible) {
+            Button("다시 시작") { Task { await restartServer() } }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("몇 초 동안 연결이 끊기지만 팀장 세션은 그대로 이어집니다. 더한 폴더는 다시 시작한 뒤 새로 여는 세션부터 적용됩니다.")
+        }
+    }
+
+    private func restartServer() async {
+        guard !restarting else { return }
+        restarting = true; restartError = nil
+        defer { restarting = false }
+        do {
+            try await LocalHostService().restartServer(endpoint: store.endpoint)
+            await store.restartRealtime()
+            await panel.load(store.api)
+        } catch { restartError = error.localizedDescription }
+    }
+    #endif
 
     @ViewBuilder private func row(_ action: DoctorAction) -> some View {
         // Mac 은 설정 줄처럼 글 왼쪽·단추 오른쪽, iPhone 은 폭이 좁아 단추를 글 아래로 내린다.

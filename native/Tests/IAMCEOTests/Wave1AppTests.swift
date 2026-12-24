@@ -599,6 +599,19 @@ private final class Wave1Bodies: @unchecked Sendable {
         var slow = plain; slow.blockedCode = "start_not_ready"
         XCTAssertEqual(BlockedGuide(slow)?.explanation, "시작이 늦어지고 있습니다. 터미널을 열어 상태를 확인해 주세요.")
         XCTAssertEqual(BlockedGuide(slow)?.actionTitle, "터미널 열기")
+        // 0.4.0: 서버 Mac 에 로그인 기록이 없으면 같은 코드로 다른 메모가 온다. 그때는 로그인을 권한다.
+        var login = slow
+        login.statusObservation = StatusObservation(source: "core", freshness: "fresh", ownership: "verified",
+                                                    error: ObservationError(code: "start_not_ready", note: ServerErrorText.text("observation_start_login", language: .ko)!))
+        XCTAssertEqual(BlockedGuide(login)?.label, "로그인 확인 필요")
+        XCTAssertTrue(BlockedGuide(login)?.explanation.contains("AI 계정") == true)
+        // 새 프로젝트 창: 서버가 분명히 'no' 라고 할 때만 로그인을 권한다. 옛 서버(칸 없음)·모름·미설치는 아니다.
+        let runtime = try decode(RuntimeDiagnostics.self, #"{"providers":{"claude":{"installed":true,"login":"no"},"codex":{"installed":true,"login":"unknown"},"gemini":{"installed":true}}}"#)
+        XCTAssertTrue(CLIInstall.signedOut("claude", runtime: runtime))
+        XCTAssertFalse(CLIInstall.signedOut("codex", runtime: runtime))
+        XCTAssertFalse(CLIInstall.signedOut("gemini", runtime: runtime))
+        XCTAssertFalse(CLIInstall.signedOut("claude", runtime: try decode(RuntimeDiagnostics.self, #"{"providers":{"claude":{"installed":false,"login":"no"}}}"#)))
+        XCTAssertFalse(CLIInstall.signedOut("claude", runtime: nil))
 
         // 리뷰: 안내문이 CLI 종류와 무관하게 'Claude Code가…'로 고정돼 있었다. 팀장의 CLI 이름을 쓰고, 모르는 종류면 이름을 뺀다.
         var codex = trust; codex.cli = "codex"

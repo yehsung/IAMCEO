@@ -135,6 +135,10 @@ export const ERROR_CODES = {
   session_generation_changed: { ko: "세션 세대가 변경되었습니다", en: "The session generation changed" },
   session_id_unknown: { ko: "아직 native 세션을 확인하지 못했습니다", en: "The native session hasn't been confirmed yet" },
   session_start_failed: { ko: "세션을 띄우지 못했습니다", en: "Couldn't start the session" },
+  // 0.4.0: AI CLI 를 찾지 못해 세션을 띄우지 못했다(session_start_failed 의 reason). 이름을 끼우지 않고 CLI 마다 문장을 두어 영어 화면에서도 온전히 바뀐다.
+  claude_not_installed: { ko: "서버 Mac에서 Claude Code를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Claude Code on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
+  codex_not_installed: { ko: "서버 Mac에서 Codex CLI를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Codex CLI on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
+  gemini_not_installed: { ko: "서버 Mac에서 Antigravity CLI(Gemini)를 찾지 못했습니다. 설치하고 로그인한 뒤 다시 시도하세요. 이미 설치했다면 설정 › AI 모델 › 실행 환경을 확인하세요", en: "Couldn't find Antigravity CLI (Gemini) on the server Mac. Install it and sign in, then try again. If it's already installed, check Runtime in Settings › AI models" },
   session_terminal_missing: { ko: "세션 터미널이 없습니다", en: "The session has no terminal" },
   lifecycle_unresolved: { ko: "미확정 세션 작업을 먼저 확인해야 합니다", en: "An unconfirmed session action needs to be checked first" },
   lifecycle_intent_mismatch: { ko: "종료/생성 의도의 신원이 다릅니다", en: "The identity of the stop or start intent doesn't match" },
@@ -501,6 +505,8 @@ export const ERROR_CODES = {
   observation_folder_trust: { ko: "폴더 신뢰 확인 창에서 멈췄습니다", en: "Stopped at the folder trust prompt" },
   observation_trust_dialog_unrecognized: { ko: "폴더 신뢰 확인 창으로 보이지만 정확히 읽지 못했습니다. 터미널을 열어 직접 답해 주세요", en: "This looks like the folder trust prompt but couldn't be read exactly. Open the terminal and answer it yourself" },
   observation_start_not_ready: { ko: "띄운 뒤 60초 넘게 준비를 알리지 않았습니다. 터미널을 열어 화면을 확인해 주세요", en: "It hasn't reported ready for over 60 seconds after starting. Open the terminal and check the screen" },
+  /** start_not_ready 의 다른 메모(0.4.0): 이 Mac 에 그 CLI 의 로그인 기록이 없다. 코드는 옛 앱이 알아보게 start_not_ready 그대로다. */
+  observation_start_login: { ko: "로그인하지 않아 시작하지 못하고 있을 수 있습니다. 터미널을 열어 로그인하거나, 설정 › AI 모델 › AI 계정에서 로그인한 뒤 팀장을 재웠다가 다시 깨워 주세요", en: "It may be stuck because you're not signed in. Open the terminal and sign in, or sign in from Settings › AI models › AI accounts, then put this staff member to sleep and wake it again" },
   observation_login_required: { ko: "Claude 로그인이 필요합니다. 터미널에서 /login 으로 다시 로그인하면 이어 갑니다", en: "Claude needs you to sign in again. Run /login in the terminal to continue" },
   observation_gemini_setup: { ko: "Antigravity CLI의 로그인·첫 설정이 끝나지 않았습니다. 터미널을 열어 직접 끝내 주세요", en: "Antigravity CLI hasn't finished sign-in or first-run setup. Open the terminal and finish it yourself" },
   observation_gemini_folder_trust: { ko: "Antigravity CLI가 이 폴더를 신뢰할지 묻고 있습니다. IAMCEO는 이 창에 답하지 않습니다. 터미널을 열어 직접 답해 주세요", en: "Antigravity CLI is asking whether to trust this folder. IAMCEO never answers this prompt. Open the terminal and answer it yourself" },
@@ -678,6 +684,8 @@ export const ERROR_CODES = {
   request_source_used: { ko: "이미 다른 요청에 넘긴 대표 글입니다", en: "That message was already passed on as another request" },
   // 0.3.1(재실측 문제 5): PM 의 owner_notify(완료)인데 대표가 그 요청에 덧붙인 조건이 아직 PM 에게 들어가지 않았다(반영한 뒤 완료로 알린다).
   request_amend_pending: { ko: "덧붙인 조건이 기다려요. 반영한 뒤 완료로 알리세요", en: "An added condition is still waiting. Apply it, then report completion" },
+  // 0.4.0: 끝난 요청에 덧붙인 일이 여럿 기다리는데 비서의 request cancel 이 어느 것인지 고르지 않았다.
+  request_amend_choose: { ko: "덧붙인 일이 여럿이라 취소할 것을 골라야 합니다", en: "Several added items are waiting. Choose which one to cancel" },
   // 0.3.1(검토 talk-4): 비서의 post 가 대표에게 하는 말이 아니라 한 일을 보고하는 꼴('완료: 인사에 답하고 … 여쭤보았어요')뿐이다. 대표 칸에 남기지 않는다.
   secretary_post_monologue: { ko: "대표에게 하는 말이 아니라 한 일을 보고하는 꼴입니다. 대표에게 할 말을 해요체로 다시 쓰세요", en: "That reads as a report of what you did, not something said to the owner. Rewrite it as what you'd say to them" },
   // ---- 끝 ----

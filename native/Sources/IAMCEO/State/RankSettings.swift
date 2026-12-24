@@ -106,6 +106,11 @@ enum CLIInstall {
         case .claude, .codex, nil: return runtime.providers[cli]?.installed == false
         }
     }
+    /// 깔려 있지만 로그인하지 않았다고 서버가 분명히 알려 줬는가. 기록 파일로 보는 판정이라 안내만 하고 막지 않는다. 옛 서버·모름이면 false.
+    static func signedOut(_ cli: String, runtime: RuntimeDiagnostics?) -> Bool {
+        guard let provider = runtime?.providers[cli] else { return false }
+        return provider.installed && provider.login == "no"
+    }
 }
 
 /// Shared by the settings editor and team configuration display.

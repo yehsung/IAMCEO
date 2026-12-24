@@ -128,7 +128,8 @@ const defaultReverse: Reverse = async (ip) => {
   return resolver.reverse(ip);
 };
 
-const nameCache = new Map<string, { name: string | null; at: number }>();
+/** 찾은 이름만 기억한다. 못 찾은 결과를 기억하면 잠깐의 실패(DNS 가 1.5초 안에 답하지 않음)나 막 켠 MagicDNS 때문에 5분 동안 쓸 수 없는 QR 이 나온다. */
+const nameCache = new Map<string, { name: string; at: number }>();
 const NAME_TTL_MS = 5 * 60_000;
 
 /**
@@ -149,11 +150,11 @@ export async function withMagicDnsNames(urls: string[], reverse: Reverse = defau
     let cached = nameCache.get(ip);
     if (!cached || now() - cached.at > NAME_TTL_MS) {
       const names = await reverse(ip).catch(() => [] as string[]);
-      const name = names.map((n) => n.replace(/\.$/, "").toLowerCase()).find((n) => n.endsWith(".ts.net")) ?? null;
-      cached = { name, at: now() };
-      nameCache.set(ip, cached);
+      const name = names.map((n) => n.replace(/\.$/, "").toLowerCase()).find((n) => n.endsWith(".ts.net"));
+      cached = name ? { name, at: now() } : undefined;
+      if (cached) nameCache.set(ip, cached); else nameCache.delete(ip);
     }
-    if (cached.name) named.push(`${parsed.protocol}//${cached.name}${parsed.port ? `:${parsed.port}` : ""}`);
+    if (cached) named.push(`${parsed.protocol}//${cached.name}${parsed.port ? `:${parsed.port}` : ""}`);
   }
   return [...new Set([...named, ...urls])];
 }

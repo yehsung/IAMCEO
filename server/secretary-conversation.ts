@@ -5,7 +5,7 @@
 // - AI 에게 주는 글이라 shared/server-text.ts 에 넣지 않는다(server/secretary.ts 와 같은 원칙). 대표가 보는 글은 server-text 코드로 남긴다.
 // - 이 파일은 store.ts 의 값을 가져오지 않는다(타입만): Store 가 secretary-book.ts 를 가져오고, 이 파일은 그 위에 선다.
 import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, OwnerRequestStage, WorktreeRecord } from "../shared/types.ts";
-import { bracketed, clockTime, dayText } from "./delivery-text.ts";
+import { bracketed, clockTime, dayText, REQUEST_AMEND_CANCEL_HEAD, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "./delivery-text.ts";
 import { hasRecallCuts } from "./db-v34.ts";
 import { longHandover, type HandoverRow } from "./long-handover.ts";
 import { v040On } from "./project-flow.ts";
@@ -145,6 +145,58 @@ export const STAGE_UNMERGED_TEXT = "만들었고 본판 반영 전(PM 정리 중
 export function reportedUnmerged(store: Pick<Store, "getWorktreeForMember">, request: Pick<OwnerRequest, "stage" | "links">): boolean {
   return request.stage === "reported" && unmergedWorktrees(store, request).length > 0;
 }
+/**
+ * 0.4.0: 끝난(reported) 요청에 대표가 덧붙였는데 PM 이 아직 다시 맡기지 않은 덧붙임 전달(넣은 차례). 마지막 지시를 이은 뒤, 마지막 '덧붙임 취소' 뒤에 넣은 것만이다.
+ * 다시 맡기면 단계가 바뀌므로 reported 가 아니면 빈 목록. 거두거나 실패한 전달은 뺀다.
+ */
+export function pendingAmendments(store: Pick<Store, "db" | "getDelivery">, request: Pick<OwnerRequest, "id" | "projectId" | "stage" | "links" | "amendedAt">): Delivery[] {
+  if (request.stage !== "reported" || !request.amendedAt) return [];
+  const last = request.links.reduce((at, link) => link.createdAt > at ? link.createdAt : at, "");
+  const rows = store.db.query<{ id: string }, [string, string, string]>("SELECT id FROM deliveries WHERE project_id = ? AND kind = 'request' AND status <> 'failed' AND created_at > ? AND instr(text, ?) = 1 ORDER BY created_at, rowid")
+    .all(request.projectId, last, `[비서 요청 덧붙임 #${request.id}`);
+  let found: Delivery[] = [];
+  for (const row of rows) {
+    const d = store.getDelivery(row.id);
+    if (!d) continue;
+    // 여럿 가운데 하나만 취소했으면 나머지는 아직 기다린다.
+    if (REQUEST_AMEND_CANCEL_HEAD.test(d.text)) found = found.filter(one => !cancelledIn(d.text).includes(one.id));
+    else if (REQUEST_AMEND_HEAD.test(d.text)) found.push(d);
+  }
+  return found;
+}
+/** 덧붙임 취소 글(formatRequestAmendCancel)이 거둔 덧붙임 전달의 번호. */
+const cancelledIn = (text: string): string[] => [...text.matchAll(/^하지 않을 덧붙임\(#(dl_\w+)\)/gm)].map(m => m[1]!);
+/** 이 요청으로 PM 에게 넣은 전달(처음 요청·덧붙임·요청 취소, 넣은 차례). 거두거나 실패한 것과, 넣은 뒤 취소한 덧붙임(그 취소 글도)은 뺀다. */
+export function requestDeliveries(store: Pick<Store, "db" | "getDelivery">, request: Pick<OwnerRequest, "id" | "projectId">): Delivery[] {
+  const all = store.db.query<{ id: string }, [string, string]>("SELECT id FROM deliveries WHERE project_id = ? AND kind = 'request' AND status <> 'failed' AND instr(text, ?) > 0 ORDER BY created_at, rowid")
+    .all(request.projectId, `#${request.id}`).flatMap(row => store.getDelivery(row.id) ?? []).filter(d => REQUEST_HEAD.exec(d.text)?.[1] === request.id);
+  const cancelled = new Set(all.filter(d => REQUEST_AMEND_CANCEL_HEAD.test(d.text)).flatMap(d => cancelledIn(d.text)));
+  return all.filter(d => !cancelled.has(d.id) && !REQUEST_AMEND_CANCEL_HEAD.test(d.text));
+}
+/** 요청 전달의 원문 줄에 적힌 대표 글 번호(`#msg_…` 줄). */
+export function messageIdsOf(text: string): string[] {
+  return [...text.matchAll(/^#(msg_\S+)/gm)].map(m => m[1]!);
+}
+/**
+ * 0.4.0: 기다리는 덧붙임 하나를 비서·PM·대표에게 보이는 꼴. said 는 이 덧붙임으로 처음 실린 대표 글, note 는 비서 메모(이미 실린 글의 남은 일이면 이것뿐이다),
+ * label 은 짧은 이름, refs 는 비서가 이것을 고를 때 쓰는 번호(처음 실린 대표 글, 전달)이고 앞의 것을 보인다.
+ */
+export interface AmendmentView { delivery: Delivery; said: string[]; note: string | null; at: string; label: string; refs: string[] }
+export function amendmentViews(store: Pick<Store, "db" | "getDelivery" | "getMessage">, request: Pick<OwnerRequest, "id" | "projectId">, waiting: readonly Delivery[]): AmendmentView[] {
+  const seen = new Set<string>(), views: AmendmentView[] = [];
+  for (const d of requestDeliveries(store, request)) {
+    const ids = messageIdsOf(d.text);
+    if (waiting.some(w => w.id === d.id)) {
+      const own = ids.filter(id => !seen.has(id)).flatMap(id => store.getMessage(id) ?? []), said = own.map(m => m.body.trim()).filter(Boolean);
+      // 메모는 마지막 원문 줄 뒤의 인용 줄이다(그 앞의 '> '는 대표 원문 안에 있을 수 있다).
+      const lines = d.text.split("\n"), after = lines.slice(lines.findLastIndex(line => line.startsWith("#msg_")) + 1);
+      const note = after.filter(line => line.startsWith(">")).map(line => line.replace(/^> ?/, "")).join("\n").trim() || null, at = own.at(-1)?.at ?? d.createdAt;
+      views.push({ delivery: d, said, note, at, label: clipLine(said.join(" / ") || note || `${clockTime(at)}에 덧붙인 일`, 100), refs: [...own.filter(m => m.body.trim()).map(m => m.id), d.id] });
+    }
+    for (const id of ids) seen.add(id);
+  }
+  return views;
+}
 /** 이 요청의 일이 들어 있고 아직 반영하지 않은 작업본들. */
 export function unmergedWorktrees(store: Pick<Store, "getWorktreeForMember">, request: Pick<OwnerRequest, "links">): WorktreeRecord[] {
   const found = new Map<string, WorktreeRecord>();
@@ -258,9 +310,17 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
     for (const r of requests) {
       // 0.3.1(재실측 문제 19): 대표가 덧붙인 조건이 있으면 요청 줄 아래 '덧붙임 hh:mm 「내용」' 한 줄(비서가 막 덧붙인 조건을 빠뜨리지 않게).
       const amendment = book.lastAmendment(r);
+      // 0.4.0: 끝난 일의 덧붙임을 아직 맡기기 전이면 그 취소는 되돌리기가 아니다(지침의 '끝난 일이면 되돌릴지 묻는다'로 새지 않게). 여럿이면 모두 번호와 함께 싣는다.
+      const waiting = reportedUnmerged(store, r) ? [] : amendmentViews(store, r, pendingAmendments(store, r)), several = waiting.length > 1;
       // 검토 r4-3: 작업본 반영 전의 reported 는 '만들기 끝남'이 아니다(stageText).
-      lines.push(requestLine(r, now, !!amendment, stageText(store, r)));
-      if (amendment) { const text = `  덧붙임 ${clockTime(amendment.at)} ${bracketed(clipLine(amendment.text, 100))}`; lines.push({ text, key: text }); }
+      lines.push(requestLine(r, now, !!amendment || !!waiting.length, stageText(store, r)));
+      const said = waiting.length ? waiting.map(w => ({ at: w.at, text: w.label, ref: several ? ` #${w.refs[0]}` : "" })) : amendment ? [{ at: amendment.at, text: clipLine(amendment.text, 100), ref: "" }] : [];
+      for (const [i, one] of said.entries()) {
+        const waits = !waiting.length || i < said.length - 1 ? ""
+          : several ? ` · 위 덧붙임 ${said.length}건은 아직 맡기기 전(취소하라고 하면 cancel: source_message_ids 에 그만두라고 한 글과 그만둘 덧붙임의 번호를 함께. 번호를 적은 덧붙임만 취소된다)`
+          : " · 덧붙인 일은 아직 맡기기 전(취소하라고 하면 cancel: 덧붙인 일만 취소된다)";
+        const text = `  덧붙임 ${clockTime(one.at)} ${bracketed(one.text)}${one.ref}${waits}`; lines.push({ text, key: text });
+      }
     }
   }
   const closed = book.available() ? recentClosedRequests(store, projectId, now) : [];

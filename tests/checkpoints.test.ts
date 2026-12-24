@@ -1,5 +1,5 @@
 // 0.4.0(S6) 되돌리기: 턴 앞뒤의 저장, 누가 바꿨는지 가리기, 되돌리기와 취소. 진짜 git 과 임시 저장소로 본다.
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -179,6 +179,154 @@ test("같은 폴더에서 겹쳐 일한 팀장의 파일, 턴 밖에서 바뀐 �
   expect((await t.restore(first.id, sheet.key)).status).toBe(200);
   expect({ mine: readFileSync(join(t.work, "mine.txt"), "utf8"), both: readFileSync(join(t.work, "both.txt"), "utf8"), theirs: readFileSync(join(t.work, "theirs.txt"), "utf8"), hand: readFileSync(join(t.work, "hand.txt"), "utf8") })
     .toEqual({ mine: "0", both: "a", theirs: "b", hand: "a" });
+});
+
+describe("뒤 작업을 남기고 끝난 지시", () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const read = (t: World, name: string) => existsSync(join(t.work, name)) ? readFileSync(join(t.work, name), "utf8") : null;
+  const lead = async (t: World, name: string, handle: string) => { const { member } = await t.orch.addMember(t.project.id, { name, handle }); await t.orch.pump(member.id); return t.store.requireMember(member.id); };
+  /** 뒤 작업을 남기고 턴을 끝낸다(실행기의 사유 claude_background_task). */
+  const leave = async (t: World, m: Member, kind = "알림") => {
+    await t.call(m, "post", { kind, title: "뒤에서 이어 합니다", body: "뒤에서 이어 합니다" });
+    t.runner.busy.delete(m.id);
+    t.runner.cb({ type: "turn_end", memberId: m.id, finalText: "", isError: false, reason: "claude_background_task" });
+    await until(() => !t.runner.isBusy(m.id), "턴 끝");
+    await Bun.sleep(20);
+    await t.orch.checkpoints.idle();
+  };
+  /** 뒤 작업이 끝나 Claude 가 스스로 연 턴까지 마치고 쉰다. 서버가 넣은 턴이 아니다. */
+  const settle = async (t: World, m: Member) => {
+    await t.call(m, "post", { kind: "완료", title: "마침", body: "마침" });
+    t.runner.cb({ type: "turn_end", memberId: m.id, finalText: "", isError: false });
+    await Bun.sleep(100);
+    await t.orch.checkpoints.idle();
+    // 서버가 보고만 받는 턴을 더 열었으면 그것도 마친다(파일을 바꾸지 않아 남는 것이 없다).
+    if (t.runner.isBusy(m.id)) await t.finish(m);
+  };
+  const host = (t: World) => (t.orch.checkpoints as unknown as { host: { background: () => boolean; now?: () => number } }).host;
+
+  test("그 작업과 스스로 연 턴이 고친 파일도 그 지시와 함께 되돌린다", async () => {
+    const t = await world({ worktrees: false, files: { "first.txt": "0", "later.txt": "0" } }), a = await lead(t, "하나", "one");
+    await t.begin(a, "화면 고치기");
+    write(t.work, { "first.txt": "a" });
+    await leave(t, a);
+    // 뒤 작업이 도는 동안에도 지난 지시는 목록에 있다.
+    expect((await t.list(a)).map(i => [i.label, i.files])).toEqual([["화면 고치기", 1]]);
+    write(t.work, { "later.txt": "a", "new.txt": "a" });
+    await settle(t, a);
+    const items = await t.list(a);
+    expect(items.map(i => [i.label, i.files, i.canRestore])).toEqual([["화면 고치기", 3, true]]);
+    const sheet = await t.plan(items[0]!.id);
+    expect({ restore: paths(sheet), keep: kept(sheet) }).toEqual({ restore: ["first.txt", "later.txt", "new.txt"], keep: {} });
+    expect((await t.restore(items[0]!.id, sheet.key)).status).toBe(200);
+    expect([read(t, "first.txt"), read(t, "later.txt"), read(t, "new.txt")]).toEqual(["0", "0", null]);
+  });
+
+  test("첫 턴이 파일을 바꾸지 않았어도 뒤에서 한 일을 되돌린다. 끝까지 바꾸지 않았으면 목록에 없다", async () => {
+    const t = await world({ worktrees: false, files: { "later.txt": "0" } }), a = await lead(t, "하나", "one");
+    await t.begin(a, "조사만");
+    await leave(t, a);
+    await settle(t, a);
+    expect(await t.list(a)).toEqual([]);
+    await t.begin(a, "뒤에서 고치기");
+    await leave(t, a);
+    expect(await t.list(a)).toEqual([]);
+    write(t.work, { "later.txt": "a" });
+    await settle(t, a);
+    expect((await t.list(a)).map(i => [i.label, i.canRestore])).toEqual([["뒤에서 고치기", true]]);
+  });
+
+  test("뒤 작업이 도는 채로 다음 지시가 오면 그때까지가 앞 지시의 일이다", async () => {
+    const t = await world({ worktrees: false, files: { "gap.txt": "0", "next.txt": "0" } }), a = await lead(t, "하나", "one");
+    await t.begin(a, "첫 일");
+    await leave(t, a);
+    write(t.work, { "gap.txt": "a" });
+    host(t).background = () => true;
+    await t.turn(a, "둘째 일", () => write(t.work, { "next.txt": "a" }));
+    const items = await t.list(a);
+    expect(items.map(i => [i.label, i.files])).toEqual([["둘째 일", 1], ["첫 일", 1]]);
+    expect(paths(await t.plan(items[0]!.id))).toEqual(["next.txt"]);
+    expect(paths(await t.plan(items[1]!.id))).toEqual(["gap.txt", "next.txt"]);
+  });
+
+  for (const how of ["뒤 작업이 끝나면", "다음 지시가 오면"]) test(`작업본을 반영한 뒤 ${how} 그 지시로 고친 자기 파일을 여전히 되돌릴 수 있다`, async () => {
+    const t = await world({ pmMayMerge: true, files: { "a.txt": "0", "late.txt": "0", "b.txt": "0" } }), { member: a, wt } = await t.add("하나", "one"), two = await t.add("둘", "two");
+    await t.turn(two.member, "둘의 일", () => { commit(two.wt.path, { "b.txt": "2" }, "둘"); });
+    await t.begin(a, "하나의 일");
+    const mine = commit(wt.path, { "a.txt": "1" }, "하나");
+    await leave(t, a, "완료");
+    // 턴이 끝난 뒤 뒤 작업이 만든 커밋도 함께 반영된다.
+    const late = commit(wt.path, { "late.txt": "1" }, "뒤에서");
+    await t.call(t.lead, "team_merge", { member: "two" });
+    await t.call(t.lead, "team_merge", { member: "one" });
+    await until(() => head(wt.path) === head(t.work) && head(wt.path) !== late, "반영하고 맞추기");
+    if (how === "뒤 작업이 끝나면") await settle(t, a);
+    else { host(t).background = () => true; await t.turn(a, "다음 일", () => write(wt.path, { "next.txt": "1" })); }
+    const item = (await t.list(a)).find(i => i.label === "하나의 일")!, sheet = await t.plan(item.id);
+    // 함께 들어온 다른 팀장의 일은 그대로 둔다.
+    expect({ can: item.canRestore, keep: kept(sheet) }).toEqual({ can: true, keep: { "b.txt": "together" } });
+    expect(paths(sheet)).toEqual(["a.txt", "late.txt", ...(how === "다음 지시가 오면" ? ["next.txt"] : [])]);
+    // 앞의 HEAD 는 작업본의 기록(reflog)이 사라져도 남는다.
+    expect(JSON.parse(t.db.query<{ note: string }, [string]>("SELECT skipped_json AS note FROM turn_checkpoints WHERE id = ?").get(item.id)!.note).heads).toEqual([mine]);
+    expect((await t.restore(item.id, sheet.key)).status).toBe(200);
+    expect(["a.txt", "late.txt", "b.txt"].map(name => readFileSync(join(wt.path, name), "utf8"))).toEqual(["0", "0", "2"]);
+  });
+
+  test("다음 지시를 넣으려다 그만두면 앞 지시가 계속 뒤 작업을 기다린다", async () => {
+    const t = await world({ worktrees: false, files: { "gap.txt": "0", "later.txt": "0" } }), a = await lead(t, "하나", "one");
+    await t.begin(a, "첫 일");
+    await leave(t, a);
+    write(t.work, { "gap.txt": "a" });
+    host(t).background = () => true;
+    const send = t.runner.send.bind(t.runner);
+    t.runner.send = async () => ({ ok: false, reason: "not_ready", retryable: false, deliveryEffect: "not_written" }) as never;
+    t.store.enqueue({ projectId: t.project.id, memberId: a.id, kind: "instruction", text: "[총괄]\n할 일: 못 넣음", wake: true });
+    await t.orch.pump(a.id); await t.orch.checkpoints.idle();
+    t.runner.send = send;
+    for (const d of t.store.listPending(a.id)) t.db.query("DELETE FROM deliveries WHERE id = ?").run(d.id);
+    t.store.patchMember(a.id, { status: "idle" });
+    expect(t.db.query("SELECT COUNT(*) n FROM turn_checkpoints").get()).toEqual({ n: 1 });
+    write(t.work, { "later.txt": "a" });
+    await settle(t, a);
+    const items = await t.list(a);
+    expect(items.map(i => [i.label, i.files, i.canRestore])).toEqual([["첫 일", 2, true]]);
+    expect(paths(await t.plan(items[0]!.id))).toEqual(["gap.txt", "later.txt"]);
+  });
+
+  test("그사이 같은 폴더에서 일한 다른 팀장의 파일은 그대로 둔다. 겹치지 않은 앞뒤의 파일은 되돌린다", async () => {
+    const t = await world({ worktrees: false, files: { "before.txt": "0", "theirs.txt": "0", "after.txt": "0" } }), a = await lead(t, "하나", "one"), b = await lead(t, "둘", "two");
+    await t.begin(a, "하나의 일");
+    write(t.work, { "before.txt": "a" });
+    await leave(t, a);
+    await t.turn(b, "둘의 일", () => write(t.work, { "theirs.txt": "b" }));
+    write(t.work, { "after.txt": "a" });
+    await settle(t, a);
+    const [item] = await t.list(a), sheet = await t.plan(item!.id);
+    expect({ restore: paths(sheet), keep: kept(sheet) }).toEqual({ restore: ["after.txt", "before.txt"], keep: { "theirs.txt": "together" } });
+    expect((await t.list(b))[0]).toMatchObject({ canRestore: false, why: "together" });
+  });
+
+  test("한 시간을 넘긴 작업(개발 서버)이나 세션을 다시 연 뒤에는 잇지 않는다. 그사이 대표가 고친 파일을 되돌리지 않는다", async () => {
+    const t = await world({ worktrees: false, files: { "mine.txt": "0", "hand.txt": "0" } }), a = await lead(t, "하나", "one");
+    await t.begin(a, "서버 띄우기");
+    write(t.work, { "mine.txt": "a" });
+    await leave(t, a);
+    write(t.work, { "hand.txt": "대표가 고침" });
+    host(t).now = () => Date.now() + 61 * 60_000;
+    await settle(t, a);
+    const [item] = (await t.list(a)).filter(i => i.label === "서버 띄우기"), sheet = await t.plan(item!.id);
+    expect(paths(sheet)).toEqual(["mine.txt"]);
+    expect(Object.keys(kept(sheet))).toEqual(["hand.txt"]);
+    // 재웠다 깨우면(새 터미널) 뒤 작업은 죽었다. 그 뒤의 끝은 앞 지시의 것이 아니다.
+    await t.begin(a, "다른 일");
+    write(t.work, { "mine.txt": "b" });
+    await leave(t, a);
+    t.db.query("UPDATE members SET pane_id = 'other' WHERE id = ?").run(a.id);
+    write(t.work, { "hand.txt": "또 고침" });
+    await settle(t, a);
+    const [other] = (await t.list(a)).filter(i => i.label === "다른 일");
+    expect(paths(await t.plan(other!.id))).toEqual(["mine.txt"]);
+  });
 });
 
 test("앞을 저장하지 않고 시작한 턴(터미널에 직접 친 글)이 바꾼 파일을 다른 팀장의 것으로 보지 않는다", async () => {

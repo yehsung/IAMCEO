@@ -3,7 +3,7 @@ import XCTest
 @testable import IAMCEO
 
 /// 연결 화면 아래 칩의 명령. 앱으로 설치한 서버는 PATH 에 iamceo 가 없으므로 앱 안 경로로 된 명령을 보이고,
-/// git 체크아웃·직접 깐 명령줄 도구처럼 그 밖이거나 모를 때는 예전 문구 그대로다.
+/// 아직 모를 때도 보통 설치의 그 경로를 보인다. git 체크아웃·직접 깐 명령줄 도구처럼 그 밖이면 짧은 명령이다.
 @MainActor
 final class ServerAccessCommandTests: XCTestCase {
     private let app = "/Applications/IAMCEO.app/Contents/Resources/runtime/iamceo"
@@ -22,10 +22,15 @@ final class ServerAccessCommandTests: XCTestCase {
         XCTAssertTrue(ServerAccessCommand.isLong(ServerAccessCommand.command(serverCLI: app, serviceProgram: nil)))
     }
 
+    func testBeforeTheFirstConnectionTheCommandWorksOnAnAppInstalledMac() {
+        // 서버도 이 Mac 의 서비스도 모른다(App Store 에서 먼저 받은 iPhone). 짧은 명령은 앱으로 설치한 Mac 의 PATH 에 없다.
+        XCTAssertEqual(ServerAccessCommand.command(serverCLI: nil, serviceProgram: nil), "\(app) open")
+        XCTAssertEqual(ServerAccessCommand.command(serverCLI: " ", serviceProgram: nil), "\(app) open")
+    }
+
     func testEverythingElseKeepsTheShortCommand() {
         let plain = ServerAccessCommand.plain
         XCTAssertEqual(plain, "iamceo open")
-        XCTAssertEqual(ServerAccessCommand.command(serverCLI: nil, serviceProgram: nil), plain)
         // PATH 에 iamceo 가 있는 서버, git 체크아웃(bun + 소스 경로) 서버
         XCTAssertEqual(ServerAccessCommand.command(serverCLI: "iamceo", serviceProgram: nil), plain)
         XCTAssertEqual(ServerAccessCommand.command(serverCLI: "/opt/homebrew/bin/bun /Users/a/iamceo/bin/iamceo.ts", serviceProgram: nil), plain)

@@ -443,6 +443,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     file = existing?.accessCode && directoriesReady ? existing : withHomeOwner(home, prepare);
   } catch (error) { throw toStorageError(error, "설정 파일 로드 실패"); }
 
+  // 0.4.0: 점검표에서 더한 폴더(extraPath)에서도 CLI 를 찾는다. 앞의 자리에서 찾은 것이 늘 먼저다. Bun.which 는 프로세스가 뜰 때의 PATH 만 봐서,
+  // 서버가 뜬 뒤 process.env.PATH 에 붙인 폴더로는 찾지 못했다: 'nvm 폴더를 더하고 Mac 을 다시 시작해도 여전히 설치 안 됨'.
+  const extraPath = file.extraPath !== undefined ? servicePathDirs(file) : undefined;
+  const executable = (command: string) => resolveCliExecutable(command, env)
+    ?? (extraPath?.length && !command.includes("/") ? Bun.which(command, { PATH: extraPath.join(":") }) : null);
   return {
     home,
     configPath,
@@ -457,13 +462,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: parsePort(env.IAMCEO_PORT, "IAMCEO_PORT") ?? parsePort(file.port, "config.json") ?? DEFAULT_PORT,
     hosts: Array.isArray(file.hosts) && file.hosts.length > 0 ? file.hosts : defaultHosts(),
     hostsAuto: !(Array.isArray(file.hosts) && file.hosts.length > 0),
-    claudeBin: resolveCliExecutable(env.IAMCEO_CLAUDE_BIN || file.claudeBin || "claude", env) ?? env.IAMCEO_CLAUDE_BIN ?? file.claudeBin ?? "claude",
-    codexBin: resolveCliExecutable(env.IAMCEO_CODEX_BIN || file.codexBin || "codex", env) ?? env.IAMCEO_CODEX_BIN ?? file.codexBin ?? "codex",
-    geminiBin: resolveCliExecutable(env.IAMCEO_GEMINI_BIN || file.geminiBin || CLI_INFO.gemini.program, env) ?? env.IAMCEO_GEMINI_BIN ?? file.geminiBin ?? CLI_INFO.gemini.program,
+    claudeBin: executable(env.IAMCEO_CLAUDE_BIN || file.claudeBin || "claude") ?? env.IAMCEO_CLAUDE_BIN ?? file.claudeBin ?? "claude",
+    codexBin: executable(env.IAMCEO_CODEX_BIN || file.codexBin || "codex") ?? env.IAMCEO_CODEX_BIN ?? file.codexBin ?? "codex",
+    geminiBin: executable(env.IAMCEO_GEMINI_BIN || file.geminiBin || CLI_INFO.gemini.program) ?? env.IAMCEO_GEMINI_BIN ?? file.geminiBin ?? CLI_INFO.gemini.program,
     coreBin: env.IAMCEO_CORE_BIN || file.coreBin || defaultCoreBin(),
     coreSocket: env.IAMCEO_CORE_SOCKET || file.coreSocket || join(home, "run", "core.sock"),
     ...(file.keepAwake === false ? { keepAwake: false } : {}),
     ...pushRelaySettings(file),
-    ...(file.extraPath !== undefined ? { extraPath: servicePathDirs(file) } : {}),
+    ...(extraPath ? { extraPath } : {}),
   };
 }

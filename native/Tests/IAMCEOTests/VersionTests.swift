@@ -270,6 +270,13 @@ private final class TestClock: @unchecked Sendable {
         XCTAssertNil(offer(plist: plist(), bundled: ("new", "dev")))
     }
 
+    /// '지금 다시 시작'(서비스 PATH 적용)은 앱에 든 서버로 띄우는 일이라, 도는 서버와 빌드가 같을 때만 보인다.
+    func testPlainRestartNeverChangesTheServerBuild() {
+        XCTAssertTrue(LocalHostService.restartKeepsBuild(running: "same", bundled: "same"))
+        XCTAssertFalse(LocalHostService.restartKeepsBuild(running: "newer", bundled: "same"))
+        XCTAssertFalse(LocalHostService.restartKeepsBuild(running: "", bundled: ""), "모르면 보이지 않는다")
+    }
+
     func testUpgradeIsAskedOncePerAppBuildAndRestartUsesTheConfirmedOffer() async {
         let defaults = freshDefaults()
         let found = ServerUpgradeOffer(runningVersion: "0.2.3", bundledVersion: "0.2.4", bundledBuildID: "build-a")

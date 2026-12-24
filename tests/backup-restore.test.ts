@@ -141,9 +141,8 @@ describe("consistent backup packages", () => {
     expect(() => verifyBackup(snapshot.directory)).toThrow("sidecars");
   });
 
-  test.each(["missing", "symlink", "ancestor", "outside"])("rejects %s attachment and publishes no partial snapshot", (fault) => {
+  test.each(["symlink", "ancestor", "outside"])("rejects %s attachment and publishes no partial snapshot", (fault) => {
     const f = fixture();
-    if (fault === "missing") fs.unlinkSync(f.path);
     if (fault === "symlink") { fs.unlinkSync(f.path); fs.symlinkSync(join(f.home, "config.json"), f.path); }
     if (fault === "ancestor") {
       const alias = join(f.home, "uploads", "alias");
@@ -155,6 +154,79 @@ describe("consistent backup packages", () => {
     expect(() => f.backup()).toThrow();
     expect(listBackups(f.root)).toEqual([]);
     expect(fs.readdirSync(f.root)).toEqual([".owner.lock"]);
+  });
+
+  /** 두 번째 첨부. 하나가 빠져도 나머지가 담기는지 본다. */
+  function another(f: ReturnType<typeof fixture>, id: string, text: string): string {
+    const path = join(f.home, "uploads", `${id}.txt`);
+    fs.writeFileSync(path, text, { mode: 0o600 });
+    f.db.query("INSERT INTO attachments (id,name,mime,size,path,created_at) VALUES (?,?,'text/plain',?,?,?)").run(id, `${id}.txt`, fs.statSync(path).size, path, at);
+    return path;
+  }
+
+  test("파일이 없어진 첨부는 앞선 백업에서 이어 담는다: 백업은 온전하고, 지운 파일을 데이터 폴더에 되살리지는 않는다", () => {
+    const f = fixture();
+    const first = f.backup();
+    fs.unlinkSync(f.path);
+    const second = f.backup("2026-11-08T00:00:00.000Z");
+    expect(second.manifest.attachments).toEqual(first.manifest.attachments);
+    // 빠진 것이 없으면 칸도 없다: 이전 판도 이 백업을 그대로 읽는다.
+    expect(second.manifest).not.toHaveProperty("missingAttachments");
+    expect(fs.existsSync(f.path)).toBe(false);
+    // 앞선 백업이 정리되어도 새 백업이 이어 갖고 있다.
+    fs.rmSync(first.directory, { recursive: true });
+    expect(f.backup("2026-11-09T00:00:00.000Z").manifest.attachments).toEqual(first.manifest.attachments);
+    // 앞선 백업의 사본이 상했으면 그것을 담지 않는다.
+    for (const snapshot of listBackups(f.root)) fs.writeFileSync(join(snapshot.directory, "attachments", "0.bin"), "상한");
+    expect(f.backup("2026-11-10T00:00:00.000Z").manifest.missingAttachments).toHaveLength(1);
+  });
+
+  test("다른 홈의 백업에 같은 첨부가 있어도 가져오지 않는다", () => {
+    const f = fixture();
+    const other = f.backup();
+    rewriteManifest(other, (value) => { value.sourceHome = join(f.runtime.dir, "other-home"); });
+    fs.unlinkSync(f.path);
+    expect(f.backup("2026-11-08T00:00:00.000Z").manifest.missingAttachments).toHaveLength(1);
+  });
+
+  test("어느 백업에도 없는 첨부는 빠졌다고 적고 나머지를 담는다. 상태가 알리고, 복원한 홈은 다른 파일을 가리키지 않는다", async () => {
+    const f = fixture();
+    another(f, "b", "남은 첨부");
+    fs.unlinkSync(f.path);
+    const logs: string[] = [];
+    const manager = new BackupManager({ home: f.home, backupDir: f.root, log: (line) => { logs.push(line); } });
+    const snapshot = (await manager.run(true))!;
+    expect(snapshot.manifest.attachments.map((entry) => entry.id)).toEqual(["b"]);
+    expect(snapshot.manifest.missingAttachments).toEqual([{ id: "a", name: "attachment.txt", size: f.attachment.size, sourcePath: f.path }]);
+    const missing = { count: 1, names: ["attachment.txt"] };
+    expect(manager.status()).toMatchObject({ failing: false, missingAttachments: missing });
+    // 서버를 다시 켜도 안다.
+    const restarted = new BackupManager({ home: f.home, backupDir: f.root });
+    expect(await restarted.run()).toBeNull();
+    expect(restarted.status().missingAttachments).toEqual(missing);
+
+    restoreBackup({ snapshotDir: snapshot.directory, destinationHome: f.destination });
+    verifyRestoredHome(f.destination);
+    const uploads = join(fs.realpathSync(f.destination), "uploads");
+    const db = readDb(f.destination);
+    const paths = Object.fromEntries(db.query<{ id: string; path: string }, []>("SELECT id,path FROM attachments").all().map((row) => [row.id, row.path]));
+    expect(fs.readFileSync(paths.b!, "utf8")).toBe("남은 첨부");
+    expect(paths.a!.startsWith(uploads)).toBe(true);
+    expect(fs.existsSync(paths.a!)).toBe(false);
+    for (const column of [["messages", "attachments"], ["files", "attachments"], ["decisions", "images"]] as const)
+      expect(JSON.parse(db.query<{ value: string }, []>(`SELECT ${column[1]} AS value FROM ${column[0]}`).get()!.value)[0].path).toBe(paths.a);
+    expect(db.query<{ path: string }, []>("SELECT path FROM files").get()!.path).toBe(paths.a!);
+    // 복원한 홈도 다시 백업된다.
+    expect(createBackup({ home: f.destination, backupDir: join(f.runtime.dir, "again") }).manifest.missingAttachments!.map((entry) => entry.id)).toEqual(["a"]);
+
+    // 파일을 제자리에 돌려놓으면 다음 백업이 온전하고 알림도 사라진다.
+    fs.writeFileSync(f.path, "원본", { mode: 0o600 });
+    expect((await manager.run(true))!.manifest).not.toHaveProperty("missingAttachments");
+    expect(manager.status()).not.toHaveProperty("missingAttachments");
+
+    // 적지 않고 빠진 첨부는 여전히 검증을 통과하지 못한다.
+    rewriteManifest(snapshot, (value) => { delete value.missingAttachments; });
+    expect(() => verifyBackup(snapshot.directory)).toThrow("attachment inventory mismatch");
   });
 
   test("equal-size corruption, missing package files and manifest path traversal are rejected", () => {
@@ -549,9 +621,11 @@ describe("backup cadence, overlap and retention", () => {
     const first = f.backup();
     const manager = new BackupManager({ home: f.home, backupDir: f.root, now: () => new Date("2026-11-08T00:00:00.000Z") });
     fs.unlinkSync(f.path);
+    fs.symlinkSync(join(f.home, "config.json"), f.path);
     await expect(manager.run()).rejects.toThrow();
     expect(manager.lastError).not.toBeNull();
     expect(listBackups(f.root).map((snapshot) => snapshot.manifest.id)).toEqual([first.manifest.id]);
+    fs.unlinkSync(f.path);
     fs.writeFileSync(f.path, "원본");
     expect(await manager.run()).not.toBeNull();
     expect(manager.lastError).toBeNull();

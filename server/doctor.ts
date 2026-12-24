@@ -66,6 +66,8 @@ export interface BackupFacts {
   cause: string | null;
   /** 0.3.5: 마지막 백업에 담지 못한 자료 그림과 그것을 쓰는 자료 id. 백업에도 없어 되살릴 수 없는 것이다. */
   missingPictures?: { count: number; files: string[] };
+  /** 0.4.0: 파일이 라이브에도 앞선 백업에도 없어 마지막 백업에서 뺀 첨부. */
+  missingAttachments?: { count: number; names: string[] };
   intervalMs: number;
   /** 데이터베이스가 생긴 지 얼마나 됐나(ms). 막 설치한 곳에 백업이 아직 없는 것은 문제가 아니다. */
   homeAgeMs: number | null;
@@ -184,11 +186,30 @@ function newVersionNote(f: DoctorFacts, provider: CliProvider, lang: DoctorLang)
   return update?.available && update.latest ? t(lang, ` · 새 판 ${update.latest}`, ` · new version ${update.latest}`) : "";
 }
 
+/** 서버는 못 찾지만 터미널(로그인 셸)의 PATH 에는 있는 CLI 의 폴더. nvm·fnm·mise 로 깐 것이 이렇다. 없거나 셸을 읽지 못했으면 undefined. */
+function terminalFolder(f: DoctorFacts, command: string): { dir: string; pending: boolean } | undefined {
+  return f.devtools?.path?.missing.find(item => item.commands.includes(command));
+}
+
+/** '설치하지 않음'이 아니라 '터미널에는 있다'. 다시 깔 일이 아니므로 폴더를 서비스 PATH 에 더하는 단추를 그 줄에 바로 단다. */
+function terminalOnlyCheck(f: DoctorFacts, lang: DoctorLang, found: { dir: string; pending: boolean }, line: { id: string; title: string; name: string; command: string; state: DoctorCheck["state"] }): DoctorCheck {
+  const home = f.devtools?.home, dir = home && found.dir.startsWith(`${home}/`) ? `~${found.dir.slice(home.length)}` : found.dir;
+  const restart = t(lang, "서버를 다시 시작하면 적용됩니다. 이 Mac의 앱에 '지금 다시 시작'이 보이면 누르세요. 보이지 않으면 Mac을 다시 시작하거나 터미널에서 iamceo service install --restart를 실행하세요.",
+    "It takes effect once the server restarts. If you see “Restart now” in the app on this Mac, click it. If not, restart the Mac or run iamceo service install --restart in Terminal.");
+  return { id: line.id, state: line.state, title: line.title,
+    detail: t(lang, `터미널에는 ${line.name}가 있지만 서버가 찾지 못합니다 · ${dir}`, `${line.name} is available in Terminal, but the server can't find it · ${dir}`),
+    fix: found.pending ? t(lang, `이 폴더를 서비스 PATH에 더해 두었습니다. ${restart}`, `This folder was added to the service PATH. ${restart}`)
+      : t(lang, `다시 설치할 필요는 없습니다. 앱의 '서비스 PATH에 더하기'로 이 폴더를 더하세요. ${restart}`, `You don't need to reinstall it. Add this folder with “Add to service PATH” in the app. ${restart}`),
+    actions: [{ kind: "service_path_add", dir: found.dir, commands: [line.command], pending: found.pending }] };
+}
+
 function claudeCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const p = f.providers.claude;
   const version = versionOf(f, "claude");
   const installed = t(lang, `설치됨${version ? ` · ${version}` : ""}`, `Installed${version ? ` · ${version}` : ""}`) + newVersionNote(f, "claude", lang);
   if (!p.installed) {
+    const terminal = terminalFolder(f, CLI_INFO.claude.program);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "claude", title: "Claude Code", name: "Claude Code", command: CLI_INFO.claude.program, state: "fail" });
     return check("claude", "fail", "Claude Code", t(lang, "Claude Code를 찾지 못했습니다", "Claude Code was not found"),
       t(lang, "Claude Code를 설치하고(claude.com/claude-code) 터미널에서 claude를 한 번 실행해 로그인하세요.",
         "Install Claude Code (claude.com/claude-code), then run claude once in Terminal and sign in."));
@@ -207,6 +228,8 @@ function codexCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const version = versionOf(f, "codex");
   const installed = t(lang, `설치됨${version ? ` · ${version}` : ""}`, `Installed${version ? ` · ${version}` : ""}`) + newVersionNote(f, "codex", lang);
   if (!p.installed) {
+    const terminal = terminalFolder(f, CLI_INFO.codex.program);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "codex", title: "Codex", name: "Codex", command: CLI_INFO.codex.program, state: f.codexInUse ? "fail" : "unknown" });
     if (f.codexInUse) {
       return check("codex", "fail", "Codex", t(lang, "Codex를 쓰는 총괄·팀장이 있는데 Codex를 찾지 못했습니다", "Some sessions use Codex, but Codex was not found"),
         t(lang, "Codex CLI를 설치하고(npm install -g @openai/codex) 터미널에서 codex를 한 번 실행해 로그인하세요.",
@@ -240,6 +263,8 @@ function geminiCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck | null {
   const firstRun = t(lang, "이 Mac의 터미널에서 agy를 한 번 실행해 로그인과 첫 설정(약관 동의)을 끝내세요.",
     "run agy once in Terminal on this Mac to sign in and finish the first-run setup (terms).");
   if (!p?.installed) {
+    const terminal = terminalFolder(f, CLI_INFO.gemini.program);
+    if (terminal) return terminalOnlyCheck(f, lang, terminal, { id, title, name: "Antigravity CLI", command: CLI_INFO.gemini.program, state: "fail" });
     return { id, state: "fail", title,
       detail: t(lang, "Gemini를 쓰는 총괄·팀장이 있는데 Antigravity CLI(agy)를 찾지 못했습니다", "Some sessions use Gemini, but the Antigravity CLI (agy) was not found"),
       fix: t(lang, `Antigravity CLI를 설치한 뒤(curl -fsSL https://antigravity.google/cli/install.sh | bash) ${firstRun}`,
@@ -353,6 +378,14 @@ function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   }
   const age = f.now.getTime() - Date.parse(b.lastSuccessAt);
   if (age > 2 * b.intervalMs) return check("backup", "warn", title, t(lang, `마지막 백업이 ${ago(age, lang)}입니다`, `Last backup ${ago(age, lang)}`), keepOn);
+  if (b.missingAttachments) {
+    const { count, names } = b.missingAttachments, some = `${names.slice(0, 3).join(", ")}${count > 3 ? " …" : ""}`, pictures = b.missingPictures?.count ?? 0;
+    return check("backup", "warn", title,
+      t(lang, `마지막 백업 ${ago(age, lang)} · 첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 빼고 백업했습니다. 없는 첨부: ${some}`,
+        `Last backup ${ago(age, lang)} · ${count} attachment(s)${pictures ? ` and ${pictures} artifact picture(s)` : ""} are missing and were left out. Missing attachments: ${some}`),
+      t(lang, `휴지통에 이 파일이 있으면 '되돌려 놓기'를 누르세요. 다음 백업부터 함께 담습니다. 일부러 지운 파일이면 그대로 두어도 됩니다.${pictures ? " 자료 그림은 데이터 폴더의 artifact-media 폴더를 제자리에 돌려놓아야 합니다." : ""}`,
+        `If these files are in the Trash, choose Put Back; the next backup will include them. If you deleted them on purpose, you can leave this as it is.${pictures ? " For artifact pictures, put the data folder's artifact-media folder back." : ""}`));
+  }
   if (b.missingPictures) {
     const { count, files } = b.missingPictures, ids = `${files.slice(0, 3).join(", ")}${files.length > 3 ? " …" : ""}`;
     return check("backup", "warn", title,
@@ -561,9 +594,13 @@ function readText(path: string): string | null {
   }
 }
 
+/** 로그인 없이 Claude Code 를 쓰는 길(API 키·게이트웨이·클라우드)의 환경 변수. */
+const CLAUDE_AUTH_ENV = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"];
+
 /**
  * CLI 가 남긴 로그인 기록을 본다. 내용(토큰·계정)은 읽어 두지 않고 있는지만 본다. 키체인은 건드리지 않는다.
- * Claude Code: 설정 폴더의 .claude.json 에 oauthAccount 가 있거나 .credentials.json 이 있거나, API 키·클라우드 사용 환경 변수나 apiKeyHelper 가 있으면 로그인된 것으로 본다.
+ * Claude Code: 설정 폴더의 .claude.json 에 oauthAccount 가 있거나 .credentials.json 이 있거나, API 키·클라우드 사용 환경 변수(settings.json 의 env 에 적은 것도)나
+ * apiKeyHelper 가 있으면 로그인된 것으로 본다.
  * Codex: CODEX_HOME(기본 ~/.codex)의 auth.json 이 있거나 OPENAI_API_KEY 가 있으면 로그인된 것으로 본다. 키체인에 둔 설정이면 모른다.
  * Gemini(Antigravity CLI): 판정하지 않는다(unknown). 브라우저로 로그인하고, 로그인 여부를 알려 주는 명령이나 확인된 기록 파일이 없다.
  * ~/.gemini 는 읽지 않는다.
@@ -572,7 +609,7 @@ export function probeLogin(provider: CliProvider, homes: ProviderHomes = {}, env
   const userHome = homes.userHome ?? homedir();
   try {
     if (provider === "claude") {
-      if (["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"].some(name => !!env[name]?.trim())) return "yes";
+      if (CLAUDE_AUTH_ENV.some(name => !!env[name]?.trim())) return "yes";
       const configDir = homes.claudeHome ?? env.CLAUDE_CONFIG_DIR;
       const state = readText(configDir ? join(configDir, ".claude.json") : join(userHome, ".claude.json"));
       if (state && /"oauthAccount"\s*:\s*\{/.test(state)) return "yes";
@@ -580,6 +617,8 @@ export function probeLogin(provider: CliProvider, homes: ProviderHomes = {}, env
       if (existsSync(join(dir, ".credentials.json"))) return "yes";
       const settings = readText(join(dir, "settings.json"));
       if (settings && /"apiKeyHelper"\s*:\s*"[^"]+"/.test(settings)) return "yes";
+      const given = settings ? (JSON.parse(settings) as { env?: Record<string, unknown> } | null)?.env : null;
+      if (CLAUDE_AUTH_ENV.some(name => !!String(given?.[name] ?? "").trim())) return "yes";
       return "no";
     }
     if (provider === "gemini") return "unknown";
@@ -713,7 +752,7 @@ export function defaultDoctorProbes(): DoctorProbes {
 }
 
 type DoctorConfig = Pick<Config, "home" | "dbPath" | "claudeBin" | "codexBin" | "geminiBin" | "claudeHome" | "codexHome" | "coreBin"> & { hostsAuto?: boolean };
-type BackupStatusLike = { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; missingPictures?: { count: number; files: string[] } };
+type BackupStatusLike = { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; missingPictures?: { count: number; files: string[] }; missingAttachments?: { count: number; names: string[] } };
 
 /** 서버 안에서 모은다(GET /api/doctor). 실행 엔진·Tailscale 꺼짐·백업 상태는 서버가 이미 아는 값을 쓴다. */
 export interface ServerDoctorInput {
@@ -789,6 +828,7 @@ export async function serverDoctorFacts(input: ServerDoctorInput): Promise<Docto
     backup: {
       lastSuccessAt, failing: backupStatus?.failing ?? false, failures: backupStatus?.failures ?? 0, cause: backupStatus?.cause ?? null,
       ...(backupStatus?.missingPictures ? { missingPictures: backupStatus.missingPictures } : {}),
+      ...(backupStatus?.missingAttachments ? { missingAttachments: backupStatus.missingAttachments } : {}),
       intervalMs: input.backupIntervalMs ?? 86_400_000, homeAgeMs: homeAgeMs(config.dbPath, now),
     },
     disk: probes.disk(config.home),

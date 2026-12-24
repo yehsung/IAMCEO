@@ -1192,7 +1192,7 @@ export class Orchestrator implements OrchestratorApi {
         if (!member || !runner?.answerScreenPrompt) return "gone";
         const project = this.store.requireProject(member.projectId);
         if (project.archived) return "gone";
-        return runner.answerScreenPrompt(this.runnerMember(member, project), fingerprint, reply);
+        return this.withoutReader(memberId, () => runner.answerScreenPrompt!(this.runnerMember(member, project), fingerprint, reply));
       } });
     this.store.repairRejectedLimit();
     this.apiRecovery = new ApiRecovery({ ...deps.apiRecovery, store: this.store,
@@ -1367,6 +1367,15 @@ export class Orchestrator implements OrchestratorApi {
 
   renewTerminalStreamLease(memberId: string, leaseId: string): number {
     return this.terminal.renewTerminalStreamLease(memberId, leaseId);
+  }
+
+  noteTerminalInputStarted(memberId: string): void { this.terminal.noteTerminalInputStarted(memberId); }
+
+  /** 다른 기기가 지난 내용을 보고 있으면 그 화면을 맨 아래로 돌려놓고 답한다. 직접 입력 중이면 그대로 두어 실행기가 거절한다. */
+  private async withoutReader<T>(memberId: string, answer: () => Promise<T>): Promise<T> {
+    if (!(await this.terminal.yieldReading(memberId))) return answer();
+    await Bun.sleep(150); // CLI 가 맨 아래 화면을 다시 그릴 틈. 올라간 화면을 읽으면 창이 바뀐 것으로 본다.
+    try { return await answer(); } finally { this.terminal.resumeAfterReading(memberId); }
   }
 
   terminalStreamInput(memberId: string, write: () => void): Promise<void> {
@@ -3888,7 +3897,7 @@ export class Orchestrator implements OrchestratorApi {
     if (!runner?.answerApproval) throw new ApiError(501, "이 실행 방식에는 승인 창이 없습니다", "approval_unsupported");
     const project = this.store.requireProject(member.projectId);
     this.requireActive(project);
-    const r = await runner.answerApproval(this.runnerMember(member, project), req.fingerprint, req.option);
+    const r = await this.withoutReader(memberId, () => runner.answerApproval!(this.runnerMember(member, project), req.fingerprint, req.option));
     if (!r.ok) {
       const why = {
         not_blocked: "승인 창 앞이 아닙니다. 이미 풀렸을 수 있습니다",

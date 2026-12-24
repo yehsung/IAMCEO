@@ -89,14 +89,14 @@ extension AppStore {
         let known = Set(operationResults.filter { $0.value.status == .refused }.keys)
         readingTerminalClaims.insert(member.id)
         defer { readingTerminalClaims.remove(member.id); terminalWindowNotices.removeValue(forKey: member.id) }
-        let lease = await claimTerminalSession(member, owner: owner)
+        let lease = await claimTerminalSession(member, owner: owner, reading: serverFeatures.terminalReading)
         guard lease == nil else { return (lease, nil) }
         return (nil, operationResults.values.first {
             $0.kind == .terminalControl && $0.memberId == member.id && $0.status == .refused && !known.contains($0.operationId)
         })
     }
 
-    func claimTerminalSession(_ member: Member, owner: UUID) async -> TerminalLease? {
+    func claimTerminalSession(_ member: Member, owner: UUID, reading: Bool = false) async -> TerminalLease? {
         guard !cancelledTerminalClaims.contains(owner.uuidString) else { return nil }
         let namespace = writeNamespace
         terminalSessionWanted[member.id] = owner
@@ -109,7 +109,7 @@ extension AppStore {
                 self.terminalSessionHeld.removeValue(forKey: member.id)
             }
             guard self.writeNamespace == namespace, self.terminalSessionWanted[member.id] == owner else { return nil }
-            guard await self.claimTerminal(member, claimID: owner.uuidString),
+            guard await self.claimTerminal(member, claimID: owner.uuidString, reading: reading),
                   let lease = self.terminalLeases[member.id], let id = lease.leaseId else { return nil }
             guard self.writeNamespace == namespace else { return nil }
             self.terminalSessionHeld[member.id] = (owner, id, namespace)
@@ -206,8 +206,8 @@ extension AppStore {
     }
     func terminalStreamLeaseEnded(memberID: String) { terminalLeases.removeValue(forKey: memberID) }
 
-    @discardableResult func claimTerminal(_ member: Member, claimID: String? = nil) async -> Bool {
-        if strictWriteContract { return await terminalOperation(member, action: .claim, claimID: claimID) }
+    @discardableResult func claimTerminal(_ member: Member, claimID: String? = nil, reading: Bool = false) async -> Bool {
+        if strictWriteContract { return await terminalOperation(member, action: .claim, claimID: claimID, reading: reading) }
         // Passing the lease we still hold renews it; a lost input reply may have extended it on the server past our copy.
         let known = claimID == nil ? terminalLeases[member.id]?.leaseId : nil
         let outcome: (value: TerminalLease?, error: Error?) = await perform("terminal:\(member.id)", refreshAfter: false) { api in
@@ -318,7 +318,7 @@ extension AppStore {
         }
     }
 
-    private func terminalOperation(_ member: Member, action: TerminalAction, text: String? = nil, key: TerminalKey? = nil, claimID: String? = nil) async -> Bool {
+    private func terminalOperation(_ member: Member, action: TerminalAction, text: String? = nil, key: TerminalKey? = nil, claimID: String? = nil, reading: Bool = false) async -> Bool {
         guard canWrite, let submissions, let version = writeRevisions?.members?[member.id],
               !pendingActions.contains("terminal:\(member.id)") else { return false }
         if let text, text.utf8.count > 131072 { errorMessage = String(localized: "터미널 입력은 128KB까지입니다."); return false }
@@ -374,7 +374,7 @@ extension AppStore {
         }
         do {
             let attempt = try submissions.prepareTerminal(namespace: writeNamespace, memberID: member.id,
-                                                         sessionGeneration: version.sessionGeneration, action: action, key: key, claimID: claimID)
+                                                         sessionGeneration: version.sessionGeneration, action: action, key: key, claimID: claimID, reading: reading)
             let tracked = TrackedOperation(id: attempt.id, namespace: writeNamespace, memberID: member.id,
                                            kind: .terminalControl, sessionGeneration: version.sessionGeneration,
                                            order: (journal.operations.values.map(\.order).max() ?? -1) + 1, action: action,

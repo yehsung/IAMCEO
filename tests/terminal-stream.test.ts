@@ -1061,6 +1061,90 @@ describe("terminal stream", () => {
     } finally { now.mockRestore(); }
     await stream.close();
   });
+  const reader = async (f: Awaited<ReturnType<typeof fixture>>, claimId = "reader") => {
+    const v2 = (action: "claim" | "release", id: string, purpose?: "read") => f.orch.terminalControlV2(f.member.id, { operationId: crypto.randomUUID(),
+      expectedSessionGeneration: f.store.memberRevisions(f.member.id).sessionGeneration, claimId: id, ...(action === "claim" ? { action, ...(purpose ? { purpose } : {}) } : { action }) });
+    const claim = await v2("claim", claimId, "read");
+    expect(claim.status).toBe("applied");
+    const claimed = f.store.inputState(f.member.id).lease!;
+    const manager = new TerminalStreams(f.config, f.store, f.orch); cleanups.push(() => manager.close());
+    const stream = await manager.prepare(f.member.id, new URL(`http://localhost/?mode=control&size=core&purpose=read&lease=${claimed.leaseId}`));
+    const events: any[] = [];
+    const open = async () => {
+      stream.open({ send: (text: string) => events.push(JSON.parse(text)), sendBinary: () => {}, ping: () => {}, close: () => {}, getBufferedAmount: () => 0 } as unknown as ServerWebSocket<SocketData>);
+      await until(() => events.some(e => e.type === "ready"));
+      return spyOn((stream as any).terminal, "write");
+    };
+    return { v2, claimed, manager, stream, events, open };
+  };
+  const text = (write: { mock: { calls: any[][] } }) => write.mock.calls.map(call => Buffer.from(call[0]).toString("latin1")).join("");
+  test("a reading claim is short until its stream attaches, so an app that dies in between does not hold deliveries", async () => {
+    const f = await fixture(), r = await reader(f);
+    expect(r.claimed.expiresAt - Date.now()).toBeLessThanOrEqual(20_000);
+    await r.open();
+    expect(f.store.inputState(f.member.id).lease!.expiresAt - Date.now()).toBeGreaterThan(200_000);
+  });
+  test("a claim that arrives while the reader is still letting go waits for it instead of ending as unknown", async () => {
+    const f = await fixture(true), r = await reader(f); await r.open();
+    const release = r.v2("release", "reader");
+    await until(() => f.store.inputState(f.member.id).lease === null);
+    expect((f.orch as any).terminal.terminalMutations.has(f.member.id)).toBe(true);
+    expect((await r.v2("claim", "other")).status).toBe("applied");
+    expect((await release).status).toBe("applied");
+    // 끝내 풀리지 않으면 엔진에 닿지 않은 거절이다. '결과 모름'이면 앱이 다음 조작을 막는다.
+    (f.orch as any).terminal.terminalMutations.add(f.member.id);
+    expect(await r.v2("claim", "other")).toMatchObject({ status: "refused", code: "TERMINAL_REFUSED", reason: "terminal_busy" });
+    (f.orch as any).terminal.terminalMutations.delete(f.member.id);
+  });
+  test("starting input elsewhere takes over from a reader first returned to the bottom, but never from someone typing", async () => {
+    const f = await fixture(), r = await reader(f), write = await r.open();
+    r.stream.message(Buffer.from("\x1b[<64;1;1M".repeat(500)));
+    await until(() => text(write).length > 0);
+    expect(await r.v2("claim", "second-reader", "read")).toMatchObject({ status: "refused", reason: "terminal_lease_other" });
+    f.store.enqueue({ projectId: f.project.id, memberId: f.member.id, kind: "instruction", text: "waits-for-both", wake: true });
+    expect((await r.v2("claim", "typist")).status).toBe("applied");
+    expect(r.events.at(-1)).toMatchObject({ type: "closed", reason: "lease_ended" });
+    // ctrl+End 를 모르는 CLI 도 휠만으로 다 내려온다.
+    expect(text(write).endsWith("\x1b[<65;1;1M".repeat(520) + "\x1b[1;5F\x1c")).toBe(true);
+    await Bun.sleep(50);
+    expect(f.sent).toHaveLength(0);
+    expect(await r.v2("claim", "third")).toMatchObject({ status: "refused", reason: "terminal_lease_other" });
+    expect((await r.v2("release", "typist")).status).toBe("applied");
+    await until(() => f.sent.length === 1);
+  });
+  test("a reader who starts typing with the same lease is no longer moved aside", async () => {
+    const f = await fixture(), r = await reader(f); await r.open();
+    const typing = await r.manager.prepare(f.member.id, new URL(`http://localhost/?mode=control&lease=${r.claimed.leaseId}`));
+    expect(r.events.at(-1)).toMatchObject({ type: "closed", reason: "replaced" });
+    expect(await r.v2("claim", "other")).toMatchObject({ status: "refused", reason: "terminal_lease_other" });
+    await typing.close();
+  });
+  test("answering an approval moves a reader aside, and leaves someone typing alone", async () => {
+    const f = await fixture(), r = await reader(f); await r.open();
+    let held: unknown;
+    const answer = spyOn(f.runner, "answerApproval").mockImplementation(async () => { held = f.store.inputState(f.member.id).lease; return { ok: true } as any; });
+    try {
+      await f.orch.answerApproval(f.member.id, { fingerprint: "f", option: 1 });
+      expect(held).toBeNull();
+      expect(r.events.at(-1)).toMatchObject({ type: "closed", reason: "lease_ended" });
+      expect((await r.v2("claim", "typist")).status).toBe("applied");
+      await f.orch.answerApproval(f.member.id, { fingerprint: "f", option: 1 });
+      expect(held).toMatchObject({ claimId: "typist" });
+    } finally { answer.mockRestore(); }
+  });
+  test("a repaint whose first bytes arrive while the observer closes does not outlive it", async () => {
+    const f = await fixture();
+    const manager = new TerminalStreams(f.config, f.store, f.orch); cleanups.push(() => manager.close());
+    const stream = await manager.prepare(f.member.id, new URL("http://localhost/?mode=observe")) as any;
+    let output = "";
+    stream.open({ send: () => {}, sendBinary: (bytes: Uint8Array) => { output += Buffer.from(bytes).toString(); }, ping: () => {}, close: () => {}, getBufferedAmount: () => 0 });
+    await until(() => output.includes("hello"));
+    const next = stream.repainting = stream.spawnObserver();
+    const closing = stream.close();
+    stream.observed(next, Buffer.from("late"));
+    await closing;
+    expect(alive(next.pid)).toBe(false);
+  });
   test("integer size parsing", () => {
     expect(terminalSize(-5,999)).toEqual({cols:40,rows:200});
     for (const value of ["1.2","no",NaN,Infinity]) expect(()=>terminalSize(value,24)).toThrow();

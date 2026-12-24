@@ -78,6 +78,18 @@ struct TerminalPan {
         let rest = (lines - CGFloat(above)) * row
         remainder = rest < 0.01 * row ? 0 : rest
     }
+    /// 고른 글자의 끝(칸)을 손가락으로 잡았는가. 손끝이 칸보다 커서 화면에서 28pt 까지 잡은 것으로 본다.
+    static func grabs(_ point: CGPoint, cell: CGSize, zoom: CGFloat, ends: [(col: Int, row: Int)]) -> Bool {
+        let reach = 28 / max(zoom, 0.1)
+        return ends.contains {
+            abs(point.x - CGFloat($0.col) * cell.width) <= reach && abs(point.y - (CGFloat($0.row) + 0.5) * cell.height) <= reach
+        }
+    }
+    /// 끄는 동안 지난 줄이 늘었다(+)거나 지워졌다(−). 보던 줄과 줄 사이 거리를 그대로 두어, 새 출력이 이어져도 끈 만큼만 움직인다.
+    mutating func grow(_ lines: Int, past: Int) {
+        above = min(max(0, above + lines), max(0, past))
+        if above >= past { remainder = 0 }
+    }
     /// d: 손가락이 움직인 만큼(오른쪽·아래가 +). past: 볼 수 있는 지난 줄 수(CLI 만 아는 경우는 nil). 돌려주는 값은 지난 내용 쪽(+)으로 넘길 줄 수.
     mutating func move(_ d: CGVector, limit: CGPoint, row: CGFloat, past: Int?) -> Int {
         guard row > 0, d.dx.isFinite, d.dy.isFinite else { return 0 }
@@ -109,18 +121,33 @@ struct TerminalWheelEdge {
     private var text: String?
     private var reached = 0
     private var moved = false
+    /// 끝이라고 보고 버린 줄 수. 화면이 늦게라도 움직이면 되살린다.
+    private var dropped: Int?
+    var awaitsLatePaint: Bool { dropped != nil }
     static let wait: Duration = .milliseconds(700)
+    /// 읽기 연결로 보낸 휠은 서버와 CLI 를 거쳐 보기 연결의 화면으로 돌아온다.
+    static let readingWait: Duration = .milliseconds(1800)
+    /// 버린 뒤 늦은 화면을 기다리는 시간.
+    static let lateWait: Duration = .seconds(2)
     /// 휠을 보내기 직전의 화면(맨 아래에서 처음 올릴 때만 새로 기억한다).
     mutating func sending(over current: @autoclosure () -> String, above: Int) {
         if text == nil || above == 0 { text = current(); reached = 0 }
-        moved = false
+        moved = false; dropped = nil
     }
-    mutating func painted(_ current: String, above: Int) {
-        guard text != nil, current != text else { return }
-        text = current; reached = above; moved = true
+    /// 버린 줄을 되살려야 하면 그 줄 수를 돌려준다.
+    @discardableResult mutating func painted(_ current: String, above: Int) -> Int? {
+        guard text != nil, current != text else { return nil }
+        let late = dropped
+        text = current; reached = late ?? above; moved = true; dropped = nil
+        return late
     }
     /// 잠시 지난 뒤에 볼 올린 줄 수.
-    func settled(above: Int, up: Bool) -> Int { moved ? above : up ? min(above, reached) : 0 }
+    mutating func settle(above: Int, up: Bool) -> Int {
+        let kept = moved ? above : up ? min(above, reached) : 0
+        dropped = up && kept < above ? above : nil
+        return kept
+    }
+    mutating func forgetLatePaint() { dropped = nil }
     mutating func reset() { self = Self() }
 }
 
@@ -150,9 +177,9 @@ struct TerminalWheelDrag {
         // UIScrollView 의 기본 감속(1ms 마다 0.998).
         return (velocity * seconds, velocity * pow(0.998, seconds * 1000))
     }
-    /// 맨 아래로 돌릴 때 보낼 휠 횟수. 뒤에 ctrl+End 를 함께 보내므로 다 세지 않아도 된다.
+    /// 맨 아래로 돌릴 때 보낼 휠 횟수. 뒤에 ctrl+End 를 함께 보내지만, 그 키를 모르는 CLI 는 휠로만 내려간다.
     var returnLines: Int { Self.returnLines(above: above) }
-    static func returnLines(above: Int) -> Int { min(above + 20, 200) }
+    static func returnLines(above: Int) -> Int { min(above + 20, 2_000) }
     /// CLI 가 알아듣는 휠(SGR 64 위·65 아래). column·row 는 0부터.
     static func wheel(_ lines: Int, column: Int, row: Int) -> Data {
         Data(String(repeating: "\u{1b}[<\(lines > 0 ? 64 : 65);\(column + 1);\(row + 1)M", count: abs(lines)).utf8)

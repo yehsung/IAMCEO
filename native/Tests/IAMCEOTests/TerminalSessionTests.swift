@@ -97,6 +97,53 @@ import SwiftUI
         await network.close()
     }
 
+    /// 끊겼다 다시 붙으면 어디까지 올렸는지 알 수 없다. 맨 아래로 돌려 끝내고 조작권을 놓는다.
+    func testReattachingWhileReadingEndsAtTheBottom() async throws {
+        let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
+        let store = await connectedStore(network), member = try XCTUnwrap(store.members.first)
+        var connects = 0, heldSent = 0, ended: [Bool] = [], sent = Data()
+        let client = TerminalStreamClient(messageSender: { if case .data(let bytes) = $0 { sent += bytes } })
+        var timing = TerminalReader.Timing(); timing.give = .seconds(20)
+        let reader = TerminalReader(client: client, timing: timing, connect: { _, _, _, _ in connects += 1 })
+        reader.attach(store: store, member: member); reader.onEnded = { ended.append($0) }; reader.onHeldSent = { heldSent += 1 }
+        reader.rest(above: 3); reader.turn(3, grid: (100, 30))
+        try await waitWhile { connects == 0 }
+        XCTAssertEqual(heldSent, 0)
+        client.accept(.ready(mode: .control, cols: 100, rows: 30, expiresAt: nil))
+        XCTAssertEqual(heldSent, 1, "모아 둔 휠은 이제 나갔다. 화면이 움직였는지는 이때부터 본다")
+        client.accept(.ready(mode: .control, cols: 100, rows: 30, expiresAt: nil))
+        try await waitWhile { reader.phase != .idle }
+        XCTAssertEqual(ended, [true]); XCTAssertEqual(reader.notice, "연결이 끊겨 맨 아래로 돌아왔습니다.")
+        // 이 서버는 읽기 연결을 모른다: 앱이 휠과 ctrl+End 로 돌려놓는다.
+        XCTAssertNotNil(sent.range(of: TerminalWheelDrag.wheel(-23, column: 50, row: 15) + TerminalWheelDrag.jumpToBottom))
+        XCTAssertEqual(server.read { $0.terminalBodies.compactMap { $0["action"] as? String } }, ["claim", "release"])
+        reader.dispose(); store.disconnect()
+        await network.close()
+    }
+
+    /// 재현: 결재 답이나 서버가 넣는 지시는 대표의 글이 아니라, 기다려도 읽기가 60초를 다 채웠다.
+    func testAnyWaitingDeliveryShortensAnIdleRead() async throws {
+        let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
+        server.change {
+            $0.state.deliveryNotices = DeliveryNotices(version: 2, members: [MemberDeliverySummary(memberId: "m", undeliveredCount: 1, unknownCount: 0, deliveringCount: 0,
+                checkingCount: 0, needsOwnerCount: 0, waitingBehindCount: 0, oldestAt: nil, reasons: [], waitReason: "manual_control")],
+                unassigned: UnassignedDeliverySummary(undeliveredCount: 0, unknownCount: 0, needsOwnerCount: 0))
+        }
+        let store = await connectedStore(network), member = try XCTUnwrap(store.members.first)
+        XCTAssertEqual(store.deliverySummary(memberID: "m")?.waitReason, "manual_control"); XCTAssertTrue(store.messages.isEmpty)
+        var connects = 0
+        let client = TerminalStreamClient(messageSender: { _ in })
+        var timing = TerminalReader.Timing(); timing.give = .seconds(20); timing.idleWaiting = .milliseconds(50)
+        let reader = TerminalReader(client: client, timing: timing, connect: { _, _, _, _ in connects += 1 })
+        reader.attach(store: store, member: member)
+        reader.rest(above: 3); reader.turn(3, grid: (100, 30))
+        try await waitWhile { connects == 0 }
+        client.accept(.ready(mode: .control, cols: 100, rows: 30, expiresAt: nil))
+        try await waitWhile { reader.phase != .idle } // 기다리는 것이 없으면 60초다.
+        reader.dispose(); store.disconnect()
+        await network.close()
+    }
+
     func testMacInactiveGraceKeepsLeaseUntilThreeMinutesAndShowsStatus() async throws {
         let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
         let store = await connectedStore(network), member = try XCTUnwrap(store.members.first)

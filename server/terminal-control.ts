@@ -162,7 +162,36 @@ export class TerminalControl {
 
   /** 터미널 조작(입력·키·조작권)을 처리하는 중인 직원. 그동안 전달·보관·설정 변경을 미룬다. */
   readonly terminalMutations = new Set<string>();
-  async terminalControl(memberId: string, action: TerminalControlAction): Promise<TerminalControlResult> {
+  /** 앞의 조작(놓기는 읽던 화면을 맨 아래로 돌리느라 2초 넘게 걸리기도 한다)이 끝나기를 잠깐 기다린다. */
+  private async settled(memberId: string): Promise<void> {
+    const deadline = performance.now() + 3000;
+    while (this.terminalMutations.has(memberId) && performance.now() < deadline) await Bun.sleep(20);
+  }
+
+  /** 지난 내용을 보려고 받은 조작권(직원 → leaseId). 직접 입력과 달리 다른 기기의 입력 시작과 승인 답에 자리를 내준다. */
+  private readonly readingLeases = new Map<string, string>();
+  /** 읽던 조작권으로 입력을 시작했다. 이제 자리를 내주지 않는다. */
+  noteTerminalInputStarted(memberId: string): void { this.readingLeases.delete(memberId); }
+  /**
+   * 지난 내용을 보던 기기가 있으면 그 화면을 맨 아래로 돌리고 조작권을 놓게 한다. 놓았으면 true.
+   * 기다리던 지시가 부른 쪽의 일보다 먼저 들어가지 않게 여기서는 펌프를 돌리지 않는다. 부른 쪽이 마친 뒤 resumeAfterReading 을 부른다.
+   */
+  async yieldReading(memberId: string): Promise<boolean> {
+    if (!this.readingLeases.has(memberId)) return false;
+    await this.settled(memberId);
+    const leaseId = this.readingLeases.get(memberId);
+    const member = this.store.getMember(memberId);
+    if (!leaseId || !member || this.port.runnerOf(member).terminalLease?.(memberId)?.leaseId !== leaseId) return false;
+    try { await this.control(memberId, { action: "release", leaseId }, false); return true; }
+    catch { return false; }
+  }
+  resumeAfterReading(memberId: string): void {
+    if (this.store.listPending(memberId).length > 0) void this.port.pump(memberId);
+  }
+
+  terminalControl(memberId: string, action: TerminalControlAction): Promise<TerminalControlResult> { return this.control(memberId, action, true); }
+  /** resume: 놓은 뒤 기다리던 지시를 바로 이어 간다. */
+  private async control(memberId: string, action: TerminalControlAction, resume: boolean): Promise<TerminalControlResult> {
     const member = this.store.requireMember(memberId);
     if (member.backend !== "core") throw new ApiError(409, "core 터미널만 조작할 수 있습니다", "TERMINAL_REFUSED");
     if (action.action !== "release") {
@@ -182,6 +211,8 @@ export class TerminalControl {
       if (previousLease && (action.action === "release" || (action.action === "claim" && result.leaseId !== previousLease.leaseId))) {
         await Promise.all([...this.terminalLeaseListeners].map(ended => ended(memberId, previousLease.leaseId)));
       }
+      if (action.action === "claim" && action.reading && result.leaseId) this.readingLeases.set(memberId, result.leaseId);
+      else this.readingLeases.delete(memberId);
       return result;
     } catch (e) {
       // 넓은 코드 TERMINAL_REFUSED 는 출시된 앱이 보므로 그대로 두고, 실행 엔진의 좁은 사유(core_terminal_missing 등)를 reason 으로 더한다.
@@ -189,7 +220,7 @@ export class TerminalControl {
       throw e;
     } finally {
       this.terminalMutations.delete(memberId);
-      if (action.action === "release" && this.store.listPending(memberId).length > 0) void this.port.pump(memberId);
+      if (resume && action.action === "release") this.resumeAfterReading(memberId);
     }
   }
 
@@ -268,22 +299,35 @@ export class TerminalControl {
     const existing = this.store.getOperation(request.operationId);
     const receipt = this.store.beginOperation({ operationId: request.operationId, kind: "terminal_control", projectId: member.projectId, memberId, request }) as OperationReceipt<"terminal_control">;
     if (existing || receipt.status !== "pending") return receipt;
-    let attempted = false;
+    let attempted = false, yielded = false;
     try {
+      const reading = request.action === "claim" && request.purpose === "read";
+      // 조작권을 놓는 중이면 조작권 기록은 이미 비었어도 처리는 끝나지 않았다. 잠깐 기다렸다 판단한다.
+      if (request.action === "claim" || request.action === "release") await this.settled(memberId);
       if (request.action !== "release") this.port.requireActive(this.store.requireProject(member.projectId));
-      const generation = this.store.memberRevisions(memberId).sessionGeneration;
-      if (generation !== request.expectedSessionGeneration) throw new ApiError(409, "세션 세대가 변경되었습니다", "session_generation_changed");
+      const current = () => {
+        const generation = this.store.memberRevisions(memberId).sessionGeneration;
+        if (generation !== request.expectedSessionGeneration) throw new ApiError(409, "세션 세대가 변경되었습니다", "session_generation_changed");
+        return generation;
+      };
+      let generation = current();
+      const holder = this.store.inputState(memberId).lease;
+      if (request.action === "claim" && !reading && holder && holder.claimId !== request.claimId) {
+        yielded = await this.yieldReading(memberId);
+        if (yielded) generation = current();
+      }
       const lease = this.store.inputState(memberId).lease;
       if (request.action === "claim" && lease && lease.claimId !== request.claimId) throw new ApiError(409, "다른 조작권이 있습니다", "terminal_lease_other");
       if (request.action !== "claim" && (!lease || lease.claimId !== request.claimId || lease.identity.terminalId !== member.paneId)) throw new ApiError(409, "조작권이 만료되었거나 바뀌었습니다", "terminal_lease_expired");
       if ((request.action === "input" || request.action === "key") && request.inputSequence !== lease!.lastInputSequence + 1) throw new ApiError(409, "입력 순번이 변경되었습니다", "terminal_input_sequence_stale");
       attempted = true;
-      const result = await this.terminalControl(memberId, { action: request.action, leaseId: lease?.leaseId ?? request.claimId, ...(request.action === "input" ? { text: request.text } : request.action === "key" ? { key: request.key } : {}) });
+      const result = await this.terminalControl(memberId, { action: request.action, leaseId: lease?.leaseId ?? request.claimId, ...(reading ? { reading } : request.action === "input" ? { text: request.text } : request.action === "key" ? { key: request.key } : {}) });
       return this.store.finishOperation({ ...receipt, status: "applied", result: { memberId, action: request.action, claimId: request.claimId, sessionGeneration: generation, ...result, ...((request.action === "input" || request.action === "key") ? { inputSequence: request.inputSequence } : {}) } }) as OperationReceipt<"terminal_control">;
     } catch (error) {
-      const unknown = attempted && !(error instanceof ApiError && error.code === "TERMINAL_REFUSED");
+      // terminal_busy 는 엔진에 닿기 전의 거절이다. '결과 모름'으로 두면 앱이 그 작업을 확인하느라 다음 조작을 최대 10분 막는다.
+      const unknown = attempted && !(error instanceof ApiError && (error.code === "TERMINAL_REFUSED" || error.code === "terminal_busy"));
       return this.store.finishOperation({ ...receipt, status: unknown ? "unknown" : "refused", code: unknown ? "TERMINAL_UNKNOWN" : "TERMINAL_REFUSED", error: (error as Error).message.slice(0, 500), ...receiptReason(error, "TERMINAL_REFUSED") }) as OperationReceipt<"terminal_control">;
-    }
+    } finally { if (yielded) this.resumeAfterReading(memberId); }
   }
 }
 

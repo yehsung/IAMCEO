@@ -116,6 +116,9 @@ struct TerminalView: View {
                     #if os(iOS)
                     .overlay(alignment: .bottomTrailing) { if !following, !missingTerminal { bottomButton } }
                     #endif
+                    .overlay(alignment: .top) {
+                        if !missingTerminal, !controlling, !session.starting, let notice = session.reader.notice { readerNotice(notice) }
+                    }
                     .background(TerminalColors.background)
                     .clipShape(RoundedRectangle(cornerRadius: CERadius.r(12)))
                     .overlay { RoundedRectangle(cornerRadius: CERadius.r(12)).strokeBorder(CE.line) }
@@ -169,12 +172,6 @@ struct TerminalView: View {
                     .ceSecondaryButton().controlSize(.small).accessibilityLabel("터미널 맨 아래로")
             }
             #endif
-            #if os(iOS)
-            if !controlling, !session.starting, session.reader.refused {
-                Button("대화 보기") { dismiss(); router.openChat(store.chatTarget(forMember: current)) }
-                    .ceSecondaryButton().controlSize(.small)
-            }
-            #endif
             if offersReconnect(now: now) {
                 Button("다시 연결") { session.userReconnect(store: store, member: member) }
                     .ceSecondaryButton().controlSize(.small).disabled(session.ending)
@@ -196,13 +193,31 @@ struct TerminalView: View {
         if controlling { return TerminalPresentation.controlStatus(expiresAt: store.terminalLeases[member.id]?.expiresAt, now: now) }
         if session.waitingForServer { return String(localized: "서버에 연결하는 중…") }
         if session.reader.phase == .reading || session.reader.slow { return TerminalPresentation.readingStatus(opening: session.reader.phase == .opening) }
-        if let notice = session.reader.notice { return notice }
         if let status = session.inputEndedStatus { return status }
         switch client.state {
         case .connecting: return String(localized: "보기 연결 중…")
         case let .closed(_, message): return friendlyError(TerminalPresentation.message(message ?? String(localized: "연결이 끊겼습니다")))
         default: return TerminalPlatform.current.observeHint
         }
+    }
+
+    /// 지난 내용을 볼 수 없는 까닭. 상태 줄에 두면 줄이 늘어 보던 화면이 밀렸다가 돌아온다.
+    private func readerNotice(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            Text(text).font(CEFont.note).foregroundStyle(TerminalColors.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+            if session.reader.refused {
+                Button { dismiss(); router.openChat(store.chatTarget(forMember: current)) } label: { Text("대화 보기").font(.subheadline.weight(.semibold)) }
+                    .systemGlassButton().buttonBorderShape(.capsule).controlSize(.small)
+            }
+            #endif
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(TerminalColors.background.opacity(0.94), in: RoundedRectangle(cornerRadius: CERadius.r(10)))
+        .overlay { RoundedRectangle(cornerRadius: CERadius.r(10)).strokeBorder(TerminalColors.ink2.opacity(0.35)) }
+        .padding(10)
+        .environment(\.colorScheme, .dark)
     }
 
     #if os(iOS)

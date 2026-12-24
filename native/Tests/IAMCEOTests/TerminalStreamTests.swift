@@ -71,6 +71,51 @@ final class TerminalStreamTests: XCTestCase {
         client.dispose()
     }
 
+    /// 읽던 연결이 끊기면 서버가 CLI 를 맨 아래로 돌린다. 다시 붙으면 앱만 올라가 있는 것으로 안다.
+    @MainActor func testADroppedReadingStreamEndsInsteadOfReattaching() async throws {
+        let network = try IsolatedTestNetwork { _ in IsolatedTestHTTPReply(status: 503) }
+        for (failsFirst, expected) in [(false, 2), (true, 3)] { // 붙기 전의 실패는 한 번 다시 해 본다.
+            var receives = 0
+            let client = TerminalStreamClient(session: network.session, receiveMessage: { _ in
+                receives += 1
+                if receives == (failsFirst ? 2 : 1) { return .string(#"{"type":"ready","mode":"control","cols":100,"rows":30}"#) }
+                throw URLError(.networkConnectionLost)
+            })
+            let done = expectation(description: "reading ended")
+            client.onControlEnded = { done.fulfill() }
+            client.connect(api: network.makeAPIClient(), memberID: "m", mode: .control, leaseID: "lease", sizePolicy: .core, purpose: .reading(announced: true))
+            await fulfillment(of: [done], timeout: 5)
+            XCTAssertEqual(receives, expected)
+            client.dispose()
+        }
+        await network.close()
+    }
+
+    /// 재현: 위를 보는 중 다른 기기가 크기를 바꿔 화면을 다시 받으면 가장 오래된 지난 줄로 튀었다.
+    @MainActor func testARepaintKeepsTheLineBeingRead() async throws {
+        #if os(macOS)
+        let client = TerminalStreamClient()
+        var following = true
+        let parent = TerminalRepresentable(client: client, mode: .observe, cols: 100, rows: 30,
+            following: Binding(get: { following }, set: { following = $0 }), onPendingInput: { _ in }, onSize: { _,_ in })
+        let coordinator = TerminalSurfaceCoordinator(parent)
+        let host = TerminalSurfaceHost(frame: CGRect(x: 0, y: 0, width: 800, height: 500), coordinator: coordinator)
+        coordinator.host = host
+        defer { host.teardown(); client.dispose() }
+        func lines(_ range: Range<Int>) -> Data { Data(range.map { "history \($0)\r\n" }.joined().utf8) }
+        func top() -> String? { host.terminal.getTerminal().getLine(row: 0)?.translateToString(trimRight: true) }
+        host.feed(lines(0..<350)); host.followCursor()
+        coordinator.performUserScroll { host.terminal.scroll(toPosition: 0.5) }
+        XCTAssertFalse(following)
+        let reading = try XCTUnwrap(top())
+        host.feed(TerminalStreamClient.repaintPrefix + Data("\u{1b}[H\u{1b}[2J".utf8) + lines(0..<40))
+        try await Task.sleep(for: .milliseconds(40))
+        host.feed(lines(40..<350))
+        try await waitWhile { top() != reading }
+        XCTAssertFalse(following)
+        #endif
+    }
+
     @MainActor func testControlRefusalDoesNotRetryOrHideServerGuidance() async throws {
         let reason = "다른 기기에서 입력 중입니다"
         let network = try IsolatedTestNetwork { _ in

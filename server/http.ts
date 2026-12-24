@@ -545,7 +545,7 @@ const FreshSessionSchema = z.strictObject({ operationId: operationIdSchema, expe
 const terminalIdentity = { operationId: operationIdSchema, expectedSessionGeneration: revision, claimId: z.string().min(1).max(256) };
 const terminalKey = z.enum(["enter", "up", "down", "esc", "tab", "ctrl+c", "backspace"]);
 const TerminalControlV2Schema = z.discriminatedUnion("action", [
-  z.strictObject({ ...terminalIdentity, action: z.literal("claim") }),
+  z.strictObject({ ...terminalIdentity, action: z.literal("claim"), purpose: z.literal("read").optional() }),
   z.strictObject({ ...terminalIdentity, action: z.literal("release") }),
   z.strictObject({ ...terminalIdentity, action: z.literal("input"), inputSequence: revision, text: z.string().min(1).max(131072) }),
   z.strictObject({ ...terminalIdentity, action: z.literal("key"), inputSequence: revision, key: terminalKey }),

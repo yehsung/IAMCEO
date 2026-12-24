@@ -11508,6 +11508,17 @@
         }
       }
     },
+    "지난 내용 보기가 끝나 맨 아래로 돌아왔습니다." : {
+      "comment" : "0.4.0 터미널: 다른 기기가 입력을 시작했거나 승인에 답해 지난 내용 보기를 끝냄",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viewing earlier output ended, so the view returned to the bottom."
+          }
+        }
+      }
+    },
     "연결이 끊겨 맨 아래로 돌아왔습니다." : {
       "comment" : "0.4.0 터미널: 지난 내용 보기와 연결 기다림",
       "localizations" : {

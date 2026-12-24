@@ -28,6 +28,8 @@ const CLEAR_HISTORY = Buffer.from("\x18\x1b[3J");
 /** 지난 내용 보기(purpose=read)가 보낼 수 있는 것: 마우스 휠(SGR 64·65)과 '맨 아래로'(ctrl+End). 나머지는 버린다. */
 const READING_INPUT = /\x1b\[<(64|65);\d{1,4};\d{1,4}M|\x1b\[1;5F/g;
 const JUMP_TO_BOTTOM = "\x1b[1;5F";
+/** 닫을 때 내릴 휠의 한도(약 25KB). ctrl+End 를 모르는 CLI 는 휠로만 내려간다. */
+const RETURN_LINES = 2000;
 /** 읽는 연결은 출력을 버려 붙을 때의 물음(ESC[c)에 답할 화면이 없다. 답이 없으면 엔진이 첫 입력을 0.6초 붙든다. */
 const DEVICE_ATTRIBUTES = "\x1b[?62;22c";
 /** 앱이 놓지 않은 읽기를 닫는 시간. 앱은 60초(VoiceOver 는 180초) 동안 손대지 않으면 스스로 끝낸다. */
@@ -166,6 +168,7 @@ export class TerminalStreams {
         // Only an authenticated current lease holder may replace an orphan.
         await Promise.all([...this.streams].filter(s => s !== stream && s.memberId === memberId && s.mode === "control").map(s => s.replace()));
         stream.requireLease(true);
+        if (!stream.reading) this.orch.noteTerminalInputStarted?.(memberId);
       }
       await this.restore(memberId);
       const peers = [...this.streams].filter(s => s.memberId === memberId && s.mode === mode);
@@ -301,11 +304,14 @@ export class TerminalStream {
     }).catch(() => { if (this.proc === proc) void this.close("error", "터미널 연결이 끝났습니다"); });
   }
   private observed(proc: Subprocess, bytes: Uint8Array): void {
+    if (this.ended) return; // 닫는 중에 새 보기로 바꾸면 close 가 잡아 둔 앞의 것만 끝나고 새것이 남는다.
     if (proc === this.repainting) {
       const old = this.proc;
       this.proc = proc; this.repainting = undefined;
       if (old) this.retire(old);
-      this.output(CLEAR_HISTORY);
+      // 한 묶음으로 보낸다. 나누면 0.3.4 앱은 비운 화면의 첫 줄을 보던 자리로 기억해, 위를 보던 사람이 가장 오래된 줄로 튄다.
+      this.output(Buffer.concat([CLEAR_HISTORY, bytes]));
+      return;
     } else if (this.proc && proc !== this.proc) return; // 물러난 보기의 늦은 글
     this.output(bytes);
   }
@@ -349,6 +355,8 @@ export class TerminalStream {
       this.lastSizeCheck = 0;
       this.sendText({ type: "ready", mode: this.mode, ...this.size, ...(this.mode === "control" ? { expiresAt: this.expiresAt } : {}) });
       if (this.mode === "control") {
+        // 읽기 조작권은 짧게 받는다. 연결이 붙었으니 이어 간다.
+        if (this.reading) try { this.renew(0); } catch (error) { this.fail(error); return; }
         this.owner.refreshObservers(this.memberId);
         const pending = this.pendingInput; this.pendingInput = Buffer.alloc(0);
         if (pending.length) this.queueInput(pending);
@@ -464,7 +472,7 @@ export class TerminalStream {
   /** 읽던 연결이 어떤 까닭으로 닫혀도 CLI 화면을 맨 아래로 돌린다. 올라간 채 두면 입력칸이 가려져 지시가 들어가지 않는다. */
   private returnToBottom(): void {
     if (!this.reading || !this.wheeled) return;
-    this.terminal?.write(`\x1b[<65;${this.wheelAt}M`.repeat(this.wheelAbove ? Math.min(this.wheelAbove + 20, 200) : 0) + JUMP_TO_BOTTOM);
+    this.terminal?.write(`\x1b[<65;${this.wheelAt}M`.repeat(this.wheelAbove ? Math.min(this.wheelAbove + 20, RETURN_LINES) : 0) + JUMP_TO_BOTTOM);
   }
   private resizePTY(): void {
     this.terminal?.resize(this.size.cols, this.size.rows);

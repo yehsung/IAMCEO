@@ -39,6 +39,8 @@ final class TerminalReader {
     private(set) var refused = false
     /// 읽기가 끝나 화면이 맨 아래로 돌아갔다(false 면 시작하지 못했다).
     @ObservationIgnored var onEnded: ((_ returned: Bool) -> Void)?
+    /// 조작권을 기다리는 동안 모은 휠이 이제 나갔다. 화면이 움직였는지는 이때부터 본다.
+    @ObservationIgnored var onHeldSent: (() -> Void)?
     let client: TerminalStreamClient
     @ObservationIgnored private let connect: Connect
     @ObservationIgnored private let timing: Timing
@@ -65,6 +67,7 @@ final class TerminalReader {
     }
 
     private static let failed = String(localized: "지난 내용을 불러오지 못했습니다. 잠시 뒤 다시 스크롤해 주세요.")
+    private static let dropped = String(localized: "연결이 끊겨 맨 아래로 돌아왔습니다.")
     var active: Bool { phase == .opening || phase == .reading }
 
     func attach(store: AppStore, member: Member) {
@@ -76,9 +79,13 @@ final class TerminalReader {
         }
         client.onControlEnded = { [weak self] in
             guard let self, self.active else { return }
-            if case .closed(reason: "lease_ended", message: _) = self.client.state, let store = self.store, let member = self.member,
-               let id = self.leaseID, store.terminalLeases[member.id]?.leaseId == id { store.terminalStreamLeaseEnded(memberID: member.id) }
-            Task { await self.finish(notice: String(localized: "연결이 끊겨 맨 아래로 돌아왔습니다.")) }
+            var notice = Self.dropped
+            if case .closed(reason: "lease_ended", message: _) = self.client.state {
+                notice = String(localized: "지난 내용 보기가 끝나 맨 아래로 돌아왔습니다.") // 다른 기기가 입력을 시작했거나 승인에 답했다.
+                if let store = self.store, let member = self.member, let id = self.leaseID,
+                   store.terminalLeases[member.id]?.leaseId == id { store.terminalStreamLeaseEnded(memberID: member.id) }
+            }
+            Task { await self.finish(notice: notice) }
         }
     }
 
@@ -165,12 +172,14 @@ final class TerminalReader {
     }
 
     private func ready() {
+        // 읽던 중에 다시 붙었다(옛 서버). 끊긴 사이의 휠은 버려져 어디를 보는지 모른다. 맨 아래로 돌려 끝낸다.
+        if phase == .reading { Task { await finish(notice: Self.dropped) }; return }
         guard phase == .opening else { return }
         limitTask?.cancel(); limitTask = nil
         phase = .reading; slow = false
         if let store, let member, let expiry = client.expiresAt { store.updateTerminalStreamLease(memberID: member.id, expiresAt: expiry) }
         let lines = pending; pending = 0
-        if lines != 0 { send(lines) } else { scheduleEnd() }
+        if lines != 0 { send(lines); onHeldSent?() } else { scheduleEnd() }
     }
     private func send(_ lines: Int) {
         client.cliScrolledUp = true
@@ -218,6 +227,9 @@ final class TerminalReader {
     /// 이 조작 때문에 기다리는 지시가 보이는가.
     private var instructionsWaiting: Bool {
         guard let store, let member else { return false }
+        // 결재 답이나 서버가 넣는 지시처럼 글이 아닌 전달은 요약에만 있다.
+        if let summary = store.deliverySummary(memberID: member.id),
+           summary.waitReason == "manual_control" || summary.waitReasons?.contains(where: { $0.waitReason == "manual_control" }) == true { return true }
         return store.messages.contains { $0.deliveryInfo?.contains { $0.memberId == member.id && $0.waitReason == "manual_control" } == true }
     }
 
@@ -227,6 +239,12 @@ final class TerminalReader {
         limitTask?.cancel(); limitTask = nil; restTask?.cancel(); restTask = nil
     }
 
+    /// ctrl+End 를 모르는 CLI 는 휠로만 내려간다.
+    private func scrollBack(_ above: Int) {
+        guard above > 0 else { return }
+        client.send(TerminalWheelDrag.wheel(-TerminalWheelDrag.returnLines(above: above), column: cell.column, row: cell.row))
+    }
+
     /// 맨 아래로 돌리고 조작권을 놓는다.
     func finish(notice: String? = nil, returned: Bool = true) async {
         guard active, let store, let member else { return }
@@ -234,12 +252,12 @@ final class TerminalReader {
         let background = ShortBackgroundTask("Finish reading terminal")
         defer { background.end() }
         #endif
-        let owner = owner, announced = announced
+        let owner = owner, announced = announced, above = above
         end(); phase = .closing
         let token = request
         show(notice); onEnded?(returned)
         // 새 서버는 연결이 닫히면 떼기 전에 스스로 맨 아래로 돌린다.
-        if !announced { await client.returnCLIToBottom() }
+        if !announced { scrollBack(above); await client.returnCLIToBottom() }
         if request == token { client.close() }
         if let owner { _ = await store.releaseTerminalSession(member, owner: owner) }
         guard request == token, phase == .closing else { return }
@@ -257,14 +275,14 @@ final class TerminalReader {
             return nil
         }
         let lease = phase == .reading ? leaseID : nil
-        if lease != nil, !announced { client.send(TerminalWheelDrag.jumpToBottom) }
+        if lease != nil, !announced { scrollBack(above); client.send(TerminalWheelDrag.jumpToBottom) }
         if lease == nil { client.close() }
         end(); onEnded?(true)
         return (owner, lease)
     }
 
     func dispose() {
-        onEnded = nil; noticeTask?.cancel()
+        onEnded = nil; onHeldSent = nil; noticeTask?.cancel()
         guard phase != .idle else { client.dispose(); return }
         Task {
             await finish()

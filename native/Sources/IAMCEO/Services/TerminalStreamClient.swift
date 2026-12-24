@@ -189,6 +189,8 @@ final class TerminalStreamClient {
         for await answer in answers { return answer }
         return false
     }
+    /// 서버가 크기가 바뀐 뒤 화면을 통째로 다시 보낼 때의 첫머리(CAN, 지난 줄 비우기). server/terminal-stream.ts 의 CLEAR_HISTORY 와 같다.
+    static let repaintPrefix = Data("\u{18}\u{1b}[3J".utf8)
     static func isUnsupported(status: Int) -> Bool { [404, 405, 501].contains(status) }
     static func reconnectDelay(attempt: Int) -> Double { [1, 2, 4, 8, 15][min(4, max(0, attempt))] }
 
@@ -263,7 +265,9 @@ final class TerminalStreamClient {
                     if mode == .control {
                         // A transport failure gets one attach with the original lease.
                         // Explicit lease endings/refusals must never be retried.
-                        if !retriedControl, !(error is StreamEnded), ![401, 403, 409].contains(status) {
+                        // 읽던 연결은 서버가 끊긴 순간 CLI 를 맨 아래로 돌렸다. 다시 붙어도 이어 볼 자리가 없다.
+                        let resumable = liveSince == nil || purpose != .reading(announced: true)
+                        if resumable, !retriedControl, !(error is StreamEnded), ![401, 403, 409].contains(status) {
                             retriedControl = true
                             self.cancelPendingInput()
                             continue

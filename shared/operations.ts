@@ -141,7 +141,9 @@ export type TerminalControlRequestV2 = {
   expectedSessionGeneration: SessionGeneration;
   claimId: string;
 } & (
-  | { action: "claim" | "release"; inputSequence?: never; text?: never; key?: never }
+  /** purpose "read"(0.4.0, capabilities.terminalReading): 지난 내용을 보려는 조작권. 다른 기기가 입력을 시작하거나 승인 창에 답하면 서버가 거둔다. */
+  | { action: "claim"; purpose?: "read"; inputSequence?: never; text?: never; key?: never }
+  | { action: "release"; purpose?: never; inputSequence?: never; text?: never; key?: never }
   | { action: "input"; inputSequence: number; text: string; key?: never }
   | { action: "key"; inputSequence: number; key: TerminalKey; text?: never }
 );

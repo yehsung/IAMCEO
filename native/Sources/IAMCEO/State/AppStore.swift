@@ -164,6 +164,8 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored var programsPulse: Task<Void, Never>?
     /// 0.4.0: 지금 프로젝트가 GitHub 에 올린 것과 검사 결과.
     let github = GitHubModel()
+    /// 0.4.0: 사이트 로그인 카드마다의 지금. 넣은 값은 메모리에만 있다.
+    let siteLogins = SiteLoginDesk()
     /// 0.3.0: 서버가 비서 모드를 아는가(capabilities.secretaryMode). 프로젝트 설정 창의 '비서 모드' 줄을 이것으로 보인다.
     var serverSecretaryMode = false
     /// 0.3.0: 서버가 팀장별 작업본을 아는가(capabilities.worktrees). 프로젝트 설정 창의 '팀장별 작업본' 줄을 이것으로 보인다.
@@ -706,7 +708,7 @@ final class AppStore: ProjectManagementStore {
         serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
-        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset(); recallMemory = false }
+        if !sameServer { serverHostStatus = nil; programs.reset(); github.reset(); siteLogins.reset(); recallMemory = false }
         if sameServer { settleWindowExtrasForReconnect() } else { resetWindowExtras() }
         capabilityProbeFailed = false; capabilityRecheck = false; seededBootstrap = nil; fullPassCursor = nil; lastSnapshotCursor = nil; pushRetryAttempt = 0
         receivedCursor = nil; appliedSnapshotCursor = nil; highestRelevantSeq = 0

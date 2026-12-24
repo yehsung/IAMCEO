@@ -826,7 +826,7 @@ export const SERVER_TEXTS = {
   "chat.schedule_skipped": { ko: "지난번 '{title}' 일이 아직 안 끝나서 이번에는 건너뛰었어요. 다음은 {next}에 할게요.", en: "The last '{title}' isn't finished, so I skipped this one. Next is {next}." },
   // ---- 0.4.0 대화창에서 사이트 로그인(server/site-login/sessions.ts). 카드의 글은 로그인 칸을 그리지 못하는 옛 앱이 읽는다 ----
   "card.site_login.title": { ko: "{host} 로그인이 필요해요", en: "Sign in to {host}" },
-  "card.site_login": { ko: "{name:이} 적은 까닭: {reason}\n\n서버 Mac의 Aside 브라우저에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in the Aside browser on the server Mac, then tap the button. Don't write your password in a note or in the chat." },
+  "card.site_login": { ko: "{name:이} 적은 이유: {reason}\n\n서버 Mac의 Aside 브라우저에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.", en: "{name} says it's for: {reason}\n\nSign in to **{host}** yourself in the Aside browser on the server Mac, then tap the button. Don't write your password in a note or in the chat." },
   "card.site_login.option_done": { ko: "로그인했어요", en: "I've signed in" },
   "card.site_login.option_skip": { ko: "이번엔 안 할래요", en: "Not this time" },
   "card.site_login_not_yet": { ko: "아직 로그인되지 않았어요", en: "Not signed in yet" },

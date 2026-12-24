@@ -702,7 +702,7 @@ enum ServerTextCatalog {
         case "chat.schedule_missed_many": return String(localized: "server.text.chat.schedule_missed_many", defaultValue: "예약 {count}건을 제때 하지 못했어요. 지금 할 것이 있으면 말해 주세요.")
         case "chat.schedule_skipped": return String(localized: "server.text.chat.schedule_skipped", defaultValue: "지난번 '{title}' 일이 아직 안 끝나서 이번에는 건너뛰었어요. 다음은 {next}에 할게요.")
         case "card.site_login.title": return String(localized: "server.text.card.site_login.title", defaultValue: "{host} 로그인이 필요해요")
-        case "card.site_login": return String(localized: "server.text.card.site_login", defaultValue: "{name:이} 적은 까닭: {reason}\n\n서버 Mac의 Aside 브라우저에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.")
+        case "card.site_login": return String(localized: "server.text.card.site_login", defaultValue: "{name:이} 적은 이유: {reason}\n\n서버 Mac의 Aside 브라우저에서 **{host}**에 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요.")
         case "card.site_login.option_done": return String(localized: "server.text.card.site_login.option_done", defaultValue: "로그인했어요")
         case "card.site_login.option_skip": return String(localized: "server.text.card.site_login.option_skip", defaultValue: "이번엔 안 할래요")
         case "card.site_login_not_yet": return String(localized: "server.text.card.site_login_not_yet", defaultValue: "아직 로그인되지 않았어요")

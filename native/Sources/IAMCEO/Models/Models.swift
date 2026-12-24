@@ -472,6 +472,8 @@ struct Decision: Codable, Sendable, Identifiable, Equatable {
     var change: DecisionChange? = nil
     /// 0.4.0: 추천안으로 먼저 진행. 기능을 켠 프로젝트의 카드에만 있다.
     var provisional: DecisionProvisional? = nil
+    /// 0.4.0: 대화창에서 하는 사이트 로그인. 옛 서버와 보통 결재는 nil.
+    var siteLogin: DecisionSiteLogin? = nil
 }
 extension Decision {
     init(from decoder: Decoder) throws {
@@ -527,6 +529,7 @@ extension Decision {
         itemsLead = c.lenient(String.self, forKey: ModelKey("itemsLead"))
         change = c.lenient(DecisionChange.self, forKey: ModelKey("change"))
         provisional = c.lenient(DecisionProvisional.self, forKey: ModelKey("provisional"))
+        siteLogin = c.lenient(DecisionSiteLogin.self, forKey: ModelKey("siteLogin"))
         localizeServerText()
     }
 }

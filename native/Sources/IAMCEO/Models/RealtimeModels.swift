@@ -147,6 +147,8 @@ struct CapabilityFlags: Codable, Sendable {
     var ownerMemory: Bool? = nil
     var recall: Bool? = nil
     var projectMemory: Bool? = nil
+    var siteLogin: Bool? = nil
+    var siteLoginView: Bool? = nil
 }
 /// 0.4.0: 이 서버에서 되는 새 기능. 서버가 true 로 실은 것만 켜진다. 처음 값(모두 꺼짐)은 옛 서버와 같다.
 struct ServerFeatures: Sendable, Equatable {
@@ -177,6 +179,10 @@ struct ServerFeatures: Sendable, Equatable {
     var recall = false
     /// 이 프로젝트에서 알아 둘 것.
     var projectMemory = false
+    /// 대화창에서 사이트 로그인. 꺼졌으면 Mac 에서 직접 하는 길만 보인다.
+    var siteLogin = false
+    /// 화면 보며 로그인.
+    var siteLoginView = false
 }
 extension ServerFeatures {
     init(_ flags: CapabilityFlags?) {
@@ -184,7 +190,8 @@ extension ServerFeatures {
                   changes: flags?.changes == true, mergeCards: flags?.mergeCards == true, checkpoints: flags?.checkpoints == true,
                   github: flags?.github == true, programs: flags?.programs == true, preview: flags?.preview == true, leftovers: flags?.leftovers == true,
                   briefing: flags?.briefing == true, suggestions: flags?.suggestions == true, ownerMemory: flags?.ownerMemory == true,
-                  recall: flags?.recall == true, projectMemory: flags?.projectMemory == true)
+                  recall: flags?.recall == true, projectMemory: flags?.projectMemory == true,
+                  siteLogin: flags?.siteLogin == true, siteLoginView: flags?.siteLoginView == true)
     }
 }
 

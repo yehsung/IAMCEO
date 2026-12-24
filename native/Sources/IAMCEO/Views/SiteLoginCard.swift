@@ -1,0 +1,516 @@
+import SwiftUI
+
+// MARK: - 0.4.0 대화창에서 사이트 로그인: 카드
+//
+// 비서 말풍선 아래(InlineDecisionCard), 답 시트, 결재함(DecisionCard)이 모두 이 속을 그린다. 바탕과 여백은 부르는 쪽 것이다.
+// - 주소는 서버가 실제로 열린 화면에서 읽은 것이고, 등록 도메인만 굵게 보인다. 좁거나 글자가 커도 도메인은 잘리지 않는다.
+// - 비밀번호·인증번호는 SecureField 와 모델의 메모리에만 있다. 보이게 해도 복사할 수 없는 글자로만 겹쳐 그린다.
+// - 앱이 앞에 없으면 칸을 가린다. 앱 전환 화면에 찍히지 않게.
+
+struct SiteLoginCard: View {
+    @Environment(AppStore.self) private var store
+    let decision: Decision
+    let card: DecisionSiteLogin
+    /// 부탁한 팀장. 카드에 적힌 이름(card.by)이 먼저다.
+    let who: String
+    let lockReason: String?
+
+    var body: some View {
+        if store.serverFeatures.siteLogin {
+            SiteLoginPanel(decision: decision, card: card, model: store.siteLogins.model(decision.id, card: card),
+                           who: card.by.isEmpty ? who : card.by, lockReason: lockReason)
+        } else {
+            SiteLoginManualPanel(decision: decision, card: card, who: card.by.isEmpty ? who : card.by, lockReason: lockReason)
+        }
+    }
+
+    static func succeeded(_ decision: Decision, _ card: DecisionSiteLogin) -> Bool {
+        card.state == .done || card.state == .checking || card.state != .closed && decision.choice == "done"
+    }
+}
+
+/// 끝난 로그인 카드 한 줄(대화). 답은 바꿀 수 없으므로 펼칠 것이 없다.
+struct SiteLoginFinishedRow: View {
+    let decision: Decision
+    let card: DecisionSiteLogin
+    var body: some View {
+        let done = SiteLoginCard.succeeded(decision, card)
+        Label {
+            Text(done ? card.state == .checking ? SiteLoginText.checking : SiteLoginText.done(card.host) : SiteLoginText.skipped)
+                .foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: done ? "checkmark.circle.fill" : "xmark.circle").foregroundStyle(done ? CE.success : CE.ink3)
+        }
+        .font(CEFont.meta.weight(.semibold))
+        .padding(.leading, 6).padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+        .layoutProbe("site-login.finished.\(decision.id)")
+    }
+}
+
+// MARK: 주소와 머리
+
+/// 등록 도메인만 굵은 주소. 앞부분은 줄여도 도메인은 줄이지 않는다.
+struct SiteLoginAddress: View {
+    let host: String
+    let domain: String
+    var secure = true
+
+    /// 주소를 앞부분과 도메인으로 나눈다. 끝이 도메인이 아니면 나누지 않고 모두 굵게 보인다.
+    static func parts(host: String, domain: String) -> (lead: String, domain: String) {
+        guard !domain.isEmpty, host != domain, host.hasSuffix("." + domain) else { return ("", host) }
+        return (String(host.dropLast(domain.count)), domain)
+    }
+
+    var body: some View {
+        let parts = Self.parts(host: host, domain: domain)
+        let lead = Text(verbatim: parts.lead).foregroundStyle(CE.ink2)
+        let name = Text(verbatim: parts.domain).fontWeight(.semibold).foregroundStyle(CE.ink)
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: secure ? "lock.fill" : "lock.open.fill")
+                .font(.ceSystem(size: 11, weight: .semibold)).foregroundStyle(secure ? CE.success : CE.danger)
+            ViewThatFits(in: .horizontal) {
+                (lead + name).lineLimit(1).fixedSize()
+                HStack(spacing: 0) {
+                    lead.lineLimit(1).truncationMode(.head).frame(minWidth: 18, idealWidth: 18, alignment: .trailing)
+                    name.lineLimit(1).fixedSize()
+                }
+                name.fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(CEFont.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(secure ? String(localized: "주소 \(host)") : String(localized: "안전하지 않은 주소 \(host)"))
+        .layoutProbe("site-login.address")
+    }
+}
+
+private struct SiteLoginHeader: View {
+    let title: String
+    let card: DecisionSiteLogin
+    let host: String
+    let domain: String
+    let newSite: Bool
+    let who: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(isMac ? CEFont.rowTitle : .callout.weight(.semibold)).foregroundStyle(CE.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            SiteLoginAddress(host: host, domain: domain)
+            if let from = card.from, from != host {
+                Text(String(localized: "\(from)에서 쓰는 로그인이에요")).font(CEFont.note).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+            if !card.reason.isEmpty {
+                // 팀장(AI)이 적은 말이다. 확인된 주소와 섞이지 않게 누가 적었는지 앞에 붙인다.
+                Text(String(localized: "\(who)\(particleIGa(who)) 적은 이유: \(card.reason)")).font(CEFont.note).foregroundStyle(CE.ink2)
+                    .lineSpacing(CELeading.note).fixedSize(horizontal: false, vertical: true)
+            }
+            if newSite {
+                Label("처음 로그인하는 곳이에요. 직접 시킨 일이 맞는지 주소를 확인해 주세요", systemImage: "exclamationmark.triangle")
+                    .font(CEFont.note).foregroundStyle(CE.attention).lineSpacing(CELeading.note)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct SiteLoginLineView: View {
+    let line: SiteLoginLine
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            switch line.tone {
+            case .working: ProgressView().controlSize(.small).accessibilityHidden(true)
+            case .plain: icon("info.circle", CE.ink2)
+            case .warning: icon("exclamationmark.triangle", CE.attention)
+            case .failure: icon("exclamationmark.circle", CE.danger)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.text).foregroundStyle(line.tone == .failure ? CE.danger : CE.ink)
+                if let detail = line.detail { Text(detail).foregroundStyle(CE.attention) }
+            }
+            .lineSpacing(CELeading.note).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(CEFont.note)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .layoutProbe("site-login.line")
+    }
+    private func icon(_ name: String, _ color: Color) -> some View {
+        Image(systemName: name).font(.ceSystem(size: 12, weight: .semibold)).foregroundStyle(color).accessibilityHidden(true)
+    }
+}
+
+// MARK: 단추
+
+private extension View {
+    /// 카드 폭을 다 쓰는 큰 단추. iPhone 은 결재 카드의 단추, Mac 은 보통 단추.
+    @ViewBuilder func siteLoginButton(filled: Bool) -> some View {
+        #if os(macOS)
+        if filled { ceProminentButton() } else { ceSecondaryButton() }
+        #else
+        buttonStyle(DecisionPillStyle(filled: filled))
+        #endif
+    }
+}
+private struct SiteLoginButton: View {
+    let title: String
+    var filled = false
+    var busy = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Group { if busy { ProgressView().controlSize(.small).accessibilityLabel(title) } else { Text(title) } }
+                .frame(maxWidth: isMac ? CGFloat.infinity : nil)
+        }
+        .siteLoginButton(filled: filled)
+    }
+}
+private struct SiteLoginNote: View {
+    let text: String
+    var body: some View {
+        Text(text).font(CEFont.meta).foregroundStyle(CE.ink2).lineSpacing(CELeading.meta).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: 비밀번호 칸
+
+/// 가린 칸. 눈 단추를 눌러도 입력은 SecureField 가 받고(다른 회사 키보드와 복사가 막힌다) 그 위에 글자만 겹쳐 보인다.
+struct SiteLoginSecretField: View {
+    let label: String
+    @Binding var text: String
+    /// 앱이 앞에 없거나 보내는 동안에는 보이던 글자도 가린다.
+    let concealed: Bool
+    var focused = false
+    @State private var revealed = false
+
+    var body: some View {
+        let shows = revealed && !concealed
+        HStack(spacing: 6) {
+            SecureField(label, text: $text, prompt: Text(label))
+                .foregroundStyle(shows ? Color.clear : CE.ink)
+                .tint(shows ? Color.clear : CE.accent)
+                .overlay(alignment: .leading) {
+                    if shows {
+                        Text(verbatim: text).foregroundStyle(CE.ink).lineLimit(1).truncationMode(.head)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+            Button { revealed.toggle() } label: {
+                Image(systemName: shows ? "eye.slash" : "eye").font(.ceSystem(size: 13, weight: .medium)).foregroundStyle(CE.ink2)
+                    .frame(width: 28, height: 24).contentShape(Rectangle().inset(by: isMac ? 0 : -10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(shows ? String(localized: "\(label) 가리기") : String(localized: "\(label) 보기"))
+        }
+        .ceField(focused: focused)
+        .onChange(of: concealed) { _, now in if now { revealed = false } }
+        .onChange(of: text.isEmpty) { _, empty in if empty { revealed = false } }
+        // 보이게 둔 채 잊어도 다시 가린다.
+        .task(id: revealed) {
+            guard revealed else { return }
+            try? await Task.sleep(for: .seconds(30))
+            if !Task.isCancelled { revealed = false }
+        }
+    }
+}
+
+// MARK: 카드의 속
+
+private struct SiteLoginPanel: View {
+    private enum Field: Hashable { case id, password, code }
+    @Environment(AppStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
+    let decision: Decision
+    let card: DecisionSiteLogin
+    @Bindable var model: SiteLoginModel
+    let who: String
+    let lockReason: String?
+    @FocusState private var focus: Field?
+    @State private var viewing = false
+    @State private var askingSkip = false
+    @State private var skipping = false
+
+    /// iPhone 은 앱이 앞에 있을 때만 칸을 보인다(앱 전환 화면). Mac 창은 뒤에 있어도 화면에 그대로 있어 가리지 않는다.
+    private var covered: Bool { !isMac && scenePhase != .active }
+    private var locked: Bool { lockReason != nil || store.isArchive || skipping }
+    private var canView: Bool { store.serverFeatures.siteLoginView }
+    private var idle: Bool { model.work == nil && !locked }
+    private var title: String {
+        model.stage == .code ? String(localized: "\(model.domain) 인증번호") : String(localized: "\(model.domain) 로그인")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            if model.stage == .done || model.stage == .closed {
+                finished
+            } else {
+                SiteLoginHeader(title: title, card: card, host: model.host, domain: model.domain, newSite: model.newSite && model.stage == .form, who: who)
+                if let line = model.line { SiteLoginLineView(line: line) }
+                controls
+                if let lockReason { SiteLoginNote(text: lockReason) }
+            }
+        }
+        // Mac 카드는 넓어도 칸은 읽기 좋은 폭까지만.
+        .frame(maxWidth: isMac ? 420 : .infinity, alignment: .leading)
+        .animation(nil, value: model.stage)
+        .confirmationDialog("이번에는 로그인하지 않을까요?", isPresented: $askingSkip, titleVisibility: .visible) {
+            Button("로그인하지 않기") { skip() }
+            Button("취소", role: .cancel) {}
+        } message: { Text("팀장이 로그인 없이 할 수 있는 다른 방법을 찾아요.") }
+        .modifier(SiteLoginBrowserPresentation(isPresented: $viewing, model: model))
+        .onAppear { model.appeared(); if SiteLoginPreview.opensBrowser { viewing = true } }
+        .onDisappear { model.disappeared() }
+        .onChange(of: card, initial: true) { _, now in model.adopt(now) }
+        .task(id: watchKey) {
+            guard let api = store.api, store.connectionStatus == .connected, !covered else { return }
+            await model.watch(api)
+        }
+        .onChange(of: model.stage) { old, now in
+            // 문자로 온 번호를 키보드가 바로 추천할 수 있게 한다.
+            if old == .working, now == .code { focus = .code }
+        }
+        .onChange(of: model.line?.text) { _, text in
+            if let text { outboxAnnounce(text) }
+        }
+        .layoutProbe("site-login.card.\(decision.id)")
+    }
+
+    /// 다시 이어짐, 앞으로 돌아옴, 카드가 바뀜, 물어볼 간격이 바뀜.
+    private var watchKey: String {
+        "\(store.connectionStatus.rawValue)|\(covered)|\(decision.updatedAt)|\(model.pollSeconds ?? 0)|\(store.api.map { "\(ObjectIdentifier($0).hashValue)" } ?? "")"
+    }
+
+    private func run(_ action: @escaping @MainActor (APIClient) async -> Void) {
+        guard let api = store.api, !locked else { return }
+        Task { await action(api) }
+    }
+    private func submit() {
+        guard model.canSubmit, !locked else { return }
+        focus = nil
+        run { await model.submit($0) }
+    }
+    private func skip() {
+        guard !skipping else { return }
+        skipping = true
+        model.clearSecrets()
+        Task {
+            let ok = await store.answerDecision(decision, choice: "skip", note: nil)
+            skipping = false
+            if !ok { model.report(store.errorMessage.map(friendlyError) ?? SiteLoginText.offline) }
+        }
+    }
+
+    // MARK: 단계마다
+
+    @ViewBuilder private var controls: some View {
+        switch model.stage {
+        case .form:
+            if model.confirming { confirmAddress } else { form }
+        case .code: codeForm
+        case .working: EmptyView()
+        case .page:
+            if canView { viewButton(String(localized: "화면 보며 로그인"), filled: true) } else { directSteps(prominent: true) }
+            footer(others: canView)
+        case .unsure: unsure
+        case .viewing:
+            if canView { viewButton(String(localized: "화면 이어서 보기"), filled: true) }
+            SiteLoginButton(title: String(localized: "다 했어요"), busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
+            SiteLoginButton(title: String(localized: "화면 닫기"), busy: model.work == .stop) { run { await model.stop($0) } }.disabled(!idle)
+            footer(others: false)
+        case .done, .closed: EmptyView()
+        }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 8) {
+                if model.fields.id {
+                    TextField("아이디 또는 이메일", text: $model.loginID, prompt: Text("아이디 또는 이메일"))
+                        .textContentType(.username)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.emailAddress)
+                        .submitLabel(model.fields.password ? .next : .go)
+                        #endif
+                        .focused($focus, equals: .id)
+                        .onSubmit { if model.fields.password { focus = .password } else { submit() } }
+                        .ceField(focused: focus == .id)
+                        .accessibilityLabel("아이디 또는 이메일")
+                }
+                if model.fields.password {
+                    SiteLoginSecretField(label: String(localized: "비밀번호"), text: $model.password, concealed: covered || model.work != nil, focused: focus == .password)
+                        .textContentType(.password)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.go)
+                        #endif
+                        .focused($focus, equals: .password)
+                        .onSubmit { submit() }
+                }
+            }
+            .modifier(fieldRules)
+            SiteLoginButton(title: model.fields.password ? String(localized: "로그인") : String(localized: "다음"), filled: true, busy: model.work == .submit, action: submit)
+                .disabled(!model.canSubmit || locked)
+                .layoutProbe("site-login.submit")
+            if model.fields.password {
+                SiteLoginNote(text: String(localized: "비밀번호는 비서와 팀장에게 보내지 않아요. 내 Mac의 브라우저에 한 번 넣고 지워요."))
+            }
+            footer(others: true)
+        }
+    }
+
+    private var codeForm: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SiteLoginSecretField(label: String(localized: "인증번호"), text: $model.code, concealed: covered || model.work != nil, focused: focus == .code)
+                .textContentType(.oneTimeCode)
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .submitLabel(.go)
+                #endif
+                .focused($focus, equals: .code)
+                .onSubmit { submit() }
+                .modifier(fieldRules)
+            SiteLoginButton(title: String(localized: "확인"), filled: true, busy: model.work == .submit, action: submit).disabled(!model.canSubmit || locked)
+            if canView { viewButton(String(localized: "화면 보기"), filled: false) }
+            footer(others: !canView)
+        }
+    }
+    private var fieldRules: SiteLoginFieldRules { SiteLoginFieldRules(covered: covered, disabled: model.work != nil || locked) }
+
+    /// 처음 보는 사이트: 넣기 전에 주소를 한 번 더 묻는다.
+    private var confirmAddress: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(String(localized: "처음 로그인하는 곳이에요. \(model.domain)에 넣을까요?")).font(CEFont.body.weight(.semibold)).foregroundStyle(CE.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            SiteLoginButton(title: String(localized: "주소가 맞아요, 로그인"), filled: true, busy: model.work == .submit) { run { await model.submit($0, confirmed: true) } }
+                .disabled(!model.canSubmit || locked)
+            SiteLoginButton(title: String(localized: "취소")) { model.confirming = false }.disabled(model.work != nil)
+        }
+        .layoutProbe("site-login.confirm")
+    }
+
+    private var unsure: some View {
+        let state = model.state?.reason
+        // 사이트가 할 일을 남겼거나 아직 로그인 화면이면 '됐어요'를 앞세우지 않는다.
+        let more = state == .changePassword || state == .blocked || state == .stillOut
+        return VStack(alignment: .leading, spacing: 8) {
+            if canView { viewButton(String(localized: "화면 보기"), filled: true) }
+            SiteLoginButton(title: String(localized: "다시 확인"), filled: !canView, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
+            if more {
+                Button("화면에서 로그인된 것을 확인했어요") { run { await model.check($0, sure: true) } }.ceGhostButton().controlSize(.small).disabled(!idle)
+            } else {
+                SiteLoginButton(title: String(localized: "네, 로그인됐어요"), busy: model.work == .sure) { run { await model.check($0, sure: true) } }.disabled(!idle)
+            }
+            footer(others: true)
+        }
+    }
+
+    private func viewButton(_ title: String, filled: Bool) -> some View {
+        SiteLoginButton(title: title, filled: filled) { focus = nil; viewing = true }.disabled(!idle).layoutProbe("site-login.view")
+    }
+
+    /// 마지막 출구: Mac 에서 직접.
+    private func directSteps(prominent: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SiteLoginNote(text: String(localized: "Mac 앞에 있으면 Mac의 Aside에서 직접 로그인한 뒤 '로그인했어요'를 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."))
+            SiteLoginButton(title: String(localized: "Mac의 Aside에서 열기"), busy: model.work == .show) { run { await model.show($0) } }.disabled(!idle)
+            SiteLoginButton(title: String(localized: "로그인했어요"), filled: prominent, busy: model.work == .check) { run { await model.check($0) } }.disabled(!idle)
+        }
+    }
+
+    private func footer(others: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TeamWrapLayout(spacing: 8, lineSpacing: 2) {
+                if others {
+                    Button { model.showsOther.toggle() } label: {
+                        Label("다른 방법으로 로그인", systemImage: model.showsOther ? "chevron.up" : "chevron.down")
+                    }
+                    .ceGhostButton().controlSize(.small)
+                    .accessibilityValue(model.showsOther ? String(localized: "펼침") : String(localized: "접힘"))
+                    .layoutProbe("site-login.other")
+                }
+                Button("이번엔 안 할래요") { askingSkip = true }.ceGhostButton().controlSize(.small).disabled(!idle)
+            }
+            if others, model.showsOther {
+                if canView, model.stage == .form {
+                    SiteLoginNote(text: String(localized: "간편 인증, 인증서, 소셜 로그인, QR은 Mac의 화면을 여기서 보며 눌러요."))
+                    viewButton(String(localized: "화면 보며 로그인"), filled: false)
+                }
+                directSteps(prominent: false)
+            }
+        }
+    }
+
+    private var finished: some View {
+        Label(model.stage == .done ? SiteLoginText.done(model.host) : SiteLoginText.skipped, systemImage: model.stage == .done ? "checkmark.circle.fill" : "xmark.circle")
+            .font(CEFont.secondary.weight(.semibold)).foregroundStyle(model.stage == .done ? CE.success : CE.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// 두 입력 화면이 함께 쓰는 규칙: 자동 고침 끔, 앱이 앞에 없으면 덮음(칸을 떼지 않아 초점과 글자가 남는다).
+private struct SiteLoginFieldRules: ViewModifier {
+    let covered: Bool
+    let disabled: Bool
+    func body(content: Content) -> some View {
+        content
+            .autocorrectionDisabled()
+            .disabled(disabled)
+            .privacySensitive()
+            .overlay {
+                if covered { RoundedRectangle(cornerRadius: CERadius.control, style: .continuous).fill(CE.surface).accessibilityHidden(true) }
+            }
+    }
+}
+
+// MARK: 서버가 기능을 껐을 때
+
+/// 카드는 왔지만 서버가 넣는 기능을 껐다: Mac 에서 직접 하는 길만. 메모 칸은 두지 않는다(비밀번호를 적기 쉽다).
+private struct SiteLoginManualPanel: View {
+    @Environment(AppStore.self) private var store
+    let decision: Decision
+    let card: DecisionSiteLogin
+    let who: String
+    let lockReason: String?
+    @State private var sent: String?
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            SiteLoginHeader(title: String(localized: "\(card.domain) 로그인"), card: card, host: card.host, domain: card.domain, newSite: card.newSite, who: who)
+            if let error { ErrorLine(text: error) }
+            else if let note = decision.reopenNote, !note.isEmpty { SiteLoginLineView(line: .init(tone: .warning, text: note)) }
+            SiteLoginNote(text: String(localized: "Mac의 Aside에서 직접 로그인한 뒤 눌러 주세요. 비밀번호를 메모나 대화에 적지 마세요."))
+            SiteLoginButton(title: String(localized: "로그인했어요"), filled: true, busy: sent == "done") { answer("done") }
+            SiteLoginButton(title: String(localized: "이번엔 안 할래요"), busy: sent == "skip") { answer("skip") }
+            if let lockReason { SiteLoginNote(text: lockReason) }
+        }
+        .disabled(sent != nil || lockReason != nil || store.isArchive)
+        .frame(maxWidth: isMac ? 420 : .infinity, alignment: .leading)
+    }
+    private func answer(_ choice: String) {
+        guard sent == nil else { return }
+        sent = choice; error = nil
+        Task {
+            // 확인하느라 브라우저를 여는 동안 답이 늦다.
+            let ok = await store.answerDecision(decision, choice: choice, note: nil, timeout: 60)
+            sent = nil
+            if !ok { error = store.errorMessage ?? SiteLoginText.offline }
+        }
+    }
+}
+
+/// 견본에서 화면 보기를 바로 연다(사진용).
+enum SiteLoginPreview {
+    static var opensBrowser: Bool {
+        #if DEBUG
+        CommandLine.arguments.contains("--site-login-browser")
+        #else
+        false
+        #endif
+    }
+}

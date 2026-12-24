@@ -185,6 +185,38 @@ struct PendingDecisionsButton: View {
     }
 }
 
+/// 머리 뒤에 까는 바탕색. 맨 위에서도 다 덮지 않아, 지나간 글이 화면 끝까지 옅게 남는다. 투명도를 줄이거나 대비를 높인 기기에서는
+/// 글이 겹쳐 보이지 않게 다 덮는다.
+struct SecretaryTopFade: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    /// (자리, 바탕색의 진하기). 0 은 화면 맨 위, 1 은 머리 바로 아래.
+    nonisolated static let soft: [(CGFloat, Double)] = [(0, 0.84), (0.3, 0.78), (0.6, 0.6), (0.8, 0.34), (1, 0)]
+    nonisolated static let solid: [(CGFloat, Double)] = [(0, 1), (0.76, 1), (0.88, 0.7), (1, 0)]
+
+    private var stops: [(CGFloat, Double)] {
+        if reduceTransparency || contrast == .increased { return Self.solid }
+        #if DEBUG
+        // 화면 견본: 진하기를 견준다.
+        if LaunchOptions.arguments.contains("--top-fade-light") { return [(0, 0.72), (0.3, 0.64), (0.6, 0.46), (0.8, 0.24), (1, 0)] }
+        if LaunchOptions.arguments.contains("--top-fade-strong") { return [(0, 0.92), (0.3, 0.88), (0.6, 0.74), (0.8, 0.46), (1, 0)] }
+        #endif
+        return Self.soft
+    }
+
+    var body: some View {
+        LinearGradient(stops: stops.map { .init(color: CE.bg.opacity($0.1), location: $0.0) }, startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// 위쪽 흐림은 `SecretaryTopFade` 하나만 쓴다. 시스템의 흐림까지 겹치면 머리 뒤가 까맣게 막힌다.
+private struct SecretaryScrollEdges: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content.scrollEdgeEffectStyle(.soft, for: .bottom).scrollEdgeEffectHidden(true, for: .top) } else { content }
+    }
+}
+
 /// 머리 자리(`height`)를 비우고 그 아래에 그린다. 시스템 내비 막대는 감춘다.
 struct UnderSecretaryTop: ViewModifier {
     let height: CGFloat
@@ -192,7 +224,7 @@ struct UnderSecretaryTop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .ceBar(.top) { Color.clear.frame(height: height).allowsHitTesting(false).accessibilityHidden(true) }
-            .modifier(SoftScrollEdges())
+            .modifier(SecretaryScrollEdges())
             .toolbar(.hidden, for: .navigationBar)
             .background { AmbientBackground() }
             .background { SecretaryTabLink(driver: driver).allowsHitTesting(false).accessibilityHidden(true) }

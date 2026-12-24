@@ -613,10 +613,9 @@ struct AppShell: View {
             StatusStrips()
             secretaryHeader(leading)
         }
-        // 글이 머리 밑으로 지나갈 때 아잉이·이름표와 겹쳐 보이지 않게, 바탕색이 위에서부터 스며 나온다.
+        // 글은 화면 맨 위까지 옅게 이어지며 사라진다.
         .background(alignment: .top) {
-            LinearGradient(stops: [.init(color: CE.bg, location: 0), .init(color: CE.bg, location: 0.76), .init(color: CE.bg.opacity(0.7), location: 0.88),
-                                   .init(color: CE.bg.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+            SecretaryTopFade()
                 .padding(.bottom, -26)
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false).accessibilityHidden(true)

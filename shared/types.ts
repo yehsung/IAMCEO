@@ -1,7 +1,7 @@
 // IAMCEO 공유 계약: 서버·웹·MCP가 함께 쓰는 타입. 바꾸려면 docs/spec.md 와 같이 바꾼다.
 import type { ErrorCode } from "./error-codes.ts";
 import type { ServerTextParam, ServerTextRef, TextLang } from "./server-text.ts";
-import type { DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, ProjectFlow, ProjectSchedules } from "./v040.ts";
+import type { DecisionChange, DecisionProvisional, HqSecretary, MessageOwnerMemory, MessageScheduled, MessageSource, ProjectFlow, ProjectSchedules } from "./v040.ts";
 
 /** 0.4.0 의 기능별 타입(shared/v040.ts). 쓰는 쪽은 이 파일에서 읽는다. */
 export * from "./v040.ts";
@@ -886,6 +886,8 @@ export interface Message {
   scheduled?: MessageScheduled;
   /** 0.4.0: 그 턴에 비서가 대표에 대한 기억을 적거나 고치거나 지웠다. 비서 글에만, 있을 때만 싣는다. */
   ownerMemory?: MessageOwnerMemory;
+  /** 0.4.0: 비서가 지난 기록에서 찾아 이 답의 근거로 쓴 것. 누르면 그 기록을 연다. 비서 글에만, 있을 때만 싣는다. */
+  sources?: MessageSource[];
 }
 /** 0.3.1(R5): 비서 글의 '기록함' 칩. ruleId 는 결정 기록 id(`r_…`), text 는 그 기록 본문. */
 export interface MessageMemory { ruleId: string; text: string }

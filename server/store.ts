@@ -43,6 +43,7 @@ import type {
   MessageKind,
   MessageMemory,
   MessageOwnerMemory,
+  MessageSource,
   Project,
   ProjectConnection,
   ProjectSecretary,
@@ -61,7 +62,7 @@ import type {
   WorkSec,
   WsEvent,
 } from "../shared/types.ts";
-import { BLOCKED_CODES, DEFAULT_CHECKS, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, SECRETARY_CHARACTERS, type BlockedCode } from "../shared/types.ts";
+import { BLOCKED_CODES, DEFAULT_CHECKS, DEFAULT_CODEX_RANKS, DEFAULT_GEMINI_RANKS, DEFAULT_RANKS, fileKindOf, MESSAGE_SOURCE_PATHS, SECRETARY_CHARACTERS, type BlockedCode } from "../shared/types.ts";
 import type { MemberRevisions, OperationKind, OperationReceipt, OperationStatus, SyncRevisions, ManualInboxBatch } from "../shared/operations.ts";
 import type { DeliveryDispatch, DeliveryIntentResult, DeliveryRecoveryRecord, DomainRecorder, LifecycleJournal, MessageReadStore, ProjectPatchStore, RunnerRecoveryStore, StoppedInputState, TerminalLease, RunnerRecoveryState, ReportReferences, BoardReview } from "./service-contracts.ts";
 import type { RunnerTerminalIdentity } from "./runner/types.ts";
@@ -715,8 +716,17 @@ function memoryOf(raw: unknown): MessageMemory | undefined {
 function ownerMemoryOf(raw: unknown): MessageOwnerMemory | undefined {
   const value = looseJson(raw) as Partial<MessageOwnerMemory> | undefined;
   if (!value || typeof value !== "object" || typeof value.id !== "string" || !value.id) return undefined;
-  if (value.change === "removed") return { id: value.id, change: "removed" };
-  return (value.change === "added" || value.change === "updated") && typeof value.text === "string" ? { id: value.id, change: value.change, text: value.text } : undefined;
+  const about = value.about === "project" ? { about: "project" as const } : {};
+  if (value.change === "removed") return { id: value.id, change: "removed", ...about };
+  return (value.change === "added" || value.change === "updated") && typeof value.text === "string" ? { id: value.id, change: value.change, text: value.text, ...about } : undefined;
+}
+/** 0.4.0: messages.recall_sources_json → Message.sources. 모르는 종류는 뺀다. */
+function sourcesOf(raw: unknown): MessageSource[] | undefined {
+  const value = looseJson(raw);
+  if (!Array.isArray(value)) return undefined;
+  const sources = value.flatMap((s: Partial<MessageSource> | null) => s && typeof s === "object" && typeof s.kind === "string" && s.kind in MESSAGE_SOURCE_PATHS && typeof s.id === "string" && typeof s.at === "string"
+    ? [{ kind: s.kind, id: s.id, at: s.at, ...(s.by === "owner" || s.by === "secretary" || s.by === "team" ? { by: s.by } : {}), ...(typeof s.title === "string" && s.title ? { title: s.title } : {}) }] : []);
+  return sources.length ? sources : undefined;
 }
 
 /**
@@ -1033,12 +1043,12 @@ function toMessage(r: Row): Message {
   };
 }
 
-function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory"> {
+function secretaryMessageFields(r: Row): Pick<Message, "replyTo" | "choices" | "memory" | "requestId" | "ownerMemory" | "sources"> {
   const choices = choicesOf(r.choices_json);
   const memory = memoryOf(r.memory_json);
-  const ownerMemory = ownerMemoryOf(r.owner_memory_json);
+  const ownerMemory = ownerMemoryOf(r.owner_memory_json), sources = sourcesOf(r.recall_sources_json);
   return { ...(typeof r.reply_to === "string" && r.reply_to ? { replyTo: r.reply_to } : {}), ...(choices ? { choices } : {}), ...(memory ? { memory } : {}),
-    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}) };
+    ...(typeof r.request_id === "string" && r.request_id ? { requestId: r.request_id } : {}), ...(ownerMemory ? { ownerMemory } : {}), ...(sources ? { sources } : {}) };
 }
 
 /** 0.2.10: 끝난 할 일·업무의 쪽 위치. (정렬 열쇠, id)를 base64url JSON 으로 싼다. 앱은 받은 그대로 돌려줄 뿐 풀지 않는다. */
@@ -4707,6 +4717,14 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.afterCommit(() => {
         for (const id of messageIds) { const current = this.getMessage(id); if (current) this.bus.emit({ type: "message", message: current }); }
       });
+    });
+  }
+
+  /** 0.4.0: 비서 글에 근거로 쓴 지난 기록(Message.sources)을 붙인다. 커밋 뒤 message 사건을 낸다. */
+  setMessageSources(messageId: string, sources: readonly MessageSource[]): void {
+    this.transaction(() => {
+      this.run("UPDATE messages SET recall_sources_json = ? WHERE id = ?", JSON.stringify(sources), messageId);
+      this.afterCommit(() => { const current = this.getMessage(messageId); if (current) this.bus.emit({ type: "message", message: current }); });
     });
   }
 

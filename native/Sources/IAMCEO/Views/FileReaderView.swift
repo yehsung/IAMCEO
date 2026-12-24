@@ -81,6 +81,8 @@ private struct FileMetaWrappedKey: PreferenceKey {
 private struct FileReaderContent: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    /// 비서 답의 '원래 기록' 한 장 안이면 있다. 그때는 뒤 화면을 옮기지 않고 그 장 안에서 연다.
+    @Environment(RecordTrail.self) private var trail: RecordTrail?
     @Environment(\.ceWide) private var wide
     let file: FileDoc
     var framed = false
@@ -191,7 +193,7 @@ private struct FileReaderContent: View {
             InlineNotice(tone: .attention, icon: "clock.arrow.circlepath",
                          title: number.map { String(localized: "옛 판입니다 · 판 \($0)") } ?? String(localized: "옛 판입니다"),
                          detail: String(localized: "고친 판이 있습니다: \(newest.title.isEmpty ? String(localized: "제목 없는 자료") : newest.title)"),
-                         actionTitle: String(localized: "새 판 보기"), action: { router.openFile(newest.id) }, wrapsAction: true)
+                         actionTitle: String(localized: "새 판 보기"), action: { router.openFile(newest.id, in: trail) }, wrapsAction: true)
         } else {
             let older = FileVersions.previous(of: file, in: files)
             if !older.isEmpty {
@@ -199,7 +201,7 @@ private struct FileReaderContent: View {
                     Text("이전 판 \(older.count)개").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)
                     // 판마다 번호와 올린 때(시각)를 먼저: 제목은 판마다 같은 일이 많아 그것만으로는 가를 수 없었다(배포 전 확인 문제 4).
                     ForEach(Array(older.enumerated()), id: \.element.id) { index, version in
-                        Button { router.openFile(version.id) } label: {
+                        Button { router.openFile(version.id, in: trail) } label: {
                             HStack(spacing: 8) {
                                 Tag(String(localized: "판 \(older.count - index)"))
                                 Text([fileTime(version.createdAt, relative: false), version.who,
@@ -344,7 +346,7 @@ private struct FileReaderContent: View {
     /// Who uploaded it. When that session is on the team, the name opens it (one fact, one place).
     @ViewBuilder private var whoLabel: some View {
         let name = file.who.isEmpty ? author?.name ?? "" : file.who
-        if let author {
+        if let author, trail == nil {
             Button { router.openMember(author.id) } label: {
                 Text(name).font(metaFont.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1)
                     .layoutProbe("file.meta.who")
@@ -369,12 +371,12 @@ private struct FileReaderContent: View {
                 let open = decision.status == "open"
                 let action = open ? String(localized: "결재함에서 답하기") : decision.status == "closed" ? String(localized: "닫힌 결재 보기") : String(localized: "답한 결재 보기")
                 LinkChip(dot: state.tone, label: String(localized: "결재"), title: decision.title, highlighted: open, help: "\(state.label) · \(action)") {
-                    router.openDecision(decision.id)
+                    if let trail { trail.open(.decision, decision.id) } else { router.openDecision(decision.id) }
                 }
             }
             ForEach(relatedMessages) { message in
                 LinkChip(icon: "bubble.left", label: message.kind.isEmpty ? String(localized: "대화") : messageKindLabel(message.kind), title: messageHeadline(message), help: String(localized: "대화 보기")) {
-                    FileLinks.openRelated(message, router: router)
+                    if let trail { trail.open(.message, message.id) } else { FileLinks.openRelated(message, router: router) }
                 }
             }
         }

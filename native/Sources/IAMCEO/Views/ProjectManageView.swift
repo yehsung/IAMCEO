@@ -679,6 +679,10 @@ private struct ProjectManagementSheets: ViewModifier {
         })) { SecretaryCharacterSheet(projectID: $0.projectID).id($0.id) }
         // 0.4.0: 비서가 대표에 대해 기억하는 것.
         .sheet(isPresented: Binding(get: { enabled && router.ownerMemory }, set: { if enabled { router.ownerMemory = $0 } })) { OwnerMemorySheet() }
+        // 0.4.0: 비서 답의 원래 기록.
+        .sheet(item: Binding(get: { enabled ? router.recordSource : nil }, set: {
+            if enabled { router.recordSource = $0 }
+        })) { RecordSourceSheet(selection: $0).id($0.id) }
         // 0.3.1(A8): 요청판 시트(iPhone·좁은 Mac 창).
         .sheet(isPresented: Binding(get: { enabled && router.requestBoardSheet }, set: {
             if enabled { router.requestBoardSheet = $0; if !$0 { router.requestBoardFocusID = nil } }

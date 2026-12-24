@@ -12,6 +12,7 @@ import { hookEventsTrusted } from "./runner/hook-events.ts";
 import type { Runner } from "./runner/types.ts";
 import { secretaryBook } from "./secretary-book.ts";
 import { boardDigest, handoverText, isOwnerChat, PREP_TURN_TEXT, SECRETARY_CHAT } from "./secretary-conversation.ts";
+import { v040On } from "./project-flow.ts";
 import type { InterruptReason } from "./service-contracts.ts";
 import type { ExecutionJournal, Store } from "./store.ts";
 import { lastErrorParam } from "./text-refs.ts";
@@ -71,7 +72,7 @@ const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "de
 /** action list 가 보기만 하는 도구. */
 const LISTS: ReadonlySet<string> = new Set(["rule", "schedule", "remember"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
-const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording", first_talk: "recording" };
+const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", recall: "checking", request: "handing", decision_answer: "deciding", rule: "recording", remember: "recording", first_talk: "recording" };
 /**
  * 0.3.1(R1, plan-reading-reanswer (1), ux-design S2·S3·S5): 비서 턴 하나의 '하는 일'. 메모리에만 있다(다시 뜨면 그 턴 동안 '읽는 중'으로 돌아간다).
  * 턴 끝 사건(onTurnEnd)에서 지운다. 답 상태(Store.messageReply)는 이 턴의 실행일 때만 싣는다(SecretaryActivity.turn 이 지금 턴이고 실행이 턴 뒤에 생겼다).
@@ -609,8 +610,26 @@ export class SecretaryTurns {
   private handoverDue(member: Member): boolean {
     let marker: { sessionId?: string | null } | undefined;
     try { marker = this.store.getContextState(member.id)?.baseline?.secretaryHandover as { sessionId?: string | null } | undefined; } catch { return false; }
-    if (!marker) return true;
+    if (!marker || this.handoverCompacted(member.id)) return true;
     return !!marker.sessionId && !!member.sessionId && marker.sessionId !== member.sessionId;
+  }
+
+  /** 0.4.0: 압축 뒤라 이어받기를 다시 실을 차례인가(noteCompacted 가 적는다). */
+  private handoverCompacted(memberId: string): boolean {
+    try { return !!(this.store.getContextState(memberId)?.baseline?.secretaryHandover as { compacted?: boolean } | undefined)?.compacted; } catch { return false; }
+  }
+
+  /**
+   * 압축이 끝났다: 다음 봉투에 판 요약을 다 싣는다. 0.4.0(찾기를 켠 판): 앞 대화도 요약 속에서 흐려지고 Gemini 에는 무엇을 남길지 전할 수 없어 이어받기도 한 번 더 싣는다.
+   * 아직 이어받기를 싣지 않은 세션이면 그대로 둔다(어차피 싣는다).
+   */
+  noteCompacted(memberId: string): void {
+    this.forgetDigestKey(memberId);
+    if (!v040On(this.store.db, "recall")) return;
+    this.store.transaction(() => {
+      const state = this.store.getContextState(memberId), marker = state?.baseline?.secretaryHandover as { sessionId?: string | null } | undefined;
+      if (state && marker) this.store.saveContextState({ ...state, baseline: { ...state.baseline, secretaryHandover: { ...marker, compacted: true } } });
+    });
   }
 
   /** 이어받기를 실었다고 적는다(세션 id 를 아직 모르면 null, 알게 되면 고쳐 적는다). */
@@ -619,7 +638,7 @@ export class SecretaryTurns {
       this.store.transaction(() => {
         const state = this.store.ensureContextState(member.id);
         const marker = state.baseline?.secretaryHandover as { sessionId?: string | null } | undefined;
-        if (marker && (marker.sessionId ?? null) === (member.sessionId ?? null)) return;
+        if (marker && !this.handoverCompacted(member.id) && (marker.sessionId ?? null) === (member.sessionId ?? null)) return;
         this.store.saveContextState({ ...state, baseline: { ...(state.baseline ?? {}), secretaryHandover: { sessionId: member.sessionId ?? null } } });
       });
     } catch (e) { console.warn(`${member.id}: 이어받기 표시를 적지 못했습니다:`, (e as Error).message); }
@@ -646,10 +665,10 @@ export class SecretaryTurns {
     const now = Date.now();
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
     const parts: string[] = [];
-    const handover = this.handoverDue(member);
+    const handover = this.handoverDue(member), compacted = this.handoverCompacted(member.id);
     if (handover) {
       const exclude = new Set(deliveries.filter(isOwnerChat).map(d => d.refId!));
-      const text = handoverText(this.store, member, exclude);
+      const text = handoverText(this.store, member, exclude, undefined, compacted);
       if (text) parts.push(text);
     }
     const digest = boardDigest(this.store, member, now);

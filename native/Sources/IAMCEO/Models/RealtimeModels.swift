@@ -145,6 +145,8 @@ struct CapabilityFlags: Codable, Sendable {
     var briefing: Bool? = nil
     var suggestions: Bool? = nil
     var ownerMemory: Bool? = nil
+    var recall: Bool? = nil
+    var projectMemory: Bool? = nil
 }
 /// 0.4.0: 이 서버에서 되는 새 기능. 서버가 true 로 실은 것만 켜진다. 처음 값(모두 꺼짐)은 옛 서버와 같다.
 struct ServerFeatures: Sendable, Equatable {
@@ -171,13 +173,18 @@ struct ServerFeatures: Sendable, Equatable {
     var suggestions = false
     /// 비서가 기억하는 대표의 취향.
     var ownerMemory = false
+    /// 비서가 지난 기록을 찾고 답에 근거를 붙인다(Message.sources).
+    var recall = false
+    /// 이 프로젝트에서 알아 둘 것.
+    var projectMemory = false
 }
 extension ServerFeatures {
     init(_ flags: CapabilityFlags?) {
         self.init(interject: flags?.interject == true, provisionalDecisions: flags?.provisionalDecisions == true, buildQueue: flags?.buildQueue == true,
                   changes: flags?.changes == true, mergeCards: flags?.mergeCards == true, checkpoints: flags?.checkpoints == true,
                   github: flags?.github == true, programs: flags?.programs == true, preview: flags?.preview == true, leftovers: flags?.leftovers == true,
-                  briefing: flags?.briefing == true, suggestions: flags?.suggestions == true, ownerMemory: flags?.ownerMemory == true)
+                  briefing: flags?.briefing == true, suggestions: flags?.suggestions == true, ownerMemory: flags?.ownerMemory == true,
+                  recall: flags?.recall == true, projectMemory: flags?.projectMemory == true)
     }
 }
 

@@ -686,6 +686,8 @@ struct Message: Codable, Sendable, Identifiable, Equatable {
     var memory: MessageMemory? = nil
     /// 0.4.0: 그 턴에 비서가 대표에 대해 기억했거나 고쳤거나 지운 것. 비서 글에만 있다.
     var ownerMemory: MessageOwnerMemory? = nil
+    /// 0.4.0: 비서가 이 답을 하며 찾아본 지난 기록('원래 기록'). 비서 글에만 있다.
+    var sources: [MessageSource]? = nil
     /// 0.4.0: 예약한 시각에 서버가 넣은 내 글. 그 밖에는 nil.
     var scheduled: MessageScheduled? = nil
 }
@@ -731,6 +733,7 @@ extension Message {
         choices = c.lenientArray(String.self, forKey: ModelKey("choices")).flatMap { $0.isEmpty ? nil : $0 }
         memory = c.lenient(MessageMemory.self, forKey: ModelKey("memory"))
         ownerMemory = c.lenient(MessageOwnerMemory.self, forKey: ModelKey("ownerMemory"))
+        sources = c.lenientArray(MessageSource.self, forKey: ModelKey("sources")).flatMap { $0.isEmpty ? nil : $0 }
         scheduled = c.lenient(MessageScheduled.self, forKey: ModelKey("scheduled"))
     }
 }

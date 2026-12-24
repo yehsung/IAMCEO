@@ -9,7 +9,7 @@
  * - 모든 시험 파일이 끝나면(preload 의 afterAll 은 실행 전체에 한 번 돈다. bun test 는 process 'exit' 사건을 보내지 않는다) 뿌리를 통째로 지운다. 시험이 일부러 만든 읽기 전용 폴더도 풀어서 지운다(check.sh cleanup 과 같은 방식).
  * - 강제로 끊긴 실행(kill -9 등)이 남긴 뿌리는 다음 실행이 지운다: 뿌리의 owner 파일에 적힌 pid 가 더는 없고 10분 넘게 지난 것만.
  * 시험 안에서 '/private/tmp/iamceo-…' 를 글자로 적은 시험(소켓 경로 길이나 홈 밖 자리가 필요한 것)은 이 울타리 밖이다. 스스로 지우는 것도 있고 남기는 것도
- * 있어(12-23 측정: 이틀 705개 1.95GB), 하루 넘게 그대로인 것을 다음 실행이 지운다. 아래 FIXED_PREFIXES 에 적힌 이름과 mkdtemp 의 여섯 글자가 맞고
+ * 있어(12-23 측정: 이틀 705개 1.95GB), 세 시간 넘게 그대로인 것을 다음 실행이 지운다. 아래 FIXED_PREFIXES 에 적힌 이름과 mkdtemp 의 여섯 글자가 맞고
  * 이 사용자의 것인 폴더만이다. 새 시험이 고정 경로를 쓰면 tests/preload-tmp.test.ts 가 이 목록에 적게 한다.
  */
 import { afterAll } from "bun:test";
@@ -20,7 +20,7 @@ import { dirname, join, resolve } from "node:path";
 const OWNER = "owner";
 const STALE_MS = 10 * 60_000;
 const FIXED_ROOT = "/private/tmp";
-export const FIXED_STALE_MS = 86_400_000;
+export const FIXED_STALE_MS = 3 * 60 * 60_000;
 /** 시험이 /private/tmp 에 글자로 적어 만드는 폴더의 이름(뒤에 `-` 와 mkdtemp 의 여섯 글자가 붙는다). */
 export const FIXED_PREFIXES: readonly string[] = [
   "archive-read", "changing", "clone-security", "copy", "ct", "delete-export", "delivery-http", "fake-github", "fakehome", "fifo", "file-search", "folders",
@@ -70,7 +70,7 @@ export function sweepStaleRoots(base: string, now = Date.now()): string[] {
   return removed;
 }
 
-/** 고정 경로로 만든 시험 폴더 가운데 하루 넘게 그대로인 것을 지운다. 링크·파일·남의 것·목록에 없는 이름은 두고 간다. */
+/** 고정 경로로 만든 시험 폴더 가운데 세 시간 넘게 그대로인 것을 지운다. 링크·파일·남의 것·목록에 없는 이름은 두고 간다. */
 export function sweepFixedRoots(base = FIXED_ROOT, now = Date.now()): string[] {
   const removed: string[] = [], own = process.getuid?.();
   let names: string[] = [];

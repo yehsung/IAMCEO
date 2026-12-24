@@ -1,4 +1,4 @@
-// 디스크-7: 시험이 /private/tmp 에 남긴 폴더를 다음 실행이 치운다. 우리 이름이고 이 사용자의 것이며 하루 넘은 것만.
+// 디스크-7: 시험이 /private/tmp 에 남긴 폴더를 다음 실행이 치운다. 우리 이름이고 이 사용자의 것이며 세 시간 넘은 것만.
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { folderFixture } from "./folder-fixture.ts";
 import { FIXED_PREFIXES, FIXED_STALE_MS, sweepFixedRoots } from "./preload-tmp.ts";
 
-test("하루 넘게 그대로인 우리 시험 폴더만 지운다", () => {
+test("세 시간 넘게 그대로인 우리 시험 폴더만 지운다", () => {
   const base = mkdtempSync(join(tmpdir(), "sweep-"));
   const later = Date.now() + FIXED_STALE_MS + 60_000;
   const make = (name: string) => { mkdirSync(join(base, name)); writeFileSync(join(base, name, "f"), "x"); return join(base, name); };

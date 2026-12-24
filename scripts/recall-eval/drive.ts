@@ -49,7 +49,7 @@ export async function ask(stage: Stage, question: Question, tag: string): Promis
   const pm = add("lead", "총괄", "conductor"), staff = { pay: add("pay", "결제", "worker"), ui: add("ui", "화면", "worker"), ship: add("ship", "배송", "worker") };
   // 실행이 꺼진 동안 비서를 명부에만 올리고 기록을 채운다: 지침에 그 결정들이 들어간 채로 뜬다.
   await orch.setSecretaryMode(project.id, { enabled: true, cli: stage.cli });
-  const secretary = store.getSecretary(project.id)!, world = seedWorld(store, { projectId: project.id, otherId: other.id, secretary, pm, staff });
+  const secretary = store.getSecretary(project.id)!, world = seedWorld(store, { projectId: project.id, otherId: other.id, secretary, pm, staff }, question.given);
   const id = secretary.id, me = () => store.requireMember(id), from = stage.calls.length;
   const idle = () => me().status === "idle" && !!me().paneId && !store.listPendingExecutions().some(run => run.memberId === id) && store.listPending(id).every(d => !d.wake);
   stage.prepare?.(secretary, cwd);

@@ -33,7 +33,7 @@ const lines = (): Line[] => (existsSync(out) ? readLines(readFileSync(out, "utf8
 function report(): number {
   const all = lines(), result = score(all, rounds);
   console.log(`\n${run.cli} · ${run.model} · ${rounds}바퀴 · ${out}`);
-  for (const row of result.rows) console.log(`${row.ok ? "됨  " : "모자람"}  ${row.name}: ${row.right}/${row.all} (기준 ${Math.round(row.need * 100)}%)`);
+  for (const row of result.rows) console.log(`${!row.need ? "재기  " : row.ok ? "됨  " : "모자람"}  ${row.name}: ${row.right}/${row.all} (${row.need ? `기준 ${Math.round(row.need * 100)}%` : "기준 없음"})`);
   for (const line of all.filter(each => each.on && each.wrong.length)) console.log(`  틀림 ${line.round}바퀴 ${line.id}: ${line.wrong.join(" / ")}`);
   if (result.slower !== null) console.log(`상관없는 말의 답 시간: 끈 때보다 ${(result.slower / 1000).toFixed(1)}초 ${result.slower > 0 ? "느림" : "빠름"}(가운데 값)`);
   if (result.missing.length) { console.log(`아직 돌지 않은 질문 ${result.missing.length}개`); return 3; }

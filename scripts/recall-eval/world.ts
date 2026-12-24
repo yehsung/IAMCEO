@@ -4,6 +4,7 @@ import type { Member, MessageSource } from "../../shared/types.ts";
 import { newId } from "../../server/db.ts";
 import { projectRules } from "../../server/project-rules.ts";
 import type { Store } from "../../server/store.ts";
+import type { Given } from "./questions.ts";
 
 export const SIZE = { messages: 300, decisions: 30, rules: 12, files: 15 } as const;
 export const NAMES = { project: "두루미 책방 웹", other: "두루미 책방 앱" } as const;
@@ -71,7 +72,7 @@ const FILL: readonly (readonly [Who, string])[] = [
   ["owner", "검색이 좀 느린 것 같아"], ["secretary", "살펴보라고 할게요"], ["pay", "주문서 화면을 정리하고 있습니다"], ["owner", "주문 단추가 잘 안 보여"], ["ui", "주문 단추를 크게 했습니다"], ["secretary", "단추를 크게 바꿨어요"], ["pm", "오늘 할 일을 나눴습니다"],
 ];
 
-export function seedWorld(store: Store, at: { projectId: string; otherId: string; secretary: Member; pm: Member; staff: Record<"pay" | "ui" | "ship", Member> }): World {
+export function seedWorld(store: Store, at: { projectId: string; otherId: string; secretary: Member; pm: Member; staff: Record<"pay" | "ui" | "ship", Member> }, given: Given = {}): World {
   const { projectId, otherId, secretary, pm, staff } = at, db = store.db, facts: World["facts"] = new Map();
   const members: Record<Exclude<Who, "owner">, Member> = { secretary, pm, ...staff };
   const put = (table: string, row: Record<string, string | number | null>) => db.query(`INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
@@ -83,14 +84,16 @@ export function seedWorld(store: Store, at: { projectId: string; otherId: string
   store.transaction(() => {
     let messages = 0;
     for (const [id, days, who, text] of SAID) { facts.set(id, { kind: "message", id: message(who, text, ago(days), id === "easypay" || id === "reading" ? "완료" : undefined) }); messages++; }
+    const add = (text: string, quote: string, when: string, supersedes: string | null, kind = "decision"): string => {
+      const said = message("owner", quote, when); messages++;
+      const rule = projectRules(store).add({ projectId, text, quote, source: { id: said, text: quote, at: when } as never, addedBy: secretary.name, decision: { kind, reason: null, supersedes, addedById: secretary.id } as never });
+      db.query("UPDATE project_rules SET created_at = ? WHERE id = ?").run(when, rule.id);
+      if (supersedes) db.query("UPDATE project_rules SET removed_at = ? WHERE id = ?").run(when, supersedes);
+      return rule.id;
+    };
+    for (const [text, said] of given.rules ?? []) add(text, said, ago(12), null, "rule");
+    for (const text of given.memories ?? []) put("owner_memories", { id: newId("om_"), text, quote: text, source_message_id: null, state: "active", created_at: Date.parse(ago(12)), updated_at: Date.parse(ago(12)) });
     for (const [i, [id, old, oldSaid, now, nowSaid]] of RULES.entries()) {
-      const add = (text: string, quote: string, when: string, supersedes: string | null): string => {
-        const said = message("owner", quote, when); messages++;
-        const rule = projectRules(store).add({ projectId, text, quote, source: { id: said, text: quote, at: when } as never, addedBy: secretary.name, decision: { kind: "decision", reason: null, supersedes, addedById: secretary.id } as never });
-        db.query("UPDATE project_rules SET created_at = ? WHERE id = ?").run(when, rule.id);
-        if (supersedes) db.query("UPDATE project_rules SET removed_at = ? WHERE id = ?").run(when, supersedes);
-        return rule.id;
-      };
       const before = add(old, oldSaid, ago(50 - i), null);
       facts.set(`${id}-old`, { kind: "rule", id: before });
       facts.set(id, { kind: "rule", id: add(now, nowSaid, ago(15 - i * 0.5), before) });

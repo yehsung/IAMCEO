@@ -2150,13 +2150,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "앱의 메뉴와 안내 문구에 쓰는 언어로, 이 기기에만 저장됩니다. 총괄·팀장이 보고할 때 쓰는 언어는 '보고 언어'에서 따로 정합니다."
+            "value" : "앱의 메뉴와 안내 문구에 쓰는 언어로, 이 기기에만 저장됩니다. AI가 답하고 보고할 때 쓰는 언어는 '보고 언어'에서 따로 정합니다."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The language of the app's menus and messages, saved on this device only. The language your lead and staff write reports in is set separately under Report language."
+            "value" : "The language of the app's menus and messages, saved on this device only. The language the AI answers and reports in is set separately under Report language."
           }
         }
       }
@@ -12512,13 +12512,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "빈자리, 아직 팀장이 없습니다. 총괄이 일을 나누면 생깁니다."
+            "value" : "빈자리, 아직 팀장이 없습니다. 일을 맡기면 생깁니다."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Empty seat, no staff yet. They appear when the lead splits up the work."
+            "value" : "Empty seat. No staff yet. They appear once there is work to hand out."
           }
         }
       }
@@ -15719,13 +15719,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "실행 중이 아니어서 깨울 수 없습니다. 팀 화면에서 총괄을 시작하세요."
+            "value" : "실행 중이 아니어서 깨울 수 없습니다. 팀 화면에서 시작하세요."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Running is off, so it can't be woken. Start the lead on the Team screen."
+            "value" : "Can't wake it because the project is stopped. Press Start in Team."
           }
         }
       }
@@ -15965,10 +15965,16 @@
     },
     "아직 팀장이 없습니다. 총괄이 일을 나누면 생깁니다." : {
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 팀장이 없습니다. 일을 맡기면 생깁니다."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No staff yet. They appear when the lead splits up the work."
+            "value" : "No staff yet. They appear once there is work to hand out."
           }
         }
       }
@@ -19379,10 +19385,16 @@
     },
     "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 총괄을 먼저 시작하세요." : {
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 먼저 시작하세요."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Running is off for this project. Start the lead on the Team screen first."
+            "value" : "This project is stopped. Press Start in Team first."
           }
         }
       }
@@ -23567,10 +23579,16 @@
     },
     "총괄 시작 전" : {
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작 전"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lead not started"
+            "value" : "Not started"
           }
         }
       }
@@ -23653,10 +23671,16 @@
     },
     "총괄을 시작한 뒤 추가할 수 있습니다" : {
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "팀 화면에서 시작한 뒤 추가할 수 있습니다"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You can add one after starting the lead"
+            "value" : "Press Start in Team first, then add staff"
           }
         }
       }
@@ -23719,10 +23743,16 @@
     },
     "총괄이 아직 없습니다" : {
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 이야기할 상대가 없습니다"
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No lead yet"
+            "value" : "No one to talk to yet"
           }
         }
       }
@@ -28620,13 +28650,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "실행 중인 총괄·팀장 %lld명은 대기 중일 때 같은 대화로 다시 열려 새 버전을 씁니다(일하는 중이면 해당 턴이 끝난 뒤)."
+            "value" : "실행 중인 AI %lld명은 대기 중일 때 같은 대화로 다시 열려 새 버전을 씁니다(일하는 중이면 해당 턴이 끝난 뒤)."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld running leads and staff reopen in the same conversation when idle and use the new version (after the current turn if they are working)."
+            "value" : "%lld running AI sessions reopen in the same conversation when idle and use the new version (after the current turn if they are working)."
           }
         }
       }
@@ -28790,10 +28820,16 @@
     "대화에서 \"앞으로는 늘 ~해\"라고 하면 총괄이 여기에 남깁니다." : {
       "comment" : "0.2.13 상시 규칙 보기·빼기(프로젝트 설정·프로젝트 메뉴)",
       "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화에서 \"앞으로는 늘 ~해\"라고 하면 여기에 남습니다."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Say \"from now on, always …\" in the chat and the lead records it here."
+            "value" : "Say \"from now on, always …\" in the chat and it is recorded here."
           }
         }
       }
@@ -28866,13 +28902,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "규칙을 삭제했습니다. 총괄과 팀장은 다음 일부터 따르지 않습니다."
+            "value" : "규칙을 삭제했습니다. 팀은 다음 일부터 따르지 않습니다."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rule removed. The lead and staff stop following it from their next task."
+            "value" : "Rule removed. The team stops following it from the next task."
           }
         }
       }
@@ -29001,13 +29037,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”\n총괄과 팀장은 다음 일부터 이 규칙을 따르지 않습니다. 다시 추가하려면 대화에서 말하면 됩니다."
+            "value" : "“%@”\n팀은 다음 일부터 이 규칙을 따르지 않습니다. 다시 추가하려면 대화에서 말하면 됩니다."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”\nThe lead and staff stop following this rule from their next task. To bring it back, say so in the chat."
+            "value" : "“%@”\nThe team stops following this rule from the next task. To bring it back, say so in the chat."
           }
         }
       }
@@ -41562,39 +41598,6 @@
         }
       }
     },
-    "Mac에 %@를 설치하면 비서가 바로 시작해요." : {
-      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Install %@ on the Mac and the assistant starts right away."
-          }
-        }
-      }
-    },
-    "Mac에서 %@에 로그인하면 비서가 바로 시작해요." : {
-      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sign in to %@ on the Mac and the assistant starts right away."
-          }
-        }
-      }
-    },
-    "잠시 뒤 저절로 다시 해 볼게요. 보내신 글은 그대로 있어요." : {
-      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It will try again on its own in a moment. Your messages are kept."
-          }
-        }
-      }
-    },
     "대화와 진행 상황이 Google로 전송돼요" : {
       "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
       "localizations" : {
@@ -41859,17 +41862,6 @@
         }
       }
     },
-    "PM을 시작하면 팀이 다시 일을 이어갑니다." : {
-      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start the PM and the team picks up the work again."
-          }
-        }
-      }
-    },
     "비서에게 맡긴 일을 PM이 받아 팀장을 꾸립니다." : {
       "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
       "localizations" : {
@@ -41881,24 +41873,90 @@
         }
       }
     },
-    "PM을 시작하세요" : {
+    "Mac에 %@를 설치하면 비서가 곧 시작해요." : {
       "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start the PM"
+            "value" : "Install %@ on the Mac and the assistant starts shortly after."
           }
         }
       }
     },
-    "PM 시작" : {
+    "Mac에서 %@에 로그인하면 비서가 곧 시작해요." : {
       "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Start PM"
+            "value" : "Sign in to %@ on the Mac and the assistant starts shortly after."
+          }
+        }
+      }
+    },
+    "보내신 글은 그대로 있고, 저절로 다시 해 봐요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your messages are kept, and it keeps trying on its own."
+          }
+        }
+      }
+    },
+    "시작하면 비서가 답하고 팀이 다시 일을 이어갑니다." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once started, the assistant answers and the team picks up the work again."
+          }
+        }
+      }
+    },
+    "비서와 PM을 시작하세요" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the assistant and PM"
+          }
+        }
+      }
+    },
+    "비서와 PM 시작" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start assistant and PM"
+          }
+        }
+      }
+    },
+    "지금 다시 해 보기" : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again now"
+          }
+        }
+      }
+    },
+    "Gemini는 로그인이 필요해서 PM과 같은 AI로 골라 두었어요." : {
+      "comment" : "0.4.0 비서로 옮겨 온 화면(안내 카드, 비서의 형편과 할 일, 옛 서버 안내, 비서 설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemini needs sign-in, so the same AI as the PM is selected."
           }
         }
       }

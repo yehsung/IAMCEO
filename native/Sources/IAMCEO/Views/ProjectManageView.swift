@@ -101,6 +101,7 @@ struct ProjectManageView: View {
     /// 0.4.0: 비서 설정을 읽는 중. 고른 적이 없으면 서버가 AI 로그인을 확인하느라 몇 초 걸릴 수 있어, 다른 칸과 저장은 막지 않고 이 줄만 기다린다.
     @State private var loadingSecretary = false
     @State private var pickingCharacter = false
+    @State private var loginTarget: CLILoginTarget?
     /// 0.3.0 팀장별 작업본. 불러온 값(base)과 고친 값. 서버가 모르면(capabilities.worktrees 없음)·본사·샘플이면 둘 다 nil 이다(줄이 없다).
     @State private var worktreeBase: WorktreeChoice?
     @State private var worktree: WorktreeChoice?
@@ -315,7 +316,7 @@ struct ProjectManageView: View {
     /// 0.2.13: Claude 총괄·팀장이 매 호출 읽는 도구 목록을 줄인다(12-11 실측: 개인 도구가 호출마다 2~3만 토큰). 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 연다.
     private var memberToolsField: some View {
         SetupField(String(localized: "AI 팀에 싣는 개인 도구"),
-                   hint: store.serverSecretaryAlways
+                   hint: secretary?.enabled ?? (project?.secretaryMode != nil)
                        ? String(localized: "끄면 비서·PM·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")
                        : String(localized: "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")) {
             VStack(alignment: .leading, spacing: 10) {
@@ -379,6 +380,11 @@ struct ProjectManageView: View {
                                      selection: cli, label: String(localized: "비서가 쓸 AI"), fill: true) { secretary?.cli = $0; secretaryAIChosen = true }
                     if store.cliMissing(cli) {
                         secretaryHint(SecretarySaveText.missingCLI(cli), CE.attention)
+                    } else if store.serverSecretaryAlways, CLIInstall.signedOut(cli, runtime: store.runtime) {
+                        // 저장을 눌러 거절당하기 전에 알리고, 그 자리에서 로그인하게 한다(새 프로젝트 창과 같은 글).
+                        secretaryHint(SecretarySaveText.signedOut(cli), CE.attention)
+                        Button("로그인") { loginTarget = CLILoginTarget(cli: cli) }.ceSecondaryButton().controlSize(.small)
+                            .disabled(store.connectionStatus != .connected)
                     } else if let setup = snapshot?.project.secretary?.setup, store.serverSecretaryAlways, setup.blocks, setup.cli == cli {
                         // 비서가 답할 수 없는 까닭. 할 일은 비서 대화의 카드에 있다.
                         secretaryHint(SecretarySetupText.title(setup), CE.attention)
@@ -389,6 +395,7 @@ struct ProjectManageView: View {
                     // 바꾸려는 AI: 저장하기 전에 대화가 어디로 가는지 알린다.
                     if cli != secretaryBase?.cli { secretaryHint(SecretarySetupText.sends(cli), CE.ink2) }
                 }
+                .sheet(item: $loginTarget, onDismiss: { Task { await store.readDiagnostics() } }) { CLILoginSheet(cli: $0.cli) }
                 if flow != nil, FirstTalkRows.offered(store.serverFeatures) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(FirstTalkRows.title).font(SetupFont.label).foregroundStyle(CE.ink2)
@@ -461,9 +468,9 @@ struct ProjectManageView: View {
 
     /// 바꾼 것이 있을 때만 보낸다. 같은 값을 다시 보내도 결과가 같아 응답을 잃었을 때 다시 눌러도 된다.
     /// 성공이면 nil, 실패면 서버가 준 까닭(비서가 일하는 중 등, 없으면 빈 글)이다.
-    private func saveSecretary() async -> String? {
+    private func saveSecretary() async -> (reason: String, code: String?)? {
         guard let secretary, let secretaryBase, secretary != secretaryBase else { return nil }
-        guard let api = store.api else { return "" }
+        guard let api = store.api else { return ("", nil) }
         do {
             let result = try await api.setSecretaryAI(projectID: selection.projectID, cli: SecretaryAIPick.requested(secretary.cli, pick: secretaryAI, chosen: secretaryAIChosen))
             self.secretaryBase = result.mode; self.secretary = result.mode; self.secretaryAI = result.ai; secretaryAIChosen = false
@@ -476,8 +483,10 @@ struct ProjectManageView: View {
                 self.secretaryBase = current.mode; self.secretaryAI = current.ai
                 self.secretary = SecretaryAIPick.refreshed(secretary, with: current.mode, chosen: secretaryAIChosen)
             }
-            return upgraded ?? friendlyError(failure.message, code: failure.code)
-        } catch { return "" }
+            // 서버가 방금 계정을 읽고 거절했다. 그 답을 받아 와야 비서 칸에 로그인 단추가 뜬다.
+            if failure.code == SecretarySaveText.notReady { await store.readDiagnostics() }
+            return (upgraded ?? friendlyError(failure.message, code: failure.code), failure.code)
+        } catch { return ("", nil) }
     }
 
     private func toolToggle(_ title: String, detail: String, on key: WritableKeyPath<MemberTools, Bool>) -> some View {
@@ -671,7 +680,7 @@ struct ProjectManageView: View {
             var missed: [String] = []
             if selection.mode == .settings, let failure = await saveSecretary() {
                 guard namespace == store.writeNamespace else { return }
-                missed.append(SecretarySaveText.failure(failure, missingCLI: secretary.flatMap { store.cliMissing($0.cli) ? $0.cli : nil }))
+                missed.append(SecretarySaveText.failure(failure.reason, code: failure.code, missingCLI: secretary.flatMap { store.cliMissing($0.cli) ? $0.cli : nil }))
             }
             if selection.mode == .settings, let failure = await saveWorktrees() {
                 guard namespace == store.writeNamespace else { return }
@@ -705,9 +714,12 @@ enum SecretarySaveText {
         String(localized: "\(providerFullName(cli))가 설치돼 있지 않습니다. 서버가 도는 Mac에 설치하거나 다른 AI를 골라 주세요.")
     }
     static func signedOut(_ cli: String) -> String { String(localized: "\(providerName(cli)) 로그인이 필요합니다. 설정의 'AI 계정'에서 로그인하세요") }
-    /// 이름·폴더는 저장됐고 비서 설정만 실패했다. 고른 AI 가 깔려 있지 않으면 기다려도 늘 같으므로 할 일을 말한다.
-    static func failure(_ reason: String, missingCLI cli: String?) -> String {
+    /// 고른 AI 가 설치돼 있지 않거나 로그인돼 있지 않다는 거절(409).
+    static let notReady = "secretary_ai_not_ready"
+    /// 이름·폴더는 저장됐고 비서 설정만 실패했다. 고른 AI 가 깔려 있지 않거나 로그인이 빠졌으면 기다려도 늘 같으므로 할 일만 말한다.
+    static func failure(_ reason: String, code: String? = nil, missingCLI cli: String?) -> String {
         if let cli { return String(localized: "이름·폴더는 저장했지만 비서 설정은 바꾸지 못했습니다.") + " " + missingCLI(cli) }
+        if code == notReady, !reason.isEmpty { return String(localized: "이름·폴더는 저장했지만 비서 설정은 바꾸지 못했습니다.") + " " + reason }
         return [String(localized: "이름·폴더는 저장했지만 비서 설정은 바꾸지 못했습니다. 잠시 뒤 다시 저장해 주세요."), reason]
             .filter { !$0.isEmpty }.joined(separator: " ")
     }

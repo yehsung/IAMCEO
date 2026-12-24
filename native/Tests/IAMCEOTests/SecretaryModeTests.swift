@@ -19,6 +19,8 @@ final class SecretaryModeTests: XCTestCase {
         XCTAssertFalse(missing.contains("잠시 뒤")); XCTAssertFalse(missing.contains("executable"))
         // 켜진 채 AI 만 바꾸다 실패해도 쓰는 글이다: 앞의 비서가 그대로 일하는데 꺼졌다고 읽히면 안 된다.
         XCTAssertTrue(missing.contains("비서 설정은 바꾸지 못했습니다.")); XCTAssertFalse(missing.contains("켜지 못"))
+        let refused = SecretarySaveText.failure("로그인한 뒤 다시 골라 주세요.", code: "secretary_ai_not_ready", missingCLI: nil)
+        XCTAssertFalse(refused.contains("잠시 뒤"), "기다리라는 말과 로그인하라는 말을 함께 하지 않는다"); XCTAssertTrue(refused.hasSuffix("로그인한 뒤 다시 골라 주세요."))
         let other = SecretarySaveText.failure("비서가 일하는 중입니다", missingCLI: nil)
         XCTAssertTrue(other.contains("잠시 뒤 다시 저장")); XCTAssertTrue(other.hasSuffix("비서가 일하는 중입니다"))
         XCTAssertFalse(SecretarySaveText.failure("", missingCLI: nil).hasSuffix(" "))

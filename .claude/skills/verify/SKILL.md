@@ -84,7 +84,7 @@ curl -s -H "$H" -F 'file=@README.md' "$B/api/uploads?project=$P" # 첨부. 받�
 
 연결 없이 화면만 볼 때는 `--pair` 대신 `--demo --screen <home|chat|inbox|team|files> --open <id>`로 샘플을 연다. 시험용 앱은 문구 표가 없어 다듬기 전 한국어가 보인다.
 사이트 로그인 카드는 `--demo --secretary-preview --secretary-first --screen chat --site-login <ready|new|code|unsure|…|all>`, 화면 보며 로그인은 `--site-login view --site-login-browser [--site-login-frame password|form|dialog|popup|insecure|elsewhere|ended]`이다. 갈래 목록은 `State/SampleSiteLogin.swift`에 있다.
-비서로 옮겨 온 사람의 첫 화면은 `--demo --arrival <intro|starting|needs-ai|needs-ai-offer|failed|missing|legacy-pm|old-server> --screen chat`이다(다른 옵션 없이 그 상태의 프로젝트가 바로 열린다). `intro`는 안내 카드, `needs-ai`와 `failed`는 입력칸 위의 할 일 카드, `missing`은 비서로 바꾸지 못한 프로젝트, `old-server`는 새 앱이 옛 서버에 붙은 화면이다. 단추를 누르면 견본 서버가 비서를 띄우는 것까지 흉내 낸다. 프로젝트 설정의 '비서' 칸은 `--sheet rename --manage-mode settings`, 새 프로젝트 창은 `--sheet new-project`를 함께 준다. 갈래 목록은 `State/SampleArrival.swift`에 있다.
+비서로 옮겨 온 사람의 첫 화면은 `--demo --arrival <intro|intro-rules|starting|needs-ai|needs-ai-offer|not-installed|many-ais|failed|missing|retry-fails|runner-off|legacy-pm|old-server> --screen chat`이다(다른 옵션 없이 그 상태의 프로젝트가 바로 열린다). `intro`는 안내 카드, `needs-ai`와 `failed`는 입력칸 위의 할 일 카드, `intro-rules`는 직접 고친 총괄 규칙 줄까지 붙은 가장 긴 안내 카드, `not-installed`와 `many-ais`는 설치되지 않은 때와 바꿀 AI가 둘인 때, `missing`은 비서로 바꾸지 못한 프로젝트, `retry-fails`는 거기서 '다시 시도'가 실패하는 때, `runner-off`는 실행을 꺼 둔 프로젝트(`--screen team`의 '비서와 PM 시작'), `old-server`는 새 앱이 옛 서버에 붙은 화면이다. 단추를 누르면 견본 서버가 비서를 띄우는 것까지 흉내 낸다. 프로젝트 설정의 '비서' 칸은 `--sheet rename --manage-mode settings`, 새 프로젝트 창은 `--sheet new-project`를 함께 준다. 갈래 목록은 `State/SampleArrival.swift`에 있다.
 
 ## 5. Mac 앱 화면
 

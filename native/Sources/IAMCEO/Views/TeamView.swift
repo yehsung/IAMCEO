@@ -123,12 +123,12 @@ struct TeamStartPanel: View {
         return [core.detail ?? base, String(localized: "설정의 실행 환경에서 확인하세요.")].joined(separator: " ")
     }
 
-    /// 0.4.0: 비서가 있는 프로젝트의 총괄은 PM 이라고 부른다(본사는 그대로).
-    private var withPM: Bool { store.serverSecretaryAlways && !project.isHq }
+    /// 0.4.0: 비서가 있는 프로젝트의 총괄은 PM 이라고 부른다(rankTitle 과 같은 조건). 비서로 옮기지 못한 프로젝트와 본사는 그대로다.
+    private var withPM: Bool { store.projectSecretary != nil && !project.isHq }
     private var message: String {
         if let runtimeBlock { return runtimeBlock }
         if !project.connection.ok, project.connection.reason != "runner_off", let detail = project.connection.ownerDetail, !detail.isEmpty { return detail }
-        if hasMembers { return withPM ? String(localized: "PM을 시작하면 팀이 다시 일을 이어갑니다.") : String(localized: "총괄을 시작하면 팀이 다시 일을 이어갑니다.") }
+        if hasMembers { return withPM ? String(localized: "시작하면 비서가 답하고 팀이 다시 일을 이어갑니다.") : String(localized: "총괄을 시작하면 팀이 다시 일을 이어갑니다.") }
         if withPM { return String(localized: "비서에게 맡긴 일을 PM이 받아 팀장을 꾸립니다.") }
         // Antigravity CLI 가 깔려 있고 서버가 Gemini 를 알 때만 함께 적는다. 그 밖에는 예전 문장 그대로다.
         return GeminiText.usable(in: store) ? String(localized: "총괄이 일을 받아 Claude Code·Codex·Gemini 팀장을 꾸립니다.") : String(localized: "총괄이 일을 받아 Claude Code와 Codex 팀장을 꾸립니다.")
@@ -144,7 +144,7 @@ struct TeamStartPanel: View {
         // Web .tm-start: padding 18, gap 8, radius 18; title 16/650, text 14/1.55 ink-2, a size-m primary button.
         Plate(padding: 18, raised: true, radius: CERadius.card) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(project.runnerEnabled && !hasMembers ? "아직 팀이 없습니다" : withPM ? "PM을 시작하세요" : "총괄을 시작하세요")
+                Text(project.runnerEnabled && !hasMembers ? "아직 팀이 없습니다" : withPM ? "비서와 PM을 시작하세요" : "총괄을 시작하세요")
                     .font(CEFont.title).foregroundStyle(CE.ink)
                     .lineSpacing(CELeading.title)
                     .fixedSize(horizontal: false, vertical: true)
@@ -160,7 +160,7 @@ struct TeamStartPanel: View {
                     } label: {
                         HStack(spacing: 6) {
                             if busy { ProgressView().controlSize(.small).tint(CE.onAccent) }
-                            Text(busy ? "시작하는 중" : withPM ? "PM 시작" : "총괄 시작")
+                            Text(busy ? "시작하는 중" : withPM ? "비서와 PM 시작" : "총괄 시작")
                         }
                     }
                     .ceProminentButton()

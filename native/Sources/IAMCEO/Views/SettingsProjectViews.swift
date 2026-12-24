@@ -259,6 +259,8 @@ struct NewProjectView: View {
         }
         // 고르는 칸의 Gemini 는 모델 목록에서 온다. 연결 때의 첫 읽기가 실패했어도 이 시트를 열면 다시 읽는다(새 팀장 시트와 같다).
         .task { await store.refreshModels() }
+        // 0.4.0: 비서 AI 의 처음 값은 Gemini 를 바로 쓸 수 있는지에 달렸다. 서버가 계정을 읽어 본 답을 받아 온다.
+        .task { await store.learnGeminiReadiness() }
         .task {
             if let browser = try? await store.folderBrowser(), case .legacy = browser { legacyFolderInput = true }
             #if DEBUG
@@ -367,6 +369,9 @@ struct NewProjectView: View {
                 let blocked = store.cliMissing(cli) ? SecretarySaveText.missingCLI(cli) : CLIInstall.signedOut(cli, runtime: store.runtime) ? SecretarySaveText.signedOut(cli) : nil
                 Text(blocked ?? SecretarySetupText.sends(cli)).font(SetupFont.hint).foregroundStyle(blocked == nil ? CE.ink2 : CE.attention)
                     .fixedSize(horizontal: false, vertical: true)
+                if pickedSecretaryCLI == nil, let note = store.startingSecretaryNote(pm: provider) {
+                    Text(note).font(SetupFont.hint).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }

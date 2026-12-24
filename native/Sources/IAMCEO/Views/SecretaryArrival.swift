@@ -53,6 +53,8 @@ struct SecretaryIntroCard: View {
         }
         .watchesKeyboard($typing)
         .asksBeforeSwitching($asking, store: store)
+        // 'Gemini로 바꾸기'를 보일지 알려면 서버가 계정을 읽어 봐야 한다.
+        .task(id: store.showsSecretaryIntro) { if store.showsSecretaryIntro { await store.learnGeminiReadiness() } }
     }
 
     private var card: some View {
@@ -133,6 +135,10 @@ struct SecretarySetupCard: View {
                     first(setup)
                     if setup.state == .needsAI { switcher(choices.familiar, asksFor: []) }
                     else { switcher(choices.familiar + choices.fresh, asksFor: choices.fresh) }
+                    // 앱 밖(Mac 의 터미널)에서 로그인하거나 설치했으면 서버가 다시 볼 때까지 몇 분 걸릴 수 있다. 기다리지 않게 한다.
+                    if setup.state == .needsAI {
+                        Button("지금 다시 해 보기") { Task { await store.changeSecretaryAI(to: setup.cli) } }.ceSecondaryButton().disabled(!store.canWrite)
+                    }
                     if store.directPM != nil { Button(SecretaryText.pmDirect) { router.speakToPM() }.ceGhostButton() }
                 }
                 .controlSize(.small)

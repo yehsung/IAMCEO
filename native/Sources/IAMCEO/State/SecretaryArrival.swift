@@ -24,11 +24,12 @@ enum SecretarySetupText {
         case .needsAI:
             let kept = String(localized: "보내신 글은 그때 전해 드려요.")
             return (setup.reason == .notInstalled
-                ? String(localized: "Mac에 \(providerFullName(setup.cli))를 설치하면 비서가 바로 시작해요.")
-                : String(localized: "Mac에서 \(providerName(setup.cli))에 로그인하면 비서가 바로 시작해요.")) + " " + kept
+                ? String(localized: "Mac에 \(providerFullName(setup.cli))를 설치하면 비서가 곧 시작해요.")
+                : String(localized: "Mac에서 \(providerName(setup.cli))에 로그인하면 비서가 곧 시작해요.")) + " " + kept
         case .failed:
             let reason = setup.error?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return reason.isEmpty ? String(localized: "잠시 뒤 저절로 다시 해 볼게요. 보내신 글은 그대로 있어요.") : friendlyError(reason)
+            // 까닭만 적으면 보낸 글이 어떻게 되는지 알 수 없다. 늘 뒤에 붙인다(까닭 글은 마침표 없이 끝날 때가 많아 줄을 나눈다).
+            return (reason.isEmpty ? "" : friendlyError(reason) + "\n") + String(localized: "보내신 글은 그대로 있고, 저절로 다시 해 봐요.")
         case .starting, .unknown: return ""
         }
     }
@@ -50,6 +51,8 @@ enum SecretarySetupText {
         default: String(localized: "비서와 나누는 대화와 이 프로젝트의 진행 상황이 이 AI를 만든 회사로 전송돼요.")
         }
     }
+    /// 새 프로젝트의 비서 AI 처음 값이 Gemini 가 아닌 까닭. 로그인만 하면 되는 때만 말한다.
+    static var geminiSignedOut: String { String(localized: "Gemini는 로그인이 필요해서 PM과 같은 AI로 골라 두었어요.") }
     static func switchTo(_ cli: String) -> String { String(localized: "\(providerName(cli))로 바꾸기") }
 }
 
@@ -149,13 +152,27 @@ extension AppStore {
               !members.isEmpty else { return false }
         return geminiReady
     }
-    /// 이 Mac 에서 Gemini 를 바로 쓸 수 있다고 서버가 분명히 알려 주었는가.
+    /// 이 Mac 에서 Gemini 를 바로 쓸 수 있다고 서버가 분명히 알려 주었는가. 로그인 기록(login)으로는 알 수 없어, 계정을 읽어 본 답(ready)만 믿는다.
     private var geminiReady: Bool {
         guard offeredCLIs.contains(.gemini), let gemini = runtime?.providers["gemini"] else { return false }
-        return gemini.installed && gemini.login == "yes"
+        return gemini.installed && gemini.ready == "ready"
+    }
+    /// Gemini 를 바로 쓸 수 있는지 서버에 묻는다(새 프로젝트 창과 안내 카드가 뜰 때). 서버가 그 자리에서 읽지 못했으면 잠시 뒤 한 번만 더 묻는다.
+    func learnGeminiReadiness() async {
+        guard serverSecretaryAlways else { return }
+        await readDiagnostics()
+        guard let gemini = runtime?.providers["gemini"], gemini.installed, gemini.ready == nil else { return }
+        try? await Task.sleep(for: .seconds(4))
+        guard !Task.isCancelled else { return }
+        await readDiagnostics()
     }
     /// 새 프로젝트의 '비서가 쓸 AI' 처음 값: 바로 쓸 수 있는 Gemini, 아니면 PM 과 같은 AI.
     func startingSecretaryCLI(pm: String) -> String { geminiReady ? "gemini" : pm }
+    /// 처음 값이 Gemini 가 아닌 까닭. Gemini 가 깔려 있는데 로그인만 빠졌을 때만 있다.
+    func startingSecretaryNote(pm: String) -> String? {
+        guard pm != "gemini", !geminiReady, offeredCLIs.contains(.gemini), CLIInstall.signedOut("gemini", runtime: runtime) else { return nil }
+        return SecretarySetupText.geminiSignedOut
+    }
 }
 
 /// 새 앱이 옛 서버에 붙었을 때의 한 줄. 막지 않고 알리기만 한다. 닫으면 앱을 새 판으로 올릴 때까지 나오지 않는다.

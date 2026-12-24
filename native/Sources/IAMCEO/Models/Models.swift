@@ -1138,14 +1138,17 @@ extension CoreRuntime {
 
 struct ProviderRuntime: Codable, Sendable, Equatable {
     var installed: Bool = false
-    /// 0.4.0: 서버 Mac 에 이 CLI 의 로그인 기록이 있는가("yes"·"no"·"unknown"). 옛 서버는 보내지 않는다(nil).
+    /// 0.4.0: 서버 Mac 에 이 CLI 의 로그인 기록이 있는가("yes"·"no"·"unknown"). 옛 서버는 보내지 않는다(nil). Gemini 는 기록으로 알 수 없어 늘 "unknown" 이다.
     var login: String? = nil
+    /// 0.4.0: 계정을 실제로 읽어 본 마지막 답("ready"·"login_needed"·"not_installed"·"unknown"). 서버가 아직 읽지 않았거나 옛 서버면 nil.
+    var ready: String? = nil
 }
 extension ProviderRuntime {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: ModelKey.self)
         installed = try c.decodeIfPresent(Bool.self, forKey: ModelKey("installed")) ?? false
         login = try? c.decodeIfPresent(String.self, forKey: ModelKey("login"))
+        ready = try? c.decodeIfPresent(String.self, forKey: ModelKey("ready"))
     }
 }
 

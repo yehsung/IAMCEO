@@ -78,6 +78,8 @@ final class SampleServer: @unchecked Sendable {
     #if DEBUG
     /// 0.4.0: 사이트 로그인 카드의 가짜 상태(결재 id → 줄). 견본에 넣은 때만 있다.
     private var siteLogins: [String: SampleSiteLogin.Row] = [:]
+    /// 견본(`--arrival retry-fails`): 비서로 바꾸기가 늘 실패한다.
+    private var arrivalRetryFails = false
     /// 견본에 넣을 갈래. 시험은 seedSecretaryProject 전에 바꾼다.
     var siteLoginKinds = SampleSiteLogin.kinds(LaunchOptions.value(after: "--site-login"))
     #endif
@@ -239,6 +241,7 @@ final class SampleServer: @unchecked Sendable {
         #if DEBUG
         case ("GET", "projects", 4) where s[3] == "secretary": return secretarySetting(projectID: s[2])
         case ("PUT", "projects", 4) where s[3] == "secretary": return changeSecretary(projectID: s[2], input: input)
+        case ("POST", "projects", 5) where s[3] == "conductor" && s[4] == "start": return startRunner(projectID: s[2])
         case ("POST", "secretary-intro", 3) where s[2] == "seen":
             bootstrap.removeValue(forKey: "secretaryIntro"); changed()
             return Self.json(["ok": true])
@@ -723,13 +726,22 @@ final class SampleServer: @unchecked Sendable {
             flags["secretaryMode"] = true
             value["capabilities"] = flags; capabilities = value
         }
-        if arrival == .intro { bootstrap["secretaryIntro"] = true }
+        if arrival.showsIntro { bootstrap["secretaryIntro"] = true }
+        if arrival == .introRules { bootstrap["secretaryIntroLeadRules"] = true }
+        if arrival == .runnerOff {
+            bootstrap["projects"] = (bootstrap["projects"] as? [Object] ?? []).map { summary in
+                guard summary["id"] as? String == pid else { return summary }
+                return summary.merging(Self.stopped) { $1 }
+            }
+        }
+        arrivalRetryFails = arrival == .retryFails
         // 쓰던 AI(Claude)로 시작한 비서. 이 Mac 의 Gemini 는 로그인돼 있다.
         if var info = bootstrap["runtime"] as? Object { info["providers"] = Self.arrivalProviders(info["providers"], arrival: arrival); bootstrap["runtime"] = info }
         if var info = runtime as? Object { info["providers"] = Self.arrivalProviders(info["providers"], arrival: arrival); runtime = info }
         guard var project = projects[pid], var record = project.state["project"] as? Object, var secretary = record["secretary"] as? Object else { return }
-        secretary["cli"] = "claude"
+        secretary["cli"] = arrival.setup?["cli"] ?? "claude"
         secretary["setup"] = arrival.setup
+        if arrival == .runnerOff { record.merge(Self.stopped) { $1 } }
         record["secretary"] = arrival.withoutSecretary ? nil : secretary
         project.state["project"] = record
         project.state["members"] = (project.state["members"] as? [Object] ?? []).compactMap { member -> Object? in
@@ -738,6 +750,7 @@ final class SampleServer: @unchecked Sendable {
                 if arrival.withoutSecretary || arrival.setup != nil { return nil }
                 next["cli"] = "claude"
             }
+            if arrival == .runnerOff { next["status"] = "asleep"; next["now"] = "" }
             if member["kind"] as? String == "conductor", arrival == .legacyPM { next["backend"] = "herdr"; next["status"] = "stopped"; next["now"] = "" }
             return next
         }
@@ -749,8 +762,24 @@ final class SampleServer: @unchecked Sendable {
         var providers = value as? Object ?? [:]
         let signedOut = arrival == .needsAI || arrival == .needsAIOffer
         providers["claude"] = ["installed": true, "login": signedOut ? "no" : "yes"] as Object
-        providers["gemini"] = ["installed": true, "login": "yes"] as Object
+        // 실제 서버처럼 Gemini 의 login 은 늘 모른다. 바로 쓸 수 있는지는 ready 가 말한다.
+        providers["gemini"] = ["installed": true, "login": "unknown", "ready": arrival == .manyAIs ? "login_needed" : "ready"] as Object
+        if arrival == .notInstalled { providers["codex"] = ["installed": false, "login": "no", "ready": "not_installed"] as Object }
         return providers
+    }
+    /// 실행을 꺼 둔 프로젝트의 칸.
+    private static let stopped: Object = ["runnerEnabled": false, "connection": ["ok": false, "reason": "runner_off", "detail": NSNull()] as Object]
+    /// 견본의 '시작': 실행을 켜고 팀을 쉬는 상태로 되돌린다.
+    private func startRunner(projectID: String) -> Reply {
+        guard var project = projects[projectID], var record = project.state["project"] as? Object else { return missing("project_not_found") }
+        let on: Object = ["runnerEnabled": true, "connection": ["ok": true, "reason": NSNull(), "detail": NSNull()] as Object]
+        record.merge(on) { $1 }; project.state["project"] = record
+        let members = (project.state["members"] as? [Object] ?? []).map { member in member["status"] as? String == "asleep" ? member.merging(["status": "idle"]) { $1 } : member }
+        project.state["members"] = members
+        projects[projectID] = project
+        bootstrap["projects"] = (bootstrap["projects"] as? [Object] ?? []).map { $0["id"] as? String == projectID ? $0.merging(on) { $1 } : $0 }
+        changed()
+        return Self.json(members.first { $0["kind"] as? String == "conductor" } ?? [:] as Object)
     }
 
     private func secretarySetting(projectID: String) -> Reply {
@@ -762,6 +791,7 @@ final class SampleServer: @unchecked Sendable {
     private func changeSecretary(projectID: String, input: Object) -> Reply {
         guard var project = projects[projectID], var record = project.state["project"] as? Object else { return missing("project_not_found") }
         guard input["enabled"] as? Bool != false else { return fail("secretary_always_on", status: 409) }
+        guard !arrivalRetryFails else { return fail("secretary_adopt_failed", status: 503) }
         var secretary = record["secretary"] as? Object ?? ["enabled": true, "pmId": SampleSecretaryWorkspace.pmID]
         let cli: String = (input["cli"] as? String) ?? (secretary["cli"] as? String) ?? "claude"
         secretary["cli"] = cli

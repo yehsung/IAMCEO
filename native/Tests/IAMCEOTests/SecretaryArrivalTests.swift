@@ -89,6 +89,25 @@ import XCTest
         for text in [SecretaryIntroText.title, SecretaryIntroText.body, SecretaryIntroText.kept, SecretaryServerNotice.text] { XCTAssertFalse(text.contains("비서 모드")) }
     }
 
+    /// 실제 서버의 GET /api/runtime 모양: Gemini 의 login 은 늘 unknown 이고, 바로 쓸 수 있는지는 ready 가 말한다.
+    func testGeminiIsTheFirstChoiceOnlyWhenTheServerHasReadTheAccount() async throws {
+        let store = try await sample(.intro)
+        defer { store.prepareForReplacement() }
+        await store.refreshModels()
+        XCTAssertTrue(store.offeredCLIs.contains(.gemini))
+        func answers(_ gemini: String) throws {
+            store.runtime = try decode(RuntimeDiagnostics.self, #"{"backend":"core","core":{"installed":true,"available":true},"providers":{"claude":{"installed":true,"login":"yes"},"codex":{"installed":true,"login":"yes"},"gemini":\#(gemini)}}"#)
+        }
+        try answers(#"{"installed":true,"login":"unknown","ready":"ready"}"#)
+        XCTAssertEqual(store.startingSecretaryCLI(pm: "claude"), "gemini"); XCTAssertNil(store.startingSecretaryNote(pm: "claude"))
+        try answers(#"{"installed":true,"login":"unknown"}"#)
+        XCTAssertEqual(store.startingSecretaryCLI(pm: "codex"), "codex"); XCTAssertNil(store.startingSecretaryNote(pm: "codex"), "모르면 까닭을 지어내지 않는다")
+        XCTAssertFalse(store.offersGeminiSecretary)
+        try answers(#"{"installed":true,"login":"unknown","ready":"login_needed"}"#)
+        XCTAssertEqual(store.startingSecretaryCLI(pm: "claude"), "claude"); XCTAssertEqual(store.startingSecretaryNote(pm: "claude"), SecretarySetupText.geminiSignedOut)
+        XCTAssertFalse(store.offersGeminiSecretary); XCTAssertTrue(CLIInstall.signedOut("gemini", runtime: store.runtime))
+    }
+
     // MARK: 비서의 형편과 할 일
 
     func testSetupBecomesOneStatusLine() {
@@ -109,9 +128,13 @@ import XCTest
     }
 
     func testDetailSaysWhatToDoAndThatTheMessageIsKept() {
-        XCTAssertEqual(SecretarySetupText.detail(needsAI), "Mac에서 Claude에 로그인하면 비서가 바로 시작해요. 보내신 글은 그때 전해 드려요.")
+        XCTAssertEqual(SecretarySetupText.detail(needsAI), "Mac에서 Claude에 로그인하면 비서가 곧 시작해요. 보내신 글은 그때 전해 드려요.")
         XCTAssertTrue(SecretarySetupText.detail(SecretarySetup(state: .needsAI, cli: "gemini", reason: .notInstalled)).contains("설치하면"))
-        XCTAssertFalse(SecretarySetupText.detail(SecretarySetup(state: .failed)).isEmpty)
+        for error in [nil, "CLI가 켜지자마자 꺼졌습니다"] {
+            let detail = SecretarySetupText.detail(SecretarySetup(state: .failed, error: error))
+            XCTAssertTrue(detail.hasSuffix("보내신 글은 그대로 있고, 저절로 다시 해 봐요."), "까닭이 있어도 보낸 글이 어떻게 되는지 말한다")
+            if let error { XCTAssertTrue(detail.contains(error)) }
+        }
     }
 
     func testChoicesSeparateFamiliarAIFromAINeverUsedHere() {
@@ -231,17 +254,37 @@ import XCTest
             defer { store.prepareForReplacement() }
             XCTAssertEqual(store.serverSecretaryAlways, arrival.alwaysSecretary, arrival.rawValue)
             XCTAssertEqual(store.projectSecretary == nil, arrival.withoutSecretary, arrival.rawValue)
-            XCTAssertEqual(store.showsSecretaryIntro, arrival == .intro, arrival.rawValue)
-            XCTAssertEqual(store.secretaryNotArrived, arrival == .missing, arrival.rawValue)
+            XCTAssertEqual(store.showsSecretaryIntro, arrival.showsIntro, arrival.rawValue)
+            XCTAssertEqual(store.bootstrap?.secretaryIntroLeadRules == true, arrival == .introRules, arrival.rawValue)
+            XCTAssertEqual(store.stateProject?.runnerEnabled == false, arrival == .runnerOff, arrival.rawValue)
+            XCTAssertEqual(store.secretaryNotArrived, arrival == .missing || arrival == .retryFails, arrival.rawValue)
             XCTAssertEqual(store.stalledPM != nil, arrival == .legacyPM, arrival.rawValue)
             let state: SecretarySetup.State? = switch arrival {
             case .starting: .starting
-            case .needsAI, .needsAIOffer: .needsAI
+            case .needsAI, .needsAIOffer, .notInstalled, .manyAIs: .needsAI
             case .failed: .failed
-            case .intro, .missing, .legacyPM, .oldServer: nil
+            case .intro, .introRules, .missing, .retryFails, .runnerOff, .legacyPM, .oldServer: nil
             }
             XCTAssertEqual(store.secretarySetup?.state, state, arrival.rawValue)
         }
+    }
+
+    func testSampleDeadEndsBehaveLikeTheServer() async throws {
+        let fails = try await sample(.retryFails)
+        defer { fails.prepareForReplacement() }
+        let retried = await fails.changeSecretaryAI(to: nil)
+        XCTAssertFalse(retried); XCTAssertTrue(fails.secretaryNotArrived)
+        XCTAssertTrue(fails.errorMessage?.contains("실행 환경") == true, "까닭을 볼 화면을 앱의 이름으로 알려 준다")
+
+        let many = try await sample(.manyAIs)
+        defer { many.prepareForReplacement() }
+        XCTAssertEqual(many.secretaryAIChoices(try XCTUnwrap(many.secretarySetup)).familiar, ["claude", "codex"])
+
+        let off = try await sample(.runnerOff)
+        defer { off.prepareForReplacement() }
+        let started = await off.startConductor()
+        XCTAssertTrue(started)
+        try await waitWhile({ off.stateProject?.runnerEnabled != true }, timeout: .seconds(15))
     }
 
     func testSampleSecretaryStartsAfterChoosingAnAI() async throws {

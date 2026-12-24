@@ -65,8 +65,8 @@ const live = (member: Pick<Member, "paneId" | "status">): boolean => !!member.pa
 
 export class SecretaryGate {
   private readonly starting = new Map<string, number>();
-  /** 대표가 방금 고른 AI 로 띄우는 중인 프로젝트. 앞 AI 의 까닭 대신 '띄우는 중'을 보인다. */
-  private readonly picking = new Set<string>();
+  /** 앞의 까닭이 풀린 것을 확인하고 띄우는 중인 프로젝트(대표가 AI 를 바꿨거나, 로그인된 것을 확인했다). 앞의 까닭 대신 '띄우는 중'을 보인다. */
+  private readonly solved = new Set<string>();
   private readonly troubles = new Map<string, Trouble>();
   /** 마지막으로 화면에 알린 setup(글자로). */
   private readonly shown = new Map<string, string>();
@@ -83,7 +83,7 @@ export class SecretaryGate {
   /** Project.secretary.setup. 문제가 없으면 undefined. */
   setupOf(projectId: string): SecretarySetup | undefined {
     // 다시 띄워 보는 몇 초 동안에도 앞의 까닭을 그대로 둔다: 풀린 것이 아닌데 '로그인하세요'가 사라졌다 다시 나타나지 않게.
-    const trouble = this.troubles.get(projectId), starting = !!this.starting.get(projectId) && (!this.silent(projectId) || this.picking.has(projectId));
+    const trouble = this.troubles.get(projectId), starting = !!this.starting.get(projectId) && (!this.silent(projectId) || this.solved.has(projectId));
     if (!this.on || !trouble && !starting) return undefined;
     const secretary = this.port.store.getSecretary(projectId);
     return secretarySetup({ secretary, open: !!secretary && live(secretary), starting, blocked: trouble?.blocked ?? null, failures: trouble?.failures ?? 0, error: trouble?.error });
@@ -137,10 +137,11 @@ export class SecretaryGate {
   async start(member: Member, picked: boolean, launch: (ready: Member) => Promise<RunnerStartResult>): Promise<GatedStart> {
     const { projectId } = member;
     this.starting.set(projectId, (this.starting.get(projectId) ?? 0) + 1);
-    if (picked) this.picking.add(projectId);
+    if (picked) this.solved.add(projectId);
     this.show(projectId);
     try {
       const ready = picked ? member : await this.pass(member);
+      if (this.troubles.get(projectId)?.blocked) { this.solved.add(projectId); this.show(projectId); }
       this.dropLeftovers(ready);
       const started = await launch(ready);
       this.clear(projectId);
@@ -151,9 +152,8 @@ export class SecretaryGate {
       }
       throw e;
     } finally {
-      if (picked) this.picking.delete(projectId);
       const left = (this.starting.get(projectId) ?? 1) - 1;
-      if (left > 0) this.starting.set(projectId, left); else this.starting.delete(projectId);
+      if (left > 0) this.starting.set(projectId, left); else { this.starting.delete(projectId); this.solved.delete(projectId); }
       this.show(projectId);
     }
   }

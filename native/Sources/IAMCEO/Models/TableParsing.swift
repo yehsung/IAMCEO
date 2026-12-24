@@ -1,6 +1,6 @@
 import Foundation
 
-// 표(CSV·TSV) 해석과 원문 디코딩. 자료 화면(Views/FilesView.swift)의 표·코드 보기가 쓴다. 화면 밖에 두어 시험한다.
+// 표(CSV·TSV) 해석과 원문 디코딩. 자료 화면(Views/FileTextViewers.swift)의 표·코드 보기가 쓴다. 화면 밖에 두어 시험한다.
 
 /// 원문 앞부분을 글자로 푼다(웹과 같은 순서: UTF-16 BOM → UTF-8 → CP949). 잘린 원문은 끝의 깨진 UTF-8 한 글자를 버린다.
 func decodeText(_ data: Data, truncated: Bool) -> String {

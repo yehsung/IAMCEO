@@ -64,7 +64,7 @@ struct ChatOutsideScroll {
         var viewport: CGFloat, insetTop: CGFloat = 0, insetBottom: CGFloat = 0
     }
     /// 우리가 부탁한 스크롤 도중에도 이만큼 넘게 '위로' 굴러가면 사람이다: 우리 움직임은 맨 아래로만 간다. '맨 아래에 붙어 있음'의 여유
-    /// (ChatView 의 80pt)보다 작아야 따라가기가 끼어들기 전에 안다. 빠른 답 줄이 접히며 밀리는 높이(한 줄)보다는 커야 한다.
+    /// (ChatThread.swift 의 80pt)보다 작아야 따라가기가 끼어들기 전에 안다. 빠른 답 줄이 접히며 밀리는 높이(한 줄)보다는 커야 한다.
     static let clearRise: CGFloat = 60
     /// 키보드가 오르내리는 시간.
     static let layoutHold: Duration = .milliseconds(500)
@@ -293,7 +293,7 @@ struct ChatOutsideScroll {
         #endif
     }
 
-    /// 앱이 스크롤을 부탁하기 바로 앞에 부른다(ChatView 의 scrollTo). 그 움직임을 사람의 스크롤로 보지 않는다.
+    /// 앱이 스크롤을 부탁하기 바로 앞에 부른다(ChatThread.swift 의 scrollTo). 그 움직임을 사람의 스크롤로 보지 않는다.
     func appWillScroll(for time: Duration) { outsideScroll.appWillScroll(until: .now.advanced(by: time)) }
 
     /// 스크롤 자리가 바뀔 때마다 불린다(iPhone). 사람이 굴린 것이면 멈출 때까지 isInteracting 이다. 그동안은 손가락으로 굴릴 때처럼

@@ -18,7 +18,7 @@ private func hasFinalConsonant(_ word: String) -> Bool {
 
 /// Final consonant index of the last Hangul syllable (0 = none), or nil when the word does not end in Hangul.
 private func finalConsonant(_ word: String) -> UInt32? {
-    // 0.3.1(A13): 비서 모드의 PM('PM' = 피엠, 받침 ㅁ). 정확히 'PM' 일 때만(Presentation.swift hasFinalConsonant 와 같은 규칙).
+    // 0.3.1(A13): 비서 모드의 PM('PM' = 피엠, 받침 ㅁ). 정확히 'PM' 일 때만(위의 hasFinalConsonant 와 같은 규칙).
     if word.trimmingCharacters(in: .whitespacesAndNewlines) == "PM" { return 16 }
     guard let scalar = word.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.last,
           (0xAC00...0xD7A3).contains(scalar.value) else { return nil }

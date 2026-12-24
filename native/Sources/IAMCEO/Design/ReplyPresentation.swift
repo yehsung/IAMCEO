@@ -83,7 +83,7 @@ enum ChatReplyBoard {
         }
     }
 
-    /// 받는 이마다 한 줄. 차례는 그 글을 보낸 차례다. `names`: 팀장 id → 화면 이름(ChatView 의 chatReplyName: 그 팀장의 이름, 비었으면 직급).
+    /// 받는 이마다 한 줄. 차례는 그 글을 보낸 차례다. `names`: 팀장 id → 화면 이름(ChatParts 의 chatReplyName: 그 팀장의 이름, 비었으면 직급).
     /// `secretary`: 0.3.1 비서 칸(대표 대화). 문구·점·멈추기 단추가 비서 규칙(SecretaryReply)을 따른다. 다른 칸은 지금 그대로다.
     static func statuses(_ messages: [Message], names: [String: String], now: Date = Date(), secretary: Bool = false) -> [ChatReplyStatus] {
         var pending: [String: [(index: Int, message: Message, reply: MessageReply)]] = [:]

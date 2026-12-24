@@ -165,7 +165,7 @@ struct FilesView: View {
     }
 
     #if os(iOS)
-    /// Shared phone-stack destination; the reader implementation remains private to this file.
+    /// Shared phone-stack destination; the reader itself is in FileReaderView.swift.
     static func phoneDetail(fileID: String) -> some View {
         FileDetailScreen(fileID: fileID).ceStatusStrips()
     }

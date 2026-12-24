@@ -296,7 +296,7 @@ struct PermissionModeChoice: Identifiable, Sendable, Equatable {
     static let firstRunConfirm = String(localized: "이대로 시작")
 }
 
-/// 팀장 상세 '문맥' 줄의 압축 상태 글(TeamView). 서버의 문맥 상태(contextState.compaction)의 단계·까닭으로 고른다.
+/// 팀장 상세 '문맥' 줄의 압축 상태 글(MemberDetailView). 서버의 문맥 상태(contextState.compaction)의 단계·까닭으로 고른다.
 enum CompactionText {
     /// 압축 단계 한 줄.
     static func label(_ compact: ContextCompaction?) -> String {

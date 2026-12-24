@@ -502,7 +502,7 @@ final class ChatHistoryCache {
     func setReadingPosition(_ anchor: ChatHistoryAnchor?, pinned: Bool, for key: ChatHistoryKey) {
         guard let history = histories[key] else { return }
         if pinned {
-            // 붙어 있을 때는 관찰되는 칸에 그대로 쓴다(ChatView.savePosition 참고).
+            // 붙어 있을 때는 관찰되는 칸에 그대로 쓴다(ChatThread.swift 의 savePosition 참고).
             anchors[key] = nil
             histories[key]?.anchor = anchor; histories[key]?.pinnedToBottom = true
             histories[key]?.jumpToLatest()

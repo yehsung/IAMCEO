@@ -475,7 +475,7 @@ final class SecretaryScreensTests: XCTestCase {
 
     /// 맨 아래에 붙어 있는데 마지막 비서 말풍선 아래에 요청 카드가 늦게 붙거나 커지면(목록을 읽은 뒤·단계가 바뀐 뒤) 카드까지 보이게
     /// 다시 맞춘다. 카드는 80pt '붙어 있음' 여유 안에서 커지는 일이 많아 예전에는 따라가지 않았다(검토 app-state-3). Mac 은 스크롤 뷰의
-    /// 맨 아래 고정(defaultScrollAnchor)이 크기 바뀜도 맡지만, iPhone 은 그 고정을 처음 위치·정렬에만 쓰므로 ChatView.observe 가 맡는다.
+    /// 맨 아래 고정(defaultScrollAnchor)이 크기 바뀜도 맡지만, iPhone 은 그 고정을 처음 위치·정렬에만 쓰므로 ChatThread.swift 의 observe 가 맡는다.
     func testCardAddedUnderTheLastBubbleKeepsTheThreadPinned() async throws {
         let (store, server, router) = try await sampleSecretary()
         defer { store.prepareForReplacement() }

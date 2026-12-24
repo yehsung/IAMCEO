@@ -98,6 +98,37 @@ private final class FollowServer: @unchecked Sendable {
     private func quiet() async { try? await Task.sleep(for: .milliseconds(150)) }
     private func decision(_ id: String, _ project: String = "p") -> Decision { Decision(id: id, projectId: project, status: "open") }
 
+    /// 0.4.1 세 칸: 화면에 펼쳐 둔 결재와 늘 보이는 비서 대화는 조용히, 그 밖은 결재함이 열려 있어도 알린다.
+    private func shown(_ router: Router, front: String = "s") -> MacNotificationPolicy.ShownPlaces {
+        MacNotificationPolicy.ShownPlaces(places: Set(Destination.allCases.filter(router.shows)), decisionID: router.shownDecisionID,
+                                          memberID: router.shownMemberID, chatTarget: router.chatTarget ?? front, covered: false)
+    }
+    private func hides(_ target: PushTarget, _ router: Router, project: String = "p") -> Bool {
+        MacNotificationPolicy.isVisible(target, frontmost: true, projectID: project, shown: shown(router))
+    }
+
+    func testExpandedDecisionAndOpenChatStayQuiet() {
+        let store = DeskFixture.store(); defer { store.prepareForReplacement() }
+        let router = DeskFixture.router(store)
+        router.showPanel(.inbox); router.inboxReview.expandedID = "d1"
+        XCTAssertTrue(hides(.inbox(projectId: "p", decisionId: "d1"), router))
+        XCTAssertTrue(hides(.chat(projectId: "p", memberId: "s", messageId: "m"), router), "칸이 열려 있어도 대화는 보인다")
+        router.openMember("w")
+        XCTAssertTrue(hides(.team(projectId: "p", memberId: "w"), router)); XCTAssertTrue(hides(.chat(projectId: "p", memberId: "s", messageId: "m"), router))
+        XCTAssertFalse(hides(.chat(projectId: "p", memberId: "s", messageId: "m"), router, project: "q"))
+    }
+
+    func testOtherDecisionStillNotifies() {
+        let store = DeskFixture.store(); defer { store.prepareForReplacement() }
+        let router = DeskFixture.router(store)
+        router.showPanel(.inbox); router.inboxReview.expandedID = "d1"
+        XCTAssertFalse(hides(.inbox(projectId: "p", decisionId: "d2"), router))
+        router.closePanel()
+        XCTAssertFalse(hides(.inbox(projectId: "p", decisionId: "d1"), router), "칸을 닫으면 펼친 것도 보이지 않는다")
+        router.openMember("w"); router.showPanel(.files)
+        XCTAssertFalse(hides(.team(projectId: "p", memberId: "w"), router))
+    }
+
     func testAnotherConnectionMovesTheSocketAndItsNotifications() async throws {
         let rig = try Rig()
         await rig.service.setEnabled(true)

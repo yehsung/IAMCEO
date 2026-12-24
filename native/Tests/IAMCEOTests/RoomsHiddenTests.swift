@@ -311,9 +311,8 @@ private actor FakePages: MemberRecordService {
 
     // MARK: Mac 배치
 
+    /// 요청판 칸의 폭 셈은 세 칸 화면(DeskLayoutTests)으로 갔다. 받는 이 목록은 옛 화면이 쓴다.
     func testLayoutWithoutTheRecipientList() {
         XCTAssertEqual(RequestBoardLayout.leading(roomsHidden: false), 231); XCTAssertEqual(RequestBoardLayout.leading(roomsHidden: true), 0)
-        XCTAssertFalse(RequestBoardLayout.fits(detailWidth: 1131)); XCTAssertTrue(RequestBoardLayout.fits(detailWidth: 1132))
-        XCTAssertFalse(RequestBoardLayout.fits(detailWidth: 900, roomsHidden: true)); XCTAssertTrue(RequestBoardLayout.fits(detailWidth: 901, roomsHidden: true))
     }
 }

@@ -267,6 +267,24 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(projectRailLine(ProjectSummary(id: "q", memberCount: 2, subagentWorkingCount: 1)), "1명 일하는 중")
     }
 
+    /// 0.4.1 Mac 왼쪽 목록: 급한 것 하나만. 결재 → 막힌 일·오류 → 일하는 중 → 쉬는 중.
+    func testRailLinePicksTheMostUrgent() {
+        var project = ProjectSummary(id: "p", runnerEnabled: true, decisionCount: 2, workingCount: 1, blockedCount: 1, errorCount: 1, memberCount: 4)
+        XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "결재 2건"); XCTAssertFalse(projectLineIsStuck(project, blockedRequests: 3))
+        project.decisionCount = 0
+        XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "승인 창 앞 1명"); XCTAssertTrue(projectLineIsStuck(project))
+        project.blockedCount = 0
+        XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "오류 1명"); XCTAssertTrue(projectLineIsStuck(project))
+        project.errorCount = 0
+        XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "막힌 요청 3건"); XCTAssertTrue(projectLineIsStuck(project, blockedRequests: 3))
+        XCTAssertEqual(projectUrgentLine(project), "1명 일하는 중"); XCTAssertFalse(projectLineIsStuck(project))
+        project.workingCount = 0
+        XCTAssertEqual(projectUrgentLine(project), "쉬는 중")
+        project.runnerEnabled = false
+        XCTAssertEqual(projectUrgentLine(project), "총괄 시작 전")
+        XCTAssertEqual(projectUrgentLine(ProjectSummary(id: "n", runnerEnabled: true)), "아직 팀원 없음")
+    }
+
     /// 0.2.7(묶음 6 검토): 받는 이 목록과 사무실 글도 팀 배지·대화 머리와 같은 말이다. 받는 이 목록의 다른 상태는 지금처럼 서버 status 의 글.
     @MainActor func testRecipientListAndOfficeLineSayWhatSubagentsDo() {
         let busy = Member(id: "busy", status: "idle", subagentState: SubagentState(quality: "exact", count: 2))

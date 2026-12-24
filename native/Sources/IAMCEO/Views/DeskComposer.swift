@@ -29,6 +29,14 @@ struct DeskComposer: View {
         .frame(maxWidth: .infinity)
         .background { DeskFloor() }
     }
+
+    /// 켤 때 커서를 두어도 되는가: 다른 것을 열러 왔거나, 덮는 칸이나 시트가 있으면 두지 않는다.
+    static func startsWriting(store: AppStore, router: Router, covered: Bool) -> Bool {
+        guard store.panelDesk, !covered, !router.isOpeningNotification, store.pendingGlance == nil, router.navigationNotice == nil else { return false }
+        if store.isDemo, LaunchOptions.value(after: "--open") != nil { return false }
+        return !(router.showNewProject || router.showArchive || router.showPermissionChoice || router.showPairing || router.showNewMember
+            || router.terminalMemberID != nil || router.decisionSheet != nil || router.recordSource != nil || router.projectManagement != nil)
+    }
 }
 
 /// 입력칸 바닥: 창 배경의 같은 자리를 깔고 위 28 만 스러진다. 글이 입력칸 밑으로 비치지 않는다.

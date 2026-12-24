@@ -165,15 +165,9 @@ private struct DeskStage: View {
     private func startWriting() async {
         guard store.selectedProjectID != nil else { return }
         do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
-        guard Self.startsWriting(store: store, router: router, covered: keeper.layout.mode == .over),
+        guard DeskComposer.startsWriting(store: store, router: router, covered: keeper.layout.mode == .over),
               NSApp.keyWindow?.attachedSheet == nil else { return }
         router.focusComposer &+= 1
-    }
-    static func startsWriting(store: AppStore, router: Router, covered: Bool) -> Bool {
-        guard store.panelDesk, !covered, !router.isOpeningNotification, store.pendingGlance == nil, router.navigationNotice == nil else { return false }
-        if store.isDemo, LaunchOptions.value(after: "--open") != nil { return false }
-        return !(router.showNewProject || router.showArchive || router.showPermissionChoice || router.showPairing || router.showNewMember
-            || router.terminalMemberID != nil || router.decisionSheet != nil || router.recordSource != nil || router.projectManagement != nil)
     }
 }
 

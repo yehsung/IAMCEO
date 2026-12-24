@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 움직임 규칙을 소스에서 지킨다: 새 화면에는 끝없이 도는 움직임이 없고, 시간 숫자는 CEMotion 한곳에만 는다.
+/// 0.4.0 움직임 규칙을 소스에서 지킨다: 새 화면에는 끝없이 도는 움직임이 없고, 시간 숫자는 CEMotion 한곳에만 는다.
 final class MotionTextTests: XCTestCase {
     private static let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Sources/IAMCEO")

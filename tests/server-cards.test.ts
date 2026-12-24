@@ -17,7 +17,7 @@ const TARGETS: Omit<ServerCardTargets, "site_login"> = {
   draft_clear: { memberId: "m_1", terminalId: "t_1", draftHash: "h1" },
 };
 const CHANGE = { source: "wt_1", key: "k1", files: 2, risks: [] };
-const YES: Record<ServerCardKind, string> = { merge: "반영하기", push: "올리기", pr: "PR로 올리기", run_start: "켜기", draft_clear: "지우고 이어서" };
+const YES: Record<ServerCardKind, string> = { merge: "합치기", push: "올리기", pr: "PR로 올리기", run_start: "켜기", draft_clear: "지우고 이어서" };
 const NO: Record<ServerCardKind, string> = { merge: "고칠 게 있어요", push: "고칠 게 있어요", pr: "고칠 게 있어요", run_start: "켜지 않기", draft_clear: "그대로 두기" };
 
 type Base = Awaited<ReturnType<typeof started>>;
@@ -342,7 +342,7 @@ describe("비서와 근거", () => {
     expect(quote("오늘 저녁에 올려도 됩니다")).toBe(push.id);
     const merge = f.ask("merge");
     await f.orch.answerDecision(merge.id, { choice: "yes", note: "문구는 다음에 고치죠" });
-    expect(quote("반영하기")).toBe(merge.id);
+    expect(quote("합치기")).toBe(merge.id);
     const plain = f.store.createDecision({ projectId: f.project.id, memberId: f.pm.id, who: "총괄", title: "보통 결재", options: [{ k: "a", label: "올리기" }] });
     await f.orch.answerDecision(plain.id, { choice: "a" });
     expect(quote("올리기")).toBe(plain.id);

@@ -125,7 +125,7 @@ struct ChatRecipientList: View {
         } else if scope.mode != nil {
             Text("비서를 띄우는 중입니다").font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
         } else {
-            Text("총괄이 아직 없습니다").font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
+            Text("아직 이야기할 상대가 없습니다").font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
         }
     }
 }
@@ -262,7 +262,7 @@ struct ChatThreadHeader: View {
     @ViewBuilder private func identity(_ scope: ChatScope) -> some View {
         if let member = scope.recipient {
             title(member.name)
-                .help(member.role.isEmpty ? rankName(member.kind) : member.role)
+                .help(member.role.isEmpty ? store.rankTitle(member) : member.role)
             statusBadge(member)
             if member.queuedCount > 0 {
                 Text("대기열 \(member.queuedCount)").font(CEFont.meta).foregroundStyle(CE.ink3).monospacedDigit().fixedSize()
@@ -281,7 +281,7 @@ struct ChatThreadHeader: View {
             }
         } else if scope.mode != nil {
             // 0.3.0 비서 모드: 비서와의 대화(대표 대화). 제목이 이미 '비서'다.
-            // 0.4.1: Mac 의 비서 틀은 세 칸 화면(DeskHead)이 머리를 그린다. 이 머리는 옛 틀로 그리는 때에만 남는다.
+            // 0.4.0: Mac 의 비서 틀은 세 칸 화면(DeskHead)이 머리를 그린다. 이 머리는 옛 틀로 그리는 때에만 남는다.
             if let character = store.secretaryCharacter {
                 let look = store.secretaryLook
                 SecretaryAvatar(character: character, mood: look.mood, size: 30, lively: look.lively)

@@ -118,13 +118,13 @@ enum ProjectRulesText {
     static let emptyTitle = String(localized: "상시 규칙이 없습니다")
     static func emptyDetail(isHq: Bool) -> String {
         isHq ? String(localized: "대화에서 \"앞으로는 늘 ~해\"라고 하면 본사 AI가 여기에 남깁니다.")
-             : String(localized: "대화에서 \"앞으로는 늘 ~해\"라고 하면 총괄이 여기에 남깁니다.")
+             : String(localized: "대화에서 \"앞으로는 늘 ~해\"라고 하면 여기에 남습니다.")
     }
     static let unsupportedTitle = String(localized: "서버가 옛 버전이라 상시 규칙을 볼 수 없습니다")
     static let unsupportedDetail = String(localized: "서버를 업데이트하면 여기에서 보고 뺄 수 있습니다.")
     static let loadFailed = String(localized: "상시 규칙을 불러오지 못했습니다.")
     static let removeFailed = String(localized: "규칙을 빼지 못했습니다.")
-    static let removed = String(localized: "규칙을 뺐습니다. 총괄과 팀장은 다음 일부터 따르지 않습니다.")
+    static let removed = String(localized: "규칙을 삭제했습니다. 팀은 다음 일부터 따르지 않습니다.")
     static let alreadyRemoved = String(localized: "다른 곳에서 이미 뺀 규칙입니다.")
     static let demo = String(localized: "샘플에서는 상시 규칙을 뺄 수 없습니다")
     static let refresh = String(localized: "상시 규칙 다시 확인")
@@ -148,7 +148,7 @@ enum ProjectRulesText {
     }
     static let confirmTitle = String(localized: "이 상시 규칙을 뺄까요?")
     static func confirmMessage(_ rule: OwnerRule) -> String {
-        String(localized: "“\(rule.text)”\n총괄과 팀장은 다음 일부터 이 규칙을 따르지 않습니다. 다시 두려면 대화에서 말하면 됩니다.")
+        String(localized: "“\(rule.text)”\n팀은 다음 일부터 이 규칙을 따르지 않습니다. 다시 추가하려면 대화에서 말하면 됩니다.")
     }
 }
 

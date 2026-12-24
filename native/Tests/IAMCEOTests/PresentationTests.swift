@@ -267,7 +267,7 @@ final class PresentationTests: XCTestCase {
         XCTAssertEqual(projectRailLine(ProjectSummary(id: "q", memberCount: 2, subagentWorkingCount: 1)), "1명 일하는 중")
     }
 
-    /// 0.4.1 Mac 왼쪽 목록: 급한 것 하나만. 결재 → 막힌 일·오류 → 일하는 중 → 쉬는 중.
+    /// 0.4.0 Mac 왼쪽 목록: 급한 것 하나만. 결재 → 막힌 일·오류 → 일하는 중 → 쉬는 중.
     func testRailLinePicksTheMostUrgent() {
         var project = ProjectSummary(id: "p", runnerEnabled: true, decisionCount: 2, workingCount: 1, blockedCount: 1, errorCount: 1, memberCount: 4)
         XCTAssertEqual(projectUrgentLine(project, blockedRequests: 3), "결재 2건"); XCTAssertFalse(projectLineIsStuck(project, blockedRequests: 3))
@@ -281,7 +281,7 @@ final class PresentationTests: XCTestCase {
         project.workingCount = 0
         XCTAssertEqual(projectUrgentLine(project), "쉬는 중")
         project.runnerEnabled = false
-        XCTAssertEqual(projectUrgentLine(project), "총괄 시작 전")
+        XCTAssertEqual(projectUrgentLine(project), "시작 전")
         XCTAssertEqual(projectUrgentLine(ProjectSummary(id: "n", runnerEnabled: true)), "아직 팀원 없음")
     }
 

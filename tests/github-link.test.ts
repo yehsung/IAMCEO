@@ -576,7 +576,7 @@ test("합쳐진 뒤 맞추기: 앞으로만 옮기고, squash 로 합쳐진 작�
   // 작업본에서 더 고치던 것이 있으면 프로젝트 폴더만 맞추고 까닭을 준다.
   write(pay.wt.path, { "더.txt": "아직" });
   await t.rest(pay.member);
-  expect(await sync()).toMatchObject([200, { base: true, worktree: false, note: expect.stringContaining("결제 연동의 작업본에 커밋하지 않은 파일"), status: { targets: [{ canSyncBase: true }] } }]);
+  expect(await sync()).toMatchObject([200, { base: true, worktree: false, note: expect.stringContaining("결제 연동의 작업 폴더에 커밋하지 않은 파일"), status: { targets: [{ canSyncBase: true }] } }]);
   expect([head(t.work), head(pay.wt.path)]).toEqual([squash, tip]);
   rmSync(join(pay.wt.path, "더.txt"));
   await t.rest(pay.member);

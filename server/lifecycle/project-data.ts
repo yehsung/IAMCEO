@@ -149,7 +149,7 @@ export function safeEntryName(name: string): string {
 const README = `IAMCEO 프로젝트 내보내기 / IAMCEO project export
 
 project.json    프로젝트 정보 / project
-members.json    총괄·팀장 명부(접속 열쇠는 없음) / sessions (no credentials)
+members.json    비서·PM·팀장 목록(접속 열쇠는 없음) / sessions (no credentials)
 messages.json   대화 전체, 오래된 것부터 / every message, oldest first
 decisions.json  결재 / decisions
 todos.json      대표 할 일 / owner to-dos

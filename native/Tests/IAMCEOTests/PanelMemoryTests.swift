@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 칸 기억: 프로젝트마다 마지막 칸과 열림. 옛 화면의 탭 기억은 건드리지 않는다.
+/// 0.4.0 칸 기억: 프로젝트마다 마지막 칸과 열림. 옛 화면의 탭 기억은 건드리지 않는다.
 @MainActor final class PanelMemoryTests: XCTestCase {
     private var name = "", defaults: UserDefaults!, stores: [AppStore] = []
     override func setUp() async throws { name = "panel-\(UUID().uuidString)"; defaults = UserDefaults(suiteName: name) }

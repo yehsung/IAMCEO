@@ -5195,7 +5195,7 @@ export class Orchestrator implements OrchestratorApi {
     const unopened = member.origin === "runner" && member.backend === "core" && !member.paneId && !this.pendingLifecycle(memberId);
     if (member.status === "asleep" || member.status === "offline" || unopened) {
       // 가져온 프로젝트는 총괄을 시작하기 전에는 어떤 세션도 움직이지 않는다고 약속했다.
-      if (!this.store.requireProject(member.projectId).runnerEnabled) throw new ApiError(409, "이 프로젝트는 실행이 꺼져 있습니다. 총괄을 먼저 시작하세요", "runner_disabled");
+      if (!this.store.requireProject(member.projectId).runnerEnabled) throw new ApiError(409, "이 프로젝트는 실행이 꺼져 있습니다. 팀 화면에서 먼저 시작하세요", "runner_disabled");
       rt.quickExits = 0; rt.quickExitNotified = false;
       const reopened = await this.reopen(member);
       if (!reopened) {

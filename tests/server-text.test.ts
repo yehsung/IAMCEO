@@ -328,7 +328,7 @@ describe("한국어 대조: 보고 언어 한국어로 그린 글은 바꾸기 �
 
   test("결재의 닫힘·다시 열림, 기본 이름, 알림 문구", () => {
     for (const who of ["결제 연동", "dev", "시스템", "AI"]) {
-      expect(ko(textRef("card.closed_member_removed", { name: who }))).toBe(`${josa(who, "이")} 명부에서 빠져 함께 닫혔습니다`);
+      expect(ko(textRef("card.closed_member_removed", { name: who }))).toBe(`${josa(who, "이")} 팀원 목록에서 빠져 함께 닫혔습니다`);
       expect(ko(textRef("card.reopen_by_owner", { who }))).toBe(`${josa(who, "이")} 닫았던 결재를 대표가 다시 열었습니다${""}`);
       expect(ko(textRef("card.reopen_by_owner_reason", { who, reason: "필요 없음" }))).toBe(`${josa(who, "이")} 닫았던 결재를 대표가 다시 열었습니다${`(닫은 이유: ${"필요 없음"})`}`);
     }
@@ -399,7 +399,7 @@ describe("저장과 응답: 코드는 문장과 맞을 때만 싣는다", () => 
     expect(card.textLang).toBe("ko");
     expect(card.textCode).toBeUndefined();
     const closed = store.closeDecision(card.id, { kind: null, reason: textRef("card.closed_member_removed", { name: member.name }), by: "시스템" });
-    expect(closed.closeReason).toBe(`${josa(member.name, "이")} 명부에서 빠져 함께 닫혔습니다`);
+    expect(closed.closeReason).toBe(`${josa(member.name, "이")} 팀원 목록에서 빠져 함께 닫혔습니다`);
     expect(closed.closeReasonText).toEqual(textRef("card.closed_member_removed", { name: member.name }));
     expect(closed.optionTexts).toBeDefined();
     store.patchSettings({ reportLanguage: "en" });

@@ -89,7 +89,7 @@ describe("막힌 것과 정할 것", () => {
     const t = await world(), worker = await withWorker(t);
     await until(() => t.store.requireMember(worker.id).status === "idle" && !t.runner.isBusy(worker.id), "팀장이 쉼");
     t.built("메뉴 만들기", worker, Date.now() - 3 * HOUR);
-    expect(lines(pick(t))).toEqual(["정할 것 1건: 「메뉴 만들기」 — 다 만들었고 아직 반영 안 함"]);
+    expect(lines(pick(t))).toEqual(["정할 것 1건: 「메뉴 만들기」 — 다 만들었고 아직 프로젝트에 합치지 않음"]);
   });
 
   test("처음 알리는 말은 정할 것이 없는 첫 브리핑에만 붙는다", async () => {

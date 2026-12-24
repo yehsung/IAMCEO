@@ -19,13 +19,13 @@ struct RequestProgressCard: View {
 
     var body: some View {
         // 0.3.4: iPhone 은 끝난 일을 한 줄로 접는다(결과는 비서 글로 따로 온다). 누르면 요청판에서 그 요청을 본다.
-        // 0.4.1: Mac 의 세 칸 화면도 같다. 열린 요청은 두 줄(제목, 지금 상태)과 진행 수뿐이다. 자세한 것은 '지금' 칸이 보인다.
+        // 0.4.0: Mac 의 세 칸 화면도 같다. 열린 요청은 두 줄(제목, 지금 상태)과 진행 수뿐이다. 자세한 것은 '지금' 칸이 보인다.
         if look.messenger, request.stage == .done || request.stage == .dropped { folded }
         else if look.messenger, isMac { deskCard }
         else if look.messenger { live } else { card }
     }
 
-    // MARK: 0.4.1 Mac 세 칸 화면의 두 줄 카드
+    // MARK: 0.4.0 Mac 세 칸 화면의 두 줄 카드
 
     private var deskCard: some View {
         let shape = RoundedRectangle(cornerRadius: CERadius.r(14), style: .continuous)

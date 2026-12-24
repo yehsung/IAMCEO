@@ -315,7 +315,7 @@ struct ProjectManageView: View {
     /// 0.2.13: Claude 총괄·팀장이 매 호출 읽는 도구 목록을 줄인다(12-11 실측: 개인 도구가 호출마다 2~3만 토큰). 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 연다.
     private var memberToolsField: some View {
         SetupField(String(localized: "AI 팀에 싣는 개인 도구"),
-                   hint: secretary?.enabled ?? (project?.secretaryMode != nil)
+                   hint: store.serverSecretaryAlways || secretary?.enabled ?? (project?.secretaryMode != nil)
                        ? String(localized: "끄면 비서·PM·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")
                        : String(localized: "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다.")) {
             VStack(alignment: .leading, spacing: 10) {

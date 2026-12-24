@@ -63,10 +63,10 @@ test("카드를 올리면 본판은 그대로이고, 대표가 누르면 서버�
   expect(asked.isError).toBeFalsy();
   expect(head(t.work)).toBe(base);
   const card = t.card();
-  expect(card).toMatchObject({ title: "결제 연동의 작업을 반영할까요?", memberId: t.lead.id, rec: "merge", change: { kind: "merge", source: t.wt.id, files: 1, risks: [], state: "asked" } });
+  expect(card).toMatchObject({ title: "결제 연동의 작업을 합칠까요?", memberId: t.lead.id, rec: "merge", change: { kind: "merge", source: t.wt.id, files: 1, risks: [], state: "asked" } });
   expect(card.change!.key).toStartWith("merge:");
   expect(card.detail).toContain("결제 버튼이 새로 생깁니다");
-  expect(card.options).toMatchObject([{ k: "merge", label: "반영하기" }, { k: "fix", label: "고칠 게 있어요", needsNote: true }]);
+  expect(card.options).toMatchObject([{ k: "merge", label: "합치기" }, { k: "fix", label: "고칠 게 있어요", needsNote: true }]);
   expect(asked.text).toContain(`#${card.id}`);
   expect(t.store.requireMember(t.lead.id).status).toBe("waiting");
 
@@ -84,7 +84,7 @@ test("카드를 올리면 본판은 그대로이고, 대표가 누르면 서버�
   expect(t.store.listMessages(t.project.id)).toHaveLength(messages);
   // 누른 버튼 글을 다음 반영의 허락으로 쓸 수 없다.
   commit(t.wt.path, { "next.ts": "1\n" }, "다음");
-  expect((await t.call(t.lead, "team_merge", { member: "pay", user_quote: "반영하기" })).isError).toBe(true);
+  expect((await t.call(t.lead, "team_merge", { member: "pay", user_quote: "합치기" })).isError).toBe(true);
 });
 
 test("카드를 올린 뒤 커밋이 늘면 반영하지 않고 다시 연다. 새 카드는 앞 카드를 닫고 잇는다. 본판이 앞서 나간 것은 막지 않는다", async () => {
@@ -397,7 +397,7 @@ test("서버가 거둔 반영 카드는 다시 열 수 없고, 그 버튼 글도
   t.store.reopenDecision(first.id);
   await t.answer(t.store.requireDecision(first.id));
   await t.cards.idle();
-  expect((await t.call(t.lead, "team_merge", { member: "pay", user_quote: "반영하기" })).isError).toBe(true);
+  expect((await t.call(t.lead, "team_merge", { member: "pay", user_quote: "합치기" })).isError).toBe(true);
   expect(head(t.work)).toBe(base);
   await t.press(second);
   expect(mergedOnce(t)).toBe("1");

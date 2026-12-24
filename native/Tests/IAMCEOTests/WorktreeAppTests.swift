@@ -57,7 +57,7 @@ final class WorktreeAppTests: XCTestCase {
         // 칸이 없으면 지금 글 그대로, worktree 면 작업본 팀장 상한.
         XCTAssertEqual(waitReasonLabel("run_limit", used: 4, limit: 4), "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(4/4)")
         XCTAssertEqual(waitReasonLabel("run_limit", used: 2, limit: 2, scope: "worktree"), "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중(2/2)")
-        XCTAssertEqual(waitReasonLabel("run_limit", scope: "worktree"), "작업본 팀장 동시 상한이 다 차서 차례를 기다리는 중")
+        XCTAssertEqual(waitReasonLabel("run_limit", scope: "worktree"), "작업 폴더를 따로 쓰는 팀장의 동시 실행 한도가 다 차서 차례를 기다리는 중")
         XCTAssertEqual(waitReasonLabel("run_limit", used: 2, limit: 2, scope: "build"), "동시에 일하는 팀원이 다 차서 차례를 기다리는 중(2/2)", "모르는 범위는 지금 글")
         XCTAssertEqual(waitReasonLabel("member_busy", scope: "worktree"), "지금 하던 일이 끝나면 전달")
 
@@ -272,7 +272,7 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertEqual(list.rows.map(\.id), ["a"])
         XCTAssertEqual(WorktreeText.outputsLine(list.outputs!), "파일 2개 · 1.5 GB")
 
-        XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 0), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
+        XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 0), "합치지 않은 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
         XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 4), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다. 산출물 4개는 지우지 않고 남깁니다.")
         let refusal = WorktreeArchiveRefusal(ignored: (1...10).map { "f\($0)" }, largeFiles: ["big.mov"], outFiles: 1)
         XCTAssertEqual(WorktreeText.refusalMessage(refusal, limit: 3),

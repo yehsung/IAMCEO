@@ -3,7 +3,7 @@ import XCTest
 @testable import IAMCEO
 
 #if os(macOS)
-/// 0.4.1 '현황' 칸: 보일 때만 읽고 그리며, 팀원 상세는 칸 안에서 열고 돌아온다.
+/// 0.4.0 '현황' 칸: 보일 때만 읽고 그리며, 팀원 상세는 칸 안에서 열고 돌아온다.
 @MainActor final class StatusPanelTests: XCTestCase {
     private var stores: [AppStore] = []
     override func tearDown() async throws { for store in stores { store.prepareForReplacement() }; stores = [] }

@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import IAMCEO
 
-/// 0.4.1 대화 속 결재 카드: 결재함 칸이 보이면 한 줄, 닫으면 고른 것까지 그대로 돌아온다.
+/// 0.4.0 대화 속 결재 카드: 결재함 칸이 보이면 한 줄, 닫으면 고른 것까지 그대로 돌아온다.
 @MainActor final class InlineDecisionFoldTests: XCTestCase {
     private let decision = Decision(id: "d", projectId: "p", title: "어느 쪽으로 할까요?", detail: "첫 문장입니다. 이 일은 되돌릴 수 없습니다. 끝 문장입니다.",
                                     options: [DecisionOption(k: "a", label: "파란 쪽"), DecisionOption(k: "b", label: "빨간 쪽")], rec: "b", createdAt: "2026-01-01T00:00:00Z", updatedAt: "1")

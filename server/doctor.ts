@@ -235,7 +235,7 @@ function codexCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
     const terminal = terminalFolder(f, CLI_INFO.codex.program);
     if (terminal) return terminalOnlyCheck(f, lang, terminal, { id: "codex", title: "Codex", name: "Codex", command: CLI_INFO.codex.program, state: f.codexInUse ? "fail" : "unknown" });
     if (f.codexInUse) {
-      return check("codex", "fail", "Codex", t(lang, "Codex를 쓰는 총괄·팀장이 있는데 Codex를 찾지 못했습니다", "Some sessions use Codex, but Codex was not found"),
+      return check("codex", "fail", "Codex", t(lang, "Codex를 쓰는 세션이 있는데 Codex를 찾지 못했습니다", "Some sessions use Codex, but Codex was not found"),
         t(lang, "Codex CLI를 설치하고(npm install -g @openai/codex) 터미널에서 codex를 한 번 실행해 로그인하세요.",
           "Install the Codex CLI (npm install -g @openai/codex), then run codex once in Terminal and sign in."));
     }
@@ -270,7 +270,7 @@ function geminiCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck | null {
     const terminal = terminalFolder(f, CLI_INFO.gemini.program);
     if (terminal) return terminalOnlyCheck(f, lang, terminal, { id, title, name: "Antigravity CLI", command: CLI_INFO.gemini.program, state: "fail" });
     return { id, state: "fail", title,
-      detail: t(lang, "Gemini를 쓰는 총괄·팀장이 있는데 Antigravity CLI(agy)를 찾지 못했습니다", "Some sessions use Gemini, but the Antigravity CLI (agy) was not found"),
+      detail: t(lang, "Gemini를 쓰는 세션이 있는데 Antigravity CLI(agy)를 찾지 못했습니다", "Some sessions use Gemini, but the Antigravity CLI (agy) was not found"),
       fix: t(lang, `Antigravity CLI를 설치한 뒤(curl -fsSL https://antigravity.google/cli/install.sh | bash) ${firstRun}`,
         `Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then ${firstRun}`) };
   }
@@ -464,8 +464,8 @@ function rolesCheck(roles: RoleCustomization[], lang: DoctorLang, secretaryModeI
   if (secretaryModeInUse && readsLeadExtra) {
     // 0.4.0: PM 이 conductor.extra.md 는 이어 읽는다. 통째로 바꾼 conductor.md 만 쓰이지 않는다.
     if (lead?.replacement && !roles.some(role => role.kind === "pm")) fixes.push(t(lang,
-      "직접 고쳐 둔 총괄 규칙(conductor.md)은 이제 쓰지 않습니다. 총괄은 PM으로 일합니다. 그대로 지킬 규칙은 pm.extra.md 에 적으세요.",
-      "Your edited lead rules (conductor.md) are no longer used, because the lead now works as the PM. Put the rules you still want in pm.extra.md."));
+      "직접 고쳐 둔 예전 총괄 규칙(conductor.md)은 이제 쓰지 않습니다. 지금은 PM이 그 일을 합니다. 그대로 지킬 규칙은 pm.extra.md 에 적으세요.",
+      "Your edited rules for the former lead (conductor.md) are no longer used, because the PM now does that work. Put the rules you still want in pm.extra.md."));
   } else if (secretaryModeInUse && lead && !roles.some(role => role.kind === "pm")) {
     const files = [...(lead.replacement ? ["conductor.md"] : []), ...(lead.extra ? ["conductor.extra.md"] : [])].join(", ");
     fixes.push(t(lang, `비서 모드를 켠 프로젝트에는 총괄 지침에 고쳐 둔 글(${files})이 들어가지 않습니다. 그 프로젝트의 총괄은 PM으로 일하며 pm.extra.md를 읽습니다. 그대로 지킬 규칙은 pm.extra.md 에도 적으세요.`,

@@ -357,7 +357,7 @@ final class SecretaryScreensTests: XCTestCase {
 
     // MARK: A8 요청판
 
-    /// 0.4.1: 요청판 칸은 세 칸 화면의 '지금' 칸이 되었다(RouterPanelTests). 옛 화면의 Mac 과 iPhone 은 시트다.
+    /// 0.4.0: 요청판 칸은 세 칸 화면의 '지금' 칸이 되었다(RouterPanelTests). 옛 화면의 Mac 과 iPhone 은 시트다.
     func testRequestBoardOpensAsASheetOutsideThePanels() {
         for phone in [false, true] {
             let router = Router(destination: .chat, usesPhoneNavigation: phone)
@@ -467,7 +467,7 @@ final class SecretaryScreensTests: XCTestCase {
         XCTAssertEqual(panel.list, OwnerRequestList())
     }
 
-    /// Mac: 오른쪽 칸을 열고 바꾸고 닫아 대화 폭이 바뀌어도 맨 아래 글이 보인다(critic A12). 0.4.1 부터 요청판 칸 대신 세 칸 화면의 칸이다.
+    /// Mac: 오른쪽 칸을 열고 바꾸고 닫아 대화 폭이 바뀌어도 맨 아래 글이 보인다(critic A12). 0.4.0 부터 요청판 칸 대신 세 칸 화면의 칸이다.
     func testOpeningAndClosingTheColumnKeepsTheBottomDrawn() async throws {
         #if os(macOS)
         let (store, _, router) = try await sampleSecretary()

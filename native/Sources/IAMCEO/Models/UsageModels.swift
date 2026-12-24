@@ -291,10 +291,11 @@ enum UsageText {
         return appFormatted(date, ko: "M월 d일 (E)", en: "EEEMMMd")
     }
 
-    static func memberHint(_ row: UsageMemberRow, projectName: String?) -> String {
+    /// `pm`: 그 프로젝트에 비서가 있어 총괄이 PM 인가.
+    static func memberHint(_ row: UsageMemberRow, projectName: String?, pm: Bool = false) -> String {
         var parts: [String] = []
         if let projectName, !projectName.isEmpty { parts.append(projectName) }
-        parts.append(rankName(row.kind))
+        parts.append(rankName(row.kind, pm: pm))
         if !row.providers.isEmpty { parts.append(row.providers.map(providerName).joined(separator: "·")) }
         if row.removed { parts.append(String(localized: "닫음")) }
         return parts.joined(separator: " · ")

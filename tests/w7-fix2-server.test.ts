@@ -409,6 +409,8 @@ describe("검토 지적 6 — 압축 글 상태 줄은 할 일이 없어지면 �
       cleared = { delivered: promptsWith(t, m.id, "기다리던 일").length > 0 };
     });
     try {
+      // 상태 줄을 적은 그 펌프가 아직 돌고 있을 수 있다. 끝나기 전에 입력칸을 비우면(부하가 걸렸을 때) 그 펌프가 빈 칸을 보고 관측보다 먼저 넣는다.
+      await t.orch.pump(m.id);
       t.core.setDraft(m.id, "");
       await t.waitFor("상태 줄 지움", () => cleared);
       expect(cleared!).toEqual({ delivered: false });

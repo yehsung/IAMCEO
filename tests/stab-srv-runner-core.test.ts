@@ -14,7 +14,7 @@ const composer = (draft = "") => `prior output\n${"─".repeat(30)}\n❯ ${draft
 const member = (extra: Partial<RunnerMember> = {}): RunnerMember => ({ id: "member-one", sessionGeneration: 1, projectId: "project-one", cli: "claude", handle: "worker", name: "Worker", cwd: "/tmp", sessionId: null, paneId: null, model: null, effort: null, subagentModel: null, permissionMode: "default", kind: "worker", ...extra });
 interface Request { jsonrpc: string; id: string; method: string; params: Record<string, any> }
 const fixtures: { dir: string; server: Server; sockets: Set<Socket>; runners: CoreRunner[] }[] = [];
-/** tests/core-runner.test.ts 와 같은 모양의 가짜 core. */
+/** tests/core-runner.test.ts 와 같은 모양의 가짜 core. 답은 늘 바로 오므로 제한은 넉넉히 둔다(0.1초면 부하가 걸렸을 때 답이 늦어 떨어진다). 답을 잃는 것을 보는 시험만 짧게 준다. */
 async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "iamceo-stab-core-"));
   const socketPath = join(dir, "c.sock");
@@ -57,7 +57,7 @@ async function fixture() {
   const runners: CoreRunner[] = [];
   fixtures.push({ dir, server, sockets, runners });
   return { dir, opts, terminals, calls, reply, setScreen(value: string) { screen = value; }, setHook(value: typeof hook) { hook = value; },
-    runner(deps: CoreRunnerDeps = {}) { const runner = new CoreRunner({ socketPath, claudeBin: "/fake/claude", codexBin: "/fake/codex", claudeHome: join(dir, "claude-home"), codexHome: join(dir, "codex-home"), contextHome: dir }, { pollMs: 10_000, rpcTimeoutMs: 100, sendTimeoutMs: 150, ...deps }); runners.push(runner); return runner; } };
+    runner(deps: CoreRunnerDeps = {}) { const runner = new CoreRunner({ socketPath, claudeBin: "/fake/claude", codexBin: "/fake/codex", claudeHome: join(dir, "claude-home"), codexHome: join(dir, "codex-home"), contextHome: dir }, { pollMs: 10_000, rpcTimeoutMs: 5_000, sendTimeoutMs: 5_000, ...deps }); runners.push(runner); return runner; } };
 }
 afterEach(async () => { for (const f of fixtures.splice(0)) { await Promise.all(f.runners.map((runner) => runner.shutdown())); for (const socket of f.sockets) socket.destroy(); await new Promise<void>((resolve) => f.server.close(() => resolve())); rmSync(f.dir, { recursive: true, force: true }); } });
 const until = async (predicate: () => boolean) => { for (let i = 0; i < 200 && !predicate(); i++) await Bun.sleep(5); expect(predicate()).toBe(true); };
@@ -79,7 +79,7 @@ const sends = (f: Awaited<ReturnType<typeof fixture>>) => f.calls.filter(c => c.
 describe("불확실 펜스는 저장소가 봉투를 해결하면 풀린다", () => {
   test("응답을 잃은 전달: 미해결인 동안은 막고, 해결되면 풀려 다음 전달이 나가며 다시 밀라고 알린다", async () => {
     let now = 1_000_000;
-    const f = await fixture(), recovery = recoveryStore(), runner = f.runner({ recoveryStore: recovery.port, pollNow: () => now }), events: RunnerEvent[] = []; runner.on(e => events.push(e));
+    const f = await fixture(), recovery = recoveryStore(), runner = f.runner({ recoveryStore: recovery.port, pollNow: () => now, sendTimeoutMs: 500 }), events: RunnerEvent[] = []; runner.on(e => events.push(e));
     await runner.start(member(), f.opts);
     const first = envelope(runner, "first"); recovery.dispatches([first]);
     f.setHook(request => request.method === "terminal.send");
@@ -131,7 +131,7 @@ describe("불확실 펜스는 저장소가 봉투를 해결하면 풀린다", ()
     expect(sends(f)).toHaveLength(1);
   });
   test("봉투 없는 입력에서 온 불확실 표시는 저장소가 비어 있어도 풀지 않는다", async () => {
-    const f = await fixture(), recovery = recoveryStore(), runner = f.runner({ recoveryStore: recovery.port }), events: RunnerEvent[] = []; runner.on(e => events.push(e));
+    const f = await fixture(), recovery = recoveryStore(), runner = f.runner({ recoveryStore: recovery.port, sendTimeoutMs: 500 }), events: RunnerEvent[] = []; runner.on(e => events.push(e));
     await runner.start(member(), f.opts);
     f.setHook(request => request.method === "terminal.send");
     expect(await runner.send(member(), "/effort ultracode on", f.opts)).toMatchObject({ ok: false, deliveryEffect: "unknown" });

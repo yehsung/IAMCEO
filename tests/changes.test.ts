@@ -13,7 +13,8 @@ const closers: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closers.splice(0).reverse()) await close(); });
 
 const world = (files: Record<string, string> = {}, worktrees = false) => mergeWorld(closers, { files, worktrees });
-const reader = (t: MergeWorld, deps: Partial<ConstructorParameters<typeof Changes>[0]> = {}) => new Changes({ store: t.store, git: t.git, userHome: t.home, ...deps });
+// 요청 하나의 제한(운영 10초)은 넉넉히 준다: 부하가 걸리면 큰 파일의 git diff 가 10초를 넘는다. 시간을 넘기는 것은 아래의 changes_timeout 시험이 본다.
+const reader = (t: MergeWorld, deps: Partial<ConstructorParameters<typeof Changes>[0]> = {}) => new Changes({ store: t.store, git: t.git, userHome: t.home, timeoutMs: 30_000, ...deps });
 const pick = (set: ChangeSet, path: string): ChangeFile => { const file = set.files.find(f => f.path === path); if (!file) throw new Error(`${path} 없음: ${set.files.map(f => f.path)}`); return file; };
 const text = (diff: FileDiff) => diff.hunks.flatMap(h => h.lines.map(l => `${l.t}${l.s}`));
 /** .git 안의 모든 파일(이름·내용·수정 시각). */

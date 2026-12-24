@@ -5,6 +5,7 @@
 //   그래서 함수 안에서 바깥 이름(가져온 모듈·이 파일의 상수)을 쓰지 않는다. 경로 실제화(realpath)·홈·파일 읽기는 deps 로 받는다.
 // - 막을 때의 까닭 글은 shared/server-text.ts 의 worktree.guard_* 틀이다. 훅 설정 파일에 그 세션의 보고 언어 글을 박는다(guardTexts).
 // - 완전한 격리가 아니라 실수 막기다(D11). 해석하지 못한 조각($( )·백틱·eval·bash -c)은 통과시킨다(오탐보다 놓침을 고른다).
+//   추천안으로 먼저 하는 동안(provisional)의 올리기·배포만은 그 안까지 본다(outgoing).
 //   훅이 보지 못하는 본판 쓰기는 턴 끝 점검(W9 본판 변경 감지)이 알아차린다.
 // - 훅 스크립트는 어떤 경우에도 0 으로 끝난다. 스크립트 오류·설정 없음·시간 초과는 통과(아무것도 내지 않음)다.
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
@@ -234,6 +235,8 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     } catch { return null; }
   };
 
+  /** 밖의 저장소로 보내는 git 명령인가. */
+  const sendsOut = (cmd: string, args: string[]): boolean => cmd === "push" || cmd === "send-pack" || (["subtree", "lfs"].includes(cmd) && args.includes("push"));
   const judgeArgv = (argv: string[], dir: string, ctx: GitGuardCtx, env: Record<string, string | undefined> = {}): GuardVerdict => {
     const g = parseGit(argv, dir, env);
     if (!g) return ok;
@@ -242,7 +245,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     const own = ctx.profile === "own";
     const vars = { worktree: P.own ?? P.project, branch: ctx.branch ?? "", base: ctx.base, cmd: g.cmd };
     // 0) 추천안으로 먼저 하는 동안에는 어느 저장소로도 올리지 않는다(밖으로 나간 것은 되돌릴 수 없다).
-    if (ctx.provisional && (g.cmd === "push" || g.cmd === "send-pack" || (g.cmd === "subtree" && g.args.includes("push")))) return no("provisional", { ...vars, cmd: "git " + g.cmd, decision: ctx.provisional });
+    if (ctx.provisional && sendsOut(g.cmd, g.args)) return no("provisional", { ...vars, cmd: "git " + g.cmd, decision: ctx.provisional });
     // 1) 저장소 지정 변수·인자. GIT_INDEX_FILE 이 프로젝트 밖(임시 index)이면 그것만으로는 막지 않는다(Codex 같은 도구 자신의 git 호출도 shim 을 지난다).
     let elsewhere = false;
     for (const v of g.repo) {
@@ -385,12 +388,17 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
   };
 
   // ---- 셸 명령 글 ----
-  interface Piece { words?: string[]; bad?: boolean; paren?: string }
-  const skipHeredocs = (text: string, start: number, delims: string[]): number => {
+  interface Piece {
+    words?: string[]; bad?: boolean; paren?: string;
+    /** deep 으로 읽을 때만: 명령 치환 안의 글과, 이 조각에 준 here-document 의 글. */
+    subs?: string[]; docs?: string[];
+  }
+  const skipHeredocs = (text: string, start: number, delims: string[], docs?: string[][]): number => {
     let i = start;
-    for (const delim of delims) {
-      const strip = delim[0] === "-", word = delim.slice(1);
+    for (let n = 0; n < delims.length; n++) {
+      const strip = delims[n]![0] === "-", word = delims[n]!.slice(1), from = i;
       for (;;) {
+        if (docs) docs[n]![0] = text.slice(from, i);
         if (i >= text.length) return text.length;
         const nl = text.indexOf("\n", i);
         const line = text.slice(i, nl < 0 ? text.length : nl);
@@ -400,18 +408,51 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     }
     return i;
   };
-  const lex = (text: string): Piece[] => {
+  /** `$(` 의 여는 괄호 자리와 짝인 닫는 괄호. 인용부호와 here-document 안은 세지 않는다. 없으면 -1. */
+  const closeOf = (text: string, open: number): number => {
+    let depth = 0, docs: string[] = [];
+    for (let i = open; i < text.length; i++) {
+      const c = text[i]!;
+      if (c === "\\") { i++; continue; }
+      if (c === "'") { const end = text.indexOf("'", i + 1); if (end < 0) return -1; i = end; continue; }
+      if (c === "\"") {
+        for (i++; i < text.length && text[i] !== "\""; i++) {
+          if (text[i] === "\\") i++;
+          else if (text[i] === "$" && text[i + 1] === "(") { const end = closeOf(text, i + 1); if (end < 0) return -1; i = end; }
+        }
+        continue;
+      }
+      const doc = c === "<" && text[i + 1] === "<" && text[i + 2] !== "<" ? /^<<(-?)[ \t]*(['"\\]?)([^\s;&|<>()'"]+)\2/.exec(text.slice(i, i + 200)) : null;
+      if (doc) { docs.push((doc[1] ? "-" : "+") + doc[3]); i += doc[0].length - 1; continue; }
+      if (c === "\n" && docs.length) { i = skipHeredocs(text, i + 1, docs) - 1; docs = []; continue; }
+      if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) return i;
+    }
+    return -1;
+  };
+  /** deep: 명령 치환과 here-document 의 글을 조각에 담고, 치환을 통째로 한 낱말로 읽는다(추천안으로 먼저 하는 동안의 판정만 쓴다). 아니면 예전 그대로다. */
+  const lex = (text: string, deep = false): Piece[] => {
     const out: Piece[] = [];
     let words: string[] = [], word = "", has = false, bad = false, skipNext = false;
-    let heredocs: string[] = [];
+    let heredocs: string[] = [], bodies: string[][] = [], subs: string[] = [], docs: string[] = [];
+    /** 이 자리의 명령 치환을 담고 그 끝 다음 자리를 준다. 치환이 아니거나 끝을 못 찾으면 -1. */
+    const taken = (i: number): number => {
+      if (!deep) return -1;
+      const open = text[i] === "`" ? i + 1 : text[i] === "$" && text[i + 1] === "(" ? i + 2 : -1;
+      if (open < 0) return -1;
+      const close = text[i] === "`" ? text.indexOf("`", open) : closeOf(text, open - 1);
+      if (close < 0) return -1;
+      subs.push(text.slice(open, close));
+      return close + 1;
+    };
     const pushWord = () => {
       if (has) { if (skipNext) skipNext = false; else words.push(word); }
       word = ""; has = false;
     };
     const end = () => {
       pushWord();
-      if (words.length || bad) out.push({ words, bad });
-      words = []; bad = false; skipNext = false;
+      if (words.length || bad) out.push(deep ? { words, bad, subs, docs } : { words, bad });
+      words = []; bad = false; skipNext = false; subs = []; docs = [];
     };
     let i = 0;
     while (i < text.length) {
@@ -429,17 +470,26 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
         let j = i + 1, s = "";
         while (j < text.length && text[j] !== "\"") {
           if (text[j] === "\\" && j + 1 < text.length && "\"\\$`\n".includes(text[j + 1]!)) { if (text[j + 1] !== "\n") s += text[j + 1]; j += 2; continue; }
-          if (text[j] === "`" || (text[j] === "$" && text[j + 1] === "(")) bad = true;
+          if (text[j] === "`" || (text[j] === "$" && text[j + 1] === "(")) {
+            bad = true;
+            const next = taken(j);
+            if (next > 0) { s += "$()"; j = next; continue; }
+          }
           s += text[j]; j++;
         }
         if (j >= text.length) bad = true;
         word += s; has = true; i = j + 1; continue;
       }
-      if (c === "`" || (c === "$" && text[i + 1] === "(")) { bad = true; word += c; has = true; i++; continue; }
+      if (c === "`" || (c === "$" && text[i + 1] === "(")) {
+        bad = true; has = true;
+        const next = taken(i);
+        if (next > 0) { word += "$()"; i = next; continue; }
+        word += c; i++; continue;
+      }
       if (c === "#" && !has) { const nl = text.indexOf("\n", i); i = nl < 0 ? text.length : nl; continue; }
       if (c === "\n") {
         end(); i++;
-        if (heredocs.length) { i = skipHeredocs(text, i, heredocs); heredocs = []; }
+        if (heredocs.length) { i = skipHeredocs(text, i, heredocs, deep ? bodies : undefined); heredocs = []; bodies = []; }
         continue;
       }
       if (c === " " || c === "\t" || c === "\r") { pushWord(); i++; continue; }
@@ -457,6 +507,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
           let delim = "";
           while (j < text.length && !/[\s;&|<>()]/.test(text[j]!)) { if (!"'\"\\".includes(text[j]!)) delim += text[j]; j++; }
           heredocs.push((strip ? "-" : "+") + delim);
+          bodies.push(docs);
           i = j; continue;
         }
         i++;
@@ -513,26 +564,107 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
     }
     words.shift();
   };
-  /** 알려진 배포·공개 명령이면 그 이름. 스크립트 안에 숨은 배포(./deploy.sh)는 알아보지 못한다. */
-  const releaseOf = (words: string[], name: string): string | null => {
-    let args = words.slice(1);
-    let program = name;
-    // 도구를 대신 돌리는 명령: npx vercel, pnpm dlx vercel, bundle exec fastlane.
-    if (["npx", "bunx", "pnpx"].includes(program)) args = args.filter((w) => !w.startsWith("-"));
-    else if ((["pnpm", "yarn", "npm"].includes(program) && ["dlx", "exec", "x"].includes(args[0] ?? "")) || (program === "bundle" && args[0] === "exec") || (program === "bun" && args[0] === "x")) args = args.slice(1).filter((w) => !w.startsWith("-"));
-    else args = [program, ...args];
-    program = nameOf(args[0] ?? "").replace(/@[^@/]*$/, "");
-    if (["vercel", "fastlane", "altool", "notarytool"].includes(program)) return program;
-    const valued = ["-R", "--repo", "--prefix", "-w", "--workspace", "--registry", "--tag", "-C", "--dir", "--cwd", "--filter", "-F", "--access", "--otp"];
-    const plain: string[] = [];
-    for (let i = 1; i < args.length; i++) { const w = args[i]!; if (valued.includes(w)) i++; else if (!w.startsWith("-")) plain.push(w); }
-    if (program === "gh" && plain[0] === "release" && !["list", "ls", "view", "download", "verify", "verify-asset"].includes(plain[1] ?? "")) return "gh release";
-    if (program === "gh" && plain[0] === "pr" && plain[1] === "merge") return "gh pr merge";
-    if (["npm", "pnpm", "yarn", "bun"].includes(program) && (plain[0] === "publish" || (plain[0] === "npm" && plain[1] === "publish"))) return program + " publish";
+  /** 조각 첫머리의 셸 예약어와, 뒤에 실제 명령이 오는 것(env·nice·timeout·xargs…)을 벗긴다. 앞붙인 변수는 local 에 담고, env -u 는 env 에서도 뺀다. */
+  const peel = (words: string[], local: Record<string, string | undefined>, env: Record<string, string | undefined>): void => {
+    for (let loops = 0; words.length && loops < 8; loops++) {
+      const head = nameOf(words[0]!);
+      if (KEYWORDS.includes(words[0]!)) {
+        words.shift();
+        while (words.length && ASSIGN.test(words[0]!)) assign(words.shift()!, local);
+        continue;
+      }
+      if (head === "timeout" || head === "gtimeout") { stripTimeout(words); continue; }
+      if (head === "xargs") { stripXargs(words); continue; }
+      if (head === "env") {
+        words.shift();
+        while (words.length) {
+          const w = words[0]!;
+          if (w === "-u" || w === "--unset") { delete local[words[1] ?? ""]; delete env[words[1] ?? ""]; words.splice(0, 2); continue; }
+          if (w.startsWith("-")) { words.shift(); continue; }
+          if (ASSIGN.test(w)) { assign(words.shift()!, local); continue; }
+          break;
+        }
+        continue;
+      }
+      if (["command", "exec", "nohup", "time", "sudo", "nice", "xcrun", "caffeinate"].includes(head)) {
+        words.shift();
+        while (words.length && words[0]!.startsWith("-")) {
+          const flag = words.shift()!;
+          if ((head === "nice" && flag === "-n") || (head === "sudo" && ["-u", "-g"].includes(flag))) words.shift();
+        }
+        continue;
+      }
+      break;
+    }
+  };
+  // 알려진 배포·공개 명령. 도구 이름과 옵션이 아닌 낱말을 한 칸씩 띄워 이은 글의 앞머리로 본다.
+  const RELEASES = [
+    /^(?:vercel|fastlane|altool|notarytool|surge|semantic-release|release-it)(?= |$)/,
+    /^gh release(?! (?:list|ls|view|download|verify|verify-asset)(?: |$))(?= |$)/, /^gh (?:pr merge|workflow run)(?= |$)/,
+    /^(?:npm|pnpm|yarn|bun) (?:npm publish|(?:run |run-script )?(?:publish|deploy|release)(?::\S*)?)(?= |$)/, /^make (?:deploy|publish)(?= |$)/,
+    /^(?:lerna|changeset|cargo|poetry|uv|twine|gem|vsce|ovsx|jsr|clasp|amplify) (?:publish|upload|push|deploy)(?= |$)/, /^(?:flutter|dart) pub publish(?= |$)/, /^pod trunk push(?= |$)/,
+    /^firebase(?:-tools)? (?:deploy|hosting:(?:channel:deploy|clone)|appdistribution:distribute)(?= |$)/, /^wrangler (?:\S+ )?(?:deploy|publish|rollback)(?= |$)/,
+    /^supabase (?:db push|functions deploy|config push|secrets set)(?= |$)/, /^eas(?:-cli)? (?:submit|update|deploy)(?= |$)/,
+    /^(?:netlify|netlify-cli|ntl|fly|flyctl|cdk|aws-cdk|sam|serverless|sls|sst|railway) (?:deploy|up|redeploy)(?= |$)/, /^heroku (?:container:release|releases:rollback|pipelines:promote)(?= |$)/,
+    /^gcloud (?:\S+ ){0,2}(?:deploy|submit)(?= |$)/, /^aws (?:s3 (?:sync|cp|mv)(?= \S+ s3:)|s3 rm|cloudformation deploy|lambda update-function-code|deploy create-deployment)(?= |$)/,
+    /^(?:docker|podman) (?:image )?push(?= |$)/, /^(?:terraform|tofu) (?:apply|destroy)(?= |$)/, /^pulumi (?:up|destroy)(?= |$)/, /^helm (?:install|upgrade|uninstall|rollback)(?= |$)/,
+    /^kubectl (?:apply|rollout (?:restart|undo)|set image)(?= |$)/, /^prisma migrate deploy(?= |$)/, /^goreleaser release(?= |$)/, /^mvnw? (?:\S+ )*deploy(?= |$)/,
+    /^gradlew? (?:\S+ )*\S*(?:publish(?!ToMavenLocal)|appDistributionUpload)\w*(?= |$)/,
+  ];
+  // 값을 다음 칸에 받는 옵션. 여기 없는 옵션의 값은 낱말로 남는다(놓칠 수 있다).
+  const RELEASE_VALUED = ["-R", "--repo", "--prefix", "-w", "--workspace", "--registry", "--tag", "-C", "--dir", "--cwd", "--filter", "-F", "--access", "--otp", "--project", "-P", "--profile", "--region", "-c", "--config", "--env", "-e", "-n", "--namespace", "--context"];
+  /** 알려진 배포·공개 명령이면 그 이름. npx·pnpm dlx·yarn·bun run·bundle exec 처럼 도구를 대신 돌리는 것은 벗기고 본다. */
+  const releaseOf = (words: string[]): string | null => {
+    let plain: string[] = [];
+    for (let i = 0; i < words.length; i++) { const w = words[i]!; if (i && RELEASE_VALUED.includes(w) && !(w === "-w" && nameOf(words[0]!) === "pnpm")) i++; else if (!w.startsWith("-")) plain.push(w); }
+    for (let i = 0; i < 4 && plain.length; i++) {
+      const program = nameOf(plain[0]!).replace(/@[^@/]*$/, ""), line = [program, ...plain.slice(1)].join(" ");
+      for (const release of RELEASES) { const found = release.exec(line); if (found) return found[0]; }
+      if (program === "wrangler" && plain[1] === "d1" && words.includes("--remote")) return "wrangler d1 --remote";
+      if (/^eas(?:-cli)?$/.test(program) && words.some((w) => w.startsWith("--auto-submit"))) return "eas --auto-submit";
+      const next = plain[1] ?? "";
+      if (["npx", "bunx", "pnpx"].includes(program)) plain = plain.slice(1);
+      else if (program === "bundle" && next === "exec") plain = plain.slice(2);
+      else if (["npm", "pnpm", "yarn", "bun"].includes(program)) plain = next === "workspace" ? [program, ...plain.slice(3)] : plain.slice(["run", "run-script", "exec", "dlx", "x"].includes(next) ? 2 : 1);
+      else return null;
+    }
+    return null;
+  };
+  /**
+   * 추천안으로 먼저 하는 동안 밖으로 내보내는 명령(git push·알려진 배포)이면 그 이름. 이때만은 놓침보다 오탐을 고른다: 인자를 풀지 못한 조각도 앞 낱말로 보고,
+   * 명령 치환·셸에 글로 준 명령(sh -c·here-document)·eval 안도 읽는다. 스크립트·Makefile·package.json 안에 숨은 것은 알아보지 못한다.
+   */
+  const outgoing = (text: string, depth = 0): string | null => {
+    if (depth > 6) return null;
+    for (const piece of lex(text, true)) {
+      for (const sub of piece.subs ?? []) { const found = outgoing(sub, depth + 1); if (found) return found; }
+      const words = (piece.words ?? []).slice(), local: Record<string, string | undefined> = {};
+      while (words.length && ASSIGN.test(words[0]!)) words.shift();
+      // 어디 있는지만 묻는다: command -v vercel, xcrun --find altool.
+      if (["command", "xcrun"].includes(words[0] ?? "") && /^(?:-[vVfh]|--(?:find|show|help))/.test(words[1] ?? "")) continue;
+      peel(words, local, {});
+      if (!words.length) continue;
+      const name = nameOf(words[0]!);
+      const git = parseGit(words, UNKNOWN_DIR, {});
+      if (git && sendsOut(git.cmd, git.args)) return "git " + git.cmd;
+      let inner: (string | undefined)[] = [];
+      if (name === "eval") inner = [words.slice(1).join(" ")];
+      else if (["sh", "bash", "zsh", "dash", "ksh"].includes(name)) {
+        const at = words.findIndex((w, i) => i > 0 && /^-[A-Za-z]*c[A-Za-z]*$/.test(w));
+        inner = at > 0 ? [words.slice(at + 1).find((w) => !w.startsWith("-"))] : piece.docs ?? [];
+      }
+      for (const one of inner) { const found = one ? outgoing(one, depth + 1) : null; if (found) return found; }
+      const release = releaseOf(words);
+      if (release) return release;
+    }
     return null;
   };
   const judgeShell = (command: string, cwd: string, ctx: GitGuardCtx): GuardVerdict => {
     if (typeof command !== "string" || !command) return ok;
+    if (ctx.provisional) {
+      const cmd = outgoing(command);
+      if (cmd) return no("provisional", { worktree: "", branch: ctx.branch ?? "", base: ctx.base, cmd, decision: ctx.provisional });
+    }
     let dir = cwd;
     // 이전 폴더(OLDPWD, `cd -`)와 pushd 쌓기(지금 폴더는 빼고 위가 앞). 이 명령 글 앞의 것은 모른다(null·빈 쌓기): 그때 `cd -`·popd 는 폴더를 그대로 둔다.
     let prev: string | null = null;
@@ -553,36 +685,7 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
       const local: Record<string, string | undefined> = {};
       while (words.length && ASSIGN.test(words[0]!)) assign(words.shift()!, local);
       if (!words.length) { Object.assign(env, local); continue; }
-      for (let loops = 0; words.length && loops < 8; loops++) {
-        const head = nameOf(words[0]!);
-        if (KEYWORDS.includes(words[0]!)) {
-          words.shift();
-          while (words.length && ASSIGN.test(words[0]!)) assign(words.shift()!, local);
-          continue;
-        }
-        if (head === "timeout" || head === "gtimeout") { stripTimeout(words); continue; }
-        if (head === "xargs") { stripXargs(words); continue; }
-        if (head === "env") {
-          words.shift();
-          while (words.length) {
-            const w = words[0]!;
-            if (w === "-u" || w === "--unset") { delete local[words[1] ?? ""]; delete env[words[1] ?? ""]; words.splice(0, 2); continue; }
-            if (w.startsWith("-")) { words.shift(); continue; }
-            if (ASSIGN.test(w)) { assign(words.shift()!, local); continue; }
-            break;
-          }
-          continue;
-        }
-        if (["command", "exec", "nohup", "time", "sudo", "nice", "xcrun", "caffeinate"].includes(head)) {
-          words.shift();
-          while (words.length && words[0]!.startsWith("-")) {
-            const flag = words.shift()!;
-            if ((head === "nice" && flag === "-n") || (head === "sudo" && ["-u", "-g"].includes(flag))) words.shift();
-          }
-          continue;
-        }
-        break;
-      }
+      peel(words, local, env);
       if (!words.length) continue;
       const name = nameOf(words[0]!);
       if (name === "export") { for (const w of words.slice(1)) if (ASSIGN.test(w)) assign(w, env); continue; }
@@ -623,10 +726,6 @@ export function gitGuardFactory(deps: GitGuardDeps, texts: Record<string, string
         dirs = dirs.slice(1);
         if (!noCd) go(top);
         continue;
-      }
-      if (ctx.provisional) {
-        const release = releaseOf(words, name);
-        if (release) return no("provisional", { worktree: "", branch: ctx.branch ?? "", base: ctx.base, cmd: release, decision: ctx.provisional });
       }
       if (name === "git") { const verdict = judgeArgv(words, dir, ctx, { ...env, ...local }); if (!verdict.ok) return verdict; continue; }
       if (name === "rm" || name === "mv" || name === "trash") { const verdict = judgeRm(words, dir, ctx); if (!verdict.ok) return verdict; continue; }
@@ -735,7 +834,7 @@ export function guardStandalone(): boolean {
     const deps: GitGuardDeps = { realpath: (path) => path, home: "/home/x" };
     const ctx: GitGuardCtx = { profile: "own", project: "/p", commonDir: "/p/.git", worktree: "/p/.worktrees/a", outDir: "/p/.worktrees/.out/a", branch: "iamceo/a", base: "main", remotes: ["origin"] };
     const texts = { prefix: "", stash: "s", write_base: "w {suggest}", remote_ref: "r" } as Record<string, string>;
-    const probe = (guard: GitGuard) => JSON.stringify([guard.judgeShell("cd /p/.worktrees/a && git stash; git merge origin/main", "/p", ctx), guard.judgeWrite("/p/a.txt", ctx), guard.judgeTool("Bash", { command: "git status" }, "/p/.worktrees/a", ctx)]);
+    const probe = (guard: GitGuard) => JSON.stringify([guard.judgeShell("cd /p/.worktrees/a && git stash; git merge origin/main", "/p", ctx), guard.judgeShell("bash -c \"echo $(npx vercel)\"", "/p", { ...ctx, provisional: "d" }), guard.judgeWrite("/p/a.txt", ctx), guard.judgeTool("Bash", { command: "git status" }, "/p/.worktrees/a", ctx)]);
     selfChecked = probe(standalone(deps, texts)) === probe(gitGuardFactory(deps, texts));
   } catch { selfChecked = false; }
   return selfChecked;
@@ -798,10 +897,8 @@ try {
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   const name = input && typeof input.tool_name === 'string' ? input.tool_name : '';
   const toolInput = input && input.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
-  // git·rm·trash 가 없는 셸 명령은 바로 끝낸다(설정 파일도 읽지 않는다). 배포 명령은 추천안으로 먼저 하는 동안에만 판정한다.
-  const shell = String(toolInput.command || '');
-  const usual = name !== 'Bash' || /(^|[^A-Za-z0-9_.-])(git|rm|trash)([^A-Za-z0-9_-]|$)/.test(shell);
-  if (!usual && !/(^|[^A-Za-z0-9_.-])(gh|vercel|fastlane|npm|pnpm|yarn|bun|altool|notarytool)([^A-Za-z0-9_-]|$)/.test(shell)) finish();
+  // git·rm·trash 가 없는 셸 명령은 판정하지 않는다. 추천안으로 먼저 하는 동안에는 모두 본다(배포 명령).
+  const usual = name !== 'Bash' || /(^|[^A-Za-z0-9_.-])(git|rm|trash)([^A-Za-z0-9_-]|$)/.test(String(toolInput.command || ''));
   const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   if (!config || config.v !== 1 || !config.ctx || (!usual && !config.ctx.provisional)) finish();
   const guard = FACTORY({ realpath: (p) => realpathSync(p), home: process.env.HOME || '/', readFile: (p) => readFileSync(p, 'utf8') }, config.texts || {});

@@ -131,6 +131,9 @@ import { buildQueueOn, flowOn, flowRoles, projectFlows, V040_READY } from "./pro
 import { talksAsSecretary, turnOnHqSecretary } from "./hq-secretary.ts";
 import { Checkpoints, turnLabel } from "./checkpoints.ts";
 import { GitHubLink } from "./github-link.ts";
+import { siteLoginCardHandler } from "./cards/site-login.ts";
+import { AsideBrowser, NO_BROWSER, type SiteBrowser } from "./site-login/aside.ts";
+import { SiteLogins, siteLoginOff, type SiteLoginPort } from "./site-login/sessions.ts";
 import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
@@ -314,6 +317,10 @@ export interface OrchestratorDeps {
   worktreeEnv?: NodeJS.ProcessEnv;
   /** 0.4.0(S7): gh 와, GitHub 와 이야기하는 git 의 환경(기본 worktreeEnv). 시험이 가짜 gh 를 PATH 에 둔다. */
   githubEnv?: NodeJS.ProcessEnv;
+  /**
+   * 0.4.0: 사이트 로그인이 부르는 브라우저. 넣지 않으면 기능이 꺼져 있다: 운영 조립(createOrchestrator)만 진짜 Aside 를 넘기고, 시험은 가짜를 넘긴다.
+   */
+  siteLogin?: { browser: SiteBrowser } & Pick<SiteLoginPort, "allowLocal" | "timings" | "now"> | null;
 }
 
 export interface NewMemberInput {
@@ -685,8 +692,13 @@ export function createOrchestrator(config: Config, store: Store, overrides: Asse
     // still be running; see Orchestrator.dispatchQuiescence for when it is over.
     quiescence: (memberId, dispatch) => orchestrator?.dispatchQuiescence(memberId, dispatch) ?? { originalWrite: dispatch.transportState === "rejected" ? "rejected" : dispatch.transportState === "accepted" ? "settled" : "unresolved", externalInput: null },
   }));
-  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
+  orchestrator = new Orchestrator({ providerHomes: { claudeHome: defaultClaudeHome(), codexHome: process.env.CODEX_HOME || join(homedir(), ".codex") }, notifier: macNotifier(), geminiModels: geminiModelsRefresher(config, store), geminiQuota: geminiQuotaReader(config), siteLogin: siteBrowser(), ...overrides.orchestrator, config, store, runners, deliveryRecovery });
   return orchestrator;
+}
+
+/** 0.4.0: 진짜 Aside. 시험(IAMCEO_TEST=1, NODE_ENV=test)에서는 만들지 않는다: 대표가 쓰는 브라우저를 시험이 건드리면 안 된다. */
+function siteBrowser(): OrchestratorDeps["siteLogin"] {
+  return process.env.IAMCEO_TEST === "1" || process.env.NODE_ENV === "test" || siteLoginOff() ? null : { browser: new AsideBrowser() };
 }
 
 /**
@@ -811,6 +823,8 @@ export class Orchestrator implements OrchestratorApi {
   readonly worktrees: WorktreeFlows;
   readonly checkpoints: Checkpoints;
   readonly github: GitHubLink;
+  /** 0.4.0: 대화창에서 사이트 로그인. */
+  readonly siteLogins: SiteLogins;
   /** 0.3.5(디스크-1·4): 오래된 작업 폴더·서브에이전트 기록 정리(server/work-folders.ts). */
   readonly workFolders: WorkFolders;
   /** 0.3.0: 같은 이름 team_add 를 묶는 표(부른 이에게 턴이 없을 때, 진행 중인 호출만). 열쇠 = 프로젝트·부른 이·이름. */
@@ -1158,6 +1172,22 @@ export class Orchestrator implements OrchestratorApi {
       requireInProject: (projectId, ref) => this.requireInProject(projectId, ref),
       sendOwner: (projectId, req, note) => this.ownerFlows.sendGitHub(projectId, req, note),
     });
+    this.siteLogins = new SiteLogins({
+      store: this.store, browser: NO_BROWSER, ...deps.siteLogin,
+      asked: (lead, decision) => this.askedCard(lead, decision),
+      tell: (memberId, text) => {
+        const member = this.store.getMember(memberId);
+        if (!member || this.closed) return;
+        this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text, wake: true });
+        queueMicrotask(() => void this.pump(memberId));
+      },
+      projectAt: folder => {
+        const inside = (root: string) => folder === root || folder.startsWith(`${root}/`);
+        const projectId = this.store.listAllWorktrees(["active", "closing", "kept"]).find(wt => inside(wt.path))?.projectId;
+        return (projectId ? this.store.getProject(projectId) : this.store.listProjects().find(project => !!project.cwd && inside(project.cwd)))?.name ?? null;
+      },
+    });
+    serverCards(this.store).register(siteLoginCardHandler(this.siteLogins));
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
       store: this.store,
@@ -2672,6 +2702,7 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.0: 작업본 잠금 안에서 도는 일(본판 반영·지우기)은 끊지 않고 상한까지 기다린다. 반영 git 은 분리된 프로세스라 서버가 먼저 끝나면
     // 훅을 마저 돈 뒤 아무도 모르는 합치는 중 상태를 남길 수 있다(그래도 남으면 반영 일지를 기동 복구·틱이 다시 본다).
     this.github.watch.stop();
+    await this.siteLogins.close();
     await Promise.all([this.drainPumps(), this.drainWorktreeWork(), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined), briefly(this.github.watch.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
@@ -3382,15 +3413,27 @@ export class Orchestrator implements OrchestratorApi {
     // 0.3.5(디스크-1): 오래된 작업 폴더 카드에서 선택지만 고른 답은 서버가 맡는다. 메모가 있으면 보통 결재처럼 총괄에게 간다.
     const cleaned = this.workFolders.answer(decisionId, req);
     if (cleaned) return cleaned;
+    this.refuseSecretNote(decisionId, req);
     // 0.4.0: 누르면 서버가 실행하는 카드(server/server-cards.ts). 첫 선택지만 골랐을 때 서버가 맡고, 메모가 있으면 보통 결재처럼 간다.
     const carried = serverCards(this.store).answer(decisionId, req, () => this.ownerFlows.answerDecision(decisionId, req));
     if (carried) return carried;
     return this.ownerFlows.answerDecision(decisionId, req);
   }
 
+  /** 0.4.0: 켜진 기능의 지침 조각. 사이트 로그인은 비서 모드 프로젝트이고 이 Mac 에서 Aside 를 찾았을 때만. */
+  private flowVars(projectId: string, secretaryMode: boolean): ReturnType<typeof flowRoles> {
+    const flow = flowRoles(this.store, projectId);
+    return secretaryMode && this.siteLogins.available() ? { FLOW: { ...flow.FLOW, siteLogin: true, siteLoginTalk: true } } : flow;
+  }
+
   /** 0.3.1(R4): 비서가 대표 말로 답한 결재를 대표가 다르게 다시 답한다(POST /api/decisions/:id/reanswer, OwnerFlows.reanswerDecision). */
   async reanswerDecision(decisionId: string, req: DecisionReanswerReq): Promise<Decision> {
+    this.refuseSecretNote(decisionId, req);
     return this.ownerFlows.reanswerDecision(decisionId, req);
+  }
+  /** 0.4.0: 로그인 카드의 메모 칸은 비밀번호를 적기 쉬운 자리다. 저장하거나 팀장에게 전하기 전에 거절한다. */
+  private refuseSecretNote(decisionId: string, req: AnswerReq): void {
+    if (serverCards(this.store).refusesNote(decisionId, req)) throw new ApiError(400, ERROR_CODES.site_login_no_note.ko, "site_login_no_note");
   }
 
   async memberSleep(memberId: string, opts: { force?: boolean } = {}): Promise<Member> {
@@ -8116,7 +8159,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(mayRecall(this.store, member) ? { RECALL: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...this.flowVars(project.id, secretaryMode), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(mayRecall(this.store, member) ? { RECALL: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.ownerMemoryRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
   }
 
   /**

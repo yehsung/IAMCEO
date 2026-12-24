@@ -778,6 +778,23 @@ export const ERROR_CODES = {
   memory_address: { ko: "부르는 이름은 앱의 아잉이 화면에서 바꿉니다", en: "Change what you're called in the app" },
   memory_full: { ko: "기억은 12개까지 둘 수 있습니다", en: "You can keep up to 12 memories" },
   // ---- 끝 ----
+  // ---- 0.4.0 대화창에서 사이트 로그인(server/site-login) ----
+  site_login_no_browser: { ko: "이 Mac에서 Aside 브라우저를 찾지 못했습니다", en: "The Aside browser wasn't found on this Mac" },
+  site_login_no_answer: { ko: "브라우저가 답하지 않습니다. 잠시 뒤 다시 해 주세요", en: "The browser isn't responding. Try again in a moment" },
+  site_login_bad_address: { ko: "로그인할 수 있는 주소가 아닙니다. https로 시작하는 웹사이트만 됩니다", en: "You can't sign in at this address. Only websites starting with https work" },
+  site_login_stale: { ko: "화면이 바뀌었습니다. 다시 확인하고 눌러 주세요", en: "This changed. Check it and try again" },
+  site_login_moved: { ko: "열린 화면의 주소가 달라 넣지 않았습니다", en: "Nothing was entered because the page's address is different" },
+  site_login_insecure: { ko: "안전하지 않은(https가 아닌) 화면이라 넣지 않았습니다", en: "Nothing was entered because this page isn't secure (https)" },
+  site_login_busy: { ko: "다른 작업이 브라우저를 쓰고 있습니다. 끝나면 다시 눌러 주세요", en: "Another task is using the browser. Try again when it's done" },
+  site_login_other: { ko: "다른 사이트에 로그인하는 중입니다. 그것을 먼저 끝내 주세요", en: "Another sign-in is in progress. Finish that one first" },
+  site_login_too_many: { ko: "세 번 맞지 않아 멈췄습니다. 계정이 잠길 수 있어 화면을 보며 로그인해야 합니다", en: "Stopped after three failed tries to keep the account from being locked. Sign in by viewing the page" },
+  site_login_confirm_new: { ko: "처음 로그인하는 곳입니다. 주소를 확인해 주세요", en: "This is your first sign-in here. Check the address" },
+  site_login_focus: { ko: "비밀번호 칸을 먼저 눌러 주세요", en: "Tap the password field first" },
+  site_login_not_viewing: { ko: "다른 기기에서 화면을 보고 있습니다. 다시 열어 주세요", en: "Another device is viewing the page. Open it again" },
+  site_login_gone: { ko: "시간이 지나 화면을 닫았습니다. 다시 시작해 주세요", en: "The page was closed after a while. Start again" },
+  site_login_closed: { ko: "이미 끝난 로그인입니다", en: "This sign-in is already finished" },
+  site_login_no_note: { ko: "로그인 카드에는 메모를 붙일 수 없습니다. 비밀번호를 여기에 적지 마세요", en: "You can't add a note to a sign-in card. Don't write your password here" },
+  // ---- 끝 ----
 } as const satisfies Record<string, ErrorCodeText>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

@@ -1,13 +1,15 @@
 // 0.4.0 1-6: 대표가 누르면 서버가 실행하는 카드의 공통 규칙 1~8(server/server-cards.ts). 실행하는 쪽(handler)은 가짜이고 나머지 길은 진짜다.
 import { describe, expect, spyOn, test } from "bun:test";
 import { ApiError } from "../server/store.ts";
-import { serverCards, ServerCards, type NewServerCard, type ServerCardKind, type ServerCardOutcome, type ServerCardTargets } from "../server/server-cards.ts";
+import { serverCards, ServerCards, type NewServerCard, type ServerCardKind as AnyCardKind, type ServerCardOutcome, type ServerCardTargets } from "../server/server-cards.ts";
 import { textRef } from "../shared/server-text.ts";
 import type { AnswerReq, Decision } from "../shared/types.ts";
 import { httpApi, ownerSays, secretaryOn, started } from "./secretary-fixture.ts";
 
 const KINDS = ["merge", "push", "pr", "run_start", "draft_clear"] as const;
-const TARGETS: ServerCardTargets = {
+/** site_login 은 답 말고 다른 길로도 끝난다. 그 규칙은 tests/site-login-card.test.ts 가 본다. */
+type ServerCardKind = Exclude<AnyCardKind, "site_login">;
+const TARGETS: Omit<ServerCardTargets, "site_login"> = {
   merge: { worktreeId: "wt_1", base: "main", target: "a".repeat(40), requestIds: ["r_1"] },
   push: { repo: "someone/example", branch: "main", sha: "a".repeat(40), remoteSha: null },
   pr: { repo: "someone/example", branch: "work", sha: "a".repeat(40), worktreeId: "wt_1", title: "제목", issue: null },
@@ -23,7 +25,7 @@ function withCards<T extends Base>(t: T) {
   const cards = serverCards(t.store), ran: string[] = [], recovered: string[] = [];
   const outcome: { next: () => ServerCardOutcome | Promise<ServerCardOutcome> } = { next: () => ({ state: "done", result: { ok: 1 } }) };
   for (const kind of KINDS) cards.register({ kind, run: async card => { ran.push(card.decisionId); return await outcome.next() as never; }, recover: async card => { recovered.push(card.decisionId); return await outcome.next() as never; } });
-  const ask = <K extends ServerCardKind>(kind: K, extra: Partial<NewServerCard<K>> = {}) => cards.ask({ kind, target: TARGETS[kind],
+  const ask = <K extends ServerCardKind>(kind: K, extra: Partial<NewServerCard<K>> = {}) => cards.ask({ kind, target: TARGETS[kind] as ServerCardTargets[K],
     ...(kind === "merge" || kind === "push" || kind === "pr" ? { change: CHANGE } : {}), ...extra,
     decision: { projectId: t.project.id, memberId: t.pm.id, who: "총괄", title: `${YES[kind]} 카드`, detail: "내용",
       options: [{ k: "yes", label: YES[kind] }, { k: "no", label: NO[kind], ...(kind === "run_start" || kind === "draft_clear" ? {} : { needsNote: true }) }] } });

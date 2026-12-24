@@ -76,6 +76,7 @@ import { flowRoutes } from "./routes/flow.ts";
 import { agentBuildRoutes, buildQueueRoutes } from "./routes/build-queue.ts";
 import { WorktreeGit } from "./worktrees.ts";
 import { programRoutes } from "./routes/programs.ts";
+import { siteLoginRoutes } from "./routes/site-logins.ts";
 import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
 import { projectNoteRoutes } from "./routes/project-notes.ts";
@@ -1115,6 +1116,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         // 0.4.0: 새 기능 열 가지. 그 기능이 실제로 될 때 project-flow.ts 의 V040_READY 에서 연다.
         ...v040Capabilities(store.db),
         ...programs.capability(),
+        // 0.4.0: 대화창에서 사이트 로그인. 이 Mac 에서 Aside 를 찾았을 때만.
+        ...(orch.siteLogins?.capability() ?? { siteLogin: false, siteLoginView: false }),
       } };
       return Response.json(body);
     }),
@@ -1524,6 +1527,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       resend: async (id, existing) => { if (!orch.resendMessage) return existing; await requireReachable(id, existing.targetMemberId); return orch.resendMessage(existing); } }),
     ...programRoutes(kit, { runs: programs.runs, leftovers: programs.leftovers, preview: programs.preview, stillAuthorized,
       deviceOf: req => { const principal = principalOf(req); return principal?.kind === "device" ? principal.id : undefined; } }),
+    ...siteLoginRoutes(kit, { logins: orch.siteLogins, viewerOf: req => { const principal = principalOf(req); return principal?.kind === "device" ? `device:${principal.id}` : "shared"; } }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);
       const v2 = contractV2(req);

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import type { GitHubToolArgs } from "./github-link.ts";
-import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, type GITHUB_TOOLS, type PROGRAM_TOOLS, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest, type RunToolArgs } from "../shared/types.ts";
+import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, type GITHUB_TOOLS, type PROGRAM_TOOLS, type SITE_LOGIN_TOOLS, type SiteLoginToolArgs, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest, type RunToolArgs } from "../shared/types.ts";
 import { FilePublication, importPath, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, type PreparedImport, type SavedFile } from "./files.ts";
 import { createStorageReferences } from "./storage-maintenance.ts";
 import { toStorageError } from "./storage-errors.ts";
@@ -55,7 +55,7 @@ const TALK_TOOLS = ["schedule", "remember", "first_talk", "recall"] as const;
 type TalkTool = (typeof TALK_TOOLS)[number];
 const talkTools = (flags: Pick<ToolFlags, TalkTool>): TalkTool[] => TALK_TOOLS.filter((name) => flags[name]);
 /** 0.4.0 에 새로 생기는 도구. FLOW_TOOLS 에 구현이 있고 깃발이 켜졌을 때만 준다. */
-type FlowToolName = (typeof GITHUB_TOOLS | typeof PROGRAM_TOOLS)[number] | TalkTool;
+type FlowToolName = (typeof GITHUB_TOOLS | typeof PROGRAM_TOOLS | typeof SITE_LOGIN_TOOLS)[number] | TalkTool;
 type ToolHost = Orchestrator & Partial<AgentWorkflowService> & Pick<OrchestratorApi, "manualInbox" | "acknowledgeManualInbox">;
 
 const WAIT_DEFAULT_SEC = 50;
@@ -209,9 +209,10 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - remember(0.4.0): 대표에 대한 기억을 남기는 비서와 본사 AI(owner-memory-read.ts mayRemember).
  * - first_talk(0.4.0): 먼저 거는 말을 켜고 끄는 비서(first-talk.ts mayFirstTalk).
  * - recall(0.4.0): 지난 기록을 찾는 비서(recall-may.ts mayRecall). 비서의 post 에 sources 칸도 함께 생긴다.
+ * - site_login(0.4.0): 비서 모드 프로젝트의 PM·팀장이고, 이 Mac 에서 Aside 를 찾았다.
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; mergeCards: boolean; checks: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean }
+interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; mergeCards: boolean; checks: boolean; siteLogin: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean }
 type FlowFlag = Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
@@ -229,6 +230,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
     github: flow("github", lead),
     programs: flow("programs", worker),
     checks: (pm || member.kind === "worker") && typeof store?.secretaryModeOn === "function" && store.secretaryModeOn(member.projectId) && checkModes(store as Store, member.projectId).items !== "off",
+    siteLogin: (pm || worker) && typeof store?.secretaryModeOn === "function" && store.secretaryModeOn(member.projectId) && !!(host as Partial<OrchestratorApi>).siteLogins?.available(),
     wtAdd: lead && typeof store?.worktreeModeOn === "function" && store.worktreeModeOn(member.projectId),
     wtMerge: lead && typeof store?.worktreeInUse === "function" && store.worktreeInUse(member.projectId),
     mergeCards: lead && typeof store?.secretaryModeOn === "function" && typeof store.worktreeModeOn === "function" && mergeCardsOn(store as Store, member.projectId),
@@ -1356,6 +1358,18 @@ const FLOW_TOOLS: Partial<Record<FlowToolName, Tool<any>>> = {
     }),
     async (orch, member, a: GitHubToolArgs) => reply(await orch.github.run(member, a)),
   ),
+  site_login: tool(
+    "브라우저로 일하다 로그인 화면에서 막혔을 때 대표에게 로그인 카드를 올린다. 대표가 카드에 아이디와 비밀번호를 넣으면 서버가 이 Mac 의 Aside 에 직접 넣고, 됐는지 확인한 뒤 [시스템] 글로 너를 깨운다. 부르고 나면 턴을 끝낸다. 비밀번호는 너에게 보이지 않으며, 로그인을 todo·ask·post 로 부탁하지 않는다.",
+    z.strictObject({
+      login_url: z.string().min(1).max(2_000).describe("지금 막힌 로그인 화면의 주소(https). 대표가 시킨 일을 하다 직접 연 화면의 주소만 쓴다"),
+      return_url: z.string().min(1).max(2_000).optional().describe("로그인한 뒤 이어서 할 화면의 주소. 있으면 됐는지를 더 잘 확인한다"),
+      reason: z.string().min(1).max(200).describe("왜 로그인이 필요한지 대표가 읽을 한 줄(80자까지, 주소 없이). 예: 거래 자료 내려받기"),
+    }),
+    async (orch, member, a: SiteLoginToolArgs) => {
+      if (!orch.siteLogins) throw new ApiError(503, "사이트 로그인을 쓸 수 없습니다", "site_login_no_browser");
+      return reply(await orch.siteLogins.ask(member, a));
+    },
+  ),
   run: tool(
     "끝나지 않는 프로그램(개발 서버·watch)을 서버가 켜 두고 관리한다. start 는 켜질 때까지 최대 25초 기다려 주소를 준다. 명령에 {port} 를 적으면 서버가 고른 포트로 바꾼다(환경 변수 PORT 도 같은 값). 같은 name 으로 다시 start 하면 지금 것을 돌려주고, 명령이 다르면 끄고 새로 켠다. 끝나는 명령(빌드·시험)에는 쓰지 않는다.",
     z.strictObject({
@@ -1437,6 +1451,7 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
     // 0.4.0: 켠 프로젝트의 총괄·PM 은 github, 팀장은 run.
     ...(flags.github && FLOW_TOOLS.github ? ["github" as const] : []),
     ...(flags.programs && FLOW_TOOLS.run ? ["run" as const] : []),
+    ...(flags.siteLogin ? ["site_login" as const] : []),
     ...(member.kind === "root" ? ROOT_TOOLS : []),
     ...(member.kind === "root" ? talkTools(flags) : []),
     ...(member.origin === "manual" ? MANUAL_TOOLS : []),
@@ -1448,7 +1463,7 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
  * PM 응답은 처리 안에서 가른다), PM 은 PM_VARIANTS 에 있으면 그것, 아니면 TOOLS. 0.3.5: 자동 검사 깃발이면 WORKER_CHECK_VARIANTS·PM_CHECK_VARIANTS 가 먼저다.
  * 0.4.0: 그렇게 고른 판에 켜진 기능의 칸(FLOW_ARGS)을 더한다. 조합마다 판을 따로 두지 않는다.
  */
-const isFlowTool = (name: ToolName | FlowToolName): name is FlowToolName => name === "github" || name === "run" || (TALK_TOOLS as readonly string[]).includes(name);
+const isFlowTool = (name: ToolName | FlowToolName): name is FlowToolName => name === "github" || name === "run" || name === "site_login" || (TALK_TOOLS as readonly string[]).includes(name);
 function toolFor(member: Member, flags: ToolFlags, name: ToolName | FlowToolName): Tool {
   if (name === "remember") return { ...FLOW_TOOLS.remember!, ...rememberDef({ notes: flags.notes, forget: flags.recall, asks: member.kind === "secretary" }) };
   return isFlowTool(name) ? FLOW_TOOLS[name]! : withFlowArgs(baseToolFor(member, flags, name), name, flags);

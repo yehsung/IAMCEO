@@ -52,6 +52,8 @@ import worktreeWorker from "./roles/parts/worktree-worker.md" with { type: "text
 import checksPm from "./roles/parts/checks-pm.md" with { type: "text" };
 import checksWorker from "./roles/parts/checks-worker.md" with { type: "text" };
 import flowGithub from "./roles/parts/github.md" with { type: "text" };
+import flowSiteLogin from "./roles/parts/site-login.md" with { type: "text" };
+import flowSiteLoginTalk from "./roles/parts/site-login-secretary.md" with { type: "text" };
 import flowInterject from "./roles/parts/interject.md" with { type: "text" };
 import flowPrograms from "./roles/parts/programs.md" with { type: "text" };
 import hqSecretary from "./roles/parts/hq-secretary.md" with { type: "text" };
@@ -301,16 +303,18 @@ export function worktreeRulesText(kind: RoleKey, vars: Pick<RoleVars, "WORKTREE"
  * 0.4.0 새 기능의 조각과 받는 역할. 기능 갈래는 자기 md 에 글을 쓰기만 하면 된다: 비어 있는 조각은 붙이지 않는다.
  * 비서 지침은 늘리지 않는다. 어느 템플릿에도 넣지 않으므로 기본 규칙의 지문(roleBaseHash)은 그대로다.
  */
-export type FlowPart = "interject" | "provisional" | "programs" | "github";
+export type FlowPart = "interject" | "provisional" | "programs" | "github" | "siteLogin" | "siteLoginTalk";
 const FLOW_PARTS: Readonly<Record<FlowPart, { text: string; kinds: readonly RoleKey[] }>> = {
   interject: { text: flowInterject, kinds: ["conductor", "pm", "worker"] },
   provisional: { text: flowProvisional, kinds: ["conductor", "pm", "worker"] },
   programs: { text: flowPrograms, kinds: ["worker"] },
   github: { text: flowGithub, kinds: ["conductor", "pm"] },
+  siteLogin: { text: flowSiteLogin, kinds: ["pm", "worker"] },
+  siteLoginTalk: { text: flowSiteLoginTalk, kinds: ["secretary"] },
 };
 /** 켜진 기능의 조각 글(적힌 순서). */
-export function flowPartsText(kind: RoleKey, flow: RoleVars["FLOW"], parts = FLOW_PARTS): string {
-  return (Object.keys(parts) as FlowPart[]).filter((key) => flow?.[key] && parts[key].kinds.includes(kind)).map((key) => parts[key].text.trim()).filter(Boolean).join("\n\n");
+export function flowPartsText(kind: RoleKey, flow: RoleVars["FLOW"], parts: Partial<typeof FLOW_PARTS> = FLOW_PARTS): string {
+  return (Object.keys(parts) as FlowPart[]).filter((key) => flow?.[key] && parts[key]!.kinds.includes(kind)).map((key) => parts[key]!.text.trim()).filter(Boolean).join("\n\n");
 }
 
 const INCLUDE_LINE = /^\{\{>\s*([a-z0-9-]+)\s*\}\}[ \t]*$/gm;

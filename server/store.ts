@@ -3502,8 +3502,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
   /** 0.3.5: 붙은 자료를 대표 글과 견준 결과를 더한다(글자 비교가 on 이고 견준 적이 있을 때만). 0.4.0: 서버가 실행하는 카드면 그 변경(change)도. */
   private readDecision = (r: Row): Decision => {
-    const decision = toDecision(r), textCheck = decisionTextCheck(this, decision), change = serverCards(this).changeOf(decision.id);
-    return textCheck || change ? { ...decision, ...(textCheck ? { textCheck } : {}), ...(change ? { change } : {}) } : decision;
+    const decision = toDecision(r), textCheck = decisionTextCheck(this, decision), change = serverCards(this).changeOf(decision.id), siteLogin = serverCards(this).siteLoginOf(decision.id, decision.who, decision.status === "open");
+    return textCheck || change || siteLogin ? { ...decision, ...(textCheck ? { textCheck } : {}), ...(change ? { change } : {}), ...(siteLogin ? { siteLogin } : {}) } : decision;
   };
   /** 0.3.5: 카드는 그대로인데 견준 결과(textCheck)가 새로 생겼다. 앱이 다시 그리게 알린다. */
   refreshDecision(id: string): void {

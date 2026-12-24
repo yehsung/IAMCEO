@@ -51,7 +51,7 @@ struct ChangesView: View {
             }
         }
         .frame(minWidth: 760, idealWidth: 1040, maxWidth: .infinity, minHeight: 480, idealHeight: 720, maxHeight: .infinity)
-        // 처음 열면 첫 파일을 보인다. 고르던 파일이 목록에서 빠지면 비운다.
+        // 처음 열거나 고르던 파일이 목록에서 빠지면 첫 파일을 보인다.
         .onChange(of: model.revision) { _, _ in
             let files = model.changes.map { ChangeSections($0.files).ordered } ?? []
             if !files.contains(where: { $0.path == selected }) { selected = files.first?.path }

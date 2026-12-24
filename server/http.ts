@@ -1098,6 +1098,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         hostStatus: true,
         // 0.3.0: 팀장별 작업본(PUT·GET /api/projects/:id/worktrees, Project.worktrees, Member.worktree, …/worktrees/:wid/archive).
         worktrees: true,
+        // 0.4.0: 설정 없이 늘 나눈다(PUT 은 pmMayMerge 만 듣는다. Project.worktreesOff 가 안 되는 까닭).
+        worktreesAlways: true,
         // 0.3.1: 결정 기록 쓰기·지난 기록(R3: POST·?history=1·mode), 결재 다시 답하기(R4: POST /api/decisions/:id/reanswer·reanswerableUntil),
         // 비서 대화 칸의 새 칸(R1·R2·R5: reply.doing·readAt·replyId·slow, Message.choices·replyTo·memory, 요청 카드). 새 앱은 이 값이 있을 때만 그 단추·칸을 쓴다.
         decisionRecord: true,

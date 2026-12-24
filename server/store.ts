@@ -126,7 +126,7 @@ function continuesReplyRun(d: { id: string; kind: string; text: string }, own: s
  */
 const MEMBER_REPORT_SQL = (alias: string, progress: boolean) => `${alias}who <> '시스템' AND ${alias}text_ref IS NULL AND (${alias}kind IN ('완료', '답변', '막힘', '질문')${
   progress ? ` OR (${alias}kind IN ('진행', '알림') AND ${alias}at >= ?)` : ""})`;
-import { mustRender, textLang, textRef, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
+import { mustRender, textLang, textRef, type ServerTextCode, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
 import { activityTextFields, decisionTextFields, lastErrorCodeField, messageTextFields, readDecisionTexts, relocalizeDecisionTexts, renderDecisionText, renderOptions, storedDecisionTexts, storedText, type DecisionTextRefs } from "./text-refs.ts";
 // 0.3.0 비서 모드: 요청 추적판·소식 묶음(server/secretary-book.ts). 그 파일은 이 파일의 값을 가져오지 않는다(타입만).
 // 0.3.5 자동 검사의 장부(server/checks/book.ts). 같은 까닭으로 그 파일도 이 파일의 값을 가져오지 않는다(타입만).
@@ -599,8 +599,19 @@ const SECRETARY_CHARACTER_KEY = "secretaryCharacter";
  * 옛 서버로 되돌리면 새 팀장은 지금처럼 프로젝트 폴더에서 일한다).
  */
 const WORKTREE_MODE_KEY = "worktreeMode";
-/** 작업본 기본 설정. 켜지 않은 프로젝트는 이 값이다. */
-export const DEFAULT_WORKTREE_MODE: WorktreeModeSetting = { enabled: false, base: "", pmMayMerge: false, maxActive: 2, maxWorktrees: 4 };
+/**
+ * 0.4.0: 프로젝트 id → 팀장마다 작업본을 나눌 수 있는가(WorktreeAuto). 켜고 끄는 설정이 아니라 서버가 저장소를 보고 적는다(flows/worktree.ts refreshEligibility).
+ * worktreeMode 의 enabled 는 더 읽지도 쓰지도 않는다(옛 서버로 내려갔을 때의 값으로 남긴다).
+ */
+const WORKTREE_AUTO_KEY = "worktreeAuto";
+export interface WorktreeAuto { ok: boolean; code: ErrorCode | null; base: string; at: number }
+/** 까닭 코드 → 앱에 보이는 짧은 글(Project.worktreesOff, team_add 답). */
+export const WORKTREE_OFF_TEXT: Partial<Record<ErrorCode, ServerTextCode>> = {
+  worktree_not_git: "worktree.off.not_git", worktree_not_repo_root: "worktree.off.not_repo_root", worktree_no_commits: "worktree.off.no_commits",
+  worktree_git_unavailable: "worktree.off.git_unavailable", worktree_submodules: "worktree.off.submodules", worktree_base_detached: "worktree.off.base_detached",
+  worktree_low_disk: "worktree.off.low_disk", worktree_limit: "worktree.off.limit",
+  worktree_cwd_conflict: "worktree.off.cwd", worktree_writes_disabled: "worktree.off.paused",
+};
 /** 살아 있는 작업본 기록(§2): 이 상태의 기록이 있는 동안 그 프로젝트는 '쓰는 중'이다. */
 const LIVE_WORKTREE_SQL = "('active','removing','removed','closing','kept')";
 /** 팀장이 지금 쓰는 작업본(닫는 중이거나 닫힌 뒤 남은 것은 뺀다). */
@@ -2343,23 +2354,35 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    */
   worktreeWritable: (projectId: string) => boolean = () => false;
 
-  /** 이 프로젝트의 작업본 설정. 고른 적이 없으면 DEFAULT_WORKTREE_MODE. 본사(HQ)는 늘 꺼짐이다. 모르는 값은 기본으로 읽는다. */
+  /** 이 프로젝트의 작업본 설정. enabled 는 고르는 값이 아니라 worktreeModeOn 이다. 동시 상한 둘은 0.4.0 부터 쓰지 않고 옛 앱이 읽을 값만 준다. */
   getWorktreeMode(projectId: string): WorktreeModeSetting {
-    const saved = this.worktreeModeMap()[projectId] ?? {};
-    const hq = this.row("SELECT is_hq FROM projects WHERE id = ?", projectId)?.is_hq;
-    const int = (value: unknown, min: number, max: number, fallback: number) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max ? value as number : fallback;
+    const saved = this.worktreeModeMap()[projectId] ?? {}, auto = this.getWorktreeAuto(projectId);
     return {
-      enabled: saved.enabled === true && !hq,
-      base: typeof saved.base === "string" ? saved.base : "",
-      pmMayMerge: saved.pmMayMerge === true,
-      maxActive: int(saved.maxActive, 1, 4, DEFAULT_WORKTREE_MODE.maxActive),
-      maxWorktrees: int(saved.maxWorktrees, 1, 8, DEFAULT_WORKTREE_MODE.maxWorktrees),
+      enabled: this.worktreeModeOn(projectId),
+      base: auto?.base || (typeof saved.base === "string" ? saved.base : ""),
+      pmMayMerge: saved.pmMayMerge === true, maxActive: 4, maxWorktrees: 8,
     };
   }
 
-  /** 켜짐(§2 세 가지 기준 1): 새 작업본을 만든다. */
+  /** 팀장마다 작업본을 나누는가: 이 서버가 저장소에 쓸 수 있고 저장소가 자격이 된다. 본사는 늘 거짓이다. */
   worktreeModeOn(projectId: string): boolean {
-    return this.getWorktreeMode(projectId).enabled;
+    if (!this.getWorktreeAuto(projectId)?.ok || this.row("SELECT is_hq FROM projects WHERE id = ?", projectId)?.is_hq) return false;
+    try { return this.worktreeWritable(projectId); } catch { return false; }
+  }
+
+  /** 서버가 마지막으로 본 자격. 아직 본 적이 없으면 null(공용 폴더로 일한다). */
+  getWorktreeAuto(projectId: string): WorktreeAuto | null {
+    const saved = this.settingMap<Partial<WorktreeAuto>>(WORKTREE_AUTO_KEY)[projectId];
+    return saved && typeof saved.ok === "boolean" ? { ok: saved.ok, code: saved.code ?? null, base: typeof saved.base === "string" ? saved.base : "", at: saved.at ?? 0 } : null;
+  }
+  setWorktreeAuto(projectId: string, next: WorktreeAuto): void {
+    const before = this.getWorktreeAuto(projectId);
+    if (before && before.ok === next.ok && before.code === next.code && before.base === next.base) return;
+    this.transaction(() => {
+      this.requireProject(projectId);
+      this.saveSettingMap(WORKTREE_AUTO_KEY, { ...this.settingMap(WORKTREE_AUTO_KEY), [projectId]: next });
+      this.emitProject(projectId);
+    });
   }
 
   /** 쓰는 중(§2 기준 2) = 켜짐 또는 살아 있는 작업본 기록(active|removing|removed|closing|kept)이 있음. */
@@ -2367,26 +2390,33 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     return this.worktreeModeOn(projectId) || this.liveWorktreeCount(projectId) > 0;
   }
 
-  /**
-   * 작업본 설정을 그대로 저장한다(검사는 Orchestrator.setWorktreeMode 가 한다). 값이 바뀌면 그 프로젝트(Project.worktrees)를 화면에 다시 알린다.
-   */
-  setWorktreeMode(projectId: string, next: WorktreeModeSetting): WorktreeModeSetting {
-    return this.transaction(() => {
+  /** 옛 앱의 '총괄이 자동 반영'. 켠 값은 그대로 듣는다(worktree-merge.ts). */
+  setWorktreePmMayMerge(projectId: string, pmMayMerge: boolean): void {
+    this.transaction(() => {
       this.requireProject(projectId);
       const map = this.worktreeModeMap();
-      map[projectId] = { ...next };
-      this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", WORKTREE_MODE_KEY, JSON.stringify(map));
+      this.saveSettingMap(WORKTREE_MODE_KEY, { ...map, [projectId]: { ...map[projectId], pmMayMerge } });
       this.emitProject(projectId);
-      return this.getWorktreeMode(projectId);
     });
   }
 
-  private worktreeModeMap(): Record<string, Partial<WorktreeModeSetting>> {
-    const row = this.row("SELECT value FROM settings WHERE key = ?", WORKTREE_MODE_KEY);
+  private worktreeModeMap(): Record<string, Partial<WorktreeModeSetting>> { return this.settingMap(WORKTREE_MODE_KEY); }
+  private settingMap<T>(key: string): Record<string, T> {
+    const row = this.row("SELECT value FROM settings WHERE key = ?", key);
     try {
       const value = row ? JSON.parse(row.value) : null;
       return value && typeof value === "object" && !Array.isArray(value) ? value : {};
     } catch { return {}; }
+  }
+  private saveSettingMap(key: string, map: Record<string, unknown>): void {
+    this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, JSON.stringify(map));
+  }
+
+  /** Project.worktreesOff: 서버가 저장소를 봤고 폴더를 나눌 수 없을 때의 까닭. */
+  private projectWorktreesOff(projectId: string): Project["worktreesOff"] {
+    const auto = this.getWorktreeAuto(projectId);
+    if (!auto || auto.ok || !auto.code) return undefined;
+    return { code: auto.code, text: this.renderText(textRef(WORKTREE_OFF_TEXT[auto.code] ?? "worktree.off.create_failed")) };
   }
 
   /** Project.worktrees: 쓰는 중인 프로젝트에만. */
@@ -2893,10 +2923,10 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
 
   private projectFrom(r: Row): Project {
     const secretary = this.projectSecretary(r.id);
-    const worktrees = this.projectWorktrees(r.id);
+    const worktrees = this.projectWorktrees(r.id), worktreesOff = this.projectWorktreesOff(r.id);
     const scheduled = schedules(this).ofProject(r.id);
     const hqSecretary = hqSecretaryField(this, { id: r.id, isHq: !!r.is_hq });
-    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}), ...projectFlowField(this, r.id), ...(hqSecretary ? { hqSecretary } : {}), ...(scheduled ? { schedules: scheduled } : {}) };
+    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}), ...(worktreesOff ? { worktreesOff } : {}), ...projectFlowField(this, r.id), ...(hqSecretary ? { hqSecretary } : {}), ...(scheduled ? { schedules: scheduled } : {}) };
   }
 
   /**
@@ -3385,7 +3415,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const before = this.requireMember(id);
       checkMemberText(patch.name, patch.role, before.kind);
       // 0.3.0(W6): 작업본 팀장의 작업 폴더는 고정이다(세션 이어 열기·터미널 소유권·대화 기록이 cwd 에 묶여 있다).
-      if (patch.cwd !== undefined && patch.cwd !== before.cwd && before.worktree) throw new ApiError(409, ERROR_CODES.worktree_cwd_locked.ko, "worktree_cwd_locked");
+      // 0.4.0: 일하던 도중 폴더를 붙여 받은 팀장이 새 세션으로 시작할 때 그 폴더로 옮기는 것만 받는다(잃을 대화가 없다).
+      if (patch.cwd !== undefined && patch.cwd !== before.cwd && before.worktree && patch.cwd !== this.getWorktreeForMember(id)?.path) throw new ApiError(409, ERROR_CODES.worktree_cwd_locked.ko, "worktree_cwd_locked");
       // 배운 창 크기는 그 세션·CLI 의 것이다. 세션이나 CLI 가 바뀌면 다음 턴 끝에 다시 배운다.
       const sessionChanged = (patch.sessionId !== undefined && patch.sessionId !== before.sessionId) || (patch.cli !== undefined && patch.cli !== before.cli);
       if (sessionChanged && patch.contextWindow === undefined) patch = { ...patch, contextWindow: null, contextWindowSource: null };

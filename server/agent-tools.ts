@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import type { GitHubToolArgs } from "./github-link.ts";
-import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, type GITHUB_TOOLS, type PROGRAM_TOOLS, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest, type RunToolArgs } from "../shared/types.ts";
+import { CLI_PROVIDERS, CONDUCTOR_TOOLS, fileKindOf, MANUAL_TOOLS, PM_TOOLS, ROOT_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, WORKTREE_LEAD_TOOLS, WORKTREE_WORKER_TOOLS, type GITHUB_TOOLS, type PROGRAM_TOOLS, type Attachment, type Delivery, type FileKind, type Member, type OwnerRequest, type RunToolArgs } from "../shared/types.ts";
 import { FilePublication, importPath, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, type PreparedImport, type SavedFile } from "./files.ts";
 import { createStorageReferences } from "./storage-maintenance.ts";
 import { toStorageError } from "./storage-errors.ts";
@@ -49,7 +49,7 @@ import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./
  */
 export const SECRETARY_SPOKE = "대표에게 전했어요. 할 말이 없으면 '네' 한 마디로 끝내세요";
 
-type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS)[number];
+type ToolName = (typeof WORKER_TOOLS | typeof CONDUCTOR_TOOLS | typeof ROOT_TOOLS | typeof MANUAL_TOOLS | typeof SECRETARY_TOOLS | typeof PM_TOOLS | typeof WORKTREE_LEAD_TOOLS | typeof WORKTREE_WORKER_TOOLS)[number];
 /** 비서와 본사 AI 가 기능이 켜졌을 때만 더 받는 도구(깃발 이름과 같다). SECRETARY_TOOLS·ROOT_TOOLS 에 넣지 않는다: 기능이 꺼진 서버의 도구 목록이 그대로여야 한다. */
 const TALK_TOOLS = ["schedule", "remember", "first_talk", "recall"] as const;
 type TalkTool = (typeof TALK_TOOLS)[number];
@@ -211,7 +211,7 @@ function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
  * - recall(0.4.0): 지난 기록을 찾는 비서(recall-may.ts mayRecall). 비서의 post 에 sources 칸도 함께 생긴다.
  * 저장소가 작업본을 모르면(시험의 가짜 저장소) 둘 다 거짓이다. 쓰지 않는 프로젝트의 총괄은 도구 목록·스키마가 지금 그대로다.
  */
-interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; mergeCards: boolean; checks: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean }
+interface ToolFlags extends Record<FlowFlag | TalkTool, boolean> { pm: boolean; wtAdd: boolean; wtMerge: boolean; /** 프로젝트 폴더에 세션이 열린 팀장(0.4.0). */ wtGive: boolean; mergeCards: boolean; checks: boolean; /** 이 프로젝트에서 알아 둘 것까지 적는 비서(0.4.0). */ notes: boolean }
 type FlowFlag = Exclude<FlowFeature, "checkpoints" | "briefing" | "suggestions">;
 function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFlags {
   const store = host?.store as { worktreeModeOn?: (projectId: string) => boolean; worktreeInUse?: (projectId: string) => boolean; secretaryModeOn?: (projectId: string) => boolean } | undefined;
@@ -231,6 +231,7 @@ function flagsOf(host: { store?: unknown } | undefined, member: Member): ToolFla
     checks: (pm || member.kind === "worker") && typeof store?.secretaryModeOn === "function" && store.secretaryModeOn(member.projectId) && checkModes(store as Store, member.projectId).items !== "off",
     wtAdd: lead && typeof store?.worktreeModeOn === "function" && store.worktreeModeOn(member.projectId),
     wtMerge: lead && typeof store?.worktreeInUse === "function" && store.worktreeInUse(member.projectId),
+    wtGive: worker && typeof store?.worktreeModeOn === "function" && store.worktreeModeOn(member.projectId) && (store as Store).getWorktreeForMember(member.id)?.path !== member.cwd,
     mergeCards: lead && typeof store?.secretaryModeOn === "function" && typeof store.worktreeModeOn === "function" && mergeCardsOn(store as Store, member.projectId),
   };
 }
@@ -422,7 +423,7 @@ const TEAM_ASSIGN_SHAPE = {
 
 const TEAM_ADD_DESCRIPTION = "직원을 새로 띄운다. 역할이 맞는 직원이 없을 때만. 잠든 직원의 역할이 맞으면 team_resume 을 쓴다. 사용 한도로 멈춘 직원의 일을 넘기려고 새로 띄우지 않는다. 한도가 풀리면 서버가 그 직원을 이어 가게 하니 기다리고, 대표가 모델을 바꾸라고 하면 team_model 로 그 직원의 모델을 바꾼다.";
 /** 0.3.0 팀장별 작업본(W16): 작업본을 켠 프로젝트의 team_add 설명. 코드 일은 자기 작업본 팀장(own)을 새로 띄우고, 공용 직원 다시 쓰기는 코드가 아닌 일에만. */
-const TEAM_ADD_WORKSPACE_DESCRIPTION = "직원을 새로 띄운다. 코드를 고치는 일은 workspace own(기본): 자기 작업본에서 일한다. 코드 일에는 공용 폴더 직원을 깨우거나 다시 쓰지 말고 이것으로 새로 띄운다. 문서·조사·영상처럼 코드를 고치지 않는 일은 workspace shared(프로젝트 폴더를 같이 씀)이고, 그때는 역할이 맞는 직원이 없을 때만 띄우고 잠든 직원의 역할이 맞으면 team_resume 을 쓴다. 사용 한도로 멈춘 직원의 일을 넘기려고 새로 띄우지 않는다. 한도가 풀리면 서버가 그 직원을 이어 가게 하니 기다리고, 대표가 모델을 바꾸라고 하면 team_model 로 그 직원의 모델을 바꾼다.";
+const TEAM_ADD_WORKSPACE_DESCRIPTION = "직원을 새로 띄운다. 역할이 맞는 직원이 없을 때만. 잠든 직원의 역할이 맞으면 team_resume 을 쓴다. 새 직원은 자기 작업본에서 일한다(workspace own, 기본). 저장소 파일을 고치지 않는 일(조사·검토·글·영상)만 workspace shared(프로젝트 폴더를 같이 씀)로 띄운다. 작업본을 줄 수 없으면 서버가 프로젝트 폴더에서 띄우고 까닭을 알려 준다. 사용 한도로 멈춘 직원의 일을 넘기려고 새로 띄우지 않는다. 한도가 풀리면 서버가 그 직원을 이어 가게 하니 기다리고, 대표가 모델을 바꾸라고 하면 team_model 로 그 직원의 모델을 바꾼다.";
 /** team_add 의 인자. 0.3.0: 작업본을 켠 프로젝트의 판(TEAM_ADD_WORKSPACE)은 여기에 workspace 를 더한다(쓰지 않는 프로젝트의 스키마는 그대로다). */
 const TEAM_ADD_SHAPE = {
   name: oneLine(40).describe("화면 이름: 맡은 일(예: 결제 연동). 사람 이름도 직급·호칭(팀장, 사원 등)도 쓰지 않는다. 한국어, 프로젝트 안에서 유일, 한 줄. 같은 역할이 더 필요하면 뒤에 2, 3"),
@@ -444,7 +445,7 @@ async function runTeamAdd(orch: ToolHost, member: Member, a: {
   name: string; role: string; cli?: (typeof CLI_PROVIDERS)[number]; model?: string | null; handle?: string; cwd?: string; first_instruction?: string; user_quote?: string; parallel?: boolean; workspace?: "own" | "shared";
   request_id?: string; items?: ItemArg[];
 }): Promise<AgentToolResult> {
-  const { member: added, assigned, repeated, worktree } = await orch.addMember(member.projectId, {
+  const { member: added, assigned, repeated, worktree, worktreeOff } = await orch.addMember(member.projectId, {
     name: a.name,
     role: a.role,
     cli: a.cli,
@@ -462,6 +463,7 @@ async function runTeamAdd(orch: ToolHost, member: Member, a: {
   // 0.3.0(W4): 작업본을 만들었으면 그 자리·산출물 자리·준비 메모, 같은 턴의 되풀이면 그 말을 덧붙인다(꺼진 프로젝트의 답은 지금 그대로).
   const worktreeNote = [
     ...(worktree ? [orch.store.renderText(textRef("worktree.add_reply", { dir: worktree.dir, branch: worktree.branch, setup: worktree.setup.note }))] : []),
+    ...(worktreeOff ? [orch.store.renderText(textRef("worktree.add_shared", { reason: worktreeOff }))] : []),
     ...(repeated ? [orch.store.renderText(textRef("worktree.add_repeat"))] : []),
   ];
   return reply(`${added.name}(${added.handle}) 직원을 띄웠습니다${worktreeNote.length ? ` · ${worktreeNote.join(" · ")}` : ""}${assigned ? `. ${assignNote(assigned, pmOf(orch, member))}` : ""}${!assigned && a.items?.length && !repeated ? `\n${ITEMS_NEED_INSTRUCTION}` : ""}`);
@@ -482,7 +484,7 @@ async function runTeamResume(orch: ToolHost, member: Member, a: { member: string
 }
 
 /** 0.3.0 팀장별 작업본(W16): 작업본을 켠 프로젝트의 총괄·PM 의 team_add 의 workspace 인자. */
-const TEAM_ADD_WORKSPACE_ARG = z.enum(["own", "shared"]).optional().describe("own(기본): 자기 작업본(.worktrees/<핸들>, 브랜치 iamceo/<핸들>)에서 코드를 고치는 팀장 · shared: 프로젝트 폴더를 같이 쓰는 팀장(문서·조사·영상처럼 코드를 고치지 않는 일)");
+const TEAM_ADD_WORKSPACE_ARG = z.enum(["own", "shared"]).optional().describe("own(기본): 자기 작업본(.worktrees/<핸들>, 브랜치 iamceo/<핸들>)에서 일하는 팀장 · shared: 프로젝트 폴더를 같이 쓰는 팀장(조사·검토·글·영상처럼 저장소 파일을 고치지 않는 일)");
 /** 0.3.0 팀장별 작업본(W16): 작업본을 켠 프로젝트의 총괄·PM 의 team_add(workspace 인자와 작업본 설명). */
 const TEAM_ADD_WORKSPACE: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({
   ...TEAM_ADD_SHAPE,
@@ -793,7 +795,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
 
   // 0.3.0 팀장별 작업본(W11·W16): 쓰는 중인 프로젝트의 총괄·PM 에게만 목록에 실린다(namesFor). 스키마는 PM 과 총괄이 같다.
   team_merge: tool(
-    "작업본 팀장의 커밋을 본판(프로젝트 폴더의 기준 브랜치)에 넣는다. 그 팀장의 완료 보고 뒤, 쉬는 때 부른다. member(살아 있는 팀장) 또는 worktree(닫힌 팀장의 남은 작업본 id) 중 하나. 대표 원문(user_quote)이 필요하다. 프로젝트 설정 'PM 이 알아서 반영'이 켜져 있으면 크지 않은 반영은 원문 없이 된다. 비서 모드에서는 그 팀장에게 이어진 요청이 모두 함께 반영되고, 원문은 그 요청들이 생긴 뒤의 글이어야 한다. 충돌이면 반영하지 않고 파일 목록을 돌려준다. push 는 하지 않는다.",
+    "작업본 팀장의 커밋을 본판(프로젝트 폴더의 기준 브랜치)에 넣는다. 그 팀장의 완료 보고 뒤, 쉬는 때 부른다. member(살아 있는 팀장) 또는 worktree(닫힌 팀장의 남은 작업본 id) 중 하나. 대표 원문(user_quote)이나 대표가 누른 반영 카드가 필요하다(원문 없이 되는 프로젝트면 지침에 적혀 있다). 비서 모드에서는 그 팀장에게 이어진 요청이 모두 함께 반영되고, 원문은 그 요청들이 생긴 뒤의 글이어야 한다. 충돌이면 반영하지 않고 파일 목록을 돌려준다. push 는 하지 않는다.",
     z.strictObject({
       member: memberRef.optional().describe("반영할 살아 있는 작업본 팀장(핸들 또는 화면 이름). worktree 와 둘 중 하나만"),
       worktree: text.optional().describe("닫힌 팀장의 남은 작업본 기록 id(wt_…). member 와 둘 중 하나만"),
@@ -805,6 +807,13 @@ const TOOLS: Record<ToolName, Tool<any>> = {
     async (orch, member, a) => reply(await orch.teamMerge(member, { member: a.member, worktree: a.worktree, userQuote: a.user_quote, large: a.large })),
   ),
 
+  // 0.4.0: 팀장마다 작업본을 나누는 프로젝트에서 프로젝트 폴더에 세션이 열린 팀장에게만 목록에 실린다(namesFor).
+  workspace: tool(
+    "저장소 파일을 고치기 전에 부른다. 네 작업본(따로 된 폴더와 브랜치)을 준비해 경로와 규칙을 알려 준다. 조사·검토·글처럼 저장소 파일을 고치지 않는 일이면 부르지 않는다. 이미 받았으면 같은 답을 준다.",
+    z.strictObject({ ready: z.boolean().optional().describe("프로젝트 폴더의 커밋 안 한 변경에 네가 하던 것이 없다고 확인했을 때만 true") }),
+    async (orch, member, a) => reply(await orch.giveWorkspace(member, a.ready === true)),
+  ),
+
   withdraw: tool(
     "자신이 보낸 아직 쓰기 시작하지 않은 지시를 거둔다. 대체 지시를 보내기 전에 사용한다.",
     z.strictObject({ deliveryId: text }),
@@ -813,6 +822,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
 
   team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject(TEAM_ASSIGN_SHAPE), async (orch, member, a) => {
     const target = requireOther(orch, member, a.member);
+    await orch.freshenWorkspace(target.id);
     const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments, ...((a as { amends?: boolean }).amends ? { amends: true } : {}) }, member);
     // 0.3.0(W10): 작업본 팀장의 반영 안 된 커밋·켜진 프로젝트의 공용 팀장이면 한 줄씩(막지 않는다). 그 밖에는 지금 글 그대로다.
     return reply(`${target.name}: ${assignNote(result)}${worktreeLines(orch, () => assignNotes(orch.store, orch.store.getMember(target.id) ?? target, { pm: false }))}`);
@@ -1264,6 +1274,7 @@ const TEAM_ASSIGN_PM_SHAPE = {
 /** PM 의 team_assign 처리(0.3.5: items 는 자동 검사 판에만 있다). */
 async function runTeamAssignPm(orch: ToolHost, member: Member, a: { member: string; text: string; user_quote?: string; parallel?: boolean; urgent?: boolean; attachments?: string[]; request_id?: string; items?: ItemArg[]; amends?: boolean }): Promise<AgentToolResult> {
   const target = requireOther(orch, member, a.member);
+  await orch.freshenWorkspace(target.id);
   const result = await orch.assign(member.projectId, target.handle, { text: a.text, userQuote: a.user_quote, parallel: a.parallel, urgent: a.urgent, attachmentIds: a.attachments, requestId: a.request_id ?? null, ...(a.items ? { items: a.items } : {}), ...(a.amends ? { amends: true } : {}) }, member);
   // 0.3.0(W10): 작업본 줄에 더해, 반영 안 된 다른 요청의 일 위에 얹으면 그 말도 한 줄.
   return reply(`${target.name}: ${assignNote(result, true)}${worktreeLines(orch, () => assignNotes(orch.store, orch.store.getMember(target.id) ?? target, { pm: true, requestIds: result.requestIds }))}`);
@@ -1434,6 +1445,8 @@ function namesFor(member: Member, flags: ToolFlags): readonly (ToolName | FlowTo
     ...(member.kind === "conductor" ? (flags.pm ? [...CONDUCTOR_TOOLS.filter((name) => name !== "rule"), ...PM_TOOLS.filter((name) => name !== "request_items" || flags.checks)] : CONDUCTOR_TOOLS) : []),
     // 0.3.0(W16): 작업본을 쓰는 중인 프로젝트의 총괄·PM 만(끈 뒤에도 살아 있는 기록이 남은 동안).
     ...(member.kind === "conductor" && flags.wtMerge ? WORKTREE_LEAD_TOOLS : []),
+    // 0.4.0: 아직 작업본이 없거나 붙여 받은 팀장만.
+    ...(flags.wtGive ? WORKTREE_WORKER_TOOLS : []),
     // 0.4.0: 켠 프로젝트의 총괄·PM 은 github, 팀장은 run.
     ...(flags.github && FLOW_TOOLS.github ? ["github" as const] : []),
     ...(flags.programs && FLOW_TOOLS.run ? ["run" as const] : []),

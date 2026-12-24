@@ -11,20 +11,21 @@ import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import type { DiskFacts } from "../doctor.ts";
 import type { QuoteSource } from "../delivery-text.ts";
-import { ApiError, type Store } from "../store.ts";
-import { askMerge, fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeAskInput, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
+import { ApiError, WORKTREE_OFF_TEXT, type Store, type WorktreeAuto } from "../store.ts";
+import { baseTargets, clearableBuilds, landedAs, parkFiles, pruneMergedRefs, saveRef, unparkFiles, worthKeeping, type Landed } from "./worktree-land.ts";
+import { recheckBlocked, askMerge, fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeAskInput, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
 import { mergeCardHandler } from "../cards/merge.ts";
 import { mergeCardsOn } from "../project-flow.ts";
 import { serverCards } from "../server-cards.ts";
 import { worktreeOverlaps } from "../worktree-overlap.ts";
 import { stopProgramsIn } from "../runs.ts";
-import { ERROR_CODES } from "../../shared/error-codes.ts";
+import { ERROR_CODES, type ErrorCode } from "../../shared/error-codes.ts";
 import { langsParam, renderServerText, textRef, type ServerTextCode, type ServerTextParam, type ServerTextRef } from "../../shared/server-text.ts";
 import type { Decision, Member, Project, ProjectDeleteWorktrees, WorktreeArchiveRefusal, WorktreeArchiveResult, WorktreeListItem, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState, WorktreeWarning } from "../../shared/types.ts";
 import {
-  BRANCH_PREFIX, BUILD_DIRS, LIVE_STATES, LOCK_WAIT, OUT_DIR, ProjectLocks, TRASH_DIR, WORKTREE_MIN_FREE_BYTES, WORKTREES_DIR, WT_TIMEOUTS,
+  BRANCH_PREFIX, BUILD_DIRS, LIVE_STATES, LOCK_WAIT, OUT_DIR, ProjectLocks, TRASH_DIR, WORKTREE_LINES, WORKTREE_MIN_FREE_BYTES, WORKTREE_WAKE_FREE_BYTES, WORKTREES_DIR, WT_TIMEOUTS,
   adminDir, worktreePresence, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, ensureScratchExcluded, findBuildDirs, foreignEntries, gitFailureLine, headBranch, ignoredFingerprint,
-  inProgress, isInside, listGitWorktrees, lockOwner, lockReason, moveToTrash, outPath, porcelainPaths, purgeTrashEntry, realish, removeOutIfEmpty, revParse, summary, trashEntries,
+  initializedSubmodules, inProgress, isAncestor, isInside, listGitWorktrees, lockOwner, lockReason, moveToTrash, outPath, porcelainPaths, purgeTrashEntry, realish, removeOutIfEmpty, revParse, startPoint, summary, trashEntries,
   unlinkQuiet, worktreePath, writesAllowed, wtError, type WorktreeGit, type WorktreeListEntry, type WorktreeSummary,
 } from "../worktrees.ts";
 
@@ -41,8 +42,12 @@ const ARCHIVE_LARGE_BYTES = 50 * 1024 * 1024;
 const KEPT_TODO_KEY = "worktree_kept_todo";
 /** 서버가 연 할 일의 '누가'(system-watch 의 디스크 할 일과 같은 값). */
 const SYSTEM_WHO = "시스템";
-/** 경고 한 줄의 상한(ms). */
-const WARN_MS = 5_000;
+/** 자격 확인(refreshEligibility)이 기다리는 상한(ms). 넘으면 앞의 값을 그대로 쓴다. */
+const ELIGIBLE_MS = 5_000;
+/** 첫 작업본을 만든 때를 적는 자리(api_recovery_state, 프로젝트 id → ms). 소식과 검사 설정 알림은 프로젝트마다 한 번이다. */
+const FIRST_FOLDER_KEY = "worktree_first_folder";
+/** 닫은 팀장의 남은 작업본(kept)을 다시 보고 오래된 merged ref 를 지우는 간격. */
+const DAILY_MS = 24 * 3_600_000;
 /** 반영 일지 다시 보기가 잠금을 기다리는 상한(ms). 넘으면 다음 틱에 한다. */
 const MERGE_RECHECK_LOCK_WAIT_MS = 1_000;
 /** 잠금 파일 → 설치 명령(준비 메모에만 싣는다. 서버는 돌리지 않는다, D6). */
@@ -71,6 +76,10 @@ export interface WorktreeHost {
    * news 면 비서 모드에서 그 글을 팀 소식(대표·비서가 보는 칸)에도 남긴다(§12-7: 닫은 팀장의 작업본을 남겼다는 알림).
    */
   notifyLead(projectId: string, ref: ServerTextRef, options?: { news?: boolean }): void;
+  /** 0.4.0: 비서 모드면 팀 소식 한 줄(총괄에게는 보내지 않는다). */
+  news?(projectId: string, ref: ServerTextRef): void;
+  /** 0.4.0: 폴더를 붙인 팀장의 명령 막기 설정을 그 자리에서 그 폴더의 것으로 바꾼다(훅은 부를 때마다 읽는다). */
+  regard?(memberId: string): void;
   /** 팀장 활동 줄. */
   activity(memberId: string, ref: ServerTextRef): void;
   /** ③ 반영(W11)의 근거: 대표 원문을 이 프로젝트의 대표 글에서 찾는다(MemberFlows.findQuoteSource). 없으면 원문은 늘 확인되지 않은 것으로 본다. */
@@ -90,7 +99,9 @@ export interface WorktreeHost {
 /** 만들기(W4 1~6)의 결과. 트랜잭션이 행을 적는다. */
 export interface CreatedWorktree { id: string; dir: string; path: string; branch: string; baseRef: string; baseSha: string; setup: WorktreeSetup }
 /** safeToRemove 의 판정. reasons 가 비면 안전하다. */
-export interface SafeJudgement { safe: boolean; reasons: string[]; ahead: number | null; dirty: number | null; ignored: string[]; nested: string[] }
+export interface SafeJudgement { safe: boolean; reasons: string[]; ahead: number | null; dirty: number | null; ignored: string[]; nested: string[];
+  /** 0.4.0: 잃을 것은 아니지만 치우기 전에 산출물 자리로 옮겨 둘 무시 파일. */
+  park: string[] }
 export interface RemoveOutcome { removed: boolean; state: WorktreeState; reason?: string; judge?: SafeJudgement; outLeft: number }
 
 /** 보관 거절(409 worktree_ignored_changes): 지워질 파일 이름을 몸에 함께 싣는다(http.ts 가 칸으로 펼친다). */
@@ -98,6 +109,14 @@ export class WorktreeArchiveRefused extends ApiError {
   constructor(readonly detail: WorktreeArchiveRefusal) {
     super(409, ERROR_CODES.worktree_ignored_changes.ko, "worktree_ignored_changes");
   }
+}
+
+/** 폴더를 주지 못한 까닭을 두 언어 글자 값으로. 만들다 실패한 것은 git 이 말한 까닭 한 줄을 덧붙인다. */
+export function offReason(error: unknown, known?: string): ServerTextParam {
+  const code: string = known ?? (error instanceof ApiError ? error.code : "worktree_create_failed"), ref = textRef(WORKTREE_OFF_TEXT[code as ErrorCode] ?? "worktree.off.create_failed");
+  const why = code === "worktree_create_failed" && error instanceof ApiError ? /\((.+)\)$/.exec(error.message)?.[1] : undefined;
+  const say = (lang: "ko" | "en") => (renderServerText(ref, lang) ?? "") + (why ? ` (${why})` : "");
+  return langsParam(say("ko"), say("en"));
 }
 
 export function newWorktreeId(): string { return `wt_${randomBytes(9).toString("base64url")}`; }
@@ -129,6 +148,11 @@ export class WorktreeFlows {
    * 이 표시가 없으면 틱마다 모든 기록(지문 JSON 포함)을 읽지 않는다.
    */
   private mergeJournalsPending = true;
+  /** 폴더를 다시 만들지 못해 이번에는 프로젝트 폴더에서 연 팀장(폴더를 붙여 받은 이만). 막기와 지침도 공용으로 싣는다. */
+  private readonly wokeShared = new Set<string>();
+  /** 합치지 않은 작업본이 쌓였다고 총괄에게 알린 프로젝트. 무른 선 아래로 내려오면 지운다. */
+  private readonly piledUp = new Set<string>();
+  private lastDaily = 0;
 
   constructor(private readonly host: WorktreeHost) {
     this.store = host.store;
@@ -184,118 +208,67 @@ export class WorktreeFlows {
     return true;
   }
 
+  // ---- 자격(0.4.0) ----
+
+  /**
+   * 이 저장소에서 팀장마다 작업본을 나눌 수 있는지 보고 적는다(store.worktreeModeOn 이 읽는다). 저장소에는 쓰지 않는다. 던지지 않는다.
+   * 한때의 상태(떨어진 HEAD, 시간 초과, 폴더가 잠깐 안 보임)로는 이미 되는 프로젝트의 자격과 기준 브랜치를 떼지 않는다: 바뀌면 그 프로젝트의 모든 세션이 다시 열린다.
+   */
+  async refreshEligibility(projectId: string, options: { moved?: boolean } = {}): Promise<WorktreeAuto | null> {
+    // 폴더를 옮긴 프로젝트의 앞 값은 다른 저장소의 것이다.
+    const project = this.store.getProject(projectId), before = options.moved ? null : this.store.getWorktreeAuto(projectId);
+    if (!project || project.isHq || !project.cwd || !this.writesAllowed()) return before;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>(done => { timer = setTimeout(() => done(null), ELIGIBLE_MS); });
+    const seen = await Promise.race([checkEligible(this.git, project.cwd).catch(() => null), late]).finally(() => clearTimeout(timer));
+    if (this.host.closed() || !this.store.getProject(projectId)) return before;
+    if (options.moved && (!seen || !seen.ok && seen.passing)) { this.store.setWorktreeAuto(projectId, { ok: false, code: seen && !seen.ok ? seen.code : "worktree_git_unavailable", base: "", at: this.now() }); return this.store.getWorktreeAuto(projectId); }
+    if (!seen) return before;
+    if (!seen.ok && seen.passing && (before?.ok || !["worktree_base_detached", "worktree_git_unavailable"].includes(seen.code))) return before;
+    this.store.setWorktreeAuto(projectId, seen.ok ? { ok: true, code: null, base: seen.base, at: this.now() } : { ok: false, code: seen.code, base: before?.base ?? "", at: this.now() });
+    if (seen.ok) await this.followRenamedBase(project, seen.base).catch(() => {});
+    return this.store.getWorktreeAuto(projectId);
+  }
+  /** 서버 기동: 보관하지 않은 프로젝트를 한꺼번에 본다(프로젝트마다 5초까지). */
+  async refreshAll(): Promise<void> {
+    if (this.writesAllowed()) await Promise.all(this.store.listProjects().filter(p => !p.archived).map(p => this.refreshEligibility(p.id)));
+  }
+
+  /** 기준 브랜치의 이름이 바뀌었으면(main → master) 기록이 새 이름을 따라간다: 옛 이름이 없고, 그 작업본이 갈라진 커밋이 지금 브랜치(나 그 원격) 안에 있을 때만. */
+  private async followRenamedBase(project: Project, base: string): Promise<void> {
+    for (const wt of this.store.listWorktrees(project.id, LIVE_STATES)) {
+      if (wt.baseRef === base || !wt.baseSha || await branchExists(this.git, project.cwd, wt.baseRef)) continue;
+      if (await this.moveBase(project, wt, base)) this.log(`[worktree] ${wt.id}: base branch ${wt.baseRef} is gone; now ${base}`);
+    }
+  }
+  /** 본판이 다른 브랜치에 섰다. 기준 브랜치가 그 안에 다 들어 있으면(기준이 사라졌으면 갈라진 커밋이) 기록을 옮기고 참. 잠금 안에서. */
+  async followCheckout(project: Project, wt: WorktreeRecord, stands: string): Promise<boolean> {
+    this.assertLocked(project.id);
+    if (!await branchExists(this.git, project.cwd, wt.baseRef)) return !!wt.baseSha && this.moveBase(project, wt, stands);
+    if (await isAncestor(this.git, project.cwd, `refs/heads/${wt.baseRef}`, `refs/heads/${stands}`) !== true) return false;
+    this.store.patchWorktree(wt.id, { baseRef: stands });
+    return true;
+  }
+  /** 갈라진 커밋이 그 브랜치에 들어 있으면 이 기록의 기준을 그 브랜치로 옮긴다. */
+  private async moveBase(project: Project, wt: WorktreeRecord, base: string): Promise<boolean> {
+    for (const target of await baseTargets(this.git, project.cwd, base)) if (await isAncestor(this.git, project.cwd, wt.baseSha, target)) { this.store.patchWorktree(wt.id, { baseRef: base }); return true; }
+    return false;
+  }
+
   // ---- W1 설정 ----
 
   /**
-   * PUT /api/projects/:id/worktrees. 쓰기 서버가 아니면 어떤 PUT 도 거절한다(worktree_writes_disabled). 켤 때만 켜기 검사를 하고 경고를 싣는다.
-   * 끄기는 설정만 끈다(지우는 것 없음, D5).
+   * PUT /api/projects/:id/worktrees(옛 앱의 스위치). 0.4.0 부터 켜고 끄지 않는다: pmMayMerge 만 저장하고 실제 값을 돌려준다. 오류로 답하면 옛 앱은 같은 창의
+   * 다른 설정도 저장하지 못한다. 켜려는 프로젝트가 자격이 안 되면 까닭을 warnings 에 싣는다. 쓰기 서버가 아니면 지금처럼 거절한다(worktree_writes_disabled).
    */
   async setMode(projectId: string, req: WorktreeModeReq): Promise<WorktreeModeResult> {
     const project = this.store.requireProject(projectId);
     this.requireWrites();
-    return this.withLock(projectId, LOCK_WAIT.tool, async () => {
-      const before = this.store.getWorktreeMode(projectId);
-      const wantBase = req.base?.trim();
-      const left = this.store.liveWorktreeCount(projectId) > 0;
-      // 0.3.2 점검: 기준 브랜치의 이름이 바뀌었으면(main → master) 남은 작업본이 있어도 새 이름으로 옮긴다. 예전에는 모두 치울 때까지 아무것도 못 했다.
-      // 이름만 바뀐 것인지 본다: 남은 작업본이 갈라진 커밋이 모두 새 브랜치 안에 있어야 한다.
-      const moved = left && !!wantBase && wantBase !== before.base && !!before.base && await this.git.gitReady()
-        && !(await branchExists(this.git, project.cwd, before.base)) && await this.holdsAllBases(project, wantBase);
-      const live = left && !moved;
-      if (live && wantBase !== undefined && wantBase !== "" && wantBase !== before.base) throw wtError(409, "worktree_base_locked");
-      let base = live ? before.base : (wantBase || before.base);
-      const turningOn = req.enabled && !before.enabled;
-      if (req.enabled) {
-        if (project.isHq || this.store.listMembers(projectId).some(m => m.kind === "root")) throw wtError(400, "worktree_hq_unsupported");
-        // 켤 때(또는 켠 채 기준 브랜치를 바꿀 때) 저장소를 검사한다. 남은 기록이 있으면 기준은 기록의 것 그대로다.
-        if (turningOn || moved || (wantBase && wantBase !== before.base)) {
-          const eligible = await checkEligible(this.git, project.cwd, live ? before.base || undefined : wantBase || undefined);
-          if (!eligible.ok) throw wtError(eligible.code === "worktree_git_unavailable" ? 503 : 400, eligible.code);
-          base = live ? before.base : eligible.base;
-        }
-      }
-      const next: WorktreeModeSetting = {
-        enabled: req.enabled, base,
-        pmMayMerge: req.pmMayMerge ?? before.pmMayMerge,
-        maxActive: req.maxActive ?? before.maxActive,
-        maxWorktrees: req.maxWorktrees ?? before.maxWorktrees,
-      };
-      const mode = this.store.setWorktreeMode(projectId, next);
-      if (moved && base !== before.base) for (const wt of this.store.listWorktrees(projectId, LIVE_STATES)) if (wt.baseRef === before.base) this.store.patchWorktree(wt.id, { baseRef: base });
-      const warnings = turningOn ? await this.enableWarnings(this.store.requireProject(projectId), mode) : [];
-      return { mode, project: this.store.requireProject(projectId), warnings };
-    });
-  }
-
-  /** 남은 작업본이 갈라져 나온 커밋이 모두 이 브랜치 안에 있는가. */
-  private async holdsAllBases(project: Project, base: string): Promise<boolean> {
-    for (const wt of this.store.listWorktrees(project.id, LIVE_STATES)) {
-      if (!wt.baseSha) continue;
-      if ((await this.git.run(project.cwd, ["merge-base", "--is-ancestor", wt.baseSha, `refs/heads/${base}`], { timeoutMs: WT_TIMEOUTS.read })).code !== 0) return false;
-    }
-    return true;
-  }
-
-  /** 켤 때 응답 경고(W1 아홉 줄, 막지 않는다). 줄마다 상한 5초, 넘으면 '확인하지 못했다'. 모두 읽기만. */
-  async enableWarnings(project: Project, mode: WorktreeModeSetting): Promise<WorktreeWarning[]> {
-    const out: WorktreeWarning[] = [];
-    const push = (code: string, ref: ServerTextRef) => out.push({ code, text: this.store.renderText(ref) });
-    const unknown = (code: string, what: string) => push(code, textRef("worktree.warn_unknown", { what }));
-    const cwd = project.cwd;
-    // 1. 뒤처짐·미커밋
-    const [behind, status] = await Promise.all([
-      this.git.run(cwd, ["rev-list", "--count", "HEAD..@{u}"], { timeoutMs: WARN_MS }),
-      this.git.run(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeoutMs: WARN_MS }),
-    ]);
-    if (behind.timedOut) unknown("worktree.warn_behind", "upstream");
-    else if (behind.code === 0 && Number(behind.stdout.trim()) > 0) push("worktree.warn_behind", textRef("worktree.warn_behind", { base: mode.base, count: behind.stdout.trim() }));
-    if (status.timedOut) unknown("worktree.warn_dirty", "git status");
-    else if (status.code === 0) { const n = porcelainPaths(status.stdout).length; if (n > 0) push("worktree.warn_dirty", textRef("worktree.warn_dirty", { count: String(n) })); }
-    // 2. 디스크
-    const disk = this.host.disk(cwd);
-    if (disk && disk.freeBytes < WORKTREE_MIN_FREE_BYTES) push("worktree.warn_disk_low", textRef("worktree.warn_disk_low", { free: gbText(disk.freeBytes) }));
-    const builds = findBuildDirs(cwd, 3);
-    if (builds.length) {
-      const du = await this.git.spawn(["/usr/bin/du", "-sk", ...builds], { timeoutMs: WT_TIMEOUTS.du, env: { PATH: "/usr/bin:/bin" } });
-      if (du.timedOut) unknown("worktree.warn_disk_estimate", "du");
-      else {
-        const kb = du.stdout.split("\n").reduce((sum, line) => sum + (Number(line.split("\t")[0]) || 0), 0);
-        if (kb > 0) push("worktree.warn_disk_estimate", textRef("worktree.warn_disk_estimate", { size: gbText(kb * 1024 * mode.maxWorktrees) }));
-      }
-    }
-    // 3. 복사·복제 미리보기
-    const targets = await this.copyTargets(cwd, WARN_MS).catch(() => null);
-    if (!targets) unknown("worktree.warn_copy", ".worktreeinclude");
-    else {
-      const items = [...targets.copy, ...targets.nodeModules].slice(0, 20);
-      if (items.length) push("worktree.warn_copy", textRef("worktree.warn_copy", { items: items.join(", ") }));
-    }
-    // 4. 무시되었지만 작업 대상일 수 있는 것
-    const ignored = await this.git.run(cwd, ["ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z"], { timeoutMs: WARN_MS });
-    if (ignored.timedOut) unknown("worktree.warn_ignored", "git ls-files");
-    else if (ignored.code === 0) {
-      const copied = new Set([...(targets?.copy ?? []), ...(targets?.nodeModules ?? [])].map(p => p.replace(/\/$/, "")));
-      const items = ignored.stdout.split("\0").filter(Boolean)
-        .filter(rel => rel.replace(/\/$/, "").split("/").length <= 4)
-        .filter(rel => rel !== `${WORKTREES_DIR}/` && !rel.startsWith(`${WORKTREES_DIR}/`) && !underBuild(rel) && !copied.has(rel.replace(/\/$/, "")) && !/(^|\/)\.DS_Store$/.test(rel))
-        .slice(0, 20);
-      if (items.length) push("worktree.warn_ignored", textRef("worktree.warn_ignored", { items: items.join(", ") }));
-    }
-    // 5. 공용 팀장 수
-    const shared = this.store.listMembers(project.id).filter(m => m.kind === "worker" && !m.worktree);
-    if (shared.length) push("worktree.warn_shared", textRef("worktree.warn_shared", { count: String(shared.length), asleep: String(shared.filter(m => m.status === "asleep").length) }));
-    // 6. 본판 감시·검사 도구(글자만 본다)
-    const watchers = watcherFiles(cwd);
-    if (watchers.length) push("worktree.warn_watchers", textRef("worktree.warn_watchers", { files: watchers.join(", ") }));
-    // 7. Claude 경로에 묶인 MCP 서버(이름만)
-    const mcp = claudeProjectMcpNames(this.host.claudeConfigPath, cwd);
-    if (mcp.length) push("worktree.warn_mcp", textRef("worktree.warn_mcp", { names: mcp.join(", ") }));
-    // 8. 폴더 신뢰(작업본 팀장은 프로젝트 폴더의 신뢰를 물려받는다, W7). 신뢰 기록이 없을 때만.
-    if (!this.store.projectFolderTrusted(project.id, project.cwd)) push("worktree.warn_trust", textRef("worktree.warn_trust"));
-    // 9. Swift
-    const swift = await this.git.run(cwd, ["ls-files", "-z", "--", "Package.swift", ":(glob)**/*.xcodeproj/**"], { timeoutMs: WARN_MS });
-    if (swift.code === 0 && swift.stdout.length) push("worktree.warn_swift", textRef("worktree.warn_swift"));
-    return out;
+    if (project.isHq || this.store.listMembers(projectId).some(m => m.kind === "root")) throw wtError(400, "worktree_hq_unsupported");
+    await this.refreshEligibility(projectId);
+    if (req.pmMayMerge !== undefined) this.store.setWorktreePmMayMerge(projectId, req.pmMayMerge);
+    const fresh = this.store.requireProject(projectId), mode = this.store.getWorktreeMode(projectId), off = fresh.worktreesOff;
+    return { mode, project: fresh, warnings: req.enabled && !mode.enabled && off ? [off] : [] };
   }
 
   // ---- W5 준비 ----
@@ -369,31 +342,61 @@ export class WorktreeFlows {
 
   // ---- W4 만들기 ----
 
+  /** 디스크에 폴더가 있는 기록. 저절로 치운 것(removed)은 자리를 차지하지 않는다. */
+  private onDisk(projectId?: string): WorktreeRecord[] {
+    return this.store.listAllWorktrees(LIVE_STATES).filter(r => (!projectId || r.projectId === projectId) && existsSync(r.path));
+  }
+
   /**
-   * 작업본을 만든다(W4 1~6: 상한·디스크 → dir → exclude → worktree add --lock → 산출물 폴더 → 준비). 잠금 안에서 부른다.
-   * 행은 부르는 쪽 트랜잭션이 적는다(실패하면 rollbackCreate).
+   * 0.4.0: 새 폴더의 자리. 무른 선이나 디스크 하한에 걸리면 이 프로젝트의 오래 쉰 깨끗한 폴더부터 치운다. 단단한 선(프로젝트마다·이 Mac 전체)이나 디스크에 그래도 걸리면
+   * 던진다(부르는 쪽은 공용 폴더로 비킨다). 반영하지 않은 일은 지우지 않는다. 잠금 안에서.
+   */
+  private async makeRoom(project: Project, self: string | null, minFree: number): Promise<void> {
+    this.assertLocked(project.id);
+    const short = () => { const disk = this.host.disk(project.cwd); return disk && disk.freeBytes < minFree ? disk.freeBytes : null; };
+    const crowded = () => this.onDisk(project.id).length >= WORKTREE_LINES.soft || this.onDisk().length >= WORKTREE_LINES.total;
+    if (crowded() || short() !== null) {
+      const idle = this.store.listWorktrees(project.id, ["active"]).filter(r => r.id !== self && existsSync(r.path)).map(wt => ({ wt, member: wt.memberId ? this.store.getMember(wt.memberId) : null }))
+        .filter(({ member }) => member && this.resting(member)).sort((a, b) => lastActive(a.wt, a.member!) - lastActive(b.wt, b.member!));
+      for (const { wt, member } of idle) {
+        if (!crowded() && short() === null) break;
+        if ((await this.removeWorktree(wt, "safe")).removed) this.host.activity(member!.id, textRef("worktree.swept", { dir: wt.dir }));
+        if (short() !== null) await this.trashSettled(10_000);
+      }
+    }
+    const here = this.onDisk(project.id).length, free = short();
+    if (here < WORKTREE_LINES.soft) this.piledUp.delete(project.id);
+    else if (!this.piledUp.has(project.id)) { this.piledUp.add(project.id); this.host.notifyLead(project.id, textRef("worktree.piled_up", { count: String(here) })); }
+    if (here >= WORKTREE_LINES.project || this.onDisk().length >= WORKTREE_LINES.total) throw new ApiError(409, `${ERROR_CODES.worktree_limit.ko} (${here}/${WORKTREE_LINES.project})`, "worktree_limit");
+    if (free !== null) throw new ApiError(409, `${ERROR_CODES.worktree_low_disk.ko} (${gbText(free)})`, "worktree_low_disk");
+  }
+  /** 잠들었고 띄우거나 깨울 일도 없는 팀장. */
+  private resting(member: Member): boolean { return member.status === "asleep" && !this.host.sessionBusy(member.id) && !this.host.wakeQueued(member.id); }
+
+  /** 비상용 IAMCEO_WORKTREES=0: 새로 만드는 것만 멈춘다. 이미 있는 폴더의 반영과 정리는 그대로 된다. */
+  private paused(): boolean { return this.host.env.IAMCEO_WORKTREES === "0"; }
+
+  /**
+   * 작업본을 만든다(W4 1~6: 자리 → 기준 브랜치와 시작점 → dir → exclude → worktree add --lock → 산출물 폴더 → 준비). 잠금 안에서 부른다.
+   * 기준 브랜치는 지금 본판이 선 브랜치다. 행은 부르는 쪽 트랜잭션이 적는다(실패하면 rollbackCreate).
    */
   async create(project: Project, input: { id: string; handle: string }): Promise<CreatedWorktree> {
     this.assertLocked(project.id);
     if (!(await this.git.gitReady())) throw wtError(503, "worktree_git_unavailable");
     this.requireWrites();
-    const mode = this.store.getWorktreeMode(project.id);
+    if (this.paused()) throw wtError(409, "worktree_writes_disabled");
+    await this.makeRoom(project, null, WORKTREE_MIN_FREE_BYTES);
     const live = this.store.listWorktrees(project.id, LIVE_STATES);
-    if (live.length >= mode.maxWorktrees) {
-      const kept = live.filter(r => r.state === "kept").map(r => r.id);
-      throw new ApiError(409, `${ERROR_CODES.worktree_limit.ko} (${live.length}/${mode.maxWorktrees}${kept.length ? ` · kept: ${kept.join(", ")}` : ""})`, "worktree_limit");
-    }
-    const disk = this.host.disk(project.cwd);
-    if (disk && disk.freeBytes < WORKTREE_MIN_FREE_BYTES) throw new ApiError(409, `${ERROR_CODES.worktree_low_disk.ko} (${gbText(disk.freeBytes)})`, "worktree_low_disk");
     const commonDir = join(project.cwd, ".git");
-    const baseRef = mode.base;
-    const baseSha = baseRef ? await revParse(this.git, project.cwd, `refs/heads/${baseRef}`) : null;
-    if (!baseSha) throw wtError(409, baseRef && await this.git.gitReady() && !(await branchExists(this.git, project.cwd, baseRef)) ? "worktree_base_missing" : "worktree_create_failed");
+    const stands = await this.git.run(project.cwd, ["symbolic-ref", "-q", "--short", "HEAD"], { timeoutMs: WT_TIMEOUTS.read }), baseRef = stands.code === 0 ? stands.stdout.trim() : "";
+    if (!baseRef || baseRef.startsWith(BRANCH_PREFIX)) throw wtError(409, "worktree_base_detached");
+    const start = await startPoint(this.git, project.cwd, baseRef);
+    if (!start) throw wtError(409, "worktree_create_failed");
     const entries = await listGitWorktrees(this.git, project.cwd, WT_TIMEOUTS.other) ?? [];
     const dir = await this.pickDir(project, input.handle, live, entries);
     if (!(await ensureExcluded(this.git, project.cwd, commonDir, dir))) throw wtError(500, "worktree_create_failed");
     const path = worktreePath(project.cwd, dir), branch = `${BRANCH_PREFIX}${dir}`;
-    const added = await this.git.run(project.cwd, ["worktree", "add", "--lock", "--reason", lockReason(input.id), "--no-track", "-b", branch, path, baseRef], { read: false, timeoutMs: WT_TIMEOUTS.add });
+    const added = await this.git.run(project.cwd, ["worktree", "add", "--lock", "--reason", lockReason(input.id), "--no-track", "-b", branch, path, start.ref], { read: false, timeoutMs: WT_TIMEOUTS.add });
     if (added.code !== 0) {
       this.git.note("worktree add", added);
       await this.rollbackCreate(project, { path, dir, branch });
@@ -402,7 +405,17 @@ export class WorktreeFlows {
     }
     try { mkdirSync(outPath(project.cwd, dir), { recursive: true, mode: 0o755 }); } catch { /* 산출물 자리는 없어도 띄운다 */ }
     const setup = await this.prepare(project.cwd, path, WT_TIMEOUTS.prepareAdd);
-    return { id: input.id, dir, path, branch, baseRef, baseSha, setup };
+    return { id: input.id, dir, path, branch, baseRef, baseSha: start.sha, setup };
+  }
+
+  /** 이 프로젝트의 첫 작업본이 생겼다: 대표에게 소식 한 줄, 본판의 검사 설정이 사본까지 훑을 수 있으면 총괄에게 한 줄. 프로젝트마다 한 번. */
+  noteFirst(project: Project): void {
+    const map = this.store.loadApiRecovery<Record<string, number>>(FIRST_FOLDER_KEY) ?? {};
+    if (map[project.id]) return;
+    this.store.saveApiRecovery(FIRST_FOLDER_KEY, { ...map, [project.id]: this.now() });
+    this.host.news?.(project.id, textRef("worktree.first_folder"));
+    const files = watcherFiles(project.cwd);
+    if (files.length) this.host.notifyLead(project.id, textRef("worktree.watchers", { files: files.join(", ") }));
   }
 
   /** 만들기·트랜잭션이 실패했을 때 방금 만든 것을 되돌린다(이때만 force). 잠금 안에서. */
@@ -434,10 +447,24 @@ export class WorktreeFlows {
    * startManaged 한 곳에서 부른다(requireActive 바로 뒤, 실행 파일 쓰기·runner.start 앞). 기록이 없으면 잠금 없이 바로 돌아간다.
    * 기록이 있으면 잠금 안에서 다시 읽고: active(폴더 있음)는 통과, removed 는 같은 경로에 다시 만들고, active 인데 폴더가 없으면 브랜치에서
    * 다시 만들고(알림), removing 은 마저 한 뒤 다시 본다. 실패면 worktree_missing·worktree_low_disk·worktree_busy. 잠금을 풀기 전에 hold 를 세운다.
+   * 0.4.0: 폴더를 붙여 받은 팀장은 세션이 프로젝트 폴더에 있으니 실패해도 붙잡지 않고 공용으로 연다(wokeShared). 일이 남은 브랜치 이름을 알린다.
    */
   async ensureReady(member: Member): Promise<void> {
     const first = this.store.getWorktreeForMember(member.id);
     if (!first) return;
+    this.wokeShared.delete(member.id);
+    try { await this.readyFolder(member, first); }
+    catch (error) {
+      // 폴더가 제자리에 있는데 잠금만 못 잡았으면 다시 부르게 한다. 치운 자리에 다른 것이 들어섰으면 공용으로 연다.
+      if (!(error instanceof ApiError) || member.cwd === first.path || this.store.getWorktree(first.id)?.state === "active" && existsSync(join(first.path, ".git"))) throw error;
+      this.wokeShared.add(member.id);
+      this.host.enqueueSystem(member.id, textRef("worktree.wake_shared", { reason: offReason(error), branch: first.branch }));
+    }
+  }
+  /** 폴더를 붙여 받았지만 이번에는 프로젝트 폴더에서 열린 팀장인가. */
+  sharedFor(memberId: string): boolean { return this.wokeShared.has(memberId); }
+
+  private async readyFolder(member: Member, first: WorktreeRecord): Promise<void> {
     await this.withLock(first.projectId, LOCK_WAIT.other, async () => {
       let wt = this.store.getWorktree(first.id);
       if (!wt) throw wtError(409, "worktree_missing");
@@ -455,8 +482,9 @@ export class WorktreeFlows {
         }
       } else if (wt.state === "removed") {
         if (!this.writesAllowed()) throw wtError(409, "worktree_missing");
-        const disk = this.host.disk(project.cwd);
-        if (disk && disk.freeBytes < WORKTREE_MIN_FREE_BYTES) throw new ApiError(409, `${ERROR_CODES.worktree_low_disk.ko} (${gbText(disk.freeBytes)})`, "worktree_low_disk");
+        // 폴더에서 열린 세션은 비킬 데가 없어 선과 상관없이 만든다. 디스크도 소스를 풀 자리만 본다: 저절로 치운 폴더 때문에 대표의 글이 막히면 안 된다.
+        try { await this.makeRoom(project, wt.id, WORKTREE_WAKE_FREE_BYTES); }
+        catch (error) { if (member.cwd !== wt.path || !(error instanceof ApiError && error.code === "worktree_limit")) throw error; }
         await this.recreate(project, wt, "removed");
       } else throw wtError(409, "worktree_missing");
       this.host.setHold(member.id, true);
@@ -464,23 +492,27 @@ export class WorktreeFlows {
   }
 
   /** 같은 경로에 다시 만든다. removed 는 base 에서 새 브랜치(남은 브랜치가 있으면 그것), 폴더가 사라진 active 는 브랜치에서. 준비·지문도 새로. */
-  private async recreate(project: Project, wt: WorktreeRecord, why: "missing" | "removed"): Promise<void> {
+  async recreate(project: Project, wt: WorktreeRecord, why: "missing" | "removed"): Promise<void> {
     await ensureExcluded(this.git, project.cwd, join(project.cwd, ".git"), wt.dir);
     if (why === "missing") {
       // 그 경로의 git 기록 하나만 지운다(폴더가 없어도 된다). worktree prune 은 서버가 만들지 않은 작업본 기록까지 지우므로 쓰지 않는다.
       await this.git.run(project.cwd, ["worktree", "unlock", wt.path], { read: false });
       await this.git.run(project.cwd, ["worktree", "remove", "--force", wt.path], { read: false, timeoutMs: WT_TIMEOUTS.add });
     }
-    const hasBranch = await branchExists(this.git, project.cwd, wt.branch);
+    const hasBranch = await branchExists(this.git, project.cwd, wt.branch), start = hasBranch ? null : await startPoint(this.git, project.cwd, wt.baseRef);
     const args = hasBranch
       ? ["worktree", "add", "--lock", "--reason", lockReason(wt.id), wt.path, wt.branch]
-      : ["worktree", "add", "--lock", "--reason", lockReason(wt.id), "--no-track", "-b", wt.branch, wt.path, wt.baseRef];
+      : ["worktree", "add", "--lock", "--reason", lockReason(wt.id), "--no-track", "-b", wt.branch, wt.path, start?.ref ?? wt.baseRef];
     const added = await this.git.run(project.cwd, args, { read: false, timeoutMs: WT_TIMEOUTS.add });
     if (added.code !== 0) { this.git.note("worktree add (again)", added); throw wtError(409, "worktree_missing"); }
     try { mkdirSync(outPath(project.cwd, wt.dir), { recursive: true, mode: 0o755 }); } catch { /* 없어도 띄운다 */ }
+    // 치울 때 옮겨 둔 무시 파일을 먼저 제자리에 놓는다(준비가 본판의 것으로 채우기 전에).
+    const back = unparkFiles(project.cwd, wt);
     const setup = await this.prepare(project.cwd, wt.path, WT_TIMEOUTS.prepareWake);
-    const baseSha = await revParse(this.git, project.cwd, `refs/heads/${wt.baseRef}`) ?? wt.baseSha;
-    this.store.patchWorktree(wt.id, { state: "active", setup, removedAt: null, lastActiveAt: this.now(), ...(hasBranch ? {} : { baseSha }) });
+    // 되돌린 파일은 '만들 때부터 있던 것'이 아니다. 지문에 남기면 다음에 치울 때 본판에 없는 것인데도 옮겨 두지 않는다.
+    if (setup.fingerprint && setup.fingerprint !== "uncountable") for (const rel of back) delete setup.fingerprint[rel];
+    if (wt.setup?.linkedSince !== undefined) setup.linkedSince = wt.setup.linkedSince;
+    this.store.patchWorktree(wt.id, { state: "active", setup, removedAt: null, archiveRef: null, lastActiveAt: this.now(), ...(start ? { baseSha: start.sha } : {}) });
   }
 
   /**
@@ -489,7 +521,8 @@ export class WorktreeFlows {
    */
   claudeMdExcludes(member: Member): string[] | null {
     const wt = this.store.getWorktreeForMember(member.id);
-    if (!wt?.setup?.trackedClaudeMd) return null;
+    // 세션이 프로젝트 폴더에 열려 있으면 본판 CLAUDE.md 하나만 실린다(작업본의 것은 읽지 않는다).
+    if (!wt?.setup?.trackedClaudeMd || member.cwd !== wt.path) return null;
     const project = this.store.getProject(wt.projectId);
     return project ? [join(project.cwd, "CLAUDE.md")] : null;
   }
@@ -505,27 +538,32 @@ export class WorktreeFlows {
     this.assertLocked(wt.projectId);
     const project = this.store.requireProject(wt.projectId);
     const reasons: string[] = [];
-    let ahead: number | null = null, dirty: number | null = null, ignored: string[] = [], nested: string[] = [];
+    let ahead: number | null = null, dirty: number | null = null, ignored: string[] = [], nested: string[] = [], park: string[] = [];
     const presence = worktreePresence(wt.path);
-    const ancestor = await this.git.run(project.cwd, ["merge-base", "--is-ancestor", `refs/heads/${wt.branch}`, `refs/heads/${wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
-    if (ancestor.code !== 0) reasons.push(ancestor.code === 1 ? "unmerged" : "unknown");
+    const landed = await landedAs(this.git, this.store, project, wt, this.writesAllowed());
+    if (landed === null || landed === "unknown") reasons.push(landed === null ? "unmerged" : "unknown");
     // 폴더가 없으면 잃을 미커밋·무시 파일도 없다. 브랜치만 본다.
-    if (presence === "gone") return { safe: reasons.length === 0, reasons, ahead, dirty, ignored, nested };
-    if (presence === "broken") return { safe: false, reasons: [...new Set([...reasons, "unknown"])], ahead, dirty, ignored, nested };
+    if (presence === "gone") return { safe: reasons.length === 0, reasons, ahead, dirty, ignored, nested, park };
+    if (presence === "broken") return { safe: false, reasons: [...new Set([...reasons, "unknown"])], ahead, dirty, ignored, nested, park };
     if (inProgress(wt.path).length) reasons.push("in_progress");
     const head = await revParse(this.git, wt.path, "HEAD", WT_TIMEOUTS.read);
     if (!head) reasons.push("unknown");
     else if (head !== await revParse(this.git, project.cwd, `refs/heads/${wt.branch}`, WT_TIMEOUTS.read)) {
-      const headIn = await this.git.run(project.cwd, ["merge-base", "--is-ancestor", head, `refs/heads/${wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
-      if (headIn.code !== 0) reasons.push(headIn.code === 1 ? "head" : "unknown");
+      const inside: (boolean | null)[] = [];
+      for (const target of await baseTargets(this.git, project.cwd, wt.baseRef)) inside.push(await isAncestor(this.git, project.cwd, head, target));
+      if (!inside.includes(true)) reasons.push(inside.includes(false) ? "head" : "unknown");
     }
     const sum = await summary(this.git, project.cwd, wt);
     if (!sum) reasons.push("unknown");
-    else { ahead = sum.ahead; dirty = sum.dirty; if (sum.dirty > 0) reasons.push("dirty"); }
+    else { ahead = landed && landed !== "unknown" ? 0 : sum.ahead; dirty = sum.dirty; if (sum.dirty > 0) reasons.push("dirty"); }
     const now = await ignoredFingerprint(this.git, wt.path);
     const changed = changedIgnored(wt.setup?.fingerprint, now);
     if (changed === null) reasons.push("fingerprint");
-    else if (changed.length) { ignored = changed; reasons.push("ignored"); }
+    else if (changed.length) {
+      // 링크이거나 본판에 같은 것이 있으면 잃을 것이 없다. 나머지는 모두 합쳐 200MB 까지 산출물 자리로 옮겨 두고 치운다.
+      const keep = await worthKeeping(project.cwd, wt.path, changed);
+      if (keep) park = keep; else { ignored = changed; reasons.push("ignored"); }
+    }
     // skip-worktree·assume-unchanged 표시를 한 파일의 변경은 git status 가 보여 주지 않는다. 그대로 지우면 고친 내용이 말없이 사라진다.
     const hidden = await this.hiddenChanges(wt.path);
     if (hidden === null) reasons.push("unknown");
@@ -538,8 +576,8 @@ export class WorktreeFlows {
       const self = entries.find(e => realish(e.path) === realish(wt.path));
       if (!(self && lockOwner(self.lockReason) === wt.id) && !(opts.allowUnlocked && self && !self.locked)) reasons.push("lock");
     }
-    if (hasInitializedSubmodule(wt.path)) reasons.push("submodule");
-    return { safe: reasons.length === 0, reasons: [...new Set(reasons)], ahead, dirty, ignored, nested };
+    if (initializedSubmodules(wt.path).length) reasons.push("submodule");
+    return { safe: reasons.length === 0, reasons: [...new Set(reasons)], ahead, dirty, ignored, nested, park };
   }
 
   /**
@@ -582,7 +620,7 @@ export class WorktreeFlows {
     }
     const previous = wt.state;
     const marked = this.store.patchWorktree(wt.id, { state: "removing", ...(mode === "archive" ? { archiveRef: opts.archiveRef ?? null } : {}) });
-    const outcome = await this.finishRemoval(marked, previous, mode);
+    const outcome = await this.finishRemoval(marked, previous, mode, judge?.park);
     return judge ? { ...outcome, judge } : outcome;
   }
 
@@ -594,7 +632,7 @@ export class WorktreeFlows {
    * 그것이 실패하면 removing 으로 두어 복구(recoverRemoving)가 판정 없이 마저 지우게 한다. 휴지 자리의 폴더는 하위 프로세스로 비운다(상한 10분,
    * 넘거나 실패해도 그 폴더는 이미 작업본 자리에 없고, 다음 정리·기동이 마저 비운다). 예전처럼 지우던 폴더가 반쯤 남아 팀장에게 돌아가지 않는다.
    */
-  private async finishRemoval(wt: WorktreeRecord, previous: WorktreeState, mode: "safe" | "archive" | "force"): Promise<RemoveOutcome> {
+  private async finishRemoval(wt: WorktreeRecord, previous: WorktreeState, mode: "safe" | "archive" | "force", park: readonly string[] = []): Promise<RemoveOutcome> {
     const project = this.store.requireProject(wt.projectId);
     // 0.4.0(S9): 이 폴더에서 켜 둔 프로그램을 먼저 끈다. 끄지 못하면 지우기를 미룬다.
     if (!await stopProgramsIn(this.store, wt.path)) return this.putBack(wt, previous, mode, "stop programs");
@@ -607,6 +645,7 @@ export class WorktreeFlows {
           this.git.note("status before removal", status);
           return this.putBack(wt, previous, mode, "worktree remove");
         }
+        if (!await parkFiles(project.cwd, wt, park, this.now())) return this.putBack(wt, previous, mode, "ignored files");
       }
       const trashed = moveToTrash(project.cwd, wt.path, `${wt.dir}-${wt.id}`, this.now());
       if (!trashed) {
@@ -639,7 +678,7 @@ export class WorktreeFlows {
     }
     const alive = !!(wt.memberId && this.store.getMember(wt.memberId));
     const outLeft = alive ? 0 : removeOutIfEmpty(outPath(project.cwd, wt.dir));
-    const state: WorktreeState = wt.archiveRef ? "archived" : alive ? "removed" : "gone";
+    const state: WorktreeState = alive ? "removed" : wt.archiveRef ? "archived" : "gone";
     this.store.patchWorktree(wt.id, { state, removedAt: this.now() });
     for (const card of serverCards(this.store).list("merge", wt.projectId)) if (card.target.worktreeId === wt.id) serverCards(this.store).withdraw(card.decisionId, textRef("card.merge_gone"));
     return { removed: true, state, outLeft };
@@ -694,16 +733,18 @@ export class WorktreeFlows {
     return true;
   }
 
-  /** branch -D 앞: 브랜치 끝이 base 나 이 기록의 보관 ref(이름이나 sha) 의 조상인가. 브랜치가 없으면 참, 읽지 못하면 거짓. */
+  /**
+   * branch -D 앞: 브랜치 끝이 기준 브랜치나 그 원격, 이 기록의 보관 ref 에 들어 있는가. squash 나 PR 로 합쳐져 커밋 자체는 어디에도 없으면 끝을 refs/iamceo/merged/ 에 남기고
+   * 참. 브랜치가 없으면 참, 읽지 못하면 거짓.
+   */
   private async branchCovered(project: Project, wt: WorktreeRecord): Promise<boolean> {
     if (!(await branchExists(this.git, project.cwd, wt.branch))) return true;
     const tip = await revParse(this.git, project.cwd, `refs/heads/${wt.branch}`, WT_TIMEOUTS.read);
     if (!tip) return false;
-    for (const target of [`refs/heads/${wt.baseRef}`, wt.archiveRef]) {
-      if (!target) continue;
-      if ((await this.git.run(project.cwd, ["merge-base", "--is-ancestor", tip, target], { timeoutMs: WT_TIMEOUTS.read })).code === 0) return true;
-    }
-    return false;
+    if (wt.archiveRef && await isAncestor(this.git, project.cwd, tip, wt.archiveRef)) return true;
+    const landed = await landedAs(this.git, this.store, project, wt, true);
+    if (landed === "content" || landed === "pr") return await saveRef(this.git, project.cwd, "merged", wt.dir, tip, this.now()) !== null;
+    return landed === "ancestor";
   }
 
   /** 지우기 실패를 서버 기록과(팀장이 있으면) 그 팀장 활동에 한 줄 남긴다(§12-3). git 원문은 git.note 가 서버 기록에만 남겼다. */
@@ -725,11 +766,11 @@ export class WorktreeFlows {
     if (existsSync(wt.path)) {
       if (wt.archiveRef) {
         await this.relock(wt);
-        return this.store.patchWorktree(wt.id, { state: "kept", archiveRef: null });
+        return this.store.patchWorktree(wt.id, { state: alive ? "active" : "kept", archiveRef: null });
       }
       const judge = await this.safeToRemove(wt, { allowUnlocked: true });
       if (judge.safe) {
-        await this.finishRemoval(wt, alive ? "active" : "kept", "safe");
+        await this.finishRemoval(wt, alive ? "active" : "kept", "safe", judge.park);
         return this.store.getWorktree(wt.id)!;
       }
       await this.relock(wt);
@@ -746,7 +787,7 @@ export class WorktreeFlows {
       return this.store.patchWorktree(wt.id, { state: this.revertedWithoutFolder(wt, alive ? "active" : "kept"), archiveRef: null });
     }
     if (!alive) removeOutIfEmpty(outPath(project.cwd, wt.dir));
-    return this.store.patchWorktree(wt.id, { state: wt.archiveRef ? "archived" : alive ? "removed" : "gone", removedAt: this.now() });
+    return this.store.patchWorktree(wt.id, { state: alive ? "removed" : wt.archiveRef ? "archived" : "gone", removedAt: this.now() });
   }
 
   /**
@@ -781,15 +822,15 @@ export class WorktreeFlows {
     const status = await this.git.run(wt.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeoutMs: WT_TIMEOUTS.read });
     if (status.code !== 0 || porcelainPaths(status.stdout).length) return "skipped";
     const settled = () => { this.ffBlockedNoted.delete(wt.id); this.ffBlockedFiles.delete(wt.id); };
-    const merged = await this.git.run(wt.path, ["merge", "--ff-only", "--no-overwrite-ignore", `refs/heads/${wt.baseRef}`], { read: false, timeoutMs: WT_TIMEOUTS.merge });
+    const start = (await startPoint(this.git, project.cwd, wt.baseRef))?.ref ?? `refs/heads/${wt.baseRef}`;
+    const merged = await this.git.run(wt.path, ["merge", "--ff-only", "--no-overwrite-ignore", start], { read: false, timeoutMs: WT_TIMEOUTS.merge });
     if (merged.code === 0) { this.store.patchWorktree(wt.id, { ffPending: false }); settled(); return "done"; }
-    const ancestor = await this.git.run(project.cwd, ["merge-base", "--is-ancestor", `refs/heads/${wt.branch}`, `refs/heads/${wt.baseRef}`]);
-    if (ancestor.code === 1) { this.store.patchWorktree(wt.id, { ffPending: false }); settled(); return "dropped"; }
-    const blocked = await this.ignoredInTheWay(wt);
+    if (await isAncestor(this.git, project.cwd, `refs/heads/${wt.branch}`, start) === false) { this.store.patchWorktree(wt.id, { ffPending: false }); settled(); return "dropped"; }
+    const blocked = await this.ignoredInTheWay(wt, start);
     this.ffBlockedFiles.delete(wt.id);
     if (blocked.length) {
       this.ffBlockedFiles.set(wt.id, blocked);
-      const key = `${await revParse(this.git, project.cwd, `refs/heads/${wt.baseRef}`, WT_TIMEOUTS.quick) ?? ""}\0${blocked.join("\0")}`;
+      const key = `${await revParse(this.git, project.cwd, start, WT_TIMEOUTS.quick) ?? ""}\0${blocked.join("\0")}`;
       if (this.ffBlockedNoted.get(wt.id) !== key) {
         this.ffBlockedNoted.set(wt.id, key);
         this.log(`[worktree] ${wt.id} (${wt.dir}): fast-forward to ${wt.baseRef} would overwrite ignored files; left as is`);
@@ -802,6 +843,40 @@ export class WorktreeFlows {
     return "skipped";
   }
 
+  /**
+   * 0.4.0: 새 일을 맡기기 전에 쉬는 팀장의 폴더를 시작점으로 맞춘다. 깨끗하고 남은 커밋이 없으면 앞으로 감고, PR 이 squash 로 합쳐져 갈라졌으면 끝을 refs/iamceo/merged/ 에 남긴 뒤
+   * 옮긴다. 맞추지 않으면 묵은 코드에서 시작하거나, 이미 들어간 커밋이 다음 반영에서 충돌한다. 못 맞추면 그대로 둔다(던지지 않는다).
+   */
+  async freshen(member: Member): Promise<void> {
+    const first = this.store.getWorktreeForMember(member.id);
+    const busy = () => { const now = this.store.getMember(member.id); return !now || now.status === "working" || this.host.sessionBusy(member.id); };
+    if (!first || first.state !== "active" || !this.writesAllowed() || busy()) return;
+    try {
+      await this.withLock(first.projectId, LOCK_WAIT.tool, async () => {
+        const wt = this.store.getWorktree(first.id);
+        if (!wt || wt.state !== "active" || busy()) return;
+        this.host.setHold(member.id, true);
+        try { await this.matchStart(wt); } finally { this.host.setHold(member.id, false); }
+      });
+    } catch (error) { if (!(error instanceof ApiError && error.code === "worktree_busy")) this.log(`[worktree] ${first.id}: could not match the start point (${(error as Error).message})`); }
+  }
+  private async matchStart(wt: WorktreeRecord): Promise<void> {
+    const project = this.store.requireProject(wt.projectId), branch = `refs/heads/${wt.branch}`;
+    if (!existsSync(wt.path) || inProgress(wt.path).length || headBranch(wt.path) !== wt.branch) return;
+    const start = await startPoint(this.git, project.cwd, wt.baseRef);
+    if (!start || await isAncestor(this.git, project.cwd, start.sha, branch) !== false) return;
+    const status = await this.git.run(wt.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { timeoutMs: WT_TIMEOUTS.read });
+    if (status.code !== 0 || porcelainPaths(status.stdout).length) return;
+    if (await isAncestor(this.git, project.cwd, branch, start.sha)) { await this.applyPendingFf(this.store.patchWorktree(wt.id, { ffPending: true })); return; }
+    const landed = await landedAs(this.git, this.store, project, wt, true), tip = await revParse(this.git, project.cwd, branch);
+    if ((landed !== "content" && landed !== "pr") || !tip || (await this.ignoredInTheWay(wt, start.sha)).length) return;
+    if (!await saveRef(this.git, project.cwd, "merged", wt.dir, tip, this.now())) return;
+    const moved = await this.git.run(wt.path, ["reset", "--keep", start.sha], { read: false, timeoutMs: WT_TIMEOUTS.merge });
+    if (moved.code !== 0) { this.git.note("reset --keep", moved); return; }
+    const at = this.now();
+    this.store.patchWorktree(wt.id, { ffPending: false, lastAhead: 0, lastBehind: 0, lastDirty: 0, lastCheckedAt: at, mergedAt: at });
+  }
+
   /** 마지막 맞추기(ff)를 막은 작업본의 무시 파일(없으면 빈 목록). */
   ffBlockedOf(worktreeId: string): string[] { return this.ffBlockedFiles.get(worktreeId) ?? []; }
 
@@ -810,8 +885,8 @@ export class WorktreeFlows {
    * 위 폴더 자리에 파일이 있으면 그 파일(본판이 그 자리에 폴더를 만든다), 그 자리가 폴더면 그 안의 무시 파일(본판이 그 자리에 파일을 만든다. 무시
    * 파일을 찾지 못하면 폴더 이름). 작업본은 깨끗하다고 본 뒤에 부르므로 그런 자리는 무시 파일이다. 못 읽으면 빈 목록.
    */
-  private async ignoredInTheWay(wt: WorktreeRecord): Promise<string[]> {
-    const added = await this.git.run(wt.path, ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", `refs/heads/${wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
+  private async ignoredInTheWay(wt: WorktreeRecord, target: string): Promise<string[]> {
+    const added = await this.git.run(wt.path, ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "HEAD", target], { timeoutMs: WT_TIMEOUTS.read });
     if (added.code !== 0) return [];
     const out = new Set<string>(), dirs: string[] = [];
     for (const rel of added.stdout.split("\0").filter(Boolean)) {
@@ -837,10 +912,24 @@ export class WorktreeFlows {
 
   // ---- W3 읽기(②·③ 이 쓴다. 잠금 없이 부른다: 읽기만 한다) ----
 
-  /** 기록의 앞섬·뒤처짐·미커밋(W9 턴 끝·W10 보고). 못 읽으면 null. */
-  summaryOf(wt: WorktreeRecord, timeoutMs: number = WT_TIMEOUTS.read): Promise<WorktreeSummary | null> {
+  /** 기록의 앞섬·뒤처짐·미커밋(W9 턴 끝·W10 보고). 이미 반영된 커밋(squash·합쳐진 PR)은 앞섬으로 세지 않는다. 못 읽으면 null. */
+  async summaryOf(wt: WorktreeRecord, timeoutMs: number = WT_TIMEOUTS.read): Promise<WorktreeSummary | null> {
     const project = this.store.getProject(wt.projectId);
-    return project && existsSync(wt.path) ? summary(this.git, project.cwd, wt, timeoutMs).catch(() => null) : Promise.resolve(null);
+    if (!project || !existsSync(wt.path)) return null;
+    try {
+      const sum = await summary(this.git, project.cwd, wt, timeoutMs);
+      return sum?.ahead && await this.landed(project, wt) ? { ...sum, ahead: 0 } : sum;
+    } catch { return null; }
+  }
+  /** 같은 끝을 되풀이해 합쳐 보지 않게 답을 기억한다(브랜치와 기준의 커밋이 그대로인 동안). */
+  private readonly landedSeen = new Map<string, { key: string; as: Landed | null }>();
+  private async landed(project: Project, wt: WorktreeRecord): Promise<Landed | null> {
+    const refs = [`refs/heads/${wt.branch}`, ...await baseTargets(this.git, project.cwd, wt.baseRef)], key = (await Promise.all(refs.map(ref => revParse(this.git, project.cwd, ref)))).join(" "), seen = this.landedSeen.get(wt.id);
+    if (seen?.key === key && seen.as) return seen.as;
+    const as = await landedAs(this.git, this.store, project, wt, this.writesAllowed() && seen?.key !== key);
+    if (as === "unknown") return null;
+    this.landedSeen.set(wt.id, { key, as });
+    return as;
   }
 
   /** 기록의 git 관리 폴더(`<작업본>/.git` 의 gitdir 줄). */
@@ -1025,7 +1114,10 @@ export class WorktreeFlows {
     if (!options.force && now - this.lastSweep < 10 * 60_000) return;
     this.lastSweep = now;
     if (this.host.closed()) return;
-    const records = this.store.listAllWorktrees(["active", "closing", "removed", "removing"]).filter(r => !options.projectId || r.projectId === options.projectId);
+    // 닫은 팀장의 남은 폴더(kept)는 나중에 PR 로 합쳐질 수 있어 하루 한 번 다시 본다.
+    const daily = options.ignoreAge || now - this.lastDaily >= DAILY_MS;
+    if (daily && !options.projectId) this.lastDaily = now;
+    const records = this.store.listAllWorktrees(["active", "closing", "removed", "removing", ...(daily ? ["kept" as const] : [])]).filter(r => !options.projectId || r.projectId === options.projectId);
     for (const wt of records) {
       if (this.host.closed()) return;
       if (this.skipWrites(wt.projectId, "sweep")) continue;
@@ -1038,6 +1130,15 @@ export class WorktreeFlows {
           await this.withLock(wt.projectId, LOCK_WAIT.other, async () => {
             const fresh = this.store.getWorktree(wt.id);
             if (fresh?.state === "removing" && !existsSync(fresh.path)) await this.recoverRemoving(fresh);
+          });
+          this.refreshKeptTodo(wt.projectId);
+          continue;
+        }
+        if (wt.state === "kept") {
+          if (!existsSync(wt.path)) continue;
+          await this.withLock(wt.projectId, LOCK_WAIT.other, async () => {
+            const fresh = this.store.getWorktree(wt.id);
+            if (fresh?.state === "kept") await this.removeWorktree(fresh, "safe");
           });
           this.refreshKeptTodo(wt.projectId);
           continue;
@@ -1058,6 +1159,11 @@ export class WorktreeFlows {
         });
       } catch (error) { this.log(`[worktree] sweep ${wt.id}: ${(error as Error).message}`); }
     }
+    if (daily) for (const project of this.store.listProjects()) {
+      if (this.host.closed()) return;
+      if ((!options.projectId || project.id === options.projectId) && this.store.listWorktrees(project.id).length && !this.skipWrites(project.id, "refs")) await pruneMergedRefs(this.git, project.cwd, now);
+    }
+    if (!options.projectId) await recheckBlocked(this.mergeCtx());
     // 지난번에 다 비우지 못한 휴지 자리(시간 초과·서버 재시작)를 마저 비운다. 휴지 자리에 든 것은 이미 지우기로 판정한 것이다.
     if (!this.host.closed()) {
       for (const project of this.store.listProjects()) {
@@ -1160,12 +1266,8 @@ export class WorktreeFlows {
     const ancestor = await this.git.run(project.cwd, ["merge-base", "--is-ancestor", commit, `refs/heads/${wt.baseRef}`]);
     let archiveRef = commit;
     if (ancestor.code !== 0) {
-      const stamp = new Date(this.now()), pad = (n: number) => String(n).padStart(2, "0");
-      const base = `refs/iamceo/archive/${wt.dir}-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}`;
-      let ref = base;
-      for (let n = 2; (await this.git.run(project.cwd, ["show-ref", "--verify", "-q", ref])).code === 0; n++) ref = `${base}-${n}`;
-      const updated = await this.git.run(project.cwd, ["update-ref", ref, commit], { read: false });
-      if (updated.code !== 0) { this.git.note("update-ref", updated); throw wtError(500, "worktree_remove_failed"); }
+      const ref = await saveRef(this.git, project.cwd, "archive", wt.dir, commit, this.now());
+      if (!ref) throw wtError(500, "worktree_remove_failed");
       archiveRef = ref;
     }
     const outcome = await this.removeWorktree(wt, "archive", { archiveRef });
@@ -1260,6 +1362,26 @@ export class WorktreeFlows {
   /** 디스크 부족(system-watch low 단계 진입): 잠든 팀장의 안전한 작업본을 시간 조건 없이 치운다. */
   async onDiskLow(): Promise<void> {
     await this.sweep({ force: true, ignoreAge: true });
+    await this.clearBuilds();
+  }
+
+  /** 0.4.0: 치울 수 없는(합치지 않은) 폴더 가운데 잠든 팀장의 것은 빌드 결과만 비운다. 일은 그대로 남고 다음 빌드가 오래 걸린다. */
+  private async clearBuilds(): Promise<void> {
+    for (const wt of this.store.listAllWorktrees(["active", "kept"])) {
+      if (this.host.closed()) return;
+      if (!existsSync(wt.path) || this.skipWrites(wt.projectId, "builds")) continue;
+      try {
+        await this.withLock(wt.projectId, LOCK_WAIT.other, async () => {
+          const fresh = this.store.getWorktree(wt.id), project = this.store.getProject(wt.projectId), member = fresh?.memberId ? this.store.getMember(fresh.memberId) : null;
+          if (!project || !fresh || fresh.state !== wt.state || (member ? !this.resting(member) : fresh.state !== "kept")) return;
+          const dirs = await clearableBuilds(this.git, fresh.path);
+          if (!dirs.length || !await stopProgramsIn(this.store, fresh.path)) return;
+          const moved = dirs.flatMap((rel, i) => moveToTrash(project.cwd, join(fresh.path, rel), `${fresh.dir}-build-${i}`, this.now()) ?? []);
+          this.purgeTrash(project, moved);
+          if (moved.length) this.store.patchWorktree(fresh.id, { lastBuildAt: null, lastBuildKb: 0 });
+        });
+      } catch (error) { this.log(`[worktree] clear builds ${wt.id}: ${(error as Error).message}`); }
+    }
   }
 
   /**
@@ -1415,7 +1537,7 @@ export class WorktreeFlows {
     const records = [...all.filter(r => LIVE_STATES.includes(r.state)), ...[...latestDone.values()].filter(r => countFiles(outPath(project.cwd, r.dir)) > 0)];
     const worktrees: WorktreeListItem[] = await Promise.all(records.map(async r => {
       const present = (r.state === "active" || r.state === "kept" || r.state === "closing") && existsSync(r.path);
-      const sum: WorktreeSummary | null = present ? await summary(this.git, project.cwd, r, WT_TIMEOUTS.list).catch(() => null) : null;
+      const sum: WorktreeSummary | null = present ? await this.summaryOf(r, WT_TIMEOUTS.list) : null;
       if (sum && LIVE_STATES.includes(r.state)) this.store.patchWorktree(r.id, { lastAhead: sum.ahead, lastBehind: sum.behind, lastDirty: sum.dirty, lastCheckedAt: this.now() });
       return {
         id: r.id, memberId: r.memberId, memberName: r.memberName, handle: r.memberId ? this.store.getMember(r.memberId)?.handle ?? r.handle : r.handle,
@@ -1430,8 +1552,7 @@ export class WorktreeFlows {
     let eligible = false, reason: string | null = null;
     if (project.isHq) reason = "worktree_hq_unsupported";
     else {
-      const mode = this.store.getWorktreeMode(projectId);
-      const check = await checkEligible(this.git, project.cwd, mode.base || undefined).catch(() => ({ ok: false as const, code: "worktree_git_unavailable" as const }));
+      const check = await checkEligible(this.git, project.cwd).catch(() => ({ ok: false as const, code: "worktree_git_unavailable" as const }));
       eligible = check.ok;
       reason = check.ok ? null : check.code;
     }
@@ -1456,6 +1577,7 @@ export class WorktreeFlows {
         active: count("active"), removed: count("removed"), closing: count("closing"), kept: count("kept"), removing: count("removing"),
         merging: records.filter(r => r.mergeStartedAt !== null).length,
         prunable: entries ? entries.filter(e => e.prunable).length : null,
+        others: others ? others.length : null,
         othersIamceo: others ? others.filter(o => o.branch?.startsWith(BRANCH_PREFIX)).length : null,
         buildKb: records.filter(r => LIVE_STATES.includes(r.state)).reduce((sum, r) => sum + (r.lastBuildKb ?? 0), 0),
         outFiles: [...new Set(records.map(r => r.dir))].reduce((sum, dir) => sum + countFiles(outPath(project.cwd, dir)), 0),
@@ -1466,7 +1588,7 @@ export class WorktreeFlows {
 }
 
 /** 점검표 사실(server/doctor.ts 의 worktreesCheck 가 그린다). */
-export interface WorktreeDoctorProject { name: string; enabled: boolean; active: number; removed: number; closing: number; kept: number; removing: number; merging: number; prunable: number | null; othersIamceo: number | null; buildKb: number; outFiles: number }
+export interface WorktreeDoctorProject { name: string; enabled: boolean; active: number; removed: number; closing: number; kept: number; removing: number; merging: number; prunable: number | null; /** IAMCEO 가 만들지 않은 작업본. 건드리지 않고 수만 알린다. */ others: number | null; othersIamceo: number | null; buildKb: number; outFiles: number }
 export interface WorktreeDoctorFacts { writable: boolean; gitReady: boolean; gitVersion: string | null; projects: WorktreeDoctorProject[] }
 
 // ---- 도움 ----
@@ -1540,15 +1662,6 @@ function linkHealthy(wtPath: string): boolean {
     return realish(back) === realish(join(wtPath, ".git"));
   } catch { return false; }
 }
-
-/** .gitmodules 에 적힌 경로 가운데 .git 이 있는 것(초기화된 서브모듈)의 상대 경로. */
-function initializedSubmodules(wtPath: string): string[] {
-  try {
-    const text = readFileSync(join(wtPath, ".gitmodules"), "utf8");
-    return [...text.matchAll(/^\s*path\s*=\s*(.+)$/gm)].map(m => m[1]!.trim()).filter(rel => rel && existsSync(join(wtPath, rel, ".git")));
-  } catch { return []; }
-}
-function hasInitializedSubmodule(wtPath: string): boolean { return initializedSubmodules(wtPath).length > 0; }
 
 /** 본판에서 도는 감시·검사 도구가 .worktrees 의 사본도 볼 수 있는 설정 파일(글자만 본다. 실행하지 않는다, W1 경고 6). */
 export function watcherFiles(cwd: string): string[] {

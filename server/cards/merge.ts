@@ -32,7 +32,7 @@ export function mergeCardHandler(ctx: MergeCtx): ServerCardHandler<"merge"> {
   const merged = async (card: Card): Promise<boolean | null> => {
     const wt = store.getWorktree(card.target.worktreeId), project = store.getProject(card.projectId);
     if (!wt || !project) return null;
-    const { code } = await git.run(project.cwd, ["merge-base", "--is-ancestor", card.target.target, `refs/heads/${wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
+    const { code } = await git.run(project.cwd, ["merge-base", "--is-ancestor", card.target.target, `refs/heads/${card.target.onto ?? wt.baseRef}`], { timeoutMs: WT_TIMEOUTS.read });
     return code === 0 ? true : code === 1 ? false : null;
   };
 
@@ -50,7 +50,7 @@ export function mergeCardHandler(ctx: MergeCtx): ServerCardHandler<"merge"> {
     // 카드를 올린 뒤 이어진 요청이 있으면 대표가 본 것과 함께 들어가는 일이 다르다.
     if (requests.some(r => !target.requestIds.includes(r.id))) return moved();
 
-    const found = await inspectMerge(ctx, lead, { worktree: wt.id }, { basis: "skip" });
+    const found = await inspectMerge(ctx, lead, { worktree: wt.id }, { basis: "skip", onto: target.onto ?? null });
     if (!found.ok) {
       if (found.conflict) return fail("merge_conflict_race", found.text);
       if (PASSING.has(found.code)) throw found.error;

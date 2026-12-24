@@ -105,6 +105,8 @@ export interface ServerCapabilities {
     ownerMemory?: boolean;
     recall?: boolean;
     projectMemory?: boolean;
+    /** 0.4.0: 팀장마다 작업본을 나누는 것이 설정이 아니라 기본 동작이다(켜고 끄는 스위치를 보이지 않는다). */
+    worktreesAlways?: boolean;
   };
 }
 

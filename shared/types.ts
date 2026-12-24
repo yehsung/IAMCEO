@@ -89,6 +89,8 @@ export interface Project {
    * 없으면(켠 적 없음·옛 서버) 앱은 지금 그대로 그린다.
    */
   worktrees?: ProjectWorktrees;
+  /** 0.4.0: 팀장마다 작업 폴더를 나누지 못하고 프로젝트 폴더를 함께 쓰는 까닭. 나누거나 아직 확인하지 못했으면 없다(옛 앱은 worktrees 칸이 있으면 '끈 뒤 남은 작업본'으로 읽어 따로 둔다). */
+  worktreesOff?: { code: string; text: string };
   /** 0.4.0: 이 프로젝트에서 쓰는 새 기능(GET·PUT /api/projects/:id/flow). 하나라도 켜진 프로젝트에만 싣는다. */
   flow?: ProjectFlow;
   /** 0.4.0: 예약의 수와 판. 예약을 한 번이라도 만든 프로젝트에만 싣는다. */
@@ -106,13 +108,13 @@ export interface ProjectWorktrees {
   maxWorktrees: number;
   writable: boolean;
 }
-/** 0.3.0: settings 표의 worktreeMode 키(프로젝트 id 마다). 고른 적이 없으면 꺼짐·기준 브랜치 빈 글·maxActive 2·maxWorktrees 4. */
+/** 프로젝트의 작업본 설정. 0.4.0 부터 enabled 는 고르는 값이 아니라 서버가 저장소를 보고 정하고, maxActive·maxWorktrees 는 옛 앱이 읽을 값(4·8)일 뿐이다. pmMayMerge 만 저장한다. */
 export interface WorktreeModeSetting { enabled: boolean; base: string; pmMayMerge: boolean; maxActive: number; maxWorktrees: number }
-/** 0.3.0: PUT /api/projects/:id/worktrees 몸. maxActive 1~4, maxWorktrees 1~8. */
+/** PUT /api/projects/:id/worktrees 몸(옛 앱). 0.4.0 부터 pmMayMerge 만 듣는다. 나머지는 받아도 바꾸지 않고, 답에 실제 값을 싣는다. */
 export interface WorktreeModeReq { enabled: boolean; base?: string; pmMayMerge?: boolean; maxActive?: number; maxWorktrees?: number }
-/** 0.3.0: 켤 때 응답에 싣는 경고 한 줄(막지 않는다). code 는 server-text 의 worktree.warn_* 코드, text 는 보고 언어로 그린 글. */
+/** 0.3.0: 켜려 했는데 나눌 수 없을 때 응답에 싣는 까닭 한 줄. code 는 오류 코드(worktree_not_git 등, 0.4.0 전에는 worktree.warn_*), text 는 보고 언어로 그린 글. */
 export interface WorktreeWarning { code: string; text: string }
-/** 0.3.0: PUT 응답. warnings 는 켤 때만 채운다(이미 켜져 있었거나 끄면 빈 목록). */
+/** PUT 응답. warnings 는 켜려 했지만 자격이 안 되는 프로젝트의 까닭(0.4.0). */
 export interface WorktreeModeResult { mode: WorktreeModeSetting; project: Project; warnings: WorktreeWarning[] }
 
 /**
@@ -137,6 +139,8 @@ export interface WorktreeSetup {
   note: string;
   /** 준비에 걸린 시간(ms). */
   ms: number;
+  /** 0.4.0: 프로젝트 폴더에서 열린 팀장에게 폴더를 붙였을 때, 그때 맡고 있던 요청 가운데 가장 먼저 이어진 때(ms). 이 폴더의 일은 여기서부터 센다. */
+  linkedSince?: number;
 }
 /** 0.3.0: member_worktrees 행 하나(서버 안). 시각은 모두 ms 정수다(ISO 와 섞지 않는다). */
 export interface WorktreeRecord {
@@ -1603,6 +1607,8 @@ export const PM_TOOLS = ["owner_notify", "request_items"] as const;
  * 쓰지 않는 프로젝트의 총괄은 받지 않는다(도구 목록이 지금 그대로다).
  */
 export const WORKTREE_LEAD_TOOLS = ["team_merge"] as const;
+/** 0.4.0: 팀장마다 작업본을 나누는 프로젝트에서, 프로젝트 폴더에 세션이 열린 팀장이 자기 작업본을 받는 도구. */
+export const WORKTREE_WORKER_TOOLS = ["workspace"] as const;
 
 // ---- A: 점검·진단(B3·D8) ----
 /** 점검 항목 id. 고정 목록이다(묶음 사이 약속 1). 앱·명령줄·문서가 이 이름으로 항목을 가리킨다. */

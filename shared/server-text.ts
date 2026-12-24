@@ -138,6 +138,16 @@ export const SERVER_TEXTS = {
   // 0.3.1(검토 r4-3): 작업본 팀장이 만들었고 아직 본판에 넣지 않은 요청을 대표가 취소했다. 멈출 것이 없어 비서의 '멈추라고 전했어요' 대신 서버가 남기는 답(비서 글).
   "chat.secretary_cancel_unmerged": { ko: "네, 이미 만든 것은 원본에 반영하지 않게 PM에게 전했어요.", en: "Got it. I told the PM not to merge what was already built." },
   "chat.secretary_turn_failed": { ko: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요", en: "The assistant stopped before finishing its reply. Send the same message again and it'll pick up from there." },
+  // ---- 0.4.0 비서 없던 때에서 옮겨 온 프로젝트의 첫 인사(server/secretary-adopt.ts): 세 줄이고 줄마다 형편에 맞는 코드를 고른다. waiting 은 결재가 없으면 빈 글이다 ----
+  "chat.secretary_arrived": { ko: "{hello}\n{work}\n{past}", en: "{hello}\n{work}\n{past}" },
+  "chat.secretary_arrived_hello": { ko: "안녕하세요, 이제부터 제가 말씀을 받을게요.", en: "Hi, I'll be taking your messages from now on." },
+  "chat.secretary_arrived_again": { ko: "다시 인사드려요. 이제 모든 프로젝트에서 제가 말씀을 받아요.", en: "Hi again. I now take your messages in every project." },
+  "chat.secretary_arrived_going": { ko: "하던 일은 그대로 이어지고 있어요.{waiting}", en: "Everything in progress is still going.{waiting}" },
+  "chat.secretary_arrived_kept": { ko: "보관해 두신 내용은 모두 그대로예요.{waiting}", en: "Everything you archived is just as you left it.{waiting}" },
+  "chat.secretary_arrived_decision": { ko: " 답을 기다리는 결재가 {count}건 있어요.", en: " {count} decision is waiting for you." },
+  "chat.secretary_arrived_decisions": { ko: " 답을 기다리는 결재가 {count}건 있어요.", en: " {count} decisions are waiting for you." },
+  "chat.secretary_arrived_lead": { ko: "총괄과 나눈 대화는 이 글 위에 그대로 있어요. 총괄은 이제 PM으로 일을 나눠요.", en: "Your earlier chat with the lead is right above this. The lead is now the PM and hands out the work." },
+  "chat.secretary_arrived_no_lead": { ko: "앞서 나눈 대화는 이 글 위에 그대로 있어요.", en: "Your earlier chat is right above this." },
   // 0.3.1(R4): 대표가 비서가 대표 말로 답한 결재를 앱에서 '다르게 답하기'로 바꿨다(대표 대화의 시스템 글). before·after 는 고른 선택지 이름(메모만이면 '메모').
   "chat.decision_reanswered": { ko: "대표님이 '{title}' 결재 응답을 바꿨습니다: {before} → {after}", en: "You changed the answer to '{title}': {before} → {after}" },
   "chat.api_resume_failed": { ko: "인터넷 연결 복구 후 {name}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },

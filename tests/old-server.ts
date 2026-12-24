@@ -1,7 +1,7 @@
 // 옛 판 서버의 DB 를 지어내는 틀. 세 가지 길이 있다.
 // - historicalDb: 지금 코드의 이주를 앞에서부터 그 판까지만 돌린다(빠르다. 보통 시험).
 // - OLD_SHAPES: 공개한 판들이 남긴 DB 의 여섯 모양(판 번호와 보조 표가 있고 없음).
-// - oldCode: 공개 태그의 진짜 코드를 임시 폴더에 꺼내 그 openDb 로 연다(태그마다 1초쯤. 보통 시험은 SAMPLE_TAGS 만, 17개 모두는 scripts/old-server-db.ts).
+// - oldCode: 공개 태그의 진짜 코드를 임시 폴더에 꺼내 그 openDb 로 연다(태그마다 1초 안. 보통 시험은 SAMPLE_TAGS 만, 17개 모두는 scripts/old-server-db.ts).
 // 넣는 글은 모두 지어낸 것이다. 실제 서버나 AI CLI 는 부르지 않는다.
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

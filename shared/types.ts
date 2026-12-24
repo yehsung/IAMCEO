@@ -245,6 +245,23 @@ export interface ProjectSecretary {
   recordRevision?: string;
   /** 0.3.4: 이 프로젝트 비서의 모습. 없으면(옛 서버) 앱은 aing 으로 그린다. */
   character?: SecretaryCharacter;
+  /** 0.4.0: 비서가 아직 대표에게 답할 수 없는 까닭. 문제가 없으면 싣지 않는다. */
+  setup?: SecretarySetup;
+}
+/** 0.4.0: Project.secretary.setup. 어느 상태에서든 글은 보낼 수 있다: 비서 앞에 보류했다가 되는 순간 한 번 전한다. */
+export interface SecretarySetup {
+  /** starting 비서를 띄우는 중, needs_ai 비서가 쓸 AI 가 필요함, failed 세 번 띄우지 못함. */
+  state: "starting" | "needs_ai" | "failed";
+  /** 비서가 쓰기로 한 AI. */
+  cli: CliProvider;
+  /** needs_ai: 그 AI 를 쓸 수 없는 까닭. */
+  reason?: "not_installed" | "login_needed";
+  /** 이 프로젝트에서 써 본 다른 AI 가운데 지금 되는 것('다른 AI로 바꾸기'). */
+  used?: CliProvider[];
+  /** 이 프로젝트에서 쓴 적은 없지만 준비된 AI. 고르면 대화와 진행 상황이 그 회사로 가므로 대표가 눌러야만 시작한다. */
+  offer?: CliProvider[];
+  /** failed: 마지막으로 실패한 까닭. */
+  error?: string;
 }
 /** 0.3.1(R2): Project.secretary.requests. 요청판 요약. */
 export interface OwnerRequestSummary {
@@ -1292,6 +1309,8 @@ export interface Bootstrap {
   server?: ServerVersionInfo;
   /** D5: 앱과 서버가 실제로 맞지 않을 때만 싣는다(업데이트 피로를 막는다). 버전 머리글이 없으면 싣지 않는다. */
   compat?: CompatNotice;
+  /** 0.4.0: '이제 비서에게 말하면 돼요' 안내 카드를 보일 서버. 볼 것이 있을 때만 싣는다. 닫으면(POST /api/secretary-intro/seen) 모든 기기에서 사라진다. */
+  secretaryIntro?: true;
 }
 
 /** D9: 서버가 읽은 CLI 하나의 버전. known 은 그 버전의 화면·기록 견본이 tests/fixtures/cli 에 있어 시험을 거쳤다는 뜻이다. */

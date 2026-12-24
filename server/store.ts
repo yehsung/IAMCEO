@@ -3341,6 +3341,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       checkMemberText(input.name, input.role, input.kind);
       if (input.kind === "worker" && RESERVED_HANDLES.has(input.handle)) throw new ApiError(400, `총괄 자리의 핸들이라 팀장에게 쓸 수 없습니다: ${input.handle}`, "handle_reserved");
       if (!HANDLE_RE.test(input.handle)) throw new ApiError(400, "핸들은 영문 소문자로 시작하고 영문 소문자·숫자·_·- 만 쓸 수 있습니다(32자 이내)", "handle_invalid");
+      // 0.4.0: 비서는 프로젝트에 하나다. 전환과 띄우기가 겹쳐도 둘째가 생기지 않는다(핸들은 secretary-2 로 비켜 갈 수 있어 핸들로는 막히지 않는다).
+      if (input.kind === "secretary" && this.getSecretary(input.projectId)) throw new ApiError(409, "이 프로젝트에는 이미 비서가 있습니다", "secretary_exists");
       if (this.getMemberByHandle(input.projectId, input.handle)) throw new ApiError(409, `이미 있는 핸들입니다: ${input.handle}`, "handle_taken");
       if (this.row("SELECT 1 FROM members WHERE project_id = ? AND name = ?", input.projectId, input.name)) {
         throw new ApiError(409, `이미 있는 이름입니다: ${input.name}`, "name_taken");
@@ -5318,9 +5320,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /**
    * 0.3.0: 비서 모드를 끌 때 비서 앞에 남은 전달을 다른 팀원에게 옮긴다(같은 트랜잭션). 아직 넣지 않은 것(queued·held)만 지우고 rebuild 가 만든 전달로 대신한다
    * (rebuild 가 null 이면 버린다: 비서만 읽을 글). 넣는 중이거나 넣었는지 모르는 것(복구 중·보낸 봉투에 든 것·직접 붙인 세션의 수신함에 든 것)은 건드리지 않는다.
-   * 새로 넣은 전달을 돌려준다.
+   * 새로 넣은 전달을 돌려준다. 0.4.0: pick 이 고르지 않은 줄은 지우지도 다시 넣지도 않는다(번호와 차례가 그대로다). 주지 않으면 모두 옮긴다.
    */
-  reassignPending(memberId: string, rebuild: (delivery: Delivery) => NewDelivery | null): Delivery[] {
+  reassignPending(memberId: string, rebuild: (delivery: Delivery) => NewDelivery | null, pick: (delivery: Delivery) => boolean = () => true): Delivery[] {
     return this.transaction(() => {
       const rows = this.rows(`SELECT * FROM deliveries WHERE member_id = ? AND status IN ('queued','held')
         AND NOT EXISTS (SELECT 1 FROM delivery_recovery r WHERE r.delivery_id = deliveries.id AND r.phase NOT IN ('none','resolved','stopped')
@@ -5331,6 +5333,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       const moved: Delivery[] = [];
       for (const row of rows) {
         const delivery = toDelivery(row);
+        if (!pick(delivery)) continue;
         const next = rebuild(delivery);
         this.run("DELETE FROM deliveries WHERE id = ?", delivery.id);
         if (next) moved.push(this.enqueue(next));

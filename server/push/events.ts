@@ -63,6 +63,8 @@ export class PushEventRecorder implements DomainRecorder {
   }
   message(message: Message): void {
     if (message.mine || !message.memberId) return;
+    // 0.4.0: 옮겨 온 프로젝트의 첫 인사는 알리지 않는다(업데이트한 날 프로젝트 수만큼 알림이 간다). 대화에만 남는다.
+    if (message.textCode === "chat.secretary_arrived") return;
     // 0.3.4: 비서가 대표 대화에 쓴 글은 사람이 보낸 메시지처럼 글마다 한 번 알린다(완료 글도 2분씩 묶지 않는다).
     if (message.channel !== "team" && message.who !== "시스템" && message.kind !== "시스템" && this.isSecretary(message.memberId)) {
       this.requireDomainTransaction();

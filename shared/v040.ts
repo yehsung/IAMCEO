@@ -29,6 +29,8 @@ export interface ProjectFlow {
   briefingTime: string;
   /** 비서가 먼저 제안하기. 비서 모드가 꺼진 프로젝트에서는 false. */
   suggestions: boolean;
+  /** 팀장이 맡은 일 안의 커밋을 묻지 않고 한다. 없으면 참이다. 비서 없던 때에서 옮겨 온 프로젝트에는 서버가 거짓으로 적는다(승인 범위가 말없이 넓어지지 않게). */
+  commitWithoutAsking?: boolean;
 }
 /** PUT /api/projects/:id/flow 몸. 보낸 칸만 바꾼다. githubRepo 는 받지 않는다. */
 export type ProjectFlowPatch = Partial<Omit<ProjectFlow, "githubRepo">>;

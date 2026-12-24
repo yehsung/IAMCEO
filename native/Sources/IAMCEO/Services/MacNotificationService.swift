@@ -471,17 +471,22 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
         return unread
     }
 
+    /// 이 연결에서 이미 본 일을 알린다. 앞부분을 기다리는 사이 연결이 새로 맺어지면 새 연결은 이 일을 기준으로만 잡아 다시 알리지 않는다.
+    /// 그래서 버리지 않고, 앞부분 없이 정해진 문구로 띄운다. 앱이 멈췄거나 알림을 끈 때만 버린다.
     private func post(_ event: MacNotificationEvent, serverID: String, generation: UUID) async {
-        guard hostGeneration == generation, store?.serverID == serverID else { return }
-        let project = store?.projects.first { $0.id == event.projectID }
+        guard monitor.isRunning else { return }
+        let project = store?.projects.first { $0.id == event.projectID }, owner = store?.ownerName
         var preview: String?
         // 무엇을 보여도 되는지는 서버가 정한다(iPhone 과 같은 규칙). 제때 답하지 않으면 정해진 문구로 띄운다.
-        if enabled, showsPreview, let store, store.serverNoticePreview, project?.secretaryMode == true, let id = event.previewMessageID, let api = store.api, !isTargetVisible(event.target) {
+        if enabled, showsPreview, isCurrent(serverID, generation), let store, store.serverNoticePreview, project?.secretaryMode == true,
+           let id = event.previewMessageID, let api = store.api, !isTargetVisible(event.target) {
             preview = await api.messagePreview(id: id)
-            guard hostGeneration == generation, store.serverID == serverID else { return }
+            guard monitor.isRunning else { return }
+            if !showsPreview || !isCurrent(serverID, generation) { preview = nil }
         }
-        await notify(event, serverID: serverID, project: project?.name, owner: store?.ownerName, preview: showsPreview ? preview : nil, visible: isTargetVisible(event.target))
+        await notify(event, serverID: serverID, project: project?.name, owner: owner, preview: preview, visible: isTargetVisible(event.target))
     }
+    private func isCurrent(_ serverID: String, _ generation: UUID) -> Bool { hostGeneration == generation && store?.serverID == serverID }
 
     private func isTargetVisible(_ target: PushTarget) -> Bool {
         guard let store, let router else { return false }

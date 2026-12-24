@@ -45,13 +45,36 @@ describe("앞부분 글", () => {
     for (const text of ["비밀번호는 sunflower1! 이에요", "**비밀번호**: `sunflower1!`", `${"길게 쓴 글. ".repeat(40)}\n비번은 qwer1234!`, "열쇠는 sk-ant-api03-" + "a".repeat(80),
       "결재 하나가 올라왔어요", "이 명령을 승인해 주세요", "Needs your approval", "The decision is open", "비밀\u200b번호는 sunflower1! 이에요", "결\u200d재가 올라왔어요"]) expect(previewText("", text)).toBeNull();
   });
+
+  test("자모가 풀린 한글(NFD)도 똑같이 막고, 보일 글은 모아서 준다", () => {
+    for (const text of ["결재가 올라왔어요", "이 명령을 승인해 주세요", "비밀번호는 sunflower1! 이에요", "접속 코드는 Kq7mZp2xTr9w 예요"]) {
+      expect(previewText("", text.normalize("NFD"))).toBeNull();
+      expect(previewText(text.normalize("NFD"), "")).toBeNull();
+    }
+    expect(previewText("", "겨\u200b\u11af재가 올라왔어요")).toBeNull();
+    expect(previewText("", "로그인을 고쳤어요".normalize("NFD"))).toBe("로그인을 고쳤어요");
+  });
+
+  test("이 서버의 접속 코드는 이름을 말하든 값만 적든 보이지 않는다", () => {
+    for (const text of ["접속 코드는 Kq7mZp2xTr9w 예요", "접속 코드: 4f9c1e77ab20cd31", "**접속코드** `Kq7mZp2xTr9w`", "Access code is Kq7mZp2xTr9w", "access_code=Kq7mZp2xTr9w", "Kq7mZp2xTr9w가 새 접속 코드예요", "접속 코드는 sunflower예요"]) {
+      expect(previewText("", text)).toBeNull();
+    }
+    const now = "KqmZpxTrwabcdefg";
+    for (const text of [`앱에 ${now} 를 넣어 주세요`, `앱에 Kqm**Zpx**Trwabcdefg 를 넣어 주세요`, `앱에 KqmZ pxTr wabc defg 를 넣어 주세요`, `${"길게 쓴 글. ".repeat(40)}\n${now}`]) {
+      expect(previewText("", text)).not.toBeNull();
+      expect(previewText("", text, now)).toBeNull();
+    }
+    expect(previewText(now, "이 값을 넣으세요", now)).toBeNull();
+    // 값을 말하지 않는 글은 보인다.
+    for (const text of ["접속 코드를 바꿨어요. 앱을 다시 연결해 주세요.", "접속 코드 화면을 고쳤어요."]) expect(previewText("", text, now)).toBe(text);
+  });
 });
 
 async function room() {
   const t = await secretaryOn();
   const say = (extra: Partial<NewMessage> = {}, memberId = t.secretary.id) =>
     t.store.createMessage({ projectId: t.project.id, memberId, who: t.store.requireMember(memberId).name, kind: "답변", title: "", body: "로그인 화면을 고쳤어요.", ...extra });
-  return { ...t, say, read: (id: string) => secretaryPreview(t.store, id) };
+  return { ...t, say, read: (id: string) => secretaryPreview(t.store, id, code) };
 }
 
 describe("보여도 되는 글", () => {
@@ -91,6 +114,19 @@ describe("보여도 되는 글", () => {
     expect(t.read(loose.id)).toBeNull();
     answered(at - 30 * 60_000);
     expect([t.read(loose.id), t.read(tied.id)]).toEqual(["글씨를 14로 할지 16으로 할지 골라 주세요.", null]);
+  });
+
+  test("카드로 올리지 못한 승인 창을 터미널에서 기다리는 팀원이 있으면 보이지 않는다", async () => {
+    const t = await room(), said = t.say({ body: "PM이 rm -rf build 명령을 실행해도 되는지 묻고 있어요. 터미널에서 골라 주세요." });
+    for (const blockedReason of ["permission", "selection"] as const) {
+      t.store.patchMember(t.pm.id, { status: "blocked", blockedReason });
+      expect(t.read(said.id)).toBeNull();
+    }
+    // 승인 창이 아닌 막힘은 상관없다.
+    t.store.patchMember(t.pm.id, { status: "blocked", blockedReason: "setup" });
+    expect(t.read(said.id)).not.toBeNull();
+    t.store.patchMember(t.pm.id, { status: "idle", blockedReason: null });
+    expect(t.read(said.id)).not.toBeNull();
   });
 
   test("보관한 프로젝트와 명부에서 빠진 비서의 글은 보이지 않는다", async () => {
@@ -220,6 +256,16 @@ describe("확장의 좁은 열쇠", () => {
       expect(new PushStore(again).requireDevice(device.id)).toMatchObject({ id: device.id, enabled: true });
       expect(again.query("SELECT preview_hash,preview_auth_device FROM push_devices").all()).toEqual([{ preview_hash: null, preview_auth_device: null }]);
     } finally { again.close(); }
+  });
+
+  test("지금의 접속 코드를 적은 글은 iPhone 에도 Mac 에도 앞부분을 주지 않는다. 바꾼 뒤에는 새 코드를 본다", async () => {
+    const f = await served(), device = f.phone();
+    for (const value of [code, "zyxwvutsrqponmlk"]) {
+      f.config.accessCode = value;
+      const token = await f.allow(device.id, newKey(), value), { event, message } = f.say(`앱에 ${value} 를 넣어 주세요`);
+      expect((await f.call("GET", `/api/push/preview/${event.id}`, token)).status).toBe(204);
+      expect((await f.call("GET", `/api/messages/${message.id}/preview`, value)).body).toEqual({ text: null });
+    }
   });
 
   test("Mac 앱은 접속 자격으로 같은 규칙의 앞부분을 읽는다", async () => {

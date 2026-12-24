@@ -1223,7 +1223,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     // 0.4.0: Mac 앱의 알림에 보일 비서 글의 앞부분. 보이지 않을 글이면 text 가 null 이다(iPhone 과 같은 규칙).
     route("GET", "/api/messages/:id/preview", (_req, url, [id]) => {
       strictQuery(url, []);
-      const body: MessagePreview = { text: secretaryPreview(store, id!) };
+      const body: MessagePreview = { text: secretaryPreview(store, id!, config.accessCode) };
       return Response.json(body, { headers: { "Cache-Control": "no-store" } });
     }),
     route("GET", "/api/sync", async (req, url) => {

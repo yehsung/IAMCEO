@@ -28,6 +28,47 @@ final class ApprovalReadingTests: XCTestCase {
         XCTAssertEqual(bench.store.decision(id: SampleSecretaryWorkspace.longApprovalID)?.status, "open")
     }
 
+    /// 전체 글 시트의 카드는 답이 끝나면 한 번 알린다(시트는 그때 닫힌다).
+    func testTheFullTextCardFinishesOnceAnswered() async throws {
+        let bench = try await ApprovalBench.open(history: 0)
+        defer { bench.close() }
+        let sheet = try FullTextCard(bench)
+        defer { sheet.window.close() }
+        try await bench.press(decide)
+        let finished = await pollUntil("끝났다고 알림") { sheet.finished > 0 }
+        XCTAssertTrue(finished)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(sheet.finished, 1)
+        XCTAssertNotEqual(bench.store.decision(id: SampleSecretaryWorkspace.longApprovalID)?.status, "open")
+    }
+
+    /// 다른 기기에서 먼저 답했으면 이 시트도 끝난다.
+    func testTheFullTextCardFinishesWhenAnsweredElsewhere() async throws {
+        let bench = try await ApprovalBench.open(history: 0)
+        defer { bench.close() }
+        let sheet = try FullTextCard(bench)
+        defer { sheet.window.close() }
+        XCTAssertEqual(sheet.answerElsewhere("opt2"), 200)
+        let finished = await pollUntil("끝났다고 알림") { sheet.finished > 0 }
+        XCTAssertTrue(finished)
+    }
+
+    /// 보내지 못했으면(다른 기기가 먼저 다르게 답함) 카드가 닫혔어도 까닭이 보이도록 시트를 그대로 둔다.
+    func testARefusedAnswerKeepsTheFullTextCard() async throws {
+        let bench = try await ApprovalBench.open(history: 0)
+        defer { bench.close() }
+        let sheet = try FullTextCard(bench)
+        defer { sheet.window.close() }
+        let button = try await bench.locate(decide)
+        // 이 기기가 새 상태를 받기 전에 누른다: 둘 사이에 기다림이 없다.
+        XCTAssertEqual(sheet.answerElsewhere("opt2"), 200)
+        XCTAssertTrue(ApprovalPress.press(button))
+        let refreshed = await pollUntil("새 상태를 받음") { bench.store.decision(id: SampleSecretaryWorkspace.longApprovalID)?.status != "open" }
+        XCTAssertTrue(refreshed)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(sheet.finished, 0, "까닭을 읽기 전에 시트가 닫힌다")
+    }
+
     /// 거절은 다 읽지 않아도 된다(예전 그대로).
     func testDenyNeedsNoReading() async throws {
         let bench = try await ApprovalBench.open(history: 0)
@@ -59,5 +100,41 @@ final class ApprovalReadingTests: XCTestCase {
             heights.append(try XCTUnwrap(probes.value["permission.log"]).height)
         }
         XCTAssertEqual(heights[0], heights[1], accuracy: 0.5)
+    }
+}
+
+/// 전체 글을 보러 연 시트의 카드 한 장(DecisionAnswerSheet 가 그리는 것과 같다). 대화 화면과 같은 store 를 본다.
+@MainActor
+private final class FullTextCard {
+    private(set) var finished = 0
+    private(set) var window: HostWindow!
+    private let server: SampleServer
+
+    init(_ bench: ApprovalBench) throws {
+        let store = bench.store
+        server = try XCTUnwrap(store.sampleServer)
+        let decision = try XCTUnwrap(store.decision(id: SampleSecretaryWorkspace.longApprovalID))
+        window = HostWindow(FullTextCardHost(first: decision) { [weak self] in self?.finished += 1 }
+            .environment(store).environment(bench.router).environment(store.drafts), size: CGSize(width: 402, height: 874))
+        window.layout()
+    }
+
+    /// 다른 기기에서 답한 것처럼 샘플 서버에 바로 보낸다. 응답 번호를 돌려준다.
+    func answerElsewhere(_ choice: String) -> Int {
+        var request = URLRequest(url: URL(string: "\(SampleServer.endpoint)/api/decisions/\(SampleSecretaryWorkspace.longApprovalID)/answer")!)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(SampleServer.accessCode)", forHTTPHeaderField: "Authorization")
+        return server.reply(to: request, body: Data(#"{"choice":"\#(choice)"}"#.utf8)).status
+    }
+}
+
+private struct FullTextCardHost: View {
+    @Environment(AppStore.self) private var store
+    let first: Decision
+    let onFinished: () -> Void
+    var body: some View {
+        ScrollView {
+            InlineDecisionCard(decision: store.decision(id: first.id) ?? first, wide: true, showsAll: true, choice: "opt1", onFinished: onFinished).padding()
+        }
     }
 }

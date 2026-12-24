@@ -201,14 +201,16 @@ struct InlineDecisionCard: View {
     var wide = false
     /// 전체 글을 보러 연 시트: 승인 카드의 글을 다 펼쳐서 연다.
     var showsAll = false
+    /// 카드가 끝났다(답했거나 다른 곳에서 닫힘). 보내지 못한 까닭을 보이는 동안에는 부르지 않는다.
+    var onFinished: (() -> Void)?
     @State private var choice: String?
     @State private var busy = false
     @State private var error: String?
     /// 0.3.4: iPhone 에서 접은 답한 카드를 펼쳤다.
     @State private var unfolded = false
 
-    init(decision: Decision, wide: Bool = false, showsAll: Bool = false, choice: String? = nil) {
-        self.decision = decision; self.wide = wide; self.showsAll = showsAll
+    init(decision: Decision, wide: Bool = false, showsAll: Bool = false, choice: String? = nil, onFinished: (() -> Void)? = nil) {
+        self.decision = decision; self.wide = wide; self.showsAll = showsAll; self.onFinished = onFinished
         _choice = State(initialValue: choice)
     }
 
@@ -217,6 +219,7 @@ struct InlineDecisionCard: View {
     private var permission: PermissionCardInfo? { PermissionCardInfo(decision) }
     /// 대화 안 승인 카드는 키가 커서, 단계가 바뀌거나 답한 뒤 접힐 때 높이를 움직이면 목록이 프레임마다 다시 배치한다. 한 번에 바꾼다.
     private var steady: Bool { decision.isToolPermission && !wide }
+    private var finished: Bool { decision.status != "open" && !busy && error == nil }
     private var memo: String { drafts.memo(for: decision.id)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     private var lockReason: String? {
         if store.isArchive { return nil }
@@ -252,6 +255,7 @@ struct InlineDecisionCard: View {
         .sensoryFeedback(.success, trigger: decision.status) { old, new in old == "open" && new != "open" }
         // 카드가 바뀌었으면(다시 열림·고쳐 올림) 고른 것을 지운다.
         .onChange(of: decision.updatedAt) { _, _ in choice = nil; unfolded = false }
+        .onChange(of: finished) { _, done in if done { onFinished?() } }
         .layoutProbe("decision.inline.\(decision.id)")
     }
 
@@ -661,8 +665,11 @@ struct DecisionAnswerSheet: View {
         // 제목은 본문에 크게 나오므로 머리 부제에는 누가 물었는지만 둔다(제목이 두 번 나오지 않게).
         CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: InlineDecisionText.askedBy(who),
                 icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600, showsFooter: answersItems && !itemSession.picks(decision, drafts).nothingToSend) {
-            // 승인 카드(알림에서 열었을 때): 대화 안 카드 그대로 답한다.
-            if !reanswer, PermissionCardInfo(decision) != nil { InlineDecisionCard(decision: decision, wide: true, showsAll: selection.showsAll, choice: selection.choice) } else { form }
+            // 승인 카드: 대화 안 카드 그대로 답한다. 대화에서 전체 글을 보러 온 시트는 답하면 닫혀 대화로 돌아가고, 알림에서 연 시트는 답한 카드를 그대로 보인다.
+            if !reanswer, PermissionCardInfo(decision) != nil {
+                InlineDecisionCard(decision: decision, wide: true, showsAll: selection.showsAll, choice: selection.choice,
+                                   onFinished: selection.showsAll ? { dismiss() } : nil)
+            } else { form }
         } footer: {
             DecisionItemsSendBar(decision: decision, session: itemSession, pinned: true, onDone: { dismiss() })
         }

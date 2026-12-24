@@ -2136,6 +2136,7 @@ export class Orchestrator implements OrchestratorApi {
       this.ownerFlows.reconcileTodoCorrections();
       this.reconcileRejectedExecutions();
       this.releaseSlots();
+      this.retryCancelAfterHooks();
     } finally { this.scheduleRecoveryCheck(); }
   }
 
@@ -3523,7 +3524,8 @@ export class Orchestrator implements OrchestratorApi {
     if (compacting || rt.turn?.kind === "compact") return "compacting";
     if (this.store.inputState(member.id).lease) return "manual_control";
     if (this.recovering || this.configWrites.has(member.id) || this.terminal.terminalMutations.has(member.id) || this.pendingLifecycle(member.id) || rt.closing || rt.starting || rt.reopening) return "session_busy";
-    if (this.deliveryRecovery.fenced(member.id)) return "receipt_check";
+    // 0.4.0(S1): 훅으로 준 글을 팀장이 받지 않은 것이 확인됐으면(훅은 끝났고 기록에 없다) 멈춰도 된다. 그 글을 다시 넣는 것은 턴이 끝난 뒤다.
+    if (this.deliveryRecovery.fenced(member.id) && !this.deliveryRecovery.onlyLostHooks(member.id)) return "receipt_check";
     // 서버가 넣은 일하는 턴(재시작 뒤에는 그 턴의 열린 실행 기록)만 멈춘다. 압축·조작 턴, 실행 기록 없이 바쁜 CLI(Codex 백그라운드 터미널 등)는 멈출 턴이 없고,
     // 일한다는데 CLI 는 쉬는 중으로 관측되는 팀장은 일하는지부터 확인되지 않았다(검토 뒤: 예전에는 둘 다 '세션 처리 중'이라는 틀린 까닭을 줬다).
     const generation = this.store.memberRevisions(member.id).sessionGeneration;
@@ -3604,15 +3606,29 @@ export class Orchestrator implements OrchestratorApi {
       // 3차 실측 N3: 그 팀원의 턴이 막 시작되는 중(지시 봉투의 수신 확인 중·CLI 가 아직 일하는 중으로 안 보임)이라 지금은 못 멈춘다. 예전에는 한 번으로 끝나
       // 취소한 일의 턴이 끝까지 돌고 커밋된 뒤 되돌렸다(B2 Q9x: 취소 알림이 20.5초 기다림). 그 턴이 시작되면(일하는 중 알림·봉투 들어감) 한 번 더 멈춘다.
       if (CANCEL_STOP_RETRY_BLOCKERS.has(blocker)) this.cancelStopRetries.set(current.id, { notice: delivery.id, source: source.id, until: Date.now() + CANCEL_STOP_RETRY_MS });
+      // 0.4.0(S1): 멈추지 못하는 동안 하던 턴에 끼워 넣는다(취소를 턴이 끝난 뒤에야 듣지 않게).
+      this.interject.offer(delivery);
       return "waiting";
     }
     this.cancelStopRetries.delete(current.id);
     const stopped = await this.interruptForUrgent(current, delivery, source.id);
+    if (stopped !== "interrupted") this.interject.offer(delivery);
     return stopped === "interrupted" ? "interrupted" : stopped === "unconfirmed" || (stopped && typeof stopped === "object") ? "unconfirmed" : "waiting";
   }
 
   /** 3차 실측 N3: 턴이 막 시작되는 중이라 미룬 취소 멈춤(팀원마다 마지막 것 하나, 메모리). */
   private readonly cancelStopRetries = new Map<string, { notice: string; source: string; until: number }>();
+
+  /**
+   * 0.4.0(S1): 훅으로 준 글을 확인하느라 미룬 취소 멈춤. 그 확인은 턴 도중에 끝나므로 아래의 두 때(일하는 중 알림·봉투 들어감)가 다시 오지 않는다. 확인이 끝났거나
+   * 그 글을 받지 않은 것이 확인됐으면 지금 다시 해 본다.
+   */
+  private retryCancelAfterHooks(): void {
+    for (const id of [...this.cancelStopRetries.keys()]) {
+      const member = this.store.getMember(id);
+      if (member && this.interject.on(member) && this.isBusy(member) && this.turnStopBlocker(member) === null) this.retryCancelStop(id);
+    }
+  }
 
   /**
    * 3차 실측 N3: 미룬 취소 멈춤을 다시 해 본다(그 팀원의 턴이 시작됐다: 일하는 중 알림·봉투 들어감). 취소 알림이 아직 들어가지 않았고, 지금 턴이 취소된 요청의 일
@@ -4964,6 +4980,7 @@ export class Orchestrator implements OrchestratorApi {
   /**
    * 0.4.0(S1): 이미 쓴 대표 글을 '멈추고 지금 보내기'(POST /api/messages/:id/interrupt). 하던 턴을 급한 지시와 같은 길로 멈추고 이 글을 맨 먼저 넣는다.
    * 이미 들어갔으면 그대로 돌려준다. 넣은 것을 확인하는 중이면 멈추지 않는다: 멈추면 같은 글이 두 번 들어가거나 넣은 글이 버려질 수 있다.
+   * 훅으로 준 그 글을 팀장이 받지 않은 것이 확인됐으면(onlyLostHooks) 멈춘다. 턴이 끝난 뒤의 확인이 그 글을 줄로 돌려 맨 먼저 넣는다.
    */
   async interruptForMessage(messageId: string): Promise<Message> {
     const message = this.store.getMessage(messageId);
@@ -4978,8 +4995,12 @@ export class Orchestrator implements OrchestratorApi {
     const key = urgentStopKey(member.id, messageId);
     if (this.messageStops.has(member.id) || this.urgentStopSources.has(key) || this.store.hasActivityEvent(key)) return message;
     const blocker = this.isBusy(member) ? this.turnStopBlocker(member) : null;
-    if (delivery.status === "delivering" || delivery.holdReason === "delivery_unknown" || blocker === "receipt_check") throw new ApiError(409, ERROR_CODES.message_interrupt_checking.ko, "message_interrupt_checking");
+    const unsettled = delivery.status === "delivering" || delivery.holdReason === "delivery_unknown";
+    if (unsettled && !(this.isBusy(member) && this.deliveryRecovery.onlyLostHooks(member.id)) || blocker === "receipt_check") throw new ApiError(409, ERROR_CODES.message_interrupt_checking.ko, "message_interrupt_checking");
     if (blocker) throw refused();
+    // 훅으로 줬다가 확인하지 못해 대표에게 묻고 있는 글이 있으면, 멈춰도 그 글도 뒤의 글도 저절로 들어가지 않는다. 하던 일만 끊긴다.
+    if (this.store.listPhysicalDispatches(member.id).some(d => d.items.some(item => this.store.getDeliveryRecovery(item.deliveryId)?.phase === "needs_owner")))
+      throw new ApiError(409, ERROR_CODES.message_interrupt_checking.ko, "message_interrupt_checking");
     this.store.markDeliveryUrgent(delivery.id);
     if (this.isBusy(member)) {
       this.messageStops.add(member.id);

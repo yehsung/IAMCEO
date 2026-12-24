@@ -591,6 +591,23 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
   }
   /** 그 훅은 이미 끝났다(더 넣을 수 없다). */
   private hookClosed(dispatch: DeliveryDispatch): boolean { return this.now() - Date.parse(dispatch.updatedAt) >= (this.options.hookCloseMs ?? HOOK_CLOSE_MS); }
+  /**
+   * 이 팀장의 전달을 막는 것이 '훅으로 줬는데 받지 않은 것이 확인된 봉투'뿐인가. 훅은 끝났고(더 넣을 수 없다) 세션 기록을 빈틈없이 읽었는데 표지가 없다.
+   * 그러면 하던 턴을 멈춰도 그 글이 두 번 들어가지 않는다. 다시 보내는 것은 그래도 턴이 끝난 뒤의 확인(observeHook)이 정한다. 하나라도 모르면 거짓이다.
+   */
+  onlyLostHooks(memberId: string): boolean {
+    const member = this.store.getMember(memberId), runner = member ? this.options.runner(member) : null;
+    if (this.closed || !member || !runner?.inspectGoneDelivery || this.mutations.has(memberId) || this.store.inputState(memberId).lease) return false;
+    const open = this.store.listPhysicalDispatches(memberId), items = new Set(open.flatMap(dispatch => dispatch.items.map(item => item.deliveryId)));
+    if (!open.length || this.store.listFenceCandidates(memberId).some(d => this.logicalFence(d) && !items.has(d.id))) return false;
+    return open.every(dispatch => {
+      if (dispatch.channel !== "hook" || !this.hookClosed(dispatch) || !this.validDispatch(dispatch)) return false;
+      try {
+        const { finding, evidence } = runner.inspectGoneDelivery!(this.member(member), dispatch);
+        return finding === "not_received" && evidence[0]?.source === "claude_log" && evidence[0].complete;
+      } catch { return false; }
+    });
+  }
   /** 훅으로 준 글을 아직 확인하지 못했다. 다시 보내기로 했으면 true(대기열로 돌아갔다). */
   private observeHook(dispatch: DeliveryDispatch, open: Delivery[], inspection: DeliveryInspection): boolean {
     const s = inspection.snapshot, log = inspection.evidence[0];

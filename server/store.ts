@@ -5143,8 +5143,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     });
   }
 
-  /** 0.4.0(S1): 대표가 '멈추고 지금 보내기'를 눌렀다. 아직 넣지 않은 그 글을 줄의 맨 앞에 서게 한다. */
-  markDeliveryUrgent(id: string): void { this.run("UPDATE deliveries SET urgent = 1 WHERE id = ? AND status IN ('queued','held')", id); }
+  /** 0.4.0(S1): 대표가 '멈추고 지금 보내기'를 눌렀다. 아직 들어가지 않은 그 글을 줄의 맨 앞에 서게 한다(훅으로 줬다가 사라진 글은 줄로 돌아온 뒤). */
+  markDeliveryUrgent(id: string): void { this.run("UPDATE deliveries SET urgent = 1 WHERE id = ? AND status IN ('queued','held','delivering')", id); }
 
   /** 아직 전달되지 않은 것(queued·held), 넣은 순서대로. */
   listPending(memberId: string): Delivery[] {

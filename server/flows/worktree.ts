@@ -532,11 +532,15 @@ export class WorktreeFlows {
     return { safe: reasons.length === 0, reasons: [...new Set(reasons)], ahead, dirty, ignored, nested };
   }
 
-  /** git status 에서 숨긴 추적 파일 가운데 내용이 index 와 다른 것. 못 읽으면 null. */
+  /**
+   * git status 에서 숨긴 추적 파일 가운데 내용이 index 와 다른 것. 못 읽었거나 목록이 잘렸으면(뒤쪽 파일을 보지 못했다) null.
+   * `ls-files -v` 는 추적 파일을 모두 적어 파일이 수만 개면 상한을 넘는다. 읽으면서 숨긴 표시가 있고 폴더에 있는 것만 남겨, 파일 수 때문에 잘리지 않게 한다.
+   */
   private async hiddenChanges(cwd: string): Promise<string[] | null> {
-    const flags = await this.git.run(cwd, ["ls-files", "-v", "-z"], { timeoutMs: WT_TIMEOUTS.read });
-    if (flags.code !== 0) return null;
-    const paths = flags.stdout.split("\0").filter(l => /^[Sa-z] /.test(l)).map(l => l.slice(2)).filter(p => existsSync(join(cwd, p)));
+    const keep = (line: string) => /^[Sa-z] /.test(line) && existsSync(join(cwd, line.slice(2)));
+    const flags = await this.git.run(cwd, ["ls-files", "-v", "-z"], { timeoutMs: WT_TIMEOUTS.read, keep });
+    if (flags.code !== 0 || flags.truncated) return null;
+    const paths = flags.stdout.split("\0").filter(Boolean).map(l => l.slice(2));
     const out: string[] = [];
     for (const path of paths) {
       const [index, file] = await Promise.all([

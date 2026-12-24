@@ -3,8 +3,11 @@ import type { Stats } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Folders, folderName } from "./folders.ts";
+import { ghExecutable, runGh } from "./gh-run.ts";
 import { cloneHardeningFlags, hardeningLeft, hardeningUnsetArgs } from "./git-hardening.ts";
 import { ApiError } from "./store.ts";
+
+export { githubEnvironment } from "./gh-run.ts";
 
 export function githubRepo(input: string): string {
   const match = /^(?:https:\/\/github\.com\/)?([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9_.-]{1,100})$/.exec(input);
@@ -31,11 +34,6 @@ interface CloneOptions {
   monitorMs?: number;
 }
 
-/** Inherit authentication/PATH, but never inherit Git command, config or trace controls. */
-export function githubEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...Object.fromEntries(Object.entries(env).filter(([key]) => !/^(GIT_|GCM_|SSH_ASKPASS|GITHUB_HOST|GH_HOST|GH_REPO|GH_BROWSER|BROWSER)/i.test(key))),
-    GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", GH_HOST: "github.com" };
-}
 async function stageBytes(path: string): Promise<number> {
   let bytes = 0;
   async function visit(path: string): Promise<void> {
@@ -149,57 +147,14 @@ export class GitHub {
     for (const item of left) await this.run([git, ...hardeningUnsetArgs(config, item)], false, 15_000, stage);
     if (hardeningLeft(await readFile(config, "utf8")).length) throw new Error("command failed");
   }
-  private executable(name: "gh" | "git"): string | null {
-    const found = Bun.which(name, { PATH: this.env.PATH ?? "" });
-    if (found) return found;
-    // launchd's default PATH often omits Homebrew. Tests only see their fake PATH.
-    if (!this.env.IAMCEO_TEST) return Bun.which(name === "gh" ? "/opt/homebrew/bin/gh" : "/usr/bin/git");
-    return null;
-  }
-  private async run(args: string[], capture = false, timeout = 15_000, stage?: Stage): Promise<string> {
-    if (stage && !await this.owned(stage)) throw new Error("stage changed");
-    const child = Bun.spawn(args, { env: githubEnvironment(this.env), cwd: stage?.path, stdin: "ignore", stdout: capture ? "pipe" : "ignore", stderr: "ignore", detached: true });
-    let timedOut = false, monitorError: Error | undefined;
-    let checking: Promise<void> | undefined;
-    const killGroup = () => {
-      // gh spawns git. Stop the whole job before cleaning its reserved directory.
-      try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* already exited */ } }
-    };
-    const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeout);
-    const check = async () => {
-      if (!stage) return;
-      if (!await this.owned(stage)) throw new Error("stage changed");
-      if (await (this.options.sizeBytes ?? stageBytes)(stage.path) > LIMIT) throw new Error(TOO_LARGE);
-    };
-    const monitor = stage ? setInterval(() => {
-      if (checking) return;
-      checking = check().catch(error => { monitorError = error; killGroup(); }).finally(() => { checking = undefined; });
-    }, this.options.monitorMs ?? 2000) : undefined;
-    try {
-      const read = async () => {
-        if (!capture) return "";
-        const reader = (child.stdout as ReadableStream<Uint8Array>).getReader();
-        const chunks: Uint8Array[] = []; let size = 0;
-        while (true) {
-          const item = await reader.read(); if (item.done) break;
-          size += item.value.length;
-          if (size > 2_000_000) { killGroup(); await child.exited; throw new Error("output limit"); }
-          chunks.push(item.value);
-        }
-        return Buffer.concat(chunks).toString("utf8");
-      };
-      const [output, code] = await Promise.all([read(), child.exited]);
-      await checking;
-      if (monitorError) throw monitorError;
-      if (timedOut || code !== 0) throw new Error("command failed");
-      await check();
-      if (timedOut) throw new Error("command failed");
-      return output;
-    } catch (error) {
-      killGroup();
-      await child.exited;
-      throw error;
-    } finally { clearTimeout(timer); clearInterval(monitor); await checking; }
+  private executable(name: "gh" | "git"): string | null { return ghExecutable(name, this.env); }
+  private run(args: string[], capture = false, timeout = 15_000, stage?: Stage): Promise<string> {
+    const mine = async (stage: Stage) => { if (!await this.owned(stage)) throw new Error("stage changed"); };
+    return runGh(args, { env: this.env, cwd: stage?.path, timeoutMs: timeout, ...(capture ? { outputLimit: 2_000_000 } : {}),
+      ...(stage ? { guard: { everyMs: this.options.monitorMs ?? 2000, before: () => mine(stage), check: async () => {
+        await mine(stage);
+        if (await (this.options.sizeBytes ?? stageBytes)(stage.path) > LIMIT) throw new Error(TOO_LARGE);
+      } } } : {}) });
   }
   private async load(): Promise<Listing> {
     const gh = this.executable("gh");

@@ -13,7 +13,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { normalizeHome } from "./home-owner.ts";
-import { githubEnvironment } from "./github.ts";
+import { githubEnvironment } from "./gh-run.ts";
 import { ApiError, type Store } from "./store.ts";
 import { redactSecrets } from "./secret-mask.ts";
 import { cleanText } from "./text.ts";
@@ -133,26 +133,45 @@ export function wtError(status: number, code: ErrorCode, message?: string): ApiE
 
 // ---- git 실행 ----
 
-export interface GitResult { code: number; stdout: string; stderr: string; timedOut: boolean }
-export type GitSpawn = (argv: string[], options: { timeoutMs: number; env: Record<string, string>; input?: string }) => Promise<GitResult>;
+export interface GitResult {
+  code: number; stdout: string; stderr: string; timedOut: boolean;
+  /** 표준 출력이 상한(OUTPUT_LIMIT)을 넘어 뒤를 버렸다. 버리지 않았으면 칸이 없다. 종료 값은 0 일 수 있으므로, '없음'을 믿어야 하는 곳은 이것도 본다. */
+  truncated?: true;
+}
+/**
+ * keep: 표준 출력이 NUL 로 끝나는 기록의 목록(-z)일 때, 읽으면서 참인 기록만(NUL 까지) 남긴다. 상한도 남긴 것에만 센다. 던지지 않는 함수여야 한다.
+ * 추적 파일이 수만 개라 목록은 상한을 넘지만 찾는 것은 몇 줄뿐인 읽기에 쓴다.
+ */
+export type GitSpawn = (argv: string[], options: { timeoutMs: number; env: Record<string, string>; input?: string; keep?: (record: string) => boolean }) => Promise<GitResult>;
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 
 /** 명령 하나를 새 프로세스 묶음으로 띄워 표준 출력·오류를 따로 읽는다. 시간이 다 되면 묶음째 SIGKILL(devtools.runCommand 와 같은 방식). */
-export const spawnGit: GitSpawn = async (argv, { timeoutMs, env, input }) => {
+export const spawnGit: GitSpawn = async (argv, { timeoutMs, env, input, keep }) => {
   let child: ReturnType<typeof Bun.spawn>;
   try { child = Bun.spawn(argv, { env, stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", detached: true }); }
   catch { return { code: -1, stdout: "", stderr: "spawn failed", timedOut: false }; }
   if (input !== undefined) {
     try { const sink = child.stdin as import("bun").FileSink; sink.write(input); await sink.end(); } catch { /* 이미 끝났다 */ }
   }
-  const read = async (stream: ReadableStream<Uint8Array>) => {
-    const chunks: Buffer[] = []; let size = 0;
+  let truncated = false;
+  const read = async (stream: ReadableStream<Uint8Array>, onCut?: () => void, only?: (record: string) => boolean) => {
+    const chunks: Buffer[] = []; let size = 0, rest = Buffer.alloc(0);
+    const take = (bytes: Uint8Array) => {
+      if (size < OUTPUT_LIMIT) { chunks.push(Buffer.from(bytes)); size += bytes.length; }
+      else if (bytes.length) onCut?.();
+    };
     const reader = stream.getReader();
     try {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        if (size < OUTPUT_LIMIT) { chunks.push(Buffer.from(value)); size += value.length; }
+        if (!only) { take(value); continue; }
+        rest = Buffer.concat([rest, value]);
+        let from = 0;
+        for (let end = rest.indexOf(0); end >= 0; from = end + 1, end = rest.indexOf(0, from)) {
+          if (only(rest.toString("utf8", from, end))) take(rest.subarray(from, end + 1));
+        }
+        rest = rest.subarray(from);
       }
     } catch { /* 읽기를 그만두었다 */ }
     return Buffer.concat(chunks).toString("utf8");
@@ -160,12 +179,12 @@ export const spawnGit: GitSpawn = async (argv, { timeoutMs, env, input }) => {
   let timedOut = false, timer: ReturnType<typeof setTimeout> | undefined;
   const kill = () => { try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* 이미 끝났다 */ } } };
   const deadline = new Promise<void>(done => { timer = setTimeout(() => { timedOut = true; kill(); done(); }, timeoutMs); });
-  const outputs = Promise.all([read(child.stdout as ReadableStream<Uint8Array>), read(child.stderr as ReadableStream<Uint8Array>)]);
+  const outputs = Promise.all([read(child.stdout as ReadableStream<Uint8Array>, () => { truncated = true; }, keep), read(child.stderr as ReadableStream<Uint8Array>)]);
   await Promise.race([child.exited.then(() => outputs), deadline]);
   clearTimeout(timer);
   const [stdout, stderr] = timedOut ? ["", ""] : await outputs;
   const code = timedOut ? -1 : await child.exited;
-  return { code, stdout, stderr, timedOut };
+  return { code, stdout, stderr, timedOut, ...(truncated && !timedOut ? { truncated: true as const } : {}) };
 };
 
 /** git 에 넘길 환경: GIT_*·SSH_ASKPASS 등 제거, GIT_TERMINAL_PROMPT=0. 읽기 명령에는 GIT_OPTIONAL_LOCKS=0(팀장의 index.lock 과 다투지 않게). */
@@ -221,9 +240,9 @@ export class WorktreeGit {
   }
 
   /** `git -C <dir> <args>`. read 면 GIT_OPTIONAL_LOCKS=0. 실패해도 던지지 않는다(code 를 본다). */
-  run(dir: string, args: string[], options: { timeoutMs?: number; read?: boolean; input?: string; env?: Record<string, string> } = {}): Promise<GitResult> {
+  run(dir: string, args: string[], options: { timeoutMs?: number; read?: boolean; input?: string; env?: Record<string, string>; keep?: (record: string) => boolean } = {}): Promise<GitResult> {
     const env = { ...gitEnv(this.env, options.read !== false), ...options.env };
-    return this.spawn([this.bin, "-C", dir, ...args], { timeoutMs: options.timeoutMs ?? WT_TIMEOUTS.other, env, ...(options.input !== undefined ? { input: options.input } : {}) });
+    return this.spawn([this.bin, "-C", dir, ...args], { timeoutMs: options.timeoutMs ?? WT_TIMEOUTS.other, env, ...(options.input !== undefined ? { input: options.input } : {}), ...(options.keep ? { keep: options.keep } : {}) });
   }
 
   /** 실패한 git 의 원문은 서버 기록에만. */

@@ -866,6 +866,12 @@ export class Orchestrator implements OrchestratorApi {
       draft: async member => { const runner = this.runners.get(this.backendOf(member)); return runner instanceof CoreRunner ? runner.unsentDraft(this.runnerMember(member, this.store.requireProject(member.projectId))) : null; },
       clear: async (member, expected) => { const runner = this.runners.get(this.backendOf(member)); return runner instanceof CoreRunner ? runner.clearDraft(this.runnerMember(member, this.store.requireProject(member.projectId)), expected) : "changed"; },
       asked: decision => this.notifyInbox(textRef("notice.decision.title", { name: decision.who }), decision.title),
+      stuck: (member, id) => {
+        const ref = textRef("chat.draft_stuck", { name: member.name });
+        const message = this.store.createMessage({ id, projectId: member.projectId, memberId: member.id, who: "시스템", kind: "막힘", text: ref });
+        this.noteMemberAlert(member, ref, true);
+        this.notifyInbox(message.title, message.body);
+      },
       cleared: memberId => void this.recheckMemberDelivery(memberId),
     });
     this.store.setBuildWait(memberId => this.builds.waitOf(memberId));

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { DRAFT_ASK_MS, type DraftClear } from "../server/cards/draft-clear.ts";
 import type { CoreRunner } from "../server/runner/core.ts";
-import type { RunnerMember } from "../server/runner/types.ts";
+import type { RunnerMember, UnsentDraft } from "../server/runner/types.ts";
 import { serverCards } from "../server/server-cards.ts";
 import { coreSetup, type CoreEnv, type FakeCoreCall } from "./fixtures/core-harness.ts";
 
@@ -94,7 +94,51 @@ describe("카드", () => {
   }, 30_000);
 });
 
+const manual = (t: Env, action: "claim" | "release", id: string) => t.orch.terminalControl(t.m.id, action === "release" ? { action, leaseId: id } as never : { operationId: crypto.randomUUID(), expectedSessionGeneration: t.store.memberRevisions(t.m.id).sessionGeneration, claimId: id, action } as never) as Promise<{ leaseId: string }>;
+
+describe("지금 읽을 수 없거나 되살릴 수 없는 글", () => {
+  test("대표가 터미널을 쥔 동안에는 카드를 그대로 두고, 지우기를 눌러도 글이 바뀌었다고 하지 않는다", async () => {
+    const t = await setup();
+    await block(t); await later(t);
+    const id = cards(t)[0]!.decisionId;
+    const { leaseId } = await manual(t, "claim", crypto.randomUUID());
+    await later(t);
+    expect(cards(t)).toMatchObject([{ decisionId: id, state: "asked" }]);
+    await answer(t, "clear");
+    expect(cards(t)[0]).toMatchObject({ state: "failed", result: { pressed: false } });
+    expect(codes(t, t.m.id)).toContain("activity.draft_clear_busy");
+    expect(pressed(t)).toEqual([]);
+    // 놓은 뒤 글이 그대로면 다시 묻는다.
+    await manual(t, "release", leaseId);
+    await later(t);
+    expect(cards(t)).toHaveLength(2);
+  }, 30_000);
+
+  test("붙여넣은 글은 카드로 묻지 않고 터미널에서 정리해 달라고 한 번 알린다", async () => {
+    const t = await setup();
+    await block(t); await later(t); await answer(t, "keep");
+    t.core.setDraft(t.m.id, "이대로 고쳐 주세요 [Pasted text #1 +42 lines]");
+    await t.draftClear.check(clock += 1);
+    expect(t.draftClear.covers(t.member(t.m.id), t.store.listPending(t.m.id)[0]!)).toBe(false);
+    await later(t); await later(t);
+    expect(cards(t)).toHaveLength(1);
+    const stuck = t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.kind === "막힘");
+    expect(stuck).toHaveLength(1);
+    expect(`${stuck[0]!.title} ${stuck[0]!.body}`).toContain("붙여넣은 글이나 긴 글이 남아 있는데");
+    expect(t.draftClear.covers(t.member(t.m.id), t.store.listPending(t.m.id)[0]!)).toBe(true);
+    expect(pressed(t)).toEqual([]);
+  }, 30_000);
+});
+
 describe("지우기", () => {
+  test("지운 글은 줄을 나눈 그대로, 자르지 않고 남긴다", async () => {
+    const t = await setup(), long = ["첫 줄은 이렇게", "둘째 줄은 " + "나".repeat(60), "셋째 줄"].join("\n");
+    clearOnKey(t);
+    await block(t, long); await later(t); await answer(t, "clear");
+    expect(cards(t)[0]!.state).toBe("done");
+    expect(t.store.listActivity(t.m.id, 100).find(a => a.textCode === "activity.draft_cleared")!.text).toContain(long);
+  }, 30_000);
+
   test("지우고 이어서: ctrl+c 한 번, 지운 글은 활동에 남고 기다리던 일이 들어간다", async () => {
     const t = await setup();
     clearOnKey(t);
@@ -130,7 +174,7 @@ describe("지우기", () => {
   test("일하는 중이거나 대표가 터미널을 쥐고 있으면 누르지 않는다. 다른 터미널이면 바뀐 것이다", async () => {
     const t = await setup();
     t.core.setDraft(t.m.id, TEXT);
-    const draft = (await runner(t).unsentDraft(asRunner(t)))!;
+    const draft = (await runner(t).unsentDraft(asRunner(t))) as UnsentDraft;
     expect(draft).toMatchObject({ text: TEXT, terminalId: t.member(t.m.id).paneId! });
     expect(await runner(t).clearDraft(asRunner(t), { ...draft, hash: "다른 지문" })).toBe("changed");
     expect(await runner(t).clearDraft(asRunner(t), { ...draft, terminalId: "t_other" })).toBe("changed");
@@ -144,10 +188,19 @@ describe("지우기", () => {
     expect(pressed(t)).toEqual([]);
   }, 30_000);
 
+  test("붙여넣은 글·그림·아주 긴 글은 확인을 거쳐도 지우지 않는다", async () => {
+    const t = await setup();
+    for (const text of ["앞말 [Pasted text #1 +42 lines]", "[Image #2] 이 화면처럼", "가".repeat(2_001)]) {
+      t.core.setDraft(t.m.id, text);
+      expect(await runner(t).clearDraft(asRunner(t), (await runner(t).unsentDraft(asRunner(t))) as UnsentDraft)).toBe("busy");
+    }
+    expect(pressed(t)).toEqual([]);
+  }, 30_000);
+
   test("키를 보낸 결과를 모르면 unknown, 가지 않은 것이 확실하면 busy", async () => {
     const t = await setup();
     t.core.setDraft(t.m.id, TEXT);
-    const draft = (await runner(t).unsentDraft(asRunner(t)))!;
+    const draft = (await runner(t).unsentDraft(asRunner(t))) as UnsentDraft;
     t.core.intercept((call: FakeCoreCall) => call.method === "terminal.keys" ? { error: { kind: "busy", message: "가짜 거절" } } : undefined);
     expect(await runner(t).clearDraft(asRunner(t), draft)).toBe("busy");
     t.core.intercept((call: FakeCoreCall) => call.method === "terminal.keys" ? "drop" : undefined);

@@ -744,6 +744,7 @@ export const SERVER_TEXTS = {
   "card.draft_clear.option_clear": { ko: "지우고 이어서", en: "Clear it and continue" },
   "card.draft_clear.option_keep": { ko: "그대로 두기", en: "Leave it" },
   "card.draft_clear_gone": { ko: "입력창의 글이 없어지거나 바뀌어 닫았습니다", en: "Closed because the text in the input box is gone or has changed" },
+  "chat.draft_stuck": { ko: "{name}에게 지시가 못 들어가고 있어요. 터미널 입력창에 붙여넣은 글이나 긴 글이 남아 있는데, 앱에서 지우면 되살릴 수 없어서 그대로 두었어요. 터미널에서 그 글을 보내거나 지우면 이어서 들어가요.", en: "Instructions can't reach {name}. Pasted or long text is left in the terminal's input box, and it was left alone because it couldn't be recovered if the app cleared it. Send or clear that text in the terminal and they will go in." },
   "activity.draft_cleared": { ko: "입력창에 남아 있던 글을 지우고 기다리던 전달을 이어 넣습니다. 지운 글: {text}", en: "Cleared the text left in the input box; waiting deliveries continue. Cleared text: {text}" },
   "activity.draft_clear_busy": { ko: "지금은 입력창의 글을 지울 수 없어 그대로 두었습니다(일하는 중이거나 터미널을 직접 조작하는 중)", en: "The text in the input box was left as is because it can't be cleared right now (working, or the terminal is under manual control)" },
   "activity.draft_clear_unknown": { ko: "입력창의 글을 지웠는지 확인하지 못했습니다. 터미널에서 확인해 주세요", en: "Couldn't confirm that the text in the input box was cleared. Check the terminal" },

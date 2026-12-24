@@ -50,6 +50,15 @@ const INPUT_HINTS = [
   /^Press up to select a queued message(?: to edit, or Enter to send them now|, then Enter to edit it)$/,
 ];
 
+const DRAFT_KEEP_MAX = 2_000;
+/**
+ * 입력칸의 이 글을 지워도 잃는 것이 없는가. 긴 붙여넣기와 그림은 화면에 `[Pasted text #1 +42 lines]`·`[Image #1]` 표시만 있어 내용을 남겨 둘 수 없고,
+ * 아주 긴 글은 화면에 다 보이지 않을 수 있다. 표시는 칸 너비로 접히므로 공백을 빼고 본다.
+ */
+export function draftKeepable(text: string): boolean {
+  return text.length <= DRAFT_KEEP_MAX && !/\[(?:Pastedtext|Image|(?:\.{3}|…)?Truncatedtext)#\d+/i.test(text.replace(/\s+/g, ""));
+}
+
 /**
  * Claude 입력칸에 친 글. 두 가로줄 사이의 `❯`(또는 `>`) 줄부터 읽는다. 빈 문자열이면 비었다.
  * null 은 입력칸을 못 찾음(승인 창·선택 창·다른 프로그램).

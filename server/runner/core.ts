@@ -14,7 +14,7 @@ import { claudeAccountSwitch, claudeFolderTrust, codexFolderTrust, looksLikeFold
 import { cleanText, clipUtf16 } from "../text.ts";
 import { defaultGeminiHome } from "../config.ts";
 import { childEnv, GEMINI_REMOTE_ENV } from "./env.ts";
-import { claudeBusyReason, claudeQuietScreen, inputText, screenContextPct } from "./claude-screen.ts";
+import { claudeBusyReason, claudeQuietScreen, draftKeepable, inputText, screenContextPct } from "./claude-screen.ts";
 import { GEMINI_FOLDER_TRUST_CODE, GEMINI_SELECTED_OPTION, GEMINI_SETUP_CODE, GEMINI_SETUP_NOTE, geminiDraft, geminiFolderTrust, geminiMcpPanel, geminiRetry, geminiSetupBlocked, geminiTurnToStop } from "./gemini-screen.ts";
 import { geminiStatusPath, readGeminiStatus, type GeminiStatusRecord } from "./gemini-status.ts";
 import { clearGeminiTurn, geminiHookEventsDir, geminiHookLastWrite, geminiHooksRecordTurns, geminiTurnWatch, parseGeminiHookLine, readGeminiDeliveryEvidence, readGeminiHookConversation, readGeminiTurnStop, type GeminiHookConversationWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./gemini-hooks.ts";
@@ -2606,22 +2606,22 @@ export class CoreRunner implements FullRunner {
   private canClearInput(track: Track, terminal: CoreTerminal): boolean {
     return !this.manualLease(track.member.id) && this.methods.has("terminal.keys") && !this.claudeLingers(track, terminal) && ["idle", "done"].includes(this.stateOf(track, terminal) ?? "");
   }
-  /** 0.4.0(S12, A-8): Claude 입력칸에 남은 글을 읽는다. 키를 누르지 않는다. 비었거나 알아볼 수 없으면 null. */
-  async unsentDraft(member: RunnerMember): Promise<UnsentDraft | null> {
+  /** 0.4.0(S12, A-8): Claude 입력칸에 남은 글을 읽는다. 키를 누르지 않는다. 비었으면 "empty", 지금 읽을 수 없으면(직접 조작 중·승인 창·연결 끊김) null. */
+  async unsentDraft(member: RunnerMember): Promise<UnsentDraft | "empty" | null> {
     const track = this.tracks.get(member.id);
     if (!track || providerFor(track.member) !== "claude" || this.manualLease(member.id)) return null;
     this.assertMember(track, member);
     const terminal = await this.refresh(track);
     return terminal.state === "live" ? this.readUnsent(terminal) : null;
   }
-  private async readUnsent(terminal: CoreTerminal): Promise<UnsentDraft | null> {
+  private async readUnsent(terminal: CoreTerminal): Promise<UnsentDraft | "empty" | null> {
     const text = inputText((await this.call<{ text: string }>("terminal.read", { terminal: terminal.address, lines: 0 })).text);
     // 칸 너비로 접힌 줄은 창 크기에 따라 달라지므로 공백을 빼고 견준다.
-    return text ? { terminalId: terminal.address, text, hash: createHash("sha256").update(text.replace(/\s+/g, "")).digest("hex") } : null;
+    return text ? { terminalId: terminal.address, text, hash: createHash("sha256").update(text.replace(/\s+/g, "")).digest("hex") } : text === "" ? "empty" : null;
   }
   /**
    * 0.4.0(S12, A-8): 대표가 카드에서 지우라고 한 글을 지운다. 화면을 다시 읽어 그 글 그대로일 때만 ctrl+c 를 한 번 누른다. 결과를 모르면 다시 누르지 않는다
-   * (빈 칸의 두 번째 ctrl+c 는 Claude 를 끝낼 수 있다). busy: 지금은 누를 수 없다(일하는 중·직접 조작·뒤 작업). 키는 가지 않았다.
+   * (빈 칸의 두 번째 ctrl+c 는 Claude 를 끝낼 수 있다). busy: 지금은 누를 수 없다(일하는 중·직접 조작·뒤 작업·읽을 수 없는 화면·지우면 되살릴 수 없는 글). 키는 가지 않았다.
    */
   async clearDraft(member: RunnerMember, expected: { terminalId: string; hash: string }): Promise<ClearDraftResult> {
     let release: () => void;
@@ -2635,7 +2635,9 @@ export class CoreRunner implements FullRunner {
       if (terminal.state !== "live" || terminal.address !== expected.terminalId) return "changed";
       if (!this.canClearInput(track, terminal)) return "busy";
       const { epoch } = track, draft = await this.readUnsent(terminal);
-      if (draft?.hash !== expected.hash) return "changed";
+      if (!draft) return "busy";
+      if (draft === "empty" || draft.hash !== expected.hash) return "changed";
+      if (!draftKeepable(draft.text)) return "busy";
       this.validateTrack(track);
       if (track.terminal !== terminal || track.epoch !== epoch || !this.canClearInput(track, terminal)) return "busy";
       this.bump(track);

@@ -761,7 +761,8 @@ export class SecretaryFlows {
       throw new ApiError(400, `결재 답의 근거는 이 프로젝트에서 대표가 쓴 대화 글이어야 합니다: ${input.sourceMessageId}`, "decision_answer_source_invalid");
     }
     this.requireAnswerWords(source, input);
-    this.refuseNod(source, decision, input);
+    // 세우는 것은 답이 아니다. 브리핑 뒤의 '기다려'까지 물리치면 추천안으로 먼저 하는 일이 그대로 시작된다. 좋다는 맞장구로는 세우지 않는다.
+    if (!input.hold || ["yes", "thanks"].includes(nodOf(source.body) ?? "")) this.refuseNod(source, decision, input);
     if (Date.now() - Date.parse(source.at) > DECISION_ANSWER_SOURCE_MS) throw new ApiError(409, "12시간이 지난 대표 글은 결재 답의 근거로 쓸 수 없습니다. 대표에게 다시 물으세요", "decision_answer_source_stale");
     if (input.hold) {
       if (input.choice || input.note || input.items) throw new ApiError(400, ERROR_CODES.decision_hold_alone.ko, "decision_hold_alone");

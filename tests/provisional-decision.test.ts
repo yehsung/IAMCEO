@@ -716,6 +716,28 @@ describe("기다리게 하기", () => {
     expect(t.card(id).status).toBe("open");
   });
 
+  test("브리핑 뒤의 맞장구는 추천안으로 먼저 하는 일을 확정하지 않고, '기다려'는 결재가 여럿이어도 세운다", async () => {
+    const t = await setup({ secretary: true }), id = (await t.ask()).decision.id, secretary = t.store.getSecretary(t.project.id)!;
+    await t.ask({ title: "버튼 색", options: [{ k: "b", label: "파랑" }, { k: "r", label: "빨강" }], rec: "b" });
+    const brief = (title: string) => {
+      const said = t.store.createMessage({ projectId: t.project.id, memberId: secretary.id, who: secretary.name, kind: "알림", body: `오늘 정해 주실 건 ${title}이에요.` });
+      t.store.db.query("INSERT OR REPLACE INTO secretary_openers (id, project_id, kind, key, local_date, state, facts_json, message_id, created_at, updated_at) VALUES ('op_1', ?, 'briefing', '2026-12-24', '2026-12-24', 'sent', ?, ?, 1, 1)")
+        .run(t.project.id, JSON.stringify({ at: 1, decide: t.store.listOpenDecisions(t.project.id).map(d => d.id) }), said.id);
+    };
+    const reply = async (body: string, args: Record<string, unknown>) => {
+      brief("두 가지"); await Bun.sleep(2);
+      const said = t.store.createMessage({ projectId: t.project.id, mine: true, who: "나", kind: "나", body });
+      return (await t.call(secretary, "decision_answer", { decision_id: id, source_message_id: said.id, ...args })).isError ?? false;
+    };
+    for (const body of ["응", "그렇게 해 줘"]) {
+      expect(await reply(body, { choice: "new" })).toBe(true);
+      expect(await reply(body, { hold: true })).toBe(true);
+    }
+    expect(t.card(id)).toMatchObject({ status: "open", provisional: { state: "waiting" } });
+    expect(await reply("기다려", { hold: true })).toBe(false);
+    expect(t.card(id)).toMatchObject({ status: "open", provisional: { state: "held" } });
+  });
+
   test("도구의 칸은 켠 프로젝트에만 있다", async () => {
     const t = await setup({ secretary: true }), secretary = t.store.getSecretary(t.project.id)!;
     const keys = (member: Member, name: string) => Object.keys((listAgentTools(member, t.orch).find(x => x.name === name)!.inputSchema as { properties: object }).properties);

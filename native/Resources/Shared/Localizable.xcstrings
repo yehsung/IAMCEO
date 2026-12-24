@@ -1,12 +1,32 @@
 {
   "sourceLanguage" : "ko",
   "strings" : {
+    "%@ → %@, 미리 볼 수 없는 파일이에요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ → %2$@. No preview for this file."
+          }
+        }
+      }
+    },
     "%@%@ 지금 하는 작업 하나가 끝나면 읽어요" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@%2$@ will read it once the current step finishes"
+          }
+        }
+      }
+    },
+    "%@, 미리 볼 수 없는 파일이에요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. No preview for this file."
           }
         }
       }
@@ -29,6 +49,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@: git hooks are back on. You may need to install the hooks again (%2$@)."
+          }
+        }
+      }
+    },
+    "%@: 같은 파일 %lld개를 고치고 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: editing %2$lld of the same files"
+          }
+        }
+      }
+    },
+    "%@: 파일 %lld개가 겹쳐 충돌할 수 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$lld files overlap and may conflict"
+          }
+        }
+      }
+    },
+    "%@의 변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@'s changes"
           }
         }
       }
@@ -93,12 +143,82 @@
         }
       }
     },
+    "%lld줄 늘고 %lld줄 빠짐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld added, %2$lld removed"
+          }
+        }
+      }
+    },
+    "%lld줄 늘어남" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld lines added"
+          }
+        }
+      }
+    },
+    "%lld줄 빠짐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld lines removed"
+          }
+        }
+      }
+    },
+    "5MB가 넘어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over 5 MB"
+          }
+        }
+      }
+    },
     "GitHub 연결" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "GitHub"
+          }
+        }
+      }
+    },
+    "GitHub에 올렸어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploaded to GitHub"
+          }
+        }
+      }
+    },
+    "GitHub에 올리는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploading to GitHub"
+          }
+        }
+      }
+    },
+    "GitHub에 올리지 못했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't upload to GitHub"
           }
         }
       }
@@ -189,12 +309,102 @@
         }
       }
     },
+    "고치기 전" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Before"
+          }
+        }
+      }
+    },
+    "고치기 전 그림" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image before"
+          }
+        }
+      }
+    },
+    "고친 뒤" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After"
+          }
+        }
+      }
+    },
+    "고친 뒤 그림" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image after"
+          }
+        }
+      }
+    },
     "곧 추천안으로 먼저 시작해요. 나중에 바꿀 수 있어요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "It will start with the recommendation soon. You can change it later."
+          }
+        }
+      }
+    },
+    "그 밖의 파일 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld other files"
+          }
+        }
+      }
+    },
+    "그 줄을 찾지 못해 함께 보내지 않아요. 복사해 새 줄에 남겨 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Their lines are gone, so they won't be sent. Copy them to a new line."
+          }
+        }
+      }
+    },
+    "그대로" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unchanged"
+          }
+        }
+      }
+    },
+    "그림을 보일 수 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't show this image"
+          }
+        }
+      }
+    },
+    "그사이 파일이 바뀌어 보내지 않았어요. 의견의 위치를 보고 다시 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files changed, so nothing was sent. Check where your comments are, then send again."
           }
         }
       }
@@ -219,6 +429,16 @@
         }
       }
     },
+    "기준 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Based on %@"
+          }
+        }
+      }
+    },
     "끄면 총괄·팀장이 매번 읽는 도구 목록이 줄어 토큰을 아낍니다. 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 엽니다." : {
       "comment" : "0.2.13 프로젝트 설정 › AI 팀에 싣는 개인 도구(12-11 토큰 사용 실측)",
       "localizations" : {
@@ -236,6 +456,26 @@
         }
       }
     },
+    "누구의 변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whose changes"
+          }
+        }
+      }
+    },
+    "늘어난 줄 %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added line %1$@: %2$@"
+          }
+        }
+      }
+    },
     "다른 것을 고르면 되돌리고 다시 해요." : {
       "localizations" : {
         "en" : {
@@ -246,12 +486,32 @@
         }
       }
     },
+    "다른 저장소를 가리키는 폴더예요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder points to another repository."
+          }
+        }
+      }
+    },
     "다른 프로젝트의 팀원" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "A teammate in another project"
+          }
+        }
+      }
+    },
+    "다음 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next file"
           }
         }
       }
@@ -292,6 +552,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Splits what you asked for into items and sends the work back if any are missing."
+          }
+        }
+      }
+    },
+    "데이터베이스 구조를 바꿔요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes the database structure"
           }
         }
       }
@@ -373,6 +643,16 @@
         }
       }
     },
+    "미리 볼 수 없는 파일이에요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No preview for this file."
+          }
+        }
+      }
+    },
     "바꾸지 못했습니다. 잠시 뒤 다시 시도해 주세요." : {
       "comment" : "0.2.13 점검표 '개발 도구'의 단추(설정 › AI 모델 › 실행 환경)",
       "localizations" : {
@@ -429,6 +709,146 @@
         }
       }
     },
+    "바뀌지 않은 %lld줄" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld unchanged lines"
+          }
+        }
+      }
+    },
+    "바뀐 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed files"
+          }
+        }
+      }
+    },
+    "바뀐 파일 %lld개 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View %lld changed files"
+          }
+        }
+      }
+    },
+    "바뀐 파일 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View changed files"
+          }
+        }
+      }
+    },
+    "바뀐 파일을 읽는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading changed files"
+          }
+        }
+      }
+    },
+    "바뀐 파일이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No changed files"
+          }
+        }
+      }
+    },
+    "바뀜" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed"
+          }
+        }
+      }
+    },
+    "반영하는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merging"
+          }
+        }
+      }
+    },
+    "반영하지 못했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't merge"
+          }
+        }
+      }
+    },
+    "반영할 변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes to merge"
+          }
+        }
+      }
+    },
+    "반영했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged"
+          }
+        }
+      }
+    },
+    "방금 바뀌었어요. 새로 고쳐 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This just changed. Refresh to see the latest."
+          }
+        }
+      }
+    },
+    "변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes"
+          }
+        }
+      }
+    },
+    "변경을 읽는 데 오래 걸려요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading the changes is taking too long."
+          }
+        }
+      }
+    },
     "보낸 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요." : {
       "localizations" : {
         "en" : {
@@ -445,6 +865,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Check exact wording"
+          }
+        }
+      }
+    },
+    "보낸 의견" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent comments"
+          }
+        }
+      }
+    },
+    "브랜치 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Branch %@"
+          }
+        }
+      }
+    },
+    "비밀 값으로 보이는 글 %lld곳을 가렸어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld possible secrets are hidden."
+          }
+        }
+      }
+    },
+    "비밀 값이 들어 있을 수 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "May contain secrets"
+          }
+        }
+      }
+    },
+    "비밀 값이 있을 수 있어 내용은 숨겼어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file may contain secrets, so its contents are hidden."
           }
         }
       }
@@ -515,6 +985,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Building"
+          }
+        }
+      }
+    },
+    "빠진 줄 %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed line %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "새 파일" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New file"
           }
         }
       }
@@ -643,12 +1133,32 @@
         }
       }
     },
+    "설치하는 패키지가 바뀌어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes installed packages"
+          }
+        }
+      }
+    },
     "시킨 일 빠짐 확인" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Check for missed work"
+          }
+        }
+      }
+    },
+    "실행 환경 설정이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Environment settings"
           }
         }
       }
@@ -663,12 +1173,82 @@
         }
       }
     },
+    "아직 보내지 않음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not sent yet"
+          }
+        }
+      }
+    },
+    "아직 올리지 않은 변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not pushed yet"
+          }
+        }
+      }
+    },
+    "아직 커밋하지 않은 변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not committed yet"
+          }
+        }
+      }
+    },
+    "아직 커밋하지 않은 파일 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld files not committed yet"
+          }
+        }
+      }
+    },
+    "앞 이름 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was %@"
+          }
+        }
+      }
+    },
+    "어디까지 볼지" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What to include"
+          }
+        }
+      }
+    },
     "여러 팀이 동시에 빌드해 Mac이 느려지고 휴대폰 연결이 끊기는 것을 막아요. 이 Mac의 모든 프로젝트에 적용돼요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keeps several teams from building at once, which slows the Mac down and drops your phone's connection. Applies to every project on this Mac."
+          }
+        }
+      }
+    },
+    "여러 팀장이 같은 폴더를 써서 누가 바꿨는지 나눌 수 없어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Several team leads share this folder, so changes can't be split by person."
           }
         }
       }
@@ -683,12 +1263,102 @@
         }
       }
     },
+    "왼쪽에서 파일을 고르세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a file on the left"
+          }
+        }
+      }
+    },
+    "위치가 바뀐 의견 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld comments that lost their line"
+          }
+        }
+      }
+    },
+    "의견 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld comments"
+          }
+        }
+      }
+    },
+    "의견 %lld개 보내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send %lld comments"
+          }
+        }
+      }
+    },
+    "의견 고치기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit comment"
+          }
+        }
+      }
+    },
+    "의견 남기기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add comment"
+          }
+        }
+      }
+    },
+    "의견 받는 이" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send comments to"
+          }
+        }
+      }
+    },
     "이 Mac에서 도는 무거운 빌드" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Heavy builds on this Mac"
+          }
+        }
+      }
+    },
+    "이 줄에 남길 의견" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment on this line"
+          }
+        }
+      }
+    },
+    "이 지시가 바꾼 것" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed by this instruction"
           }
         }
       }
@@ -724,6 +1394,46 @@
         }
       }
     },
+    "이름이 바뀌었어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renamed"
+          }
+        }
+      }
+    },
+    "이어서 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more"
+          }
+        }
+      }
+    },
+    "이제 바뀐 파일이 아니에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is no longer changed"
+          }
+        }
+      }
+    },
+    "이제 볼 수 없는 변경이에요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These changes are no longer available."
+          }
+        }
+      }
+    },
     "일하기 전 파일을 남겨 두고 필요하면 되돌려요" : {
       "localizations" : {
         "en" : {
@@ -744,6 +1454,16 @@
         }
       }
     },
+    "일하는 중: %@. 더 바뀔 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working now: %@. This may still change."
+          }
+        }
+      }
+    },
     "일하는 중에도 메시지 전하기" : {
       "localizations" : {
         "en" : {
@@ -760,6 +1480,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatic checks"
+          }
+        }
+      }
+    },
+    "자동 검사·배포 설정이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CI or deployment settings"
+          }
+        }
+      }
+    },
+    "자동으로 만들어진 파일 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld generated files"
+          }
+        }
+      }
+    },
+    "작업 전체" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All of this work"
           }
         }
       }
@@ -797,6 +1547,36 @@
         }
       }
     },
+    "줄 %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Line %1$@: %2$@"
+          }
+        }
+      }
+    },
+    "줄을 누르면 의견을 남길 수 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a line to comment"
+          }
+        }
+      }
+    },
+    "지금 일하는 중이라 더 바뀔 수 있어요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Work is in progress, so this may still change."
+          }
+        }
+      }
+    },
     "지금 하는 작업 하나가 끝나면 읽어요" : {
       "localizations" : {
         "en" : {
@@ -813,6 +1593,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nothing is building or waiting right now."
+          }
+        }
+      }
+    },
+    "지난번에 반영한 변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last merge"
+          }
+        }
+      }
+    },
+    "지웠어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted"
           }
         }
       }
@@ -883,6 +1683,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Done with the recommendation."
+          }
+        }
+      }
+    },
+    "커밋 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld commits"
           }
         }
       }
@@ -9576,6 +10386,56 @@
         }
       }
     },
+    "파일 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld files"
+          }
+        }
+      }
+    },
+    "파일 종류가 바뀌었어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File type changed"
+          }
+        }
+      }
+    },
+    "파일이 너무 커서 여기까지만 보여요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is too large to show in full."
+          }
+        }
+      }
+    },
+    "파일이 많아 %lld개까지만 보여요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing only the first %lld files."
+          }
+        }
+      }
+    },
+    "파일이 바뀌어 의견의 위치를 확인하고 있어요. 새로 고친 뒤 다시 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files changed, so your comments need to be matched again. Refresh, then send."
+          }
+        }
+      }
+    },
     "폴더 열기" : {
       "comment" : "0.2.13 '파일:줄' 링크·에디터·터미널 앱으로 열기(Mac 설정 › 일반 › 이 기기)",
       "localizations" : {
@@ -15901,6 +16761,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Keep programs running"
+          }
+        }
+      }
+    },
+    "프로젝트 전체" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whole project"
+          }
+        }
+      }
+    },
+    "프로젝트 전체의 변경" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes in the whole project"
           }
         }
       }
@@ -24739,6 +25619,16 @@
         }
       }
     },
+    "한 번에 %lld개까지 보낼 수 있어요. 먼저 보낸 뒤 이어서 남겨 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can send up to %lld at a time. Send these first, then add more."
+          }
+        }
+      }
+    },
     "한꺼번에 돌릴 빌드" : {
       "localizations" : {
         "en" : {
@@ -24781,6 +25671,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "To-dos %lld"
+          }
+        }
+      }
+    },
+    "함께 일하던 때 바뀜" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed while others were working"
           }
         }
       }
@@ -25295,6 +26195,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Checking"
+          }
+        }
+      }
+    },
+    "확인할 것 %lld가지" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld things to check"
+          }
+        }
+      }
+    },
+    "확인할 것 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld to check"
           }
         }
       }

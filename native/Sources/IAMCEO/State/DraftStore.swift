@@ -134,6 +134,8 @@ final class DraftStore {
         var records: [String: Record] = [:]
         var memos: [String: String] = [:]
         var handoffs: [String: Handoff]?
+        /// 0.4.0: 바뀐 줄에 쓰는 중인 의견(ReviewDraft.storeKey 마다). 앞 판이 적은 파일에는 없다.
+        var reviews: [String: ReviewDraft]?
         /// 이 주소에서 마지막으로 확인한 서버의 ID. 같은 서버를 다른 주소로 붙으면 초안을 옮긴다.
         var serverID: String?
     }
@@ -148,6 +150,9 @@ final class DraftStore {
         get { _ = anyChange; return stored }
         set { let old = stored; stored = newValue; notify(from: old) }
     }
+
+    /// 줄 의견은 한 화면에서만 읽어 칸마다 나누지 않는다.
+    private var reviewChange = 0
 
     /// 한 칸을 읽는 화면에 알리는 번호. 값마다 따로 있어 글을 쳐도 첨부만 보는 화면은 다시 계산되지 않는다.
     @MainActor @Observable
@@ -192,6 +197,7 @@ final class DraftStore {
             if a?.revision != b?.revision || a?.generation != b?.generation
                 || a?.text.isEmpty != b?.text.isEmpty || a?.attachments.isEmpty != b?.attachments.isEmpty { mark.state += 1 }
         }
+        if Set(old.keys).union(stored.keys).contains(where: { old[$0]?.reviews != stored[$0]?.reviews }) { reviewChange += 1 }
         for (id, mark) in memoMarks {
             let a = old[id.namespace]?.memos[id.key], b = stored[id.namespace]?.memos[id.key]
             if (a == nil) != (b == nil) || !(a ?? "").utf8.elementsEqual((b ?? "").utf8) { mark.value += 1 }
@@ -279,9 +285,13 @@ final class DraftStore {
             for (id, memo) in host.memos where !memo.isEmpty && (here.memos[id] ?? "").isEmpty {
                 here.memos[id] = memo; rest.memos.removeValue(forKey: id)
             }
+            for (key, review) in host.reviews ?? [:] where here.reviews?[key] == nil {
+                here.reviews = (here.reviews ?? [:]).merging([key: review]) { mine, _ in mine }
+                rest.reviews?.removeValue(forKey: key)
+            }
             hosts[address] = rest
         }
-        guard !stamped || !moved.isEmpty || here.memos != (hosts[namespace]?.memos ?? [:]) else { return }
+        guard !stamped || !moved.isEmpty || here.memos != (hosts[namespace]?.memos ?? [:]) || here.reviews != hosts[namespace]?.reviews else { return }
         hosts[namespace] = here
         for key in moved { synchronizeEditors(snapshot(for: key)) }
         save()
@@ -518,6 +528,20 @@ final class DraftStore {
             !$0.text.isEmpty || !$0.attachments.isEmpty || !($0.uploadFailures ?? []).isEmpty
         }.count ?? 0)
             + memos.values.filter { !$0.isEmpty }.count
+            + (hosts[namespace]?.reviews ?? [:]).values.filter { !$0.notes.isEmpty }.count
+    }
+    func review(for key: String) -> ReviewDraft? {
+        _ = reviewChange
+        return stored[namespace]?.reviews?[key]
+    }
+    /// 의견이 하나도 남지 않으면 칸을 지운다.
+    func setReview(_ value: ReviewDraft?, for key: String) {
+        let kept = value.flatMap { $0.notes.isEmpty ? nil : $0 }
+        guard kept != stored[namespace]?.reviews?[key] else { return }
+        var reviews = hosts[namespace]?.reviews ?? [:]
+        reviews[key] = kept
+        hosts[namespace, default: Host()].reviews = reviews.isEmpty ? nil : reviews
+        saveSoon()
     }
     func memo(for decisionID: String) -> String? {
         _ = memoMark(namespace, decisionID).value

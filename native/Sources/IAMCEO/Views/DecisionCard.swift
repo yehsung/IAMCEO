@@ -107,6 +107,7 @@ struct DecisionCard: View {
                     }
                     if !decision.images.isEmpty { ImageStrip(images: decision.images) }
                     if let fileID = (latest ?? decision).fileId { FileChip(title: fileTitle) { onOpenFile(fileID) } }
+                    DecisionChangeLink(decision: latest ?? decision)
                     DecisionTextCheckLine(decision: latest ?? decision)
                     if let permission {
                         permissionArea(permission)

@@ -109,6 +109,7 @@ struct ProjectManageView: View {
     /// 0.4.0 프로젝트마다 고르는 기능. 불러온 값(base)과 고친 값. 서버가 아는 기능이 없거나 본사·샘플이면 둘 다 nil 이다(묶음이 없다).
     @State private var flowBase: ProjectFlow?
     @State private var flow: ProjectFlow?
+    @State private var changes = ChangesSummary()
     @FocusState private var nameFocused: Bool
     @FocusState private var cwdFocused: Bool
 
@@ -184,7 +185,8 @@ struct ProjectManageView: View {
                 }
                 if store.isDemo { InlineNotice(tone: .accent, icon: "eye", title: String(localized: "샘플에서는 프로젝트 이름을 바꾸거나 보관할 수 없습니다")) }
                 switch selection.mode {
-                case .rename, .settings: form
+                case .rename: form
+                case .settings: form; changesField
                 case .archive: archiveBody
                 case .restore:
                     explanation(String(localized: "프로젝트 목록에 다시 표시합니다. 보관 때문에 멈춘 전달이 있으면 기존 지시가 이어질 수 있습니다."))
@@ -227,7 +229,11 @@ struct ProjectManageView: View {
         .sheet(isPresented: $showFolderPicker) {
             FolderPickerView(initialPath: cwd.isEmpty ? nil : cwd) { cwd = $0 }
         }
-        .task { namespace = store.writeNamespace; await load() }
+        .task {
+            namespace = store.writeNamespace
+            await load()
+            if selection.mode == .settings, loaded { await changes.load(store, target: ChangesTarget(projectID: selection.projectID)) }
+        }
         .onChange(of: loaded) { _, ready in
             if ready && selection.mode == .rename { nameFocused = true }
         }
@@ -287,6 +293,15 @@ struct ProjectManageView: View {
             }
         }
         .disabled(!editable || succeeded)
+    }
+
+    /// 0.4.0: 이 프로젝트의 바뀐 파일. 보기만 하는 줄이라 설정이 잠겨도 열린다. git 저장소가 아니거나 옛 서버면 없다.
+    @ViewBuilder private var changesField: some View {
+        if store.serverFeatures.changes, let text = changes.text {
+            SetupField(String(localized: "바뀐 파일")) {
+                ChangesSummaryLink(text: text, target: ChangesTarget(projectID: selection.projectID), members: snapshot?.members ?? []).font(CEFont.body)
+            }
+        }
     }
 
     /// 0.2.13: Claude 총괄·팀장이 매 호출 읽는 도구 목록을 줄인다(12-11 실측: 개인 도구가 호출마다 2~3만 토큰). 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 연다.

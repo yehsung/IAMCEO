@@ -332,6 +332,7 @@ struct InlineDecisionCard: View {
             .accessibilityHint(InlineDecisionText.seeDetail)
             .layoutProbe("decision.inline.detail")
             provisionalLine
+            DecisionChangeLink(decision: decision)
             DecisionTextCheckLine(decision: decision)
             Group {
                 if let picked { VStack(spacing: 8) { phoneConfirm(picked) } } else { phoneChoices }
@@ -446,6 +447,7 @@ struct InlineDecisionCard: View {
                 .layoutProbe("decision.inline.warning")
             }
             provisionalLine
+            DecisionChangeLink(decision: decision)
             DecisionTextCheckLine(decision: decision)
             if decision.hasItems {
                 if let gist { Text(gist).font(CEFont.secondary).foregroundStyle(CE.ink2).lineSpacing(CELeading.secondary).lineLimit(3) }
@@ -555,6 +557,7 @@ struct InlineDecisionCard: View {
             }
             Text(decision.title).font(CEFont.meta).foregroundStyle(CE.ink2).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+            DecisionChangeLink(decision: decision)
             if decision.answeredItemCount > 0 { DecisionItemsAnswered(items: decision.items) }
             if decision.hasReanswerableItem { DecisionItemsChangeButton(decision: decision) }
             // 승인 카드는 왜 닫혔는지(화면이 바뀜·시간이 지남 등)를 보인다. 방금 보낸 답이 막혔으면 그 까닭이 먼저다.
@@ -743,6 +746,7 @@ struct DecisionAnswerSheet: View {
                     Task { await submit() }
                 }
             }
+            DecisionChangeLink(decision: decision)
             // 닫히는 시트 위에는 다른 시트를 띄울 수 없어, 이 시트가 다 닫힌 뒤에 연다.
             if !reanswer { DecisionTextCheckLine(decision: decision) { itemsAfterClose = $0; dismiss() } }
             if decision.hasItems {

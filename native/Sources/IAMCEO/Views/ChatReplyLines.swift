@@ -45,7 +45,7 @@ struct ChatReplyIndicators: View {
 
     /// 다시 셈하는 간격(초). 점 셋만 보이면 5초: 오래 걸리면 나오는 글과 멈추기가 늦지 않게.
     static func pace(secretary: Bool, wordy: Bool, shown: Bool, mac: Bool = isMac) -> TimeInterval {
-        guard secretary, !mac || shown else { return 30 }
+        guard secretary, shown else { return 30 }
         return mac && !wordy ? 5 : 1
     }
 }

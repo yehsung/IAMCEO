@@ -478,6 +478,9 @@ private final class FollowupMessagePosts: @unchecked Sendable {
         let first = await finish(Task { await store.sendMessage(text: "원문") })
         XCTAssertFalse(first)
         XCTAssertEqual(store.drafts.text(for: key), "")
+        // 서버에 없다고 확인되면 같은 ID 로 한 번 다시 보낸다. 그것도 닿지 않았으면 입력칸으로 돌려준다.
+        await finish(Task { await store.recoverWrites() })
+        XCTAssertEqual(store.drafts.text(for: key), "")
         await finish(Task { await store.recoverWrites() })
         XCTAssertEqual(store.drafts.text(for: key), "원문")
         let attempt = try XCTUnwrap(store.submissions?.messages(namespace: store.writeNamespace).first)
@@ -485,7 +488,7 @@ private final class FollowupMessagePosts: @unchecked Sendable {
         server.change { $0.dropMessage = false; $0.storeMessage = true }
         let retry = await finish(Task { await store.sendMessage(text: "원문") })
         XCTAssertTrue(retry)
-        XCTAssertEqual(server.read { $0.sentIDs }, [attempt.id, attempt.id])
+        XCTAssertEqual(server.read { $0.sentIDs }, [attempt.id, attempt.id, attempt.id])
         XCTAssertEqual(store.drafts.text(for: key), "")
         await network.close()
     }

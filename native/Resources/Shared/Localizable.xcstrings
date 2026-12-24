@@ -6658,6 +6658,22 @@
         }
       }
     },
+    "글 고르기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select Text"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트 선택"
+          }
+        }
+      }
+    },
     "글 넣기 (⌘↩)" : {
       "localizations" : {
         "ko" : {
@@ -9325,6 +9341,74 @@
         }
       }
     },
+    "맡겨 둔 글 %lld개가 이 기기에 남아 있습니다. 앱을 열어 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld message is still on this device. Open the app to check it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages are still on this device. Open the app to check them."
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "보내지 못한 메시지 %lld개가 이 기기에 남아 있습니다. 앱을 열어 확인해 주세요."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "맡겨 둔 글 %lld개가 이 기기에 남아 있습니다. 앱을 열면 이어서 보냅니다." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld message is still on this device. Open the app to send it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages are still on this device. Open the app to send them."
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "보내지 못한 메시지 %lld개가 이 기기에 남아 있습니다. 앱을 열면 이어서 보냅니다."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "맡기는 중" : {
       "localizations" : {
         "en" : {
@@ -11765,6 +11849,40 @@
         }
       }
     },
+    "보낼 글 %lld개 · 앞 글을 확인한 뒤 순서대로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld message waiting · Goes out once the previous one is confirmed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages waiting · Go out in order once the previous one is confirmed"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "보낼 메시지 %lld개 · 앞 메시지를 확인한 뒤 순서대로 보냅니다"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "보낼 글을 넣어 주세요." : {
       "comment" : "S(F1) 마지막으로 본 상태·연결되면 보낼 글. 빈 글을 대기열에 넣으려 할 때",
       "localizations" : {
@@ -12533,6 +12651,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not enough conversation to compact yet."
+          }
+        }
+      }
+    },
+    "앞 글을 확인하는 중 · 보내면 확인된 뒤 차례로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirming the previous message · This one goes out right after it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앞 메시지를 확인하는 중 · 보내면 확인된 뒤 차례로 전송됩니다"
+          }
+        }
+      }
+    },
+    "앞 글을 확인하면 %@에게 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Will go to %@ once the previous message is confirmed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앞 메시지가 확인되면 %@에게 보냅니다"
           }
         }
       }
@@ -15643,6 +15793,22 @@
         }
       }
     },
+    "아직 보내지 못한 글이 있습니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some messages haven't been sent yet"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 보내지 못한 메시지가 있습니다"
+          }
+        }
+      }
+    },
     "아직 보내지 않은 글이라 서버에는 아무것도 가지 않습니다." : {
       "comment" : "S(F1) 마지막으로 본 상태·연결되면 보낼 글. 대기열 글 지우기 확인 설명",
       "localizations" : {
@@ -16367,6 +16533,22 @@
         }
       }
     },
+    "앱이 열려 있고 서버에 연결되면 위에서부터 하나씩 보냅니다. 앱을 닫아 두면 보내지 않습니다. 보내기 전까지는 고치거나 지울 수 있습니다. 첨부는 연결된 뒤에 붙여 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages go out one at a time from the top while the app is open and connected. Nothing is sent while the app is closed. You can edit or delete them until then. Add attachments after you reconnect."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱이 열려 있고 서버에 연결되면 위에서부터 하나씩 보냅니다. 앱을 닫아 두면 보내지 않습니다. 보내기 전까지는 수정하거나 삭제할 수 있습니다. 첨부 파일은 연결된 뒤에 추가해 주세요."
+          }
+        }
+      }
+    },
     "약 %lld%% · %@ 추정" : {
       "localizations" : {
         "en" : {
@@ -16490,6 +16672,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter"
+          }
+        }
+      }
+    },
+    "여기부터 새 글" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New messages"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기부터 새 메시지"
           }
         }
       }
@@ -16793,17 +16991,6 @@
         }
       }
     },
-    "연결되면 보내기 (↩)" : {
-      "comment" : "S(F1) 마지막으로 본 상태·연결되면 보낼 글. Mac 보내기 단추의 도움말(연결을 기다리는 동안)",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send when connected (↩)"
-          }
-        }
-      }
-    },
     "연결되면 보내려던 글 %lld개도 지웁니다." : {
       "comment" : "S(F1) 마지막으로 본 상태·연결되면 보낼 글. 이 기기에서 나가기 확인 설명의 덧붙임",
       "localizations" : {
@@ -16884,6 +17071,40 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "연결되면 보낼 메시지 %lld개 · 보내는 중"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "연결되면 보낼 글 %lld개 · 앱을 열어 두면 순서대로 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld message to send when connected · Goes out while the app is open"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages to send when connected · Go out in order while the app is open"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "연결되면 보낼 메시지 %lld개 · 앱을 열어 두면 순서대로 보냅니다"
                 }
               }
             }
@@ -17188,6 +17409,22 @@
         }
       }
     },
+    "연결되지 않음 · 맡아 두었다가 앱이 열려 있을 때 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected · Held here and sent while the app is open"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결되지 않음 · 보관해 두었다가 앱이 열려 있을 때 보냅니다"
+          }
+        }
+      }
+    },
     "연결되지 않음 · 보내면 연결된 뒤 보냅니다" : {
       "comment" : "S(F1) 마지막으로 본 상태·연결되면 보낼 글. 입력칸 대상 옆의 조용한 안내",
       "localizations" : {
@@ -17323,6 +17560,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't disconnect."
+          }
+        }
+      }
+    },
+    "연결을 확인하는 중 · 보내면 연결된 뒤 보냅니다" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking the connection · Goes out once connected"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결을 확인하는 중 · 보내면 연결된 뒤 전송됩니다"
           }
         }
       }
@@ -19270,6 +19523,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "That message has already started sending or was deleted."
+          }
+        }
+      }
+    },
+    "이미 보낼 글에 넣어 두었습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This message is already waiting to be sent."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미 보낼 메시지에 넣어 두었습니다."
           }
         }
       }
@@ -23094,6 +23363,22 @@
         }
       }
     },
+    "첨부가 있는 글은 앞 글을 확인한 뒤에 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send messages with attachments after the previous one is confirmed."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "첨부가 있는 메시지는 앞 메시지를 확인한 뒤에 보내 주세요."
+          }
+        }
+      }
+    },
     "첨부가 있는 글은 연결된 뒤에 보내 주세요." : {
       "comment" : "S(F1) 마지막으로 본 상태·연결되면 보낼 글. 첨부가 있는 글을 대기열에 넣으려 할 때",
       "localizations" : {
@@ -25584,22 +25869,6 @@
         }
       }
     },
-    "프로젝트가 바뀌어 첨부 올리기를 취소했습니다" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "프로젝트가 바뀌어 첨부 파일 업로드를 취소했습니다"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The project changed, so the attachment upload was canceled"
-          }
-        }
-      }
-    },
     "프로젝트는 만들었지만 총괄을 띄우지 못했습니다" : {
       "localizations" : {
         "ko" : {
@@ -26428,6 +26697,26 @@
         }
       }
     },
+    "확인되면 %@에게 보내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to %@ once confirmed"
+          }
+        }
+      }
+    },
+    "확인되면 보내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send once confirmed"
+          }
+        }
+      }
+    },
     "확인된 승인 창을 보고 직접 승인하거나 거절합니다" : {
       "localizations" : {
         "en" : {
@@ -26464,13 +26753,18 @@
         }
       }
     },
-    "확인이 끝나면 이어서 보냅니다. 같은 글을 다시 보내지 않습니다." : {
-      "comment" : "S(F1) 마지막으로 본 상태·연결되면 보낼 글. 대기열 창 안내 설명",
+    "확인이 끝나면 이어서 보냅니다. 같은 글이 두 번 들어가지 않습니다." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sending continues once that is confirmed. The same message is never sent twice."
+            "value" : "Sending continues once that is confirmed. The same message is never delivered twice."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "확인이 끝나면 이어서 보냅니다. 같은 메시지가 두 번 들어가지 않습니다."
           }
         }
       }
@@ -38257,6 +38551,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sent"
+          }
+        }
+      }
+    },
+    "보냈지만 서버가 받았는지 아직 모릅니다. 확인되면 바뀌고, 받지 못했으면 다시 보냅니다. 글은 이 기기에 남아 있습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent, but the server hasn't confirmed it yet. This updates once it does. If it never arrived, it is sent again. The message is still on this device."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보냈지만 서버가 받았는지 아직 확인하지 못했습니다. 확인되면 표시가 바뀌고, 받지 못했으면 다시 보냅니다. 메시지는 이 기기에 남아 있습니다."
           }
         }
       }

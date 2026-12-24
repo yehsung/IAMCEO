@@ -296,7 +296,7 @@ struct RequestBoardList: View {
             .onChange(of: router.requestBoardFocusID, initial: true) { _, id in focus(id, proxy: proxy) }
             .onChange(of: panel.list) { _, _ in focus(router.requestBoardFocusID, proxy: proxy) }
         }
-        .task(id: store.requestBoardReloadKey) { await sync(force: false) }
+        .task(id: store.requestBoardTaskID) { await sync(force: false) }
     }
 
     /// 요약이 바뀌면 다시 읽는다(첫 번째는 바로, 그 뒤는 잇따른 바뀜을 묶으려고 0.25초 기다린다).

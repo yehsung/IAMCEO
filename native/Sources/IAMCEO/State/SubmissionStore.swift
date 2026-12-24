@@ -33,6 +33,17 @@ struct MessageSubmission: Codable, Sendable, Identifiable {
     /// 떴다)에 조회해 그 서버의 404 로 '접수 안 됨'을 정하지 않게 한다. 이 칸이 없던 판의 기록이면 nil(예전처럼 조회한다).
     var serverID: String?
     var serverHome: String?
+    /// 처음 서버로 보내기 시작한 때와, '접수 안 됨'을 확인하고 저절로 한 번 다시 보낸 때. 이 칸이 없던 판의 기록이면 nil.
+    var sentAt: Date?
+    var resentAt: Date?
+
+    /// 방금 보낸 글이 서버에 닿지 못한 것으로 밝혀졌으면 같은 ID 로 한 번만 저절로 다시 보낸다. 서버는 같은 ID 를 한 번만 받으므로
+    /// 늦게 도착한 첫 요청과 겹쳐도 글은 하나다. 오래된 글은 상황이 바뀌었을 수 있어 입력칸으로 돌려준다.
+    static let resendWindow: TimeInterval = 10 * 60
+    func resendsWhenAbsent(now: Date = Date()) -> Bool {
+        guard status == .notAccepted, failureDisposition == nil, resentAt == nil, let sentAt else { return false }
+        return (-60...Self.resendWindow).contains(now.timeIntervalSince(sentAt))
+    }
 
     var retainsFailedMessage: Bool {
         failureDisposition == .retained || (failureDisposition == nil && (status == .refused || status == .notAccepted))
@@ -78,7 +89,8 @@ struct TerminalSubmission: Codable, Sendable, Identifiable {
     }
 }
 
-/// Persists intent before any external write. Recovery only queries; it never submits or replays input.
+/// Persists intent before any external write. Terminal input is never replayed. A message proven absent (404) may be
+/// submitted once more with its original request ID (`beginResend`); the server keeps one message per ID.
 @MainActor @Observable
 final class SubmissionStore {
     private struct Input: Codable {
@@ -162,14 +174,25 @@ final class SubmissionStore {
     /// Call immediately before sending the returned immutable body. A crash from here requires a receipt query.
     /// Only an explicit v1 retry may bypass the query; it still returns the original ID and body.
     /// `serverID`·`serverHome` 은 보내는 서버의 신원(아는 것만 남긴다).
-    func beginMessage(id: String, allowUnconfirmedRetry: Bool = false, serverID: String? = nil, serverHome: String? = nil) throws -> SendMessageRequest {
+    func beginMessage(id: String, allowUnconfirmedRetry: Bool = false, serverID: String? = nil, serverHome: String? = nil,
+                      now: Date = Date()) throws -> SendMessageRequest {
         guard var attempt = state.messages[id], [.prepared, .notAccepted].contains(attempt.status)
                 || (attempt.status == .refused && attempt.retainsFailedMessage)
                 || (allowUnconfirmedRetry && attempt.status == .checking) else {
             throw SubmissionError.invalidTransition
         }
         attempt.status = .checking
+        // 대표가 직접 다시 보내면 새로 보낸 것으로 센다.
+        attempt.sentAt = now; attempt.resentAt = nil
         if serverID != nil || serverHome != nil { attempt.serverID = serverID; attempt.serverHome = serverHome }
+        try update { $0.messages[id] = attempt }
+        return attempt.request
+    }
+
+    /// '접수 안 됨'으로 밝혀진 글을 같은 ID·같은 내용으로 다시 보내기 시작한다. 한 글에 한 번뿐이고, 그 사실을 보내기 전에 저장한다.
+    func beginResend(id: String, now: Date = Date()) throws -> SendMessageRequest {
+        guard var attempt = state.messages[id], attempt.resendsWhenAbsent(now: now) else { throw SubmissionError.invalidTransition }
+        attempt.status = .checking; attempt.resentAt = now; attempt.failureReason = nil
         try update { $0.messages[id] = attempt }
         return attempt.request
     }

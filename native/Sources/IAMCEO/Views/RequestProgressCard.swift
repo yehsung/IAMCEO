@@ -446,7 +446,7 @@ struct RequestCardFeed: ViewModifier {
     @Environment(AppStore.self) private var store
     let active: Bool
     func body(content: Content) -> some View {
-        content.task(id: active ? store.requestBoardReloadKey : nil) {
+        content.task(id: active ? store.requestBoardTaskID : nil) {
             guard active, let key = store.requestBoardReloadKey, let project = store.selectedProjectID,
                   store.connectionStatus == .connected else { return }
             // 잇따른 바뀜을 묶는 0.25초 기다림은 같은 서버·프로젝트의 목록이 있을 때만(다른 프로젝트 목록이면 바로 읽어 비운다).

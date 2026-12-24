@@ -213,6 +213,10 @@ final class OfflineStateStore {
     /// 대기열 파일을 읽거나 쓰지 못한 까닭. 이 값이 있으면 대기열을 바꾸지 않는다(읽지 못한 파일을 빈 목록으로 덮지 않게).
     private(set) var persistenceError: String?
     @ObservationIgnored let enabled: Bool
+    /// 못 보낸 글의 기기 안 알림을 잡거나(nil 이면) 지운다. iPhone 의 진짜 앱만 넣는다(AppStore.init).
+    @ObservationIgnored var remind: ((OutboxReminder.Plan?) -> Void)?
+    /// 그 알림이 셀 글 수. 지금 서버와 프로젝트를 아는 AppStore 가 넣는다. 아직 가릴 수 없으면 nil 을 돌려주고, 잡아 둔 알림은 그대로 둔다.
+    @ObservationIgnored var reminderCount: (@MainActor (Date) -> OutboxReminder.Count?)?
     @ObservationIgnored private let directory: URL?
     @ObservationIgnored private let gate = OfflineFileGate()
     @ObservationIgnored private var epoch = 0
@@ -588,6 +592,19 @@ final class OfflineStateStore {
                 throw OutboxError.unavailable(error.localizedDescription)
             }
         }
+        let changed = outbox.items != next.items || outbox.paused != next.paused
         outbox = next
+        if changed { refreshReminder() }
+    }
+
+    /// 남은 글에 맞춰 알림을 다시 잡는다. 글이 바뀔 때와 앱을 떠날 때 부른다. 잠긴 기기에서 대기열을 읽지 못했으면 건드리지 않는다.
+    func refreshReminder(now: Date = Date()) {
+        guard persistenceError == nil, let remind else { return }
+        var count = OutboxReminder.Count(ready: outbox.items.filter { !$0.needsReview(now: now) }.count)
+        if let reminderCount, !outbox.items.isEmpty {
+            guard let judged = reminderCount(now) else { return }
+            count = judged
+        }
+        remind(OutboxReminder.plan(count, now: now))
     }
 }

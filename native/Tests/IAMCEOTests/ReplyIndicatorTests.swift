@@ -211,7 +211,8 @@ final class ReplyIndicatorTests: XCTestCase {
         }
         XCTAssertEqual(pace(), 1, "'12초'가 보일 때만 1초마다")
         XCTAssertEqual(pace(wordy: false), 5); XCTAssertEqual(pace(shown: false), 30); XCTAssertEqual(pace(false), 30)
-        XCTAssertEqual(pace(wordy: false, shown: false, mac: false), 1, "iPhone 은 그대로다")
+        XCTAssertEqual(pace(wordy: false, mac: false), 1, "iPhone 은 글자가 없어도 1초마다")
+        XCTAssertEqual(pace(shown: false, mac: false), 30, "iPhone 도 보이지 않으면 천천히")
     }
 
     func testDotsStayStillWithReduceMotionOrOffScreen() {

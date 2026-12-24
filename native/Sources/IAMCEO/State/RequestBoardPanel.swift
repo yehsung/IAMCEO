@@ -107,6 +107,12 @@ extension AppStore {
         return "\(base)|\(messages.last?.id ?? "-")|\(members)"
     }
 
+    /// 요청판 목록을 읽는 화면(대화 카드, 요청판)이 함께 쓰는 `.task` 의 id. 평소에는 열쇠 그대로다. 앞 읽기가 실패했으면 상태를 새로 받을 때마다
+    /// (30초쯤) 바뀌어 한 번씩 다시 읽는다. 상태를 받지 못하는 동안에는 바뀌지 않으므로 끊긴 채 되풀이하지 않는다.
+    var requestBoardTaskID: String? {
+        requestBoardReloadKey.map { "\($0)|\(requestBoard.error == nil ? 0 : resyncRevision)" }
+    }
+
     /// 요청판·요청 카드에서 글로 가기. 대표 글은 비서 칸, 팀 소식 기록·결과는 팀 소식 칸에서 찾는다(그 글이 다른 칸에 있으면
     /// ChatMessageFocus 가 그 칸으로 옮긴다). 고른 프로젝트 안에서만.
     func openRequestJump(_ jump: RequestJump, router: Router) {

@@ -95,6 +95,9 @@ private struct ChatConversation: View {
     @State private var glideRoomTask: Task<Void, Never>?
     /// 대화를 연 뒤 자리를 잡았는가. 여는 동안에는 움직임 없이 바로 맨 아래에 붙인다.
     @State private var settled = false
+    /// 앞서 이 대화를 떠날 때의 마지막 글과 돌아온 때('여기부터 새 글' 줄). 다음에 떠났다 돌아올 때 새로 정한다.
+    @State private var readMark: ChatReadMark?
+    @State private var presence = ChatPresence()
     /// 0.3.2: 목록을 새로 만들 때 올린다(rebuildList).
     @State private var listGeneration = 0
     /// Mac 은 방문한 탭을 투명하게 겹쳐 둔다(onDisappear·onAppear 가 오지 않는다). 다시 보일 때 따라잡는다.
@@ -162,9 +165,11 @@ private struct ChatConversation: View {
                           bridging: history?.isBridging == true)
     }
     /// 0.3.4: 보내기를 누른 바로 그때 그리는 내 글(메신저 모양의 비서 칸). 서버 글과 id 가 같아, 확인이 오면 제자리에서 바뀐다.
+    /// 0.4.0: 답을 못 받아 '확인 중'인 글은 Mac 을 포함한 어느 대화에서나 그린다(입력칸에서도 대화에서도 사라져 잃은 것처럼 보이지 않게).
     private var echo: Message? {
-        guard ChatBubbleMetrics.messenger(desk: store.panelDesk), !showingContext, store.isSecretaryThread(targetMemberID) else { return nil }
-        return store.sendingEcho(to: targetMemberID)
+        guard !showingContext, let echo = store.sendingEcho(to: targetMemberID) else { return nil }
+        if echo.delivery == "checking" { return echo }
+        return ChatBubbleMetrics.messenger(desk: store.panelDesk) && store.isSecretaryThread(targetMemberID) ? echo : nil
     }
     private var items: [Message] {
         guard let context = focus.context else {
@@ -193,7 +198,7 @@ private struct ChatConversation: View {
                             secretaryIDs: secretaryThread ? store.secretaryMemberIDs : [], requests: cards ? store.requestBoard.all.map(store.shownRequest) : [],
                             decisions: messenger && store.serverSecretaryChat && !store.isArchive ? store.decisions.filter(\.answersInChat) : [],
                             secretaryThread: secretaryThread, archive: store.isArchive, messenger: messenger, look: look,
-                            day: Calendar.current.startOfDay(for: Date()))
+                            day: Calendar.current.startOfDay(for: Date()), readMark: readMark)
     }
     private var rowPlan: ChatRowPlan { rowMemo.plan(for: rowInput) }
     /// 0.3.1: 행을 그릴 때 함께 넘기는 값. 한 번 셈해 모든 행이 같이 쓴다.
@@ -209,6 +214,7 @@ private struct ChatConversation: View {
     @ViewBuilder private func rowView(_ row: ChatThreadRow, context: ChatRowContext) -> some View {
         switch row {
         case .day(_, let label, let gap): ChatDaySeparator(label: label, plain: context.messenger).padding(.top, CESpace.scaled(gap))
+        case .unread(let gap): ChatUnreadSeparator().padding(.top, CESpace.scaled(gap))
         case .message(let message, let gap, let bubble, let groupEnd):
             let highlighted = anchor.highlightedMessageID?.utf8.elementsEqual(message.id.utf8) == true
             ChatMessageRow(message: message, isLatestProblem: context.unresolved.contains(message.id),
@@ -327,11 +333,20 @@ private struct ChatConversation: View {
             .onAppear {
                 isVisible = true
                 // 0.3.1(F3): iPhone 은 탭을 바꾸면 onDisappear·onAppear 가 온다. 숨어 있는 동안 버려진 따라가기를 다시 한다.
+                presenceChanged(presence.update(shown: true, tabVisible: tabVisible))
                 if started { catchUp(proxy) }
             }
-            .onChange(of: tabVisible) { _, visible in if visible { catchUp(proxy) } }
+            .onChange(of: tabVisible) { _, visible in
+                presenceChanged(presence.update(tabVisible: visible))
+                if visible { catchUp(proxy) }
+            }
             .onChange(of: router.latestChatRequest) { _, _ in if isVisible, started { jump(proxy) } }
-            .onChange(of: scenePhase) { _, phase in if phase == .active { catchUp(proxy) } }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { presenceChanged(presence.update(background: true)) }
+                guard phase == .active else { return }
+                presenceChanged(presence.update(background: false))
+                catchUp(proxy)
+            }
             .task(id: store.connectionStatus) {
                 await store.activateHistory(ownerID: historyOwnerID, targetMemberID: targetMemberID)
             }
@@ -341,6 +356,7 @@ private struct ChatConversation: View {
             .task(id: router.chatMessageID.map { Data($0.utf8) }) { await openMessage() }
             .onChange(of: focus.revision) { _, _ in showFocusedMessage(proxy) }
             .onDisappear {
+                presenceChanged(presence.update(shown: false))
                 isVisible = false
                 scrollRevision = UUID()
                 blankWatch.cancelAll()
@@ -366,7 +382,8 @@ private struct ChatConversation: View {
             }
             .onChange(of: echo?.id) { _, id in
                 // 어디를 읽고 있었든 보낸 글이 보이는 맨 아래로 간다(보낸 글이 접수됐을 때와 같은 길).
-                guard id != nil, started, loaded else { return }
+                // 결과를 모르게 된 대기열 글은 대표가 방금 누른 것이 아니다. 읽던 자리를 옮기지 않는다.
+                guard id != nil, echo?.delivery == "queued", started, loaded else { return }
                 followID = id
                 store.leaveNotificationAnchor()
                 glide(to: items, when: isVisible)
@@ -513,6 +530,24 @@ private struct ChatConversation: View {
         Task { await store.loadOlderMessages() }
     }
 
+    private func presenceChanged(_ change: ChatPresence.Change?) {
+        switch change {
+        case .left?: leaveReadMark()
+        case .returned?: takeReadMark()
+        case nil: break
+        }
+    }
+    /// 보고 있던 비서 대화를 떠난다(앱이 뒤로 가거나, 다른 탭이나 다른 화면으로). 여기까지 온 글을 적어 둔다.
+    private func leaveReadMark() {
+        guard started, let projectID, scope.isSecretaryThread, !store.isArchive, !showingContext,
+              let id = displayed.last(where: { $0.delivery != "checking" })?.id else { return }
+        ChatReadMark.save(id, namespace: namespace, projectID: projectID, defaults: store.navigationDefaults)
+    }
+    private func takeReadMark() {
+        guard let projectID, scope.isSecretaryThread, !store.isArchive else { readMark = nil; return }
+        readMark = ChatReadMark.load(namespace: namespace, projectID: projectID, defaults: store.navigationDefaults).map { ChatReadMark(messageID: $0, returnedAt: Date()) }
+    }
+
     private func openMessage() async {
         scrollRevision = UUID()
         guard let id = router.chatMessageID, let projectID else {
@@ -646,7 +681,7 @@ private struct ChatConversation: View {
     /// 새 글이 붙는 순간의 여유. 빠른 답 줄이 물러나며 아래 여백이 먼저 줄면, 맨 아래에 붙어 있던 목록이 그만큼 밀려 내려갔다가 다시 올라왔다.
     /// 맨 아래 표시 뒤에 빈 자리를 잠깐 두면 밀리지 않는다. 따라가기는 표시까지만 굴리므로 이 자리는 보이지 않는다.
     private func needsGlideRoom(pillSpace: CGFloat) -> Bool {
-        glideRoom || (started && (echo != nil || settled && (pillSpace != settledPillSpace || items.last?.id != displayed.last?.id)))
+        glideRoom || (started && (echo?.delivery == "queued" || settled && (pillSpace != settledPillSpace || items.last?.id != displayed.last?.id)))
     }
     /// 입력칸 위에 떠 있는 빠른 답 줄의 자리(없으면 0).
     private var pillSpace: CGFloat {
@@ -1148,8 +1183,11 @@ enum ChatThreadRow: Identifiable {
     case day(id: String, label: String, gap: CGFloat)
     /// `bubble`: 0.3.1 비서 칸의 받은 말풍선. `groupEnd`: 같은 사람의 잇단 말풍선 묶음의 마지막(시각을 단다).
     case message(Message, gap: CGFloat, bubble: Bool = false, groupEnd: Bool = true)
+    /// 떠나 있던 사이 온 글이 시작되는 자리.
+    case unread(gap: CGFloat)
     var id: String {
         switch self {
+        case .unread: "unread"
         case .day(let id, _, _): id
         case .message(let message, _, _, _): chatMessageRowID(message.id)
         }
@@ -1172,6 +1210,8 @@ struct ChatRowInput: Equatable {
     var look = ChatLook()
     /// 날짜 줄의 '오늘'·'어제'가 바뀌는 날.
     var day = Date.distantPast
+    /// 떠날 때 마지막으로 있던 글. 그 뒤에 온 비서 글 앞에 '여기부터 새 글' 줄을 둔다.
+    var readMark: ChatReadMark?
 }
 
 /// 행과, 행을 그릴 때 함께 쓰는 값.
@@ -1212,7 +1252,8 @@ struct ChatRowInput: Equatable {
                 if let decision, ChatSecretaryRow.parts(message, card: decision).isEmpty { spacing.starts.insert(message.id) }
             }
         }
-        rows = chatThreadRows(messages, bubbles: bubbles, clock: input.messenger, look: input.look, cards: spacing)
+        rows = chatThreadRows(messages, bubbles: bubbles, clock: input.messenger, look: input.look, cards: spacing,
+                              unread: input.readMark?.firstNew(in: messages, bubbles: bubbles))
     }
 }
 
@@ -1232,6 +1273,54 @@ struct ChatCardSpacing: Equatable {
         let plan = ChatRowPlan(input)
         key = input; cached = plan; builds += 1
         return plan
+    }
+}
+
+/// 이 대화를 보고 있는가. 떠날 때와 돌아올 때를 한 번씩만 알린다. 다른 탭에 있거나 앱이 뒤에 있는 동안에도 목록은 새 글을 받으므로,
+/// 이미 떠난 뒤의 신호(다른 탭에서 화면을 끔, 숨은 탭의 onDisappear)로 그때의 마지막 글을 '본 글'로 적지 않는다.
+struct ChatPresence: Equatable {
+    enum Change { case left, returned }
+    private var shown = false, tabVisible = true, background = false
+    private var here: Bool { shown && tabVisible && !background }
+
+    mutating func update(shown: Bool? = nil, tabVisible: Bool? = nil, background: Bool? = nil) -> Change? {
+        let before = here
+        if let shown { self.shown = shown }
+        if let tabVisible { self.tabVisible = tabVisible }
+        if let background { self.background = background }
+        return here == before ? nil : here ? .returned : .left
+    }
+}
+
+/// 비서 대화를 떠날 때 마지막으로 있던 글(프로젝트마다 하나, 기기에 남긴다). 돌아왔을 때 그 뒤에 비서 글이 둘 이상 와 있으면 그 자리에 줄을 긋는다.
+/// 한 개뿐이면 맨 아래에 바로 보이므로 긋지 않는다. 보고 있는 동안 온 글은 세지 않는다. 여는 자리는 맨 아래 그대로다.
+struct ChatReadMark: Equatable {
+    let messageID: String
+    let returnedAt: Date
+
+    func firstNew(in messages: [Message], bubbles: Set<String>) -> String? {
+        guard !bubbles.isEmpty, let mark = messages.lastIndex(where: { $0.id.utf8.elementsEqual(messageID.utf8) }) else { return nil }
+        var first: String?, count = 0
+        for message in messages[messages.index(after: mark)...] {
+            guard let date = parseISODate(message.at), date <= returnedAt else { break }
+            // 그 사이 다른 기기에서 답했으면 거기까지는 읽은 것이다.
+            if message.mine { first = nil; count = 0 }
+            else if bubbles.contains(message.id) { first = first ?? message.id; count += 1 }
+        }
+        return count >= 2 ? first : nil
+    }
+
+    private static let defaultsKey = "iamceo.chat.readMarks.v1"
+    private static func key(_ namespace: String, _ projectID: String) -> String { "\(namespace)|\(projectID)" }
+    static func save(_ id: String, namespace: String, projectID: String, defaults: UserDefaults?) {
+        guard let defaults else { return }
+        var marks = defaults.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
+        guard marks[key(namespace, projectID)] != id else { return }
+        marks[key(namespace, projectID)] = id
+        defaults.set(marks, forKey: defaultsKey)
+    }
+    static func load(namespace: String, projectID: String, defaults: UserDefaults?) -> String? {
+        (defaults?.dictionary(forKey: defaultsKey) as? [String: String])?[key(namespace, projectID)]
     }
 }
 
@@ -1281,9 +1370,10 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
 /// 0.3.1(A1) 비서 칸: `bubbles`(비서 글)는 받은 말풍선이다. 같은 사람의 잇단 말풍선(2분 안, 같은 날)은 한 묶음으로 4 간격,
 /// 묶음 사이·말하는 쪽이 바뀌는 곳은 12(메신저 묶기). 시각은 묶음의 마지막 말풍선에만 단다(groupEnd).
 /// 0.3.4 `clock`(iPhone 비서 칸): 글마다 시각을 다는 대신, 날이 바뀌거나 30분 넘게 떨어진 곳에 가운데 시각 한 줄('오늘 14:20'·'15:05').
+/// `unread`: 이 글 앞에 '여기부터 새 글' 줄을 둔다(ChatReadMark).
 /// 0.4.1 `look`: Mac 의 세 칸 화면은 같은 사람 2·바뀌는 곳 12. `cards`: 카드 앞뒤는 2분 안이라도 틈을 더 둔다.
 @MainActor func chatThreadRows(_ messages: [Message], bubbles: Set<String> = [], clock: Bool = false, look: ChatLook = ChatLook(),
-                               cards: ChatCardSpacing = ChatCardSpacing()) -> [ChatThreadRow] {
+                               cards: ChatCardSpacing = ChatCardSpacing(), unread: String? = nil) -> [ChatThreadRow] {
     // Mac 의 메신저 모양.
     let tight = isMac && clock
     var rows: [ChatThreadRow] = []
@@ -1314,6 +1404,10 @@ private func chatMessageRowID(_ id: String) -> String { "m:" + Data(id.utf8).bas
         }
         if clock, !afterDay, let before = previous?.date, let date, date.timeIntervalSince(before) >= ChatBubbleMetrics.clockGap {
             rows.append(.day(id: "time:\(chatMessageRowID(message.id))", label: clockTime(message.at), gap: 18))
+            afterDay = true
+        }
+        if let unread, message.id == unread {
+            rows.append(.unread(gap: rows.isEmpty ? 10 : 16))
             afterDay = true
         }
         let bubble = !bubbles.isEmpty && bubbles.contains(message.id)

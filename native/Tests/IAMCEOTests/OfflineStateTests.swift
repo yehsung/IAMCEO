@@ -643,7 +643,7 @@ private final class OfflineSwitches: @unchecked Sendable {
         XCTAssertEqual(server.read { $0.sentIDs }, [prepared.id])
     }
 
-    func testMessageThatAlreadyLeftIsNotSentAgain() async throws {
+    func testMessageThatAlreadyLeftGoesOutOnceMoreWithItsOwnID() async throws {
         let root = try folder(); defer { try? FileManager.default.removeItem(at: root) }
         let server = WriteTestServer(), switches = OfflineSwitches()
         switches.down = true
@@ -662,13 +662,10 @@ private final class OfflineSwitches: @unchecked Sendable {
         _ = try submissions.beginMessage(id: began.id)
         switches.down = false
         await store.connect()
-        try await waitWhile { !store.queuedMessages.isEmpty || store.outboxFlushing }
-        XCTAssertTrue(server.read { $0.sentIDs.isEmpty }, "결과를 모르던 글은 다시 보내지 않는다")
+        try await waitWhile { !store.queuedMessages.isEmpty || store.outboxFlushing || submissions.messageAttempt(id: began.id)?.status != .accepted }
         await store.refresh()
-        try await waitWhile { store.outboxPausedReason == nil }
-        XCTAssertEqual(store.submissions?.failureNotices(namespace: store.writeNamespace, key: leadKey, drafts: drafts).map(\.id), [began.id],
-                       "서버가 받지 않은 것이 확인되면 '보내지 못한 글'로 보여 대표가 고른다")
-        XCTAssertTrue(server.read { $0.sentIDs.isEmpty })
+        XCTAssertEqual(server.read { $0.sentIDs }, [began.id], "서버에 없다고 확인된 뒤 앞서 쓰던 ID 로 한 번만 다시 보낸다(대기열이 새 글로 또 보내지 않는다)")
+        XCTAssertNil(store.outboxPausedReason)
         store.disconnect()
     }
 

@@ -138,12 +138,9 @@ private struct AttachmentView: View {
                 Spacer(minLength: 6)
                 actions
             }
-            if showText, let data, let content = String(data: data, encoding: .utf8) {
-                Text(String(content.prefix(100_000)))
-                    .font(CEFont.mono).foregroundStyle(CE.ink2)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if showText, let data {
+                AttachmentTextBody(data: data)
+                    .foregroundStyle(CE.ink2)
                     .padding(10)
                     .background(CE.isStandard ? Color.black.opacity(0.25) : CE.palette.codeBg, in: RoundedRectangle(cornerRadius: CERadius.r(6), style: .continuous))
             }
@@ -196,7 +193,8 @@ private struct AttachmentView: View {
         do {
             let loaded = try await FileResources.attachment(attachment, api: api)
             guard store.stillCurrent(api), !Task.isCancelled else { return }
-            let result = try loaded.read()
+            let result = try await Task.detached(priority: .userInitiated) { try loaded.read() }.value
+            guard store.stillCurrent(api), !Task.isCancelled else { return }
             resource = loaded
             let destination = loaded.url
             if attachment.isImage, let decoded = await PreviewImages.image(loaded, maxPixel: 1400) {
@@ -522,13 +520,63 @@ struct SingleImage: View {
     }
 }
 
+/// 글 첨부를 펼친 본문. 글자로 바꾸고 나누는 일은 메인 밖에서 하고, 아주 긴 Text 하나는 제대로 그려지지 않으므로 조각마다 Text 하나로 그린다.
+struct AttachmentTextBody: View {
+    let data: Data
+    var spacing: CGFloat = 0
+    @State private var chunks: [String]?
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            if let chunks {
+                ForEach(Array(chunks.enumerated()), id: \.offset) { _, chunk in
+                    Text(chunk).font(CEFont.mono).lineSpacing(spacing)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else { ProgressView().controlSize(.small) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: data.count) {
+            let source = data
+            let made = await Task.detached(priority: .userInitiated) { AttachmentText.chunks(source) }.value
+            if !Task.isCancelled { chunks = made }
+        }
+    }
+}
+
+enum AttachmentText {
+    /// 펼쳐 보이는 글자 수. 나머지는 '열기'로 본다.
+    static let limit = 100_000
+    /// 한 줄이 아주 긴 글(줄바꿈 없는 JSON)도 한 조각이 이보다 길지 않게 나눈다.
+    static let chunkLimit = 8_000
+    static func chunks(_ data: Data) -> [String] {
+        let text = String(String(decoding: data, as: UTF8.self).prefix(limit))
+        // 200줄 조각은 자료 미리보기와 같은 규칙이다. 그 줄 수 한도(5,000줄)에 걸리지 않게 줄을 직접 묶는다.
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        return stride(from: 0, to: lines.count, by: LocalTextPreview.chunkLines).flatMap { start -> [String] in
+            let part = lines[start..<min(start + LocalTextPreview.chunkLines, lines.count)]
+            // 빈 줄로 끝나는 조각도 그 줄의 높이를 지킨다.
+            var rest = Substring(part.joined(separator: "\n") + (part.last?.isEmpty == true ? " " : ""))
+            var pieces: [String] = []
+            while rest.count > chunkLimit {
+                let head = rest.prefix(chunkLimit)
+                // 될 수 있으면 줄 끝에서 자른다.
+                if let end = head.lastIndex(of: "\n") { pieces.append(String(rest[..<end])); rest = rest[rest.index(after: end)...] }
+                else { pieces.append(String(head)); rest = rest[head.endIndex...] }
+            }
+            pieces.append(String(rest))
+            return pieces
+        }
+    }
+}
+
 /// Web .vw-card: name (wraps to two lines) and size · type on a quiet card, the actions on the right as .vw-btn.
 struct FileCard: View {
     @Environment(AppStore.self) private var store
     let attachment: Attachment
     @State private var source: AttachmentFile
     @State private var preview: URL?
-    @State private var text: String?
+    @State private var text: Data?
     @State private var showText = false
 
     init(attachment: Attachment) {
@@ -572,12 +620,8 @@ struct FileCard: View {
                 .disabled(source.loading)
             }
             if showText, let text {
-                Text(text)
-                    .font(CEFont.mono).foregroundStyle(CE.ink2)
-                    .lineSpacing(CELeading.spacing(12.5, 1.5))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                AttachmentTextBody(data: text, spacing: CELeading.spacing(12.5, 1.5))
+                    .foregroundStyle(CE.ink2)
                     .padding(12)
                     .recessed(radius: 10, opacity: 0.55)
             }
@@ -603,8 +647,8 @@ struct FileCard: View {
     private func toggleText() async {
         if showText { showText = false; return }
         await source.load(store)
-        if text == nil, let url = source.url, let data = try? Data(contentsOf: url) {
-            text = String(String(decoding: data, as: UTF8.self).prefix(100_000))
+        if text == nil, let url = source.url {
+            text = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
         }
         showText = text != nil
     }

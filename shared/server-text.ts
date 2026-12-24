@@ -524,6 +524,29 @@ export const SERVER_TEXTS = {
   "card.usage_limit.probe": { ko: "한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다.", en: "It checks now and then whether the limit has reset and continues automatically. You can just wait." },
   "card.usage_limit.option_model": { ko: "{model:으로} 바꿔 이어가기", en: "Switch to {model} and continue" },
   "card.usage_limit.option_resume": { ko: "계정을 바꿨거나 한도를 늘렸어요 · 이어가기", en: "I switched accounts or raised my limit · Continue" },
+  // ---- 0.4.0(S5) 반영 카드(flows/worktree-merge.ts askMerge·cards/merge.ts). summary 는 총괄이 쓴 글이다 ----
+  "card.merge.title": { ko: "{name}의 작업을 반영할까요?", en: "Merge {name}'s work?" },
+  "card.merge": { ko: "{summary}\n\n바뀐 파일 {files}개, 커밋 {commits}개{extra}", en: "{summary}\n\nChanged files: {files}, commits: {commits}{extra}" },
+  "card.merge.option_merge": { ko: "반영하기", en: "Merge" },
+  "card.merge.option_fix": { ko: "고칠 게 있어요", en: "Something needs fixing" },
+  "card.merge.risks": { ko: "확인할 것: {list}", en: "Please check: {list}" },
+  "card.merge.dropped": { ko: "취소한 일의 변경도 들어 있습니다: {list}", en: "Includes work you canceled: {list}" },
+  "card.merge.risk_deleted": { ko: "지운 파일", en: "deleted files" },
+  "card.merge.risk_database": { ko: "DB 구조", en: "database structure" },
+  "card.merge.risk_env": { ko: "환경 설정", en: "environment settings" },
+  "card.merge.risk_dependency": { ko: "의존성", en: "dependencies" },
+  "card.merge.risk_ci": { ko: "CI 설정", en: "CI settings" },
+  "card.merge.risk_secret": { ko: "비밀 값으로 보이는 글", en: "text that looks like a secret" },
+  "card.merge.risk_large": { ko: "큰 파일", en: "large files" },
+  "card.merge_moved": { ko: "카드를 올린 뒤 작업이 더 들어와 반영하지 않았습니다. 바뀐 내용을 정리해 새 카드로 다시 여쭙겠습니다", en: "More work came in after this card was made, so nothing was merged. A new card with the updated changes will follow" },
+  "card.merge_busy": { ko: "{name:이} 일하는 중이거나 프로젝트 폴더에서 다른 작업이 진행 중이라 반영하지 못했습니다. 잠시 뒤 다시 눌러 주세요", en: "Nothing was merged because {name} is working or something else is running in the project folder. Try again in a moment" },
+  "card.merge_restarted": { ko: "반영하는 중에 서버가 다시 켜져 끝내지 못했습니다. 다시 눌러 주세요", en: "The server restarted during the merge, so it didn't finish. Please try again" },
+  "card.merge_gone": { ko: "작업본을 정리해 더 반영할 것이 없습니다", en: "The worktree was cleaned up, so there is nothing left to merge" },
+  "card.merge_already": { ko: "이미 반영했습니다", en: "Already merged" },
+  // ---- 0.4.0 바뀐 파일 보기와 줄 의견(server/changes.ts·review-notes.ts) ----
+  "changes.shared_title": { ko: "프로젝트 전체의 변경", en: "Changes across the project" },
+  "changes.review_line": { ko: "{line}번 줄", en: "line {line}" },
+  "changes.review_line_old": { ko: "{line}번 줄(고치기 전)", en: "line {line} (before the change)" },
   // 결재 카드의 닫힘·다시 열림
   "card.closed_member_removed": { ko: "{name:이} 명부에서 빠져 함께 닫혔습니다", en: "Closed along with {name}, who left the team" },
   // 0.3.1(T07): 비서 모드에서 대표가 요청을 취소해, 그 일로 팀장이 올린 열린 결재를 서버가 함께 닫았다.
@@ -663,6 +686,23 @@ export const SERVER_TEXTS = {
   "worktree.merge_reverted_on_restart": { ko: "{name}의 반영 중 서버가 다시 켜져 본판을 되돌렸다. 다시 team_merge 를 부른다", en: "The server restarted during {name}'s merge, so the main copy was put back. Call team_merge again" },
   "worktree.merge_touched": { ko: "{name}의 반영 중 서버가 다시 켜졌고 그사이 본판이 바뀌어 손대지 않았다. 본판 상태(git status)를 확인한다", en: "The server restarted during {name}'s merge and the main copy changed meanwhile, so it was left alone. Check the main copy (git status)" },
   "worktree.merge_left_dirty": { ko: "{name}의 반영을 되돌리지 못해 본판({path})이 합치는 중 상태로 남았다. 서버는 더 손대지 않고 대표 할 일로 알렸다", en: "{name}'s merge couldn't be undone, so the main copy ({path}) was left mid-merge. The server won't touch it further and added a to-do for the owner" },
+  // 0.4.0(S5) 반영 카드의 결과. PM 에게만.
+  "worktree.merge_card_asked": { ko: "반영 카드 #{id} 를 올렸다(파일 {files}, 커밋 {commits}). 대표가 누르면 서버가 반영하고 결과를 알려 준다. 그때까지 이 작업본에 team_merge 를 다시 부르지 않는다. 그 팀장의 커밋이 늘면 카드를 다시 올린다. 턴을 끝낸다", en: "Posted merge card #{id} ({files} files, {commits} commits). When the owner taps it, the server merges and tells you the result. Don't call team_merge for this worktree until then. If the lead adds commits, post the card again. End your turn" },
+  "worktree.merge_card_hint": { ko: "받은 답이 없으면 ask 대신 team_merge(ask: true, summary)로 반영 카드를 올립니다", en: "If the owner hasn't answered yet, post a merge card with team_merge(ask: true, summary) instead of ask" },
+  "worktree.merge_card_done": { ko: "대표가 반영 카드 #{id} 를 눌러 {name}의 작업을 반영했다", en: "The owner tapped merge card #{id}, and {name}'s work was merged" },
+  "worktree.merge_card_already": { ko: "대표가 반영 카드 #{id} 를 눌렀는데, {name}의 작업은 이미 본판에 들어 있어 다시 반영하지 않았다. 이 카드는 끝났다", en: "The owner tapped merge card #{id}, but {name}'s work was already in the main copy, so it wasn't merged again. This card is finished" },
+  "worktree.merge_card_unreadable": { ko: "대표에게 보일 '확인할 것'을 알 수 없어 반영 카드를 올리지 않았습니다. 잠시 뒤 다시 올리고, 계속 안 되면 ask 로 물어 받은 답을 user_quote 에 싣습니다", en: "The merge card wasn't posted because there's no way to show the owner what to check. Try again in a moment; if it keeps failing, ask with ask and put the answer in user_quote" },
+  "worktree.merge_card_failed": { ko: "대표가 반영 카드 #{id}({name})를 눌렀지만 반영하지 못했다. 까닭을 풀고 카드를 다시 올린다", en: "The owner tapped merge card #{id} ({name}), but it couldn't be merged. Fix the cause and post the card again" },
+  "worktree.merge_card_moved": { ko: "대표가 반영 카드 #{id}({name})를 눌렀지만, 카드를 올린 뒤 커밋이나 이어진 요청이 늘어 반영하지 않고 다시 열었다. 바뀐 내용을 확인하고 team_merge(ask: true, summary)로 새 카드를 올린다(앞 카드는 서버가 닫는다)", en: "The owner tapped merge card #{id} ({name}), but commits or linked requests were added after it was posted, so nothing was merged and the card was reopened. Check what changed and post a new card with team_merge(ask: true, summary); the server closes the old one" },
+  "worktree.merge_card_cancelled": { ko: "카드를 올린 뒤 대표가 취소한 요청이 이 작업본에 들어 있다. 그 변경을 빼거나 대표에게 확인한다", en: "This worktree includes a request the owner canceled after the card was posted. Take that change out, or check with the owner" },
+  // 0.4.0(S5) 작업본끼리의 겹침(server/worktree-overlap.ts). PM 에게만, 깨우지 않는다.
+  "worktree.overlap": { ko: "작업본 겹침({a}, {b}): 두 팀장이 같은 파일을 고쳤다. {files}", en: "Overlapping worktrees ({a}, {b}): both leads changed the same files. {files}" },
+  "worktree.overlap_conflict": { ko: "충돌 예상({a}, {b}): 두 팀장이 고친 같은 파일이 합쳐지지 않는다. {files}. 먼저 끝나는 쪽을 반영하고, 다른 쪽에는 본판을 받아 풀게 한다", en: "Conflict expected ({a}, {b}): both leads changed the same files in ways that don't merge. {files}. Merge whichever finishes first, then have the other lead take in the main copy and resolve it" },
+  "worktree.overlap_base": { ko: "충돌 예상({a}, 본판 {b}): 본판에 들어간 변경과 합쳐지지 않는다. {files}. 그 팀장에게 본판을 받아 풀게 한다", en: "Conflict expected ({a}, main copy {b}): the work doesn't merge with changes already in the main copy. {files}. Have that lead take in the main copy and resolve it" },
+  // merge.autostash 를 켠 저장소에서 반영이 도중에 멈춰, git 이 치워 둔 대표의 변경을 되돌리지 못했다.
+  "worktree.merge_autostash_left": { ko: "본판({path})에서 고치던 저장 안 된 변경을 반영하는 동안 git 이 치워 두었는데, 되돌리지 못해 git stash({sha})에 남아 있다. 대표 할 일로 알렸다. 그 변경을 지우지 않는다", en: "During the merge, git set aside uncommitted changes in the main copy ({path}). They couldn't be put back and are still in git stash ({sha}). A to-do was added for the owner. Don't delete them" },
+  "worktree.merge_autostash_todo": { ko: "본판 {path} 에서 고치던 변경이 git stash 에 남아 있습니다", en: "Changes you were making in the main copy {path} are in git stash" },
+  "worktree.merge_autostash_todo_detail": { ko: "팀장의 작업을 반영하는 동안 git 이 저장 안 된 변경을 치워 두었는데, 다시 넣지 못했습니다. 변경은 지워지지 않았습니다. 터미널에서 git stash list 로 확인하고 git stash apply {sha} 로 다시 넣습니다.", en: "While a lead's work was being merged, git set aside your uncommitted changes and they couldn't be put back. Nothing was lost. Check with git stash list in a terminal, then run git stash apply {sha} to put them back." },
   "worktree.merge_left_dirty_todo": { ko: "본판 {path} 이 합치는 중 상태로 남았습니다", en: "The main copy {path} was left mid-merge" },
   "worktree.merge_left_dirty_todo_detail": { ko: "터미널에서 git status 로 확인합니다. 합치기를 그만두려면 git merge --abort, 남은 index.lock 은 다른 git 이 돌지 않을 때만 지웁니다.", en: "Check it with git status in a terminal. To stop the merge run git merge --abort; delete a leftover index.lock only when no other git is running." },
   // ---- 서버의 Mac 스크립트 알림(osascript) 전용. 앱 표에는 넣지 않는다 ----

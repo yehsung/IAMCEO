@@ -173,6 +173,29 @@ describe("답", () => {
     expect(f.decision(card.id).status).toBe("open");
   });
 
+  test("대상이 달라져 다시 열린 카드에는 앞 화면을 보고 누른 답이 통하지 않는다. 지금 판을 보고 누르면 실행한다", async () => {
+    const f = await fixture(), api = await httpApi(f);
+    for (const kind of ["merge", "push", "pr"] as const) {
+      const card = f.ask(kind), seen = f.decision(card.id).updatedAt, before = f.ran.length;
+      f.outcome.next = () => ({ state: "changed", target: { ...TARGETS[kind], sha: "c".repeat(40) } as never });
+      expect((await api("POST", `/api/decisions/${card.id}/answer`, { choice: "yes", expectedVersion: seen })).status).toBe(200);
+      await f.cards.idle();
+      f.outcome.next = () => ({ state: "done" });
+      // 둘째 기기의 옛 화면: 앞 판을 실었든, 판을 싣지 않았든 새 대상에 대한 답이 아니다.
+      for (const stale of [{ choice: "yes", expectedVersion: seen }, { choice: "yes" }, { batch: true, choice: "yes" }]) {
+        const response = await api("POST", `/api/decisions/${card.id}/answer`, stale);
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ code: "decision_changed" });
+      }
+      await f.cards.idle();
+      expect(f.ran).toHaveLength(before + 1);
+      expect(f.decision(card.id).status).toBe("open");
+      expect((await api("POST", `/api/decisions/${card.id}/answer`, { choice: "yes", expectedVersion: f.decision(card.id).updatedAt })).status).toBe(200);
+      await f.cards.idle();
+      expect(f.ran).toHaveLength(before + 2);
+    }
+  });
+
   test("보관한 프로젝트의 카드는 실행하지 않는다", async () => {
     const f = await fixture(), card = f.ask("push");
     f.store.patchProject(f.project.id, { archived: true });
@@ -201,7 +224,7 @@ describe("결과", () => {
     expect(f.decision(card.id)).toMatchObject({ reopenNote: "전달하지 못했습니다. 다시 결정해 주세요", change: { files: 5 } });
     expect(f.cards.get(card.id)?.target).toEqual(next);
     f.outcome.next = () => ({ state: "done" });
-    await f.orch.answerDecision(card.id, { choice: "yes" });
+    await f.orch.answerDecision(card.id, { choice: "yes", expectedVersion: f.decision(card.id).updatedAt });
     await f.cards.idle();
     expect(f.cards.get(card.id)).toMatchObject({ state: "done", errorCode: null });
   });

@@ -3,14 +3,17 @@
 // 원본을 저장소에 쓰고 전달 의도를 줄 세운 뒤 펌프를 민다. 총괄 띄우기·펌프·턴 상태는 Orchestrator 가 맡고, 여기서는 포트로만 부른다.
 import { constants, copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { ERROR_CODES } from "../../shared/error-codes.ts";
 import type { RevisionPrecondition, TodoDoneRequest, TodoWriteResult } from "../../shared/operations.ts";
-import type { AnswerReq, Attachment, Decision, DecisionItem, DecisionReanswerReq, Delivery, Member, Message, Project, SendMessageReq, Todo } from "../../shared/types.ts";
+import type { AnswerReq, Attachment, Decision, DecisionItem, DecisionReanswerReq, Delivery, Member, Message, Project, ReviewReq, SendMessageReq, Todo } from "../../shared/types.ts";
 import type { DeliveryRecovery } from "../delivery-recovery.ts";
 import { ANSWER_CHANGE_TAIL, answerLabel, attachmentLines, bracketed, formatAnswer, formatAnswerChangeHead, formatAnswerFor, formatSystem, formatTodoDone, formatTodoUndone, formatUserMessage, normalizeSpace, quotedInline } from "../delivery-text.ts";
 import { formatItemsAnswer, itemAnswerText, itemsChangeTail, partialAnswerOf, partialRef } from "../decision-items.ts";
 import { sanitizeName } from "../files.ts";
 import { HOLD_NOTES } from "../hold-codes.ts";
+import { reviewBody, reviewCode, reviewCount, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
 import { josa } from "../roles.ts";
+import { serverCards } from "../server-cards.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
@@ -272,13 +275,31 @@ export class OwnerFlows {
     return this.store.requireMessage(current.id);
   }
 
-  private messageContext(message: Message): string {
-    if (!message.contextFileId) return "";
+  /** 대표 말이 아닌 자료를 전달 글 끝에 붙인다. copy 는 총괄에게 보내는 알림 사본: 의견을 단 코드 대신 개수만 적는다. */
+  private messageContext(message: Message, copy = false): string {
+    const review = copy ? reviewCount(this.store.db, message.id) : reviewCode(this.store.db, message.id);
+    if (!message.contextFileId) return review;
     const file = this.store.getFile(message.contextFileId);
-    return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})` : "";
+    return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})${review}` : review;
   }
 
-  async sendUserMessage(projectId: string, req: SendMessageReq): Promise<Message> {
+  /**
+   * 0.4.0(S4): 대표가 코드 줄에 단 의견을 글 하나로 보낸다. 본문에는 대표가 쓴 말과 위치만 있고, 코드 줄(lines)은 전달 글에만 붙는다.
+   * 받는 이: 고른 팀원 → 작업본의 팀장 → 총괄(비서 모드면 PM). 같은 id 로 다시 온 요청은 http 가 먼저 거른다.
+   */
+  async sendReview(projectId: string, req: ReviewReq, lines: ReviewLine[]): Promise<Message> {
+    const chosen = req.to ? this.store.getMember(req.to) : null;
+    if (req.to && chosen?.projectId !== projectId) throw new ApiError(400, "이 프로젝트의 팀원이 아닙니다", "member_not_in_project");
+    const wt = req.source === "project" ? null : this.store.getWorktree(req.source);
+    const owner = wt?.memberId ? this.store.getMember(wt.memberId) : null;
+    // 비서 모드가 아니면 총괄은 받는 이를 비운 글로 받는다(지금 대화와 같다). 비서 모드에서 비우면 비서가 받으므로 PM 을 고른다.
+    const target = chosen ?? owner ?? (this.store.secretaryModeOn(projectId) ? this.store.getConductor(projectId) : null);
+    this.store.requireReachable(projectId, target);
+    const review: ReviewNote = { source: req.source, scope: req.scope, key: req.key, ...(req.note ? { note: req.note } : {}), items: lines };
+    return this.sendUserMessage(projectId, { id: req.id, text: reviewBody(this.store, review), targetMemberId: target?.id ?? null }, review);
+  }
+
+  async sendUserMessage(projectId: string, req: SendMessageReq, review?: ReviewNote): Promise<Message> {
     // D5-10: 대표 글에 섞인 제어문자(백스페이스 등)는 저장 전에 지운다(http 도 먼저 지운다. 다른 길로 와도 같게).
     req = { ...req, text: stripControls(req.text) };
     const project = this.store.requireProject(projectId);
@@ -296,6 +317,7 @@ export class OwnerFlows {
     const { value: message, deliveries } = this.store.withDeliveryIntents(() => {
       const message = this.store.createMessage({ id: req.id, projectId, mine: true, who: "나", kind: "나", body: req.text,
         targetMemberId: target?.id ?? null, targetName: target?.name ?? null, attachments, contextFileId: req.contextFileId, delivery: "queued" });
+      if (review) saveReview(this.store.db, message.id, projectId, review);
       if (!recipient && project.runnerEnabled) {
         // 비서 모드인데 비서가 없으면 비서를 띄운다(총괄이 없을 때 총괄을 띄우는 것과 같은 모양).
         const spawn = secretaryMode ? this.port.beginSecretary!(project, true) : this.port.beginConductor(project, true);
@@ -312,7 +334,7 @@ export class OwnerFlows {
       // 0.2.7 묶음 1(점검 D1-6과 같은 까닭): 접수한 순간이라 아직 넣기 전이다. '이미 전달했습니다'가 아니라 서버가 맡았다는 것과 지금 상태를 쓴다.
       // 0.3.0: 대표→비서 글에는 PM 사본을 보내지 않는다(비서가 요청으로 넘긴다). 비상구(대표가 PM·팀장을 고른 글)는 비서 소식의 깨우지 않는 항목(owner_direct)으로도 알린다(2단계).
       if (target && conductor && conductor.id !== target.id) intents.push({ projectId, memberId: conductor.id, kind: "system",
-        text: formatSystem(`대표가 ${target.name}에게 직접 지시했습니다 #${message.id}. 서버가 ${target.name}에게 전달합니다(${this.port.deliveryOutlook(target.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요.`) + this.messageContext(message), wake: false });
+        text: formatSystem(`대표가 ${target.name}에게 직접 지시했습니다 #${message.id}. 서버가 ${target.name}에게 전달합니다(${this.port.deliveryOutlook(target.id)}). 같은 일을 다시 시키지 말고, 결과 보고를 기다려 판만 맞추세요.`) + this.messageContext(message, true), wake: false });
       // 0.3.0(S5): 비상구 글은 비서 소식의 깨우지 않는 항목(owner_direct)으로 비서에게도 알린다(참고만). 모드가 꺼졌으면 아무것도 하지 않는다.
       if (target) noteDigest(this.store, projectId, { kind: "owner_direct", wake: false, refType: "message", refId: message.id,
         text: `대표가 ${bracketed(target.name)}에게 직접: ${bracketed(clipLine(message.body, 200))} #${message.id}` });
@@ -460,6 +482,7 @@ export class OwnerFlows {
     const decision = this.store.requireDecision(decisionId);
     this.port.requireActive(this.store.requireProject(decision.projectId));
     if (decision.status !== "closed" || !decision.closeKind) throw new ApiError(409, "AI가 닫은 결재만 다시 열 수 있습니다", "decision_reopen_refused");
+    if (serverCards(this.store).cannotReopen(decisionId)) throw new ApiError(409, ERROR_CODES.server_card_withdrawn.ko, "server_card_withdrawn");
     // Y: 다시 연 까닭은 코드로 남겨 보고 언어로 그린다(한국어면 예전 문장 그대로).
     const who = decision.closedBy ?? "AI";
     const followUp = this.store.getDecisionFollowUp(decisionId);

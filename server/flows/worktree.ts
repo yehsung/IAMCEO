@@ -12,10 +12,14 @@ import { randomBytes } from "node:crypto";
 import type { DiskFacts } from "../doctor.ts";
 import type { QuoteSource } from "../delivery-text.ts";
 import { ApiError, type Store } from "../store.ts";
-import { fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
+import { askMerge, fastForwardAfterMerge, mergeIntoBase, recoverMerge, teamMerge, type MergeAskInput, type MergeCtx, type MergeRun, type TeamMergeInput } from "./worktree-merge.ts";
+import { mergeCardHandler } from "../cards/merge.ts";
+import { V040_READY } from "../project-flow.ts";
+import { serverCards } from "../server-cards.ts";
+import { worktreeOverlaps } from "../worktree-overlap.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { langsParam, renderServerText, textRef, type ServerTextCode, type ServerTextParam, type ServerTextRef } from "../../shared/server-text.ts";
-import type { Member, Project, ProjectDeleteWorktrees, WorktreeArchiveRefusal, WorktreeArchiveResult, WorktreeListItem, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState, WorktreeWarning } from "../../shared/types.ts";
+import type { Decision, Member, Project, ProjectDeleteWorktrees, WorktreeArchiveRefusal, WorktreeArchiveResult, WorktreeListItem, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState, WorktreeWarning } from "../../shared/types.ts";
 import {
   BRANCH_PREFIX, BUILD_DIRS, LIVE_STATES, LOCK_WAIT, OUT_DIR, ProjectLocks, TRASH_DIR, WORKTREE_MIN_FREE_BYTES, WORKTREES_DIR, WT_TIMEOUTS,
   adminDir, worktreePresence, baseStatus, branchExists, buildSize, changedIgnored, checkEligible, cloneTree, countFiles, ensureExcluded, ensureScratchExcluded, findBuildDirs, foreignEntries, gitFailureLine, headBranch, ignoredFingerprint,
@@ -74,6 +78,10 @@ export interface WorktreeHost {
   mergeTurnWaitMs?: number;
   /** 그 팀장의 W9 턴 끝 점검(onWorktreeTurnEnd)이 아직 돈다. 완료 보고 직후의 team_merge 가 이것까지 끝나기를 잠금 밖에서 기다린다. 없으면 보지 않는다. */
   turnEndRunning?(memberId: string): boolean;
+  /** 0.4.0(S5): 총괄(PM)을 깨우는 시스템 글 하나(반영 카드의 결과). 총괄이 없으면 아무것도 하지 않는다. */
+  wakeLead?(projectId: string, text: string): void;
+  /** 0.4.0(S5): 총괄이 도구로 결재를 올렸다. ask 도구로 올린 것과 같이 대화와 그 턴에 적고 대표에게 알린다. */
+  asked?(lead: Member, decision: Decision): void;
   now?(): number;
   log?(line: string): void;
 }
@@ -126,6 +134,7 @@ export class WorktreeFlows {
     this.git = host.git;
     this.now = host.now ?? Date.now;
     this.log = host.log ?? (line => console.warn(line));
+    serverCards(this.store).register(mergeCardHandler(this.mergeCtx()));
   }
 
   /** §12-2: 이 서버가 저장소에 써도 되는가(라이브 홈, 또는 IAMCEO_WORKTREE_WRITES=1). */
@@ -629,6 +638,7 @@ export class WorktreeFlows {
     const outLeft = alive ? 0 : removeOutIfEmpty(outPath(project.cwd, wt.dir));
     const state: WorktreeState = wt.archiveRef ? "archived" : alive ? "removed" : "gone";
     this.store.patchWorktree(wt.id, { state, removedAt: this.now() });
+    for (const card of serverCards(this.store).list("merge", wt.projectId)) if (card.target.worktreeId === wt.id) serverCards(this.store).withdraw(card.decisionId, textRef("card.merge_gone"));
     return { removed: true, state, outLeft };
   }
 
@@ -859,7 +869,37 @@ export class WorktreeFlows {
   private mergeCtx(): MergeCtx { return { flows: this, store: this.store, git: this.git, host: this.host, now: this.now, log: this.log }; }
 
   /** team_merge(총괄·PM 의 도구): 잠금을 스스로 잡는 바깥 진입점. 도구 응답 글을 돌려준다(충돌도 응답 글, 그 밖의 거절은 ApiError). */
-  merge(lead: Member, input: TeamMergeInput): Promise<string> { return teamMerge(this.mergeCtx(), lead, input); }
+  async merge(lead: Member, input: TeamMergeInput): Promise<string> {
+    const text = await teamMerge(this.mergeCtx(), lead, input);
+    this.checkOverlaps(lead.projectId);
+    return text;
+  }
+
+  /** 0.4.0(S5) team_merge(ask: true): 반영하지 않고 대표에게 반영 카드를 올린다. */
+  askMerge(lead: Member, input: MergeAskInput): Promise<string> { return askMerge(this.mergeCtx(), lead, input); }
+
+  private readonly overlapRuns = new Map<string, { again: boolean; done: Promise<void> }>();
+  /**
+   * 0.4.0(S5): 작업본끼리 겹치는 파일을 뒤에서 다시 잰다(작업본 팀장의 턴 끝과 반영 뒤). 기다리지 않는다. 도는 중에 또 부르면 끝난 뒤 한 번 더 잰다.
+   * 반영 카드가 준비되기 전에는 하지 않는다.
+   */
+  checkOverlaps(projectId: string): void {
+    if (!V040_READY.mergeCards || this.host.closed()) return;
+    const running = this.overlapRuns.get(projectId);
+    if (running) { running.again = true; return; }
+    const run = { again: false, done: Promise.resolve() };
+    this.overlapRuns.set(projectId, run);
+    run.done = (async () => {
+      do {
+        run.again = false;
+        try { await worktreeOverlaps(this.store).check(this.git, projectId, ref => { if (!this.host.closed()) this.host.notifyLead(projectId, ref); }); }
+        catch (error) { if (!this.host.closed()) this.log(`[worktree] ${projectId}: overlap check failed (${(error as Error).message})`); }
+      } while (run.again && !this.host.closed());
+      this.overlapRuns.delete(projectId);
+    })();
+  }
+  /** 도는 겹침 확인이 끝날 때까지 기다린다(시험). */
+  async overlapsIdle(): Promise<void> { while (this.overlapRuns.size) await Promise.all([...this.overlapRuns.values()].map(run => run.done)); }
 
   /** '반영 기다림' 표시를 남긴다: 그 팀장이 쉬는 중이 되면 이 총괄·PM 을 깨운다(merge_member_working 으로 거절했을 때). */
   noteMergeWaiting(memberId: string, leadId: string): void {

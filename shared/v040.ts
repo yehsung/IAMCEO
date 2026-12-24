@@ -55,7 +55,8 @@ export interface BuildQueueState {
 }
 
 // ---- S4 바뀐 파일 보기 · S5 반영 카드 ----
-export type ChangeScope = "open" | "unpushed" | "all" | "last_merge" | `turn:${string}`;
+/** merge: 는 반영 카드의 변경이다(갈라진 커밋-반영할 커밋). ChangeSource.scopes 에는 없고 DecisionChange.key 의 마지막 점 앞에 있다. */
+export type ChangeScope = "open" | "unpushed" | "all" | "last_merge" | `turn:${string}` | `merge:${string}`;
 export type ChangeRisk = "deleted" | "database" | "env" | "dependency" | "ci" | "secret" | "large";
 export interface ChangeSource {
   id: string;
@@ -94,7 +95,8 @@ export interface ChangeSet {
   reviews: ReviewItemState[];
 }
 export interface DiffLine { t: " " | "+" | "-"; o?: number; n?: number; s: string; cut?: true }
-export interface FileDiff { path: string; key: string; hunks: { header: string; lines: DiffLine[] }[]; next: number | null; masked: number }
+/** next 는 이어서 읽을 자리(from=). truncated 면 너무 커서 그 뒤는 읽지 못한다. */
+export interface FileDiff { path: string; key: string; hunks: { header: string; lines: DiffLine[] }[]; next: number | null; masked: number; truncated?: true }
 /** text 는 1000자까지. */
 export interface ReviewItem { path: string; side: "old" | "new"; line: number; text: string }
 /** items 는 1~30개. */

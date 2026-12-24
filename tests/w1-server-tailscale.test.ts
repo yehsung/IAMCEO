@@ -86,7 +86,9 @@ describe("실행 엔진 고정 버전", () => {
     const root = join(import.meta.dir, "..");
     const lock = JSON.parse(readFileSync(join(root, "vendor", "herdr-core", "release-lock.json"), "utf8")) as { version: string };
     expect(CORE_VERSION).toBe(lock.version);
-    for (const file of ["server/config.ts", "server/orchestrator.ts", "server/runner/core.ts", "server/core-supervisor.ts"]) {
+    for (const file of ["server/config.ts", "server/orchestrator.ts", "server/runner/core.ts", "server/core-supervisor.ts",
+      // 0.4.0 에서 orchestrator.ts 에서 떼어 낸 네 파일.
+      "server/restart-reopen.ts", "server/account-reopen.ts", "server/usage-switch.ts", "server/secretary-turns.ts"]) {
       expect([file, readFileSync(join(root, file), "utf8").includes(lock.version)]).toEqual([file, false]);
     }
   });

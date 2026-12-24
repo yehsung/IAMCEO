@@ -55,7 +55,7 @@ export const SECRETARY_CHAT = {
    * Gemini(agy)는 답(마지막 도구) 뒤 새 모델 호출(PreInvocation 훅)이 시작됐으면 그 호출 뒤 이만큼 기다린다. 모델 호출 신호가 없으면(Claude·Codex, 훅 기록이 없는 agy)
    * 마지막 도구 뒤 이만큼 기다린다. 재실측 문제 11: 8초 → 4초(실측: 답 뒤 이어 부른 도구는 모델 호출 시작 뒤 3.0·3.6·8.7초, 답 뒤 한 번 부르고 끝난 턴은
    * 답에서 턴 끝까지 중앙 3.5초·열에 아홉 7.3초). 소식이 기다릴 때 post 로 답한 턴에는 이 창을 두지 않는다. 대표 글이 기다리면 어느 턴에도 두지 않는다(N4).
-   * 기다리는 것이 없으면(tailCutIdle) post 로 답한 턴에도 둔다(검토 r4-2, Orchestrator.tailCutDue).
+   * 기다리는 것이 없으면(tailCutIdle) post 로 답한 턴에도 둔다(검토 r4-2, SecretaryTurns.tailCutDue).
    */
   tailModelMs: 4_000,
   /**

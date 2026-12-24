@@ -670,6 +670,8 @@ describe("영어 문장의 쓸모", () => {
   test("서버가 만든 글 코드는 모두 어딘가에서 쓴다(죽은 항목이 없다)", () => {
     const sources = ["server/orchestrator.ts", "server/store.ts", "server/api-outage.ts", "server/tool-permission.ts", "server/delivery-recovery.ts",
       "server/terminal-stream.ts", "server/flows/owner.ts", "server/flows/member.ts", "server/flows/secretary.ts", "server/agent-tools.ts", "server/text-refs.ts", "server/runner/core.ts", "server/project-rules.ts", "server/system-watch.ts", "server/work-folders.ts",
+      // 0.4.0 에서 orchestrator.ts 에서 떼어 낸 네 파일(글 코드도 함께 옮겨 갔다).
+      "server/restart-reopen.ts", "server/account-reopen.ts", "server/usage-switch.ts", "server/secretary-turns.ts",
       // 0.3.5 목록 결재(옛 앱에 보이는 번호 목록과 버튼).
       "server/decision-items.ts",
       // 0.3.0 팀장별 작업본(② 막기 까닭·동시 상한 대기 글 코드 포함, ③ 반영·완료 보고·지시 응답 줄).

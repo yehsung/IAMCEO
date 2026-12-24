@@ -1,5 +1,5 @@
 // 재시작(Mac 또는 실행 엔진)으로 꺼진 팀장을 서버가 스스로 다시 여는 일의 대상·속도·글. 끄는 설정은 없다.
-// 흐름은 Orchestrator 에 있다(noteRestartLoss · kickRestartWakes · settleRestartWake). 여기는 값과 판정만 둔다.
+// 흐름은 restart-reopen.ts 에 있다(noteRestartLoss · kickRestartWakes · settleRestartWake). 여기는 값과 판정만 둔다.
 
 /** 속도. OrchestratorTimings 에 그대로 들어가 시험에서 줄일 수 있다. */
 export interface RestartWakePacing {

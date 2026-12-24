@@ -3,20 +3,28 @@ import { createHash, randomUUID } from "node:crypto";
 import { GeminiModelsRefresher, geminiModelsCachePath, ModelCatalogReader, type GeminiModelsRefresherOptions } from "./models.ts";
 import { CONTROL_UNKNOWN_NOTE, CORE_RECONNECT_HELD_NOTE, HOLD_NOTES, REOPEN_RETRY_NOTE, startingUnknownNote, stopCheckHeldNote } from "./hold-codes.ts";
 import { classifyGeminiTurnError, geminiTransientLimit } from "./gemini-errors.ts";
-import { GeminiQuotaReader, geminiExhaustedResetAt, geminiGroupAvailable, geminiGroupExhausted, geminiModelKey, geminiStatusExhausted, geminiStatusResetAt, geminiStatusUsage, geminiUsageGroup, type AgyUsage } from "./gemini-quota.ts";
-import { readGeminiStatus, type GeminiStatusRecord } from "./runner/gemini-status.ts";
+import { GeminiQuotaReader, geminiStatusExhausted } from "./gemini-quota.ts";
+import { readGeminiStatus } from "./runner/gemini-status.ts";
 import { geminiTranscriptPath, geminiTranscriptRoot } from "./runner/gemini-transcript.ts";
 import { defaultGeminiHome } from "./config.ts";
-import { API_RESUME_TEXT, ApiRecovery, classifyTurnError, limitedModelName, LOGIN_RESUME_TEXT, modelCreditLimit, modelScopedLimit, NoTerminalError, USAGE_ACCOUNT_RESUME_TEXT, USAGE_MODEL_PREFIX, USAGE_RESUME_TEXT, usageModelResumeText, withRo, type ApiRecoveryOptions, type TurnErrorKind } from "./api-outage.ts";
+import { ApiRecovery, classifyTurnError, modelScopedLimit, NoTerminalError, USAGE_MODEL_PREFIX, type ApiRecoveryOptions, type TurnErrorKind } from "./api-outage.ts";
 import { DeliveryRecovery, type RecoveryRunner } from "./delivery-recovery.ts";
 import { verdictRejudged, type PumpVerdictCode } from "./pump-verdict.ts";
 import { writeStatuslineWrapper } from "./runner/statusline.ts";
 import { emptyBunfig } from "./runner/bun-script.ts";
-import { endedByRestart, RESTART_RESUME_TEXT, RESTART_WAKE_MAX_ATTEMPTS, RESTART_WAKE_PACING, restartNoteIn, type RestartWake, type RestartWakePacing } from "./restart-wake.ts";
+import { endedByRestart, RESTART_WAKE_PACING, type RestartWake, type RestartWakePacing } from "./restart-wake.ts";
+import { RestartReopen } from "./restart-reopen.ts";
+export { restartWakeOrder } from "./restart-reopen.ts";
+import { AccountReopener, type AccountReopen } from "./account-reopen.ts";
+import { isConfigHandoff, UsageSwitch, type ConfigOutcome, type UsageStop } from "./usage-switch.ts";
 import { UsageLedger } from "./usage.ts";
+import { isPrepTurn, SecretaryTurns, type SecretaryActivity, type SecretaryChatTimings, type SecretaryTurn, type SecretaryTurnState } from "./secretary-turns.ts";
+export type { SecretaryChatTimings } from "./secretary-turns.ts";
 // Orchestrator: 전달 펌프, 턴 종료 처리, 압축 판단, 띄우기·잠재우기·다시 열기, 승인 근거 확인(spec §4·§6·§7).
 // 다음은 떼어 낸 모듈이 맡고, 이 클래스는 같은 이름의 공개 메서드로 넘겨준다:
 //   전달 글 delivery-text.ts · 판 정리 board-hygiene.ts · 대표 쪽 흐름 flows/owner.ts · 직원 쪽 흐름 flows/member.ts · 터미널 조작 terminal-control.ts
+//   재시작 뒤 다시 열기 restart-reopen.ts · 계정 로그인·CLI 새 판 적용 account-reopen.ts · 모델 바꾸기·사용 한도 이어 가기 usage-switch.ts
+//   비서 턴의 상태·꼬리 끊기·다시 묶기·이어받기 secretary-turns.ts
 //
 // server/agent-tools.ts 가 쓰는 공개 메서드:
 //   팀       addMember · assign · compactMember · sleepMember · resumeMember · closeMember · changeMemberModel · roster
@@ -46,7 +54,6 @@ import type {
   RuntimeInfo,
   CreateProjectReq,
   Decision,
-  DecisionOption,
   Delivery,
   Effort,
   Member,
@@ -77,9 +84,7 @@ import { CoreError, coreRpc, type CoreHello, type CoreTerminal } from "./runner/
 import { CoreSupervisor } from "./core-supervisor.ts";
 import type { DeliveryDispatch, InterruptReason, ReportReferences, LifecycleJournal } from "./service-contracts.ts";
 import type { DeliveryRecoveryRequest, DeliveryRecoveryResult, MemberTools, MemberToolsReq, ProjectDeleteWorktrees, WorktreeArchiveResult, WorktreeListResult, WorktreeModeReq, WorktreeModeResult, WorktreeRecord } from "../shared/types.ts";
-import type { DecisionReanswerReq, SecretaryDoing } from "../shared/types.ts";
-import { geminiHookEventsDir, geminiTurnWatch, type GeminiHookRecord, type GeminiTurnWatch } from "./runner/gemini-hooks.ts";
-import { hookEventsTrusted } from "./runner/hook-events.ts";
+import type { DecisionReanswerReq } from "../shared/types.ts";
 import type { AgentOperationContext, ManualInboxBatch, ManualInboxAckRequest, ManualInboxAckResult, FreshSessionRequest, MemberConfigWriteResult, OperationReceipt, RevisionPrecondition, SettingsWriteResult, TerminalControlRequestV2, TodoDoneRequest, TodoWriteResult } from "../shared/operations.ts";
 import { coreContextMeasurement, observeCompactBoundary, type CompactBoundaryBaseline } from "./runner/core-context.ts";
 import { readJsonlRange, parseCodexSessionMeta, jsonObject } from "./runner/delivery-evidence.ts";
@@ -87,7 +92,7 @@ import { defaultClaudeHome, findSessionFile, isMissingSessionError } from "./run
 import { providerLaunch } from "./runner/providers.ts";
 import { CoreRunner, codexBackgroundTerminals, ensureCoreServer, eofLogBaseline, type CoreCompactState, type CoreRunnerDeps, type CoreRunnerOptions } from "./runner/core.ts";
 import { approvalSummary } from "./runner/core-approval.ts";
-import { CLAUDE_BACKGROUND_REASON, CLAUDE_LOGIN_ERRORS, CLAUDE_LOGIN_REASON } from "./runner/claude-turn.ts";
+import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
 import { ScreenPrompts } from "./screen-prompt.ts";
 import { ToolPermissions, type GeminiEffectiveMode, type ToolPermissionPoll, type ToolPermissionRequest } from "./tool-permission.ts";
 import { exactSource, measureContext, pctOfWindow, validWindow } from "./runner/context.ts";
@@ -106,8 +111,7 @@ import { MemberFlows, type AskInput, type AssignInput, type AssignResult, type P
 import { assignItemNotes, assignItems, checkModes, type ItemArg, itemsForInstruction, planItems, progressAfterReturn, takeOpenItemsNotice, unansweredLine } from "./flows/checks.ts";
 import { chainDeliveryIds, checkAssignRequest, linkAssignment, recordSecretaryAnswer, SecretaryFlows, trimHandledNews, type OwnerNotifyInput, type OwnerNotifyResult, type RequestAmendInput, type RequestCancelInput, type RequestCreateInput, type RequestResult, type SecretaryAnswerInput } from "./flows/secretary.ts";
 import { MEMBER_ALERT_REPEAT_MS, noteDigest, secretaryBook } from "./secretary-book.ts";
-import { boardDigest, conductorHandoverText, gatherDeadline, handoverText, isOwnerChat, newsHoldUntil, newsUntold, PREP_TURN_TEXT, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_CHAT, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
-import { cleanText } from "./text.ts";
+import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, newsUntold, replyTarget, SECRETARY_ANSWER_SQL, SECRETARY_GEMINI_DEFAULT, secretaryAnswerText, secretaryCompactPct, secretaryNewsAnswerText } from "./secretary-conversation.ts";
 // 지시·보고·ask 의 입력 모양은 flows/member.ts 에 있다. 예전처럼 이 파일에서 가져가는 곳(agent-tools.ts·시험)을 위해 내보낸다.
 export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/member.ts";
 import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "./text.ts";
@@ -139,9 +143,6 @@ export interface AgentToolsImpl {
   listAgentTools(member: Member, host?: { store?: unknown }): AgentToolDef[] | Promise<AgentToolDef[]>;
   handleAgentTool(orch: Orchestrator, member: Member, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<AgentToolResult>;
 }
-
-/** 0.3.1 비서 대화의 설정 상수를 시험이 덮는 칸(server/secretary-conversation.ts SECRETARY_CHAT). */
-export type SecretaryChatTimings = { -readonly [K in keyof typeof SECRETARY_CHAT]?: (typeof SECRETARY_CHAT)[K] extends boolean ? boolean : number };
 
 export interface OrchestratorTimings extends RestartWakePacing {
   /** 0.3.1: 비서 대화의 모으기·꼬리 끊기·소식 턴 다시 묶기·준비 턴(없으면 SECRETARY_CHAT). */
@@ -354,39 +355,12 @@ export interface RosterEntry {
   mergeWaiting?: boolean;
 }
 
-/** 사용 한도로 보류 중인 팀장의 설정 변경. runId: 멈출 때 하던 실행(이어가기 글을 넣을 것). 쉬던 중 걸렸으면 null. */
-interface UsageStop { runId: string | null }
-
-/**
- * 설정 변경(patchMemberConfig)이 실제로 한 일. 총괄의 team_model 답이 서버가 한 일과 어긋나지 않게 부른 쪽이 넘겨 받는다.
- * usage: 사용 한도 보류를 풀었다. continued: 멈춘 일의 이어가기 글을 넣었다(같은 대화를 이어 열 수 있었다).
- * opened: resumed 같은 세션을 새 설정으로 이어 열었다 · fresh 새 세션으로 열었다 · later 지금은 열지 않았다(잠듦·꺼짐, 또는 다시 여는 데 실패해 곧 다시 연다).
- */
-interface ConfigOutcome { usage: boolean; continued: boolean; opened: "resumed" | "fresh" | "later" | null }
-
-/**
- * 0.2.8: CLI 마다 계정 세대. 앱에서 다른 계정으로 로그인하면 1 오른다. 팀장의 세션에 들어간 세대(AppliedConfig.account)가 이보다 작으면
- * 그 세션은 이전 계정의 토큰을 들고 있다(Claude 는 토큰이 만료될 때까지, Codex 는 다른 계정이 로그인한 뒤 토큰을 갱신하지 못한다).
- * 쉬는 때에 같은 대화를 새 계정으로 다시 연다(설정 적용과 같은 길). identity: 마지막으로 본 계정의 지문(server/cli-login.ts).
- */
-interface CliAccountEpoch { epoch: number; identity: string | null }
-/** 로그인을 다루는 CLI 마다 세대가 있다. 0.2.10 부터 Gemini(Antigravity CLI)도: 0.2.9 이하가 저장한 값에는 gemini 가 없어 0 이다(세대 0 이면 적용 기록에 칸이 없다). */
-type CliAccountEpochs = Record<CliAccountCli, CliAccountEpoch>;
-/** 한도·로그인 오류로 멈춘 팀장을 새 계정으로 다시 여는 까닭. */
-type AccountReopen = "usage" | "login";
 /** 0.2.14: 대표와 말하는 쪽(총괄·본사 AI). 동시 실행 상한에 걸지도 세지도 않는다. 0.3.0: 비서도 같다(상한이 다 차도 대표 글이 바로 들어간다). */
 function isLeadKind(kind: Member["kind"]): boolean { return kind === "conductor" || kind === "root" || kind === "secretary"; }
 /** 0.2.14: 시작 지연(start_not_ready)으로 스스로 다시 여는 것은 한 팀장에 이 시간 안에 한 번. */
 const START_RETRY_WINDOW_MS = 30 * 60_000;
 /** 재실측 문제 9: PM ↔ 총괄 지침 바꾸기가 '지금 끝낼 수 없음'으로 거절될 때 다시 해 보는 횟수(간격 timings.retryMs). 넘으면 예전처럼 설정을 보류한다. */
 const ROLE_SWITCH_RETRIES = 12;
-/** 그 자리에서 다시 열기를 해 보는 횟수(간격 timings.accountReopenRetryMs, 기본 30초). */
-const ACCOUNT_REOPEN_TRIES = 6;
-/** 0.2.12: 한도 카드의 이어가기가 IAMCEO 밖에서 바뀐 계정을 찾았을 때, 같은 대화를 새 계정으로 다시 여는 것을 앱의 답이 기다리는 가장 긴 시간. */
-const ACCOUNT_RESUME_WAIT_MS = 6_000;
-/** 0.2.12: 한도 카드의 이어가기가 지금 계정을 새로 읽기를 기다리는 가장 긴 시간. 둘을 더해도 앱의 답 제한(20초) 안이다. */
-const ACCOUNT_REFRESH_WAIT_MS = 8_000;
-
 interface Turn {
   kind: "work" | "compact" | "control";
   boardReview?: { requestedRevision: number; reviewedRevision: number | null };
@@ -403,86 +377,14 @@ interface Turn {
   /** 0.3.1(C2·C3): 비서 모드 비서의 턴 상태(메모리). */
   secretary?: SecretaryTurnState;
 }
-/** 0.3.1(C2·C3): 비서 턴의 대화 상태. 메모리에만 있다(서버가 다시 뜨면 그 턴은 예전처럼 끝까지 돈다). */
-interface SecretaryTurnState {
-  /** 이 턴에 대답 도구(post 말하기·request·decision_answer·rule)를 불렀다. 부른 뒤에는 소식 턴을 멈추지 않는다(대표 글은 줄 선다). */
-  acted: boolean;
-  /** 대표에게 이미 답했다(post 말하기·request.reply). 꼬리 끊기의 조건. */
-  answeredAt: number | null;
-  /** 재실측 문제 11: request.reply 로 답했다. 그 요청 id 로 이어 부를 도구(rule decision)가 있을 수 있어 꼬리 끊기에 모델 왕복 창(tailModelMs)을 둔다. */
-  replied?: boolean;
-  /**
-   * 3차 실측 N7: 답한 뒤에도 다른 도구(board·requests 등)를 불렀다. 모델이 아직 일하는 중이라(답 뒤 확인하고 덧붙이는 흐름) 기다리는 대표 글이 없으면
-   * request.reply 턴처럼 모델 왕복 창 뒤에 끊는다(꼬리 끊기를 기다리는 글이 없을 때도 하게 되어, 그 덧붙임을 1초에 끊지 않게).
-   */
-  workAfterAnswer?: boolean;
-  /** 마지막 도구 호출이 시작하거나 끝난 때(ms). */
-  lastToolAt: number;
-  /** 지금 도는 도구 호출 수. 도는 중에는 멈추지 않는다. */
-  toolsInFlight: number;
-  /** 검토 뒤(engine-6): 지금 도는 대답 도구(post 말하기·request·decision_answer·rule) 호출 수. 끝나면 acted 가 될 호출이다(글은 이미 만들어졌을 수 있다). */
-  acting: number;
-  tailTimer: ReturnType<typeof setTimeout> | null;
-  /** 소식 턴을 멈추고 다시 묶는 중(한 번만). */
-  restarting: boolean;
-  /**
-   * 검토 뒤(engine-2·engine-6): 소식 턴 다시 묶기가 줄 세운 소식 사본(원본 전달 id → 사본 id). 그 턴이 끝날 때 다시 본다: 그 턴에서 비서가 대답했거나(acted·acting)
-   * 멈춤 없이 끝났으면 거두고, 멈춤 표시를 단 채 끝났으면(끝 글이 버려졌다) 대표 글과 함께 들어가게 남긴다.
-   */
-  newsCopies: { from: string; copy: string; /** 재실측 문제 8: 대표 글 사본이면 그 글 id. */ refId?: string }[] | null;
-  /** 준비 턴(C3): 끝 글을 대표에게 남기지 않는다. */
-  prep: boolean;
-  /** T11: 이 턴은 오류 뒤 서버가 다시 넣은 봉투다(또 오류면 다시 넣지 않는다). */
-  retry: boolean;
-}
 /** 3차 실측 N2·N3·N12: PM 에게 간 비서 요청 전달의 머리(delivery-text.ts formatRequest·formatRequestAmend)에서 요청 id 를 읽는다. */
 const REQUEST_DELIVERY_HEAD = /^\[비서 요청(?: 덧붙임)? #(rq_[A-Za-z0-9]+)/;
 /** 3차 실측 N3: 취소 멈춤을 미룬 까닭이 이것이면(턴이 막 시작되는 중) 그 팀원의 턴이 시작될 때 한 번 더 멈춘다. */
 const CANCEL_STOP_RETRY_BLOCKERS: ReadonlySet<UrgentWaitReason> = new Set(["receipt_check", "no_turn", "busy_unconfirmed", "session_busy"]);
 /** 3차 실측 N3: 취소 멈춤을 다시 해 볼 수 있는 시간(취소한 때부터). 그 뒤에는 취소 알림이 턴 끝에 맨 먼저 들어가는 예전 길이다. */
 const CANCEL_STOP_RETRY_MS = 60_000;
-/** 0.3.1(C3): 준비 턴 글(설정 상수 prepTurn 일 때 서버가 줄 세운다). */
-function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
-  return d.kind === "system" && d.text === PREP_TURN_TEXT;
-}
 /** 0.3.5: 넣지 않고 거둔 지난 알림의 전달 기록에 남기는 까닭. */
 const STALE_REASONS = { superseded: "같은 알림의 새 글로 대신했습니다", closed: "그 할 일이 닫혀 보내지 않았습니다", old: "오래 기다린 지난 소식이라 보내지 않았습니다" } as const;
-/**
- * 재실측 문제 18: 설정 바꾸기 인계 글인가(switchProvider 가 formatSystem 으로 줄 세운 글: configChangeLine 머리 + '…세션…' 여는 말).
- * 비서 앞에 쌓인 앞 인계 글을 새 글로 대신할 때만 쓴다.
- */
-function isConfigHandoff(text: string): boolean {
-  const first = text.split("\n", 1)[0] ?? "";
-  return /^\[시스템\] (?:CLI 설정 변경: |모델 변경: |effort 변경: |새 세션 시작\. |설정 변경\. )/u.test(first) && first.includes("세션");
-}
-/** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
-const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule"]);
-/** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
-const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording" };
-/**
- * 0.3.1(R1, plan-reading-reanswer (1), ux-design S2·S3·S5): 비서 턴 하나의 '하는 일'. 메모리에만 있다(다시 뜨면 그 턴 동안 '읽는 중'으로 돌아간다).
- * 턴 끝 사건(onTurnEnd)에서 지운다. 답 상태(Store.messageReply)는 이 턴의 실행일 때만 싣는다(SecretaryActivity.turn 이 지금 턴이고 실행이 턴 뒤에 생겼다).
- */
-interface SecretaryActivity {
-  turn: Turn;
-  /** 마지막으로 부른 IAMCEO 도구의 하는 일. 도구를 부르기 전이면 null(모델 호출 신호가 있으면 thinking). */
-  doing: SecretaryDoing | null;
-  /** 모델 호출 신호를 받았다: Claude·Codex 는 턴 시작 자체, Gemini(agy)는 PreInvocation 훅 기록. */
-  thinking: boolean;
-  /** 검토 뒤(engine-1): 이 턴에서 본 agy 의 마지막 모델 호출(PreInvocation 훅 기록의 시각, ms). 본 적이 없으면 null(Claude·Codex 는 늘 null). 꼬리 끊기가 본다. */
-  invokedAt: number | null;
-  /** 마지막 활동(턴 시작·도구 호출의 시작과 끝·비서 글·agy 모델 호출)(ms). slowMs 넘게 없으면 slow. */
-  lastAt: number;
-  /** 지금 도는 IAMCEO 도구 호출 수. 도는 동안은 오래 걸림으로 치지 않는다(도구 호출 중이다). */
-  inFlight: number;
-  /** agy 훅 기록 읽기(Gemini 비서만). 턴을 시작할 때의 파일 끝부터 읽는다. */
-  watch: GeminiTurnWatch | null;
-  poll: ReturnType<typeof setInterval> | null;
-  slowTimer: ReturnType<typeof setTimeout> | null;
-  emitTimer: ReturnType<typeof setTimeout> | null;
-  lastEmit: number;
-}
-
 interface Runtime {
   /** 화면 추정은 토큰이 달라진 다음 읽기와 맞아야 저장한다. */
   contextCandidate: { sessionId: string | null; window: number; tokens: number } | null;
@@ -842,19 +744,6 @@ export class Orchestrator implements OrchestratorApi {
   private readonly configWrites = new Set<string>();
   /** 사용 한도 카드마다 지금 도는 답(고른 것과 그 결과). 다른 답이 앞 답의 결과를 받아 가지 않게 한다(answerDecision). */
   private readonly usageAnswers = new Map<string, { choice: string; task: Promise<Decision> }>();
-  /** 0.2.8: CLI 별 계정 세대(api_recovery_state 의 cli_accounts). 처음 쓸 때 읽는다. */
-  private accountEpochs: CliAccountEpochs | null = null;
-  /** 0.2.8: 로그인 뒤 멈춘 팀장을 다시 여는 일(시험이 기다린다). */
-  accountReopening: Promise<void> = Promise.resolve();
-  /**
-   * 0.2.12: 그 CLI 의 지금 계정을 새로 읽게 한다(server/cli-login.ts CliLogins.refreshAccount, 서버를 꾸릴 때 넣는다). 읽은 지문은 cliAccountSeen 으로 온다.
-   * 한도 카드의 '계정을 바꿨거나 한도를 늘렸어요 · 이어가기' 가 이어가기 전에 부른다.
-   */
-  accountRefresh: ((cli: CliAccountCli, waitMs?: number) => Promise<void>) | null = null;
-  /** 0.2.12: cliAccountSeen 을 차례로 처리한다(두 읽기가 함께 끝나도 세대를 두 번 올리지 않는다). */
-  private accountSeenChain: Promise<unknown> = Promise.resolve();
-  /** 0.2.11: CLI 별 업데이트 세대(api_recovery_state 의 cli_update_epochs). 처음 쓸 때 읽는다. */
-  private updateEpochs: Partial<Record<CliProvider, number>> | null = null;
   /** K(E2): 도구 승인 카드와 그 답을 기다리는 훅(server/tool-permission.ts). */
   readonly toolPermissions: ToolPermissions;
   /** 0.3.4: 훅이 없는 확인 창을 화면에서 읽어 같은 카드로 띄운다(server/screen-prompt.ts). */
@@ -885,6 +774,14 @@ export class Orchestrator implements OrchestratorApi {
   private readonly addsInFlight = new Map<string, Promise<AddMemberResult>>();
   /** 터미널 직접 조작·실행 엔진 상태·런타임 정보·v2 작업 영수증(terminal-control.ts). */
   private readonly terminal: TerminalControl;
+  /** 재시작으로 꺼진 팀장을 스스로 다시 열기(restart-reopen.ts). */
+  private readonly restartReopen: RestartReopen;
+  /** 계정이 바뀌었거나 CLI 를 올린 뒤 떠 있는 팀장을 다시 열기(account-reopen.ts). */
+  private readonly accounts: AccountReopener;
+  /** 팀장의 모델·CLI 바꾸기와 사용 한도로 멈춘 팀장 이어 가기(usage-switch.ts). */
+  private readonly usageSwitch: UsageSwitch;
+  /** 비서 모드 비서의 턴 상태와 꼬리 끊기·다시 묶기·준비 턴·이어받기(secretary-turns.ts). */
+  private readonly secretaryTurns: SecretaryTurns;
 
   constructor(deps: OrchestratorDeps) {
     // config.home 으로 Gemini 모델 캐시의 자리(<home>/cache/gemini-models.json)가 정해진다.
@@ -909,6 +806,90 @@ export class Orchestrator implements OrchestratorApi {
     });
     this.deliveryRecovery = deps.deliveryRecovery ?? new OrchestratorDeliveryRecovery(this.store, member => this.recoveryRunner(member), dispatch => this.writerDone(dispatch), memberId => this.repairAdmitted(memberId), dispatch => this.writing(dispatch));
     this.timings = { ...DEFAULT_TIMINGS, ...deps.timings };
+    this.restartReopen = new RestartReopen({
+      store: this.store,
+      timings: () => this.timings,
+      closed: () => this.closed,
+      recovering: () => this.recovering,
+      archiving: projectId => this.archiving.has(projectId),
+      usageLimited: memberId => !!this.apiRecovery?.usageLimited(memberId),
+      runtime: memberId => this.runtime(memberId),
+      knownRuntime: memberId => this.runtimes.get(memberId),
+      pendingLifecycle: memberId => this.pendingLifecycle(memberId),
+      runnerFor: member => this.runners.get(this.backendOf(member)),
+      coreAbsenceConfirmed: member => this.coreAbsenceConfirmed(member),
+      teamLead: member => this.teamLead(member),
+      noticeInterrupted: (member, run, why) => this.noticeInterrupted(member, run, why),
+      systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
+      checkAwakeLimit: projectId => this.checkAwakeLimit(projectId),
+      reopen: member => this.reopen(member),
+      pump: memberId => this.pump(memberId),
+    });
+    this.accounts = new AccountReopener({
+      store: this.store,
+      timings: () => this.timings,
+      closed: () => this.closed,
+      recovering: () => this.recovering,
+      apiRecovery: () => this.apiRecovery,
+      runtime: memberId => this.runtime(memberId),
+      desiredConfig: member => this.desiredConfig(member),
+      sameLaunchExtras: (want, have) => this.sameLaunchExtras(want, have),
+      configPending: member => this.configPending(member),
+      backendOf: member => this.backendOf(member),
+      teamLead: member => this.teamLead(member),
+      noticeInterrupted: (member, run, why) => this.noticeInterrupted(member, run, why),
+      systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
+      notifyInbox: (title, body) => this.notifyInbox(title, body),
+      usageStop: member => this.usageSwitch.usageStop(member),
+      switchProvider: (member, patch, fromPump, freshSession, usage, outcome, account) => this.switchProvider(member, patch, fromPump, freshSession, usage, outcome, account),
+      pump: memberId => this.pump(memberId),
+    });
+    this.usageSwitch = new UsageSwitch({
+      store: this.store,
+      config: this.config,
+      models: this.models,
+      geminiQuota: this.geminiQuota,
+      closed: () => this.closed,
+      recovering: () => this.recovering,
+      apiRecovery: () => this.apiRecovery,
+      requireActive: project => this.requireActive(project),
+      runtime: memberId => this.runtime(memberId),
+      pendingLifecycle: memberId => this.pendingLifecycle(memberId),
+      runner: backend => this.runners.get(backend),
+      runnerFor: member => this.runners.get(this.backendOf(member)),
+      runnerOf: member => this.runnerOf(member),
+      runnerMember: (member, project) => this.runnerMember(member, project),
+      desiredConfig: member => this.desiredConfig(member),
+      geminiNeverConversed: (member, runner) => this.geminiNeverConversed(member, runner),
+      turnErrorKind: (member, errorText) => this.turnErrorKind(member, errorText),
+      prepOnlyRun: run => this.secretaryTurns.prepOnlyRun(run),
+      teamLead: member => this.teamLead(member),
+      noticeInterrupted: (member, run, why) => this.noticeInterrupted(member, run, why),
+      systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
+      patchMemberConfig: (memberId, patch, outcome) => this.patchMemberConfig(memberId, patch, outcome),
+      switchProvider: (member, patch, fromPump, freshSession, usage, outcome) => this.switchProvider(member, patch, fromPump, freshSession, usage, outcome),
+      pump: memberId => this.pump(memberId),
+    });
+    this.secretaryTurns = new SecretaryTurns({
+      store: this.store,
+      config: this.config,
+      timings: () => this.timings,
+      closed: () => this.closed,
+      flushDigests: projectId => { this.secretaryFlows.flushDigests(projectId); },
+      runtime: memberId => this.runtime(memberId),
+      knownRuntime: memberId => this.runtimes.get(memberId),
+      runnerFor: member => this.runners.get(this.backendOf(member)),
+      interjects: runner => this.interjects(runner),
+      secretaryOwnerUnanswered: (member, turn) => this.secretaryOwnerUnanswered(member, turn),
+      secretaryNewsUntold: (member, turn) => this.secretaryNewsUntold(member, turn),
+      turnStopBlocker: member => this.turnStopBlocker(member),
+      stoppingRuns: (runs, stop) => this.stoppingRuns(runs, stop),
+      interruptTurn: (memberId, why) => this.interruptTurn(memberId, why),
+      stopRefused,
+      settle: (member, clearError) => this.settle(member, clearError),
+      systemMessage: (projectId, body, about) => this.systemMessage(projectId, body, about),
+      pump: memberId => this.pump(memberId),
+    });
     this.idleSleeper = new IdleSleeper({
       members: () => this.closed || this.recovering ? [] : this.store.listAllMembers(),
       hours: () => this.store.getSettings().idleSleepHours,
@@ -990,17 +971,17 @@ export class Orchestrator implements OrchestratorApi {
         return this.ownerFlows.answerDecision(decisionId, req, relayed);
       },
       stopForCancel: (member, delivery, sourceId) => this.stopForCancel(member, delivery, sourceId),
-      noteAnswered: memberId => this.noteSecretaryAnswered(memberId),
+      noteAnswered: memberId => this.secretaryTurns.noteSecretaryAnswered(memberId),
       // 재실측 문제 12: 같은 흐름의 다음 소식이 곧 올 수 있으면 소식 창을 잠깐 더 연다(시험이 timings.secretaryChat 으로 덮는다).
       // 3차 실측 N12: 그 턴에서 같은 흐름의 끝 소식이 아직 나올 근거가 있을 때만(newsMayFollow).
-      holdNews: (items, now) => newsHoldUntil(this.store, items, memberId => this.newsMayFollow(memberId), now, this.chat.newsHoldMaxMs, this.chat.newsHoldStepMs),
+      holdNews: (items, now) => newsHoldUntil(this.store, items, memberId => this.newsMayFollow(memberId), now, this.secretaryTurns.chat.newsHoldMaxMs, this.secretaryTurns.chat.newsHoldStepMs),
     });
     // 0.3.0(S5): 급한 소식 항목(결재가 열림·막힘)이 들어온 커밋 뒤 그 프로젝트의 소식 창을 바로 닫아 비서에게 보낸다. 나머지는 30초 틱이 본다.
     this.store.onDigestDue = projectId => { if (!this.closed) this.secretaryFlows.flushDigests(projectId); };
     // 0.3.1(C4): 소식 창의 닫는 때에 맞춘 타이머(급함 3초·대화 중 10초·자리 비움 120초). 30초 틱은 서버가 다시 떴을 때 줍는 길이다.
-    this.store.onDigestScheduled = (projectId, at) => this.scheduleDigest(projectId, at);
+    this.store.onDigestScheduled = (projectId, at) => this.secretaryTurns.scheduleDigest(projectId, at);
     // 0.3.1(R1): 비서가 받은 대표 글의 답 상태에 '하는 일'·'오래 걸림'(메모리 표)을 싣는다.
-    this.store.setReplyActivity((memberId, run) => this.secretaryReplyActivity(memberId, run));
+    this.store.setReplyActivity((memberId, run) => this.secretaryTurns.secretaryReplyActivity(memberId, run));
     // 0.3.0: 팀장별 작업본. 쓰기 허용은 라이브 홈(또는 IAMCEO_WORKTREE_WRITES=1)일 때만(§12-2).
     const worktreeEnv = deps.worktreeEnv ?? process.env;
     this.workFolders = new WorkFolders({ store: this.store, home: this.config.home, claudeHome: this.config.claudeHome, git: new WorktreeGit(), writable: () => worktreeWritesAllowed(this.config.home),
@@ -1083,9 +1064,9 @@ export class Orchestrator implements OrchestratorApi {
         const runner = this.runners.get(this.backendOf(member));
         return runner?.dismissUsageLimit ? runner.dismissUsageLimit(this.runnerMember(member, this.store.requireProject(member.projectId)), fingerprint) : { ok: false, note: "창을 닫지 못했습니다" };
       },
-      choices: (cli, limited, blocked) => this.usageModelChoices(cli, limited, blocked),
-      limitedModels: (member, raw) => this.usageBlockedModels(member, raw),
-      modelScoped: (cli, limited) => cli === "gemini" ? this.geminiLimitScoped(limited.memberId) : modelScopedLimit(limited.raw),
+      choices: (cli, limited, blocked) => this.usageSwitch.usageModelChoices(cli, limited, blocked),
+      limitedModels: (member, raw) => this.usageSwitch.usageBlockedModels(member, raw),
+      modelScoped: (cli, limited) => cli === "gemini" ? this.usageSwitch.geminiLimitScoped(limited.memberId) : modelScopedLimit(limited.raw),
     });
     this.serverUrl = deps.serverUrl ?? `http://127.0.0.1:${deps.config.port}`;
     const core = this.runners.get("core");
@@ -1122,7 +1103,7 @@ export class Orchestrator implements OrchestratorApi {
           if (current.status === "asleep") this.settle(current);
           // 재시작으로 꺼진 줄 알았던 팀장의 터미널이 떠 있다. 서버가 다시 열다 결과를 놓친 것이면 이어 연 것으로 닫는다.
           const lost = this.store.getRestartWake(member.id);
-          if (lost && lost.state !== "resumed") this.settleRestartWake(member.id, lost.state === "opening" ? "resumed" : "dropped");
+          if (lost && lost.state !== "resumed") this.restartReopen.settleRestartWake(member.id, lost.state === "opening" ? "resumed" : "dropped");
           await this.reconcileExecutions(member.id);
         }
         const resolvedStart = this.resolveAbsentStart(member, result.outcome);
@@ -1498,14 +1479,14 @@ export class Orchestrator implements OrchestratorApi {
     this.releaseGoneTerminal(member.id, member.paneId);
     const terminal = probe.terminal;
     if (!terminal) {
-      this.endExecution(member, "interrupted", textRef("why.terminal_absent"), null, undefined, this.noteRestartLoss(member, "terminal_absent"));
+      this.endExecution(member, "interrupted", textRef("why.terminal_absent"), null, undefined, this.restartReopen.noteRestartLoss(member, "terminal_absent"));
       return true;
     }
     const run = this.store.listPendingExecutions().find(r => r.memberId === member.id);
     const settled = ["idle", "done"].includes(terminal.status?.state ?? "") && run?.turn !== null && run?.turn !== undefined && (terminal.turn ?? -1) > run.turn;
     const result = terminal.status?.state === "error" ? "error" : settled ? "success" : "interrupted";
     const lost = restartLossOf(terminal.reason, terminal.exit_code);
-    this.endExecution(member, result, terminal.reason ?? terminal.status?.msg ?? textRef("why.terminal_ended"), terminal.exit_code ?? null, terminal.turn, lost !== null && this.noteRestartLoss(member, lost));
+    this.endExecution(member, result, terminal.reason ?? terminal.status?.msg ?? textRef("why.terminal_ended"), terminal.exit_code ?? null, terminal.turn, lost !== null && this.restartReopen.noteRestartLoss(member, lost));
     const detail = exitDetail(terminal.reason, terminal.exit_code);
     if (member.lastError !== detail) this.store.appendActivity(member.id, result === "success" || endedByRestart(terminal.reason) ? "system" : "error", exitActivity(terminal.reason, terminal.exit_code));
     // 한도로 보류 중인 팀장의 표시는 남긴다. 종료 사유는 위에서 활동에 남겼다.
@@ -1783,26 +1764,10 @@ export class Orchestrator implements OrchestratorApi {
     if (conductor) this.store.enqueue({ projectId: member.projectId, memberId: conductor.id, kind: "system", text: formatSystem(`${member.name}의 실행 ${run.runId}이 중단되었습니다. 전달 ${run.deliveryIds.join(", ")}. 기존 변경과 보고를 확인한 뒤 후속 지시를 결정하세요.`), wake: true });
   }
 
-  // ---- 재시작(Mac 또는 실행 엔진)으로 꺼진 팀장을 서버가 스스로 다시 열기 ----
-  // 대상·속도·글은 restart-wake.ts. '깨우기'와 같은 길(reopen)로 같은 세션을 이어 연다. 입력은 넣지 않는다.
-  // 턴 도중에 끊긴 실행이 있었을 때만, 다시 연 뒤 이어가기 글을 실행마다 한 번 넣는다.
-
-  private quickExitLocked(rt: Runtime): boolean {
-    return rt.quickExits >= 3 && Date.now() < rt.quickExitAt + this.timings.quickExitRetryMs;
-  }
-
-  /**
-   * 서버가 스스로 다시 열어도 되는 팀장인가. 서버가 띄운 core 세션이고 세션 ID 가 있으며, 프로젝트가 보관되지 않았고 실행이 켜져 있어야 한다.
-   * 잠든 팀장(대표나 총괄이 재운 것)·직접 붙인 세션·넘겨받은 명부·옛 실행기의 세션은 아니다.
-   * 사용 한도로 보류 중인 팀장도 아니다: 다시 열어도 전달은 한도로 붙잡히고, 연 CLI 의 상태가 한도 표시를 지워 화면(쉬는 중)과 실제(한도 보류)가
-   * 어긋났다(2026-11-13 라이브 DB 사본). 한도가 풀리거나(자동 이어가기·카드의 '이어가기') 모델을 바꾸면 그 길이 다시 연다.
-   */
+  // ---- 재시작(Mac 또는 실행 엔진)으로 꺼진 팀장을 서버가 스스로 다시 열기: restart-reopen.ts 가 맡는다 ----
+  /** 시험이 이 이름으로 들여다본다. 서버 코드는 restartReopen 을 바로 부른다. */
   private restartWakeTarget(member: Member): boolean {
-    // 0.3.0: 모드가 꺼진 프로젝트의 비서는 다시 열지 않는다(모드를 끄면 잠든다. 잠재우지 못한 채 재시작으로 꺼졌으면 꺼진 채 둔다: retryRetiredSecretary).
-    if (member.kind === "secretary" && !this.store.secretaryModeOn(member.projectId)) return false;
-    const project = this.store.getProject(member.projectId);
-    return member.origin === "runner" && member.backend === "core" && !!member.sessionId && member.status !== "asleep" &&
-      !!project && !project.archived && !this.archiving.has(project.id) && project.runnerEnabled && !this.apiRecovery?.usageLimited(member.id);
+    return this.restartReopen.restartWakeTarget(member);
   }
 
   /**
@@ -1828,239 +1793,6 @@ export class Orchestrator implements OrchestratorApi {
     return this.store.listPending(member.id).some((d) => d.wake) || this.store.listDelivering().some((d) => d.memberId === member.id && d.wake);
   }
 
-  /**
-   * 재시작으로 터미널을 잃은 것을 표식으로 적는다. 서버가 스스로 다시 열 대상이면 true.
-   * 띄우기·끝내기 결과를 모르는 팀장, 닫는 중인 팀장, 시작하자마자 끝나기를 되풀이한 팀장은 적지 않는다(예전처럼 꺼진 채 남는다).
-   */
-  private noteRestartLoss(snapshot: Member, reason: RestartWake["reason"]): boolean {
-    const member = this.store.getMember(snapshot.id);
-    if (!member) return false;
-    const rt = this.runtime(member.id);
-    if (!this.restartWakeTarget(member) || this.pendingLifecycle(member.id) || rt.closing || this.quickExitLocked(rt)) return false;
-    const generation = this.store.memberRevisions(member.id).sessionGeneration;
-    const before = this.store.getRestartWake(member.id);
-    const lostAt = new Date().toISOString();
-    if (before && before.generation === generation) {
-      // 같은 꺼짐을 두 번 본다(종료 이벤트, 그 뒤의 재결합 조회): 기다리거나 여는 중인 표식은 그대로 둔다.
-      // 실패로 닫았거나 다시 연 뒤의 표식이면 새로 꺼진 것이다. 처음부터 다시 센다(나가지 않은 이어가기 글은 그대로 쓴다).
-      if (before.state === "failed" || before.state === "resumed") this.store.setRestartWake(member.id, { ...before, reason, lostAt, state: "pending", attempts: 0 });
-      return true;
-    }
-    this.store.setRestartWake(member.id, { generation, reason, lostAt, state: "pending", attempts: 0, runIds: [], resumeId: null });
-    return true;
-  }
-
-  /**
-   * 이 기능 전에 재시작으로 꺼진 팀장은 표식 없이 lastError 의 글만 남아 있다(라이브 DB 의 옛 글 포함). 서버가 뜰 때 한 번 표식으로 옮긴다.
-   * 끊긴 실행은 그때 이미 총괄에게 알렸으므로 세션만 다시 연다.
-   */
-  private adoptRestartNotes(): void {
-    const wakes = this.store.restartWakes();
-    for (const member of this.store.listAllMembers()) {
-      if (wakes[member.id] || member.status !== "offline" || member.paneId || !restartNoteIn(member.lastError)) continue;
-      if (!this.restartWakeTarget(member) || this.pendingLifecycle(member.id)) continue;
-      this.store.setRestartWake(member.id, { generation: this.store.memberRevisions(member.id).sessionGeneration, reason: "legacy_note", lostAt: member.updatedAt, state: "pending", attempts: 0, runIds: [], resumeId: null });
-    }
-  }
-
-  /**
-   * 표식을 닫는다.
-   * - resumed: 같은 세션을 이어 열었다. 활동에 한 줄 남기고, 끊긴 실행마다 이어가기 글을 한 번 넣는다(총괄에게는 깨우지 않는 소식).
-   * - dropped: 대상에서 빠졌다(대표가 재우거나 닫음, 새 세션, 보관 등). 끊긴 실행은 예전처럼 총괄을 깨워 알린다.
-   * - failed: 여는 데 실패했다. dropped 와 같되 표식을 남겨, 같은 꺼짐에 다시 스스로 열지 않는다.
-   * 알림과 이어가기 글은 실행 기록의 통지 칸(claimExecutionNotice)으로 한 번만 만든다. 서버가 또 재시작해도 두 번 만들지 않는다.
-   */
-  private settleRestartWake(memberId: string, outcome: "resumed" | "dropped" | "failed"): void {
-    const wake = this.store.getRestartWake(memberId);
-    if (!wake) return;
-    // 지금 도는 다시 열기 묶음의 실패로 센다(묶음이 끝나면 한 번에 알린다). 이미 실패로 닫힌 표식을 다시 닫는 것은 세지 않는다.
-    if (outcome === "failed" && wake.state !== "failed") this.restartBatch?.failed.add(memberId);
-    const member = this.store.getMember(memberId);
-    if (!member) { this.store.setRestartWake(memberId, null); return; }
-    let wakeConductor: string | null = null;
-    this.store.transaction(() => {
-      // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
-      const lead = this.teamLead(member);
-      let resumeId = wake.resumeId && ["queued", "held"].includes(this.store.getDelivery(wake.resumeId)?.status ?? "") ? wake.resumeId : null;
-      for (const runId of wake.runIds) {
-        const run = this.store.getExecutionJournal(runId);
-        if (!run || run.memberId !== member.id) continue;
-        this.store.claimExecutionNotice(runId, "interruption", () => {
-          if (outcome !== "resumed") {
-            this.noticeInterrupted(member, run, textRef(outcome === "failed" ? "why.restart_cut_reopen_failed" : "why.restart_cut"));
-            wakeConductor = lead?.id ?? null;
-            return;
-          }
-          resumeId ??= this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: RESTART_RESUME_TEXT, wake: true }).id;
-          // Gemini: 이어 연 대화가 실제로는 새 대화였던 것이 나중에 드러나면, 이 실행을 그때 중단으로 다시 알린다(onGeminiConversationReplaced).
-          this.runtimes.get(member.id)?.resumedConversation?.runIds.push(run.runId);
-          this.systemMessage(member.projectId, textRef("chat.run_restart_resumed", { name: member.name, run: run.runId }), member);
-          // 총괄이 같은 일을 또 맡겨 두 번 하게 되지 않도록, 깨우지 않는 소식으로만 알린다.
-          if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
-            text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 Mac이나 실행 엔진의 재시작으로 끊겼습니다. 세션을 다시 열어 끊긴 곳부터 이어서 하게 했으니 같은 일을 다시 지시하지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
-        });
-      }
-      if (outcome === "resumed" && wake.state !== "resumed") this.store.appendActivity(member.id, "system", textRef("activity.restart_reopened"));
-      // D2-4: 열지 못한 것은 묶음이 알릴 때까지 '알리지 않음'으로 둔다(묶음 도중 서버가 내려가면 다음 서버의 묶음이 알린다).
-      this.store.setRestartWake(memberId, outcome === "failed" ? { ...wake, state: "failed", runIds: [], ...(wake.state !== "failed" || wake.unreported ? { unreported: true } : {}) }
-        : outcome === "resumed" && resumeId ? { ...wake, state: "resumed", runIds: [], resumeId } : null);
-      // 총괄의 전달은 트랜잭션이 끝난 뒤에 민다(재시작 복구 중이면 복구 끝의 펌프가 민다).
-      this.store.afterCommit(() => { if (wakeConductor && !this.closed && !this.recovering) void this.pump(wakeConductor); });
-    });
-  }
-
-  /** 지금 스스로 열 차례인 팀장들(총괄 먼저, 그다음 만든 순서). 대상에서 빠진 표식은 여기서 닫는다. */
-  private restartWakeQueue(): Member[] {
-    const ready: Member[] = [];
-    for (const [memberId, saved] of Object.entries(this.store.restartWakes())) {
-      const member = this.store.getMember(memberId);
-      if (!member) { this.store.setRestartWake(memberId, null); continue; }
-      let wake = saved;
-      if (wake.state === "resumed") {
-        // 이어가기 글이 나갔거나 없어졌으면 표식의 일은 끝났다.
-        const resume = wake.resumeId ? this.store.getDelivery(wake.resumeId) : null;
-        if (!resume || !["queued", "held", "delivering"].includes(resume.status)) this.store.setRestartWake(memberId, null);
-        continue;
-      }
-      if (wake.generation !== this.store.memberRevisions(memberId).sessionGeneration || !this.restartWakeTarget(member)) { this.settleRestartWake(memberId, "dropped"); continue; }
-      const rt = this.runtime(memberId);
-      // 띄우기·끝내기가 진행 중이거나 결과를 모른다. 정해진 뒤에 다시 본다.
-      if (this.pendingLifecycle(memberId) || rt.closing || rt.reopening || rt.starting) continue;
-      // 다른 길(대표의 말, 깨우기, 재결합)로 이미 깨어 있다.
-      if (member.status !== "offline") { this.settleRestartWake(memberId, "dropped"); continue; }
-      if (wake.state === "failed") {
-        // D2-4: 앞 서버의 묶음이 알리기 전에 내려갔다. 이 묶음의 실패로 이어서 알린다.
-        if (wake.unreported) this.restartBatch?.failed.add(memberId);
-        continue;
-      }
-      if (wake.state === "opening") {
-        // 여는 중이던 시도가 결과를 남기지 못했다(그사이 서버가 내려갔거나, 뜨지 않은 것으로 정리됐다). 한 번만 더 해 본다.
-        if (wake.attempts >= RESTART_WAKE_MAX_ATTEMPTS) { this.settleRestartWake(memberId, "failed"); continue; }
-        wake = { ...wake, state: "pending" };
-        this.store.setRestartWake(memberId, wake);
-      }
-      if (this.quickExitLocked(rt)) { this.settleRestartWake(memberId, "dropped"); continue; }
-      // 엔진이 답했고 이 팀장의 터미널이 없다는 것이 확인돼야 연다. 엔진이 아직 답하지 않으면(부팅 직후) 기다린다.
-      if (member.paneId || !this.coreAbsenceConfirmed(member)) continue;
-      ready.push(member);
-    }
-    return restartWakeOrder(ready);
-  }
-
-  private restartWaking: Promise<void> | null = null;
-  /** 지금 도는 다시 열기 한 묶음(kickRestartWakes 한 번). 끝나면 프로젝트마다 한 줄 요약, 실패가 있으면 알림 한 번(D2-4·D4-2). */
-  private restartBatch: { projects: Set<string>; opened: Set<string>; failed: Set<string> } | null = null;
-  /**
-   * 재시작으로 꺼진 팀장을 차례로 다시 연다. recover 가 끝난 뒤와 실행기 상태를 볼 때마다 부른다(엔진이 늦게 뜨면 그때 이어진다).
-   * 한 번에 restartWakeParallel 명씩만 연다. 대표의 말이나 지시로 깨우는 기존 길(전달 펌프, 깨우기)은 이 줄을 기다리지 않고,
-   * 같은 팀장을 함께 열어도 세션은 하나다(reopen).
-   */
-  private kickRestartWakes(): void {
-    if (this.closed || this.recovering || this.restartWaking) return;
-    // 묶음을 먼저 연다: 줄을 고르는 동안 닫히는 실패(앞 서버가 여는 도중 내려가 횟수를 다 쓴 팀장)도 이 묶음의 실패로 센다.
-    const batch = { projects: new Set<string>(), opened: new Set<string>(), failed: new Set<string>() };
-    this.restartBatch = batch;
-    let ready = false;
-    try { ready = this.restartWakeQueue().length > 0; }
-    catch (e) { console.error("재시작으로 꺼진 팀장 확인 실패:", e); }
-    if (!ready) {
-      this.restartBatch = null;
-      // D2-4: 앞 서버가 알리지 못한 실패만 있고, 엔진의 답을 기다리는 표식이 남아 있으면 그 표식을 여는 묶음에 함께 싣는다(요약 한 줄·알림 한 번).
-      const waiting = Object.values(this.store.restartWakes()).some(w => w.state === "pending" || w.state === "opening");
-      if (!waiting) { try { this.reportRestartBatch(batch); } catch (e) { console.error("재시작 다시 열기 요약 실패:", e); } }
-      return;
-    }
-    const lanes = Math.max(1, Math.floor(this.timings.restartWakeParallel) || 1);
-    const run: Promise<void> = Promise.all(Array.from({ length: lanes }, () => this.restartWakeLane(batch.projects, batch.opened)))
-      // 원래 깨어 있던 팀장들이다. 상한을 넘으면 프로젝트마다 한 번만 총괄에게 알린다.
-      .then(() => { if (!this.closed) for (const projectId of batch.projects) this.checkAwakeLimit(projectId); })
-      .catch(e => console.error("재시작으로 꺼진 팀장을 다시 여는 중 오류:", e))
-      .finally(() => {
-        if (this.restartBatch === batch) this.restartBatch = null;
-        if (!this.closed) { try { this.reportRestartBatch(batch); } catch (e) { console.error("재시작 다시 열기 요약 실패:", e); } }
-        if (this.restartWaking === run) this.restartWaking = null;
-      });
-    this.restartWaking = run;
-  }
-
-  /**
-   * 다시 열기 한 묶음의 결과를 프로젝트마다 대화에 한 줄로 남기고, 다시 열지 못한 팀장이 있으면 iPhone 알림을 한 번만 낸다(D2-4·D4-2).
-   * 다 열렸으면 알림은 없다: 할 일이 없다. 팀장마다의 꺼짐·다시 엶은 지금처럼 그 팀장의 활동에 남는다.
-   */
-  private reportRestartBatch(batch: { opened: Set<string>; failed: Set<string> }): void {
-    const byProject = new Map<string, { opened: Member[]; failed: Member[] }>();
-    const add = (id: string, key: "opened" | "failed") => {
-      const member = this.store.getMember(id);
-      if (!member || this.store.getProject(member.projectId)?.archived) return;
-      const entry = byProject.get(member.projectId) ?? { opened: [], failed: [] };
-      entry[key].push(member);
-      byProject.set(member.projectId, entry);
-    };
-    for (const id of batch.opened) if (!batch.failed.has(id)) add(id, "opened");
-    for (const id of batch.failed) add(id, "failed");
-    // 요약 글·알림과 '알렸다' 표시를 한 번에 남긴다(그 사이 서버가 내려가 두 번 알리거나 빠뜨리지 않게).
-    this.store.transaction(() => {
-      for (const [projectId, { opened, failed }] of byProject) {
-        // 0.3.0: 비서 모드면 팀원만의 요약은 팀 소식, 비서가 들었으면 대표 대화에 남긴다.
-        const all = [...opened, ...failed];
-        this.systemMessage(projectId, failed.length
-          ? textRef("chat.restart_reopen_failed_summary", { total: String(opened.length + failed.length), opened: String(opened.length), names: failed.map(m => m.name).join(", ") })
-          : textRef("chat.restart_reopened_summary", { count: String(opened.length) }), all.find(m => m.kind === "secretary") ?? all[0]);
-      }
-      const failed = [...byProject.values()].flatMap(entry => entry.failed.map(m => m.id));
-      if (failed.length) this.store.recordRestartFailures(failed);
-      // 알렸다(지운 팀장·보관한 프로젝트처럼 알리지 않는 것도). 다음 서버가 다시 알리지 않는다.
-      for (const id of batch.failed) {
-        const wake = this.store.getRestartWake(id);
-        if (wake?.unreported) { const { unreported: _done, ...rest } = wake; this.store.setRestartWake(id, rest); }
-      }
-    });
-  }
-
-  private async restartWakeLane(opened: Set<string>, reopenedMembers: Set<string>): Promise<void> {
-    while (!this.closed && !this.recovering) {
-      const member = this.restartWakeQueue()[0];
-      if (!member) return;
-      const wake = this.store.getRestartWake(member.id)!;
-      // 열기 전에 적는다. 서버가 도중에 내려가도 '한 번 해 봤다'가 남는다.
-      this.store.setRestartWake(member.id, { ...wake, state: "opening", attempts: wake.attempts + 1 });
-      let reopened: Member | null = null;
-      try { reopened = await this.reopen(member); }
-      catch (e) { console.warn(`${member.name} 스스로 다시 열기 실패:`, (e as Error).message); }
-      if (this.closed) return;
-      if (reopened) {
-        opened.add(member.projectId);
-        reopenedMembers.add(member.id);
-        void this.pump(member.id);
-      } else if (this.store.getMember(member.id) && this.pendingLifecycle(member.id)?.intent !== "start") {
-        // 꺼진 채 두고 다음 팀장으로 넘어간다. 오류 안내는 reopen 이 lastError 에 남겼다.
-        this.settleRestartWake(member.id, "failed");
-      }
-      // 띄운 결과를 모르면(미확정 기동) 표식을 '여는 중'으로 둔다. 재결합이 떴다고 확인하거나, 뜨지 않은 것으로 정리된 뒤에 다시 본다.
-      await this.restartWakeSettle(member.id);
-    }
-  }
-
-  /** 방금 연 팀장이 자리를 잡을 때까지 다음 차례를 미룬다: CLI 가 상태를 알렸거나(쉬는 중·일하는 중·막힘), restartWakeSettleMs 가 지났다. */
-  private async restartWakeSettle(memberId: string): Promise<void> {
-    const since = Date.now();
-    for (;;) {
-      if (this.closed) return;
-      const elapsed = Date.now() - since;
-      if (elapsed >= this.timings.restartWakeGapMs && (elapsed >= this.timings.restartWakeSettleMs || this.restartWakeSettled(memberId))) return;
-      await new Promise<void>(resolve => { const timer = setTimeout(resolve, Math.max(1, this.timings.restartWakePollMs)); timer.unref?.(); });
-    }
-  }
-
-  private restartWakeSettled(memberId: string): boolean {
-    const member = this.store.getMember(memberId);
-    if (!member || !member.paneId || member.status === "offline" || member.status === "asleep") return true;
-    const runner = this.runners.get(this.backendOf(member));
-    const observed = runner instanceof CoreRunner ? runner.observationState(memberId) : null;
-    // CLI 가 스스로 알린 상태가 있거나, 알아본 창(폴더 신뢰·사용 한도 등) 앞이다. 아직 아무것도 알리지 않았으면 뜨는 중이다.
-    return !observed || !!observed.setupError || ["idle", "done", "error", "working", "blocked"].includes(observed.state ?? "");
-  }
-
   private completeExecutionReview(member: Member, run: ExecutionJournal): void {
     const match = /^board_review:(\d+):(\d+)$/.exec(run.reason ?? "");
     if (!match) return;
@@ -2074,7 +1806,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 0.3.1(C3): 비서(모드 켜짐)의 이번 턴 끝 글이 대표에게 남길 답인가(실행을 닫기 전에 적는다: requestMissingReport 가 본다). */
   private readonly secretaryAnswering = new Set<string>();
   private noteSecretaryFinal(member: Member, e: Extract<RunnerEvent, { type: "turn_end" }>): void {
-    if (!this.secretaryChatOn(member)) return;
+    if (!this.secretaryTurns.secretaryChatOn(member)) return;
     const rt = this.runtime(member.id);
     // 검토 뒤(engine-7): post 한 턴이어도 그 post 가 결재 카드·소식뿐이라 대표 글에 아직 답하지 않았으면 끝 글이 답이다(secretaryOwnerUnanswered).
     const text = !e.isError && rt.turn?.kind === "work" && !rt.turn.interrupted && !rt.turn.secretary?.prep && (!rt.posted || this.secretaryOwnerUnanswered(member, rt.turn)) ? secretaryAnswerText(e.finalText) : null;
@@ -2308,7 +2040,7 @@ export class Orchestrator implements OrchestratorApi {
     this.coreSupervisor?.start();
     this.startTick();
     // 재시작으로 꺼진 팀장을 천천히 다시 연다. 기다리지 않는다: 아래의 전달·깨우기는 이 줄과 따로 간다.
-    this.recoverStep("재시작으로 꺼진 팀장 다시 열기", () => { this.adoptRestartNotes(); this.kickRestartWakes(); });
+    this.recoverStep("재시작으로 꺼진 팀장 다시 열기", () => { this.restartReopen.adoptRestartNotes(); this.restartReopen.kickRestartWakes(); });
     const checking = this.settleInFlight();
     const ids = new Set(this.store.listUndelivered().map((d) => d.memberId));
     await Promise.all([checking, ...[...ids].map(id => this.pump(id))]);
@@ -2597,7 +2329,7 @@ export class Orchestrator implements OrchestratorApi {
     await this.coreSupervisor?.tick();
     await this.reconcileExecutions();
     // 엔진이 이제 답해 '터미널 없음'이 확인된 팀장, 서버가 떠 있는 동안 엔진이 다시 시작돼 꺼진 팀장을 이어서 연다.
-    this.kickRestartWakes();
+    this.restartReopen.kickRestartWakes();
     this.reportStuckPumps();
     this.detectStallsSoon();
     if (!changed) return;
@@ -2753,9 +2485,7 @@ export class Orchestrator implements OrchestratorApi {
     for (const memberId of [...this.networkRetries.keys()]) this.noteNetworkRetry(null, false, memberId);
     this.screenPrompts.dispose();
     this.toolPermissions.dispose();
-    for (const { timer } of this.digestTimers.values()) clearTimeout(timer);
-    this.digestTimers.clear();
-    for (const memberId of [...this.secretaryActivity.keys()]) this.endSecretaryActivity(memberId);
+    this.secretaryTurns.stop();
     for (const rt of this.runtimes.values()) {
       if (rt.turn?.secretary?.tailTimer) clearTimeout(rt.turn.secretary.tailTimer);
       if (rt.compactTimer) clearTimeout(rt.compactTimer);
@@ -2957,7 +2687,7 @@ export class Orchestrator implements OrchestratorApi {
    * 모델을 바꾸고 48ms 뒤, agy 는 입력 받기까지 약 6초). 창(폴더 신뢰 등)·일하는 중·턴이 돈 터미널은 기다리지 않는다(지금처럼 거절). 기다렸으면 true.
    */
   private async awaitSecretaryLaunch(memberId: string): Promise<boolean> {
-    const deadline = Date.now() + this.chat.launchSettleMs;
+    const deadline = Date.now() + this.secretaryTurns.chat.launchSettleMs;
     let waited = false, stopping = false, lastStop = 0;
     for (;;) {
       const member = this.store.getMember(memberId);
@@ -2969,7 +2699,7 @@ export class Orchestrator implements OrchestratorApi {
         if (!stopping && !turn.interrupted && Date.now() - lastStop >= 1_000) {
           stopping = true;
           lastStop = Date.now();
-          void this.stopSecretaryTurn(member, turn).catch(() => false).finally(() => { stopping = false; });
+          void this.secretaryTurns.stopSecretaryTurn(member, turn).catch(() => false).finally(() => { stopping = false; });
         }
         if (Date.now() >= deadline) return waited;
         waited = true;
@@ -3000,11 +2730,11 @@ export class Orchestrator implements OrchestratorApi {
     const rt = this.runtime(member.id);
     // 0.2.8: 로그인 오류로 끝난 턴의 막힘(blocked, 설정 막힘 login_required)은 일하는 중이 아니다. 다시 로그인한 뒤 같은 대화로 다시 연다.
     // 0.2.10: Gemini 팀장은 막힘 코드 대신 인증 오류로 끝난 실행으로 가린다(geminiLoginStopped).
-    const loginStopped = account === "login" && (member.blockedCode === "login_required" || this.geminiLoginStopped(member));
+    const loginStopped = account === "login" && (member.blockedCode === "login_required" || this.accounts.geminiLoginStopped(member));
     // 0.3.0: 세션을 끝내면 적용 기록이 지워진다. 인계 글의 '역할 변경'은 그 전의 기록과 견준다.
     const applied = this.store.getAppliedConfig(member.id), appliedRole = applied?.roleMode ?? null;
     // 멈출 때 하던 실행은 세대를 바꾸기 전에 찾는다(바꾼 뒤에는 새 세대의 기록만 보인다).
-    const loginRunId = loginStopped ? this.loginStopRun(member) : null;
+    const loginRunId = loginStopped ? this.accounts.loginStopRun(member) : null;
     const handling = rt.closing || rt.starting || (!fromPump && rt.pumping) || rt.reopening || !!rt.turn || member.status === "working" || (member.status === "blocked" && !usage && !loginStopped);
     if (!handling && (this.isBusy(member) && this.lingering(member) !== null || this.codexIdleLingering(member) !== null)) throw new ApiError(409, ERROR_CODES.cli_switch_background_program.ko, "cli_switch_busy", "cli_switch_background_program");
     if (!handling && this.claudeLingering(member)) throw new ApiError(409, ERROR_CODES.cli_switch_background_task.ko, "cli_switch_busy", "cli_switch_background_task");
@@ -3045,13 +2775,13 @@ export class Orchestrator implements OrchestratorApi {
         catch (e) { throw new ApiError(400, `CLI 설정을 적용할 수 없습니다: ${(e as Error).message}`, "cli_config_failed"); }
       }
       // 사용 한도 메뉴가 떠 있으면 Esc 로만 닫는다. 끝내는 동안(closing) 온 턴 끝 이벤트는 버려지므로, 닫으며 끝난 턴이 한도 보류를 다시 걸지 않는다.
-      const menuClosed = usage ? await this.closeUsageMenu(member) : false;
+      const menuClosed = usage ? await this.usageSwitch.closeUsageMenu(member) : false;
       // Complete the old session before rotating credentials. Failure leaves the original identity intact.
       if ((member.sessionId || member.paneId) && !(freshSession && member.backend !== "core")) {
         try { await this.stopManaged(member, "fresh_session", false); }
         catch (e) {
           if (!(freshSession && member.status === "offline" && e instanceof CoreError && e.kind === "not_found")) {
-            if (menuClosed) this.restoreAfterUsageMenu(member);
+            if (menuClosed) this.usageSwitch.restoreAfterUsageMenu(member);
             throw e;
           }
         }
@@ -3059,9 +2789,9 @@ export class Orchestrator implements OrchestratorApi {
       changedSession = true;
       const sameProvider = patch.cli === member.cli;
       // 0.2.8: 다른 계정으로 로그인한 뒤 계정만 바뀐 세션을 같은 대화로 다시 여는 것(설정은 그대로)이면 인계 글 없이 활동 한 줄만 남긴다.
-      const accountOnly = !freshSession && sameProvider && !usage && !account && this.accountOnlyPending(member);
+      const accountOnly = !freshSession && sameProvider && !usage && !account && this.accounts.accountOnlyPending(member);
       // 0.2.11: CLI 를 새 판으로 올린 뒤 같은 대화를 새 판으로 다시 여는 것(설정·계정은 그대로)도 인계 글 없이 활동 한 줄만 남긴다.
-      const updateOnly = !freshSession && sameProvider && !usage && !account && !accountOnly && this.updateOnlyPending(member);
+      const updateOnly = !freshSession && sameProvider && !usage && !account && !accountOnly && this.accounts.updateOnlyPending(member);
       let continued = false;
       this.store.transaction(() => {
         this.endExecution(member, "interrupted", textRef(freshSession ? "why.fresh_session" : "why.settings_changed"));
@@ -3074,8 +2804,8 @@ export class Orchestrator implements OrchestratorApi {
         carryStop();
         this.notePeersRefused(this.store.requireMember(member.id), applied, this.desiredConfig(target));
         // 옛 터미널은 끝났다. 새 터미널을 띄우기 전에 보류를 풀고 이어가기 글을 줄에 세운다: 띄우기가 실패해도 다음 기동이 그 글부터 넣는다.
-        if (usage) continued = this.resumeAfterUsageStop(member, usage, resumable, account === "usage" ? { kind: "account", label: "" } : sameProvider ? { kind: "model", label: this.modelLabel(target) } : { kind: "cli", label: cliShortName(patch.cli) });
-        if (loginStopped) this.resumeAfterLoginStop(member, loginRunId, resumable && sameProvider);
+        if (usage) continued = this.usageSwitch.resumeAfterUsageStop(member, usage, resumable, account === "usage" ? { kind: "account", label: "" } : sameProvider ? { kind: "model", label: this.usageSwitch.modelLabel(target) } : { kind: "cli", label: cliShortName(patch.cli) });
+        if (loginStopped) this.accounts.resumeAfterLoginStop(member, loginRunId, resumable && sameProvider);
       });
       if (usage) { usageReleased = true; if (outcome) { outcome.usage = true; outcome.continued = continued; } }
       // Gemini 에서 다른 CLI 로 바꿨다. Gemini 팀장만의 실행 폴더(규칙·MCP 설정·실행기의 주입 폴더)는 더 쓰이지 않는다: 옛 터미널은 위에서 끝났고
@@ -3092,9 +2822,9 @@ export class Orchestrator implements OrchestratorApi {
       // 0.3.1(C6·T22): 모드를 꺼 총괄로 돌아온 세션은 모드 동안의 대표↔비서 대화를 이어받는다(그 대화를 본 적이 없다).
       const backFromPm = member.kind === "conductor" && appliedRole === "pm" && this.desiredConfig(target).roleMode !== "pm" ? conductorHandoverText(this.store, member) : null;
       const handoff = (member.kind === "secretary" || this.store.secretaryModeOn(project.id) || appliedRole === "pm"
-        ? [`${this.configChangeLine(member, target, freshSession, appliedRole)}. ${opened}`, ...handoffLines(member.kind === "conductor" && this.desiredConfig(target).roleMode === "pm" ? PM_LABEL : member.role, member, project), ...(backFromPm ? [backFromPm] : [])]
+        ? [`${this.usageSwitch.configChangeLine(member, target, freshSession, appliedRole)}. ${opened}`, ...handoffLines(member.kind === "conductor" && this.desiredConfig(target).roleMode === "pm" ? PM_LABEL : member.role, member, project), ...(backFromPm ? [backFromPm] : [])]
         : [
-          `${this.configChangeLine(member, target, freshSession, appliedRole)}. ${opened}`,
+          `${this.usageSwitch.configChangeLine(member, target, freshSession, appliedRole)}. ${opened}`,
           `역할: ${member.role}. 현재 상황: ${member.now}. 다음: ${member.next}.`,
           `프로젝트 상황: ${project.now}. board 도구로 대화·결재·작업을 확인하고 계속하세요.`,
         ]).join("\n");
@@ -3104,7 +2834,7 @@ export class Orchestrator implements OrchestratorApi {
       if (accountOnly && resumable) this.store.appendActivity(member.id, "system", textRef("activity.account_reopen"));
       if (updateOnly && resumable) this.store.appendActivity(member.id, "system", textRef("activity.cli_update_reopen"));
       // 재실측 문제 18: 비서 앞에 아직 넣지 않은 앞 설정 바꾸기 인계 글은 이 글이 대신한다(깨우지 않아 쌓였다가 낡은 모델 이름이 다음 봉투에 실렸다).
-      if (member.kind === "secretary" && (handoffNeeded || pristine)) this.dropStaleHandoffs(member.id);
+      if (member.kind === "secretary" && (handoffNeeded || pristine)) this.usageSwitch.dropStaleHandoffs(member.id);
       if (handoffNeeded) this.store.enqueue({ projectId: project.id, memberId: member.id, kind: "system", text: formatSystem(handoff), wake: false });
       const fresh = this.store.requireMember(member.id);
       this.openRunner(fresh);
@@ -3191,7 +2921,7 @@ export class Orchestrator implements OrchestratorApi {
     // 재실측 문제 2(앱의 '비서 기본값'): Gemini 비서의 모델을 기본으로 되돌리면(null) 지금 세션도 비서 기본(neon · low)으로 연다. 예전에는 직급 기본
     // (agy 기본 carbon medium)으로 열렸다가 다음에 새로 띄울 때만 neon 이 됐다. 설정에는 null(기본)로 남긴다(rememberSecretaryModel).
     const applied = before.kind === "secretary" ? this.secretaryDefaultPatch(before, patch) : patch;
-    const updated = await this.applyMemberConfig(memberId, applied, outcome);
+    const updated = await this.usageSwitch.applyMemberConfig(memberId, applied, outcome);
     if (!patch.cli || patch.cli === beforeCli) this.rememberSecretaryModel(updated, patch);
     return updated;
   }
@@ -3278,357 +3008,10 @@ export class Orchestrator implements OrchestratorApi {
     } catch { return false; }
   }
 
-  private async applyMemberConfig(memberId: string, patch: PatchMemberReq, outcome?: ConfigOutcome): Promise<Member> {
-    const member = this.store.requireMember(memberId);
-    this.requireActive(this.store.requireProject(member.projectId));
-    if (this.runtime(memberId).closing || this.runtime(memberId).starting || this.runtime(memberId).reopening || this.pendingLifecycle(memberId)) throw new ApiError(409, "세션을 처리하는 중입니다", "session_busy");
-    if (member.origin === "manual") throw new ApiError(400, "직접 띄운 세션은 설정을 바꿀 수 없습니다", "manual_session_unsupported");
-    const normalized = this.models.memberPatch(member, patch, this.store.getSettings());
-    patch = normalized.patch;
-    if (patch.cli && patch.cli !== member.cli) {
-      // 사용 한도로 멈춘 팀장의 CLI 를 바꾼다: 새 CLI 는 그 한도에 묶이지 않는다. 옛 CLI 의 한도 보류를 풀고 카드에서 뺀다(새 세션이라 이어가기 글 대신 중단 알림).
-      // 예전에는 보류를 그대로 두어, 새 Codex 세션에 대표의 말이 '사용 한도 해제를 기다립니다'로 붙잡혔다.
-      const updated = await this.switchProvider(member, patch, false, false, this.usageStop(member), outcome);
-      if (normalized.resetOverrides.length) {
-        this.store.appendActivity(memberId, "system", textRef("activity.overrides_reset", { fields: normalized.resetOverrides.join(", ") }));
-        return { ...updated, resetOverrides: normalized.resetOverrides };
-      }
-      return updated;
-    }
-    if (member.backend === "core" && (member.sessionId || member.paneId) &&
-        ((patch.modelOverride !== undefined && patch.modelOverride !== member.modelOverride) || (patch.effortOverride !== undefined && patch.effortOverride !== member.effortOverride))) {
-      // 사용 한도로 멈춘 팀장이면 모델을 바꿔 같은 세션을 이어 연다. 한도 보류·한도 메뉴의 막힘 때문에 미루지 않는다.
-      const usage = member.sessionId ? this.usageStop(member) : null;
-      // 말을 걸지 않은 Gemini 세션(대화 id 가 아직 없다)은 미루지 않고 새 설정으로 다시 띄운다(syncConfig 와 같은 까닭).
-      const memberRunner = this.runners.get(this.backendOf(member));
-      const pristineGemini = !!memberRunner && this.geminiNeverConversed(member, memberRunner);
-      if ((!member.sessionId && !pristineGemini) || ["asleep", "offline"].includes(member.status)) {
-        const saved = this.store.patchMember(memberId, patch);
-        if (outcome) outcome.opened = "later";
-        if (!member.sessionId && member.paneId && !["asleep", "offline"].includes(member.status)) {
-          this.runtime(memberId).configGaveUp = JSON.stringify(this.desiredConfig(saved));
-          this.store.deferMemberConfig(memberId, JSON.stringify(this.desiredConfig(saved)));
-          this.store.appendActivity(memberId, "system", textRef("activity.settings_held_session"));
-        }
-        if (!usage) return saved;
-        // 터미널 없이(잠듦·꺼짐) 보류된 팀장: 보류를 풀고, 하던 일이 있었으면 이어가기 글을 넣는다. 그 글이 다음 펌프에서 새 모델로 같은 세션을 연다.
-        const project = this.store.requireProject(saved.projectId);
-        const resumable = this.runners.get(this.store.effectiveBackend())?.sessionExists?.(this.runnerMember(saved, project)) !== false;
-        const continued = this.store.transaction(() => this.resumeAfterUsageStop(saved, usage, resumable, { kind: "model", label: this.modelLabel(saved) }));
-        if (outcome) { outcome.usage = true; outcome.continued = continued; }
-        return this.store.requireMember(memberId);
-      }
-      return this.switchProvider(member, { ...patch, cli: member.cli }, false, false, usage, outcome);
-    }
-    if (outcome) outcome.opened = "later";
-    return this.store.patchMember(memberId, patch);
-  }
-
-  /**
-   * 총괄의 team_model: 있는 팀장의 모델(과 effort)을 바꾼다. 앱의 팀장 설정 변경(patchMemberConfig)과 같은 길이다.
-   * 살아 있는 세션은 같은 세션을 새 모델로 이어 연다. 사용 한도로 멈춘 팀장은 그 보류를 풀고 멈춘 일을 이어서 하게 한다.
-   */
-  async changeMemberModel(memberId: string, patch: Pick<PatchMemberReq, "modelOverride" | "effortOverride">): Promise<{ member: Member; model: string; opened: "resumed" | "fresh" | "later"; usage: boolean; continued: boolean }> {
-    const before = this.store.requireMember(memberId);
-    const limited = this.apiRecovery.usageLimited(before.id);
-    const same = (patch.modelOverride === undefined || patch.modelOverride === before.modelOverride) && (patch.effortOverride === undefined || patch.effortOverride === before.effortOverride);
-    if (same) throw new ApiError(400, `${josa(before.name, "은")} 이미 그 모델·effort 입니다${limited ? ". 사용 한도로 멈춘 직원은 다른 모델로 바꿔야 이어 갑니다" : ""}`, "model_unchanged");
-    // 세션 ID 를 모르면 같은 대화를 이어 열 수 없어 보류도 풀지 않는다(설정만 미뤄진다). '다음에 열 때 새 모델로'라고 답하면 총괄은 바뀐 줄 알고 기다리는데
-    // 그 팀장은 한도가 풀릴 때까지 멈춰 있다. 아무것도 바꾸지 않고 그대로 알린다.
-    if (limited && !before.sessionId) throw new ApiError(409, `${before.name}의 세션 ID를 확인하지 못해 한도 보류를 풀 수 없습니다. 한도가 풀리면 서버가 이어 갑니다`, "usage_resume_session_unknown");
-    const outcome: ConfigOutcome = { usage: false, continued: false, opened: null };
-    const member = await this.patchMemberConfig(memberId, patch, outcome);
-    // 답은 서버가 실제로 한 일로만 정한다(잠듦·꺼짐이거나 다시 여는 데 실패했으면 later, 이어가기 글을 넣었을 때만 continued).
-    const opened = outcome.opened ?? (["asleep", "offline"].includes(member.status) || !member.paneId ? "later" : member.sessionId === before.sessionId ? "resumed" : "fresh");
-    return { member, model: this.modelLabel(member), opened, usage: outcome.usage, continued: outcome.continued };
-  }
-
-  /**
-   * 사용 한도로 보류 중인 팀장이면, 멈출 때 하던 실행: 이 세대에서 입력이 들어간 마지막 실행이 한도 오류로 끝났고 아직 이어가기·중단 알림을 만들지 않은 것.
-   * 쉬던 중 한도에 걸렸으면(마지막 실행이 성공했거나, 한도 메뉴 때문에 넣지 못한 입력뿐이면) runId 는 null 이다. 보류 중이 아니면 null.
-   */
-  private usageStop(member: Member): UsageStop | null {
-    if (!this.apiRecovery.usageLimited(member.id)) return null;
-    const run = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
-    const stopped = !!run && run.phase === "ended" && run.result === "error" && this.turnErrorKind(member, run.reason ?? "") === "usage_limit" && !run.interruptionNotifiedAt;
-    return { runId: stopped ? run!.runId : null };
-  }
-
-  /**
-   * 사용 한도 메뉴가 떠 있으면 Esc 로만 닫는다(ApiRecovery.closeMenu). 못 닫으면 409: 세션을 끝내거나 다시 열지 않고 그대로 둔다.
-   * 메뉴가 떠 있었고 닫았으면 true(뒤에 끝내기가 실패하면 restoreAfterUsageMenu 로 상태를 다시 적는다).
-   * 거절 글에 '사용 한도'를 쓰지 않는다: 앱은 그 낱말이 든 오류를 모두 '…다른 모델로 바꾸면 바로 이어 갑니다'로 바꿔 보여 줘 실제 까닭이 가려졌다.
-   */
-  private async closeUsageMenu(member: Member): Promise<boolean> {
-    let result: { ok: boolean; note?: string; closed?: boolean };
-    try { result = await this.apiRecovery.closeMenu(member); }
-    catch (e) {
-      // 이 서버가 지켜보지 않는 터미널이다(끝났거나 없다). 닫을 메뉴도 없다. 끝내기 쪽이 그대로 판정한다.
-      if (e instanceof CoreError && e.kind === "not_found" && !e.uncertain) return false;
-      throw new ApiError(409, `한도 창을 확인하지 못했습니다: ${(e as Error).message}. 잠시 뒤 다시 해 주세요`, "usage_menu_unreadable");
-    }
-    if (!result.ok) throw new ApiError(409, `한도 창을 Esc로 닫지 못했습니다(${result.note ?? "창을 닫지 못했습니다"}). 터미널을 확인한 뒤 다시 해 주세요`, "usage_menu_close_failed");
-    return !!result.closed;
-  }
-
-  /**
-   * 한도 메뉴를 Esc 로 닫은 뒤 끝내기가 실패했다(입력칸 거절·조작권·kill 시간 초과). 닫는 동안(closing) 온 상태 이벤트는 버려졌고 core 는 상태가 바뀔 때만
-   * 다시 알리므로, 명부가 blocked 로 굳어 팀 설정의 '적용'이 막혔다. 지금 관측으로 상태를 고쳐 적는다. 한도 보류·표시(막힘 사유·오류 글)는 그대로다:
-   * 메뉴 없이 한도 오류로 멈춘 팀장과 같은 모양(error)이 된다.
-   */
-  private restoreAfterUsageMenu(member: Member): void {
-    const current = this.store.getMember(member.id);
-    if (!current || current.status !== "blocked") return;
-    const runner = this.runnerOf(current);
-    const state = runner instanceof CoreRunner ? runner.observationState(member.id)?.state ?? null : null;
-    if (state === "working") this.store.patchMember(member.id, { status: "working" });
-    else if (["error", "idle", "done"].includes(state ?? "")) this.store.patchMember(member.id, { status: this.apiRecovery.usageLimited(member.id) ? "error" : "idle" });
-  }
-
-  /**
-   * 재실측 문제 18: 이 비서 앞에 아직 넣지 않은 설정 바꾸기 인계 글(깨우지 않는 시스템 글, configChangeLine 머리)을 거둔다. 새 인계 글이 그 자리를 대신한다
-   * (12-21 bench-B: 모델을 잇달아 바꾸자 'CLI 기본 모델 → Gemini Helium' 알림이 쌓였다가 neon 의 첫 봉투에 실렸다).
-   */
-  private dropStaleHandoffs(memberId: string): void {
-    for (const d of this.store.listPending(memberId)) {
-      if (d.kind === "system" && !d.wake && isConfigHandoff(d.text)) this.store.withdrawQueued(d.id, "새 설정 바꾸기 인계 글로 대신했습니다");
-    }
-  }
-
-  /** 설정 변경 인계 글의 첫머리. 같은 CLI 면 'claude → claude' 가 아니라 실제로 바뀐 것(모델·effort)을 적는다. */
-  private configChangeLine(before: Member, after: Member, freshSession: boolean, appliedRole: AppliedConfig["roleMode"] | null = null): string {
-    if (before.cli !== after.cli) return `CLI 설정 변경: ${before.cli} → ${after.cli}`;
-    const was = this.desiredConfig(before), now = this.desiredConfig(after);
-    const changes = [
-      was.model !== now.model ? `모델 변경: ${this.modelLabel(before)} → ${this.modelLabel(after)}` : null,
-      was.effort !== now.effort ? `effort 변경: ${was.effort ?? "기본"} → ${now.effort ?? "기본"}` : null,
-      // 0.3.0: 비서 모드를 켜고 끌 때 총괄의 지침(PM ↔ 총괄)이 바뀐다. 세션을 끝내기 전의 적용 기록과 지금 뜻을 견준다.
-      before.kind === "conductor" && (appliedRole ?? null) !== (now.roleMode ?? null)
-        ? (now.roleMode === "pm" ? "역할 변경: 비서 모드가 켜져 PM 이 되었습니다. 대표 말은 비서가 받고, 너는 [비서 요청]을 받아 팀을 운영한다"
-          // 0.3.1(T22): PM 때의 '대표에게 직접 말하지 않는다'가 같은 세션에 남아 첫 답이 post 없이 끝났다. 이제 post 로 답한다고 분명히 적는다.
-          : "역할 변경: 비서 모드가 꺼져 다시 대표와 직접 대화하는 총괄입니다. 이제 대표 글에는 post 로 직접 답합니다(owner_notify 는 쓰지 않는다)")
-        : null,
-    ].filter(Boolean);
-    return changes.length ? changes.join(" · ") : freshSession ? "새 세션 시작" : "설정 변경";
-  }
-
-  /**
-   * 사용 한도로 멈춘 팀장을 새 모델(또는 새 CLI)로 다시 열 때(설정 변경). 그 팀장의 한도 보류만 풀고(같은 계정의 다른 팀장은 그대로), 멈출 때 하던 일이 있었으면
-   * 이어가기 글을 넣는다. 재시작 이어가기와 같은 장치다: execution journal 의 중단 통지 칸으로 실행마다 한 번(서버를 다시 띄워도),
-   * 기다리던 다른 전달보다 먼저 혼자 나가고, 원래 지시는 다시 넣지 않는다. 총괄에게는 깨우지 않는 소식만 간다.
-   * 같은 대화를 이어 열지 못하면(세션 기록 없음, 다른 CLI) 이어가기 글 대신 예전처럼 총괄을 깨워 중단을 알린다.
-   * 이어가기 글을 넣었으면 true(총괄의 team_model 답이 이것으로 '이어서 한다'를 말한다).
-   */
-  private resumeAfterUsageStop(member: Member, stop: UsageStop, continued: boolean, change: { kind: "model" | "cli" | "account"; label: string }): boolean {
-    const model = change.label;
-    this.apiRecovery.releaseMember(member.id);
-    this.store.appendActivity(member.id, "system", change.kind === "account"
-      ? textRef(continued ? "activity.usage_reopen_account_continue" : "activity.usage_reopen_account_new")
-      : change.kind === "model"
-      ? textRef(continued ? "activity.usage_reopen_model_continue" : "activity.usage_reopen_model_new", { model })
-      : textRef(continued ? "activity.usage_reopen_cli_continue" : "activity.usage_reopen_cli_new", { cli: model }));
-    const run = stop.runId ? this.store.getExecutionJournal(stop.runId) : null;
-    if (!run || run.memberId !== member.id) return false;
-    // 재실측 문제 14: 한도에 걸린 것이 비서의 준비 턴(대표 말 아님)이면 이어 할 일이 없다(이어가기 글이 엉뚱한 턴을 만든다). 새로 띄우면 준비 턴이 다시 선다.
-    if (member.kind === "secretary" && this.prepOnlyRun(run)) return false;
-    let wakeConductor: string | null = null;
-    let resumed = false;
-    this.store.claimExecutionNotice(run.runId, "interruption", () => {
-      // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
-      const lead = this.teamLead(member);
-      if (!continued || change.kind === "cli") {
-        this.noticeInterrupted(member, run, change.kind === "account" ? textRef("why.usage_account_new_session") : change.kind === "model" ? textRef("why.usage_model_new_session", { model })
-          : textRef("why.usage_cli_new_session", { cli: model }));
-        wakeConductor = lead?.id ?? null;
-        return;
-      }
-      resumed = true;
-      if (change.kind === "account") {
-        this.apiRecovery.continueAfter(member, USAGE_ACCOUNT_RESUME_TEXT);
-        this.systemMessage(member.projectId, textRef("chat.usage_account_resumed", { name: member.name, run: run.runId }), member);
-        if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
-          text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 사용 한도로 멈춰, 대표가 다른 계정으로 로그인한 뒤 같은 대화를 이어 열고 멈춘 곳부터 이어서 하게 했습니다. 같은 일을 다시 지시하거나 다른 직원을 새로 띄워 넘기지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
-        return;
-      }
-      this.apiRecovery.continueAfter(member, usageModelResumeText(model));
-      this.systemMessage(member.projectId, textRef("chat.usage_model_resumed", { name: member.name, run: run.runId, model }), member);
-      // 총괄이 같은 일을 또 맡기거나 새 직원에게 넘겨 두 번 하게 되지 않도록, 깨우지 않는 소식으로만 알린다.
-      if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
-        text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 사용 한도로 멈춰, 모델을 ${withRo(model)} 바꿔 같은 대화를 이어 열고 멈춘 곳부터 이어서 하게 했습니다. 같은 일을 다시 지시하거나 다른 직원을 새로 띄워 넘기지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
-    });
-    this.store.afterCommit(() => { if (wakeConductor && !this.closed && !this.recovering) void this.pump(wakeConductor); });
-    return resumed;
-  }
-
-  /** 화면·글에 쓰는 모델 이름: 모델 목록의 표시 이름, 목록에 없으면 값 그대로, 정하지 않았으면 'CLI 기본 모델'. */
-  private modelLabel(member: Member): string {
-    const model = this.desiredConfig(member).model;
-    if (!model) return "CLI 기본 모델";
-    return this.models.read()[member.cli].models.find(option => option.value === model)?.label ?? model;
-  }
-
-  /**
-   * 사용 한도 카드의 모델 선택지(`model:<값>`, 글 '<표시 이름>로 바꿔 이어가기'): 그 CLI 의 모델 목록(/api/models 와 같은 목록)에서
-   * 카드 전체에서 한도에 걸린 모델을 뺀 것. 한도에 걸린 모델은 카드의 팀장들이 지금 쓰는 모델(설정), 한도 글에 이름이 나온 모델
-   * (예: 'keep using Fable 5.2' 의 Fable 5.2), 그리고 이 카드에서 앞서 걸린 모델(blocked: 그 팀장이 모델을 바꿔 빠졌어도 그 한도는 그대로다)이다.
-   * 팀장마다 모델이 달라도 교집합이 아니라 카드 전체에서 걸린 모델들을 뺀다.
-   * 모델에 한정된 한도(모델 크레딧 소진, 목록의 모델 이름이 붙은 한도)가 하나도 없으면 [] 다: 계정 전체의 한도는 모델을 바꿔도 곧바로 다시 걸린다.
-   */
-  private usageModelChoices(cli: CliProvider, limited: { memberId: string; raw: string }[], blocked: string[] = []): (DecisionOption & { model: string })[] {
-    const catalog = this.models.read()[cli].models;
-    if (cli === "gemini") return this.geminiUsageChoices(limited, blocked);
-    const scoped = limited.some(entry => modelCreditLimit(entry.raw) !== null || this.catalogValuesNamed(cli, limitedModelName(entry.raw)).length > 0);
-    if (!scoped) return [];
-    const excluded = new Set(blocked.map(model => model.toLowerCase()));
-    for (const entry of limited) {
-      const member = this.store.getMember(entry.memberId);
-      for (const model of member ? this.usageBlockedModels(member, entry.raw) : this.catalogValuesNamed(cli, limitedModelName(entry.raw))) excluded.add(model);
-    }
-    // Y: 이름은 보고 언어로 그린다(카드가 코드로 다시 그린다). model 은 카드가 선택지 코드의 값으로 쓰고 응답에는 싣지 않는다.
-    return catalog.filter(option => !excluded.has(option.value.toLowerCase())).map(option => ({ k: `${USAGE_MODEL_PREFIX}${option.value}`, label: this.store.renderText(textRef("card.usage_limit.option_model", { model: option.label })), model: option.label }));
-  }
-
-  /** 이 팀장이 이 글로 한도에 걸렸을 때 막힌 모델 값(소문자): 쓰던 모델(설정)과 글에 이름이 나온 모델. 카드가 blockedModels 로 기억한다. */
-  private usageBlockedModels(member: Member, raw: string): string[] {
-    const model = this.desiredConfig(member).model;
-    // Gemini: 한도는 모델 묶음마다다. 그 팀장 모델의 묶음이 바닥났으면 그 묶음의 모델이 모두 막힌다(/usage, 없으면 상태줄 기록의 묶음).
-    const group = member.cli === "gemini" ? geminiUsageGroup(this.geminiUsageView([member.id]), this.geminiModelNames(member)) : null;
-    const siblings = group && geminiGroupExhausted(group) ? this.geminiCatalogIn(group.models) : [];
-    return [...new Set([...(model ? [model.toLowerCase()] : []), ...this.catalogValuesNamed(member.cli, limitedModelName(raw)), ...siblings])];
-  }
-
-  /**
-   * Gemini 팀장의 모델을 한도 묶음과 견줄 이름들(앞의 것이 더 믿을 만하다): 정한 모델의 값과 목록의 표시 이름, 그다음 상태줄이 알린 지금 모델
-   * (id 꼴 `gemini-3.8-flash-low` 면 effort 를 떼고 목록의 표시 이름도). 모델을 정하지 않은 팀장(CLI 기본 모델)은 상태줄의 것뿐이다.
-   */
-  private geminiModelNames(member: Member): string[] {
-    const catalog = this.models.read().gemini.models;
-    const names: string[] = [];
-    const add = (value: string | null | undefined) => {
-      if (!value) return;
-      names.push(value);
-      const base = /^(.+)-(?:low|medium|high|xhigh|max)$/.exec(value)?.[1] ?? value;
-      const label = catalog.find(option => option.value === value || option.value === base)?.label;
-      if (label) names.push(label);
-    };
-    add(this.desiredConfig(member).model);
-    add(readGeminiStatus(this.config.home, member.id)?.model.id);
-    return names;
-  }
-
-  /**
-   * Gemini 한도 묶음: 최근 /usage(운영, 30분 안), 없으면 이 팀장들의 상태줄 기록 가운데 가장 최근 것(30분 안)의 묶음으로 만든 것이다.
-   * 1.5.14 실측: 상태줄 quota 의 키는 /usage 의 bucket id 와 같아 묶음 id 로 모델 갈래를 안다(gemini-quota.ts geminiStatusUsage). 둘 다 없으면 null.
-   */
-  private geminiUsageView(memberIds: string[]): AgyUsage | null {
-    const usage = this.geminiQuota?.latest() ?? null;
-    if (usage) return usage;
-    const fresh = Date.now() - 30 * 60_000;
-    const records = memberIds.map(id => readGeminiStatus(this.config.home, id)).filter((record): record is GeminiStatusRecord => !!record && Date.parse(record.at) >= fresh)
-      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    return geminiStatusUsage(records[0] ?? null, this.models.read().gemini.models);
-  }
-
-  /** 묶음의 모델 표시 이름들에 맞는 Gemini 목록의 값(소문자). */
-  private geminiCatalogIn(models: string[]): string[] {
-    const keys = new Set(models.map(geminiModelKey));
-    return this.models.read().gemini.models.filter(option => keys.has(geminiModelKey(option.label)) || keys.has(geminiModelKey(option.value))).map(option => option.value.toLowerCase());
-  }
-
-  /**
-   * Gemini 팀장의 한도가 그 모델 묶음에만 걸린 것인가(카드의 모델 선택지를 낼지): 최근 /usage(없으면 상태줄 기록의 묶음)에서 그 팀장 모델의 묶음이
-   * 바닥났고, 남은 묶음(모든 칸이 0 보다 큰 것)에 목록의 모델이 하나라도 있다. 묶음을 모르면 아니다(계정 전체 한도처럼 기다리기만 한다).
-   */
-  private geminiLimitScoped(memberId: string): boolean {
-    const usage = this.geminiUsageView([memberId]);
-    const member = this.store.getMember(memberId);
-    if (!usage || !member) return false;
-    const mine = geminiUsageGroup(usage, this.geminiModelNames(member));
-    return !!mine && geminiGroupExhausted(mine) && usage.groups.some(group => group !== mine && geminiGroupAvailable(group) && this.geminiCatalogIn(group.models).length > 0);
-  }
-
-  /**
-   * Gemini 한도 카드의 모델 선택지: 최근 /usage(없으면 카드 팀장들의 상태줄 기록의 묶음)에서 남은 묶음(모든 칸이 0 보다 큰 것)에 든 목록의 모델 가운데
-   * 카드에서 막힌 모델을 뺀 것. Gemini 모델 ↔ gemini-*, Claude·GPT-OSS ↔ 3p-*, Argon ↔ gemini-argon-* 다. 묶음을 모르는 모델은 내지 않는다
-   * (고른 뒤 곧바로 다시 걸릴 수 있다). 묶음을 모르면 [](이어가기만).
-   */
-  private geminiUsageChoices(limited: { memberId: string; raw: string }[], blocked: string[]): (DecisionOption & { model: string })[] {
-    const usage = this.geminiUsageView(limited.map(entry => entry.memberId));
-    if (!usage) return [];
-    const excluded = new Set(blocked.map(model => model.toLowerCase()));
-    for (const entry of limited) {
-      const member = this.store.getMember(entry.memberId);
-      if (member) for (const model of this.usageBlockedModels(member, entry.raw)) excluded.add(model);
-    }
-    const open = new Set(usage.groups.filter(geminiGroupAvailable).flatMap(group => this.geminiCatalogIn(group.models)));
-    return this.models.read().gemini.models.filter(option => open.has(option.value.toLowerCase()) && !excluded.has(option.value.toLowerCase()))
-      .map(option => ({ k: `${USAGE_MODEL_PREFIX}${option.value}`, label: this.store.renderText(textRef("card.usage_limit.option_model", { model: option.label })), model: option.label }));
-  }
-
-  /**
-   * Gemini 팀장의 사용 한도. 보류부터 건다(전달이 곧바로 멈춘다). 초기화 시각은 차례로
-   * ① /usage(운영에서만, 뒤에서 새로 읽는다): 그 팀장 모델의 묶음에서 다 쓴 칸의 가장 늦은 시각 → noteUsageReset 으로 넣는다.
-   * ② /usage 가 없거나 못 읽거나 묶음을 못 찾으면: 상태줄 기록에서 그 팀장 모델 갈래의 묶음(gemini-*·3p-*·gemini-argon-*)의 다 쓴 칸 가운데 가장 늦은 시각
-   *    (갈래를 모르면 정하지 않는다: 다른 갈래 칸의 늦은 시각을 빌리면 며칠 동안 이어 보지 않는다).
-   * ③ 글 속 시각(parseUsageReset) → ④ 모름: 한 시간 뒤부터 간격을 벌려 다시 이어 본다(이르게 이어 가도 agy 는 할당량 오류를 곧바로 돌려준다).
-   * 크레딧 설정(useG1Credits·AI Credit Overages)은 건드리지 않는다: 켜 두었으면 agy 가 한도에서 멈추지 않고 크레딧으로 이어 간다(유료 선택은 대표 몫).
-   */
-  private geminiUsageFailure(member: Member, errorText: string, errorKey: string | undefined, status: GeminiStatusRecord | null): void {
-    this.apiRecovery.usageFailure(member, errorText, null, errorKey, { resetsAt: this.geminiQuota ? null : geminiStatusResetAt(status, this.geminiModelNames(member)) });
-    const quota = this.geminiQuota;
-    if (!quota) return;
-    // 새로 읽는다: 앞 팀장의 한도 때 읽어 둔 답(60초 캐시)에는 이 팀장의 묶음이 아직 바닥나지 않았을 수 있다. 그 답으로는 초기화 시각을 못 정하고,
-    // 카드는 30분 동안 그 답(latest)으로 바닥난 묶음의 모델을 선택지로 낸다(검토 지적). 한 번에 하나만 도는 규칙은 GeminiQuotaReader 가 지킨다.
-    void quota.read(true).then(usage => {
-      if (this.closed) return;
-      const current = this.store.getMember(member.id);
-      if (!current || !this.apiRecovery.usageLimited(member.id)) return;
-      const group = geminiUsageGroup(usage, this.geminiModelNames(current));
-      const at = (group ? geminiExhaustedResetAt(group.buckets) : null) ?? geminiStatusResetAt(readGeminiStatus(this.config.home, member.id), this.geminiModelNames(current));
-      if (at) this.apiRecovery.noteUsageReset(member.id, at);
-    }).catch(error => console.warn("Gemini 사용 한도 초기화 시각을 읽지 못했습니다:", (error as Error).message));
-  }
-
-  /**
-   * 한도 글에 나온 모델 이름에 맞는 그 CLI 모델 목록의 값들(소문자). 'Fable 5.2'(크레딧 글)는 그 모델, 'Fable'·'Opus'(메뉴 제목의 모델 한도)는
-   * 그 계열 전부(표시 이름이 'Fable 5.2' 거나 값이 claude-fable-5-2 인 것)다.
-   */
-  private catalogValuesNamed(cli: CliProvider, name: string | null): string[] {
-    const named = name?.trim().toLowerCase();
-    if (!named) return [];
-    return this.models.read()[cli].models.filter(option => {
-      const label = option.label.toLowerCase(), value = option.value.toLowerCase();
-      return named === label || named === value || named.startsWith(`${label} `) || label.startsWith(`${named} `) || value.split(/[-:/ ]/).includes(named);
-    }).map(option => option.value.toLowerCase());
-  }
-
-  /**
-   * 사용 한도 카드에서 다른 모델을 골랐다: 카드에 남은(아직 기다리는) 팀장마다 모델을 그 값으로 바꾼다. 대표가 팀장 설정에서 바꾼 것과 같은 길이라
-   * (patchMemberConfig) 같은 세션을 새 모델로 이어 열고, 일하던 중이었으면 이어가기 글이 한 번 들어가며, 그 팀장은 카드에서 빠진다.
-   * 새 모델이 그 팀장의 effort 를 받지 않으면 effort 지정은 직급 기본으로 되돌린다. 바꾸지 못한 팀장은 까닭과 함께 카드에 남는다.
-   */
-  private async switchUsageCard(card: Decision, choice: string, model: string): Promise<Decision> {
-    const ids = (card.usageLimit?.memberIds ?? []).filter(id => this.apiRecovery.usageLimited(id));
-    // 카드의 팀장이 모두 이어가기 결과를 기다리는 중이다(보류가 아니다). 아무것도 하지 않고 200 을 주면 앱은 바꾼 줄 안다.
-    if (!ids.length) throw new ApiError(409, "카드의 팀장이 모두 이어가기 결과를 기다리는 중입니다. 잠시 뒤 카드를 다시 확인해 주세요", "usage_notice_pending");
-    const failures: string[] = [];
-    let noted = false;
-    for (const id of ids) {
-      const member = this.store.getMember(id);
-      if (!member) continue;
-      const effort = member.effortOverride && !this.models.efforts(member.cli, model).includes(member.effortOverride) ? { effortOverride: null } : {};
-      try {
-        await this.patchMemberConfig(id, { modelOverride: model, ...effort });
-        // 한 명이라도 바꾼 뒤에 적어 둔다: 같은 답이 다시 오면(응답을 잃은 앱의 재시도) 닫힌 카드를 그대로 돌려준다. 아무도 못 바꿨으면 적지 않는다.
-        if (!noted) { this.apiRecovery.noteAnswer(card.id, choice); noted = true; }
-      } catch (e) {
-        const why = (e as Error).message;
-        failures.push(`${member.name}: ${why}`);
-        if (this.store.getMember(id) && this.apiRecovery.usageLimited(id)) this.apiRecovery.noteFailure(id, `모델을 바꾸지 못했습니다(${why})`);
-      }
-    }
-    if (failures.length === ids.length) throw new ApiError(409, `모델을 바꾸지 못했습니다. ${failures.join(" / ")}`, "model_switch_failed");
-    return this.store.requireDecision(card.id);
+  // ---- 모델·CLI 바꾸기와 사용 한도로 멈춘 팀장 이어 가기: usage-switch.ts 가 맡는다 ----
+  /** 총괄의 team_model: 있는 팀장의 모델(과 effort)을 바꾼다. 앱의 팀장 설정 변경(patchMemberConfig)과 같은 길이다. */
+  changeMemberModel(memberId: string, patch: Pick<PatchMemberReq, "modelOverride" | "effortOverride">): ReturnType<UsageSwitch["changeMemberModel"]> {
+    return this.usageSwitch.changeMemberModel(memberId, patch);
   }
 
   /** 보관하면 화면에서 사라진다. 답을 기다리는 세션이나 일하는 세션을 두고 사라지면 아무도 풀어 줄 수 없다. */
@@ -3767,7 +3150,7 @@ export class Orchestrator implements OrchestratorApi {
       // 대표가 A 만 보이는 카드에서 고른 모델로 그 사이 붙은 B 까지 바꾸지 않는다.
       if (model !== null && req.memberIds && !sameMembers(req.memberIds, card.usageLimit?.memberIds ?? [])) throw new ApiError(409, "카드의 팀장이 바뀌었습니다. 카드를 다시 확인해 주세요", "usage_notice_member_changed");
       if (model !== null && !card.options.some(option => option.k === choice)) throw new ApiError(400, "한도에 걸린 모델이거나 선택지에 없는 모델입니다. 카드를 다시 확인해 주세요", "usage_model_unavailable");
-      const task = model === null ? this.resumeUsageCard(card) : this.switchUsageCard(card, choice, model);
+      const task = model === null ? this.accounts.resumeUsageCard(card) : this.usageSwitch.switchUsageCard(card, choice, model);
       this.usageAnswers.set(decisionId, { choice, task });
       const done = () => { if (this.usageAnswers.get(decisionId)?.task === task) this.usageAnswers.delete(decisionId); };
       void task.then(done, done);
@@ -4391,7 +3774,7 @@ export class Orchestrator implements OrchestratorApi {
           // 0.3.1(C8): 저장된 비서 모델·effort 가 그 CLI 의 것이면 함께 넘기고, 아니면 CLI 기본으로 둔다(다른 CLI 의 모델 이름으로 띄우지 않게).
           if (secretary.cli !== mode.cli) await this.patchMemberConfig(secretary.id, { cli: mode.cli, ...this.secretaryOverrides(mode, mode.cli) });
           // 0.3.1(C6): 다시 켰다(같은 세션으로 깨웠어도): 꺼진 동안의 대표↔총괄 대화를 다음 봉투의 이어받기로 싣는다.
-          if (!before.enabled) this.resetSecretaryHandover(secretary.id);
+          if (!before.enabled) this.secretaryTurns.resetSecretaryHandover(secretary.id);
         } catch (e) {
           // 비서를 띄우거나 깨우거나 CLI 를 바꾸지 못했다: 오류로 답하므로 설정도 요청 전으로 되돌린다. 켜진 채 두면 대표 글이 뜨지 못한 비서 앞에
           // 묶이고(앱에는 켜기 실패로 보인다) 총괄 시작까지 막혔다.
@@ -4582,604 +3965,10 @@ export class Orchestrator implements OrchestratorApi {
     return this.secretaryFlows.amendRequest(member, input);
   }
 
-  // ---- 0.3.1 비서 대화(.pumasi/secretary/SPEC-0.3.1.md §3 C2·C3·C4·C6). 조각은 server/secretary-conversation.ts ----
-  /** 비서 대화 설정(SECRETARY_CHAT 위에 시험의 timings.secretaryChat). */
-  private get chat(): { -readonly [K in keyof typeof SECRETARY_CHAT]: (typeof SECRETARY_CHAT)[K] extends boolean ? boolean : number } {
-    return { ...SECRETARY_CHAT, ...this.timings.secretaryChat };
-  }
-
-  /** 비서 모드가 켜진 프로젝트의 비서인가. 0.3.1 비서 대화의 모든 갈래는 여기서만 갈린다(모드가 꺼진 프로젝트·팀장·총괄은 그대로). */
-  private secretaryChatOn(member: Pick<Member, "kind" | "projectId">): boolean {
-    return member.kind === "secretary" && this.store.secretaryModeOn(member.projectId);
-  }
-
-  /** 프로젝트마다 소식 창을 닫을 타이머(가장 이른 닫는 때 하나). */
-  private readonly digestTimers = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
-
-  /** 0.3.1(C4): 소식 창의 닫는 때(at)에 그 프로젝트의 창을 닫아 비서에게 보낸다. 이미 더 이른 타이머가 있으면 그대로 둔다. */
-  private scheduleDigest(projectId: string, at: number): void {
-    if (this.closed) return;
-    const current = this.digestTimers.get(projectId);
-    if (current && current.at <= at) return;
-    if (current) clearTimeout(current.timer);
-    const timer = setTimeout(() => {
-      if (this.digestTimers.get(projectId)?.timer === timer) this.digestTimers.delete(projectId);
-      if (this.closed) return;
-      try { this.secretaryFlows.flushDigests(projectId); } catch (e) { console.warn(`${projectId} 소식 창을 닫지 못했습니다:`, (e as Error).message); }
-    }, Math.min(Math.max(at - Date.now(), 0) + 5, 2_147_483_647));
-    (timer as { unref?: () => void }).unref?.();
-    this.digestTimers.set(projectId, { at, timer });
-  }
-
-  /** 마지막으로 보낸 판 요약의 열쇠(비서마다, 세션 세대·세션 id 와 함께). 같으면 '앞과 같음'만 싣는다. 메모리에만 있다(다시 뜨면 한 번 다 싣는다). */
-  private readonly secretaryDigestKeys = new Map<string, { generation: number; sessionId: string | null; key: string }>();
-  /** T11: 오류 뒤 서버가 다시 넣은 전달(사본) id. 그 사본이 든 턴이 또 오류면 다시 넣지 않는다. */
-  private readonly secretaryRetryCopies = new Set<string>();
-
-  /** 비서의 지금 턴 상태(일하는 턴이고 모드가 켜졌을 때만). */
-  private secretaryTurn(memberId: string): { turn: Turn; state: SecretaryTurnState } | null {
-    const turn = this.runtimes.get(memberId)?.turn;
-    return turn?.kind === "work" && turn.secretary ? { turn, state: turn.secretary } : null;
-  }
-
-  /**
-   * 0.3.1(C2·C3): 비서의 도구 호출을 그 턴 상태에 적는다. 대답 도구(post 말하기·request·decision_answer·rule)를 불렀으면 acted(소식 턴을 멈추지 않는다),
-   * post 로 말했으면 answeredAt(꼬리 끊기). 비서가 아니거나 턴이 없으면 그대로 부른다.
-   */
-  private async trackSecretaryTool(member: Member, name: string, args: Record<string, unknown>, run: () => Promise<AgentToolResult>): Promise<AgentToolResult> {
-    if (member.kind !== "secretary") return run();
-    const current = this.secretaryTurn(member.id);
-    // 재실측 문제 14: 준비 턴(대표 말 아님)에는 대답 도구를 부르지 않는다. 준비 턴 글이 대표 칸에 남지 않게 서버가 막는다.
-    if (current?.state.prep && SECRETARY_ACT_TOOLS.has(name)) return { text: "준비 턴입니다. 도구를 부르지 말고 '네' 한 마디로 끝내세요.", isError: true };
-    const acts = SECRETARY_ACT_TOOLS.has(name) && !(name === "post" && args.report_id !== undefined) && !(name === "rule" && args.action === "list");
-    if (current) {
-      current.state.toolsInFlight++; current.state.lastToolAt = Date.now(); if (acts) current.state.acting++;
-      // 3차 실측 N7: 답한 뒤에 부른 도구다(모델이 아직 일한다). 꼬리 끊기가 모델 왕복 창을 둔다(tailCutDue).
-      if (current.state.answeredAt !== null) current.state.workAfterAnswer = true;
-    }
-    // 0.3.1(R1): 도구 머리에서 '하는 일'을 적는다(대표 글의 답 상태 doing). 끝나도 활동으로 센다(slow).
-    this.noteSecretaryTool(member.id, name, args, true);
-    let result: AgentToolResult | null = null;
-    try { result = await run(); }
-    finally {
-      if (current) {
-        current.state.toolsInFlight = Math.max(0, current.state.toolsInFlight - 1);
-        current.state.lastToolAt = Date.now();
-        if (acts) current.state.acting = Math.max(0, current.state.acting - 1);
-        // acting 을 내리는 것과 같은 순간에 acted 를 세운다(그 사이 소식 사본을 남길지 보는 쪽이 '대답 없음'으로 읽지 않게).
-        if (acts && result && !result.isError) {
-          current.state.acted = true;
-          if (name === "post") current.state.answeredAt ??= Date.now();
-        }
-      }
-      this.noteSecretaryTool(member.id, name, args, false);
-    }
-    if (current) {
-      this.scheduleTailCut(member.id);
-      // 검토 뒤(engine-6): 도구가 도는 동안에는 소식 턴을 멈추지 않았다. 다 끝났는데 아직 대답 전이고 대표 글이 기다리면 지금 다시 본다.
-      if (!current.state.acted && current.state.toolsInFlight === 0 && this.runtimes.get(member.id)?.turn === current.turn) {
-        const fresh = this.store.getMember(member.id);
-        if (fresh) this.secretaryBusy(fresh, this.runtime(member.id), this.store.listPending(member.id));
-      }
-    }
-    return result;
-  }
-
-  // ---- 0.3.1(R1): 비서가 지금 하는 일(대표 글 답 상태의 doing·slow, plan-reading-reanswer (1)·ux-design S2·S3·S5) ----
-  /** 비서마다 지금 턴의 활동 하나(메모리). */
-  private readonly secretaryActivity = new Map<string, SecretaryActivity>();
-
-  /**
-   * 비서의 일하는 턴을 열었다(noteTurnStart). 앞 턴의 표는 버리고 새로 연다. Claude·Codex 는 턴 시작이 곧 모델 호출이라 thinking 으로 열고,
-   * Gemini(agy)는 PreInvocation 훅 기록을 읽어 처음 본 때 thinking 이 된다(geminiHookPollMs 마다, 이 턴 동안만). 준비 턴은 대표 글이 없어 열지 않는다.
-   */
-  private beginSecretaryActivity(member: Member, turn: Turn): void {
-    this.endSecretaryActivity(member.id);
-    if (this.closed || turn.kind !== "work" || !turn.secretary || turn.secretary.prep) return;
-    const gemini = member.cli === "gemini";
-    const entry: SecretaryActivity = { turn, doing: null, thinking: !gemini, invokedAt: null, lastAt: Date.now(), inFlight: 0, watch: null, poll: null, slowTimer: null, emitTimer: null, lastEmit: 0 };
-    this.secretaryActivity.set(member.id, entry);
-    if (gemini) {
-      const dir = geminiHookEventsDir(this.config.home);
-      entry.watch = geminiTurnWatch(dir, member.id);
-      if (entry.watch && this.chat.geminiHookPollMs > 0) {
-        entry.poll = setInterval(() => this.readSecretaryInvocations(member.id, entry, dir), this.chat.geminiHookPollMs);
-        (entry.poll as { unref?: () => void }).unref?.();
-      }
-    }
-    this.scheduleSecretarySlow(member.id, entry);
-  }
-
-  /** 비서 턴이 끝났다(턴 끝 사건). 그 턴의 활동을 지운다(같은 턴의 것만, only 를 주면 그것일 때만). */
-  private endSecretaryActivity(memberId: string, only?: SecretaryActivity): void {
-    const entry = this.secretaryActivity.get(memberId);
-    if (!entry || (only && entry !== only)) return;
-    if (entry.poll) clearInterval(entry.poll);
-    if (entry.slowTimer) clearTimeout(entry.slowTimer);
-    if (entry.emitTimer) clearTimeout(entry.emitTimer);
-    entry.poll = entry.slowTimer = entry.emitTimer = null;
-    this.secretaryActivity.delete(memberId);
-  }
-
-  /** 지금 이 비서 턴의 활동(턴이 바뀌었거나 끝났으면 지우고 null). */
-  private liveSecretaryActivity(memberId: string): SecretaryActivity | null {
-    const entry = this.secretaryActivity.get(memberId);
-    if (!entry) return null;
-    if (this.closed || this.runtimes.get(memberId)?.turn !== entry.turn) { this.endSecretaryActivity(memberId, entry); return null; }
-    return entry;
-  }
-
-  /** 앱에 보이는 값(하는 일·오래 걸림). 바뀌었을 때만 대표 글 사건을 낸다. */
-  private secretaryActivityKey(entry: SecretaryActivity): string {
-    return `${entry.doing ?? (entry.thinking ? "thinking" : "")}|${this.secretarySlow(entry) ? "slow" : ""}`;
-  }
-
-  /** 오래 걸림: 도는 도구 호출이 없고 마지막 활동 뒤 slowMs 가 지났다(0 이면 끈다). */
-  private secretarySlow(entry: SecretaryActivity): boolean {
-    return this.chat.slowMs > 0 && entry.inFlight === 0 && Date.now() - entry.lastAt >= this.chat.slowMs;
-  }
-
-  /** 비서 도구의 머리(start)·끝. 머리면 그 도구의 하는 일을 적는다(post 는 답이라 바꾸지 않는다). 둘 다 활동으로 센다. */
-  private noteSecretaryTool(memberId: string, name: string, args: Record<string, unknown>, start: boolean): void {
-    const entry = this.liveSecretaryActivity(memberId);
-    if (!entry) return;
-    const before = this.secretaryActivityKey(entry);
-    entry.lastAt = Date.now();
-    entry.inFlight = Math.max(0, entry.inFlight + (start ? 1 : -1));
-    if (start) {
-      // rule(list)·post(report_id) 는 보기만 한다(진행판 보기와 같은 '확인하는 중').
-      const doing = (name === "rule" && args.action === "list") || (name === "post" && args.report_id !== undefined) ? "checking" : SECRETARY_DOING[name];
-      if (doing) entry.doing = doing;
-    }
-    this.scheduleSecretarySlow(memberId, entry);
-    if (this.secretaryActivityKey(entry) !== before) this.bumpSecretaryActivity(memberId, entry);
-  }
-
-  /** Gemini 비서: 이 턴 뒤에 덧붙은 agy 훅 기록에서 모델 호출(PreInvocation, 맨 /compact 아님)을 찾는다. 찾으면 thinking·활동. */
-  private readSecretaryInvocations(memberId: string, entry: SecretaryActivity, dir: string): void {
-    if (this.secretaryActivity.get(memberId) !== entry || !this.liveSecretaryActivity(memberId) || !entry.watch) return;
-    if (!hookEventsTrusted(dir, memberId)) return;
-    const records: GeminiHookRecord[] = [];
-    try {
-      for (let pass = 0; pass < 8; pass++) {
-        const read = entry.watch.reader.read();
-        records.push(...read.records);
-        if (!read.records.length && !read.invalid) break;
-      }
-    } catch { return; }
-    const invocations = records.filter(record => record.event === "PreInvocation" && !record.compact);
-    if (!invocations.length) return;
-    const before = this.secretaryActivityKey(entry);
-    entry.thinking = true;
-    entry.invokedAt = Math.max(entry.invokedAt ?? 0, ...invocations.map(record => Number.isFinite(record.at) ? record.at : Date.now()));
-    entry.lastAt = Date.now();
-    this.scheduleSecretarySlow(memberId, entry);
-    if (this.secretaryActivityKey(entry) !== before) this.bumpSecretaryActivity(memberId, entry);
-  }
-
-  /** 마지막 활동 뒤 slowMs 가 지나면 답 상태를 다시 본다(slow 가 켜진다). */
-  private scheduleSecretarySlow(memberId: string, entry: SecretaryActivity): void {
-    if (entry.slowTimer) clearTimeout(entry.slowTimer);
-    entry.slowTimer = null;
-    if (this.closed || this.chat.slowMs <= 0) return;
-    entry.slowTimer = setTimeout(() => {
-      entry.slowTimer = null;
-      if (this.liveSecretaryActivity(memberId) === entry) this.bumpSecretaryActivity(memberId, entry);
-    }, Math.max(entry.lastAt + this.chat.slowMs - Date.now(), 0) + 20);
-    (entry.slowTimer as { unref?: () => void }).unref?.();
-  }
-
-  /** 대표 글의 답 상태를 다시 보게 한다(같은 비서는 doingEmitGapMs 에 한 번까지, critic C4). 같은 값이면 저장소가 내지 않는다. */
-  private bumpSecretaryActivity(memberId: string, entry: SecretaryActivity): void {
-    if (this.closed || entry.emitTimer) return;
-    const fire = () => {
-      entry.emitTimer = null;
-      if (this.closed || this.secretaryActivity.get(memberId) !== entry) return;
-      entry.lastEmit = Date.now();
-      this.store.noteReplyActivity(memberId);
-    };
-    const wait = entry.lastEmit + this.chat.doingEmitGapMs - Date.now();
-    if (wait <= 0) { fire(); return; }
-    entry.emitTimer = setTimeout(fire, wait);
-    (entry.emitTimer as { unref?: () => void }).unref?.();
-  }
-
-  /**
-   * Store.messageReply 가 묻는다: 이 비서가 받은 글의 지금 실행(run)이 이 턴의 것이면 하는 일·오래 걸림. 실행이 이 턴을 연 뒤에 생겼어야 한다
-   * (앞 턴의 실행·다른 턴이면 null: 앞 턴의 활동을 싣지 않는다).
-   */
-  private secretaryReplyActivity(memberId: string, run: { runId: string; createdAt: string }): { doing: SecretaryDoing | null; slow: boolean } | null {
-    const entry = this.secretaryActivity.get(memberId);
-    if (!entry || this.closed || this.runtimes.get(memberId)?.turn !== entry.turn) return null;
-    if (entry.turn.startedAt && run.createdAt < entry.turn.startedAt) return null;
-    return { doing: entry.doing ?? (entry.thinking ? "thinking" : null), slow: this.secretarySlow(entry) };
-  }
-
-  /** 0.3.1(C3): 비서가 request.reply 로 대표에게 답했다(flows/secretary.ts). */
-  private noteSecretaryAnswered(memberId: string): void {
-    const current = this.secretaryTurn(memberId);
-    if (!current) return;
-    current.state.acted = true;
-    current.state.answeredAt ??= Date.now();
-    current.state.replied = true;
-    this.scheduleTailCut(memberId);
-  }
-
-  /**
-   * 0.3.1(C3 꼬리 끊기, T02): 비서가 이 턴에 이미 답했고(post·request.reply) tailCutMs 넘게 도구 호출이 없는데 새 대표 글·소식이 기다리면 그 턴을 멈춘다
-   * (답은 이미 갔으니 잃는 것이 없다. agy 의 마무리 재시도·빈 생각이 다음 글을 몇십 초 묶었다). 때가 되면 다시 본다.
-   * 3차 실측 N7(tailCutIdle): Gemini 비서는 기다리는 글이 없어도 끊는다(agy 의 '네' 호출 꼬리, idleTailCut). 끝 글이 대표 글의 답이거나(srv-2) 함께 온 소식을
-   * 아직 다 전하지 않은(talk-8, 검토 r4-1) 턴은 끊지 않는다.
-   */
-  private scheduleTailCut(memberId: string): void {
-    const tailMs = this.chat.tailCutMs;
-    const current = this.secretaryTurn(memberId);
-    if (!current || !current.state.answeredAt || tailMs <= 0 || this.closed) return;
-    const { turn, state } = current;
-    const clear = () => { if (state.tailTimer) { clearTimeout(state.tailTimer); state.tailTimer = null; } };
-    const member = this.store.getMember(memberId);
-    if (!member || (!this.idleTailCut(member) && !this.store.listPending(memberId).some(d => d.wake))) return;
-    // 검토 뒤(srv-2): 결재 카드·소식 post 는 대표 글의 답이 아니다. 대표 글에 아직 답하지 않았으면 끊지 않는다(끊으면 턴 끝 답이 버려지고 그 대표 글은 답 없이 남는다).
-    // 3차 실측 N7·검토 r4-1: 함께 온 소식을 이 턴에 아직 다 전하지 않았으면 남은 소식은 뒤 post 나 끝 글이 전한다(talk-8, secretaryPostedFinal). 끊으면 사라진다.
-    if (this.secretaryOwnerUnanswered(member, turn) || this.secretaryNewsUntold(member, turn)) { clear(); return; }
-    const due = this.tailCutDue(memberId, turn, state);
-    if (state.tailTimer) clearTimeout(state.tailTimer);
-    state.tailTimer = setTimeout(() => {
-      state.tailTimer = null;
-      void this.cutSecretaryTail(memberId, turn).catch(e => console.warn(`${memberId}: 비서 턴의 꼬리를 끊지 못했습니다:`, (e as Error).message));
-    }, Math.max(due - Date.now(), 1));
-    (state.tailTimer as { unref?: () => void }).unref?.();
-  }
-
-  /**
-   * 검토 뒤(engine-1): 꼬리를 끊어도 되는 때. 답(마지막 도구) 뒤 tailCutMs 가 지났고, 모델이 다음 도구를 만드는 왕복이 아니어야 한다.
-   * - Gemini(agy) 이고 이 턴의 모델 호출(PreInvocation)을 본다: 답 뒤 새 모델 호출이 시작됐으면 그 호출 뒤 tailModelMs 까지 기다린다(그 사이 도구를 부르면 다시 잰다).
-   * - 모델 호출 신호가 없으면(Claude·Codex, 훅 기록 없음) 마지막 도구 뒤 tailModelMs 까지 기다린다(다음 도구를 준비 중인지 볼 수 없다).
-   * 재실측 문제 11: 기다리는 것이 있을 때 모델 왕복 창은 request.reply 로 답한 턴(그 요청 id 로 rule(decision)을 이어 부를 수 있다)과 답 뒤 다른 도구를 부른 턴에만
-   * 둔다. post 로 답한 턴은 tailCutMs 에 끊는다: 12-21 실측 290번 가운데 답 뒤 다른 도구를 부른 것은 4번(post·board)뿐이었고, agy 는 post 0.05초 뒤 다음 모델
-   * 호출을 시작해 8초 창이 늘 꼬리를 8초로 늘렸다.
-   * 검토 r4-2: 기다리는 것이 없으면(꼬리 끊기 tailCutIdle) post 로 답한 턴도 창을 둔다. agy 는 답 뒤 다음 도구(board·rule·확인 post)를 만드는 데 모델 왕복이 한 번(3초 넘게)
-   * 필요해, 1초에 끊으면 '잠깐 확인해 볼게요' 뒤의 일이 늘 잘렸다(그 도구가 시작돼야 켜지는 workAfterAnswer 로는 못 막는다). 1초 끊기는 대표 글·소식이 기다릴 때만이다.
-   */
-  private tailCutDue(memberId: string, turn: Turn, state: SecretaryTurnState): number {
-    const base = Math.max(state.lastToolAt, state.answeredAt ?? 0);
-    const cut = base + this.chat.tailCutMs;
-    const pending = this.store.listPending(memberId);
-    // 3차 실측 N4: 대표 글이 기다리면 request.reply 턴도 창 없이 끊는다(맡긴 직후 '얼마나 걸려?'·'아 취소해'가 4.3~4.6초 뒤에 읽혔다. 대표 글이 rule 보다 먼저다).
-    // 0.3.5: 대표 글이 기다리면 더 일찍 끊는다(tailCutOwnerMs). 모으기를 0.6초로 줄여 멈춤이 그 안에 끝나려면 1초를 기다릴 수 없다.
-    if (pending.some(isOwnerChat)) return base + Math.min(this.chat.tailCutOwnerMs, this.chat.tailCutMs);
-    // 3차 실측 N7: 답한 뒤 다른 도구를 부른 턴(workAfterAnswer)도 request.reply 턴처럼 창을 둔다. 검토 r4-2: 기다리는 것이 없으면 늘 창을 둔다.
-    if (pending.some(d => d.wake) && !state.replied && !state.workAfterAnswer) return cut;
-    const entry = this.secretaryActivity.get(memberId);
-    const invokedAt = entry && entry.turn === turn ? entry.invokedAt : null;
-    if (invokedAt === null) return Math.max(cut, base + this.chat.tailModelMs);
-    return invokedAt >= base ? Math.max(cut, invokedAt + this.chat.tailModelMs) : cut;
-  }
-
-  private async cutSecretaryTail(memberId: string, turn: Turn): Promise<void> {
-    const rt = this.runtimes.get(memberId);
-    const state = turn.secretary;
-    if (this.closed || !rt || rt.turn !== turn || turn.interrupted || !state?.answeredAt || state.toolsInFlight > 0) return;
-    // agy 훅 기록을 지금 한 번 더 읽는다(읽기 간격 사이에 시작한 모델 호출을 놓치지 않게).
-    const entry = this.liveSecretaryActivity(memberId);
-    if (entry?.watch) this.readSecretaryInvocations(memberId, entry, geminiHookEventsDir(this.config.home));
-    if (Date.now() < this.tailCutDue(memberId, turn, state) - 10) { this.scheduleTailCut(memberId); return; }
-    const member = this.store.getMember(memberId);
-    const waiting = this.store.listPending(memberId).some(d => d.wake);
-    if (!member || !this.secretaryChatOn(member) || (!waiting && !this.idleTailCut(member))) return;
-    // 검토 뒤(srv-2): 그 사이 답이 아닌 post(결재 카드·소식)만 했고 대표 글에 아직 답하지 않았다. 턴 끝 글이 그 답이다.
-    // 3차 실측 N7: 함께 온 소식을 아직 전하지 않았으면 끝 글이 그 소식이다(talk-8).
-    if (this.secretaryOwnerUnanswered(member, turn) || this.secretaryNewsUntold(member, turn)) return;
-    if (await this.stopSecretaryTurn(member, turn)) this.store.appendActivity(memberId, "system", textRef(waiting ? "activity.secretary_tail_cut" : "activity.secretary_tail_end"));
-  }
-
-  /**
-   * 검토 r4-5: 기다리는 글이 없어도 꼬리를 끊는가(SECRETARY_CHAT.tailCutIdle). 고친 까닭(도구 답 뒤 '네'를 쓰려고 모델을 한 번 더 부르는 꼬리)은 agy 실측이라
-   * Gemini 비서에만 건다. Claude·Codex 는 멈출 때마다 대화 기록에 사용자 중단이 남고 그 영향을 재지 않았다(기다리는 글이 있을 때만 끊는 예전 그대로).
-   */
-  private idleTailCut(member: Pick<Member, "cli">): boolean {
-    return this.chat.tailCutIdle && member.cli === "gemini";
-  }
-
-  /**
-   * 비서의 지금 턴을 멈춘다(꼬리 끊기·소식 턴 다시 묶기). 안전하지 않으면(승인 창·압축·직접 조작 등) 멈추지 않고 false. 멈춘 실행에는 보고 보완을 묻지 않는다.
-   * 멈춘 턴의 끝 글은 버려진다(onTurnEnd 의 interrupted). 멈추지 못한 것이 확정이면 false.
-   */
-  private async stopSecretaryTurn(member: Member, turn: Turn): Promise<boolean> {
-    if (this.interjects(this.runners.get(this.backendOf(member))) || this.turnStopBlocker(member) !== null) return false;
-    const rt = this.runtime(member.id);
-    if (rt.turn !== turn) return false;
-    const runs = this.store.listPendingExecutions().filter(run => run.memberId === member.id).map(run => run.runId);
-    return this.stoppingRuns(runs, () => this.interruptTurn(member.id, "secretary")).then(() => true, e => !stopRefused(e));
-  }
-
-  /**
-   * 0.3.1(C2·C3): 일하는 중인 비서에게 새 전달이 줄 섰다(펌프의 isBusy 갈래).
-   * - 소식만 받은 턴이고 아직 대답 도구를 부르지 않았는데 대표 글이 왔으면: 그 턴을 멈추고 대표 글 + 그 소식을 한 봉투로 다시 넣는다(T09, restartNewsTurn).
-   * - 재실측 문제 8: 대표 글 턴도 아직 대답 도구 전이면 새 대표 글이 올 때 멈추고 앞 대표 글(+ 같은 턴의 소식) + 새 글을 한 봉투로 다시 넣는다(restartOwnerTurn).
-   * - 재실측 문제 14: 준비 턴 도중 대표 글이 오면 준비 턴을 멈추고 대표 글을 곧바로 넣는다(준비 턴 글은 대표에게 남지 않는다).
-   * - 이미 답한 턴이면 꼬리 끊기를 잰다(T02).
-   */
-  private secretaryBusy(member: Member, rt: Runtime, pending: readonly Delivery[]): void {
-    const turn = rt.turn;
-    if (!turn || turn.kind !== "work" || !turn.secretary || turn.interrupted || !this.secretaryChatOn(member)) return;
-    const state = turn.secretary;
-    if (state.prep) {
-      if (!state.restarting && pending.some(isOwnerChat)) {
-        state.restarting = true;
-        void this.stopPrepTurn(member, turn).catch(e => console.warn(`${member.name}: 준비 턴을 멈추지 못했습니다:`, (e as Error).message));
-      }
-      return;
-    }
-    // 검토 뒤(engine-6): 도구가 도는 중이면(post 가 글을 이미 만들었을 수 있다) 멈추지 않는다. 도구가 끝나면 trackSecretaryTool 이 다시 본다.
-    const kind = !state.acted && state.acting === 0 && state.toolsInFlight === 0 && !state.restarting ? this.restartKind(turn, pending) : null;
-    if (kind) {
-      state.restarting = true;
-      void this.restartSecretaryTurn(member, turn, kind).catch(e => console.warn(`${member.name}: 비서 턴을 다시 묶지 못했습니다:`, (e as Error).message));
-      return;
-    }
-    this.scheduleTailCut(member.id);
-  }
-
-  /**
-   * 대답 도구 전의 비서 턴을 다시 묶을 갈래. 새 대표 글(이 턴에 실리지 않은 것)이 기다려야 한다.
-   * - news: 소식만 받은 턴(restartNewsTurn).
-   * - owner(재실측 문제 8): 깨우는 전달이 대표 글(과 소식)뿐인 턴(restartOwnerTurn). 다른 깨우는 글(보고 보완·결재 답 등)이 섞인 턴은 다시 넣는 길이 없어 묶지 않는다.
-   *   한 대표 글은 restartOwnerMax 번까지만 다시 묶는다(대표가 쉬지 않고 이어 써도 첫 글의 답이 끝없이 밀리지 않게).
-   */
-  private restartKind(turn: Turn, pending: readonly Delivery[]): "news" | "owner" | null {
-    const deliveries = turn.deliveries ?? [];
-    const inTurn = new Set(deliveries.filter(isOwnerChat).map(d => d.refId));
-    if (!pending.some(d => isOwnerChat(d) && !inTurn.has(d.refId))) return null;
-    const newsOnly = deliveries.some(d => d.kind === "news") && !deliveries.some(d => d.wake && d.kind !== "news");
-    if (newsOnly) return this.chat.restartNewsTurn ? "news" : null;
-    const wake = deliveries.filter(d => d.wake);
-    if (!this.chat.restartOwnerTurn || !wake.some(isOwnerChat) || !wake.every(d => isOwnerChat(d) || d.kind === "news")) return null;
-    if (wake.some(d => isOwnerChat(d) && (this.ownerRestarts.get(d.refId!) ?? 0) >= this.chat.restartOwnerMax)) return null;
-    return "owner";
-  }
-
-  /** 재실측 문제 8: 대표 글마다 다시 묶은 횟수(메모리, restartOwnerMax). 오래된 것부터 버린다. */
-  private readonly ownerRestarts = new Map<string, number>();
-
-  /**
-   * 0.3.1(C2, T09)·재실측 문제 8: 대답 도구 전의 비서 턴을 멈추고, 그 턴의 소식(과 owner 갈래면 대표 글)을 사본으로 다시 줄 세워 새 대표 글과 한 봉투로 넣는다
-   * (대표 말에 먼저 답하고 소식은 끝에 한 줄). 소식 사본은 그 소식 창이 사본을 가리키게 한다(겹침 막기·결재 잇기가 그 항목을 본다). 대표 글 사본은 같은 글을
-   * 가리키는 전달이라 답 상태(Store.messageReply)가 다시 넣은 봉투를 본다(펌프가 글 시각 차례로 싣는다). 멈추지 못한 것이 확정이면 사본을 거두고 되돌린다.
-   */
-  private async restartSecretaryTurn(member: Member, turn: Turn, kind: "news" | "owner"): Promise<void> {
-    const state = turn.secretary;
-    if (!state) return;
-    const book = secretaryBook(this.store);
-    const news = (turn.deliveries ?? []).filter(d => d.kind === "news");
-    const owners = kind === "owner" ? (turn.deliveries ?? []).filter(d => d.wake && isOwnerChat(d)) : [];
-    if (this.turnStopBlocker(member) !== null) { state.restarting = false; return; }
-    state.newsCopies = this.store.transaction(() => [
-      ...news.map(d => {
-        const copy = this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "news", wake: true, text: d.text });
-        book.moveDelivery(d.id, copy.id);
-        return { from: d.id, copy: copy.id };
-      }),
-      ...owners.map(d => {
-        const copy = this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "user_message", wake: true, text: d.text, refType: "message", refId: d.refId });
-        return { from: d.id, copy: copy.id, refId: d.refId! };
-      }),
-    ]);
-    const answered = () => state.acted || state.acting > 0;
-    // 멈추기 전에 턴 상태를 다시 본다(그 사이 비서가 대답 도구를 불렀으면 줄 세운다).
-    if (!answered() && this.runtime(member.id).turn === turn) await this.stopSecretaryTurn(member, turn);
-    // 검토 뒤(engine-2·engine-6): 사본을 남길지는 멈춤 RPC 의 결과가 아니라 그 턴이 '멈춤 표시를 단 채 끝나는가(끝 글을 버린다)'와 '그 턴에서 대답했는가'로 정한다.
-    // - 멈춤 RPC 를 기다리는 동안 core 의 턴 끝이 먼저 처리되면 그 턴은 멈춤 표시 때문에 끝 글(답)을 버린 채 끝나고 RPC 는 no_turn 으로 실패한다: 사본을 남긴다.
-    // - 멈춤을 기다리는 동안 post 가 서버에 닿았으면(도는 대답 도구 포함) 이미 답했다: 거둔다(같은 말을 두 번 하지 않게).
-    // - 멈춤이 불확실해(uncertain·not_stopped) 턴이 계속 돌면 판단을 그 턴 끝(onTurnEnd → settleNewsCopies)으로 미룬다.
-    if (turn.interrupted && !answered()) {
-      this.store.appendActivity(member.id, "system", textRef(kind === "owner" ? "activity.secretary_owner_restart" : "activity.secretary_news_restart"));
-      for (const d of owners) {
-        const count = (this.ownerRestarts.get(d.refId!) ?? 0) + 1;
-        this.ownerRestarts.delete(d.refId!);
-        this.ownerRestarts.set(d.refId!, count);
-        while (this.ownerRestarts.size > 500) this.ownerRestarts.delete(this.ownerRestarts.keys().next().value!);
-      }
-      if (this.runtime(member.id).turn !== turn) state.newsCopies = null;
-      return;
-    }
-    this.withdrawNewsCopies(turn, answered() ? "비서가 그 턴에서 이미 대답해 다시 묶지 않았습니다" : "비서 턴을 멈추지 못해 다시 묶지 않았습니다");
-    if (this.runtime(member.id).turn === turn && !answered()) state.restarting = false;
-  }
-
-  /** 재실측 문제 14: 준비 턴을 멈춘다(사본 없음: 준비 턴 글은 다시 넣지 않는다). 멈추지 못했으면 준비 턴이 끝난 뒤 대표 글이 나간다. */
-  private async stopPrepTurn(member: Member, turn: Turn): Promise<void> {
-    if (this.turnStopBlocker(member) === null && this.runtime(member.id).turn === turn && await this.stopSecretaryTurn(member, turn)) {
-      this.store.appendActivity(member.id, "system", textRef("activity.secretary_prep_stop"));
-      return;
-    }
-    if (this.runtime(member.id).turn === turn && turn.secretary) turn.secretary.restarting = false;
-  }
-
-  /**
-   * 검토 뒤(engine-2·engine-6): 다시 묶기의 사본을 그 턴이 끝날 때 정한다(onTurnEnd, rt.turn 을 비운 직후·펌프 전). 그 턴에서 비서가 대답했거나(acted·도는 대답 도구)
-   * 멈춤 표시 없이 끝났으면(끝 글로 답했다) 아직 줄에 있는 사본을 거둔다. 멈춤 표시를 단 채 대답 없이 끝났으면 사본을 남긴다(새 대표 글과 한 봉투로 들어간다).
-   */
-  private settleNewsCopies(turn: Turn | null): void {
-    const state = turn?.secretary;
-    if (!state?.newsCopies?.length) return;
-    if (state.acted || state.acting > 0 || !turn!.interrupted) this.withdrawNewsCopies(turn!, "비서가 그 턴에서 이미 대답해 다시 넣지 않았습니다");
-    else state.newsCopies = null;
-  }
-
-  /**
-   * 다시 묶기 사본 가운데 아직 줄에 있는 것을 거둔다. 소식 사본은 실패로 닫고 소식 창을 원본 전달로 되돌린다. 대표 글 사본은 지운다(실패로 남기면 그 글의 답 상태가
-   * 마지막 전달인 그 사본을 봐 '답함'이 사라진다: Store.ownerDelivery). 이미 봉투에 든 사본은 건드리지 않는다.
-   */
-  private withdrawNewsCopies(turn: Turn, note: string): void {
-    const copies = turn.secretary?.newsCopies;
-    if (!copies?.length) return;
-    turn.secretary!.newsCopies = null;
-    const book = secretaryBook(this.store);
-    this.store.transaction(() => {
-      for (const { from, copy, refId } of copies) {
-        if (refId) { if (["queued", "held"].includes(this.store.getDelivery(copy)?.status ?? "")) this.store.cancelPendingFor("message", refId); }
-        else if (this.store.withdrawQueued(copy, note)) book.moveDelivery(copy, from);
-      }
-    });
-  }
-
-  /**
-   * 0.3.1(C6): 이 비서의 지금 세션에 '이어받기'를 아직 싣지 않았는가. 세션 세대마다(새 세션·CLI 바꿈) 표시가 새로 시작하고, 세션 id 가 바뀌면(세션을 잃고
-   * 새로 열림, Gemini 대화가 바뀜) 다시 싣는다. 모드를 다시 켜면 표시를 지운다(resetSecretaryHandover: 꺼진 동안의 대표↔총괄 대화를 이어받게).
-   */
-  private handoverDue(member: Member): boolean {
-    let marker: { sessionId?: string | null } | undefined;
-    try { marker = this.store.getContextState(member.id)?.baseline?.secretaryHandover as { sessionId?: string | null } | undefined; } catch { return false; }
-    if (!marker) return true;
-    return !!marker.sessionId && !!member.sessionId && marker.sessionId !== member.sessionId;
-  }
-
-  /** 이어받기를 실었다고 적는다(세션 id 를 아직 모르면 null, 알게 되면 고쳐 적는다). */
-  private markHandover(member: Member): void {
-    try {
-      this.store.transaction(() => {
-        const state = this.store.ensureContextState(member.id);
-        const marker = state.baseline?.secretaryHandover as { sessionId?: string | null } | undefined;
-        if (marker && (marker.sessionId ?? null) === (member.sessionId ?? null)) return;
-        this.store.saveContextState({ ...state, baseline: { ...(state.baseline ?? {}), secretaryHandover: { sessionId: member.sessionId ?? null } } });
-      });
-    } catch (e) { console.warn(`${member.id}: 이어받기 표시를 적지 못했습니다:`, (e as Error).message); }
-  }
-
-  /** 0.3.1(C6): 모드를 다시 켰다. 다음 봉투에 이어받기를 싣고 판 요약을 다 싣는다. */
-  private resetSecretaryHandover(memberId: string): void {
-    this.secretaryDigestKeys.delete(memberId);
-    try {
-      this.store.transaction(() => {
-        const state = this.store.getContextState(memberId);
-        if (!state?.baseline?.secretaryHandover) return;
-        const { secretaryHandover: _done, ...baseline } = state.baseline;
-        this.store.saveContextState({ ...state, baseline });
-      });
-    } catch (e) { console.warn(`${memberId}: 이어받기 표시를 지우지 못했습니다:`, (e as Error).message); }
-  }
-
-  /**
-   * 0.3.1(C3·C6): 비서 봉투 맨 앞에 붙일 서버 덩어리. 새 세션이면 이어받기, 늘 판 요약(앞 봉투와 같으면 '앞과 같음'). commit 은 봉투를 넣은 뒤에 부른다
-   * (넣지 못한 봉투의 요약을 '앞'으로 치지 않게).
-   */
-  private secretaryPreface(member: Member, deliveries: readonly Delivery[]): { text: string; commit: () => void } {
-    const now = Date.now();
-    const generation = this.store.memberRevisions(member.id).sessionGeneration;
-    const parts: string[] = [];
-    const handover = this.handoverDue(member);
-    if (handover) {
-      const exclude = new Set(deliveries.filter(isOwnerChat).map(d => d.refId!));
-      const text = handoverText(this.store, member, exclude);
-      if (text) parts.push(text);
-    }
-    const digest = boardDigest(this.store, member, now);
-    const last = this.secretaryDigestKeys.get(member.id);
-    const same = !handover && !!last && last.generation === generation && last.sessionId === (member.sessionId ?? null) && last.key === digest.key;
-    parts.push(same ? digest.same : digest.text);
-    return {
-      text: cleanText(parts.join("\n\n")),
-      commit: () => {
-        this.secretaryDigestKeys.set(member.id, { generation, sessionId: member.sessionId ?? null, key: digest.key });
-        if (handover || !this.handoverDue(member)) this.markHandover(this.store.getMember(member.id) ?? member);
-      },
-    };
-  }
-
-  /**
-   * 0.3.1(C3 준비 턴, 설정 상수 prepTurn)·재실측 문제 14: 방금 띄운 Gemini 비서에 보이지 않는 준비 턴 하나를 넣을 때인가(띄울 때마다 한 번, Runtime.secretaryPrepDue).
-   * agy 는 새 프로세스의 첫 입력을 받기까지 약 6초가 걸린다(모드 켬·모델 바꿈·다시 켬마다). 대표 첫 글 전에 그 비용을 치러 둔다.
-   * 깨우는 글(대표 글·소식 등)이 이미 기다리면 넣지 않는다: 그 글이 첫 입력 비용을 치르고, 준비 턴이 앞서면 그만큼 늦어진다.
-   */
-  private takeSecretaryPrep(member: Member, rt: Runtime): boolean {
-    if (!rt.secretaryPrepDue) return false;
-    rt.secretaryPrepDue = false;
-    if (!this.secretaryPrepWanted(member) || this.store.listPending(member.id).some(d => d.wake)) return false;
-    this.store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", wake: true, text: PREP_TURN_TEXT });
-    return true;
-  }
-
-  /** 재실측 문제 14: 준비 턴을 쓰는 비서인가(설정 상수 prepTurn, Gemini, 모드 켜짐). */
-  private secretaryPrepWanted(member: Pick<Member, "kind" | "cli" | "projectId">): boolean {
-    return this.chat.prepTurn && member.kind === "secretary" && member.cli === "gemini" && this.secretaryChatOn(member);
-  }
-
-  /**
-   * 재실측 문제 14: 비서를 새로 띄웠다(applyStarted, 다시 붙은 것 아님). 기다리는 깨우는 글이 없으면 준비 턴 차례를 세우고 펌프를 한 번 민다
-   * (모드 켬·모델 바꿈은 깨우는 글 없이 띄워 펌프가 돌지 않을 수 있다).
-   */
-  private noteSecretaryLaunch(memberId: string): void {
-    const member = this.store.getMember(memberId);
-    if (!member || !this.secretaryPrepWanted(member)) return;
-    if (this.store.listPending(memberId).some(d => d.wake)) return;
-    this.runtime(memberId).secretaryPrepDue = true;
-    setImmediate(() => { if (!this.closed) void this.pump(memberId).catch(e => console.warn(`${memberId}: 준비 턴 펌프 실패:`, (e as Error).message)); });
-  }
-
-  /** 재실측 문제 14: 이 실행이 준비 턴만 실은 것인가(깨우는 전달이 모두 준비 턴 글). */
-  private prepOnlyRun(run: Pick<ExecutionJournal, "deliveryIds">): boolean {
-    const wake = run.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d && d.wake);
-    return wake.length > 0 && wake.every(isPrepTurn);
-  }
-
-  /**
-   * 재실측 문제 14: 비서의 마지막 턴이 준비 턴이었고(그 턴이 장애·사용 한도로 끊겼다) 지금 기다리는 깨우는 글이 그 이어가기 글(API_RESUME_TEXT·USAGE_RESUME_TEXT)뿐이면
-   * 그 이어가기를 준비 턴으로 넣는다(끝 글을 남기지 않고 대답 도구를 막는다). 이어 할 일이 없는데 '다 끝났으면 결과만 post 하세요'가 대표 칸에 엉뚱한 글을 남길 수 있었다.
-   */
-  private resumesPrep(member: Member, pending: readonly Delivery[]): boolean {
-    const wake = pending.filter(d => d.wake);
-    if (!wake.length || !wake.every(d => d.kind === "system" && (d.text === USAGE_RESUME_TEXT || d.text === API_RESUME_TEXT))) return false;
-    const last = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
-    return !!last && this.prepOnlyRun(last);
-  }
-
-  /**
-   * 재실측 문제 14: 아직 넣지 않은 준비 턴 글이 있는데 다른 깨우는 글(대표 글·소식 등)도 기다리면 준비 턴 글을 거둔다(그 글이 첫 입력 비용을 치른다). 거뒀으면 true.
-   */
-  private dropSupersededPrep(memberId: string): boolean {
-    const pending = this.store.listPending(memberId);
-    const preps = pending.filter(isPrepTurn);
-    if (!preps.length || !pending.some(d => d.wake && !isPrepTurn(d))) return false;
-    let dropped = false;
-    for (const d of preps) dropped = this.store.withdrawQueued(d.id, "다른 글이 먼저 와서 준비 턴을 넣지 않았습니다") || dropped;
-    return dropped;
-  }
-
-  /**
-   * 0.3.1(T11): 비서 턴이 오류로 끝났다(장애·한도가 아닌 오류). 그 턴에 이미 답했으면(post·request.reply·턴 끝 글) 활동에만 남기고 쉬는 중으로 둔다.
-   * 답 전이면 같은 봉투를 한 번 다시 넣고(사본), 다시 넣은 턴도 오류면 대표 칸에 '비서가 답을 만들다 멈췄어요…'(원문은 활동에). 처리했으면 true.
-   */
-  private onSecretaryTurnError(member: Member, errorText: string, turn: Turn | null, posted: boolean): boolean {
-    if (!this.secretaryChatOn(member)) return false;
-    this.store.appendActivity(member.id, "error", textRef("activity.secretary_turn_error", { error: lastErrorParam(errorText) }));
-    const since = turn?.startedAt ?? null;
-    const answered = posted || (!!since && !!this.store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND at >= ? LIMIT 1").get(member.projectId, member.id, since));
-    if (answered || turn?.secretary?.prep) {
-      this.settle(member, true);
-      return true;
-    }
-    const deliveries = (turn?.deliveries ?? []).filter(d => d.wake);
-    const retried = deliveries.some(d => this.secretaryRetryCopies.has(d.id)) || !!turn?.secretary?.retry;
-    if (deliveries.length && !retried && this.chat.errorRetries > 0) {
-      const book = secretaryBook(this.store);
-      this.store.transaction(() => {
-        for (const d of deliveries) {
-          const copy = this.store.enqueue({ projectId: d.projectId, memberId: member.id, kind: d.kind, wake: true, text: d.text, refType: d.refType ?? null, refId: d.refId ?? null });
-          if (d.kind === "news") book.moveDelivery(d.id, copy.id);
-          // 검토 뒤(engine-3): 원본에 걸린 재시도 시각(턴 끝의 한도·인증 울타리)을 사본에도 옮긴다(곧바로 다시 보내지 않게).
-          const fence = this.store.getDeliveryRetry(d.id);
-          if (fence.nextAttemptAt && Date.parse(fence.nextAttemptAt) > Date.now()) this.store.patchDeliveryRetry(copy.id, { nextAttemptAt: fence.nextAttemptAt, retryScope: fence.retryScope, retryReason: fence.retryReason });
-          this.secretaryRetryCopies.add(copy.id);
-        }
-      });
-      this.store.appendActivity(member.id, "system", textRef("activity.secretary_turn_retry"));
-      this.settle(member, true);
-      return true;
-    }
-    this.store.patchMember(member.id, { status: "error", lastError: errorText });
-    this.systemMessage(member.projectId, textRef("chat.secretary_turn_failed"), member);
-    return true;
+  // ---- 0.3.1 비서 대화(.pumasi/secretary/SPEC-0.3.1.md §3 C2·C3·C4·C6): secretary-turns.ts 가 맡는다. 글과 판정 조각은 secretary-conversation.ts ----
+  /** 비서마다 지금 턴의 활동 하나. secretaryTurns 가 고치고 여기서는 읽기만 한다(시험도 이 이름으로 들여다본다). */
+  private get secretaryActivity(): ReadonlyMap<string, SecretaryActivity> {
+    return this.secretaryTurns.secretaryActivity;
   }
 
   addMember(projectId: string, input: NewMemberInput, assignedBy?: Member): Promise<AddMemberResult> {
@@ -5422,7 +4211,7 @@ export class Orchestrator implements OrchestratorApi {
       this.store.clearDeferredMemberConfig(memberId);
     }
     // 재실측 문제 14: 새로 띄운 Gemini 비서면 준비 턴 차례를 세운다(기다리는 깨우는 글이 없을 때만).
-    if (!started.rejoined && stored.kind === "secretary") this.noteSecretaryLaunch(memberId);
+    if (!started.rejoined && stored.kind === "secretary") this.secretaryTurns.noteSecretaryLaunch(memberId);
   }
 
   private resolveCwd(project: Project, raw: string): string {
@@ -5671,9 +4460,9 @@ export class Orchestrator implements OrchestratorApi {
         if (member.status !== "blocked") await runner.interrupt(target).catch((e: unknown) => { if (!(e instanceof CoreError && e.kind === "no_turn")) throw e; });
       }
       // 사용 한도로 멈춘 팀장: 그 턴은 이미 한도 오류로 끝났다. 한도 메뉴가 떠 있으면 Esc 로만 닫은 뒤, 쉬는 CLI 처럼 끝낸다(초안 확인은 그대로).
-      const menuClosed = !opts.force && !opts.holdAs && this.apiRecovery.usageLimited(memberId) ? await this.closeUsageMenu(member) : false;
+      const menuClosed = !opts.force && !opts.holdAs && this.apiRecovery.usageLimited(memberId) ? await this.usageSwitch.closeUsageMenu(member) : false;
       try { await this.stopManaged(member, opts.holdAs === "archived" ? "archive" : "sleep", !!opts.force && !opts.holdAs); }
-      catch (e) { if (menuClosed) this.restoreAfterUsageMenu(member); throw e; }
+      catch (e) { if (menuClosed) this.usageSwitch.restoreAfterUsageMenu(member); throw e; }
       this.endExecution(member, "interrupted", textRef("why.slept"));
       if (rt.turn) rt.turn.interrupted = true;
       rt.compactRequest = null;
@@ -5681,7 +4470,7 @@ export class Orchestrator implements OrchestratorApi {
         this.interruptCoreCompaction(member);
         this.store.patchMember(memberId, { status: "asleep", ...this.subagentsDown(memberId), paneId: null });
         // 재시작으로 꺼진 팀장을 재웠다: 스스로 다시 열지 않는다. 잠든 팀장은 그대로 잔다.
-        this.settleRestartWake(memberId, "dropped");
+        this.restartReopen.settleRestartWake(memberId, "dropped");
         for (const d of this.store.listPending(memberId)) {
           const history = this.store.listDispatchesFor(memberId, d.id);
           const unwritten = history.length ? history.every(dispatch => dispatch.transportState === "rejected") : d.attempts === 0 && d.holdReason !== "delivery_unknown";
@@ -5840,7 +4629,7 @@ export class Orchestrator implements OrchestratorApi {
       }
     }
     // 재시작으로 꺼졌던 팀장이면(누가 깨웠든) 표식을 닫는다. 턴 도중에 끊긴 실행이 있었으면 이어가기 글이 여기서 줄에 선다.
-    this.settleRestartWake(member.id, continued ? "resumed" : "dropped");
+    this.restartReopen.settleRestartWake(member.id, continued ? "resumed" : "dropped");
     this.settle(this.store.requireMember(member.id));
     return this.store.requireMember(member.id);
   }
@@ -5958,7 +4747,7 @@ export class Orchestrator implements OrchestratorApi {
         this.store.closeDecision(d.id, { kind: null, reason: textRef("card.closed_member_removed", { name: member.name }), by: "시스템" });
         this.memberFlows.wakeAsk(d.id);
       }
-      this.settleRestartWake(memberId, "dropped");
+      this.restartReopen.settleRestartWake(memberId, "dropped");
       this.clearRuntime(memberId, rt);
       // 0.3.0(W12-1): 작업본 기록은 닫기와 같은 거래로 closing(또는 removed → gone)으로 적고, 판정은 커밋 뒤 잠금 안에서 한다.
       const closedWorktree = this.store.transaction(() => {
@@ -6034,12 +4823,12 @@ export class Orchestrator implements OrchestratorApi {
   handleAgentTool(member: Member, name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<AgentToolResult> {
     this.noteToolProgress(member);
     // 0.3.1(C2·C3): 비서의 도구 호출은 그 턴 상태(대답했나·마지막 도구 때)에 적는다(소식 턴 다시 묶기·꼬리 끊기).
-    return this.trackSecretaryTool(member, name, args, () => this.memberFlows.handleAgentTool(member, name, args, signal));
+    return this.secretaryTurns.trackSecretaryTool(member, name, args, () => this.memberFlows.handleAgentTool(member, name, args, signal));
   }
 
   handleAgentOperation(member: Member, name: string, args: Record<string, unknown>, context: AgentOperationContext, signal?: AbortSignal): Promise<AgentToolResult> {
     this.noteToolProgress(member);
-    return this.trackSecretaryTool(member, name, args, () => this.memberFlows.handleAgentOperation(member, name, args, context, signal));
+    return this.secretaryTurns.trackSecretaryTool(member, name, args, () => this.memberFlows.handleAgentOperation(member, name, args, context, signal));
   }
 
   /** Called at the board read boundary; completion only covers the requested revision. */
@@ -6574,7 +5363,7 @@ export class Orchestrator implements OrchestratorApi {
       // 0.2.7 묶음 1: 대표 원문을 실은 급한 지시는 넣을 때(flows/member.ts assign) 하던 턴을 멈추게 한다('하던 턴 멈추고 넣기'). 펌프는 턴 끝을 기다린다.
       if (urgent.length > 0 && this.interjects(runner)) { rt.pumpStage = "send_urgent"; await this.sendUrgent(member, project, runner, urgent); }
       // 0.3.1(C2·C3): 비서 모드의 비서면 소식 턴 다시 묶기·꼬리 끊기를 본다(모드가 꺼진 프로젝트·팀장·총괄은 그대로 턴 끝을 기다린다).
-      if (member.kind === "secretary") this.secretaryBusy(member, rt, pending);
+      if (member.kind === "secretary") this.secretaryTurns.secretaryBusy(member, rt, pending);
       return;
     }
 
@@ -6614,7 +5403,7 @@ export class Orchestrator implements OrchestratorApi {
 
     // 0.3.1(C3 준비 턴, 설정 상수 prepTurn)·재실측 문제 14: 방금 띄운 Gemini 비서면 보이지 않는 준비 턴 글을 줄 세운다(띄울 때마다 한 번, 기다리는 깨우는 글이 없을 때만).
     // 아직 넣지 않은 준비 턴 글 옆에 대표 글·소식이 기다리면 준비 턴은 거둔다(그 글이 agy 첫 입력 비용을 치른다).
-    if (this.secretaryChatOn(member) && (this.takeSecretaryPrep(member, rt) || this.dropSupersededPrep(memberId))) pending = this.sendablePending(memberId);
+    if (this.secretaryTurns.secretaryChatOn(member) && (this.secretaryTurns.takeSecretaryPrep(member, rt) || this.secretaryTurns.dropSupersededPrep(memberId))) pending = this.sendablePending(memberId);
     // 0.2.7 묶음 1(점검 D1-2·D3-2): 방금 결재를 올리고 턴을 끝낸 팀장이면 급하지 않은 다른 일은 잠깐 미룬다(답이 그 일의 긴 턴 뒤로 밀리지 않게).
     const asking = this.askHeld(memberId, rt, pending);
     const hasWake = pending.some((d) => d.wake && !asking.has(d.id));
@@ -6721,14 +5510,14 @@ export class Orchestrator implements OrchestratorApi {
 
     // 0.3.1(C2 모으기): 비서 모드의 비서가 받는 대표 글은 펌프 전에 잠깐(마지막 글 + 0.6초, 다시 묶은 글이면 1.8초, 첫 글부터 최대 6초) 모아 한 봉투로 넣는다(연달아 보낸 글이
     // 따로 답해지고 요청이 갈라지던 T03). 모드가 꺼진 프로젝트·PM·팀장 직접 글은 모으지 않는다(지금 그대로 곧바로).
-    const secretaryChat = this.secretaryChatOn(member);
+    const secretaryChat = this.secretaryTurns.secretaryChatOn(member);
     // 재실측 문제 14: 준비 턴이 장애·한도로 끊긴 뒤의 이어가기 글뿐이면 그 이어가기도 준비 턴으로 넣는다(resumesPrep).
-    const resumePrep = secretaryChat && this.resumesPrep(member, this.sendablePending(memberId));
-    const prepTurn = secretaryChat && (resumePrep || (!this.dropSupersededPrep(memberId) && this.sendablePending(memberId).some(isPrepTurn)));
+    const resumePrep = secretaryChat && this.secretaryTurns.resumesPrep(member, this.sendablePending(memberId));
+    const prepTurn = secretaryChat && (resumePrep || (!this.secretaryTurns.dropSupersededPrep(memberId) && this.sendablePending(memberId).some(isPrepTurn)));
     if (secretaryChat && !prepTurn) {
       const waiting = this.sendablePending(memberId);
-      const again = this.chat.gatherMs > 0 && waiting.some(d => isOwnerChat(d) && this.ownerRestarts.has(d.refId!));
-      const due = gatherDeadline(waiting, again ? Math.max(this.chat.gatherMs, this.chat.regatherMs) : this.chat.gatherMs, this.chat.gatherMaxMs);
+      const again = this.secretaryTurns.chat.gatherMs > 0 && waiting.some(d => isOwnerChat(d) && this.secretaryTurns.ownerRestarted(d.refId!));
+      const due = gatherDeadline(waiting, again ? Math.max(this.secretaryTurns.chat.gatherMs, this.secretaryTurns.chat.regatherMs) : this.secretaryTurns.chat.gatherMs, this.secretaryTurns.chat.gatherMaxMs);
       if (due !== null && due > Date.now()) {
         this.scheduleRetry(memberId, rt, due);
         return this.judged(memberId, "gathering");
@@ -6791,8 +5580,8 @@ export class Orchestrator implements OrchestratorApi {
           this.releaseSlots();
           return this.judged(memberId, "no_wake");
         }
-        if (turn.secretary) turn.secretary.retry = fresh.some(d => this.secretaryRetryCopies.has(d.id));
-        preface = this.secretaryPreface(current, fresh);
+        if (turn.secretary) turn.secretary.retry = fresh.some(d => this.secretaryTurns.retryCopy(d.id));
+        preface = this.secretaryTurns.secretaryPreface(current, fresh);
       }
     }
     const bundled = this.apiRecovery.preservesOrder(memberId) ? fresh : orderForBundle(fresh, secretaryChat);
@@ -6855,11 +5644,11 @@ export class Orchestrator implements OrchestratorApi {
     const { model, effort } = this.memberRun(member, settings);
     const staff = staffConfig(member.cli, settings);
     // 0.2.8: 앱에서 다른 계정으로 로그인한 뒤면 그 세대. 한 번도 없었으면 칸을 두지 않는다(예전 세션의 적용 기록과 글자까지 같다).
-    const account = this.accountEpoch(member.cli);
+    const account = this.accounts.accountEpoch(member.cli);
     // Gemini: auto 가 들지 않은 팀장은 대신하는 모드로 다시 연다(칸이 다르면 쉴 때 같은 대화를 이어 연다). 칸이 없으면 예전 적용 기록과 글자까지 같다.
     const geminiMode = this.geminiAutoFallback(member) ? { geminiMode: "auto-fallback" as const } : {};
     // 0.2.11: 앱에서 이 CLI 를 새 판으로 올린 뒤면 그 세대. 한 번도 없었으면 칸을 두지 않는다(예전 세션의 적용 기록과 글자까지 같다).
-    const cliUpdate = this.updateEpoch(member.cli);
+    const cliUpdate = this.accounts.updateEpoch(member.cli);
     // 0.2.13(Claude): 싣지 않는 개인 도구와 자동 압축 크기. Codex·Gemini 는 칸을 두지 않는다(예전 적용 기록과 글자까지 같다).
     const launch = this.claudeLaunch(member);
     const tools = this.claudeToolsSignature(launch);
@@ -6970,67 +5759,45 @@ export class Orchestrator implements OrchestratorApi {
     return member.cli === "gemini" && this.store.getSettings().permissionMode === "auto" && this.runtime(member.id).geminiAutoFallback === true;
   }
 
-  // ---- 0.2.8: AI 계정 로그인 뒤 새 계정 적용 ----
-  private epochs(): CliAccountEpochs {
-    if (!this.accountEpochs) {
-      let saved: Partial<CliAccountEpochs> | null = null;
-      try { saved = this.store.loadApiRecovery<Partial<CliAccountEpochs>>("cli_accounts"); } catch { saved = null; }
-      const one = (v: unknown): CliAccountEpoch => {
-        const e = v as Partial<CliAccountEpoch> | undefined;
-        return { epoch: Number.isInteger(e?.epoch) && (e!.epoch as number) > 0 ? e!.epoch as number : 0, identity: typeof e?.identity === "string" ? e.identity : null };
-      };
-      this.accountEpochs = { claude: one(saved?.claude), codex: one(saved?.codex), gemini: one(saved?.gemini) };
-    }
-    return this.accountEpochs;
+  // ---- AI 계정 로그인·CLI 새 판 적용: account-reopen.ts 가 맡는다 ----
+  /** 0.2.8: 로그인 뒤 멈춘 팀장을 다시 여는 일(시험이 기다린다). */
+  get accountReopening(): Promise<void> {
+    return this.accounts.accountReopening;
   }
-  /** 그 CLI 의 계정 세대. CLI 마다 따로다: Claude·Codex 로 다시 로그인해도 Gemini 팀장의 설정은 달라지지 않는다(다시 열지 않는다). 그 반대도 같다. */
-  private accountEpoch(cli: Member["cli"]): number {
-    return this.epochs()[cli === "codex" ? "codex" : cli === "gemini" ? "gemini" : "claude"].epoch;
+
+  /** 0.2.12: 그 CLI 의 지금 계정을 새로 읽게 하는 길. 서버를 꾸릴 때 넣는다(http.ts). */
+  get accountRefresh(): AccountReopener["accountRefresh"] {
+    return this.accounts.accountRefresh;
   }
-  // ---- 0.2.11: CLI 새 판 적용 ----
-  private updateEpochState(): Partial<Record<CliProvider, number>> {
-    if (!this.updateEpochs) {
-      let saved: Partial<Record<CliProvider, unknown>> | null = null;
-      try { saved = this.store.loadApiRecovery<Partial<Record<CliProvider, unknown>>>("cli_update_epochs"); } catch { saved = null; }
-      this.updateEpochs = {};
-      for (const cli of CLI_PROVIDERS) {
-        const value = saved?.[cli];
-        if (Number.isInteger(value) && (value as number) > 0) this.updateEpochs[cli] = value as number;
-      }
-    }
-    return this.updateEpochs;
+  set accountRefresh(refresh: AccountReopener["accountRefresh"]) {
+    this.accounts.accountRefresh = refresh;
   }
-  /** 그 CLI 의 업데이트 세대(올린 적이 없으면 0). CLI 마다 따로다: Codex 를 올려도 Claude 팀장은 다시 열지 않는다. */
-  private updateEpoch(cli: Member["cli"]): number {
-    return this.updateEpochState()[cli === "codex" ? "codex" : cli === "gemini" ? "gemini" : "claude"] ?? 0;
+
+  /** 앱에서 CLI 로그인이 끝났다(server/cli-login.ts). after·before: 로그인 뒤·전 계정의 지문(모르면 null). */
+  cliLoggedIn(cli: CliAccountCli, after: string | null, before: string | null, opts: { reopenUsage?: boolean } = {}): ReturnType<AccountReopener["cliLoggedIn"]> {
+    return this.accounts.cliLoggedIn(cli, after, before, opts);
   }
-  /** 이 세션이 지금 업데이트 세대가 아닌 판으로 떠 있다(설정·계정은 같다). */
-  private updateOnlyPending(member: Member): boolean {
-    const want = this.desiredConfig(member), have = this.store.getAppliedConfig(member.id);
-    if (!have || (want.cliUpdate ?? 0) === (have.cliUpdate ?? 0)) return false;
-    return want.model === (have.model ?? null) && want.effort === (have.effort ?? null) && want.staffModel === (have.staffModel ?? null)
-      && want.staffEffort === (have.staffEffort ?? null) && (want.account ?? 0) === (have.account ?? 0) && (want.geminiMode ?? null) === (have.geminiMode ?? null)
-      && this.sameLaunchExtras(want, have);
+
+  /** 0.2.12: 서버가 그 CLI 의 계정을 다시 읽어 지문을 얻었다. IAMCEO 밖에서 계정이 바뀌었으면 떠 있는 팀장에게 적용한다. */
+  cliAccountSeen(cli: CliAccountCli, identity: string, relogin = false): ReturnType<AccountReopener["cliAccountSeen"]> {
+    return this.accounts.cliAccountSeen(cli, identity, relogin);
   }
-  /** 새 판을 적용할 대상: 이 서버가 띄운 core 세션 가운데 보관하지 않은 프로젝트의 그 CLI 총괄·팀장(잠든 팀장은 깨울 때 새 판으로 뜬다). */
-  private updateTargets(cli: CliProvider): Member[] {
-    return this.store.listAllMembers().filter(m => m.cli === cli && m.origin === "runner" && this.backendOf(m) === "core"
-      && m.status !== "asleep" && m.status !== "offline" && (!!m.sessionId || !!m.paneId) && !this.store.getProject(m.projectId)?.archived);
+
+  /** 0.2.12: 그 CLI 에 사용 한도·로그인 오류로 멈춘 총괄·팀장이 있다. */
+  accountUrgent(cli: CliAccountCli): boolean {
+    return this.accounts.accountUrgent(cli);
   }
-  /**
-   * 앱에서 대표가 CLI 를 새 판으로 올렸다(server/cli-update.ts). 그 CLI 의 업데이트 세대를 올린다: 떠 있는 총괄·팀장은 쉬는 때에
-   * (일하는 중이면 그 턴이 끝난 뒤) 같은 대화로 다시 열려 새 판을 쓴다(설정·계정 적용과 같은 길: configPending → syncConfig → switchProvider).
-   * 새 세션을 만들지 않는다. 잠든 팀장은 깨우지 않는다(깨울 때 새 판으로 뜬다). 답은 다음 차례에 다시 열 수.
-   */
-  async cliUpdated(cli: CliProvider): Promise<{ atNextTurn: number }> {
-    const state = this.updateEpochState();
-    state[cli] = (state[cli] ?? 0) + 1;
-    try { this.store.saveApiRecovery("cli_update_epochs", state); } catch (e) { console.warn("업데이트 세대를 저장하지 못했습니다:", (e as Error).message); }
-    const live = this.updateTargets(cli);
-    const pending = live.filter(m => this.configPending(m));
-    for (const m of pending) void this.pump(m.id);
-    return { atNextTurn: pending.length };
+
+  /** 앱에서 대표가 CLI 를 새 판으로 올렸다(server/cli-update.ts). 답은 다음 차례에 다시 열 수. */
+  cliUpdated(cli: CliProvider): Promise<{ atNextTurn: number }> {
+    return this.accounts.cliUpdated(cli);
   }
+
+  /** 그 CLI 로 떠 있는 총괄·팀장 수와, 새 판으로 다시 열기를 기다리는 수(앱의 '적용 중: N명 남음'). */
+  cliUpdateStatus(cli: CliProvider): { live: number; pending: number } {
+    return this.accounts.cliUpdateStatus(cli);
+  }
+
   /**
    * 0.2.13: 이 프로젝트의 팀장에게 싣는 개인 도구를 바꾼다. 떠 있는 Claude 총괄·팀장은 쉬는 때에(일하는 중이면 그 턴이 끝난 뒤) 같은 대화로 다시 열린다.
    * 잠든 팀장은 깨우지 않는다(깨울 때 바뀐 대로 뜬다).
@@ -7042,234 +5809,6 @@ export class Orchestrator implements OrchestratorApi {
     return { memberTools, atNextTurn: pending.length };
   }
 
-  /** 그 CLI 로 떠 있는 총괄·팀장 수와, 새 판으로 다시 열기를 기다리는 수(앱의 '적용 중: N명 남음'). */
-  cliUpdateStatus(cli: CliProvider): { live: number; pending: number } {
-    const live = this.updateTargets(cli);
-    const epoch = this.updateEpoch(cli);
-    const pending = epoch ? live.filter(m => (this.store.getAppliedConfig(m.id)?.cliUpdate ?? 0) !== epoch && this.configPending(m)).length : 0;
-    return { live: live.length, pending };
-  }
-
-  /** 이 세션이 지금 계정이 아닌 세대로 떠 있다(설정의 나머지는 같다). */
-  private accountOnlyPending(member: Member): boolean {
-    const want = this.desiredConfig(member), have = this.store.getAppliedConfig(member.id);
-    if (!have || (want.account ?? 0) === (have.account ?? 0)) return false;
-    return want.model === (have.model ?? null) && want.effort === (have.effort ?? null) && want.staffModel === (have.staffModel ?? null) && want.staffEffort === (have.staffEffort ?? null)
-      && this.sameLaunchExtras(want, have);
-  }
-
-  /**
-   * 앱에서 CLI 로그인이 끝났다(server/cli-login.ts). after·before: 로그인 뒤·전 계정의 지문(모르면 null).
-   * - 다른 계정이면 그 CLI 의 계정 세대를 올린다: 떠 있는 팀장은 쉬는 때에(일하는 중이면 그 턴이 끝난 뒤) 같은 대화를 새 계정으로 다시 연다(설정 적용과 같은 길).
-   * - 사용 한도로 멈춘 팀장(다른 계정일 때)과 로그인 오류로 멈춘 팀장(같은 계정이어도)은 지금 다시 열고 멈춘 일을 이어 가게 한다.
-   *   로그인 오류로 멈춘 팀장은 Claude 는 막힘 코드 login_required, Gemini 는 인증 오류로 끝난 턴에서 멈춘 팀장(geminiLoginStopped)이다.
-   * - 0.2.10 Gemini(Antigravity CLI): 앞 계정을 모르면(처음 로그인했거나 agy 가 메일을 알려 주지 않았다) 같은 계정인지 알 수 없어도 세대를 올린다(changed 는 null).
-   *   떠 있는 agy 는 다른 프로세스가 키체인에 쓴 새 로그인을 읽지 않는다고 본다(역분석 추론, UNVERIFIED-INTERACTIVE): 같은 대화(`--conversation`)로 다시 여는 값이 싸다.
-   *   로그인·첫 설정 화면에서 멈춘 Gemini 팀장(gemini_setup)은 건드리지 않는다(그 화면은 사람만 끝낸다. 대표가 그 터미널에서 끝내는 중일 수 있다):
-   *   끝나 쉬는 중이 되면 펌프가 새 세대로 다시 연다. 그 수를 setupBlocked 로 알린다.
-   * 다시 여는 일은 기다리지 않는다(accountReopening). 답은 그 수만 센다.
-   */
-  async cliLoggedIn(cli: CliAccountCli, after: string | null, before: string | null, opts: { reopenUsage?: boolean } = {}): Promise<{ changed: boolean | null; reopenedNow: number; atNextTurn: number; setupBlocked?: number }> {
-    const state = this.epochs()[cli];
-    // 기준은 마지막으로 적용한 계정(팀장들이 그 세대로 맞춰진 계정)이 먼저다. 로그인 직전 계정만 보면, 앞 로그인의 적용이 빠졌을 때(B 로 바꿨는데
-    // 세대를 못 올렸다) B 로 다시 로그인해도 B↔B 로 같다고 보아 팀장들이 영영 옛 계정 A 에 남는다(리뷰 지적). 처음이면 로그인 직전 계정.
-    const baseline = state.identity ?? before;
-    const changed = after && baseline ? after !== baseline : null;
-    const bump = changed === true || (cli === "gemini" && changed === null);
-    if (bump) state.epoch += 1;
-    if (after) state.identity = after;
-    this.saveAccountEpochs();
-    const live = this.store.listAllMembers().filter(m => m.cli === cli && m.origin === "runner" && this.backendOf(m) === "core" && !this.store.requireProject(m.projectId).archived);
-    const setupBlocked = new Set(live.filter(m => cli === "gemini" && m.status !== "asleep" && m.blockedCode === "gemini_setup").map(m => m.id));
-    const now: Array<{ member: Member; why: AccountReopen }> = [];
-    for (const m of live) {
-      // 잠든 팀장은 깨우지 않는다(재우기는 대표·총괄의 뜻이다). 한도 카드에 남아 깨울 때 새 계정으로 뜬다.
-      if (m.status === "asleep" || setupBlocked.has(m.id)) continue;
-      if (m.blockedCode === "login_required" || this.geminiLoginStopped(m)) now.push({ member: m, why: "login" });
-      // reopenUsage(0.2.12): 대표가 한도 카드에서 '계정을 바꿨다'고 눌렀는데 앞 계정을 몰라 바뀐 것인지 알 수 없다. 같은 대화로 다시 열어 지금 계정을 읽게 한다.
-      else if ((bump || opts.reopenUsage) && this.apiRecovery.usageLimited(m.id) && m.sessionId) now.push({ member: m, why: "usage" });
-    }
-    const soon = new Set(now.map(n => n.member.id));
-    const atNextTurn = live.filter(m => !soon.has(m.id) && !setupBlocked.has(m.id) && this.configPending(m)).length;
-    // 펌프가 막 돌거나 입력칸에 글이 있거나 엔진이 잠깐 끊겨 못 열면 간격을 두고 다시 해 본다(그 사이 풀렸으면 reopenForAccount 가 그냥 지나간다).
-    const reopen = async (member: Member, why: AccountReopen) => {
-      for (let attempt = 0; attempt < ACCOUNT_REOPEN_TRIES && !this.closed; attempt++) {
-        try { await this.reopenForAccount(member.id, why); this.runtime(member.id).accountReopenWanted = null; return; }
-        catch (e) {
-          const retryable = (e instanceof ApiError && e.status === 409) || (e instanceof CoreError && ["timeout", "down", "closed", "unavailable", "busy", "input_busy"].includes(e.kind));
-          console.warn(`${member.name}: 새 계정으로 다시 열지 못했습니다(${why}, ${attempt + 1}번째):`, (e as Error).message);
-          if (!retryable) return;
-          // 0.2.14: 그 자리의 재시도를 다 써도 포기하지 않는다. 일하는 중(뒤 작업이 도는 Claude 는 몇 시간일 수 있다)이면 쉬는 중이 될 때 다시 연다
-          // (12-17 라이브: 한도로 멈춘 두 팀장이 뒤 작업 때문에 3분 안에 열리지 못해 옛 계정·한도 보류로 남았다).
-          if (attempt === ACCOUNT_REOPEN_TRIES - 1) { this.runtime(member.id).accountReopenWanted = why; return; }
-          await Bun.sleep(this.timings.accountReopenRetryMs ?? 30_000);
-        }
-      }
-    };
-    const run = async () => {
-      await Promise.all(now.map(({ member, why }) => reopen(member, why)));
-      // 쉬는 팀장은 다음 틱을 기다리지 않고 곧바로 맞춘다(일하는 팀장은 턴이 끝나면 펌프가 맞춘다).
-      for (const m of live) if (!soon.has(m.id) && this.configPending(this.store.getMember(m.id) ?? m)) void this.pump(m.id);
-    };
-    this.accountReopening = this.accountReopening.then(run, run);
-    return { changed, reopenedNow: now.length, atNextTurn, ...(cli === "gemini" ? { setupBlocked: setupBlocked.size } : {}) };
-  }
-
-  private saveAccountEpochs(): void {
-    // Gemini 로그인이 한 번도 없었으면(세대 0, 지문 없음) 저장하는 값이 0.2.8·0.2.9 와 글자까지 같다(gemini 칸을 쓰지 않는다).
-    const { gemini, ...legacy } = this.epochs();
-    try { this.store.saveApiRecovery("cli_accounts", gemini.epoch === 0 && gemini.identity === null ? legacy : this.epochs()); } catch (e) { console.warn("계정 세대를 저장하지 못했습니다:", (e as Error).message); }
-  }
-
-  /**
-   * 0.2.12: 서버가 그 CLI 의 계정을 다시 읽어 지문을 얻었다(CliLogins: 주기 읽기·앱의 새로 읽기·한도 카드 이어가기). 앱의 로그인을 거치지 않고
-   * IAMCEO 밖(터미널의 `claude auth login`·`/login`, `codex login`)에서 계정을 바꿨으면 떠 있는 Claude·Codex 는 메모리의 옛 계정을 계속 쓴다:
-   * 마지막으로 적용한 계정과 다르면 앱에서 로그인한 것과 같이 적용한다(cliLoggedIn: 세대를 올리고, 한도로 멈춘 팀장은 지금, 나머지는 쉬는 때에 같은 대화로 다시 연다).
-   * 기준이 없으면(앱으로 로그인한 적이 없다) 기준으로만 적어 둔다(팀장이 어느 계정으로 떴는지 모른다). 같으면 아무것도 하지 않는다. Gemini 는 지문이 없다.
-   * 답: 적용했으면 그 결과, 아니면 null.
-   */
-  cliAccountSeen(cli: CliAccountCli, identity: string, relogin = false): Promise<Awaited<ReturnType<Orchestrator["cliLoggedIn"]>> | null> {
-    const task = this.accountSeenChain.then(async () => {
-      // 재시작 복구(다시 붙이기·재시작 깨우기) 중에는 다시 열기를 겹치지 않는다. 다음 읽기가 다시 본다.
-      if (cli === "gemini" || !identity || this.closed || this.recovering) return null;
-      const state = this.epochs()[cli];
-      // 같은 계정으로 다시 로그인했다(로그인 안 됨 → 됨): 로그인 오류로 멈춘 팀장만 다시 연다(앱 로그인과 같다. 세대는 그대로).
-      if (state.identity === identity) return relogin ? this.cliLoggedIn(cli, identity, identity) : null;
-      if (state.identity === null) { state.identity = identity; this.saveAccountEpochs(); return null; }
-      console.log(`[account] ${cli} 계정이 IAMCEO 밖에서 바뀐 것을 확인했습니다. 떠 있는 총괄·팀장을 같은 대화로 새 계정에 다시 엽니다`);
-      const applied = await this.cliLoggedIn(cli, identity, null);
-      this.notifyInbox(textRef("notice.account_seen.title", { cli: cli === "codex" ? "Codex" : "Claude" }), textRef("notice.account_seen"));
-      return applied;
-    });
-    this.accountSeenChain = task.catch(() => undefined);
-    return task;
-  }
-
-  /** 0.2.12: 그 CLI 에 사용 한도·로그인 오류로 멈춘 총괄·팀장이 있다(계정을 짧은 간격으로 다시 읽는다). */
-  accountUrgent(cli: CliAccountCli): boolean {
-    return this.store.listAllMembers().some(m => m.cli === cli && m.origin === "runner" && m.status !== "asleep"
-      && (m.blockedCode === "login_required" || this.apiRecovery.usageLimited(m.id)));
-  }
-
-  /**
-   * 0.2.12: 한도 카드의 '계정을 바꿨거나 한도를 늘렸어요 · 이어가기'. 떠 있는 CLI 는 메모리의 옛 계정을 쓰므로, 대표가 IAMCEO 밖에서 계정을 바꿨으면
-   * 이어가기 글만으로는 같은 한도에 다시 걸린다. 먼저 지금 계정을 다시 읽는다: 바뀌었으면(세대가 올랐으면) 한도로 멈춘 팀장은 같은 대화를 새 계정으로
-   * 다시 열어 이어 간다(cliAccountSeen → cliLoggedIn, 카드에서 빠진다). 그 결과를 잠깐(ACCOUNT_RESUME_WAIT_MS) 기다려 카드를 돌려준다.
-   * 바뀌지 않았거나 읽지 못했으면 예전처럼 이어간다.
-   */
-  private async resumeUsageCard(card: Decision): Promise<Decision> {
-    const cli = card.usageLimit?.cli;
-    if ((cli === "claude" || cli === "codex") && this.accountRefresh) {
-      const before = this.accountEpoch(cli);
-      const known = this.epochs()[cli].identity !== null;
-      try { await this.accountRefresh(cli, this.timings.accountRefreshWaitMs ?? ACCOUNT_REFRESH_WAIT_MS); await this.accountSeenChain; }
-      catch (e) { console.warn("계정을 다시 읽지 못했습니다:", (e as Error).message); }
-      const latest = this.store.getDecision(card.id);
-      // 읽는 사이 카드가 닫혔다(팀장이 풀렸다): 할 일이 없다.
-      if (!latest || latest.status !== "open") return latest ?? card;
-      const changed = this.accountEpoch(cli) !== before;
-      // 앞 계정을 몰랐다(앱으로 로그인한 적이 없다): 대표가 '계정을 바꿨다'고 눌렀으니 같은 대화로 다시 열어 지금 계정을 읽게 한다(세대는 그대로).
-      const identity = this.epochs()[cli].identity;
-      if (!changed && !known && identity) await this.cliLoggedIn(cli, identity, identity, { reopenUsage: true });
-      if (changed || (!known && identity)) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([this.accountReopening, new Promise<void>(resolve => { timer = setTimeout(resolve, this.timings.accountResumeWaitMs ?? ACCOUNT_RESUME_WAIT_MS); })]);
-        if (timer) clearTimeout(timer);
-        // 다시 열기가 건너뛴 팀장(잠든 팀장·세션 id 가 없는 팀장)만 카드에 남았으면 예전처럼 이어간다(잠든 팀장은 이어가기 글로 깨운다).
-        const now = this.store.getDecision(card.id);
-        if (!now || now.status !== "open") return now ?? card;
-        const left = (now.usageLimit?.memberIds ?? []).filter(id => this.apiRecovery.usageLimited(id));
-        const reopening = left.some(id => { const m = this.store.getMember(id); return !!m && m.status !== "asleep" && !!m.sessionId; });
-        if (left.length && !reopening) return this.apiRecovery.resumeUsage(card.id);
-        return now;
-      }
-    }
-    return this.apiRecovery.resumeUsage(card.id);
-  }
-
-  /**
-   * 0.2.14: 계정 바뀜으로 다시 열려다 일하는 중이라 미룬 팀장이 쉬는 중이 됐다. 한 번 다시 연다(다른 다시 열기와 겹치지 않게 accountReopening 뒤에 줄 선다).
-   * 또 일하는 중·입력칸 글로 못 열면 다음 쉬는 중을 기다린다. 열 까닭이 사라졌으면(한도가 풀렸다·막힘이 풀렸다) reopenForAccount 가 그냥 지나간다.
-   */
-  private reopenWanted(memberId: string, why: AccountReopen): void {
-    const rt = this.runtime(memberId);
-    rt.accountReopenWanted = null;
-    const run = async () => {
-      // 턴 끝 처리(onTurnEnd)가 아직 도는 사이에 왔을 수 있다: 일하는 중이 아닌 동안 간격을 두고 몇 번 해 본다. 다시 일하기 시작하면 다음 쉬는 때를 기다린다.
-      for (let attempt = 0; attempt < ACCOUNT_REOPEN_TRIES; attempt++) {
-        if (this.closed || this.recovering) { rt.accountReopenWanted = why; return; }
-        try { await this.reopenForAccount(memberId, why); break; }
-        catch (e) {
-          const retryable = (e instanceof ApiError && e.status === 409) || (e instanceof CoreError && ["timeout", "down", "closed", "unavailable", "busy", "input_busy"].includes(e.kind));
-          console.warn(`${this.store.getMember(memberId)?.name ?? memberId}: 일이 끝나 새 계정으로 다시 열려 했으나 못 했습니다(${why}, ${attempt + 1}번째):`, (e as Error).message);
-          if (!retryable) break;
-          if (this.store.getMember(memberId)?.status === "working" || attempt === ACCOUNT_REOPEN_TRIES - 1) { rt.accountReopenWanted = why; break; }
-          await Bun.sleep(this.timings.accountReopenRetryMs ?? 30_000);
-        }
-      }
-      void this.pump(memberId);
-    };
-    this.accountReopening = this.accountReopening.then(run, run);
-  }
-
-  /** 한도·로그인 오류로 멈춘 팀장을 같은 대화로 다시 연다(새로 로그인한 계정을 읽는다). 멈춘 일이 있었으면 이어가기 글을 넣는다. */
-  private async reopenForAccount(memberId: string, why: AccountReopen): Promise<void> {
-    const member = this.store.getMember(memberId);
-    if (!member || member.origin !== "runner") return;
-    if (why === "login" && member.blockedCode !== "login_required" && !this.geminiLoginStopped(member)) return;
-    const usage = why === "usage" ? this.usageStop(member) : null;
-    if (why === "usage" && !usage) return;
-    await this.switchProvider(member, { cli: member.cli }, false, false, usage, undefined, why);
-  }
-
-  /**
-   * 0.2.10: 인증 오류로 끝난 턴에서 멈춘 Gemini(Antigravity CLI) 팀장인가. 일반 오류 상태(status error: onTurnError 가 두고 성공한 턴이 지운다)이고, 이 세대에서
-   * 입력이 들어간 마지막 실행이 인증 오류(classifyGeminiTurnError auth: UNAUTHENTICATED·token expired 등)로 끝났다. 떠 있는 agy 는 다른 프로세스가 키체인에 쓴
-   * 새 로그인을 읽지 않는다고 보아(cliLoggedIn), 같은 계정으로 다시 로그인해도 같은 대화로 다시 열고 멈춘 일을 이어 가게 한다(Claude 의 login_required 와 같은 길).
-   * Claude 의 막힘 코드(login_required)는 붙이지 않는다: 앱(출시된 판 포함)은 그 코드의 관측 메모를 Claude 문구('Claude 로그인이 필요합니다 … /login')로 보이고,
-   * agy 는 오류 턴 뒤 쉬는 중을 알려 막힘이 곧 지워진다. 대표에게는 지금처럼 일반 오류(chat.member_error)로 알린다.
-   */
-  private geminiLoginStopped(member: Member): boolean {
-    return member.cli === "gemini" && member.status === "error" && this.geminiAuthRun(member) !== null;
-  }
-  /** Gemini 팀장의 이 세대 마지막 실행이 인증 오류로 끝났으면 그 실행(이미 통지했어도). 아니면 null. */
-  private geminiAuthRun(member: Member): ExecutionJournal | null {
-    const run = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
-    return run && run.memberId === member.id && run.phase === "ended" && run.result === "error" && classifyGeminiTurnError(run.reason ?? "") === "auth" ? run : null;
-  }
-
-  /**
-   * 로그인 오류로 멈춘 팀장을 다시 열 때: 멈출 때 하던 실행(이 세대에서 입력이 들어간 마지막 실행이 로그인 오류로 끝났고 아직 통지하지 않은 것)이 있으면
-   * 이어가기 글을 한 번 넣는다(사용 한도 이어가기와 같은 장치). 같은 대화를 이어 열지 못하면 총괄을 깨워 중단을 알린다.
-   */
-  private loginStopRun(member: Member): string | null {
-    // 0.2.10 Gemini(Antigravity CLI): 그 실행이 인증 오류(classifyGeminiTurnError auth)로 끝났다(아래의 로그인 사유는 Claude 의 것이다).
-    if (member.cli === "gemini") { const run = this.geminiAuthRun(member); return run && !run.interruptionNotifiedAt ? run.runId : null; }
-    const run = this.store.lastWrittenExecution(member.id, this.store.memberRevisions(member.id).sessionGeneration);
-    // 실행의 사유는 오류 분류값과 글(`authentication_failed: Please run /login · …`) 또는 사유 코드(claude_login_required)다.
-    const loginReason = (reason: string | null | undefined) => !!reason && (reason === CLAUDE_LOGIN_REASON || CLAUDE_LOGIN_ERRORS.has(reason.split(":")[0]!.trim()));
-    return run && run.memberId === member.id && run.phase === "ended" && run.result === "error" && loginReason(run.reason) && !run.interruptionNotifiedAt ? run.runId : null;
-  }
-  private resumeAfterLoginStop(member: Member, runId: string | null, continued: boolean): void {
-    this.store.appendActivity(member.id, "system", textRef(continued ? "activity.login_reopen_continue" : "activity.login_reopen_new"));
-    const run = runId ? this.store.getExecutionJournal(runId) : null;
-    if (!run || run.memberId !== member.id || run.interruptionNotifiedAt) return;
-    let wakeConductor: string | null = null;
-    this.store.claimExecutionNotice(run.runId, "interruption", () => {
-      // 0.3.0(S6): 비서가 당한 것은 PM 에게 알리지 않는다.
-      const lead = this.teamLead(member);
-      if (!continued) {
-        this.noticeInterrupted(member, run, textRef("why.login_new_session"));
-        wakeConductor = lead?.id ?? null;
-        return;
-      }
-      this.apiRecovery.continueAfter(member, LOGIN_RESUME_TEXT);
-      this.systemMessage(member.projectId, textRef("chat.login_resumed", { name: member.name, run: run.runId }), member);
-      if (lead) this.store.enqueue({ projectId: member.projectId, memberId: lead.id, kind: "system", wake: false,
-        text: formatSystem(`${member.name}의 일(실행 ${run.runId})이 로그인 오류로 멈춰, 대표가 다시 로그인한 뒤 같은 대화를 이어 열고 멈춘 곳부터 이어서 하게 했습니다. 같은 일을 다시 지시하거나 다른 직원을 새로 띄워 넘기지 마세요. 결과는 ${member.name}의 보고로 옵니다. 전달 ${run.deliveryIds.join(", ")}.`) });
-    });
-    this.store.afterCommit(() => { if (wakeConductor && !this.closed && !this.recovering) void this.pump(wakeConductor); });
-  }
   // ---- 끝 ----
 
   /** 서버가 띄운 세션이 지금 설정과 다른가. 넘겨받은 세션은 대표가 쓰던 칸이라 스스로 닫지 않는다(깨울 때 맞춰진다). 잠든 세션은 깨울 때 맞춰진다. */
@@ -7283,7 +5822,7 @@ export class Orchestrator implements OrchestratorApi {
       // 못하고, Claude 는 대표가 바꾼 계정을 쓰지 않는다. 실패한 설정의 재시도와 같은 간격(configRetryMs, 두 번째부터 5배)이 지나면 다시 해 본다.
       // 0.2.11: 새 판만 다른 세션도 같다(옛 판으로 남으면 대표가 올린 판을 쓰지 않는다).
       // 재실측 문제 9: 비서 모드의 PM ↔ 총괄 지침 바꾸기도 같다(옛 지침으로 남으면 비서 모드인데 PM 이 총괄로 일한다).
-      if (!(deferred?.failed && deferred.signature === JSON.stringify(want) && (this.accountOnlyPending(member) || this.updateOnlyPending(member) || this.roleSwitchPending(member)))) return false;
+      if (!(deferred?.failed && deferred.signature === JSON.stringify(want) && (this.accounts.accountOnlyPending(member) || this.accounts.updateOnlyPending(member) || this.roleSwitchPending(member)))) return false;
       const retryAt = (Date.parse(deferred.failedAt ?? "") || 0) + this.timings.configRetryMs * ((deferred.attempts ?? 1) > 1 ? 5 : 1);
       if (Date.now() < retryAt) return false;
     }
@@ -7810,7 +6349,7 @@ export class Orchestrator implements OrchestratorApi {
    */
   private noteTurnStart(member: Member, rt: Runtime, turn: Turn): void {
     // 0.3.1(R1): 비서(모드 켜짐)의 일하는 턴이면 '하는 일' 표를 연다.
-    if (member.kind === "secretary") { this.beginSecretaryActivity(member, turn); return; }
+    if (member.kind === "secretary") { this.secretaryTurns.beginSecretaryActivity(member, turn); return; }
     if (member.kind !== "worker") return;
     const wt = this.store.getWorktreeForMember(member.id);
     if (wt?.state === "active") {
@@ -7822,7 +6361,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 턴이 끝났다(onTurnEnd). 작업본 팀장이면 점검을 뒤에서 돌리고(턴 끝을 늦추지 않는다), 공용 팀장이면 시각만 적는다. 그 밖의 세션은 세지 않는다. */
   private noteTurnEnd(member: Member, rt: Runtime, turn: Turn | null): void {
     // 0.3.1(R1): 턴 끝 사건에서 비서의 '하는 일'을 지운다(그 턴의 것만).
-    if (member.kind === "secretary") { const entry = this.secretaryActivity.get(member.id); if (entry && (!turn || entry.turn === turn)) this.endSecretaryActivity(member.id, entry); }
+    if (member.kind === "secretary") { const entry = this.secretaryActivity.get(member.id); if (entry && (!turn || entry.turn === turn)) this.secretaryTurns.endSecretaryActivity(member.id, entry); }
     const started = rt.worktreeTurn && rt.worktreeTurn.turn === turn ? rt.worktreeTurn : null;
     rt.worktreeTurn = null;
     if (member.kind !== "worker") return;
@@ -8121,7 +6660,7 @@ export class Orchestrator implements OrchestratorApi {
    * 이어받기(지난 대화)는 지우지 않는다: 같은 세션의 압축 요약에 그 대화가 들어 있고, 열린 요청·결재는 판 요약이 다시 싣는다.
    */
   private noteCompactedForSecretary(member: Member): void {
-    if (member.kind === "secretary") this.secretaryDigestKeys.delete(member.id);
+    if (member.kind === "secretary") this.secretaryTurns.forgetDigestKey(member.id);
   }
 
   private afterCompacted(member: Member): void {
@@ -8200,7 +6739,7 @@ export class Orchestrator implements OrchestratorApi {
           // 실행기가 종료를 알렸다(엔진이 끝났다고 답했거나 그 터미널을 모른다고 답했다). 실행을 끝내기 전에 그 터미널에 묶인 상태부터 정리한다.
           this.releaseGoneTerminal(member.id, e.terminalId ?? member.paneId);
           const lost = restartLossOf(e.exit?.reason, e.exit?.exitCode);
-          this.endExecution(member, "interrupted", e.exit?.reason ?? textRef("why.terminal_ended_or_gone"), e.exit?.exitCode ?? null, e.turn, lost !== null && this.noteRestartLoss(member, lost));
+          this.endExecution(member, "interrupted", e.exit?.reason ?? textRef("why.terminal_ended_or_gone"), e.exit?.exitCode ?? null, e.turn, lost !== null && this.restartReopen.noteRestartLoss(member, lost));
           if (e.exit) {
             const detail = exitDetail(e.exit.reason, e.exit.exitCode);
             if (member.lastError !== detail) this.store.appendActivity(member.id, endedByRestart(e.exit.reason) ? "system" : "error", exitActivity(e.exit.reason, e.exit.exitCode));
@@ -8259,7 +6798,7 @@ export class Orchestrator implements OrchestratorApi {
         {
           // 0.2.14: 계정 바뀜으로 다시 열려다 일하는 중이라 미룬 팀장의 턴이 끝났다(한도에 다시 걸려 끝났으면 쉬는 중 보고가 오지 않는다). 지금 다시 연다.
           const wanted = this.runtime(member.id).accountReopenWanted;
-          if (wanted) this.reopenWanted(member.id, wanted);
+          if (wanted) this.accounts.reopenWanted(member.id, wanted);
         }
         return;
       case "activity":
@@ -8581,7 +7120,7 @@ export class Orchestrator implements OrchestratorApi {
       case "idle":
         // turn_end 가 뒤따른다. 그때 정한다.
         if (!rt.turn && member.status !== "error") this.settle(member);
-        if (rt.accountReopenWanted) { this.reopenWanted(member.id, rt.accountReopenWanted); return; }
+        if (rt.accountReopenWanted) { this.accounts.reopenWanted(member.id, rt.accountReopenWanted); return; }
         // 재실측 문제 9: 뜨는 중(폴더 신뢰 창 포함)이라 미룬 PM ↔ 총괄 지침 바꾸기를 처음 쉬는 중이 된 지금 한다(기다리는 전달이 없어도 펌프가 맞춘다).
         if (!rt.turn && this.roleSwitchPending(member) && this.configPending(member)) void this.pump(member.id).catch(e => console.warn(`${member.name}: 지침 바꾸기 펌프 실패:`, (e as Error).message));
         break;
@@ -8632,7 +7171,7 @@ export class Orchestrator implements OrchestratorApi {
     rt.turn = null;
     if (turn?.secretary?.tailTimer) { clearTimeout(turn.secretary.tailTimer); turn.secretary.tailTimer = null; }
     // 검토 뒤(engine-2·engine-6): 소식 턴 다시 묶기의 사본을 펌프보다 먼저 정한다.
-    this.settleNewsCopies(turn);
+    this.secretaryTurns.settleNewsCopies(turn);
     this.noteTurnEnd(member, rt, turn);
     if (turn?.kind === "work") this.beginAskHold(member.id, rt, turn);
     const { posted, direct } = rt;
@@ -8646,7 +7185,7 @@ export class Orchestrator implements OrchestratorApi {
       this.store.saveContextState({ ...state, baseline: { ...state.baseline, completedTurn: e.turn ?? e.contextTurn ?? null } });
     }
     // 0.3.1(C3): 비서(모드 켜짐)의 턴 끝 답은 실행을 닫기 전에 '말함'으로 적었다(noteSecretaryFinal). 답 글은 아래에서 남긴다.
-    const secretaryChat = this.secretaryChatOn(member);
+    const secretaryChat = this.secretaryTurns.secretaryChatOn(member);
     this.secretaryAnswering.delete(member.id);
     this.store.finishDelegationAck(member.id);
     this.store.appendActivity(member.id, e.isError ? "error" : "turn_end", e.isError ? (e.errorText ?? "오류") : textRef("activity.turn_end"));
@@ -8697,15 +7236,15 @@ export class Orchestrator implements OrchestratorApi {
     // 잠깐의 용량 제한이다(agy 가 이미 4분까지 기다렸다): 한도 보류가 아니라 장애로 다룬다(탐침으로 돌아오면 이어 간다).
     // 남은 비율이 빠진 칸이 있으면 바닥났는지 모른다(geminiStatusExhausted 가 null): 한도로 둔다.
     const status = member.cli === "gemini" ? readGeminiStatus(this.config.home, member.id) : null;
-    if (member.cli === "gemini" && kind === "usage_limit" && geminiTransientLimit(errorText) && geminiStatusExhausted(status, this.geminiModelNames(member)) === false) kind = "network";
+    if (member.cli === "gemini" && kind === "usage_limit" && geminiTransientLimit(errorText) && geminiStatusExhausted(status, this.usageSwitch.geminiModelNames(member)) === false) kind = "network";
     if (kind === "network") { this.apiRecovery.networkFailure(member, true, errorKey); return; }
     this.apiRecovery.finishNetwork(member.id);
-    if (kind === "usage_limit" && member.cli === "gemini") { this.geminiUsageFailure(member, errorText, errorKey, status); return; }
+    if (kind === "usage_limit" && member.cli === "gemini") { this.usageSwitch.geminiUsageFailure(member, errorText, errorKey, status); return; }
     if (kind === "usage_limit") { this.apiRecovery.usageFailure(member, errorText, null, errorKey); return; }
     // 0.3.1(T11): 비서(모드 켜짐) 턴 오류는 대표 칸에 CLI 원문을 남기지 않는다(답했으면 활동에만, 답 전이면 한 번 다시 넣고 그래도 안 되면 한 줄 안내).
     // 검토 뒤(engine-3): 로그인(인증) 오류는 다시 넣어도 또 실패하고 '다시 보내 주세요' 안내가 로그인해야 한다는 것을 가린다. 0.3.0 처럼 오류 글(로그인 단서)을
     // 대표 칸에 남기고 오류 상태로 둔다(Gemini 는 앱의 로그인 표시가 없어 이 글이 유일한 단서다).
-    if (kind !== "auth" && this.onSecretaryTurnError(member, errorText, turn, posted)) return;
+    if (kind !== "auth" && this.secretaryTurns.onSecretaryTurnError(member, errorText, turn, posted)) return;
     this.store.patchMember(member.id, { status: "error", lastError: errorText });
     const text = textRef("chat.member_error", { name: member.name, error: errorText });
     this.systemMessage(member.projectId, text, member);
@@ -8756,7 +7295,7 @@ export class Orchestrator implements OrchestratorApi {
    * 검토 뒤(engine-7): 이 비서 턴의 봉투에 대표 글이 있는데, 그 글에 대한 답 글(결재 카드·소식 post 가 아닌 비서 글)을 이 턴에 아직 남기지 않았다.
    * 대표 글이 없는 턴(소식뿐)·준비 턴·멈춘 턴이면 false(예전처럼 post 뒤 끝 글은 남기지 않는다). 표·열을 못 읽으면 false.
    */
-  private secretaryOwnerUnanswered(member: Member, turn: Turn | null): boolean {
+  private secretaryOwnerUnanswered(member: Member, turn: SecretaryTurn | null): boolean {
     if (!turn || turn.kind !== "work" || !turn.secretary || turn.secretary.prep || turn.interrupted || !turn.startedAt) return false;
     const target = replyTarget(this.store, turn.deliveries ?? []);
     if (!target) return false;
@@ -8771,7 +7310,7 @@ export class Orchestrator implements OrchestratorApi {
    * 검토 r4-1: 예전에는 소식 글이 하나라도 있으면 다 전한 것으로 보아, 소식 둘인 턴이 첫 소식 post 뒤 끊겨 둘째 소식이 사라졌다. 항목마다 본다(newsUntold).
    * 표·열을 못 읽으면 false(예전처럼 끝 글을 버린다).
    */
-  private secretaryNewsUntold(member: Member, turn: Turn | null): boolean {
+  private secretaryNewsUntold(member: Member, turn: SecretaryTurn | null): boolean {
     if (!turn || turn.kind !== "work" || !turn.secretary || turn.secretary.prep || turn.interrupted || !turn.startedAt) return false;
     return newsUntold(this.store, member, turn.deliveries ?? [], turn.startedAt);
   }
@@ -9251,15 +7790,6 @@ function handoffLines(role: string, member: Pick<Member, "now" | "next">, projec
     ...(parts.length ? [`${parts.join(". ")}.`] : []),
     `${projectNow ? `프로젝트 상황: ${projectNow}. ` : ""}board 도구로 대화·결재·작업을 확인하고 계속하세요.`,
   ];
-}
-
-/**
- * 재시작으로 꺼진 팀장을 다시 여는 차례: 만든 순서로 줄 세운 뒤 0.3.0 비서 → 총괄(비서 모드의 PM)·본사 AI → 팀장. 대표가 말을 거는 쪽부터 연다.
- * 비서가 없으면 예전 차례(총괄 먼저, 그다음 만든 순서) 그대로다.
- */
-export function restartWakeOrder<T extends Pick<Member, "kind" | "createdAt">>(members: readonly T[]): T[] {
-  const ready = [...members].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return [...ready.filter(m => m.kind === "secretary"), ...ready.filter(m => m.kind !== "worker" && m.kind !== "secretary"), ...ready.filter(m => m.kind === "worker")];
 }
 
 /** CLI 없이 모델 이름만 받았을 때 Gemini(Antigravity CLI)로 띄워도 되는 이름: Gemini 계열뿐이다(addMember). */

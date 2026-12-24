@@ -44964,6 +44964,23 @@
         }
       }
     },
+    "server.text.github.log_cut" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't find the failing line, so only the end of the log is included. Full log:"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실패한 줄을 찾지 못해 기록의 끝부분만 싣는다. 전체 기록:"
+          }
+        }
+      }
+    },
     "server.text.github.closed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {

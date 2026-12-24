@@ -622,6 +622,7 @@ export const SERVER_TEXTS = {
   "github.passed": { ko: "GitHub 검사를 모두 통과했다({what})", en: "All GitHub checks passed ({what})" },
   "github.merged": { ko: "{what} 이 GitHub 에서 합쳐졌다. 프로젝트 폴더는 대표가 앱에서 '맞추기'를 누르면 맞춘다", en: "{what} was merged on GitHub. The project folder is brought up to date when the owner taps Sync in the app" },
   "github.merged_first": { ko: "이 작업본의 PR #{number} 은 GitHub 에서 이미 합쳐졌다. 지금 올리면 합쳐진 커밋까지 다시 들어간다. 대표에게 앱에서 PR #{number} 의 '맞추기'를 눌러 달라고 한다. 작업본에 그 뒤의 커밋이 있으면 맞춘 다음 팀장이 기준 브랜치를 작업본에 합친 뒤 다시 올린다", en: "PR #{number} from this worktree was already merged on GitHub. Posting now would include those commits again. Ask the owner to tap Sync on PR #{number} in the app. If the worktree has newer commits, have the lead merge the base branch into it after that, then post again" },
+  "github.log_cut": { ko: "실패한 줄을 찾지 못해 기록의 끝부분만 싣는다. 전체 기록:", en: "Couldn't find the failing line, so only the end of the log is included. Full log:" },
   "github.closed": { ko: "{what} 이 GitHub 에서 합쳐지지 않고 닫혔다", en: "{what} was closed on GitHub without merging" },
   "github.failed_lead": { ko: "네가 맡은 일의 GitHub 검사가 실패했다({what}): {names}. {url} 까닭을 고쳐 커밋하고 완료로 보고한다. GitHub 에 올리는 일은 총괄이 한다", en: "GitHub checks failed on your work ({what}): {names}. {url} Fix the cause, commit, and report it done. The lead will push it to GitHub" },
   "github.failed_pm": { ko: "GitHub 검사가 실패했다({what}): {names}. {url} 고칠 팀장을 정해 맡기고, 고친 뒤 카드를 다시 올린다", en: "GitHub checks failed ({what}): {names}. {url} Assign someone to fix it, then post a new card" },

@@ -523,6 +523,7 @@ enum ServerTextCatalog {
         case "github.passed": return String(localized: "server.text.github.passed", defaultValue: "GitHub 검사를 모두 통과했다({what})")
         case "github.merged": return String(localized: "server.text.github.merged", defaultValue: "{what} 이 GitHub 에서 합쳐졌다. 프로젝트 폴더는 대표가 앱에서 '맞추기'를 누르면 맞춘다")
         case "github.merged_first": return String(localized: "server.text.github.merged_first", defaultValue: "이 작업본의 PR #{number} 은 GitHub 에서 이미 합쳐졌다. 지금 올리면 합쳐진 커밋까지 다시 들어간다. 대표에게 앱에서 PR #{number} 의 '맞추기'를 눌러 달라고 한다. 작업본에 그 뒤의 커밋이 있으면 맞춘 다음 팀장이 기준 브랜치를 작업본에 합친 뒤 다시 올린다")
+        case "github.log_cut": return String(localized: "server.text.github.log_cut", defaultValue: "실패한 줄을 찾지 못해 기록의 끝부분만 싣는다. 전체 기록:")
         case "github.closed": return String(localized: "server.text.github.closed", defaultValue: "{what} 이 GitHub 에서 합쳐지지 않고 닫혔다")
         case "github.failed_lead": return String(localized: "server.text.github.failed_lead", defaultValue: "네가 맡은 일의 GitHub 검사가 실패했다({what}): {names}. {url} 까닭을 고쳐 커밋하고 완료로 보고한다. GitHub 에 올리는 일은 총괄이 한다")
         case "github.failed_pm": return String(localized: "server.text.github.failed_pm", defaultValue: "GitHub 검사가 실패했다({what}): {names}. {url} 고칠 팀장을 정해 맡기고, 고친 뒤 카드를 다시 올린다")

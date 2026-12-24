@@ -572,3 +572,20 @@ test("git replace 로 바꿔 보이는 커밋은 카드와 '바뀐 파일 보기
   const card = await t.push(), set = await (await t.http("GET", `changes/project?scope=merge:${base}-${real}`)).json() as { key: string; files: { path: string }[] };
   expect([card.change?.files, card.change?.risks, set.key, set.files.map(f => f.path)]).toEqual([2, ["secret"], card.change!.key, ["a.txt", "hidden.txt"]]);
 });
+
+test("실패 기록은 '##[error]' 앞을 싣는다. 뒤의 정리 단계가 길어도, 실패가 둘이어도 까닭이 남는다", async () => {
+  const lines = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name} ${i}`), error = "##[error]Process completed with exit code 1.", cut = (...all: string[][]) => cutLog(all.flat().join("\n"), 16 * 1024).split("\n");
+  const long = cut(lines("준비", 300), ["진짜 까닭"], [error], lines("뒷정리", 400));
+  expect([long.length, long.includes("진짜 까닭"), long.at(-1)]).toEqual([200, true, "뒷정리 4"]);
+  const two = cut(lines("준비", 300), ["첫 까닭"], [error], lines("뒷정리", 400), ["둘째 까닭"], [error], lines("끝", 30));
+  expect([two.length <= 200, two.includes("첫 까닭"), two.includes("둘째 까닭"), two.includes("…")]).toEqual([true, true, true, true]);
+  // 줄이 길어 상한에 걸려도 실패한 줄은 남는다.
+  const wide = cutLog(["x".repeat(900), "첫 까닭", error, ...lines("y".repeat(900), 300), "둘째 까닭", error].join("\n"), 4_000);
+  expect([Buffer.byteLength(wide) <= 4_000, wide.includes("첫 까닭"), wide.includes("둘째 까닭")]).toEqual([true, true, true]);
+  expect(cut(lines("줄", 300))).toEqual(lines("줄", 300).slice(-200));
+  // 받은 만큼에 실패한 줄이 없으면 그렇다고 적고 주소를 준다.
+  const t = await world(); commit(t.work, { "a.txt": "1" }, "하나"); await t.press(await t.push());
+  t.gh.set({ checks: { [head(t.work)]: rollup(check("시험", "FAILURE", 7)) }, logs: { 7: lines("줄", 300).join("\n") } });
+  await t.tick(60_000);
+  expect(t.notes(t.pm()).at(-1)!.text).toContain("> ■ 시험 (실패한 줄을 찾지 못해 기록의 끝부분만 싣는다. 전체 기록: https://github.com/acme/web/actions/runs/1/job/7)\n> 줄 100\n");
+});

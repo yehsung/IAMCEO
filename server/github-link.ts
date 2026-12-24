@@ -27,7 +27,7 @@ import { ApiError, type Store } from "./store.ts";
 import { stripControls } from "./text.ts";
 import { gitFailureLine, headBranch, inProgress, LOCK_WAIT, porcelainPaths, revParse, WT_TIMEOUTS } from "./worktrees.ts";
 
-const API_TIMEOUT_MS = 20_000, PUSH_TIMEOUT_MS = 120_000, HEALTH_MS = 60_000, VERIFY_TRIES = 3, REREAD_MS = 10 * 60_000;
+const API_TIMEOUT_MS = 20_000, PUSH_TIMEOUT_MS = 120_000, HEALTH_MS = 60_000, VERIFY_TRIES = 3, REREAD_MS = 10 * 60_000, LOG_LIMIT = 1024 * 1024;
 const REPO = /^([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9_.-]{1,100})$/;
 const PASSING_TIP = /^[0-9a-f]{40,64}$/;
 
@@ -151,7 +151,7 @@ export class GitHubLink {
   async logTail(repo: string, jobId: number): Promise<string | null> {
     const gh = this.gh();
     if (!gh) return null;
-    const result = await captureGh([gh, "api", `repos/${repo}/actions/jobs/${jobId}/logs`], { env: this.host.env, timeoutMs: 60_000, limit: 256 * 1024, keep: "tail" });
+    const result = await captureGh([gh, "api", `repos/${repo}/actions/jobs/${jobId}/logs`], { env: this.host.env, timeoutMs: 60_000, limit: LOG_LIMIT, keep: "tail" });
     return result.code === 0 && result.stdout.trim() ? result.stdout : null;
   }
   /** 원격과 이야기하는 git. 로그인은 gh 가 준다: 저장소나 사용자 설정의 다른 도우미는 비운다. */

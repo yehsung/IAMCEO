@@ -25,6 +25,8 @@ export const SKIPPED_NAME = "넘어간 말";
 const QUOTE_MAX = 500;
 
 export type ItemSourceKind = "message" | "decision_note";
+/** 다른 곳을 푸는 근거: 대표가 쓴 말, 또는 '이 선택지면 이 글로 바꾼다'고 적어 두고 물은 결재에서 대표가 고른 답(decision_choice, 0.4.0). */
+export type WaiverSourceKind = ItemSourceKind | "decision_choice";
 export type ItemAnswer = "done" | "answered" | "not_done" | "not_ask";
 export type ItemState = "open" | ItemAnswer | "replaced";
 export type ItemVia = "worker" | "pm" | "server";
@@ -100,14 +102,19 @@ export interface KeepWaiver {
   keepId: string;
   piece: Range;
   nowHash: string;
-  sourceKind: ItemSourceKind;
+  sourceKind: WaiverSourceKind;
   sourceId: string;
   quote: Range;
   memberId: string;
   createdAt: string;
 }
 
+/** 지킬 글 가운데 대표 말로 뺀 자리. */
+export interface KeepCut { range: Range; sourceId: string; quote: Range; addedBy: string; createdAt: string }
+
 export type CheckPlace = "post" | "owner_notify" | "ask" | "file";
+/** 견줄 때가 아니라 넘어간 까닭(check_runs 의 code): 맡은 글 항목이 일부만 끝남, 물음에 답만 함. */
+export const PASSED_OVER: readonly unknown[] = ["partial", "answer_only"];
 export type CheckResult = "pass" | "returned" | "sent_marked" | "shown" | "not_compared" | "broken";
 export interface CheckRunInput {
   projectId: string;
@@ -245,8 +252,12 @@ export const countDiffs = (runs: readonly CheckRun[]): number => runs.reduce((su
 
 const TABLES = ["request_items", "request_item_links", "keep_texts", "keep_waivers", "check_runs", "agent_tool_shapes", "owner_requests", "owner_request_links"];
 
+/** 0.4.0 이 더한 표와 칸(server/db-v34.ts). 만들지 못했으면 그 기능만 없는 것으로 본다: 검사는 0.3.5 처럼 그대로 돈다. */
+const EXTRAS = { names: ["request_item_links", "text"], cuts: ["keep_cuts", null], links: ["keep_links", null], pieces: ["decision_pieces", null] } as const;
+
 export class ChecksBook {
   private ready = false;
+  private readonly extras = new Set<keyof typeof EXTRAS>();
   constructor(private readonly db: Database) {}
 
   /** 표가 모두 있는가. 하나라도 만들지 못했으면 검사는 off 로 돈다. */
@@ -254,6 +265,14 @@ export class ChecksBook {
     if (this.ready) return true;
     this.ready = Number(this.row(`SELECT COUNT(*) AS n FROM sqlite_schema WHERE type = 'table' AND name IN (${TABLES.map(() => "?").join(",")})`, ...TABLES)?.n) === TABLES.length;
     return this.ready;
+  }
+
+  private has(extra: keyof typeof EXTRAS): boolean {
+    if (this.extras.has(extra)) return true;
+    const [table, column] = EXTRAS[extra];
+    const found = this.available() && !!(column ? this.row("SELECT 1 FROM pragma_table_info(?) WHERE name = ?", table, column) : this.row("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", table));
+    if (found) this.extras.add(extra);
+    return found;
   }
 
   /** 지금 도는 스위치. 표가 없으면 둘 다 off, items 가 off 면 text 도 off 다. 비서 모드인지는 보지 않는다(projectChecks). */
@@ -372,12 +391,17 @@ export class ChecksBook {
     return this.rows("SELECT DISTINCT delivery_id FROM request_item_links WHERE member_id = ? AND state IS NULL", memberId).map(r => r.delivery_id as string);
   }
 
-  /** 이 지시들에서 이 직원이 맡은 항목과 이 지시들에 이미 한 답. 다시 나눠 내린(replaced) 항목도 든다(그 id 로 답이 올 수 있다). */
-  assigned(deliveryIds: readonly string[], memberId: string): { item: CheckItem; answer: ItemAnswer | null }[] {
+  /**
+   * 이 지시들에서 이 직원이 맡은 항목과 이 지시들에 이미 한 답. 다시 나눠 내린(replaced) 항목도 든다(그 id 로 답이 올 수 있다).
+   * name 은 이 직원에게 맡길 때 준 이름이다(여러 번 맡았으면 가장 나중 것, 없으면 null). 장부의 이름(item.text)은 그대로다: PM 과 앱의 목록은 그것을 쓴다.
+   */
+  assigned(deliveryIds: readonly string[], memberId: string): { item: CheckItem; answer: ItemAnswer | null; name: string | null }[] {
     if (!deliveryIds.length || !this.available()) return [];
+    const ids = JSON.stringify(deliveryIds), names = new Map(!this.has("names") ? [] : this.rows(`SELECT item_id, text FROM request_item_links
+      WHERE member_id = ? AND text IS NOT NULL AND delivery_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid`, memberId, ids).map(r => [r.item_id as string, r.text as string]));
     return this.rows(`SELECT i.*, MAX(l.state) AS link_state FROM request_items i JOIN request_item_links l ON l.item_id = i.id
-      WHERE l.member_id = ? AND l.delivery_id IN (SELECT value FROM json_each(?)) GROUP BY i.id ORDER BY i.created_at, i.n, i.rowid`, memberId, JSON.stringify(deliveryIds))
-      .map(r => ({ item: toItem(r), answer: r.link_state ?? null }));
+      WHERE l.member_id = ? AND l.delivery_id IN (SELECT value FROM json_each(?)) GROUP BY i.id ORDER BY i.created_at, i.n, i.rowid`, memberId, ids)
+      .map(r => ({ item: toItem(r), answer: r.link_state ?? null, name: names.get(r.id) ?? null }));
   }
 
   /** 이 지시들에서 이 직원이 아직 답하지 않은 항목(완료를 막거나 '답하지 않은 항목'으로 적을 것). PM 이 이미 채운 것은 뺀다. */
@@ -470,7 +494,11 @@ export class ChecksBook {
       const owner = live.find(i => i.requestId)?.requestId ?? requestId ?? stale.find(i => i.requestId)?.requestId ?? null;
       const base = { projectId, requestId: owner, sourceKind, sourceId, hash, at };
       const range = trimRange(body, { start: 0, end: body.length });
-      if (range && !live.some(i => i.range)) created.push(this.insert({ ...base, range, text: null }));
+      if (range && !live.some(i => i.range)) {
+        const id = this.insert({ ...base, range, text: null });
+        created.push(id);
+        this.moveLinks(sourceKind, sourceId, id);
+      }
       for (const file of input.attachments ?? []) {
         if (live.some(i => i.attachmentId === file.id)) continue;
         const kind = file.isImage === false ? "첨부한 파일" : "첨부한 그림";
@@ -496,10 +524,11 @@ export class ChecksBook {
   }
 
   /**
-   * 결재의 앞 답을 거뒀다(다시 답함, 전하지 못해 카드를 다시 엶): 그 답의 메모로 만든 항목을 내린다. 스위치와 상관없이 부른다.
+   * 결재의 앞 답을 거뒀다(다시 답함, 전하지 못해 카드를 다시 엶): 그 답의 메모로 만든 항목을 내리고, 그 답으로 푼 곳을 다시 막는다. 스위치와 상관없이 부른다.
    * 비서가 대표 글로 답한 것이면 그 답을 하며 만든 항목만이다(요청의 근거로 든 글은 그대로 둔다).
    */
   answerWithdrawn(before: Pick<Decision, "id" | "projectId" | "answeredAt" | "answerSourceMessageId">): void {
+    if (this.available()) this.dropChoice(before.id);
     if (this.itemsOfSource("decision_note", before.id).length) this.retireSource("decision_note", before.id);
     const source = before.answerSourceMessageId;
     if (source && this.itemsOfSource("message", source).some(i => i.createdAt >= (before.answeredAt ?? "")) && !secretaryBook({ db: this.db }).requestIdContaining(before.projectId, source)) this.retireSource("message", source);
@@ -575,6 +604,7 @@ export class ChecksBook {
     const parent = whole ?? this.rows("SELECT * FROM request_items WHERE source_kind = ? AND source_id = ? AND source_hash = ? AND text IS NULL AND attachment_id IS NULL ORDER BY rowid DESC LIMIT 1",
       input.sourceKind, input.sourceId, hash).map(toItem)[0];
     const id = this.insert({ projectId: input.projectId, requestId: live.find(i => i.requestId)?.requestId ?? input.requestId, sourceKind: input.sourceKind, sourceId: input.sourceId, range, hash, text, returns: parent?.returns, at });
+    this.moveLinks(input.sourceKind, input.sourceId, id);
     const refused = parent ? this.refusals(parent.id) : [];
     for (const l of refused) this.run("INSERT INTO request_item_links (item_id, delivery_id, member_id, state, note, ref, report_message_id, answered_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id, l.deliveryId, l.memberId, l.state, l.note, l.ref, l.reportMessageId, l.answeredAt, l.createdAt);
@@ -583,14 +613,17 @@ export class ChecksBook {
   }
 
   // ---- 맡기기와 답 ----
-  /** 항목을 그 직원에게 간 지시(또는 결재 답 전달)에 잇는다. 새로 이으면 그 항목은 다시 열린다(다시 맡긴 일이다). 이은 항목 id 를 돌려준다. */
-  assign(itemIds: readonly string[], to: { deliveryId: string; memberId: string }, at = nowIso()): string[] {
+  /** 항목을 그 직원에게 간 지시(또는 결재 답 전달)에 잇는다. 새로 이으면 그 항목은 다시 열린다(다시 맡긴 일이다). 이은 항목 id 를 돌려준다.
+   * names 는 이 직원에게 준 이름이다(항목 id 로). */
+  assign(itemIds: readonly string[], to: { deliveryId: string; memberId: string }, at = nowIso(), names?: ReadonlyMap<string, string>): string[] {
     return this.tx(() => {
       const linked: CheckItem[] = [];
       for (const id of new Set(itemIds)) {
         const item = this.item(id);
         if (!item || item.state === "replaced") continue;
         if (this.run("INSERT OR IGNORE INTO request_item_links (item_id, delivery_id, member_id, created_at) VALUES (?, ?, ?, ?)", item.id, to.deliveryId, to.memberId, at) === 0) continue;
+        const name = names?.get(item.id);
+        if (name && this.has("names")) this.run("UPDATE request_item_links SET text = ? WHERE item_id = ? AND delivery_id = ? AND member_id = ?", name, item.id, to.deliveryId, to.memberId);
         this.run("UPDATE request_items SET wait_for = NULL, wait_until = NULL WHERE id = ?", item.id);
         this.settleLinks(item.id, "link", at);
         linked.push(item);
@@ -725,9 +758,12 @@ export class ChecksBook {
     return this.tx(() => {
       const found = this.row("SELECT * FROM keep_texts WHERE source_kind = ? AND source_id = ? AND kind = ? AND start_at = ? AND end_at = ?", input.sourceKind, input.sourceId, input.kind, input.range.start, input.range.end);
       if (found && found.source_hash === hash && (found.state === "on" || input.addedBy === "server")) return { keep: toKeep(found), created: false };
-      // 원문이 바뀐 자리(다시 답한 결재 메모)는 새 지킬 글이다: 통과한 때·횟수·되물은 기록·풀린 곳을 비운다.
+      // 대표 말로 통째로 뺐던 글을 PM 이 다시 더하면 처음부터 다시 지킨다(그때 뺀 문장도 되살린다).
+      if (found && (found.source_hash !== hash || found.off_source_id) && this.has("cuts")) this.run("DELETE FROM keep_cuts WHERE keep_id = ?", found.id);
+      // 원문이 바뀐 자리(다시 답한 결재 메모)는 새 지킬 글이다: 통과한 때·횟수·되물은 기록·풀린 곳·뺀 문장을 비운다.
       if (found && found.source_hash !== hash) {
         this.run("DELETE FROM keep_waivers WHERE keep_id = ?", found.id);
+        if (this.has("pieces")) this.run("DELETE FROM decision_pieces WHERE keep_id = ?", found.id);
         this.run("UPDATE keep_texts SET source_hash = ?, passed_at = NULL, returns = 0, asked_extra_json = '[]', context_file_id = ? WHERE id = ?", hash, input.contextFileId ?? null, found.id);
       }
       const id = found?.id ?? newId("kt_");
@@ -769,6 +805,57 @@ export class ChecksBook {
       input.reason, input.quote?.sourceId ?? null, input.quote?.start ?? null, input.quote?.end ?? null, at, id.replace(/^#/, "")) > 0;
   }
 
+  /** 지킬 글의 가운데 한 자리만 뺀다. quote 는 그렇게 하라고 한 대표 말의 자리다. 표가 없으면 false. */
+  cutKeep(id: string, cut: Omit<KeepCut, "createdAt">, at = nowIso()): boolean {
+    if (!this.has("cuts")) return false;
+    this.run("INSERT OR IGNORE INTO keep_cuts (keep_id, start_at, end_at, source_id, quote_start, quote_end, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      id, cut.range.start, cut.range.end, cut.sourceId, cut.quote.start, cut.quote.end, cut.addedBy, at);
+    return true;
+  }
+  /** 지킬 글에서 뺀 자리(글 차례). */
+  cuts(keepId: string): KeepCut[] {
+    if (!this.has("cuts")) return [];
+    return this.rows("SELECT * FROM keep_cuts WHERE keep_id = ? ORDER BY start_at, end_at", keepId).map(r => ({ range: { start: r.start_at, end: r.end_at }, sourceId: r.source_id, quote: { start: r.quote_start, end: r.quote_end }, addedBy: r.added_by, createdAt: r.created_at }));
+  }
+  /** 전문의 범위를 다시 정했다: 앞 전문에서 뺀 자리 가운데 새 범위 안의 것을 새 전문에도 적고(같은 글이라 자리도 같다), 다른 요청의 항목에 이은 것도 옮긴다. */
+  carryKeep(from: KeepText, to: KeepText): void {
+    for (const c of this.cuts(from.id)) if (c.range.start >= to.range.start && c.range.end <= to.range.end) this.cutKeep(to.id, c, c.createdAt);
+    if (this.has("links")) this.run("UPDATE OR IGNORE keep_links SET keep_id = ? WHERE keep_id = ?", to.id, from.id);
+  }
+
+  /** 앞에 준 글을 다른 요청의 항목에 잇는다(대표가 "지난번 글 그대로"라고 했을 때). 표가 없으면 false. */
+  linkKeep(keepId: string, itemId: string, by: string, at = nowIso()): boolean {
+    if (!this.has("links")) return false;
+    // 새 요청의 일이므로 앞 요청에서 돌려보낸 횟수는 잇지 않는다(다 썼으면 새 요청에서는 한 번도 돌려보내지 못한다).
+    if (this.run("INSERT OR IGNORE INTO keep_links (keep_id, item_id, added_by, created_at) VALUES (?, ?, ?, ?)", keepId, itemId, by, at)) this.run("UPDATE keep_texts SET returns = 0 WHERE id = ?", keepId);
+    return true;
+  }
+  /** 이 항목에 이은, 지금 지키는 글. */
+  keepsLinked(itemId: string): KeepText[] {
+    if (!this.has("links")) return [];
+    return this.rows("SELECT k.* FROM keep_links l JOIN keep_texts k ON k.id = l.keep_id AND k.state = 'on' WHERE l.item_id = ? ORDER BY l.created_at, l.rowid", itemId).map(toKeep);
+  }
+  /** 이 글을 이은 항목(다시 나눠 내린 것은 뺀다). */
+  linkedItems(keepId: string): CheckItem[] {
+    if (!this.has("links")) return [];
+    return this.rows("SELECT i.* FROM keep_links l JOIN request_items i ON i.id = l.item_id AND i.state <> 'replaced' WHERE l.keep_id = ? ORDER BY l.created_at, l.rowid", keepId).map(toItem);
+  }
+  /** 항목이 새로 생겼다: 같은 대표 말의, 다시 나눠 내렸거나 시킨 말이 아니라고 적은 항목에 이어 둔 글을 옮겨 온다. */
+  private moveLinks(kind: ItemSourceKind, sourceId: string, itemId: string): void {
+    if (this.has("links")) this.run("UPDATE OR IGNORE keep_links SET item_id = ?1 WHERE item_id IN (SELECT id FROM request_items WHERE source_kind = ?2 AND source_id = ?3 AND id <> ?1 AND state IN ('replaced','not_ask'))", itemId, kind, sourceId);
+  }
+  /** 이 요청의 보고에서 이 글이 통과한 적이 있는가. 앞 요청에서 통과한 글도 새 요청에 이었으면 처음부터 다시 본다. */
+  passedIn(keepId: string, requestId: string | null): boolean {
+    return !!requestId && !!this.row("SELECT 1 FROM check_runs WHERE keep_id = ? AND request_id = ? AND place = 'post' AND result = 'pass' LIMIT 1", keepId, requestId);
+  }
+
+  /** 이 직원의 마지막 보고에서 이 글이 '아직 남은 항목이 있어' 막지 않고 넘어갔는가. 앞 요청의 글을 이은 항목이면 그 요청의 보고만 본다. */
+  leftPartial(keepId: string, memberId: string, requestId?: string | null): boolean {
+    const last = this.row(`SELECT detail_json FROM check_runs WHERE keep_id = ? AND member_id = ? AND place = 'post' AND result IN ('pass','shown','not_compared') AND COALESCE(code, '') <> 'answer_only'${requestId === undefined ? "" : " AND request_id IS ?"}
+      ORDER BY at DESC, rowid DESC LIMIT 1`, keepId, memberId, ...(requestId === undefined ? [] : [requestId]));
+    return !!last && json(last.detail_json).wait === true;
+  }
+
   /** 처음 통과한 때를 적는다(다시 불러도 처음 때가 남는다). */
   keepPassed(id: string, at = nowIso()): void {
     this.run("UPDATE keep_texts SET passed_at = ?, updated_at = ? WHERE id = ? AND passed_at IS NULL", at, at, id);
@@ -792,6 +879,32 @@ export class ChecksBook {
   addWaiver(input: Omit<KeepWaiver, "createdAt">, at = nowIso()): void {
     this.run(`INSERT OR IGNORE INTO keep_waivers (keep_id, piece_start, piece_end, now_hash, source_kind, source_id, quote_start, quote_end, member_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.keepId, input.piece.start, input.piece.end, input.nowHash, input.sourceKind, input.sourceId, input.quote.start, input.quote.end, input.memberId, at);
+  }
+
+  /** 선택지와 바꾼 곳을 적을 표가 있는가. */
+  canNotePieces(): boolean { return this.has("pieces"); }
+  /** 이 선택지를 고르면 풀 곳을 카드와 함께 적는다(카드를 만드는 거래 안). */
+  notePieces(decisionId: string, memberId: string, pieces: readonly { option: string; keepId: string; piece: Range; nowHash: string }[], at = nowIso()): void {
+    for (const p of pieces) this.run("INSERT OR IGNORE INTO decision_pieces (decision_id, option_key, keep_id, piece_start, piece_end, now_hash, member_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      decisionId, p.option, p.keepId, p.piece.start, p.piece.end, p.nowHash, memberId, at);
+  }
+  /** 결재에 답했다(답을 저장하는 거래 안): 고른 선택지에 적어 둔 곳을 푼다. 답을 바꾸면 앞 답으로 푼 것을 지우고 다시 적는다. 적어 둔 것이 없는 결재면 아무것도 하지 않는다. */
+  settlePieces(decision: Pick<Decision, "id" | "choice" | "options">): void {
+    if (!this.has("pieces")) return;
+    const rows = this.rows("SELECT * FROM decision_pieces WHERE decision_id = ?", decision.id);
+    if (!rows.length) return;
+    this.tx(() => {
+      this.dropChoice(decision.id);
+      // 같은 곳을 두 번 물었으면 가장 나중에 고른 답이 이긴다: 앞 카드에서 바꿔도 된다고 했어도 이번에 '그대로'면 다시 막는다.
+      for (const r of rows) this.run("DELETE FROM keep_waivers WHERE source_kind = 'decision_choice' AND keep_id = ? AND piece_start = ? AND piece_end = ? AND now_hash = ?", r.keep_id, r.piece_start, r.piece_end, r.now_hash);
+      const label = decision.options.find(o => o.k === decision.choice)?.label;
+      if (label === undefined) return;
+      for (const r of rows) if (r.option_key === decision.choice) this.addWaiver({ keepId: r.keep_id, piece: { start: r.piece_start, end: r.piece_end }, nowHash: r.now_hash,
+        sourceKind: "decision_choice", sourceId: decision.id, quote: { start: 0, end: label.length }, memberId: r.member_id });
+    });
+  }
+  private dropChoice(decisionId: string): void {
+    this.run("DELETE FROM keep_waivers WHERE source_kind = 'decision_choice' AND source_id = ?", decisionId);
   }
   waivers(keepId: string): KeepWaiver[] {
     if (!this.available()) return [];
@@ -868,11 +981,18 @@ export class ChecksBook {
   private latestTexts(where: string, param: string): CheckRun[] {
     if (!this.available()) return [];
     const last = new Map<string, CheckRun>();
-    for (const r of this.rows(`SELECT r.* FROM check_runs r JOIN keep_texts k ON k.id = r.keep_id AND k.state = 'on' WHERE ${where} AND r.mode = 'on' AND r.place IN ('post','ask') ORDER BY r.at, r.rowid`, param)) last.set(r.keep_id, toRun(r));
+    for (const r of this.rows(`SELECT r.* FROM check_runs r JOIN keep_texts k ON k.id = r.keep_id AND k.state = 'on' WHERE (${where}) AND r.mode = 'on' AND r.place IN ('post','ask') ORDER BY r.at, r.rowid`, param)) {
+      // 일부만 끝났거나 답만 한 보고(견주지 않고 넘어간 것)는 앞서 견준 결과를 지우지 않는다. 일부를 견줘 달랐던 것을 고쳤으면 그 결과만 지운다.
+      const run = toRun(r), before = last.get(r.keep_id);
+      if (!before || !PASSED_OVER.includes(run.code) || (run.detail.same && before.detail.part)) last.set(r.keep_id, run);
+    }
     return [...last.values()];
   }
-  /** 요청의 대표 말에 든 지킬 글의 마지막 결과. */
+  /** 요청의 대표 말에 든 지킬 글과, 이 요청의 항목에 이은 앞 요청의 글의 마지막 결과. 이은 글은 요청마다 그 요청의 보고에서 견준 것만 준다. */
   requestTexts(requestId: string): CheckRun[] {
+    if (this.has("links")) return this.latestTexts(`(r.keep_id IN (SELECT t.id FROM keep_texts t JOIN request_items i ON i.source_kind = t.source_kind AND i.source_id = t.source_id WHERE i.request_id = ?1)
+        AND (r.request_id IS NULL OR r.request_id = ?1 OR NOT EXISTS (SELECT 1 FROM keep_links l JOIN request_items i ON i.id = l.item_id WHERE l.keep_id = r.keep_id AND i.request_id = r.request_id)))
+      OR (r.request_id = ?1 AND r.keep_id IN (SELECT l.keep_id FROM keep_links l JOIN request_items i ON i.id = l.item_id AND i.state <> 'replaced' WHERE i.request_id = ?1))`, requestId);
     return this.latestTexts("r.keep_id IN (SELECT t.id FROM keep_texts t JOIN request_items i ON i.source_kind = t.source_kind AND i.source_id = t.source_id WHERE i.request_id = ?)", requestId);
   }
   /** 이 자료를 견준 마지막 결과(결재 카드에 붙은 자료). */

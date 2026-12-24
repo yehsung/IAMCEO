@@ -453,6 +453,9 @@ function likeness(a: Set<string>, b: Set<string>): number {
   return n / small.size;
 }
 
+/** 한 문장을 고쳐 쓴 것으로 볼 만큼 비슷한가. 빠진 문장의 자리에 든 딴 말('만드는 중')을 바뀐 문장으로 보지 않게 한다. */
+export const alike = (was: string, now: string): boolean => likeness(pairsOf(fold(was).t), pairsOf(fold(now).t)) >= 0.5;
+
 interface Scrap { text: string; f: string; pairs: Set<string>; used: boolean }
 /** 맞은 문장 사이의 글을 문장으로. <br> 로 줄만 나눈 문장은 잇고, 문장이 끝난 뒤의 <br> 은 줄바꿈으로 본다. */
 function scraps(raw: string): Scrap[] {
@@ -581,9 +584,9 @@ export const candidate = <T>(file: T, extracted: Extracted | null): Candidate<T>
 
 /**
  * 어느 자료와 견줄까: 지킬 문장의 50% 이상이 든 것 가운데 대표 글이 차지하는 몫이 가장 큰 것. 없으면 못 견준 까닭.
- * 글자가 200개 미만인 자료도 지킬 문장이 다 보이면(짧은 메일·게시물) 견준다.
+ * 글자가 200개 미만인 자료도 지킬 문장이 다 보이면(짧은 메일·게시물) 견준다. cover 는 절반 대신 쓸 몫이다(0 이면 한 문장이라도 있으면 된다).
  */
-export function chooseFile<T>(body: string, us: readonly Unit[], files: readonly Candidate<T>[], opts: Pick<CompareOptions, "swaps" | "pages"> = {}):
+export function chooseFile<T>(body: string, us: readonly Unit[], files: readonly Candidate<T>[], opts: Pick<CompareOptions, "swaps" | "pages"> & { cover?: number } = {}):
   { file: T; doc: Doc } | { reason: Exclude<TextNotComparedReason, "old_tools"> } {
   if (!files.length) return { reason: "no_file" };
   const plans = plan(body, us, opts.swaps).filter(p => isSentence(p.unit)), hard = plans.filter(p => !p.unit.soft && !(p.unit.page !== null && opts.pages?.has(p.unit.page)));
@@ -594,7 +597,7 @@ export function chooseFile<T>(body: string, us: readonly Unit[], files: readonly
     if (extracted.scriptLetters > n) { few = true; continue; }
     const hit = new Set(plans.filter(p => p.wants.some(w => R.includes(w))));
     const cover = Math.max(plans.length ? hit.size / plans.length : 0, hard.length ? hard.filter(p => hit.has(p)).length / hard.length : 0);
-    if (cover < COVER) { if (n < FEW_LETTERS) few = true; continue; }
+    if (!hit.size || cover < (opts.cover ?? COVER)) { if (n < FEW_LETTERS) few = true; continue; }
     const share = [...hit].reduce((sum, p) => sum + p.wants[0]!.length, 0) / Math.max(1, R.length);
     if (!best || share > best.share) best = { file, doc, share };
   }

@@ -301,6 +301,29 @@ describe("T6 여러 직원의 답 합치기", () => {
   });
 });
 
+describe("직원에게 준 이름", () => {
+  test("지시마다 적어 두고 그 직원의 가장 나중 이름을 준다. 장부의 이름과 다른 직원의 이름은 그대로다", () => {
+    const t = book(), r = t.request(), item = t.split(r, "첫 화면 글자를 키워 줘", "웹 글자"), [a, b] = [t.worker("web", "웹 담당"), t.worker("app", "앱 담당")];
+    const give = (id: string, memberId: string, minute: number, name?: string) => { t.checks.assign([item.id], { deliveryId: id, memberId }, at(minute), name ? new Map([[item.id, name]]) : undefined); return id; };
+    give("del_a", a.id, 2, "웹 글자"); give("del_b", b.id, 3, "앱 글자"); give("del_c", b.id, 4, "앱 글자 다시"); give("del_d", b.id, 5);
+    const names = (ids: string[], id: string) => t.checks.assigned(ids, id).map(x => [x.item.text, x.name]);
+    expect(names(["del_a"], a.id)).toEqual([["웹 글자", "웹 글자"]]);
+    expect(names(["del_b"], b.id)).toEqual([["웹 글자", "앱 글자"]]);
+    expect(names(["del_b", "del_c", "del_d"], b.id)).toEqual([["웹 글자", "앱 글자 다시"]]);
+    expect(names(["del_d"], b.id)).toEqual([["웹 글자", null]]);
+  });
+
+  test("이름 칸이 없는 DB 에서도 맡기고 답한다", () => {
+    const t = book();
+    t.db.exec("ALTER TABLE request_item_links DROP COLUMN text");
+    const r = t.request(), item = t.split(r, "첫 화면 글자를 키워 줘", "글자"), a = t.worker("web", "웹 담당");
+    t.checks.assign([item.id], { deliveryId: "del_a", memberId: a.id }, at(2), new Map([[item.id, "웹 글자"]]));
+    expect(t.checks.assigned(["del_a"], a.id).map(x => [x.item.text, x.name])).toEqual([["글자", null]]);
+    t.answer(item, a.id, "del_a", "done", 3, { ref: "첫 화면" });
+    expect(t.checks.item(item.id)!.state).toBe("done");
+  });
+});
+
 describe("요청에서 보는 수", () => {
   test("이름 붙인 항목만 세고 시킨 말이 아닌 것과 글에 딸린 첨부는 뺀다. 목록은 대표 말과 결과를 싣는다", () => {
     const t = book(), r = t.request(BODY, [{ id: "att_1" }]), a = t.worker("a", "가");

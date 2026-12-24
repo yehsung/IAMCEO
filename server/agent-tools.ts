@@ -26,7 +26,7 @@ import { isPm } from "./secretary.ts";
 import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree-merge.ts";
 import { checkAssignRequest } from "./flows/secretary.ts";
 import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems, type RequestItemsArgs } from "./flows/checks.ts";
-import { checkFile } from "./flows/text-checks.ts";
+import { checkFile, type OwnerTextArg } from "./flows/text-checks.ts";
 import { repoFactsLine } from "./repo-facts.ts";
 import { stripControls } from "./text.ts";
 import { elapsedText, noteTurnMemory, recentClosedRequests, stageText } from "./secretary-conversation.ts";
@@ -562,7 +562,7 @@ const TOOLS: Record<ToolName, Tool<any>> = {
         if (!attachment.isImage) throw new ApiError(400, `이미지가 아닙니다: ${image}`, "not_an_image");
         images.push(attachment);
       }
-      const { decision, blocking, text } = await orch.registerAsk(member, { title: a.title, detail: a.detail, options, ...(items ? { items } : {}), rec: a.rec, group: a.group, fileId: a.file_id, images, replaces: a.replaces });
+      const { decision, blocking, text } = await orch.registerAsk(member, { title: a.title, detail: a.detail, options, ...(items ? { items } : {}), rec: a.rec, group: a.group, fileId: a.file_id, images, replaces: a.replaces, ...("owner_text" in a ? { ownerText: a.owner_text as OwnerTextArg[] | undefined } : {}) });
       return blocking ? { text, wait: { decisionId: decision.id } } : { text };
     },
   ),
@@ -1034,8 +1034,9 @@ const TOOLS: Record<ToolName, Tool<any>> = {
       settle: z.array(RESULT).max(60).optional().describe("직접 확인한 항목의 답"),
       not_ask: z.array(z.strictObject({ quote: z.string(), note: oneLine(120) })).max(60).optional().describe("시킨 말이 아닌 부분. 여러 개를 한 번에"),
       wait: z.array(z.strictObject({ item: ITEM_ID, for: oneLine(120), until: z.iso.date().optional() })).max(60).optional(),
-      keep: z.array(z.strictObject({ message_id: text, from: text.optional().describe("본문의 첫 문장"), to: text.optional().describe("본문의 끝 문장") })).max(10).optional().describe("대표가 '이 글 그대로'라고 준 글. 앞뒤에 대표가 한 말이 섞였으면 from·to 로 본문만"),
-      unkeep: z.array(z.strictObject({ keep: text, reason: oneLine(120), quote: z.string() })).max(10).optional().describe("지킬 글에서 빼기. 대표가 그렇게 말한 원문이 필요하다"),
+      keep: z.array(z.strictObject({ message_id: text, from: text.optional().describe("본문의 첫 문장"), to: text.optional().describe("본문의 끝 문장"),
+        items: z.array(ITEM_ID).min(1).max(10).optional().describe("앞 요청에서 준 글이면, 그 글을 지켜야 하는 이번 요청의 항목 id") })).max(10).optional().describe("대표가 '이 글 그대로'라고 준 글. 앞뒤에 대표가 한 말이 섞였으면 from·to 로 본문만"),
+      unkeep: z.array(z.strictObject({ keep: text, reason: oneLine(120), quote: z.string(), text: z.string().trim().min(1).optional().describe("뺄 문장(지킬 글에서 글자 그대로). 없으면 통째로 뺀다") })).max(10).optional().describe("지킬 글에서 빼기. 대표가 그렇게 말한 원문이 필요하다"),
     }),
     (orch, member, a: RequestItemsArgs) => reply(manageItems(orch.store, member, a)),
   ),
@@ -1245,8 +1246,16 @@ const PM_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
   team_add: TEAM_ADD_PM,
 };
 
+/** 0.4.0 자동 검사(깃발 checks)의 ask: 대표 글을 바꿔도 되는지 물을 때, 고르면 바꾼 글을 받아들일 선택지를 조각과 잇는다. 팀장과 PM 이 같다. */
+const ASK_CHECKS: Tool<any> = { ...TOOLS.ask, schema: (TOOLS.ask.schema as z.ZodObject).safeExtend({
+  owner_text: z.array(z.strictObject({
+    piece: z.string().trim().min(1).max(100).describe("조각 번호(kt_…:12, 낀 문장은 kt_…:+12)"),
+    option: oneLine(64).describe("고르면 바꾼 글을 받아들이는 선택지의 k"),
+  })).max(10).optional().describe("지킬 글을 바꿔도 되는지 물을 때. 바꾼 글이 든 자료를 file_id 로 잇는다. 카드에는 서버가 대표 글과 바꾼 글을 붙이고, 대표가 그 선택지를 고르면 완료 때 되묻지 않는다"),
+}) };
 /** 0.3.5 자동 검사(깃발 checks)의 팀장 판: 완료 보고에 맡은 항목의 답(results)과 대표가 바꾸라고 한 말(owner_words). 직접 띄운 직원도 같다. */
 const WORKER_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
+  ask: ASK_CHECKS,
   post: tool(POST_DESCRIPTION, z.strictObject({
     ...POST_SHAPE,
     results: z.array(RESULT).max(60).optional().describe("[맡은 항목]의 답. 완료 보고 때 항목마다 하나씩. 아직 하는 중인 항목은 적지 않는다"),
@@ -1255,6 +1264,7 @@ const WORKER_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
 };
 /** 0.3.5 자동 검사의 PM 판: 맡길 때 대표 글을 항목으로 나누고(items), 완료를 알릴 때 직접 확인한 답을 채운다(results). */
 const PM_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
+  ask: ASK_CHECKS,
   team_assign: tool(TEAM_ASSIGN_DESCRIPTION, z.strictObject({ ...TEAM_ASSIGN_PM_SHAPE, items: ITEMS_ARG }), runTeamAssignPm),
   team_resume: tool(TEAM_RESUME_DESCRIPTION, z.strictObject({ ...TEAM_RESUME_SHAPE, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamResume),
   team_add: tool(TEAM_ADD_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd),
@@ -1262,8 +1272,8 @@ const PM_CHECK_VARIANTS: Partial<Record<ToolName, Tool<any>>> = {
 };
 /** 0.3.5: 작업본을 켠 프로젝트의 PM 의 team_add 에 items 를 더한 것. */
 const TEAM_ADD_WORKSPACE_PM_CHECKS: Tool<any> = tool(TEAM_ADD_WORKSPACE_DESCRIPTION, z.strictObject({ ...TEAM_ADD_SHAPE, workspace: TEAM_ADD_WORKSPACE_ARG, request_id: PM_REQUEST_ID, items: ITEMS_ARG }), runTeamAdd);
-/** 0.3.5 에 더한 칸. 도구를 새 모양으로 받아 간 세션이 검사를 끈 뒤에 보내면 떼어 버린다(엄격한 스키마가 보고·지시를 통째로 거절하지 않게). */
-const CHECK_ARGS: Partial<Record<ToolName, readonly string[]>> = { post: ["results", "owner_words"], team_assign: ["items"], team_add: ["items"], team_resume: ["items"], owner_notify: ["results"] };
+/** 0.3.5·0.4.0 에 더한 칸. 도구를 새 모양으로 받아 간 세션이 검사를 끈 뒤에 보내면 떼어 버린다(엄격한 스키마가 보고·지시를 통째로 거절하지 않게). */
+const CHECK_ARGS: Partial<Record<ToolName, readonly string[]>> = { post: ["results", "owner_words"], ask: ["owner_text"], team_assign: ["items"], team_add: ["items"], team_resume: ["items"], owner_notify: ["results"] };
 function withoutCheckArgs(member: Member, name: ToolName, args: Record<string, unknown>): Record<string, unknown> {
   const extra = member.kind === "worker" || member.kind === "conductor" ? CHECK_ARGS[name] : undefined;
   return extra?.some((key) => key in args) ? Object.fromEntries(Object.entries(args).filter(([key]) => !extra.includes(key))) : args;

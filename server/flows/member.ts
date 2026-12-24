@@ -18,7 +18,7 @@ import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { ownerWrote } from "../review-notes.ts";
-import { checkAskLater, reviewPostText, saveTextReview } from "./text-checks.ts";
+import { checkAskLater, ownerTextAsk, type OwnerTextArg, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
 /** 보기만 하는 도구. 다시 불러도 바뀌는 것이 없어 영수증을 남기지 않는다(A-9). 쓰는 도구를 넣으면 재시도가 두 번 실행된다. */
@@ -91,6 +91,8 @@ export interface AskInput {
   items?: NewDecisionItem[];
   /** 0.2.7 묶음 4(D3-5): 이 카드가 대신할 자기 열린 카드. 같은 트랜잭션에서 그 카드를 '대체됨'(obsolete)으로 닫고 서로 잇는다. */
   replaces?: string | null;
+  /** 0.4.0: 고르면 대표 글의 어느 조각을 자료의 글대로 둘지(자동 검사). */
+  ownerText?: OwnerTextArg[];
 }
 
 /** 0.2.7 묶음 4: detail 이 자기 열린 카드를 대신한다고 쓰고 replaces 를 주지 않았을 때 알린다(점검 D3-5: 옛 카드가 열린 채 남았다). */
@@ -787,6 +789,9 @@ export class MemberFlows {
 
   /** ask. blocking 이면(manual) 호출자가 askWait 로 기다리고, 아니면 text 를 도구 결과로 돌려준다. */
   async registerAsk(member: Member, input: AskInput): Promise<{ decision: Decision; blocking: boolean; text: string }> {
+    // 0.4.0: 대표 글을 바꿔도 되는지 묻는 카드면 자료와 견주고 배경에 대표 글과 바꾼 글을 붙인다(owner_text 가 없으면 아무것도 하지 않는다).
+    const pieces = input.ownerText?.length ? await ownerTextAsk(this.store, member, input) : null;
+    if (pieces) input = { ...input, detail: pieces.detail };
     // 보관한 프로젝트의 카드는 화면에 없고 답도 409 다. 올리면 세션이 답 없는 대기에 묶인다.
     if (this.store.requireProject(member.projectId).archived || this.port.archiving(member.projectId)) throw new ApiError(409, "프로젝트가 보관되어 대표가 답할 수 없습니다. 묻지 말고 턴을 끝내세요", "ask_project_archived");
     // 0.2.7 묶음 4(D3-5): 대신할 카드는 자기가 올린, 아직 열린 보통 결재만. 도구 승인·사용 한도 카드는 서버가 연 것이라 대신하지 않는다.
@@ -813,6 +818,7 @@ export class MemberFlows {
         ...(input.items ? { items: input.items } : {}),
         replaces: replaced?.id ?? null,
       });
+      pieces?.save(decision.id);
       if (replaced) {
         // 앞 카드를 새 카드에 잇고 같은 거래에서 닫는다. 대표가 옛 카드에 답하는 일(점검 D3-5)이 없다. 대표는 다시 열 수 있다(obsolete).
         this.store.setDecisionReplacedBy(replaced.id, decision.id);
@@ -845,7 +851,7 @@ export class MemberFlows {
     this.port.notifyInbox(textRef("notice.decision.title", { name: member.name }), input.title);
     await Promise.all(deliveries.map(d => this.port.pump(d.memberId)));
     const replacedNote = (replaced ? ` 앞 카드 #${replaced.id} 는 닫고 이 카드에 이었습니다.` : this.replaceHint(member, decision, input))
-      + (fileId && fileId !== input.fileId ? ` 근거 자료 #${input.fileId} 는 새 판이 있어 최신 판 #${fileId} 를 붙였습니다.` : "");
+      + (fileId && fileId !== input.fileId ? ` 근거 자료 #${input.fileId} 는 새 판이 있어 최신 판 #${fileId} 를 붙였습니다.` : "") + (pieces?.note ?? "");
     if (member.origin === "manual") return { decision, blocking: true, text: `질문 #${decision.id} 등록됨.${replacedNote} 답을 기다립니다` };
     return { decision, blocking: false, text: `질문 #${decision.id} 등록됨.${replacedNote} 턴을 끝내세요. 답은 다음 입력으로 옵니다` };
   }

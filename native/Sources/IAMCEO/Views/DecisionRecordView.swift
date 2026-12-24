@@ -232,7 +232,7 @@ struct DecisionRecordContent: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             if isMac || !list.rules.isEmpty {
-                Text(DecisionRecordText.intro).font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
+                Text(store.calling(DecisionRecordText.intro)).font(CEFont.note).foregroundStyle(CE.ink2).lineSpacing(CELeading.note)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 10) {
@@ -322,7 +322,7 @@ struct DecisionRecordContent: View {
     /// iPhone: 회색 한 줄(종류·날·남긴 이), 본문, 까닭, 근거. 꼬리표와 '까닭:' 머리말은 쓰지 않는다(머리말은 VoiceOver 만 읽는다).
     private func phoneRecordBody(_ rule: OwnerRule, live: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(DecisionRecordText.headline(rule, live: live)).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
+            Text(store.calling(DecisionRecordText.headline(rule, live: live))).font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             Text(rule.text).font(live ? CEFont.rowTitle : CEFont.body).foregroundStyle(live ? CE.ink : CE.ink2)
                 .lineSpacing(CELeading.body)
@@ -353,7 +353,7 @@ struct DecisionRecordContent: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             sourceLine(rule, live: live)
-            let meta = DecisionRecordText.meta(rule)
+            let meta = store.calling(DecisionRecordText.meta(rule))
             if !meta.isEmpty { Text(meta).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1) }
         }
     }
@@ -367,7 +367,7 @@ struct DecisionRecordContent: View {
     }
 
     @ViewBuilder private func sourceLine(_ rule: OwnerRule, live: Bool) -> some View {
-        let text = DecisionRecordText.source(rule)
+        let text = rule.ownerWritten ? store.calling(DecisionRecordText.ownerWritten) : DecisionRecordText.source(rule)
         let kindNote = rule.ownerWritten ? nil : rule.sourceKind == "todo" ? DecisionRecordText.todoSource : rule.sourceKind == "goal" ? DecisionRecordText.goalSource : nil
         if !text.isEmpty || kindNote != nil {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -409,7 +409,7 @@ struct DecisionRecordContent: View {
         guard let target = sourceTarget(rule) else { return }
         router.projectRules = nil; router.projectManagement = nil
         switch target {
-        case .message(let id): router.openChat(nil); router.chatMessageID = id
+        case .message(let id): router.openChat(nil, messageID: id)
         case .decision(let id): router.openDecision(id)
         }
     }
@@ -471,10 +471,10 @@ struct DecisionRecordContent: View {
                         if isMac {
                             HStack(spacing: 6) {
                                 Tag(DecisionRecordText.ended(rule), tone: .dim)
-                                Text(DecisionRecordText.endedMeta(rule)).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
+                                Text(store.calling(DecisionRecordText.endedMeta(rule))).font(CEFont.caption).foregroundStyle(CE.ink3).lineLimit(1)
                             }
                         } else {
-                            Text([DecisionRecordText.ended(rule), DecisionRecordText.endedMeta(rule)].filter { !$0.isEmpty }.joined(separator: " · "))
+                            Text([DecisionRecordText.ended(rule), store.calling(DecisionRecordText.endedMeta(rule))].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(CEFont.secondary).monospacedDigit().foregroundStyle(CE.ink2)
                         }
                         Text(rule.text).font(CEFont.body).foregroundStyle(quiet).lineSpacing(CELeading.body)

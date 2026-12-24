@@ -9,6 +9,9 @@ import XCTest
         XCTAssertTrue(values.ceMoves)
         values.ceWindowVisible = false; XCTAssertFalse(values.ceMoves)
         values.ceWindowVisible = true; values.ceTabVisible = false; XCTAssertFalse(values.ceMoves)
+        // 위에 얹은 화면이 덮으면 멈추지만, 보이는 탭인 것은 그대로다.
+        values.ceTabVisible = true; values.ceCovered = true
+        XCTAssertFalse(values.ceMoves); XCTAssertTrue(values.ceTabVisible)
     }
 
     #if os(macOS)

@@ -7,6 +7,7 @@ import Observation
 /// A2: '팀장별 작업본' 스위치와 하위 스위치 'PM(총괄)이 알아서 반영'. 비서 모드 줄과 같은 부품(SetupField + settingsSwitch)이다.
 /// 저장은 설정 창의 '저장'이 한다(바뀐 것이 있을 때만 PUT). 쓰기 꺼진 서버면 둘 다 회색이다(§12-2).
 struct WorktreeModeField: View {
+    @Environment(AppStore.self) private var store
     @Binding var choice: WorktreeChoice
     /// 불러온(저장된) 값. 켜 둔 것을 끄려 할 때 안내를 고른다.
     let loaded: WorktreeChoice
@@ -30,12 +31,12 @@ struct WorktreeModeField: View {
                 if choice.enabled {
                     Toggle(isOn: $choice.pmMayMerge) {
                         switchLabel(WorktreeText.mergeTitle(pm: pm),
-                                    detail: String(localized: "켜면 충돌이 없고 크지 않은 반영은 대표님 말 없이 합니다. push는 하지 않습니다."))
+                                    detail: store.calling(String(localized: "켜면 충돌이 없고 크지 않은 반영은 대표님 말 없이 합니다. push는 하지 않습니다.")))
                     }
                     .settingsSwitch()
                     .disabled(!writable)
                 }
-                note(WorktreeText.explanation(maxActive: info?.maxActive ?? 2), tone: CE.ink2)
+                note(store.calling(WorktreeText.explanation(maxActive: info?.maxActive ?? 2)), tone: CE.ink2)
                 if !writable {
                     note(WorktreeText.readOnly, tone: CE.attention)
                 } else if loaded.enabled && !choice.enabled {

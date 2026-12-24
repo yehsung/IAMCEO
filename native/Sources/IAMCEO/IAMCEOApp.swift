@@ -12,6 +12,9 @@ enum LaunchOptions {
     static let reviewTyping = arguments.contains("--typing")
     /// 화면 사진용: 샘플 안내 띠를 뺀다.
     static let plainSample = arguments.contains("--plain")
+    /// `--stage-hold 0.5`: 아잉이 화면이 퍼지는 중간을 멈춰 화면 사진을 찍는다. `--stage-cycle 20`: 열고 닫기를 되풀이하며 잰다(AingStageMeter).
+    static let stageHold = value(after: "--stage-hold").flatMap(Double.init).map { CGFloat($0) }
+    static let stageCycle = value(after: "--stage-cycle").flatMap(Int.init)
     #else
     static let reviewTyping = false
     static let plainSample = false
@@ -43,12 +46,26 @@ enum LaunchOptions {
         if demo, initial == .chat, let target = value(after: "--open-later") {
             Task { @MainActor [weak router] in try? await Task.sleep(for: .seconds(3)); router?.chatTarget = target }
         }
-        // `--show <menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
+        // 아잉이 화면의 움직임 재기: 8초 뒤(그 사이 긴 대화를 넘겨 둘 수 있다) 그 수만큼 열고 닫는다.
+        if demo, let count = stageCycle {
+            Task { @MainActor [weak router] in
+                try? await Task.sleep(for: .seconds(8))
+                for _ in 0..<count {
+                    router?.openAingStage()
+                    try? await Task.sleep(for: .milliseconds(1200))
+                    router?.closeAingStage()
+                    try? await Task.sleep(for: .milliseconds(1000))
+                }
+                NSLog("[STAGE] done")
+            }
+        }
+        // `--show <aing·menu·decisions·requests·items·characters·inbox·team·files·home>`: 3초 뒤 비서 첫 화면에서 그 화면을 연다. `--say <글>` 은 그 글을 보낸다(ChatView).
         if demo, initial == .chat, let shown = value(after: "--show") {
             Task { @MainActor [weak router] in
                 try? await Task.sleep(for: .seconds(3))
                 guard let router else { return }
                 switch shown {
+                case "aing": router.openAingStage()
                 case "menu": router.secretaryMenu = true
                 case "decisions": router.pendingDecisions = true
                 case "requests": router.openRequestBoard()

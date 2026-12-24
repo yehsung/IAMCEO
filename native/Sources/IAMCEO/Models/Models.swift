@@ -45,6 +45,10 @@ struct Project: Codable, Sendable, Identifiable, Equatable {
     var secretary: ProjectSecretary? = nil
     /// 0.3.0 팀장별 작업본. 서버는 쓰는 중인 프로젝트(켜짐, 또는 끈 뒤 남은 작업본이 있음)에만 싣는다. 없으면 화면은 지금 그대로다.
     var worktrees: ProjectWorktrees? = nil
+    /// 0.4.0: 예약의 수와 다음 시각. 예약을 만든 적이 없거나 옛 서버면 nil.
+    var schedules: ProjectSchedules? = nil
+    /// 0.4.0: 비서처럼 쓰는 본사. 프로젝트이거나 옛 서버면 nil(본사는 지금 화면 그대로다).
+    var hqSecretary: HqSecretary? = nil
 }
 /// 0.3.0: 프로젝트의 비서 모드(서버 shared/types.ts ProjectSecretary). 켜면 대표 글은 비서가 받고, 총괄은 PM 이 되어 '팀 소식' 칸(Message.channel 'team')에 쓴다.
 struct ProjectSecretary: Codable, Sendable, Equatable {
@@ -147,6 +151,8 @@ extension Project {
         memberTools = try? c.decodeIfPresent(MemberTools.self, forKey: ModelKey("memberTools"))
         secretary = c.lenient(ProjectSecretary.self, forKey: ModelKey("secretary"))
         worktrees = c.lenient(ProjectWorktrees.self, forKey: ModelKey("worktrees"))
+        schedules = c.lenient(ProjectSchedules.self, forKey: ModelKey("schedules"))
+        hqSecretary = c.lenient(HqSecretary.self, forKey: ModelKey("hqSecretary"))
     }
 }
 
@@ -173,6 +179,8 @@ struct ProjectSummary: Codable, Sendable, Identifiable, Equatable {
     var secretaryMode: Bool? = nil
     /// 0.3.4: 비서 모드가 켜진 프로젝트의 비서 모습. 옛 서버는 nil.
     var secretaryCharacter: String? = nil
+    /// 0.4.0: 비서처럼 쓰는 본사. 그 밖에는 nil.
+    var hqSecretary: HqSecretary? = nil
 }
 extension ProjectSummary {
     init(from decoder: Decoder) throws {
@@ -196,6 +204,7 @@ extension ProjectSummary {
         subagentWorkingCount = try c.decodeIfPresent(Int.self, forKey: ModelKey("subagentWorkingCount")) ?? 0
         secretaryMode = c.lenient(Bool.self, forKey: ModelKey("secretaryMode"))
         secretaryCharacter = c.lenient(String.self, forKey: ModelKey("secretaryCharacter"))
+        hqSecretary = c.lenient(HqSecretary.self, forKey: ModelKey("hqSecretary"))
     }
 }
 
@@ -644,6 +653,8 @@ struct Message: Codable, Sendable, Identifiable, Equatable {
     var choices: [String]? = nil
     /// 0.3.1(R5): 그 턴에 비서가 남긴 결정 기록('기록함' 칩). 옛 서버·다른 글은 nil.
     var memory: MessageMemory? = nil
+    /// 0.4.0: 예약한 시각에 서버가 넣은 내 글. 그 밖에는 nil.
+    var scheduled: MessageScheduled? = nil
 }
 extension Message {
     /// 0.3.0: 팀 소식 칸의 글인가.
@@ -686,6 +697,7 @@ extension Message {
         replyTo = c.lenient(String.self, forKey: ModelKey("replyTo"))
         choices = c.lenientArray(String.self, forKey: ModelKey("choices")).flatMap { $0.isEmpty ? nil : $0 }
         memory = c.lenient(MessageMemory.self, forKey: ModelKey("memory"))
+        scheduled = c.lenient(MessageScheduled.self, forKey: ModelKey("scheduled"))
     }
 }
 
@@ -794,6 +806,8 @@ struct Settings: Codable, Sendable, Equatable {
     var notifyCliUpdates: Bool? = nil
     /// 0.3.5: 이만큼(시간) 쉰 팀장을 서버가 재운다. 0 은 끔. nil 이면 이 칸을 모르는 옛 서버다(줄을 그리지 않고 저장에도 싣지 않는다).
     var idleSleepHours: Int? = nil
+    /// 0.4.0: 비서가 대표를 부르는 이름. nil 이면 처음 값(대표님)이거나 이 칸을 모르는 옛 서버다. 저장할 때 빈 글자는 처음 값으로 되돌린다.
+    var ownerAddress: String? = nil
 }
 extension Settings {
     init(from decoder: Decoder) throws {
@@ -815,6 +829,7 @@ extension Settings {
         reportLanguage = c.lenient(String.self, forKey: ModelKey("reportLanguage"))
         notifyCliUpdates = c.lenient(Bool.self, forKey: ModelKey("notifyCliUpdates"))
         idleSleepHours = c.lenient(Int.self, forKey: ModelKey("idleSleepHours"))
+        ownerAddress = c.lenient(String.self, forKey: ModelKey("ownerAddress")).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// Gemini 직급표를 다른 CLI 의 표와 같은 모양으로(RankSettingsCLI.ranksKeyPath). 없으면 빈 표(전부 CLI 기본값)로 읽는다.

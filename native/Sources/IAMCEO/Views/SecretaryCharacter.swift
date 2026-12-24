@@ -170,8 +170,13 @@ struct SecretaryCharacterSheet: View {
 
     var body: some View {
         let users = Self.users(store.projects, except: projectID)
-        CESheet(String(localized: "캐릭터 고르기"), subtitle: nil) {
+        // 0.4.0: 부르는 이름을 받는 서버면 그것도 여기서 고친다. Mac 은 설정에 있다. 옛 서버면 캐릭터만 고른다.
+        let named = !isMac && store.serverOwnerAddress
+        CESheet(named ? SecretaryCharacter.name : String(localized: "캐릭터 고르기"), subtitle: nil) {
             VStack(spacing: 14) {
+                #if os(iOS)
+                if named { OwnerNameSection(character: saving ?? current ?? .aing).padding(.bottom, 8) }
+                #endif
                 if let failure { InlineNotice(tone: .attention, title: failure) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 150), spacing: 8)], spacing: 14) {
                     ForEach(SecretaryCharacter.allCases) { cell($0, user: users[$0]) }

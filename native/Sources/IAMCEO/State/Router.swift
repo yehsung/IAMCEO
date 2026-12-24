@@ -43,6 +43,21 @@ struct DecisionSheetSelection: Identifiable, Equatable {
     var id: String { "\(decision.id):\(mode.rawValue)" }
 }
 
+/// 0.4.0: 머리의 아잉이를 누르면 그 자리에서 퍼져 화면 전체를 덮는 화면(iPhone 비서 틀). 시트가 아니라 위에 얹은 화면이다(AingStageHost).
+struct AingStage: Equatable {
+    enum Tab: Hashable { case now, schedules }
+    /// 원이 퍼지며 열림 / 짧게 흐려지며 나타남(머리가 없을 때).
+    enum Entry { case grow, fade }
+    /// 닫는 모습. auto 는 위에 시트가 있으면 흐려지고 없으면 머리로 오므라든다. now 는 움직임이 없다.
+    enum Exit { case auto, now }
+    /// 전환을 그리는 쪽이 따라가는 상태.
+    enum Phase { case closed, open, shrinking, fading }
+    var tab: Tab = .now
+    /// '지금 일'에서 펼칠 요청.
+    var requestID: String? = nil
+    var entry: Entry = .grow
+}
+
 struct NotificationRoute {
     let target: PushTarget
     var chatTarget: String? = nil
@@ -121,6 +136,20 @@ final class Router {
     var pendingDecisions = false
     /// 0.3.4: 비서 모드 화면의 왼쪽 위 메뉴(프로젝트 목록·새 프로젝트·보관함·설정).
     var secretaryMenu = false
+    /// 0.4.0: 아잉이 화면. nil 이면 닫혀 있다. 여는 길은 openAingStage, 닫는 길은 closeAingStage 하나다(밖에서 nil 을 직접 쓰지 않는다).
+    var aingStage: AingStage?
+    /// 닫히는 중이면 그 모습. 다 닫히면 aingStage 와 함께 nil 이 된다.
+    private var aingStageExit: AingStage.Phase?
+    var aingStagePhase: AingStage.Phase { aingStage == nil ? .closed : aingStageExit ?? .open }
+    /// 전환을 그리는 뷰(AingStageHost)가 붙어 있다. 없으면 움직임을 기다리지 않고 바로 닫는다.
+    @ObservationIgnored var aingStageAttached = false
+    /// 다 닫힌 뒤 할 일(옮겨 가기). 하나만 간직하고, 그 사이 다른 곳으로 옮겼으면(navigationRevision 이 다르면) 하지 않는다.
+    @ObservationIgnored private var afterAingStage: (revision: Int, step: () -> Void)?
+    @ObservationIgnored private var aingStageWatch: Task<Void, Never>?
+    /// 옮겨 가지 않고 그냥 닫혀 앞 화면으로 돌아온 횟수. 읽어 주기의 초점을 머리로 돌려놓는 때다(옮겨 갔으면 새 화면에 둔다).
+    private(set) var aingStageReturns = 0
+    /// 머리와 아잉이 화면이 함께 보이는 상태 글(SecretaryStatusKeeper 가 적는다).
+    var secretaryStatusHold: SecretaryStatusHold?
     private(set) var navigationRevision = 0
     private(set) var projectResetRevision = 0
     @ObservationIgnored private var pendingRoute: NotificationRoute?
@@ -171,20 +200,33 @@ final class Router {
         return destination == .team && memberID != nil || destination == .files && fileID != nil
     }
 
-    func go(_ destination: Destination) { cancelPendingNavigation(); self.destination = destination }
-    func openDecision(_ id: String) { cancelPendingNavigation(); pendingDecisions = false; phonePaths[.inbox] = []; decisionID = id; destination = .inbox }
+    /// 다른 화면으로 옮기는 길은 모두 여기를 지난다. 아잉이 화면이 열려 있으면 먼저 닫고(그 위의 시트까지) 옮긴다: 뒤에서만 바뀌고 그 화면이
+    /// 남으면 눌러도 안 가는 것처럼 보인다. 닫혀 있으면 부른 자리에서 바로 한다. 옮긴 뒤 이어서 할 일(입력칸에 커서)이 있으면 함께 넘긴다.
+    func move(_ step: @escaping () -> Void) {
+        cancelPendingNavigation()
+        closeAingStage(then: step)
+    }
+    func go(_ destination: Destination) { move { self.destination = destination } }
+    func openDecision(_ id: String) {
+        move { self.pendingDecisions = false; self.phonePaths[.inbox] = []; self.decisionID = id; self.destination = .inbox }
+    }
     /// Mac: the shell's member sheet opens over the current screen. iPhone: 팀 pushes the detail.
     func openMember(_ id: String) {
-        cancelPendingNavigation()
-        if usesPhoneNavigation { phonePaths[destination, default: []].append(.member(id)) }
-        else { memberID = id; if !isMac { destination = .team } }
+        move {
+            if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.member(id)) }
+            else { self.memberID = id; if !isMac { self.destination = .team } }
+        }
     }
     func openFile(_ id: String) {
-        cancelPendingNavigation()
-        if usesPhoneNavigation { phonePaths[destination, default: []].append(.file(id)) }
-        else { fileID = id; destination = .files }
+        move {
+            if self.usesPhoneNavigation { self.phonePaths[self.destination, default: []].append(.file(id)) }
+            else { self.fileID = id; self.destination = .files }
+        }
     }
-    func openChat(_ target: String?) { cancelPendingNavigation(); phonePaths[.chat] = []; chatTarget = target; chatMessageID = nil; destination = .chat }
+    /// `messageID`: 그 글로 간다.
+    func openChat(_ target: String?, messageID: String? = nil) {
+        move { self.phonePaths[.chat] = []; self.chatTarget = target; self.chatMessageID = messageID; self.destination = .chat }
+    }
     func openTerminal(_ memberID: String) { cancelPendingNavigation(); terminalMemberID = memberID }
     func openTerminal(_ member: Member, store: AppStore) {
         Task {
@@ -204,8 +246,10 @@ final class Router {
     func showProjectRules(id: String) {
         projectRules = ProjectRulesSelection(projectID: id)
     }
-    /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 은 칸이 들어갈 폭이면 대화 오른쪽 칸을 펼치고, 아니면(좁은 창·iPhone) 시트.
+    /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 은 칸이 들어갈 폭이면 대화 오른쪽 칸을 펼치고, 아니면(좁은 창) 시트.
+    /// 0.4.0: iPhone 비서 틀에서는 아잉이 화면의 '지금 일'이 같은 목록이다.
     func openRequestBoard(focus requestID: String? = nil) {
+        if aingStageAttached { openAingStage(.now, requestID: requestID); return }
         requestBoardFocusID = requestID
         if !usesPhoneNavigation && requestColumnFits && destination == .chat { requestBoardOpen = true }
         else { requestBoardSheet = true }
@@ -223,12 +267,83 @@ final class Router {
         else { requestBoardSheet = true }
     }
 
+    // MARK: 아잉이 화면(0.4.0)
+
+    /// 다른 시트가 떠 있으면 먼저 다 내린다: 시트가 덮은 채로 뒤에서 퍼지면 보이지 않는다.
+    func openAingStage(_ tab: AingStage.Tab = .now, requestID: String? = nil) {
+        // 팀장·자료 상세를 연 동안에는 머리의 아잉이가 없다.
+        let stage = AingStage(tab: tab, requestID: requestID, entry: secretaryDetailOpen ? .fade : .grow)
+        secretaryMenu = false
+        #if os(iOS)
+        guard PresentedSheets.isEmpty else {
+            closeSheets()
+            let revision = navigationRevision, started = ContinuousClock.now
+            Task {
+                guard await PresentedSheets.waitUntilNone(), navigationRevision == revision,
+                      ContinuousClock.now - started < .seconds(2) else { return }
+                present(stage)
+            }
+            return
+        }
+        #endif
+        present(stage)
+    }
+
+    private func present(_ stage: AingStage) {
+        aingStageWatch?.cancel(); aingStageWatch = nil
+        afterAingStage = nil; aingStageExit = nil
+        requestBoardFocusID = stage.requestID
+        aingStage = stage
+    }
+
+    /// `then` 은 다 닫힌 뒤에 한다. 옮겨 갈 화면의 배치가 닫히는 움직임과 겹치지 않는다. 닫혀 있으면 바로 한다.
+    func closeAingStage(_ how: AingStage.Exit = .auto, then: (() -> Void)? = nil) {
+        guard aingStage != nil else { then?(); return }
+        if how == .now { afterAingStage = nil; endAingStage(returned: false); return }
+        if let then { afterAingStage = (navigationRevision, then) }
+        // 시트가 내려가는 뒤에서 오므라들면 보이지 않으므로 흐려진다. 터미널은 스스로 닫힌다.
+        var covered = terminalMemberID != nil || pendingDecisions || requestItems != nil || decisionSheet != nil || secretaryCharacter != nil || projectRules != nil
+        #if os(iOS)
+        covered = covered || !PresentedSheets.isEmpty
+        #endif
+        pendingDecisions = false; requestItems = nil; decisionSheet = nil; secretaryCharacter = nil; projectRules = nil
+        guard aingStageAttached else { finishAingStage(); return }
+        guard aingStageExit == nil else { return }
+        aingStageExit = covered ? .fading : .shrinking
+        // 움직임이 끝났다는 말이 오지 않아도 닫히고 옮겨 간다.
+        aingStageWatch = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            self?.finishAingStage()
+        }
+    }
+
+    /// 다 닫혔다(AingStageHost 가 움직임이 끝난 프레임에 부른다).
+    func finishAingStage() { endAingStage(returned: true) }
+
+    private func endAingStage(returned: Bool) {
+        guard aingStage != nil else { return }
+        aingStageWatch?.cancel(); aingStageWatch = nil
+        aingStage = nil; aingStageExit = nil; requestBoardFocusID = nil
+        let after = afterAingStage
+        afterAingStage = nil
+        if let after { if after.revision == navigationRevision { after.step() } }
+        else if returned { aingStageReturns &+= 1 }
+    }
+
+    /// 앱이 앞에서 물러났다(알림 센터·전화·앱 바꾸기). 열던 알림은 버리지만, 아잉이 화면이 닫히는 사이에 물러났으면 누른 이동은 바로 끝낸다:
+    /// 버리면 화면만 닫히고 누른 곳으로 가지 않는다.
+    func leaveForeground() {
+        if afterAingStage?.revision == navigationRevision { finishAingStage() }
+        cancelPendingNavigation()
+    }
+
     func cancelPendingNavigation() {
         navigationRevision &+= 1; pendingRoute = nil
         notificationOpeningID = nil; isOpeningNotification = false
     }
     @discardableResult func beginOpeningNotification(_ target: PushTarget, decisionInChat: Bool = false) -> UUID {
         cancelPendingNavigation()
+        closeAingStage(.now)
         switch target {
         case .home, .projectHome: destination = .home
         case .inbox: destination = decisionInChat ? .chat : .inbox
@@ -254,6 +369,7 @@ final class Router {
 
     private func apply(_ route: NotificationRoute) {
         pendingRoute = nil
+        closeAingStage(.now)
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
         showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil; secretaryCharacter = nil
         requestBoardSheet = false; requestItems = nil; decisionSheet = nil; pendingDecisions = false; secretaryMenu = false
@@ -266,16 +382,15 @@ final class Router {
         case .home, .projectHome: destination = .home
         case .inbox(_, let id):
             if route.decisionInChat {
-                openChat(nil)
-                if let message = route.chatMessageID { chatMessageID = message }
-                else if let decision = route.decision { decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
+                openChat(nil, messageID: route.chatMessageID)
+                if route.chatMessageID == nil, let decision = route.decision { decisionSheet = DecisionSheetSelection(decision: decision, mode: .answer) }
             } else { openDecision(id) }
         case .team(_, let id):
             destination = .team
             if usesPhoneNavigation { phonePaths[.team] = [.member(id)] }
             else { openMember(id) }
         case .chat:
-            openChat(route.chatTarget); chatMessageID = route.chatMessageID
+            openChat(route.chatTarget, messageID: route.chatMessageID)
         case .unknown: return
         }
         navigationNotice = route.notice
@@ -290,6 +405,7 @@ final class Router {
     /// choice was one of them (it was not answered, so it may be offered again).
     @discardableResult func closeSheets() -> Bool {
         let wasChoosingPermission = showPermissionChoice
+        closeAingStage(.now)
         terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
         pendingDecisions = false; secretaryMenu = false
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
@@ -305,6 +421,7 @@ final class Router {
     func resetForProjectChange(chatFirst: Bool = false) {
         inboxReview = InboxReviewState()
         inlineFieldFocused = false
+        closeAingStage(.now)
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil
         phonePaths = [:]
         chatMessageID = nil; showNewMember = false; navigationNotice = nil

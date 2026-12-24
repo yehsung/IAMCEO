@@ -7,6 +7,7 @@ import UIKit
 #endif
 
 private struct WindowVisibleKey: EnvironmentKey { static let defaultValue = true }
+private struct CoveredKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     /// Mac 창이 화면에 보이는지. 다른 창에 다 가려졌거나, 최소화했거나, 화면이 꺼졌거나 잠겼으면 false. iPhone 은 늘 true
     /// (앱이 뒤로 가면 시스템이 그리기를 멈춘다).
@@ -14,8 +15,13 @@ extension EnvironmentValues {
         get { self[WindowVisibleKey.self] }
         set { self[WindowVisibleKey.self] = newValue }
     }
-    /// 되풀이하는 움직임을 그려도 되는가: 보이는 탭이고 창도 보일 때만. 점·커서·캐릭터가 모두 이 값 하나를 본다.
-    var ceMoves: Bool { ceTabVisible && ceWindowVisible }
+    /// 0.4.0: 위에 얹은 화면(아잉이 화면)이 덮고 있다. 탭은 그대로 보이는 탭이다: `ceTabVisible` 을 끄면 대화가 따라잡기·읽음을 멈춘다.
+    var ceCovered: Bool {
+        get { self[CoveredKey.self] }
+        set { self[CoveredKey.self] = newValue }
+    }
+    /// 되풀이하는 움직임을 그려도 되는가: 보이는 탭이고 창도 보이고 덮이지 않았을 때만. 점·커서·캐릭터가 모두 이 값 하나를 본다.
+    var ceMoves: Bool { ceTabVisible && ceWindowVisible && !ceCovered }
 }
 
 extension View {

@@ -12,8 +12,6 @@ struct SecretaryStatus: Equatable {
     var who: String? = nil
     /// '읽는 중'·'쉬는 중'처럼 뜻이 넓은 글. 잠깐 스쳐 가지 않게 화면이 1초 늦게 바꾼다.
     var generic = false
-    /// 눌렀을 때 결재를 모아 답하는 시트를 연다(그 밖은 요청판).
-    var opensDecisions = false
 
     /// 비서가 내 글에 하는 일 → 일하는 팀원 → 나를 기다리는 결재 → 문제 → 막힌 요청 → 남은 요청 → 쉬는 중.
     static func resolve(offline: Bool = false, preparing: Bool = false, reply: ChatReplyStatus? = nil, members: [Member] = [],
@@ -32,7 +30,7 @@ struct SecretaryStatus: Equatable {
             let doing = lead.presentedStatus == "working" ? plainOneLine(lead.now) : ""
             return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "\(lead.name) 일하는 중") : doing, others: busy.count - 1, who: lead.name)
         }
-        if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중"), opensDecisions: true) }
+        if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중")) }
         if let broken = members.first(where: { $0.status == "error" }) { return SecretaryStatus(kind: .stuck, text: String(localized: "\(broken.name) 오류"), who: broken.name) }
         let open = max(0, requests?.open ?? 0), blocked = min(open, max(0, requests?.blocked ?? 0))
         if blocked > 0 { return SecretaryStatus(kind: .stuck, text: String(localized: "막힌 요청 \(blocked)건")) }
@@ -41,7 +39,25 @@ struct SecretaryStatus: Equatable {
     }
 }
 
+/// 화면에 보이는 상태 글. 뜻이 넓은 글로 바뀔 때만 앞 글을 잠깐 붙들어 둔다: 진행판을 보다가 잠깐 생각하는 사이에 글이 깜박이지 않는다.
+/// 머리와 아잉이 화면이 이 값 하나를 함께 읽어 두 곳의 글이 어긋나지 않는다.
+struct SecretaryStatusHold: Equatable {
+    var projectID: String?
+    var status: SecretaryStatus
+
+    /// 지금 보일 글. 다른 프로젝트에서 붙들어 둔 글은 쓰지 않는다.
+    static func shown(_ live: SecretaryStatusHold, held: SecretaryStatusHold?) -> SecretaryStatus {
+        waits(live, held: held) ? held?.status ?? live.status : live.status
+    }
+    /// 앞 글을 1초 붙들었다가 바꿀지.
+    static func waits(_ live: SecretaryStatusHold, held: SecretaryStatusHold?) -> Bool {
+        live.status.generic && held != nil && held?.projectID == live.projectID
+    }
+}
+
 extension AppStore {
+    var liveSecretaryStatus: SecretaryStatusHold { SecretaryStatusHold(projectID: selectedProjectID, status: secretaryStatus) }
+
     var secretaryStatus: SecretaryStatus {
         var reply: ChatReplyStatus?
         if let secretary = secretaryMember {

@@ -19,7 +19,8 @@ struct MacNotificationEvent: Sendable, Equatable {
         }
     }
     /// 알림에 보일 제목과 본문. 프로젝트 이름을 알면 제목이 이름이다(iPhone 의 ProjectNotice 와 같은 규칙).
-    func text(project: String?) -> (title: String, body: String) {
+    func text(project: String?, owner: String? = nil) -> (title: String, body: String) {
+        let title = OwnerName.calling(self.title, owner)
         guard let project, !project.isEmpty else { return (title, String(localized: "IAMCEO에서 확인해 주세요.")) }
         guard kind == "secretary_reply" else { return (project, title) }
         return (ProjectNotice.secretaryTitle(project), String(localized: "메시지를 보냈어요"))
@@ -458,7 +459,7 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
     private func post(_ event: MacNotificationEvent, serverID: String, generation: UUID) async {
         guard hostGeneration == generation, store?.serverID == serverID else { return }
         let project = store?.projects.first { $0.id == event.projectID }?.name
-        await notify(event, serverID: serverID, project: project, visible: isTargetVisible(event.target))
+        await notify(event, serverID: serverID, project: project, owner: store?.ownerName, visible: isTargetVisible(event.target))
     }
 
     private func isTargetVisible(_ target: PushTarget) -> Bool {
@@ -472,10 +473,10 @@ final class MacNotificationService: NSObject, UNUserNotificationCenterDelegate {
                                                 memberID: router.memberID ?? router.terminalMemberID, chatTarget: chatTarget)
     }
 
-    func notify(_ event: MacNotificationEvent, serverID: String, project: String? = nil, visible: Bool) async {
+    func notify(_ event: MacNotificationEvent, serverID: String, project: String? = nil, owner: String? = nil, visible: Bool) async {
         guard enabled, !visible,
               let metadata = try? JSONEncoder().encode(MacNotificationEnvelope(serverID: serverID, target: event.target)) else { return }
-        let text = event.text(project: project)
+        let text = event.text(project: project, owner: owner)
         let thread = project?.isEmpty != false ? nil : event.projectID.map { ProjectNotice.thread(serverID: serverID, projectID: $0) }
         do {
             try await delivery.deliver(identifier: "\(serverID):\(event.identifier)", title: text.title, body: text.body, thread: thread, metadata: metadata)

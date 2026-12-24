@@ -59,7 +59,9 @@ enum ServerText {
     }
 
     private static func render(_ ref: ServerTextRef, language: AppLanguage, depth: Int) -> String? {
-        guard depth < 5, let template = template(ref.code, language: language) else { return nil }
+        guard depth < 5, var template = template(ref.code, language: language) else { return nil }
+        // 0.4.0: 대표를 부르는 이름을 바꾼 서버는 '대표님'이 든 글에 그때의 이름을 함께 적는다. 지금 설정의 이름으로 그리면 옛 글까지 바뀐다.
+        if language == .ko, case .text(let name)? = ref.params?["ownerAddress"] { template = OwnerName.calling(template, name) }
         var out = ""
         var rest = Substring(template)
         while let open = rest.firstIndex(of: "{") {

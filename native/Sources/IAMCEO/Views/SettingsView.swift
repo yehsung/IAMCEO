@@ -243,7 +243,7 @@ struct SettingsView: View {
     private var pendingEmptyCustom: Bool { shownRankRows.contains { customRanks.contains($0.id) && model(of: $0).isEmpty } }
     private var isDirty: Bool { loaded && (Self.signature(draft) != Self.signature(base) || pendingEmptyCustom || macAlerts != baseMacAlerts) }
     private var firstModelError: String? { shownRankRows.lazy.compactMap { modelError(for: $0) }.first }
-    private var canSave: Bool { editable && isDirty && firstModelError == nil && !saving && store.settingsConflict == nil }
+    private var canSave: Bool { editable && isDirty && firstModelError == nil && ownerNameValid && !saving && store.settingsConflict == nil }
     private var serverSignature: String { store.bootstrap.map { Self.signature($0.settings) } ?? "" }
 
     /// Which part holds unsaved edits (the dot on its sidebar item / list row). Together they cover `signature`.
@@ -594,6 +594,12 @@ struct SettingsView: View {
                     RowDivider(inset: 0)
                     SettingsRow(String(localized: "보고 언어"), hint: Self.reportLanguageHint, hintBelowOnPhone: true) { reportLanguageMenu }
                 }
+                // 0.4.0: 이름을 받는 서버에만.
+                if store.serverOwnerAddress {
+                    RowDivider(inset: 0)
+                    SettingsRow(OwnerNameText.label, hint: ownerNameValid ? OwnerNameText.note : OwnerNameText.invalid, hintTone: ownerNameValid ? CE.ink2 : CE.danger,
+                                hintBelowOnPhone: true) { ownerNameField }
+                }
             }
             .disabled(!editable || saving)
             SettingsProjectsGroup(editable: editable)
@@ -651,6 +657,16 @@ struct SettingsView: View {
             }
         }
         .frame(width: isMac ? 120 : 128)
+    }
+
+    private var ownerNameValid: Bool { OwnerName.saved(draft.ownerAddress ?? "") != nil }
+    private var ownerNameField: some View {
+        TextField(OwnerNameText.label, text: Binding(get: { draft.ownerAddress ?? "" }, set: { draft.ownerAddress = $0 }), prompt: Text(OwnerNameText.placeholder))
+            .labelsHidden().font(SetupFont.input).autocorrectionDisabled()
+            .focused($numberFocus, equals: OwnerNameText.label)
+            .onSubmit { Task { await save() } }
+            .frame(width: isMac ? 180 : 150)
+            .settingsWell(focused: numberFocus == OwnerNameText.label)
     }
 
     /// A typed number with its unit and a stepper, at the right of a row.
@@ -1323,6 +1339,7 @@ struct SettingsView: View {
         if mine.boardTidyHours != previous.boardTidyHours { next.boardTidyHours = mine.boardTidyHours }
         if mine.reportLanguage != previous.reportLanguage { next.reportLanguage = mine.reportLanguage }
         if mine.idleSleepHours != previous.idleSleepHours, next.idleSleepHours != nil { next.idleSleepHours = mine.idleSleepHours }
+        if (mine.ownerAddress ?? "") != (previous.ownerAddress ?? "") { next.ownerAddress = mine.ownerAddress }
         next = RankSettingsEditing.rebase(previous: previous, mine: mine, onto: next)
         base = edit.base; draft = next; store.setSettingsDraft(next)
         saveError = String(localized: "새 설정과 내 변경을 확인한 뒤 저장해 주세요.")
@@ -1336,6 +1353,7 @@ struct SettingsView: View {
         var next = draft
         // This screen never chooses the runner. Omitting the key leaves the daemon's value untouched.
         next.backend = nil
+        if store.serverOwnerAddress { next.ownerAddress = OwnerName.saved(next.ownerAddress ?? "") }
         for cli in RankSettingsCLI.allCases {
             for (key, config) in next[keyPath: cli.ranksKeyPath] {
                 var cleaned = config
@@ -1448,7 +1466,7 @@ struct SettingsView: View {
     /// B1: the report language is part of it, so changing only the language can be saved and another device's change shows up here.
     static func signature(_ settings: Settings) -> String {
         var parts = [settings.permissionMode, "\(settings.maxConcurrentTurns)", "\(settings.compactAtPct)", "\(settings.maxAwakeWorkers)", "\(settings.notifyMac)", "\(Int(settings.boardTidyHours.rounded()))", settings.reportLanguage ?? "",
-                     settings.notifyCliUpdates.map { "\($0)" } ?? "", settings.idleSleepHours.map { "\($0)" } ?? ""]
+                     settings.notifyCliUpdates.map { "\($0)" } ?? "", settings.idleSleepHours.map { "\($0)" } ?? "", settings.ownerAddress ?? ""]
         parts += RankSettingsEditing.signature(settings)
         return parts.joined(separator: "|")
     }
@@ -1459,6 +1477,7 @@ struct SettingsView: View {
             || draft.maxAwakeWorkers != base.maxAwakeWorkers || draft.compactAtPct != base.compactAtPct
             || Int(draft.boardTidyHours.rounded()) != Int(base.boardTidyHours.rounded())
             || (draft.reportLanguage ?? "") != (base.reportLanguage ?? "") || draft.idleSleepHours != base.idleSleepHours
+            || (draft.ownerAddress ?? "") != (base.ownerAddress ?? "")
     }
 }
 

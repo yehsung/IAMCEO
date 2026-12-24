@@ -105,6 +105,8 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var reportLanguage: String? = nil
     /// 0.3.5. Only sent when changed, on a server that reports it.
     var idleSleepHours: Int? = nil
+    /// 0.4.0. Only sent when changed, on a server that reports the capability. "" returns to the default.
+    var ownerAddress: String? = nil
 }
 
 struct TodoPatchRequest: Encodable, Sendable { let done: Bool }

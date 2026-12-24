@@ -49,20 +49,58 @@ struct SheetSource: ViewModifier {
     }
 }
 
-/// 가운데 위의 아잉이와 지금 하는 일. 누르면 요청판(결재를 기다리는 중이면 그 결재).
+/// 지금 상태를 그린다. 머리와 아잉이 화면이 같은 글을 같은 때에 바꾸도록 붙들어 둔 글 하나를 함께 읽는다.
+struct SecretaryStatusReader<Content: View>: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+    @ViewBuilder let content: (SecretaryStatus) -> Content
+
+    var body: some View { content(SecretaryStatusHold.shown(store.liveSecretaryStatus, held: router.secretaryStatusHold)) }
+}
+/// 붙들어 둘 글을 적는다. 비서 틀에 하나만 있고, 머리가 없는 동안(팀장·자료 상세)에도 이어 적는다.
+struct SecretaryStatusKeeper: View {
+    @Environment(AppStore.self) private var store
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        let live = store.liveSecretaryStatus
+        Color.clear
+            .task(id: live) {
+                if SecretaryStatusHold.waits(live, held: router.secretaryStatusHold) {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                }
+                if router.secretaryStatusHold != live { router.secretaryStatusHold = live }
+            }
+            .onDisappear { router.secretaryStatusHold = nil }
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+extension SecretaryStatus {
+    var tone: Tone {
+        switch kind { case .working: .live; case .waitsForMe: .attention; case .stuck: .danger; case .idle: .neutral }
+    }
+}
+
+/// 가운데 위의 아잉이와 지금 하는 일. 누르면 그 자리에서 아잉이 화면이 펼쳐진다.
 struct SecretaryStatusHeader: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     /// 팀 소식·팀장 칸이면 그 이름(상태 대신 어느 칸인지 보인다).
     let thread: String?
-    @State private var shown: SecretaryStatus?
+    /// 0.4.0: 아잉이 화면이 퍼지기 시작하는 자리를 적어 둔다.
+    let anchor: AingStageAnchor
+    @Environment(\.aingStageLifted) private var lifted
+    @AccessibilityFocusState private var focused: Bool
 
-    var body: some View {
-        let live = store.secretaryStatus, look = store.secretaryLook
-        let status = live.generic ? shown ?? live : live
-        Button { if status.opensDecisions { router.pendingDecisions = true } else { router.openRequestBoard() } } label: {
+    var body: some View { SecretaryStatusReader { button($0) } }
+
+    private func button(_ status: SecretaryStatus) -> some View {
+        let look = store.secretaryLook
+        return Button { router.openAingStage() } label: {
             VStack(spacing: -5) {
                 SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 46, lively: look.lively)
+                    .opacity(lifted ? 0 : 1).animation(nil, value: lifted)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.center = CGPoint(x: $0.midX, y: $0.midY) }
                 Group {
                     if let thread { Text(thread).font(.footnote.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1) }
                     else { line(status) }
@@ -75,31 +113,25 @@ struct SecretaryStatusHeader: View {
         }
         .buttonStyle(.plain)
         .animation(.snappy(duration: 0.3), value: status)
-        .task(id: live) {
-            // 뜻이 넓은 글로 바뀔 때만 1초 뒤에: 진행판을 보다가 잠깐 생각하는 사이에 글이 깜박이지 않는다.
-            if live.generic, shown != nil { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return } }
-            shown = live
-        }
-        .onChange(of: store.selectedProjectID) { _, _ in shown = nil }
+        .onDisappear { anchor.center = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([store.currentProjectName, thread ?? ([status.who, status.text].compactMap { $0 }.joined(separator: ", "))].joined(separator: ". "))
-        .accessibilityHint(status.opensDecisions ? "기다리는 결재를 엽니다" : "요청판을 엽니다")
+        .accessibilityHint(AingStageText.hint(schedules: store.serverSchedules))
         .accessibilityAddTraits([.isButton, .updatesFrequently])
+        // 아잉이 화면을 그냥 닫으면 읽어 주기가 누른 자리로 돌아온다. 다른 화면으로 옮겨 가며 닫혔으면 그 화면에 둔다.
+        .accessibilityFocused($focused)
+        .onChange(of: router.aingStageReturns) { _, _ in focused = true }
     }
 
     private func line(_ status: SecretaryStatus) -> some View {
         HStack(spacing: 6) {
-            StatusDot(tone: tone(status.kind), pulsing: status.kind == .working, size: 7)
+            StatusDot(tone: status.tone, pulsing: status.kind == .working, size: 7)
             Text(status.text).font(.footnote.weight(.medium)).foregroundStyle(status.kind == .idle ? CE.ink2 : CE.ink)
                 .lineLimit(1).truncationMode(.tail)
                 .id(status.text).transition(.push(from: .bottom).combined(with: .opacity))
             if status.others > 0 { Text(verbatim: "+\(status.others)").font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(CE.ink3).fixedSize() }
         }
         .clipped()
-    }
-
-    private func tone(_ kind: SecretaryStatus.Kind) -> Tone {
-        switch kind { case .working: .live; case .waitsForMe: .attention; case .stuck: .danger; case .idle: .neutral }
     }
 }
 
@@ -206,7 +238,7 @@ struct SecretaryDrawer: ViewModifier {
     }
 
     /// 팀장·자료 하나를 연 화면에서는 시스템의 뒤로 밀기가 이 자리를 쓴다.
-    private var canSwipeOpen: Bool { !router.secretaryMenu && !router.secretaryDetailOpen }
+    private var canSwipeOpen: Bool { !router.secretaryMenu && !router.secretaryDetailOpen && router.aingStage == nil }
 
     private var panel: some View {
         ZStack(alignment: .leading) {

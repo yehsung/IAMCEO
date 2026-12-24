@@ -32848,17 +32848,6 @@
         }
       }
     },
-    "기다리는 결재를 엽니다" : {
-      "comment" : "0.3.4 iPhone 비서 대화 새 모양",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens the waiting decisions"
-          }
-        }
-      }
-    },
     "%@ 일하는 중" : {
       "comment" : "0.3.4 iPhone 비서 대화 새 모양",
       "localizations" : {
@@ -33767,6 +33756,193 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "View only · drag to see earlier output"
+          }
+        }
+      }
+    },
+    "뒤로" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        }
+      }
+    },
+    "지금 일" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now"
+          }
+        }
+      }
+    },
+    "예약" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled"
+          }
+        }
+      }
+    },
+    "%lld명이 일하는 중" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld working"
+          }
+        }
+      }
+    },
+    "예약한 일이 없어요" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing scheduled"
+          }
+        }
+      }
+    },
+    "예약 %lld건" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld scheduled"
+          }
+        }
+      }
+    },
+    "언제 무엇을 할지 대화에서 말하면 여기에 모여요" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say what to do and when in the chat, and it shows up here"
+          }
+        }
+      }
+    },
+    "지금 일과 예약을 봅니다" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows current work and schedules"
+          }
+        }
+      }
+    },
+    "지금 일을 봅니다" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows current work"
+          }
+        }
+      }
+    },
+    "나를 부르는 이름" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What to call me"
+          }
+        }
+      }
+    },
+    "모든 프로젝트의 비서가 이렇게 불러요" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistants in every project use this name"
+          }
+        }
+      }
+    },
+    "12자까지, 글자와 숫자로 적어 주세요" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use up to 12 letters or numbers"
+          }
+        }
+      }
+    },
+    "대표님" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CEO"
+          }
+        }
+      }
+    },
+    "안녕하세요, 대표님. 무엇을 도와드릴까요?" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi! How can I help?"
+          }
+        }
+      }
+    },
+    "안녕하세요, %@. 무엇을 도와드릴까요?" : {
+      "comment" : "0.4.0 비서가 나를 부르는 이름(아잉이 시트·설정)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi, %@. How can I help?"
+          }
+        }
+      }
+    },
+    "놓친 예약 %lld건" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld missed"
+          }
+        }
+      }
+    },
+    "켜진 예약이 없어요" : {
+      "comment" : "0.4.0 아잉이 화면(머리의 아잉이를 누르면 퍼지는 화면)",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No active schedules"
           }
         }
       }

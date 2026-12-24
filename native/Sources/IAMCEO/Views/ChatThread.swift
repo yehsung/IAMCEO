@@ -527,14 +527,13 @@ private struct ChatConversation: View {
               router.chatMessageID?.utf8.elementsEqual(id.utf8) == true,
               router.chatTarget.map({ Data($0.utf8) }) == targetMemberID.map({ Data($0.utf8) }) else { return }
         switch destination {
-        case .member(let memberID): router.openChat(memberID)
-        case .project, .owner: router.openChat(nil)
+        case .member(let memberID): router.openChat(memberID, messageID: id)
+        case .project, .owner: router.openChat(nil, messageID: id)
         case .team:
             guard let pm = store.secretaryPMID else { return }
-            router.openChat(pm)
+            router.openChat(pm, messageID: id)
         case .unknown: return
         }
-        router.chatMessageID = id
     }
 
     private func presentReset() {

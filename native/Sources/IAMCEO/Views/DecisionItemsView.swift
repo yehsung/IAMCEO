@@ -265,6 +265,7 @@ struct DecisionItemsOutline: View {
 
 /// 답한 항목의 한 줄: 고른 것과 메모. 비서가 옮긴 답이면 그렇게 밝힌다.
 private struct DecisionItemAnswerLine: View {
+    @Environment(AppStore.self) private var store
     let item: DecisionItem
     let text: String
     var body: some View {
@@ -276,7 +277,7 @@ private struct DecisionItemAnswerLine: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("답: \(text)")
             if item.answer?.answeredBy == "secretary" {
-                Text([String(localized: "비서가 대표님 말로 답함"), item.answer?.quote.map { "'\(plainOneLine($0))'" }].compactMap { $0 }.joined(separator: " · "))
+                Text([store.calling(String(localized: "비서가 대표님 말로 답함")), item.answer?.quote.map { "'\(plainOneLine($0))'" }].compactMap { $0 }.joined(separator: " · "))
                     .font(CEFont.meta).lineSpacing(CELeading.meta).fixedSize(horizontal: false, vertical: true)
             }
         }

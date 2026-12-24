@@ -425,8 +425,7 @@ struct RequestBoardList: View {
                         },
                         onTalk: {
                             if inSheet { router.requestBoardSheet = false }
-                            router.openChat(nil)
-                            router.focusComposer &+= 1
+                            router.move { router.openChat(nil); router.focusComposer &+= 1 }
                         })
             .id(request.id)
     }
@@ -471,7 +470,7 @@ struct RequestBoardRow: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(RequestBoardText.accessibility(request, now: Date()))
                 .accessibilityHint(expanded ? RequestBoardText.collapse : RequestBoardText.expand)
-                .help(RequestBoardText.stageHelp(request.stage))
+                .help(store.calling(RequestBoardText.stageHelp(request.stage)))
             if !isMac && request.stage == .blocked {
                 Button(String(localized: "\(SecretaryCharacter.name)에게 말하기"), action: onTalk)
                     .buttonStyle(RequestPillStyle(stretch: true))
@@ -696,10 +695,7 @@ struct RequestBoardColumn: View {
         .layoutProbe("request.column")
     }
 
-    private func refresh() {
-        guard let key = store.requestBoardReloadKey, let project = store.selectedProjectID else { return }
-        Task { await store.requestBoard.sync(store.api, projectID: project, key: key, force: true) }
-    }
+    private func refresh() { Task { await store.refreshRequestBoard() } }
 }
 
 /// 요청판 시트(iPhone·좁은 Mac 창).
@@ -719,7 +715,7 @@ struct RequestBoardSheet: View {
             #endif
         }
         #if os(iOS)
-        .refreshable { await refreshNow() }
+        .refreshable { await store.refreshRequestBoard() }
         .environment(\.systemSheet, true)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -728,11 +724,7 @@ struct RequestBoardSheet: View {
         .onChange(of: store.projectSecretary == nil) { _, off in if off { router.requestBoardSheet = false } }
     }
 
-    private func refresh() { Task { await refreshNow() } }
-    private func refreshNow() async {
-        guard let key = store.requestBoardReloadKey, let project = store.selectedProjectID else { return }
-        await store.requestBoard.sync(store.api, projectID: project, key: key, force: true)
-    }
+    private func refresh() { Task { await store.refreshRequestBoard() } }
 }
 
 /// Mac 대화 머리의 '요청판 n' 단추(모드 켜진 프로젝트, 보관함 아님). 칸이 보이면 눌린 모양, 막힘이 있으면 수 옆에 빨간 점.

@@ -378,6 +378,19 @@ extension APIClient: MessageHistoryService, ProjectManagementService, SyncServic
     func setSecretaryCharacter(projectID: String, character: String) async throws -> SecretaryModeResult {
         try await send("/api/projects/\(Self.segment(projectID))/secretary/character", method: "PUT", body: ["character": character])
     }
+    // 0.4.0 예약(capabilities.schedules). 옛 서버는 404 다.
+    func schedules(projectID: String) async throws -> ScheduleList {
+        try await request("/api/projects/\(Self.segment(projectID))/schedules")
+    }
+    /// 모든 프로젝트의 예약(Mac 설정).
+    func allSchedules() async throws -> ScheduleList { try await request("/api/schedules") }
+    /// 켜고 끄기와 시각. 그 사이 바뀌었으면 409 schedule_changed 에 지금 예약이 온다(APIError.changedSchedule).
+    func patchSchedule(id: String, request: SchedulePatchRequest) async throws -> ScheduleResult {
+        try await send("/api/schedules/\(Self.segment(id))", method: "PATCH", body: request)
+    }
+    func deleteSchedule(id: String) async throws -> ScheduleResult {
+        try await request("/api/schedules/\(Self.segment(id))", method: "DELETE")
+    }
     // B 묶음(설치 수명): 보관한 프로젝트 지우기와 프로젝트 내보내기. 옛 서버는 지우기에 405, 내보내기에 404 를 준다.
     func deleteProject(id: String) async throws -> ProjectDeleteResult {
         try await request("/api/projects/\(Self.segment(id))", method: "DELETE")

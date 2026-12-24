@@ -544,6 +544,8 @@ final class SampleServer: @unchecked Sendable {
             // 0.3.1: 결정 기록 지난 기록 읽기(쓰기는 샘플에서 받지 않는다: 501)와 비서가 답한 결재 다시 답하기.
             flags["decisionRecord"] = true
             flags["decisionReanswer"] = true
+            // 0.4.0: 부르는 이름.
+            flags["ownerAddress"] = true
             if items { flags["requestItems"] = true }
             value["capabilities"] = flags
             capabilities = value
@@ -946,6 +948,8 @@ final class SampleServer: @unchecked Sendable {
                     ranks[rank] = current
                 }
                 settings[key] = ranks
+            } else if key == "ownerAddress", value as? String == "" {
+                settings[key] = nil
             } else { settings[key] = value }
         }
         bootstrap["settings"] = settings

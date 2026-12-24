@@ -84,8 +84,7 @@ struct HomeView: View {
     }
 
     static func openReport(_ notice: MissingReportNotice, store: AppStore, router: Router) {
-        router.openChat(store.chatTarget(forMember: store.members.first { $0.id == notice.memberId }))
-        router.chatMessageID = notice.messageId
+        router.openChat(store.chatTarget(forMember: store.members.first { $0.id == notice.memberId }), messageID: notice.messageId)
     }
 
     static func openRuntime(router: Router, openSettings: () -> Void) {
@@ -616,7 +615,7 @@ struct HomeView: View {
         case .unassigned(let count): unassignedRows(count)
         case .failedMessage(let message):
             HStack(spacing: 8) {
-                HomeRowButton(bleedTrailing: false, action: { router.openChat(chatTarget(for: message.targetMemberId)); router.chatMessageID = message.id }) {
+                HomeRowButton(bleedTrailing: false, action: { router.openChat(chatTarget(for: message.targetMemberId), messageID: message.id) }) {
                     turnLine("exclamationmark.bubble", tint: CE.danger) {
                         Text(homePlainLine(message.body)).font(CEFont.rowTitle).foregroundStyle(CE.ink)
                             .lineSpacing(Self.rowTitleLeading).lineLimit(2).multilineTextAlignment(.leading)
@@ -1303,7 +1302,7 @@ struct HomeView: View {
             // 0.3.1(A13): 비서 모드 팀 소식의 PM 글은 'PM'.
             who = store.senderName(message); at = message.at; kind = String(localized: "\(messageKindLabel(message.kind)) 보고")
             badge = message.kind.isEmpty ? nil : (messageKindLabel(message.kind), Self.reportTone(message.kind))
-            action = { router.openChat(chatTarget(for: message.memberId)); router.chatMessageID = message.id }
+            action = { router.openChat(chatTarget(for: message.memberId), messageID: message.id) }
         case .file(let file):
             icon = fileKindIcon(file.kind); tint = CE.ink3
             title = file.title

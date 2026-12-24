@@ -20,8 +20,7 @@ struct ComposerAcceptedMessage {
 
     @MainActor func open(in router: Router) {
         router.memberID = nil
-        router.openChat(targetMemberID)
-        router.chatMessageID = messageID
+        router.openChat(targetMemberID, messageID: messageID)
     }
 }
 

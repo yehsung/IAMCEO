@@ -706,7 +706,8 @@ export class SecretaryFlows {
     let gathered = false;
     const message = this.store.transaction(() => {
       // '일부 끝'은 완료가 아니다: 팀 소식에도 알림으로 남긴다.
-      const message = this.store.createMessage({ projectId: project.id, memberId: pm.id, who: pm.name, kind: partial ? "알림" : kind, title: shown.title, body: shown.body, decisionId, fileId: shown.fileId });
+      // 칸을 적는다: 전환 앞에 올린 결재의 답을 처리하는 턴이면 PM 의 글은 대표 대화로 가는데, 이 기록은 비서가 말로 전하므로 두 번 보이지 않게 한다.
+      const message = this.store.createMessage({ projectId: project.id, memberId: pm.id, who: pm.name, kind: partial ? "알림" : kind, title: shown.title, body: shown.body, decisionId, fileId: shown.fileId, channel: "team" });
       // 배정 확인은 이 글을 PM 의 게시로 친다(대표 대신 비서에게 알렸으니 확인 글을 따로 남기지 않아도 된다).
       this.store.noteDelegationPost(pm.id, `${title}\n${body}`);
       // 0.3.1(T19): 값은 「」로 감싼다(역슬래시 따옴표를 비서가 옮기지 않게).

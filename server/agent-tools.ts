@@ -32,6 +32,7 @@ import { canonicalPath as realOrSelf, isInside, isSecretPath, rejectHardLink, SE
 import { textRef } from "../shared/server-text.ts";
 import { changeProjectRule, listProjectRules, RULE_REASON_MAX, RULE_TEXT_MAX } from "./project-rules.ts";
 import { isPm } from "./secretary.ts";
+import { staysLead } from "./secretary-carry.ts";
 import { assignNotes, sharedNotes, worktreeRosterFields } from "./flows/worktree-merge.ts";
 import { checkAssignRequest } from "./flows/secretary.ts";
 import { checkModes, type ItemArg, type ItemResultInput, manageItems, planItems, type RequestItemsArgs } from "./flows/checks.ts";
@@ -191,10 +192,10 @@ function requireOther(orch: Orchestrator, self: Member, ref: string): Member {
   return refuseSecretary(target);
 }
 
-/** 이 직원이 비서 모드의 PM 인가. 저장소가 비서 모드를 모르면(시험의 가짜 저장소) 아니다. */
+/** 이 직원이 비서 모드의 PM 인가. 저장소가 비서 모드를 모르면(시험의 가짜 저장소) 아니다. 비서 없던 때 받은 대표 글을 마치는 총괄은 아직 아니다(staysLead). */
 function pmOf(host: { store?: unknown } | undefined, member: Member): boolean {
-  const store = host?.store as Parameters<typeof isPm>[0] | undefined;
-  return member.kind === "conductor" && typeof store?.secretaryModeOn === "function" && isPm(store, member);
+  const store = host?.store as Store | undefined;
+  return member.kind === "conductor" && typeof store?.secretaryModeOn === "function" && isPm(store, member) && !staysLead(store, member);
 }
 
 /**

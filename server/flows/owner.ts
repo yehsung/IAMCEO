@@ -31,6 +31,8 @@ import { langsParam, textRef, type ServerTextParam } from "../../shared/server-t
 export interface OwnerFlowPort {
   readonly store: Store;
   readonly deliveryRecovery: DeliveryRecovery;
+  /** 0.4.0: 대표 글을 적기 바로 앞(거래 밖, 동기). 아직 비서로 옮기지 못한 프로젝트를 다시 해 본다. */
+  beforeMessage?(projectId: string): void;
   /** IAMCEO 데이터 폴더. 첨부를 직원별 inbox 폴더로 잇는다. */
   readonly home: string;
   /** 서버를 닫는 중이다. */
@@ -323,6 +325,7 @@ export class OwnerFlows {
     req = { ...req, text: stripControls(req.text) };
     const project = this.store.requireProject(projectId);
     this.port.requireActive(project);
+    if (!req.targetMemberId) this.port.beforeMessage?.(projectId);
     if (req.contextFileId && this.store.getFile(req.contextFileId)?.projectId !== projectId) throw new ApiError(400, "이 프로젝트의 자료가 아닙니다", "file_other_project");
     const attachments = (req.attachmentIds ?? []).map(id => this.store.getAttachment(id)).filter((a): a is Attachment => a !== null);
     const chosen = req.targetMemberId ? this.store.requireMember(req.targetMemberId) : null;

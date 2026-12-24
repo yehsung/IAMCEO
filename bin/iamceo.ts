@@ -229,6 +229,8 @@ export interface OpsRuntimeOptions {
   maintenanceDelayMs?: number;
   /** Close ingress immediately on a planned shutdown, even while recovery is awaiting I/O. */
   signal?: AbortSignal;
+  /** 시험용: 모든 프로젝트가 비서와 일하는 것으로 본다(server/secretary-adopt.ts 의 SECRETARY_ALWAYS). */
+  secretaryAlways?: boolean;
 }
 
 /** Owns every resource from the pre-DB lock through the last background write. */
@@ -277,13 +279,14 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
   options.signal?.addEventListener("abort", stopIngress, { once: true });
   try {
     const [{ Bus }, { openDb }, http, orchestration, { Store }, { PushStore }, { PushEventRecorder }, { PushWorker },
-      { createPushClient, serverPushRelayOptions }, { GlanceSender }, { BackupManager }, { StorageMaintenance, createStorageReferences }, { requireRestoreOutboundEnabled }] = await Promise.all([
+      { createPushClient, serverPushRelayOptions }, { GlanceSender }, { BackupManager }, { StorageMaintenance, createStorageReferences }, { requireRestoreOutboundEnabled }, { adoptAll }] = await Promise.all([
       import("../server/bus.ts"), import("../server/db.ts"), import("../server/http.ts"), import("../server/orchestrator.ts"),
       import("../server/store.ts"), import("../server/push/store.ts"), import("../server/push/events.ts"), import("../server/push/worker.ts"),
       import("../server/push/relay.ts"), import("../server/push/glance-sender.ts"), import("../server/backup.ts"), import("../server/storage-maintenance.ts"),
-      import("../server/restore.ts"),
+      import("../server/restore.ts"), import("../server/secretary-adopt.ts"),
     ]);
     const identity = await buildId();
+    const openedAt = Date.now();
     db = openDb(config.dbPath);
     requireRestoreOutboundEnabled(db, config.home);
     const { countQueries, readVitals, vitalsLine, workLine } = await import("../server/vitals.ts");
@@ -300,7 +303,11 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
       for (const receipt of store.listPendingOperations()) if (receipt.status === "pending") store.finishOperation({ ...receipt, status: "unknown",
         code: "restart_reconciliation_required", error: "서버 재시작 후 외부 효과 확인 필요" });
     });
-    orch = (options.createOrchestrator ?? orchestration.createOrchestrator)(config, store);
+    // 0.4.0: 비서 없이 쓰던 프로젝트를 비서와 일하게 옮긴다. DB 만 고치고 던지지 않는다(못 한 곳은 까닭을 적고 떠 있는 동안 다시 한다). 손님을 받거나 하던 일을 되살리기 앞이라야 옛 상태가 섞이지 않는다.
+    const always = options.secretaryAlways === undefined ? {} : { secretaryAlways: options.secretaryAlways };
+    const adoption = adoptAll({ store, home: config.home, dbPath: config.dbPath, since: openedAt, ...(options.secretaryAlways === undefined ? {} : { always: options.secretaryAlways }) });
+    orch = (options.createOrchestrator ?? orchestration.createOrchestrator)(config, store, { orchestrator: always });
+    if (orch.adoption) orch.adoption.startup = adoption;
     // TS private methods are ordinary properties at runtime; preserve this and the existing scheduler.
     // The runtime timer test guards this coupling to the onTick method name.
     const onTick = Reflect.get(orch, "onTick") as () => void;
@@ -367,8 +374,10 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
         vitalsTimer.unref();
       }, Math.max(0, options.maintenanceDelayMs ?? 120_000));
       maintenanceTimer.unref();
+      // 0.4.0: 방금 옮긴 프로젝트 가운데 최근에 쓰던 몇 곳의 비서를 하나씩 미리 띄운다(첫 답을 빠르게). 준비를 늦추지 않게 기다리지 않는다.
+      if (adoption.adopted.length) void orch.adoption?.warm();
     }
-    return { config, store, push, worker, server, backups, storage, startupMs, stop };
+    return { adoption, config, store, push, worker, server, backups, storage, startupMs, stop };
   } catch (error) {
     try { await stop(); } catch (cleanup) { throw new AggregateError([error, cleanup], "시작 및 정리 실패"); }
     throw error;

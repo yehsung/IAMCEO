@@ -135,6 +135,7 @@ import { checksBook, decisionTextCheck, normalizeChecks } from "./checks/book.ts
 import { DIGEST_DECISION_AWAY_MS, noteDecisionDigest, noteRequestDelivered, noteTodoDigest, secretaryBook } from "./secretary-book.ts";
 import { reminderTodoId } from "./stale-notices.ts";
 import { ownerName, pmLabelRef, stripInternalIds } from "./secretary.ts";
+import { answersCarried } from "./secretary-carry.ts";
 
 /**
  * status 가 그대로 HTTP 응답 코드가 되는 오류. 응답 몸은 `{ error: message, code, reason? }`.
@@ -4752,6 +4753,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     // 대표 글: 비서에게 보낸 글(받는 이 없음)은 대표 대화다. 비상구로 PM·팀장을 골라 보낸 글은 팀 소식에 둔다(그 PM·팀장의 답과 한 칸에 보이게).
     if (input.mine) return input.targetMemberId ? this.messageChannelFor(input.projectId, input.targetMemberId) : null;
     if (input.channel !== undefined) return input.channel;
+    // 0.4.0: 비서와 일하기 앞에 받은 대표 글의 답은 팀 소식이 아니라 대표 대화에 남는다(secretary-carry.ts).
+    if (answersCarried(this, input.projectId, input.memberId ?? input.about)) return null;
     return this.messageChannelFor(input.projectId, input.memberId ?? input.about);
   }
 

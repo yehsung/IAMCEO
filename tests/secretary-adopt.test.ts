@@ -1,5 +1,5 @@
 // 0.4.0 옛 기본 모드 없애기: 비서 없이 쓰던 서버를 비서와 일하는 서버로 옮기기(server/secretary-adopt.ts).
-// T 번호는 설계의 출시 조건 표다. 오케스트레이터·HTTP 에 이어 붙인 뒤에야 볼 수 있는 것은 끝에 todo 로 남긴다. 글은 모두 지어낸 것이다.
+// T 번호는 설계의 출시 조건 표다. HTTP·알림에 이어 붙인 뒤에야 볼 수 있는 것은 끝에 todo 로 남긴다. 글은 모두 지어낸 것이다.
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -697,16 +697,9 @@ test("T13 미리 띄우기: 최근에 말한 곳부터 많아야 셋, 하나씩.
   expect(warmOrder(f.store, ids, now)).toEqual(ids.slice(1, 4));
 });
 
-// 서버의 나머지(오케스트레이터·HTTP·지침·도구)에 이어 붙인 뒤에 채운다.
-test.todo("T3·T4 진짜 펌프로: 하던 턴의 답이 대표 대화에 한 번 남고 알림이 간다. 둘 다 받는 글이 없다");
-test.todo("T5 열린 결재에 전환 뒤 답하면 물은 팀장에게 한 번 간다");
-test.todo("T6 PM 이 전환 앞의 일을 대표에게 알리지 않으면 서버가 한 번 묻는다");
-test.todo("T7 첫 봉투에 대표의 지시·총괄의 답·할 일·진행판·열린 결재·규칙이 있다");
+// 서버의 나머지(비서 AI 고르기, HTTP, 알림)에 이어 붙인 뒤에 채운다. 옮기는 때와 그 뒤의 흐름은 secretary-adopt-flow.test.ts 가 본다.
 test.todo("T9 다섯 길(대표 글, 소식 묶음, 미리 띄우기, 재시작, 사용 한도 바꾸기)이 모두 띄우기 앞의 문을 지난다");
 test.todo("T10 되는 AI 가 없을 때 보낸 글 셋이 로그인 뒤 차례대로 한 번씩 간다");
-test.todo("T13 프로젝트 30개를 올려도 켜는 동안 뜬 세션이 0 이고, 소식이 한꺼번에 와도 하나씩 뜬다");
-test.todo("T14 쉬는 총괄은 한 번만 다시 열린다");
-test.todo("T19 conductor.extra.md 의 규칙이 PM 지침에 있고, 커밋은 예전처럼 묻는다");
+test.todo("T19 conductor.extra.md 의 규칙이 PM 지침에 있다");
 test.todo("T20·T21·T22·T23 출시된 앱의 읽기, 끄기 거절, 판 내리기, 예행");
 test.todo("T25 비서의 AI 가 없는 동안에도 완료·막힘·결재 알림이 온다");
-test.todo("T26 하던 턴의 총괄이 rule 을 부르면 적힌다");

@@ -63,7 +63,8 @@ export function refuseSecretaryOff(enabled: boolean, on = SECRETARY_ALWAYS): voi
 /** 아직 비서와 일하지 않는, 옮겨야 할 프로젝트인가. 본사와 보관한 프로젝트는 아니다. */
 function needsAdoption(store: Store, project: Project): boolean {
   if (project.isHq || project.archived || store.getConductor(project.id)?.kind === "root") return false;
-  return !store.secretaryModeOn(project.id) || !store.getSecretary(project.id);
+  // 처음부터 비서와 일하는 새 프로젝트의 비서는 첫 글이나 시작 단추가 띄운다.
+  return !store.secretaryModeOn(project.id) || !store.getSecretary(project.id) && adoptionOf(store, project.id)?.via !== "create";
 }
 
 /** 아직 옮기지 못한 프로젝트. 다시 해 볼 곳은 실패 기록이 아니라 이것으로 정한다: 디스크가 가득 차면 기록도 남지 않는다. */
@@ -130,7 +131,7 @@ function settleIntro(store: Store, adopted: readonly string[], seenBefore: boole
  * 다시 할 때는 앞에서 만든 사본을 쓴다. 보관함에서 꺼낼 때는 앞서 지켜 둔 사본에 그 프로젝트의 보관하던 모습이 그대로 있어 그것을 적는다.
  * 그런 사본이 없으면 새로 만든다. 거래 안에서 부르지 않는다(사본을 만들 수 없다).
  */
-export function adoptOne(port: AdoptPort & { dbPath: string }, projectId: string, via: SecretaryAdoption["via"]): boolean {
+export function adoptOne(port: AdoptPort & { dbPath: string }, projectId: string, via: "upgrade" | "unarchive"): boolean {
   if (!always(port)) return false;
   const { store } = port, now = port.now?.() ?? Date.now(), project = store.getProject(projectId);
   if (!project || !needsAdoption(store, project)) return true;
@@ -141,6 +142,23 @@ export function adoptOne(port: AdoptPort & { dbPath: string }, projectId: string
   if (tryAdopt(port, projectId, via, backup) !== null) return false;
   if (via === "upgrade") settleIntro(store, [projectId], seenBefore);
   return true;
+}
+
+/**
+ * 새 프로젝트를 만든 바로 뒤: 처음부터 비서와 일한다. 옮길 것이 없으므로 사본도 첫 인사도 없고, 새 프로젝트의 처음 값(브리핑, 제안, 커밋)도 건드리지 않는다.
+ * 비서의 AI 는 총괄의 것으로 적어 둔다. 던지지 않는다: 못 했으면 30초 점검이 옛 프로젝트처럼 옮긴다.
+ */
+export function adoptNew(port: AdoptPort, projectId: string): void {
+  if (!always(port)) return;
+  const { store } = port;
+  try {
+    store.transaction(() => {
+      if (!needsAdoption(store, store.requireProject(projectId))) return;
+      if (!store.secretaryModeOn(projectId)) store.setSecretaryMode(projectId, { enabled: true, cli: chooseSecretaryAi(readSecretaryAiTrace(store, projectId)) });
+      const record: SecretaryAdoption = { at: new Date(port.now?.() ?? Date.now()).toISOString(), via: "create", before: null, leadId: null, carried: [], carriedDecisions: [], greetingId: null, backup: null };
+      saveSetting(store, ADOPTION_KEY, { ...settingObject(store, ADOPTION_KEY), [projectId]: record });
+    }, "immediate");
+  } catch (e) { console.warn(`[비서 전환] ${projectId}: 새 프로젝트를 비서와 시작하지 못했습니다. 뒤에 다시 합니다:`, message(e)); }
 }
 
 /** 이 서버에서 전환 말고 다른 길로 비서를 써 봤는가: 켜 둔 프로젝트가 있거나, 비서가 세션을 연 적이 있다. */
@@ -203,15 +221,15 @@ function adopt(port: AdoptPort, projectId: string, via: SecretaryAdoption["via"]
   const moved = new Set(lead ? moveQueued(port, lead, secretary) : []);
   step(5);
 
-  // 6. 안내. 아무도 깨우지 않는다.
-  noteSecretaryModeChange(store, projectId, true);
-  if (lead && (lead.origin === "manual" || lead.sessionId || lead.paneId)) store.enqueue({ projectId, memberId: lead.id, kind: "system", text: LEAD_NOTICE, wake: false });
-  step(6);
-
-  // 7. 처음 값. 대표가 이미 고른 칸은 두고, 말없이 켜지면 놀랄 것만 끈다.
+  // 6. 처음 값. 대표가 이미 고른 칸은 두고, 말없이 켜지면 놀랄 것만 끈다. 아래의 안내가 이 값(커밋)을 읽는다.
   const flows = settingObject(store, PROJECT_FLOW_KEY), flow = flows[projectId] && typeof flows[projectId] === "object" ? flows[projectId] as Record<string, unknown> : {};
   saveSetting(store, PROJECT_FLOW_KEY, { ...flows, [projectId]: { briefing: false, suggestions: false, commitWithoutAsking: false, ...flow } });
   openers(store).skipPassed(projectId);
+  step(6);
+
+  // 7. 안내. 아무도 깨우지 않는다.
+  noteSecretaryModeChange(store, projectId, true);
+  if (lead && (lead.origin === "manual" || lead.sessionId || lead.paneId)) store.enqueue({ projectId, memberId: lead.id, kind: "system", text: LEAD_NOTICE, wake: false });
   step(7);
 
   // 8. 첫 인사. 지난 대화가 없는 프로젝트에는 남기지 않는다(처음 쓰는 사람의 화면이 그대로 나온다).

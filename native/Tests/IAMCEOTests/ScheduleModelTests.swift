@@ -61,6 +61,15 @@ final class ScheduleModelTests: XCTestCase {
         XCTAssertEqual(sent, ["expectedRevision": 1, "state": "paused"] as NSDictionary)
     }
 
+    /// 놓친 예약이나 멈춘 예약만 있는데 '없다'고 하지 않는다.
+    func testScheduleTitleNeverHidesMissedOnes() {
+        XCTAssertEqual(AingStageText.scheduleTitle(nil), "예약한 일이 없어요")
+        XCTAssertEqual(AingStageText.scheduleTitle(ProjectSchedules(active: 2)), "예약 2건")
+        XCTAssertEqual(AingStageText.scheduleTitle(ProjectSchedules(missed: 1)), "놓친 예약 1건")
+        XCTAssertEqual(AingStageText.scheduleTitle(ProjectSchedules(active: 2, missed: 1)), "예약 2건 · 놓친 예약 1건")
+        XCTAssertEqual(AingStageText.scheduleTitle(ProjectSchedules(revision: 3)), "켜진 예약이 없어요", "멈춘 예약이 남아 있을 수 있다")
+    }
+
     /// 옛 서버: 새 칸은 모두 없고, 틀린 모양이어도 나머지를 읽는다.
     func testNewFieldsAreOptional() throws {
         let old = try decode(Project.self, #"{"id":"p","name":"가"}"#)

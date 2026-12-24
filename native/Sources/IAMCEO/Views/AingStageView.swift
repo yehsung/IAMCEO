@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 // 0.4.0 아잉이 화면의 안쪽(전환은 AingStageHost): 지금 무엇을 하는지, '지금 일'과 '예약'.
@@ -9,7 +8,14 @@ enum AingStageText {
     static var schedules: String { String(localized: "예약") }
     static func team(_ count: Int) -> String { String(localized: "\(count)명이 일하는 중") }
     static var noSchedules: String { String(localized: "예약한 일이 없어요") }
-    static func scheduleCount(_ count: Int) -> String { String(localized: "예약 \(count)건") }
+    /// 예약의 수. 놓친 것이 있으면 함께 말한다. 서버는 멈춘 예약의 수를 싣지 않으므로, 예약을 만든 적이 있으면(`summary` 가 있으면)
+    /// 둘 다 0 이어도 '없다'고 하지 않는다.
+    static func scheduleTitle(_ summary: ProjectSchedules?) -> String {
+        guard let summary else { return noSchedules }
+        let parts = [summary.active > 0 ? String(localized: "예약 \(summary.active)건") : nil,
+                     summary.missed > 0 ? String(localized: "놓친 예약 \(summary.missed)건") : nil].compactMap { $0 }
+        return parts.isEmpty ? String(localized: "켜진 예약이 없어요") : parts.joined(separator: " · ")
+    }
     static var scheduleHint: String { String(localized: "언제 무엇을 할지 대화에서 말하면 여기에 모여요") }
     /// 머리의 아잉이를 누르면 무엇이 열리는지(읽어 주기).
     static func hint(schedules: Bool) -> String {
@@ -17,6 +23,7 @@ enum AingStageText {
     }
 }
 
+#if os(iOS)
 /// `progress` 는 펼친 정도다. 움직이는 동안 매 프레임 바뀌지만 여기서는 투명도에만 쓴다. 안쪽 뷰는 받는 값이 그대로라 다시 셈하지 않는다.
 struct AingStageView: View {
     let layout: AingStageLayout
@@ -147,8 +154,7 @@ struct AingStageDecisions: View {
 private struct AingStageSchedules: View {
     @Environment(AppStore.self) private var store
     var body: some View {
-        let count = store.projectSchedules?.active ?? 0
-        EmptyTile(icon: "calendar.badge.clock", title: count > 0 ? AingStageText.scheduleCount(count) : AingStageText.noSchedules, detail: AingStageText.scheduleHint)
+        EmptyTile(icon: "calendar.badge.clock", title: AingStageText.scheduleTitle(store.projectSchedules), detail: AingStageText.scheduleHint)
     }
 }
 #endif

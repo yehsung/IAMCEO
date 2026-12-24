@@ -9,6 +9,8 @@ Only changes that matter to users, by version. The full history is in `git log`.
 
 ### 0.4.0 — 준비 중
 
+- **앱 아이콘을 새로 만들었습니다(iPhone, Mac).** 아잉이가 명령 창 기호가 뜬 검은 판을 얼굴 앞에 대고 있습니다.
+
 비서와 일하기
 
 - **비서(아잉이)를 누르면 화면 가득 커집니다(iPhone, 비서 모드).** 지금 하는 일, 기다리는 결재, 막히거나 진행 중인 요청을 한 화면에서 보고 그 자리에서 답합니다.
@@ -357,6 +359,8 @@ iPhone 앱은 2026-11-11에 App Store에 나왔습니다.
 ## English
 
 ### 0.4.0 — In progress
+
+- **New app icon (iPhone and Mac).** Aing holds up a big black board with a command prompt on it.
 
 Working with the assistant
 

@@ -6,7 +6,6 @@
 //
 // store.ts 가 이 파일을 부르므로 Store 는 타입으로도 쓰지 않는다.
 import { isServerTextCode, josaKo, SERVER_TEXTS, titleCodeOf, type ServerTextRef } from "../shared/server-text.ts";
-import type { Member } from "../shared/types.ts";
 import { cleanText } from "./text.ts";
 
 export const OWNER_ADDRESS_MAX = 12;
@@ -25,9 +24,6 @@ export function parseOwnerAddress(raw: unknown): string | null | undefined {
   if (Array.from(name).length > OWNER_ADDRESS_MAX || name !== cleanText(name) || !ALLOWED.test(name) || !/\p{L}/u.test(name) || name.includes("  ")) return undefined;
   return RESERVED.has(name.normalize("NFKC").replace(/ /g, "").toLowerCase()) ? undefined : name;
 }
-
-/** 대표에게 직접 말하는 세션인가(이름을 지침으로 받는다). PM·팀장은 대표에게 직접 말하지 않는다. */
-export function callsOwner(member: Pick<Member, "kind">): boolean { return member.kind === "secretary"; }
 
 const calls = (name: string): string => `「${name}」${josaKo(name, "이") === `${name}이` ? "이라고" : "라고"}`;
 

@@ -11,6 +11,7 @@ import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemAnswers, parseItems, partialAnswerOf, RISKY_DECISION, type NewDecisionItem } from "../decision-items.ts";
+import { talksAsSecretary } from "../hq-secretary.ts";
 import { serverCards } from "../server-cards.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, teamFacing, unresolvedReportLine } from "./secretary.ts";
@@ -18,6 +19,7 @@ import { isPm, stripInternalIds } from "../secretary.ts";
 import { isSecretaryAnswer, memoryForAnswer, newsLinks, replyTarget, secretaryAnswerText, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { assignedText, assignItemNotes, assignItems, checkPost, type ItemArg, type ItemPlan, type ItemResultInput, itemsForInstruction, openMemoItems, planItems, savePostAnswers } from "./checks.ts";
 import { ownerWrote } from "../review-notes.ts";
+import { ownerMessageSource } from "../schedule-consent.ts";
 import { checkAskLater, ownerTextAsk, type OwnerTextArg, reviewPostText, saveTextReview } from "./text-checks.ts";
 import { doneReportLine, doneSnapshot, doneUncommittedNote, recordDone } from "./worktree-merge.ts";
 
@@ -497,7 +499,7 @@ export class MemberFlows {
     ctx.wantParallel = input.parallel === true || ctx.wantParallel === true;
     return this.store.transaction(() => {
       // 0.3.5: 맡기는 항목을 적고 지시 끝에 [맡은 항목] 을 붙인다(항목이 없으면 지시 글은 그대로다).
-      const { items, text: assigned } = itemsForInstruction(this.store, input.by, input.plan);
+      const { items, text: assigned } = itemsForInstruction(this.store, input.by, input.plan, input.quote?.source);
       const delivery = this.store.enqueue({
         projectId: target.projectId,
         memberId: target.id,
@@ -590,7 +592,7 @@ export class MemberFlows {
     for (let page = 0; page < QUOTE_SCAN_PAGES; page++) {
       const messages = this.store.listMessageBodies(projectId, { before, limit: 500 });
       const found = [...messages].reverse().find((m) => m.mine && ownerWrote(this.store.db, m, matches));
-      if (found) return { id: found.id, text: found.body, at: found.at, ...this.pickedBy(projectId, found.id) };
+      if (found) return { ...ownerMessageSource(this.store.db, found, quote), ...this.pickedBy(projectId, found.id) };
       if (messages.length < 500) return null;
       before = messages[0]!.at;
     }
@@ -678,6 +680,13 @@ export class MemberFlows {
           ...(choices.length ? { choices } : {}), ...(memory ? { memory } : {}) };
       }
     }
+    // 0.4.0: 본사 비서의 글도 내부 번호를 지우고 어느 대표 글의 답인지 잇는다. 비서 대화의 나머지 규칙은 쓰지 않는다.
+    if (member.kind === "root" && talksAsSecretary(this.store, member)) {
+      const title = stripInternalIds(input.title), body = stripInternalIds(input.body ?? "");
+      idsRemoved = title.removed + body.removed;
+      if (idsRemoved) input = { ...input, title: title.text || input.title, body: body.text };
+      secretaryLinks = { replyTo: replyTarget(this.store, turnDeliveries(this.store, member.id)) };
+    }
     // 0.3.1(재실측 문제 15): 비서 모드 PM 의 글은 팀 소식 칸에 남는다. 자료 id 는 자료 이름 「…」과 칩으로, 그 밖의 내부 번호는 지운다(꺼진 프로젝트 총괄은 글자 그대로).
     let pmFileId: string | null = null;
     if (isPm(this.store, member)) {
@@ -706,8 +715,8 @@ export class MemberFlows {
       if (member.kind === "secretary") {
         // 검토 뒤(flows-6): 결재 카드·소식 post 는 요청의 답 글로 잇지 않는다(요청 카드가 엉뚱한 말풍선 아래 붙었다). 뒤의 답 글이 잇는다.
         if (isSecretaryAnswer(message)) linkSecretaryReply(this.store, member, message.id);
-        if (idsRemoved) this.store.appendActivity(member.id, "system", textRef("activity.internal_ids_removed", { count: String(idsRemoved) }));
       }
+      if (idsRemoved) this.store.appendActivity(member.id, "system", textRef("activity.internal_ids_removed", { count: String(idsRemoved) }));
       this.store.saveReportReferences(member.projectId, { sourceMessageId: message.id, fileIds: files.map(file => file.id), decisionIds: input.decisionId ? [input.decisionId] : [], authoredAt: message.at, sequence: this.store.boardRevision(member.projectId), correctsMessageId: input.correctsMessageId ?? null });
       // 0.3.0: 비서에게는 ask 가 없다(대표와 말하며 결재는 decision_answer·앱으로). 결재 카드를 올리라는 안내를 하지 않는다.
       if (member.kind !== "secretary" && this.missingApprovalCard(member, input)) {
@@ -914,6 +923,7 @@ export class MemberFlows {
       if (!raw) throw new ApiError(400, "decided 로 닫으려면 user_quote 에 대표가 정한 말을 글자 그대로 실어야 합니다. 대표가 아직 정하지 않았으면 닫지 마세요", "decision_close_quote_required");
       const source = this.findQuoteSource(member.projectId, raw);
       if (!source) throw new ApiError(409, "인용을 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 정하지 않았으면 그대로 두세요", "decision_close_quote_not_found");
+      if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 대표가 이 일을 정한 다른 문장을 인용하거나 결재를 그대로 두세요`, "scheduled_quote_not_answer");
       if (quoteNeedsContext({ text: raw, verified: true, source })) throw new ApiError(409, "버튼 글이나 아주 짧은 글은 이 결재를 정했다는 근거가 못 되어 닫지 않았습니다. 대표가 이 일을 정한 문장을 인용하세요", "decision_close_quote_weak");
       quote = normalizeSpace(raw);
       sourceId = source.id;
@@ -935,7 +945,7 @@ export class MemberFlows {
         // 인용은 그 대표 글에 글자 그대로 있어야 한다. 지시에 '사용자 요청(원문, 서버 확인)'으로 실린다(obsolete 로 닫을 때는 위 대조를 거치지 않는다).
         const cited = input.userQuote?.trim() ? normalizeQuote(input.userQuote) : null;
         if (cited !== null && !(cited && ownerWrote(this.store.db, source, text => quoteMatches(text, cited)))) throw new ApiError(409, "user_quote 를 source_message_id 의 대표 글에서 찾지 못해 닫지 않았습니다. 대표가 쓴 문장을 그대로 싣거나 user_quote 를 빼세요", "follow_up_mismatch");
-        evidence = { text: cited ?? source.body, verified: true, source: { id: source.id, text: source.body, at: source.at } };
+        evidence = { text: cited ?? source.body, verified: true, source: ownerMessageSource(this.store.db, source, cited ?? undefined) };
         this.refuseOwnerDirectRepeat(target, evidence);
       }
     }

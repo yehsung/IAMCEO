@@ -405,7 +405,9 @@ export async function awaitDoneTurnEnd(ctx: MergeCtx, lead: Member, input: TeamM
 function judgeBasis(ctx: MergeCtx, lead: Member, wt: WorktreeRecord, input: TeamMergeInput): MergeBasis {
   const { store } = ctx;
   const mode = store.getWorktreeMode(lead.projectId);
-  const quote = input.userQuote?.trim() ? ctx.host.findQuoteSource?.(lead.projectId, input.userQuote) ?? null : null;
+  const found = input.userQuote?.trim() ? ctx.host.findQuoteSource?.(lead.projectId, input.userQuote) ?? null : null;
+  // 0.4.0: 되풀이로 들어온 글과 예약의 원래 글은 반영의 근거가 아니다(요청의 근거 글이어도).
+  const quote = found?.limit ? null : found;
   const requests = isPm(store, lead) ? linkedRequests(store, wt) : [];
   const dropped = requests.filter(r => r.stage === "dropped");
   const quoteAt = quote?.at ? Date.parse(quote.at) : NaN;

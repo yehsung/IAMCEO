@@ -13,6 +13,7 @@ import { sanitizeName } from "../files.ts";
 import { HOLD_NOTES } from "../hold-codes.ts";
 import { reviewBody, reviewCode, reviewCount, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
 import { josa } from "../roles.ts";
+import { refreshScheduled, scheduledContext } from "../schedule-runs.ts";
 import { serverCards } from "../server-cards.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { stripControls } from "../text.ts";
@@ -275,9 +276,14 @@ export class OwnerFlows {
     return this.store.requireMessage(current.id);
   }
 
+  /** 0.4.0: 줄에서 기다린 예약 글을 보내기 바로 앞에서 지금에 맞게 고친다(늦은 만큼, 그 사이 지운 것). */
+  refreshScheduled(member: Member, fresh: Delivery[]): Delivery[] {
+    return refreshScheduled(this.store, fresh, message => formatUserMessage(message.body, this.attachmentsFor(member, message.attachments), message.id, false, this.store.secretaryModeOn(message.projectId)) + this.messageContext(message));
+  }
+
   /** 대표 말이 아닌 자료를 전달 글 끝에 붙인다. copy 는 총괄에게 보내는 알림 사본: 의견을 단 코드 대신 개수만 적는다. */
   private messageContext(message: Message, copy = false): string {
-    const review = copy ? reviewCount(this.store.db, message.id) : reviewCode(this.store.db, message.id);
+    const review = copy ? reviewCount(this.store.db, message.id) : scheduledContext(this.store, message) + reviewCode(this.store.db, message.id);
     if (!message.contextFileId) return review;
     const file = this.store.getFile(message.contextFileId);
     return file && file.projectId === message.projectId ? `\n[시스템 자료 맥락 · 대표 원문 아님]\n대표가 보던 자료: ${file.title.replace(/[\r\n]+/g, " ")} (${file.id})${review}` : review;
@@ -296,10 +302,14 @@ export class OwnerFlows {
     const target = chosen ?? owner ?? (this.store.secretaryModeOn(projectId) ? this.store.getConductor(projectId) : null);
     this.store.requireReachable(projectId, target);
     const review: ReviewNote = { source: req.source, scope: req.scope, key: req.key, ...(req.note ? { note: req.note } : {}), items: lines };
-    return this.sendUserMessage(projectId, { id: req.id, text: reviewBody(this.store, review), targetMemberId: target?.id ?? null }, review);
+    return this.sendUserMessage(projectId, { id: req.id, text: reviewBody(this.store, review), targetMemberId: target?.id ?? null }, { review });
   }
 
-  async sendUserMessage(projectId: string, req: SendMessageReq, review?: ReviewNote): Promise<Message> {
+  /**
+   * 대표 글을 적고 받는 이에게 넣는다. review 는 코드 줄에 단 의견(S4), scheduled 는 예약으로 들어온 글(0.4.0): record 는 글을 적은 바로 뒤, 같은 거래 안에서 불린다.
+   * 첫 await 앞까지 동기다: 예약의 틱이 이 성질에 기대어 같은 시각을 두 번 넣지 않는다(tests/schedules.test.ts).
+   */
+  async sendUserMessage(projectId: string, req: SendMessageReq, opts: { review?: ReviewNote; scheduled?: { record(messageId: string): void } } = {}): Promise<Message> {
     // D5-10: 대표 글에 섞인 제어문자(백스페이스 등)는 저장 전에 지운다(http 도 먼저 지운다. 다른 길로 와도 같게).
     req = { ...req, text: stripControls(req.text) };
     const project = this.store.requireProject(projectId);
@@ -317,7 +327,8 @@ export class OwnerFlows {
     const { value: message, deliveries } = this.store.withDeliveryIntents(() => {
       const message = this.store.createMessage({ id: req.id, projectId, mine: true, who: "나", kind: "나", body: req.text,
         targetMemberId: target?.id ?? null, targetName: target?.name ?? null, attachments, contextFileId: req.contextFileId, delivery: "queued" });
-      if (review) saveReview(this.store.db, message.id, projectId, review);
+      if (opts.review) saveReview(this.store.db, message.id, projectId, opts.review);
+      opts.scheduled?.record(message.id);
       if (!recipient && project.runnerEnabled) {
         // 비서 모드인데 비서가 없으면 비서를 띄운다(총괄이 없을 때 총괄을 띄우는 것과 같은 모양).
         const spawn = secretaryMode ? this.port.beginSecretary!(project, true) : this.port.beginConductor(project, true);
@@ -342,7 +353,8 @@ export class OwnerFlows {
     });
     if (booting) void (booting as Promise<void>).catch(e => console.warn(`${project.name} ${secretaryMode ? "비서를" : "총괄을"} 띄우지 못했습니다:`, (e as Error).message));
     // 0.3.2(N3): 비서에게 전달하기 전에 멈춘다(비서가 받는 판 요약에 '취소'가 보이게). 못 하면 예전처럼 비서가 정한다.
-    if (secretaryMode && recipient && !booting) {
+    // 0.4.0: 예약으로 들어온 '취소해'는 그때 한 말이 아니라 바로 취소하지 않는다.
+    if (secretaryMode && recipient && !booting && !opts.scheduled) {
       try { void this.port.quickCancel?.(recipient, message)?.catch(e => console.warn(`${project.name} 바로 취소하지 못했습니다:`, (e as Error).message)); }
       catch (e) { console.warn(`${project.name} 바로 취소하지 못했습니다:`, (e as Error).message); }
     }

@@ -66,7 +66,7 @@ export function isPrepTurn(d: Pick<Delivery, "kind" | "text">): boolean {
   return d.kind === "system" && d.text === PREP_TURN_TEXT;
 }
 /** 0.3.1(C2): 비서가 부르면 '이 턴에 대답했다'로 치는 도구. */
-const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule"]);
+const SECRETARY_ACT_TOOLS: ReadonlySet<string> = new Set(["post", "request", "decision_answer", "rule", "schedule"]);
 /** 0.3.1(R1): 비서 도구 → 답 상태의 '하는 일'(doing). post 는 답이라 답함으로 넘어간다(doing 이 없다). 목록에 없는 도구는 하는 일을 바꾸지 않는다. */
 const SECRETARY_DOING: Readonly<Record<string, SecretaryDoing>> = { board: "checking", requests: "checking", request: "handing", decision_answer: "deciding", rule: "recording" };
 /**
@@ -186,11 +186,16 @@ export class SecretaryTurns {
    * post 로 말했으면 answeredAt(꼬리 끊기). 비서가 아니거나 턴이 없으면 그대로 부른다.
    */
   async trackSecretaryTool(member: Member, name: string, args: Record<string, unknown>, run: () => Promise<AgentToolResult>): Promise<AgentToolResult> {
-    if (member.kind !== "secretary") return run();
+    if (member.kind !== "secretary") {
+      // 0.4.0: 본사 비서는 '하는 일'만 적는다. 비서 턴의 다른 규칙은 없다(적어 둔 활동이 없는 세션이면 아무 일도 없다).
+      if (!this.secretaryActivity.has(member.id)) return run();
+      this.noteSecretaryTool(member.id, name, args, true);
+      try { return await run(); } finally { this.noteSecretaryTool(member.id, name, args, false); }
+    }
     const current = this.secretaryTurn(member.id);
     // 재실측 문제 14: 준비 턴(대표 말 아님)에는 대답 도구를 부르지 않는다. 준비 턴 글이 대표 칸에 남지 않게 서버가 막는다.
     if (current?.state.prep && SECRETARY_ACT_TOOLS.has(name)) return { text: "준비 턴입니다. 도구를 부르지 말고 '네' 한 마디로 끝내세요.", isError: true };
-    const acts = SECRETARY_ACT_TOOLS.has(name) && !(name === "post" && args.report_id !== undefined) && !(name === "rule" && args.action === "list");
+    const acts = SECRETARY_ACT_TOOLS.has(name) && !(name === "post" && args.report_id !== undefined) && !((name === "rule" || name === "schedule") && args.action === "list");
     if (current) {
       current.state.toolsInFlight++; current.state.lastToolAt = Date.now(); if (acts) current.state.acting++;
       // 3차 실측 N7: 답한 뒤에 부른 도구다(모델이 아직 일한다). 꼬리 끊기가 모델 왕복 창을 둔다(tailCutDue).
@@ -234,7 +239,7 @@ export class SecretaryTurns {
    */
   beginSecretaryActivity(member: Member, turn: SecretaryTurn): void {
     this.endSecretaryActivity(member.id);
-    if (this.port.closed() || turn.kind !== "work" || !turn.secretary || turn.secretary.prep) return;
+    if (this.port.closed() || turn.kind !== "work" || member.kind === "secretary" && (!turn.secretary || turn.secretary.prep)) return;
     const gemini = member.cli === "gemini";
     const entry: SecretaryActivity = { turn, doing: null, thinking: !gemini, invokedAt: null, lastAt: Date.now(), inFlight: 0, watch: null, poll: null, slowTimer: null, emitTimer: null, lastEmit: 0 };
     this.secretaryActivity.set(member.id, entry);
@@ -286,10 +291,20 @@ export class SecretaryTurns {
     entry.lastAt = Date.now();
     entry.inFlight = Math.max(0, entry.inFlight + (start ? 1 : -1));
     if (start) {
-      // rule(list)·post(report_id) 는 보기만 한다(진행판 보기와 같은 '확인하는 중').
-      const doing = (name === "rule" && args.action === "list") || (name === "post" && args.report_id !== undefined) ? "checking" : SECRETARY_DOING[name];
+      // rule(list)·post(report_id)·schedule(list) 는 보기만 한다(진행판 보기와 같은 '확인하는 중').
+      const doing = ((name === "rule" || name === "schedule") && args.action === "list") || (name === "post" && args.report_id !== undefined) ? "checking" : SECRETARY_DOING[name];
       if (doing) entry.doing = doing;
     }
+    this.scheduleSecretarySlow(memberId, entry);
+    if (this.secretaryActivityKey(entry) !== before) this.bumpSecretaryActivity(memberId, entry);
+  }
+
+  /** 0.4.0: 본사 비서가 IAMCEO 도구 밖에서 일했다(명령·파일). 비서와 달리 일을 직접 하므로 이것도 활동으로 센다. */
+  noteHqWork(memberId: string): void {
+    const entry = this.liveSecretaryActivity(memberId);
+    if (!entry) return;
+    const before = this.secretaryActivityKey(entry);
+    entry.lastAt = Date.now();
     this.scheduleSecretarySlow(memberId, entry);
     if (this.secretaryActivityKey(entry) !== before) this.bumpSecretaryActivity(memberId, entry);
   }

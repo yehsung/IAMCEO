@@ -14,7 +14,7 @@ const pad = (n: number, size = 2): string => String(n).padStart(size, "0");
 // ---- 날짜(YYYY-MM-DD). 셈은 그 날짜의 UTC 0시로 한다 ----
 const dayMs = (date: string): number => Date.parse(`${date}T00:00:00Z`);
 const dateOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-const addDays = (date: string, days: number): string => dateOf(dayMs(date) + days * DAY_MS);
+export const addDays = (date: string, days: number): string => dateOf(dayMs(date) + days * DAY_MS);
 /** 월요일이 1, 일요일이 7. */
 const weekdayOf = (date: string): number => new Date(dayMs(date)).getUTCDay() || 7;
 const lastDayOf = (date: string): number => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).getUTCDate();
@@ -41,6 +41,11 @@ export function isTimeZone(zone: string): boolean {
 export function localAt(ms: number, zone: string): { date: string; time: string } {
   const at = Object.fromEntries(clockOf(zone).formatToParts(ms).map(part => [part.type, part.value]));
   return { date: `${pad(Number(at.year), 4)}-${at.month}-${at.day}`, time: `${at.hour}:${at.minute}` };
+}
+/** AI 에게 주는 글의 때: 12-25(금) 09:00. 모르는 시간대면 UTC 로 적는다. */
+export function stampText(ms: number, zone: string): string {
+  const { date, time } = localAt(ms, isTimeZone(zone) ? zone : "UTC");
+  return `${date.slice(5)}(${"일월화수목금토"[weekdayOf(date) % 7]}) ${time}`;
 }
 const wallMs = (date: string, time: string): number => Date.parse(`${date}T${time}:00Z`);
 /** 그 순간 그 시간대가 UTC 보다 얼마나 앞서는가(분까지). */

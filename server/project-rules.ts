@@ -19,13 +19,16 @@
 //   모드를 켜지 않은 프로젝트의 행·지침·알림·내보내기는 예전과 같다.
 // 표는 db.ts PROJECT_RULES_TABLES(판 번호를 올리지 않는 보조 표)다.
 import type { Database } from "bun:sqlite";
+import { ERROR_CODES } from "../shared/error-codes.ts";
 import { langsParam, textRef } from "../shared/server-text.ts";
 import type { Delivery, Member, OwnerRule, OwnerRuleWriteReq, OwnerRuleWriteResult, ProjectRuleRemoveResult, ProjectRulesList } from "../shared/types.ts";
 import { ensureProjectRules, newId, nowIso, PROJECT_RULE_DECISION_COLUMNS, PROJECT_RULE_RECORD_COLUMNS } from "./db.ts";
 import { formatSystem, normalizeQuote, normalizeSpace, quotedInline, quoteMatches, quoteNeedsContext, type QuoteSource } from "./delivery-text.ts";
 import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
-import { callsOwner, ownerAddressNotice } from "./owner-address.ts";
+import { talksAsSecretary } from "./hq-secretary.ts";
+import { ownerAddressNotice } from "./owner-address.ts";
 import { ownerWrote } from "./review-notes.ts";
+import { ownerMessageSource } from "./schedule-consent.ts";
 import { ApiError, type Store } from "./store.ts";
 import { isPm, PM_TELL_OWNER, pmDirectNotice, secretaryModeWorkerNotice } from "./secretary.ts";
 import { secretaryBook } from "./secretary-book.ts";
@@ -323,6 +326,11 @@ export type RuleChange =
   | { action: "add"; text: string; userQuote?: string; sourceMessageId?: string; kind?: RuleEntryKind; reason?: string | null; supersedes?: string | null; requestId?: string | null }
   | { action: "remove"; id: string; userQuote?: string; sourceMessageId?: string };
 
+/** 0.4.0: 예약한 말은 그 시각의 할 일이지 늘 지킬 결정이 아니다. */
+function refuseScheduled(source: QuoteSource): void {
+  if (source.scheduled) throw new ApiError(409, `${ERROR_CODES.scheduled_quote_not_answer.ko}. 예약과 상관없는 문장이 있으면 그 문장만 user_quote 로 실으세요`, "scheduled_quote_not_answer");
+}
+
 /**
  * 0.3.0: 대표 글 번호로 받은 근거. 이 프로젝트에서 대표가 쓴 비지 않은 글이어야 한다. user_quote 도 주었으면 그 글 안에 있어야 하고 그것이 인용이 된다
  * (없으면 그 글 전체). 버튼 글·아주 짧은 글 거절은 인용 대조와 같다.
@@ -338,7 +346,8 @@ function ownerQuoteFromMessage(host: RuleToolHost, projectId: string, rawId: str
   // ('삭제는 하지 마'에서 '삭제'만 잘라 온 인용은 맞지 않는다).
   const normalized = normalizeQuote(quote);
   if (!normalized || !ownerWrote(host.store.db, message, text => quoteMatches(text, normalized))) throw new ApiError(403, "인용을 그 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
-  const source: QuoteSource = { id: message.id, text: message.body, at: message.at };
+  const source = ownerMessageSource(host.store.db, message, rawQuote?.trim() ? normalized : undefined);
+  refuseScheduled(source);
   // 0.3.1(문제 6): 비서가 choices 로 물은 바로 뒤의 짧은 답('ㅇㅇ ㄱㄱ')이면 그 질문과 원래 지시 글을 근거 원문에 함께 싣는다(뜻이 남게). 모드 켜진 프로젝트만.
   const confirmed = confirmQuote(host.store, message);
   if (confirmed) return { quote: confirmed, source };
@@ -353,6 +362,7 @@ function requireOwnerQuote(host: RuleToolHost, projectId: string, raw: string | 
   if (!quote) throw new ApiError(400, "상시 규칙을 더하거나 빼려면 user_quote 에 대표가 그렇게 정한 말을 글자 그대로 실어야 합니다", "rule_quote_required");
   const source = host.findQuoteSource(projectId, quote);
   if (!source) throw new ApiError(403, "인용을 대표 글에서 찾지 못해 상시 규칙을 바꾸지 않았습니다. 대표가 쓴 문장을 고치거나 요약하지 말고 그대로 실으세요", "rule_quote_not_found");
+  refuseScheduled(source);
   // 0.3.1(문제 6): 원문으로 준 근거가 비서가 choices 로 물은 바로 뒤의 짧은 답이면 질문과 원래 지시 글을 함께 싣는다(source_message_id 길과 같다). 모드 켜진 프로젝트만.
   const message = source.card == null ? host.store.getMessage(source.id) : null;
   const confirmed = message && normalizeSpace(message.body) === normalizeQuote(quote) ? confirmQuote(host.store, message) : null;
@@ -682,13 +692,13 @@ export function notePmRefusesPeers(store: Store, pm: Member): void {
 }
 
 /**
- * 0.4.0: 대표를 부르는 이름이 바뀌었다(부르는 쪽의 트랜잭션 안에서). 깨어 있는 비서의 다음 봉투에 한 건으로 싣는다. 깨우거나 다시 열지 않는다.
+ * 0.4.0: 대표를 부르는 이름이 바뀌었다(부르는 쪽의 트랜잭션 안에서). 깨어 있는 비서(와 켜진 본사의 본사 AI)의 다음 봉투에 한 건으로 싣는다. 깨우거나 다시 열지 않는다.
  * 잠든 세션은 다음에 열 때 지침으로 받는다.
  */
 export function noteOwnerAddressChange(store: Store): void {
   if (!projectRules(store).available()) return;
   for (const member of store.listAllMembers()) {
-    if (!callsOwner(member) || member.status === "asleep") continue;
+    if (!talksAsSecretary(store, member) || member.status === "asleep") continue;
     if (member.origin === "manual") store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: formatSystem(ownerAddressNotice(store.getSettings().ownerAddress ?? null)), wake: false });
     else noteRuleNotice(store.db, member, "address", null);
   }
@@ -699,7 +709,7 @@ export function noteOwnerAddressChange(store: Store): void {
  * 결정 기록이 없는 프로젝트에서도 듣게 noteRulesAfterCompact 와 따로 부른다.
  */
 export function noteStaleOwnerAddress(store: Store, member: Member): void {
-  if (!callsOwner(member) || member.origin === "manual" || !projectRules(store).available()) return;
+  if (!talksAsSecretary(store, member) || member.origin === "manual" || !projectRules(store).available()) return;
   if ((store.getAppliedConfig(member.id)?.ownerAddress ?? null) !== (store.getSettings().ownerAddress ?? null)) noteRuleNotice(store.db, member, "address", null);
 }
 
@@ -790,7 +800,7 @@ export function takeRuleNotice(store: Store, member: Member): Delivery | null {
     const modeText = mode ? secretaryModeWorkerNotice(mode.kind === "secretary_on", store.getConductor(member.projectId)?.name ?? "총괄") : null;
     // 켜짐 안내에는 같은 줄이 들어 있고, 모드가 꺼졌으면 총괄은 직접 글을 받는다.
     const directText = !mode && notes.some((n) => n.kind === "pm_direct") && store.secretaryModeOn(member.projectId) ? pmDirectNotice(store.getConductor(member.projectId)?.name ?? "총괄") : null;
-    const addressText = notes.some((n) => n.kind === "address") && callsOwner(member) ? formatSystem(ownerAddressNotice(store.getSettings().ownerAddress ?? null)) : null;
+    const addressText = notes.some((n) => n.kind === "address") && talksAsSecretary(store, member) ? formatSystem(ownerAddressNotice(store.getSettings().ownerAddress ?? null)) : null;
     const text = [modeText, directText, addressText, ruleText].filter((part): part is string => !!part).join("\n\n");
     return text ? store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text, wake: false }) : null;
   });

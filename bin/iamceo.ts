@@ -335,6 +335,7 @@ export async function startOpsRuntime(config: Config, options: OpsRuntimeOptions
       references: createStorageReferences(store, config.inboxDir),
       // E4: 같은 정리 주기에 끝난 지 오래된 안쪽 기록(보낸 글 사본 30일, 실행 기록·영수증 90일)도 정리한다.
       records: store,
+      checkpoints: orch.checkpoints,
       // B5: 내보내기 도중에 서버가 꺼져 남은 임시 zip(1시간 넘은 것만). 업그레이드 기록(upgrades/)은 넘기지 않는다.
       exportsDir: join(config.home, "exports") });
     // 0.3.5: 5분 줄에 그 사이 서버가 쓴 CPU·쿼리·전달 처리 수와 Mac 부하를 붙인다(첫 줄은 준비를 마친 때부터).

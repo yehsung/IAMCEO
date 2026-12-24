@@ -567,6 +567,12 @@ export const SERVER_TEXTS = {
   "changes.shared_title": { ko: "프로젝트 전체의 변경", en: "Changes across the project" },
   "changes.review_line": { ko: "{line}번 줄", en: "line {line}" },
   "changes.review_line_old": { ko: "{line}번 줄(고치기 전)", en: "line {line} (before the change)" },
+  // ---- 0.4.0(S6) 되돌리기(server/checkpoints.ts). note 는 대표에게, 나머지는 그 팀장에게 ----
+  "checkpoint.low_space": { ko: "저장 공간이 15GB보다 적게 남아 이때의 상태를 저장하지 않았습니다", en: "Less than 15 GB of storage was free, so the files weren't saved at this point" },
+  "checkpoint.no_label": { ko: "지난 지시", en: "an earlier instruction" },
+  "checkpoint.restored": { ko: "대표가 파일 {count}개를 '{label}' 앞의 상태로 되돌렸다. 기억하는 내용과 다르니 파일을 다시 읽고 시작한다. 되돌린 것을 다시 만들지 말고 다음 지시를 따른다", en: "The owner restored {count} files to how they were before '{label}'. They no longer match what you remember, so read them again before you start. Don't redo what was undone; follow the next instruction" },
+  "checkpoint.restored_commit": { ko: "대표가 파일 {count}개를 '{label}' 앞의 상태로 되돌렸다. 커밋 기록은 그대로라 되돌린 내용이 커밋하지 않은 변경으로 남아 있다. 파일을 다시 읽어 확인하고, 되돌린 것을 커밋한 뒤 보고한다. 되돌린 것을 다시 만들지 않는다", en: "The owner restored {count} files to how they were before '{label}'. The commits are unchanged, so the restored content is left as uncommitted changes. Read the files again, commit what was restored, then report. Don't redo what was undone" },
+  "checkpoint.undone": { ko: "대표가 방금 한 되돌리기를 취소해 파일 {count}개가 되돌리기 전으로 돌아왔다. 파일을 다시 읽고 시작한다", en: "The owner canceled the restore, so {count} files are back to how they were before it. Read the files again before you start" },
   // 결재 카드의 닫힘·다시 열림
   "card.closed_member_removed": { ko: "{name:이} 명부에서 빠져 함께 닫혔습니다", en: "Closed along with {name}, who left the team" },
   // 0.3.1(T07): 비서 모드에서 대표가 요청을 취소해, 그 일로 팀장이 올린 열린 결재를 서버가 함께 닫았다.

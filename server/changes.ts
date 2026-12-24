@@ -68,6 +68,9 @@ const GENERATED = /(?:^|\/)(?:dist|__generated__|generated)\/|\.(?:generated|gen
 /** 잠금 파일이나 도구가 만드는 파일인가. */
 export function isGeneratedPath(path: string): boolean { return LOCKFILE.test(path) || GENERATED.test(path); }
 
+/** 이름과 글인지로 정하는 종류(내용을 읽지 않는 목록에 쓴다). */
+export function fileKind(path: string, text: boolean): "text" | "image" | "binary" | "generated" { return IMAGES[extname(path).toLowerCase()] ? "image" : !text ? "binary" : isGeneratedPath(path) ? "generated" : "text"; }
+
 const RISKS: [ChangeRisk, RegExp][] = [
   ["database", /(?:^|\/)(?:migrations?|alembic\/versions)\/|\.sql$|(?:^|\/)schema\.(?:prisma|rb)$|\.xcdatamodeld?(?:\/|$)/i],
   ["env", /(?:^|\/)(?:\.env[^/]*|\.envrc|Dockerfile[^/]*|(?:docker-)?compose[^/]*\.ya?ml|vercel\.json|netlify\.toml|fly\.toml|wrangler\.(?:toml|jsonc?)|Procfile|firebase\.json|Info\.plist|[^/]+\.entitlements|[^/]+\.tf)$/i],
@@ -103,11 +106,14 @@ interface Scan {
 type Snapshot = Scan & { files: Map<string, ChangeFile>; set: Omit<ChangeSet, "source" | "reviews"> };
 type Side = "old" | "new";
 
+const TURN_SCOPE = /^turn:(ck_[0-9a-f]{32})$/;
+/** 지난 지시의 범위인가(checkpoints.ts 가 저장한 앞뒤 트리끼리 견준다). */
+export function isTurnScope(scope: string): scope is ChangeScope { return TURN_SCOPE.test(scope); }
 const MERGE_SCOPE = /^merge:([0-9a-f]{40,64})-([0-9a-f]{40,64})$/;
 /** 반영 카드의 범위인가. 커밋 둘을 견주므로 작업 폴더에 무엇이 checkout 돼 있든 같은 내용이다. */
 export function isMergeScope(scope: string): scope is ChangeScope { return MERGE_SCOPE.test(scope); }
 /** 이 폴더에서 볼 수 있는 범위인가. 반영 카드의 범위는 목록(scopes)에 싣지 않는다: 카드가 준 key 로만 연다. */
-function allows(source: ChangeSource, scope: ChangeScope): boolean { return source.scopes.includes(scope) || (source.kind === "worktree" && isMergeScope(scope)); }
+function allows(source: ChangeSource, scope: ChangeScope): boolean { return source.scopes.includes(scope) || isTurnScope(scope) || (source.kind === "worktree" && isMergeScope(scope)); }
 
 /** 요청 하나의 시간. 남은 시간만큼만 git 을 기다린다. */
 class Budget {
@@ -133,6 +139,8 @@ export interface ChangesDeps {
   /** 인증 정보가 있는 자리(secret-paths.ts configuredSecretRoots). */
   secretRoots?: readonly string[];
   timeoutMs?: number;
+  /** 그 폴더에서 한 지난 지시의 앞뒤 트리. 없으면 null. */
+  turnTrees?: (id: string, cwd: string) => { base: string; to: string } | null;
 }
 
 export class Changes {
@@ -296,11 +304,14 @@ export class Changes {
   /** 바뀐 파일의 이름과 상태만 읽고 key 를 만든다(파일 요청마다 다시 본다). */
   private async scan(project: Project, source: ChangeSource, scope: ChangeScope, budget: Budget): Promise<Scan> {
     const wt = source.id === "project" ? null : this.store.getWorktree(source.id)!;
-    const fixed = MERGE_SCOPE.exec(scope), dir = scope === "last_merge" || fixed || !wt ? project.cwd : wt.path;
+    const fixed = MERGE_SCOPE.exec(scope), turnId = TURN_SCOPE.exec(scope)?.[1], turn = turnId ? this.deps.turnTrees?.(turnId, wt?.path ?? project.cwd) : null;
+    if (turnId && !turn) throw refused(404, "not_found");
+    const dir = scope === "last_merge" || fixed || !wt ? project.cwd : wt.path;
     const args = await readDiffArgs(this.git, dir, budget.left()), head = await revParse(this.git, dir, "HEAD", budget.left());
     const mergeBase = async (a: string, b: string) => (await budget.run(dir, ["merge-base", a, b])).stdout.trim().split("\n")[0]!;
     let base: string, to: string | null = null;
     if (fixed) { base = fixed[1]!; to = fixed[2]!; }
+    else if (turn) ({ base, to } = turn);
     else if (scope === "last_merge") { base = wt!.mergeBaseBefore!; to = wt!.mergeCommit!; }
     else if (scope === "all") base = await mergeBase(`refs/heads/${wt!.baseRef}`, `refs/heads/${wt!.branch}`);
     else if (scope === "unpushed") base = await mergeBase("@{u}", "HEAD");
@@ -406,7 +417,7 @@ export class Changes {
   }
 
   private async commits(scan: Scan, budget: Budget): Promise<ChangeSet["commits"]> {
-    if (scan.scope === "open") return [];
+    if (scan.scope === "open" || isTurnScope(scan.scope)) return [];
     const out = await budget.run(scan.dir, ["-c", "log.showSignature=false", "log", "--no-color", "--no-merges", `--max-count=${COMMITS_MAX}`, "--format=%H%x1f%cI%x1f%s", "-z", `${scan.base}..${scan.to ?? "HEAD"}`, "--", "."]);
     return records(out.stdout + "\0", false).map(record => record.split("\x1f")).filter(p => p.length >= 3).map(([sha, at, ...subject]) => ({ sha: sha!, subject: hideSecrets(subject.join(" ")).text.slice(0, 300), at: at! }));
   }

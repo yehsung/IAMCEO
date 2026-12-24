@@ -107,6 +107,8 @@ export interface OrchestratorApi {
   /** 0.3.0: 점검표 'worktrees' 항목의 사실. 작업본을 쓰는 프로젝트가 없으면 null. */
   worktreeDoctor?(): Promise<import("./flows/worktree.ts").WorktreeDoctorFacts | null>;
   /** 0.3.0: 프로젝트를 지우기 전에 작업본을 정리한다. 기록이 없으면 null. */
+  /** 0.4.0(S6): 지난 지시의 저장과 되돌리기. */
+  checkpoints?: import("./checkpoints.ts").Checkpoints;
   beforeProjectDelete?(projectId: string): Promise<import("../shared/types.ts").ProjectDeleteWorktrees | null>;
   /** 0.2.11: 그 CLI 로 떠 있는 총괄·팀장 수와 새 판으로 다시 열기를 기다리는 수. */
   cliUpdateStatus?(cli: CliProvider): { live: number; pending: number };

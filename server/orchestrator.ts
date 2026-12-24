@@ -123,6 +123,7 @@ import { WorkFolders } from "./work-folders.ts";
 import { lateReason } from "./late-reason.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
 import { flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
+import { Checkpoints, turnLabel } from "./checkpoints.ts";
 import { callsOwner } from "./owner-address.ts";
 import { serverCards } from "./server-cards.ts";
 import { isStorageFull } from "./storage-errors.ts";
@@ -781,6 +782,7 @@ export class Orchestrator implements OrchestratorApi {
   private readonly secretaryFlows: SecretaryFlows;
   /** 0.3.0 팀장별 작업본(server/flows/worktree.ts). git 은 server/worktrees.ts 한 곳에서 부른다. */
   readonly worktrees: WorktreeFlows;
+  readonly checkpoints: Checkpoints;
   /** 0.3.5(디스크-1·4): 오래된 작업 폴더·서브에이전트 기록 정리(server/work-folders.ts). */
   readonly workFolders: WorkFolders;
   /** 0.3.0: 같은 이름 team_add 를 묶는 표(부른 이에게 턴이 없을 때, 진행 중인 호출만). 열쇠 = 프로젝트·부른 이·이름. */
@@ -1064,6 +1066,22 @@ export class Orchestrator implements OrchestratorApi {
       findQuoteSource: (projectId, quote) => this.findQuoteSource(projectId, quote),
       turnEndRunning: memberId => this.worktreeTurnEnding.has(memberId),
       ...(this.timings.mergeTurnWaitMs !== undefined ? { mergeTurnWaitMs: this.timings.mergeTurnWaitMs } : {}),
+    });
+    // 0.4.0(S6): 턴 앞뒤의 파일 상태를 저장해 두고 대표가 누르면 되돌린다. 켠 프로젝트의 팀장만.
+    this.checkpoints = new Checkpoints({
+      store: this.store, git: this.worktrees.git, home: this.config.home, secretRoots: configuredSecretRoots(this.config, process.env),
+      writable: () => worktreeWritesAllowed(this.config.home, worktreeEnv),
+      freeBytes: path => (deps.disk ?? probeDisk)(path)?.freeBytes ?? Infinity,
+      withLock: (projectId, waitMs, fn) => this.worktrees.withLock(projectId, waitMs, fn),
+      busy: member => this.folderBusy(member),
+      setHold: (memberId, on) => { this.runtime(memberId).worktreeHold = on; if (!on) void this.pump(memberId); },
+      tell: (memberId, ref, wake) => {
+        const member = this.store.getMember(memberId);
+        if (!member) return;
+        this.store.enqueue({ projectId: member.projectId, memberId, kind: "system", text: formatSystem(this.store.renderText(ref)), wake });
+        if (wake) void this.pump(memberId);
+      },
+      closed: () => this.closed,
     });
     this.store.worktreeWritable = () => worktreeWritesAllowed(this.config.home, worktreeEnv);
     this.terminal = new TerminalControl({
@@ -2104,6 +2122,8 @@ export class Orchestrator implements OrchestratorApi {
       await this.recoverStops();
       // 0.3.0(W6 기동): 작업본 기록이 있거나 켜진 프로젝트만, 쓰기 서버만. 세션을 다시 열기 전에 지우는 중·닫는 중을 마저 한다.
       if (this.worktrees.hasStartupWork()) await this.worktrees.recoverOnStartup().catch(e => console.warn("작업본 기동 점검 실패:", (e as Error).message));
+      // 0.4.0(S6): 되돌리다 죽은 것을 앞 상태로 돌려놓는다.
+      await this.checkpoints.recover().catch(e => console.warn("되돌리기 기동 점검 실패:", (e as Error).message));
       // 봉투는 쓰기 직전에야 write_started 가 된다. 이전 프로세스가 prepared 로 남긴 것은 쓴 적이 없으니 거절로 닫아 다시 보내게 한다.
       for (const dispatch of this.store.listPreparedDispatches()) this.recoverStep(`봉투 ${dispatch.dispatchId}`, () => {
         if (dispatch.baseline.serverEpoch !== this.deliveryEpoch) this.store.updateDispatch(dispatch.dispatchId, "prepared", "rejected");
@@ -2566,7 +2586,7 @@ export class Orchestrator implements OrchestratorApi {
     this.closed = true;
     // 0.3.0: 작업본 잠금 안에서 도는 일(본판 반영·지우기)은 끊지 않고 상한까지 기다린다. 반영 git 은 분리된 프로세스라 서버가 먼저 끝나면
     // 훅을 마저 돈 뒤 아무도 모르는 합치는 중 상태를 남길 수 있다(그래도 남으면 반영 일지를 기동 복구·틱이 다시 본다).
-    await Promise.all([this.drainPumps(), this.drainWorktreeWork()]);
+    await Promise.all([this.drainPumps(), this.drainWorktreeWork(), briefly(this.checkpoints.idle(), WORKTREE_SHUTDOWN_WAIT_MS, () => undefined)]);
     await Promise.all([...this.terminal.terminalStreamClosers].map(close => close()));
     await this.coreSupervisor?.shutdown();
     await Promise.all([...this.eventQueues.values()]);
@@ -5752,10 +5772,21 @@ export class Orchestrator implements OrchestratorApi {
       }
     }
 
+    // 0.4.0(S6): 턴이 파일을 바꾸기 전에 지금 상태를 저장한다(켠 프로젝트의 팀장만, 짧은 상한). 기다리는 사이 바뀐 것은 아래에서 다시 본다.
+    const checkpoint = member.kind === "worker" && flowOn(this.store, member.projectId, "checkpoints") ? await this.checkpoints.begin(member).catch(e => { console.warn(`[checkpoints] ${memberId}:`, (e as Error).message); return null; }) : null;
+    const dropCheckpoint = () => { if (checkpoint) this.checkpoints.discard(checkpoint); };
+    if (checkpoint && (this.closed || rt.turn !== turn || this.store.getMember(memberId)?.status === "asleep")) {
+      dropCheckpoint();
+      if (rt.turn === turn) rt.turn = null;
+      this.releaseSlots();
+      return this.judged(memberId, "asleep_hold");
+    }
+
     // 병렬 설정을 바꾸는 사이 답이 왔거나 기다림이 끝났을 수 있다. 미룰 것을 다시 본다.
     const sendable = this.sendablePending(memberId), later = this.askHeld(memberId, rt, sendable);
     let fresh = this.dropChangedSources(sendable.filter(d => !later.has(d.id)));
     if (!fresh.some(d => d.wake) || this.retryDue(member) > Date.now()) {
+      dropCheckpoint();
       rt.turn = null;
       this.releaseSlots();
       return this.judged(memberId, fresh.some(d => d.wake) ? "retry_wait" : later.size ? "ask_hold" : "no_wake");
@@ -5807,6 +5838,7 @@ export class Orchestrator implements OrchestratorApi {
     // 대표가 이 팀장을 골라 보낸 글이 있는가. 전달 글의 '[대표 직접]' 표지(사람과 AI가 읽는 글)가 아니라 원본 메시지의 받는 사람으로 가른다.
     rt.direct = ordered.some((d) => d.kind === "user_message" && d.refType === "message" && !!d.refId && this.store.getMessage(d.refId)?.targetMemberId === d.memberId);
     turn.deliveries = ordered;
+    if (checkpoint) this.checkpoints.label(checkpoint, turnLabel(ordered));
     const current = this.store.requireMember(memberId);
     let result: SendResult;
     rt.pumpStage = "send";
@@ -5821,6 +5853,7 @@ export class Orchestrator implements OrchestratorApi {
     if (!result.ok) {
       if (rt.turn === turn) rt.turn = null;
       // 넣었는지 모르는 결과는 전달 확인이 맡는다(수신 확인 중).
+      if (["not_written", "rejected"].includes(result.deliveryEffect ?? "unknown")) dropCheckpoint();
       const failed: PumpVerdictCode = ["not_written", "rejected"].includes(result.deliveryEffect ?? "unknown") ? this.onSendFailed(member, rt, ordered, result) : "receipt_check";
       this.releaseSlots();
       return this.judged(memberId, failed);
@@ -6569,6 +6602,13 @@ export class Orchestrator implements OrchestratorApi {
     return runner instanceof CoreRunner ? runner.codexIdleBackground(member.id) : null;
   }
 
+  /** 0.4.0(S6): 이 팀장이 자기 폴더의 파일을 지금 바꿀 수 있는가(턴·띄우기·다시 열기·뒤 작업). */
+  private folderBusy(member: Member): boolean {
+    const rt = this.runtimes.get(member.id);
+    return member.status === "working" || member.status === "blocked" || !!(rt && (rt.starting || rt.reopening || rt.closing || rt.worktreeHold)) || !!this.pendingLifecycle(member.id)
+      || this.isBusy(member) || this.lingering(member) !== null || this.claudeLingering(member) || this.codexIdleLingering(member) !== null;
+  }
+
   /** Count persisted executions before admitting new work, including unknown/received turns. */
   private activeAutomaticTurns(): number {
     let count = 0;
@@ -6601,6 +6641,7 @@ export class Orchestrator implements OrchestratorApi {
     const started = rt.worktreeTurn && rt.worktreeTurn.turn === turn ? rt.worktreeTurn : null;
     rt.worktreeTurn = null;
     if (member.kind !== "worker") return;
+    if (V040_READY.checkpoints) this.checkpoints.end(member.id, turn?.startedAt);
     if (!this.store.getWorktreeForMember(member.id)) { this.sharedTurnAt.set(member.projectId, Date.now()); return; }
     // 점검이 도는 동안은 표시해 둔다: 완료 보고 직후 부른 team_merge 가 잠금 밖에서 이 점검까지 끝나기를 기다린다(worktree-merge.ts awaitDoneTurnEnd).
     this.worktreeTurnEnding.set(member.id, (this.worktreeTurnEnding.get(member.id) ?? 0) + 1);

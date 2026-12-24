@@ -114,7 +114,7 @@ export interface DecisionChange {
 
 // ---- S6 되돌리기 ----
 export type RestoreWhy = "together" | "changed_later" | "large" | "missing" | "folder" | "link" | "converted" | "expired";
-export interface CheckpointItem { id: string; label: string; startedAt: string; endedAt: string; files: number; canRestore: boolean; why?: RestoreWhy }
+export interface CheckpointItem { id: string; label: string; startedAt: string; endedAt: string; files: number; canRestore: boolean; why?: RestoreWhy; /** 저장하지 못한 이유를 따로 알릴 때(저장 공간 부족). */ note?: string }
 export interface RestorePlan { key: string; restore: ChangeFile[]; keep: { path: string; why: RestoreWhy }[]; merged: boolean; committed: boolean; busy: string[] }
 export interface RestoreResult { id: string; restored: number; canUndo: boolean }
 

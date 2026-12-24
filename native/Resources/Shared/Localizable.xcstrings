@@ -32674,22 +32674,6 @@
         }
       }
     },
-    "%@와의 대화로" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 대화로 이동"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Back to %@"
-          }
-        }
-      }
-    },
     "기다리는 결재" : {
       "localizations" : {
         "ko" : {

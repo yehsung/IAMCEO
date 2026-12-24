@@ -12,7 +12,7 @@ import SwiftUI
 /// 화면 글자 한곳.
 enum SecretaryHomeText {
     static var menu: String { String(localized: "메뉴") }
-    static var backToSecretary: String { String(localized: "\(SecretaryCharacter.name)와의 대화로") }
+    static var back: String { String(localized: "뒤로") }
     static var pendingTitle: String { String(localized: "기다리는 결재") }
     static var openInbox: String { String(localized: "결재함 전체 보기") }
     static func pending(_ count: Int) -> String { String(localized: "결재 \(count)") }
@@ -85,8 +85,6 @@ extension SecretaryStatus {
 struct SecretaryStatusHeader: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
-    /// 팀 소식·팀장 칸이면 그 이름(상태 대신 어느 칸인지 보인다).
-    let thread: String?
     /// 0.4.0: 아잉이 화면이 퍼지기 시작하는 자리를 적어 둔다.
     let anchor: AingStageAnchor
     @Environment(\.aingStageLifted) private var lifted
@@ -102,10 +100,7 @@ struct SecretaryStatusHeader: View {
                 SecretaryOrbAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: AingStageMath.seed * 2, lively: look.lively)
                     .opacity(lifted ? 0 : 1).animation(nil, value: lifted)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.center = CGPoint(x: $0.midX, y: $0.midY) }
-                Group {
-                    if let thread { Text(thread).font(.footnote.weight(.semibold)).foregroundStyle(CE.ink).lineLimit(1) }
-                    else { line(status) }
-                }
+                line(status)
                 .padding(.horizontal, 11).padding(.vertical, 4)
                 .frame(maxWidth: 270).fixedSize(horizontal: true, vertical: false)
                 .liquidGlass(Capsule())
@@ -116,7 +111,7 @@ struct SecretaryStatusHeader: View {
         .animation(.snappy(duration: 0.3), value: status)
         .onDisappear { anchor.center = nil }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([store.currentProjectName, thread ?? ([status.who, status.text].compactMap { $0 }.joined(separator: ", "))].joined(separator: ". "))
+        .accessibilityLabel([store.currentProjectName, [status.who, status.text].compactMap { $0 }.joined(separator: ", ")].joined(separator: ". "))
         .accessibilityHint(AingStageText.hint(schedules: store.serverSchedules))
         .accessibilityAddTraits([.isButton, .updatesFrequently])
         // 아잉이 화면을 그냥 닫으면 읽어 주기가 누른 자리로 돌아온다. 다른 화면으로 옮겨 가며 닫혔으면 그 화면에 둔다.
@@ -136,7 +131,25 @@ struct SecretaryStatusHeader: View {
     }
 }
 
-/// 왼쪽 위 단추. 다섯 탭에서는 메뉴(점은 다른 프로젝트에 볼 것이 있다는 뜻), 팀 소식·팀장 칸에서는 비서 대화로 돌아가기.
+/// 0.4.0: 팀 소식·팀장 대화의 머리. 높이는 비서의 머리와 같다(드나들 때 아래 화면이 위아래로 움직이지 않게).
+struct SecretaryThreadHeader: View {
+    let title: String
+    let project: String
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(title).font(.headline).foregroundStyle(CE.ink)
+            Text(project).font(.footnote).foregroundStyle(CE.ink2)
+        }
+        .lineLimit(1).truncationMode(.tail)
+        .padding(.horizontal, 60)
+        .frame(minHeight: 44)
+        .frame(minHeight: AingStageMath.seed * 2 + 17, alignment: .top)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 왼쪽 위 단추. 다섯 탭에서는 메뉴(점은 다른 프로젝트에 볼 것이 있다는 뜻), 팀 소식·팀장 칸에서는 들어온 곳으로 돌아가기.
 struct SecretaryLeadingButton: View {
     @Environment(Router.self) private var router
     let back: (() -> Void)?
@@ -152,7 +165,7 @@ struct SecretaryLeadingButton: View {
                     if look { Circle().fill(CE.danger).frame(width: 7, height: 7).offset(x: 6, y: -5) }
                 }
         }
-        .accessibilityLabel(back == nil ? SecretaryHomeText.menu : SecretaryHomeText.backToSecretary)
+        .accessibilityLabel(back == nil ? SecretaryHomeText.menu : SecretaryHomeText.back)
         .accessibilityValue(look ? String(localized: "다른 프로젝트에 확인할 일 \(others)건") : "")
     }
 }
@@ -207,6 +220,35 @@ enum SecretaryDrawerMath {
     }
 }
 
+/// 메뉴 뒤로 물러나는 화면. 그릴 때만 줄이고 배치는 그대로 둔다: 배치까지 줄이면 화면이 아래 여백에서 떨어진 것으로 셈해져, 줄어드는 순간
+/// 입력칸과 아래 막대가 그 여백만큼 올라갔다가 다 닫힌 뒤 한 번에 내려온다.
+private struct SecretaryDrawerBack: ViewModifier {
+    let progress: CGFloat
+    func body(content: Content) -> some View {
+        #if DEBUG
+        // 화면 견본: `--menu-way-visual`·`--menu-way-still` 로 다른 길과 견준다.
+        if LaunchOptions.arguments.contains("--menu-way-visual") {
+            let progress = progress
+            content.visualEffect { view, _ in view.scaleEffect(SecretaryDrawerMath.backScale(progress)).offset(x: SecretaryDrawerMath.backShift(progress)) }
+        } else if LaunchOptions.arguments.contains("--menu-way-still") {
+            content
+        } else { content.modifier(Shrink(progress: progress).ignoredByLayout()) }
+        #else
+        content.modifier(Shrink(progress: progress).ignoredByLayout())
+        #endif
+    }
+
+    private struct Shrink: GeometryEffect {
+        var progress: CGFloat
+        var animatableData: CGFloat { get { progress } set { progress = newValue } }
+        func effectValue(size: CGSize) -> ProjectionTransform {
+            let scale = SecretaryDrawerMath.backScale(progress)
+            return ProjectionTransform(CGAffineTransform(translationX: size.width / 2 + SecretaryDrawerMath.backShift(progress), y: size.height / 2)
+                .scaledBy(x: scale, y: scale).translatedBy(x: -size.width / 2, y: -size.height / 2))
+        }
+    }
+}
+
 /// 대표 12-23 "왼쪽 위 버튼 누르면 왼쪽에서 튀어나와야지": 메뉴는 누른 단추 쪽인 왼쪽에서 나온다. 화면 왼쪽 끝을 밀어도 열리고,
 /// 왼쪽으로 밀거나 바깥을 누르면 닫힌다. 아래 막대까지 덮는다.
 /// 0.4.0: 두 판이 선으로 갈리지 않고 이어진다. 뒤 화면은 조금 작아지며 뿌옇게 물러나고, 메뉴의 오른쪽 끝은 그 위로 스러진다.
@@ -233,8 +275,7 @@ struct SecretaryDrawer: ViewModifier {
             // 뿌연 판 밑에서 점과 커서가 움직이면 매 프레임 다시 흐리게 해야 한다.
             .environment(\.ceCovered, covered || filled)
             .accessibilityHidden(router.secretaryMenu)
-            .scaleEffect(reduceMotion ? 1 : SecretaryDrawerMath.backScale(progress))
-            .offset(x: reduceMotion ? 0 : SecretaryDrawerMath.backShift(progress))
+            .modifier(SecretaryDrawerBack(progress: reduceMotion ? 0 : progress))
             .background { if filled { CE.bg.ignoresSafeArea() } }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screen = $0 }
             .overlay(alignment: .leading) { panel }

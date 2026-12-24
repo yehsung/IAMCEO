@@ -178,4 +178,70 @@ import XCTest
         detail.openMember("m"); detail.openAingStage()
         XCTAssertEqual(detail.aingStage?.entry, .fade)
     }
+
+    // MARK: 팀 소식·팀장 대화에서 돌아가기
+
+    func testLeavingAThreadReturnsToWhereItWasOpened() {
+        for (name, start): (String, (Router) -> Void) in [("현황", { $0.destination = .home }), ("팀장 상세", { $0.destination = .team; $0.phonePaths[.team] = [.member("m")] })] {
+            let router = phone()
+            start(router)
+            let from = router.destination, path = router.phonePaths[from]
+            router.openChat("pm")
+            XCTAssertEqual(router.destination, .chat, name); XCTAssertEqual(router.chatTarget, "pm", name)
+            router.leaveThread()
+            XCTAssertEqual(router.destination, from, name); XCTAssertEqual(router.phonePaths[from], path, name)
+        }
+    }
+
+    func testLeavingAThreadReopensTheStageItCameFrom() {
+        let router = phone()
+        router.openAingStage(.now, requestID: "r")
+        router.openChat("pm", messageID: "x"); router.finishAingStage()
+        XCTAssertEqual(router.chatTarget, "pm"); XCTAssertNil(router.aingStage)
+        router.leaveThread()
+        XCTAssertNil(router.chatTarget); XCTAssertEqual(router.destination, .chat)
+        XCTAssertEqual(router.aingStage?.tab, .now); XCTAssertEqual(router.aingStage?.requestID, "r")
+    }
+
+    /// 팀장 상세 → 대화 → 그 팀장의 상세 → 대화 … 를 되풀이해도 한 번에 처음 자리로 나온다.
+    func testDetailAndThreadDoNotPileUp() {
+        let router = phone()
+        router.destination = .team
+        for _ in 0..<3 { router.openChat("m"); router.openMember("m") }
+        router.openChat("m")
+        XCTAssertEqual(router.phonePaths[.chat], [])
+        router.leaveThread()
+        XCTAssertEqual(router.destination, .team)
+    }
+
+    func testWithoutAnOriginAThreadReturnsToTheSecretary() {
+        let router = phone()
+        router.chatTarget = "pm"
+        router.leaveThread()
+        XCTAssertNil(router.chatTarget); XCTAssertEqual(router.destination, .chat); XCTAssertNil(router.aingStage)
+        // 비서 대화를 지나면 앞의 자리는 잊는다.
+        router.destination = .home; router.openChat("pm"); router.openChat(nil); router.chatTarget = "pm"
+        router.leaveThread()
+        XCTAssertEqual(router.destination, .chat)
+    }
+
+    func testTheSecretaryTabAlwaysShowsTheSecretary() async throws {
+        let router = phone()
+        router.openChat("pm"); router.openMember("m")
+        router.secretaryTab.wrappedValue = .inbox
+        XCTAssertEqual(router.chatTarget, "pm", "미끄러져 나가는 동안에는 떠나는 화면을 바꾸지 않는다")
+        router.secretaryTab.wrappedValue = .chat
+        XCTAssertNil(router.chatTarget); XCTAssertEqual(router.phonePaths[.chat], [])
+        // 다른 탭에 머물면 저절로 비서 대화로 돌아가 있다.
+        router.openChat("pm"); router.secretaryTab.wrappedValue = .inbox
+        for _ in 0..<40 where router.chatTarget != nil { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(router.chatTarget); XCTAssertEqual(router.destination, .inbox)
+    }
+
+    func testOutsideTheSecretaryShellTheThreadStays() async throws {
+        let router = phone(attached: false)
+        router.destination = .home; router.openChat("m"); router.destination = .inbox
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(router.chatTarget, "m")
+    }
 }

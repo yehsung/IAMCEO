@@ -60,6 +60,14 @@ struct AingStage: Equatable {
     var entry: Entry = .grow
 }
 
+/// 0.4.0: 팀 소식·팀장 대화를 열기 전에 보던 곳. 돌아가기가 그리로 간다.
+private struct ChatOrigin {
+    let destination: Destination
+    /// 비서 대화 위에 팀장·자료 상세를 열어 둔 채 왔으면 그 길. 다른 탭의 길은 그 탭에 그대로 남아 있다.
+    var chatPath: [PhoneRoute] = []
+    var stage: AingStage? = nil
+}
+
 struct NotificationRoute {
     let target: PushTarget
     var chatTarget: String? = nil
@@ -87,6 +95,7 @@ final class Router {
         didSet {
             visitedDestinations.insert(destination)
             if destination != oldValue { cancelPendingNavigation() }
+            if oldValue == .chat, destination != .chat { dropThreadAfterSlide() }
             if destination != .home { hostDetailRequested = false }
             if !restoringDestination { destinationChanged?(destination) }
         }
@@ -113,8 +122,12 @@ final class Router {
     var chatTarget: String? {
         didSet {
             if chatTarget.map({ Data($0.utf8) }) != oldValue.map({ Data($0.utf8) }) { chatMessageID = nil; teamComposerOpen = false }
+            if chatTarget == nil { chatOrigin = nil }
         }
     }
+    /// 0.4.0 비서 틀: 팀 소식·팀장 대화를 openChat 으로 열었으면 그 전에 보던 곳. 비서 대화를 보고 있으면 nil 이다.
+    @ObservationIgnored private var chatOrigin: ChatOrigin?
+    @ObservationIgnored private var threadDrop: Task<Void, Never>?
     /// 0.3.0 비서 모드: 팀 소식 칸의 접힌 입력칸('PM에게 직접 말하기', 비상구)을 폈다. 받는 이가 바뀌면(다른 칸으로 가면) 다시 접는다.
     var teamComposerOpen = false
     var chatMessageID: String?
@@ -198,6 +211,9 @@ final class Router {
             if tab == .chat, self.destination == .chat {
                 self.phonePaths[.chat] = []; self.chatTarget = nil
                 self.latestChatRequest &+= 1
+            } else if tab == .chat, self.chatTarget != nil {
+                // 비서 탭은 늘 비서 대화다. 보다 만 팀 소식·팀장 대화를 다시 펴지 않는다.
+                self.phonePaths[.chat] = []; self.chatTarget = nil
             }
             self.destination = tab
         })
@@ -233,7 +249,37 @@ final class Router {
     }
     /// `messageID`: 그 글로 간다.
     func openChat(_ target: String?, messageID: String? = nil) {
-        move { self.phonePaths[.chat] = []; self.chatTarget = target; self.chatMessageID = messageID; self.destination = .chat }
+        threadDrop?.cancel()
+        let origin = target == nil ? nil : originOfThread
+        move {
+            self.phonePaths[.chat] = []; self.chatTarget = target; self.chatMessageID = messageID; self.destination = .chat
+            self.chatOrigin = origin
+        }
+    }
+    /// 지금 보는 곳. 팀 소식·팀장 대화 안에서 그 상세나 다른 대화로 옮기면 처음 온 곳을 지킨다(상세와 대화를 오가도 돌아가기가 쌓이지 않는다).
+    private var originOfThread: ChatOrigin? {
+        guard aingStageAttached else { return nil }
+        if let stage = aingStage { return ChatOrigin(destination: destination, chatPath: phonePaths[.chat] ?? [], stage: stage) }
+        if destination == .chat, let chatOrigin { return chatOrigin }
+        return ChatOrigin(destination: destination, chatPath: destination == .chat ? phonePaths[.chat] ?? [] : [])
+    }
+    /// 0.4.0: 팀 소식·팀장 대화에서 돌아가기. 들어오기 전에 보던 곳으로 간다(알림으로 바로 왔으면 비서 대화).
+    func leaveThread() {
+        cancelPendingNavigation()
+        guard let origin = chatOrigin, origin.destination != .chat || origin.stage != nil || !origin.chatPath.isEmpty else { chatTarget = nil; return }
+        if origin.destination == .chat { chatTarget = nil; phonePaths[.chat] = origin.chatPath }
+        else { destination = origin.destination }
+        if let stage = origin.stage { openAingStage(stage.tab, requestID: stage.requestID, scheduleID: stage.scheduleID) }
+    }
+    /// 다른 탭으로 가면 다음에는 비서 대화가 보인다. 미끄러져 나가는 동안에 바꾸면 떠나는 화면이 번쩍이므로 다 나간 뒤에 바꾼다.
+    private func dropThreadAfterSlide() {
+        threadDrop?.cancel()
+        guard aingStageAttached, let leaving = chatTarget else { return }
+        threadDrop = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+            guard let self, self.destination != .chat, self.chatTarget == leaving else { return }
+            self.phonePaths[.chat] = []; self.chatTarget = nil
+        }
     }
     func openTerminal(_ memberID: String) { cancelPendingNavigation(); terminalMemberID = memberID }
     func openTerminal(_ member: Member, store: AppStore) {

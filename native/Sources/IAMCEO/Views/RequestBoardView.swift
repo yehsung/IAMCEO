@@ -421,6 +421,8 @@ struct RequestBoardList: View {
                         },
                         onJump: { jump in
                             if inSheet { router.requestBoardSheet = false }
+                            // 보고를 보고 돌아오면 이 요청이 다시 펼쳐져 있다.
+                            router.aingStage?.requestID = request.id
                             store.openRequestJump(jump, router: router)
                         },
                         onTalk: {

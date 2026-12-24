@@ -594,7 +594,7 @@ struct AppShell: View {
         switch router.destination {
         case .chat:
             // 아직 상태를 받지 못했으면 비서를 모른다. 그때 돌아가기를 보이면 켤 때마다 화살표가 스쳐 간다.
-            return !store.hasState || store.isSecretaryThread(router.chatTarget) ? .menu : .back(chatTitle) { router.chatTarget = nil }
+            return !store.hasState || store.isSecretaryThread(router.chatTarget) ? .menu : .back(chatTitle) { router.leaveThread() }
         default: return .menu
         }
     }
@@ -647,7 +647,7 @@ struct AppShell: View {
         store.isTeamTarget(router.chatTarget) ? SecretaryText.teamNews : store.members.first { $0.id == router.chatTarget }?.name ?? store.currentProjectName
     }
 
-    /// 머리의 왼쪽: 메뉴이거나, 팀 소식·팀장 칸이면 그 이름표와 비서 대화로 돌아가기.
+    /// 머리의 왼쪽: 메뉴이거나, 팀 소식·팀장 칸이면 그 이름표와 들어온 곳으로 돌아가기.
     private enum SecretaryHeaderLeading {
         case menu
         case back(String, () -> Void)
@@ -681,7 +681,9 @@ struct AppShell: View {
                         .transition(.scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
                 }
             }
-            SecretaryStatusHeader(thread: thread, anchor: stageAnchor)
+            // 비서와 하는 대화가 아니므로 아잉이를 두지 않는다.
+            if let thread { SecretaryThreadHeader(title: thread, project: store.currentProjectName) }
+            else { SecretaryStatusHeader(anchor: stageAnchor) }
         }
         .padding(.horizontal, 16).padding(.bottom, 6)
         .animation(.snappy(duration: 0.3), value: store.openDecisions.count)

@@ -23,7 +23,7 @@ describe("S8 도구 목록", () => {
     const t = await secretaryOn({ settingRows: { checks: { items: "off", text: "off" } } });
     const worker = await withWorker(t);
     const tools = async (m: Member) => t.orch.listAgentTools(t.store.requireMember(m.id));
-    expect((await tools(t.secretary)).map(x => x.name)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk"]);
+    expect((await tools(t.secretary)).map(x => x.name)).toEqual([...SECRETARY_TOOLS, "schedule", "remember", "first_talk", "recall"]);
     expect(await withoutNewFeatures(async () => (await tools(t.secretary)).map(x => x.name))).toEqual([...SECRETARY_TOOLS]);
     expect(SECRETARY_TOOLS).toEqual(["post", "board", "request", "requests", "rule", "decision_answer"]);
     expect((await tools(t.pm)).map(x => x.name)).toEqual([...WORKER_TOOLS, ...CONDUCTOR_TOOLS.filter(n => n !== "rule"), "owner_notify"]);
@@ -38,7 +38,7 @@ describe("S8 도구 목록", () => {
     expect(props(await tools(t.pm), "team_add").at(-1)).toBe("request_id");
     expect(props(await tools(t.pm), "team_resume")).toEqual(["member", "first_instruction", "request_id"]);
     // 0.3.1(R5): 비서 post 에 빠른 답 단추(choices).
-    expect(props(await tools(t.secretary), "post")).toEqual(["report_id", "kind", "title", "body", "decision_id", "file_ids", "choices"]);
+    expect(props(await tools(t.secretary), "post")).toEqual(["report_id", "kind", "title", "body", "decision_id", "file_ids", "choices", "sources"]);
     // 0.3.1(C2·C3): request 는 reply(대표에게 할 한 줄)를 받고 action 에 amend 가 있다.
     expect(props(await tools(t.secretary), "request")).toEqual(["action", "source_message_ids", "note", "request_id", "reply"]);
     expect(props(await tools(t.secretary), "requests")).toEqual(["request_id"]);

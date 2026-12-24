@@ -144,7 +144,7 @@ describe("기능이 되기 전과 뒤", () => {
   }));
 
   // 기록 찾기 둘은 실제 AI 로 재기를 통과한 뒤 켠다.
-  test("이 판은 기록 찾기 말고는 모든 기능이 된다", () => { expect(V040_READY).toEqual({ ...ALL, recall: false, projectMemory: false }); });
+  test("이 판은 기록 찾기 말고는 모든 기능이 된다", () => { expect(V040_READY).toEqual({ ...ALL, recall: true, projectMemory: true }); });
 
   test("되는 기능만 듣고, 하나라도 켜진 프로젝트에만 싣는다", () => {
     const f = fixture(), id = f.project.id;

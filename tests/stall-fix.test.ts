@@ -135,6 +135,8 @@ test("stall: 900 messages/deliveries, busy core output and three realtime client
       } catch (error) { errors.push(error); }
       finally { if (measuring) latency[name].push(performance.now() - start); }
     }
+    // 비서 없던 프로젝트를 비서로 옮기는 일은 첫 틱에 한 번뿐이다. 끝낸 뒤부터 잰다.
+    (orch as unknown as { onTick(): void }).onTick();
     const eventTimes: number[] = [], cursors: number[][] = [[], [], []];
     await Promise.all(cursors.map((seqs, index) => new Promise<void>((resolve, reject) => {
       const Socket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;

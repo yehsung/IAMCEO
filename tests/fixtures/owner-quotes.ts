@@ -1,6 +1,7 @@
 // 0.4.0 예약의 허락 판정(server/schedule-consent.ts)을 넣기 전과 뒤에, 예약이 없는 서버의 전달 글이 글자까지 같은지 견주는 틀.
 // 대표 글이 근거로 실리는 길을 한 번씩 지나게 하고, 팀장·PM·비서의 줄에 쌓인 글과 도구의 답을 모은다. 번호와 때만 차례 이름으로 바꾼다.
 // 기준본(owner-quotes.json)은 이 파일을 판정이 없던 743a635 의 코드에서 돌려 만들었다. 시험은 tests/schedule-consent.test.ts 에 있다.
+// 0.4.0: 프로젝트가 처음부터 비서와 시작하므로 PM 에게 가던 '비서 모드가 켜져' 알림 한 줄은 기준본에서 뺐다.
 import { ownerSays, secretaryOn, started, until, withWorker } from "../secretary-fixture.ts";
 
 /** 번호(접두어_…)는 처음 나온 차례로, 시각은 T 로 바꾼다. */

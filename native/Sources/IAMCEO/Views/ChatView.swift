@@ -1631,7 +1631,7 @@ private struct ChatConversation: View {
     private func watchBlank(_ frames: [String: CGRect], proxy: ScrollViewProxy) {
         let watch = blankWatch
         let content = "\(displayed.count)|\(displayed.last?.id ?? "")"
-        if watch.content != content { watch.content = content; watch.heal.reset() }
+        if watch.content != content { watch.content = content; watch.heal.reset(); watch.pinnedWrites.reset() }
         if anchor.isInteracting { watch.heal.reset(); watch.cancel(); return }
         guard blankWatchActive else { watch.cancel(); return }
         guard isBlankNow(frames) else { watch.heal.reset(); watch.cancel(); return }
@@ -1688,6 +1688,7 @@ private struct ChatConversation: View {
     private func rebuildList(_ proxy: ScrollViewProxy) {
         listGeneration += 1
         blankWatch.frames = [:]
+        blankWatch.pinnedWrites.reset()
         if !pinned, let reading = blankWatch.lastReading, contains(row: reading.messageID) {
             let revision = scrollRevision
             beginRestoring(ChatHistoryAnchor(messageID: reading.messageID, offset: Double(reading.top)), proxy: proxy)
@@ -1766,7 +1767,7 @@ private struct ChatConversation: View {
         if history?.anchor != value || history?.pinnedToBottom != pinned {
             // 화면보다 짧은 대화는 다시 계산할 때 위치가 한 번 튀었다 돌아온다. 붙어 있는 동안 그 두 값을 번갈아 쓰면 쓰기 → 계산 → 튐 → 쓰기로
             // 끝없이 돌아 앱이 굳었다(12-23 시험). 같은 두 값이 되풀이되면 그만 쓴다.
-            if pinned, history?.pinnedToBottom == true, blankWatch.flips(to: value) { return }
+            if pinned, history?.pinnedToBottom == true, blankWatch.flips(to: value) || !blankWatch.pinnedWrites.allows() { return }
             store.setHistoryReadingPosition(value, pinned: pinned)
         }
     }

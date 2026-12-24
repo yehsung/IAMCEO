@@ -119,6 +119,9 @@ struct ChatBurst: Equatable {
         if saved.contains(value) { flipCount += 1 } else { flipCount = 0; saved = saved.suffix(1) + [value] }
         return flipCount > 4
     }
+    /// 붙어 있는 동안 자리를 잇달아 남기는 횟수. 이 쓰기는 대화 몸체를 다시 계산시켜 새 위치 보고를 부른다. 위의 두 값 번갈기만 막으면
+    /// 값이 셋 이상이거나 조금씩 다를 때 끝없이 돈다. 아예 쓰지 않으면 긴 대화가 빈 화면으로 굳으므로(12-22) 몇 번은 쓴다.
+    var pinnedWrites = ChatBurst(limit: 12)
     private var glideUntil: ContinuousClock.Instant?
     var gliding: Bool { glideUntil.map { ContinuousClock.now < $0 } ?? false }
     func beginGlide() { glideUntil = ContinuousClock.now.advanced(by: ChatThreadLayout.glideTime + .milliseconds(120)) }

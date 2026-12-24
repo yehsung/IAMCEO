@@ -1169,6 +1169,20 @@ export function teamFacing(store: Store, projectId: string, title: string, body:
   return { title: nextTitle.trim() ? nextTitle : title, body: nextBody, fileId: first };
 }
 
+/**
+ * 0.4.0: 이 팀장의 보고가 어느 전달의 것인가. 열린 실행이 있으면 지금 턴의 전달이다(turnDeliveryIds). 없으면 Claude 가 뒤 작업(하위 에이전트·빌드)을 남기고 끝낸
+ * 턴을 그 작업 뒤에 스스로 이어 가며 쓴 보고다: 그 작업을 기다리는 실행의 전달을 쓴다. 이미 완료를 적은 지시뿐인 실행은 뺀다(결과가 나온 일이다. 뒤에 켜 둔
+ * 프로그램이 계속 돌면 그 뒤에도 기다리는 실행으로 남는다). turnDeliveryIds 는 취소·보고 검사·PM 턴 판정도 쓰므로 바꾸지 않는다.
+ */
+function reportedDeliveryIds(store: Store, member: Member): Set<string> {
+  if (store.listPendingExecutions().some(run => run.memberId === member.id)) return turnDeliveryIds(store, member);
+  const book = secretaryBook(store);
+  return chainDeliveryIds(store, member.id, store.backgroundAwaitingRuns(member.id).filter(run => {
+    const links = book.linksByDeliveries(run.deliveryIds).filter(link => link.memberId === member.id);
+    return !links.length || links.some(link => link.reportedKind !== "완료");
+  }));
+}
+
 /** noteTeamReport 의 결과. */
 export interface TeamReportNote {
   /** 보고를 적고 단계를 맞춘 요청. */
@@ -1181,7 +1195,8 @@ export interface TeamReportNote {
 }
 
 /**
- * 팀장이 완료·막힘을 보고했다(recordPost 의 거래 안에서 부른다). 그 팀장의 지금 턴(끝나지 않은 실행, 보고 보완이면 그 앞 실행까지)에 실린 지시가
+ * 팀장이 완료·막힘을 보고했다(recordPost 의 거래 안에서 부른다). 그 팀장의 지금 턴(끝나지 않은 실행, 보고 보완이면 그 앞 실행까지. 열린 실행이 없으면 뒤 작업을
+ * 기다리는 실행: reportedDeliveryIds)에 실린 지시가
  * 요청에 이어져 있으면 링크에 그 보고를 적는다. 하나라도 막힘이면 요청을 blocked 로 두고 급한 비서 소식(request_blocked)을 남긴다.
  * 이어진 지시가 모두 완료면 reported(PM 이 그 보고를 받아 owner_notify 로 끝내므로 소식은 없다).
  * 그 턴의 일이 한 요청의 지시뿐일 때만 이렇게 정한다. 서로 다른 요청의 지시가 한 봉투로 들어왔거나 요청에 잇지 않은 지시·대표 직접 글이 함께 있으면,
@@ -1194,7 +1209,7 @@ export function noteTeamReport(store: Store, member: Member, message: Message): 
   const live = store.secretaryModeOn(member.projectId);
   const book = secretaryBook(store);
   if (!book.available()) return none;
-  const deliveryIds = turnDeliveryIds(store, member);
+  const deliveryIds = reportedDeliveryIds(store, member);
   let links = book.linksByDeliveries([...deliveryIds]).filter(link => link.memberId === member.id);
   if (!links.length && [...deliveryIds].some(id => store.getDelivery(id)?.kind === "answer")) {
     // 결재 답만 실린 턴이다: 막혀 있던 그 요청의 일을 이어서 한 것이다(요청이 하나일 때만).

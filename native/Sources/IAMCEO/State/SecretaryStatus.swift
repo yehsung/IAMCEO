@@ -36,12 +36,24 @@ struct SecretaryStatus: Equatable {
             return SecretaryStatus(kind: .working, text: doing.isEmpty ? String(localized: "\(lead.name) 일하는 중") : doing, others: busy.count - 1, who: lead.name)
         }
         if decisions > 0 { return SecretaryStatus(kind: .waitsForMe, text: String(localized: "결재 \(decisions)건 기다리는 중")) }
-        if hq?.status == "error" { return SecretaryStatus(kind: .stuck, text: String(localized: "오류가 났어요")) }
+        if let halted = hq.flatMap({ Self.stopped($0) }) { return halted }
         if let broken = members.first(where: { $0.status == "error" }) { return SecretaryStatus(kind: .stuck, text: String(localized: "\(broken.name) 오류"), who: broken.name) }
         let open = max(0, requests?.open ?? 0), blocked = min(open, max(0, requests?.blocked ?? 0))
         if blocked > 0 { return SecretaryStatus(kind: .stuck, text: String(localized: "막힌 요청 \(blocked)건")) }
         if open > 0 { return SecretaryStatus(kind: .idle, text: String(localized: "진행 중인 요청 \(open)건")) }
         return SecretaryStatus(kind: .idle, text: String(localized: "쉬는 중"), generic: true)
+    }
+
+    /// 본사 AI 가 승인·선택 창 앞이나 오류로 멈춘 상태. 멈추지 않았으면 nil. 본사에는 팀 탭이 없어 여기서 말하지 않으면 쉬는 줄 안다.
+    static func stopped(_ hq: Member) -> SecretaryStatus? {
+        guard ["blocked", "error"].contains(hq.status) else { return nil }
+        let info = MemberStatusInfo(hq)
+        switch info.tone {
+        case .approval:
+            return SecretaryStatus(kind: .waitsForMe, text: hq.blockedReason == "selection" ? String(localized: "선택을 기다리는 중") : String(localized: "승인을 기다리는 중"))
+        case .danger: return SecretaryStatus(kind: .stuck, text: String(localized: "오류가 났어요"))
+        default: return SecretaryStatus(kind: .stuck, text: info.label)
+        }
     }
 }
 

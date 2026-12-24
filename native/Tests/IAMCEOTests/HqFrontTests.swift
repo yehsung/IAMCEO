@@ -79,6 +79,28 @@ final class HqFrontTests: XCTestCase {
         XCTAssertEqual(makeStore(members: [root("idle", now: "지난 일")]).secretaryStatus.kind, .idle)
     }
 
+    /// 결재 카드 없이 창 앞에서 멈춰도 쉬는 것처럼 보이지 않는다.
+    func testStoppedHqSaysWhy() {
+        func blocked(_ reason: String?, code: String? = nil) -> Member { var value = root("blocked", now: "지난 일"); value.blockedReason = reason; value.blockedCode = code; return value }
+        func status(_ member: Member) -> SecretaryStatus { makeStore(members: [member]).secretaryStatus }
+        let approval = status(blocked("permission"))
+        XCTAssertEqual(approval.kind, .waitsForMe); XCTAssertEqual(approval.text, String(localized: "승인을 기다리는 중"))
+        XCTAssertEqual(status(blocked("selection")).text, String(localized: "선택을 기다리는 중"))
+        for member in [blocked("setup"), blocked("status_unknown"), blocked(nil), blocked("setup", code: "start_not_ready")] {
+            XCTAssertEqual(status(member).kind, .stuck); XCTAssertEqual(status(member).text, MemberStatusInfo(member).label)
+        }
+        // 받았다는 답을 이미 했어도 멈춘 것이 보인다.
+        var mine = message("m1", mine: true); mine.reply = MessageReply(state: "replied", memberId: "r", replyId: "m2")
+        XCTAssertEqual(makeStore(members: [blocked("permission")], messages: [mine, message("m2")]).secretaryStatus.kind, .waitsForMe)
+        // 기다리는 결재가 있으면 그것이 먼저다.
+        XCTAssertEqual(SecretaryStatus.resolve(hq: blocked("permission"), decisions: 1).text, String(localized: "결재 \(1)건 기다리는 중"))
+        // '하고 있는 일'도 머리와 같은 말로 까닭을 보인다.
+        XCTAssertNil(HqNow.doing(blocked("permission"))); XCTAssertNil(HqNow.stopped(root())); XCTAssertNil(HqNow.stopped(root("working"))); XCTAssertNil(HqNow.stopped(nil))
+        XCTAssertEqual(HqNow.stopped(blocked("permission"))?.status, approval)
+        XCTAssertEqual(HqNow.stopped(blocked("permission"))?.reason, MemberStatusInfo(blocked("permission")).explanation)
+        XCTAssertEqual(HqNow.stopped(root("error"))?.status.text, String(localized: "오류가 났어요"))
+    }
+
     func testNowListShowsCurrentWorkAndLatestResults() {
         XCTAssertNil(HqNow.doing(root("idle", now: "지난 일"))); XCTAssertNil(HqNow.doing(nil))
         XCTAssertEqual(HqNow.doing(root("working", now: "**표**를 만드는 중"))?.text, "표를 만드는 중")

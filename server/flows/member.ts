@@ -11,6 +11,7 @@ import type { ReportReferences } from "../service-contracts.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { textRef, type ServerTextRef } from "../../shared/server-text.ts";
 import { BY_ITEM, formatItemsAnswer, itemAnswerText, itemsChangeTail, ownerItemAnswers, parseItems, partialAnswerOf, RISKY_DECISION, type NewDecisionItem } from "../decision-items.ts";
+import { talksAsSecretary } from "../hq-secretary.ts";
 import { serverCards } from "../server-cards.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
 import { checkAssignRequest, linkAssignment, linkSecretaryReply, noteTeamReport, teamFacing, unresolvedReportLine } from "./secretary.ts";
@@ -679,6 +680,13 @@ export class MemberFlows {
           ...(choices.length ? { choices } : {}), ...(memory ? { memory } : {}) };
       }
     }
+    // 0.4.0: 본사 비서의 글도 내부 번호를 지우고 어느 대표 글의 답인지 잇는다. 비서 대화의 나머지 규칙은 쓰지 않는다.
+    if (member.kind === "root" && talksAsSecretary(this.store, member)) {
+      const title = stripInternalIds(input.title), body = stripInternalIds(input.body ?? "");
+      idsRemoved = title.removed + body.removed;
+      if (idsRemoved) input = { ...input, title: title.text || input.title, body: body.text };
+      secretaryLinks = { replyTo: replyTarget(this.store, turnDeliveries(this.store, member.id)) };
+    }
     // 0.3.1(재실측 문제 15): 비서 모드 PM 의 글은 팀 소식 칸에 남는다. 자료 id 는 자료 이름 「…」과 칩으로, 그 밖의 내부 번호는 지운다(꺼진 프로젝트 총괄은 글자 그대로).
     let pmFileId: string | null = null;
     if (isPm(this.store, member)) {
@@ -707,8 +715,8 @@ export class MemberFlows {
       if (member.kind === "secretary") {
         // 검토 뒤(flows-6): 결재 카드·소식 post 는 요청의 답 글로 잇지 않는다(요청 카드가 엉뚱한 말풍선 아래 붙었다). 뒤의 답 글이 잇는다.
         if (isSecretaryAnswer(message)) linkSecretaryReply(this.store, member, message.id);
-        if (idsRemoved) this.store.appendActivity(member.id, "system", textRef("activity.internal_ids_removed", { count: String(idsRemoved) }));
       }
+      if (idsRemoved) this.store.appendActivity(member.id, "system", textRef("activity.internal_ids_removed", { count: String(idsRemoved) }));
       this.store.saveReportReferences(member.projectId, { sourceMessageId: message.id, fileIds: files.map(file => file.id), decisionIds: input.decisionId ? [input.decisionId] : [], authoredAt: message.at, sequence: this.store.boardRevision(member.projectId), correctsMessageId: input.correctsMessageId ?? null });
       // 0.3.0: 비서에게는 ask 가 없다(대표와 말하며 결재는 decision_answer·앱으로). 결재 카드를 올리라는 안내를 하지 않는다.
       if (member.kind !== "secretary" && this.missingApprovalCard(member, input)) {

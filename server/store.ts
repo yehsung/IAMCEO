@@ -78,6 +78,7 @@ import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
 import { parseOwnerAddress, withOwnerAddress } from "./owner-address.ts";
 import { spokenNow } from "./schedule-consent.ts";
+import { hqSecretaryField, hqSecretaryOn, talksAsSecretary } from "./hq-secretary.ts";
 import { schedules } from "./schedules.ts";
 import { attachmentColumns, attachmentRefs } from "./attachment-refs.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
@@ -225,8 +226,8 @@ export interface AppliedConfig {
   roleMode?: "pm";
   /** 0.3.5: 다른 Claude 세션이 직접 보낸 글을 거절하고 띄운 PM 이면 "refuse"(Orchestrator.refusesPeers). 그 밖의 세션에는 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다. */
   peerInbound?: "refuse";
-  /** 0.4.0: 예약 도구와 그 지침을 받는 비서면 "secretary". 능력이 꺼져 있거나 다른 세션이면 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다(떠 있는 세션은 띄울 때 읽은 도구만 안다). */
-  talkRole?: "secretary";
+  /** 0.4.0: 예약 도구와 그 지침을 받는 비서면 "secretary", 켜진 본사의 본사 AI 면 "hq"(예약 도구가 없는 서버면 "hq_only"). 능력이 꺼져 있거나 다른 세션이면 칸이 없다. 다르면 쉴 때 같은 대화로 다시 연다(떠 있는 세션은 띄울 때 읽은 도구만 안다). */
+  talkRole?: "secretary" | "hq" | "hq_only";
   /**
    * 0.3.0 팀장별 작업본(W8, ② 가 desiredConfig·sameLaunchExtras 에 채운다): own(작업본 기록이 있는 팀장) · shared(켜진 프로젝트의 공용 worker) ·
    * lead / lead-merge(켜진 프로젝트의 conductor, pmMayMerge 면 lead-merge). 해당할 때만 싣는다(꺼진 프로젝트의 적용 기록은 글자까지 같다).
@@ -1782,7 +1783,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         continuing: tailEnded && end === null && (awaiting || this.continuationPending(member.id, runs)) });
       // 0.3.1(R1): 비서가 받은 글이면 읽은 때(턴 시작)·답 글 id·지금 하는 일(Orchestrator 의 메모리 표, 그 턴의 실행일 때만)·오래 걸림을 더한다.
       // 모드가 꺼진 프로젝트의 글(받는 이가 총괄·팀장)은 0.3.0 과 같다.
-      if (member.kind === "secretary" && result) {
+      // 0.4.0: 켜진 본사의 본사 AI 도 같다.
+      if (talksAsSecretary(this, member) && result) {
         // 3차 실측 N9: 다시 묶은 사본이 막 들어가 턴 시작을 아직 못 봤어도(delivered) 이미 읽은 글이다('읽는 중' 그대로).
         if (firstRead && result.state === "delivered") result = { state: "working", memberId: member.id, since: firstRead };
         const live = run && OPEN_RUN.has(run.phase) ? run : runs.length > 1 && tail && OPEN_RUN.has(tail.phase) ? tail : null;
@@ -2186,11 +2188,19 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   }
 
   /** 모드를 켤 때 고른 적이 없으면, 비서 모드가 켜진 다른 프로젝트가 쓰지 않는 앞의 모습을 준다(다 쓰면 첫째). */
-  private assignSecretaryCharacter(projectId: string, modes: Record<string, Partial<SecretaryModeSetting>>): void {
+  private assignSecretaryCharacter(projectId: string, modes: Record<string, Partial<SecretaryModeSetting>>, first: SecretaryCharacter = SECRETARY_CHARACTERS[0]): void {
     const map = this.secretaryCharacterMap();
     if (map[projectId] !== undefined) return;
     const used = new Set(Object.keys(modes).filter(id => id !== projectId && modes[id]?.enabled === true).map(id => this.secretaryCharacter(id, map)));
-    this.writeSecretaryCharacters({ ...map, [projectId]: SECRETARY_CHARACTERS.find(id => !used.has(id)) ?? SECRETARY_CHARACTERS[0] });
+    if (projectId !== "hq" && hqSecretaryOn(this)) used.add(this.secretaryCharacter("hq", map));
+    this.writeSecretaryCharacters({ ...map, [projectId]: [first, ...SECRETARY_CHARACTERS].find(id => !used.has(id)) ?? first });
+  }
+
+  /** 0.4.0: 본사 비서가 켜졌다(hq-secretary.ts). 처음 모습은 황금이고, 다른 프로젝트가 쓰고 있으면 쓰지 않는 앞의 것이다. */
+  dressHqSecretary(projectId: string): void {
+    this.assignSecretaryCharacter(projectId, this.secretaryModeMap(), "aing_gold");
+    this.emitProject(projectId);
+    this.emitProjects();
   }
 
   private writeSecretaryCharacters(map: Record<string, unknown>): void {
@@ -2838,7 +2848,8 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const secretary = this.projectSecretary(r.id);
     const worktrees = this.projectWorktrees(r.id);
     const scheduled = schedules(this).ofProject(r.id);
-    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}), ...projectFlowField(this, r.id), ...(scheduled ? { schedules: scheduled } : {}) };
+    const hqSecretary = hqSecretaryField(this, { id: r.id, isHq: !!r.is_hq });
+    return { ...toProject(r, this.connectionOf(r.id, !!r.runner_enabled, !!r.archived)), memberTools: this.memberTools(r.id), ...(secretary ? { secretary } : {}), ...(worktrees ? { worktrees } : {}), ...projectFlowField(this, r.id), ...(hqSecretary ? { hqSecretary } : {}), ...(scheduled ? { schedules: scheduled } : {}) };
   }
 
   /**
@@ -3100,6 +3111,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       errorCount: r.error_count,
       memberCount: r.member_count,
       ...(modes[r.id]?.enabled === true && !r.is_hq ? { secretaryMode: true as const, secretaryCharacter: this.secretaryCharacter(r.id, characters) } : {}),
+      ...(r.is_hq && hqSecretaryOn(this) ? { hqSecretary: hqSecretaryField(this, { id: r.id, isHq: true })! } : {}),
     }));
   }
 
@@ -3316,7 +3328,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.emit({ type: "member", member });
       this.emitProjects();
       // 0.3.0: 비서가 생기면 Project.secretary.memberId 가 바뀐다.
-      if (member.kind === "secretary") this.emitProject(member.projectId);
+      if (member.kind === "secretary" || member.kind === "root" && hqSecretaryOn(this)) this.emitProject(member.projectId);
       return member;
     });
   }

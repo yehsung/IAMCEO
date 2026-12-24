@@ -8,6 +8,7 @@ import { findQuote } from "./checks/pieces.ts";
 import { RISKY_DECISION } from "./decision-items.ts";
 import { bracketed, formatSystem, normalizeQuote, normalizeSpace, quoteMatches } from "./delivery-text.ts";
 import { skipScheduled } from "./flows/checks.ts";
+import { hqSecretaryOn } from "./hq-secretary.ts";
 import { V040_READY } from "./project-flow.ts";
 import { ownerWrote } from "./review-notes.ts";
 import { scheduledRun } from "./schedule-consent.ts";
@@ -23,11 +24,12 @@ const SOURCES_MAX = 3, QUOTE_MAX = 2_000, LEFT_MAX = 1_000, LIST_MAX = 20;
 
 /** 이 직원이 예약 도구를 받는가. */
 export function maySchedule(store: Store, member: Pick<Member, "kind" | "projectId">): boolean {
-  return V040_READY.schedules && member.kind === "secretary" && store.secretaryModeOn(member.projectId);
+  return V040_READY.schedules && (member.kind === "secretary" ? store.secretaryModeOn(member.projectId) : member.kind === "root" && hqSecretaryOn(store));
 }
 
 /** 이 세션이 띄울 때 알아야 하는 말하는 법과 도구(AppliedConfig.talkRole). */
 export function talkRoleOf(store: Store, member: Pick<Member, "kind" | "projectId">): AppliedConfig["talkRole"] {
+  if (member.kind === "root") return hqSecretaryOn(store) ? V040_READY.schedules ? "hq" : "hq_only" : undefined;
   return maySchedule(store, member) ? "secretary" : undefined;
 }
 

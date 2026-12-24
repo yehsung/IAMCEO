@@ -123,7 +123,7 @@ import { WorkFolders } from "./work-folders.ts";
 import { lateReason } from "./late-reason.ts";
 import { Interjector, newInterjectCode } from "./interject.ts";
 import { flowOn, flowRoles, projectFlows, V040_READY } from "./project-flow.ts";
-import { callsOwner } from "./owner-address.ts";
+import { talksAsSecretary, turnOnHqSecretary } from "./hq-secretary.ts";
 import { serverCards } from "./server-cards.ts";
 import { ownerMessageSource } from "./schedule-consent.ts";
 import { ScheduleRunner } from "./schedule-runs.ts";
@@ -2093,6 +2093,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 서버 재시작 복구(§6). 끊긴 턴을 정리하고 대기열을 다시 민다. */
   async recover(): Promise<void> {
     this.recovering = true;
+    turnOnHqSecretary(this.store);
     // E3: 지난 프로세스가 남긴 판정은 사유만 이어 보인다. 기한을 재는 시각은 이 프로세스에서 다시 센다(곧바로 다시 판정한다).
     this.recoverStep("전달 판정 시각", () => this.store.restartPumpVerdictClocks());
     try {
@@ -3943,6 +3944,8 @@ export class Orchestrator implements OrchestratorApi {
       // 총괄(PM ↔ 총괄)의 지침을 쉬는 때에 바꾼다. 일하는 중이면 그 턴이 끝난 뒤다.
       const lead = this.store.getConductor(projectId);
       if (lead && before.enabled !== mode.enabled && this.configPending(lead)) void this.pump(lead.id);
+      // 0.4.0: 비서 모드를 쓰기 시작한 서버면 본사 AI 도 비서처럼 말한다. 본사 세션은 쉬는 때에 같은 대화로 한 번 다시 열린다.
+      if (mode.enabled && turnOnHqSecretary(this.store)) for (const root of this.store.listAllMembers()) if (root.kind === "root" && this.configPending(root)) void this.pump(root.id);
       return { mode, project: this.store.requireProject(projectId) };
     } finally {
       this.secretaryModeWrites.delete(projectId);
@@ -6599,7 +6602,7 @@ export class Orchestrator implements OrchestratorApi {
    */
   private noteTurnStart(member: Member, rt: Runtime, turn: Turn): void {
     // 0.3.1(R1): 비서(모드 켜짐)의 일하는 턴이면 '하는 일' 표를 연다.
-    if (member.kind === "secretary") { this.secretaryTurns.beginSecretaryActivity(member, turn); return; }
+    if (talksAsSecretary(this.store, member)) { this.secretaryTurns.beginSecretaryActivity(member, turn); return; }
     if (member.kind !== "worker") return;
     const wt = this.store.getWorktreeForMember(member.id);
     if (wt?.state === "active") {
@@ -6611,7 +6614,7 @@ export class Orchestrator implements OrchestratorApi {
   /** 턴이 끝났다(onTurnEnd). 작업본 팀장이면 점검을 뒤에서 돌리고(턴 끝을 늦추지 않는다), 공용 팀장이면 시각만 적는다. 그 밖의 세션은 세지 않는다. */
   private noteTurnEnd(member: Member, rt: Runtime, turn: Turn | null): void {
     // 0.3.1(R1): 턴 끝 사건에서 비서의 '하는 일'을 지운다(그 턴의 것만).
-    if (member.kind === "secretary") { const entry = this.secretaryActivity.get(member.id); if (entry && (!turn || entry.turn === turn)) this.secretaryTurns.endSecretaryActivity(member.id, entry); }
+    if (member.kind !== "worker") { const entry = this.secretaryActivity.get(member.id); if (entry && (!turn || entry.turn === turn)) this.secretaryTurns.endSecretaryActivity(member.id, entry); }
     const started = rt.worktreeTurn && rt.worktreeTurn.turn === turn ? rt.worktreeTurn : null;
     rt.worktreeTurn = null;
     if (member.kind !== "worker") return;
@@ -7056,6 +7059,7 @@ export class Orchestrator implements OrchestratorApi {
         return;
       case "activity":
         this.store.appendActivity(member.id, e.kind, e.text, e.eventKey);
+        if (member.kind === "root" && !e.notice) this.secretaryTurns.noteHqWork(member.id);
         // 0.2.7 묶음 5 검토: Claude 가 쉬는 동안 스스로 압축했다(서버가 시킨 압축이 아니라 afterCompacted 를 지나지 않는다). 대표 상시 규칙을 다음 봉투에 다시 싣는다.
         if (typeof e.text === "object" && e.text.code === "activity.claude_idle_compacted") { noteStaleOwnerAddress(this.store, member); noteRulesAfterCompact(this.store, member); this.noteCompactedForSecretary(member); }
         // 0.2.7 배포 전 확인 검토(real-cli P3): 압축을 멈춘 뒤 입력칸에 남은 글을 IAMCEO 가 지우지 못했다(글자까지 같은지 모르는 긴 붙여넣기 자리표시 등).
@@ -7938,7 +7942,7 @@ export class Orchestrator implements OrchestratorApi {
     const secretaryMode = this.store.secretaryModeOn(project.id);
     const template = member.kind === "conductor" && secretaryMode ? "pm" : member.kind;
     return renderRole(template, { PROJECT: project.name, NAME: member.name, ROLE: member.role, CONDUCTOR: conductor?.name ?? "총괄", SUBAGENT_EFFORT: subagentRule, REPORT_LANGUAGE: settings.reportLanguage, OWNER_RULES: projectRules(this.store).list(project.id),
-      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
+      ...(secretaryMode && member.kind === "worker" ? { SECRETARY_MODE: true } : {}), ...(checkModes(this.store, project.id).items !== "off" ? { CHECKS: true } : {}), ...flowRoles(this.store, project.id), ...(maySchedule(this.store, member) ? { SCHEDULE: true as const } : {}), ...(member.kind === "root" && talksAsSecretary(this.store, member) ? { HQ_SECRETARY: true as const } : {}), ...this.interjectRole(member), ...this.ownerAddressRole(member), ...this.worktreeRoleVars(member, project, template === "pm") }, this.config.rolesDir);
   }
 
   /**
@@ -7959,7 +7963,7 @@ export class Orchestrator implements OrchestratorApi {
 
   /** 0.4.0: 지침에 넣을 대표를 부르는 이름. 바꾸지 않은 서버와 대표에게 직접 말하지 않는 세션에는 없다. */
   private ownerAddressRole(member: Pick<Member, "kind">): Pick<RoleVars, "OWNER_ADDRESS"> {
-    const name = callsOwner(member) ? this.store.getSettings().ownerAddress : undefined;
+    const name = talksAsSecretary(this.store, member) ? this.store.getSettings().ownerAddress : undefined;
     return name ? { OWNER_ADDRESS: name } : {};
   }
 

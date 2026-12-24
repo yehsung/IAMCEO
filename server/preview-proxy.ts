@@ -140,8 +140,9 @@ export class PreviewDoor {
   private reaches(host: string): boolean {
     const plain = host.toLowerCase().replace(/^\[|\]$/g, "");
     if (plain === "localhost") return this.hosts.some(h => h === "127.0.0.1" || h === "::1");
-    // 이름(Tailscale 의 기기 이름)이면 어느 주소로 풀리는지 모른다. 그 이름으로 이 서버에 닿았으니 막지 않는다. 숫자 주소는 문이 있는 것만.
-    return /^[\d.]+$|:/.test(plain) ? this.hosts.includes(plain) : true;
+    if (/^[\d.]+$|:/.test(plain)) return this.hosts.includes(plain);
+    // 이름이면 Tailscale 의 기기 이름으로 본다. 어느 주소로 풀리는지 모르므로 문이 Tailscale 주소에서도 듣고 있을 때만 준다. .local 은 늘 LAN 이다.
+    return !/\.local\.?$/.test(plain) && this.hosts.some(h => isTailscaleV4(h) || isTailscaleV6(h));
   }
   private portAllowed(port: number): boolean { return port !== this.deps.serverPort() && port !== this.port; }
 

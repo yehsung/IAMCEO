@@ -135,6 +135,18 @@ describe("문", () => {
     expect((await tunnel(tickets[0]!)).status).toBe(200);
   }, 30_000);
 
+  test("이름으로 붙은 앱에는 문이 Tailscale 주소에서도 듣고 있을 때만 표를 준다. LAN 이름은 거절한다", async () => {
+    const f = await door(), names = ["mac.example.ts.net", "MAC", "mac.local", "mac.local.", "localhost", "192.168.0.5"];
+    const answers = async () => Object.fromEntries(await Promise.all(names.map(async name => [name, await codeOf(f.one.issue("run_1", undefined, name, () => true))] as const)));
+    const no = "preview_unavailable";
+    expect(await answers()).toEqual({ "mac.example.ts.net": no, MAC: no, "mac.local": no, "mac.local.": no, localhost: null, "192.168.0.5": no });
+    // 이 Mac 의 Tailscale 주소에서도 듣는 문.
+    const tail = createServer(); await new Promise<void>(done => tail.listen(0, "127.0.0.1", done));
+    f.state.hosts = ["127.0.0.1", "100.64.0.9"];
+    (f.one as unknown as { doors: { host: string; server: unknown }[] }).doors.push({ host: "100.64.0.9", server: tail });
+    expect(await answers()).toEqual({ "mac.example.ts.net": null, MAC: null, "mac.local": no, "mac.local.": no, localhost: null, "192.168.0.5": no });
+  });
+
   test("LAN 에는 열지 않는다. 바라는 프로젝트가 없으면 닫아 둔다", async () => {
     const lan = Object.values(networkInterfaces()).flat().find(a => a && !a.internal && a.family === "IPv4" && !previewHost(a.address))?.address ?? "192.168.0.10";
     const f = await door();

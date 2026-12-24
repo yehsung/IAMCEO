@@ -1,4 +1,5 @@
 # main·native-redesign 에 올릴 때와 그 두 가지로 가는 PR 마다 릴리스와 같은 검사를 돌린다.
+# 출시 가지는 main 에 넣기 전에 손으로 돌린다: gh workflow run ci --ref <가지>. 통과한 그 커밋을 그대로 main 으로 옮긴다(docs/releasing.md 6절).
 # 불안정한 시험이 릴리스 태그를 민 순간에 처음 드러나지 않게 하려는 것이다.
 # release-mac.ts --upload 는 이 워크플로(또는 release)가 그 커밋에서 성공했는지 확인한다.
 # Bun 은 .bun-version 하나에서 읽는다(로컬 릴리스의 DMG 안 데몬, release.yml 의 CLI 자산과 같은 Bun).
@@ -33,7 +34,8 @@ jobs:
         run: bun run test:server
   relay:
     # 알림 중계(relay/, Firebase 함수)의 타입 검사와 시험. 배포 런타임과 같은 Node 22 로 묶음을 불러 보는 시험이 있다.
-    runs-on: macos-latest
+    # 배포한 함수도 Linux 에서 돌고, Mac 에서만 되는 코드가 없다. 시험이 /usr/bin/openssl 로 인증서를 만든다(ubuntu 이미지에 있다).
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

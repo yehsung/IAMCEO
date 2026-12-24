@@ -338,16 +338,17 @@ export function isSecretaryFiller(text: string): boolean {
 
 /**
  * C3: 비서의 턴 끝 글을 대표에게 남길 답으로 다듬는다. 폭 없는 글자와 앞뒤 빈칸을 떼고, 찌꺼기(isSecretaryFiller)면 null, 혼잣말 줄은 뺀다
+ * 0.4.0: ownerAddress 는 대표를 부르는 이름(바꾼 서버만). 판정할 때만 그 이름을 '대표님'으로 바꿔 본다('대장님께 답을 남겼습니다'). 남기는 글은 그대로다.
  * (검토 뒤: 혼잣말 줄과 답 줄이 섞이면 답 줄만 남긴다. 첫 줄이 영어 보고꼴이면 전체가 보고다). 혼잣말뿐이면 null(활동에만 남긴다). 내부 번호 지우기는 부르는 쪽이 한다.
  */
-export function secretaryAnswerText(finalText: string): string | null {
+export function secretaryAnswerText(finalText: string, ownerAddress?: string): string | null {
   if (isSecretaryFiller(finalText)) return null;
   const text = finalText.replace(INVISIBLE_OUT, "").trim();
   if (!text) return null;
   const lines = text.split("\n");
   const head = lines.find(line => line.trim())?.trim() ?? "";
   if (ENGLISH_REPORT.test(head) && OWNER_THIRD.test(head)) return null;
-  const monologue = (line: string) => MONOLOGUE.some(re => re.test(line.trim()));
+  const monologue = (line: string) => [line, ...(ownerAddress && line.includes(ownerAddress) ? [line.replaceAll(ownerAddress, "대표님")] : [])].some(one => MONOLOGUE.some(re => re.test(one.trim())));
   if (!lines.some(line => line.trim() && monologue(line))) return text;
   const kept = lines.filter(line => !line.trim() || !monologue(line)).join("\n").trim();
   return kept && !isSecretaryFiller(kept) ? kept : null;
@@ -367,8 +368,8 @@ const NEWS_SKIP = [
 /**
  * 검토 뒤(talk-7·talk-8): 소식을 전하는 끝 글을 다듬는다. secretaryAnswerText 를 거친 뒤 '전하지 않겠다'는 문장(NEWS_SKIP)을 뺀다. 남는 말이 없으면 null.
  */
-export function secretaryNewsAnswerText(finalText: string): string | null {
-  const answer = secretaryAnswerText(finalText);
+export function secretaryNewsAnswerText(finalText: string, ownerAddress?: string): string | null {
+  const answer = secretaryAnswerText(finalText, ownerAddress);
   if (!answer) return null;
   const sentences = answer.split(/(?<=[.!?。])\s+|\n+/u).map(part => part.trim()).filter(Boolean);
   const kept = sentences.filter(sentence => !NEWS_SKIP.some(re => re.test(sentence)));

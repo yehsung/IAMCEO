@@ -76,6 +76,7 @@ import { MAX_PROJECT_NAME, MAX_ROLE, nameProblem, oneLineProblem, RESERVED_HANDL
 import { cleanName, cleanText, conductorName, DEFAULT_NAMES, defaultSecretaryLang, firstRunLang, legacySecretaryLang, secretaryName, stripControls } from "./text.ts";
 import { parseRestartWake, type RestartWake } from "./restart-wake.ts";
 import { ERROR_CODES, errorText, type ErrorCode } from "../shared/error-codes.ts";
+import { parseOwnerAddress, withOwnerAddress } from "./owner-address.ts";
 import { attachmentColumns, attachmentRefs } from "./attachment-refs.ts";
 import { ArtifactPictureError, indexedArtifactHtml, prepareNewHtml, projectPictures, readArtifactHtml, runPictureAction, unreferencedPictures, type PictureAction, type PictureActionResult } from "./artifact-pictures.ts";
 import { deliveryNoteCode } from "./hold-codes.ts";
@@ -232,6 +233,11 @@ export interface AppliedConfig {
    * 설정과 견주지 않는다(켰다고 떠 있는 세션을 다시 열지 않는다).
    */
   interject?: string;
+  /**
+   * 0.4.0: 이 세션을 띄울 때의 지침에 든 대표를 부르는 이름(처음 값이면 칸이 없다). 압축 뒤 지금 이름과 다르면 다시 알리는 데만 쓴다.
+   * 설정과 견주지 않는다(이름을 바꿨다고 떠 있는 세션을 다시 열지 않는다).
+   */
+  ownerAddress?: string;
 }
 
 /** 0.3.0: AppliedConfig.worktreeRole 의 값 넷. */
@@ -558,6 +564,10 @@ export const DEFAULT_SETTINGS: Settings = {
   // 0.3.5: 자동 검사 스위치(settings 표의 키 하나, 옛 판은 무시한다). 처음에는 막지 않고 적기만 한다.
   checks: DEFAULT_CHECKS,
 };
+
+/** 0.4.0: 고른 서버에만 줄이 있는 설정. 처음 값을 DEFAULT_SETTINGS 에 두지 않아, 고르지 않은 서버의 설정은 앞 판과 글자까지 같다. null 로 고치면 줄을 지운다. */
+const OPTIONAL_SETTING_KEYS = ["ownerAddress"] as const satisfies readonly (keyof Settings)[];
+const isSettingKey = (key: string): boolean => key in DEFAULT_SETTINGS || (OPTIONAL_SETTING_KEYS as readonly string[]).includes(key);
 
 /** 대표가 새 프로젝트를 만들며 신뢰한다고 답한 폴더(프로젝트 id → 그때의 폴더). settings 표의 별도 키라 스키마를 바꾸지 않는다. */
 const FOLDER_TRUST_KEY = "folderTrust";
@@ -3468,7 +3478,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   /** 서버가 만드는 글을 그릴 언어(보고 언어). 없으면 한국어. */
   reportLang(): TextLang { return textLang(this.getSettings().reportLanguage); }
   /** 코드를 보고 언어의 문장으로. 코드 표와 부르는 쪽이 어긋나면 예외다. */
-  renderText(ref: ServerTextRef): string { return mustRender(ref, this.reportLang()); }
+  renderText(ref: ServerTextRef): string { return mustRender(withOwnerAddress(ref, this.getSettings().ownerAddress), this.reportLang()); }
 
   /** 카드 입력의 글 코드로 제목·본문·선택지를 그리고, 저장할 text_ref 를 만든다. */
   private decisionTexts<T extends Pick<NewDecision, "title" | "detail" | "options" | "texts">>(input: T): { input: T; stored: string } {
@@ -4519,7 +4529,9 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // Y: 서버가 만든 글은 코드로 보고 언어의 문장을 그린다(보고 언어 한국어면 예전 문장과 글자까지 같다).
       const lang = input.text ? this.reportLang() : null;
       if (input.text && lang) {
-        const rendered = renderDecisionText(input.text, lang, input.title ?? "");
+        // 0.4.0: 대표를 부르는 이름을 바꾼 서버면 그 이름을 글과 함께 저장한다.
+        input = { ...input, text: withOwnerAddress(input.text, this.getSettings().ownerAddress) };
+        const rendered = renderDecisionText(input.text!, lang, input.title ?? "");
         input = { ...input, title: rendered.title, body: rendered.detail };
       }
       this.run(
@@ -5479,7 +5491,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
   private readSettings(): Settings {
     const settings: Settings = { ...DEFAULT_SETTINGS };
     for (const r of this.rows("SELECT key, value FROM settings")) {
-      if (r.key in settings) (settings as unknown as Record<string, unknown>)[r.key] = JSON.parse(r.value);
+      if (isSettingKey(r.key)) (settings as unknown as Record<string, unknown>)[r.key] = JSON.parse(r.value);
     }
     // 나중에 생긴 직급이 저장값에 없어도 칸은 늘 있어야 한다.
     settings.ranks = Object.fromEntries((Object.keys(DEFAULT_RANKS) as Rank[]).map((rank) => [rank, { ...DEFAULT_RANKS[rank], ...settings.ranks[rank] }])) as Settings["ranks"];
@@ -5507,13 +5519,19 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         next.geminiRanks = Object.fromEntries((Object.keys(DEFAULT_GEMINI_RANKS) as Rank[]).map((rank) => [rank, { ...before.geminiRanks[rank], ...patch.geminiRanks![rank] }]));
       }
       if (patch.checks) next.checks = normalizeChecks({ ...before.checks, ...patch.checks });
+      if (patch.ownerAddress !== undefined) {
+        const name = parseOwnerAddress(patch.ownerAddress);
+        if (name === undefined) throw new ApiError(400, ERROR_CODES.owner_address_invalid.ko, "owner_address_invalid");
+        next.ownerAddress = name;
+      }
       this.transaction(() => {
-        for (const key of Object.keys(DEFAULT_SETTINGS)) {
+        for (const key of [...Object.keys(DEFAULT_SETTINGS), ...OPTIONAL_SETTING_KEYS]) {
           if (next[key] === undefined) continue;
-          this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, JSON.stringify(next[key]));
+          if (next[key] === null && !(key in DEFAULT_SETTINGS)) this.run("DELETE FROM settings WHERE key = ?", key);
+          else this.run("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, JSON.stringify(next[key]));
         }
       });
-      if (Object.keys(next).some((key) => next[key] !== undefined && key in DEFAULT_SETTINGS)) this.run("UPDATE domain_revisions SET revision = revision + 1 WHERE domain = 'settings'");
+      if (Object.keys(next).some((key) => next[key] !== undefined && isSettingKey(key))) this.run("UPDATE domain_revisions SET revision = revision + 1 WHERE domain = 'settings'");
       const settings = this.getSettings();
       this.emit({ type: "settings", settings });
       if (settings.backend !== before.backend) this.emitProjects();

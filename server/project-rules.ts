@@ -24,6 +24,7 @@ import type { Delivery, Member, OwnerRule, OwnerRuleWriteReq, OwnerRuleWriteResu
 import { ensureProjectRules, newId, nowIso, PROJECT_RULE_DECISION_COLUMNS, PROJECT_RULE_RECORD_COLUMNS } from "./db.ts";
 import { formatSystem, normalizeQuote, normalizeSpace, quotedInline, quoteMatches, quoteNeedsContext, type QuoteSource } from "./delivery-text.ts";
 import { josa, OWNER_DECISIONS_HEADING, ownerDecisionsLines, ownerRulesLines, type OwnerRuleLine } from "./roles.ts";
+import { callsOwner, ownerAddressNotice } from "./owner-address.ts";
 import { ownerWrote } from "./review-notes.ts";
 import { ApiError, type Store } from "./store.ts";
 import { isPm, PM_TELL_OWNER, pmDirectNotice, secretaryModeWorkerNotice } from "./secretary.ts";
@@ -365,14 +366,19 @@ const RULE_GUARD = "지침의 승인 규칙을 넓히지 않는다(승인이 필
 
 /**
  * 알릴 것의 종류. add·remove·compacted 는 대표 상시 규칙, secretary_on·secretary_off 는 0.3.0 비서 모드를 켜고 끔(깨어 있는 팀장에게 지침의
- * '비서 모드' 절이 바뀐 것을 알린다, noteSecretaryModeChange). pm_direct 는 0.3.5 PM 이 직접 글을 거절하기 시작함(notePmRefusesPeers). 같은 표·같은 싣기 길(takeRuleNotice)을 쓴다.
+ * '비서 모드' 절이 바뀐 것을 알린다, noteSecretaryModeChange). pm_direct 는 0.3.5 PM 이 직접 글을 거절하기 시작함(notePmRefusesPeers).
+ * address 는 0.4.0 대표를 부르는 이름이 바뀜(noteOwnerAddressChange). 이름은 실을 때의 설정에서 읽는다. 같은 표·같은 싣기 길(takeRuleNotice)을 쓴다.
  */
-type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off" | "pm_direct";
+type NoticeKind = "add" | "remove" | "compacted" | "secretary_on" | "secretary_off" | "pm_direct" | "address";
 const MODE_NOTICES: ReadonlySet<string> = new Set(["secretary_on", "secretary_off"]);
+/** 규칙이 아닌 알림. 규칙 글(ruleNoticeText)에 넘기지 않는다. */
+const NOT_RULES: ReadonlySet<string> = new Set([...MODE_NOTICES, "pm_direct", "address"]);
+/** 한 세션에 하나면 되는 알림. */
+const ONCE_NOTICES: ReadonlySet<string> = new Set(["compacted", "pm_direct", "address"]);
 
-/** 이 세션에 다음 봉투와 함께 알릴 것을 적는다. 압축 뒤 알림은 이미 적혀 있으면 또 적지 않는다. */
+/** 이 세션에 다음 봉투와 함께 알릴 것을 적는다. 같은 것이 하나면 되는 알림은 이미 적혀 있으면 또 적지 않는다. */
 function noteRuleNotice(db: Database, member: Member, kind: NoticeKind, ruleId: string | null): void {
-  if ((kind === "compacted" || kind === "pm_direct") && db.query("SELECT 1 FROM project_rule_notices WHERE member_id = ? AND kind = ?").get(member.id, kind)) return;
+  if (ONCE_NOTICES.has(kind) && db.query("SELECT 1 FROM project_rule_notices WHERE member_id = ? AND kind = ?").get(member.id, kind)) return;
   db.query("INSERT INTO project_rule_notices (member_id, project_id, kind, rule_id, created_at) VALUES (?, ?, ?, ?, ?)").run(member.id, member.projectId, kind, ruleId, nowIso());
 }
 
@@ -676,6 +682,28 @@ export function notePmRefusesPeers(store: Store, pm: Member): void {
 }
 
 /**
+ * 0.4.0: 대표를 부르는 이름이 바뀌었다(부르는 쪽의 트랜잭션 안에서). 깨어 있는 비서의 다음 봉투에 한 건으로 싣는다. 깨우거나 다시 열지 않는다.
+ * 잠든 세션은 다음에 열 때 지침으로 받는다.
+ */
+export function noteOwnerAddressChange(store: Store): void {
+  if (!projectRules(store).available()) return;
+  for (const member of store.listAllMembers()) {
+    if (!callsOwner(member) || member.status === "asleep") continue;
+    if (member.origin === "manual") store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text: formatSystem(ownerAddressNotice(store.getSettings().ownerAddress ?? null)), wake: false });
+    else noteRuleNotice(store.db, member, "address", null);
+  }
+}
+
+/**
+ * 0.4.0: 지침에 든 이름이 지금 이름과 다르면 알린다. 압축 뒤(지침은 띄울 때 그대로라, 그 뒤 바뀐 이름은 요약에서 흐려지면 옛 이름으로 돌아간다)와 막 띄운 뒤에 부른다.
+ * 결정 기록이 없는 프로젝트에서도 듣게 noteRulesAfterCompact 와 따로 부른다.
+ */
+export function noteStaleOwnerAddress(store: Store, member: Member): void {
+  if (!callsOwner(member) || member.origin === "manual" || !projectRules(store).available()) return;
+  if ((store.getAppliedConfig(member.id)?.ownerAddress ?? null) !== (store.getSettings().ownerAddress ?? null)) noteRuleNotice(store.db, member, "address", null);
+}
+
+/**
  * 압축이 끝난 세션에 지금 규칙 목록을 다음 봉투와 함께 다시 알리게 적는다. 규칙이 없으면 적지 않는다.
  * 서버가 띄운 세션의 시스템 프롬프트(지침)는 압축에도 남지만, 띄운 뒤 바뀐 규칙은 알림 글로만 받았으므로 요약에서 흐려질 수 있다.
  */
@@ -755,14 +783,15 @@ export function takeRuleNotice(store: Store, member: Member): Delivery | null {
     store.db.query("DELETE FROM project_rule_notices WHERE member_id = ?").run(member.id);
     // 0.3.0: 비서 모드를 켜고 끈 안내(noteSecretaryModeChange)는 마지막 것 하나만 규칙 알림 앞에 싣는다. 규칙 알림만 있으면 예전 글 그대로다.
     const mode = [...notes].reverse().find((n) => MODE_NOTICES.has(n.kind));
-    const rules = notes.filter((n) => !MODE_NOTICES.has(n.kind) && n.kind !== "pm_direct");
+    const rules = notes.filter((n) => !NOT_RULES.has(n.kind));
     // 0.3.0(S9): 비서·PM 은 결정 기록 모양으로 받는다(지침 맨 앞 절과 같다).
     const style = member.kind === "secretary" || isPm(store, member) ? "decisions" : "rules";
     const ruleText = rules.length ? ruleNoticeText(store, member.projectId, rules.map((n) => ({ kind: n.kind, ruleId: n.rule_id })), style) : null;
     const modeText = mode ? secretaryModeWorkerNotice(mode.kind === "secretary_on", store.getConductor(member.projectId)?.name ?? "총괄") : null;
     // 켜짐 안내에는 같은 줄이 들어 있고, 모드가 꺼졌으면 총괄은 직접 글을 받는다.
     const directText = !mode && notes.some((n) => n.kind === "pm_direct") && store.secretaryModeOn(member.projectId) ? pmDirectNotice(store.getConductor(member.projectId)?.name ?? "총괄") : null;
-    const text = [modeText, directText, ruleText].filter((part): part is string => !!part).join("\n\n");
+    const addressText = notes.some((n) => n.kind === "address") && callsOwner(member) ? formatSystem(ownerAddressNotice(store.getSettings().ownerAddress ?? null)) : null;
+    const text = [modeText, directText, addressText, ruleText].filter((part): part is string => !!part).join("\n\n");
     return text ? store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", text, wake: false }) : null;
   });
 }

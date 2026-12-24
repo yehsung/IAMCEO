@@ -30,7 +30,7 @@ export const V040_READY: Readonly<Record<V040Capability, boolean>> = {
   programs: false,
   preview: false,
   leftovers: false,
-  ownerAddress: false,
+  ownerAddress: true,
   schedules: false,
   hqSecretary: false,
 };

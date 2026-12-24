@@ -120,7 +120,7 @@ describe("기능이 되기 전과 뒤", () => {
     await projectFlows(f.store).set(id, { programs: true, provisional: true });
     expect(f.store.requireProject(id)).not.toHaveProperty("flow");
     for (const feature of ["interject", "provisional", "checkpoints", "github", "programs"] as const) expect(flowOn(f.store, id, feature)).toBe(false);
-    expect(Object.values(v040Capabilities(f.store.db))).toEqual(Object.keys(V040_READY).map(() => false));
+    expect(v040Capabilities(f.store.db)).toEqual(V040_READY);
   });
 
   test("되는 기능만 듣고, 하나라도 켜진 프로젝트에만 싣는다", () => {

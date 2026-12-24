@@ -12,6 +12,7 @@
 // 틀 문법: {이름} 은 값, 한국어 틀의 {이름:이}·{이름:을}·{이름:은}·{이름:으로} 는 값 뒤에 조사를 붙인다(roles.ts josa, api-outage.ts particleRo 와 같은 규칙).
 // 값 자리에 다른 코드(중첩)나 시각({ at }), 언어별 글자({ ko, en }: 서버가 자른 글의 '…(N자 더 있음)' 같은 붙임말처럼 서버가 언어마다
 // 따로 만든 값)를 넣을 수 있다. 값 안의 { } 는 다시 풀지 않는다.
+// 0.4.0: 값 이름 ownerAddress 는 비워 둔다. 대표를 부르는 이름을 바꾼 서버가 '대표님'이 든 글에 함께 적는 이름이다(callOwnerKo).
 // 코드 이름: 소문자와 밑줄을 점으로 이은 것(숫자 없음). 앱 문구 표 열쇠가 `server.text.<코드>` 다.
 // 대화 글의 제목은 `<코드>.title` 이 있으면 그것이다. 'notice.' 로 시작하는 코드는 서버의 Mac 스크립트 알림 전용이라 앱 표에 넣지 않는다.
 
@@ -860,9 +861,19 @@ export function langsParam(ko: string, en: string): string | ServerTextLangs {
   return ko === en ? ko : { ko, en };
 }
 
+/**
+ * 0.4.0: 틀에서 대표를 부르는 말 '대표님'을 그 글에 함께 저장된 이름(값 ownerAddress)과 알맞은 조사로 바꾼다. 값을 채우기 전에 하므로 대표나 팀장이 쓴
+ * 글 속의 '대표님'은 그대로다. 이름에는 중괄호가 올 수 없다(server/owner-address.ts). 값이 없으면 틀 그대로다.
+ */
+function callOwnerKo(template: string, name: ServerTextParam | undefined): string {
+  if (typeof name !== "string" || !name) return template;
+  return template.replace(/대표님(이|을|은|으로)?/g, (_whole, particle: string | undefined) =>
+    !particle ? name : particle === "으로" ? `${name}${particleRoKo(name)}` : josaKo(name, particle as "이" | "을" | "은"));
+}
+
 function render(ref: ServerTextRef, lang: TextLang, depth: number): string | null {
   if (!isServerTextCode(ref.code)) return null;
-  const template = SERVER_TEXTS[ref.code][lang];
+  const template = lang === "ko" ? callOwnerKo(SERVER_TEXTS[ref.code].ko, ref.params?.ownerAddress) : SERVER_TEXTS[ref.code][lang];
   let missing = false;
   const out = template.replace(PLACEHOLDER, (_whole, name: string, particle: string | undefined) => {
     const value = paramText(ref.params?.[name], lang, depth);

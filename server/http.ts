@@ -503,6 +503,8 @@ const SettingsSchema = z
     notifyCliUpdates: z.boolean(),
     // 0.3.5: 자동 검사 스위치. 받은 설정을 통째로 돌려보내는 화면이 있어 PUT 도 받는다.
     checks: checksPatch,
+    // 0.4.0: 비서가 대표를 부르는 이름. 빈 글자면 처음 값으로 되돌린다. 규칙은 저장할 때 본다(owner_address_invalid).
+    ownerAddress: z.string().max(200),
   })
   .partial()
   .strict();

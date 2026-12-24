@@ -138,6 +138,8 @@ final class Router {
     var secretaryCharacter: SecretaryCharacterSelection?
     /// 0.4.0: 비서가 대표에 대해 기억하는 것(비서 글의 표시가 연다).
     var ownerMemory = false
+    /// 0.4.0: 비서 답의 '원래 기록' 한 장. 뒤 화면은 그대로 둔다.
+    var recordSource: RecordSourceSelection?
     /// 0.3.1(A8): Mac 대화 오른쪽의 요청판 칸이 펼쳐져 있다. 처음에는 접혀 있다(대화 폭이 웹 기준 밑으로 줄지 않게, critic A13).
     /// 칸이 들어갈 폭이 아니면 펼쳐 있어도 그리지 않는다(넓히면 다시 보인다). iPhone 은 쓰지 않는다.
     var requestBoardOpen = false
@@ -310,6 +312,10 @@ final class Router {
         projectRules = ProjectRulesSelection(projectID: id)
     }
     func showOwnerMemory() { ownerMemory = true }
+    func showRecordSources(of message: Message, projectID: String) {
+        guard let sources = message.sources, !sources.isEmpty else { return }
+        recordSource = RecordSourceSelection(messageID: message.id, projectID: projectID, sources: sources)
+    }
     /// 0.3.1: 요청판 열기(그 요청을 펼칠 수 있다). Mac 은 칸이 들어갈 폭이면 대화 오른쪽 칸을 펼치고, 아니면(좁은 창) 시트.
     /// 0.4.0: iPhone 비서 틀에서는 아잉이 화면의 '지금 일'이 같은 목록이다.
     func openRequestBoard(focus requestID: String? = nil) {
@@ -372,11 +378,11 @@ final class Router {
         if how == .now { afterAingStage = nil; endAingStage(returned: false); return }
         if let then { afterAingStage = (navigationRevision, then) }
         // 시트가 내려가는 뒤에서 오므라들면 보이지 않으므로 흐려진다. 터미널은 스스로 닫힌다.
-        var covered = terminalMemberID != nil || pendingDecisions || requestItems != nil || decisionSheet != nil || secretaryCharacter != nil || ownerMemory || projectRules != nil
+        var covered = terminalMemberID != nil || pendingDecisions || requestItems != nil || decisionSheet != nil || secretaryCharacter != nil || ownerMemory || recordSource != nil || projectRules != nil
         #if os(iOS)
         covered = covered || !PresentedSheets.isEmpty
         #endif
-        pendingDecisions = false; requestItems = nil; decisionSheet = nil; secretaryCharacter = nil; ownerMemory = false; projectRules = nil
+        pendingDecisions = false; requestItems = nil; decisionSheet = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil; projectRules = nil
         guard aingStageAttached else { finishAingStage(); return }
         guard aingStageExit == nil else { return }
         aingStageExit = covered ? .fading : .shrinking
@@ -441,7 +447,7 @@ final class Router {
         pendingRoute = nil
         closeAingStage(.now)
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil; chatMessageID = nil
-        showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false
+        showNewMember = false; showSettings = false; showPairing = false; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil
         requestBoardSheet = false; requestItems = nil; decisionSheet = nil; pendingDecisions = false; secretaryMenu = false
         if let screen = route.screen {
             if screen == .chat { openChat(nil) } else { phonePaths[screen] = []; go(screen) }
@@ -480,7 +486,7 @@ final class Router {
     @discardableResult func closeSheets() -> Bool {
         let wasChoosingPermission = showPermissionChoice
         closeAingStage(.now)
-        terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
+        terminalMemberID = nil; projectManagement = nil; projectRules = nil; secretaryCharacter = nil; ownerMemory = false; recordSource = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
         pendingDecisions = false; secretaryMenu = false
         showSettings = false; showNewProject = false; showNewMember = false; showPermissionChoice = false; showPairing = false
         return wasChoosingPermission
@@ -499,7 +505,7 @@ final class Router {
         decisionID = nil; memberID = nil; fileID = nil; chatTarget = nil; terminalMemberID = nil
         phonePaths = [:]
         chatMessageID = nil; showNewMember = false; navigationNotice = nil
-        requestBoardFocusID = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil
+        requestBoardFocusID = nil; requestBoardSheet = false; requestItems = nil; decisionSheet = nil; recordSource = nil
         pendingDecisions = false; secretaryMenu = false
         if chatFirst, pendingRoute == nil, !isOpeningNotification { restoreDestination(.chat) }
         projectResetRevision &+= 1

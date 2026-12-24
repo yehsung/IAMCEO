@@ -119,6 +119,10 @@ struct OwnerMemory: Codable, Sendable, Equatable, Identifiable {
     var updatedAt = ""
     /// 대표가 앱에서 고쳤다. 그때는 인용이 이 글의 근거가 아니다.
     var editedByOwner: Bool? = nil
+    /// 기한이 있는 기억의 마지막 날(YYYY-MM-DD).
+    var until: String? = nil
+    /// 그날이 지났다. 비서는 더 보지 않지만 목록에는 남는다.
+    var ended: Bool? = nil
 }
 extension OwnerMemory {
     init(from decoder: Decoder) throws {
@@ -130,6 +134,8 @@ extension OwnerMemory {
         createdAt = c.lenient(String.self, forKey: ChatModelKey("createdAt")) ?? ""
         updatedAt = c.lenient(String.self, forKey: ChatModelKey("updatedAt")) ?? ""
         editedByOwner = c.lenient(Bool.self, forKey: ChatModelKey("editedByOwner"))
+        until = c.lenient(String.self, forKey: ChatModelKey("until"))
+        ended = c.lenient(Bool.self, forKey: ChatModelKey("ended"))
     }
 }
 /// GET /api/owner/memories. 새것부터.
@@ -166,6 +172,9 @@ struct MessageOwnerMemory: Codable, Sendable, Equatable {
     var id = ""
     var change = OwnerMemoryChange.unknown
     var text: String? = nil
+    /// "project" 면 대표에 대한 것이 아니라 이 프로젝트에서 알아 둘 것이다(id 는 ProjectNote).
+    var about: String? = nil
+    var isProjectNote: Bool { about == "project" }
 }
 extension MessageOwnerMemory {
     init(from decoder: Decoder) throws {
@@ -173,5 +182,6 @@ extension MessageOwnerMemory {
         id = try c.decode(String.self, forKey: ChatModelKey("id"))
         change = try c.decode(OwnerMemoryChange.self, forKey: ChatModelKey("change"))
         text = c.lenient(String.self, forKey: ChatModelKey("text"))
+        about = c.lenient(String.self, forKey: ChatModelKey("about"))
     }
 }

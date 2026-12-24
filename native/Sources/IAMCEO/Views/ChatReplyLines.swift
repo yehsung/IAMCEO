@@ -13,6 +13,7 @@ import UIKit
 /// limit, error), the same bubble holds one status dot and the line says why, in the tone that says who can clear it.
 /// The minute count refreshes every 30 seconds; nothing here polls the server.
 struct ChatReplyIndicators: View {
+    @Environment(AppStore.self) private var store
     let messages: [Message]
     let names: [String: String]
     /// 0.3.1(A2): 비서 칸(대표 대화)의 답 줄인가. 비서가 하는 일(doing)·경과 초·[멈추기]를 그린다(SecretaryReply).
@@ -21,9 +22,10 @@ struct ChatReplyIndicators: View {
     static let epoch = Date()
     var body: some View {
         // 비서 칸은 '· 12초'를 세므로 1초마다, 다른 칸은 지금처럼 30초마다 다시 그린다(이 줄만 다시 그린다).
+        let recall = store.serverFeatures.recall
         TimelineView(.periodic(from: Self.epoch, by: secretaryThread ? 1 : 30)) { timeline in
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(ChatReplyBoard.statuses(messages, names: names, now: timeline.date, secretary: secretaryThread)) { status in
+                ForEach(ChatReplyBoard.statuses(messages, names: names, now: timeline.date, secretary: secretaryThread, recall: recall)) { status in
                     ChatReplyLine(status: status, secretaryThread: secretaryThread)
                         .modifier(ChatArrivalEffect(arriving: true, mine: false, done: {}))
                 }

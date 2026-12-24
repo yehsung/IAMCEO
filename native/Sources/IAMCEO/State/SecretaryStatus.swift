@@ -80,7 +80,8 @@ extension AppStore {
         var reply: ChatReplyStatus?
         if let secretary = secretaryMember {
             // 경과 시간은 뺀다: 초를 세면 머리가 계속 흔들린다(대화 안 답 줄은 오래 걸리면 멈추기를 단다).
-            reply = ChatReplyBoard.statuses(Array(messages.suffix(80)), names: [secretary.id: replyName(secretary)], now: .distantPast, secretary: true)
+            reply = ChatReplyBoard.statuses(Array(messages.suffix(80)), names: [secretary.id: replyName(secretary)], now: .distantPast, secretary: true,
+                                              recall: serverFeatures.recall)
                 .last { $0.memberID == secretary.id }
         }
         return .resolve(offline: showsOffline, preparing: secretaryPreparing, reply: reply, hq: isHqFront ? secretaryMember : nil, members: members,

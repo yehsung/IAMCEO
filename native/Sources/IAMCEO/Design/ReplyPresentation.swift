@@ -87,7 +87,7 @@ enum ChatReplyBoard {
 
     /// 받는 이마다 한 줄. 차례는 그 글을 보낸 차례다. `names`: 팀장 id → 화면 이름(ChatParts 의 chatReplyName: 그 팀장의 이름, 비었으면 직급).
     /// `secretary`: 0.3.1 비서 칸(대표 대화). 문구·점·멈추기 단추가 비서 규칙(SecretaryReply)을 따른다. 다른 칸은 지금 그대로다.
-    static func statuses(_ messages: [Message], names: [String: String], now: Date = Date(), secretary: Bool = false) -> [ChatReplyStatus] {
+    static func statuses(_ messages: [Message], names: [String: String], now: Date = Date(), secretary: Bool = false, recall: Bool = false) -> [ChatReplyStatus] {
         var pending: [String: [(index: Int, message: Message, reply: MessageReply)]] = [:]
         var order: [String] = []
         let said = messages.contains { $0.mine && ($0.reply?.state == "working" || $0.reply?.state == "delivered") } ? lastSaid(messages) : [:]
@@ -104,7 +104,7 @@ enum ChatReplyBoard {
             guard let pick = pending[memberID]?.max(by: { rank($0.reply.state) == rank($1.reply.state) ? $0.index < $1.index : rank($0.reply.state) < rank($1.reply.state) }) else { continue }
             let who = names[memberID] ?? pick.message.targetName ?? String(localized: "총괄")
             let interject = pick.reply.state == "behind" && InterjectWait.applies(pick.message, memberID: memberID)
-            var line = status(pick.message.id, reply: pick.reply, name: who, now: now, secretary: secretary, interject: interject)
+            var line = status(pick.message.id, reply: pick.reply, name: who, now: now, secretary: secretary, recall: recall, interject: interject)
             if interject {
                 line.sendNowID = pending[memberID]?.first { $0.reply.state == "behind" && InterjectWait.applies($0.message, memberID: memberID) }
                     .flatMap { InterjectWait.canSendNow(since: $0.reply.since, now: now) ? $0.message.id : nil }
@@ -137,8 +137,8 @@ enum ChatReplyBoard {
         return said >= start
     }
 
-    static func status(_ messageID: String, reply: MessageReply, name: String, now: Date = Date(), secretary: Bool = false, interject: Bool = false) -> ChatReplyStatus {
-        if secretary, let line = SecretaryReply.line(reply, name: name, now: now) {
+    static func status(_ messageID: String, reply: MessageReply, name: String, now: Date = Date(), secretary: Bool = false, recall: Bool = false, interject: Bool = false) -> ChatReplyStatus {
+        if secretary, let line = SecretaryReply.line(reply, name: name, now: now, recall: recall) {
             return ChatReplyStatus(messageID: messageID, memberID: reply.memberId, state: reply.state, label: line.label, tone: line.tone,
                                    typing: line.typing, phase: line.phase, holdsPrevious: line.holdsPrevious, canStop: line.canStop)
         }
@@ -306,7 +306,8 @@ enum SecretaryReply {
     }
 
     /// 맨 아래 답 줄(비서 칸). 받음 전(보내는 중·앞 일·깨우는 중·확인 중)과 막힘은 nil 이라 지금 문구를 쓴다.
-    static func line(_ reply: MessageReply, name: String, now: Date) -> Line? {
+    /// recall(0.4.0): 지난 기록을 찾는 서버. 그 서버의 'checking' 은 진행판을 볼 때와 지난 기록을 찾을 때 둘 다라, 둘에 맞는 말로 바꾼다.
+    static func line(_ reply: MessageReply, name: String, now: Date, recall: Bool = false) -> Line? {
         switch reply.state {
         case "delivered":
             // 받았지만 턴은 아직 시작 전: 움직이지 않는 점 하나와 '비서에게 전달됨'.
@@ -323,7 +324,7 @@ enum SecretaryReply {
             let base: String
             switch doing {
             case "thinking": base = String(localized: "\(name)\(s) 생각하는 중")
-            case "checking": base = String(localized: "진행판을 보는 중")
+            case "checking": base = recall ? String(localized: "기록을 확인하는 중") : String(localized: "진행판을 보는 중")
             case "handing": base = String(localized: "PM에게 넘기는 중")
             case "deciding": base = String(localized: "결재에 답하는 중")
             case "recording": base = String(localized: "결정을 적는 중")

@@ -5,13 +5,14 @@ struct FileChips: View {
     let fileIDs: [String]
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    @Environment(RecordTrail.self) private var trail: RecordTrail?
     var body: some View {
         ChipFlow(spacing: 6) {
             ForEach(FileLinks.unique(fileIDs), id: \.self) { id in
                 let file = store.file(id: id)
                 LinkChip(icon: fileKindIcon(file?.kind ?? "file"), label: String(localized: "자료"),
                          title: file?.title ?? String(localized: "자료 열기"), help: String(localized: "자료 열기")) {
-                    router.openFile(id)
+                    router.openFile(id, in: trail)
                 }
             }
         }

@@ -26,6 +26,7 @@ extension EnvironmentValues {
 struct LocalFilePresentation: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    @Environment(RecordTrail.self) private var trail: RecordTrail?
     @Environment(\.localFileAuthor) private var author
     @State private var selection: LocalFileSelection?
     func body(content: Content) -> some View {
@@ -34,7 +35,7 @@ struct LocalFilePresentation: ViewModifier {
             // 자료 화면으로 연다(화면이 판 묶음을 받아 이 프로젝트의 판인지 본다). 예전 묶음은 모든 판이 목록에 있어 예전과 같다.
             if let id = FileLinks.fileID(url, projectID: store.selectedProjectID, files: store.versionFiles)
                 ?? (store.stateWindow != nil ? FileLinks.hashLinkFileID(url, projectID: store.selectedProjectID) : nil) {
-                router.openFile(id); return .handled
+                router.openFile(id, in: trail); return .handled
             }
             guard let path = LocalFileLinks.path(url) else {
                 // 0.4.0: 팀이 켜 둔 화면의 localhost 주소는 미리 보기로. 휴대폰의 브라우저로는 열리지 않는 주소다.
@@ -225,6 +226,7 @@ struct LocalFileView: View {
     var sample: LocalFilePreview? = nil
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    @Environment(RecordTrail.self) private var trail: RecordTrail?
     @Environment(\.dismiss) private var dismiss
     @State private var preview: LocalFilePreview?
     @State private var failure: String?
@@ -307,7 +309,7 @@ struct LocalFileView: View {
             } catch { if store.stillCurrent(api), !Task.isCancelled { failure = friendlyLoadError(error, what: "파일", verb: "읽지") } }
         }
         .alert("바뀐 내용이 없어 기존 자료를 엽니다", isPresented: Binding(get: { reusedFileID != nil }, set: { if !$0 { reusedFileID = nil } })) {
-            Button("자료 열기") { if let id = reusedFileID { dismiss(); router.openFile(id) }; reusedFileID = nil }
+            Button("자료 열기") { if let id = reusedFileID { dismiss(); router.openFile(id, in: trail) }; reusedFileID = nil }
             Button("취소", role: .cancel) { reusedFileID = nil }
         }
     }
@@ -425,7 +427,7 @@ struct LocalFileView: View {
             await store.refresh()
             guard store.stillCurrent(api, project: projectID) else { return }
             if file.reused == true { reusedFileID = file.id }
-            else { dismiss(); router.openFile(file.id) }
+            else { dismiss(); router.openFile(file.id, in: trail) }
         } catch { if store.stillCurrent(api, project: projectID) { failure = friendlyLoadError(error, what: "자료", verb: "올리지") } }
     }
 }

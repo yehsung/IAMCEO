@@ -720,6 +720,8 @@ export class DeliveryRecovery implements DeliveryRecoveryService {
         }
         const received = new Set(inspection.receivedDeliveryIds);
         for (const d of open) if (received.has(d.id)) { this.received(d, false, inspection.evidence); out.received.push(d.id); }
+        // 0.4.0(S1): 훅으로 준 글은 새 실행이 없다. 하던 턴의 실행에 붙여야 그 턴이 끊긴 것이 답 상태에 보인다(acceptHook 과 같다).
+        if (dispatch.channel === "hook" && received.size) this.options.hookReceived?.(dispatch, open.filter(d => received.has(d.id)).map(d => this.store.requireDelivery(d.id)));
         const rest = open.filter(d => !received.has(d.id));
         if (!rest.length) {
           if (physical) this.store.updateDispatch(dispatch.dispatchId, dispatch.transportState, "accepted");

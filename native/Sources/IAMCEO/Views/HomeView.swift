@@ -2012,6 +2012,10 @@ final class TodoCompletionReview: Identifiable {
                 guard url.isFileURL else { throw PhotoAttachmentError.unavailable }
                 try PhotoAttachment.validateSize(url)
                 let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                #if os(iOS)
+                let background = ShortBackgroundTask("Upload attachment")
+                defer { background.end() }
+                #endif
                 let file = try await api.upload(data: data, filename: url.lastPathComponent,
                                                mime: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream",
                                                projectID: projectID, targetMemberID: todo.memberId)

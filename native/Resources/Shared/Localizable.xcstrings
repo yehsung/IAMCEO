@@ -3469,6 +3469,16 @@
         }
       }
     },
+    "%@가 설치돼 있지 않습니다. 서버가 도는 Mac에 설치하거나 다른 AI를 골라 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn't installed. Install it on the Mac that runs the server, or choose another AI."
+          }
+        }
+      }
+    },
     "%@가 실행 호스트에 설치돼 있지 않습니다. 설정의 실행 환경을 확인하세요." : {
       "localizations" : {
         "en" : {
@@ -5720,12 +5730,22 @@
         }
       }
     },
-    "같은 Wi-Fi에 연결되어 있거나 두 기기의 Tailscale이 켜져 있는지, Mac의 IAMCEO가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요." : {
+    "두 기기의 Tailscale이 켜져 있고 같은 계정으로 로그인되어 있는지, Mac이 깨어 있고 IAMCEO가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check that both devices are on the same Wi-Fi or have Tailscale on, that IAMCEO is on on the Mac, and that the server address is right."
+            "value" : "Check that Tailscale is on and signed in to the same account on both devices, that the Mac is awake with IAMCEO on, and that the server address is right."
+          }
+        }
+      }
+    },
+    "IAMCEO 서버가 켜져 있는지, 서버 주소가 맞는지 확인해 주세요. 다른 Mac에 연결한다면 두 Mac의 Tailscale이 켜져 있고 같은 계정으로 로그인되어 있는지, 그 Mac이 깨어 있는지도 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check that the IAMCEO server is on and that the server address is right. If you are connecting to another Mac, also check that Tailscale is on and signed in to the same account on both Macs, and that the other Mac is awake."
           }
         }
       }
@@ -8923,6 +8943,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't finish registering the local service (exit code %d). Check the service settings of the existing install."
+          }
+        }
+      }
+    },
+    "이 위치에서 연 IAMCEO로는 서버를 시작할 수 없습니다. IAMCEO를 응용 프로그램 폴더로 옮긴 뒤 다시 열어 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IAMCEO can't start the server from its current location. Move IAMCEO to the Applications folder, then open it again."
           }
         }
       }
@@ -15235,12 +15265,12 @@
         }
       }
     },
-    "실행 엔진이 응답하지 않습니다. Mac에서 IAMCEO를 다시 시작해 주세요." : {
+    "실행 엔진이 응답하지 않습니다. 잠시 기다려도 그대로면 Mac을 다시 시작해 주세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The engine isn't responding. Restart IAMCEO on the Mac."
+            "value" : "The engine isn't responding. If it stays this way, restart the Mac."
           }
         }
       }
@@ -22746,6 +22776,74 @@
         }
       }
     },
+    "그림 %lld" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld picture"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pictures"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "그림 %lld"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "자료 %lld" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "자료 %lld"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "첨부 %lld개를 확인하지 못했습니다: %@: %@" : {
       "localizations" : {
         "en" : {
@@ -28667,6 +28765,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The name and folder were saved, but assistant mode was not changed. Please save again in a moment."
+          }
+        }
+      }
+    },
+    "이름·폴더는 저장했지만 비서 모드는 바꾸지 못했습니다." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name and folder were saved, but assistant mode was not changed."
           }
         }
       }

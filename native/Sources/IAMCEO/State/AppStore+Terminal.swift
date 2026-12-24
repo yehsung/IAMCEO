@@ -4,16 +4,21 @@ import UIKit
 
 /// 앱이 뒤로 가도 하던 요청 하나를 끝낼 시간을 받는다.
 @MainActor final class ShortBackgroundTask {
+    /// 지금 쥐고 있는 수(시험이 본다).
+    private(set) static var active = 0
     private var id: UIBackgroundTaskIdentifier = .invalid
     init(_ name: String) {
         id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            Task { @MainActor in self?.end() }
+            // 이 콜백이 끝나기 전에 놓아야 한다. 뒤로 미루면 놓기 전에 앱이 멈춰 iOS 가 앱을 끝낼 수 있다.
+            MainActor.assumeIsolated { self?.end() }
         }
+        if id != .invalid { Self.active += 1 }
     }
     func end() {
         guard id != .invalid else { return }
         let current = id
         id = .invalid
+        Self.active -= 1
         UIApplication.shared.endBackgroundTask(current)
     }
 }

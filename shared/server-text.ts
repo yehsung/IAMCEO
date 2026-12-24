@@ -148,8 +148,10 @@ export const SERVER_TEXTS = {
   // 0.3.1(R4): 대표가 비서가 대표 말로 답한 결재를 앱에서 '다르게 답하기'로 바꿨다(대표 대화의 시스템 글). before·after 는 고른 선택지 이름(메모만이면 '메모').
   "chat.decision_reanswered": { ko: "대표님이 '{title}' 결재 응답을 바꿨습니다: {before} → {after}", en: "You changed the answer to '{title}': {before} → {after}" },
   // 0.4.0(server/decision-retire.ts): 끝난 결재의 답을 더는 따르지 않기로 했거나 다시 따르기로 했다. 코드 되돌리기와 헷갈리지 않게 무엇이 그대로인지 적는다.
-  "chat.decision_retired": { ko: "'{title}' 결재의 답을 이제 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요.", en: "The answer to '{title}' no longer applies. It stays on record, and finished work and code aren't changed." },
-  "chat.decision_unretired": { ko: "'{title}' 결재의 답을 다시 따라요.", en: "The answer to '{title}' applies again." },
+  "chat.decision_retired": { ko: "'{title}' 결재의 답을 이제 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요.", en: "You're no longer following the answer to '{title}'. It stays on record, and finished work and code aren't changed." },
+  // 그 답과 이어진 결정 기록이 아직 살아 있다.
+  "chat.decision_retired_kept": { ko: "'{title}' 결재의 답을 이제 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요. 이 답과 이어진 결정 기록 {count}개는 계속 따라요. 그것도 그만두시려면 결정 기록에서 바꿔 주세요.", en: "You're no longer following the answer to '{title}'. It stays on record, and finished work and code aren't changed. Decisions linked to it that you still follow: {count}. You can stop following those in the decision record." },
+  "chat.decision_unretired": { ko: "'{title}' 결재의 답을 다시 따라요.", en: "You're following the answer to '{title}' again." },
   "chat.api_resume_failed": { ko: "인터넷 연결 복구 후 {name}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.", en: "{name} failed to continue 3 times after the internet connection came back. Check the terminal." },
   "chat.api_outage": { ko: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.", en: "The internet connection is unstable, so {count} staff stopped. They continue automatically when it is back." },
   "chat.api_recovered": { ko: "인터넷 연결이 돌아와 팀원 {count}명이 이어서 일합니다.", en: "The internet connection is back, and {count} staff continue working." },

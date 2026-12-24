@@ -3714,6 +3714,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       this.withdrawItemMemos(before, replaced, items);
       this.writeItems(id, { lead: before.itemsLead ?? "", items });
       this.run("UPDATE decisions SET reopen_note = NULL, updated_at = ? WHERE id = ?", at, id);
+      clearRetired(this.db, id);
       const done = !openItems(items).length;
       if (done || before.status !== "open") this.run(`UPDATE decisions SET status = 'answered', choice = '${BY_ITEM}', answered_at = ?, delivered_at = NULL, batch = 0, last_choice = NULL, last_note = NULL, last_answer_attachments = NULL WHERE id = ?`, at, id);
       if (done && relayed && items.every((i) => i.answer!.answeredBy === "secretary")) {

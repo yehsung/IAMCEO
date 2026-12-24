@@ -102,7 +102,7 @@ export interface RuleDecisionFields {
 }
 
 /** 규칙 본문을 견주는 열쇠. 공백·대소문자만 다른 같은 규칙을 두 번 남기지 않는다. */
-function sameText(a: string, b: string): boolean {
+export function sameText(a: string, b: string): boolean {
   return normalizeSpace(a).toLowerCase() === normalizeSpace(b).toLowerCase();
 }
 

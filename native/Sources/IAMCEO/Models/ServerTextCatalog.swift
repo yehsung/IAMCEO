@@ -92,6 +92,7 @@ enum ServerTextCatalog {
         case "chat.secretary_turn_failed": return String(localized: "server.text.chat.secretary_turn_failed", defaultValue: "비서가 답을 만들다 멈췄어요. 같은 말씀을 다시 보내 주시면 이어서 할게요")
         case "chat.decision_reanswered": return String(localized: "server.text.chat.decision_reanswered", defaultValue: "대표님이 '{title}' 결재 응답을 바꿨습니다: {before} → {after}")
         case "chat.decision_retired": return String(localized: "server.text.chat.decision_retired", defaultValue: "'{title}' 결재의 답을 이제 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요.")
+        case "chat.decision_retired_kept": return String(localized: "server.text.chat.decision_retired_kept", defaultValue: "'{title}' 결재의 답을 이제 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요. 이 답과 이어진 결정 기록 {count}개는 계속 따라요. 그것도 그만두시려면 결정 기록에서 바꿔 주세요.")
         case "chat.decision_unretired": return String(localized: "server.text.chat.decision_unretired", defaultValue: "'{title}' 결재의 답을 다시 따라요.")
         case "chat.api_resume_failed": return String(localized: "server.text.chat.api_resume_failed", defaultValue: "인터넷 연결 복구 후 {name}의 작업 재개가 3회 실패했습니다. 터미널을 확인해 주세요.")
         case "chat.api_outage": return String(localized: "server.text.chat.api_outage", defaultValue: "인터넷 연결이 불안정해 팀원 {count}명이 멈췄습니다. 연결이 돌아오면 자동으로 이어갑니다.")

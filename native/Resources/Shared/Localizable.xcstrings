@@ -39191,22 +39191,62 @@
         }
       }
     },
-    "대표님이 정함" : {
+    "대표님이 그만 따르기로 함" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your choice"
+            "value" : "Stopped by you"
           }
         }
       }
     },
-    "%@%@ 정함" : {
+    "이 답과 이어진 결정 기록 %lld개는 계속 따라요. 바꾸려면 결정 기록을 열어 주세요." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Set by %1$@%2$@"
+            "value" : "Decisions linked to this answer that you still follow: %lld. Open the decision record to change them."
+          }
+        }
+      }
+    },
+    "지금 내용: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now: %@"
+          }
+        }
+      }
+    },
+    "지금 내용 쓰기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use current text"
+          }
+        }
+      }
+    },
+    "쓰시던 글" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you wrote"
+          }
+        }
+      }
+    },
+    "%@%@ 그만 따르게 함" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped by %1$@%2$@"
           }
         }
       }
@@ -39226,7 +39266,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This record was already stopped elsewhere."
+            "value" : "You already stopped following this record on another device."
           }
         }
       }
@@ -40722,7 +40762,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The answer to '{title}' no longer applies. It stays on record, and finished work and code aren't changed."
+            "value" : "You're no longer following the answer to '{title}'. It stays on record, and finished work and code aren't changed."
           }
         },
         "ko" : {
@@ -40733,13 +40773,30 @@
         }
       }
     },
+    "server.text.chat.decision_retired_kept" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're no longer following the answer to '{title}'. It stays on record, and finished work and code aren't changed. Decisions linked to it that you still follow: {count}. You can stop following those in the decision record."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "'{title}' 결재의 답을 이제 따르지 않아요. 기록은 남고, 이미 끝난 일과 코드는 그대로예요. 이 답과 이어진 결정 기록 {count}개는 계속 따라요. 그것도 그만두시려면 결정 기록에서 바꿔 주세요."
+          }
+        }
+      }
+    },
     "server.text.chat.decision_unretired" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The answer to '{title}' applies again."
+            "value" : "You're following the answer to '{title}' again."
           }
         },
         "ko" : {

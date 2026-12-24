@@ -209,7 +209,7 @@ export async function searchRecords(store: Store, member: { id: string; projectI
   const secretary = member.id.replace(/'/g, "''"), reads: Record<RecallKind, () => void | Promise<void>> = {
     note: () => { if (v040On(store.db, "projectMemory") && memoryOn(store)) for (const row of activeNotes(store, projectId)) {
       const text = secretFree(row.text), match = matchWords(`${text}\n${row.words}`, wanted);
-      if (match.words) keep({ kind: "note", source: { kind: "note", id: row.id, at: iso(row.created_at) }, match, label: "알아 둘 것", text: said(text) });
+      if (match.words) keep({ kind: "note", source: { kind: "note", id: row.id, at: iso(row.created_at) }, match, label: row.edited_by_owner ? `알아 둘 것, ${dayText(iso(row.updated_at))}에 대표가 고침` : "알아 둘 것", text: said(text) });
     } },
     rule: () => { for (const row of store.db.query<RuleRow, [string]>("SELECT * FROM project_rules WHERE project_id = ? AND removed_at IS NULL").all(projectId)) keep(ruleHit(store, projectId, row, wanted)); },
     past_rule: () => {

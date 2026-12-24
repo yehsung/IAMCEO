@@ -32,7 +32,7 @@ function earlierOwnerWords(store: Pick<Store, "db">, projectId: string, before: 
     .filter(row => !skip.has(row.id)).flatMap(row => { const left = recallable(row); return left ? [{ ...row, ...left }] : []; });
 }
 
-export function longHandover(store: Pick<Store, "db">, projectId: string, parts: HandoverParts, now = Date.now()): string {
+export function longHandover(store: Pick<Store, "db" | "getSettings">, projectId: string, parts: HandoverParts, now = Date.now()): string {
   const line = (row: HandoverRow) => `- ${clockTime(row.at)} ${parts.label(row)}: ${bracketed(clipLine(parts.said(row), row.mine === 1 ? LONG_HANDOVER.ownerChars : LONG_HANDOVER.chars))}${row.mine === 1 ? endedMark(store, projectId, { kind: "message", id: row.id }) : ""}`;
   const lines = (rows: readonly HandoverRow[]) => rows.flatMap((row, i) => { const day = dayText(row.at); return i && dayText(rows[i - 1]!.at) === day ? [line(row)] : [day, line(row)]; });
   const render = (recent: readonly HandoverRow[], away: readonly HandoverRow[]) => [

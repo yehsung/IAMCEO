@@ -57,6 +57,16 @@ export function noteChangedInApp(store: Store, projectId: string): void {
   store.enqueue({ projectId, memberId: secretary.id, kind: "system", text, wake: false });
 }
 
+/** 앱에서 지운다. 보고 있던 줄을 그 사이 비서가 새 줄로 바꿨으면 지우지 않고 새 줄을 알린다: 옛 줄만 지우면 새 줄이 남는데 지운 줄 안다. */
+export function removeNoteInApp(store: Store, projectId: string, id: string): ProjectNote {
+  return store.transaction(() => {
+    const row = noteRow(store, projectId, id), now = row?.state === "replaced" ? noteNow(store, row) : null;
+    if (now) throw new NoteChanged(noteShape(now));
+    const removed = removeProjectNote(store, projectId, id);
+    if (row?.state !== "removed") noteChangedInApp(store, projectId);
+    return removed;
+  });
+}
 /** 지운다. 새 줄로 바뀐 앞줄도 함께 비우고, 근거가 된 말도 비서에게 다시 싣지 않게 가린다. 이미 지운 것이면 그대로 돌려준다. 앱에서 지운 것이면 sourceId 가 없다. */
 export function removeProjectNote(store: Store, projectId: string, id: string, sourceId?: string): ProjectNote {
   return store.transaction(() => {

@@ -246,7 +246,7 @@ export async function searchRecords(store: Store, member: { id: string; projectI
       refreshFileSearchIndex(store.db, { projectId });
       for (const w of long) {
         const found = store.db.query<FileRow, (string | number)[]>(`SELECT f.id, f.title, f.summary, f.created_at FROM file_search_fts JOIN file_search_documents d ON d.rowid = file_search_fts.rowid JOIN files f ON f.id = d.file_id WHERE file_search_fts MATCH ? AND d.project_id = ? AND f.replaced_by IS NULL AND ${during("f.created_at")} ORDER BY f.created_at DESC LIMIT ?`).all(`body_fold : "${w.exact.replaceAll('"', '""')}"`, projectId, ...span, limit + 1);
-        for (const file of upTo(found, limit, `'${w.word}'이 든 ${name}`, row => row.created_at)) {
+        for (const file of upTo(found, limit, `${name} '${w.word}'`, row => row.created_at)) {
           if (late()) { missed.push(name); return; }
           const body = seen.has(file.id) ? null : store.db.query<{ body: string }, [string]>("SELECT body FROM file_search_documents WHERE file_id = ?").get(file.id);
           if (body) { make(file, body.body); await breathe(); }

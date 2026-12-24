@@ -144,7 +144,9 @@ describe("C2 모으기", () => {
     test("비서가 막 답한 뒤 온 글: 꼬리를 0.4초에 끊어, 멈춤 0.9초를 더해도 예전(1.9초)보다 먼저 들어간다", async () => {
       const t = await live();
       await quiet(t);
-      t.runner.interrupt = async member => { setTimeout(() => t.runner.end(member.id), 900); };
+      // 멈춤에 실제로 걸린 시간은 빼고 0.9초로 친다: 부하가 걸리면 가짜 멈춤의 타이머가 늦어 몇 밀리초 차이로 떨어졌다.
+      let stopping = 0, stopMs = 0;
+      t.runner.interrupt = async member => { const from = Date.now(); stopping++; setTimeout(() => { stopMs += Date.now() - from; t.runner.end(member.id); }, 900); };
       const asked = await t.orch.sendUserMessage(t.project.id, { text: "안녕하세요" });
       await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${asked.id}`)) && t.runner.isBusy(t.secretary.id), "비서가 받음");
       await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요. 무엇을 도와드릴까요?" });
@@ -152,7 +154,8 @@ describe("C2 모으기", () => {
       await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${next.id}`)), "다음 글을 받음", 5_000);
       const waited = Date.now() - at;
       expect(waited).toBeGreaterThanOrEqual(1_200);
-      expect(waited).toBeLessThan(1_850);
+      expect(stopping).toBe(1);
+      expect(waited - stopMs + 900).toBeLessThan(1_850);
       expect(secretaryMessages(t).filter(m => m.replyTo === asked.id)).toHaveLength(1);
     }, SLOW);
   });

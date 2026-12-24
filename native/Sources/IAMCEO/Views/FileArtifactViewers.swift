@@ -22,6 +22,7 @@ struct ArtifactViewer: View {
     /// 높이가 뷰포트를 따라 커지는 페이지. 이런 페이지의 높이를 기억하면 다시 열 때마다 그만큼 더 커진다.
     @State private var viewportBound = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.readerReady) private var ready
 
     /// One height from the first frame to the drawn page (A-70): the page's last measured height when it was opened
     /// before, 360 the first time. The loading frame, the unmeasured page and the page share it, so nothing jumps.
@@ -114,18 +115,22 @@ struct ArtifactViewer: View {
             .frame(maxWidth: .infinity)
             .frame(height: pageHeight > 0 ? max(pageHeight, 120) : reservedHeight)
             .overlay {
-                if pageHeight == 0 {
-                    ZStack {
-                        CE.bg
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("페이지를 불러오는 중입니다").font(CEFont.note).foregroundStyle(CE.ink2)
+                ZStack {
+                    if pageHeight == 0 {
+                        ZStack {
+                            CE.bg
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("페이지를 불러오는 중입니다").font(CEFont.note).foregroundStyle(CE.ink2)
+                            }
                         }
+                        .transition(.opacity)
                     }
-                    .transition(.opacity)
                 }
+                .animation(isMac ? CEMotion.fade : nil, value: pageHeight == 0)
             }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: pageHeight)
+            // Mac 은 덮개만 스러진다. 페이지의 높이를 움직이면 그동안 매 프레임 페이지를 다시 놓는다.
+            .animation(reduceMotion || isMac ? nil : .easeOut(duration: 0.18), value: pageHeight)
             .onChange(of: pageHeight) { _, height in if height > 0, !viewportBound { ArtifactHeights.byFile[file.id] = max(height, 120) } }
             .onChange(of: viewportBound) { _, bound in if bound { ArtifactHeights.byFile[file.id] = nil } }
             // 높이 보고가 끝내 오지 않아도 '불러오는 중' 덮개가 영영 남지 않게, 잡아 둔 높이로 페이지를 보여 준다.
@@ -151,7 +156,7 @@ struct ArtifactViewer: View {
         do {
             let html = try await FileResources.artifact(file.id, api: api)
             guard store.stillCurrent(api, project: file.projectId), !Task.isCancelled else { return }
-            loaded = LoadedArtifact(html: html, rule: rule)
+            await ReaderEntrance.put(ready) { loaded = LoadedArtifact(html: html, rule: rule) }
         } catch {
             self.error = friendlyLoadError(error, what: "페이지")
         }
@@ -175,8 +180,8 @@ private struct ArtifactFullView: View {
     var body: some View {
         #if os(macOS)
         GeometryReader { proxy in sheet(width: proxy.size.width) }
-            .frame(minWidth: Self.ideal.width, maxWidth: .infinity,
-                   minHeight: 420, idealHeight: Self.ideal.height, maxHeight: .infinity)
+            .frame(minWidth: FileSheetSize.ideal.width, maxWidth: .infinity,
+                   minHeight: 420, idealHeight: FileSheetSize.ideal.height, maxHeight: .infinity)
         #else
         sheet(width: 520)
         #endif
@@ -194,12 +199,4 @@ private struct ArtifactFullView: View {
                 .accessibilityLabel("\(title) 미리보기")
         }
     }
-
-    #if os(macOS)
-    /// The old large size, kept inside the screen the sheet opens on.
-    private static var ideal: CGSize {
-        let visible = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
-        return CGSize(width: min(1180, visible.width - 80), height: min(840, visible.height - 60))
-    }
-    #endif
 }

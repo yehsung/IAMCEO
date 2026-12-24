@@ -96,8 +96,7 @@ struct ViewerButtonStyle: ButtonStyle {
                 // iPhone: 44pt touch target around the 34pt button.
                 .padding(.vertical, isMac ? 0 : 5)
                 .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-                .animation(.linear(duration: 0.12), value: hovering)
+                .ceHover($hovering)
         }
         private var fill: Double {
             guard isEnabled else { return 0.04 }
@@ -121,7 +120,7 @@ struct HoverFillStyle: ButtonStyle {
             configuration.label
                 .background(CE.wash.opacity(configuration.isPressed ? hover + 0.05 : hovering ? hover : 0), in: shape)
                 .contentShape(shape)
-                .onHover { hovering = $0 }
+                .ceHover($hovering)
         }
     }
 }

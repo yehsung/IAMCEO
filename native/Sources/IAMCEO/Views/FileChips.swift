@@ -6,16 +6,25 @@ struct FileChips: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(RecordTrail.self) private var trail: RecordTrail?
+    @Environment(\.sidePanel) private var panel
     var body: some View {
         ChipFlow(spacing: 6) {
             ForEach(FileLinks.unique(fileIDs), id: \.self) { id in
                 let file = store.file(id: id)
                 LinkChip(icon: fileKindIcon(file?.kind ?? "file"), label: String(localized: "자료"),
                          title: file?.title ?? String(localized: "자료 열기"), help: String(localized: "자료 열기")) {
-                    router.openFile(id, in: trail)
+                    router.openFile(id, in: trail, panel: panel)
                 }
             }
         }
+    }
+}
+
+extension Router {
+    /// 화면 안의 링크에서 자료 열기. 누른 칸으로 되돌아온다. 자료 칸 안에서 다른 자료로 옮길 때는 처음 온 곳을 지킨다.
+    func openFile(_ id: String, in trail: RecordTrail?, panel: SidePanel?) {
+        if let trail { trail.open(.file, id); return }
+        openFile(id, from: panel == .files ? panelOrigins[.files] : panel)
     }
 }
 
@@ -45,7 +54,8 @@ enum FileLinks {
             if case .file(let id) = router.phonePaths[router.destination]?.last { return id }
             return nil
         }
-        return router.destination == .files ? router.fileID : nil
+        // 보이는 자료만. 세 칸에서는 자료 칸이 열려 있고 그 안에서 읽는 중일 때다.
+        return router.shows(.files) ? router.fileID : nil
     }
     @MainActor static func openRelated(_ message: Message, router: Router) {
         router.openChat(message.mine ? message.targetMemberId : message.memberId, messageID: message.id)
@@ -125,8 +135,7 @@ struct LinkChipStyle: ButtonStyle {
                 .overlay { if !CE.borderless { CECapsule().strokeBorder(highlighted ? CE.violet.opacity(0.55) : CE.line) } }
                 .padding(.vertical, isMac ? 0 : 5)
                 .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-                .animation(.linear(duration: 0.12), value: hovering)
+                .ceHover($hovering)
         }
         private var fill: Color {
             if highlighted { return CE.violet.opacity(configuration.isPressed ? 0.42 : hovering ? 0.36 : 0.28) }

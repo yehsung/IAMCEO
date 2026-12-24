@@ -859,6 +859,7 @@ export class Orchestrator implements OrchestratorApi {
       runtime: memberId => this.runtime(memberId),
       // 훅으로 준 글이 사라진 것이 확인돼 멈추기는 되는 때(turnStopBlocker)에도, 그 글보다 뒤의 글을 먼저 끼우지는 않는다.
       blocker: member => this.deliveryRecovery.fenced(member.id) ? "receipt_check" : this.turnStopBlocker(member),
+      turnless: member => !this.serverTurnOpen(member),
       stopping: memberId => this.turnStopAt(memberId),
       // 재시작으로 끊긴 일의 이어가기 글이 있으면 그 글이 먼저다(sendablePending). 화면이 읽을 때도 부르므로 여기서는 아무것도 적지 않는다.
       sendable: memberId => this.store.getRestartWake(memberId)?.resumeId || this.retryDue(this.store.requireMember(memberId)) > Date.now() ? [] : this.apiRecovery.prioritize(memberId, this.store.listSendablePending(memberId)),
@@ -3678,11 +3679,16 @@ export class Orchestrator implements OrchestratorApi {
     if (this.deliveryRecovery.fenced(member.id) && !this.deliveryRecovery.onlyLostHooks(member.id)) return "receipt_check";
     // 서버가 넣은 일하는 턴(재시작 뒤에는 그 턴의 열린 실행 기록)만 멈춘다. 압축·조작 턴, 실행 기록 없이 바쁜 CLI(Codex 백그라운드 터미널 등)는 멈출 턴이 없고,
     // 일한다는데 CLI 는 쉬는 중으로 관측되는 팀장은 일하는지부터 확인되지 않았다(검토 뒤: 예전에는 둘 다 '세션 처리 중'이라는 틀린 까닭을 줬다).
-    const generation = this.store.memberRevisions(member.id).sessionGeneration;
-    const running = rt.turn ? rt.turn.kind === "work" : this.store.listPendingExecutions().some(run => run.memberId === member.id && run.identity.sessionGeneration === generation);
-    if (!running) return "no_turn";
+    if (!this.serverTurnOpen(member)) return "no_turn";
     if (this.busyVerdict(member, "busy") === "busy_unconfirmed") return "busy_unconfirmed";
     return null;
+  }
+  /** 서버가 넣은 일하는 턴이 열려 있는가(turnStopBlocker 의 no_turn 판정). 화면의 대기 사유도 부르므로 읽기만 한다. */
+  private serverTurnOpen(member: Member): boolean {
+    const turn = this.runtime(member.id).turn;
+    if (turn) return turn.kind === "work";
+    const generation = this.store.memberRevisions(member.id).sessionGeneration;
+    return this.store.listPendingExecutions().some(run => run.memberId === member.id && run.identity.sessionGeneration === generation);
   }
 
   /**

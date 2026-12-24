@@ -53,6 +53,11 @@ export interface InterjectPort {
   /** 하던 턴에 지금 넣어도 안전한가(Orchestrator.turnStopBlocker). 안전하면 null. */
   blocker(member: Member): string | null;
   /**
+   * 서버가 넣은 일하는 턴이 없다(blocker 의 no_turn). 뒤 작업이 끝났거나 다른 세션이 말을 걸어 Claude 가 스스로 연 턴도 그렇다: 그 턴에는 아직 끼우지도, 멈추고
+   * 보내지도 못한다. blocker 와 달리 화면의 대기 사유도 부르므로 읽기만 한다.
+   */
+  turnless(member: Member): boolean;
+  /**
    * 그 팀장의 도는 턴에 멈춤 키를 보낸 때(ms, 대표의 '중단'·급한 지시). 멈추지 않았으면 null. 멈추기가 아직 끝나지 않았거나 언제 보냈는지 모르면 Infinity 다:
    * 그때 글을 주면 멈춘 턴이 그 글을 받고 끝나 아무도 하지 않는다.
    */
@@ -125,10 +130,13 @@ export class Interjector {
     return !!request && !waiting.some(w => REQUEST_HEAD.exec(w.text)?.[1] === request);
   }
 
-  /** 화면에 '지금 하는 작업 하나가 끝나면 읽어요'라고 보일 전달인가(store.ts rawDeliveryWait). */
+  /**
+   * 화면에 '지금 하는 작업 하나가 끝나면 읽어요'라고 보일 전달인가(store.ts rawDeliveryWait). 앱은 이런 글에만 '멈추고 지금 보내기'를 내놓는다.
+   * 서버가 넣은 턴이 아니면 둘 다 되지 않으므로 아니다: 앱은 '하던 일이 끝나면 읽어요'라고 말한다.
+   */
   soon(delivery: Delivery): boolean {
     const member = this.port.store.getMember(delivery.memberId);
-    return !!member && this.on(member) && !!this.codeOf(member.id) && this.wanted(delivery, member) && this.line(member).some(d => d.id === delivery.id);
+    return !!member && this.on(member) && !!this.codeOf(member.id) && this.wanted(delivery, member) && this.line(member).some(d => d.id === delivery.id) && !this.port.turnless(member);
   }
 
   /** 지금 훅이 물으면 줄 글의 번호(빌드 줄이 기다림을 풀지 정할 때 쓴다). 아무것도 바꾸지 않는다. */

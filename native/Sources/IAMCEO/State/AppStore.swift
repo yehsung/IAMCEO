@@ -1924,6 +1924,10 @@ final class AppStore: ProjectManagementStore {
                 let saved = try await api.patchSettings(request: request, revision: revision)
                 guard epoch == generation else { return nil }
                 acceptSettings(saved)
+                // 설정 창에서 다른 칸을 고치던 중이면, 방금 내가 바꾼 이 한 칸 때문에 그 저장이 거절되지 않게 판 번호만 올린다.
+                // 보낸 번호와 초안의 번호가 같을 때만이다: 그 사이 다른 변경이 없었다. 기준(base)은 그대로 둔다. 새 값으로 바꾸면
+                // 화면 초안에 남은 옛 이름이 '고친 것'으로 보여 방금 저장한 이름을 되돌린다.
+                if settingsEdit?.revision == revision { settingsEdit?.revision = saved.revision }
                 Task { await refresh() }
                 return nil
             } catch {
@@ -2720,6 +2724,7 @@ final class AppStore: ProjectManagementStore {
         if base.boardTidyHours != draft.boardTidyHours { patch.boardTidyHours = draft.boardTidyHours }
         // An older server has no such setting (nil); never send it there, the strict schema would refuse the whole save.
         if base.reportLanguage != nil, base.reportLanguage != draft.reportLanguage { patch.reportLanguage = draft.reportLanguage }
+        if base.notifyCliUpdates != nil, base.notifyCliUpdates != draft.notifyCliUpdates { patch.notifyCliUpdates = draft.notifyCliUpdates }
         if base.idleSleepHours != nil, base.idleSleepHours != draft.idleSleepHours { patch.idleSleepHours = draft.idleSleepHours }
         // 부르는 이름을 받지 않는 서버에서는 고칠 자리가 없어 실리지 않는다. 비우면 빈 글자를 보내 처음 값으로 되돌린다.
         if (base.ownerAddress ?? "") != (draft.ownerAddress ?? "") { patch.ownerAddress = draft.ownerAddress ?? "" }

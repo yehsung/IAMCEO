@@ -293,6 +293,8 @@ struct SettingsView: View {
             }
             .onChange(of: SettingsNavigation.shared.revision) { _, _ in revealRuntime() }
             .onChange(of: serverSignature) { _, _ in syncFromStore() }
+            // 이 화면이 견주지 않는 칸(대표님에 대한 기억 등)이 다른 기기에서 바뀌어도 판 번호는 오른다. 고친 것이 없으면 새 번호에서 시작한다.
+            .onChange(of: store.writeRevisions?.settings) { _, _ in syncFromStore() }
             .onChange(of: Self.signature(draft)) { _, _ in
                 saveError = nil
                 if loaded { store.setSettingsDraft(draft) }

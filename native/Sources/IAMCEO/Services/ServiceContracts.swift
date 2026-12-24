@@ -98,6 +98,8 @@ struct SettingsPatchRequest: Encodable, Sendable {
     var contextWindows: [String: Int]? = nil
     var maxAwakeWorkers: Int? = nil
     var notifyMac: Bool? = nil
+    /// 0.2.11: AI 도구 새 판 알림. 이 칸을 주는 서버에만, 바뀌었을 때만 싣는다.
+    var notifyCliUpdates: Bool? = nil
     var boardTidyHours: Double? = nil
     /// Sent as true once, with the mode the owner picked on the first-run choice. Never sent as false.
     var permissionAcknowledged: Bool? = nil

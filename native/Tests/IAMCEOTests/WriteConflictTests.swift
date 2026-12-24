@@ -35,6 +35,39 @@ private struct FastClock: RealtimeClock {
         store.disconnect()
     }
 
+    /// 설정 창에서 다른 칸을 고치던 중에 같은 창의 '기억하기'를 껐다: 내가 바꾼 것 때문에 그 저장이 거절되지 않는다.
+    func testMySwitchDoesNotRefuseTheSettingsIWasEditing() async throws {
+        let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
+        let store = await connect(network)
+        defer { store.disconnect() }
+        var draft = try XCTUnwrap(store.beginSettingsEditing()).draft
+        draft.compactAtPct = 80; store.setSettingsDraft(draft)
+        let failure = await store.saveOwnerMemory(false)
+        XCTAssertNil(failure)
+        XCTAssertEqual(store.settingsEdit?.revision, 2); XCTAssertEqual(store.settingsEdit?.draft.compactAtPct, 80)
+        let saved = await store.updateSettings(draft)
+        XCTAssertTrue(saved); XCTAssertNil(store.settingsConflict)
+        XCTAssertEqual(server.read { $0.bootstrap.settings.compactAtPct }, 80)
+        XCTAssertEqual(server.read { $0.settingsBodies.map { Set($0.keys) } }, [["ownerMemory"], ["compactAtPct"]])
+    }
+
+    /// 고치던 사이 다른 기기가 다른 설정을 바꿨으면 지금처럼 다시 검토하게 한다. 방금 저장한 이름은 고치던 저장이 되돌리지 않는다.
+    func testMySwitchKeepsTheReviewWhenSomeoneElseChangedSettings() async throws {
+        let server = WriteTestServer(), network = try IsolatedTestNetwork(handler: server.handle)
+        let store = await connect(network)
+        defer { store.disconnect() }
+        var draft = try XCTUnwrap(store.beginSettingsEditing()).draft
+        draft.compactAtPct = 80; store.setSettingsDraft(draft)
+        _ = await store.saveOwnerName("사장님")
+        XCTAssertNil(AppStore.settingsPatch(base: try XCTUnwrap(store.settingsEdit).base, draft: draft).ownerAddress)
+        server.change { $0.bootstrap.settings.permissionMode = "bypassPermissions"; $0.revisions.settings = 5 }
+        await store.refresh()
+        _ = await store.saveOwnerMemory(false)
+        XCTAssertEqual(store.settingsEdit?.revision, 2)
+        let saved = await store.updateSettings(draft)
+        XCTAssertFalse(saved); XCTAssertNotNil(store.settingsConflict)
+    }
+
     func testSettingsSendsOnlyChangedRankLeafIncludingNullClear() async throws {
         let server = WriteTestServer()
         server.change { $0.bootstrap.settings.ranks = ["worker": RankConfig(model: "old", effort: "high")] }

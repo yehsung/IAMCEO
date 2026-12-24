@@ -30,6 +30,31 @@ import XCTest
         XCTAssertEqual([10, 60, 90].map(ProjectFlowField.waitLabel), ["10분", "1시간", "90분"])
     }
 
+    /// 화면이 '바뀜'으로 세는 칸은 모두 서버로 간다. 하나라도 빠지면 저장했다고 알리고 값은 되돌아간다.
+    /// signature 에 칸을 더하면 여기에도 더한다.
+    func testEveryFieldTheSettingsScreenComparesIsSent() throws {
+        var base = Settings()
+        base.reportLanguage = "ko"; base.notifyCliUpdates = true; base.idleSleepHours = 24; base.checks = CheckSettings(items: .watch, text: .watch)
+        base.geminiRanks = [:]
+        let edits: [(String, (inout Settings) -> Void)] = [
+            ("permissionMode", { $0.permissionMode = "bypassPermissions" }), ("maxConcurrentTurns", { $0.maxConcurrentTurns += 1 }),
+            ("compactAtPct", { $0.compactAtPct += 5 }), ("maxAwakeWorkers", { $0.maxAwakeWorkers += 1 }), ("notifyMac", { $0.notifyMac.toggle() }),
+            ("boardTidyHours", { $0.boardTidyHours += 1 }), ("reportLanguage", { $0.reportLanguage = "en" }), ("notifyCliUpdates", { $0.notifyCliUpdates = false }),
+            ("idleSleepHours", { $0.idleSleepHours = 0 }), ("ownerAddress", { $0.ownerAddress = "사장님" }),
+            ("checks", { $0.checks?.items = .on }), ("ranks", { $0.ranks["lead"] = RankConfig(model: "opus") }),
+            ("codexRanks", { $0.codexRanks["lead"] = RankConfig(model: "gpt-6-astra") }), ("geminiRanks", { $0.geminiRanks?["lead"] = RankConfig(model: "gemini-4-neon") }),
+        ]
+        for (key, edit) in edits {
+            var draft = base; edit(&draft)
+            XCTAssertNotEqual(SettingsView.signature(draft), SettingsView.signature(base), key)
+            let patch = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppStore.settingsPatch(base: base, draft: draft))) as? [String: Any]
+            XCTAssertEqual(patch.map { Array($0.keys) }, [key])
+        }
+        // 이 칸을 모르는 옛 서버에는 싣지 않는다.
+        var old = base; old.notifyCliUpdates = nil
+        XCTAssertNil(AppStore.settingsPatch(base: old, draft: base).notifyCliUpdates)
+    }
+
     /// 자동 검사는 달라진 칸만, 이 칸을 주는 서버에만 싣는다.
     func testCheckSettingsPatch() throws {
         var base = Settings(), draft = Settings()

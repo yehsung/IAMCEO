@@ -222,14 +222,16 @@ private struct AingStageCanvas<Edge: View>: View, Animatable {
         let near = fades ? 1 : AingStageMath.ramp(p, 0, 0.05)
         return ZStack(alignment: .topLeading) {
             if !fades {
-                // 원과 뒤가 같은 바탕색이라 뒤를 어둡게 해야 가장자리가 보인다.
+                // 원과 뒤가 같은 바탕색이라 뒤를 어둡게 해야 가장자리가 보인다. 가장자리는 선이 아니라 바깥으로 스러지는 캐릭터의 빛이다.
                 Color.black.opacity(0.45 * p)
-                circle(reach, scale: AingStageMath.scale(p, reach: reach) + 2 / reach)
-                    .foregroundStyle((store.secretaryCharacter ?? .aing).bubble ?? CE.line)
+                AingStageRim(tint: (store.secretaryCharacter ?? .aing).glow, reach: reach)
+                    .scaleEffect(AingStageMath.scale(p, reach: reach)).position(start)
                     .opacity(near)
             }
             ZStack(alignment: .top) {
                 CE.bg
+                SecretaryGlow(character: store.secretaryCharacter ?? .aing)
+                    .frame(width: 580, height: 500).position(x: layout.center.x, y: layout.center.y + 34)
                 AingStageView(layout: layout, progress: p, space: space)
             }
             .mask { hole(p, reach: reach) }
@@ -283,22 +285,19 @@ private struct AingStageHero: View {
         let changes = store.serverSecretaryCharacters && (store.isDemo || store.connectionStatus == .connected)
         Button { if let id = store.selectedProjectID { router.secretaryCharacter = SecretaryCharacterSelection(projectID: id) } } label: {
             ZStack {
-                Circle().fill((store.secretaryCharacter ?? .aing).bubble ?? CE.surface)
+                SecretaryOrb(character: store.secretaryCharacter ?? .aing, size: layout.disc)
                     .scaleEffect(AingStageMath.between(0.6, 1, shown)).opacity(shown)
                 AingStageFigure(size: layout.avatar)
+                    .offset(y: -layout.disc * 0.03)
                     .scaleEffect(AingStageMath.between(46 / layout.avatar, 1, progress))
                     .offset(x: (start.x - layout.center.x) * away, y: (start.y - layout.center.y) * away)
-                if changes {
-                    Image(systemName: "pencil").font(.system(size: 12, weight: .semibold)).foregroundStyle(CE.ink)
-                        .frame(width: layout.badge, height: layout.badge)
-                        .background(CE.plateRaisedSolid, in: Circle())
-                        .overlay { Circle().strokeBorder(CE.bg, lineWidth: 2) }
-                        .offset(x: layout.badgeOffset, y: layout.badgeOffset)
-                        .opacity(AingStageMath.ramp(progress, 0.75, 1))
-                }
+                AingStagePlate(changes: changes, height: layout.plate)
+                    .offset(y: layout.disc / 2 + layout.hang - layout.plate / 2)
+                    .opacity(AingStageMath.ramp(progress, 0.7, 1))
             }
             .frame(width: layout.disc, height: layout.disc)
-            .contentShape(Circle())
+            // 원 아래로 나온 이름표도 눌린다.
+            .contentShape(Rectangle().inset(by: -layout.hang))
         }
         .buttonStyle(AingStageHeroStyle())
         .allowsHitTesting(changes && progress >= 1)
@@ -306,6 +305,39 @@ private struct AingStageHero: View {
         .accessibilityHidden(!changes)
         .accessibilitySortPriority(1)
         .position(layout.center)
+    }
+}
+
+/// 원 아래에 겹치는 이름표. 바꿀 수 있을 때만 화살표가 붙는다.
+private struct AingStagePlate: View {
+    let changes: Bool
+    let height: CGFloat
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(SecretaryCharacter.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(CE.ink)
+            if changes { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(CE.ink2) }
+        }
+        .lineLimit(1).fixedSize()
+        .padding(.horizontal, 13)
+        .frame(height: height)
+        .background {
+            Capsule().fill(CE.plateRaisedSolid).shadow(color: .black.opacity(CE.style.dark ? 0.32 : 0.10), radius: 7, y: 3)
+            Capsule().strokeBorder(CE.wash.opacity(0.14), lineWidth: 0.75)
+        }
+    }
+}
+
+/// 퍼지는 원의 가장자리에서 바깥으로 스러지는 빛. 다 큰 크기로 한 번 놓고 배율만 바꾼다.
+private struct AingStageRim: View {
+    let tint: Color
+    let reach: CGFloat
+    var body: some View {
+        let outer = reach * 1.12
+        Circle()
+            .fill(RadialGradient(stops: [.init(color: tint.opacity(0.34), location: 0), .init(color: tint.opacity(0.34), location: 1 / 1.12),
+                                         .init(color: tint.opacity(0.10), location: 0.945), .init(color: tint.opacity(0), location: 1)],
+                                 center: .center, startRadius: 0, endRadius: outer))
+            .frame(width: outer * 2, height: outer * 2)
     }
 }
 

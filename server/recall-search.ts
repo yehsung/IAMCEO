@@ -16,7 +16,7 @@ import { hideSecrets } from "./said-secrets.ts";
 import { spokenNow } from "./schedule-consent.ts";
 import { confirmedQuestion } from "./secretary-asked.ts";
 import { PM_LABEL } from "./secretary.ts";
-import type { Store } from "./store.ts";
+import { refreshFileSearchIndex, type Store } from "./store.ts";
 
 export type RecallOnly = "owner" | "decisions" | "reports" | "files";
 /** 결과에 나오는 차례이기도 하다(알아 둘 것이 맨 앞). */
@@ -43,7 +43,7 @@ export interface Asked {
 export interface Found { hits: Hit[]; /** 시간이 모자라 다 못 본 종류. */ missed: string[]; notes: string[]; /** 한 종류라도 한도를 넘어 새것만 봤는가. */ capped: boolean }
 
 /** 종류마다 이만큼까지만 읽어 견준다. 글은 조각마다 chunk 줄을 훑는다. */
-export const RECALL_READ = { candidates: 300, chunk: 3_000, budgetMs: 150 };
+export const RECALL_READ = { candidates: 300, /** 낱말마다 본문을 읽을 자료 수. */ files: 20, chunk: 3_000, budgetMs: 150 };
 
 const squashSql = (column: string): string => `replace(replace(replace(lower(${column}), ' ', ''), char(10), ''), char(9), '')`;
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -153,6 +153,7 @@ function requestHit(store: Store, row: RequestRow, wanted: readonly Wanted[]): H
   return { kind: "request", source: { kind: "request", id: row.id, at: requestedAt(row) }, match, label: requestLabel(row), text: [`비서가 정리한 말: ${around(summary, wanted, 90)}`, ...end ? [`끝낸 말: ${around(end, wanted, 70)}`] : []].join(" / ") };
 }
 
+interface FileRow { id: string; title: string; summary: string; created_at: string }
 /** 종류마다 나누어 찾는다. words 가 없으면 기간 안의 것을 모두 낸다. */
 export async function searchRecords(store: Store, member: { id: string; projectId: string }, asked: Asked, now = () => performance.now()): Promise<Found> {
   const { wanted } = asked, projectId = member.projectId, kinds = asked.only ? ONLY[asked.only] : wanted.length ? KINDS : TIMELINE;
@@ -226,22 +227,31 @@ export async function searchRecords(store: Store, member: { id: string; projectI
     // 결재를 올린 글은 결재 줄에 있다.
     report: () => messages(`mine = 0 AND member_id IS NOT NULL AND member_id <> '${secretary}' AND NOT (kind = '질문' AND decision_id IS NOT NULL)`, KIND_NAMES.report, row => messageHit(store, row, member.id, wanted)),
     secretary: () => messages(`mine = 0 AND member_id = '${secretary}'`, KIND_NAMES.secretary, row => messageHit(store, row, member.id, wanted)),
-    file: () => {
-      const seen = new Set<string>(), make = (id: string, excerpt?: string) => {
-        const file = store.db.query<{ id: string; title: string; summary: string; created_at: string }, [string, string]>("SELECT id, title, summary, created_at FROM files WHERE id = ? AND project_id = ? AND replaced_by IS NULL").get(id, projectId);
-        if (!file || seen.has(id)) return;
-        seen.add(id);
-        const title = secretFree(file.title), body = secretFree(excerpt ?? file.summary), match = matchWords(`${title}\n${body}`, wanted);
-        if (wanted.length && !match.words && !excerpt) return;
-        keep({ kind: "file", source: { kind: "file", id, at: file.created_at, title: clip(title, 100) }, match: match.words ? match : { words: 1, exact: 0 }, label: "자료", text: `${said(title, wanted, 70)}${body ? ` · ${excerpt ? "본문" : "요약"}: ${around(body, wanted, 90)}` : ""}` });
+    file: async () => {
+      const seen = new Set<string>(), limit = RECALL_READ.files;
+      const make = (file: FileRow, body?: string) => {
+        if (seen.has(file.id)) return;
+        // 가린 뒤에 자른다: 자른 조각에는 '비밀번호는'이 없고 값만 남아 있을 수 있다. 가린 뒤에 맞는 말이 없으면 그 말이 비밀 값이다.
+        const title = secretFree(file.title), text = secretFree(body ?? file.summary), match = matchWords(`${title}\n${text}`, wanted);
+        if (wanted.length && !match.words) return;
+        seen.add(file.id);
+        keep({ kind: "file", source: { kind: "file", id: file.id, at: file.created_at, title: clip(title, 100) }, match, label: "자료", text: `${said(title, wanted, 70)}${text ? ` · ${body === undefined ? "요약" : "본문"}: ${around(text, wanted, 90)}` : ""}` });
       };
-      const rows = store.db.query<{ id: string; created_at: string }, (string | number)[]>(`SELECT id, created_at FROM files WHERE project_id = ? AND replaced_by IS NULL AND ${during("created_at")} AND ${any(squashSql("title || char(10) || summary"))} ORDER BY created_at DESC LIMIT ?`).all(projectId, ...span, ...loose, RECALL_READ.candidates + 1);
-      for (const { id } of upTo(rows, RECALL_READ.candidates, KIND_NAMES.file, row => row.created_at)) make(id);
-      if (asked.only !== "files") return;
-      // 자료 본문은 있는 색인으로만 찾는다(세 글자부터).
-      const long = wanted.filter(w => Array.from(w.exact).length >= 3);
+      const rows = store.db.query<FileRow, (string | number)[]>(`SELECT id, title, summary, created_at FROM files WHERE project_id = ? AND replaced_by IS NULL AND ${during("created_at")} AND ${any(squashSql("title || char(10) || summary"))} ORDER BY created_at DESC LIMIT ?`).all(projectId, ...span, ...loose, RECALL_READ.candidates + 1);
+      for (const file of upTo(rows, RECALL_READ.candidates, KIND_NAMES.file, row => row.created_at)) make(file);
+      if (asked.only !== "files" || !wanted.length) return;
+      // 자료 본문은 있는 색인으로만 찾는다(세 글자부터). 색인에는 본문의 앞 65,536자가 글로만 들어 있다.
+      const long = wanted.filter(w => Array.from(w.exact).length >= 3), name = "자료 본문";
       if (long.length < wanted.length) notes.push(`${wanted.filter(w => !long.includes(w)).map(w => `'${w.word}'`).join("·")}은 짧아서 자료 본문에서는 찾지 못했다`);
-      for (const w of long) if (!late()) for (const found of store.searchFiles(projectId, w.exact, 20)) make(found.id, found.match === "body" ? found.excerpt : undefined);
+      refreshFileSearchIndex(store.db, { projectId });
+      for (const w of long) {
+        const found = store.db.query<FileRow, (string | number)[]>(`SELECT f.id, f.title, f.summary, f.created_at FROM file_search_fts JOIN file_search_documents d ON d.rowid = file_search_fts.rowid JOIN files f ON f.id = d.file_id WHERE file_search_fts MATCH ? AND d.project_id = ? AND f.replaced_by IS NULL AND ${during("f.created_at")} ORDER BY f.created_at DESC LIMIT ?`).all(`body_fold : "${w.exact.replaceAll('"', '""')}"`, projectId, ...span, limit + 1);
+        for (const file of upTo(found, limit, `'${w.word}'이 든 ${name}`, row => row.created_at)) {
+          if (late()) { missed.push(name); return; }
+          const body = seen.has(file.id) ? null : store.db.query<{ body: string }, [string]>("SELECT body FROM file_search_documents WHERE file_id = ?").get(file.id);
+          if (body) { make(file, body.body); await breathe(); }
+        }
+      }
     },
   };
   // 작은 표부터 읽고 글은 뒤에 읽는다: 시간이 모자라도 정한 것과 자료는 빠지지 않게.

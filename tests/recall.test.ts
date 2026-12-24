@@ -146,6 +146,18 @@ describe("찾기", () => {
     expect(f.id).toBeTruthy();
   });
 
+  test("자료 본문의 비밀 값은 자르기 전에 가린다. 이름이 조각 밖에 있어도 값이 나오지 않고, 값으로도 찾히지 않는다", async () => {
+    const t = await world(), lead = "안내 문장을 길게 적어 둔다 ".repeat(6);
+    const file = (title: string, body: string) => t.store.createFile({ projectId: t.project.id, title, summary: "", who: "결제 연동", memberId: t.pay.id, body } as never);
+    file("운영 안내", `${lead}\n관리자 비밀번호는 hunter2pass9988 이다. 이 값은 매달 첫날에 담당자가 새로 바꾸고 나서 접속창구에 알린다. 다음 줄`);
+    file("접속 표", `${lead}비밀번호: abcdEFGH12345678 (사내 전용이며 바깥에 알리지 않는다) 문의 창구전화 안내`);
+    for (const [word, title] of [["접속창구", "운영 안내"], ["첫날에", "운영 안내"], ["창구전화", "접속 표"]] as const) {
+      const out = await t.recall({ words: [word], only: "files" });
+      expect(out).toMatch(new RegExp(`\\[자료\\] [^\\n]*"${title}" · 본문: [^\\n]*${word}`));
+      expect(out).not.toMatch(/hunter2pass|abcdEFGH/);
+    }
+    for (const word of ["hunter2pass9988", "abcdefgh1234"]) expect(await t.recall({ words: [word], only: "files" })).toContain("찾은 것이 없다");
+  });
   test("다른 프로젝트, 이번 턴에 받은 글, 시스템 글은 나오지 않는다", async () => {
     const t = await world(), other = t.store.createProject({ name: "다른 가게", cwd: `${t.work}/other` } as never);
     t.store.createMessage({ projectId: other.id, who: "대표", kind: "지시", mine: true, body: "환불은 다른 가게 말" });

@@ -2,6 +2,7 @@
 // - 프로젝트는 서버가 정한다. 인자로 받지 않고, 열쇠로 열 때도 다시 확인한다.
 // - 열쇠(k…)는 준 직원의 것이다. 대표에게 한 답의 근거로 붙일 때는 이번 턴에 준 열쇠만 받는다(attachSources).
 // - 찾은 말과 기록의 글은 남기지 않는다.
+import { forgetHint } from "./forget-follow.ts";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Member, MessageSource } from "../shared/types.ts";
@@ -135,7 +136,8 @@ export async function runRecall(store: Store, member: Member, a: RecallArgs): Pr
     if (wanted.length && size + line.length > RECALL_LIMITS.chars) break;
     size += line.length; out.push(line);
   }
-  return [`${hits.length}개${capped ? " 넘는 것" : ""} 가운데 ${out.length}개 · ${span} · ${HEAD}`, ...tail, ...shown.slice(0, out.length).some(hit => hit.ended) ? ["기간이 끝난 말이 있다. 그것으로 답할 때는 그 기간이 끝났다고 함께 말한다"] : [], ...out].join("\n");
+  const hint = forgetHint(store, member);
+  return [`${hits.length}개${capped ? " 넘는 것" : ""} 가운데 ${out.length}개 · ${span} · ${HEAD}`, ...tail, ...shown.slice(0, out.length).some(hit => hit.ended) ? ["기간이 끝난 말이 있다. 그것으로 답할 때는 그 기간이 끝났다고 함께 말한다"] : [], ...out, ...hint ? [hint] : []].join("\n");
 }
 /** 넷을 넘겨 주면 한 글자 낱말은 뺀다: '명'은 '명조'에도 '몇 명'에도 맞아 상관없는 기록을 끌어온다. */
 const plainWords = (words: readonly string[]): readonly string[] => { const long = words.filter(word => Array.from(word).length > 1); return words.length > 4 && long.length ? long : words; };

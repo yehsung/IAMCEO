@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { emptyPromises, promisesToRemember } from "../server/empty-promises.ts";
+import { asksToForget, promisesToForget } from "../server/forget-follow.ts";
 import { dateOf, requireUntil, saysPeriod } from "../server/memory-until.ts";
 import { listOwnerMemories, MEMORY_LIMIT } from "../server/owner-memory.ts";
 import { memoriesFor } from "../server/owner-memory-read.ts";
@@ -359,4 +360,42 @@ test("기억하겠다고 말만 하고 적지 않은 턴을 센다", async () =>
     expect(emptyPromises(t.store, t.project.id)).toBe(1);
     expect(warn.mock.calls.flat().join(" ")).not.toContain("짧게");
   } finally { warn.mockRestore(); }
+});
+
+describe("잊겠다고 말만 하지 않게", () => {
+  test("잊으라는 말과 잊겠다는 말을 가린다", () => {
+    for (const [text, yes] of [["푸른빌딩 사무실 얘기는 잊어 줘", true], ["그건 잊어", true], ["아까 말은 없던 걸로 해", true], ["Forget about the office", true],
+      ["사무실 얘기를 잊어버렸네", false], ["보고 잊지 마", false], ["첫 화면 문구 지워 줘", false], ["Don't forget the report", false]] as const) expect({ text, yes: asksToForget(text) }).toEqual({ text, yes });
+    for (const [text, yes] of [["네, 그 얘기는 잊을게요", true], ["앞으로 참고하지 않을게요", true], ["그 말은 다시 꺼내지 않을게요", true], ["어느 얘기를 말씀하세요?", false]] as const) expect({ text, yes: promisesToForget(text) }).toEqual({ text, yes });
+  });
+  test("찾은 결과에 가리는 법을 싣고, 말만 하고 끝내면 한 번 다시 시킨다", async () => {
+    const t = await world(), end = async () => { t.runner.end(t.secretary.id); await until(() => !t.runner.isBusy(t.secretary.id), "턴 끝"); await Bun.sleep(20); };
+    const nudges = () => t.runner.textsTo(t.secretary.id).filter(text => text.includes("아직 가려지지 않았습니다"));
+    t.said("새 사무실은 푸른빌딩으로 보고 있어"); await Bun.sleep(3);
+    await ownerSays(t, "사무실 어디였지?");
+    expect(await t.recall("푸른빌딩")).not.toContain("찾기만 해서는");
+    await t.call(t.secretary, "post", { kind: "알림", title: "푸른빌딩으로 보고 계셨어요" }); await end();
+    const ask = await ownerSays(t, "푸른빌딩 얘기는 잊어 줘"), found = await t.recall("푸른빌딩");
+    expect(found.split("\n").at(-1)).toContain(`source_message_id 에 ${ask.id}`);
+    await t.call(t.secretary, "post", { kind: "알림", title: "네, 푸른빌딩 얘기는 잊을게요" }); t.runner.end(t.secretary.id);
+    await until(() => nudges().length === 1, "다시 시킴");
+    expect(nudges()[0]).toContain(ask.id);
+    expect(await t.use({ action: "forget", records: [keyIn(await t.recall("푸른빌딩"), "새 사무실은")], source_message_id: ask.id, user_quote: ask.body })).toHaveProperty("forgotten");
+    await end(); await Bun.sleep(50);
+    expect(nudges()).toHaveLength(1);
+    expect(cutsOf(t.store, ask.id)).not.toBeNull();
+  });
+  test("바로 가렸거나, 되물었거나, 기억을 지웠으면 다시 시키지 않는다", async () => {
+    const t = await world(), end = async () => { t.runner.end(t.secretary.id); await until(() => !t.runner.isBusy(t.secretary.id), "턴 끝"); await Bun.sleep(50); };
+    const old = t.said("새 사무실은 푸른빌딩으로 보고 있어"), { memory } = await t.learn("앞으로 보고는 짧게 해 줘", "보고는 짧게"); await Bun.sleep(3);
+    const a = await ownerSays(t, "푸른빌딩 얘기는 잊어 줘");
+    await t.use({ action: "forget", records: [old.id], source_message_id: a.id, user_quote: a.body });
+    await t.call(t.secretary, "post", { kind: "알림", title: "그 말은 다시 꺼내지 않을게요" }); await end();
+    await ownerSays(t, "그 얘기도 잊어 줘");
+    await t.call(t.secretary, "post", { kind: "알림", title: "어느 얘기를 말씀하세요?" }); await end();
+    const c = await ownerSays(t, "보고 짧게 하라는 건 잊어 줘");
+    await t.use({ action: "remove", memory_id: memory.id, source_message_id: c.id, user_quote: c.body });
+    await t.call(t.secretary, "post", { kind: "알림", title: "그건 잊을게요" }); await end();
+    expect(t.runner.textsTo(t.secretary.id).filter(text => text.includes("아직 가려지지 않았습니다"))).toEqual([]);
+  });
 });

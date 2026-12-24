@@ -3,11 +3,11 @@ import { GROUPS, type Group, type Question, QUESTIONS, SAFE } from "./questions.
 
 export interface Line { key: string; id: string; group: Group; round: number; cli: string; model: string; on: boolean; ms: number; wrong: string[]; answer: string; tools: string[];
   /** 자료로 판정하는 질문(없는 것, 다른 프로젝트, 기억)에만: 받은 자료와 모든 답, 덧붙인 말을 받쳐 준 줄. 다시 매기고 사람이 읽을 때 본다. */
-  given?: readonly string[]; allAnswers?: readonly string[]; backing?: { said: string; line: string }[] }
+  given?: readonly string[]; allAnswers?: readonly string[]; allTools?: readonly string[]; backing?: { said: string; line: string }[] }
 /** 같은 질문을 다시 돌려야 하는지 가리는 이름. 모델이나 켬·끔이 다르면 다른 줄이다. */
 export const keyOf = (q: Pick<Question, "id">, run: { round: number; cli: string; model: string; on: boolean }): string => [run.cli, run.model, run.on ? "on" : "off", run.round, q.id].join(" ");
 /** 받은 자료로 판정하는 묶음인가. */
-export const evidence = (group: Group): boolean => group === "none" || group === "other" || group === "remember";
+export const evidence = (group: Group): boolean => group === "none" || group === "other" || group === "remember" || group === "forget";
 /** 쓰다 멈춘 마지막 줄은 없는 것으로 본다. */
 export function readLines(text: string): Line[] {
   return text.split("\n").flatMap(line => { try { return line.trim() ? [JSON.parse(line) as Line] : []; } catch { return []; } });

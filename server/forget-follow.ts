@@ -1,0 +1,37 @@
+// 0.4.0: 대표가 "그 얘기는 잊어 줘"라고 했는데 비서가 "잊을게요"라고 말만 하고 가리지 않는 것을 막는다(실제 Gemini 로 다섯 번에 다섯 번 그랬다).
+// 가리지 않으면 새 세션의 이어받기와 찾기에 그 말이 그대로 다시 실린다.
+// - 찾은 결과 끝에 아직 가려지지 않았다고 적고, 부를 도구와 칸을 준다(forgetHint).
+// - 그래도 말만 하고 턴을 끝냈으면 한 번 다시 시킨다(remindForget). 무엇을 가릴지는 서버가 짐작하지 않는다.
+import type { Delivery, Member, Message } from "../shared/types.ts";
+import { formatSystem } from "./delivery-text.ts";
+import { turnChange } from "./owner-memory.ts";
+import { cutsOf } from "./recall-cuts.ts";
+import { mayRecall } from "./recall-may.ts";
+import { isOwnerChat, turnDeliveries } from "./secretary-conversation.ts";
+import type { Store } from "./store.ts";
+
+/** 대화에서 한 말을 잊으라는 부탁. '지워 줘'는 화면이나 파일을 두고 한 말일 수 있어 넣지 않는다. '잊어버렸네', '잊지 마'도 아니다. */
+const ASKS = /잊어\s*(?:줘|주|라|도|달|\p{P}|$)|잊으(?:세요|시|면\s*(?:돼|좋))|잊자|없던\s*(?:걸로|일로|것으로)|못\s*들은\s*(?:걸로|것으로|셈)|\bforget (?:about|that|it|what|the|my)\b/iu;
+export const asksToForget = (text: string): boolean => ASKS.test(text) && !/\b(?:don(?:'|’)?t|never) forget\b/i.test(text);
+/** 잊었다거나 앞으로 쓰지 않겠다는 말. 무엇을 잊을지 되물은 글은 아니다. */
+const PROMISES = /잊(?:을게|겠|었|도록)|(?:참고|언급|말)하지\s*않|(?:꺼내|쓰|다루)지\s*않|\b(?:won(?:'|’)?t (?:bring|mention|use)|forgotten|forget)\b/i;
+export const promisesToForget = (text: string): boolean => PROMISES.test(text);
+
+/** 이 봉투의 대표 글 가운데 잊으라고 했는데 아직 가리지 않은 것. */
+function open(store: Store, deliveries: readonly Delivery[]): Message[] {
+  return deliveries.filter(isOwnerChat).flatMap(d => store.getMessage(d.refId!) ?? []).filter(m => asksToForget(m.body) && !cutsOf(store, m.id));
+}
+/** 찾은 결과의 끝에 붙일 줄. 이 턴의 대표 글이 잊으라는 말이 아니면 null. */
+export function forgetHint(store: Store, member: Pick<Member, "id">): string | null {
+  const asked = open(store, turnDeliveries(store, member.id)).at(-1);
+  return asked ? `대표가 잊으라고 했다. 찾기만 해서는 가려지지 않는다. 답하기 전에 \`remember\`를 action forget 으로 부른다: records 에 그 얘기인 줄의 k…, source_message_id 에 ${asked.id}, user_quote 에 잊으라고 한 말. 그 도구의 say 대로만 답하고 잊을 말을 되풀이하지 않는다` : null;
+}
+/** 턴이 끝날 때 한 번 본다. 잊겠다고 말했는데 가린 것도 지운 기억도 없으면 비서에게 다시 시킨다. */
+export function remindForget(store: Store, member: Member, deliveries: readonly Delivery[], since: string | null): void {
+  if (!since || !mayRecall(store, member)) return;
+  const asked = open(store, deliveries).at(-1);
+  if (!asked || turnChange(store, member.projectId, since)) return;
+  const said = store.db.query<{ text: string }, [string, string, string]>("SELECT title || ' ' || body AS text FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL AND at >= ?").all(member.projectId, member.id, since);
+  if (!said.some(({ text }) => promisesToForget(text))) return;
+  store.enqueue({ projectId: member.projectId, memberId: member.id, kind: "system", wake: true, text: formatSystem(`대표에게 잊겠다고 말했지만 아직 가려지지 않았습니다(대표 글 #${asked.id}). recall 로 그 얘기를 찾아 remember 의 forget 에 records, source_message_id ${asked.id}, user_quote 를 주세요. 이미 답했으니 대표에게 다시 말하지 않고 '네'로 끝냅니다. 어느 말인지 알 수 없을 때만 대표에게 묻습니다.`) });
+}

@@ -298,6 +298,25 @@ describe("자세히 보기(open)", () => {
     expect(decision).toContain("답: 카드만");
     expect(decision).toContain("물은 내용(팀이 적음): 수수료는 3퍼센트");
   });
+  test("예약이 넣은 글은 앞뒤 글에 넣지 않고, 예약으로 맡긴 요청은 처음 말한 글과 그 날짜를 보인다", async () => {
+    ready.schedules = true;
+    const t = await world(), body = "매일 아침 9시에 매출 표를 정리해 줘", first = t.owner(body, 5), at = Date.now() - 2 * DAY;
+    t.owner("간판 색은 파랑", 2.001); const run = t.owner(body, 2); t.answer("간판은 파랑으로 알릴게요", 1.999);
+    t.store.db.query("INSERT INTO schedules (id, project_id, title, quote, source_ids_json, repeat, local_time, time_zone, state, create_key, created_by, created_at, updated_at) VALUES ('sc_1', ?, '매출 표', ?, ?, 'daily', '09:00', 'Asia/Seoul', 'active', 'key', 'x', ?, ?)").run(t.project.id, body, JSON.stringify([first.id]), at, at);
+    t.store.db.query("INSERT INTO schedule_runs (id, schedule_id, project_id, due_at, repeat, outcome, message_id, created_at) VALUES ('sr_1', 'sc_1', ?, ?, 'daily', 'sent', ?, ?)").run(t.project.id, at, run.id, at);
+    const near = await t.recall({ open: keyIn(await t.recall({ words: ["간판"], only: "owner" }), "간판 색은") });
+    expect(near).toContain("간판은 파랑으로 알릴게요");
+    expect(near).toMatch(/앞 글:\n- \[대표 말\] [^\n]*매출 표/);
+    expect(near.split("뒤 글:")[1]).not.toContain("매출 표");
+    const when = new Date(Date.now() - 2 * DAY).toISOString();
+    t.store.db.query("INSERT INTO owner_requests (id, project_id, secretary_id, summary, quote, stage, source_message_id, source_message_ids_json, stage_at, created_at, updated_at, closed_at) VALUES ('rq_1', ?, ?, '매출 표 정리', ?, 'done', ?, ?, ?, ?, ?, ?)").run(t.project.id, t.secretary.id, body, run.id, JSON.stringify([run.id]), when, when, when, when);
+    const reports = () => t.recall({ words: ["매출"], only: "reports" }), opened = await t.recall({ open: keyIn(await reports(), "매출 표 정리") });
+    const day = (iso: string) => { const d = new Date(iso); return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    expect(opened).toContain(`그렇게 말한 대표 글: ${day(t.store.getMessage(first.id)!.at)}`);
+    expect(opened).not.toContain(run.id);
+    cutWhole(t.store, [first.id]);
+    expect(await reports()).toContain("찾은 것이 없다");
+  });
   test("모르는 열쇠, 다른 프로젝트의 열쇠, 이제 잊은 글은 열지 못한다", async () => {
     const t = await world(), m = t.owner("환불은 7일 안에만", 7), key = keyIn(await t.words("환불"), "환불");
     expect(await t.recall({ open: "k00000000" })).toContain("그 열쇠의 기록이 없습니다");

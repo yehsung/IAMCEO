@@ -6,6 +6,7 @@
 import { letters, quotePlaces, sentencesOf } from "./checks/pieces.ts";
 import { hasOwnerMemoryMarks, hasRecallCuts } from "./db-v34.ts";
 import { hideSecrets } from "./said-secrets.ts";
+import { scheduledRun } from "./schedule-consent.ts";
 import { confirmedQuestion } from "./secretary-asked.ts";
 import type { Store } from "./store.ts";
 
@@ -67,7 +68,8 @@ export function ownerWordsStay(store: Store, projectId: string, sourceId: string
     if (!quoteStays(store, source.id, quote)) return false;
     const asked = confirmedQuestion(store, source);
     if (asked && [asked.id, asked.original?.id].some(id => id && cutsOf(store, id))) return false;
-    if (asked || quotePlaces(source.body, quote).length) return true;
+    // 예약이 넣은 글은 예약할 때 쓴 글을 잊으라고 했을 수 있어 아래도 본다.
+    if ((asked || quotePlaces(source.body, quote).length) && !scheduledRun(store.db, source.id)) return true;
   }
   return !holdsForgotten(store, projectId, quote);
 }

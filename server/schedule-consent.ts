@@ -26,6 +26,11 @@ export function scheduledRun(db: Database, messageId: string): { scheduleId: str
   const row = has(db) ? db.query<{ schedule_id: string; repeat: string; due_at: number }, [string]>("SELECT schedule_id, repeat, due_at FROM schedule_runs WHERE message_id = ?").get(messageId) : null;
   return row ? { scheduleId: row.schedule_id, repeat: row.repeat !== "once", dueAt: row.due_at } : null;
 }
+/** 예약이 넣은 글이면 대표가 예약할 때 쓴 글들(처음 것이 앞). 보통 글이면 그 글 자신이다. */
+export function originsOf(db: Database, messageId: string): string[] {
+  const run = scheduledRun(db, messageId), row = run && db.query<{ ids: string }, [string]>("SELECT source_ids_json AS ids FROM schedules WHERE id = ?").get(run.scheduleId);
+  return row ? JSON.parse(row.ids) as string[] : [messageId];
+}
 
 interface Row { id: string; title: string; quote: string; state: string; repeat: string; ever_repeat: number; created_at: number; updated_at: number; sent: number; last: string | null; last_at: number | null }
 type Said = { id: string; body: string };

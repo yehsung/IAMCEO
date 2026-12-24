@@ -12,6 +12,7 @@ import { ownerWordsStay } from "./recall-cuts.ts";
 import { around, wantedWords } from "./recall-match.ts";
 import { mayRecall } from "./recall-may.ts";
 import { type DecisionRow, decisionFacts, type Hit, KIND_NAMES, messageHit, pickedText, requestLabel, type RequestRow, requestStays, type Row, ruleLabel, ruleRow, rulesNow, said, searchRecords, secretFree, spokenText } from "./recall-search.ts";
+import { originsOf, spokenNow } from "./schedule-consent.ts";
 import { isOwnerChat, turnDeliveries, turnStartAt } from "./secretary-conversation.ts";
 import { ApiError, type Store } from "./store.ts";
 
@@ -136,9 +137,9 @@ const timeline = (hits: readonly Hit[]): Hit[] => [...hits].sort((x, y) => y.sou
 
 // ---- 하나를 자세히 ----
 const ROWS = "SELECT * FROM messages WHERE project_id = ?";
-/** 앞뒤 두 글. 같은 자리(대표 대화면 대표 대화, 팀 소식이면 팀 소식)의 글만 본다. */
+/** 앞뒤 두 글. 같은 자리(대표 대화면 대표 대화, 팀 소식이면 팀 소식)의 글만 본다. 예약이 넣은 글은 대표가 그때 한 말이 아니라 뺀다. */
 function around2(store: Store, row: Row): { before: Row[]; after: Row[] } {
-  const same = `${row.channel === null ? "channel IS NULL" : `channel = '${row.channel.replace(/'/g, "''")}'`} AND (mine = 1 OR member_id IS NOT NULL) AND id <> ?`;
+  const same = `${row.channel === null ? "channel IS NULL" : `channel = '${row.channel.replace(/'/g, "''")}'`} AND (mine = 1 OR member_id IS NOT NULL) AND id <> ?${spokenNow(store.db)}`;
   return { before: store.db.query<Row, string[]>(`${ROWS} AND at <= ? AND ${same} ORDER BY at DESC, rowid DESC LIMIT 2`).all(row.project_id, row.at, row.id).reverse(), after: store.db.query<Row, string[]>(`${ROWS} AND at >= ? AND ${same} ORDER BY at, rowid LIMIT 2`).all(row.project_id, row.at, row.id) };
 }
 function openRecord(store: Store, member: Member, key: string): string {
@@ -148,8 +149,8 @@ function openRecord(store: Store, member: Member, key: string): string {
   const lines: string[] = [], given: MessageSource[] = [source], also = (hit: MessageSource): string => { given.push(hit); return keyOf(member.id, hit); };
   const db = store.db, projectId = member.projectId, when = (at: string) => `${dayText(at)} ${clockTime(at)}`;
   const messageRow = (id: string) => db.query<Row, [string, string]>(`${ROWS} AND id = ?`).get(projectId, id);
-  /** 근거인 대표 글도 열 수 있게 열쇠를 준다. */
-  const from = (id: string | null | undefined): string[] => { const row = id ? messageRow(id) : null, hit = row && messageHit(store, row, member.id, []); return hit ? [`그렇게 말한 대표 글: ${when(row.at)} ${around(hit.text, [], 200)} · ${also(hit.source)}`] : []; };
+  /** 근거인 대표 글도 열 수 있게 열쇠를 준다. 예약이 넣은 글이면 예약할 때 쓴 글과 그 날짜를 보인다. */
+  const from = (id: string | null | undefined): string[] => { const origin = id && originsOf(db, id)[0], row = origin ? messageRow(origin) : null, hit = row && messageHit(store, row, member.id, []); return hit ? [`그렇게 말한 대표 글: ${when(row.at)} ${around(hit.text, [], 200)} · ${also(hit.source)}`] : []; };
   if (source.kind === "message") {
     const row = messageRow(source.id), hit = row && messageHit(store, row, member.id, []);
     if (!row || !hit) return gone();

@@ -9,11 +9,11 @@ import { memoryOn } from "./owner-memory-read.ts";
 import { v040On } from "./project-flow.ts";
 import { activeNotes } from "./project-notes.ts";
 import { REQUEST_CLOSED_BY } from "./project-rules.ts";
-import { ownerWordsStay, quoteStays, recallable } from "./recall-cuts.ts";
+import { cutsOf, ownerWordsStay, quoteStays, recallable } from "./recall-cuts.ts";
 import { around, looseForm, matchWords, type Match, type Wanted } from "./recall-match.ts";
 import { reviewOf } from "./review-notes.ts";
 import { hideSecrets } from "./said-secrets.ts";
-import { spokenNow } from "./schedule-consent.ts";
+import { originsOf, spokenNow } from "./schedule-consent.ts";
 import { confirmedQuestion } from "./secretary-asked.ts";
 import { PM_LABEL } from "./secretary.ts";
 import { refreshFileSearchIndex, type Store } from "./store.ts";
@@ -141,10 +141,10 @@ function decisionHit(store: Store, row: DecisionRow, wanted: readonly Wanted[]):
 export interface RequestRow { id: string; summary: string; quote: string; note: string | null; stage: OwnerRequestStage; created_at: string; closed_at: string | null; close_note: string | null; source_message_ids_json: string; result_message_id: string | null }
 export const requestLabel = (row: RequestRow): string => row.stage === "done" ? "요청, 끝남" : row.stage === "dropped" ? "요청, 그만둠" : row.stage === "blocked" ? "요청, 막힘" : "요청, 하는 중";
 const requestedAt = (row: RequestRow): string => row.closed_at ?? row.created_at;
-/** 근거인 대표 글을 모두 잊으라고 했으면 그 요청도 꺼내지 않는다. */
+/** 근거인 대표 글을 모두 잊으라고 했으면 그 요청도 꺼내지 않는다. 예약으로 맡긴 일이면 예약할 때 쓴 글을 본다. */
 export const requestStays = (store: Pick<Store, "db">, row: RequestRow): boolean => {
-  const ids = parsed<string[]>(row.source_message_ids_json, []);
-  return !ids.length || ids.some(id => { const cuts = store.db.query<{ cuts: string | null }, [string]>("SELECT recall_cuts_json AS cuts FROM messages WHERE id = ?").get(id)?.cuts; return cuts !== '"all"'; });
+  const ids = parsed<string[]>(row.source_message_ids_json, []), forgotten = (id: string) => cutsOf(store, id) === "all";
+  return !ids.length || ids.some(id => !forgotten(id) && originsOf(store.db, id).some(origin => !forgotten(origin)));
 };
 function requestHit(store: Store, row: RequestRow, wanted: readonly Wanted[]): Hit | null {
   if (!requestStays(store, row)) return null;

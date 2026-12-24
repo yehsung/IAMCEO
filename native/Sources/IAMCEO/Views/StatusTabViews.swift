@@ -23,6 +23,10 @@ enum StatusLimits {
     static func alert(_ status: HostStatus?) -> UsageLimitWindow? {
         status.flatMap(HostStatusText.summaryLimit).flatMap { HostLevel(pct: $0.usedPct).tone == nil ? nil : $0 }
     }
+    /// 값이 오기 전에는 지난번에 그린 CLI 만큼 빈 줄을 둔다.
+    static func rows(_ status: HostStatus?, remembered: [String]?) -> [HostLimitRow] {
+        status.map(HostStatusText.limitRows) ?? (remembered ?? []).map { HostLimitRow(cli: $0, windows: []) }
+    }
     /// 칸의 막대 아래 한 줄: 가장 많이 쓴 창과 초기화까지, 이어서 나머지 창.
     static func detail(_ row: HostLimitRow, now: Date = Date()) -> String? {
         guard let top = row.fullest else { return nil }
@@ -79,7 +83,7 @@ struct StatusMachine: View {
     }
 
     private func limits(_ status: HostStatus?) -> some View {
-        let rows = status.map(HostStatusText.limitRows) ?? (store.rememberedHostStatus() ?? []).map { HostLimitRow(cli: $0, windows: []) }
+        let rows = StatusLimits.rows(status, remembered: store.rememberedHostStatus())
         let observed = store.isDemo ? nil : status.flatMap(HostStatusText.limitsObservedAt).map { relativeTime($0) }
         return HomeCard(title: String(localized: "AI 사용 한도"), links: store.isDemo ? [] : [HomeLink(title: String(localized: "계정·사용량")) { accounts = true }]) {
             VStack(alignment: .leading, spacing: 14) {

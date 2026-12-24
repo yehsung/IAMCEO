@@ -57,6 +57,9 @@ import XCTest
 
     /// 값이 오기 전의 줄 수는 지난번에 그린 한도 줄 수와 같다.
     func testPlaceholderKeepsItsHeight() {
+        let rows = StatusLimits.rows(.sample, remembered: nil)
+        XCTAssertEqual(StatusLimits.rows(nil, remembered: rows.map(\.cli)).map(\.id), rows.map(\.id))
+        XCTAssertTrue(StatusLimits.rows(nil, remembered: nil).isEmpty)
         let window = UsageLimitWindow(provider: "codex", window: "secondary", windowMinutes: 10_080, usedPct: 84, resetsAt: nil, observedAt: "")
         let short = UsageLimitWindow(provider: "codex", window: "primary", windowMinutes: 300, usedPct: 12, resetsAt: nil, observedAt: "")
         let row = HostLimitRow(cli: "codex", windows: [short, window])

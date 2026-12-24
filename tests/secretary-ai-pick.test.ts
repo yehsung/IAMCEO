@@ -195,7 +195,7 @@ describe("비서를 처음 켤 때", () => {
   });
 
   test("팀원 화면에서 바꾼 비서의 AI 는 설정에도 남아, 껐다 켜도 옛 AI 로 돌아가지 않는다", async () => {
-    const t = await secretaryOn({ cli: "gemini" }), api = await httpApi(t), path = `/api/projects/${t.project.id}/secretary`;
+    const t = await secretaryOn({ secretaryAlways: false, cli: "gemini" }), api = await httpApi(t), path = `/api/projects/${t.project.id}/secretary`;
     await until(() => !t.runner.isBusy(t.secretary.id), "비서 쉼");
     expect((await api("PATCH", `/api/members/${t.secretary.id}`, { cli: "claude", modelOverride: "opus" })).status).toBe(200);
     // 모델은 설정에 굳히지 않는다(AI 를 바꾸며 고른 값).
@@ -267,7 +267,7 @@ describe("비서의 기본 모델", () => {
   });
 
   test("대표가 고른 모델은 그대로 쓰고, 기본으로 되돌리면 비서 기본으로 연다", async () => {
-    const t = await secretaryOn({ cli: "claude" }), now = () => t.store.requireMember(t.secretary.id);
+    const t = await secretaryOn({ secretaryAlways: false, cli: "claude" }), now = () => t.store.requireMember(t.secretary.id);
     await until(() => !t.runner.isBusy(t.secretary.id), "비서 쉼");
     await t.orch.patchMemberConfig(t.secretary.id, { modelOverride: "opus", effortOverride: "high" });
     expect(now()).toMatchObject({ modelOverride: "opus", effortOverride: "high" });
@@ -279,7 +279,7 @@ describe("비서의 기본 모델", () => {
   });
 
   test("비서 기본이 생기기 전부터 모델 없이 쓰던 Claude 비서는 껐다 켜거나 생각 깊이만 바꿔도 모델이 바뀌지 않는다", async () => {
-    const t = await secretaryOn({ cli: "claude" }), now = () => t.store.requireMember(t.secretary.id);
+    const t = await secretaryOn({ secretaryAlways: false, cli: "claude" }), now = () => t.store.requireMember(t.secretary.id);
     await until(() => !t.runner.isBusy(t.secretary.id), "비서 쉼");
     t.store.patchMember(t.secretary.id, { modelOverride: null, effortOverride: null });
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });

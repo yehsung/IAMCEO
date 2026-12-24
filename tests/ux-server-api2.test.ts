@@ -59,7 +59,8 @@ function fixture() {
   const cwd = join(isolated.paths.home, "work"); mkdirSync(cwd);
   const project = store.createProject({ name: "UX-T2", cwd });
   const calls: string[] = [];
-  const orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), notifier: (title, body) => { calls.push(title + body); }, timings: { tickMs: 60_000, healthMs: 60_000 } });
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map([["core", runner]]), notifier: (title, body) => { calls.push(title + body); }, timings: { tickMs: 60_000, healthMs: 60_000 } });
   let n = 0;
   function member(kind: "conductor" | "worker" = "worker") {
     n++;

@@ -1,5 +1,5 @@
 /** 눈으로 확인할 때 쓰는 시험 서버. 쓰는 순서는 .claude/skills/verify/SKILL.md 에 있다.
- *   bun scripts/verify-server.ts                  빈 DB 에 프로젝트 둘. 팀장은 가짜라 보내기·결재·자료를 끝까지 해 볼 수 있다
+ *   bun scripts/verify-server.ts                  빈 DB 에 프로젝트 둘. 비서와 PM 은 가짜라 보내기·결재·자료를 끝까지 해 볼 수 있다
  *   bun scripts/verify-server.ts --db <DB 파일>   DB 사본을 띄운다(보기만). 원본은 읽기 전용으로 열고, 사본의 폴더·파일 경로는 임시 자리로 바꾼다
  *   bun scripts/verify-server.ts --check          첫째 서버로 프로젝트 바꾸기·대화·보내기·결재·자료를 API 로 돌려 보고 끝낸다
  * 환경을 물려받지 않는 자식 프로세스로 돈다: 임시 HOME, 빈 포트, 가짜 실행 엔진. 실제 AI·키체인·알림·다른 IAMCEO 서버에 닿지 않는다.
@@ -14,7 +14,7 @@ import { copyDatabase } from "./db-copy.ts";
 import type { Decision, FileDoc, Member, Message, Project, ProjectState } from "../shared/types.ts";
 
 const CODE = "code";
-/** 총괄에게 보낼 글. 가짜 팀장이 이 글을 보면 그 도구를 부른다. 그 밖의 글에는 '가짜 응답'으로 답한다. */
+/** 인사는 비서에게, 결재와 자료는 PM 에게 바로 보낸다(비서에게는 그 도구가 없다). 가짜 AI 가 이 글을 보면 그 도구를 부른다. 그 밖의 글에는 '가짜 응답'으로 답한다. */
 const SAY = { hello: "인사해 줘", card: "시험 결재 올려 줘", file: "시험 자료 올려 줘" };
 const SCRIPT = [
   { when: SAY.hello, text: "안녕하세요. 시험 답입니다.", tools: [{ name: "post", args: { kind: "완료", title: "시험 답이 도착했습니다" } }] },
@@ -30,9 +30,9 @@ async function withFakeStaff(root: string): Promise<Running> {
   const { handleAgentTool, listAgentTools } = await import("../server/agent-tools.ts");
   const first = join(root, "work", "one"), second = join(root, "work", "two");
   for (const dir of [first, second]) mkdirSync(dir, { recursive: true });
-  const t = await coreSetup({ home: join(root, "iamceo"), agentTools: { listAgentTools, handleAgentTool } as AgentToolsImpl, script: SCRIPT });
+  const t = await coreSetup({ home: join(root, "iamceo"), agentTools: { listAgentTools, handleAgentTool } as AgentToolsImpl, script: SCRIPT, secretaryAlways: true, timings: { secretaryChat: { prepTurn: false } } });
   t.store.patchProject(t.project.id, { name: "시험 하나", cwd: first });
-  t.store.createProject({ name: "시험 둘", cwd: second });
+  t.orch.adoption.created(t.store.createProject({ name: "시험 둘", cwd: second }).id);
   return { base: t.base, stop: () => t.close() };
 }
 
@@ -89,17 +89,19 @@ async function check(base: string): Promise<void> {
   const [one, two] = [projects.find(p => p.name === "시험 하나")!, projects.find(p => p.name === "시험 둘")!];
   const state = (id: string) => api<{ state: ProjectState }>("GET", `/api/sync?projectId=${id}`).then(sync => sync.state);
   const page = (id: string) => api<{ items: Message[] }>("GET", `/api/projects/${id}/messages/page`).then(value => value.items);
-  const say = (text: string) => api<Message>("POST", `/api/projects/${one.id}/messages`, { id: crypto.randomUUID(), text });
+  const say = (text: string, targetMemberId?: string) => api<Message>("POST", `/api/projects/${one.id}/messages`, { id: crypto.randomUUID(), text, ...(targetMemberId ? { targetMemberId } : {}) });
   await until("프로젝트 바꾸기", async () => (await state(one.id)).project.id === one.id && (await state(two.id)).project.id === two.id ? true : undefined);
   const sent = await say(SAY.hello);
   await until("보내기: 글이 한 번만 전달됨", async () => (await page(one.id)).filter(m => m.id === sent.id && m.delivery === "delivered").length === 1 ? true : undefined);
   await until("대화: 답이 보임", async () => (await page(one.id)).find(m => m.body.includes("시험 답이 도착했습니다") || m.title?.includes("시험 답이 도착했습니다")));
+  if (!(await state(one.id)).members.some(m => m.kind === "secretary")) throw new Error("비서가 없다");
   if ((await page(two.id)).some(m => m.id === sent.id)) throw new Error("다른 프로젝트의 대화에 글이 섞였다");
-  await say(SAY.card);
+  const pm = await api<Member>("POST", `/api/projects/${one.id}/conductor/start`);
+  await say(SAY.card, pm.id);
   const card = await until("결재: 카드가 올라옴", async () => (await state(one.id)).decisions.find((d: Decision) => d.title.startsWith("시험 결재")));
   await api("POST", `/api/decisions/${card.id}/answer`, { choice: "a" });
   await until("결재: 답이 남음", async () => (await api<Decision>("GET", `/api/decisions/${card.id}`)).choice === "a" ? true : undefined);
-  await say(SAY.file);
+  await say(SAY.file, pm.id);
   const file = await until("자료: 목록에 보임", async () => (await state(one.id)).files.find((f: FileDoc) => f.title === "시험 자료"));
   await until("자료: 본문이 열림", async () => (await api<FileDoc>("GET", `/api/files/${file.id}`)).body.includes("물결표") ? true : undefined);
   await until("팀장이 쉬는 상태로 돌아옴", async () => (await state(one.id)).members.every((m: Member) => m.status !== "working") ? true : undefined);

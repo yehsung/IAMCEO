@@ -678,6 +678,11 @@ export interface CoreSetupOptions {
    * false 면 감시와 틱이 한 번도 시작되지 않은 총괄이다. 복구 전의 상태를 손으로 만들고 recover() 를 직접 부르는 시험에만 쓴다.
    */
   live?: boolean;
+  /**
+   * 0.4.0: 모든 프로젝트가 비서와 일하는 서버인가. 이 틀은 상수(SECRETARY_ALWAYS)를 따르지 않고 분명히 고른다. 기본 false: 여기서 보는 것은 대부분 총괄·팀장의
+   * 실행 엔진이고, 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는다. true 면 만드는 프로젝트가 처음부터 비서와 일한다.
+   */
+  secretaryAlways?: boolean;
   /** 운영처럼 iPhone 알림 사건 기록기(PushEventRecorder)를 붙인다. 붙이면 push 로 그 사건 저장소를 읽는다(기기는 등록하지 않는다). */
   push?: boolean;
 }
@@ -696,7 +701,7 @@ export async function coreSetup(opts: CoreSetupOptions = {}): Promise<CoreEnv> {
     /** 서버를 내리고 같은 홈·같은 core 에 새 서버를 붙인다. 운영의 재시작처럼 initializeRuntime()·recover() 까지 돈 뒤에 돌아온다(live: false 로 끌 수 있다). */
     async restart(next = {}) {
       await base.stopServer();
-      return coreSetup({ timings: opts.timings, agentTools: opts.agentTools, notifier: opts.notifier, runnerDeps: opts.runnerDeps, herdrSocket: opts.herdrSocket, live: opts.live, push: opts.push, ...next, home: base.home, core: base.core, projectId: base.project.id });
+      return coreSetup({ timings: opts.timings, agentTools: opts.agentTools, notifier: opts.notifier, runnerDeps: opts.runnerDeps, herdrSocket: opts.herdrSocket, live: opts.live, push: opts.push, secretaryAlways: opts.secretaryAlways, ...next, home: base.home, core: base.core, projectId: base.project.id });
     },
   };
 }
@@ -733,7 +738,7 @@ async function assemble(opts: CoreSetupOptions) {
   const orch: Orchestrator = createOrchestrator(config, store, {
     runner: { claudeHome, codexHome, geminiHome, geminiBin: "/usr/bin/false" },
     runnerDeps: { ...FAST_RUNNER, ...opts.runnerDeps },
-    orchestrator: { providerHomes: { claudeHome, codexHome }, agentTools: opts.agentTools, timings: { ...FAST_RESTART_WAKE, ...opts.timings }, notifier: opts.notifier },
+    orchestrator: { secretaryAlways: opts.secretaryAlways ?? false, providerHomes: { claudeHome, codexHome }, agentTools: opts.agentTools, timings: { ...FAST_RESTART_WAKE, ...opts.timings }, notifier: opts.notifier },
   });
   const runner = (orch as unknown as { runners: Map<Backend, Runner> }).runners.get("core") as CoreRunner;
   // 총괄보다 나중에 듣는다: 여기 적힌 관측은 이미 총괄의 줄(eventQueues)에 들어 있다.
@@ -748,6 +753,7 @@ async function assemble(opts: CoreSetupOptions) {
   /** 서버만 내린다. 터미널은 core 에 남는다(운영에서 IAMCEO 를 내릴 때와 같다). */
   const stopServer = () => closed ??= (async () => { await orch.shutdown(); await server.stop(); db.close(); })();
   const project = opts.projectId ? store.requireProject(opts.projectId) : store.createProject({ name: "시험 프로젝트", cwd: home });
+  if (!opts.projectId) orch.adoption.created(project.id);
   const member = (id: string): Member => store.requireMember(id);
   async function waitFor<T>(what: string, read: () => T | null | undefined | false, ms = 10_000): Promise<T> {
     const end = Date.now() + ms;

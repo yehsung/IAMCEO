@@ -1,0 +1,707 @@
+{
+ "project": {
+  "id": "shop",
+  "name": "가게",
+  "isHq": false,
+  "cwd": "/Users/sample/.iamceo",
+  "runnerEnabled": true,
+  "now": "",
+  "creationGoal": null,
+  "nowAt": null,
+  "herdrTabId": null,
+  "archived": false,
+  "createdAt": "2026-10-23T07:59:33.224Z",
+  "updatedAt": "2026-12-24T18:59:33.224Z",
+  "connection": {
+   "ok": false,
+   "reason": "backend_down",
+   "detail": "herdr-core에 연결할 수 없습니다. 연결되면 쓸 수 있습니다 (실행기가 없습니다)"
+  },
+  "tidiedAt": null,
+  "memberTools": {
+   "connectors": false,
+   "plugins": false
+  },
+  "secretary": {
+   "enabled": true,
+   "cli": "claude",
+   "memberId": "m_a79bxbqm5Ktt",
+   "pmId": "lead",
+   "requests": {
+    "open": 0,
+    "blocked": 0,
+    "updatedAt": null
+   },
+   "recordRevision": "0|",
+   "character": "aing",
+   "setup": {
+    "state": "needs_ai",
+    "cli": "claude",
+    "reason": "login_needed",
+    "offer": [
+     "gemini"
+    ]
+   }
+  },
+  "flow": {
+   "interject": true,
+   "provisional": false,
+   "provisionalWaitMinutes": 30,
+   "checkpoints": true,
+   "github": false,
+   "programs": true,
+   "briefing": false,
+   "briefingTime": "10:00",
+   "suggestions": false,
+   "commitWithoutAsking": false
+  }
+ },
+ "members": [
+  {
+   "id": "lead",
+   "projectId": "shop",
+   "handle": "lead",
+   "name": "가게 총괄",
+   "role": "",
+   "kind": "conductor",
+   "origin": "runner",
+   "wasAdopted": false,
+   "cli": "claude",
+   "backend": "core",
+   "modelOverride": null,
+   "effortOverride": null,
+   "appliedModel": null,
+   "appliedEffort": null,
+   "status": "working",
+   "now": "",
+   "next": "",
+   "cwd": "/Users/sample/.iamceo",
+   "sessionId": "session-lead",
+   "paneId": "pane-lead",
+   "contextPct": null,
+   "contextWindow": null,
+   "contextWindowSource": null,
+   "subagents": 0,
+   "parallel": false,
+   "queuedCount": 5,
+   "lastError": "core 재연결 보류: 읽기 재결합을 지원하지 않습니다",
+   "fenceCode": "core_reconnect_held",
+   "lastActiveAt": null,
+   "updatedAt": "2026-12-24T19:59:33.345Z",
+   "createdAt": "2026-10-30T06:39:33.224Z",
+   "statusObservation": null,
+   "blockedReason": null,
+   "subagentState": {
+    "quality": "unknown",
+    "count": null,
+    "observedAt": null,
+    "sessionGeneration": 0
+   },
+   "nowAt": null,
+   "manualActivityAt": null,
+   "lifecycleState": null,
+   "executionState": {
+    "runId": "run_now",
+    "sessionGeneration": 0,
+    "turn": 1,
+    "deliveryIds": [
+     "d_now"
+    ],
+    "phase": "running",
+    "inputReceivedAt": "2026-12-24T19:29:33.224Z",
+    "startedAt": "2026-12-24T19:29:33.224Z",
+    "lastProgressAt": null,
+    "endedAt": null,
+    "result": null,
+    "reason": null,
+    "exitCode": null
+   },
+   "contextState": {
+    "measurement": null,
+    "compaction": null
+   }
+  },
+  {
+   "id": "maker",
+   "projectId": "shop",
+   "handle": "maker",
+   "name": "결제 담당",
+   "role": "",
+   "kind": "worker",
+   "origin": "runner",
+   "wasAdopted": false,
+   "cli": "codex",
+   "backend": "core",
+   "modelOverride": null,
+   "effortOverride": null,
+   "appliedModel": null,
+   "appliedEffort": null,
+   "status": "working",
+   "now": "",
+   "next": "",
+   "cwd": "/Users/sample/.iamceo",
+   "sessionId": "session-maker",
+   "paneId": "pane-maker",
+   "contextPct": null,
+   "contextWindow": null,
+   "contextWindowSource": null,
+   "subagents": 0,
+   "parallel": false,
+   "queuedCount": 0,
+   "lastError": "core 재연결 보류: 읽기 재결합을 지원하지 않습니다",
+   "fenceCode": "core_reconnect_held",
+   "lastActiveAt": null,
+   "updatedAt": "2026-12-24T19:59:33.345Z",
+   "createdAt": "2026-10-30T06:39:33.224Z",
+   "statusObservation": null,
+   "blockedReason": null,
+   "subagentState": {
+    "quality": "unknown",
+    "count": null,
+    "observedAt": null,
+    "sessionGeneration": 0
+   },
+   "nowAt": null,
+   "manualActivityAt": null,
+   "lifecycleState": null,
+   "executionState": null,
+   "contextState": {
+    "measurement": null,
+    "compaction": null
+   }
+  },
+  {
+   "id": "tester",
+   "projectId": "shop",
+   "handle": "tester",
+   "name": "비서",
+   "role": "",
+   "kind": "worker",
+   "origin": "runner",
+   "wasAdopted": false,
+   "cli": "claude",
+   "backend": "core",
+   "modelOverride": null,
+   "effortOverride": null,
+   "appliedModel": null,
+   "appliedEffort": null,
+   "status": "asleep",
+   "now": "",
+   "next": "",
+   "cwd": "/Users/sample/.iamceo",
+   "sessionId": "session-tester",
+   "paneId": "pane-tester",
+   "contextPct": null,
+   "contextWindow": null,
+   "contextWindowSource": null,
+   "subagents": 0,
+   "parallel": false,
+   "queuedCount": 0,
+   "lastError": null,
+   "lastActiveAt": null,
+   "updatedAt": "2026-12-24T19:59:33.345Z",
+   "createdAt": "2026-10-30T06:39:33.224Z",
+   "statusObservation": null,
+   "blockedReason": null,
+   "subagentState": {
+    "quality": "unknown",
+    "count": null,
+    "observedAt": null,
+    "sessionGeneration": 0
+   },
+   "nowAt": null,
+   "manualActivityAt": null,
+   "lifecycleState": null,
+   "executionState": null,
+   "contextState": {
+    "measurement": null,
+    "compaction": null
+   }
+  },
+  {
+   "id": "m_a79bxbqm5Ktt",
+   "projectId": "shop",
+   "handle": "secretary",
+   "name": "가게 비서",
+   "role": "대표와 대화하고 요청을 PM에게 넘김",
+   "kind": "secretary",
+   "origin": "runner",
+   "wasAdopted": false,
+   "cli": "claude",
+   "backend": null,
+   "modelOverride": null,
+   "effortOverride": null,
+   "appliedModel": null,
+   "appliedEffort": null,
+   "status": "idle",
+   "now": "",
+   "next": "",
+   "cwd": "/Users/sample/.iamceo",
+   "sessionId": null,
+   "paneId": null,
+   "contextPct": null,
+   "contextWindow": null,
+   "contextWindowSource": null,
+   "subagents": 0,
+   "parallel": false,
+   "queuedCount": 2,
+   "lastError": "실행기가 없습니다: core",
+   "lastActiveAt": null,
+   "updatedAt": "2026-12-24T19:59:33.356Z",
+   "createdAt": "2026-12-24T19:59:33.323Z",
+   "statusObservation": null,
+   "blockedReason": null,
+   "subagentState": {
+    "quality": "unknown",
+    "count": null,
+    "observedAt": null,
+    "sessionGeneration": 0
+   },
+   "nowAt": null,
+   "manualActivityAt": null,
+   "lifecycleState": null,
+   "executionState": null,
+   "contextState": {
+    "measurement": null,
+    "compaction": null
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "c_open",
+   "projectId": "shop",
+   "memberId": "maker",
+   "who": "결제 담당",
+   "title": "카드사를 골라 주세요",
+   "detail": "둘 가운데 하나",
+   "options": [],
+   "rec": null,
+   "group": null,
+   "fileId": null,
+   "images": [],
+   "status": "open",
+   "choice": null,
+   "note": null,
+   "batch": false,
+   "createdAt": "2026-12-24T17:59:33.224Z",
+   "answeredAt": null,
+   "deliveredAt": null,
+   "updatedAt": "2026-12-24T17:59:33.224Z",
+   "lastChoice": null,
+   "lastNote": null,
+   "reopenNote": null,
+   "closeKind": null,
+   "closeReason": null,
+   "closeQuote": null,
+   "closedBy": null,
+   "closedAt": null
+  },
+  {
+   "id": "c_answered",
+   "projectId": "shop",
+   "memberId": "lead",
+   "who": "가게 총괄",
+   "title": "색을 정해 주세요",
+   "detail": "",
+   "options": [],
+   "rec": null,
+   "group": null,
+   "fileId": null,
+   "images": [],
+   "status": "answered",
+   "choice": null,
+   "note": "파랑",
+   "batch": false,
+   "createdAt": "2026-12-24T18:19:33.224Z",
+   "answeredAt": "2026-12-24T19:42:33.224Z",
+   "deliveredAt": null,
+   "updatedAt": "2026-12-24T18:19:33.224Z",
+   "lastChoice": null,
+   "lastNote": null,
+   "reopenNote": null,
+   "closeKind": null,
+   "closeReason": null,
+   "closeQuote": null,
+   "closedBy": null,
+   "closedAt": null
+  }
+ ],
+ "doneDecisionCount": 1,
+ "todos": [
+  {
+   "id": "t_done",
+   "projectId": "shop",
+   "memberId": null,
+   "who": "",
+   "title": "도메인 사기",
+   "detail": "",
+   "done": true,
+   "doneAt": "2026-12-24T19:44:33.224Z",
+   "createdAt": "2026-12-24T11:39:33.224Z",
+   "completionNote": null,
+   "completionFileIds": [],
+   "outcome": "done",
+   "closeReason": null,
+   "closedBy": null
+  },
+  {
+   "id": "t_open",
+   "projectId": "shop",
+   "memberId": null,
+   "who": "",
+   "title": "사업자 번호 알려 주기",
+   "detail": "",
+   "done": false,
+   "doneAt": null,
+   "createdAt": "2026-12-24T13:19:33.224Z",
+   "completionNote": null,
+   "completionFileIds": [],
+   "outcome": null,
+   "closeReason": null,
+   "closedBy": null
+  }
+ ],
+ "work": [
+  {
+   "id": "w_now",
+   "projectId": "shop",
+   "sec": "doing",
+   "title": "영수증 만들기",
+   "detail": "",
+   "who": "",
+   "order": 0,
+   "doneAt": null,
+   "createdAt": "2026-12-24T16:39:33.224Z",
+   "updatedAt": "2026-12-24T16:39:33.224Z"
+  }
+ ],
+ "messages": [
+  {
+   "id": "m_ask",
+   "projectId": "shop",
+   "at": "2026-12-22T01:19:33.224Z",
+   "mine": true,
+   "memberId": null,
+   "who": "나",
+   "kind": "나",
+   "title": "",
+   "body": "결제 화면을 새로 만들어 줘",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": "delivered",
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null
+  },
+  {
+   "id": "m_said",
+   "projectId": "shop",
+   "at": "2026-12-22T01:29:33.224Z",
+   "mine": false,
+   "memberId": "lead",
+   "who": "가게 총괄",
+   "kind": "답변",
+   "title": "",
+   "body": "결제 담당에게 맡겼습니다",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": null,
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null
+  },
+  {
+   "id": "m_done",
+   "projectId": "shop",
+   "at": "2026-12-22T17:59:33.224Z",
+   "mine": false,
+   "memberId": "maker",
+   "who": "결제 담당",
+   "kind": "완료",
+   "title": "첫 화면",
+   "body": "첫 화면을 만들었습니다",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": null,
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null,
+   "deliveryInfo": [
+    {
+     "deliveryId": "d_report",
+     "memberId": "lead",
+     "waitReason": "member_busy",
+     "waitingSince": "2026-12-24T19:39:33.224Z"
+    }
+   ]
+  },
+  {
+   "id": "m_now",
+   "projectId": "shop",
+   "at": "2026-12-24T19:29:33.224Z",
+   "mine": true,
+   "memberId": null,
+   "who": "나",
+   "kind": "나",
+   "title": "",
+   "body": "영수증은 어떻게 돼?",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": "delivered",
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null,
+   "reply": {
+    "state": "delivered",
+    "memberId": "lead",
+    "since": "2026-12-24T19:29:33.224Z"
+   }
+  },
+  {
+   "id": "m_wait1",
+   "projectId": "shop",
+   "at": "2026-12-24T19:41:33.224Z",
+   "mine": true,
+   "memberId": null,
+   "who": "나",
+   "kind": "나",
+   "title": "",
+   "body": "로고도 바꿔 줘",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": "held",
+   "deliveryNote": "실행기에 연결할 수 없음",
+   "deliveryCode": "held_backend_down",
+   "deliveryRevision": 2,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null,
+   "reply": {
+    "state": "waking",
+    "memberId": "m_a79bxbqm5Ktt",
+    "since": "2026-12-24T19:59:33.325Z",
+    "reason": "waking"
+   },
+   "deliveryInfo": [
+    {
+     "deliveryId": "dl_i0fHhwxEVE5w",
+     "memberId": "m_a79bxbqm5Ktt",
+     "waitReason": "waking",
+     "waitingSince": "2026-12-24T19:59:33.325Z"
+    }
+   ]
+  },
+  {
+   "id": "m_wait2",
+   "projectId": "shop",
+   "at": "2026-12-24T19:43:33.224Z",
+   "mine": true,
+   "memberId": null,
+   "who": "나",
+   "kind": "나",
+   "title": "",
+   "body": "이 그림으로",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [
+    {
+     "id": "a_logo",
+     "name": "logo.png",
+     "mime": "image/png",
+     "size": 4,
+     "url": "/files/a_logo",
+     "path": "/fixture/none/logo.png",
+     "isImage": true
+    }
+   ],
+   "delivery": "held",
+   "deliveryNote": "실행기에 연결할 수 없음",
+   "deliveryCode": "held_backend_down",
+   "deliveryRevision": 1,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null,
+   "reply": {
+    "state": "waking",
+    "memberId": "m_a79bxbqm5Ktt",
+    "since": "2026-12-24T19:59:33.325Z",
+    "reason": "waking"
+   },
+   "deliveryInfo": [
+    {
+     "deliveryId": "dl_ZGxEQRbfkmHf",
+     "memberId": "m_a79bxbqm5Ktt",
+     "waitReason": "waking",
+     "waitingSince": "2026-12-24T19:59:33.325Z"
+    }
+   ]
+  },
+  {
+   "id": "msg_63zmhVs5xzgq",
+   "projectId": "shop",
+   "at": "2026-12-24T19:59:33.327Z",
+   "mine": false,
+   "memberId": "m_a79bxbqm5Ktt",
+   "who": "가게 비서",
+   "kind": "알림",
+   "title": "",
+   "body": "안녕하세요, 이제부터 제가 말씀을 받을게요.\n하던 일은 그대로 이어지고 있어요. 답을 기다리는 결재가 1건 있어요.\n총괄과 나눈 대화는 이 글 위에 그대로 있어요. 총괄은 이제 PM으로 일을 나눠요.",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": null,
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "textCode": "chat.secretary_arrived",
+   "textParams": {
+    "hello": {
+     "code": "chat.secretary_arrived_hello"
+    },
+    "work": {
+     "code": "chat.secretary_arrived_going",
+     "params": {
+      "waiting": {
+       "code": "chat.secretary_arrived_decision",
+       "params": {
+        "count": "1"
+       }
+      }
+     }
+    },
+    "past": {
+     "code": "chat.secretary_arrived_lead"
+    }
+   },
+   "textLang": "ko",
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null
+  }
+ ],
+ "files": [],
+ "deliveryNotices": {
+  "version": 2,
+  "unassignedItems": [],
+  "reportNotices": [],
+  "members": [
+   {
+    "memberId": "lead",
+    "undeliveredCount": 5,
+    "unknownCount": 0,
+    "deliveringCount": 0,
+    "checkingCount": 0,
+    "needsOwnerCount": 0,
+    "waitingBehindCount": 0,
+    "oldestAt": "2026-12-24T19:39:33.224Z",
+    "reasons": [],
+    "waitReason": "member_busy",
+    "waitingSince": "2026-12-24T19:39:33.224Z",
+    "waitReasons": [
+     {
+      "waitReason": "member_busy",
+      "waitingSince": "2026-12-24T19:39:33.224Z",
+      "count": 2
+     },
+     {
+      "waitReason": "unknown",
+      "waitingSince": "2026-12-24T19:44:33.224Z",
+      "count": 2
+     },
+     {
+      "waitReason": "next_turn",
+      "waitingSince": "2026-12-24T19:59:33.326Z",
+      "count": 1
+     }
+    ]
+   },
+   {
+    "memberId": "maker",
+    "undeliveredCount": 0,
+    "unknownCount": 0,
+    "deliveringCount": 0,
+    "checkingCount": 0,
+    "needsOwnerCount": 0,
+    "waitingBehindCount": 0,
+    "oldestAt": null,
+    "reasons": [],
+    "waitReason": null,
+    "waitingSince": null,
+    "waitReasons": []
+   },
+   {
+    "memberId": "tester",
+    "undeliveredCount": 0,
+    "unknownCount": 0,
+    "deliveringCount": 0,
+    "checkingCount": 0,
+    "needsOwnerCount": 0,
+    "waitingBehindCount": 0,
+    "oldestAt": null,
+    "reasons": [],
+    "waitReason": null,
+    "waitingSince": null,
+    "waitReasons": []
+   },
+   {
+    "memberId": "m_a79bxbqm5Ktt",
+    "undeliveredCount": 2,
+    "unknownCount": 0,
+    "deliveringCount": 0,
+    "checkingCount": 0,
+    "needsOwnerCount": 0,
+    "waitingBehindCount": 0,
+    "oldestAt": "2026-12-24T19:59:33.325Z",
+    "reasons": [],
+    "waitReason": "waking",
+    "waitingSince": "2026-12-24T19:59:33.325Z",
+    "waitReasons": [
+     {
+      "waitReason": "waking",
+      "waitingSince": "2026-12-24T19:59:33.325Z",
+      "count": 2
+     }
+    ]
+   }
+  ],
+  "unassigned": {
+   "undeliveredCount": 0,
+   "unknownCount": 0,
+   "needsOwnerCount": 0
+  }
+ }
+}

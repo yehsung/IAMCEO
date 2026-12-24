@@ -323,7 +323,7 @@ describe("HTTP", () => {
   });
 
   test("문지기를 끈 서버는 능력 값이 거짓이고 끄기를 받는다", async () => {
-    const t = await secretaryOn(), api = await httpApi(t);
+    const t = await secretaryOn({ secretaryAlways: false }), api = await httpApi(t);
     expect((await (await api("GET", "/api/capabilities")).json() as { capabilities: Record<string, unknown> }).capabilities.secretaryAlways).toBe(false);
     expect(await (await api("GET", "/api/bootstrap")).json()).not.toHaveProperty("secretaryIntro");
     expect((await api("PUT", `/api/projects/${t.project.id}/secretary`, { enabled: false })).status).toBe(200);
@@ -336,6 +336,18 @@ describe("HTTP", () => {
     expect(await intro()).toBe(true);
     for (let i = 0; i < 2; i++) expect((await api("POST", "/api/secretary-intro/seen")).status).toBe(200);
     expect(await intro()).toBeUndefined();
+  });
+
+  test("직접 고친 총괄 규칙이 PM 에게 옮겨지지 않았으면 안내 카드에 그 표지를 함께 싣는다. PM 규칙을 두었거나 옮긴 프로젝트가 없으면 싣지 않는다", async () => {
+    const t = setup({ runnerEnabled: false, settingRows: { secretaryIntro: { due: true, seenAt: null } } }), api = await httpApi(t), roles = join(t.home, "roles");
+    const flag = async () => (await (await api("GET", "/api/bootstrap")).json() as { secretaryIntroLeadRules?: boolean }).secretaryIntroLeadRules;
+    mkdirSync(roles, { recursive: true });
+    writeFileSync(join(roles, "conductor.md"), "직접 고친 규칙");
+    expect(await flag()).toBeUndefined();
+    saveSetting(t.store, "secretaryAdoption", { [t.project.id]: { via: "upgrade", backup: null } });
+    expect(await flag()).toBe(true);
+    writeFileSync(join(roles, "pm.md"), "PM 규칙");
+    expect(await flag()).toBeUndefined();
   });
 });
 
@@ -360,6 +372,10 @@ describe("점검표와 예행", () => {
     const shown = row(read)!;
     expect(shown.state).toBe("warn");
     expect(shown.detail).toBe(`시범 웹: 비서로 바꾸지 못함 (디스크가 가득 찼습니다)\n바꾸기 전 DB 사본: ${copy}`);
+    // 디스크가 가득 차면 실패 기록도 DB 에 남지 않는다: 메모리에 둔 까닭이라도 보인다.
+    const noCopy = secretaryDoctorFacts(setup({ runnerEnabled: false }).store, t.home, [], "ENOSPC")!;
+    expect(noCopy).toEqual({ ...none, backupError: "ENOSPC" });
+    expect(row(noCopy)).toMatchObject({ state: "warn", detail: "바꾸기 전 DB 사본을 만들지 못함 (ENOSPC)" });
     expect(row({ ...none, adopted: 3 })).toMatchObject({ state: "ok", detail: "비서와 일하도록 바꾼 프로젝트 3개" });
     expect(row({ ...none, needsAi: [{ name: "시범 웹", cli: "claude", installed: true }] })?.detail).toContain("로그인이 필요함");
     expect(JSON.stringify(row({ ...none, adopted: 1, failures: [{ name: "Shop", error: "x" }], needsAi: [{ name: "Shop", cli: "codex", installed: false }], stuck: [{ name: "Shop", error: "y" }] }, "en"))).not.toMatch(/[가-힣]/);

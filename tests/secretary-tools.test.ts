@@ -79,7 +79,7 @@ describe("S8 도구 목록", () => {
   });
 
   test("팀 도구로 비서를 고르면 거절하고, 명부에는 비서가 없다(모드를 끈 뒤 잠든 비서도)", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const worker = await withWorker(t);
     const calls: [string, Record<string, unknown>][] = [
       ["team_assign", { member: "secretary", text: "일" }], ["team_sleep", { member: "secretary" }], ["team_resume", { member: "secretary" }],

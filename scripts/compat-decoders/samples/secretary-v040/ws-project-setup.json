@@ -1,0 +1,62 @@
+{
+ "type": "project",
+ "project": {
+  "id": "shop",
+  "name": "가게",
+  "isHq": false,
+  "cwd": "/Users/sample/.iamceo",
+  "runnerEnabled": true,
+  "now": "",
+  "creationGoal": null,
+  "nowAt": null,
+  "herdrTabId": null,
+  "archived": false,
+  "createdAt": "2026-10-23T07:59:33.224Z",
+  "updatedAt": "2026-12-24T18:59:33.224Z",
+  "connection": {
+   "ok": false,
+   "reason": "backend_down",
+   "detail": "herdr-core에 연결할 수 없습니다. 연결되면 쓸 수 있습니다 (실행기가 없습니다)"
+  },
+  "tidiedAt": null,
+  "memberTools": {
+   "connectors": false,
+   "plugins": false
+  },
+  "secretary": {
+   "enabled": true,
+   "cli": "claude",
+   "memberId": "m_a79bxbqm5Ktt",
+   "pmId": "lead",
+   "requests": {
+    "open": 0,
+    "blocked": 0,
+    "updatedAt": null
+   },
+   "recordRevision": "0|",
+   "character": "aing",
+   "setup": {
+    "state": "needs_ai",
+    "cli": "claude",
+    "reason": "login_needed",
+    "offer": [
+     "gemini"
+    ]
+   }
+  },
+  "flow": {
+   "interject": true,
+   "provisional": false,
+   "provisionalWaitMinutes": 30,
+   "checkpoints": true,
+   "github": false,
+   "programs": true,
+   "briefing": false,
+   "briefingTime": "10:00",
+   "suggestions": false,
+   "commitWithoutAsking": false
+  }
+ },
+ "epoch": "17453d4f-b009-40a3-9376-0264d7c41d53",
+ "seq": 59
+}

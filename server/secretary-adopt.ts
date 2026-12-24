@@ -21,7 +21,7 @@ import { ApiError, type Store } from "./store.ts";
 import { SECRETARY_NAMES } from "./text.ts";
 
 /** 모든 프로젝트가 비서와 일하는가. 켜면 전환이 돌고 능력 값 secretaryAlways 가 참이 되며 끄기 요청을 거절한다. */
-export const SECRETARY_ALWAYS: boolean = false;
+export const SECRETARY_ALWAYS: boolean = true;
 
 const FAILED_KEY = "secretaryAdoptionFailed";
 const DAY_MS = 86_400_000;

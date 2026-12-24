@@ -399,7 +399,7 @@ describe("서버: 실제 끝 글로 답한 턴에는 보고 보완이 붙지 않
   }, SLOW);
 
   test("모드를 끈 뒤 끝난 비서 턴의 글은 0.3.0 처럼 아무 데도 남지 않는다", async () => {
-    const t = await secretaryOn({ timings: { secretaryChat: { gatherMs: 0 } } });
+    const t = await secretaryOn({ secretaryAlways: false, timings: { secretaryChat: { gatherMs: 0 } } });
     await busyWith(t, "안녕");
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });
     const before = t.store.listMessages(t.project.id, { limit: 500 }).filter(m => m.memberId === t.secretary.id && m.kind === "답변").length;

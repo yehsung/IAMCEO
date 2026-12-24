@@ -250,6 +250,18 @@ describe("새로 나간 판", () => {
   });
 });
 
+test("0.4.0 견본: 비서로 옮긴 프로젝트의 새 칸을 실제로 싣고, 모든 태그가 읽는다(T20)", () => {
+  const folder = join(import.meta.dir, "../scripts/compat-decoders/samples/secretary-v040"), read = (file: string) => JSON.parse(readFileSync(join(folder, file), "utf8")) as Record<string, any>;
+  const manifest = read("manifest.json") as { entries: { file: string; checks: string[]; since?: string }[]; teeth: SampleTooth[] };
+  expect(read("bootstrap.json")).toMatchObject({ secretaryIntro: true, secretaryIntroLeadRules: true });
+  expect(read("capabilities.json").capabilities.secretaryAlways).toBe(true);
+  const setup = { state: "needs_ai", cli: "claude", reason: "login_needed", offer: ["gemini"] };
+  for (const project of [read("sync-project.json").state.project, read("state.json").project, read("ws-project-setup.json").project]) expect(project).toMatchObject({ secretary: { setup }, flow: { commitWithoutAsking: false } });
+  expect(read("messages-page-project.json").items.some((m: { textCode?: string }) => m.textCode === "chat.secretary_arrived")).toBe(true);
+  for (const entry of manifest.entries) expect(entry.since).toBeUndefined();
+  for (const tooth of manifest.teeth) expect(deleteAt(read(tooth.file), tooth.delete)).toBe(true);
+});
+
 describe("0.2.13 과 0.3.1 비서 모드 견본(critic C1)", () => {
   const releases = new Map(loadReleases().map(release => [release.tag, release]));
   const folder = join(import.meta.dir, "../scripts/compat-decoders/samples/secretary-v031");
@@ -300,7 +312,7 @@ describe("0.2.13 과 0.3.1 비서 모드 견본(critic C1)", () => {
   });
 
   test("견본 폴더가 게이트 목록에 들고, teeth 는 견본의 실제 자리를 지운다", () => {
-    expect(sampleFolders().map(path => path.split("/").at(-1))).toEqual(expect.arrayContaining(["gemini", "secretary-v031"]));
+    expect(sampleFolders().map(path => path.split("/").at(-1))).toEqual(expect.arrayContaining(["gemini", "secretary-v031", "secretary-v040"]));
     for (const tooth of manifest.teeth) {
       expect(manifest.entries.some(entry => entry.file === tooth.file)).toBe(true);
       expect(deleteAt(read(tooth.file), tooth.delete)).toBe(true);

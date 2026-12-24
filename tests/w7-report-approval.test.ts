@@ -70,7 +70,8 @@ function fixture() {
   const db = openDb(config.dbPath), store = new Store(db, new Bus()), runner = new MemoryRunner();
   store.patchSettings({ boardTidyHours: 0 });
   const project = store.createProject({ name: "시험", cwd: isolated.paths.work });
-  const orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), notifier: () => {}, timings: { tickMs: 60_000, healthMs: 60_000 } });
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map([["core", runner]]), notifier: () => {}, timings: { tickMs: 60_000, healthMs: 60_000 } });
   let sequence = 0;
   const member = (kind: Member["kind"], name: string) => {
     const n = ++sequence;

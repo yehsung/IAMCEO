@@ -1,0 +1,245 @@
+{
+ "projectId": "shop",
+ "scope": {
+  "kind": "project"
+ },
+ "items": [
+  {
+   "id": "m_ask",
+   "projectId": "shop",
+   "at": "2026-12-22T01:19:33.224Z",
+   "mine": true,
+   "memberId": null,
+   "who": "나",
+   "kind": "나",
+   "title": "",
+   "body": "결제 화면을 새로 만들어 줘",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": "delivered",
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null
+  },
+  {
+   "id": "m_said",
+   "projectId": "shop",
+   "at": "2026-12-22T01:29:33.224Z",
+   "mine": false,
+   "memberId": "lead",
+   "who": "가게 총괄",
+   "kind": "답변",
+   "title": "",
+   "body": "결제 담당에게 맡겼습니다",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": null,
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null
+  },
+  {
+   "id": "m_done",
+   "projectId": "shop",
+   "at": "2026-12-22T17:59:33.224Z",
+   "mine": false,
+   "memberId": "maker",
+   "who": "결제 담당",
+   "kind": "완료",
+   "title": "첫 화면",
+   "body": "첫 화면을 만들었습니다",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": null,
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null,
+   "deliveryInfo": [
+    {
+     "deliveryId": "d_report",
+     "memberId": "lead",
+     "waitReason": "member_busy",
+     "waitingSince": "2026-12-24T19:39:33.224Z"
+    }
+   ]
+  },
+  {
+   "id": "m_now",
+   "projectId": "shop",
+   "at": "2026-12-24T19:29:33.224Z",
+   "mine": true,
+   "memberId": null,
+   "who": "나",
+   "kind": "나",
+   "title": "",
+   "body": "영수증은 어떻게 돼?",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": "delivered",
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null,
+   "reply": {
+    "state": "delivered",
+    "memberId": "lead",
+    "since": "2026-12-24T19:29:33.224Z"
+   }
+  },
+  {
+   "id": "m_wait1",
+   "projectId": "shop",
+   "at": "2026-12-24T19:41:33.224Z",
+   "mine": true,
+   "memberId": null,
+   "who": "나",
+   "kind": "나",
+   "title": "",
+   "body": "로고도 바꿔 줘",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": "held",
+   "deliveryNote": "실행기에 연결할 수 없음",
+   "deliveryCode": "held_backend_down",
+   "deliveryRevision": 2,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null,
+   "reply": {
+    "state": "waking",
+    "memberId": "m_a79bxbqm5Ktt",
+    "since": "2026-12-24T19:59:33.325Z",
+    "reason": "waking"
+   },
+   "deliveryInfo": [
+    {
+     "deliveryId": "dl_i0fHhwxEVE5w",
+     "memberId": "m_a79bxbqm5Ktt",
+     "waitReason": "waking",
+     "waitingSince": "2026-12-24T19:59:33.325Z"
+    }
+   ]
+  },
+  {
+   "id": "m_wait2",
+   "projectId": "shop",
+   "at": "2026-12-24T19:43:33.224Z",
+   "mine": true,
+   "memberId": null,
+   "who": "나",
+   "kind": "나",
+   "title": "",
+   "body": "이 그림으로",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [
+    {
+     "id": "a_logo",
+     "name": "logo.png",
+     "mime": "image/png",
+     "size": 4,
+     "url": "/files/a_logo",
+     "path": "/fixture/none/logo.png",
+     "isImage": true
+    }
+   ],
+   "delivery": "held",
+   "deliveryNote": "실행기에 연결할 수 없음",
+   "deliveryCode": "held_backend_down",
+   "deliveryRevision": 1,
+   "contextFileId": null,
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null,
+   "reply": {
+    "state": "waking",
+    "memberId": "m_a79bxbqm5Ktt",
+    "since": "2026-12-24T19:59:33.325Z",
+    "reason": "waking"
+   },
+   "deliveryInfo": [
+    {
+     "deliveryId": "dl_ZGxEQRbfkmHf",
+     "memberId": "m_a79bxbqm5Ktt",
+     "waitReason": "waking",
+     "waitingSince": "2026-12-24T19:59:33.325Z"
+    }
+   ]
+  },
+  {
+   "id": "msg_63zmhVs5xzgq",
+   "projectId": "shop",
+   "at": "2026-12-24T19:59:33.327Z",
+   "mine": false,
+   "memberId": "m_a79bxbqm5Ktt",
+   "who": "가게 비서",
+   "kind": "알림",
+   "title": "",
+   "body": "안녕하세요, 이제부터 제가 말씀을 받을게요.\n하던 일은 그대로 이어지고 있어요. 답을 기다리는 결재가 1건 있어요.\n총괄과 나눈 대화는 이 글 위에 그대로 있어요. 총괄은 이제 PM으로 일을 나눠요.",
+   "targetMemberId": null,
+   "targetName": null,
+   "decisionId": null,
+   "fileId": null,
+   "attachments": [],
+   "delivery": null,
+   "deliveryNote": null,
+   "deliveryRevision": 0,
+   "contextFileId": null,
+   "textCode": "chat.secretary_arrived",
+   "textParams": {
+    "hello": {
+     "code": "chat.secretary_arrived_hello"
+    },
+    "work": {
+     "code": "chat.secretary_arrived_going",
+     "params": {
+      "waiting": {
+       "code": "chat.secretary_arrived_decision",
+       "params": {
+        "count": "1"
+       }
+      }
+     }
+    },
+    "past": {
+     "code": "chat.secretary_arrived_lead"
+    }
+   },
+   "textLang": "ko",
+   "fileIds": [],
+   "supersedes": null,
+   "supersededBy": null
+  }
+ ],
+ "hasOlder": false,
+ "nextCursor": null
+}

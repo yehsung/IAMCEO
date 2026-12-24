@@ -107,7 +107,7 @@ describe("비서를 띄우지 못할 때", () => {
 
 describe("모드를 끌 때 비서가 처리하던 대표 글", () => {
   test("비서가 받아 일하던 대표 글은 잠재운 뒤 총괄에게 다시 간다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const message = await ownerSays(t, "결제 오류 원인 찾아 주세요");
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });
     expect(t.store.requireMember(t.secretary.id).status).toBe("asleep");
@@ -116,7 +116,7 @@ describe("모드를 끌 때 비서가 처리하던 대표 글", () => {
   });
 
   test("이미 요청으로 넘긴 대표 글은 다시 보내지 않는다(PM 은 요청으로 받았다)", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const message = await ownerSays(t, "검색창 자동 완성 넣어 주세요");
     await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
     // 비서는 아직 그 턴 안이다(요청을 넘기고 대표에게 답하는 중).

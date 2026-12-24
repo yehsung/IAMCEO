@@ -37,7 +37,7 @@ describe("보내기", () => {
   });
 
   test("능력이 꺼졌거나 스위치·비서 모드·실행을 끈 프로젝트에는 줄도 전달도 없다", async () => {
-    const t = await world(), left = () => t.store.db.query("SELECT COUNT(*) n FROM secretary_openers").get() as { n: number };
+    const t = await world(5, { secretaryAlways: false }), left = () => t.store.db.query("SELECT COUNT(*) n FROM secretary_openers").get() as { n: number };
     t.request("끝난 일", "done");
     t.flow(t.project.id, { briefing: false }); t.own.tick();
     t.flow(t.project.id, { briefing: true });
@@ -139,7 +139,7 @@ describe("혼자 가는 봉투", () => {
   });
 
   test("줄에 있을 때 비서 모드를 끄면 전달은 사라지고 PM 에게 가지 않으며 줄은 정리된다", async () => {
-    const t = await world(), pump = t.port.pump;
+    const t = await world(5, { secretaryAlways: false }), pump = t.port.pump;
     t.request("끝난 일", "done");
     t.port.pump = async () => {};
     t.own.tick();
@@ -325,7 +325,7 @@ describe("처음 켠 날", () => {
 
   test("비서 모드를 켬·보관 풂·실행 켬·시각 바꿈은 그날 바로 오지 않는다", async () => {
     const off = async (act: (t: Awaited<ReturnType<typeof world>>) => Promise<unknown>) => {
-      const t = await world();
+      const t = await world(5, { secretaryAlways: false });
       t.request("끝난 일", "done");
       await act(t);
       expect(t.states()).toEqual(["off"]);

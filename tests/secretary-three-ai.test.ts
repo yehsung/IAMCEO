@@ -134,14 +134,13 @@ for (const cli of ALL) describe(`${cli} 비서`, () => {
     expect(t.store.requireMember(t.secretary.id).status).not.toBe("error");
   });
 
-  test("다시 열기: 껐다 켜면 같은 AI 의 같은 대화로 깨어나 이어 답한다", async () => {
+  test("다시 열기: 잠들었다가 대표 글이 오면 같은 AI 의 같은 대화로 깨어나 이어 답한다", async () => {
     const t = await secretaryOn({ cli }), before = t.store.requireMember(t.secretary.id);
-    await t.orch.setSecretaryMode(t.project.id, { enabled: false });
+    await t.orch.sleepMember(t.secretary.id);
     expect(t.store.requireMember(t.secretary.id).status).toBe("asleep");
-    await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+    const said = await ownerSays(t, "다시 왔어요");
     expect(t.store.requireMember(t.secretary.id)).toMatchObject({ id: before.id, cli, sessionId: before.sessionId });
     expect(starts(t).at(-1)).toMatchObject({ cli, resume: true });
-    const said = await ownerSays(t, "다시 왔어요");
     endWith(t, "네, 이어서 도와드릴게요.");
     await until(() => says(t).some(m => m.replyTo === said.id), "답 글");
   });

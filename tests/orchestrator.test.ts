@@ -950,7 +950,8 @@ function scripted(opts: { timings?: Partial<OrchestratorTimings>; apiRecovery?: 
   const runner = new ScriptedRunner();
   runner.store = store;
   // herdr 조회는 주입하지 않는다(운영 배선과 같다).
-  const orch = new Orchestrator({ config, store, apiRecovery: opts.apiRecovery, notifier: opts.notifier, runners: new Map<Backend, Runner>([["core", runner]]), timings: opts.timings });
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, apiRecovery: opts.apiRecovery, notifier: opts.notifier, runners: new Map<Backend, Runner>([["core", runner]]), timings: opts.timings });
   cleanups.push(() => orch.shutdown());
   store.patchSettings({ backend: "core" });
   const project = store.createProject({ name: "칸", cwd: home });

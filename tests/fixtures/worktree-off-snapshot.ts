@@ -112,7 +112,8 @@ export async function captureOffSnapshot(hooks: OffSnapshotHooks = {}): Promise<
   runner.bins = { claudeBin: "/bin/echo", codexBin: "/bin/echo", geminiBin: "/bin/echo", contextHome: home, toolPermission: true, hookEvents: true };
   const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1" };
   // 대표의 실제 ~/.claude 플러그인 목록이 실행 인자에 들지 않게 빈 홈을 준다(시험 환경마다 같아야 한다).
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
+  // 이 고정본은 비서도 작업본도 없던 때의 모양이다. 서버가 저절로 비서로 옮기지 않게 분명히 끈다(0.4.0).
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
     providerHomes: { claudeHome: config.claudeHome, codexHome: config.codexHome }, worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }) } as ConstructorParameters<typeof Orchestrator>[0]);
   const labels = new Map<string, string>();
   const anyOrch = orch as unknown as Record<string, (...args: unknown[]) => unknown>;

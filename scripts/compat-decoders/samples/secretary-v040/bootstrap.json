@@ -1,0 +1,228 @@
+{
+ "apiOutage": null,
+ "version": "0.4.0",
+ "runtime": {
+  "backend": "core",
+  "core": {
+   "installed": false,
+   "available": false,
+   "version": null,
+   "detail": "core 실행기가 없습니다"
+  },
+  "providers": {
+   "claude": {
+    "installed": true
+   },
+   "codex": {
+    "installed": true
+   },
+   "gemini": {
+    "installed": true
+   }
+  },
+  "daemon": {
+   "ready": true,
+   "buildId": "4238ae10cf490ac9774025ffe4b05f2017ad12493112e253f4a96c7ff210317c",
+   "version": "0.4.0"
+  },
+  "backup": {
+   "lastSuccessAt": null,
+   "failing": false,
+   "failures": 0,
+   "cause": null,
+   "nextAttemptAt": null
+  }
+ },
+ "settings": {
+  "backend": "core",
+  "permissionMode": "bypassPermissions",
+  "ranks": {
+   "manager": {
+    "model": null,
+    "effort": "high"
+   },
+   "lead": {
+    "model": null,
+    "effort": "high"
+   },
+   "staff": {
+    "model": null,
+    "effort": "high"
+   }
+  },
+  "codexRanks": {
+   "manager": {
+    "model": null,
+    "effort": null
+   },
+   "lead": {
+    "model": null,
+    "effort": null
+   },
+   "staff": {
+    "model": null,
+    "effort": null
+   }
+  },
+  "geminiRanks": {
+   "manager": {
+    "model": null,
+    "effort": null
+   },
+   "lead": {
+    "model": null,
+    "effort": null
+   },
+   "staff": {
+    "model": null,
+    "effort": null
+   }
+  },
+  "maxConcurrentTurns": 4,
+  "compactAtPct": 40,
+  "contextWindowDefault": 1000000,
+  "contextWindows": {
+   "gpt-6-astra": 475000
+  },
+  "maxAwakeWorkers": 8,
+  "notifyMac": false,
+  "macScriptNotifications": true,
+  "boardTidyHours": 6,
+  "idleSleepHours": 24,
+  "permissionAcknowledged": true,
+  "reportLanguage": "ko",
+  "notifyCliUpdates": true,
+  "checks": {
+   "items": "watch",
+   "text": "watch"
+  }
+ },
+ "projects": [
+  {
+   "id": "hq",
+   "name": "본사",
+   "isHq": true,
+   "cwd": "/Users/sample/.iamceo",
+   "now": "",
+   "runnerEnabled": true,
+   "connection": {
+    "ok": false,
+    "reason": "backend_down",
+    "detail": "herdr-core에 연결할 수 없습니다. 연결되면 쓸 수 있습니다 (실행기가 없습니다)"
+   },
+   "decisionCount": 0,
+   "todoCount": 0,
+   "needsCount": 0,
+   "needsDanger": false,
+   "inboxCount": 0,
+   "workingCount": 0,
+   "subagentWorkingCount": 0,
+   "blockedCount": 0,
+   "errorCount": 0,
+   "memberCount": 1,
+   "hqSecretary": {
+    "memberId": "root",
+    "character": "aing_ruby"
+   }
+  },
+  {
+   "id": "shop",
+   "name": "가게",
+   "isHq": false,
+   "cwd": "/Users/sample/.iamceo",
+   "now": "",
+   "runnerEnabled": true,
+   "connection": {
+    "ok": false,
+    "reason": "backend_down",
+    "detail": "herdr-core에 연결할 수 없습니다. 연결되면 쓸 수 있습니다 (실행기가 없습니다)"
+   },
+   "decisionCount": 1,
+   "todoCount": 1,
+   "needsCount": 2,
+   "needsDanger": false,
+   "inboxCount": 2,
+   "workingCount": 2,
+   "subagentWorkingCount": 0,
+   "blockedCount": 0,
+   "errorCount": 0,
+   "memberCount": 4,
+   "secretaryMode": true,
+   "secretaryCharacter": "aing"
+  },
+  {
+   "id": "blog",
+   "name": "블로그",
+   "isHq": false,
+   "cwd": "/Users/sample/.iamceo",
+   "now": "",
+   "runnerEnabled": true,
+   "connection": {
+    "ok": false,
+    "reason": "backend_down",
+    "detail": "herdr-core에 연결할 수 없습니다. 연결되면 쓸 수 있습니다 (실행기가 없습니다)"
+   },
+   "decisionCount": 0,
+   "todoCount": 0,
+   "needsCount": 0,
+   "needsDanger": false,
+   "inboxCount": 0,
+   "workingCount": 0,
+   "subagentWorkingCount": 0,
+   "blockedCount": 0,
+   "errorCount": 0,
+   "memberCount": 1,
+   "secretaryMode": true,
+   "secretaryCharacter": "aing_gold"
+  },
+  {
+   "id": "empty",
+   "name": "빈 곳",
+   "isHq": false,
+   "cwd": "/Users/sample/.iamceo",
+   "now": "",
+   "runnerEnabled": true,
+   "connection": {
+    "ok": false,
+    "reason": "backend_down",
+    "detail": "herdr-core에 연결할 수 없습니다. 연결되면 쓸 수 있습니다 (실행기가 없습니다)"
+   },
+   "decisionCount": 0,
+   "todoCount": 0,
+   "needsCount": 0,
+   "needsDanger": false,
+   "inboxCount": 0,
+   "workingCount": 0,
+   "subagentWorkingCount": 0,
+   "blockedCount": 0,
+   "errorCount": 0,
+   "memberCount": 1,
+   "secretaryMode": true,
+   "secretaryCharacter": "aing_rainbow"
+  }
+ ],
+ "herdr": {
+  "installed": false,
+  "running": false,
+  "version": null,
+  "protocol": null,
+  "compatible": false,
+  "warning": null
+ },
+ "home": "/Users/sample/.iamceo",
+ "urls": [
+  "http://127.0.0.1:61229"
+ ],
+ "cli": "/Users/sample/.bun/bin/bun /Users/sample/iamceo/bin/iamceo.ts",
+ "rankOverrides": {
+  "manager": 0,
+  "lead": 0
+ },
+ "server": {
+  "version": "0.4.0",
+  "apiLevel": 1,
+  "id": "ab33efac-f3c9-45a3-956f-e07dcb14b23e"
+ },
+ "secretaryIntro": true,
+ "secretaryIntroLeadRules": true
+}

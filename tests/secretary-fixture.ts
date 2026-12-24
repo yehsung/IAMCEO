@@ -80,8 +80,14 @@ export const untilUrgent = (t: { orch: Orchestrator }, cond: () => boolean, labe
   return until(() => { t.orch.flushOwnerDigests(undefined, Math.min(Date.now() + DIGEST_URGENT_MS, last)); return cond(); }, label, ms);
 };
 
-/** settingRows(0.3.5): 서버를 띄우기 전에 설정 표에 적어 둘 줄(예: { checks: { items: "off", text: "off" } }). 값은 JSON 으로 적는다. secretaryAlways(0.4.0): 모든 프로젝트가 비서와 일하는 서버로 본다. */
-export function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnabled?: boolean; settingRows?: Record<string, unknown>; siteLogin?: OrchestratorDeps["siteLogin"]; secretaryAlways?: boolean } = {}) {
+/** settingRows(0.3.5): 서버를 띄우기 전에 설정 표에 적어 둘 줄(예: { checks: { items: "off", text: "off" } }). 값은 JSON 으로 적는다. secretaryAlways(0.4.0): 모든 프로젝트가 비서와 일하는 서버인가.
+ *
+ * 0.4.0: 운영은 이제 모든 프로젝트가 비서와 일한다(SECRETARY_ALWAYS). 이 틀은 어느 쪽을 보는지 분명히 고른다. 상수를 따르지 않는다.
+ * - setup·started: 비서가 없는 프로젝트. 서버도 옮기지 않는다(비서로 옮기지 못한 프로젝트가 이렇게 돈다). secretaryAlways: true 를 넘기면 새 판으로 올린
+ *   서버의 옛 프로젝트다: 전환은 시험이 부른다.
+ * - secretaryOn: 운영의 새 프로젝트. 만들 때부터 비서와 일한다(born). secretaryAlways: false 를 넘기면 0.3.x 처럼 비서를 켠 프로젝트다.
+ */
+export function setup(opts: { /** 만들 때부터 비서와 일하는 프로젝트의 비서 AI. */ born?: CliProvider; timings?: Partial<OrchestratorTimings>; runnerEnabled?: boolean; settingRows?: Record<string, unknown>; siteLogin?: OrchestratorDeps["siteLogin"]; secretaryAlways?: boolean } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-sec2-")));
   const work = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-sec2-work-")));
   const env = { IAMCEO_HOME: home, IAMCEO_PORT: "0" };
@@ -100,9 +106,10 @@ export function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnab
   // 0.3.1(C2): 비서가 받는 대표 글 모으기(0.6초)는 이 틀에서 끈다(모으기 시험은 secretaryChat 을 넘겨 켠다). 나머지 비서 대화 동작은 기본값이다.
   // 재실측 문제 14: 준비 턴(prepTurn, 운영 기본 켬)도 이 틀에서는 끈다(띄울 때마다 보이지 않는 턴이 하나 더 돈다). 준비 턴 시험은 prepTurn: true 를 넘긴다.
   // 시험이 넘긴 secretaryChat 은 이 기본 위에 얹는다.
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), siteLogin: opts.siteLogin, secretaryAlways: opts.secretaryAlways, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings, secretaryChat: { gatherMs: 0, prepTurn: false, ...opts.timings?.secretaryChat } } });
+  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), siteLogin: opts.siteLogin, secretaryAlways: opts.secretaryAlways ?? false, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings, secretaryChat: { gatherMs: 0, prepTurn: false, ...opts.timings?.secretaryChat } } });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시범 웹", cwd: work, runnerEnabled: opts.runnerEnabled ?? true });
+  if (opts.born) orch.adoption.created(project.id, opts.born);
   const call = (member: Member, name: string, args: Record<string, unknown>) => handleAgentTool(orch, store.requireMember(member.id), name, args);
   return { home, work, config, db, bus, push, store, runner, orch, project, call };
 }
@@ -117,7 +124,8 @@ export async function started(opts: Parameters<typeof setup>[0] = {}) {
 
 /** 비서 모드를 켠 프로젝트(cli 는 비서가 쓸 AI, 없으면 기본). 총괄(PM)이 roleMode pm 으로 다시 열릴 때까지 기다린다. */
 export async function secretaryOn(opts: Parameters<typeof setup>[0] & { cli?: CliProvider } = {}) {
-  const t = await started(opts);
+  const always = opts.secretaryAlways ?? true;
+  const t = await started({ ...opts, secretaryAlways: always, ...(always ? { born: opts.cli ?? "gemini" } : {}) });
   await t.orch.setSecretaryMode(t.project.id, { enabled: true, ...(opts.cli ? { cli: opts.cli } : {}) });
   const secretary = t.store.getSecretary(t.project.id)!;
   await until(() => t.store.getAppliedConfig(t.pm.id)?.roleMode === "pm" && !t.runner.isBusy(t.pm.id), "PM 다시 열기");

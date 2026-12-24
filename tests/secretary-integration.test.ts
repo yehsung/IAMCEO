@@ -289,7 +289,7 @@ describe("F. 끝난 요청의 owner_notify 되풀이", () => {
 
 describe("G. 끌 때 거둔 소식", () => {
   test("비서 앞에 줄 선 news 를 끌 때 지우면 그 창을 다시 열고(뒤에 열린 창은 합침), 꺼진 동안은 보내지 않다가 다시 켜면 같은 항목이 나간다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const book = secretaryBook(t.store);
     // 비서가 일하는 중이라 소식이 대기열에 남는다.
     await ownerSays(t, "잠깐 이것부터 봐 주세요");
@@ -345,7 +345,7 @@ describe("H. 결정 기록의 대표 글 번호 근거", () => {
 
 describe("J. 모드가 꺼진 비서의 post·rule", () => {
   test("모드를 끄면 비서의 post·rule 도 secretary_mode_off 로 거절한다(request·decision_answer 와 같다). 대표 대화에 글이 남지 않는다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const secretary: Member = t.store.requireMember(t.secretary.id);
     expect((await t.call(secretary, "rule", { action: "list" })).isError).toBeFalsy();
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });
@@ -431,7 +431,7 @@ describe("N. 모드가 꺼진 비서의 다시 열기·다시 잠재우기", () 
   const internals = (t: { orch: unknown }) => t.orch as Internals;
 
   test("재시작 다시 열기 대상에서 모드가 꺼진 프로젝트의 비서는 빠진다(켜진 프로젝트의 비서는 그대로)", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const secretary = t.store.requireMember(t.secretary.id);
     expect(internals(t).restartWakeTarget(secretary)).toBe(true);
     // 끄면서 잠재우지 못한 채(깨어 있는 채) 남은 비서.
@@ -442,7 +442,7 @@ describe("N. 모드가 꺼진 비서의 다시 열기·다시 잠재우기", () 
   });
 
   test("끌 때 잠재우지 못하면(session_busy) 펌프가 끝날 때 다시 잠재운다. 활동의 실패 줄은 한 번만", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const rt = internals(t).runtime(t.secretary.id);
     rt.closing = true;
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });
@@ -459,7 +459,7 @@ describe("N. 모드가 꺼진 비서의 다시 열기·다시 잠재우기", () 
   });
 
   test("30초 틱에서도 다시 잠재운다. 모드가 켜진 프로젝트의 비서는 건드리지 않는다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     internals(t).onTick();
     await Bun.sleep(50);
     expect(t.store.requireMember(t.secretary.id).status).not.toBe("asleep");
@@ -486,7 +486,7 @@ describe("O. 모드가 꺼진 비서의 보고 보완", () => {
   });
 
   test("끌 때 잠재우기가 늦어져 이어진 비서 턴이 post 없이 끝나도 보고 보완을 보내지 않는다(거절당할 post 를 되풀이하지 않게). 대표 글은 총괄이 받는다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     await ownerSays(t, "내일 일정 잡아 줘");
     const rt = (t.orch as unknown as Internals).runtime(t.secretary.id);
     rt.closing = true;
@@ -607,7 +607,7 @@ describe("Q. 끌 때 거둔 소식 창 여럿", () => {
   });
 
   test("끌 때 비서 앞에 news 둘이 줄 서 있었으면 다시 켤 때 한 묶음으로, 생긴 차례대로 나간다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const book = secretaryBook(t.store);
     await ownerSays(t, "잠깐 이것부터 봐 주세요");
     const now = Date.now();

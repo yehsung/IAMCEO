@@ -50,7 +50,8 @@ function fixture(kind: "conductor" | "root" = "conductor") {
   const project = store.createProject({ name: "배정 확인", cwd: isolated.paths.work });
   const lead = store.createMember({ projectId: project.id, handle: "lead", name: "업무 총괄", kind, origin: "runner", backend: "core", status: "idle", cwd: project.cwd, paneId: "lead-pane", sessionId: "lead-session" });
   const runner = new AckRunner();
-  const makeOrch = () => new Orchestrator({ config, store, runners: new Map([["core", runner]]), timings: { tickMs: 60_000, healthMs: 60_000 } });
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const makeOrch = () => new Orchestrator({ secretaryAlways: false, config, store, runners: new Map([["core", runner]]), timings: { tickMs: 60_000, healthMs: 60_000 } });
   let orch = makeOrch();
   let seq = 0;
   const notices = () => store.listMessages(project.id, { limit: 500 }).filter(m => m.id.startsWith("msg_delegation_ack_"));

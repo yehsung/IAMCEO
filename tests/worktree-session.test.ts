@@ -106,7 +106,8 @@ function setup(opts: { claudeMd?: boolean; lang?: "ko" | "en" } = {}) {
   runner.bins = { claudeBin: "/bin/echo", codexBin: "/bin/echo", geminiBin: "/bin/echo", contextHome: home };
   store.patchSettings({ backend: "core", ...(opts.lang ? { reportLanguage: opts.lang } : {}) });
   const worktreeEnv: NodeJS.ProcessEnv = { PATH: GIT_PATH, IAMCEO_WORKTREE_WRITES: "1" };
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
     worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit: new WorktreeGit({ env: worktreeEnv }) });
   closers.push(() => orch.shutdown());
   closers.push(() => rmSync(home, { recursive: true, force: true }));

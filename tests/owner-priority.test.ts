@@ -84,7 +84,8 @@ function setup(opts: { timings?: Partial<OrchestratorTimings>; notifier?: (title
   const runner = new FakeRunner();
   runner.store = store;
   store.patchSettings({ backend: "core" });
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), notifier: opts.notifier, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings } });
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map<Backend, Runner>([["core", runner]]), notifier: opts.notifier, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings } });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시험", cwd: work });
   const lead = store.createMember({ projectId: project.id, handle: "lead", name: "총괄", kind: "conductor" });

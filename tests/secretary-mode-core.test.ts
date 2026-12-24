@@ -78,7 +78,11 @@ const until = async (cond: () => boolean, label: string, ms = 10_000) => {
   }
 };
 
-function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnabled?: boolean } = {}) {
+/**
+ * 0.4.0: 서버가 어느 쪽인지 분명히 고른다. setup·started 는 비서가 없는 프로젝트에서 비서를 켜고 끄는 길을 보므로 서버가 저절로 옮기지 않는다.
+ * secretaryOn 은 운영의 새 프로젝트처럼 만들 때부터 비서와 일한다(born). 끄기를 보는 시험은 secretaryAlways: false 를 넘긴다: 이제 서버는 끄기를 거절한다.
+ */
+function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnabled?: boolean; secretaryAlways?: boolean; born?: boolean } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-sec-")));
   const work = realpathSync(mkdtempSync(join(tmpdir(), "iamceo-sec-work-")));
   const env = { IAMCEO_HOME: home, IAMCEO_PORT: "0" };
@@ -93,9 +97,10 @@ function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnabled?: b
   store.patchSettings({ backend: "core" });
   // 0.3.1(C2): 비서가 받는 대표 글 모으기(1.8초)는 이 틀에서 끈다(모으기는 tests/v031-secretary-conversation.test.ts 가 본다).
   // 재실측 문제 14: 띄울 때의 준비 턴(운영 기본 켬)도 끈다(준비 턴은 tests/v031-engine2.test.ts 가 본다).
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, secretaryChat: { gatherMs: 0, prepTurn: false }, ...opts.timings } });
+  const orch = new Orchestrator({ config, store, secretaryAlways: opts.secretaryAlways ?? false, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, secretaryChat: { gatherMs: 0, prepTurn: false }, ...opts.timings } });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시범 웹", cwd: work, runnerEnabled: opts.runnerEnabled ?? true });
+  if (opts.born) orch.adoption.created(project.id, "gemini");
   const call = (member: Member, name: string, args: Record<string, unknown>) => handleAgentTool(orch, store.requireMember(member.id), name, args);
   return { home, work, config, db, bus, push, store, runner, orch, project, call };
 }
@@ -110,7 +115,7 @@ async function started(opts: Parameters<typeof setup>[0] = {}) {
 
 /** 비서 모드를 켠 프로젝트. 총괄(PM)이 roleMode pm 으로 다시 열릴 때까지 기다린다. */
 async function secretaryOn(opts: Parameters<typeof setup>[0] = {}) {
-  const t = await started(opts);
+  const always = opts.secretaryAlways ?? true, t = await started({ ...opts, secretaryAlways: always, born: always });
   const result = await t.orch.setSecretaryMode(t.project.id, { enabled: true });
   const secretary = t.store.getSecretary(t.project.id)!;
   await until(() => t.store.getAppliedConfig(t.pm.id)?.roleMode === "pm" && !t.runner.isBusy(t.pm.id), "PM 다시 열기");
@@ -188,7 +193,7 @@ describe("S1 비서 모드 켜기·끄기", () => {
   });
 
   test("켜진 채 cli 만 바꾸면 비서의 CLI 만 바뀐다(projects.chief_cli 는 그대로). 꺼진 채 바꾸면 저장만 하고, 켤 때 잠든 비서를 새 CLI 로 연다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const result = await t.orch.setSecretaryMode(t.project.id, { enabled: true, cli: "codex" });
     expect(result.mode).toEqual({ enabled: true, cli: "codex" });
     expect(t.store.requireMember(t.secretary.id).cli).toBe("codex");
@@ -210,7 +215,7 @@ describe("S1 비서 모드 켜기·끄기", () => {
   });
 
   test("끄면 비서 앞에 남은 대표 글(아직 넣지 않은 것)을 총괄에게 옮긴다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     await t.orch.sendUserMessage(t.project.id, { text: "첫 말: 지금 무엇을 하나요" });
     await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("첫 말")), "비서가 첫 말을 받음");
     // 비서가 일하는 중이라 둘째 말은 대기열에 남는다.

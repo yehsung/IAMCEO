@@ -61,7 +61,7 @@ describe("S5 소식 창", () => {
   });
 
   test("모드 꺼짐·보관이면 보내지 않고 열린 채 둔다(다시 켜면 나간다). 꺼진 동안의 사건은 남지 않는다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     t.store.createTodo({ projectId: t.project.id, title: "꺼지기 전 할 일" });
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });
     const later = Date.now() + DIGEST_WINDOW_MS + 1000;

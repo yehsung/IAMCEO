@@ -146,7 +146,8 @@ async function setup(opts: { timings?: Partial<OrchestratorTimings>; runnerEnabl
   runner.store = store;
   const runners = new Map<Backend, Runner>([[runner.kind, runner]]);
   store.patchSettings({ backend: runner.kind });
-  const orch = new Orchestrator({ config, store, runners, notifier: opts.notifier, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings } });
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, runners, notifier: opts.notifier, timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings } });
   closers.push(() => orch.shutdown());
   const project = store.createProject({ name: "시험", cwd: work, runnerEnabled: opts.runnerEnabled ?? true });
   let server: RunningServer | null = null;
@@ -743,7 +744,7 @@ describe("일 목록·알림·자료·보관", () => {
     const config = { ...loadConfig(env), hosts: ["127.0.0.1"], hostsAuto: true };
     const bus = new Bus();
     const store = new Store(openDb(config.dbPath), bus);
-    const orch = new Orchestrator({ config, store, runners: new Map() });
+    const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map() });
     let detected: string[] = [];
     const server = await startServer({ config, store, bus, orch, detectHosts: () => detected });
     closers.push(() => server.stop());

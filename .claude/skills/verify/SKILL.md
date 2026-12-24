@@ -51,7 +51,9 @@ bun scripts/verify-server.ts --db <DB 사본>          # 띄워 둔다. 읽기�
 B=$(sed -n 's/^READY \([^ ]*\).*/\1/p' .tmp/verify.log); H='Authorization: Bearer code'
 curl -s -H "$H" $B/api/bootstrap | python3 -c 'import json,sys; [print(p["id"], p["name"]) for p in json.load(sys.stdin)["projects"]]'
 P=<'시험 하나'의 id>
-curl -s -X POST -H "$H" -H 'Content-Type: application/json' -d '{"text":"시험 결재 올려 줘"}' $B/api/projects/$P/messages
+curl -s -X POST -H "$H" -H 'Content-Type: application/json' -d '{"text":"인사해 줘"}' $B/api/projects/$P/messages                 # 비서가 답한다
+M=$(curl -s -X POST -H "$H" $B/api/projects/$P/conductor/start | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+curl -s -X POST -H "$H" -H 'Content-Type: application/json' -d "{\"text\":\"시험 결재 올려 줘\",\"targetMemberId\":\"$M\"}" $B/api/projects/$P/messages  # PM 에게 바로
 curl -s -H "$H" "$B/api/projects/$P/messages/page"               # 대화. 보낸 메시지의 delivery 가 delivered
 curl -s -H "$H" "$B/api/projects/$P/decisions?status=open"       # 열린 결재
 curl -s -X POST -H "$H" -H 'Content-Type: application/json' -d '{"choice":"a"}' $B/api/decisions/<결재 id>/answer
@@ -60,7 +62,7 @@ curl -s -H "$H" $B/api/files/<자료 id>
 curl -s -H "$H" -F 'file=@README.md' "$B/api/uploads?project=$P" # 첨부. 받은 id 를 보낼 때 attachmentIds 에 넣는다
 ```
 
-가짜 팀장이 알아듣는 말은 셋이다: `인사해 줘`(답), `시험 결재 올려 줘`(결재 카드), `시험 자료 올려 줘`(자료). 새 흐름이 필요하면 `scripts/verify-server.ts`의 `SCRIPT`에 더한다.
+가짜 AI가 알아듣는 말은 셋이다: `인사해 줘`(답), `시험 결재 올려 줘`(결재 카드), `시험 자료 올려 줘`(자료). 대표의 글은 비서가 받는데, 비서에게는 결재와 자료 도구가 없다. 그 둘은 PM에게 바로 보낸다. 새 흐름이 필요하면 `scripts/verify-server.ts`의 `SCRIPT`에 더한다.
 
 ## 4. iPhone 앱을 시험 서버에 붙이기
 

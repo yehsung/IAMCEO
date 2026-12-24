@@ -121,7 +121,8 @@ async function setup() {
   const bus = new Bus();
   const store = new Store(openDb(config.dbPath), bus);
   const runner = new FakeRunner();
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]) });
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map<Backend, Runner>([["core", runner]]) });
   const server: RunningServer = await startServer({ config, store, bus, orch });
   const url = server.urls[0]!;
   orch.setServerUrl(url);

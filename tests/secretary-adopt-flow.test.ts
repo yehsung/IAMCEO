@@ -182,6 +182,36 @@ describe("옮기는 때", () => {
     await until(() => { const secretary = t.store.getSecretary(id); return !!secretary && t.runner.textsTo(secretary.id).some(text => text.includes("안녕")); }, "첫 글에 비서가 뜸");
   });
 
+  test("만들 때 고른 비서의 AI 로 처음부터 시작한다. 총괄의 AI 로 떴다가 바뀌지 않는다", async () => {
+    const t = setup({ secretaryAlways: true });
+    const { id } = await t.orch.createProject({ name: "새 가게", cwd: t.work, startConductor: true, chiefCli: "claude", secretaryCli: "codex" });
+    expect(t.store.getSecretaryMode(id)).toMatchObject({ enabled: true, cli: "codex" });
+    await t.orch.sendUserMessage(id, { text: "안녕" });
+    await until(() => t.runner.starts.some(s => s.memberId === t.store.getSecretary(id)?.id), "비서 시작");
+    expect(t.runner.starts.filter(s => s.memberId === t.store.getSecretary(id)!.id).map(s => s.cli)).toEqual(["codex"]);
+    expect(t.store.getConductor(id)!.cli).toBe("claude");
+  });
+
+  test("옮기지 못한 프로젝트에서 '다시 시도'를 누르면 옛 켜기가 아니라 전환을 다시 한다. 또 못 하면 까닭 있는 503 이고 총괄이 계속 답한다", async () => {
+    const t = await started({ secretaryAlways: true }), create = t.store.createMember.bind(t.store);
+    t.store.createMember = (input => { if (input.kind === "secretary") throw new Error("디스크가 가득 참"); return create(input); }) as typeof t.store.createMember;
+    await expect(t.orch.setSecretaryMode(t.project.id, { enabled: true })).rejects.toMatchObject({ status: 503, code: "secretary_adopt_failed" });
+    expect(t.store.secretaryModeOn(t.project.id)).toBe(false);
+    t.store.createMember = create;
+    await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+    expect(adoptionOf(t.store, t.project.id)).toMatchObject({ via: "upgrade" });
+    // 옛 켜기로 켜졌으면 처음 값이 다르다.
+    expect(t.store.requireProject(t.project.id).flow).toMatchObject({ briefing: false, suggestions: false, commitWithoutAsking: false });
+    await asPm(t);
+  });
+
+  test("옛 실행기에 멈춘 PM 은 비서의 판 요약에 보인다: 맡겼다고 말하고 시작되지 않는 일이 없게", async () => {
+    const t = await started({ secretaryAlways: true }), secretary = adopt(t), line = () => boardDigest(t.store, secretary).text.split("\n").find(row => row.startsWith("- PM"))!;
+    expect(line()).not.toContain("옛 세션");
+    t.db.query("UPDATE members SET backend = 'headless' WHERE id = ?").run(t.pm.id);
+    expect(line()).toContain("옛 세션이라 맡긴 일을 시작하지 못함");
+  });
+
   test("문지기가 꺼져 있으면 어느 자리도 옮기지 않는다", async () => {
     const t = await started();
     const { id } = await t.orch.createProject({ name: "새 가게", cwd: t.work });
@@ -189,7 +219,7 @@ describe("옮기는 때", () => {
     t.orch.adoption.tick();
     await t.orch.patchProject(id, { archived: true });
     await t.orch.patchProject(id, { archived: false });
-    expect(t.db.query("SELECT key FROM settings WHERE key IN ('secretaryMode','secretaryAdoption','secretaryAdoptFailed')").all()).toEqual([]);
+    expect(t.db.query("SELECT key FROM settings WHERE key IN ('secretaryMode','secretaryAdoption','secretaryAdoptionFailed')").all()).toEqual([]);
     expect(t.db.query("SELECT 1 FROM members WHERE kind = 'secretary'").all()).toEqual([]);
   });
 });

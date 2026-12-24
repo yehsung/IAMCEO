@@ -133,7 +133,7 @@ describe("띄우는 세션", () => {
 
   test("점검 재료: 비서 모드를 켠 프로젝트가 있는지를 DB 에서 읽는다(끈 뒤에는 아니다)", async () => {
     const facts = (t: T) => serverDoctorFacts({ config: t.config, detectedTailnet: [], cliVersions: null, runtime: null, probes: { login: async () => "unknown", tailscaleAddress: () => null, service: async () => "unknown", disk: () => null } } as unknown as Parameters<typeof serverDoctorFacts>[0]);
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     expect((await facts(t)).secretaryModeInUse).toBe(true);
     await t.orch.setSecretaryMode(t.project.id, { enabled: false });
     expect((await facts(t)).secretaryModeInUse).toBe(false);

@@ -53,7 +53,8 @@ function fixture(maxConcurrentTurns = 2) {
   const runner = new FakeRunner();
   const orchestrators: Orchestrator[] = [];
   function orchestrator() {
-    const orch = new Orchestrator({ config, store, runners: new Map([["core", runner]]), timings: { tickMs: 60_000, healthMs: 60_000, turnErrorRetryMs: 1000 } });
+    // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+    const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map([["core", runner]]), timings: { tickMs: 60_000, healthMs: 60_000, turnErrorRetryMs: 1000 } });
     orchestrators.push(orch);
     return orch;
   }

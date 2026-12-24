@@ -86,7 +86,8 @@ async function setup(opts: { cli?: CliProvider; workspace?: "own" | "shared"; se
   store.patchSettings({ backend: "core" });
   store.decisionGatherMs = 0;
   const worktreeEnv: NodeJS.ProcessEnv = { PATH: GIT_PATH, IAMCEO_WORKTREE_WRITES: "1" };
-  const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 600_000, retryMs: 10, inputBusyRetryMs: 10, ...(opts.turnWaitMs !== undefined ? { mergeTurnWaitMs: opts.turnWaitMs } : {}) },
+  // 0.4.0: 비서가 없는 프로젝트(비서로 옮기지 못하면 이렇게 돈다)에서 총괄이 대표 글을 받는 길을 본다. 서버가 저절로 옮기지 않게 분명히 끈다.
+  const orch = new Orchestrator({ secretaryAlways: false, config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 600_000, retryMs: 10, inputBusyRetryMs: 10, ...(opts.turnWaitMs !== undefined ? { mergeTurnWaitMs: opts.turnWaitMs } : {}) },
     worktreeEnv, disk: () => ({ freeBytes: 2e11, totalBytes: 1e12 }), worktreeGit: new WorktreeGit({ env: worktreeEnv }) });
   closers.push(() => { rmSync(home, { recursive: true, force: true }); rmSync(work, { recursive: true, force: true }); }, () => orch.shutdown());
   const project = store.createProject({ name: "시험 웹", cwd: work, runnerEnabled: true });

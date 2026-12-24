@@ -30,6 +30,7 @@
 // 덤프와 같은 entries 에, 게이트 자체 검사용 teeth(그 파일에서 그 칸을 지운 사본은 실패해야 한다)를 둔다.
 // 견본 항목에 since(그 판 조건)를 적으면 그 조건을 켠 태그만 그 항목을 읽고 그 teeth 를 건다(samples/secretary-v031 의 결정 기록 GET 은
 // 0.2.13 부터의 앱만 부른다). samples/secretary-v031 은 0.3.1 서버의 비서 모드 프로젝트를 진짜 서버(시험 틀)로 만든 응답이다.
+// samples/secretary-v040 은 비서 없이 쓰던 DB 를 0.4.0 서버가 비서로 옮긴 뒤의 응답이다(make-adopted-sample.ts).
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 

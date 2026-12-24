@@ -39,6 +39,8 @@ import XCTest
     func testReadsTheIntroFlagAndTheCommitChoice() throws {
         XCTAssertEqual(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true}"#).secretaryIntro, true)
         XCTAssertNil(try decode(Bootstrap.self, #"{"version":"0.3.4"}"#).secretaryIntro)
+        XCTAssertNil(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true}"#).secretaryIntroLeadRules)
+        XCTAssertEqual(try decode(Bootstrap.self, #"{"version":"0.4.0","secretaryIntro":true,"secretaryIntroLeadRules":true}"#).secretaryIntroLeadRules, true, "직접 고친 총괄 규칙이 옮겨지지 않았다는 줄")
         XCTAssertTrue(try decode(ProjectFlow.self, "{}").commitWithoutAsking, "칸이 없으면 묻지 않는다")
         let asks = try decode(ProjectFlow.self, #"{"commitWithoutAsking":false}"#)
         XCTAssertFalse(asks.commitWithoutAsking)

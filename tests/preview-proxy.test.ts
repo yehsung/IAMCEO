@@ -228,7 +228,7 @@ describe("서버와 함께", () => {
     expect((await f.api("POST", `/api/runs/${run.id}/preview`)).body.code).toBe("preview_unavailable");
   }, 60_000);
 
-  test("비서 모드나 작업본을 끄거나 프로젝트를 보관해 쓰는 프로젝트가 없어지면 문이 닫힌다", async () => {
+  test("작업본이나 '프로그램 켜기'를 끄거나 프로젝트를 보관해 쓰는 프로젝트가 없어지면 문이 닫힌다", async () => {
     const f = await served(), path = `/api/projects/${f.project.id}`;
     // '프로그램 켜기'를 고르지 않았다: 값이 모드를 따라간다.
     forgetFlow(f.store, f.project.id);
@@ -244,8 +244,8 @@ describe("서버와 함께", () => {
     await put("PUT", `${path}/worktrees`, { enabled: true });
     await closes(() => put("PUT", `${path}/worktrees`, { enabled: false }));
     await put("PUT", `${path}/secretary`, { enabled: true });
-    await closes(() => put("PUT", `${path}/secretary`, { enabled: false }));
-    await put("PUT", `${path}/secretary`, { enabled: true });
+    await closes(() => put("PUT", `${path}/flow`, { programs: false }));
+    await put("PUT", `${path}/flow`, { programs: true });
     await closes(() => put("PATCH", path, { archived: true }));
   }, 60_000);
 

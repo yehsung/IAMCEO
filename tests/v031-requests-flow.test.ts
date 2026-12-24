@@ -365,7 +365,7 @@ describe("T15·T22 board 대기 수와 인계 글", () => {
   }, SLOW);
 
   test("인계 글: 비서 CLI 바꾸기에 빈 칸('현재 상황: .')·겹친 마침표가 없다. 모드를 끄면 총괄 인계 글에 '이제 대표 글에는 post 로 직접 답합니다'", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     t.orch.setProjectNow(t.project.id, "출시 준비 중입니다.");
     await t.orch.setSecretaryMode(t.project.id, { enabled: true, cli: "codex" });
     const handoff = t.store.listPending(t.secretary.id).find(d => d.kind === "system" && d.text.includes("CLI 설정 변경"))!.text;

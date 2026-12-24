@@ -264,7 +264,7 @@ describe("S4 요청 만들기", () => {
   });
 
   test("0.3.2 점검: 막힌 팀장이 결재 답을 받아 다시 일하면 진행으로 돌아가고, 다른 까닭으로 또 막히면 새로 알린다. 모드를 꺼도 끝난 단계는 맞춘다", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const worker = await withWorker(t);
     const message = await ownerSays(t, "정산 화면 고쳐 주세요");
     const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [message.id] });
@@ -374,7 +374,7 @@ describe("S4 PM 턴", () => {
 
 describe("S4 검사·읽기", () => {
   test("거절: 비서가 아닌 이·대표 글이 아닌 것·글 수·모드 꺼짐, owner_notify 는 PM 만, request_id 는 PM 만", async () => {
-    const t = await secretaryOn();
+    const t = await secretaryOn({ secretaryAlways: false });
     const message = await ownerSays(t, "요청 검사용 대표 글");
     expect(await codeOf(() => t.orch.createOwnerRequest(t.store.requireMember(t.pm.id), { sourceMessageIds: [message.id] }))).toBe("secretary_only");
     const reply = t.store.createMessage({ projectId: t.project.id, memberId: t.secretary.id, who: "비서", kind: "알림", title: "비서 글", body: "비서가 쓴 글" });

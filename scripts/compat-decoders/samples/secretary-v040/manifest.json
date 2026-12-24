@@ -1,0 +1,65 @@
+{
+ "about": "0.4.0 서버가 비서 없이 쓰던 프로젝트를 비서로 옮긴 뒤의 응답 견본: 안내 카드 표지(Bootstrap.secretaryIntro·secretaryIntroLeadRules), 능력 값 secretaryAlways, 비서가 쓸 AI 에 로그인해야 하는 프로젝트(Project.secretary.setup), 커밋 스위치(flow.commitWithoutAsking), 비서의 첫 인사(chat.secretary_arrived). 만드는 스크립트는 make-adopted-sample.ts 이고 글은 모두 지어낸 것이다. teeth 는 게이트 자체 검사: 그 파일에서 그 칸을 지운 사본은 모든 출시 태그의 해석기에서 실패해야 한다.",
+ "entries": [
+  {
+   "file": "capabilities.json",
+   "type": "ServerCapabilities",
+   "checks": [
+    "contract-v2"
+   ],
+   "note": "새 능력 값 secretaryAlways"
+  },
+  {
+   "file": "bootstrap.json",
+   "type": "Bootstrap",
+   "checks": [],
+   "note": "안내 카드 표지 둘"
+  },
+  {
+   "file": "sync-project.json",
+   "type": "SyncSnapshot",
+   "checks": [
+    "sync-ok"
+   ],
+   "note": "옮긴 프로젝트 동기화(lite): secretary.setup, flow.commitWithoutAsking, 비서의 첫 인사"
+  },
+  {
+   "file": "state.json",
+   "type": "ProjectState",
+   "checks": [],
+   "note": "옮긴 프로젝트 상태(lite)"
+  },
+  {
+   "file": "messages-page-project.json",
+   "type": "MessagePage",
+   "checks": [],
+   "note": "대화 첫 페이지: 전환 앞의 대표·총괄 글과 비서의 첫 인사"
+  },
+  {
+   "file": "ws-project-setup.json",
+   "type": "RealtimeEvent",
+   "checks": [
+    "event-payload"
+   ],
+   "note": "실시간 사건: 비서가 쓸 AI 가 필요해진 프로젝트"
+  }
+ ],
+ "teeth": [
+  {
+   "name": "옮긴 프로젝트의 id 가 빠짐",
+   "file": "sync-project.json",
+   "delete": [
+    "state",
+    "project",
+    "id"
+   ]
+  },
+  {
+   "name": "사건에 프로젝트가 빠짐",
+   "file": "ws-project-setup.json",
+   "delete": [
+    "project"
+   ]
+  }
+ ]
+}

@@ -51,14 +51,14 @@ const run = (db: Database, id: string, deliveries: string[], phase = "running", 
 const closeDelivery = (db: Database, id: string) => db.query("UPDATE deliveries SET status = 'delivered' WHERE id = ?").run(id);
 const endRun = (db: Database, id: string, result = "success") => db.query("UPDATE execution_journal SET phase = 'ended', result = ?, ended_at = ? WHERE run_id = ?").run(result, new Date().toISOString(), id);
 
-test("문지기가 꺼져 있으면 아무것도 바뀌지 않는다", () => {
-  expect(SECRETARY_ALWAYS).toBe(false);
+test("문지기는 켜져 있다. 끄면 아무것도 바뀌지 않는다", () => {
+  expect(SECRETARY_ALWAYS).toBe(true);
   const t = old(), before = dump(t.db), files = readdirSync(t.home).sort();
-  expect(adoptAll({ store: t.store, home: t.home, dbPath: t.path, since: t.since })).toEqual({ adopted: [], failed: [] });
-  expect(adoptOne({ store: t.store, home: t.home, dbPath: t.path }, "shop", "upgrade")).toBe(false);
+  expect(adoptAll({ store: t.store, home: t.home, dbPath: t.path, since: t.since, always: false })).toEqual({ adopted: [], failed: [] });
+  expect(adoptOne({ store: t.store, home: t.home, dbPath: t.path, always: false }, "shop", "upgrade")).toBe(false);
   expect(dump(t.db)).toEqual(before);
   expect(readdirSync(t.home).sort()).toEqual(files);
-  expect(() => refuseSecretaryOff(false)).not.toThrow();
+  expect(() => refuseSecretaryOff(false, false)).not.toThrow();
   expect(() => refuseSecretaryOff(false, true)).toThrow("이제 모든 프로젝트에서 비서와 일해요");
   expect(() => refuseSecretaryOff(true, true)).not.toThrow();
 });
@@ -673,7 +673,7 @@ describe("T30 전환 앞의 사본", () => {
     expect(after).toEqual(before);
     expect(adoptFailures(t.store).shop).toMatchObject({ count: 1, error: expect.any(String) });
     expect(waitingAdoption(t.store, true)).toEqual(["shop", "blog", "empty"]);
-    expect(waitingAdoption(t.store)).toEqual([]);
+    expect(waitingAdoption(t.store, false)).toEqual([]);
     expect(t.one("shop", "upgrade")).toBe(true);
     expect(waitingAdoption(t.store, true)).toEqual(["blog", "empty"]);
   });
@@ -697,9 +697,5 @@ test("T13 미리 띄우기: 최근에 말한 곳부터 많아야 셋, 하나씩.
   expect(warmOrder(f.store, ids, now)).toEqual(ids.slice(1, 4));
 });
 
-// 서버의 나머지(비서 AI 고르기, HTTP, 알림)에 이어 붙인 뒤에 채운다. 옮기는 때와 그 뒤의 흐름은 secretary-adopt-flow.test.ts 가 본다.
-test.todo("T9 다섯 길(대표 글, 소식 묶음, 미리 띄우기, 재시작, 사용 한도 바꾸기)이 모두 띄우기 앞의 문을 지난다");
-test.todo("T10 되는 AI 가 없을 때 보낸 글 셋이 로그인 뒤 차례대로 한 번씩 간다");
-test.todo("T19 conductor.extra.md 의 규칙이 PM 지침에 있다");
-test.todo("T20·T21·T22·T23 출시된 앱의 읽기, 끄기 거절, 판 내리기, 예행");
-test.todo("T25 비서의 AI 가 없는 동안에도 완료·막힘·결재 알림이 온다");
+// 표의 나머지: T9·T10·T19(conductor.extra.md)·T21·T23·T25 는 secretary-setup.test.ts, T20 은 compat-decoders.test.ts 와 견본 samples/secretary-v040(scripts/check.sh compat),
+// T22 는 lifecycle-upgrade.test.ts, 옮기는 때와 그 뒤의 흐름은 secretary-adopt-flow.test.ts 가 본다.

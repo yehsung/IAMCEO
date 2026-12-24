@@ -43574,6 +43574,23 @@
         }
       }
     },
+    "server.text.chat.secretary_model_refused" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account can't use the AI model your assistant is set to. Change the assistant's model or AI on the Team screen, then send your message again."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서가 쓰는 AI 모델을 지금 계정으로는 쓸 수 없어요. 팀 화면에서 비서의 모델이나 AI를 바꾼 뒤 다시 말씀해 주세요"
+          }
+        }
+      }
+    },
     "server.text.chat.secretary_arrived" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -54409,13 +54426,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Posted merge card #{id} ({files} files, {commits} commits). When the owner taps it, the server merges and tells you the result. Don't call team_merge for this worktree until then. If the lead adds commits, post the card again. End your turn"
+            "value" : "Posted merge card #{id} ({files} files, {commits} commits). When the owner taps it, the server merges and tells you the result. If the owner answers in words, you'll get that answer and you call team_merge yourself. Don't call team_merge for this worktree until then. If the lead adds commits, post the card again. End your turn"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "반영 카드 #{id} 를 올렸다(파일 {files}, 커밋 {commits}). 대표가 누르면 서버가 반영하고 결과를 알려 준다. 그때까지 이 작업본에 team_merge 를 다시 부르지 않는다. 그 팀장의 커밋이 늘면 카드를 다시 올린다. 턴을 끝낸다"
+            "value" : "반영 카드 #{id} 를 올렸다(파일 {files}, 커밋 {commits}). 대표가 누르면 서버가 반영하고 결과를 알려 준다. 말로 답하면 그 답이 너에게 오고, 그때는 네가 team_merge 를 부른다. 그때까지 이 작업본에 team_merge 를 다시 부르지 않는다. 그 팀장의 커밋이 늘면 카드를 다시 올린다. 턴을 끝낸다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_relayed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server doesn't merge on this answer. If the owner's words mean to merge, call team_merge now yourself with those words in user_quote"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 답은 서버가 반영하지 않는다. 대표 원문이 반영하라는 뜻이면 그 원문을 user_quote 에 실어 네가 지금 team_merge 를 부른다"
           }
         }
       }

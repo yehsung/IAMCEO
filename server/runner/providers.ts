@@ -274,8 +274,12 @@ export function providerLaunch(member: RunnerMember, opts: StartOpts, bins: Prov
   // the CLI argv/process list. Codex's MCP env_vars is invocation-scoped.
   args.push("-c", `mcp_servers.iamceo.env_vars=[${bridgeEnvironment.map(([key]) => toml(key)).join(",")}]`);
   // 0.3.0(W8): 작업본 팀장의 '추가 폴더'(산출물 자리, 커밋이 쓰는 공용 git 폴더).
-  for (const dir of member.worktreeLaunch?.addDirs ?? []) args.push("--add-dir", dir);
-  if (opts.resume && member.sessionId) args.push("resume", member.sessionId);
+  // Codex 0.180 실측(2026-12-25): 이어 열 때 --add-dir 를 주면 'Cannot confirm --add-dir in the current workspace before resuming.' 로 바로 꺼진다(코드 1).
+  // 그래서 이어 열 때는 같은 폴더를 샌드박스의 쓰기 자리로 준다. 샌드박스 없이 띄우면 필요 없다.
+  const addDirs = member.worktreeLaunch?.addDirs ?? [], resuming = opts.resume && !!member.sessionId;
+  if (!resuming) for (const dir of addDirs) args.push("--add-dir", dir);
+  else if (addDirs.length && member.permissionMode !== "bypassPermissions") args.push("-c", `sandbox_workspace_write.writable_roots=[${addDirs.map(toml).join(",")}]`);
+  if (resuming) args.push("resume", member.sessionId!);
   env.IAMCEO_MEMBER_ID = member.id; // Claude 와 같다(대표 명령을 막는 표지).
   // 0.3.0(W8): 작업본을 켠 프로젝트의 Codex 세션은 git shim 을 PATH 앞에 둔다(Codex 0.179 훅 주입은 출시 전 실측 §8-5 뒤에 정한다).
   // 로그인 셸의 path_helper 가 PATH 순서를 바꾸면 shim 을 지나지 않는다(알려진 한계. 본판 쓰기는 턴 끝 점검이 알아차린다). 만들지 못하면 shim 없이 띄운다.

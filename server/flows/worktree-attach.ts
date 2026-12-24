@@ -19,13 +19,23 @@ function linkedSince(store: Store, memberId: string): number | undefined {
   return open.length ? Math.min(...open) - 1 : undefined;
 }
 
+/** 붙인 폴더를 쓰려면 세션을 다시 열어야 하는가(샌드박스 안에서 도는 Codex). */
+export const attachNeedsReopen = (store: Store, member: Pick<Member, "cli">): boolean => member.cli === "codex" && store.getSettings().permissionMode !== "bypassPermissions";
+
+/** 이 실행이 그 폴더를 붙이느라 멈춰 일을 끝내지 못했으면 그 폴더. 이어서 하라고 서버가 깨운다(Orchestrator.requestMissingReport). */
+export function pausedToAttach(store: Store, member: Member, run: { createdAt: string }): WorktreeRecord | null {
+  const wt = member.kind === "worker" && attachNeedsReopen(store, member) ? store.getWorktreeForMember(member.id) : null;
+  if (!wt || wt.state !== "active" || member.cwd === wt.path || wt.createdAt < Date.parse(run.createdAt)) return null;
+  return store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND at >= ? AND kind IN ('완료','막힘') LIMIT 1").get(member.projectId, member.id, run.createdAt) ? null : wt;
+}
+
 /** workspace 도구의 답(보고 언어). ready 는 본판에 남은 커밋 안 한 변경을 확인했다는 뜻이다. */
 export async function giveWorkspace(ctx: MergeCtx, member: Member, ready: boolean): Promise<string> {
   const { flows, store, host } = ctx, project = store.requireProject(member.projectId);
   const say = (wt: WorktreeRecord, fresh: boolean) => {
     const rules = worktreeRulesText("worker", { WORKTREE: { profile: "own", path: wt.path, branch: wt.branch, base: wt.baseRef, project: project.cwd, out: outPath(project.cwd, wt.dir), setup: wt.setup?.note?.trim() || store.renderText(textRef("worktree.setup_none")), ...(member.cwd !== wt.path ? { attached: true as const } : {}) } });
-    // Codex 는 git 이 쓰는 자리(본판의 .git)를 띄울 때만 허락받는다. 다시 열려야 커밋할 수 있다.
-    return [store.renderText(textRef(fresh && member.cli === "codex" ? "worktree.attached_codex" : "worktree.attached", { path: wt.path, branch: wt.branch })), rules].join("\n");
+    // Codex 의 샌드박스는 git 이 쓰는 자리(본판의 .git)를 띄울 때만 허락한다. 다시 열려야 커밋할 수 있다. 샌드박스 없이 돌면 하던 턴에서 바로 잇는다.
+    return [store.renderText(textRef(fresh && attachNeedsReopen(store, member) ? "worktree.attached_codex" : "worktree.attached", { path: wt.path, branch: wt.branch })), rules].join("\n");
   };
   const failed = (error: unknown) => store.renderText(textRef("worktree.attach_failed", { reason: offReason(error) }));
   const had = store.getWorktreeForMember(member.id);

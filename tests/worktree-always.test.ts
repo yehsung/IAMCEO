@@ -310,8 +310,20 @@ describe("이미 있는 팀장", () => {
   });
 
   test("Codex 는 다시 열린 뒤 잇는다. 폴더를 주지 못하면 프로젝트 폴더에서 이어서 일하라고 답한다", async () => {
-    const t = await world(), codex = await shared(t, "결제 연동", "pay", "codex");
+    const t = await world();
+    // 샌드박스 없이 돌면 다시 열 것이 없다. 하던 턴에서 바로 잇는다.
+    const free = await shared(t, "검색 개선", "free", "codex");
+    expect((await t.call(free, "workspace", {})).text).not.toContain("이번 턴은 여기서 끝낸다");
+    t.store.patchSettings({ permissionMode: "default" });
+    const codex = await shared(t, "결제 연동", "pay", "codex");
+    await t.orch.assign(t.project.id, codex.handle, { text: "결제 화면을 고친다" }, t.lead);
+    await until(() => t.runner.isBusy(codex.id), "지시를 받음");
     expect((await t.call(codex, "workspace", {})).text).toContain("이번 턴은 여기서 끝낸다");
+    // 진행 글만 남기고 턴을 끝내도 그 폴더에서 이어서 하라고 깨운다.
+    await t.call(codex, "post", { kind: "진행", title: "작업 폴더를 받았습니다", body: "" });
+    await t.endTurn(codex);
+    const path = t.store.getWorktreeForMember(codex.id)!.path;
+    await until(() => t.notes(codex).some(n => n.wake === 1 && n.text.includes(`이제 ${path} 에서 이어서 끝까지 하고`)), "이어서 하라는 글");
     const lines = { ...WORKTREE_LINES };
     closers.push(() => Object.assign(WORKTREE_LINES, lines));
     Object.assign(WORKTREE_LINES, { project: 1 });

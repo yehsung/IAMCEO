@@ -201,6 +201,8 @@ const CLAUDE_LAUNCH_CONCURRENCY = 3;
 const CLAUDE_LAUNCH_SETTLE_MS = 10_000;
 /** 0.2.12: 자리를 기다리는 가장 긴 시간(CoreRunnerDeps.launchSlotWaitMs). */
 const CLAUDE_LAUNCH_SLOT_WAIT_MS = 20_000;
+/** core 가 아무것도 치지 않고 거절하는 말: "tN is still starting: its output has not settled: nothing was typed; …"(0.1.18). */
+const STILL_STARTING = /\bstill starting\b.*\bnothing was typed\b/i;
 const REQUIRED_METHODS = ["terminal.run", "terminal.list", "terminal.get", "terminal.read", "terminal.send", "terminal.interrupt", "terminal.kill"];
 /** herdr-core actually sends permission, question and auth; the other words are legacy. */
 /** 0.2.14: 엔진 전체가 고장 난 오류 글(터미널 기록기 멈춤·디스크 가득). 한 터미널의 오류가 아니라 모든 터미널이 함께 실패한다. */
@@ -933,9 +935,11 @@ export class CoreRunner implements FullRunner {
     const wording = screenWordingKnown(providerFor(track.member));
     const usage = wording && screen !== null && state !== "working" ? usageLimitMenu(screen) : null;
     const retry = state === "working" && (screen === null ? track.setupError?.code === "network_retry" : retryScreen(providerFor(track.member), screen));
+    // Codex 는 오류로 끝났다고만 알리고 까닭은 화면에 적는다.
+    const codexError = (msg: string | undefined | null) => msg || (providerFor(track.member) === "codex" && screen !== null ? codexErrorLine(screen) : null);
     if (initial && state === "error" && !track.compact) {
       // Antigravity CLI 의 보고 글은 base64 일 수 있다(1.5.14 원시 보고). 풀어서 쓴다. 붙기 전의 훅 기록은 보지 않는다(이 터미널의 턴인지 모른다).
-      track.lastError = usage?.raw ?? (providerFor(track.member) === "gemini" ? geminiTurnErrorText({ oscMsg: terminal.status?.msg }) : terminal.status?.msg || "CLI reported an error");
+      track.lastError = usage?.raw ?? (providerFor(track.member) === "gemini" ? geminiTurnErrorText({ oscMsg: terminal.status?.msg }) : codexError(terminal.status?.msg) || "CLI reported an error");
       this.event(track, { type: "turn_end", memberId: track.member.id, finalText: "", isError: true, errorText: track.lastError });
     }
     // A compact OSC turn belongs exclusively to its control operation.
@@ -966,7 +970,7 @@ export class CoreRunner implements FullRunner {
       // A turn read as over only because its report vanished mostly ended in an API error, so it is no proof of a
       // working connection (inferred). When the CLI's own error line sits above the composer, end it as that error.
       const failed = track.lost && !usage && wording ? screenTurnError(screen!) : geminiFailed;
-      track.lastError = usage?.raw ?? (state === "error" ? gemini ? geminiTurnErrorText({ oscMsg: terminal.status?.msg, stopError: stop?.error ?? null }) : terminal.status?.msg || "CLI reported an error" : failed);
+      track.lastError = usage?.raw ?? (state === "error" ? gemini ? geminiTurnErrorText({ oscMsg: terminal.status?.msg, stopError: stop?.error ?? null }) : codexError(terminal.status?.msg) || "CLI reported an error" : failed);
       this.event(track, { type: "turn_end", memberId: track.member.id, finalText: failed ? "" : finalText, isError: state === "error" || !!usage || !!failed, ...(state === "error" || usage || failed ? { errorText: track.lastError! } : {}), ...(track.lost ? { inferred: true } : {}) });
     }
     if (status === "gone") track.pending = false;
@@ -1655,7 +1659,18 @@ export class CoreRunner implements FullRunner {
       // Antigravity CLI: 이 터미널에 넣는 전달 묶음의 표지를 적어 둔다. 훅 기록에서 이 터미널의 대화 id 를 가려내는 열쇠다(geminiHookConversation).
       this.noteGeminiSent(track, opts.marker);
       // 그런 Claude 는 core 에게 working 이다. if:"working" 으로 그 사이 승인 창(blocked)·끝남(idle)으로 바뀌었으면 넣지 않게 한다.
-      const result = await this.call<{ turn: number; started?: boolean | null }>("terminal.send", { terminal: terminal.address, text: cleaned, ...(state === "idle" ? { if: "idle" } : quietInput ? { if: "working" } : {}), force: false, wait: false }, this.sendTimeoutMs);
+      const sendText = () => this.call<{ turn: number; started?: boolean | null }>("terminal.send", { terminal: terminal.address, text: cleaned, ...(state === "idle" ? { if: "idle" } : quietInput ? { if: "working" } : {}), force: false, wait: false }, this.sendTimeoutMs);
+      const epoch = track.epoch;
+      const result = await sendText().catch(async (error: unknown) => {
+        // 0.4.0: 막 띄운 CLI 의 화면이 5초 안에 가라앉지 않으면 core 는 아무것도 치지 않고 거절한다(12-25 실측: 새 Claude 의 첫 글마다). 전달 복구에 맡기면
+        // 5초를 더 쉬므로, 그사이 달라진 것이 없으면 바로 한 번만 다시 넣는다. 남은 시간이 모자라면(쓰는 도중 끊기면 넣었는지 모르게 된다) 하지 않는다.
+        if (!(error instanceof CoreError) || error.deliveryEffect !== "rejected" || !STILL_STARTING.test(error.message)) throw error;
+        const deadline = this.operation.getStore()?.deadline;
+        if (deadline !== undefined && deadline - Date.now() <= this.sendTimeoutMs + this.rpcTimeoutMs) throw error;
+        const now = await this.refresh(track!).catch(() => null);
+        if (!now || now.state !== "live" || this.stateOf(track!, now) !== state || track!.epoch !== epoch || this.tracks.get(member.id) !== track || this.configuring.has(member.id) || this.manualLease(member.id)) throw error;
+        return sendText();
+      });
       if (!Number.isSafeInteger(result.turn)) throw new CoreError("protocol", "Send reply has no valid turn counter", true);
       this.hookShadow?.sent(member.id, providerFor(member), { sessionId: track.sessionId, text: cleaned });
       this.noteSentInput(track, terminal.address, cleaned, opts.marker ? "delivery" : "control");
@@ -3325,6 +3340,12 @@ export function screenTurnError(screen: string): string | null {
     .map(line => line.replace(/^[^\p{L}\p{N}]+/u, "").trimEnd()).filter(Boolean).slice(-12);
   const line = lines.findLast(line => SCREEN_ERROR_LINE.test(line));
   return line && ["network", "usage_limit"].includes(classifyTurnError(line)) ? line : null;
+}
+
+/** 오류로 끝난 Codex 턴의 까닭: 입력칸 바로 위의 '■ …' 줄(0.180 실측: 쓸 수 없는 모델). 오류로 끝났을 때만 부른다. */
+export function codexErrorLine(screen: string): string | null {
+  const lines = screen.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(-6);
+  return lines.findLast(line => line.startsWith("■ "))?.slice(2).trim() || null;
 }
 
 /**

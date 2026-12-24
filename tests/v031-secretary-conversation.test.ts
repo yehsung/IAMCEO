@@ -998,6 +998,20 @@ describe("T11 비서 턴 오류", () => {
   }, SLOW);
 });
 
+describe("T11 비서 턴 오류: 쓸 수 없는 모델", () => {
+  test("계정이 그 모델을 못 쓰면 다시 보내라고 하지 않고 모델을 바꾸라고 한다", async () => {
+    const t = await secretaryOn(), error = "The 'gpt-6' model is not supported when using Codex with a ChatGPT account.";
+    await say(t, "안녕하세요");
+    const sent = textsTo(t, t.secretary.id).length;
+    endWith(t, t.secretary.id, error, true);
+    await until(() => textsTo(t, t.secretary.id).length > sent && t.runner.isBusy(t.secretary.id), "한 번 다시 넣음");
+    endWith(t, t.secretary.id, error, true);
+    await until(() => messages(t).some(m => m.textCode === "chat.secretary_model_refused"), "모델 안내");
+    expect(messages(t).some(m => m.textCode === "chat.secretary_turn_failed")).toBe(false);
+    expect(messages(t).some(m => m.body.includes("gpt-6"))).toBe(false);
+  }, SLOW);
+});
+
 describe("T11 비서 턴 오류: 로그인(인증) 오류", () => {
   test("검토 engine-3: Gemini 비서의 인증 오류는 다시 넣지 않고 0.3.0 처럼 오류 글(로그인 단서)을 대표 칸에 남기고 오류 상태로 둔다", async () => {
     const t = await secretaryOn();

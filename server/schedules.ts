@@ -134,16 +134,18 @@ export class Schedules {
     });
   }
 
-  /** 켜고 끄거나 시각을 통째로 바꾼다. 시간대는 그대로다. 바뀐 것이 없으면 revision 도 그대로다. */
-  change(id: string, patch: SchedulePatchReq): { schedule: Schedule; changed: boolean } {
+  /** 켜고 끄거나 시각을 통째로 바꾼다. 시간대는 그대로다. 바뀐 것이 없으면 revision 도 다음 시각도 그대로다. retimed 는 시각이나 되풀이가 달라졌는가. */
+  change(id: string, patch: SchedulePatchReq): { schedule: Schedule; changed: boolean; retimed: boolean } {
     return this.store.transaction(() => {
       const before = this.get(id);
       if (before.revision !== patch.expectedRevision || before.state === "done" || before.state === "removed") throw new ScheduleRefused("schedule_changed", 409, before);
       const state = patch.state ?? (before.state === "paused" ? "paused" : "active");
       let when: ScheduleWhen = before, nextAt = before.nextAt === null ? null : Date.parse(before.nextAt);
       if (patch.when) ({ when, nextAt } = this.timing(patch.when, before.timeZone));
-      else {
-        if (state === before.state) return { schedule: before, changed: false };
+      const retimed = JSON.stringify(whenColumns(when)) !== JSON.stringify(whenColumns(before));
+      // 같은 시각을 다시 저장한 것이면 다음 시각도 건드리지 않는다: 때가 됐고 아직 돌기 전이면 그 차례를 건너뛰게 된다.
+      if (state === before.state && !retimed) return { schedule: before, changed: false, retimed };
+      if (!patch.when) {
         // 놓친 예약은 새 시각을 받아야 움직인다. 멈춘 동안 지난 차례는 놓친 것으로 치지 않는다.
         if (before.state === "missed") throw new ScheduleRefused("schedule_past", 409);
         if (state === "active") nextAt = nextAfter(before, this.now());
@@ -152,7 +154,7 @@ export class Schedules {
       this.store.db.query(`UPDATE schedules SET repeat = ?, local_date = ?, weekdays_json = ?, month_day = ?, local_time = ?, next_at = ?, state = ?, ever_repeat = MAX(ever_repeat, ?),
         revision = revision + 1, updated_at = ? WHERE id = ?`).run(...whenColumns(when), nextAt, state, when.repeat === "once" ? 0 : 1, this.now(), id);
       this.store.touchProject(before.projectId);
-      return { schedule: this.get(id), changed: true };
+      return { schedule: this.get(id), changed: true, retimed };
     });
   }
 

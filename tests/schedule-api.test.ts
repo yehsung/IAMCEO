@@ -173,6 +173,19 @@ describe("고치기", () => {
     expect(done).not.toHaveProperty("monthDay");
   });
 
+  test("같은 시각을 다시 저장하면 그대로다. 때가 됐고 아직 돌지 않은 차례도 건너뛰지 않는다", async () => {
+    const t = await secretaryOn(), call = await api(t), once = add(t, TOMORROW), weekly = add(t, { repeat: "weekly", weekdays: [1, 4], time: "15:00" });
+    const patch = (one: Schedule, body: object) => call("PATCH", `/api/schedules/${one.id}`, body);
+    expect(await patch(once, { expectedRevision: 1, when: TOMORROW, state: "active" })).toEqual({ status: 200, body: { schedule: once } });
+    schedules(t.store).now = () => Date.parse(weekly.nextAt!) + 10_000;
+    expect((await patch(weekly, { expectedRevision: 1, when: { repeat: "weekly", weekdays: [4, 1, 1], date: "2026-12-30", time: "15:00" } })).body).toEqual({ schedule: weekly });
+    expect(t.store.listPending(t.secretary.id).filter(d => d.text.includes("예약"))).toEqual([]);
+    // 멈춘 것을 같은 시각으로 켜면 켠 것이지 시각을 바꾼 것이 아니다.
+    await patch(once, { expectedRevision: 1, state: "paused" });
+    expect((await patch(once, { expectedRevision: 2, state: "active", when: TOMORROW })).body.schedule).toMatchObject({ state: "active", revision: 3, nextAt: once.nextAt });
+    expect(t.store.listPending(t.secretary.id).filter(d => d.text.includes("예약")).map(d => d.text.split(":")[0])).toEqual(["[시스템] 대표가 앱에서 예약을 다시 켰습니다"]);
+  });
+
   test("한 번이라도 되풀이였으면 그 표시가 남는다", async () => {
     const t = setup(), call = await api(t), one = add(t, TOMORROW), path = `/api/schedules/${one.id}`;
     const ever = () => t.store.db.query<{ ever_repeat: number }, [string]>("SELECT ever_repeat FROM schedules WHERE id = ?").get(one.id)!.ever_repeat;

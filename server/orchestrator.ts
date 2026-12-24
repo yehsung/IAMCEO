@@ -118,7 +118,7 @@ import { conductorHandoverText, gatherDeadline, isOwnerChat, newsHoldUntil, news
 export type { AskInput, AssignInput, AssignResult, PostInput } from "./flows/member.ts";
 import { conductorHandle, conductorName, DEFAULT_NAMES, SECRETARY_NAMES } from "./text.ts";
 import { mustRender, sinceParam, textLang, textRef, type ServerTextRef } from "../shared/server-text.ts";
-import { SystemWatch } from "./system-watch.ts";
+import { type BackupHealth, SystemWatch } from "./system-watch.ts";
 import { WorkFolders } from "./work-folders.ts";
 import { lateReason } from "./late-reason.ts";
 import { BuildLane, installBuildLane } from "./build-lane.ts";
@@ -769,6 +769,8 @@ export class Orchestrator implements OrchestratorApi {
   private healthTimer: ReturnType<typeof setInterval> | null = null;
   /** 0.2.14: 저장 공간·실행 엔진 고장 감시(server/system-watch.ts). startTick 이 띄운다. */
   private systemWatch: SystemWatch | null = null;
+  /** 0.4.0: 정기 백업의 상태. 백업을 돌리는 쪽(bin/iamceo.ts)이 넣는다. */
+  backupHealth: (() => BackupHealth | null) | null = null;
   private healthProbe: Promise<void> | null = null;
   private healthKnown: Promise<void> | null = null;
   private recovering = false;
@@ -2450,7 +2452,7 @@ export class Orchestrator implements OrchestratorApi {
     if (watchMs > 0) {
       this.systemWatch = new SystemWatch({ store: this.store, home: this.config.home, disk: probeDisk,
         engineFault: () => { const core = this.runners.get("core"); return core instanceof CoreRunner ? core.engineFault() : null; },
-        notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs,
+        notify: (title, body) => { this.notifyOperations(title, body); }, intervalMs: watchMs, backup: () => this.backupHealth?.() ?? null,
         // 0.3.0(W12-3): 디스크 부족 단계에 들어서면 잠든 팀장의 안전한 작업본을 치우고, 기록이 있을 때만 할 일 상세에 작업본 줄을 덧붙인다.
         onDiskLow: () => { if (this.store.listAllWorktrees(LIVE_WORKTREE_STATES).length) void this.worktrees.onDiskLow().catch(e => console.warn("작업본 정리 실패:", (e as Error).message)); },
         diskDetailExtra: () => [this.workFolders.biggest(), this.worktrees.diskTodoExtra()].filter(line => line !== null) });

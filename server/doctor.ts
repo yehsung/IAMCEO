@@ -331,6 +331,9 @@ function serviceCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   }
 }
 
+/** 저장 공간이 모자라 실패했는가(BackupManager.status 의 cause: 분류한 이름이나 오류 코드). */
+export const isSpaceCause = (cause: string | null): boolean => !!cause && ["storage_full", "ENOSPC", "EDQUOT", "SQLITE_FULL"].includes(cause);
+
 function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   const title = t(lang, "백업", "Backup");
   const b = f.backup;
@@ -339,7 +342,8 @@ function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   if (b.failing) {
     return check("backup", "fail", title,
       t(lang, `정기 백업이 ${b.failures}번 이어서 실패했습니다${b.cause ? ` (${b.cause})` : ""}`, `The daily backup failed ${b.failures} time(s) in a row${b.cause ? ` (${b.cause})` : ""}`),
-      t(lang, "Mac의 저장 공간을 확인하세요. 서버가 스스로 다시 시도합니다.", "Check the Mac's free space. The server retries by itself."));
+      isSpaceCause(b.cause) ? t(lang, "Mac의 저장 공간을 확인하세요. 서버가 스스로 다시 시도합니다.", "Check the Mac's free space. The server retries by itself.")
+        : t(lang, "서버 로그(~/.iamceo/logs/server.err.log)에서 [backup]이 적힌 줄의 원인을 확인하세요. 서버가 스스로 다시 시도합니다.", "Check the lines marked [backup] in the server log (~/.iamceo/logs/server.err.log). The server retries by itself."));
   }
   if (!b.lastSuccessAt) {
     if (b.homeAgeMs !== null && b.homeAgeMs < 2 * b.intervalMs) {

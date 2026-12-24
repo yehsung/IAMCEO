@@ -1,9 +1,10 @@
+// 0.4.0: 정기 백업이 이틀 넘게 이어서 실패해도 알린다.
 // 0.2.14 SystemWatch: 저장 공간이 줄거나 실행 엔진이 고장 나면 본사에 대표 할 일을 하나만 열고(서버를 다시 켜도), 나아지면 스스로 닫는다.
 import { afterEach, describe, expect, test } from "bun:test";
 import { Bus } from "../server/bus.ts";
 import { openDb } from "../server/db.ts";
 import { Store } from "../server/store.ts";
-import { DISK_CRITICAL_BYTES, DISK_LOW_BYTES, DISK_RECOVERED_BYTES, SystemWatch, type EngineFault } from "../server/system-watch.ts";
+import { BACKUP_FAILING_MS, type BackupHealth, DISK_CRITICAL_BYTES, DISK_LOW_BYTES, DISK_RECOVERED_BYTES, SystemWatch, type EngineFault } from "../server/system-watch.ts";
 import { WORKTREE_MIN_FREE_BYTES } from "../server/worktrees.ts";
 
 const closers: (() => void)[] = [];
@@ -13,14 +14,14 @@ function fixture() {
   const db = openDb(":memory:"); closers.push(() => db.close());
   const store = new Store(db, new Bus());
   const other = store.createProject({ name: "check", cwd: "/private/tmp/fake-check" });
-  let free = 50 * 1024 ** 3, fault: EngineFault | null = null, now = Date.parse("2026-12-18T00:00:00Z");
+  let free = 50 * 1024 ** 3, fault: EngineFault | null = null, backup: BackupHealth | null = null, now = Date.parse("2026-12-18T00:00:00Z");
   const notices: string[] = [];
   const make = () => new SystemWatch({ store, home: "/fake", disk: () => ({ freeBytes: free, totalBytes: 500 * 1024 ** 3 }), engineFault: () => fault,
-    notify: (title) => notices.push(title), now: () => now, intervalMs: 0 });
+    notify: (title) => notices.push(title), now: () => now, intervalMs: 0, backup: () => backup });
   let watch = make();
   const todos = () => store.listProjects().flatMap(p => store.listTodos(p.id));
   return { store, other, notices, todos, get watch() { return watch; }, restart() { watch = make(); },
-    set free(v: number) { free = v; }, set fault(v: EngineFault | null) { fault = v; }, advance(ms: number) { now += ms; } };
+    set free(v: number) { free = v; }, set fault(v: EngineFault | null) { fault = v; }, set backup(v: BackupHealth | null) { backup = v; }, get now() { return now; }, advance(ms: number) { now += ms; } };
 }
 
 describe("SystemWatch", () => {
@@ -97,5 +98,44 @@ describe("SystemWatch", () => {
     expect(f.todos().filter(t => !t.done)).toHaveLength(1);
     f.advance(2 * 60_000); f.watch.tick();
     expect(f.todos().filter(t => !t.done)).toEqual([]);
+  });
+
+  test("백업: 이어서 실패하고 마지막 성공이 이틀을 넘으면 할 일 하나(다시 켜도 하나), 다시 성공하면 닫는다", () => {
+    const f = fixture(), start = f.now, HOUR = 3_600_000, at = (ms: number) => new Date(ms).toISOString();
+    const open = () => f.todos().filter(t => !t.done);
+    const failing = (failures: number, cause = "Backup attachment is missing"): BackupHealth => ({ lastSuccessAt: at(start), failing: true, failures, cause });
+    f.backup = failing(9);
+    f.watch.tick(); f.advance(BACKUP_FAILING_MS); f.watch.tick();
+    expect(open()).toEqual([]);
+    f.advance(1); f.watch.tick(); f.watch.tick();
+    expect(open()).toHaveLength(1);
+    expect(open()[0]!.title).toContain("백업이 이틀 넘게 실패");
+    expect(open()[0]!.detail).toContain("Backup attachment is missing");
+    expect(open()[0]!.detail).not.toContain("저장 공간");
+    expect(f.notices).toHaveLength(1);
+    // 다시 켠 직후에는 아직 시도하지 않아 실패가 0 이다. 나은 것으로 보지 않는다.
+    f.restart(); f.backup = { lastSuccessAt: null, failing: false, failures: 0, cause: null }; f.watch.tick();
+    f.backup = { lastSuccessAt: at(start), failing: false, failures: 0, cause: null }; f.watch.tick();
+    f.backup = failing(3); f.watch.tick();
+    expect(open()).toHaveLength(1);
+    f.advance(HOUR); f.backup = { lastSuccessAt: at(f.now), failing: false, failures: 0, cause: null }; f.watch.tick();
+    expect(open()).toEqual([]);
+    expect(f.todos()[0]).toMatchObject({ done: true, outcome: "done" });
+    expect(f.notices).toHaveLength(1);
+  });
+
+  test("백업: 며칠 꺼 둔 뒤의 첫 실패와 새 설치에서는 울리지 않는다. 성공이 하나도 없으면 실패하기 시작한 때부터 센다. 공간이 모자라면 공간을 말한다", () => {
+    const f = fixture(), open = () => f.todos().filter(t => !t.done);
+    const old = new Date(f.now - 5 * BACKUP_FAILING_MS).toISOString();
+    for (const backup of [null, { lastSuccessAt: null, failing: false, failures: 0, cause: null }, { lastSuccessAt: old, failing: false, failures: 0, cause: null }, { lastSuccessAt: old, failing: true, failures: 1, cause: "storage_io" }]) {
+      f.backup = backup; f.watch.tick();
+      expect([backup, open()]).toEqual([backup, []]);
+    }
+    const g = fixture(), never: BackupHealth = { lastSuccessAt: null, failing: true, failures: 6, cause: "storage_full" };
+    g.backup = never; g.watch.tick(); g.restart(); g.advance(BACKUP_FAILING_MS); g.watch.tick();
+    expect(g.todos()).toEqual([]);
+    g.advance(1); g.watch.tick();
+    expect(g.todos()).toHaveLength(1);
+    expect(g.todos()[0]!.detail).toContain("저장 공간이 모자라");
   });
 });

@@ -42473,6 +42473,57 @@
         }
       }
     },
+    "server.text.todo.backup_failing.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups on the server Mac have been failing for over two days"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버 Mac의 백업이 이틀 넘게 실패하고 있습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.backup_failing.detail_space" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There isn't enough free space to make a backup. Free up space in System Settings > General > Storage. This closes by itself once a backup succeeds."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장 공간이 모자라 백업하지 못하고 있습니다. 시스템 설정 > 일반 > 저장 공간에서 공간을 비워 주세요. 다시 성공하면 이 할 일은 저절로 닫힙니다."
+          }
+        }
+      }
+    },
+    "server.text.todo.backup_failing.detail_other" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cause: {cause}. Check the lines marked [backup] in ~/.iamceo/logs/server.err.log on the server Mac. This closes by itself once a backup succeeds."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원인: {cause}. 서버 Mac의 ~/.iamceo/logs/server.err.log에서 [backup]이 적힌 줄을 확인해 주세요. 다시 성공하면 이 할 일은 저절로 닫힙니다."
+          }
+        }
+      }
+    },
     "server.text.todo.closed.disk_recovered" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -42503,6 +42554,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "남은 공간이 더 줄어 더 급한 할 일로 바꿨습니다"
+          }
+        }
+      }
+    },
+    "server.text.todo.closed.backup_recovered" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups are working again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "백업이 다시 성공했습니다"
           }
         }
       }

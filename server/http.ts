@@ -16,7 +16,7 @@ import type { DeliveryRecoveryService } from "./service-contracts.ts";
 import { ARTIFACT_CSP, buildArtifactSrcdoc } from "../shared/artifact-kit.ts";
 import type { Bus } from "./bus.ts";
 import { defaultGeminiHome, VERSION, type Config } from "./config.ts";
-import { FilePublication, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, resolveInside, saveUpload, type SavedFile } from "./files.ts";
+import { FilePublication, prepareImport, MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, resolveInside, sanitizeName, saveUpload, type SavedFile } from "./files.ts";
 import type { OrchestratorApi } from "./orchestrator-api.ts";
 import { ITEMS_MAX } from "./decision-items.ts";
 import { ApiError, DONE_PAGE_MAX, STATE_WINDOW_DONE, STATE_WINDOW_RECENT_MS, type Store } from "./store.ts";
@@ -1591,6 +1591,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       const file = form.get("file");
       if (!(file instanceof File)) throw new ApiError(400, "file 필드가 필요합니다", "upload_file_missing");
       if (file.size > MAX_UPLOAD_BYTES) throw new ApiError(413, "파일은 50MB 까지 올릴 수 있습니다", "file_too_large");
+      // 키 파일은 백업에 담지 않는다(server/backup.ts). 첨부로 들어오면 그 뒤 정기 백업이 통째로 실패하므로, 저장할 이름으로 보고 받지 않는다.
+      if (/\.p8$/i.test(sanitizeName(file.name))) throw new ApiError(400, ERROR_CODES.upload_key_file.ko, "upload_key_file");
       return Response.json(store.createAttachment(await saveUpload(config.uploadsDir, file)));
     }),
     route("POST", "/api/decisions/:id/answer", async (req, _url, [id]) => {

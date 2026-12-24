@@ -55,6 +55,7 @@ export const ERROR_CODES = {
   invalid_revision_value: { ko: "revision이 올바르지 않습니다", en: "The revision is not valid" },
   invalid_delivery_cursor: { ko: "전달 조회 위치가 올바르지 않습니다", en: "The delivery query position is not valid" },
   multipart_required: { ko: "multipart 본문이 필요합니다", en: "A multipart body is required" },
+  upload_key_file: { ko: "키 파일(.p8)은 첨부할 수 없습니다. 서버 Mac에 두고 그 경로를 글로 알려 주세요", en: "Key files (.p8) can't be attached. Keep the file on the server Mac and send its path in a message" },
   upload_file_missing: { ko: "file 필드가 필요합니다", en: "The file field is required" },
   method_not_allowed: { ko: "허용되지 않는 메서드입니다", en: "Method not allowed" },
   route_not_found: { ko: "없는 경로입니다", en: "No such route" },

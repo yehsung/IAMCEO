@@ -698,6 +698,14 @@ describe("업로드·다운로드", () => {
     expect(noFile.status).toBe(400);
     const notForm = await fetch(`${base}/api/uploads`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: "{}" });
     expect(notForm.status).toBe(400);
+    // 키 파일은 백업에 담지 않으므로 받지 않는다(담기면 그 뒤 백업이 통째로 실패한다). 저장할 이름으로 본다.
+    const kept = store.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM attachments").get()!.n;
+    for (const name of ["AuthKey_ABC123.p8", "AuthKey.P8", "../키.p8 ", "key.p8."]) {
+      const key = await upload(new File(["지어낸 내용"], name));
+      expect([name, key.status, (await key.json() as { code: string }).code]).toEqual([name, 400, "upload_key_file"]);
+    }
+    expect(store.db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM attachments").get()!.n).toBe(kept);
+    expect((await upload(new File(["글"], "p8 쓰는 법.txt"))).status).toBe(200);
     const big = await upload(new File([new Uint8Array(50 * 1024 * 1024 + 1)], "big.bin"));
     expect(big.status).toBe(413);
     expect((await fetch(`${base}/api/uploads`, { method: "POST" })).status).toBe(401);

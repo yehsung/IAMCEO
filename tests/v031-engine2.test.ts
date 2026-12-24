@@ -107,12 +107,12 @@ describe("문제 2: 비서 기본 모델", () => {
 
   }, SLOW);
 
-  test("엔진 1 보고 4: 다른 CLI 에서 고른 모델(gemini-4-neon · low)이 저장돼 있으면 claude 비서는 그 effort 를 물려받지 않는다", async () => {
+  test("엔진 1 보고 4: 다른 CLI 에서 고른 모델(gemini-4-neon · medium)이 저장돼 있으면 claude 비서는 그 effort 를 물려받지 않고 Claude 비서 기본으로 뜬다", async () => {
     const t = await started();
     geminiCache(t);
-    t.store.setSecretaryMode(t.project.id, { cli: "claude", model: "gemini-4-neon", effort: "low" });
+    t.store.setSecretaryMode(t.project.id, { cli: "claude", model: "gemini-4-neon", effort: "medium" });
     await t.orch.setSecretaryMode(t.project.id, { enabled: true });
-    expect(t.store.getSecretary(t.project.id)).toMatchObject({ cli: "claude", modelOverride: null, effortOverride: null });
+    expect(t.store.getSecretary(t.project.id)).toMatchObject({ cli: "claude", modelOverride: "sonnet", effortOverride: "low" });
   }, SLOW);
 
   test("앱에서 Gemini 비서의 모델을 '비서 기본값'(null)으로 되돌리면 지금 세션도 neon · low 로 열고, 설정에는 기본(null)으로 남긴다. 팀장은 그대로", async () => {

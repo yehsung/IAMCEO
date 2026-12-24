@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { APP_HEADERS, type Backend, type Member } from "../shared/types.ts";
+import { APP_HEADERS, type Backend, type CliProvider, type Member } from "../shared/types.ts";
 import { handleAgentTool } from "../server/agent-tools.ts";
 import { Bus } from "../server/bus.ts";
 import { loadConfig, updateConfigFile } from "../server/config.ts";
@@ -104,10 +104,10 @@ export async function started(opts: Parameters<typeof setup>[0] = {}) {
   return { ...t, pm: t.store.requireMember(pm.id) };
 }
 
-/** 비서 모드를 켠 프로젝트. 총괄(PM)이 roleMode pm 으로 다시 열릴 때까지 기다린다. */
-export async function secretaryOn(opts: Parameters<typeof setup>[0] = {}) {
+/** 비서 모드를 켠 프로젝트(cli 는 비서가 쓸 AI, 없으면 기본). 총괄(PM)이 roleMode pm 으로 다시 열릴 때까지 기다린다. */
+export async function secretaryOn(opts: Parameters<typeof setup>[0] & { cli?: CliProvider } = {}) {
   const t = await started(opts);
-  await t.orch.setSecretaryMode(t.project.id, { enabled: true });
+  await t.orch.setSecretaryMode(t.project.id, { enabled: true, ...(opts.cli ? { cli: opts.cli } : {}) });
   const secretary = t.store.getSecretary(t.project.id)!;
   await until(() => t.store.getAppliedConfig(t.pm.id)?.roleMode === "pm" && !t.runner.isBusy(t.pm.id), "PM 다시 열기");
   await until(() => t.store.listPending(t.pm.id).every(d => !d.wake) && t.store.listPending(secretary.id).every(d => !d.wake), "대기열 비움");

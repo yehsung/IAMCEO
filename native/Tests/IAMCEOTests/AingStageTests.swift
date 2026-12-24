@@ -18,10 +18,10 @@ final class AingStageMathTests: XCTestCase {
 
     func testCircleStartsAtTheHeadAndEndsFullSize() {
         let reach = AingStageMath.reach(center: head, in: screen)
-        XCTAssertEqual(AingStageMath.scale(0, reach: reach) * reach, 27, accuracy: 0.001)
-        XCTAssertEqual(AingStageMath.scale(0, reach: reach), 0.033, accuracy: 0.001)
+        XCTAssertEqual(AingStageMath.scale(0, reach: reach) * reach, 28, accuracy: 0.001)
+        XCTAssertEqual(AingStageMath.scale(0, reach: reach), 0.034, accuracy: 0.001)
         XCTAssertEqual(AingStageMath.scale(1, reach: reach), 1, accuracy: 0.0001)
-        XCTAssertEqual(AingStageMath.scale(0.5, reach: reach) * reach, (27 + reach) / 2, accuracy: 0.001, "진행값과 반지름은 곧게 이어진다")
+        XCTAssertEqual(AingStageMath.scale(0.5, reach: reach) * reach, (28 + reach) / 2, accuracy: 0.001, "진행값과 반지름은 곧게 이어진다")
         XCTAssertEqual(AingStageMath.scale(0, reach: 10), 1, "아주 작은 화면에서도 뒤집히지 않는다")
     }
 
@@ -52,6 +52,9 @@ final class AingStageMathTests: XCTestCase {
         let tall = AingStageLayout(size: screen, top: 62, bottom: 34)
         XCTAssertEqual(tall.center, CGPoint(x: 201, y: 132)); XCTAssertEqual(tall.disc, 128); XCTAssertEqual(tall.avatar, 100)
         XCTAssertEqual(tall.under, 212)
+        for layout in [tall, AingStageLayout(size: CGSize(width: 375, height: 667), top: 20, bottom: 0)] {
+            XCTAssertEqual(layout.avatar / layout.disc, SecretaryOrbAvatar.share, accuracy: 0.004, "머리의 원이 커져 그대로 이 원이 된다")
+        }
         let small = AingStageLayout(size: CGSize(width: 375, height: 667), top: 20, bottom: 0)
         XCTAssertTrue(small.compact); XCTAssertEqual(small.disc, 108); XCTAssertEqual(small.avatar, 84)
         let large = AingStageLayout(size: screen, top: 62, bottom: 34, largeText: true)

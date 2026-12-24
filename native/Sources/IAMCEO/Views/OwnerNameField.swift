@@ -25,7 +25,7 @@ struct OwnerNameSection: View {
         let stored = store.ownerName ?? "", next = OwnerName.saved(text)
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .bottom, spacing: 8) {
-                SecretaryAvatar(character: character, size: 56)
+                SecretaryOrbAvatar(character: character, size: 60)
                     .id(character).transition(.scale(scale: 0.8).combined(with: .opacity))
                 Text(OwnerNameText.greeting(next ?? stored)).font(.callout).foregroundStyle(CE.ink)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)

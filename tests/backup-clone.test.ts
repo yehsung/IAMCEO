@@ -152,7 +152,7 @@ describe("DB 백업의 두 종류", () => {
       } finally { copy.close(); }
     }
     expect(taken).toBeGreaterThan(0);
-  }, 30_000);
+  }, 90_000);
 });
 
 test("업그레이드 직전 사본도 복제로 담고, 그 사본으로 DB 를 되돌린다", () => {

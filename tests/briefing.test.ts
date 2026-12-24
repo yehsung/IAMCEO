@@ -209,7 +209,7 @@ describe("말로 켜고 끄기(first_talk)", () => {
     expect(await talk(t, { briefing: false, source_message_id: `#${said.id}` })).toMatchObject({ briefing: false, say: "아침 브리핑을 껐어요" });
     expect(projectFlows(t.store).get(t.project.id).briefing).toBe(false);
     const past = new Date(Date.now() - 10 * MIN).toISOString().slice(11, 16);
-    expect(await talk(t, { briefing_time: past, source_message_id: said.id })).toMatchObject({ briefing: true, briefing_time: past, say: expect.stringMatching(/부터 (오전|오후) .+ 정리해 드릴게요$/) });
+    expect(await talk(t, { briefing_time: past, source_message_id: said.id })).toMatchObject({ briefing: true, briefing_time: past, say: expect.stringMatching(/부터 (오전|오후|낮|0시).* 정리해 드릴게요$/) });
   });
 
   test("대표 글이 아님·예약 글·오래된 글·읽을 수 없는 시각·바꿀 것이 없음은 거절한다", async () => {

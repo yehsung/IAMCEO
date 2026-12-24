@@ -11,6 +11,17 @@ final class SecretaryModeTests: XCTestCase {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
+    /// 고른 AI 가 깔려 있지 않으면 기다려도 켜지지 않는다: '잠시 뒤 다시'가 아니라 설치하거나 바꾸라고 말한다.
+    func testMissingAssistantCLISaysWhatToDoInsteadOfWaiting() {
+        let missing = SecretarySaveText.failure("세션을 띄우지 못했습니다: gemini executable not found: agy", missingCLI: "gemini")
+        XCTAssertTrue(missing.contains("Antigravity CLI가 설치돼 있지 않습니다"))
+        XCTAssertTrue(missing.contains("다른 AI를 골라"))
+        XCTAssertFalse(missing.contains("잠시 뒤")); XCTAssertFalse(missing.contains("executable"))
+        let other = SecretarySaveText.failure("비서가 일하는 중입니다", missingCLI: nil)
+        XCTAssertTrue(other.contains("잠시 뒤 다시 저장")); XCTAssertTrue(other.hasSuffix("비서가 일하는 중입니다"))
+        XCTAssertFalse(SecretarySaveText.failure("", missingCLI: nil).hasSuffix(" "))
+    }
+
     // MARK: A1 모델
 
     func testProjectSecretaryIsReadLenientlyAndOnlyAnEnabledModeCounts() throws {

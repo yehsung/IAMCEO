@@ -90,6 +90,13 @@ final class ApproveUITests: XCTestCase {
         for _ in 0..<20 where !app.buttons[decide].exists { from.press(forDuration: 0.02, thenDragTo: to) }
         shot("read-2-end"); XCTAssertTrue(app.buttons[decide].exists, "끝까지 보면 허용할 수 있다")
         app.buttons[decide].tap(); XCTAssertTrue(gone(app, decide)); sleep(1); shot("read-3-answered")
+        // 답한 카드는 한 줄로 접힌다. 눌러 펼치고, 다시 접고, 또 펼칠 수 있다.
+        let folded = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "터미널이 답을 기다립니다")).firstMatch, fold = app.buttons["접기"]
+        for round in 1...2 {
+            XCTAssertTrue(folded.waitForExistence(timeout: 5), "접힌 카드 \(round)"); folded.tap()
+            XCTAssertTrue(fold.waitForExistence(timeout: 5) && fold.isHittable, "펼치면 접기 단추가 보인다"); shot("fold-\(round)-open")
+            fold.tap(); XCTAssertTrue(gone(app, "접기"), "누르면 다시 접힌다"); shot("fold-\(round)-closed")
+        }
     }
     /// 견줌: 거절은 글을 펼치지 않는다.
     func testChatDenyIsTheControl() {

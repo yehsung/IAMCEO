@@ -1,9 +1,8 @@
 import Foundation
 
-// 0.3.0 팀장별 작업본(앱 최소 A1~A5). 명세: .pumasi/secretary/SPEC-worktree-0.3.0.md §6, §12-2(쓰기 꺼진 서버는 스위치 회색), §12-4(남은 산출물 수).
-// 프로젝트 설정 창의 줄은 서버가 capabilities.worktrees 를 알릴 때만 생긴다. Project.worktrees 는 쓰는 중인 프로젝트(켜짐, 또는 끈 뒤 남은
-// 작업본이 있음)에만, Member.worktree 는 작업본 기록이 있는 팀장에게만 온다. 없으면(옛 서버·켠 적 없는 프로젝트) 모든 화면이 지금 그대로다.
-// 서버는 상태 이름·숫자만 주고 사람이 읽는 글은 앱이 만든다(WorktreeText). 켜기 경고만 서버가 보고 언어로 그린 글을 그대로 보인다.
+// 팀장별 작업본(화면 말로는 '작업 폴더'). 0.4.0 부터 서버가 git 프로젝트마다 저절로 나누므로(capabilities.worktreesAlways) 켜고 끄는 스위치는 없고 상태만 보인다.
+// Project.worktrees 는 쓰는 중인 프로젝트에만, Project.worktreesOff 는 나누지 못한 프로젝트에만, Member.worktree 는 작업본 기록이 있는 팀장에게만 온다.
+// 모두 없으면(옛 서버) 화면에 아무것도 더하지 않는다. 서버는 상태 이름·숫자만 주고 사람이 읽는 글은 앱이 만든다(WorktreeText).
 
 private struct WorktreeKey: CodingKey {
     var stringValue: String
@@ -13,17 +12,17 @@ private struct WorktreeKey: CodingKey {
     init?(intValue: Int) { return nil }
 }
 
-/// Project.worktrees(서버 shared/types.ts ProjectWorktrees). 끈 뒤 남은 작업본이 있으면 enabled false 로 온다.
+/// Project.worktrees(서버 shared/types.ts ProjectWorktrees). 지금은 나누지 못하지만 남은 작업본이 있으면 enabled false 로 온다.
 struct ProjectWorktrees: Codable, Sendable, Equatable {
     var enabled = false
-    /// 기준 브랜치(본판). 켤 때 프로젝트 폴더가 쓰던 로컬 브랜치다.
+    /// 기준 브랜치(본판). 끝난 일을 합치는 곳이다.
     var base = ""
     /// 'PM(총괄)이 알아서 반영': 켜져 있으면 충돌 없고 크지 않은 반영은 대표 원문 없이 된다.
     var pmMayMerge = false
-    /// 동시에 일하는 작업본 팀장 수 상한(1~4). 0.3.0 은 API 로만 바꾼다.
+    /// 0.3.x 서버의 상한 둘. 0.4.0 서버는 쓰지 않고 자리만 채운다.
     var maxActive = 2
     var maxWorktrees = 4
-    /// 이 서버가 저장소에 쓸 수 있는가(라이브 홈의 서버만). false 면 스위치가 회색이고 서버도 PUT 을 거절한다.
+    /// 이 서버가 저장소에 쓸 수 있는가(라이브 홈의 서버만). false 면 '보관하고 치우기'가 회색이고 서버도 거절한다.
     var writable = false
 }
 extension ProjectWorktrees {
@@ -36,6 +35,12 @@ extension ProjectWorktrees {
         maxWorktrees = c.lenient(Int.self, forKey: WorktreeKey("maxWorktrees")) ?? 4
         writable = c.lenient(Bool.self, forKey: WorktreeKey("writable")) ?? false
     }
+}
+
+/// Project.worktreesOff: 폴더를 나누지 못하고 프로젝트 폴더를 함께 쓰는 까닭. text 는 서버가 보고 언어로 그린 글이다.
+struct WorktreesOff: Codable, Sendable, Equatable {
+    var code = ""
+    var text = ""
 }
 
 /// Member.worktree(서버 MemberWorktree). state 는 글자 그대로 둔다(새 상태 이름이 와도 잃지 않는다).
@@ -64,72 +69,30 @@ extension MemberWorktree {
     }
     /// 폴더·브랜치만 치워 둔 작업본(잠든 지 오래된 팀장). 깨우면 서버가 같은 자리에 다시 만든다.
     var isRemoved: Bool { state == "removed" }
-}
-
-/// 저장된 작업본 설정(서버 WorktreeModeSetting). PUT 응답의 mode.
-struct WorktreeModeSetting: Codable, Sendable, Equatable {
-    var enabled = false
-    var base = ""
-    var pmMayMerge = false
-    var maxActive = 2
-    var maxWorktrees = 4
-}
-extension WorktreeModeSetting {
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: WorktreeKey.self)
-        enabled = c.lenient(Bool.self, forKey: WorktreeKey("enabled")) ?? false
-        base = c.lenient(String.self, forKey: WorktreeKey("base")) ?? ""
-        pmMayMerge = c.lenient(Bool.self, forKey: WorktreeKey("pmMayMerge")) ?? false
-        maxActive = c.lenient(Int.self, forKey: WorktreeKey("maxActive")) ?? 2
-        maxWorktrees = c.lenient(Int.self, forKey: WorktreeKey("maxWorktrees")) ?? 4
+    /// 작업 폴더(<프로젝트>/.worktrees/<dir>). 서버는 산출물 자리만 주므로 그 옆 자리로 안다. 하던 대화에 폴더를 붙여 받은 팀장은 cwd 가 프로젝트 폴더라 이것과 다르다.
+    var folder: String? {
+        let marker = "/.worktrees/.out/"
+        guard let range = outDir.range(of: marker, options: .backwards) else { return nil }
+        let name = outDir[range.upperBound...]
+        return name.isEmpty || name.contains("/") ? nil : outDir[..<range.lowerBound] + "/.worktrees/" + name
     }
 }
 
-/// 켤 때 서버가 싣는 경고 한 줄(막지 않는다). text 는 서버가 보고 언어로 그린 글이다.
-struct WorktreeWarning: Codable, Sendable, Equatable {
-    var code = ""
-    var text = ""
-}
-
-/// PUT /api/projects/:id/worktrees 의 응답.
+/// PUT /api/projects/:id/worktrees 의 응답. 바뀐 값은 프로젝트에 실려 온다.
 struct WorktreeModeResult: Decodable, Sendable {
-    var mode: WorktreeModeSetting
     var project: Project
-    var warnings: [WorktreeWarning]
 }
 extension WorktreeModeResult {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: WorktreeKey.self)
-        mode = try c.decode(WorktreeModeSetting.self, forKey: WorktreeKey("mode"))
         project = try c.decode(Project.self, forKey: WorktreeKey("project"))
-        warnings = c.lenientArray(WorktreeWarning.self, forKey: WorktreeKey("warnings")) ?? []
     }
 }
 
-/// PUT 몸. 서버는 모르는 칸·null 을 거절한다(z.strictObject): 바꾸지 않은 칸은 싣지 않는다.
+/// PUT 몸. enabled 는 꼭 실어야 해 지금 값을 그대로 돌려준다(0.4.0 서버는 듣지 않는다).
 struct WorktreeModeRequest: Encodable, Sendable, Equatable {
     var enabled: Bool
-    var pmMayMerge: Bool? = nil
-    private enum CodingKeys: String, CodingKey { case enabled, pmMayMerge }
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(enabled, forKey: .enabled)
-        try c.encodeIfPresent(pmMayMerge, forKey: .pmMayMerge)
-    }
-}
-
-/// 설정 창의 스위치 두 개(고친 값과 불러온 값을 견준다).
-struct WorktreeChoice: Sendable, Equatable {
-    var enabled = false
-    var pmMayMerge = false
-    init(enabled: Bool = false, pmMayMerge: Bool = false) { self.enabled = enabled; self.pmMayMerge = pmMayMerge }
-    /// 서버가 칸을 싣지 않은 프로젝트(켠 적 없음)는 꺼짐이다.
-    init(_ info: ProjectWorktrees?) { enabled = info?.enabled ?? false; pmMayMerge = info?.pmMayMerge ?? false }
-    init(_ mode: WorktreeModeSetting) { enabled = mode.enabled; pmMayMerge = mode.pmMayMerge }
-    /// 불러온 값(`base`)에서 바뀐 것만 담은 PUT 몸.
-    func request(from base: WorktreeChoice) -> WorktreeModeRequest {
-        WorktreeModeRequest(enabled: enabled, pmMayMerge: pmMayMerge == base.pmMayMerge ? nil : pmMayMerge)
-    }
+    var pmMayMerge: Bool
 }
 
 /// GET /api/projects/:id/worktrees 의 기록 한 줄. git 을 부르는 칸은 서버가 5초 안에 못 읽으면 null 이다.
@@ -256,8 +219,7 @@ extension APIClient {
     func worktreeList(projectID: String) async throws -> WorktreeListResult {
         try await request("/api/projects/\(Self.segment(projectID))/worktrees", timeout: 60)
     }
-    /// 켜기·끄기·'PM 이 알아서 반영'. 켤 때 서버가 저장소를 검사하고 경고를 싣는다(잠금 대기·du 로 몇십 초 걸릴 수 있다).
-    /// 쓰기 서버(라이브 홈)가 아니면 worktree_writes_disabled 로 거절한다.
+    /// '묻지 않고 합치기'를 바꾼다. 쓰기 서버(라이브 홈)가 아니면 worktree_writes_disabled 로 거절한다.
     func setWorktreeMode(projectID: String, mode: WorktreeModeRequest) async throws -> WorktreeModeResult {
         try await send("/api/projects/\(Self.segment(projectID))/worktrees", method: "PUT", body: mode, timeout: 90)
     }
@@ -274,38 +236,26 @@ extension APIClient {
     }
 }
 
-/// 작업본 화면 글 한곳(설정 창·작업본 목록·팀장 상세·대기 글).
+/// 작업본 화면 글 한곳(설정 창·작업 폴더 목록·팀장 상세·대기 글). git 을 모르는 사람도 읽게 앞에는 쉬운 말을 두고, 브랜치와 커밋 수는 뒤의 작은 글에만 둔다.
 enum WorktreeText {
-    /// 서버가 이 연결에서 작업본 설정을 바꿀 수 있는가. 칸이 있으면 그 writable, 없으면(켠 적 없는 프로젝트) 이 연결에서 거절당한 적이 없을 때.
-    static func writable(_ info: ProjectWorktrees?, refused: Bool) -> Bool { info?.writable ?? !refused }
-
-    /// 스위치 아래 설명(A2). 동시 상한은 서버 값(없으면 기본 2).
-    static func explanation(maxActive: Int) -> String {
-        String(localized: "새로 띄우는 팀장부터 프로젝트 안 .worktrees/ 의 자기 작업본에서 일합니다. 본판 반영은 대표님 말이 있을 때 서버가 합니다. 동시에 일하는 작업본 팀장은 최대 \(maxActive)명입니다.")
+    /// 설정 창의 상태 줄. split 은 팀장마다 따로 쓰는가.
+    static func status(split: Bool) -> String {
+        split ? String(localized: "팀장마다 작업 폴더를 따로 써요.") : String(localized: "팀장들이 프로젝트 폴더를 함께 써요.")
     }
 
-    /// 스위치 옆 작은 글: 기준 브랜치(켠 적 없으면 켤 때 정해짐을 알린다).
-    static func baseLine(_ base: String) -> String {
-        base.isEmpty ? String(localized: "켜면 지금 프로젝트 폴더의 브랜치가 본판이 됩니다")
-            : String(localized: "본판 브랜치 \(base)")
+    /// 상태 줄 아래의 설명. 나누는 프로젝트면 끝난 일이 언제 어디에 합쳐지는지와 전부터 있던 팀장, 아니면 나누지 못한 까닭(모르면 nil).
+    static func explanation(_ info: ProjectWorktrees?, off: WorktreesOff?, mergesFreely: Bool) -> String? {
+        guard let info, info.enabled else { return off.map { String(localized: "따로 나누지 못한 까닭: \(offReason($0))") } }
+        var lines = [mergesFreely ? String(localized: "끝난 일은 묻지 않고 프로젝트에 합쳐요.") : String(localized: "끝난 일은 먼저 여쭤본 뒤 프로젝트에 합쳐요.")]
+        if !info.base.isEmpty { lines.append(String(localized: "합치는 곳은 프로젝트 폴더의 \(info.base) 브랜치예요.")) }
+        lines.append(String(localized: "전부터 있던 팀장은 파일을 고칠 일이 오면 그때 폴더를 받아요."))
+        return lines.joined(separator: " ")
     }
 
-    /// 하위 스위치 이름. 비서 모드면 총괄을 PM 이라 부른다.
-    static func mergeTitle(pm: Bool) -> String {
-        pm ? String(localized: "PM이 알아서 반영(충돌 없을 때)") : String(localized: "총괄이 알아서 반영(충돌 없을 때)")
-    }
-
-    /// 쓰기 꺼진 서버(라이브 홈이 아닌 시험 서버)의 한 줄(§12-2).
-    static var readOnly: String { String(localized: "이 서버는 작업본을 다루는 서버가 아니라 읽기만 합니다") }
-
-    /// 켜 둔 것을 끄려 할 때의 안내(D5: 끄기는 새 작업본을 만들지 않는 것뿐이다).
-    static var turningOff: String {
-        String(localized: "끄면 새로 띄우는 팀장만 프로젝트 폴더를 같이 씁니다. 이미 작업본에서 일하는 팀장과 남은 작업본은 그대로입니다.")
-    }
-
-    /// 끈 뒤 남은 작업본이 있는 프로젝트(Project.worktrees 는 있고 enabled 는 false).
-    static var offWithLeftovers: String {
-        String(localized: "꺼져 있지만 남은 작업본이 있어 반영과 정리는 그대로 됩니다.")
+    /// 나누지 못한 까닭을 화면 언어로. 서버의 오류 코드(worktree_not_git)와 글 코드(worktree.off.not_git)는 끝이 같다. 모르는 코드면 서버가 준 글 그대로다.
+    static func offReason(_ off: WorktreesOff) -> String {
+        let name = off.code.hasPrefix("worktree_") ? String(off.code.dropFirst("worktree_".count)) : off.code
+        return ServerText.render(ServerTextRef(code: "worktree.off.\(name)")) ?? off.text
     }
 
     /// 기록 상태 이름(A3). 쓰는 중이면 팀장의 지금 상태(일하는 중·쉬는 중·잠듦…)를 그대로 쓴다.
@@ -313,20 +263,33 @@ enum WorktreeText {
         switch state {
         case "active": member.map { MemberStatusInfo($0.presentedStatus).label } ?? String(localized: "쓰는 중")
         case "removing": String(localized: "치우는 중")
-        case "removed": String(localized: "치움")
+        case "removed": String(localized: "치워 둠")
         case "closing": String(localized: "닫는 중")
-        case "kept": String(localized: "남음")
+        case "kept": String(localized: "남겨 둠")
         case "archived": String(localized: "보관하고 치움")
         case "gone": String(localized: "정리됨")
         default: state
         }
     }
 
-    /// 목록 한 줄의 둘째 줄: 브랜치 · 앞섬 · 미커밋 · 빌드 · 남은 산출물. 모르는 칸(null)은 뺀다.
+    /// 아직 프로젝트에 없는 일이 있는가. 커밋이 있으면 합치기를 기다리는 일, 커밋 전 변경만 있으면 마무리하지 않은 변경이다. 없거나 모르면 nil.
+    static func leftover(ahead: Int?, dirty: Int?) -> String? {
+        if let ahead, ahead > 0 { return String(localized: "아직 프로젝트에 합치지 않은 일이 있어요") }
+        if let dirty, dirty > 0 { return String(localized: "마무리하지 않은 변경이 있어요") }
+        return nil
+    }
+
+    /// 작은 글: 브랜치 · 커밋 · 커밋하지 않은 파일. 0 이거나 모르는 칸(null)은 뺀다.
+    static func detail(branch: String, ahead: Int?, dirty: Int?) -> String {
+        var parts = [branch]
+        if let ahead, ahead > 0 { parts.append(String(localized: "커밋 \(ahead)개")) }
+        if let dirty, dirty > 0 { parts.append(String(localized: "커밋하지 않은 파일 \(dirty)개")) }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// 목록 한 줄의 작은 글: 위에 빌드 폴더 크기와 남은 산출물을 더한다.
     static func detail(_ item: WorktreeListItem) -> String {
-        var parts = [item.branch]
-        if let ahead = item.ahead { parts.append(String(localized: "앞섬 \(ahead)")) }
-        if let dirty = item.dirty { parts.append(String(localized: "미커밋 \(dirty)")) }
+        var parts = [detail(branch: item.branch, ahead: item.ahead, dirty: item.dirty)]
         if let kb = item.buildKb, kb > 0 { parts.append(String(localized: "빌드 \(buildSize(kb: kb))")) }
         if item.outFiles > 0 { parts.append(String(localized: "남은 산출물 \(item.outFiles)개")) }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
@@ -335,16 +298,21 @@ enum WorktreeText {
     /// du -sk(KiB)로 잰 빌드 폴더 크기. 저장 공간이라 Finder 처럼 1000 단위로 적는다.
     static func buildSize(kb: Int) -> String { HostStatusText.bytes(Double(kb) * 1024) }
 
-    /// 팀장 상세의 폴더 줄 밑(A4): '자기 작업본 · iamceo/payment'(앞섬·미커밋이 있으면 덧붙인다).
+    /// 팀장 상세의 폴더 줄 밑(A4): 따로 일하는 중인지, 합치지 않은 일이 있는지, 치워 두었는지.
     static func memberLine(_ worktree: MemberWorktree) -> String {
-        var parts = [String(localized: "자기 작업본"), worktree.branch]
-        if let ahead = worktree.ahead, ahead > 0 { parts.append(String(localized: "앞섬 \(ahead)")) }
-        if let dirty = worktree.dirty, dirty > 0 { parts.append(String(localized: "미커밋 \(dirty)")) }
-        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        if worktree.isRemoved { return removedNote }
+        return [String(localized: "자기 작업 폴더에서 따로 일해요"), leftover(ahead: worktree.ahead, dirty: worktree.dirty)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// 작업 폴더가 없는 팀장: 프로젝트 폴더를 함께 쓰는 까닭. 나누는 서버가 아니거나 직접 띄운 세션, 총괄과 비서에게는 없다(nil).
+    static func sharedLine(_ member: Member, project: Project?, always: Bool) -> String? {
+        guard always, member.worktree == nil, member.kind == "worker", member.origin != "manual", let project, project.id == member.projectId else { return nil }
+        if project.worktrees?.enabled == true { return String(localized: "프로젝트 폴더에서 일해요. 파일을 고칠 일이 오면 작업 폴더를 따로 받아요.") }
+        return project.worktreesOff.map { String(localized: "프로젝트 폴더를 함께 써요. 따로 나누지 못한 까닭: \(offReason($0))") }
     }
 
     /// 치워 둔 작업본(removed): 터미널 이어 열기 명령을 끄는 까닭.
-    static var removedNote: String { String(localized: "작업본을 치워 두었습니다. 앱에서 깨우면 같은 자리에 다시 만들어집니다") }
+    static var removedNote: String { String(localized: "작업 폴더를 치워 두었어요. 깨우면 같은 자리에 다시 만들어요.") }
 
     /// '보관하고 치우기' 확인 창의 글(산출물 수 포함, §12-4).
     static func archiveMessage(outFiles: Int) -> String {

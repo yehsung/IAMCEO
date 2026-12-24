@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import IAMCEO
 
-/// 0.3.0 팀장별 작업본(앱 최소 A1~A5, §12-2·§12-4). 모든 칸은 서버가 실을 때만 있고, 없거나 모양이 어긋나면 지금 화면 그대로다.
+/// 팀장별 작업 폴더(git 작업본). 0.4.0 부터 켜고 끄는 스위치가 없고 상태만 보인다. 모든 칸은 서버가 실을 때만 있고, 없거나 모양이 어긋나면 지금 화면 그대로다.
 final class WorktreeAppTests: XCTestCase {
     private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
@@ -22,7 +22,7 @@ final class WorktreeAppTests: XCTestCase {
         let broken = try decode(Project.self, #"{"id":"p","name":"쇼핑몰","worktrees":"yes"}"#)
         XCTAssertNil(broken.worktrees)
         XCTAssertEqual(broken.name, "쇼핑몰")
-        // 빠진 칸은 기본값(쓰기는 모르면 꺼짐 = 회색 스위치).
+        // 빠진 칸은 기본값(쓰기는 모르면 꺼짐 = 회색 버튼).
         XCTAssertEqual(try decode(ProjectWorktrees.self, #"{"enabled":false,"maxActive":"two"}"#),
                        ProjectWorktrees(enabled: false, base: "", pmMayMerge: false, maxActive: 2, maxWorktrees: 4, writable: false))
 
@@ -40,6 +40,9 @@ final class WorktreeAppTests: XCTestCase {
     func testCapabilityFlagIsOptional() throws {
         XCTAssertEqual(try decode(ServerCapabilities.self, #"{"contractVersion":2,"capabilities":{"worktrees":true}}"#).capabilities?.worktrees, true)
         XCTAssertNil(try decode(ServerCapabilities.self, #"{"contractVersion":2,"capabilities":{"secretaryMode":true}}"#).capabilities?.worktrees)
+        // 0.4.0: 저절로 나누는 서버. 0.3.x 서버는 worktrees 만 알린다.
+        XCTAssertTrue(ServerFeatures(try decode(ServerCapabilities.self, #"{"contractVersion":2,"capabilities":{"worktrees":true,"worktreesAlways":true}}"#).capabilities).worktreesAlways)
+        XCTAssertFalse(ServerFeatures(try decode(ServerCapabilities.self, #"{"contractVersion":2,"capabilities":{"worktrees":true}}"#).capabilities).worktreesAlways)
     }
 
     // MARK: A5 대기 글
@@ -72,25 +75,64 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertNotEqual(ChatThreadContent(items: [message]), ChatThreadContent(items: [other]))
     }
 
-    // MARK: A2 설정 요청
+    // MARK: A2 상태와 요청
 
-    func testTheSwitchSendsOnlyWhatChanged() throws {
-        let off = WorktreeChoice(nil)
-        XCTAssertEqual(off, WorktreeChoice(enabled: false, pmMayMerge: false), "켠 적 없는 프로젝트는 꺼짐")
-        XCTAssertEqual(try json(WorktreeChoice(enabled: true).request(from: off)), #"{"enabled":true}"#)
-        XCTAssertEqual(try json(WorktreeChoice(enabled: true, pmMayMerge: true).request(from: off)), #"{"enabled":true,"pmMayMerge":true}"#)
-        let saved = WorktreeChoice(ProjectWorktrees(enabled: true, base: "main", pmMayMerge: true, writable: true))
-        XCTAssertEqual(try json(WorktreeChoice(enabled: false, pmMayMerge: true).request(from: saved)), #"{"enabled":false}"#, "끄기는 설정만 끈다")
+    /// 서버는 enabled 칸을 꼭 받는다. 앱은 '묻지 않고 합치기'를 끌 때만 보내고, 나누기를 켜거나 끄는 뜻으로는 보내지 않는다.
+    func testRequestBodies() throws {
+        XCTAssertEqual(try json(WorktreeModeRequest(enabled: true, pmMayMerge: false)), #"{"enabled":true,"pmMayMerge":false}"#)
         XCTAssertEqual(try json(WorktreeArchiveRequest()), "{}")
         XCTAssertEqual(try json(WorktreeArchiveRequest(confirm: true)), #"{"confirm":true}"#)
     }
 
-    /// §12-2: 쓰기 꺼진 서버(라이브 홈이 아님)는 스위치가 회색. 칸이 있으면 그 writable, 없으면 이 연결에서 거절당했는지로 안다.
-    func testWritableFollowsTheServer() {
-        XCTAssertTrue(WorktreeText.writable(nil, refused: false))
-        XCTAssertFalse(WorktreeText.writable(nil, refused: true))
-        XCTAssertFalse(WorktreeText.writable(ProjectWorktrees(enabled: true, writable: false), refused: false))
-        XCTAssertTrue(WorktreeText.writable(ProjectWorktrees(enabled: true, writable: true), refused: true), "칸이 먼저다")
+    /// 나누면 끝난 일이 어디에 언제 합쳐지는지, 못 나누면 까닭을 쉬운 말로. 아직 모르는 프로젝트는 까닭이 없다.
+    func testStatusSaysHowStaffWorkWithoutGitWords() throws {
+        let on = ProjectWorktrees(enabled: true, base: "main", writable: true)
+        XCTAssertEqual(WorktreeText.status(split: true), "팀장마다 작업 폴더를 따로 써요.")
+        XCTAssertEqual(WorktreeText.explanation(on, off: nil, mergesFreely: false),
+                       "끝난 일은 먼저 여쭤본 뒤 프로젝트에 합쳐요. 합치는 곳은 프로젝트 폴더의 main 브랜치예요. 전부터 있던 팀장은 파일을 고칠 일이 오면 그때 폴더를 받아요.")
+        XCTAssertEqual(WorktreeText.explanation(on, off: nil, mergesFreely: true)?.hasPrefix("끝난 일은 묻지 않고 프로젝트에 합쳐요."), true)
+
+        let project = try decode(Project.self, #"{"id":"p","worktreesOff":{"code":"worktree_not_git","text":"서버가 준 글"}}"#)
+        XCTAssertEqual(project.worktreesOff, WorktreesOff(code: "worktree_not_git", text: "서버가 준 글"))
+        XCTAssertNil(try decode(Project.self, #"{"id":"p","worktreesOff":"no"}"#).worktreesOff)
+        XCTAssertEqual(WorktreeText.status(split: false), "팀장들이 프로젝트 폴더를 함께 써요.")
+        XCTAssertEqual(WorktreeText.explanation(nil, off: project.worktreesOff, mergesFreely: false), "따로 나누지 못한 까닭: git 저장소가 아니에요", "화면 언어로 다시 그린다")
+        XCTAssertEqual(WorktreeText.offReason(WorktreesOff(code: "worktree_new_reason", text: "서버가 준 글")), "서버가 준 글", "모르는 까닭")
+        XCTAssertNil(WorktreeText.explanation(nil, off: nil, mergesFreely: false))
+        // 지금은 못 나누지만 남은 폴더가 있는 프로젝트.
+        XCTAssertEqual(WorktreeText.explanation(ProjectWorktrees(enabled: false, base: "main"), off: project.worktreesOff, mergesFreely: false), "따로 나누지 못한 까닭: git 저장소가 아니에요")
+    }
+
+    /// 폴더가 없는 팀장에게만, 저절로 나누는 서버에서만 까닭을 보인다.
+    func testStaffWithoutAFolderSayWhyTheyShare() {
+        var project = Project(id: "p"); project.worktrees = ProjectWorktrees(enabled: true, base: "main", writable: true)
+        var member = Member(id: "w"); member.projectId = "p"
+        XCTAssertEqual(WorktreeText.sharedLine(member, project: project, always: true), "프로젝트 폴더에서 일해요. 파일을 고칠 일이 오면 작업 폴더를 따로 받아요.")
+        XCTAssertNil(WorktreeText.sharedLine(member, project: project, always: false), "옛 서버")
+        XCTAssertNil(WorktreeText.sharedLine(member, project: nil, always: true))
+
+        var other = project; other.id = "q"
+        XCTAssertNil(WorktreeText.sharedLine(member, project: other, always: true), "다른 프로젝트의 상태를 붙이지 않는다")
+        project.worktrees = nil; project.worktreesOff = WorktreesOff(code: "worktree_submodules", text: "")
+        XCTAssertEqual(WorktreeText.sharedLine(member, project: project, always: true), "프로젝트 폴더를 함께 써요. 따로 나누지 못한 까닭: 서브모듈이 있어 폴더를 나누지 않아요")
+        project.worktreesOff = nil
+        XCTAssertNil(WorktreeText.sharedLine(member, project: project, always: true), "아직 확인하지 못했다")
+
+        project.worktrees = ProjectWorktrees(enabled: true)
+        var lead = member; lead.kind = "conductor"
+        XCTAssertNil(WorktreeText.sharedLine(lead, project: project, always: true))
+        var manual = member; manual.origin = "manual"
+        XCTAssertNil(WorktreeText.sharedLine(manual, project: project, always: true), "직접 띄운 세션은 폴더를 받지 않는다")
+        member.worktree = MemberWorktree(state: "active")
+        XCTAssertNil(WorktreeText.sharedLine(member, project: project, always: true))
+    }
+
+    /// 붙여 받은 폴더는 cwd 가 아니라 산출물 자리 옆에서 안다.
+    func testTheFolderIsNextToTheOutputs() {
+        XCTAssertEqual(MemberWorktree(outDir: "/r/my app/.worktrees/.out/payment").folder, "/r/my app/.worktrees/payment")
+        XCTAssertNil(MemberWorktree(outDir: "").folder)
+        XCTAssertNil(MemberWorktree(outDir: "/r/.worktrees/.out/").folder)
+        XCTAssertNil(MemberWorktree(outDir: "/r/.worktrees/.out/a/b").folder)
     }
 
     // MARK: API
@@ -104,7 +146,7 @@ final class WorktreeAppTests: XCTestCase {
                 // 원소 하나가 어긋나도(id 없음) 나머지는 읽는다.
                 return IsolatedTestHTTPReply(data: Data(#"{"worktrees":[{"id":"wt_1","memberId":"w","memberName":"결제 연동","handle":"payment","path":"/r/.worktrees/payment","branch":"iamceo/payment","base":"main","state":"kept","ahead":2,"dirty":0,"buildKb":null,"lastActiveAt":null,"outFiles":3},{"memberName":"고장"}],"others":[{"path":"/r/.worktrees/demo","branch":"feat/demo","prunable":false,"lockReason":null}],"eligible":true,"reason":null}"#.utf8))
             case ("PUT", "/api/projects/p/worktrees"):
-                return IsolatedTestHTTPReply(data: Data(#"{"mode":{"enabled":true,"base":"main","pmMayMerge":false,"maxActive":2,"maxWorktrees":4},"project":{"id":"p","worktrees":{"enabled":true,"base":"main","pmMayMerge":false,"maxActive":2,"maxWorktrees":4,"writable":true}},"warnings":[{"code":"worktree.warn_swift","text":"Swift 빌드는 무겁다."}]}"#.utf8))
+                return IsolatedTestHTTPReply(data: Data(#"{"mode":{"enabled":true,"base":"main","pmMayMerge":false,"maxActive":4,"maxWorktrees":8},"project":{"id":"p","worktrees":{"enabled":true,"base":"main","pmMayMerge":false,"maxActive":4,"maxWorktrees":8,"writable":true}},"warnings":[]}"#.utf8))
             case ("POST", "/api/projects/p/worktrees/wt_1/archive"):
                 let confirmed = (request.httpBodyStream.map(Self.read) ?? request.httpBody).map { String(decoding: $0, as: UTF8.self) } == #"{"confirm":true}"#
                 if !confirmed && ignoredOnce.take() {
@@ -126,10 +168,9 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertEqual(list.others, [WorktreeForeign(path: "/r/.worktrees/demo", branch: "feat/demo")])
         XCTAssertFalse(list.isEmpty)
 
-        let saved = try await api.setWorktreeMode(projectID: "p", mode: WorktreeModeRequest(enabled: true))
-        XCTAssertEqual(saved.mode, WorktreeModeSetting(enabled: true, base: "main"))
+        let saved = try await api.setWorktreeMode(projectID: "p", mode: WorktreeModeRequest(enabled: true, pmMayMerge: false))
+        XCTAssertEqual(saved.project.worktrees?.pmMayMerge, false)
         XCTAssertEqual(saved.project.worktrees?.writable, true)
-        XCTAssertEqual(saved.warnings, [WorktreeWarning(code: "worktree.warn_swift", text: "Swift 빌드는 무겁다.")])
         let put = try XCTUnwrap(network.requests.last)
         XCTAssertEqual(put.httpMethod, "PUT")
         // 켜기 검사·경고(잠금 대기·du)를 기다린다(쓰기 기본 20초보다 길게).
@@ -157,7 +198,7 @@ final class WorktreeAppTests: XCTestCase {
     }
 
     /// 목록 모델: 쓰는 중이 아니면(api nil) 비우고, 치우기는 지워질 파일을 한 번 더 묻고, 거절 까닭을 남기고, 끝나면 다시 읽는다.
-    @MainActor func testListModelReadsArchivesAndRemembersRefusals() async throws {
+    @MainActor func testListModelReadsArchivesAndShowsRefusals() async throws {
         let step = WorktreeTestBox(0)
         let network = try IsolatedTestNetwork { request in
             switch (request.httpMethod ?? "GET", request.url?.path ?? "") {
@@ -190,10 +231,8 @@ final class WorktreeAppTests: XCTestCase {
         await model.archive(api, projectID: "p", item: item, confirm: true)
         XCTAssertEqual(model.notice, "보관하고 치웠습니다. 산출물 4개는 남겼습니다.")
         XCTAssertEqual(model.result?.isEmpty, true, "치운 뒤 다시 읽는다")
-        XCTAssertFalse(model.writesRefused)
 
         await model.archive(api, projectID: "p", item: item, confirm: false)
-        XCTAssertTrue(model.writesRefused, "쓰기 서버가 아니면 회색으로 둔다")
         XCTAssertNotNil(model.failure)
 
         // 쓰는 중이 아니게 되면(Project.worktrees 없음) 목록을 비운다.
@@ -210,16 +249,21 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertEqual(WorktreeText.stateLabel("active", member: Member(id: "w", status: "asleep")), "잠듦")
         XCTAssertEqual(WorktreeText.stateLabel("active", member: nil), "쓰는 중")
         XCTAssertEqual(["removing", "removed", "closing", "kept", "archived", "gone", "parked"].map { WorktreeText.stateLabel($0, member: working) },
-                       ["치우는 중", "치움", "닫는 중", "남음", "보관하고 치움", "정리됨", "parked"])
+                       ["치우는 중", "치워 둠", "닫는 중", "남겨 둠", "보관하고 치움", "정리됨", "parked"])
 
         var item = WorktreeListItem(id: "wt_1", branch: "iamceo/payment", state: "kept", ahead: 3, dirty: 0, buildKb: 1_500_000, outFiles: 2)
-        XCTAssertEqual(WorktreeText.detail(item), "iamceo/payment · 앞섬 3 · 미커밋 0 · 빌드 1.5 GB · 남은 산출물 2개")
+        XCTAssertEqual(WorktreeText.detail(item), "iamceo/payment · 커밋 3개 · 빌드 1.5 GB · 남은 산출물 2개", "0 은 뺀다")
         // 서버가 5초 안에 못 읽은 칸(null)과 없는 빌드·산출물은 뺀다.
         item.ahead = nil; item.dirty = nil; item.buildKb = nil; item.outFiles = 0
         XCTAssertEqual(WorktreeText.detail(item), "iamceo/payment")
 
-        XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(branch: "iamceo/payment", state: "active", ahead: 2, dirty: 1)), "자기 작업본 · iamceo/payment · 앞섬 2 · 미커밋 1")
-        XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(branch: "iamceo/payment", state: "active", ahead: 0, dirty: nil)), "자기 작업본 · iamceo/payment")
+        XCTAssertEqual(WorktreeText.leftover(ahead: 3, dirty: 1), "아직 프로젝트에 합치지 않은 일이 있어요")
+        XCTAssertEqual(WorktreeText.leftover(ahead: 0, dirty: 1), "마무리하지 않은 변경이 있어요")
+        XCTAssertNil(WorktreeText.leftover(ahead: 0, dirty: nil))
+        XCTAssertEqual(WorktreeText.detail(branch: "iamceo/payment", ahead: 2, dirty: 1), "iamceo/payment · 커밋 2개 · 커밋하지 않은 파일 1개")
+        XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(state: "active", ahead: 2)), "자기 작업 폴더에서 따로 일해요 · 아직 프로젝트에 합치지 않은 일이 있어요")
+        XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(state: "active", ahead: 0)), "자기 작업 폴더에서 따로 일해요")
+        XCTAssertEqual(WorktreeText.memberLine(MemberWorktree(state: "removed", ahead: 0)), "작업 폴더를 치워 두었어요. 깨우면 같은 자리에 다시 만들어요.")
 
         XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 0), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다.")
         XCTAssertEqual(WorktreeText.archiveMessage(outFiles: 4), "반영 안 된 커밋은 보관 기록으로 남고 폴더와 브랜치는 지워집니다. 산출물 4개는 지우지 않고 남깁니다.")
@@ -228,17 +272,12 @@ final class WorktreeAppTests: XCTestCase {
                        "이 파일들은 보관되지 않고 지워집니다.\n무시 파일: f1, f2, f3 외 7개\n50MB 넘는 파일: big.mov\n산출물 1개는 지우지 않고 남깁니다.")
         XCTAssertEqual(WorktreeText.archived(WorktreeArchiveResult(outFiles: 0)), "보관하고 치웠습니다.")
         XCTAssertEqual(WorktreeText.archived(WorktreeArchiveResult(outFiles: 2)), "보관하고 치웠습니다. 산출물 2개는 남겼습니다.")
-        XCTAssertEqual(WorktreeText.baseLine(""), "켜면 지금 프로젝트 폴더의 브랜치가 본판이 됩니다")
-        XCTAssertEqual(WorktreeText.baseLine("main"), "본판 브랜치 main")
-        XCTAssertTrue(WorktreeText.explanation(maxActive: 1).hasSuffix("최대 1명입니다."))
-        XCTAssertEqual(WorktreeText.mergeTitle(pm: true), "PM이 알아서 반영(충돌 없을 때)")
-        XCTAssertEqual(WorktreeText.mergeTitle(pm: false), "총괄이 알아서 반영(충돌 없을 때)")
     }
 
     // MARK: AppStore
 
-    /// 줄은 서버가 capabilities.worktrees 를 알릴 때만. 옛 서버(칸 없음·404)는 지금 그대로(줄 없음). 다시 붙으면 쓰기 거절 기억을 지운다.
-    @MainActor func testStoreReadsTheCapabilityAndForgetsTheRefusalOnReconnect() async throws {
+    /// 줄은 서버가 capabilities.worktrees 를 알릴 때만. 옛 서버(칸 없음·404)는 지금 그대로(줄 없음). 다시 붙으면 다시 읽는다.
+    @MainActor func testStoreReadsTheCapabilityAgainOnReconnect() async throws {
         let capabilities = WorktreeTestBox(#"{"contractVersion":1,"capabilities":{"worktrees":true}}"#)
         let network = try IsolatedTestNetwork { request in
             switch request.url?.path ?? "" {
@@ -255,15 +294,13 @@ final class WorktreeAppTests: XCTestCase {
         XCTAssertFalse(store.serverWorktrees, "연결 전")
         await store.connect()
         XCTAssertTrue(store.serverWorktrees)
-        store.worktreeWritesRefused = true
 
-        // 나갔다가 같은 주소가 되돌린 옛 서버(칸 없음)로 다시 붙으면: 줄이 없고 쓰기 거절 기억도 지운다.
+        // 나갔다가 같은 주소가 되돌린 옛 서버(칸 없음)로 다시 붙으면 없는 것으로 읽는다.
         store.disconnect()
         capabilities.value = #"{"contractVersion":1,"capabilities":{}}"#
         store.accessCode = "fixture-only"
         await store.connect()
         XCTAssertFalse(store.serverWorktrees, "되돌린 옛 서버")
-        XCTAssertFalse(store.worktreeWritesRefused, "다시 붙으면 다시 본다")
         store.disconnect()
 
         // 기능 조회가 없는 아주 옛 서버(404).

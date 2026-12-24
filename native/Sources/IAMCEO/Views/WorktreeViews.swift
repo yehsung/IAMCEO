@@ -1,88 +1,58 @@
 import SwiftUI
 import Observation
 
-// 0.3.0 팀장별 작업본의 프로젝트 설정 창 조각(A2·A3). 모델과 글은 Models/WorktreeModels.swift.
-// 설정 창(ProjectManageView)이 서버가 capabilities.worktrees 를 알릴 때만 이 조각을 넣는다. 옛 서버면 아무것도 보이지 않는다.
+// 프로젝트 설정 창의 팀장별 작업 폴더 조각(상태와 목록). 모델과 글은 Models/WorktreeModels.swift.
+// 0.4.0 부터 서버가 저절로 나누므로 켜고 끄는 스위치는 없다. 옛 서버면 상태 줄은 없고, 이미 쓰는 프로젝트의 목록만 보인다.
 
-/// A2: '팀장별 작업본' 스위치와 하위 스위치 'PM(총괄)이 알아서 반영'. 비서 모드 줄과 같은 부품(SetupField + settingsSwitch)이다.
-/// 저장은 설정 창의 '저장'이 한다(바뀐 것이 있을 때만 PUT). 쓰기 꺼진 서버면 둘 다 회색이다(§12-2).
-struct WorktreeModeField: View {
-    @Environment(AppStore.self) private var store
-    @Binding var choice: WorktreeChoice
-    /// 불러온(저장된) 값. 켜 둔 것을 끄려 할 때 안내를 고른다.
-    let loaded: WorktreeChoice
-    /// Project.worktrees. 켠 적 없는 프로젝트는 nil.
+/// '팀장별 작업 폴더': 따로 쓰는지 함께 쓰는지, 끝난 일이 어디에 합쳐지는지, 나누지 못한 까닭.
+/// '묻지 않고 합치기'는 예전에 켜 둔 프로젝트에만 보인다. 끄고 저장하면 사라진다. 이 줄이 없으면 켜 둔 사람이 되돌릴 길이 없다.
+struct WorktreeStatusField: View {
+    /// Project.worktrees. 나누지 않고 남은 작업본도 없는 프로젝트는 nil.
     let info: ProjectWorktrees?
-    /// 비서 모드면 총괄을 PM 이라 부른다.
-    let pm: Bool
-    let writable: Bool
-    /// 켤 때 서버가 준 경고(막지 않는다). 저장 뒤 스위치 아래 작은 글로 보인다.
-    let warnings: [WorktreeWarning]
+    let off: WorktreesOff?
+    /// 서버가 저절로 나누는가(capabilities.worktreesAlways). 아니면 상태 줄이 없다.
+    let always: Bool
+    /// 켜져 있던 '묻지 않고 합치기'의 고친 값. 켠 적 없으면 nil 이라 줄이 없다.
+    let mergesFreely: Binding<Bool>?
 
     var body: some View {
-        SetupField(String(localized: "팀장별 작업본")) {
-            VStack(alignment: .leading, spacing: 10) {
-                // 비서 모드·개인 도구 스위치와 같은 줄: 이름 쪽을 늘려 스위치를 오른쪽 끝에 맞춘다.
-                Toggle(isOn: $choice.enabled) {
-                    switchLabel(String(localized: "팀장별 작업본 켜기"), detail: WorktreeText.baseLine(info?.base ?? ""))
-                }
-                .settingsSwitch()
-                .disabled(!writable)
-                if choice.enabled {
-                    Toggle(isOn: $choice.pmMayMerge) {
-                        switchLabel(WorktreeText.mergeTitle(pm: pm),
-                                    detail: store.calling(String(localized: "켜면 충돌이 없고 크지 않은 반영은 대표님 말 없이 합니다. push는 하지 않습니다.")))
-                    }
-                    .settingsSwitch()
-                    .disabled(!writable)
-                }
-                note(store.calling(WorktreeText.explanation(maxActive: info?.maxActive ?? 2)), tone: CE.ink2)
-                if !writable {
-                    note(WorktreeText.readOnly, tone: CE.attention)
-                } else if loaded.enabled && !choice.enabled {
-                    note(WorktreeText.turningOff, tone: CE.ink2)
-                } else if let info, !info.enabled, !choice.enabled {
-                    note(WorktreeText.offWithLeftovers, tone: CE.ink2)
-                }
-                if !warnings.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "exclamationmark.circle").font(.ceSystem(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(CE.attention).accessibilityHidden(true)
-                                Text(warning.text).font(SetupFont.hint).foregroundStyle(CE.ink2)
+        if always || mergesFreely != nil {
+            SetupField(String(localized: "팀장별 작업 폴더")) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if always {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(WorktreeText.status(split: info?.enabled == true)).font(SetupFont.value).foregroundStyle(CE.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let note = WorktreeText.explanation(info, off: off, mergesFreely: mergesFreely?.wrappedValue ?? false) {
+                                Text(note).font(SetupFont.hint).foregroundStyle(CE.ink2)
                                     .lineSpacing(SetupFont.hintLeading)
                                     .fixedSize(horizontal: false, vertical: true)
-                                    .textSelection(.enabled)
                             }
                         }
+                        .accessibilityElement(children: .combine)
                     }
-                    .accessibilityElement(children: .combine)
+                    if let mergesFreely {
+                        // 비서 모드·개인 도구 스위치와 같은 줄: 이름 쪽을 늘려 스위치를 오른쪽 끝에 맞춘다.
+                        Toggle(isOn: mergesFreely) {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("묻지 않고 합치기").font(SetupFont.value).foregroundStyle(CE.ink)
+                                    Text("끄면 끝난 일을 합치기 전에 먼저 여쭤봐요. 켜 두어도 합치면서 인터넷에 올리지는 않아요.").font(SetupFont.hint).foregroundStyle(CE.ink2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        .settingsSwitch()
+                        .disabled(info?.writable != true)
+                    }
                 }
             }
         }
-    }
-
-    private func switchLabel(_ title: String, detail: String) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(SetupFont.value).foregroundStyle(CE.ink)
-                Text(detail).font(SetupFont.hint).foregroundStyle(CE.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func note(_ text: String, tone: Color) -> some View {
-        Text(text).font(SetupFont.hint).foregroundStyle(tone)
-            .lineSpacing(SetupFont.hintLeading)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// A3 작업본 목록의 상태와 동작(읽기·보관하고 치우기). 설정 창이 쥐고, 늘 보이는 스위치 줄의 .task 로 읽게 한다
-/// (목록이 비어 아무것도 그리지 않을 때도 다시 읽을 수 있게).
+/// A3 작업 폴더 목록의 상태와 동작(읽기·보관하고 치우기). 설정 창이 쥐고 읽게 한다.
 @MainActor @Observable final class WorktreeListModel {
     private(set) var result: WorktreeListResult?
     private(set) var loading = false
@@ -93,8 +63,6 @@ struct WorktreeModeField: View {
     var refusal: (item: WorktreeListItem, files: WorktreeArchiveRefusal)?
     var notice: String?
     var failure: String?
-    /// 치우기를 서버가 worktree_writes_disabled 로 거절했다(라이브 홈이 아님). 설정 창이 스위치·버튼을 회색으로 둔다.
-    private(set) var writesRefused = false
 
     /// `api` 가 nil 이면(쓰는 중이 아님·연결 없음) 목록을 비운다.
     func load(_ api: APIClient?, projectID: String) async {
@@ -128,7 +96,6 @@ struct WorktreeModeField: View {
         } catch let error as APIError where error.status != 0 {
             // worktree_nested 는 글에 그 사본 목록이 실려 온다(목록만 보이고 다시 묻지 않는다).
             failure = friendlyError(error.message, code: error.code)
-            if error.code == "worktree_writes_disabled" { writesRefused = true }
         } catch {
             failure = String(localized: "보관하고 치우지 못했습니다. 연결을 확인한 뒤 다시 눌러 주세요.")
         }
@@ -138,8 +105,8 @@ struct WorktreeModeField: View {
     }
 }
 
-/// A3: 작업본 목록(같은 설정 창). 기록이나 IAMCEO 가 만들지 않은 작업본(others)이 있을 때만 보인다.
-/// 줄마다 '이름 · 상태'와 '브랜치 · 앞섬 · 미커밋 · 빌드 · 남은 산출물'. 남음(kept) 줄에만 '보관하고 치우기'가 있다.
+/// A3: 작업 폴더 목록(같은 설정 창). 기록이나 IAMCEO 가 만들지 않은 작업본(others)이 있을 때만 보인다.
+/// 줄마다 '이름 · 상태', 합치지 않은 일이 있는지, 작은 글로 브랜치와 수. 남겨 둠(kept) 줄에만 '보관하고 치우기'가 있다.
 struct WorktreeListSection: View {
     let model: WorktreeListModel
     let projectID: String
@@ -154,7 +121,7 @@ struct WorktreeListSection: View {
 
     var body: some View {
         content
-            .confirmationDialog(String(localized: "남은 작업본을 보관하고 치울까요?"),
+            .confirmationDialog(String(localized: "남은 작업 폴더를 보관하고 치울까요?"),
                                 isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
                                 titleVisibility: .visible, presenting: target) { item in
                 Button(String(localized: "보관하고 치우기"), role: .destructive) {
@@ -180,27 +147,26 @@ struct WorktreeListSection: View {
         let result = model.result
         let hasRows = result.map { !$0.isEmpty } ?? false
         if hasRows || model.notice != nil || model.failure != nil {
-            SetupField(String(localized: "작업본 목록")) {
+            SetupField(String(localized: "작업 폴더 목록")) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if let result, hasRows {
+                    if let result, !result.worktrees.isEmpty {
                         let shape = RoundedRectangle(cornerRadius: CERadius.control, style: .continuous)
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(result.worktrees.enumerated()), id: \.element.id) { index, item in
                                 if index > 0 { divider }
                                 row(item)
                             }
-                            ForEach(Array(result.others.enumerated()), id: \.offset) { index, other in
-                                if index > 0 || !result.worktrees.isEmpty { divider }
-                                otherRow(other)
-                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(CE.wash.opacity(0.04), in: shape)
                         .overlay { shape.strokeBorder(CE.wash.opacity(0.1)) }
-                        Text("남음은 팀장이 닫힌 뒤에도 본판에 들어가지 않은 것이 있어 남긴 작업본입니다. 반영을 맡기거나 보관하고 치웁니다.")
-                            .font(SetupFont.hint).foregroundStyle(CE.ink2)
-                            .lineSpacing(SetupFont.hintLeading)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if result.worktrees.contains(where: { $0.state == "kept" }) {
+                            hint(String(localized: "‘남겨 둠’은 팀장은 닫았지만 아직 합치지 않은 것이 있어 남긴 폴더예요. 합쳐 달라고 말하거나 보관 후 삭제할 수 있어요."))
+                        }
+                    }
+                    // 팀장이 스스로 만든 폴더는 수십 개일 수 있어 수만 적는다. 서버는 건드리지 않는다.
+                    if let others = result?.others, !others.isEmpty {
+                        hint(String(localized: "IAMCEO가 만들지 않은 작업 폴더 \(others.count)개는 건드리지 않아요."))
                     }
                     if let notice = model.notice {
                         Text(notice).font(SetupFont.hint).foregroundStyle(CE.success)
@@ -212,16 +178,22 @@ struct WorktreeListSection: View {
         } else if result == nil && model.loading {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("작업본 목록을 확인하는 중입니다").font(SetupFont.hint).foregroundStyle(CE.ink2)
+                Text("작업 폴더 목록을 확인하는 중입니다").font(SetupFont.hint).foregroundStyle(CE.ink2)
             }
         } else if result == nil && model.loadFailed {
             HStack(spacing: 8) {
-                Text("작업본 목록을 확인하지 못했습니다").font(SetupFont.hint).foregroundStyle(CE.ink2)
+                Text("작업 폴더 목록을 확인하지 못했습니다").font(SetupFont.hint).foregroundStyle(CE.ink2)
                 Button(String(localized: "다시 확인")) { Task { await model.load(store.api, projectID: projectID) } }
                     .ceGhostButton().controlSize(.small)
                     .disabled(model.loading)
             }
         }
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(SetupFont.hint).foregroundStyle(CE.ink2)
+            .lineSpacing(SetupFont.hintLeading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var divider: some View {
@@ -239,6 +211,9 @@ struct WorktreeListSection: View {
                     Text(WorktreeText.stateLabel(item.state, member: member)).font(CEFont.meta)
                         .foregroundStyle(kept ? CE.attention : CE.ink2).lineLimit(1)
                 }
+                if let leftover = WorktreeText.leftover(ahead: item.ahead, dirty: item.dirty) {
+                    Text(leftover).font(SetupFont.hint).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
+                }
                 Text(WorktreeText.detail(item)).font(CEFont.meta).foregroundStyle(CE.ink3)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     .help(item.path)
@@ -251,20 +226,5 @@ struct WorktreeListSection: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-    }
-
-    /// IAMCEO 가 만들지 않은 작업본: 회색 줄, 버튼 없음(서버는 건드리지 않는다).
-    private func otherRow(_ other: WorktreeForeign) -> some View {
-        var parts = [String(localized: "IAMCEO가 만들지 않음")]
-        if let branch = other.branch, !branch.isEmpty { parts.insert(branch, at: 0) }
-        if other.prunable { parts.append(String(localized: "폴더 없음")) }
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(other.path).font(CEFont.mono).foregroundStyle(CE.ink3)
-                .lineLimit(1).truncationMode(.middle).help(other.path)
-            Text(parts.joined(separator: " · ")).font(CEFont.meta).foregroundStyle(CE.ink3).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .accessibilityElement(children: .combine)
     }
 }

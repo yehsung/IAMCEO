@@ -91,10 +91,10 @@ struct RestoreView: View {
         if model.items.contains(where: { $0.why == .together }) { Self.togetherHint(store) }
     }
 
-    /// 폴더를 같이 쓰면 많은 파일이 남는다. 작업본을 켜면 나아진다고 알린다.
+    /// 폴더를 같이 쓰면 많은 파일이 남는다. 자기 작업 폴더에서 한 일은 나아진다고 알린다.
     @ViewBuilder private static func togetherHint(_ store: AppStore) -> some View {
         if store.serverWorktrees {
-            Text("여러 팀장이 한 폴더에서 일하면 누가 바꾼 파일인지 가릴 수 없어요. 프로젝트 설정에서 팀장별 작업본을 켜면 더 많이 되돌릴 수 있어요.")
+            Text("여러 팀장이 한 폴더에서 일하면 누가 바꾼 파일인지 가릴 수 없어요. 자기 작업 폴더에서 일한 팀장의 파일은 더 많이 되돌릴 수 있어요.")
                 .font(CEFont.secondary).foregroundStyle(CE.ink2).fixedSize(horizontal: false, vertical: true)
         }
     }

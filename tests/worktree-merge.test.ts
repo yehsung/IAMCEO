@@ -674,7 +674,7 @@ describe("닫힌 팀장의 반영·끈 뒤(W11·W16·D5)", () => {
     commit(wt.path, "pay.ts", "1\n", "결제");
     await t.orch.closeMember(member.id);
     await until(() => t.store.getWorktree(wt.id)!.state === "kept", "kept");
-    expect(t.store.listTodos(t.project.id).some(todo => !todo.done && todo.title.includes("남은 작업본 1개"))).toBe(true);
+    expect(t.store.listTodos(t.project.id).some(todo => !todo.done && todo.title.includes("남은 작업 폴더 1개"))).toBe(true);
     expect((await t.call(t.lead, "team_merge", { member: "pay", worktree: wt.id })).text).toContain("인자가 잘못되었습니다");
     expect((await t.call(t.lead, "team_merge", {})).text).toContain("인자가 잘못되었습니다");
     // 닫힌 팀장은 member 로 고르지 못하고, 남은 작업본 id 목록과 함께 merge_not_worktree 를 받는다.
@@ -693,7 +693,7 @@ describe("닫힌 팀장의 반영·끈 뒤(W11·W16·D5)", () => {
     expect(t.store.getWorktree(wt.id)!.state).toBe("gone");
     expect(existsSync(wt.path)).toBe(false);
     expect(git(t.work, "show-ref", "--verify", "-q", "refs/heads/iamceo/pay").code).not.toBe(0);
-    expect(t.store.listTodos(t.project.id).some(todo => !todo.done && todo.title.includes("남은 작업본"))).toBe(false);
+    expect(t.store.listTodos(t.project.id).some(todo => !todo.done && todo.title.includes("남은 작업 폴더"))).toBe(false);
   });
 
   test("kept 가 더럽면 merge_dirty_kept, 새 무시 파일은 산출물 자리에 옮겨 두고 치운다", async () => {

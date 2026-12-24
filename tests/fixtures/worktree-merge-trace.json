@@ -33,7 +33,7 @@
   "git [\"git\",\"-C\",\"<본판>/.worktrees/pay\",\"status\",\"--porcelain=v1\",\"-z\",\"--untracked-files=all\"] 10000ms 읽기 잠금",
   "git [\"git\",\"-C\",\"<본판>\",\"for-each-ref\",\"--format=%(upstream)\",\"refs/heads/main\"] 10000ms 읽기 잠금",
   "잠금 풀림 잠금 없음",
-  "오류 {\"status\":409,\"code\":\"merge_dirty_kept\",\"reason\":null,\"message\":\"닫힌 팀장의 작업본에 커밋 안 한 변경이 있어 반영하지 않았습니다. ask 로 대표에게 앱 작업본 목록의 '보관하고 치우기'를 부탁합니다 (1: draft.txt)\"}",
+  "오류 {\"status\":409,\"code\":\"merge_dirty_kept\",\"reason\":null,\"message\":\"닫힌 팀장의 작업본에 커밋 안 한 변경이 있어 반영하지 않았습니다. ask 로 대표에게 앱 프로젝트 설정의 작업 폴더 목록에서 '보관 후 삭제'를 부탁합니다 (1: draft.txt)\"}",
   "본판 HEAD 그대로 · MERGE_HEAD 없음 · status \"\""
  ],
  "남은 작업본 반영": [
@@ -104,7 +104,7 @@
   "git [\"git\",\"-C\",\"<본판>\",\"diff\",\"--cached\",\"--name-only\",\"-z\",\"--no-renames\"] 10000ms 읽기 잠금",
   "git [\"git\",\"-C\",\"<본판>\",\"merge-tree\",\"--write-tree\",\"--name-only\",\"--no-messages\",\"-z\",\"<커밋 1>\",\"<커밋 2>\"] 30000ms 읽기 잠금",
   "잠금 풀림 잠금 없음",
-  "글 \"충돌이라 반영하지 않았다: README.md. 닫힌 팀장의 작업본이라 풀 팀장이 없다. ask 로 대표에게 묻는다(대표는 앱 작업본 목록에서 보관하고 치울 수 있다)\"",
+  "글 \"충돌이라 반영하지 않았다: README.md. 닫힌 팀장의 작업본이라 풀 팀장이 없다. ask 로 대표에게 묻는다(대표는 앱 프로젝트 설정의 작업 폴더 목록에서 보관하고 치울 수 있다)\"",
   "본판 HEAD 그대로 · MERGE_HEAD 없음 · status \"\""
  ],
  "넣을 것 없음": [

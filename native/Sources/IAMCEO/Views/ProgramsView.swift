@@ -18,7 +18,7 @@ enum ProgramText {
             case .idle: String(localized: "24시간 동안 쓰지 않아 껐어요")
             case .crashed: String(localized: "실행하다 멈췄어요")
             case .reboot: String(localized: "Mac이 다시 켜져 꺼졌어요")
-            case .worktreeRemoved: String(localized: "작업본을 정리하면서 껐어요")
+            case .worktreeRemoved: String(localized: "작업 폴더를 치우면서 껐어요")
             case .unknown, nil: String(localized: "꺼져 있어요")
             }
         }

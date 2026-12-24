@@ -199,11 +199,18 @@ struct InlineDecisionCard: View {
     let decision: Decision
     /// 0.3.4: 모아 보는 시트에서는 말풍선 폭이 아니라 시트 폭을 다 쓴다.
     var wide = false
+    /// 전체 글을 보러 연 시트: 승인 카드의 글을 다 펼쳐서 연다.
+    var showsAll = false
     @State private var choice: String?
     @State private var busy = false
     @State private var error: String?
     /// 0.3.4: iPhone 에서 접은 답한 카드를 펼쳤다.
     @State private var unfolded = false
+
+    init(decision: Decision, wide: Bool = false, showsAll: Bool = false, choice: String? = nil) {
+        self.decision = decision; self.wide = wide; self.showsAll = showsAll
+        _choice = State(initialValue: choice)
+    }
 
     private var who: String { let name = store.askerName(decision); return name.isEmpty ? String(localized: "담당자") : name }
     private var picked: DecisionOption? { decision.options.first { $0.k == choice } }
@@ -250,7 +257,8 @@ struct InlineDecisionCard: View {
     private func permissionBody(_ card: PermissionCardInfo) -> some View {
         ToolPermissionPanel(decision: decision, card: card, who: who, choice: $choice,
                             note: Binding(get: { drafts.memo(for: decision.id) ?? "" }, set: { drafts.setMemo($0, for: decision.id) }),
-                            busy: busy, locked: lockReason != nil || store.isArchive, lockReason: lockReason, message: error) { textOnly in
+                            busy: busy, locked: lockReason != nil || store.isArchive, lockReason: lockReason, message: error,
+                            inChat: !wide, startsUnfolded: showsAll) { textOnly in
             Task { await submitPermission(card, choice: textOnly ? nil : choice) }
         }
         .onChange(of: choice) { _, now in if now != nil { error = nil } }
@@ -651,7 +659,7 @@ struct DecisionAnswerSheet: View {
         CESheet(reanswer ? InlineDecisionText.reanswerTitle : InlineDecisionText.answerTitle, subtitle: InlineDecisionText.askedBy(who),
                 icon: reanswer ? "arrow.triangle.2.circlepath" : "checkmark.seal", width: 600, showsFooter: answersItems && !itemSession.picks(decision, drafts).nothingToSend) {
             // 승인 카드(알림에서 열었을 때): 대화 안 카드 그대로 답한다.
-            if !reanswer, PermissionCardInfo(decision) != nil { InlineDecisionCard(decision: decision, wide: true) } else { form }
+            if !reanswer, PermissionCardInfo(decision) != nil { InlineDecisionCard(decision: decision, wide: true, showsAll: selection.showsAll, choice: selection.choice) } else { form }
         } footer: {
             DecisionItemsSendBar(decision: decision, session: itemSession, pinned: true, onDone: { dismiss() })
         }

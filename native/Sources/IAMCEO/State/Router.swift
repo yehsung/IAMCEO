@@ -37,6 +37,9 @@ struct DecisionSheetSelection: Identifiable, Equatable {
     /// 연 때의 카드(지금 값은 store 에서 다시 찾는다. 결재됨의 더 불러온 카드처럼 store 에 없을 수도 있다).
     let decision: Decision
     let mode: DecisionSheetMode
+    /// 대화 안 승인 카드에서 전체 글을 보러 왔다. 글을 다 펼쳐서, 대화에서 고른 것이 있으면 고른 채로 연다.
+    var showsAll = false
+    var choice: String? = nil
     var id: String { "\(decision.id):\(mode.rawValue)" }
 }
 

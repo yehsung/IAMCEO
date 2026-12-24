@@ -31850,6 +31850,17 @@
         }
       }
     },
+    "전체 내용 보고 결정" : {
+      "comment" : "0.4.0 대화 안 승인 카드: 안 본 줄이 남았을 때 확인 단추 자리에 나온다",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read it all first"
+          }
+        }
+      }
+    },
     "터미널에 보낼 글" : {
       "comment" : "0.3.4 iPhone 비서 대화 새 모양",
       "localizations" : {

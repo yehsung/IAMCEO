@@ -199,6 +199,18 @@ describe("찾기", () => {
     expect(stays("종이로 → 확인 「종이로 할까요?」: 응", yes.id)).toBe(true);
   });
 
+  test("대표가 팀장에게 한 짧은 말은 비서 물음의 답이 아니다", async () => {
+    const t = await world(), minute = 1 / 1440;
+    t.answer("운영 서버에 배포할까요?", 10, { choices: ["네", "아니요"] });
+    t.owner("좋아 진행해", 10 - 5 * minute, { targetMemberId: t.pay.id, targetName: "결제 연동", channel: "team" });
+    const out = await t.words("진행해");
+    expect(out).toMatch(/\[대표가 결제 연동에게 한 말\] [^\n]*"좋아 진행해"/);
+    expect(out).not.toContain("배포할까요");
+    expect(await t.recall({ open: keyIn(out, "진행해") })).not.toContain("물음:");
+    expect(await t.recall({ words: ["배포"], only: "owner" })).toContain("찾은 것이 없다");
+    t.owner("네", 10 - 6 * minute);
+    expect(await t.recall({ words: ["배포"], only: "owner" })).toMatch(/\[대표가 고름\] [^\n]*배포할까요\?" → "네"/);
+  });
   test("시간이 모자라면 멈추고 못 본 것을 적는다. 조각으로 나눠 읽어도 빠지는 글이 없다", async () => {
     const t = await world();
     for (let i = 0; i < 12; i++) t.owner(`환불 ${i}`, 30 - i);

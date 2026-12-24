@@ -66,6 +66,8 @@ export function spokenText(store: Pick<Store, "db">, row: Row): string | null {
 
 /** 이 대표 글이 비서의 물음에 짧게 답한 것이면 그 물음과 함께 보인다('네'만으로는 무엇을 골랐는지 모른다). */
 export function pickedText(store: Store, row: Row): { label: string; question: string } | null {
+  // 팀장에게 한 말은 비서가 물은 것의 답이 아니다.
+  if (row.channel !== null || row.target_member_id) return null;
   const asked = confirmedQuestion(store, { id: row.id, projectId: row.project_id, at: row.at, body: row.body, mine: true });
   if (!asked || quoteStays(store, asked.id, asked.text) === false) return null;
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -179,7 +181,7 @@ export async function searchRecords(store: Store, member: { id: string; projectI
   /** 비서가 물은 글이 맞으면 대표의 답을 낸다. 답은 '네'뿐이라 그 말로는 찾을 수 없다. */
   const pickedAfter = (row: Row): Hit | null => {
     if (row.mine) return answered.has(row.id) ? null : (answered.add(row.id), messageHit(store, row, member.id, wanted));
-    const next = store.db.query<Row, [string, string]>(`SELECT ${ROW} FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND at > ?${spokenNow(store.db)} ORDER BY at LIMIT 1`).get(projectId, row.at);
+    const next = store.db.query<Row, [string, string]>(`SELECT ${ROW} FROM messages WHERE project_id = ? AND mine = 1 AND channel IS NULL AND target_member_id IS NULL AND at > ?${spokenNow(store.db)} ORDER BY at LIMIT 1`).get(projectId, row.at);
     if (!next || answered.has(next.id) || asked.skip.has(next.id)) return null;
     const hit = messageHit(store, next, member.id, wanted);
     if (hit) answered.add(next.id);

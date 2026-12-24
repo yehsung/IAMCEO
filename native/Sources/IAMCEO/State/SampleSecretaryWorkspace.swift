@@ -389,6 +389,13 @@ enum SampleSecretaryWorkspace {
         let ask = [option("allow", t("허용", "Allow"), t("이번 한 번만 실행합니다", "Runs it this one time only")),
                    option("deny", t("거절", "Deny"), t("실행하지 않고 팀장에게 알립니다", "Doesn't run it and tells the staff member"))]
         let until = SampleWorkspace.format(now.addingTimeInterval(9 * 60))
+        /// 서버가 만드는 설명(server/permission-explain.ts)과 같은 모양.
+        func explain(_ what: Object, more: Object? = nil, check: String? = nil) -> Object {
+            var params: Object = ["what": what, "more": "", "admin": "", "word": "", "check": ""]
+            if let more { params["more"] = more }
+            if let check { params["check"] = ["code": check] as Object }
+            return ["code": "tool.explain.full", "params": params]
+        }
         let cleanup = """
         cd build/reports
         for month in 2026-08 2026-09 2026-10; do
@@ -424,10 +431,12 @@ enum SampleSecretaryWorkspace {
             card("d-perm-delete", member: "m-triage", who: triage, title: t("명령 실행: cd build/reports", "Run a command: cd build/reports"),
                  options: ask, why: "card.tool_permission.why_delete_guard",
                  info: ["source": "hook", "target": cleanup, "command": cleanup, "truncated": false, "deletes": true, "expiresAt": until,
+                        "explainText": explain(["code": "tool.explain.delete"], more: ["code": "tool.explain.more", "params": ["count": "2"] as Object]),
                         "description": t("지난 석 달 보고서의 초안 폴더를 지웁니다", "Deletes the draft folders of the last three monthly reports")]),
             card("d-perm-cut", member: "m-mail", who: mail, title: t("명령 실행: node scripts/import-tickets.js", "Run a command: node scripts/import-tickets.js"),
                  options: ask, why: "card.tool_permission.why_safety",
                  info: ["source": "hook", "target": long, "command": long, "truncated": true, "deletes": false, "expiresAt": until,
+                        "explainText": explain(["code": "tool.explain.command"], check: "tool.explain.check"),
                         "description": t("내보낸 문의 파일을 한꺼번에 가져옵니다", "Imports all the exported ticket files at once")]),
             card("d-perm-screen", member: "m-reply", who: reply, title: t("명령 실행: bun run report", "Run a command: bun run report"),
                  options: [option("opt1", "Yes", t("터미널에서 1번을 고릅니다", "Picks option 1 in the terminal")),
@@ -436,12 +445,14 @@ enum SampleSecretaryWorkspace {
                            option("opt3", "No", t("터미널에서 3번을 고릅니다", "Picks option 3 in the terminal"))],
                  why: "card.tool_permission.why_screen",
                  info: ["source": "screen", "target": "bun run report --month 2026-11", "command": "bun run report --month 2026-11", "truncated": false,
+                        "explainText": explain(["code": "tool.explain.run_script_named", "params": ["name": "report"] as Object], check: "tool.explain.check_script"),
                         "deletes": false, "screenText": window, "acceptsText": false]),
             card("d-perm-unread", member: "m-reply", who: reply, title: t("터미널이 답을 기다립니다", "The terminal is waiting for an answer"),
                  options: [option("enter", t("Enter 누르기", "Press Enter"), t("지금 터미널에 골라져 있는 것으로 진행합니다", "Goes ahead with what is currently selected in the terminal")),
                            option("esc", t("Esc 누르기", "Press Esc"), t("대개 창을 취소하고 하던 일을 멈춥니다", "Usually cancels the prompt and stops what it was doing"))],
                  why: "card.tool_permission.why_screen",
                  info: ["source": "screen", "tool": "terminal", "action": t("확인 창", "Prompt"), "target": "", "truncated": false,
+                        "explainText": explain(["code": "tool.explain.prompt"], check: "tool.explain.check"),
                         "screenText": question, "acceptsText": true]),
         ]
     }

@@ -639,6 +639,11 @@ export interface ToolPermissionInfo {
   deletes?: boolean;
   /** 0.3.4: deletes 의 까닭이 지우는 낱말이 아니라 되돌리기 어려운 명령(git reset --hard·clean·stash drop·checkout --)이다. 그럴 때만 true 로 있다. */
   irreversible?: boolean;
+  /**
+   * 0.4.0: 무엇에 대한 승인인지 한 문장(글 코드 tool.explain.*, server/permission-explain.ts). 서버가 도구 이름과 명령을 규칙으로 읽어 만들고 앱이 자기 언어로 그린다.
+   * 이 칸을 아는 앱(0.4.0 부터)에만 간다(server/http.ts).
+   */
+  explainText?: ServerTextRef;
   /** 0.3.4: 화면 카드의 화면 아랫부분(비밀 값은 가림, 30줄까지). */
   screenText?: string;
   /** 0.3.4: 화면 카드에 글로 답할 수 있다(선택 없이 메모만 보내면 그 글을 터미널에 넣고 Enter 를 누른다). */

@@ -405,6 +405,45 @@ describe("화면 카드", () => {
     expect([{ note: " 맑은하늘7" }, { note: "흐린하늘7" }, { choice: "enter" }].map(req => tp.sameTypedAnswer(card.id, req))).toEqual([true, false, false]);
   });
 
+  test("0.4.0 설명: 읽은 명령으로 말하고, 어디서 접혔는지 몰라 명령이 비어도 지우는 일은 알린다. 직원의 말과 섞지 않는다", () => {
+    const { store, member, tp } = fixture();
+    const open = (fingerprint: string, extra: Partial<ScreenPromptInput>) => tp.openScreenPrompt(member, { ...prompt().input, fingerprint, tool: "Bash", ...extra })!.toolPermission!;
+    const said = (info: { explainText?: ServerTextRef }) => store.renderText(info.explainText!);
+    const read = open("a", { command: "rm -rf build", readings: ["rm -rf build"], description: "목록을 봅니다" });
+    expect([said(read), read.deletes, read.description]).toEqual(["build 전체를 지우는 요청입니다", true, "목록을 봅니다"]);
+    const folded = open("b", { command: null, readings: ["rm -rf build/aa bb", "rm -rf build/aabb"] });
+    expect(folded).toMatchObject({ deletes: true });
+    expect(folded).not.toHaveProperty("command");
+    expect(said(folded)).toBe("파일이나 폴더를 지우는 요청입니다. 확인하지 못한 명령도 있으니 내용을 확인해 주세요");
+    // 못 읽은 창에는 '지우는 명령이 없다'고도 하지 않는다.
+    const unread = open("c", { tool: null, command: null, readings: [] });
+    expect(unread).not.toHaveProperty("deletes");
+    expect(said(unread)).toBe("터미널에 뜬 물음에 답해 달라는 요청입니다. 내용을 확인해 주세요");
+    // 다 보이지 않는 창에서는 이름을 말하지 않는다.
+    expect(said(open("d", { command: "rm a.txt", truncated: true, denyOptions: [3] }))).toBe("파일이나 폴더를 지우는 요청입니다. 확인하지 못한 명령도 있으니 내용을 확인해 주세요");
+  });
+  test("0.4.0 설명: 훅 카드의 '지우는 명령' 판정이 설명과 어긋나지 않는다", async () => {
+    const { store, member, tp } = fixture();
+    for (const [command, said, deletes, irreversible] of [
+      ["git push origin :old", "원격 저장소의 브랜치나 태그를 지우는 요청입니다", true, undefined],
+      ["git push -f", "원격 저장소의 기록을 강제로 덮어쓰는 요청입니다", true, true],
+      ["cat a.txt", "a.txt 파일을 읽는 요청입니다", false, undefined],
+    ] as const) {
+      const pending = tp.request(member, ask(command));
+      const card = store.listOpenToolPermissions()[0]!, info = card.toolPermission!;
+      expect([store.renderText(info.explainText!), info.deletes, info.irreversible]).toEqual([said, deletes, irreversible] as never);
+      expect(card.detail).toContain(irreversible ? "되돌리기 어려운 명령이 들어 있습니다(git push)" : deletes ? "지우는 명령이 들어 있습니다(git push)" : "지우는 명령은 보이지 않습니다");
+      expect(card.title).toBe(`명령 실행: ${command}`);
+      tp.answer(card.id, { choice: "deny" });
+      await pending;
+    }
+    const edit = tp.request(member, { toolName: "Edit", toolInput: { file_path: `${member.cwd}/config.json`, old_string: "a", new_string: "b" } });
+    const card = store.listOpenToolPermissions()[0]!;
+    expect(store.renderText(card.toolPermission!.explainText!)).toBe("config.json 파일을 고치는 요청입니다");
+    expect(card.toolPermission).not.toHaveProperty("deletes");
+    tp.answer(card.id, { choice: "deny" });
+    await edit;
+  });
   test("서버를 다시 띄운 뒤 같은 창은 알림 없이 잇고, 다른 창은 알린다", () => {
     const first = fixture();
     const { input } = prompt();

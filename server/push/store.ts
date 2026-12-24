@@ -1,13 +1,14 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_PUSH_BUNDLE_ID, PUSH_REPORT_GROUP_WINDOW_MS, pushPreferenceOf } from "../../shared/push.ts";
-import type { PushAuthorization, PushDeliveryState, PushEnvironment, PushEventKind, PushProviderStatus, PushReportGroup, RegisterPushDeviceRequest } from "../../shared/push.ts";
-import type { Message } from "../../shared/types.ts";
+import type { PushApproval, PushAuthorization, PushDeliveryState, PushEnvironment, PushEventKind, PushProviderStatus, PushReportGroup, RegisterPushDeviceRequest } from "../../shared/push.ts";
+import type { Message, ToolPermissionInfo } from "../../shared/types.ts";
 import type { PushReportGroupStore } from "../service-contracts.ts";
 import { ApiError } from "../store.ts";
 import { APNS_TTL_MS, buildAPNsPayload } from "./apns.ts";
 import { DEFAULT_PUSH_PREFERENCES, PUSH_KINDS, storedPushPreferences } from "./contracts.ts";
 import type { PatchPushDeviceRequest, PushDevice, PushEventTarget, PushEventTargetResult, PushKind } from "./contracts.ts";
+import { approvalGroup } from "../permission-explain.ts";
 import { extendPushSchema } from "./schema.ts";
 import { textLang, type TextLang } from "../../shared/server-text.ts";
 
@@ -300,6 +301,14 @@ export class PushStore implements PushReportGroupStore {
     if (!memberId) return false;
     try { return !!this.one("SELECT 1 FROM decisions WHERE member_id=? AND status='open' AND tool_permission_json IS NOT NULL", memberId); }
     catch { return false; }
+  }
+  /** 0.4.0: 결재 알림이 도구 승인이면 그 일의 갈래(고정 문구를 고르는 값). 모르거나 보통 결재면 null: 예전 문구로 간다. */
+  approvalOf(value: PushEvent): PushApproval | null {
+    if (value.kind !== "decision" || value.target.screen !== "inbox") return null;
+    try {
+      const row = this.one<{ tool_permission_json: string | null }>("SELECT tool_permission_json FROM decisions WHERE id=?", value.target.decisionId);
+      return row?.tool_permission_json ? approvalGroup((JSON.parse(row.tool_permission_json) as ToolPermissionInfo).explainText) : null;
+    } catch { return null; }
   }
   /** 이 사건(sourceKey)의 아직 나가지 않은 전달을 거둔다. 사건이 없으면 아무것도 하지 않는다(D4-3: Tailscale 이 다시 켜짐). */
   cancelSource(sourceKey: string): void {

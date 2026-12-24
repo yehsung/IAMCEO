@@ -17,11 +17,12 @@ import type { AnswerReq, Decision, DecisionOption, Member, ToolPermissionInfo } 
 import { createHash, randomBytes } from "node:crypto";
 import { MASK, maskScreen, maskSecrets, redactSecrets } from "./secret-mask.ts";
 import { ApiError, type Store } from "./store.ts";
+import { deletingWord, explainCommand, explainScreen, explainTool, homeShort, riskyWord, visible, type Explanation } from "./permission-explain.ts";
 import { PERMISSION_CUT_MARK, TOOL_PERMISSION_POLL_MS, TOOL_PERMISSION_TTL_MS } from "./runner/permission-hook.ts";
 import { GEMINI_TOOL_KINDS, type GeminiToolKind } from "./runner/gemini-tool-hook.ts";
 import { langsParam, mustRender, SERVER_TEXTS, textRef, type ServerTextCode, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
 
-export { redactSecrets, TOOL_PERMISSION_POLL_MS, TOOL_PERMISSION_TTL_MS };
+export { deletingWord, redactSecrets, riskyWord, TOOL_PERMISSION_POLL_MS, TOOL_PERMISSION_TTL_MS };
 /** 기다리는 요청이 없는 채로 이만큼 지나면 훅이 끊긴 것으로 보고 닫는다. */
 export const TOOL_PERMISSION_GONE_MS = 20_000;
 /** 승인 창 앞(blocked)이던 팀장이 이만큼 계속 다른 상태면 터미널에서 먼저 답한 것으로 보고 닫는다. 연이은 승인 창 사이의 깜빡임은 넘긴다. */
@@ -134,6 +135,9 @@ export interface ScreenPromptInput {
   tool?: string | null;
   /** 화면에서 확실히 읽은 명령 전문. */
   command?: string | null;
+  /** 0.4.0: 창의 명령이 뜻할 수 있는 글들과 창이 말하는 파일. 카드의 설명(explainText)에만 쓴다. */
+  readings?: string[];
+  path?: string | null;
   description?: string | null;
   cwd?: string | null;
   /** 창의 내용이 화면 밖으로 잘렸다. Esc 와 denyOptions 만 받는다. */
@@ -230,11 +234,6 @@ function clipLines(text: string, maxLines: number, lang: TextLang = "ko"): strin
   const lines = text.split("\n");
   return lines.length <= maxLines ? text : `${lines.slice(0, maxLines).join("\n")}${FRAGMENTS[lang].moreLines(lines.length - maxLines)}`;
 }
-/** 보이지 않거나 글 순서를 뒤집는 글자를 눈에 보이게 바꾼다: 대표가 읽는 명령과 실제 명령이 달라 보이지 않게. 줄바꿈과 탭은 둔다. */
-function visible(text: string): string {
-  return text.replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,
-    char => `<U+${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);
-}
 function oneLine(text: string): string { return text.replace(/\s+/g, " ").trim(); }
 /** 활동 줄(300자)의 끝 값. 예전처럼 그 언어의 줄 전체를 300자에서 자른 것과 같게, 머리의 길이를 뺀 만큼 값을 자른다(한국어는 예전 글자 그대로). */
 function clipAfter(code: ServerTextCode, action: ServerTextRef, target: string, lang: TextLang = "ko"): string {
@@ -246,10 +245,6 @@ function activityTarget(code: ServerTextCode, action: ServerTextRef, targets: To
   return langsParam(clipAfter(code, action, oneLine(targets.ko), "ko"), clipAfter(code, action, oneLine(targets.en), "en"));
 }
 function str(value: unknown): string | null { return typeof value === "string" && value.trim() ? value : null; }
-function homeShort(path: string): string {
-  const home = process.env.HOME;
-  return home && home.length > 1 && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
-}
 function safeJson(value: unknown): string {
   try { return JSON.stringify(value) ?? ""; } catch { return ""; }
 }
@@ -422,26 +417,6 @@ export function describeToolBody(toolName: string, toolInput: unknown): ToolBody
   return { targets, command: command === null ? null : targets.ko, truncated, masked, deletes: risk?.word ?? null, irreversible: risk?.undo ?? false };
 }
 
-const GIT = String.raw`git\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*`;
-const DELETING = [
-  new RegExp(String.raw`${GIT}(?:worktree\s+(?:remove|prune)|branch\s+(?:-\S+\s+)*(?:-[dD]\b|--delete\b)|rm\b)`),
-  /(?<![\w.-])(?:rm|rmdir|unlink|shred|srm|trash)(?![\w.-])/,
-  /drop\s+(?:table|database|schema)|truncate|delete|remove|rmtree|rmsync|rmdirsync|unlink|prune|purge/i,
-];
-/** 파일을 지운다고 부르기는 어색하지만, 하던 일을 버려 되돌리기 어려운 명령. */
-const IRREVERSIBLE = new RegExp(String.raw`${GIT}(?:reset\b[^;|&\n]{0,200}?\s--hard\b|clean\b|stash\s+(?:drop|clear)\b|checkout\b[^;|&\n]{0,200}?\s--(?=\s|$))`);
-/**
- * 0.3.4: 명령에서 지우는 낱말을, 없으면 되돌리기 어려운 명령을 찾는다(처음 것). 사실만 적기 위한 글자 찾기라, 스크립트 파일 안이나 풀어 쓴 명령은 모른다.
- * 넉넉하게 잡는다: 지우지 않는데 있다고 말하는 것이 그 반대보다 낫다.
- */
-export function riskyWord(command: string): { word: string; undo: boolean } | null {
-  const word = (found: RegExpExecArray) => found[0].replace(/\s+/g, " ").slice(0, 60);
-  for (const pattern of DELETING) { const found = pattern.exec(command); if (found) return { word: word(found), undo: false }; }
-  const found = IRREVERSIBLE.exec(command);
-  return found ? { word: word(found), undo: true } : null;
-}
-export function deletingWord(command: string): string | null { return riskyWord(command)?.word ?? null; }
-
 /** 두 언어의 대상(ko 는 describeToolRequest 그대로). */
 export function describeToolTargets(toolName: string, toolInput: unknown): ToolTargets {
   return { ko: describeToolRequest(toolName, toolInput, "ko").target, en: describeToolRequest(toolName, toolInput, "en").target };
@@ -519,6 +494,18 @@ function reasonRef(permissionMode: string | null | undefined, isCommand: boolean
     : textRef(permissionMode === "auto" ? "card.tool_permission.why_safety" : "card.tool_permission.why_ask");
   const unsandboxed = isCommand && (geminiBypassesSandbox(toolInput) || (toolInput as Record<string, unknown>).dangerouslyDisableSandbox === true);
   return unsandboxed ? textRef("card.tool_permission.why_unsandboxed", { why }) : why;
+}
+
+/** 0.4.0: 훅 카드의 '무엇에 대한 승인인지'. 가리거나 자르기 전의 입력으로 판정하고, 이름은 가린 글에 보이는 것만 쓴다(permission-explain.ts). */
+function explainRequest(toolName: string, toolInput: unknown, cwd: string | null): Explanation {
+  const field = COMMAND_FIELDS[toolName], command = field && toolInput && typeof toolInput === "object" ? str((toolInput as Record<string, unknown>)[field]) : null;
+  return command === null ? explainTool(toolName, toolInput, { cwd }) : explainCommand(command, { cwd, cut: wasCut(command) });
+}
+/** 카드의 '지우는 명령' 판정. 글자 찾기(riskyWord)가 놓친 일을 설명이 찾았으면 그 일로 말한다: 두 줄이 서로 다른 말을 하지 않게. */
+function risks(body: ToolBody | null, explained: Explanation): { word: string | null; fields: Pick<ToolPermissionInfo, "deletes" | "irreversible"> } {
+  const word = body?.deletes ?? explained.risk?.word ?? null, undo = body?.deletes != null ? body.irreversible : explained.risk?.undo ?? false;
+  // 명령을 다 읽지 못한 화면 카드는 지우는 일을 보았을 때만 말한다. 못 보았다고 없다고 하지 않는다.
+  return { word, fields: { ...(body?.command != null || word !== null ? { deletes: word !== null } : {}), ...(undo ? { irreversible: true } : {}) } };
 }
 
 /** 직원이 쓴 설명 한 줄. */
@@ -656,11 +643,12 @@ export class ToolPermissions {
     const actionRef = toolActionRef(input.toolName);
     const reasonText = reasonRef(input.permissionMode, body.command !== null, input.toolInput);
     const written = input.toolInput && typeof input.toolInput === "object" ? str((input.toolInput as Record<string, unknown>).description) : null;
+    const explained = explainRequest(input.toolName, input.toolInput, cwd), risk = risks(body, explained);
     const info: ToolPermissionInfo = { tool: clip(input.toolName, 200, lang), action: store.renderText(actionRef), target, cwd, expiresAt: new Date(expiresAt).toISOString(),
-      source: "hook", truncated: body.truncated, masked: body.masked, reason: store.renderText(reasonText), reasonText,
-      ...(body.command === null ? { body: body.targets[lang] } : { command: body.targets[lang], deletes: body.deletes !== null, ...(body.irreversible ? { irreversible: true } : {}), ...(written ? { description: describeLine(written, lang) } : {}) }) };
+      source: "hook", truncated: body.truncated, masked: body.masked, reason: store.renderText(reasonText), reasonText, explainText: explained.ref,
+      ...(body.command === null ? { body: body.targets[lang] } : { command: body.targets[lang], ...risk.fields, ...(written ? { description: describeLine(written, lang) } : {}) }) };
     const decision = store.createToolPermissionDecision({ projectId: member.projectId, memberId: member.id, who: member.name, title: "", options: TOOL_PERMISSION_OPTIONS, toolPermission: info,
-      texts: toolPermissionCardTexts(member, info, this.ttl, body.targets, body.deletes, body.command === null ? targets : body.targets), ...(taken ? { continues: taken.id } : {}) });
+      texts: toolPermissionCardTexts(member, info, this.ttl, body.targets, body.command === null ? null : risk.word, body.command === null ? targets : body.targets), ...(taken ? { continues: taken.id } : {}) });
     const entry: Entry = { id: decision.id, memberId: member.id, expiresAt, inflight: 0, targets, lastSeen: this.now(), answer: null, closed: false,
       sawBlocked: member.status === "blocked", terminalAnswerable: !gemini, grace: null, wake: new Set() };
     this.entries.set(decision.id, entry);
@@ -814,10 +802,13 @@ export class ToolPermissions {
     const acceptsText = !truncated && (input.acceptsText ?? input.options.length === 0);
     const reasonText = textRef(again ? "card.tool_permission.why_screen_again" : "card.tool_permission.why_screen");
     const about = str(input.description);
-    const info: ToolPermissionInfo = { tool: clip(tool, 200, lang), action: store.renderText(actionRef), target: targets[lang], cwd: str(input.cwd) ?? member.cwd ?? null,
+    const cwd = str(input.cwd) ?? member.cwd ?? null;
+    const explained = explainScreen({ tool, text: screenText, readings: input.readings?.length ? input.readings : raw ? [raw] : [], sure: raw !== null, path: str(input.path) }, { cwd, cut: input.truncated === true, secrets: screen.pieces });
+    const risk = risks(body, explained);
+    const info: ToolPermissionInfo = { tool: clip(tool, 200, lang), action: store.renderText(actionRef), target: targets[lang], cwd,
       expiresAt: input.closesInSec ? new Date(this.now() + input.closesInSec * 1000).toISOString() : null,
-      source: "screen", truncated, masked: Math.max(screen.masked, body?.masked ?? 0), reason: store.renderText(reasonText), reasonText, screenText, acceptsText, fingerprint: input.fingerprint,
-      ...(body ? { command: body.targets[lang], deletes: body.deletes !== null, ...(body.irreversible ? { irreversible: true } : {}) } : {}), ...(about ? { description: describeLine(hide(about), lang) } : {}) };
+      source: "screen", truncated, masked: Math.max(screen.masked, body?.masked ?? 0), reason: store.renderText(reasonText), reasonText, explainText: explained.ref, screenText, acceptsText, fingerprint: input.fingerprint,
+      ...(body ? { command: body.targets[lang] } : {}), ...risk.fields, ...(about ? { description: describeLine(hide(about), lang) } : {}) };
     // 선택지: 번호를 읽었으면 그대로, 못 읽었으면 Enter·Esc(다 보이지 않으면 Esc 만). 다 보이지 않는데 거절 번호도 모르면 Esc 를 더해 빠져나올 길을 둔다.
     const options: DecisionOption[] = [];
     const refs: Record<string, { label: ServerTextRef; desc: ServerTextRef }> = {};
@@ -830,7 +821,7 @@ export class ToolPermissions {
     if (!input.options.length && !truncated) add("enter", textRef("card.tool_permission.screen_enter"), textRef("card.tool_permission.screen_enter_desc"));
     if (!input.options.length || truncated && !input.denyOptions?.length) add("esc", textRef("card.tool_permission.screen_esc"), textRef("card.tool_permission.screen_esc_desc"));
     const shown = { ko: screenText || FRAGMENTS.ko.empty, en: screenText || FRAGMENTS.en.empty };
-    const parts = cardParts(info, shown, body?.deletes ?? null);
+    const parts = cardParts(info, shown, risk.word);
     const text = textRef("card.tool_permission.screen", { name: member.name, action: actionRef, titleTarget: shortTitle(targets), bar: parts.bar, screen: parts.body, folderLine: parts.folderLine,
       // 옛 앱은 이 본문만 보인다. 읽은 명령이 화면 끝 30줄에 다 보이지 않으면 전문을 따로 싣는다.
       commandBlock: body && !showsWhole(screenText, body.targets.ko) ? textRef("card.tool_permission.screen_command", { bar: langsParam(fence(body.targets.ko), fence(body.targets.en)), command: langsParam(body.targets.ko, body.targets.en) }) : "",

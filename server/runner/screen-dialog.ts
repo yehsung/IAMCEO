@@ -1,6 +1,7 @@
 // 0.3.4: 확인 창 앞에 선 CLI 화면의 공통 판독(화면 카드). 창이 있는지는 정하지 않는다: CLI 가 막힘(blocked)을 알린 화면에만 쓴다(core.ts readDialog).
 // 폴더 신뢰·계정 전환·사용 한도 창은 저마다의 판독기가 있어 부르는 쪽이 먼저 거른다.
 import type { CoreProvider } from "./providers.ts";
+import { claudeCommand, plainCommand } from "./screen-command.ts";
 
 export interface ScreenDialogRow { n: number; label: string; persistent: boolean; deny: boolean; /** 글을 적는 줄(Claude 질문 창의 'Type something.' 등). */ input: boolean }
 export interface ScreenDialog {
@@ -11,8 +12,12 @@ export interface ScreenDialog {
   /** 지금 골라진 번호. 선택지를 못 읽었으면 null. */
   selected: number | null;
   tool: string | null;
-  /** 화면에서 확실히 읽은 명령 전문. 줄이 화면 끝에서 접혔을 수 있으면 null. */
+  /** 화면에서 확실히 읽은 명령 전문. 접힌 줄을 어디서 이을지 모르면 null. */
   command: string | null;
+  /** 0.4.0: 창에 적힌 명령이 뜻할 수 있는 글들(첫째가 가장 그럴듯하다). 카드의 설명을 만드는 데만 쓴다. 명령 창이 아니면 []. */
+  readings: string[];
+  /** 0.4.0: 파일을 고치거나 만드는 창이 말하는 파일. 창의 두 곳이 같은 파일을 가리킬 때만 있다. */
+  path: string | null;
   description: string | null;
   /** 창의 일부가 보이지 않는다(위가 화면 밖이거나, 창이 접었거나, 카드에 다 싣지 못하거나, 어디까지가 창·명령인지 확실하지 않다). */
   truncated: boolean;
@@ -131,16 +136,46 @@ function dialogStart(lines: string[], first: number, provider: CoreProvider, wid
   return { start: start + 1, sure: below(start).trim() === "Bash command" ? count === 2 : count === 0 || count === 2 };
 }
 
-function claudeDetails(block: string[], width: number): { command: string | null; description: string | null } {
+type Details = Pick<ScreenDialog, "command" | "readings" | "path" | "description">;
+const NO_DETAILS: Details = { command: null, readings: [], path: null, description: null };
+/** '~ 만들까요?' 물음이 말하는 파일과, 창 머리에 적힌 경로가 같으면 그 경로. */
+function askedPath(shown: string | null, question: string[]): string | null {
+  const asked = question.map(line => /^\s*Do you want to (?:create|overwrite|make this edit to|edit) (\S.*)\?$/.exec(line)?.[1]).find(Boolean);
+  return shown && asked && (shown === asked || shown.endsWith(`/${asked}`)) ? shown : null;
+}
+/** Antigravity CLI 의 창(1.5.14 실측): 'Requesting permission for:' 아래 세 칸 들여쓴 명령, 파일 창은 `경로  +더한 줄 -뺀 줄`. */
+function geminiDetails(block: string[], width: number, rows: number): Details {
+  const title = block[0]!.trim(), body = block.slice(2, rows);
+  if (TOOLS[title] === "run_command") {
+    const at = body.findIndex(line => /^Requesting permission for:$/.test(line.trim())), end = body.findLastIndex(line => /^\S.*\?$/.test(line));
+    const lines = at < 0 || end <= at ? [] : body.slice(at + 1, end);
+    // 들여쓰지 않은 줄이 끼어 있으면 어디까지가 명령인지 모른다.
+    return lines.some(line => line.trim() && !/^ {3}/.test(line)) ? NO_DETAILS : { ...NO_DETAILS, readings: plainCommand(lines.map(line => line.slice(3)), lines, width).readings };
+  }
+  if (TOOLS[title] !== "Write" && TOOLS[title] !== "edit_file") return NO_DETAILS;
+  const first = body.find(line => line.trim()) ?? "";
+  return { ...NO_DETAILS, path: Bun.stringWidth(first) < width - 4 ? /^(\S.*?)\s{2,}(?:\+\d+|-\d+)(?:\s[+-]\d+)?$/.exec(first)?.[1] ?? null : null };
+}
+/** Codex 의 `$ 명령` 자리(빈 줄까지). */
+function codexDetails(block: string[], width: number, rows: number): Details {
+  const at = block.findIndex((line, i) => i < rows && /^\s*\$ \S/.test(line)), end = block.findIndex((line, i) => i > at && !line.trim());
+  if (at < 0 || end < 0 || end > rows) return NO_DETAILS;
+  const lines = block.slice(at, end);
+  return { ...NO_DETAILS, readings: plainCommand(lines.map((line, i) => i ? line.replace(/^\s{2,4}/, "") : line.replace(/^\s*\$ /, "")), lines, width).readings };
+}
+
+function claudeDetails(block: string[], width: number): Details {
   const edge = (line: string) => spans(line, width, DASHED);
   const top = block.findIndex(edge), bottom = block.findIndex((line, i) => i > top && edge(line));
-  if (top < 1 || bottom <= top + 1) return { command: null, description: null };
+  if (top < 1 || bottom <= top + 1) return NO_DETAILS;
   const description = block.slice(1, top).map(line => line.trim()).filter(line => line && !/^Tip:/.test(line)).join(" ") || null;
-  if (block[0]!.trim() !== "Bash command") return { command: null, description: null };
-  const body = block.slice(top + 1, bottom);
-  // 화면 너비에 닿은 줄은 접힌 것일 수 있다. 어디서 끊겼는지 모르므로 전문이라고 하지 않는다.
-  if (body.some(line => Bun.stringWidth(line) >= width - 4)) return { command: null, description };
-  return { command: body.map(line => line.replace(/^\s?[│┃] ?|^ /, "")).join("\n").trim() || null, description };
+  const title = block[0]!.trim();
+  if (title !== "Bash command") {
+    // 파일 창은 제목 아래 한 줄이 그 파일이다(2.1.331 실측).
+    const shown = TOOLS[title] === "Write" || TOOLS[title] === "Edit" ? block.slice(1, top).filter(line => line.trim()) : [];
+    return { ...NO_DETAILS, path: shown.length === 1 && Bun.stringWidth(shown[0]!) < width - 4 ? askedPath(shown[0]!.trim(), block.slice(bottom + 1)) : null };
+  }
+  return { ...claudeCommand(block.slice(top + 1, bottom), width), path: null, description };
 }
 
 /**
@@ -173,14 +208,15 @@ export function screenDialog(screen: string, provider: CoreProvider, cols?: numb
     // 아는 제목으로 시작을 찾지 못하면 화면 전체를 창으로 본다. 카드에 다 싣지 못하면 다 보이지 않는 창이다.
     const { start, sure } = dialogStart(lines, lines.length, provider, width), head = lines.slice(start).find(line => line.trim()) ?? "";
     const all = sure && (TOOLS[head.trim()] || QUESTION_HEAD.test(head)) ? lines.slice(start) : lines, block = all.slice(-SCREEN_DIALOG_LINES);
-    return { text: block.join("\n"), rows: [], selected: null, tool: null, command: null, description: null, truncated: all.length > SCREEN_DIALOG_LINES,
+    return { text: block.join("\n"), rows: [], selected: null, tool: null, ...NO_DETAILS, truncated: all.length > SCREEN_DIALOG_LINES,
       multi: all.filter(line => CHECK.test(line.replace(/^\s*(?:[│┃]\s*)?(?:[❯›>]\s*)?(?:\d{1,2}\.\s+)?/, ""))).length >= 2,
       closesInSec: autoBlockSeconds(block, provider, width), key: fingerprintKey(block, provider, width) };
   }
   const { start, sure } = dialogStart(lines, rows[0]!.at, provider, width);
   let block = lines.slice(start);
   while (block.length && !block[0]!.trim()) block = block.slice(1);
-  const { command, description } = provider === "claude" && sure ? claudeDetails(block, width) : { command: null, description: null };
+  const above = lines.slice(start, rows[0]!.at), list = block.length - (lines.length - start) + above.length;
+  const { command, readings, path, description } = !sure ? NO_DETAILS : provider === "claude" ? claudeDetails(block, width) : provider === "gemini" ? geminiDetails(block, width, list) : codexDetails(block, width, list);
   return {
     text: block.join("\n"),
     rows: rows.map(row => {
@@ -190,7 +226,7 @@ export function screenDialog(screen: string, provider: CoreProvider, cols?: numb
       return { n: row.n, label, persistent, deny: !persistent && DENY.test(label), input: INPUT.test(label) };
     }),
     selected: rows.find(row => row.selected)!.n,
-    tool: sure ? TOOLS[block[0]!.trim()] ?? null : null, command, description,
+    tool: sure ? TOOLS[block[0]!.trim()] ?? null : null, command, readings, path, description,
     truncated: !sure || block.some(line => FOLDED.test(line) || provider === "gemini" && line.endsWith("…")) || command === null && block.length > SCREEN_DIALOG_LINES,
     multi: rows.some(row => CHECK.test(row.label)),
     closesInSec: autoBlockSeconds(block, provider, width),

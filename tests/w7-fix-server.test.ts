@@ -49,10 +49,11 @@ async function codexAtWork(t: CoreEnv, name = "서버 점검"): Promise<{ m: Mem
   const m = await t.orch.createMember(t.project.id, { name, cli: "codex" });
   t.core.setScreen(m.id, CODEX_IDLE);
   t.core.setDirectives("@fake:hold");
+  const working = t.watchWorking(m.id);
   await t.orch.assign(t.project.id, m.handle, { text: "긴 명령을 돌리고 보고하세요" });
   const turn = await t.waitFor("첫 턴", () => t.core.turns(m.id)[0]);
   t.core.setDirectives("");
-  await t.waitFor("일하는 중", () => lastRun(t, m.id)?.phase === "running" && !!lastRun(t, m.id)?.lastProgressAt && t.member(m.id).status === "working");
+  await t.waitFor("일하는 중", () => lastRun(t, m.id)?.phase === "running" && working() && !!lastRun(t, m.id)?.startedAt && t.member(m.id).status === "working");
   return { m: t.member(m.id), prompt: turn.prompt };
 }
 /** Codex 가 그 세션에 남긴 rollout(턴은 열린 채). 끝은 시험이 덧붙인다. */

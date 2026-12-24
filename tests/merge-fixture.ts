@@ -15,6 +15,7 @@ import { PushStore } from "../server/push/store.ts";
 import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from "../server/runner/types.ts";
 import { Store } from "../server/store.ts";
 import { spawnGit, WorktreeGit, type GitSpawn } from "../server/worktrees.ts";
+import { GIT_PATH } from "./fixtures/git-path.ts";
 
 const GiB = 1024 ** 3;
 export class FakeRunner implements Runner {
@@ -50,7 +51,7 @@ export const until = async (cond: () => boolean, label: string, ms = 15_000) => 
   while (!cond()) { if (Date.now() > end) throw new Error(`${label} 시간 초과`); await Bun.sleep(5); }
 };
 export function git(dir: string, ...args: string[]): { code: number; out: string } {
-  const r = Bun.spawnSync(["git", "-C", dir, "-c", "core.quotePath=false", ...args], { env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", dir, "-c", "core.quotePath=false", ...args], { env: { PATH: GIT_PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
   return { code: r.exitCode, out: `${r.stdout.toString()}${r.stderr.toString()}`.trim() };
 }
 export function ok(dir: string, ...args: string[]): string {
@@ -98,7 +99,7 @@ export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?
   const runner = new FakeRunner();
   runner.store = store;
   store.patchSettings({ backend: "core" });
-  const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1", GIT_CONFIG_NOSYSTEM: "1", HOME: home };
+  const worktreeEnv: NodeJS.ProcessEnv = { PATH: GIT_PATH, IAMCEO_WORKTREE_WRITES: "1", GIT_CONFIG_NOSYSTEM: "1", HOME: home };
   const worktreeGit = new WorktreeGit({ env: worktreeEnv, spawn: opts.spawn ?? spawnGit, log: () => {} });
   const orch: Orchestrator = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, mergeTurnWaitMs: opts.turnWaitMs ?? 0 },
     worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit, ...(opts.githubEnv ? { githubEnv: opts.githubEnv(home) } : {}) });

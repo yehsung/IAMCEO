@@ -17,7 +17,7 @@ import { providerLaunch } from "../server/runner/providers.ts";
 import type { RunnerMember, StartOpts } from "../server/runner/types.ts";
 import { noteDigest, secretaryBook } from "../server/secretary-book.ts";
 import { ApiError } from "../server/store.ts";
-import { ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
+import { ownerSays, secretaryOn, started, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
 
 const codeOf = async (run: () => Promise<unknown> | unknown): Promise<string | null> => {
   try { await run(); return null; } catch (e) { return e instanceof ApiError ? e.code ?? null : String(e); }
@@ -196,7 +196,7 @@ async function asked(title = "환불 정책") {
   const t = await secretaryOn();
   const worker = await withWorker(t);
   const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title, options: [{ k: "a", label: "전액 환불" }, { k: "b", label: "부분 환불" }], rec: "a" });
-  await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${decision.id}`)), "비서가 결재 소식을 받음");
+  await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${decision.id}`)), "비서가 결재 소식을 받음");
   t.runner.end(t.secretary.id);
   return { ...t, worker, decision };
 }

@@ -8,7 +8,7 @@ import type { Decision, Member } from "../shared/types.ts";
 import { formatItemsAnswer, isHold, itemNumbers, legacyShape, numberItems, partialAnswerOf, partialRef, riskyItem } from "../server/decision-items.ts";
 import { ApiError } from "../server/store.ts";
 import { checksOn, refused } from "./checks-fixture.ts";
-import { httpApi, ownerSays, secretaryOn, until, withWorker } from "./secretary-fixture.ts";
+import { httpApi, ownerSays, secretaryOn, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
 
 const ITEMS = [
   { title: "첫 화면 색", options: [{ k: "a", label: "파랑" }, { k: "b", label: "초록", desc: "봄 느낌" }], rec: "a", rec_reason: "로고와 맞습니다" },
@@ -238,7 +238,7 @@ describe("비서가 대표 말을 항목별 답으로 옮기기", () => {
 
   test("비서가 보는 소식과 판에 항목 번호·선택지 키·추천이 실린다", async () => {
     const t = await asked([ITEMS[0]!, DEPLOY]);
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${t.decision.id}`)), "비서 소식");
+    await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${t.decision.id}`)), "비서 소식");
     const news = t.runner.textsTo(t.secretary.id).find(x => x.includes(`결재 #${t.decision.id}`))!;
     expect(news).toContain("항목 2개(decision_answer 의 items 로 항목마다 답한다): 1. 「첫 화면 색」 a 「파랑」(추천)/b 「초록」; 2. 「오늘 배포」 go 「올리기」(추천)/wait 「내일」 [되돌릴 수 없음");
     await t.answer({ items: [{ id: "1", choice: "b" }] });

@@ -210,7 +210,7 @@ describe("꺼짐", () => {
   }, 40_000);
 
   test("끄지 못하면 꺼졌다고 적지 않는다", async () => {
-    const f = await fixture();
+    const f = await fixture({ stop: { graceMs: 300, pollMs: 20 } });
     const { run } = await f.runs.start(f.worker, { name: "watch", command: "sleep 300", screen: false });
     const { systemProcesses } = await import("../server/process-tree.ts"), signal = systemProcesses.signal;
     systemProcesses.signal = () => { throw new Error("EPERM"); };

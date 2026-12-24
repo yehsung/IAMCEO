@@ -21,7 +21,7 @@ import { GEMINI_OWN_MCP_SERVERS, geminiMcpServerName, geminiOwnMcpServers, gemin
 import { writeGeminiToolHook } from "../server/runner/gemini-tool-hook.ts";
 import { readFileSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
+import { ownerSays, secretaryOn, started, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
 
 type On = Awaited<ReturnType<typeof secretaryOn>>;
 
@@ -246,7 +246,7 @@ describe("T07 취소하면 실제로 멈춘다", () => {
     expect(result.text).toBe(`요청 #${request.id} 를 취소했습니다. PM 에게 알렸습니다. 대표에게 짧게 답하세요`);
     t.runner.end(t.secretary.id);
     await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "알림", title: "디자인 작업을 멈췄습니다", requestId: request.id });
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식]") && x.includes("디자인 작업을 멈췄습니다")), "급한 소식");
+    await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식]") && x.includes("디자인 작업을 멈췄습니다")), "급한 소식");
     const news = t.runner.textsTo(t.secretary.id).find(x => x.includes("디자인 작업을 멈췄습니다"))!;
     // 0.3.1(T19, S2): 소식 줄의 값은 「」로 감싼다.
     expect(news).toContain(`PM 알림(알림): 「디자인 작업을 멈췄습니다」 (요청 #${request.id}, 취소한 요청의 정리)`);

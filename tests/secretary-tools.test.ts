@@ -10,7 +10,7 @@ import { CONDUCTOR_TOOLS, PM_TOOLS, SECRETARY_TOOLS, WORKER_TOOLS, type Member }
 import { listAgentTools } from "../server/agent-tools.ts";
 import { secretaryBook } from "../server/secretary-book.ts";
 import { withoutNewFeatures } from "./fixtures/capabilities.ts";
-import { ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
+import { ownerSays, secretaryOn, started, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
 
 const props = (tools: { name: string; inputSchema: unknown }[], name: string) =>
   Object.keys((tools.find(t => t.name === name)!.inputSchema as { properties: Record<string, unknown> }).properties);
@@ -130,7 +130,7 @@ describe("S8 비서 도구", () => {
     const worker = await withWorker(t);
     const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "환불 정책", detail: "카드 결제만 환불할지 정해야 합니다", group: "환불",
       options: [{ k: "a", label: "전액 환불", desc: "바로 돌려준다" }, { k: "b", label: "부분 환불" }], rec: "a" });
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${decision.id}`)), "비서가 결재 소식을 받음");
+    await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${decision.id}`)), "비서가 결재 소식을 받음");
     t.runner.end(t.secretary.id);
     const said = await ownerSays(t, "결제 페이지에 환불 버튼을 넣어 주세요");
     const { request } = await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id], note: "환불 버튼 추가" });
@@ -193,7 +193,7 @@ describe("S8 비서 도구", () => {
     const t = await secretaryOn();
     const worker = await withWorker(t);
     const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "환불 정책", options: [{ k: "a", label: "전액 환불" }, { k: "b", label: "부분 환불" }], rec: "a" });
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${decision.id}`)), "비서가 결재 소식을 받음");
+    await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).some(x => x.includes(`결재 #${decision.id}`)), "비서가 결재 소식을 받음");
     t.runner.end(t.secretary.id);
     const said = await ownerSays(t, "전액 환불로 해 주세요");
     expect(await t.call(t.secretary, "decision_answer", { decision_id: decision.id, choice: "a" })).toMatchObject({ isError: true, text: expect.stringContaining("source_message_id") });
@@ -226,7 +226,7 @@ describe("S8 비서 도구", () => {
     expect(t.store.requireMessage(messageId)).toMatchObject({ channel: "team", memberId: t.pm.id, kind: "완료", title: "환불 버튼을 넣었습니다" });
     expect(t.orch.ownerRequest(t.project.id, request.id).stage).toBe("done");
     // 요청의 끝은 급한 소식이라 창을 기다리지 않고 곧바로 비서에게 간다.
-    await until(() => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식] 1건") && x.includes(`요청 #${request.id}`) && x.includes(" 끝 — ")), "완료 소식이 바로 감");
+    await untilUrgent(t, () => t.runner.textsTo(t.secretary.id).some(x => x.includes("[소식] 1건") && x.includes(`요청 #${request.id}`) && x.includes(" 끝 — ")), "완료 소식이 바로 감");
     expect(secretaryBook(t.store).openWindow(t.project.id)).toBeNull();
 
     const off = await started();

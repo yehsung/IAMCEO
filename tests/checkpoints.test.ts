@@ -468,15 +468,16 @@ test("서버가 죽는 순간마다: 별도 프로세스를 강제로 끝내고 
     await swapFiles(new WorktreeGit(), ${JSON.stringify(dir)}, "kill-test", JSON.parse(await Bun.file(${JSON.stringify(list)}).text())); console.log("끝");`);
   let partly = 0;
   // 임시 파일을 쓰는 동안(temp)과 하나씩 바꾸는 동안(swap)에 죽인다. 바꾸는 일은 몇십 ms 라 첫 파일이 바뀐 것을 보자마자 죽인다.
-  for (const [phase, wait] of [["temp", 0], ["temp", 50], ["swap", 0], ["swap", 0], ["swap", 2], ["swap", 4], ["swap", 8], ["swap", 1_000]] as const) {
+  // 마지막(null)은 죽이지 않고 스스로 끝나기를 기다린다: 몇 초를 정해 두면 부하가 걸렸을 때 다 바꾸기 전에 죽인다.
+  for (const [phase, wait] of [["temp", 0], ["temp", 50], ["swap", 0], ["swap", 0], ["swap", 2], ["swap", 4], ["swap", 8], ["swap", null]] as const) {
     const child = Bun.spawn([process.execPath, script], { stdout: "ignore", stderr: "ignore" });
     const began = () => phase === "temp" ? readdirSync(join(dir, "f")).some(n => n.startsWith(".iamceo-restore-")) : readFileSync(join(dir, "f/0.txt"), "utf8") === "앞 0";
     while (child.exitCode === null && !began()) await Bun.sleep(0);
-    if (wait) await Bun.sleep(wait);
-    child.kill("SIGKILL"); await child.exited;
+    if (wait === null) expect(await child.exited).toBe(0);
+    else { if (wait) await Bun.sleep(wait); child.kill("SIGKILL"); await child.exited; }
     const now = files(dir), swapped = Object.keys(after).filter(path => path.startsWith("f/") && now[path] === before[path]).length;
     if (swapped > 0 && swapped < 300) partly++;
-    if (wait === 1_000) expect(swapped).toBe(300);
+    if (wait === null) expect(swapped).toBe(300);
     t.db.query("INSERT OR REPLACE INTO restores VALUES ('kill-test', ?, ?, ?, 't', ?, 'running', 1, NULL)").run(t.project.id, item!.id, dir, JSON.stringify({ member: member.id, files: swaps }));
     await t.orch.checkpoints.recover();
     expect(files(dir)).toEqual(after);

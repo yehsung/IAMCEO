@@ -27,9 +27,15 @@ function sandbox() {
     const result = Bun.spawnSync(["/bin/bash", join(root, "scripts", name), ...args], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, TMPDIR: dir, ...extra }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     return { code: result.exitCode, output: result.stdout.toString() + result.stderr.toString() };
   };
+  /** 기다리는 시간이 긴 것 여럿을 나란히 돌릴 때. */
+  const runAsync = async (name: string, args: string[], extra: Record<string, string> = {}) => {
+    const child = Bun.spawn(["/bin/bash", join(root, "scripts", name), ...args], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, TMPDIR: dir, ...extra }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const [out, error, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    return { code, output: out + error };
+  };
   const ran = () => existsSync(join(dir, "ran.log")) ? readFileSync(join(dir, "ran.log"), "utf8") : "";
   const tree = () => (readdirSync(dir, { recursive: true }) as string[]).filter(path => !path.includes(".git/")).sort();
-  return { dir, bin, home, script, put, run, ran, tree };
+  return { dir, bin, home, script, put, run, runAsync, ran, tree };
 }
 
 function liveFixture() {
@@ -156,39 +162,44 @@ test("deploy-live: 백업이 정한 시간 안에 끝나지 않으면 만들다 
   expect(f.ran()).not.toContain("launchctl kickstart");
 });
 
-/** 진짜로 실행해 보는 틀: 서비스는 가짜 launchctl 이 띄우는 작은 health 서버다. body 는 그 서버의 답(version)과 살아 있는 초. */
-function deployed(serves: { version: string; seconds: number }) {
+/** 진짜로 실행해 보는 틀: 서비스는 가짜 launchctl 이 띄우는 작은 health 서버다. body 는 그 서버의 답(version)과 처음 답한 뒤 살아 있는 초.
+ * 뜨는 데 걸리는 시간은 세지 않는다(부하가 걸리면 몇 초가 된다). up 이면 launchctl 이 그 서버가 뜬 뒤에 돌아온다: 끝까지 기다려야 하는 판에서 wait 를 짧게 둔다. */
+function deployed(serves: { version: string; seconds: number; wait: number; up?: boolean }) {
   const f = liveFixture(), port = 20_000 + Math.floor(Math.random() * 20_000);
   f.put(join(f.data, "config.json"), JSON.stringify({ port }));
   f.put(join(f.dir, "serve.py"), `import http.server, sys, threading, os
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        global answered
+        if not answered: answered = True; threading.Timer(${serves.seconds}, lambda: os._exit(0)).start()
         self.send_response(200); self.end_headers(); self.wfile.write(b'{"ok":true,"version":"${serves.version}"}')
     def log_message(self, *a): pass
-threading.Timer(${serves.seconds}, lambda: os._exit(0)).start()
-http.server.ThreadingHTTPServer(("127.0.0.1", ${port}), H).serve_forever()
+answered = False
+threading.Timer(120, lambda: os._exit(0)).start()
+server = http.server.ThreadingHTTPServer(("127.0.0.1", ${port}), H)
+open("${f.dir}/up", "w").close()
+server.serve_forever()
 `);
   for (const name of ["cp", "mkdir", "rm"]) f.script(name, `exec /bin/${name} "$@"`);
   f.script("sqlite3", SQLITE);
-  f.script("launchctl", `case "$1" in kickstart) nohup /usr/bin/python3 "${f.dir}/serve.py" >/dev/null 2>&1 & ;; print) echo "	job state = running" ;; esac`);
+  f.script("launchctl", `case "$1" in kickstart) nohup /usr/bin/python3 "${f.dir}/serve.py" >/dev/null 2>&1 & ${serves.up ? `for i in $(seq 600); do [ -e "${f.dir}/up" ] && break; sleep 0.1; done ` : ""};; print) echo "	job state = running" ;; esac`);
   f.script("curl", `printf '200 0.001s  '`);
   // 이 데이터 폴더의 엔진은 그대로고, 그 사이 다른 폴더의 시험 엔진 하나가 꺼진다.
   f.script("lsof", `case "$*" in *${f.data}/run/core*) echo ${process.pid} ;; esac`);
   f.script("pgrep", `[ -e "${f.dir}/seen" ] || { : > "${f.dir}/seen"; echo ${process.pid}; }`);
-  return f.run("deploy-live.sh", [f.old, "next"], { IAMCEO_DEPLOY_WAIT: "4", IAMCEO_DEPLOY_WATCH: "3" });
+  return f.runAsync("deploy-live.sh", [f.old, "next"], { IAMCEO_DEPLOY_WAIT: `${serves.wait}`, IAMCEO_DEPLOY_WATCH: "3" });
 }
 
-test("deploy-live: 새 판이 준비돼 계속 답할 때만 성공이다. 늦게 죽는 판과 다른 판이 답하는 것은 실패로 끝난다", () => {
-  const good = deployed({ version: "0.9.1", seconds: 12 });
+test("deploy-live: 새 판이 준비돼 계속 답할 때만 성공이다. 늦게 죽는 판과 다른 판이 답하는 것은 실패로 끝난다", async () => {
+  // 셋 다 기다리는 시간이 거의 전부다. 저마다 다른 폴더와 포트라 나란히 돌린다.
+  const [good, late, other] = await Promise.all([deployed({ version: "0.9.1", seconds: 30, wait: 60 }), deployed({ version: "0.9.1", seconds: 1.5, wait: 60 }), deployed({ version: "0.9.0", seconds: 30, wait: 2, up: true })]);
   expect(good.code, good.output).toBe(0);
   expect(good.output).toContain("응답 0.9.1");
   expect(good.output).toContain("하루 넘게 쉰 팀장은 저절로 잠듭니다");
   expect(good.output).toContain("비서 모드 PM과 비서, 본사 AI는 새 도구를 받으러 쉬는 때 한 번 다시 열리고");
   expect(good.output).toContain("비서 모드 PM과 비서, 본사 AI는 새 판의 도구를 쥐고 있어");
-  const late = deployed({ version: "0.9.1", seconds: 2.5 });
   expect(late.code, late.output).toBe(1);
   expect(late.output).toContain("뜬 뒤에 서버가 멈췄습니다");
-  const other = deployed({ version: "0.9.0", seconds: 8 });
   expect(other.code, other.output).toBe(1);
   expect(other.output).toContain("다른 판 0.9.0");
 }, 90_000);

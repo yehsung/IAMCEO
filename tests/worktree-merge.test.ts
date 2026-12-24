@@ -19,6 +19,7 @@ import type { Runner, RunnerEvent, RunnerMember, SendResult, StartOpts } from ".
 import { ApiError, Store } from "../server/store.ts";
 import { spawnGit, WorktreeGit, type GitSpawn } from "../server/worktrees.ts";
 import { withoutNewFeatures } from "./fixtures/capabilities.ts";
+import { GIT_PATH } from "./fixtures/git-path.ts";
 
 const GiB = 1024 ** 3;
 // 진짜 git 과 펌프를 여러 번 돌리는 시험이라 기본 5초보다 길게 둔다.
@@ -62,7 +63,7 @@ const until = async (cond: () => boolean, label: string, ms = 15_000) => {
 
 /** 임시 저장소에서만 git 을 부른다. */
 function git(dir: string, ...args: string[]): { code: number; out: string } {
-  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: GIT_PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
   return { code: r.exitCode, out: `${r.stdout.toString()}${r.stderr.toString()}`.trim() };
 }
 function ok(dir: string, ...args: string[]): string {
@@ -100,7 +101,7 @@ function setup(opts: { repo?: string; spawn?: GitSpawn; timings?: { mergeTurnWai
   const runner = new FakeRunner();
   runner.store = store;
   store.patchSettings({ backend: "core" });
-  const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1" };
+  const worktreeEnv: NodeJS.ProcessEnv = { PATH: GIT_PATH, IAMCEO_WORKTREE_WRITES: "1" };
   const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10, ...opts.timings },
     worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit: new WorktreeGit({ env: worktreeEnv, ...(opts.spawn ? { spawn: opts.spawn } : {}) }) });
   closers.push(() => orch.shutdown());
@@ -499,7 +500,7 @@ describe("반영(W11, §12-1)", () => {
     const merge = () => {
       t.store.patchWorktree(wt.id, { mergeStartedAt: Date.now(), mergeTarget: T, mergeBaseBefore: B });
       return Bun.spawn(["git", "-C", t.work, "merge", "--no-ff", "--no-edit", "-m", "merge", T], {
-        env: { PATH: "/usr/bin:/bin", HOME: t.work, GIT_CONFIG_NOSYSTEM: "1" }, stdout: "ignore", stderr: "ignore", detached: true });
+        env: { PATH: GIT_PATH, HOME: t.work, GIT_CONFIG_NOSYSTEM: "1" }, stdout: "ignore", stderr: "ignore", detached: true });
     };
     const staged = () => git(t.work, "diff", "--cached", "--name-only").out;
     const reverted = () => leadTexts(t, t.lead.id).split("반영 중 서버가 다시 켜져 본판을 되돌렸다").length - 1;

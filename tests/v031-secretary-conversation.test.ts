@@ -20,7 +20,7 @@ import { CoreError } from "../server/runner/core-client.ts";
 import { projectRules } from "../server/project-rules.ts";
 import { providerLaunch } from "../server/runner/providers.ts";
 import type { RunnerMember, StartOpts } from "../server/runner/types.ts";
-import { ownerSays, secretaryOn, started, until, withWorker } from "./secretary-fixture.ts";
+import { ownerSays, secretaryOn, started, until, untilUrgent, withWorker } from "./secretary-fixture.ts";
 
 type On = Awaited<ReturnType<typeof secretaryOn>>;
 type T = Awaited<ReturnType<typeof started>>;
@@ -144,7 +144,9 @@ describe("C2 모으기", () => {
     test("비서가 막 답한 뒤 온 글: 꼬리를 0.4초에 끊어, 멈춤 0.9초를 더해도 예전(1.9초)보다 먼저 들어간다", async () => {
       const t = await live();
       await quiet(t);
-      t.runner.interrupt = async member => { setTimeout(() => t.runner.end(member.id), 900); };
+      // 멈춤에 실제로 걸린 시간은 빼고 0.9초로 친다: 부하가 걸리면 가짜 멈춤의 타이머가 늦어 몇 밀리초 차이로 떨어졌다.
+      let stopping = 0, stopMs = 0;
+      t.runner.interrupt = async member => { const from = Date.now(); stopping++; setTimeout(() => { stopMs += Date.now() - from; t.runner.end(member.id); }, 900); };
       const asked = await t.orch.sendUserMessage(t.project.id, { text: "안녕하세요" });
       await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${asked.id}`)) && t.runner.isBusy(t.secretary.id), "비서가 받음");
       await tool(t, t.secretary, "post", { kind: "진행", title: "안녕하세요. 무엇을 도와드릴까요?" });
@@ -152,7 +154,8 @@ describe("C2 모으기", () => {
       await until(() => textsTo(t, t.secretary.id).some(x => x.includes(`#${next.id}`)), "다음 글을 받음", 5_000);
       const waited = Date.now() - at;
       expect(waited).toBeGreaterThanOrEqual(1_200);
-      expect(waited).toBeLessThan(1_850);
+      expect(stopping).toBe(1);
+      expect(waited - stopMs + 900).toBeLessThan(1_850);
       expect(secretaryMessages(t).filter(m => m.replyTo === asked.id)).toHaveLength(1);
     }, SLOW);
   });
@@ -880,7 +883,8 @@ describe("C4 소식 창·급함·겹침 막기·잇기", () => {
     const window = secretaryBook(t.store).openWindow(t.project.id)!;
     expect(Date.parse(window.closesAt!) - Date.now()).toBeLessThanOrEqual(DIGEST_ACTIVE_WINDOW_MS);
     // 대화 중이 아니면 120초 창이다(대표 칸 글이 5분보다 오래됐다고 보는 시각).
-    expect(digestDue(t.store, t.project.id, false, Date.now() + 6 * 60_000)).toBe(Date.now() + 6 * 60_000 + DIGEST_WINDOW_MS);
+    const later = Date.now() + 6 * 60_000;
+    expect(digestDue(t.store, t.project.id, false, later)).toBe(later + DIGEST_WINDOW_MS);
   }, SLOW);
 
   test("급함: PM 의 완료 알림(요청 없어도)·결재 단 알림은 3초 창, 그 밖의 알림은 모아 둔다(0.3.4). 닫는 때에 맞춘 타이머가 보낸다", async () => {
@@ -906,7 +910,7 @@ describe("C4 소식 창·급함·겹침 막기·잇기", () => {
     const worker = await withWorker(t);
     const { decision } = await t.orch.registerAsk(t.store.requireMember(worker.id), { title: "로고 색", detail: "초록과 파랑 가운데 고릅니다. 대표님만 아시는 가게 색이 있으면 메모로",
       options: [{ k: "a", label: "초록", desc: "가게 간판과 같음" }, { k: "b", label: "메모에 적은 색", needsNote: true }], rec: "a" });
-    await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건")), "결재 소식");
+    await untilUrgent(t, () => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건")), "결재 소식");
     const news = textsTo(t, t.secretary.id).find(x => x.includes("[소식] 1건"))!;
     expect(news).toContain(`결재 #${decision.id} 「로고 색」 — 「결제 연동」 선택지: a 「초록」(추천: 「가게 간판과 같음」), b 「메모에 적은 색」 메모가 필요한 선택지: b 내용: 「초록과 파랑 가운데 고릅니다. 대표님만 아시는 가게 색이 있으면 메모로」`);
     endWith(t, t.secretary.id, "로고 색을 정해 주셔야 해요. 초록을 추천해요.");
@@ -951,7 +955,7 @@ describe("C4 소식 창·급함·겹침 막기·잇기", () => {
     t.runner.end(t.secretary.id);
     await until(() => t.runner.isBusy(t.pm.id), "PM 받음");
     await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "환불 버튼 넣었습니다", requestId: request.id });
-    await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건") && x.includes(request.id)), "끝 소식");
+    await untilUrgent(t, () => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식] 1건") && x.includes(request.id)), "끝 소식");
     endWith(t, t.secretary.id, "끝났어요. 환불 버튼을 넣었어요.");
     await until(() => secretaryMessages(t).some(m => m.body === "끝났어요. 환불 버튼을 넣었어요."), "비서 글");
     const answer = secretaryMessages(t).find(m => m.body === "끝났어요. 환불 버튼을 넣었어요.")!;
@@ -971,7 +975,7 @@ describe("C4 소식 창·급함·겹침 막기·잇기", () => {
     expect(secretaryMessages(t).find(m => m.body === "네, 맡겼어요.")!.kind).toBe("답변");
     await until(() => t.runner.isBusy(t.pm.id), "PM 받음");
     await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "막힘", title: "로그인 서버 열쇠가 없어 멈췄습니다", requestId: request.id });
-    await until(() => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식]") && x.includes("열쇠가 없어")), "막힘 소식");
+    await untilUrgent(t, () => t.runner.isBusy(t.secretary.id) && textsTo(t, t.secretary.id).some(x => x.includes("[소식]") && x.includes("열쇠가 없어")), "막힘 소식");
     endWith(t, t.secretary.id, "로그인 서버 열쇠가 없어 멈췄어요. 열쇠를 주시면 이어 갈게요.");
     await until(() => secretaryMessages(t).some(m => m.body.startsWith("로그인 서버 열쇠가 없어")), "막힘 답");
     const blocked = secretaryMessages(t).find(m => m.body.startsWith("로그인 서버 열쇠가 없어"))!;

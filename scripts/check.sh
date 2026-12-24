@@ -58,20 +58,23 @@ report() {
   printf '%s\n' "$1"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY" || true; fi
 }
-# With arguments: one bun process for the named files. Without: every file in its own process, IAMCEO_TEST_JOBS (default 4)
-# at a time; a failed file is re-run once and reported as FLAKY or FAILED (scripts/run-test-files.ts has the rules).
+# With arguments: one bun process for the named files, with the same per-test limit as the full run (a file must not pass
+# there and time out when it is run by itself). IAMCEO_TEST_EACH=1 runs the named files the way the full run does.
+# Without arguments: every file in its own process, IAMCEO_TEST_JOBS (default 4) at a time; a failed file is re-run once
+# and reported as FLAKY or FAILED (scripts/run-test-files.ts has the rules).
 # The runner is waited for in the background so that a signal reaches cleanup at once, and cleanup stops the runner,
 # which stops every file it is running.
 server() {
-  if [ "$#" -gt 0 ]; then
-    bun test "$@"
+  if [ "$#" -gt 0 ] && [ "${IAMCEO_TEST_EACH:-0}" != 1 ]; then
+    bun test --timeout="${IAMCEO_TEST_TIMEOUT_MS:-30000}" "$@"
     return
   fi
+  [ "$#" -gt 0 ] || set -- tests/*.test.ts
   local code=0
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
-  IAMCEO_CHECK_ROOT="$CHECK_ROOT" bun scripts/run-test-files.ts tests/*.test.ts &
+  IAMCEO_CHECK_ROOT="$CHECK_ROOT" bun scripts/run-test-files.ts "$@" &
   server_child=$!
   wait "$server_child" || code=$?
   server_child=""

@@ -34,6 +34,19 @@ function fixture() {
 }
 const names = (path: string) => { const db = new Database(path, { readonly: true }); try { return db.query<{ id: string }, []>("SELECT id FROM projects ORDER BY id").all().map(row => row.id); } finally { db.close(); } };
 
+/**
+ * 잠긴 DB 를 SQLite 가 기다리는 시간(운영 0.25초)만 짧게 한다. 이 Mac 에서는 SQLite 의 짧은 쉼이 길어져 0.25초가 1.5초쯤 되고, 다섯 번이면 8초다.
+ * 운영 값을 그대로 청했는지는 돌려준 목록으로 본다.
+ */
+function shortBusyWait(): { asked: string[]; restore: () => void } {
+  const asked: string[] = [], original = Database.prototype.exec;
+  const spy = spyOn(Database.prototype, "exec").mockImplementation(function (this: Database, sql: string, ...rest: never[]) {
+    if (sql.startsWith("PRAGMA busy_timeout")) { asked.push(sql); return original.call(this, "PRAGMA busy_timeout = 5"); }
+    return original.call(this, sql, ...rest);
+  } as typeof original);
+  return { asked, restore: () => spy.mockRestore() };
+}
+
 describe("DB 백업의 두 종류", () => {
   test("첫 사본은 통째로, 그다음은 복제로 담는다. WAL 에만 있던 글까지 들고 옆 파일이 없으며 라이브 DB 가 바뀌어도 그대로다", () => {
     const f = fixture();
@@ -110,9 +123,12 @@ describe("DB 백업의 두 종류", () => {
 
   test("다른 연결이 쓰는 중이면 기다렸다 물러나고, 만들다 만 파일을 남기지 않는다", () => {
     const f = fixture();
-    const target = join(f.runtime.dir, "copy.db");
-    f.db.exec("BEGIN IMMEDIATE");
-    try { expect(cloneDatabase(join(f.home, "iamceo.db"), target)).toBe(false); } finally { f.db.exec("ROLLBACK"); }
+    const target = join(f.runtime.dir, "copy.db"), busy = shortBusyWait();
+    try {
+      f.db.exec("BEGIN IMMEDIATE");
+      try { expect(cloneDatabase(join(f.home, "iamceo.db"), target)).toBe(false); } finally { f.db.exec("ROLLBACK"); }
+    } finally { busy.restore(); }
+    expect(busy.asked).toEqual(["PRAGMA busy_timeout = 250"]);
     expect(fs.readdirSync(f.runtime.dir).filter(name => name.startsWith("copy.db"))).toEqual([]);
     expect(cloneDatabase(join(f.home, "iamceo.db"), target)).toBe(true);
   }, 30_000);
@@ -120,6 +136,7 @@ describe("DB 백업의 두 종류", () => {
   test("쓰는 중이라 못 했을 때만 쉬고, 그 사이 새 글이 들어 다시 할 때는 바로 한다", () => {
     const f = fixture(), source = join(f.home, "iamceo.db"), wait = spyOn(Atomics, "wait").mockImplementation((() => "timed-out") as typeof Atomics.wait);
     const original = fs.statSync;
+    const busy = shortBusyWait();
     let left = 3;
     const stat = spyOn(fs, "statSync").mockImplementation(((path: string, options?: never) => path === `${source}-wal` && left-- > 0 ? { size: 1 } : original(path, options)) as typeof fs.statSync);
     try {
@@ -128,7 +145,7 @@ describe("DB 백업의 두 종류", () => {
       f.db.exec("BEGIN IMMEDIATE");
       expect(cloneDatabase(source, join(f.runtime.dir, "busy.db"))).toBe(false);
       expect(wait.mock.calls.map(call => call[3])).toEqual([50, 80, 110, 140]);
-    } finally { stat.mockRestore(); wait.mockRestore(); if (f.db.inTransaction) f.db.exec("ROLLBACK"); }
+    } finally { busy.restore(); stat.mockRestore(); wait.mockRestore(); if (f.db.inTransaction) f.db.exec("ROLLBACK"); }
   }, 30_000);
 
   test("서버가 계속 쓰는 동안 작업 스레드가 담아도 사본은 어느 한 순간의 온전한 DB 다", async () => {
@@ -141,7 +158,9 @@ describe("DB 백업의 두 종류", () => {
       const target = join(f.runtime.dir, `live-${round}.db`);
       let done = false;
       const job = runBackupTask({ op: "clone", source: join(f.home, "iamceo.db"), target }, { offload: true }).finally(() => { done = true; });
-      while (!done) { for (let i = 0; i < 20; i++) write(++n); await new Promise(resolve => setImmediate(resolve)); }
+      // 스무 번 몰아 쓰고 아주 잠깐 놓는다. 쉬지 않고 쓰면 잠금이 거의 비지 않아, 담기가 틈을 만나는 것이 운에 달리고 한 번에 몇 초씩 걸린다
+      // (운영은 그때 VACUUM INTO 로 넘어간다). 담는 동안 쓰기가 끼어드는 것은 그대로다.
+      while (!done) { for (let i = 0; i < 20; i++) write(++n); await Bun.sleep(1); }
       if (await job !== true) continue;
       taken++;
       expect(await runBackupTask({ op: "check", path: target, maxVersion: MIGRATIONS.length }, { offload: false })).toBe(MIGRATIONS.length);

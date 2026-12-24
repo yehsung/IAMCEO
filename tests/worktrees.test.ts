@@ -27,6 +27,7 @@ import { restoreBackup } from "../server/restore.ts";
 import { DISK_LOW_BYTES, SystemWatch } from "../server/system-watch.ts";
 import { Database } from "bun:sqlite";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
+import { GIT_PATH } from "./fixtures/git-path.ts";
 
 const GiB = 1024 ** 3;
 
@@ -73,7 +74,7 @@ const until = async (cond: () => boolean, label: string, ms = 15_000) => {
 
 /** 임시 저장소에서만 git 을 부른다. */
 function git(dir: string, ...args: string[]): { code: number; out: string } {
-  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: GIT_PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
   return { code: r.exitCode, out: `${r.stdout.toString()}${r.stderr.toString()}`.trim() };
 }
 function ok(dir: string, ...args: string[]): string {
@@ -116,7 +117,7 @@ function setup(opts: { writes?: "1" | "0" | null; repo?: string; free?: number; 
   const runner = new FakeRunner();
   runner.store = store;
   store.patchSettings({ backend: "core" });
-  const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin" };
+  const worktreeEnv: NodeJS.ProcessEnv = { PATH: GIT_PATH };
   if (opts.writes !== null) worktreeEnv.IAMCEO_WORKTREE_WRITES = opts.writes ?? "1";
   let free = opts.free ?? 200 * GiB;
   const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
@@ -1126,7 +1127,7 @@ describe("지우기·보관이 커밋·안의 저장소를 잃지 않는다(D9)"
       mkdirSync(join(src, `d${i}`), { recursive: true });
       for (let j = 0; j < 100; j++) writeFileSync(join(src, `d${i}`, `f${j}.js`), `${i}-${j}\n`);
     }
-    const g = new WorktreeGit({ env: { PATH: "/usr/bin:/bin" } });
+    const g = new WorktreeGit({ env: { PATH: GIT_PATH } });
     expect(await cloneTree(g, src, join(root, "a"), 30_000)).toBe(true);
     expect(readFileSync(join(root, "a", "d19", "f99.js"), "utf8")).toBe("19-99\n");
     expect(lstatSync(join(root, "a", "d0", "f0.js")).nlink).toBe(1);
@@ -1234,7 +1235,7 @@ describe("DB·지문 도움", () => {
 
   test("지문은 파일 단위(이미 무시된 폴더 안 새 파일을 드러냄), BUILD_DIRS 아래는 없음, 5000 넘으면 셀 수 없음", async () => {
     const repo = makeRepo();
-    const g = new WorktreeGit({ env: { PATH: "/usr/bin:/bin" } });
+    const g = new WorktreeGit({ env: { PATH: GIT_PATH } });
     const before = await ignoredFingerprint(g, repo);
     expect(Object.keys(before as object).sort()).toEqual([".env", ".env.example", "supabase/seed.sql"]);
     writeFileSync(join(repo, "supabase", "new.sql"), "select 9;\n");

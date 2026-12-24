@@ -22,6 +22,7 @@ import { ENGLISH_REPORT_RULE, flowPartsText, ROLE_PARTS } from "../server/roles.
 import { without, withoutNewFeatures } from "./fixtures/capabilities.ts";
 import { withoutLaterLines } from "./fixtures/later-secretary-lines.ts";
 import { compactSnapshot, captureOffSnapshot } from "./fixtures/worktree-off-snapshot.ts";
+import { GIT_PATH } from "./fixtures/git-path.ts";
 
 const GiB = 1024 ** 3;
 
@@ -71,7 +72,7 @@ const until = async (cond: () => boolean, label: string, ms = 15_000) => {
 };
 
 function git(dir: string, ...args: string[]): string {
-  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: "/usr/bin:/bin", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: { PATH: GIT_PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }, stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
   return r.stdout.toString().trim();
 }
@@ -104,7 +105,7 @@ function setup(opts: { claudeMd?: boolean; lang?: "ko" | "en" } = {}) {
   runner.store = store;
   runner.bins = { claudeBin: "/bin/echo", codexBin: "/bin/echo", geminiBin: "/bin/echo", contextHome: home };
   store.patchSettings({ backend: "core", ...(opts.lang ? { reportLanguage: opts.lang } : {}) });
-  const worktreeEnv: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", IAMCEO_WORKTREE_WRITES: "1" };
+  const worktreeEnv: NodeJS.ProcessEnv = { PATH: GIT_PATH, IAMCEO_WORKTREE_WRITES: "1" };
   const orch = new Orchestrator({ config, store, runners: new Map<Backend, Runner>([["core", runner]]), timings: { tickMs: 60_000, retryMs: 10, inputBusyRetryMs: 10 },
     worktreeEnv, disk: () => ({ freeBytes: 200 * GiB, totalBytes: 1000 * GiB }), worktreeGit: new WorktreeGit({ env: worktreeEnv }) });
   closers.push(() => orch.shutdown());

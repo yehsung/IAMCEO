@@ -152,6 +152,31 @@ describe("만들기", () => {
     expect((await t.create(said, soon)).schedule.id).not.toBe(two.schedule.id);
   });
 
+  test("같은 글의 겹치는 말로 같은 때에 다시 만들면 하나다. 말이 더 넓으면 그 예약을 넓힌다", async () => {
+    const t = await world(), body = `${DAY}. 단, 주말 매출은 빼 줘. 로그인 화면은 지금 고쳐 줘`, said = await t.say(body), all = () => t.book.list(t.project.id);
+    await t.orch.createOwnerRequest(t.secretary, { sourceMessageIds: [said.id] });
+    const one = await t.create(said, { user_quote: DAY });
+    const wide = await t.create(said, { user_quote: `${DAY}. 단, 주말 매출은 빼 줘` });
+    expect(wide).toMatchObject({ schedule: { id: one.schedule.id }, existing: true, left: "로그인 화면은 지금 고쳐 줘" });
+    expect(wide.note).toContain("지우지 않는다");
+    expect(all().map(s => s.quote)).toEqual([`${DAY}. 단, 주말 매출은 빼 줘`]);
+    expect(textsOf(t, t.pm.id, "system").at(-1)).toContain("단, 주말 매출은 빼 줘");
+    // 날짜를 적는 법이나 말 길이만 다르다.
+    const narrow = await t.create(said, { user_quote: "매출 정리해 줘", day: t.book.get(one.schedule.id).date });
+    expect(narrow).toMatchObject({ schedule: { id: one.schedule.id }, existing: true });
+    expect(narrow).not.toHaveProperty("note");
+    expect(all()).toHaveLength(1);
+    // 시각이나 되풀이가 다르거나, 겹치지 않는 말이면 다른 예약이다.
+    await t.create(said, { user_quote: DAY, time: "10:00" });
+    await t.create(said, { user_quote: DAY, repeat: "daily", day: undefined });
+    await t.create(said, { user_quote: "로그인 화면은 지금 고쳐 줘" });
+    expect(all()).toHaveLength(4);
+    const soon = await t.say("30분 뒤에 결과 알려 줘. 짧게"), when = { day: undefined, time: undefined, in_minutes: 30 };
+    const first = await t.create(soon, { ...when, user_quote: "30분 뒤에 결과 알려 줘" });
+    t.book.now = () => Date.now() + 61_000;
+    expect(await t.create(soon, when)).toMatchObject({ schedule: { id: first.schedule.id }, existing: true });
+  });
+
   test("시각: 지난 시각, 1년 뒤, 읽을 수 없는 날, 빠진 시각, 섞은 칸", async () => {
     const t = await world(), said = await t.say(DAY), error = async (args: Record<string, unknown>) => (await t.create(said, args)).error as string;
     const past = localAt(Date.now() - 2 * 60_000, ZONE);
@@ -163,6 +188,9 @@ describe("만들기", () => {
     expect(await error({ in_minutes: 10 })).toContain("in_minutes");
     expect(await error({ repeat: "daily" })).toContain("day 는 한 번 예약에만");
     expect(await error({ repeat: "weekly", day: undefined })).toContain("weekdays");
+    expect(await error({ weekdays: ["mon"] })).toContain("weekdays 는 매주 예약에만");
+    expect(await error({ repeat: "daily", day: undefined, weekdays: ["mon", "wed"] })).toContain("weekdays 는 매주 예약에만");
+    expect(await error({ month_day: 3 })).toContain("month_day 는 매월 예약에만");
     expect(await error({ title: "가".repeat(61) })).toContain("title");
     expect(t.book.list(t.project.id)).toEqual([]);
   });
@@ -229,6 +257,7 @@ describe("고치기", () => {
     const t = await made();
     expect((await t.act("pause", { source_message_ids: undefined })).error).toContain("1~3개");
     expect((await t.act("pause", { schedule_id: "sch_none" })).error).toContain("예약을 찾을 수 없습니다");
+    expect((await t.act("update", { weekdays: ["mon"] })).error).toContain("repeat 를 weekly 로");
     expect((await t.act("update")).error).toContain("고칠 시각이나 제목");
     expect((await t.act("update", { title: "새 제목", time: "25:00" })).error).toContain("time 을 읽을 수 없습니다");
     expect(t.book.get(t.id).title).toBe("매출 정리");

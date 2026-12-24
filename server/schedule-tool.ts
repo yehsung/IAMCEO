@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Member, Message, Schedule, ScheduleWhen } from "../shared/types.ts";
-import { findQuote } from "./checks/pieces.ts";
+import { findQuote, type Range } from "./checks/pieces.ts";
 import { RISKY_DECISION } from "./decision-items.ts";
 import { bracketed, formatSystem, normalizeQuote, normalizeSpace, quoteMatches } from "./delivery-text.ts";
 import { skipScheduled } from "./flows/checks.ts";
@@ -63,6 +63,10 @@ export type ScheduleToolArgs = z.output<typeof ScheduleSchema>;
 // ---- 근거 ----
 interface Basis { /** 인용한 말이 든 글이 첫째다. */ sources: Message[]; /** 대표 글에 있는 그대로의 말. */ quote: string; /** 그 글에서 인용하지 않은 나머지. */ left: string }
 
+const leftOf = (body: string, said: Range): string => {
+  const rest = normalizeSpace(`${body.slice(0, said.start)} ${body.slice(said.end)}`);
+  return /[\p{L}\p{N}]/u.test(rest) ? rest.replace(/^[\s.,!?;·…]+/, "") : "";
+};
 function basisOf(store: Store, projectId: string, ids: readonly string[], rawQuote: string): Basis {
   const wanted = [...new Set(ids.map(id => id.trim().replace(/^#/, "")).filter(Boolean))], raw = rawQuote.trim();
   if (!wanted.length || wanted.length > SOURCES_MAX) throw new ApiError(400, `대표 글 번호(source_message_ids)를 1~${SOURCES_MAX}개 주세요`, "request_sources_invalid");
@@ -75,8 +79,8 @@ function basisOf(store: Store, projectId: string, ids: readonly string[], rawQuo
   });
   const quote = normalizeQuote(raw), first = quote ? sources.find(m => ownerWrote(store.db, m, text => quoteMatches(text, quote))) : undefined;
   if (!first) throw new ApiError(400, "user_quote 를 그 대표 글에서 찾지 못했습니다. 고치거나 요약하지 말고 그대로 주세요", "item_quote_missing");
-  const place = findQuote(first.body, quote), rest = place ? normalizeSpace(`${first.body.slice(0, place.start)} ${first.body.slice(place.end)}`) : "";
-  return { sources: [first, ...sources.filter(m => m !== first)], quote: place ? first.body.slice(place.start, place.end).trim() : quote, left: /[\p{L}\p{N}]/u.test(rest) ? rest.replace(/^[\s.,!?;·…]+/, "") : "" };
+  const place = findQuote(first.body, quote);
+  return { sources: [first, ...sources.filter(m => m !== first)], quote: place ? first.body.slice(place.start, place.end).trim() : quote, left: place ? leftOf(first.body, place) : "" };
 }
 function requireFresh(sources: readonly Message[], now: number): void {
   if (sources.some(m => now - Date.parse(m.at) <= SOURCE_FRESH_MS)) return;
@@ -96,23 +100,33 @@ export interface CreateSchedule {
   asked?: unknown;
   /** 대표가 방금 좋다고 답했다: 근거 글이 12시간보다 오래돼도 된다. */
   answered?: boolean;
+  /** '30분 뒤에'처럼 지금부터 얼마 뒤로 잡았다. */
+  inMinutes?: boolean;
   /** 되풀이의 첫 실행을 내일부터로 한다. */
   fromTomorrow?: boolean;
 }
-/** 대표의 말을 확인하고 예약을 만든다. 같은 부름이면 있는 것을 돌려준다. 그 글로 이미 맡긴 일이 있으면 PM 에게 예약한 말은 지금 하지 않는다고 알린다. */
-export function createSchedule(store: Store, input: CreateSchedule): { schedule: Schedule; existing: boolean; left: string } {
+/** 대표의 말을 확인하고 예약을 만든다. 같은 부름이면 있는 것을 돌려준다. 같은 글의 겹치는 말로 같은 때에 잡은 예약이 있으면 그것이고, 이번 말이 더 넓으면 그 예약의 말을 넓힌다(widened). 그 글로 이미 맡긴 일이 있으면 PM 에게 예약한 말은 지금 하지 않는다고 알린다. */
+export function createSchedule(store: Store, input: CreateSchedule): { schedule: Schedule; existing: boolean; widened: boolean; left: string } {
   const book = schedules(store);
   return guarded(() => store.transaction(() => {
     const { sources, quote, left } = basisOf(store, input.projectId, input.sourceIds, input.quote);
     if (!input.answered) requireFresh(sources, book.now());
     const createKey = createHash("sha256").update(JSON.stringify([sources[0]!.id, normalizeQuote(quote), input.asked ?? input.when])).digest("hex");
     const same = book.sameCall(input.projectId, createKey);
-    if (same) return { schedule: same, existing: true, left };
+    if (same) return { schedule: same, existing: true, widened: false, left };
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, twin = book.twin({ projectId: input.projectId, quote, when: input.when, timeZone }, sources[0]!, input.inMinutes);
+    if (twin) {
+      const { body } = sources[0]!, said = findQuote(body, quote)!, kept = findQuote(body, twin.quote)!, span = { start: Math.min(said.start, kept.start), end: Math.max(said.end, kept.end) };
+      const widened = said.start < kept.start || said.end > kept.end;
+      const schedule = widened ? book.widen(twin.id, body.slice(span.start, span.end).trim(), sources.map(m => m.id)) : twin;
+      if (widened) tellHandedOver(store, schedule, sources);
+      return { schedule, existing: true, widened, left: leftOf(body, span) };
+    }
     if (book.full(input.projectId)) throw new ScheduleRefused("schedule_limit", 409);
-    const schedule = book.insert({ projectId: input.projectId, title: input.title, quote, sourceIds: sources.map(m => m.id), when: input.when, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    const schedule = book.insert({ projectId: input.projectId, title: input.title, quote, sourceIds: sources.map(m => m.id), when: input.when, timeZone,
       createKey, createdBy: input.createdBy, fromTomorrow: input.fromTomorrow });
     tellHandedOver(store, schedule, sources);
-    return { schedule, existing: false, left };
+    return { schedule, existing: false, widened: false, left };
   }));
 }
 /** 섞인 글을 request 로 먼저 넘겼다. */
@@ -138,6 +152,9 @@ const need = <T>(value: T | undefined, name: string): T => {
 /** 도구의 시각 인자를 저장할 모양으로. before 를 주면 말하지 않은 칸은 그대로 둔다(고치기). */
 function whenFrom(a: ScheduleToolArgs, now: number, zone: string, before?: Schedule): ScheduleWhen {
   const repeat = a.repeat ?? (a.in_minutes !== undefined ? "once" : before?.repeat ?? "once");
+  // 맞지 않는 칸을 말없이 버리면 비서는 그대로 된 줄 안다.
+  if (a.weekdays?.length && repeat !== "weekly") throw new ApiError(400, "weekdays 는 매주 예약에만 씁니다. 그 요일마다면 repeat 를 weekly 로, 그 요일 한 번이면 day 로 주세요", "schedule_time_invalid");
+  if (a.month_day !== undefined && repeat !== "monthly") throw new ApiError(400, "month_day 는 매월 예약에만 씁니다. 매월이면 repeat 를 monthly 로, 그날 한 번이면 day 로 주세요", "schedule_time_invalid");
   if (a.in_minutes !== undefined) {
     if (repeat !== "once" || a.day !== undefined || a.time !== undefined) throw new ApiError(400, "in_minutes 는 한 번 예약에서 day·time 대신 씁니다", "schedule_time_invalid");
     return { repeat, ...localAt(now + a.in_minutes * 60_000, zone) };
@@ -150,7 +167,7 @@ function whenFrom(a: ScheduleToolArgs, now: number, zone: string, before?: Sched
     return { repeat, date, time };
   }
   if (a.day !== undefined) throw new ApiError(400, "day 는 한 번 예약에만 씁니다. 매주는 weekdays, 매월은 month_day 로 주세요", "schedule_time_invalid");
-  if (repeat === "weekly") return { repeat, weekdays: a.weekdays ? a.weekdays.map(day => DAYS.indexOf(day) + 1) : need(before?.weekdays, "weekdays"), time };
+  if (repeat === "weekly") return { repeat, weekdays: a.weekdays?.length ? a.weekdays.map(day => DAYS.indexOf(day) + 1) : need(before?.weekdays, "weekdays"), time };
   if (repeat === "monthly") return { repeat, monthDay: need(a.month_day ?? before?.monthDay, "month_day"), time };
   return { repeat, time };
 }
@@ -172,11 +189,11 @@ export function runSchedule(store: Store, member: Member, a: ScheduleToolArgs): 
   }
   const ids = a.source_message_ids ?? [], quote = a.user_quote ?? "";
   if (a.action === "create") {
-    const title = titleFrom(a.title ?? ""), { schedule, existing, left } = createSchedule(store, { projectId: member.projectId, createdBy: member.id, title, sourceIds: ids, quote,
+    const title = titleFrom(a.title ?? ""), { schedule, existing, widened, left } = createSchedule(store, { projectId: member.projectId, createdBy: member.id, title, sourceIds: ids, quote, inMinutes: a.in_minutes !== undefined,
       when: whenFrom(a, now, Intl.DateTimeFormat().resolvedOptions().timeZone), asked: [a.repeat ?? "once", a.day ?? null, a.in_minutes ?? null, a.weekdays ?? null, a.month_day ?? null, a.time ?? null] });
     const risky = schedule.repeat !== "once" && RISKY_DECISION.test(`${schedule.quote} ${schedule.title}`);
     return JSON.stringify({ schedule: brief(schedule), ...(schedule.state === "active" ? { say: say(schedule) } : { state: schedule.state }), ...(left ? { left: left.length > LEFT_MAX ? `${left.slice(0, LEFT_MAX)}…` : left } : {}),
-      ...(risky ? { note: "배포·삭제처럼 되돌리기 어려운 일은 때마다 결재로 확인받는다고 함께 말한다." } : {}), ...(existing ? { existing: true } : {}) });
+      ...(risky || widened ? { note: [...(widened ? ["같은 때로 잡아 둔 이 예약의 말을 넓혔다. 예약은 하나이니 지우지 않는다."] : []), ...(risky ? ["배포·삭제처럼 되돌리기 어려운 일은 때마다 결재로 확인받는다고 함께 말한다."] : [])].join(" ") } : {}), ...(existing ? { existing: true } : {}) });
   }
   return guarded(() => store.transaction(() => {
     const id = (a.schedule_id ?? "").trim().replace(/^#/, ""), before = id ? book.get(id) : null;

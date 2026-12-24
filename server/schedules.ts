@@ -6,7 +6,9 @@ import type { Database } from "bun:sqlite";
 import { ERROR_CODES } from "../shared/error-codes.ts";
 import type { Member, MessageScheduled, ProjectSchedules, Schedule, SchedulePatchReq, ScheduleRepeat, ScheduleState, ScheduleWaiting, ScheduleWhen } from "../shared/types.ts";
 import { newId } from "./db.ts";
+import { findQuote } from "./checks/pieces.ts";
 import { bracketed, formatSystem, normalizeSpace } from "./delivery-text.ts";
+import { scheduledRun } from "./schedule-consent.ts";
 import { addDays, isDate, isTime, isTimeZone, localAt, momentText, nextAfter, tooFar, zonedToUtc, type ScheduleRule } from "./schedule-time.ts";
 import type { Store } from "./store.ts";
 import { oneLineProblem } from "./text.ts";
@@ -135,6 +137,29 @@ export class Schedules {
   sameCall(projectId: string, createKey: string): Schedule | null {
     return this.rows("s.project_id = ? AND s.create_key = ? AND s.state <> 'removed' AND (s.state <> 'done' OR s.created_at > ?)", projectId, createKey, this.now() - 10 * 60_000)[0] ?? null;
   }
+  /**
+   * 같은 대표 글의 겹치는 말로 이미 잡아 둔, 되풀이와 시각이 같은 살아 있는 예약. AI 가 인용의 길이나 날짜를 적는 법만 바꿔 다시 부르면 같은 일이 여러 번 들어간다.
+   * inMinutes 는 '30분 뒤에'처럼 잡은 때다: 조금 뒤 다시 부르면 셈한 시각이 달라지므로 만든 때부터 얼마 뒤인지를 견준다.
+   */
+  twin(input: Pick<NewSchedule, "projectId" | "quote" | "when" | "timeZone">, source: { id: string; body: string }, inMinutes = false): Schedule | null {
+    const said = findQuote(source.body, input.quote);
+    if (!said) return null;
+    const { when, nextAt } = this.timing(input.when, input.timeZone), same = JSON.stringify(whenColumns(when)), ahead = nextAt - this.now();
+    return this.rows("s.project_id = ? AND s.time_zone = ? AND s.state IN ('active','paused') AND json_extract(s.source_ids_json, '$[0]') = ?", input.projectId, input.timeZone, source.id).find(found => {
+      const kept = findQuote(source.body, found.quote);
+      if (!kept || kept.start >= said.end || said.start >= kept.end) return false;
+      return JSON.stringify(whenColumns(found)) === same || inMinutes && found.repeat === "once" && !!found.nextAt && Math.abs(Date.parse(found.nextAt) - Date.parse(found.createdAt) - ahead) < 60_000;
+    }) ?? null;
+  }
+  /** 예약한 말을 넓히고 근거 글을 더한다. 시각과 제목은 그대로다. */
+  widen(id: string, quote: string, sourceIds: readonly string[]): Schedule {
+    return this.store.transaction(() => {
+      const before = this.get(id), { ids } = this.store.db.query<{ ids: string }, [string]>("SELECT source_ids_json AS ids FROM schedules WHERE id = ?").get(id)!;
+      this.store.db.query("UPDATE schedules SET quote = ?, source_ids_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?").run(quote, JSON.stringify([...new Set([...JSON.parse(ids) as string[], ...sourceIds])]), this.now(), id);
+      this.store.touchProject(before.projectId);
+      return this.get(id);
+    });
+  }
   /** 살아 있는 예약이 프로젝트마다 20개, 모두 50개에 닿았는가. */
   full(projectId: string): boolean {
     const n = this.store.db.query<{ mine: number; every: number }, [string]>("SELECT COALESCE(SUM(project_id = ?), 0) AS mine, COUNT(*) AS every FROM schedules WHERE state IN ('active','paused','missed')").get(projectId)!;
@@ -251,15 +276,16 @@ export class Schedules {
       if (next !== null && Date.parse(schedule.nextAt!) > next) { this.store.db.query("UPDATE schedules SET next_at = ? WHERE id = ?").run(next, schedule.id); this.store.touchProject(schedule.projectId); }
     }
   }
-  /**
-   * 놓친 한 번 예약을 대표가 지금 하라고 했다: 원래 글과 놓친 뒤에 쓴 대표 글이 함께 근거로 왔으면 그 예약을 끝낸다. 대표가 화면에서 같은 일을 또 시키지 않게 한다.
-   */
-  finishAsked(sources: readonly { id: string; at: string }[]): void {
-    if (!this.any || sources.length < 2) return;
-    for (const row of this.store.db.query<{ id: string; project_id: string; missed_at: number }, [string]>(`SELECT s.id, s.project_id, (SELECT MAX(created_at) FROM schedule_runs r WHERE r.schedule_id = s.id AND r.outcome = 'missed') AS missed_at FROM schedules s
-      WHERE s.state = 'missed' AND EXISTS (SELECT 1 FROM json_each(s.source_ids_json) a JOIN json_each(?) b ON b.value = a.value)`).all(JSON.stringify(sources.map(m => m.id)))) {
-      if (sources.some(m => Date.parse(m.at) > row.missed_at)) this.finish(row.id);
-    }
+  /** 놓친 한 번 예약 가운데 대표가 지금 하라고 한 것: 원래 글과 놓친 뒤에 쓴 대표 글이 함께 근거로 왔다. */
+  askedNow(sources: readonly { id: string; at: string }[]): string[] {
+    const later = this.any && sources.length > 1 ? sources.filter(m => !scheduledRun(this.store.db, m.id)) : [];
+    return later.length ? this.store.db.query<{ id: string; missed_at: number }, [string]>(`SELECT s.id, (SELECT MAX(created_at) FROM schedule_runs r WHERE r.schedule_id = s.id AND r.outcome = 'missed') AS missed_at FROM schedules s
+      WHERE s.state = 'missed' AND EXISTS (SELECT 1 FROM json_each(s.source_ids_json) a JOIN json_each(?) b ON b.value = a.value)`).all(JSON.stringify(sources.map(m => m.id)))
+      .filter(row => later.some(m => Date.parse(m.at) > row.missed_at)).map(row => row.id) : [];
+  }
+  /** 그 예약들을 끝낸다. 대표가 화면에서 같은 일을 또 시키지 않게 한다. 끝낸 것을 돌려준다: 부르는 쪽이 그 원래 글을 PM 에게 싣는다. */
+  finishAsked(sources: readonly { id: string; at: string }[]): string[] {
+    return this.askedNow(sources).map(id => this.finish(id).id);
   }
   /** 놓친 한 번 예약을 끝난 것으로 둔다. */
   finish(id: string): Schedule {

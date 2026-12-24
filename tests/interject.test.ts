@@ -355,6 +355,26 @@ describe("바로 말 전하기", () => {
     expect((await t.api("POST", "/api/messages/msg_none/interrupt")).status).toBe(404);
   });
 
+  test("Claude 가 스스로 연 턴에는 끼우지도 멈추고 보내지도 못하므로 곧 읽는다고 하지 않는다. 글은 그 턴이 끝나면 들어간다", async () => {
+    const t = await setup(), dev = await busy(t);
+    const orch = t.orch as unknown as { runtime(id: string): { turn: unknown } };
+    // 뒤 작업을 남긴 턴은 닫혔고(서버가 넣은 턴 없음), CLI 는 그 작업이 끝난 뒤 스스로 연 턴으로 일하는 중이다.
+    const run = t.store.listPendingExecutions().find(r => r.memberId === dev.id)!, at = new Date().toISOString();
+    t.store.saveExecutionJournal({ ...run, phase: "ended", result: "success", reason: "claude_background_task", endedAt: at, updatedAt: at });
+    orch.runtime(dev.id).turn = null;
+    const said = await say(t, dev, "버튼 색은 파란색으로");
+    await t.waitFor("일하는 중 판정", () => t.store.deliveryWait(now(t, said.delivery.id)).waitReason === "member_busy");
+    expect(t.store.deliveryWait(now(t, said.delivery.id)).interject).toBeUndefined();
+    expect(t.store.getMessage(said.id)!.deliveryInfo?.some(info => info.interject)).toBe(false);
+    // 되지 않을 일을 말하지 않을 뿐, 막는 조건은 그대로다.
+    expect(await batch(t, dev.id)).toBeNull();
+    expect((await t.api("POST", `/api/messages/${said.id}/interrupt`)).status).toBe(409);
+    expect(t.core.count("terminal.interrupt")).toBe(0);
+    t.core.release(dev.id);
+    await t.waitFor("들어감", () => now(t, said.delivery.id).status === "delivered");
+    expect(t.turns(dev.id).filter(turn => turn.prompt.includes("버튼 색은 파란색으로"))).toHaveLength(1);
+  });
+
   test("멈추고 지금 보내기: 넣은 것을 확인하는 중이면 멈추지 않는다", async () => {
     const t = await setup(), dev = await busy(t);
     const said = await say(t, dev, "확인 중인 글");

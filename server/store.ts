@@ -1912,6 +1912,12 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       (run.reportRequestedAt === null || at < run.reportRequestedAt) && !!terminalId && terminalId === run.identity.terminalId;
   }
 
+  /** 0.4.0: 이 팀장이 지금 뒤 작업을 기다리는 실행(backgroundAwaiting, 지금 세대·지금 터미널). 오래된 것부터. */
+  backgroundAwaitingRuns(memberId: string): ExecutionJournal[] {
+    const paneId = this.getMember(memberId)?.paneId ?? null, at = nowIso();
+    return this.listUnreportedRuns(memberId, this.memberRevisions(memberId).sessionGeneration, CLAUDE_BACKGROUND_REASON).filter(run => this.backgroundAwaiting(run, at, paneId));
+  }
+
   /** 그 실행에서 총괄이 다른 팀장에게 일을 맡겼다(배정 확인 기록). */
   private runDelegated(runId: string): boolean {
     const row = this.row("SELECT assignments FROM delegation_ack_turns WHERE run_id = ?", runId);

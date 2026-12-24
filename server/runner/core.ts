@@ -2394,6 +2394,8 @@ export class CoreRunner implements FullRunner {
       if (hook) console.warn(`[hooks] ${track.member.id}: 세션 기록에서 압축 경계를 확인하지 못했지만(${result.code}) 압축 끝 훅과 쉬는 CLI 로 압축을 닫았습니다`);
       track.pending = false; track.controlUncertain = false; track.uncertain = track.dispatches.length > 0; track.endedTurn = Math.max(track.endedTurn, track.terminal.turn ?? 0);
       this.event(track, { type: "compacted", memberId: track.member.id, runId: operation.id });
+      // 압축 뒤 스스로 연 턴이 도는 채로 닫았다. 서버는 압축 끝을 쉬는 중으로 적으므로 이 관측에서 '일하는 중'을 다시 알린다.
+      if (!settled) track.statusKey = "";
       // Post-compact usage is collected by the next fresh provider sample; never emit 0%.
     } else if (result.outcome === "nothing" && state !== "error") {
       // real-cli-3 곁 문제: Claude 가 압축할 것이 없다고 끝냈다(기록에 그 출력, CLI 는 쉰다). 10분 기다릴 것 없이 곧바로 닫고 전달을 잇는다.

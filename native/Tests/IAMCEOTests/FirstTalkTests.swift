@@ -75,7 +75,8 @@ private actor FakeFlow: ProjectFlowService {
         let server = FakeFlow(on), model = FirstTalkModel()
         await model.load(server, projectID: "p")
         await server.hold()
-        var first = on; first.briefingTime = "09:00"
+        var edited = on; edited.briefingTime = "09:00"
+        let first = edited
         let task = Task { await model.set(first, service: server) }
         while await !server.isWaiting { await Task.yield() }
         var remote = on; remote.interject = false

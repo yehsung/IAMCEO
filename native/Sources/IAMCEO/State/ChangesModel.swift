@@ -211,7 +211,7 @@ enum ReviewOutcome: Sendable, Equatable { case sent, stale, failed(String) }
     func load(_ store: AppStore, target: ChangesTarget) async {
         ticket += 1
         let mine = ticket
-        guard store.serverFeatures.changes, !store.isDemo, let api = store.api else { source = nil; changes = nil; return }
+        guard store.serverFeatures.changes, !store.isDemo || LaunchOptions.promo, let api = store.api else { source = nil; changes = nil; return }
         guard let list = try? await api.changeSources(projectID: target.projectID).sources, mine == ticket, !Task.isCancelled else { return }
         let picked = target.pick(from: list)
         if picked?.id != source?.id || memberID != target.memberID { changes = nil }

@@ -9,6 +9,7 @@ import { storedPushPreferences } from "../server/push/contracts.ts";
 import { DEFAULT_PUSH_PREFERENCES, PUSH_REPORT_GROUP_WINDOW_MS } from "../shared/push.ts";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 import type { IsolatedRuntime } from "./fixtures/isolated-runtime.ts";
+import { historicalDb as oldDb } from "./old-server.ts";
 
 const at = "2026-11-07T00:00:00.123Z";
 const afterWindow = MIGRATIONS.findIndex((sql) => sql.includes("ADD COLUMN context_window INTEGER")) + 1;
@@ -104,18 +105,7 @@ function backups(runtime: IsolatedRuntime): string[] {
 }
 
 // The fixture begins in the original schema; every historical data migration really runs.
-function historicalDb(path: string, target: number): Database {
-  const db = new Database(path, { create: true });
-  db.exec("PRAGMA foreign_keys = ON");
-  for (let v = 0; v < target; v++) {
-    db.transaction(() => {
-      db.exec(MIGRATIONS[v]!);
-      db.exec(`PRAGMA user_version = ${v + 1}`);
-      if (v === 0) seed(db);
-    })();
-  }
-  return db;
-}
+const historicalDb = (path: string, target: number): Database => oldDb(path, target, seed);
 
 function seed(db: Database): void {
   db.query(`INSERT INTO projects

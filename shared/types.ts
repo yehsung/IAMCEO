@@ -747,6 +747,8 @@ export interface Decision {
   change?: DecisionChange;
   /** 0.4.0: 답을 기다리는 동안 추천안으로 먼저 진행하는 상태(S2). 있을 때만 싣는다. */
   provisional?: DecisionProvisional;
+  /** 0.4.0: 대표가 앱에서 이 답을 더는 따르지 않기로 한 때(POST /api/decisions/:id/retire). 답과 기록, 이미 끝난 일은 그대로다. 있을 때만 싣는다. */
+  retiredAt?: string;
 }
 /** 0.3.1(R4): 다시 답하기로 바뀐 카드의 앞 답. 서버는 decisions.previous_answer_json 에 이 모양(내부 칸을 더할 수 있다)으로 적는다. */
 export interface DecisionPreviousAnswer {

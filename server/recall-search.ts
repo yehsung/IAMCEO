@@ -101,7 +101,7 @@ export function rulesNow(store: Pick<Store, "db">, projectId: string, row: RuleR
   while (at?.superseded_by && !seen.has(at.superseded_by)) { seen.add(at.superseded_by); at = ruleRow(store, projectId, at.superseded_by); }
   return at && at !== row && !at.removed_at ? at : null;
 }
-export const ruleLabel = (row: RuleRow): string => !row.removed_at ? "결정, 지금" : `결정, ${dayText(row.removed_at)}에 ${row.superseded_by ? "바뀜" : row.removed_by === REQUEST_CLOSED_BY && !row.remove_quote ? "그 일이 끝나 내려감" : "뺌"}`;
+export const ruleLabel = (row: RuleRow): string => !row.removed_at ? "결정, 지금" : `결정, ${dayText(row.removed_at)}에 ${row.superseded_by ? "바뀜" : row.removed_by === REQUEST_CLOSED_BY && !row.remove_quote ? "그 일이 끝나 내려감" : "빼서 지금은 따르지 않음"}`;
 function ruleHit(store: Store, projectId: string, row: RuleRow, wanted: readonly Wanted[]): Hit | null {
   const quote = ownerWordsStay(store, projectId, row.source_id, row.quote) ? secretFree(row.quote) : "", text = secretFree(row.text), reason = secretFree(row.reason);
   const match = matchWords([text, quote, reason].join("\n"), wanted);
@@ -111,7 +111,7 @@ function ruleHit(store: Store, projectId: string, row: RuleRow, wanted: readonly
     text: [`정리한 말: ${around(text, wanted, 90)}`, ...quote ? [`대표 원문: ${said(quote, wanted, 70)}`] : [], ...reason ? [`까닭(비서가 적음): ${clip(reason, 50)}`] : [], ...now ? [`지금은: ${clip(secretFree(now.text), 60)}`] : []].join(" / ") };
 }
 
-export interface DecisionRow { id: string; project_id: string; title: string; detail: string; options: string; status: string; choice: string | null; note: string | null; created_at: string; answered_at: string | null; closed_at: string | null; close_kind: string | null; close_reason: string | null; close_quote: string | null; answered_by: string | null; answer_source_message_id: string | null; answer_quote: string | null; items_json: string | null; member_id: string | null }
+export interface DecisionRow { id: string; project_id: string; title: string; detail: string; options: string; status: string; choice: string | null; note: string | null; created_at: string; answered_at: string | null; closed_at: string | null; close_kind: string | null; close_reason: string | null; close_quote: string | null; answered_by: string | null; answer_source_message_id: string | null; answer_quote: string | null; items_json: string | null; member_id: string | null; retired_at?: string | null }
 const parsed = <T>(json: string | null, or: T): T => { try { return json ? JSON.parse(json) as T : or; } catch { return or; } };
 const chosen = (options: readonly DecisionOption[], choice: string | null): string => choice === null ? "" : options.find(o => o.k === choice)?.label ?? choice;
 const decidedAt = (row: DecisionRow): string => row.answered_at ?? row.closed_at ?? row.created_at;
@@ -127,7 +127,7 @@ export function decisionFacts(store: Store, row: DecisionRow): { label: string; 
   const items = parsed<DecisionItem[]>(row.items_json, []).filter(item => item.answer);
   const answers = items.length ? items.map(item => ({ title: secretFree(item.title), answer: say(item.options, item.answer!.choice, item.answer!.note, item.answer!.answeredBy === "secretary") || itemQuote(item) || "답함" }))
     : row.status === "closed" ? [] : [{ title: "", answer: say(parsed<DecisionOption[]>(row.options, []), row.choice, row.note, bySecretary) }];
-  return { label: `결재, ${row.status === "closed" ? row.close_kind === "decided" ? "대표가 한 말로 정해져 닫음" : "정하지 않고 닫음" : bySecretary ? "비서가 대표 말로 답함" : "대표가 답함"}`, at, answers, quote };
+  return { label: `결재, ${row.status === "closed" ? row.close_kind === "decided" ? "대표가 한 말로 정해져 닫음" : "정하지 않고 닫음" : bySecretary ? "비서가 대표 말로 답함" : "대표가 답함"}${row.retired_at ? `, ${dayText(row.retired_at)}부터 따르지 않음` : ""}`, at, answers, quote };
 }
 function decisionHit(store: Store, row: DecisionRow, wanted: readonly Wanted[]): Hit | null {
   const facts = decisionFacts(store, row), title = secretFree(row.title);

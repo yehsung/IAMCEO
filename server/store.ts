@@ -69,6 +69,7 @@ import type { RunnerTerminalIdentity } from "./runner/types.ts";
 import type { Bus } from "./bus.ts";
 import { forgetFlow, projectFlowField } from "./project-flow.ts";
 import { serverCards } from "./server-cards.ts";
+import { clearRetired } from "./decision-retire.ts";
 import { provisionalBook, provisionalField } from "./provisional-book.ts";
 import { ensureDeliveryVerdicts, ensureWorktreeSchema, newId, nowIso } from "./db.ts";
 import { hasOwnerMemoryMarks } from "./db-v34.ts";
@@ -947,6 +948,7 @@ function toDecisionBase(r: Row): Decision {
     ...itemsField(r),
     // 0.4.0(S2): 답이 없으면 추천안으로 먼저 하는 카드만.
     ...provisionalField(r.provisional_json),
+    ...(r.retired_at ? { retiredAt: r.retired_at as string } : {}),
   };
 }
 
@@ -3874,6 +3876,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
          WHERE id = ?`,
         a.choice, a.note, at, this.nextDecisionStamp(id), attachments.length ? JSON.stringify(attachments) : null, JSON.stringify(previous), at, id,
       );
+      clearRetired(this.db, id);
       const decision = this.requireDecision(id);
       this.recordDecision(before, decision);
       this.bumpBoard(decision.projectId);
@@ -3987,6 +3990,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
       // 0.3.1(R4): 다시 답해 바꾼 기록도 지운다(다시 열린 카드에 '바꿈'이 남지 않게. 이력은 활동 줄·대표 대화의 시스템 글에 남았다).
       this.run("UPDATE decisions SET follow_up_json = NULL WHERE id = ? AND follow_up_json IS NOT NULL", id);
       if (this.hasReanswerColumns()) this.run("UPDATE decisions SET previous_answer_json = NULL, reanswered_at = NULL WHERE id = ? AND (previous_answer_json IS NOT NULL OR reanswered_at IS NOT NULL)", id);
+      clearRetired(this.db, id);
       // 0.4.0(S2): 추천안으로 먼저 한 일이면 다시 답을 기다린다(막기도 돌아온다).
       provisionalBook(this).reopened(this.requireDecision(id));
       const decision = this.requireDecision(id);

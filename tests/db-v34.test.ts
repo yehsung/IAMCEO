@@ -181,7 +181,7 @@ describe("33 → 34", () => {
     try {
       db.exec("CREATE TABLE decisions (id TEXT)");
       expect(ensureV34Columns(db)).toEqual(["request_item_links.text", "delivery_dispatches.channel", "messages.owner_memory_json", "messages.recall_cuts_json", "messages.recall_sources_json"]);
-      expect(columns(db, "decisions")).toEqual(["id", "provisional_json"]);
+      expect(columns(db, "decisions")).toEqual(["id", "provisional_json", "retired_at"]);
       expect(ensureV34Columns(db)).toHaveLength(5);
     } finally { console.warn = warn; db.close(); }
   });

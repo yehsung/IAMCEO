@@ -17,7 +17,7 @@ import type { AnswerReq, Decision, DecisionOption, Member, ToolPermissionInfo } 
 import { createHash, randomBytes } from "node:crypto";
 import { MASK, maskScreen, maskSecrets, redactSecrets } from "./secret-mask.ts";
 import { ApiError, type Store } from "./store.ts";
-import { deletingWord, explainCommand, explainScreen, explainTool, homeShort, riskyWord, visible, type Explanation } from "./permission-explain.ts";
+import { deletingWord, explainCommand, explainScreen, explainTool, homeShort, riskyWord, visible, visibleText, type Explanation } from "./permission-explain.ts";
 import { PERMISSION_CUT_MARK, TOOL_PERMISSION_POLL_MS, TOOL_PERMISSION_TTL_MS } from "./runner/permission-hook.ts";
 import { GEMINI_TOOL_KINDS, type GeminiToolKind } from "./runner/gemini-tool-hook.ts";
 import { langsParam, mustRender, SERVER_TEXTS, textRef, type ServerTextCode, type ServerTextRef, type TextLang } from "../shared/server-text.ts";
@@ -137,6 +137,8 @@ export interface ScreenPromptInput {
   command?: string | null;
   /** 0.4.0: 창의 명령이 뜻할 수 있는 글들과 창이 말하는 파일. 카드의 설명(explainText)에만 쓴다. */
   readings?: string[];
+  /** 0.4.0: command 는 비었지만 readings 의 첫째가 거의 맞다. */
+  likely?: boolean;
   path?: string | null;
   description?: string | null;
   cwd?: string | null;
@@ -509,13 +511,13 @@ function risks(body: ToolBody | null, explained: Explanation): { word: string | 
 }
 
 /** 직원이 쓴 설명 한 줄. */
-function describeLine(text: string, lang: TextLang): string { return clip(oneLine(redactSecrets(visible(clipRaw(text)), lang)), MAX_DESCRIPTION, lang); }
+function describeLine(text: string, lang: TextLang): string { return clip(oneLine(redactSecrets(visibleText(clipRaw(text)), lang)), MAX_DESCRIPTION, lang); }
 
 /** '앞으로 묻지 않기' 류 선택지의 글. 화면 쪽이 표시하지 않아도 여기서 한 번 더 본다. */
 const PERSISTENT_LABEL = /don['’]?t ask|do not ask|always allow|allow all|always approve|(?:this|the) session|앞으로|항상 허용/i;
 /** 화면 아랫부분: 비밀을 가리고(접힌 줄은 이어서 본다) 끝 30줄만. masked 는 그 안의 가린 곳, pieces 는 가린 글 조각이다. */
 function readScreen(text: string): { text: string; masked: number; pieces: string[] } {
-  const screen = maskScreen(visible(text.split("\n").slice(-200).map(line => line.trimEnd()).join("\n").trimEnd()).split("\n"), MAX_SCREEN_LINES);
+  const screen = maskScreen(visibleText(text.split("\n").slice(-200).map(line => line.trimEnd()).join("\n").trimEnd()).split("\n"), MAX_SCREEN_LINES);
   return { ...screen, text: screen.lines.map(line => clip(line, MAX_SCREEN_LINE)).join("\n").replace(/^\n+/, "") };
 }
 export function screenTail(text: string): string { return readScreen(text).text; }
@@ -803,7 +805,7 @@ export class ToolPermissions {
     const reasonText = textRef(again ? "card.tool_permission.why_screen_again" : "card.tool_permission.why_screen");
     const about = str(input.description);
     const cwd = str(input.cwd) ?? member.cwd ?? null;
-    const explained = explainScreen({ tool, text: screenText, readings: input.readings?.length ? input.readings : raw ? [raw] : [], sure: raw !== null, path: str(input.path) }, { cwd, cut: input.truncated === true, secrets: screen.pieces });
+    const explained = explainScreen({ tool, text: screenText, readings: input.readings?.length ? input.readings : raw ? [raw] : [], sure: raw !== null || input.likely === true && "likely", path: str(input.path) }, { cwd, cut: input.truncated === true, secrets: screen.pieces });
     const risk = risks(body, explained);
     const info: ToolPermissionInfo = { tool: clip(tool, 200, lang), action: store.renderText(actionRef), target: targets[lang], cwd,
       expiresAt: input.closesInSec ? new Date(this.now() + input.closesInSec * 1000).toISOString() : null,
@@ -814,7 +816,7 @@ export class ToolPermissions {
     const refs: Record<string, { label: ServerTextRef; desc: ServerTextRef }> = {};
     const add = (k: string, label: ServerTextRef, desc: ServerTextRef) => { options.push({ k, label: "" }); refs[k] = { label, desc }; };
     for (const option of input.options) {
-      const label = clip(oneLine(redactSecrets(visible(hide(option.label)), lang)), 200, lang);
+      const label = clip(oneLine(redactSecrets(visibleText(hide(option.label)), lang)), 200, lang);
       add(`opt${option.n}`, textRef("card.tool_permission.screen_option", { label }),
         option.persistent || PERSISTENT_LABEL.test(option.label) ? textRef("card.tool_permission.screen_option_always") : textRef("card.tool_permission.screen_option_desc", { number: String(option.n) }));
     }

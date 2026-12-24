@@ -415,12 +415,22 @@ describe("화면 카드", () => {
     expect(folded).toMatchObject({ deletes: true });
     expect(folded).not.toHaveProperty("command");
     expect(said(folded)).toBe("파일이나 폴더를 지우는 요청입니다. 확인하지 못한 명령도 있으니 내용을 확인해 주세요");
+    // 접힌 줄을 거의 확실히 이었어도 진짜 줄바꿈일 수 있으면 명령은 비우고, 이름은 말하되 확인해 달라고 한다.
+    const likely = open("b2", { command: null, readings: ["rm -rf build/aa build/bb", "rm -rf build/aa\nbuild/bb"], likely: true });
+    expect(likely).toMatchObject({ deletes: true });
+    expect(likely).not.toHaveProperty("command");
+    expect(said(likely)).toBe("build/aa 등 2개를 지우는 요청입니다. 확인하지 못한 명령도 있으니 내용을 확인해 주세요");
     // 못 읽은 창에는 '지우는 명령이 없다'고도 하지 않는다.
     const unread = open("c", { tool: null, command: null, readings: [] });
     expect(unread).not.toHaveProperty("deletes");
     expect(said(unread)).toBe("터미널에 뜬 물음에 답해 달라는 요청입니다. 내용을 확인해 주세요");
     // 다 보이지 않는 창에서는 이름을 말하지 않는다.
     expect(said(open("d", { command: "rm a.txt", truncated: true, denyOptions: [3] }))).toBe("파일이나 폴더를 지우는 요청입니다. 확인하지 못한 명령도 있으니 내용을 확인해 주세요");
+  });
+  test("0.4.0: 빈칸처럼 보이는 글자는 명령에서만 드러낸다. 터미널 화면과 선택지·직원의 말은 그대로다", () => {
+    const { member, tp } = fixture(), base = prompt().input;
+    const info = tp.openScreenPrompt(member, { ...base, tool: "Bash", command: "echo a\u00a0# ; ls", readings: ["echo a\u00a0# ; ls"], screenText: `${base.screenText}\n❯\u00a0끝`, description: "가\u00a0나" })!.toolPermission!;
+    expect([info.command, info.screenText!.includes("❯\u00a0끝"), info.description]).toEqual(["echo a<U+00A0># ; ls", true, "가 나"]);
   });
   test("0.4.0 설명: 훅 카드의 '지우는 명령' 판정이 설명과 어긋나지 않는다", async () => {
     const { store, member, tp } = fixture();

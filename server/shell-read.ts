@@ -30,7 +30,19 @@ export interface Command {
 }
 /** in·out: 서브셸의 시작과 끝(안에서 한 cd 는 밖에 미치지 않는다). */
 export type ShellItem = Command | "in" | "out";
-export interface ShellRead { items: ShellItem[]; /** 다 읽지 못한 부분이 있거나 뜻이 바뀔 수 있는 문법(함수·별칭 등)이 있다. */ unsure: boolean }
+export interface ShellRead { items: ShellItem[]; /** 다 읽지 못한 부분이 있거나 뜻이 바뀔 수 있는 문법(함수·별칭 등)이 있다. */ unsure: boolean;
+  /** 인용하지 않은 자리에 보이지 않거나 빈칸처럼 보이는 글자가 있다: 읽기는 했지만 사람이 보는 명령과 다르다. */ odd: boolean }
+
+/**
+ * 눈에 보이지 않거나 보통 빈칸처럼 보이는 글자, 글 순서를 뒤집는 글자(줄바꿈·탭은 뺀다). 셸은 이 글자들을 낱말의 일부로 읽는다.
+ * 그래서 화면에서는 `# 뒤가 주석` 처럼 보여도 셸은 그 뒤를 실행할 수 있다. 한글 채움 글자(U+3164 등)와 점자 빈칸(U+2800)도 든다.
+ */
+export const UNSEEN = String.raw`\u0000-\u0008\u000b-\u001f\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u1680\u17b4\u17b5\u180b-\u180f\u2000-\u200c\u200e\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufeff\uffa0`;
+const ODD = new RegExp(`[${UNSEEN}]`);
+/** 셸이 낱말을 끊는 빈칸. 줄 끝의 CR(CRLF 로 적힌 글)만 함께 넘긴다. */
+const blank = (s: string, i: number) => s[i] === " " || s[i] === "\t" || s[i] === "\r" && s[i + 1] === "\n";
+/** zsh 는 소문자 path 로도 PATH 를 바꾼다. for path in … 도 그렇다. */
+const PATH_NAME = /^(?:PATH|path|fpath|FPATH)$/;
 
 const MAX_DEPTH = 12;
 const OPENING = new Set(["if", "while", "until", "for", "select", "case", "repeat", "{"]);
@@ -41,6 +53,7 @@ const LEADING = new Set(["if", "then", "else", "elif", "while", "until", "do", "
 class Reader {
   readonly items: ShellItem[] = [];
   unsure = false;
+  odd = false;
   private i = 0;
   private words: Word[] = [];
   private redirects: Redirect[] = [];
@@ -69,7 +82,8 @@ class Reader {
     }
     const head = words[0] && !words[0].quoted ? words[0].text : "";
     // for·select·case 의 머리는 실행되지 않는다. case 의 갈래는 모양을 다 읽지 못하므로 모르는 것으로 둔다.
-    if (head === "for" || head === "select" || head === "case" || head === "repeat") { this.outer.push(this.pipeStart); words = []; if (head === "case" || head === "repeat") this.unsure = true; }
+    const loop = words[1]?.text ?? "";
+    if (head === "for" || head === "select" || head === "case" || head === "repeat") { this.outer.push(this.pipeStart); words = []; if (head === "case" || head === "repeat" || PATH_NAME.test(loop)) this.unsure = true; }
     if (head === "function" || head === "coproc") { this.unsure = true; words = words.slice(head === "function" ? 2 : 1); }
     if (words.length || this.redirects.length) {
       const command: Command = { words, redirects: this.redirects, upstream: this.piped ? this.commands(Math.max(start, this.items.length - 40)) : [], input: this.holder.input };
@@ -88,7 +102,7 @@ class Reader {
     while (this.i < s.length) {
       const c = s[this.i]!, next = s[this.i + 1];
       if (close === "`" && c === "`") { this.i++; this.separate(false); return; }
-      if (c === " " || c === "\t" || c === "\r") { this.i++; continue; }
+      if (blank(s, this.i)) { this.i++; continue; }
       if (c === "\\" && next === "\n") { this.i += 2; continue; }
       if (c === "\n") { this.i++; this.separate(false); this.heredocs(); continue; }
       if (c === "#") { const end = s.indexOf("\n", this.i); this.i = end < 0 ? s.length : end; continue; }
@@ -150,7 +164,7 @@ class Reader {
       const text = lines.join("\n");
       let dyn = false;
       // 인용하지 않은 히어독의 $( )·` ` 는 글을 만들며 실행된다.
-      if (!doc.raw) { const inner = new Reader(text, this.depth + 1), word = inner.expand(); dyn = word.dyn; this.items.push(...inner.items); this.unsure ||= inner.unsure; }
+      if (!doc.raw) { const inner = new Reader(text, this.depth + 1), word = inner.expand(); dyn = word.dyn; this.items.push(...inner.items); this.unsure ||= inner.unsure; this.odd ||= inner.odd; }
       doc.command.input = { text, dyn };
     }
     this.pipeStart = this.items.length;
@@ -163,7 +177,7 @@ class Reader {
     const inner = new Reader(this.s, this.depth + 1);
     inner.i = Math.max(inner.i, this.i);
     inner.list(close);
-    this.i = Math.max(inner.i, this.i); this.unsure ||= inner.unsure;
+    this.i = Math.max(inner.i, this.i); this.unsure ||= inner.unsure; this.odd ||= inner.odd;
     word.dyn = true; word.inner.push(...inner.commands(0));
     this.items.push("in", ...inner.items, "out");
   }
@@ -190,6 +204,8 @@ class Reader {
       this.i += 2;
       // zsh 의 ${(e)값} 은 값 안의 글을 다시 실행한다.
       if (/^\([^)]*e/.test(s.slice(this.i, this.i + 40))) this.unsure = true;
+      // ${PATH:=값}·zsh 의 ${path::=값} 은 읽으면서 그 변수를 바꾼다.
+      if (/^(?:PATH|f?path|FPATH|functions|aliases|commands)\b[^}]*?:?=/.test(s.slice(this.i, this.i + 80))) this.unsure = true;
       for (let depth = 1; depth;) {
         if (this.i >= s.length) { this.unsure = true; break; }
         if (s[this.i] === "\\") { this.i += 2; continue; }
@@ -207,7 +223,7 @@ class Reader {
     const word: Word = { text: "", src: "", dyn: false, glob: false, quoted: false, inner: [] };
     while (this.i < s.length) {
       const c = s[this.i]!, next = s[this.i + 1] ?? "";
-      if (/\s/.test(c)) break;
+      if (c === "\n" || blank(s, this.i)) break;
       if (this.tick && c === "`") break;
       if (c === "\\") { if (next === "\n") { this.i += 2; continue; } if (this.tick && next === "`") this.unsure = true; word.quoted = true; word.text += next; this.i += 2; continue; }
       if (c === "'") {
@@ -244,6 +260,8 @@ class Reader {
       }
       if ((!test || word.text === "]]") && /[;&|<>()]/.test(c)) break;
       if (/[*?[]/.test(c) || c === "{" && /^\{[^\s{}]*(?:,|\.\.)[^\s{}]*\}/.test(s.slice(this.i, this.i + 300))) word.glob = true;
+      // 인용하지 않은 자리의 이런 글자는 사람이 보는 명령과 셸이 읽는 명령을 다르게 만든다.
+      if (ODD.test(c)) this.odd = true;
       word.text += c; this.i++;
     }
     word.src = s.slice(from, this.i);
@@ -254,7 +272,7 @@ class Reader {
       const c = this.s[this.i]!;
       if (c === ")") { this.i++; return; }
       if (c === "#") { const end = this.s.indexOf("\n", this.i); this.i = end < 0 ? this.s.length : end; continue; }
-      const before = this.i, item = /\s/.test(c) ? null : this.word(false);
+      const before = this.i, item = c === "\n" || blank(this.s, this.i) ? null : this.word(false);
       if (item) { word.inner.push(...item.inner); word.dyn ||= item.dyn; }
       if (this.i === before) this.i++;
     }
@@ -265,5 +283,5 @@ class Reader {
 export function readShell(text: string, max = 20_000): ShellRead {
   const reader = new Reader(text.slice(0, max), 0);
   reader.list(null);
-  return { items: reader.items, unsure: reader.unsure || text.length > max };
+  return { items: reader.items, unsure: reader.unsure || text.length > max, odd: reader.odd };
 }

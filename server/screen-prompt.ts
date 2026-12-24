@@ -112,7 +112,7 @@ export class ScreenPrompts {
       // 글을 적는 줄은 단추로 내지 않는다: 글 답(메모)이 그 줄로 간다.
       options: dialog.rows.filter(row => !row.input).map(({ n, label, persistent }) => ({ n, label, persistent })),
       acceptsText: !dialog.rows.length || !!input,
-      tool: dialog.tool, command: dialog.command, readings: dialog.readings, path: dialog.path, description: dialog.description, cwd: member.cwd,
+      tool: dialog.tool, command: dialog.command, readings: dialog.readings, likely: dialog.likely, path: dialog.path, description: dialog.description, cwd: member.cwd,
       truncated: dialog.truncated, closesInSec: dialog.closesInSec, denyOptions: dialog.rows.filter(row => row.deny).map(row => row.n),
       answer: async (reply, expected) => {
         const outcome = await this.deps.answer(memberId, expected, reply);

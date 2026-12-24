@@ -39795,6 +39795,23 @@
         }
       }
     },
+    "server.text.tool.explain.system_delete" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asks to delete system settings on this computer"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 컴퓨터의 시스템 설정을 지우는 요청입니다"
+          }
+        }
+      }
+    },
     "server.text.tool.explain.power" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -39961,6 +39978,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "{name} 패키지를 설치하는 요청입니다"
+          }
+        }
+      }
+    },
+    "server.text.tool.explain.install_from" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asks to install a package from {host}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{host}에서 받은 패키지를 설치하는 요청입니다"
           }
         }
       }

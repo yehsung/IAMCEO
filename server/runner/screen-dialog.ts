@@ -16,6 +16,8 @@ export interface ScreenDialog {
   command: string | null;
   /** 0.4.0: 창에 적힌 명령이 뜻할 수 있는 글들(첫째가 가장 그럴듯하다). 카드의 설명을 만드는 데만 쓴다. 명령 창이 아니면 []. */
   readings: string[];
+  /** 0.4.0: command 는 비었지만 readings 의 첫째가 거의 맞다(screen-command.ts). */
+  likely: boolean;
   /** 0.4.0: 파일을 고치거나 만드는 창이 말하는 파일. 창의 두 곳이 같은 파일을 가리킬 때만 있다. */
   path: string | null;
   description: string | null;
@@ -136,8 +138,8 @@ function dialogStart(lines: string[], first: number, provider: CoreProvider, wid
   return { start: start + 1, sure: below(start).trim() === "Bash command" ? count === 2 : count === 0 || count === 2 };
 }
 
-type Details = Pick<ScreenDialog, "command" | "readings" | "path" | "description">;
-const NO_DETAILS: Details = { command: null, readings: [], path: null, description: null };
+type Details = Pick<ScreenDialog, "command" | "readings" | "likely" | "path" | "description">;
+const NO_DETAILS: Details = { command: null, readings: [], likely: false, path: null, description: null };
 /** '~ 만들까요?' 물음이 말하는 파일과, 창 머리에 적힌 경로가 같으면 그 경로. */
 function askedPath(shown: string | null, question: string[]): string | null {
   const asked = question.map(line => /^\s*Do you want to (?:create|overwrite|make this edit to|edit) (\S.*)\?$/.exec(line)?.[1]).find(Boolean);
@@ -216,7 +218,7 @@ export function screenDialog(screen: string, provider: CoreProvider, cols?: numb
   let block = lines.slice(start);
   while (block.length && !block[0]!.trim()) block = block.slice(1);
   const above = lines.slice(start, rows[0]!.at), list = block.length - (lines.length - start) + above.length;
-  const { command, readings, path, description } = !sure ? NO_DETAILS : provider === "claude" ? claudeDetails(block, width) : provider === "gemini" ? geminiDetails(block, width, list) : codexDetails(block, width, list);
+  const { command, readings, likely, path, description } = !sure ? NO_DETAILS : provider === "claude" ? claudeDetails(block, width) : provider === "gemini" ? geminiDetails(block, width, list) : codexDetails(block, width, list);
   return {
     text: block.join("\n"),
     rows: rows.map(row => {
@@ -226,7 +228,7 @@ export function screenDialog(screen: string, provider: CoreProvider, cols?: numb
       return { n: row.n, label, persistent, deny: !persistent && DENY.test(label), input: INPUT.test(label) };
     }),
     selected: rows.find(row => row.selected)!.n,
-    tool: sure ? TOOLS[block[0]!.trim()] ?? null : null, command, readings, path, description,
+    tool: sure ? TOOLS[block[0]!.trim()] ?? null : null, command, readings, likely, path, description,
     truncated: !sure || block.some(line => FOLDED.test(line) || provider === "gemini" && line.endsWith("…")) || command === null && block.length > SCREEN_DIALOG_LINES,
     multi: rows.some(row => CHECK.test(row.label)),
     closesInSec: autoBlockSeconds(block, provider, width),

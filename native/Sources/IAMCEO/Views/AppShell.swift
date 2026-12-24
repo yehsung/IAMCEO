@@ -253,6 +253,8 @@ struct AppShell: View {
         }
         #endif
         #if DEBUG && os(macOS)
+        // The window is clear until the loop below has moved it, so it never flashes on the display at launch.
+        .background { if store.isDemo, LaunchOptions.arguments.contains("--peek") { PeekVeil() } }
         // Review hook: `--peek` keeps every window of the sample app on the current Space (also over a full-screen app)
         // with all but its last 2pt column left of the display, so `screencapture -l` can read it without showing it
         // to the person at the Mac.
@@ -263,6 +265,7 @@ struct AppShell: View {
                     window.collectionBehavior.insert([.canJoinAllSpaces, .fullScreenAuxiliary])
                     let target = NSPoint(x: -(window.frame.width - 2), y: 0)
                     if window.frame.origin != target { window.setFrameOrigin(target); window.orderFrontRegardless() }
+                    if window.alphaValue == 0 { window.alphaValue = 1 }
                 }
                 try? await Task.sleep(for: .milliseconds(250))
             }
@@ -1925,5 +1928,19 @@ private extension Array {
         }
         return !Task.isCancelled
     }
+}
+#endif
+
+#if DEBUG && os(macOS)
+/// `--peek`: 창이 처음 그려지기 전에 투명하게 둔다. 화면 밖으로 옮긴 뒤 다시 보이게 한다.
+private struct PeekVeil: NSViewRepresentable {
+    final class Veil: NSView {
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if let newWindow, !newWindow.isVisible { newWindow.alphaValue = 0 }
+        }
+    }
+    func makeNSView(context: Context) -> Veil { Veil() }
+    func updateNSView(_ view: Veil, context: Context) {}
 }
 #endif

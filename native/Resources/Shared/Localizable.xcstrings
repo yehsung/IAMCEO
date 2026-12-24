@@ -46629,6 +46629,738 @@
           }
         }
       }
+    },
+    "서버와 연결된 뒤 열 수 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can open this once you're connected to the server"
+          }
+        }
+      }
+    },
+    "화면을 열지 못했어요. 프로그램이 아직 준비 중일 수 있어요. 잠시 뒤 다시 시도해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't open the screen. The program may still be getting ready. Try again in a moment."
+          }
+        }
+      }
+    },
+    "켜지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't turn it on. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "끄지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't turn it off. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "[%@] 화면을 보고 남긴 의견이에요: http://localhost:%@%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feedback on the [%1$@] screen: http://localhost:%2$@%3$@"
+          }
+        }
+      }
+    },
+    "연결을 확인한 뒤 다시 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your connection and send it again."
+          }
+        }
+      }
+    },
+    "그림을 올리지 못했어요. 다시 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't upload the picture. Send it again."
+          }
+        }
+      }
+    },
+    "끈 결과를 확인하지 못했어요. 잠시 뒤 다시 확인해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm whether they were turned off. Check again in a moment."
+          }
+        }
+      }
+    },
+    "프로그램 %lld개를 껐어요" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Turned off %lld program"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Turned off %lld programs"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램 %lld개를 껐어요"
+          }
+        }
+      }
+    },
+    "프로그램 %lld개를 껐어요. 나머지는 그사이 끝났거나 끌 수 없었어요." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Turned off %lld program. The rest had already ended or couldn't be turned off."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Turned off %lld programs. The rest had already ended or couldn't be turned off."
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램 %lld개를 껐어요. 나머지는 그사이 끝났거나 끌 수 없었어요."
+          }
+        }
+      }
+    },
+    "브라우저" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser"
+          }
+        }
+      }
+    },
+    "개발 서버" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Development server"
+          }
+        }
+      }
+    },
+    "Java 프로그램" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Java program"
+          }
+        }
+      }
+    },
+    "프로그램" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Program"
+          }
+        }
+      }
+    },
+    "프로세스 %lld개" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld process"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld processes"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로세스 %lld개"
+          }
+        }
+      }
+    },
+    "팀이 남긴 프로그램" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programs the team left running"
+          }
+        }
+      }
+    },
+    "확인하는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking"
+          }
+        }
+      }
+    },
+    "남은 프로그램이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing left running"
+          }
+        }
+      }
+    },
+    "모두 끄기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn off all"
+          }
+        }
+      }
+    },
+    "이 프로그램을 끌까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn off this program?"
+          }
+        }
+      }
+    },
+    "프로그램 %lld개를 끌까요?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Turn off %lld program?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Turn off %lld programs?"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램 %lld개를 끌까요?"
+          }
+        }
+      }
+    },
+    "지금 쓰고 있는 프로그램일 수도 있어요. 파일은 지워지지 않아요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of these may still be in use. No files are deleted."
+          }
+        }
+      }
+    },
+    "포트 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port %@"
+          }
+        }
+      }
+    },
+    "미리 보기에서는 파일을 내려받을 수 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files can't be downloaded in the preview"
+          }
+        }
+      }
+    },
+    "의견을 보냈어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feedback sent"
+          }
+        }
+      }
+    },
+    "쓰던 글이 있어 입력창에 이어 넣어 두었어요. 대화에서 확인하고 보내 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You had an unsent draft, so your feedback was added to it. Check it in the chat and send it."
+          }
+        }
+      }
+    },
+    "의견 보내기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send feedback"
+          }
+        }
+      }
+    },
+    "화면을 여는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening the screen"
+          }
+        }
+      }
+    },
+    "화면이 꺼져 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The screen is turned off"
+          }
+        }
+      }
+    },
+    "켜는 중…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning on…"
+          }
+        }
+      }
+    },
+    "다시 켜기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn back on"
+          }
+        }
+      }
+    },
+    "화면을 열 수 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't open the screen"
+          }
+        }
+      }
+    },
+    "화면을 그림으로 옮기지 못했어요. 다시 눌러 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't capture the screen. Try again."
+          }
+        }
+      }
+    },
+    "고칠 곳을 그림 위에 표시해 주세요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark what to change on the picture"
+          }
+        }
+      }
+    },
+    "표시 지우기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear marks"
+          }
+        }
+      }
+    },
+    "어떻게 바꾸면 좋을까요?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What should change?"
+          }
+        }
+      }
+    },
+    "보내는 중…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending…"
+          }
+        }
+      }
+    },
+    "미리 보기 화면 그림" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Picture of the preview"
+          }
+        }
+      }
+    },
+    "그림을 만들지 못했어요. 닫고 다시 표시해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't create the picture. Close this and mark it again."
+          }
+        }
+      }
+    },
+    "미리 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview"
+          }
+        }
+      }
+    },
+    "이 주소로 켜 둔 화면이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No screen is running at this address"
+          }
+        }
+      }
+    },
+    "화면을 찾는 중이에요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for the screen"
+          }
+        }
+      }
+    },
+    "팀에게 화면을 다시 켜 달라고 말해 주세요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask the team to turn the screen back on."
+          }
+        }
+      }
+    },
+    "브라우저로 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in browser"
+          }
+        }
+      }
+    },
+    "실행하다 멈췄어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped while running"
+          }
+        }
+      }
+    },
+    "켜지 못했어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't start"
+          }
+        }
+      }
+    },
+    "직접 껐어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You turned it off"
+          }
+        }
+      }
+    },
+    "팀장이 껐어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turned off by the staff member"
+          }
+        }
+      }
+    },
+    "24시간 동안 쓰지 않아 껐어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turned off after 24 hours without use"
+          }
+        }
+      }
+    },
+    "Mac이 다시 켜져 꺼졌어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turned off when the Mac restarted"
+          }
+        }
+      }
+    },
+    "작업본을 정리하면서 껐어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turned off when the worktree was cleaned up"
+          }
+        }
+      }
+    },
+    "꺼져 있어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turned off"
+          }
+        }
+      }
+    },
+    "%lld개 켜짐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld on"
+          }
+        }
+      }
+    },
+    "켜진 것 없음" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None on"
+          }
+        }
+      }
+    },
+    "미리 보기 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview · %@"
+          }
+        }
+      }
+    },
+    "미리 보기 열기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the preview"
+          }
+        }
+      }
+    },
+    "켜 둔 프로그램" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running programs"
+          }
+        }
+      }
+    },
+    "확인 중…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking…"
+          }
+        }
+      }
+    },
+    "24시간 쓰지 않으면 저절로 꺼져요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turns off by itself after 24 hours without use"
+          }
+        }
+      }
+    },
+    "켜 둔 프로그램이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No running programs"
+          }
+        }
+      }
+    },
+    "팀이 개발 서버 같은 프로그램을 켜면 여기에 보여요." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Programs the team turns on, such as a development server, show up here."
+          }
+        }
+      }
+    },
+    "메모리 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory %@"
+          }
+        }
+      }
+    },
+    "종료 코드 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exit code %lld"
+          }
+        }
+      }
+    },
+    "앞부분 더 보기" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show earlier output"
+          }
+        }
+      }
+    },
+    "아직 찍힌 글이 없어요" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No output yet"
+          }
+        }
+      }
+    },
+    "실행 기록" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

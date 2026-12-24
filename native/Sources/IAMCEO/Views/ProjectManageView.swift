@@ -186,7 +186,7 @@ struct ProjectManageView: View {
                 if store.isDemo { InlineNotice(tone: .accent, icon: "eye", title: String(localized: "샘플에서는 프로젝트 이름을 바꾸거나 보관할 수 없습니다")) }
                 switch selection.mode {
                 case .rename: form
-                case .settings: form; changesField
+                case .settings: form; changesField; ProgramsField(projectID: selection.projectID)
                 case .archive: archiveBody
                 case .restore:
                     explanation(String(localized: "프로젝트 목록에 다시 표시합니다. 보관 때문에 멈춘 전달이 있으면 기존 지시가 이어질 수 있습니다."))

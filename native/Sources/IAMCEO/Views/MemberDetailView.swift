@@ -631,7 +631,8 @@ struct MemberDetailView: View {
                 let queued = max(m.queuedCount, store.deliverySummary(memberID: m.id)?.undeliveredCount ?? 0)
                 let buildWait = store.serverFeatures.buildQueue ? m.buildWait : nil
                 let changed = store.serverFeatures.changes && changes.memberID == m.id ? changes.text : nil
-                if !m.next.isEmpty || queued > 0 || decisions > 0 || buildWait != nil || changed != nil {
+                let programs = store.usesPrograms ? store.programs.list(in: m.projectId, memberID: m.id) : []
+                if !m.next.isEmpty || queued > 0 || decisions > 0 || buildWait != nil || changed != nil || !programs.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         if !m.next.isEmpty {
                             TeamFactRow(label: String(localized: "다음")) {
@@ -645,6 +646,9 @@ struct MemberDetailView: View {
                             TeamFactRow(label: String(localized: "변경")) {
                                 ChangesSummaryLink(text: changed, target: changesTarget(m), members: store.members)
                             }
+                        }
+                        if !programs.isEmpty {
+                            TeamFactRow(label: String(localized: "프로그램")) { MemberProgramLinks(runs: programs) }
                         }
                         if queued > 0 {
                             TeamFactRow(label: String(localized: "대기열")) {
@@ -685,6 +689,7 @@ struct MemberDetailView: View {
             guard m.kind == "worker" || m.kind == "conductor" else { return }
             await changes.load(store, target: changesTarget(m))
         }
+        .task(id: "\(store.writeNamespace)|\(m.id)|\(m.status)|\(store.usesPrograms)") { await store.loadPrograms() }
     }
     private func changesTarget(_ m: Member) -> ChangesTarget { ChangesTarget(projectID: m.projectId, memberID: m.id) }
 

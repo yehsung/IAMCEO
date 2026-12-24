@@ -25,7 +25,7 @@ const RECOVER_POLL_MS = 1_000;
 export function mergeCardHandler(ctx: MergeCtx): ServerCardHandler<"merge"> {
   const { store, flows, host, git } = ctx;
   const nameOf = (card: Card) => { const wt = store.getWorktree(card.target.worktreeId); return (wt?.memberId && store.getMember(wt.memberId)?.name) || wt?.memberName || "?"; };
-  const tell = (card: Card, code: "worktree.merge_card_done" | "worktree.merge_card_failed" | "worktree.merge_card_moved", text = "") =>
+  const tell = (card: Card, code: "worktree.merge_card_done" | "worktree.merge_card_already" | "worktree.merge_card_failed" | "worktree.merge_card_moved", text = "") =>
     host.wakeLead?.(card.projectId, formatSystem([store.renderText(textRef(code, { name: nameOf(card), id: card.decisionId })), text].filter(Boolean).join("\n")));
 
   /** 카드의 커밋이 본판에 이미 들어 있는가. 못 읽으면 null. */
@@ -42,7 +42,7 @@ export function mergeCardHandler(ctx: MergeCtx): ServerCardHandler<"merge"> {
     const moved = (): Outcome => { tell(card, "worktree.merge_card_moved"); return { state: "changed", reason: textRef("card.merge_moved") }; };
     if (!wt || wt.projectId !== card.projectId) return fail("worktree_not_found");
     const tip = await flows.branchHead(wt);
-    if ((!tip || tip === target.target) && await merged(card)) return { state: "done", result: { already: true } };
+    if ((!tip || tip === target.target) && await merged(card)) { tell(card, "worktree.merge_card_already"); return { state: "done", result: { already: true } }; }
     if (tip && tip !== target.target) return moved();
 
     const requests = isPm(store, lead) ? linkedRequests(store, wt) : [];

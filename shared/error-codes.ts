@@ -701,6 +701,8 @@ export const ERROR_CODES = {
   flow_hq_unsupported: { ko: "본사에서는 켤 수 없는 기능입니다", en: "This feature can't be turned on for HQ" },
   merge_provisional_open: { ko: "추천안으로 먼저 진행한 결재에 아직 답이 없어 반영할 수 없습니다", en: "This can't be merged until the decision that went ahead on the recommendation is answered" },
   owner_only_card: { ko: "이 카드는 대표만 답할 수 있습니다. 앱에서 골라 달라고 알려 주세요", en: "Only the owner can answer this card. Ask them to choose in the app" },
+  server_card_withdrawn: { ko: "더 물을 까닭이 없어져 정리한 카드라 다시 열 수 없습니다. 새 카드가 있으면 그 카드에 답해 주세요", en: "This card is no longer needed, so it can't be reopened. If there's a newer card, answer that one" },
+  merge_head_moved: { ko: "작업본이 자기 브랜치에 있지 않거나 rebase·bisect 같은 작업이 끝나지 않아 반영 카드를 쓸 수 없습니다. 그 팀장에게 작업을 끝내고 자기 브랜치로 돌아가게 한 뒤 카드를 올립니다", en: "The worktree isn't on its own branch, or a rebase or bisect is unfinished, so the merge card can't be used. Have the lead finish and return to their branch, then post the card" },
   server_card_changed: { ko: "카드를 올린 뒤 내용이 바뀌었습니다. 다시 확인해 주세요", en: "This has changed since the card was made. Please check it again" },
   changes_stale: { ko: "그사이 파일이 바뀌었습니다. 다시 불러와 주세요", en: "The files have changed since then. Please reload" },
   changes_timeout: { ko: "바뀐 파일을 읽는 데 시간이 너무 오래 걸립니다", en: "Reading the changed files took too long" },

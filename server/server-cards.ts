@@ -169,7 +169,21 @@ export class ServerCards {
   /** 대표가 누른 버튼 글을 다른 일의 허락으로 다시 쓸 수 없는 카드인가(flows/member.ts findQuoteSource). 대표가 쓴 메모는 지금처럼 대표 말이다. */
   choiceSpent(decisionId: string): boolean {
     const card = this.get(decisionId);
-    return !!card && (OWNER_ONLY.has(card.kind) || card.state === "running" || card.state === "done" || card.state === "failed");
+    return !!card && (OWNER_ONLY.has(card.kind) || card.state !== "asked");
+  }
+
+  /**
+   * 대표가 다시 열 수 없는 카드인가. 서버가 거둔 카드는 다시 열어도 실행하지 않으므로, 누른 답이 보통 결재로 PM 에게 가서 카드에 없던 변경의 허락이 된다.
+   * PM 이 닫은 반영 카드는 다시 열 수 있다(누르면 대상을 다시 본다). 같은 작업본을 묻는 다른 카드가 열려 있거나 실행 중이면 그 카드에 답해야 한다.
+   */
+  cannotReopen(decisionId: string): boolean {
+    const card = this.get(decisionId);
+    if (!card) return false;
+    if (card.state === "closed") return true;
+    if (card.kind !== "merge") return false;
+    const { worktreeId } = (card as ServerCard<"merge">).target;
+    return this.list("merge", card.projectId).some(other => other.decisionId !== decisionId && other.target.worktreeId === worktreeId
+      && (other.state === "running" || (other.state === "asked" && this.store.getDecision(other.decisionId)?.status === "open")));
   }
 
   /** Decision.change. */

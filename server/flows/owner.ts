@@ -3,6 +3,7 @@
 // 원본을 저장소에 쓰고 전달 의도를 줄 세운 뒤 펌프를 민다. 총괄 띄우기·펌프·턴 상태는 Orchestrator 가 맡고, 여기서는 포트로만 부른다.
 import { constants, copyFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { ERROR_CODES } from "../../shared/error-codes.ts";
 import type { RevisionPrecondition, TodoDoneRequest, TodoWriteResult } from "../../shared/operations.ts";
 import type { AnswerReq, Attachment, Decision, DecisionItem, DecisionReanswerReq, Delivery, Member, Message, Project, ReviewReq, SendMessageReq, Todo } from "../../shared/types.ts";
 import type { DeliveryRecovery } from "../delivery-recovery.ts";
@@ -12,6 +13,7 @@ import { sanitizeName } from "../files.ts";
 import { HOLD_NOTES } from "../hold-codes.ts";
 import { reviewBody, reviewCode, reviewCount, saveReview, type ReviewLine, type ReviewNote } from "../review-notes.ts";
 import { josa } from "../roles.ts";
+import { serverCards } from "../server-cards.ts";
 import { ApiError, type NewDelivery, type Store } from "../store.ts";
 import { stripControls } from "../text.ts";
 import { WAKE_POST_KINDS } from "./member.ts";
@@ -480,6 +482,7 @@ export class OwnerFlows {
     const decision = this.store.requireDecision(decisionId);
     this.port.requireActive(this.store.requireProject(decision.projectId));
     if (decision.status !== "closed" || !decision.closeKind) throw new ApiError(409, "AI가 닫은 결재만 다시 열 수 있습니다", "decision_reopen_refused");
+    if (serverCards(this.store).cannotReopen(decisionId)) throw new ApiError(409, ERROR_CODES.server_card_withdrawn.ko, "server_card_withdrawn");
     // Y: 다시 연 까닭은 코드로 남겨 보고 언어로 그린다(한국어면 예전 문장 그대로).
     const who = decision.closedBy ?? "AI";
     const followUp = this.store.getDecisionFollowUp(decisionId);

@@ -192,4 +192,8 @@ export interface ProgramRun {
 export interface ProgramRunList { runs: ProgramRun[] }
 /** GET /api/runs/:id/logs */
 export interface ProgramRunLogs { text: string; cut: boolean }
-export interface PreviewTicket { host: string; port: number; proxyPort: number; username: string; password: string; expiresAt: string }
+/**
+ * POST /api/runs/:id/preview. 앱의 웹 화면은 서버에 닿은 그 주소의 proxyPort 를 HTTP CONNECT 프록시로 쓰고 `http://<host>:<port>/` 를 연다.
+ * address 는 같은 화면의 다른 이름(10.x.x.x)이다. *.localhost 를 프록시로 보내지 않는 기기에서만 host 대신 쓴다. 둘 다 이 표의 암호로만 열린다.
+ */
+export interface PreviewTicket { host: string; address?: string; port: number; proxyPort: number; username: string; password: string; expiresAt: string }

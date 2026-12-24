@@ -71,6 +71,8 @@ import { Changes } from "./changes.ts";
 import { changeRoutes } from "./routes/changes.ts";
 import { flowRoutes } from "./routes/flow.ts";
 import { WorktreeGit } from "./worktrees.ts";
+import { programRoutes } from "./routes/programs.ts";
+import { ProgramServices, type ProgramServiceDeps } from "./program-services.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
@@ -126,6 +128,8 @@ export interface ServerContext {
   glanceSender?: GlancePusherDeps["sender"];
   /** 시험용. 실시간 표시의 시계와 타이머. */
   glanceClock?: Pick<GlancePusherDeps, "now" | "setTimer" | "clearTimer">;
+  /** 시험용. 0.4.0 켜 둔 프로그램·남은 프로그램의 프로세스 목록·시계·포트. */
+  programs?: ProgramServiceDeps;
 }
 
 /**
@@ -841,7 +845,7 @@ function serverHostStatus(ctx: ServerContext): HostStatusReader {
 /** 재는 값은 하나를 같이 쓴다: 홈의 카드·위젯·실시간 표시가 겹쳐 불러도 명령은 3초에 한 번이다. */
 interface GlanceServices { host: HostStatusReader; reader: GlanceReader; pusher: GlancePusher | null }
 
-function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, glance: GlanceServices, pairHttpsUrl: PairHttpsUrl = async () => null): Route[] {
+function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, monitor: LoopMonitor, tailnetField: TailnetField, stillAuthorized: StillAuthorized, principalOf: PrincipalOf, glance: GlanceServices, programs: ProgramServices, pairHttpsUrl: PairHttpsUrl = async () => null): Route[] {
   const { config, store, orch, bus } = ctx;
   const models = new ModelCatalogReader(config);
   const folders = new Folders(ctx.folderHome);
@@ -1096,6 +1100,7 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
         syncParts: true,
         // 0.4.0: 새 기능 열 가지. 그 기능이 실제로 될 때 project-flow.ts 의 V040_READY 에서 연다.
         ...v040Capabilities(store.db),
+        ...programs.capability(),
       } };
       return Response.json(body);
     }),
@@ -1365,6 +1370,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       // 0.3.0(W12-5): IAMCEO 데이터를 지우기 전에 작업본을 정리한다(안전한 것만 지우고 나머지는 잠금만 풀어 보통 git 작업본으로 남긴다).
       // 기록이 없거나 지울 수 없는 프로젝트(보관 안 됨·본사)면 아무것도 하지 않고 응답도 지금과 같다.
       const before = store.requireProject(id!);
+      // 0.4.0(S9): 켜 둔 프로그램을 먼저 끈다. 끄지 못하면 지우지 않는다(run_stop_failed).
+      if (before.archived && !before.isHq) await programs.runs.forgetProject(id!);
       const worktrees = before.archived && !before.isHq && store.liveWorktreeCount(id!) > 0 && orch.beforeProjectDelete ? await orch.beforeProjectDelete(id!) : null;
       const deleted = store.deleteArchivedProject(id!);
       const removed = removeDeletedProjectFiles(config, deleted);
@@ -1491,6 +1498,8 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
       once, sendReview: orch.sendReview && ((id, req, lines) => orch.sendReview!(id, req, lines)),
       resend: async (id, existing) => { if (!orch.resendMessage) return existing; await requireReachable(id, existing.targetMemberId); return orch.resendMessage(existing); },
     }),
+    ...programRoutes(kit, { runs: programs.runs, leftovers: programs.leftovers, preview: programs.preview, stillAuthorized,
+      deviceOf: req => { const principal = principalOf(req); return principal?.kind === "device" ? principal.id : undefined; } }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);
       const v2 = contractV2(req);
@@ -2147,8 +2156,10 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   const glancePusher = ctx.push && ctx.glanceSender ? new GlancePusher({ subscriptions: new GlanceSubscriptions(store.db, ctx.glanceClock?.now), sender: ctx.glanceSender,
     work: () => glanceReader.work(), read: () => glanceReader.read(), serverId: () => ctx.push!.store.serverId,
     ready: () => ctx.daemon?.().ready !== false, ...ctx.glanceClock }) : null;
+  // 0.4.0(S8·S9·S10): 켜 둔 프로그램과 미리 보기 문.
+  const programs = new ProgramServices(store, config, { port: () => boundPort, hosts: () => hosts, detect: () => detect() }, ctx.programs);
   const routes = apiRoutes(ctx, () => reachableUrls(hosts, boundPort), pairing, monitor, tailnetField, stillAuthorized, principalOf,
-    { host: hostStatus, reader: glanceReader, pusher: glancePusher }, () => tailnetHttps.pairingUrl());
+    { host: hostStatus, reader: glanceReader, pusher: glancePusher }, programs, () => tailnetHttps.pairingUrl());
   const pushHandler = ctx.push ? createPushHandler(ctx.push) : null;
   const sockets = new Set<ServerWebSocket<SocketData>>();
   const v2Sockets = new Set<ServerWebSocket<SocketData>>();
@@ -2159,6 +2170,8 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
   let closedEpochSockets = false;
   /** G: 그 자격으로 열린 실시간 연결과 터미널 스트림을 바로 닫는다(코드 교체는 공용 코드 쪽만, 기기 끊기는 그 기기만). */
   const dropSockets = (belongs: (data: SocketData) => boolean, reason: string): void => {
+    // 0.4.0(S10): 그 자격으로 받은 미리 보기 표와 그 표로 연 연결도 버린다.
+    programs.preview.drop(deviceId => belongs({ deviceId } as SocketData));
     for (const ws of sockets) {
       if (!belongs(ws.data)) continue;
       closedEpochSockets = true;
@@ -2609,7 +2622,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     servers.push(serve(firstHost, config.port));
   } catch (error) {
     if (!ctx.loopMonitor) monitor.stop();
-    await Promise.allSettled([terminalStreams.close()]);
+    await Promise.allSettled([terminalStreams.close(), programs.close()]);
     throw error;
   }
   const port = servers[0]!.port!;
@@ -2649,7 +2662,9 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
     for (const host of desired) if (!hosts.includes(host)) open(host);
     if (hosts.some(host => host === "0.0.0.0" || host === "::")) refreshTailnet();
     tailnet.observe(detected, hosts);
+    void programs.sync();
   };
+  void programs.sync();
   // 켜진 채로 뜬 서버는 여기서 '연 적 있음'을 남긴다. 꺼진 채로 뜬 서버는 이때부터 유예 시간을 센다.
   if (config.hostsAuto) tailnet.observe(detect(), hosts);
   // N(C8): 켠 기록이 있으면 시작할 때 한 번 맞춰 본다(누가 지웠으면 기록을 지우고 로그 한 줄). 기다리지 않는다.
@@ -2733,6 +2748,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
         if (ownUsage) { ownUsage.stop(); if (ctx.usage === ownUsage) ctx.usage = undefined; }
         if (ownLogins) { await ownLogins.close().catch(() => undefined); if (ctx.cliLogins === ownLogins) ctx.cliLogins = undefined; }
         if (ownUpdates) { await ownUpdates.stop(); if (ctx.cliUpdates === ownUpdates) ctx.cliUpdates = undefined; }
+        const programsClosed = programs.close().catch(() => undefined);
         unsubscribe();
         // Queue notice before the close frame, including legacy and lite realtime sockets.
         closedEpochSockets ||= sockets.size > 0;
@@ -2750,6 +2766,7 @@ export async function startServer(ctx: ServerContext): Promise<RunningServer> {
         // force stop은 한 번만 호출하고 실제 요청/소켓의 종료를 직접 기다린다.
         await (closedEpochSockets ? Promise.all([...requests]) : Promise.all(stopped));
         await glanceStopped;
+        await programsClosed;
         // 남은 요청까지 끝난 뒤 모아 둔 접속 기록을 쓴다(DB 는 부르는 쪽이 이 뒤에 닫는다. 이미 닫혔으면 조용히 넘어간다).
         deviceKeys.flush();
         if (!ctx.loopMonitor) monitor.stop();

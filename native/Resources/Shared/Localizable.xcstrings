@@ -44004,6 +44004,159 @@
           }
         }
       }
+    },
+    "server.text.card.run_start.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let {name} start a program?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{name:이} 프로그램을 켜도 될까요?"
+          }
+        }
+      }
+    },
+    "server.text.card.run_start" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It keeps running until someone stops it, or until it goes unused for 24 hours.\n\n{fence}\n{command}\n{fence}\n\nFolder: {folder}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜면 끌 때까지 계속 실행됩니다. 24시간 동안 쓰지 않으면 저절로 꺼집니다.\n\n{fence}\n{command}\n{fence}\n\n폴더: {folder}"
+          }
+        }
+      }
+    },
+    "server.text.card.run_start.option_on" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜기"
+          }
+        }
+      }
+    },
+    "server.text.card.run_start.option_off" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't start it"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜지 않기"
+          }
+        }
+      }
+    },
+    "server.text.card.run_start_gone" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed because the program is no longer needed"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프로그램을 켤 필요가 없어져 닫았습니다"
+          }
+        }
+      }
+    },
+    "server.text.run.crashed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The program '{name}' stopped on its own (exit code {code}). It won't restart by itself. Use run logs to see why"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜 둔 프로그램이 스스로 꺼졌다: {name}(종료 코드 {code}). 서버는 다시 켜지 않는다. 까닭은 run logs 로 본다"
+          }
+        }
+      }
+    },
+    "server.text.run.ended" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The program '{name}' finished and exited"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켜 둔 프로그램이 일을 마치고 끝났다: {name}"
+          }
+        }
+      }
+    },
+    "server.text.run.idle" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The program '{name}' went unused for 24 hours, so it was stopped. Use run start if you need it again"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "24시간 동안 쓰지 않은 프로그램을 껐다: {name}. 필요하면 run start 로 다시 켠다"
+          }
+        }
+      }
+    },
+    "server.text.run.start_failed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The owner allowed it, but '{name}' couldn't be started: {reason}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 허락했지만 프로그램을 켜지 못했다: {name}. {reason}"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

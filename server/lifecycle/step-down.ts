@@ -150,11 +150,11 @@ export interface ProgramProcesses {
 }
 
 /**
- * member_runs.proc_started 의 모양은 `ps -o lstart=`(LC_ALL=C)의 글 그대로다. 프로그램을 켜는 쪽(runs.ts)도 이 함수로 적어야
+ * member_runs.proc_started 의 모양은 `ps -o lstart=`(LC_ALL=C, TZ=UTC)의 글 그대로다. 프로그램을 켜는 쪽(process-tree.ts)과 글자까지 같아야
  * 여기서 같은 프로세스인지 알아본다. pid 만 같으면 다시 쓰인 번호일 수 있다.
  */
 export function processStartedAt(pid: number): string | null {
-  const result = Bun.spawnSync(["/bin/ps", "-o", "lstart=", "-p", String(pid)], { env: { LC_ALL: "C", PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const result = Bun.spawnSync(["/bin/ps", "-o", "lstart=", "-p", String(pid)], { env: { LC_ALL: "C", TZ: "UTC", PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   return result.exitCode === 0 ? result.stdout.toString().trim() || null : null;
 }
 

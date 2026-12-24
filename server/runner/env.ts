@@ -21,6 +21,13 @@ export function childEnv(base: Record<string, string | undefined> = process.env,
   return env;
 }
 
+/** 0.4.0(S9): 켜 둔 프로그램의 환경. CLI 와 같되 IAMCEO·실행 엔진의 칸(접속 정보·소켓)도 뺀다. path 는 로그인 셸의 PATH(없으면 서버의 것). */
+export function programEnv(base: Record<string, string | undefined> = process.env, extra: { path?: string | null; port?: number | null } = {}): Record<string, string> {
+  const env = Object.fromEntries(Object.entries(childEnv(base)).filter(([key]) => !/^(IAMCEO|HC)_/.test(key)));
+  delete env.PORT;
+  return { ...env, ...(extra.path ? { PATH: extra.path } : {}), ...(extra.port ? { PORT: String(extra.port) } : {}), BROWSER: "none" };
+}
+
 /** 서브에이전트 모델을 강제하는 환경변수. 세션 모델과 따로 둔다. */
 export function subagentEnv(model: string | null): Record<string, string> {
   return model ? { CLAUDE_CODE_SUBAGENT_MODEL: model, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" } : {};

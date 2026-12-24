@@ -1,5 +1,6 @@
 // iamceo uninstall · '이 Mac에서 완전히 멈추기'(B5). 가짜 launchctl·가짜 서버 응답·가짜 실행 엔진만 쓴다.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -97,6 +98,44 @@ function fixture(options: { serviceHome?: string; home?: (root: string) => strin
 }
 
 describe("uninstall", () => {
+  test("켜 둔 프로그램은 서버가 내려간 뒤, 실행 엔진보다 먼저 끈다. 없으면 아무 말도 하지 않는다(0.4.0 S9)", async () => {
+    const f = fixture(), seen: unknown[] = [];
+    await uninstall({ yes: true }, f.deps({ stopPrograms: async (path, home) => { seen.push([path, home, f.loaded, f.core.stopped]); return { stopped: 2, failed: 1 }; } }));
+    expect(seen).toEqual([[join(f.home, "iamceo.db"), f.home, false, 0]]);
+    expect(f.logs).toContain("켜 둔 프로그램 2개를 껐습니다");
+    expect(f.logs.some(line => line.includes("1개를 끄지 못했습니다"))).toBe(true);
+    const quiet = fixture();
+    await uninstall({ yes: true }, quiet.deps());
+    expect(quiet.logs.filter(line => line.includes("켜 둔 프로그램"))).toEqual([]);
+    const dry = fixture();
+    await uninstall({ dryRun: true }, dry.deps({ stopPrograms: async () => { throw new Error("미리 보기에서는 끄지 않는다"); } }));
+    expect(dry.logs.some(line => line.includes("확인하지 못했습니다") && line.includes("켜 둔"))).toBe(false);
+  });
+
+  test("켜 둔 프로그램을 확인하지 못했으면 그렇다고 알리고, 멈추기는 계속한다(0.4.0 S9)", async () => {
+    // 우리 것인지 모르는 것은 이름까지 알린다.
+    const unsure = fixture();
+    await uninstall({ yes: true }, unsure.deps({ stopPrograms: async () => ({ stopped: 0, failed: 0, unsure: ["web(pid 12)", "watch(pid 34)"] }) }));
+    expect(unsure.logs.some(line => line.includes("프로그램 2개는") && line.includes("web(pid 12), watch(pid 34)"))).toBe(true);
+    // DB 나 홈 잠금을 얻지 못한 때.
+    const unread = "경고: 켜 둔 프로그램이 있는지 확인하지 못했습니다";
+    const locked = fixture(), owner = acquireHomeOwner(locked.home);
+    try { await uninstall({ yes: true }, locked.deps({ stopPrograms: async () => { throw new Error("잠금 없이 부르지 않는다"); } })); } finally { owner.release(); }
+    expect(locked.logs.filter(line => line.startsWith(unread))).toHaveLength(1);
+    expect(locked.core.stopped).toBe(1);
+    const broken = fixture();
+    for (const side of ["-wal", "-shm"]) rmSync(join(broken.home, `iamceo.db${side}`), { force: true });
+    writeFileSync(join(broken.home, "iamceo.db"), "not a database\n".repeat(1_000));
+    await uninstall({ yes: true }, broken.deps());
+    expect(broken.logs.filter(line => line.startsWith(unread))).toHaveLength(1);
+    // 켜 둔 프로그램이 없던 판의 DB 는 잠겨 있어도 말하지 않는다.
+    const old = fixture(), db = new Database(join(old.home, "iamceo.db"));
+    db.exec("PRAGMA user_version = 1033"); db.close();
+    const held = acquireHomeOwner(old.home);
+    try { await uninstall({ yes: true }, old.deps()); } finally { held.release(); }
+    expect(old.logs.filter(line => line.includes("켜 둔 프로그램"))).toEqual([]);
+  }, 30_000);
+
   test("팀장 재우기 → 서비스 해제 → 실행 엔진의 터미널 종료·엔진 종료. 데이터는 남긴다", async () => {
     const f = fixture();
     const outcome = await uninstall({ yes: true }, f.deps());

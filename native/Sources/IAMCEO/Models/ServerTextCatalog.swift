@@ -608,6 +608,15 @@ enum ServerTextCatalog {
         case "worktree.merge_autostash_todo_detail": return String(localized: "server.text.worktree.merge_autostash_todo_detail", defaultValue: "팀장의 작업을 반영하는 동안 git 이 저장 안 된 변경을 치워 두었는데, 다시 넣지 못했습니다. 변경은 지워지지 않았습니다. 터미널에서 git stash list 로 확인하고 git stash apply {sha} 로 다시 넣습니다.")
         case "worktree.merge_left_dirty_todo": return String(localized: "server.text.worktree.merge_left_dirty_todo", defaultValue: "본판 {path} 이 합치는 중 상태로 남았습니다")
         case "worktree.merge_left_dirty_todo_detail": return String(localized: "server.text.worktree.merge_left_dirty_todo_detail", defaultValue: "터미널에서 git status 로 확인합니다. 합치기를 그만두려면 git merge --abort, 남은 index.lock 은 다른 git 이 돌지 않을 때만 지웁니다.")
+        case "card.run_start.title": return String(localized: "server.text.card.run_start.title", defaultValue: "{name:이} 프로그램을 켜도 될까요?")
+        case "card.run_start": return String(localized: "server.text.card.run_start", defaultValue: "켜면 끌 때까지 계속 실행됩니다. 24시간 동안 쓰지 않으면 저절로 꺼집니다.\n\n{fence}\n{command}\n{fence}\n\n폴더: {folder}")
+        case "card.run_start.option_on": return String(localized: "server.text.card.run_start.option_on", defaultValue: "켜기")
+        case "card.run_start.option_off": return String(localized: "server.text.card.run_start.option_off", defaultValue: "켜지 않기")
+        case "card.run_start_gone": return String(localized: "server.text.card.run_start_gone", defaultValue: "프로그램을 켤 필요가 없어져 닫았습니다")
+        case "run.crashed": return String(localized: "server.text.run.crashed", defaultValue: "켜 둔 프로그램이 스스로 꺼졌다: {name}(종료 코드 {code}). 서버는 다시 켜지 않는다. 까닭은 run logs 로 본다")
+        case "run.ended": return String(localized: "server.text.run.ended", defaultValue: "켜 둔 프로그램이 일을 마치고 끝났다: {name}")
+        case "run.idle": return String(localized: "server.text.run.idle", defaultValue: "24시간 동안 쓰지 않은 프로그램을 껐다: {name}. 필요하면 run start 로 다시 켠다")
+        case "run.start_failed": return String(localized: "server.text.run.start_failed", defaultValue: "대표가 허락했지만 프로그램을 켜지 못했다: {name}. {reason}")
         default: return nil
         }
     }

@@ -724,6 +724,16 @@ export const SERVER_TEXTS = {
   "worktree.merge_autostash_todo_detail": { ko: "팀장의 작업을 반영하는 동안 git 이 저장 안 된 변경을 치워 두었는데, 다시 넣지 못했습니다. 변경은 지워지지 않았습니다. 터미널에서 git stash list 로 확인하고 git stash apply {sha} 로 다시 넣습니다.", en: "While a lead's work was being merged, git set aside your uncommitted changes and they couldn't be put back. Nothing was lost. Check with git stash list in a terminal, then run git stash apply {sha} to put them back." },
   "worktree.merge_left_dirty_todo": { ko: "본판 {path} 이 합치는 중 상태로 남았습니다", en: "The main copy {path} was left mid-merge" },
   "worktree.merge_left_dirty_todo_detail": { ko: "터미널에서 git status 로 확인합니다. 합치기를 그만두려면 git merge --abort, 남은 index.lock 은 다른 git 이 돌지 않을 때만 지웁니다.", en: "Check it with git status in a terminal. To stop the merge run git merge --abort; delete a leftover index.lock only when no other git is running." },
+  // ---- 0.4.0(S9) 켜 둔 프로그램(server/runs.ts). card.* 는 대표에게, run.* 는 그 팀장에게 깨우지 않고 ----
+  "card.run_start.title": { ko: "{name:이} 프로그램을 켜도 될까요?", en: "Let {name} start a program?" },
+  "card.run_start": { ko: "켜면 끌 때까지 계속 실행됩니다. 24시간 동안 쓰지 않으면 저절로 꺼집니다.\n\n{fence}\n{command}\n{fence}\n\n폴더: {folder}", en: "It keeps running until someone stops it, or until it goes unused for 24 hours.\n\n{fence}\n{command}\n{fence}\n\nFolder: {folder}" },
+  "card.run_start.option_on": { ko: "켜기", en: "Start it" },
+  "card.run_start.option_off": { ko: "켜지 않기", en: "Don't start it" },
+  "card.run_start_gone": { ko: "프로그램을 켤 필요가 없어져 닫았습니다", en: "Closed because the program is no longer needed" },
+  "run.crashed": { ko: "켜 둔 프로그램이 스스로 꺼졌다: {name}(종료 코드 {code}). 서버는 다시 켜지 않는다. 까닭은 run logs 로 본다", en: "The program '{name}' stopped on its own (exit code {code}). It won't restart by itself. Use run logs to see why" },
+  "run.ended": { ko: "켜 둔 프로그램이 일을 마치고 끝났다: {name}", en: "The program '{name}' finished and exited" },
+  "run.idle": { ko: "24시간 동안 쓰지 않은 프로그램을 껐다: {name}. 필요하면 run start 로 다시 켠다", en: "The program '{name}' went unused for 24 hours, so it was stopped. Use run start if you need it again" },
+  "run.start_failed": { ko: "대표가 허락했지만 프로그램을 켜지 못했다: {name}. {reason}", en: "The owner allowed it, but '{name}' couldn't be started: {reason}" },
   // ---- 서버의 Mac 스크립트 알림(osascript) 전용. 앱 표에는 넣지 않는다 ----
   "notice.api_usage.title": { ko: "API 연결·사용 한도", en: "Internet connection · usage limit" },
   "notice.approval_wait.title": { ko: "{name} 승인 대기", en: "{name} is waiting for approval" },

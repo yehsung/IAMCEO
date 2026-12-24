@@ -2,6 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listAgentTools } from "../server/agent-tools.ts";
 import { serverCards } from "../server/server-cards.ts";
+import { withWorker } from "./secretary-fixture.ts";
 import { bytes, CODE, codeOf, DATA, FakeSite, HOST, LOGIN, loginFixture, ORIGIN, page, PASSWORD, signIn, until, WHO } from "./site-login-fixture.ts";
 
 setDefaultTimeout(20_000);

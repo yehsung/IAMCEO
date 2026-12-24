@@ -1,11 +1,13 @@
 // 0.4.0 지난 글을 비서에게 다시 실을 때의 안전 바닥: 잊으라고 한 말 가리기, 말로 적은 비밀번호 가리기, 옛말로 결정과 요청을 만들지 못하게 하기. 시험 글은 지어낸 것이다.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { removeOwnerMemory } from "../server/owner-memory.ts";
+import { USAGE_RESUME_TEXT, usageModelResumeText } from "../server/api-outage.ts";
 import { repeatedAsk } from "../server/opener-signals.ts";
 import { V040_READY } from "../server/project-flow.ts";
 import { projectRules, takeMemoryNotice } from "../server/project-rules.ts";
 import { cutsOf, cutSaid, cutWhole, quoteStays, recallable } from "../server/recall-cuts.ts";
 import { hideSecrets } from "../server/said-secrets.ts";
+import { RESTART_RESUME_TEXT } from "../server/restart-wake.ts";
 import type { Message } from "../shared/types.ts";
 import { ownerSays, secretaryOn, started, until } from "./secretary-fixture.ts";
 
@@ -135,6 +137,25 @@ describe("옛말은 허락이 아니다", () => {
     t.age(now, 13);
     expect((await t.call(t.secretary, "rule", { action: "remove", id: rules()[0]!.id, source_message_id: now.id })).isError).toBe(true);
     expect(rules()).toHaveLength(1);
+  });
+
+  test("끊긴 턴을 13시간 뒤에 이어 가면 그 턴에 받은 글은 지금 받은 말이다. 더 앞 턴의 글과 이어가기가 아닌 턴은 아니다", async () => {
+    const t = await world(), ended = async () => { t.runner.end(t.secretary.id); await until(() => !t.runner.isBusy(t.secretary.id), "턴 끝"); };
+    const system = async (text: string) => { t.store.enqueue({ projectId: t.project.id, memberId: t.secretary.id, kind: "system", text, wake: true }); await t.orch.pump(t.secretary.id); await until(() => t.runner.isBusy(t.secretary.id), "새 턴"); };
+    const ask = async (m: Message) => (await t.call(t.secretary, "request", { action: "create", source_message_ids: [m.id], reply: "네, 전할게요" })).text;
+    const before = await ownerSays(t, "가입 화면 글씨를 키워 줘"); await ended();
+    const cut = await ownerSays(t, "로그인 화면 색을 파랑으로 바꿔 줘"); await ended();
+    t.age(before, 14); t.age(cut, 13);
+    // 이어 가다 다시 한도에 걸리고, 모델을 바꿔 또 이었다.
+    for (const text of [USAGE_RESUME_TEXT, RESTART_RESUME_TEXT]) { await system(text); await ended(); }
+    await system("[시스템] 다른 알림");
+    expect(await ask(cut)).toContain("지난 말은 지금 하라는 말이 아닙니다");
+    await ended();
+    const again = await ownerSays(t, "첫 화면 문구를 짧게 줄여 줘"); await ended(); t.age(again, 13);
+    await system(USAGE_RESUME_TEXT); await ended(); await system(usageModelResumeText("다른 모델"));
+    expect(await ask(before)).toContain("지난 말은 지금 하라는 말이 아닙니다");
+    expect(await ask(again)).not.toContain("지난 말은");
+    expect(t.store.db.query("SELECT COUNT(*) AS n FROM owner_requests").get()).toEqual({ n: 1 });
   });
 
   test("비서가 다시 묻고 대표가 좋다고 하면 그 물음과 답이 근거다", async () => {

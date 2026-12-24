@@ -289,6 +289,20 @@ export class SecretaryBook {
   }
 
   /**
+   * 0.4.0: 덧붙임만 취소했다. 그 덧붙임으로 더해진 근거 글과 원문 사본의 끝 토막을 빼고, '조건 바뀜'을 남은 덧붙임의 때(없으면 지움)로 돌린다.
+   * 뺀 글은 다른 요청의 근거로 다시 쓸 수 있다. 원문 사본이 잘렸거나 끝 토막이 다르면 사본은 그대로 둔다.
+   */
+  removeAmendment(id: string, messageIds: readonly string[], quote: string, amendedAt: string | null, at = nowIso()): void {
+    const row = this.row("SELECT source_message_ids_json, source_message_id, quote, project_id FROM owner_requests WHERE id = ? AND stage NOT IN ('done','dropped')", id);
+    if (!row || !this.hasExtraColumns()) return;
+    const ids = json<string[]>(row.source_message_ids_json, [row.source_message_id]).filter(m => m === row.source_message_id || !messageIds.includes(m));
+    const whole = (row.quote ?? "") as string, tail = `\n\n${quote}`;
+    this.run("UPDATE owner_requests SET source_message_ids_json = ?, quote = ?, amended_at = ?, updated_at = ? WHERE id = ?",
+      JSON.stringify(ids), quote && whole.endsWith(tail) ? whole.slice(0, -tail.length) : whole, amendedAt, at, id);
+    this.changed(row.project_id);
+  }
+
+  /**
    * 0.3.1(R2): 요청판 요약(Project.secretary.requests). 끝나지 않은 요청 수·막힌 요청 수·가장 늦은 updated_at. 표가 없으면 null.
    * 앱은 updatedAt 이 바뀌면 목록을 다시 읽는다.
    */

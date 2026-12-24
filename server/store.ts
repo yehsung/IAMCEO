@@ -5416,7 +5416,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
     const clipped = whole.slice(0, 60).join("");
     // 검토 뒤(talk-9): 비서 턴의 요청 요약은 잘렸으면 '…'를 붙인다(모드 꺼진 프로젝트의 총괄 배정 확인은 0.3.0 글자 그대로).
     const summary = handed ? `${stripInternalIds(clipped).text.trim()}${whole.length > 60 ? "…" : ""}` : clipped;
-    const variant = handed?.[1] ? "amend" as const : handed?.[3] ? "cancel" as const : undefined;
+    const variant = handed?.[1] && handed[3] ? "amend_cancel" as const : handed?.[1] ? "amend" as const : handed?.[3] ? "cancel" as const : undefined;
     assignments.push({ deliveryId: delivery.id, memberId: target.id, name: target.name, summary, queued, ...(variant ? { variant } : {}) });
     this.run("UPDATE delegation_ack_turns SET assignments = ? WHERE run_id = ?", JSON.stringify(assignments), turn.run_id);
   }
@@ -5439,7 +5439,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
         this.run("UPDATE delegation_ack_turns SET ended = 1 WHERE run_id = ?", turn.run_id);
         const sources: string[] = JSON.parse(turn.source_ids);
         if (!sources.length) continue;
-        const assignments: { deliveryId: string; memberId: string; name: string; summary: string; queued: boolean; variant?: "amend" | "cancel" }[] = JSON.parse(turn.assignments);
+        const assignments: { deliveryId: string; memberId: string; name: string; summary: string; queued: boolean; variant?: "amend" | "cancel" | "amend_cancel" }[] = JSON.parse(turn.assignments);
         const owner = this.requireMember(memberId);
         // 0.3.0: 비서가 그 턴에 대표에게 글을 남겼으면(post) 넘긴 사실을 이미 말한 것이다. 시스템 글을 겹쳐 남기지 않는다(받은 기록만 남긴다).
         const spoke = owner.kind === "secretary" && turn.posted === 1;
@@ -5460,7 +5460,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
           const target = live ? this.getMember(assignment.memberId) : null;
           const name = target ? ownerName(this, target) : assignment.name;
           // 0.3.1(문제 3): 비서 턴의 확인 글은 PM 이 바쁜지('앞 일 끝나면 시작')를 싣지 않고, 덧붙임·취소는 전용 문구다(대표 칸에 PM 지시문이 잘려 보이던 것).
-          const code = owner.kind === "secretary" ? (assignment.variant === "amend" ? "chat.request_amend_handed" : assignment.variant === "cancel" ? "chat.request_cancel_handed" : "chat.request_handed")
+          const code = owner.kind === "secretary" ? (assignment.variant === "amend_cancel" ? "chat.request_amend_cancel_handed" : assignment.variant === "amend" ? "chat.request_amend_handed" : assignment.variant === "cancel" ? "chat.request_cancel_handed" : "chat.request_handed")
             : live && owner.kind === "conductor" ? (assignment.queued ? "chat.pm_assigned_queued" : "chat.pm_assigned")
             : assignment.queued ? "chat.assigned_queued" : "chat.assigned";
           const ack = this.createMessage({ id: `msg_delegation_ack_${key}`, projectId: owner.projectId, about: memberId,

@@ -7,7 +7,7 @@
 // SQL 은 server/secretary-book.ts, 전달 글은 server/delivery-text.ts(formatRequest·formatDigest·formatAnswer)다.
 import type { AnswerReq, Attachment, Decision, Delivery, Member, Message, MessageKind, OwnerRequest, OwnerRequestList, Project } from "../../shared/types.ts";
 import { textRef } from "../../shared/server-text.ts";
-import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAmend, formatSystem, instructionTask, isCleanupTask, normalizeQuote, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "../delivery-text.ts";
+import { bracketed, CLEANUP_PREFIX, formatDigest, formatRequest, formatRequestAmend, formatRequestAmendCancel, formatSystem, instructionTask, isCleanupTask, normalizeQuote, normalizeSpace, quotedInline, REQUEST_AMEND_HEAD, REQUEST_HEAD } from "../delivery-text.ts";
 import { newId } from "../db.ts";
 import { isHold, namedItems, partialAnswerOf } from "../decision-items.ts";
 import { ERROR_CODES } from "../../shared/error-codes.ts";
@@ -23,10 +23,10 @@ import { schedules } from "../schedules.ts";
 import { askedAbout, confirmedQuestion, confirmQuote, questionQuote } from "../secretary-asked.ts";
 import { clipLine, CLOSED_STAGES, type DigestItem, noteDigest, REQUEST_QUOTE_MAX, REQUEST_SOURCES_MAX, REQUEST_SUMMARY_MAX, quietDue, secretaryBook } from "../secretary-book.ts";
 import { isPm, labelFileIds, PM_LABEL, stripInternalIds } from "../secretary.ts";
-import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
+import { closedDecisionNews, handledNewsItems, isOwnerChat, memoryForAnswer, newsAnswerKind, newsLinks, pendingAmendments, replyTarget, reportedUnmerged, SECRETARY_ANSWER_SQL, staleDone, turnDeliveries, turnStartAt } from "../secretary-conversation.ts";
 import { ApiError, type ExecutionJournal, type Store } from "../store.ts";
 import { confirmedDecision, saidOverFile } from "../viewed-file.ts";
-import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
+import { checkModes, checkNotify, closeRequestHint, countsLine, type ItemResultInput, noteAmendmentCancelled, noteRequestCancelled, noteRequestSources, openRequestsOf, partialText, settleByNotice, skipScheduled } from "./checks.ts";
 
 /** 비서가 대표 말로 결재에 답할 때 근거 글의 나이 한도. */
 export const DECISION_ANSWER_SOURCE_MS = 12 * 3_600_000;
@@ -89,6 +89,8 @@ export interface RequestResult {
   notice?: string;
   /** 0.3.1(문제 5): 끝난 지 몇 분 안의 요청에 덧붙여 다시 열었다(amend). */
   reopened?: boolean;
+  /** 0.4.0: 요청이 아니라 끝난 일에 덧붙인 것만 취소했다(cancel). 요청의 단계는 그대로다. */
+  amendmentOnly?: boolean;
 }
 /** 0.3.1(T07): 요청을 취소하며 서버가 같은 거래에서 한 일. */
 export interface CancelHalt {
@@ -370,6 +372,11 @@ export class SecretaryFlows {
     // PM 에게 반영하지 말라고 전하고, 대표에게는 서버가 사실대로 답한다(아래 chat.secretary_cancel_unmerged). 409 는 본판에 이미 들어간(공용 작업 폴더·반영 뒤) 경우만이다.
     // 글은 요청 성격(조사·문서처럼 만든 것이 없는 일)과 상관없게 '끝난'으로 쓴다.
     const unmerged = reportedUnmerged(this.store, request);
+    // 0.4.0: 끝난 일에 덧붙인 것을 PM 이 다시 맡기기 전이면 멈출 것이 있다. 덧붙인 일만 거둔다(요청 전체를 취소로 받으면 앞서 끝난 일까지 되돌릴 수 있다).
+    if (request.stage === "reported" && !unmerged) {
+      const waiting = pendingAmendments(this.store, request);
+      if (waiting.length) return this.cancelAmendment(secretary, request, waiting, sources, input);
+    }
     if (request.stage === "reported" && !unmerged) throw new ApiError(409, "팀장 일이 이미 끝난 요청이에요(PM 이 마무리하는 중이라 멈출 것이 없어요). 대표에게 이미 끝났다고 말하고, 바뀐 것이 있으면 되돌릴지 먼저 물으세요(post 의 choices \"되돌리기\"·\"그대로 두기\"). 되돌리라고 하면 그때 새 요청으로 넘기세요(create, request_id 에 이 요청)", "request_closed");
     const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
     const reason = clipLine(sources.map(m => m.body).join(" / "), REQUEST_SUMMARY_MAX);
@@ -412,6 +419,45 @@ export class SecretaryFlows {
     }));
     if (delivery) await this.port.pump(delivery.memberId);
     return { request: book.request(request.id)!, created: true, deliveryId: delivery?.id ?? null, halt, ...(replied ? { replyMessageId: replied.id } : {}) };
+  }
+
+  /**
+   * 0.4.0: 끝난 요청에 덧붙인 일만 취소한다. 줄에 있는 덧붙임은 거두고(PM 은 그 말을 받은 적이 없다), 이미 들어간 것이 있으면 PM 에게 급하게
+   * '덧붙인 일만 하지 말 것'을 넣고 그 덧붙임을 다루던 턴을 멈춘다. 요청은 'reported' 로 남고, 대표에게는 서버가 앞서 끝난 일은 그대로라고 답한다.
+   */
+  private async cancelAmendment(secretary: Member, request: OwnerRequest, waiting: readonly Delivery[], sources: readonly Message[], input: RequestCancelInput): Promise<RequestResult> {
+    const book = this.requireBook();
+    const pm = this.store.getConductor(request.projectId);
+    const note = input.note?.trim() ? clipText(input.note.trim(), REQUEST_NOTE_MAX) : null;
+    const said = [...sources].sort((a, b) => a.at.localeCompare(b.at)).at(-1)!;
+    const stopPm = !!pm && this.port.isBusy(pm) && [...turnDeliveryIds(this.store, pm)].some(id => waiting.some(d => d.id === id));
+    const { delivery, replied } = this.store.transaction(() => {
+      const told = waiting.filter(d => !this.store.withdrawQueued(d.id, "대표가 덧붙인 일을 취소해 서버가 거뒀습니다"));
+      // 이 덧붙임으로 처음 실린 글만 요청에서 뺀다(처음 요청이나 앞서 다룬 덧붙임에도 실린 글은 남긴다).
+      const others = requestDeliveries(this.store, request).filter(d => !waiting.some(w => w.id === d.id));
+      const kept = new Set(others.flatMap(d => messageIdsOf(d.text)));
+      const gone = request.sourceMessageIds.filter(id => !kept.has(id) && waiting.some(d => messageIdsOf(d.text).includes(id)));
+      const words = gone.flatMap(id => this.store.getMessage(id)?.body.trim() || []);
+      book.removeAmendment(request.id, gone, words.join("\n\n"), others.filter(d => REQUEST_AMEND_HEAD.test(d.text)).at(-1)?.createdAt ?? null);
+      noteAmendmentCancelled(this.store, gone);
+      const record = this.store.createMessage({ projectId: request.projectId, who: secretary.name, kind: "지시", channel: "team",
+        text: textRef("chat.request_amend_cancel_record", { id: request.id, summary: clipLine(request.summary, 200) }) });
+      const delivery = told.length && pm ? this.store.enqueue({ projectId: request.projectId, memberId: pm.id, kind: "request", wake: true, urgent: true, refType: "message", refId: record.id,
+        text: formatRequestAmendCancel(request.id, request.summary, requestSources(this.store.db, sources.map(m => ({ id: m.id, body: m.body, at: m.at }))), note, words.map(w => clipLine(w, 300))) }) : null;
+      if (delivery) this.store.noteDelegation(secretary.id, delivery, this.port.isBusy(pm!));
+      const replied = input.reply?.trim() ? recordSecretaryAnswer(this.store, secretary, this.store.renderText(textRef("chat.secretary_cancel_amend")), { news: false }) : null;
+      return { delivery, replied };
+    });
+    if (delivery) this.markDelegated(secretary);
+    if (replied) this.markAnswered(secretary);
+    if (delivery && pm) {
+      if (stopPm) {
+        try { await this.port.stopForCancel(pm, delivery, said.id); }
+        catch (e) { console.warn(`${pm.name}: 취소한 덧붙임을 다루던 턴을 멈추지 못했습니다:`, (e as Error).message); }
+      }
+      await this.port.pump(pm.id);
+    }
+    return { request: book.request(request.id)!, created: true, deliveryId: delivery?.id ?? null, amendmentOnly: true, ...(replied ? { replyMessageId: replied.id } : {}) };
   }
 
   /**
@@ -1131,6 +1177,17 @@ function unmergedLeads(store: Store, request: OwnerRequest): string[] {
   const names = new Set<string>();
   for (const link of request.links) if (reportedUnmerged(store, { stage: request.stage, links: [link] })) names.add(link.memberName ?? store.getMember(link.memberId)?.name ?? link.memberId);
   return [...names];
+}
+
+/** 이 요청으로 PM 에게 넣은 전달(처음 요청·덧붙임·취소, 넣은 차례). 거두거나 실패한 것은 뺀다. */
+function requestDeliveries(store: Store, request: OwnerRequest): Delivery[] {
+  return store.db.query<{ id: string }, [string, string]>("SELECT id FROM deliveries WHERE project_id = ? AND kind = 'request' AND status <> 'failed' AND instr(text, ?) > 0 ORDER BY created_at, rowid")
+    .all(request.projectId, `#${request.id}`).flatMap(row => store.getDelivery(row.id) ?? []).filter(d => REQUEST_HEAD.exec(d.text)?.[1] === request.id);
+}
+
+/** 요청 전달의 원문 줄에 적힌 대표 글 번호(`#msg_…` 줄). */
+function messageIdsOf(text: string): string[] {
+  return [...text.matchAll(/^#(msg_\S+)/gm)].map(m => m[1]!);
 }
 
 /** 0.3.1(재실측 문제 7): PM 의 지금 턴(보고 보완으로 이어진 앞 실행까지)에 이 요청의 받은 요청·덧붙임 전달이 실렸는가. */

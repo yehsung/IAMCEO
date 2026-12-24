@@ -40140,6 +40140,23 @@
         }
       }
     },
+    "server.text.chat.request_amend_cancel_handed" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Told {name} not to do what you added to “{summary}”. The work already finished stays as is"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「{summary}」에 덧붙인 일은 하지 않도록 {name}에게 전했어요. 앞서 끝난 일은 그대로 있어요"
+          }
+        }
+      }
+    },
     "server.text.chat.request_cancel_handed" : {
       "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
       "localizations" : {
@@ -40221,6 +40238,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "비서 요청 취소"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_amend_cancel_record" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added request canceled: {summary}"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "추가한 내용 취소: {summary}"
+          }
+        }
+      }
+    },
+    "server.text.chat.request_amend_cancel_record.title" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant request update canceled"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비서 요청 덧붙임 취소"
           }
         }
       }
@@ -40391,6 +40442,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "제안 그만 받기"
+          }
+        }
+      }
+    },
+    "server.text.chat.secretary_cancel_amend" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it. I won't do what you added. The work already finished stays as is."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네, 덧붙인 일은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요."
           }
         }
       }

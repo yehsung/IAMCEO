@@ -316,7 +316,9 @@ export function formatRequest(id: string, summary: string, sources: readonly Req
 /** 0.3.1(C2): PM 에게 가는 비서 요청·덧붙임·취소 글의 머리에서 요청 id 를 읽는다(`[비서 요청 #rq…]`, `[비서 요청 덧붙임 #rq…]`). */
 export const REQUEST_HEAD = /^\[비서 요청 (?:덧붙임 )?#(\S+?)[\s\]]/;
 /** 0.3.1(C2): 덧붙임 글의 머리만(PM 의 지시를 그 요청에 이을 때). */
-export const REQUEST_AMEND_HEAD = /^\[비서 요청 덧붙임 #(\S+?)[\s\]]/;
+export const REQUEST_AMEND_HEAD = /^\[비서 요청 덧붙임 #(\S+?)\]/;
+/** 0.4.0: 덧붙인 일만 취소한 글의 머리(formatRequestAmendCancel). 위 덧붙임 머리에는 맞지 않는다. */
+export const REQUEST_AMEND_CANCEL_HEAD = /^\[비서 요청 덧붙임 #(\S+?) 취소\]/;
 /**
  * 0.3.1(문제 3): 요청·덧붙임·취소 글의 첫 줄 전부. [1] 덧붙임이면 '덧붙임 ', [2] 요청 id, [3] 취소면 ' 취소', [4] 요청 요약(formatRequest·formatRequestAmend 의 head).
  * 비서 턴의 배정 확인(Store.noteDelegation)이 '할 일:' 줄(PM 에게 주는 지시문) 대신 이 요약과 종류로 대표 칸의 확인 글을 쓴다.
@@ -339,6 +341,17 @@ export function formatRequestAmend(id: string, summary: string, sources: readonl
   // 0.3.1(문제 5): 끝난 지 몇 분 안의 요청에 덧붙였다. 서버가 그 요청을 다시 열었다(끝 알림 뒤 새로 시작하는 일이 아니라 같은 일의 조건이 바뀐 것).
   if (reopenedFrom) lines.push(`이 요청은 ${clockTime(reopenedFrom)}에 끝났다고 알렸지만 대표가 곧바로 조건을 덧붙여 서버가 다시 열었습니다. 반영한 뒤 다시 owner_notify(완료, request_id)로 알리세요`);
   lines.push(`할 일: 요청 #${id}(${head})에 대표가 덧붙인 조건. 새로 시작하지 말고, 이 요청을 맡은 팀장에게 보충 지시(team_assign, 같은 request_id, 위 대표 원문을 user_quote 로)로 반영하세요. 아직 안 나간 지시가 있으면 거두고 합쳐 다시 맡기세요`);
+  return lines.join("\n");
+}
+
+/** 0.4.0: 끝난 요청에 덧붙인 일을 다시 맡기기 전에 대표가 취소했다. 요청 전체의 취소가 아니라 덧붙인 일만이다(앞서 끝난 일을 되돌리지 않게). */
+export function formatRequestAmendCancel(id: string, summary: string, sources: readonly RequestSource[], note: string | null, dropped: readonly string[]): string {
+  const head = normalizeSpace(summary);
+  const lines = [`[비서 요청 덧붙임 #${id} 취소] ${head}`];
+  for (const source of sources) lines.push(`${requestLabel(source)}: "${guardLines(source.body, true)}"`, `#${source.id}${source.at ? ` ${source.at}` : ""}`);
+  if (note?.trim()) lines.push(quoteBlock(note));
+  for (const text of dropped) lines.push(`하지 않을 덧붙임: "${quotedInline(text)}"`);
+  lines.push(`할 일: 요청 #${id}(${head})에 대표가 덧붙인 일만 하지 않습니다. 앞서 끝난 일은 되돌리지 말고 그대로 두세요. 덧붙인 일은 새로 맡기지 않습니다. 앞서 끝난 일의 정리가 남았으면 마치고 owner_notify(완료, request_id)로 알리세요`);
   return lines.join("\n");
 }
 

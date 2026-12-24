@@ -87,6 +87,76 @@ describe("N1 팀장이 끝낸(reported) 요청의 취소", () => {
     expect((await tool(t, t.secretary, "request", { action: "amend", request_id: request.id, source_message_ids: [more.id] })).isError).toBeUndefined();
   }, SLOW);
 
+  /** 팀장이 끝을 보고한 요청에 대표가 사진을 덧붙였다. */
+  async function finishedThenAmended(t: On, handOver: boolean) {
+    const worker = await withWorker(t, "사이트 수정", "site");
+    const { said, request } = await handed(t, "메뉴 페이지를 새로 만들어 주세요", "메뉴 페이지 신규 제작");
+    await assigned(t, worker, request.id, "메뉴 페이지 만들기");
+    expect((await tool(t, worker, "post", { kind: "완료", title: "메뉴 페이지를 만들었습니다", body: "커밋했습니다" })).isError).toBeUndefined();
+    expect(stage(t, request.id)).toBe("reported");
+    const more = await say(t, "아 그리고 메뉴 사진도 바꿔 줘");
+    const amended = await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [more.id] });
+    if (handOver) await endUntil(t, t.pm.id, () => t.runner.isBusy(t.pm.id) && t.runner.textsTo(t.pm.id).at(-1)!.includes("메뉴 사진도 바꿔 줘"), "PM 이 덧붙임을 받음");
+    else expect(t.store.getDelivery(amended.deliveryId!)!.status).toBe("queued");
+    return { worker, said, request, more, amendId: amended.deliveryId! };
+  }
+  const cancelled = (t: On, requestId: string) => t.store.db.query("SELECT id, text, urgent FROM deliveries WHERE member_id = ? AND text LIKE ?").all(t.pm.id, `[비서 요청%#${requestId} 취소]%`) as { id: string; text: string; urgent: number }[];
+
+  test("0.4.0: 끝난 일에 덧붙인 것을 PM 이 받기 전에 취소하면 그 덧붙임만 거둔다. 요청은 끝난 그대로고 대표에게도 그렇게 답한다", async () => {
+    const t = await secretaryOn();
+    const { said, request, more, amendId } = await finishedThenAmended(t, false);
+    expect(boardDigest(t.store, t.secretary).text).toContain("덧붙인 일만 취소된다");
+    const stop = await say(t, "아니다, 취소해");
+    const result = await tool(t, t.secretary, "request", { action: "cancel", request_id: request.id, source_message_ids: [stop.id], reply: "네, 멈추라고 전했어요." });
+    expect(result.isError).toBeUndefined();
+    expect(result.text).toContain("덧붙인 일만 취소했습니다");
+    expect(t.store.getDelivery(amendId)!.status).toBe("failed");
+    expect(cancelled(t, request.id)).toEqual([]);
+    const now = t.orch.ownerRequest(t.project.id, request.id);
+    expect(now).toMatchObject({ stage: "reported", sourceMessageIds: [said.id], quote: "메뉴 페이지를 새로 만들어 주세요" });
+    expect(now.amendedAt).toBeUndefined();
+    expect(ownerChat(t).some(m => m.body === "네, 덧붙인 일은 하지 않을게요. 앞서 끝난 일은 그대로 둘게요.")).toBe(true);
+    expect(ownerChat(t).some(m => m.body.includes("멈추라고 전했어요"))).toBe(false);
+    // 덧붙임이 없어졌으니 한 번 더 취소하라는 말은 예전처럼 되돌릴지 묻는다.
+    const again = await say(t, "그것도 취소해");
+    expect((await tool(t, t.secretary, "request", { action: "cancel", request_id: request.id, source_message_ids: [again.id] })).isError).toBe(true);
+    // 마음을 바꿔 다시 하라고 하면 그 글로 다시 덧붙인다.
+    const redo = await say(t, "역시 사진도 바꿔 줘");
+    expect(await t.orch.amendOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [more.id, redo.id] })).toMatchObject({ created: true });
+  }, SLOW);
+
+  test("0.4.0: PM 이 덧붙임을 이미 받았으면 급한 글로 덧붙인 일만 하지 말라고 전한다. 앞서 끝난 일은 되돌리게 하지 않는다", async () => {
+    const t = await secretaryOn();
+    const { request, worker } = await finishedThenAmended(t, true);
+    const stop = await say(t, "아니다, 취소해");
+    const result = await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] });
+    expect(result).toMatchObject({ created: true, amendmentOnly: true });
+    expect(result.halt).toBeUndefined();
+    const [notice, ...more] = cancelled(t, request.id);
+    expect(more).toEqual([]);
+    expect(notice).toMatchObject({ id: result.deliveryId!, urgent: 1 });
+    expect(notice!.text).toStartWith(`[비서 요청 덧붙임 #${request.id} 취소] 메뉴 페이지 신규 제작`);
+    expect(notice!.text).toContain('하지 않을 덧붙임: "아 그리고 메뉴 사진도 바꿔 줘"');
+    expect(notice!.text).toContain("앞서 끝난 일은 되돌리지 말고");
+    expect(stage(t, request.id)).toBe("reported");
+    await endUntil(t, t.pm.id, () => t.runner.textsTo(t.pm.id).some(x => x.includes(`덧붙임 #${request.id} 취소]`)), "PM 이 취소를 받음");
+    // 취소 글을 기다리는 덧붙임으로 치지 않는다: PM 은 앞서 끝난 일을 바로 완료로 알릴 수 있다.
+    await t.orch.ownerNotify(t.store.requireMember(t.pm.id), { kind: "완료", title: "메뉴 페이지를 만들었습니다", requestId: request.id });
+    expect(stage(t, request.id)).toBe("done");
+    expect(t.runner.textsTo(worker.id).some(x => x.includes("취소"))).toBe(false);
+  }, SLOW);
+
+  test("0.4.0: 덧붙인 일을 PM 이 다시 맡긴 뒤의 취소는 예전처럼 요청 전체를 멈춘다", async () => {
+    const t = await secretaryOn();
+    const { request, worker } = await finishedThenAmended(t, true);
+    if (t.runner.isBusy(worker.id)) t.runner.end(worker.id);
+    await assigned(t, worker, request.id, "메뉴 사진 바꾸기");
+    const stop = await say(t, "아니다, 취소해");
+    const result = await t.orch.cancelOwnerRequest(t.secretary, { requestId: request.id, sourceMessageIds: [stop.id] });
+    expect(result.amendmentOnly).toBeUndefined();
+    expect(stage(t, request.id)).toBe("dropped");
+  }, SLOW);
+
   test("진행 중(in_progress)·막힘(blocked) 요청의 취소는 예전처럼 받는다", async () => {
     const t = await secretaryOn();
     const worker = await withWorker(t, "사이트 수정", "site");

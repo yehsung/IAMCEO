@@ -5,7 +5,7 @@
 // - AI 에게 주는 글이라 shared/server-text.ts 에 넣지 않는다(server/secretary.ts 와 같은 원칙). 대표가 보는 글은 server-text 코드로 남긴다.
 // - 이 파일은 store.ts 의 값을 가져오지 않는다(타입만): Store 가 secretary-book.ts 를 가져오고, 이 파일은 그 위에 선다.
 import type { Decision, Delivery, Member, Message, MessageMemory, OwnerRequest, OwnerRequestStage, WorktreeRecord } from "../shared/types.ts";
-import { bracketed, clockTime, dayText } from "./delivery-text.ts";
+import { bracketed, clockTime, dayText, REQUEST_AMEND_CANCEL_HEAD, REQUEST_AMEND_HEAD } from "./delivery-text.ts";
 import { hasRecallCuts } from "./db-v34.ts";
 import { longHandover, type HandoverRow } from "./long-handover.ts";
 import { v040On } from "./project-flow.ts";
@@ -145,6 +145,24 @@ export const STAGE_UNMERGED_TEXT = "만들었고 본판 반영 전(PM 정리 중
 export function reportedUnmerged(store: Pick<Store, "getWorktreeForMember">, request: Pick<OwnerRequest, "stage" | "links">): boolean {
   return request.stage === "reported" && unmergedWorktrees(store, request).length > 0;
 }
+/**
+ * 0.4.0: 끝난(reported) 요청에 대표가 덧붙였는데 PM 이 아직 다시 맡기지 않은 덧붙임 전달(넣은 차례). 마지막 지시를 이은 뒤, 마지막 '덧붙임 취소' 뒤에 넣은 것만이다.
+ * 다시 맡기면 단계가 바뀌므로 reported 가 아니면 빈 목록. 거두거나 실패한 전달은 뺀다.
+ */
+export function pendingAmendments(store: Pick<Store, "db" | "getDelivery">, request: Pick<OwnerRequest, "id" | "projectId" | "stage" | "links" | "amendedAt">): Delivery[] {
+  if (request.stage !== "reported" || !request.amendedAt) return [];
+  const last = request.links.reduce((at, link) => link.createdAt > at ? link.createdAt : at, "");
+  const rows = store.db.query<{ id: string }, [string, string, string]>("SELECT id FROM deliveries WHERE project_id = ? AND kind = 'request' AND status <> 'failed' AND created_at > ? AND instr(text, ?) = 1 ORDER BY created_at, rowid")
+    .all(request.projectId, last, `[비서 요청 덧붙임 #${request.id}`);
+  let found: Delivery[] = [];
+  for (const row of rows) {
+    const d = store.getDelivery(row.id);
+    if (!d) continue;
+    if (REQUEST_AMEND_CANCEL_HEAD.test(d.text)) found = [];
+    else if (REQUEST_AMEND_HEAD.test(d.text)) found.push(d);
+  }
+  return found;
+}
 /** 이 요청의 일이 들어 있고 아직 반영하지 않은 작업본들. */
 export function unmergedWorktrees(store: Pick<Store, "getWorktreeForMember">, request: Pick<OwnerRequest, "links">): WorktreeRecord[] {
   const found = new Map<string, WorktreeRecord>();
@@ -260,7 +278,11 @@ export function boardDigest(store: Store, secretary: Pick<Member, "id" | "projec
       const amendment = book.lastAmendment(r);
       // 검토 r4-3: 작업본 반영 전의 reported 는 '만들기 끝남'이 아니다(stageText).
       lines.push(requestLine(r, now, !!amendment, stageText(store, r)));
-      if (amendment) { const text = `  덧붙임 ${clockTime(amendment.at)} ${bracketed(clipLine(amendment.text, 100))}`; lines.push({ text, key: text }); }
+      if (amendment) {
+        // 0.4.0: 끝난 일의 덧붙임을 아직 맡기기 전이면 그 취소는 되돌리기가 아니다(지침의 '끝난 일이면 되돌릴지 묻는다'로 새지 않게).
+        const waits = pendingAmendments(store, r).length && !reportedUnmerged(store, r) ? " · 덧붙인 일은 아직 맡기기 전(취소하라고 하면 cancel: 덧붙인 일만 취소된다)" : "";
+        const text = `  덧붙임 ${clockTime(amendment.at)} ${bracketed(clipLine(amendment.text, 100))}${waits}`; lines.push({ text, key: text });
+      }
     }
   }
   const closed = book.available() ? recentClosedRequests(store, projectId, now) : [];

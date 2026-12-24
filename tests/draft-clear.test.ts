@@ -29,7 +29,9 @@ const block = async (t: Env, text = TEXT) => {
 };
 /** 막힌 것을 처음 본 뒤 ms 가 지나 다시 살핀다. */
 let clock = Date.now();
-const later = async (t: Env, ms = DRAFT_ASK_MS) => { await t.draftClear.check(clock); await t.draftClear.check(clock += ms); };
+const later = async (t: Env, ms = DRAFT_ASK_MS) => { for (const step of [0, ms, 0]) { await waiting(t); await t.draftClear.check(clock += step); } };
+/** 시험에서는 막힌 글을 아주 자주 다시 넣어 본다. 넣어 보는 사이가 아닌 때를 고른다. */
+const waiting = (t: Env) => t.waitFor("기다리는 글", () => t.store.listPending(t.m.id).length > 0);
 const cards = (t: Env) => serverCards(t.store).list("draft_clear", t.project.id);
 const pressed = (t: Env) => t.core.keys.filter(k => k.terminal === t.core.terminalOf(t.m.id)!.address).map(k => k.keys);
 const codes = (t: CoreEnv, id: string) => t.store.listActivity(id, 500).map(a => a.textCode).filter(Boolean);
@@ -71,19 +73,37 @@ describe("카드", () => {
     expect(cards(t)).toHaveLength(1);
     t.core.setDraft(t.m.id, "");
     await t.waitFor("전달", () => done(t));
+    await t.waitFor("전달됨", () => !t.store.listDelivering().length);
     await t.draftClear.check();
     expect(cards(t)[0]!.state).toBe("closed");
     expect(t.store.requireDecision(cards(t)[0]!.decisionId).status).toBe("closed");
   }, 30_000);
 
+  test("막힌 글을 다시 넣어 보는 사이에 살피면 카드도 센 시각도 그대로다", async () => {
+    const t = await setup(), store = t.store as { listPending: typeof t.store.listPending; listDelivering: typeof t.store.listDelivering };
+    const during = async () => {
+      await waiting(t);
+      const trying = t.store.listPending(t.m.id), real = { listPending: store.listPending, listDelivering: store.listDelivering };
+      Object.assign(store, { listPending: () => [], listDelivering: () => trying });
+      try { await t.draftClear.check(clock); } finally { Object.assign(store, real); }
+    };
+    await block(t); await waiting(t);
+    await t.draftClear.check(clock); await during();
+    await waiting(t); await t.draftClear.check(clock += DRAFT_ASK_MS); await waiting(t); await t.draftClear.check(clock);
+    expect(cards(t)).toHaveLength(1);
+    await during();
+    expect(cards(t)).toMatchObject([{ state: "asked" }]);
+  }, 30_000);
+
   test("그대로 두면 같은 글로 다시 묻지 않고 지연 알림도 겹치지 않는다. 글이 바뀌면 다시 묻는다", async () => {
     const t = await setup();
-    await block(t);
+    await block(t); await waiting(t);
     expect(t.draftClear.covers(t.member(t.m.id), t.store.listPending(t.m.id)[0]!)).toBe(false);
     await later(t); await answer(t, "keep");
     expect(pressed(t)).toEqual([]);
     await later(t);
     expect(cards(t)).toHaveLength(1);
+    await waiting(t);
     expect(t.draftClear.covers(t.member(t.m.id), t.store.listPending(t.m.id)[0]!)).toBe(true);
     const notices = () => t.store.listMessages(t.project.id, { limit: 100 }).filter(m => m.kind === "막힘").length, before = notices();
     t.orch.notifyDelayedDeliveries(Date.now() + 40 * 60_000);

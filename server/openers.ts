@@ -76,14 +76,15 @@ export class Openers {
     this.firstRun();
     this.settleLeft(port, now);
     // 같은 틱에 둘 다 맞으면 브리핑이 먼저다.
-    for (const say of [this.brief, this.suggest]) for (const project of this.store.listProjects()) {
-      const secretary = this.speaker(project);
+    const speaking = this.store.secretaryProjects().filter(project => project.runnerEnabled);
+    for (const say of [this.brief, this.suggest]) for (const project of speaking) {
+      const secretary = this.store.getSecretary(project.id);
       if (!secretary) continue;
       try { if (this.idle(port, secretary) && say.call(this, port, project, secretary, now)) return; }
       catch (e) { console.warn(`[opener] ${project.id}: 비서가 먼저 말하지 못했습니다:`, (e as Error).message); }
     }
   }
-  private suggest(port: OpenersPort, project: Project, secretary: Member, now: number): boolean {
+  private suggest(port: OpenersPort, project: { id: string }, secretary: Member, now: number): boolean {
     return flowOn(this.store, project.id, "suggestions") && suggest(port, secretary, { now, awakeSince: this.awakeSince, zone: this.zone() });
   }
   /** 대표가 비서 칸에 쓴 글이 제안의 답이면 적고, 비서에게 가는 글에 붙일 줄을 준다. 글을 적은 바로 뒤 같은 거래 안에서 부른다. */
@@ -91,10 +92,6 @@ export class Openers {
     return this.port && hasOpeners(this.db) ? takeAnswer(this.port, message, { now: this.now(), zone: this.zone() }) : null;
   }
 
-  /** 먼저 말을 걸 비서. 보관·실행 끔·비서 모드 끔·본사면 없다. */
-  private speaker(project: Project): Member | null {
-    return this.speaks(project) ? this.store.getSecretary(project.id) : null;
-  }
   private speaks(project: Project): boolean { return !project.archived && project.runnerEnabled && !project.isHq && this.store.secretaryModeOn(project.id); }
   private idle(port: OpenersPort, secretary: Member): boolean {
     return !port.busy(secretary) && !["working", "waiting", "blocked", "error"].includes(secretary.status) && !this.store.listPending(secretary.id).some(d => d.wake) && !port.held(secretary);
@@ -111,7 +108,7 @@ export class Openers {
   }
 
   /** 브리핑 하나. 전달을 넣었으면 참(이 틱은 끝이다). */
-  private brief(port: OpenersPort, project: Project, secretary: Member, now: number): boolean {
+  private brief(port: OpenersPort, project: { id: string }, secretary: Member, now: number): boolean {
     if (!flowOn(this.store, project.id, "briefing")) return false;
     const due = this.dueOf(project.id, now), row = this.row(project.id, due.key);
     if (row && row.state !== "waiting") return false;

@@ -70,7 +70,7 @@ export class DraftClear {
     if (this.checking) return;
     this.checking = true;
     try {
-      for (const project of this.port.store.listProjects()) if (this.port.store.secretaryModeOn(project.id)) for (const member of this.port.store.listMembers(project.id)) {
+      for (const project of this.port.store.secretaryProjects()) for (const member of this.port.store.listMembers(project.id)) {
         try { await this.look(member, now); } catch (error) { console.warn(`[draft] ${member.id}: 입력칸을 살피지 못했습니다:`, (error as Error).message); }
       }
     } finally { this.checking = false; }
@@ -78,6 +78,8 @@ export class DraftClear {
 
   private async look(member: Member, now: number): Promise<void> {
     const { store } = this.port, open = this.open(member), pending = member.cli === "claude" && member.paneId ? store.listPending(member.id) : [];
+    // 막힌 것을 다시 넣어 보는 동안에는 들어갔는지 모른다. 카드와 센 시각을 두고 다음에 본다.
+    if (!pending.length && (open || this.seen.has(member.id)) && store.listDelivering().some(d => d.memberId === member.id)) return;
     // 전달은 몇 분마다 다시 해 보므로 그때마다 보류가 잠깐 풀린다. 한 번 막힌 것을 보았으면 글이 없어질 때까지 막힌 것으로 본다.
     const blocked = pending.length > 0 && (!!open || this.seen.has(member.id) || pending.some(heldByInput) || store.pumpVerdict(member.id)?.code === "input_hold");
     const draft = blocked ? await this.port.draft(member) : "empty";

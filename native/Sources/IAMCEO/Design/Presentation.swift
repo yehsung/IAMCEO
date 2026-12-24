@@ -579,6 +579,10 @@ struct DeliveryInfo: Sendable {
         case "failed":
             label = String(localized: "실패"); tone = .danger; icon = "exclamationmark.circle"
             explanation = String(localized: "받는 사람에게 넣지 못했습니다. 같은 글을 다시 보낼 수 있습니다.")
+        case "checking":
+            // 서버의 값이 아니다. 보냈지만 답을 못 받은 내 글(AppStore.sendingEcho)에만 붙는다.
+            label = String(localized: "확인 중"); tone = .neutral; icon = "clock"
+            explanation = String(localized: "보냈지만 서버가 받았는지 아직 모릅니다. 확인되면 바뀌고, 받지 못했으면 다시 보냅니다. 글은 이 기기에 남아 있습니다.")
         case "dismissed":
             label = String(localized: "정리함"); tone = .dim; icon = "minus.circle"
             explanation = String(localized: "보내지 않고 정리했습니다. 필요하면 새로 써서 보내 주세요.")

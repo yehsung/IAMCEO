@@ -5,7 +5,8 @@ import Foundation
 //   서버가 실제로 답해 새 상태가 화면에 들어오면 표지(lastSeen)를 내린다.
 // - 서버가 확인해 준 상태는 30초에 한 번까지, 그리고 앱이 뒤로 갈 때 기기에 남긴다.
 // - 연결되지 않은 동안 쓴 글은 '연결되면 보낼 글'로 둔다. 연결되면 오래된 것부터 하나씩 보낸다. 앞선 글이 접수되지
-//   않았거나 결과를 모르면 다음 글은 보내지 않는다(결과를 모르는 글은 접수 확인이 같은 ID 로 조회한다. 다시 보내지 않는다).
+//   않았거나 결과를 모르면 다음 글은 보내지 않는다(결과를 모르는 글은 접수 확인이 같은 ID 로 조회한다. 서버에 없다고 확인되면 같은 ID 로
+//   한 번만 다시 보낸다. 서버는 같은 ID 를 한 번만 받는다).
 extension AppStore {
     /// 마지막으로 본 상태를 몇 초 안에 새 상태로 바꾸지 못하면 그때 '마지막으로 본 상태' 줄을 띄운다(이 Mac 의 서버처럼
     /// 바로 붙는 연결에서 줄이 깜빡이지 않게). 연결이 실패하면 바로 띄운다.
@@ -286,27 +287,46 @@ extension AppStore {
     var waitsForConnection: Bool {
         !isDemo && !isArchive && projectArchived != true && writeNamespace != "unassigned"
             && selectedProjectID != nil && stateProjectID == selectedProjectID && !canWrite
-            && (lastSeen != nil || showsOffline || isRestarting || connectionStatus != .connected)
+            && (lastSeen != nil || showsOffline || isRestarting || connectionStatus != .connected
+                // 답이 아예 오지 않는 망에서는 끊김으로 정해지기까지 1분쯤 걸린다. 확인이 2초를 넘으면 그동안에도 맡겨 둘 수 있다.
+                || (isRevalidating && isCheckingConnection))
+    }
+
+    /// 앞서 이 입력칸에서 보낸 글의 결과를 확인하는 중이다. 다음 글은 막지 않고 대기열에 두었다가 앞 글의 결과가 나온 뒤 차례로 보낸다.
+    /// 다른 서버로 보낸 글은 지금 서버에서 결과가 나오지 않으므로 기다리지 않는다.
+    func waitsForReceipt(targetMemberID: String?) -> Bool {
+        guard canWrite, strictWriteContract, !isDemo, let projectID = selectedProjectID,
+              !isSending(projectID: projectID, targetMemberID: targetMemberID),
+              let attempt = ComposerBar.pendingAttempt(in: self, key: DraftStore.key(project: projectID, target: targetMemberID)) else { return false }
+        return (attempt.status == .checking || attempt.status == .accepted) && sentToCurrentServer(attempt)
+    }
+
+    /// 앞 글(`attempt`)의 결과를 모르는 동안 지금 입력칸의 글을 뒤에 세울 수 있는가. 같은 글이면 앞 글이 접수된 것으로 밝혀진 뒤 한 번 더 나갈
+    /// 수 있어 세우지 않는다. 입력칸의 글이 그 기록 자체(이어 쓴 글)일 때도 같다. 순서는 prepareMessage 와 outboxAwaitingResult 가 지킨다.
+    private func canQueueBehind(_ attempt: MessageSubmission, key: String) -> Bool {
+        func plain(_ text: String) -> String { OwnerText.clean(text).trimmingCharacters(in: .whitespacesAndNewlines) }
+        if attempt.handoffID == nil, drafts.isCurrentGeneration(attempt.draft) { return false }
+        return plain(attempt.draft.text) != plain(drafts.text(for: key))
     }
 
     /// 연결되면 보내기로 둘 수 없는 까닭(nil = 둘 수 있다). 입력칸의 지금 초안을 본다.
     func queueBlockReason(targetMemberID: String?) -> String? {
-        guard waitsForConnection, let projectID = selectedProjectID else {
+        guard waitsForConnection || waitsForReceipt(targetMemberID: targetMemberID), let projectID = selectedProjectID else {
             return writeBlockedReason ?? String(localized: "지금은 연결되면 보내기를 쓸 수 없습니다.")
         }
         let key = DraftStore.key(project: projectID, target: targetMemberID)
         if let targetMemberID, !members.contains(where: { $0.id == targetMemberID }) {
             return String(localized: "명부에서 빠진 대상입니다. 보낼 대상을 바꿔 주세요.")
         }
-        // 같은 입력칸에서 앞서 보낸 글의 결과를 아직 모르면 막는다(보내기의 판정과 같다. 4차 리뷰 data-1).
-        // 그 글이 접수된 것으로 밝혀진 뒤 같은 글이 대기열에서 한 번 더 나가지 않게 한다.
+        // 같은 입력칸에서 앞서 보낸 글의 결과를 아직 모르는데 같은 글을 또 쓰면 막는다(4차 리뷰 data-1).
+        // 그 글이 접수된 것으로 밝혀진 뒤 같은 글이 대기열에서 한 번 더 나가지 않게 한다. 다른 글은 뒤에 세운다.
         if decisionReplies.busy.contains(key) { return DecisionReplies.busyReason }
         let pending = ComposerBar.pendingAttempt(in: self, key: key)
         let failures = submissions?.failureNotices(namespace: drafts.namespace, key: key, drafts: drafts) ?? []
-        if pending?.status == .checking || pending?.status == .accepted || failures.contains(where: { $0.status == .checking }) {
-            return String(localized: "앞서 보낸 글의 접수를 확인한 뒤 넣어 주세요.")
-        }
-        if let pending, (pending.restoredDraft ?? pending.draft).revision != drafts.revision(for: key) {
+        let unresolved = pending.flatMap { $0.status == .checking || $0.status == .accepted ? $0 : nil } ?? failures.first { $0.status == .checking }
+        if let unresolved {
+            guard canQueueBehind(unresolved, key: key) else { return String(localized: "앞서 보낸 글의 접수를 확인한 뒤 넣어 주세요.") }
+        } else if let pending, (pending.restoredDraft ?? pending.draft).revision != drafts.revision(for: key) {
             return String(localized: "이전 글의 접수 결과를 확인하고 편집한 글 사용을 눌러 주세요.")
         }
         if !drafts.files(for: key).isEmpty || !composerUploads.pending(for: key, drafts: drafts).isEmpty
@@ -341,7 +361,47 @@ extension AppStore {
         }
         drafts.consumeSent(snapshot)
         clearBlockedSendNotice(targetMemberID: targetMemberID)
+        // 앞 글의 결과만 남았으면 바로 물어본다. 정해지면 이어서 나간다.
+        if canWrite { Task { [weak self] in await self?.confirmReceipts() } }
         return true
+    }
+
+    /// 지금 서버로 보냈는데 결과를 모르는 글이 있는가.
+    var receiptPending: Bool {
+        submissions?.messages(namespace: writeNamespace).contains { $0.status == .checking && sentToCurrentServer($0) } ?? false
+    }
+
+    /// 결과를 모르는 글을 조회하고, 정해졌으면 뒤에 세운 글을 이어 보낸다.
+    func confirmReceipts() async {
+        await recoverWrites()
+        await flushOutbox()
+    }
+
+    /// 답을 못 받은 글을 앱이 앞에 있는 동안 몇 번 더 물어본다. 다음 상태 읽기까지 손 놓고 기다리게 하지 않는다. 앱이 뒤로 가거나 연결이
+    /// 바뀌면 그치고(stopRequests), 돌아왔을 때의 상태 읽기가 다시 묻는다.
+    func watchReceipts() {
+        guard receiptTask == nil, foreground, strictWriteContract else { return }
+        let epoch = generation
+        receiptTask = Task { [weak self, syncClock] in
+            for seconds in [2, 5, 15, 30] {
+                do { try await syncClock.sleep(for: .seconds(seconds)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                guard epoch == generation else { receiptTask = nil; return }
+                await confirmReceipts()
+                guard !Task.isCancelled else { return }
+                if !receiptPending { break }
+            }
+            guard let self, !Task.isCancelled else { return }
+            receiptTask = nil
+        }
+    }
+
+    /// 접수되지 않은 글 뒤에 세워 둔 글이 앞질러 나가지 않게 멈춘다(같은 입력칸의 글이 대기열에 있을 때만).
+    func pauseQueue(behind attemptID: String) {
+        guard let attempt = submissions?.messageAttempt(id: attemptID), attempt.status == .refused || attempt.status == .notAccepted,
+              offline.items(namespace: attempt.namespace, projectID: attempt.projectID).contains(where: { $0.draftKey == attempt.draft.key }) else { return }
+        try? offline.pause(namespace: attempt.namespace, serverID: attempt.serverID,
+                           reason: String(localized: "앞서 보낸 글이 접수되지 않아 나머지는 멈춰 두었습니다. 입력칸의 안내를 확인한 뒤 이어서 보내 주세요."))
     }
 
     /// 고친 글은 새 글로 바뀐다(같은 자리). 돌려주는 값은 실패 까닭(nil = 고침).
@@ -512,7 +572,8 @@ extension AppStore {
             try? offline.settle(attemptID: attempt.id)
             return .accepted
         }
-        // 결과를 모른다. 접수 확인(recoverWrites)이 같은 ID 로 조회한다. 다시 보내지 않는다.
+        // 결과를 모른다. 접수 확인(recoverWrites)이 같은 ID 로 조회하고, 서버에 없다고 확인된 때만 같은 ID 로 한 번 다시 보낸다.
+        watchReceipts()
         return .unknown
     }
 

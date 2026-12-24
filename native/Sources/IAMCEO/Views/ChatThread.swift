@@ -362,7 +362,8 @@ private struct ChatConversation: View {
             }
             .onChange(of: echo?.id) { _, id in
                 // 어디를 읽고 있었든 보낸 글이 보이는 맨 아래로 간다(보낸 글이 접수됐을 때와 같은 길).
-                guard id != nil, started, loaded else { return }
+                // 결과를 모르게 된 대기열 글은 대표가 방금 누른 것이 아니다. 읽던 자리를 옮기지 않는다.
+                guard id != nil, echo?.delivery == "queued", started, loaded else { return }
                 followID = id
                 store.leaveNotificationAnchor()
                 glide(to: items, when: isVisible)
@@ -642,7 +643,7 @@ private struct ChatConversation: View {
     /// 새 글이 붙는 순간의 여유. 빠른 답 줄이 물러나며 아래 여백이 먼저 줄면, 맨 아래에 붙어 있던 목록이 그만큼 밀려 내려갔다가 다시 올라왔다.
     /// 맨 아래 표시 뒤에 빈 자리를 잠깐 두면 밀리지 않는다. 따라가기는 표시까지만 굴리므로 이 자리는 보이지 않는다.
     private func needsGlideRoom(pillSpace: CGFloat) -> Bool {
-        glideRoom || (started && (echo != nil || settled && (pillSpace != settledPillSpace || items.last?.id != displayed.last?.id)))
+        glideRoom || (started && (echo?.delivery == "queued" || settled && (pillSpace != settledPillSpace || items.last?.id != displayed.last?.id)))
     }
     /// 입력칸 위에 떠 있는 빠른 답 줄의 자리(없으면 0).
     private var pillSpace: CGFloat {

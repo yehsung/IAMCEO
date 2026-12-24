@@ -466,6 +466,8 @@ final class AppStore: ProjectManagementStore {
     @ObservationIgnored private var connectRetryTask: Task<Void, Never>?
     @ObservationIgnored private var connectRetryAttempt = 0
     @ObservationIgnored var resumeNoticeTask: Task<Void, Never>?
+    /// 결과를 모르는 글을 앱이 앞에 있는 동안 몇 번 더 물어보는 일(watchReceipts).
+    @ObservationIgnored var receiptTask: Task<Void, Never>?
     @ObservationIgnored var pathChangeTask: Task<Void, Never>?
     @ObservationIgnored var seededBootstrap: Bootstrap?
     @ObservationIgnored var fullPassCursor: SyncCursor?
@@ -515,7 +517,11 @@ final class AppStore: ProjectManagementStore {
                                                      textSaveDelay: .milliseconds(300))
         self.drafts = composerDrafts
         // F1: 샘플과 기기에 남기지 않는 실행(시험)은 마지막 상태도 대기열도 파일로 남기지 않는다.
-        self.offline = offline ?? OfflineStateStore(persist: persistCredentials && !demo)
+        let outbox = offline ?? OfflineStateStore(persist: persistCredentials && !demo)
+        #if os(iOS)
+        if persistCredentials && !demo && session == nil { outbox.remind = { OutboxReminderCenter.shared.apply($0) } }
+        #endif
+        self.offline = outbox
         writeStorage = LocalStateStorage(enabled: !demo && (persistCredentials || writeStorageURL != nil),
                                          url: writeStorageURL, defaults: .standard, key: "iamceo.appWrites.v1")
         do {
@@ -1033,13 +1039,13 @@ final class AppStore: ProjectManagementStore {
         guard foreground != active else { return }
         foreground = active; foregroundGeneration = UUID()
         // F1: 앞으로 나오면 잠긴 동안 못 읽은 대기열을 다시 읽고, 뒤로 가면 서버가 확인해 준 마지막 상태를 남긴다.
+        if active { composerUploads.resumeInterrupted(self) } else { composerUploads.appLeft() }
         if active { offline.reloadIfNeeded(); retryLockedCredentials() } else { Task { [weak self] in await self?.saveLastSeenNow() } }
         if active {
             if pendingConnect {
                 Task { [weak self] in await self?.connect() }
                 return
             }
-        if active { composerUploads.resumeInterrupted(self) } else { composerUploads.appLeft() }
             if api == nil, connectionStatus == .failed, retryableConnect != nil {
                 scheduleConnectRetry(immediately: true)
                 return
@@ -1081,6 +1087,8 @@ final class AppStore: ProjectManagementStore {
             if pushLogoutTask == nil { pushNotifications?.setHost(nil); pushSettings.setHost(nil) }
             stopRequests()
             realtimeStatus = .paused
+            // 못 나간 글을 두고 앱을 떠난다.
+            offline.refreshReminder()
         }
     }
 
@@ -1101,6 +1109,7 @@ final class AppStore: ProjectManagementStore {
         syncRetryTask?.cancel(); syncRetryTask = nil
         connectRetryTask?.cancel(); connectRetryTask = nil
         resumeNoticeTask?.cancel(); resumeNoticeTask = nil
+        receiptTask?.cancel(); receiptTask = nil
         pathChangeTask?.cancel(); pathChangeTask = nil
         pushRetryTask?.cancel(); pushRetryTask = nil
         catalogDiscoveryTask?.cancel(); catalogDiscoveryTask = nil
@@ -1192,15 +1201,27 @@ final class AppStore: ProjectManagementStore {
 
     /// The caller may pass the shared composer DraftStore. The immutable snapshot is durable before POST.
     /// 0.3.4: 지금 서버로 가고 있는 글을 대화에 먼저 그린 모습(그 글의 id → 글). 접수·거절·확인 못 함으로 끝나면 지운다.
-    /// 거절이면 글은 입력칸으로 돌아가고(restoreMessage), 결과를 모르면 입력칸의 접수 확인 안내가 이어 말한다.
+    /// 거절이면 글은 입력칸으로 돌아간다(restoreMessage). 결과를 모르는 동안에는 전송 기록으로 이어 그리고 '확인 중'이라고 붙인다
+    /// (delivery "checking"): 방금 보낸 글이 화면에서 사라져 잃어버린 것처럼 보이지 않게.
     func sendingEcho(to targetMemberID: String?) -> Message? {
         guard let project = selectedProjectID else { return nil }
-        return sendingEchoes.values.first { $0.projectId == project && $0.targetMemberId == targetMemberID }
+        if let sending = sendingEchoes.values.first(where: { $0.projectId == project && $0.targetMemberId == targetMemberID }) { return sending }
+        // '접수 안 됨'을 들은 바로 그 순간(되돌리거나 다시 보내기 전)도 함께 본다: 말풍선이 한 번 깜빡이지 않게.
+        guard let attempt = submissions?.messages(namespace: writeNamespace).last(where: {
+            $0.projectID == project && $0.targetMemberID == targetMemberID && $0.sentAt != nil
+                && $0.failureDisposition == nil && ($0.status == .checking || $0.status == .notAccepted)
+        }), let sentAt = attempt.sentAt, sentToCurrentServer(attempt) else { return nil }
+        let sending = isSending(projectID: project, targetMemberID: targetMemberID)
+        // 대기열에서 처음 나가는 중인 글은 입력칸의 대기열 줄이 말한다.
+        if sending, attempt.handoffID == nil, attempt.resentAt == nil { return nil }
+        var message = Self.echo(attempt, recipient: sending ? targetMemberID ?? frontMember?.id : nil, at: sentAt)
+        if !sending { message.delivery = "checking" }
+        return message
     }
-    private static func echo(_ attempt: MessageSubmission, recipient: String?) -> Message {
+    private static func echo(_ attempt: MessageSubmission, recipient: String?, at date: Date = Date()) -> Message {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let at = formatter.string(from: Date())
+        let at = formatter.string(from: date)
         var message = Message()
         message.id = attempt.id; message.projectId = attempt.projectID; message.at = at; message.mine = true
         message.who = "나"; message.kind = "나"; message.body = attempt.draft.text
@@ -1298,6 +1319,7 @@ final class AppStore: ProjectManagementStore {
                 || submissions.messageAttempt(id: attempt.id)?.status == .notAccepted {
                 try submissions.refuseMessage(id: attempt.id, reason: outcome.error?.localizedDescription ?? String(localized: "서버가 접수하지 않았습니다"))
                 try submissions.restoreMessage(id: attempt.id, drafts: drafts)
+                pauseQueue(behind: attempt.id)
                 explainedFailure = true
                 return false
             }
@@ -1315,6 +1337,7 @@ final class AppStore: ProjectManagementStore {
             if outcome.error != nil {
                 failureReason = String(localized: "접수 확인 중입니다. 같은 전송 ID로 조회합니다.")
                 errorMessage = failureReason
+                watchReceipts()
             } else { failureReason = errorMessage ?? failureReason }
         } catch {
             guard epoch == generation else { return false }
@@ -1375,6 +1398,7 @@ final class AppStore: ProjectManagementStore {
                 return true
             }
             failureReason = outcome.error == nil ? (errorMessage ?? failureReason) : String(localized: "접수 확인 중입니다. 같은 전송 ID로 조회합니다.")
+            if outcome.error != nil { watchReceipts() }
         } catch {
             failureReason = error.localizedDescription
             if epoch == generation { handle(error) }
@@ -1394,9 +1418,17 @@ final class AppStore: ProjectManagementStore {
                 if let message = submissions.messageAttempt(id: id)?.message { receiveHistoryMessage(message) }
                 try submissions.consumeAccepted(id: id, drafts: drafts)
             } else if submissions.messageAttempt(id: id)?.status == .notAccepted {
-                try submissions.restoreMessage(id: id, drafts: drafts)
+                // 입력칸에 되돌리기 전에 정한다: 글이 입력칸에 나타났다가 저절로 나가며 사라지지 않게.
+                let resent = await resendAbsentMessage(id)
+                guard epoch == generation else { return false }
+                if !resent {
+                    try submissions.restoreMessage(id: id, drafts: drafts)
+                    pauseQueue(behind: id)
+                }
+                // 다시 보낸 결과도 모른다. '확인 중'으로 두고 다음 조회를 기다린다.
+                if submissions.messageAttempt(id: id)?.status == .checking { return false }
             }
-            if let attempt = submissions.messageAttempt(id: id), attempt.status == .accepted || attempt.status == .notAccepted {
+            if let attempt = submissions.messageAttempt(id: id), [.accepted, .notAccepted, .refused].contains(attempt.status) {
                 // 결과가 확정됐다. '접수 확인 중' 안내를 입력칸 아래와 위쪽 오류 줄에 남기지 않는다.
                 messageSendNotices.removeValue(forKey: Self.scoped(attempt.namespace, attempt.draft.key))
                 // 영어 화면의 같은 안내도 같은 머리로 시작한다(Localizable.xcstrings 의 번역이 지킨다).
@@ -1415,6 +1447,43 @@ final class AppStore: ProjectManagementStore {
             }
             return false
         }
+    }
+
+    /// 서버에 없다고 확인된 글(조회가 404)을 같은 ID·같은 내용으로 한 번만 저절로 다시 보낸다. 서버는 같은 ID 를 한 번만 받으므로 늦게
+    /// 도착한 첫 요청과 겹쳐도 글은 하나다. 보낸 지 얼마 안 됐고, 같은 서버이고, 입력칸에 새로 쓰던 글이 없을 때만 한다(새 글이 있으면
+    /// 대표가 이미 다음 말을 정하는 중이다). 돌려주는 값은 다시 보냈는가이고, 결과는 전송 기록이 말한다.
+    private func resendAbsentMessage(_ id: String) async -> Bool {
+        guard canWrite, strictWriteContract, let submissions, let attempt = submissions.messageAttempt(id: id), attempt.resendsWhenAbsent(),
+              attempt.namespace == writeNamespace, drafts.namespace == writeNamespace, sentToCurrentServer(attempt) else { return false }
+        if attempt.handoffID != nil {
+            guard drafts.canRestoreSubmission(attempt.handoffDraft ?? attempt.draft) else { return false }
+        } else if drafts.matches(attempt.draft) { return false }
+        let epoch = generation
+        let actionKey = sendActionKey(projectID: attempt.projectID, targetMemberID: attempt.targetMemberID)
+        // 보내기가 앞 글을 확인하러 온 길이면 잠금은 이미 그 보내기가 쥐고 있다.
+        let owner = pendingActions.contains(actionKey) ? nil : holdAction(actionKey)
+        defer { if epoch == generation, let owner { releaseAction(actionKey, owner: owner) } }
+        // 접수 확인은 상태 읽기에 딸려 돌아, 앱이 뒤로 가면 함께 취소된다. 나가던 글까지 끊기지 않게 따로 돌린다.
+        let outcome: (value: Message?, error: Error?) = await Task {
+            await self.perform(actionKey, refreshAfter: false, deferRefusalToReceipt: true, ownsPendingAction: true) { api in
+                let request = try submissions.beginResend(id: id)
+                return try await api.sendMessage(projectID: attempt.projectID, request: request, contractVersion: 2)
+            }
+        }.value
+        // 보내기 전에 멈췄다(연결이 바뀌었거나 기록을 남기지 못했다).
+        if submissions.messageAttempt(id: id)?.status == .notAccepted { return false }
+        do {
+            if Self.definiteRefusal(outcome.error) {
+                try submissions.refuseMessage(id: id, reason: outcome.error?.localizedDescription)
+                try submissions.restoreMessage(id: id, drafts: drafts)
+                pauseQueue(behind: id)
+            } else if epoch == generation, let message = outcome.value {
+                try submissions.acceptMessage(id: id, message: message)
+                receiveHistoryMessage(message)
+                try submissions.consumeAccepted(id: id, drafts: drafts)
+            }
+        } catch { if epoch == generation { handle(error) } }
+        return true
     }
 
     /// Captures host, connection and draft deletion generations before starting an upload.

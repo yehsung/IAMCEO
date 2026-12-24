@@ -213,6 +213,8 @@ final class OfflineStateStore {
     /// 대기열 파일을 읽거나 쓰지 못한 까닭. 이 값이 있으면 대기열을 바꾸지 않는다(읽지 못한 파일을 빈 목록으로 덮지 않게).
     private(set) var persistenceError: String?
     @ObservationIgnored let enabled: Bool
+    /// 못 보낸 글의 기기 안 알림을 잡거나(nil 이면) 지운다. iPhone 의 진짜 앱만 넣는다(AppStore.init).
+    @ObservationIgnored var remind: ((OutboxReminder.Plan?) -> Void)?
     @ObservationIgnored private let directory: URL?
     @ObservationIgnored private let gate = OfflineFileGate()
     @ObservationIgnored private var epoch = 0
@@ -588,6 +590,14 @@ final class OfflineStateStore {
                 throw OutboxError.unavailable(error.localizedDescription)
             }
         }
+        let changed = outbox.items != next.items
         outbox = next
+        if changed { refreshReminder() }
+    }
+
+    /// 남은 글에 맞춰 알림을 다시 잡는다. 글이 바뀔 때와 앱을 떠날 때 부른다. 잠긴 기기에서 대기열을 읽지 못했으면 건드리지 않는다.
+    func refreshReminder(now: Date = Date()) {
+        guard persistenceError == nil else { return }
+        remind?(OutboxReminder.plan(outbox.items, now: now))
     }
 }

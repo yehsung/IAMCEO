@@ -121,9 +121,9 @@ private final class HandoffServer: @unchecked Sendable {
         store.disconnect()
         server.change { $0.dropMessage = false; $0.storeMessage = true }
         let restarted = await connected(network, drafts: DraftStore(storageURL: draftURL), submissions: try SubmissionStore(storageURL: url))
-        XCTAssertEqual(network.requests.filter { $0.httpMethod == "POST" && $0.url?.path == "/api/projects/p/messages" }.count, 1)
-        let retry = await restarted.sendMessage(text: "이 자료", contextFileID: "newly-opened-file")
-        XCTAssertTrue(retry)
+        // 다시 연결되면 서버에 없다고 확인하고, 보낼 때의 자료 그대로 같은 ID 로 한 번 더 보낸다.
+        await restarted.recoverWrites()
+        await pollUntil("다시 보낸 글이 접수됨") { restarted.submissions?.messages(namespace: restarted.writeNamespace).first?.status == .accepted }
         let posts = network.requests.filter { $0.httpMethod == "POST" && $0.url?.path == "/api/projects/p/messages" }
         XCTAssertEqual(posts.count, 2)
         let bodies = try posts.map(WriteTestServer.body)

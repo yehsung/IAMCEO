@@ -33,7 +33,8 @@ struct OutboxSheet: View {
         CESheet(String(localized: "연결되면 보낼 글"), subtitle: store.currentProjectName, icon: "clock", width: 540,
                 onClose: { dismiss() }) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("서버에 연결되면 위에서부터 하나씩 보냅니다. 보내기 전까지는 고치거나 지울 수 있습니다. 첨부는 연결된 뒤에 붙여 보내 주세요.")
+                Text(isMac ? "서버에 연결되면 위에서부터 하나씩 보냅니다. 보내기 전까지는 고치거나 지울 수 있습니다. 첨부는 연결된 뒤에 붙여 보내 주세요."
+                     : "앱이 열려 있고 서버에 연결되면 위에서부터 하나씩 보냅니다. 앱을 닫아 두면 보내지 않습니다. 보내기 전까지는 고치거나 지울 수 있습니다. 첨부는 연결된 뒤에 붙여 보내 주세요.")
                     .font(CEFont.note).foregroundStyle(CE.ink2)
                     .lineSpacing(CELeading.note)
                     .fixedSize(horizontal: false, vertical: true)
@@ -89,9 +90,9 @@ struct OutboxSheet: View {
                          detail: String(localized: "지금 상황에 맞는지 보고 글마다 보내기·고치기·지우기를 골라 주세요. 뒤의 글은 앞의 글을 정한 다음 순서대로 보냅니다."))
         } else if store.outboxFlushing {
             InlineNotice(tone: .live, icon: "arrow.up.circle", title: String(localized: "보내는 중입니다"))
-        } else if !store.waitsForConnection, store.outboxAwaitingResult {
+        } else if !store.waitsForConnection, store.outboxAwaitingResult || (!items.isEmpty && store.receiptPending) {
             InlineNotice(tone: .attention, icon: "clock", title: String(localized: "앞서 보낸 글의 접수를 확인하는 중입니다"),
-                         detail: String(localized: "확인이 끝나면 이어서 보냅니다. 같은 글을 다시 보내지 않습니다."))
+                         detail: String(localized: "확인이 끝나면 이어서 보냅니다. 같은 글이 두 번 들어가지 않습니다."))
         }
     }
 

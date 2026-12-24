@@ -277,15 +277,27 @@ struct ComposerBar: View {
 
     // MARK: F1 연결되면 보내기
 
-    /// 지금 보낼 수 없는 까닭이 '서버에 연결되지 않음'뿐이다. 보내기가 '연결되면 보내기'로 바뀐다.
-    private var queueMode: Bool { !canSend && store.waitsForConnection }
+    /// 지금 보낼 수 없는 까닭이 '서버에 연결되지 않음'이거나 '앞 글의 결과를 확인하는 중'뿐이다. 보내기가 '연결되면(확인되면) 보내기'로 바뀐다.
+    private var queueMode: Bool { !canSend && (store.waitsForConnection || store.waitsForReceipt(targetMemberID: target)) }
+    private var queueTitle: String { store.waitsForConnection ? String(localized: "연결되면 보내기") : String(localized: "확인되면 보내기") }
     private var canQueue: Bool { queueMode && store.queueBlockReason(targetMemberID: target) == nil }
     /// 연결을 기다리는 동안 대상 옆의 조용한 안내. 첨부처럼 대기열에 둘 수 없는 글이면 그 까닭을 말한다.
     private var queueHint: (text: String, tone: Tone)? {
         guard queueMode else { return nil }
         if answering != nil { return (String(localized: "결재 답은 연결된 뒤에 보낼 수 있습니다"), .dim) }
         if hasDraftContent, let reason = store.queueBlockReason(targetMemberID: target) { return (reason, .attention) }
-        return (String(localized: "연결되지 않음 · 보내면 연결된 뒤 보냅니다"), .dim)
+        if !store.waitsForConnection {
+            // 앞 글의 결과만 기다린다. 다음 글을 쓰기 시작했을 때만 말한다.
+            guard hasDraftContent, answering == nil else { return nil }
+            if let reason = store.queueBlockReason(targetMemberID: target) { return (reason, .attention) }
+            return (String(localized: "앞 글을 확인하는 중 · 보내면 확인된 뒤 차례로 보냅니다"), .dim)
+        }
+        if store.connectionStatus == .connected, store.isCheckingConnection, !store.showsOffline {
+            return (String(localized: "연결을 확인하는 중 · 보내면 연결된 뒤 보냅니다"), .dim)
+        }
+        // iPhone 은 앱이 뒤에 있는 동안에는 보내지 못한다. 폰을 넣어 두면 나가는 줄 알지 않게 말한다.
+        return (isMac ? String(localized: "연결되지 않음 · 보내면 연결된 뒤 보냅니다")
+                : String(localized: "연결되지 않음 · 맡아 두었다가 앱이 열려 있을 때 보냅니다"), .dim)
     }
     /// 이 프로젝트의 연결되면 보낼 글. 멈췄으면 확인이 필요하다고만 짧게(까닭은 목록에서).
     private var outboxLine: (text: String, paused: Bool)? {
@@ -304,7 +316,9 @@ struct ComposerBar: View {
         let stale = store.queuedNeedingReview.count
         if stale > 0 { return (String(localized: "하루가 지난 글 \(stale)개 · 확인이 필요합니다"), true) }
         if store.outboxFlushing { return (String(localized: "연결되면 보낼 글 \(count)개 · 보내는 중"), false) }
-        return (String(localized: "연결되면 보낼 글 \(count)개 · 연결되면 순서대로 보냅니다"), false)
+        if store.canWrite { return (String(localized: "보낼 글 \(count)개 · 앞 글을 확인한 뒤 순서대로 보냅니다"), false) }
+        return (isMac ? String(localized: "연결되면 보낼 글 \(count)개 · 연결되면 순서대로 보냅니다")
+                : String(localized: "연결되면 보낼 글 \(count)개 · 앱을 열어 두면 순서대로 보냅니다"), false)
     }
 
     var body: some View {
@@ -641,7 +655,7 @@ struct ComposerBar: View {
         }
         if checkingAttempt && (!slim || slowCheck) {
             notice(String(localized: "접수 확인 중 · 글과 첨부는 보관했습니다"), icon: "clock", color: CE.attention,
-                   actionTitle: String(localized: "접수 확인"), action: { Task { await store.recoverWrites() } })
+                   actionTitle: String(localized: "접수 확인"), action: { Task { await store.confirmReceipts() } })
         } else if let error = drafts.persistenceError {
             notice(friendlyLoadError(APIError(status: 0, message: error), what: "초안", verb: "저장하지"), icon: "exclamationmark.circle", color: CE.danger)
         } else if pendingUploads.isEmpty, let missing = missingUploads.first {
@@ -848,9 +862,9 @@ struct ComposerBar: View {
         // 보낸 순간 가볍게 손에 닿는다(iPhone).
         .sensoryFeedback(.impact(weight: .light), trigger: sentTo) { _, now in now != nil }
         .disabled(answerBusy || !canSend && (!canQueue || answering != nil))
-        .help(queueMode ? (isMac ? String(localized: "연결되면 보내기 (↩)") : String(localized: "연결되면 보내기"))
+        .help(queueMode ? (isMac ? "\(queueTitle) (↩)" : queueTitle)
                         : (isMac ? String(localized: "보내기 (↩) · 줄바꿈 ⇧↩") : String(localized: "보내기")))
-        .accessibilityLabel(answering != nil ? String(localized: "결재 답으로 보내기") : queueMode ? String(localized: "연결되면 \(recipientName)에게 보내기") : String(localized: "\(recipientName)에게 보내기"))
+        .accessibilityLabel(answering != nil ? String(localized: "결재 답으로 보내기") : queueMode ? (store.waitsForConnection ? String(localized: "연결되면 \(recipientName)에게 보내기") : String(localized: "확인되면 \(recipientName)에게 보내기")) : String(localized: "\(recipientName)에게 보내기"))
     }
 
     // MARK: Actions
@@ -972,10 +986,11 @@ struct ComposerBar: View {
             sentTo = nil; acceptedMessage = nil
             if store.queueMessage(targetMemberID: target, contextFileID: contextFile?.id) {
                 replies.picks[key] = nil
-                outboxAnnounce(String(localized: "연결되면 \(recipientName)에게 보냅니다"))
+                outboxAnnounce(offline ? String(localized: "연결되면 \(recipientName)에게 보냅니다") : String(localized: "앞 글을 확인하면 \(recipientName)에게 보냅니다"))
             }
             return
         }
+            let offline = store.waitsForConnection
         let snapshot = drafts.snapshot(for: key)
         let connection = drafts.connectionGeneration
         let project = store.selectedProjectID

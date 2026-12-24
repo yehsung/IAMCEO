@@ -178,6 +178,22 @@ describe("언제 묻나", () => {
     expect(quiet.asked()).toHaveLength(1);
   });
 
+  test("서버가 뜨기 전에 나눈 이야기에는 묻지 않는다. 판을 올린 뒤에도 대표가 다시 말을 건 다음이다", async () => {
+    const t = await ready();
+    t.own.awakeSince = 0;
+    expect(t.asked()).toEqual([]);
+    expect(t.own.awakeSince).toBeGreaterThan(t.now0);
+    // 조용한 일은 뜬 뒤 세 시간을 다시 기다리므로 다 만들어 둔 일로 본다.
+    const pay = await withWorker(t);
+    await until(() => t.store.requireMember(pay.id).status === "idle" && !t.runner.isBusy(pay.id) && !t.store.listPending(pay.id).some(d => d.wake), "팀장이 쉼");
+    t.built("메뉴 만들기", pay, Date.now() - 3 * HOUR);
+    const real = t.own.now, up = Date.now();
+    t.own.now = () => real() + 4 * MIN;
+    expect(t.asked()).toEqual([]);
+    t.ownerWrote("고마워", up + MIN); t.said("네, 언제든 말씀하세요", up + 2 * MIN);
+    expect(t.asked().map(one => one.facts.signal)).toEqual(["unmerged"]);
+  });
+
   test("하루에 하나, 같은 요청에는 한 번. 오늘 브리핑에서 말한 일은 오늘 묻지 않는다", async () => {
     const t = await ready();
     t.quiet("둘째 일", 5);

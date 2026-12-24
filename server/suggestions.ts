@@ -68,10 +68,10 @@ export function suggest(port: SignalPort, secretary: Member, clock: Clock): bool
   return true;
 }
 
-/** 대표와 비서가 방금 이야기를 마쳤는가. 하나라도 아니면 적지 않고 다음 틱에 본다. */
-function goodMoment(store: Store, secretary: Member, { now, zone }: Clock): boolean {
+/** 대표와 비서가 방금 이야기를 마쳤는가. 하나라도 아니면 적지 않고 다음 틱에 본다. 이 서버가 뜨기(Mac 이 깨기) 전의 이야기는 치지 않는다: 판을 올리자마자 프로젝트마다 묻지 않게. */
+function goodMoment(store: Store, secretary: Member, { now, awakeSince, zone }: Clock): boolean {
   const { projectId } = secretary, today = localAt(now, zone).date;
-  const wrote = store.lastOwnerChatAt(projectId, new Date(now - HERE_MS).toISOString());
+  const wrote = store.lastOwnerChatAt(projectId, new Date(Math.max(now - HERE_MS, awakeSince)).toISOString());
   if (!wrote || rows(store, projectId, "local_date = ? LIMIT 1", today).length) return false;
   const last = store.db.query<{ at: string; title: string; body: string; choices_json: string | null }, [string, string]>("SELECT at, title, body, choices_json FROM messages WHERE project_id = ? AND member_id = ? AND mine = 0 AND channel IS NULL ORDER BY at DESC, rowid DESC LIMIT 1").get(projectId, secretary.id);
   if (!last || last.at <= wrote || now - Date.parse(last.at) < AFTER_REPLY_MS) return false;

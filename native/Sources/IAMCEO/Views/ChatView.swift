@@ -2260,11 +2260,12 @@ private struct ChatRecipientChips: View {
 /// action that clears it), and the detail link. Everything is single-line: this sits outside the scroll view.
 private struct ChatThreadHeader: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.ceTabVisible) private var tabVisible
     @Environment(Router.self) private var router
 
     var body: some View {
-        // 상태 배지의 도움말('n분째')이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
-        let _ = MinuteClock.shared.minute
+        // 상태 배지의 도움말('n분째').
+        let _ = followRelativeTimes(store, visible: tabVisible)
         let scope = ChatScope(store: store, router: router)
         let note = store.isArchive ? nil : scope.runnerOffNote ?? scope.currentMember.flatMap { scope.note(for: $0, wide: true) }
         HStack(spacing: 10) {

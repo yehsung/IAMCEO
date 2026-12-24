@@ -1448,10 +1448,19 @@ private struct MarkdownTableLayout: Layout {
         task = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                self?.minute &+= 1
+                self?.tick()
             }
         }
     }
+    func tick() { minute &+= 1 }
+}
+
+/// 'n분 전'·'n시간째'를 그리는 화면이 몸체 첫 줄에서 부른다. 1분이 지날 때와 상태를 새로 받을 때 그 화면을 다시 그린다.
+/// 화면은 상태의 조각 값만 읽으므로, 부르지 않으면 대화 글처럼 상관없는 것이 바뀐 때에 시각이 옛 값으로 남는다.
+/// Mac 의 숨은 탭(`ceTabVisible` 거짓)은 1분마다만 맞춘다. 다시 보일 때 몸체가 새로 계산된다.
+@MainActor func followRelativeTimes(_ store: AppStore?, visible: Bool = true) {
+    _ = MinuteClock.shared.minute
+    if visible { _ = store?.stateRevision }
 }
 
 /// 날짜 문자열 파싱과 포매터 생성은 건당 수십~수백 µs라, 화면을 그릴 때마다 되풀이하지 않게 결과를 기억한다.

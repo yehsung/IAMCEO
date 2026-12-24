@@ -72,6 +72,7 @@ struct InboxView: View {
     @Environment(Router.self) private var router
     @Environment(DraftStore.self) private var drafts
     @Environment(\.ceWide) private var wide
+    @Environment(\.ceTabVisible) private var tabVisible
 
     private var session: InboxReviewState { router.inboxReview }
     @State private var scrollViewport: CGFloat = 0
@@ -99,8 +100,8 @@ struct InboxView: View {
     @State private var revealRequest: RevealRequest?
 
     var body: some View {
-        // 'n시간째 기다림' 표시와 오래된 결재 우선 정렬이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
-        let _ = MinuteClock.shared.minute
+        // 'n시간째 기다림' 표시와 오래된 결재 우선 정렬, 'n분 전'이 늘 맞도록 1분마다, 그리고 상태를 받을 때마다 다시 그린다.
+        let _ = followRelativeTimes(store, visible: tabVisible)
         ScrollViewReader { proxy in
             ScrollView {
                 // Web .ibx: 22 between the pill and each section; cards inside a section are 10 apart.

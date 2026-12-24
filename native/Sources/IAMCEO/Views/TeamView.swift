@@ -195,6 +195,7 @@ private struct TeamStartPanel: View {
 
 private struct TeamWorkList: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.ceTabVisible) private var tabVisible
     let work: [WorkItem]
     /// nil = 전체 (everything not done).
     @State private var filter: WorkSection?
@@ -202,8 +203,7 @@ private struct TeamWorkList: View {
     private static let limit = 8
 
     var body: some View {
-        // 완료 칸의 'n분 전'이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
-        let _ = MinuteClock.shared.minute
+        let _ = followRelativeTimes(store, visible: tabVisible)
         let active = effectiveFilter
         let items = visible(active)
         let shown = showAll ? items : Array(items.prefix(Self.limit))
@@ -377,6 +377,7 @@ private struct TeamFilterChip: View {
 struct MemberDetailView: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
+    @Environment(\.ceTabVisible) private var tabVisible
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -416,8 +417,7 @@ struct MemberDetailView: View {
     private var compactAt: Int { store.bootstrap?.settings.compactAtPct ?? 70 }
 
     var body: some View {
-        // 마지막 활동·기다린 시간이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
-        let _ = MinuteClock.shared.minute
+        let _ = followRelativeTimes(store, visible: tabVisible)
         let member = current
         Group {
             if let member { content(member) } else { missing }

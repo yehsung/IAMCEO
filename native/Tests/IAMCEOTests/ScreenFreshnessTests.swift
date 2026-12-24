@@ -140,6 +140,81 @@ import XCTest
         print("화면 갱신 \(label): \(moved.joined(separator: ", "))")
     }
 
+    /// 모든 때를 `age` 초 전으로 모은다(앞뒤 순서는 1ms 씩 벌려 지킨다).
+    private func recent(_ state: ProjectState, age: TimeInterval) throws -> (state: ProjectState, at: Date) {
+        let text = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let when = #/"(\d{4}-\d\d-\d\dT[0-9:.]+Z)"/#
+        let order = Set(text.matches(of: when).compactMap { parseISODate(String($0.1)) }).sorted(), at = Date().addingTimeInterval(-age)
+        let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        let moved = text.replacing(when) { match in
+            parseISODate(String(match.1)).flatMap { rank[$0] }.map { "\"\(formatter.string(from: at.addingTimeInterval(Double($0) / 1000)))\"" } ?? String(match.0)
+        }
+        return (try JSONDecoder().decode(ProjectState.self, from: Data(moved.utf8)), at)
+    }
+
+    /// 'n분 전'은 띄워 둔 화면에서도 맞아야 한다. 화면이 조각 값만 읽게 되면 상관없는 변화(대화 글)가 시각까지 새로 그려 주지 않는다.
+    /// 앞의 것은 예전부터 되던 것이라, 화면이 상태를 통째로 읽던 옛 코드에서도 통과한다.
+    func testRelativeTimesFollowUnrelatedChanges() async throws {
+        try await checkRelativeTimes { store in store.state?.messages[(store.state?.messages.count ?? 1) - 1].body = "바꾼 대화 글" }
+    }
+    func testRelativeTimesFollowTheMinuteClock() async throws {
+        try await checkRelativeTimes { _ in MinuteClock.shared.tick() }
+    }
+
+    private func checkRelativeTimes(_ change: (AppStore) -> Void) async throws {
+        let store = try await connected(); defer { store.prepareForReplacement() }
+        var ready = try XCTUnwrap(store.state)
+        // 자리를 비운 팀장(사무실 아래 '자리 비움' 줄)도 보이게 한다.
+        if let last = ready.members.indices.last { ready.members[last].status = "asleep" }
+        let (state, at) = try recent(ready, age: 40)
+        store.state = state
+        let intake = MacAttachmentIntake(), member = try XCTUnwrap(store.members.first?.id)
+        func open(_ router: Router, _ size: CGSize, _ content: () -> some View) -> Screen {
+            Screen(content().environment(intake).environment(store).environment(store.drafts).environment(router).environment(\.ceWide, size.width > 500)
+                .environment(\.scenePhase, .inactive).environment(\.ceWindowVisible, false).environment(\.colorScheme, .light), size: size)
+        }
+        let desk = CGSize(width: 900, height: 1400), phone = CGSize(width: 390, height: 1800)
+        let home = Router(destination: .home), inbox = Router(destination: .inbox), done = Router(destination: .inbox)
+        let team = Router(destination: .team), files = Router(destination: .files)
+        done.inboxReview.segment = .done
+        files.fileID = store.files.first { $0.kind == "document" }?.id
+        let screens: [(name: String, open: () -> Screen)] = [
+            ("홈", { open(home, desk) { HomeView(host: nil) } }),
+            ("결재함", { open(inbox, desk) { InboxView() } }),
+            ("끝난 결재", { open(done, desk) { InboxView() } }),
+            ("팀", { open(team, desk) { TeamView() } }),
+            ("좁은 팀", { open(team, phone) { TeamView() } }),
+            ("팀원 상세", { open(team, desk) { MemberDetailView(memberID: member, onClose: {}) } }),
+            ("자료", { open(files, desk) { FilesView() } }),
+        ]
+        let kept = screens.map { $0.open() }
+        defer { kept.forEach { $0.close() } }
+        _ = kept.map { $0.picture() }
+        try await Task.sleep(for: .milliseconds(600))
+        let before = kept.map { $0.picture() }
+        guard Date().timeIntervalSince(at) < 58 else { throw XCTSkip("화면을 여는 데 오래 걸려 '방금'인 때를 놓쳤다") }
+        try await Task.sleep(for: .seconds(61.5 - Date().timeIntervalSince(at)))
+        change(store)
+        for (index, screen) in screens.enumerated() {
+            let fresh = screen.open()
+            defer { fresh.close() }
+            var same = false, last: Picture?
+            for _ in 0..<25 where !same {
+                try await Task.sleep(for: .milliseconds(60))
+                guard let a = kept[index].picture(), let b = fresh.picture() else { continue }
+                same = a.matches(b, except: .null); last = b
+            }
+            if let folder = ProcessInfo.processInfo.environment["IAMCEO_SCREEN_DUMP"] {
+                before[index]?.save("\(folder)/분-\(screen.name)-1처음.png"); kept[index].picture()?.save("\(folder)/분-\(screen.name)-2띄워 둔.png"); last?.save("\(folder)/분-\(screen.name)-3새로 연.png")
+            }
+            XCTAssertTrue(same, "\(screen.name): 1분이 지난 뒤 띄워 둔 화면의 시각이 새로 연 화면과 다르다")
+            // 시각이 실제로 그려져 있고 바뀌었는가.
+            if let first = before[index], let last { XCTAssertFalse(first.matches(last, except: .null), "\(screen.name): 바뀐 시각이 화면에 없다") }
+        }
+    }
+
     func testHomeFollowsEveryPartOfTheState() async throws {
         let store = try await connected(); defer { store.prepareForReplacement() }
         try await check("홈", store, Router(destination: .home), moving: 5) { HomeView(host: nil) }

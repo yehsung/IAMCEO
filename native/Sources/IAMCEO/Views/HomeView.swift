@@ -11,6 +11,7 @@ struct HomeView: View {
     @Environment(AppStore.self) private var store
     @Environment(Router.self) private var router
     @Environment(\.ceWide) private var wide
+    @Environment(\.ceTabVisible) private var tabVisible
     #if os(macOS)
     @Environment(\.openSettings) private var openSettings
     #endif
@@ -144,8 +145,8 @@ struct HomeView: View {
     // MARK: - Layout
 
     private func content(_ project: Project) -> some View {
-        // 경과 시간 표시('3분 전', 'n시간째 기다림')와 오래된 결재 우선 정렬이 조용한 화면에서도 맞도록 1분마다 다시 그린다.
-        _ = MinuteClock.shared.minute
+        // 경과 시간 표시('3분 전', 'n시간째 기다림')와 오래된 결재 우선 정렬이 늘 맞도록 1분마다, 그리고 상태를 받을 때마다 다시 그린다.
+        followRelativeTimes(store, visible: tabVisible)
         let turn = turnRows(attention)
         return ScrollView {
             VStack(alignment: .leading, spacing: CESpace.m) {

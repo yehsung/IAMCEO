@@ -1004,6 +1004,7 @@ private struct OfficeContextPreview: View {
 /// scene, most recently active first, each opening the member's detail. Working again brings a member back to a desk.
 private struct OfficeBench: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.ceTabVisible) private var tabVisible
     let members: [Member]
     let decisions: [String: Int]
     let open: (String) -> Void
@@ -1011,6 +1012,7 @@ private struct OfficeBench: View {
     private static let explanation = String(localized: "오래 쉬어 책상을 비운 팀장입니다. 일을 맡기면 다시 자리에 앉습니다.")
 
     var body: some View {
+        let _ = followRelativeTimes(store, visible: tabVisible)
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             HStack(spacing: 5) {
                 Text("자리 비움").font(.ceSystem(size: 12.5, weight: .semibold)).foregroundStyle(CE.ink2)
@@ -1069,6 +1071,8 @@ private struct OfficeBench: View {
 /// Hovered, else selected, else it cycles every ~6s through who needs the CEO, then who works. Tapping it opens
 /// that member's detail.
 struct OfficeMessageBox: View {
+    @Environment(AppStore.self) private var store: AppStore?
+    @Environment(\.ceTabVisible) private var tabVisible
     let subject: Member?
     let queue: [Member]
     let decisions: [String: Int]
@@ -1083,6 +1087,7 @@ struct OfficeMessageBox: View {
     private var member: Member? { subject ?? queue.first }
 
     var body: some View {
+        let _ = followRelativeTimes(store, visible: tabVisible)
         let member = member
         let line = member.map(officeDetail) ?? String(localized: "모두 쉬는 중입니다.")
         let key = (member?.id ?? "-") + "|" + (member?.status ?? "") + "|" + line
@@ -1213,6 +1218,7 @@ struct OfficeMessageBox: View {
 /// row lights that member's desk; a row opens the member's detail.
 private struct OfficeNowList: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.ceTabVisible) private var tabVisible
     let members: [Member]
     let decisions: [String: Int]
     let selected: String?
@@ -1233,6 +1239,7 @@ private struct OfficeNowList: View {
 
     /// Nothing is listed (a lead alone with its 비서, both fine): no empty plate.
     @ViewBuilder var body: some View {
+        let _ = followRelativeTimes(store, visible: tabVisible)
         if !members.isEmpty { TeamListSurface { phone } }
     }
 
@@ -1290,6 +1297,7 @@ private struct OfficeNowList: View {
     }
     #else
     var body: some View {
+        let _ = followRelativeTimes(store, visible: tabVisible)
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("지금 하는 일").font(CEFont.meta.weight(.semibold)).foregroundStyle(CE.ink2)

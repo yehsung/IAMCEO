@@ -86,8 +86,10 @@ final class AppStore: ProjectManagementStore {
     var runtime: RuntimeDiagnostics?
     var selectedProjectID: String?
     var state: ProjectState? {
-        didSet { updateStateCollections() }
+        didSet { updateStateCollections(); stateRevision &+= 1 }
     }
+    /// 상태를 받을 때마다 오른다. 'n분 전'을 그리는 화면만 `followRelativeTimes` 로 읽는다(다른 것이 바뀐 때에도 시각은 맞춰야 한다).
+    private(set) var stateRevision = 0
     var lastUpdated: Date?
     private(set) var api: APIClient?
     private(set) var modelCatalog: ModelCatalog = .fallback

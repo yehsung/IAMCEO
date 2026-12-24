@@ -3,13 +3,16 @@
 // - 켜면 연결 QR 주소의 맨 앞에 https 주소를 싣고, 끄면 이 서버가 만든 설정만 지운다. 443 의 다른 설정은 건드리지 않는다.
 // - HTTPS 주소를 거쳐 온 요청(대리 전달 머리글)은 '이 Mac' 으로 보지 않는다(코드 교체·모두 끊기·HTTPS 켜고 끄기).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Bus } from "../server/bus.ts";
 import { type Config, loadConfig, updateConfigFile } from "../server/config.ts";
 import { openDb } from "../server/db.ts";
 import { type RunningServer, startServer } from "../server/http.ts";
 import type { OrchestratorApi } from "../server/orchestrator-api.ts";
 import { Store } from "../server/store.ts";
-import { classifyServe, runTailscale, TAILNET_ADMIN_DNS_URL, TailnetHttps, type SavedTailnetHttps, type TailscaleResult, type TailscaleRunner } from "../server/tailnet-https.ts";
+import { classifyServe, runTailscale, runTailscaleBin, TAILNET_ADMIN_DNS_URL, TailnetHttps, type SavedTailnetHttps, type TailscaleResult, type TailscaleRunner } from "../server/tailnet-https.ts";
 import type { TailnetHttpsStatus } from "../shared/types.ts";
 import { createIsolatedRuntime } from "./fixtures/isolated-runtime.ts";
 
@@ -320,6 +323,51 @@ describe("HTTPS 주소 켜기·끄기(가짜 tailscale)", () => {
   test("시험 환경에서는 기본 실행기도 진짜 tailscale 을 부르지 않는다", async () => {
     expect(process.env.IAMCEO_TEST).toBe("1");
     expect(await runTailscale(["status", "--json"], 1000)).toMatchObject({ missing: true });
+  });
+});
+
+// macOS 의 tailscale 명령은 앱 안의 실행 파일을 부르는 셸 껍데기일 수 있다. 가짜도 그렇게 만든다: 껍데기가 자식을 띄우고 자식이 출력 관을 쥔다.
+describe("tailscale 명령의 제한 시간", () => {
+  const dir = mkdtempSync(join(tmpdir(), "iamceo-tailscale-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const fake = (name: string, body: string) => {
+    const path = join(dir, name);
+    writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return path;
+  };
+  const gone = async (pid: number) => {
+    for (let i = 0; i < 100; i++) { try { process.kill(pid, 0); } catch { return true; } await Bun.sleep(20); }
+    return false;
+  };
+
+  test("자식이 출력을 쥐고 있어도 제한 시간에 답하고, 그때까지의 글을 주고, 자식을 남기지 않는다", async () => {
+    const pidFile = join(dir, "pid");
+    const bin = fake("slow", `printf '{"BackendState":"Running"}'; printf warn >&2\n(sleep 6; echo late > '${join(dir, "late")}') &\necho $! > '${pidFile}'\nwait`);
+    const started = performance.now();
+    const result = await runTailscaleBin(bin, ["status", "--json"], 500);
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(result).toEqual({ code: null, stdout: '{"BackendState":"Running"}', stderr: "warn", timedOut: true });
+    expect(await gone(Number(readFileSync(pidFile, "utf8")))).toBe(true);
+  });
+
+  test("껍데기가 먼저 끝나고 자식만 출력을 쥐고 있어도 제한 시간에 끊는다", async () => {
+    const pidFile = join(dir, "pid-orphan");
+    const started = performance.now();
+    const result = await runTailscaleBin(fake("orphan", `sleep 6 &\necho $! > '${pidFile}'\necho out`), [], 500);
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(result).toEqual({ code: null, stdout: "out\n", stderr: "", timedOut: true });
+    expect(await gone(Number(readFileSync(pidFile, "utf8")))).toBe(true);
+  });
+
+  test("제한 시간 안에 끝난 명령은 오래 걸려도 끊지 않고 종료 코드·출력·인자를 그대로 준다", async () => {
+    const bin = fake("steady", `printf '%s|' "$@"; sleep 1; echo 끝; echo 오류 >&2; exit 3`);
+    expect(await runTailscaleBin(bin, ["cert", "--cert-file", "-", "a b"], 90_000)).toEqual({ code: 3, stdout: "cert|--cert-file|-|a b|끝\n", stderr: "오류\n" });
+    expect(await runTailscaleBin(join(dir, "none"), [], 1_000)).toEqual({ code: null, stdout: "", stderr: "", missing: true });
+  });
+
+  test("많은 출력도 빠짐없이 받는다", async () => {
+    const result = await runTailscaleBin(fake("big", `/usr/bin/head -c 3000000 /dev/zero | /usr/bin/tr '\\0' a`), [], 30_000);
+    expect({ code: result.code, length: result.stdout.length }).toEqual({ code: 0, length: 3_000_000 });
   });
 });
 

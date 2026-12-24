@@ -34,8 +34,8 @@ Only changes that matter to users, by version. The full history is in `git log`.
 - **비서가 필요한 일을 먼저 제안합니다.** 대화 중에 하루 한 번까지만 묻고, 답하기 전에는 시작하지 않습니다. 끌 수 있고, 비서 없이 쓰다 업데이트한 프로젝트에서는 꺼져 있습니다.
 - **비서가 말투와 보고받는 방식을 기억합니다.** '대표님에 대한 기억'에 12개까지 적어 두면 모든 프로젝트의 비서가 함께 씁니다. Mac은 설정에서, iPhone은 아잉이를 크게 연 뒤 이름을 누르면 나오는 화면에서 보고, 고치고, 지우고, 끌 수 있습니다.
 - **지난 일을 물으면 비서가 찾아서 답합니다.** "환불은 며칠까지로 정했지?"라고 물으면 그 프로젝트의 지난 대화, 결재, 보고, 자료에서 찾고, 답 아래에서 근거가 된 글을 열어 볼 수 있습니다. 기록에 없으면 없다고 말합니다. "그 얘기는 잊어 줘"라고 하면 다시 꺼내지 않습니다. 대화에는 그대로 남습니다.
-- **프로젝트에서 알아 둘 것을 기억해 둡니다.** "인쇄소 담당자는 김 과장이야. 기억해 줘"라고 말하면 적어 두었다가 물을 때 답합니다. 프로젝트 화면에서 보고, 고치고, 지울 수 있습니다.
-- **직접 하겠다고 한 일을 챙겨 줍니다.** "견적서는 내가 금요일까지 보낼게"라고 하면 그날 알려 드릴지 묻고, 좋다고 할 때만 알려 줍니다. 제안을 끄면 묻지 않습니다.
+- **프로젝트에서 알아 둘 것을 기억해 둡니다.** "인쇄소 담당자는 김 과장이야. 기억해 줘"라고 말하면 적어 두었다가 물을 때 답합니다. 그 프로젝트를 연 채 '대표님에 대한 기억' 화면 아래쪽에서 보고, 고치고, 지울 수 있습니다.
+- **직접 하겠다고 한 일을 챙겨 줍니다.** "견적서는 내가 금요일까지 보낼게"라고 하면 그날 알려 드릴지 묻고, 좋다고 할 때만 알려 줍니다. 제안이 꺼져 있으면 묻지 않습니다. 비서 없이 쓰다 업데이트한 프로젝트는 처음에 꺼져 있습니다.
 - **본사에서도 아잉이와 대화합니다(iPhone, Mac).** 본사 화면도 다른 프로젝트와 같은 형태로 바뀝니다.
 - **비서가 보낸 글의 앞부분을 알림에 보일 수 있습니다(iPhone, Mac).** 설정 → 알림에서 켭니다. 처음에는 꺼져 있고 기기마다 따로 정합니다. 글은 Apple이나 알림 중계를 거치지 않고 내 Mac에서 직접 읽습니다. 결재 이야기나 비밀번호·접속 코드로 보이는 것이 있는 글은 정해진 문구로만 알립니다.
 - **결정 기록의 '빼기'를 '더는 따르지 않기'로 바꿨습니다.** 누르면 비서와 팀이 다음 일부터 그 기록을 따르지 않습니다. 기록은 지난 기록에 남고, 이미 끝난 일과 코드는 그대로입니다. 나중에 `다시 따르기`로 되돌릴 수 있습니다.
@@ -419,8 +419,8 @@ Working with the assistant
 - **Suggestions.** The assistant may suggest something useful during a chat, at most once a day, and starts nothing until you answer. You can turn this off, and it is off in projects updated from a version without the assistant.
 - **The assistant remembers how you like things.** "What I remember about you" holds up to 12 notes, such as tone or how you want reports, shared by the assistants of all projects. See, edit, delete or turn it off in Settings on the Mac; on iPhone, tap Aing at the top and then its name.
 - **Ask about the past and the assistant looks it up.** Ask "How many days did we set for refunds?" and it searches that project's past chats, decisions, reports and files, and you can open what it found under the answer. If there's no record, it says so. Say "forget about that" and it won't bring it up again; it stays in the chat.
-- **The assistant keeps notes about the project.** Say "Kim is our contact at the printer. Remember that" and it writes it down and answers when you ask. You can view, edit and delete these notes on the project screen.
-- **It looks after things you said you'd do.** Say "I'll send the quote by Friday" and it asks whether to remind you that day. It reminds you only if you say yes, and doesn't ask at all if suggestions are off.
+- **The assistant keeps notes about the project.** Say "Kim is our contact at the printer. Remember that" and it writes it down and answers when you ask. With that project open, you can view, edit and delete these notes at the bottom of "What I remember about you".
+- **It looks after things you said you'd do.** Say "I'll send the quote by Friday" and it asks whether to remind you that day. It reminds you only if you say yes, and doesn't ask at all if suggestions are off, as they are at first in projects updated from a version without the assistant.
 - **Aing in HQ too (iPhone, Mac).** HQ now has the same layout as your other projects.
 - **Notifications can show the start of your assistant's messages (iPhone, Mac).** Turn it on under Settings → Notifications. It is off at first and set on each device. The text is read directly from your Mac, not through Apple or the relay. Messages about decisions, or that seem to contain a password or access code, keep the standard line.
 - **"Remove" in the decision record is now "Stop following".** The assistant and team stop following that record from their next task. It stays in past records, and finished work and code don't change. You can follow it again later.

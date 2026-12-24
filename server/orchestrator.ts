@@ -168,7 +168,7 @@ import { exitActivity, exitDetail, lastErrorParam } from "./text-refs.ts";
 // 전달 글(§4)은 delivery-text.ts 가 만든다. 예전처럼 이 파일에서 가져가는 곳(시험)을 위해 같은 이름으로 내보낸다.
 import { isTidyNote, tidyNote, tidyNotices } from "./stale-notices.ts";
 import { partialAnswerOf } from "./decision-items.ts";
-import { bracketed, quotedInline, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
+import { bracketed, quotedInline, isResumeWork, RESUME_WORK, COMPACT_STOP_NOTICE, REQUEST_HEAD, formatAnswer, formatInstruction, formatReport, formatSystem, formatTodoUndone, formatUserMessage, guardLines, isCompactStopNotice, isTidy, normalizeSpace, quoteNeedsContext, sinceText, type QuoteSource, type VerifiedQuote } from "./delivery-text.ts";
 export { formatAnswer, formatInstruction, formatReport, formatSystem, formatTidy, formatTodoDone, formatTodoUndone, formatUserMessage, guardLines, normalizeSpace, quoteNeedsContext, TIDY_HEAD } from "./delivery-text.ts";
 export type { QuoteSource, VerifiedQuote } from "./delivery-text.ts";
 
@@ -2101,7 +2101,7 @@ export class Orchestrator implements OrchestratorApi {
     if (this.store.requireProject(member.projectId).archived || this.backendOf(member) !== "core") return;
     const delegated = run.reason === "awaiting_delegation" || this.runtime(member.id).delegated;
     const deliveries = run.deliveryIds.map(id => this.store.getDelivery(id)).filter((d): d is Delivery => !!d);
-    const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")));
+    const supplementOnly = deliveries.some(d => d.text.startsWith(formatSystem("보고 보완")) && !isResumeWork(d.text));
     // 0.4.0(S1): 하던 턴에 훅으로 받은 글과 그 글을 준 때. 그 앞에 남긴 보고·알림·맡김은 그 글을 처리한 흔적이 아니다. 보완 턴이면 앞 실행이 받은 글까지 본다.
     const heard = this.hookHeard(member.id, supplementOnly ? [...deliveries, ...this.supplementSource(member, deliveries)] : deliveries);
     // 비서 모드의 PM 이 훅으로 받은 요청(덧붙임·취소)은 그 턴이 다른 일을 맡긴 턴이어도 따로 본다.
@@ -2160,7 +2160,7 @@ export class Orchestrator implements OrchestratorApi {
       this.store.appendActivity(member.id, "system", textRef("activity.missing_report_requested"), `${run.runId}:missing_report`);
       // 보완 글의 머리('보고 보완: 실행 …의 결과만 post로')는 같다: 보완 턴의 보고가 원 실행의 보고로 이어진다(Store.hasReportMessage).
       const requestIds = !ownerWork && !supplementOnly ? [...new Set(requests.map(d => REQUEST_HEAD.exec(d.text)?.[1]).filter(Boolean))] : [];
-      const ask = paused ? `그 실행은 작업 폴더를 받느라 멈췄습니다. 받은 지시를 이제 ${paused.path} 에서 이어서 끝까지 하고, 그 결과를 남기세요.`
+      const ask = paused ? `${RESUME_WORK} 받은 지시를 이제 ${paused.path} 에서 이어서 끝까지 하고, 그 결과를 남기세요.`
         : requests.length && !ownerWork && !supplementOnly
         ? `받은 비서 요청${requestIds.length ? `(${requestIds.map(id => `#${id}`).join(", ")})` : ""}을 처리한 흔적 없이 턴이 끝났습니다. 팀장에게 맡기려면 team_assign(request_id), 직접 끝냈으면 owner_notify(완료, request_id), 못 하면 owner_notify(막힘, request_id)로 남기세요. 기존 업무를 다시 실행하지 마세요.`
         : "기존 업무를 다시 실행하지 마세요. 완료·막힘 또는 질문/위임 대기 상태를 명시하세요.";
@@ -2201,7 +2201,9 @@ export class Orchestrator implements OrchestratorApi {
       return { kind: "request", missing: handled ? [] : requestIds };
     }
     const reports = base.filter(d => d.wake && d.kind === "report" && d.refType === "message" && d.refId).map(d => d.refId!);
-    const reported = book.reportedRequestsByReports(member.projectId, reports);
+    // 0.4.0: 반영 카드가 합쳐졌다는 글로 깬 턴. 그 카드로 들어간 요청이 아직 '보고됨'이면 여기서 끝났다고 알려야 한다.
+    const notes = base.filter(d => d.wake && d.kind === "system"), landed = notes.length ? serverCards(this.store).list("merge", member.projectId).filter(card => card.state === "done" && notes.some(d => d.text.includes(card.decisionId))) : [];
+    const reported = [...new Set([...book.reportedRequestsByReports(member.projectId, reports), ...landed.flatMap(card => card.target.requestIds).filter(id => book.request(id)?.stage === "reported")])];
     // 0.4.0: 그 요청을 넣을지 묻는 반영 카드를 이 턴에 올렸으면 대표에게 알린 것이다(카드는 서버가 비서에게 알리고, 답이 오면 PM 이 다시 깬다).
     // 여기서 또 물으면 PM 이 아직 넣지 않은 일을 '완료'나 '막힘'으로 적는다.
     const asked = new Set(serverCards(this.store).list("merge", member.projectId)

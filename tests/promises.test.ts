@@ -61,7 +61,7 @@ describe("글자 보기", () => {
   });
   test("알려 달라는 답. 다른 때나 다른 일이 섞이면 아니다", () => {
     for (const yes of ["응, 알려 줘", "알려 줘", "네 그날 알려주세요", "그래 다시 말해 줘", "네, 알려 주세요"]) expect([yes, agreesToTell(yes)]).toEqual([yes, true]);
-    for (const no of ["아침에 알려 줘", "안 알려 줘도 돼", "응, 결과 알려 줘", "하루 전에 알려 줘", "알려 줘서 고마워"]) expect([no, agreesToTell(no)]).toEqual([no, false]);
+    for (const no of ["아침에 알려 줘", "안 알려 줘도 돼", "응, 결과 알려 줘", "하루 전에 알려 줘", "알려 줘서 고마워", "다시 말해 줘", "한번 말해 줘", "다시 알려 줘"]) expect([no, agreesToTell(no)]).toEqual([no, false]);
   });
   test("말한 날", () => {
     const at = Date.parse("2026-03-04T03:00:00Z"), days = (text: string) => { const { exact, vague } = daysSaid(text, at, "UTC"); return [[...exact].sort(), vague] as [string[], boolean]; }; // 수요일

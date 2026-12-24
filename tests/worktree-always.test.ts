@@ -324,6 +324,12 @@ describe("이미 있는 팀장", () => {
     await t.endTurn(codex);
     const path = t.store.getWorktreeForMember(codex.id)!.path;
     await until(() => t.notes(codex).some(n => n.wake === 1 && n.text.includes(`이제 ${path} 에서 이어서 끝까지 하고`)), "이어서 하라는 글");
+    // 이어받은 턴은 일을 하는 턴이다: 진행 글만 남기고 끝내면 결과를 한 번 묻는다.
+    await until(() => t.runner.isBusy(codex.id), "이어서 일함");
+    await t.call(codex, "post", { kind: "진행", title: "작업 폴더에서 이어서 고칩니다", body: "" });
+    await t.endTurn(codex);
+    await until(() => t.notes(codex).filter(n => n.text.includes("보고 보완")).length === 2, "결과를 묻는 글");
+    expect(t.notes(codex).at(-1)!.text).toContain("기존 업무를 다시 실행하지 마세요");
     const lines = { ...WORKTREE_LINES };
     closers.push(() => Object.assign(WORKTREE_LINES, lines));
     Object.assign(WORKTREE_LINES, { project: 1 });
@@ -331,6 +337,20 @@ describe("이미 있는 팀장", () => {
     expect(said.isError).toBeFalsy();
     expect(said.text).toContain("프로젝트 폴더에서 이어서 일한다");
     expect(t.store.getWorktreeForMember(other.id)).toBeNull();
+  });
+
+  test("폴더를 받은 턴에 대표에게 물었으면 답이 올 때까지 깨우지 않는다", async () => {
+    const t = await world();
+    t.store.patchSettings({ permissionMode: "default" });
+    const codex = await shared(t, "결제 연동", "pay", "codex");
+    await t.orch.assign(t.project.id, codex.handle, { text: "결제 화면을 고친다" }, t.lead);
+    await until(() => t.runner.isBusy(codex.id), "지시를 받음");
+    expect((await t.call(codex, "workspace", {})).text).toContain("이번 턴은 여기서 끝낸다");
+    const asked = await t.call(codex, "ask", { title: "버튼을 어디에 둘까요?", detail: "위와 아래 가운데 고릅니다", options: [{ k: "a", label: "위" }, { k: "b", label: "아래" }] });
+    expect([asked.isError ?? false, asked.text]).toEqual([false, expect.any(String)]);
+    await t.endTurn(codex);
+    await Bun.sleep(300);
+    expect(t.notes(codex).filter(n => n.text.includes("이어서 끝까지 하고"))).toEqual([]);
   });
 
   test("붙인 폴더를 다시 만들지 못하면 붙잡지 않고 프로젝트 폴더에서 깨우고, 일이 남은 브랜치를 알린다", async () => {

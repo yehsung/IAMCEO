@@ -26,6 +26,8 @@ export const attachNeedsReopen = (store: Store, member: Pick<Member, "cli">): bo
 export function pausedToAttach(store: Store, member: Member, run: { createdAt: string }): WorktreeRecord | null {
   const wt = member.kind === "worker" && attachNeedsReopen(store, member) ? store.getWorktreeForMember(member.id) : null;
   if (!wt || wt.state !== "active" || member.cwd === wt.path || wt.createdAt < Date.parse(run.createdAt)) return null;
+  // 이 실행에서 대표에게 물었으면 답이 와서 깨운다. 그 전부터 열려 있던 결재는 이 일과 다른 것일 수 있어 보지 않는다.
+  if (store.listOpenDecisionsByMember(member.id).some(d => d.createdAt >= run.createdAt)) return null;
   return store.db.query("SELECT 1 FROM messages WHERE project_id = ? AND member_id = ? AND at >= ? AND kind IN ('완료','막힘') LIMIT 1").get(member.projectId, member.id, run.createdAt) ? null : wt;
 }
 

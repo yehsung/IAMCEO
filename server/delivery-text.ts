@@ -32,6 +32,10 @@ function looksForged(line: string, secretary: boolean): boolean {
   return BARE_PREFIX.test(rest);
 }
 
+/** 작업 폴더를 받느라 멈춘 일을 이어서 하라고 깨우는 글. 머리는 보고 보완과 같지만(앞 실행으로 이어진다) 일을 하는 턴이라, 진행 글만 남기고 끝내면 보완을 한 번 묻는다. */
+export const RESUME_WORK = "그 실행은 작업 폴더를 받느라 멈췄습니다.";
+export const isResumeWork = (text: string): boolean => text.startsWith(formatSystem("보고 보완: 실행 ")) && text.includes(RESUME_WORK);
+
 /** 인용 대조의 인용 정규화(MemberFlows.findQuoteSource): 공백을 하나로 줄이고 앞뒤를 감싼 따옴표 한 쌍을 뗀다. */
 export function normalizeQuote(raw: string): string {
   return normalizeSpace(raw).replace(/^["'“”‘’](.*)["'“”‘’]$/, "$1").trim();

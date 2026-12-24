@@ -706,7 +706,7 @@ core 업무 턴의 최종 결과가 없으면 기존 업무를 다시 실행하�
 
 ### 추가 계약 (0.4.0: 아침 브리핑·먼저 제안하기·대표에 대한 기억)
 
-비서 모드 프로젝트에서만 돈다(본사 제외, 기억만 본사 AI 도 읽는다). 능력 값은 `recall`·`projectMemory` 를 빼고 모두 켜져 있다. 여기 것은 `capabilities.briefing`·`suggestions`·`ownerMemory`·`recall`·`projectMemory`(`V040_READY`). 꺼진 서버는 앞 판과 글자까지 같다. 표는 v34 의 `secretary_openers`, `owner_memories`, `project_notes`, `recall_hits`.
+비서 모드 프로젝트에서만 돈다(본사 제외, 기억만 본사 AI 도 읽는다). 능력 값은 모두 켜져 있다. 여기 것은 `capabilities.briefing`·`suggestions`·`ownerMemory`·`recall`·`projectMemory`(`V040_READY`). 꺼진 서버는 앞 판과 글자까지 같다. 표는 v34 의 `secretary_openers`, `owner_memories`, `project_notes`, `recall_hits`.
 - **브리핑**(`server/openers.ts`): 프로젝트마다 하루 한 번(`ProjectFlow.briefing`·`briefingTime`, 처음 값 10:00). 예약의 틱과 시각 셈을 쓰되 예약 줄은 아니다. 서버가 끝난 일·막힌 일·정할 것·이어지는 일을 고르고 비서가 한 턴에 말한다. 새로 알릴 것이 없으면 AI 를 부르지 않는다. 남은 것이 그대로면 사흘에 한 번만 되풀이한다. 네 시간 넘게 늦으면 거른다. 늘 혼자 한 봉투로 가고 그 턴에는 `post` 말고 다른 도구를 받지 않는다(도구 오류 `opener_talk_only`).
 - 브리핑에 한 '응·고마워·진행해 줘·승인' 같은 맞장구(`server/owner-nods.ts`)는 어느 일의 허락도 아니다: 결재 답·결재 닫기·결정 기록은 409 `opener_reply_not_decision`, 반영·급한 지시·프로젝트 밖 폴더의 근거도 아니고, 전달 글은 '문맥 확인 필요'다(`QuoteSource.briefingNod`). 예외는 `decision_answer` 하나다: 정할 것이 그 결재 하나뿐이고 추천이 있으며 '그렇게 해 줘'라고 했을 때 추천으로만 답한다. 정할 것이 여럿이면 맞장구가 아닌 짧은 글(12자 이하)도 결재 제목·선택지의 낱말이나 차례·추천을 말해야 답이 된다. 세우는 말(`hold`, '기다려')은 결재가 여럿이어도 받는다. 좋다거나 고맙다는 맞장구로는 세우지 않는다.
 - 글 없이 첨부만 보낸 대표 글도 비서의 요청과 덧붙임(`create`·`amend`)의 근거다. PM 에게는 `(글 없이 첨부만 보냄)`과 첨부 줄로 간다. 취소·결재 답·예약의 근거는 아니고, 옛말이나 놓친 예약을 되살리지도 않는다.

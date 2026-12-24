@@ -94,7 +94,7 @@ import { ALL_REC, BY_ITEM, itemNoteId, itemReanswerableUntil, itemsJson, legacyS
 import type { MemberTools, MemberToolsReq, MessageReply, MessageScheduled, MemberWorktree, ProjectWorktrees, SecretaryDoing, WorktreeModeSetting, WorktreeRecord, WorktreeSetup, WorktreeState } from "../shared/types.ts";
 import { dirname as pathDirname, join as pathJoin } from "node:path";
 import { judgeReply, replySettled, withSecretaryFields, type ReplyFacts } from "./reply-state.ts";
-import { formatSystem, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
+import { formatSystem, isResumeWork, OWNER_QUOTE_LABELS, REQUEST_ACK_HEAD } from "./delivery-text.ts";
 import { API_RESUME_TEXT, USAGE_RESUME_TEXT } from "./api-outage.ts";
 import { RESTART_RESUME_TEXT } from "./restart-wake.ts";
 import { CLAUDE_BACKGROUND_REASON } from "./runner/claude-turn.ts";
@@ -1713,7 +1713,7 @@ export class Store implements MessageReadStore, ProjectPatchStore, RunnerRecover
    */
   private progressReportFrom(run: ExecutionJournal, own: string): string | null {
     const deliveries = run.deliveryIds.map(id => this.getDelivery(id)).filter((d): d is Delivery => !!d && d.memberId === run.memberId);
-    if (deliveries.some(d => d.kind === "system" && d.text.startsWith(formatSystem("보고 보완: 실행 ")))) return own;
+    if (deliveries.some(d => d.kind === "system" && d.text.startsWith(formatSystem("보고 보완: 실행 ")) && !isResumeWork(d.text))) return own;
     if (this.getMember(run.memberId)?.kind === "worker") return null;
     // 0.3.0: 비서 요청(request)으로 깬 PM 의 턴도 대표의 일이다(모드가 꺼진 프로젝트에는 이 종류가 없다).
     return deliveries.some(d => d.wake && (d.kind === "user_message" || d.kind === "answer" || d.kind === "request")) ? own : null;

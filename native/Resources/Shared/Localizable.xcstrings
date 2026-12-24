@@ -54369,13 +54369,47 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The server doesn't merge on this answer. If the owner's words mean to merge, call team_merge now yourself with those words in user_quote"
+            "value" : "The server doesn't merge on this answer. If the owner's words mean to merge, call team_merge now yourself with those words in user_quote. If commits were added after the card, post a new card"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 답은 서버가 반영하지 않는다. 대표 원문이 반영하라는 뜻이면 그 원문을 user_quote 에 실어 네가 지금 team_merge 를 부른다"
+            "value" : "이 답은 서버가 반영하지 않는다. 대표 원문이 반영하라는 뜻이면 그 원문을 user_quote 에 실어 네가 지금 team_merge 를 부른다. 카드를 올린 뒤 커밋이 늘었으면 새 카드를 올린다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_said_moved" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commits or linked requests have changed since the card the owner answered, so nothing was merged. It isn't what the owner saw: check what changed and post a new card with team_merge(ask: true, summary)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 카드에 답한 뒤 커밋이나 이어진 요청이 달라져 합치지 않았습니다. 대표가 본 내용과 다르니 바뀐 것을 확인하고 team_merge(ask: true, summary)로 새 카드를 올립니다"
+          }
+        }
+      }
+    },
+    "server.text.worktree.merge_card_said_branch" : {
+      "comment" : "Y(0.2.6) 서버가 만든 글의 틀. {이름} 은 값, {이름:이} 는 한국어 조사. 원본 shared/server-text.ts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The project folder isn't on {branch}, the branch on the card the owner answered, so nothing was merged. To merge into the current branch, post a new card with team_merge(ask: true, summary)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대표가 답한 카드에 적힌 브랜치 {branch} 가 아닌 다른 브랜치에 프로젝트 폴더가 있어 합치지 않았습니다. 지금 브랜치에 넣을 것이면 team_merge(ask: true, summary)로 새 카드를 올립니다"
           }
         }
       }

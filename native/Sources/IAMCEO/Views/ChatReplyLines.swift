@@ -211,16 +211,17 @@ private struct ChatReplyBubble: View {
 /// Three dots that rise and brighten in turn. Reduce Motion (and a tab that is not on screen) keeps them still.
 /// 0.3.1 검토(app-ui-3): 예전에는 onAppear 에서 상태를 켜고 `.repeatForever` 애니메이션을 달았다. 처음 보일 때 부모 배치가 움직이면
 /// (답 줄이 꼬리에 붙고 맨 아래 따라가기가 여러 번 도는 때) 그 위치 이동까지 영원히 되풀이하는 애니메이션에 담겨, iPhone 에서 점 하나가
-/// 말풍선 밖 약 48pt 아래에서 깜박였다. 이제 애니메이션 없이 시각에서 바로 셈해 그린다(부모 위치는 늘 지금 배치 그대로다).
+/// 말풍선 밖 약 48pt 아래에서 깜박였다. 그래서 SwiftUI 의 되풀이 애니메이션을 쓰지 않고 레이어가 `lift` 의 식대로 그린다(부모 위치는 늘 지금 배치 그대로다).
 struct ChatTypingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ceMoves) private var moves
+    @Environment(\.self) private var environment
     /// 한 번 오르고 내리는 데 걸리는 시간(0.45초씩), 점 사이의 늦음.
-    static let period: Double = 0.9
-    static let stagger: Double = 0.15
+    nonisolated static let period: Double = 0.9
+    nonisolated static let stagger: Double = 0.15
 
     /// 그 시각의 점 하나의 들림(0 = 쉼, 1 = 가장 높고 밝음). easeInOut 으로 0.45초 오르고 0.45초 내린다.
-    static func lift(at time: TimeInterval, index: Int) -> Double {
+    nonisolated static func lift(at time: TimeInterval, index: Int) -> Double {
         guard time.isFinite else { return 0 }
         var phase = (time - Double(index) * stagger).truncatingRemainder(dividingBy: period)
         if phase < 0 { phase += period }
@@ -231,15 +232,12 @@ struct ChatTypingDots: View {
 
     var body: some View {
         let moving = ChatReplyBoard.dotsMove(reduceMotion: reduceMotion, tabVisible: moves)
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
-            let time = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 4) {
-                ForEach(0..<3, id: \.self) { index in
-                    let lift = moving ? Self.lift(at: time, index: index) : nil
-                    Circle().fill(CE.ink2).frame(width: 6, height: 6)
-                        .opacity(lift.map { 0.3 + 0.7 * $0 } ?? 0.75)
-                        .offset(y: lift.map { -2 * $0 } ?? 0)
-                }
+        if moving {
+            LayerMotionSurface(motion: .dots(CE.ink2.resolve(in: environment).cgColor))
+                .frame(width: LayerMotion.dotSize * 3 + LayerMotion.dotGap * 2, height: LayerMotion.dotSize)
+        } else {
+            HStack(spacing: LayerMotion.dotGap) {
+                ForEach(0..<3, id: \.self) { _ in Circle().fill(CE.ink2).frame(width: LayerMotion.dotSize, height: LayerMotion.dotSize).opacity(0.75) }
             }
         }
     }

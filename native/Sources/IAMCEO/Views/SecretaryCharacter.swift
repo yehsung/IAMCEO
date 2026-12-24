@@ -174,18 +174,24 @@ struct SecretaryAvatar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ceMoves) private var moves
 
-    /// 그 시각의 들림(0~1). 위치 이동은 배치와 따로 시각에서 바로 셈한다(ChatTypingDots 와 같은 까닭).
-    static func breath(at time: TimeInterval) -> Double { time.isFinite ? (1 - cos(time * 2 * .pi / 1.6)) / 2 : 0 }
+    /// 그 시각의 들림(0~1). 움직임은 레이어가 이 식대로 그린다(LayerMotion).
+    nonisolated static func breath(at time: TimeInterval) -> Double { time.isFinite ? (1 - cos(time * 2 * .pi / period)) / 2 : 0 }
+    /// 숨 한 번(초).
+    nonisolated static let period: Double = 1.6
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let moving = lively && !reduceMotion && moves
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { context in
-            let lift = moving ? Self.breath(at: context.date.timeIntervalSinceReferenceDate) : 0
-            Image(character.image(mood))
-                .resizable().interpolation(.high).scaledToFit()
-                .frame(width: size, height: size)
-                .scaleEffect(x: 1 + 0.03 * (1 - lift), y: 1 - 0.04 * (1 - lift), anchor: .bottom)
-                .offset(y: -size * 0.05 * lift)
+        Group {
+            if moving, let face = LayerFaces.image(named: character.image(mood), size: size, scale: displayScale) {
+                LayerMotionSurface(motion: .face(face, size: size))
+            } else {
+                let rest = LayerMotion.faceScale(0)
+                Image(character.image(mood))
+                    .resizable().interpolation(.high).scaledToFit()
+                    .frame(width: size, height: size)
+                    .scaleEffect(x: rest.width, y: rest.height, anchor: .bottom)
+            }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

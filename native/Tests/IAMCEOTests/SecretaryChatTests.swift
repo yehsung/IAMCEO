@@ -457,6 +457,38 @@ final class SecretaryChatTests: XCTestCase {
         XCTAssertEqual(ChatTypingDots.lift(at: .nan, index: 0), 0)
     }
 
+    /// 움직임을 레이어에 맡긴 뒤에도 모양은 그대로다: 앞에서 SwiftUI 로 그리던 식(-2pt, 0.3~1, 발끝을 붙인 1.03×0.96, 크기의 5% 들림)과 같다.
+    func testLayerMotionKeepsTheOldShape() {
+        for index in 0..<3 {
+            let lifts = LayerMotion.dotLifts(index)
+            XCTAssertEqual(lifts.first!, lifts.last!, accuracy: 0.001, "이음매가 없다")
+            XCTAssertGreaterThan(lifts.max()!, 0.97); XCTAssertLessThan(lifts.min()!, 0.03)
+        }
+        XCTAssertEqual(LayerMotion.dotRise(1), 2); XCTAssertEqual(LayerMotion.dotLight(0), 0.3, accuracy: 0.001); XCTAssertEqual(LayerMotion.dotLight(1), 1, accuracy: 0.001)
+        XCTAssertEqual(LayerMotion.breathLifts.first!, 0, accuracy: 0.001); XCTAssertEqual(LayerMotion.breathLifts[LayerMotion.steps / 2], 1, accuracy: 0.001)
+        XCTAssertEqual(LayerMotion.faceScale(0).width, 1.03, accuracy: 0.0001); XCTAssertEqual(LayerMotion.faceScale(0).height, 0.96, accuracy: 0.0001)
+        XCTAssertEqual(LayerMotion.faceScale(1).width, 1, accuracy: 0.0001); XCTAssertEqual(LayerMotion.faceRise(1, size: 40), 2, accuracy: 0.0001)
+    }
+
+    #if os(macOS)
+    /// 창에 들어가면 움직임이 걸리고, 색만 바뀌면 끊기지 않으며, 창에서 빠지면 걷힌다.
+    func testLayerMotionRunsOnlyInAWindow() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 60, height: 40), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let view = LayerMotionView(frame: NSRect(x: 0, y: 0, width: 26, height: 6))
+        view.show(.dots(CGColor(gray: 1, alpha: 1)))
+        XCTAssertEqual(view.parts.count, 3)
+        XCTAssertTrue(view.parts.allSatisfy { $0.animation(forKey: LayerMotionView.key) == nil })
+        window.contentView?.addSubview(view)
+        XCTAssertTrue(view.parts.allSatisfy { $0.animation(forKey: LayerMotionView.key)?.repeatCount == .infinity })
+        let before = view.parts
+        view.show(.dots(CGColor(gray: 0.5, alpha: 1)))
+        XCTAssertTrue(zip(before, view.parts).allSatisfy { $0 === $1 })
+        view.removeFromSuperview()
+        XCTAssertTrue(view.parts.allSatisfy { $0.animation(forKey: LayerMotionView.key) == nil })
+    }
+    #endif
+
     func testWelcomeOffersThreeSuggestionsThatSendAsMyWords() {
         XCTAssertEqual(ChatBubbleMetrics.welcomeSuggestions(), ["지금 상황 알려 줘", "진행 중인 일", "결재할 것 있어?"])
     }

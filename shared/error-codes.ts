@@ -704,6 +704,7 @@ export const ERROR_CODES = {
   server_card_changed: { ko: "카드를 올린 뒤 내용이 바뀌었습니다. 다시 확인해 주세요", en: "This has changed since the card was made. Please check it again" },
   changes_stale: { ko: "그사이 파일이 바뀌었습니다. 다시 불러와 주세요", en: "The files have changed since then. Please reload" },
   changes_timeout: { ko: "바뀐 파일을 읽는 데 시간이 너무 오래 걸립니다", en: "Reading the changed files took too long" },
+  changes_unreadable: { ko: "바뀐 파일을 읽지 못했습니다", en: "Couldn't read the changed files" },
   restore_busy: { ko: "같은 폴더에서 일하는 팀장이 있어 지금은 되돌릴 수 없습니다", en: "A lead is working in the same folder, so this can't be restored right now" },
   restore_changed: { ko: "그사이 파일이 바뀌어 되돌릴 내용이 달라졌습니다. 다시 확인해 주세요", en: "The files have changed, so what would be restored is different. Please check again" },
   restore_unavailable: { ko: "되돌릴 수 있는 기록이 없습니다", en: "There is no saved state to restore" },

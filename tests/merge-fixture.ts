@@ -94,7 +94,7 @@ export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?
   updateConfigFile({ accessCode: "code", hosts: ["127.0.0.1"], claudeBin: "/bin/false" }, env);
   const config = { ...loadConfig(env), claudeHome: join(home, "claude") };
   const db = openDb(config.dbPath);
-  const store = new Store(db, new Bus(), new PushEventRecorder(new PushStore(db)));
+  const bus = new Bus(), store = new Store(db, bus, new PushEventRecorder(new PushStore(db)));
   const runner = new FakeRunner();
   runner.store = store;
   store.patchSettings({ backend: "core" });
@@ -120,8 +120,16 @@ export async function mergeWorld(closers: (() => unknown)[], opts: { pmMayMerge?
     await until(() => !(orch as unknown as { worktreeTurnEnding: Map<string, number> }).worktreeTurnEnding.has(member.id), "턴 끝 점검");
   };
   /** 그 팀원에게 간 글(깨우는지까지). */
-  const notes = (member: Member) => db.query<{ text: string; wake: number; kind: string }, [string]>("SELECT text, wake, kind FROM deliveries WHERE member_id = ? ORDER BY seq").all(member.id);
+  const notes = (member: Member) => db.query<{ text: string; wake: number; kind: string }, [string]>("SELECT text, wake, kind FROM deliveries WHERE member_id = ? ORDER BY rowid").all(member.id);
   const ctx = () => (orch.worktrees as unknown as { mergeCtx(): MergeCtx }).mergeCtx();
-  return { work, home, config, db, store, bus: store.bus, orch, runner, project, lead, add, call, endTurn, notes, ctx, git: worktreeGit };
+  return { work, home, config, db, store, bus, orch, runner, project, lead, add, call, endTurn, notes, ctx, git: worktreeGit };
 }
 export type MergeWorld = Awaited<ReturnType<typeof mergeWorld>>;
+/** 진짜 HTTP 로 부른다. */
+export async function api(closers: (() => unknown)[], t: MergeWorld) {
+  const { startServer } = await import("../server/http.ts"), { APP_HEADERS } = await import("../shared/types.ts");
+  const server = await startServer({ config: t.config, store: t.store, bus: t.bus, orch: t.orch, detectHosts: () => [] });
+  closers.push(() => server.stop());
+  return (method: string, path: string, body?: unknown) => fetch(`http://127.0.0.1:${server.port}${path.startsWith("/") ? path : `/api/projects/${t.project.id}/${path}`}`, { method,
+    headers: { Authorization: "Bearer code", [APP_HEADERS.platform]: "ios", ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+}

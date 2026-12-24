@@ -66,7 +66,10 @@ import { ERROR_CODES, errorText } from "../shared/error-codes.ts";
 import { USAGE_MAX_DAYS } from "../shared/types.ts";
 import { readUsageLimits, UsageCollector, usageReport, type UsageSource } from "./usage.ts";
 import { v040Capabilities } from "./project-flow.ts";
+import { Changes } from "./changes.ts";
+import { changeRoutes } from "./routes/changes.ts";
 import { flowRoutes } from "./routes/flow.ts";
+import { WorktreeGit } from "./worktrees.ts";
 import type { Route, RouteHandler, RouteKit } from "./routes/kit.ts";
 import { ownerRulesList, projectRules, removeOwnerRule, RULE_REASON_MAX, RULE_TEXT_MAX, writeOwnerRule } from "./project-rules.ts";
 import { CLI_LOGIN_CLIS, CliLoginError, CliLogins, isLegacyLoginCli } from "./cli-login.ts";
@@ -1475,6 +1478,11 @@ function apiRoutes(ctx: ServerContext, urls: () => string[], pairing: Pairing, m
     }),
     // ---- 0.4.0: 새 기능의 경로는 server/routes/*.ts 에 두고 여기서 펼친다. 새 경로라 출시 앱은 부르지 않는다 ----
     ...flowRoutes(kit),
+    ...changeRoutes(kit, {
+      changes: new Changes({ store, git: orch.worktrees?.git ?? new WorktreeGit(), userHome: ctx.folderHome, secretRoots: configuredSecretRoots(config, process.env, ctx.folderHome) }),
+      once, sendReview: orch.sendReview && ((id, req, lines) => orch.sendReview!(id, req, lines)),
+      resend: async (id, existing) => { if (!orch.resendMessage) return existing; await requireReachable(id, existing.targetMemberId); return orch.resendMessage(existing); },
+    }),
     route("PATCH", "/api/projects/:id", async (req, _url, [id]) => {
       store.requireProject(id!);
       const v2 = contractV2(req);

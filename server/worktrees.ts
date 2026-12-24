@@ -245,6 +245,23 @@ export class WorktreeGit {
     return this.spawn([this.bin, "-C", dir, ...args], { timeoutMs: options.timeoutMs ?? WT_TIMEOUTS.other, env, ...(options.input !== undefined ? { input: options.input } : {}), ...(options.keep ? { keep: options.keep } : {}) });
   }
 
+  /** 읽기 명령의 표준 출력을 바이트 그대로 준다(그림). 실패하거나 시간이 다 되거나 limit 를 넘으면 null. */
+  async bytes(dir: string, args: string[], options: { timeoutMs: number; limit: number; env?: Record<string, string> }): Promise<Uint8Array<ArrayBuffer> | null> {
+    let child: ReturnType<typeof Bun.spawn>;
+    try { child = Bun.spawn([this.bin, "-C", dir, ...args], { env: { ...gitEnv(this.env, true), ...options.env }, stdin: "ignore", stdout: "pipe", stderr: "ignore", detached: true }); } catch { return null; }
+    const kill = () => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* 이미 끝났다 */ } };
+    const timer = setTimeout(kill, options.timeoutMs), chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      const reader = (child.stdout as ReadableStream<Uint8Array>).getReader();
+      for (let part = await reader.read(); !part.done; part = await reader.read()) {
+        if ((size += part.value.length) > options.limit) { kill(); return null; }
+        chunks.push(part.value);
+      }
+      return await child.exited === 0 ? new Uint8Array(Buffer.concat(chunks)) : null;
+    } catch { return null; } finally { clearTimeout(timer); }
+  }
+
   /** 실패한 git 의 원문은 서버 기록에만. */
   note(what: string, result: GitResult): void {
     if (result.code === 0) return;

@@ -402,6 +402,10 @@ export const SERVER_TEXTS = {
   "card.usage_limit.probe": { ko: "한도가 풀렸는지 주기적으로 다시 확인해 자동으로 이어갑니다. 기다리셔도 됩니다.", en: "It checks now and then whether the limit has reset and continues automatically. You can just wait." },
   "card.usage_limit.option_model": { ko: "{model:으로} 바꿔 이어가기", en: "Switch to {model} and continue" },
   "card.usage_limit.option_resume": { ko: "계정을 바꿨거나 한도를 늘렸어요 · 이어가기", en: "I switched accounts or raised my limit · Continue" },
+  // ---- 0.4.0 바뀐 파일 보기와 줄 의견(server/changes.ts·review-notes.ts) ----
+  "changes.shared_title": { ko: "프로젝트 전체의 변경", en: "Changes across the project" },
+  "changes.review_line": { ko: "{line}번 줄", en: "line {line}" },
+  "changes.review_line_old": { ko: "{line}번 줄(고치기 전)", en: "line {line} (before the change)" },
   // 결재 카드의 닫힘·다시 열림
   "card.closed_member_removed": { ko: "{name:이} 명부에서 빠져 함께 닫혔습니다", en: "Closed along with {name}, who left the team" },
   // 0.3.1(T07): 비서 모드에서 대표가 요청을 취소해, 그 일로 팀장이 올린 열린 결재를 서버가 함께 닫았다.
@@ -541,6 +545,10 @@ export const SERVER_TEXTS = {
   "worktree.merge_reverted_on_restart": { ko: "{name}의 반영 중 서버가 다시 켜져 본판을 되돌렸다. 다시 team_merge 를 부른다", en: "The server restarted during {name}'s merge, so the main copy was put back. Call team_merge again" },
   "worktree.merge_touched": { ko: "{name}의 반영 중 서버가 다시 켜졌고 그사이 본판이 바뀌어 손대지 않았다. 본판 상태(git status)를 확인한다", en: "The server restarted during {name}'s merge and the main copy changed meanwhile, so it was left alone. Check the main copy (git status)" },
   "worktree.merge_left_dirty": { ko: "{name}의 반영을 되돌리지 못해 본판({path})이 합치는 중 상태로 남았다. 서버는 더 손대지 않고 대표 할 일로 알렸다", en: "{name}'s merge couldn't be undone, so the main copy ({path}) was left mid-merge. The server won't touch it further and added a to-do for the owner" },
+  // 0.4.0(S5) 작업본끼리의 겹침(server/worktree-overlap.ts). PM 에게만, 깨우지 않는다.
+  "worktree.overlap": { ko: "작업본 겹침({a}, {b}): 두 팀장이 같은 파일을 고쳤다. {files}", en: "Overlapping worktrees ({a}, {b}): both leads changed the same files. {files}" },
+  "worktree.overlap_conflict": { ko: "충돌 예상({a}, {b}): 두 팀장이 고친 같은 파일이 합쳐지지 않는다. {files}. 먼저 끝나는 쪽을 반영하고, 다른 쪽에는 본판을 받아 풀게 한다", en: "Conflict expected ({a}, {b}): both leads changed the same files in ways that don't merge. {files}. Merge whichever finishes first, then have the other lead take in the main copy and resolve it" },
+  "worktree.overlap_base": { ko: "충돌 예상({a}, 본판 {b}): 본판에 들어간 변경과 합쳐지지 않는다. {files}. 그 팀장에게 본판을 받아 풀게 한다", en: "Conflict expected ({a}, main copy {b}): the work doesn't merge with changes already in the main copy. {files}. Have that lead take in the main copy and resolve it" },
   "worktree.merge_left_dirty_todo": { ko: "본판 {path} 이 합치는 중 상태로 남았습니다", en: "The main copy {path} was left mid-merge" },
   "worktree.merge_left_dirty_todo_detail": { ko: "터미널에서 git status 로 확인합니다. 합치기를 그만두려면 git merge --abort, 남은 index.lock 은 다른 git 이 돌지 않을 때만 지웁니다.", en: "Check it with git status in a terminal. To stop the merge run git merge --abort; delete a leftover index.lock only when no other git is running." },
   // ---- 서버의 Mac 스크립트 알림(osascript) 전용. 앱 표에는 넣지 않는다 ----

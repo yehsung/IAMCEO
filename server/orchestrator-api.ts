@@ -144,6 +144,10 @@ export interface OrchestratorApi {
   startConductor(projectId: string): Promise<Member>;
   /** http.ts 가 프로젝트·대상·첨부·멱등(같은 id 재전송)을 먼저 걸러 준다. */
   sendUserMessage(projectId: string, req: SendMessageReq): Promise<Message>;
+  /** 0.4.0(S4): 코드 줄에 단 의견을 글 하나로 보낸다. http.ts 가 멱등과 그 줄의 코드를 먼저 챙긴다. */
+  sendReview?(projectId: string, req: import("../shared/types.ts").ReviewReq, lines: import("./review-notes.ts").ReviewLine[]): Promise<Message>;
+  /** 작업본의 git(바뀐 파일 보기도 이것으로 읽는다). 없으면 http.ts 가 새로 만든다. */
+  readonly worktrees?: { git: import("./worktrees.ts").WorktreeGit };
   /** http.ts 가 같은 답 재전송(그대로 반환)·다른 답(409)을 먼저 걸러 준다. store.answerDecision 으로 기록한다. */
   answerDecision(decisionId: string, req: AnswerReq): Promise<Decision>;
   /** 끝내 실패한 대표 글을 같은 id 로 다시 넣는다. */

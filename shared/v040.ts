@@ -94,7 +94,8 @@ export interface ChangeSet {
   reviews: ReviewItemState[];
 }
 export interface DiffLine { t: " " | "+" | "-"; o?: number; n?: number; s: string; cut?: true }
-export interface FileDiff { path: string; key: string; hunks: { header: string; lines: DiffLine[] }[]; next: number | null; masked: number }
+/** next 는 이어서 읽을 자리(from=). truncated 면 너무 커서 그 뒤는 읽지 못한다. */
+export interface FileDiff { path: string; key: string; hunks: { header: string; lines: DiffLine[] }[]; next: number | null; masked: number; truncated?: true }
 /** text 는 1000자까지. */
 export interface ReviewItem { path: string; side: "old" | "new"; line: number; text: string }
 /** items 는 1~30개. */

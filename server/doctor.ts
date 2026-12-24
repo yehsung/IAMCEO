@@ -66,6 +66,8 @@ export interface BackupFacts {
   cause: string | null;
   /** 0.3.5: 마지막 백업에 담지 못한 자료 그림과 그것을 쓰는 자료 id. 백업에도 없어 되살릴 수 없는 것이다. */
   missingPictures?: { count: number; files: string[] };
+  /** 0.4.0: 파일이 라이브에도 앞선 백업에도 없어 마지막 백업에서 뺀 첨부. */
+  missingAttachments?: { count: number; names: string[] };
   intervalMs: number;
   /** 데이터베이스가 생긴 지 얼마나 됐나(ms). 막 설치한 곳에 백업이 아직 없는 것은 문제가 아니다. */
   homeAgeMs: number | null;
@@ -349,6 +351,14 @@ function backupCheck(f: DoctorFacts, lang: DoctorLang): DoctorCheck {
   }
   const age = f.now.getTime() - Date.parse(b.lastSuccessAt);
   if (age > 2 * b.intervalMs) return check("backup", "warn", title, t(lang, `마지막 백업이 ${ago(age, lang)}입니다`, `Last backup ${ago(age, lang)}`), keepOn);
+  if (b.missingAttachments) {
+    const { count, names } = b.missingAttachments, some = `${names.slice(0, 3).join(", ")}${count > 3 ? " …" : ""}`, pictures = b.missingPictures?.count ?? 0;
+    return check("backup", "warn", title,
+      t(lang, `마지막 백업 ${ago(age, lang)} · 첨부 파일 ${count}개${pictures ? `와 자료 그림 ${pictures}개` : ""}가 없어 빼고 백업했습니다. 없는 첨부: ${some}`,
+        `Last backup ${ago(age, lang)} · ${count} attachment(s)${pictures ? ` and ${pictures} artifact picture(s)` : ""} are missing and were left out. Missing attachments: ${some}`),
+      t(lang, `휴지통에 이 파일이 있으면 '되돌려 놓기'를 누르세요. 다음 백업부터 함께 담습니다. 일부러 지운 파일이면 그대로 두어도 됩니다.${pictures ? " 자료 그림은 데이터 폴더의 artifact-media 폴더를 제자리에 돌려놓아야 합니다." : ""}`,
+        `If these files are in the Trash, choose Put Back; the next backup will include them. If you deleted them on purpose, you can leave this as it is.${pictures ? " For artifact pictures, put the data folder's artifact-media folder back." : ""}`));
+  }
   if (b.missingPictures) {
     const { count, files } = b.missingPictures, ids = `${files.slice(0, 3).join(", ")}${files.length > 3 ? " …" : ""}`;
     return check("backup", "warn", title,
@@ -709,7 +719,7 @@ export function defaultDoctorProbes(): DoctorProbes {
 }
 
 type DoctorConfig = Pick<Config, "home" | "dbPath" | "claudeBin" | "codexBin" | "geminiBin" | "claudeHome" | "codexHome" | "coreBin"> & { hostsAuto?: boolean };
-type BackupStatusLike = { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; missingPictures?: { count: number; files: string[] } };
+type BackupStatusLike = { lastSuccessAt: string | null; failing: boolean; failures: number; cause: string | null; missingPictures?: { count: number; files: string[] }; missingAttachments?: { count: number; names: string[] } };
 
 /** 서버 안에서 모은다(GET /api/doctor). 실행 엔진·Tailscale 꺼짐·백업 상태는 서버가 이미 아는 값을 쓴다. */
 export interface ServerDoctorInput {
@@ -785,6 +795,7 @@ export async function serverDoctorFacts(input: ServerDoctorInput): Promise<Docto
     backup: {
       lastSuccessAt, failing: backupStatus?.failing ?? false, failures: backupStatus?.failures ?? 0, cause: backupStatus?.cause ?? null,
       ...(backupStatus?.missingPictures ? { missingPictures: backupStatus.missingPictures } : {}),
+      ...(backupStatus?.missingAttachments ? { missingAttachments: backupStatus.missingAttachments } : {}),
       intervalMs: input.backupIntervalMs ?? 86_400_000, homeAgeMs: homeAgeMs(config.dbPath, now),
     },
     disk: probes.disk(config.home),

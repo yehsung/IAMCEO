@@ -377,13 +377,22 @@ export class WorkFolders {
     return open !== null && !open.has(listed.path) && this.known(listed.path) ? last.bytes : null;
   }
 
-  /** 첨부 하나를 휴지통으로 옮기고 그 줄을 지운다. 옮기지 못했거나 옮기는 사이 보냈으면 줄을 남긴다. */
+  /**
+   * 첨부 하나의 줄을 지우고 휴지통으로 옮긴다. 옮기지 못했으면 줄을 되살린다.
+   * 줄을 먼저 지운다: 파일을 먼저 옮기면 그 사이 폰에서 보내거나 서버가 꺼졌을 때 줄은 남고 파일만 없어져, 보낸 글의 첨부가 열리지 않았다.
+   * 옮기는 동안 이 첨부로 보내면 '없는 첨부'로 거절되어, 파일 없는 글이 만들어지지 않는다. 서버가 꺼지면 파일만 자리에 남는다.
+   */
   private async moveUnsent(item: UnsentAttachment): Promise<boolean> {
     const { db } = this.options.store;
-    if (attachmentSent(db, item.id) || !await this.trash(item.dir)) return false;
-    if (attachmentSent(db, item.id)) { console.warn("[storage] 옮기는 사이 보낸 첨부가 있어 기록을 남겼습니다. 파일은 휴지통에 있습니다"); return false; }
-    db.query("DELETE FROM attachments WHERE id = ?").run(item.id);
-    return true;
+    const row = db.transaction(() => attachmentSent(db, item.id) ? null
+      : db.query<{ id: string; name: string; mime: string; size: number; path: string; created_at: string }, [string]>("DELETE FROM attachments WHERE id = ? RETURNING id, name, mime, size, path, created_at").get(item.id)).immediate();
+    if (!row) return false;
+    const moved = await this.trash(item.dir);
+    // 옮기기 전에 이미 첨부를 읽어 둔 요청이 그 사이 보냈으면 줄은 있어야 한다(없는 첨부를 가리키는 글은 백업이 거절한다).
+    if (moved && !attachmentSent(db, item.id)) return true;
+    if (moved) console.warn("[storage] 옮기는 사이 보낸 첨부가 있어 기록을 남겼습니다. 파일은 휴지통에 있습니다");
+    db.query("INSERT INTO attachments (id, name, mime, size, path, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(row.id, row.name, row.mime, row.size, row.path, row.created_at);
+    return false;
   }
 
   /** 저장해 둔 목록을 그대로 믿지 않는다: 지금도 우리가 만든 자리의 폴더인 것만. */

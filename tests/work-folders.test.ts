@@ -198,6 +198,23 @@ describe("작업 폴더 정리", () => {
     expect(f.said[2]).toContain("1개는 남겨 두었습니다");
   });
 
+  test("안 보낸 첨부를 휴지통으로 옮기는 동안에는 그 첨부로 보낼 수 없다: 파일 없는 첨부 줄이 남지 않는다", async () => {
+    let during: { row: boolean } | undefined;
+    const f = fixture({ trash: async path => {
+      if (path.includes("uploads")) during = { row: !!f.store.getAttachment("a_lonely00001") };
+      renameSync(path, join(f.bin, basename(path))); return true;
+    } });
+    f.clock.now = Date.now() + 40 * DAY;
+    const dir = join(f.home, "uploads", "a_lonely00001");
+    mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "a.txt"), "x");
+    f.store.createAttachment({ id: "a_lonely00001", name: "a.txt", mime: "text/plain", size: 1, path: join(dir, "a.txt") });
+    const work = f.make(); f.folder("one", 2e9); await work.tick();
+    work.answer(f.card()!.id, { choice: "all" }); await work.tick();
+    // 파일이 옮겨지는 때에는 줄이 이미 없다. 이때 서버가 꺼져도 다음 백업이 없는 파일을 찾지 않는다.
+    expect(during).toEqual({ row: false });
+    expect([existsSync(dir), !!f.store.getAttachment("a_lonely00001")]).toEqual([false, false]);
+  });
+
   test("14일 안에 바뀐 것, 앱 보관본, 커밋·푸시하지 않은 작업, 쓰는 중인 것, 확인하지 못한 것은 올리지 않는다", async () => {
     const busy = new Set<string>();
     const f = fixture({ inUse: async () => busy });

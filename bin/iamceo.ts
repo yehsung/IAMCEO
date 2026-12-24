@@ -1115,6 +1115,15 @@ async function backupNow(args: string[]): Promise<void> {
   const manager = new BackupManager({ home: config.home, backupDir: resolve(values.directory ?? join(config.home, "backups")) });
   const snapshot = await manager.run(true);
   console.log(`${say("백업 검증 완료", "Backup checked")}: ${snapshot!.directory}`);
+  printMissingAttachments(snapshot!.manifest);
+}
+
+/** 파일이 없어 빠진 첨부를 백업·복원 결과에 함께 적는다. '완료'만 보고 다 담겼다고 여기지 않게. */
+function printMissingAttachments(manifest: { missingAttachments?: { name: string }[] }): void {
+  const missing = manifest.missingAttachments;
+  if (!missing) return;
+  const names = shortList(missing.map((entry) => entry.name));
+  console.warn(say(`주의: 첨부 ${missing.length}개는 파일이 없어 이 백업에 들어 있지 않습니다: ${names}`, `Warning: ${missing.length} attachment(s) are not in this backup because their files are missing: ${names}`));
 }
 
 function restore(args: string[]): Promise<void> {
@@ -1139,8 +1148,10 @@ async function restoreNow(args: string[]): Promise<void> {
   if (positionals.length !== 1 || !values.destination) throw new CliError(say("iamceo restore <백업폴더> --destination <비어 있거나 없는 홈> [--clone]",
     "iamceo restore <backup folder> --destination <empty or missing home> [--clone]"));
   const { restoreBackup } = await import("../server/restore.ts");
+  const { readBackupJson } = await import("../server/backup.ts");
   const result = restoreBackup({ snapshotDir: resolve(positionals[0]!), destinationHome: resolve(values.destination), mode: values.clone ? "clone" : "same-host" });
   const usual = isDefaultHome(result.home);
+  printMissingAttachments(readBackupJson(join(resolve(positionals[0]!), "manifest.json")) as { missingAttachments?: { name: string }[] });
   console.log(say(`복원 검증 완료: ${result.home}\n발신 꺼짐: ${usual ? "" : `IAMCEO_HOME=${shellQuote(result.home)} 으로 지정하고 `}iamceo restore reconcile → iamceo restore resume 순서로 실행한 뒤 ${usual ? "IAMCEO 앱에서 ‘이 Mac에서 시작’을 누르세요(앱 없이 쓰면 iamceo service install)" : "같은 IAMCEO_HOME 으로 iamceo service install 을 실행하세요"}. 기존 전달 기록은 그대로 두며, 알림 기기는 다시 등록해 켜야 합니다.`,
     `Restore checked: ${result.home}\nOutgoing delivery is off: ${usual ? "" : `set IAMCEO_HOME=${shellQuote(result.home)}, then `}run iamceo restore reconcile and then iamceo restore resume, then ${usual ? "press 'Start on this Mac' in the IAMCEO app (without the app: iamceo service install)" : "run iamceo service install with the same IAMCEO_HOME"}. Earlier delivery records are kept; notification devices must be registered and switched on again.`));
 }

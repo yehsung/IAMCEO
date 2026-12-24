@@ -213,21 +213,31 @@ struct InboxView: View {
         return UsageLimitInfo.prioritized(InboxHomePolicy.prioritized(result, members: store.members, notices: store.deliveryNotices))
     }
 
+    /// 0.4.0: '먼저 하고 있는 것' 묶음의 열쇠. 서버의 묶음 이름과 겹치지 않는다.
+    private static let aheadGroup = "\u{0}ahead"
+    /// 카드가 드는 묶음. 추천안으로 먼저 하고 있는 카드는 팀장이 지은 묶음보다 그쪽이 먼저다.
+    private func batchGroup(_ decision: Decision) -> String? {
+        if decision.kind == "usage_limit" { return nil }
+        if store.serverFeatures.provisionalDecisions, decision.startedAhead { return Self.aheadGroup }
+        return decision.group.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     private var blocks: [InboxBlock] {
         let live = liveDecisions
         var placed = Set<String>()
         var out: [InboxBlock] = []
         for decision in live {
-            if let group = decision.group, !group.isEmpty, decision.kind != "usage_limit" {
+            if let group = batchGroup(decision) {
                 guard !placed.contains(group) else { continue }
                 placed.insert(group)
                 // Keep the same waiting/blocking priority inside a group as between groups.
-                out.append(InboxBlock(id: "group:\(group)", group: group, decisions: live.filter { $0.group == group && $0.kind != "usage_limit" }))
+                out.append(InboxBlock(id: "group:\(group)", group: group, decisions: live.filter { batchGroup($0) == group }))
             } else {
                 out.append(InboxBlock(id: decision.id, group: nil, decisions: [decision]))
             }
         }
-        return out
+        // 먼저 하고 있는 일은 답을 기다리며 멈춘 것이 아니다. 급한 카드 아래에 모은다.
+        return out.filter { $0.group != Self.aheadGroup } + out.filter { $0.group == Self.aheadGroup }
     }
     private func displayedIDs(_ blocks: [InboxBlock]) -> [String] { blocks.flatMap { $0.decisions.map(\.id) } }
 
@@ -425,7 +435,7 @@ struct InboxView: View {
     }
 
     private func groupView(_ group: String, cards: [Decision]) -> some View {
-        let single = cards.count < 2
+        let single = cards.count < 2, ahead = group == Self.aheadGroup
         let targets = batchTargets(cards)
         let openInGroup = cards.filter { latest($0.id)?.status == "open" }.count
         let skipped = openInGroup - targets.count
@@ -438,7 +448,7 @@ struct InboxView: View {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                Text(group).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
+                                Text(ahead ? String(localized: "먼저 하고 있는 것") : group).font(CEFont.rowTitle).foregroundStyle(CE.ink).lineLimit(1)
                                 Text("· \(cards.count)건").font(smallFont).foregroundStyle(CE.ink2).monospacedDigit().fixedSize()
                             }
                             if skipped > 0 && !targets.isEmpty {
@@ -451,7 +461,7 @@ struct InboxView: View {
                         .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 6)
                         if !targets.isEmpty && !armed {
-                            Button("이 묶음 추천대로") { session.batchArmed[group] = targets.map(\.id); session.batchErrors[group] = nil }
+                            Button(ahead ? String(localized: "\(targets.count)개 모두 이대로") : String(localized: "이 묶음 추천대로")) { session.batchArmed[group] = targets.map(\.id); session.batchErrors[group] = nil }
                                 .ceSecondaryButton().controlSize(.regular).fixedSize()
                                 .disabled(!gateOpen || busy)
                         }
@@ -658,7 +668,7 @@ struct InboxView: View {
                 }
                 if next.note != previous.note || next.choice != previous.choice { session.engaged.insert(id) }
                 // A different pick changes the group's batch targets: ask again.
-                if next.choice != previous.choice, let group = decision.group { session.batchArmed[group] = nil }
+                if next.choice != previous.choice, let group = batchGroup(decision) { session.batchArmed[group] = nil }
             })
     }
 
@@ -668,7 +678,7 @@ struct InboxView: View {
             get: { session.memoOnly.contains(id) },
             set: { value in
                 if value { session.memoOnly.insert(id); session.engaged.insert(id) } else { session.memoOnly.remove(id) }
-                if let group = decision.group { session.batchArmed[group] = nil }
+                if let group = batchGroup(decision) { session.batchArmed[group] = nil }
             })
     }
 
@@ -676,8 +686,8 @@ struct InboxView: View {
     /// and the local pick is unset or equals the recommendation.
     private func batchTargets(_ cards: [Decision]) -> [Decision] {
         cards.compactMap { card -> Decision? in
-            // 목록 결재(0.3.5)는 항목마다 고르므로 묶어 보내지 않는다.
-            guard let current = latest(card.id), current.status == "open", !current.hasItems, !session.inFlight.contains(card.id), !session.memoOnly.contains(card.id) else { return nil }
+            // 목록 결재(0.3.5)와 밖으로 내보내는 카드(0.4.0)는 묶어 보내지 않는다.
+            guard let current = latest(card.id), current.takesBatchAnswer, !session.inFlight.contains(card.id), !session.memoOnly.contains(card.id) else { return nil }
             let review = session.reviews[card.id] ?? makeReview(current)
             guard !review.isStale(comparedTo: current) else { return nil }
             guard let rec = current.rec, let option = current.options.first(where: { $0.k == rec }) else { return nil }
@@ -721,7 +731,7 @@ struct InboxView: View {
             }
         }
         for (group, ids) in session.batchArmed where !session.batchBusy.contains(group) {
-            let cards = liveDecisions.filter { $0.group == group }
+            let cards = liveDecisions.filter { batchGroup($0) == group }
             if batchTargets(cards).map(\.id) != ids { session.batchArmed[group] = nil }
         }
     }
@@ -807,7 +817,7 @@ struct InboxView: View {
     }
 
     private func runBatch(_ group: String, ids: [String]) async {
-        let cards = liveDecisions.filter { $0.group == group }
+        let cards = liveDecisions.filter { batchGroup($0) == group }
         let targets = batchTargets(cards)
         guard gateOpen, !session.batchBusy.contains(group), targets.map(\.id) == ids, !targets.isEmpty else { session.batchArmed[group] = nil; return }
         let namespace = drafts.namespace

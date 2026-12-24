@@ -94,6 +94,8 @@ struct AnsweredBody: View {
                     Text(InlineDecisionText.previous(label, at: previous.answeredAt)).font(smallFont).foregroundStyle(CE.ink3).lineSpacing(metaLeading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                // 0.4.0: 서버가 실행한 반영·올리기의 결과와 그 변경.
+                DecisionChangeLink(decision: decision).textSelection(.disabled)
                 // 0.2.7: 답에 붙인 첨부. 대화의 첨부와 같은 부품(그림은 미리보기, 파일은 칩)이라 눌러 연다.
                 // 대화처럼 글 선택 밖에 둔다: 이 카드 본문은 글 선택이 켜져 있어, 칩의 이름 글자가 누름 대신 선택을 받지 않게.
                 if !decision.answerAttachments.isEmpty {

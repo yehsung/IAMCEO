@@ -1181,7 +1181,7 @@ export interface Settings {
   notifyCliUpdates?: boolean;
   /**
    * 0.3.5: 자동 검사 스위치(비서 모드인 프로젝트에서만 돈다). items 는 시킨 일의 항목, text 는 대표 글 그대로(글자 비교). 기본 둘 다 watch.
-   * items 가 off 면 text 도 off 로 본다. 운영 스위치라 앱 설정 화면에는 넣지 않는다. 없으면 옛 서버다.
+   * items 가 off 면 text 도 off 로 본다. 0.4.0 앱부터 설정 › 일반에서 고른다. 없으면 옛 서버다.
    */
   checks?: CheckSettings;
   /**

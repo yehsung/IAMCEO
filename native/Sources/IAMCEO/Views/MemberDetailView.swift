@@ -44,6 +44,8 @@ struct MemberDetailView: View {
     @State private var activityOpen = false
     /// Shown after "터미널 명령 복사" (what the command does, and a warning for a running session).
     @State private var copyNote: String?
+    /// 0.4.0: 이 팀원의 작업본(없으면 같이 쓰는 폴더)의 바뀐 파일. 능력이 없는 서버면 비어 있다.
+    @State private var changes = ChangesSummary()
 
     init(memberID: String, onClose: (() -> Void)? = nil) {
         self.memberID = memberID
@@ -627,11 +629,21 @@ struct MemberDetailView: View {
                 }
                 // Waiting deliveries the plate above no longer shows sit here (the larger of the two counts).
                 let queued = max(m.queuedCount, store.deliverySummary(memberID: m.id)?.undeliveredCount ?? 0)
-                if !m.next.isEmpty || queued > 0 || decisions > 0 {
+                let buildWait = store.serverFeatures.buildQueue ? m.buildWait : nil
+                let changed = store.serverFeatures.changes && changes.memberID == m.id ? changes.text : nil
+                if !m.next.isEmpty || queued > 0 || decisions > 0 || buildWait != nil || changed != nil {
                     VStack(alignment: .leading, spacing: 8) {
                         if !m.next.isEmpty {
                             TeamFactRow(label: String(localized: "다음")) {
                                 Text(teamInlineMarkdown(m.next)).foregroundStyle(CE.ink).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        if let buildWait {
+                            TeamFactRow(label: String(localized: "빌드")) { BuildWaitLine(memberID: m.id, wait: buildWait) }
+                        }
+                        if let changed {
+                            TeamFactRow(label: String(localized: "변경")) {
+                                ChangesSummaryLink(text: changed, target: changesTarget(m), members: store.members)
                             }
                         }
                         if queued > 0 {
@@ -668,7 +680,13 @@ struct MemberDetailView: View {
             }
             .padding(.horizontal, 2)
         }
+        // 일이 시작되고 끝날 때만 다시 잰다(주기 확인 없음).
+        .task(id: "\(store.writeNamespace)|\(m.id)|\(m.status)|\(store.serverFeatures.changes)") {
+            guard m.kind == "worker" || m.kind == "conductor" else { return }
+            await changes.load(store, target: changesTarget(m))
+        }
     }
+    private func changesTarget(_ m: Member) -> ChangesTarget { ChangesTarget(projectID: m.projectId, memberID: m.id) }
 
     /// A session that is down is never measured: no "확인 중" that cannot resolve. A pending compaction still shows.
     private func showsContextRow(_ m: Member) -> Bool {

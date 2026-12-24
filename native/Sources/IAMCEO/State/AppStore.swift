@@ -173,6 +173,8 @@ final class AppStore: ProjectManagementStore {
     var serverSchedules = false
     /// 0.4.0: 서버가 부르는 이름을 받는가(capabilities.ownerAddress). 아니면 이름 칸이 없다.
     var serverOwnerAddress = false
+    /// 0.4.0: 서버가 아는 나머지 새 기능. 모두 꺼져 있으면(옛 서버) 화면은 지금 그대로다.
+    var serverFeatures = ServerFeatures()
     /// 0.3.4: 위젯을 눌러 들어온 화면. 연결되어 프로젝트가 열리면 옮기고 지운다(openPendingGlance).
     var pendingGlance: GlanceDestination?
     /// 0.3.4: 위젯·실시간 표시(출시 iPhone 앱의 실제 연결만. 샘플·시험·Mac 은 nil).
@@ -683,7 +685,7 @@ final class AppStore: ProjectManagementStore {
         serverArchiveLite = false; serverSecretaryMode = false; serverSecretaryChat = false; serverSecretaryCharacters = false
         serverDecisionRecord = false; serverDecisionReanswer = false
         serverGlance = false; serverGlancePush = false; serverRequestItems = false
-        serverSchedules = false; serverOwnerAddress = false
+        serverSchedules = false; serverOwnerAddress = false; serverFeatures = ServerFeatures()
         serverWorktrees = false; worktreeWritesRefused = false
         // 0.3.0: 같은 서버로 다시 붙는 동안은 '메인 컴퓨터' 카드의 자리를 그대로 둔다(기능 조회가 끝나면 맞춘다).
         if !sameServer { serverHostStatus = nil }
@@ -1798,6 +1800,12 @@ final class AppStore: ProjectManagementStore {
         let result: Member? = await mutate("member:\(member.id)") { api in try await api.request("/api/members/\(APIClient.segment(member.id))/\(action)", method: "POST", timeout: 150) }
         return result != nil
     }
+    static func sendNowKey(_ messageID: String) -> String { "send-now:\(messageID)" }
+    /// 0.4.0: 이미 쓴 내 메시지를, 그 팀장이 하던 일을 멈추고 지금 읽게 한다.
+    @discardableResult func sendNow(messageID: String) async -> Bool {
+        let result = await mutate(Self.sendNowKey(messageID)) { api in try await api.interruptForMessage(id: messageID) }
+        return result != nil
+    }
     @discardableResult func patchMember(_ member: Member, provider: String, model: String?, effort: String?) async -> Bool {
         let req = PatchMemberRequest(cli: provider, modelOverride: model, effortOverride: effort)
         if !strictWriteContract {
@@ -2697,6 +2705,9 @@ final class AppStore: ProjectManagementStore {
         if base.idleSleepHours != nil, base.idleSleepHours != draft.idleSleepHours { patch.idleSleepHours = draft.idleSleepHours }
         // 부르는 이름을 받지 않는 서버에서는 고칠 자리가 없어 실리지 않는다. 비우면 빈 글자를 보내 처음 값으로 되돌린다.
         if (base.ownerAddress ?? "") != (draft.ownerAddress ?? "") { patch.ownerAddress = draft.ownerAddress ?? "" }
+        if let before = base.checks, let after = draft.checks, before != after {
+            patch.checks = CheckSettingsPatch(items: before.items == after.items ? nil : after.items, text: before.text == after.text ? nil : after.text)
+        }
         // CLI 마다의 직급표에서 고친 칸만(모델·effort 따로). 고친 것이 없으면 그 표는 싣지 않는다.
         for cli in RankSettingsCLI.allCases {
             let before = base[keyPath: cli.ranksKeyPath], after = draft[keyPath: cli.ranksKeyPath]

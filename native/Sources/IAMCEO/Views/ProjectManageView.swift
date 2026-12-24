@@ -106,6 +106,10 @@ struct ProjectManageView: View {
     @State private var worktreeListRevision = 0
     /// 작업본 목록(A3)의 상태와 보관하고 치우기.
     @State private var worktreeList = WorktreeListModel()
+    /// 0.4.0 프로젝트마다 고르는 기능. 불러온 값(base)과 고친 값. 서버가 아는 기능이 없거나 본사·샘플이면 둘 다 nil 이다(묶음이 없다).
+    @State private var flowBase: ProjectFlow?
+    @State private var flow: ProjectFlow?
+    @State private var changes = ChangesSummary()
     @FocusState private var nameFocused: Bool
     @FocusState private var cwdFocused: Bool
 
@@ -181,7 +185,8 @@ struct ProjectManageView: View {
                 }
                 if store.isDemo { InlineNotice(tone: .accent, icon: "eye", title: String(localized: "샘플에서는 프로젝트 이름을 바꾸거나 보관할 수 없습니다")) }
                 switch selection.mode {
-                case .rename, .settings: form
+                case .rename: form
+                case .settings: form; changesField
                 case .archive: archiveBody
                 case .restore:
                     explanation(String(localized: "프로젝트 목록에 다시 표시합니다. 보관 때문에 멈춘 전달이 있으면 기존 지시가 이어질 수 있습니다."))
@@ -224,7 +229,11 @@ struct ProjectManageView: View {
         .sheet(isPresented: $showFolderPicker) {
             FolderPickerView(initialPath: cwd.isEmpty ? nil : cwd) { cwd = $0 }
         }
-        .task { namespace = store.writeNamespace; await load() }
+        .task {
+            namespace = store.writeNamespace
+            await load()
+            if selection.mode == .settings, loaded { await changes.load(store, target: ChangesTarget(projectID: selection.projectID)) }
+        }
         .onChange(of: loaded) { _, ready in
             if ready && selection.mode == .rename { nameFocused = true }
         }
@@ -277,12 +286,22 @@ struct ProjectManageView: View {
                     WorktreeListSection(model: worktreeList, projectID: selection.projectID, members: snapshot?.members ?? [],
                                         canAct: editable && !succeeded, writable: worktreeWritable)
                 }
+                if flow != nil { ProjectFlowField(flow: Binding(get: { flow ?? ProjectFlow() }, set: { flow = $0 })) }
                 // 0.2.13: 대화로 남긴 상시 규칙(몇 개인지와 보기). 옛 서버면 줄이 없다.
                 if !store.isDemo { ProjectRulesField(projectID: selection.projectID) }
                 if tools != nil { memberToolsField }
             }
         }
         .disabled(!editable || succeeded)
+    }
+
+    /// 0.4.0: 이 프로젝트의 바뀐 파일. 보기만 하는 줄이라 설정이 잠겨도 열린다. git 저장소가 아니거나 옛 서버면 없다.
+    @ViewBuilder private var changesField: some View {
+        if store.serverFeatures.changes, let text = changes.text {
+            SetupField(String(localized: "바뀐 파일")) {
+                ChangesSummaryLink(text: text, target: ChangesTarget(projectID: selection.projectID), members: snapshot?.members ?? []).font(CEFont.body)
+            }
+        }
     }
 
     /// 0.2.13: Claude 총괄·팀장이 매 호출 읽는 도구 목록을 줄인다(12-11 실측: 개인 도구가 호출마다 2~3만 토큰). 저장하면 쉬는 Claude 세션부터 같은 대화로 다시 연다.
@@ -369,6 +388,19 @@ struct ProjectManageView: View {
         } catch let failure as APIError where failure.status != 0 {
             // 라이브 홈이 아닌 서버(시험 서버): 이 연결에서는 스위치를 회색으로 두고 고친 값을 되돌린다.
             if failure.code == "worktree_writes_disabled" { store.worktreeWritesRefused = true; self.worktree = worktreeBase }
+            return friendlyError(failure.message, code: failure.code)
+        } catch { return "" }
+    }
+
+    /// 0.4.0: 바뀐 칸만 보낸다. 성공이면 nil, 실패면 서버가 준 까닭(GitHub 에 연결할 수 없음 등, 없으면 빈 글)이다.
+    private func saveFlow() async -> String? {
+        guard let flow, let flowBase, flow != flowBase else { return nil }
+        guard let api = store.api else { return "" }
+        do {
+            let saved = try await api.setProjectFlow(projectID: selection.projectID, patch: ProjectFlowPatch(from: flowBase, to: flow)).flow
+            self.flowBase = saved; self.flow = saved
+            return nil
+        } catch let failure as APIError where failure.status != 0 {
             return friendlyError(failure.message, code: failure.code)
         } catch { return "" }
     }
@@ -531,6 +563,13 @@ struct ProjectManageView: View {
                 guard !Task.isCancelled, namespace == store.writeNamespace, mode.project.id == selection.projectID else { return }
                 secretaryBase = mode.mode; secretary = mode.mode
             }
+            // 0.4.0: 꺼진 프로젝트의 응답에는 flow 가 없어 저장된 값을 따로 읽는다. 읽지 못하면 묶음을 두지 않는다.
+            flowBase = nil; flow = nil
+            if selection.mode == .settings, ProjectFlowField.offered(store.serverFeatures), !result.project.isHq,
+               let current = try? await api.projectFlow(projectID: selection.projectID) {
+                guard !Task.isCancelled, namespace == store.writeNamespace, current.project.id == selection.projectID else { return }
+                flowBase = current.flow; flow = current.flow
+            }
         } catch {
             guard !Task.isCancelled, namespace == store.writeNamespace else { return }
             snapshot = nil; self.error = friendlyLoadError(error, what: "프로젝트 상태", verb: "확인하지")
@@ -564,6 +603,11 @@ struct ProjectManageView: View {
             if selection.mode == .settings, let failure = await saveWorktrees() {
                 guard namespace == store.writeNamespace else { return }
                 error = [String(localized: "이름·폴더는 저장했지만 팀장별 작업본 설정은 바꾸지 못했습니다."), failure]
+                    .filter { !$0.isEmpty }.joined(separator: " "); return
+            }
+            if selection.mode == .settings, let failure = await saveFlow() {
+                guard namespace == store.writeNamespace else { return }
+                error = [String(localized: "이름·폴더는 저장했지만 일하는 방식은 바꾸지 못했습니다."), failure]
                     .filter { !$0.isEmpty }.joined(separator: " "); return
             }
             // 0.3.0: 켤 때 서버가 준 경고는 스위치 아래에서 읽게 창을 둔다(단추가 '닫기'로 바뀐다).

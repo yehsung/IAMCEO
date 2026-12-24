@@ -79,7 +79,15 @@ private struct ChatReplyLine: View {
 
     private var deskBody: some View {
         let line = display
-        return HStack(alignment: .center, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 6) {
+            deskLine(line)
+            if let id = line.sendNowID, !store.isArchive { ChatSendNowButton(messageID: id) }
+        }
+        .padding(.leading, 2)
+        .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
+    }
+    private func deskLine(_ line: ChatReplyStatus) -> some View {
+        HStack(alignment: .center, spacing: 10) {
             // 0.3.4: 비서 칸은 이 프로젝트의 아잉이가 답을 쓰고 있다.
             if secretaryThread, let character = store.secretaryCharacter {
                 SecretaryAvatar(character: character, mood: line.typing || line.tone == .neutral || line.tone == .live ? .calm : .worried,
@@ -96,8 +104,6 @@ private struct ChatReplyLine: View {
             if line.canStop { stopButton(line) }
             Spacer(minLength: 0)
         }
-        .padding(.leading, 2)
-        .modifier(ReplyLineBehavior(line: line, status: status, shownPhase: $shownPhase, previous: $previous))
     }
 
     /// 두 모양이 같이 쓰는 읽어 주기와 '일반 문구는 1초 늦게' 규칙.
@@ -108,7 +114,7 @@ private struct ChatReplyLine: View {
         @Binding var previous: ChatReplyStatus?
         func body(content: Content) -> some View {
         content
-        .accessibilityElement(children: line.canStop ? .contain : .ignore)
+        .accessibilityElement(children: line.canStop || line.sendNowID != nil ? .contain : .ignore)
         .accessibilityLabel(line.accessibilityLabel)
         .accessibilityAddTraits(.updatesFrequently)
         .onAppear { if shownPhase == nil { shownPhase = status.phase; previous = status } }
@@ -147,6 +153,40 @@ private struct ChatReplyLine: View {
             .disabled(stopping || !store.uiCanWrite)
             .help("비서가 하던 턴을 멈춥니다. 다시 보내면 이어서 읽습니다.")
         }
+    }
+}
+
+/// 0.4.0: 하던 일을 멈추고 기다리는 글을 바로 보낸다. 하던 일이 끊기므로 한 번 묻는다.
+/// 서버가 넣는 중이거나 확인하는 중이면 기다림의 사유가 바뀌어 이 버튼이 사라진다.
+struct ChatSendNowButton: View {
+    let messageID: String
+    @Environment(AppStore.self) private var store
+    @State private var asking = false
+    /// 서버가 받았다. 기다림의 상태가 곧 바뀌므로 잠시 다시 누르지 않게 둔다.
+    @State private var sent = false
+    private var busy: Bool { sent || store.pendingActions.contains(AppStore.sendNowKey(messageID)) }
+    var body: some View {
+        Button { asking = true } label: {
+            HStack(spacing: 4) {
+                if busy { ProgressView().controlSize(.mini) }
+                Text(busy ? String(localized: "멈추는 중") : String(localized: "멈추고 지금 보내기"))
+            }
+        }
+        .ceSecondaryButton()
+        .controlSize(.small)
+        .fixedSize()
+        .disabled(busy || !store.uiCanWrite)
+        .confirmationDialog(String(localized: "하던 일이 중간에 끊겨요"), isPresented: $asking, titleVisibility: .visible) {
+            Button(String(localized: "멈추고 지금 보내기"), role: .destructive) { Task { await send() } }
+            Button("취소", role: .cancel) {}
+        }
+    }
+    private func send() async {
+        guard await store.sendNow(messageID: messageID) else { return }
+        sent = true
+        // 멈추지 못했으면 언제까지나 '멈추는 중'이라고 하지 않는다.
+        try? await Task.sleep(for: .seconds(20))
+        sent = false
     }
 }
 

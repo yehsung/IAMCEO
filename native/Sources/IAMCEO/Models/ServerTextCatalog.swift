@@ -617,6 +617,10 @@ enum ServerTextCatalog {
         case "run.ended": return String(localized: "server.text.run.ended", defaultValue: "켜 둔 프로그램이 일을 마치고 끝났다: {name}")
         case "run.idle": return String(localized: "server.text.run.idle", defaultValue: "24시간 동안 쓰지 않은 프로그램을 껐다: {name}. 필요하면 run start 로 다시 켠다")
         case "run.start_failed": return String(localized: "server.text.run.start_failed", defaultValue: "대표가 허락했지만 프로그램을 켜지 못했다: {name}. {reason}")
+        case "chat.schedule_missed_one": return String(localized: "server.text.chat.schedule_missed_one", defaultValue: "{when}에 잡아 둔 '{title}' 예약을 제때 하지 못했어요. 지금 할까요?")
+        case "chat.schedule_missed_repeat": return String(localized: "server.text.chat.schedule_missed_repeat", defaultValue: "{when} '{title}' 예약을 제때 하지 못해 이번에는 건너뛰었어요. 다음은 {next}에 할게요.")
+        case "chat.schedule_missed_many": return String(localized: "server.text.chat.schedule_missed_many", defaultValue: "예약 {count}건을 제때 하지 못했어요. 지금 할 것이 있으면 말해 주세요.")
+        case "chat.schedule_skipped": return String(localized: "server.text.chat.schedule_skipped", defaultValue: "지난번 '{title}' 일이 아직 안 끝나서 이번에는 건너뛰었어요. 다음은 {next}에 할게요.")
         default: return nil
         }
     }

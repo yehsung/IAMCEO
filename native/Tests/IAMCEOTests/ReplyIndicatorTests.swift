@@ -69,6 +69,34 @@ final class ReplyIndicatorTests: XCTestCase {
         }
     }
 
+    /// 0.4.0 바로 말 전하기: 상태는 그대로 behind 이고, 서버가 표시한 전달만 문구가 바뀐다. 2분이 넘으면 가장 앞선 글을 먼저 보낼 수 있다.
+    func testInterjectedMessagesSayTheyAreReadAfterTheCurrentStep() throws {
+        func waiting(_ id: String, since: TimeInterval, interject: Bool? = true, member: String = "card") -> Message {
+            var one = mine(id, reply("behind", "card", since: since, reason: "member_busy"), target: "card")
+            one.delivery = "queued"
+            one.deliveryInfo = [MessageDeliveryInfo(deliveryId: "d-\(id)", memberId: member, waitReason: "member_busy", waitingSince: iso(since), interject: interject)]
+            return one
+        }
+        let fresh = statuses([waiting("m1", since: 30)])
+        XCTAssertEqual(fresh.map(\.label), ["카드 결제 구현은 지금 하는 작업 하나가 끝나면 읽어요"])
+        XCTAssertNil(fresh.first?.sendNowID, "2분 안에는 묻지 않는다")
+        XCTAssertEqual(statuses([waiting("m1", since: 119)]).first?.sendNowID, nil)
+        XCTAssertEqual(statuses([waiting("m1", since: 120)]).first?.sendNowID, "m1")
+        let two = statuses([waiting("m1", since: 200), waiting("m2", since: 20)])
+        XCTAssertEqual(two.first?.messageID, "m2"); XCTAssertEqual(two.first?.sendNowID, "m1", "뒤에 쓴 글이 앞지르지 않게 앞선 글로 멈춘다")
+        // 표시가 없는 전달(옛 서버, 턴 끝을 기다리는 글)과 다른 팀장의 표시는 지금 문구 그대로다.
+        for plain in [waiting("m1", since: 300, interject: nil), waiting("m1", since: 300, interject: false), waiting("m1", since: 300, member: "copy")] {
+            XCTAssertEqual(statuses([plain]).map(\.label), ["카드 결제 구현이 앞 일을 마치는 중 · 5분째"]); XCTAssertNil(statuses([plain]).first?.sendNowID)
+        }
+        // 앞 글로 일하는 중이면 그 줄이 말하고, 뒤 글의 기다림은 그 글 아래에서 말한다.
+        let working = statuses([mine("m0", reply("working", "card", since: 30), target: "card"), waiting("m1", since: 200)])
+        XCTAssertEqual(working.map(\.messageID), ["m0"]); XCTAssertNil(working.first?.sendNowID)
+        let line = try XCTUnwrap(ChatDeliveryWait.lines(waiting("m1", since: 200), target: Member(id: "card")).first)
+        XCTAssertEqual(line.label(now: now), "지금 하는 작업 하나가 끝나면 읽어요 · 3분째"); XCTAssertTrue(line.canSendNow(now: now))
+        let old = try XCTUnwrap(ChatDeliveryWait.lines(waiting("m1", since: 200, interject: nil), target: Member(id: "card")).first)
+        XCTAssertEqual(old.label(now: now), "지금 하던 일이 끝나면 전달 · 3분째"); XCTAssertFalse(old.canSendNow(now: now))
+    }
+
     func testFinishedOldOrUnknownStatesDrawNothing() {
         XCTAssertEqual(statuses([mine("m1", reply("replied"))]), [])
         XCTAssertEqual(statuses([mine("m1", reply("no_reply"))]), [])

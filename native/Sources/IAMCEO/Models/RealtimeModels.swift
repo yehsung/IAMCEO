@@ -131,6 +131,44 @@ struct CapabilityFlags: Codable, Sendable {
     var ownerAddress: Bool? = nil
     /// 0.4.0: 본사를 비서처럼 쓸 수 있는 서버(Project.hqSecretary). 화면은 이 값이 아니라 그 칸으로 가른다.
     var hqSecretary: Bool? = nil
+    // 0.4.0 의 나머지(ServerFeatures). 옛 서버는 없다: 그 줄과 버튼을 그리지 않는다.
+    var interject: Bool? = nil
+    var provisionalDecisions: Bool? = nil
+    var buildQueue: Bool? = nil
+    var changes: Bool? = nil
+    var mergeCards: Bool? = nil
+    var checkpoints: Bool? = nil
+    var github: Bool? = nil
+    var programs: Bool? = nil
+    var preview: Bool? = nil
+    var leftovers: Bool? = nil
+}
+/// 0.4.0: 이 서버에서 되는 새 기능. 서버가 true 로 실은 것만 켜진다. 처음 값(모두 꺼짐)은 옛 서버와 같다.
+struct ServerFeatures: Sendable, Equatable {
+    /// 바로 말 전하기.
+    var interject = false
+    /// 추천안으로 먼저 진행.
+    var provisionalDecisions = false
+    var buildQueue = false
+    /// 바뀐 파일 보기.
+    var changes = false
+    /// 반영 카드.
+    var mergeCards = false
+    /// 되돌리기.
+    var checkpoints = false
+    var github = false
+    /// 프로그램 켜 두기.
+    var programs = false
+    var preview = false
+    /// 남은 프로그램.
+    var leftovers = false
+}
+extension ServerFeatures {
+    init(_ flags: CapabilityFlags?) {
+        self.init(interject: flags?.interject == true, provisionalDecisions: flags?.provisionalDecisions == true, buildQueue: flags?.buildQueue == true,
+                  changes: flags?.changes == true, mergeCards: flags?.mergeCards == true, checkpoints: flags?.checkpoints == true,
+                  github: flags?.github == true, programs: flags?.programs == true, preview: flags?.preview == true, leftovers: flags?.leftovers == true)
+    }
 }
 
 /// Both legacy invalidations and v2 changes retain the original domain payload.

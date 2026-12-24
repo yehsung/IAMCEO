@@ -20,6 +20,8 @@ struct ChatDeliveryWait {
         waitReasonLabel(reason, since: since, used: used, limit: limit, scope: scope, now: now)
     }
 
+    func canSendNow(now: Date) -> Bool { reason == InterjectWait.reason && InterjectWait.canSendNow(since: since, now: now) }
+
     static func lines(_ message: Message, target: Member?) -> [Self] {
         // A later wake must not relabel an already sent/received or failed message as still waiting.
         guard message.mine, !["sent", "delivered", "failed"].contains(message.delivery ?? "") else { return [] }
@@ -28,7 +30,8 @@ struct ChatDeliveryWait {
             target.map { $0.id.utf8.elementsEqual(info.memberId.utf8) } ?? true
         }.compactMap { info -> Self? in
             guard let reason = info.waitReason, !reason.isEmpty else { return nil }
-            return Self(reason: reason, since: info.waitingSince, used: info.runLimit?.used, limit: info.runLimit?.limit, scope: info.runLimit?.scope)
+            // 0.4.0: 하던 턴이 끝나기 전에 읽을 글이면 그렇게 말한다.
+            return Self(reason: info.interject == true ? InterjectWait.reason : reason, since: info.waitingSince, used: info.runLimit?.used, limit: info.runLimit?.limit, scope: info.runLimit?.scope)
         }
         if pending, let phase = target?.lifecycleState?.phase, ["starting", "starting_unknown", "reconnecting"].contains(phase),
            !lines.contains(where: { $0.reason == "waking" }) {

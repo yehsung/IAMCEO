@@ -194,6 +194,8 @@ extension AppStore {
             if serverSchedules != schedules { serverSchedules = schedules }
             let ownerAddress = capabilities.capabilities?.ownerAddress == true
             if serverOwnerAddress != ownerAddress { serverOwnerAddress = ownerAddress }
+            let features = ServerFeatures(capabilities.capabilities)
+            if serverFeatures != features { serverFeatures = features }
             // 0.3.0: '메인 컴퓨터' 상태를 주는 서버. 홈 카드는 이 값을 읽는다(따로 조회하지 않는다). 옛 서버면 지난번 기억도 지운다.
             let hostStatus = capabilities.capabilities?.hostStatus == true
             if serverHostStatus != hostStatus { serverHostStatus = hostStatus }

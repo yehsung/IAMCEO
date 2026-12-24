@@ -2,8 +2,8 @@ import CoreGraphics
 
 /// 0.4.0: 머리의 아잉이 자리에서 화면이 원으로 퍼지는 셈. 진행값 p 는 0(머리)에서 1(다 펼침)이고, 움직이는 것은 모두 이 값 하나에서 나온다.
 enum AingStageMath {
-    /// 머리 아잉이를 감싸는 원의 반지름. 여기서 퍼진다.
-    static let seed: CGFloat = 27
+    /// 머리 아잉이를 감싸는 유리 원의 반지름. 여기서 퍼진다.
+    static let seed: CGFloat = 28
     /// 끝에서 잘라 내는 몫. 튀지 않는 스프링은 정한 시간이 다 됐을 때 1.4% 가 남아 있고 그것을 오래 끈다.
     /// 그만큼을 0 과 1 로 보면 '다 열렸다·다 닫혔다'가 오는 그 프레임에 원과 아잉이가 정확히 제자리에 있다.
     static let tail: CGFloat = 0.014
@@ -45,7 +45,7 @@ struct AingStageLayout: Equatable {
         compact = largeText || size.height < 700
     }
 
-    /// 아잉이를 감싸는 유리 원의 지름, 아잉이의 크기, 원 아래에 겹치는 이름표의 높이.
+    /// 아잉이를 감싸는 유리 원의 지름, 아잉이의 크기(머리와 같은 비율, SecretaryOrbAvatar.share), 원 아래에 겹치는 이름표의 높이.
     var disc: CGFloat { compact ? 108 : 128 }
     var avatar: CGFloat { compact ? 84 : 100 }
     var plate: CGFloat { 30 }

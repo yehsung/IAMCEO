@@ -79,7 +79,7 @@ struct AingStageHost: ViewModifier {
                     // 닫히는 동안에도 머리를 다시 누르면 지금 자리에서 도로 펼쳐진다. 나머지는 다 닫힐 때까지 받지 않는다:
                     // 뒤로가기나 줄을 두 번 누르면 둘째 것이 뒤 화면의 메뉴나 결재 단추에 떨어진다.
                     if let head, router.aingStagePhase != .open {
-                        Color.clear.frame(width: 160, height: 76).contentShape(Rectangle())
+                        Color.clear.frame(width: 160, height: 84).contentShape(Rectangle())
                             .onTapGesture { router.openAingStage() }
                             .position(x: head.x, y: head.y + 12)
                             .accessibilityHidden(true)
@@ -280,17 +280,20 @@ private struct AingStageHero: View {
     let progress: CGFloat
 
     var body: some View {
-        let shown = AingStageMath.ramp(progress, 0.45, 0.85), away = 1 - progress
+        let small = AingStageMath.seed * 2 / layout.disc, away = 1 - progress
         // 옛 서버나 연결이 끊긴 동안에는 바꿀 수 없다.
         let changes = store.serverSecretaryCharacters && (store.isDemo || store.connectionStatus == .connected)
         Button { if let id = store.selectedProjectID { router.secretaryCharacter = SecretaryCharacterSelection(projectID: id) } } label: {
             ZStack {
-                SecretaryOrb(character: store.secretaryCharacter ?? .aing, size: layout.disc)
-                    .scaleEffect(AingStageMath.between(0.6, 1, shown)).opacity(shown)
-                AingStageFigure(size: layout.avatar)
-                    .offset(y: -layout.disc * 0.03)
-                    .scaleEffect(AingStageMath.between(46 / layout.avatar, 1, progress))
-                    .offset(x: (start.x - layout.center.x) * away, y: (start.y - layout.center.y) * away)
+                // 머리의 유리 원이 그대로 커진다. 테두리는 줄여 그려도 머리에서와 같은 1pt 로 보이게 굵은 것과 겹쳐 바꾼다.
+                ZStack {
+                    SecretaryOrb(character: store.secretaryCharacter ?? .aing, size: layout.disc, rimmed: false)
+                    SecretaryOrbRim(size: layout.disc, width: 1 / small).opacity(away)
+                    SecretaryOrbRim(size: layout.disc).opacity(progress)
+                    AingStageFigure(size: layout.avatar).offset(y: -layout.disc * SecretaryOrbAvatar.lift)
+                }
+                .scaleEffect(AingStageMath.between(small, 1, progress))
+                .offset(x: (start.x - layout.center.x) * away, y: (start.y - layout.center.y) * away)
                 AingStagePlate(changes: changes, height: layout.plate)
                     .offset(y: layout.disc / 2 + layout.hang - layout.plate / 2)
                     .opacity(AingStageMath.ramp(progress, 0.7, 1))

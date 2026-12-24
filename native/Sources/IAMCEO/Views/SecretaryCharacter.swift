@@ -109,6 +109,8 @@ struct SecretaryGlow: View {
 struct SecretaryOrb: View {
     let character: SecretaryCharacter
     let size: CGFloat
+    /// 테두리를 함께 그린다. 배율을 바꿔 그리는 곳은 끄고 굵기를 따로 맞춘다.
+    var rimmed = true
     var body: some View {
         let dark = CE.style.dark, light = Color.white
         ZStack {
@@ -117,11 +119,34 @@ struct SecretaryOrb: View {
                                          center: UnitPoint(x: 0.5, y: 1.02), startRadius: 0, endRadius: size * 0.55))
             Ellipse().fill(RadialGradient(colors: [.black.opacity(dark ? 0.42 : 0.16), .black.opacity(0)], center: .center, startRadius: 0, endRadius: size * 0.27))
                 .frame(width: size * 0.54, height: size * 0.54).scaleEffect(y: 0.2).offset(y: size * 0.325)
-            Circle().strokeBorder(LinearGradient(colors: dark ? [light.opacity(0.40), light.opacity(0.08), light.opacity(0.16)] : [.black.opacity(0.05), .black.opacity(0.10)],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            if rimmed { SecretaryOrbRim(size: size) }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+/// 유리 원의 얇은 테두리. 위가 밝고 옆이 옅다.
+struct SecretaryOrbRim: View {
+    let size: CGFloat
+    var width: CGFloat = 1
+    var body: some View {
+        let light = Color.white
+        Circle().strokeBorder(LinearGradient(colors: CE.style.dark ? [light.opacity(0.40), light.opacity(0.08), light.opacity(0.16)] : [.black.opacity(0.05), .black.opacity(0.10)],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: width)
+            .frame(width: size, height: size)
+    }
+}
+/// 유리 원 안의 아잉이. 어디서나 같은 비율이라 머리의 원이 그대로 커지면 아잉이 화면의 원이 된다.
+struct SecretaryOrbAvatar: View {
+    /// 원의 지름에 대한 아잉이의 크기와 들림.
+    nonisolated static let share: CGFloat = 0.78, lift: CGFloat = 0.03
+    let character: SecretaryCharacter
+    var mood: SecretaryCharacter.Mood = .calm
+    let size: CGFloat
+    var lively = false
+    var body: some View {
+        SecretaryOrb(character: character, size: size)
+            .overlay { SecretaryAvatar(character: character, mood: mood, size: size * Self.share, lively: lively).offset(y: -size * Self.lift) }
     }
 }
 

@@ -97,8 +97,9 @@ struct SecretaryStatusHeader: View {
     private func button(_ status: SecretaryStatus) -> some View {
         let look = store.secretaryLook
         return Button { router.openAingStage() } label: {
-            VStack(spacing: -5) {
-                SecretaryAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: 46, lively: look.lively)
+            VStack(spacing: -9) {
+                // 늘 유리 원 안에 있고, 누르면 이 원이 그대로 커진다.
+                SecretaryOrbAvatar(character: store.secretaryCharacter ?? .aing, mood: look.mood, size: AingStageMath.seed * 2, lively: look.lively)
                     .opacity(lifted ? 0 : 1).animation(nil, value: lifted)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.center = CGPoint(x: $0.midX, y: $0.midY) }
                 Group {
@@ -352,8 +353,8 @@ struct SecretaryMenu: View {
                 leave { if !selected { Task { await store.selectProject(id: project.id) } } }
             } label: {
                 HStack(spacing: 12) {
-                    if let character = store.secretaryCharacter(of: project) { SecretaryAvatar(character: character, size: 40) }
-                    else { Image(systemName: project.isHq ? "building.2" : "folder").font(.system(size: 17)).foregroundStyle(CE.ink2).frame(width: 40, height: 40) }
+                    if let character = store.secretaryCharacter(of: project) { SecretaryOrbAvatar(character: character, size: 44) }
+                    else { Image(systemName: project.isHq ? "building.2" : "folder").font(.system(size: 17)).foregroundStyle(CE.ink2).frame(width: 44, height: 44) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(project.name).font(.callout.weight(selected ? .semibold : .medium)).foregroundStyle(CE.ink).lineLimit(1).minimumScaleFactor(0.85)
                         Text(line).font(.footnote).foregroundStyle(CE.ink2).lineLimit(1)
